@@ -208,6 +208,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}
 	state.paintCommandPalette(canvas, theme, palette, viewport)
 	state.paintToast(canvas, palette, viewport, statusHeight)
+	state.paintUpdatePrompt(canvas, palette, viewport)
 	state.rememberFileMenuEditingFocus(canvas.Focused())
 }
 
@@ -1305,7 +1306,11 @@ func (state *model) paintConfirmation(canvas *gfx.Canvas, palette colors, viewpo
 	width := min(float32(440), viewport.Width-40)
 	box := ui.Rect{X: (viewport.Width - width) / 2, Y: (viewport.Height - 172) / 2, Width: width, Height: 172}
 	canvas.RoundedBorder(box, 7, 1, palette.border, palette.background)
-	canvas.Label(state.local("保存对文档的更改？", "Save changes to this document?"), ui.Rect{X: box.X + 22, Y: box.Y + 19, Width: width - 44, Height: 30}, gfx.TextStyle{Size: state.uiSize(17), Weight: gfx.WeightSemibold, Color: palette.ink})
+	title := state.local("保存对文档的更改？", "Save changes to this document?")
+	if state.updates.autoInstall && state.updates.quitPending {
+		title = state.local("安装更新前请保存文档", "Save this document before updating")
+	}
+	canvas.Label(title, ui.Rect{X: box.X + 22, Y: box.Y + 19, Width: width - 44, Height: 30}, gfx.TextStyle{Size: state.uiSize(17), Weight: gfx.WeightSemibold, Color: palette.ink})
 	canvas.Label(ellipsize(canvas, confirmation.Document.Title, width-48, 13), ui.Rect{X: box.X + 22, Y: box.Y + 55, Width: width - 44, Height: 28}, gfx.TextStyle{Size: 13, Color: palette.muted})
 	resolve := func(id gfx.ID, decision session.Decision) func() {
 		return func() {
@@ -1321,7 +1326,9 @@ func (state *model) paintConfirmation(canvas *gfx.Canvas, palette colors, viewpo
 		}
 	}
 	button(canvas, cancelConfirmID, state.local("取消", "Cancel"), ui.Rect{X: box.X + width - 268, Y: box.Y + 117, Width: 68, Height: 32}, false, palette, resolve(cancelConfirmID, session.Cancel))
-	button(canvas, discardConfirmID, state.local("不保存", "Discard"), ui.Rect{X: box.X + width - 191, Y: box.Y + 117, Width: 76, Height: 32}, false, palette, resolve(discardConfirmID, session.Discard))
+	if !state.updates.autoInstall {
+		button(canvas, discardConfirmID, state.local("不保存", "Discard"), ui.Rect{X: box.X + width - 191, Y: box.Y + 117, Width: 76, Height: 32}, false, palette, resolve(discardConfirmID, session.Discard))
+	}
 	button(canvas, saveConfirmID, state.local("保存", "Save"), ui.Rect{X: box.X + width - 106, Y: box.Y + 117, Width: 84, Height: 32}, true, palette, resolve(saveConfirmID, session.Save))
 	if compositionFocus == (gfx.ID{}) {
 		canvas.SetInitialFocus(cancelConfirmID)

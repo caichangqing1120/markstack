@@ -21,6 +21,7 @@ import (
 var (
 	menuCheckUpdatesID = controlTree.ID(page, "menu-check-updates")
 	autoCheckUpdatesID = controlTree.ID(page, "auto-check-updates")
+	autoUpdateID       = controlTree.ID(page, "auto-update")
 	checkUpdatesID     = controlTree.ID(page, "check-updates")
 	downloadUpdateID   = controlTree.ID(page, "download-update")
 	cancelUpdateID     = controlTree.ID(page, "cancel-update")
@@ -28,9 +29,15 @@ var (
 	copyDiagnosticsID  = controlTree.ID(page, "copy-diagnostics")
 	projectRepoID      = controlTree.ID(page, "project-repository")
 	projectIssuesID    = controlTree.ID(page, "project-issues")
+	updatePromptScope  = controlTree.ID(page, "update-prompt")
+	updatePromptBackID = controlTree.ID(page, "update-prompt-backdrop")
+	updateLaterID      = controlTree.ID(page, "update-later")
+	updateConfirmID    = controlTree.ID(page, "update-confirm")
 )
 
 const projectURL = "https://github.com/caichangqing1120/markstack"
+const autoUpdateInitialDelay = 5 * time.Second
+const autoUpdateInterval = time.Hour
 
 type updateService interface {
 	Check(context.Context) (*updater.Offer, error)
@@ -52,18 +59,26 @@ const (
 )
 
 type updatePanel struct {
-	service     updateService
-	quit        func()
-	phase       updatePhase
-	err         error
-	offer       *updater.Offer
-	prepared    *updater.Prepared
-	progress    updater.Progress
-	cancel      context.CancelFunc
-	download    *updateDownload
-	quitPending bool
-	installing  bool
-	copied      bool
+	service                updateService
+	quit                   func()
+	phase                  updatePhase
+	err                    error
+	offer                  *updater.Offer
+	prepared               *updater.Prepared
+	progress               updater.Progress
+	cancel                 context.CancelFunc
+	refreshCancel          context.CancelFunc
+	download               *updateDownload
+	quitPending            bool
+	installing             bool
+	copied                 bool
+	automatic              bool
+	autoInstall            bool
+	prompt                 bool
+	timer                  *time.Timer
+	generation             uint64
+	closed                 bool
+	initialDelay, interval time.Duration
 }
 
 type updateDownload struct {
@@ -76,8 +91,14 @@ func (panel *updatePanel) busy() bool {
 }
 
 func (panel *updatePanel) close() {
+	panel.closed = true
+	panel.stopAutomaticTimer()
 	if panel.cancel != nil {
 		panel.cancel()
+	}
+	if panel.refreshCancel != nil {
+		panel.refreshCancel()
+		panel.refreshCancel = nil
 	}
 	if panel.download != nil {
 		<-panel.download.done
@@ -89,9 +110,103 @@ func (panel *updatePanel) close() {
 }
 
 func (state *model) startUpdateCheckOnLaunch() {
-	if state.preferences.AutoCheckUpdates {
+	if state.preferences.AutoUpdate {
+		state.armAutomaticUpdate(state.updates.firstDelay())
+	} else if state.preferences.AutoCheckUpdates {
 		state.startUpdateCheck()
 	}
+}
+
+func (panel *updatePanel) firstDelay() time.Duration {
+	if panel.initialDelay > 0 {
+		return panel.initialDelay
+	}
+	return autoUpdateInitialDelay
+}
+
+func (panel *updatePanel) checkInterval() time.Duration {
+	if panel.interval > 0 {
+		return panel.interval
+	}
+	return autoUpdateInterval
+}
+
+func (panel *updatePanel) stopAutomaticTimer() {
+	panel.generation++
+	if panel.timer != nil {
+		panel.timer.Stop()
+		panel.timer = nil
+	}
+}
+
+func (state *model) stopAutomaticUpdates() {
+	panel := &state.updates
+	panel.stopAutomaticTimer()
+	panel.prompt = false
+	if panel.automatic && panel.cancel != nil {
+		panel.cancel()
+	}
+	if panel.refreshCancel != nil {
+		panel.refreshCancel()
+		panel.refreshCancel = nil
+	}
+	panel.automatic = false
+}
+
+func (state *model) armAutomaticUpdate(delay time.Duration) {
+	panel := &state.updates
+	panel.stopAutomaticTimer()
+	if !state.preferences.AutoUpdate || panel.service == nil || panel.closed {
+		return
+	}
+	generation := panel.generation
+	panel.timer = time.AfterFunc(delay, func() {
+		state.invalidator.Post(func() {
+			if panel.generation != generation || !state.preferences.AutoUpdate || panel.closed {
+				return
+			}
+			panel.timer = nil
+			state.armAutomaticUpdate(panel.checkInterval())
+			if panel.busy() {
+				return
+			}
+			if panel.offer != nil {
+				state.refreshPendingUpdate()
+			} else {
+				state.startUpdateCheckWithMode(true)
+			}
+		})
+	})
+}
+
+func (state *model) refreshPendingUpdate() {
+	panel := &state.updates
+	if panel.refreshCancel != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	panel.refreshCancel = cancel
+	service := panel.service
+	go func() {
+		offer, err := service.Check(ctx)
+		state.invalidator.Post(func() {
+			canceled := ctx.Err() != nil
+			if !canceled {
+				panel.refreshCancel = nil
+			}
+			cancel()
+			if canceled || err != nil || offer == nil || !state.preferences.AutoUpdate || panel.prompt || panel.busy() || panel.offer != nil && offer.Version == panel.offer.Version {
+				return
+			}
+			panel.prepared.Close()
+			panel.prepared = nil
+			panel.offer = offer
+			panel.prompt = false
+			panel.automatic = true
+			panel.phase, panel.err = updateAvailable, nil
+			state.startUpdateDownload()
+		})
+	}()
 }
 
 func (state *model) configureUpdates() {
@@ -109,12 +224,21 @@ func (state *model) configureUpdates() {
 }
 
 func (state *model) startUpdateCheck() {
+	state.startUpdateCheckWithMode(false)
+}
+
+func (state *model) startUpdateCheckWithMode(automatic bool) {
 	panel := &state.updates
 	if panel.busy() || panel.service == nil {
 		return
 	}
+	if panel.refreshCancel != nil {
+		panel.refreshCancel()
+		panel.refreshCancel = nil
+	}
 	panel.prepared.Close()
 	panel.prepared, panel.offer, panel.err = nil, nil, nil
+	panel.automatic, panel.prompt = automatic, false
 	panel.phase = updateChecking
 	ctx, cancel := context.WithCancel(context.Background())
 	panel.cancel = cancel
@@ -134,6 +258,9 @@ func (state *model) startUpdateCheck() {
 				panel.phase, panel.offer = updateAvailable, offer
 			}
 			cancel()
+			if panel.phase == updateAvailable && panel.automatic && state.preferences.AutoUpdate {
+				state.startUpdateDownload()
+			}
 		})
 	}()
 }
@@ -170,6 +297,7 @@ func (state *model) startUpdateDownload() {
 				panel.phase, panel.err = updateFailed, err
 			default:
 				panel.phase, panel.prepared = updateReady, prepared
+				panel.prompt = panel.automatic && state.preferences.AutoUpdate
 			}
 			cancel()
 		}) {
@@ -181,7 +309,7 @@ func (state *model) startUpdateDownload() {
 
 func (state *model) requestUpdateInstall() {
 	panel := &state.updates
-	if panel.busy() || panel.prepared == nil || panel.quit == nil || state.session.Pending() != nil {
+	if panel.busy() || panel.prepared == nil || panel.quit == nil || state.session.Pending() != nil || !state.flushCardDraft() {
 		return
 	}
 	panel.quitPending = true
@@ -194,6 +322,7 @@ func (state *model) requestUpdateInstall() {
 			err := service.Install(prepared, func() { approved = true })
 			state.invalidator.Post(func() {
 				panel.installing = false
+				panel.autoInstall = false
 				if approved {
 					panel.prepared = nil
 					prepared.Close()
@@ -209,6 +338,53 @@ func (state *model) requestUpdateInstall() {
 			})
 		}()
 	})
+}
+
+func (state *model) dismissUpdatePrompt() {
+	state.updates.prompt = false
+}
+
+func (state *model) confirmAutomaticUpdate() {
+	panel := &state.updates
+	if !panel.prompt || panel.prepared == nil || panel.busy() {
+		return
+	}
+	panel.prompt = false
+	panel.autoInstall = true
+	state.requestUpdateInstall()
+	if !panel.quitPending && !panel.installing {
+		panel.autoInstall = false
+		panel.prompt = true
+	}
+}
+
+func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+	if !state.updates.prompt || state.session.Pending() != nil || state.updates.installing {
+		return
+	}
+	canvas.PushLayer(21)
+	canvas.PushFocusScope(updatePromptScope)
+	canvas.Fill(viewport, ui.RGBA(15, 19, 22, 0.45))
+	canvas.HitWithOptions(updatePromptBackID, viewport, state.local("稍后安装", "Install later"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true})
+	if canvas.Clicked(updatePromptBackID) {
+		state.dismissUpdatePrompt()
+	}
+	width := min(float32(440), viewport.Width-40)
+	box := ui.Rect{X: (viewport.Width - width) / 2, Y: (viewport.Height - 190) / 2, Width: width, Height: 190}
+	canvas.RoundedBorder(box, 7, 1, palette.border, palette.background)
+	canvas.Block(box)
+	canvas.Label(state.local("更新已准备好", "Update ready to install"), ui.Rect{X: box.X + 22, Y: box.Y + 18, Width: width - 44, Height: 30}, gfx.TextStyle{Size: state.uiSize(17), Weight: gfx.WeightSemibold, Color: palette.ink})
+	version := state.local("版本 ", "Version ") + state.updates.offer.Version + " · " + buildinfo.Channel
+	canvas.Label(version, ui.Rect{X: box.X + 22, Y: box.Y + 53, Width: width - 44, Height: 22}, gfx.TextStyle{Size: state.uiSize(12), Color: palette.ink})
+	message := state.local("保存未完成的文档后安装并重启。", "Save your open documents before installing and restarting.")
+	canvas.Label(message, ui.Rect{X: box.X + 22, Y: box.Y + 83, Width: width - 44, Height: 24}, gfx.TextStyle{Size: state.uiSize(12), Color: palette.muted})
+	button(canvas, updateLaterID, state.local("稍后", "Later"), ui.Rect{X: box.X + width - 252, Y: box.Y + 135, Width: 96, Height: 32}, false, palette, state.dismissUpdatePrompt)
+	button(canvas, updateConfirmID, state.local("保存并安装", "Save and install"), ui.Rect{X: box.X + width - 145, Y: box.Y + 135, Width: 123, Height: 32}, true, palette, state.confirmAutomaticUpdate)
+	canvas.SetInitialFocus(updateLaterID)
+	canvas.SetEscapeTarget(updateLaterID)
+	canvas.TrapFocus(updatePromptScope)
+	canvas.PopFocusScope()
+	canvas.PopLayer()
 }
 
 func (state *model) updateStatusText() string {
@@ -266,12 +442,16 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	}
 	view.button(copyDiagnosticsID, copyLabel, view.row(card, 2, "Commit: "+buildinfo.Commit, 144), false, !panel.installing, state.copyDiagnostics)
 	bounds.Y += settingsGroupHeight(3) + settingsGroupGap
-	card = view.group(bounds, local("增量更新", "Software updates"), 3)
+	card = view.group(bounds, local("增量更新", "Software updates"), 4)
 	auto := local("启动时检查更新", "Check on startup")
 	if view.switchControl(autoCheckUpdatesID, view.row(card, 0, auto, 44), auto, state.preferences.AutoCheckUpdates, !panel.installing) {
 		view.change(func(next *session.Preferences) { next.AutoCheckUpdates = !next.AutoCheckUpdates })
 	}
-	status := view.cardRow(card, 1)
+	auto = local("自动更新", "Automatic updates")
+	if view.switchControl(autoUpdateID, view.row(card, 1, auto, 44), auto, state.preferences.AutoUpdate, !panel.installing) {
+		view.change(func(next *session.Preferences) { next.AutoUpdate = !next.AutoUpdate })
+	}
+	status := view.cardRow(card, 2)
 	if panel.phase == updateDownloading || panel.offer != nil {
 		status.Height = 21
 	}
@@ -301,7 +481,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	if hasAction {
 		controlWidth += 178
 	}
-	buttons := view.row(card, 2, "", controlWidth)
+	buttons := view.row(card, 3, "", controlWidth)
 	checkRect := ui.Rect{X: buttons.X, Y: buttons.Y, Width: 154, Height: buttons.Height}
 	view.button(checkUpdatesID, check, checkRect, !hasAction, !panel.busy() && panel.service != nil, state.startUpdateCheck)
 	actionRect := ui.Rect{X: buttons.X + 162, Y: buttons.Y, Width: 170, Height: buttons.Height}
@@ -316,7 +496,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		label := local("下载更新", "Download update")
 		view.button(downloadUpdateID, label, actionRect, true, !panel.busy(), state.startUpdateDownload)
 	}
-	bounds.Y += settingsGroupHeight(3) + settingsGroupGap
+	bounds.Y += settingsGroupHeight(4) + settingsGroupGap
 	card = view.group(bounds, local("项目链接", "Project links"), 1)
 	buttons = view.row(card, 0, "MarkStack", 246)
 	for index, link := range []struct {

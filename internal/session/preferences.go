@@ -46,6 +46,7 @@ type Preferences struct {
 	UITextSize          string                `json:"uiTextSize"`
 	ShowTabNumbers      bool                  `json:"showTabNumbers"`
 	AutoCheckUpdates    bool                  `json:"autoCheckUpdates"`
+	AutoUpdate          bool                  `json:"autoUpdate,omitempty"`
 	PDFHeader           bool                  `json:"pdf_header"`
 	PDFFooter           bool                  `json:"pdf_footer"`
 	PDFPreset           string                `json:"pdf_preset"`

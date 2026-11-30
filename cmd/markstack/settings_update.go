@@ -22,6 +22,8 @@ var (
 	menuCheckUpdatesID = controlTree.ID(page, "menu-check-updates")
 	autoCheckUpdatesID = controlTree.ID(page, "auto-check-updates")
 	autoUpdateID       = controlTree.ID(page, "auto-update")
+	updateStableID     = controlTree.ID(page, "update-channel-stable")
+	updateBetaID       = controlTree.ID(page, "update-channel-beta")
 	checkUpdatesID     = controlTree.ID(page, "check-updates")
 	downloadUpdateID   = controlTree.ID(page, "download-update")
 	cancelUpdateID     = controlTree.ID(page, "cancel-update")
@@ -217,16 +219,66 @@ func (state *model) refreshPendingUpdate() {
 }
 
 func (state *model) configureUpdates() {
-	store, err := defaultPreferencesStore()
+	store := state.settingsStore
+	var err error
+	if store == nil {
+		var fallback session.PreferencesStore
+		fallback, err = defaultPreferencesStore()
+		store = &fallback
+	}
 	if err == nil {
+		channel := selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel)
 		state.updates.service, err = updater.New(updater.Config{
-			Version: buildinfo.Version, Channel: buildinfo.Channel, FeedURL: buildinfo.FeedURL,
-			PublicKey: buildinfo.PublicKey, Directory: filepath.Join(filepath.Dir(store.Path), "updates"),
+			Version: buildinfo.Version, Channel: channel, InstalledChannel: buildinfo.Channel,
+			FeedURL: updateFeedURL(channel, buildinfo.Channel, buildinfo.FeedURL, buildinfo.BetaFeedURL, buildinfo.StableFeedURL), PublicKey: buildinfo.PublicKey,
+			Directory: filepath.Join(filepath.Dir(store.Path), "updates"),
 		})
 	}
 	if err != nil {
 		state.updates.service = nil
 		state.updates.err = err
+	}
+}
+
+func selectedUpdateChannel(preferred, installed string) string {
+	if preferred == "beta" || preferred == "stable" {
+		return preferred
+	}
+	if installed == "beta" {
+		return "beta"
+	}
+	return "stable"
+}
+
+func updateFeedURL(channel, installed, own, beta, stable string) string {
+	switch channel {
+	case "beta":
+		if beta != "" {
+			return beta
+		}
+	case "stable":
+		if stable != "" {
+			return stable
+		}
+	}
+	if channel == installed {
+		return own
+	}
+	return ""
+}
+
+func (state *model) switchUpdateChannel() {
+	panel := &state.updates
+	panel.stopAutomaticTimer()
+	panel.prepared.Close()
+	panel.prepared, panel.offer, panel.err = nil, nil, nil
+	panel.phase, panel.prompt, panel.automatic = updateIdle, false, false
+	state.configureUpdates()
+	if state.preferences.AutoUpdate {
+		state.armAutomaticUpdate(panel.checkInterval())
+		state.startUpdateCheckWithMode(true)
+	} else {
+		state.startUpdateCheck()
 	}
 }
 
@@ -381,7 +433,7 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 	canvas.RoundedBorder(box, 7, 1, palette.border, palette.background)
 	canvas.Block(box)
 	canvas.Label(state.local("更新已准备好", "Update ready to install"), ui.Rect{X: box.X + 22, Y: box.Y + 18, Width: width - 44, Height: 30}, gfx.TextStyle{Size: state.uiSize(17), Weight: gfx.WeightSemibold, Color: palette.ink})
-	version := state.local("版本 ", "Version ") + state.updates.offer.Version + " · " + buildinfo.Channel
+	version := state.local("版本 ", "Version ") + state.updates.offer.Version + " · " + selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel)
 	canvas.Label(version, ui.Rect{X: box.X + 22, Y: box.Y + 53, Width: width - 44, Height: 22}, gfx.TextStyle{Size: state.uiSize(12), Color: palette.ink})
 	message := state.local("保存未完成的文档后安装并重启。", "Save your open documents before installing and restarting.")
 	canvas.Label(message, ui.Rect{X: box.X + 22, Y: box.Y + 83, Width: width - 44, Height: 24}, gfx.TextStyle{Size: state.uiSize(12), Color: palette.muted})
@@ -406,6 +458,8 @@ func (state *model) updateStatusText() string {
 		return local("应用目录不可写；请手动安装新版。", "The app location is not writable. Install the new version manually.")
 	case errors.Is(panel.err, update.ErrSignature):
 		return local("更新签名无法验证，已拒绝。", "Couldn't verify the update signature. Update rejected.")
+	case errors.Is(panel.err, updater.ErrNoRelease):
+		return local("所选通道尚未发布版本。", "No releases in this update channel yet.")
 	case panel.service == nil && (panel.err == nil || errors.Is(panel.err, updater.ErrNotConfigured)):
 		return local("此构建未配置自动升级。", "Updates are not configured for this build.")
 	case panel.err != nil:
@@ -415,6 +469,9 @@ func (state *model) updateStatusText() string {
 	case updateChecking:
 		return local("正在检查更新…", "Checking for updates…")
 	case updateCurrent:
+		if selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel) != buildinfo.Channel {
+			return local("所选通道暂无不低于当前版本的发布。", "No release in this channel at or above your version.")
+		}
 		return local("已是最新版本。", "You're up to date.")
 	case updateAvailable:
 		return local("发现新版本 ", "Update available: ") + panel.offer.Version
@@ -449,7 +506,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	}
 	view.button(copyDiagnosticsID, copyLabel, view.row(card, 2, "Commit: "+buildinfo.Commit, 144), false, !panel.installing, state.copyDiagnostics)
 	bounds.Y += settingsGroupHeight(3) + settingsGroupGap
-	card = view.group(bounds, local("增量更新", "Software updates"), 4)
+	card = view.group(bounds, local("增量更新", "Software updates"), 5)
 	auto := local("启动时检查更新", "Check on startup")
 	if view.switchControl(autoCheckUpdatesID, view.row(card, 0, auto, 44), auto, state.preferences.AutoCheckUpdates, !panel.installing) {
 		view.change(func(next *session.Preferences) { next.AutoCheckUpdates = !next.AutoCheckUpdates })
@@ -458,7 +515,13 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	if view.switchControl(autoUpdateID, view.row(card, 1, auto, 44), auto, state.preferences.AutoUpdate, !panel.installing) {
 		view.change(func(next *session.Preferences) { next.AutoUpdate = !next.AutoUpdate })
 	}
-	status := view.cardRow(card, 2)
+	view.segments(view.row(card, 2, local("更新通道", "Update channel"), 246), selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel), []settingOption{
+		{updateStableID, "stable", local("正式版", "Stable"), local("使用正式版更新", "Use stable updates")},
+		{updateBetaID, "beta", "Beta", local("使用 Beta 更新", "Use beta updates")},
+	}, !panel.busy() && panel.refreshCancel == nil, func(value string) {
+		view.change(func(next *session.Preferences) { next.UpdateChannel = value })
+	})
+	status := view.cardRow(card, 3)
 	if panel.phase == updateDownloading || panel.offer != nil {
 		status.Height = 21
 	}
@@ -488,7 +551,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	if hasAction {
 		controlWidth += 178
 	}
-	buttons := view.row(card, 3, "", controlWidth)
+	buttons := view.row(card, 4, "", controlWidth)
 	checkRect := ui.Rect{X: buttons.X, Y: buttons.Y, Width: 154, Height: buttons.Height}
 	view.button(checkUpdatesID, check, checkRect, !hasAction, !panel.busy() && panel.service != nil, state.startUpdateCheck)
 	actionRect := ui.Rect{X: buttons.X + 162, Y: buttons.Y, Width: 170, Height: buttons.Height}
@@ -503,7 +566,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		label := local("下载更新", "Download update")
 		view.button(downloadUpdateID, label, actionRect, true, !panel.busy(), state.startUpdateDownload)
 	}
-	bounds.Y += settingsGroupHeight(4) + settingsGroupGap
+	bounds.Y += settingsGroupHeight(5) + settingsGroupGap
 	card = view.group(bounds, local("项目链接", "Project links"), 1)
 	buttons = view.row(card, 0, "MarkStack", 246)
 	for index, link := range []struct {
@@ -534,6 +597,7 @@ func updateSize(bytes int64) string {
 func (state *model) copyDiagnostics() {
 	value := strings.Join([]string{
 		"MarkStack: " + buildinfo.Version, "Channel: " + buildinfo.Channel, "Commit: " + buildinfo.Commit,
+		"Update channel: " + selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel),
 		"Platform: " + runtime.GOOS + "/" + runtime.GOARCH, "Go: " + runtime.Version(), "Viva: " + buildinfo.VivaVersion(),
 	}, "\n")
 	if err := app.SetClipboardText(value); err != nil {

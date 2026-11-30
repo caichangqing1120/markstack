@@ -21,7 +21,7 @@ func TestPreferencesStoreDefaultsAndPrivateRoundTrip(t *testing.T) {
 	if err != nil || defaultState != (Preferences{Version: 1, SourceSize: 16, ReadingSize: 16, LineSpacing: "standard", EditorWidth: "standard", ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"}) {
 		t.Fatalf("missing preferences=%+v, %v", defaultState, err)
 	}
-	next := Preferences{Version: 1, Dark: true, SourceSize: 20, ReadingSize: 18, LineSpacing: "relaxed", EditorWidth: "wide", ReadingTheme: "soft", Language: "en", UITextSize: "large", ShowTabNumbers: true, AutoCheckUpdates: true, AutoUpdate: true, PDFHeader: true, PDFFooter: true, PDFPreset: "compact"}
+	next := Preferences{Version: 1, Dark: true, SourceSize: 20, ReadingSize: 18, LineSpacing: "relaxed", EditorWidth: "wide", ReadingTheme: "soft", Language: "en", UITextSize: "large", ShowTabNumbers: true, AutoCheckUpdates: true, AutoUpdate: true, UpdateChannel: "beta", PDFHeader: true, PDFFooter: true, PDFPreset: "compact"}
 	if err := store.Save(next); err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +56,18 @@ func TestPreferencesReadingThemesRoundTrip(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPreferencesRejectsUnknownUpdateChannel(t *testing.T) {
+	state := DefaultPreferences()
+	state.UpdateChannel = "nightly"
+	if state.Valid() {
+		t.Fatal("accepted an unknown update channel")
+	}
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	if err := store.Save(state); !errors.Is(err, ErrCorruptPreferences) {
+		t.Fatalf("saved an unknown update channel: %v", err)
 	}
 }
 

@@ -13,6 +13,9 @@ if [[ $channel == beta ]]; then
 else
     [[ ${MARKSTACK_UPDATE_FEED_URL:-} =~ ^https://[A-Za-z0-9./_-]+/releases/latest/download/latest\.json$ ]]
 fi
+feed_base=${MARKSTACK_UPDATE_FEED_URL%/releases/*}
+stable_feed_url=$feed_base/releases/latest/download/latest.json
+beta_feed_url=$feed_base/releases/download/beta/latest.json
 
 mkdir -p -- "$4"
 out=$(cd -- "$4" && pwd -P)
@@ -30,7 +33,7 @@ awk -v version="$version" '
     { print }
 ' viva.toml > "$scratch/viva.toml"
 
-flags="-s -w -buildid= -X markstack/internal/buildinfo.Version=$version -X markstack/internal/buildinfo.Commit=$commit -X markstack/internal/buildinfo.Channel=$channel -X markstack/internal/buildinfo.FeedURL=$MARKSTACK_UPDATE_FEED_URL -X markstack/internal/buildinfo.PublicKey=$MARKSTACK_UPDATE_PUBLIC_KEY"
+flags="-s -w -buildid= -X markstack/internal/buildinfo.Version=$version -X markstack/internal/buildinfo.Commit=$commit -X markstack/internal/buildinfo.Channel=$channel -X markstack/internal/buildinfo.FeedURL=$MARKSTACK_UPDATE_FEED_URL -X markstack/internal/buildinfo.BetaFeedURL=$beta_feed_url -X markstack/internal/buildinfo.StableFeedURL=$stable_feed_url -X markstack/internal/buildinfo.PublicKey=$MARKSTACK_UPDATE_PUBLIC_KEY"
 program="$scratch/markstack"
 cgo=0
 if [[ $target == darwin ]]; then

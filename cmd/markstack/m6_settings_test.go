@@ -50,6 +50,7 @@ func TestM6DriverSettingsAndAbout(t *testing.T) {
 	if diagnostics := driver.Clipboard(); !strings.Contains(diagnostics, "Platform:") || !strings.Contains(diagnostics, "Viva:") || strings.Contains(diagnostics, store.Path) {
 		t.Fatalf("diagnostics copy = %q", diagnostics)
 	}
+	scrollSettings(t, driver, 1000)
 	clickID(t, driver, projectIssuesID)
 	if opened, ok := driver.LastOpenedURL(); !ok || opened != projectURL+"/issues" {
 		t.Fatalf("issues link = %q, %t", opened, ok)
@@ -77,6 +78,82 @@ func TestM6DriverSettingsAndAbout(t *testing.T) {
 	clickID(t, driver, confirmResetPreferencesID)
 	if defaults, err := store.Load(); err != nil || defaults != session.DefaultPreferences() {
 		t.Fatalf("reset failed: %+v, %v", defaults, err)
+	}
+}
+
+func TestM6DriverUpdateChannelSelection(t *testing.T) {
+	state, driver := testDriver(t)
+	store := session.PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	if err := state.enablePreferences(store); err != nil {
+		t.Fatal(err)
+	}
+	if selected := selectedUpdateChannel(state.preferences.UpdateChannel, "beta"); selected != "beta" {
+		t.Fatalf("beta build default channel = %q", selected)
+	}
+	if selected := selectedUpdateChannel(state.preferences.UpdateChannel, "stable"); selected != "stable" {
+		t.Fatalf("stable build default channel = %q", selected)
+	}
+	if got := updateFeedURL("stable", "beta", "own", "beta-feed", "stable-feed"); got != "stable-feed" {
+		t.Fatalf("selected stable feed = %q", got)
+	}
+	if got := updateFeedURL("beta", "stable", "own", "beta-feed", "stable-feed"); got != "beta-feed" {
+		t.Fatalf("selected beta feed = %q", got)
+	}
+	clickID(t, driver, fileMenuID)
+	clickID(t, driver, menuSettingsID)
+	clickID(t, driver, settingsAboutID)
+	clickID(t, driver, updateBetaID)
+	if stored, err := store.Load(); err != nil || stored.UpdateChannel != "beta" || !hasText(driver, "Beta") {
+		t.Fatalf("beta channel was not saved: %+v, %v", stored, err)
+	}
+	clickID(t, driver, updateStableID)
+	if stored, err := store.Load(); err != nil || stored.UpdateChannel != "stable" {
+		t.Fatalf("stable channel was not saved: %+v, %v", stored, err)
+	}
+}
+
+func TestM6DriverUpdateChannelSwitchClearsPendingPackage(t *testing.T) {
+	state, _ := testDriver(t)
+	store := session.PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	if err := state.enablePreferences(store); err != nil {
+		t.Fatal(err)
+	}
+	state.updates.offer = &updater.Offer{Version: "0.2.0"}
+	state.updates.prepared = &updater.Prepared{}
+	state.updates.phase = updateReady
+	state.updates.prompt = true
+	next := state.preferences
+	next.UpdateChannel = "beta"
+	if err := state.applyPreferences(next); err != nil {
+		t.Fatal(err)
+	}
+	if state.updates.offer != nil || state.updates.prepared != nil || state.updates.prompt || state.updates.phase != updateIdle {
+		t.Fatal("switching update channels retained the previous channel's package")
+	}
+	state.updates.cancel = func() {}
+	next.UpdateChannel = "stable"
+	if err := state.applyPreferences(next); err == nil {
+		t.Fatal("changed update channel while an update was running")
+	}
+	if stored, err := store.Load(); err != nil || stored.UpdateChannel != "beta" {
+		t.Fatalf("busy channel change was persisted: %+v, %v", stored, err)
+	}
+	state.updates.cancel = nil
+}
+
+func TestM6DriverMissingUpdateChannelStatus(t *testing.T) {
+	state, _ := testDriver(t)
+	state.preferences.Language = "en"
+	state.updates.err = updater.ErrNoRelease
+	if status := state.updateStatusText(); status != "No releases in this update channel yet." {
+		t.Fatalf("missing update channel status = %q", status)
+	}
+	state.updates.err = nil
+	state.updates.service = &driverUpdateService{}
+	state.updates.phase = updateCurrent
+	state.preferences.UpdateChannel = "beta"
+	if status := state.updateStatusText(); status != "No release in this channel at or above your version." {
+		t.Fatalf("older cross-channel status = %q", status)
 	}
 }
 

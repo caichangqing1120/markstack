@@ -37,7 +37,7 @@ func TestMain(testingMain *testing.M) {
 }
 
 func TestHTTPSUpdate(t *testing.T) {
-	for _, scenario := range []string{"patch", "beta-patch", "wrong-channel", "wrong-channel-stable", "fallback", "no-patch", "bad-signature", "cancel-resume", "bad-checksum"} {
+	for _, scenario := range []string{"patch", "beta-patch", "cross-channel-full", "cross-channel-equal", "cross-channel-older", "wrong-channel", "wrong-channel-stable", "feed-missing", "fallback", "no-patch", "bad-signature", "cancel-resume", "bad-checksum"} {
 		t.Run(scenario, func(t *testing.T) {
 			public, private, err := ed25519.GenerateKey(nil)
 			if err != nil {
@@ -50,6 +50,10 @@ func TestHTTPSUpdate(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				switch request.URL.Path {
 				case "/latest.json":
+					if scenario == "feed-missing" {
+						http.NotFound(writer, request)
+						return
+					}
 					_, _ = writer.Write(feed)
 				case "/latest.json.sig":
 					_, _ = writer.Write(signature)
@@ -84,7 +88,8 @@ func TestHTTPSUpdate(t *testing.T) {
 			}
 			full := update.Asset{OS: runtime.GOOS, Arch: runtime.GOARCH, Format: format, URL: server.URL + "/full", Size: int64(len(fullBody)), SHA256: digest(fullBody)}
 			assets := []update.Asset{full}
-			wantPatch := scenario == "patch" || scenario == "beta-patch" || scenario == "fallback"
+			crossChannel := scenario == "cross-channel-full" || scenario == "cross-channel-equal" || scenario == "cross-channel-older"
+			wantPatch := scenario == "patch" || scenario == "beta-patch" || scenario == "fallback" || crossChannel
 			if wantPatch {
 				patchAsset := full
 				if runtime.GOOS == "windows" {
@@ -101,13 +106,22 @@ func TestHTTPSUpdate(t *testing.T) {
 			if scenario == "beta-patch" {
 				channel = "beta"
 			}
+			if crossChannel {
+				channel = "beta"
+			}
 			feedChannel := channel
 			if scenario == "wrong-channel" {
 				channel, feedChannel = "beta", "stable"
 			} else if scenario == "wrong-channel-stable" {
 				channel, feedChannel = "stable", "beta"
 			}
-			feed, err = json.Marshal(update.Feed{Schema: update.SchemaVersion, App: buildinfo.AppID, Channel: feedChannel, Latest: update.Release{Version: "0.2.0", Assets: assets}})
+			latestVersion := "0.2.0"
+			if scenario == "cross-channel-equal" {
+				latestVersion = "0.1.0"
+			} else if scenario == "cross-channel-older" {
+				latestVersion = "0.0.9"
+			}
+			feed, err = json.Marshal(update.Feed{Schema: update.SchemaVersion, App: buildinfo.AppID, Channel: feedChannel, Latest: update.Release{Version: latestVersion, Assets: assets}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -121,7 +135,11 @@ func TestHTTPSUpdate(t *testing.T) {
 				signature = []byte(signed)
 			}
 			updates := filepath.Join(t.TempDir(), "MarkStack", "updates")
-			client, err := New(Config{FeedURL: server.URL + "/latest.json", PublicKey: base64.StdEncoding.EncodeToString(public), Version: "0.1.0", Channel: channel, Directory: updates, HTTP: server.Client()})
+			installedChannel := channel
+			if crossChannel {
+				installedChannel = "stable"
+			}
+			client, err := New(Config{FeedURL: server.URL + "/latest.json", PublicKey: base64.StdEncoding.EncodeToString(public), Version: "0.1.0", Channel: channel, InstalledChannel: installedChannel, Directory: updates, HTTP: server.Client()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -135,13 +153,25 @@ func TestHTTPSUpdate(t *testing.T) {
 				}
 				return
 			}
+			if scenario == "feed-missing" {
+				if !errors.Is(err, ErrNoRelease) || offer != nil {
+					t.Fatalf("missing selected feed: %+v, %v", offer, err)
+				}
+				return
+			}
 			if scenario == "wrong-channel" || scenario == "wrong-channel-stable" {
 				if !errors.Is(err, update.ErrManifest) || offer != nil {
 					t.Fatalf("cross-channel offer: %+v, %v", offer, err)
 				}
 				return
 			}
-			if err != nil || offer == nil || offer.Version != "0.2.0" || offer.FullSize != full.Size || (offer.PatchSize > 0) != wantPatch {
+			if scenario == "cross-channel-older" {
+				if err != nil || offer != nil {
+					t.Fatalf("cross-channel downgrade offer: %+v, %v", offer, err)
+				}
+				return
+			}
+			if err != nil || offer == nil || offer.Version != latestVersion || offer.FullSize != full.Size || (offer.PatchSize > 0) != (wantPatch && !crossChannel) {
 				t.Fatalf("offer = %+v, %v", offer, err)
 			}
 			if scenario == "cancel-resume" {
@@ -177,8 +207,11 @@ func TestHTTPSUpdate(t *testing.T) {
 			} else if prepared.options.Artifact == "" || prepared.options.Asset.Format != format || fullHits.Load() == 0 {
 				t.Fatalf("full not used: %+v", prepared.options)
 			}
-			if wantPatch && patchHits.Load() != 1 {
+			if wantPatch && !crossChannel && patchHits.Load() != 1 {
 				t.Fatalf("patch hits = %d", patchHits.Load())
+			}
+			if crossChannel && patchHits.Load() != 0 {
+				t.Fatalf("cross-channel update fetched a patch: %d", patchHits.Load())
 			}
 			if scenario == "cancel-resume" && resumed.Load() != 1 {
 				t.Fatal("download did not resume with Range")

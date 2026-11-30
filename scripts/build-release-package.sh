@@ -46,14 +46,20 @@ package=(go tool viva package -C "$scratch" --target "$target" --arch "$arch" --
 case $target in
     darwin)
         signing=(--notarize)
-        if [[ ${MARKSTACK_UNSIGNED_DEVELOPMENT:-} == 1 ]]; then signing=(--no-sign); fi
+        if [[ $channel == beta ]]; then
+            signing=(--sign-identity -)
+        elif [[ ${MARKSTACK_UNSIGNED_DEVELOPMENT:-} == 1 ]]; then
+            signing=(--no-sign)
+        fi
         "${package[@]}" --format zip --out "$out/MarkStack.app" "${signing[@]}"
         ;;
     windows)
-        go tool viva sign --target windows --program "$program"
+        windows_signing=()
+        if [[ $channel == beta ]]; then windows_signing=(--no-sign); fi
+        go tool viva sign --target windows --program "$program" "${windows_signing[@]}"
         "${package[@]}" --format nsis,zip --out "$out" \
             --file "$root/internal/exportpdf/font/OFL.txt=PDF-Font-OFL.txt" \
-            --file "$root/assets/lucide/LICENSE=Lucide-LICENSE.txt"
+            --file "$root/assets/lucide/LICENSE=Lucide-LICENSE.txt" "${windows_signing[@]}"
         ;;
     linux)
         "${package[@]}" --format tar.gz,deb --out "$out" --no-sign

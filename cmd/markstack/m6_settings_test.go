@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -120,13 +122,15 @@ func TestPDFSettingsPersistAndApplyAtExport(t *testing.T) {
 }
 
 type driverUpdateService struct {
-	checked       chan struct{}
-	started       chan struct{}
-	waitForCancel bool
-	checkWait     bool
-	noUpdate      bool
-	installErr    error
-	installed     int
+	checked         chan struct{}
+	started         chan struct{}
+	waitForCancel   bool
+	checkWait       bool
+	noUpdate        bool
+	installErr      error
+	installed       int
+	failPrepareOnce atomic.Bool
+	prepareAttempts atomic.Int32
 }
 
 func (service *driverUpdateService) Check(ctx context.Context) (*updater.Offer, error) {
@@ -270,6 +274,46 @@ func TestM6DriverEnablingAutomaticUpdateDownloadsAvailableOffer(t *testing.T) {
 	}
 }
 
+func TestM6DriverAutomaticDownloadRetriesAfterFailure(t *testing.T) {
+	state, driver := testDriver(t)
+	service := &driverUpdateService{checked: make(chan struct{}, 8)}
+	service.failPrepareOnce.Store(true)
+	state.updates.service = service
+	state.updates.initialDelay = 5 * time.Millisecond
+	state.updates.interval = 30 * time.Millisecond
+	state.preferences.AutoUpdate = true
+	t.Cleanup(state.updates.close)
+	state.startUpdateCheckOnLaunch()
+	deadline := time.Now().Add(2 * time.Second)
+	for state.updates.phase != updateFailed && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if state.updates.phase != updateFailed || service.prepareAttempts.Load() != 1 || state.updates.offer == nil {
+		t.Fatal("first automatic download did not fail with a retained offer")
+	}
+	for !state.updates.prompt && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if service.prepareAttempts.Load() != 2 || state.updates.prepared == nil || !state.updates.prompt {
+		t.Fatalf("automatic update did not retry the same release: attempts=%d phase=%d", service.prepareAttempts.Load(), state.updates.phase)
+	}
+	for len(service.checked) < 3 && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if len(service.checked) < 3 || service.prepareAttempts.Load() != 2 {
+		t.Fatal("hourly check downloaded an already prepared release again")
+	}
+}
+
 func TestM6DriverAutomaticInstallWaitsForSavedDocuments(t *testing.T) {
 	state, driver := testDriver(t)
 	state.preferences.Language = "en"
@@ -389,6 +433,10 @@ func TestM6DriverAutomaticInstallWaitsForSavedDocuments(t *testing.T) {
 }
 
 func (service *driverUpdateService) Prepare(ctx context.Context, _ *updater.Offer, progress func(updater.Progress)) (*updater.Prepared, error) {
+	service.prepareAttempts.Add(1)
+	if service.failPrepareOnce.Swap(false) {
+		return nil, errors.New("temporary download failure")
+	}
 	progress(updater.Progress{Done: 50, Total: 100, Delta: true})
 	if service.waitForCancel {
 		close(service.started)

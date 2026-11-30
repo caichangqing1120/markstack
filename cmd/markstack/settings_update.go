@@ -195,7 +195,14 @@ func (state *model) refreshPendingUpdate() {
 				panel.refreshCancel = nil
 			}
 			cancel()
-			if canceled || err != nil || offer == nil || !state.preferences.AutoUpdate || panel.prompt || panel.busy() || panel.offer != nil && offer.Version == panel.offer.Version {
+			if canceled || err != nil || offer == nil || !state.preferences.AutoUpdate || panel.prompt || panel.busy() {
+				return
+			}
+			if panel.offer != nil && offer.Version == panel.offer.Version {
+				if panel.prepared == nil {
+					panel.automatic = true
+					state.startUpdateDownload()
+				}
 				return
 			}
 			panel.prepared.Close()

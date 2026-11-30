@@ -59,9 +59,9 @@ MarkStack (墨栈) is a native desktop Markdown workspace built in **Go 1.26** a
 | Source / Split / Read Mode | `Primary + Alt + 1` / `2` / `3` |
 | Filter Files / Workspace Search / Find in Doc | `Primary + F` / `Primary + Shift + F` / `Primary + Alt + F` |
 
-## Installation & First Launch (Unsigned Builds)
+## Installation & First Launch (Unnotarized Builds)
 
-Pre-built binaries are currently **unsigned** (no Apple Developer notarization or Windows Authenticode certificate yet):
+Pre-built binaries currently have no Apple Developer notarization or Windows Authenticode certificate. Beta macOS bundles are signed ad hoc for the in-app updater, but this does not satisfy Gatekeeper for the first browser download. The signed beta update feed verifies full downloads and delta patches independently of developer signing:
 
 - **macOS**: After dragging `MarkStack.app` into `/Applications`, if macOS reports *"MarkStack is damaged"* or *"cannot be verified"*, remove the quarantine attribute with one command and launch:
   ```sh

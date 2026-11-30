@@ -5,11 +5,13 @@ import "runtime/debug"
 const AppID = "dev.markstack.app"
 
 var (
-	Version   = "0.1.0"
-	Commit    = "development"
-	Channel   = "development"
-	FeedURL   = ""
-	PublicKey = ""
+	Version       = "0.1.0"
+	Commit        = "development"
+	Channel       = "development"
+	FeedURL       = ""
+	BetaFeedURL   = ""
+	StableFeedURL = ""
+	PublicKey     = ""
 )
 
 func VivaVersion() string {

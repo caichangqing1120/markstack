@@ -47,6 +47,7 @@ type Preferences struct {
 	ShowTabNumbers      bool                  `json:"showTabNumbers"`
 	AutoCheckUpdates    bool                  `json:"autoCheckUpdates"`
 	AutoUpdate          bool                  `json:"autoUpdate,omitempty"`
+	UpdateChannel       string                `json:"updateChannel,omitempty"`
 	PDFHeader           bool                  `json:"pdf_header"`
 	PDFFooter           bool                  `json:"pdf_footer"`
 	PDFPreset           string                `json:"pdf_preset"`
@@ -248,6 +249,7 @@ func validPreferences(state Preferences) bool {
 		(state.EditorWidth == "standard" || state.EditorWidth == "wide" || state.EditorWidth == "full") &&
 		(state.Language == "system" || state.Language == "zh-CN" || state.Language == "en") &&
 		(state.UITextSize == "small" || state.UITextSize == "medium" || state.UITextSize == "large") &&
+		(state.UpdateChannel == "" || state.UpdateChannel == "beta" || state.UpdateChannel == "stable") &&
 		(state.PDFPreset == "standard" || state.PDFPreset == "compact" || state.PDFPreset == "academic") &&
 		state.Shortcuts.Validate() == nil
 }

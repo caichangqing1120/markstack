@@ -15,10 +15,11 @@ import (
 )
 
 var ErrNotConfigured = errors.New("updates are not configured for this build")
+var ErrNoRelease = errors.New("no releases in the selected update channel")
 
 type Config struct {
-	Version, Channel, FeedURL, PublicKey, Directory string
-	HTTP                                            *http.Client
+	Version, Channel, InstalledChannel, FeedURL, PublicKey, Directory string
+	HTTP                                                              *http.Client
 }
 
 type Client struct {
@@ -27,6 +28,8 @@ type Client struct {
 	directory  string
 	executable string
 	install    func(update.InstallOptions, func()) error
+	allowDelta bool
+	feedURL    string
 }
 
 type Offer struct {
@@ -67,8 +70,17 @@ func New(config Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	installedChannel := config.InstalledChannel
+	if installedChannel == "" {
+		installedChannel = config.Channel
+	}
+	allowDelta := installedChannel == config.Channel
+	current := config.Version
+	if !allowDelta {
+		current = "0.0.0"
+	}
 	client, err := update.New(update.Config{
-		Current: config.Version, App: buildinfo.AppID, Channel: config.Channel,
+		Current: current, App: buildinfo.AppID, Channel: config.Channel,
 		FeedURL: config.FeedURL, PublicKeys: []ed25519.PublicKey{key}, HTTP: config.HTTP,
 	})
 	if err != nil {
@@ -81,13 +93,22 @@ func New(config Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{client: client, version: config.Version, directory: directory, install: update.Install}, nil
+	return &Client{client: client, version: config.Version, directory: directory, install: update.Install, allowDelta: allowDelta, feedURL: config.FeedURL}, nil
 }
 
 func (client *Client) Check(ctx context.Context) (*Offer, error) {
 	feed, err := client.client.Check(ctx)
+	if err != nil && err.Error() == "update: "+client.feedURL+": 404 Not Found" {
+		return nil, ErrNoRelease
+	}
 	if err != nil || feed == nil {
 		return nil, err
+	}
+	if !client.allowDelta {
+		order, err := update.Compare(feed.Latest.Version, client.version)
+		if err != nil || order < 0 {
+			return nil, err
+		}
 	}
 	full, err := feed.Asset(runtime.GOOS, runtime.GOARCH)
 	if err != nil {
@@ -97,12 +118,14 @@ func (client *Client) Check(ctx context.Context) (*Offer, error) {
 		return nil, fmt.Errorf("%w: missing Windows installer", update.ErrNoAsset)
 	}
 	offer := &Offer{owner: client, version: feed.Latest.Version, Version: feed.Latest.Version, FullSize: full.Size, full: full}
-	for _, asset := range feed.Latest.Assets {
-		if asset.OS != full.OS || asset.Arch != full.Arch {
-			continue
-		}
-		if patch, ok := asset.PatchFrom(client.version); ok && patch.Size < full.Size && (offer.PatchSize == 0 || patch.Size < offer.PatchSize) {
-			offer.patch, offer.patchAsset, offer.PatchSize = patch, asset, patch.Size
+	if client.allowDelta {
+		for _, asset := range feed.Latest.Assets {
+			if asset.OS != full.OS || asset.Arch != full.Arch {
+				continue
+			}
+			if patch, ok := asset.PatchFrom(client.version); ok && patch.Size < full.Size && (offer.PatchSize == 0 || patch.Size < offer.PatchSize) {
+				offer.patch, offer.patchAsset, offer.PatchSize = patch, asset, patch.Size
+			}
 		}
 	}
 	return offer, nil

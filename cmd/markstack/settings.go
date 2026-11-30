@@ -140,6 +140,10 @@ func (state *model) applyPreferences(next session.Preferences) error {
 	if !next.Valid() {
 		return session.ErrCorruptPreferences
 	}
+	channelChanged := next.UpdateChannel != state.preferences.UpdateChannel
+	if channelChanged && (state.updates.busy() || state.updates.refreshCancel != nil) {
+		return errors.New("update channel cannot change while an update is running")
+	}
 	if state.settingsStore != nil {
 		if err := state.settingsStore.Save(next); err != nil {
 			return err
@@ -150,7 +154,9 @@ func (state *model) applyPreferences(next session.Preferences) error {
 	}
 	autoUpdateChanged := next.AutoUpdate != state.preferences.AutoUpdate
 	state.preferences = next
-	if autoUpdateChanged {
+	if channelChanged {
+		state.switchUpdateChannel()
+	} else if autoUpdateChanged {
 		if next.AutoUpdate {
 			state.armAutomaticUpdate(state.updates.firstDelay())
 			if state.updates.offer != nil && state.updates.prepared == nil && !state.updates.busy() {
@@ -547,7 +553,7 @@ func (view settingsView) contentHeight() float32 {
 	case settingsImageHost:
 		return settingsGroupHeight(view.imageHostRows())
 	case settingsAbout:
-		return settingsGroupHeight(3) + settingsGroupHeight(4) + settingsGroupHeight(1) + 2*settingsGroupGap
+		return settingsGroupHeight(3) + settingsGroupHeight(5) + settingsGroupHeight(1) + 2*settingsGroupGap
 	default:
 		return settingsGroupHeight(4) + settingsGroupHeight(2) + settingsGroupGap
 	}

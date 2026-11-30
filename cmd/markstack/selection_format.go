@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -28,21 +29,39 @@ var selectionFormatOptions = [...]struct {
 }
 
 type sourceLinkSelection struct {
-	document  *session.Document
-	selection text.Range
-	source    string
-	context   *formatContext
+	document    *session.Document
+	selection   text.Range
+	source      string
+	context     *formatContext
+	safeContext *safeRenderedInlineLinkContext
 }
 
 func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
+	focus := canvas.Focused()
+	state.previewRichFocused = focus == richInputID
+	if !focus.IsZero() && focus != richInputID {
+		state.richScrollFocus = nil
+	}
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() ||
 		state.palette.query != nil || state.fileMenuOpen || !state.formatMenu.trigger.IsZero() || state.recentOpen || state.settingsOpen || state.session.Pending() != nil ||
 		state.findOpen || state.headingMenuOpen || state.linkOpen || state.slash.documentID != 0 || state.imageInspector.open ||
 		state.fileAction != fileActionNone || state.mediaManager.open || state.diskWatch.confirm != nil || !state.pendingFormatCompositionFocus().IsZero() {
+		state.richScrollFocus = nil
 		return
 	}
-	focus := canvas.Focused()
+	if state.richScrollFocus != nil {
+		rich := &state.rich
+		if state.mode == renderedMode && !state.selection.active && rich.active && rich.input == state.richScrollFocus &&
+			rich.documentID == current.ID && rich.documentID == state.richScrollDocument && rich.rect.Width > 0 && focus.IsZero() {
+			state.richScrollFocus = nil
+			canvas.RequestFocus(richInputID)
+			return
+		}
+		if (focus == richInputID && rich.rect.Width > 0) || state.mode != renderedMode || state.selection.active || !rich.active || rich.input != state.richScrollFocus || rich.documentID != current.ID || rich.documentID != state.richScrollDocument {
+			state.richScrollFocus = nil
+		}
+	}
 	if pressed := canvas.Pressed(); pressed == sourceID || pressed == richInputID {
 		return
 	}
@@ -106,6 +125,13 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 	if y+height > clip.Y+clip.Height {
 		return
 	}
+	if focus == richInputID && state.rich.index+1 < len(state.preview.blocks) {
+		next := &state.preview.blocks[state.rich.index+1]
+		nextTop := clip.Y + previewTopInset - state.previewScroll + next.top
+		if y+height > nextTop {
+			return
+		}
+	}
 	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
 	canvas.PushLayer(7)
 	defer canvas.PopLayer()
@@ -125,11 +151,10 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 			caption = label
 		}
 		if option.command == cmdClear {
-			shortcut := "Ctrl+\\"
-			if primaryModifier() == gfx.ModifierMeta {
-				shortcut = "⌘\\"
+			label = state.local("清除格式", "Clear formatting")
+			if shortcut := state.keybindingLabel(keybindings.FormatClear); shortcut != "" {
+				label += " (" + shortcut + ")"
 			}
-			label = state.local("清除格式", "Clear formatting") + " (" + shortcut + ")"
 		}
 		style := gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink, Italic: option.command == cmdItalic}
 		if option.command == cmdBold {

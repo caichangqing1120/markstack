@@ -129,37 +129,37 @@ var (
 
 var formatGroups = [][]formatTool{
 	{
-		{id: formatBoldID, caption: "B", zh: "加粗", en: "Bold", key: "B", command: cmdBold},
-		{id: formatUnderlineID, caption: "U", zh: "下划线", en: "Underline", key: "U", command: cmdUnderline},
-		{id: formatItalicID, caption: "I", zh: "斜体", en: "Italic", key: "I", command: cmdItalic},
-		{id: formatStrikeID, caption: "S", zh: "删除线", en: "Strikethrough", key: "⇧X", command: cmdStrike},
+		{id: formatBoldID, caption: "B", zh: "加粗", en: "Bold", command: cmdBold},
+		{id: formatUnderlineID, caption: "U", zh: "下划线", en: "Underline", command: cmdUnderline},
+		{id: formatItalicID, caption: "I", zh: "斜体", en: "Italic", command: cmdItalic},
+		{id: formatStrikeID, caption: "S", zh: "删除线", en: "Strikethrough", command: cmdStrike},
 		{id: formatSubscriptID, caption: "X₂", zh: "下标", en: "Subscript", command: cmdSubscript},
 		{id: formatSuperscriptID, caption: "X²", zh: "上标", en: "Superscript", command: cmdSuperscript},
-		{id: formatHighlightID, caption: "==", zh: "高亮", en: "Highlight", key: "⇧H", command: cmdHighlight},
+		{id: formatHighlightID, caption: "==", zh: "高亮", en: "Highlight", command: cmdHighlight},
 	},
 	{
 		{id: formatHeadingTriggerID, caption: "H▾", zh: "标题级别", en: "Heading level"},
-		{id: formatQuoteID, zh: "引用", en: "Block quote", key: "⌥Q", command: cmdQuote, icon: quoteToolIcon},
-		{id: formatBulletListID, zh: "无序列表", en: "Bullet list", key: "⌥U", command: cmdBullet, icon: bulletToolIcon},
-		{id: formatOrderedListID, zh: "有序列表", en: "Ordered list", key: "⌥O", command: cmdOrdered, icon: orderedToolIcon},
-		{id: formatTaskListID, zh: "任务列表", en: "Task list", key: "⌥X", command: cmdTask, icon: taskToolIcon},
+		{id: formatQuoteID, zh: "引用", en: "Block quote", command: cmdQuote, icon: quoteToolIcon},
+		{id: formatBulletListID, zh: "无序列表", en: "Bullet list", command: cmdBullet, icon: bulletToolIcon},
+		{id: formatOrderedListID, zh: "有序列表", en: "Ordered list", command: cmdOrdered, icon: orderedToolIcon},
+		{id: formatTaskListID, zh: "任务列表", en: "Task list", command: cmdTask, icon: taskToolIcon},
 		{id: formatCalloutTriggerID, zh: "警告框", en: "Callout", icon: calloutToolIcon},
 	},
 	{
-		{id: formatInlineCodeID, zh: "行内代码", en: "Inline code", key: "`", command: cmdInlineCode, icon: icons.CodeXml},
-		{id: formatCodeBlockID, zh: "代码块", en: "Code block", key: "⌥C", command: cmdCodeBlock, icon: codeBlockToolIcon},
-		{id: formatLinkID, zh: "超链接", en: "Link", key: "K", command: cmdLink, icon: linkToolIcon},
-		{id: formatImageID, zh: "插入本地图片", en: "Insert local image", key: "⇧I", command: cmdImage, icon: imageToolIcon},
+		{id: formatInlineCodeID, zh: "行内代码", en: "Inline code", command: cmdInlineCode, icon: icons.CodeXml},
+		{id: formatCodeBlockID, zh: "代码块", en: "Code block", command: cmdCodeBlock, icon: codeBlockToolIcon},
+		{id: formatLinkID, zh: "超链接", en: "Link", command: cmdLink, icon: linkToolIcon},
+		{id: formatImageID, zh: "插入本地图片", en: "Insert local image", command: cmdImage, icon: imageToolIcon},
 		{id: formatTableTriggerID, zh: "插入表格", en: "Insert table", icon: tableToolIcon},
 		{id: formatDiagramTriggerID, zh: "Mermaid 图表", en: "Mermaid diagram", icon: diagramToolIcon},
-		{id: formatMathBlockID, caption: "Σ", zh: "公式块", en: "Math block", key: "⌥B", command: cmdMathBlock},
-		{id: formatRuleID, caption: "—", zh: "水平分割线", en: "Horizontal rule", key: "⌥-", command: cmdRule},
+		{id: formatMathBlockID, caption: "Σ", zh: "公式块", en: "Math block", command: cmdMathBlock},
+		{id: formatRuleID, caption: "—", zh: "水平分割线", en: "Horizontal rule", command: cmdRule},
 		{id: formatTOCID, zh: "插入内容目录", en: "Insert table of contents", command: cmdTOC, icon: icons.ListTree},
 	},
 	{
 		{id: formatUndoID, zh: "撤销", en: "Undo", key: "Z", command: cmdUndo, icon: undoToolIcon},
 		{id: formatRedoID, zh: "重做", en: "Redo", key: "⇧Z", command: cmdRedo, icon: redoToolIcon},
-		{id: formatSaveID, zh: "保存", en: "Save", key: "S", command: cmdSave, icon: icons.Save},
+		{id: formatSaveID, zh: "保存", en: "Save", command: cmdSave, icon: icons.Save},
 	},
 }
 
@@ -204,7 +204,9 @@ func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, b
 
 func (state *model) paintFormatTool(canvas *gfx.Canvas, palette colors, tool formatTool, bounds ui.Rect, active bool) {
 	label := state.local(tool.zh, tool.en)
-	if tool.key != "" {
+	if action := formatCommandAction(tool.command); action != 0 && tool.command != cmdParagraph {
+		label = state.keybindingHint(label, action)
+	} else if tool.key != "" {
 		label += " · " + shortcutLabel(tool.key)
 	}
 	ink := palette.ink

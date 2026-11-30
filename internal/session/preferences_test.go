@@ -2,10 +2,16 @@ package session
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/keymap"
+
+	"markstack/internal/keybindings"
 )
 
 func TestPreferencesStoreDefaultsAndPrivateRoundTrip(t *testing.T) {
@@ -75,6 +81,109 @@ func TestPreferencesFormattingToolbarDefaultsVisibleAndPersistsOptOut(t *testing
 	}
 	if hidden, err := store.Load(); err != nil || !hidden.HideFormatBar {
 		t.Fatalf("opt-out was not saved: %+v, %v", hidden, err)
+	}
+}
+
+func TestPreferencesShortcutsAreSparseComparableAndKeepLegacySettings(t *testing.T) {
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	defaults := DefaultPreferences()
+	if err := store.Save(defaults); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(store.Path)
+	if err != nil || bytes.Contains(data, []byte(`"shortcuts"`)) {
+		t.Fatalf("defaults persisted an empty shortcut table: %s, %v", data, err)
+	}
+	legacy, err := store.Load()
+	if err != nil || legacy != defaults || !legacy.Shortcuts.IsZero() {
+		t.Fatalf("legacy defaults changed: %+v, %v", legacy, err)
+	}
+	custom, err := legacy.Shortcuts.Bind(keybindings.FormatBold, keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierAlt, Char: 'k'})
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom, err = custom.Disable(keybindings.FormatItalic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.Shortcuts = custom
+	if err := store.Save(legacy); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load()
+	if err != nil || loaded != legacy || loaded.Shortcuts.Resolve(gfx.KeyEvent{Text: "k", Modifiers: keymap.Primary | gfx.ModifierAlt}, keybindings.ContextMarkdown) != keybindings.FormatBold {
+		t.Fatalf("custom bindings did not roundtrip: %+v, %v", loaded, err)
+	}
+	data, err = os.ReadFile(store.Path)
+	if err != nil || len(data) > maxPreferencesBytes || !bytes.Contains(data, []byte(`"format.bold"`)) || bytes.Contains(data, []byte(`"file.save"`)) {
+		t.Fatalf("settings did not stay sparse and bounded: %s, %v", data, err)
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	raw["shortcuts"] = json.RawMessage(`{"format.bold":"primary+i"}`)
+	corrupt, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.Path, corrupt, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Load(); !errors.Is(err, ErrCorruptPreferences) {
+		t.Fatalf("conflicting shortcuts loaded: %v", err)
+	}
+	if err := store.Save(defaults); !errors.Is(err, ErrCorruptPreferences) {
+		t.Fatalf("corrupt existing shortcuts were overwritten: %v", err)
+	}
+	if got, err := os.ReadFile(store.Path); err != nil || !bytes.Equal(got, corrupt) {
+		t.Fatalf("corrupt existing file changed: %s, %v", got, err)
+	}
+}
+
+func TestPreferencesBareFunctionShortcutSurvivesReloadAndSecondSave(t *testing.T) {
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	first := DefaultPreferences()
+	var err error
+	first.Shortcuts, err = first.Shortcuts.Bind(keybindings.PaletteFiles, keymap.Chord{Key: gfx.KeyF2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(first); err != nil {
+		t.Fatal(err)
+	}
+	if loaded, err := store.Load(); err != nil || loaded != first {
+		t.Fatalf("first saved shortcut could not reload: %+v, %v", loaded, err)
+	}
+	second := first
+	second.Shortcuts, err = second.Shortcuts.Bind(keybindings.PaletteCommands, keymap.Chord{Key: gfx.KeyF3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(second); err != nil {
+		t.Fatalf("second save rejected the first shortcut: %v", err)
+	}
+	if loaded, err := store.Load(); err != nil || loaded != second {
+		t.Fatalf("second saved shortcut could not reload: %+v, %v", loaded, err)
+	}
+}
+
+func TestPreferencesAllDisabledShortcutsRemainWithinLimit(t *testing.T) {
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	state := DefaultPreferences()
+	for _, action := range keybindings.Actions() {
+		var err error
+		state.Shortcuts, err = state.Shortcuts.Disable(action)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Save(state); err != nil {
+		t.Fatalf("valid complete override set exceeded 4KiB: %v", err)
+	}
+	if got, err := store.Load(); err != nil || got != state {
+		t.Fatalf("complete override set did not roundtrip: %+v, %v", got, err)
 	}
 }
 

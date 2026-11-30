@@ -49,10 +49,14 @@ func (state *model) stepInactiveRenderedHistory(command app.TextCommand, input *
 }
 
 func (state *model) specialHistorySourceFallback() {
+	current := state.session.Current()
+	state.deactivateRenderedView(current)
 	state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}
-	state.mode = editMode
-	state.message = "历史操作已切换到 Markdown 源码模式"
-	state.focusRequest = sourceID
+	if current != nil {
+		state.parseEditableMarkdown(current.Text())
+	}
+	state.message = "此处无法在排版模式继续编辑，请手动切换源码模式"
+	state.focusRequest = renderedModeID
 }
 
 func renderedInputSourceEdit(before, after string, caret int) (int, int, string) {

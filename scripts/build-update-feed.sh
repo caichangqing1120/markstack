@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -lt 3 || ! $1 =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-    printf 'usage: bash scripts/build-update-feed.sh vVERSION DIST HTTPS_ASSET_BASE [os/arch=version=archive ...]\n' >&2
+source "$(dirname -- "$0")/release-tag.sh"
+if [[ $# -lt 3 ]] || ! markstack_parse_release_tag "$1"; then
+    printf 'usage: bash scripts/build-update-feed.sh vVERSION|beta-vVERSION DIST HTTPS_ASSET_BASE [os/arch=version=archive ...]\n' >&2
     exit 2
 fi
-version=${1#v}
+version=$MARKSTACK_RELEASE_VERSION channel=$MARKSTACK_RELEASE_CHANNEL
 dist=$(cd -- "$2" && pwd -P)
 base_url=$3
 shift 3
@@ -19,7 +20,7 @@ for previous in "$@"; do patches+=(--patch-from "$previous"); done
 shopt -s nullglob
 stale=("$dist"/*.patch)
 [[ ${#stale[@]} == 0 ]]
-go tool viva feed --version "$version" --channel stable --dir "$dist" --base-url "$base_url" \
+go tool viva feed --version "$version" --channel "$channel" --dir "$dist" --base-url "$base_url" \
     --valid-for 8760h --patch-max-ratio 0.6 ${patches[@]+"${patches[@]}"}
 go run ./scripts/verify-update-feed.go "$dist/latest.json" "$dist/latest.json.sig"
 

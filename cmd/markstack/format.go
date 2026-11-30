@@ -276,6 +276,10 @@ func (state *model) applyLinkBlock() {
 		return
 	}
 	if link := state.sourceLink; link.document != nil {
+		if link.safeContext != nil {
+			state.applySafeRenderedContextLink(link, destination)
+			return
+		}
 		if link.document == current && current.Text() == link.source {
 			if link.context != nil {
 				start, end := byteOffsetOfRune(link.source, link.selection.Start), byteOffsetOfRune(link.source, link.selection.End)
@@ -287,8 +291,10 @@ func (state *model) applyLinkBlock() {
 					value = state.local("链接", "Link")
 				}
 				value = "[" + strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`).Replace(value) + "](" + destination + ")"
+				context := *link.context
+				context.continueLink = state.mode == renderedMode
 				state.dismissLinkEditor()
-				state.commitFormat(*link.context, start, end, value, start+len(value), link.context.start, link.context.block.Kind, -1)
+				state.commitFormat(context, start, end, value, start+len(value), context.start, context.block.Kind, -1)
 				return
 			}
 			state.wrapSourceSelection(current, link.selection, "", destination)
@@ -315,7 +321,7 @@ func (state *model) applyLinkBlock() {
 		visible := state.rich.input.String()
 		start := byteOffsetOfRune(visible, selection.Start)
 		end := byteOffsetOfRune(visible, selection.End)
-		next, err := markdownedit.LinkSelection([]byte(source), block, start, end, destination)
+		next, patch, err := markdownedit.LinkSelectionWithPatch([]byte(source), block, start, end, destination)
 		if err != nil {
 			state.message = "选区跨越格式边界；请在 Markdown 源码模式编辑"
 			return
@@ -331,7 +337,8 @@ func (state *model) applyLinkBlock() {
 		}
 		state.rich.source = current.Text()
 		state.rich.block = blocks[state.rich.sourceIndex]
-		state.resetRenderedFormatHistory(source)
+		state.rich.linkContinueSourceEnd = patch.Start + len(patch.Text)
+		state.resetRenderedFormatHistoryWithContinuation(source, true)
 		state.linkOpen = false
 		state.focusRequest = richInputID
 		state.invalidator.Invalidate()
@@ -464,8 +471,16 @@ func (state *model) resetRenderedInputHistory() {
 }
 
 func (state *model) resetRenderedFormatHistory(before string) {
+	state.resetRenderedFormatHistoryWithContinuation(before, false)
+}
+
+func (state *model) resetRenderedFormatHistoryWithContinuation(before string, continueLink bool) {
 	rich := &state.rich
+	if !continueLink {
+		rich.linkContinueSourceEnd = 0
+	}
 	visible := rich.input.String()
+	beforeLinkOutside := rich.linkOutside
 	selection := rich.input.Selection()
 	if rich.input.Caret() == selection.Start {
 		selection.Start, selection.End = selection.End, selection.Start
@@ -473,6 +488,10 @@ func (state *model) resetRenderedFormatHistory(before string) {
 	history, redo := rich.crossUndo, rich.crossRedo
 	state.resetRenderedInputHistory()
 	rich.crossUndo, rich.crossRedo = history, redo
+	rich.linkContinuePending = continueLink
+	if continueLink {
+		rich.linkContinueCaret = max(selection.Start, selection.End)
+	}
 	if before == rich.source {
 		return
 	}
@@ -482,6 +501,8 @@ func (state *model) resetRenderedFormatHistory(before string) {
 		beforeSourceHash: sha256.Sum256([]byte(before)), afterSourceHash: sha256.Sum256([]byte(rich.source)),
 		beforeVisibleHash: sha256.Sum256([]byte(visible)), afterVisibleHash: sha256.Sum256([]byte(rich.block.Visible)),
 		beforeSelect: selection, afterSelect: selection, index: rich.index, position: rich.sourceHistoryOffset,
+		beforeLinkOutside: beforeLinkOutside, afterLinkOutside: rich.linkOutside, afterLinkContinuation: continueLink,
+		afterLinkSourceEnd: rich.linkContinueSourceEnd,
 	})
 	rich.trimHistory(state.session.Current())
 }

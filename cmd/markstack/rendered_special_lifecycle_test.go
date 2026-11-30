@@ -25,7 +25,7 @@ func specialHistoryEvent(state *model, editor string, event app.TextEvent) (app.
 	return state.onCodeBlockTextEvent(event)
 }
 
-func TestRenderedSpecialRefusalKeepsSourceHistorySelection(test *testing.T) {
+func TestRenderedSpecialRefusalKeepsHistorySelectionAndRenderedMode(test *testing.T) {
 	for _, editor := range []string{"fence", "table"} {
 		for _, direction := range []string{"caret", "forward", "reverse"} {
 			for _, dark := range []bool{false, true} {
@@ -66,8 +66,8 @@ func TestRenderedSpecialRefusalKeepsSourceHistorySelection(test *testing.T) {
 								if current.Editor.Selection() != ordered || current.Editor.Caret() != wantedSelection.End {
 									context.Fatalf("refused special view changed Source history selection: command=%c got=%+v caret=%d want=%+v", command, current.Editor.Selection(), current.Editor.Caret(), wantedSelection)
 								}
-								if state.mode != editMode || state.rich.active || state.table.active || state.codeBlock.active || driver.Snapshot().Focused != sourceID {
-									context.Fatal("unsupported special target did not explicitly return ownership to Source")
+								if state.mode != renderedMode || state.rich.active || state.table.active || state.codeBlock.active || driver.Snapshot().Focused != renderedModeID {
+									context.Fatalf("unsupported special target left the rendered view: mode=%v rich=%v table=%v code=%v focus=%v", state.mode, state.rich.active, state.table.active, state.codeBlock.active, driver.Snapshot().Focused)
 								}
 								if current.Editor.CanUndo() != (command == 'y') || current.Editor.CanRedo() != (command == 'z') {
 									context.Fatal("special refusal added or discarded actual Source history units")
@@ -82,7 +82,7 @@ func TestRenderedSpecialRefusalKeepsSourceHistorySelection(test *testing.T) {
 	}
 }
 
-func TestRenderedSpecialSourceFallbackPreservesHistorySelection(test *testing.T) {
+func TestRenderedSpecialHistoryRefusalPreservesSelection(test *testing.T) {
 	for _, editor := range []string{"fence", "table"} {
 		for _, direction := range []string{"caret", "forward", "reverse"} {
 			for _, dark := range []bool{false, true} {
@@ -119,8 +119,8 @@ func TestRenderedSpecialSourceFallbackPreservesHistorySelection(test *testing.T)
 								if current.Editor.Selection() != ordered || current.Editor.Caret() != wantedSelection.End {
 									context.Fatalf("native Source fallback changed actual history selection: command=%c got=%+v caret=%d want=%+v", command, current.Editor.Selection(), current.Editor.Caret(), wantedSelection)
 								}
-								if state.mode != editMode || state.rich.active || state.table.active || state.codeBlock.active || driver.Snapshot().Focused != sourceID {
-									context.Fatal("hidden heading syntax did not explicitly return ownership to Source")
+								if state.mode != renderedMode || state.rich.active || state.table.active || state.codeBlock.active || driver.Snapshot().Focused != renderedModeID {
+									context.Fatalf("hidden heading syntax changed the view during history: mode=%v rich=%v table=%v code=%v focus=%v", state.mode, state.rich.active, state.table.active, state.codeBlock.active, driver.Snapshot().Focused)
 								}
 								expectRenderedCollisionSave(context, state, driver, filename, wanted)
 							}
@@ -281,8 +281,9 @@ func TestRenderedSpecialRejectsStaleCarrier(test *testing.T) {
 				if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 					context.Fatal(err)
 				}
-				if state.mode != editMode || state.rich.active || driver.Snapshot().Focused != sourceID {
-					context.Fatal("unowned special history silently retained the wrong active editor")
+				if state.mode != renderedMode || state.rich.active || state.table.active || state.codeBlock.active ||
+					driver.Snapshot().Focused != renderedModeID || !strings.Contains(state.message, "源码") {
+					context.Fatalf("unowned special history kept an invalid owner or switched view: mode=%v focus=%v message=%q", state.mode, driver.Snapshot().Focused, state.message)
 				}
 				expectRenderedCollisionSave(context, state, driver, filename, original)
 			})

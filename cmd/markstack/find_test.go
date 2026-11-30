@@ -137,20 +137,27 @@ func TestRenderedDocumentFindHighlightsWithoutSwitchingViews(t *testing.T) {
 	}
 }
 
-func TestRenderedFindFallsBackForFormattedMatch(t *testing.T) {
+func TestRenderedFindKeepsFormattedMatchWithoutSwitching(t *testing.T) {
 	state, driver := testDriver(t)
 	source := "# Title\n\n**bold** text\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
+	beforeSelection := state.session.Current().Editor.Selection()
 	clickID(t, driver, findDocumentID)
 	if err := driver.Type("bold"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != editMode || len(state.findMatches) != 1 {
-		t.Fatalf("formatted match mode=%v matches=%v", state.mode, state.findMatches)
+	if state.mode != renderedMode || len(state.findMatches) != 1 || len(state.findVisual) != 1 || strings.Contains(state.message, "手动切换") {
+		t.Fatalf("formatted match mode=%v matches=%v visual=%+v message=%q", state.mode, state.findMatches, state.findVisual, state.message)
 	}
-	if caret := state.session.Current().Editor.Selection().Start; caret != strings.Index(source, "bold") {
-		t.Fatalf("source fallback selection=%d", caret)
+	if selection := state.session.Current().Editor.Selection(); selection != beforeSelection {
+		t.Fatalf("formatted match moved hidden source selection: before=%+v after=%+v", beforeSelection, selection)
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !state.rich.active || state.rich.input.Selection() != (text.Range{Start: 0, End: 4}) || driver.Snapshot().Focused != richInputID {
+		t.Fatal("closing find did not select the visible formatted text")
 	}
 }
 

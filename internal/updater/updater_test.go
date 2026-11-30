@@ -37,7 +37,7 @@ func TestMain(testingMain *testing.M) {
 }
 
 func TestHTTPSUpdate(t *testing.T) {
-	for _, scenario := range []string{"patch", "fallback", "no-patch", "bad-signature", "cancel-resume", "bad-checksum"} {
+	for _, scenario := range []string{"patch", "beta-patch", "fallback", "no-patch", "bad-signature", "cancel-resume", "bad-checksum"} {
 		t.Run(scenario, func(t *testing.T) {
 			public, private, err := ed25519.GenerateKey(nil)
 			if err != nil {
@@ -84,7 +84,7 @@ func TestHTTPSUpdate(t *testing.T) {
 			}
 			full := update.Asset{OS: runtime.GOOS, Arch: runtime.GOARCH, Format: format, URL: server.URL + "/full", Size: int64(len(fullBody)), SHA256: digest(fullBody)}
 			assets := []update.Asset{full}
-			wantPatch := scenario == "patch" || scenario == "fallback"
+			wantPatch := scenario == "patch" || scenario == "beta-patch" || scenario == "fallback"
 			if wantPatch {
 				patchAsset := full
 				if runtime.GOOS == "windows" {
@@ -97,7 +97,11 @@ func TestHTTPSUpdate(t *testing.T) {
 					assets[0] = patchAsset
 				}
 			}
-			feed, err = json.Marshal(update.Feed{Schema: update.SchemaVersion, App: buildinfo.AppID, Channel: "stable", Latest: update.Release{Version: "0.2.0", Assets: assets}})
+			channel := "stable"
+			if scenario == "beta-patch" {
+				channel = "beta"
+			}
+			feed, err = json.Marshal(update.Feed{Schema: update.SchemaVersion, App: buildinfo.AppID, Channel: channel, Latest: update.Release{Version: "0.2.0", Assets: assets}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -111,7 +115,7 @@ func TestHTTPSUpdate(t *testing.T) {
 				signature = []byte(signed)
 			}
 			updates := filepath.Join(t.TempDir(), "MarkStack", "updates")
-			client, err := New(Config{FeedURL: server.URL + "/latest.json", PublicKey: base64.StdEncoding.EncodeToString(public), Version: "0.1.0", Channel: "stable", Directory: updates, HTTP: server.Client()})
+			client, err := New(Config{FeedURL: server.URL + "/latest.json", PublicKey: base64.StdEncoding.EncodeToString(public), Version: "0.1.0", Channel: channel, Directory: updates, HTTP: server.Client()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -151,7 +155,7 @@ func TestHTTPSUpdate(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer prepared.Close()
-			if scenario == "patch" {
+			if scenario == "patch" || scenario == "beta-patch" {
 				payload := prepared.options.Payload
 				relative, _ := filepath.Rel(updates, payload)
 				body, err := os.ReadFile(filepath.Join(payload, filepath.FromSlash(patchProgram())))

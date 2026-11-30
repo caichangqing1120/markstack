@@ -87,6 +87,152 @@ func TestReplaceHeadingPreservesUTF8AndUnrelatedCRLFBytes(t *testing.T) {
 	}
 }
 
+func TestReplaceTrailingSpacesStayEditableInSimpleBlocks(t *testing.T) {
+	for _, scenario := range []struct {
+		name, prefix string
+		kind         Kind
+	}{
+		{"heading", "## ", Heading},
+		{"task", "- [ ] ", ListItem},
+		{"paragraph", "", Paragraph},
+		{"quote", "> ", Quote},
+	} {
+		for _, newline := range []string{"\n", "\r\n"} {
+			name := scenario.name + "/" + strings.ReplaceAll(newline, "\r", "CR")
+			t.Run(name, func(t *testing.T) {
+				value := "Task"
+				tail := newline + newline + "<!-- untouched -->" + newline
+				source := []byte(scenario.prefix + value + tail)
+				for _, nextValue := range []string{"Task ", "Task  ", "Task  next", "Task  next "} {
+					block := findBlock(t, Parse(source), scenario.kind)
+					if !block.Editable || block.Visible != value {
+						t.Fatalf("before edit block=%+v, want %q", block, value)
+					}
+					next, err := Replace(source, block, nextValue)
+					want := scenario.prefix + nextValue + tail
+					if err != nil || string(next) != want {
+						t.Fatalf("edit %q -> %q = %q, want %q: %v", value, nextValue, next, want, err)
+					}
+					source, value = next, nextValue
+				}
+				block := findBlock(t, Parse(source), scenario.kind)
+				if reverted, err := Replace(source, block, "Task"); err != nil || string(reverted) != scenario.prefix+"Task"+tail {
+					t.Fatalf("deleting trailing spaces lost source: %q, %v", reverted, err)
+				}
+			})
+		}
+	}
+}
+
+func TestReplaceTrailingSpaceAtEndOfFile(t *testing.T) {
+	for _, scenario := range []struct {
+		name, source string
+		kind         Kind
+	}{
+		{"paragraph", "Last", Paragraph},
+		{"heading", "## Last", Heading},
+		{"task", "- [ ] Last", ListItem},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			original := []byte(scenario.source)
+			block := findBlock(t, Parse(original), scenario.kind)
+			spaced, err := Replace(original, block, block.Visible+" ")
+			if err != nil || string(spaced) != scenario.source+" " {
+				t.Fatalf("trailing space at EOF = %q, %v", spaced, err)
+			}
+			block = findBlock(t, Parse(spaced), scenario.kind)
+			if block.Visible != "Last " {
+				t.Fatalf("reopened trailing space = %q", block.Visible)
+			}
+			continued, err := Replace(spaced, block, "Last next")
+			if err != nil || string(continued) != scenario.source+" next" {
+				t.Fatalf("continuing after EOF space = %q, %v", continued, err)
+			}
+		})
+	}
+}
+
+func TestHardBreakParagraphRemainsReadOnly(t *testing.T) {
+	for _, newline := range []string{"\n", "\r\n"} {
+		source := []byte("First  " + newline + "second" + newline)
+		block := findBlock(t, Parse(source), Paragraph)
+		if block.Editable {
+			t.Fatalf("hard-break paragraph became editable: %+v", block)
+		}
+		if next, err := Replace(source, block, "First  second"); !errors.Is(err, ErrReadOnlyBlock) || next != nil {
+			t.Fatalf("hard-break paragraph changed source: %q, %v", next, err)
+		}
+	}
+}
+
+func TestReplaceTrailingSpacesAfterStyledInline(t *testing.T) {
+	for _, prefix := range []string{"", "## "} {
+		kind := Paragraph
+		if prefix != "" {
+			kind = Heading
+		}
+		source := []byte(prefix + "**Bold**\n\n<!-- untouched -->\n")
+		for _, step := range []struct {
+			visible, raw string
+		}{
+			{"Bold ", "**Bold** "},
+			{"Bold  ", "**Bold**  "},
+			{"Bold  next", "**Bold**  next"},
+		} {
+			block := findBlock(t, Parse(source), kind)
+			if !block.Editable {
+				t.Fatalf("styled block became read-only: %+v", block)
+			}
+			next, err := Replace(source, block, step.visible)
+			want := prefix + step.raw + "\n\n<!-- untouched -->\n"
+			if err != nil || string(next) != want {
+				t.Fatalf("styled trailing edit %q -> %q, want %q: %v", block.Visible, next, want, err)
+			}
+			source = next
+		}
+		block := findBlock(t, Parse(source), kind)
+		if changed, err := Replace(source, block, "Gold  next"); err != nil || string(changed) != prefix+"**Gold**  next\n\n<!-- untouched -->\n" {
+			t.Fatalf("styled leaf edit changed markers: %q, %v", changed, err)
+		}
+		block = findBlock(t, Parse(source), kind)
+		if trimmed, err := Replace(source, block, "Bold"); err != nil || string(trimmed) != prefix+"**Bold**\n\n<!-- untouched -->\n" {
+			t.Fatalf("removing styled trailing spaces changed markers: %q, %v, parts=%+v", trimmed, err, block.parts)
+		}
+	}
+}
+
+func TestReplaceTrailingSpacesAfterLinkAndInlineCode(t *testing.T) {
+	for _, scenario := range []struct {
+		name, before, after string
+	}{
+		{"link", "[", "](https://example.com/path)"},
+		{"inline-code", "`", "`"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			raw := scenario.before + "Text" + scenario.after
+			source := []byte(raw + "\r\n\r\n<!-- untouched -->\r\n")
+			visible := "Text"
+			for _, suffix := range []string{" ", "  ", "  next"} {
+				block := findBlock(t, Parse(source), Paragraph)
+				if !block.Editable || block.Visible != visible {
+					t.Fatalf("styled source mapping changed: %+v", block)
+				}
+				next, err := Replace(source, block, "Text"+suffix)
+				want := raw + suffix + "\r\n\r\n<!-- untouched -->\r\n"
+				if err != nil || string(next) != want {
+					t.Fatalf("%s suffix %q changed markup: %q, want %q, %v", scenario.name, suffix, next, want, err)
+				}
+				source, visible = next, "Text"+suffix
+			}
+			block := findBlock(t, Parse(source), Paragraph)
+			trimmed, err := Replace(source, block, "Text")
+			if err != nil || string(trimmed) != raw+"\r\n\r\n<!-- untouched -->\r\n" {
+				t.Fatalf("%s suffix removal changed markup: %q, %v", scenario.name, trimmed, err)
+			}
+		})
+	}
+}
+
 func TestMixedATXHeadingEditsOnlyItsPlainLeaf(t *testing.T) {
 	source := []byte("# Title续**粗** tail\r\n\r\nAfter\r\n")
 	heading := findBlock(t, Parse(source), Heading)

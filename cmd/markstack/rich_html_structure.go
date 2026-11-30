@@ -245,16 +245,21 @@ func (state *model) stepHTMLStructure(undo bool) (app.TextState, bool) {
 	if current == nil || undo && current.Text() != edit.after || !undo && current.Text() != edit.before {
 		return app.TextState{}, false
 	}
+	want := edit.before
+	blockIndex, leafIndex, caret := edit.beforeBlock, edit.beforeLeaf, edit.beforeCaret
+	if !undo {
+		want, blockIndex, leafIndex, caret = edit.after, edit.afterBlock, edit.afterLeaf, edit.afterCaret
+	}
+	parsed := richedit.Parse([]byte(want))
+	if blockIndex < 0 || blockIndex >= len(parsed.Blocks) || leafIndex < 0 || leafIndex >= len(parsed.Blocks[blockIndex].Leaves) || !parsed.Blocks[blockIndex].Leaves[leafIndex].Editable {
+		state.message = "无法安全定位 HTML 结构历史；原文未改，请切源码模式处理"
+		return app.TextStateOf(view.input), true
+	}
 	changed := false
 	if undo {
 		changed = current.Editor.Undo()
 	} else {
 		changed = current.Editor.Redo()
-	}
-	want := edit.before
-	blockIndex, leafIndex, caret := edit.beforeBlock, edit.beforeLeaf, edit.beforeCaret
-	if !undo {
-		want, blockIndex, leafIndex, caret = edit.after, edit.afterBlock, edit.afterLeaf, edit.afterCaret
 	}
 	if !changed || current.Text() != want {
 		if changed {
@@ -268,7 +273,7 @@ func (state *model) stepHTMLStructure(undo bool) (app.TextState, bool) {
 		return app.TextStateOf(view.input), true
 	}
 	view.source = current.Text()
-	view.parsed = richedit.Parse([]byte(view.source))
+	view.parsed = parsed
 	if undo {
 		if view.leafSerial > 0 {
 			view.leafSerial--
@@ -277,11 +282,6 @@ func (state *model) stepHTMLStructure(undo bool) (app.TextState, bool) {
 	} else {
 		view.leafSerial++
 		view.anchorHTMLLeafRedoSerial(current)
-	}
-	if blockIndex >= len(view.parsed.Blocks) || leafIndex >= len(view.parsed.Blocks[blockIndex].Leaves) || !view.parsed.Blocks[blockIndex].Leaves[leafIndex].Editable {
-		view.active = false
-		state.mode = editMode
-		return app.TextStateOf(view.input), true
 	}
 	view.blockIndex, view.leafIndex = blockIndex, leafIndex
 	view.leaf = view.parsed.Blocks[blockIndex].Leaves[leafIndex]

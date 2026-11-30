@@ -94,6 +94,8 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 		focus = tableInputID
 	case state.codeBlock.active:
 		focus = codeInputID
+	case state.focusRequest == renderedModeID:
+		focus = renderedModeID
 	}
 	state.focusRequest = focus
 	state.historyReveal = focus == richInputID || focus == tableInputID || focus == codeInputID

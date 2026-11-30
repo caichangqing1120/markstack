@@ -51,6 +51,8 @@ type Block struct {
 	List                                      *ListMarker
 	source                                    [32]byte
 	styled                                    bool
+	standaloneLink                            bool
+	trailingLink                              bool
 	textFrom                                  int
 	textTo                                    int
 	parts                                     []inlinePart
@@ -83,6 +85,7 @@ type inlinePart struct {
 	rawStart     int
 	rawEnd       int
 	crossSafe    bool
+	link         bool
 }
 
 var parser = goldmark.New(goldmark.WithExtensions(extension.GFM, mathrender.Markdown{}, markdownsyntax.Markdown{}))
@@ -377,7 +380,41 @@ func taskBlock(source []byte, node ast.Node, fingerprint [32]byte) Block {
 		return block
 	}
 	block.Start, block.End = segment.Start, segment.Stop
-	block.Visible, block.Editable = string(source[segment.Start:segment.Stop]), true
+	block.Visible, block.Editable = string(source[block.Start:block.End]), true
+	return withTrailingInlineSpaces(source, block)
+}
+
+func trailingInlineSpaces(source []byte, end int) int {
+	position := end
+	for position < len(source) && source[position] == ' ' {
+		position++
+	}
+	if position == len(source) {
+		return position
+	}
+	if source[position] == '\n' || source[position] == '\r' && position+1 < len(source) && source[position+1] == '\n' {
+		return position
+	}
+	return end
+}
+
+func withTrailingInlineSpaces(source []byte, block Block) Block {
+	if !block.Editable {
+		return block
+	}
+	end := trailingInlineSpaces(source, block.End)
+	if end == block.End {
+		return block
+	}
+	visibleEnd := len(block.Visible)
+	if block.styled && len(block.parts) == 0 {
+		block.parts = []inlinePart{{visibleStart: 0, visibleEnd: visibleEnd, sourceStart: block.textFrom, sourceEnd: block.textTo}}
+	}
+	if block.styled {
+		block.parts = append(block.parts, inlinePart{visibleStart: visibleEnd, visibleEnd: visibleEnd + end - block.End, sourceStart: block.End, sourceEnd: end})
+	}
+	block.Visible += string(source[block.End:end])
+	block.End = end
 	return block
 }
 
@@ -406,6 +443,7 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block
 		child := node.FirstChild()
 		if child != nil && child.NextSibling() == nil {
 			var label ast.Node
+			standaloneLink := false
 			switch typed := child.(type) {
 			case *ast.Emphasis:
 				if typed.Level == 1 || typed.Level == 2 {
@@ -413,6 +451,7 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block
 				}
 			case *ast.Link:
 				label = typed.FirstChild()
+				standaloneLink = true
 			case *ast.CodeSpan:
 				if exactCodeSpan(source, block, typed) {
 					label = typed.FirstChild()
@@ -422,9 +461,9 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block
 				segment := inline.Segment
 				if segment.Start >= block.Start && segment.Stop <= block.End && segment.Start < segment.Stop && !bytes.ContainsAny(source[segment.Start:segment.Stop], "\\&\r\n") {
 					block.Visible = string(source[segment.Start:segment.Stop])
-					block.Editable, block.styled = true, true
+					block.Editable, block.styled, block.standaloneLink = true, true, standaloneLink
 					block.textFrom, block.textTo = segment.Start, segment.Stop
-					return block
+					return withTrailingInlineSpaces(source, block)
 				}
 			}
 		}
@@ -444,7 +483,24 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block
 		case *mathrender.Inline:
 			segment = inline.Range
 		default:
-			if kind == Paragraph || kind == Heading {
+			if kind == Paragraph || kind == Heading || kind == Quote || kind == ListItem {
+				if kind == ListItem && node.NextSibling() != nil {
+					return block
+				}
+				if kind == Quote || kind == ListItem {
+					plain := false
+					for sibling := node.FirstChild(); sibling != nil; sibling = sibling.NextSibling() {
+						if leaf, ok := sibling.(*ast.Text); ok && !leaf.IsRaw() && !leaf.SoftLineBreak() && !leaf.HardLineBreak() &&
+							leaf.Segment.Start >= 0 && leaf.Segment.Stop <= len(source) && leaf.Segment.Start < leaf.Segment.Stop &&
+							len(bytes.TrimSpace(source[leaf.Segment.Start:leaf.Segment.Stop])) > 0 {
+							plain = true
+							break
+						}
+					}
+					if !plain {
+						return block
+					}
+				}
 				mixed := mixedInline(source, node, block)
 				if kind == Heading {
 					for _, part := range mixed.parts {
@@ -453,7 +509,7 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block
 						}
 					}
 				}
-				return mixed
+				return withTrailingInlineSpaces(source, mixed)
 			}
 			return block
 		}
@@ -473,7 +529,7 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block
 	visible := source[start:end]
 	block.Start, block.End = start, end
 	block.Visible, block.Editable = string(visible), true
-	return block
+	return withTrailingInlineSpaces(source, block)
 }
 
 func mixedInline(source []byte, node ast.Node, block Block) Block {
@@ -532,12 +588,14 @@ func mixedInline(source []byte, node ast.Node, block Block) Block {
 		}
 		if len(parts) == first+1 {
 			markInlineGroup(source, block, child, &parts[first])
+			_, parts[first].link = child.(*ast.Link)
 		}
 	}
 	if len(parts) == 0 || len(visible) == 0 {
 		return block
 	}
 	block.Visible, block.Editable, block.styled, block.parts = string(visible), true, true, parts
+	block.trailingLink = parts[len(parts)-1].link
 	return block
 }
 
@@ -617,7 +675,38 @@ func Replace(source []byte, block Block, visibleText string) ([]byte, error) {
 	if !utf8.ValidString(visibleText) || bytes.ContainsAny([]byte(visibleText), "\r\n") {
 		return nil, ErrReadOnlyBlock
 	}
-	next, err := PatchRaw(source, block, visibleText)
+	if block.styled && block.Kind == Paragraph && sha256.Sum256(source) == block.source {
+		first, last, replacementEnd := visibleDiff(block.Visible, visibleText)
+		if first == replacementEnd && first < last {
+			if next, err := RemoveInlineToken(source, block, first, last); err == nil {
+				return next, nil
+			}
+		}
+	}
+	var next []byte
+	var err error
+	start, end, rawText, replaceRaw := 0, 0, "", false
+	styledSimple := block.styled && (block.Kind == Paragraph || block.Kind == Heading)
+	if block.styled && block.trailingLink && len(visibleText) > len(block.Visible) && strings.HasPrefix(visibleText, block.Visible) {
+		start, end, rawText, replaceRaw = block.End, block.End, visibleText[len(block.Visible):], true
+	} else if styledSimple && len(visibleText) > len(block.Visible) && strings.HasPrefix(visibleText, block.Visible) && strings.Trim(visibleText[len(block.Visible):], " ") == "" {
+		start, end, rawText, replaceRaw = block.End, block.End, visibleText[len(block.Visible):], true
+	} else if styledSimple && len(visibleText) < len(block.Visible) && strings.HasPrefix(block.Visible, visibleText) {
+		if suffixStart, ok := plainStyledSuffixStart(block, len(visibleText)); ok {
+			start, end, replaceRaw = suffixStart, block.End, true
+		}
+	}
+	if replaceRaw {
+		if sha256.Sum256(source) != block.source || !block.Editable || block.End < block.Start || block.End > len(source) {
+			return nil, ErrStaleBlock
+		}
+		next = make([]byte, 0, len(source)-end+start+len(rawText))
+		next = append(next, source[:start]...)
+		next = append(next, rawText...)
+		next = append(next, source[end:]...)
+	} else {
+		next, err = PatchRaw(source, block, visibleText)
+	}
 	if err != nil {
 		if errors.Is(err, ErrReadOnlyBlock) && block.styled && len(block.parts) > 1 {
 			start, end, newEnd := visibleDiff(block.Visible, visibleText)
@@ -627,16 +716,77 @@ func Replace(source []byte, block Block, visibleText string) ([]byte, error) {
 		}
 		return nil, err
 	}
-	end := block.Start + len(visibleText)
+	wantedEnd := block.Start + len(visibleText)
 	if block.styled {
-		end = block.End + len(visibleText) - len(block.Visible)
+		wantedEnd = block.End + len(visibleText) - len(block.Visible)
 	}
 	for _, candidate := range Parse(next) {
-		if candidate.Kind == block.Kind && candidate.Start == block.Start && candidate.End == end && candidate.Visible == visibleText && candidate.Editable && candidate.styled == block.styled && candidate.Task == block.Task && candidate.Checked == block.Checked {
+		if candidate.Kind == block.Kind && candidate.Start == block.Start && candidate.End == wantedEnd && candidate.Visible == visibleText && candidate.Editable && candidate.styled == block.styled && candidate.Task == block.Task && candidate.Checked == block.Checked {
 			return next, nil
 		}
 	}
 	return nil, ErrReadOnlyBlock
+}
+
+func (block Block) StandaloneLink() bool {
+	return block.Editable && block.standaloneLink && len(block.parts) == 0
+}
+
+func ReplaceAfterStandaloneLink(source []byte, block Block, visibleText string) ([]byte, error) {
+	if !block.StandaloneLink() || len(visibleText) <= len(block.Visible) || !strings.HasPrefix(visibleText, block.Visible) {
+		return nil, ErrReadOnlyBlock
+	}
+	block.trailingLink = true
+	return Replace(source, block, visibleText)
+}
+
+func ReplaceAfterLinkAt(source []byte, block Block, visibleText string, visibleOffset, sourceOffset int) ([]byte, error) {
+	if sha256.Sum256(source) != block.source {
+		return nil, ErrStaleBlock
+	}
+	if block.Kind != Paragraph || !block.Editable || block.Start < 0 || block.End > len(source) ||
+		visibleOffset < 0 || visibleOffset > len(block.Visible) || sourceOffset < 1 || sourceOffset > len(source) ||
+		sourceOffset <= block.Start || sourceOffset > block.End || source[sourceOffset-1] != ')' ||
+		!utf8.ValidString(visibleText) || strings.ContainsAny(visibleText, "\r\n") ||
+		!utf8.ValidString(block.Visible[:visibleOffset]) || len(visibleText) <= len(block.Visible) ||
+		!strings.HasPrefix(visibleText, block.Visible[:visibleOffset]) || !strings.HasSuffix(visibleText, block.Visible[visibleOffset:]) {
+		return nil, ErrReadOnlyBlock
+	}
+	inserted := visibleText[visibleOffset : len(visibleText)-len(block.Visible)+visibleOffset]
+	next := make([]byte, 0, len(source)+len(inserted))
+	next = append(next, source[:sourceOffset]...)
+	next = append(next, inserted...)
+	next = append(next, source[sourceOffset:]...)
+	for _, candidate := range Parse(next) {
+		if candidate.Kind == block.Kind && candidate.Start == block.Start && candidate.End == block.End+len(inserted) &&
+			candidate.Visible == visibleText && candidate.Editable {
+			return next, nil
+		}
+	}
+	return nil, ErrReadOnlyBlock
+}
+
+func plainStyledSuffixStart(block Block, visiblePrefix int) (int, bool) {
+	if visiblePrefix <= 0 || len(block.parts) < 2 {
+		return 0, false
+	}
+	sourceStart, sourcePosition, visiblePosition := -1, -1, visiblePrefix
+	for _, part := range block.parts {
+		if part.visibleStart < visiblePrefix {
+			continue
+		}
+		if sourceStart < 0 {
+			if part.visibleStart != visiblePrefix {
+				return 0, false
+			}
+			sourceStart, sourcePosition = part.sourceStart, part.sourceStart
+		}
+		if part.visibleStart != visiblePosition || part.sourceStart != sourcePosition || part.rawStart != part.sourceStart || part.rawEnd != part.sourceEnd {
+			return 0, false
+		}
+		visiblePosition, sourcePosition = part.visibleEnd, part.sourceEnd
+	}
+	return sourceStart, sourceStart > block.Start && sourcePosition == block.End && visiblePosition == len(block.Visible)
 }
 
 func ReplaceCode(source []byte, block Block, visible string) ([]byte, error) {
@@ -777,7 +927,14 @@ func PatchRaw(source []byte, block Block, visibleText string) ([]byte, error) {
 			oldStart, oldEnd, newEnd := visibleDiff(block.Visible, visibleText)
 			matched := false
 			for _, part := range block.parts {
+				if part.link && oldStart == oldEnd && oldStart == part.visibleEnd {
+					continue
+				}
 				if oldStart >= part.visibleStart && oldEnd <= part.visibleEnd {
+					if part.link && oldStart == part.visibleStart && oldEnd == part.visibleEnd &&
+						strings.TrimSpace(visibleText[oldStart:newEnd]) == "" {
+						return nil, ErrReadOnlyBlock
+					}
 					start = part.sourceStart + oldStart - part.visibleStart
 					end = part.sourceStart + oldEnd - part.visibleStart
 					visibleText = visibleText[oldStart:newEnd]
@@ -872,11 +1029,16 @@ func ToggleInline(source []byte, block Block, start, end int, marker string) ([]
 }
 
 func LinkSelection(source []byte, block Block, start, end int, destination string) ([]byte, error) {
+	next, _, err := LinkSelectionWithPatch(source, block, start, end, destination)
+	return next, err
+}
+
+func LinkSelectionWithPatch(source []byte, block Block, start, end int, destination string) ([]byte, SourcePatch, error) {
 	if sha256.Sum256(source) != block.source || block.Start < 0 || block.End > len(source) {
-		return nil, ErrStaleBlock
+		return nil, SourcePatch{}, ErrStaleBlock
 	}
 	if !block.Editable || block.Kind != Paragraph || !SafeLinkURL(destination) || start < 0 || start >= end || end > len(block.Visible) || !utf8.ValidString(block.Visible[:start]) || !utf8.ValidString(block.Visible[:end]) {
-		return nil, ErrReadOnlyBlock
+		return nil, SourcePatch{}, ErrReadOnlyBlock
 	}
 	parts := block.parts
 	if len(parts) == 0 {
@@ -899,12 +1061,12 @@ func LinkSelection(source []byte, block Block, start, end int, destination strin
 		next = append(next, source[to:]...)
 		for _, candidate := range Parse(next) {
 			if candidate.Kind == block.Kind && candidate.Start == block.Start && candidate.Visible == block.Visible && candidate.Editable {
-				return next, nil
+				return next, SourcePatch{Start: from, End: to, Text: replacement}, nil
 			}
 		}
-		return nil, ErrReadOnlyBlock
+		return nil, SourcePatch{}, ErrReadOnlyBlock
 	}
-	return nil, ErrReadOnlyBlock
+	return nil, SourcePatch{}, ErrReadOnlyBlock
 }
 
 func SafeLinkURL(destination string) bool {

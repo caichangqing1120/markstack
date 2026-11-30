@@ -47,6 +47,8 @@ jobs:
         run: go vet -tags vivahead ./...
       - name: Test issue commands and PR policy
         run: node --test .github/scripts/*.test.cjs
+      - name: Test release tag routing
+        run: bash scripts/release-tag.test.sh
       - name: Validate GitHub Actions workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color=false
 

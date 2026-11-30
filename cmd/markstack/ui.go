@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
+	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -117,6 +118,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}
 	state.syncDocumentFind()
 	theme, palette := state.look()
+	state.refreshTextMenuLabels()
 	viewport := ui.Rect{Width: size.Width, Height: size.Height}
 	canvas.Fill(viewport, palette.background)
 	state.paintTopBar(canvas, size, palette)
@@ -160,7 +162,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintSelectionFormat(canvas, palette)
 	state.paintDocumentFind(canvas, theme, palette, editorBounds)
 	state.paintPaneResize(canvas, size, sidebarWidth, outlineWidth, statusHeight, content.Y)
-	if !state.focusRequest.IsZero() && (state.sourceRect.Width > 0 || state.rich.rect.Width > 0 || state.html.inputRect.Width > 0 || state.findRect.Width > 0 || state.linkRect.Width > 0 || state.workspaceSearch.rect.Width > 0 || state.treeNameRect.Width > 0 || state.outlinePanel.filterRect.Width > 0 || state.codeBlock.active || state.table.active || state.imageInspector.open) {
+	if !state.focusRequest.IsZero() && (state.focusRequest == renderedModeID || state.focusRequest == renderedSelectionID || state.sourceRect.Width > 0 || state.rich.rect.Width > 0 || state.html.inputRect.Width > 0 || state.findRect.Width > 0 || state.linkRect.Width > 0 || state.workspaceSearch.rect.Width > 0 || state.treeNameRect.Width > 0 || state.outlinePanel.filterRect.Width > 0 || state.codeBlock.active || state.table.active || state.imageInspector.open) {
 		_, eventPass := canvas.ClickTarget()
 		if !eventPass {
 			if state.focusReset {
@@ -199,6 +201,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintSettings(canvas, theme, palette, viewport)
 	state.paintMediaManager(canvas, palette, viewport)
 	state.paintDiskReloadConfirmation(canvas, palette, viewport)
+	state.paintRenderedContextMenu(canvas, theme, viewport)
 	if state.palette.query == nil && !state.fileMenuOpen && state.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.recentOpen && state.session.Pending() == nil && state.fileAction != fileActionTrashConfirm && !state.imageInspector.open && !state.mediaManager.open && state.diskWatch.confirm == nil {
 		state.chromeTooltip.ShowOnFocus()
 		state.chromeTooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 450*time.Millisecond)
@@ -349,9 +352,9 @@ func (state *model) paintFontStepper(canvas *gfx.Canvas, palette colors, bounds 
 	step := func(delta int) func() {
 		return func() { state.runFileMenuEditingAction(func() { state.zoomFont(delta) }) }
 	}
-	minus := local("减小字号", "Decrease font size") + " · " + shortcutLabel("-")
-	plus := local("增大字号", "Increase font size") + " · " + shortcutLabel("=")
-	reset := local("重置字号 (16px)", "Reset font size (16px)") + " · " + shortcutLabel("⌥0")
+	minus := state.keybindingHint(local("减小字号", "Decrease font size"), keybindings.FontDecrease)
+	plus := state.keybindingHint(local("增大字号", "Increase font size"), keybindings.FontIncrease)
+	reset := state.keybindingHint(local("重置字号 (16px)", "Reset font size (16px)"), keybindings.FontReset)
 	iconButton(canvas, topFontDecreaseID, icons.Minus, "", minus, ui.Rect{X: bounds.X + 2, Y: bounds.Y + 2, Width: 24, Height: 22}, false, size <= session.MinFontSize, palette, step(-2))
 	center := ui.Rect{X: bounds.X + 27, Y: bounds.Y + 2, Width: bounds.Width - 54, Height: 22}
 	caption := "Aa " + strconv.Itoa(size)
@@ -426,21 +429,21 @@ func (state *model) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport u
 		shortcut string
 		action   func()
 	}{
-		{menuNewID, local("新建文档", "New document"), icons.FilePlus2, shortcutLabel("N"), state.newDocumentFromControl},
+		{menuNewID, local("新建文档", "New document"), icons.FilePlus2, state.keybindingLabel(keybindings.FileNew), state.newDocumentFromControl},
 		{noteTemplateID, local("笔记模板", "Note template"), icons.NotebookPen, "", func() { state.newFromTemplate(session.TemplateNote) }},
 		{proposalTemplateID, local("方案模板", "Proposal template"), icons.PanelsTopLeft, "", func() { state.newFromTemplate(session.TemplateProposal) }},
 		{newRichHTMLID, local("新建富文本", "New rich text"), icons.FileType2, "", state.newRichHTML},
 		{openFolderID, local("打开文件夹", "Open folder"), icons.FolderOpen, "", state.openFolder},
-		{openFileID, local("打开文件", "Open file"), icons.FileInput, shortcutLabel("O"), state.openFiles},
+		{openFileID, local("打开文件", "Open file"), icons.FileInput, state.keybindingLabel(keybindings.FileOpen), state.openFiles},
 		{mediaMenuID, local("图片资源管理", "Manage images"), icons.FolderOpen, "", state.openMediaManager},
 		{menuCheckUpdatesID, local("检查更新...", "Check for Updates..."), icons.FileDown, "", func() { state.openSettingsSection(settingsAbout) }},
-		{saveID, local("保存", "Save"), icons.Save, shortcutLabel("S"), func() { state.saveFromFileMenu(false) }},
-		{saveAsID, local("另存为", "Save as"), icons.SaveAll, shortcutLabel("⇧S"), func() { state.saveFromFileMenu(true) }},
+		{saveID, local("保存", "Save"), icons.Save, state.keybindingLabel(keybindings.FileSave), func() { state.saveFromFileMenu(false) }},
+		{saveAsID, local("另存为", "Save as"), icons.SaveAll, state.keybindingLabel(keybindings.FileSaveAs), func() { state.saveFromFileMenu(true) }},
 		{menuExportHTMLID, local("导出 HTML", "Export HTML"), icons.FileCode2, "", func() { state.runFileMenuEditingAction(state.exportActiveHTML) }},
 		{menuExportPDFID, local("导出 PDF", "Export PDF"), icons.FileDown, "", func() { state.runFileMenuEditingAction(state.exportActivePDF) }},
 		{menuExportDOCXID, local("导出 DOCX", "Export DOCX"), icons.FileDown, "", func() { state.runFileMenuEditingAction(state.exportActiveDOCX) }},
-		{menuTypewriterID, local("打字机模式", "Typewriter mode"), gfx.Icon{}, shortcutLabel("⌥T"), func() { state.toggleWritingMode(true) }},
-		{menuFocusModeID, local("专注模式", "Focus mode"), gfx.Icon{}, shortcutLabel("⌥D"), func() { state.toggleWritingMode(false) }},
+		{menuTypewriterID, local("打字机模式", "Typewriter mode"), gfx.Icon{}, state.keybindingLabel(keybindings.WritingTypewriter), func() { state.toggleWritingMode(true) }},
+		{menuFocusModeID, local("专注模式", "Focus mode"), gfx.Icon{}, state.keybindingLabel(keybindings.WritingFocus), func() { state.toggleWritingMode(false) }},
 		{menuSettingsID, local("设置", "Settings"), icons.Settings2, "", state.openSettings},
 		{recentMenuID, local("最近打开", "Open recent"), icons.History, "", state.openRecentPanel},
 	}
@@ -720,7 +723,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 		})
 	}
 	newTab := ui.Rect{X: bar.X + 6 + float32(visibleEnd-state.tabStart)*width, Y: bar.Y + 4, Width: newTabWidth, Height: 26}
-	iconButton(canvas, newFileID, icons.Plus, "", state.local("新建文档", "New document")+" · "+shortcutLabel("N"), newTab, false, false, palette, state.newDocumentFromControl)
+	iconButton(canvas, newFileID, icons.Plus, "", state.keybindingHint(state.local("新建文档", "New document"), keybindings.FileNew), newTab, false, false, palette, state.newDocumentFromControl)
 	canvas.Unclip()
 }
 
@@ -1029,6 +1032,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		gap := float32(virtualDepth)*(bodyLineHeight+paragraphGap) + textHeight + paragraphGap
 		state.preview.shiftBlocks(virtualIndex, gap)
 	}
+	state.restoreTableLayoutAnchor(bounds, current)
 	state.revealRenderedHistoryTarget(canvas, theme, bounds)
 	minimum, maximum := state.previewLimits(bounds)
 	state.previewScroll = max(minimum, min(state.previewScroll, maximum))

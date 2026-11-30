@@ -251,8 +251,8 @@ func TestRenderedMarkdownImagePasteOnlyUsesSimpleSourcePoint(t *testing.T) {
 	if got := state.session.Current().Text(); got != "Simple"+"![图片]("+workspace.PNGAssetPath(imageBytes)+")"+" paragraph\n" {
 		t.Fatalf("rendered paste source=%q message=%q", got, state.message)
 	}
-	if state.mode != editMode {
-		t.Fatal("unrenderable image paste was not handed to explicit source mode")
+	if state.mode != renderedMode || driver.Snapshot().Focused == sourceID {
+		t.Fatalf("image paste switched to source: mode=%v focus=%v", state.mode, driver.Snapshot().Focused)
 	}
 }
 

@@ -69,24 +69,22 @@ func TestRenderedStyledEnterSplitsVerifiedSourceIntervals(test *testing.T) {
 	}
 }
 
-func TestRenderedEnterFallbackKeepsVerifiedSelectionBytes(test *testing.T) {
+func TestRenderedUnsupportedEnterRefusesWithoutChangingSelectionOrSource(test *testing.T) {
 	for _, scenario := range []struct {
 		name     string
 		fragment string
 		target   text.Range
-		wanted   string
-		refused  bool
 	}{
-		{"plain-control", "abcd", text.Range{Start: 1, End: 3}, "a\nd", false},
-		{"bold-selection", "**abcd**", text.Range{Start: 1, End: 3}, "**a**\n**d**", false},
-		{"cross-style-selection", "**abcd** efgh", text.Range{Start: 2, End: 7}, "**ab**\ngh", false},
-		{"partial-link", "[abcd](https://example.invalid/raw?a=1&b=2)", text.Range{Start: 2, End: 2}, "[ab\ncd](https://example.invalid/raw?a=1&b=2)", false},
-		{"partial-link-cross-refused", "[abcd](https://example.invalid/raw?a=1&b=2) tail", text.Range{Start: 2, End: 7}, "[abcd](https://example.invalid/raw?a=1&b=2) tail", true},
-		{"nested-cross-refused", "**ab *cd* ef** tail", text.Range{Start: 1, End: 10}, "**ab *cd* ef** tail", true},
-		{"bold-start", "**abcd**", text.Range{Start: 0, End: 0}, "\n**abcd**", false},
-		{"bold-start-selection", "**abcd**", text.Range{Start: 0, End: 2}, "\n**cd**", false},
-		{"bold-end-selection", "**abcd**", text.Range{Start: 2, End: 4}, "**ab**\n", false},
-		{"bold-all", "**abcd**", text.Range{Start: 0, End: 4}, "\n", false},
+		{"plain-control", "abcd", text.Range{Start: 1, End: 3}},
+		{"bold-selection", "**abcd**", text.Range{Start: 1, End: 3}},
+		{"cross-style-selection", "**abcd** efgh", text.Range{Start: 2, End: 7}},
+		{"partial-link", "[abcd](https://example.invalid/raw?a=1&b=2)", text.Range{Start: 2, End: 2}},
+		{"partial-link-cross-refused", "[abcd](https://example.invalid/raw?a=1&b=2) tail", text.Range{Start: 2, End: 7}},
+		{"nested-cross-refused", "**ab *cd* ef** tail", text.Range{Start: 1, End: 10}},
+		{"bold-start", "**abcd**", text.Range{Start: 0, End: 0}},
+		{"bold-start-selection", "**abcd**", text.Range{Start: 0, End: 2}},
+		{"bold-end-selection", "**abcd**", text.Range{Start: 2, End: 4}},
+		{"bold-all", "**abcd**", text.Range{Start: 0, End: 4}},
 	} {
 		for _, dark := range []bool{false, true} {
 			for _, width := range []int{740, 1200} {
@@ -101,31 +99,14 @@ func TestRenderedEnterFallbackKeepsVerifiedSelectionBytes(test *testing.T) {
 					if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 						context.Fatal(err)
 					}
-					wantedSource := strings.ReplaceAll(prefix+scenario.wanted+suffix, "\n", "\r\n")
-					if current := state.session.Current().Text(); current != wantedSource {
-						context.Fatalf("fallback Enter changed unrelated source bytes: %q, want %q", current, wantedSource)
+					wantSource := strings.ReplaceAll(prefix+scenario.fragment+suffix, "\n", "\r\n")
+					current := state.session.Current()
+					if state.mode != renderedMode || !state.rich.active || state.rich.input.Selection() != scenario.target ||
+						current.Text() != wantSource || current.Editor.CanUndo() || current.Dirty() ||
+						driver.Snapshot().Focused != richInputID || !strings.Contains(state.message, "源码") {
+						context.Fatalf("unsupported Enter changed source or mode: mode=%v source=%q message=%q", state.mode, current.Text(), state.message)
 					}
-					wanted := append([]byte{0xef, 0xbb, 0xbf}, []byte(wantedSource)...)
-					if scenario.refused {
-						if state.mode != renderedMode || !state.rich.active || state.rich.input.Selection() != scenario.target || state.session.Current().Editor.CanUndo() || state.message == "" {
-							context.Fatal("unsafe Enter lost selection, created history, or failed to report refusal")
-						}
-						expectRenderedCollisionSave(context, state, driver, filename, original)
-						return
-					}
-					expectRenderedCollisionSave(context, state, driver, filename, wanted)
-					if state.mode != editMode {
-						context.Fatal("unsafe multiline layout was not explicitly handed to Source")
-					}
-					for _, step := range []struct {
-						command rune
-						bytes   []byte
-					}{{'z', original}, {'y', wanted}, {'z', original}} {
-						if _, err := driver.ShortcutChord(primaryModifier(), step.command); err != nil {
-							context.Fatal(err)
-						}
-						expectRenderedCollisionSave(context, state, driver, filename, step.bytes)
-					}
+					expectRenderedCollisionSave(context, state, driver, filename, original)
 				})
 			}
 		}

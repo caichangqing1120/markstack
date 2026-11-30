@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 4 || ! $1 =~ ^(darwin|windows|linux)$ || ! $2 =~ ^(amd64|arm64)$ || ! $3 =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-    printf 'usage: bash scripts/build-release-package.sh OS ARCH vVERSION OUTPUT\n' >&2
+source "$(dirname -- "$0")/release-tag.sh"
+if [[ $# != 4 || ! $1 =~ ^(darwin|windows|linux)$ || ! $2 =~ ^(amd64|arm64)$ ]] || ! markstack_parse_release_tag "$3"; then
+    printf 'usage: bash scripts/build-release-package.sh OS ARCH vVERSION|beta-vVERSION OUTPUT\n' >&2
     exit 2
 fi
-target=$1 arch=$2 version=${3#v}
+target=$1 arch=$2 version=$MARKSTACK_RELEASE_VERSION channel=$MARKSTACK_RELEASE_CHANNEL
 [[ ${MARKSTACK_UPDATE_PUBLIC_KEY:-} =~ ^[A-Za-z0-9+/]{43}=$ ]]
-[[ ${MARKSTACK_UPDATE_FEED_URL:-} =~ ^https://[A-Za-z0-9./_-]+/latest\.json$ ]]
+if [[ $channel == beta ]]; then
+    [[ ${MARKSTACK_UPDATE_FEED_URL:-} =~ ^https://[A-Za-z0-9./_-]+/releases/download/beta/latest\.json$ ]]
+else
+    [[ ${MARKSTACK_UPDATE_FEED_URL:-} =~ ^https://[A-Za-z0-9./_-]+/releases/latest/download/latest\.json$ ]]
+fi
 
 mkdir -p -- "$4"
 out=$(cd -- "$4" && pwd -P)
@@ -25,7 +30,7 @@ awk -v version="$version" '
     { print }
 ' viva.toml > "$scratch/viva.toml"
 
-flags="-s -w -buildid= -X markstack/internal/buildinfo.Version=$version -X markstack/internal/buildinfo.Commit=$commit -X markstack/internal/buildinfo.Channel=stable -X markstack/internal/buildinfo.FeedURL=$MARKSTACK_UPDATE_FEED_URL -X markstack/internal/buildinfo.PublicKey=$MARKSTACK_UPDATE_PUBLIC_KEY"
+flags="-s -w -buildid= -X markstack/internal/buildinfo.Version=$version -X markstack/internal/buildinfo.Commit=$commit -X markstack/internal/buildinfo.Channel=$channel -X markstack/internal/buildinfo.FeedURL=$MARKSTACK_UPDATE_FEED_URL -X markstack/internal/buildinfo.PublicKey=$MARKSTACK_UPDATE_PUBLIC_KEY"
 program="$scratch/markstack"
 cgo=0
 if [[ $target == darwin ]]; then

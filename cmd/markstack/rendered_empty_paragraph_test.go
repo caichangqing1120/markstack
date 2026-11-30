@@ -487,10 +487,19 @@ func TestRenderedEmptyParagraphPreservesHorizontalWhitespace(test *testing.T) {
 				before, after := "First\n\n"+whitespace.before, whitespace.after+"\n\nLast\n"
 				state, driver, filename, original := renderedSourceCollisionFixture(context, before+"Solo"+after, false, 740)
 				clickID(context, driver, renderedRows.At(1))
+				if whitespace.name == "trailing-one" && state.rich.input.String() != "Solo " {
+					context.Fatalf("trailing source space was not editable: %q", state.rich.input.String())
+				}
 				for _, command := range []rune{'a', 'x'} {
 					if _, err := driver.ShortcutChord(primaryModifier(), command); err != nil {
 						context.Fatal(err)
 					}
+					if whitespace.name == "trailing-one" && command == 'a' && state.rich.input.Selection() != (text.Range{Start: 0, End: 5}) {
+						context.Fatalf("Select All omitted editable trailing space: %+v", state.rich.input.Selection())
+					}
+				}
+				if whitespace.name == "trailing-one" {
+					after = strings.TrimPrefix(after, " ")
 				}
 				bytesFor := func(value string) []byte {
 					return append([]byte{0xef, 0xbb, 0xbf}, []byte(strings.ReplaceAll(before+value+after, "\n", "\r\n"))...)

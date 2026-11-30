@@ -441,9 +441,7 @@ func (state *model) stepStructureHistory(undo bool) (app.TextState, bool) {
 			return renderedHistoryInputState(input), true
 		}
 	}
-	state.rich = renderedEditor{}
-	state.mode = editMode
-	state.focusRequest = sourceID
+	state.specialHistorySourceFallback()
 	return renderedHistoryInputState(input), true
 }
 
@@ -543,7 +541,9 @@ func (rich *renderedEditor) rememberCrossHistory(beforeSource, afterSource, befo
 		beforeSourceHash: sha256.Sum256([]byte(beforeSource)), afterSourceHash: sha256.Sum256([]byte(afterSource)),
 		beforeVisibleHash: sha256.Sum256([]byte(beforeVisible)), afterVisibleHash: sha256.Sum256([]byte(afterVisible)),
 		beforeSelect: rich.crossSelection, afterSelect: selection, inputChanged: rich.crossInputChange, virtualText: virtualText,
-		index: rich.index, beforeVirtual: beforeVirtual, afterVirtual: afterVirtual,
+		beforeLinkOutside:   rich.linkOutside,
+		beforeLinkSourceEnd: rich.linkContinueSourceEnd,
+		index:               rich.index, beforeVirtual: beforeVirtual, afterVirtual: afterVirtual,
 		position: rich.appliedEdits + rich.sourceHistoryOffset + 1,
 	})
 	if !virtualText {

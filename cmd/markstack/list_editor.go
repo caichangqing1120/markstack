@@ -4,6 +4,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
@@ -36,6 +37,21 @@ func (state *model) indentRenderedList(outdent bool) gfx.EventResult {
 		return result
 	}
 	value := prior.source[:patch.Start] + patch.Text + prior.source[patch.End:]
+	var candidate markdown.Document
+	parseTechnicalMarkdown(&candidate, value, true)
+	blocks := markdownedit.Parse([]byte(value))
+	normalizeRenderedTasks(&candidate, blocks)
+	target := -1
+	for index, mapped := range renderedMapping(&candidate, blocks) {
+		if mapped >= 0 && blocks[mapped].Kind == markdownedit.ListItem && blocks[mapped].Start == position {
+			target = index
+			break
+		}
+	}
+	if target < 0 {
+		state.message = "此列表无法在排版模式安全缩进；原文未改，请手动切换源码模式"
+		return result
+	}
 	selection := directedCodeSelection(prior.input)
 	before := shiftedSelection(selection, utf8.RuneCountInString(prior.source[:block.Start]))
 	after := shiftedSelection(selection, utf8.RuneCountInString(value[:position]))
@@ -44,21 +60,15 @@ func (state *model) indentRenderedList(outdent bool) gfx.EventResult {
 		return result
 	}
 	state.parseEditableMarkdown(value)
-	blocks := markdownedit.Parse([]byte(value))
 	normalizeRenderedTasks(&state.parsed, blocks)
-	for index, mapped := range renderedMapping(&state.parsed, blocks) {
-		if mapped >= 0 && blocks[mapped].Kind == markdownedit.ListItem && blocks[mapped].Start == position {
-			result = state.activateRendered(index)
-			state.rich.input.SetSelection(selection)
-			state.rememberRenderedStructure(prior.renderedHistory, prior.appliedEdits+prior.sourceHistoryOffset, prior.source, prior.index, prior.input.Caret(), prior.virtualState())
-			state.historyReveal = true
-			state.message = ""
-			return result
-		}
+	result = state.activateRendered(target)
+	if state.rich.active {
+		state.rich.input.SetSelection(selection)
+		state.rememberRenderedStructure(prior.renderedHistory, prior.appliedEdits+prior.sourceHistoryOffset, prior.source, prior.index, prior.input.Caret(), prior.virtualState())
+		state.historyReveal = true
+		state.message = ""
 	}
-	state.deactivateRenderedView(current)
-	state.mode = editMode
-	return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+	return result
 }
 
 func shiftedSelection(selection text.Range, offset int) text.Range {

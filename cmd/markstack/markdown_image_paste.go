@@ -265,9 +265,16 @@ func (state *model) applyImagePaste() {
 	state.message = ""
 	state.rich, state.selection = renderedEditor{}, renderedSelection{}
 	if state.mode == renderedMode || state.mode == readMode {
-		state.mode = editMode
+		state.parseEditableMarkdown(document.Text())
+		if state.mode == readMode {
+			state.focusRequest = readModeID
+		} else {
+			state.focusRequest = renderedModeID
+		}
+	} else {
+		state.focusRequest = sourceID
 	}
-	state.focusRequest = sourceID
+	state.invalidator.Invalidate()
 }
 
 func (state *model) clearImagePaste() {

@@ -172,7 +172,7 @@ func TestInlineMarkdownNarrowDarkRowsDoNotOverlapFollowingBlock(t *testing.T) {
 	}
 }
 
-func TestMixedRenderedFindAndEditFallBackToSourceOffsets(t *testing.T) {
+func TestMixedRenderedFindAndEditStayInRenderedMode(t *testing.T) {
 	path, source := inlineImageFixture(t)
 	state, driver := testDriver(t)
 	state.openFile(path)
@@ -184,7 +184,7 @@ func TestMixedRenderedFindAndEditFallBackToSourceOffsets(t *testing.T) {
 	if err := driver.Type("后文"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != editMode || len(state.findMatches) != 1 || state.session.Current().Text() != source {
+	if state.mode != renderedMode || len(state.findMatches) != 1 || state.session.Current().Text() != source || !strings.Contains(state.message, "手动切换") {
 		t.Fatalf("mixed rendered find used stale visual offsets: mode=%v matches=%v", state.mode, state.findMatches)
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
@@ -192,7 +192,7 @@ func TestMixedRenderedFindAndEditFallBackToSourceOffsets(t *testing.T) {
 	}
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(1))
-	if state.mode != editMode || state.session.Current().Dirty() {
+	if state.mode != renderedMode || state.session.Current().Dirty() || state.session.Current().Text() != source || !strings.Contains(state.message, "手动切换") {
 		t.Fatalf("mixed image block became editable with wrong source mapping: mode=%v dirty=%v", state.mode, state.session.Current().Dirty())
 	}
 }

@@ -218,7 +218,7 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 			t.Fatal(err)
 		}
 		clickID(t, driver, findDocumentID)
-		if err := driver.Type("Styled"); err != nil {
+		if err := driver.Type("**"); err != nil {
 			t.Fatal(err)
 		}
 		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
@@ -268,7 +268,7 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 		requireMarked(t, state, driver, "code", codeInputID, source)
 	})
 	t.Run("deferred complex find refreshes", func(t *testing.T) {
-		source := "**Styled** paragraph\n\n```go\ncode\n```\n"
+		source := "[Label](https://example.invalid/Styled) paragraph\n\n```go\ncode\n```\n"
 		state, driver := compositionDriver(t, source)
 		clickID(t, driver, renderedRows.At(1))
 		if !state.codeBlock.active {
@@ -314,7 +314,7 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 		// the document defers the source fallback, so positioning would scroll the
 		// composing editor out of the viewport without the guard.
 		source := "# First\n\n```go\ncode\n```\n\n" + strings.Repeat("段落内容。\n\n", 45) +
-			"plain target\n\n" + strings.Repeat("其余段落。\n\n", 5) + "**styled** target\n"
+			"plain target\n\n" + strings.Repeat("其余段落。\n\n", 5) + "> ```md\n> target\n> ```\n"
 		state, driver := compositionDriver(t, source)
 		clickID(t, driver, renderedRows.At(1))
 		if !state.codeBlock.active {
@@ -399,8 +399,8 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 		if err := driver.Compose("ni"); err != nil {
 			t.Fatal(err)
 		}
-		// A heading that only exists in the rendered projection cannot be
-		// matched back to source, so the outline normally falls back to source.
+		// A heading that cannot be matched back to source must leave the
+		// composing rendered input in place.
 		state.outlines[0].Title = "No such heading"
 		clickID(t, driver, outlineRows.At(0))
 		if state.mode != renderedMode {

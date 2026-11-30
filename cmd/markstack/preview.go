@@ -461,6 +461,34 @@ func (view *previewView) PaintMarked(canvas *gfx.Canvas, paint components.Markdo
 	}
 }
 
+func (view *previewView) PaintFindMatch(canvas *gfx.Canvas, match renderedMatch, x, y float32, color ui.Color) {
+	if match.block < 0 || match.block >= len(view.blocks) || match.start < 0 || match.start >= match.end {
+		return
+	}
+	block := &view.blocks[match.block]
+	if block.kind != markdown.Table && match.end > block.view.TextLen() {
+		return
+	}
+	view.markedCanvas.Reset()
+	view.markedMeasure.canvas = canvas
+	view.markedCanvas.SetTextEngine(&view.markedMeasure)
+	paint := components.MarkdownPaint{
+		X: x + block.inset, Y: y + block.top,
+		Look:      components.MarkdownLook{Selection: color},
+		Selection: base.TextRange{Anchor: match.start, Focus: match.end},
+	}
+	if block.kind == markdown.Table {
+		block.table.paintFindMatch(&view.markedCanvas, paint, match, view.appearance)
+	} else {
+		block.view.Paint(&view.markedCanvas, paint)
+	}
+	for _, rectangle := range view.markedCanvas.Rectangles() {
+		if rectangle.Color == color {
+			canvas.Fill(rectangle.Bounds, color)
+		}
+	}
+}
+
 func (view *previewView) PaintSelectionRange(canvas *gfx.Canvas, paint components.MarkdownPaint, selection *renderedSelection) {
 	view.paint(canvas, paint, -1, -1, base.TextRange{}, selection, -1, -1)
 }
@@ -513,8 +541,11 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 		}
 		if index == selected {
 			part.Selection = selection
-		} else if selectionRange != nil && block.kind != markdown.Table && block.kind != markdown.Code && index >= selectionRange.first && index <= selectionRange.last {
+		} else if selectionRange != nil && block.kind != markdown.Code && index >= selectionRange.first && index <= selectionRange.last {
 			start, end := 0, block.view.TextLen()
+			if block.kind == markdown.Table {
+				end = block.table.visibleLength()
+			}
 			if index == selectionRange.first {
 				start = selectionRange.firstOffset
 			}
@@ -565,7 +596,8 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 			if index == tableIndex {
 				skip = cellIndex
 			}
-			block.table.paint(canvas, part, skip, appearance, paint.Base)
+			selectedTable := selectionRange != nil && index >= selectionRange.first && index <= selectionRange.last
+			block.table.paint(canvas, part, skip, appearance, paint.Base, selectedTable)
 		} else {
 			part.X += block.inset
 			if block.kind == markdown.Code {
@@ -691,8 +723,67 @@ func (table *previewTable) layout(view *previewView, canvas *gfx.Canvas, style c
 	return height
 }
 
-func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPaint, skip int, appearance markdownAppearance, linkOffset int) {
+func (table *previewTable) visibleLength() int {
+	length := max(0, len(table.cells)-1)
+	for index := range table.cells {
+		length += table.cells[index].view.TextLen()
+	}
+	return length
+}
+
+func (table *previewTable) paintFindMatch(canvas *gfx.Canvas, paint components.MarkdownPaint, match renderedMatch, appearance markdownAppearance) {
+	if len(table.columns) == 0 || match.cell < 0 || match.cell >= len(table.cells) || match.cellStart < 0 {
+		return
+	}
+	cell := &table.cells[match.cell]
+	end := match.cellStart + match.end - match.start
+	if end > cell.view.TextLen() {
+		return
+	}
+	row, column := match.cell/len(table.columns), match.cell%len(table.columns)
+	if row >= len(table.rows) {
+		return
+	}
+	for _, height := range table.rows[:row] {
+		paint.Y += height
+	}
+	for _, width := range table.columns[:column] {
+		paint.X += width
+	}
+	width := table.columns[column]
+	paint.X += 13
+	paint.Y += 6
+	paint.Base += cell.base
+	paint.Selection = base.TextRange{Anchor: match.cellStart, Focus: end}
+	if len(cell.technical) > 0 {
+		paint.X += tableTextInset(cell.align, width, cell.technicalWidth)
+		paintTechnicalInline(canvas, cell.technical, paint, appearance, 0, true)
+		return
+	}
+	if cell.align != markdown.AlignLeft {
+		var textWidth float32
+		weight := gfx.WeightRegular
+		if row == 0 {
+			weight = gfx.WeightSemibold
+		}
+		for _, block := range cell.document.Blocks {
+			for _, span := range cell.document.Spans(&block) {
+				textWidth += canvas.TextWidthWeight(span.Text, table.size, weight)
+			}
+		}
+		paint.X += tableTextInset(cell.align, width, textWidth)
+	}
+	cell.view.Paint(canvas, paint)
+}
+
+func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPaint, skip int, appearance markdownAppearance, linkOffset int, selected bool) {
+	fullSelection := false
+	if selected {
+		visibleLength := table.visibleLength()
+		fullSelection = paint.Selection.Anchor == 0 && paint.Selection.Focus >= visibleLength && visibleLength > 0
+	}
 	var offsetY float32
+	visibleOffset := 0
 	for row, height := range table.rows {
 		if row%2 == 0 {
 			fill := appearance.tableStripe
@@ -701,9 +792,18 @@ func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPa
 			}
 			canvas.Fill(ui.Rect{X: paint.X, Y: paint.Y + offsetY, Width: table.width, Height: height}, fill)
 		}
+		if fullSelection {
+			canvas.Fill(ui.Rect{X: paint.X, Y: paint.Y + offsetY, Width: table.width, Height: height}, paint.Look.Selection)
+		}
 		var offsetX float32
 		for column, width := range table.columns {
 			cellIndex := row*len(table.columns) + column
+			if cellIndex > 0 {
+				visibleOffset++
+			}
+			cellLength := table.cells[cellIndex].view.TextLen()
+			cellStart := visibleOffset
+			visibleOffset += cellLength
 			if cellIndex == skip {
 				offsetX += width
 				continue
@@ -711,6 +811,10 @@ func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPa
 			cell := &table.cells[cellIndex]
 			part := paint
 			part.X, part.Y, part.Base = paint.X+offsetX+13, paint.Y+offsetY+6, paint.Base+cell.base
+			part.Selection = base.TextRange{}
+			if selected && !fullSelection && paint.Selection.Focus > cellStart && paint.Selection.Anchor < visibleOffset {
+				part.Selection = base.TextRange{Anchor: max(0, paint.Selection.Anchor-cellStart), Focus: min(cellLength, paint.Selection.Focus-cellStart)}
+			}
 			if len(cell.technical) > 0 {
 				part.X += tableTextInset(cell.align, width, cell.technicalWidth)
 				paintTechnicalInline(canvas, cell.technical, part, appearance, linkOffset, false)

@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
@@ -80,50 +81,27 @@ var formatWrappers = map[formatCommand][2]string{
 	cmdHighlight: {"==", "=="}, cmdInlineCode: {"`", "`"}, cmdInlineMath: {"$", "$"},
 }
 
-type formatChord struct {
-	key       string
-	modifiers gfx.Modifiers
-}
-
-var formatChords = map[formatChord]formatCommand{
-	{"b", 0}: cmdBold, {"i", 0}: cmdItalic, {"u", 0}: cmdUnderline, {"`", 0}: cmdInlineCode,
-	{"k", 0}: cmdLink, {"\\", 0}: cmdClear,
-	{"x", gfx.ModifierShift}: cmdStrike, {"h", gfx.ModifierShift}: cmdHighlight,
-	{"t", gfx.ModifierShift}: cmdToggleTask, {"i", gfx.ModifierShift}: cmdImage,
-	{"]", gfx.ModifierAlt}: cmdPromote, {"[", gfx.ModifierAlt}: cmdDemote,
-	{"c", gfx.ModifierAlt}: cmdCodeBlock, {"b", gfx.ModifierAlt}: cmdMathBlock,
-	{"q", gfx.ModifierAlt}: cmdQuote, {"o", gfx.ModifierAlt}: cmdOrdered,
-	{"u", gfx.ModifierAlt}: cmdBullet, {"x", gfx.ModifierAlt}: cmdTask, {"-", gfx.ModifierAlt}: cmdRule,
-}
-
-func (state *model) onFormatShortcut(event gfx.KeyEvent) gfx.EventResult {
+func (state *model) onFormatShortcut(event gfx.KeyEvent, action keybindings.Action) gfx.EventResult {
 	if !state.canFormatMarkdown() || state.fileMenuOpen || !state.formatMenu.trigger.IsZero() {
 		return gfx.EventResult{}
 	}
 	if state.linkOpen && event.Target != linkInputID {
 		return gfx.EventResult{}
 	}
-	switch event.Target {
-	case searchID, workspaceQueryID, treeNameID, findInputID, replaceInputID, outlineFilterID, codeLanguageInputID:
-		return gfx.EventResult{}
-	}
-	primary := primaryModifier()
-	if event.Modifiers&primary == 0 {
-		return gfx.EventResult{}
-	}
-	key := strings.ToLower(event.Text)
-	command, ok := formatChords[formatChord{key, event.Modifiers &^ primary}]
-	if event.Modifiers == primary && len(key) == 1 && key[0] >= '0' && key[0] <= '6' {
-		command, ok = cmdParagraph+formatCommand(key[0]-'0'), true
-	}
+	command, ok := formatCommandForAction(action)
 	if !ok {
+		return gfx.EventResult{}
+	}
+	switch event.Target {
+	case sourceID, richInputID, tableInputID, codeInputID, renderedSelectionID:
+	case renderedModeID:
+		state.message = "请先选择可见编辑位置；此处无法安全排版编辑时请手动切源码模式处理"
+		return gfx.EventResult{Handled: true, Repaint: true}
+	default:
 		return gfx.EventResult{}
 	}
 	if state.refuseComposingFormat() {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
-	}
-	if event.Target == linkInputID {
-		return gfx.EventResult{}
 	}
 	state.runFormat(command)
 	focus := state.focusRequest
@@ -133,10 +111,23 @@ func (state *model) onFormatShortcut(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 }
 
+func formatCommandForAction(action keybindings.Action) (formatCommand, bool) {
+	if action == keybindings.None {
+		return 0, false
+	}
+	for command := cmdParagraph; command <= cmdClear; command++ {
+		if formatCommandAction(command) == action {
+			return command, true
+		}
+	}
+	return 0, false
+}
+
 type formatViewTarget struct {
-	index, cell int
-	selection   text.Range
-	virtual     *renderedVirtualState
+	index, cell  int
+	selection    text.Range
+	virtual      *renderedVirtualState
+	continueLink bool
 }
 
 type formatContext struct {
@@ -147,6 +138,7 @@ type formatContext struct {
 	block             markdownedit.Block
 	blockFound        bool
 	view              formatViewTarget
+	continueLink      bool
 }
 
 func (state *model) canFormatMarkdown() bool {
@@ -302,6 +294,10 @@ func (state *model) runFormat(command formatCommand) {
 	}
 	if command == cmdUndo || command == cmdRedo {
 		state.formatHistory(command == cmdUndo)
+		return
+	}
+	if state.mode == renderedMode && !state.rich.active && !state.table.active && !state.codeBlock.active && !(state.selection.active && state.selection.editable) {
+		state.message = "请先选择可见编辑位置；此处无法安全排版编辑时请手动切换源码模式"
 		return
 	}
 	if !state.flushCardDraft() {
@@ -613,6 +609,9 @@ func (state *model) commitFormat(context formatContext, start, end int, value st
 			target.selection = context.view.selection
 		}
 	}
+	if context.continueLink && target.index >= 0 && target.cell < 0 && target.virtual == nil && target.selection.Start != target.selection.End {
+		target.continueLink = true
+	}
 	current := context.document
 	history, position := state.renderedHistorySnapshot(current)
 	if err := applyMarkdownPatch(current, markdownedit.SourcePatch{Start: start, End: end, Text: value}, context.selected, selection); err != nil {
@@ -711,6 +710,10 @@ func (state *model) restoreFormatTarget(target formatViewTarget) {
 	}
 	if _, input := state.renderedStructureInput(); input != nil && state.mode == renderedMode {
 		input.SetSelection(target.selection)
+		if target.continueLink && state.rich.active {
+			state.rich.linkContinuePending = true
+			state.rich.linkContinueCaret = max(target.selection.Start, target.selection.End)
+		}
 		state.historyReveal = true
 		return
 	}

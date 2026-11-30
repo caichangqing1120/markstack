@@ -148,7 +148,19 @@ func (state *model) applyPreferences(next session.Preferences) error {
 	if next.Dark != state.dark || next.ReadingSize != state.preferences.ReadingSize || next.LineSpacing != state.preferences.LineSpacing || next.EditorWidth != state.preferences.EditorWidth || next.ReadingTheme != state.preferences.ReadingTheme || next.HideFormatBar != state.preferences.HideFormatBar {
 		state.captureTableLayoutAnchor()
 	}
+	autoUpdateChanged := next.AutoUpdate != state.preferences.AutoUpdate
 	state.preferences = next
+	if autoUpdateChanged {
+		if next.AutoUpdate {
+			state.armAutomaticUpdate(state.updates.firstDelay())
+			if state.updates.offer != nil && state.updates.prepared == nil && !state.updates.busy() {
+				state.updates.automatic = true
+				state.startUpdateDownload()
+			}
+		} else {
+			state.stopAutomaticUpdates()
+		}
+	}
 	if !next.TypewriterMode {
 		state.writing = writingMotion{}
 		state.sourceShift = 0
@@ -535,7 +547,7 @@ func (view settingsView) contentHeight() float32 {
 	case settingsImageHost:
 		return settingsGroupHeight(view.imageHostRows())
 	case settingsAbout:
-		return settingsGroupHeight(3) + settingsGroupHeight(3) + settingsGroupHeight(1) + 2*settingsGroupGap
+		return settingsGroupHeight(3) + settingsGroupHeight(4) + settingsGroupHeight(1) + 2*settingsGroupGap
 	default:
 		return settingsGroupHeight(4) + settingsGroupHeight(2) + settingsGroupGap
 	}

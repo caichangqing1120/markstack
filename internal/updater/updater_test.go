@@ -37,7 +37,7 @@ func TestMain(testingMain *testing.M) {
 }
 
 func TestHTTPSUpdate(t *testing.T) {
-	for _, scenario := range []string{"patch", "beta-patch", "fallback", "no-patch", "bad-signature", "cancel-resume", "bad-checksum"} {
+	for _, scenario := range []string{"patch", "beta-patch", "wrong-channel", "wrong-channel-stable", "fallback", "no-patch", "bad-signature", "cancel-resume", "bad-checksum"} {
 		t.Run(scenario, func(t *testing.T) {
 			public, private, err := ed25519.GenerateKey(nil)
 			if err != nil {
@@ -101,7 +101,13 @@ func TestHTTPSUpdate(t *testing.T) {
 			if scenario == "beta-patch" {
 				channel = "beta"
 			}
-			feed, err = json.Marshal(update.Feed{Schema: update.SchemaVersion, App: buildinfo.AppID, Channel: channel, Latest: update.Release{Version: "0.2.0", Assets: assets}})
+			feedChannel := channel
+			if scenario == "wrong-channel" {
+				channel, feedChannel = "beta", "stable"
+			} else if scenario == "wrong-channel-stable" {
+				channel, feedChannel = "stable", "beta"
+			}
+			feed, err = json.Marshal(update.Feed{Schema: update.SchemaVersion, App: buildinfo.AppID, Channel: feedChannel, Latest: update.Release{Version: "0.2.0", Assets: assets}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,6 +132,12 @@ func TestHTTPSUpdate(t *testing.T) {
 			if scenario == "bad-signature" {
 				if !errors.Is(err, update.ErrSignature) || offer != nil {
 					t.Fatalf("tampered signature: %+v, %v", offer, err)
+				}
+				return
+			}
+			if scenario == "wrong-channel" || scenario == "wrong-channel-stable" {
+				if !errors.Is(err, update.ErrManifest) || offer != nil {
+					t.Fatalf("cross-channel offer: %+v, %v", offer, err)
 				}
 				return
 			}

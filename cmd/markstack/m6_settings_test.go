@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,6 +42,7 @@ func TestM6DriverSettingsAndAbout(t *testing.T) {
 	clickID(t, driver, sourceSizeIncreaseID)
 	clickID(t, driver, settingsAboutID)
 	clickID(t, driver, autoCheckUpdatesID)
+	clickID(t, driver, autoUpdateID)
 	clickID(t, driver, copyDiagnosticsID)
 	if !hasText(driver, "Copied") {
 		t.Fatal("clipboard confirmation missing")
@@ -61,7 +64,7 @@ func TestM6DriverSettingsAndAbout(t *testing.T) {
 		t.Fatalf("tab shortcut: handled=%t active=%d err=%v", handled, state.session.Active, err)
 	}
 	stored, err := store.Load()
-	if err != nil || stored.Language != "en" || stored.UITextSize != "large" || !stored.ShowTabNumbers || !stored.AutoCheckUpdates || stored.SourceSize != 18 || stored.ReadingSize != 16 {
+	if err != nil || stored.Language != "en" || stored.UITextSize != "large" || !stored.ShowTabNumbers || !stored.AutoCheckUpdates || !stored.AutoUpdate || stored.SourceSize != 18 || stored.ReadingSize != 16 {
 		t.Fatalf("persisted settings %+v, %v", stored, err)
 	}
 	clickID(t, driver, fileMenuID)
@@ -119,16 +122,27 @@ func TestPDFSettingsPersistAndApplyAtExport(t *testing.T) {
 }
 
 type driverUpdateService struct {
-	checked       chan struct{}
-	started       chan struct{}
-	waitForCancel bool
-	installErr    error
-	installed     int
+	checked         chan struct{}
+	started         chan struct{}
+	waitForCancel   bool
+	checkWait       bool
+	noUpdate        bool
+	installErr      error
+	installed       int
+	failPrepareOnce atomic.Bool
+	prepareAttempts atomic.Int32
 }
 
-func (service *driverUpdateService) Check(context.Context) (*updater.Offer, error) {
+func (service *driverUpdateService) Check(ctx context.Context) (*updater.Offer, error) {
 	if service.checked != nil {
 		service.checked <- struct{}{}
+	}
+	if service.checkWait {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if service.noUpdate {
+		return nil, nil
 	}
 	return &updater.Offer{Version: "0.2.0", PatchSize: 1468006, FullSize: 20237517}, nil
 }
@@ -150,7 +164,279 @@ func TestM6DriverStartupCheckIsOptIn(t *testing.T) {
 	}
 }
 
+func TestM6DriverAutomaticUpdateSchedule(t *testing.T) {
+	state, driver := testDriver(t)
+	service := &driverUpdateService{checked: make(chan struct{}, 8), noUpdate: true}
+	state.updates.service = service
+	state.updates.initialDelay = 15 * time.Millisecond
+	state.updates.interval = 30 * time.Millisecond
+	t.Cleanup(state.updates.close)
+	state.preferences.AutoCheckUpdates = true
+	state.preferences.AutoUpdate = true
+	state.startUpdateCheckOnLaunch()
+	if len(service.checked) != 0 || state.updates.timer == nil {
+		t.Fatal("automatic check ran before startup delay")
+	}
+	advanceUntil := func(count int) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for (len(service.checked) < count || state.updates.phase != updateCurrent) && time.Now().Before(deadline) {
+			if err := driver.Advance(time.Millisecond); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if len(service.checked) < count || state.updates.phase != updateCurrent {
+			t.Fatalf("checks=%d phase=%d, want %d completed checks", len(service.checked), state.updates.phase, count)
+		}
+	}
+	advanceUntil(1)
+	advanceUntil(2)
+	next := state.preferences
+	next.AutoUpdate = false
+	if err := state.applyPreferences(next); err != nil {
+		t.Fatal(err)
+	}
+	if state.updates.timer != nil {
+		t.Fatal("turning off automatic updates left a timer")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if err := driver.Advance(time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if len(service.checked) != 2 {
+		t.Fatalf("automatic check continued after disabling: %d", len(service.checked))
+	}
+}
+
+func TestM6DriverDisablingAutomaticUpdateCancelsActiveCheck(t *testing.T) {
+	state, driver := testDriver(t)
+	service := &driverUpdateService{checked: make(chan struct{}, 1), checkWait: true}
+	state.updates.service = service
+	state.updates.initialDelay = 5 * time.Millisecond
+	t.Cleanup(state.updates.close)
+	state.preferences.AutoUpdate = true
+	state.startUpdateCheckOnLaunch()
+	deadline := time.Now().Add(2 * time.Second)
+	for len(service.checked) == 0 && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if len(service.checked) == 0 || state.updates.cancel == nil {
+		t.Fatal("automatic check did not start")
+	}
+	next := state.preferences
+	next.AutoUpdate = false
+	if err := state.applyPreferences(next); err != nil {
+		t.Fatal(err)
+	}
+	for state.updates.cancel != nil && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if state.updates.cancel != nil || state.updates.phase != updateCanceled || state.updates.prepared != nil || state.updates.prompt {
+		t.Fatalf("disabled automatic update still active: %+v", state.updates)
+	}
+}
+
+func TestM6DriverEnablingAutomaticUpdateDownloadsAvailableOffer(t *testing.T) {
+	state, driver := testDriver(t)
+	state.updates.service = &driverUpdateService{}
+	t.Cleanup(state.updates.close)
+	state.startUpdateCheck()
+	deadline := time.Now().Add(2 * time.Second)
+	for state.updates.offer == nil && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if state.updates.offer == nil || state.updates.prepared != nil {
+		t.Fatal("manual check did not leave an available update")
+	}
+	next := state.preferences
+	next.AutoUpdate = true
+	if err := state.applyPreferences(next); err != nil {
+		t.Fatal(err)
+	}
+	for !state.updates.prompt && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if state.updates.prepared == nil || !state.updates.prompt {
+		t.Fatal("automatic update did not download the already-available offer")
+	}
+}
+
+func TestM6DriverAutomaticDownloadRetriesAfterFailure(t *testing.T) {
+	state, driver := testDriver(t)
+	service := &driverUpdateService{checked: make(chan struct{}, 8)}
+	service.failPrepareOnce.Store(true)
+	state.updates.service = service
+	state.updates.initialDelay = 5 * time.Millisecond
+	state.updates.interval = 30 * time.Millisecond
+	state.preferences.AutoUpdate = true
+	t.Cleanup(state.updates.close)
+	state.startUpdateCheckOnLaunch()
+	deadline := time.Now().Add(2 * time.Second)
+	for state.updates.phase != updateFailed && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if state.updates.phase != updateFailed || service.prepareAttempts.Load() != 1 || state.updates.offer == nil {
+		t.Fatal("first automatic download did not fail with a retained offer")
+	}
+	for !state.updates.prompt && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if service.prepareAttempts.Load() != 2 || state.updates.prepared == nil || !state.updates.prompt {
+		t.Fatalf("automatic update did not retry the same release: attempts=%d phase=%d", service.prepareAttempts.Load(), state.updates.phase)
+	}
+	for len(service.checked) < 3 && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if len(service.checked) < 3 || service.prepareAttempts.Load() != 2 {
+		t.Fatal("hourly check downloaded an already prepared release again")
+	}
+}
+
+func TestM6DriverAutomaticInstallWaitsForSavedDocuments(t *testing.T) {
+	state, driver := testDriver(t)
+	state.preferences.Language = "en"
+	root := t.TempDir()
+	for index := range 2 {
+		if index > 0 {
+			state.newDocument()
+		}
+		path := filepath.Join(root, fmt.Sprintf("draft-%d.md", index))
+		if err := state.session.Save(state.session.Active, path); err != nil {
+			t.Fatal(err)
+		}
+		state.session.Current().Replace(fmt.Sprintf("unsaved %d", index))
+	}
+	service := &driverUpdateService{checked: make(chan struct{}, 8)}
+	state.updates.service = service
+	state.updates.quit = func() {}
+	state.preferences.AutoUpdate = true
+	state.updates.initialDelay = 5 * time.Millisecond
+	state.updates.interval = 30 * time.Millisecond
+	t.Cleanup(state.updates.close)
+	state.startUpdateCheckOnLaunch()
+	deadline := time.Now().Add(2 * time.Second)
+	for !state.updates.prompt && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !state.updates.prompt || service.installed != 0 || !hasText(driver, "Save your open documents") || !hasText(driver, "Version 0.2.0") {
+		t.Fatal("automatic download did not wait for an explicit install decision")
+	}
+	for len(service.checked) < 2 && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if len(service.checked) < 2 || !state.updates.prompt || state.updates.prepared == nil {
+		t.Fatal("hourly check disrupted a pending install prompt")
+	}
+	if err := driver.Key(gfx.KeyTab, 0); err != nil {
+		t.Fatal(err)
+	}
+	if driver.Snapshot().Focused != updateConfirmID {
+		t.Fatalf("keyboard focus did not reach update confirmation: %v", driver.Snapshot().Focused)
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.updates.prompt {
+		t.Fatalf("Escape did not defer the update: %v", err)
+	}
+	state.updates.prompt = true
+	state.invalidator.Invalidate()
+	if err := driver.Advance(time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, updateLaterID)
+	if state.updates.prompt || service.installed != 0 || state.updates.prepared == nil {
+		t.Fatal("Later unexpectedly installed or discarded the verified update")
+	}
+	state.updates.prompt = true
+	state.invalidator.Invalidate()
+	if err := driver.Advance(time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, updateConfirmID)
+	if state.session.Pending() == nil || service.installed != 0 {
+		t.Fatal("automatic install bypassed the first unsaved document")
+	}
+	clickID(t, driver, cancelConfirmID)
+	if state.session.Pending() != nil || service.installed != 0 || !state.session.Tabs[0].Dirty() || !state.session.Tabs[1].Dirty() {
+		t.Fatal("canceled automatic install changed unsaved documents")
+	}
+	state.updates.prompt = true
+	state.invalidator.Invalidate()
+	if err := driver.Advance(time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Key(gfx.KeyTab, 0); err != nil {
+		t.Fatal(err)
+	}
+	if driver.Snapshot().Focused != updateConfirmID {
+		t.Fatalf("keyboard focus did not reach install button: %v", driver.Snapshot().Focused)
+	}
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	want := make(map[string]string)
+	for index := range 2 {
+		want[filepath.Join(root, fmt.Sprintf("draft-%d.md", index))] = fmt.Sprintf("unsaved %d", index)
+	}
+	for range 2 {
+		if state.session.Pending() == nil || service.installed != 0 || !hasText(driver, "Save this document before updating") {
+			t.Fatal("install bypassed an unsaved document")
+		}
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.ID == discardConfirmID {
+				t.Fatal("automatic install offered to discard unsaved work")
+			}
+		}
+		path := state.session.Pending().Document.Path
+		clickID(t, driver, saveConfirmID)
+		body, err := os.ReadFile(path)
+		if err != nil || string(body) != want[path] {
+			t.Fatalf("draft %s was not saved: %q, %v", path, body, err)
+		}
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for state.updates.installing && time.Now().Before(deadline) {
+		if err := driver.Advance(time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if service.installed != 1 {
+		t.Fatal("installation did not start after all documents were saved")
+	}
+}
+
 func (service *driverUpdateService) Prepare(ctx context.Context, _ *updater.Offer, progress func(updater.Progress)) (*updater.Prepared, error) {
+	service.prepareAttempts.Add(1)
+	if service.failPrepareOnce.Swap(false) {
+		return nil, errors.New("temporary download failure")
+	}
 	progress(updater.Progress{Done: 50, Total: 100, Delta: true})
 	if service.waitForCancel {
 		close(service.started)

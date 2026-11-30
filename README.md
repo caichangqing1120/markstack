@@ -63,6 +63,8 @@ MarkStack (墨栈) is a native desktop Markdown workspace built in **Go 1.26** a
 
 Pre-built binaries currently have no Apple Developer notarization or Windows Authenticode certificate. Beta macOS bundles are signed ad hoc for the in-app updater, but this does not satisfy Gatekeeper for the first browser download. The signed beta update feed verifies full downloads and delta patches independently of developer signing:
 
+In **Settings > About & Updates**, **Check on startup** checks once, while **Automatic updates** (off by default) checks five seconds after launch and every hour, then downloads a verified update. Installation always asks before restarting and requires unsaved documents to be saved or the update deferred. Beta builds check only the beta feed; stable builds check only the stable feed.
+
 - **macOS**: After dragging `MarkStack.app` into `/Applications`, if macOS reports *"MarkStack is damaged"* or *"cannot be verified"*, remove the quarantine attribute with one command and launch:
   ```sh
   xattr -dr com.apple.quarantine /Applications/MarkStack.app

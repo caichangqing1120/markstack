@@ -546,6 +546,16 @@ func (state *model) requestClose(allow func()) {
 }
 
 func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
+	if state.updates.prompt {
+		if event.Key == gfx.KeyEscape {
+			state.dismissUpdatePrompt()
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if event.Key == gfx.KeyTab || event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace {
+			return gfx.EventResult{}
+		}
+		return gfx.EventResult{Handled: true}
+	}
 	if result := state.onRenderedContextKey(event); result.Handled {
 		return result
 	}
@@ -1250,6 +1260,9 @@ func (state *model) topMenuShortcut(event gfx.KeyEvent, target gfx.ID) gfx.Event
 }
 
 func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
+	if state.updates.prompt {
+		return gfx.EventResult{Handled: true}
+	}
 	if retargeted, result, handled := state.shortcutFromRenderedContext(event); handled {
 		return result
 	} else {
@@ -1669,6 +1682,9 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 	if confirmation == nil {
 		return
 	}
+	if decision == session.Discard && state.updates.autoInstall {
+		return
+	}
 	if decision == session.Save && confirmation.Document == state.session.Current() && state.documentComposing(confirmation.Document) {
 		state.message = session.ErrCompositionPending.Error()
 		return
@@ -1710,6 +1726,7 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 		state.quitDiscarded = false
 		if state.updates.quitPending {
 			state.updates.quitPending = false
+			state.updates.autoInstall = false
 			state.openSettingsSection(settingsAbout)
 		}
 		return

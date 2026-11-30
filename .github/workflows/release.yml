@@ -2,13 +2,13 @@ name: MarkStack release
 
 on:
   push:
-    tags: ['v*.*.*']
+    tags: ['v*.*.*', 'beta-v*.*.*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: markstack-stable-release
+  group: markstack-release-${{ startsWith(github.ref_name, 'beta-v') && 'beta' || 'stable' }}
   cancel-in-progress: false
 
 defaults:
@@ -59,7 +59,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           ARCH: ${{ matrix.arch }}
-          MARKSTACK_UPDATE_FEED_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+          MARKSTACK_UPDATE_FEED_URL: https://github.com/${{ github.repository }}/releases/${{ startsWith(github.ref_name, 'beta-v') && 'download/beta' || 'latest/download' }}/latest.json
           MARKSTACK_UPDATE_PUBLIC_KEY: ${{ vars.MARKSTACK_UPDATE_PUBLIC_KEY }}
           APPLE_SIGNING_IDENTITY: ${{ matrix.target == 'darwin' && secrets.APPLE_SIGNING_IDENTITY || '' }}
           APPLE_CERTIFICATE: ${{ matrix.target == 'darwin' && secrets.APPLE_CERTIFICATE || '' }}
@@ -115,21 +115,41 @@ jobs:
           VIVA_UPDATE_KEY: ${{ secrets.VIVA_UPDATE_KEY }}
           MARKSTACK_UPDATE_PUBLIC_KEY: ${{ vars.MARKSTACK_UPDATE_PUBLIC_KEY }}
         run: |
-          stable=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name' | sort -V)
+          source scripts/release-tag.sh
+          markstack_parse_release_tag "$GITHUB_REF_NAME"
+          release_channel=$MARKSTACK_RELEASE_CHANNEL release_version=$MARKSTACK_RELEASE_VERSION
+          if [[ "$release_channel" == beta ]]; then
+            published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '.[] | select(.draft == false and .prerelease == true) | .tag_name' | sort -V)
+          else
+            published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '.[] | select((.draft or .prerelease) | not) | .tag_name' | sort -V)
+          fi
           prior_tags=()
           while IFS= read -r tag; do
-            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+            if ! markstack_parse_release_tag "$tag" || [[ "$MARKSTACK_RELEASE_CHANNEL" != "$release_channel" ]]; then
+              continue
+            fi
             if [[ "$tag" == "$GITHUB_REF_NAME" ]]; then
               echo 'Release already exists; refusing to replace its signed assets.' >&2
               exit 1
             fi
             if [[ $(printf '%s\n' "$GITHUB_REF_NAME" "$tag" | sort -V | head -n1) == "$GITHUB_REF_NAME" ]]; then
-              echo 'Refusing to move the stable feed backwards.' >&2
+              echo 'Refusing to move the update feed backwards.' >&2
               exit 1
             fi
             prior_tags+=("$tag")
-          done <<< "$stable"
+          done <<< "$published"
+
+          if [[ "$GITHUB_REF_NAME" == beta-v* ]] && gh release view beta >/dev/null 2>&1; then
+            mkdir -p previous-feed
+            gh release download beta --dir previous-feed --pattern latest.json
+            old_version=$(jq -r '.latest.version' previous-feed/latest.json)
+            if [[ $(printf '%s\n' "$release_version" "$old_version" | sort -V | head -n1) == "$release_version" ]]; then
+              echo 'Refusing to move the beta feed backwards.' >&2
+              exit 1
+            fi
+          fi
 
           # Generate delta patches from the most recent N published releases (matching Motty's multi-base strategy)
           # so clients several versions behind still upgrade by delta; viva feed drops oversized patches (>0.6).
@@ -146,7 +166,7 @@ jobs:
 
           mkdir -p previous
           for prior_tag in "${selected_tags[@]}"; do
-            old=${prior_tag#v}
+            old=${prior_tag#*v}
             mkdir -p "previous/$old"
             (
               gh release download "$prior_tag" --dir "previous/$old" \
@@ -159,7 +179,7 @@ jobs:
 
           patches=()
           for prior_tag in "${selected_tags[@]}"; do
-            old=${prior_tag#v}
+            old=${prior_tag#*v}
             for arch in amd64 arm64; do
               for target in darwin windows linux; do
                 extension=zip
@@ -176,4 +196,15 @@ jobs:
       - name: Publish verified assets on the existing tag
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest --generate-notes
+        run: |
+          if [[ "$GITHUB_REF_NAME" == beta-v* ]]; then
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --prerelease --generate-notes
+            if gh release view beta >/dev/null 2>&1; then
+              gh release upload beta dist/latest.json dist/latest.json.sig --clobber
+            else
+              gh release create beta dist/latest.json dist/latest.json.sig --target "$GITHUB_SHA" \
+                --prerelease --title 'MarkStack beta update feed' --notes 'Signed update pointer for beta builds.'
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest --generate-notes
+          fi

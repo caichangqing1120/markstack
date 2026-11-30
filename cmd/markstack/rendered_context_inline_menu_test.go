@@ -1,0 +1,153 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/vivaui/viva/text"
+	"markstack/internal/markdownedit"
+)
+
+func TestRenderedContextInlineFormatInSafeStructuredBlocks(t *testing.T) {
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"quote", "> Alpha beta\n", "> Alpha **beta**\n"},
+		{"heading", "# Alpha beta\n", "# Alpha **beta**\n"},
+		{"list item", "- Alpha beta\n", "- Alpha **beta**\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			state, driver := testDriver(t)
+			state.session.Current().Replace(test.source)
+			clickID(t, driver, renderedModeID)
+			clickID(t, driver, renderedRows.At(0))
+			if err := driver.SelectText(6, 10); err != nil {
+				t.Fatal(err)
+			}
+			openRenderedContextForTest(t, state, driver, richInputID)
+			clickID(t, driver, renderedContextItems.At(renderedContextBold))
+			if got := state.session.Current().Text(); got != test.want || state.mode != renderedMode {
+				t.Fatalf("context Bold = %q, mode=%v, want %q", got, state.mode, test.want)
+			}
+			if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != test.source {
+				t.Fatalf("Undo = %q, %v", state.session.Current().Text(), err)
+			}
+		})
+	}
+}
+
+func TestRenderedContextInlineHidesUnsafeHeadingCode(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("# Alpha beta\n")
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(0))
+	if err := driver.SelectText(6, 10); err != nil {
+		t.Fatal(err)
+	}
+	openRenderedContextForTest(t, state, driver, richInputID)
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID == renderedContextItems.At(renderedContextInlineCode) {
+			t.Fatal("heading offered an inline code action that would make it read-only")
+		}
+	}
+	if result := state.performRenderedContextAction(state.renderedContext, renderedContextInlineCode); !result.Handled || state.session.Current().Text() != "# Alpha beta\n" {
+		t.Fatalf("unsafe code action changed source or was not handled: %+v", result)
+	}
+	if state.mode != renderedMode {
+		t.Fatal("unsafe code action left rendered mode")
+	}
+}
+
+func TestRenderedContextLinkReportsStaleSource(t *testing.T) {
+	state, driver := testDriver(t)
+	const source = "> Alpha beta\n"
+	state.session.Current().Replace(source)
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(0))
+	if err := driver.SelectText(6, 10); err != nil {
+		t.Fatal(err)
+	}
+	openRenderedContextForTest(t, state, driver, richInputID)
+	clickID(t, driver, renderedContextItems.At(renderedContextLink))
+	if !state.linkOpen {
+		t.Fatal("link editor did not open")
+	}
+	state.linkEditor = text.NewEditor("https://example.com")
+	state.session.Current().Replace(source + "Tail\n")
+	state.applyLinkBlock()
+	if state.linkOpen || state.mode != renderedMode || state.session.Current().Text() != source+"Tail\n" || !strings.Contains(state.message, state.local("变化", "changed")) {
+		t.Fatalf("stale link did not report safe refusal: open=%v mode=%v source=%q message=%q", state.linkOpen, state.mode, state.session.Current().Text(), state.message)
+	}
+}
+
+func TestRenderedContextInlineHidesCrossStyleParagraphCommands(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		action int
+	}{
+		{"bold", renderedContextBold},
+		{"italic", renderedContextItalic},
+		{"code", renderedContextInlineCode},
+		{"link", renderedContextLink},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			state, driver := testDriver(t)
+			const source = "before **bold** after\n"
+			state.session.Current().Replace(source)
+			clickID(t, driver, renderedModeID)
+			clickID(t, driver, renderedRows.At(0))
+			if err := driver.SelectText(5, 12); err != nil {
+				t.Fatal(err)
+			}
+			openRenderedContextForTest(t, state, driver, richInputID)
+			selection := state.rich.input.Selection()
+			for _, hit := range driver.Snapshot().Hits {
+				if hit.ID == renderedContextItems.At(test.action) && !hit.Disabled {
+					t.Fatalf("cross-style selection offered an action that cannot safely apply: %d", test.action)
+				}
+			}
+			state.performRenderedContextAction(state.renderedContext, test.action)
+			if state.session.Current().Text() != source || state.mode != renderedMode || state.linkOpen || state.rich.input.Selection() != selection {
+				t.Fatalf("unsafe action %d changed document, mode or selection: source=%q mode=%v selection=%+v", test.action, state.session.Current().Text(), state.mode, state.rich.input.Selection())
+			}
+		})
+	}
+}
+
+func TestRenderedContextCutDisablesUnsupportedLinkedSelection(t *testing.T) {
+	state, driver := testDriver(t)
+	const source = "before **bold** [link](https://example.invalid/preserved) tail\n"
+	state.session.Current().Replace(source)
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(0))
+	block := markdownedit.Parse([]byte(source))[0]
+	if !block.Editable {
+		t.Fatal("fixture requires editable mixed paragraph")
+	}
+	if err := driver.SelectText(len("before "), len(block.Visible)-len(" tail")); err != nil {
+		t.Fatal(err)
+	}
+	openRenderedContextForTest(t, state, driver, richInputID)
+	cut, copy := false, false
+	for _, hit := range driver.Snapshot().Hits {
+		switch hit.ID {
+		case renderedContextItems.At(renderedContextCut):
+			cut = true
+			if !hit.Disabled {
+				t.Fatal("unsafe linked selection offered Cut")
+			}
+		case renderedContextItems.At(renderedContextCopy):
+			copy = true
+			if hit.Disabled {
+				t.Fatal("unsafe linked selection disabled Copy")
+			}
+		}
+	}
+	if !cut || !copy {
+		t.Fatal("expected Cut and Copy menu entries")
+	}
+	state.performRenderedContextAction(state.renderedContext, renderedContextCut)
+	if state.session.Current().Text() != source || state.mode != renderedMode {
+		t.Fatalf("refused Cut changed source or mode: %q, %v", state.session.Current().Text(), state.mode)
+	}
+}

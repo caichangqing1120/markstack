@@ -10,9 +10,11 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
+	"markstack/internal/keybindings"
 	"markstack/internal/session"
 )
 
@@ -29,8 +31,14 @@ var (
 	menuFocusModeID           = controlTree.ID(page, "menu-focus-mode")
 	settingsGeneralID         = controlTree.ID(page, "settings-general")
 	settingsWritingID         = controlTree.ID(page, "settings-writing")
+	settingsShortcutsID       = controlTree.ID(page, "settings-shortcuts")
 	settingsAboutID           = controlTree.ID(page, "settings-about")
 	settingsScrollbarID       = controlTree.ID(page, "settings-scrollbar")
+	shortcutBindingButtons    = controlTree.Sub(page, controlTree.Name("shortcut-binding"))
+	shortcutResetButtons      = controlTree.Sub(page, controlTree.Name("shortcut-reset"))
+	resetShortcutsID          = controlTree.ID(page, "reset-shortcuts")
+	cancelResetShortcutsID    = controlTree.ID(page, "cancel-reset-shortcuts")
+	confirmResetShortcutsID   = controlTree.ID(page, "confirm-reset-shortcuts")
 	languageSystemID          = controlTree.ID(page, "language-system")
 	languageChineseID         = controlTree.ID(page, "language-chinese")
 	languageEnglishID         = controlTree.ID(page, "language-english")
@@ -58,18 +66,21 @@ type settingsSection uint8
 const (
 	settingsGeneral settingsSection = iota
 	settingsWriting
+	settingsShortcuts
 	settingsImageHost
 	settingsAbout
 )
 
 type settingsPanel struct {
-	section   settingsSection
-	reset     bool
-	feedback  string
-	scroll    float32
-	scrollbar components.ScrollAreaGeometry
-	dragging  bool
-	thumbGrab float32
+	section           settingsSection
+	reset             bool
+	capturing         keybindings.Action
+	shortcutsResetAll bool
+	feedback          string
+	scroll            float32
+	scrollbar         components.ScrollAreaGeometry
+	dragging          bool
+	thumbGrab         float32
 }
 
 func (state *model) local(zh, english string) string {
@@ -133,6 +144,9 @@ func (state *model) applyPreferences(next session.Preferences) error {
 		if err := state.settingsStore.Save(next); err != nil {
 			return err
 		}
+	}
+	if next.Dark != state.dark || next.ReadingSize != state.preferences.ReadingSize || next.LineSpacing != state.preferences.LineSpacing || next.EditorWidth != state.preferences.EditorWidth || next.ReadingTheme != state.preferences.ReadingTheme || next.HideFormatBar != state.preferences.HideFormatBar {
+		state.captureTableLayoutAnchor()
 	}
 	state.preferences = next
 	if !next.TypewriterMode {
@@ -300,10 +314,11 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}{
 		{settingsGeneralID, icons.Settings2, local("外观与通用", "General"), local("外观、语言与应用偏好", "Appearance, language, and app preferences")},
 		{settingsWritingID, icons.Pencil, local("写作与导出", "Writing & Export"), local("编辑体验、阅读主题与 PDF 排版", "Editor behavior, reading themes, and PDF layout")},
+		{settingsShortcutsID, icons.ListTree, local("快捷键", "Keyboard Shortcuts"), local("查看与修改快捷键", "View and change keyboard shortcuts")},
 		{settingsImageHostID, icons.FileInput, local("图片上传", "Image Upload"), local("本地保存与云端对象存储配置", "Local saving and cloud upload settings")},
 		{settingsAboutID, icons.History, local("关于与更新", "About & Updates"), local("版本、诊断信息与软件更新", "Version, diagnostics, and software updates")},
 	}
-	navEnabled := canDismiss && !panel.reset
+	navEnabled := canDismiss && !panel.reset && !panel.shortcutsResetAll
 	if navEnabled {
 		for index, item := range tabs {
 			if section := settingsSection(index); section != panel.section && canvas.Clicked(item.id) {
@@ -342,6 +357,12 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		view.paintReset(body)
 		return
 	}
+	if panel.shortcutsResetAll {
+		panel.scrollbar = components.ScrollAreaGeometry{}
+		body.Width = contentWidth
+		view.paintResetShortcuts(body)
+		return
+	}
 	scrollTheme := theme
 	scrollTheme.Border = palette.muted.WithAlpha(.8)
 	area := components.BeginScrollArea(canvas, scrollTheme, body, ui.Size{Width: contentWidth, Height: view.contentHeight()}).
@@ -355,6 +376,8 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		view.paintGeneral(content)
 	case settingsWriting:
 		view.paintWriting(content)
+	case settingsShortcuts:
+		view.paintShortcuts(content)
 	case settingsImageHost:
 		view.paintImageHost(content)
 	case settingsAbout:
@@ -399,8 +422,11 @@ func (state *model) dismissSettings() {
 	}
 	if state.settings.reset {
 		state.settings.reset = false
+	} else if state.settings.shortcutsResetAll {
+		state.settings.shortcutsResetAll = false
 	} else {
 		state.imageHost.closeForm()
+		state.settings.capturing = keybindings.None
 		state.settingsOpen = false
 	}
 }
@@ -459,6 +485,10 @@ func (view settingsView) value(bounds ui.Rect, value string) {
 }
 
 func (view settingsView) button(id gfx.ID, caption string, bounds ui.Rect, primary, enabled bool, action func()) {
+	view.buttonNamed(id, caption, caption, bounds, primary, enabled, action)
+}
+
+func (view settingsView) buttonNamed(id gfx.ID, caption, label string, bounds ui.Rect, primary, enabled bool, action func()) {
 	fill, border, color := view.palette.background, view.palette.border, view.palette.ink
 	weight := float32(gfx.WeightMedium)
 	switch {
@@ -477,7 +507,7 @@ func (view settingsView) button(id gfx.ID, caption string, bounds ui.Rect, prima
 	if primary && enabled && view.canvas.FocusVisible() == id {
 		view.canvas.RoundedBorder(bounds.Inset(gfx.Insets{Left: 2, Top: 2, Right: 2, Bottom: 2}), 5, 1, color, ui.Color{})
 	}
-	view.control(id, caption, bounds, 7, false, enabled, action)
+	view.control(id, label, bounds, 7, false, enabled, action)
 }
 
 const (
@@ -496,6 +526,12 @@ func (view settingsView) contentHeight() float32 {
 	switch view.state.settings.section {
 	case settingsWriting:
 		return settingsGroupHeight(5) + settingsHeading + settingsSwatches + settingsGroupHeight(2) + settingsGroupHeight(3) + 3*settingsGroupGap
+	case settingsShortcuts:
+		height := settingsGroupHeight(1) + settingsGroupGap
+		for _, group := range shortcutGroups() {
+			height += settingsGroupHeight(len(group.actions)) + settingsGroupGap
+		}
+		return height
 	case settingsImageHost:
 		return settingsGroupHeight(view.imageHostRows())
 	case settingsAbout:
@@ -663,6 +699,197 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	}, func(next *session.Preferences, value string) { next.EditorWidth = value })
 	bounds.Y += settingsGroupHeight(2) + settingsGroupGap
 	view.paintPDFExport(bounds)
+}
+
+type shortcutGroup struct {
+	category string
+	actions  []keybindings.Action
+}
+
+func shortcutGroups() []shortcutGroup {
+	var groups []shortcutGroup
+	indices := make(map[string]int)
+	for _, action := range keybindings.Actions() {
+		_, _, category := action.Labels()
+		index, found := indices[category]
+		if !found {
+			index = len(groups)
+			indices[category] = index
+			groups = append(groups, shortcutGroup{category: category})
+		}
+		groups[index].actions = append(groups[index].actions, action)
+	}
+	return groups
+}
+
+func (view settingsView) shortcutCategory(category string) string {
+	switch category {
+	case "palette":
+		return view.state.local("命令面板", "Command Palette")
+	case "file":
+		return view.state.local("文件", "File")
+	case "search":
+		return view.state.local("搜索", "Search")
+	case "navigation":
+		return view.state.local("标签导航", "Tab Navigation")
+	case "view":
+		return view.state.local("视图", "View")
+	case "source":
+		return view.state.local("源码选区", "Source Selection")
+	case "writing":
+		return view.state.local("写作", "Writing")
+	case "format":
+		return view.state.local("Markdown 格式", "Markdown Formatting")
+	case "table":
+		return view.state.local("表格", "Table")
+	case "insert":
+		return view.state.local("插入", "Insert")
+	case "code":
+		return view.state.local("代码块", "Code Block")
+	default:
+		return category
+	}
+}
+
+func (view settingsView) paintShortcuts(bounds ui.Rect) {
+	state := view.state
+	local := state.local
+	for _, group := range shortcutGroups() {
+		card := view.group(bounds, view.shortcutCategory(group.category), len(group.actions))
+		for index, action := range group.actions {
+			zh, en, _ := action.Labels()
+			row := view.row(card, index, local(zh, en), 210)
+			var labels []string
+			for _, chord := range state.preferences.Shortcuts.Chords(action) {
+				labels = append(labels, chord.Label())
+			}
+			caption := strings.Join(labels, " / ")
+			if caption == "" {
+				caption = local("未设置", "Not set")
+			}
+			capturing := state.settings.capturing == action
+			if capturing {
+				caption = local("请按快捷键…", "Press shortcut…")
+			}
+			view.buttonNamed(shortcutBindingButtons.At(int(action)), caption, local(zh, en)+": "+caption, ui.Rect{X: row.X, Y: row.Y, Width: 146, Height: row.Height}, capturing, true, func() {
+				if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
+					state.settings.feedback = local("请先完成文字输入", "Finish typing first")
+					return
+				}
+				state.settings.capturing = action
+				state.settings.feedback = local("按新快捷键，Esc 取消", "Press a shortcut, Esc to cancel")
+			})
+			changed := state.preferences.Shortcuts != state.preferences.Shortcuts.Reset(action)
+			view.buttonNamed(shortcutResetButtons.At(int(action)), local("重置", "Reset"), local("重置 ", "Reset ")+local(zh, en), ui.Rect{X: row.X + 154, Y: row.Y, Width: 56, Height: row.Height}, false, changed, func() {
+				defaults := state.preferences.Shortcuts.Reset(action)
+				if err := defaults.Validate(); err != nil {
+					for _, chord := range defaults.Chords(action) {
+						_, bindErr := state.preferences.Shortcuts.Bind(action, chord)
+						var conflict *keybindings.ConflictError
+						if errors.As(bindErr, &conflict) {
+							ownerZH, ownerEN, _ := conflict.With.Labels()
+							state.settings.feedback = local("与“"+ownerZH+"”冲突，未修改", "Conflicts with "+ownerEN+"; unchanged")
+							return
+						}
+					}
+					state.settings.feedback = local("无法恢复默认快捷键，未修改", "Cannot restore shortcut; unchanged")
+					return
+				}
+				if state.changeShortcutSettings(defaults) {
+					state.settings.capturing = keybindings.None
+					state.settings.feedback = local("已恢复默认快捷键", "Shortcut restored")
+				}
+			})
+		}
+		bounds.Y += settingsGroupHeight(len(group.actions)) + settingsGroupGap
+	}
+	card := view.group(bounds, local("默认快捷键", "Default Shortcuts"), 1)
+	view.button(resetShortcutsID, local("全部重置", "Reset All"), view.row(card, 0, "", 110), false, !state.preferences.Shortcuts.IsZero(), func() {
+		state.settings.capturing = keybindings.None
+		state.settings.shortcutsResetAll = true
+		state.settings.feedback = ""
+	})
+}
+
+func (state *model) changeShortcutSettings(shortcuts keybindings.Overrides) bool {
+	next := state.preferences
+	next.Shortcuts = shortcuts
+	state.changeSettings(next)
+	return state.settingsError == ""
+}
+
+func (state *model) onSettingsShortcut(event gfx.KeyEvent) gfx.EventResult {
+	if !state.settingsOpen || state.settings.section != settingsShortcuts || state.settings.capturing == keybindings.None {
+		return gfx.EventResult{Handled: state.settingsOpen}
+	}
+	return state.captureSettingsShortcut(event)
+}
+
+func (state *model) onSettingsKey(event gfx.KeyEvent) gfx.EventResult {
+	if !state.settingsOpen || state.settings.section != settingsShortcuts || state.settings.capturing == keybindings.None {
+		return gfx.EventResult{}
+	}
+	if event.Release {
+		return gfx.EventResult{Handled: true}
+	}
+	if event.Key == gfx.KeyEscape {
+		state.settings.capturing = keybindings.None
+		state.settings.feedback = ""
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
+	return state.captureSettingsShortcut(event)
+}
+
+func (state *model) captureSettingsShortcut(event gfx.KeyEvent) gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true}
+	if event.Release {
+		return result
+	}
+	if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
+		result.Focus = focus
+		return result
+	}
+	chord, ok := keymap.FromEvent(event)
+	if !ok || chord.Modifiers&(gfx.ModifierControl|gfx.ModifierMeta|gfx.ModifierAlt) == 0 && (chord.Key < gfx.KeyF1 || chord.Key > gfx.KeyF12) {
+		state.settings.feedback = state.local("请使用组合键或功能键", "Use a modified shortcut or function key")
+		return result
+	}
+	updated, err := state.preferences.Shortcuts.Bind(state.settings.capturing, chord)
+	if err != nil {
+		var conflict *keybindings.ConflictError
+		if errors.As(err, &conflict) {
+			zh, en, _ := conflict.With.Labels()
+			state.settings.feedback = state.local("与“"+zh+"”冲突，未修改", "Conflicts with "+en+"; unchanged")
+		} else {
+			state.settings.feedback = state.local("此快捷键不可使用", "This shortcut is unavailable")
+		}
+		return result
+	}
+	if state.changeShortcutSettings(updated) {
+		state.settings.capturing = keybindings.None
+		state.settings.feedback = state.local("快捷键已更新", "Shortcut updated")
+	}
+	return result
+}
+
+func (view settingsView) paintResetShortcuts(bounds ui.Rect) {
+	state := view.state
+	local := state.local
+	card := view.group(bounds, local("恢复默认快捷键？", "Restore default shortcuts?"), 2)
+	view.label(local("只重置快捷键，不修改其他设置或文档。", "Only shortcuts are reset; other settings and documents stay unchanged."), view.cardRow(card, 0), 12, gfx.WeightRegular, view.palette.muted)
+	actions := view.row(card, 1, "", 244)
+	view.button(cancelResetShortcutsID, local("取消", "Cancel"), ui.Rect{X: actions.X, Y: actions.Y, Width: 90, Height: actions.Height}, false, true, func() {
+		state.settings.shortcutsResetAll = false
+	})
+	actions.X, actions.Width = actions.X+98, 146
+	view.button(confirmResetShortcutsID, local("全部重置", "Reset All"), actions, true, true, func() {
+		if state.changeShortcutSettings(keybindings.Overrides{}) {
+			state.settings.shortcutsResetAll = false
+			state.settings.feedback = local("已恢复默认快捷键", "Default shortcuts restored")
+		}
+	})
+	view.canvas.SetInitialFocus(cancelResetShortcutsID)
+	view.canvas.SetEscapeTarget(cancelResetShortcutsID)
 }
 
 func (view settingsView) paintReadingThemes(bounds ui.Rect) {

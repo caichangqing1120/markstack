@@ -11,6 +11,8 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/icons"
+	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 )
@@ -27,6 +29,13 @@ var tableActionButtons = [...]struct {
 	{"←+", "在左侧插入列", "h"}, {"→+", "在右侧插入列", "l"}, {"列−", "删除列", "k"},
 	{"⇤", "左对齐", "1"}, {"↔", "居中对齐", "2"}, {"⇥", "右对齐", "3"}, {"表−", "删除表格", "0"},
 }
+
+var (
+	tableMoreID        = tableActions.At(len(tableActionButtons))
+	tableMenuDismissID = tableActions.At(len(tableActionButtons) + 1)
+	tableMenuScrollID  = tableActions.At(len(tableActionButtons) + 2)
+	tableMenuScope     = controlTree.ID(page, "markdown-table-menu-scope")
+)
 
 type tableEditor struct {
 	active        bool
@@ -52,6 +61,53 @@ type tableEditor struct {
 
 	compositionBackward bool
 	structured          bool
+	moreOpen            bool
+	moreScroll          components.MenuScroll
+	moreBounds          ui.Rect
+	rowPlusVisible      bool
+	columnPlusVisible   bool
+	layoutAnchor        *tableLayoutAnchor
+}
+
+type tableLayoutAnchor struct {
+	documentID int
+	source     string
+	row        int
+	screenY    float32
+}
+
+func (state *model) captureTableLayoutAnchor() {
+	table := &state.table
+	if !table.active || table.renderedIndex < 0 || table.renderedIndex >= len(state.preview.blocks) || state.previewRect.Height <= 0 {
+		return
+	}
+	layout := state.preview.blocks[table.renderedIndex]
+	top := state.previewRect.Y + previewTopInset - state.previewScroll + layout.top
+	for row, height := range layout.table.rows {
+		if top+height > state.previewRect.Y && top < state.previewRect.Y+state.previewRect.Height {
+			table.layoutAnchor = &tableLayoutAnchor{documentID: table.documentID, source: table.source, row: row, screenY: top}
+			return
+		}
+		top += height
+	}
+}
+
+func (state *model) restoreTableLayoutAnchor(bounds ui.Rect, current *session.Document) {
+	table := &state.table
+	anchor := table.layoutAnchor
+	table.layoutAnchor = nil
+	if anchor == nil || !table.active || table.documentID != anchor.documentID || current.ID != anchor.documentID || current.Text() != anchor.source || table.renderedIndex >= len(state.preview.blocks) {
+		return
+	}
+	layout := state.preview.blocks[table.renderedIndex]
+	if layout.kind != markdown.Table || anchor.row >= len(layout.table.rows) {
+		return
+	}
+	top := bounds.Y + previewTopInset + layout.top
+	for _, height := range layout.table.rows[:anchor.row] {
+		top += height
+	}
+	state.previewScroll = top - anchor.screenY
 }
 
 func (state *model) tableComposing() bool {
@@ -197,32 +253,19 @@ func (state *model) activateTableCell(hitIndex int) gfx.EventResult {
 	rendered := &state.parsed.Blocks[renderedIndex]
 	sourceIndex := specialSourceBlockIndex(current.Text(), &state.parsed, renderedIndex, blocks)
 	if sourceIndex < 0 {
-		return state.tableCellSourceFallback(current, rendered.Start)
+		return state.tableCellEditUnavailable()
 	}
 	block := blocks[sourceIndex]
 	cell := block.Cells[cellIndex]
 	if (cell.Start != 0 || cell.End != 0 || cell.Editable) && !renderedTableCellSourceMatches(current.Text(), rendered, cell) {
-		return state.tableCellSourceFallback(current, rendered.Start)
+		return state.tableCellEditUnavailable()
 	}
 	var visible string
 	for _, span := range state.parsed.CellSpans(state.parsed.Cells(rendered)[cellIndex]) {
 		visible += span.Text
 	}
 	if !cell.Editable || cell.Row != cellIndex/rendered.Columns || cell.Column != cellIndex%rendered.Columns || cell.Visible != visible {
-		offset := cell.Start
-		if cell.Start == 0 && cell.End == 0 {
-			offset = rendered.Start
-			for previous := cellIndex - 1; previous >= 0 && block.Cells[previous].Row == cell.Row; previous-- {
-				neighbor := block.Cells[previous]
-				if neighbor.End > 0 {
-					if renderedTableCellSourceMatches(current.Text(), rendered, neighbor) {
-						offset = neighbor.End
-					}
-					break
-				}
-			}
-		}
-		return state.tableCellSourceFallback(current, offset)
+		return state.tableCellEditUnavailable()
 	}
 	state.deactivateRenderedView(current)
 	state.codeBlock = codeBlockEditor{}
@@ -253,6 +296,10 @@ func (state *model) applyTableAction(action markdownedit.TableAction, firstColum
 	current, table := state.session.Current(), &state.table
 	if current == nil || state.mode != renderedMode || !table.active || !table.structured || table.documentID != current.ID || table.source != current.Text() {
 		return gfx.EventResult{}
+	}
+	if !state.activeTableRowVisible() {
+		state.message = "当前表格行已滚出视口，请滚回该行后再操作"
+		return result
 	}
 	column := table.column
 	if firstColumn {
@@ -320,66 +367,313 @@ func (state *model) focusMarkdownGap(current *session.Document, position int) gf
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 		}
 	}
-	state.mode, state.focusRequest = editMode, sourceID
-	return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+	state.message = "无法在排版模式定位表格后的位置，请手动切换源码模式修改"
+	state.focusRequest = renderedModeID
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
+}
+
+func (state *model) tableActionShortcut(action markdownedit.TableAction) string {
+	return state.keybindingLabel(keybindings.TableRowAbove + keybindings.Action(action))
+}
+
+func (state *model) tableActionLabel(action markdownedit.TableAction) string {
+	zh, en, _ := (keybindings.TableRowAbove + keybindings.Action(action)).Labels()
+	return state.local(zh, en)
+}
+
+func (state *model) tableActionHint(action markdownedit.TableAction) string {
+	return state.keybindingHint(state.tableActionLabel(action), keybindings.TableRowAbove+keybindings.Action(action))
+}
+
+func (table *tableEditor) actionVisible(action markdownedit.TableAction) bool {
+	return table.moreOpen || action == markdownedit.RowBelow && table.rowPlusVisible || action == markdownedit.ColumnRight && table.columnPlusVisible
+}
+
+func (state *model) activeTableRowVisible() bool {
+	table := &state.table
+	if !table.active || table.renderedIndex < 0 || table.renderedIndex >= len(state.preview.blocks) || state.previewRect.Height <= 0 {
+		return false
+	}
+	layout := state.preview.blocks[table.renderedIndex].table
+	if table.row < 0 || table.row >= len(layout.rows) {
+		return false
+	}
+	top := state.previewRect.Y + previewTopInset - state.previewScroll + state.preview.blocks[table.renderedIndex].top
+	for _, height := range layout.rows[:table.row] {
+		top += height
+	}
+	return top < state.previewRect.Y+state.previewRect.Height && top+layout.rows[table.row] > state.previewRect.Y
+}
+
+func (state *model) toggleTableMore() gfx.EventResult {
+	if !state.table.active || !state.table.structured {
+		return gfx.EventResult{}
+	}
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+	if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
+		result.Focus = focus
+		return result
+	}
+	if !state.activeTableRowVisible() {
+		state.table.moreOpen = false
+		state.message = "当前表格行已滚出视口，请滚回该行后再操作"
+		return result
+	}
+	state.table.moreOpen = !state.table.moreOpen
+	if state.table.moreOpen {
+		state.table.moreScroll = components.MenuScroll{BarID: tableMenuScrollID}
+		result.Focus = tableActions.At(int(markdownedit.RowAbove))
+	} else {
+		state.table.moreBounds = ui.Rect{}
+	}
+	return result
+}
+
+func (state *model) onTableControlKey(event gfx.KeyEvent) gfx.EventResult {
+	if event.Release || !state.table.active || state.mode != renderedMode {
+		return gfx.EventResult{}
+	}
+	if event.Target == tableInputID && state.preferences.Shortcuts.Matches(keybindings.TableMore, event) {
+		if state.table.moreOpen {
+			return gfx.EventResult{Handled: true, Focus: tableActions.At(int(markdownedit.RowAbove))}
+		}
+		return state.toggleTableMore()
+	}
+	if event.Target == tableMoreID && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace || event.Key == gfx.KeyDown) {
+		return state.toggleTableMore()
+	}
+	index, actionTarget := event.Target.In(tableActions)
+	if state.table.moreOpen {
+		if event.Key == gfx.KeyEscape {
+			state.table.moreOpen = false
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+		}
+		if event.Key == gfx.KeyTab {
+			state.table.moreOpen = false
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+		}
+		if actionTarget && event.Modifiers == 0 {
+			if target, handled := state.table.moreScroll.Navigate(event.Key, event.Target, true); handled {
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
+			}
+		}
+	}
+	if actionTarget && index < len(tableActionButtons) && state.table.actionVisible(markdownedit.TableAction(index)) && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
+		state.table.moreOpen = false
+		return state.applyTableAction(markdownedit.TableAction(index), false)
+	}
+	return gfx.EventResult{}
+}
+
+func (state *model) onTableControlPointer(event gfx.PointerEvent) gfx.EventResult {
+	index, ok := event.Target.In(tableActions)
+	if !ok || !state.table.active {
+		return gfx.EventResult{}
+	}
+	if event.Kind == gfx.PointerDown {
+		return gfx.EventResult{Focus: tableInputID}
+	}
+	if event.Kind != gfx.PointerUp {
+		return gfx.EventResult{}
+	}
+	if event.Target == tableMoreID {
+		return state.toggleTableMore()
+	}
+	if event.Target == tableMenuDismissID {
+		state.table.moreOpen = false
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+	}
+	if index < len(tableActionButtons) && state.table.actionVisible(markdownedit.TableAction(index)) {
+		state.table.moreOpen = false
+		return state.applyTableAction(markdownedit.TableAction(index), false)
+	}
+	return gfx.EventResult{}
+}
+
+func (state *model) scrollTableMenu(event gfx.ScrollEvent) gfx.EventResult {
+	if !state.table.moreOpen || !contains(state.table.moreBounds, ui.Point{X: event.X, Y: event.Y}) {
+		return gfx.EventResult{}
+	}
+	return gfx.EventResult{Handled: true, Repaint: state.table.moreScroll.Wheel(event)}
+}
+
+func (state *model) onTableMenuScrollPointer(event gfx.PointerEvent) gfx.EventResult {
+	scroll := &state.table.moreScroll
+	if !state.table.moreOpen || event.Target != tableMenuScrollID && !scroll.Dragging() {
+		return gfx.EventResult{}
+	}
+	return gfx.EventResult{Handled: true, Repaint: scroll.Drag(event)}
 }
 
 func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, tableBounds ui.Rect) {
-	if !state.table.structured || canvas.Focused() != tableInputID || state.findOpen {
+	_, focusedControl := canvas.Focused().In(tableActions)
+	if !state.table.structured || state.findOpen || state.fileMenuOpen || !state.formatMenu.trigger.IsZero() || !state.activeTableRowVisible() {
+		state.table.moreOpen = false
+		state.table.moreBounds = ui.Rect{}
 		return
 	}
-	width := min(tableBounds.Width, float32(306))
-	columns := len(tableActionButtons)
-	if width < 250 {
-		columns = 5
+	if !state.table.moreOpen && !focusedControl && canvas.Focused() != tableInputID {
+		return
 	}
-	rows := (len(tableActionButtons) + columns - 1) / columns
-	height := float32(rows*26 + 4)
-	x := tableBounds.X + tableBounds.Width - width
-	y := max(clip.Y+2, tableBounds.Y-height-3)
+	table := &state.table
+	layout := state.preview.blocks[table.renderedIndex].table
+	const size = float32(24)
 	rowTop := tableBounds.Y
-	rowHeights := state.preview.blocks[state.table.renderedIndex].table.rows
-	if state.table.row < len(rowHeights) {
-		for _, rowHeight := range rowHeights[:state.table.row] {
-			rowTop += rowHeight
-		}
-		if y+height > rowTop && rowTop+rowHeights[state.table.row]+height+3 <= clip.Y+clip.Height {
-			y = max(clip.Y+2, rowTop+rowHeights[state.table.row]+3)
+	for _, height := range layout.rows[:min(table.row, len(layout.rows))] {
+		rowTop += height
+	}
+	rowBottom := rowTop + layout.rows[table.row]
+	columnRight := tableBounds.X
+	for _, width := range layout.columns[:min(table.column+1, len(layout.columns))] {
+		columnRight += width
+	}
+	rowControl := ui.Rect{X: tableBounds.X - size - 3, Y: rowBottom - size/2, Width: size, Height: size}
+	columnControl := ui.Rect{X: columnRight - size/2, Y: tableBounds.Y - size - 3, Width: size, Height: size}
+	moreControl := ui.Rect{X: tableBounds.X + tableBounds.Width + 3, Y: max(clip.Y+2, min(rowTop+2, clip.Y+clip.Height-size-2)), Width: 26, Height: size}
+	inside := func(bounds ui.Rect) bool {
+		return bounds.X >= clip.X+1 && bounds.X+bounds.Width <= clip.X+clip.Width-1 && bounds.Y >= clip.Y+1 && bounds.Y+bounds.Height <= clip.Y+clip.Height-1
+	}
+	columnOnRow := !inside(columnControl)
+	if table.renderedIndex > 0 {
+		previous := state.preview.blocks[table.renderedIndex-1]
+		current := state.preview.blocks[table.renderedIndex]
+		if current.top-previous.top-previous.height < size+3 {
+			columnOnRow = true
 		}
 	}
-	bar := ui.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Fill(bar, palette.border)
-	canvas.Fill(bar.Inset(gfx.All(1)), palette.bar)
-	buttonWidth := (width - 4) / float32(columns)
-	primary := "Ctrl"
-	if primaryModifier() == gfx.ModifierMeta {
-		primary = "Cmd"
+	if columnOnRow {
+		columnControl.Y = rowTop + (layout.rows[table.row]-size)/2
 	}
-	for index, action := range tableActionButtons {
-		bounds := ui.Rect{X: x + 2 + float32(index%columns)*buttonWidth, Y: y + 2 + float32(index/columns)*26, Width: buttonWidth, Height: 26}
-		id := tableActions.At(index)
-		if canvas.Hovered() == id || canvas.Focused() == id {
-			canvas.Fill(bounds, palette.sidebar)
+	table.rowPlusVisible, table.columnPlusVisible = inside(rowControl), inside(columnControl)
+	if table.rowPlusVisible && !table.moreOpen {
+		id := tableActions.At(int(markdownedit.RowBelow))
+		state.paintTableEdgeButton(canvas, palette, id, markdownedit.RowBelow, rowControl)
+	}
+	if table.columnPlusVisible && !table.moreOpen {
+		id := tableActions.At(int(markdownedit.ColumnRight))
+		state.paintTableEdgeButton(canvas, palette, id, markdownedit.ColumnRight, columnControl)
+	}
+	if layout.width > tableBounds.Width || !inside(moreControl) || columnOnRow && table.columnPlusVisible && columnControl.X < moreControl.X+moreControl.Width && columnControl.X+columnControl.Width > moreControl.X && columnControl.Y < moreControl.Y+moreControl.Height && columnControl.Y+columnControl.Height > moreControl.Y {
+		moreControl.X = tableBounds.X - moreControl.Width - 3
+	}
+	if inside(moreControl) {
+		if canvas.Hovered() == tableMoreID || canvas.Focused() == tableMoreID || table.moreOpen {
+			canvas.Rounded(moreControl, 5, palette.selected)
+		} else {
+			canvas.RoundedBorder(moreControl, 5, 1, palette.border, palette.bar)
 		}
-		canvas.LabelCenter(action.icon, bounds, gfx.TextStyle{Size: 12, Color: palette.ink})
-		canvas.HitWithOptions(id, bounds, action.label, gfx.HitOptions{Role: gfx.RoleButton, Hint: action.label + " (" + primary + "+Shift+" + strings.ToUpper(action.key) + ")"})
+		if canvas.FocusVisible() == tableMoreID {
+			canvas.RoundedBorder(moreControl, 5, 1, palette.accent, ui.Color{})
+		}
+		canvas.DrawIcon(icons.Ellipsis, ui.Rect{X: moreControl.X + 5, Y: moreControl.Y + 4, Width: 16, Height: 16}, palette.ink)
+		canvas.HitWithOptions(tableMoreID, moreControl, state.local("更多表格操作", "More table actions"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(state.local("更多表格操作（行、列、对齐、删除）", "More table actions (rows, columns, alignment, delete)"), keybindings.TableMore), Selected: table.moreOpen, Expanded: table.moreOpen})
+	}
+	if !table.moreOpen {
+		return
+	}
+	theme, _ := state.look()
+	theme.Metrics.FontSizeM = state.uiSize(13)
+	groups := [...][]markdownedit.TableAction{
+		{markdownedit.RowAbove, markdownedit.RowBelow, markdownedit.RowDelete},
+		{markdownedit.ColumnLeft, markdownedit.ColumnRight, markdownedit.ColumnDelete},
+		{markdownedit.AlignLeft, markdownedit.AlignCenter, markdownedit.AlignRight},
+		{markdownedit.TableDelete},
+	}
+	menuWidth, count := float32(172), 0
+	for _, group := range groups {
+		for _, action := range group {
+			count++
+			menuWidth = max(menuWidth, components.DropdownMenuItemWidth(canvas, theme, components.DropdownMenuItem{
+				Label: state.tableActionLabel(action), Shortcut: state.tableActionShortcut(action),
+			}))
+		}
+	}
+	menuHeight := 2*float32(components.DropdownMenuPadding) + float32(count*25) + 3*float32(components.DropdownMenuSeparatorHeight)
+	menuX := max(clip.X+4, min(moreControl.X+moreControl.Width-menuWidth, clip.X+clip.Width-menuWidth-4))
+	menuY := moreControl.Y + moreControl.Height + 3
+	menu := components.BeginDropdownMenu(canvas, theme, ui.Rect{X: menuX, Y: menuY, Width: menuWidth, Height: menuHeight}, components.DropdownMenuOptions{
+		Layer: 9, Scope: tableMenuScope, DismissID: tableMenuDismissID, Viewport: clip, Scroll: &table.moreScroll, RowHeight: 25,
+	})
+	table.moreBounds = menu.Bounds()
+	defer menu.End()
+	for index, group := range groups {
+		if index > 0 {
+			menu.AddSeparator()
+		}
+		for _, action := range group {
+			menu.AddItem(components.DropdownMenuItem{ID: tableActions.At(int(action)), Label: state.tableActionLabel(action), Hint: state.tableActionHint(action), Shortcut: state.tableActionShortcut(action)})
+		}
 	}
 }
 
-func (state *model) tableCellSourceFallback(current *session.Document, offset int) gfx.EventResult {
+func (state *model) paintTableEdgeButton(canvas *gfx.Canvas, palette colors, id gfx.ID, action markdownedit.TableAction, bounds ui.Rect) {
+	if canvas.Hovered() == id || canvas.Focused() == id {
+		canvas.Rounded(bounds, 5, palette.selected)
+	} else {
+		canvas.RoundedBorder(bounds, 5, 1, palette.border, palette.bar)
+	}
+	iconBounds := ui.Rect{X: bounds.X + 4, Y: bounds.Y + 4, Width: 16, Height: 16}
+	canvas.DrawIcon(icons.Plus, iconBounds, palette.ink)
+	if canvas.FocusVisible() == id {
+		canvas.RoundedBorder(bounds, 5, 1, palette.accent, ui.Color{})
+	}
+	canvas.HitWithOptions(id, bounds, state.tableActionLabel(action), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.tableActionHint(action)})
+}
+
+func (state *model) tableCellEditUnavailable() gfx.EventResult {
+	if current := state.session.Current(); current != nil {
+		state.deactivateRenderedView(current)
+		state.rich.emptyTarget = nil
+	}
 	state.table = tableEditor{}
-	state.mode = editMode
-	state.message = "此表格单元格请在 Markdown 源码模式编辑"
-	state.focusRequest = sourceID
-	offset = max(0, min(offset, len(current.Text())))
-	current.Editor.MoveTo(utf8.RuneCountInString(current.Text()[:offset]), false)
-	return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+	state.message = "此表格单元格无法在排版模式安全编辑，请手动切换源码模式修改"
+	state.focusRequest = renderedModeID
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
+}
+
+func (state *model) rejectTableCellEdit() {
+	cell := &state.table
+	previous, replacement := []rune(cell.cell.Visible), []rune(cell.input.String())
+	start := 0
+	for start < len(previous) && start < len(replacement) && previous[start] == replacement[start] {
+		start++
+	}
+	oldEnd, newEnd := len(previous), len(replacement)
+	for oldEnd > start && newEnd > start && previous[oldEnd-1] == replacement[newEnd-1] {
+		oldEnd--
+		newEnd--
+	}
+	caret := cell.input.Caret()
+	if caret >= newEnd {
+		caret += oldEnd - newEnd
+	} else if caret > start {
+		caret = start
+	}
+	cell.input = text.NewEditor(cell.cell.Visible)
+	cell.input.MoveTo(caret, false)
+	state.message = "此表格单元格的修改无法在排版模式安全保留，请手动切换源码模式修改"
+	state.focusRequest = tableInputID
+	state.invalidator.Invalidate()
 }
 
 func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, error) {
 	input := state.table.input
 	if input == nil {
 		return app.TextState{}, nil
+	}
+	if event.Kind == app.TextPaste && strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") {
+		state.message = state.local("多行内容无法安全粘贴到表格单元格；原文未改，请手动切换源码模式", "Cannot safely paste multiple lines into a table cell; source unchanged. Edit in source mode.")
+		state.invalidator.Invalidate()
+		result := app.TextStateOf(input)
+		result.Redraw = true
+		return result, nil
+	}
+	if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+		state.message = state.local("表格单元格不能直接换行，请手动切换源码模式修改", "A table cell cannot contain a direct line break; edit in source mode.")
+		state.invalidator.Invalidate()
+		result := app.TextStateOf(input)
+		result.Redraw = true
+		return result, nil
 	}
 	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
 		if state.tableComposing() {
@@ -400,7 +694,10 @@ func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, er
 	if event.Kind == app.TextUnmark && composing {
 		state.syncTableCellChange(state.session.Current(), &marked)
 	}
-	return app.TextStateOf(input), nil
+	if state.table.input == nil {
+		return app.TextStateOf(input), nil
+	}
+	return app.TextStateOf(state.table.input), nil
 }
 
 func (state *model) stepTableSourceHistory(command app.TextCommand) app.TextState {
@@ -519,16 +816,43 @@ func (state *model) syncTableCellChange(current *session.Document, composition *
 	replacement := cell.input.String()
 	next, err := markdownedit.ReplaceCell([]byte(cell.source), cell.block, cell.row, cell.column, replacement)
 	if err != nil {
-		if err := current.EditRange(cell.cell.Start, cell.cell.End, replacement); err != nil {
-			state.message = err.Error()
-			return
-		}
-		state.tableCellSourceFallback(current, cell.cell.Start+len(replacement))
+		state.rejectTableCellEdit()
 		return
 	}
-	if composition == nil || !state.applyCommittedTableComposition(current, *composition, replacement) {
-		caret := byteOffsetOfRune(replacement, cell.input.Caret())
-		start, end, inserted := renderedInputSourceEdit(cell.cell.Visible, replacement, caret)
+	maxStart := cell.cell.Start
+	if replacement == "" {
+		for offset := cell.cell.End; offset < len(cell.source) && (cell.source[offset] == ' ' || cell.source[offset] == '\t'); offset++ {
+			maxStart++
+		}
+	}
+	updatedIndex := -1
+	var updatedBlock markdownedit.Block
+	var updatedCell markdownedit.Cell
+	for sourceIndex, block := range markdownedit.Parse(next) {
+		if block.Kind != markdownedit.Table {
+			continue
+		}
+		for _, updated := range block.Cells {
+			if updated.Row == cell.row && updated.Column == cell.column && updated.Start >= cell.cell.Start && updated.Start <= maxStart && updated.Visible == replacement {
+				updatedIndex, updatedBlock, updatedCell = sourceIndex, block, updated
+				break
+			}
+		}
+		if updatedIndex >= 0 {
+			break
+		}
+	}
+	if updatedIndex < 0 {
+		state.rejectTableCellEdit()
+		return
+	}
+	caret := byteOffsetOfRune(replacement, cell.input.Caret())
+	start, end, inserted := renderedInputSourceEdit(cell.cell.Visible, replacement, caret)
+	if cell.source[:cell.cell.Start+start]+inserted+cell.source[cell.cell.Start+end:] != string(next) {
+		state.rejectTableCellEdit()
+		return
+	}
+	if composition == nil || !state.applyCommittedTableComposition(current, *composition, replacement, string(next)) {
 		current.Editor.BreakUndoGroup()
 		err = current.EditRange(cell.cell.Start+start, cell.cell.Start+end, inserted)
 		current.Editor.BreakUndoGroup()
@@ -538,32 +862,17 @@ func (state *model) syncTableCellChange(current *session.Document, composition *
 		}
 	}
 	if current.Text() != string(next) {
-		state.tableCellSourceFallback(current, cell.cell.Start+len(replacement))
+		state.table = tableEditor{}
+		state.message = "此表格单元格修改未能安全匹配源文，请手动切换源码模式检查"
+		state.focusRequest = renderedModeID
 		return
 	}
-	maxStart := cell.cell.Start
-	if replacement == "" {
-		for offset := cell.cell.End; offset < len(cell.source) && (cell.source[offset] == ' ' || cell.source[offset] == '\t'); offset++ {
-			maxStart++
-		}
-	}
-	for sourceIndex, block := range markdownedit.Parse(next) {
-		if block.Kind != markdownedit.Table {
-			continue
-		}
-		for _, updated := range block.Cells {
-			if updated.Row == cell.row && updated.Column == cell.column && updated.Start >= cell.cell.Start && updated.Start <= maxStart && updated.Visible == replacement {
-				cell.block, cell.cell, cell.source = block, updated, current.Text()
-				cell.sourceIndex = sourceIndex
-				state.message = ""
-				return
-			}
-		}
-	}
-	state.tableCellSourceFallback(current, cell.cell.Start+len(replacement))
+	cell.block, cell.cell, cell.source = updatedBlock, updatedCell, current.Text()
+	cell.sourceIndex = updatedIndex
+	state.message = ""
 }
 
-func (state *model) applyCommittedTableComposition(current *session.Document, marked text.Range, replacement string) bool {
+func (state *model) applyCommittedTableComposition(current *session.Document, marked text.Range, replacement, expected string) bool {
 	cell := &state.table
 	selection := cell.input.Selection()
 	if current.Composing() || marked.Start < 0 || marked.End < marked.Start || marked.End > utf8.RuneCountInString(replacement) || selection.Start < marked.Start || selection.End > marked.End {
@@ -576,6 +885,9 @@ func (state *model) applyCommittedTableComposition(current *session.Document, ma
 	}
 	value := current.Text()
 	start, end := cell.cell.Start+len(prefix), cell.cell.End-len(suffix)
+	if value[:start]+replacement[from:to]+value[end:] != expected {
+		return false
+	}
 	current.Editor.BreakUndoGroup()
 	target := text.Range{Start: utf8.RuneCountInString(value[:start]), End: utf8.RuneCountInString(value[:end])}
 	if cell.compositionBackward {
@@ -626,7 +938,7 @@ func (state *model) paintTableCellHits(canvas *gfx.Canvas, palette colors, block
 				canvas.HitWithOptions(tableInputID, bounds, "表格单元格编辑器", gfx.HitOptions{
 					Role: gfx.RoleTextField, Cursor: gfx.PointerCursorText, Value: active.input.String(),
 					TextBounds: active.textBounds, TextSize: active.textStyle.Size, TextWeight: weight,
-					HideNativeOverlays: true, Placement: active,
+					Multiline: true, HideNativeOverlays: true, Placement: active,
 				})
 				if composingConfirmation {
 					canvas.PopFocusScope()

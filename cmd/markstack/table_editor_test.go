@@ -653,17 +653,21 @@ func TestRenderedTableCellDuplicateTableTargetsSecondSource(t *testing.T) {
 	}
 }
 
-func TestRenderedTableCellComplexContentFallsBackToSource(t *testing.T) {
+func TestRenderedTableCellComplexContentRequestsManualSource(t *testing.T) {
 	state, driver := testDriver(t)
 	source := "| A | B |\n| --- | --- |\n| **bold** | plain |\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedTableCells.At(2))
-	if state.mode != editMode || driver.Snapshot().Focused != sourceID || state.session.Current().Text() != source {
-		t.Fatalf("complex table cell was not safely routed to Source: mode=%v focus=%v source=%q", state.mode, driver.Snapshot().Focused, state.session.Current().Text())
+	if state.mode != renderedMode || state.table.active || driver.Snapshot().Focused == sourceID || state.session.Current().Text() != source || !strings.Contains(state.message, "源码") {
+		t.Fatalf("complex cell changed modes or source: mode=%v focus=%v source=%q message=%q", state.mode, driver.Snapshot().Focused, state.session.Current().Text(), state.message)
 	}
-	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+	clickID(t, driver, renderedTableCells.At(3))
+	if err := driver.Type("X"); err != nil {
 		t.Fatal(err)
+	}
+	if state.mode != renderedMode || state.session.Current().Text() != "| A | B |\n| --- | --- |\n| **bold** | plainX |\n" {
+		t.Fatalf("a safe neighbor was not editable after refusal: %q", state.session.Current().Text())
 	}
 }
 
@@ -850,30 +854,31 @@ func TestRenderedTableCellExternalConflictAndPendingSaveKeepDraft(t *testing.T) 
 	}
 }
 
-func TestRenderedTableCellStructuralInputSwitchesToSourceWithoutDroppingText(t *testing.T) {
+func TestRenderedTableCellStructuralInputRefusesWithoutSwitching(t *testing.T) {
 	state, driver := testDriver(t)
-	state.session.Current().Replace("| A |\n| --- |\n| old |\n")
+	source := "| A |\n| --- |\n| old |\n"
+	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedTableCells.At(1))
 	if err := driver.Type("|"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != editMode || state.session.Current().Text() != "| A |\n| --- |\n| old| |\n" || driver.Snapshot().Focused != sourceID {
-		t.Fatalf("unsafe input was lost or source focus missing: %q mode=%v focus=%v", state.session.Current().Text(), state.mode, driver.Snapshot().Focused)
+	if state.mode != renderedMode || state.session.Current().Text() != source || driver.Snapshot().Focused != tableInputID || !state.table.active || state.table.input.String() != "old" || !strings.Contains(state.message, "源码") {
+		t.Fatalf("unsafe input changed source or mode: %q mode=%v focus=%v message=%q", state.session.Current().Text(), state.mode, driver.Snapshot().Focused, state.message)
 	}
-	if err := driver.Type("X"); err != nil || state.session.Current().Text() != "| A |\n| --- |\n| old|X |\n" {
-		t.Fatalf("continued Source input=%q, %v", state.session.Current().Text(), err)
+	if err := driver.Type("X"); err != nil || state.session.Current().Text() != "| A |\n| --- |\n| oldX |\n" {
+		t.Fatalf("continued rendered input=%q, %v", state.session.Current().Text(), err)
 	}
 }
 
-func TestRenderedTableCellParserPaddedCellLocatesItsSourceRow(t *testing.T) {
+func TestRenderedTableCellParserPaddedCellOffersManualSourceAtItsRow(t *testing.T) {
 	state, driver := testDriver(t)
 	source := "# Head\n\n| A | B | C |\n| --- | --- | --- |\n| one | two |\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedTableCells.At(5))
-	if state.mode != editMode || state.session.Current().Text() != source || state.session.Current().Editor.Caret() < len([]rune("# Head\n\n| A | B | C |\n| --- | --- | --- |\n| one")) {
-		t.Fatalf("missing cell did not focus its source row: mode=%v caret=%d", state.mode, state.session.Current().Editor.Caret())
+	if state.mode != renderedMode || state.table.active || state.session.Current().Text() != source || state.session.Current().Editor.Caret() < len([]rune("# Head\n\n| A | B | C |\n| --- | --- | --- |\n| one")) || !strings.Contains(state.message, "源码") {
+		t.Fatalf("missing cell changed modes or lost its source row: mode=%v caret=%d message=%q", state.mode, state.session.Current().Editor.Caret(), state.message)
 	}
 }
 

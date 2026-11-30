@@ -27,7 +27,7 @@ func referenceMarkdownColors(dark bool) markdownReferenceColors {
 				background: ui.RGB(54, 59, 64), ink: ui.RGB(184, 191, 198), muted: ui.RGB(157, 162, 166),
 				border: ui.RGB(71, 77, 84), sidebar: ui.RGB(54, 59, 64),
 			},
-			link: ui.RGB(224, 224, 224), codeFill: ui.RGB(51, 51, 51), codeBorder: ui.RGB(51, 51, 51),
+			link: ui.RGB(154, 189, 255), codeFill: ui.RGB(51, 51, 51), codeBorder: ui.RGB(51, 51, 51),
 			inlineCodeBackground: ui.Color{Alpha: 0.05},
 		}
 	}
@@ -245,6 +245,23 @@ func TestReadingThemeAppearanceContrast(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestStandardDarkLinksMatchUIAccentAndContrastWithPaper(t *testing.T) {
+	for _, mode := range []viewMode{readMode, renderedMode, splitMode} {
+		t.Run(fmt.Sprintf("mode-%d", mode), func(t *testing.T) {
+			state := newModel()
+			state.mode, state.dark, state.preferences.ReadingTheme = mode, true, "standard"
+			_, chrome := state.look()
+			appearance := state.markdownAppearance(chrome)
+			if appearance.link != chrome.accent || appearance.link == appearance.palette.ink {
+				t.Fatalf("standard dark link %v blends into body %v instead of using UI accent %v", appearance.link, appearance.palette.ink, chrome.accent)
+			}
+			if ratio := appearanceContrast(appearance.link, appearance.palette.background); ratio < 4.5 {
+				t.Fatalf("standard dark link contrast %.2f falls below readable text threshold", ratio)
+			}
+		})
 	}
 }
 

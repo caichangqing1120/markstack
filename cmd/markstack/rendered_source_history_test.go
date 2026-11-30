@@ -114,7 +114,7 @@ func TestRenderedSourceHistoryRestoresVisibleSelectionAndDirection(test *testing
 	}
 }
 
-func TestRenderedSourceHistoryKeepsHiddenSyntaxSelectionsInSource(test *testing.T) {
+func TestRenderedSourceHistoryKeepsHiddenSyntaxUntilManualSourceSwitch(test *testing.T) {
 	for _, scenario := range []struct {
 		name        string
 		fragment    string
@@ -146,10 +146,11 @@ func TestRenderedSourceHistoryKeepsHiddenSyntaxSelectionsInSource(test *testing.
 					if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 						context.Fatal(err)
 					}
-					if state.mode != editMode || state.rich.active || current.Editor.Selection() != target {
-						context.Fatalf("hidden Source syntax selection was silently projected: mode=%v selection=%+v", state.mode, current.Editor.Selection())
+					if state.mode != renderedMode || state.rich.active || current.Editor.Selection() != target || driver.Snapshot().Focused != renderedModeID || state.message == "" {
+						context.Fatalf("hidden Source syntax changed the view or selection: mode=%v selection=%+v", state.mode, current.Editor.Selection())
 					}
 					expectRenderedCollisionSave(context, state, driver, filename, original)
+					clickID(context, driver, editModeID)
 					if err := driver.Type("Q"); err != nil {
 						context.Fatal(err)
 					}

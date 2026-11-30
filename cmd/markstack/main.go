@@ -18,6 +18,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/assets"
+	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/richedit"
 	"markstack/internal/session"
@@ -246,6 +247,8 @@ type model struct {
 	linkInput              app.TextInput
 	linkOpen               bool
 	linkRect               ui.Rect
+	textMenuLabels         app.TextMenuLabels
+	renderedContext        renderedContextMenu
 	sourceInput            app.TextInput
 	source                 components.CodeEditor
 	codeHighlight          codeHighlightCache
@@ -260,6 +263,9 @@ type model struct {
 	deferredImageRollbacks []*session.Document
 	markdownInlineBlocks   map[int][]inlinePreviewPart
 	rich                   renderedEditor
+	previewRichFocused     bool
+	richScrollFocus        *text.Editor
+	richScrollDocument     int
 	renderedDocuments      renderedDocumentHistories
 	codeBlock              codeBlockEditor
 	codeCopy               codeCopyFeedback
@@ -341,6 +347,7 @@ func newModel() *model {
 		outlinePanel:        outlinePanel{filter: text.NewEditor("")},
 		pendingAnchor:       -1,
 		pendingSourceAnchor: -1,
+		renderedContext:     renderedContextMenu{nativeTextMenu: runtime.GOOS == "darwin" || runtime.GOOS == "windows"},
 	}
 }
 
@@ -352,11 +359,16 @@ func primaryModifier() gfx.Modifiers {
 }
 
 func newConfig(state *model) app.Config {
+	state.textMenuLabels = app.TextMenuLabels{
+		Cut: state.local("剪切", "Cut"), Copy: state.local("复制", "Copy"),
+		Paste: state.local("粘贴", "Paste"), SelectAll: state.local("全选", "Select All"),
+	}
 	config := app.Config{
 		Tree: &controlTree, Title: "墨栈 MarkStack", Width: 1200, Height: 780,
 		MinWidth: 740, MinHeight: 500, Invalidator: &state.invalidator,
 		WindowMode: app.WindowCustomTitlebar, TitlebarHeight: topBarHeight,
-		Icon: assets.WindowIcon(),
+		Icon:     assets.WindowIcon(),
+		TextMenu: &state.textMenuLabels,
 	}
 	config.Paint = state.paint
 	config.OnWake = func() {
@@ -440,6 +452,7 @@ func newConfig(state *model) app.Config {
 				state.rich.textInput.Editor = nil
 				state.rich.textInput.State = app.TextStateOf(state.rich.input)
 				state.rich.textInput.OnEvent = state.onRenderedTextEvent
+				state.bindRenderedCutPreflight(richInputID)
 				state.rich.textInput.HideNativeOverlays = true
 				return &state.rich.textInput
 			}
@@ -448,6 +461,7 @@ func newConfig(state *model) app.Config {
 				state.codeBlock.textInput.Editor = nil
 				state.codeBlock.textInput.State = app.TextStateOf(state.codeBlock.input)
 				state.codeBlock.textInput.OnEvent = state.onCodeBlockTextEvent
+				state.bindRenderedCutPreflight(codeInputID)
 				state.codeBlock.textInput.HideNativeOverlays = true
 				return &state.codeBlock.textInput
 			}
@@ -461,6 +475,7 @@ func newConfig(state *model) app.Config {
 				state.table.textInput.Editor = nil
 				state.table.textInput.State = app.TextStateOf(state.table.input)
 				state.table.textInput.OnEvent = state.onTableCellTextEvent
+				state.bindRenderedCutPreflight(tableInputID)
 				return &state.table.textInput
 			}
 		case htmlInputID:
@@ -481,6 +496,18 @@ func newConfig(state *model) app.Config {
 	config.OnFileDrop = state.onFileDrop
 	config.OnScroll = state.onScroll
 	config.OnShortcut = state.onShortcut
+	config.CaptureMenuKeys = func() bool {
+		return state.renderedContext.open ||
+			(state.fileMenuOpen || !state.formatMenu.trigger.IsZero()) && state.pendingFormatCompositionFocus().IsZero()
+	}
+	config.OnDeactivate = func() gfx.EventResult {
+		if !state.renderedContext.open {
+			return gfx.EventResult{}
+		}
+		focus := state.renderedContext.target
+		state.closeRenderedContextMenu()
+		return gfx.EventResult{Repaint: true, Focus: focus}
+	}
 	config.OnCloseRequest = state.requestClose
 	config.OnClosed = func() {
 		state.updates.close()
@@ -519,7 +546,14 @@ func (state *model) requestClose(allow func()) {
 }
 
 func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
+	if result := state.onRenderedContextKey(event); result.Handled {
+		return result
+	}
 	if state.palette.query != nil {
+		if event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
+			(state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event) || state.preferences.Shortcuts.Matches(keybindings.PaletteCommands, event)) {
+			return state.onShortcut(event)
+		}
 		return state.onPaletteKey(event)
 	}
 	if state.mediaManager.open || state.diskWatch.confirm != nil {
@@ -527,22 +561,33 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	}
 	if state.fileMenuOpen {
 		compositionFocus := state.pendingCompositionFocus()
+		if compositionFocus.IsZero() {
+			if result := state.topMenuShortcut(event, state.formatFocus()); result.Handled {
+				return result
+			}
+		}
 		// Marked text owns the keyboard. Moving menu focus or dismissing the
 		// menu here would deactivate the native input before its IME can finish.
 		if event.Key == gfx.KeyEscape && compositionFocus == (gfx.ID{}) {
 			state.fileMenuOpen = false
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.fileMenuTrigger()}
 		}
-		if compositionFocus == (gfx.ID{}) {
+		if compositionFocus == (gfx.ID{}) && event.Modifiers&^gfx.ModifierShift == 0 {
 			if target, handled := state.fileMenuScroll.Navigate(event.Key, event.Target, true); handled {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
 			}
+		}
+		if compositionFocus.IsZero() && event.Modifiers&^gfx.ModifierShift != 0 {
+			return gfx.EventResult{Handled: true}
 		}
 	}
 	if result := state.onMarkdownMenuKey(event); result.Handled {
 		return result
 	}
 	if state.settingsOpen {
+		if result := state.onSettingsKey(event); result.Handled {
+			return result
+		}
 		if event.Key == gfx.KeyEscape {
 			state.dismissSettings()
 			return gfx.EventResult{Handled: true, Repaint: true}
@@ -579,8 +624,11 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		state.cancelFileAction()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
-	if !event.Release && event.Key == gfx.KeyTab && (event.Modifiers == gfx.ModifierControl || event.Modifiers == gfx.ModifierControl|gfx.ModifierShift) && !state.fileMenuOpen && !state.recentOpen && state.fileAction != fileActionTrashConfirm {
-		return state.stepDocumentTab(event.Modifiers&gfx.ModifierShift != 0)
+	if !event.Release && event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
+		!state.fileMenuOpen && !state.recentOpen && state.fileAction != fileActionTrashConfirm && state.pendingFormatCompositionFocus().IsZero() {
+		if result := state.onShortcut(event); result.Handled {
+			return result
+		}
 	}
 	if event.Target == treeNameID && state.fileAction != fileActionNone {
 		switch event.Key {
@@ -668,8 +716,8 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if index, ok := event.Target.In(technicalPreviewRows); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
 		return state.activateTechnicalPreview(index)
 	}
-	if index, ok := event.Target.In(tableActions); ok && index < len(tableActionButtons) && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
-		return state.applyTableAction(markdownedit.TableAction(index), false)
+	if result := state.onTableControlKey(event); result.Handled {
+		return result
 	}
 	if index, ok := event.Target.In(taskChecks); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
 		return state.toggleTaskAt(index)
@@ -706,9 +754,8 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return state.extendRenderedSelection(index + 1)
 		}
 	}
-	if event.Target == codeInputID && state.codeBlock.active && event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 {
-		state.indentFencedCode(event.Modifiers&gfx.ModifierShift != 0)
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}
+	if event.Target == codeInputID && state.codeBlock.active && event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.codeBlockComposing() {
+		return gfx.EventResult{Handled: true, Focus: codeInputID}
 	}
 	if event.Target == codeInputID && state.codeBlock.active && state.codeBlock.input != nil && !state.codeBlockComposing() && !event.Release {
 		input := state.codeBlock.input
@@ -729,7 +776,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}
 		}
 	}
-	if event.Target == sourceID && event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.canFormatMarkdown() && (state.mode == editMode || state.mode == splitMode) {
+	if event.Target == sourceID && event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.canFormatMarkdown() && (state.mode == editMode || state.mode == splitMode) && state.pendingFormatCompositionFocus() == sourceID {
 		current := state.session.Current()
 		source := current.Text()
 		caret := byteOffsetOfRune(source, current.Editor.Caret())
@@ -738,11 +785,6 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			if state.refuseComposingFormat() {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 			}
-			context := state.formatContext()
-			if context.block.List != nil {
-				state.indentFormatSource(context, event.Modifiers&gfx.ModifierShift != 0)
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
-			}
 		}
 	}
 	if event.Target == richInputID && state.mode == renderedMode {
@@ -750,7 +792,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			state.discardCardDraft()
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 		}
-		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 {
+		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.richComposing() {
 			if result := state.indentRenderedList(event.Modifiers&gfx.ModifierShift != 0); result.Handled {
 				return result
 			}
@@ -784,14 +826,15 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return state.activateRendered(index)
 	}
 	if event.Target == tableInputID && state.table.active {
-		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 {
+		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.tableComposing() {
 			return state.navigateTableCell(event.Modifiers&gfx.ModifierShift != 0)
 		}
 		if event.Key == gfx.KeyEnter {
 			if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 			}
-			return state.tableCellSourceFallback(state.session.Current(), state.table.cell.End)
+			state.message = "表格单元格不能直接换行，请手动切换源码模式修改"
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
 		}
 		if !state.tableComposing() {
 			movement, extend := components.TextareaMovementForKey(event.Key, event.Modifiers)
@@ -809,7 +852,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		if event.Key == gfx.KeyEnter {
 			return state.insertHTMLParagraph()
 		}
-		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 {
+		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.htmlComposing() {
 			if result := state.navigateHTMLTable(event.Modifiers&gfx.ModifierShift != 0); result.Handled {
 				return result
 			}
@@ -822,6 +865,10 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.sourceReplaceAvailable() {
+		selection := state.session.Current().Editor.Selection()
+		if (selection.Start != selection.End || event.Modifiers&gfx.ModifierShift != 0) && state.pendingFormatCompositionFocus().IsZero() {
+			return gfx.EventResult{}
+		}
 		state.indentSource(event.Modifiers&gfx.ModifierShift != 0)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
 	}
@@ -837,6 +884,12 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 }
 
 func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
+	if result := state.onRenderedContextPointer(event); result.Handled {
+		return result
+	}
+	if event.Kind == gfx.PointerDown && event.Target != richInputID {
+		state.richScrollFocus = nil
+	}
 	if state.palette.query != nil {
 		return gfx.EventResult{}
 	}
@@ -896,6 +949,9 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if result := state.onPanePointer(event); result.Handled {
 		return result
 	}
+	if result := state.onTableMenuScrollPointer(event); result.Handled {
+		return result
+	}
 	if state.session.Pending() != nil || event.Button != gfx.PointerButtonPrimary {
 		return gfx.EventResult{}
 	}
@@ -904,13 +960,8 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 			return result
 		}
 	}
-	if index, ok := event.Target.In(tableActions); ok && index < len(tableActionButtons) && state.table.active {
-		if event.Kind == gfx.PointerDown {
-			return gfx.EventResult{Focus: tableInputID}
-		}
-		if event.Kind == gfx.PointerUp {
-			return state.applyTableAction(markdownedit.TableAction(index), false)
-		}
+	if result := state.onTableControlPointer(event); result.Handled || !result.Focus.IsZero() {
+		return result
 	}
 	if event.Kind == gfx.PointerDown && event.Target == richInputID && state.rich.active {
 		state.rich.dragAnchorX, state.rich.dragAnchorY, state.rich.placeDragAnchor = event.X, event.Y, true
@@ -1058,12 +1109,18 @@ func (state *model) navigateOutline(index int) bool {
 	if state.pendingCompositionFocus() != (gfx.ID{}) {
 		return true
 	}
-	state.mode = editMode
+	if state.mode != editMode {
+		state.message = "大纲位置无法在当前视图安全定位；请手动切换源码模式查看"
+		return true
+	}
 	state.session.Current().Editor.MoveTo(state.outlines[index].Rune, false)
 	return true
 }
 
 func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
+	if state.renderedContext.open {
+		return state.scrollRenderedContext(event)
+	}
 	if state.palette.query != nil {
 		return state.palette.scrollResults(event)
 	}
@@ -1082,6 +1139,9 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	}
 	if !state.formatMenu.trigger.IsZero() {
 		return gfx.EventResult{Handled: true, Repaint: state.formatMenu.scroll.Wheel(event)}
+	}
+	if result := state.scrollTableMenu(event); result.Handled {
+		return result
 	}
 	if state.settingsOpen {
 		if state.session.Pending() == nil && contains(state.settings.scrollbar.Bounds, ui.Point{X: event.X, Y: event.Y}) {
@@ -1126,6 +1186,10 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		state.outlinePanel.followViewport = true
 		state.outlinePanel.followPreview = false
 	case contains(state.previewRect, point):
+		if state.previewRichFocused && state.mode == renderedMode && state.rich.active && state.rich.input != nil {
+			state.richScrollFocus = state.rich.input
+			state.richScrollDocument = state.rich.documentID
+		}
 		minimum, maximum := state.previewLimits(state.previewRect)
 		state.previewScroll = max(minimum, min(state.previewScroll+event.DeltaY, maximum))
 		state.writing.tracking = false
@@ -1140,7 +1204,57 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
+func (state *model) shortcutContext(target gfx.ID) keybindings.Context {
+	context := keybindings.ContextGlobal
+	if target == sourceID && state.sourceReplaceAvailable() {
+		context = keybindings.ContextSource
+	} else if state.mode == renderedMode && target == htmlInputID && state.html.active {
+		context = keybindings.ContextHTML
+	} else if state.canFormatMarkdown() {
+		context = keybindings.ContextMarkdown
+		if target == richInputID && state.rich.active {
+			context = keybindings.ContextRich
+		} else if target == tableInputID && state.table.active {
+			context = keybindings.ContextTable
+		} else if target == codeInputID && state.codeBlock.active {
+			context = keybindings.ContextCode
+		}
+	}
+	return context
+}
+
+func (state *model) topMenuShortcut(event gfx.KeyEvent, target gfx.ID) gfx.EventResult {
+	if event.Release || event.Key == gfx.KeyEscape ||
+		event.Key == gfx.KeySpace && event.Modifiers&^gfx.ModifierShift == 0 ||
+		event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 ||
+		event.Modifiers == 0 && (event.Key < gfx.KeyF1 || event.Key > gfx.KeyF12) ||
+		!state.pendingFormatCompositionFocus().IsZero() {
+		return gfx.EventResult{}
+	}
+	event.Target = target
+	action := state.preferences.Shortcuts.Resolve(event, state.shortcutContext(target))
+	if action == keybindings.None {
+		return gfx.EventResult{}
+	}
+	fileOpen, formatMenu := state.fileMenuOpen, state.formatMenu
+	if action != keybindings.FileSave && action != keybindings.FileSaveAs {
+		state.fileMenuOpen = false
+	}
+	state.formatMenu = markdownMenu{}
+	result := state.onShortcut(event)
+	if !result.Handled {
+		state.fileMenuOpen, state.formatMenu = fileOpen, formatMenu
+		return gfx.EventResult{Handled: true}
+	}
+	return result
+}
+
 func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
+	if retargeted, result, handled := state.shortcutFromRenderedContext(event); handled {
+		return result
+	} else {
+		event = retargeted
+	}
 	if state.mediaManager.open || state.diskWatch.confirm != nil {
 		if event.Modifiers == 0 {
 			return gfx.EventResult{}
@@ -1148,7 +1262,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true}
 	}
 	if state.settingsOpen {
-		return gfx.EventResult{Handled: true}
+		return state.onSettingsShortcut(event)
 	}
 	if state.imageInspector.open {
 		if event.Target == imageNameID {
@@ -1168,13 +1282,13 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if event.Target == treeNameID && state.fileAction != fileActionNone {
 		return gfx.EventResult{}
 	}
-	if strings.EqualFold(event.Text, "p") && (event.Modifiers == primaryModifier() || event.Modifiers == primaryModifier()|gfx.ModifierShift) {
+	if state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event) || state.preferences.Shortcuts.Matches(keybindings.PaletteCommands, event) {
 		if state.palette.query != nil {
 			if _, composing := state.palette.query.Composition(); composing {
 				return gfx.EventResult{Handled: true}
 			}
 		}
-		return state.openPalette(event.Modifiers == primaryModifier(), event.Target)
+		return state.openPalette(state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event), event.Target)
 	}
 	if state.palette.query != nil {
 		return gfx.EventResult{}
@@ -1185,82 +1299,85 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	modifiers := event.Modifiers
 	primary := primaryModifier()
 	key := strings.ToLower(event.Text)
+	action := state.preferences.Shortcuts.Resolve(event, state.shortcutContext(event.Target))
+	switch action {
+	case keybindings.SourceIndentSelection, keybindings.SourceOutdent,
+		keybindings.ListIndent, keybindings.ListOutdent,
+		keybindings.CodeIndent, keybindings.CodeOutdent,
+		keybindings.TableCellNext, keybindings.TableCellPrevious,
+		keybindings.HTMLTableCellNext, keybindings.HTMLTableCellPrevious:
+		return state.onContextTabShortcut(event, action)
+	}
 	if event.Target == codeInputID && state.codeBlock.active {
 		switch {
-		case !event.Release && event.Key == gfx.KeyEnter && modifiers == primary:
+		case action == keybindings.CodeExit:
 			return state.exitCodeBlockToParagraph()
-		case !event.Release && key == "l" && modifiers == primary|gfx.ModifierAlt:
+		case action == keybindings.CodeLanguage:
 			return state.openCodeLanguage(state.codeBlock.renderedIndex)
 		}
 	}
-	if modifiers == gfx.ModifierAlt && len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
-		return state.selectDocumentTab(int(key[0] - '1'))
+	if action >= keybindings.TabSelect1 && action <= keybindings.TabSelect9 {
+		return state.selectDocumentTab(int(action - keybindings.TabSelect1))
 	}
-	if modifiers == primary|gfx.ModifierShift && (key == "[" || key == "{" || key == "]" || key == "}") {
-		return state.stepDocumentTab(key == "[" || key == "{")
+	if action == keybindings.TabPrevious || action == keybindings.TabNext {
+		return state.stepDocumentTab(action == keybindings.TabPrevious)
 	}
 	if !state.fileMenuOpen && !state.linkOpen {
-		switch {
-		case (modifiers == primary || modifiers == primary|gfx.ModifierShift) && (key == "=" || key == "+"):
+		switch action {
+		case keybindings.FontIncrease:
 			state.zoomFont(2)
 			return gfx.EventResult{Handled: true, Repaint: true}
-		case modifiers == primary && key == "-":
+		case keybindings.FontDecrease:
 			state.zoomFont(-2)
 			return gfx.EventResult{Handled: true, Repaint: true}
-		case modifiers == primary|gfx.ModifierAlt && key == "0":
+		case keybindings.FontReset:
 			state.zoomFont(0)
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
-	if modifiers == primary|gfx.ModifierAlt && (key == "1" || key == "2" || key == "3") {
+	if action == keybindings.ViewRendered || action == keybindings.ViewSource || action == keybindings.ViewSplit || action == keybindings.ViewRead {
 		if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 		}
 		state.fileMenuOpen = false
 		current := state.session.Current()
-		switch key {
-		case "1":
+		switch action {
+		case keybindings.ViewRendered:
+			state.setViewMode(renderedMode)
+			if state.mode == renderedMode {
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
+			}
+		case keybindings.ViewSource:
 			state.mode = editMode
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
-		case "2":
+		case keybindings.ViewSplit:
 			if current.Kind == workspace.MarkdownKind && !current.ReadOnly() {
 				state.mode = splitMode
 			}
-		case "3":
+		case keybindings.ViewRead:
 			if !current.ReadOnly() && (current.Kind == workspace.MarkdownKind || current.Kind == workspace.RichHTMLKind) {
 				state.mode = readMode
 			}
 		}
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
-	if modifiers == primary|gfx.ModifierAlt && (key == "t" || key == "d") {
-		state.toggleWritingMode(key == "t")
+	if action == keybindings.WritingTypewriter || action == keybindings.WritingFocus {
+		state.toggleWritingMode(action == keybindings.WritingTypewriter)
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if key == "a" && modifiers == primary && event.Target == codeInputID {
 		return state.selectFencedCode()
 	}
-	if event.Target == tableInputID && modifiers == primary|gfx.ModifierShift {
-		switch key {
-		case "!":
-			key = "1"
-		case "@":
-			key = "2"
-		case "#":
-			key = "3"
-		case ")":
-			key = "0"
-		}
-		for index, action := range tableActionButtons {
-			if key == action.key {
-				return state.applyTableAction(markdownedit.TableAction(index), false)
-			}
-		}
+	if event.Target == tableInputID && action == keybindings.TableMore {
+		return state.toggleTableMore()
 	}
-	if result := state.onFormatShortcut(event); result.Handled {
+	if event.Target == tableInputID && action >= keybindings.TableRowAbove && action <= keybindings.TableDelete {
+		return state.applyTableAction(markdownedit.TableAction(action-keybindings.TableRowAbove), false)
+	}
+	if result := state.onFormatShortcut(event, action); result.Handled {
 		return result
 	}
-	if key == "t" && modifiers == primary|gfx.ModifierShift {
+	if state.preferences.Shortcuts.Matches(keybindings.FormatTaskToggle, event) {
 		if index, ok := event.Target.In(taskChecks); ok {
 			return state.toggleTaskAt(index)
 		}
@@ -1289,59 +1406,25 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
 		}
 	}
-	if modifiers == primary|gfx.ModifierAlt && key == "f" {
+	if action == keybindings.SearchDocument {
 		state.openDocumentFind()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: findInputID}
 	}
-	if modifiers == primary|gfx.ModifierShift && key == "f" {
+	if action == keybindings.SearchWorkspace {
 		state.openWorkspaceSearch()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: workspaceQueryID}
 	}
-	if state.mode == renderedMode && state.selection.active && modifiers == primary {
-		switch key {
-		case "c":
-			return gfx.EventResult{Handled: true, ClipboardText: state.selection.visible}
-		case "x":
-			selection := state.selection
-			if !selection.editable {
-				state.message = "选区包含只读块，请在 Markdown 源码模式编辑"
-				return gfx.EventResult{Handled: true, Repaint: true}
-			}
-			if err := state.session.Current().EditRange(selection.start, selection.end, selection.prefix+selection.suffix); err != nil {
-				state.message = err.Error()
-				return gfx.EventResult{Handled: true, Repaint: true}
-			}
-			result := state.finishRenderedSelection(selection, "")
-			result.ClipboardText = selection.visible
-			return result
-		case "v":
-			if !state.selection.editable {
-				state.message = "选区包含只读块，请在 Markdown 源码模式编辑"
-				return gfx.EventResult{Handled: true, Repaint: true}
-			}
-			value, err := app.ClipboardText()
-			if err != nil {
-				state.message = err.Error()
-				return gfx.EventResult{Handled: true, Repaint: true}
-			}
-			if value == "" {
-				return gfx.EventResult{Handled: true}
-			}
-			if err := state.session.Current().EditRange(state.selection.start, state.selection.end, state.selection.prefix+value+state.selection.suffix); err != nil {
-				state.message = err.Error()
-				return gfx.EventResult{Handled: true, Repaint: true}
-			}
-			return state.finishRenderedSelection(state.selection, value)
-		}
+	if state.mode == renderedMode && state.selection.active && modifiers == primary && (key == "c" || key == "x" || key == "v") {
+		return state.renderedSelectionClipboard(key)
 	}
-	if event.Target == richInputID && state.mode == renderedMode && state.rich.active && !state.linkOpen && !state.findOpen && !state.selection.active && modifiers == primary && key == "/" {
+	if event.Target == richInputID && state.mode == renderedMode && state.rich.active && !state.linkOpen && !state.findOpen && !state.selection.active && action == keybindings.SlashOpen {
 		if state.refuseComposingFormat() {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 		}
 		return state.startSlashMenu(true)
 	}
 	fromFileMenu := state.fileMenuOpen
-	if modifiers == primary|gfx.ModifierShift && key == "s" {
+	if action == keybindings.FileSaveAs {
 		state.fileMenuOpen = false
 		if fromFileMenu {
 			state.saveFromFileMenu(true)
@@ -1350,27 +1433,29 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
-	if modifiers != primary {
+	switch action {
+	case keybindings.FileNew, keybindings.FileOpen, keybindings.AppSettings, keybindings.FileSave, keybindings.SearchFilename:
+	default:
 		return gfx.EventResult{}
 	}
 	state.fileMenuOpen = false
-	switch key {
-	case "n":
+	switch action {
+	case keybindings.FileNew:
 		return state.newDocument()
-	case "o":
+	case keybindings.FileOpen:
 		state.openFiles()
-	case ",":
+	case keybindings.AppSettings:
 		if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
 			return gfx.EventResult{Handled: true, Focus: focus}
 		}
 		state.openSettings()
-	case "s":
+	case keybindings.FileSave:
 		if fromFileMenu {
 			state.saveFromFileMenu(false)
 		} else {
 			state.saveActive(false)
 		}
-	case "f":
+	case keybindings.SearchFilename:
 		state.findOpen = false
 		state.sidebar = true
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}
@@ -1378,6 +1463,60 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	return gfx.EventResult{Handled: true, Repaint: true}
+}
+
+func (state *model) onContextTabShortcut(event gfx.KeyEvent, action keybindings.Action) gfx.EventResult {
+	if state.fileMenuOpen || !state.formatMenu.trigger.IsZero() || state.headingMenuOpen || state.linkOpen || state.slash.documentID != 0 || state.table.moreOpen {
+		return gfx.EventResult{}
+	}
+	if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
+		return gfx.EventResult{Handled: true, Focus: focus}
+	}
+	switch action {
+	case keybindings.SourceIndentSelection, keybindings.SourceOutdent:
+		if event.Target == sourceID && state.sourceReplaceAvailable() {
+			selection := state.session.Current().Editor.Selection()
+			if selection.Start != selection.End || action == keybindings.SourceOutdent {
+				state.indentSource(action == keybindings.SourceOutdent)
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+			}
+		}
+	case keybindings.ListIndent, keybindings.ListOutdent:
+		if !state.canFormatMarkdown() {
+			return gfx.EventResult{}
+		}
+		outdent := action == keybindings.ListOutdent
+		if event.Target == richInputID && state.mode == renderedMode && state.rich.active {
+			return state.indentRenderedList(outdent)
+		}
+		if event.Target == sourceID && (state.mode == editMode || state.mode == splitMode) {
+			current := state.session.Current()
+			source := current.Text()
+			caret := byteOffsetOfRune(source, current.Editor.Caret())
+			_, prefix, _ := splitFormatPrefix(source[formatLineStart(source, caret):formatLineEnd(source, caret)])
+			if prefix != "" && formatHeadingLevel(prefix) == 0 && prefix[0] != '>' {
+				context := state.formatContext()
+				if context.block.List != nil {
+					state.indentFormatSource(context, outdent)
+					return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+				}
+			}
+		}
+	case keybindings.CodeIndent, keybindings.CodeOutdent:
+		if event.Target == codeInputID && state.mode == renderedMode && state.codeBlock.active && state.canFormatMarkdown() {
+			state.indentFencedCode(action == keybindings.CodeOutdent)
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}
+		}
+	case keybindings.TableCellNext, keybindings.TableCellPrevious:
+		if event.Target == tableInputID && state.mode == renderedMode && state.table.active && state.canFormatMarkdown() {
+			return state.navigateTableCell(action == keybindings.TableCellPrevious)
+		}
+	case keybindings.HTMLTableCellNext, keybindings.HTMLTableCellPrevious:
+		if event.Target == htmlInputID && state.mode == renderedMode && state.html.active {
+			return state.navigateHTMLTable(action == keybindings.HTMLTableCellPrevious)
+		}
+	}
+	return gfx.EventResult{}
 }
 
 func (state *model) stepDocumentTab(previous bool) gfx.EventResult {

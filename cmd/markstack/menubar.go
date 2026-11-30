@@ -2,11 +2,11 @@ package main
 
 import (
 	"fmt"
-	"strconv"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 )
@@ -110,8 +110,14 @@ func (state *model) onMarkdownMenuKey(event gfx.KeyEvent) gfx.EventResult {
 	if state.formatMenu.trigger.IsZero() || event.Release || !state.pendingFormatCompositionFocus().IsZero() {
 		return gfx.EventResult{}
 	}
+	if result := state.topMenuShortcut(event, state.formatMenu.previous); result.Handled {
+		return result
+	}
 	if event.Key == gfx.KeyEscape {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.dismissMarkdownMenu()}
+	}
+	if event.Modifiers&^gfx.ModifierShift != 0 {
+		return gfx.EventResult{Handled: true}
 	}
 	if state.formatMenu.trigger == formatTableTriggerID {
 		index := state.formatMenu.gridIndex
@@ -137,10 +143,8 @@ func (state *model) onMarkdownMenuKey(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{}
 }
 
-func (state *model) formatMenuItem(id gfx.ID, zh, en, key string, command formatCommand) markdownMenuItem {
-	if key != "" && key != "Tab" && key != "⇧Tab" {
-		key = shortcutLabel(key)
-	}
+func (state *model) formatMenuItem(id gfx.ID, zh, en string, command formatCommand) markdownMenuItem {
+	key := state.keybindingLabel(formatCommandAction(command))
 	return markdownMenuItem{components.DropdownMenuItem{ID: id, Label: state.local(zh, en), Shortcut: key, Disabled: !state.canFormatMarkdown()}, func() { state.runFormat(command) }}
 }
 
@@ -157,16 +161,16 @@ func (state *model) headingMenuItems(legacy bool) []markdownMenuItem {
 			label += fmt.Sprintf(" H%d", index)
 			en = fmt.Sprintf("Heading %d", index)
 		}
-		items = append(items, state.formatMenuItem(id, label, en, strconv.Itoa(index), cmdParagraph+formatCommand(index)).checked(level == index))
+		items = append(items, state.formatMenuItem(id, label, en, cmdParagraph+formatCommand(index)).checked(level == index))
 	}
-	return append(items, state.formatMenuItem(paragraphItems.At(7), "提升标题级别", "Promote heading", "⌥]", cmdPromote), state.formatMenuItem(paragraphItems.At(8), "降低标题级别", "Demote heading", "⌥[", cmdDemote))
+	return append(items, state.formatMenuItem(paragraphItems.At(7), "提升标题级别", "Promote heading", cmdPromote), state.formatMenuItem(paragraphItems.At(8), "降低标题级别", "Demote heading", cmdDemote))
 }
 
 func (state *model) calloutMenuItems() []markdownMenuItem {
 	var items []markdownMenuItem
 	for index, zh := range []string{"提示", "技巧", "重要", "警告", "注意"} {
 		name := formatCallouts[index]
-		items = append(items, state.formatMenuItem(calloutItems.At(index), zh+" [!"+name+"]", "Callout [!"+name+"]", "", cmdNote+formatCommand(index)))
+		items = append(items, state.formatMenuItem(calloutItems.At(index), zh+" [!"+name+"]", "Callout [!"+name+"]", cmdNote+formatCommand(index)))
 	}
 	return items
 }
@@ -177,13 +181,13 @@ func (state *model) legacyHeadingItems() []markdownMenuItem {
 		zh, en  string
 		command formatCommand
 	}{{"引用", "Block quote", cmdQuote}, {"无序列表", "Bullet list", cmdBullet}, {"有序列表", "Ordered list", cmdOrdered}, {"任务列表", "Task list", cmdTask}, {"代码块", "Code block", cmdCodeBlock}, {"插入表格", "Insert table", cmdLegacyTable}} {
-		items = append(items, state.formatMenuItem(blockFormats.At(index), item.zh, item.en, "", item.command))
+		items = append(items, state.formatMenuItem(blockFormats.At(index), item.zh, item.en, item.command))
 	}
 	return items
 }
 
 func (state *model) paragraphMenuItems() []markdownMenuItem {
-	items := append(state.headingMenuItems(false), markdownMenuItem{}, state.formatMenuItem(paragraphItems.At(9), "插入表格 (3×3)", "Insert table (3×3)", "", cmdTable))
+	items := append(state.headingMenuItems(false), markdownMenuItem{}, state.formatMenuItem(paragraphItems.At(9), "插入表格 (3×3)", "Insert table (3×3)", cmdTable))
 	var context formatContext
 	if state.canFormatMarkdown() {
 		context = state.formatContext()
@@ -200,27 +204,31 @@ func (state *model) paragraphMenuItems() []markdownMenuItem {
 		{"表格列右对齐", "Align table column right", markdownedit.AlignRight}, {"删除整张表格", "Delete table", markdownedit.TableDelete},
 		{"格式化整张表格", "Format table", markdownedit.TableFormat},
 	} {
-		items = append(items, markdownMenuItem{components.DropdownMenuItem{ID: tableMenuItems.At(index), Label: state.local(option.zh, option.en), Disabled: !canEdit}, func() { state.runFormatTableAction(option.action) }})
+		shortcut := ""
+		if option.action <= markdownedit.TableDelete {
+			shortcut = state.keybindingLabel(keybindings.TableRowAbove + keybindings.Action(option.action))
+		}
+		items = append(items, markdownMenuItem{components.DropdownMenuItem{ID: tableMenuItems.At(index), Label: state.local(option.zh, option.en), Shortcut: shortcut, Disabled: !canEdit}, func() { state.runFormatTableAction(option.action) }})
 	}
-	items = append(items, markdownMenuItem{}, state.formatMenuItem(paragraphItems.At(10), "公式块", "Math block", "⌥B", cmdMathBlock), state.formatMenuItem(paragraphItems.At(11), "代码块", "Code block", "⌥C", cmdCodeBlock))
+	items = append(items, markdownMenuItem{}, state.formatMenuItem(paragraphItems.At(10), "公式块", "Math block", cmdMathBlock), state.formatMenuItem(paragraphItems.At(11), "代码块", "Code block", cmdCodeBlock))
 	items = append(items, state.calloutMenuItems()...)
 	items = append(items, markdownMenuItem{})
 	for index, option := range []struct {
-		zh, en, key string
-		command     formatCommand
+		zh, en  string
+		command formatCommand
 	}{
-		{"引用", "Block quote", "⌥Q", cmdQuote}, {"有序列表", "Ordered list", "⌥O", cmdOrdered},
-		{"无序列表", "Bullet list", "⌥U", cmdBullet}, {"任务列表", "Task list", "⌥X", cmdTask},
-		{"切换任务完成状态", "Toggle completed task", "⇧T", cmdToggleTask}, {"增加列表缩进", "Indent list", "Tab", cmdIndent}, {"减少列表缩进", "Outdent list", "⇧Tab", cmdOutdent},
-		{}, {"在上方插入段落", "Insert paragraph above", "", cmdAbove}, {"在下方插入段落", "Insert paragraph below", "", cmdBelow},
-		{"水平分割线", "Horizontal rule", "⌥-", cmdRule}, {"内容目录 [TOC]", "Table of contents [TOC]", "", cmdTOC},
-		{"YAML Front Matter", "YAML Front Matter", "", cmdFrontMatter}, {"插入脚注 [^1]", "Insert footnote [^1]", "", cmdFootnote},
+		{"引用", "Block quote", cmdQuote}, {"有序列表", "Ordered list", cmdOrdered},
+		{"无序列表", "Bullet list", cmdBullet}, {"任务列表", "Task list", cmdTask},
+		{"切换任务完成状态", "Toggle completed task", cmdToggleTask}, {"增加列表缩进", "Indent list", cmdIndent}, {"减少列表缩进", "Outdent list", cmdOutdent},
+		{}, {"在上方插入段落", "Insert paragraph above", cmdAbove}, {"在下方插入段落", "Insert paragraph below", cmdBelow},
+		{"水平分割线", "Horizontal rule", cmdRule}, {"内容目录 [TOC]", "Table of contents [TOC]", cmdTOC},
+		{"YAML Front Matter", "YAML Front Matter", cmdFrontMatter}, {"插入脚注 [^1]", "Insert footnote [^1]", cmdFootnote},
 	} {
 		if option.zh == "" {
 			items = append(items, markdownMenuItem{})
 			continue
 		}
-		item := state.formatMenuItem(paragraphItems.At(12+index), option.zh, option.en, option.key, option.command)
+		item := state.formatMenuItem(paragraphItems.At(12+index), option.zh, option.en, option.command)
 		if option.command == cmdToggleTask {
 			item.option.Disabled = !context.block.Task
 		} else if option.command == cmdIndent || option.command == cmdOutdent {
@@ -234,18 +242,18 @@ func (state *model) paragraphMenuItems() []markdownMenuItem {
 func (state *model) inlineFormatMenuItems() []markdownMenuItem {
 	var items []markdownMenuItem
 	for index, option := range []struct {
-		zh, en, key string
-		command     formatCommand
+		zh, en  string
+		command formatCommand
 	}{
-		{"加粗", "Bold", "B", cmdBold}, {"斜体", "Italic", "I", cmdItalic}, {"下划线", "Underline", "U", cmdUnderline},
-		{"删除线", "Strikethrough", "⇧X", cmdStrike}, {"行内代码", "Inline code", "`", cmdInlineCode}, {"行内公式 ($…$)", "Inline math ($…$)", "", cmdInlineMath},
-		{"高亮 (==…==)", "Highlight (==…==)", "⇧H", cmdHighlight}, {"上标", "Superscript", "", cmdSuperscript}, {"下标", "Subscript", "", cmdSubscript},
-		{"超链接", "Link", "K", cmdLink}, {"插入图片…", "Insert image…", "⇧I", cmdImage}, {}, {"清除格式", "Clear formatting", "\\", cmdClear},
+		{"加粗", "Bold", cmdBold}, {"斜体", "Italic", cmdItalic}, {"下划线", "Underline", cmdUnderline},
+		{"删除线", "Strikethrough", cmdStrike}, {"行内代码", "Inline code", cmdInlineCode}, {"行内公式 ($…$)", "Inline math ($…$)", cmdInlineMath},
+		{"高亮 (==…==)", "Highlight (==…==)", cmdHighlight}, {"上标", "Superscript", cmdSuperscript}, {"下标", "Subscript", cmdSubscript},
+		{"超链接", "Link", cmdLink}, {"插入图片…", "Insert image…", cmdImage}, {}, {"清除格式", "Clear formatting", cmdClear},
 	} {
 		if option.zh == "" {
 			items = append(items, markdownMenuItem{})
 		} else {
-			items = append(items, state.formatMenuItem(inlineFormatItems.At(index), option.zh, option.en, option.key, option.command))
+			items = append(items, state.formatMenuItem(inlineFormatItems.At(index), option.zh, option.en, option.command))
 		}
 	}
 	return items
@@ -260,7 +268,18 @@ func (state *model) viewMenuOptions() []markdownMenuItem {
 		mode   viewMode
 		zh, en string
 	}{{renderedMode, "排版模式", "Rendered mode"}, {splitMode, "分栏模式", "Split mode"}, {editMode, "源码模式", "Source mode"}, {readMode, "阅读模式", "Read mode"}} {
-		entry := item(index, option.zh, option.en, "", func() { state.setViewMode(option.mode) }).checked(state.mode == option.mode)
+		shortcut := keybindings.None
+		switch option.mode {
+		case renderedMode:
+			shortcut = keybindings.ViewRendered
+		case splitMode:
+			shortcut = keybindings.ViewSplit
+		case editMode:
+			shortcut = keybindings.ViewSource
+		case readMode:
+			shortcut = keybindings.ViewRead
+		}
+		entry := item(index, option.zh, option.en, state.keybindingLabel(shortcut), func() { state.setViewMode(option.mode) }).checked(state.mode == option.mode)
 		entry.option.Disabled = !state.canUseViewMode(option.mode)
 		items = append(items, entry)
 	}
@@ -271,12 +290,12 @@ func (state *model) viewMenuOptions() []markdownMenuItem {
 		}).checked(!state.preferences.HideFormatBar),
 		item(6, "显示大纲与反向链接", "Show outline and backlinks", "", func() { state.outline = !state.outline }).checked(state.outline),
 		markdownMenuItem{},
-		item(7, "打字机模式", "Typewriter mode", shortcutLabel("⌥T"), func() { state.toggleWritingMode(true) }).checked(state.preferences.TypewriterMode),
-		item(8, "专注模式", "Focus mode", shortcutLabel("⌥D"), func() { state.toggleWritingMode(false) }).checked(state.preferences.FocusMode),
+		item(7, "打字机模式", "Typewriter mode", state.keybindingLabel(keybindings.WritingTypewriter), func() { state.toggleWritingMode(true) }).checked(state.preferences.TypewriterMode),
+		item(8, "专注模式", "Focus mode", state.keybindingLabel(keybindings.WritingFocus), func() { state.toggleWritingMode(false) }).checked(state.preferences.FocusMode),
 		markdownMenuItem{},
-		item(9, "增大字号", "Increase font size", shortcutLabel("="), func() { state.zoomFont(2) }),
-		item(10, "减小字号", "Decrease font size", shortcutLabel("-"), func() { state.zoomFont(-2) }),
-		item(11, "重置默认字号", "Reset font size", shortcutLabel("⌥0"), func() { state.zoomFont(0) }),
+		item(9, "增大字号", "Increase font size", state.keybindingLabel(keybindings.FontIncrease), func() { state.zoomFont(2) }),
+		item(10, "减小字号", "Decrease font size", state.keybindingLabel(keybindings.FontDecrease), func() { state.zoomFont(-2) }),
+		item(11, "重置默认字号", "Reset font size", state.keybindingLabel(keybindings.FontReset), func() { state.zoomFont(0) }),
 	)
 }
 
@@ -320,7 +339,7 @@ func (state *model) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme, palett
 	case formatCalloutTriggerID:
 		items = state.calloutMenuItems()
 	case formatDiagramTriggerID:
-		items = []markdownMenuItem{state.formatMenuItem(diagramItems.At(0), "流程图 Flowchart", "Flowchart", "", cmdFlowchart), state.formatMenuItem(diagramItems.At(1), "时序图 Sequence", "Sequence diagram", "", cmdSequence)}
+		items = []markdownMenuItem{state.formatMenuItem(diagramItems.At(0), "流程图 Flowchart", "Flowchart", cmdFlowchart), state.formatMenuItem(diagramItems.At(1), "时序图 Sequence", "Sequence diagram", cmdSequence)}
 	case formatTableTriggerID:
 		state.paintFormatTableGrid(canvas, palette, viewport)
 		return

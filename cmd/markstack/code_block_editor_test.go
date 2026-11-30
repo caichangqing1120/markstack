@@ -84,6 +84,81 @@ func TestRenderedFencedCodeEditsOnlyItsBody(t *testing.T) {
 	}
 }
 
+func TestRenderedFencedCodeSecondSelectAllSelectsVisibleDocument(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "visible.md")
+	original := []byte("\xef\xbb\xbf# Title\r\n\r\n```go\r\nbody\r\n```\r\n\r\n[Tail](https://example.com)\r\n")
+	if err := os.WriteFile(path, original, 0644); err != nil {
+		t.Fatal(err)
+	}
+	state, driver := testDriver(t)
+	if !state.openFile(path) {
+		t.Fatal(state.message)
+	}
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(1))
+	current := state.session.Current()
+	before := current.Editor.Selection()
+	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if !state.codeBlock.active || state.selection.active || state.codeBlock.input.Selection().Start != 0 || state.codeBlock.input.Selection().End != len("body") {
+		t.Fatal("first select-all should select only the code body")
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if state.mode != renderedMode || state.codeBlock.active || !state.selection.active || state.selection.editable || state.selection.first != 0 || state.selection.last != 2 ||
+		state.selection.visible != "Title\nbody\nTail" || driver.Snapshot().Focused != renderedSelectionID {
+		t.Fatalf("second select-all did not select visible document: mode=%v code=%v selection=%+v focus=%v", state.mode, state.codeBlock.active, state.selection, driver.Snapshot().Focused)
+	}
+	if current.Editor.Selection() != before || current.Dirty() || current.Editor.CanUndo() {
+		t.Fatal("visible select-all selected hidden source or changed history")
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil {
+		t.Fatal(err)
+	}
+	if got := driver.Clipboard(); got != "Title\nbody\nTail" {
+		t.Fatalf("copied hidden Markdown syntax: %q", got)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'x'); err != nil {
+		t.Fatal(err)
+	}
+	if state.mode != renderedMode || !state.selection.active || current.Dirty() {
+		t.Fatal("read-only rendered selection was cut or switched to source")
+	}
+	if err := state.session.Save(state.session.Active, ""); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := os.ReadFile(path); err != nil || !bytes.Equal(saved, original) {
+		t.Fatalf("select-all changed bytes on save: %q, %v", saved, err)
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if state.mode != renderedMode || !state.codeBlock.active || state.selection.active || driver.Snapshot().Focused != codeInputID {
+		t.Fatal("Escape did not return to the code editor")
+	}
+}
+
+func TestRenderedFencedCodeSelectAllKeepsActiveComposition(t *testing.T) {
+	const source = "# Title\n\n```go\nbody\n```\n\nTail\n"
+	state, driver := testDriver(t)
+	state.session.Current().Replace(source)
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(1))
+	if err := driver.Compose("ni"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state.mode != renderedMode || !state.codeBlock.active || state.selection.active || !state.codeBlockComposing() || state.session.Current().Text() != source || driver.Snapshot().Focused != codeInputID {
+		t.Fatal("select-all moved focus or changed source during active code composition")
+	}
+}
+
 func TestRenderedFencedCodeMultilineIMEPreservesBOMCRLF(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "code.md")
 	original := []byte("\xef\xbb\xbf# Head\r\n\r\n```go\r\none\r\ntwo\r\n```\r\n\r\nTail\r\n")
@@ -167,7 +242,7 @@ func TestRenderedFencedCodeUndoRedoUsesDocumentHistory(t *testing.T) {
 	}
 }
 
-func TestRenderedFencedCodeTargetsSecondDuplicateAndFallsBackForUnsafeFence(t *testing.T) {
+func TestRenderedFencedCodeTargetsSecondDuplicateAndRefusesUnsafeFence(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("~~~go\nsame\n~~~\n\n~~~go\nsame\n~~~\n")
 	clickID(t, driver, renderedModeID)
@@ -184,12 +259,12 @@ func TestRenderedFencedCodeTargetsSecondDuplicateAndFallsBackForUnsafeFence(t *t
 	state.session.Current().Replace("```go\nbody\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
-	if state.mode != editMode || state.codeBlock.active || state.session.Current().Text() != "```go\nbody\n" {
-		t.Fatal("unclosed code did not fall back to Source")
+	if state.mode != renderedMode || state.codeBlock.active || state.session.Current().Text() != "```go\nbody\n" {
+		t.Fatal("unclosed code was not refused in rendered mode")
 	}
 }
 
-func TestRenderedFencedCodeClosingLineKeepsInputInSource(t *testing.T) {
+func TestRenderedFencedCodeClosingLineRefusesUnsafeEdit(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("```go\nbody\n```\n")
 	clickID(t, driver, renderedModeID)
@@ -197,8 +272,8 @@ func TestRenderedFencedCodeClosingLineKeepsInputInSource(t *testing.T) {
 	if err := driver.Type("\n```\nnext"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != editMode || state.codeBlock.active || state.session.Current().Text() != "```go\nbody\n```\nnext\n```\n" {
-		t.Fatalf("unsafe closing fence lost text or stayed rendered: %q mode=%v", state.session.Current().Text(), state.mode)
+	if state.mode != renderedMode || !state.codeBlock.active || state.codeBlock.input.String() != "body" || state.session.Current().Text() != "```go\nbody\n```\n" {
+		t.Fatalf("unsafe closing fence changed source or mode: %q mode=%v", state.session.Current().Text(), state.mode)
 	}
 }
 
@@ -300,7 +375,7 @@ func TestRenderedFencedCodeEmptyBlockStartsNativeEditing(t *testing.T) {
 	}
 }
 
-func TestRenderedFencedCodeStructuralUndoFallsBackWithoutPanicking(t *testing.T) {
+func TestRenderedFencedCodeStructuralUndoStaysRenderedWithoutPanicking(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("# Title\n")
 	current := state.session.Current()
@@ -312,7 +387,7 @@ func TestRenderedFencedCodeStructuralUndoFallsBackWithoutPanicking(t *testing.T)
 	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != editMode || state.codeBlock.active || state.session.Current().Text() != "# Title\n" {
+	if state.mode != renderedMode || state.codeBlock.active || state.session.Current().Text() != "# Title\n" {
 		t.Fatalf("structural Undo state=%v source=%q", state.mode, state.session.Current().Text())
 	}
 }

@@ -65,11 +65,11 @@ func TestRenderedRefillNativeGroupSurvivesNavigation(t *testing.T) {
 					clickID(t, driver, renderedModeID)
 				case "source-fallback":
 					clickID(t, driver, renderedRows.At(2))
-					if state.mode != editMode || driver.Snapshot().Focused != sourceID {
-						t.Fatal("read-only block did not fall back to the source editor")
+					if state.mode != renderedMode || driver.Snapshot().Focused != renderedModeID || state.message == "" {
+						t.Fatal("read-only block left rendered mode or omitted the manual-source hint")
 					}
 					if state.rich.active || state.rich.input != nil {
-						t.Fatal("source fallback retained a hidden rendered editor")
+						t.Fatal("read-only block retained a hidden rendered editor")
 					}
 					clickID(t, driver, renderedModeID)
 				case "tab":
@@ -125,7 +125,7 @@ func TestRenderedRefillNativeGroupSurvivesNavigation(t *testing.T) {
 	}
 }
 
-func TestRenderedEmptyParagraphTypesAfterReadOnlyFallback(t *testing.T) {
+func TestRenderedParagraphTypesAfterReadOnlyRefusal(t *testing.T) {
 	state, driver, filename, _ := renderedSourceCollisionFixture(t, "First\n\nSolo\n\n<div>opaque</div>\n", false, 740)
 	owner := state.session.Current()
 	clickID(t, driver, renderedRows.At(1))
@@ -139,20 +139,20 @@ func TestRenderedEmptyParagraphTypesAfterReadOnlyFallback(t *testing.T) {
 		return []byte("\xef\xbb\xbf" + strings.ReplaceAll(source, "\n", "\r\n"))
 	}
 	expectRenderedCollisionSave(t, state, driver, filename, bytesFor("First\n\n\n\n<div>opaque</div>\n"))
+	priorCaret := owner.Editor.Caret()
 	clickID(t, driver, renderedRows.At(1))
-	if state.mode != editMode || driver.Snapshot().Focused != sourceID || state.rich.active || state.rich.input != nil {
-		t.Fatal("read-only block did not fall back to the source editor")
+	if state.mode != renderedMode || driver.Snapshot().Focused != renderedModeID || state.rich.active || state.rich.input != nil || state.message == "" {
+		t.Fatalf("read-only block state: mode=%v focus=%v rich=%v index=%d input=%v source-caret=%d message=%q", state.mode, driver.Snapshot().Focused, state.rich.active, state.rich.index, state.rich.input != nil, owner.Editor.Caret(), state.message)
 	}
 	if state.session.Current() != owner {
 		t.Fatal("read-only fallback changed the active document")
 	}
-	if got := owner.Editor.Caret(); got != len("First\r\n\r\n\r\n\r\n") {
-		t.Fatalf("fallback source caret=%d, want the start of the read-only block", got)
+	if got := owner.Editor.Caret(); got != priorCaret {
+		t.Fatalf("read-only click moved the hidden Source caret from %d to %d", priorCaret, got)
 	}
-	owner.Editor.MoveTo(len("First\r\n\r\n"), false)
-	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(0))
 	if state.mode != renderedMode || !state.rich.active || driver.Snapshot().Focused != richInputID {
-		t.Fatal("returning to layout lost the empty paragraph anchor")
+		t.Fatal("clicking a safe paragraph did not restore rendered editing")
 	}
 	if err := driver.Type("New"); err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestRenderedEmptyParagraphTypesAfterReadOnlyFallback(t *testing.T) {
 	if driver.Snapshot().Focused != richInputID {
 		t.Fatal("typing at the empty anchor lost the rendered input")
 	}
-	expectRenderedCollisionSave(t, state, driver, filename, bytesFor("First\n\nNew\n\n<div>opaque</div>\n"))
+	expectRenderedCollisionSave(t, state, driver, filename, bytesFor("FirstNew\n\n\n\n<div>opaque</div>\n"))
 }
 
 func TestRenderedRefillNativeGroupsSeparateByCursorMotion(t *testing.T) {

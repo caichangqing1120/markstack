@@ -603,8 +603,8 @@ func TestRenderedWholeStrikethroughToggles(t *testing.T) {
 // matrix for the rendered view. Each row records one ordinary syntax class and
 // whether the rendered editor accepts it ("supported": a click focuses native
 // input and typing patches only that block's source interval) or explicitly
-// refuses it ("fallback": the click enters Markdown Source at the same block
-// with a message and leaves every byte unchanged). Unsupported rows are the
+// refuses it ("fallback": the click keeps the rendered view with a message
+// and leaves every byte unchanged). Unsupported rows are the
 // documented boundary: padded inline code spans, unknown HTML blocks, complex nested
 // structures, and table cells with inline markup or escaped pipes.
 func TestRenderedOrdinaryMarkdownSupportMatrix(t *testing.T) {
@@ -664,10 +664,10 @@ func TestRenderedOrdinaryMarkdownSupportMatrix(t *testing.T) {
 				clickID(t, driver, renderedRows.At(test.row))
 			}
 			if !test.supported {
-				if state.mode != editMode || driver.Snapshot().Focused != sourceID || state.session.Current().Text() != test.source || state.session.Current().Dirty() {
+				if state.mode != renderedMode || driver.Snapshot().Focused == sourceID || state.session.Current().Text() != test.source || state.session.Current().Dirty() {
 					t.Fatalf("%s fallback: mode=%v focus=%v source=%q dirty=%v", test.name, state.mode, driver.Snapshot().Focused, state.session.Current().Text(), state.session.Current().Dirty())
 				}
-				if !strings.Contains(state.message, "Markdown 源码模式") {
+				if !strings.Contains(state.message, "源码模式") {
 					t.Fatalf("%s fallback message=%q", test.name, state.message)
 				}
 				return

@@ -85,12 +85,12 @@ func (state *model) activateCodeBlock(index int) gfx.EventResult {
 	blocks := markdownedit.Parse([]byte(current.Text()))
 	sourceIndex := specialSourceBlockIndex(current.Text(), &state.parsed, index, blocks)
 	if sourceIndex < 0 {
-		rendered := state.parsed.Blocks[index]
-		offset := rendered.Start
-		if rendered.Start >= 0 && rendered.Start < rendered.End && rendered.End <= len(current.Text()) {
-			offset = min(rendered.End, sourceLineEnd(current.Text(), rendered.Start)+1)
-		}
-		return state.codeBlockSourceFallback(current, offset)
+		state.deactivateRenderedView(current)
+		state.rich.emptyTarget = nil
+		state.codeBlock = codeBlockEditor{}
+		state.table = tableEditor{}
+		state.message = "此代码块无法在排版模式安全编辑；请手动切换 Markdown 源码模式"
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 	}
 	block := blocks[sourceIndex]
 	state.deactivateRenderedView(current)
@@ -104,14 +104,18 @@ func (state *model) activateCodeBlock(index int) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}
 }
 
-func (state *model) codeBlockSourceFallback(current *session.Document, offset int) gfx.EventResult {
-	state.codeBlock = codeBlockEditor{}
-	state.mode = editMode
-	state.message = "此块请在 Markdown 源码模式编辑"
-	state.focusRequest = sourceID
-	offset = max(0, min(offset, len(current.Text())))
-	current.Editor.MoveTo(utf8.RuneCountInString(current.Text()[:offset]), false)
-	return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+func (state *model) refuseCodeBlockInput(beforeSelection *text.Range) {
+	code := &state.codeBlock
+	caret := min(code.input.Caret(), utf8.RuneCountInString(code.block.Code.Visible))
+	code.input = text.NewEditor(code.block.Code.Visible)
+	if beforeSelection != nil {
+		code.input.SetSelection(*beforeSelection)
+	} else {
+		code.input.MoveTo(caret, false)
+	}
+	state.message = "此代码块无法在排版模式安全编辑；请手动切换 Markdown 源码模式"
+	state.focusRequest = codeInputID
+	state.invalidator.Invalidate()
 }
 
 func (state *model) onCodeBlockTextEvent(event app.TextEvent) (app.TextState, error) {
@@ -166,11 +170,27 @@ func (state *model) selectFencedCode() gfx.EventResult {
 		code.input.SetSelection(text.Range{End: code.input.RuneCount()})
 		return result
 	}
+	state.parseEditableMarkdown(current.Text())
+	if code.renderedIndex < 0 || code.renderedIndex >= len(state.parsed.Blocks) || state.parsed.Blocks[code.renderedIndex].Kind != markdown.Code {
+		return result
+	}
+	last := len(state.parsed.Blocks) - 1
+	blocks := markdownedit.Parse([]byte(current.Text()))
+	selection := renderedSelection{
+		active: true, documentID: current.ID, source: current.Text(),
+		first: 0, last: last, firstOffset: 0, lastOffset: len(renderedPlain(&state.parsed, last)),
+		anchorIndex: code.renderedIndex, anchorOffset: len(renderedPlain(&state.parsed, code.renderedIndex)), extentIndex: last,
+	}
+	selection.history, selection.historyPosition = state.renderedHistorySnapshot(current)
+	selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	selection.editable = false
 	state.deactivateRenderedView(current)
 	state.codeBlock = codeBlockEditor{}
-	state.mode, state.focusRequest = editMode, sourceID
-	current.Editor.SetSelection(text.Range{End: current.Editor.RuneCount()})
-	result.Focus = sourceID
+	state.selection = selection
+	state.message = ""
+	state.focusRequest = renderedSelectionID
+	state.invalidator.Invalidate()
+	result.Focus = renderedSelectionID
 	return result
 }
 
@@ -891,26 +911,7 @@ func (state *model) syncCodeBlockEdit(current *session.Document, beforeSelection
 	value := code.input.String()
 	next, err := markdownedit.ReplaceCode([]byte(code.source), code.block, value)
 	if err != nil {
-		if beforeSelection != nil {
-			code.input = text.NewEditor(code.block.Code.Visible)
-			code.input.SetSelection(*beforeSelection)
-			return
-		}
-		replacement := strings.ReplaceAll(value, "\n", current.Newline())
-		if value != "" && !code.block.Code.SingleLine {
-			replacement += current.Newline()
-		}
-		if code.block.Code.SingleLine && strings.ContainsRune(value, '\n') {
-			replacement = current.Newline() + replacement + current.Newline()
-		}
-		current.Editor.BreakUndoGroup()
-		editErr := current.EditRange(code.block.Code.Start, code.block.Code.End, replacement)
-		current.Editor.BreakUndoGroup()
-		if editErr != nil {
-			state.message = editErr.Error()
-			return
-		}
-		state.codeBlockSourceFallback(current, code.block.Code.Start+len(replacement))
+		state.refuseCodeBlockInput(beforeSelection)
 		return
 	}
 	body := code.block.Code
@@ -934,6 +935,10 @@ func (state *model) syncCodeBlockEdit(current *session.Document, beforeSelection
 		patchEnd = fencedIndentPatchEnd(previousBody, replacement)
 	}
 	start, endBefore, inserted := renderedInputSourceEdit(previousBody, replacement, patchEnd)
+	if code.source[:body.Start+start]+inserted+code.source[body.Start+endBefore:] != string(next) {
+		state.refuseCodeBlockInput(beforeSelection)
+		return
+	}
 	if beforeSelection == nil {
 		current.Editor.BreakUndoGroup()
 		err = current.EditRange(code.block.Code.Start+start, code.block.Code.Start+endBefore, inserted)
@@ -953,12 +958,22 @@ func (state *model) syncCodeBlockEdit(current *session.Document, beforeSelection
 		return
 	}
 	if current.Text() != string(next) {
-		state.codeBlockSourceFallback(current, code.block.Code.Start)
+		if current.Editor.Undo() && current.Text() == code.source {
+			state.refuseCodeBlockInput(beforeSelection)
+		} else {
+			state.codeBlock = codeBlockEditor{}
+			state.message = "代码块编辑结果无法校验；请手动切换 Markdown 源码模式检查"
+		}
 		return
 	}
 	blocks := markdownedit.Parse(next)
 	if code.sourceIndex >= len(blocks) || !blocks[code.sourceIndex].Code.Editable || blocks[code.sourceIndex].Code.Visible != value {
-		state.codeBlockSourceFallback(current, code.block.Code.Start)
+		if current.Editor.Undo() && current.Text() == code.source {
+			state.refuseCodeBlockInput(beforeSelection)
+		} else {
+			state.codeBlock = codeBlockEditor{}
+			state.message = "代码块编辑结果无法校验；请手动切换 Markdown 源码模式检查"
+		}
 		return
 	}
 	code.block, code.source = blocks[code.sourceIndex], current.Text()

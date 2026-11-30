@@ -885,7 +885,7 @@ func TestRenderedMixedWholeSelectionCanReplaceStylesAndUndo(t *testing.T) {
 	}
 }
 
-func TestRenderedInvalidLinkLabelKeepsTypedSource(t *testing.T) {
+func TestRenderedInvalidLinkLabelRefusesWithoutSwitching(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("[label](https://example.com)\n")
 	clickID(t, driver, renderedModeID)
@@ -894,7 +894,7 @@ func TestRenderedInvalidLinkLabelKeepsTypedSource(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.session.Current().Text(); got != "[label](/other)](https://example.com)\n" || state.mode != editMode {
+	if got := state.session.Current().Text(); got != "[label](https://example.com)\n" || state.mode != renderedMode || !strings.Contains(state.message, "源码") {
 		t.Fatalf("invalid link label mode=%v source=%q", state.mode, got)
 	}
 }
@@ -1157,7 +1157,7 @@ func TestRenderedUndoCanRevertPreviousSourceEdit(t *testing.T) {
 	}
 }
 
-func TestRenderedUndoFallsBackWhenPriorBlockStructureChanges(t *testing.T) {
+func TestRenderedUndoKeepsViewWhenPriorBlockStructureChanges(t *testing.T) {
 	state, driver := testDriver(t)
 	clickID(t, driver, sourceID)
 	if err := driver.Type("# First\n\n# Second\n"); err != nil {
@@ -1177,25 +1177,22 @@ func TestRenderedUndoFallsBackWhenPriorBlockStructureChanges(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.session.Current().Text(); got != "# First\n\n# Second\n" || state.mode != editMode {
+	if got := state.session.Current().Text(); got != "# First\n\n# Second\n" || state.mode != renderedMode || driver.Snapshot().Focused == sourceID || !strings.Contains(state.message, "源码") {
 		t.Fatalf("structural undo mode=%v source=%q", state.mode, got)
 	}
 }
 
-func TestRenderedUnsupportedBlockFallsBackToSource(t *testing.T) {
+func TestRenderedUnsupportedBlockKeepsViewAndSource(t *testing.T) {
 	state, driver := testDriver(t)
 	source := "# Heading\n\n```go\nfmt.Println(1)\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(1))
-	if state.mode != editMode || state.session.Current().Text() != source {
+	if state.mode != renderedMode || state.session.Current().Text() != source || driver.Snapshot().Focused == sourceID {
 		t.Fatalf("unsupported edit mode=%v source=%q", state.mode, state.session.Current().Text())
 	}
 	if !strings.Contains(state.message, "源码") {
 		t.Fatalf("no explicit fallback message: %q", state.message)
-	}
-	if caret := state.session.Current().Editor.Caret(); caret != strings.Index(source, "fmt.Println") {
-		t.Fatalf("source fallback caret = %d, want code line", caret)
 	}
 }
 
@@ -2016,14 +2013,14 @@ func TestRenderedLongMixedHeadingFitsNarrowInput(t *testing.T) {
 	}
 }
 
-func TestRenderedNestedATXHeadingFallsBackToSource(t *testing.T) {
+func TestRenderedNestedATXHeadingRefusesWithoutSwitching(t *testing.T) {
 	state, driver := testDriver(t)
 	source := "# ***nested*** tail\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
-	if state.mode != editMode || state.session.Current().Text() != source || driver.Snapshot().Focused != sourceID {
-		t.Fatalf("nested heading did not fall back: mode=%v source=%q focus=%v", state.mode, state.session.Current().Text(), driver.Snapshot().Focused)
+	if state.mode != renderedMode || state.session.Current().Text() != source || driver.Snapshot().Focused == sourceID || !strings.Contains(state.message, "源码") {
+		t.Fatalf("nested heading did not refuse: mode=%v source=%q focus=%v", state.mode, state.session.Current().Text(), driver.Snapshot().Focused)
 	}
 }
 
@@ -2405,7 +2402,7 @@ func TestRenderedPasteRefusesReadOnlySelection(t *testing.T) {
 	}
 }
 
-func TestRenderedCrossBlockPasteKeepsDocumentNewlines(t *testing.T) {
+func TestRenderedCrossBlockMultilinePasteRefusesWithoutChangingDocument(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "crlf.md")
 	source := []byte("\xef\xbb\xbf# 标题\r\n\r\n正文\r\n\r\n尾段\r\n")
 	if err := os.WriteFile(path, source, 0644); err != nil {
@@ -2425,16 +2422,16 @@ func TestRenderedCrossBlockPasteKeepsDocumentNewlines(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != editMode {
-		t.Fatalf("multiline cross-block paste stayed rendered: mode=%v", state.mode)
+	current := state.session.Current()
+	if state.mode != renderedMode || !state.selection.active || current.Dirty() || current.Editor.CanUndo() || !strings.Contains(state.message, "源码") {
+		t.Fatalf("multiline cross-block paste changed state: mode=%v dirty=%v message=%q", state.mode, current.Dirty(), state.message)
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 's'); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(path)
-	want := []byte("\xef\xbb\xbf# 标题新\r\n行\r\n\r\n尾段\r\n")
-	if err != nil || !bytes.Equal(got, want) {
-		t.Fatalf("CRLF paste = %q, want %q, err=%v", got, want, err)
+	if err != nil || !bytes.Equal(got, source) || current.Text() != string(source[3:]) {
+		t.Fatalf("refused CRLF paste = %q, want %q, err=%v", got, source, err)
 	}
 }
 
@@ -2652,16 +2649,17 @@ func TestRenderedEnterInsidePlainParagraphStaysRendered(t *testing.T) {
 	}
 }
 
-func TestRenderedEnterInsideParagraphFallsBackWhenRightBecomesSyntax(t *testing.T) {
+func TestRenderedEnterInsideParagraphRefusesWhenRightBecomesSyntax(t *testing.T) {
 	state, driver := testDriver(t)
-	state.session.Current().Replace("Body# Heading\n")
+	const source = "Body# Heading\n"
+	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
 	state.rich.input.MoveTo(4, false)
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != editMode || state.session.Current().Text() != "Body\n# Heading\n" {
+	if state.mode != renderedMode || !state.rich.active || state.session.Current().Text() != source || !strings.Contains(state.message, "源码") {
 		t.Fatalf("syntax split mode=%v source=%q", state.mode, state.session.Current().Text())
 	}
 }

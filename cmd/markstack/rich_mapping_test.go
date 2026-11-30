@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -62,34 +61,18 @@ func expectRenderedCollisionSave(context *testing.T, state *model, driver *app.D
 	}
 }
 
-func TestRenderedReadOnlyCollisionCannotWriteAnotherSourceInterval(test *testing.T) {
+func TestRenderedReadOnlyCollisionRefusesWithoutSwitchingView(test *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{740, 1200} {
 			for _, scenario := range renderedSourceCollisionCases {
 				test.Run(fmt.Sprintf("%s/dark-%v/width-%d", scenario.name, dark, width), func(context *testing.T) {
 					state, driver, filename, original := renderedSourceCollisionFixture(context, scenario.source, dark, width)
 					clickID(context, driver, renderedRows.At(0))
-					if state.mode != editMode || driver.Snapshot().Focused != sourceID || state.rich.active {
+					if state.mode != renderedMode || driver.Snapshot().Focused == sourceID || state.rich.active || !strings.Contains(state.message, "源码") {
 						context.Errorf("read-only block activated another source interval: mode=%v rich=%v source-index=%d", state.mode, state.rich.active, state.rich.sourceIndex)
 					}
 					if state.session.Current().Dirty() {
 						context.Error("read-only activation changed dirty state")
-					}
-					if err := driver.Type("X"); err != nil {
-						context.Fatal(err)
-					}
-					wanted := append([]byte{0xef, 0xbb, 0xbf}, append([]byte("X"), original[3:]...)...)
-					expectRenderedCollisionSave(context, state, driver, filename, wanted)
-					if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
-						context.Fatal(err)
-					}
-					expectRenderedCollisionSave(context, state, driver, filename, original)
-					if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'z'); err != nil {
-						context.Fatal(err)
-					}
-					expectRenderedCollisionSave(context, state, driver, filename, wanted)
-					if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
-						context.Fatal(err)
 					}
 					expectRenderedCollisionSave(context, state, driver, filename, original)
 				})
@@ -131,10 +114,8 @@ func TestRenderedEditableCollisionKeepsItsOwnSourceInterval(test *testing.T) {
 	}
 }
 
-func TestRenderedFallbackStartsAtClickedSourceLine(test *testing.T) {
+func TestRenderedReadOnlyClickRetainsExplicitSourcePosition(test *testing.T) {
 	const source = "# \u6807\u9898\n\n> first\n>\n> second\n\nTail\n"
-	const edited = "# \u6807\u9898\n\n> first\n>\nX> second\n\nTail\n"
-	prefix := strings.ReplaceAll("# \u6807\u9898\n\n> first\n>\n", "\n", "\r\n")
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{740, 1200} {
 			test.Run(fmt.Sprintf("dark-%v/width-%d", dark, width), func(context *testing.T) {
@@ -145,23 +126,15 @@ func TestRenderedFallbackStartsAtClickedSourceLine(test *testing.T) {
 				if err := driver.SelectText(end, end); err != nil {
 					context.Fatal(err)
 				}
+				before := state.session.Current().Editor.Selection()
 				clickID(context, driver, renderedModeID)
 				clickID(context, driver, renderedRows.At(2))
-				if state.mode != editMode || driver.Snapshot().Focused != sourceID || state.rich.active {
-					context.Fatal("multi-paragraph quote did not retain its explicit source fallback")
+				if state.mode != renderedMode || driver.Snapshot().Focused == sourceID || state.rich.active || !strings.Contains(state.message, "源码") {
+					context.Fatal("multi-paragraph quote did not keep the rendered view")
 				}
 				selection := state.session.Current().Editor.Selection()
-				wantedOffset := utf8.RuneCountInString(prefix)
-				if selection.Start != wantedOffset || selection.End != wantedOffset {
-					context.Errorf("fallback selection=%v, want clicked line offset %d", selection, wantedOffset)
-				}
-				if err := driver.Type("X"); err != nil {
-					context.Fatal(err)
-				}
-				wanted := append([]byte{0xef, 0xbb, 0xbf}, []byte(strings.ReplaceAll(edited, "\n", "\r\n"))...)
-				expectRenderedCollisionSave(context, state, driver, filename, wanted)
-				if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
-					context.Fatal(err)
+				if selection != before {
+					context.Errorf("read-only click moved hidden Source selection from %+v to %+v", before, selection)
 				}
 				expectRenderedCollisionSave(context, state, driver, filename, original)
 			})

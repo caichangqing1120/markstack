@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
+	"markstack/internal/keybindings"
 	"markstack/internal/workspace"
 )
 
@@ -48,30 +49,26 @@ type commandPalette struct {
 }
 
 func (state *model) paletteCommands() []paletteEntry {
-	primary := "Ctrl+"
-	if primaryModifier() == gfx.ModifierMeta {
-		primary = "⌘"
-	}
 	commands := []paletteEntry{
-		{zh: "新建文档", en: "New Document", shortcut: primary + "N", run: state.newDocumentFromControl},
+		{zh: "新建文档", en: "New Document", shortcut: state.keybindingLabel(keybindings.FileNew), run: state.newDocumentFromControl},
 		{zh: "打开文件夹", en: "Open Folder", run: state.openFolder},
-		{zh: "保存", en: "Save", shortcut: primary + "S", run: func() { state.saveActive(false) }},
+		{zh: "保存", en: "Save", shortcut: state.keybindingLabel(keybindings.FileSave), run: func() { state.saveActive(false) }},
 		{zh: "导出 PDF", en: "Export PDF", run: state.exportActivePDF},
 		{zh: "导出 DOCX", en: "Export DOCX", run: state.exportActiveDOCX},
 		{zh: "导出 HTML", en: "Export HTML", run: state.exportActiveHTML},
-		{zh: "打开设置", en: "Open Settings", shortcut: primary + ",", run: state.openSettings},
+		{zh: "打开设置", en: "Open Settings", shortcut: state.keybindingLabel(keybindings.AppSettings), run: state.openSettings},
 		{zh: "打开图片上传设置", en: "Open Image Upload Settings", run: func() { state.openSettingsSection(settingsImageHost) }},
 		{zh: "关于与更新", en: "Open About & Updates", run: func() { state.openSettingsSection(settingsAbout) }},
 		{zh: "清理孤立图片", en: "Clean Orphan Images", run: func() { state.openMediaManager(); state.mediaManager.orphans = true }},
 		{zh: "切换侧栏", en: "Toggle Sidebar", run: func() { state.sidebar = !state.sidebar }},
 		{zh: "切换大纲", en: "Toggle Outline", run: func() { state.outline = !state.outline }},
 		{zh: "切换明暗模式", en: "Toggle Light/Dark Mode", run: state.toggleTheme},
-		{zh: "切换打字机模式", en: "Toggle Typewriter Mode", shortcut: primary + "Alt+T", run: func() { state.toggleWritingMode(true) }},
-		{zh: "切换专注模式", en: "Toggle Focus Mode", shortcut: primary + "Alt+D", run: func() { state.toggleWritingMode(false) }},
-		{zh: "视图：排版", en: "View: Edit", run: func() { state.switchPaletteView(renderedMode) }},
-		{zh: "视图：源码", en: "View: Source", shortcut: primary + "Alt+1", run: func() { state.switchPaletteView(editMode) }},
-		{zh: "视图：分栏", en: "View: Split", shortcut: primary + "Alt+2", run: func() { state.switchPaletteView(splitMode) }},
-		{zh: "视图：阅读", en: "View: Read", shortcut: primary + "Alt+3", run: func() { state.switchPaletteView(readMode) }},
+		{zh: "切换打字机模式", en: "Toggle Typewriter Mode", shortcut: state.keybindingLabel(keybindings.WritingTypewriter), run: func() { state.toggleWritingMode(true) }},
+		{zh: "切换专注模式", en: "Toggle Focus Mode", shortcut: state.keybindingLabel(keybindings.WritingFocus), run: func() { state.toggleWritingMode(false) }},
+		{zh: "视图：排版", en: "View: Edit", shortcut: state.keybindingLabel(keybindings.ViewRendered), run: func() { state.switchPaletteView(renderedMode) }},
+		{zh: "视图：源码", en: "View: Source", shortcut: state.keybindingLabel(keybindings.ViewSource), run: func() { state.switchPaletteView(editMode) }},
+		{zh: "视图：分栏", en: "View: Split", shortcut: state.keybindingLabel(keybindings.ViewSplit), run: func() { state.switchPaletteView(splitMode) }},
+		{zh: "视图：阅读", en: "View: Read", shortcut: state.keybindingLabel(keybindings.ViewRead), run: func() { state.switchPaletteView(readMode) }},
 	}
 	for _, theme := range []struct{ key, zh, en string }{
 		{"standard", "标准", "Standard"}, {"soft", "柔和", "Soft"}, {"github", "GitHub", "GitHub"},

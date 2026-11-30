@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"unicode/utf8"
+
+	"markstack/internal/keybindings"
 )
 
 const maxPreferencesBytes = 4 << 10
@@ -27,26 +29,27 @@ var (
 )
 
 type Preferences struct {
-	Version             int    `json:"version"`
-	Dark                bool   `json:"dark"`
-	AutoSave            bool   `json:"autoSave"`
-	TypewriterMode      bool   `json:"typewriterMode,omitempty"`
-	FocusMode           bool   `json:"focusMode,omitempty"`
-	HideFormatBar       bool   `json:"hideFormatBar,omitempty"`
-	HideCodeLineNumbers bool   `json:"hideCodeLineNumbers,omitempty"`
-	DisableCodeWrap     bool   `json:"disableCodeWrap,omitempty"`
-	SourceSize          int    `json:"sourceSize"`
-	ReadingSize         int    `json:"readingSize"`
-	LineSpacing         string `json:"lineSpacing,omitempty"`
-	EditorWidth         string `json:"editorWidth,omitempty"`
-	ReadingTheme        string `json:"readingTheme"`
-	Language            string `json:"language"`
-	UITextSize          string `json:"uiTextSize"`
-	ShowTabNumbers      bool   `json:"showTabNumbers"`
-	AutoCheckUpdates    bool   `json:"autoCheckUpdates"`
-	PDFHeader           bool   `json:"pdf_header"`
-	PDFFooter           bool   `json:"pdf_footer"`
-	PDFPreset           string `json:"pdf_preset"`
+	Version             int                   `json:"version"`
+	Dark                bool                  `json:"dark"`
+	AutoSave            bool                  `json:"autoSave"`
+	TypewriterMode      bool                  `json:"typewriterMode,omitempty"`
+	FocusMode           bool                  `json:"focusMode,omitempty"`
+	HideFormatBar       bool                  `json:"hideFormatBar,omitempty"`
+	HideCodeLineNumbers bool                  `json:"hideCodeLineNumbers,omitempty"`
+	DisableCodeWrap     bool                  `json:"disableCodeWrap,omitempty"`
+	SourceSize          int                   `json:"sourceSize"`
+	ReadingSize         int                   `json:"readingSize"`
+	LineSpacing         string                `json:"lineSpacing,omitempty"`
+	EditorWidth         string                `json:"editorWidth,omitempty"`
+	ReadingTheme        string                `json:"readingTheme"`
+	Language            string                `json:"language"`
+	UITextSize          string                `json:"uiTextSize"`
+	ShowTabNumbers      bool                  `json:"showTabNumbers"`
+	AutoCheckUpdates    bool                  `json:"autoCheckUpdates"`
+	PDFHeader           bool                  `json:"pdf_header"`
+	PDFFooter           bool                  `json:"pdf_footer"`
+	PDFPreset           string                `json:"pdf_preset"`
+	Shortcuts           keybindings.Overrides `json:"shortcuts,omitzero"`
 }
 
 func DefaultPreferences() Preferences {
@@ -244,7 +247,8 @@ func validPreferences(state Preferences) bool {
 		(state.EditorWidth == "standard" || state.EditorWidth == "wide" || state.EditorWidth == "full") &&
 		(state.Language == "system" || state.Language == "zh-CN" || state.Language == "en") &&
 		(state.UITextSize == "small" || state.UITextSize == "medium" || state.UITextSize == "large") &&
-		(state.PDFPreset == "standard" || state.PDFPreset == "compact" || state.PDFPreset == "academic")
+		(state.PDFPreset == "standard" || state.PDFPreset == "compact" || state.PDFPreset == "academic") &&
+		state.Shortcuts.Validate() == nil
 }
 
 func privatePreferencesMode(mode os.FileMode) bool {

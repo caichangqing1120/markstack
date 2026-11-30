@@ -12,15 +12,13 @@ import (
 func TestRenderedTableRefusesAmbiguousEscapedSeparatorBesideComment(test *testing.T) {
 	const source = "Lead.\n<!-- opaque -->\n\n| A | B | C |\n| --- | --- | --- |\n| a\\\\| same | same | tail |\n"
 	state, driver, path, original := renderedSourceCollisionFixture(test, source, false, 1200)
+	before := state.session.Current().Editor.Selection()
 	clickID(test, driver, renderedTableCells.At(4))
-	if state.mode != editMode || state.table.active {
-		if err := driver.Type("X"); err != nil {
-			test.Fatal(err)
-		}
-		test.Fatalf("ambiguous table cell was made editable; source became %q", state.session.Current().Text())
+	if state.mode != renderedMode || state.table.active || !strings.Contains(state.message, "源码") {
+		test.Fatalf("ambiguous table cell changed mode or became editable; source=%q message=%q", state.session.Current().Text(), state.message)
 	}
-	if caret := state.session.Current().Editor.Caret(); caret != len("Lead.\r\n<!-- opaque -->\r\n\r\n") {
-		test.Fatalf("unverified cell moved Source caret away from the table start: %d", caret)
+	if got := state.session.Current().Editor.Selection(); got != before {
+		test.Fatalf("unverified cell moved hidden Source selection: before=%+v after=%+v", before, got)
 	}
 	expectRenderedCollisionSave(test, state, driver, path, original)
 }
@@ -29,12 +27,13 @@ func TestRenderedTablePaddedFallbackRejectsUnverifiedNeighbor(test *testing.T) {
 	const prefix = "Lead.\n<!-- opaque -->\n\n"
 	const source = prefix + "| A | B | C | D |\n| --- | --- | --- | --- |\n| a\\\\| first \\\\| second | tail |\n"
 	state, driver, path, original := renderedSourceCollisionFixture(test, source, false, 1200)
+	before := state.session.Current().Editor.Selection()
 	clickID(test, driver, renderedTableCells.At(6))
-	if state.mode != editMode || state.table.active {
-		test.Fatal("ambiguous synthetic cell did not fall back to Source")
+	if state.mode != renderedMode || state.table.active || !strings.Contains(state.message, "源码") {
+		test.Fatal("ambiguous synthetic cell did not request manual Source editing")
 	}
-	if caret := state.session.Current().Editor.Caret(); caret != len(strings.ReplaceAll(prefix, "\n", "\r\n")) {
-		test.Fatalf("synthetic cell used an unverified anchor: caret=%d", caret)
+	if got := state.session.Current().Editor.Selection(); got != before {
+		test.Fatalf("synthetic cell moved hidden Source selection: before=%+v after=%+v", before, got)
 	}
 	expectRenderedCollisionSave(test, state, driver, path, original)
 }
@@ -78,11 +77,10 @@ func TestRenderedTableRetainsPhysicalRowsBeforePaddedLastRow(test *testing.T) {
 	expectRenderedCollisionSave(test, state, driver, path, want)
 	for _, hit := range []int{4, 5} {
 		clickID(test, driver, renderedTableCells.At(hit))
-		if state.mode != editMode || state.table.active {
-			test.Fatalf("synthetic cell %d must fall back to Source", hit)
+		if state.mode != renderedMode || state.table.active || !strings.Contains(state.message, "源码") {
+			test.Fatalf("synthetic cell %d must request manual Source editing", hit)
 		}
 		expectRenderedCollisionSave(test, state, driver, path, want)
-		clickID(test, driver, renderedModeID)
 	}
 }
 
@@ -91,11 +89,10 @@ func TestRenderedTableRetainsPhysicalRowsAfterPaddedHeader(test *testing.T) {
 	state, driver, path, original := renderedSourceCollisionFixture(test, source, false, 1200)
 	for _, hit := range []int{0, 1} {
 		clickID(test, driver, renderedTableCells.At(hit))
-		if state.mode != editMode || state.table.active {
-			test.Fatalf("synthetic header cell %d must fall back to Source", hit)
+		if state.mode != renderedMode || state.table.active || !strings.Contains(state.message, "源码") {
+			test.Fatalf("synthetic header cell %d must request manual Source editing", hit)
 		}
 		expectRenderedCollisionSave(test, state, driver, path, original)
-		clickID(test, driver, renderedModeID)
 	}
 	clickID(test, driver, renderedTableCells.At(3))
 	if state.mode != renderedMode || !state.table.active || state.table.row != 1 || state.table.column != 1 {

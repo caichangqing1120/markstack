@@ -363,7 +363,7 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 				canvas.HitWithOptions(htmlInputID, segment.bounds, "编辑 HTML 文本", gfx.HitOptions{
 					Role: gfx.RoleTextField, Value: state.html.input.String(), TextBounds: segment.bounds,
 					TextSize: style.Size, TextWeight: style.Weight, TextColor: ui.Color{},
-					HideNativeOverlays: true, NavigationKeys: true, Placement: &state.html,
+					Multiline: true, HideNativeOverlays: true, NavigationKeys: true, Placement: &state.html,
 				})
 			}
 			if composingConfirmation {
@@ -505,6 +505,23 @@ func (state *model) activateHTMLLeafAt(blockIndex, leafIndex int) gfx.EventResul
 func (state *model) onHTMLTextEvent(event app.TextEvent) (app.TextState, error) {
 	view := &state.html
 	current := state.session.Current()
+	if view.active && view.input != nil && event.Kind == app.TextPaste && strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") {
+		state.message = state.local("多行内容无法安全粘贴到此 HTML 文本；原文未改，请手动切换源码模式", "Cannot safely paste multiple lines into this HTML text; source unchanged. Edit in source mode.")
+		state.invalidator.Invalidate()
+		result := view.nativeTextState()
+		result.Redraw = true
+		return result, nil
+	}
+	if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+		result := state.insertHTMLParagraph()
+		if result.Handled {
+			state.focusRequest = result.Focus
+			state.invalidator.Invalidate()
+		}
+		next := view.nativeTextState()
+		next.Redraw = result.Repaint
+		return next, nil
+	}
 	if event.Kind == app.TextPasteNoText {
 		return state.pasteHTMLClipboardImage()
 	}

@@ -126,7 +126,7 @@ func TestRenderedDocumentShortcutKeepsPendingSourceComposition(test *testing.T) 
 	}
 }
 
-func TestRenderedDocumentShortcutKeepsSourceFallbackSelection(test *testing.T) {
+func TestRenderedDocumentShortcutKeepsHiddenSourceSelectionInRenderedMode(test *testing.T) {
 	state, driver, filename, original := renderedSourceCollisionFixture(test, "# Title\n\nTail keep\n", false, 1200)
 	clickID(test, driver, editModeID)
 	clickID(test, driver, sourceID)
@@ -142,8 +142,8 @@ func TestRenderedDocumentShortcutKeepsSourceFallbackSelection(test *testing.T) {
 	if handled, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || !handled {
 		test.Fatal("unsupported inactive history was not handled")
 	}
-	if state.mode != editMode || state.rich.input != nil || current.Text() != string(original[3:]) || current.Editor.Selection() != (text.Range{Start: 0, End: 1}) || current.Editor.Caret() != 1 || driver.Snapshot().Focused != sourceID {
-		test.Fatal("Source fallback lost the actual hidden-syntax selection or consumed another unit")
+	if state.mode != renderedMode || state.rich.input != nil || current.Text() != string(original[3:]) || current.Editor.Selection() != (text.Range{Start: 0, End: 1}) || current.Editor.Caret() != 1 || driver.Snapshot().Focused != renderedModeID {
+		test.Fatal("unsupported history left rendered mode or lost the hidden-syntax selection")
 	}
 	expectRenderedCollisionSave(test, state, driver, filename, original)
 }
@@ -195,8 +195,8 @@ func TestRenderedDocumentShortcutRejectsStaleInactiveAnnotations(test *testing.T
 			wanted := original
 			if kind == "structure" {
 				wanted = bytes.Replace(original, []byte("Target"), []byte("TargetP"), 1)
-				if state.mode != editMode || driver.Snapshot().Focused != sourceID || !current.Editor.CanUndo() || current.Editor.CanRedo() {
-					context.Fatal("stale structure annotation did not preserve the true Source Redo and explicit fallback")
+				if state.mode != renderedMode || driver.Snapshot().Focused != renderedModeID || !current.Editor.CanUndo() || current.Editor.CanRedo() {
+					context.Fatal("stale structure annotation left rendered mode or lost the true Source Redo")
 				}
 			} else if state.mode != renderedMode || state.rich.input != nil || current.Editor.CanUndo() || !current.Editor.CanRedo() || current.Editor.Selection() != selection || current.Editor.Caret() != caret || state.message == "" {
 				context.Fatal("rejected stale cross annotation consumed history, moved Source selection or created an input")

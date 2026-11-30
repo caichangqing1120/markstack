@@ -28,7 +28,7 @@ func markdownAppearanceFor(dark bool, palette colors) markdownAppearance {
 		appearance.palette.muted = ui.RGB(157, 162, 166)
 		appearance.palette.border = ui.RGB(71, 77, 84)
 		appearance.palette.sidebar = appearance.palette.background
-		appearance.link = ui.RGB(224, 224, 224)
+		appearance.link = palette.accent
 		appearance.headingRule = ui.Color{}
 		appearance.codeFill, appearance.codeBorder = ui.RGB(51, 51, 51), ui.RGB(51, 51, 51)
 		appearance.inlineCodeBackground = ui.Color{Alpha: 0.05}

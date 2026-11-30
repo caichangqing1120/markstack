@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/base"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
@@ -18,72 +20,82 @@ import (
 )
 
 type renderedEditor struct {
-	active              bool
-	virtual             bool
-	virtualLiteral      bool
-	virtualStart        int
-	virtualEnd          int
-	virtualSuffix       string
-	virtualInsert       string
-	virtualDepth        int
-	emptyTarget         *renderedEmptyTarget
-	virtualBeforeSelect text.Range
-	virtualEdit         bool
-	index               int
-	sourceIndex         int
-	documentID          int
-	source              string
-	block               markdownedit.Block
-	input               *text.Editor
-	textInput           app.TextInput
-	rect                ui.Rect
-	clickX              float32
-	clickY              float32
-	placeCaret          bool
-	dragAnchor          int
-	dragAnchorX         float32
-	dragAnchorY         float32
-	placeDragAnchor     bool
-	appliedEdits        int
-	undoneEdits         int
-	sourceHistoryOffset int
-	wrapped             bool
-	mixed               bool
-	inlineSpans         []markdown.Span
-	wrapRows            []gfx.TextRow
-	wrapCanvas          *gfx.Canvas
-	wrapX               float32
-	wrapY               float32
-	wrapSize            float32
-	wrapWeight          float32
-	wrapLineHeight      float32
-	wrapWidth           float32
-	wrapGoalX           float32
-	wrapGoalCaret       int
-	wrapGoalActive      bool
-	caretByte           int
-	caretUpstream       bool
-	caretFromPointer    bool
-	preview             *previewView
-	pendingCross        bool
-	crossStart          int
-	crossEnd            int
-	crossSelection      text.Range
-	crossInputChange    bool
-	compositionStart    text.Range
-	compositionEdit     bool
+	active                bool
+	virtual               bool
+	virtualLiteral        bool
+	virtualStart          int
+	virtualEnd            int
+	virtualSuffix         string
+	virtualInsert         string
+	virtualDepth          int
+	emptyTarget           *renderedEmptyTarget
+	virtualBeforeSelect   text.Range
+	virtualEdit           bool
+	index                 int
+	sourceIndex           int
+	documentID            int
+	source                string
+	block                 markdownedit.Block
+	input                 *text.Editor
+	textInput             app.TextInput
+	rect                  ui.Rect
+	clickX                float32
+	clickY                float32
+	placeCaret            bool
+	dragAnchor            int
+	dragAnchorX           float32
+	dragAnchorY           float32
+	placeDragAnchor       bool
+	appliedEdits          int
+	undoneEdits           int
+	sourceHistoryOffset   int
+	wrapped               bool
+	mixed                 bool
+	inlineSpans           []markdown.Span
+	wrapRows              []gfx.TextRow
+	wrapCanvas            *gfx.Canvas
+	wrapX                 float32
+	wrapY                 float32
+	wrapSize              float32
+	wrapWeight            float32
+	wrapLineHeight        float32
+	wrapWidth             float32
+	wrapGoalX             float32
+	wrapGoalCaret         int
+	wrapGoalActive        bool
+	selectionPaintX       float32
+	selectionPaintY       float32
+	selectionPainted      bool
+	caretByte             int
+	caretUpstream         bool
+	caretFromPointer      bool
+	linkOutside           bool
+	linkContinuePending   bool
+	linkContinueCaret     int
+	linkContinueSourceEnd int
+	preview               *previewView
+	pendingCross          bool
+	crossStart            int
+	crossEnd              int
+	crossSelection        text.Range
+	crossInputChange      bool
+	compositionStart      text.Range
+	compositionEdit       bool
 	renderedHistory
 }
 
 type renderedCrossEdit struct {
-	beforeSourceHash, afterSourceHash   [32]byte
-	beforeVisibleHash, afterVisibleHash [32]byte
-	beforeSelect, afterSelect           text.Range
-	beforeVirtual, afterVirtual         *renderedVirtualState
-	inputChanged                        bool
-	virtualText                         bool
-	index                               int
-	position                            int
+	beforeSourceHash, afterSourceHash       [32]byte
+	beforeVisibleHash, afterVisibleHash     [32]byte
+	beforeSelect, afterSelect               text.Range
+	beforeLinkOutside, afterLinkOutside     bool
+	afterLinkContinuation                   bool
+	beforeLinkSourceEnd, afterLinkSourceEnd int
+	beforeVirtual, afterVirtual             *renderedVirtualState
+	inputChanged                            bool
+	virtualText                             bool
+	index                                   int
+	position                                int
 	// group is the number of virtual-text edits one native Undo or Redo
 	// moved together. The text editor coalesces typing into one unit, so
 	// replaying the rendered history must restore that same unit as one step.
@@ -96,11 +108,126 @@ type renderedCrossEdit struct {
 }
 
 func (rich *renderedEditor) OffsetAt(point ui.Point) (int, bool) {
+	rich.linkContinuePending = false
+	rich.linkContinueSourceEnd = 0
 	offset, ok := rich.offsetAt(point)
 	if ok {
+		visibleEnd := len(strings.TrimRight(rich.block.Visible, " "))
+		if rich.mixed && visibleEnd < len(rich.block.Visible) && offset == visibleEnd {
+			offset = len(rich.block.Visible)
+		}
+		if _, composing := rich.input.Composition(); !composing {
+			primaryPoint := rich.placeCaret && point.X == rich.clickX && point.Y == rich.clickY ||
+				point.X == rich.dragAnchorX && point.Y == rich.dragAnchorY && (rich.dragAnchorX != 0 || rich.dragAnchorY != 0)
+			rich.linkOutside = primaryPoint && rich.outsideStandaloneLink(point, offset)
+		}
 		rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, rich.upstreamAt(point, offset), true
 	}
 	return offset, ok
+}
+
+func (rich *renderedEditor) outsideStandaloneLink(point ui.Point, offset int) bool {
+	if !rich.block.StandaloneLink() || rich.input == nil || rich.wrapCanvas == nil || len(rich.inlineSpans) != 1 ||
+		rich.input.String() != rich.block.Visible || offset != len(rich.block.Visible) {
+		return false
+	}
+	selection := rich.input.Selection()
+	if selection.Start != selection.End {
+		return false
+	}
+	caret, ok := rich.caretBoundsAt(offset, false)
+	textEnd := rich.wrapX + rich.wrapCanvas.TextWidthStyle(rich.inlineSpans[0].Text, renderedSpanStyle(rich.inlineSpans[0], rich.wrapSize))
+	return ok && point.Y >= caret.Y && point.Y < caret.Y+caret.Height &&
+		point.X > max(caret.X, textEnd)+2 && point.X <= caret.X+rich.wrapSize*2
+}
+
+func (rich *renderedEditor) replaceVisible(value string) ([]byte, error) {
+	if rich.linkOutside {
+		if rich.linkContinueSourceEnd > 0 {
+			return markdownedit.ReplaceAfterLinkAt([]byte(rich.source), rich.block, value,
+				byteOffsetOfRune(rich.block.Visible, rich.linkContinueCaret), rich.linkContinueSourceEnd)
+		}
+		return markdownedit.ReplaceAfterStandaloneLink([]byte(rich.source), rich.block, value)
+	}
+	return markdownedit.Replace([]byte(rich.source), rich.block, value)
+}
+
+func (rich *renderedEditor) SelectionContains(point gfx.Point, startByte, endByte int) bool {
+	if rich.input == nil || rich.wrapCanvas == nil || startByte < 0 || endByte > len(rich.input.String()) || startByte >= endByte {
+		return false
+	}
+	if rich.mixed {
+		return rich.mixedSelectionContains(point, startByte, endByte)
+	}
+	value := rich.input.String()
+	for rowIndex, row := range rich.wrapRows {
+		if row.Start < 0 || row.End > len(value) || row.Start > row.End {
+			return false
+		}
+		if endByte <= row.Start || startByte >= row.End {
+			continue
+		}
+		for _, span := range rich.wrapCanvas.TextSelection(nil, value[row.Start:row.End], rich.wrapSize, rich.wrapWeight,
+			max(startByte, row.Start)-row.Start, min(endByte, row.End)-row.Start) {
+			bounds := gfx.Rect{
+				X: rich.wrapX + span.X, Y: rich.wrapY + float32(rowIndex)*rich.wrapLineHeight,
+				Width: span.Width, Height: min(rich.wrapLineHeight, rich.wrapSize*1.4),
+			}
+			if contains(bounds, point) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (rich *renderedEditor) mixedSelectionContains(point gfx.Point, startByte, endByte int) bool {
+	if rich.preview == nil || rich.index < 0 || rich.index >= len(rich.preview.blocks) {
+		return false
+	}
+	block := &rich.preview.blocks[rich.index]
+	if block.technicalEditable {
+		for _, run := range block.technical {
+			if run.scene.Width > 0 {
+				continue
+			}
+			from := max(0, startByte-run.start)
+			to := min(len(run.text), endByte-run.start)
+			if from >= to {
+				continue
+			}
+			for _, span := range rich.wrapCanvas.TextSelectionStyle(nil, run.text, run.style, from, to) {
+				bounds := gfx.Rect{
+					X:     block.technicalOrigin.X + run.bounds.X + span.X,
+					Y:     block.technicalOrigin.Y + run.rowTop,
+					Width: span.Width, Height: run.rowHeight,
+				}
+				if contains(bounds, point) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if !rich.selectionPainted || block.view.TextLen() != len(rich.input.String()) {
+		return false
+	}
+	color := gfx.Color{Red: 0.31, Green: 0.67, Blue: 0.19, Alpha: 1}
+	canvas := &rich.preview.markedCanvas
+	canvas.Reset()
+	rich.preview.markedMeasure.canvas = rich.wrapCanvas
+	canvas.SetTextEngine(&rich.preview.markedMeasure)
+	block.view.Paint(canvas, components.MarkdownPaint{
+		X: rich.selectionPaintX, Y: rich.selectionPaintY,
+		Look:      components.MarkdownLook{Selection: color},
+		Selection: base.TextRange{Anchor: startByte, Focus: endByte},
+	})
+	for _, rectangle := range canvas.Rectangles() {
+		if rectangle.Color == color && contains(rectangle.Bounds, point) {
+			return true
+		}
+	}
+	return false
 }
 
 func (rich *renderedEditor) offsetAt(point ui.Point) (int, bool) {
@@ -298,6 +425,7 @@ func (rich *renderedEditor) moveVisualEdge(event gfx.KeyEvent) bool {
 	}
 	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), event.Modifiers&gfx.ModifierShift != 0)
 	rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, upstream, false
+	rich.linkOutside = false
 	rich.wrapGoalActive = false
 	return true
 }
@@ -334,6 +462,7 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 		}
 		rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
 		rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, upstream, false
+		rich.linkOutside = false
 		rich.wrapGoalX, rich.wrapGoalCaret, rich.wrapGoalActive = goal, offset, true
 		return true
 	}
@@ -362,6 +491,7 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
 	upstream := target+1 < len(rich.wrapRows) && rich.wrapRows[target+1].Start == offset && offset == next.End
 	rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, upstream, false
+	rich.linkOutside = false
 	rich.wrapGoalX, rich.wrapGoalCaret, rich.wrapGoalActive = goal, offset, true
 	return true
 }
@@ -439,15 +569,14 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 	if mapping[index] < 0 {
 		if kind := state.parsed.Blocks[index].Kind; kind == markdown.Rule {
 			state.deactivateRenderedView(current)
+			state.rich.emptyTarget = nil
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
-		if start := state.parsed.Blocks[index].Start; start >= 0 && start <= len(current.Text()) {
-			current.Editor.MoveTo(utf8.RuneCountInString(current.Text()[:start]), false)
-		}
 		state.deactivateRenderedView(current)
-		state.mode = editMode
-		state.message = "此块请在 Markdown 源码模式编辑"
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+		state.rich.emptyTarget = nil
+		state.message = "此块无法在排版模式编辑，请手动切换源码模式"
+		state.focusRequest = renderedModeID
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 	}
 	block := blocks[mapping[index]]
 	history, position := state.renderedHistorySnapshot(current)
@@ -529,7 +658,8 @@ func (state *model) projectRenderedComposition() {
 		return
 	}
 	marked, composing := rich.input.Composition()
-	if !composing || renderedPlain(&state.parsed, rich.index) != rich.block.Visible {
+	plain := renderedPlain(&state.parsed, rich.index)
+	if !composing || plain != rich.block.Visible && plain != strings.TrimRight(rich.block.Visible, " ") {
 		return
 	}
 	value := rich.input.String()
@@ -554,11 +684,21 @@ func (state *model) projectRenderedComposition() {
 		}
 		offset += len(span.Text)
 	}
+	if from >= len(plain) && len(plain) < len(original) {
+		state.projectCrossStyleComposition(from, to, value[start:end])
+	}
 }
 
 func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 	rich := &state.rich
-	next, err := markdownedit.ReplaceSelection([]byte(rich.source), rich.block, from, to, marked)
+	var next []byte
+	var err error
+	plain := renderedPlain(&state.parsed, rich.index)
+	if from >= len(plain) && len(plain) < len(rich.block.Visible) && strings.TrimRight(rich.block.Visible, " ") == plain {
+		next, err = markdownedit.Replace([]byte(rich.source), rich.block, rich.input.String())
+	} else {
+		next, err = markdownedit.ReplaceSelection([]byte(rich.source), rich.block, from, to, marked)
+	}
 	if err != nil {
 		return
 	}
@@ -686,16 +826,17 @@ func (state *model) collapseRenderedSelection() gfx.EventResult {
 	if selection.anchorIndex < 0 || selection.anchorIndex >= len(state.parsed.Blocks) {
 		return gfx.EventResult{Handled: true}
 	}
-	visible := renderedPlain(&state.parsed, selection.anchorIndex)
-	if selection.anchorOffset < 0 || selection.anchorOffset > len(visible) || !utf8.ValidString(visible[:selection.anchorOffset]) {
-		return gfx.EventResult{Handled: true}
-	}
 	result := state.activateRendered(selection.anchorIndex)
 	if state.rich.active {
-		state.rich.input.MoveTo(utf8.RuneCountInString(visible[:selection.anchorOffset]), false)
+		visible := state.rich.input.String()
+		if selection.anchorOffset >= 0 && selection.anchorOffset <= len(visible) && utf8.ValidString(visible[:selection.anchorOffset]) {
+			state.rich.input.MoveTo(utf8.RuneCountInString(visible[:selection.anchorOffset]), false)
+		}
 		state.rich.renderedHistory = selection.history
 		state.rich.sourceHistoryOffset = selection.historyPosition
 		state.rich.trimHistory(current)
+	} else {
+		state.selection = renderedSelection{}
 	}
 	return result
 }
@@ -727,13 +868,32 @@ func renderedPlain(document *markdown.Document, index int) string {
 	return visible.String()
 }
 
+func renderedVisibleOffset(document *markdown.Document, index, offset int) bool {
+	if index < 0 || index >= len(document.Blocks) || offset < 0 {
+		return false
+	}
+	visible := renderedPlain(document, index)
+	return offset <= len(visible) && utf8.ValidString(visible[:offset])
+}
+
 func (selection *renderedSelection) setVirtualExtent(index int, document *markdown.Document) {
 	selection.first, selection.last, selection.extentIndex = min(index, selection.anchorIndex), max(index, selection.anchorIndex-1), index
 	selection.firstOffset, selection.lastOffset = 0, len(renderedPlain(document, selection.last))
 }
 
 func (selection *renderedSelection) refresh(document *markdown.Document, blocks []markdownedit.Block, mapping []int) {
-	selection.start, selection.end, selection.prefix, selection.suffix, selection.editable = renderedSelectionSourceRange([]byte(selection.source), blocks, mapping, selection.first, selection.last, selection.firstOffset, selection.lastOffset)
+	if selection.first < 0 || selection.last < selection.first || selection.last >= len(document.Blocks) {
+		selection.start, selection.end, selection.prefix, selection.suffix, selection.visible, selection.editable = 0, 0, "", "", "", false
+		return
+	}
+	hiddenEdge := !renderedVisibleOffset(document, selection.first, selection.firstOffset) ||
+		!renderedVisibleOffset(document, selection.last, selection.lastOffset) ||
+		selection.anchorVirtual == nil && !renderedVisibleOffset(document, selection.anchorIndex, selection.anchorOffset)
+	if hiddenEdge {
+		selection.start, selection.end, selection.prefix, selection.suffix, selection.editable = 0, 0, "", "", false
+	} else {
+		selection.start, selection.end, selection.prefix, selection.suffix, selection.editable = renderedSelectionSourceRange([]byte(selection.source), blocks, mapping, selection.first, selection.last, selection.firstOffset, selection.lastOffset)
+	}
 	if anchor := selection.anchorVirtual; anchor != nil && selection.editable {
 		if selection.extentIndex >= selection.anchorIndex {
 			if anchor.start < 0 || anchor.start > selection.start || strings.Trim(selection.source[anchor.start:selection.start], " \t\r\n") != "" {
@@ -763,6 +923,10 @@ func (selection *renderedSelection) refresh(document *markdown.Document, blocks 
 		if row == selection.last {
 			end = selection.lastOffset
 		}
+		start, end = min(max(start, 0), len(value)), min(max(end, 0), len(value))
+		if end < start {
+			end = start
+		}
 		visible.WriteString(value[start:end])
 	}
 	if selection.anchorVirtual != nil && selection.extentIndex < selection.anchorIndex {
@@ -774,12 +938,19 @@ func (selection *renderedSelection) refresh(document *markdown.Document, blocks 
 func (state *model) finishRenderedSelection(selection renderedSelection, inserted string) gfx.EventResult {
 	state.selection = renderedSelection{}
 	current := state.session.Current()
+	if current == nil || !renderedVisibleOffset(&state.parsed, selection.first, selection.firstOffset) ||
+		!renderedVisibleOffset(&state.parsed, selection.last, selection.lastOffset) ||
+		selection.anchorVirtual == nil && !renderedVisibleOffset(&state.parsed, selection.anchorIndex, selection.anchorOffset) {
+		state.message = "选区无法安全定位；请核对文档并手动切源码模式处理"
+		state.focusRequest = renderedModeID
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
+	}
 	if !strings.ContainsAny(inserted, "\r\n") {
-		anchor := ""
+		beforeCaret := 0
 		if selection.anchorVirtual == nil {
-			anchor = renderedPlain(&state.parsed, selection.anchorIndex)
+			anchor := renderedPlain(&state.parsed, selection.anchorIndex)
+			beforeCaret = utf8.RuneCountInString(anchor[:selection.anchorOffset])
 		}
-		beforeCaret := utf8.RuneCountInString(anchor[:selection.anchorOffset])
 		first := renderedPlain(&state.parsed, selection.first)
 		visiblePrefix := first[:selection.firstOffset] + inserted
 		position := selection.start + len(selection.prefix) + len(inserted)
@@ -829,8 +1000,8 @@ func (state *model) finishRenderedSelection(selection renderedSelection, inserte
 			}
 		}
 	}
-	state.mode = editMode
-	return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+	state.specialHistorySourceFallback()
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 }
 
 func renderedTasks(document *markdown.Document, blocks []markdownedit.Block, visit func(int, markdownedit.Block)) {
@@ -896,7 +1067,8 @@ func renderedSelectionSourceRange(source []byte, blocks []markdownedit.Block, ma
 
 func renderedMatches(document *markdown.Document, index int, block markdownedit.Block) bool {
 	rendered := &document.Blocks[index]
-	if block.Start < rendered.Start || block.End > rendered.End {
+	plain := strings.TrimRight(block.Visible, " ")
+	if block.Start < rendered.Start || block.End > rendered.End && block.End-len(block.Visible)+len(plain) > rendered.End {
 		return false
 	}
 	switch block.Kind {
@@ -923,7 +1095,7 @@ func renderedMatches(document *markdown.Document, index int, block markdownedit.
 	for _, span := range document.Spans(rendered) {
 		visible.WriteString(span.Text)
 	}
-	return visible.String() == block.Visible
+	return visible.String() == block.Visible || visible.String() == plain
 }
 
 func (state *model) syncRendered(current *session.Document) {
@@ -946,15 +1118,7 @@ func (state *model) syncRendered(current *session.Document) {
 	if rich.virtual {
 		next, err := virtualBlockSource(rich, replacement)
 		if err != nil {
-			if err := current.EditRange(rich.virtualStart, rich.virtualEnd, replacement+rich.virtualSuffix); err != nil {
-				state.message = err.Error()
-				state.rich = renderedEditor{}
-				return
-			}
-			state.rich = renderedEditor{}
-			state.parseEditableMarkdown(current.Text())
-			state.preview.layoutKey = previewLayoutKey{}
-			state.invalidator.Invalidate()
+			state.refuseRenderedInput(rich.block.Visible, replacement)
 			return
 		}
 		before := rich.source
@@ -991,7 +1155,9 @@ func (state *model) syncRendered(current *session.Document) {
 	previous := rich.block
 	var next []byte
 	var err error
-	if rich.pendingCross {
+	if rich.linkOutside {
+		next, err = rich.replaceVisible(replacement)
+	} else if rich.pendingCross {
 		end := len(replacement) - (len(previous.Visible) - rich.crossEnd)
 		if end < rich.crossStart || !strings.HasPrefix(replacement, previous.Visible[:rich.crossStart]) || !strings.HasSuffix(replacement, previous.Visible[rich.crossEnd:]) {
 			err = markdownedit.ErrReadOnlyBlock
@@ -1003,29 +1169,13 @@ func (state *model) syncRendered(current *session.Document) {
 	}
 	if err != nil {
 		rich.pendingCross = false
+		rich.linkOutside = false
+		rich.linkContinueSourceEnd = 0
 		if previous.IsCard() {
 			state.message = state.local("无效卡片草稿，尚未保存（Esc 放弃）", "Invalid card draft, not saved (Esc to discard)")
 			return
 		}
-		next, err = markdownedit.PatchRaw([]byte(rich.source), previous, replacement)
-		if err != nil {
-			caret := min(rich.input.Caret(), utf8.RuneCountInString(previous.Visible))
-			rich.input = text.NewEditor(previous.Visible)
-			rich.input.MoveTo(caret, false)
-			rich.appliedEdits, rich.undoneEdits = 0, 0
-			state.message = "跨格式边界无法安全编辑；原文未改，请切源码模式处理"
-			state.invalidator.Invalidate()
-			return
-		}
-		if err := applyRenderedSource(current, rich.source, previous, string(next)); err != nil {
-			state.message = err.Error()
-			state.rich = renderedEditor{}
-			return
-		}
-		state.rich = renderedEditor{}
-		state.mode = editMode
-		state.message = "已切到 Markdown 源码模式继续编辑"
-		state.focusRequest = sourceID
+		state.refuseRenderedInput(previous.Visible, replacement)
 		return
 	}
 	beforeSource := rich.source
@@ -1036,7 +1186,17 @@ func (state *model) syncRendered(current *session.Document) {
 	if beforeSource != current.Text() {
 		rich.structureRedo = nil
 	}
+	if rich.linkOutside {
+		caret := utf8.RuneCountInString(previous.Visible)
+		if rich.linkContinueSourceEnd > 0 {
+			caret = rich.linkContinueCaret
+		}
+		rich.pendingCross, rich.crossInputChange = true, true
+		rich.crossSelection = text.Range{Start: caret, End: caret}
+	}
 	rich.rememberCrossHistory(beforeSource, current.Text(), previous.Visible, replacement, false)
+	rich.linkOutside = false
+	rich.linkContinueSourceEnd = 0
 	rich.crossRedo = rich.crossRedo[:0]
 	rich.appliedEdits++
 	rich.undoneEdits = 0
@@ -1049,6 +1209,41 @@ func (state *model) syncRendered(current *session.Document) {
 	}
 	rich.block = blocks[rich.sourceIndex]
 	state.message = ""
+}
+
+func (state *model) refuseRenderedInput(previous, replacement string) {
+	rich := &state.rich
+	oldRunes, newRunes := []rune(previous), []rune(replacement)
+	start := 0
+	for start < len(oldRunes) && start < len(newRunes) && oldRunes[start] == newRunes[start] {
+		start++
+	}
+	oldEnd, newEnd := len(oldRunes), len(newRunes)
+	for oldEnd > start && newEnd > start && oldRunes[oldEnd-1] == newRunes[newEnd-1] {
+		oldEnd--
+		newEnd--
+	}
+	caret := rich.input.Caret()
+	if caret >= newEnd {
+		caret += oldEnd - newEnd
+	} else if caret > start {
+		caret = start
+	}
+	rich.input = text.NewEditor(previous)
+	rich.input.MoveTo(caret, false)
+	rich.appliedEdits, rich.undoneEdits = 0, 0
+	rich.pendingCross = false
+	state.message = "此处无法安全排版编辑；原文未改，请手动切源码模式处理"
+	if start == 0 && oldEnd == 0 && newEnd > 0 && strings.TrimSpace(string(newRunes[:newEnd])) == "" {
+		switch {
+		case rich.block.Kind == markdownedit.Heading:
+			state.message = state.local("标题开头的空格是 Markdown 结构空白，排版模式无法显示；原文未改，请切源码模式修改", "Leading heading spaces are Markdown structural whitespace and cannot be shown here. Source unchanged; edit in Source mode.")
+		case rich.block.Kind == markdownedit.ListItem && rich.block.Task:
+			state.message = state.local("任务开头的空格是 Markdown 结构空白，排版模式无法显示；原文未改，请切源码模式修改", "Leading task spaces are Markdown structural whitespace and cannot be shown here. Source unchanged; edit in Source mode.")
+		}
+	}
+	state.focusRequest = richInputID
+	state.invalidator.Invalidate()
 }
 
 func applyRenderedSource(current *session.Document, before string, block markdownedit.Block, after string) error {
@@ -1084,6 +1279,19 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 	if rich.input == nil {
 		return app.TextState{}, nil
 	}
+	if result, handled := state.pasteRenderedStandaloneMarkdown(event); handled {
+		return result, nil
+	}
+	if event.Kind == app.TextPaste && strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") {
+		state.message = state.local("多行内容无法安全粘贴到此排版块；原文未改，请手动切换源码模式", "Cannot safely paste multiple lines into this rendered block; source unchanged. Edit in source mode.")
+		state.invalidator.Invalidate()
+		result := app.TextStateOf(rich.input)
+		result.Redraw = true
+		return result, nil
+	}
+	if result, handled := state.pasteRenderedInlineMarkdown(event); handled {
+		return result, nil
+	}
 	if _, composing := rich.input.Composition(); !composing && state.slashTextEvent(event) {
 		state.invalidator.Invalidate()
 		return state.m2TextResult(), nil
@@ -1100,7 +1308,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			if rich.virtual {
 				_, err = virtualBlockSource(rich, rich.input.String())
 			} else {
-				_, err = markdownedit.Replace([]byte(rich.source), rich.block, rich.input.String())
+				_, err = rich.replaceVisible(rich.input.String())
 			}
 			if err == nil {
 				state.syncRendered(current)
@@ -1134,7 +1342,49 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		state.invalidator.Invalidate()
 		return app.TextStateOf(rich.input), nil
 	}
+	if rich.linkContinuePending {
+		selection := rich.input.Selection()
+		if event.Kind == app.TextSetSelection && (event.Selection.Start != selection.Start || event.Selection.End != selection.End) {
+			rich.linkContinuePending = false
+			rich.linkContinueSourceEnd = 0
+		} else if (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextSetMarked && event.Text != "") && !event.HasReplacement {
+			if current := state.session.Current(); current != nil && max(selection.Start, selection.End) == rich.linkContinueCaret && rich.source == current.Text() {
+				rich.input.MoveTo(rich.linkContinueCaret, false)
+				rich.linkOutside = rich.linkContinueSourceEnd > 0 || rich.block.StandaloneLink() && rich.linkContinueCaret == rich.input.RuneCount()
+			}
+			rich.linkContinuePending = false
+		}
+	}
 	value := rich.input.String()
+	if rich.linkOutside {
+		boundary := utf8.RuneCountInString(rich.block.Visible)
+		if rich.linkContinueSourceEnd > 0 {
+			boundary = rich.linkContinueCaret
+		}
+		switch event.Kind {
+		case app.TextSetSelection:
+			if _, composing := rich.input.Composition(); !composing &&
+				(!rich.caretFromPointer || event.Selection.Start != boundary || event.Selection.End != boundary) {
+				rich.linkOutside = false
+				rich.linkContinueSourceEnd = 0
+			}
+		case app.TextInsert, app.TextPaste:
+			if _, composing := rich.input.Composition(); !composing {
+				selection := rich.input.Selection()
+				start, end := selection.Start, selection.End
+				if event.HasReplacement {
+					start, end = event.Replacement.Start, event.Replacement.End
+				}
+				if start != boundary || end != boundary {
+					rich.linkOutside = false
+					rich.linkContinueSourceEnd = 0
+				}
+			}
+		case app.TextCommandEvent:
+			rich.linkOutside = false
+			rich.linkContinueSourceEnd = 0
+		}
+	}
 	if event.Kind != app.TextSetSelection || !rich.caretFromPointer || rich.caretByte < 0 || rich.caretByte > len(value) ||
 		event.Selection.End != utf8.RuneCountInString(value[:rich.caretByte]) {
 		rich.caretUpstream = false
@@ -1163,11 +1413,11 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			state.invalidator.Invalidate()
 			return result, nil
 		}
-		state.rich = renderedEditor{}
-		state.mode = editMode
-		state.focusRequest = sourceID
+		state.deactivateRenderedView(current)
+		state.parseEditableMarkdown(current.Text())
+		state.focusRequest = renderedModeID
 		state.invalidator.Invalidate()
-		return result, nil
+		return app.TextState{Redraw: true}, nil
 	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteBackward {
 		if result := state.removeVirtualParagraph(); result.Handled {
@@ -1248,7 +1498,13 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		}
 		value := rich.input.String()
 		startByte, endByte := byteOffsetOfRune(value, start), byteOffsetOfRune(value, end)
-		if !markdownedit.EditableRange(rich.block, startByte, endByte) {
+		crossEdit := !markdownedit.EditableRange(rich.block, startByte, endByte)
+		if !crossEdit && startByte < endByte && event.Text == "" &&
+			(event.Kind == app.TextPaste || event.Kind == app.TextCommandEvent) {
+			_, err := markdownedit.RemoveInlineToken([]byte(rich.source), rich.block, startByte, endByte)
+			crossEdit = err == nil
+		}
+		if crossEdit {
 			replacement := event.Text
 			if event.Kind == app.TextCommandEvent {
 				replacement = ""
@@ -1391,6 +1647,262 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		rich.block = blocks[rich.sourceIndex]
 	}
 	return app.TextStateOf(rich.input), nil
+}
+
+func (state *model) pasteRenderedStandaloneMarkdown(event app.TextEvent) (app.TextState, bool) {
+	rich, current := &state.rich, state.session.Current()
+	if event.Kind != app.TextPaste || event.HasReplacement || current == nil || current.ReadOnly() ||
+		state.mode != renderedMode || !rich.active || rich.documentID != current.ID || rich.source != current.Text() || rich.input == nil ||
+		state.pendingCompositionFocus() != (gfx.ID{}) || !utf8.ValidString(event.Text) || !current.FitsSavedSize(len(event.Text)) {
+		return app.TextState{}, false
+	}
+	atDocumentStart := !rich.virtual && rich.index == 0 && rich.block.Kind == markdownedit.Paragraph && rich.block.Editable &&
+		rich.block.Start == 0 && rich.input.String() == rich.block.Visible && rich.input.Selection() == (text.Range{})
+	if rich.block.Kind != markdownedit.Paragraph || rich.virtualLiteral || rich.virtualDepth != 0 ||
+		!atDocumentStart && (!rich.virtual || rich.input.String() != "" || rich.input.Selection() != (text.Range{})) {
+		return app.TextState{}, false
+	}
+	before, at := current.Text(), rich.virtualStart
+	if atDocumentStart {
+		at = 0
+	} else if before == "" {
+		if at != 0 || rich.virtualEnd != 0 || rich.virtualSuffix != "" {
+			return app.TextState{}, false
+		}
+		at = 0
+	} else if at < 0 || at > rich.virtualEnd || rich.virtualEnd > len(before) || before[at:rich.virtualEnd] != rich.virtualSuffix ||
+		!strings.HasSuffix(before[:at], current.Newline()+current.Newline()) &&
+			!(at == 0 && rich.virtualInsert == current.Newline()+current.Newline() && strings.HasPrefix(before, rich.virtualInsert)) {
+		return app.TextState{}, false
+	}
+	normalized := strings.ReplaceAll(strings.ReplaceAll(event.Text, "\r\n", "\n"), "\r", "\n")
+	inserted := normalized
+	if current.Newline() == "\r\n" {
+		inserted = strings.ReplaceAll(normalized, "\n", "\r\n")
+	}
+	if atDocumentStart {
+		inserted += current.Newline() + current.Newline()
+	}
+	if !current.FitsSavedSize(len(before) + len(inserted)) {
+		return app.TextState{}, false
+	}
+	after := before[:at] + inserted + before[at:]
+	fragment := markdownedit.Parse([]byte(inserted))
+	if len(fragment) == 0 || len(fragment) == 1 && fragment[0].Kind == markdownedit.Paragraph {
+		return app.TextState{}, false
+	}
+	previous, blocks := markdownedit.Parse([]byte(before)), markdownedit.Parse([]byte(after))
+	if len(blocks) != len(previous)+len(fragment) {
+		return app.TextState{}, false
+	}
+	insertIndex := 0
+	for _, block := range previous {
+		if block.End > at {
+			break
+		}
+		insertIndex++
+	}
+	delta := len(inserted)
+	for index, block := range previous {
+		target, start, end := index, block.Start, block.End
+		if index >= insertIndex {
+			if block.Start < at {
+				return app.TextState{}, false
+			}
+			target += len(fragment)
+			start += delta
+			end += delta
+		}
+		candidate := blocks[target]
+		if candidate.Kind != block.Kind || candidate.Start != start || candidate.End != end ||
+			candidate.Visible != block.Visible || candidate.Editable != block.Editable ||
+			candidate.Task != block.Task || candidate.Checked != block.Checked ||
+			candidate.Code.Info != block.Code.Info || candidate.Code.Visible != block.Code.Visible ||
+			(candidate.List == nil) != (block.List == nil) {
+			return app.TextState{}, false
+		}
+		if block.List != nil && candidate.List.Depth != block.List.Depth {
+			return app.TextState{}, false
+		}
+	}
+	var projected markdown.Document
+	parseTechnicalMarkdown(&projected, after, true)
+	if len(projected.Blocks) != len(blocks) {
+		return app.TextState{}, false
+	}
+	normalizeRenderedTasks(&projected, blocks)
+	mapping := renderedMapping(&projected, blocks)
+	for index, block := range fragment {
+		target := insertIndex + index
+		candidate := blocks[target]
+		if candidate.Kind != block.Kind || candidate.Visible != block.Visible || candidate.Task != block.Task || candidate.Checked != block.Checked {
+			return app.TextState{}, false
+		}
+		if (block.List == nil) != (candidate.List == nil) || block.List != nil && candidate.List.Depth != block.List.Depth {
+			return app.TextState{}, false
+		}
+		switch block.Kind {
+		case markdownedit.FencedCode:
+			if !block.Code.Editable || block.Code.Math || !candidate.Code.Editable || projected.Blocks[target].Kind != markdown.Code ||
+				candidate.Code.Info != block.Code.Info || candidate.Code.Visible != block.Code.Visible ||
+				specialSourceBlockIndex(after, &projected, target, blocks) != target {
+				return app.TextState{}, false
+			}
+		case markdownedit.Heading, markdownedit.ListItem, markdownedit.Quote, markdownedit.Paragraph:
+			if !block.Editable || !candidate.Editable || block.Visible == "" || mapping[target] != target {
+				return app.TextState{}, false
+			}
+		default:
+			return app.TextState{}, false
+		}
+	}
+	history, position := state.renderedHistorySnapshot(current)
+	beforeIndex, beforeCaret, beforeVirtual := rich.index, rich.input.Caret(), rich.virtualState()
+	current.Editor.BreakUndoGroup()
+	if err := current.EditRange(at, at, inserted); err != nil {
+		state.message = err.Error()
+		return app.TextStateOf(rich.input), true
+	}
+	current.Editor.BreakUndoGroup()
+	state.parseEditableMarkdown(current.Text())
+	normalizeRenderedTasks(&state.parsed, blocks)
+	target := insertIndex + len(fragment) - 1
+	focus, input := richInputID, state.rich.input
+	codeTarget := blocks[target].Kind == markdownedit.FencedCode
+	if codeTarget {
+		state.activateCodeBlock(target)
+		if state.codeBlock.active {
+			focus, input = codeInputID, state.codeBlock.input
+		}
+	} else {
+		state.activateRendered(target)
+		if state.rich.active {
+			input = state.rich.input
+		}
+	}
+	if input == nil || codeTarget && !state.codeBlock.active || !codeTarget && !state.rich.active {
+		state.message = state.local("内容已插入；请手动切换源码模式检查", "Content inserted; inspect it in source mode")
+		state.focusRequest = renderedModeID
+		return app.TextState{Redraw: true}, true
+	}
+	state.rememberRenderedStructure(history, position, before, beforeIndex, beforeCaret, beforeVirtual)
+	state.focusRequest = focus
+	state.message = ""
+	state.invalidator.Invalidate()
+	result := app.TextStateOf(input)
+	result.Redraw = true
+	return result, true
+}
+
+func (state *model) pasteRenderedInlineMarkdown(event app.TextEvent) (app.TextState, bool) {
+	rich := &state.rich
+	current := state.session.Current()
+	if event.Kind != app.TextPaste || event.Text == "" || !utf8.ValidString(event.Text) || current == nil || current.ReadOnly() ||
+		state.mode != renderedMode || !rich.active || rich.documentID != current.ID || rich.source != current.Text() ||
+		rich.input == nil || rich.input.String() != rich.block.Visible || rich.pendingCross || rich.linkOutside || rich.virtualLiteral {
+		return app.TextState{}, false
+	}
+	if _, composing := rich.input.Composition(); composing {
+		return app.TextState{}, false
+	}
+	fragment := markdownedit.Parse([]byte(event.Text))
+	if len(fragment) != 1 || fragment[0].Kind != markdownedit.Paragraph || !fragment[0].Editable ||
+		fragment[0].Start != 0 || fragment[0].End != len(event.Text) || fragment[0].Visible == "" || fragment[0].Visible == event.Text {
+		return app.TextState{}, false
+	}
+	selection := rich.input.Selection()
+	if event.HasReplacement {
+		selection.Start, selection.End = event.Replacement.Start, event.Replacement.End
+	}
+	value := rich.input.String()
+	if selection.Start < 0 || selection.End < selection.Start || selection.End > utf8.RuneCountInString(value) {
+		return app.TextState{}, false
+	}
+	startByte, endByte := byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
+	start, end := 0, 0
+	if rich.virtual {
+		if rich.block.Kind != markdownedit.Paragraph || value != "" || rich.virtualStart < 0 || rich.virtualEnd > len(rich.source) ||
+			rich.virtualStart > rich.virtualEnd || !strings.HasSuffix(rich.source[rich.virtualStart:rich.virtualEnd], rich.virtualSuffix) {
+			return app.TextState{}, false
+		}
+		start, end = rich.virtualStart, rich.virtualStart
+	} else {
+		block := rich.block
+		if block.Kind != markdownedit.Paragraph || !block.Editable || block.Start < 0 || block.End > len(rich.source) ||
+			rich.source[block.Start:block.End] != value {
+			return app.TextState{}, false
+		}
+		start, end = block.Start+startByte, block.Start+endByte
+	}
+	before := rich.source
+	after := before[:start] + event.Text + before[end:]
+	previous, next := markdownedit.Parse([]byte(before)), markdownedit.Parse([]byte(after))
+	target := -1
+	for index, block := range next {
+		want := value[:startByte] + fragment[0].Visible + value[endByte:]
+		if block.Kind == markdownedit.Paragraph && block.Editable && block.Start == start-startByte && block.Visible == want {
+			if target >= 0 {
+				return app.TextState{}, false
+			}
+			target = index
+		}
+	}
+	wantCount := len(previous)
+	if rich.virtual {
+		wantCount++
+	}
+	if target < 0 || len(next) != wantCount {
+		return app.TextState{}, false
+	}
+	delta := len(event.Text) - (end - start)
+	for index, block := range previous {
+		nextIndex := index
+		if rich.virtual && index >= target {
+			nextIndex++
+		}
+		if !rich.virtual && index == target {
+			continue
+		}
+		candidate := next[nextIndex]
+		if block.Start >= end {
+			block.Start += delta
+			block.End += delta
+		}
+		if block.Kind != candidate.Kind || block.Start != candidate.Start || block.End != candidate.End ||
+			block.Visible != candidate.Visible || block.Editable != candidate.Editable || block.Task != candidate.Task || block.Checked != candidate.Checked {
+			return app.TextState{}, false
+		}
+	}
+	var projected markdown.Document
+	parseTechnicalMarkdown(&projected, after, true)
+	row := -1
+	for index, mapped := range renderedMapping(&projected, next) {
+		if mapped == target {
+			row = index
+			break
+		}
+	}
+	if row < 0 {
+		return app.TextState{}, false
+	}
+	history, position := state.renderedHistorySnapshot(current)
+	beforeIndex, beforeCaret, beforeVirtual := rich.index, rich.input.Caret(), rich.virtualState()
+	current.Editor.BreakUndoGroup()
+	if err := current.EditRange(start, end, event.Text); err != nil {
+		state.message = err.Error()
+		return app.TextStateOf(rich.input), true
+	}
+	current.Editor.BreakUndoGroup()
+	state.parseEditableMarkdown(current.Text())
+	state.activateRendered(row)
+	state.rich.input.MoveTo(selection.Start+utf8.RuneCountInString(fragment[0].Visible), false)
+	state.rememberRenderedStructure(history, position, before, beforeIndex, beforeCaret, beforeVirtual)
+	state.focusRequest = richInputID
+	state.message = ""
+	state.invalidator.Invalidate()
+	result := app.TextStateOf(state.rich.input)
+	result.Redraw = true
+	return result, true
 }
 
 // crossHistoryGroup reports how many virtual-text edits the next rendered
@@ -1768,6 +2280,16 @@ func (state *model) stepCrossHistoryEdit(undo, nativeApplied bool) (app.TextStat
 		}
 		rich.input.SetSelection(selection)
 	}
+	rich.linkOutside = edit.beforeLinkOutside
+	rich.linkContinueSourceEnd = edit.beforeLinkSourceEnd
+	if !undo {
+		rich.linkOutside = edit.afterLinkOutside
+		rich.linkContinueSourceEnd = edit.afterLinkSourceEnd
+	}
+	rich.linkContinuePending = !undo && edit.afterLinkContinuation
+	if rich.linkContinuePending {
+		rich.linkContinueCaret = max(edit.afterSelect.Start, edit.afterSelect.End)
+	}
 	rich.trimHistory(current)
 	state.message = ""
 	return app.TextStateOf(rich.input), true
@@ -1801,46 +2323,31 @@ func (state *model) stepSourceHistory(command app.TextCommand, hadInputHistory b
 		return renderedHistoryInputState(state.rich.input)
 	}
 	if input == nil {
-		state.rich = renderedEditor{}
-		state.mode = editMode
-		state.message = "历史操作已切换到 Markdown 源码模式"
-		state.focusRequest = sourceID
+		state.specialHistorySourceFallback()
 		return app.TextState{}
 	}
 	if rich.virtual {
 		if state.restoreVirtualSourceHistory(current, command) {
 			return renderedHistoryInputState(state.rich.input)
 		}
-		state.rich = renderedEditor{}
-		state.mode = editMode
-		state.message = "历史操作已切换到 Markdown 源码模式"
-		state.focusRequest = sourceID
+		state.specialHistorySourceFallback()
 		return app.TextStateOf(input)
 	}
 	blocks := markdownedit.Parse([]byte(current.Text()))
 	if rich.sourceIndex >= len(blocks) || !blocks[rich.sourceIndex].Editable || blocks[rich.sourceIndex].Kind != rich.block.Kind {
-		state.rich = renderedEditor{}
-		state.mode = editMode
-		state.message = "历史操作已切换到 Markdown 源码模式"
-		state.focusRequest = sourceID
+		state.specialHistorySourceFallback()
 		return app.TextStateOf(input)
 	}
 	block := blocks[rich.sourceIndex]
 	if block.Start != rich.block.Start || current.Text()[:block.Start] != rich.source[:rich.block.Start] || current.Text()[block.End:] != rich.source[rich.block.End:] {
-		state.rich = renderedEditor{}
-		state.mode = editMode
-		state.message = "历史操作已切换到 Markdown 源码模式"
-		state.focusRequest = sourceID
+		state.specialHistorySourceFallback()
 		return app.TextStateOf(input)
 	}
 	selection := current.Editor.Selection()
 	source := current.Text()
 	from, to, err := markdownedit.VisibleRangeAtSource([]byte(source), block, byteOffsetOfRune(source, selection.Start), byteOffsetOfRune(source, selection.End))
 	if err != nil {
-		state.rich = renderedEditor{}
-		state.mode = editMode
-		state.message = "历史操作已切换到 Markdown 源码模式"
-		state.focusRequest = sourceID
+		state.specialHistorySourceFallback()
 		return app.TextStateOf(input)
 	}
 	visible := text.Range{Start: utf8.RuneCountInString(block.Visible[:from]), End: utf8.RuneCountInString(block.Visible[:to])}
@@ -1900,6 +2407,38 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 	value := state.rich.input.String()
 	selection := state.rich.input.Selection()
 	newline := current.Newline()
+	if !state.rich.virtual && state.rich.index == 0 && (state.rich.block.Kind == markdownedit.Paragraph || state.rich.block.Kind == markdownedit.Heading) &&
+		(state.rich.block.Start == 0 || state.rich.block.Kind == markdownedit.Heading) &&
+		state.rich.block.Visible == value && value != "" && selection == (text.Range{}) {
+		prior := state.rich
+		source := current.Text()
+		prefix := newline + newline
+		before, after := markdownedit.Parse([]byte(source)), markdownedit.Parse([]byte(prefix+source))
+		valid := len(before) > 0 && len(before) == len(after)
+		for index := range before {
+			original, shifted := before[index], after[index]
+			if original.Kind != shifted.Kind || original.Start+len(prefix) != shifted.Start || original.End+len(prefix) != shifted.End ||
+				original.Visible != shifted.Visible || original.Editable != shifted.Editable || original.Task != shifted.Task || original.Checked != shifted.Checked ||
+				(original.List == nil) != (shifted.List == nil) || original.List != nil && original.List.Depth != shifted.List.Depth {
+				valid = false
+				break
+			}
+		}
+		if valid {
+			if err := current.EditRange(0, 0, prefix); err != nil {
+				state.message = err.Error()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			state.rich = renderedEditor{
+				active: true, virtual: true, index: 0, documentID: current.ID,
+				source: current.Text(), input: text.NewEditor(""), block: markdownedit.Block{Kind: markdownedit.Paragraph},
+				virtualInsert: prefix,
+			}
+			state.rememberRenderedStructure(prior.renderedHistory, prior.appliedEdits+prior.sourceHistoryOffset, prior.source, prior.index, prior.input.Caret(), prior.virtualState())
+			state.historyReveal = true
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+		}
+	}
 	if state.rich.block.Kind == markdownedit.ListItem && value == "" && (!state.rich.virtual || state.rich.block.List != nil && !strings.HasPrefix(state.rich.virtualInsert, newline)) {
 		return state.exitRenderedEmptyList(current)
 	}
@@ -1958,7 +2497,7 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 	}
 	blockEnd := state.rich.block.End
 	prose := state.rich.block.Kind == markdownedit.Paragraph || state.rich.block.Kind == markdownedit.Heading
-	terminal := blockEnd == len(current.Text()) || blockEnd+len(newline) == len(current.Text()) && strings.HasSuffix(current.Text(), newline)
+	terminal := blockEnd <= len(current.Text()) && strings.Trim(current.Text()[blockEnd:], "\r\n") == ""
 	between := state.rich.index+1 < len(state.parsed.Blocks) && strings.HasPrefix(current.Text()[blockEnd:], newline+newline)
 	if prose && (!state.rich.virtual || value != "") && selection.Start == selection.End && selection.End == state.rich.input.RuneCount() && (terminal || between) {
 		prior := state.rich
@@ -1976,6 +2515,7 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 			virtualStart: blockEnd + 2*len(newline), virtualEnd: blockEnd + 2*len(newline) + len(suffix), virtualSuffix: suffix, virtualInsert: newline + newline,
 		}
 		state.rememberRenderedStructure(prior.renderedHistory, prior.appliedEdits+prior.sourceHistoryOffset, prior.source, prior.index, prior.input.Caret(), prior.virtualState())
+		state.historyReveal = true
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 	}
 	if state.rich.block.Kind == markdownedit.ListItem && (!state.rich.virtual || value != "") {
@@ -2121,35 +2661,12 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 				state.rememberRenderedStructure(history, position, string(source), index-1, selection.End, beforeVirtual)
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 			}
-			state.rich = renderedEditor{}
-			state.mode = editMode
-			state.message = "已切到 Markdown 源码模式继续编辑"
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+			state.specialHistorySourceFallback()
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 		}
 	}
-	var next []byte
-	var err error
-	if mapped {
-		next = append([]byte(nil), source[:begin.Offset]...)
-		next = append(next, begin.Retain...)
-		next = append(next, newline...)
-		next = append(next, finish.Retain...)
-		next = append(next, source[finish.Offset:]...)
-	} else {
-		next, err = markdownedit.PatchRaw(source, state.rich.block, value[:startByte]+newline+value[endByte:])
-	}
-	if err != nil {
-		state.message = "无法安全换行；原文未改，请切源码模式处理"
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
-	}
-	if err := applyRenderedSource(current, string(source), state.rich.block, string(next)); err != nil {
-		state.message = err.Error()
-		return gfx.EventResult{Handled: true, Repaint: true}
-	}
-	state.rich = renderedEditor{}
-	state.mode = editMode
-	state.message = "已切到 Markdown 源码模式继续编辑"
-	return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+	state.message = "此处无法安全换行；原文未改，请手动切源码模式处理"
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 }
 
 func nextListMarker(marker string) string {
@@ -2209,11 +2726,11 @@ func (state *model) mergeRenderedParagraph() gfx.EventResult {
 	mapping := renderedMapping(&state.parsed, blocks)
 	previousIndex := rich.index - 1
 	if previousIndex >= len(mapping) || mapping[previousIndex] < 0 {
-		return gfx.EventResult{}
+		return state.refuseRenderedParagraphMerge()
 	}
 	previous := blocks[mapping[previousIndex]]
 	if (previous.Kind != markdownedit.Paragraph && previous.Kind != markdownedit.Heading) || previous.End > rich.block.Start || rich.block.Start > len(rich.source) || rich.source[previous.End:rich.block.Start] != current.Newline()+current.Newline() {
-		return gfx.EventResult{}
+		return state.refuseRenderedParagraphMerge()
 	}
 	merged := previous.Visible + rich.block.Visible
 	candidate := rich.source[:previous.End] + rich.source[rich.block.Start:]
@@ -2226,7 +2743,7 @@ func (state *model) mergeRenderedParagraph() gfx.EventResult {
 		}
 	}
 	if mergedIndex < 0 {
-		return gfx.EventResult{}
+		return state.refuseRenderedParagraphMerge()
 	}
 	if err := current.EditRange(previous.End, rich.block.Start, ""); err != nil {
 		state.message = err.Error()
@@ -2235,10 +2752,8 @@ func (state *model) mergeRenderedParagraph() gfx.EventResult {
 	state.parseEditableMarkdown(current.Text())
 	nextMapping := renderedMapping(&state.parsed, parsed)
 	if current.Text() != candidate || previousIndex >= len(nextMapping) || nextMapping[previousIndex] != mergedIndex {
-		state.rich = renderedEditor{}
-		state.mode = editMode
-		state.message = "已切到 Markdown 源码模式继续编辑"
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+		state.specialHistorySourceFallback()
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 	}
 	input := text.NewEditor(merged)
 	caret := utf8.RuneCountInString(previous.Visible)
@@ -2249,6 +2764,11 @@ func (state *model) mergeRenderedParagraph() gfx.EventResult {
 		source: current.Text(), block: parsed[mergedIndex], input: input,
 	}
 	state.rememberRenderedStructure(history, position, beforeSource, beforeIndex, 0, nil)
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+}
+
+func (state *model) refuseRenderedParagraphMerge() gfx.EventResult {
+	state.message = "此处无法安全合并段落；原文未改，请手动切换源码模式修改"
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 }
 
@@ -2271,34 +2791,12 @@ func (state *model) finishRenderedEmptyParagraph(beforeSelection text.Range) boo
 	rich := &state.rich
 	current := state.session.Current()
 	if current == nil || !rich.active || rich.virtual || rich.documentID != current.ID || rich.source != current.Text() ||
-		rich.block.Kind != markdownedit.Paragraph || rich.block.Start < 0 || rich.block.End > len(rich.source) ||
-		rich.source[rich.block.Start:rich.block.End] != rich.block.Visible {
+		rich.block.Kind != markdownedit.Paragraph {
 		return false
 	}
-	next, err := markdownedit.PatchRaw([]byte(rich.source), rich.block, "")
-	if err != nil {
+	next, ok := removableRenderedParagraph(rich.source, rich.block, rich.sourceIndex)
+	if !ok {
 		return false
-	}
-	beforeBlocks, afterBlocks := markdownedit.Parse([]byte(rich.source)), markdownedit.Parse(next)
-	if rich.sourceIndex < 0 || rich.sourceIndex >= len(beforeBlocks) || len(afterBlocks)+1 != len(beforeBlocks) ||
-		beforeBlocks[rich.sourceIndex].Start != rich.block.Start || beforeBlocks[rich.sourceIndex].End != rich.block.End {
-		return false
-	}
-	for index, before := range beforeBlocks {
-		if index == rich.sourceIndex {
-			continue
-		}
-		afterIndex := index
-		if index > rich.sourceIndex {
-			afterIndex--
-			before.Start -= rich.block.End - rich.block.Start
-			before.End -= rich.block.End - rich.block.Start
-		}
-		after := afterBlocks[afterIndex]
-		if before.Kind != after.Kind || before.Start != after.Start || before.End != after.End || before.Visible != after.Visible ||
-			before.Editable != after.Editable || before.Task != after.Task || before.Checked != after.Checked {
-			return false
-		}
 	}
 	if err := applyRenderedSource(current, rich.source, rich.block, string(next)); err != nil {
 		state.message = err.Error()
@@ -2318,6 +2816,39 @@ func (state *model) finishRenderedEmptyParagraph(beforeSelection text.Range) boo
 	state.focusRequest = richInputID
 	state.invalidator.Invalidate()
 	return true
+}
+
+func removableRenderedParagraph(source string, block markdownedit.Block, sourceIndex int) ([]byte, bool) {
+	if block.Kind != markdownedit.Paragraph || block.Start < 0 || block.End > len(source) ||
+		source[block.Start:block.End] != block.Visible {
+		return nil, false
+	}
+	next, err := markdownedit.PatchRaw([]byte(source), block, "")
+	if err != nil {
+		return nil, false
+	}
+	beforeBlocks, afterBlocks := markdownedit.Parse([]byte(source)), markdownedit.Parse(next)
+	if sourceIndex < 0 || sourceIndex >= len(beforeBlocks) || len(afterBlocks)+1 != len(beforeBlocks) ||
+		beforeBlocks[sourceIndex].Start != block.Start || beforeBlocks[sourceIndex].End != block.End {
+		return nil, false
+	}
+	for index, before := range beforeBlocks {
+		if index == sourceIndex {
+			continue
+		}
+		afterIndex := index
+		if index > sourceIndex {
+			afterIndex--
+			before.Start -= block.End - block.Start
+			before.End -= block.End - block.Start
+		}
+		after := afterBlocks[afterIndex]
+		if before.Kind != after.Kind || before.Start != after.Start || before.End != after.End || before.Visible != after.Visible ||
+			before.Editable != after.Editable || before.Task != after.Task || before.Checked != after.Checked {
+			return nil, false
+		}
+	}
+	return next, true
 }
 
 func virtualBlockSource(rich *renderedEditor, value string) ([]byte, error) {
@@ -2411,7 +2942,18 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.rich.trimHistory(current)
 		}
 	}
+	state.renderedContext.selectionHits = state.renderedContext.selectionHits[:0]
+	firstSelectionRectangle := len(canvas.Rectangles())
 	source, blocks := state.paintPreview(canvas, theme, palette, bounds)
+	if state.selection.active {
+		selectionColor := palette.accent
+		selectionColor.Alpha = 0.25
+		for _, rectangle := range canvas.Rectangles()[firstSelectionRectangle:] {
+			if rectangle.Color == selectionColor {
+				state.renderedContext.selectionHits = append(state.renderedContext.selectionHits, rectangle.Bounds)
+			}
+		}
+	}
 	palette = appearance.palette
 	state.rich.rect = ui.Rect{}
 	mapping := state.preview.mapping
@@ -2488,18 +3030,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.paintCodeBlock(canvas, theme, palette, editor)
 			continue
 		}
-		if layout.kind == markdown.Table {
-			state.paintTableCellHits(canvas, palette, index, layout.tableCellBase, x, y, layout)
-			continue
-		}
-		if state.selection.active && index >= state.selection.first && index <= state.selection.last && mapping[index] < 0 {
-			selectionColor := palette.accent
-			selectionColor.Alpha = 0.18
-			canvas.Fill(row, selectionColor)
-		}
 		if state.findOpen && state.findMode == renderedMode {
-			value := renderedPlain(&state.parsed, index)
-			textX, fontSize, weight := renderedTextGeometry(&state.parsed, index, row, state.dark, baseSize)
 			for findCursor < len(state.findVisual) && state.findVisual[findCursor].block < index {
 				findCursor++
 			}
@@ -2510,10 +3041,32 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				if findCursor == state.findIndex {
 					color.Alpha = 0.36
 				}
-				for _, span := range canvas.TextSelection(nil, value, fontSize, weight, match.start, match.end) {
-					canvas.Fill(ui.Rect{X: textX + span.X, Y: row.Y, Width: span.Width, Height: min(lineHeight, fontSize*1.4)}, color)
-				}
+				state.preview.PaintFindMatch(canvas, match, x, y, color)
 				findCursor++
+			}
+		}
+		if layout.kind == markdown.Table {
+			state.paintTableCellHits(canvas, palette, index, layout.tableCellBase, x, y, layout)
+			continue
+		}
+		if state.selection.active && index >= state.selection.first && index <= state.selection.last && mapping[index] < 0 {
+			selectionColor := palette.accent
+			selectionColor.Alpha = 0.18
+			switch {
+			case layout.imageWidth > 0 && layout.imageHeight > 0:
+				selected := ui.Rect{X: row.X, Y: row.Y, Width: layout.imageWidth, Height: layout.imageHeight}
+				canvas.Fill(selected, selectionColor)
+				state.renderedContext.selectionHits = append(state.renderedContext.selectionHits, selected)
+			case len(layout.inline) > 0:
+				for _, run := range layout.inline {
+					selected := run.bounds
+					selected.X += row.X
+					selected.Y += row.Y
+					canvas.Fill(selected, selectionColor)
+				}
+			default:
+				canvas.Fill(row, selectionColor)
+				state.renderedContext.selectionHits = append(state.renderedContext.selectionHits, row)
 			}
 		}
 		if state.rich.active && state.rich.index == index && !state.virtualParagraphNeedsPlaceholder() {
@@ -2547,6 +3100,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			value := state.rich.input.String()
 			state.rich.mixed = state.activeMixedSpan()
 			state.rich.preview = &state.preview
+			state.rich.selectionPaintX, state.rich.selectionPaintY, state.rich.selectionPainted = row.X+layout.inset, row.Y, true
 			state.rich.inlineSpans = append(state.rich.inlineSpans[:0], spans...)
 			state.rich.wrapped = false
 			if !state.rich.mixed {
@@ -2595,7 +3149,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			canvas.HitWithOptions(richInputID, inputBounds, "渲染块编辑器", gfx.HitOptions{
 				Role: gfx.RoleTextField, Value: value, TextBounds: bounds,
 				TextSize: fontSize, TextWeight: weight, TextColor: ui.Color{}, NavigationKeys: true,
-				HideNativeOverlays: true, Placement: &state.rich,
+				Multiline: true, HideNativeOverlays: true, Placement: &state.rich,
 			})
 			if composingConfirmation {
 				canvas.PopFocusScope()
@@ -2645,7 +3199,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			canvas.HitWithOptions(richInputID, row, "新段落", gfx.HitOptions{
 				Role: gfx.RoleTextField, Value: value, TextBounds: bounds,
 				TextSize: baseSize, TextWeight: gfx.WeightRegular, TextColor: ui.Color{}, NavigationKeys: true,
-				HideNativeOverlays: true, Placement: &state.rich,
+				Multiline: true, HideNativeOverlays: true, Placement: &state.rich,
 			})
 			if composingConfirmation {
 				canvas.PopFocusScope()

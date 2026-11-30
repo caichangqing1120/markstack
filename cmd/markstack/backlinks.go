@@ -206,9 +206,29 @@ func (state *model) openBacklink(link workspace.Backlink) {
 		return
 	}
 	state.resetDocumentView()
-	state.mode = editMode
 	state.pendingSourceAnchor = utf8.RuneCountInString(document.Text()[:link.ByteOffset])
 	document.Editor.MoveTo(state.pendingSourceAnchor, false)
-	state.deferEditingFocus()
+	if state.mode == renderedMode || state.mode == readMode || state.mode == splitMode {
+		state.parseEditableMarkdown(document.Text())
+		for _, block := range state.parsed.Blocks {
+			if block.Start <= link.ByteOffset && link.ByteOffset < block.End {
+				state.pendingAnchor = block.Start
+				break
+			}
+		}
+		if state.pendingAnchor < 0 {
+			state.message = "引用位置无法在当前视图定位；请手动切换源码模式查看"
+		}
+		if state.mode == renderedMode {
+			state.focusRequest = renderedModeID
+		} else if state.mode == readMode {
+			state.focusRequest = readModeID
+		} else {
+			state.deferEditingFocus()
+		}
+	} else {
+		state.deferEditingFocus()
+	}
 	state.recordRecentFile(document.Path)
+	state.invalidator.Invalidate()
 }

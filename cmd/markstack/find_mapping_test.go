@@ -92,39 +92,43 @@ func TestRenderedFindPlainMatchSurvivesUnrelatedFallbackBlocks(test *testing.T) 
 	}
 }
 
-func TestRenderedFindKeepsComplexMatchFallbackWithRepeatedText(test *testing.T) {
+func TestRenderedFindKeepsFormattedAndComplexResultsInView(test *testing.T) {
 	for _, prefix := range []struct {
-		name   string
-		source string
+		name, source string
+		visible      bool
 	}{
-		{"inline-code", "`Needle`"},
-		{"bold", "**Needle**"},
-		{"link", "[Needle](https://example.invalid)"},
-		{"quoted-fence", "> ```md\n> Needle\n> ```"},
+		{"inline-code", "`Needle`", true},
+		{"bold", "**Needle**", true},
+		{"link", "[Needle](https://example.invalid)", true},
+		{"quoted-fence", "> ```md\n> Needle\n> ```", false},
 	} {
 		for _, dark := range []bool{false, true} {
 			for _, width := range []int{740, 1200} {
 				test.Run(fmt.Sprintf("%s/dark-%v/width-%d", prefix.name, dark, width), func(context *testing.T) {
 					source := "# \u6807\u9898\n\n" + prefix.source + "\n\n" + findMappingBody + "\n"
 					state, driver, filename, original := renderedSourceCollisionFixture(context, source, dark, width)
+					beforeSelection := state.session.Current().Editor.Selection()
 					clickID(context, driver, findDocumentID)
 					if err := driver.Type("Needle"); err != nil {
 						context.Fatal(err)
 					}
-					if state.mode != editMode || len(state.findVisual) != 0 || len(state.findMatches) != 3 {
-						context.Fatalf("complex match lost its explicit source fallback: mode=%v visual=%+v matches=%+v", state.mode, state.findVisual, state.findMatches)
+					wantVisual := 0
+					if prefix.visible {
+						wantVisual = 3
 					}
-					currentSource := state.session.Current().Text()
-					wantedStart := utf8.RuneCountInString(currentSource[:strings.Index(currentSource, "Needle")])
+					wantSourceHint := !prefix.visible
+					if state.mode != renderedMode || state.findMode != renderedMode || len(state.findVisual) != wantVisual || len(state.findMatches) != 3 || strings.Contains(state.message, "手动切换") != wantSourceHint {
+						context.Fatalf("formatted/complex match lost visibility or count: mode=%v visual=%+v matches=%+v message=%q", state.mode, state.findVisual, state.findMatches, state.message)
+					}
 					selection := state.session.Current().Editor.Selection()
-					if selection.Start != wantedStart || selection.End != wantedStart+len("Needle") {
-						context.Errorf("fallback did not select the first source occurrence: %+v", selection)
+					if selection != beforeSelection {
+						context.Errorf("complex match moved hidden source selection from %+v to %+v", beforeSelection, selection)
 					}
 					if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 						context.Fatal(err)
 					}
-					if driver.Snapshot().Focused != sourceID {
-						context.Fatal("closing the complex search did not retain source focus")
+					if state.mode != renderedMode || driver.Snapshot().Focused == sourceID {
+						context.Fatal("closing the complex search switched to source")
 					}
 					expectRenderedCollisionSave(context, state, driver, filename, original)
 				})
@@ -143,7 +147,7 @@ func TestRenderedFindManyUnmappableBlocks(test *testing.T) {
 	}{
 		{"absent", renderedMode, 0},
 		{"Needle", renderedMode, 1},
-		{"body", editMode, count},
+		{"body", renderedMode, count},
 	} {
 		test.Run(scenario.query, func(context *testing.T) {
 			state := newModel()

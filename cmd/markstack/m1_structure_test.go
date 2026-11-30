@@ -49,6 +49,9 @@ func TestM1TableToolbarAndShortcutsRoundTrip(test *testing.T) {
 			state, driver, path, original := renderedSourceCollisionFixture(test, header+first+last+trailing, false, 1200)
 			clickID(test, driver, renderedTableCells.At(3))
 			if entry.key == 0 {
+				if entry.action != markdownedit.RowBelow && entry.action != markdownedit.ColumnRight {
+					clickID(test, driver, tableMoreID)
+				}
 				clickID(test, driver, tableActions.At(int(entry.action)))
 			} else {
 				m1Shortcut(test, driver, primaryModifier()|gfx.ModifierShift, entry.key)
@@ -78,12 +81,14 @@ func TestM1TableBoundaryAndComposition(test *testing.T) {
 	if err := driver.Compose("预"); err != nil {
 		test.Fatal(err)
 	}
-	clickID(test, driver, tableActions.At(int(markdownedit.ColumnDelete)))
+	clickID(test, driver, tableMoreID)
+	clickID(test, driver, tableActions.At(int(markdownedit.ColumnRight)))
 	m1Shortcut(test, driver, primaryModifier()|gfx.ModifierShift, '0')
 	if state.session.Current().Text() != string(original[3:]) || !state.tableComposing() || driver.Snapshot().Focused != tableInputID {
 		test.Fatal("table operation changed source or displaced IME")
 	}
 	state.table.input.CancelComposition()
+	clickID(test, driver, tableMoreID)
 	clickID(test, driver, tableActions.At(int(markdownedit.ColumnDelete)))
 	expectRenderedCollisionSave(test, state, driver, path, m1Saved(""))
 	m1Shortcut(test, driver, primaryModifier(), 'z')
@@ -241,8 +246,7 @@ func TestM1FencedCodeLanguageCopyAndSelectAll(test *testing.T) {
 		test.Fatal("first Select All did not cover the code only")
 	}
 	m1Shortcut(test, driver, primaryModifier(), 'a')
-	editor := state.session.Current().Editor
-	if state.mode != editMode || driver.Snapshot().Focused != sourceID || editor.Selection() != (text.Range{End: editor.RuneCount()}) {
-		test.Fatal("second Select All did not cover the whole document")
+	if state.mode != renderedMode || state.codeBlock.active || !state.selection.active || state.selection.editable || driver.Snapshot().Focused != renderedSelectionID || state.selection.visible != "package main\r\n你好\nTail" {
+		test.Fatalf("second Select All mode=%v code=%v selection=%+v focus=%v", state.mode, state.codeBlock.active, state.selection, driver.Snapshot().Focused)
 	}
 }

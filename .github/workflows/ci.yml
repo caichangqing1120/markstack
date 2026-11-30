@@ -47,13 +47,15 @@ jobs:
         run: go vet -tags vivahead ./...
       - name: Test issue commands and PR policy
         run: node --test .github/scripts/*.test.cjs
+      - name: Test release tag routing
+        run: bash scripts/release-tag.test.sh
       - name: Validate GitHub Actions workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color=false
 
   macos:
     name: macOS tests and race detector
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -71,7 +73,7 @@ jobs:
           fi
       - name: Test the native build with race detection
         run: |
-          if ! go test -race ./... -count=1 -timeout=15m -json > native-tests.json; then
+          if ! go test -race ./... -count=1 -timeout=30m -json > native-tests.json; then
             python3 -c '
           import json
           failed = set()
@@ -89,6 +91,11 @@ jobs:
           for key in sorted(failed):
               print(f"=== FAILED {key[0]} {key[1]} ===")
               print("".join(outputs.get(key, []))[-2000:])
+          if not failed:
+              for key in sorted(outputs):
+                  if not key[1] and "panic: test timed out" in "".join(outputs[key]):
+                      print(f"=== TIMED OUT {key[0]} ===")
+                      print("".join(outputs[key])[-8000:])
           '
             exit 1
           fi

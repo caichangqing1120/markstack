@@ -13,7 +13,28 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+	"markstack/internal/markdownsyntax"
 )
+
+func TestCenteredHeadingExportHidesOnlyItsMetadata(t *testing.T) {
+	for _, heading := range []string{"# 文件标题" + markdownsyntax.CenterHeadingMarker, "# 文件标题" + markdownsyntax.CenterHeadingMarker + " #"} {
+		source := []byte(heading + "\n\n<!-- ordinary comment -->\n")
+		for _, render := range []struct {
+			name string
+			call func([]byte) ([]byte, error)
+		}{
+			{"html", func(source []byte) ([]byte, error) { return RenderMarkdown(source, nil) }},
+			{"pdf-html", func(source []byte) ([]byte, error) { result, _, err := MarkdownForPDF(source, nil); return result, err }},
+		} {
+			t.Run(render.name, func(t *testing.T) {
+				output, err := render.call(source)
+				if err != nil || !bytes.Contains(output, []byte(`<h1 class="markstack-centered-heading">文件标题</h1>`)) || bytes.Contains(output, []byte("markstack:heading-center")) || !bytes.Contains(output, []byte("ordinary comment")) {
+					t.Fatalf("centered export = %s, %v", output, err)
+				}
+			})
+		}
+	}
+}
 
 func smallPNG(t *testing.T) []byte {
 	t.Helper()

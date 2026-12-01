@@ -54,6 +54,7 @@ type renderedEditor struct {
 	mixed                 bool
 	inlineSpans           []markdown.Span
 	wrapRows              []gfx.TextRow
+	wrapOffsets           []float32
 	wrapCanvas            *gfx.Canvas
 	wrapX                 float32
 	wrapY                 float32
@@ -171,7 +172,7 @@ func (rich *renderedEditor) SelectionContains(point gfx.Point, startByte, endByt
 		for _, span := range rich.wrapCanvas.TextSelection(nil, value[row.Start:row.End], rich.wrapSize, rich.wrapWeight,
 			max(startByte, row.Start)-row.Start, min(endByte, row.End)-row.Start) {
 			bounds := gfx.Rect{
-				X: rich.wrapX + span.X, Y: rich.wrapY + float32(rowIndex)*rich.wrapLineHeight,
+				X: rich.wrapX + rich.rowOffset(rowIndex) + span.X, Y: rich.wrapY + float32(rowIndex)*rich.wrapLineHeight,
 				Width: span.Width, Height: min(rich.wrapLineHeight, rich.wrapSize*1.4),
 			}
 			if contains(bounds, point) {
@@ -261,7 +262,7 @@ func (rich *renderedEditor) offsetAt(point ui.Point) (int, bool) {
 	rowIndex := max(0, min(int((point.Y-rich.wrapY)/rich.wrapLineHeight), len(rich.wrapRows)-1))
 	row := rich.wrapRows[rowIndex]
 	value := rich.input.String()
-	return row.Start + rich.wrapCanvas.TextOffsetAt(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, point.X-rich.wrapX), true
+	return row.Start + rich.wrapCanvas.TextOffsetAt(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, point.X-rich.wrapX-rich.rowOffset(rowIndex)), true
 }
 
 func (rich *renderedEditor) CaretBounds() (ui.Rect, bool) {
@@ -311,8 +312,15 @@ func (rich *renderedEditor) caretBoundsAt(offset int, upstream bool) (ui.Rect, b
 	index := rich.caretRow(offset, upstream)
 	row := rich.wrapRows[index]
 	position := min(offset, row.End)
-	x := rich.wrapX + rich.wrapCanvas.TextCaret(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, position-row.Start)
+	x := rich.wrapX + rich.rowOffset(index) + rich.wrapCanvas.TextCaret(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, position-row.Start)
 	return ui.Rect{X: x, Y: rich.wrapY + float32(index)*rich.wrapLineHeight, Width: 1, Height: height}, true
+}
+
+func (rich *renderedEditor) rowOffset(index int) float32 {
+	if index >= 0 && index < len(rich.wrapOffsets) {
+		return rich.wrapOffsets[index]
+	}
+	return 0
 }
 
 func (rich *renderedEditor) caretRow(offset int, upstream bool) int {
@@ -346,7 +354,8 @@ func (rich *renderedEditor) paintTextRows(canvas *gfx.Canvas, bounds ui.Rect, in
 	}
 	selectionColor.Alpha = 0.25
 	for rowIndex, line := range rich.wrapRows {
-		lineBounds := ui.Rect{X: bounds.X, Y: bounds.Y + float32(rowIndex)*rich.wrapLineHeight, Width: bounds.Width, Height: rich.wrapLineHeight}
+		shift := rich.rowOffset(rowIndex)
+		lineBounds := ui.Rect{X: bounds.X + shift, Y: bounds.Y + float32(rowIndex)*rich.wrapLineHeight, Width: bounds.Width - shift, Height: rich.wrapLineHeight}
 		if end > line.Start && start < line.End {
 			for _, span := range canvas.TextSelection(nil, value[line.Start:line.End], rich.wrapSize, rich.wrapWeight, max(start, line.Start)-line.Start, min(end, line.End)-line.Start) {
 				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y, Width: span.Width, Height: min(rich.wrapLineHeight, rich.wrapSize*1.4)}, selectionColor)
@@ -488,7 +497,7 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 		goal = rich.wrapGoalX
 	}
 	next := rich.wrapRows[target]
-	offset := next.Start + rich.wrapCanvas.TextOffsetAt(value[next.Start:next.End], rich.wrapSize, rich.wrapWeight, goal)
+	offset := next.Start + rich.wrapCanvas.TextOffsetAt(value[next.Start:next.End], rich.wrapSize, rich.wrapWeight, goal-rich.rowOffset(target))
 	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
 	upstream := target+1 < len(rich.wrapRows) && rich.wrapRows[target+1].Start == offset && offset == next.End
 	rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, upstream, false
@@ -1294,14 +1303,18 @@ func (state *model) deleteRenderedHeading(event app.TextEvent) bool {
 	context := state.formatContext()
 	start := formatLineStart(context.source, rich.block.Start)
 	end := formatLineEnd(context.source, start)
-	_, prefix, body := splitFormatPrefix(context.source[start:end])
+	indent, prefix, body := splitFormatPrefix(context.source[start:end])
 	if formatHeadingLevel(prefix) == 0 {
 		return false
 	}
 	if all {
 		body = ""
 	} else {
-		body = strings.TrimSuffix(body, markdownsyntax.CenterHeadingMarker)
+		markerStart, markerEnd, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(context.source), start, end)
+		bodyStart := start + len(indent) + len(prefix)
+		if centered && markerStart >= bodyStart {
+			body = body[:markerStart-bodyStart] + body[markerEnd-bodyStart:]
+		}
 		body = atxClosing.ReplaceAllString(body, "")
 	}
 	state.commitFormat(context, start, end, body, start, start, markdownedit.Paragraph, -1)
@@ -2552,6 +2565,12 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 		}
 	}
 	blockEnd := state.rich.block.End
+	if state.rich.block.Kind == markdownedit.Heading && !state.rich.virtual {
+		lineEnd := formatLineEnd(current.Text(), blockEnd)
+		if markerStart, _, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(current.Text()), formatLineStart(current.Text(), blockEnd), lineEnd); centered && blockEnd <= markerStart {
+			blockEnd = lineEnd
+		}
+	}
 	prose := state.rich.block.Kind == markdownedit.Paragraph || state.rich.block.Kind == markdownedit.Heading
 	terminal := blockEnd <= len(current.Text()) && strings.Trim(current.Text()[blockEnd:], "\r\n") == ""
 	between := state.rich.index+1 < len(state.parsed.Blocks) && strings.HasPrefix(current.Text()[blockEnd:], newline+newline)
@@ -3161,9 +3180,16 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.rich.selectionPaintX, state.rich.selectionPaintY, state.rich.selectionPainted = row.X+layout.inset, row.Y, true
 			state.rich.inlineSpans = append(state.rich.inlineSpans[:0], spans...)
 			state.rich.wrapped = false
+			state.rich.wrapOffsets = state.rich.wrapOffsets[:0]
 			if !state.rich.mixed {
 				state.rich.wrapRows = canvas.WrapRows(state.rich.wrapRows[:0], value, fontSize, weight, inputBounds.Width)
 				state.rich.wrapped = len(state.rich.wrapRows) > 1
+				if layout.kind == markdown.Heading && index < len(state.preview.centeredHeadings) && state.preview.centeredHeadings[index] && layout.centerX == 0 {
+					for _, wrapped := range state.rich.wrapRows {
+						width := canvas.TextWidthWeight(value[wrapped.Start:wrapped.End], fontSize, weight)
+						state.rich.wrapOffsets = append(state.rich.wrapOffsets, max(0, (inputBounds.Width-width)/2))
+					}
+				}
 				if layout.kind == markdown.Heading {
 					inputBounds.Height = float32(max(1, len(state.rich.wrapRows))) * lineHeight
 				}

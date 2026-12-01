@@ -31,6 +31,7 @@ const documentStyle = `
 html{color:#293238;background:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.65}
 body{max-width:840px;margin:48px auto;padding:0 28px;overflow-wrap:anywhere}
 h1,h2,h3,h4,h5,h6{line-height:1.3;margin:1.3em 0 .5em}
+.markstack-centered-heading{text-align:center}
 h1{font-size:2em;border-bottom:1px solid #dce2e6;padding-bottom:.25em}h2{font-size:1.5em;border-bottom:1px solid #e5e9ec;padding-bottom:.2em}
 p,ul,ol,blockquote,pre,table{margin:0 0 1em}blockquote{border-left:3px solid #76a2b6;margin-left:0;padding-left:16px;color:#58646a}
 pre{background:#f3f5f6;padding:16px;overflow-x:auto}code{font-family:ui-monospace,SFMono-Regular,monospace}p code,li code{background:#f3f5f6;padding:1px 3px}
@@ -105,6 +106,41 @@ func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error
 	source = bytes.TrimPrefix(source, []byte{0xef, 0xbb, 0xbf})
 	source = markdownsyntax.StripMetadata(source)
 	root := markdownParser.Parser().Parse(mdtext.NewReader(source))
+	if bytes.Contains(source, []byte(markdownsyntax.CenterHeadingMarker)) {
+		var masked []byte
+		centered := make(map[int]bool)
+		_ = ast.Walk(root, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+			if !entering {
+				return ast.WalkContinue, nil
+			}
+			heading, ok := node.(*ast.Heading)
+			if !ok || heading.Lines().Len() != 1 {
+				return ast.WalkContinue, nil
+			}
+			line := heading.Lines().At(0)
+			start, end, found := markdownsyntax.CenterHeadingMarkerRange(source, line.Start, line.Stop)
+			if found {
+				centered[line.Start] = true
+				if masked == nil {
+					masked = bytes.Clone(source)
+				}
+				for offset := start; offset < end; offset++ {
+					masked[offset] = ' '
+				}
+			}
+			return ast.WalkContinue, nil
+		})
+		if masked != nil {
+			source = masked
+			root = markdownParser.Parser().Parse(mdtext.NewReader(source))
+			_ = ast.Walk(root, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+				if heading, ok := node.(*ast.Heading); entering && ok && heading.Lines().Len() == 1 && centered[heading.Lines().At(0).Start] {
+					heading.SetAttributeString("class", []byte("markstack-centered-heading"))
+				}
+				return ast.WalkContinue, nil
+			})
+		}
+	}
 	if pdf {
 		markPDFContents(root, source)
 	}
@@ -232,6 +268,9 @@ func (filter *sanitizer) append(parent, source *htmlnode.Node) error {
 	_, alert := markdownsyntax.AlertClass(class)
 	_, inAlert := markdownsyntax.AlertClass(attribute(parent, "class"))
 	if filter.markdown && (tag == "div" && alert || tag == "p" && inAlert && class == "callout-title") {
+		clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "class", Val: class})
+	}
+	if filter.markdown && strings.HasPrefix(tag, "h") && len(tag) == 2 && tag[1] >= '1' && tag[1] <= '6' && class == "markstack-centered-heading" {
 		clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "class", Val: class})
 	}
 	if tag == "a" {

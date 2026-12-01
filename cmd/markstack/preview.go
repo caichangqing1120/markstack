@@ -391,6 +391,12 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 				layout.technicalEditable = layout.technicalEditable && len(layout.technical) > 0
 			}
 			rawHeight := layout.view.Layout(canvas, blockStyle, &part, width-layout.inset)
+			_, headingLineHeight := markdownHeadingGeometry(block.Level, view.night, style.Size)
+			if block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index] && rawHeight > headingLineHeight+0.5 {
+				blockStyle.HeadingAlign = markdown.AlignCenter
+				rawHeight = layout.view.Layout(canvas, blockStyle, &part, width-layout.inset)
+				layout.centerX = 0
+			}
 			if len(layout.technical) > 0 {
 				view.registerTechnicalLinks(layout.technical)
 			} else {
@@ -454,7 +460,7 @@ func (view *previewView) PaintMarked(canvas *gfx.Canvas, paint components.Markdo
 		return
 	}
 	block := &view.blocks[index]
-	paint.X += block.inset
+	paint.X += block.inset + block.centerX
 	paint.Y += block.top
 	paint.Look = components.MarkdownLook{Selection: color}
 	paint.Links = 0

@@ -202,6 +202,18 @@ func TestReadingModeCopiesTableInsideCallout(t *testing.T) {
 		len(state.preview.blocks[0].card.content.blocks) != 1 || state.preview.blocks[0].card.content.blocks[0].kind != markdown.Table {
 		t.Fatal("fixture did not render the callout table")
 	}
+	rowFound := false
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID == readingRows.At(0) {
+			rowFound = true
+			if hit.Label != "A\tB\n左\t右" {
+				t.Fatalf("reading hit exposed raw Markdown: %q", hit.Label)
+			}
+		}
+	}
+	if !rowFound {
+		t.Fatal("reading callout has no selectable hit")
+	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
 		t.Fatal(err)
 	}

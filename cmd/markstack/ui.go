@@ -1085,7 +1085,13 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			if state.readingVisibleLength(index) == 0 || top+block.height < bounds.Y {
 				continue
 			}
-			canvas.HitWithOptions(readingRows.At(index), ui.Rect{X: x, Y: top, Width: width, Height: block.height}, renderedPlain(&state.parsed, index), gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorText})
+			label := renderedPlain(&state.parsed, index)
+			if block.card.label != "" {
+				label = block.card.readingText()
+			} else if block.kind == markdown.Table {
+				label = block.table.readingText()
+			}
+			canvas.HitWithOptions(readingRows.At(index), ui.Rect{X: x, Y: top, Width: width, Height: block.height}, label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorText})
 		}
 	}
 	firstHit := len(canvas.Hits())

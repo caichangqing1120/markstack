@@ -1090,6 +1090,8 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 				label = block.card.readingText()
 			} else if block.kind == markdown.Table {
 				label = block.table.readingText()
+			} else if len(block.inline) > 0 {
+				label = block.inlineText
 			}
 			canvas.HitWithOptions(readingRows.At(index), ui.Rect{X: x, Y: top, Width: width, Height: block.height}, label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorText})
 		}

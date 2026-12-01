@@ -102,6 +102,7 @@ type previewBlock struct {
 	imageAlt                  string
 	imageWidth, imageHeight   float32
 	inline                    []inlineDrawRun
+	inlineText                string
 	inlineSize                float32
 	lineHeight                float32
 	technical                 []technicalRun
@@ -331,6 +332,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		layout.quoted = block.Quote > 0
 		layout.image, layout.imageAlt, layout.imageWidth, layout.imageHeight = gfx.Bitmap{}, "", 0, 0
 		layout.inline = nil
+		layout.inlineText = ""
 		layout.technical = nil
 		layout.technicalEditable = false
 		layout.vector, layout.vectorScale, layout.editorHeight, layout.mathFallback = vectorrender.Scene{}, 0, 0, false
@@ -350,6 +352,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 			layout.height = float32(layout.vector.Height)*layout.vectorScale + 16
 		} else if parts, ok := mixed[index]; ok && len(parts) > 0 {
 			layout.inline, layout.height = layoutInlineMedia(canvas, parts, style, width)
+			layout.inlineText = inlinePreviewText(parts)
 		} else if image, ok := images[index]; ok && image.bitmap.Width > 0 && image.bitmap.Height > 0 {
 			bitmap := image.bitmap
 			layout.image, layout.imageAlt = bitmap, image.alt
@@ -575,6 +578,8 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 			start, end := 0, block.view.TextLen()
 			if block.kind == markdown.Table {
 				end = block.table.visibleLength()
+			} else if len(block.inline) > 0 {
+				end = len(block.inlineText)
 			}
 			if index == selectionRange.first {
 				start = selectionRange.firstOffset
@@ -617,6 +622,16 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 						view.clickedInlineValid = true
 					}
 				} else {
+					if paint.Look.Selection.Alpha > 0 {
+						from := max(0, min(part.Selection.Anchor, part.Selection.Focus)-run.textStart)
+						to := min(len(run.text), max(part.Selection.Anchor, part.Selection.Focus)-run.textStart)
+						if from < to {
+							style := gfx.TextStyle{Size: block.inlineSize}
+							for _, span := range canvas.TextSelectionStyle(nil, run.text, style, from, to) {
+								canvas.Fill(ui.Rect{X: bounds.X + span.X, Y: bounds.Y, Width: span.Width, Height: bounds.Height}, paint.Look.Selection)
+							}
+						}
+					}
 					canvas.Label(run.text, bounds, gfx.TextStyle{Size: block.inlineSize, Color: paint.Look.Text})
 				}
 			}

@@ -98,6 +98,30 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 	if block := &state.preview.blocks[best]; len(block.technical) > 0 && state.preview.readingCanvas != nil {
 		return base.TextPoint{Surface: best, Offset: block.technicalOffsetAt(state.preview.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
 	}
+	if block := &state.preview.blocks[best]; len(block.inline) > 0 && state.preview.readingCanvas != nil {
+		left, _ := state.markdownColumn(state.previewRect)
+		bestRun, distanceRun := -1, float32(0)
+		for index := range block.inline {
+			run := &block.inline[index]
+			if run.text == "" {
+				continue
+			}
+			bounds := run.bounds
+			bounds.X += left
+			bounds.Y += baseY + block.top
+			gapX := max(bounds.X-point.X, point.X-bounds.X-bounds.Width, 0)
+			gapY := max(bounds.Y-point.Y, point.Y-bounds.Y-bounds.Height, 0)
+			distance := gapY*10000 + gapX
+			if bestRun < 0 || distance < distanceRun {
+				bestRun, distanceRun = index, distance
+			}
+		}
+		if bestRun >= 0 {
+			run := &block.inline[bestRun]
+			offset := state.preview.readingCanvas.TextOffsetAtStyle(run.text, gfx.TextStyle{Size: block.inlineSize}, point.X-left-run.bounds.X)
+			return base.TextPoint{Surface: best, Offset: run.textStart + offset}, true
+		}
+	}
 	offset, ok := state.preview.blocks[best].view.OffsetAt(point)
 	return base.TextPoint{Surface: best, Offset: offset}, ok
 }
@@ -150,6 +174,9 @@ func (state *model) readingVisibleLength(index int) int {
 	}
 	if block.kind == markdown.Table {
 		return block.table.visibleLength()
+	}
+	if len(block.inline) > 0 {
+		return len(block.inlineText)
 	}
 	return block.view.TextLen()
 }
@@ -228,6 +255,10 @@ func (state *model) readingSelectedText() string {
 			value := renderedPlain(&state.parsed, index)
 			start, end := part.Range([]byte(value))
 			return value[start:end]
+		}
+		if block := &state.preview.blocks[index]; len(block.inline) > 0 {
+			start, end := part.Range([]byte(block.inlineText))
+			return block.inlineText[start:end]
 		}
 		return state.preview.blocks[index].view.SelectedText(part)
 	})

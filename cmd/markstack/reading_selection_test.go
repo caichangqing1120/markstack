@@ -460,3 +460,42 @@ func TestReadingFormulaIsOneSelectableObject(t *testing.T) {
 	}
 	t.Fatal("selected formula has no visual highlight")
 }
+
+func TestReadingMixedImageParagraphCopiesVisibleText(t *testing.T) {
+	path, source := inlineImageFixture(t)
+	state, driver := testDriver(t)
+	if !state.openFile(path) {
+		t.Fatal(state.message)
+	}
+	clickID(t, driver, readModeID)
+	block := &state.preview.blocks[1]
+	if len(block.inline) == 0 || block.inlineText == "" {
+		t.Fatal("fixture has no mixed image paragraph")
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil {
+		t.Fatal(err)
+	}
+	if got := driver.Clipboard(); got != "图片\n"+block.inlineText+"\n尾段" || strings.Contains(got, "![") {
+		t.Fatalf("mixed image copy = %q", got)
+	}
+	run := block.inline[0]
+	column, _ := state.markdownColumn(state.previewRect)
+	x := column + run.bounds.X
+	y := state.previewRect.Y + previewTopInset - state.previewScroll + block.top + run.bounds.Y + 3
+	end := x + state.preview.readingCanvas.TextCaretStyle(run.text, gfx.TextStyle{Size: block.inlineSize}, len("前文"))
+	if err := driver.Press(x, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(end, y); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(end, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.readingSelectedText(); got != "前文" || state.session.Current().Text() != source {
+		t.Fatalf("mixed visible selection = %q source=%q", got, state.session.Current().Text())
+	}
+}

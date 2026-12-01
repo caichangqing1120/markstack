@@ -234,6 +234,21 @@ func TestCenteredStyledHeadingSplitKeepsInlineFormatting(t *testing.T) {
 	}
 }
 
+func TestCenteredHeadingSplitBeforeDuplicateParagraph(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("# TitleText" + markdownsyntax.CenterHeadingMarker + "\n\nText\n")
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(0))
+	state.rich.input.MoveTo(5, false)
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	want := "# Title" + markdownsyntax.CenterHeadingMarker + "\n\nText\n\nText\n"
+	if state.mode != renderedMode || state.session.Current().Text() != want || !state.rich.active || state.rich.input.String() != "Text" {
+		t.Fatalf("duplicate paragraph split = %q message=%q", state.session.Current().Text(), state.message)
+	}
+}
+
 func TestCenteringHeadingWithClosingHashesPreservesVisibleTitle(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("# 标题 #\n\n正文\n")

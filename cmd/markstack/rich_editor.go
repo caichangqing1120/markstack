@@ -2705,16 +2705,16 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 				insert := begin.Retain + string(source[markerStart:lineEnd]) + newline + newline + finish.Retain + string(source[finish.Offset:markerStart])
 				candidate := string(source[:begin.Offset]) + insert + string(source[lineEnd:])
 				blocks := markdownedit.Parse([]byte(candidate))
-				leftIndex, rightIndex := -1, -1
+				leftIndex := -1
 				for index, block := range blocks {
 					if block.Editable && block.Kind == markdownedit.Heading && block.Start == state.rich.block.Start && block.Visible == left {
 						leftIndex = index
 					}
-					if block.Editable && block.Kind == markdownedit.Paragraph && block.Visible == right && block.Start > state.rich.block.Start {
-						rightIndex = index
-					}
 				}
-				if leftIndex >= 0 && rightIndex >= 0 && rightIndex == leftIndex+1 {
+				rightIndex := leftIndex + 1
+				rightStart := begin.Offset + len(begin.Retain) + lineEnd - markerStart + 2*len(newline)
+				if leftIndex >= 0 && rightIndex < len(blocks) && blocks[rightIndex].Editable && blocks[rightIndex].Kind == markdownedit.Paragraph &&
+					blocks[rightIndex].Start == rightStart && blocks[rightIndex].Visible == right {
 					prior := state.rich
 					if err := current.EditRange(begin.Offset, lineEnd, insert); err != nil {
 						state.message = err.Error()

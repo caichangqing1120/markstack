@@ -23,11 +23,13 @@ func markdownCard(block *markdown.Block) bool {
 }
 
 type markdownCardLayout struct {
-	label, glyph string
-	accent       ui.Color
-	metadata     bool
-	metadataRows []string
-	content      *previewView
+	label, glyph    string
+	accent          ui.Color
+	metadata        bool
+	metadataRows    []string
+	metadataText    string
+	metadataOffsets []int
+	content         *previewView
 }
 
 func (view *previewView) layoutCard(canvas *gfx.Canvas, layout *previewBlock, style components.MarkdownStyle, block *markdown.Block, width float32) float32 {
@@ -61,7 +63,7 @@ func (view *previewView) layoutCard(canvas *gfx.Canvas, layout *previewBlock, st
 
 func (card *markdownCardLayout) readingText() string {
 	if card.metadata {
-		return strings.Join(card.metadataRows, "\n")
+		return card.metadataText
 	}
 	if card.content == nil {
 		return ""

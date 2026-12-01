@@ -39,10 +39,7 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 		card := &block.card
 		if card.metadata && len(card.metadataRows) > 0 {
 			row := min(max(int((point.Y-baseY-block.top-markdownCardHeader)/block.lineHeight), 0), len(card.metadataRows)-1)
-			offset := 0
-			for index := range row {
-				offset += len(card.metadataRows[index]) + 1
-			}
+			offset := card.metadataOffsets[row]
 			left, _ := state.markdownColumn(state.previewRect)
 			value := card.metadataRows[row]
 			if state.preview.readingCanvas != nil {

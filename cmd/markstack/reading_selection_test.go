@@ -245,3 +245,44 @@ func TestReadingModeCopiesTableInsideCallout(t *testing.T) {
 		t.Fatalf("nested table drag copy = %q", got)
 	}
 }
+
+func TestReadingMetadataSoftWrapCopiesLogicalLine(t *testing.T) {
+	state, driver := testDriver(t)
+	value := "title: " + strings.Repeat("长标题 需要原样保留 ", 12)
+	source := "---\n" + value + "\n---\n\n# Tail\n"
+	state.session.Current().Replace(source)
+	if err := driver.Resize(740, 520); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, readModeID)
+	card := &state.preview.blocks[0].card
+	if !card.metadata || len(card.metadataRows) < 2 || card.readingText() != value {
+		t.Fatalf("metadata did not wrap without changing text: rows=%v text=%q", card.metadataRows, card.readingText())
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil {
+		t.Fatal(err)
+	}
+	if got := driver.Clipboard(); got != value+"\nTail" {
+		t.Fatalf("wrapped YAML copy = %q", got)
+	}
+	column, _ := state.markdownColumn(state.previewRect)
+	block := &state.preview.blocks[0]
+	baseY := state.previewRect.Y + previewTopInset - state.previewScroll + block.top + markdownCardHeader
+	last := len(card.metadataRows) - 1
+	end := column + markdownCardInset + state.preview.readingCanvas.TextWidthStyle(card.metadataRows[last], metadataCardStyle(block.inlineSize))
+	if err := driver.Press(column+markdownCardInset, baseY+3, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(end, baseY+float32(last)*block.lineHeight+3); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(end, baseY+float32(last)*block.lineHeight+3, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.readingSelectedText(); got != strings.TrimRight(value, " ") {
+		t.Fatalf("drag over visual wrap inserted or removed text: %q", got)
+	}
+}

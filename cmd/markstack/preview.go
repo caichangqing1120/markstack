@@ -571,7 +571,7 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 		}
 		if index == selected {
 			part.Selection = selection
-		} else if selectionRange != nil && block.kind != markdown.Code && index >= selectionRange.first && index <= selectionRange.last {
+		} else if selectionRange != nil && index >= selectionRange.first && index <= selectionRange.last {
 			start, end := 0, block.view.TextLen()
 			if block.kind == markdown.Table {
 				end = block.table.visibleLength()
@@ -595,7 +595,7 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 			if block.kind == markdown.Item {
 				paintMarkdownListMarker(canvas, block.number, part.X+block.technical[0].bounds.X, part.Y, block.inlineSize, block.lineHeight, part.Look.Muted)
 			}
-			paintTechnicalInline(canvas, block.technical, part, appearance, paint.Base, block.technicalEditable)
+			paintTechnicalInline(canvas, block.technical, part, appearance, paint.Base, block.technicalEditable || selectionRange != nil)
 		} else if block.image.Width > 0 {
 			imageBounds := ui.Rect{X: paint.X, Y: top, Width: block.imageWidth, Height: block.imageHeight}
 			canvas.DrawBitmap(block.image, imageBounds)

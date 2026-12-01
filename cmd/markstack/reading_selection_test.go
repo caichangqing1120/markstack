@@ -286,3 +286,73 @@ func TestReadingMetadataSoftWrapCopiesLogicalLine(t *testing.T) {
 		t.Fatalf("drag over visual wrap inserted or removed text: %q", got)
 	}
 }
+
+func TestReadingTechnicalTextCanBeDragged(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("Before ==highlight== after\n\n> [!NOTE]\n> Callout ==mark== text\n")
+	clickID(t, driver, readModeID)
+	for _, scenario := range []struct {
+		block int
+		from  int
+		to    int
+		want  string
+	}{
+		{0, len("Before "), len("Before highlight"), "highlight"},
+		{1, len("Callout "), len("Callout mark"), "mark"},
+	} {
+		block := &state.preview.blocks[scenario.block]
+		if block.card.content != nil {
+			block = &block.card.content.blocks[0]
+		}
+		if len(block.technical) == 0 {
+			t.Fatalf("block %d has no technical runs", scenario.block)
+		}
+		start := block.technicalCaret(state.preview.readingCanvas, scenario.from, false)
+		end := block.technicalCaret(state.preview.readingCanvas, scenario.to, false)
+		if err := driver.Press(start.X, start.Y+3, gfx.PointerButtonPrimary); err != nil {
+			t.Fatal(err)
+		}
+		if err := driver.Move(end.X, end.Y+3); err != nil {
+			t.Fatal(err)
+		}
+		if err := driver.Release(end.X, end.Y+3, gfx.PointerButtonPrimary); err != nil {
+			t.Fatal(err)
+		}
+		if got := state.readingSelectedText(); got != scenario.want {
+			t.Fatalf("technical block %d copy = %q", scenario.block, got)
+		}
+	}
+}
+
+func TestReadingCodeSelectionHasVisibleHighlight(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("```go\nalpha\nbeta\n```\n")
+	clickID(t, driver, readModeID)
+	block := &state.preview.blocks[0]
+	start, startOK := block.view.CaretAt(0)
+	end, endOK := block.view.CaretAt(len("alpha"))
+	if !startOK || !endOK {
+		t.Fatal("code block has no selectable positions")
+	}
+	if err := driver.Press(start.X, start.Y+3, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(end.X, end.Y+3); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(end.X, end.Y+3, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.readingSelectedText(); got != "alpha" {
+		t.Fatalf("code selection copied %q", got)
+	}
+	_, palette := state.look()
+	selection := palette.accent
+	selection.Alpha = .25
+	for _, primitive := range driver.Snapshot().Primitives {
+		if primitive.Color == selection && primitive.Bounds.Y >= start.Y-1 && primitive.Bounds.Y <= start.Y+start.Height {
+			return
+		}
+	}
+	t.Fatal("reading code selection was copied without visible highlight")
+}

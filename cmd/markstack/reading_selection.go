@@ -83,6 +83,9 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 				if inner.kind == markdown.Table {
 					return base.TextPoint{Surface: best, Offset: offset + inner.table.readingOffsetAt(point, contentX, contentY+inner.top)}, true
 				}
+				if len(inner.technical) > 0 && state.preview.readingCanvas != nil {
+					return base.TextPoint{Surface: best, Offset: offset + inner.technicalOffsetAt(state.preview.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
+				}
 				local, ok := inner.view.OffsetAt(point)
 				return base.TextPoint{Surface: best, Offset: offset + local}, ok
 			}
@@ -91,6 +94,9 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 	if block := &state.preview.blocks[best]; block.kind == markdown.Table {
 		left, _ := state.markdownColumn(state.previewRect)
 		return base.TextPoint{Surface: best, Offset: block.table.readingOffsetAt(point, left, baseY+block.top)}, true
+	}
+	if block := &state.preview.blocks[best]; len(block.technical) > 0 && state.preview.readingCanvas != nil {
+		return base.TextPoint{Surface: best, Offset: block.technicalOffsetAt(state.preview.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
 	}
 	offset, ok := state.preview.blocks[best].view.OffsetAt(point)
 	return base.TextPoint{Surface: best, Offset: offset}, ok

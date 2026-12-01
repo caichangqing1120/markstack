@@ -134,6 +134,33 @@ func TestReadingSelectionShortcutsLeaveFindInputAlone(t *testing.T) {
 	}
 }
 
+func TestReadingCanSelectVisibleTextWithFindOpen(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("First highlight\n\nSecond\n")
+	clickID(t, driver, readModeID)
+	clickID(t, driver, findDocumentID)
+	if err := driver.Type("First"); err != nil {
+		t.Fatal(err)
+	}
+	start, startOK := state.preview.blocks[0].view.CaretAt(0)
+	end, endOK := state.preview.blocks[0].view.CaretAt(len("First"))
+	if !startOK || !endOK {
+		t.Fatal("find result has no selectable position")
+	}
+	if err := driver.Press(start.X, start.Y+3, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(end.X, end.Y+3); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(end.X, end.Y+3, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.readingSelectedText(); got != "First" || !state.findOpen {
+		t.Fatalf("reading selection with Find open = %q, find=%v", got, state.findOpen)
+	}
+}
+
 func TestReadingModeCopiesCardText(t *testing.T) {
 	state, driver := testDriver(t)
 	source := "---\ntitle: 原文\n---\n\n> [!NOTE] Custom\n> First **bold**\n\n# Tail\n"
@@ -355,4 +382,81 @@ func TestReadingCodeSelectionHasVisibleHighlight(t *testing.T) {
 		}
 	}
 	t.Fatal("reading code selection was copied without visible highlight")
+}
+
+func TestReadingTechnicalTableCellUsesPaintedTextPositions(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("| Before $x$ after | B |\n| :---: | --- |\n| 1 | 2 |\n")
+	clickID(t, driver, readModeID)
+	block := &state.preview.blocks[0]
+	cell := &block.table.cells[0]
+	if len(cell.technical) < 2 || !strings.HasPrefix(cell.technical[0].text, "Before") {
+		t.Fatalf("table cell did not render technical text: %+v", cell.technical)
+	}
+	column, _ := state.markdownColumn(state.previewRect)
+	left := column + 13 + tableTextInset(cell.align, block.table.columns[0], cell.technicalWidth)
+	top := state.previewRect.Y + previewTopInset - state.previewScroll + block.top + 6
+	run := cell.technical[0]
+	startX := left + run.bounds.X
+	endX := startX + state.preview.readingCanvas.TextCaretStyle(run.text, run.style, len("Before"))
+	y := top + run.rowTop + 3
+	if err := driver.Press(startX, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(endX, y); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(endX, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.readingSelectedText(); got != "Before" {
+		t.Fatalf("technical table drag copied %q", got)
+	}
+}
+
+func TestReadingFormulaIsOneSelectableObject(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("Before $x$ after\n")
+	clickID(t, driver, readModeID)
+	block := &state.preview.blocks[0]
+	formula := -1
+	for index := range block.technical {
+		if block.technical[index].scene.Width > 0 {
+			formula = index
+			break
+		}
+	}
+	if formula < 0 {
+		t.Fatal("formula did not render as a scene")
+	}
+	run := block.technical[formula]
+	y := block.technicalOrigin.Y + run.rowTop + 3
+	left := block.technicalOrigin.X + run.bounds.X + 1
+	right := block.technicalOrigin.X + run.bounds.X + run.bounds.Width - 1
+	start, startOK := state.readingSelectionPoint(gfx.Point{X: left, Y: y})
+	end, endOK := state.readingSelectionPoint(gfx.Point{X: right, Y: y})
+	if !startOK || !endOK || start.Offset != run.start || end.Offset != run.start+run.visibleLength() {
+		t.Fatalf("formula offsets = %+v, %+v, run=%+v", start, end, run)
+	}
+	if err := driver.Press(left, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(right, y); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(right, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.readingSelectedText(); got == "" {
+		t.Fatal("formula drag copied nothing")
+	}
+	_, palette := state.look()
+	selection := palette.accent
+	selection.Alpha = .25
+	for _, primitive := range driver.Snapshot().Primitives {
+		if primitive.Color == selection && primitive.Bounds.X <= left && primitive.Bounds.X+primitive.Bounds.Width >= right {
+			return
+		}
+	}
+	t.Fatal("selected formula has no visual highlight")
 }

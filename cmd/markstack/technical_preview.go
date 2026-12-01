@@ -327,8 +327,15 @@ type technicalRun struct {
 	scale                  float32
 	strike, mono, fallback bool
 	extended               uint8
-	start                  int
+	start, length          int
 	rowTop, rowHeight      float32
+}
+
+func (run technicalRun) visibleLength() int {
+	if run.scene.Width > 0 {
+		return run.length
+	}
+	return len(run.text)
 }
 
 func (view *previewView) editableTechnical(spans []markdown.Span) bool {
@@ -452,7 +459,7 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 				continue
 			}
 			scale := vectorFit(scene, width-inset)
-			run := technicalRun{scene: scene, scale: scale, link: span.Link,
+			run := technicalRun{scene: scene, scale: scale, link: span.Link, start: spanOffset + from, length: formula.length,
 				bounds: ui.Rect{Width: float32(scene.Width) * scale, Height: float32(scene.Height) * scale}}
 			push(run, float32(scene.Baseline)*scale, float32(scene.Height-scene.Baseline)*scale)
 		}
@@ -485,6 +492,10 @@ func paintTechnicalInline(canvas *gfx.Canvas, runs []technicalRun, paint compone
 		}
 		if run.scene.Width > 0 {
 			paintVector(canvas, run.scene, bounds.X, bounds.Y, run.scale, appearance, color)
+			if selectText && paint.Look.Selection.Alpha > 0 && min(paint.Selection.Anchor, paint.Selection.Focus) < run.start+run.visibleLength() &&
+				max(paint.Selection.Anchor, paint.Selection.Focus) > run.start {
+				canvas.Fill(bounds, paint.Look.Selection)
+			}
 			continue
 		}
 		if run.mono {

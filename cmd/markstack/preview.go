@@ -866,7 +866,7 @@ func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPa
 			}
 			if len(cell.technical) > 0 {
 				part.X += tableTextInset(cell.align, width, cell.technicalWidth)
-				paintTechnicalInline(canvas, cell.technical, part, appearance, linkOffset, false)
+				paintTechnicalInline(canvas, cell.technical, part, appearance, linkOffset, selected)
 				offsetX += width
 				continue
 			}

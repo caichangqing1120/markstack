@@ -81,7 +81,7 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 				}
 				inner := &card.content.blocks[bestInner]
 				if inner.kind == markdown.Table {
-					return base.TextPoint{Surface: best, Offset: offset + inner.table.readingOffsetAt(point, contentX, contentY+inner.top)}, true
+					return base.TextPoint{Surface: best, Offset: offset + inner.table.readingOffsetAt(state.preview.readingCanvas, point, contentX, contentY+inner.top)}, true
 				}
 				if len(inner.technical) > 0 && state.preview.readingCanvas != nil {
 					return base.TextPoint{Surface: best, Offset: offset + inner.technicalOffsetAt(state.preview.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
@@ -93,7 +93,7 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 	}
 	if block := &state.preview.blocks[best]; block.kind == markdown.Table {
 		left, _ := state.markdownColumn(state.previewRect)
-		return base.TextPoint{Surface: best, Offset: block.table.readingOffsetAt(point, left, baseY+block.top)}, true
+		return base.TextPoint{Surface: best, Offset: block.table.readingOffsetAt(state.preview.readingCanvas, point, left, baseY+block.top)}, true
 	}
 	if block := &state.preview.blocks[best]; len(block.technical) > 0 && state.preview.readingCanvas != nil {
 		return base.TextPoint{Surface: best, Offset: block.technicalOffsetAt(state.preview.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
@@ -102,7 +102,7 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 	return base.TextPoint{Surface: best, Offset: offset}, ok
 }
 
-func (table *previewTable) readingOffsetAt(point gfx.Point, left, top float32) int {
+func (table *previewTable) readingOffsetAt(canvas *gfx.Canvas, point gfx.Point, left, top float32) int {
 	if len(table.columns) == 0 || len(table.rows) == 0 {
 		return 0
 	}
@@ -131,9 +131,14 @@ func (table *previewTable) readingOffsetAt(point gfx.Point, left, top float32) i
 	for index := range cellIndex {
 		offset += table.cells[index].view.TextLen() + 1
 	}
-	cellOffset, ok := table.cells[cellIndex].view.OffsetAt(point)
+	cell := &table.cells[cellIndex]
+	if len(cell.technical) > 0 && canvas != nil {
+		origin := ui.Point{X: left + 13 + tableTextInset(cell.align, table.columns[column], cell.technicalWidth), Y: top + 6}
+		return offset + technicalRunsOffsetAt(canvas, cell.technical, origin, ui.Point{X: point.X, Y: point.Y})
+	}
+	cellOffset, ok := cell.view.OffsetAt(point)
 	if !ok {
-		cellOffset = table.cells[cellIndex].view.TextLen()
+		cellOffset = cell.view.TextLen()
 	}
 	return offset + cellOffset
 }
@@ -151,7 +156,7 @@ func (state *model) readingVisibleLength(index int) int {
 
 func (state *model) onReadingSelectionPointer(event gfx.PointerEvent) gfx.EventResult {
 	if state.mode != readMode || state.session.Pending() != nil || state.settingsOpen || state.fileMenuOpen || state.recentOpen ||
-		state.findOpen || state.palette.query != nil || state.imageInspector.open || state.mediaManager.open {
+		state.palette.query != nil || state.imageInspector.open || state.mediaManager.open {
 		return gfx.EventResult{}
 	}
 	current := state.session.Current()

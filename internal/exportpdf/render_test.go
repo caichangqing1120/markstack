@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"markstack/internal/markdownsyntax"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,17 @@ import (
 	"testing"
 	"unicode"
 )
+
+func TestCenteredHeadingPDFOmitsMetadata(t *testing.T) {
+	data, err := RenderMarkdown([]byte("# 文件标题"+markdownsyntax.CenterHeadingMarker+"\n\n正文\n"), nil, testFont(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	visible := pdfText(t, data)
+	if !strings.Contains(visible, "文件标题") || !strings.Contains(visible, "正文") || strings.Contains(visible, "markstack:heading-center") {
+		t.Fatalf("centered PDF text = %q", visible)
+	}
+}
 
 func testFont(t *testing.T) []byte {
 	t.Helper()

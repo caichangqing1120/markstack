@@ -43,6 +43,10 @@ func (printer *pageRenderer) headingHeight(level int) float64 {
 
 func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 	level := headingLevel(node)
+	centered := false
+	for _, attribute := range node.Attr {
+		centered = centered || attribute.Key == "class" && attribute.Val == "markstack-centered-heading"
+	}
 	title := printer.headingOutlineTitle(node)
 	if err := validatePDFText(title); err != nil {
 		return err
@@ -59,13 +63,21 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 		}
 	}
 	if printer.hasVector(node) || hasExtendedStyle(node) {
-		flow := inlineFlow{printer: printer, x: printer.contentX(), limit: printer.contentWidth(), size: size, onFirstLine: mark}
+		flow := inlineFlow{printer: printer, x: printer.contentX(), limit: printer.contentWidth(), size: size, onFirstLine: mark, center: centered}
 		return flow.render(node, "", 2)
 	}
 	if title != "" && printer.pdf.GetY()+lineHeight > printer.bottom() {
 		printer.pdf.AddPage()
 	}
 	mark()
+	if centered {
+		printer.pdf.SetFont("Unicode", "", size)
+		printer.pdf.SetTextColor(41, 50, 56)
+		printer.pdf.SetX(printer.contentX())
+		printer.pdf.MultiCell(printer.contentWidth(), lineHeight, strings.TrimSpace(visible(node)), "", "C", false)
+		printer.pdf.Ln(2)
+		return printer.pdf.Error()
+	}
 	return printer.text(visible(node), size, lineHeight, 2)
 }
 

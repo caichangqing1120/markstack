@@ -9,7 +9,6 @@ import (
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/text"
 	"markstack/internal/markdownsyntax"
 )
 
@@ -42,7 +41,7 @@ func MarkdownFragment(source []byte) ([]byte, error) {
 	}
 	source = bytes.TrimPrefix(source, []byte{0xef, 0xbb, 0xbf})
 	source = markdownsyntax.StripMetadata(source)
-	root := gfmFragment.Parser().Parse(text.NewReader(source))
+	source, root := parseCenteredHeadings(source, gfmFragment.Parser())
 	var fragment fragmentBuffer
 	if err := gfmFragment.Renderer().Render(&fragment, source, root); err != nil {
 		return nil, err

@@ -45,6 +45,8 @@ MarkStack (墨栈) is a native desktop Markdown workspace built in **Go 1.26** a
 | **Local Images & Optional Cloud Upload** | By default, pasted images are saved into your local `assets/` folder (with orphan image audit & Trash cleanup). If you publish articles online and want public image URLs instead of local files, configure **Settings → Image Upload** with your own HTTP upload endpoint or S3-compatible bucket (AWS S3 / Cloudflare R2 / MinIO / Aliyun OSS): pasted images upload automatically and insert their URL (with one-click fallback to local `assets/` if offline, and `0600` private credential storage). |
 | **Workspace Intelligence & Safety** | Live word/character/reading-time stats, foldable Outline with search, workspace **Backlinks**, **Command Palette** (`Primary+Shift+P`), **Quick Open** (`Primary+P`), external disk change conflict banner, crash-safe recovery journal, and signed multi-base delta auto-updates. |
 
+In Rendered mode, use **Paragraph → Center heading** (or the heading's context menu) to center a Markdown heading without inserting spaces. The file retains its `#` heading and stores the alignment as an invisible `<!-- markstack:heading-center -->` marker on the same line. Other Markdown editors still recognize the heading, though they may display it left-aligned.
+
 ## Keyboard Shortcuts
 
 > `Primary` is `⌘` (Command) on macOS and `Ctrl` on Windows / Linux.

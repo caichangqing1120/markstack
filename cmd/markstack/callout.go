@@ -23,11 +23,13 @@ func markdownCard(block *markdown.Block) bool {
 }
 
 type markdownCardLayout struct {
-	label, glyph string
-	accent       ui.Color
-	metadata     bool
-	metadataRows []string
-	content      *previewView
+	label, glyph    string
+	accent          ui.Color
+	metadata        bool
+	metadataRows    []string
+	metadataText    string
+	metadataOffsets []int
+	content         *previewView
 }
 
 func (view *previewView) layoutCard(canvas *gfx.Canvas, layout *previewBlock, style components.MarkdownStyle, block *markdown.Block, width float32) float32 {
@@ -59,7 +61,32 @@ func (view *previewView) layoutCard(canvas *gfx.Canvas, layout *previewBlock, st
 	return markdownCardHeader + markdownCardBottom + contentHeight
 }
 
-func (card *markdownCardLayout) paint(canvas *gfx.Canvas, block *previewBlock, paint components.MarkdownPaint, editing bool, appearance markdownAppearance) {
+func (card *markdownCardLayout) readingText() string {
+	if card.metadata {
+		return card.metadataText
+	}
+	if card.content == nil {
+		return ""
+	}
+	var parts []string
+	for index := range card.content.blocks {
+		block := &card.content.blocks[index]
+		value := ""
+		if block.kind == markdown.Table {
+			value = block.table.readingText()
+		} else if block.vector.Width > 0 {
+			value = block.sourceText
+		} else {
+			value = block.view.SelectedText(base.TextRange{Focus: block.view.TextLen()})
+		}
+		if value != "" {
+			parts = append(parts, value)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func (card *markdownCardLayout) paint(canvas *gfx.Canvas, block *previewBlock, paint components.MarkdownPaint, editing bool, appearance markdownAppearance, selection *base.TextRange) {
 	box := ui.Rect{X: paint.X, Y: paint.Y, Width: block.width, Height: block.height}
 	fill := appearance.palette.background.Mix(card.accent, .09)
 	canvas.RoundedBorder(box, 8, 1, fill.Mix(card.accent, .21), fill)
@@ -79,10 +106,39 @@ func (card *markdownCardLayout) paint(canvas *gfx.Canvas, block *previewBlock, p
 	paint.X += markdownCardInset
 	paint.Y += markdownCardHeader
 	if card.metadata {
-		card.paintMetadata(canvas, block, paint)
+		card.paintMetadata(canvas, block, paint, selection)
 	} else {
 		part := paint
 		part.Selection = base.TextRange{}
-		card.content.Paint(canvas, part)
+		if selection == nil {
+			card.content.Paint(canvas, part)
+		} else {
+			first, last, from, to := -1, -1, 0, 0
+			start, end := selection.Range([]byte(card.readingText()))
+			offset := 0
+			for index := range card.content.blocks {
+				inner := &card.content.blocks[index]
+				length := inner.view.TextLen()
+				if inner.kind == markdown.Table {
+					length = inner.table.visibleLength()
+				} else if inner.vector.Width > 0 {
+					length = len(inner.sourceText)
+				}
+				if length > 0 && start < offset+length && end > offset {
+					if first < 0 {
+						first, from = index, max(0, start-offset)
+					}
+					last, to = index, min(length, end-offset)
+				}
+				if length > 0 {
+					offset += length + 1
+				}
+			}
+			if first < 0 {
+				card.content.Paint(canvas, part)
+			} else {
+				card.content.PaintSelectionRange(canvas, part, &renderedSelection{active: true, first: first, last: last, firstOffset: from, lastOffset: to})
+			}
+		}
 	}
 }

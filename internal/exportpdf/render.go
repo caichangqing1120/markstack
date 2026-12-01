@@ -117,6 +117,7 @@ type inlineFlow struct {
 	x, limit, size float64
 	lines          [][]inlineGlyph
 	measureOnly    bool
+	center         bool
 	onFirstLine    func()
 }
 
@@ -628,7 +629,15 @@ func (flow *inlineFlow) draw(line []inlineGlyph) {
 		flow.onFirstLine = nil
 	}
 	y := flow.printer.pdf.GetY()
-	flow.drawAt(line, flow.x, y, up)
+	x := flow.x
+	if flow.center {
+		width := float64(0)
+		for _, glyph := range line {
+			width += glyph.width
+		}
+		x += max(0, (flow.limit-width)/2)
+	}
+	flow.drawAt(line, x, y, up)
 	flow.printer.pdf.SetXY(flow.x, y+up+down)
 }
 

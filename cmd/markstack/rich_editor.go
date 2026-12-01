@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -53,6 +54,7 @@ type renderedEditor struct {
 	mixed                 bool
 	inlineSpans           []markdown.Span
 	wrapRows              []gfx.TextRow
+	wrapOffsets           []float32
 	wrapCanvas            *gfx.Canvas
 	wrapX                 float32
 	wrapY                 float32
@@ -170,7 +172,7 @@ func (rich *renderedEditor) SelectionContains(point gfx.Point, startByte, endByt
 		for _, span := range rich.wrapCanvas.TextSelection(nil, value[row.Start:row.End], rich.wrapSize, rich.wrapWeight,
 			max(startByte, row.Start)-row.Start, min(endByte, row.End)-row.Start) {
 			bounds := gfx.Rect{
-				X: rich.wrapX + span.X, Y: rich.wrapY + float32(rowIndex)*rich.wrapLineHeight,
+				X: rich.wrapX + rich.rowOffset(rowIndex) + span.X, Y: rich.wrapY + float32(rowIndex)*rich.wrapLineHeight,
 				Width: span.Width, Height: min(rich.wrapLineHeight, rich.wrapSize*1.4),
 			}
 			if contains(bounds, point) {
@@ -260,7 +262,7 @@ func (rich *renderedEditor) offsetAt(point ui.Point) (int, bool) {
 	rowIndex := max(0, min(int((point.Y-rich.wrapY)/rich.wrapLineHeight), len(rich.wrapRows)-1))
 	row := rich.wrapRows[rowIndex]
 	value := rich.input.String()
-	return row.Start + rich.wrapCanvas.TextOffsetAt(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, point.X-rich.wrapX), true
+	return row.Start + rich.wrapCanvas.TextOffsetAt(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, point.X-rich.wrapX-rich.rowOffset(rowIndex)), true
 }
 
 func (rich *renderedEditor) CaretBounds() (ui.Rect, bool) {
@@ -310,8 +312,15 @@ func (rich *renderedEditor) caretBoundsAt(offset int, upstream bool) (ui.Rect, b
 	index := rich.caretRow(offset, upstream)
 	row := rich.wrapRows[index]
 	position := min(offset, row.End)
-	x := rich.wrapX + rich.wrapCanvas.TextCaret(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, position-row.Start)
+	x := rich.wrapX + rich.rowOffset(index) + rich.wrapCanvas.TextCaret(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, position-row.Start)
 	return ui.Rect{X: x, Y: rich.wrapY + float32(index)*rich.wrapLineHeight, Width: 1, Height: height}, true
+}
+
+func (rich *renderedEditor) rowOffset(index int) float32 {
+	if index >= 0 && index < len(rich.wrapOffsets) {
+		return rich.wrapOffsets[index]
+	}
+	return 0
 }
 
 func (rich *renderedEditor) caretRow(offset int, upstream bool) int {
@@ -345,7 +354,8 @@ func (rich *renderedEditor) paintTextRows(canvas *gfx.Canvas, bounds ui.Rect, in
 	}
 	selectionColor.Alpha = 0.25
 	for rowIndex, line := range rich.wrapRows {
-		lineBounds := ui.Rect{X: bounds.X, Y: bounds.Y + float32(rowIndex)*rich.wrapLineHeight, Width: bounds.Width, Height: rich.wrapLineHeight}
+		shift := rich.rowOffset(rowIndex)
+		lineBounds := ui.Rect{X: bounds.X + shift, Y: bounds.Y + float32(rowIndex)*rich.wrapLineHeight, Width: bounds.Width - shift, Height: rich.wrapLineHeight}
 		if end > line.Start && start < line.End {
 			for _, span := range canvas.TextSelection(nil, value[line.Start:line.End], rich.wrapSize, rich.wrapWeight, max(start, line.Start)-line.Start, min(end, line.End)-line.Start) {
 				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y, Width: span.Width, Height: min(rich.wrapLineHeight, rich.wrapSize*1.4)}, selectionColor)
@@ -487,7 +497,7 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 		goal = rich.wrapGoalX
 	}
 	next := rich.wrapRows[target]
-	offset := next.Start + rich.wrapCanvas.TextOffsetAt(value[next.Start:next.End], rich.wrapSize, rich.wrapWeight, goal)
+	offset := next.Start + rich.wrapCanvas.TextOffsetAt(value[next.Start:next.End], rich.wrapSize, rich.wrapWeight, goal-rich.rowOffset(target))
 	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
 	upstream := target+1 < len(rich.wrapRows) && rich.wrapRows[target+1].Start == offset && offset == next.End
 	rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, upstream, false
@@ -1237,9 +1247,9 @@ func (state *model) refuseRenderedInput(previous, replacement string) {
 	if start == 0 && oldEnd == 0 && newEnd > 0 && strings.TrimSpace(string(newRunes[:newEnd])) == "" {
 		switch {
 		case rich.block.Kind == markdownedit.Heading:
-			state.message = state.local("标题开头的空格是 Markdown 结构空白，排版模式无法显示；原文未改，请切源码模式修改", "Leading heading spaces are Markdown structural whitespace and cannot be shown here. Source unchanged; edit in Source mode.")
+			state.message = state.local("标题开头的空白无法安全映射；原文未改，请切源码模式修改", "Leading heading whitespace cannot be mapped safely; source unchanged. Edit in Source mode.")
 		case rich.block.Kind == markdownedit.ListItem && rich.block.Task:
-			state.message = state.local("任务开头的空格是 Markdown 结构空白，排版模式无法显示；原文未改，请切源码模式修改", "Leading task spaces are Markdown structural whitespace and cannot be shown here. Source unchanged; edit in Source mode.")
+			state.message = state.local("任务开头的空白无法安全映射；原文未改，请切源码模式修改", "Leading task whitespace cannot be mapped safely; source unchanged. Edit in Source mode.")
 		}
 	}
 	state.focusRequest = richInputID
@@ -1272,6 +1282,43 @@ func applyRenderedSource(current *session.Document, before string, block markdow
 		return nil
 	}
 	return current.EditRange(start, endBefore, after[start:endAfter])
+}
+
+func (state *model) deleteRenderedHeading(event app.TextEvent) bool {
+	rich := &state.rich
+	current := state.session.Current()
+	if event.Kind != app.TextCommandEvent || rich.virtual || rich.block.Kind != markdownedit.Heading ||
+		current == nil || current.ID != rich.documentID || current.Text() != rich.source || current.ReadOnly() {
+		return false
+	}
+	if _, composing := rich.input.Composition(); composing {
+		return false
+	}
+	selection := rich.input.Selection()
+	all := selection.Start == 0 && selection.End == rich.input.RuneCount()
+	atStart := selection.Start == 0 && selection.End == 0 && event.Command == app.TextDeleteBackward
+	if !all && !atStart {
+		return false
+	}
+	context := state.formatContext()
+	start := formatLineStart(context.source, rich.block.Start)
+	end := formatLineEnd(context.source, start)
+	indent, prefix, body := splitFormatPrefix(context.source[start:end])
+	if formatHeadingLevel(prefix) == 0 {
+		return false
+	}
+	if all {
+		body = ""
+	} else {
+		markerStart, markerEnd, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(context.source), start, end)
+		bodyStart := start + len(indent) + len(prefix)
+		if centered && markerStart >= bodyStart {
+			body = body[:markerStart-bodyStart] + body[markerEnd-bodyStart:]
+		}
+		body = atxClosing.ReplaceAllString(body, "")
+	}
+	state.commitFormat(context, start, end, body, start, start, markdownedit.Paragraph, -1)
+	return current.Text() != context.source
 }
 
 func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, error) {
@@ -1420,6 +1467,10 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		return app.TextState{Redraw: true}, nil
 	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteBackward {
+		if state.deleteRenderedHeading(event) {
+			state.invalidator.Invalidate()
+			return state.m2TextResult(), nil
+		}
 		if result := state.removeVirtualParagraph(); result.Handled {
 			state.focusRequest = result.Focus
 			state.invalidator.Invalidate()
@@ -1434,6 +1485,10 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			next.Redraw = true
 			return next, nil
 		}
+	}
+	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteForward && state.deleteRenderedHeading(event) {
+		state.invalidator.Invalidate()
+		return state.m2TextResult(), nil
 	}
 	marked, composing := rich.input.Composition()
 	if rich.virtual && !composing && (event.Kind != app.TextCommandEvent || event.Command != app.TextUndo && event.Command != app.TextRedo) {
@@ -1487,6 +1542,20 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		if len(stack) > 0 && (!stack[len(stack)-1].inputChanged || !hasInputHistory) {
 			if result, handled := state.stepCrossHistory(event.Command == app.TextUndo, false); handled {
 				return result, nil
+			}
+		}
+	}
+	if !rich.virtual && (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.HasPrefix(event.Text, " ") {
+		switch rich.block.Kind {
+		case markdownedit.Heading, markdownedit.Paragraph, markdownedit.Quote, markdownedit.ListItem:
+			start := rich.input.Selection().Start
+			if event.HasReplacement {
+				start = event.Replacement.Start
+			}
+			value := rich.input.String()
+			if start >= 0 && start <= rich.input.RuneCount() && strings.Trim(value[:byteOffsetOfRune(value, start)], " \u00a0") == "" {
+				leading := len(event.Text) - len(strings.TrimLeft(event.Text, " "))
+				event.Text = strings.Repeat("\u00a0", leading) + event.Text[leading:]
 			}
 		}
 	}
@@ -2496,6 +2565,12 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 		}
 	}
 	blockEnd := state.rich.block.End
+	if state.rich.block.Kind == markdownedit.Heading && !state.rich.virtual {
+		lineEnd := formatLineEnd(current.Text(), blockEnd)
+		if markerStart, _, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(current.Text()), formatLineStart(current.Text(), blockEnd), lineEnd); centered && blockEnd <= markerStart {
+			blockEnd = lineEnd
+		}
+	}
 	prose := state.rich.block.Kind == markdownedit.Paragraph || state.rich.block.Kind == markdownedit.Heading
 	terminal := blockEnd <= len(current.Text()) && strings.Trim(current.Text()[blockEnd:], "\r\n") == ""
 	between := state.rich.index+1 < len(state.parsed.Blocks) && strings.HasPrefix(current.Text()[blockEnd:], newline+newline)
@@ -2622,6 +2697,44 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 	finish, finishErr := markdownedit.CrossBlockEdgeAt(source, state.rich.block, endByte, true)
 	mapped := beginErr == nil && finishErr == nil && begin.Offset <= finish.Offset
 	if prose && mapped && selection.Start == selection.End && selection.Start > 0 && selection.End < state.rich.input.RuneCount() {
+		if state.rich.block.Kind == markdownedit.Heading {
+			lineEnd := formatLineEnd(current.Text(), state.rich.block.Start)
+			markerStart, _, centered := markdownsyntax.CenterHeadingMarkerRange(source, formatLineStart(current.Text(), state.rich.block.Start), lineEnd)
+			if centered && finish.Offset <= markerStart {
+				left, right := value[:startByte], value[endByte:]
+				insert := begin.Retain + string(source[markerStart:lineEnd]) + newline + newline + finish.Retain + string(source[finish.Offset:markerStart])
+				candidate := string(source[:begin.Offset]) + insert + string(source[lineEnd:])
+				blocks := markdownedit.Parse([]byte(candidate))
+				leftIndex := -1
+				for index, block := range blocks {
+					if block.Editable && block.Kind == markdownedit.Heading && block.Start == state.rich.block.Start && block.Visible == left {
+						leftIndex = index
+					}
+				}
+				rightIndex := leftIndex + 1
+				rightStart := begin.Offset + len(begin.Retain) + lineEnd - markerStart + 2*len(newline)
+				if leftIndex >= 0 && rightIndex < len(blocks) && blocks[rightIndex].Editable && blocks[rightIndex].Kind == markdownedit.Paragraph &&
+					blocks[rightIndex].Start == rightStart && blocks[rightIndex].Visible == right {
+					prior := state.rich
+					if err := current.EditRange(begin.Offset, lineEnd, insert); err != nil {
+						state.message = err.Error()
+						return gfx.EventResult{Handled: true, Repaint: true}
+					}
+					state.parseEditableMarkdown(current.Text())
+					mapping := renderedMapping(&state.parsed, blocks)
+					nextIndex := prior.index + 1
+					if current.Text() == candidate && nextIndex < len(mapping) && mapping[nextIndex] == rightIndex {
+						input := text.NewEditor(right)
+						input.MoveTo(0, false)
+						state.rich = renderedEditor{active: true, index: nextIndex, sourceIndex: rightIndex, documentID: current.ID, source: current.Text(), block: blocks[rightIndex], input: input}
+						state.rememberRenderedStructure(prior.renderedHistory, prior.appliedEdits+prior.sourceHistoryOffset, string(source), prior.index, selection.End, prior.virtualState())
+						return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+					}
+					state.specialHistorySourceFallback()
+					return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
+				}
+			}
+		}
 		insert := begin.Retain + newline + newline + finish.Retain
 		candidate := string(source[:begin.Offset]) + insert + string(source[finish.Offset:])
 		blocks := markdownedit.Parse([]byte(candidate))
@@ -2729,6 +2842,41 @@ func (state *model) mergeRenderedParagraph() gfx.EventResult {
 		return state.refuseRenderedParagraphMerge()
 	}
 	previous := blocks[mapping[previousIndex]]
+	if previous.Kind == markdownedit.Heading {
+		lineEnd := formatLineEnd(rich.source, previous.Start)
+		markerStart, _, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(rich.source), formatLineStart(rich.source, previous.Start), lineEnd)
+		if centered && markerStart >= previous.End && lineEnd+2*len(current.Newline()) == rich.block.Start &&
+			strings.HasPrefix(rich.source[lineEnd:rich.block.Start], current.Newline()+current.Newline()) {
+			merged := previous.Visible + rich.block.Visible
+			insert := rich.source[rich.block.Start:rich.block.End] + rich.source[markerStart:lineEnd]
+			candidate := rich.source[:markerStart] + insert + rich.source[rich.block.End:]
+			parsed := markdownedit.Parse([]byte(candidate))
+			for index, block := range parsed {
+				if !block.Editable || block.Kind != markdownedit.Heading || block.Start != previous.Start || block.Visible != merged {
+					continue
+				}
+				if _, _, ok := markdownsyntax.CenterHeadingMarkerRange([]byte(candidate), formatLineStart(candidate, block.Start), formatLineEnd(candidate, block.Start)); !ok {
+					continue
+				}
+				if err := current.EditRange(markerStart, rich.block.End, insert); err != nil {
+					state.message = err.Error()
+					return gfx.EventResult{Handled: true, Repaint: true}
+				}
+				state.parseEditableMarkdown(current.Text())
+				nextMapping := renderedMapping(&state.parsed, parsed)
+				if current.Text() != candidate || previousIndex >= len(nextMapping) || nextMapping[previousIndex] != index {
+					state.specialHistorySourceFallback()
+					return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
+				}
+				input := text.NewEditor(merged)
+				input.MoveTo(utf8.RuneCountInString(previous.Visible), false)
+				history, position, beforeSource, beforeIndex := rich.renderedHistory, rich.appliedEdits+rich.sourceHistoryOffset, rich.source, rich.index
+				state.rich = renderedEditor{active: true, index: previousIndex, sourceIndex: index, documentID: current.ID, source: current.Text(), block: parsed[index], input: input}
+				state.rememberRenderedStructure(history, position, beforeSource, beforeIndex, 0, nil)
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+			}
+		}
+	}
 	if (previous.Kind != markdownedit.Paragraph && previous.Kind != markdownedit.Heading) || previous.End > rich.block.Start || rich.block.Start > len(rich.source) || rich.source[previous.End:rich.block.Start] != current.Newline()+current.Newline() {
 		return state.refuseRenderedParagraphMerge()
 	}
@@ -2980,6 +3128,8 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	for index := max(0, first); index < len(state.preview.blocks); index++ {
 		layout := &state.preview.blocks[index]
 		row := ui.Rect{X: x, Y: y + layout.top, Width: width, Height: layout.height}
+		row.X += layout.centerX
+		row.Width -= layout.centerX
 		lineHeight := bodyLineHeight
 		if layout.kind == markdown.Heading {
 			_, lineHeight = markdownHeadingGeometry(state.parsed.Blocks[index].Level, state.dark, baseSize)
@@ -3103,9 +3253,16 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.rich.selectionPaintX, state.rich.selectionPaintY, state.rich.selectionPainted = row.X+layout.inset, row.Y, true
 			state.rich.inlineSpans = append(state.rich.inlineSpans[:0], spans...)
 			state.rich.wrapped = false
+			state.rich.wrapOffsets = state.rich.wrapOffsets[:0]
 			if !state.rich.mixed {
 				state.rich.wrapRows = canvas.WrapRows(state.rich.wrapRows[:0], value, fontSize, weight, inputBounds.Width)
 				state.rich.wrapped = len(state.rich.wrapRows) > 1
+				if layout.kind == markdown.Heading && index < len(state.preview.centeredHeadings) && state.preview.centeredHeadings[index] && layout.centerX == 0 {
+					for _, wrapped := range state.rich.wrapRows {
+						width := canvas.TextWidthWeight(value[wrapped.Start:wrapped.End], fontSize, weight)
+						state.rich.wrapOffsets = append(state.rich.wrapOffsets, max(0, (inputBounds.Width-width)/2))
+					}
+				}
 				if layout.kind == markdown.Heading {
 					inputBounds.Height = float32(max(1, len(state.rich.wrapRows))) * lineHeight
 				}

@@ -47,6 +47,13 @@ func (state *model) parseMarkdownProjection(source string) {
 		if block.Kind == markdown.Heading {
 			_, _, state.preview.centeredHeadings[index] = markdownsyntax.CenterHeadingMarkerRange([]byte(source), block.Start, block.End)
 		}
+	}
+	restoreHeadingLeadingSpaces(&state.parsed, source)
+}
+
+func restoreHeadingLeadingSpaces(document *markdown.Document, source string) {
+	for index := range document.Blocks {
+		block := &document.Blocks[index]
 		if block.Kind != markdown.Heading || block.Start < 0 || block.End > len(source) || block.Start >= block.End {
 			continue
 		}
@@ -60,7 +67,7 @@ func (state *model) parseMarkdownProjection(source string) {
 		if leading == 0 {
 			continue
 		}
-		spans := state.parsed.Spans(block)
+		spans := document.Spans(block)
 		if len(spans) > 0 && !strings.HasPrefix(spans[0].Text, content[:leading]) {
 			spans[0].Text = content[:leading] + spans[0].Text
 		}

@@ -602,7 +602,7 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 				end = block.table.visibleLength()
 			} else if len(block.inline) > 0 {
 				end = len(block.inlineText)
-			} else if view.displayMath[index] && block.vector.Width > 0 {
+			} else if block.vector.Width > 0 {
 				end = len(block.sourceText)
 			}
 			if index == selectionRange.first {
@@ -616,7 +616,7 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 		if block.vector.Width > 0 {
 			left := paint.X + (block.width-float32(block.vector.Width)*block.vectorScale)/2
 			paintVector(canvas, block.vector, left, top+8, block.vectorScale, appearance, part.Look.Text)
-			if view.displayMath[index] && part.Look.Selection.Alpha > 0 && part.Selection.Anchor != part.Selection.Focus {
+			if part.Look.Selection.Alpha > 0 && part.Selection.Anchor != part.Selection.Focus {
 				canvas.Fill(ui.Rect{X: left, Y: top + 8, Width: float32(block.vector.Width) * block.vectorScale, Height: float32(block.vector.Height) * block.vectorScale}, part.Look.Selection)
 			}
 		} else if len(block.technical) > 0 {

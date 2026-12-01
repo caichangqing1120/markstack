@@ -74,7 +74,7 @@ func (card *markdownCardLayout) readingText() string {
 		value := ""
 		if block.kind == markdown.Table {
 			value = block.table.readingText()
-		} else if card.content.displayMath[index] && block.vector.Width > 0 {
+		} else if block.vector.Width > 0 {
 			value = block.sourceText
 		} else {
 			value = block.view.SelectedText(base.TextRange{Focus: block.view.TextLen()})
@@ -121,7 +121,7 @@ func (card *markdownCardLayout) paint(canvas *gfx.Canvas, block *previewBlock, p
 				length := inner.view.TextLen()
 				if inner.kind == markdown.Table {
 					length = inner.table.visibleLength()
-				} else if card.content.displayMath[index] && inner.vector.Width > 0 {
+				} else if inner.vector.Width > 0 {
 					length = len(inner.sourceText)
 				}
 				if length > 0 && start < offset+length && end > offset {

@@ -526,6 +526,44 @@ func TestReadingDisplayFormulaIsSelectableAndCopied(t *testing.T) {
 	if !leftOK || !rightOK || left.Offset != 0 || right.Offset != len(block.sourceText) {
 		t.Fatalf("display formula pointer offsets = %+v %+v", left, right)
 	}
+	startX, endX := column+block.width/4, column+block.width*3/4
+	if err := driver.Press(startX, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(endX, y); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(endX, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.readingSelectedText(); got != block.sourceText || state.mode != readMode {
+		t.Fatalf("drag over display equation = %q mode=%v", got, state.mode)
+	}
+	clickID(t, driver, technicalPreviewRows.At(1))
+	if state.mode != renderedMode || !state.codeBlock.active {
+		t.Fatal("single click on display equation no longer opens its editor")
+	}
+}
+
+func TestReadingMermaidVectorsCopySourceBodies(t *testing.T) {
+	state, driver := testDriver(t)
+	source := "```mermaid\ngraph LR\nA[Start] --> B[End]\n```\n\n> [!NOTE]\n> ```mermaid\n> graph LR\n> A[One] --> B[Two]\n> ```\n"
+	state.session.Current().Replace(source)
+	clickID(t, driver, readModeID)
+	if len(state.preview.blocks) != 2 || state.preview.blocks[0].vector.Width == 0 || state.preview.blocks[1].card.content == nil ||
+		len(state.preview.blocks[1].card.content.blocks) != 1 || state.preview.blocks[1].card.content.blocks[0].vector.Width == 0 {
+		t.Fatal("Mermaid fixtures were not rendered as vectors")
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil {
+		t.Fatal(err)
+	}
+	want := "graph LR\nA[Start] --> B[End]\ngraph LR\nA[One] --> B[Two]"
+	if got := driver.Clipboard(); got != want || state.session.Current().Text() != source {
+		t.Fatalf("Mermaid reading copy = %q", got)
+	}
 }
 
 func TestCenteredFormulaHeadingUsesPaintedWidth(t *testing.T) {

@@ -2697,6 +2697,44 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 	finish, finishErr := markdownedit.CrossBlockEdgeAt(source, state.rich.block, endByte, true)
 	mapped := beginErr == nil && finishErr == nil && begin.Offset <= finish.Offset
 	if prose && mapped && selection.Start == selection.End && selection.Start > 0 && selection.End < state.rich.input.RuneCount() {
+		if state.rich.block.Kind == markdownedit.Heading {
+			lineEnd := formatLineEnd(current.Text(), state.rich.block.Start)
+			markerStart, _, centered := markdownsyntax.CenterHeadingMarkerRange(source, formatLineStart(current.Text(), state.rich.block.Start), lineEnd)
+			if centered && finish.Offset <= markerStart {
+				left, right := value[:startByte], value[endByte:]
+				insert := begin.Retain + string(source[markerStart:lineEnd]) + newline + newline + finish.Retain + string(source[finish.Offset:markerStart])
+				candidate := string(source[:begin.Offset]) + insert + string(source[lineEnd:])
+				blocks := markdownedit.Parse([]byte(candidate))
+				leftIndex, rightIndex := -1, -1
+				for index, block := range blocks {
+					if block.Editable && block.Kind == markdownedit.Heading && block.Start == state.rich.block.Start && block.Visible == left {
+						leftIndex = index
+					}
+					if block.Editable && block.Kind == markdownedit.Paragraph && block.Visible == right && block.Start > state.rich.block.Start {
+						rightIndex = index
+					}
+				}
+				if leftIndex >= 0 && rightIndex >= 0 && rightIndex == leftIndex+1 {
+					prior := state.rich
+					if err := current.EditRange(begin.Offset, lineEnd, insert); err != nil {
+						state.message = err.Error()
+						return gfx.EventResult{Handled: true, Repaint: true}
+					}
+					state.parseEditableMarkdown(current.Text())
+					mapping := renderedMapping(&state.parsed, blocks)
+					nextIndex := prior.index + 1
+					if current.Text() == candidate && nextIndex < len(mapping) && mapping[nextIndex] == rightIndex {
+						input := text.NewEditor(right)
+						input.MoveTo(0, false)
+						state.rich = renderedEditor{active: true, index: nextIndex, sourceIndex: rightIndex, documentID: current.ID, source: current.Text(), block: blocks[rightIndex], input: input}
+						state.rememberRenderedStructure(prior.renderedHistory, prior.appliedEdits+prior.sourceHistoryOffset, string(source), prior.index, selection.End, prior.virtualState())
+						return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+					}
+					state.specialHistorySourceFallback()
+					return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
+				}
+			}
+		}
 		insert := begin.Retain + newline + newline + finish.Retain
 		candidate := string(source[:begin.Offset]) + insert + string(source[finish.Offset:])
 		blocks := markdownedit.Parse([]byte(candidate))
@@ -2804,6 +2842,41 @@ func (state *model) mergeRenderedParagraph() gfx.EventResult {
 		return state.refuseRenderedParagraphMerge()
 	}
 	previous := blocks[mapping[previousIndex]]
+	if previous.Kind == markdownedit.Heading {
+		lineEnd := formatLineEnd(rich.source, previous.Start)
+		markerStart, _, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(rich.source), formatLineStart(rich.source, previous.Start), lineEnd)
+		if centered && markerStart >= previous.End && lineEnd+2*len(current.Newline()) == rich.block.Start &&
+			strings.HasPrefix(rich.source[lineEnd:rich.block.Start], current.Newline()+current.Newline()) {
+			merged := previous.Visible + rich.block.Visible
+			insert := rich.source[rich.block.Start:rich.block.End] + rich.source[markerStart:lineEnd]
+			candidate := rich.source[:markerStart] + insert + rich.source[rich.block.End:]
+			parsed := markdownedit.Parse([]byte(candidate))
+			for index, block := range parsed {
+				if !block.Editable || block.Kind != markdownedit.Heading || block.Start != previous.Start || block.Visible != merged {
+					continue
+				}
+				if _, _, ok := markdownsyntax.CenterHeadingMarkerRange([]byte(candidate), formatLineStart(candidate, block.Start), formatLineEnd(candidate, block.Start)); !ok {
+					continue
+				}
+				if err := current.EditRange(markerStart, rich.block.End, insert); err != nil {
+					state.message = err.Error()
+					return gfx.EventResult{Handled: true, Repaint: true}
+				}
+				state.parseEditableMarkdown(current.Text())
+				nextMapping := renderedMapping(&state.parsed, parsed)
+				if current.Text() != candidate || previousIndex >= len(nextMapping) || nextMapping[previousIndex] != index {
+					state.specialHistorySourceFallback()
+					return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
+				}
+				input := text.NewEditor(merged)
+				input.MoveTo(utf8.RuneCountInString(previous.Visible), false)
+				history, position, beforeSource, beforeIndex := rich.renderedHistory, rich.appliedEdits+rich.sourceHistoryOffset, rich.source, rich.index
+				state.rich = renderedEditor{active: true, index: previousIndex, sourceIndex: index, documentID: current.ID, source: current.Text(), block: parsed[index], input: input}
+				state.rememberRenderedStructure(history, position, beforeSource, beforeIndex, 0, nil)
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+			}
+		}
+	}
 	if (previous.Kind != markdownedit.Paragraph && previous.Kind != markdownedit.Heading) || previous.End > rich.block.Start || rich.block.Start > len(rich.source) || rich.source[previous.End:rich.block.Start] != current.Newline()+current.Newline() {
 		return state.refuseRenderedParagraphMerge()
 	}

@@ -325,6 +325,10 @@ func (state *model) setViewMode(mode viewMode) {
 		return
 	}
 	state.mode = mode
+	if mode != readMode {
+		state.readingSelection.Clear()
+		state.readingDragging = false
+	}
 	state.fontWheelDelta = 0
 	if mode == editMode || mode == splitMode {
 		state.deferEditingFocus()
@@ -729,6 +733,10 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 }
 
 func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
+	if !state.readingSelection.Empty() && !state.readingSelectionValid() {
+		state.readingSelection.Clear()
+		state.readingDragging = false
+	}
 	state.sourceRect, state.previewRect = ui.Rect{}, ui.Rect{}
 	state.previewLinkHits = state.previewLinkHits[:0]
 	state.rich.rect = ui.Rect{}
@@ -1055,7 +1063,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	markdownLook.Text = palette.ink
 	markdownLook.Muted = palette.muted
 	markdownLook.Link = appearance.link
-	if state.mode == renderedMode && state.selection.active {
+	if state.mode == renderedMode && state.selection.active || state.mode == readMode && !state.readingSelection.Empty() {
 		markdownLook.Selection = palette.accent
 		markdownLook.Selection.Alpha = 0.25
 	}
@@ -1065,6 +1073,19 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	appearance.applyCodeLook(&markdownLook, state.dark)
 	paint := components.MarkdownPaint{
 		Look: markdownLook, X: x, Y: bounds.Y + previewTopInset - state.previewScroll, Clip: bounds, Links: previewLinks,
+	}
+	if state.mode == readMode {
+		for index := state.preview.firstVisible(bounds.Y - paint.Y); index < len(state.preview.blocks); index++ {
+			block := &state.preview.blocks[index]
+			top := paint.Y + block.top
+			if top >= bounds.Y+bounds.Height {
+				break
+			}
+			if state.readingVisibleLength(index) == 0 || top+block.height < bounds.Y {
+				continue
+			}
+			canvas.HitWithOptions(readingRows.At(index), ui.Rect{X: x, Y: top, Width: width, Height: block.height}, renderedPlain(&state.parsed, index), gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorText})
+		}
 	}
 	firstHit := len(canvas.Hits())
 	if state.mode == renderedMode && state.codeBlock.active && state.codeBlock.documentID == current.ID {
@@ -1107,6 +1128,9 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		state.preview.PaintExceptTableCell(canvas, paint, state.table.renderedIndex, state.table.row*columns+state.table.column)
 	} else if state.mode == renderedMode && state.selection.active {
 		state.preview.PaintSelectionRange(canvas, paint, &state.selection)
+	} else if state.mode == readMode && !state.readingSelection.Empty() {
+		selection := state.readingHighlight()
+		state.preview.PaintSelectionRange(canvas, paint, &selection)
 	} else {
 		state.preview.Paint(canvas, paint)
 	}

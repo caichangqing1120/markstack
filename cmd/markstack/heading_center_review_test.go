@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -125,6 +128,109 @@ func TestCenteredHeadingEnterCreatesFollowingParagraph(t *testing.T) {
 	want := "# 标题" + markdownsyntax.CenterHeadingMarker + "\n\n新段\n\n正文\n"
 	if state.session.Current().Text() != want || state.mode != renderedMode || !state.rich.active {
 		t.Fatalf("Enter after centered heading: %q message=%q", state.session.Current().Text(), state.message)
+	}
+}
+
+func TestCenteredHeadingEnterInsideKeepsMarkerOnLeft(t *testing.T) {
+	for _, closing := range []string{"", " #"} {
+		t.Run("closing="+closing, func(t *testing.T) {
+			state, driver := testDriver(t)
+			state.session.Current().Replace("# TitleText" + markdownsyntax.CenterHeadingMarker + closing + "\n\nTail\n")
+			clickID(t, driver, renderedModeID)
+			clickID(t, driver, renderedRows.At(0))
+			state.rich.input.MoveTo(5, false)
+			if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Type("New"); err != nil {
+				t.Fatal(err)
+			}
+			want := "# Title" + markdownsyntax.CenterHeadingMarker + closing + "\n\nNewText\n\nTail\n"
+			if state.mode != renderedMode || state.session.Current().Text() != want || !state.rich.active || state.rich.input.String() != "NewText" {
+				t.Fatalf("split centered heading: %q message=%q", state.session.Current().Text(), state.message)
+			}
+		})
+	}
+}
+
+func TestCenteredHeadingBackspaceJoinsFollowingParagraph(t *testing.T) {
+	for _, closing := range []string{"", " #"} {
+		t.Run("closing="+closing, func(t *testing.T) {
+			state, driver := testDriver(t)
+			state.session.Current().Replace("# Title" + markdownsyntax.CenterHeadingMarker + closing + "\n\nBody\n")
+			clickID(t, driver, renderedModeID)
+			clickID(t, driver, renderedRows.At(1))
+			state.rich.input.MoveTo(0, false)
+			if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+				t.Fatal(err)
+			}
+			want := "# TitleBody" + markdownsyntax.CenterHeadingMarker + closing + "\n"
+			if state.mode != renderedMode || state.session.Current().Text() != want || !state.rich.active || state.rich.input.String() != "TitleBody" {
+				t.Fatalf("merge centered heading: %q message=%q", state.session.Current().Text(), state.message)
+			}
+		})
+	}
+}
+
+func TestCenteredHeadingSplitAndMergeSaveReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "center.md")
+	source := "\xef\xbb\xbf# TitleText" + markdownsyntax.CenterHeadingMarker + " #\r\n\r\nTail\r\n"
+	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	state, driver := testDriver(t)
+	state.openFile(path)
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(0))
+	state.rich.input.MoveTo(5, false)
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Type("New"); err != nil {
+		t.Fatal(err)
+	}
+	want := "\xef\xbb\xbf# Title" + markdownsyntax.CenterHeadingMarker + " #\r\n\r\nNewText\r\n\r\nTail\r\n"
+	if got := state.session.Current().Text(); got != want[3:] {
+		t.Fatalf("split source = %q", got)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 's'); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := os.ReadFile(path); err != nil || !bytes.Equal(saved, []byte(want)) {
+		t.Fatalf("saved split = %q, err=%v", saved, err)
+	}
+	state.rich.input.MoveTo(0, false)
+	if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+		t.Fatal(err)
+	}
+	want = "\xef\xbb\xbf# TitleNewText" + markdownsyntax.CenterHeadingMarker + " #\r\n\r\nTail\r\n"
+	if got := state.session.Current().Text(); got != want[3:] {
+		t.Fatalf("merged source = %q", got)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 's'); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := os.ReadFile(path); err != nil || !bytes.Equal(saved, []byte(want)) {
+		t.Fatalf("saved merge = %q, err=%v", saved, err)
+	}
+	state.openFile(path)
+	if state.session.Current().Text() != want[3:] || state.mode != renderedMode {
+		t.Fatal("reopen lost heading style or left rendered mode")
+	}
+}
+
+func TestCenteredStyledHeadingSplitKeepsInlineFormatting(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("# **TitleText**" + markdownsyntax.CenterHeadingMarker + "\n\nTail\n")
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(0))
+	state.rich.input.MoveTo(5, false)
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	want := "# **Title**" + markdownsyntax.CenterHeadingMarker + "\n\n**Text**\n\nTail\n"
+	if state.mode != renderedMode || state.session.Current().Text() != want || !state.rich.active || state.rich.input.String() != "Text" {
+		t.Fatalf("split styled heading = %q message=%q", state.session.Current().Text(), state.message)
 	}
 }
 

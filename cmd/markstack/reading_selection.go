@@ -1,0 +1,164 @@
+package main
+
+import (
+	"github.com/vivaui/viva/base"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
+	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/workspace"
+)
+
+func (state *model) readingSelectionValid() bool {
+	current := state.session.Current()
+	return state.mode == readMode && current != nil && current.Kind == workspace.MarkdownKind &&
+		current.ID == state.readingDocumentID && current.Text() == state.readingSource
+}
+
+func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool) {
+	if !contains(state.previewRect, ui.Point{X: point.X, Y: point.Y}) {
+		return base.TextPoint{}, false
+	}
+	baseY := state.previewRect.Y + previewTopInset - state.previewScroll
+	best, distance := -1, float32(0)
+	for index := range state.preview.blocks {
+		block := &state.preview.blocks[index]
+		if state.readingVisibleLength(index) == 0 {
+			continue
+		}
+		top, bottom := baseY+block.top, baseY+block.top+block.height
+		gap := max(top-point.Y, point.Y-bottom, 0)
+		if best < 0 || gap < distance {
+			best, distance = index, gap
+		}
+	}
+	if best < 0 {
+		return base.TextPoint{}, false
+	}
+	if block := &state.preview.blocks[best]; block.kind == markdown.Table {
+		table := &block.table
+		top := baseY + block.top
+		row, column := 0, 0
+		for index, height := range table.rows {
+			if point.Y < top+height {
+				row = index
+				break
+			}
+			top += height
+			row = index
+		}
+		left, _ := state.markdownColumn(state.previewRect)
+		for index, width := range table.columns {
+			if point.X < left+width {
+				column = index
+				break
+			}
+			left += width
+			column = index
+		}
+		cellIndex := row*len(table.columns) + column
+		if cellIndex < len(table.cells) {
+			offset := 0
+			for index := range cellIndex {
+				offset += table.cells[index].view.TextLen() + 1
+			}
+			cellOffset, ok := table.cells[cellIndex].view.OffsetAt(point)
+			if !ok {
+				cellOffset = table.cells[cellIndex].view.TextLen()
+			}
+			return base.TextPoint{Surface: best, Offset: offset + cellOffset}, true
+		}
+	}
+	offset, ok := state.preview.blocks[best].view.OffsetAt(point)
+	return base.TextPoint{Surface: best, Offset: offset}, ok
+}
+
+func (state *model) readingVisibleLength(index int) int {
+	block := &state.preview.blocks[index]
+	if block.kind == markdown.Table {
+		return block.table.visibleLength()
+	}
+	return block.view.TextLen()
+}
+
+func (state *model) onReadingSelectionPointer(event gfx.PointerEvent) gfx.EventResult {
+	if state.mode != readMode || state.session.Pending() != nil || state.settingsOpen || state.fileMenuOpen || state.recentOpen ||
+		state.findOpen || state.palette.query != nil || state.imageInspector.open || state.mediaManager.open {
+		return gfx.EventResult{}
+	}
+	current := state.session.Current()
+	if current == nil || current.Kind != workspace.MarkdownKind {
+		return gfx.EventResult{}
+	}
+	if event.Kind == gfx.PointerDown {
+		if event.Button != gfx.PointerButtonPrimary || !contains(state.previewRect, ui.Point{X: event.X, Y: event.Y}) {
+			return gfx.EventResult{}
+		}
+		_, row := event.Target.In(readingRows)
+		_, link := event.Target.In(previewLinks)
+		if !row && !link {
+			return gfx.EventResult{}
+		}
+		state.readingSource, state.readingDocumentID = current.Text(), current.ID
+	}
+	if !state.readingSelectionValid() {
+		state.readingSelection.Clear()
+		state.readingDragging = false
+		return gfx.EventResult{}
+	}
+	switch event.Kind {
+	case gfx.PointerDown:
+		point, ok := state.readingSelectionPoint(gfx.Point{X: event.X, Y: event.Y})
+		if !ok {
+			return gfx.EventResult{}
+		}
+		state.readingSelection.Select(point, point)
+		state.readingDragging = true
+		if _, link := event.Target.In(previewLinks); link {
+			return gfx.EventResult{}
+		}
+	case gfx.PointerMove, gfx.PointerUp:
+		if !state.readingDragging {
+			return gfx.EventResult{}
+		}
+		if point, ok := state.readingSelectionPoint(gfx.Point{X: event.X, Y: event.Y}); ok {
+			state.readingSelection.Select(state.readingSelection.Anchor, point)
+		}
+		if event.Kind == gfx.PointerUp {
+			state.readingDragging = false
+			if _, link := event.Target.In(previewLinks); link && state.readingSelection.Empty() {
+				return gfx.EventResult{}
+			}
+		}
+	case gfx.PointerExit:
+		if !state.readingDragging {
+			return gfx.EventResult{}
+		}
+		state.readingDragging = false
+	default:
+		return gfx.EventResult{}
+	}
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: readModeID}
+}
+
+func (state *model) readingSelectedText() string {
+	if !state.readingSelectionValid() {
+		return ""
+	}
+	return state.readingSelection.Text(len(state.preview.blocks), "\n", func(index int, part base.TextRange) string {
+		if state.preview.blocks[index].kind == markdown.Table {
+			value := renderedPlain(&state.parsed, index)
+			start, end := part.Range([]byte(value))
+			return value[start:end]
+		}
+		return state.preview.blocks[index].view.SelectedText(part)
+	})
+}
+
+func (state *model) readingHighlight() renderedSelection {
+	first, last := state.readingSelection.Anchor, state.readingSelection.Focus
+	if first.Surface > last.Surface || first.Surface == last.Surface && first.Offset > last.Offset {
+		first, last = last, first
+	}
+	return renderedSelection{active: true, first: first.Surface, last: last.Surface, firstOffset: first.Offset, lastOffset: last.Offset}
+}

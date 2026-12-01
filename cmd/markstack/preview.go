@@ -103,6 +103,7 @@ type previewBlock struct {
 	imageWidth, imageHeight   float32
 	inline                    []inlineDrawRun
 	inlineText                string
+	sourceText                string
 	inlineSize                float32
 	lineHeight                float32
 	technical                 []technicalRun
@@ -314,6 +315,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 			}
 		}
 		layout.kind, layout.top, layout.rule, layout.width = block.Kind, view.height, 0, width
+		layout.sourceText = block.Text
 		layout.centerX = 0
 		if block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index] {
 			size, _ := markdownHeadingGeometry(block.Level, view.night, style.Size)
@@ -402,6 +404,10 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 				layout.centerX = 0
 			}
 			if len(layout.technical) > 0 {
+				if block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index] {
+					centerTechnicalRows(layout.technical, width)
+					layout.centerX = 0
+				}
 				view.registerTechnicalLinks(layout.technical)
 			} else {
 				layout.height = rawHeight
@@ -420,6 +426,22 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		view.height += layout.height
 	}
 	return view.height
+}
+
+func centerTechnicalRows(runs []technicalRun, width float32) {
+	for start := 0; start < len(runs); {
+		end, left, right := start, runs[start].bounds.X, runs[start].bounds.X+runs[start].bounds.Width
+		for end < len(runs) && runs[end].rowTop == runs[start].rowTop {
+			left = min(left, runs[end].bounds.X)
+			right = max(right, runs[end].bounds.X+runs[end].bounds.Width)
+			end++
+		}
+		shift := max(0, (width-left-right)/2)
+		for index := start; index < end; index++ {
+			runs[index].bounds.X += shift
+		}
+		start = end
+	}
 }
 
 func (view *previewView) firstVisible(top float32) int {
@@ -580,6 +602,8 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 				end = block.table.visibleLength()
 			} else if len(block.inline) > 0 {
 				end = len(block.inlineText)
+			} else if view.displayMath[index] && block.vector.Width > 0 {
+				end = len(block.sourceText)
 			}
 			if index == selectionRange.first {
 				start = selectionRange.firstOffset
@@ -592,6 +616,9 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 		if block.vector.Width > 0 {
 			left := paint.X + (block.width-float32(block.vector.Width)*block.vectorScale)/2
 			paintVector(canvas, block.vector, left, top+8, block.vectorScale, appearance, part.Look.Text)
+			if view.displayMath[index] && part.Look.Selection.Alpha > 0 && part.Selection.Anchor != part.Selection.Focus {
+				canvas.Fill(ui.Rect{X: left, Y: top + 8, Width: float32(block.vector.Width) * block.vectorScale, Height: float32(block.vector.Height) * block.vectorScale}, part.Look.Selection)
+			}
 		} else if len(block.technical) > 0 {
 			block.technicalOrigin = ui.Point{X: part.X, Y: part.Y}
 			if block.quoted {

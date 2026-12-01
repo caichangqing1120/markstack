@@ -1,12 +1,14 @@
 package main
 
 import (
+	"math"
 	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/markdownsyntax"
 )
 
 func TestReadingModeSelectsAndCopiesVisibleText(t *testing.T) {
@@ -497,5 +499,49 @@ func TestReadingMixedImageParagraphCopiesVisibleText(t *testing.T) {
 	}
 	if got := state.readingSelectedText(); got != "前文" || state.session.Current().Text() != source {
 		t.Fatalf("mixed visible selection = %q source=%q", got, state.session.Current().Text())
+	}
+}
+
+func TestReadingDisplayFormulaIsSelectableAndCopied(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("Intro\n\n$$\n\\frac{x}{b}\n$$\n\nTail\n")
+	clickID(t, driver, readModeID)
+	block := &state.preview.blocks[1]
+	if !state.preview.displayMath[1] || block.vector.Width == 0 || block.sourceText != `\frac{x}{b}` {
+		t.Fatalf("display formula layout = %+v text=%q", block.vector, block.sourceText)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil {
+		t.Fatal(err)
+	}
+	if got := driver.Clipboard(); got != "Intro\n\\frac{x}{b}\nTail" {
+		t.Fatalf("display math copy = %q", got)
+	}
+	column, _ := state.markdownColumn(state.previewRect)
+	y := state.previewRect.Y + previewTopInset - state.previewScroll + block.top + 10
+	left, leftOK := state.readingSelectionPoint(gfx.Point{X: column + 1, Y: y})
+	right, rightOK := state.readingSelectionPoint(gfx.Point{X: column + block.width - 1, Y: y})
+	if !leftOK || !rightOK || left.Offset != 0 || right.Offset != len(block.sourceText) {
+		t.Fatalf("display formula pointer offsets = %+v %+v", left, right)
+	}
+}
+
+func TestCenteredFormulaHeadingUsesPaintedWidth(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("# $\\frac{a}{b}$" + markdownsyntax.CenterHeadingMarker + "\n\nTail\n")
+	clickID(t, driver, readModeID)
+	block := &state.preview.blocks[0]
+	if len(block.technical) == 0 || block.technical[0].scene.Width == 0 {
+		t.Fatal("heading formula was not rendered")
+	}
+	left, right := block.technical[0].bounds.X, block.technical[0].bounds.X+block.technical[0].bounds.Width
+	for _, run := range block.technical[1:] {
+		left = min(left, run.bounds.X)
+		right = max(right, run.bounds.X+run.bounds.Width)
+	}
+	if math.Abs(float64((left+right)/2-block.width/2)) > 2 || block.centerX != 0 {
+		t.Fatalf("formula heading is off center: left=%v right=%v width=%v offset=%v", left, right, block.width, block.centerX)
 	}
 }

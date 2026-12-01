@@ -1237,9 +1237,9 @@ func (state *model) refuseRenderedInput(previous, replacement string) {
 	if start == 0 && oldEnd == 0 && newEnd > 0 && strings.TrimSpace(string(newRunes[:newEnd])) == "" {
 		switch {
 		case rich.block.Kind == markdownedit.Heading:
-			state.message = state.local("标题开头的空格是 Markdown 结构空白，排版模式无法显示；原文未改，请切源码模式修改", "Leading heading spaces are Markdown structural whitespace and cannot be shown here. Source unchanged; edit in Source mode.")
+			state.message = state.local("标题开头的空白无法安全映射；原文未改，请切源码模式修改", "Leading heading whitespace cannot be mapped safely; source unchanged. Edit in Source mode.")
 		case rich.block.Kind == markdownedit.ListItem && rich.block.Task:
-			state.message = state.local("任务开头的空格是 Markdown 结构空白，排版模式无法显示；原文未改，请切源码模式修改", "Leading task spaces are Markdown structural whitespace and cannot be shown here. Source unchanged; edit in Source mode.")
+			state.message = state.local("任务开头的空白无法安全映射；原文未改，请切源码模式修改", "Leading task whitespace cannot be mapped safely; source unchanged. Edit in Source mode.")
 		}
 	}
 	state.focusRequest = richInputID
@@ -1487,6 +1487,20 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		if len(stack) > 0 && (!stack[len(stack)-1].inputChanged || !hasInputHistory) {
 			if result, handled := state.stepCrossHistory(event.Command == app.TextUndo, false); handled {
 				return result, nil
+			}
+		}
+	}
+	if !rich.virtual && (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.HasPrefix(event.Text, " ") {
+		switch rich.block.Kind {
+		case markdownedit.Heading, markdownedit.Paragraph, markdownedit.Quote, markdownedit.ListItem:
+			start := rich.input.Selection().Start
+			if event.HasReplacement {
+				start = event.Replacement.Start
+			}
+			value := rich.input.String()
+			if start >= 0 && start <= rich.input.RuneCount() && strings.Trim(value[:byteOffsetOfRune(value, start)], " \u00a0") == "" {
+				leading := len(event.Text) - len(strings.TrimLeft(event.Text, " "))
+				event.Text = strings.Repeat("\u00a0", leading) + event.Text[leading:]
 			}
 		}
 	}
@@ -2980,6 +2994,8 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	for index := max(0, first); index < len(state.preview.blocks); index++ {
 		layout := &state.preview.blocks[index]
 		row := ui.Rect{X: x, Y: y + layout.top, Width: width, Height: layout.height}
+		row.X += layout.centerX
+		row.Width -= layout.centerX
 		lineHeight := bodyLineHeight
 		if layout.kind == markdown.Heading {
 			_, lineHeight = markdownHeadingGeometry(state.parsed.Blocks[index].Level, state.dark, baseSize)

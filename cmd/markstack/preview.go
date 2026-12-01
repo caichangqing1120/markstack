@@ -118,6 +118,7 @@ type previewBlock struct {
 	top, height, rule, width  float32
 	inset                     float32
 	base, tableCellBase       int
+	centerX                   float32
 }
 
 type previewView struct {
@@ -128,6 +129,7 @@ type previewView struct {
 	appearance         markdownAppearance
 	night              bool
 	blocks             []previewBlock
+	centeredHeadings   []bool
 	links              []string
 	height             float32
 	topOffset          float32
@@ -310,6 +312,15 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 			}
 		}
 		layout.kind, layout.top, layout.rule, layout.width = block.Kind, view.height, 0, width
+		layout.centerX = 0
+		if block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index] {
+			size, _ := markdownHeadingGeometry(block.Level, view.night, style.Size)
+			weight := gfx.WeightSemibold
+			if block.Level == 1 {
+				weight = gfx.WeightBold
+			}
+			layout.centerX = max(0, (width-canvas.TextWidthWeight(renderedPlain(document, index), size, weight))/2)
+		}
 		_, layout.inset = markdownListInset(block, style.Size, width)
 		layout.number = block.Number
 		layout.heading = 0
@@ -473,7 +484,7 @@ func (view *previewView) PaintFindMatch(canvas *gfx.Canvas, match renderedMatch,
 	view.markedMeasure.canvas = canvas
 	view.markedCanvas.SetTextEngine(&view.markedMeasure)
 	paint := components.MarkdownPaint{
-		X: x + block.inset, Y: y + block.top,
+		X: x + block.inset + block.centerX, Y: y + block.top,
 		Look:      components.MarkdownLook{Selection: color},
 		Selection: base.TextRange{Anchor: match.start, Focus: match.end},
 	}
@@ -529,6 +540,7 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 		}
 		part := paint
 		part.Y, part.Base = top, paint.Base+block.base
+		part.X += block.centerX
 		if block.kind == markdown.Code {
 			part.Y += codeHeaderHeight
 		}

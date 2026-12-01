@@ -106,6 +106,32 @@ func Parse(source []byte) []Block {
 		reader.Advance(3)
 	}
 	root := parser.Parser().Parse(reader)
+	var masked []byte
+	for node := root.FirstChild(); node != nil; node = node.NextSibling() {
+		if _, heading := node.(*ast.Heading); !heading || node.Lines().Len() != 1 {
+			continue
+		}
+		line := node.Lines().At(0)
+		start, end, ok := markdownsyntax.CenterHeadingMarkerRange(source, line.Start, line.Stop)
+		if !ok {
+			continue
+		}
+		if masked == nil {
+			masked = bytes.Clone(source)
+		}
+		for index := start; index < end; index++ {
+			masked[index] = ' '
+		}
+	}
+	if masked != nil {
+		reader = text.NewReader(masked)
+		if hasMetadata {
+			reader.Advance(metadata.End)
+		} else if bytes.HasPrefix(source, []byte("\xef\xbb\xbf")) {
+			reader.Advance(3)
+		}
+		root = parser.Parser().Parse(reader)
+	}
 	count := root.ChildCount()
 	for node := root.FirstChild(); node != nil; node = node.NextSibling() {
 		if list, ok := node.(*ast.List); ok {
@@ -687,7 +713,10 @@ func Replace(source []byte, block Block, visibleText string) ([]byte, error) {
 	var err error
 	start, end, rawText, replaceRaw := 0, 0, "", false
 	styledSimple := block.styled && (block.Kind == Paragraph || block.Kind == Heading)
-	if block.styled && block.trailingLink && len(visibleText) > len(block.Visible) && strings.HasPrefix(visibleText, block.Visible) {
+	if block.styled && len(visibleText) > len(block.Visible) && strings.HasSuffix(visibleText, block.Visible) &&
+		strings.Trim(visibleText[:len(visibleText)-len(block.Visible)], "\u00a0") == "" {
+		start, end, rawText, replaceRaw = block.Start, block.Start, visibleText[:len(visibleText)-len(block.Visible)], true
+	} else if block.styled && block.trailingLink && len(visibleText) > len(block.Visible) && strings.HasPrefix(visibleText, block.Visible) {
 		start, end, rawText, replaceRaw = block.End, block.End, visibleText[len(block.Visible):], true
 	} else if styledSimple && len(visibleText) > len(block.Visible) && strings.HasPrefix(visibleText, block.Visible) && strings.Trim(visibleText[len(block.Visible):], " ") == "" {
 		start, end, rawText, replaceRaw = block.End, block.End, visibleText[len(block.Visible):], true

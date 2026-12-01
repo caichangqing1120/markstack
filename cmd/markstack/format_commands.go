@@ -71,6 +71,7 @@ const (
 	cmdUndo
 	cmdRedo
 	cmdSave
+	cmdHeadingCenter
 )
 
 var formatCallouts = [...]string{"NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"}
@@ -312,6 +313,8 @@ func (state *model) runFormat(command formatCommand) {
 	}
 	context := state.formatContext()
 	switch {
+	case command == cmdHeadingCenter:
+		state.toggleHeadingCenter(context)
 	case command <= cmdTask:
 		state.formatBlockPrefix(context, command)
 	case command == cmdToggleTask:
@@ -336,6 +339,20 @@ func (state *model) runFormat(command formatCommand) {
 	default:
 		state.insertFormatBlock(context, command)
 	}
+}
+
+func (state *model) toggleHeadingCenter(context formatContext) {
+	if state.mode != renderedMode || !context.blockFound || context.block.Kind != markdownedit.Heading {
+		return
+	}
+	start, end, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(context.source), context.start, context.end)
+	value := markdownsyntax.CenterHeadingMarker
+	if centered {
+		value = ""
+	} else {
+		start, end = context.end, context.end
+	}
+	state.commitFormat(context, start, end, value, context.caret, context.block.Start, markdownedit.Heading, -1)
 }
 
 func (state *model) indentFormatSource(context formatContext, outdent bool) {

@@ -41,9 +41,57 @@ type inlineFormula struct {
 
 func (state *model) parseMarkdownProjection(source string) {
 	state.preview.formulas, state.preview.displayMath = parseTechnicalMarkdown(&state.parsed, source, true)
+	state.preview.centeredHeadings = make([]bool, len(state.parsed.Blocks))
+	for index := range state.parsed.Blocks {
+		block := &state.parsed.Blocks[index]
+		if block.Kind == markdown.Heading {
+			_, _, state.preview.centeredHeadings[index] = markdownsyntax.CenterHeadingMarkerRange([]byte(source), block.Start, block.End)
+		}
+		if block.Kind != markdown.Heading || block.Start < 0 || block.End > len(source) || block.Start >= block.End {
+			continue
+		}
+		line := strings.TrimLeft(source[block.Start:block.End], " ")
+		marker := len(line) - len(strings.TrimLeft(line, "#"))
+		if marker == 0 || marker > 6 || marker >= len(line) || line[marker] != ' ' && line[marker] != '\t' {
+			continue
+		}
+		content := strings.TrimLeft(line[marker:], " \t")
+		leading := len(content) - len(strings.TrimLeft(content, "\u00a0"))
+		if leading == 0 {
+			continue
+		}
+		spans := state.parsed.Spans(block)
+		if len(spans) > 0 && !strings.HasPrefix(spans[0].Text, content[:leading]) {
+			spans[0].Text = content[:leading] + spans[0].Text
+		}
+	}
 }
 
 func parseTechnicalMarkdown(document *markdown.Document, source string, trackFormulas bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {
+	if strings.Contains(source, markdownsyntax.CenterHeadingMarker) {
+		var original markdown.Document
+		original.Parse(source)
+		var masked []byte
+		for index := range original.Blocks {
+			block := &original.Blocks[index]
+			if block.Kind != markdown.Heading {
+				continue
+			}
+			start, end, ok := markdownsyntax.CenterHeadingMarkerRange([]byte(source), block.Start, block.End)
+			if !ok {
+				continue
+			}
+			if masked == nil {
+				masked = []byte(source)
+			}
+			for offset := start; offset < end; offset++ {
+				masked[offset] = ' '
+			}
+		}
+		if masked != nil {
+			source = string(masked)
+		}
+	}
 	return parseTechnicalProjection(document, source, trackFormulas, true)
 }
 

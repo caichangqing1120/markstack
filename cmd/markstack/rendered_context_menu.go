@@ -16,6 +16,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/workspace"
 )
 
@@ -47,6 +48,7 @@ var renderedContextFormats = [...]formatCommand{cmdBold, cmdItalic, cmdInlineCod
 var renderedContextParagraphFormats = [...]formatCommand{
 	cmdParagraph, cmdHeading1, cmdHeading2, cmdHeading3, cmdHeading4, cmdHeading5, cmdHeading6,
 	cmdQuote, cmdBullet, cmdOrdered, cmdTask,
+	cmdHeadingCenter,
 }
 
 type renderedContextMenu struct {
@@ -932,6 +934,7 @@ func (state *model) paintRenderedParagraphSubmenu(canvas *gfx.Canvas, theme ui.T
 		state.local("四级标题", "Heading 4"), state.local("五级标题", "Heading 5"), state.local("六级标题", "Heading 6"),
 		state.local("引用", "Quote"), state.local("无序列表", "Bulleted list"),
 		state.local("有序列表", "Numbered list"), state.local("任务列表", "Task list"),
+		state.local("标题居中", "Center heading"),
 	}
 	current := state.renderedContextParagraphCurrent()
 	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+components.DropdownMenuSeparatorHeight
@@ -945,6 +948,14 @@ func (state *model) paintRenderedParagraphSubmenu(canvas *gfx.Canvas, theme ui.T
 			ID: renderedContextParagraphItems.At(index), Label: label, Kind: components.ContextMenuRadio,
 			Selected: current == command, Shortcut: state.keybindingLabel(formatCommandAction(command)),
 		}
+		if command == cmdHeadingCenter {
+			items[index].Kind = components.ContextMenuCheckbox
+			items[index].Disabled = state.rich.block.Kind != markdownedit.Heading
+			context := state.formatContext()
+			if context.blockFound && context.block.Kind == markdownedit.Heading {
+				_, _, items[index].Selected = markdownsyntax.CenterHeadingMarkerRange([]byte(context.source), context.start, context.end)
+			}
+		}
 		width = max(width, components.ContextMenuItemWidth(canvas, theme, items[index]))
 		height += components.ContextMenuItemHeight(theme, items[index], rowHeight)
 	}
@@ -955,7 +966,7 @@ func (state *model) paintRenderedParagraphSubmenu(canvas *gfx.Canvas, theme ui.T
 	})
 	menu.paragraphRect = child.Bounds()
 	for index, item := range items {
-		if index == 7 {
+		if index == 7 || index == 11 {
 			child.AddSeparator()
 		}
 		child.AddItem(item)
@@ -1019,6 +1030,9 @@ func (state *model) performRenderedContextParagraph(context renderedContextMenu,
 		return result
 	}
 	command := renderedContextParagraphFormats[index]
+	if command == cmdHeadingCenter && state.rich.block.Kind != markdownedit.Heading {
+		return result
+	}
 	if command != state.renderedContextParagraphCurrent() {
 		state.runFormat(command)
 		if !state.focusRequest.IsZero() {

@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
 )
 
@@ -163,7 +164,18 @@ func (state *model) headingMenuItems(legacy bool) []markdownMenuItem {
 		}
 		items = append(items, state.formatMenuItem(id, label, en, cmdParagraph+formatCommand(index)).checked(level == index))
 	}
-	return append(items, state.formatMenuItem(paragraphItems.At(7), "提升标题级别", "Promote heading", cmdPromote), state.formatMenuItem(paragraphItems.At(8), "降低标题级别", "Demote heading", cmdDemote))
+	items = append(items, state.formatMenuItem(paragraphItems.At(7), "提升标题级别", "Promote heading", cmdPromote), state.formatMenuItem(paragraphItems.At(8), "降低标题级别", "Demote heading", cmdDemote))
+	centered := false
+	center := state.formatMenuItem(paragraphItems.At(30), "标题居中", "Center heading", cmdHeadingCenter)
+	center.option.Disabled = true
+	if state.canFormatMarkdown() && state.mode == renderedMode {
+		context := state.formatContext()
+		if context.blockFound && context.block.Kind == markdownedit.Heading {
+			center.option.Disabled = false
+			_, _, centered = markdownsyntax.CenterHeadingMarkerRange([]byte(context.source), context.start, context.end)
+		}
+	}
+	return append(items, markdownMenuItem{}, center.checked(centered))
 }
 
 func (state *model) calloutMenuItems() []markdownMenuItem {

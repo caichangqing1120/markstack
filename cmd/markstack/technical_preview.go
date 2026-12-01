@@ -48,7 +48,6 @@ func (state *model) parseMarkdownProjection(source string) {
 			_, _, state.preview.centeredHeadings[index] = markdownsyntax.CenterHeadingMarkerRange([]byte(source), block.Start, block.End)
 		}
 	}
-	restoreHeadingLeadingSpaces(&state.parsed, source)
 }
 
 func restoreHeadingLeadingSpaces(document *markdown.Document, source string) {
@@ -75,7 +74,9 @@ func restoreHeadingLeadingSpaces(document *markdown.Document, source string) {
 }
 
 func parseTechnicalMarkdown(document *markdown.Document, source string, trackFormulas bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {
-	return parseTechnicalProjection(document, maskCenteredHeadingMarkers(source), trackFormulas, true)
+	formulas, display := parseTechnicalProjection(document, maskCenteredHeadingMarkers(source), trackFormulas, true)
+	restoreHeadingLeadingSpaces(document, source)
+	return formulas, display
 }
 
 func maskCenteredHeadingMarkers(source string) string {

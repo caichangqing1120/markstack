@@ -286,6 +286,27 @@ func TestCenteredHeadingKeepsRelativeLinkClickable(t *testing.T) {
 	}
 }
 
+func TestCenterHeadingAfterLeadingSpacesKeepsActiveCaret(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("# 标题\n\n正文\n")
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(0))
+	state.rich.input.MoveTo(0, false)
+	for range 2 {
+		if err := driver.Type(" "); err != nil {
+			t.Fatal(err)
+		}
+	}
+	beforeCaret := state.rich.input.Caret()
+	clickID(t, driver, paragraphMenuID)
+	clickID(t, driver, paragraphItems.At(30))
+	want := "# \u00a0\u00a0标题" + markdownsyntax.CenterHeadingMarker + "\n\n正文\n"
+	if state.mode != renderedMode || state.session.Current().Text() != want || !state.rich.active || state.rich.input == nil ||
+		state.rich.input.Caret() != beforeCaret || state.rich.input.String() != "\u00a0\u00a0标题" {
+		t.Fatalf("centering spaced heading lost editor: source=%q caret=%d message=%q", state.session.Current().Text(), beforeCaret, state.message)
+	}
+}
+
 func TestCenteringHeadingWithClosingHashesPreservesVisibleTitle(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("# 标题 #\n\n正文\n")

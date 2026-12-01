@@ -19,6 +19,23 @@ func TestWindowUsesCompactCustomTitlebar(t *testing.T) {
 	}
 }
 
+func TestWindowControlsFollowTitlebarColors(t *testing.T) {
+	state := newModel()
+	config := newConfig(state)
+	if config.WindowControls == nil || config.WindowBorderColor == nil {
+		t.Fatal("window controls style is missing")
+	}
+	for _, dark := range []bool{false, true} {
+		state.dark = dark
+		_, palette := state.look()
+		border := config.WindowBorderColor()
+		if config.WindowControls().Foreground != palette.ink ||
+			border.Red != float64(palette.bar.Red) || border.Green != float64(palette.bar.Green) || border.Blue != float64(palette.bar.Blue) {
+			t.Fatalf("window controls do not match titlebar in dark=%v", dark)
+		}
+	}
+}
+
 func TestCompactTitlebarKeepsActionsAndDragging(t *testing.T) {
 	state, driver := testDriver(t)
 	if err := driver.Resize(740, 520); err != nil {

@@ -833,6 +833,7 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 	}
 	snapshot := components.CodeEditorSnapshot{
 		ID: sourceID, Label: label, Value: value,
+		ScrollbarID: sourceScrollbarID,
 		Placeholder: "开始写作…", Focused: focused, ShowCaret: focused,
 		SelectionStart: byteAt(selection.Start),
 		SelectionEnd:   byteAt(selection.End),
@@ -856,6 +857,7 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 	if current.Kind == workspace.RichHTMLKind {
 		snapshot.Language, snapshot.LineNumbers = "html", true
 	} else if current.Kind == workspace.CodeKind {
+		snapshot.HorizontalScrollbarID = sourceHorizontalScrollbarID
 		language := codeLanguage(current.Path)
 		if language == "" {
 			language = codeLanguage(current.Title)
@@ -890,6 +892,17 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 		frame.Y += state.sourceShift
 	}
 	state.source.Paint(canvas, sourceTheme, frame, snapshot)
+	if maxScroll := state.source.MaxScrollY(); maxScroll > 0 {
+		height := max(0, bounds.Height-16)
+		if !snapshot.HorizontalScrollbarID.IsZero() {
+			height = max(0, height-12)
+		}
+		track := ui.Rect{X: frame.X + frame.Width - 13, Y: frame.Y + 8, Width: 10, Height: height}
+		geometry := components.BeginScrollArea(nil, sourceTheme, track, ui.Size{Width: 10, Height: height + maxScroll}).Offset(0, state.source.ScrollY()).Geometry()
+		thumb := palette.muted
+		thumb.Alpha *= 0.65
+		canvas.Rounded(geometry.VerticalThumb, 5, thumb)
+	}
 	if current.Kind == workspace.MarkdownKind && !state.paintSourceAnchor(canvas, snapshot.Caret) && focused && state.preferences.TypewriterMode {
 		key := writingCaret{document: current.ID, mode: state.mode, offset: snapshot.Caret, viewport: bounds, source: value}
 		if caret, ok := state.source.CaretBounds(); ok {

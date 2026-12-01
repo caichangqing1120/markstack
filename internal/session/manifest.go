@@ -103,7 +103,7 @@ func (store SessionStore) Save(manifest SessionManifest) error {
 		return err
 	}
 	if info, err := root.Lstat(name); err == nil {
-		if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		if !info.Mode().IsRegular() || !privateSessionMode(info.Mode()) {
 			return ErrUnsafeManifestPath
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -132,7 +132,7 @@ func readManifest(root *os.Root, name string) (SessionManifest, error) {
 	if err != nil {
 		return empty, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+	if !info.Mode().IsRegular() || !privateSessionMode(info.Mode()) {
 		return empty, ErrUnsafeManifestPath
 	}
 	if info.Size() > maxManifestBytes {

@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -1274,6 +1275,39 @@ func applyRenderedSource(current *session.Document, before string, block markdow
 	return current.EditRange(start, endBefore, after[start:endAfter])
 }
 
+func (state *model) deleteRenderedHeading(event app.TextEvent) bool {
+	rich := &state.rich
+	current := state.session.Current()
+	if event.Kind != app.TextCommandEvent || rich.virtual || rich.block.Kind != markdownedit.Heading ||
+		current == nil || current.ID != rich.documentID || current.Text() != rich.source || current.ReadOnly() {
+		return false
+	}
+	if _, composing := rich.input.Composition(); composing {
+		return false
+	}
+	selection := rich.input.Selection()
+	all := selection.Start == 0 && selection.End == rich.input.RuneCount()
+	atStart := selection.Start == 0 && selection.End == 0 && event.Command == app.TextDeleteBackward
+	if !all && !atStart {
+		return false
+	}
+	context := state.formatContext()
+	start := formatLineStart(context.source, rich.block.Start)
+	end := formatLineEnd(context.source, start)
+	_, prefix, body := splitFormatPrefix(context.source[start:end])
+	if formatHeadingLevel(prefix) == 0 {
+		return false
+	}
+	if all {
+		body = ""
+	} else {
+		body = strings.TrimSuffix(body, markdownsyntax.CenterHeadingMarker)
+		body = atxClosing.ReplaceAllString(body, "")
+	}
+	state.commitFormat(context, start, end, body, start, start, markdownedit.Paragraph, -1)
+	return current.Text() != context.source
+}
+
 func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, error) {
 	rich := &state.rich
 	if rich.input == nil {
@@ -1420,6 +1454,10 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		return app.TextState{Redraw: true}, nil
 	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteBackward {
+		if state.deleteRenderedHeading(event) {
+			state.invalidator.Invalidate()
+			return state.m2TextResult(), nil
+		}
 		if result := state.removeVirtualParagraph(); result.Handled {
 			state.focusRequest = result.Focus
 			state.invalidator.Invalidate()
@@ -1434,6 +1472,10 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			next.Redraw = true
 			return next, nil
 		}
+	}
+	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteForward && state.deleteRenderedHeading(event) {
+		state.invalidator.Invalidate()
+		return state.m2TextResult(), nil
 	}
 	marked, composing := rich.input.Composition()
 	if rich.virtual && !composing && (event.Kind != app.TextCommandEvent || event.Command != app.TextUndo && event.Command != app.TextRedo) {

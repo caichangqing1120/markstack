@@ -170,6 +170,11 @@ var (
 	cancelConfirmID       = controlTree.ID(page, "confirm-cancel")
 )
 
+var (
+	sourceScrollbarID           = controlTree.ID(page, "source-scrollbar")
+	sourceHorizontalScrollbarID = controlTree.ID(page, "source-horizontal-scrollbar")
+)
+
 type viewMode uint8
 
 const (
@@ -328,6 +333,7 @@ type model struct {
 	stats, selectionStats documentStats
 	writing               writingMotion
 	sourceShift           float32
+	sourceScrollbarDrag   bool
 	focusRuns             []components.CodeEditorRun
 	anchor                scrollMotion
 	pendingAnchor         int
@@ -369,6 +375,14 @@ func newConfig(state *model) app.Config {
 		WindowMode: app.WindowCustomTitlebar, TitlebarHeight: topBarHeight,
 		Icon:     assets.WindowIcon(),
 		TextMenu: &state.textMenuLabels,
+		WindowControls: func() app.WindowControlsStyle {
+			_, palette := state.look()
+			return app.WindowControlsStyle{Foreground: palette.ink, Hover: palette.selected, Pressed: palette.border}
+		},
+		WindowBorderColor: func() app.Color {
+			_, palette := state.look()
+			return app.Color{Red: float64(palette.bar.Red), Green: float64(palette.bar.Green), Blue: float64(palette.bar.Blue), Alpha: float64(palette.bar.Alpha)}
+		},
 	}
 	config.Paint = state.paint
 	config.OnWake = func() {
@@ -957,6 +971,15 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		return result
 	}
 	if result := state.onPanePointer(event); result.Handled {
+		return result
+	}
+	if event.Target == sourceScrollbarID || event.Target == sourceHorizontalScrollbarID || state.sourceScrollbarDrag {
+		result := state.source.Pointer(event)
+		if event.Kind == gfx.PointerDown && result.Handled {
+			state.sourceScrollbarDrag = true
+		} else if event.Kind == gfx.PointerUp {
+			state.sourceScrollbarDrag = false
+		}
 		return result
 	}
 	if result := state.onTableMenuScrollPointer(event); result.Handled {

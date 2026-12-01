@@ -130,7 +130,7 @@ func (store PreferencesStore) save(state Preferences, beforeOpen func()) error {
 		return err
 	}
 	if info, err := root.Lstat(name); err == nil {
-		if !info.Mode().IsRegular() || !privatePreferencesMode(info.Mode()) {
+		if !info.Mode().IsRegular() || !privateSessionMode(info.Mode()) {
 			return ErrUnsafePreferencesPath
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -169,7 +169,7 @@ func (store PreferencesStore) openRoot(create bool, beforeOpen func()) (*os.Root
 	if err != nil {
 		return nil, "", err
 	}
-	if !info.IsDir() || !privatePreferencesMode(info.Mode()) {
+	if !info.IsDir() || !privateSessionMode(info.Mode()) {
 		return nil, "", ErrUnsafePreferencesPath
 	}
 	if beforeOpen != nil {
@@ -202,7 +202,7 @@ func readPreferences(root *os.Root, name string) (Preferences, error) {
 	if err != nil {
 		return fallback, err
 	}
-	if !info.Mode().IsRegular() || !privatePreferencesMode(info.Mode()) {
+	if !info.Mode().IsRegular() || !privateSessionMode(info.Mode()) {
 		return fallback, ErrUnsafePreferencesPath
 	}
 	if info.Size() > maxPreferencesBytes {
@@ -254,7 +254,7 @@ func validPreferences(state Preferences) bool {
 		state.Shortcuts.Validate() == nil
 }
 
-func privatePreferencesMode(mode os.FileMode) bool {
+func privateSessionMode(mode os.FileMode) bool {
 	return runtime.GOOS == "windows" || mode.Perm()&0077 == 0
 }
 

@@ -187,6 +187,9 @@ func (table *previewTable) readingOffsetAt(canvas *gfx.Canvas, point gfx.Point, 
 
 func (state *model) readingVisibleLength(index int) int {
 	block := &state.preview.blocks[index]
+	if block.image.Width > 0 {
+		return 0
+	}
 	if block.vector.Width > 0 {
 		return len(block.sourceText)
 	}
@@ -274,6 +277,9 @@ func (state *model) readingSelectedText() string {
 		return ""
 	}
 	return state.readingSelection.Text(len(state.preview.blocks), "\n", func(index int, part base.TextRange) string {
+		if state.preview.blocks[index].image.Width > 0 {
+			return ""
+		}
 		if block := &state.preview.blocks[index]; block.vector.Width > 0 {
 			start, end := part.Range([]byte(block.sourceText))
 			return block.sourceText[start:end]

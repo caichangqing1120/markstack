@@ -24,6 +24,7 @@ func TestCenteredHeadingExportHidesOnlyItsMetadata(t *testing.T) {
 			call func([]byte) ([]byte, error)
 		}{
 			{"html", func(source []byte) ([]byte, error) { return RenderMarkdown(source, nil) }},
+			{"docx-fragment", MarkdownFragment},
 			{"pdf-html", func(source []byte) ([]byte, error) { result, _, err := MarkdownForPDF(source, nil); return result, err }},
 		} {
 			t.Run(render.name, func(t *testing.T) {

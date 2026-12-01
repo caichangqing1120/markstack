@@ -502,6 +502,36 @@ func TestReadingMixedImageParagraphCopiesVisibleText(t *testing.T) {
 	}
 }
 
+func TestReadingCopyDoesNotResurrectReplacedParagraphBehindImage(t *testing.T) {
+	path, _ := inlineImageFixture(t)
+	state, driver := testDriver(t)
+	if !state.openFile(path) {
+		t.Fatal(state.message)
+	}
+	state.session.Current().Replace("# Title\n\nOld paragraph\n")
+	clickID(t, driver, readModeID)
+	if state.preview.blocks[1].view.TextLen() == 0 {
+		t.Fatal("fixture did not lay out the old paragraph")
+	}
+	state.session.Current().Replace("# Title\n\n![红](assets/red.png)\n\nTail\n")
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if state.preview.blocks[1].image.Width == 0 {
+		t.Fatal("standalone image did not replace the paragraph")
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil {
+		t.Fatal(err)
+	}
+	if got := driver.Clipboard(); got != "Title\nTail" {
+		t.Fatalf("image copy resurrected stale text: %q", got)
+	}
+}
+
 func TestReadingDisplayFormulaIsSelectableAndCopied(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("Intro\n\n$$\n\\frac{x}{b}\n$$\n\nTail\n")

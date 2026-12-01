@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/parser"
 	mdtext "github.com/yuin/goldmark/text"
 	htmlnode "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -105,7 +106,25 @@ func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error
 	}
 	source = bytes.TrimPrefix(source, []byte{0xef, 0xbb, 0xbf})
 	source = markdownsyntax.StripMetadata(source)
-	root := markdownParser.Parser().Parse(mdtext.NewReader(source))
+	source, root := parseCenteredHeadings(source, markdownParser.Parser())
+	if pdf {
+		markPDFContents(root, source)
+	}
+	raw := rawHTML(root, source)
+	vectors, err := collectVectors(root, source, limit)
+	if err != nil {
+		return nil, nil, err
+	}
+	var fragment bytes.Buffer
+	if err := markdownParser.Renderer().Render(&fragment, source, root); err != nil {
+		return nil, nil, err
+	}
+	output, err := renderFragment(fragment.Bytes(), raw, loadImage, limit, vectors, pdf, true)
+	return output, vectors, err
+}
+
+func parseCenteredHeadings(source []byte, markdownParser parser.Parser) ([]byte, ast.Node) {
+	root := markdownParser.Parse(mdtext.NewReader(source))
 	if bytes.Contains(source, []byte(markdownsyntax.CenterHeadingMarker)) {
 		var masked []byte
 		centered := make(map[int]bool)
@@ -132,7 +151,7 @@ func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error
 		})
 		if masked != nil {
 			source = masked
-			root = markdownParser.Parser().Parse(mdtext.NewReader(source))
+			root = markdownParser.Parse(mdtext.NewReader(source))
 			_ = ast.Walk(root, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 				if heading, ok := node.(*ast.Heading); entering && ok && heading.Lines().Len() == 1 && centered[heading.Lines().At(0).Start] {
 					heading.SetAttributeString("class", []byte("markstack-centered-heading"))
@@ -141,20 +160,7 @@ func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error
 			})
 		}
 	}
-	if pdf {
-		markPDFContents(root, source)
-	}
-	raw := rawHTML(root, source)
-	vectors, err := collectVectors(root, source, limit)
-	if err != nil {
-		return nil, nil, err
-	}
-	var fragment bytes.Buffer
-	if err := markdownParser.Renderer().Render(&fragment, source, root); err != nil {
-		return nil, nil, err
-	}
-	output, err := renderFragment(fragment.Bytes(), raw, loadImage, limit, vectors, pdf, true)
-	return output, vectors, err
+	return source, root
 }
 
 func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byte, error), limit int, vectors []Vector, pdf, markdown bool) ([]byte, error) {

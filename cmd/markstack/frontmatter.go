@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -46,11 +47,24 @@ func (card *markdownCardLayout) layoutMetadata(canvas *gfx.Canvas, style compone
 	return markdownCardHeader + markdownCardBottom + float32(max(1, len(card.metadataRows)))*style.LineHeight
 }
 
-func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, block *previewBlock, paint components.MarkdownPaint) {
+func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, block *previewBlock, paint components.MarkdownPaint, selection *base.TextRange) {
 	style := metadataCardStyle(block.inlineSize)
 	style.Color = paint.Look.Text
+	start, end := 0, 0
+	if selection != nil {
+		start, end = selection.Range([]byte(card.readingText()))
+	}
+	offset := 0
 	for index, row := range card.metadataRows {
 		bounds := ui.Rect{X: paint.X, Y: paint.Y + float32(index)*block.lineHeight, Width: block.width - 2*markdownCardInset, Height: block.lineHeight}
+		from, to := max(0, start-offset), min(len(row), end-offset)
+		if from < to {
+			bounds.X += canvas.TextWidthStyle(row[:from], style)
+			bounds.Width = canvas.TextWidthStyle(row[from:to], style)
+			canvas.Fill(bounds, paint.Look.Selection)
+		}
+		bounds.X, bounds.Width = paint.X, block.width-2*markdownCardInset
 		canvas.Label(row, bounds, style)
+		offset += len(row) + 1
 	}
 }

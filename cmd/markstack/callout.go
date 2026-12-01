@@ -59,7 +59,27 @@ func (view *previewView) layoutCard(canvas *gfx.Canvas, layout *previewBlock, st
 	return markdownCardHeader + markdownCardBottom + contentHeight
 }
 
-func (card *markdownCardLayout) paint(canvas *gfx.Canvas, block *previewBlock, paint components.MarkdownPaint, editing bool, appearance markdownAppearance) {
+func (card *markdownCardLayout) readingText() string {
+	if card.metadata {
+		return strings.Join(card.metadataRows, "\n")
+	}
+	if card.content == nil {
+		return ""
+	}
+	var parts []string
+	for index := range card.content.blocks {
+		block := &card.content.blocks[index]
+		if block.kind == markdown.Table {
+			continue
+		}
+		if value := block.view.SelectedText(base.TextRange{Focus: block.view.TextLen()}); value != "" {
+			parts = append(parts, value)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func (card *markdownCardLayout) paint(canvas *gfx.Canvas, block *previewBlock, paint components.MarkdownPaint, editing bool, appearance markdownAppearance, selection *base.TextRange) {
 	box := ui.Rect{X: paint.X, Y: paint.Y, Width: block.width, Height: block.height}
 	fill := appearance.palette.background.Mix(card.accent, .09)
 	canvas.RoundedBorder(box, 8, 1, fill.Mix(card.accent, .21), fill)
@@ -79,10 +99,33 @@ func (card *markdownCardLayout) paint(canvas *gfx.Canvas, block *previewBlock, p
 	paint.X += markdownCardInset
 	paint.Y += markdownCardHeader
 	if card.metadata {
-		card.paintMetadata(canvas, block, paint)
+		card.paintMetadata(canvas, block, paint, selection)
 	} else {
 		part := paint
 		part.Selection = base.TextRange{}
-		card.content.Paint(canvas, part)
+		if selection == nil {
+			card.content.Paint(canvas, part)
+		} else {
+			first, last, from, to := -1, -1, 0, 0
+			start, end := selection.Range([]byte(card.readingText()))
+			offset := 0
+			for index := range card.content.blocks {
+				length := card.content.blocks[index].view.TextLen()
+				if length > 0 && start < offset+length && end > offset {
+					if first < 0 {
+						first, from = index, max(0, start-offset)
+					}
+					last, to = index, min(length, end-offset)
+				}
+				if length > 0 {
+					offset += length + 1
+				}
+			}
+			if first < 0 {
+				card.content.Paint(canvas, part)
+			} else {
+				card.content.PaintSelectionRange(canvas, part, &renderedSelection{active: true, first: first, last: last, firstOffset: from, lastOffset: to})
+			}
+		}
 	}
 }

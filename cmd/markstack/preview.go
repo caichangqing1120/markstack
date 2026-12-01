@@ -138,6 +138,7 @@ type previewView struct {
 	clickedInlineValid bool
 	markedCanvas       gfx.Canvas
 	markedMeasure      previewMeasurements
+	readingCanvas      *gfx.Canvas
 	formulas           map[*markdown.Span][]inlineFormula
 	displayMath        map[int]bool
 	editingInline      int
@@ -538,7 +539,18 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 		if block.card.label != "" {
 			part := paint
 			part.Y, part.Base = top, paint.Base+block.base
-			block.card.paint(canvas, block, part, index == excluded, appearance)
+			var cardSelection *base.TextRange
+			if selectionRange != nil && index >= selectionRange.first && index <= selectionRange.last {
+				start, end := 0, len(block.card.readingText())
+				if index == selectionRange.first {
+					start = selectionRange.firstOffset
+				}
+				if index == selectionRange.last {
+					end = selectionRange.lastOffset
+				}
+				cardSelection = &base.TextRange{Anchor: start, Focus: end}
+			}
+			block.card.paint(canvas, block, part, index == excluded, appearance, cardSelection)
 			continue
 		}
 		if index == excluded {

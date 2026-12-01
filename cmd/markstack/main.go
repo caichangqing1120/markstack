@@ -1345,7 +1345,10 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	primary := primaryModifier()
 	key := strings.ToLower(event.Text)
 	action := state.preferences.Shortcuts.Resolve(event, state.shortcutContext(event.Target))
-	if state.mode == readMode && state.session.Current() != nil && state.session.Current().Kind == workspace.MarkdownKind {
+	_, readingRow := event.Target.In(readingRows)
+	_, readingLink := event.Target.In(previewLinks)
+	if state.mode == readMode && state.session.Current() != nil && state.session.Current().Kind == workspace.MarkdownKind &&
+		(event.Target == readModeID || readingRow || readingLink) {
 		if event.Key == gfx.KeyEscape && !state.readingSelection.Empty() {
 			state.readingSelection.Clear()
 			state.readingDragging = false

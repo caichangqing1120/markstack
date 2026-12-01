@@ -35,6 +35,48 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 	if best < 0 {
 		return base.TextPoint{}, false
 	}
+	if block := &state.preview.blocks[best]; block.card.label != "" {
+		card := &block.card
+		if card.metadata && len(card.metadataRows) > 0 {
+			row := min(max(int((point.Y-baseY-block.top-markdownCardHeader)/block.lineHeight), 0), len(card.metadataRows)-1)
+			offset := 0
+			for index := range row {
+				offset += len(card.metadataRows[index]) + 1
+			}
+			left, _ := state.markdownColumn(state.previewRect)
+			value := card.metadataRows[row]
+			if state.preview.readingCanvas != nil {
+				offset += state.preview.readingCanvas.TextOffsetAtStyle(value, metadataCardStyle(block.inlineSize), point.X-left-markdownCardInset)
+			}
+			return base.TextPoint{Surface: best, Offset: offset}, true
+		}
+		if card.content != nil {
+			contentY := baseY + block.top + markdownCardHeader
+			bestInner, distanceInner := -1, float32(0)
+			for index := range card.content.blocks {
+				inner := &card.content.blocks[index]
+				if inner.view.TextLen() == 0 {
+					continue
+				}
+				top, bottom := contentY+inner.top, contentY+inner.top+inner.height
+				gap := max(top-point.Y, point.Y-bottom, 0)
+				if bestInner < 0 || gap < distanceInner {
+					bestInner, distanceInner = index, gap
+				}
+			}
+			if bestInner >= 0 {
+				offset := 0
+				for index := range bestInner {
+					length := card.content.blocks[index].view.TextLen()
+					if length > 0 {
+						offset += length + 1
+					}
+				}
+				local, ok := card.content.blocks[bestInner].view.OffsetAt(point)
+				return base.TextPoint{Surface: best, Offset: offset + local}, ok
+			}
+		}
+	}
 	if block := &state.preview.blocks[best]; block.kind == markdown.Table {
 		table := &block.table
 		top := baseY + block.top
@@ -75,6 +117,9 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 
 func (state *model) readingVisibleLength(index int) int {
 	block := &state.preview.blocks[index]
+	if block.card.label != "" {
+		return len(block.card.readingText())
+	}
 	if block.kind == markdown.Table {
 		return block.table.visibleLength()
 	}
@@ -146,6 +191,11 @@ func (state *model) readingSelectedText() string {
 		return ""
 	}
 	return state.readingSelection.Text(len(state.preview.blocks), "\n", func(index int, part base.TextRange) string {
+		if state.preview.blocks[index].card.label != "" {
+			value := state.preview.blocks[index].card.readingText()
+			start, end := part.Range([]byte(value))
+			return value[start:end]
+		}
 		if state.preview.blocks[index].kind == markdown.Table {
 			value := renderedPlain(&state.parsed, index)
 			start, end := part.Range([]byte(value))

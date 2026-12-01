@@ -1074,6 +1074,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	paint := components.MarkdownPaint{
 		Look: markdownLook, X: x, Y: bounds.Y + previewTopInset - state.previewScroll, Clip: bounds, Links: previewLinks,
 	}
+	state.preview.readingCanvas = canvas
 	if state.mode == readMode {
 		for index := state.preview.firstVisible(bounds.Y - paint.Y); index < len(state.preview.blocks); index++ {
 			block := &state.preview.blocks[index]

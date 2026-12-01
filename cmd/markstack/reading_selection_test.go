@@ -101,3 +101,93 @@ func TestReadingSelectAllIncludesTableCells(t *testing.T) {
 		t.Fatal("reading table copy changed the document")
 	}
 }
+
+func TestReadingSelectionShortcutsLeaveFindInputAlone(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("First\n\nSecond\n")
+	clickID(t, driver, readModeID)
+	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, findDocumentID)
+	if err := driver.Type("First"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if driver.Snapshot().Focused != findInputID || state.findEditor.Selection().Start == state.findEditor.Selection().End {
+		t.Fatal("reading Select All stole focus from the find field")
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil {
+		t.Fatal(err)
+	}
+	if got := driver.Clipboard(); got != "First" {
+		t.Fatalf("find copied %q instead of its selected query", got)
+	}
+	if err := driver.Type("Second"); err != nil {
+		t.Fatal(err)
+	}
+	if state.findEditor.String() != "Second" || state.mode != readMode {
+		t.Fatalf("find query after selection = %q mode=%v", state.findEditor.String(), state.mode)
+	}
+}
+
+func TestReadingModeCopiesCardText(t *testing.T) {
+	state, driver := testDriver(t)
+	source := "---\ntitle: 原文\n---\n\n> [!NOTE] Custom\n> First **bold**\n\n# Tail\n"
+	state.session.Current().Replace(source)
+	clickID(t, driver, readModeID)
+	if len(state.preview.blocks) != 3 || state.preview.blocks[0].card.label == "" || state.preview.blocks[1].card.label == "" {
+		t.Fatal("fixture has no reading cards")
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil {
+		t.Fatal(err)
+	}
+	if got := driver.Clipboard(); got != "title: 原文\nFirst bold\nTail" {
+		t.Fatalf("reading card copy = %q", got)
+	}
+	if state.mode != readMode || state.session.Current().Text() != source {
+		t.Fatal("copying cards changed the source or mode")
+	}
+	content := state.preview.blocks[1].card.content
+	start, startOK := content.blocks[0].view.CaretAt(0)
+	end, endOK := content.blocks[0].view.CaretAt(len("First bold"))
+	if !startOK || !endOK {
+		t.Fatal("callout body has no selectable text positions")
+	}
+	if err := driver.Press(start.X, start.Y+3, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(end.X, end.Y+3); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(end.X, end.Y+3, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.readingSelectedText(); got != "First bold" {
+		t.Fatalf("dragged callout text = %q", got)
+	}
+	column, _ := state.markdownColumn(state.previewRect)
+	metadata := &state.preview.blocks[0]
+	style := metadataCardStyle(metadata.inlineSize)
+	x := column + markdownCardInset
+	y := state.previewRect.Y + previewTopInset - state.previewScroll + metadata.top + markdownCardHeader + 3
+	from := x + state.preview.readingCanvas.TextWidthStyle("title: ", style)
+	to := from + state.preview.readingCanvas.TextWidthStyle("原文", style)
+	if err := driver.Press(from, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(to, y); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(to, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.readingSelectedText(); got != "原文" {
+		t.Fatalf("dragged metadata text = %q", got)
+	}
+}

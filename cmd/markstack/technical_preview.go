@@ -68,6 +68,10 @@ func (state *model) parseMarkdownProjection(source string) {
 }
 
 func parseTechnicalMarkdown(document *markdown.Document, source string, trackFormulas bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {
+	return parseTechnicalProjection(document, maskCenteredHeadingMarkers(source), trackFormulas, true)
+}
+
+func maskCenteredHeadingMarkers(source string) string {
 	if strings.Contains(source, markdownsyntax.CenterHeadingMarker) {
 		var original markdown.Document
 		original.Parse(source)
@@ -92,7 +96,7 @@ func parseTechnicalMarkdown(document *markdown.Document, source string, trackFor
 			source = string(masked)
 		}
 	}
-	return parseTechnicalProjection(document, source, trackFormulas, true)
+	return source
 }
 
 func parseTechnicalProjection(document *markdown.Document, source string, trackFormulas, allowMetadata bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {

@@ -129,7 +129,7 @@ func (links *localMarkdownLinks) project(document *markdown.Document) {
 	}
 	source.WriteString(links.source[position:])
 	var projected markdown.Document
-	projected.Parse(source.String())
+	projected.Parse(maskCenteredHeadingMarkers(source.String()))
 	if len(projected.Blocks) != len(document.Blocks) {
 		return
 	}

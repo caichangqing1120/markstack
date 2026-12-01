@@ -249,6 +249,41 @@ func TestCenteredHeadingSplitBeforeDuplicateParagraph(t *testing.T) {
 	}
 }
 
+func TestCenteredHeadingKeepsRelativeLinkClickable(t *testing.T) {
+	root := t.TempDir()
+	mainPath := filepath.Join(root, "main.md")
+	otherPath := filepath.Join(root, "other.md")
+	if err := os.WriteFile(mainPath, []byte("# [Other](other.md)"+markdownsyntax.CenterHeadingMarker+"\n\nBody\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(otherPath, []byte("# Destination\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []gfx.ID{readModeID, renderedModeID} {
+		state, driver := testDriver(t)
+		state.session.Root = root
+		if !state.openFile(mainPath) {
+			t.Fatal(state.message)
+		}
+		clickID(t, driver, mode)
+		linkFound := false
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.Role == gfx.RoleLink && hit.Label == "Other" {
+				linkFound = true
+				if mode == renderedModeID {
+					m3PrimaryClick(t, driver, hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2)
+				} else {
+					clickID(t, driver, hit.ID)
+				}
+				break
+			}
+		}
+		if !linkFound || state.session.Current().Path != otherPath {
+			t.Fatalf("mode %v relative heading link: found=%v path=%q message=%q", mode, linkFound, state.session.Current().Path, state.message)
+		}
+	}
+}
+
 func TestCenteringHeadingWithClosingHashesPreservesVisibleTitle(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("# 标题 #\n\n正文\n")

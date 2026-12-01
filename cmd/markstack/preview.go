@@ -761,6 +761,25 @@ func (table *previewTable) visibleLength() int {
 	return length
 }
 
+func (table *previewTable) readingText() string {
+	if len(table.columns) == 0 {
+		return ""
+	}
+	var value strings.Builder
+	for index := range table.cells {
+		if index > 0 {
+			if index%len(table.columns) == 0 {
+				value.WriteByte('\n')
+			} else {
+				value.WriteByte('\t')
+			}
+		}
+		cell := &table.cells[index].view
+		value.WriteString(cell.SelectedText(base.TextRange{Focus: cell.TextLen()}))
+	}
+	return value.String()
+}
+
 func (table *previewTable) paintFindMatch(canvas *gfx.Canvas, paint components.MarkdownPaint, match renderedMatch, appearance markdownAppearance) {
 	if len(table.columns) == 0 || match.cell < 0 || match.cell >= len(table.cells) || match.cellStart < 0 {
 		return

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -189,5 +190,46 @@ func TestReadingModeCopiesCardText(t *testing.T) {
 	}
 	if got := state.readingSelectedText(); got != "原文" {
 		t.Fatalf("dragged metadata text = %q", got)
+	}
+}
+
+func TestReadingModeCopiesTableInsideCallout(t *testing.T) {
+	state, driver := testDriver(t)
+	source := "> [!NOTE]\n> | A | B |\n> | --- | --- |\n> | 左 | 右 |\n\n# Tail\n"
+	state.session.Current().Replace(source)
+	clickID(t, driver, readModeID)
+	if len(state.preview.blocks) != 2 || state.preview.blocks[0].card.content == nil ||
+		len(state.preview.blocks[0].card.content.blocks) != 1 || state.preview.blocks[0].card.content.blocks[0].kind != markdown.Table {
+		t.Fatal("fixture did not render the callout table")
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil {
+		t.Fatal(err)
+	}
+	if got := driver.Clipboard(); got != "A\tB\n左\t右\nTail" {
+		t.Fatalf("callout table copy = %q", got)
+	}
+	if state.session.Current().Text() != source || state.mode != readMode {
+		t.Fatal("copying the nested table changed the document")
+	}
+	table := &state.preview.blocks[0].card.content.blocks[0].table
+	start, startOK := table.cells[0].view.CaretAt(0)
+	end, endOK := table.cells[3].view.CaretAt(len("右"))
+	if !startOK || !endOK {
+		t.Fatal("nested table cells have no pointer positions")
+	}
+	if err := driver.Press(start.X, start.Y+3, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(end.X, end.Y+3); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(end.X, end.Y+3, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.readingSelectedText(); got != "A\tB\n左\t右" {
+		t.Fatalf("nested table drag copy = %q", got)
 	}
 }

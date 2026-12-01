@@ -69,10 +69,13 @@ func (card *markdownCardLayout) readingText() string {
 	var parts []string
 	for index := range card.content.blocks {
 		block := &card.content.blocks[index]
+		value := ""
 		if block.kind == markdown.Table {
-			continue
+			value = block.table.readingText()
+		} else {
+			value = block.view.SelectedText(base.TextRange{Focus: block.view.TextLen()})
 		}
-		if value := block.view.SelectedText(base.TextRange{Focus: block.view.TextLen()}); value != "" {
+		if value != "" {
 			parts = append(parts, value)
 		}
 	}
@@ -110,7 +113,11 @@ func (card *markdownCardLayout) paint(canvas *gfx.Canvas, block *previewBlock, p
 			start, end := selection.Range([]byte(card.readingText()))
 			offset := 0
 			for index := range card.content.blocks {
-				length := card.content.blocks[index].view.TextLen()
+				inner := &card.content.blocks[index]
+				length := inner.view.TextLen()
+				if inner.kind == markdown.Table {
+					length = inner.table.visibleLength()
+				}
 				if length > 0 && start < offset+length && end > offset {
 					if first < 0 {
 						first, from = index, max(0, start-offset)

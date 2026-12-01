@@ -52,10 +52,16 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 		}
 		if card.content != nil {
 			contentY := baseY + block.top + markdownCardHeader
+			contentX, _ := state.markdownColumn(state.previewRect)
+			contentX += markdownCardInset
 			bestInner, distanceInner := -1, float32(0)
 			for index := range card.content.blocks {
 				inner := &card.content.blocks[index]
-				if inner.view.TextLen() == 0 {
+				length := inner.view.TextLen()
+				if inner.kind == markdown.Table {
+					length = inner.table.visibleLength()
+				}
+				if length == 0 {
 					continue
 				}
 				top, bottom := contentY+inner.top, contentY+inner.top+inner.height
@@ -67,52 +73,66 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 			if bestInner >= 0 {
 				offset := 0
 				for index := range bestInner {
-					length := card.content.blocks[index].view.TextLen()
+					inner := &card.content.blocks[index]
+					length := inner.view.TextLen()
+					if inner.kind == markdown.Table {
+						length = inner.table.visibleLength()
+					}
 					if length > 0 {
 						offset += length + 1
 					}
 				}
-				local, ok := card.content.blocks[bestInner].view.OffsetAt(point)
+				inner := &card.content.blocks[bestInner]
+				if inner.kind == markdown.Table {
+					return base.TextPoint{Surface: best, Offset: offset + inner.table.readingOffsetAt(point, contentX, contentY+inner.top)}, true
+				}
+				local, ok := inner.view.OffsetAt(point)
 				return base.TextPoint{Surface: best, Offset: offset + local}, ok
 			}
 		}
 	}
 	if block := &state.preview.blocks[best]; block.kind == markdown.Table {
-		table := &block.table
-		top := baseY + block.top
-		row, column := 0, 0
-		for index, height := range table.rows {
-			if point.Y < top+height {
-				row = index
-				break
-			}
-			top += height
-			row = index
-		}
 		left, _ := state.markdownColumn(state.previewRect)
-		for index, width := range table.columns {
-			if point.X < left+width {
-				column = index
-				break
-			}
-			left += width
-			column = index
-		}
-		cellIndex := row*len(table.columns) + column
-		if cellIndex < len(table.cells) {
-			offset := 0
-			for index := range cellIndex {
-				offset += table.cells[index].view.TextLen() + 1
-			}
-			cellOffset, ok := table.cells[cellIndex].view.OffsetAt(point)
-			if !ok {
-				cellOffset = table.cells[cellIndex].view.TextLen()
-			}
-			return base.TextPoint{Surface: best, Offset: offset + cellOffset}, true
-		}
+		return base.TextPoint{Surface: best, Offset: block.table.readingOffsetAt(point, left, baseY+block.top)}, true
 	}
 	offset, ok := state.preview.blocks[best].view.OffsetAt(point)
 	return base.TextPoint{Surface: best, Offset: offset}, ok
+}
+
+func (table *previewTable) readingOffsetAt(point gfx.Point, left, top float32) int {
+	if len(table.columns) == 0 || len(table.rows) == 0 {
+		return 0
+	}
+	row, column := 0, 0
+	for index, height := range table.rows {
+		if point.Y < top+height {
+			row = index
+			break
+		}
+		top += height
+		row = index
+	}
+	for index, width := range table.columns {
+		if point.X < left+width {
+			column = index
+			break
+		}
+		left += width
+		column = index
+	}
+	cellIndex := row*len(table.columns) + column
+	if cellIndex >= len(table.cells) {
+		return table.visibleLength()
+	}
+	offset := 0
+	for index := range cellIndex {
+		offset += table.cells[index].view.TextLen() + 1
+	}
+	cellOffset, ok := table.cells[cellIndex].view.OffsetAt(point)
+	if !ok {
+		cellOffset = table.cells[cellIndex].view.TextLen()
+	}
+	return offset + cellOffset
 }
 
 func (state *model) readingVisibleLength(index int) int {

@@ -1,0 +1,579 @@
+package main
+
+import (
+	"strings"
+	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
+	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/markdownedit"
+)
+
+func (rich *renderedEditor) paintTextRows(canvas *gfx.Canvas, bounds ui.Rect, ink, selectionColor ui.Color) {
+	value := rich.input.String()
+	selection := rich.input.Selection()
+	start, end := byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
+	markedStart, markedEnd := 0, 0
+	if marked, composing := rich.input.Composition(); composing {
+		markedStart, markedEnd = byteOffsetOfRune(value, marked.Start), byteOffsetOfRune(value, marked.End)
+	}
+	selectionColor.Alpha = 0.25
+	for rowIndex, line := range rich.wrapRows {
+		lineBounds := ui.Rect{X: bounds.X, Y: bounds.Y + float32(rowIndex)*rich.wrapLineHeight, Width: bounds.Width, Height: rich.wrapLineHeight}
+		if end > line.Start && start < line.End {
+			for _, span := range canvas.TextSelection(nil, value[line.Start:line.End], rich.wrapSize, rich.wrapWeight, max(start, line.Start)-line.Start, min(end, line.End)-line.Start) {
+				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y, Width: span.Width, Height: min(rich.wrapLineHeight, rich.wrapSize*1.4)}, selectionColor)
+			}
+		}
+		canvas.Label(value[line.Start:line.End], lineBounds, gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapWeight, Color: ink})
+		if markedStart < line.End && markedEnd > line.Start {
+			for _, span := range canvas.TextSelection(nil, value[line.Start:line.End], rich.wrapSize, rich.wrapWeight, max(markedStart, line.Start)-line.Start, min(markedEnd, line.End)-line.Start) {
+				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y + rich.wrapLineHeight - 2, Width: span.Width, Height: 1}, ink)
+			}
+		}
+	}
+	if canvas.Focused() == richInputID {
+		if caret, ok := rich.CaretBounds(); ok {
+			canvas.Fill(caret, ink)
+		}
+	}
+}
+
+func renderedSpanStyle(span markdown.Span, size float32) gfx.TextStyle {
+	style := gfx.TextStyle{Size: size, Weight: gfx.WeightRegular, Italic: span.Style&markdown.Italic != 0}
+	if span.Style&markdown.Bold != 0 {
+		style.Weight = gfx.WeightSemibold
+	}
+	return style
+}
+
+func (rich *renderedEditor) moveVisualEdge(event gfx.KeyEvent) bool {
+	if rich.input == nil || event.Modifiers&^(gfx.ModifierShift|gfx.ModifierMeta) != 0 {
+		return false
+	}
+	if _, composing := rich.input.Composition(); composing {
+		return false
+	}
+	ending := false
+	switch event.Key {
+	case gfx.KeyHome:
+	case gfx.KeyEnd:
+		ending = true
+	case gfx.KeyLeft, gfx.KeyRight:
+		if event.Modifiers&gfx.ModifierMeta == 0 {
+			return false
+		}
+		ending = event.Key == gfx.KeyRight
+	default:
+		return false
+	}
+	value := rich.input.String()
+	offset := 0
+	upstream := false
+	if rich.mixed && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
+		caret, ok := rich.CaretBounds()
+		if !ok {
+			return false
+		}
+		position := rich.rect.X
+		if ending {
+			position += rich.rect.Width
+		}
+		point := ui.Point{X: position, Y: caret.Y + caret.Height/2}
+		offset, ok = rich.offsetAt(point)
+		if !ok {
+			return false
+		}
+		upstream = rich.upstreamAt(point, offset)
+	} else {
+		caret := byteOffsetOfRune(value, rich.input.Caret())
+		if len(rich.wrapRows) > 0 {
+			index := rich.caretRow(caret, rich.caretUpstream && rich.caretByte == caret)
+			row := rich.wrapRows[index]
+			offset = row.Start
+			if ending {
+				offset = row.End
+				upstream = index+1 < len(rich.wrapRows) && rich.wrapRows[index+1].Start == offset
+			}
+		}
+	}
+	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), event.Modifiers&gfx.ModifierShift != 0)
+	rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, upstream, false
+	rich.linkOutside = false
+	rich.wrapGoalActive = false
+	return true
+}
+
+func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
+	if key != gfx.KeyUp && key != gfx.KeyDown {
+		return false
+	}
+	value := rich.input.String()
+	caret := byteOffsetOfRune(value, rich.input.Caret())
+	if rich.mixed && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
+		current, ok := rich.CaretBounds()
+		if !ok {
+			return false
+		}
+		goal := current.X
+		if rich.wrapGoalActive && rich.wrapGoalCaret == caret {
+			goal = rich.wrapGoalX
+		}
+		direction := float32(-1)
+		if key == gfx.KeyDown {
+			direction = 1
+		}
+		point := ui.Point{X: goal, Y: current.Y + direction*current.Height + current.Height/2}
+		offset, ok := rich.offsetAt(point)
+		if !ok {
+			return false
+		}
+		upstream := rich.upstreamAt(point, offset)
+		next, ok := rich.caretBoundsAt(offset, upstream)
+		if !ok || next.Y == current.Y {
+			rich.wrapGoalActive = false
+			return false
+		}
+		rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
+		rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, upstream, false
+		rich.linkOutside = false
+		rich.wrapGoalX, rich.wrapGoalCaret, rich.wrapGoalActive = goal, offset, true
+		return true
+	}
+	if !rich.wrapped || rich.wrapCanvas == nil {
+		return false
+	}
+	rowIndex := rich.caretRow(caret, rich.caretUpstream && rich.caretByte == caret)
+	target := rowIndex - 1
+	if key == gfx.KeyDown {
+		target = rowIndex + 1
+	}
+	if target < 0 || target >= len(rich.wrapRows) {
+		rich.wrapGoalActive = false
+		return false
+	}
+	current, ok := rich.CaretBounds()
+	if !ok {
+		return false
+	}
+	goal := current.X - rich.wrapX
+	if rich.wrapGoalActive && rich.wrapGoalCaret == caret {
+		goal = rich.wrapGoalX
+	}
+	next := rich.wrapRows[target]
+	offset := next.Start + rich.wrapCanvas.TextOffsetAt(value[next.Start:next.End], rich.wrapSize, rich.wrapWeight, goal)
+	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
+	upstream := target+1 < len(rich.wrapRows) && rich.wrapRows[target+1].Start == offset && offset == next.End
+	rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, upstream, false
+	rich.linkOutside = false
+	rich.wrapGoalX, rich.wrapGoalCaret, rich.wrapGoalActive = goal, offset, true
+	return true
+}
+
+func (state *model) activeMixedSpan() bool {
+	rich := &state.rich
+	if !rich.active || rich.virtual || rich.input == nil || rich.index < 0 || rich.index >= len(state.parsed.Blocks) || rich.index >= len(state.preview.blocks) {
+		return false
+	}
+	if _, composing := rich.input.Composition(); composing && renderedPlain(&state.parsed, rich.index) != rich.input.String() {
+		return false
+	}
+	if state.preview.blocks[rich.index].technicalEditable {
+		return true
+	}
+	spans := state.parsed.Spans(&state.parsed.Blocks[rich.index])
+	return len(spans) > 1 || len(spans) == 1 && (spans[0].Style != 0 || spans[0].Link != "")
+}
+
+func (state *model) virtualParagraphNeedsPlaceholder() bool {
+	rich := &state.rich
+	if !rich.virtual || rich.block.Visible != "" || state.virtualListRow() {
+		return false
+	}
+	return rich.block.Kind != markdownedit.Heading || rich.index >= len(state.parsed.Blocks) || state.parsed.Blocks[rich.index].Kind != markdown.Heading
+}
+
+func (state *model) virtualParagraphDepth() int {
+	return state.rich.virtualDepth
+}
+
+func (state *model) virtualParagraphTop() float32 {
+	lineHeight := state.markdownBodyLineHeight(state.readingSize())
+	height := float32(max(1, len(state.rich.wrapRows))) * lineHeight
+	paragraphGap := markdownParagraphGap(state.dark, 0)
+	top := state.preview.Height() - height - paragraphGap
+	if state.rich.index == 0 {
+		top = state.preview.topOffset + float32(state.virtualParagraphDepth())*(lineHeight+paragraphGap)
+	}
+	if state.rich.index > 0 && state.rich.index-1 < len(state.preview.blocks) {
+		previous := state.preview.blocks[state.rich.index-1]
+		top = previous.top + previous.height + markdownParagraphGap(state.dark, previous.heading) + float32(state.virtualParagraphDepth())*(lineHeight+paragraphGap)
+	}
+	return top
+}
+
+func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
+	appearance := state.markdownAppearance(palette)
+	current := state.session.Current()
+	if state.selection.active && (state.selection.documentID != current.ID || state.selection.source != current.Text()) {
+		state.selection = renderedSelection{}
+	}
+	if !state.rich.active && state.rich.emptyTarget != nil && byteOffsetOfRune(current.Text(), current.Editor.Caret()) != state.rich.emptyTarget.start {
+		state.rich.emptyTarget = nil
+	}
+	state.restoreRenderedEmptyTarget(current)
+	if !state.rich.active && !current.Composing() && strings.Trim(current.Text(), "\r\n") == "" {
+		source := current.Text()
+		position := byteOffsetOfRune(source, current.Editor.Caret())
+		if position > 0 && position < len(source) && source[position-1] == '\r' && source[position] == '\n' {
+			position--
+		}
+		history, offset := state.renderedHistorySnapshot(current)
+		virtual := &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: len(source), suffix: source[position:]}
+		if state.restoreRenderedStructureView(0, 0, virtual) {
+			state.rich.renderedHistory, state.rich.sourceHistoryOffset = history, offset
+			state.rich.trimHistory(current)
+		}
+	}
+	state.renderedContext.selectionHits = state.renderedContext.selectionHits[:0]
+	firstSelectionRectangle := len(canvas.Rectangles())
+	source, blocks := state.paintPreview(canvas, theme, palette, bounds)
+	if state.selection.active {
+		selectionColor := palette.accent
+		selectionColor.Alpha = 0.25
+		for _, rectangle := range canvas.Rectangles()[firstSelectionRectangle:] {
+			if rectangle.Color == selectionColor {
+				state.renderedContext.selectionHits = append(state.renderedContext.selectionHits, rectangle.Bounds)
+			}
+		}
+	}
+	palette = appearance.palette
+	state.rich.rect = ui.Rect{}
+	mapping := state.preview.mapping
+	if actual := current.Text(); actual != source {
+		source = actual
+		blocks = markdownedit.Parse([]byte(source))
+		mapping = renderedMapping(&state.parsed, blocks)
+	}
+	x, width := state.markdownColumn(bounds)
+	baseSize := state.readingSize()
+	bodyLineHeight := state.markdownBodyLineHeight(baseSize)
+	y := bounds.Y + previewTopInset - state.previewScroll
+	canvas.Clip(bounds)
+	defer canvas.Unclip()
+	if state.selection.active {
+		selectionBounds := ui.Rect{X: bounds.X + 5, Y: bounds.Y, Width: max(0, bounds.Width-10), Height: bounds.Height}
+		canvas.HitWithOptions(renderedSelectionID, selectionBounds, "渲染选区", gfx.HitOptions{Role: gfx.RoleButton, Selected: true})
+	}
+	findCursor := 0
+	first := state.preview.firstVisible(bounds.Y - y)
+	if state.selection.placeExtent {
+		first = min(first, state.selection.extentIndex)
+	}
+	for index := max(0, first); index < len(state.preview.blocks); index++ {
+		layout := &state.preview.blocks[index]
+		row := ui.Rect{X: x, Y: y + layout.top, Width: width, Height: layout.height}
+		lineHeight := bodyLineHeight
+		if layout.kind == markdown.Heading {
+			_, lineHeight = markdownHeadingGeometry(state.parsed.Blocks[index].Level, state.dark, baseSize)
+		}
+		if state.selection.placeExtent && index == state.selection.extentIndex {
+			if mapping[index] >= 0 {
+				value := blocks[mapping[index]].Visible
+				textX, fontSize, weight := renderedTextGeometry(&state.parsed, index, row, state.dark, baseSize)
+				offset := canvas.TextOffsetAt(value, fontSize, weight, state.selection.clickX-textX)
+				if placed, ok := layout.view.OffsetAt(ui.Point{X: state.selection.clickX, Y: state.selection.clickY}); ok {
+					offset = placed
+				}
+				if state.selection.anchorVirtual != nil && state.selection.extentIndex >= state.selection.anchorIndex || state.selection.anchorVirtual == nil && state.selection.anchorIndex == state.selection.first {
+					state.selection.lastOffset = offset
+				} else {
+					state.selection.firstOffset = offset
+				}
+				state.selection.refresh(&state.parsed, blocks, mapping)
+			}
+			state.selection.placeExtent = false
+		}
+		if row.Y >= bounds.Y+bounds.Height && !state.selection.placeExtent {
+			break
+		}
+		if row.Y+row.Height < bounds.Y || row.Y >= bounds.Y+bounds.Height {
+			continue
+		}
+		if state.codeBlock.active && state.codeBlock.renderedIndex == index {
+			editor := row
+			if technicalBlock(&state.parsed.Blocks[index], state.preview.displayMath[index]) {
+				editor.Height = layout.editorHeight
+				previewY := row.Y + editor.Height + 8
+				if layout.vector.Width > 0 {
+					left := row.X + (row.Width-float32(layout.vector.Width)*layout.vectorScale)/2
+					paintVector(canvas, layout.vector, left, previewY, layout.vectorScale, appearance, palette.ink)
+				} else {
+					note := "不支持的 Mermaid 语法"
+					if state.preview.displayMath[index] {
+						note = "不支持的公式 · LaTeX"
+					}
+					canvas.Label(note, ui.Rect{X: row.X + 10, Y: previewY, Width: row.Width - 20, Height: 20}, gfx.TextStyle{Size: 12, Color: palette.muted})
+				}
+			}
+			paintCodeCard(canvas, editor, appearance, true)
+			editor.Y += codeHeaderHeight
+			editor.Height -= codeHeaderHeight
+			editor = editor.Inset(gfx.Insets{Left: 8, Top: 3, Right: 6, Bottom: 3})
+			state.paintCodeBlock(canvas, theme, palette, editor)
+			continue
+		}
+		if state.findOpen && state.findMode == renderedMode {
+			for findCursor < len(state.findVisual) && state.findVisual[findCursor].block < index {
+				findCursor++
+			}
+			for findCursor < len(state.findVisual) && state.findVisual[findCursor].block == index {
+				match := state.findVisual[findCursor]
+				color := palette.accent
+				color.Alpha = 0.18
+				if findCursor == state.findIndex {
+					color.Alpha = 0.36
+				}
+				state.preview.PaintFindMatch(canvas, match, x, y, color)
+				findCursor++
+			}
+		}
+		if layout.kind == markdown.Table {
+			state.paintTableCellHits(canvas, palette, index, layout.tableCellBase, x, y, layout)
+			continue
+		}
+		_, _, sourceSelected := state.selection.projectedRange(index, len(renderedPlain(&state.parsed, index)))
+		if state.selection.active && sourceSelected && mapping[index] < 0 {
+			selectionColor := palette.accent
+			selectionColor.Alpha = 0.18
+			switch {
+			case layout.imageWidth > 0 && layout.imageHeight > 0:
+				selected := ui.Rect{X: row.X, Y: row.Y, Width: layout.imageWidth, Height: layout.imageHeight}
+				canvas.Fill(selected, selectionColor)
+				state.renderedContext.selectionHits = append(state.renderedContext.selectionHits, selected)
+			case len(layout.inline) > 0:
+				for _, run := range layout.inline {
+					selected := run.bounds
+					selected.X += row.X
+					selected.Y += row.Y
+					canvas.Fill(selected, selectionColor)
+				}
+			default:
+				canvas.Fill(row, selectionColor)
+				state.renderedContext.selectionHits = append(state.renderedContext.selectionHits, row)
+			}
+		}
+		if state.rich.active && state.rich.index == index && !state.virtualParagraphNeedsPlaceholder() {
+			block := state.rich.block
+			inputBounds := row
+			textX, fontSize, weight := renderedTextGeometry(&state.parsed, index, row, state.dark, baseSize)
+			textColor := appearance.headingColor(layout.heading, state.dark)
+			if layout.quoted {
+				textColor = palette.muted
+			}
+			spans := state.parsed.Spans(&state.parsed.Blocks[index])
+			if len(spans) == 1 && spans[0].Link != "" {
+				textColor = appearance.link
+			}
+			if block.Kind == markdownedit.ListItem && !block.Task && !state.activeMixedSpan() {
+				markerColor := palette.ink
+				if layout.quoted {
+					markerColor = palette.muted
+				}
+				paintMarkdownListMarker(canvas, state.parsed.Blocks[index].Number, textX, row.Y, baseSize, lineHeight, markerColor)
+			}
+			if block.Kind == markdownedit.Quote && !state.activeMixedSpan() {
+				canvas.Fill(ui.Rect{X: row.X + 2, Y: row.Y, Width: 3, Height: inputBounds.Height}, appearance.quoteBar)
+			}
+			inputBounds.X, inputBounds.Width = textX, inputBounds.Width-(textX-row.X)
+			if block.IsCard() {
+				inputBounds.Y += markdownCardHeader
+				inputBounds.Width -= markdownCardInset
+				inputBounds.Height -= markdownCardHeader + markdownCardBottom
+			}
+			value := state.rich.input.String()
+			state.rich.mixed = state.activeMixedSpan()
+			state.rich.preview = &state.preview
+			state.rich.selectionPaintX, state.rich.selectionPaintY, state.rich.selectionPainted = row.X+layout.inset, row.Y, true
+			state.rich.inlineSpans = append(state.rich.inlineSpans[:0], spans...)
+			state.rich.wrapped = false
+			if !state.rich.mixed {
+				state.rich.wrapRows = canvas.WrapRows(state.rich.wrapRows[:0], value, fontSize, weight, inputBounds.Width)
+				state.rich.wrapped = len(state.rich.wrapRows) > 1
+				if layout.kind == markdown.Heading {
+					inputBounds.Height = float32(max(1, len(state.rich.wrapRows))) * lineHeight
+				}
+			}
+			state.rich.wrapCanvas = canvas
+			if state.rich.wrapWidth != inputBounds.Width || state.rich.wrapSize != fontSize || state.rich.wrapWeight != weight || state.rich.wrapLineHeight != lineHeight {
+				state.rich.caretUpstream, state.rich.caretFromPointer, state.rich.wrapGoalActive = false, false, false
+			}
+			state.rich.wrapWidth = inputBounds.Width
+			state.rich.wrapX, state.rich.wrapY = inputBounds.X, inputBounds.Y
+			state.rich.wrapSize, state.rich.wrapWeight, state.rich.wrapLineHeight = fontSize, weight, lineHeight
+			if state.rich.placeDragAnchor {
+				offset := canvas.TextOffsetAt(value, fontSize, weight, state.rich.dragAnchorX-inputBounds.X)
+				if state.rich.wrapped || state.rich.mixed {
+					offset, _ = state.rich.OffsetAt(ui.Point{X: state.rich.dragAnchorX, Y: state.rich.dragAnchorY})
+				}
+				state.rich.dragAnchor = utf8.RuneCountInString(value[:offset])
+				state.rich.placeDragAnchor = false
+			}
+			if state.rich.placeCaret {
+				offset := canvas.TextOffsetAt(value, fontSize, weight, state.rich.clickX-inputBounds.X)
+				if state.rich.wrapped || state.rich.mixed {
+					offset, _ = state.rich.OffsetAt(ui.Point{X: state.rich.clickX, Y: state.rich.clickY})
+				}
+				state.rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), false)
+				state.rich.placeCaret = false
+			}
+			if state.rich.mixed {
+				if canvas.Focused() == richInputID {
+					if caret, ok := state.rich.CaretBounds(); ok {
+						canvas.Fill(caret, palette.ink)
+					}
+				}
+			} else {
+				state.rich.paintTextRows(canvas, inputBounds, textColor, palette.accent)
+			}
+			composingConfirmation := state.confirmationCompositionFocus() == richInputID
+			if composingConfirmation {
+				canvas.PushFocusScope(confirmScope)
+			}
+			canvas.HitWithOptions(richInputID, inputBounds, "渲染块编辑器", gfx.HitOptions{
+				Role: gfx.RoleTextField, Value: value, TextBounds: bounds,
+				TextSize: fontSize, TextWeight: weight, TextColor: ui.Color{}, NavigationKeys: true,
+				Multiline: true, HideNativeOverlays: true, Placement: &state.rich,
+			})
+			if composingConfirmation {
+				canvas.PopFocusScope()
+			}
+			state.rich.rect = inputBounds
+			continue
+		}
+		label := "源码编辑 Markdown 块"
+		if mapping[index] >= 0 {
+			label = "编辑 " + blocks[mapping[index]].Visible
+		}
+		id := renderedRows.At(index)
+		if layout.kind == markdown.Code && layout.vector.Width == 0 && row.Height > codeHeaderHeight {
+			row.Y += codeHeaderHeight
+			row.Height -= codeHeaderHeight
+		}
+		hint := ""
+		if layout.card.label != "" {
+			label = layout.card.label
+		}
+		canvas.HitWithOptions(id, row, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint})
+		if canvas.Clicked(id) {
+			state.focusRequest = state.activateRendered(index).Focus
+			state.invalidator.Invalidate()
+		}
+	}
+	if state.rich.active && state.virtualParagraphNeedsPlaceholder() {
+		height := float32(max(1, len(state.rich.wrapRows))) * bodyLineHeight
+		top := state.virtualParagraphTop()
+		row := ui.Rect{X: x, Y: y + top, Width: width, Height: height}
+		if row.Y+row.Height >= bounds.Y && row.Y < bounds.Y+bounds.Height {
+			if state.rich.block.Kind == markdownedit.Quote {
+				canvas.Fill(ui.Rect{X: row.X + 2, Y: row.Y, Width: 3, Height: row.Height}, palette.border)
+				row.X += 14
+				row.Width -= 14
+			}
+			value := state.rich.input.String()
+			state.rich.mixed, state.rich.wrapped = false, len(state.rich.wrapRows) > 1
+			state.rich.wrapCanvas = canvas
+			state.rich.wrapX, state.rich.wrapY = row.X, row.Y
+			state.rich.wrapSize, state.rich.wrapWeight, state.rich.wrapLineHeight = baseSize, gfx.WeightRegular, bodyLineHeight
+			state.rich.paintTextRows(canvas, row, palette.ink, palette.accent)
+			composingConfirmation := state.confirmationCompositionFocus() == richInputID
+			if composingConfirmation {
+				canvas.PushFocusScope(confirmScope)
+			}
+			canvas.HitWithOptions(richInputID, row, "新段落", gfx.HitOptions{
+				Role: gfx.RoleTextField, Value: value, TextBounds: bounds,
+				TextSize: baseSize, TextWeight: gfx.WeightRegular, TextColor: ui.Color{}, NavigationKeys: true,
+				Multiline: true, HideNativeOverlays: true, Placement: &state.rich,
+			})
+			if composingConfirmation {
+				canvas.PopFocusScope()
+			}
+			state.rich.rect = row
+		}
+	}
+	bottomY := bounds.Y
+	if last := len(state.preview.blocks) - 1; last >= 0 {
+		block := state.preview.blocks[last]
+		bottomY = max(bottomY, y+block.top+block.height)
+	}
+	if state.rich.active && state.virtualParagraphNeedsPlaceholder() {
+		height := float32(max(1, len(state.rich.wrapRows))) * bodyLineHeight
+		bottomY = max(bottomY, y+state.virtualParagraphTop()+height)
+	}
+	bottomY = max(bottomY, state.rich.rect.Y+state.rich.rect.Height)
+	if bottomY < bounds.Y+bounds.Height {
+		trailing := ui.Rect{X: bounds.X, Y: bottomY, Width: bounds.Width, Height: bounds.Y + bounds.Height - bottomY}
+		canvas.HitWithOptions(renderedTrailingID, trailing, state.local("在文档末尾继续输入", "Click to type at end of document"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	}
+	if actual := current.Text(); actual != source {
+		blocks = markdownedit.Parse([]byte(actual))
+	}
+	state.paintTaskMarkers(canvas, palette, bounds, x, y)
+	state.paintCodeControls(canvas, theme, palette, bounds, x, y, blocks)
+	if !state.preferences.TypewriterMode && state.rich.active && (state.rich.wrapped || state.rich.mixed) && canvas.Focused() == richInputID {
+		if caret, ok := state.rich.CaretBounds(); ok {
+			previous := state.previewScroll
+			limit := max(0, state.preview.Height()-bounds.Height+60)
+			if caret.Y+caret.Height > bounds.Y+bounds.Height-12 {
+				state.previewScroll = min(limit, previous+caret.Y+caret.Height-(bounds.Y+bounds.Height-12))
+			} else if caret.Y < bounds.Y+8 {
+				state.previewScroll = max(0, previous-(bounds.Y+8-caret.Y))
+			}
+			if state.previewScroll != previous {
+				state.invalidator.Invalidate()
+			}
+		}
+	}
+	if state.table.active && state.table.renderedIndex < len(state.preview.blocks) {
+		layout := &state.preview.blocks[state.table.renderedIndex]
+		top := y + layout.top
+		if layout.kind == markdown.Table && top+layout.height >= bounds.Y && top < bounds.Y+bounds.Height {
+			state.paintTableToolbar(canvas, palette, bounds, ui.Rect{X: x, Y: top, Width: width, Height: layout.height})
+		}
+	}
+	state.paintRenderedWritingModes(canvas, palette, bounds, y)
+}
+
+func renderedTextGeometry(document *markdown.Document, index int, row ui.Rect, night bool, baseSize float32) (float32, float32, float32) {
+	if markdownCard(&document.Blocks[index]) {
+		return row.X + markdownCardInset, baseSize, gfx.WeightRegular
+	}
+	block := &document.Blocks[index]
+	x, size, weight := row.X, baseSize, gfx.WeightRegular
+	if block.Kind == markdown.Heading {
+		size, _ = markdownHeadingGeometry(block.Level, night, baseSize)
+		weight = gfx.WeightSemibold
+		if block.Level == 1 {
+			weight = gfx.WeightBold
+		}
+	}
+	nativeInset, extra := markdownListInset(block, baseSize, row.Width)
+	x += nativeInset + extra
+	if block.Quote > 0 {
+		x += float32(block.Quote) * 14
+	}
+	if block.Kind == markdown.Paragraph {
+		spans := document.Spans(block)
+		if len(spans) == 1 {
+			switch {
+			case spans[0].Style&markdown.Bold != 0:
+				weight = gfx.WeightBold
+			case spans[0].Style&markdown.Italic != 0:
+				weight = gfx.WeightMedium
+			}
+		}
+	}
+	return x, size, weight
+}

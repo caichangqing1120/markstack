@@ -23,6 +23,8 @@ type Result struct {
 	Sel      Selection
 	Err      error
 	Snapshot *markdownedit.Snapshot
+	Slot     *Slot
+	UndoSlot bool
 }
 
 func normalize(s, nl string) string {
@@ -335,6 +337,14 @@ func Split(src []byte, sel Selection, newline string) Result {
 	locator := markdownedit.NewLocator(next)
 	if i := locator.BlockAt(at); i >= 0 {
 		b := locator.Blocks[i]
+		if b.Kind == markdownedit.ListItem && b.Visible == "" && b.List != nil {
+			patch, err := markdownedit.ExitEmptyList(next, b)
+			if err != nil {
+				return failure(sel, err)
+			}
+			caret := patch.Start + len(patch.Text)
+			return finish(markdownedit.ParseSnapshot(src), sel, replacement(next, patch.Start, patch.End, patch.Text), editing.TextSelection(caret, caret), false)
+		}
 		if b.Kind == markdownedit.FencedCode && b.Code.Editable && at >= b.Code.Start && at <= b.Code.End {
 			out := replacement(next, at, at, newline)
 			return finish(markdownedit.ParseSnapshot(src), sel, out, editing.TextSelection(at+len(newline), at+len(newline)), false)

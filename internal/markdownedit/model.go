@@ -118,6 +118,15 @@ func parseBlocks(source []byte, projection func(ast.Node)) []Block {
 		if list, ok := node.(*ast.List); ok {
 			count += countListBlocks(source, list, -1) - 1
 		}
+		if quote, ok := node.(*ast.Blockquote); ok {
+			plain := quote.ChildCount() > 0
+			for child := quote.FirstChild(); child != nil; child = child.NextSibling() {
+				plain = plain && isTextBlock(child)
+			}
+			if plain {
+				count += quote.ChildCount() - 1
+			}
+		}
 	}
 	if count == 0 && !hasMetadata {
 		return nil
@@ -133,13 +142,28 @@ func parseBlocks(source []byte, projection func(ast.Node)) []Block {
 		switch typed := node.(type) {
 		case *ast.Heading:
 			blocks = append(blocks, simple(source, typed, Heading, fingerprint))
+		case *ast.ThematicBreak:
+			block := readOnly(source, typed, Raw, fingerprint)
+			block.Start = bytes.LastIndexByte(source[:max(0, typed.Pos())], '\n') + 1
+			if block.Start == 0 && bytes.HasPrefix(source, []byte("\xef\xbb\xbf")) {
+				block.Start = 3
+			}
+			block.End = nextLine(source, block.Start)
+			block.End -= len(lineEndingBefore(source, block.End))
+			blocks = append(blocks, block)
 		case *ast.Paragraph:
 			blocks = append(blocks, simple(source, typed, Paragraph, fingerprint))
 		case *ast.List:
 			blocks = appendList(blocks, source, typed, fingerprint, 0, -1)
 		case *ast.Blockquote:
-			if child := typed.FirstChild(); child != nil && child.NextSibling() == nil && isTextBlock(child) {
-				blocks = append(blocks, simple(source, child, Quote, fingerprint))
+			plain := true
+			for child := typed.FirstChild(); child != nil; child = child.NextSibling() {
+				plain = plain && isTextBlock(child)
+			}
+			if plain {
+				for child := typed.FirstChild(); child != nil; child = child.NextSibling() {
+					blocks = append(blocks, simple(source, child, Quote, fingerprint))
+				}
 			} else {
 				blocks = append(blocks, readOnly(source, node, Raw, fingerprint))
 			}
@@ -161,6 +185,7 @@ func parseBlocks(source []byte, projection func(ast.Node)) []Block {
 			end := block.End
 			if typed.HasClosure() {
 				end = typed.ClosureLine.Stop
+				block.End = max(block.End, end)
 			}
 			if typed.HTMLBlockType == ast.HTMLBlockType2 && end >= block.End && end <= len(source) {
 				raw := bytes.TrimSpace(source[block.Start:end])
@@ -437,6 +462,9 @@ func isTextBlock(node ast.Node) bool {
 func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block {
 	block := readOnly(source, node, kind, fingerprint)
 	if node.Lines().Len() != 1 {
+		if kind == Quote {
+			return plainMultilineQuote(source, node, block)
+		}
 		return block
 	}
 	if kind == Heading {
@@ -678,6 +706,9 @@ func readOnly(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Blo
 func Replace(source []byte, block Block, visibleText string) ([]byte, error) {
 	if block.IsCard() {
 		return replaceCard(source, block, visibleText)
+	}
+	if block.Kind == Quote && block.Editable && strings.Contains(block.Visible, "\n") {
+		return replaceMultilineQuote(source, block, visibleText)
 	}
 	if !utf8.ValidString(visibleText) || bytes.ContainsAny([]byte(visibleText), "\r\n") {
 		return nil, ErrReadOnlyBlock

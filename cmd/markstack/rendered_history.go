@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 
+	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 )
@@ -231,6 +232,7 @@ type renderedStructureEdit struct {
 	position                          int
 	formatBefore, formatAfter         *formatViewTarget
 	noBackspaceUndo                   bool
+	beforeAtomicSelection             *editing.Selection
 }
 
 type renderedVirtualState struct {
@@ -429,7 +431,9 @@ func (state *model) stepStructureHistory(undo bool) (app.TextState, bool) {
 			formatTarget = edit.formatBefore
 		}
 		restored := false
-		if formatTarget != nil {
+		if undo && edit.beforeAtomicSelection != nil {
+			restored = state.restoreRenderedAtomicSelection(*edit.beforeAtomicSelection, edit.beforeIndex, edit.beforeCaret)
+		} else if formatTarget != nil {
 			state.restoreFormatTarget(*formatTarget)
 			restored = true
 		} else {
@@ -441,6 +445,9 @@ func (state *model) stepStructureHistory(undo bool) (app.TextState, bool) {
 			}
 			state.rich.renderedHistory = history
 			state.rich.sourceHistoryOffset = position
+			if state.selection.active {
+				state.selection.history, state.selection.historyPosition = history, position
+			}
 			state.rich.trimHistory(current)
 			_, input := state.renderedStructureInput()
 			return renderedHistoryInputState(input), true

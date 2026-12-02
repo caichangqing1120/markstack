@@ -257,13 +257,6 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		return app.TextState{Redraw: true}, nil
 	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteBackward {
-		if result := state.removeVirtualParagraph(); result.Handled {
-			state.focusRequest = result.Focus
-			state.invalidator.Invalidate()
-			next := renderedHistoryInputState(state.rich.input)
-			next.Redraw = true
-			return next, nil
-		}
 		if result := state.mergeRenderedParagraph(); result.Handled {
 			state.focusRequest = result.Focus
 			state.invalidator.Invalidate()

@@ -138,7 +138,7 @@ func PatchListIndent(source []byte, block Block, outdent bool) (SourcePatch, int
 			}
 		}
 		if peer, ok := items[relative]; ok {
-			end, err := simpleListBranchEnd(source, items, *peer.List)
+			end, err := listBranchEnd(source, *peer.List)
 			if err != nil || end > marker.Line || len(bytes.TrimSpace(source[end:marker.Line])) != 0 {
 				relative = -1
 			}
@@ -160,13 +160,13 @@ func PatchListIndent(source []byte, block Block, outdent bool) (SourcePatch, int
 	if outdent && change >= 0 || !outdent && change <= 0 {
 		return SourcePatch{}, 0, ErrReadOnlyBlock
 	}
-	branchEnd, err := simpleListBranchEnd(source, items, marker)
+	branchEnd, err := listBranchEnd(source, marker)
 	if err != nil {
 		return SourcePatch{}, 0, err
 	}
 	end := branchEnd
 	if outdent {
-		end, err = simpleListBranchEnd(source, items, peerMarker)
+		end, err = listBranchEnd(source, peerMarker)
 		if err != nil {
 			return SourcePatch{}, 0, err
 		}
@@ -195,16 +195,17 @@ func PatchListIndent(source []byte, block Block, outdent bool) (SourcePatch, int
 			replacement.Write(line)
 		} else {
 			item := items[cursor]
-			if item.List == nil {
-				return SourcePatch{}, 0, ErrReadOnlyBlock
+			content := cursor + len(line) - len(bytes.TrimLeft(line, " "))
+			if item.List != nil {
+				content = item.List.Start
 			}
-			indent := item.List.Start - cursor + change
-			if indent < 0 || bytes.ContainsAny(source[cursor:item.List.Content], "\t") {
+			indent := content - cursor + change
+			if indent < 0 || content < len(source) && source[content] == '\t' || item.List != nil && bytes.ContainsAny(source[cursor:item.List.Content], "\t") {
 				return SourcePatch{}, 0, ErrReadOnlyBlock
 			}
 			positions[cursor] = marker.Line + replacement.Len()
 			replacement.WriteString(strings.Repeat(" ", indent))
-			replacement.Write(source[item.List.Start:lineEnd])
+			replacement.Write(source[content:lineEnd])
 		}
 		cursor = lineEnd
 	}
@@ -272,24 +273,57 @@ func verifyListMove(patch SourcePatch, source []byte, blocks []Block, items map[
 	return target.Start, true
 }
 
-func simpleListBranchEnd(source []byte, items map[int]Block, marker ListMarker) (int, error) {
-	end := nextLine(source, marker.Line)
-	for cursor := end; cursor < len(source); {
-		lineEnd := nextLine(source, cursor)
-		if len(bytes.TrimSpace(source[cursor:lineEnd])) == 0 {
-			cursor = lineEnd
-			continue
-		}
-		child, ok := items[cursor]
-		if !ok || child.List.Depth <= marker.Depth {
-			break
-		}
-		if !child.Editable {
-			return 0, ErrReadOnlyBlock
-		}
-		end, cursor = lineEnd, lineEnd
+func listBranchEnd(source []byte, marker ListMarker) (int, error) {
+	// The AST owns continuation lines and loose paragraphs. Never infer their
+	// ownership from indentation alone, which could capture a following block.
+	if end, ok := textListBranchEnd(source, marker.Line); ok {
+		return end, nil
 	}
-	return end, nil
+	return 0, ErrReadOnlyBlock
+}
+
+func textListBranchEnd(source []byte, line int) (int, bool) {
+	var root ast.Node
+	parseBlocks(source, func(node ast.Node) { root = node })
+	end, found, safe := 0, false, true
+	var visit func(ast.Node)
+	visit = func(n ast.Node) {
+		if _, ok := n.(*ast.ListItem); ok {
+			m, valid := listMarkerAt(source, n.Pos())
+			if valid && m.Line == line {
+				found = true
+				var collect func(ast.Node)
+				collect = func(child ast.Node) {
+					if child.Type() == ast.TypeBlock {
+						switch child.(type) {
+						case *ast.List, *ast.ListItem, *ast.Paragraph, *ast.TextBlock:
+						default:
+							safe = false
+						}
+						for i := 0; i < child.Lines().Len(); i++ {
+							s := child.Lines().At(i)
+							if s.Stop > s.Start {
+								end = max(end, nextLine(source, s.Stop-1))
+							}
+						}
+					}
+					for c := child.FirstChild(); c != nil; c = c.NextSibling() {
+						collect(c)
+					}
+				}
+				collect(n)
+				end = max(end, nextLine(source, line))
+				return
+			}
+		}
+		for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+			visit(c)
+		}
+	}
+	if root != nil {
+		visit(root)
+	}
+	return end, found && safe
 }
 
 func ExitEmptyList(source []byte, block Block) (SourcePatch, error) {

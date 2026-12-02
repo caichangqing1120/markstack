@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/app"
@@ -123,8 +124,14 @@ func TestRenderedFencedCodeSecondSelectAllSelectsVisibleDocument(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'x'); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || !state.selection.active || current.Dirty() {
-		t.Fatal("read-only rendered selection was cut or switched to source")
+	if state.mode != renderedMode || strings.Contains(current.Text(), "body") || !current.Dirty() {
+		t.Fatal("whole-card rendered selection was not cut")
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+		t.Fatal(err)
+	}
+	if !state.selection.active {
+		t.Fatalf("Undo lost full card selection: source=%q mode=%v focus=%v message=%q", current.Text(), state.mode, driver.Snapshot().Focused, state.message)
 	}
 	if err := state.session.Save(state.session.Active, ""); err != nil {
 		t.Fatal(err)

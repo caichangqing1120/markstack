@@ -100,6 +100,7 @@ func (state *model) applyMarkdownCommand(before editing.Selection, r command.Res
 		return result
 	}
 	wasCrossSelection := state.selection.active
+	wasAtomicSelection := state.selection.active && !state.selection.editable
 	prior := state.rich
 	history, position := state.renderedHistorySnapshot(current)
 	beforeIndex, beforeCaret, beforeVirtual := prior.index, 0, prior.virtualState()
@@ -128,16 +129,29 @@ func (state *model) applyMarkdownCommand(before editing.Selection, r command.Res
 	state.codeBlock = codeBlockEditor{}
 	state.selection = renderedSelection{}
 	state.parseEditableMarkdown(current.Text())
-	if state.restoreMarkdownCommandCaret(r.Sel) {
+	restored := false
+	if r.Slot != nil {
+		s := r.Slot
+		index := prior.index
+		v := &renderedVirtualState{kind: s.Kind, start: s.Start, end: s.End, suffix: s.Suffix, insert: s.Insert, depth: s.Depth}
+		restored = state.restoreRenderedStructureView(index, 0, v)
+	} else {
+		restored = state.restoreMarkdownCommandCaret(r.Sel)
+	}
+	if restored {
 		if state.rich.input != nil || state.codeBlock.input != nil {
 			state.rememberRenderedStructure(history, position, source, beforeIndex, beforeCaret, beforeVirtual)
 			if n := len(state.rich.structureUndo); n > 0 {
+				if wasAtomicSelection {
+					s := before
+					state.rich.structureUndo[n-1].beforeAtomicSelection = &s
+				}
 				if !wasCrossSelection && prior.input != nil {
 					selection := directedCodeSelection(prior.input)
 					state.rich.structureUndo[n-1].commandSelection = selection.Start != selection.End
 					state.rich.structureUndo[n-1].beforeCommandSelection = selection
 				}
-				if state.rich.virtual && state.rich.input != nil && state.rich.input.String() == "" && len(r.Patches) == 1 && r.Patches[0].Text == "" {
+				if state.rich.virtual && state.rich.input != nil && state.rich.input.String() == "" && len(r.Patches) == 1 && r.Patches[0].Text == "" && prior.block.Kind != markdownedit.ListItem {
 					state.rich.structureUndo[n-1].noBackspaceUndo = true
 				}
 			}
@@ -255,14 +269,23 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 }
 
 func (state *model) pasteRenderedCommand(event app.TextEvent) (app.TextState, bool) {
-	if !renderedCommandPaste || event.Kind != app.TextPaste || state.rich.block.Kind == markdownedit.Quote && strings.ContainsAny(event.Text, "\r\n") || state.rich.linkContinuePending || state.rich.block.IsCard() || state.rich.active && state.rich.block.Start >= 0 && state.rich.block.End <= len(state.rich.source) && state.rich.source[state.rich.block.Start:state.rich.block.End] != state.rich.block.Visible {
+	if !renderedCommandPaste || event.Kind != app.TextPaste || state.rich.linkContinuePending || state.rich.block.IsCard() || !state.literalQuoteCommandSurface() && state.rich.active && state.rich.block.Start >= 0 && state.rich.block.End <= len(state.rich.source) && state.rich.source[state.rich.block.Start:state.rich.block.End] != state.rich.block.Visible {
 		return app.TextState{}, false
 	}
 	sel, ok := state.markdownCommandSelection(event)
 	if !ok {
 		return app.TextState{}, false
 	}
-	result := state.applyMarkdownCommand(sel, command.InsertMarkdown([]byte(state.rich.source), sel, event.Text, state.session.Current().Newline()))
+	r := command.InsertMarkdown([]byte(state.rich.source), sel, event.Text, state.session.Current().Newline())
+	if state.rich.block.Kind == markdownedit.Quote && r.Err == nil {
+		// A paste that introduces a nested editor surface must not strand the
+		// caret in a read-only composite quote after committing the source.
+		if !state.editableQuoteCommandResult(r) {
+			state.message = "此引用中的嵌套结构暂不支持粘贴，原文未改"
+			return renderedHistoryInputState(state.rich.input), true
+		}
+	}
+	result := state.applyMarkdownCommand(sel, r)
 	state.focusRequest = result.Focus
 	input := state.rich.input
 	if state.codeBlock.active {
@@ -273,8 +296,32 @@ func (state *model) pasteRenderedCommand(event app.TextEvent) (app.TextState, bo
 	return next, true
 }
 
+func (state *model) editableQuoteCommandResult(r command.Result) bool {
+	next := command.Apply([]byte(state.rich.source), r.Patches)
+	l := markdownedit.NewLocator(next)
+	i := l.BlockAt(r.Sel.Head)
+	return i >= 0 && l.Blocks[i].Editable && l.Blocks[i].Kind == markdownedit.Quote && r.Sel.Head >= l.Blocks[i].Start && r.Sel.Head <= l.Blocks[i].End
+}
+
+func (state *model) literalQuoteCommandSurface() bool {
+	if state.rich.block.Kind != markdownedit.Quote {
+		return false
+	}
+	l := markdownedit.NewLocator([]byte(state.rich.source))
+	i := l.BlockAt(state.rich.block.Start)
+	if i < 0 {
+		return false
+	}
+	for _, in := range l.Blocks[i].Inlines {
+		if in.Kind != "block-marker" {
+			return false
+		}
+	}
+	return l.Blocks[i].Editable
+}
+
 func (state *model) splitRenderedCommand() (gfx.EventResult, bool) {
-	if !renderedCommandSplit || state.rich.virtual || state.rich.block.IsCard() || state.rich.block.Kind == markdownedit.Quote {
+	if !renderedCommandSplit || state.rich.block.IsCard() {
 		return gfx.EventResult{}, false
 	}
 	sel, ok := state.markdownCommandSelection(app.TextEvent{})
@@ -290,15 +337,49 @@ func (state *model) splitRenderedCommand() (gfx.EventResult, bool) {
 			}
 		}
 	}
-	return state.applyMarkdownCommand(sel, command.Split([]byte(state.rich.source), sel, state.session.Current().Newline())), true
+	var r command.Result
+	if slot := state.markdownCommandSlot(); slot != nil {
+		r = command.SplitSlot([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())
+	} else {
+		r = command.Split([]byte(state.rich.source), sel, state.session.Current().Newline())
+	}
+	if state.rich.block.Kind == markdownedit.Quote && r.Err == nil && !state.editableQuoteCommandResult(r) {
+		return gfx.EventResult{}, false
+	}
+	return state.applyMarkdownCommand(sel, r), true
 }
+
+func (state *model) markdownCommandSlot() *command.Slot {
+	if !state.rich.virtual {
+		return nil
+	}
+	v := state.rich.virtualState()
+	return &command.Slot{Kind: v.kind, Start: v.start, End: v.end, Suffix: v.suffix, Insert: v.insert, Depth: v.depth}
+}
+
 func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
-	if !renderedCommandMerge || state.rich.virtual || state.rich.block.IsCard() || state.rich.input == nil || state.rich.input.Selection() != (text.Range{}) {
+	if !renderedCommandMerge || state.rich.block.IsCard() || state.rich.input == nil || state.rich.input.Selection() != (text.Range{}) {
 		return gfx.EventResult{}, false
 	}
 	sel, ok := state.markdownCommandSelection(app.TextEvent{})
 	if !ok {
 		return gfx.EventResult{}, false
+	}
+	if slot := state.markdownCommandSlot(); slot != nil {
+		if state.rich.appliedEdits != 0 || state.rich.input.String() != "" || state.rich.index == 0 && slot.Depth == 0 {
+			return gfx.EventResult{}, false
+		}
+		r := command.MergeBackwardSlot([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())
+		if r.UndoSlot {
+			if n := len(state.rich.structureUndo); n > 0 && state.rich.structureUndo[n-1].noBackspaceUndo {
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+			}
+			if _, handled := state.stepStructureHistory(true); handled {
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
+			}
+			return gfx.EventResult{}, false
+		}
+		return state.applyMarkdownCommand(sel, r), true
 	}
 	return state.applyMarkdownCommand(sel, command.MergeBackward([]byte(state.rich.source), sel, state.session.Current().Newline())), true
 }
@@ -309,13 +390,10 @@ func (state *model) applyRenderedSelectionCommand(inserted string, split bool) g
 	if current == nil || !selection.active || selection.documentID != current.ID || selection.source != current.Text() || !state.pendingCompositionFocus().IsZero() {
 		return gfx.EventResult{Handled: true, Focus: renderedSelectionID}
 	}
-	if !selection.editable {
-		state.message = "选区包含只读块，请在 Markdown 源码模式编辑"
+	sel, deletable := state.renderedDeletionSelection(selection)
+	if !selection.editable && (inserted != "" || split || !deletable) {
+		state.message = "请完整选择只读块后删除或剪切"
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
-	}
-	sel := selection.sourceSelection
-	if selection.editable {
-		sel = editing.TextSelection(selection.start, selection.end)
 	}
 	if err := sel.Validate(current.Text()); err != nil {
 		state.message = err.Error()

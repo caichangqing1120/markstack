@@ -55,7 +55,7 @@ func TestParseSizesBlockSliceForProjectedNodes(test *testing.T) {
 	}
 	source := []byte("# Title\r\n\r\n- First\r\n- Nested\r\n  - Child\r\n- [x] Done\r\n\r\n> Quote\r\n>\r\n> Second paragraph\r\n\r\n```go\r\ncode\r\n```\r\n\r\nTail\r\n")
 	blocks := Parse(source)
-	kinds := []Kind{Heading, ListItem, ListItem, ListItem, ListItem, Raw, FencedCode, Paragraph}
+	kinds := []Kind{Heading, ListItem, ListItem, ListItem, ListItem, Quote, Quote, FencedCode, Paragraph}
 	if len(blocks) != len(kinds) {
 		test.Fatalf("projected %d blocks, want %d: %+v", len(blocks), len(kinds), blocks)
 	}

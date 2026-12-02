@@ -10,7 +10,6 @@ import (
 
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
-	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -35,30 +34,6 @@ func (state *model) indentRenderedList(outdent bool) gfx.EventResult {
 
 func shiftedSelection(selection text.Range, offset int) text.Range {
 	return text.Range{Start: selection.Start + offset, End: selection.End + offset}
-}
-
-func (state *model) exitRenderedEmptyList(current *session.Document) gfx.EventResult {
-	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
-	prior := state.rich
-	if current == nil || prior.source != current.Text() || prior.documentID != current.ID || state.refuseComposingFormat() {
-		return result
-	}
-	patch, err := markdownedit.ExitEmptyList([]byte(prior.source), prior.block)
-	if err != nil {
-		return result
-	}
-	before := utf8.RuneCountInString(prior.source[:prior.block.Start])
-	after := utf8.RuneCountInString(prior.source[:patch.Start] + patch.Text)
-	if err := applyMarkdownPatch(current, patch, text.Range{Start: before, End: before}, text.Range{Start: after, End: after}); err != nil {
-		state.message = err.Error()
-		return result
-	}
-	state.rich = renderedEditor{}
-	result = state.focusMarkdownGap(current, patch.Start+len(patch.Text))
-	if state.rich.active {
-		state.rememberRenderedStructure(prior.renderedHistory, prior.appliedEdits+prior.sourceHistoryOffset, prior.source, prior.index, 0, prior.virtualState())
-	}
-	return result
 }
 
 func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui.Rect, x, y float32) {

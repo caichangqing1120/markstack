@@ -2118,7 +2118,7 @@ func TestRenderedShiftDownCopiesAndCutsAcrossEditableBlocks(t *testing.T) {
 	}
 }
 
-func TestRenderedShiftSelectionCopiesButCannotCutReadOnlyBlock(t *testing.T) {
+func TestRenderedShiftSelectionCopiesAndCutsWholeReadOnlyBlock(t *testing.T) {
 	state, driver := testDriver(t)
 	source := "# Title\n\n```go\ncode\n```\n\nBody\n"
 	state.session.Current().Replace(source)
@@ -2139,8 +2139,11 @@ func TestRenderedShiftSelectionCopiesButCannotCutReadOnlyBlock(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'x'); err != nil {
 		t.Fatal(err)
 	}
-	if state.session.Current().Text() != source || state.mode != renderedMode || !state.selection.active {
-		t.Fatal("cut rewrote a read-only block")
+	if strings.Contains(state.session.Current().Text(), "```") || state.mode != renderedMode {
+		t.Fatal("whole readonly block was not cut")
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != source || !state.selection.active {
+		t.Fatal("whole card cut Undo")
 	}
 }
 

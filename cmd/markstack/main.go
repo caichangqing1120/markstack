@@ -722,9 +722,19 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 	}
 	if index, ok := event.Target.In(renderedRows); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
+		if event.Key == gfx.KeySpace {
+			if result, selected := state.selectRenderedCard(index); selected {
+				return result
+			}
+		}
 		return state.activateRendered(index)
 	}
 	if index, ok := event.Target.In(technicalPreviewRows); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
+		if event.Key == gfx.KeySpace {
+			if result, selected := state.selectRenderedCard(index); selected {
+				return result
+			}
+		}
 		return state.activateTechnicalPreview(index)
 	}
 	if result := state.onTableControlKey(event); result.Handled {
@@ -753,6 +763,11 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		}
 		if event.Key == gfx.KeyEnter {
 			return state.applyRenderedSelectionCommand("", true)
+		}
+	}
+	if event.Target == renderedSelectionID && state.selection.active && event.Modifiers == primaryModifier() && !event.Release && (event.Text == "z" || event.Text == "y") {
+		if _, handled := state.stepStructureHistory(event.Text == "z"); handled {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 		}
 	}
 	if event.Target == renderedSelectionID && event.Key == gfx.KeyEscape && state.selection.active {

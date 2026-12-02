@@ -222,7 +222,7 @@ func TestRenderedCrossBlockContextMenuUsesSafeEditAndUndo(t *testing.T) {
 	}
 }
 
-func TestRenderedContextMenuDisablesUnsafeCrossBlockEdits(t *testing.T) {
+func TestRenderedContextMenuAllowsWholeCardCutAndProtectsReplacement(t *testing.T) {
 	state, driver := testDriver(t)
 	const source = "# Heading\n\n```go\nbody\n```\n\nTail\n"
 	state.session.Current().Replace(source)
@@ -239,8 +239,8 @@ func TestRenderedContextMenuDisablesUnsafeCrossBlockEdits(t *testing.T) {
 	openRenderedContextForTest(t, state, driver, renderedSelectionID)
 	for _, action := range []int{renderedContextCut, renderedContextPaste} {
 		for _, hit := range driver.Snapshot().Hits {
-			if hit.ID == renderedContextItems.At(action) && !hit.Disabled {
-				t.Fatalf("unsafe action %d was enabled", action)
+			if hit.ID == renderedContextItems.At(action) && hit.Disabled != (action == renderedContextPaste) {
+				t.Fatalf("whole-card action %d disabled=%v", action, hit.Disabled)
 			}
 		}
 	}

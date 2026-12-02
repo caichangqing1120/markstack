@@ -650,7 +650,7 @@ func TestRenderedEmptyTargetRejectsStaleMetadata(test *testing.T) {
 	}
 }
 
-func TestRenderedEmptyCutDoesNotBypassReadOnlyBlocks(test *testing.T) {
+func TestRenderedCutDeletesWholeReadonlyBlocks(test *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{740, 1200} {
 			test.Run(fmt.Sprintf("dark-%v/width-%d", dark, width), func(context *testing.T) {
@@ -668,8 +668,14 @@ func TestRenderedEmptyCutDoesNotBypassReadOnlyBlocks(test *testing.T) {
 				if _, err := driver.ShortcutChord(primaryModifier(), 'x'); err != nil {
 					context.Fatal(err)
 				}
-				if state.rich.virtual || state.session.Current().Dirty() {
-					context.Fatal("read-only refusal created an empty virtual editor or source edit")
+				if strings.Contains(state.session.Current().Text(), "opaque") || !state.session.Current().Dirty() {
+					context.Fatal("whole readonly block was not cut")
+				}
+				if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+					context.Fatal(err)
+				}
+				if !state.selection.active {
+					context.Fatal("Undo lost readonly selection")
 				}
 				expectRenderedCollisionSave(context, state, driver, filename, original)
 			})

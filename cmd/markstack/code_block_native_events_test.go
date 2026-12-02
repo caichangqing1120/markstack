@@ -51,10 +51,13 @@ func TestCodeTextSelectAllCommandAfterNativeSelectionExpandsVisibleDocument(t *t
 		state.selection.visible != "Heading\nbody\nTail" || driver.Snapshot().Focused != renderedSelectionID {
 		t.Fatalf("text command did not expand the visible selection: %+v, focus=%v", state.selection, driver.Snapshot().Focused)
 	}
-	if _, err := driver.ShortcutChord(primaryModifier(), 'x'); err != nil || state.session.Current().Text() != source || !state.selection.active {
-		t.Fatalf("rendered full selection unexpectedly cut source: %q, %v", state.session.Current().Text(), err)
+	if _, err := driver.ShortcutChord(primaryModifier(), 'x'); err != nil || strings.Contains(state.session.Current().Text(), "Heading") || strings.Contains(state.session.Current().Text(), "```") {
+		t.Fatalf("rendered full selection did not cut card source: %q, %v", state.session.Current().Text(), err)
 	}
-	if err := driver.Key(gfx.KeyEscape, 0); err != nil || !state.codeBlock.active || state.mode != renderedMode {
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != source || !state.selection.active {
+		t.Fatalf("full card Undo: %q %v", state.session.Current().Text(), err)
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil || !state.codeBlock.active || state.selection.active || state.mode != renderedMode {
 		t.Fatalf("Escape did not restore code input: %v", err)
 	}
 }

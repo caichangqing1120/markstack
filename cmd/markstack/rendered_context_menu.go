@@ -323,6 +323,11 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		return gfx.EventResult{}
 	}
 	rowIndex, renderedRow := event.Target.In(renderedRows)
+	if !renderedRow {
+		if index, technical := event.Target.In(technicalPreviewRows); technical {
+			return state.openRenderedReadOnlyContext(index, event)
+		}
+	}
 	cellIndex, renderedCell := event.Target.In(renderedTableCells)
 	switch {
 	case (event.Target == renderedSelectionID || renderedRow) && state.selection.active && state.selection.documentID == current.ID &&
@@ -745,7 +750,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	}
 	canCopy, canCut, canPaste := state.renderedContextActions(context.target)
 	items := make([]components.ContextMenuItem, 0, 4)
-	if canCopy || context.selection.Start != context.selection.End {
+	if canCopy || canCut || context.selection.Start != context.selection.End {
 		cutItem := components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCut), Label: state.local("剪切", "Cut"), Icon: icons.Scissors, Shortcut: shortcutLabel("X"), Disabled: !canCut}
 		if !canCut && canCopy && context.selection.Start != context.selection.End {
 			if current := state.session.Current(); current != nil && !current.ReadOnly() {
@@ -1098,8 +1103,9 @@ func (state *model) renderedContextActions(target gfx.ID) (canCopy, canCut, canP
 	if current == nil || !state.pendingCompositionFocus().IsZero() {
 		return false, false, false
 	}
-	if _, row := target.In(renderedRows); row {
-		return state.renderedContext.value != "", false, false
+	if row, ok := target.In(renderedRows); ok {
+		_, atomic := state.renderedAtomicRange(row)
+		return state.renderedContext.value != "", atomic && !current.ReadOnly(), false
 	}
 	if _, cell := target.In(renderedTableCells); cell {
 		return state.renderedContext.value != "", false, false
@@ -1108,7 +1114,7 @@ func (state *model) renderedContextActions(target gfx.ID) (canCopy, canCut, canP
 		return target == renderedSelectionID && state.selection.visible != "", false, false
 	}
 	if target == renderedSelectionID {
-		return state.selection.visible != "", state.selection.editable && state.renderedSelectionEditSafe(state.selection, ""), state.selection.editable
+		return state.selection.visible != "", state.renderedSelectionEditSafe(state.selection, ""), state.selection.editable
 	}
 	if target == tableInputID || target == codeInputID {
 		menu := state.renderedContext
@@ -1369,10 +1375,16 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 		}
 		return result
 	}
-	_, row := context.target.In(renderedRows)
+	rowIndex, row := context.target.In(renderedRows)
 	_, cell := context.target.In(renderedTableCells)
 	if row || cell {
 		switch action {
+		case renderedContextCut:
+			if row && !state.session.Current().ReadOnly() {
+				if _, selected := state.selectRenderedCard(rowIndex); selected {
+					return state.renderedSelectionClipboard("x")
+				}
+			}
 		case renderedContextCopy:
 			return gfx.EventResult{Handled: true, ClipboardText: context.value, Focus: state.formatFocus()}
 		case renderedContextSelectAll:

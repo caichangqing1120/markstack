@@ -52,11 +52,11 @@ func TestRenderedContextUneditableRowKeepsCopyAndSelectAll(t *testing.T) {
 	}
 	for _, hit := range driver.Snapshot().Hits {
 		switch hit.ID {
-		case renderedContextItems.At(renderedContextCopy), renderedContextItems.At(renderedContextSelectAll):
+		case renderedContextItems.At(renderedContextCopy), renderedContextItems.At(renderedContextSelectAll), renderedContextItems.At(renderedContextCut):
 			if hit.Disabled {
 				t.Fatalf("non-destructive action %v disabled", hit.ID)
 			}
-		case renderedContextItems.At(renderedContextCut), renderedContextItems.At(renderedContextPaste):
+		case renderedContextItems.At(renderedContextPaste):
 			if !hit.Disabled {
 				t.Fatalf("destructive action %v enabled", hit.ID)
 			}
@@ -91,8 +91,11 @@ func TestRenderedContextUneditableRowClearsOldRichSelection(t *testing.T) {
 	if !state.renderedContext.open || state.rich.input.Selection() != (text.Range{Start: 5, End: 5}) {
 		t.Fatalf("right click on other block kept stale rich selection: menu=%v selection=%+v", state.renderedContext.open, state.rich.input.Selection())
 	}
-	if result := state.performRenderedContextAction(state.renderedContext, renderedContextCut); result.ClipboardText != "" || state.session.Current().Text() != source {
-		t.Fatalf("disabled Cut modified old rich selection: result=%+v source=%q", result, state.session.Current().Text())
+	if result := state.performRenderedContextAction(state.renderedContext, renderedContextCut); result.ClipboardText != "Alpha\ncontinued" || state.session.Current().Text() != "First\n\n" {
+		t.Fatalf("whole-block Cut modified wrong selection: result=%+v source=%q", result, state.session.Current().Text())
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != source {
+		t.Fatal("whole-block cut Undo")
 	}
 }
 

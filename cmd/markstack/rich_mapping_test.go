@@ -114,7 +114,7 @@ func TestRenderedEditableCollisionKeepsItsOwnSourceInterval(test *testing.T) {
 	}
 }
 
-func TestRenderedReadOnlyClickRetainsExplicitSourcePosition(test *testing.T) {
+func TestRenderedQuoteParagraphClickRetainsExplicitSourcePosition(test *testing.T) {
 	const source = "# \u6807\u9898\n\n> first\n>\n> second\n\nTail\n"
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{740, 1200} {
@@ -129,8 +129,8 @@ func TestRenderedReadOnlyClickRetainsExplicitSourcePosition(test *testing.T) {
 				before := state.session.Current().Editor.Selection()
 				clickID(context, driver, renderedModeID)
 				clickID(context, driver, renderedRows.At(2))
-				if state.mode != renderedMode || driver.Snapshot().Focused == sourceID || state.rich.active || state.sourceLocation == nil {
-					context.Fatal("multi-paragraph quote did not keep the rendered view")
+				if state.mode != renderedMode || driver.Snapshot().Focused == sourceID || !state.rich.active || state.sourceLocation != nil {
+					context.Fatal("multi-paragraph quote did not activate in the rendered view")
 				}
 				selection := state.session.Current().Editor.Selection()
 				if selection != before {

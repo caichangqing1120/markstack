@@ -48,6 +48,9 @@ func skeletonNode(src []byte, n ast.Node, depth int) Skeleton {
 		start = min(start, n.Pos())
 	}
 	switch t := n.(type) {
+	case *ast.ThematicBreak:
+		start = bytes.LastIndexByte(src[:max(0, n.Pos())], '\n') + 1
+		end = nextLine(src, start)
 	case *ast.FencedCodeBlock:
 		start = bytes.LastIndexByte(src[:max(0, n.Pos())], '\n') + 1
 		body := fencedCodeBody(src, t)

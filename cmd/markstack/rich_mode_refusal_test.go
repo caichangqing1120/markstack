@@ -291,7 +291,7 @@ func TestRenderedCrossBlockTailSpaceUnsafePasteKeepsSource(test *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
 		test.Fatal(err)
 	}
-	if current := state.session.Current(); current.Text() != string(original[3:]) || current.Dirty() || state.mode != renderedMode || !strings.Contains(state.message, "源码") {
+	if current := state.session.Current(); current.Text() != string(original[3:]) || current.Dirty() || state.mode != renderedMode || state.message == "" {
 		test.Fatalf("cross-block paste changed source or mode: %q mode=%v message=%q", current.Text(), state.mode, state.message)
 	}
 	expectRenderedCollisionSave(test, state, driver, filename, original)

@@ -1,16 +1,14 @@
 package main
 
 import (
-	"errors"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/richedit"
-	"markstack/internal/session"
+	htmlcommand "markstack/internal/richedit/command"
 )
 
 type htmlLeafTarget struct {
@@ -71,7 +69,7 @@ func (view *richHTMLView) selectAcrossLeaf(point ui.Point) bool {
 	}
 	for index := len(view.leafTargets) - 1; index >= 0; index-- {
 		target := view.leafTargets[index]
-		if !contains(target.segment.bounds, point) || target.blockIndex == view.blockIndex && target.leafIndex == view.leafIndex {
+		if !contains(target.segment.bounds, point) || target.blockIndex == view.blockIndex {
 			continue
 		}
 		segment := target.segment
@@ -128,100 +126,42 @@ func (view *richHTMLView) selectAcrossLeaf(point ui.Point) bool {
 }
 
 func (view *richHTMLView) canSelectAcrossBlocks(first, last int) bool {
-	for index := first; index <= last; index++ {
-		block := view.parsed.Blocks[index]
-		if block.Kind != richedit.Paragraph || block.ReadOnly || len(block.Leaves) != 1 || !block.Leaves[0].Editable || block.Leaves[0].ImageSource != "" || block.Leaves[0].Start != block.OpenEnd || block.Leaves[0].End != block.CloseStart {
-			return false
-		}
-		if index > first {
-			previous := view.parsed.Blocks[index-1]
-			if previous.End > block.Start || strings.TrimSpace(view.source[previous.End:block.Start]) != "" {
-				return false
-			}
-		}
+	if first < 0 || last >= len(view.parsed.Blocks) {
+		return false
 	}
-	return true
+	a := view.parsed.Blocks[first]
+	z := view.parsed.Blocks[last]
+	return htmlcommand.DeleteRange([]byte(view.source), first, len(a.Visible), last, 0, "\n").Err == nil && !z.ReadOnly
 }
-
-func (state *model) applyHTMLCrossSelection(replacement string) error {
-	view := &state.html
-	selection := view.crossSelection
-	current := state.session.Current()
-	if selection == nil || current == nil || current.ID != selection.documentID || current.Text() != selection.source || selection.blockIndex >= len(view.parsed.Blocks) {
+func (view *richHTMLView) fillCrossVisible() {
+	s := view.crossSelection
+	if s == nil {
+		return
+	}
+	var out strings.Builder
+	for i := s.blockIndex; i <= s.lastBlock; i++ {
+		if i > s.blockIndex {
+			out.WriteByte('\n')
+		}
+		b := view.parsed.Blocks[i]
+		a, z := 0, len(b.Visible)
+		if i == s.blockIndex {
+			a = s.start
+		}
+		if i == s.lastBlock {
+			z = s.end
+		}
+		out.WriteString(b.Visible[a:z])
+	}
+	s.visible = out.String()
+}
+func (state *model) applyHTMLCrossSelection(value string) error {
+	v := &state.html
+	s := v.crossSelection
+	d := state.session.Current()
+	if s == nil || d == nil || s.documentID != d.ID || s.source != d.Text() {
 		return richedit.ErrStaleLeaf
 	}
-	before := current.Text()
-	block := view.parsed.Blocks[selection.blockIndex]
-	var patched []byte
-	var err error
-	if selection.lastBlock > selection.blockIndex {
-		patched, err = richedit.ReplaceBlockSelection([]byte(before), view.parsed, selection.blockIndex, selection.start, selection.lastBlock, selection.end, replacement)
-	} else {
-		patched, err = richedit.ReplaceSelection([]byte(before), block, selection.start, selection.end, replacement)
-	}
-	if err != nil {
-		return err
-	}
-	if err := applyHTMLSourceDifference(current, before, string(patched)); err != nil {
-		return err
-	}
-	view.source = current.Text()
-	view.parsed = richedit.Parse([]byte(view.source))
-	view.leafSerial++
-	view.workspaceMatch = nil
-	view.scrollPending = false
-	view.blockIndex, view.leafIndex = selection.blockIndex, selection.firstLeaf
-	view.refreshLeaf()
-	if view.active {
-		visibleStart := 0
-		for index := 0; index < selection.firstLeaf; index++ {
-			visibleStart += len(block.Leaves[index].Visible)
-		}
-		prefix := max(0, min(selection.start-visibleStart, len(block.Leaves[selection.firstLeaf].Visible)))
-		caret := utf8.RuneCountInString(block.Leaves[selection.firstLeaf].Visible[:prefix] + replacement)
-		view.input = text.NewEditor(view.leaf.Visible)
-		view.input.MoveTo(min(caret, view.input.RuneCount()), false)
-	}
-	view.crossSelection = nil
-	view.blockedSelection = false
-	view.leafRedo = nil
-	state.message = ""
-	return nil
-}
-
-func applyHTMLSourceDifference(document *session.Document, before, after string) error {
-	if before == after {
-		return nil
-	}
-	start := 0
-	for start < len(before) && start < len(after) {
-		original, originalSize := utf8.DecodeRuneInString(before[start:])
-		next, nextSize := utf8.DecodeRuneInString(after[start:])
-		if original != next || originalSize != nextSize {
-			break
-		}
-		start += originalSize
-	}
-	endBefore, endAfter := len(before), len(after)
-	for endBefore > start && endAfter > start {
-		original, originalSize := utf8.DecodeLastRuneInString(before[:endBefore])
-		next, nextSize := utf8.DecodeLastRuneInString(after[:endAfter])
-		if original != next || originalSize != nextSize {
-			break
-		}
-		endBefore -= originalSize
-		endAfter -= nextSize
-	}
-	document.Editor.BreakUndoGroup()
-	defer document.Editor.BreakUndoGroup()
-	if err := document.EditRange(start, endBefore, after[start:endAfter]); err != nil {
-		return err
-	}
-	if document.Text() != after {
-		if !document.Editor.Undo() || document.Text() != before {
-			return errors.New("HTML source transaction could not be restored")
-		}
-		return richedit.ErrReadOnlyLeaf
-	}
-	return nil
+	r := htmlcommand.InsertHTMLMultiline([]byte(v.source), s.blockIndex, s.start, s.lastBlock, s.end, value, d.Newline())
+	return state.applyHTMLCommand(r)
 }

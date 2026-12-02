@@ -75,6 +75,7 @@ func TestRichHTMLStyledListEnterBackspaceRestoresCleanSource(t *testing.T) {
 	if err := driver.Key(gfx.KeyHome, 0); err != nil {
 		t.Fatal(err)
 	}
+	state.html.input.MoveTo(len("before "), false)
 	for range 2 {
 		if err := driver.Key(gfx.KeyRight, 0); err != nil {
 			t.Fatal(err)

@@ -18,6 +18,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/assets"
+	"markstack/internal/editing"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/richedit"
@@ -480,7 +481,7 @@ func newConfig(state *model) app.Config {
 				return &state.table.textInput
 			}
 		case htmlInputID:
-			if state.mode == renderedMode && state.html.active && state.html.input != nil {
+			if state.mode == renderedMode && (state.html.active || state.html.atomic) && state.html.input != nil {
 				if _, composing := state.html.input.Composition(); !composing || state.html.textInput.Bounds == (ui.Rect{}) {
 					state.html.textInput.Bounds = state.html.inputRect
 				}
@@ -751,11 +752,21 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return result
 		}
 	}
+	if flat, ok := event.Target.In(htmlImages); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
+		for _, b := range state.html.parsed.Blocks {
+			if flat < len(b.Leaves) {
+				l := b.Leaves[flat]
+				state.selectHTMLCard(l.Start, l.End)
+				return state.openHTMLAtomicInterior()
+			}
+			flat -= len(b.Leaves)
+		}
+	}
 	if index, ok := event.Target.In(htmlLeafRows); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
 		return state.activateHTMLLeaf(index)
 	}
 	if index, ok := event.Target.In(htmlBlocks); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
-		return state.inspectHTMLBlock(index)
+		return state.selectHTMLBlock(index)
 	}
 	if event.Target == renderedSelectionID && state.selection.active && event.Modifiers == 0 && !event.Release {
 		if event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete {
@@ -883,6 +894,18 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		}
 	}
 	if event.Target == htmlInputID && state.mode == renderedMode {
+		if state.html.atomic {
+			switch event.Key {
+			case gfx.KeyUp:
+				return state.htmlAtomicGap(editing.GapBeforeBlock)
+			case gfx.KeyDown:
+				return state.htmlAtomicGap(editing.GapAfterBlock)
+			case gfx.KeyBackspace, gfx.KeyDelete:
+				state.onHTMLAtomicText(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteBackward})
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
+			}
+		}
+
 		if event.Key == gfx.KeyEnter {
 			return state.insertHTMLParagraph()
 		}
@@ -1225,7 +1248,7 @@ func (state *model) shortcutContext(target gfx.ID) keybindings.Context {
 	context := keybindings.ContextGlobal
 	if target == sourceID && state.sourceReplaceAvailable() {
 		context = keybindings.ContextSource
-	} else if state.mode == renderedMode && target == htmlInputID && state.html.active {
+	} else if state.mode == renderedMode && target == htmlInputID && (state.html.active || state.html.atomic) {
 		context = keybindings.ContextHTML
 	} else if state.canFormatMarkdown() {
 		context = keybindings.ContextMarkdown
@@ -1404,6 +1427,14 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		if event.Target == richInputID && state.rich.active && state.rich.block.Task {
 			return state.toggleTaskAt(state.rich.index)
 		}
+	}
+	if state.mode == renderedMode && state.html.atomic && state.html.selection.Card >= 0 && modifiers == primary && (key == "c" || key == "x") {
+		a, b := state.html.selection.Range()
+		value := state.html.source[a:b]
+		if key == "x" {
+			state.onHTMLAtomicText(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteBackward})
+		}
+		return gfx.EventResult{Handled: true, Repaint: key == "x", ClipboardText: value, Focus: htmlInputID}
 	}
 	if state.mode == renderedMode && state.html.crossSelection != nil && modifiers == primary {
 		selection := state.html.crossSelection

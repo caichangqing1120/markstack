@@ -29,6 +29,8 @@ var selectionFormatOptions = [...]struct {
 }
 
 type sourceLinkSelection struct {
+	html        bool
+	htmlBlock   int
 	document    *session.Document
 	selection   text.Range
 	source      string

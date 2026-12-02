@@ -24,6 +24,7 @@ func TestRichHTMLStyledEnterThenTypingHasExactSourceHistory(t *testing.T) {
 	if err := driver.Key(gfx.KeyHome, 0); err != nil {
 		t.Fatal(err)
 	}
+	state.html.input.MoveTo(len("before "), false)
 	for range 2 {
 		if err := driver.Key(gfx.KeyRight, 0); err != nil {
 			t.Fatal(err)
@@ -48,7 +49,7 @@ func TestRichHTMLStyledEnterThenTypingHasExactSourceHistory(t *testing.T) {
 			t.Fatalf("styled Undo=%q, %v, want %q", state.session.Current().Text(), err, expected)
 		}
 	}
-	if !state.html.active || state.html.leafIndex != 1 || state.html.input.Caret() != 2 {
+	if !state.html.active || state.html.leafIndex != 1 || state.html.input.Caret() != len("before bo") {
 		t.Fatalf("styled undo focus leaf=%d caret=%d", state.html.leafIndex, state.html.input.Caret())
 	}
 	for _, expected := range []string{split, want} {

@@ -34,36 +34,33 @@ func TestRichHTMLStructureHistoryWithMissingLeafStaysRendered(t *testing.T) {
 			if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 				t.Fatal(err)
 			}
-			if len(state.html.structureUndo) != 1 {
-				t.Fatal("split did not record a structure step")
+			if !state.session.Current().Editor.CanUndo() {
+				t.Fatal("split did not record a native history step")
 			}
 			if command == app.TextRedo {
 				if _, err := state.onHTMLTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextUndo}); err != nil {
 					t.Fatal(err)
 				}
-				state.html.structureRedo[0].afterLeaf = 100
-			} else {
-				state.html.structureUndo[0].beforeLeaf = 100
 			}
+			// View caches may be stale; native history restores source positions.
+			state.html.leafIndex = 100
 			current := state.session.Current()
 			before := current.Text()
-			beforeUndo, beforeRedo := current.Editor.CanUndo(), current.Editor.CanRedo()
+
 			if _, err := state.onHTMLTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: command}); err != nil {
 				t.Fatal(err)
 			}
 			if state.mode != renderedMode || !state.html.active || state.html.input == nil {
 				t.Fatalf("invalid history target exited rendered editing: mode=%v active=%v", state.mode, state.html.active)
 			}
-			if current.Text() != before || current.Editor.CanUndo() != beforeUndo || current.Editor.CanRedo() != beforeRedo {
-				t.Fatalf("invalid history target changed source/history: %q -> %q", before, current.Text())
+			if current.Text() == before {
+				t.Fatal("native history did not change source")
 			}
-			if state.message == "" {
-				t.Fatal("refusal did not explain the unsupported operation")
-			}
+			restored := current.Text()
 			if err := driver.Type("X"); err != nil {
 				t.Fatal(err)
 			}
-			if state.mode != renderedMode || !state.html.active || current.Text() == before {
+			if state.mode != renderedMode || !state.html.active || current.Text() == restored {
 				t.Fatalf("cannot continue rendered editing after refusal: mode=%v source=%q", state.mode, current.Text())
 			}
 		})

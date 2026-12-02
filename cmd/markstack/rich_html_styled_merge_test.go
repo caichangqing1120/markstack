@@ -27,7 +27,7 @@ func TestRichHTMLStyledBackspaceMergesAndUndoesInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	merged := "<p>before <strong>bold</strong> after</p>\n<!--keep-->"
-	if got := state.session.Current().Text(); got != merged || !state.html.active || state.html.blockIndex != 0 || state.html.leafIndex != 1 || state.html.input.Caret() != 2 {
+	if got := state.session.Current().Text(); got != merged || !state.html.active || state.html.blockIndex != 0 || state.html.leafIndex != 1 || state.html.input.Caret() != len("before bo") {
 		t.Fatalf("styled Backspace=%q block=%d leaf=%d message=%q", got, state.html.blockIndex, state.html.leafIndex, state.message)
 	}
 	if err := driver.Type("新"); err != nil {
@@ -99,6 +99,7 @@ func TestRichHTMLStyledEnterThenBackspaceRestoresCleanSource(t *testing.T) {
 	if err := driver.Key(gfx.KeyHome, 0); err != nil {
 		t.Fatal(err)
 	}
+	state.html.input.MoveTo(len("before "), false)
 	for range 2 {
 		if err := driver.Key(gfx.KeyRight, 0); err != nil {
 			t.Fatal(err)

@@ -10,50 +10,52 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editing"
 	"markstack/internal/richedit"
+	htmlcommand "markstack/internal/richedit/command"
 	"markstack/internal/session"
 )
 
 type richHTMLView struct {
-	parsed           richedit.Document
-	documentID       int
-	source           string
-	rect             ui.Rect
-	height           float32
-	scroll           float32
-	blockY           []float32
-	active           bool
-	blockIndex       int
-	leafIndex        int
-	leaf             richedit.Leaf
-	input            *text.Editor
-	textInput        app.TextInput
-	inputRect        ui.Rect
-	segments         []htmlTextSegment
-	wrapCanvas       *gfx.Canvas
-	lastPointerUp    ui.Point
-	clickPoint       ui.Point
-	placeCaret       bool
-	goalX            float32
-	goalCaret        int
-	goalActive       bool
-	dragging         bool
-	blockedSelection bool
-	links            []string
-	images           map[string]gfx.Bitmap
-	imagePress       htmlImagePress
-	inputFocused     bool
-	leafTargets      []htmlLeafTarget
-	crossSelection   *htmlCrossSelection
-	crossAnchor      int
-	structureUndo    []htmlStructureEdit
-	structureRedo    []htmlStructureEdit
-	leafUndo         []htmlLeafEdit
-	leafRedo         []htmlLeafEdit
-	leafSerial       int
+	parsed                 richedit.Document
+	documentID             int
+	source                 string
+	rect                   ui.Rect
+	height                 float32
+	scroll                 float32
+	blockY                 []float32
+	active                 bool
+	blockIndex             int
+	leafIndex              int
+	leaf                   richedit.Leaf
+	input                  *text.Editor
+	textInput              app.TextInput
+	inputRect              ui.Rect
+	segments               []htmlTextSegment
+	wrapCanvas             *gfx.Canvas
+	lastPointerUp          ui.Point
+	clickPoint             ui.Point
+	placeCaret             bool
+	goalX                  float32
+	goalCaret              int
+	goalActive             bool
+	dragging               bool
+	blockedSelection       bool
+	links                  []string
+	images                 map[string]gfx.Bitmap
+	imagePress             htmlImagePress
+	inputFocused           bool
+	leafTargets            []htmlLeafTarget
+	crossSelection         *htmlCrossSelection
+	crossAnchor            int
+	selection              editing.Selection
+	atomic                 bool
+	atomicStart, atomicEnd int
+	pendingSelection       *editing.Selection
+
+	listExit *htmlListExitHint
+
 	compositionStart text.Range
-	compositionBlock int
-	compositionLeaf  int
 	compositionLive  bool
 	workspaceMatch   *renderedMatch
 	scrollPending    bool
@@ -68,13 +70,14 @@ func (view *richHTMLView) sync(current *session.Document) {
 	view.parsed = richedit.Parse([]byte(view.source))
 	view.scroll = 0
 	view.active = false
+	view.atomic = false
+	view.listExit = nil
+	view.pendingSelection = nil
 	view.clearImages()
 	view.workspaceMatch = nil
 	view.scrollPending = false
 	view.crossSelection = nil
-	view.leafUndo, view.leafRedo = nil, nil
 	view.compositionLive = false
-	view.leafSerial = 0
 }
 
 func (state *model) paintRichHTML(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
@@ -126,6 +129,27 @@ func (state *model) paintRichHTML(canvas *gfx.Canvas, theme ui.Theme, palette co
 		leafBase += len(block.Leaves)
 		index++
 	}
+	if state.mode == renderedMode && state.html.atomic {
+		v := &state.html
+		top := bounds.Y + 44 - v.scroll
+		for i, b := range v.parsed.Blocks {
+			if v.selection.Head >= b.Start && v.selection.Head <= b.End {
+				top = bounds.Y + v.blockY[i] - v.scroll
+				if v.selection.Gap == editing.GapAfterBlock {
+					top += 24
+				}
+				break
+			}
+		}
+		r := ui.Rect{X: left, Y: top, Width: width, Height: 24}
+		v.inputRect = r
+		if v.selection.Card >= 0 {
+			canvas.RoundedOutline(r, 3, 2, palette.accent)
+		} else {
+			canvas.Fill(ui.Rect{X: left, Y: top, Width: 1, Height: 22}, palette.accent)
+		}
+		canvas.HitWithOptions(htmlInputID, r, "HTML 块选区", gfx.HitOptions{Role: gfx.RoleTextField, Value: "", TextBounds: r, TextSize: 16, TextColor: ui.Color{}, HideNativeOverlays: true, NavigationKeys: true, Multiline: true})
+	}
 	state.html.height = max(0, y-(bounds.Y-state.html.scroll)+36)
 	if state.html.scrollPending && state.html.scrollBlock >= 0 && state.html.scrollBlock < len(state.html.blockY) {
 		state.html.scroll = max(0, min(state.html.blockY[state.html.scrollBlock]-80, max(0, state.html.height-bounds.Height)))
@@ -171,13 +195,16 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 		size, lineHeight = 13*scale, 21*scale
 	}
 	textLeft := left + indent
-	if block.Kind == richedit.Unknown {
+	if block.Kind == richedit.Unknown || block.ReadOnly {
 		height := paintRichHTMLText(canvas, block.Visible, gfx.TextStyle{Size: size, Color: palette.muted}, textLeft, top, width-indent, lineHeight)
 		state.paintHTMLSourceHit(canvas, blockIndex, ui.Rect{X: left, Y: top, Width: width, Height: height})
 		return height
 	}
 	if block.Kind == richedit.Code {
 		canvas.Fill(ui.Rect{X: left, Y: top - 6, Width: width, Height: lineHeight + 12}, palette.sidebar)
+	}
+	if state.html.active && state.mode == renderedMode && state.html.blockIndex == blockIndex && state.html.input != nil {
+		return state.paintHTMLActiveBlock(canvas, palette, block, blockIndex, textLeft, top, width-indent, size, lineHeight)
 	}
 	if len(block.Leaves) == 0 {
 		return lineHeight
@@ -196,10 +223,6 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 			style.Color = palette.muted
 		}
 		value := leaf.Visible
-		active := state.html.active && state.mode == renderedMode && state.html.blockIndex == blockIndex && state.html.leafIndex == leafIndex
-		if active && state.html.input != nil {
-			value = state.html.input.String()
-		}
 		missingImage := false
 		if leaf.ImageSource != "" {
 			if leaf.SafeAsset {
@@ -220,7 +243,7 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 							canvas.RoundedOutline(ring, 2, 2, palette.accent)
 						}
 						canvas.HitWithOptions(imageID, imageBounds, "查看图片 "+leaf.Visible, gfx.HitOptions{Role: gfx.RoleButton, Hint: "查看本地图片"})
-						if canvas.Clicked(imageID) {
+						if canvas.Clicked(imageID) && state.mode == readMode {
 							state.openImageInspectorBitmap(current, markdownPreviewImage{bitmap: bitmap, alt: leaf.Visible})
 						}
 					}
@@ -238,9 +261,6 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 		segments := make([]htmlTextSegment, 0, 2)
 		paintRichHTMLRun(canvas, value, style, textLeft, left+width, &x, &y, lineHeight, leaf.Underline, leaf.Strike, func(start, end int, bounds ui.Rect) {
 			segment := htmlTextSegment{start: min(start, len(leaf.Visible)), end: min(end, len(leaf.Visible)), bounds: bounds, style: style}
-			if active && state.html.input != nil {
-				segment.start, segment.end = min(start, len(value)), min(end, len(value))
-			}
 			segments = append(segments, segment)
 			if state.html.crossSelection != nil && blockIndex >= state.html.crossSelection.blockIndex && blockIndex <= state.html.crossSelection.lastBlock && value == leaf.Visible {
 				selection := state.html.crossSelection
@@ -292,18 +312,7 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 					}
 				}
 			}
-			if active && state.html.input != nil {
-				selection := state.html.input.Selection()
-				from := max(segment.start, byteOffsetOfRune(state.html.input.String(), selection.Start))
-				to := min(segment.end, byteOffsetOfRune(state.html.input.String(), selection.End))
-				if to > from {
-					color := palette.accent
-					color.Alpha = 0.25
-					for _, span := range canvas.TextSelectionStyle(nil, value[start:end], style, from-start, to-start) {
-						canvas.Fill(ui.Rect{X: bounds.X + span.X, Y: bounds.Y, Width: span.Width, Height: min(lineHeight, style.Size*1.4)}, color)
-					}
-				}
-			}
+
 		})
 		if missingImage {
 			x += 4
@@ -345,36 +354,12 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 		if state.mode != renderedMode {
 			continue
 		}
-		if active {
-			state.html.segments = append(state.html.segments[:0], segments...)
-			state.html.wrapCanvas = canvas
-			state.html.inputRect = segments[0].bounds
-			if state.html.placeCaret {
-				if offset, ok := state.html.OffsetAt(state.html.clickPoint); ok {
-					state.html.input.MoveTo(utf8.RuneCountInString(state.html.input.String()[:offset]), false)
-				}
-				state.html.placeCaret = false
-			}
-			composingConfirmation := state.confirmationCompositionFocus() == htmlInputID
-			if composingConfirmation {
-				canvas.PushFocusScope(confirmScope)
-			}
+		if missingImage {
 			for _, segment := range segments {
-				canvas.HitWithOptions(htmlInputID, segment.bounds, "编辑 HTML 文本", gfx.HitOptions{
-					Role: gfx.RoleTextField, Value: state.html.input.String(), TextBounds: segment.bounds,
-					TextSize: style.Size, TextWeight: style.Weight, TextColor: ui.Color{},
-					Multiline: true, HideNativeOverlays: true, NavigationKeys: true, Placement: &state.html,
-				})
+				canvas.HitWithOptions(htmlImages.At(leafBase+leafIndex), segment.bounds, "选择 HTML 图片", gfx.HitOptions{Role: gfx.RoleButton})
 			}
-			if composingConfirmation {
-				canvas.PopFocusScope()
-			}
-			if canvas.Focused() == htmlInputID {
-				if caret, ok := state.html.CaretBounds(); ok {
-					canvas.Fill(caret, palette.ink)
-				}
-			}
-		} else if leaf.Editable {
+		}
+		if leaf.Editable {
 			id := htmlLeafRows.At(leafBase + leafIndex)
 			for _, segment := range segments {
 				canvas.HitWithOptions(id, segment.bounds, "编辑 HTML 文本 "+leaf.Visible, gfx.HitOptions{Role: gfx.RoleButton, Hint: "编辑文字"})
@@ -400,27 +385,18 @@ func (state *model) paintHTMLSourceHit(canvas *gfx.Canvas, blockIndex int, bound
 	id := htmlBlocks.At(blockIndex)
 	canvas.HitWithOptions(id, bounds, "查看只读 HTML 原文", gfx.HitOptions{Role: gfx.RoleButton, Hint: "查看原始 HTML"})
 	if canvas.Clicked(id) {
-		state.focusRequest = state.inspectHTMLBlock(blockIndex).Focus
+		state.focusRequest = state.htmlBlockClick(blockIndex).Focus
 		state.invalidator.Invalidate()
 	}
-}
-
-func (state *model) inspectHTMLBlock(index int) gfx.EventResult {
-	if index < 0 || index >= len(state.html.parsed.Blocks) {
-		return gfx.EventResult{}
-	}
-	current := state.session.Current()
-	start := state.html.parsed.Blocks[index].Start
-	current.Editor.MoveTo(utf8.RuneCountInString(current.Text()[:start]), false)
-	state.html.active = false
-	state.mode = editMode
-	return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
 }
 
 func (state *model) onHTMLPointer(event gfx.PointerEvent) gfx.EventResult {
 	view := &state.html
 	if result := state.onHTMLImagePointer(event); result != (gfx.EventResult{}) {
 		return result
+	}
+	if event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary && event.ClickCount == 2 && view.atomic && view.selection.Card >= 0 {
+		return state.openHTMLAtomicInterior()
 	}
 	if event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary {
 		view.lastPointerUp = ui.Point{X: event.X, Y: event.Y}
@@ -434,7 +410,7 @@ func (state *model) onHTMLPointer(event gfx.PointerEvent) gfx.EventResult {
 			view.dragging, view.blockedSelection = true, false
 			view.crossSelection = nil
 			if offset, ok := view.OffsetAt(ui.Point{X: event.X, Y: event.Y}); ok {
-				view.crossAnchor = view.visibleBeforeLeaf(view.blockIndex, view.leafIndex) + offset
+				view.crossAnchor = offset
 			}
 		}
 	case gfx.PointerMove, gfx.PointerUp:
@@ -449,7 +425,7 @@ func (state *model) onHTMLPointer(event gfx.PointerEvent) gfx.EventResult {
 			}
 			view.crossSelection = nil
 			view.blockedSelection = true
-			state.message = "选区跨越 HTML 叶子；原文未改，请切源码模式处理"
+			state.message = "此选区包含受保护的 HTML 内容，原文未改"
 			if event.Kind == gfx.PointerUp {
 				view.dragging = false
 			}
@@ -480,16 +456,10 @@ func (state *model) activateHTMLLeafAt(blockIndex, leafIndex int) gfx.EventResul
 		return gfx.EventResult{}
 	}
 	block := &state.html.parsed.Blocks[blockIndex]
-	if leafIndex < 0 || leafIndex >= len(block.Leaves) || !block.Leaves[leafIndex].Editable {
+	if block.ReadOnly || leafIndex < 0 || leafIndex >= len(block.Leaves) || !block.Leaves[leafIndex].Editable {
 		return gfx.EventResult{}
 	}
 	leaf := block.Leaves[leafIndex]
-	if !state.html.active {
-		// Leaf history belongs to one continuous editing session. A new
-		// activation after the view was left must not revive it.
-		state.html.leafUndo, state.html.leafRedo = nil, nil
-		state.html.leafSerial = 0
-	}
 	state.html.active = true
 	state.html.compositionLive = false
 	state.html.blockIndex, state.html.leafIndex = blockIndex, leafIndex
@@ -497,169 +467,128 @@ func (state *model) activateHTMLLeafAt(blockIndex, leafIndex int) gfx.EventResul
 	state.html.blockedSelection = false
 	state.html.crossSelection = nil
 	state.html.placeCaret = false
-	state.html.input = text.NewEditor(leaf.Visible)
-	state.html.input.MoveTo(utf8.RuneCountInString(leaf.Visible), false)
+	state.html.input = text.NewEditor(block.Visible)
+	state.html.input.MoveTo(utf8.RuneCountInString(block.Visible[:state.html.visibleBeforeLeaf(blockIndex, leafIndex)+len(leaf.Visible)]), false)
+	state.html.atomic = false
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
 }
 
 func (state *model) onHTMLTextEvent(event app.TextEvent) (app.TextState, error) {
 	view := &state.html
 	current := state.session.Current()
-	if view.active && view.input != nil && event.Kind == app.TextPaste && strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") {
-		state.message = state.local("多行内容无法安全粘贴到此 HTML 文本；原文未改，请手动切换源码模式", "Cannot safely paste multiple lines into this HTML text; source unchanged. Edit in source mode.")
-		state.invalidator.Invalidate()
-		result := view.nativeTextState()
-		result.Redraw = true
-		return result, nil
+	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
+		return state.stepHTMLHistory(event.Command == app.TextUndo), nil
 	}
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
-		result := state.insertHTMLParagraph()
-		if result.Handled {
-			state.focusRequest = result.Focus
-			state.invalidator.Invalidate()
-		}
-		next := view.nativeTextState()
-		next.Redraw = result.Repaint
-		return next, nil
+	if view.atomic {
+		return state.onHTMLAtomicText(event)
+	}
+	if !view.active || view.input == nil || current == nil || current.ID != view.documentID || current.Text() != view.source {
+		return app.TextStateOf(view.input), richedit.ErrStaleLeaf
 	}
 	if event.Kind == app.TextPasteNoText {
 		return state.pasteHTMLClipboardImage()
 	}
+	if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+		state.insertHTMLParagraph()
+		return view.nativeTextState(), nil
+	}
+	if event.Kind == app.TextCommandEvent && event.Command == app.TextInsertTab {
+		state.navigateHTMLTable(false)
+		return view.nativeTextState(), nil
+	}
 	if event.Kind == app.TextCancelComposition {
-		// A cancelled composition restores the leaf's own text; the source was
-		// never changed for it, so no attribution patch may run.
-		view.compositionLive = false
-		if view.input == nil {
-			return app.TextState{}, nil
-		}
 		event.Apply(view.input)
+		view.compositionLive = false
+		return view.nativeTextState(), nil
+	}
+	if _, composing := view.input.Composition(); composing && htmlSelectionEvent(event) {
 		return view.nativeTextState(), nil
 	}
 	if view.crossSelection != nil {
 		if event.Kind == app.TextSetMarked {
-			event.Apply(view.input)
-			return app.TextStateOf(view.input), nil
-		}
-		if event.Kind == app.TextUnmark {
-			marked, composing := view.input.Composition()
-			if !composing {
-				return view.nativeTextState(), nil
-			}
-			value := view.input.String()
-			replacement := value[byteOffsetOfRune(value, marked.Start):byteOffsetOfRune(value, marked.End)]
-			if err := state.applyHTMLCrossSelection(replacement); err != nil {
-				view.input.CancelComposition()
-				state.message = err.Error()
-			}
+			state.message = "请先完成跨段选区替换，再开始输入法组合"
 			return view.nativeTextState(), nil
 		}
 		if event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextCommandEvent && (event.Command == app.TextDeleteBackward || event.Command == app.TextDeleteForward) {
-			replacement := event.Text
+			value := event.Text
 			if event.Kind == app.TextCommandEvent {
-				replacement = ""
+				value = ""
 			}
-			if err := state.applyHTMLCrossSelection(replacement); err != nil {
-				state.message = err.Error()
+			if e := state.applyHTMLCrossSelection(value); e != nil {
+				state.message = e.Error()
 			}
-			return app.TextStateOf(view.input), nil
+			return view.nativeTextState(), nil
 		}
 	}
 	if view.blockedSelection && htmlMutation(event) {
-		state.message = "选区跨越 HTML 叶子；原文未改，请切源码模式处理"
-		return app.TextStateOf(view.input), nil
-	}
-	if !view.active || current == nil || current.ID != view.documentID || current.Text() != view.source {
-		return app.TextStateOf(view.input), richedit.ErrStaleLeaf
-	}
-	if _, composing := view.input.Composition(); composing && htmlSelectionEvent(event) {
-		return app.TextStateOf(view.input), nil
+		state.message = "此选区包含受保护的 HTML 内容，原文未改"
+		return view.nativeTextState(), nil
 	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteBackward && (state.reverseHTMLListExit() || state.mergeHTMLParagraph()) {
-		return app.TextStateOf(view.input), nil
+		return view.nativeTextState(), nil
 	}
 	if err := view.markCommitRefusal(event); err != nil {
 		view.input.CancelComposition()
 		view.compositionLive = false
 		state.message = err.Error()
-		return app.TextStateOf(view.input), nil
+		return view.nativeTextState(), nil
 	}
-	_, wasComposing := view.input.Composition()
 	previous := view.input.CommittedString()
-	beforeSelection := orientedHTMLSelection(view.input)
-	beforeSource, beforeBlock, beforeLeaf := view.source, view.blockIndex, view.leafIndex
+	before := orientedHTMLSelection(view.input)
+	_, wasComposing := view.input.Composition()
 	if event.Kind == app.TextSetMarked && !wasComposing {
-		// The preedit replaces the user's selection, so keep the extent that
-		// must be restored when the composition is Undone.
-		view.compositionStart, view.compositionBlock, view.compositionLeaf = beforeSelection, beforeBlock, beforeLeaf
+		view.compositionStart = before
 		view.compositionLive = true
 	}
-	if view.compositionLive {
-		beforeSelection, beforeBlock, beforeLeaf = view.compositionStart, view.compositionBlock, view.compositionLeaf
+	if event.Kind == app.TextPaste && strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") {
+		sel := view.input.Selection()
+		r := htmlcommand.InsertHTMLMultiline([]byte(view.source), view.blockIndex, byteOffsetOfRune(previous, sel.Start), view.blockIndex, byteOffsetOfRune(previous, sel.End), event.Text, current.Newline())
+		if e := state.applyHTMLCommand(r); e != nil {
+			state.message = e.Error()
+		}
+		return view.nativeTextState(), nil
 	}
+	if beforeSource, e := view.sourceSelection(); e == nil {
+		view.pendingSelection = &beforeSource
+	}
+	defer func() { view.pendingSelection = nil }()
 	event.Apply(view.input)
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
-		if result, handled := state.stepHTMLStructure(event.Command == app.TextUndo); handled {
-			return result, nil
-		}
-		if result, handled := state.stepHTMLLeafHistory(event.Command == app.TextUndo); handled {
-			return result, nil
-		}
-		changed := false
-		if event.Command == app.TextUndo {
-			changed = current.Editor.Undo()
-		} else {
-			changed = current.Editor.Redo()
-		}
-		if changed {
-			if event.Command == app.TextUndo {
-				if view.leafSerial > 0 {
-					view.leafSerial--
-				}
-				view.anchorHTMLLeafSerial(current)
-			} else {
-				view.leafSerial++
-				view.anchorHTMLLeafRedoSerial(current)
-			}
-			view.refreshHTMLSource(current)
-		}
-		return app.TextStateOf(view.input), nil
+	if _, composing := view.input.Composition(); composing {
+		return view.nativeTextState(), nil
 	}
-	if _, composing := view.input.Composition(); composing || view.input.String() == previous {
-		if !composing {
-			view.compositionLive = false
-		}
-		return app.TextStateOf(view.input), nil
-	}
-	patched, err := richedit.ReplaceLeaf([]byte(view.source), view.leaf, view.input.String())
-	if err != nil {
-		view.input = text.NewEditor(previous)
+	value := view.input.String()
+	if value == previous {
 		view.compositionLive = false
-		state.message = err.Error()
-		return app.TextStateOf(view.input), nil
+		return view.nativeTextState(), nil
 	}
-	start, end := view.leaf.Start, view.leaf.End
-	replacement := string(patched[start : len(patched)-(len(view.source)-end)])
-	if err := current.EditRange(start, end, replacement); err != nil {
-		view.input = text.NewEditor(previous)
-		view.compositionLive = false
-		state.message = err.Error()
-		return app.TextStateOf(view.input), nil
+	diff := htmlcommand.Diff([]byte(previous), []byte(value))
+	if len(diff) == 0 {
+		return view.nativeTextState(), nil
 	}
-	view.source = current.Text()
-	view.parsed = richedit.Parse([]byte(view.source))
-	view.structureRedo = nil
-	view.leafSerial++
-	view.workspaceMatch = nil
-	view.scrollPending = false
-	view.refreshLeaf()
-	if wasComposing {
-		if _, composing := view.input.Composition(); !composing && view.input.CommittedString() != previous {
-			view.rememberHTMLComposition(current, beforeSource, beforeSelection, beforeBlock, beforeLeaf)
+	p := diff[0]
+	// A native replacement range can extend beyond its selected range. The diff
+	// uses committed visible coordinates while the journal preserves orientation.
+	r := htmlcommand.ReplaceBlockRange([]byte(view.source), view.blockIndex, p.Start, p.End, p.Text, current.Newline())
+	after := orientedHTMLSelection(view.input)
+	if r.Err == nil && len(r.Patches) > 0 {
+		next := htmlcommand.Apply([]byte(view.source), r.Patches)
+		doc := richedit.Parse(next)
+		b := doc.Blocks[view.blockIndex]
+		a, e := richedit.SourceOffset(next, b, byteOffsetOfRune(value, after.Start))
+		z, e2 := richedit.SourceOffset(next, b, byteOffsetOfRune(value, after.End))
+		if e == nil && e2 == nil {
+			r.Sel = editing.TextSelection(a, z)
 		}
 	}
-	view.compositionLive = false
-	view.leafRedo = nil
-	return app.TextStateOf(view.input), nil
+	if e := state.applyHTMLCommand(r); e != nil {
+		view.compositionLive = false
+		if view.input.String() != previous {
+			view.input.Undo()
+			view.input.SetSelection(before)
+		}
+		state.message = e.Error()
+	}
+	return view.nativeTextState(), nil
 }
 
 func (view *richHTMLView) markCommitRefusal(event app.TextEvent) error {
@@ -671,19 +600,20 @@ func (view *richHTMLView) markCommitRefusal(event app.TextEvent) error {
 		return nil
 	}
 	value := view.input.String()
-	start, end := view.input.ByteOffset(mark.Start), view.input.ByteOffset(mark.End)
+	a, z := view.input.ByteOffset(mark.Start), view.input.ByteOffset(mark.End)
 	inserted := event.Text
 	if event.Kind == app.TextUnmark {
-		inserted = value[start:end]
+		inserted = value[a:z]
 	} else if event.HasReplacement && (event.Replacement.Start != mark.Start || event.Replacement.End != mark.End) {
-		head, tail := view.input.ByteOffset(event.Replacement.Start), view.input.ByteOffset(event.Replacement.End)
-		start, end = min(head, tail), max(head, tail)
+		a, z = view.input.ByteOffset(event.Replacement.Start), view.input.ByteOffset(event.Replacement.End)
+		if a > z {
+			a, z = z, a
+		}
 	}
-	if !unsupportedLeafText(inserted) && !unsupportedLeafText(value[:start]) && !unsupportedLeafText(value[end:]) {
-		return nil
+	if unsupportedLeafText(value[:a] + inserted + value[z:]) {
+		return richedit.ErrReadOnlyLeaf
 	}
-	_, err := richedit.ReplaceLeaf([]byte(view.source), view.leaf, value[:start]+inserted+value[end:])
-	return err
+	return nil
 }
 
 func unsupportedLeafText(value string) bool {
@@ -720,11 +650,18 @@ func htmlMutation(event app.TextEvent) bool {
 }
 
 func (view *richHTMLView) refreshLeaf() {
-	if view.blockIndex >= len(view.parsed.Blocks) || view.leafIndex >= len(view.parsed.Blocks[view.blockIndex].Leaves) {
+	if view.blockIndex < 0 || view.blockIndex >= len(view.parsed.Blocks) {
 		view.active = false
 		return
 	}
-	view.leaf = view.parsed.Blocks[view.blockIndex].Leaves[view.leafIndex]
+	block := view.parsed.Blocks[view.blockIndex]
+	if len(block.Leaves) == 0 {
+		view.leaf = richedit.Leaf{}
+		view.leafIndex = 0
+		return
+	}
+	view.leafIndex = max(0, min(view.leafIndex, len(block.Leaves)-1))
+	view.leaf = block.Leaves[view.leafIndex]
 }
 
 func paintRichHTMLRun(canvas *gfx.Canvas, value string, style gfx.TextStyle, left, right float32, x, y *float32, lineHeight float32, underline, strike bool, visit func(start, end int, bounds ui.Rect)) {

@@ -82,6 +82,9 @@ var formatWrappers = map[formatCommand][2]string{
 }
 
 func (state *model) onFormatShortcut(event gfx.KeyEvent, action keybindings.Action) gfx.EventResult {
+	if result := state.onHTMLFormatShortcut(event, action); result.Handled {
+		return result
+	}
 	if !state.canFormatMarkdown() || state.fileMenuOpen || !state.formatMenu.trigger.IsZero() {
 		return gfx.EventResult{}
 	}
@@ -282,6 +285,10 @@ func (state *model) currentFormatHeading() int {
 }
 
 func (state *model) runFormat(command formatCommand) {
+	if state.canFormatHTML() {
+		state.runHTMLFormat(command)
+		return
+	}
 	if !state.canFormatMarkdown() || state.refuseComposingFormat() {
 		return
 	}

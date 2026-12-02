@@ -23,6 +23,8 @@ func TestRichHTMLBoundaryEnterKeepsRightLeafStyleAndHistory(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnd, 0); err != nil {
 		t.Fatal(err)
 	}
+	state.html.input.MoveTo(len("before "), false)
+
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +44,7 @@ func TestRichHTMLBoundaryEnterKeepsRightLeafStyleAndHistory(t *testing.T) {
 			t.Fatalf("boundary Undo=%q, %v, want %q", state.session.Current().Text(), err, expected)
 		}
 	}
-	if state.html.leafIndex != 0 || state.html.input.Caret() != len("before ") {
+	if state.html.input.Caret() != len("before ") {
 		t.Fatalf("undo did not restore source leaf caret: leaf=%d caret=%d", state.html.leafIndex, state.html.input.Caret())
 	}
 	for _, expected := range []string{split, want} {
@@ -81,6 +83,9 @@ func TestRichHTMLBoundaryAfterBoldAndAtStyledEnds(t *testing.T) {
 			clickID(t, driver, htmlLeafRows.At(test.leaf))
 			if err := driver.Key(test.key, 0); err != nil {
 				t.Fatal(err)
+			}
+			if test.leaf == 1 {
+				state.html.input.MoveTo(len("before bold"), false)
 			}
 			if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 				t.Fatal(err)

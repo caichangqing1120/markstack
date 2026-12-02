@@ -46,18 +46,20 @@ func TestRichHTMLMultilinePasteDoesNotFlattenLeaf(t *testing.T) {
 			if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
 				t.Fatal(err)
 			}
-			const source = "<p>alpha beta</p>"
-			if got := state.session.Current().Text(); got != source || state.mode != renderedMode ||
-				state.html.input.Selection() != selection || !strings.Contains(state.message, "源码") {
-				t.Fatalf("HTML multiline paste flattened content: source=%q mode=%v selection=%+v message=%q",
-					got, state.mode, state.html.input.Selection(), state.message)
+			const source = "<p>alpha One</p>\n<p>Two</p>"
+			if got := state.session.Current().Text(); got != source || state.mode != renderedMode || state.html.input.Caret() != 3 {
+				t.Fatalf("multiline paste=%q message=%q", got, state.message)
 			}
 			if _, err := driver.ShortcutChord(primaryModifier(), 's'); err != nil {
 				t.Fatal(err)
 			}
 			if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, []byte(source)) {
-				t.Fatalf("refused paste changed saved file: %q, err=%v", got, err)
+				t.Fatalf("saved paste=%q %v", got, err)
 			}
+			if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != "<p>alpha beta</p>" || state.html.input.Selection() != selection {
+				t.Fatalf("atomic paste undo=%q %v", state.session.Current().Text(), err)
+			}
+
 		})
 	}
 }

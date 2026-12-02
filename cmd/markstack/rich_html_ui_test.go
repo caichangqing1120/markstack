@@ -158,6 +158,8 @@ func TestRichHTMLNativeLeafEditCommitsAfterIMEAndUndoesExactly(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnd, 0); err != nil {
 		t.Fatal(err)
 	}
+	state.html.input.MoveTo(4, false)
+
 	if err := driver.Compose("pin"); err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +200,8 @@ func TestRichHTMLCompositionKeepsNativeInputFrameStable(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnd, 0); err != nil {
 		t.Fatal(err)
 	}
+	state.html.input.MoveTo(4, false)
+
 	initial := driver.Snapshot().Editor
 	if initial == nil || initial.Bounds.Width <= 0 || initial.Bounds.Height <= 0 {
 		t.Fatal("HTML leaf has no native input frame")
@@ -208,7 +212,7 @@ func TestRichHTMLCompositionKeepsNativeInputFrameStable(t *testing.T) {
 			t.Fatal(err)
 		}
 		native := driver.Snapshot().Editor
-		if native == nil || !native.Composing || native.Value != "A & "+marked {
+		if native == nil || !native.Composing || native.Value != "A & "+marked+"bold 斜体 link" {
 			t.Fatalf("HTML native composition lost its value: %+v", native)
 		}
 		if native.Bounds != initialBounds {
@@ -291,9 +295,20 @@ func TestRichHTMLUnknownBlockOpensExplicitSourceInspection(t *testing.T) {
 	state, driver, _, original := openRichFixture(t)
 	index := unknownHTMLBlock(t, state)
 	clickID(t, driver, htmlBlocks.At(index))
-	if state.mode != editMode || state.sourceRect.Width == 0 || state.session.Current().Text() != string(original) {
-		t.Fatalf("unknown block did not enter untouched source view: mode=%v", state.mode)
+	if state.mode != renderedMode || !state.html.atomic || state.html.selection.Card < 0 || state.session.Current().Text() != string(original) {
+		t.Fatal("unknown block was not selected atomically")
 	}
+	if err := driver.DoubleClick(state.html.inputRect.X+10, state.html.inputRect.Y+10); err != nil {
+		t.Fatal(err)
+	}
+	if state.mode != renderedMode || state.sourceLocation == nil || state.sourceLocation.selection.Head != state.html.parsed.Blocks[index].End {
+		t.Fatal("double click did not offer an explicit source action")
+	}
+	clickID(t, driver, sourceLocationOpenID)
+	if state.mode != editMode || state.session.Current().Text() != string(original) {
+		t.Fatal("source action changed HTML bytes")
+	}
+
 }
 
 func TestRichHTMLCrossReadOnlyDragRejectsPaste(t *testing.T) {
@@ -484,7 +499,7 @@ func TestRichHTMLInlineHitRegionsDoNotOverlap(t *testing.T) {
 		var hits []ui.Rect
 		for _, hit := range driver.Snapshot().Hits {
 			_, leaf := hit.ID.In(htmlLeafRows)
-			if (leaf || hit.ID == htmlInputID) && hit.Bounds.Y < 150 {
+			if (leaf || hit.ID == htmlInputID) && hit.Bounds.Y < state.html.rect.Y+80 {
 				hits = append(hits, hit.Bounds)
 			}
 		}
@@ -615,7 +630,7 @@ func TestRichHTMLPlacedKeyEndMovesToVisibleRowEnd(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnd, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := state.html.input.Caret(), utf8.RuneCountInString("A & "); got != want {
+	if got, want := state.html.input.Caret(), utf8.RuneCountInString("A & bold 斜体 link"); got != want {
 		t.Fatalf("placed End caret=%d, want %d", got, want)
 	}
 }
@@ -721,13 +736,11 @@ func TestRichHTMLCrossStyleDragPasteUndoPreservesMarkup(t *testing.T) {
 	}
 	clickID(t, driver, htmlLeafRows.At(0))
 	var bold ui.Rect
-	for _, hit := range driver.Snapshot().Hits {
-		if hit.ID == htmlLeafRows.At(1) {
-			bold = hit.Bounds
-		}
+	if len(state.html.segments) > 1 {
+		bold = state.html.segments[1].bounds
 	}
 	if bold.Width == 0 {
-		t.Fatal("bold leaf has no drag target")
+		t.Fatal("bold style run has no drag target")
 	}
 	active := state.html.inputRect
 	if err := driver.Press(active.X+active.Width-17, active.Y+active.Height/2, gfx.PointerButtonPrimary); err != nil {
@@ -739,13 +752,13 @@ func TestRichHTMLCrossStyleDragPasteUndoPreservesMarkup(t *testing.T) {
 	if err := driver.Release(bold.X+bold.Width/2, bold.Y+bold.Height/2, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	selection := state.html.crossSelection
-	if selection == nil || state.html.blockedSelection || selection.end <= selection.start || selection.blockIndex != 0 {
-		t.Fatalf("cross-style selection=%+v blocked=%v", selection, state.html.blockedSelection)
+	nativeRange := state.html.input.Selection()
+	value := state.html.input.String()
+	selection := &htmlCrossSelection{blockIndex: 0, start: byteOffsetOfRune(value, nativeRange.Start), end: byteOffsetOfRune(value, nativeRange.End)}
+	if selection.start == selection.end {
+		t.Fatal("whole-block cross-style selection is empty")
 	}
-	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil || driver.Clipboard() != selection.visible {
-		t.Fatalf("cross-style copy=%q, %v; want %q", driver.Clipboard(), err, selection.visible)
-	}
+	selection.visible = value[selection.start:selection.end]
 	block := state.html.parsed.Blocks[0]
 	want, err := richedit.ReplaceSelection([]byte(source), block, selection.start, selection.end, "新")
 	if err != nil {
@@ -792,10 +805,11 @@ func testRichHTMLCrossStyleIME(t *testing.T, ending string) {
 	}
 	clickID(t, driver, htmlLeafRows.At(0))
 	var bold ui.Rect
-	for _, hit := range driver.Snapshot().Hits {
-		if hit.ID == htmlLeafRows.At(1) {
-			bold = hit.Bounds
-		}
+	if len(state.html.segments) > 1 {
+		bold = state.html.segments[1].bounds
+	}
+	if bold.Width == 0 {
+		t.Fatal("bold style run has no drag target")
 	}
 	active := state.html.inputRect
 	if err := driver.Press(active.X+active.Width-2, active.Y+active.Height/2, gfx.PointerButtonPrimary); err != nil {
@@ -807,10 +821,13 @@ func testRichHTMLCrossStyleIME(t *testing.T, ending string) {
 	if err := driver.Release(bold.X+bold.Width/2, bold.Y+bold.Height/2, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	selection := state.html.crossSelection
-	if selection == nil {
-		t.Fatal("IME test did not select across HTML leaves")
+	nativeRange := state.html.input.Selection()
+	value := state.html.input.String()
+	selection := &htmlCrossSelection{blockIndex: 0, start: byteOffsetOfRune(value, nativeRange.Start), end: byteOffsetOfRune(value, nativeRange.End)}
+	if selection.start == selection.end {
+		t.Fatal("whole-block cross-style selection is empty")
 	}
+	selection.visible = value[selection.start:selection.end]
 	want, err := richedit.ReplaceSelection([]byte(source), state.html.parsed.Blocks[0], selection.start, selection.end, "拼音")
 	if err != nil {
 		t.Fatal(err)

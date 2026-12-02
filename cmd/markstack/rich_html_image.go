@@ -67,6 +67,24 @@ func (state *model) onHTMLImagePointer(event gfx.PointerEvent) gfx.EventResult {
 				return gfx.EventResult{Handled: true}
 			}
 		}
+		if imageTarget && event.Button == gfx.PointerButtonPrimary && state.mode == renderedMode {
+			flat, _ := event.Target.In(htmlImages)
+			for _, block := range view.parsed.Blocks {
+				if flat < len(block.Leaves) {
+					leaf := block.Leaves[flat]
+					if leaf.ImageSource != "" {
+						state.selectHTMLCard(leaf.Start, leaf.End)
+						if event.ClickCount == 2 {
+							return state.openHTMLAtomicInterior()
+						}
+						return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
+					}
+					break
+				}
+				flat -= len(block.Leaves)
+			}
+		}
+
 	}
 	return gfx.EventResult{}
 }

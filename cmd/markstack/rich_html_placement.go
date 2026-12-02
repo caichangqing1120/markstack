@@ -48,11 +48,19 @@ func (view *richHTMLView) OffsetAt(point ui.Point) (int, bool) {
 		return 0, false
 	}
 	value := view.input.String()
-	for _, segment := range view.segments {
+	var nearest *htmlTextSegment
+	for i := range view.segments {
+		segment := &view.segments[i]
 		if point.Y >= segment.bounds.Y && point.Y < segment.bounds.Y+segment.bounds.Height {
-			end := min(segment.end, len(value))
-			return segment.start + htmlTextOffsetAt(view.wrapCanvas, value[segment.start:end], segment.style, point.X-segment.bounds.X), true
+			nearest = segment
+			if point.X < segment.bounds.X+segment.bounds.Width {
+				end := min(segment.end, len(value))
+				return segment.start + htmlTextOffsetAt(view.wrapCanvas, value[segment.start:end], segment.style, point.X-segment.bounds.X), true
+			}
 		}
+	}
+	if nearest != nil {
+		return nearest.end, true
 	}
 	if point.Y < view.segments[0].bounds.Y {
 		return 0, true
@@ -99,18 +107,25 @@ func (view *richHTMLView) moveKey(event gfx.KeyEvent) bool {
 			index = segmentIndex
 		}
 	}
+	first, last := index, index
+	for first > 0 && view.segments[first-1].bounds.Y == view.segments[index].bounds.Y {
+		first--
+	}
+	for last+1 < len(view.segments) && view.segments[last+1].bounds.Y == view.segments[index].bounds.Y {
+		last++
+	}
 	target := caret
 	switch event.Key {
 	case gfx.KeyHome:
-		target = view.segments[index].start
+		target = view.segments[first].start
 		view.goalActive = false
 	case gfx.KeyEnd:
-		target = view.segments[index].end
+		target = view.segments[last].end
 		view.goalActive = false
 	case gfx.KeyUp, gfx.KeyDown:
-		next := index - 1
+		next := first - 1
 		if event.Key == gfx.KeyDown {
-			next = index + 1
+			next = last + 1
 		}
 		if next < 0 || next >= len(view.segments) {
 			view.goalActive = false

@@ -99,7 +99,7 @@ func TestRichHTMLRefreshReloadsChangedLocalImage(t *testing.T) {
 	if state.imageInspector.open {
 		t.Fatal("release opened the refreshed bitmap without a new press")
 	}
-	if err := driver.Click(x, y); err != nil {
+	if err := driver.DoubleClick(x, y); err != nil {
 		t.Fatal(err)
 	}
 	if !state.imageInspector.open || !bytes.Equal(state.imageInspector.bitmap.Pix[:4], []byte{0, 255, 0, 255}) {
@@ -179,11 +179,17 @@ func TestRichHTMLDrawsOnlyConfinedLocalImage(t *testing.T) {
 			if test.wantImages == 0 && !hasText(driver, "图") {
 				t.Fatal("blocked image has no visible fallback")
 			}
-			for _, hit := range driver.Snapshot().Hits {
-				if _, image := hit.ID.In(htmlImages); image && test.wantImages == 0 {
-					t.Fatalf("blocked image became actionable: %q", hit.Label)
+			if test.wantImages == 0 {
+				clickID(t, driver, htmlImages.At(0))
+				if !state.html.atomic || state.html.selection.Card < 0 {
+					t.Fatal("blocked image cannot be selected for deletion")
+				}
+				state.openHTMLAtomicInterior()
+				if state.imageInspector.open || len(canvas.Images()) != 0 {
+					t.Fatal("blocked asset was opened or loaded")
 				}
 			}
+
 		})
 	}
 }
@@ -238,11 +244,6 @@ func TestRichHTMLImageInspectorOpensExactLocalImage(t *testing.T) {
 			if current.Dirty() == read || current.Editor.CanUndo() == read {
 				t.Fatal("fixture has the wrong draft or history state")
 			}
-			input := state.html.input
-			var selection app.TextState
-			if !read {
-				selection = app.TextStateOf(input)
-			}
 			first := canvas.Images()[0].Bounds
 			dragX, dragY := first.X+4, first.Y+first.Height/2
 			if err := driver.Press(dragX, dragY, gfx.PointerButtonPrimary); err != nil {
@@ -269,7 +270,7 @@ func TestRichHTMLImageInspectorOpensExactLocalImage(t *testing.T) {
 					t.Fatalf("drawn image count=%d", len(images))
 				}
 				image := images[index]
-				if err := driver.Click(image.Bounds.X+image.Bounds.Width/2, image.Bounds.Y+image.Bounds.Height/2); err != nil {
+				if err := driver.DoubleClick(image.Bounds.X+image.Bounds.Width/2, image.Bounds.Y+image.Bounds.Height/2); err != nil {
 					t.Fatal(err)
 				}
 				if !state.imageInspector.open || state.imageInspector.alt != name || state.imageInspector.bitmap.ID != image.Bitmap.ID {
@@ -300,14 +301,14 @@ func TestRichHTMLImageInspectorOpensExactLocalImage(t *testing.T) {
 			if state.mode != modeBefore || state.session.Current() != current || current.Text() != draft || current.Dirty() == read || current.Editor.CanUndo() == read || current.Editor.CanRedo() {
 				t.Fatal("viewing changed the document, mode or history")
 			}
-			if !read && (state.html.input != input || app.TextStateOf(input) != selection) {
+			if !read && (!state.html.atomic || state.html.selection.Card < 0) {
 				t.Fatal("viewing changed the editor or directed selection")
 			}
 			if !read {
 				if err := driver.Type("Z"); err != nil {
 					t.Fatalf("typing immediately after closing the viewer: %v", err)
 				}
-				if want := strings.Replace(draft, "<p>BXore</p>", "<p>BZre</p>", 1); want == draft || current.Text() != want {
+				if want := strings.Replace(draft, `<img src="second.png" alt="Second">`, "Z", 1); want == draft || current.Text() != want {
 					t.Fatalf("typing changed the wrong source interval: %q, want %q", current.Text(), want)
 				}
 				if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
@@ -375,7 +376,7 @@ func TestRichHTMLImageInspectorRejectsPressAcrossDocuments(t *testing.T) {
 	if state.imageInspector.open {
 		t.Fatalf("release opened the other document's image %q", state.imageInspector.alt)
 	}
-	if err := driver.Click(x, y); err != nil {
+	if err := driver.DoubleClick(x, y); err != nil {
 		t.Fatal(err)
 	}
 	if !state.imageInspector.open || state.imageInspector.bitmap.ID != next.Bitmap.ID {
@@ -469,7 +470,7 @@ func TestRichHTMLImageInspectorDoesNotInterruptPreedit(t *testing.T) {
 		}
 	}
 	image := canvas.Images()[0]
-	if err := driver.Click(image.Bounds.X+image.Bounds.Width/2, image.Bounds.Y+image.Bounds.Height/2); err != nil {
+	if err := driver.DoubleClick(image.Bounds.X+image.Bounds.Width/2, image.Bounds.Y+image.Bounds.Height/2); err != nil {
 		t.Fatal(err)
 	}
 	if state.imageInspector.open || driver.Snapshot().Focused != htmlInputID || state.html.input != input || app.TextStateOf(input) != before {
@@ -525,7 +526,7 @@ func TestRichHTMLLocalImageSurvivesDirectoryMoveAndSave(t *testing.T) {
 			t.Fatalf("local rich image=%+v", images)
 		}
 		image := canvas.Images()[0]
-		if err := driver.Click(image.Bounds.X+image.Bounds.Width/2, image.Bounds.Y+image.Bounds.Height/2); err != nil {
+		if err := driver.DoubleClick(image.Bounds.X+image.Bounds.Width/2, image.Bounds.Y+image.Bounds.Height/2); err != nil {
 			t.Fatal(err)
 		}
 		if !state.imageInspector.open || state.imageInspector.bitmap.ID != image.Bitmap.ID {

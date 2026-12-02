@@ -1,300 +1,125 @@
 package main
 
 import (
-	"unicode/utf8"
-
-	"github.com/vivaui/viva/app"
+	"crypto/sha256"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/text"
-
+	"markstack/internal/editing"
 	"markstack/internal/richedit"
+	htmlcommand "markstack/internal/richedit/command"
+	"unicode/utf8"
 )
 
-type htmlStructureEdit struct {
-	kind                    htmlStructureKind
-	before, after           string
-	beforeBlock, afterBlock int
-	beforeLeaf, afterLeaf   int
-	beforeCaret, afterCaret int
+func (state *model) htmlRange() (first, start, last, end int) {
+	v := &state.html
+	if s := v.crossSelection; s != nil {
+		return s.blockIndex, s.start, s.lastBlock, s.end
+	}
+	s := v.input.Selection()
+	value := v.input.CommittedString()
+	return v.blockIndex, byteOffsetOfRune(value, s.Start), v.blockIndex, byteOffsetOfRune(value, s.End)
 }
-
-type htmlStructureKind uint8
-
-const htmlListExit htmlStructureKind = 1
-
 func (state *model) insertHTMLParagraph() gfx.EventResult {
-	view := &state.html
-	current := state.session.Current()
-	if current == nil || !view.active || view.blockIndex >= len(view.parsed.Blocks) || view.input == nil {
+	v := &state.html
+	if v.atomic {
+		return state.insertHTMLAtomicParagraph()
+	}
+	d := state.session.Current()
+	if d == nil || !v.active || v.input == nil {
 		return gfx.EventResult{}
 	}
-	if _, composing := view.input.Composition(); composing {
-		return gfx.EventResult{}
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
+	if _, composing := v.input.Composition(); composing {
+		return result
 	}
-	selection := view.input.Selection()
-	block := view.parsed.Blocks[view.blockIndex]
-	if block.Kind == richedit.ListItem && block.Visible == "" && selection.Start == selection.End && view.input.Caret() == 0 && view.crossSelection == nil {
+	a, x, b, y := state.htmlRange()
+	block := v.parsed.Blocks[a]
+	if a == b && x == y && block.Kind == richedit.ListItem && block.Visible == "" {
 		return state.exitHTMLListItem()
 	}
-	canSplit := richedit.CanSplitParagraph(block)
-	if block.Kind == richedit.ListItem {
-		canSplit = richedit.CanSplitListItem(block)
+	if e := state.applyHTMLCommand(htmlcommand.Split([]byte(v.source), a, x, b, y, d.Newline())); e != nil {
+		state.message = "此 HTML 结构无法安全拆段；原文未改：" + e.Error()
 	}
-	if view.crossSelection != nil || selection.Start != selection.End || !canSplit {
-		state.message = "此 HTML 结构无法安全拆段；原文未改，请切源码模式处理"
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
-	}
-	before := current.Text()
-	caret := view.visibleBeforeLeaf(view.blockIndex, view.leafIndex) + byteOffsetOfRune(view.input.String(), view.input.Caret())
-	var next []byte
-	var err error
-	if block.Kind == richedit.ListItem {
-		next, err = richedit.SplitListItem([]byte(before), block, caret, current.Newline())
-	} else {
-		next, err = richedit.SplitParagraph([]byte(before), block, caret, current.Newline())
-	}
-	if err == nil {
-		err = applyHTMLSourceDifference(current, before, string(next))
-	}
-	if err != nil {
-		state.message = err.Error()
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
-	}
-	view.structureUndo = append(view.structureUndo, htmlStructureEdit{
-		before: before, after: current.Text(), beforeBlock: view.blockIndex, afterBlock: view.blockIndex + 1,
-		beforeLeaf: view.leafIndex, beforeCaret: view.input.Caret(), afterCaret: 0,
-	})
-	view.structureRedo = nil
-	view.leafRedo = nil
-	view.source = current.Text()
-	view.parsed = richedit.Parse([]byte(view.source))
-	view.leafSerial++
-	view.blockIndex++
-	view.leafIndex = 0
-	view.leaf = view.parsed.Blocks[view.blockIndex].Leaves[0]
-	view.input = text.NewEditor(view.leaf.Visible)
-	view.input.MoveTo(0, false)
-	view.workspaceMatch = nil
-	view.scrollPending = false
-	view.crossSelection = nil
-	view.blockedSelection = false
-	state.message = ""
-	state.invalidator.Invalidate()
-	return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
+	return result
 }
-
 func (state *model) exitHTMLListItem() gfx.EventResult {
-	view := &state.html
-	current := state.session.Current()
-	before := current.Text()
-	next, paragraphIndex, err := richedit.ExitEmptyListItem([]byte(before), view.parsed, view.blockIndex, current.Newline())
-	if err == nil {
-		err = applyHTMLSourceDifference(current, before, string(next))
+	v := &state.html
+	d := state.session.Current()
+	before := v.source
+	beforeSel, _ := v.sourceSelection()
+	next, index, e := richedit.ExitEmptyListItem([]byte(v.source), v.parsed, v.blockIndex, d.Newline())
+	if e == nil {
+		parsed := richedit.Parse(next)
+		at, err := richedit.SourceOffset(next, parsed.Blocks[index], 0)
+		e = err
+		if e == nil {
+			e = state.applyHTMLCommand(htmlcommand.Result{Patches: htmlcommand.Diff([]byte(v.source), next), Sel: htmlSourceCaret(at)})
+		}
 	}
-	if err != nil {
-		state.message = "空列表项无法安全退出；原文未改，请切源码模式处理"
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
+	if e == nil {
+		reverse := htmlcommand.Diff(next, []byte(before))
+		size := 0
+		for _, p := range reverse {
+			size += len(p.Text)
+		}
+		// A bounded one-use autoformat reversal, not an Undo stack or document snapshot.
+		if size <= 1024 {
+			v.listExit = &htmlListExitHint{digest: sha256.Sum256(next), patches: reverse, selection: beforeSel}
+		}
 	}
-	view.structureUndo = append(view.structureUndo, htmlStructureEdit{
-		kind:   htmlListExit,
-		before: before, after: current.Text(), beforeBlock: view.blockIndex, afterBlock: paragraphIndex,
-		beforeLeaf: view.leafIndex, afterLeaf: 0, beforeCaret: 0, afterCaret: 0,
-	})
-	view.structureRedo = nil
-	view.leafRedo = nil
-	view.source = current.Text()
-	view.parsed = richedit.Parse([]byte(view.source))
-	view.leafSerial++
-	view.blockIndex, view.leafIndex = paragraphIndex, 0
-	view.leaf = view.parsed.Blocks[paragraphIndex].Leaves[0]
-	view.input = text.NewEditor(view.leaf.Visible)
-	view.input.MoveTo(0, false)
-	view.workspaceMatch = nil
-	view.scrollPending = false
-	view.crossSelection = nil
-	view.blockedSelection = false
-	state.message = ""
-	state.invalidator.Invalidate()
+	if e != nil {
+		state.message = "空列表项无法安全退出；原文未改：" + e.Error()
+	}
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
 }
-
-func (state *model) reverseHTMLListExit() bool {
-	view := &state.html
-	if !view.active || view.input == nil || len(view.structureUndo) == 0 || view.input.Caret() != 0 || view.crossSelection != nil {
-		return false
-	}
-	selection := view.input.Selection()
-	if selection.Start != selection.End || view.input.String() != "" {
-		return false
-	}
-	if _, composing := view.input.Composition(); composing {
-		return false
-	}
-	edit := view.structureUndo[len(view.structureUndo)-1]
-	current := state.session.Current()
-	if edit.kind != htmlListExit || current == nil || current.Text() != edit.after || view.blockIndex != edit.afterBlock || view.leafIndex != edit.afterLeaf {
-		return false
-	}
-	if err := applyHTMLSourceDifference(current, edit.after, edit.before); err != nil {
-		state.message = err.Error()
-		return true
-	}
-	view.structureUndo = append(view.structureUndo, htmlStructureEdit{
-		before: edit.after, after: current.Text(), beforeBlock: edit.afterBlock, afterBlock: edit.beforeBlock,
-		beforeLeaf: edit.afterLeaf, afterLeaf: edit.beforeLeaf, beforeCaret: edit.afterCaret, afterCaret: edit.beforeCaret,
-	})
-	view.structureRedo = nil
-	view.leafRedo = nil
-	view.source = current.Text()
-	view.parsed = richedit.Parse([]byte(view.source))
-	view.leafSerial++
-	view.blockIndex, view.leafIndex = edit.beforeBlock, edit.beforeLeaf
-	view.leaf = view.parsed.Blocks[view.blockIndex].Leaves[view.leafIndex]
-	view.input = text.NewEditor(view.leaf.Visible)
-	view.input.MoveTo(edit.beforeCaret, false)
-	view.workspaceMatch = nil
-	view.scrollPending = false
-	view.crossSelection = nil
-	view.blockedSelection = false
-	state.message = ""
-	state.invalidator.Invalidate()
-	return true
-}
-
 func (state *model) mergeHTMLParagraph() bool {
-	view := &state.html
-	if !view.active || view.blockIndex <= 0 || view.input == nil || view.input.Caret() != 0 {
+	v := &state.html
+	if !v.active || v.input == nil || v.input.Caret() != 0 || v.input.Selection().Start != v.input.Selection().End || v.crossSelection != nil {
 		return false
 	}
-	selection := view.input.Selection()
-	if selection.Start != selection.End || view.crossSelection != nil {
+	if _, composing := v.input.Composition(); composing {
 		return false
 	}
-	if _, composing := view.input.Composition(); composing {
+	if v.blockIndex <= 0 {
 		return false
 	}
-	current := state.session.Current()
-	if current == nil || current.Text() != view.source {
-		state.message = "HTML 原文已变化；请重新定位"
-		return true
+	if e := state.applyHTMLCommand(htmlcommand.MergeBackward([]byte(v.source), v.blockIndex, state.session.Current().Newline())); e != nil {
+		state.message = "无法安全合并 HTML 段落；原文未改：" + e.Error()
 	}
-	previousIndex := view.blockIndex - 1
-	previous := view.parsed.Blocks[previousIndex]
-	before := current.Text()
-	next, err := richedit.ReplaceBlockSelection([]byte(before), view.parsed, previousIndex, len(previous.Visible), view.blockIndex, 0, "")
-	if err != nil {
-		if previous.Kind == richedit.ListItem && view.parsed.Blocks[view.blockIndex].Kind == richedit.ListItem {
-			next, err = richedit.MergeListItems([]byte(before), view.parsed, previousIndex, view.blockIndex)
-		} else {
-			next, err = richedit.MergeParagraphs([]byte(before), view.parsed, previousIndex, view.blockIndex)
-		}
-	}
-	if err == nil {
-		err = applyHTMLSourceDifference(current, before, string(next))
-	}
-	if err != nil {
-		state.message = "无法安全合并 HTML 段落；原文未改，请切源码模式处理"
-		return true
-	}
-	view.source = current.Text()
-	view.parsed = richedit.Parse([]byte(view.source))
-	view.leafSerial++
-	leafIndex, caret := htmlLeafAtVisible(view.parsed.Blocks[previousIndex], len(previous.Visible))
-	view.structureUndo = append(view.structureUndo, htmlStructureEdit{
-		before: before, after: current.Text(), beforeBlock: view.blockIndex, afterBlock: previousIndex,
-		beforeLeaf: view.leafIndex, afterLeaf: leafIndex, beforeCaret: 0, afterCaret: caret,
-	})
-	view.structureRedo = nil
-	view.leafRedo = nil
-	view.blockIndex, view.leafIndex = previousIndex, leafIndex
-	view.leaf = view.parsed.Blocks[previousIndex].Leaves[leafIndex]
-	view.input = text.NewEditor(view.leaf.Visible)
-	view.input.MoveTo(caret, false)
-	view.workspaceMatch = nil
-	view.scrollPending = false
-	view.blockedSelection = false
-	state.message = ""
-	state.invalidator.Invalidate()
 	return true
 }
-
 func htmlLeafAtVisible(block richedit.Block, offset int) (int, int) {
-	visible := 0
-	for index, leaf := range block.Leaves {
-		end := visible + len(leaf.Visible)
-		if offset < end || index == len(block.Leaves)-1 {
-			local := max(0, min(offset-visible, len(leaf.Visible)))
-			return index, utf8.RuneCountInString(leaf.Visible[:local])
+	at := 0
+	for i, l := range block.Leaves {
+		end := at + len(l.Visible)
+		if offset < end || i == len(block.Leaves)-1 {
+			local := max(0, min(offset-at, len(l.Visible)))
+			return i, utf8.RuneCountInString(l.Visible[:local])
 		}
-		visible = end
+		at = end
 	}
 	return 0, 0
 }
 
-func (state *model) stepHTMLStructure(undo bool) (app.TextState, bool) {
-	view := &state.html
-	stack := view.structureUndo
-	if !undo {
-		stack = view.structureRedo
+type htmlListExitHint struct {
+	digest    [32]byte
+	patches   []htmlcommand.Patch
+	selection editing.Selection
+}
+
+func (state *model) reverseHTMLListExit() bool {
+	v := &state.html
+	h := v.listExit
+	if h == nil || v.input == nil || v.input.String() != "" || v.input.Caret() != 0 || v.crossSelection != nil {
+		return false
 	}
-	if len(stack) == 0 {
-		return app.TextState{}, false
+	if _, composing := v.input.Composition(); composing {
+		return false
 	}
-	edit := stack[len(stack)-1]
-	current := state.session.Current()
-	if current == nil || undo && current.Text() != edit.after || !undo && current.Text() != edit.before {
-		return app.TextState{}, false
+	if sha256.Sum256([]byte(v.source)) != h.digest {
+		return false
 	}
-	want := edit.before
-	blockIndex, leafIndex, caret := edit.beforeBlock, edit.beforeLeaf, edit.beforeCaret
-	if !undo {
-		want, blockIndex, leafIndex, caret = edit.after, edit.afterBlock, edit.afterLeaf, edit.afterCaret
+	if e := state.applyHTMLCommand(htmlcommand.Result{Patches: h.patches, Sel: h.selection}); e != nil {
+		state.message = e.Error()
 	}
-	parsed := richedit.Parse([]byte(want))
-	if blockIndex < 0 || blockIndex >= len(parsed.Blocks) || leafIndex < 0 || leafIndex >= len(parsed.Blocks[blockIndex].Leaves) || !parsed.Blocks[blockIndex].Leaves[leafIndex].Editable {
-		state.message = "无法安全定位 HTML 结构历史；原文未改，请切源码模式处理"
-		return app.TextStateOf(view.input), true
-	}
-	changed := false
-	if undo {
-		changed = current.Editor.Undo()
-	} else {
-		changed = current.Editor.Redo()
-	}
-	if !changed || current.Text() != want {
-		if changed {
-			if undo {
-				current.Editor.Redo()
-			} else {
-				current.Editor.Undo()
-			}
-		}
-		state.message = "无法同步 HTML 结构历史；原文未改"
-		return app.TextStateOf(view.input), true
-	}
-	view.source = current.Text()
-	view.parsed = parsed
-	if undo {
-		if view.leafSerial > 0 {
-			view.leafSerial--
-		}
-		view.anchorHTMLLeafSerial(current)
-	} else {
-		view.leafSerial++
-		view.anchorHTMLLeafRedoSerial(current)
-	}
-	view.blockIndex, view.leafIndex = blockIndex, leafIndex
-	view.leaf = view.parsed.Blocks[blockIndex].Leaves[leafIndex]
-	view.input = text.NewEditor(view.leaf.Visible)
-	view.input.MoveTo(min(caret, utf8.RuneCountInString(view.leaf.Visible)), false)
-	view.workspaceMatch = nil
-	view.crossSelection = nil
-	if undo {
-		view.structureUndo = view.structureUndo[:len(view.structureUndo)-1]
-		view.structureRedo = append(view.structureRedo, edit)
-	} else {
-		view.structureRedo = view.structureRedo[:len(view.structureRedo)-1]
-		view.structureUndo = append(view.structureUndo, edit)
-	}
-	return app.TextStateOf(view.input), true
+	return true
 }

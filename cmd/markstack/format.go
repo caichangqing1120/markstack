@@ -14,6 +14,7 @@ import (
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	htmlcommand "markstack/internal/richedit/command"
 	"markstack/internal/session"
 )
 
@@ -252,6 +253,9 @@ func (state *model) paintLinkInput(canvas *gfx.Canvas, theme ui.Theme, palette c
 }
 
 func (state *model) linkReturnFocus() gfx.ID {
+	if state.sourceLink.html {
+		return htmlInputID
+	}
 	if state.sourceLink.context != nil {
 		return state.formatFocus()
 	}
@@ -278,6 +282,19 @@ func (state *model) applyLinkBlock() {
 		return
 	}
 	if link := state.sourceLink; link.document != nil {
+		if link.html {
+			if link.document != current || link.source != current.Text() {
+				state.message = "HTML 原文已变化；请重新选择链接"
+				return
+			}
+			if e := state.applyHTMLCommand(htmlcommand.SetHTMLLink([]byte(link.source), link.htmlBlock, link.selection.Start, link.selection.End, destination, current.Newline())); e != nil {
+				state.message = e.Error()
+				return
+			}
+			state.dismissLinkEditor()
+			return
+		}
+
 		if link.safeContext != nil {
 			state.applySafeRenderedContextLink(link, destination)
 			return

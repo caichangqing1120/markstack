@@ -54,7 +54,7 @@ func (state *model) toggleZen() {
 }
 
 func (state *model) formatBarVisible() bool {
-	return state.canFormatMarkdown() && !state.preferences.HideFormatBar
+	return (state.canFormatMarkdown() || state.htmlFormatBarVisible()) && !state.preferences.HideFormatBar
 }
 
 type formatTool struct {
@@ -176,6 +176,9 @@ func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, b
 			left += separator
 		}
 		for _, tool := range tools {
+			if state.htmlFormatBarVisible() && !htmlFormatSupported(tool.command) {
+				continue
+			}
 			width := unit
 			switch tool.id {
 			case formatHeadingTriggerID:

@@ -279,7 +279,7 @@ func TestRenderedFencedCodeClosingLineRefusesUnsafeEdit(t *testing.T) {
 	if err := driver.Type("\n```\nnext"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || !state.codeBlock.active || state.codeBlock.input.String() != "body" || state.session.Current().Text() != "```go\nbody\n```\n" {
+	if state.mode != renderedMode || !state.codeBlock.active || state.codeBlock.input.String() != "body\n```\nnext" || state.session.Current().Text() != "```go\nbody\n```\n" {
 		t.Fatalf("unsafe closing fence changed source or mode: %q mode=%v", state.session.Current().Text(), state.mode)
 	}
 }

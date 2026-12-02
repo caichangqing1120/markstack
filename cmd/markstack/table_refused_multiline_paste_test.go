@@ -7,7 +7,7 @@ import (
 	"github.com/vivaui/viva/text"
 )
 
-func TestRenderedTableMultilinePasteRefusesWithoutLosingSelection(t *testing.T) {
+func TestRenderedTableMultilinePasteUsesLiteralBreaks(t *testing.T) {
 	for _, clipboard := range []string{"One\nTwo", "One\r\nTwo"} {
 		t.Run(strings.ReplaceAll(clipboard, "\r", "CR"), func(t *testing.T) {
 			state, driver := testDriver(t)
@@ -26,8 +26,8 @@ func TestRenderedTableMultilinePasteRefusesWithoutLosingSelection(t *testing.T) 
 			if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
 				t.Fatal(err)
 			}
-			if got := state.session.Current().Text(); got != source || state.mode != renderedMode ||
-				state.table.input.String() != "beta" || state.table.input.Selection() != selection || !strings.Contains(state.message, "源码") {
+			if got := state.session.Current().Text(); got != strings.Replace(source, "beta", "One<br>Two", 1) || state.mode != renderedMode ||
+				state.table.input.String() != "One\nTwo" || state.table.input.Selection() != (text.Range{Start: 7, End: 7}) || state.message != "" {
 				t.Fatalf("multiline cell paste changed source/selection/mode: %q, value=%q selection=%+v mode=%v message=%q",
 					got, state.table.input.String(), state.table.input.Selection(), state.mode, state.message)
 			}

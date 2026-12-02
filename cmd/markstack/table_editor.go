@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editing"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
@@ -52,14 +53,16 @@ type tableEditor struct {
 	columns       []float32
 	layoutWidth   float32
 
-	textCanvas    *gfx.Canvas
-	textBounds    ui.Rect
-	textStyle     gfx.TextStyle
-	textAlignment gfx.Alignment
-	textScroll    float32
-	caretBlink    components.CaretBlink
+	textCanvas     *gfx.Canvas
+	textBounds     ui.Rect
+	textStyle      gfx.TextStyle
+	textAlignment  gfx.Alignment
+	textScroll     float32
+	textLineHeight float32
+	caretBlink     components.CaretBlink
 
 	compositionBackward bool
+	pendingBefore       *text.Range
 	structured          bool
 	moreOpen            bool
 	moreScroll          components.MenuScroll
@@ -118,46 +121,71 @@ func (state *model) tableComposing() bool {
 	return composing
 }
 
+func (table *tableEditor) lineBand(index, count int) ui.Rect {
+	band := table.textBounds
+	lineHeight := table.textLineHeight
+	if lineHeight <= 0 {
+		lineHeight = table.textStyle.Size * 1.6
+	}
+	height := min(lineHeight, table.textStyle.Size*1.4)
+	band.Y += max(float32(0), (band.Height-float32(count)*lineHeight)/2) + float32(index)*lineHeight + (lineHeight-height)/2
+	band.Height = height
+	return band
+}
 func (table *tableEditor) OffsetAt(point ui.Point) (int, bool) {
 	if table.textCanvas == nil || table.input == nil {
 		return 0, false
 	}
-	value := table.input.String()
-	return table.textCanvas.TextOffsetAtStyle(value, table.textStyle, point.X-table.textOrigin(value)), true
+	lines := strings.Split(table.input.String(), "\n")
+	lineHeight := table.textLineHeight
+	if lineHeight <= 0 {
+		lineHeight = table.textStyle.Size * 1.6
+	}
+	first := table.lineBand(0, len(lines))
+	row := max(0, min(len(lines)-1, int((point.Y-first.Y)/lineHeight)))
+	start := 0
+	for _, line := range lines[:row] {
+		start += len(line) + 1
+	}
+	return start + table.textCanvas.TextOffsetAtStyle(lines[row], table.textStyle, point.X-table.textOrigin(lines[row])), true
 }
-
 func (table *tableEditor) CaretBounds() (ui.Rect, bool) {
 	if table.textCanvas == nil || table.input == nil {
 		return ui.Rect{}, false
 	}
 	value := table.input.String()
-	position := table.textOrigin(value) + table.textCaretOffset(value)
-	band := table.textBand()
+	at := byteOffsetOfRune(value, table.input.Caret())
+	row := strings.Count(value[:at], "\n")
+	start := strings.LastIndexByte(value[:at], '\n') + 1
+	lines := strings.Split(value, "\n")
+	band := table.lineBand(row, len(lines))
+	position := table.textOrigin(lines[row]) + table.textCanvas.TextCaretStyle(lines[row], table.textStyle, at-start)
 	band.X = max(band.X, min(band.X+band.Width-tableCellCaretWidth, position))
 	band.Width = tableCellCaretWidth
 	return band, true
 }
-
 func (table *tableEditor) textOrigin(value string) float32 {
 	return table.textCanvas.LabelOrigin(value, table.textBounds, table.textStyle, table.textAlignment) - table.textScroll
 }
-
 func (table *tableEditor) textCaretOffset(value string) float32 {
-	return table.textCanvas.TextCaretStyle(value, table.textStyle, byteOffsetOfRune(value, table.input.Caret()))
+	at := byteOffsetOfRune(value, table.input.Caret())
+	start := strings.LastIndexByte(value[:at], '\n') + 1
+	end := len(value)
+	if n := strings.IndexByte(value[at:], '\n'); n >= 0 {
+		end = at + n
+	}
+	return table.textCanvas.TextCaretStyle(value[start:end], table.textStyle, at-start)
 }
-
 func (table *tableEditor) textBand() ui.Rect {
-	band := table.textBounds
-	height := min(band.Height, table.textStyle.Size*1.4)
-	band.Y += (band.Height - height) / 2
-	band.Height = height
-	return band
+	return table.lineBand(0, 1)
 }
-
 func (table *tableEditor) paintText(canvas *gfx.Canvas, selectionColor gfx.Color) {
 	value := table.input.String()
+	lines := strings.Split(value, "\n")
 	style := table.textStyle
-	textWidth := canvas.TextWidthStyle(value, style)
+	at := byteOffsetOfRune(value, table.input.Caret())
+	row := strings.Count(value[:at], "\n")
+	textWidth := canvas.TextWidthStyle(lines[row], style)
 	if textWidth <= table.textBounds.Width {
 		table.textScroll = 0
 	} else {
@@ -165,25 +193,32 @@ func (table *tableEditor) paintText(canvas *gfx.Canvas, selectionColor gfx.Color
 		visibleWidth := table.textBounds.Width - tableCellCaretWidth
 		table.textScroll = max(0, caret-visibleWidth, min(table.textScroll, caret, textWidth-visibleWidth))
 	}
-	origin := table.textOrigin(value)
-	band := table.textBand()
 	selection := table.input.Selection()
+	from, to := byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
 	marked, composing := table.input.Composition()
+	ma, mz := byteOffsetOfRune(value, marked.Start), byteOffsetOfRune(value, marked.End)
 	canvas.Clip(table.textBounds)
 	defer canvas.Unclip()
 	selectionColor.Alpha = 0.25
-	for _, span := range canvas.TextSelectionStyle(nil, value, style, byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)) {
-		canvas.Fill(ui.Rect{X: origin + span.X, Y: band.Y, Width: span.Width, Height: band.Height}, selectionColor)
-	}
-	label := table.textBounds
-	label.X = origin
-	label.Width = max(label.Width, textWidth+tableCellCaretWidth)
-	canvas.LabelAligned(value, label, style, gfx.AlignLeft)
-	if composing {
-		for _, span := range canvas.TextSelectionStyle(nil, value, style, byteOffsetOfRune(value, marked.Start), byteOffsetOfRune(value, marked.End)) {
-			canvas.Fill(ui.Rect{X: origin + span.X, Y: band.Y + band.Height - 1, Width: span.Width, Height: 1}, style.Color)
+	start := 0
+	for index, line := range lines {
+		band := table.lineBand(index, len(lines))
+		origin := table.textOrigin(line)
+		for _, span := range canvas.TextSelectionStyle(nil, line, style, max(0, min(len(line), from-start)), max(0, min(len(line), to-start))) {
+			canvas.Fill(ui.Rect{X: origin + span.X, Y: band.Y, Width: span.Width, Height: band.Height}, selectionColor)
 		}
-	} else if selection.Start == selection.End && table.caretBlink.Lit(canvas, table.input.Caret()) {
+		label := band
+		label.X = origin
+		label.Width = max(label.Width, canvas.TextWidthStyle(line, style)+tableCellCaretWidth)
+		canvas.LabelAligned(line, label, style, gfx.AlignLeft)
+		if composing {
+			for _, span := range canvas.TextSelectionStyle(nil, line, style, max(0, min(len(line), ma-start)), max(0, min(len(line), mz-start))) {
+				canvas.Fill(ui.Rect{X: origin + span.X, Y: band.Y + band.Height - 1, Width: span.Width, Height: 1}, style.Color)
+			}
+		}
+		start += len(line) + 1
+	}
+	if !composing && selection.Start == selection.End && table.caretBlink.Lit(canvas, table.input.Caret()) {
 		if caret, ok := table.CaretBounds(); ok {
 			canvas.Fill(caret, style.Color)
 		}
@@ -231,7 +266,7 @@ func (state *model) activateTableCell(hitIndex int) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 	}
 	if !state.flushCardDraft() {
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	cellBase, renderedIndex, cellIndex := 0, -1, -1
 	for index := range state.parsed.Blocks {
@@ -264,7 +299,7 @@ func (state *model) activateTableCell(hitIndex int) gfx.EventResult {
 	for _, span := range state.parsed.CellSpans(state.parsed.Cells(rendered)[cellIndex]) {
 		visible += span.Text
 	}
-	if !cell.Editable || cell.Row != cellIndex/rendered.Columns || cell.Column != cellIndex%rendered.Columns || cell.Visible != visible {
+	if !cell.Editable || cell.Row != cellIndex/rendered.Columns || cell.Column != cellIndex%rendered.Columns || cell.Visible != visible && current.Text()[cell.Start:cell.End] == cell.Visible {
 		return state.tableCellEditUnavailable()
 	}
 	state.deactivateRenderedView(current)
@@ -288,6 +323,9 @@ func (state *model) activateTableCell(hitIndex int) gfx.EventResult {
 }
 
 func (state *model) applyTableAction(action markdownedit.TableAction, firstColumn bool) gfx.EventResult {
+	if !state.flushCardDraft() {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
 	if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
 		result.Focus = focus
@@ -316,11 +354,10 @@ func (state *model) applyTableAction(action markdownedit.TableAction, firstColum
 	source := table.source
 	next := source[:patch.Start] + patch.Text + source[patch.End:]
 	before := directedCodeSelection(table.input)
-	base := utf8.RuneCountInString(source[:table.cell.Start])
-	before.Start, before.End = before.Start+base, before.End+base
+	before = sourceRuneRange(source, tableSourceSelection(source, table.cell, before))
 	position := patch.Start
 	if patch.Text != "" {
-		position = patch.Cell.Start + byteOffsetOfRune(patch.Cell.Visible, min(table.input.Caret(), utf8.RuneCountInString(patch.Cell.Visible)))
+		position = markdownedit.CellSourceOffset(next, patch.Cell, byteOffsetOfRune(patch.Cell.Visible, min(table.input.Caret(), utf8.RuneCountInString(patch.Cell.Visible))))
 	}
 	caret := utf8.RuneCountInString(next[:position])
 	if err := applyMarkdownPatch(current, patch.SourcePatch, before, text.Range{Start: caret, End: caret}); err != nil {
@@ -632,26 +669,7 @@ func (state *model) tableCellEditUnavailable() gfx.EventResult {
 }
 
 func (state *model) rejectTableCellEdit() {
-	cell := &state.table
-	previous, replacement := []rune(cell.cell.Visible), []rune(cell.input.String())
-	start := 0
-	for start < len(previous) && start < len(replacement) && previous[start] == replacement[start] {
-		start++
-	}
-	oldEnd, newEnd := len(previous), len(replacement)
-	for oldEnd > start && newEnd > start && previous[oldEnd-1] == replacement[newEnd-1] {
-		oldEnd--
-		newEnd--
-	}
-	caret := cell.input.Caret()
-	if caret >= newEnd {
-		caret += oldEnd - newEnd
-	} else if caret > start {
-		caret = start
-	}
-	cell.input = text.NewEditor(cell.cell.Visible)
-	cell.input.MoveTo(caret, false)
-	state.message = "此表格单元格的修改无法在排版模式安全保留，请手动切换源码模式修改"
+	state.message = "此单元格输入无法校验；原文未改，字面输入已保留，按 Esc 放弃本次草稿"
 	state.focusRequest = tableInputID
 	state.invalidator.Invalidate()
 }
@@ -661,19 +679,14 @@ func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, er
 	if input == nil {
 		return app.TextState{}, nil
 	}
-	if event.Kind == app.TextPaste && strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") {
-		state.message = state.local("多行内容无法安全粘贴到表格单元格；原文未改，请手动切换源码模式", "Cannot safely paste multiple lines into a table cell; source unchanged. Edit in source mode.")
-		state.invalidator.Invalidate()
-		result := app.TextStateOf(input)
-		result.Redraw = true
-		return result, nil
+	if event.Kind == app.TextPaste || event.Kind == app.TextInsert {
+		event.Text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n").Replace(event.Text)
 	}
 	if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
-		state.message = state.local("表格单元格不能直接换行，请手动切换源码模式修改", "A table cell cannot contain a direct line break; edit in source mode.")
-		state.invalidator.Invalidate()
-		result := app.TextStateOf(input)
-		result.Redraw = true
-		return result, nil
+		if state.tableComposing() {
+			return app.TextStateOf(input), nil
+		}
+		event = app.TextEvent{Kind: app.TextInsert, Text: "\n"}
 	}
 	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
 		if state.tableComposing() {
@@ -681,6 +694,13 @@ func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, er
 		}
 		state.historyReveal = true
 		return state.stepTableSourceHistory(event.Command), nil
+	}
+	if _, composing := input.Composition(); !composing && input.CommittedString() == state.table.cell.Visible {
+		before := directedCodeSelection(input)
+		if event.HasReplacement && event.Replacement != (app.TextRange{Start: input.Selection().Start, End: input.Selection().End}) {
+			before = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
+		}
+		state.table.pendingBefore = &before
 	}
 	marked, composing := input.Composition()
 	if event.Kind == app.TextSetMarked && (!composing || event.HasReplacement && event.Replacement != (app.TextRange{Start: marked.Start, End: marked.End})) {
@@ -701,6 +721,9 @@ func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, er
 }
 
 func (state *model) stepTableSourceHistory(command app.TextCommand) app.TextState {
+	if !state.flushCardDraft() {
+		return renderedHistoryInputState(state.table.input)
+	}
 	table := &state.table
 	input := table.input
 	current := state.session.Current()
@@ -741,7 +764,7 @@ func (state *model) stepTableSourceHistory(command app.TextCommand) app.TextStat
 			next, err := markdownedit.ReplaceCell([]byte(before), table.block, table.row, table.column, cell.Visible)
 			if err == nil && (string(next) == current.Text() || tableCellSourceChange(before, current.Text(), table.cell, cell)) {
 				state.moveInactiveRenderedHistory(current, before, delta, false)
-				start := utf8.RuneCountInString(current.Text()[:cell.Start])
+				source := current.Text()
 				selection := current.Editor.Selection()
 				if current.Editor.Caret() == selection.Start {
 					selection.Start, selection.End = selection.End, selection.Start
@@ -749,8 +772,8 @@ func (state *model) stepTableSourceHistory(command app.TextCommand) app.TextStat
 				limit := utf8.RuneCountInString(cell.Visible)
 				table.input = text.NewEditor(cell.Visible)
 				table.input.SetSelection(text.Range{
-					Start: max(0, min(selection.Start-start, limit)),
-					End:   max(0, min(selection.End-start, limit)),
+					Start: max(0, min(utf8.RuneCountInString(cell.Visible[:markdownedit.CellVisibleOffset(source, cell, byteOffsetOfRune(source, selection.Start))]), limit)),
+					End:   max(0, min(utf8.RuneCountInString(cell.Visible[:markdownedit.CellVisibleOffset(source, cell, byteOffsetOfRune(source, selection.End))]), limit)),
 				})
 				table.block, table.cell, table.source = block, cell, current.Text()
 				return app.TextStateOf(table.input)
@@ -846,57 +869,37 @@ func (state *model) syncTableCellChange(current *session.Document, composition *
 		state.rejectTableCellEdit()
 		return
 	}
-	caret := byteOffsetOfRune(replacement, cell.input.Caret())
-	start, end, inserted := renderedInputSourceEdit(cell.cell.Visible, replacement, caret)
-	if cell.source[:cell.cell.Start+start]+inserted+cell.source[cell.cell.Start+end:] != string(next) {
-		state.rejectTableCellEdit()
-		return
+	// Keep the native input direction and use the cell codec for source coordinates.
+	old := cell.cell.Visible
+	start, end, _ := renderedInputSourceEdit(old, replacement, byteOffsetOfRune(replacement, cell.input.Caret()))
+	beforeSelection := text.Range{Start: utf8.RuneCountInString(old[:start]), End: utf8.RuneCountInString(old[:end])}
+	if cell.pendingBefore != nil {
+		beforeSelection = *cell.pendingBefore
 	}
-	if composition == nil || !state.applyCommittedTableComposition(current, *composition, replacement, string(next)) {
-		current.Editor.BreakUndoGroup()
-		err = current.EditRange(cell.cell.Start+start, cell.cell.Start+end, inserted)
-		current.Editor.BreakUndoGroup()
-		if err != nil {
-			state.message = err.Error()
-			return
+	if composition != nil && cell.pendingBefore == nil {
+		beforeSelection.Start = composition.Start
+		beforeSelection.End = utf8.RuneCountInString(old) - (utf8.RuneCountInString(replacement) - composition.End)
+		if cell.compositionBackward {
+			beforeSelection.Start, beforeSelection.End = beforeSelection.End, beforeSelection.Start
 		}
 	}
-	if current.Text() != string(next) {
-		state.table = tableEditor{}
-		state.message = "此表格单元格修改未能安全匹配源文，请手动切换源码模式检查"
-		state.focusRequest = renderedModeID
+	beforeSel := tableSourceSelection(cell.source, cell.cell, beforeSelection)
+	afterSel := tableSourceSelection(string(next), updatedCell, directedCodeSelection(cell.input))
+	if replacement == "" {
+		afterSel = editing.TextSelection(cell.cell.Start, cell.cell.Start)
+	}
+	patch := session.Patch{Start: cell.cell.Start, End: cell.cell.End, Text: string(next[cell.cell.Start : len(next)-(len(cell.source)-cell.cell.End)])}
+	current.RememberViewSelection(beforeSel)
+	if err = current.ApplyPatches([]session.Patch{patch}, sourceRuneRange(cell.source, beforeSel), sourceRuneRange(string(next), afterSel)); err != nil {
+		state.message = err.Error()
 		return
 	}
+	current.RememberViewSelection(afterSel)
+	cell.pendingBefore = nil
+
 	cell.block, cell.cell, cell.source = updatedBlock, updatedCell, current.Text()
 	cell.sourceIndex = updatedIndex
 	state.message = ""
-}
-
-func (state *model) applyCommittedTableComposition(current *session.Document, marked text.Range, replacement, expected string) bool {
-	cell := &state.table
-	selection := cell.input.Selection()
-	if current.Composing() || marked.Start < 0 || marked.End < marked.Start || marked.End > utf8.RuneCountInString(replacement) || selection.Start < marked.Start || selection.End > marked.End {
-		return false
-	}
-	from, to := byteOffsetOfRune(replacement, marked.Start), byteOffsetOfRune(replacement, marked.End)
-	prefix, suffix := replacement[:from], replacement[to:]
-	if len(prefix)+len(suffix) > len(cell.cell.Visible) || !strings.HasPrefix(cell.cell.Visible, prefix) || !strings.HasSuffix(cell.cell.Visible, suffix) {
-		return false
-	}
-	value := current.Text()
-	start, end := cell.cell.Start+len(prefix), cell.cell.End-len(suffix)
-	if value[:start]+replacement[from:to]+value[end:] != expected {
-		return false
-	}
-	current.Editor.BreakUndoGroup()
-	target := text.Range{Start: utf8.RuneCountInString(value[:start]), End: utf8.RuneCountInString(value[:end])}
-	if cell.compositionBackward {
-		target.Start, target.End = target.End, target.Start
-	}
-	current.Editor.SetSelection(target)
-	current.Editor.SetMarkedText(replacement[from:to], text.Range{Start: selection.Start - marked.Start, End: selection.End - marked.Start})
-	current.Editor.Unmark()
-	return true
 }
 
 func (state *model) paintTableCellHits(canvas *gfx.Canvas, palette colors, blockIndex, cellBase int, x, y float32, layout *previewBlock) {
@@ -915,6 +918,7 @@ func (state *model) paintTableCellHits(canvas *gfx.Canvas, palette colors, block
 				}
 				active.textCanvas = canvas
 				active.textBounds = ui.Rect{X: bounds.X + 13, Y: bounds.Y + 6, Width: max(10, bounds.Width-26), Height: max(20, bounds.Height-12)}
+				active.textLineHeight = layout.lineHeight
 				active.textAlignment = gfx.AlignLeft
 				switch table.cells[cellIndex].align {
 				case markdown.AlignCenter:

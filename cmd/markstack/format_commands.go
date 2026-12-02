@@ -184,7 +184,7 @@ func (state *model) formatContext() formatContext {
 			case state.table.active:
 				context.block, context.blockFound = state.table.block, true
 				context.view.cell = state.table.row*state.parsed.Blocks[index].Columns + state.table.column
-				context.caret = state.table.cell.Start + byteOffsetOfRune(visible, input.Caret())
+				context.caret = markdownedit.CellSourceOffset(source, state.table.cell, byteOffsetOfRune(visible, input.Caret()))
 			case rich.virtual:
 				context.caret = rich.virtualStart + byteOffsetOfRune(visible, input.Caret())
 			case rich.active:

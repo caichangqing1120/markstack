@@ -77,11 +77,14 @@ func TestUnsafeFenceTextIsRefusedWithoutSwitchingOrWriting(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := state.session.Current()
-	if current.Text() != source || current.Dirty() || state.mode != renderedMode || !state.codeBlock.active || state.codeBlock.input.String() != "body" {
+	if current.Text() != source || current.Dirty() || state.mode != renderedMode || !state.codeBlock.active || state.codeBlock.input.String() != "body\n```\nnext" {
 		t.Fatalf("unsafe code edit changed document or editor: source=%q mode=%v active=%v dirty=%v", current.Text(), state.mode, state.codeBlock.active, current.Dirty())
 	}
-	if !strings.Contains(state.message, "源码模式") || driver.Snapshot().Focused != codeInputID {
+	if strings.Contains(state.message, "源码模式") || !state.hasCardDraft() || driver.Snapshot().Focused != codeInputID {
 		t.Fatalf("unsafe code edit lost rendered focus or guidance: message=%q focus=%v", state.message, driver.Snapshot().Focused)
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
 	}
 	if err := driver.Type("X"); err != nil {
 		t.Fatal(err)

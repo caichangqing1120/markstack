@@ -2165,8 +2165,15 @@ func TestRenderedCopyAcrossFormattedParagraphAndTable(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'x'); err != nil {
 		t.Fatal(err)
 	}
-	if state.session.Current().Text() != source || state.mode != renderedMode {
-		t.Fatal("cut rewrote formatted or table source")
+	after := state.session.Current().Text()
+	if strings.TrimRight(after, "\r\n") != "# Title" || state.mode != renderedMode {
+		t.Fatalf("whole table cut: %q", after)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != source {
+		t.Fatal("cross-table cut Undo lost source bytes")
+	}
+	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'z'); err != nil || state.session.Current().Text() != after {
+		t.Fatal("cross-table cut Redo lost source bytes")
 	}
 }
 

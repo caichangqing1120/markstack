@@ -12,6 +12,12 @@ const metadataCardInfo = "markstack:frontmatter"
 func (state *model) hasCardDraft() bool {
 	rich := &state.rich
 	current := state.session.Current()
+	if code := &state.codeBlock; current != nil && code.active && code.input != nil && code.documentID == current.ID && code.source == current.Text() && code.input.CommittedString() != code.block.Code.Visible {
+		return true
+	}
+	if cell := &state.table; current != nil && cell.active && cell.input != nil && cell.documentID == current.ID && cell.source == current.Text() && cell.input.CommittedString() != cell.cell.Visible {
+		return true
+	}
 	return current != nil && rich.active && rich.input != nil && rich.documentID == current.ID && rich.block.IsCard() && rich.input.CommittedString() != rich.block.Visible
 }
 
@@ -20,15 +26,43 @@ func (state *model) flushCardDraft() bool {
 		return true
 	}
 	state.syncRendered(state.session.Current())
+	state.syncCodeBlock(state.session.Current())
+	state.syncTableCell(state.session.Current())
 	if !state.hasCardDraft() {
 		return true
 	}
 	state.focusRequest = richInputID
+	if state.codeBlock.active {
+		state.focusRequest = codeInputID
+	}
+	if state.table.active {
+		state.focusRequest = tableInputID
+	}
 	state.invalidator.Invalidate()
 	return false
 }
 
 func (state *model) discardCardDraft() {
+	if code := &state.codeBlock; code.active && code.input != nil {
+		selection := code.pendingBefore
+		code.input = text.NewEditor(code.block.Code.Visible)
+		if selection != nil {
+			code.input.SetSelection(*selection)
+		}
+		code.pendingBefore = nil
+		state.message = ""
+		return
+	}
+	if cell := &state.table; cell.active && cell.input != nil {
+		selection := cell.pendingBefore
+		cell.input = text.NewEditor(cell.cell.Visible)
+		if selection != nil {
+			cell.input.SetSelection(*selection)
+		}
+		cell.pendingBefore = nil
+		state.message = ""
+		return
+	}
 	rich := &state.rich
 	caret := rich.input.Caret()
 	rich.input = text.NewEditor(rich.block.Visible)

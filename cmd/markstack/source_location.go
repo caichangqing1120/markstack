@@ -121,7 +121,7 @@ func (state *model) focusMarkdownSource(start, end int, activate bool) bool {
 				if start >= cell.Start && end <= cell.End && cell.Editable {
 					result := state.activateTableCell(cellBase + c)
 					if state.table.active {
-						state.table.input.SetSelection(text.Range{Start: utf8.RuneCountInString(source[cell.Start:start]), End: utf8.RuneCountInString(source[cell.Start:end])})
+						state.table.input.SetSelection(text.Range{Start: utf8.RuneCountInString(cell.Visible[:markdownedit.CellVisibleOffset(source, cell, start)]), End: utf8.RuneCountInString(cell.Visible[:markdownedit.CellVisibleOffset(source, cell, end)])})
 						state.focusRequest = result.Focus
 						return true
 					}

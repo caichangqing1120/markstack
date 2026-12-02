@@ -23,7 +23,7 @@ func (state *model) renderedAtomicRange(row int) (markdownedit.Span, bool) {
 		return markdownedit.Span{}, false
 	}
 	b := l.Blocks[i]
-	if b.Kind == markdownedit.Table || b.Editable && !b.IsCard() {
+	if b.Editable && !b.IsCard() && b.Kind != markdownedit.Table {
 		return markdownedit.Span{}, false
 	}
 	s := l.Spans[i]
@@ -38,6 +38,9 @@ func (state *model) selectRenderedCard(row int) (gfx.EventResult, bool) {
 	current := state.session.Current()
 	if !ok || !state.pendingCompositionFocus().IsZero() {
 		return gfx.EventResult{}, false
+	}
+	if !state.flushCardDraft() {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
 	}
 	history, position := state.renderedHistorySnapshot(current)
 	first, last := row, row
@@ -152,7 +155,10 @@ func (state *model) renderedDeletionSelection(selection renderedSelection) (edit
 			continue
 		}
 		if block.Kind == markdownedit.Table {
-			return s, false
+			if span.Start < a || span.End > b {
+				return s, false
+			}
+			atomic = true
 		}
 		if !block.Editable || block.IsCard() {
 			if span.Start < a || span.End > b {

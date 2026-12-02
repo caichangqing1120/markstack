@@ -142,7 +142,7 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 		return state.activateCodeBlock(index)
 	}
 	if !state.flushCardDraft() {
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	state.codeBlock = codeBlockEditor{}
 	state.table = tableEditor{}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"markstack/internal/markdownedit"
 	"sort"
 	"strings"
 	"unicode"
@@ -116,7 +117,7 @@ func (state *model) statusCaret(target gfx.ID) (line, column int) {
 			}
 		case tableInputID:
 			if state.table.source == source {
-				offset = state.table.cell.Start + visibleOffset
+				offset = markdownedit.CellSourceOffset(source, state.table.cell, visibleOffset)
 			}
 		}
 	}

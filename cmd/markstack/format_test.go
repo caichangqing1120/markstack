@@ -638,7 +638,7 @@ func TestRenderedOrdinaryMarkdownSupportMatrix(t *testing.T) {
 		{name: "nested-list", source: "- parent\n  - nested child\n", row: 1, supported: true, want: "- parent\n  - nested child新\n"},
 		{name: "nested-quote-list-fallback", source: "> - nested quote item\n"},
 		{name: "marked-table-cell-fallback", source: "| **bold** | plain |\n| --- | --- |\n| a | b |\n", action: matrixCell, cell: 0},
-		{name: "escaped-pipe-table-fallback", source: "| a \\| b | c |\n| --- | --- |\n| 1 | 2 |\n", action: matrixCell, cell: 0},
+		{name: "escaped-pipe-table", source: "| a \\| b | c |\n| --- | --- |\n| 1 | 2 |\n", action: matrixCell, cell: 0, supported: true, want: "| a \\| b新 | c |\n| --- | --- |\n| 1 | 2 |\n"},
 	}
 	for level := 1; level <= 6; level++ {
 		marker := strings.Repeat("#", level)

@@ -382,15 +382,15 @@ func TestTableCellSourceRangesAndPatchesPreserveCRLF(t *testing.T) {
 	}
 }
 
-func TestTableCellRejectsStaleAndStructuralEdits(t *testing.T) {
+func TestTableCellRejectsStaleAndEncodesLiteralEdits(t *testing.T) {
 	source := []byte("| A | B |\n| --- | --- |\n| one | two |\n")
 	table := findBlock(t, Parse(source), Table)
 	if _, err := ReplaceCell(append([]byte(nil), source[:len(source)-1]...), table, 1, 0, "new"); !errors.Is(err, ErrStaleBlock) {
 		t.Fatalf("stale table cell=%v", err)
 	}
 	for _, value := range []string{"a|b", "line\nbreak", "**bold**", "escaped\\pipe"} {
-		if _, err := ReplaceCell(source, table, 1, 0, value); !errors.Is(err, ErrReadOnlyBlock) {
-			t.Errorf("structural value %q=%v", value, err)
+		if next, err := ReplaceCell(source, table, 1, 0, value); err != nil || findBlock(t, Parse(next), Table).Cells[2].Visible != value {
+			t.Fatalf("literal value %q: %q %v", value, next, err)
 		}
 	}
 	if string(source) != "| A | B |\n| --- | --- |\n| one | two |\n" {
@@ -404,7 +404,7 @@ func TestTableCellComplexAndPaddedCellsRemainReadOnly(t *testing.T) {
 	if len(table.Cells) != 9 {
 		t.Fatalf("table cells=%+v", table.Cells)
 	}
-	for _, index := range []int{3, 4, 5} {
+	for _, index := range []int{3, 5} {
 		if table.Cells[index].Editable {
 			t.Fatalf("complex or parser-padded cell %d editable: %+v", index, table.Cells[index])
 		}

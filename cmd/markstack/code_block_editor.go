@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -25,6 +26,7 @@ type codeBlockEditor struct {
 	source             string
 	block              markdownedit.Block
 	input              *text.Editor
+	pendingBefore      *text.Range
 	textInput          app.TextInput
 	view               components.CodeEditor
 	languageInput      *text.Editor
@@ -80,7 +82,7 @@ func (state *model) activateCodeBlock(index int) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Focus: focus}
 	}
 	if !state.flushCardDraft() {
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	blocks := markdownedit.Parse([]byte(current.Text()))
 	sourceIndex := specialSourceBlockIndex(current.Text(), &state.parsed, index, blocks)
@@ -105,15 +107,9 @@ func (state *model) activateCodeBlock(index int) gfx.EventResult {
 }
 
 func (state *model) refuseCodeBlockInput(beforeSelection *text.Range) {
-	code := &state.codeBlock
-	caret := min(code.input.Caret(), utf8.RuneCountInString(code.block.Code.Visible))
-	code.input = text.NewEditor(code.block.Code.Visible)
-	if beforeSelection != nil {
-		code.input.SetSelection(*beforeSelection)
-	} else {
-		code.input.MoveTo(caret, false)
-	}
-	state.message = "此代码块无法在排版模式安全编辑；请手动切换 Markdown 源码模式"
+	// Rejected candidate never enters the source history. Keep its literal text
+	// in the card until the user fixes or explicitly discards the draft.
+	state.message = "此输入会改变卡片边界；原文未改，输入已保留在卡片中，按 Esc 放弃本次草稿"
 	state.focusRequest = codeInputID
 	state.invalidator.Invalidate()
 }
@@ -148,6 +144,13 @@ func (state *model) onCodeBlockTextEvent(event app.TextEvent) (app.TextState, er
 			}
 		}
 	}
+	if _, composing := input.Composition(); !composing && input.CommittedString() == state.codeBlock.block.Code.Visible {
+		before := directedCodeSelection(input)
+		if event.HasReplacement && event.Replacement != (app.TextRange{Start: input.Selection().Start, End: input.Selection().End}) {
+			before = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
+		}
+		state.codeBlock.pendingBefore = &before
+	}
 	event.Apply(input)
 	return app.TextStateOf(input), nil
 }
@@ -168,6 +171,9 @@ func (state *model) selectFencedCode() gfx.EventResult {
 	}
 	if code.input.Selection() != (text.Range{End: code.input.RuneCount()}) {
 		code.input.SetSelection(text.Range{End: code.input.RuneCount()})
+		return result
+	}
+	if !state.flushCardDraft() {
 		return result
 	}
 	state.parseEditableMarkdown(current.Text())
@@ -195,6 +201,9 @@ func (state *model) selectFencedCode() gfx.EventResult {
 }
 
 func (state *model) openCodeLanguage(index int) gfx.EventResult {
+	if !state.flushCardDraft() {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
 	if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
 		return gfx.EventResult{Handled: true, Focus: focus}
 	}
@@ -230,6 +239,9 @@ func (state *model) finishCodeLanguage(apply bool) gfx.EventResult {
 }
 
 func (state *model) applyCodeLanguage(apply bool, language string) gfx.EventResult {
+	if !state.flushCardDraft() {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
 	code, current := &state.codeBlock, state.session.Current()
 	if code.languageInput == nil || current == nil || !code.active || code.documentID != current.ID || code.source != current.Text() {
 		return gfx.EventResult{}
@@ -654,6 +666,9 @@ func (state *model) insertCodeNewline() {
 }
 
 func (state *model) exitCodeBlockToParagraph() gfx.EventResult {
+	if !state.flushCardDraft() {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
 	if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
 		return gfx.EventResult{Handled: true, Focus: focus}
 	}
@@ -709,6 +724,9 @@ func (state *model) revertEmptyCodeBlock() gfx.EventResult {
 }
 
 func (state *model) deleteCodeBlock(requireEmpty bool) gfx.EventResult {
+	if !state.flushCardDraft() {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
 	code, current := &state.codeBlock, state.session.Current()
 	if current == nil || !code.active || code.input == nil || code.source != current.Text() || code.documentID != current.ID ||
 		(requireEmpty && code.input.String() != "") || !state.pendingFormatCompositionFocus().IsZero() {
@@ -840,6 +858,9 @@ func (state *model) indentSelectedCodeLines(backward bool) {
 }
 
 func (state *model) stepCodeBlockHistory(command app.TextCommand) app.TextState {
+	if !state.flushCardDraft() {
+		return renderedHistoryInputState(state.codeBlock.input)
+	}
 	code := &state.codeBlock
 	current := state.session.Current()
 	if current == nil || code.input == nil {
@@ -939,43 +960,32 @@ func (state *model) syncCodeBlockEdit(current *session.Document, beforeSelection
 		state.refuseCodeBlockInput(beforeSelection)
 		return
 	}
-	if beforeSelection == nil {
-		current.Editor.BreakUndoGroup()
-		err = current.EditRange(code.block.Code.Start+start, code.block.Code.Start+endBefore, inserted)
-		current.Editor.BreakUndoGroup()
-	} else {
-		before := codeSelectionInSource(code.source, body.Start, body.Visible, *beforeSelection)
-		after := codeSelectionInSource(string(next), body.Start, value, directedCodeSelection(code.input))
-		patch := markdownedit.SourcePatch{Start: body.Start + start, End: body.Start + endBefore, Text: inserted}
-		err = applyMarkdownPatch(current, patch, before, after)
-		if err != nil {
-			code.input = text.NewEditor(code.block.Code.Visible)
-			code.input.SetSelection(*beforeSelection)
-		}
+	// Validate the entire candidate before committing: failed validation cannot
+	// create an Undo entry or destroy a previously available Redo branch.
+	blocks := markdownedit.Parse(next)
+	if code.sourceIndex >= len(blocks) || !blocks[code.sourceIndex].Code.Editable || blocks[code.sourceIndex].Code.Visible != value {
+		state.refuseCodeBlockInput(beforeSelection)
+		return
 	}
+	before := text.Range{Start: utf8.RuneCountInString(code.block.Code.Visible[:min(start, len(code.block.Code.Visible))]), End: utf8.RuneCountInString(code.block.Code.Visible[:min(endBefore, len(code.block.Code.Visible))])}
+	if code.pendingBefore != nil {
+		before = *code.pendingBefore
+	}
+	if beforeSelection != nil {
+		before = *beforeSelection
+	}
+	beforeRange := codeSelectionInSource(code.source, body.Start, body.Visible, before)
+	afterRange := codeSelectionInSource(string(next), body.Start, value, directedCodeSelection(code.input))
+	beforeSel := editing.TextSelection(byteOffsetOfRune(code.source, beforeRange.Start), byteOffsetOfRune(code.source, beforeRange.End))
+	afterSel := editing.TextSelection(byteOffsetOfRune(string(next), afterRange.Start), byteOffsetOfRune(string(next), afterRange.End))
+	current.RememberViewSelection(beforeSel)
+	err = current.ApplyPatches([]session.Patch{{Start: body.Start + start, End: body.Start + endBefore, Text: inserted}}, beforeRange, afterRange)
 	if err != nil {
 		state.message = err.Error()
 		return
 	}
-	if current.Text() != string(next) {
-		if current.Editor.Undo() && current.Text() == code.source {
-			state.refuseCodeBlockInput(beforeSelection)
-		} else {
-			state.codeBlock = codeBlockEditor{}
-			state.message = "代码块编辑结果无法校验；请手动切换 Markdown 源码模式检查"
-		}
-		return
-	}
-	blocks := markdownedit.Parse(next)
-	if code.sourceIndex >= len(blocks) || !blocks[code.sourceIndex].Code.Editable || blocks[code.sourceIndex].Code.Visible != value {
-		if current.Editor.Undo() && current.Text() == code.source {
-			state.refuseCodeBlockInput(beforeSelection)
-		} else {
-			state.codeBlock = codeBlockEditor{}
-			state.message = "代码块编辑结果无法校验；请手动切换 Markdown 源码模式检查"
-		}
-		return
-	}
+	current.RememberViewSelection(afterSel)
+	code.pendingBefore = nil
 	code.block, code.source = blocks[code.sourceIndex], current.Text()
 	state.message = ""
 }

@@ -805,6 +805,10 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Target == codeInputID && state.codeBlock.active && state.codeBlock.input != nil && !state.codeBlockComposing() && !event.Release {
 		input := state.codeBlock.input
 		value := input.String()
+		if event.Key == gfx.KeyEscape && state.hasCardDraft() {
+			state.discardCardDraft()
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}
+		}
 		caret := byteOffsetOfRune(value, input.Caret())
 		if (event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete) && event.Modifiers == 0 && value == "" {
 			if result := state.revertEmptyCodeBlock(); result.Handled {
@@ -871,6 +875,10 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return state.activateRendered(index)
 	}
 	if event.Target == tableInputID && state.table.active {
+		if event.Key == gfx.KeyEscape && !state.tableComposing() && state.hasCardDraft() {
+			state.discardCardDraft()
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+		}
 		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.tableComposing() {
 			return state.navigateTableCell(event.Modifiers&gfx.ModifierShift != 0)
 		}
@@ -878,7 +886,8 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 			}
-			state.message = "表格单元格不能直接换行，请手动切换源码模式修改"
+			state.onTableCellTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextInsertNewline})
+			state.syncTableCell(state.session.Current())
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
 		}
 		if !state.tableComposing() {

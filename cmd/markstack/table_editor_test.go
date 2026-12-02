@@ -854,7 +854,7 @@ func TestRenderedTableCellExternalConflictAndPendingSaveKeepDraft(t *testing.T) 
 	}
 }
 
-func TestRenderedTableCellStructuralInputRefusesWithoutSwitching(t *testing.T) {
+func TestRenderedTableCellPipeIsLiteralWithoutSwitching(t *testing.T) {
 	state, driver := testDriver(t)
 	source := "| A |\n| --- |\n| old |\n"
 	state.session.Current().Replace(source)
@@ -863,10 +863,10 @@ func TestRenderedTableCellStructuralInputRefusesWithoutSwitching(t *testing.T) {
 	if err := driver.Type("|"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || state.session.Current().Text() != source || driver.Snapshot().Focused != tableInputID || !state.table.active || state.table.input.String() != "old" || !strings.Contains(state.message, "源码") {
+	if state.mode != renderedMode || state.session.Current().Text() != strings.Replace(source, "old", "old\\|", 1) || driver.Snapshot().Focused != tableInputID || !state.table.active || state.table.input.String() != "old|" || state.message != "" {
 		t.Fatalf("unsafe input changed source or mode: %q mode=%v focus=%v message=%q", state.session.Current().Text(), state.mode, driver.Snapshot().Focused, state.message)
 	}
-	if err := driver.Type("X"); err != nil || state.session.Current().Text() != "| A |\n| --- |\n| oldX |\n" {
+	if err := driver.Type("X"); err != nil || state.session.Current().Text() != "| A |\n| --- |\n| old\\|X |\n" {
 		t.Fatalf("continued rendered input=%q, %v", state.session.Current().Text(), err)
 	}
 }

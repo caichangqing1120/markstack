@@ -348,21 +348,23 @@ func tableCells(source []byte, table *extast.Table) []Cell {
 			}
 			cell.Start, cell.End = segment.Start, segment.Stop
 			raw := source[cell.Start:cell.End]
-			cell.Visible = string(raw)
-			if bytes.ContainsAny(raw, "\\|&\r\n") {
-				cells = append(cells, cell)
-				continue
-			}
-			position := cell.Start
+			cell.Visible = decodeCell(string(raw))
+			cell.Editable = true
 			for child := node.FirstChild(); child != nil; child = child.NextSibling() {
-				textNode, ok := child.(*ast.Text)
-				if !ok || textNode.IsRaw() || textNode.SoftLineBreak() || textNode.HardLineBreak() || textNode.Segment.Padding != 0 || textNode.Segment.Start != position {
-					position = -1
-					break
+				switch v := child.(type) {
+				case *ast.Text:
+					cell.Editable = cell.Editable && !v.SoftLineBreak() && !v.HardLineBreak() && v.Segment.Padding == 0
+				case *ast.RawHTML:
+					var tag strings.Builder
+					for i := 0; i < v.Segments.Len(); i++ {
+						seg := v.Segments.At(i)
+						tag.Write(seg.Value(source))
+					}
+					cell.Editable = cell.Editable && (tag.String() == "<br>" || tag.String() == "<br/>" || tag.String() == "<br />")
+				default:
+					cell.Editable = false
 				}
-				position = textNode.Segment.Stop
 			}
-			cell.Editable = position == cell.End
 			cells = append(cells, cell)
 		}
 		row++
@@ -871,7 +873,7 @@ func ReplaceCell(source []byte, table Block, row, column int, visible string) ([
 	if sha256.Sum256(source) != table.source {
 		return nil, ErrStaleBlock
 	}
-	if table.Kind != Table || row < 0 || column < 0 || !utf8.ValidString(visible) || strings.ContainsAny(visible, "|\\\r\n") {
+	if table.Kind != Table || row < 0 || column < 0 || !utf8.ValidString(visible) || strings.ContainsRune(visible, 0) {
 		return nil, ErrReadOnlyBlock
 	}
 	index := -1
@@ -885,12 +887,24 @@ func ReplaceCell(source []byte, table Block, row, column int, visible string) ([
 		return nil, ErrReadOnlyBlock
 	}
 	cell := table.Cells[index]
-	if !cell.Editable || cell.Start < 0 || cell.End < cell.Start || cell.End > len(source) || string(source[cell.Start:cell.End]) != cell.Visible {
+	if !cell.Editable || cell.Start < 0 || cell.End < cell.Start || cell.End > len(source) || decodeCell(string(source[cell.Start:cell.End])) != cell.Visible {
 		return nil, ErrReadOnlyBlock
 	}
-	next := make([]byte, 0, len(source)-cell.End+cell.Start+len(visible))
+	a, b, c := visibleDiff(cell.Visible, visible)
+	from, to := CellSourceOffset(string(source), cell, a), CellSourceOffset(string(source), cell, b)
+	encoded := string(source[cell.Start:from]) + CellText(visible[a:c]) + string(source[to:cell.End])
+	// An untouched internal space may become a structural edge after deletion.
+	left := len(encoded) - len(strings.TrimLeft(encoded, " \t"))
+	if left > 0 {
+		encoded = CellText(encoded[:left]) + encoded[left:]
+	}
+	right := len(strings.TrimRight(encoded, " \t"))
+	if right < len(encoded) {
+		encoded = encoded[:right] + CellText(encoded[right:])
+	}
+	next := make([]byte, 0, len(source)-cell.End+cell.Start+len(encoded))
 	next = append(next, source[:cell.Start]...)
-	next = append(next, visible...)
+	next = append(next, encoded...)
 	next = append(next, source[cell.End:]...)
 	rightPadding := 0
 	for cell.End+rightPadding < len(source) && (source[cell.End+rightPadding] == ' ' || source[cell.End+rightPadding] == '\t') {
@@ -908,7 +922,7 @@ func ReplaceCell(source []byte, table Block, row, column int, visible string) ([
 				break
 			}
 			if position == index {
-				validRange := updated.Start == cell.Start && updated.End == cell.Start+len(visible)
+				validRange := updated.Start == cell.Start && updated.End == cell.Start+len(encoded)
 				if visible == "" {
 					validRange = updated.Start == updated.End && updated.Start >= cell.Start && updated.Start <= cell.Start+rightPadding
 				}

@@ -1459,10 +1459,6 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 		if start == end {
 			return result
 		}
-		if action == renderedContextCut && !state.renderedContextCanCut(context) {
-			state.message = state.local("此选区无法安全剪切；请在源码模式修改", "Cannot safely cut this selection; edit it in source mode")
-			return result
-		}
 		result.ClipboardText = value[start:end]
 		if action == renderedContextCopy {
 			return result
@@ -1592,6 +1588,9 @@ func (state *model) performSpecialContextAction(context renderedContextMenu, act
 }
 
 func (state *model) selectAllRenderedFromContext() gfx.EventResult {
+	if !state.flushCardDraft() {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind {

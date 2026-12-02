@@ -146,7 +146,7 @@ func (state *model) restoreSpecialSourceHistory(current *session.Document, befor
 				if !cell.Editable || start < cell.Start || end > cell.End || !structure && (len(previous.Cells) != len(block.Cells) || !tableCellSourceChange(before, source, previous.Cells[cellIndex], cell)) {
 					continue
 				}
-				visible := text.Range{Start: utf8.RuneCountInString(source[cell.Start:start]), End: utf8.RuneCountInString(source[cell.Start:end])}
+				visible := text.Range{Start: utf8.RuneCountInString(cell.Visible[:markdownedit.CellVisibleOffset(source, cell, start)]), End: utf8.RuneCountInString(cell.Visible[:markdownedit.CellVisibleOffset(source, cell, end)])}
 				if current.Editor.Caret() == selection.Start {
 					visible.Start, visible.End = visible.End, visible.Start
 				}

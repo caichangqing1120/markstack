@@ -67,6 +67,9 @@ func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui
 }
 
 func (state *model) toggleTaskAt(index int) gfx.EventResult {
+	if !state.flushCardDraft() {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind || state.mode != renderedMode && state.mode != readMode {
 		return gfx.EventResult{}

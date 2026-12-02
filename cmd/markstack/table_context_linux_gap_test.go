@@ -70,7 +70,7 @@ func TestRenderedLinuxSpecialEditorContextRejectsComposition(t *testing.T) {
 	}
 }
 
-func TestRenderedLinuxTableContextRejectsUnsafePasteAndNoop(t *testing.T) {
+func TestRenderedLinuxTableContextLiteralPasteAndNoop(t *testing.T) {
 	state, driver := testDriver(t)
 	state.renderedContext.nativeTextMenu = false
 	const source = "| A | B |\n| --- | --- |\n| beta | value |\n"
@@ -84,9 +84,13 @@ func TestRenderedLinuxTableContextRejectsUnsafePasteAndNoop(t *testing.T) {
 	driver.SetClipboard("|")
 	openSpecialEditorContext(t, state, driver, point)
 	clickID(t, driver, renderedContextItems.At(renderedContextPaste))
-	if state.session.Current().Text() != source || driver.Clipboard() != "|" || state.mode != renderedMode || state.table.input.String() != "beta" || !strings.Contains(state.message, "源码") {
+	if state.session.Current().Text() != strings.Replace(source, "beta", "\\|", 1) || driver.Clipboard() != "|" || state.mode != renderedMode || state.table.input.String() != "|" || state.message != "" {
 		t.Fatalf("unsafe Paste changed cell, source, clipboard or mode: source=%q value=%q message=%q", state.session.Current().Text(), state.table.input.String(), state.message)
 	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+		t.Fatal(err)
+	}
+	state.table.input.SetSelection(text.Range{End: 4})
 	driver.SetClipboard("beta")
 	state.message = ""
 	openSpecialEditorContext(t, state, driver, point)

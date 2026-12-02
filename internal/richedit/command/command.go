@@ -63,7 +63,16 @@ func finish(src, next []byte, index, offset int, nl string) Result {
 	if index < 0 || index >= len(doc.Blocks) {
 		return fail(richedit.ErrReadOnlyLeaf)
 	}
-	at, err := richedit.SourceOffset(next, doc.Blocks[index], offset)
+	return finishBlock(src, next, doc.Blocks[index], offset, nl)
+}
+
+// Reuse a candidate parsed for validation; do not parse the same document
+// again solely to translate the final caret.
+func finishBlock(src, next []byte, block richedit.Block, offset int, nl string) Result {
+	if nl != "\n" && nl != "\r\n" {
+		return fail(richedit.ErrReadOnlyLeaf)
+	}
+	at, err := richedit.SourceOffset(next, block, offset)
 	if err != nil {
 		return fail(err)
 	}
@@ -97,7 +106,7 @@ func ReplaceBlockRange(src []byte, index, start, end int, value, nl string) Resu
 		return fail(richedit.ErrReadOnlyLeaf)
 	}
 	if b.Visible[start:end] == value {
-		return finish(src, src, index, start+len(value), nl)
+		return finishBlock(src, src, b, start+len(value), nl)
 	}
 	var patches []Patch
 	at := 0
@@ -138,12 +147,19 @@ func ReplaceBlockRange(src []byte, index, start, end int, value, nl string) Resu
 		patches = []Patch{{b.OpenEnd, b.OpenEnd, html.EscapeString(value)}}
 	}
 	next := Apply(src, patches)
-	next = cleanChangedBlock(src, next, index)
 	candidate, e := blockAt(next, index)
+	if e != nil {
+		return fail(e)
+	}
+	cleaned := cleanBlockBodies(src, next, b, candidate)
+	if !bytes.Equal(cleaned, next) {
+		next = cleaned
+		candidate, e = blockAt(next, index)
+	}
 	if e != nil || candidate.Visible != b.Visible[:start]+value+b.Visible[end:] {
 		return fail(richedit.ErrReadOnlyLeaf)
 	}
-	return finish(src, next, index, start+len(value), nl)
+	return finishBlock(src, next, candidate, start+len(value), nl)
 }
 
 // DeleteRange merges editable sibling blocks and preserves their balanced
@@ -325,6 +341,9 @@ func cleanChangedBlock(before, after []byte, index int) []byte {
 	if e != nil || oe != nil {
 		return after
 	}
+	return cleanBlockBodies(before, after, old, b)
+}
+func cleanBlockBodies(before, after []byte, old, b richedit.Block) []byte {
 	body := after[b.OpenEnd:b.CloseStart]
 	body = removeEmpty(body, before[old.OpenEnd:old.CloseStart])
 	if bytes.Equal(body, after[b.OpenEnd:b.CloseStart]) {

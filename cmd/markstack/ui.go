@@ -1000,7 +1000,9 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			_, lineHeight = markdownHeadingGeometry(block.Level, state.dark, readingSize)
 		}
 		minimum := lineHeight
-		if !state.activeMixedSpan() {
+		if state.rich.markers != nil {
+			minimum = state.rich.layoutMarkerView(canvas, width-textInset, size, lineHeight, weight)
+		} else if !state.activeMixedSpan() {
 			available := width - textInset
 			if state.rich.block.IsCard() {
 				available -= markdownCardInset
@@ -1060,7 +1062,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	if state.mode == renderedMode && state.codeBlock.active && state.codeBlock.documentID == current.ID {
 		state.preview.PaintExcept(canvas, paint, state.codeBlock.renderedIndex)
 	} else if state.mode == renderedMode && state.rich.active && !state.virtualParagraphNeedsPlaceholder() {
-		if state.activeMixedSpan() {
+		if state.rich.markers == nil && state.activeMixedSpan() {
 			selection := state.rich.input.Selection()
 			value := state.rich.input.String()
 			state.preview.PaintSelected(canvas, paint, state.rich.index, base.TextRange{

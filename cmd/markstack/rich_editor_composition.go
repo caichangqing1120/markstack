@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 
+	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 )
 
@@ -115,8 +116,21 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 
 func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, error) {
 	rich := &state.rich
-	if rich.reveal == nil && rich.input != nil && event.Kind == app.TextInsert && !event.HasReplacement && strings.HasPrefix(event.Text, " ") && rich.input.Selection() == (text.Range{}) {
-		state.refreshInlineReveal()
+	if rich.reveal == nil && rich.input != nil && event.Kind == app.TextInsert && strings.HasPrefix(event.Text, " ") && rich.input.Selection() == (text.Range{}) {
+		// Native replacement ranges refer to Visible, before the prefix is
+		// installed. Convert once through source; never insert at prefix byte 0.
+		var replacement editing.Selection
+		valid := true
+		if event.HasReplacement {
+			replacement, valid = inlineSourceSelection(rich.source, rich.block, text.Range{Start: event.Replacement.Start, End: event.Replacement.End})
+		}
+		if valid {
+			state.refreshInlineReveal()
+		}
+		if event.HasReplacement && rich.reveal != nil {
+			p := rich.reveal
+			event.Replacement = app.TextRange{Start: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Anchor)]), End: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Head)])}
+		}
 	}
 	if rich.reveal != nil {
 		result, _ := state.onInlineRevealText(event)

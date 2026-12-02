@@ -128,7 +128,7 @@ func TestMarkdownReferenceColumnClickPreservesSourceBytes(t *testing.T) {
 	if state.rich.rect.X != 270 || state.rich.rect.Width != 440 {
 		t.Errorf("native active column=%+v", state.rich.rect)
 	}
-	caret, ok := state.preview.blocks[0].view.CaretAt(len("before bo"))
+	caret, ok := state.rich.caretBoundsAt(len("before bo"), false)
 	if !ok {
 		t.Fatal("bold leaf caret missing")
 	}

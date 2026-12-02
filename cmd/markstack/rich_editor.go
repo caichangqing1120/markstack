@@ -19,6 +19,10 @@ import (
 )
 
 type renderedEditor struct {
+	markers               *renderedMarkerView
+	markerLocator         *markdownedit.Locator
+	markerSource          string
+	markerInlines         []markdownedit.InlineSpan
 	reveal                *inlineReveal
 	revealMuted           ui.Color
 	revealSource          string

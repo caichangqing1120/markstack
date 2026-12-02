@@ -80,7 +80,7 @@ func (p *inlineReveal) selection(input *text.Editor) editing.Selection {
 
 // buildInlineReveal is a view only projection. Source slices are never changed.
 // Opaque/multiline/normalization-sensitive surfaces keep their existing editor.
-func buildInlineReveal(source string, block markdownedit.Block, inlines []markdownedit.InlineSpan, caret int) *inlineReveal {
+func buildInlineReveal(source string, block markdownedit.Block, inlines []markdownedit.InlineSpan, caret int, collapsed ...bool) *inlineReveal {
 	if block.IsCard() || block.Kind != markdownedit.Paragraph && block.Kind != markdownedit.Heading && block.Kind != markdownedit.ListItem {
 		return nil
 	}
@@ -113,7 +113,7 @@ func buildInlineReveal(source string, block markdownedit.Block, inlines []markdo
 			active = in.Span
 		}
 	}
-	if !prefix && active.End == 0 {
+	if !prefix && active.End == 0 && (len(collapsed) == 0 || !collapsed[0]) {
 		return nil
 	}
 	p := &inlineReveal{prefix: prefix, active: active}
@@ -335,7 +335,12 @@ func (state *model) anchorInlineReveal(canvas *gfx.Canvas, bounds ui.Rect) {
 	}
 	rich.wrapRows = canvas.WrapRows(rich.wrapRows[:0], rich.input.String(), size, weight, width-inset)
 	at := byteOffsetOfRune(rich.input.String(), rich.input.Caret())
-	y := bounds.Y + previewTopInset - state.previewScroll + state.preview.blocks[rich.index].top + float32(rich.caretRow(at, false))*lineHeight
+	rowY := float32(rich.caretRow(at, rich.caretUpstream)) * lineHeight
+	if v := rich.markers; v != nil && len(v.layout.technical) > 0 {
+		caret := v.layout.technicalCaret(canvas, v.viewAt(at, rich.caretUpstream), rich.caretUpstream)
+		rowY = caret.Y - v.layout.technicalOrigin.Y
+	}
+	y := bounds.Y + previewTopInset - state.previewScroll + state.preview.blocks[rich.index].top + rowY
 	state.previewScroll = max(0, state.previewScroll+y-rich.revealAnchorY)
 	rich.revealAnchor = false
 }
@@ -355,6 +360,7 @@ func (state *model) setInlineRevealSelection(sel editing.Selection) {
 
 func (state *model) installInlineRevealSelection(sel editing.Selection, p *inlineReveal, inlines []markdownedit.InlineSpan) {
 	rich := &state.rich
+	rich.markers = nil
 	rich.reveal = p
 	rich.revealSource = rich.source
 	rich.revealInlines = inlines
@@ -508,7 +514,7 @@ func (state *model) focusMarkdownInlineSource(start, end int) bool {
 }
 
 func (state *model) revealedTaskInset(index int, width, size float32) float32 {
-	if !state.rich.active || state.rich.index != index || state.rich.reveal == nil || !state.rich.reveal.prefix || !state.rich.block.Task {
+	if !state.rich.active || state.rich.index != index || !state.rich.markerTaskPrefix() && (state.rich.reveal == nil || !state.rich.reveal.prefix || !state.rich.block.Task) {
 		return 0
 	}
 	native, extra := markdownListInset(&state.parsed.Blocks[index], size, width)

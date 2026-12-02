@@ -292,12 +292,12 @@ func (view *previewView) editableTechnical(spans []markdown.Span) bool {
 	return styled
 }
 
-func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markdown.Span, style components.MarkdownStyle, width, inset float32) ([]technicalRun, float32) {
+func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markdown.Span, style components.MarkdownStyle, width, inset float32, plain ...gfx.TextStyle) ([]technicalRun, float32) {
 	hasMath := false
 	for index := range spans {
 		hasMath = hasMath || len(view.formulas[&spans[index]]) > 0
 	}
-	if !hasMath {
+	if !hasMath && len(plain) == 0 {
 		return nil, 0
 	}
 	width = max(inset+1, width)
@@ -329,6 +329,9 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 	for index := range spans {
 		span := &spans[index]
 		font := renderedSpanStyle(*span, style.Size)
+		if len(plain) > 0 {
+			font.Weight = max(font.Weight, plain[0].Weight)
+		}
 		if span.Style&markdown.Mono != 0 {
 			font = gfx.TextStyle{Size: style.Size, Mono: true, MonoFace: style.MonoFace}
 		}
@@ -420,7 +423,7 @@ func (view *previewView) registerTechnicalLinks(runs []technicalRun) {
 	}
 }
 
-func paintTechnicalInline(canvas *gfx.Canvas, runs []technicalRun, paint components.MarkdownPaint, appearance markdownAppearance, linkOffset int, selectText bool) {
+func paintTechnicalInline(canvas *gfx.Canvas, runs []technicalRun, paint components.MarkdownPaint, appearance markdownAppearance, linkOffset int, selectText bool, tight ...bool) {
 	for _, run := range runs {
 		bounds := run.bounds
 		bounds.X, bounds.Y = bounds.X+paint.X, bounds.Y+paint.Y
@@ -458,7 +461,9 @@ func paintTechnicalInline(canvas *gfx.Canvas, runs []technicalRun, paint compone
 			color = paint.Look.Muted
 		}
 		run.style.Color = color
-		bounds.Width += 2
+		if len(tight) == 0 || !tight[0] {
+			bounds.Width += 2
+		}
 		canvas.Label(run.text, bounds, run.style)
 		if run.strike {
 			canvas.Fill(ui.Rect{X: bounds.X, Y: bounds.Y + bounds.Height*.5, Width: run.bounds.Width, Height: 1}, color)

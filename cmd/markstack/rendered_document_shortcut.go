@@ -135,7 +135,10 @@ func (state *model) revealRenderedHistoryTarget(canvas *gfx.Canvas, theme ui.The
 			top = state.virtualParagraphTop()
 		}
 		offset := byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret())
-		if state.activeMixedSpan() {
+		if v := state.rich.markers; v != nil && len(v.layout.technical) > 0 {
+			caret := v.layout.technicalCaret(canvas, v.viewAt(offset, state.rich.caretUpstream), state.rich.caretUpstream)
+			top, height = top+caret.Y-v.layout.technicalOrigin.Y, caret.Height
+		} else if state.activeMixedSpan() {
 			view := state.preview.blocks[index].view
 			view.Paint(&measure, components.MarkdownPaint{})
 			if caret, ok := view.CaretAt(offset); ok {

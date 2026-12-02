@@ -203,8 +203,16 @@ func TestMarkdownTypographyRolesShareMeasuredMetrics(t *testing.T) {
 					if offset <= 0 {
 						t.Fatalf("active text %q lacks needle %q after the first character", visible, role.needle)
 					}
-					caret := canvas.TextCaret(visible, size, weight, offset)
-					next := canvas.TextCaret(visible, size, weight, offset+len(role.needle))
+					caret := canvas.TextCaret(visible, state.rich.wrapSize, weight, offset)
+					next := canvas.TextCaret(visible, state.rich.wrapSize, weight, offset+len(role.needle))
+					prefixAdvance := float32(0)
+					if role.level > 0 {
+						// Heading syntax now occupies its measured width in the
+						// active text flow; native offsets still count only content.
+						prefixAdvance = canvas.TextWidthWeight(strings.Repeat("#", role.level)+" ", state.rich.wrapSize, weight)
+						caret += prefixAdvance
+						next += prefixAdvance
+					}
 					if next-caret <= 1 {
 						t.Fatalf("measured advance of %q is %v", role.needle, next-caret)
 					}
@@ -226,7 +234,7 @@ func TestMarkdownTypographyRolesShareMeasuredMetrics(t *testing.T) {
 						}
 						placed, ok := state.rich.CaretBounds()
 						byteOffset := byteOffsetOfRune(visible, click.want)
-						if want := state.rich.rect.X + canvas.TextCaret(visible, reading[0].Style.Size, weight, byteOffset); !ok || !typographyNear(placed.X, want) {
+						if want := state.rich.rect.X + prefixAdvance + canvas.TextCaret(visible, state.rich.wrapSize, weight, byteOffset); !ok || !typographyNear(placed.X, want) {
 							t.Fatalf("caret placement=%+v, %v; want x=%v", placed, ok, want)
 						}
 					}

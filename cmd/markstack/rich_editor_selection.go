@@ -51,6 +51,22 @@ func (rich *renderedEditor) SelectionContains(point gfx.Point, startByte, endByt
 	if rich.input == nil || rich.wrapCanvas == nil || startByte < 0 || endByte > len(rich.input.String()) || startByte >= endByte {
 		return false
 	}
+	if rich.markers != nil {
+		v := rich.markers
+		a, b := v.viewAt(startByte, false), v.viewAt(endByte, true)
+		for _, run := range v.layout.technical {
+			from, to := max(a, run.start)-run.start, min(b, run.start+len(run.text))-run.start
+			if from >= to {
+				continue
+			}
+			for _, span := range rich.wrapCanvas.TextSelectionStyle(nil, run.text, run.style, from, to) {
+				if contains(gfx.Rect{X: v.layout.technicalOrigin.X + run.bounds.X + span.X, Y: v.layout.technicalOrigin.Y + run.rowTop, Width: span.Width, Height: run.rowHeight}, point) {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	if rich.mixed {
 		return rich.mixedSelectionContains(point, startByte, endByte)
 	}
@@ -126,6 +142,9 @@ func (rich *renderedEditor) mixedSelectionContains(point gfx.Point, startByte, e
 }
 
 func (rich *renderedEditor) offsetAt(point ui.Point) (int, bool) {
+	if rich.markers != nil {
+		return rich.markerOffset(point)
+	}
 	if rich.mixed && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
 		block := &rich.preview.blocks[rich.index]
 		if block.technicalEditable && rich.wrapCanvas != nil {
@@ -167,6 +186,9 @@ func (rich *renderedEditor) CaretBounds() (ui.Rect, bool) {
 }
 
 func (rich *renderedEditor) caretBoundsAt(offset int, upstream bool) (ui.Rect, bool) {
+	if rich.markers != nil {
+		return rich.markerCaret(offset, upstream)
+	}
 	height := rich.wrapSize * 1.4
 	if rich.wrapLineHeight > 0 {
 		height = min(height, rich.wrapLineHeight)
@@ -204,6 +226,9 @@ func (rich *renderedEditor) caretBoundsAt(offset int, upstream bool) (ui.Rect, b
 	value := rich.input.String()
 	index := rich.caretRow(offset, upstream)
 	row := rich.wrapRows[index]
+	if row.Start < 0 || row.End > len(value) || row.Start > row.End {
+		return ui.Rect{}, false
+	}
 	position := min(offset, row.End)
 	x := rich.wrapX + rich.wrapCanvas.TextCaret(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, position-row.Start)
 	return ui.Rect{X: x, Y: rich.wrapY + float32(index)*rich.wrapLineHeight, Width: 1, Height: height}, true

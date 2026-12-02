@@ -785,7 +785,16 @@ func TestRenderedStyledWrappedPreeditUsesReaderGeometry(t *testing.T) {
 				Selection: base.TextRange{Anchor: start, Focus: end},
 			})
 			rows := make(map[float32]bool)
-			for _, rectangle := range probe.Rectangles() {
+			markedRectangles := probe.Rectangles()
+			if state.rich.markers != nil {
+				markedRectangles = nil
+				for _, bounds := range mc2MarkedLabelRectangles(t, state, &canvas) {
+					bounds.Y -= state.rich.wrapLineHeight - 2
+					bounds.Height = state.rich.wrapLineHeight
+					markedRectangles = append(markedRectangles, gfx.Rectangle{Bounds: bounds, Color: selected})
+				}
+			}
+			for _, rectangle := range markedRectangles {
 				if rectangle.Color != selected {
 					continue
 				}

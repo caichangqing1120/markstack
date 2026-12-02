@@ -76,7 +76,7 @@ func (rich *renderedEditor) moveVisualEdge(event gfx.KeyEvent) bool {
 	value := rich.input.String()
 	offset := 0
 	upstream := false
-	if rich.mixed && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
+	if (rich.markers != nil || rich.mixed) && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
 		caret, ok := rich.CaretBounds()
 		if !ok {
 			return false
@@ -116,7 +116,7 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 	}
 	value := rich.input.String()
 	caret := byteOffsetOfRune(value, rich.input.Caret())
-	if rich.mixed && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
+	if (rich.markers != nil || rich.mixed) && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
 		current, ok := rich.CaretBounds()
 		if !ok {
 			return false
@@ -222,6 +222,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	if state.rich.reveal != nil {
 		state.refreshInlineReveal()
 	}
+	state.refreshMarkerView(canvas)
 	state.rich.revealMuted = palette.muted
 	appearance := state.markdownAppearance(palette)
 	current := state.session.Current()
@@ -422,6 +423,10 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.rich.wrapWidth = inputBounds.Width
 			state.rich.wrapX, state.rich.wrapY = inputBounds.X, inputBounds.Y
 			state.rich.wrapSize, state.rich.wrapWeight, state.rich.wrapLineHeight = fontSize, weight, lineHeight
+			if state.rich.markers != nil {
+				state.rich.layoutMarkerView(canvas, inputBounds.Width, fontSize, lineHeight, weight)
+				state.rich.markers.layout.technicalOrigin = ui.Point{X: inputBounds.X, Y: inputBounds.Y}
+			}
 			if state.rich.placeDragAnchor {
 				offset := canvas.TextOffsetAt(value, fontSize, weight, state.rich.dragAnchorX-inputBounds.X)
 				if state.rich.wrapped || state.rich.mixed {
@@ -437,8 +442,11 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				}
 				state.rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), false)
 				state.rich.placeCaret = false
+				canvas.RequestFrame()
 			}
-			if state.rich.mixed {
+			if state.rich.markers != nil {
+				state.rich.paintMarkerView(canvas, inputBounds, appearance, textColor, palette.muted)
+			} else if state.rich.mixed {
 				if canvas.Focused() == richInputID {
 					if caret, ok := state.rich.CaretBounds(); ok {
 						canvas.Fill(caret, palette.ink)

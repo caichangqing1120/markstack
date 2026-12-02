@@ -38,8 +38,17 @@ func shiftedSelection(selection text.Range, offset int) text.Range {
 
 func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui.Rect, x, y float32) {
 	for _, task := range state.preview.taskMarkers {
-		if state.rich.active && state.rich.index == task.index && state.rich.reveal != nil && state.rich.reveal.prefix {
-			continue
+		if state.rich.active && state.rich.index == task.index {
+			if v := state.rich.markers; state.rich.markerTaskPrefix() && v != nil && len(v.layout.technical) > 0 {
+				// Keep the existing checkbox action over the textual [ ] slot.
+				a := v.layout.technicalCaret(canvas, v.projection.viewAt(state.rich.block.TaskStart), false)
+				b := v.layout.technicalCaret(canvas, v.projection.viewAt(state.rich.block.TaskStart+3), true)
+				canvas.HitWithOptions(taskChecks.At(task.index), ui.Rect{X: a.X, Y: a.Y, Width: max(12, b.X-a.X), Height: a.Height}, task.label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: task.checked})
+				continue
+			}
+			if state.rich.reveal != nil && state.rich.reveal.prefix {
+				continue
+			}
 		}
 		layout := state.preview.blocks[task.index]
 		indent := float32(state.parsed.Blocks[task.index].Level) * 20

@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
+	"markstack/internal/markdownedit"
 )
 
 type affinityPaintedRow struct {
@@ -47,7 +48,7 @@ func affinityPaintedRows(t *testing.T, state *model, canvas *gfx.Canvas, value s
 	var rows []affinityPaintedRow
 	var visible strings.Builder
 	for _, label := range canvas.Texts() {
-		if label.Style.Color.Alpha <= 0 || label.Value == "" || !label.HasClip || label.ClipOf != state.previewRect ||
+		if label.Style.Color.Alpha <= .45 || label.Value == "" || !label.HasClip || label.ClipOf != state.previewRect ||
 			label.Bounds.Y < state.rich.rect.Y || label.Bounds.Y >= state.rich.rect.Y+state.rich.rect.Height {
 			continue
 		}
@@ -79,12 +80,36 @@ func TestRenderedInteriorLineEdgesKeepVisualAffinity(t *testing.T) {
 			source := test.source + "\n\nTail\n"
 			state, driver, canvas := affinityDriver(t, source)
 			rows := affinityPaintedRows(t, state, canvas, test.visible)
+			active := func() markdownedit.Span {
+				if state.rich.markers != nil {
+					return state.rich.markers.projection.active
+				}
+				return markdownedit.Span{}
+			}
+			previousActive := active()
+			rowAtCaret := func() affinityPaintedRow {
+				t.Helper()
+				caret, ok := state.rich.CaretBounds()
+				if !ok {
+					t.Fatal("no current caret")
+				}
+				for _, row := range affinityPaintedRows(t, state, canvas, test.visible) {
+					if math.Abs(float64(row.y-caret.Y)) < .01 {
+						return row
+					}
+				}
+				t.Fatal("caret is outside painted rows")
+				return affinityPaintedRow{}
+			}
 			checkCaret := func(stage string, offset int, row affinityPaintedRow) {
 				t.Helper()
 				caret, ok := state.rich.CaretBounds()
-				if got := byteOffsetOfRune(test.visible, state.rich.input.Caret()); got != offset || !ok || math.Abs(float64(caret.Y-row.y)) > 0.01 {
+				// A reveal transition can rewrap the same source offset. Stable
+				// projections must retain the exact upstream/downstream row.
+				if got := byteOffsetOfRune(test.visible, state.rich.input.Caret()); got != offset || !ok || active() == previousActive && math.Abs(float64(caret.Y-row.y)) > 0.01 {
 					t.Errorf("%s caret offset=%d rect=%+v ok=%v, want byte=%d on row y=%v", stage, got, caret, ok, offset, row.y)
 				}
+				previousActive = active()
 			}
 			for _, row := range rows[:len(rows)-1] {
 				inside := gfx.GraphemeStart(test.visible, row.start+(row.end-row.start)/2)
@@ -112,14 +137,17 @@ func TestRenderedInteriorLineEdgesKeepVisualAffinity(t *testing.T) {
 				if got := driver.Clipboard(); got != test.visible[row.start:row.end] {
 					t.Errorf("row Copy=%q, want %q", got, test.visible[row.start:row.end])
 				}
+				row = rowAtCaret()
 				if err := driver.Key(gfx.KeyEnd, gfx.ModifierShift); err != nil {
 					t.Fatal(err)
 				}
 				checkCaret("Shift+End", row.end, row)
+				row = rowAtCaret()
 				if err := driver.Key(gfx.KeyLeft, gfx.ModifierMeta); err != nil {
 					t.Fatal(err)
 				}
 				checkCaret("Command+Left", row.start, row)
+				row = rowAtCaret()
 				if err := driver.Key(gfx.KeyRight, gfx.ModifierMeta); err != nil {
 					t.Fatal(err)
 				}
@@ -266,8 +294,7 @@ func TestRenderedUpstreamCaretLeavesReaderAndMainCanvasUntouched(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnd, 0); err != nil {
 		t.Fatal(err)
 	}
-	reader := &state.preview.blocks[0].view
-	before, ok := reader.CaretAt(rows[0].end)
+	before, ok := state.rich.caretBoundsAt(rows[0].end, false)
 	if !ok || before.Y != rows[1].y {
 		t.Fatalf("reader's default boundary side changed: %+v, %v", before, ok)
 	}
@@ -278,7 +305,7 @@ func TestRenderedUpstreamCaretLeavesReaderAndMainCanvasUntouched(t *testing.T) {
 			t.Fatalf("upstream caret missing: %+v, %v", caret, ok)
 		}
 	}
-	if after, ok := reader.CaretAt(rows[0].end); !ok || after != before {
+	if after, ok := state.rich.caretBoundsAt(rows[0].end, false); !ok || after != before {
 		t.Errorf("caret query moved the source reader: before=%+v after=%+v ok=%v", before, after, ok)
 	}
 	if len(canvas.Texts()) != labels || len(canvas.Rectangles()) != rectangles {

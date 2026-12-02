@@ -38,6 +38,9 @@ func shiftedSelection(selection text.Range, offset int) text.Range {
 
 func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui.Rect, x, y float32) {
 	for _, task := range state.preview.taskMarkers {
+		if state.rich.active && state.rich.index == task.index && state.rich.reveal != nil && state.rich.reveal.prefix {
+			continue
+		}
 		layout := state.preview.blocks[task.index]
 		indent := float32(state.parsed.Blocks[task.index].Level) * 20
 		marker := ui.Rect{X: x + indent, Y: y + layout.top, Width: 24, Height: 26}

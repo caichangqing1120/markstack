@@ -11,7 +11,9 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 )
 
@@ -281,6 +283,12 @@ func (state *model) applyLinkBlock() {
 			return
 		}
 		if link.document == current && current.Text() == link.source {
+			if link.context != nil && state.mode == renderedMode {
+				sel := editing.TextSelection(byteOffsetOfRune(link.source, link.selection.Start), byteOffsetOfRune(link.source, link.selection.End))
+				state.commitRenderedInline(sel, command.SetLink([]byte(link.source), sel, destination, current.Newline()), true)
+				state.dismissLinkEditor()
+				return
+			}
 			if link.context != nil {
 				start, end := byteOffsetOfRune(link.source, link.selection.Start), byteOffsetOfRune(link.source, link.selection.End)
 				value := link.source[start:end]
@@ -314,57 +322,12 @@ func (state *model) applyLinkBlock() {
 		}
 		return
 	}
-	block := state.rich.block
-	source := current.Text()
-	selection := state.rich.input.Selection()
-	if selection.Start != selection.End {
-		visible := state.rich.input.String()
-		start := byteOffsetOfRune(visible, selection.Start)
-		end := byteOffsetOfRune(visible, selection.End)
-		next, patch, err := markdownedit.LinkSelectionWithPatch([]byte(source), block, start, end, destination)
-		if err != nil {
-			state.message = "选区跨越格式边界；请在 Markdown 源码模式编辑"
-			return
-		}
-		blocks := markdownedit.Parse(next)
-		if state.rich.sourceIndex >= len(blocks) || !blocks[state.rich.sourceIndex].Editable || blocks[state.rich.sourceIndex].Visible != visible {
-			state.message = "无法安全应用链接；原文未修改"
-			return
-		}
-		if err := applyRenderedSource(current, source, block, string(next)); err != nil {
-			state.message = err.Error()
-			return
-		}
-		state.rich.source = current.Text()
-		state.rich.block = blocks[state.rich.sourceIndex]
-		state.rich.linkContinueSourceEnd = patch.Start + len(patch.Text)
-		state.resetRenderedFormatHistoryWithContinuation(source, true)
-		state.linkOpen = false
-		state.focusRequest = richInputID
-		state.invalidator.Invalidate()
+	sel, ok := state.renderedInlineSelection(true)
+	if !ok {
 		return
 	}
-	if source[block.Start:block.End] != block.Visible {
-		state.message = "此段请在 Markdown 源码模式编辑链接"
-		return
-	}
-	replacement := "[" + block.Visible + "](" + destination + ")"
-	next := source[:block.Start] + replacement + source[block.End:]
-	blocks := markdownedit.Parse([]byte(next))
-	if state.rich.sourceIndex >= len(blocks) || !blocks[state.rich.sourceIndex].Editable || blocks[state.rich.sourceIndex].Kind != markdownedit.Paragraph || blocks[state.rich.sourceIndex].Visible != block.Visible {
-		state.message = "此段无法安全创建链接；请在 Markdown 源码模式编辑"
-		return
-	}
-	if err := current.EditRange(block.Start, block.End, replacement); err != nil {
-		state.message = err.Error()
-		return
-	}
-	state.rich.source = current.Text()
-	state.rich.block = blocks[state.rich.sourceIndex]
-	state.resetRenderedFormatHistory(source)
+	state.commitRenderedInline(sel, command.SetLink([]byte(current.Text()), sel, destination, current.Newline()), true)
 	state.linkOpen = false
-	state.focusRequest = richInputID
-	state.invalidator.Invalidate()
 }
 
 func (state *model) applyBoldBlock() {
@@ -383,76 +346,12 @@ func (state *model) applyWholeBlockStyle(marker string) {
 	if state.refuseComposingFormat() {
 		return
 	}
-	current := state.session.Current()
-	if current == nil || !state.rich.active || state.rich.virtual || state.rich.block.Kind != markdownedit.Paragraph {
-		return
-	}
-	selection := state.rich.input.Selection()
-	if selection.Start != selection.End {
-		state.applySelectedInlineStyle(marker)
-		return
-	}
-	source := current.Text()
-	block := state.rich.block
-	value := source[block.Start:block.End]
-	replacement := ""
-	switch value {
-	case block.Visible:
-		replacement = marker + block.Visible + marker
-	case marker + block.Visible + marker:
-		replacement = block.Visible
-	case "_" + block.Visible + "_":
-		if marker != "*" {
+	for cmd, pair := range formatWrappers {
+		if pair[0] == marker {
+			state.runRenderedInline(cmd)
 			return
 		}
-		replacement = block.Visible
-	default:
-		return
 	}
-	next := source[:block.Start] + replacement + source[block.End:]
-	blocks := markdownedit.Parse([]byte(next))
-	if state.rich.sourceIndex >= len(blocks) || blocks[state.rich.sourceIndex].Kind != markdownedit.Paragraph || !blocks[state.rich.sourceIndex].Editable || blocks[state.rich.sourceIndex].Visible != block.Visible {
-		state.message = "此段无法安全设置格式；请在 Markdown 源码模式编辑"
-		return
-	}
-	if err := current.EditRange(block.Start, block.End, replacement); err != nil {
-		state.message = err.Error()
-		return
-	}
-	state.rich.source = current.Text()
-	state.rich.block = blocks[state.rich.sourceIndex]
-	state.resetRenderedFormatHistory(source)
-	state.focusRequest = richInputID
-	state.invalidator.Invalidate()
-}
-
-func (state *model) applySelectedInlineStyle(marker string) {
-	current := state.session.Current()
-	source := current.Text()
-	block := state.rich.block
-	visible := state.rich.input.String()
-	selection := state.rich.input.Selection()
-	start := byteOffsetOfRune(visible, selection.Start)
-	end := byteOffsetOfRune(visible, selection.End)
-	next, err := markdownedit.ToggleInline([]byte(current.Text()), block, start, end, marker)
-	if err != nil {
-		state.message = "选区跨越格式边界；请在 Markdown 源码模式编辑"
-		return
-	}
-	blocks := markdownedit.Parse(next)
-	if state.rich.sourceIndex >= len(blocks) || !blocks[state.rich.sourceIndex].Editable || blocks[state.rich.sourceIndex].Visible != visible {
-		state.message = "无法安全应用格式；原文未修改"
-		return
-	}
-	if err := applyRenderedSource(current, state.rich.source, block, string(next)); err != nil {
-		state.message = err.Error()
-		return
-	}
-	state.rich.source = current.Text()
-	state.rich.block = blocks[state.rich.sourceIndex]
-	state.resetRenderedFormatHistory(source)
-	state.focusRequest = richInputID
-	state.invalidator.Invalidate()
 }
 
 func (state *model) resetRenderedInputHistory() {

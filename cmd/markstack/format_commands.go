@@ -95,7 +95,7 @@ func (state *model) onFormatShortcut(event gfx.KeyEvent, action keybindings.Acti
 	switch event.Target {
 	case sourceID, richInputID, tableInputID, codeInputID, renderedSelectionID:
 	case renderedModeID:
-		state.message = "请先选择可见编辑位置；此处无法安全排版编辑时请手动切源码模式处理"
+		state.message = "请先选择可见编辑位置；此处无法安全排版编辑时请手动切换源码模式"
 		return gfx.EventResult{Handled: true, Repaint: true}
 	default:
 		return gfx.EventResult{}
@@ -186,7 +186,11 @@ func (state *model) formatContext() formatContext {
 				context.caret = rich.virtualStart + byteOffsetOfRune(visible, input.Caret())
 			case rich.active:
 				context.block, context.blockFound = rich.block, true
-				context.caret = rich.block.CaretSourceOffsetIn(source, byteOffsetOfRune(visible, input.Caret()))
+				if rich.reveal != nil {
+					context.caret = rich.reveal.selection(input).Head
+				} else {
+					context.caret = rich.block.CaretSourceOffsetIn(source, byteOffsetOfRune(visible, input.Caret()))
+				}
 			}
 			context.selected = formatCaretRange(source, context.caret)
 		} else if state.selection.active && state.selection.editable {
@@ -735,6 +739,9 @@ func (state *model) formatHistory(undo bool) {
 }
 
 func (state *model) formatInline(command formatCommand) {
+	if state.runRenderedInline(command) {
+		return
+	}
 	if state.mode == renderedMode && state.rich.active && state.rich.block.IsCard() {
 		return
 	}
@@ -759,20 +766,6 @@ func (state *model) formatInline(command formatCommand) {
 				start, startErr = markdownedit.CrossBlockBoundary([]byte(source), block, from, false)
 				end, endErr = markdownedit.CrossBlockBoundary([]byte(source), block, to, true)
 				if startErr != nil || endErr != nil || end < start {
-					state.message = state.local("选区跨越格式边界", "Selection crosses a formatting boundary")
-					return
-				}
-			}
-			if marker := formatWrappers[command][0]; marker != "" && marker != "$" && block.Kind == markdownedit.Paragraph {
-				if from == to {
-					from, to = 0, len(block.Visible)
-				}
-				if next, err := markdownedit.ToggleInline([]byte(source), block, from, to, marker); err == nil {
-					patch := formatStringPatch(source, string(next))
-					state.commitFormat(context, patch.Start, patch.End, patch.Text, context.caret, context.start, block.Kind, -1)
-					return
-				}
-				if block.Kind == markdownedit.Paragraph && selected.Start != selected.End {
 					state.message = state.local("选区跨越格式边界", "Selection crosses a formatting boundary")
 					return
 				}

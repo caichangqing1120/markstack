@@ -27,7 +27,11 @@ func (rich *renderedEditor) paintTextRows(canvas *gfx.Canvas, bounds ui.Rect, in
 				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y, Width: span.Width, Height: min(rich.wrapLineHeight, rich.wrapSize*1.4)}, selectionColor)
 			}
 		}
-		canvas.Label(value[line.Start:line.End], lineBounds, gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapWeight, Color: ink})
+		if rich.reveal != nil {
+			rich.paintRevealRow(canvas, line, lineBounds, ink, rich.revealMuted)
+		} else {
+			canvas.Label(value[line.Start:line.End], lineBounds, gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapWeight, Color: ink})
+		}
 		if markedStart < line.End && markedEnd > line.Start {
 			for _, span := range canvas.TextSelection(nil, value[line.Start:line.End], rich.wrapSize, rich.wrapWeight, max(markedStart, line.Start)-line.Start, min(markedEnd, line.End)-line.Start) {
 				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y + rich.wrapLineHeight - 2, Width: span.Width, Height: 1}, ink)
@@ -174,7 +178,7 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 
 func (state *model) activeMixedSpan() bool {
 	rich := &state.rich
-	if !rich.active || rich.virtual || rich.input == nil || rich.index < 0 || rich.index >= len(state.parsed.Blocks) || rich.index >= len(state.preview.blocks) {
+	if !rich.active || rich.reveal != nil || rich.virtual || rich.input == nil || rich.index < 0 || rich.index >= len(state.parsed.Blocks) || rich.index >= len(state.preview.blocks) {
 		return false
 	}
 	if _, composing := rich.input.Composition(); composing && renderedPlain(&state.parsed, rich.index) != rich.input.String() {
@@ -215,6 +219,10 @@ func (state *model) virtualParagraphTop() float32 {
 }
 
 func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
+	if state.rich.reveal != nil {
+		state.refreshInlineReveal()
+	}
+	state.rich.revealMuted = palette.muted
 	appearance := state.markdownAppearance(palette)
 	current := state.session.Current()
 	if state.selection.active && (state.selection.documentID != current.ID || state.selection.source != current.Text()) {
@@ -369,6 +377,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			block := state.rich.block
 			inputBounds := row
 			textX, fontSize, weight := renderedTextGeometry(&state.parsed, index, row, state.dark, baseSize)
+			textX -= state.revealedTaskInset(index, row.Width, baseSize)
 			textColor := appearance.headingColor(layout.heading, state.dark)
 			if layout.quoted {
 				textColor = palette.muted

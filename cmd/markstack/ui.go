@@ -994,6 +994,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		index := state.rich.index
 		block := &state.parsed.Blocks[index]
 		textInset, size, weight := renderedTextGeometry(&state.parsed, index, ui.Rect{Width: width}, state.dark, readingSize)
+		textInset -= state.revealedTaskInset(index, width, readingSize)
 		lineHeight := bodyLineHeight
 		if block.Kind == markdown.Heading {
 			_, lineHeight = markdownHeadingGeometry(block.Level, state.dark, readingSize)
@@ -1034,6 +1035,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		gap := float32(virtualDepth)*(bodyLineHeight+paragraphGap) + textHeight + paragraphGap
 		state.preview.shiftBlocks(virtualIndex, gap)
 	}
+	state.anchorInlineReveal(canvas, bounds)
 	state.restoreTableLayoutAnchor(bounds, current)
 	state.revealRenderedHistoryTarget(canvas, theme, bounds)
 	minimum, maximum := state.previewLimits(bounds)

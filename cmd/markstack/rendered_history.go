@@ -223,6 +223,10 @@ func (state *model) deactivateRenderedView(current *session.Document) {
 }
 
 type renderedStructureEdit struct {
+	afterInlineLink                   bool
+	afterInlineLinkEnd                int
+	sourceBefore, sourceAfter         *editing.Selection
+	beforeReveal, afterReveal         bool
 	beforeCommandSelection            text.Range
 	commandSelection                  bool
 	beforeSourceHash, afterSourceHash [32]byte
@@ -431,7 +435,13 @@ func (state *model) stepStructureHistory(undo bool) (app.TextState, bool) {
 			formatTarget = edit.formatBefore
 		}
 		restored := false
-		if undo && edit.beforeAtomicSelection != nil {
+		if edit.sourceBefore != nil && edit.sourceAfter != nil {
+			sel := *edit.sourceAfter
+			if undo {
+				sel = *edit.sourceBefore
+			}
+			restored = state.restoreMarkdownCommandCaret(sel)
+		} else if undo && edit.beforeAtomicSelection != nil {
 			restored = state.restoreRenderedAtomicSelection(*edit.beforeAtomicSelection, edit.beforeIndex, edit.beforeCaret)
 		} else if formatTarget != nil {
 			state.restoreFormatTarget(*formatTarget)
@@ -440,8 +450,25 @@ func (state *model) stepStructureHistory(undo bool) (app.TextState, bool) {
 			restored = state.restoreRenderedStructureView(index, caret, wantVirtual)
 		}
 		if restored {
-			if edit.commandSelection && undo && state.rich.input != nil {
+			reveal := edit.afterReveal
+			sel := edit.sourceAfter
+			if undo {
+				reveal = edit.beforeReveal
+				sel = edit.sourceBefore
+			}
+			if reveal && sel != nil && state.rich.active {
+				inlines := markdownedit.ParseInlines([]byte(state.rich.source))
+				if p := buildInlineReveal(state.rich.source, state.rich.block, inlines, sel.Head); p != nil {
+					state.installInlineRevealSelection(*sel, p, inlines)
+				}
+			}
+			if edit.sourceBefore == nil && edit.commandSelection && undo && state.rich.input != nil {
 				state.rich.input.SetSelection(edit.beforeCommandSelection)
+			}
+			if !undo && edit.afterInlineLink && state.rich.input != nil {
+				state.rich.linkContinuePending = true
+				state.rich.linkContinueCaret = max(state.rich.input.Selection().Start, state.rich.input.Selection().End)
+				state.rich.linkContinueSourceEnd = edit.afterInlineLinkEnd
 			}
 			state.rich.renderedHistory = history
 			state.rich.sourceHistoryOffset = position

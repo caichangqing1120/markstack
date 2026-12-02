@@ -2,7 +2,9 @@ package main
 
 import (
 	"strings"
-	"unicode/utf8"
+
+	"markstack/internal/editing"
+	mdcommand "markstack/internal/markdownedit/command"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -21,16 +23,20 @@ type safeRenderedInlineLinkContext struct {
 func (state *model) canSafeRenderedContextInline(menu renderedContextMenu, command formatCommand) bool {
 	current := state.session.Current()
 	if !state.renderedContextMatches(menu) || menu.target != richInputID || current == nil || current.Kind != workspace.MarkdownKind ||
-		current.ReadOnly() || !state.rich.active || state.rich.virtual || state.rich.virtualLiteral || state.rich.input != menu.owner ||
-		state.rich.input.String() != state.rich.block.Visible || !state.pendingFormatCompositionFocus().IsZero() {
+		current.ReadOnly() || !state.rich.block.Editable || state.rich.block.Task || !state.rich.active || state.rich.virtual || state.rich.virtualLiteral || state.rich.input != menu.owner ||
+		state.rich.reveal == nil && state.rich.input.String() != state.rich.block.Visible || !state.pendingFormatCompositionFocus().IsZero() {
 		return false
 	}
 	destination := ""
 	if command == cmdLink {
 		destination = "https://example.com"
 	}
-	_, ok := safeRenderedInlinePatch(current.Text(), state.rich.block, menu.selection, command, destination)
-	return ok
+	sel, ok := state.contextInlineSelection(menu.selection)
+	if !ok {
+		return false
+	}
+	r := validateRenderedInlineResult(contextInlineResult(current.Text(), sel, command, destination, current.Newline()))
+	return r.Err == nil && len(r.Patches) > 0
 }
 
 func (state *model) performSafeRenderedContextInline(menu renderedContextMenu, command formatCommand) gfx.EventResult {
@@ -46,8 +52,8 @@ func (state *model) performSafeRenderedContextInline(menu renderedContextMenu, c
 		return result
 	}
 	if command == cmdLink {
-		from := block.Start + byteOffsetOfRune(block.Visible, menu.selection.Start)
-		to := block.Start + byteOffsetOfRune(block.Visible, menu.selection.End)
+		sel, _ := state.contextInlineSelection(menu.selection)
+		from, to := sel.Anchor, sel.Head
 		selection := text.Range{Start: formatCaretRange(context.source, from).Start, End: formatCaretRange(context.source, to).Start}
 		snapshot := safeRenderedInlineLinkContext{
 			owner: menu.owner, selection: menu.selection, blockStart: block.Start, blockEnd: block.End,
@@ -59,12 +65,12 @@ func (state *model) performSafeRenderedContextInline(menu renderedContextMenu, c
 		result.Focus = linkInputID
 		return result
 	}
-	patch, ok := safeRenderedInlinePatch(context.source, block, menu.selection, command, "")
+	sel, ok := state.contextInlineSelection(menu.selection)
 	if !ok {
 		return result
 	}
 	state.closeRenderedContextMenu()
-	state.commitFormat(context, patch.Start, patch.End, patch.Text, patch.Start+len(patch.Text), context.start, block.Kind, -1)
+	state.commitRenderedInline(sel, contextInlineResult(context.source, sel, command, "", current.Newline()), false)
 	if !state.focusRequest.IsZero() {
 		result.Focus = state.focusRequest
 	}
@@ -85,107 +91,50 @@ func (state *model) applySafeRenderedContextLink(link sourceLinkSelection, desti
 		state.dismissLinkEditor()
 		return
 	}
-	patch, ok := safeRenderedInlinePatch(link.source, link.context.block, snapshot.selection, cmdLink, destination)
-	if !ok || link.selection.Start != formatCaretRange(link.source, patch.Start).Start ||
-		link.selection.End != formatCaretRange(link.source, patch.End).Start {
-		state.message = state.local("无法安全创建链接；请在源码模式修改", "Cannot safely create this link; edit it in source mode")
+	sel, ok := state.contextInlineSelection(snapshot.selection)
+	if !ok {
 		state.dismissLinkEditor()
 		return
 	}
-	context := *link.context
-	context.continueLink = true
-	state.commitFormat(context, patch.Start, patch.End, patch.Text, patch.Start+len(patch.Text), context.start, snapshot.blockKind, -1)
-	if current.Text() != link.source[:patch.Start]+patch.Text+link.source[patch.End:] {
-		state.message = state.local("链接未应用；原文未修改", "Link was not applied; source is unchanged")
-	}
+	state.commitRenderedInline(sel, mdcommand.SetLink([]byte(link.source), sel, destination, current.Newline()), true)
 	state.dismissLinkEditor()
 }
 
-func safeRenderedInlinePatch(source string, block markdownedit.Block, selection text.Range, command formatCommand, destination string) (markdownedit.SourcePatch, bool) {
-	if block.Kind != markdownedit.Heading && block.Kind != markdownedit.Quote && block.Kind != markdownedit.ListItem ||
-		!block.Editable || block.Task || block.Visible == "" || block.Start < 0 || block.End > len(source) || block.Start >= block.End ||
-		source[block.Start:block.End] != block.Visible || strings.ContainsAny(block.Visible, "\r\n") ||
-		selection.Start < 0 || selection.Start >= selection.End || selection.End > utf8.RuneCountInString(block.Visible) {
+func safeRenderedInlinePatch(source string, block markdownedit.Block, selection text.Range, cmd formatCommand, destination string) (markdownedit.SourcePatch, bool) {
+	sel, ok := inlineSourceSelection(source, block, selection)
+	if !ok || sel.Anchor == sel.Head || !block.Editable || block.Task {
 		return markdownedit.SourcePatch{}, false
 	}
-	from := byteOffsetOfRune(block.Visible, selection.Start)
-	to := byteOffsetOfRune(block.Visible, selection.End)
-	selected := block.Visible[from:to]
-	if selected == "" || strings.TrimSpace(selected) != selected {
+	newline := "\n"
+	if strings.Contains(source, "\r\n") {
+		newline = "\r\n"
+	}
+	var r mdcommand.Result
+	if cmd == cmdLink {
+		r = mdcommand.SetLink([]byte(source), sel, destination, newline)
+	} else if kind, exists := renderedInlineKinds[cmd]; exists {
+		r = mdcommand.ToggleInline([]byte(source), sel, kind, newline)
+	} else {
 		return markdownedit.SourcePatch{}, false
 	}
-	replacement := ""
-	switch command {
-	case cmdBold:
-		replacement = "**" + selected + "**"
-	case cmdItalic:
-		replacement = "*" + selected + "*"
-	case cmdInlineCode:
-		if strings.ContainsRune(selected, '`') {
-			return markdownedit.SourcePatch{}, false
-		}
-		replacement = "`" + selected + "`"
-	case cmdLink:
-		if !markdownedit.SafeLinkURL(destination) {
-			return markdownedit.SourcePatch{}, false
-		}
-		escaped := strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`).Replace(selected)
-		replacement = "[" + escaped + "](" + destination + ")"
-	default:
+	r = validateRenderedInlineResult(r)
+	if r.Err != nil || len(r.Patches) != 1 {
 		return markdownedit.SourcePatch{}, false
 	}
-	patch := markdownedit.SourcePatch{Start: block.Start + from, End: block.Start + to, Text: replacement}
-	next := source[:patch.Start] + patch.Text + source[patch.End:]
-	if !safeRenderedInlineStructure(source, next, block, patch) {
-		return markdownedit.SourcePatch{}, false
-	}
-	return patch, true
+	return r.Patches[0], true
 }
 
-func safeRenderedInlineStructure(before, after string, block markdownedit.Block, patch markdownedit.SourcePatch) bool {
-	original := markdownedit.Parse([]byte(before))
-	candidate := markdownedit.Parse([]byte(after))
-	if len(original) != len(candidate) {
-		return false
+func (state *model) contextInlineSelection(selection text.Range) (editing.Selection, bool) {
+	rich := &state.rich
+	if rich.reveal != nil && rich.input != nil && rich.input.Selection() == selection {
+		sel := rich.reveal.selection(rich.input)
+		return sel, sel.Validate(rich.source) == nil
 	}
-	target := -1
-	for index, item := range original {
-		if item.Kind == block.Kind && item.Start == block.Start && item.End == block.End && item.Visible == block.Visible && item.Editable == block.Editable {
-			target = index
-			break
-		}
+	return inlineSourceSelection(rich.source, rich.block, selection)
+}
+func contextInlineResult(source string, sel editing.Selection, cmd formatCommand, destination, newline string) mdcommand.Result {
+	if cmd == cmdLink {
+		return mdcommand.SetLink([]byte(source), sel, destination, newline)
 	}
-	if target < 0 {
-		return false
-	}
-	delta := len(patch.Text) - (patch.End - patch.Start)
-	shift := func(position int) int {
-		if position >= patch.End {
-			return position + delta
-		}
-		return position
-	}
-	for index, item := range original {
-		updated := candidate[index]
-		if updated.Kind != item.Kind || updated.Visible != item.Visible || updated.Editable != item.Editable ||
-			updated.Task != item.Task || updated.Checked != item.Checked || updated.Comment != item.Comment ||
-			updated.Start != shift(item.Start) || updated.End != shift(item.End) {
-			return false
-		}
-		if item.Task && updated.TaskStart != shift(item.TaskStart) {
-			return false
-		}
-		if (item.List == nil) != (updated.List == nil) {
-			return false
-		}
-		if item.List != nil {
-			oldMarker, newMarker := item.List, updated.List
-			if oldMarker.Depth != newMarker.Depth || newMarker.Line != shift(oldMarker.Line) ||
-				newMarker.Start != shift(oldMarker.Start) || newMarker.Content != shift(oldMarker.Content) ||
-				newMarker.Parent != shift(oldMarker.Parent) || newMarker.Previous != shift(oldMarker.Previous) {
-				return false
-			}
-		}
-	}
-	return candidate[target].Kind == block.Kind && candidate[target].Editable
+	return mdcommand.ToggleInline([]byte(source), sel, renderedInlineKinds[cmd], newline)
 }

@@ -27,8 +27,13 @@ const (
 
 func (state *model) markdownCommandSelection(event app.TextEvent) (editing.Selection, bool) {
 	current, rich := state.session.Current(), &state.rich
-	if current == nil || current.ReadOnly() || state.mode != renderedMode || !rich.active || rich.input == nil || rich.documentID != current.ID || rich.source != current.Text() || state.richComposing() || rich.pendingCross || rich.linkOutside || rich.virtualLiteral || rich.input.String() != rich.block.Visible {
+	if current == nil || current.ReadOnly() || state.mode != renderedMode || !rich.active || rich.input == nil || rich.documentID != current.ID || rich.source != current.Text() || state.richComposing() || rich.pendingCross || rich.linkOutside || rich.virtualLiteral || rich.reveal == nil && rich.input.String() != rich.block.Visible {
 		return editing.Selection{}, false
+	}
+	if rich.reveal != nil {
+		sel := rich.reveal.selection(rich.input)
+		sel.Affinity = editing.AffinityFromUpstream(rich.caretUpstream)
+		return sel, sel.Validate(current.Text()) == nil
 	}
 	sel := directedCodeSelection(rich.input)
 	if event.HasReplacement {
@@ -73,7 +78,7 @@ func runeSelection(src []byte, s editing.Selection) text.Range {
 
 // applyMarkdownCommand validates before touching source, selection or Undo. The
 // existing view-history metadata remains until M-E; source history is native.
-func (state *model) applyMarkdownCommand(before editing.Selection, r command.Result) gfx.EventResult {
+func (state *model) applyMarkdownCommand(before editing.Selection, r command.Result, sourceHistory ...bool) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 	if state.selection.active {
 		result.Focus = renderedSelectionID
@@ -142,6 +147,12 @@ func (state *model) applyMarkdownCommand(before editing.Selection, r command.Res
 		if state.rich.input != nil || state.codeBlock.input != nil {
 			state.rememberRenderedStructure(history, position, source, beforeIndex, beforeCaret, beforeVirtual)
 			if n := len(state.rich.structureUndo); n > 0 {
+				if len(sourceHistory) > 0 && sourceHistory[0] {
+					state.rich.structureUndo[n-1].sourceBefore = &before
+					state.rich.structureUndo[n-1].sourceAfter = &r.Sel
+					state.rich.structureUndo[n-1].beforeReveal = prior.reveal != nil
+					state.rich.structureUndo[n-1].afterReveal = state.rich.reveal != nil
+				}
 				if wasAtomicSelection {
 					s := before
 					state.rich.structureUndo[n-1].beforeAtomicSelection = &s
@@ -202,6 +213,7 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 			}
 			state.rich.block = b
 			state.focusRequest = richInputID
+			state.setInlineRevealSelection(sel)
 			return true
 		}
 		a, z := locator.SourceToVisible(li, sel.Anchor), locator.SourceToVisible(li, sel.Head)
@@ -212,6 +224,7 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 		if state.rich.active {
 			state.rich.input.SetSelection(text.Range{Start: utf8.RuneCountInString(b.Visible[:a]), End: utf8.RuneCountInString(b.Visible[:z])})
 			state.focusRequest = richInputID
+			state.setInlineRevealSelection(sel)
 			return true
 		}
 	}
@@ -262,6 +275,7 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 		}
 		if state.restoreRenderedStructureView(row, 0, v) {
 			state.focusRequest = richInputID
+			state.setInlineRevealSelection(sel)
 			return true
 		}
 	}

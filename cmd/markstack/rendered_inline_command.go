@@ -1,0 +1,130 @@
+package main
+
+import (
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/text"
+	"markstack/internal/editing"
+	"markstack/internal/markdownedit"
+	"markstack/internal/markdownedit/command"
+	"strings"
+)
+
+var renderedInlineKinds = map[formatCommand]command.InlineKind{
+	cmdBold: command.Strong, cmdItalic: command.Emphasis, cmdUnderline: command.Underline,
+	cmdStrike: command.Strike, cmdHighlight: command.Highlight, cmdInlineCode: command.Code,
+	cmdInlineMath: command.Math, cmdSubscript: command.Subscript, cmdSuperscript: command.Superscript,
+}
+
+func inlineSourceSelection(source string, block markdownedit.Block, selection text.Range) (editing.Selection, bool) {
+	locator := markdownedit.NewLocator([]byte(source))
+	i := locator.BlockAt(block.Start)
+	if i < 0 || locator.Blocks[i].Start != block.Start || selection.Start < 0 || selection.End < 0 || max(selection.Start, selection.End) > len([]rune(block.Visible)) {
+		return editing.Selection{}, false
+	}
+	a, b := byteOffsetOfRune(block.Visible, selection.Start), byteOffsetOfRune(block.Visible, selection.End)
+	start, end := locator.VisibleToSource(i, min(a, b)), locator.VisibleToSourceUpstream(i, max(a, b))
+	if a > b {
+		start, end = end, start
+	}
+	sel := editing.TextSelection(start, end)
+	return sel, sel.Validate(source) == nil
+}
+
+func (state *model) renderedInlineSelection(wholeWhenCollapsed bool) (editing.Selection, bool) {
+	current := state.session.Current()
+	if current == nil || state.mode != renderedMode {
+		return editing.Selection{}, false
+	}
+	if state.selection.active && state.selection.editable {
+		return state.selection.sourceSelection, true
+	}
+	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	if ok && wholeWhenCollapsed && sel.Anchor == sel.Head && !state.rich.virtual {
+		sel = editing.TextSelection(state.rich.block.Start, state.rich.block.End)
+	}
+	return sel, ok
+}
+
+func (state *model) commitRenderedInline(sel editing.Selection, r command.Result, link bool) {
+	// Whole-block formatting is a command range, not a new user selection.
+	// Keep a collapsed caret collapsed and preserve its visible-text position.
+	if !state.selection.active && state.rich.active && state.rich.input != nil {
+		if actual, ok := state.markdownCommandSelection(app.TextEvent{}); ok && actual.Anchor == actual.Head {
+			if r.Err == nil && len(r.Patches) > 0 {
+				before := markdownedit.NewLocator([]byte(state.rich.source))
+				i := before.BlockAt(state.rich.block.Start)
+				offset := before.SourceToVisible(i, actual.Head)
+				next := command.Apply([]byte(state.rich.source), r.Patches)
+				after := markdownedit.NewLocator(next)
+				for j, b := range after.Blocks {
+					if b.Start <= r.Sel.Head && b.End >= r.Sel.Head && offset <= len(b.Visible) {
+						at := after.VisibleToSource(j, offset)
+						r.Sel = editing.TextSelection(at, at)
+						break
+					}
+				}
+			}
+			sel = actual
+		}
+	}
+	r = validateRenderedInlineResult(r)
+	result := state.applyMarkdownCommand(sel, r, true)
+	state.focusRequest = result.Focus
+	if r.Err == nil && len(r.Patches) > 0 && link && state.rich.active && state.rich.input != nil {
+		state.rich.linkContinuePending = true
+		state.rich.linkContinueCaret = max(state.rich.input.Selection().Start, state.rich.input.Selection().End)
+		for _, in := range markdownedit.ParseInlines([]byte(state.rich.source)) {
+			if state.rich.block.Kind == markdownedit.Paragraph && in.Kind == "link" && in.Content.Start <= r.Sel.Head && in.Content.End >= r.Sel.Head {
+				state.rich.linkContinueSourceEnd = in.Span.End
+			}
+		}
+		if n := len(state.rich.structureUndo); n > 0 {
+			state.rich.structureUndo[n-1].afterInlineLink = true
+			state.rich.structureUndo[n-1].afterInlineLinkEnd = state.rich.linkContinueSourceEnd
+		}
+	}
+}
+
+func (state *model) runRenderedInline(cmd formatCommand) bool {
+	kind, supported := renderedInlineKinds[cmd]
+	if state.mode != renderedMode || !supported && cmd != cmdLink {
+		return false
+	}
+	sel, ok := state.renderedInlineSelection(true)
+	if !ok {
+		return false
+	}
+	if cmd == cmdLink {
+		context := state.formatContext()
+		state.openLinkEditor()
+		state.sourceLink = sourceLinkSelection{document: context.document, source: context.source, selection: runeSelection([]byte(context.source), sel), context: &context}
+		if value, err := app.ClipboardText(); err == nil {
+			destination := strings.TrimSpace(value)
+			lower := strings.ToLower(destination)
+			if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(destination) {
+				state.linkEditor = text.NewEditor(destination)
+				state.applyLinkBlock()
+			}
+		}
+		return true
+	}
+	state.commitRenderedInline(sel, command.ToggleInline([]byte(state.session.Current().Text()), sel, kind, state.session.Current().Newline()), false)
+	return true
+}
+
+// The command layer can format valid source that the legacy visible-text
+// surface cannot continue editing. Keep those editor surfaces protected until
+// their source projection/history handoff is verified.
+func validateRenderedInlineResult(r command.Result) command.Result {
+	if r.Err != nil || r.Snapshot == nil {
+		return r
+	}
+	for _, b := range r.Snapshot.Blocks {
+		if r.Sel.Head >= b.Start && r.Sel.Head <= b.End && b.Kind != markdownedit.Paragraph && !b.Editable {
+			r.Patches = nil
+			r.Err = command.ErrInlineBoundary
+			return r
+		}
+	}
+	return r
+}

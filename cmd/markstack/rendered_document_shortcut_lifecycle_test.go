@@ -151,7 +151,11 @@ func TestRenderedDocumentShortcutKeepsHiddenSourceSelectionInRenderedMode(test *
 func TestRenderedDocumentShortcutRejectsStaleInactiveAnnotations(test *testing.T) {
 	for _, kind := range []string{"structure", "cross"} {
 		test.Run(kind, func(context *testing.T) {
-			state, driver, filename, original := renderedSourceCollisionFixture(context, "abcd\n\n## Target\n", false, 1200)
+			source := "abcd\n\n## Target\n"
+			if kind == "cross" {
+				source = "a**bc**d\n\n## Target\n"
+			}
+			state, driver, filename, original := renderedSourceCollisionFixture(context, source, false, 1200)
 			current, tab := state.session.Current(), state.session.Active
 			clickID(context, driver, renderedRows.At(0))
 			if kind == "structure" {
@@ -160,8 +164,10 @@ func TestRenderedDocumentShortcutRejectsStaleInactiveAnnotations(test *testing.T
 					context.Fatal(err)
 				}
 			} else {
-				state.rich.input.SetSelection(text.Range{Start: 3, End: 1})
-				state.applyBoldBlock()
+				state.rich.input.SetSelection(text.Range{Start: 3, End: 0})
+				if err := driver.Type("X"); err != nil {
+					context.Fatal(err)
+				}
 				state.invalidator.Invalidate()
 				if err := driver.Pump(); err != nil {
 					context.Fatal(err)

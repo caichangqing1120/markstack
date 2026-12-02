@@ -285,7 +285,11 @@ func TestRenderedNavigationRejectsStaleHistoryCarrier(test *testing.T) {
 func TestRenderedNavigationFailedHistoryKeepsCurrentNativeState(test *testing.T) {
 	for _, virtual := range []bool{false, true} {
 		test.Run(fmt.Sprintf("virtual-%v", virtual), func(context *testing.T) {
-			state, driver, _, _ := renderedSourceCollisionFixture(context, "abcd\n\n## Target\n", false, 1200)
+			source := "abcd\n\n## Target\n"
+			if !virtual {
+				source = "a**bc**d\n\n## Target\n"
+			}
+			state, driver, _, _ := renderedSourceCollisionFixture(context, source, false, 1200)
 			clickID(context, driver, renderedRows.At(0))
 			targetIndex := 1
 			if virtual {
@@ -298,8 +302,10 @@ func TestRenderedNavigationFailedHistoryKeepsCurrentNativeState(test *testing.T)
 				}
 				targetIndex = 2
 			} else {
-				state.rich.input.SetSelection(text.Range{Start: 1, End: 3})
-				state.applyBoldBlock()
+				state.rich.input.SetSelection(text.Range{Start: 0, End: 3})
+				if err := driver.Type("X"); err != nil {
+					context.Fatal(err)
+				}
 				if err := driver.Pump(); err != nil {
 					context.Fatal(err)
 				}

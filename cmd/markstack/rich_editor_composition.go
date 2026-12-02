@@ -42,7 +42,7 @@ func (state *model) projectRenderedComposition() {
 	rich := &state.rich
 	current := state.session.Current()
 	if state.mode != renderedMode || !rich.active || rich.virtual || rich.input == nil || current == nil ||
-		rich.documentID != current.ID || rich.source != current.Text() || rich.index < 0 || rich.index >= len(state.parsed.Blocks) {
+		rich.reveal != nil || rich.documentID != current.ID || rich.source != current.Text() || rich.index < 0 || rich.index >= len(state.parsed.Blocks) {
 		return
 	}
 	marked, composing := rich.input.Composition()
@@ -115,6 +115,13 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 
 func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, error) {
 	rich := &state.rich
+	if rich.reveal == nil && rich.input != nil && event.Kind == app.TextInsert && !event.HasReplacement && strings.HasPrefix(event.Text, " ") && rich.input.Selection() == (text.Range{}) {
+		state.refreshInlineReveal()
+	}
+	if rich.reveal != nil {
+		result, _ := state.onInlineRevealText(event)
+		return result, nil
+	}
 	if rich.input == nil {
 		return app.TextState{}, nil
 	}

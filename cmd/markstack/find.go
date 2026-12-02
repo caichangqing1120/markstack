@@ -205,7 +205,7 @@ func (state *model) closeDocumentFind() gfx.ID {
 	}
 	if current.Kind == workspace.MarkdownKind && state.mode == renderedMode && state.findMode == renderedMode && len(state.findMatches) > 0 {
 		index := max(0, min(state.findIndex, len(state.findMatches)-1))
-		if state.focusMarkdownSource(state.findMatches[index], state.findEnds[index], true) {
+		if state.focusMarkdownInlineSource(state.findMatches[index], state.findEnds[index]) {
 			if state.rich.active {
 				return richInputID
 			}

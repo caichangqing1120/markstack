@@ -406,7 +406,7 @@ func TestRenderedStructureChainInterleavesInputFormatAndEarlierCycles(test *test
 						if _, err := driver.ShortcutChord(primaryModifier(), step.command); err != nil {
 							context.Fatal(err)
 						}
-						if state.mode != renderedMode || !state.rich.active || len(state.rich.structureRedo) != 0 {
+						if state.mode != renderedMode || !state.rich.active || hasLegacyStructureRedo(state.rich.structureRedo) {
 							context.Fatal("obsolete mixed structure redo returned on the new branch")
 						}
 						expectRenderedCollisionSave(context, state, driver, filename, bytesFor(step.body))

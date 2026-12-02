@@ -386,7 +386,7 @@ func TestRenderedItalicSelectionBesideLinkKeepsURL(t *testing.T) {
 	}
 }
 
-func TestRenderedFormatCrossStyleSelectionLeavesSourceUntouched(t *testing.T) {
+func TestRenderedFormatCrossStyleSelectionMergesSourceMarkers(t *testing.T) {
 	state, driver := testDriver(t)
 	source := "before **bold** after\n"
 	state.session.Current().Replace(source)
@@ -400,7 +400,7 @@ func TestRenderedFormatCrossStyleSelectionLeavesSourceUntouched(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'b'); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || state.session.Current().Text() != source {
+	if state.mode != renderedMode || state.session.Current().Text() != "befor**e bold** after\n" {
 		t.Fatalf("cross-style formatting mode=%v source=%q", state.mode, state.session.Current().Text())
 	}
 }

@@ -14,7 +14,7 @@ import (
 	"markstack/internal/markdownedit"
 )
 
-func TestRenderedStructuralLeadingSpaceRefusesWithoutSwitchingMode(test *testing.T) {
+func TestRenderedStructuralLeadingSpaceEditsWithoutSwitchingMode(test *testing.T) {
 	for _, scenario := range []struct {
 		name, source, after, hint string
 		row                       int
@@ -30,8 +30,13 @@ func TestRenderedStructuralLeadingSpaceRefusesWithoutSwitchingMode(test *testing
 			if err := driver.Type(" "); err != nil {
 				test.Fatal(err)
 			}
-			if state.mode != renderedMode || !state.rich.active || driver.Snapshot().Focused != richInputID || current.Dirty() || current.Editor.CanUndo() || current.Text() != strings.ReplaceAll(scenario.source, "\n", "\r\n") || !strings.Contains(state.message, "源码") || !strings.Contains(state.message, scenario.hint) || !strings.Contains(state.message, "结构") {
-				test.Fatalf("leading space changed document or mode: mode=%v source=%q message=%q", state.mode, current.Text(), state.message)
+			spaceSource := strings.ReplaceAll(strings.Replace(scenario.after, "X", " ", 1), "\n", "\r\n")
+			if state.mode != renderedMode || !state.rich.active || driver.Snapshot().Focused != richInputID || !current.Dirty() || !current.Editor.CanUndo() || current.Text() != spaceSource || state.message != "" {
+				test.Fatalf("leading space failed: source=%q message=%q", current.Text(), state.message)
+			}
+			expectRenderedCollisionSave(test, state, driver, filename, append([]byte{0xef, 0xbb, 0xbf}, []byte(spaceSource)...))
+			if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+				test.Fatal(err)
 			}
 			expectRenderedCollisionSave(test, state, driver, filename, original)
 			if err := driver.Type("X"); err != nil {
@@ -44,12 +49,12 @@ func TestRenderedStructuralLeadingSpaceRefusesWithoutSwitchingMode(test *testing
 	}
 }
 
-func TestRenderedStructuralTextAllowsInteriorSpaceAfterRefusal(test *testing.T) {
+func TestRenderedStructuralTextAllowsInteriorSpaceAfterPrefixExpansion(test *testing.T) {
 	for _, scenario := range []struct {
 		name, source, want string
 	}{
-		{"heading", "## 本周任务\n", "## X 本周任务\n"},
-		{"task", "- [ ] 确认需求\n", "- [ ] X 确认需求\n"},
+		{"heading", "## 本周任务\n", "##  X 本周任务\n"},
+		{"task", "- [ ] 确认需求\n", "- [ ]  X 确认需求\n"},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
 			state, driver, filename, _ := renderedSourceCollisionFixture(test, scenario.source, false, 1200)
@@ -63,7 +68,7 @@ func TestRenderedStructuralTextAllowsInteriorSpaceAfterRefusal(test *testing.T) 
 				test.Fatal(err)
 			}
 			state.rich.input.BreakUndoGroup()
-			state.rich.input.MoveTo(1, false)
+			state.rich.input.MoveTo(strings.Index(state.rich.input.String(), "X")+1, false)
 			if err := driver.Type(" "); err != nil {
 				test.Fatal(err)
 			}
@@ -474,7 +479,7 @@ func TestRenderedReadOnlyBlockClickKeepsViewAndSource(test *testing.T) {
 	expectRenderedCollisionSave(test, state, driver, filename, original)
 }
 
-func TestRenderedRefusedSpaceKeepsPriorSafeEditHistory(test *testing.T) {
+func TestRenderedPrefixSpaceKeepsPriorSafeEditHistory(test *testing.T) {
 	const source = "## Task\n"
 	state, driver, filename, original := renderedSourceCollisionFixture(test, source, false, 1200)
 	current := state.session.Current()
@@ -490,8 +495,14 @@ func TestRenderedRefusedSpaceKeepsPriorSafeEditHistory(test *testing.T) {
 	if err := driver.Type(" "); err != nil {
 		test.Fatal(err)
 	}
-	if current.Text() != want || state.mode != renderedMode || !strings.Contains(state.message, "源码") {
-		test.Fatalf("refused edit changed source or mode: mode=%v source=%q", state.mode, current.Text())
+	if current.Text() != "##  TaskA\r\n" || state.mode != renderedMode || state.message != "" {
+		test.Fatalf("space edit failed: %q %q", current.Text(), state.message)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+		test.Fatal(err)
+	}
+	if current.Text() != want {
+		test.Fatalf("space undo lost prior text: %q", current.Text())
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 		test.Fatal(err)

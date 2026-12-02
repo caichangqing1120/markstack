@@ -2,7 +2,9 @@ package main
 
 import (
 	"crypto/sha256"
+	"markstack/internal/editing"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
@@ -17,6 +19,14 @@ import (
 )
 
 type renderedEditor struct {
+	reveal                *inlineReveal
+	revealMuted           ui.Color
+	revealSource          string
+	revealInlines         []markdownedit.InlineSpan
+	revealSince           time.Time
+	revealAnchor          bool
+	revealAnchorY         float32
+	revealComposition     editing.Selection
 	commandSnapshot       *markdownedit.Snapshot
 	active                bool
 	virtual               bool
@@ -338,7 +348,7 @@ func (state *model) syncRendered(current *session.Document) {
 		state.rich = renderedEditor{}
 		return
 	}
-	if _, composing := rich.input.Composition(); composing || rich.input.String() == rich.block.Visible && !rich.pendingCross {
+	if _, composing := rich.input.Composition(); composing || rich.reveal != nil || rich.input.String() == rich.block.Visible && !rich.pendingCross {
 		return
 	}
 	replacement := rich.input.String()

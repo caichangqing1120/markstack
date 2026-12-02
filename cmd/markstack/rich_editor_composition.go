@@ -118,7 +118,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 	if rich.input == nil {
 		return app.TextState{}, nil
 	}
-	if result, handled := state.pasteRenderedStandaloneMarkdown(event); handled {
+	if result, handled := state.pasteRenderedCommand(event); handled {
 		return result, nil
 	}
 	if event.Kind == app.TextPaste && strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") {
@@ -128,9 +128,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		result.Redraw = true
 		return result, nil
 	}
-	if result, handled := state.pasteRenderedInlineMarkdown(event); handled {
-		return result, nil
-	}
+
 	if _, composing := rich.input.Composition(); !composing && state.slashTextEvent(event) {
 		state.invalidator.Invalidate()
 		return state.m2TextResult(), nil

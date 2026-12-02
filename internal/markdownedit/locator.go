@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark/ast"
+	extast "github.com/yuin/goldmark/extension/ast"
 	"markstack/internal/mathrender"
 )
 
@@ -328,6 +329,8 @@ func locatorInlines(source []byte, root ast.Node) []InlineSpan {
 		switch t := n.(type) {
 		case *ast.Emphasis:
 			kind, width = "emphasis", t.Level
+		case *extast.Strikethrough:
+			kind, width = "strike", 2
 		case *ast.CodeSpan:
 			kind = "code"
 		case *ast.Link:

@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 )
 
@@ -18,17 +19,10 @@ const m2FencePrefix = "(```|···|、、、|｀｀｀)"
 const m2FenceLanguage = "[a-zA-Z0-9_+.#-]*"
 
 var m2Marker = regexp.MustCompile("^(#{1,6}|[-*]|1\\.|>|--[-]?|`{1,2}|·{1,2}|、{1,2}|｀{1,2}|" + m2FencePrefix + m2FenceLanguage + "[ \t]*)$")
-var m2Fence = regexp.MustCompile("^" + m2FencePrefix + "(" + m2FenceLanguage + ")$")
 var m2Inline = regexp.MustCompile("\\*\\*([^*\\r\\n]+)\\*\\*|`([^`\\r\\n]+)`")
 var m2HalfBold = regexp.MustCompile("\\*\\*[^*\\r\\n]+\\*$")
 
-func normalizeFenceTrigger(value string) (string, bool) {
-	match := m2Fence.FindStringSubmatch(strings.TrimRight(value, " \t"))
-	if match == nil {
-		return "", false
-	}
-	return "```" + match[2], true
-}
+func normalizeFenceTrigger(value string) (string, bool) { return command.FenceTrigger(value) }
 
 func literalMarkdown(value string) string {
 	var result strings.Builder
@@ -242,7 +236,7 @@ func (state *model) enterM2Marker() gfx.EventResult {
 	}
 	rich := &state.rich
 	value := rich.input.String()
-	fence, fenced := normalizeFenceTrigger(value)
+	_, fenced := normalizeFenceTrigger(value)
 	if value != "---" && !fenced {
 		return gfx.EventResult{}
 	}
@@ -254,12 +248,10 @@ func (state *model) enterM2Marker() gfx.EventResult {
 	}
 	newline := state.session.Current().Newline()
 	if fenced {
-		replacement := fence + newline + newline + "```"
-		if state.applyM2Patch(start, end, replacement, rich.index, 0, rich.input.Caret(), nil) {
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}
-		}
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+		sel := markdownedit.TextSelection(start, end)
+		return state.applyMarkdownCommand(sel, command.CompleteFence([]byte(rich.source), sel, start, end, value, newline))
 	}
+
 	if !rich.virtualLiteral && !state.stageM2Literal(start, end, value, rich.input.Caret(), markdownedit.Paragraph) {
 		return gfx.EventResult{}
 	}

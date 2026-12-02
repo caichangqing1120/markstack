@@ -166,7 +166,7 @@ func TestRenderedPasteMultiBlockMarkdownIntoEmptyDocument(t *testing.T) {
 	}
 }
 
-func TestRenderedPasteUnsupportedDocumentFragmentRefusesWithoutSwitching(t *testing.T) {
+func TestRenderedPasteDocumentFragmentsPreserveSource(t *testing.T) {
 	for _, scenario := range []struct{ name, fragment string }{
 		{"unclosed fence", "```go\nbody\n"},
 		{"raw HTML", "# Heading\n\n<div>opaque</div>\n"},
@@ -183,9 +183,20 @@ func TestRenderedPasteUnsupportedDocumentFragmentRefusesWithoutSwitching(t *test
 			if err := driver.Pump(); err != nil {
 				t.Fatal(err)
 			}
-			if state.session.Current().Text() != "" || state.mode != renderedMode || !strings.Contains(state.message, "源码") {
-				t.Fatalf("unsafe fragment changed source or mode: source=%q, mode=%v, message=%q", state.session.Current().Text(), state.mode, state.message)
+			want := scenario.fragment
+			if scenario.name == "unclosed fence" {
+				want += "```"
 			}
+			if state.session.Current().Text() != want || state.mode != renderedMode {
+				t.Fatalf("fragment paste %q want %q", state.session.Current().Text(), want)
+			}
+			if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+				t.Fatal(err)
+			}
+			if state.session.Current().Text() != "" {
+				t.Fatal("fragment did not undo atomically")
+			}
+
 		})
 	}
 }
@@ -213,7 +224,7 @@ func TestRenderedPasteRejectsCRLFExpansionBeyondDocumentLimit(t *testing.T) {
 	if _, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextPaste, Text: fragment}); err != nil {
 		t.Fatal(err)
 	}
-	if current.Text() != "" || state.mode != renderedMode || !strings.Contains(state.message, "源码") {
+	if current.Text() != "" || state.mode != renderedMode || !strings.Contains(state.message, "大小限制") {
 		t.Fatalf("oversized CRLF paste changed source or mode: bytes=%d, mode=%v, message=%q", len(current.Text()), state.mode, state.message)
 	}
 }
@@ -637,7 +648,7 @@ func TestRenderedPasteInlineMarkdownReplacesSelectionAndReopens(t *testing.T) {
 	}
 }
 
-func TestRenderedPasteStructuralMarkdownStillRefuses(t *testing.T) {
+func TestRenderedPasteStructuralMarkdownAtParagraphEnd(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("Existing\n")
 	clickID(t, driver, renderedModeID)
@@ -649,7 +660,7 @@ func TestRenderedPasteStructuralMarkdownStillRefuses(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if state.session.Current().Text() != "Existing\n" || state.mode != renderedMode || !strings.Contains(state.message, "源码") {
+	if state.session.Current().Text() != "Existing\n\n# Heading\n\nNext\n" || state.mode != renderedMode {
 		t.Fatalf("structural paste changed source or mode: %q, mode=%v, message=%q", state.session.Current().Text(), state.mode, state.message)
 	}
 }

@@ -222,6 +222,8 @@ func (state *model) deactivateRenderedView(current *session.Document) {
 }
 
 type renderedStructureEdit struct {
+	beforeCommandSelection            text.Range
+	commandSelection                  bool
 	beforeSourceHash, afterSourceHash [32]byte
 	beforeIndex, afterIndex           int
 	beforeCaret, afterCaret           int
@@ -434,6 +436,9 @@ func (state *model) stepStructureHistory(undo bool) (app.TextState, bool) {
 			restored = state.restoreRenderedStructureView(index, caret, wantVirtual)
 		}
 		if restored {
+			if edit.commandSelection && undo && state.rich.input != nil {
+				state.rich.input.SetSelection(edit.beforeCommandSelection)
+			}
 			state.rich.renderedHistory = history
 			state.rich.sourceHistoryOffset = position
 			state.rich.trimHistory(current)

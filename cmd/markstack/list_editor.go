@@ -3,72 +3,34 @@ package main
 import (
 	"unicode/utf8"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
 func (state *model) indentRenderedList(outdent bool) gfx.EventResult {
-	rich, current := &state.rich, state.session.Current()
-	if current == nil || !rich.active || rich.block.Kind != markdownedit.ListItem {
+	if !renderedCommandIndent || !state.rich.active || state.rich.block.Kind != markdownedit.ListItem {
 		return gfx.EventResult{}
 	}
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
-	if state.refuseComposingFormat() || rich.documentID != current.ID || rich.source != current.Text() || rich.input.String() != rich.block.Visible {
+	if state.refuseComposingFormat() {
 		return result
 	}
-	prior := *rich
-	block := prior.block
-	if prior.virtual {
-		for _, candidate := range markdownedit.Parse([]byte(prior.source)) {
-			if candidate.Kind == markdownedit.ListItem && candidate.Start == prior.virtualStart && candidate.Visible == prior.input.String() {
-				block = candidate
-				break
-			}
-		}
-	}
-	patch, position, err := markdownedit.PatchListIndent([]byte(prior.source), block, outdent)
-	if err != nil {
+	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	if !ok {
 		return result
 	}
-	value := prior.source[:patch.Start] + patch.Text + prior.source[patch.End:]
-	var candidate markdown.Document
-	parseTechnicalMarkdown(&candidate, value, true)
-	blocks := markdownedit.Parse([]byte(value))
-	normalizeRenderedTasks(&candidate, blocks)
-	target := -1
-	for index, mapped := range renderedMapping(&candidate, blocks) {
-		if mapped >= 0 && blocks[mapped].Kind == markdownedit.ListItem && blocks[mapped].Start == position {
-			target = index
-			break
-		}
+	dir := 1
+	if outdent {
+		dir = -1
 	}
-	if target < 0 {
-		state.message = "此列表无法在排版模式安全缩进；原文未改，请手动切换源码模式"
-		return result
-	}
-	selection := directedCodeSelection(prior.input)
-	before := shiftedSelection(selection, utf8.RuneCountInString(prior.source[:block.Start]))
-	after := shiftedSelection(selection, utf8.RuneCountInString(value[:position]))
-	if err := applyMarkdownPatch(current, patch, before, after); err != nil {
-		state.message = err.Error()
-		return result
-	}
-	state.parseEditableMarkdown(value)
-	normalizeRenderedTasks(&state.parsed, blocks)
-	result = state.activateRendered(target)
-	if state.rich.active {
-		state.rich.input.SetSelection(selection)
-		state.rememberRenderedStructure(prior.renderedHistory, prior.appliedEdits+prior.sourceHistoryOffset, prior.source, prior.index, prior.input.Caret(), prior.virtualState())
-		state.historyReveal = true
-		state.message = ""
-	}
-	return result
+	return state.applyMarkdownCommand(sel, command.Indent([]byte(state.rich.source), sel, dir, state.session.Current().Newline()))
 }
 
 func shiftedSelection(selection text.Range, offset int) text.Range {

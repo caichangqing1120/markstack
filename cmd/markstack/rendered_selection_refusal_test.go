@@ -1,13 +1,12 @@
 package main
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
 )
 
-func TestRenderedCrossBlockMultilinePasteRefusesWithoutSourceChange(test *testing.T) {
+func TestRenderedCrossBlockMultilinePasteAndUndoPreserveSource(test *testing.T) {
 	state, driver, filename, original := renderedSourceCollisionFixture(test, "# 标题\n\n正文\n\n尾段\n", false, 1200)
 	clickID(test, driver, renderedRows.At(0))
 	if err := driver.Key(gfx.KeyDown, gfx.ModifierShift); err != nil {
@@ -21,8 +20,12 @@ func TestRenderedCrossBlockMultilinePasteRefusesWithoutSourceChange(test *testin
 		test.Fatal(err)
 	}
 	current := state.session.Current()
-	if state.mode != renderedMode || current.Text() != string(original[3:]) || current.Dirty() || !state.selection.active || !strings.Contains(state.message, "源码模式") {
-		test.Fatalf("unsafe paste changed source or mode: mode=%v source=%q dirty=%v message=%q", state.mode, current.Text(), current.Dirty(), state.message)
+	if state.mode != renderedMode || current.Text() != "# 标题\r\n\r\n新\r\n行\r\n\r\n尾段\r\n" {
+		test.Fatalf("paste %q", current.Text())
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+		test.Fatal(err)
 	}
 	expectRenderedCollisionSave(test, state, driver, filename, original)
+
 }

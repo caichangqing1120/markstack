@@ -250,7 +250,7 @@ func TestRenderedContextMenuDisablesUnsafeCrossBlockEdits(t *testing.T) {
 	}
 }
 
-func TestRenderedContextMenuPasteCanReplaceWhenCutWouldBeUnsafe(t *testing.T) {
+func TestRenderedContextMenuCutAndPasteBothSupportWholeParagraphs(t *testing.T) {
 	state, driver := testDriver(t)
 	const source = "First\n\nSecond\n\nThird\n"
 	state.session.Current().Replace(source)
@@ -261,7 +261,7 @@ func TestRenderedContextMenuPasteCanReplaceWhenCutWouldBeUnsafe(t *testing.T) {
 		t.Fatal(err)
 	}
 	selection := state.selection
-	if !selection.active || !selection.editable || state.renderedSelectionEditSafe(selection, "") || !state.renderedSelectionEditSafe(selection, "X") {
+	if !selection.active || !selection.editable || !state.renderedSelectionEditSafe(selection, "") || !state.renderedSelectionEditSafe(selection, "X") {
 		t.Fatalf("fixture needs a paste-only safe selection: %+v", selection)
 	}
 	driver.SetClipboard("X")
@@ -269,8 +269,8 @@ func TestRenderedContextMenuPasteCanReplaceWhenCutWouldBeUnsafe(t *testing.T) {
 	for _, hit := range driver.Snapshot().Hits {
 		switch hit.ID {
 		case renderedContextItems.At(renderedContextCut):
-			if !hit.Disabled {
-				t.Fatal("unsafe Cut should be disabled")
+			if hit.Disabled {
+				t.Fatal("whole-paragraph Cut should be enabled")
 			}
 		case renderedContextItems.At(renderedContextPaste):
 			if hit.Disabled {

@@ -4,14 +4,13 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
 )
 
-func TestRenderedRefusedStructuralPasteKeepsSelectedText(t *testing.T) {
+func TestRenderedStructuralPasteReplacesSelectedTextAtomically(t *testing.T) {
 	state, driver := testDriver(t)
 	const source = "Alpha beta\n\nTail\n"
 	state.session.Current().Replace(source)
@@ -28,15 +27,19 @@ func TestRenderedRefusedStructuralPasteKeepsSelectedText(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.session.Current().Text(); got != source || state.mode != renderedMode || !strings.Contains(state.message, "源码") {
-		t.Fatalf("unsafe paste changed source or mode without guidance: %q, mode=%v, message=%q", got, state.mode, state.message)
+	if got := state.session.Current().Text(); got != "Alpha \n\n# New heading\n\nBody\n\nTail\n" || state.mode != renderedMode {
+		t.Fatalf("paste %q", got)
 	}
-	if got := state.rich.input.Selection(); got != selection || state.rich.input.String() != "Alpha beta" {
-		t.Fatalf("unsafe paste lost original selection: %+v, value=%q, want=%+v", got, state.rich.input.String(), selection)
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+		t.Fatal(err)
 	}
+	if state.session.Current().Text() != source || state.rich.input.Selection() != selection {
+		t.Fatal("paste Undo did not restore source and selected text")
+	}
+
 }
 
-func TestRenderedRefusedCRLFPastePreservesDiskAndSelection(t *testing.T) {
+func TestRenderedCRLFPastePreservesBOMAndUndo(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "draft.md")
 	original := []byte("\xef\xbb\xbf# Title\r\n\r\nAlpha beta\r\n\r\nTail\r\n")
 	if err := os.WriteFile(path, original, 0600); err != nil {
@@ -56,17 +59,23 @@ func TestRenderedRefusedCRLFPastePreservesDiskAndSelection(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || state.session.Current().Text() != string(original[3:]) ||
-		state.rich.input.Selection() != selection || !strings.Contains(state.message, "源码") {
-		t.Fatalf("CRLF paste changed rendered draft: mode=%v source=%q selection=%+v message=%q",
-			state.mode, state.session.Current().Text(), state.rich.input.Selection(), state.message)
+	if state.mode != renderedMode || state.session.Current().Text() != "# Title\r\n\r\nAlpha \r\n\r\nOne\r\nTwo\r\n\r\nTail\r\n" {
+		t.Fatalf("CRLF paste %q", state.session.Current().Text())
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 's'); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, original) {
-		t.Fatalf("refused CRLF paste changed disk: %q, err=%v", got, err)
+	saved, err := os.ReadFile(path)
+	if err != nil || !bytes.HasPrefix(saved, []byte{0xef, 0xbb, 0xbf}) || bytes.Contains(bytes.ReplaceAll(saved, []byte("\r\n"), nil), []byte("\n")) {
+		t.Fatalf("encoding changed %q %v", saved, err)
 	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+		t.Fatal(err)
+	}
+	if state.session.Current().Text() != string(original[3:]) || state.rich.input.Selection() != selection {
+		t.Fatal("CRLF paste Undo lost bytes or selection")
+	}
+
 }
 
 func TestRenderedPlainPasteDoesNotConsultUnrelatedMultilineClipboard(t *testing.T) {

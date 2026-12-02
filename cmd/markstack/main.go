@@ -747,6 +747,14 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if index, ok := event.Target.In(htmlBlocks); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
 		return state.inspectHTMLBlock(index)
 	}
+	if event.Target == renderedSelectionID && state.selection.active && event.Modifiers == 0 && !event.Release {
+		if event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete {
+			return state.applyRenderedSelectionCommand("", false)
+		}
+		if event.Key == gfx.KeyEnter {
+			return state.applyRenderedSelectionCommand("", true)
+		}
+	}
 	if event.Target == renderedSelectionID && event.Key == gfx.KeyEscape && state.selection.active {
 		return state.collapseRenderedSelection()
 	}

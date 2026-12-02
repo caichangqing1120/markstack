@@ -69,7 +69,7 @@ func TestRenderedStyledEnterSplitsVerifiedSourceIntervals(test *testing.T) {
 	}
 }
 
-func TestRenderedUnsupportedEnterRefusesWithoutChangingSelectionOrSource(test *testing.T) {
+func TestRenderedEnterSelectionAndProtectedLinkBoundaries(test *testing.T) {
 	for _, scenario := range []struct {
 		name     string
 		fragment string
@@ -99,6 +99,23 @@ func TestRenderedUnsupportedEnterRefusesWithoutChangingSelectionOrSource(test *t
 					if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 						context.Fatal(err)
 					}
+					supported := map[string]string{
+						"plain-control": "a\n\nd", "bold-selection": "**a**\n\n**d**", "cross-style-selection": "**ab**\n\ngh",
+						"nested-cross-refused": "**a**\n\nail", "bold-start": "\n\n**abcd**", "bold-start-selection": "\n\n**cd**",
+						"bold-end-selection": "**ab**\n\n", "bold-all": "\n",
+					}
+					if body, ok := supported[scenario.name]; ok {
+						want := strings.ReplaceAll(prefix+body+suffix, "\n", "\r\n")
+						if state.session.Current().Text() != want || state.mode != renderedMode {
+							context.Fatalf("split got %q want %q", state.session.Current().Text(), want)
+						}
+						if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+							context.Fatal(err)
+						}
+						expectRenderedCollisionSave(context, state, driver, filename, original)
+						return
+					}
+
 					wantSource := strings.ReplaceAll(prefix+scenario.fragment+suffix, "\n", "\r\n")
 					current := state.session.Current()
 					if state.mode != renderedMode || !state.rich.active || state.rich.input.Selection() != scenario.target ||

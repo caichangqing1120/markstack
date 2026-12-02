@@ -8,7 +8,6 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
-	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
@@ -472,75 +471,6 @@ func (selection *renderedSelection) refresh(document *markdown.Document, blocks 
 		visible.WriteByte('\n')
 	}
 	selection.visible = visible.String()
-}
-
-func (state *model) finishRenderedSelection(selection renderedSelection, inserted string) gfx.EventResult {
-	state.selection = renderedSelection{}
-	current := state.session.Current()
-	if current == nil || !renderedVisibleOffset(&state.parsed, selection.first, selection.firstOffset) ||
-		!renderedVisibleOffset(&state.parsed, selection.last, selection.lastOffset) ||
-		selection.anchorVirtual == nil && !renderedVisibleOffset(&state.parsed, selection.anchorIndex, selection.anchorOffset) {
-		state.message = "选区无法安全定位；请核对文档并手动切源码模式处理"
-		state.focusRequest = renderedModeID
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
-	}
-	if !strings.ContainsAny(inserted, "\r\n") {
-		beforeCaret := 0
-		if selection.anchorVirtual == nil {
-			anchor := renderedPlain(&state.parsed, selection.anchorIndex)
-			beforeCaret = utf8.RuneCountInString(anchor[:selection.anchorOffset])
-		}
-		first := renderedPlain(&state.parsed, selection.first)
-		visiblePrefix := first[:selection.firstOffset] + inserted
-		position := selection.start + len(selection.prefix) + len(inserted)
-		source := current.Text()
-		state.parseEditableMarkdown(source)
-		if inserted == "" && selection.prefix == "" && selection.suffix == "" && len(state.parsed.Blocks) == 0 && strings.Trim(source, "\r\n") == "" && position >= 0 && position <= len(source) {
-			state.rich = renderedEditor{
-				active: true, virtual: true, documentID: current.ID, source: source,
-				input: text.NewEditor(""), block: markdownedit.Block{Kind: markdownedit.Paragraph},
-				virtualStart: position, virtualEnd: len(source), virtualSuffix: source[position:],
-			}
-			state.rememberRenderedStructure(selection.history, selection.historyPosition, selection.source, selection.anchorIndex, beforeCaret, selection.anchorVirtual)
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
-		}
-		if inserted == "" && selection.prefix == "" && selection.suffix == "" && selection.anchorVirtual != nil {
-			index := 0
-			for _, block := range state.parsed.Blocks {
-				if block.Start < position {
-					index++
-				}
-			}
-			state.rich = renderedEditor{
-				documentID: current.ID, source: source,
-				emptyTarget: &renderedEmptyTarget{index: index, start: position, end: position},
-			}
-			state.restoreRenderedEmptyTarget(current)
-			if state.rich.active {
-				state.rememberRenderedStructure(selection.history, selection.historyPosition, selection.source, selection.anchorIndex, beforeCaret, selection.anchorVirtual)
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
-			}
-		}
-		blocks := markdownedit.Parse([]byte(source))
-		for index, sourceIndex := range renderedMapping(&state.parsed, blocks) {
-			if sourceIndex < 0 {
-				continue
-			}
-			block := blocks[sourceIndex]
-			if position < block.Start || position > block.End || !strings.HasPrefix(block.Visible, visiblePrefix) {
-				continue
-			}
-			result := state.activateRendered(index)
-			if state.rich.active {
-				caret := utf8.RuneCountInString(visiblePrefix)
-				state.rich.input.MoveTo(caret, false)
-				state.rememberRenderedStructure(selection.history, selection.historyPosition, selection.source, selection.anchorIndex, beforeCaret, selection.anchorVirtual)
-				return result
-			}
-		}
-	}
-	state.specialHistorySourceFallback()
-	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 }
 
 func renderedSelectionSourceRange(source []byte, blocks []markdownedit.Block, mapping []int, first, last, firstOffset, lastOffset int) (int, int, string, string, bool) {

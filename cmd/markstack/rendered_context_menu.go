@@ -16,6 +16,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownedit/command"
 	"markstack/internal/workspace"
 )
 
@@ -770,6 +771,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		paragraphItem.Label = state.local("段落格式（需源码模式）", "Paragraph format (source mode)")
 		paragraphItem.Hint = state.local("请在源码模式修改", "Edit in source mode")
 	}
+
 	tableCandidate := context.target == tableInputID
 	tableEnabled := tableCandidate && state.renderedContextCanTable(context)
 	tableItem := components.ContextMenuItem{
@@ -1018,13 +1020,28 @@ func (state *model) performRenderedContextParagraph(context renderedContextMenu,
 		!state.renderedContextCanParagraph(context) {
 		return result
 	}
-	command := renderedContextParagraphFormats[index]
-	if command != state.renderedContextParagraphCurrent() {
-		state.runFormat(command)
-		if !state.focusRequest.IsZero() {
-			result.Focus = state.focusRequest
+	action := renderedContextParagraphFormats[index]
+	if action != state.renderedContextParagraphCurrent() && renderedCommandBlockKind {
+		sel, ok := state.markdownCommandSelection(app.TextEvent{})
+		if !ok {
+			return result
 		}
+		kind, level := markdownedit.Paragraph, 0
+		switch {
+		case action >= cmdHeading1 && action <= cmdHeading6:
+			kind, level = markdownedit.Heading, int(action-cmdHeading1)+1
+		case action == cmdQuote:
+			kind = markdownedit.Quote
+		case action == cmdBullet:
+			kind = markdownedit.ListItem
+		case action == cmdOrdered:
+			kind, level = markdownedit.ListItem, 1
+		case action == cmdTask:
+			kind, level = markdownedit.ListItem, 2
+		}
+		return state.applyMarkdownCommand(sel, command.SetBlockKind([]byte(state.rich.source), sel, kind, level, state.session.Current().Newline()))
 	}
+
 	return result
 }
 
@@ -1588,62 +1605,38 @@ func (state *model) selectAllRenderedFromContext() gfx.EventResult {
 func (state *model) renderedSelectionClipboard(key string) gfx.EventResult {
 	selection := state.selection
 	current := state.session.Current()
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
 	if !selection.active || state.mode != renderedMode || current == nil || current.ID != selection.documentID || current.Text() != selection.source {
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
+		return result
 	}
 	if !state.pendingCompositionFocus().IsZero() {
 		state.message = state.local("输入法选词尚未上屏，无法操作选区", "Finish composing text before editing the selection")
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
+		return result
 	}
-	switch key {
-	case "c":
-		return gfx.EventResult{Handled: true, ClipboardText: selection.visible, Focus: renderedSelectionID}
-	case "x":
-		if current.ReadOnly() {
-			state.message = state.local("当前文件是只读预览，无法剪切", "This file is a read-only preview")
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
-		}
-		if !selection.editable {
-			state.message = "选区包含只读块，请在 Markdown 源码模式编辑"
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
-		}
-		if !state.renderedSelectionEditSafe(selection, "") {
-			state.message = "此选区无法在排版模式安全修改；原文未改，请手动切换源码模式"
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
-		}
-		if err := current.EditRange(selection.start, selection.end, selection.prefix+selection.suffix); err != nil {
-			state.message = err.Error()
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
-		}
-		result := state.finishRenderedSelection(selection, "")
+	if key == "c" {
 		result.ClipboardText = selection.visible
 		return result
+	}
+	if current.ReadOnly() {
+		state.message = state.local("当前文件是只读预览，无法修改", "This file is a read-only preview")
+		return result
+	}
+	switch key {
+	case "x":
+		result = state.applyRenderedSelectionCommand("", false)
+		if current.Text() != selection.source {
+			result.ClipboardText = selection.visible
+		}
+		return result
 	case "v":
-		if current.ReadOnly() {
-			state.message = state.local("当前文件是只读预览，无法粘贴", "This file is a read-only preview")
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
-		}
-		if !selection.editable {
-			state.message = "选区包含只读块，请在 Markdown 源码模式编辑"
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
-		}
 		value, err := app.ClipboardText()
 		if err != nil {
 			state.message = err.Error()
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
+			return result
 		}
-		if value == "" {
-			return gfx.EventResult{Handled: true, Focus: renderedSelectionID}
+		if value != "" {
+			return state.applyRenderedSelectionCommand(value, false)
 		}
-		if !state.renderedSelectionEditSafe(selection, value) {
-			state.message = "此选区无法在排版模式安全修改；原文未改，请手动切换源码模式"
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
-		}
-		if err := current.EditRange(selection.start, selection.end, selection.prefix+value+selection.suffix); err != nil {
-			state.message = err.Error()
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
-		}
-		return state.finishRenderedSelection(selection, value)
 	}
-	return gfx.EventResult{}
+	return result
 }

@@ -31,7 +31,7 @@ func (state *model) revealSourceLocation(start, end int, reason string) {
 	end = max(start, min(end, len(source)))
 	state.deactivateRenderedView(current)
 	state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}
-	state.sourceLocation = &sourceLocation{current.ID, source, markdownedit.Selection{Anchor: start, Head: end}, reason}
+	state.sourceLocation = &sourceLocation{current.ID, source, markdownedit.TextSelection(start, end), reason}
 	state.message = ""
 }
 

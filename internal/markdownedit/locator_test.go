@@ -76,7 +76,7 @@ func TestLocatorVisibleRoundTrip(t *testing.T) {
 }
 
 func TestSelectionDirection(t *testing.T) {
-	s := Selection{Anchor: 20, Head: 4, AnchorUp: true}
+	s := Selection{Anchor: 20, Head: 4, Affinity: Upstream, Card: -1}
 	if a, b := s.Range(); a != 4 || b != 20 {
 		t.Fatalf("range=%d,%d", a, b)
 	}

@@ -388,6 +388,7 @@ func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
 			snapshot:       workspace.Snapshot{Path: draft.Path, BOM: draft.BOM, Newline: draft.Newline},
 			recoveryExists: draft.DiskExists, recoveryBaseline: draft.DiskSHA256, recoveryLocation: draft.DiskLocation,
 		}
+		document.initViewHistory()
 		if draft.Path != "" {
 			location, locationErr := workspace.CanonicalLocation(draft.Path)
 			if locationErr == nil && draft.DiskExists && location == draft.DiskLocation {

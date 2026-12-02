@@ -45,6 +45,7 @@ type Document struct {
 	recoveryExists   bool
 	recoveryBaseline [32]byte
 	recoveryLocation string
+	viewHistory      viewSelectionJournal
 }
 
 func (document *Document) Text() string { return document.Editor.String() }
@@ -100,27 +101,12 @@ func (document *Document) EditRange(start, end int, replacement string, exact ..
 		return errors.New("invalid UTF-8 edit range")
 	}
 	if len(exact) != 0 {
-		if document.Composing() {
-			return ErrCompositionPending
-		}
-		before := exact[0].Before
-		if len(exact) != 1 || min(before.Start, before.End) < 0 || max(before.Start, before.End) > document.Editor.RuneCount() {
+		if len(exact) != 1 {
 			return errors.New("invalid source selection")
 		}
-		edits := []text.Replacement{{Range: text.Range{
-			Start: utf8.RuneCountInString(value[:start]), End: utf8.RuneCountInString(value[:end]),
-		}, Text: replacement}}
-		options := text.ReplaceRangesOptions{AfterSelection: &exact[0].After}
-		if err := document.Editor.ValidateReplaceRanges(edits, options); err != nil {
-			return err
-		}
-		document.Editor.SetSelection(before)
-		return document.Editor.ReplaceRangesWith(edits, options)
+		return document.ApplyPatches([]Patch{{Start: start, End: end, Text: replacement}}, exact[0].Before, exact[0].After)
 	}
-	replacement = strings.ReplaceAll(strings.ReplaceAll(replacement, "\r\n", "\n"), "\r", "\n")
-	if document.Newline() == "\r\n" {
-		replacement = strings.ReplaceAll(replacement, "\n", "\r\n")
-	}
+	replacement = normalizedNewlines(replacement, document.Newline())
 	document.Editor.SetSelection(text.Range{
 		Start: utf8.RuneCountInString(value[:start]), End: utf8.RuneCountInString(value[:end]),
 	})
@@ -173,6 +159,7 @@ func (session *Session) Current() *Document {
 func (session *Session) NewDocument() *Document {
 	session.nextID++
 	document := &Document{ID: session.nextID, Title: fmt.Sprintf("未命名-%d.md", session.nextID), Kind: workspace.MarkdownKind, Editor: text.NewEditor("")}
+	document.initViewHistory()
 	session.Tabs = append(session.Tabs, document)
 	session.Active = len(session.Tabs) - 1
 	return document
@@ -183,6 +170,7 @@ func (session *Session) NewRichHTML() *Document {
 	document.Title = fmt.Sprintf("未命名-%d.mh", document.ID)
 	document.Kind = workspace.RichHTMLKind
 	document.Editor = text.NewEditor("<p><br></p>")
+	document.initViewHistory()
 	return document
 }
 
@@ -225,7 +213,9 @@ func (session *Session) OpenWorkspaceMarkdown(relative string) (*Document, error
 func newDiskDocument(snapshot workspace.Snapshot, kind workspace.DocumentKind) *Document {
 	editor := text.NewEditor(snapshot.Text)
 	editor.MoveTo(0, false)
-	return &Document{Path: snapshot.Path, Title: filepath.Base(snapshot.Path), Kind: kind, Editor: editor, saved: snapshot.Text, snapshot: snapshot}
+	document := &Document{Path: snapshot.Path, Title: filepath.Base(snapshot.Path), Kind: kind, Editor: editor, saved: snapshot.Text, snapshot: snapshot}
+	document.initViewHistory()
+	return document
 }
 
 func (session *Session) OpenMany(paths []string) error {
@@ -416,6 +406,11 @@ func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, err
 	if len(tabs) == 0 {
 		nextID++
 		tabs = append(tabs, &Document{ID: nextID, Title: fmt.Sprintf("未命名-%d.md", nextID), Kind: workspace.MarkdownKind, Editor: text.NewEditor("")})
+	}
+	for _, document := range tabs {
+		if document.viewHistory.editor != document.Editor {
+			document.initViewHistory()
+		}
 	}
 	for document, caret := range carets {
 		document.Editor.MoveTo(caret, false)

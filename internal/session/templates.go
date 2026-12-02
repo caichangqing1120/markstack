@@ -32,6 +32,7 @@ func (session *Session) NewFromTemplate(kind Template) (*Document, error) {
 	document := session.NewDocument()
 	document.Title = fmt.Sprintf("%s-%d.md", title, document.ID)
 	document.Editor = text.NewEditor(body)
+	document.initViewHistory()
 	document.Editor.SetSelection(text.Range{Start: 2, End: 4})
 	return document, nil
 }

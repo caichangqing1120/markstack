@@ -269,7 +269,7 @@ func (state *model) selectRendered(index int) gfx.EventResult {
 	mapping := renderedMapping(&state.parsed, blocks)
 	first, last := min(index, state.rich.index), max(index, state.rich.index)
 	anchor := byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret())
-	selection := renderedSelection{sourceSelection: markdownedit.Selection{AnchorUp: state.rich.caretUpstream}, active: true, documentID: current.ID, source: current.Text(), first: first, last: last, anchorIndex: state.rich.index, anchorOffset: anchor, extentIndex: index}
+	selection := renderedSelection{sourceSelection: markdownedit.Selection{Affinity: markdownedit.AffinityFromUpstream(state.rich.caretUpstream), Card: -1}, active: true, documentID: current.ID, source: current.Text(), first: first, last: last, anchorIndex: state.rich.index, anchorOffset: anchor, extentIndex: index}
 	if state.virtualParagraphNeedsPlaceholder() && state.rich.block.Kind == markdownedit.Paragraph {
 		selection.anchorVirtual = state.rich.virtualState()
 	}
@@ -410,11 +410,11 @@ func (selection *renderedSelection) refresh(document *markdown.Document, blocks 
 	}
 	from := point(selection.first, selection.firstOffset, false)
 	to := point(selection.last, selection.lastOffset, true)
-	up := selection.sourceSelection.AnchorUp
+	up := selection.sourceSelection.Affinity
 	if selection.anchorIndex <= selection.extentIndex {
-		selection.sourceSelection = markdownedit.Selection{Anchor: from, Head: to, AnchorUp: up}
+		selection.sourceSelection = markdownedit.Selection{Anchor: from, Head: to, Affinity: up, Card: -1}
 	} else {
-		selection.sourceSelection = markdownedit.Selection{Anchor: to, Head: from, AnchorUp: up}
+		selection.sourceSelection = markdownedit.Selection{Anchor: to, Head: from, Affinity: up, Card: -1}
 	}
 
 	if selection.anchorVirtual != nil {
@@ -558,7 +558,7 @@ func renderedSelectionSourceRange(source []byte, blocks []markdownedit.Block, ma
 	if startErr != nil || endErr != nil || start.Offset > end.Offset {
 		return 0, 0, "", "", false
 	}
-	selection := markdownedit.Selection{Anchor: start.Offset, Head: end.Offset}
+	selection := markdownedit.TextSelection(start.Offset, end.Offset)
 	from, to := selection.Range()
 	return from, to, start.Retain, end.Retain, true
 }

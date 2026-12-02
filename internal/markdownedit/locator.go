@@ -11,15 +11,6 @@ import (
 	"markstack/internal/mathrender"
 )
 
-// Selection stores directed source byte positions, independent of the view.
-// AnchorUp retains the upstream affinity at a wrapped line boundary.
-type Selection struct {
-	Anchor, Head int
-	AnchorUp     bool
-}
-
-func (s Selection) Range() (int, int) { return min(s.Anchor, s.Head), max(s.Anchor, s.Head) }
-
 type Span struct{ Start, End int }
 type InlineSpan struct {
 	Kind                                   string

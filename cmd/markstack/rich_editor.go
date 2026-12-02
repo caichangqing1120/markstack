@@ -259,6 +259,12 @@ func renderedMapping(document *markdown.Document, blocks []markdownedit.Block) [
 	cursor := 0
 	for index, rendered := range document.Blocks {
 		mapping[index] = -1
+		// A projection may split one source extent across several render blocks.
+		// Only discard source blocks wholly to the left, never scan candidates
+		// away as a side effect of matching (or failing to match) this block.
+		for cursor < len(blocks) && blocks[cursor].End <= rendered.Start {
+			cursor++
+		}
 		best, extent := -1, int(^uint(0)>>1)
 		for j := cursor; j < len(blocks); j++ {
 			block := blocks[j]
@@ -285,7 +291,6 @@ func renderedMapping(document *markdown.Document, blocks []markdownedit.Block) [
 		}
 		if best >= 0 {
 			mapping[index] = best
-			cursor = best + 1
 		}
 	}
 	return mapping

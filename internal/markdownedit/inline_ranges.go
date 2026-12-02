@@ -1,0 +1,197 @@
+package markdownedit
+
+import (
+	"bytes"
+	"sort"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	extast "github.com/yuin/goldmark/extension/ast"
+	gmparser "github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/text"
+	"markstack/internal/markdownsyntax"
+	"markstack/internal/mathrender"
+)
+
+// ParseInlines returns source-only metadata for future inline commands. It
+// parses once, using the same grammar as Parse, without changing source bytes.
+// This opt-in entry point leaves the existing block and rendering parsers intact.
+//
+// Inlines are ordered by source start, enclosing span first at equal starts.
+// Containment describes nesting; all ranges are half-open UTF-8 byte offsets.
+// Content includes any spaces/newlines inside delimiters, even when a code
+// span's displayed text trims or normalizes them. Link/image MarkerClose includes
+// the closing label bracket and destination/reference syntax, but no definition.
+func ParseInlines(source []byte) []InlineSpan {
+	if len(source) == 0 || !utf8.Valid(source) {
+		return nil
+	}
+	context := &inlineRangeContext{Context: gmparser.NewContext(), captured: make(map[ast.Node]InlineSpan)}
+	reader := text.NewReader(source)
+	if metadata, ok := markdownsyntax.Metadata(string(source)); ok {
+		reader.Advance(metadata.End)
+	} else if bytes.HasPrefix(source, []byte("\xef\xbb\xbf")) {
+		reader.Advance(3)
+	}
+	root := inlineRangesParser().Parse(reader, gmparser.WithContext(context))
+	return sourceInlines(source, root, context.captured)
+}
+
+// Keep capture state on this parse only. Registering another global goldmark
+// ContextKey would enlarge the context store of every legacy/render parse too.
+type inlineRangeContext struct {
+	gmparser.Context
+	captured map[ast.Node]InlineSpan
+}
+
+// Capture reader positions before goldmark trims code whitespace or discards
+// link syntax. In particular, child text cannot locate empty image labels,
+// nested destinations, titles with ')', or reference-link suffixes accurately.
+// This parser is opt-in; the normal Parse/render paths retain their parsers.
+var inlineRangesParser = sync.OnceValue(func() gmparser.Parser {
+	inline := gmparser.DefaultInlineParsers()
+	for i := range inline {
+		switch inline[i].Value {
+		case gmparser.NewLinkParser(), gmparser.NewCodeSpanParser():
+			inline[i].Value = inlineRangeParser{inline[i].Value.(gmparser.InlineParser)}
+		}
+	}
+	return goldmark.New(
+		goldmark.WithParser(gmparser.NewParser(
+			gmparser.WithBlockParsers(gmparser.DefaultBlockParsers()...),
+			gmparser.WithInlineParsers(inline...),
+			gmparser.WithParagraphTransformers(gmparser.DefaultParagraphTransformers()...),
+		)),
+		goldmark.WithExtensions(extension.GFM, mathrender.Markdown{}, markdownsyntax.Markdown{}),
+	).Parser()
+})
+
+type inlineRangeParser struct{ gmparser.InlineParser }
+
+func (p inlineRangeParser) CloseBlock(parent ast.Node, reader text.Reader, context gmparser.Context) {
+	if closer, ok := p.InlineParser.(gmparser.CloseBlocker); ok {
+		closer.CloseBlock(parent, reader, context)
+	}
+}
+
+func (p inlineRangeParser) Parse(parent ast.Node, reader text.Reader, context gmparser.Context) ast.Node {
+	_, before := reader.Position()
+	node := p.InlineParser.Parse(parent, reader, context)
+	_, after := reader.Position()
+	var in InlineSpan
+	switch n := node.(type) {
+	case *ast.Link:
+		in = inlineSourceSpan("link", n.Pos(), n.Pos()+1, before.Start, after.Start)
+	case *ast.Image:
+		in = inlineSourceSpan("image", n.Pos(), n.Pos()+2, before.Start, after.Start)
+	case *ast.CodeSpan:
+		input := reader.Source()
+		width := 0
+		for before.Start+width < len(input) && input[before.Start+width] == '`' {
+			width++
+		}
+		in = inlineSourceSpan("code", before.Start, before.Start+width, after.Start-width, after.Start)
+	default:
+		return node
+	}
+	context.(*inlineRangeContext).captured[node] = in
+	return node
+}
+
+func inlineSourceSpan(kind string, start, contentStart, contentEnd, end int) InlineSpan {
+	return InlineSpan{Kind: kind, Span: Span{start, end}, MarkerOpen: Span{start, contentStart}, Content: Span{contentStart, contentEnd}, MarkerClose: Span{contentEnd, end}}
+}
+
+// sourceInlines visits the parsed tree once in postorder. Returning the entire
+// source extent of a child (including its markers) keeps outer emphasis ranges
+// correct around links, images, formulas, custom styles and nested emphasis.
+func sourceInlines(source []byte, root ast.Node, captured map[ast.Node]InlineSpan) []InlineSpan {
+	var ranges []InlineSpan
+	var visit func(ast.Node) Span
+	visit = func(node ast.Node) Span {
+		content := Span{len(source), -1}
+		for child := node.FirstChild(); child != nil; child = child.NextSibling() {
+			r := visit(child)
+			if r.Start <= r.End {
+				content.Start, content.End = min(content.Start, r.Start), max(content.End, r.End)
+			}
+		}
+		var in InlineSpan
+		if tracked, ok := captured[node]; ok {
+			in = tracked
+		} else {
+			switch n := node.(type) {
+			case *ast.Text:
+				return Span{n.Segment.Start, n.Segment.Stop}
+			case *ast.RawHTML:
+				if n.Segments.Len() > 0 {
+					return Span{n.Segments.At(0).Start, n.Segments.At(n.Segments.Len() - 1).Stop}
+				}
+			case *ast.AutoLink:
+				// AutoLink keeps its label outside the child list. Verify the raw
+				// spelling before using Pos, including GFM's bare URL form.
+				start, label := n.Pos(), n.Label(source)
+				if start >= 0 && start < len(source) {
+					body := start
+					if source[start] == '<' {
+						body++
+					} else if bytes.ContainsRune([]byte(" *_~("), rune(source[start])) {
+						// GFM linkify consumes one prefix character but records
+						// Pos before it. The prefix remains ordinary source text.
+						start++
+						body = start
+					}
+					end := body + len(label)
+					if end <= len(source) && bytes.Equal(source[body:end], label) {
+						if body > start && end < len(source) && source[end] == '>' {
+							in = inlineSourceSpan("link", start, body, end, end+1)
+						} else if body == start {
+							in = inlineSourceSpan("link", start, start, end, end)
+						}
+					}
+				}
+			case *markdownsyntax.Inline:
+				kind := [...]string{"highlight", "underline", "subscript", "superscript"}[n.Style]
+				in = inlineSourceSpan(kind, n.Open.Start, n.Open.Stop, n.Close.Start, n.Close.Stop)
+			case *mathrender.Inline:
+				in = inlineSourceSpan("math", n.Range.Start, n.Range.Start+1, n.Range.Stop-1, n.Range.Stop)
+			case *ast.Emphasis:
+				kind := "emphasis"
+				if n.Level == 2 {
+					kind = "strong"
+				}
+				in = delimitedSourceSpan(source, kind, content, n.Level, "*_")
+			case *extast.Strikethrough:
+				in = delimitedSourceSpan(source, "strike", content, 2, "~")
+			}
+		}
+		if in.Kind == "" || in.Span.Start < 0 || in.Span.Start > in.Content.Start || in.Content.Start > in.Content.End || in.Content.End > in.Span.End || in.Span.End > len(source) {
+			return content
+		}
+		ranges = append(ranges, in)
+		return in.Span
+	}
+	visit(root)
+	sort.SliceStable(ranges, func(i, j int) bool {
+		if ranges[i].Span.Start == ranges[j].Span.Start {
+			return ranges[i].Span.End > ranges[j].Span.End
+		}
+		return ranges[i].Span.Start < ranges[j].Span.Start
+	})
+	return ranges
+}
+
+func delimitedSourceSpan(source []byte, kind string, content Span, width int, markers string) InlineSpan {
+	start, end := content.Start-width, content.End+width
+	if width < 1 || start < 0 || content.End < content.Start || end > len(source) {
+		return InlineSpan{}
+	}
+	open, close := source[start:content.Start], source[content.End:end]
+	if !bytes.ContainsRune([]byte(markers), rune(open[0])) || !bytes.Equal(open, bytes.Repeat(open[:1], width)) || !bytes.Equal(open, close) {
+		return InlineSpan{}
+	}
+	return inlineSourceSpan(kind, start, content.Start, content.End, end)
+}

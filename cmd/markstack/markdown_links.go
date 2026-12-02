@@ -306,7 +306,7 @@ func (state *model) previewAnchor(canvas *gfx.Canvas, bounds ui.Rect) {
 		state.pendingAnchor = -1
 		index := sort.Search(len(state.parsed.Blocks), func(index int) bool { return state.parsed.Blocks[index].Start >= start })
 		if index < len(state.preview.blocks) && state.parsed.Blocks[index].Start == start {
-			if state.mode == renderedMode {
+			if state.mode == renderedMode && state.sourceLocation == nil && !(state.rich.active && state.rich.index == index) && !(state.codeBlock.active && state.codeBlock.renderedIndex == index) && !(state.table.active && state.table.renderedIndex == index) {
 				result := state.activateRendered(index)
 				state.focusRequest = result.Focus
 				state.invalidator.Invalidate()

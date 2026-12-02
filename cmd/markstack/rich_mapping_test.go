@@ -68,7 +68,7 @@ func TestRenderedReadOnlyCollisionRefusesWithoutSwitchingView(test *testing.T) {
 				test.Run(fmt.Sprintf("%s/dark-%v/width-%d", scenario.name, dark, width), func(context *testing.T) {
 					state, driver, filename, original := renderedSourceCollisionFixture(context, scenario.source, dark, width)
 					clickID(context, driver, renderedRows.At(0))
-					if state.mode != renderedMode || driver.Snapshot().Focused == sourceID || state.rich.active || !strings.Contains(state.message, "源码") {
+					if state.mode != renderedMode || driver.Snapshot().Focused == sourceID || state.rich.active || state.sourceLocation == nil {
 						context.Errorf("read-only block activated another source interval: mode=%v rich=%v source-index=%d", state.mode, state.rich.active, state.rich.sourceIndex)
 					}
 					if state.session.Current().Dirty() {
@@ -129,7 +129,7 @@ func TestRenderedReadOnlyClickRetainsExplicitSourcePosition(test *testing.T) {
 				before := state.session.Current().Editor.Selection()
 				clickID(context, driver, renderedModeID)
 				clickID(context, driver, renderedRows.At(2))
-				if state.mode != renderedMode || driver.Snapshot().Focused == sourceID || state.rich.active || !strings.Contains(state.message, "源码") {
+				if state.mode != renderedMode || driver.Snapshot().Focused == sourceID || state.rich.active || state.sourceLocation == nil {
 					context.Fatal("multi-paragraph quote did not keep the rendered view")
 				}
 				selection := state.session.Current().Editor.Selection()

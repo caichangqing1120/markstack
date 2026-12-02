@@ -146,7 +146,7 @@ func TestRenderedSourceHistoryKeepsHiddenSyntaxUntilManualSourceSwitch(test *tes
 					if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 						context.Fatal(err)
 					}
-					if state.mode != renderedMode || state.rich.active || current.Editor.Selection() != target || driver.Snapshot().Focused != renderedModeID || state.message == "" {
+					if state.mode != renderedMode || state.rich.active || current.Editor.Selection() != target || driver.Snapshot().Focused != renderedModeID || state.sourceLocation == nil {
 						context.Fatalf("hidden Source syntax changed the view or selection: mode=%v selection=%+v", state.mode, current.Editor.Selection())
 					}
 					expectRenderedCollisionSave(context, state, driver, filename, original)

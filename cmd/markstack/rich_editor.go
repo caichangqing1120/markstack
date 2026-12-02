@@ -497,6 +497,9 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 }
 
 type renderedSelection struct {
+	sourceSelection markdownedit.Selection
+	locator         *markdownedit.Locator
+	projection      []markdownedit.Span
 	active          bool
 	editable        bool
 	documentID      int
@@ -567,17 +570,13 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 	blocks := markdownedit.Parse([]byte(current.Text()))
 	mapping := renderedMapping(&state.parsed, blocks)
 	if mapping[index] < 0 {
-		if kind := state.parsed.Blocks[index].Kind; kind == markdown.Rule {
-			state.deactivateRenderedView(current)
-			state.rich.emptyTarget = nil
-			return gfx.EventResult{Handled: true, Repaint: true}
-		}
 		state.deactivateRenderedView(current)
 		state.rich.emptyTarget = nil
-		state.message = "此块无法在排版模式编辑，请手动切换源码模式"
+		state.revealSourceLocation(state.parsed.Blocks[index].Start, state.parsed.Blocks[index].Start, "此块的语法暂不支持排版编辑，原文可在此查看")
 		state.focusRequest = renderedModeID
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 	}
+	state.sourceLocation = nil
 	block := blocks[mapping[index]]
 	history, position := state.renderedHistorySnapshot(current)
 	state.selection = renderedSelection{}
@@ -737,7 +736,7 @@ func (state *model) selectRendered(index int) gfx.EventResult {
 	mapping := renderedMapping(&state.parsed, blocks)
 	first, last := min(index, state.rich.index), max(index, state.rich.index)
 	anchor := byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret())
-	selection := renderedSelection{active: true, documentID: current.ID, source: current.Text(), first: first, last: last, anchorIndex: state.rich.index, anchorOffset: anchor, extentIndex: index}
+	selection := renderedSelection{sourceSelection: markdownedit.Selection{AnchorUp: state.rich.caretUpstream}, active: true, documentID: current.ID, source: current.Text(), first: first, last: last, anchorIndex: state.rich.index, anchorOffset: anchor, extentIndex: index}
 	if state.virtualParagraphNeedsPlaceholder() && state.rich.block.Kind == markdownedit.Paragraph {
 		selection.anchorVirtual = state.rich.virtualState()
 	}
@@ -882,6 +881,40 @@ func (selection *renderedSelection) setVirtualExtent(index int, document *markdo
 }
 
 func (selection *renderedSelection) refresh(document *markdown.Document, blocks []markdownedit.Block, mapping []int) {
+	locator := markdownedit.NewLocator([]byte(selection.source))
+	selection.locator = locator
+	selection.projection = make([]markdownedit.Span, len(document.Blocks))
+	for i, r := range document.Blocks {
+		selection.projection[i] = markdownedit.Span{Start: r.Start, End: r.End}
+	}
+
+	point := func(index, offset int, upstream bool) int {
+		if index < 0 || index >= len(document.Blocks) {
+			return 0
+		}
+		r := document.Blocks[index]
+		b := locator.BlockAt(r.Start)
+		if b >= 0 {
+			if upstream {
+				return locator.VisibleToSourceUpstream(b, offset)
+			}
+			return locator.VisibleToSource(b, offset)
+		}
+		return r.Start
+	}
+	from := point(selection.first, selection.firstOffset, false)
+	to := point(selection.last, selection.lastOffset, true)
+	up := selection.sourceSelection.AnchorUp
+	if selection.anchorIndex <= selection.extentIndex {
+		selection.sourceSelection = markdownedit.Selection{Anchor: from, Head: to, AnchorUp: up}
+	} else {
+		selection.sourceSelection = markdownedit.Selection{Anchor: to, Head: from, AnchorUp: up}
+	}
+
+	if selection.anchorVirtual != nil {
+		selection.sourceSelection.Anchor = selection.anchorVirtual.start
+	}
+
 	if selection.first < 0 || selection.last < selection.first || selection.last >= len(document.Blocks) {
 		selection.start, selection.end, selection.prefix, selection.suffix, selection.visible, selection.editable = 0, 0, "", "", "", false
 		return
@@ -1028,20 +1061,40 @@ func normalizeRenderedTasks(document *markdown.Document, blocks []markdownedit.B
 	})
 }
 
+// Use source identity first. Content is only a compatibility fallback for
+// renderer spans whose source extent is unavailable.
 func renderedMapping(document *markdown.Document, blocks []markdownedit.Block) []int {
 	mapping := make([]int, len(document.Blocks))
 	cursor := 0
-	for index := range mapping {
+	for index, rendered := range document.Blocks {
 		mapping[index] = -1
-		for sourceIndex := cursor; sourceIndex < len(blocks); sourceIndex++ {
-			if blocks[sourceIndex].Editable && blocks[sourceIndex].Start > document.Blocks[index].End {
+		best, extent := -1, int(^uint(0)>>1)
+		for j := cursor; j < len(blocks); j++ {
+			block := blocks[j]
+			if block.Start > rendered.End {
 				break
 			}
-			cursor = sourceIndex + 1
-			if blocks[sourceIndex].Editable && renderedMatches(document, index, blocks[sourceIndex]) {
-				mapping[index] = sourceIndex
-				break
+			if !block.Editable {
+				continue
 			}
+			if rendered.End > rendered.Start && block.Start >= rendered.Start && block.End <= rendered.End && block.End-block.Start < extent {
+				best, extent = j, block.End-block.Start
+			}
+		}
+		if best < 0 {
+			for j := cursor; j < len(blocks); j++ {
+				if blocks[j].Start > rendered.End {
+					break
+				}
+				if blocks[j].Editable && renderedMatches(document, index, blocks[j]) {
+					best = j
+					break
+				}
+			}
+		}
+		if best >= 0 {
+			mapping[index] = best
+			cursor = best + 1
 		}
 	}
 	return mapping
@@ -1062,7 +1115,9 @@ func renderedSelectionSourceRange(source []byte, blocks []markdownedit.Block, ma
 	if startErr != nil || endErr != nil || start.Offset > end.Offset {
 		return 0, 0, "", "", false
 	}
-	return start.Offset, end.Offset, start.Retain, end.Retain, true
+	selection := markdownedit.Selection{Anchor: start.Offset, Head: end.Offset}
+	from, to := selection.Range()
+	return from, to, start.Retain, end.Retain, true
 }
 
 func renderedMatches(document *markdown.Document, index int, block markdownedit.Block) bool {
@@ -3049,7 +3104,8 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.paintTableCellHits(canvas, palette, index, layout.tableCellBase, x, y, layout)
 			continue
 		}
-		if state.selection.active && index >= state.selection.first && index <= state.selection.last && mapping[index] < 0 {
+		_, _, sourceSelected := state.selection.projectedRange(index, len(renderedPlain(&state.parsed, index)))
+		if state.selection.active && sourceSelected && mapping[index] < 0 {
 			selectionColor := palette.accent
 			selectionColor.Alpha = 0.18
 			switch {

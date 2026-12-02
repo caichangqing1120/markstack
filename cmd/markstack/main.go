@@ -271,6 +271,7 @@ type model struct {
 	codeCopy               codeCopyFeedback
 	table                  tableEditor
 	html                   richHTMLView
+	sourceLocation         *sourceLocation
 	selection              renderedSelection
 	parsed                 markdown.Document
 	compositionPreview     markdown.Document
@@ -1093,36 +1094,19 @@ func (state *model) navigateOutline(index int) bool {
 		}
 		return false
 	}
-	if state.mode != editMode {
-		targetStart := byteOffsetOfRune(state.session.Current().Text(), state.outlines[index].Rune)
-		for blockIndex := range state.parsed.Blocks {
-			block := &state.parsed.Blocks[blockIndex]
-			if block.Kind == markdown.Heading && block.Start == targetStart && block.Level == state.outlines[index].Level && renderedPlain(&state.parsed, blockIndex) == state.outlines[index].Title && blockIndex < len(state.preview.blocks) {
-				// Marked text owns the keyboard until it is committed: refuse the
-				// jump before scrolling, or the composing editor leaves the
-				// viewport and cannot keep the focus it still owns.
-				if state.pendingCompositionFocus() != (gfx.ID{}) {
-					return true
-				}
-				state.previewScroll = max(0, state.preview.blocks[blockIndex].top-8)
-				if state.mode == renderedMode {
-					// A rendered outline jump must leave native input focused so
-					// the very next keystroke edits the target heading.
-					state.activateRendered(blockIndex)
-				} else {
-					state.deactivateRenderedView(state.session.Current())
-				}
-				return true
-			}
-		}
-	}
 	if state.pendingCompositionFocus() != (gfx.ID{}) {
 		return true
 	}
 	if state.mode != editMode {
-		state.message = "大纲位置无法在当前视图安全定位；请手动切换源码模式查看"
+		target := byteOffsetOfRune(state.session.Current().Text(), state.outlines[index].Rune)
+		locator := markdownedit.NewLocator([]byte(state.session.Current().Text()))
+		if owner := locator.BlockAt(target); owner >= 0 {
+			target = locator.VisibleToSource(owner, len(locator.Blocks[owner].Visible))
+		}
+		state.focusMarkdownSource(target, target, state.mode == renderedMode)
 		return true
 	}
+
 	state.session.Current().Editor.MoveTo(state.outlines[index].Rune, false)
 	return true
 }
@@ -1832,6 +1816,7 @@ func (state *model) resetDocumentView() {
 	state.writing = writingMotion{}
 	state.sourceShift = 0
 	state.anchor = scrollMotion{}
+	state.sourceLocation = nil
 	state.pendingAnchor = -1
 	state.pendingSourceAnchor = -1
 	state.sourceAnchor = scrollMotion{}

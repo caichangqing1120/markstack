@@ -12,15 +12,10 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
-	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
 )
 
 const maxDocumentMatches = 10000
-
-const sourceOnlyFindHint = "此匹配无法在当前视图定位；请手动切换 Markdown 源码模式查看"
-
-const hiddenSourceFindHintPrefix = "排版查找另有 "
 
 type renderedMatch struct {
 	block      int
@@ -75,9 +70,7 @@ func (state *model) syncDocumentFind() {
 	state.findMatches = state.findMatches[:0]
 	state.findEnds = state.findEnds[:0]
 	state.findVisual = state.findVisual[:0]
-	if state.message == sourceOnlyFindHint || strings.HasPrefix(state.message, hiddenSourceFindHintPrefix) {
-		state.message = ""
-	}
+	state.sourceLocation = nil
 	if state.findError != "" && state.message == state.findError {
 		state.message = ""
 	}
@@ -140,65 +133,29 @@ func (state *model) syncDocumentFind() {
 		state.selectDocumentMatch()
 		return
 	}
-	if state.mode == renderedMode {
-		state.parseEditableMarkdown(source)
-		blocks := markdownedit.Parse([]byte(source))
-		mapping := renderedMapping(&state.parsed, blocks)
-		complexMatch := false
-		for index := range state.parsed.Blocks {
-			if state.parsed.Blocks[index].Kind == markdown.Table {
-				if !state.appendRenderedTableMatches(index, query) {
-					return
-				}
-				continue
-			}
-			value := renderedPlain(&state.parsed, index)
-			sourceIndex := mapping[index]
-			for offset := 0; offset <= len(value)-len(query); {
-				found := strings.Index(value[offset:], query)
-				if found < 0 {
+	if state.mode == renderedMode || state.mode == readMode {
+		state.syncMarkdownSourceFind(source, query)
+		if state.pendingCompositionFocus() != (gfx.ID{}) && len(state.findMatches) > 0 {
+			allHidden := true
+			for _, m := range state.findVisual {
+				if m.block >= 0 {
+					allHidden = false
 					break
 				}
-				offset += found
-				if sourceIndex < 0 || !renderedFindLiteralMatch(source, blocks[sourceIndex], value, query, offset, state.parsed.Spans(&state.parsed.Blocks[index])) {
-					complexMatch = true
-					break
-				}
-				if !state.appendVisualFindMatch(renderedMatch{block: index, start: offset, end: offset + len(query)}) {
-					return
-				}
-				offset += len(query)
 			}
-			if complexMatch {
-				break
+			if allHidden {
+				state.findDeferred = true
+				state.findMatches = nil
+				state.findEnds = nil
+				state.findVisual = nil
 			}
 		}
-		if len(state.findVisual) == 0 && strings.Contains(source, query) {
-			complexMatch = true
-		}
-		if !complexMatch {
-			if hidden := strings.Count(source, query) - len(state.findVisual); hidden > 0 {
-				state.message = hiddenSourceFindHintPrefix + strconv.Itoa(hidden) + " 处仅在源码中可见的匹配；请手动切换 Markdown 源码模式查看"
-			}
-			state.findMode = renderedMode
-			state.selectDocumentMatch()
-			return
-		}
-		// Preserve the composing editor until the marked text is committed.
-		if state.pendingCompositionFocus() != (gfx.ID{}) {
-			state.findDeferred = true
-			state.findMode = renderedMode
-			state.selectDocumentMatch()
-			return
-		}
-		state.findMatches = state.findMatches[:0]
-		state.findVisual = state.findVisual[:0]
-		state.message = sourceOnlyFindHint
+		state.findMode = state.mode
+		state.selectDocumentMatch()
+		return
 	}
+
 	state.findMode = state.mode
-	if state.mode == readMode {
-		state.message = sourceOnlyFindHint
-	}
 	for offset := 0; offset <= len(source)-len(query); {
 		found := strings.Index(source[offset:], query)
 		if found < 0 {
@@ -233,55 +190,6 @@ func (state *model) appendVisualFindMatch(match renderedMatch) bool {
 	return true
 }
 
-func (state *model) appendRenderedTableMatches(index int, query string) bool {
-	block := &state.parsed.Blocks[index]
-	flatOffset := 0
-	for cellIndex, cell := range state.parsed.Cells(block) {
-		if cellIndex > 0 {
-			flatOffset++
-		}
-		var visible strings.Builder
-		for _, span := range state.parsed.CellSpans(cell) {
-			visible.WriteString(span.Text)
-		}
-		value := visible.String()
-		for offset := 0; offset <= len(value)-len(query); {
-			found := strings.Index(value[offset:], query)
-			if found < 0 {
-				break
-			}
-			offset += found
-			if !state.appendVisualFindMatch(renderedMatch{
-				block: index, start: flatOffset + offset, end: flatOffset + offset + len(query),
-				cell: cellIndex, cellStart: offset,
-			}) {
-				return false
-			}
-			offset += len(query)
-		}
-		flatOffset += len(value)
-	}
-	return true
-}
-
-func renderedFindLiteralMatch(source string, block markdownedit.Block, visible, query string, offset int, spans []markdown.Span) bool {
-	if source[block.Start:block.End] == visible {
-		return true
-	}
-	position := 0
-	for _, span := range spans {
-		next := position + len(span.Text)
-		if position <= offset && offset+len(query) <= next && span.Image == "" {
-			end := block.CaretSourceOffset(offset + len(query))
-			start := end - len(query)
-			_, firstRuneSize := utf8.DecodeRuneInString(query)
-			return start >= block.Start && end <= block.End && source[start:end] == query && block.CaretSourceOffset(offset+firstRuneSize) == start+firstRuneSize
-		}
-		position = next
-	}
-	return false
-}
-
 // closeDocumentFind closes the find bar and reports which control owns the
 // next keystroke. A rendered match becomes the active native block so typing
 // continues at the jump target instead of being dropped on an invisible view.
@@ -295,45 +203,22 @@ func (state *model) closeDocumentFind() gfx.ID {
 	if current == nil {
 		return gfx.ID{}
 	}
-	if current.Kind == workspace.MarkdownKind && state.mode == renderedMode && state.findMode == renderedMode && len(state.findVisual) > 0 {
-		index := state.findIndex
-		if index < 0 || index >= len(state.findVisual) {
-			index = 0
-		}
-		match := state.findVisual[index]
-		if match.block >= 0 && match.block < len(state.parsed.Blocks) && state.parsed.Blocks[match.block].Kind == markdown.Table {
-			cellBase := 0
-			for blockIndex := 0; blockIndex < match.block; blockIndex++ {
-				if block := &state.parsed.Blocks[blockIndex]; block.Kind == markdown.Table {
-					cellBase += len(state.parsed.Cells(block))
-				}
+	if current.Kind == workspace.MarkdownKind && state.mode == renderedMode && state.findMode == renderedMode && len(state.findMatches) > 0 {
+		index := max(0, min(state.findIndex, len(state.findMatches)-1))
+		if state.focusMarkdownSource(state.findMatches[index], state.findEnds[index], true) {
+			if state.rich.active {
+				return richInputID
 			}
-			result := state.activateTableCell(cellBase + match.cell)
-			if state.table.active && state.table.input != nil && state.table.renderedIndex == match.block {
-				value := state.table.input.String()
-				end := match.cellStart + len(state.findQuery)
-				if match.cellStart >= 0 && end <= len(value) && value[match.cellStart:end] == state.findQuery &&
-					utf8.ValidString(value[:match.cellStart]) && utf8.ValidString(value[:end]) {
-					state.table.input.SetSelection(text.Range{
-						Start: utf8.RuneCountInString(value[:match.cellStart]), End: utf8.RuneCountInString(value[:end]),
-					})
-				}
+			if state.table.active {
+				return tableInputID
 			}
-			return result.Focus
-		}
-		result := state.activateRendered(match.block)
-		if state.rich.active {
-			value := state.rich.input.String()
-			if match.start >= 0 && match.end >= match.start && match.end <= len(value) {
-				state.rich.input.SetSelection(text.Range{
-					Start: utf8.RuneCountInString(value[:match.start]), End: utf8.RuneCountInString(value[:match.end]),
-				})
+			if state.codeBlock.active {
+				return codeInputID
 			}
-		}
-		if result.Focus != (gfx.ID{}) {
-			return result.Focus
+			return renderedModeID
 		}
 	}
+
 	if state.mode == editMode || state.mode == splitMode {
 		return sourceID
 	}
@@ -465,9 +350,14 @@ func (state *model) selectDocumentMatch() {
 		}
 		return
 	}
-	if state.findMode == renderedMode && state.mode == renderedMode && len(state.findVisual) > 0 {
+	if (state.findMode == renderedMode || state.findMode == readMode) && state.mode == state.findMode && len(state.findVisual) > 0 {
 		match := state.findVisual[state.findIndex]
-		if match.block < len(state.preview.blocks) && state.previewRect.Height > 0 {
+		if match.block < 0 || state.mode == readMode {
+			state.revealSourceLocation(state.findMatches[state.findIndex], state.findEnds[state.findIndex], "已展开匹配位置的原文")
+		} else {
+			state.sourceLocation = nil
+		}
+		if match.block >= 0 && match.block < len(state.preview.blocks) && state.previewRect.Height > 0 {
 			top := state.renderedFindMatchTop(match)
 			if top-state.previewScroll < 42 || top-state.previewScroll > state.previewRect.Height-60 {
 				state.previewScroll = max(0, top-80)

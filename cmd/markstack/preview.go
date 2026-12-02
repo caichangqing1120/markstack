@@ -522,6 +522,11 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 			part := paint
 			part.Y, part.Base = top, paint.Base+block.base
 			block.card.paint(canvas, block, part, index == excluded, appearance)
+			if selectionRange != nil {
+				if _, _, ok := selectionRange.projectedRange(index, block.view.TextLen()); ok {
+					canvas.Fill(ui.Rect{X: paint.X, Y: top, Width: block.width, Height: block.height}, paint.Look.Selection)
+				}
+			}
 			continue
 		}
 		if index == excluded {
@@ -541,19 +546,16 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 		}
 		if index == selected {
 			part.Selection = selection
-		} else if selectionRange != nil && block.kind != markdown.Code && index >= selectionRange.first && index <= selectionRange.last {
-			start, end := 0, block.view.TextLen()
+		} else if selectionRange != nil {
+			length := block.view.TextLen()
 			if block.kind == markdown.Table {
-				end = block.table.visibleLength()
+				length = block.table.visibleLength()
 			}
-			if index == selectionRange.first {
-				start = selectionRange.firstOffset
+			if start, end, ok := selectionRange.projectedRange(index, length); ok {
+				part.Selection = base.TextRange{Anchor: start, Focus: end}
 			}
-			if index == selectionRange.last {
-				end = selectionRange.lastOffset
-			}
-			part.Selection = base.TextRange{Anchor: start, Focus: end}
 		}
+
 		if block.vector.Width > 0 {
 			left := paint.X + (block.width-float32(block.vector.Width)*block.vectorScale)/2
 			paintVector(canvas, block.vector, left, top+8, block.vectorScale, appearance, part.Look.Text)
@@ -596,7 +598,10 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 			if index == tableIndex {
 				skip = cellIndex
 			}
-			selectedTable := selectionRange != nil && index >= selectionRange.first && index <= selectionRange.last
+			selectedTable := false
+			if selectionRange != nil {
+				_, _, selectedTable = selectionRange.projectedRange(index, block.table.visibleLength())
+			}
 			block.table.paint(canvas, part, skip, appearance, paint.Base, selectedTable)
 		} else {
 			part.X += block.inset

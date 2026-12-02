@@ -195,7 +195,7 @@ func TestRenderedDocumentShortcutRejectsStaleInactiveAnnotations(test *testing.T
 			wanted := original
 			if kind == "structure" {
 				wanted = bytes.Replace(original, []byte("Target"), []byte("TargetP"), 1)
-				if state.mode != renderedMode || driver.Snapshot().Focused != renderedModeID || !current.Editor.CanUndo() || current.Editor.CanRedo() {
+				if state.mode != renderedMode || driver.Snapshot().Focused != renderedModeID && driver.Snapshot().Focused != richInputID || !current.Editor.CanUndo() || current.Editor.CanRedo() {
 					context.Fatal("stale structure annotation left rendered mode or lost the true Source Redo")
 				}
 			} else if state.mode != renderedMode || state.rich.input != nil || current.Editor.CanUndo() || !current.Editor.CanRedo() || current.Editor.Selection() != selection || current.Editor.Caret() != caret || state.message == "" {

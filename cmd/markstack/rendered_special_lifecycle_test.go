@@ -281,8 +281,15 @@ func TestRenderedSpecialRejectsStaleCarrier(test *testing.T) {
 				if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 					context.Fatal(err)
 				}
-				if state.mode != renderedMode || state.rich.active || state.table.active || state.codeBlock.active ||
-					driver.Snapshot().Focused != renderedModeID || !strings.Contains(state.message, "源码") {
+				focus := renderedModeID
+				if state.rich.active {
+					focus = richInputID
+					if state.rich.source != state.session.Current().Text() || state.rich.documentID != state.session.Current().ID {
+						context.Fatal("source navigation retained a stale rich carrier")
+					}
+				}
+				if state.mode != renderedMode || state.table.active || state.codeBlock.active ||
+					driver.Snapshot().Focused != focus || state.sourceLocation == nil && !state.rich.active {
 					context.Fatalf("unowned special history kept an invalid owner or switched view: mode=%v focus=%v message=%q", state.mode, driver.Snapshot().Focused, state.message)
 				}
 				expectRenderedCollisionSave(context, state, driver, filename, original)

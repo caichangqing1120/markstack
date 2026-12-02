@@ -65,7 +65,7 @@ func TestRenderedRefillNativeGroupSurvivesNavigation(t *testing.T) {
 					clickID(t, driver, renderedModeID)
 				case "source-fallback":
 					clickID(t, driver, renderedRows.At(2))
-					if state.mode != renderedMode || driver.Snapshot().Focused != renderedModeID || state.message == "" {
+					if state.mode != renderedMode || driver.Snapshot().Focused != renderedModeID || state.sourceLocation == nil {
 						t.Fatal("read-only block left rendered mode or omitted the manual-source hint")
 					}
 					if state.rich.active || state.rich.input != nil {
@@ -141,7 +141,7 @@ func TestRenderedParagraphTypesAfterReadOnlyRefusal(t *testing.T) {
 	expectRenderedCollisionSave(t, state, driver, filename, bytesFor("First\n\n\n\n<div>opaque</div>\n"))
 	priorCaret := owner.Editor.Caret()
 	clickID(t, driver, renderedRows.At(1))
-	if state.mode != renderedMode || driver.Snapshot().Focused != renderedModeID || state.rich.active || state.rich.input != nil || state.message == "" {
+	if state.mode != renderedMode || driver.Snapshot().Focused != renderedModeID || state.rich.active || state.rich.input != nil || state.sourceLocation == nil {
 		t.Fatalf("read-only block state: mode=%v focus=%v rich=%v index=%d input=%v source-caret=%d message=%q", state.mode, driver.Snapshot().Focused, state.rich.active, state.rich.index, state.rich.input != nil, owner.Editor.Caret(), state.message)
 	}
 	if state.session.Current() != owner {

@@ -85,7 +85,7 @@ func TestSourceOnlySyntaxFindKeepsRenderedModeAndCounts(t *testing.T) {
 			if err := driver.Type(scenario.query); err != nil {
 				t.Fatal(err)
 			}
-			if state.mode != renderedMode || len(state.findMatches) != scenario.count || len(state.findVisual) != 0 || !strings.Contains(state.message, "手动切换") {
+			if state.mode != renderedMode || len(state.findMatches) != scenario.count || len(state.findVisual) != scenario.count || state.sourceLocation == nil || state.message != "" {
 				t.Fatalf("source-only find lost results or hint: mode=%v matches=%v visual=%v message=%q", state.mode, state.findMatches, state.findVisual, state.message)
 			}
 			if selection := state.session.Current().Editor.Selection(); selection != before {
@@ -116,8 +116,14 @@ func TestRenderedFindKeepsVisibleMatchesWhenSourceHasHiddenMatch(t *testing.T) {
 	if err := driver.Type("Needle"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || len(state.findMatches) != 2 || len(state.findVisual) != 2 || !strings.Contains(state.message, "另有 1 处") || !strings.Contains(state.message, "手动切换") {
+	if state.mode != renderedMode || len(state.findMatches) != 3 || len(state.findVisual) != 3 || state.message != "" {
 		t.Fatalf("mixed find lost visible results or hidden-match hint: mode=%v matches=%v visual=%+v message=%q", state.mode, state.findMatches, state.findVisual, state.message)
+	}
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if state.findVisual[state.findIndex].block != -1 {
+		t.Fatal("hidden URL did not join source navigation")
 	}
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
@@ -159,7 +165,7 @@ func TestRenderedFindEditedParagraphBeforeHiddenLinkStaysNavigable(t *testing.T)
 	if err := driver.Type("example"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || len(state.findMatches) != 1 || len(state.findVisual) != 1 || state.findVisual[0].block != 1 || !strings.Contains(state.message, "另有 1 处") || !strings.Contains(state.message, "手动切换") {
+	if state.mode != renderedMode || len(state.findMatches) != 2 || len(state.findVisual) != 2 || state.findVisual[0].block != 1 || state.findVisual[1].block != -1 || state.message != "" {
 		t.Fatalf("edited paragraph and hidden URL were not separated: mode=%v matches=%v visual=%+v message=%q", state.mode, state.findMatches, state.findVisual, state.message)
 	}
 	const visiblePrefix = "今天记录中文、English、数字 2026；行内代码 go test ./...。 追加记录：构建通过，排版继续。 "
@@ -190,8 +196,8 @@ func TestRenderedFindEditedParagraphBeforeHiddenLinkStaysNavigable(t *testing.T)
 		t.Fatal("edited Markdown did not save")
 	}
 	clickID(t, driver, findDocumentID)
-	if state.mode != renderedMode || len(state.findVisual) != 1 || !strings.Contains(state.message, "另有 1 处") || !strings.Contains(state.message, "手动切换") {
-		t.Fatalf("saved document lost visible match or hidden-match hint: mode=%v visual=%+v message=%q", state.mode, state.findVisual, state.message)
+	if state.mode != renderedMode || len(state.findVisual) != 2 || state.findVisual[1].block != -1 || strings.Contains(state.message, "手动切换") {
+		t.Fatalf("saved document lost source-backed matches: mode=%v visual=%+v message=%q", state.mode, state.findVisual, state.message)
 	}
 }
 
@@ -241,7 +247,7 @@ func TestRenderedFindLinkLabelKeepsHiddenURLSeparate(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := len("重点、")
-	if state.mode != renderedMode || len(state.findMatches) != 2 || len(state.findVisual) != 2 || state.findVisual[0] != (renderedMatch{block: 1, start: start, end: start + len("example")}) || !strings.Contains(state.message, "另有 1 处") || !strings.Contains(state.message, "手动切换") {
+	if state.mode != renderedMode || len(state.findMatches) != 3 || len(state.findVisual) != 3 || state.findVisual[0] != (renderedMatch{block: 1, start: start, end: start + len("example")}) || state.findVisual[1].block != -1 || state.message != "" {
 		t.Fatalf("link label and URL were not separated: mode=%v matches=%v visual=%+v message=%q", state.mode, state.findMatches, state.findVisual, state.message)
 	}
 	startCaret, startOK := state.preview.blocks[1].view.CaretAt(start)
@@ -288,7 +294,7 @@ func TestSourceOnlySyntaxFindDefersDuringComposition(t *testing.T) {
 	}
 	state.codeBlock = codeBlockEditor{}
 	state.syncDocumentFind()
-	if state.findDeferred || state.mode != renderedMode || len(state.findMatches) != 2 || !strings.Contains(state.message, "手动切换") || state.session.Current().Editor.Selection() != before {
+	if state.findDeferred || state.mode != renderedMode || len(state.findMatches) != 2 || state.sourceLocation == nil || state.message != "" || state.session.Current().Editor.Selection() != before {
 		t.Fatalf("source-only result was not resumed: deferred=%v mode=%v matches=%v message=%q", state.findDeferred, state.mode, state.findMatches, state.message)
 	}
 }
@@ -330,7 +336,7 @@ func TestReadModeFindDoesNotMoveHiddenSourceSelection(t *testing.T) {
 	if err := driver.Type("Needle"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != readMode || len(state.findMatches) != 1 || !strings.Contains(state.message, "手动切换") {
+	if state.mode != readMode || len(state.findMatches) != 1 || state.sourceLocation == nil || state.message != "" {
 		t.Fatalf("read find lost view, result, or hint: mode=%v matches=%v message=%q", state.mode, state.findMatches, state.message)
 	}
 	if selection := state.session.Current().Editor.Selection(); selection != before {
@@ -345,7 +351,7 @@ func TestWorkspaceResultPreservesRenderedModeForSafeAndComplexMatches(t *testing
 	}{
 		{"plain", "# Title\n\n目标 内容\n", true},
 		{"bom-crlf", "\xef\xbb\xbf# Title\r\n\r\n目标 内容\r\n", true},
-		{"formatted", "# Title\n\n**目标** 内容\n", false},
+		{"formatted", "# Title\n\n**目标** 内容\n", true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -376,7 +382,7 @@ func TestWorkspaceResultPreservesRenderedModeForSafeAndComplexMatches(t *testing
 				if !state.rich.active || state.rich.input.Selection() != (text.Range{Start: 0, End: 2}) || driver.Snapshot().Focused != richInputID {
 					t.Fatalf("safe result not selected in rendered text: active=%v focus=%v", state.rich.active, driver.Snapshot().Focused)
 				}
-			} else if !strings.Contains(state.message, "手动切换") || driver.Snapshot().Focused == sourceID {
+			} else if state.sourceLocation == nil || driver.Snapshot().Focused == sourceID {
 				t.Fatalf("complex result lacked explicit-source guidance: message=%q focus=%v", state.message, driver.Snapshot().Focused)
 			}
 		})
@@ -408,14 +414,14 @@ func TestComplexWorkspaceResultDoesNotMoveHiddenSourceSelection(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || len(state.workspaceSearch.results) != 1 || state.session.Current().Text() != source || !strings.Contains(state.message, "手动切换") {
+	if state.mode != renderedMode || len(state.workspaceSearch.results) != 1 || state.session.Current().Text() != source || !state.rich.active || state.message != "" {
 		t.Fatalf("complex result lost view, results, or hint: mode=%v results=%d message=%q", state.mode, len(state.workspaceSearch.results), state.message)
 	}
 	if selection := state.session.Current().Editor.Selection(); selection != before {
 		t.Fatalf("complex result moved hidden source selection from %+v to %+v", before, selection)
 	}
-	if driver.Snapshot().Focused == sourceID {
-		t.Fatal("complex workspace result focused hidden source editor")
+	if driver.Snapshot().Focused != richInputID || state.rich.input.Selection() != (text.Range{Start: 0, End: 6}) {
+		t.Fatal("formatted workspace result did not focus rendered text")
 	}
 }
 
@@ -449,7 +455,7 @@ func TestWorkspaceResultPreservesOtherMarkdownViews(t *testing.T) {
 			if state.mode != scenario.mode || state.session.Current().Text() != source || len(state.workspaceSearch.results) != 1 {
 				t.Fatalf("result switched view or lost data: mode=%v source=%q", state.mode, state.session.Current().Text())
 			}
-			if scenario.mode == readMode && (!strings.Contains(state.message, "手动切换") || driver.Snapshot().Focused == sourceID) {
+			if scenario.mode == readMode && (state.message != "" || driver.Snapshot().Focused == sourceID || len(state.parsed.Blocks) == 0) {
 				t.Fatalf("read result lacked source guidance: message=%q focus=%v", state.message, driver.Snapshot().Focused)
 			}
 		})

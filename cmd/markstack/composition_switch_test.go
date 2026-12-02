@@ -331,8 +331,8 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 			t.Fatal(err)
 		}
-		if !state.findDeferred || len(state.findVisual) == 0 {
-			t.Fatalf("the fixture did not reach the deferred positioning branch: deferred=%v visual=%d", state.findDeferred, len(state.findVisual))
+		if !state.findPositionDeferred || len(state.findVisual) == 0 {
+			t.Fatalf("the fixture did not reach the deferred positioning branch: deferred=%v visual=%d", state.findPositionDeferred, len(state.findVisual))
 		}
 		if state.previewScroll != before {
 			t.Fatalf("the deferred find scrolled the composing editor away: %v -> %v", before, state.previewScroll)

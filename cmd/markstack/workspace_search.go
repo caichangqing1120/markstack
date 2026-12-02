@@ -12,7 +12,6 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
-	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
 )
 
@@ -135,23 +134,12 @@ func (state *model) openWorkspaceResult(hit workspace.SearchHit) {
 		state.message = "搜索结果已过期，请重新搜索"
 		return
 	}
-	if kind == workspace.MarkdownKind && state.mode == renderedMode {
-		if !hit.FileName && state.focusRenderedWorkspaceHit(value, start, end) {
-			return
-		}
-		if !hit.FileName {
-			state.message = "此搜索结果无法在排版模式定位；请手动切换 Markdown 源码模式查看"
-		}
-		state.focusRequest = renderedModeID
+	if kind == workspace.MarkdownKind && (state.mode == renderedMode || state.mode == readMode) {
+		state.focusMarkdownSource(start, end, state.mode == renderedMode)
 		state.invalidator.Invalidate()
 		return
 	}
-	if kind == workspace.MarkdownKind && state.mode == readMode {
-		state.message = "此搜索结果无法在阅读模式定位；请手动切换 Markdown 源码模式查看"
-		state.focusRequest = readModeID
-		state.invalidator.Invalidate()
-		return
-	}
+
 	current.Editor.SetSelection(text.Range{Start: utf8.RuneCountInString(value[:start]), End: utf8.RuneCountInString(value[:end])})
 	if state.mode != splitMode {
 		state.mode = editMode
@@ -160,42 +148,7 @@ func (state *model) openWorkspaceResult(hit workspace.SearchHit) {
 }
 
 func (state *model) focusRenderedWorkspaceHit(source string, start, end int) bool {
-	state.parseEditableMarkdown(source)
-	blocks := markdownedit.Parse([]byte(source))
-	mapping := renderedMapping(&state.parsed, blocks)
-	for index, sourceIndex := range mapping {
-		if sourceIndex < 0 || sourceIndex >= len(blocks) {
-			continue
-		}
-		block := blocks[sourceIndex]
-		if !block.Editable || block.Start < 0 || block.End > len(source) || block.Start >= block.End {
-			continue
-		}
-		visible := renderedPlain(&state.parsed, index)
-		raw := source[block.Start:block.End]
-		position := strings.Index(raw, visible)
-		if visible == "" || position < 0 || strings.LastIndex(raw, visible) != position {
-			continue
-		}
-		first := block.Start + position
-		if start < first || end > first+len(visible) {
-			continue
-		}
-		result := state.activateRendered(index)
-		if !state.rich.active || result.Focus != richInputID {
-			return false
-		}
-		state.rich.input.SetSelection(text.Range{
-			Start: utf8.RuneCountInString(visible[:start-first]),
-			End:   utf8.RuneCountInString(visible[:end-first]),
-		})
-		state.focusRequest = richInputID
-		state.historyReveal = true
-		state.message = ""
-		state.invalidator.Invalidate()
-		return true
-	}
-	return false
+	return state.focusMarkdownSource(start, end, true)
 }
 
 func (state *model) startWorkspaceSearch(root string, options workspace.SearchOptions) {

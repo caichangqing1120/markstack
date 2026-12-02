@@ -16,7 +16,7 @@ func TestStaleOutlineTargetDoesNotSwitchToSource(t *testing.T) {
 	state.session.Current().Replace("# This week\n\n- [ ] Task\n")
 	clickID(t, driver, renderedModeID)
 	state.outlines = []outlineEntry{{Title: "stale title", Level: 1, Rune: 2}}
-	if !state.navigateOutline(0) || state.mode != renderedMode || state.session.Current().Text() != "# This week\n\n- [ ] Task\n" || !strings.Contains(state.message, "手动切换") {
+	if !state.navigateOutline(0) || state.mode != renderedMode || state.session.Current().Text() != "# This week\n\n- [ ] Task\n" || state.message != "" || !state.rich.active {
 		t.Fatalf("stale outline changed mode or source: mode=%v message=%q", state.mode, state.message)
 	}
 }

@@ -139,7 +139,7 @@ func TestRenderedFindSeparatesTableLinkLabelFromHiddenURL(t *testing.T) {
 			if err := driver.Type(scenario.query); err != nil {
 				t.Fatal(err)
 			}
-			if state.mode != renderedMode || len(state.findMatches) != 1 || (len(state.findVisual) == 1) != scenario.visible || strings.Contains(state.message, "手动切换") == scenario.visible {
+			if state.mode != renderedMode || len(state.findMatches) != 1 || len(state.findVisual) != 1 || (state.findVisual[0].block >= 0) != scenario.visible || state.message != "" {
 				t.Fatalf("table link find confused label and URL: visual=%+v matches=%v message=%q", state.findVisual, state.findMatches, state.message)
 			}
 			if state.session.Current().Text() != source {

@@ -464,7 +464,7 @@ func TestRenderedReadOnlyBlockClickKeepsViewAndSource(test *testing.T) {
 	current.Editor.SetSelection(text.Range{Start: 2, End: 2})
 	beforeSelection := current.Editor.Selection()
 	clickID(test, driver, renderedRows.At(1))
-	if state.mode != renderedMode || current.Text() != strings.ReplaceAll(source, "\n", "\r\n") || current.Dirty() || current.Editor.CanUndo() || current.Editor.Selection() != beforeSelection || !strings.Contains(state.message, "源码") || driver.Snapshot().Focused == sourceID {
+	if state.mode != renderedMode || current.Text() != strings.ReplaceAll(source, "\n", "\r\n") || current.Dirty() || current.Editor.CanUndo() || current.Editor.Selection() != beforeSelection || state.sourceLocation == nil || driver.Snapshot().Focused == sourceID {
 		test.Fatalf("read-only click switched mode or source: mode=%v source=%q message=%q", state.mode, current.Text(), state.message)
 	}
 	clickID(test, driver, formatBoldID)

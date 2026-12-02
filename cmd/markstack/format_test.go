@@ -667,7 +667,7 @@ func TestRenderedOrdinaryMarkdownSupportMatrix(t *testing.T) {
 				if state.mode != renderedMode || driver.Snapshot().Focused == sourceID || state.session.Current().Text() != test.source || state.session.Current().Dirty() {
 					t.Fatalf("%s fallback: mode=%v focus=%v source=%q dirty=%v", test.name, state.mode, driver.Snapshot().Focused, state.session.Current().Text(), state.session.Current().Dirty())
 				}
-				if !strings.Contains(state.message, "源码模式") {
+				if !strings.Contains(state.message, "源码模式") && state.sourceLocation == nil {
 					t.Fatalf("%s fallback message=%q", test.name, state.message)
 				}
 				return

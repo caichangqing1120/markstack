@@ -37,6 +37,7 @@ const (
 )
 
 type Block struct {
+	Inlines                                   []InlineSpan
 	Kind                                      Kind
 	Start                                     int
 	End                                       int
@@ -90,7 +91,10 @@ type inlinePart struct {
 
 var parser = goldmark.New(goldmark.WithExtensions(extension.GFM, mathrender.Markdown{}, markdownsyntax.Markdown{}))
 
-func Parse(source []byte) []Block {
+func Parse(source []byte) []Block { return parseBlocks(source, nil) }
+
+// parseBlocks lets the locator reuse the same goldmark tree and source ranges.
+func parseBlocks(source []byte, projection func(ast.Node)) []Block {
 	if len(source) == 0 {
 		return nil
 	}
@@ -106,6 +110,9 @@ func Parse(source []byte) []Block {
 		reader.Advance(3)
 	}
 	root := parser.Parser().Parse(reader)
+	if projection != nil {
+		projection(root)
+	}
 	count := root.ChildCount()
 	for node := root.FirstChild(); node != nil; node = node.NextSibling() {
 		if list, ok := node.(*ast.List); ok {

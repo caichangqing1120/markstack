@@ -160,6 +160,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintSlashMenu(canvas, palette, editorBounds)
 	state.paintHeadingToolbar(canvas, theme, palette, editorBounds)
 	state.paintSelectionFormat(canvas, palette)
+	state.paintSourceLocation(canvas, palette, editorBounds)
 	state.paintDocumentFind(canvas, theme, palette, editorBounds)
 	state.paintPaneResize(canvas, size, sidebarWidth, outlineWidth, statusHeight, content.Y)
 	if !state.focusRequest.IsZero() && (state.focusRequest == renderedModeID || state.focusRequest == renderedSelectionID || state.sourceRect.Width > 0 || state.rich.rect.Width > 0 || state.html.inputRect.Width > 0 || state.findRect.Width > 0 || state.linkRect.Width > 0 || state.workspaceSearch.rect.Width > 0 || state.treeNameRect.Width > 0 || state.outlinePanel.filterRect.Width > 0 || state.codeBlock.active || state.table.active || state.imageInspector.open) {

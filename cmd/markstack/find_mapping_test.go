@@ -112,14 +112,10 @@ func TestRenderedFindKeepsFormattedAndComplexResultsInView(test *testing.T) {
 					if err := driver.Type("Needle"); err != nil {
 						context.Fatal(err)
 					}
-					wantVisual := 0
-					if prefix.visible {
-						wantVisual = 3
+					if state.mode != renderedMode || state.findMode != renderedMode || len(state.findVisual) != 3 || len(state.findMatches) != 3 || state.message != "" {
+						context.Fatalf("source-backed match lost visibility or count: mode=%v visual=%+v matches=%v message=%q", state.mode, state.findVisual, state.findMatches, state.message)
 					}
-					wantSourceHint := !prefix.visible
-					if state.mode != renderedMode || state.findMode != renderedMode || len(state.findVisual) != wantVisual || len(state.findMatches) != 3 || strings.Contains(state.message, "手动切换") != wantSourceHint {
-						context.Fatalf("formatted/complex match lost visibility or count: mode=%v visual=%+v matches=%+v message=%q", state.mode, state.findVisual, state.findMatches, state.message)
-					}
+
 					selection := state.session.Current().Editor.Selection()
 					if selection != beforeSelection {
 						context.Errorf("complex match moved hidden source selection from %+v to %+v", beforeSelection, selection)

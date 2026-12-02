@@ -1177,7 +1177,7 @@ func TestRenderedUndoKeepsViewWhenPriorBlockStructureChanges(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.session.Current().Text(); got != "# First\n\n# Second\n" || state.mode != renderedMode || driver.Snapshot().Focused == sourceID || !strings.Contains(state.message, "源码") {
+	if got := state.session.Current().Text(); got != "# First\n\n# Second\n" || state.mode != renderedMode || driver.Snapshot().Focused == sourceID || !state.rich.active && state.sourceLocation == nil {
 		t.Fatalf("structural undo mode=%v source=%q", state.mode, got)
 	}
 }
@@ -2019,7 +2019,7 @@ func TestRenderedNestedATXHeadingRefusesWithoutSwitching(t *testing.T) {
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
-	if state.mode != renderedMode || state.session.Current().Text() != source || driver.Snapshot().Focused == sourceID || !strings.Contains(state.message, "源码") {
+	if state.mode != renderedMode || state.session.Current().Text() != source || driver.Snapshot().Focused == sourceID || state.sourceLocation == nil {
 		t.Fatalf("nested heading did not refuse: mode=%v source=%q focus=%v", state.mode, state.session.Current().Text(), driver.Snapshot().Focused)
 	}
 }

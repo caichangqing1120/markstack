@@ -56,7 +56,7 @@ func TestApplicationRecoveryJournalRestoresDirtyDraftAndClearsAfterSave(t *testi
 		t.Fatal(err)
 	}
 	defer secondDriver.Close()
-	if !hasText(secondDriver, "• 未命名-1.md") || !hasText(secondDriver, "已恢复未保存草稿") {
+	if !hasText(secondDriver, "未保存") || !hasText(secondDriver, "已恢复未保存草稿") {
 		t.Fatal("restored draft was not visibly marked unsaved")
 	}
 	path := filepath.Join(t.TempDir(), "saved.md")

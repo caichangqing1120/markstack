@@ -50,7 +50,7 @@ func TestSettingsPersistAppearanceAndSeparateSourceReadingSizes(t *testing.T) {
 	if err := second.enablePreferences(store); err != nil || !second.dark || second.preferences != loaded {
 		t.Fatalf("restart settings=%+v dark=%v err=%v", second.preferences, second.dark, err)
 	}
-	clickID(t, driver, themeToggleID)
+	toggleThemeUI(t, state, driver)
 	if current, err := store.Load(); err != nil || current.Dark || state.dark {
 		t.Fatalf("toolbar theme toggle and settings diverged: %+v, %v", current, err)
 	}
@@ -211,7 +211,7 @@ func TestSettingsSuccessfulRetryClearsOnlyItsOwnWarning(t *testing.T) {
 				t.Fatal(err)
 			}
 			if scenario.toolbarFirst {
-				clickID(t, driver, themeToggleID)
+				toggleThemeUI(t, state, driver)
 			} else {
 				clickID(t, driver, appearanceLightID)
 			}
@@ -242,7 +242,7 @@ func TestSettingsSuccessfulRetryClearsOnlyItsOwnWarning(t *testing.T) {
 				state.recoveryWriteErr = errors.New("journal unavailable")
 			}
 			if scenario.toolbarRetry {
-				clickID(t, driver, themeToggleID)
+				toggleThemeUI(t, state, driver)
 			} else {
 				clickID(t, driver, appearanceLightID)
 			}
@@ -389,7 +389,7 @@ func TestSettingsWriteFailureRollsBackAppearance(t *testing.T) {
 		t.Fatal(err)
 	}
 	initialAppearance := driver.NativeAppearance()
-	clickID(t, driver, themeToggleID)
+	toggleThemeUI(t, state, driver)
 	if state.dark || state.preferences.Dark || state.message == "" || driver.NativeAppearance() != initialAppearance {
 		t.Fatalf("failed setting changed appearance: dark=%v prefs=%+v message=%q", state.dark, state.preferences, state.message)
 	}
@@ -514,7 +514,14 @@ func TestSettingsSectionsScrollWithoutOverlappingControls(t *testing.T) {
 				if err := driver.Key(gfx.KeyPageDown, 0); err != nil {
 					t.Fatal(err)
 				}
+				check(pdfTOCID, sourceSizeIncreaseID)
+				if err := driver.Key(gfx.KeyPageDown, 0); err != nil {
+					t.Fatal(err)
+				}
 				check(pdfAcademicID, sourceSizeIncreaseID)
+				if err := driver.Key(gfx.KeyPageUp, 0); err != nil {
+					t.Fatal(err)
+				}
 				if err := driver.Key(gfx.KeyPageUp, 0); err != nil {
 					t.Fatal(err)
 				}

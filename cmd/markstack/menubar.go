@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
@@ -48,33 +49,48 @@ func (item markdownMenuItem) checked(active bool) markdownMenuItem {
 	return item
 }
 
-func (state *model) paintTopMenuTriggers(canvas *gfx.Canvas, palette colors, next func(float32) ui.Rect, width float32) {
-	for _, trigger := range []struct {
-		id           gfx.ID
-		zh, en, icon string
+func (state *model) paintTopMenuTriggers(canvas *gfx.Canvas, palette colors, next func(float32) ui.Rect, widths [4]float32) {
+	menuSize := palette.textSize(12)
+	for i, trigger := range []struct {
+		id     gfx.ID
+		zh, en string
+		icon   gfx.Icon
 	}{
-		{paragraphMenuID, "段落", "Paragraph", "¶"},
-		{formatMenuID, "格式", "Format", "Aa"},
-		{viewMenuID, "显示", "View", "◫"},
-		{themeMenuID, "主题", "Themes", "◐"},
+		{paragraphMenuID, "段落", "Paragraph", icons.Pilcrow},
+		{formatMenuID, "格式", "Format", icons.Type},
+		{viewMenuID, "显示", "View", icons.Columns2},
+		{themeMenuID, "主题", "Themes", icons.Sun},
 	} {
+		width := widths[i]
 		bounds := next(width)
 		label := state.local(trigger.zh, trigger.en)
-		caption := label
-		if width < canvas.TextWidthWeight(label, palette.textSize(12), gfx.WeightMedium)+4 {
-			caption = trigger.icon
-		}
 		active := state.formatMenu.trigger == trigger.id
-		if active || canvas.Hovered() == trigger.id {
-			canvas.Rounded(bounds, 5, palette.selected)
+		if width < canvas.TextWidthWeight(label, menuSize, gfx.WeightMedium)+4 {
+			iconButton(canvas, trigger.id, trigger.icon, "", label, bounds, active, false, palette, func() {
+				id, anchor := trigger.id, bounds
+				canvas.AfterPaint(func() { state.toggleMarkdownMenu(id, anchor) })
+			})
+			continue
 		}
-		canvas.LabelCenter(ellipsizeWeight(canvas, caption, width-4, palette.textSize(12), gfx.WeightMedium), bounds, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
+		ink := palette.inkSecondary
+		if active {
+			canvas.Rounded(bounds, radiusSM, palette.selected)
+			ink = palette.accent
+		} else if canvas.Pressed() == trigger.id {
+			canvas.Rounded(bounds, radiusSM, palette.pressed)
+			ink = palette.ink
+		} else if canvas.Hovered() == trigger.id {
+			canvas.Rounded(bounds, radiusSM, palette.hover)
+			ink = palette.ink
+		}
+		canvas.LabelCenter(ellipsizeWeight(canvas, label, width-4, menuSize, gfx.WeightMedium), bounds, gfx.TextStyle{Size: menuSize, Weight: gfx.WeightMedium, Color: ink})
 		if canvas.FocusVisible() == trigger.id {
-			canvas.RoundedBorder(bounds, 5, 1, palette.accent, ui.Color{})
+			canvas.RoundedBorder(bounds, radiusSM, 1.5, palette.accent, ui.Color{})
 		}
 		canvas.HitWithOptions(trigger.id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: label, Selected: active})
 		if canvas.Clicked(trigger.id) {
-			canvas.AfterPaint(func() { state.toggleMarkdownMenu(trigger.id, bounds) })
+			id, anchor := trigger.id, bounds
+			canvas.AfterPaint(func() { state.toggleMarkdownMenu(id, anchor) })
 		}
 	}
 }
@@ -296,11 +312,11 @@ func (state *model) viewMenuOptions() []markdownMenuItem {
 		items = append(items, entry)
 	}
 	return append(items, markdownMenuItem{},
-		item(4, "显示侧边栏", "Show sidebar", "", func() { state.sidebar = !state.sidebar }).checked(state.sidebar),
+		item(4, "显示侧边栏", "Show sidebar", state.keybindingLabel(keybindings.ViewSidebar), func() { state.sidebar = !state.sidebar }).checked(state.sidebar),
 		item(5, "显示格式工具栏", "Show formatting toolbar", "", func() {
 			state.changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = !next.HideFormatBar })
 		}).checked(!state.preferences.HideFormatBar),
-		item(6, "显示大纲与反向链接", "Show outline and backlinks", "", func() { state.outline = !state.outline }).checked(state.outline),
+		item(6, "显示大纲与反向链接", "Show outline and backlinks", state.keybindingLabel(keybindings.ViewOutline), func() { state.outline = !state.outline }).checked(state.outline),
 		markdownMenuItem{},
 		item(7, "打字机模式", "Typewriter mode", state.keybindingLabel(keybindings.WritingTypewriter), func() { state.toggleWritingMode(true) }).checked(state.preferences.TypewriterMode),
 		item(8, "专注模式", "Focus mode", state.keybindingLabel(keybindings.WritingFocus), func() { state.toggleWritingMode(false) }).checked(state.preferences.FocusMode),
@@ -348,6 +364,11 @@ func (state *model) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme, palett
 		items = state.themeMenuOptions()
 	case formatHeadingTriggerID:
 		items = state.legacyHeadingItems()
+	case formatMoreInlineID:
+		items = state.moreInlineMenuItems()
+	case formatInsertMenuID:
+		state.paintInsertPopover(canvas, palette, viewport)
+		return
 	case formatCalloutTriggerID:
 		items = state.calloutMenuItems()
 	case formatDiagramTriggerID:
@@ -376,6 +397,43 @@ func (state *model) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme, palett
 		y = topBarHeight + 4
 	}
 	box := ui.Rect{X: min(anchor.X, viewport.Width-width-4), Y: y, Width: width, Height: min(height, viewport.Height-y-5)}
+	if popup.trigger == formatHeadingTriggerID && state.rich.active && state.rich.block.Kind == markdownedit.Heading && state.rich.rect.Width > 0 {
+		hRect := state.rich.rect
+		if state.rich.wrapX > hRect.X {
+			hRect.X = state.rich.wrapX
+		}
+		if state.rich.input != nil {
+			hSize, hWeight := state.rich.wrapSize, state.rich.wrapWeight
+			if hSize <= 0 {
+				hSize, hWeight = hRect.Height*0.86, gfx.WeightBold
+			}
+			sample := state.rich.input.String()
+			if state.rich.index >= 0 && state.rich.index < len(state.parsed.Blocks) {
+				b := state.parsed.Blocks[state.rich.index]
+				if b.Start >= 0 && b.End <= len(state.rich.source) && b.End > b.Start {
+					sample = state.rich.source[b.Start:b.End]
+				}
+			}
+			w := canvas.TextWidthWeight(sample, hSize, hWeight)
+			if w > 0 && w < hRect.Width {
+				hRect.Width = w
+			}
+		}
+		if box.X < hRect.X+hRect.Width && box.X+box.Width > hRect.X && box.Y < hRect.Y+hRect.Height && box.Y+box.Height > hRect.Y {
+			rightX := hRect.X + hRect.Width + 12
+			leftX := hRect.X - box.Width - 12
+			switch {
+			case rightX+box.Width <= viewport.Width-4:
+				box.X = rightX
+			case leftX >= 4:
+				box.X = leftX
+			default:
+				belowY := hRect.Y + hRect.Height + 6
+				box.Y = belowY
+				box.Height = min(height, max(80, viewport.Height-belowY-5))
+			}
+		}
+	}
 	options := components.DropdownMenuOptions{ID: popup.trigger, Layer: 9, Scope: markdownMenuScope, DismissID: markdownMenuBackdropID, Viewport: viewport, Scroll: &popup.scroll, RowHeight: rowHeight}
 	if popup.trigger == formatHeadingTriggerID {
 		options.DismissID = gfx.ID{}
@@ -415,17 +473,110 @@ func (state *model) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme, palett
 	}
 }
 
-func (state *model) paintFormatTableGrid(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	const pitch, pad = 25, 9
-	const width, height = 6*pitch + 2*pad, 6*pitch + 2*pad + 20
+func (state *model) moreInlineMenuItems() []markdownMenuItem {
+	return []markdownMenuItem{
+		state.formatMenuItem(formatSuperscriptID, "上标 (X²)", "Superscript", cmdSuperscript),
+		state.formatMenuItem(formatSubscriptID, "下标 (X₂)", "Subscript", cmdSubscript),
+		state.formatMenuItem(inlineFormatItems.At(20), "行内公式 ($…$)", "Inline math ($…$)", cmdInlineMath),
+		{},
+		state.formatMenuItem(inlineFormatItems.At(21), "清除格式", "Clear formatting", cmdClear),
+	}
+}
+
+func (state *model) paintInsertPopover(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
 	popup := &state.formatMenu
-	box := ui.Rect{X: min(popup.anchor.X, viewport.Width-width-5), Y: popup.anchor.Y + popup.anchor.Height + 3, Width: width, Height: height}
+	local := state.local
+	type insertEntry struct {
+		id       gfx.ID
+		icon     gfx.Icon
+		zh, en   string
+		hint     string
+		submenu  gfx.ID
+		command  formatCommand
+	}
+	entries := []insertEntry{
+		{formatTableTriggerID, icons.Table, "表格", "Table", "6×6 网格 ▸", formatTableTriggerID, 0},
+		{formatCodeBlockID, icons.SquareCode, "代码块", "Code block", "```", gfx.ID{}, cmdCodeBlock},
+		{formatImageID, icons.Image, "本地图片", "Local image", "PNG/JPG", gfx.ID{}, cmdImage},
+		{formatCalloutTriggerID, icons.Info, "警告框", "Callout", "[!NOTE] ▸", formatCalloutTriggerID, 0},
+		{formatMathBlockID, icons.Sigma, "数学公式", "Math block", "$$…$$", gfx.ID{}, cmdMathBlock},
+		{formatDiagramTriggerID, icons.Workflow, "Mermaid 图表", "Diagram", "流程/时序 ▸", formatDiagramTriggerID, 0},
+		{formatRuleID, icons.SeparatorHorizontal, "水平分割线", "Divider", "---", gfx.ID{}, cmdRule},
+		{formatTOCID, icons.ListTree, "内容目录", "TOC", "[TOC]", gfx.ID{}, cmdTOC},
+		{insertGridItems.At(0), icons.FileText, "YAML 属性", "Front Matter", "---", gfx.ID{}, cmdFrontMatter},
+		{insertGridItems.At(1), icons.Pilcrow, "脚注", "Footnote", "[^1]", gfx.ID{}, cmdFootnote},
+	}
+	const cols = 2
+	const cellW, cellH, gap, pad = float32(150), float32(38), float32(6), float32(10)
+	rows := (len(entries) + cols - 1) / cols
+	width := float32(cols)*cellW + float32(cols-1)*gap + 2*pad
+	height := float32(rows)*cellH + float32(rows-1)*gap + 2*pad + 22
+	x := max(8, min(popup.anchor.X, viewport.Width-width-8))
+	y := popup.anchor.Y + popup.anchor.Height + 6
+	if y+height > viewport.Height-8 {
+		y = max(8, popup.anchor.Y-height-6)
+	}
+	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
+	canvas.PushLayer(9)
+	defer canvas.PopLayer()
+	canvas.HitWithOptions(markdownMenuBackdropID, viewport, local("关闭插入面板", "Close insert menu"), gfx.HitOptions{SkipFocus: true})
+	paintPopoverSurface(canvas, palette, box)
+	if canvas.Clicked(markdownMenuBackdropID) {
+		canvas.AfterPaint(func() { state.dismissMarkdownMenu() })
+	}
+	canvas.PushFocusScope(markdownMenuScope)
+	defer canvas.PopFocusScope()
+	canvas.SetInitialFocus(entries[0].id)
+	canvas.Label(local("插入块元素", "Insert block"), ui.Rect{X: box.X + pad + 2, Y: box.Y + pad - 2, Width: width - 2*pad, Height: 18}, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightSemibold, Color: palette.muted})
+	gridTop := box.Y + pad + 22
+	for idx, entry := range entries {
+		r, c := idx/cols, idx%cols
+		cell := ui.Rect{X: box.X + pad + float32(c)*(cellW+gap), Y: gridTop + float32(r)*(cellH+gap), Width: cellW, Height: cellH}
+		hovered := canvas.Hovered() == entry.id
+		if hovered {
+			canvas.Rounded(cell, radiusSM, palette.hover)
+		}
+		if canvas.FocusVisible() == entry.id {
+			canvas.RoundedBorder(cell, radiusSM, 1.5, palette.accent, ui.Color{})
+		}
+		iconBg := ui.Rect{X: cell.X + 7, Y: cell.Y + (cellH-24)/2, Width: 24, Height: 24}
+		canvas.Rounded(iconBg, radiusSM, palette.bar)
+		iconColor := palette.inkSecondary
+		if hovered {
+			iconColor = palette.accent
+		}
+		canvas.DrawIcon(entry.icon, iconBg.Inset(gfx.All(5)), iconColor)
+		title := local(entry.zh, entry.en)
+		textX := iconBg.X + iconBg.Width + 8
+		textW := max(0, cell.X+cell.Width-textX-6)
+		canvas.Label(ellipsizeWeight(canvas, title, textW, palette.textSize(12), gfx.WeightMedium), ui.Rect{X: textX, Y: cell.Y + 4, Width: textW, Height: 16}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
+		canvas.Label(entry.hint, ui.Rect{X: textX, Y: cell.Y + 20, Width: textW, Height: 14}, gfx.TextStyle{Size: palette.textSize(10), Color: palette.muted})
+		canvas.HitWithOptions(entry.id, cell, title, gfx.HitOptions{Role: gfx.RoleButton, Hint: title})
+		if canvas.Clicked(entry.id) {
+			chosen := entry
+			anchor := popup.anchor
+			canvas.AfterPaint(func() {
+				if chosen.submenu != (gfx.ID{}) {
+					state.formatMenu = markdownMenu{trigger: chosen.submenu, anchor: anchor, previous: popup.previous}
+					state.invalidator.Invalidate()
+					return
+				}
+				state.dismissMarkdownMenu()
+				state.runFormat(chosen.command)
+			})
+		}
+	}
+}
+
+func (state *model) paintFormatTableGrid(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+	const pitch, pad = 25, 10
+	const width, height = 6*pitch + 2*pad, 6*pitch + 2*pad + 24
+	popup := &state.formatMenu
+	box := ui.Rect{X: max(8, min(popup.anchor.X, viewport.Width-width-8)), Y: popup.anchor.Y + popup.anchor.Height + 6, Width: width, Height: height}
 	canvas.PushLayer(9)
 	defer canvas.PopLayer()
 	canvas.HitWithOptions(markdownMenuBackdropID, viewport, state.local("关闭菜单", "Close menu"), gfx.HitOptions{SkipFocus: true})
-	canvas.Block(box)
-	canvas.Elevate(box, 7, gfx.ShadowSM)
-	canvas.RoundedBorder(box, 7, 1, palette.border, palette.background)
+	paintPopoverSurface(canvas, palette, box)
 	if canvas.Clicked(markdownMenuBackdropID) {
 		canvas.AfterPaint(func() { state.dismissMarkdownMenu() })
 	}
@@ -436,16 +587,16 @@ func (state *model) paintFormatTableGrid(canvas *gfx.Canvas, palette colors, vie
 	if hovered, ok := canvas.Hovered().In(tableGridCells); ok && hovered < 36 {
 		index = hovered
 	}
-	canvas.LabelCenter(fmt.Sprintf("%d × %d", index/6+1, index%6+1), ui.Rect{X: box.X, Y: box.Y + 4, Width: width, Height: 20}, gfx.TextStyle{Size: 12, Weight: gfx.WeightMedium, Color: palette.ink})
+	canvas.LabelCenter(fmt.Sprintf("%s · %d × %d", state.local("插入表格", "Table"), index/6+1, index%6+1), ui.Rect{X: box.X, Y: box.Y + 6, Width: width, Height: 20}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightSemibold, Color: palette.ink})
 	for cell := range 36 {
 		row, column := cell/6, cell%6
-		bounds := ui.Rect{X: box.X + pad + float32(column*pitch), Y: box.Y + pad + 20 + float32(row*pitch), Width: pitch - 3, Height: pitch - 3}
-		ink, fill := palette.border, palette.bar
+		bounds := ui.Rect{X: box.X + pad + float32(column*pitch), Y: box.Y + pad + 22 + float32(row*pitch), Width: pitch - 3, Height: pitch - 3}
+		ink, fill := palette.border, palette.well
 		active := row <= index/6 && column <= index%6
 		if active {
 			ink, fill = palette.accent, palette.selected
 		}
-		canvas.RoundedBorder(bounds, 3, 1, ink, fill)
+		canvas.RoundedBorder(bounds, 4, 1, ink, fill)
 		id := tableGridCells.At(cell)
 		label := fmt.Sprintf("%s %d × %d", state.local("插入表格", "Insert table"), row+1, column+1)
 		canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: label, Selected: active})

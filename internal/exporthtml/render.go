@@ -29,8 +29,21 @@ var ErrTooLarge = errors.New("HTML export is too large")
 const maxImageBytes = 8 << 20
 
 const documentStyle = `
-html{color:#293238;background:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.65}
+html{color:#293238;background:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.65;scroll-behavior:smooth}
 body{max-width:840px;margin:48px auto;padding:0 28px;overflow-wrap:anywhere}
+.markstack-anchor{display:block;position:relative;top:-20px;visibility:hidden}
+.markstack-outline{margin:0 0 28px;border:1px solid #e5e8eb;border-radius:10px;background:#faf9f6;padding:12px 16px}
+.markstack-outline summary{cursor:pointer;font-weight:600;font-size:14px;color:#293238;list-style:none;user-select:none}
+.markstack-outline summary::-webkit-details-marker{display:none}
+.markstack-outline summary::before{content:"▸ ";color:#76828a;font-size:12px}
+.markstack-outline details[open]>summary::before{content:"▾ "}
+.markstack-toc-inline{margin:0 0 24px;border:1px solid #e5e8eb;border-radius:10px;background:#faf9f6;padding:14px 18px}
+.markstack-toc-title{font-weight:600;font-size:14px;color:#293238;margin:0 0 8px;padding-bottom:6px;border-bottom:1px solid #e5e8eb}
+.markstack-toc-list{display:flex;flex-direction:column;gap:3px;margin-top:8px}
+.markstack-toc-link{display:block;color:#4a5860;text-decoration:none;font-size:13.5px;line-height:1.45;padding:2px 6px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.markstack-toc-link:hover{color:#1f2933;background:#eef1f3}
+.markstack-toc-link.level-2{padding-left:16px}.markstack-toc-link.level-3{padding-left:28px}.markstack-toc-link.level-4{padding-left:40px}.markstack-toc-link.level-5{padding-left:52px}.markstack-toc-link.level-6{padding-left:64px}
+@media(min-width:1200px){body.has-outline{max-width:840px;padding-left:280px;padding-right:40px}.markstack-outline{position:fixed;top:40px;left:max(20px,calc(50% - 570px));width:230px;max-height:calc(100vh - 80px);overflow-y:auto;margin:0;padding:14px 12px}}
 h1,h2,h3,h4,h5,h6{line-height:1.3;margin:1.3em 0 .5em}
 .markstack-centered-heading{text-align:center}
 h1{font-size:2em;border-bottom:1px solid #dce2e6;padding-bottom:.25em}h2{font-size:1.5em;border-bottom:1px solid #e5e9ec;padding-bottom:.2em}
@@ -46,7 +59,7 @@ mark{background:#ffebaa;color:inherit;border-radius:.2em;padding:0 .12em}u{text-
 .callout-important{--accent:#7142a4;--tint:#f6f0ff}.callout-warning{--accent:#8e580a;--tint:#fff6e7}
 .callout-caution{--accent:#ae3037;--tint:#fff0f0}
 .markstack-vector-block{display:block;max-width:100%;height:auto;margin:0 auto 1em}.markstack-vector-inline{max-width:100%}
-@media print{body{max-width:none;margin:0;padding:0}a{color:inherit}pre,blockquote,table,img{break-inside:avoid}}
+@media print{body,body.has-outline{max-width:none;margin:0;padding:0}.markstack-outline{display:none}a{color:inherit}pre,blockquote,table,img{break-inside:avoid}}
 @media(max-width:700px){body{margin:24px auto;padding:0 18px}}
 `
 
@@ -107,9 +120,7 @@ func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error
 	source = bytes.TrimPrefix(source, []byte{0xef, 0xbb, 0xbf})
 	source = markdownsyntax.StripMetadata(source)
 	source, root := parseCenteredHeadings(source, markdownParser.Parser())
-	if pdf {
-		markPDFContents(root, source)
-	}
+	markPDFContents(root, source)
 	raw := rawHTML(root, source)
 	vectors, err := collectVectors(root, source, limit)
 	if err != nil {
@@ -177,10 +188,21 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 		}
 	}
 	raw = append(raw, filter.unsupported...)
+	var headings []htmlHeading
+	if !pdf {
+		headings = collectHTMLHeadings(clean)
+		expandInlineHTMLTOC(clean, headings)
+	}
 	var output bytes.Buffer
 	output.WriteString(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>墨栈导出</title><style>`)
 	output.WriteString(documentStyle)
-	output.WriteString(`</style></head><body><main>`)
+	if !pdf && len(headings) > 0 {
+		output.WriteString(`</style></head><body class="has-outline">`)
+		writeHTMLOutlineSidebar(&output, headings)
+		output.WriteString(`<main>`)
+	} else {
+		output.WriteString(`</style></head><body><main>`)
+	}
 	if output.Len() > limit {
 		return nil, ErrTooLarge
 	}
@@ -214,7 +236,7 @@ func (filter *sanitizer) append(parent, source *htmlnode.Node) error {
 		return nil
 	}
 	tag := strings.ToLower(source.Data)
-	if filter.pdf && tag == "markstack-toc" {
+	if (filter.pdf || filter.markdown) && tag == "markstack-toc" {
 		parent.AppendChild(&htmlnode.Node{Type: htmlnode.ElementNode, Data: tag})
 		return nil
 	}

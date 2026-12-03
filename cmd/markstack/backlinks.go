@@ -120,13 +120,15 @@ func (state *model) drainBacklinks() {
 func (state *model) paintRightPane(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
 	canvas.Fill(bounds, palette.sidebar)
 	canvas.Fill(ui.Rect{X: bounds.X, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
-	tabWidth := (bounds.Width - 24) / 2
-	button(canvas, outlineTabID, "大纲", ui.Rect{X: bounds.X + 8, Y: bounds.Y + 5, Width: tabWidth, Height: 26}, !state.backlinks.selected, palette, func() {
-		state.backlinks.selected = false
-		state.syncBacklinks()
-	})
-	labeledButton(canvas, backlinksTabID, "反向链接", "反向链接 / Backlinks", ui.Rect{X: bounds.X + 16 + tabWidth, Y: bounds.Y + 5, Width: tabWidth, Height: 26}, state.backlinks.selected, palette, func() {
-		state.backlinks.selected = true
+	selected := "outline"
+	if state.backlinks.selected {
+		selected = "backlinks"
+	}
+	paintSegmentedControl(canvas, ui.Rect{X: bounds.X + 10, Y: bounds.Y + 6, Width: bounds.Width - 20, Height: 28}, selected, []settingOption{
+		{outlineTabID, "outline", state.local("大纲", "Outline"), state.local("大纲", "Outline")},
+		{backlinksTabID, "backlinks", state.local("反向链接", "Backlinks"), "反向链接 / Backlinks"},
+	}, true, palette, func(value string) {
+		state.backlinks.selected = value == "backlinks"
 		state.syncBacklinks()
 	})
 	if state.backlinks.selected {
@@ -167,14 +169,14 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 		}
 		id := backlinkRows.At(index)
 		if canvas.Hovered() == id || canvas.FocusVisible() == id {
-			canvas.Rounded(row, 4, palette.selected)
+			canvas.Rounded(row, radiusSM, palette.hover)
 		}
 		label := fmt.Sprintf("%s:%d", link.Relative, link.Line)
-		location := ui.Rect{X: row.X + 6, Y: row.Y + 2, Width: row.Width - 12, Height: 20}
+		location := ui.Rect{X: row.X + 8, Y: row.Y + 3, Width: row.Width - 16, Height: 20}
 		context := location
-		context.Y += 20
-		canvas.Label(ellipsize(canvas, label, location.Width, 12), location, gfx.TextStyle{Size: 12, Color: palette.ink})
-		canvas.Label(ellipsize(canvas, link.Context, context.Width, 11), context, gfx.TextStyle{Size: 11, Color: palette.muted})
+		context.Y += 19
+		canvas.Label(ellipsizeWeight(canvas, label, location.Width, palette.textSize(12), gfx.WeightMedium), location, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
+		canvas.Label(ellipsize(canvas, link.Context, context.Width, palette.textSize(11)), context, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
 		canvas.HitWithOptions(id, row, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: link.Context})
 		if canvas.Clicked(id) {
 			state.openBacklink(link)

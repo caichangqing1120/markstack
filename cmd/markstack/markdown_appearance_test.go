@@ -24,20 +24,21 @@ func referenceMarkdownColors(dark bool) markdownReferenceColors {
 	if dark {
 		return markdownReferenceColors{
 			palette: colors{
-				background: ui.RGB(54, 59, 64), ink: ui.RGB(184, 191, 198), muted: ui.RGB(157, 162, 166),
-				border: ui.RGB(71, 77, 84), sidebar: ui.RGB(54, 59, 64),
+				background: ui.RGB(32, 33, 37), ink: ui.RGB(224, 227, 232), muted: ui.RGB(142, 148, 158),
+				border: ui.RGB(52, 55, 62), sidebar: ui.RGB(38, 40, 46),
 			},
-			link: ui.RGB(154, 189, 255), codeFill: ui.RGB(51, 51, 51), codeBorder: ui.RGB(51, 51, 51),
-			inlineCodeBackground: ui.Color{Alpha: 0.05},
+			link: ui.RGB(108, 168, 255), headingRule: ui.RGB(48, 50, 56),
+			codeFill: ui.RGB(25, 26, 30), codeBorder: ui.RGB(48, 50, 58),
+			inlineCodeBackground: ui.RGBA(255, 255, 255, 0.08),
 		}
 	}
 	return markdownReferenceColors{
 		palette: colors{
-			background: ui.RGB(255, 255, 255), ink: ui.RGB(51, 51, 51), muted: ui.RGB(119, 119, 119),
-			border: ui.RGB(223, 226, 229), sidebar: ui.RGB(248, 248, 248),
+			background: ui.RGB(255, 255, 255), ink: ui.RGB(36, 38, 43), muted: ui.RGB(118, 123, 133),
+			border: ui.RGB(229, 231, 235), sidebar: ui.RGB(248, 248, 247),
 		},
-		link: ui.RGB(65, 131, 196), headingRule: ui.RGB(238, 238, 238),
-		codeFill: ui.RGB(248, 248, 248), codeBorder: ui.RGB(231, 234, 237), inlineCodeBackground: ui.RGB(243, 244, 244),
+		link: ui.RGB(37, 99, 235), headingRule: ui.RGB(238, 239, 241),
+		codeFill: ui.RGB(247, 247, 246), codeBorder: ui.RGB(233, 234, 237), inlineCodeBackground: ui.RGB(242, 243, 245),
 	}
 }
 

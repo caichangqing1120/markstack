@@ -20,6 +20,7 @@ type tocNumber struct {
 }
 
 type tableOfContents struct {
+	auto     bool
 	headings []*tocHeading
 	byNode   map[*htmlnode.Node]*tocHeading
 	numbers  []tocNumber
@@ -81,16 +82,18 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 	return printer.text(visible(node), size, lineHeight, 2)
 }
 
-func (printer *pageRenderer) indexTOC(main *htmlnode.Node) error {
+func (printer *pageRenderer) indexTOC(main *htmlnode.Node, auto bool) error {
+	explicit := false
 	for node := main.FirstChild; node != nil; node = node.NextSibling {
 		if node.Type == htmlnode.ElementNode && node.Data == "markstack-toc" {
-			printer.toc = &tableOfContents{byNode: make(map[*htmlnode.Node]*tocHeading)}
+			explicit = true
 			break
 		}
 	}
-	if printer.toc == nil {
+	if !explicit && !auto {
 		return nil
 	}
+	toc := &tableOfContents{auto: !explicit, byNode: make(map[*htmlnode.Node]*tocHeading)}
 	for node := main.FirstChild; node != nil; node = node.NextSibling {
 		if level := headingLevel(node); level != 0 {
 			title := printer.headingOutlineTitle(node)
@@ -101,10 +104,14 @@ func (printer *pageRenderer) indexTOC(main *htmlnode.Node) error {
 				return err
 			}
 			entry := &tocHeading{title: title, level: level, id: printer.pdf.AddLink()}
-			printer.toc.headings = append(printer.toc.headings, entry)
-			printer.toc.byNode[node] = entry
+			toc.headings = append(toc.headings, entry)
+			toc.byNode[node] = entry
 		}
 	}
+	if !explicit && len(toc.headings) == 0 {
+		return nil
+	}
+	printer.toc = toc
 	return nil
 }
 
@@ -119,7 +126,10 @@ func (printer *pageRenderer) drawTOC() error {
 	pdf.SetTextColor(41, 50, 56)
 	const title = "目录 / Table of Contents"
 	pdf.Text(printer.margin, pdf.GetY()+titleHeight-3, title)
-	pdf.Ln(titleHeight)
+	pdf.SetDrawColor(214, 220, 224)
+	pdf.SetLineWidth(.25)
+	pdf.Line(printer.margin, pdf.GetY()+titleHeight-1.2, pageWidth-printer.margin, pdf.GetY()+titleHeight-1.2)
+	pdf.Ln(titleHeight + 1.5)
 	if len(printer.toc.headings) == 0 {
 		return printer.text("无标题 / No headings", printer.bodySize, rowHeight, 3)
 	}
@@ -159,7 +169,10 @@ func (printer *pageRenderer) drawTOC() error {
 			pdf.Ln(rowHeight)
 		}
 	}
-	pdf.Ln(3)
+	pdf.SetDrawColor(220, 226, 230)
+	pdf.SetLineWidth(.2)
+	pdf.Line(printer.margin, pdf.GetY()+1.5, pageWidth-printer.margin, pdf.GetY()+1.5)
+	pdf.Ln(5)
 	return pdf.Error()
 }
 

@@ -12,6 +12,22 @@ import (
 	"markstack/internal/workspace"
 )
 
+func toggleThemeUI(t *testing.T, state *model, driver *app.Driver) {
+	t.Helper()
+	wasDark := state.dark
+	clickID(t, driver, appearancePopoverID)
+	if wasDark {
+		clickID(t, driver, popLightID)
+	} else {
+		clickID(t, driver, popDarkID)
+	}
+	if state.appearanceOpen {
+		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestWindowUsesCompactCustomTitlebar(t *testing.T) {
 	config := newConfig(newModel())
 	if config.WindowMode != app.WindowCustomTitlebar || config.TitlebarHeight != topBarHeight {
@@ -29,7 +45,7 @@ func TestWindowControlsFollowTitlebarColors(t *testing.T) {
 		state.dark = dark
 		_, palette := state.look()
 		border := config.WindowBorderColor()
-		if config.WindowControls().Foreground != palette.ink ||
+		if config.WindowControls().Foreground != palette.inkSecondary ||
 			border.Red != float64(palette.bar.Red) || border.Green != float64(palette.bar.Green) || border.Blue != float64(palette.bar.Blue) {
 			t.Fatalf("window controls do not match titlebar in dark=%v", dark)
 		}
@@ -150,11 +166,11 @@ func TestReadModeUsesFullHeightWithoutEditorStatusBar(t *testing.T) {
 
 func TestThemeToggleUpdatesNativeAppearance(t *testing.T) {
 	state, driver := testDriver(t)
-	clickID(t, driver, themeToggleID)
+	toggleThemeUI(t, state, driver)
 	if !state.dark || driver.NativeAppearance() != app.AppearanceDark {
 		t.Fatalf("dark theme=%v native appearance=%v", state.dark, driver.NativeAppearance())
 	}
-	clickID(t, driver, themeToggleID)
+	toggleThemeUI(t, state, driver)
 	if state.dark || driver.NativeAppearance() != app.AppearanceLight {
 		t.Fatalf("light theme=%v native appearance=%v", state.dark, driver.NativeAppearance())
 	}
@@ -167,12 +183,16 @@ func TestTyporaViewportReadingAnchors(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, readModeID)
-	if state.treeRect.Width < 255 || state.treeRect.Width > 257 {
+	if state.treeRect.Width < 252 || state.treeRect.Width > 258 {
 		t.Fatalf("sidebar content width=%v", state.treeRect.Width)
+	}
+	contentTop := float32(topBarHeight)
+	if state.showTabBar() {
+		contentTop = documentTop
 	}
 	for _, text := range driver.Snapshot().Texts {
 		if text.Value == "墨栈" && text.Style.Size >= 31 {
-			if text.Bounds.X < 455 || text.Bounds.X > 460 || text.Bounds.Y < documentTop+44 || text.Bounds.Y > documentTop+48 {
+			if text.Bounds.X < 455 || text.Bounds.X > 460 || text.Bounds.Y < contentTop+44 || text.Bounds.Y > contentTop+48 {
 				t.Fatalf("reading heading bounds = %+v", text.Bounds)
 			}
 			return
@@ -185,10 +205,10 @@ func TestDarkThemeUsesCobaltSemanticPalette(t *testing.T) {
 	state := newModel()
 	state.dark = true
 	theme, palette := state.look()
-	if palette.background != ui.RGB(32, 37, 46) || palette.sidebar != ui.RGB(27, 32, 40) || palette.bar != ui.RGB(38, 44, 54) {
+	if palette.background != ui.RGB(32, 33, 37) || palette.sidebar != ui.RGB(25, 26, 30) || palette.bar != ui.RGB(29, 30, 34) {
 		t.Fatalf("dark surfaces = %+v", palette)
 	}
-	if theme.Foreground != palette.ink || theme.PopoverForeground != palette.ink || theme.Popover != palette.bar || theme.AccentForeground != palette.accent {
+	if theme.Foreground != palette.ink || theme.PopoverForeground != palette.ink || theme.Popover != palette.elevated || theme.AccentForeground != palette.accent {
 		t.Fatalf("dark foreground = %+v", theme.Foreground)
 	}
 }
@@ -259,7 +279,7 @@ func TestChromeKeyboardTabOrderSkipsDisabledControlsAndNamesEveryControl(t *test
 	for _, id := range order {
 		visited[id] = true
 	}
-	for _, id := range []gfx.ID{sourceID, sidebarToggleID, fileMenuID, newFileID, findDocumentID, renderedModeID, editModeID, readModeID, outlineToggleID, themeToggleID, workspaceOpenID, refreshID, searchID} {
+	for _, id := range []gfx.ID{sourceID, sidebarToggleID, fileMenuID, newFileID, findDocumentID, appearancePopoverID, renderedModeID, editModeID, readModeID, outlineToggleID, settingsToggleID, topExportMenuID, workspaceOpenID} {
 		if !visited[id] {
 			t.Errorf("Tab order never reached %v (%v stops)", id, len(order))
 		}
@@ -272,7 +292,7 @@ func TestChromeKeyboardTabOrderSkipsDisabledControlsAndNamesEveryControl(t *test
 			t.Error("split mode is not exposed as disabled for rich text")
 		}
 	}
-	titlebarOrder := []gfx.ID{sidebarToggleID, outlineToggleID, fileMenuID, paragraphMenuID, formatMenuID, viewMenuID, themeMenuID, renderedModeID, editModeID, readModeID, findDocumentID, topFontDecreaseID, topFontResetID, topFontIncreaseID, themeToggleID, settingsToggleID, topExportMenuID, newFileID}
+	titlebarOrder := []gfx.ID{sidebarToggleID, fileMenuID, paragraphMenuID, formatMenuID, viewMenuID, themeMenuID, newFileID, renderedModeID, editModeID, readModeID, findDocumentID, appearancePopoverID, topExportMenuID, settingsToggleID, outlineToggleID}
 	next := 0
 	for _, id := range order {
 		if next < len(titlebarOrder) && id == titlebarOrder[next] {

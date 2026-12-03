@@ -91,7 +91,7 @@ func TestCobaltTitlebarActionsDoNotOverlap(t *testing.T) {
 				actionIDs := map[gfx.ID]bool{
 					sidebarToggleID: true, outlineToggleID: true, fileMenuID: true, paragraphMenuID: true, formatMenuID: true, viewMenuID: true, themeMenuID: true,
 					renderedModeID: true, editModeID: true, splitModeID: true, readModeID: true,
-					findDocumentID: true, themeToggleID: true, settingsToggleID: true, topExportMenuID: true,
+					findDocumentID: true, appearancePopoverID: true, settingsToggleID: true, topExportMenuID: true,
 				}
 				leading, trailing := canvas.TitlebarInsets()
 				for _, hit := range driver.Snapshot().Hits {

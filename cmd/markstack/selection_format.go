@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
@@ -19,13 +20,18 @@ import (
 var selectionFormatButtons = controlTree.Sub(page, controlTree.Name("selection-format"))
 
 var selectionFormatOptions = [...]struct {
-	zh, en, caption string
-	command         formatCommand
+	zh, en  string
+	icon    gfx.Icon
+	command formatCommand
 }{
-	{"加粗", "Bold", "B", cmdBold}, {"下划线", "Underline", "U", cmdUnderline},
-	{"斜体", "Italic", "I", cmdItalic}, {"删除线", "Strikethrough", "S", cmdStrike},
-	{"高亮", "Highlight", "==", cmdHighlight}, {"行内代码", "Inline Code", "<>", cmdInlineCode},
-	{"链接", "Link", "", cmdLink}, {"清除", "Clear", "", cmdClear},
+	{"加粗", "Bold", icons.Bold, cmdBold},
+	{"斜体", "Italic", icons.Italic, cmdItalic},
+	{"下划线", "Underline", icons.Underline, cmdUnderline},
+	{"删除线", "Strikethrough", icons.Strikethrough, cmdStrike},
+	{"高亮", "Highlight", icons.Highlighter, cmdHighlight},
+	{"行内代码", "Inline Code", icons.Code, cmdInlineCode},
+	{"链接", "Link", icons.Link2, cmdLink},
+	{"清除格式", "Clear formatting", icons.Eraser, cmdClear},
 }
 
 type sourceLinkSelection struct {
@@ -108,21 +114,21 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 	default:
 		return
 	}
-	const height = 32
-	width := min(float32(352), clip.Width-8)
-	if !ok || width < 200 || !contains(clip, ui.Point{X: anchor.X, Y: anchor.Y}) {
+	const height = float32(34)
+	width := min(float32(268), clip.Width-8)
+	if !ok || width < 180 || !contains(clip, ui.Point{X: anchor.X, Y: anchor.Y}) {
 		return
 	}
 	x := max(clip.X+4, min(anchor.X-width/2, clip.X+clip.Width-width-4))
-	y := anchor.Y - height - 6
+	y := anchor.Y - height - 8
 	coveringEditor := false
 	if focus == richInputID && state.rich.index > 0 && state.rich.index < len(state.preview.blocks) {
 		previous := &state.preview.blocks[state.rich.index-1]
-		bottom := clip.Y + 46 - state.previewScroll + previous.top + previous.height
+		bottom := clip.Y + previewTopInset - state.previewScroll + previous.top + previous.height
 		coveringEditor = y < bottom && (previous.kind == markdown.Code || previous.kind == markdown.Table || previous.card.label != "")
 	}
 	if y < clip.Y+2 || coveringEditor {
-		y = anchor.Y + anchor.Height + 6
+		y = anchor.Y + anchor.Height + 8
 	}
 	if y+height > clip.Y+clip.Height {
 		return
@@ -137,42 +143,34 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
 	canvas.PushLayer(7)
 	defer canvas.PopLayer()
-	canvas.Elevate(box, 10, gfx.ShadowSM)
-	canvas.RoundedBorder(box, 10, 1, palette.border, palette.background)
-	canvas.Block(box)
-	buttonWidth := (width - 8) / float32(len(selectionFormatOptions))
+	paintPopoverSurface(canvas, palette, box)
+	buttonWidth := (width - 10) / float32(len(selectionFormatOptions))
 	for index, option := range selectionFormatOptions {
-		bounds := ui.Rect{X: x + 4 + float32(index)*buttonWidth, Y: y + 4, Width: buttonWidth, Height: 24}
+		bounds := ui.Rect{X: x + 5 + float32(index)*buttonWidth, Y: y + 4, Width: buttonWidth, Height: 26}
 		id := selectionFormatButtons.At(index)
-		if canvas.Hovered() == id {
-			canvas.Rounded(bounds, 5, palette.selected)
+		ink := palette.inkSecondary
+		if canvas.Pressed() == id {
+			canvas.Rounded(bounds, radiusSM, palette.pressed)
+			ink = palette.ink
+		} else if canvas.Hovered() == id {
+			canvas.Rounded(bounds, radiusSM, palette.hover)
+			ink = palette.ink
 		}
-		label := state.local(option.zh, option.en)
-		caption := option.caption
-		if caption == "" {
-			caption = label
-		}
+		name := state.local(option.zh, option.en)
+		hint := name
 		if option.command == cmdClear {
-			label = state.local("清除格式", "Clear formatting")
 			if shortcut := state.keybindingLabel(keybindings.FormatClear); shortcut != "" {
-				label += " (" + shortcut + ")"
+				hint += " (" + shortcut + ")"
 			}
+		} else if action := formatCommandAction(option.command); action != 0 {
+			hint = state.keybindingHint(name, action)
 		}
-		style := gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink, Italic: option.command == cmdItalic}
-		if option.command == cmdBold {
-			style.Weight = gfx.WeightBold
-		}
-		canvas.LabelCenter(caption, bounds, style)
-		if option.command == cmdUnderline || option.command == cmdStrike {
-			lineY := bounds.Y + bounds.Height*.76
-			if option.command == cmdStrike {
-				lineY = bounds.Y + bounds.Height*.51
-			}
-			canvas.Fill(ui.Rect{X: bounds.X + bounds.Width/2 - 4, Y: lineY, Width: 8, Height: 1}, style.Color)
-		}
-		canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: label, SkipFocus: true})
+		const iconSize = float32(14)
+		canvas.DrawIcon(option.icon, ui.Rect{X: bounds.X + (bounds.Width-iconSize)/2, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, ink)
+		canvas.HitWithOptions(id, bounds, name, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, SkipFocus: true})
 		if canvas.Clicked(id) {
-			canvas.AfterPaint(func() { state.runFormat(option.command) })
+			cmd := option.command
+			canvas.AfterPaint(func() { state.runFormat(cmd) })
 		}
 	}
 }

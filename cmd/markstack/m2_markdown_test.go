@@ -132,7 +132,7 @@ func TestM2SlashDriver(test *testing.T) {
 			if err := driver.Type("/"); err != nil {
 				test.Fatal(err)
 			}
-			if len(state.slashMatches()) != 6 {
+			if len(state.slashMatches()) != len(slashCommands) {
 				test.Fatal("slash menu failed to open")
 			}
 			if err := driver.Type(entry.query); err != nil {

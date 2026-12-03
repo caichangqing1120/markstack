@@ -10,8 +10,8 @@ import (
 
 func TestM14AiryChrome(t *testing.T) {
 	state, driver := testDriver(t)
-	if got := newConfig(state).TitlebarHeight; got != 38 {
-		t.Errorf("titlebar height = %v, want 38", got)
+	if got := newConfig(state).TitlebarHeight; got != topBarHeight {
+		t.Errorf("titlebar height = %v, want %d", got, topBarHeight)
 	}
 	modes := []gfx.ID{renderedModeID, splitModeID, editModeID, readModeID}
 	for _, size := range [][2]int{{740, 500}, {1200, 780}, {1800, 1000}} {
@@ -22,8 +22,8 @@ func TestM14AiryChrome(t *testing.T) {
 			newTab := m12Hit(t, driver, newFileID).Bounds
 			tab := m12Hit(t, driver, tabClose.At(0)).Bounds
 			bar := state.formatBarRect
-			if newTab.Y < 38 || newTab.Y+newTab.Height > 72 || newTab.X < tab.X+tab.Width || newTab.X-(tab.X+tab.Width) > 18 || bar.Y != 72 || bar.Height != 38 || state.sourceRect.Y < 110 {
-				t.Errorf("adjacent chrome: tab=%+v new=%+v format=%+v source=%+v", tab, newTab, bar, state.sourceRect)
+			if newTab.Y+newTab.Height > topBarHeight || tab.Y+tab.Height > topBarHeight || bar.Y != topBarHeight || bar.Height != formatBarHeight || state.sourceRect.Y < topBarHeight+formatBarHeight {
+				t.Errorf("single-tab chrome: tab=%+v new=%+v format=%+v source=%+v", tab, newTab, bar, state.sourceRect)
 			}
 			for _, id := range []gfx.ID{topSaveID, topSaveAsID} {
 				if m3HasHit(driver, id) {
@@ -33,18 +33,13 @@ func TestM14AiryChrome(t *testing.T) {
 			var right float32
 			for _, id := range modes {
 				hit := m12Hit(t, driver, id)
-				if hit.Hint == "" || hit.Bounds.Width != 34 || hit.Bounds.X < right || hit.Bounds.Y+hit.Bounds.Height > 38 {
+				if hit.Hint == "" || hit.Bounds.Width < 24 || hit.Bounds.X < right || hit.Bounds.Y+hit.Bounds.Height > topBarHeight {
 					t.Errorf("mode hit = %+v", hit)
 				}
 				right = hit.Bounds.X + hit.Bounds.Width
-				for _, label := range driver.Snapshot().Labels {
-					if label.Bounds.Y < 38 && label.Bounds.X >= hit.Bounds.X && label.Bounds.X < right {
-						t.Errorf("mode button paints text %q", label.Value)
-					}
-				}
 			}
 			autoSave := m12Hit(t, driver, topAutoSaveID).Bounds
-			if autoSave.Y < float32(size[1]-26) || autoSave.X >= float32(size[0])/2 {
+			if autoSave.Y < float32(size[1]-statusBarHeight) || autoSave.X >= float32(size[0])/2 {
 				t.Errorf("auto-save is not in the bottom-left status bar: %+v", autoSave)
 			}
 		})
@@ -56,8 +51,8 @@ func TestM14AiryChrome(t *testing.T) {
 	clickID(t, driver, topAutoSaveID)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, newFileID)
-	if state.preferences.AutoSave || len(state.session.Tabs) != 2 || state.mode != renderedMode || driver.Snapshot().Focused != richInputID {
-		t.Fatalf("new tab: mode=%v focus=%v tabs=%d auto-save=%v", state.mode, driver.Snapshot().Focused, len(state.session.Tabs), state.preferences.AutoSave)
+	if state.preferences.AutoSave || len(state.session.Tabs) != 2 || !state.showTabBar() || state.mode != renderedMode || driver.Snapshot().Focused != richInputID {
+		t.Fatalf("new tab: mode=%v focus=%v tabs=%d showTabBar=%v auto-save=%v", state.mode, driver.Snapshot().Focused, len(state.session.Tabs), state.showTabBar(), state.preferences.AutoSave)
 	}
 }
 

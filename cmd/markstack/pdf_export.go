@@ -49,6 +49,7 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 		Title:             current.Title,
 		Header:            state.preferences.PDFHeader,
 		FooterPageNumbers: state.preferences.PDFFooter,
+		IncludeTOC:        !state.preferences.HidePDFTOC,
 		Preset:            state.preferences.PDFPreset,
 	}
 	var data []byte

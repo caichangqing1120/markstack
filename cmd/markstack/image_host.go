@@ -245,10 +245,10 @@ func (view settingsView) paintImageHost(bounds ui.Rect) {
 	rows := view.imageHostRows()
 	mode := form.mode
 	card := view.group(bounds, local("图片上传", "Image upload"), rows)
-	view.segments(view.row(card, 0, local("保存方式", "Storage"), 312), string(mode), []settingOption{
+	view.segments(view.row(card, 0, local("保存方式", "Storage"), 288), string(mode), []settingOption{
 		{imageHostLocalID, string(imagehost.ModeLocal), local("本地保存", "Local"), ""},
 		{imageHostHTTPID, string(imagehost.ModeHTTP), local("自定义上传", "Custom HTTP"), ""},
-		{imageHostS3ID, string(imagehost.ModeS3), local("对象存储 S3/OSS", "S3 / OSS"), ""},
+		{imageHostS3ID, string(imagehost.ModeS3), local("对象存储 S3", "S3 / OSS"), ""},
 	}, !busy, func(value string) {
 		if form.mode != imagehost.Mode(value) {
 			form.mode = imagehost.Mode(value)
@@ -258,13 +258,13 @@ func (view settingsView) paintImageHost(bounds ui.Rect) {
 		}
 	})
 	field := func(id gfx.ID, index int, label, placeholder string, secure bool) {
-		area := view.row(card, index, label, min(float32(306), card.Width-200))
+		area := view.row(card, index, label, min(float32(288), card.Width-192))
 		input := form.fields[id].Editor
 		focused := view.canvas.Focused() == id
 		value := input.CommittedString()
 		inputTheme := view.theme
 		inputTheme.Metrics.FontSizeM = state.uiSize(12)
-		inputTheme.Input = view.palette.muted.WithAlpha(.8)
+		inputTheme.Input = view.palette.borderControl
 		components.PaintInput(view.canvas, inputTheme, area, components.InputSnapshot{
 			ID: id, Label: label, Placeholder: placeholder, Value: value, Secure: secure,
 			Focused: focused, Disabled: busy, PlatformEditing: focused && value != "", ShowCaret: focused && value == "",
@@ -273,7 +273,7 @@ func (view settingsView) paintImageHost(bounds ui.Rect) {
 	switch mode {
 	case imagehost.ModeHTTP:
 		field(imageHostHTTPEndpoint, 1, local("上传地址", "Upload endpoint"), "https://", false)
-		view.segments(view.row(card, 2, local("请求方法", "HTTP method"), 132), form.method, []settingOption{
+		view.segments(view.row(card, 2, local("请求方法", "HTTP method"), settingsShortControl), form.method, []settingOption{
 			{imageHostModePostID, "POST", "POST", ""}, {imageHostModePutID, "PUT", "PUT", ""},
 		}, !busy, func(value string) { form.method = value })
 		field(imageHostHTTPFileField, 3, local("文件字段", "File field"), "file", false)
@@ -288,7 +288,7 @@ func (view settingsView) paintImageHost(bounds ui.Rect) {
 		field(imageHostS3Prefix, 6, local("对象前缀", "Object prefix"), "images/", false)
 		field(imageHostS3PublicBase, 7, local("公开 URL 前缀", "Public URL base"), "https://", false)
 		label := local("使用路径式地址", "Use path-style URLs")
-		if view.switchControl(imageHostPathStyleID, view.row(card, 8, label, 44), label, form.pathStyle, !busy) {
+		if view.switchControl(imageHostPathStyleID, view.row(card, 8, label, 48), label, form.pathStyle, !busy) {
 			form.pathStyle = !form.pathStyle
 		}
 	default:

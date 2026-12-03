@@ -88,7 +88,7 @@ func TestFileTreeCreatesFolderAndRefusesExistingName(t *testing.T) {
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []gfx.ID{fileNewID, folderNewID, treeRenameID, treeTrashID} {
+	for _, id := range []gfx.ID{fileNewID, folderNewID} {
 		visible := false
 		for _, hit := range driver.Snapshot().Hits {
 			if hit.ID == id {
@@ -111,6 +111,21 @@ func TestFileTreeCreatesFolderAndRefusesExistingName(t *testing.T) {
 	}
 	if info, err := os.Stat(filepath.Join(root, "notes")); err != nil || !info.IsDir() {
 		t.Fatalf("folder creation=%v err=%v", info, err)
+	}
+	clickID(t, driver, folderRows.At(0))
+	for _, id := range []gfx.ID{treeRenameID, treeTrashID} {
+		visible := false
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.ID == id {
+				visible = true
+				if hit.Bounds.X < 0 || hit.Bounds.X+hit.Bounds.Width > 190 || hit.Bounds.Y+hit.Bounds.Height > 520 {
+					t.Errorf("narrow row control outside sidebar: %+v", hit.Bounds)
+				}
+			}
+		}
+		if !visible {
+			t.Fatalf("selected row action %v missing", id)
+		}
 	}
 	clickID(t, driver, rootSelectID)
 	clickID(t, driver, folderNewID)

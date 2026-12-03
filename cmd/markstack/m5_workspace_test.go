@@ -77,7 +77,7 @@ func TestM5DriverBacklinksNavigationInBothThemes(t *testing.T) {
 			m5File(t, root, "notes/from.md", "\ufeff"+prefix+"参考 [跳转](../topic.md#section)\r\n")
 			state, driver := testDriver(t)
 			if theme == "Night" {
-				clickID(t, driver, themeToggleID)
+				toggleThemeUI(t, state, driver)
 			}
 			m5OpenWorkspace(t, driver, root)
 			m5OpenFile(t, driver, target)
@@ -110,7 +110,7 @@ func TestM5DriverMediaUsesSelectionConfirmationAndFreshAudit(t *testing.T) {
 	m5File(t, root, "notes/source.md", "![used](../assets/used.png)")
 	state, driver := testDriver(t)
 	m5OpenWorkspace(t, driver, root)
-	clickID(t, driver, themeToggleID)
+	toggleThemeUI(t, state, driver)
 	var trashed []string
 	state.mediaManager.trash = func(_ markdownmedia.AuditResult, _ string, image markdownmedia.AuditedImage) (workspace.TrashResult, error) {
 		trashed = append(trashed, image.Relative)
@@ -119,7 +119,7 @@ func TestM5DriverMediaUsesSelectionConfirmationAndFreshAudit(t *testing.T) {
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, mediaMenuID)
 	m5Wait(t, driver, func() bool { return m3HasHit(driver, mediaRows.At(0)) })
-	if !hasText(driver, "总占用：7 字节") || !hasText(driver, "1 篇") {
+	if !hasText(driver, "总占用：7 B") || !hasText(driver, "1 篇") {
 		t.Fatal("total or reference count not shown")
 	}
 	clickID(t, driver, mediaRows.At(0))

@@ -75,7 +75,7 @@ func markdownListInset(block *markdown.Block, baseSize, width float32) (native, 
 func markdownHeadingColor(level int, night bool, fallback ui.Color) ui.Color {
 	if !night || level == 0 {
 		if !night && level == 6 {
-			return ui.RGB(119, 119, 119)
+			return ui.RGB(118, 123, 133)
 		}
 		return fallback
 	}

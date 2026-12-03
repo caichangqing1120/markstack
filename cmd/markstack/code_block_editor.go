@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/editing"
+	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -519,10 +520,9 @@ func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme,
 	canvas.PushLayer(8)
 	defer canvas.PopLayer()
 	canvas.HitWithOptions(codeLanguageBackdropID, clip, "", gfx.HitOptions{SkipFocus: true})
-	canvas.Elevate(box, 8, gfx.ShadowSM)
-	canvas.RoundedBorder(box, 8, 1, palette.border, palette.background)
+	paintPopoverSurface(canvas, palette, box)
 	field := ui.Rect{X: box.X + gap, Y: box.Y + gap, Width: box.Width - 2*gap, Height: codeLanguageSearchHeight - 2*gap}
-	theme.Metrics.FontSizeM = 12
+	theme.Metrics.FontSizeM = palette.textSize(12)
 	components.PaintInput(canvas, theme, field, components.InputSnapshot{ID: codeLanguageInputID, Label: state.local("代码语言", "Code language"), Value: code.languageInput.String(), Placeholder: state.local("搜索 48+ 种语言…", "Search 48+ languages…"), Focused: canvas.Focused() == codeLanguageInputID, PlatformEditing: true, NavigationKeys: true})
 	list := ui.Rect{X: field.X, Y: box.Y + codeLanguageSearchHeight, Width: field.Width, Height: max(0, box.Height-codeLanguageSearchHeight-gap)}
 	code.suggestionViewport = list
@@ -543,13 +543,20 @@ func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme,
 		}
 		option := options[index]
 		id := codeLanguageSuggestions.At(index)
-		if index == code.selectedSuggestion || canvas.Hovered() == id || canvas.Focused() == id {
-			canvas.Rounded(bounds, 5, palette.selected)
+		selected := index == code.selectedSuggestion
+		if selected {
+			canvas.Rounded(bounds, radiusSM, palette.selected)
+		} else if canvas.Hovered() == id || canvas.Focused() == id {
+			canvas.Rounded(bounds, radiusSM, palette.hover)
 		}
 		name := state.codeLanguageName(option)
-		canvas.Label(ellipsize(canvas, name, bounds.Width-40, 12), bounds.Inset(gfx.Insets{Left: 9, Right: 28}), gfx.TextStyle{Size: 12, Color: palette.ink})
+		ink := palette.ink
+		if selected {
+			ink = palette.accent
+		}
+		canvas.Label(ellipsize(canvas, name, bounds.Width-40, palette.textSize(12)), bounds.Inset(gfx.Insets{Left: 9, Right: 28}), gfx.TextStyle{Size: palette.textSize(12), Color: ink})
 		if option == current {
-			canvas.LabelCenter("✓", ui.Rect{X: bounds.X + bounds.Width - 26, Y: bounds.Y, Width: 21, Height: bounds.Height}, gfx.TextStyle{Size: 12, Color: palette.accent})
+			canvas.DrawIcon(icons.Check, ui.Rect{X: bounds.X + bounds.Width - 22, Y: bounds.Y + (bounds.Height-13)/2, Width: 13, Height: 13}, palette.accent)
 		}
 		canvas.HitWithOptions(id, bounds, name, gfx.HitOptions{Role: gfx.RoleOption, Selected: option == current, SkipFocus: true})
 	}
@@ -557,22 +564,25 @@ func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme,
 	if extent > list.Height {
 		thumb := max(14, list.Height*list.Height/extent)
 		top := list.Y + (list.Height-thumb)*code.suggestionScroll/(extent-list.Height)
-		canvas.Rounded(ui.Rect{X: list.X + list.Width - 4, Y: top, Width: 3, Height: thumb}, 1.5, palette.border)
+		canvas.Rounded(ui.Rect{X: list.X + list.Width - 4, Y: top, Width: 3, Height: thumb}, 1.5, palette.scrollbar)
 	}
 }
 
 func paintCodeControl(canvas *gfx.Canvas, palette colors, id gfx.ID, bounds ui.Rect, value, label string, toggle, highlighted bool) {
-	ink, role := palette.ink, gfx.RoleButton
+	ink, role := palette.inkSecondary, gfx.RoleButton
 	if toggle {
 		role = gfx.RoleCheckbox
 	}
 	if highlighted {
 		ink = palette.accent
+		if toggle {
+			canvas.Rounded(bounds, radiusSM, palette.selected)
+		}
+	} else if canvas.Hovered() == id || canvas.Focused() == id {
+		canvas.Rounded(bounds, radiusSM, palette.hover)
+		ink = palette.ink
 	}
-	if highlighted && toggle || canvas.Hovered() == id || canvas.Focused() == id {
-		canvas.Rounded(bounds, 5, palette.selected)
-	}
-	canvas.LabelCenter(value, bounds, gfx.TextStyle{Size: 12, Color: ink})
+	canvas.LabelCenter(value, bounds, gfx.TextStyle{Size: palette.textSize(11.5), Weight: gfx.WeightMedium, Color: ink})
 	canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: role, Checked: toggle && highlighted, Hint: label})
 }
 

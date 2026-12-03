@@ -18,6 +18,7 @@ func TestM13CodeInsertMouseAndSlashEntrypoints(t *testing.T) {
 			state, driver, _, _ := renderedSourceCollisionFixture(t, "", false, 1200)
 			switch entry {
 			case "toolbar":
+				clickID(t, driver, formatInsertMenuID)
 				clickID(t, driver, formatCodeBlockID)
 			case "paragraph menu":
 				clickID(t, driver, paragraphMenuID)

@@ -36,12 +36,14 @@ func TestShortcutLabelsFollowOverridesAcrossSurfaces(t *testing.T) {
 	if fileLabel == "" || boldLabel == "" || fontLabel == "" {
 		t.Fatal("custom labels missing")
 	}
-	if got := m12Hit(t, driver, topFontIncreaseID).Hint; !strings.Contains(got, fontLabel) {
-		t.Fatalf("font tooltip %q lacks %q", got, fontLabel)
-	}
 	if got := m12Hit(t, driver, formatBoldID).Hint; !strings.Contains(got, boldLabel) {
 		t.Fatalf("format tooltip %q lacks %q", got, boldLabel)
 	}
+	clickID(t, driver, appearancePopoverID)
+	if got := m12Hit(t, driver, topFontIncreaseID).Hint; !strings.Contains(got, fontLabel) {
+		t.Fatalf("font tooltip %q lacks %q", got, fontLabel)
+	}
+	clickID(t, driver, appearanceBackdropID)
 	commands := state.paletteCommands()
 	for _, sample := range []struct {
 		name, want string
@@ -90,14 +92,14 @@ func TestDisabledShortcutsDisappearWithoutHidingActions(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	for _, sample := range []struct {
-		id    gfx.ID
-		label string
-	}{{topFontIncreaseID, state.local("增大字号", "Increase font size")}, {formatBoldID, state.local("加粗", "Bold")}} {
-		if got := m12Hit(t, driver, sample.id).Hint; !strings.Contains(got, sample.label) || strings.Contains(got, " · ") {
-			t.Errorf("disabled shortcut left stale tooltip %q", got)
-		}
+	if got := m12Hit(t, driver, formatBoldID).Hint; !strings.Contains(got, state.local("加粗", "Bold")) || strings.Contains(got, " · ") {
+		t.Errorf("disabled shortcut left stale tooltip %q", got)
 	}
+	clickID(t, driver, appearancePopoverID)
+	if got := m12Hit(t, driver, topFontIncreaseID).Hint; !strings.Contains(got, state.local("增大字号", "Increase font size")) || strings.Contains(got, " · ") {
+		t.Errorf("disabled shortcut left stale tooltip %q", got)
+	}
+	clickID(t, driver, appearanceBackdropID)
 	if got := state.inlineFormatMenuItems()[0].option.Shortcut; got != "" {
 		t.Errorf("disabled bold menu shortcut = %q", got)
 	}

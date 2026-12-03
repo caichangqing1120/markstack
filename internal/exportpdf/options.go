@@ -15,6 +15,7 @@ type Options struct {
 	Title             string
 	Header            bool
 	FooterPageNumbers bool
+	IncludeTOC        bool
 	Preset            string
 }
 

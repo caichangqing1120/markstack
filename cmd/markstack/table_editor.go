@@ -607,15 +607,20 @@ func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, 
 		moreControl.X = tableBounds.X - moreControl.Width - 3
 	}
 	if inside(moreControl) {
-		if canvas.Hovered() == tableMoreID || canvas.Focused() == tableMoreID || table.moreOpen {
-			canvas.Rounded(moreControl, 5, palette.selected)
+		iconInk := palette.inkSecondary
+		if table.moreOpen {
+			canvas.Rounded(moreControl, radiusSM, palette.selected)
+			iconInk = palette.accent
+		} else if canvas.Hovered() == tableMoreID || canvas.Focused() == tableMoreID {
+			canvas.RoundedBorder(moreControl, radiusSM, 1, palette.borderControl, palette.hover)
+			iconInk = palette.ink
 		} else {
-			canvas.RoundedBorder(moreControl, 5, 1, palette.border, palette.bar)
+			canvas.RoundedBorder(moreControl, radiusSM, 1, palette.border, palette.elevated)
 		}
 		if canvas.FocusVisible() == tableMoreID {
-			canvas.RoundedBorder(moreControl, 5, 1, palette.accent, ui.Color{})
+			canvas.RoundedBorder(moreControl, radiusSM, 1.5, palette.accent, ui.Color{})
 		}
-		canvas.DrawIcon(icons.Ellipsis, ui.Rect{X: moreControl.X + 5, Y: moreControl.Y + 4, Width: 16, Height: 16}, palette.ink)
+		canvas.DrawIcon(icons.Ellipsis, ui.Rect{X: moreControl.X + 5, Y: moreControl.Y + 4, Width: 16, Height: 16}, iconInk)
 		canvas.HitWithOptions(tableMoreID, moreControl, state.local("更多表格操作", "More table actions"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(state.local("更多表格操作（行、列、对齐、删除）", "More table actions (rows, columns, alignment, delete)"), keybindings.TableMore), Selected: table.moreOpen, Expanded: table.moreOpen})
 	}
 	if !table.moreOpen {
@@ -657,15 +662,17 @@ func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, 
 }
 
 func (state *model) paintTableEdgeButton(canvas *gfx.Canvas, palette colors, id gfx.ID, action markdownedit.TableAction, bounds ui.Rect) {
+	iconInk := palette.inkSecondary
 	if canvas.Hovered() == id || canvas.Focused() == id {
-		canvas.Rounded(bounds, 5, palette.selected)
+		canvas.RoundedBorder(bounds, radiusSM, 1, palette.borderControl, palette.hover)
+		iconInk = palette.ink
 	} else {
-		canvas.RoundedBorder(bounds, 5, 1, palette.border, palette.bar)
+		canvas.RoundedBorder(bounds, radiusSM, 1, palette.border, palette.elevated)
 	}
 	iconBounds := ui.Rect{X: bounds.X + 4, Y: bounds.Y + 4, Width: 16, Height: 16}
-	canvas.DrawIcon(icons.Plus, iconBounds, palette.ink)
+	canvas.DrawIcon(icons.Plus, iconBounds, iconInk)
 	if canvas.FocusVisible() == id {
-		canvas.RoundedBorder(bounds, 5, 1, palette.accent, ui.Color{})
+		canvas.RoundedBorder(bounds, radiusSM, 1.5, palette.accent, ui.Color{})
 	}
 	canvas.HitWithOptions(id, bounds, state.tableActionLabel(action), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.tableActionHint(action)})
 }

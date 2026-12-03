@@ -155,6 +155,10 @@ func TestTyporaSectionAnchorsAtMatchingViewport(t *testing.T) {
 	if err := driver.Resize(1605, 729); err != nil {
 		t.Fatal(err)
 	}
+	topOffset := float32(formatBarHeight)
+	if !state.showTabBar() {
+		topOffset -= tabBarHeight
+	}
 	for _, expected := range []struct {
 		text     string
 		min, max float32
@@ -167,8 +171,8 @@ func TestTyporaSectionAnchorsAtMatchingViewport(t *testing.T) {
 		for _, label := range driver.Snapshot().Texts {
 			if label.Value == expected.text {
 				found = true
-				if label.Bounds.Y < expected.min+formatBarHeight || label.Bounds.Y > expected.max+formatBarHeight {
-					t.Errorf("%s top = %v, want [%v, %v]", expected.text, label.Bounds.Y, expected.min+formatBarHeight, expected.max+formatBarHeight)
+				if label.Bounds.Y < expected.min+topOffset || label.Bounds.Y > expected.max+topOffset {
+					t.Errorf("%s top = %v, want [%v, %v]", expected.text, label.Bounds.Y, expected.min+topOffset, expected.max+topOffset)
 				}
 			}
 		}
@@ -269,7 +273,7 @@ func TestRenderedTableAlternatesBodyRowFill(t *testing.T) {
 	bounds := state.previewRect
 	for _, dark := range []bool{false, true} {
 		if dark {
-			clickID(t, driver, themeToggleID)
+			toggleThemeUI(t, state, driver)
 		}
 		table := state.preview.blocks[0].table
 		left, _ := state.markdownColumn(bounds)

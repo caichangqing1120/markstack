@@ -136,7 +136,8 @@ func assertExportedHTML(t *testing.T, data []byte) {
 				}
 				if attribute.Key == "href" {
 					parsed, err := url.Parse(attribute.Val)
-					if err != nil || parsed.Scheme != "https" && parsed.Scheme != "http" && parsed.Scheme != "mailto" {
+					inDocAnchor := err == nil && parsed.Scheme == "" && parsed.Host == "" && parsed.Path == "" && parsed.Fragment != ""
+					if err != nil || !inDocAnchor && parsed.Scheme != "https" && parsed.Scheme != "http" && parsed.Scheme != "mailto" {
 						t.Errorf("unsafe export link %q", attribute.Val)
 					}
 				}

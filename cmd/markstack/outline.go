@@ -293,8 +293,10 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 		left = row.X + 8 + float32(entry.Level-1)*10
 	}
 	if active {
-		canvas.Rounded(row, 4, palette.selected)
-		canvas.Fill(ui.Rect{X: row.X, Y: row.Y + 5, Width: 2, Height: row.Height - 10}, palette.accent)
+		canvas.Rounded(row, radiusSM, palette.selected)
+		canvas.Rounded(ui.Rect{X: row.X + 2, Y: row.Y + 6, Width: 2.5, Height: row.Height - 12}, 1.25, palette.accent)
+	} else if canvas.Hovered() == outlineRows.At(index) {
+		canvas.Rounded(row, radiusSM, palette.hover)
 	}
 	if foldable {
 		panel := &state.outlinePanel
@@ -306,7 +308,7 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 		id := outlineFolds.At(index)
 		button := ui.Rect{X: left - 4, Y: row.Y + 2, Width: 19, Height: row.Height - 4}
 		if canvas.Hovered() == id || canvas.FocusVisible() == id {
-			canvas.Rounded(button, 4, palette.selected)
+			canvas.Rounded(button, radiusSM, palette.hover)
 		}
 		icon := ui.Rect{X: button.X + 3, Y: button.Y + (button.Height-13)/2, Width: 13, Height: 13}
 		canvas.DrawIconTransformed(icons.ChevronRight, icon, palette.muted, gfx.IconTransform{Rotate: angle})
@@ -321,7 +323,18 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 		left += 18
 	}
 	labelBounds := ui.Rect{X: left, Y: row.Y, Width: max(0, row.X+row.Width-left-5), Height: row.Height}
-	canvas.Label(ellipsize(canvas, entry.Title, labelBounds.Width, 12), labelBounds, gfx.TextStyle{Size: 12, Color: palette.ink})
+	weight := float32(gfx.WeightRegular)
+	ink := palette.inkSecondary
+	if entry.Level <= 2 {
+		weight = gfx.WeightMedium
+		ink = palette.ink
+	}
+	if active {
+		weight = gfx.WeightSemibold
+		ink = palette.accent
+	}
+	fontSize := palette.textSize(12)
+	canvas.Label(ellipsizeWeight(canvas, entry.Title, labelBounds.Width, fontSize, weight), labelBounds, gfx.TextStyle{Size: fontSize, Weight: weight, Color: ink})
 	hit := row
 	if foldable {
 		hit.X, hit.Width = left-2, max(0, row.X+row.Width-left+2)

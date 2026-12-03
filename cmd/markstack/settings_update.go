@@ -14,6 +14,7 @@ import (
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/update"
 	"markstack/internal/buildinfo"
+	"markstack/internal/icons"
 	"markstack/internal/session"
 	"markstack/internal/updater"
 )
@@ -423,22 +424,18 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 	}
 	canvas.PushLayer(21)
 	canvas.PushFocusScope(updatePromptScope)
-	canvas.Fill(viewport, ui.RGBA(15, 19, 22, 0.45))
-	canvas.HitWithOptions(updatePromptBackID, viewport, state.local("稍后安装", "Install later"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true})
-	if canvas.Clicked(updatePromptBackID) {
+	width := min(float32(440), viewport.Width-40)
+	box, dismissed := paintModalSurface(canvas, palette, viewport, updatePromptBackID, state.local("稍后安装", "Install later"), true, width, 192, palette.elevated)
+	if dismissed {
 		state.dismissUpdatePrompt()
 	}
-	width := min(float32(440), viewport.Width-40)
-	box := ui.Rect{X: (viewport.Width - width) / 2, Y: (viewport.Height - 190) / 2, Width: width, Height: 190}
-	canvas.RoundedBorder(box, 7, 1, palette.border, palette.background)
-	canvas.Block(box)
-	canvas.Label(state.local("更新已准备好", "Update ready to install"), ui.Rect{X: box.X + 22, Y: box.Y + 18, Width: width - 44, Height: 30}, gfx.TextStyle{Size: state.uiSize(17), Weight: gfx.WeightSemibold, Color: palette.ink})
+	canvas.Label(state.local("更新已准备好", "Update ready to install"), ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
 	version := state.local("版本 ", "Version ") + state.updates.offer.Version + " · " + selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel)
-	canvas.Label(version, ui.Rect{X: box.X + 22, Y: box.Y + 53, Width: width - 44, Height: 22}, gfx.TextStyle{Size: state.uiSize(12), Color: palette.ink})
+	canvas.Label(version, ui.Rect{X: box.X + 24, Y: box.Y + 54, Width: width - 48, Height: 22}, gfx.TextStyle{Size: state.uiSize(12), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
 	message := state.local("保存未完成的文档后安装并重启。", "Save your open documents before installing and restarting.")
-	canvas.Label(message, ui.Rect{X: box.X + 22, Y: box.Y + 83, Width: width - 44, Height: 24}, gfx.TextStyle{Size: state.uiSize(12), Color: palette.muted})
-	button(canvas, updateLaterID, state.local("稍后", "Later"), ui.Rect{X: box.X + width - 252, Y: box.Y + 135, Width: 96, Height: 32}, false, palette, state.dismissUpdatePrompt)
-	button(canvas, updateConfirmID, state.local("保存并安装", "Save and install"), ui.Rect{X: box.X + width - 145, Y: box.Y + 135, Width: 123, Height: 32}, true, palette, state.confirmAutomaticUpdate)
+	canvas.Label(message, ui.Rect{X: box.X + 24, Y: box.Y + 80, Width: width - 48, Height: 22}, gfx.TextStyle{Size: state.uiSize(12), Color: palette.muted})
+	paintStyledButton(canvas, updateLaterID, state.local("稍后", "Later"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 256, Y: box.Y + 136, Width: 96, Height: 32}, btnSecondary, false, false, palette, state.dismissUpdatePrompt)
+	paintStyledButton(canvas, updateConfirmID, state.local("保存并安装", "Save and install"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 150, Y: box.Y + 136, Width: 126, Height: 32}, btnPrimary, false, false, palette, state.confirmAutomaticUpdate)
 	canvas.SetInitialFocus(updateLaterID)
 	canvas.SetEscapeTarget(updateLaterID)
 	canvas.TrapFocus(updatePromptScope)
@@ -472,7 +469,7 @@ func (state *model) updateStatusText() string {
 		if selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel) != buildinfo.Channel {
 			return local("所选通道暂无不低于当前版本的发布。", "No release in this channel at or above your version.")
 		}
-		return local("已是最新版本。", "You're up to date.")
+		return local("已是最新版本", "You're up to date")
 	case updateAvailable:
 		return local("发现新版本 ", "Update available: ") + panel.offer.Version
 	case updateDownloading:
@@ -484,91 +481,214 @@ func (state *model) updateStatusText() string {
 		}
 		return local("正在下载全量包…", "Downloading full package…")
 	case updateReady:
-		return local("下载并校验完成，可以安装。", "Verified and ready to install.")
+		return local("下载并校验完成，可以安装", "Verified and ready to install")
 	case updateCanceled:
 		return local("已取消更新", "Update canceled")
 	default:
-		return local("尚未检查更新。", "Not checked yet.")
+		return local("尚未检查更新", "Not checked yet")
 	}
+}
+
+func (state *model) updateErrorSummary() (title, detail string) {
+	panel := &state.updates
+	local := state.local
+	switch {
+	case errors.Is(panel.err, update.ErrManagedExternally):
+		return local("此版本由系统包管理器维护", "Managed by system package manager"), local("请使用系统包管理器更新", "Update with your package manager")
+	case errors.Is(panel.err, update.ErrNotWritable):
+		return local("应用安装目录不可写", "App location is not writable"), local("请下载新版手动替换安装", "Please install the new version manually")
+	case errors.Is(panel.err, update.ErrSignature):
+		return local("更新签名校验未通过，已拒绝安装", "Update signature verification failed"), local("可能存在网络劫持或签名不匹配", "Rejected for security")
+	case errors.Is(panel.err, updater.ErrNoRelease):
+		return local("当前更新通道暂无发布版本", "No releases in this channel yet"), ""
+	case panel.err != nil:
+		raw := panel.err.Error()
+		lower := strings.ToLower(raw)
+		switch {
+		case strings.Contains(lower, "timeout"), strings.Contains(lower, "deadline exceeded"):
+			return local("连接更新服务器超时", "Update server timed out"), local("请检查网络或代理设置后重试", "Check your network or proxy and try again")
+		case strings.Contains(lower, "no such host"), strings.Contains(lower, "connection refused"), strings.Contains(lower, "eof"), strings.Contains(lower, "get \"http"), strings.Contains(lower, "dial "):
+			return local("无法连接更新服务器", "Couldn't reach update server"), local("请检查网络连接或代理配置后重试", "Check your internet connection or proxy and retry")
+		default:
+			return local("检查或下载更新失败", "Update failed"), raw
+		}
+	}
+	return "", ""
+}
+
+func shortCommitHash(commit string) string {
+	commit = strings.TrimSpace(commit)
+	if commit == "" {
+		return "dev"
+	}
+	if len(commit) > 10 {
+		return commit[:10]
+	}
+	return commit
 }
 
 func (view settingsView) paintAbout(bounds ui.Rect) {
 	state := view.state
 	panel := &state.updates
 	local := state.local
-	card := view.group(bounds, local("构建信息", "Build information"), 3)
-	platform := runtime.GOOS + "/" + runtime.GOARCH
-	view.value(view.row(card, 0, local("版本", "Version"), card.Width-122), buildinfo.Version+" · "+platform+" · "+buildinfo.Channel)
-	view.value(view.row(card, 1, local("运行环境", "Runtime"), card.Width-122), runtime.Version()+" · Viva "+buildinfo.VivaVersion())
-	copyLabel := local("复制诊断信息", "Copy diagnostics")
+
+	// 1. Hero Header Card (Brand + Version pill + Copy diagnostics)
+	hero := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.aboutHeroH()}
+	view.canvas.Elevate(hero, radiusCard, gfx.ShadowXS)
+	view.canvas.RoundedBorder(hero, radiusCard, 1, view.palette.border, view.palette.elevated)
+	badge := ui.Rect{X: hero.X + settingsInset, Y: hero.Y + (hero.Height-38)/2, Width: 38, Height: 38}
+	view.canvas.Rounded(badge, radiusMD, view.palette.accentFill)
+	view.canvas.DrawIcon(icons.MarkstackMark, badge.Inset(gfx.All(7)), view.palette.accentInk)
+
+	copyLabel, copyIcon := local("复制诊断信息", "Copy diagnostics"), icons.Copy
 	if panel.copied {
-		copyLabel = local("已复制", "Copied")
+		copyLabel, copyIcon = local("已复制", "Copied"), icons.Check
 	}
-	view.button(copyDiagnosticsID, copyLabel, view.row(card, 2, "Commit: "+buildinfo.Commit, 144), false, !panel.installing, state.copyDiagnostics)
-	bounds.Y += settingsGroupHeight(3) + settingsGroupGap
-	card = view.group(bounds, local("增量更新", "Software updates"), 5)
-	auto := local("启动时检查更新", "Check on startup")
-	if view.switchControl(autoCheckUpdatesID, view.row(card, 0, auto, 44), auto, state.preferences.AutoCheckUpdates, !panel.installing) {
+	copyBtnW := float32(138)
+	copyRect := ui.Rect{X: hero.X + hero.Width - settingsInset - copyBtnW, Y: hero.Y + (hero.Height-view.btnH())/2, Width: copyBtnW, Height: view.btnH()}
+	view.buttonVariant(copyDiagnosticsID, copyLabel, copyIcon, copyRect, btnSecondary, !panel.installing, state.copyDiagnostics)
+
+	textX := badge.X + badge.Width + 12
+	textW := max(0, copyRect.X-textX-12)
+	titleTop := hero.Y + (hero.Height-view.palette.scaled(40))/2
+	view.label("墨栈 MarkStack", ui.Rect{X: textX, Y: titleTop, Width: textW, Height: view.palette.scaled(20)}, 15, gfx.WeightSemibold, view.palette.ink)
+	verText := "v" + strings.TrimPrefix(buildinfo.Version, "v") + " · " + buildinfo.Channel
+	verSize := state.uiSize(11)
+	verW := min(textW, view.canvas.TextWidthWeight(verText, verSize, gfx.WeightMedium)+14)
+	verPill := ui.Rect{X: textX, Y: titleTop + view.palette.scaled(22), Width: verW, Height: view.palette.scaled(18)}
+	view.canvas.Rounded(verPill, radiusSM, view.palette.selected)
+	view.canvas.LabelCenter(verText, verPill, gfx.TextStyle{Size: verSize, Weight: gfx.WeightMedium, Color: view.palette.accent})
+
+	bounds.Y += view.aboutHeroH() + view.groupGap()
+
+	// 2. Build Information Card (Clean aligned key-value rows)
+	card := view.group(bounds, local("构建信息", "Build information"), 3)
+	platform := runtime.GOOS + " / " + runtime.GOARCH
+	view.value(view.row(card, 0, local("平台架构", "Platform"), card.Width-136), platform)
+	view.value(view.row(card, 1, local("运行环境", "Runtime"), card.Width-136), runtime.Version()+" · Viva "+buildinfo.VivaVersion())
+	view.value(view.row(card, 2, local("提交哈希", "Commit"), card.Width-136), shortCommitHash(buildinfo.Commit))
+	bounds.Y += view.groupHeight(3, 0) + view.groupGap()
+
+	// 3. Software Updates Card (Integrated status + action row, friendly error banner)
+	rowH, subRowH, statusH := view.rowH(), view.subRowH(), view.aboutUpdateStatusH()
+	card = view.groupSized(bounds, local("增量更新", "Software updates"), 2*rowH+subRowH+statusH)
+	y := card.Y
+	autoCheck := local("启动时检查更新", "Check on startup")
+	if view.switchControl(autoCheckUpdatesID, view.rowAt(card, y, rowH, false, autoCheck, "", 48), autoCheck, state.preferences.AutoCheckUpdates, !panel.installing) {
 		view.change(func(next *session.Preferences) { next.AutoCheckUpdates = !next.AutoCheckUpdates })
 	}
-	auto = local("自动更新", "Automatic updates")
-	if view.switchControl(autoUpdateID, view.row(card, 1, auto, 44), auto, state.preferences.AutoUpdate, !panel.installing) {
+	y += rowH
+	autoUpdate := local("自动下载更新", "Automatic updates")
+	if view.switchControl(autoUpdateID, view.rowAt(card, y, subRowH, true, autoUpdate, local("在后台静默下载，就绪后提醒安装", "Download updates in the background and prompt to install"), 48), autoUpdate, state.preferences.AutoUpdate, !panel.installing) {
 		view.change(func(next *session.Preferences) { next.AutoUpdate = !next.AutoUpdate })
 	}
-	view.segments(view.row(card, 2, local("更新通道", "Update channel"), 246), selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel), []settingOption{
+	y += subRowH
+	view.segments(view.rowAt(card, y, rowH, true, local("更新通道", "Update channel"), "", settingsShortControl), selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel), []settingOption{
 		{updateStableID, "stable", local("正式版", "Stable"), local("使用正式版更新", "Use stable updates")},
 		{updateBetaID, "beta", "Beta", local("使用 Beta 更新", "Use beta updates")},
 	}, !panel.busy() && panel.refreshCancel == nil, func(value string) {
 		view.change(func(next *session.Preferences) { next.UpdateChannel = value })
 	})
-	status := view.cardRow(card, 3)
-	if panel.phase == updateDownloading || panel.offer != nil {
-		status.Height = 21
-	}
-	view.label(state.updateStatusText(), status, 12, gfx.WeightMedium, view.palette.ink)
-	if panel.phase == updateDownloading {
-		track := ui.Rect{X: status.X, Y: status.Y + 29, Width: status.Width - 56, Height: 5}
-		view.canvas.Rounded(track, 2.5, view.palette.sidebar)
-		if panel.progress.Total > 0 {
-			fraction := min(float32(1), max(float32(0), float32(panel.progress.Done)/float32(panel.progress.Total)))
-			track.Width *= fraction
-			view.canvas.Rounded(track, 2.5, view.palette.accent)
-			view.value(ui.Rect{X: status.X + status.Width - 49, Y: status.Y + 21, Width: 49, Height: 20}, fmt.Sprintf("%.0f%%", fraction*100))
-		}
-	} else if panel.offer != nil {
-		offer := panel.offer
-		badge := local("全量包 ", "Full ") + updateSize(offer.FullSize)
-		if offer.PatchSize > 0 {
-			badge = local("增量补丁 ", "Delta ") + updateSize(offer.PatchSize) + " / " + badge
-		}
-		rect := ui.Rect{X: status.X, Y: status.Y + 21, Width: min(status.Width, view.canvas.TextWidth(badge, state.uiSize(11))+16), Height: 18}
-		view.canvas.Rounded(rect, 5, view.palette.selected)
-		view.label(badge, rect.Inset(gfx.Insets{Left: 7, Right: 7}), 11, gfx.WeightRegular, view.palette.accent)
-	}
-	check := local("立即检查更新", "Check for updates")
+	y += rowH
+
+	// Integrated Status & Action Row
+	statusRow := view.cardRowAt(card, y, statusH, true)
+	hasError := panel.err != nil && !errors.Is(panel.err, updater.ErrNotConfigured)
 	hasAction := panel.cancel != nil || panel.prepared != nil || panel.offer != nil
-	controlWidth := float32(154)
+	actionBtnW := float32(110)
 	if hasAction {
-		controlWidth += 178
+		actionBtnW = 114
 	}
-	buttons := view.row(card, 4, "", controlWidth)
-	checkRect := ui.Rect{X: buttons.X, Y: buttons.Y, Width: 154, Height: buttons.Height}
-	view.button(checkUpdatesID, check, checkRect, !hasAction, !panel.busy() && panel.service != nil, state.startUpdateCheck)
-	actionRect := ui.Rect{X: buttons.X + 162, Y: buttons.Y, Width: 170, Height: buttons.Height}
-	switch {
-	case panel.cancel != nil:
-		label := local("取消", "Cancel")
-		view.button(cancelUpdateID, label, actionRect, false, true, panel.cancel)
-	case panel.prepared != nil:
-		label := local("安装并重启", "Install and restart")
-		view.button(installUpdateID, label, actionRect, true, !panel.busy() && panel.quit != nil, state.requestUpdateInstall)
-	case panel.offer != nil:
-		label := local("下载更新", "Download update")
-		view.button(downloadUpdateID, label, actionRect, true, !panel.busy(), state.startUpdateDownload)
+	secondaryW := float32(0)
+	if hasAction && panel.cancel == nil {
+		secondaryW = 74
 	}
-	bounds.Y += settingsGroupHeight(5) + settingsGroupGap
+	rightReserve := actionBtnW + 12
+	if secondaryW > 0 {
+		rightReserve += secondaryW + 8
+	}
+
+	if hasError {
+		bannerRect := ui.Rect{X: statusRow.X, Y: statusRow.Y + 10, Width: statusRow.Width, Height: statusRow.Height - 20}
+		view.canvas.RoundedBorder(bannerRect, radiusMD, 1, view.palette.danger.WithAlpha(0.24), view.palette.dangerBg)
+		retryW := float32(96)
+		retryRect := ui.Rect{X: bannerRect.X + bannerRect.Width - retryW - 10, Y: bannerRect.Y + (bannerRect.Height-view.btnH())/2, Width: retryW, Height: view.btnH()}
+		if panel.prepared != nil {
+			view.buttonVariant(installUpdateID, local("重试安装", "Retry install"), icons.RefreshCw, retryRect, btnPrimary, !panel.busy() && panel.quit != nil, state.requestUpdateInstall)
+		} else {
+			view.buttonVariant(checkUpdatesID, local("重试", "Retry"), icons.RefreshCw, retryRect, btnSecondary, !panel.busy() && panel.service != nil, state.startUpdateCheck)
+		}
+		view.canvas.DrawIcon(icons.TriangleAlert, ui.Rect{X: bannerRect.X + 12, Y: bannerRect.Y + (bannerRect.Height-16)/2, Width: 16, Height: 16}, view.palette.danger)
+		errTitle, errDetail := state.updateErrorSummary()
+		msgX := bannerRect.X + 36
+		msgW := max(0, retryRect.X-msgX-10)
+		if errDetail != "" {
+			top := bannerRect.Y + (bannerRect.Height-view.palette.scaled(32))/2
+			view.label(errTitle, ui.Rect{X: msgX, Y: top, Width: msgW, Height: view.palette.scaled(17)}, 12, gfx.WeightSemibold, view.palette.danger)
+			view.label(errDetail, ui.Rect{X: msgX, Y: top + view.palette.scaled(17), Width: msgW, Height: view.palette.scaled(15)}, 11, gfx.WeightRegular, view.palette.inkSecondary)
+		} else {
+			view.label(errTitle, ui.Rect{X: msgX, Y: bannerRect.Y, Width: msgW, Height: bannerRect.Height}, 12, gfx.WeightSemibold, view.palette.danger)
+		}
+	} else {
+		leftW := max(0, statusRow.Width-rightReserve)
+		btnY := statusRow.Y + (statusRow.Height-view.btnH())/2
+		switch {
+		case panel.phase == updateDownloading:
+			top := statusRow.Y + (statusRow.Height-view.palette.scaled(36))/2
+			view.label(state.updateStatusText(), ui.Rect{X: statusRow.X, Y: top, Width: leftW, Height: view.palette.scaled(18)}, 12, gfx.WeightMedium, view.palette.ink)
+			track := ui.Rect{X: statusRow.X, Y: top + view.palette.scaled(24), Width: max(0, leftW-44), Height: 6}
+			view.canvas.Rounded(track, 3, view.palette.well)
+			if panel.progress.Total > 0 {
+				fraction := min(float32(1), max(float32(0), float32(panel.progress.Done)/float32(panel.progress.Total)))
+				fill := track
+				fill.Width *= fraction
+				view.canvas.Rounded(fill, 3, view.palette.accentFill)
+				view.value(ui.Rect{X: statusRow.X + leftW - 40, Y: top + view.palette.scaled(17), Width: 40, Height: 18}, fmt.Sprintf("%.0f%%", fraction*100))
+			}
+		case panel.offer != nil:
+			top := statusRow.Y + (statusRow.Height-view.palette.scaled(40))/2
+			view.label(state.updateStatusText(), ui.Rect{X: statusRow.X, Y: top, Width: leftW, Height: view.palette.scaled(18)}, 12, gfx.WeightSemibold, view.palette.ink)
+			offer := panel.offer
+			badgeText := local("全量包 ", "Full ") + updateSize(offer.FullSize)
+			if offer.PatchSize > 0 {
+				badgeText = local("增量补丁 ", "Delta ") + updateSize(offer.PatchSize) + " / " + badgeText
+			}
+			badgeW := min(leftW, view.canvas.TextWidthWeight(badgeText, state.uiSize(11), gfx.WeightMedium)+18)
+			rect := ui.Rect{X: statusRow.X, Y: top + view.palette.scaled(21), Width: badgeW, Height: view.palette.scaled(18)}
+			view.canvas.Rounded(rect, radiusSM, view.palette.selected)
+			view.label(badgeText, rect.Inset(gfx.Insets{Left: 7, Right: 7}), 11, gfx.WeightMedium, view.palette.accent)
+		default:
+			msgX := statusRow.X
+			if panel.phase == updateCurrent {
+				view.canvas.DrawIcon(icons.CircleCheck, ui.Rect{X: statusRow.X, Y: statusRow.Y + (statusRow.Height-15)/2, Width: 15, Height: 15}, view.palette.success)
+				msgX += 21
+			}
+			view.label(state.updateStatusText(), ui.Rect{X: msgX, Y: statusRow.Y, Width: max(0, statusRow.X+leftW-msgX), Height: statusRow.Height}, 12, gfx.WeightMedium, view.palette.inkSecondary)
+		}
+
+		actionRect := ui.Rect{X: statusRow.X + statusRow.Width - actionBtnW, Y: btnY, Width: actionBtnW, Height: view.btnH()}
+		if secondaryW > 0 {
+			recheckRect := ui.Rect{X: actionRect.X - secondaryW - 8, Y: btnY, Width: secondaryW, Height: view.btnH()}
+			view.button(checkUpdatesID, local("重新检查", "Recheck"), recheckRect, false, !panel.busy() && panel.service != nil, state.startUpdateCheck)
+		}
+		switch {
+		case panel.cancel != nil:
+			view.button(cancelUpdateID, local("取消", "Cancel"), actionRect, false, true, panel.cancel)
+		case panel.prepared != nil:
+			view.button(installUpdateID, local("安装并重启", "Install & restart"), actionRect, true, !panel.busy() && panel.quit != nil, state.requestUpdateInstall)
+		case panel.offer != nil:
+			view.button(downloadUpdateID, local("下载更新", "Download"), actionRect, true, !panel.busy(), state.startUpdateDownload)
+		default:
+			view.button(checkUpdatesID, local("检查更新", "Check updates"), actionRect, true, !panel.busy() && panel.service != nil, state.startUpdateCheck)
+		}
+	}
+
+	bounds.Y += view.headingH() + 2*rowH + subRowH + statusH + view.groupGap()
+
+	// 4. Project Links Card
 	card = view.group(bounds, local("项目链接", "Project links"), 1)
-	buttons = view.row(card, 0, "MarkStack", 246)
+	buttons := view.row(card, 0, local("开源仓库与社区", "Open source & feedback"), settingsLongControl)
+	linkW := (settingsLongControl - 8) / 2
 	for index, link := range []struct {
 		id         gfx.ID
 		label, url string
@@ -576,7 +696,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		{projectRepoID, local("项目仓库", "Repository"), projectURL},
 		{projectIssuesID, local("问题反馈", "Issues"), projectURL + "/issues"},
 	} {
-		view.button(link.id, link.label, ui.Rect{X: buttons.X + float32(index)*127, Y: buttons.Y, Width: 119, Height: buttons.Height}, false, !panel.installing, func() {
+		view.buttonVariant(link.id, link.label, icons.ExternalLink, ui.Rect{X: buttons.X + float32(index)*(linkW+8), Y: buttons.Y, Width: linkW, Height: buttons.Height}, btnSecondary, !panel.installing, func() {
 			if err := app.OpenURL(link.url); err != nil {
 				state.settings.feedback = local("无法打开链接：", "Couldn't open link: ") + err.Error()
 			}

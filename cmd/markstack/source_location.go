@@ -171,16 +171,18 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 	if len(lines) > 6 {
 		lines = lines[:6]
 	}
-	height := float32(66 + len(lines)*22)
-	panel := ui.Rect{X: bounds.X + 12, Y: max(bounds.Y+42, bounds.Y+bounds.Height-height-12), Width: max(0, bounds.Width-24), Height: height}
-	canvas.Fill(panel, palette.bar)
-	canvas.Label(location.reason, ui.Rect{X: panel.X + 10, Y: panel.Y + 6, Width: panel.Width - 20, Height: 22}, gfx.TextStyle{Size: 12, Color: palette.muted})
+	height := float32(74 + len(lines)*22)
+	panel := ui.Rect{X: bounds.X + 14, Y: max(bounds.Y+42, bounds.Y+bounds.Height-height-14), Width: max(0, bounds.Width-28), Height: height}
+	canvas.PushLayer(7)
+	defer canvas.PopLayer()
+	paintPopoverSurface(canvas, palette, panel)
+	canvas.Label(location.reason, ui.Rect{X: panel.X + 14, Y: panel.Y + 8, Width: panel.Width - 28, Height: 22}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
 	canvas.Clip(panel)
 	offset := start
 	for i, line := range lines {
 		rawLength := len(line) + 1
 		line = strings.TrimSuffix(line, "\r")
-		row := ui.Rect{X: panel.X + 10, Y: panel.Y + 30 + float32(i)*22, Width: panel.Width - 20, Height: 22}
+		row := ui.Rect{X: panel.X + 14, Y: panel.Y + 34 + float32(i)*22, Width: panel.Width - 28, Height: 22}
 		lineOffset := offset
 		// Keep a match deep inside a long line visible in the inspection surface.
 		if i == 0 && a > offset {
@@ -210,14 +212,14 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 			w := canvas.TextWidth(line[from:to], 13)
 			color := palette.accent
 			color.Alpha = 0.25
-			canvas.Fill(ui.Rect{X: row.X + x, Y: row.Y, Width: max(w, 2), Height: 22}, color)
+			canvas.Rounded(ui.Rect{X: row.X + x, Y: row.Y + 2, Width: max(w, 2), Height: 18}, 3, color)
 		}
 		canvas.Label(line, row, gfx.TextStyle{Size: 13, Color: palette.ink})
 		offset += rawLength
 	}
 	canvas.Unclip()
-	button(canvas, sourceLocationOpenID, "在源码模式中打开此位置", ui.Rect{X: panel.X + 10, Y: panel.Y + height - 30, Width: 210, Height: 24}, false, palette, state.openSourceLocation)
-	button(canvas, sourceLocationCloseID, "关闭", ui.Rect{X: panel.X + panel.Width - 58, Y: panel.Y + height - 30, Width: 48, Height: 24}, false, palette, func() { state.sourceLocation = nil })
+	paintStyledButton(canvas, sourceLocationOpenID, "在源码模式中打开此位置", "", gfx.Icon{}, ui.Rect{X: panel.X + 14, Y: panel.Y + height - 34, Width: 184, Height: 26}, btnSecondary, false, false, palette, state.openSourceLocation)
+	paintStyledButton(canvas, sourceLocationCloseID, "关闭", "", gfx.Icon{}, ui.Rect{X: panel.X + panel.Width - 68, Y: panel.Y + height - 34, Width: 54, Height: 26}, btnGhost, false, false, palette, func() { state.sourceLocation = nil })
 }
 
 // projectedRange derives highlighting from source overlap, including read-only

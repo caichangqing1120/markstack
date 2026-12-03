@@ -390,7 +390,7 @@ func TestCodeHighlightThemeToggleUsesCurrentPalette(t *testing.T) {
 				t.Fatal(err)
 			}
 			for toggle := 0; toggle < 2; toggle++ {
-				clickID(t, driver, themeToggleID)
+				toggleThemeUI(t, state, driver)
 				if err := driver.Resize(740, 520); err != nil {
 					t.Fatal(err)
 				}
@@ -446,7 +446,7 @@ func TestCodeHighlightThemeWriteFailureKeepsCurrentPalette(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.settingsStore = &session.PreferencesStore{Path: unsafe}
-	clickID(t, driver, themeToggleID)
+	toggleThemeUI(t, state, driver)
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}

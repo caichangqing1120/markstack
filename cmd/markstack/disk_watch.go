@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/icons"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -183,18 +184,19 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 	if document == nil {
 		return bounds
 	}
-	reserve := func(height float32) ui.Rect {
+	reserve := func(height float32, bg, line ui.Color) ui.Rect {
 		bar := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: height}
 		bounds.Y += height
 		bounds.Height = max(0, bounds.Height-height)
-		canvas.Fill(bar, palette.bar)
-		canvas.Fill(ui.Rect{X: bar.X, Y: bar.Y + bar.Height - 1, Width: bar.Width, Height: 1}, palette.border)
+		canvas.Fill(bar, bg)
+		canvas.Fill(ui.Rect{X: bar.X, Y: bar.Y + bar.Height - 1, Width: bar.Width, Height: 1}, line)
 		return bar
 	}
 	if document.ReadOnly() {
-		bar := reserve(32).Inset(gfx.Insets{Left: 12, Right: 12})
+		bar := reserve(34, palette.bar, palette.border).Inset(gfx.Insets{Left: 14, Right: 14})
 		label := fmt.Sprintf("%s · 前 %d KiB / %.1f MiB", largePreviewText, workspace.LargePreviewSize>>10, float64(document.DiskSize())/(1<<20))
-		canvas.Label(ellipsize(canvas, label, bar.Width, 12), bar, gfx.TextStyle{Size: 12, Color: palette.ink})
+		canvas.DrawIcon(icons.Info, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.muted)
+		canvas.Label(ellipsize(canvas, label, bar.Width-22, palette.textSize(12)), ui.Rect{X: bar.X + 20, Y: bar.Y, Width: max(0, bar.Width-20), Height: bar.Height}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
 	}
 	entry, watched := state.diskWatch.entries[document]
 	dirty := document.Dirty() || state.documentComposing(document)
@@ -206,41 +208,42 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 		message = "磁盘文件已移除或不可访问"
 	}
 	if dirty {
-		message += "，草稿仍保留"
+		message += "，当前草稿仍保留"
 	}
 	buttonWidth := float32(180)
 	if dirty {
 		buttonWidth = 314
 	}
-	stack := bounds.Width < buttonWidth+224
-	height := float32(36)
+	stack := bounds.Width < buttonWidth+244
+	height := float32(38)
 	if stack {
-		height = 64
+		height = 68
 	}
-	bar := reserve(height)
-	labelWidth, actionsY := bar.Width-buttonWidth-22, bar.Y+4
+	bar := reserve(height, palette.warningBg, palette.warning.WithAlpha(0.28))
+	labelWidth, actionsY := bar.Width-buttonWidth-44, bar.Y+5
 	if stack {
-		labelWidth, actionsY = bar.Width-24, bar.Y+31
+		labelWidth, actionsY = bar.Width-44, bar.Y+33
 	}
-	canvas.Label(ellipsize(canvas, message, labelWidth, 12), ui.Rect{X: bar.X + 12, Y: bar.Y + 2, Width: labelWidth, Height: 30}, gfx.TextStyle{Size: 12, Color: palette.ink})
+	canvas.DrawIcon(icons.TriangleAlert, ui.Rect{X: bar.X + 14, Y: bar.Y + 11, Width: 15, Height: 15}, palette.warning)
+	canvas.Label(ellipsize(canvas, message, labelWidth, palette.textSize(12)), ui.Rect{X: bar.X + 35, Y: bar.Y + 4, Width: labelWidth, Height: 28}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
 	ignore := func() {
 		entry.ignored, entry.ignoredDirty = true, dirty
 		state.diskWatch.entries[document] = entry
 		state.focusRequest = state.pendingCompositionFocus()
 	}
 	if dirty {
-		x := bar.X + max(0, bar.Width-buttonWidth-8)
+		x := bar.X + max(0, bar.Width-buttonWidth-10)
 		if entry.observed.Available() {
-			button(canvas, diskReloadID, "加载磁盘版本", ui.Rect{X: x, Y: actionsY, Width: 114, Height: 28}, false, palette, func() { state.openDiskReload(document, entry.observed) })
+			paintStyledButton(canvas, diskReloadID, "加载磁盘版本", "", gfx.Icon{}, ui.Rect{X: x, Y: actionsY, Width: 112, Height: 28}, btnSecondary, false, false, palette, func() { state.openDiskReload(document, entry.observed) })
 		}
-		button(canvas, diskIgnoreID, "保留当前草稿", ui.Rect{X: x + 120, Y: actionsY, Width: 110, Height: 28}, false, palette, ignore)
-		button(canvas, diskSaveAsID, "另存为", ui.Rect{X: x + 236, Y: actionsY, Width: 72, Height: 28}, false, palette, func() { state.saveActive(true) })
+		paintStyledButton(canvas, diskIgnoreID, "保留当前草稿", "", gfx.Icon{}, ui.Rect{X: x + 118, Y: actionsY, Width: 110, Height: 28}, btnSecondary, false, false, palette, ignore)
+		paintStyledButton(canvas, diskSaveAsID, "另存为", "", gfx.Icon{}, ui.Rect{X: x + 234, Y: actionsY, Width: 74, Height: 28}, btnPrimary, false, false, palette, func() { state.saveActive(true) })
 	} else {
-		x := bar.X + max(0, bar.Width-buttonWidth-8)
+		x := bar.X + max(0, bar.Width-buttonWidth-10)
 		if entry.observed.Available() {
-			button(canvas, diskReloadID, "重新加载", ui.Rect{X: x, Y: actionsY, Width: 86, Height: 28}, false, palette, func() { state.openDiskReload(document, entry.observed) })
+			paintStyledButton(canvas, diskReloadID, "重新加载", "", gfx.Icon{}, ui.Rect{X: x, Y: actionsY, Width: 88, Height: 28}, btnPrimary, false, false, palette, func() { state.openDiskReload(document, entry.observed) })
 		}
-		button(canvas, diskIgnoreID, "忽略", ui.Rect{X: x + 94, Y: actionsY, Width: 78, Height: 28}, false, palette, ignore)
+		paintStyledButton(canvas, diskIgnoreID, "忽略", "", gfx.Icon{}, ui.Rect{X: x + 96, Y: actionsY, Width: 76, Height: 28}, btnSecondary, false, false, palette, ignore)
 	}
 	return bounds
 }
@@ -255,14 +258,12 @@ func (state *model) paintDiskReloadConfirmation(canvas *gfx.Canvas, palette colo
 	canvas.PushFocusScope(diskReloadScope)
 	defer canvas.PopFocusScope()
 	canvas.TrapFocus(diskReloadScope)
-	canvas.Fill(viewport, ui.RGBA(15, 19, 22, 0.45))
-	canvas.HitWithOptions(diskReloadBackdrop, viewport, "重载磁盘版本确认", gfx.HitOptions{Role: gfx.RoleGroup, Backdrop: true, SkipFocus: true})
-	box := ui.Rect{X: (viewport.Width - 440) / 2, Y: (viewport.Height - 170) / 2, Width: 440, Height: 170}
-	canvas.RoundedBorder(box, 7, 1, palette.border, palette.background)
-	canvas.Label("放弃草稿并加载磁盘版本？", ui.Rect{X: box.X + 20, Y: box.Y + 16, Width: 400, Height: 32}, gfx.TextStyle{Size: 17, Weight: gfx.WeightSemibold, Color: palette.ink})
-	canvas.Label(ellipsize(canvas, request.document.Title, 400, 13), ui.Rect{X: box.X + 20, Y: box.Y + 57, Width: 400, Height: 28}, gfx.TextStyle{Size: 13, Color: palette.muted})
-	button(canvas, diskReloadCancelID, "取消", ui.Rect{X: box.X + 199, Y: box.Y + 113, Width: 76, Height: 32}, false, palette, func() { state.diskWatch.confirm = nil })
-	button(canvas, diskReloadConfirmID, "放弃草稿并加载", ui.Rect{X: box.X + 284, Y: box.Y + 113, Width: 136, Height: 32}, true, palette, func() {
+	width := min(float32(440), viewport.Width-40)
+	box, _ := paintModalSurface(canvas, palette, viewport, diskReloadBackdrop, "重载磁盘版本确认", false, width, 174, palette.elevated)
+	canvas.Label("放弃草稿并加载磁盘版本？", ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
+	canvas.Label(ellipsize(canvas, request.document.Title, width-48, state.uiSize(13)), ui.Rect{X: box.X + 24, Y: box.Y + 54, Width: width - 48, Height: 24}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.muted})
+	paintStyledButton(canvas, diskReloadCancelID, "取消", "", gfx.Icon{}, ui.Rect{X: box.X + width - 242, Y: box.Y + 118, Width: 78, Height: 32}, btnSecondary, false, false, palette, func() { state.diskWatch.confirm = nil })
+	paintStyledButton(canvas, diskReloadConfirmID, "放弃草稿并加载", "", gfx.Icon{}, ui.Rect{X: box.X + width - 156, Y: box.Y + 118, Width: 132, Height: 32}, btnDanger, false, false, palette, func() {
 		state.diskWatch.confirm = nil
 		document := state.session.Current()
 		if document != request.document || document.Editor != request.editor || document.Editor.CommittedString() != request.draft {

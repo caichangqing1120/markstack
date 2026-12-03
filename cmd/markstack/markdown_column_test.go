@@ -329,7 +329,7 @@ func TestMarkdownReferenceColumnThemeRoundTripKeepsMeasuredGeometry(t *testing.T
 		return output.String()
 	}
 	light := capture()
-	clickID(t, driver, themeToggleID)
+	toggleThemeUI(t, state, driver)
 	dark := capture()
 	if dark == light {
 		t.Fatal("theme toggle did not change the measured reading layout")
@@ -342,7 +342,7 @@ func TestMarkdownReferenceColumnThemeRoundTripKeepsMeasuredGeometry(t *testing.T
 			t.Errorf("Night heading size/line=%v/%v want 40/44", label.Style.Size, label.Bounds.Height)
 		}
 	}
-	clickID(t, driver, themeToggleID)
+	toggleThemeUI(t, state, driver)
 	if got := capture(); got != light {
 		t.Fatalf("light -> dark -> light round trip changed measured geometry:\n%s", got)
 	}

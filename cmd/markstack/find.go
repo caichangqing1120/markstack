@@ -413,56 +413,60 @@ func (state *model) paintDocumentFind(canvas *gfx.Canvas, theme ui.Theme, palett
 		return
 	}
 	replaceable := state.sourceReplaceAvailable()
-	width := min(float32(430), bounds.Width-24)
-	height := float32(34)
+	width := min(float32(448), bounds.Width-24)
+	height := float32(44)
 	if replaceable {
-		height = 67
+		height = 80
 	}
-	bar := ui.Rect{X: bounds.X + bounds.Width - width - 12, Y: bounds.Y + 4, Width: width, Height: height}
+	bar := ui.Rect{X: bounds.X + bounds.Width - width - 14, Y: bounds.Y + 8, Width: width, Height: height}
 	state.findRect = bar
-	canvas.Fill(bar, palette.bar)
-	canvas.Fill(ui.Rect{X: bar.X, Y: bar.Y + bar.Height - 1, Width: bar.Width, Height: 1}, palette.border)
-	controlsWidth := float32(123)
+	canvas.PushLayer(7)
+	defer canvas.PopLayer()
+	paintPopoverSurface(canvas, palette, bar)
+	controlsWidth := float32(132)
 	if replaceable {
-		controlsWidth = 173
+		controlsWidth = 186
 	}
-	field := ui.Rect{X: bar.X + 8, Y: bar.Y + 3, Width: bar.Width - controlsWidth, Height: 27}
+	field := ui.Rect{X: bar.X + 8, Y: bar.Y + 8, Width: bar.Width - controlsWidth, Height: 28}
 	findTheme := theme
-	findTheme.Metrics.FontSizeM = 12
+	findTheme.Metrics.FontSizeM = palette.textSize(12)
+	if state.findError != "" {
+		findTheme.Input = palette.danger
+	}
 	query := state.findEditor.String()
 	focused := canvas.Focused() == findInputID
 	components.PaintInput(canvas, findTheme, field, components.InputSnapshot{
-		ID: findInputID, Label: "文内查找", Value: query, Placeholder: "查找当前文档",
+		ID: findInputID, Label: "文内查找", Value: query, Placeholder: state.local("查找当前文档…", "Find in document…"),
 		Focused: focused, PlatformEditing: focused && query != "", ShowCaret: focused && query == "",
 	})
 	count := "0/0"
 	if len(state.findMatches) > 0 {
 		count = strconv.Itoa(state.findIndex+1) + "/" + strconv.Itoa(len(state.findMatches))
 	}
-	canvas.LabelCenter(count, ui.Rect{X: field.X + field.Width + 2, Y: bar.Y + 3, Width: 39, Height: 27}, gfx.TextStyle{Size: 11, Color: palette.muted})
-	x := field.X + field.Width + 43
-	button(canvas, findPreviousID, "↑", ui.Rect{X: x, Y: bar.Y + 4, Width: 22, Height: 25}, false, palette, func() { state.stepDocumentFind(-1) })
-	button(canvas, findNextID, "↓", ui.Rect{X: x + 24, Y: bar.Y + 4, Width: 22, Height: 25}, false, palette, func() { state.stepDocumentFind(1) })
+	canvas.LabelCenter(count, ui.Rect{X: field.X + field.Width + 4, Y: bar.Y + 8, Width: 40, Height: 28}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
+	x := field.X + field.Width + 46
+	button(canvas, findPreviousID, "↑", ui.Rect{X: x, Y: bar.Y + 9, Width: 24, Height: 26}, false, palette, func() { state.stepDocumentFind(-1) })
+	button(canvas, findNextID, "↓", ui.Rect{X: x + 26, Y: bar.Y + 9, Width: 24, Height: 26}, false, palette, func() { state.stepDocumentFind(1) })
 	if replaceable {
-		labeledButton(canvas, findCaseID, "Aa", "区分大小写", ui.Rect{X: x + 48, Y: bar.Y + 4, Width: 23, Height: 25}, state.findCaseSensitive, palette, func() { state.findCaseSensitive = !state.findCaseSensitive })
-		labeledButton(canvas, findRegexID, ".*", "正则表达式", ui.Rect{X: x + 73, Y: bar.Y + 4, Width: 23, Height: 25}, state.findRegex, palette, func() { state.findRegex = !state.findRegex })
-		button(canvas, findCloseID, "×", ui.Rect{X: x + 98, Y: bar.Y + 4, Width: 22, Height: 25}, false, palette, func() {
+		labeledButton(canvas, findCaseID, "Aa", "区分大小写", ui.Rect{X: x + 52, Y: bar.Y + 9, Width: 24, Height: 26}, state.findCaseSensitive, palette, func() { state.findCaseSensitive = !state.findCaseSensitive })
+		labeledButton(canvas, findRegexID, ".*", "正则表达式", ui.Rect{X: x + 78, Y: bar.Y + 9, Width: 24, Height: 26}, state.findRegex, palette, func() { state.findRegex = !state.findRegex })
+		button(canvas, findCloseID, "×", ui.Rect{X: x + 104, Y: bar.Y + 9, Width: 24, Height: 26}, false, palette, func() {
 			state.focusRequest = state.closeDocumentFind()
 		})
-		replaceField := ui.Rect{X: bar.X + 8, Y: bar.Y + 36, Width: bar.Width - 161, Height: 27}
+		replaceField := ui.Rect{X: bar.X + 8, Y: bar.Y + 44, Width: bar.Width - 166, Height: 28}
 		focused := canvas.Focused() == replaceInputID
 		components.PaintInput(canvas, findTheme, replaceField, components.InputSnapshot{
-			ID: replaceInputID, Label: "替换文本", Value: state.replaceEditor.String(), Placeholder: "替换为",
+			ID: replaceInputID, Label: "替换文本", Value: state.replaceEditor.String(), Placeholder: state.local("替换为…", "Replace with…"),
 			Focused: focused, PlatformEditing: focused && state.replaceEditor.String() != "", ShowCaret: focused && state.replaceEditor.String() == "",
 		})
-		left := replaceField.X + replaceField.Width + 4
-		findCommand(canvas, findScopeID, "选区", "仅在选区中查找", ui.Rect{X: left, Y: bar.Y + 38, Width: 32, Height: 24}, state.findSelectedOnly, state.findScope.Start < state.findScope.End, palette, func() {
+		left := replaceField.X + replaceField.Width + 6
+		findCommand(canvas, findScopeID, "选区", "仅在选区中查找", ui.Rect{X: left, Y: bar.Y + 45, Width: 36, Height: 26}, state.findSelectedOnly, state.findScope.Start < state.findScope.End, palette, func() {
 			state.findSelectedOnly = !state.findSelectedOnly
 		})
-		findCommand(canvas, replaceOneID, "替换", "替换当前匹配", ui.Rect{X: left + 34, Y: bar.Y + 38, Width: 51, Height: 24}, false, len(state.findMatches) > 0 && state.findError == "", palette, func() { state.replaceDocumentMatches(false) })
-		findCommand(canvas, replaceAllID, "全部", "替换所有匹配", ui.Rect{X: left + 87, Y: bar.Y + 38, Width: 51, Height: 24}, false, len(state.findMatches) > 0 && state.findError == "", palette, func() { state.replaceDocumentMatches(true) })
+		findCommand(canvas, replaceOneID, "替换", "替换当前匹配", ui.Rect{X: left + 38, Y: bar.Y + 45, Width: 52, Height: 26}, false, len(state.findMatches) > 0 && state.findError == "", palette, func() { state.replaceDocumentMatches(false) })
+		findCommand(canvas, replaceAllID, "全部", "替换所有匹配", ui.Rect{X: left + 92, Y: bar.Y + 45, Width: 52, Height: 26}, false, len(state.findMatches) > 0 && state.findError == "", palette, func() { state.replaceDocumentMatches(true) })
 	} else {
-		button(canvas, findCloseID, "×", ui.Rect{X: x + 48, Y: bar.Y + 4, Width: 22, Height: 25}, false, palette, func() {
+		button(canvas, findCloseID, "×", ui.Rect{X: x + 52, Y: bar.Y + 9, Width: 24, Height: 26}, false, palette, func() {
 			state.focusRequest = state.closeDocumentFind()
 		})
 	}

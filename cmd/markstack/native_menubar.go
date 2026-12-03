@@ -1,0 +1,328 @@
+package main
+
+import (
+	"fmt"
+	"runtime"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/keymap"
+
+	"markstack/internal/keybindings"
+	"markstack/internal/markdownedit"
+	"markstack/internal/session"
+	"markstack/internal/workspace"
+)
+
+type nativeMenuKey struct {
+	lang         string
+	dark         bool
+	readingTheme string
+	mode         viewMode
+	sidebar      bool
+	outline      bool
+	hideFormat   bool
+	hidePDFTOC   bool
+	typewriter   bool
+	focus        bool
+	zen          bool
+	canSave      bool
+	canExport    bool
+	canFormat    bool
+	canEditTable bool
+	canRendered  bool
+	canSplit     bool
+	canRead      bool
+	shortcuts    keybindings.Overrides
+}
+
+func (state *model) currentNativeMenuKey() nativeMenuKey {
+	current := state.session.Current()
+	canSave := current != nil && !current.ReadOnly()
+	canExport := current != nil && !current.ReadOnly() && (current.Kind == workspace.MarkdownKind || current.Kind == workspace.RichHTMLKind)
+	canFormat := state.canFormatMarkdown()
+	canEditTable := false
+	if canFormat {
+		_, _, canEditTable = state.formatTableCell(state.formatContext())
+	}
+	return nativeMenuKey{
+		lang:         state.local("zh", "en"),
+		dark:         state.dark,
+		readingTheme: state.preferences.ReadingTheme,
+		mode:         state.mode,
+		sidebar:      state.sidebar,
+		outline:      state.outline,
+		hideFormat:   state.preferences.HideFormatBar,
+		hidePDFTOC:   state.preferences.HidePDFTOC,
+		typewriter:   state.preferences.TypewriterMode,
+		focus:        state.preferences.FocusMode,
+		zen:          state.zen.active,
+		canSave:      canSave,
+		canExport:    canExport,
+		canFormat:    canFormat,
+		canEditTable: canEditTable,
+		canRendered:  state.canUseViewMode(renderedMode),
+		canSplit:     state.canUseViewMode(splitMode),
+		canRead:      state.canUseViewMode(readMode),
+		shortcuts:    state.preferences.Shortcuts,
+	}
+}
+
+func (state *model) installNativeMenuBar(application *app.Application) {
+	if runtime.GOOS != "darwin" || application == nil {
+		return
+	}
+	state.nativeApp = application
+	if err := application.SetMenuBar(state.buildNativeMenus()); err == nil {
+		state.nativeMenuActive = true
+		state.lastNativeMenu = state.currentNativeMenuKey()
+	}
+}
+
+func (state *model) syncNativeMenuBar() {
+	if !state.nativeMenuActive || state.nativeApp == nil {
+		return
+	}
+	key := state.currentNativeMenuKey()
+	if key == state.lastNativeMenu {
+		return
+	}
+	state.lastNativeMenu = key
+	_ = state.nativeApp.SetMenuBar(state.buildNativeMenus())
+}
+
+func (state *model) buildNativeMenus() []app.Menu {
+	local := state.local
+	key := state.currentNativeMenuKey()
+	run := func(action func()) func() gfx.EventResult {
+		return func() gfx.EventResult {
+			action()
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+	}
+	chord := func(action keybindings.Action) keymap.Chord {
+		if action == keybindings.None {
+			return keymap.Chord{}
+		}
+		chords := state.preferences.Shortcuts.Chords(action)
+		if len(chords) == 0 {
+			return keymap.Chord{}
+		}
+		c := chords[0]
+		if c.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt) == 0 {
+			return keymap.Chord{}
+		}
+		return c
+	}
+	item := func(zh, en string, action func()) app.MenuBarItem {
+		return app.MenuBarItem{Title: local(zh, en), OnSelect: run(action)}
+	}
+	itemKey := func(zh, en string, kb keybindings.Action, action func()) app.MenuBarItem {
+		return app.MenuBarItem{Title: local(zh, en), Shortcut: chord(kb), OnSelect: run(action)}
+	}
+	fmtItem := func(zh, en string, cmd formatCommand) app.MenuBarItem {
+		return app.MenuBarItem{
+			Title:    local(zh, en),
+			Shortcut: chord(formatCommandAction(cmd)),
+			Disabled: !key.canFormat,
+			OnSelect: run(func() { state.runFormat(cmd) }),
+		}
+	}
+	sep := app.MenuBarItem{Separator: true}
+
+	// 1. 文件 (File)
+	fileMenu := app.Menu{
+		Title: local("文件", "File"),
+		Items: []app.MenuBarItem{
+			itemKey("新建文档", "New Document", keybindings.FileNew, state.newDocumentFromControl),
+			{
+				Title: local("从模板新建", "New from Template"),
+				Submenu: []app.MenuBarItem{
+					item("笔记模板", "Note Template", func() { state.newFromTemplate(session.TemplateNote) }),
+					item("方案模板", "Proposal Template", func() { state.newFromTemplate(session.TemplateProposal) }),
+					item("新建富文本 (.mh)", "New Rich Text (.mh)", state.newRichHTML),
+				},
+			},
+			sep,
+			item("打开文件夹…", "Open Folder…", state.openFolder),
+			itemKey("打开文件…", "Open File…", keybindings.FileOpen, state.openFiles),
+			item("最近打开…", "Open Recent…", state.openRecentPanel),
+			sep,
+			{Title: local("保存", "Save"), Shortcut: chord(keybindings.FileSave), Disabled: !key.canSave, OnSelect: run(func() { state.saveFromFileMenu(false) })},
+			{Title: local("另存为…", "Save As…"), Shortcut: chord(keybindings.FileSaveAs), Disabled: !key.canSave, OnSelect: run(func() { state.saveFromFileMenu(true) })},
+			sep,
+			{
+				Title:    local("导出", "Export"),
+				Disabled: !key.canExport,
+				Submenu: []app.MenuBarItem{
+					{Title: local("导出 PDF…", "Export PDF…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActivePDF) })},
+					{Title: local("导出 DOCX…", "Export DOCX…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveDOCX) })},
+					{Title: local("导出 HTML…", "Export HTML…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveHTML) })},
+					sep,
+					{Title: local("PDF 自动包含目录", "PDF Auto Table of Contents"), Checked: !key.hidePDFTOC, OnSelect: run(func() {
+						state.changeFormatPreference(func(next *session.Preferences) { next.HidePDFTOC = !next.HidePDFTOC })
+					})},
+				},
+			},
+			item("图片资源管理…", "Manage Images…", state.openMediaManager),
+			sep,
+			itemKey("偏好设置…", "Settings…", keybindings.AppSettings, state.openSettings),
+			item("检查更新…", "Check for Updates…", func() { state.openSettingsSection(settingsAbout) }),
+		},
+	}
+
+	// 2. 段落 (Paragraph) - cleanly organized with submenus!
+	headings := make([]app.MenuBarItem, 0, 11)
+	for i, zh := range []string{"正文", "一级标题 H1", "二级标题 H2", "三级标题 H3", "四级标题 H4", "五级标题 H5", "六级标题 H6"} {
+		en := "Paragraph"
+		if i > 0 {
+			en = fmt.Sprintf("Heading %d", i)
+		}
+		headings = append(headings, fmtItem(zh, en, cmdParagraph+formatCommand(i)))
+	}
+	headings = append(headings, sep, fmtItem("提升标题级别", "Promote Heading", cmdPromote), fmtItem("降低标题级别", "Demote Heading", cmdDemote), fmtItem("标题居中", "Center Heading", cmdHeadingCenter))
+
+	highlightChord := chord(keybindings.FormatHighlight)
+	tableSub := []app.MenuBarItem{
+		fmtItem("插入表格 (3×3)", "Insert Table (3×3)", cmdTable),
+		sep,
+	}
+	for _, opt := range []struct {
+		zh, en string
+		action markdownedit.TableAction
+	}{
+		{"上方插入行", "Insert Row Above", markdownedit.RowAbove},
+		{"下方插入行", "Insert Row Below", markdownedit.RowBelow},
+		{"左侧插入列", "Insert Column Left", markdownedit.ColumnLeft},
+		{"右侧插入列", "Insert Column Right", markdownedit.ColumnRight},
+		{"删除当前行", "Delete Row", markdownedit.RowDelete},
+		{"删除当前列", "Delete Column", markdownedit.ColumnDelete},
+		{"列左对齐", "Align Left", markdownedit.AlignLeft},
+		{"列居中对齐", "Align Center", markdownedit.AlignCenter},
+		{"列右对齐", "Align Right", markdownedit.AlignRight},
+		{"格式化表格", "Format Table", markdownedit.TableFormat},
+		{"删除整张表格", "Delete Table", markdownedit.TableDelete},
+	} {
+		act := opt.action
+		var sc keymap.Chord
+		if act <= markdownedit.TableDelete {
+			candidate := chord(keybindings.TableRowAbove + keybindings.Action(act))
+			if key.canEditTable || candidate != highlightChord {
+				sc = candidate
+			}
+		}
+		tableSub = append(tableSub, app.MenuBarItem{
+			Title:    local(opt.zh, opt.en),
+			Shortcut: sc,
+			Disabled: !key.canEditTable,
+			OnSelect: run(func() { state.runFormatTableAction(act) }),
+		})
+	}
+
+	calloutSub := make([]app.MenuBarItem, 0, 5)
+	for idx, zh := range []string{"提示 [!NOTE]", "技巧 [!TIP]", "重要 [!IMPORTANT]", "警告 [!WARNING]", "注意 [!CAUTION]"} {
+		calloutSub = append(calloutSub, fmtItem(zh, "Callout [!"+formatCallouts[idx]+"]", cmdNote+formatCommand(idx)))
+	}
+
+	paragraphMenu := app.Menu{
+		Title: local("段落", "Paragraph"),
+		Items: []app.MenuBarItem{
+			{Title: local("标题级别", "Headings"), Submenu: headings},
+			{Title: local("表格", "Table"), Submenu: tableSub},
+			{Title: local("警告框", "Callout"), Submenu: calloutSub},
+			sep,
+			fmtItem("引用", "Block Quote", cmdQuote),
+			fmtItem("无序列表", "Bullet List", cmdBullet),
+			fmtItem("有序列表", "Ordered List", cmdOrdered),
+			fmtItem("任务列表", "Task List", cmdTask),
+			fmtItem("切换任务完成状态", "Toggle Task", cmdToggleTask),
+			fmtItem("增加缩进", "Indent List", cmdIndent),
+			fmtItem("减少缩进", "Outdent List", cmdOutdent),
+			sep,
+			fmtItem("代码块", "Code Block", cmdCodeBlock),
+			fmtItem("公式块", "Math Block", cmdMathBlock),
+			fmtItem("Mermaid 流程图", "Mermaid Flowchart", cmdFlowchart),
+			fmtItem("Mermaid 时序图", "Mermaid Sequence Diagram", cmdSequence),
+			sep,
+			fmtItem("水平分割线", "Horizontal Rule", cmdRule),
+			fmtItem("内容目录 [TOC]", "Table of Contents [TOC]", cmdTOC),
+			fmtItem("YAML Front Matter", "YAML Front Matter", cmdFrontMatter),
+			fmtItem("插入脚注 [^1]", "Insert Footnote [^1]", cmdFootnote),
+			sep,
+			{Title: local("快速插入菜单…", "Quick Insert Menu…"), Shortcut: chord(keybindings.SlashOpen), Disabled: !key.canFormat || key.mode != renderedMode, OnSelect: run(func() { state.startSlashMenu(true) })},
+		},
+	}
+
+	// 3. 格式 (Format)
+	formatMenu := app.Menu{
+		Title: local("格式", "Format"),
+		Items: []app.MenuBarItem{
+			fmtItem("加粗", "Bold", cmdBold),
+			fmtItem("斜体", "Italic", cmdItalic),
+			fmtItem("下划线", "Underline", cmdUnderline),
+			fmtItem("删除线", "Strikethrough", cmdStrike),
+			sep,
+			fmtItem("行内代码", "Inline Code", cmdInlineCode),
+			fmtItem("行内公式 ($…$)", "Inline Math ($…$)", cmdInlineMath),
+			fmtItem("高亮 (==…==)", "Highlight (==…==)", cmdHighlight),
+			fmtItem("上标", "Superscript", cmdSuperscript),
+			fmtItem("下标", "Subscript", cmdSubscript),
+			sep,
+			fmtItem("超链接", "Link", cmdLink),
+			fmtItem("插入本地图片…", "Insert Image…", cmdImage),
+			sep,
+			fmtItem("清除格式", "Clear Formatting", cmdClear),
+		},
+	}
+
+	// 4. 显示 (View)
+	viewMenu := app.Menu{
+		Title: local("显示", "View"),
+		Items: []app.MenuBarItem{
+			{Title: local("排版模式", "Edit Mode"), Shortcut: chord(keybindings.ViewRendered), Checked: key.mode == renderedMode, Disabled: !key.canRendered, OnSelect: run(func() { state.setViewMode(renderedMode) })},
+			{Title: local("分栏模式", "Split Mode"), Shortcut: chord(keybindings.ViewSplit), Checked: key.mode == splitMode, Disabled: !key.canSplit, OnSelect: run(func() { state.setViewMode(splitMode) })},
+			{Title: local("源码模式", "Source Mode"), Shortcut: chord(keybindings.ViewSource), Checked: key.mode == editMode, OnSelect: run(func() { state.setViewMode(editMode) })},
+			{Title: local("阅读模式", "Reading Mode"), Shortcut: chord(keybindings.ViewRead), Checked: key.mode == readMode, Disabled: !key.canRead, OnSelect: run(func() { state.setViewMode(readMode) })},
+			sep,
+			{Title: local("显示侧边栏", "Show Sidebar"), Shortcut: chord(keybindings.ViewSidebar), Checked: key.sidebar, OnSelect: run(func() { state.sidebar = !state.sidebar })},
+			{Title: local("显示格式工具栏", "Show Formatting Toolbar"), Checked: !key.hideFormat, OnSelect: run(func() {
+				state.changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = !next.HideFormatBar })
+			})},
+			{Title: local("显示大纲与反向链接", "Show Outline & Backlinks"), Shortcut: chord(keybindings.ViewOutline), Checked: key.outline, OnSelect: run(func() { state.outline = !state.outline })},
+			sep,
+			{Title: local("打字机模式", "Typewriter Mode"), Shortcut: chord(keybindings.WritingTypewriter), Checked: key.typewriter, OnSelect: run(func() { state.toggleWritingMode(true) })},
+			{Title: local("专注模式", "Focus Mode"), Shortcut: chord(keybindings.WritingFocus), Checked: key.focus, OnSelect: run(func() { state.toggleWritingMode(false) })},
+			{Title: local("沉浸写作", "Distraction-Free Mode"), Checked: key.zen, OnSelect: run(state.toggleZen)},
+			sep,
+			itemKey("命令面板…", "Command Palette…", keybindings.PaletteCommands, func() { state.openPalette(false, gfx.ID{}) }),
+			itemKey("快速打开文件…", "Quick Open File…", keybindings.PaletteFiles, func() { state.openPalette(true, gfx.ID{}) }),
+			itemKey("文内查找…", "Find in Document…", keybindings.SearchDocument, state.openDocumentFind),
+			itemKey("工作区全文搜索…", "Search Workspace…", keybindings.SearchWorkspace, state.openWorkspaceSearch),
+			sep,
+			itemKey("增大字号", "Increase Font Size", keybindings.FontIncrease, func() { state.zoomFont(2) }),
+			itemKey("减小字号", "Decrease Font Size", keybindings.FontDecrease, func() { state.zoomFont(-2) }),
+			itemKey("重置默认字号", "Reset Font Size", keybindings.FontReset, func() { state.zoomFont(0) }),
+		},
+	}
+
+	// 5. 主题 (Themes)
+	themeItems := []app.MenuBarItem{
+		{Title: local("浅色外观", "Light Appearance"), Checked: !key.dark, OnSelect: run(func() { state.changeFormatPreference(func(next *session.Preferences) { next.Dark = false }) })},
+		{Title: local("深色外观", "Dark Appearance"), Checked: key.dark, OnSelect: run(func() { state.changeFormatPreference(func(next *session.Preferences) { next.Dark = true }) })},
+		sep,
+	}
+	for _, t := range []struct{ key, zh, en string }{
+		{"standard", "标准", "Standard"}, {"soft", "柔和", "Soft"}, {"github", "GitHub", "GitHub"},
+		{"parchment", "羊皮纸", "Parchment"}, {"academic", "典雅", "Classic"}, {"nord", "Nord", "Nord"},
+	} {
+		themeKey := t.key
+		themeItems = append(themeItems, app.MenuBarItem{
+			Title:    local(t.zh, t.en),
+			Checked:  key.readingTheme == themeKey,
+			OnSelect: run(func() { state.changeFormatPreference(func(next *session.Preferences) { next.ReadingTheme = themeKey }) }),
+		})
+	}
+	themeMenu := app.Menu{Title: local("主题", "Themes"), Items: themeItems}
+
+	return []app.Menu{fileMenu, paragraphMenu, formatMenu, viewMenu, themeMenu}
+}

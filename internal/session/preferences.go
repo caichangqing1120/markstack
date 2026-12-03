@@ -45,11 +45,13 @@ type Preferences struct {
 	Language            string                `json:"language"`
 	UITextSize          string                `json:"uiTextSize"`
 	ShowTabNumbers      bool                  `json:"showTabNumbers"`
+	AlwaysShowTabs      bool                  `json:"alwaysShowTabs,omitempty"`
 	AutoCheckUpdates    bool                  `json:"autoCheckUpdates"`
 	AutoUpdate          bool                  `json:"autoUpdate,omitempty"`
 	UpdateChannel       string                `json:"updateChannel,omitempty"`
 	PDFHeader           bool                  `json:"pdf_header"`
 	PDFFooter           bool                  `json:"pdf_footer"`
+	HidePDFTOC          bool                  `json:"hidePdfToc,omitempty"`
 	PDFPreset           string                `json:"pdf_preset"`
 	Shortcuts           keybindings.Overrides `json:"shortcuts,omitzero"`
 }

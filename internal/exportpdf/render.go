@@ -156,8 +156,13 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	printer.runningText(options, safeHTML, main, vectors)
 	pdf.AddPage()
 	printer.prepareVectors(vectors)
-	if err := printer.indexTOC(main); err != nil {
+	if err := printer.indexTOC(main, options.IncludeTOC); err != nil {
 		return nil, err
+	}
+	if printer.toc != nil && printer.toc.auto {
+		if err := printer.drawTOC(); err != nil {
+			return nil, err
+		}
 	}
 	for child := main.FirstChild; child != nil; child = child.NextSibling {
 		if err := printer.block(child, 0); err != nil {

@@ -59,7 +59,7 @@ func (state *model) rememberFileMenuEditingFocus(target gfx.ID) {
 
 func keepsEditingFocus(target gfx.ID) bool {
 	switch target {
-	case fileMenuID, fileMenuBackdropID, topExportMenuID, topSaveID, topSaveAsID, topAutoSaveID, topFontDecreaseID, topFontIncreaseID, topFontResetID:
+	case fileMenuID, fileMenuBackdropID, topExportMenuID, topSaveID, topSaveAsID, topAutoSaveID, topFontDecreaseID, topFontIncreaseID, topFontResetID, appearancePopoverID, appearanceBackdropID, popLightID, popDarkID, statusSaveID:
 		return true
 	}
 	return false

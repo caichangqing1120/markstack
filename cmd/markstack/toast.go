@@ -38,8 +38,8 @@ func (state *model) paintToast(canvas *gfx.Canvas, palette colors, viewport ui.R
 	font := palette.textSize(12)
 	width := min(viewport.Width-32, canvas.TextWidthWeight(toast.label, font, gfx.WeightMedium)+44)
 	pill := ui.Rect{X: viewport.Width - width - 16, Y: viewport.Height - statusHeight - 50, Width: width, Height: 34}
-	canvas.Elevate(pill, 17, gfx.ShadowSM)
-	canvas.RoundedBorder(pill, 17, 1, palette.border, palette.background)
+	canvas.Elevate(pill, 17, gfx.ShadowMD)
+	canvas.RoundedBorder(pill, 17, 1, palette.borderControl, palette.elevated)
 	canvas.Rounded(ui.Rect{X: pill.X + 13, Y: pill.Y + 14, Width: 6, Height: 6}, 3, palette.accent)
 	canvas.Label(ellipsize(canvas, toast.label, width-40, font), pill.Inset(gfx.Insets{Left: 27, Right: 13}), gfx.TextStyle{Size: font, Weight: gfx.WeightMedium, Color: palette.ink})
 }

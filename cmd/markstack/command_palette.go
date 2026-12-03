@@ -60,8 +60,8 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "打开图片上传设置", en: "Open Image Upload Settings", run: func() { state.openSettingsSection(settingsImageHost) }},
 		{zh: "关于与更新", en: "Open About & Updates", run: func() { state.openSettingsSection(settingsAbout) }},
 		{zh: "清理孤立图片", en: "Clean Orphan Images", run: func() { state.openMediaManager(); state.mediaManager.orphans = true }},
-		{zh: "切换侧栏", en: "Toggle Sidebar", run: func() { state.sidebar = !state.sidebar }},
-		{zh: "切换大纲", en: "Toggle Outline", run: func() { state.outline = !state.outline }},
+		{zh: "切换侧栏", en: "Toggle Sidebar", shortcut: state.keybindingLabel(keybindings.ViewSidebar), run: func() { state.sidebar = !state.sidebar }},
+		{zh: "切换大纲", en: "Toggle Outline", shortcut: state.keybindingLabel(keybindings.ViewOutline), run: func() { state.outline = !state.outline }},
 		{zh: "切换明暗模式", en: "Toggle Light/Dark Mode", run: state.toggleTheme},
 		{zh: "切换打字机模式", en: "Toggle Typewriter Mode", shortcut: state.keybindingLabel(keybindings.WritingTypewriter), run: func() { state.toggleWritingMode(true) }},
 		{zh: "切换专注模式", en: "Toggle Focus Mode", shortcut: state.keybindingLabel(keybindings.WritingFocus), run: func() { state.toggleWritingMode(false) }},
@@ -270,61 +270,89 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, theme ui.Theme, pale
 		title, placeholder = local("快速打开文件", "Quick Open File"), local("搜索标签页和工作区文件…", "Search tabs and workspace files…")
 	}
 	rows := min(paletteVisibleRows, max(1, len(panel.entries)))
-	width, height := min(float32(540), viewport.Width-32), float32(92+rows*paletteRowHeight)
-	box := ui.Rect{X: (viewport.Width - width) / 2, Y: (viewport.Height - height) / 2, Width: width, Height: height}
+	const headerH, footerH = float32(56), float32(30)
+	width, height := min(float32(560), viewport.Width-32), headerH+footerH+float32(rows*paletteRowHeight)+12
+	box := ui.Rect{X: (viewport.Width - width) / 2, Y: max(48, (viewport.Height-height)*0.36), Width: width, Height: height}
 	canvas.PushLayer(21)
 	defer canvas.PopLayer()
 	canvas.PushFocusScope(paletteScope)
 	defer canvas.PopFocusScope()
 	canvas.TrapFocus(paletteScope)
-	canvas.Fill(viewport, ui.RGBA(15, 22, 34, 0.34))
+	canvas.Fill(viewport, palette.backdrop)
 	canvas.HitWithOptions(paletteBackdrop, viewport, local("关闭面板", "Close palette"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
 	_, composing := panel.query.Composition()
 	if !composing && canvas.Clicked(paletteBackdrop) {
 		canvas.AfterPaint(func() { state.finishPalette(-1) })
 	}
-	canvas.Elevate(box, 12, gfx.ShadowLG)
-	canvas.RoundedBorder(box, 12, 1, palette.border, palette.background)
+	canvas.Elevate(box, radiusLG, gfx.ShadowLG)
+	canvas.RoundedBorder(box, radiusLG, 1, palette.borderControl, palette.elevated)
 	canvas.Block(box)
-	canvas.DrawIcon(icons.Search, ui.Rect{X: box.X + 16, Y: box.Y + 15, Width: 16, Height: 16}, palette.accent)
-	canvas.Label(title, ui.Rect{X: box.X + 40, Y: box.Y + 8, Width: width - 64, Height: 30}, gfx.TextStyle{Size: palette.textSize(13), Color: palette.ink, Weight: gfx.WeightSemibold})
-	field := ui.Rect{X: box.X + 12, Y: box.Y + 40, Width: width - 24, Height: 35}
+
+	// Spotlight unified search header
+	canvas.DrawIcon(icons.Search, ui.Rect{X: box.X + 16, Y: box.Y + (headerH-16)/2, Width: 16, Height: 16}, palette.muted)
+	modeTag := local("命令", "Commands")
+	if panel.files {
+		modeTag = local("文件", "Files")
+	}
+	tagW := canvas.TextWidthWeight(modeTag, palette.textSize(11), gfx.WeightMedium) + 14
+	tagRect := ui.Rect{X: box.X + width - tagW - 14, Y: box.Y + (headerH-22)/2, Width: tagW, Height: 22}
+	canvas.Rounded(tagRect, radiusSM, palette.well)
+	canvas.LabelCenter(modeTag, tagRect, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
+
+	field := ui.Rect{X: box.X + 40, Y: box.Y + 10, Width: max(60, tagRect.X-box.X-48), Height: 36}
+	inputTheme := theme
+	inputTheme.Input = ui.Color{}
+	inputTheme.Border = ui.Color{}
+	inputTheme.Ring = ui.Color{}
+	inputTheme.Metrics.FontSizeM = palette.textSize(14)
 	focused := canvas.Focused() == paletteInputID
-	components.PaintInput(canvas, theme, field, components.InputSnapshot{
-		ID: paletteInputID, Label: placeholder, Placeholder: placeholder, Value: panel.query.String(),
+	components.PaintInput(canvas, inputTheme, field, components.InputSnapshot{
+		ID: paletteInputID, Label: title, Placeholder: placeholder, Value: panel.query.String(),
 		Focused: focused, PlatformEditing: focused && panel.query.String() != "", ShowCaret: focused, NavigationKeys: true,
 	})
 	canvas.SetInitialFocus(paletteInputID)
-	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + 82, Width: width - 2, Height: 1}, palette.border)
-	panel.list = ui.Rect{X: box.X + 8, Y: box.Y + 86, Width: width - 16, Height: float32(rows * paletteRowHeight)}
+	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + headerH, Width: width - 2, Height: 1}, palette.border)
+
+	panel.list = ui.Rect{X: box.X + 8, Y: box.Y + headerH + 6, Width: width - 16, Height: float32(rows * paletteRowHeight)}
 	if len(panel.results) == 0 {
-		canvas.LabelCenter(local("无匹配结果", "No matches"), ui.Rect{X: box.X + 12, Y: box.Y + 84, Width: width - 24, Height: paletteRowHeight}, gfx.TextStyle{Size: palette.textSize(13), Color: palette.muted})
+		canvas.LabelCenter(local("无匹配结果", "No matches"), ui.Rect{X: box.X + 12, Y: panel.list.Y, Width: width - 24, Height: paletteRowHeight}, gfx.TextStyle{Size: palette.textSize(13), Color: palette.muted})
 	}
 	for index := panel.first; index < min(len(panel.results), panel.first+rows); index++ {
 		entry := panel.entries[panel.results[index]]
 		id := paletteRows.At(index)
 		row := ui.Rect{X: panel.list.X, Y: panel.list.Y + float32(index-panel.first)*paletteRowHeight, Width: panel.list.Width, Height: paletteRowHeight - 2}
-		if index == panel.selected || canvas.Hovered() == id {
-			canvas.Rounded(row, 6, palette.selected)
+		selected := index == panel.selected
+		if selected {
+			canvas.Rounded(row, radiusSM, palette.selected)
+		} else if canvas.Hovered() == id {
+			canvas.Rounded(row, radiusSM, palette.hover)
 		}
 		label := local(entry.zh, entry.en)
-		caption := row.Inset(gfx.Insets{Left: 10, Right: 10})
+		caption := row.Inset(gfx.Insets{Left: 12, Right: 12})
 		if entry.shortcut != "" {
 			badgeWidth := canvas.TextWidthWeight(entry.shortcut, 11, gfx.WeightMedium) + 14
-			badge := ui.Rect{X: row.X + row.Width - badgeWidth - 10, Y: row.Y + 9, Width: badgeWidth, Height: 20}
-			canvas.RoundedBorder(badge, 4, 1, palette.border, palette.bar)
-			canvas.LabelCenter(entry.shortcut, badge, gfx.TextStyle{Size: 11, Weight: gfx.WeightMedium, Color: palette.muted})
-			caption.Width -= badgeWidth + 8
+			badge := ui.Rect{X: row.X + row.Width - badgeWidth - 10, Y: row.Y + (row.Height-20)/2, Width: badgeWidth, Height: 20}
+			canvas.Rounded(badge, 5, palette.well)
+			canvas.LabelCenter(entry.shortcut, badge, gfx.TextStyle{Size: 11, Weight: gfx.WeightMedium, Color: palette.inkSecondary})
+			caption.Width -= badgeWidth + 10
 		}
 		if panel.files {
-			caption.Height = 22
-			canvas.Label(ellipsize(canvas, entry.detail, caption.Width, 10), ui.Rect{X: caption.X, Y: row.Y + 20, Width: caption.Width, Height: 14}, gfx.TextStyle{Size: 10, Color: palette.muted})
+			caption.Height = 20
+			canvas.Label(ellipsize(canvas, entry.detail, caption.Width, 10.5), ui.Rect{X: caption.X, Y: row.Y + 21, Width: caption.Width, Height: 14}, gfx.TextStyle{Size: 10.5, Color: palette.muted})
 		}
 		font := palette.textSize(13)
-		canvas.Label(ellipsize(canvas, label, caption.Width, font), caption, gfx.TextStyle{Size: font, Color: palette.ink})
-		canvas.HitWithOptions(id, row, label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Selected: index == panel.selected, Hint: entry.detail})
+		ink := palette.ink
+		if selected {
+			ink = palette.accent
+		}
+		canvas.Label(ellipsize(canvas, label, caption.Width, font), caption, gfx.TextStyle{Size: font, Weight: gfx.WeightMedium, Color: ink})
+		canvas.HitWithOptions(id, row, label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Selected: selected, Hint: entry.detail})
 		if !composing && canvas.Clicked(id) {
-			canvas.AfterPaint(func() { state.finishPalette(index) })
+			chosen := index
+			canvas.AfterPaint(func() { state.finishPalette(chosen) })
 		}
 	}
+	footerY := box.Y + height - footerH
+	canvas.Fill(ui.Rect{X: box.X + 1, Y: footerY, Width: width - 2, Height: 1}, palette.border)
+	canvas.Label(local("↑↓ 选择   ↵ 执行   Esc 关闭", "↑↓ Navigate   ↵ Select   Esc Dismiss"), ui.Rect{X: box.X + 14, Y: footerY, Width: width - 28, Height: footerH}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
 }

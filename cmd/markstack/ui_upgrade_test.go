@@ -29,7 +29,7 @@ func TestCommandPaletteKeyboard(t *testing.T) {
 	state, driver := testDriver(t)
 	clickID(t, driver, sourceID)
 	upgradeShortcut(t, driver, primaryModifier()|gfx.ModifierShift, 'P')
-	if !hasText(driver, state.local("命令面板", "Command Palette")) {
+	if !m3HasHit(driver, paletteInputID) || !hasText(driver, state.local("命令", "Commands")) {
 		t.Fatal("command palette not visible")
 	}
 	for _, character := range []string{"t", "g", "l"} {
@@ -55,7 +55,7 @@ func TestCommandPaletteKeyboard(t *testing.T) {
 		t.Fatal("Up did not restore the first result")
 	}
 	upgradeKey(t, driver, gfx.KeyEscape, 0)
-	if hasText(driver, state.local("命令面板", "Command Palette")) {
+	if m3HasHit(driver, paletteInputID) {
 		t.Fatal("Escape did not close palette")
 	}
 	if err := driver.Type("draft"); err != nil || state.session.Current().Text() != "draft" {

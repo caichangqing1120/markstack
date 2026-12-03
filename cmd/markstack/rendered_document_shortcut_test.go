@@ -210,8 +210,12 @@ func TestRenderedDocumentShortcutKeepsFocusedFieldHistory(test *testing.T) {
 					if err := driver.Pump(); err != nil {
 						context.Fatal(err)
 					}
+					clickID(context, driver, focus)
+				} else {
+					if _, err := driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
+						context.Fatal(err)
+					}
 				}
-				clickID(context, driver, focus)
 				current := state.session.Current()
 				before, selection := current.Text(), current.Editor.Selection()
 				var err error

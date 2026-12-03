@@ -61,12 +61,12 @@ func assertTableScrollAnchor(t *testing.T, state *model, source string, beforeRo
 func TestThemeToggleKeepsFirstVisibleTableRowAndScreenPosition(t *testing.T) {
 	state, driver, source, beforeRow, beforeY := themeTableScrollFixture(t)
 	beforeScroll := state.previewScroll
-	clickID(t, driver, themeToggleID)
+	toggleThemeUI(t, state, driver)
 	darkRow, darkY := firstVisibleTableRow(state)
 	if !state.dark || darkRow != beforeRow || math.Abs(float64(darkY-beforeY)) > 1 || state.table.row != 20 || state.mode != renderedMode || state.session.Current().Text() != source {
 		t.Fatalf("dark theme lost table anchor: first=%d y=%.1f, want=%d y=%.1f; scroll=%.1f before=%.1f active=%d", darkRow, darkY, beforeRow, beforeY, state.previewScroll, beforeScroll, state.table.row)
 	}
-	clickID(t, driver, themeToggleID)
+	toggleThemeUI(t, state, driver)
 	lightRow, lightY := firstVisibleTableRow(state)
 	if state.dark || lightRow != beforeRow || math.Abs(float64(lightY-beforeY)) > 1 || state.table.row != 20 || state.mode != renderedMode || state.session.Current().Text() != source {
 		t.Fatalf("return to light theme lost table anchor: first=%d y=%.1f, want=%d y=%.1f; scroll=%.1f before=%.1f active=%d", lightRow, lightY, beforeRow, beforeY, state.previewScroll, beforeScroll, state.table.row)
@@ -107,7 +107,9 @@ func TestSettingsAppearanceKeepsFirstVisibleTableRowAndScreenPosition(t *testing
 func TestReadingSizeChangeKeepsFirstVisibleTableRowAndScreenPosition(t *testing.T) {
 	state, driver, source, beforeRow, beforeY := themeTableScrollFixture(t)
 	beforeSize := state.preferences.ReadingSize
+	clickID(t, driver, appearancePopoverID)
 	clickID(t, driver, topFontIncreaseID)
+	clickID(t, driver, appearanceBackdropID)
 	if state.preferences.ReadingSize <= beforeSize {
 		t.Fatal("toolbar did not increase the reading size")
 	}

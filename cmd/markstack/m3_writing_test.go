@@ -327,7 +327,7 @@ func TestM3RenderedFocusAndTypewriterInBothThemes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			state, driver := testDriver(t)
 			if dark {
-				clickID(t, driver, themeToggleID)
+				toggleThemeUI(t, state, driver)
 			}
 			current := state.session.Current()
 			current.Replace(strings.Repeat("Context.\n\n", 24) + "中文 active\n\n" + strings.Repeat("Later.\n\n", 24))

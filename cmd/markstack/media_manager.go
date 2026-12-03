@@ -6,6 +6,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/icons"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/workspace"
 )
@@ -146,50 +147,51 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 	canvas.PushFocusScope(mediaScope)
 	defer canvas.PopFocusScope()
 	canvas.TrapFocus(mediaScope)
-	canvas.Fill(viewport, ui.RGBA(15, 19, 22, 0.45))
-	canvas.HitWithOptions(mediaBackdropID, viewport, "图片资源管理", gfx.HitOptions{Role: gfx.RoleGroup, Backdrop: true, SkipFocus: true})
-	width, height := min(float32(720), viewport.Width-44), min(float32(580), viewport.Height-58)
+	width, height := min(float32(740), viewport.Width-44), min(float32(580), viewport.Height-58)
 	if panel.confirming {
-		height = 182
+		width = min(float32(440), viewport.Width-44)
+		height = 180
 	}
-	box := ui.Rect{X: (viewport.Width - width) / 2, Y: (viewport.Height - height) / 2, Width: width, Height: height}
-	canvas.RoundedBorder(box, 7, 1, palette.border, palette.background)
+	box, _ := paintModalSurface(canvas, palette, viewport, mediaBackdropID, "图片资源管理", false, width, height, palette.elevated)
 	label := func(value string, x, y, w, h, font float32, color ui.Color) {
 		canvas.Label(ellipsize(canvas, value, w, font), ui.Rect{X: x, Y: y, Width: w, Height: h}, gfx.TextStyle{Size: font, Color: color})
 	}
 	if panel.confirming {
-		label("移入系统回收站？", box.X+20, box.Y+12, width-40, 36, 17, palette.ink)
-		label(fmt.Sprintf("已选择 %d 张未引用图片。确认后将重新核对引用。", len(panel.selected)), box.X+20, box.Y+58, width-40, 28, 13, palette.muted)
-		button(canvas, mediaCancelID, "取消", ui.Rect{X: box.X + width - 228, Y: box.Y + height - 53, Width: 74, Height: 32}, false, palette, func() { panel.confirming = false })
-		button(canvas, mediaConfirmID, "确认移入回收站", ui.Rect{X: box.X + width - 145, Y: box.Y + height - 53, Width: 125, Height: 32}, true, palette, func() { state.scanMedia(true) })
+		canvas.Label("移入系统回收站？", ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
+		label(fmt.Sprintf("已选择 %d 张未引用图片，确认后将再次核对引用关系。", len(panel.selected)), box.X+24, box.Y+54, width-48, 26, state.uiSize(12.5), palette.muted)
+		paintStyledButton(canvas, mediaCancelID, "取消", "", gfx.Icon{}, ui.Rect{X: box.X + width - 228, Y: box.Y + height - 52, Width: 78, Height: 32}, btnSecondary, false, false, palette, func() { panel.confirming = false })
+		paintStyledButton(canvas, mediaConfirmID, "确认移入回收站", "", gfx.Icon{}, ui.Rect{X: box.X + width - 142, Y: box.Y + height - 52, Width: 118, Height: 32}, btnDanger, false, false, palette, func() { state.scanMedia(true) })
 		canvas.SetInitialFocus(mediaCancelID)
 		canvas.SetEscapeTarget(mediaCancelID)
 		return
 	}
-	label("图片资源管理", box.X+18, box.Y+9, width-190, 30, 17, palette.ink)
-	button(canvas, mediaCloseID, "关闭", ui.Rect{X: box.X + width - 70, Y: box.Y + 10, Width: 52, Height: 28}, false, palette, state.closeMediaManager)
+	canvas.Label("图片资源管理", ui.Rect{X: box.X + 22, Y: box.Y + 14, Width: width - 180, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
+	iconButton(canvas, mediaCloseID, icons.X, "", "关闭", ui.Rect{X: box.X + width - 44, Y: box.Y + 14, Width: 28, Height: 28}, false, false, palette, state.closeMediaManager)
 	canvas.SetInitialFocus(mediaCloseID)
 	canvas.SetEscapeTarget(mediaCloseID)
 	if panel.scan.ready == nil && panel.root != "" {
-		button(canvas, mediaRefreshID, "重新扫描", ui.Rect{X: box.X + width - 152, Y: box.Y + 10, Width: 76, Height: 28}, false, palette, func() { state.scanMedia(false) })
+		paintStyledButton(canvas, mediaRefreshID, "重新扫描", "", icons.RefreshCw, ui.Rect{X: box.X + width - 144, Y: box.Y + 14, Width: 92, Height: 28}, btnSecondary, false, false, palette, func() { state.scanMedia(false) })
 	}
-	label(fmt.Sprintf("图片总占用：%d 字节", panel.result.TotalBytes), box.X+18, box.Y+40, width-36, 24, 12, palette.muted)
+	label(fmt.Sprintf("工作区图片总占用：%s（%d 张已引用，%d 张未引用）", formatByteSize(panel.result.TotalBytes), len(panel.result.Referenced), len(panel.result.Orphans)), box.X+22, box.Y+42, width-44, 22, state.uiSize(12), palette.muted)
 	if detail := panel.detail; detail == nil {
-		for index, category := range []struct {
-			id     gfx.ID
-			label  string
-			orphan bool
-		}{{mediaReferencedID, fmt.Sprintf("已引用图片 (%d)", len(panel.result.Referenced)), false}, {mediaOrphansID, fmt.Sprintf("未引用图片 (%d)", len(panel.result.Orphans)), true}} {
-			button(canvas, category.id, category.label, ui.Rect{X: box.X + 18 + float32(index)*138, Y: box.Y + 71, Width: 130, Height: 28}, panel.orphans == category.orphan, palette, func() {
-				panel.orphans, panel.scroll = category.orphan, 0
-			})
+		activeCat := "ref"
+		if panel.orphans {
+			activeCat = "orphans"
 		}
+		paintSegmentedControl(canvas, ui.Rect{X: box.X + 22, Y: box.Y + 70, Width: 288, Height: 30}, activeCat, []settingOption{
+			{mediaReferencedID, "ref", fmt.Sprintf("已引用 (%d)", len(panel.result.Referenced)), ""},
+			{mediaOrphansID, "orphans", fmt.Sprintf("未引用 (%d)", len(panel.result.Orphans)), ""},
+		}, true, palette, func(v string) {
+			panel.orphans, panel.scroll = v == "orphans", 0
+		})
 	} else {
-		button(canvas, mediaBackID, "返回", ui.Rect{X: box.X + 18, Y: box.Y + 71, Width: 60, Height: 28}, false, palette, func() { panel.detail, panel.scroll = nil, 0 })
-		label(detail.Relative, box.X+86, box.Y+71, width-104, 28, 13, palette.ink)
+		paintStyledButton(canvas, mediaBackID, "返回", "", icons.ArrowLeft, ui.Rect{X: box.X + 22, Y: box.Y + 70, Width: 72, Height: 30}, btnSecondary, false, false, palette, func() { panel.detail, panel.scroll = nil, 0 })
+		canvas.Label(ellipsizeWeight(canvas, detail.Relative, width-124, state.uiSize(13), gfx.WeightMedium), ui.Rect{X: box.X + 104, Y: box.Y + 70, Width: width - 124, Height: 30}, gfx.TextStyle{Size: state.uiSize(13), Weight: gfx.WeightMedium, Color: palette.ink})
 	}
-	panel.rows = ui.Rect{X: box.X + 18, Y: box.Y + 105, Width: width - 36, Height: height - 160}
+	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + 108, Width: width - 2, Height: 1}, palette.border)
+	panel.rows = ui.Rect{X: box.X + 18, Y: box.Y + 114, Width: width - 36, Height: height - 170}
 	state.paintMediaRows(canvas, palette)
+	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + height - 52, Width: width - 2, Height: 1}, palette.border)
 	status := panel.status
 	if status == "" {
 		switch {
@@ -207,9 +209,9 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 			status = fmt.Sprintf("已勾选 %d 项", len(panel.selected))
 		}
 	}
-	label(status, box.X+18, box.Y+height-44, width-172, 28, 12, palette.muted)
+	label(status, box.X+22, box.Y+height-40, width-176, 26, state.uiSize(12), palette.muted)
 	if panel.orphans && panel.detail == nil && panel.scan.ready == nil && !panel.result.Incomplete && len(panel.selected) > 0 && !state.mediaDraftsPending() && workspace.TrashAvailable() {
-		button(canvas, mediaTrashID, "移入回收站", ui.Rect{X: box.X + width - 137, Y: box.Y + height - 46, Width: 119, Height: 32}, true, palette, func() { panel.confirming = true })
+		paintStyledButton(canvas, mediaTrashID, "移入回收站", "", icons.Trash2, ui.Rect{X: box.X + width - 142, Y: box.Y + height - 42, Width: 120, Height: 32}, btnDanger, false, false, palette, func() { panel.confirming = true })
 	}
 }
 
@@ -242,13 +244,15 @@ func (state *model) paintMediaRows(canvas *gfx.Canvas, palette colors) {
 		}
 		image, id := rows[index], mediaRows.At(index)
 		checked := panel.selected[image.Relative]
-		if checked || canvas.Hovered() == id || canvas.FocusVisible() == id {
-			canvas.Rounded(row, 4, palette.selected)
+		if checked {
+			canvas.Rounded(row, radiusSM, palette.selected)
+		} else if canvas.Hovered() == id || canvas.FocusVisible() == id {
+			canvas.Rounded(row, radiusSM, palette.hover)
 		}
-		prefix, suffix := "", fmt.Sprintf("%d 字节 · %d 篇", image.Bytes, len(image.Documents))
+		prefix, suffix := "", fmt.Sprintf("%s · %d 篇引用", formatByteSize(image.Bytes), len(image.Documents))
 		options := gfx.HitOptions{Role: gfx.RoleButton, Hint: suffix}
 		if panel.orphans {
-			prefix, suffix = "☐  ", fmt.Sprintf("%d 字节", image.Bytes)
+			prefix, suffix = "☐  ", formatByteSize(image.Bytes)
 			if checked {
 				prefix = "☑  "
 			}

@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/editing"
+	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	htmlcommand "markstack/internal/richedit/command"
@@ -229,24 +230,24 @@ func (state *model) prepareInlineShortcut() {
 }
 
 func (state *model) paintLinkInput(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
-	width := min(float32(310), bounds.Width-16)
-	box := ui.Rect{X: bounds.X + bounds.Width - width - 12, Y: bounds.Y, Width: width, Height: 38}
+	width := min(float32(328), bounds.Width-16)
+	box := ui.Rect{X: bounds.X + bounds.Width - width - 12, Y: bounds.Y + 6, Width: width, Height: 44}
 	state.linkRect = box
 	canvas.PushLayer(8)
-	canvas.RoundedBorder(box, 5, 1, palette.border, palette.background)
-	field := ui.Rect{X: box.X + 5, Y: box.Y + 4, Width: width - 77, Height: 29}
+	paintPopoverSurface(canvas, palette, box)
+	field := ui.Rect{X: box.X + 8, Y: box.Y + 8, Width: width - 78, Height: 28}
 	inputTheme := theme
-	inputTheme.Metrics.FontSizeM = 12
+	inputTheme.Metrics.FontSizeM = palette.textSize(12)
 	value := state.linkEditor.String()
 	focused := canvas.Focused() == linkInputID
 	components.PaintInput(canvas, inputTheme, field, components.InputSnapshot{
 		ID: linkInputID, Label: "链接地址", Value: value, Placeholder: "https://",
 		Focused: focused, PlatformEditing: focused && value != "", ShowCaret: focused && value == "",
 	})
-	labeledButton(canvas, linkCancelID, "×", "取消链接", ui.Rect{X: field.X + field.Width + 4, Y: field.Y + 2, Width: 26, Height: 25}, false, palette, func() {
+	labeledButton(canvas, linkCancelID, "×", "取消链接", ui.Rect{X: field.X + field.Width + 6, Y: field.Y + 1, Width: 26, Height: 26}, false, palette, func() {
 		state.dismissLinkEditor()
 	})
-	labeledButton(canvas, linkApplyID, "✓", "应用链接", ui.Rect{X: field.X + field.Width + 34, Y: field.Y + 2, Width: 27, Height: 25}, false, palette, state.applyLinkBlock)
+	paintStyledButton(canvas, linkApplyID, "", "应用链接", icons.Check, ui.Rect{X: field.X + field.Width + 36, Y: field.Y + 1, Width: 26, Height: 26}, btnPrimary, false, false, palette, state.applyLinkBlock)
 	canvas.PopLayer()
 }
 

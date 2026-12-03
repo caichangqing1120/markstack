@@ -119,6 +119,8 @@ var (
 	topExportPDFID        = controlTree.ID(page, "top-export-pdf")
 	topExportDOCXID       = controlTree.ID(page, "top-export-docx")
 	topExportHTMLID       = controlTree.ID(page, "top-export-html")
+	topExportTOCID        = controlTree.ID(page, "top-export-toc")
+	topExportSettingsID   = controlTree.ID(page, "top-export-settings")
 	statusModeID          = controlTree.ID(page, "status-mode")
 	saveID                = controlTree.ID(page, "save")
 	saveAsID              = controlTree.ID(page, "save-as")
@@ -248,6 +250,14 @@ type model struct {
 	formatBarRect          ui.Rect
 	formatLinkAnchor       ui.Rect
 	formatMenu             markdownMenu
+	appearanceOpen         bool
+	appearanceAnchor       ui.Rect
+	statsOpen              bool
+	statsAnchor            ui.Rect
+	nativeApp              *app.Application
+	nativeMenuActive       bool
+	lastNativeMenu         nativeMenuKey
+	treeActionNode         string
 	zen                    zenView
 	linkEditor             *text.Editor
 	sourceLink             sourceLinkSelection
@@ -386,7 +396,7 @@ func newConfig(state *model) app.Config {
 		TextMenu: &state.textMenuLabels,
 		WindowControls: func() app.WindowControlsStyle {
 			_, palette := state.look()
-			return app.WindowControlsStyle{Foreground: palette.ink, Hover: palette.selected, Pressed: palette.border}
+			return app.WindowControlsStyle{Foreground: palette.inkSecondary, Hover: palette.hover, Pressed: palette.pressed}
 		},
 		WindowBorderColor: func() app.Color {
 			_, palette := state.look()
@@ -591,6 +601,18 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	}
 	if state.mediaManager.open || state.diskWatch.confirm != nil {
 		return gfx.EventResult{}
+	}
+	if state.appearanceOpen {
+		if event.Key == gfx.KeyEscape {
+			state.appearanceOpen = false
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: appearancePopoverID}
+		}
+	}
+	if state.statsOpen {
+		if event.Key == gfx.KeyEscape {
+			state.statsOpen = false
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 	}
 	if state.fileMenuOpen {
 		compositionFocus := state.pendingCompositionFocus()
@@ -1219,6 +1241,9 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if state.diskWatch.confirm != nil {
 		return gfx.EventResult{Handled: true}
 	}
+	if state.appearanceOpen || state.statsOpen {
+		return gfx.EventResult{Handled: true}
+	}
 	if state.fileMenuOpen {
 		return gfx.EventResult{Handled: true, Repaint: state.fileMenuScroll.Wheel(event)}
 	}
@@ -1470,6 +1495,22 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 				state.mode = readMode
 			}
 		}
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
+	if action == keybindings.ViewSidebar {
+		if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
+		}
+		state.fileMenuOpen = false
+		state.sidebar = !state.sidebar
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
+	if action == keybindings.ViewOutline {
+		if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
+		}
+		state.fileMenuOpen = false
+		state.outline = !state.outline
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if action == keybindings.WritingTypewriter || action == keybindings.WritingFocus {
@@ -2050,6 +2091,7 @@ func runApp(state *model) error {
 		var canvas gfx.Canvas
 		_, err := application.OpenWindow(newConfig(state), &canvas)
 		if err == nil {
+			state.installNativeMenuBar(application)
 			state.startUpdateCheckOnLaunch()
 		}
 		return err

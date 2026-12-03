@@ -514,6 +514,10 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.rich.wrapX, state.rich.wrapY = row.X, row.Y
 			state.rich.wrapSize, state.rich.wrapWeight, state.rich.wrapLineHeight = baseSize, gfx.WeightRegular, bodyLineHeight
 			state.rich.paintTextRows(canvas, row, palette.ink, palette.accent)
+			if value == "" && !state.richComposing() && state.rich.block.Kind == markdownedit.Paragraph && len(state.preview.blocks) == 0 {
+				hint := state.local("开始写作，输入 / 插入块，或右键打开快捷菜单…", "Start writing, type / to insert, or right-click for more…")
+				canvas.Label(hint, ui.Rect{X: row.X + 2, Y: row.Y, Width: max(0, row.Width-4), Height: bodyLineHeight}, gfx.TextStyle{Size: baseSize, Color: palette.muted})
+			}
 			composingConfirmation := state.confirmationCompositionFocus() == richInputID
 			if composingConfirmation {
 				canvas.PushFocusScope(confirmScope)

@@ -3797,8 +3797,8 @@ func TestRenderedEditUpdatesDirtyTabInSameFrame(t *testing.T) {
 	if err := driver.Type("续"); err != nil {
 		t.Fatal(err)
 	}
-	if !hasText(driver, "• 未命名-1.md") {
-		t.Fatal("current rendered edit did not update the tab's dirty indicator")
+	if !hasText(driver, "未保存") {
+		t.Fatal("current rendered edit did not update the dirty indicator")
 	}
 }
 

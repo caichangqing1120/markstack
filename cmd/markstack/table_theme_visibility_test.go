@@ -66,7 +66,7 @@ func TestRenderedTableCellRemainsVisibleWhenChromeTakesFocus(test *testing.T) {
 			for _, control := range []struct {
 				name string
 				id   gfx.ID
-			}{{"theme", themeToggleID}, {"outline", outlineToggleID}, {"sidebar", sidebarToggleID}} {
+			}{{"appearance", appearancePopoverID}, {"outline", outlineToggleID}, {"sidebar", sidebarToggleID}} {
 				test.Run(fmt.Sprintf("dark-%v/width-%d/%s", dark, width, control.name), func(context *testing.T) {
 					filename := filepath.Join(context.TempDir(), "table.md")
 					if err := os.WriteFile(filename, original, 0600); err != nil {
@@ -90,6 +90,11 @@ func TestRenderedTableCellRemainsVisibleWhenChromeTakesFocus(test *testing.T) {
 						context.Fatal("toolbar changed the active table selection")
 					}
 					requireMarkdownTextColor(context, frame, "three", referenceMarkdownColors(state.dark).palette.ink, state.previewRect)
+					if state.appearanceOpen {
+						if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+							context.Fatal(err)
+						}
+					}
 					clickID(context, driver, tableInputID)
 					if frame := driver.Snapshot(); frame.Focused != tableInputID || frame.Editor == nil || frame.Editor.Value != "three" {
 						context.Fatalf("returning to table lost the editor: %+v", frame.Editor)

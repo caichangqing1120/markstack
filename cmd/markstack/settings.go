@@ -46,8 +46,10 @@ var (
 	textMediumID              = controlTree.ID(page, "ui-text-medium")
 	textLargeID               = controlTree.ID(page, "ui-text-large")
 	tabNumbersID              = controlTree.ID(page, "tab-numbers")
+	alwaysShowTabsID          = controlTree.ID(page, "always-show-tabs")
 	pdfHeaderID               = controlTree.ID(page, "pdf-header")
 	pdfFooterID               = controlTree.ID(page, "pdf-footer")
+	pdfTOCID                  = controlTree.ID(page, "pdf-toc")
 	pdfStandardID             = controlTree.ID(page, "pdf-standard")
 	pdfCompactID              = controlTree.ID(page, "pdf-compact")
 	pdfAcademicID             = controlTree.ID(page, "pdf-academic")
@@ -106,9 +108,9 @@ func prefersEnglish(languages []string) bool {
 func (state *model) uiSize(size float32) float32 {
 	switch state.preferences.UITextSize {
 	case "small":
-		return size * .9
+		return size * 0.92
 	case "large":
-		return size * 1.15
+		return size * 1.12
 	default:
 		return size
 	}
@@ -289,37 +291,29 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}
 	canvas.PushLayer(11)
 	canvas.PushFocusScope(settingsScope)
-	canvas.Fill(viewport, ui.RGBA(15, 19, 22, 0.45))
 	defer canvas.PopLayer()
 	defer canvas.PopFocusScope()
 	canvas.TrapFocus(settingsScope)
-	if !state.dark {
-		palette.muted = ui.RGB(100, 112, 134)
-		theme.MutedForeground = palette.muted
-	}
 	view := settingsView{state: state, canvas: canvas, theme: theme, palette: palette}
 	canDismiss := !state.updates.installing
 	closeLabel := state.local("关闭设置", "Close Settings")
-	canvas.HitWithOptions(settingsBackdropID, viewport, closeLabel, gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, Disabled: !canDismiss})
-	if canDismiss && canvas.Clicked(settingsBackdropID) {
+	const sidebarWidth = float32(192)
+	width, height := min(float32(780), viewport.Width-48), min(float32(548), viewport.Height-48)
+	box, dismissed := paintModalSurface(canvas, palette, viewport, settingsBackdropID, closeLabel, canDismiss, width, height, palette.bar)
+	if dismissed {
 		state.dismissSettings()
 		return
 	}
-	const sidebarWidth = 184
-	width, height := min(float32(760), viewport.Width-48), min(float32(520), viewport.Height-48)
-	box := ui.Rect{X: viewport.X + (viewport.Width-width)/2, Y: viewport.Y + (viewport.Height-height)/2, Width: width, Height: height}
-	canvas.Elevate(box, 12, gfx.ShadowLG)
-	canvas.Rounded(box, 12, palette.background)
+	// Sidebar surface clipped neatly to the modal's rounded left edge
 	canvas.Clip(ui.Rect{X: box.X, Y: box.Y, Width: sidebarWidth, Height: box.Height})
-	canvas.Rounded(box, 12, palette.sidebar)
+	canvas.Rounded(box, radiusLG, palette.sidebar)
 	canvas.Unclip()
-	canvas.RoundedBorder(box, 12, 1, palette.border, ui.Color{})
+	canvas.RoundedBorder(box, radiusLG, 1, palette.borderControl, ui.Color{})
 	canvas.Fill(ui.Rect{X: box.X + sidebarWidth, Y: box.Y + 1, Width: 1, Height: height - 2}, palette.border)
-	canvas.Block(box)
 	panel := &state.settings
 	local := state.local
-	view.label(local("设置", "Settings"), ui.Rect{X: box.X + 20, Y: box.Y + 14, Width: sidebarWidth - 40, Height: 32}, 16, gfx.WeightSemibold, palette.ink)
-	closeBounds := ui.Rect{X: box.X + width - 48, Y: box.Y + 16, Width: 30, Height: 30}
+	view.label(local("设置", "Settings"), ui.Rect{X: box.X + 20, Y: box.Y + 18, Width: sidebarWidth - 40, Height: 28}, 15, gfx.WeightSemibold, palette.ink)
+	closeBounds := ui.Rect{X: box.X + width - 44, Y: box.Y + 16, Width: 28, Height: 28}
 	iconButton(canvas, settingsCloseID, icons.X, "", closeLabel, closeBounds, false, !canDismiss, palette, state.dismissSettings)
 	if canDismiss {
 		canvas.SetInitialFocus(settingsCloseID)
@@ -332,9 +326,9 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}{
 		{settingsGeneralID, icons.Settings2, local("外观与通用", "General"), local("外观、语言与应用偏好", "Appearance, language, and app preferences")},
 		{settingsWritingID, icons.Pencil, local("写作与导出", "Writing & Export"), local("编辑体验、阅读主题与 PDF 排版", "Editor behavior, reading themes, and PDF layout")},
-		{settingsShortcutsID, icons.ListTree, local("快捷键", "Keyboard Shortcuts"), local("查看与修改快捷键", "View and change keyboard shortcuts")},
-		{settingsImageHostID, icons.FileInput, local("图片上传", "Image Upload"), local("本地保存与云端对象存储配置", "Local saving and cloud upload settings")},
-		{settingsAboutID, icons.History, local("关于与更新", "About & Updates"), local("版本、诊断信息与软件更新", "Version, diagnostics, and software updates")},
+		{settingsShortcutsID, icons.Keyboard, local("快捷键", "Keyboard Shortcuts"), local("查看与自定义快捷键", "View and customize keyboard shortcuts")},
+		{settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Upload"), local("本地保存与云端对象存储配置", "Local saving and cloud upload settings")},
+		{settingsAboutID, icons.Info, local("关于与更新", "About & Updates"), local("版本、诊断信息与软件更新", "Version, diagnostics, and software updates")},
 	}
 	navEnabled := canDismiss && !panel.reset && !panel.shortcutsResetAll
 	if navEnabled {
@@ -345,16 +339,17 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 			}
 		}
 	}
+	navStep := palette.scaled(38)
+	navHeight := palette.scaled(34)
 	for index, item := range tabs {
-		bounds := ui.Rect{X: box.X + 10, Y: box.Y + 60 + float32(index)*38, Width: sidebarWidth - 20, Height: 34}
+		bounds := ui.Rect{X: box.X + 12, Y: box.Y + 58 + float32(index)*navStep, Width: sidebarWidth - 24, Height: navHeight}
 		view.navigation(item.id, item.icon, item.name, bounds, panel.section == settingsSection(index), navEnabled)
 	}
-	header := ui.Rect{X: box.X + sidebarWidth + 22, Y: box.Y + 13, Width: closeBounds.X - box.X - sidebarWidth - 32, Height: 28}
+	headerX := box.X + sidebarWidth + 24
+	headerW := closeBounds.X - headerX - 12
 	active := tabs[panel.section]
-	view.label(active.name, header, 17, gfx.WeightSemibold, palette.ink)
-	header.Y += 27
-	header.Height = 20
-	view.label(active.subtitle, header, 12, gfx.WeightRegular, palette.muted)
+	view.label(active.name, ui.Rect{X: headerX, Y: box.Y + 15, Width: headerW, Height: 26}, 16, gfx.WeightSemibold, palette.ink)
+	view.label(active.subtitle, ui.Rect{X: headerX, Y: box.Y + 41, Width: headerW, Height: 18}, 12, gfx.WeightRegular, palette.muted)
 	canvas.Fill(ui.Rect{X: box.X + sidebarWidth + 1, Y: box.Y + 68, Width: width - sidebarWidth - 2, Height: 1}, palette.border)
 	feedback := panel.feedback
 	if panel.section == settingsImageHost && state.imageHost.form != nil {
@@ -362,13 +357,14 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	} else if state.settingsError != "" {
 		feedback = state.settingsError
 	}
-	body := ui.Rect{X: header.X, Y: box.Y + 77, Width: width - sidebarWidth - 34, Height: height - 91}
+	body := ui.Rect{X: headerX, Y: box.Y + 80, Width: width - sidebarWidth - 34, Height: height - 92}
 	if feedback != "" {
-		body.Height -= 27
-		view.label(feedback, ui.Rect{X: body.X, Y: body.Y + body.Height + 4, Width: body.Width - 9, Height: 24}, 12, gfx.WeightRegular, palette.ink)
+		body.Height -= 30
+		barRect := ui.Rect{X: body.X, Y: body.Y + body.Height + 6, Width: body.Width - 10, Height: 24}
+		view.label(feedback, barRect, 12, gfx.WeightMedium, palette.inkSecondary)
 	}
-	const gutter = 10
-	contentWidth := body.Width - gutter - 4
+	const gutter = float32(6)
+	contentWidth := body.Width - gutter - 10
 	if panel.reset {
 		panel.scrollbar = components.ScrollAreaGeometry{}
 		body.Width = contentWidth
@@ -382,7 +378,10 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		return
 	}
 	scrollTheme := theme
-	scrollTheme.Border = palette.muted.WithAlpha(.8)
+	scrollTheme.Border = palette.scrollbar
+	if panel.dragging || canvas.Hovered() == settingsScrollbarID {
+		scrollTheme.Border = palette.scrollbarHot
+	}
 	area := components.BeginScrollArea(canvas, scrollTheme, body, ui.Size{Width: contentWidth, Height: view.contentHeight()}).
 		Offset(0, panel.scroll).ScrollbarSize(gutter).ReserveScrollbars().
 		VerticalScrollbar(settingsScrollbarID, local("滚动设置", "Scroll settings"), "")
@@ -462,25 +461,26 @@ func (view settingsView) label(text string, bounds ui.Rect, size, weight float32
 }
 
 func (view settingsView) navigation(id gfx.ID, icon gfx.Icon, title string, bounds ui.Rect, active, enabled bool) {
-	color, weight := view.palette.ink, float32(gfx.WeightMedium)
+	color, weight := view.palette.inkSecondary, float32(gfx.WeightMedium)
 	if active {
-		view.canvas.Rounded(bounds, 8, view.palette.selected)
-		view.canvas.Rounded(ui.Rect{X: bounds.X + 3, Y: bounds.Y + 7, Width: 3, Height: 20}, 1.5, view.palette.accent)
+		view.canvas.Rounded(bounds, radiusMD, view.palette.selected)
 		color, weight = view.palette.accent, gfx.WeightSemibold
 	} else if enabled && view.canvas.Hovered() == id {
-		view.canvas.Rounded(bounds, 8, view.palette.selected.WithAlpha(.55))
+		view.canvas.Rounded(bounds, radiusMD, view.palette.hover)
+		color = view.palette.ink
 	}
 	if !enabled {
-		color = view.palette.muted
+		color = view.palette.inkDisabled
 	}
-	view.canvas.DrawIcon(icon, ui.Rect{X: bounds.X + 13, Y: bounds.Y + 10, Width: 14, Height: 14}, color)
-	view.label(title, bounds.Inset(gfx.Insets{Left: 35, Right: 7}), 13, weight, color)
-	view.control(id, title, bounds, 8, active, enabled, nil)
+	const iconSize = float32(15)
+	view.canvas.DrawIcon(icon, ui.Rect{X: bounds.X + 11, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, color)
+	view.label(title, bounds.Inset(gfx.Insets{Left: 34, Right: 8}), 13, weight, color)
+	view.control(id, title, bounds, radiusMD, active, enabled, nil)
 }
 
 func (view settingsView) control(id gfx.ID, label string, bounds ui.Rect, radius float32, selected, enabled bool, action func()) {
 	if enabled && view.canvas.FocusVisible() == id {
-		view.canvas.RoundedBorder(bounds, radius, 1, view.palette.accent, ui.Color{})
+		view.canvas.RoundedBorder(bounds, radius, 1.5, view.palette.accent, ui.Color{})
 	}
 	view.canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: label, Disabled: !enabled, Selected: selected})
 	if enabled && action != nil && view.canvas.Clicked(id) {
@@ -507,85 +507,112 @@ func (view settingsView) button(id gfx.ID, caption string, bounds ui.Rect, prima
 }
 
 func (view settingsView) buttonNamed(id gfx.ID, caption, label string, bounds ui.Rect, primary, enabled bool, action func()) {
-	fill, border, color := view.palette.background, view.palette.border, view.palette.ink
-	weight := float32(gfx.WeightMedium)
-	switch {
-	case !enabled:
-		fill, color = view.palette.bar, view.palette.muted
-	case primary:
-		fill, border, color, weight = view.palette.accent, view.palette.accent, view.palette.background, gfx.WeightSemibold
-		if view.canvas.Hovered() == id {
-			fill = fill.WithAlpha(.86)
-		}
-	case view.canvas.Hovered() == id:
-		fill = view.palette.selected
+	variant := btnSecondary
+	if primary {
+		variant = btnPrimary
 	}
-	view.canvas.RoundedBorder(bounds, 7, 1, border, fill)
-	view.center(caption, bounds, 12, weight, color)
-	if primary && enabled && view.canvas.FocusVisible() == id {
-		view.canvas.RoundedBorder(bounds.Inset(gfx.Insets{Left: 2, Top: 2, Right: 2, Bottom: 2}), 5, 1, color, ui.Color{})
-	}
-	view.control(id, label, bounds, 7, false, enabled, action)
+	paintStyledButton(view.canvas, id, caption, label, gfx.Icon{}, bounds, variant, false, !enabled, view.palette, action)
+}
+
+func (view settingsView) buttonVariant(id gfx.ID, caption string, icon gfx.Icon, bounds ui.Rect, variant buttonVariant, enabled bool, action func()) {
+	paintStyledButton(view.canvas, id, caption, caption, icon, bounds, variant, false, !enabled, view.palette, action)
 }
 
 const (
-	settingsRowHeight = 42
-	settingsHeading   = 24
-	settingsGroupGap  = 12
-	settingsSwatches  = 84
-	settingsInset     = 14
+	settingsRowHeight    = float32(40)
+	settingsInset        = float32(16)
+	settingsShortControl = float32(156)
+	settingsLongControl  = float32(240)
 )
 
-func settingsGroupHeight(rows int) float32 {
-	return settingsHeading + float32(rows*settingsRowHeight)
+func (view settingsView) rowH() float32               { return view.palette.scaled(settingsRowHeight) }
+func (view settingsView) subRowH() float32            { return view.palette.scaled(54) }
+func (view settingsView) btnH() float32               { return view.palette.scaled(30) }
+func (view settingsView) headingH() float32           { return view.palette.scaled(22) }
+func (view settingsView) groupGap() float32           { return view.palette.scaled(14) }
+func (view settingsView) swatchesH() float32          { return view.palette.scaled(86) }
+func (view settingsView) aboutHeroH() float32         { return view.palette.scaled(68) }
+func (view settingsView) aboutUpdateStatusH() float32 { return view.palette.scaled(72) }
+
+func (view settingsView) groupHeight(rows, subRows int) float32 {
+	return view.headingH() + float32(rows)*view.rowH() + float32(subRows)*view.subRowH()
 }
 
 func (view settingsView) contentHeight() float32 {
+	const bottomPad = float32(14)
 	switch view.state.settings.section {
 	case settingsWriting:
-		return settingsGroupHeight(5) + settingsHeading + settingsSwatches + settingsGroupHeight(2) + settingsGroupHeight(3) + 3*settingsGroupGap
+		return view.groupHeight(5, 0) + view.groupGap() +
+			view.headingH() + view.swatchesH() + view.groupGap() +
+			view.groupHeight(2, 0) + view.groupGap() +
+			view.groupHeight(4, 0) + bottomPad
 	case settingsShortcuts:
-		height := settingsGroupHeight(1) + settingsGroupGap
+		height := view.groupHeight(1, 0) + view.groupGap() + bottomPad
 		for _, group := range shortcutGroups() {
-			height += settingsGroupHeight(len(group.actions)) + settingsGroupGap
+			height += view.groupHeight(len(group.actions), 0) + view.groupGap()
 		}
 		return height
 	case settingsImageHost:
-		return settingsGroupHeight(view.imageHostRows())
+		return view.groupHeight(view.imageHostRows(), 0) + bottomPad
 	case settingsAbout:
-		return settingsGroupHeight(3) + settingsGroupHeight(5) + settingsGroupHeight(1) + 2*settingsGroupGap
+		updatesH := view.headingH() + 2*view.rowH() + view.subRowH() + view.aboutUpdateStatusH()
+		return view.aboutHeroH() + view.groupGap() +
+			view.groupHeight(3, 0) + view.groupGap() +
+			updatesH + view.groupGap() +
+			view.groupHeight(1, 0) + bottomPad
 	default:
-		return settingsGroupHeight(4) + settingsGroupHeight(2) + settingsGroupGap
+		return view.groupHeight(3, 2) + view.groupGap() + view.groupHeight(2, 0) + bottomPad
 	}
 }
 
 func (view settingsView) heading(bounds ui.Rect, title string) {
-	view.label(title, ui.Rect{X: bounds.X + 2, Y: bounds.Y, Width: bounds.Width - 4, Height: 20}, 12, gfx.WeightSemibold, view.palette.ink)
+	view.label(title, ui.Rect{X: bounds.X + 4, Y: bounds.Y, Width: bounds.Width - 8, Height: view.headingH() - 4}, 12, gfx.WeightSemibold, view.palette.inkSecondary)
 }
 
-func (view settingsView) group(bounds ui.Rect, title string, rows int) ui.Rect {
+func (view settingsView) groupSized(bounds ui.Rect, title string, bodyHeight float32) ui.Rect {
 	view.heading(bounds, title)
-	bounds.Y += settingsHeading
-	bounds.Height = float32(rows * settingsRowHeight)
-	view.canvas.RoundedBorder(bounds, 8, 1, view.palette.border, view.palette.bar)
+	bounds.Y += view.headingH()
+	bounds.Height = bodyHeight
+	view.canvas.Elevate(bounds, radiusCard, gfx.ShadowXS)
+	view.canvas.RoundedBorder(bounds, radiusCard, 1, view.palette.border, view.palette.elevated)
 	return bounds
 }
 
-func (view settingsView) cardRow(card ui.Rect, index int) ui.Rect {
-	row := ui.Rect{X: card.X + settingsInset, Y: card.Y + float32(index*settingsRowHeight), Width: card.Width - 2*settingsInset, Height: settingsRowHeight}
-	if index > 0 {
+func (view settingsView) group(bounds ui.Rect, title string, rows int) ui.Rect {
+	return view.groupSized(bounds, title, float32(rows)*view.rowH())
+}
+
+func (view settingsView) cardRowAt(card ui.Rect, y, height float32, divider bool) ui.Rect {
+	row := ui.Rect{X: card.X + settingsInset, Y: y, Width: card.Width - 2*settingsInset, Height: height}
+	if divider {
 		view.canvas.Fill(ui.Rect{X: row.X, Y: row.Y, Width: row.Width, Height: 1}, view.palette.border)
 	}
 	return row
 }
 
-func (view settingsView) row(card ui.Rect, index int, label string, controlWidth float32) ui.Rect {
-	row := view.cardRow(card, index)
+func (view settingsView) cardRow(card ui.Rect, index int) ui.Rect {
+	return view.cardRowAt(card, card.Y+float32(index)*view.rowH(), view.rowH(), index > 0)
+}
+
+func (view settingsView) rowAt(card ui.Rect, y, height float32, divider bool, label, subtitle string, controlWidth float32) ui.Rect {
+	row := view.cardRowAt(card, y, height, divider)
 	controlWidth = min(controlWidth, row.Width)
+	textW := max(0, row.Width-controlWidth-14)
 	if label != "" {
-		view.label(label, ui.Rect{X: row.X, Y: row.Y, Width: row.Width - controlWidth - 12, Height: row.Height}, 13, gfx.WeightMedium, view.palette.ink)
+		if subtitle == "" {
+			view.label(label, ui.Rect{X: row.X, Y: row.Y, Width: textW, Height: row.Height}, 13, gfx.WeightMedium, view.palette.ink)
+		} else {
+			top := row.Y + (row.Height-view.palette.scaled(36))/2
+			view.label(label, ui.Rect{X: row.X, Y: top, Width: textW, Height: view.palette.scaled(20)}, 13, gfx.WeightMedium, view.palette.ink)
+			view.label(subtitle, ui.Rect{X: row.X, Y: top + view.palette.scaled(20), Width: textW, Height: view.palette.scaled(16)}, 11, gfx.WeightRegular, view.palette.muted)
+		}
 	}
-	return ui.Rect{X: row.X + row.Width - controlWidth, Y: row.Y + 7, Width: controlWidth, Height: 28}
+	btnH := view.btnH()
+	return ui.Rect{X: row.X + row.Width - controlWidth, Y: row.Y + (row.Height-btnH)/2, Width: controlWidth, Height: btnH}
+}
+
+func (view settingsView) row(card ui.Rect, index int, label string, controlWidth float32) ui.Rect {
+	return view.rowAt(card, card.Y+float32(index)*view.rowH(), view.rowH(), index > 0, label, "", controlWidth)
 }
 
 type settingOption struct {
@@ -600,29 +627,7 @@ func (view settingsView) options(bounds ui.Rect, current string, options []setti
 }
 
 func (view settingsView) segments(bounds ui.Rect, current string, options []settingOption, enabled bool, apply func(string)) {
-	view.canvas.RoundedBorder(bounds, 8, 1, view.palette.border, view.palette.sidebar)
-	width := (bounds.Width - 4) / float32(len(options))
-	for index, option := range options {
-		rect := ui.Rect{X: bounds.X + 2 + float32(index)*width, Y: bounds.Y + 2, Width: width - 1, Height: bounds.Height - 4}
-		label := option.label
-		if label == "" {
-			label = option.caption
-		}
-		active := current == option.value
-		color, weight := view.palette.ink, float32(gfx.WeightMedium)
-		if active {
-			view.canvas.Elevate(rect, 6, gfx.ShadowXS)
-			view.canvas.RoundedBorder(rect, 6, 1, view.palette.border, view.palette.background)
-			color, weight = view.palette.accent, gfx.WeightSemibold
-		} else if enabled && view.canvas.Hovered() == option.id {
-			view.canvas.Rounded(rect, 6, view.palette.selected.WithAlpha(.55))
-		}
-		if !enabled {
-			color = view.palette.muted
-		}
-		view.center(option.caption, rect, 12, weight, color)
-		view.control(option.id, label, rect, 6, active, enabled, func() { apply(option.value) })
-	}
+	paintSegmentedControl(view.canvas, bounds, current, options, enabled, view.palette, apply)
 }
 
 func (view settingsView) change(apply func(*session.Preferences)) {
@@ -638,38 +643,40 @@ func (view settingsView) toggle(id gfx.ID, bounds ui.Rect, label string, checked
 }
 
 func (view settingsView) switchControl(id gfx.ID, bounds ui.Rect, label string, checked, enabled bool) bool {
-	track := ui.Rect{X: bounds.X + bounds.Width - 34, Y: bounds.Y + 5, Width: 34, Height: 18}
-	theme := view.theme
-	theme.Input = view.palette.muted
-	toggle := components.BeginSwitch(view.canvas, theme, id, track, checked).HitBounds(bounds).Label(label)
-	if !enabled {
-		toggle = toggle.Disabled()
-	}
-	return toggle.Paint().Clicked()
+	return paintSwitchControl(view.canvas, view.theme, id, bounds, label, checked, enabled, view.palette)
 }
 
 func (view settingsView) paintGeneral(bounds ui.Rect) {
 	state := view.state
 	local := state.local
 	prefs := state.preferences
-	card := view.group(bounds, local("界面", "Interface"), 4)
-	view.options(view.row(card, 0, local("外观", "Appearance"), 164), strconv.FormatBool(prefs.Dark), []settingOption{
+	rowH, subRowH := view.rowH(), view.subRowH()
+	card := view.groupSized(bounds, local("界面", "Interface"), 3*rowH+2*subRowH)
+	y := card.Y
+	view.options(view.rowAt(card, y, rowH, false, local("外观", "Appearance"), "", settingsShortControl), strconv.FormatBool(prefs.Dark), []settingOption{
 		{appearanceLightID, "false", local("浅色", "Light"), local("使用浅色外观", "Use light appearance")},
 		{appearanceDarkID, "true", local("深色", "Dark"), local("使用深色外观", "Use dark appearance")},
 	}, func(next *session.Preferences, value string) { next.Dark = value == "true" })
-	view.options(view.row(card, 1, local("界面语言", "Language"), 246), prefs.Language, []settingOption{
+	y += rowH
+	view.options(view.rowAt(card, y, rowH, true, local("界面语言", "Language"), "", settingsLongControl), prefs.Language, []settingOption{
 		{languageSystemID, "system", local("跟随系统", "System"), ""}, {languageChineseID, "zh-CN", "简体中文", ""}, {languageEnglishID, "en", "English", ""},
 	}, func(next *session.Preferences, value string) { next.Language = value })
-	view.options(view.row(card, 2, local("界面字号", "UI text size"), 246), prefs.UITextSize, []settingOption{
+	y += rowH
+	view.options(view.rowAt(card, y, rowH, true, local("界面字号", "UI text size"), "", settingsLongControl), prefs.UITextSize, []settingOption{
 		{textSmallID, "small", local("小", "Small"), ""}, {textMediumID, "medium", local("中", "Medium"), ""}, {textLargeID, "large", local("大", "Large"), ""},
 	}, func(next *session.Preferences, value string) { next.UITextSize = value })
-	label := local("显示标签编号", "Show tab numbers")
-	view.toggle(tabNumbersID, view.row(card, 3, label, 44), label, prefs.ShowTabNumbers, func(next *session.Preferences) { next.ShowTabNumbers = !next.ShowTabNumbers })
-	bounds.Y += settingsGroupHeight(4) + settingsGroupGap
-	card = view.group(bounds, local("偏好设置", "Preferences"), 2)
+	y += rowH
+	alwaysTabsLabel := local("始终显示标签栏", "Always show tab bar")
+	view.toggle(alwaysShowTabsID, view.rowAt(card, y, subRowH, true, alwaysTabsLabel, local("仅打开 1 篇文档时也保持标签栏常驻", "Keep the tab bar visible even for a single open document"), 48), alwaysTabsLabel, prefs.AlwaysShowTabs, func(next *session.Preferences) { next.AlwaysShowTabs = !next.AlwaysShowTabs })
+	y += subRowH
+	tabNumLabel := local("显示标签编号", "Show tab numbers")
+	view.toggle(tabNumbersID, view.rowAt(card, y, subRowH, true, tabNumLabel, local("在标签标题前显示序号，配合 Alt+1..9 快捷切换", "Display 1–9 tab indices for Alt+1..9 switching"), 48), tabNumLabel, prefs.ShowTabNumbers, func(next *session.Preferences) { next.ShowTabNumbers = !next.ShowTabNumbers })
+
+	bounds.Y += view.groupHeight(3, 2) + view.groupGap()
+	card = view.group(bounds, local("数据与偏好", "Data & Preferences"), 2)
 	openLabel, resetLabel := local("打开配置目录", "Open settings folder"), local("恢复默认设置", "Restore defaults")
-	view.button(configDirectoryID, openLabel, view.row(card, 0, local("配置文件", "Configuration files"), 168), false, true, state.openConfigDirectory)
-	view.button(resetPreferencesID, resetLabel, view.row(card, 1, local("默认偏好", "Default preferences"), 168), false, true, func() { state.settings.reset = true })
+	view.buttonVariant(configDirectoryID, openLabel, icons.ExternalLink, view.row(card, 0, local("配置文件", "Configuration files"), settingsShortControl), btnSecondary, true, state.openConfigDirectory)
+	view.buttonVariant(resetPreferencesID, resetLabel, gfx.Icon{}, view.row(card, 1, local("重置偏好设置", "Reset preferences"), settingsShortControl), btnDangerSubtle, true, func() { state.settings.reset = true })
 }
 
 func (view settingsView) paintWriting(bounds ui.Rect) {
@@ -677,17 +684,14 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	prefs := view.state.preferences
 	card := view.group(bounds, local("写作与编辑", "Writing & Editing"), 5)
 	stepper := func(index int, size int, label, minus, plus string, decrease, increase gfx.ID, apply func(*session.Preferences, int)) {
-		row := view.row(card, index, label, 104)
-		view.canvas.RoundedBorder(row, 8, 1, view.palette.border, view.palette.sidebar)
+		row := view.row(card, index, label, 116)
+		view.canvas.Rounded(row, radiusMD, view.palette.well)
 		button := ui.Rect{X: row.X + 2, Y: row.Y + 2, Width: 28, Height: row.Height - 4}
 		iconButton(view.canvas, decrease, icons.Minus, "", minus, button, false, size <= session.MinFontSize, view.palette, func() {
 			view.change(func(next *session.Preferences) { apply(next, max(session.MinFontSize, size-2)) })
 		})
 		value := ui.Rect{X: row.X + 30, Y: row.Y, Width: row.Width - 60, Height: row.Height}
-		view.center(strconv.Itoa(size), value, 13, gfx.WeightSemibold, view.palette.ink)
-		for _, edge := range []float32{value.X, value.X + value.Width - 1} {
-			view.canvas.Fill(ui.Rect{X: edge, Y: row.Y + 6, Width: 1, Height: row.Height - 12}, view.palette.border)
-		}
+		view.center(strconv.Itoa(size)+" px", value, 12, gfx.WeightSemibold, view.palette.ink)
 		button.X = row.X + row.Width - 30
 		iconButton(view.canvas, increase, icons.Plus, "", plus, button, false, size >= session.MaxFontSize, view.palette, func() {
 			view.change(func(next *session.Preferences) { apply(next, min(session.MaxFontSize, size+2)) })
@@ -696,26 +700,26 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	stepper(0, prefs.SourceSize, local("源码字号", "Source text size"), local("减小源码字号", "Decrease source text size"), local("增大源码字号", "Increase source text size"), sourceSizeDecreaseID, sourceSizeIncreaseID, func(next *session.Preferences, size int) { next.SourceSize = size })
 	stepper(1, prefs.ReadingSize, local("正文字号", "Editor & reading size"), local("减小正文字号", "Decrease editor & reading size"), local("增大正文字号", "Increase editor & reading size"), readingSizeDecreaseID, readingSizeIncreaseID, func(next *session.Preferences, size int) { next.ReadingSize = size })
 	label := local("自动保存", "Auto-save")
-	view.toggle(autoSaveToggleID, view.row(card, 2, label, 44), label, prefs.AutoSave, func(next *session.Preferences) { next.AutoSave = !next.AutoSave })
+	view.toggle(autoSaveToggleID, view.row(card, 2, label, 48), label, prefs.AutoSave, func(next *session.Preferences) { next.AutoSave = !next.AutoSave })
 	label = local("打字机模式", "Typewriter mode")
-	view.toggle(typewriterToggleID, view.row(card, 3, label, 44), label, prefs.TypewriterMode, func(next *session.Preferences) { next.TypewriterMode = !next.TypewriterMode })
+	view.toggle(typewriterToggleID, view.row(card, 3, label, 48), label, prefs.TypewriterMode, func(next *session.Preferences) { next.TypewriterMode = !next.TypewriterMode })
 	label = local("专注模式", "Focus mode")
-	view.toggle(focusModeToggleID, view.row(card, 4, label, 44), label, prefs.FocusMode, func(next *session.Preferences) { next.FocusMode = !next.FocusMode })
-	bounds.Y += settingsGroupHeight(5) + settingsGroupGap
+	view.toggle(focusModeToggleID, view.row(card, 4, label, 48), label, prefs.FocusMode, func(next *session.Preferences) { next.FocusMode = !next.FocusMode })
+	bounds.Y += view.groupHeight(5, 0) + view.groupGap()
 	view.paintReadingThemes(bounds)
-	bounds.Y += settingsHeading + settingsSwatches + settingsGroupGap
+	bounds.Y += view.headingH() + view.swatchesH() + view.groupGap()
 	card = view.group(bounds, local("Markdown 排版", "Markdown layout"), 2)
-	view.options(view.row(card, 0, local("行距", "Line spacing"), 246), prefs.LineSpacing, []settingOption{
+	view.options(view.row(card, 0, local("行距", "Line spacing"), settingsLongControl), prefs.LineSpacing, []settingOption{
 		{lineSpacingCompactID, "compact", local("紧凑", "Compact"), ""},
 		{lineSpacingStandardID, "standard", local("标准", "Standard"), ""},
 		{lineSpacingRelaxedID, "relaxed", local("宽松", "Relaxed"), ""},
 	}, func(next *session.Preferences, value string) { next.LineSpacing = value })
-	view.options(view.row(card, 1, local("页面宽度", "Page width"), 246), prefs.EditorWidth, []settingOption{
+	view.options(view.row(card, 1, local("页面宽度", "Page width"), settingsLongControl), prefs.EditorWidth, []settingOption{
 		{editorWidthStandardID, "standard", local("标准", "Standard"), ""},
 		{editorWidthWideID, "wide", local("宽屏", "Wide"), ""},
 		{editorWidthFullID, "full", local("全宽", "Full"), ""},
 	}, func(next *session.Preferences, value string) { next.EditorWidth = value })
-	bounds.Y += settingsGroupHeight(2) + settingsGroupGap
+	bounds.Y += view.groupHeight(2, 0) + view.groupGap()
 	view.paintPDFExport(bounds)
 }
 
@@ -819,10 +823,10 @@ func (view settingsView) paintShortcuts(bounds ui.Rect) {
 				}
 			})
 		}
-		bounds.Y += settingsGroupHeight(len(group.actions)) + settingsGroupGap
+		bounds.Y += view.groupHeight(len(group.actions), 0) + view.groupGap()
 	}
 	card := view.group(bounds, local("默认快捷键", "Default Shortcuts"), 1)
-	view.button(resetShortcutsID, local("全部重置", "Reset All"), view.row(card, 0, "", 110), false, !state.preferences.Shortcuts.IsZero(), func() {
+	view.buttonVariant(resetShortcutsID, local("全部重置", "Reset All"), gfx.Icon{}, view.row(card, 0, local("恢复出厂快捷键", "Restore default keybindings"), settingsShortControl), btnDangerSubtle, !state.preferences.Shortcuts.IsZero(), func() {
 		state.settings.capturing = keybindings.None
 		state.settings.shortcutsResetAll = true
 		state.settings.feedback = ""
@@ -900,7 +904,7 @@ func (view settingsView) paintResetShortcuts(bounds ui.Rect) {
 		state.settings.shortcutsResetAll = false
 	})
 	actions.X, actions.Width = actions.X+98, 146
-	view.button(confirmResetShortcutsID, local("全部重置", "Reset All"), actions, true, true, func() {
+	view.buttonVariant(confirmResetShortcutsID, local("全部重置", "Reset All"), gfx.Icon{}, actions, btnDanger, true, func() {
 		if state.changeShortcutSettings(keybindings.Overrides{}) {
 			state.settings.shortcutsResetAll = false
 			state.settings.feedback = local("已恢复默认快捷键", "Default shortcuts restored")
@@ -913,8 +917,8 @@ func (view settingsView) paintResetShortcuts(bounds ui.Rect) {
 func (view settingsView) paintReadingThemes(bounds ui.Rect) {
 	local := view.state.local
 	view.heading(bounds, local("阅读主题", "Reading Themes"))
-	const gap = 8
-	const height = (settingsSwatches - gap) / 2
+	const gap = float32(10)
+	height := (view.swatchesH() - gap) / 2
 	width := (bounds.Width - 2*gap) / 3
 	for index, option := range []settingOption{
 		{readingStandardID, "standard", local("标准", "Standard"), local("标准阅读主题", "Standard reading theme")},
@@ -924,21 +928,28 @@ func (view settingsView) paintReadingThemes(bounds ui.Rect) {
 		{readingAcademicID, "academic", local("典雅", "Classic"), local("典雅阅读主题", "Classic reading theme")},
 		{readingNordID, "nord", "Nord", local("Nord 阅读主题", "Nord reading theme")},
 	} {
-		box := ui.Rect{X: bounds.X + float32(index%3)*(width+gap), Y: bounds.Y + settingsHeading + float32(index/3)*(height+gap), Width: width, Height: height}
+		box := ui.Rect{X: bounds.X + float32(index%3)*(width+gap), Y: bounds.Y + view.headingH() + float32(index/3)*(height+gap), Width: width, Height: height}
 		appearance := readingAppearance(option.value, view.state.dark, view.palette)
 		active := view.state.preferences.ReadingTheme == option.value
-		border, fill, color, weight := view.palette.border, view.palette.bar, view.palette.ink, float32(gfx.WeightMedium)
+		border, stroke, fill, color, weight := view.palette.border, float32(1), view.palette.elevated, view.palette.ink, float32(gfx.WeightMedium)
 		if active {
-			border, fill, color, weight = view.palette.accent, view.palette.selected, view.palette.accent, gfx.WeightSemibold
+			border, stroke, fill, color, weight = view.palette.accent, 1.5, view.palette.elevated, view.palette.accent, gfx.WeightSemibold
 		} else if view.canvas.Hovered() == option.id {
-			fill = view.palette.selected.WithAlpha(.55)
+			border = view.palette.borderControl
+			fill = view.palette.elevated.Mix(view.palette.ink, 0.03)
 		}
-		view.canvas.RoundedBorder(box, 8, 1, border, fill)
-		swatch := ui.Rect{X: box.X + 9, Y: box.Y + 8, Width: 26, Height: 22}
-		view.canvas.RoundedBorder(swatch, 5, 1, appearance.tableBorder, appearance.palette.background)
+		view.canvas.Elevate(box, radiusMD, gfx.ShadowXS)
+		view.canvas.RoundedBorder(box, radiusMD, stroke, border, fill)
+		swatch := ui.Rect{X: box.X + 10, Y: box.Y + (box.Height-24)/2, Width: 28, Height: 24}
+		view.canvas.RoundedBorder(swatch, radiusSM, 1, appearance.tableBorder, appearance.palette.background)
 		view.canvas.LabelCenter("Aa", swatch, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: appearance.palette.ink})
-		view.label(option.caption, box.Inset(gfx.Insets{Left: 43, Right: 6}), 12, weight, color)
-		view.control(option.id, option.label, box, 8, active, true, func() {
+		rightInset := float32(8)
+		if active {
+			view.canvas.DrawIcon(icons.Check, ui.Rect{X: box.X + box.Width - 22, Y: box.Y + (box.Height-13)/2, Width: 13, Height: 13}, view.palette.accent)
+			rightInset = 26
+		}
+		view.label(option.caption, box.Inset(gfx.Insets{Left: 46, Right: rightInset}), 12, weight, color)
+		view.control(option.id, option.label, box, radiusMD, active, true, func() {
 			view.change(func(next *session.Preferences) { next.ReadingTheme = option.value })
 		})
 	}
@@ -947,12 +958,14 @@ func (view settingsView) paintReadingThemes(bounds ui.Rect) {
 func (view settingsView) paintPDFExport(bounds ui.Rect) {
 	local := view.state.local
 	prefs := view.state.preferences
-	card := view.group(bounds, local("PDF 导出", "PDF Export"), 3)
-	label := local("文档页眉", "Running header")
-	view.toggle(pdfHeaderID, view.row(card, 0, label, 44), label, prefs.PDFHeader, func(next *session.Preferences) { next.PDFHeader = !next.PDFHeader })
+	card := view.group(bounds, local("PDF 导出", "PDF Export"), 4)
+	label := local("自动生成正文目录", "Auto table of contents")
+	view.toggle(pdfTOCID, view.row(card, 0, label, 48), label, !prefs.HidePDFTOC, func(next *session.Preferences) { next.HidePDFTOC = !next.HidePDFTOC })
+	label = local("文档页眉", "Running header")
+	view.toggle(pdfHeaderID, view.row(card, 1, label, 48), label, prefs.PDFHeader, func(next *session.Preferences) { next.PDFHeader = !next.PDFHeader })
 	label = local("页脚页码", "Page numbers")
-	view.toggle(pdfFooterID, view.row(card, 1, label, 44), label, prefs.PDFFooter, func(next *session.Preferences) { next.PDFFooter = !next.PDFFooter })
-	view.options(view.row(card, 2, local("排版样式", "Layout preset"), 246), prefs.PDFPreset, []settingOption{
+	view.toggle(pdfFooterID, view.row(card, 2, label, 48), label, prefs.PDFFooter, func(next *session.Preferences) { next.PDFFooter = !next.PDFFooter })
+	view.options(view.row(card, 3, local("排版样式", "Layout preset"), settingsLongControl), prefs.PDFPreset, []settingOption{
 		{pdfStandardID, "standard", local("标准", "Standard"), local("标准 PDF 排版", "Standard PDF layout")},
 		{pdfCompactID, "compact", local("紧凑", "Compact"), local("紧凑 PDF 排版", "Compact PDF layout")},
 		{pdfAcademicID, "academic", local("正式", "Formal"), local("正式 PDF 排版", "Formal PDF layout")},
@@ -968,7 +981,7 @@ func (view settingsView) paintReset(bounds ui.Rect) {
 	actions := view.row(card, 1, "", 244)
 	view.button(cancelResetPreferencesID, cancel, ui.Rect{X: actions.X, Y: actions.Y, Width: 90, Height: actions.Height}, false, true, state.dismissSettings)
 	actions.X, actions.Width = actions.X+98, 146
-	view.button(confirmResetPreferencesID, confirm, actions, true, true, func() {
+	view.buttonVariant(confirmResetPreferencesID, confirm, gfx.Icon{}, actions, btnDanger, true, func() {
 		state.settings.reset = false
 		state.changeSettings(session.DefaultPreferences())
 		if state.settingsError == "" {

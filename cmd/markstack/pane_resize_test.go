@@ -51,7 +51,7 @@ func TestPaneResizeSidebarDragClampsAndRestoresWidth(t *testing.T) {
 	state.session.Current().Replace("unchanged")
 	handle := paneHandle(t, driver, "调整文件侧栏宽度")
 	dragPane(t, driver, handle, 360)
-	if !near(state.treeRect.Width, 346) || !near(paneBoundary(t, driver, "调整文件侧栏宽度"), 360) {
+	if !near(state.treeRect.Width, 344) || !near(paneBoundary(t, driver, "调整文件侧栏宽度"), 360) {
 		t.Fatalf("sidebar drag: tree=%+v document=%+v", state.treeRect, state.sourceRect)
 	}
 	dragPane(t, driver, paneHandle(t, driver, "调整文件侧栏宽度"), 1500)
@@ -170,7 +170,7 @@ func TestPaneResizeLongWorkspaceTitleFitsItsBounds(t *testing.T) {
 	clickID(t, driver, openFolderID)
 	var measure gfx.Canvas
 	for _, label := range driver.Snapshot().Texts {
-		if label.Bounds.X == 14 && label.Bounds.Y == 43 {
+		if label.Bounds.X == 14 && label.Bounds.Y == topBarHeight+6 {
 			width := measure.TextWidthWeight(label.Value, label.Style.Size, label.Style.Weight)
 			if width > label.Bounds.Width {
 				t.Fatalf("workspace title %q draws %vpx into %vpx", label.Value, width, label.Bounds.Width)
@@ -185,11 +185,11 @@ func TestPaneResizeSearchUsesFileSidebarWidth(t *testing.T) {
 	state, driver := testDriver(t)
 	dragPane(t, driver, paneHandle(t, driver, "调整文件侧栏宽度"), 340)
 	clickID(t, driver, workspaceOpenID)
-	if !near(state.workspaceSearch.rect.Width+22, 340) || !near(paneBoundary(t, driver, "调整文件侧栏宽度"), 340) {
+	if !near(state.workspaceSearch.rect.Width+20, 340) || !near(paneBoundary(t, driver, "调整文件侧栏宽度"), 340) {
 		t.Fatalf("search sidebar lost width: %+v", state.workspaceSearch.rect)
 	}
 	clickID(t, driver, workspaceBackID)
-	if !near(state.treeRect.Width, 326) {
+	if !near(state.treeRect.Width, 324) {
 		t.Fatalf("file tree did not restore width: %+v", state.treeRect)
 	}
 }

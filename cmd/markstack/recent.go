@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/icons"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -56,51 +57,64 @@ func (state *model) clearRecents() {
 func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
 	canvas.PushLayer(10)
 	canvas.PushFocusScope(recentScope)
-	canvas.Fill(viewport, ui.RGBA(15, 19, 22, 0.45))
-	canvas.HitWithOptions(recentBackdropID, viewport, "关闭最近打开", gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true})
-	if canvas.Clicked(recentBackdropID) {
+	local := state.local
+	width := min(float32(540), viewport.Width-32)
+	rows := max(len(state.recents.Workspaces), len(state.recents.Files))
+	height := min(float32(456), max(float32(194), float32(rows)*40+138))
+	box, dismissed := paintModalSurface(canvas, palette, viewport, recentBackdropID, local("关闭最近打开", "Close recent"), true, width, height, palette.elevated)
+	if dismissed {
 		state.recentOpen = false
 	}
-	width := min(float32(520), viewport.Width-32)
-	rows := max(len(state.recents.Workspaces), len(state.recents.Files))
-	height := min(float32(420), max(float32(182), float32(rows)*34+148))
-	box := ui.Rect{X: (viewport.Width - width) / 2, Y: (viewport.Height - height) / 2, Width: width, Height: height}
-	canvas.RoundedBorder(box, 5, 1, palette.border, palette.background)
-	canvas.Label("最近打开", ui.Rect{X: box.X + 20, Y: box.Y + 14, Width: width - 72, Height: 28}, gfx.TextStyle{Size: 16, Weight: gfx.WeightSemibold, Color: palette.ink})
-	labeledButton(canvas, recentCloseID, "×", "关闭最近打开", ui.Rect{X: box.X + width - 44, Y: box.Y + 14, Width: 24, Height: 24}, false, palette, func() { state.recentOpen = false })
-	labeledButton(canvas, recentWorkspacesID, "工作区", "最近工作区", ui.Rect{X: box.X + 20, Y: box.Y + 56, Width: 88, Height: 27}, !state.recentShowFiles, palette, func() { state.recentShowFiles = false })
-	labeledButton(canvas, recentFilesID, "文件", "最近文件", ui.Rect{X: box.X + 114, Y: box.Y + 56, Width: 70, Height: 27}, state.recentShowFiles, palette, func() { state.recentShowFiles = true })
+	canvas.Label(local("最近打开", "Open Recent"), ui.Rect{X: box.X + 22, Y: box.Y + 14, Width: width - 72, Height: 26}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
+	iconButton(canvas, recentCloseID, icons.X, "", local("关闭最近打开", "Close recent"), ui.Rect{X: box.X + width - 44, Y: box.Y + 13, Width: 28, Height: 28}, false, false, palette, func() { state.recentOpen = false })
+	activeTab := "workspaces"
+	if state.recentShowFiles {
+		activeTab = "files"
+	}
+	paintSegmentedControl(canvas, ui.Rect{X: box.X + 22, Y: box.Y + 48, Width: 184, Height: 28}, activeTab, []settingOption{
+		{recentWorkspacesID, "workspaces", local("工作区", "Workspaces"), local("最近工作区", "Recent workspaces")},
+		{recentFilesID, "files", local("文件", "Files"), local("最近文件", "Recent files")},
+	}, true, palette, func(value string) { state.recentShowFiles = value == "files" })
+	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + 84, Width: width - 2, Height: 1}, palette.border)
 	paths := state.recents.Workspaces
 	if state.recentShowFiles {
 		paths = state.recents.Files
 	}
-	list := ui.Rect{X: box.X + 16, Y: box.Y + 94, Width: width - 32, Height: min(float32(272), height-136)}
+	list := ui.Rect{X: box.X + 14, Y: box.Y + 90, Width: width - 28, Height: max(0, height-136)}
 	canvas.Clip(list)
 	for index, path := range paths {
-		row := ui.Rect{X: list.X + 4, Y: list.Y + float32(index)*34, Width: list.Width - 8, Height: 32}
-		if canvas.Hovered() == recentRows.At(index) {
-			canvas.Rounded(row, 4, palette.selected)
+		row := ui.Rect{X: list.X + 4, Y: list.Y + float32(index)*40, Width: list.Width - 8, Height: 36}
+		id := recentRows.At(index)
+		if canvas.Hovered() == id {
+			canvas.Rounded(row, radiusSM, palette.hover)
 		}
-		canvas.Label(ellipsize(canvas, filepath.Base(path), row.Width-20, 12), ui.Rect{X: row.X + 10, Y: row.Y + 1, Width: row.Width - 20, Height: 16}, gfx.TextStyle{Size: 12, Color: palette.ink})
-		canvas.Label(ellipsize(canvas, filepath.Dir(path), row.Width-20, 10), ui.Rect{X: row.X + 10, Y: row.Y + 16, Width: row.Width - 20, Height: 14}, gfx.TextStyle{Size: 10, Color: palette.muted})
+		rowIcon := icons.Folder
+		if state.recentShowFiles {
+			rowIcon = icons.FileText
+		}
+		canvas.DrawIcon(rowIcon, ui.Rect{X: row.X + 10, Y: row.Y + (row.Height-15)/2, Width: 15, Height: 15}, palette.muted)
+		canvas.Label(ellipsizeWeight(canvas, filepath.Base(path), row.Width-44, palette.textSize(12.5), gfx.WeightMedium), ui.Rect{X: row.X + 34, Y: row.Y + 3, Width: row.Width - 44, Height: 17}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightMedium, Color: palette.ink})
+		canvas.Label(ellipsize(canvas, filepath.Dir(path), row.Width-44, palette.textSize(10.5)), ui.Rect{X: row.X + 34, Y: row.Y + 20, Width: row.Width - 44, Height: 15}, gfx.TextStyle{Size: palette.textSize(10.5), Color: palette.muted})
 		label := "打开最近工作区 " + path
 		if state.recentShowFiles {
 			label = "打开最近文件 " + path
 		}
-		canvas.HitWithOptions(recentRows.At(index), row, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: path})
-		if canvas.Clicked(recentRows.At(index)) {
+		canvas.HitWithOptions(id, row, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: path})
+		if canvas.Clicked(id) {
+			target := path
 			if state.recentShowFiles {
-				state.openRecentFile(path)
+				state.openRecentFile(target)
 			} else {
-				state.openRecentWorkspace(path)
+				state.openRecentWorkspace(target)
 			}
 		}
 	}
 	canvas.Unclip()
 	if len(paths) == 0 {
-		canvas.Label("暂无最近项目", ui.Rect{X: list.X + 12, Y: list.Y + 18, Width: list.Width - 24, Height: 26}, gfx.TextStyle{Size: 12, Color: palette.muted})
+		canvas.LabelCenter(local("暂无最近记录", "No recent items"), list, gfx.TextStyle{Size: palette.textSize(12.5), Color: palette.muted})
 	}
-	button(canvas, recentClearID, "清空记录", ui.Rect{X: box.X + 20, Y: box.Y + height - 40, Width: 80, Height: 26}, false, palette, state.clearRecents)
+	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + height - 42, Width: width - 2, Height: 1}, palette.border)
+	paintStyledButton(canvas, recentClearID, local("清空记录", "Clear History"), "", gfx.Icon{}, ui.Rect{X: box.X + 20, Y: box.Y + height - 35, Width: 96, Height: 28}, btnDangerSubtle, false, len(state.recents.Workspaces) == 0 && len(state.recents.Files) == 0, palette, state.clearRecents)
 	canvas.SetInitialFocus(recentCloseID)
 	canvas.SetEscapeTarget(recentCloseID)
 	canvas.TrapFocus(recentScope)

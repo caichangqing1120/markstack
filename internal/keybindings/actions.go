@@ -34,6 +34,8 @@ const (
 	ViewSplit
 	ViewRead
 	ViewRendered
+	ViewSidebar
+	ViewOutline
 	WritingTypewriter
 	WritingFocus
 	FontIncrease
@@ -165,6 +167,8 @@ var definitions = [...]definition{
 	ViewSplit:             {"view.split", "分栏模式", "Split Mode", "view", scopeGlobal, [3]keymap.Chord{char(keymap.Primary|gfx.ModifierAlt, '2')}},
 	ViewRead:              {"view.read", "阅读模式", "Read Mode", "view", scopeGlobal, [3]keymap.Chord{char(keymap.Primary|gfx.ModifierAlt, '3')}},
 	ViewRendered:          {"view.rendered", "排版模式", "Rendered Mode", "view", scopeGlobal, [3]keymap.Chord{}},
+	ViewSidebar:           {"view.sidebar", "切换侧边栏", "Toggle Sidebar", "view", scopeGlobal, [3]keymap.Chord{char(keymap.Primary|gfx.ModifierShift, 'b')}},
+	ViewOutline:           {"view.outline", "切换大纲与反向链接", "Toggle Outline & Backlinks", "view", scopeGlobal, [3]keymap.Chord{char(keymap.Primary|gfx.ModifierShift, 'o')}},
 	WritingTypewriter:     {"writing.typewriter", "打字机模式", "Typewriter Mode", "writing", scopeGlobal, [3]keymap.Chord{char(keymap.Primary|gfx.ModifierAlt, 't')}},
 	WritingFocus:          {"writing.focus", "专注模式", "Focus Mode", "writing", scopeGlobal, [3]keymap.Chord{char(keymap.Primary|gfx.ModifierAlt, 'd')}},
 	FontIncrease:          {"font.increase", "增大字号", "Increase Font Size", "view", scopeGlobal, [3]keymap.Chord{char(keymap.Primary, '='), char(keymap.Primary|gfx.ModifierShift, '='), char(keymap.Primary, '+')}},

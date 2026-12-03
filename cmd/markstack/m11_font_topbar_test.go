@@ -73,14 +73,18 @@ func TestM11StatusShowsCursorAndDirtyStateAlongsideMessage(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	for _, label := range []string{current.Title, "Unsaved", "Document warning", "Ln 3", "L2:C3", "UTF-8"} {
+	for _, label := range []string{"Unsaved", "Document warning", "Ln 3", "L2:C3", "UTF-8"} {
 		if !hasText(driver, label) {
 			t.Errorf("status missing %q", label)
 		}
 	}
-	clickID(t, driver, statusModeID)
-	if state.mode != readMode {
-		t.Fatalf("status click did not advance to reading: %v", state.mode)
+	clickID(t, driver, statusStatsID)
+	if !state.statsOpen {
+		t.Fatal("status stats click did not open statistics popover")
+	}
+	clickID(t, driver, statusStatsBackdropID)
+	if state.statsOpen {
+		t.Fatal("backdrop click did not close statistics popover")
 	}
 }
 
@@ -241,13 +245,15 @@ func TestM11ToolbarAndWheelZoomUseActiveMode(t *testing.T) {
 	state.session.Current().Replace("Body text")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
+	clickID(t, driver, appearancePopoverID)
 	clickID(t, driver, topFontIncreaseID)
-	if state.readingSize() != 18 || state.rich.wrapSize != 18 || driver.Snapshot().Focused != richInputID || !hasText(driver, "Aa 18") {
-		t.Fatal("top bar did not resize the active editor while preserving focus")
+	if state.readingSize() != 18 || state.rich.wrapSize != 18 || !hasText(driver, "18 px") {
+		t.Fatal("appearance popover did not resize the active editor")
 	}
 	clickID(t, driver, topFontDecreaseID)
 	clickID(t, driver, topFontDecreaseID)
 	clickID(t, driver, topFontResetID)
+	clickID(t, driver, appearanceBackdropID)
 	if state.readingSize() != 16 {
 		t.Fatal("the reset button did not reset reading size")
 	}
@@ -284,9 +290,13 @@ func TestM11ToolbarAndWheelZoomUseActiveMode(t *testing.T) {
 		t.Fatalf("zoom not persisted: %+v, %v", got, err)
 	}
 	clickID(t, driver, splitModeID)
+	clickID(t, driver, appearancePopoverID)
 	clickID(t, driver, topFontIncreaseID)
+	clickID(t, driver, appearanceBackdropID)
 	clickID(t, driver, readModeID)
+	clickID(t, driver, appearancePopoverID)
 	clickID(t, driver, topFontIncreaseID)
+	clickID(t, driver, appearanceBackdropID)
 	if state.sourceSize() != 14 || state.readingSize() != 22 {
 		t.Fatalf("split/read zoom changed the wrong size: %+v", state.preferences)
 	}
@@ -298,7 +308,9 @@ func TestM11QuickActionsProtectMarkedText(t *testing.T) {
 	if err := driver.Compose("ni"); err != nil {
 		t.Fatal(err)
 	}
+	clickID(t, driver, appearancePopoverID)
 	clickID(t, driver, topFontIncreaseID)
+	clickID(t, driver, appearanceBackdropID)
 	preview := state.previewRect
 	if err := driver.Scroll(gfx.ScrollEvent{X: preview.X + 10, Y: preview.Y + 10, DeltaY: -120, Modifiers: primaryModifier()}); err != nil {
 		t.Fatal(err)
@@ -306,7 +318,8 @@ func TestM11QuickActionsProtectMarkedText(t *testing.T) {
 	if state.readingSize() != 16 {
 		t.Fatal("zoom changed text geometry during composition")
 	}
-	clickID(t, driver, formatSaveID)
+	clickID(t, driver, fileMenuID)
+	clickID(t, driver, saveID)
 	requireMarked(t, state, driver, "rich", richInputID, uncommittedCompositionSource)
 	clickID(t, driver, topExportMenuID)
 	clickID(t, driver, topExportHTMLID)
@@ -371,7 +384,7 @@ func TestM11TopBarActionsSaveAndExportWithoutChangingSource(t *testing.T) {
 	if !current.Dirty() || !hasText(driver, "未保存") {
 		t.Fatal("dirty status missing before quick Save")
 	}
-	clickID(t, driver, formatSaveID)
+	clickID(t, driver, statusSaveID)
 	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, expected) || current.Dirty() || !hasText(driver, "已保存") || driver.Snapshot().Focused != richInputID {
 		t.Fatalf("quick Save: got=%q, want=%q, err=%v, focused=%v", got, expected, err, driver.Snapshot().Focused)
 	}
@@ -437,7 +450,7 @@ func TestM11TopBarFitsResponsiveWindow(t *testing.T) {
 			}
 			hits = append(hits, hit)
 		}
-		if !m3HasHit(driver, topAutoSaveID) || !m3HasHit(driver, topFontResetID) || !m3HasHit(driver, topExportMenuID) {
+		if !m3HasHit(driver, topAutoSaveID) || !m3HasHit(driver, appearancePopoverID) || !m3HasHit(driver, topExportMenuID) {
 			t.Fatalf("unexpected quick-control availability at %dpx", width)
 		}
 	}

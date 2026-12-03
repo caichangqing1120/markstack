@@ -50,18 +50,22 @@ func TestM12ToolbarLayoutAndVisibility(t *testing.T) {
 		if err := driver.Resize(size[0], size[1]); err != nil {
 			t.Fatal(err)
 		}
+		barTop := float32(topBarHeight)
+		if state.showTabBar() {
+			barTop = documentTop
+		}
 		var previous float32
 		for _, group := range formatGroups {
 			for _, tool := range group {
 				hit := m12Hit(t, driver, tool.id)
-				if hit.Bounds.Y < documentTop || hit.Bounds.Y+hit.Bounds.Height > documentTop+formatBarHeight || hit.Bounds.X < previous {
+				if hit.Bounds.Y < barTop || hit.Bounds.Y+hit.Bounds.Height > barTop+formatBarHeight || hit.Bounds.X < previous {
 					t.Fatalf("%dx%d: toolbar overlap or unexpected focus policy: %+v", size[0], size[1], hit)
 				}
 				previous = hit.Bounds.X + hit.Bounds.Width
 			}
 		}
 		zen := m12Hit(t, driver, formatZenID)
-		if zen.Bounds.X < previous || zen.Bounds.X+zen.Bounds.Width > float32(size[0]) || state.sourceRect.Y < documentTop+formatBarHeight {
+		if zen.Bounds.X < previous || zen.Bounds.X+zen.Bounds.Width > float32(size[0]) || state.sourceRect.Y < barTop+formatBarHeight {
 			t.Fatalf("%dx%d: zen or source overlaps toolbar: %+v %+v", size[0], size[1], zen.Bounds, state.sourceRect)
 		}
 	}
@@ -193,10 +197,12 @@ func TestM12RenderedBlockInsertFocusAndHistory(t *testing.T) {
 		{"fence", "```\r\n正文\r\n```", func(t *testing.T, driver *app.Driver) { m12Chord(t, driver, primaryModifier()|gfx.ModifierAlt, 'c') }, codeInputID},
 		{"math", "$$\r\n\r\n$$", func(t *testing.T, driver *app.Driver) { m12Chord(t, driver, primaryModifier()|gfx.ModifierAlt, 'b') }, codeInputID},
 		{"table 6x6", "| 列 1 | 列 2 | 列 3 | 列 4 | 列 5 | 列 6 |", func(t *testing.T, driver *app.Driver) {
+			clickID(t, driver, formatInsertMenuID)
 			clickID(t, driver, formatTableTriggerID)
 			clickID(t, driver, tableGridCells.At(35))
 		}, tableInputID},
 		{"mermaid", "```mermaid\r\nsequenceDiagram", func(t *testing.T, driver *app.Driver) {
+			clickID(t, driver, formatInsertMenuID)
 			clickID(t, driver, formatDiagramTriggerID)
 			clickID(t, driver, diagramItems.At(1))
 		}, codeInputID},
@@ -249,11 +255,13 @@ func TestM12CalloutFrontMatterTOCAndFootnote(t *testing.T) {
 			clickID(t, driver, sourceID)
 			current.Editor.MoveTo(1, false)
 		}
+		clickID(t, driver, formatInsertMenuID)
 		clickID(t, driver, formatCalloutTriggerID)
 		clickID(t, driver, calloutItems.At(0))
 		if !strings.Contains(current.Text(), "> [!NOTE]\n> ") || state.mode != wantMode {
 			t.Fatalf("callout: %q mode=%v", current.Text(), state.mode)
 		}
+		clickID(t, driver, formatInsertMenuID)
 		clickID(t, driver, formatTOCID)
 		if !strings.Contains(current.Text(), "[TOC]") || state.mode != wantMode {
 			t.Fatalf("TOC: %q mode=%v", current.Text(), state.mode)
@@ -319,7 +327,7 @@ func TestM12SourceShortcutsAndMenuRespectIME(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := app.TextStateOf(current.Editor)
-	for _, trigger := range []gfx.ID{formatBoldID, formatCodeBlockID, paragraphMenuID, formatMenuID} {
+	for _, trigger := range []gfx.ID{formatBoldID, formatInsertMenuID, paragraphMenuID, formatMenuID} {
 		clickID(t, driver, trigger)
 		requireNativeComposition(t, driver, sourceID, before, "source toolbar and menus")
 	}
@@ -344,7 +352,11 @@ func TestM12SourceShortcutsAndMenuRespectIME(t *testing.T) {
 	}
 	m12Select(t, driver, 0, 4)
 	m12Chord(t, driver, primaryModifier(), 'k')
-	if !state.linkOpen || driver.Snapshot().Focused != linkInputID || state.linkRect.Y < documentTop+formatBarHeight {
+	barTop := float32(topBarHeight)
+	if state.showTabBar() {
+		barTop = documentTop
+	}
+	if !state.linkOpen || driver.Snapshot().Focused != linkInputID || state.linkRect.Y < barTop+formatBarHeight {
 		t.Fatalf("source link did not open below the toolbar: %+v", state.linkRect)
 	}
 	if err := driver.Type("https://example.invalid"); err != nil {

@@ -8,52 +8,66 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/icons"
+	"markstack/internal/keybindings"
 	"markstack/internal/workspace"
 )
 
 func (state *model) paintWorkspaceSearch(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
 	search := &state.workspaceSearch
+	local := state.local
 	state.treeRect = ui.Rect{}
 	canvas.Fill(bounds, palette.sidebar)
 	canvas.Fill(ui.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
-	labeledButton(canvas, workspaceBackID, "←", "返回文件树", ui.Rect{X: 9, Y: 43, Width: 25, Height: 25}, false, palette, state.closeWorkspaceSearch)
-	canvas.Label("工作区搜索", ui.Rect{X: 42, Y: 43, Width: bounds.Width - 53, Height: 25}, gfx.TextStyle{Size: 13, Weight: gfx.WeightSemibold, Color: palette.ink})
-	inputRect := ui.Rect{X: 11, Y: 75, Width: bounds.Width - 22, Height: 28}
+	// Full-height sidebar topbar matching main window header
+	iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.keybindingHint(local("收起侧边栏", "Hide sidebar"), keybindings.ViewSidebar), ui.Rect{X: bounds.Width - 36, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, true, false, palette, func() { state.sidebar = false })
+
+	headerY := bounds.Y + topBarHeight + 6
+	iconButton(canvas, workspaceBackID, icons.ArrowLeft, "", local("返回文件树", "Back to files"), ui.Rect{X: 8, Y: headerY, Width: 26, Height: 26}, false, false, palette, state.closeWorkspaceSearch)
+	canvas.Label(local("工作区全文搜索", "Search Workspace"), ui.Rect{X: 38, Y: headerY, Width: bounds.Width - 48, Height: 26}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightSemibold, Color: palette.ink})
+
+	inputRect := ui.Rect{X: 10, Y: headerY + 32, Width: bounds.Width - 20, Height: 28}
 	search.rect = inputRect
 	inputTheme := theme
-	inputTheme.Metrics.FontSizeM = 12
+	inputTheme.Metrics.FontSizeM = palette.textSize(12)
 	value := search.queryEditor.String()
 	focused := canvas.Focused() == workspaceQueryID
 	components.PaintInput(canvas, inputTheme, inputRect, components.InputSnapshot{
-		ID: workspaceQueryID, Label: "搜索工作区内容", Value: value, Placeholder: "搜索文件内容", Focused: focused,
+		ID: workspaceQueryID, Label: local("搜索工作区内容", "Search workspace content"), Value: value, Placeholder: local("搜索文件内容…", "Search in files…"), Focused: focused,
 		PlatformEditing: focused && value != "", ShowCaret: focused && value == "",
 	})
-	y := float32(108)
-	labeledButton(canvas, workspaceCaseID, "Aa", "区分大小写", ui.Rect{X: 11, Y: y, Width: 31, Height: 25}, search.query.CaseSensitive, palette, func() {
+
+	y := headerY + 66
+	chip := func(id gfx.ID, caption, label string, x, w float32, active bool, toggle func()) {
+		paintStyledButton(canvas, id, caption, label, gfx.Icon{}, ui.Rect{X: x, Y: y, Width: w, Height: 24}, btnGhost, active, false, palette, toggle)
+	}
+	chip(workspaceCaseID, "Aa", local("区分大小写", "Match case"), 10, 30, search.query.CaseSensitive, func() {
 		search.query.CaseSensitive = !search.query.CaseSensitive
 		if value != "" {
 			state.runWorkspaceSearch()
 		}
 	})
-	labeledButton(canvas, workspaceRegexID, ".*", "正则表达式", ui.Rect{X: 45, Y: y, Width: 31, Height: 25}, search.query.Regex, palette, func() {
+	chip(workspaceRegexID, ".*", local("正则表达式", "Regular expression"), 42, 30, search.query.Regex, func() {
 		search.query.Regex = !search.query.Regex
 		if value != "" {
 			state.runWorkspaceSearch()
 		}
 	})
-	labeledButton(canvas, workspaceOnlyID, "M", "仅 Markdown", ui.Rect{X: 79, Y: y, Width: 31, Height: 25}, search.query.MarkdownOnly, palette, func() {
+	chip(workspaceOnlyID, "MD", local("仅 Markdown", "Markdown only"), 74, 34, search.query.MarkdownOnly, func() {
 		search.query.MarkdownOnly = !search.query.MarkdownOnly
 		if value != "" {
 			state.runWorkspaceSearch()
 		}
 	})
-	labeledButton(canvas, workspaceRunID, "⌕", "运行工作区搜索", ui.Rect{X: bounds.Width - 68, Y: y, Width: 28, Height: 25}, false, palette, state.runWorkspaceSearch)
-	labeledButton(canvas, workspaceStopID, "×", "取消搜索", ui.Rect{X: bounds.Width - 36, Y: y, Width: 26, Height: 25}, false, palette, func() {
+	iconButton(canvas, workspaceRunID, icons.Search, "", local("运行工作区搜索", "Run search"), ui.Rect{X: bounds.Width - 64, Y: y, Width: 26, Height: 24}, false, false, palette, state.runWorkspaceSearch)
+	iconButton(canvas, workspaceStopID, icons.X, "", local("取消搜索", "Cancel search"), ui.Rect{X: bounds.Width - 36, Y: y, Width: 26, Height: 24}, false, false, palette, func() {
 		state.cancelWorkspaceSearch()
-		search.error = "搜索已取消"
+		search.error = local("搜索已取消", "Search canceled")
 	})
-	canvas.Fill(ui.Rect{X: 7, Y: 139, Width: bounds.Width - 14, Height: 1}, palette.border)
-	search.resultsRect = ui.Rect{X: 7, Y: 144, Width: bounds.Width - 14, Height: max(0, bounds.Y+bounds.Height-170)}
+
+	divY := y + 30
+	canvas.Fill(ui.Rect{X: 10, Y: divY, Width: bounds.Width - 20, Height: 1}, palette.border)
+	search.resultsRect = ui.Rect{X: 6, Y: divY + 6, Width: bounds.Width - 12, Height: max(0, bounds.Y+bounds.Height-divY-34)}
 	search.resultsHeight = 0
 	previous := ""
 	for _, hit := range search.results {
@@ -61,7 +75,7 @@ func (state *model) paintWorkspaceSearch(canvas *gfx.Canvas, theme ui.Theme, pal
 			search.resultsHeight += 24
 			previous = hit.Path
 		}
-		search.resultsHeight += 43
+		search.resultsHeight += 42
 	}
 	search.scroll = min(search.scroll, max(0, search.resultsHeight-search.resultsRect.Height))
 	canvas.Clip(search.resultsRect)
@@ -70,16 +84,17 @@ func (state *model) paintWorkspaceSearch(canvas *gfx.Canvas, theme ui.Theme, pal
 	for index, hit := range search.results {
 		if hit.Path != previous {
 			if rowY+24 >= search.resultsRect.Y && rowY < search.resultsRect.Y+search.resultsRect.Height {
-				canvas.Label(ellipsize(canvas, hit.Relative, search.resultsRect.Width-16, 11), ui.Rect{X: 14, Y: rowY, Width: search.resultsRect.Width - 15, Height: 24}, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: palette.muted})
+				canvas.Label(ellipsize(canvas, hit.Relative, search.resultsRect.Width-16, palette.textSize(11)), ui.Rect{X: 12, Y: rowY, Width: search.resultsRect.Width - 14, Height: 24}, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightSemibold, Color: palette.inkSecondary})
 			}
 			rowY += 24
 			previous = hit.Path
 		}
-		if rowY+43 >= search.resultsRect.Y && rowY < search.resultsRect.Y+search.resultsRect.Height {
+		if rowY+42 >= search.resultsRect.Y && rowY < search.resultsRect.Y+search.resultsRect.Height {
+			rowRect := ui.Rect{X: 8, Y: rowY, Width: bounds.Width - 16, Height: 38}
 			if canvas.Hovered() == workspaceResultRows.At(index) {
-				canvas.Fill(ui.Rect{X: 9, Y: rowY, Width: bounds.Width - 18, Height: 41}, palette.selected)
+				canvas.Rounded(rowRect, radiusSM, palette.hover)
 			}
-			caption := "文件名匹配"
+			caption := local("文件名匹配", "Filename match")
 			if !hit.FileName {
 				caption = strconv.Itoa(hit.Line) + ":" + strconv.Itoa(hit.Column) + "  " + strings.TrimSpace(hit.Preview)
 			}
@@ -87,30 +102,30 @@ func (state *model) paintWorkspaceSearch(canvas *gfx.Canvas, theme ui.Theme, pal
 			if workspace.KindOf(hit.Path) == workspace.UnsupportedKind {
 				color = palette.muted
 			}
-			canvas.Label(ellipsize(canvas, caption, bounds.Width-36, 11), ui.Rect{X: 18, Y: rowY + 3, Width: bounds.Width - 36, Height: 33}, gfx.TextStyle{Size: 11, Color: color})
-			canvas.HitWithOptions(workspaceResultRows.At(index), ui.Rect{X: 9, Y: rowY, Width: bounds.Width - 18, Height: 41}, caption, gfx.HitOptions{
-				Role: gfx.RoleButton, Disabled: workspace.KindOf(hit.Path) == workspace.UnsupportedKind, Hint: "打开第 " + strconv.Itoa(hit.Line) + " 行",
+			canvas.Label(ellipsize(canvas, caption, rowRect.Width-16, palette.textSize(11.5)), ui.Rect{X: rowRect.X + 8, Y: rowRect.Y + 4, Width: rowRect.Width - 16, Height: 30}, gfx.TextStyle{Size: palette.textSize(11.5), Color: color})
+			canvas.HitWithOptions(workspaceResultRows.At(index), rowRect, caption, gfx.HitOptions{
+				Role: gfx.RoleButton, Disabled: workspace.KindOf(hit.Path) == workspace.UnsupportedKind, Hint: local("打开第 ", "Open line ") + strconv.Itoa(hit.Line),
 			})
 			if canvas.Clicked(workspaceResultRows.At(index)) {
 				state.openWorkspaceResult(hit)
 			}
 		}
-		rowY += 43
+		rowY += 42
 	}
 	canvas.Unclip()
-	status := "输入关键词开始搜索"
+	status := local("输入关键词开始搜索", "Type to search workspace")
 	switch {
 	case search.searching:
-		status = "搜索中… " + strconv.Itoa(len(search.results))
+		status = local("搜索中… ", "Searching… ") + strconv.Itoa(len(search.results))
 	case search.error != "":
 		status = search.error
 	case len(search.results) > 0:
-		status = strconv.Itoa(len(search.results)) + " 个结果"
+		status = strconv.Itoa(len(search.results)) + local(" 个结果", " matches")
 		if search.truncated {
-			status = "前 " + status
+			status = local("前 ", "First ") + status
 		}
 	case strings.TrimSpace(value) != "":
-		status = "无命中"
+		status = local("无匹配结果", "No matches")
 	}
-	canvas.Label(ellipsize(canvas, status, bounds.Width-26, 11), ui.Rect{X: 14, Y: bounds.Y + bounds.Height - 25, Width: bounds.Width - 26, Height: 22}, gfx.TextStyle{Size: 11, Color: palette.muted})
+	canvas.Label(ellipsize(canvas, status, bounds.Width-24, palette.textSize(11)), ui.Rect{X: 12, Y: bounds.Y + bounds.Height - 24, Width: bounds.Width - 24, Height: 20}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
 }

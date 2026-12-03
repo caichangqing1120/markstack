@@ -15,7 +15,9 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editing"
 	"markstack/internal/imagehost"
+	mdcommand "markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -26,6 +28,7 @@ var (
 )
 
 type pendingImagePaste struct {
+	rendered   bool
 	document   *session.Document
 	editor     *text.Editor
 	path       string
@@ -124,7 +127,7 @@ func (state *model) pickMarkdownImage(document *session.Document) (string, error
 	return workspace.WritePNGAsset(document.Path, document.SavedLocation(), data)
 }
 
-func (state *model) pasteMarkdownClipboardImage(document *session.Document, start, end int) error {
+func (state *model) pasteMarkdownClipboardImage(document *session.Document, start, end int, rendered ...bool) error {
 	if state.imageHost.paste != nil {
 		return errors.New(state.local("请先处理上一次粘贴的图片", "Resolve the previous image paste first"))
 	}
@@ -139,10 +142,10 @@ func (state *model) pasteMarkdownClipboardImage(document *session.Document, star
 		return err
 	}
 	if cfg := state.imageHost.cfg; cfg.Mode == imagehost.ModeHTTP || cfg.Mode == imagehost.ModeS3 {
-		state.startImagePaste(cfg, document, start, end, image)
+		state.startImagePaste(cfg, document, start, end, image, rendered...)
 		return nil
 	}
-	return pasteLocalMarkdownImage(document, start, end, image)
+	return pasteLocalMarkdownImage(document, start, end, image, rendered...)
 }
 
 func (state *model) verifyMarkdownImagePaste(document *session.Document, start, end int) error {
@@ -162,9 +165,13 @@ func (state *model) verifyMarkdownImagePaste(document *session.Document, start, 
 	return document.VerifyDisk()
 }
 
-func pasteLocalMarkdownImage(document *session.Document, start, end int, image []byte) error {
+func pasteLocalMarkdownImage(document *session.Document, start, end int, image []byte, rendered ...bool) error {
 	source := document.Text()
 	markup := "![图片](" + workspace.PNGAssetPath(image) + ")"
+	candidate := markdownImageCommand(document, start, end, markup, len(rendered) > 0 && rendered[0])
+	if candidate.Err != nil {
+		return candidate.Err
+	}
 	if !document.FitsSavedSize(len(source) - (end - start) + len(markup)) {
 		return errors.New("插入图片后文档超过 16 MiB")
 	}
@@ -174,16 +181,15 @@ func pasteLocalMarkdownImage(document *session.Document, start, end int, image [
 	if err := document.VerifyDisk(); err != nil {
 		return err
 	}
-	document.Editor.BreakUndoGroup()
-	defer document.Editor.BreakUndoGroup()
-	return document.EditRange(start, end, markup)
+	return applyMarkdownImageCommand(document, start, end, candidate)
 }
 
-func (state *model) startImagePaste(cfg imagehost.Config, document *session.Document, start, end int, image []byte) {
+func (state *model) startImagePaste(cfg imagehost.Config, document *session.Document, start, end int, image []byte, rendered ...bool) {
 	bitmap := bytes.Clone(image)
 	pending := &pendingImagePaste{
 		document: document, editor: document.Editor, path: document.Path,
-		source: document.Text(), start: start, end: end, image: bitmap,
+		rendered: len(rendered) > 0 && rendered[0],
+		source:   document.Text(), start: start, end: end, image: bitmap,
 		feedback: state.local("正在上传剪贴板图片…", "Uploading clipboard image…"),
 	}
 	state.imageHost.paste = pending
@@ -243,7 +249,7 @@ func (state *model) applyImagePaste() {
 		return
 	}
 	if pending.remoteURL == "" {
-		if err := pasteLocalMarkdownImage(document, start, end, pending.image); err != nil {
+		if err := pasteLocalMarkdownImage(document, start, end, pending.image, pending.rendered && pending.originalPosition(document)); err != nil {
 			pending.feedback = state.local("无法保存本地图片：", "Couldn't save local image: ") + err.Error()
 			return
 		}
@@ -253,9 +259,8 @@ func (state *model) applyImagePaste() {
 			pending.feedback = state.local("插入图片后文档超过 16 MiB", "Inserting the image would exceed the 16 MiB document limit")
 			return
 		}
-		document.Editor.BreakUndoGroup()
-		err := document.EditRange(start, end, markup)
-		document.Editor.BreakUndoGroup()
+		candidate := markdownImageCommand(document, start, end, markup, pending.rendered && pending.originalPosition(document))
+		err := applyMarkdownImageCommand(document, start, end, candidate)
 		if err != nil {
 			pending.feedback = state.local("无法在此处插入图片", "Couldn't insert the image here")
 			return
@@ -339,4 +344,29 @@ func writeClipboardPNGAsset(document *session.Document, image []byte) error {
 		return errors.New("同名图片文件已存在，内容不同")
 	}
 	return err
+}
+
+// Rendered image insertion uses the same paired-marker repairs as text paste.
+// Source/split insertion retains its literal source-range contract.
+func markdownImageCommand(d *session.Document, start, end int, markup string, rendered bool) mdcommand.Result {
+	before := editing.TextSelection(start, end)
+	if rendered {
+		return mdcommand.InsertMarkdown([]byte(d.Text()), before, markup, d.Newline())
+	}
+	return mdcommand.Result{Patches: []mdcommand.Patch{{Start: start, End: end, Text: markup}}, Sel: editing.TextSelection(start+len(markup), start+len(markup))}
+}
+func applyMarkdownImageCommand(d *session.Document, start, end int, r mdcommand.Result) error {
+	if r.Err != nil {
+		return r.Err
+	}
+	source := d.Text()
+	next := mdcommand.Apply([]byte(source), r.Patches)
+	if !d.FitsSavedSize(len(next)) {
+		return errors.New("插入图片后文档超过 16 MiB")
+	}
+	patches := make([]session.Patch, len(r.Patches))
+	for i, p := range r.Patches {
+		patches[i] = session.Patch{Start: p.Start, End: p.End, Text: p.Text}
+	}
+	return d.ApplyPatches(patches, sourceRuneRange(source, editing.TextSelection(start, end)), sourceRuneRange(string(next), r.Sel))
 }

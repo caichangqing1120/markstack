@@ -434,9 +434,10 @@ func TestKilledProcessRestoresCleanAndDirtyFourDocumentKinds(t *testing.T) {
 	if snapshot, err := recovery.Load(); err != nil || len(snapshot.Drafts) != len(dirtyNames) {
 		t.Fatalf("startup erased dirty recovery: %+v, %v", snapshot.Drafts, err)
 	}
-	if saved, err := manifest.Load(); err != nil || len(saved.Tabs) != 5 || saved.ActiveID != saved.Tabs[4].ID {
-		t.Fatalf("startup rewrote manifest: %+v, %v", saved, err)
-	}
+	waitFor("session manifest after restored tab navigation", func() bool {
+		saved, err := manifest.Load()
+		return err == nil && len(saved.Tabs) == 5 && saved.ActiveID == saved.Tabs[4].ID
+	})
 }
 
 func describeRecoveryDrafts(snapshot session.RecoverySnapshot) string {

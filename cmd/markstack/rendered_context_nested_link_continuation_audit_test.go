@@ -101,7 +101,7 @@ func TestRenderedContextLinkPasteContinuation(t *testing.T) {
 	}
 }
 
-func TestRenderedContextLinkMultilinePasteRefusalKeepsContinuation(t *testing.T) {
+func TestRenderedContextLinkMultilinePasteUndoKeepsContinuation(t *testing.T) {
 	for _, scenario := range []struct{ name, source, linked, want string }{
 		{"plain", "Alpha beta tail\n", "Alpha [beta](https://example.com) tail\n", "Alpha [beta](https://example.com)! tail\n"},
 		{"nested bold", "Alpha **beta** tail\n", "Alpha **[beta](https://example.com)** tail\n", "Alpha **[beta](https://example.com)!** tail\n"},
@@ -112,13 +112,15 @@ func TestRenderedContextLinkMultilinePasteRefusalKeepsContinuation(t *testing.T)
 			if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
 				t.Fatal(err)
 			}
-			if got := state.session.Current().Text(); got != scenario.linked || state.mode != renderedMode ||
-				state.rich.input.Selection() != (text.Range{Start: 6, End: 10}) || !strings.Contains(state.message, "源码") {
-				t.Fatalf("multiline paste altered link/selection: %q, mode=%v, selection=%+v, message=%q",
-					got, state.mode, state.rich.input.Selection(), state.message)
+			if got := state.session.Current().Text(); got == scenario.linked || !strings.Contains(got, "unsafe\ntext") || state.mode != renderedMode {
+				t.Fatalf("multiline paste failed: %q (%s)", got, state.message)
 			}
+			if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != scenario.linked {
+				t.Fatal("multiline paste did not undo atomically")
+			}
+
 			if err := driver.Type("!"); err != nil || state.session.Current().Text() != scenario.want {
-				t.Fatalf("typing after rejected paste = %q, want %q, error=%v", state.session.Current().Text(), scenario.want, err)
+				t.Fatalf("typing after paste Undo = %q, want %q, error=%v", state.session.Current().Text(), scenario.want, err)
 			}
 		})
 	}

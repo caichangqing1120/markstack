@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 
+	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
@@ -86,11 +87,18 @@ func (state *model) applyM2Patch(start, end int, replacement string, index, care
 	if !validM2Target(&parsed, blocks, after, current.ID, index, caret, target) {
 		return false
 	}
-	history, position := state.renderedHistorySnapshot(current)
+	targetBefore := state.captureViewTarget(current)
+	targetBefore.Index = beforeIndex
+	targetBefore.InputSelection = text.Range{Start: beforeCaret, End: beforeCaret}
+	if v := beforeVirtual; v != nil {
+		targetBefore.Virtual = &session.VirtualSelection{Kind: string(v.kind), Start: v.start, End: v.end, Depth: v.depth, SuffixBytes: len(v.suffix), Insert: v.insert, Literal: v.literal}
+	}
 	selection := current.Editor.Selection()
 	if current.Editor.Caret() == selection.Start {
 		selection.Start, selection.End = selection.End, selection.Start
 	}
+	targetBefore.Selection = editing.TextSelection(current.Editor.ByteOffset(selection.Start), current.Editor.ByteOffset(selection.End))
+	current.RememberViewTarget(targetBefore, true)
 	afterCaret := utf8.RuneCountInString(after[:start+len(replacement)])
 	if err := current.EditRange(start, end, replacement, session.RangeEditSelection{Before: selection, After: text.Range{Start: afterCaret, End: afterCaret}}); err != nil {
 		state.message = err.Error()
@@ -103,7 +111,7 @@ func (state *model) applyM2Patch(start, end int, replacement string, index, care
 		state.parseEditableMarkdown(before)
 		return false
 	}
-	state.rememberRenderedStructure(history, position, before, beforeIndex, beforeCaret, beforeVirtual)
+	state.rememberCurrentView(false)
 	state.historyReveal = true
 	state.invalidator.Invalidate()
 	return true
@@ -265,7 +273,7 @@ func (state *model) enterM2Marker() gfx.EventResult {
 }
 
 func (state *model) m2TextResult() app.TextState {
-	result := renderedHistoryInputState(state.rich.input)
+	result := renderedInputState(state.rich.input)
 	result.Redraw = true
 	return result
 }

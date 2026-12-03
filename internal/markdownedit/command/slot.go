@@ -31,6 +31,9 @@ func SplitSlot(src []byte, sel Selection, slot Slot, newline string) Result {
 	if slot.End-slot.Start != len(slot.Suffix) || sel.Anchor != slot.Start || sel.Head != slot.Start {
 		return Split(src, sel, newline)
 	}
+	if slot.Kind == markdownedit.Quote {
+		return Split(src, sel, newline)
+	}
 	if slot.Kind == markdownedit.Paragraph {
 		next := replacement(src, slot.Start, slot.Start, newline)
 		slot.Start += len(newline)

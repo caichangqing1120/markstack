@@ -292,8 +292,8 @@ func TestRenderedRefillNativeGroupRejectsStaleIdentity(t *testing.T) {
 			if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 				t.Fatal(err)
 			}
-			if got := state.session.Current().Text(); got != "Ne\r\n" {
-				t.Fatalf("stale %s identity reused the sampled native group: got %q, want the single source step", stale, got)
+			if got := state.session.Current().Text(); got != "\r\n" {
+				t.Fatalf("stale %s identity reused the sampled native group: got %q, want the whole native source group", stale, got)
 			}
 		})
 	}

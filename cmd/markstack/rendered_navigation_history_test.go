@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 )
@@ -274,59 +273,10 @@ func TestRenderedNavigationRejectsStaleHistoryCarrier(test *testing.T) {
 				current := state.session.Current()
 				before, sourceSelection := current.Text(), current.Editor.Selection()
 				state.activateRendered(2)
-				if len(state.rich.structureUndo) != 0 || len(state.rich.crossUndo) != 0 || state.rich.sourceHistoryOffset != 0 || current.Text() != before || current.Editor.Selection() != sourceSelection {
+				if current.Text() != before || current.Editor.Selection() != sourceSelection {
 					context.Fatal("navigation reused a stale document/source history carrier")
 				}
 			})
 		}
-	}
-}
-
-func TestRenderedNavigationFailedHistoryKeepsCurrentNativeState(test *testing.T) {
-	for _, virtual := range []bool{false, true} {
-		test.Run(fmt.Sprintf("virtual-%v", virtual), func(context *testing.T) {
-			source := "abcd\n\n## Target\n"
-			if !virtual {
-				source = "a**bc**d\n\n## Target\n"
-			}
-			state, driver, _, _ := renderedSourceCollisionFixture(context, source, false, 1200)
-			clickID(context, driver, renderedRows.At(0))
-			targetIndex := 1
-			if virtual {
-				state.rich.input.MoveTo(4, false)
-				if err := driver.Key(gfx.KeyEnter, 0); err != nil {
-					context.Fatal(err)
-				}
-				if err := driver.Type("Q"); err != nil {
-					context.Fatal(err)
-				}
-				targetIndex = 2
-			} else {
-				state.rich.input.SetSelection(text.Range{Start: 0, End: 3})
-				if err := driver.Type("X"); err != nil {
-					context.Fatal(err)
-				}
-				if err := driver.Pump(); err != nil {
-					context.Fatal(err)
-				}
-			}
-			clickID(context, driver, renderedRows.At(targetIndex))
-			if !state.rich.active || state.rich.input.String() != "Target" || len(state.rich.crossUndo) == 0 {
-				context.Fatal("failed-history fixture did not reach the target with owned cross history")
-			}
-			state.rich.crossUndo[len(state.rich.crossUndo)-1].beforeSourceHash[0] ^= 0xff
-			current, input := state.session.Current(), state.rich.input
-			beforeSource, sourceSelection := current.Text(), current.Editor.Selection()
-			beforeNative := app.TextStateOf(input)
-			beforePosition := state.rich.sourceHistoryOffset
-			canUndo, canRedo := current.Editor.CanUndo(), current.Editor.CanRedo()
-			result, handled := state.stepCrossHistory(true, false)
-			if !handled || current.Text() != beforeSource || current.Editor.Selection() != sourceSelection || current.Editor.CanUndo() != canUndo || current.Editor.CanRedo() != canRedo || state.rich.input != input || state.rich.index != targetIndex || state.rich.sourceHistoryOffset != beforePosition {
-				context.Fatal("failed navigation history changed authoritative history or the current view")
-			}
-			if result.Value != beforeNative.Value || result.Selection != beforeNative.Selection || result.SelectionReversed != beforeNative.SelectionReversed {
-				context.Fatal("failed navigation history reported another block to the native input method")
-			}
-		})
 	}
 }

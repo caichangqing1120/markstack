@@ -60,7 +60,9 @@ func TestM2TriggerAtStartOfExistingParagraph(test *testing.T) {
 	expectRenderedCollisionSave(test, state, driver, path, []byte("\xef\xbb\xbf# 正文\r\n\r\n尾段\r\n"))
 	m1Shortcut(test, driver, primaryModifier(), 'z')
 	if state.rich.input.String() != "# 正文" || state.rich.input.Caret() != 2 {
-		test.Fatal("literal undo did not restore line-start caret")
+		target, ok := state.session.Current().ViewTarget(true)
+		test.Logf("journal target=%+v virtual=%+v ok=%v native=%+v", target, target.Virtual, ok, state.session.Current().Editor.Selection())
+		test.Fatalf("literal undo input=%q caret=%d active=%v virtual=%v literal=%v source=%q location=%+v", state.rich.input.String(), state.rich.input.Caret(), state.rich.active, state.rich.virtual, state.rich.virtualLiteral, state.session.Current().Text(), state.sourceLocation)
 	}
 }
 
@@ -78,7 +80,9 @@ func TestM2InlineDriver(test *testing.T) {
 			}
 			m1Shortcut(test, driver, primaryModifier(), 'z')
 			if state.rich.input.String() != strings.TrimSuffix(entry.typed, entry.typed[len(entry.typed)-1:]) {
-				test.Fatal("inline undo skipped typing history")
+				target, ok := state.session.Current().ViewTarget(true)
+				test.Logf("journal target=%+v virtual=%+v ok=%v native=%+v", target, target.Virtual, ok, state.session.Current().Editor.Selection())
+				test.Fatalf("inline undo input=%q caret=%d source=%q", state.rich.input.String(), state.rich.input.Caret(), state.session.Current().Text())
 			}
 			m1Shortcut(test, driver, primaryModifier(), 'y')
 			if state.rich.input.String() != entry.visible {

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 )
@@ -152,44 +151,5 @@ func TestRenderedNavigationDuplicateFormatTargets(test *testing.T) {
 				})
 			}
 		}
-	}
-}
-
-func TestRenderedNavigationOtherHistoryRejectsUnsafeSource(test *testing.T) {
-	for _, unsafe := range []string{"readonly", "block-count", "multiple-blocks", "document", "source", "selection"} {
-		test.Run(unsafe, func(context *testing.T) {
-			body := "abcd\n\nother\n\nlast\n"
-			if unsafe == "readonly" {
-				body = "abcd\n\n` other `\n\nlast\n"
-			}
-			state, driver, _, _ := renderedSourceCollisionFixture(context, body, false, 1200)
-			clickID(context, driver, renderedRows.At(0))
-			current := state.session.Current()
-			beforeSource := current.Text()
-			start := strings.Index(beforeSource, "other")
-			end, inserted := start+len("other"), "OTHER"
-			if unsafe == "block-count" {
-				inserted += "\r\n\r\nextra"
-			} else if unsafe == "multiple-blocks" {
-				start, inserted = 0, "ABCD\r\n\r\nOTHER"
-			}
-			if err := current.EditRange(start, end, inserted); err != nil {
-				context.Fatal(err)
-			}
-			switch unsafe {
-			case "document":
-				state.rich.documentID++
-			case "source":
-				state.rich.source += "stale"
-			case "selection":
-				current.Editor.SetSelection(text.Range{Start: 0, End: 1})
-			}
-			input, source := state.rich.input, current.Text()
-			selection := current.Editor.Selection()
-			canUndo, canRedo := current.Editor.CanUndo(), current.Editor.CanRedo()
-			if state.restoreOtherRenderedHistory(current, beforeSource, app.TextRedo) || state.rich.input != input || current.Text() != source || current.Editor.Selection() != selection || current.Editor.CanUndo() != canUndo || current.Editor.CanRedo() != canRedo {
-				context.Fatal("unsafe Source interval changed history or activated a rendered target")
-			}
-		})
 	}
 }

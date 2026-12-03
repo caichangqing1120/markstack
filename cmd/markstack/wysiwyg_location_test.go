@@ -160,7 +160,7 @@ func TestSourceHistoryFallbackFocusesMappedTarget(t *testing.T) {
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	state.session.Current().Editor.SetSelection(text.Range{Start: 11, End: 15})
-	state.specialHistorySourceFallback()
+	state.restoreNativeViewSelection(state.session.Current())
 	if state.focusRequest != richInputID || !state.rich.active {
 		t.Fatalf("history target focus=%v active=%v", state.focusRequest, state.rich.active)
 	}

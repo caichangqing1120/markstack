@@ -125,15 +125,6 @@ func TestMCRevealNativeTypingAtHeadingEnd(t *testing.T) {
 	}
 }
 
-func hasLegacyStructureRedo(edits []renderedStructureEdit) bool {
-	for _, e := range edits {
-		if e.sourceBefore == nil {
-			return true
-		}
-	}
-	return false
-}
-
 func TestMCSourceMarkerLocationRevealsInnermostAndFreezesIME(t *testing.T) {
 	state, driver := testDriver(t)
 	const src = "one **two *three* four** end\n"

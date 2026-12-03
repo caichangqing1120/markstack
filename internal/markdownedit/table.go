@@ -77,7 +77,7 @@ func tableLines(source []byte, block Block) ([]tableLine, string, int, bool) {
 			}
 			newline = ending
 		}
-		if strings.ContainsAny(raw, "\\\r") {
+		if strings.ContainsAny(raw, "\r") {
 			return nil, "", 0, false
 		}
 		body := strings.Trim(raw, " \t")
@@ -92,7 +92,7 @@ func tableLines(source []byte, block Block) ([]tableLine, string, int, bool) {
 		if right > left && raw[right-1] == '|' {
 			right--
 		}
-		cells := strings.Split(raw[left:right], "|")
+		cells := splitTableCells(raw[left:right])
 		if len(cells) != columns {
 			return nil, "", 0, false
 		}
@@ -234,4 +234,22 @@ func (line tableLine) write(out *strings.Builder) {
 	out.WriteString(line.prefix)
 	out.WriteString(strings.Join(line.cells, "|"))
 	out.WriteString(line.suffix)
+}
+
+// Split only genuine column separators; an escaped pipe belongs to its cell.
+func splitTableCells(raw string) []string {
+	var cells []string
+	start, slashes := 0, 0
+	for i := 0; i < len(raw); i++ {
+		if raw[i] == '|' && slashes%2 == 0 {
+			cells = append(cells, raw[start:i])
+			start = i + 1
+		}
+		if raw[i] == '\\' {
+			slashes++
+		} else {
+			slashes = 0
+		}
+	}
+	return append(cells, raw[start:])
 }

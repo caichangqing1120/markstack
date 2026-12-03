@@ -67,7 +67,7 @@ func TestRenderedStructuralTextAllowsInteriorSpaceAfterPrefixExpansion(test *tes
 			if err := driver.Type("X"); err != nil {
 				test.Fatal(err)
 			}
-			state.rich.input.BreakUndoGroup()
+			state.breakRenderedUndoGroup()
 			state.rich.input.MoveTo(strings.Index(state.rich.input.String(), "X")+1, false)
 			if err := driver.Type(" "); err != nil {
 				test.Fatal(err)
@@ -76,7 +76,7 @@ func TestRenderedStructuralTextAllowsInteriorSpaceAfterPrefixExpansion(test *tes
 			if state.mode != renderedMode || !state.rich.active || state.message != "" || current.Text() != want {
 				test.Fatalf("interior space did not remain editable: mode=%v source=%q message=%q", state.mode, current.Text(), state.message)
 			}
-			state.rich.input.BreakUndoGroup()
+			state.breakRenderedUndoGroup()
 			state.rich.input.MoveTo(state.rich.input.RuneCount(), false)
 			if err := driver.Type(" "); err != nil {
 				test.Fatal(err)
@@ -150,7 +150,7 @@ func TestRenderedTrailingSpacesSaveReopenAndContinueTyping(test *testing.T) {
 				check("Task")
 				for _, visible := range []string{"Task ", "Task  "} {
 					if visible == "Task  " {
-						state.rich.input.BreakUndoGroup()
+						state.breakRenderedUndoGroup()
 					}
 					if err := driver.Type(" "); err != nil {
 						test.Fatal(err)
@@ -165,7 +165,7 @@ func TestRenderedTrailingSpacesSaveReopenAndContinueTyping(test *testing.T) {
 					test.Fatal(err)
 				}
 				check("Task  ")
-				state.rich.input.BreakUndoGroup()
+				state.breakRenderedUndoGroup()
 				if err := driver.Type("n"); err != nil {
 					test.Fatal(err)
 				}
@@ -473,7 +473,7 @@ func TestRenderedReadOnlyBlockClickKeepsViewAndSource(test *testing.T) {
 		test.Fatalf("read-only click switched mode or source: mode=%v source=%q message=%q", state.mode, current.Text(), state.message)
 	}
 	clickID(test, driver, formatBoldID)
-	if current.Text() != strings.ReplaceAll(source, "\n", "\r\n") || current.Editor.Selection() != beforeSelection || current.Editor.CanUndo() || !strings.Contains(state.message, "可见") {
+	if current.Text() != strings.ReplaceAll(source, "\n", "\r\n") || current.Editor.Selection() != beforeSelection || current.Editor.CanUndo() || state.sourceLocation == nil {
 		test.Fatalf("format tool used a hidden source caret after read-only click: source=%q message=%q", current.Text(), state.message)
 	}
 	expectRenderedCollisionSave(test, state, driver, filename, original)

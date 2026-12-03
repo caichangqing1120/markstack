@@ -239,12 +239,8 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 		if position > 0 && position < len(source) && source[position-1] == '\r' && source[position] == '\n' {
 			position--
 		}
-		history, offset := state.renderedHistorySnapshot(current)
 		virtual := &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: len(source), suffix: source[position:]}
-		if state.restoreRenderedStructureView(0, 0, virtual) {
-			state.rich.renderedHistory, state.rich.sourceHistoryOffset = history, offset
-			state.rich.trimHistory(current)
-		}
+		state.restoreRenderedStructureView(0, 0, virtual)
 	}
 	state.renderedContext.selectionHits = state.renderedContext.selectionHits[:0]
 	firstSelectionRectangle := len(canvas.Rectangles())

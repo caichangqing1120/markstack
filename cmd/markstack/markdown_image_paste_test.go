@@ -331,7 +331,7 @@ func TestMarkdownSourceImagePasteRejectsOversizedPNGAndCanReplaceUnicodeSelectio
 	}
 }
 
-func TestRenderedMarkdownImagePasteRefusesStyledSourceWithoutAsset(t *testing.T) {
+func TestRenderedMarkdownImagePasteSupportsStyledSource(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "note.md")
 	if err := os.WriteFile(path, []byte("**bold** text\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -349,10 +349,13 @@ func TestRenderedMarkdownImagePasteRefusesStyledSourceWithoutAsset(t *testing.T)
 	if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
 		t.Fatal(err)
 	}
-	if state.session.Current().Dirty() || state.message == "" {
-		t.Fatalf("styled paste dirty=%v message=%q", state.session.Current().Dirty(), state.message)
+	if !state.session.Current().Dirty() || !strings.Contains(state.session.Current().Text(), "![图片](") {
+		t.Fatal("styled image paste was refused")
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "assets")); !os.IsNotExist(err) {
-		t.Fatalf("styled paste created assets: %v", err)
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != "**bold** text\n" {
+		t.Fatal("styled image paste did not undo atomically")
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "assets")); err != nil {
+		t.Fatalf("styled paste did not save the image asset: %v", err)
 	}
 }

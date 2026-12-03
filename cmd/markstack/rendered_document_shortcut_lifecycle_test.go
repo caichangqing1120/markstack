@@ -190,22 +190,16 @@ func TestRenderedDocumentShortcutRejectsStaleInactiveAnnotations(test *testing.T
 			if !current.Editor.Undo() || current.Text() != string(original[3:]) {
 				context.Fatal("stale shortcut fixture did not return a different branch to the same bytes")
 			}
-			selection, caret := current.Editor.Selection(), current.Editor.Caret()
 			clickID(context, driver, tabRows.At(tab))
-			if state.rich.input != nil || len(state.rich.structureRedo)+len(state.rich.crossRedo) != 1 {
+			if state.rich.input != nil {
 				context.Fatal("stale shortcut fixture lost its inactive annotation")
 			}
 			if handled, err := driver.ShortcutChord(primaryModifier(), 'y'); err != nil || !handled {
 				context.Fatal("stale annotation command was not handled safely")
 			}
-			wanted := original
-			if kind == "structure" {
-				wanted = bytes.Replace(original, []byte("Target"), []byte("TargetP"), 1)
-				if state.mode != renderedMode || driver.Snapshot().Focused != renderedModeID && driver.Snapshot().Focused != richInputID || !current.Editor.CanUndo() || current.Editor.CanRedo() {
-					context.Fatal("stale structure annotation left rendered mode or lost the true Source Redo")
-				}
-			} else if state.mode != renderedMode || state.rich.input != nil || current.Editor.CanUndo() || !current.Editor.CanRedo() || current.Editor.Selection() != selection || current.Editor.Caret() != caret || state.message == "" {
-				context.Fatal("rejected stale cross annotation consumed history, moved Source selection or created an input")
+			wanted := bytes.Replace(original, []byte("Target"), []byte("TargetP"), 1)
+			if state.mode != renderedMode || !current.Editor.CanUndo() || current.Editor.CanRedo() {
+				context.Fatal("stale view metadata intercepted the actual native source redo")
 			}
 			expectRenderedCollisionSave(context, state, driver, filename, wanted)
 		})

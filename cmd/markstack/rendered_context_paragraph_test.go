@@ -55,7 +55,7 @@ func TestRenderedParagraphContextRightClicksDifferentBlock(t *testing.T) {
 	}
 }
 
-func TestRenderedParagraphContextRightClicksUnsafeDifferentBlock(t *testing.T) {
+func TestRenderedParagraphContextCommandsForDifferentBlock(t *testing.T) {
 	for _, source := range []string{
 		"First\n\nAlpha\ncontinued\n",
 		"First\n\n- Parent\n  - Child\n",
@@ -69,24 +69,12 @@ func TestRenderedParagraphContextRightClicksUnsafeDifferentBlock(t *testing.T) {
 			if err := driver.ClickButton(row.X+min(row.Width/4, 100), row.Y+min(row.Height/2, 12), gfx.PointerButtonSecondary); err != nil {
 				t.Fatal(err)
 			}
-			if strings.Contains(source, "continued") {
-				if !state.renderedContext.open || !strings.Contains(state.message, state.local("源码模式", "source mode")) || state.rich.index != 0 {
-					t.Fatalf("uneditable block should offer safe actions, preserve old focus, and explain source-mode fallback: menu=%v index=%d message=%q", state.renderedContext.open, state.rich.index, state.message)
-				}
-			} else {
-				if !state.renderedContext.open || state.rich.index != 1 {
-					t.Fatalf("right click gave no unsafe-list context: menu=%v index=%d message=%q", state.renderedContext.open, state.rich.index, state.message)
-				}
-				foundHint := false
-				for _, hit := range driver.Snapshot().Hits {
-					if hit.ID == renderedContextItems.At(renderedContextParagraph) && hit.Disabled &&
-						hit.Label == state.local("段落格式（需源码模式）", "Paragraph format (source mode)") &&
-						hit.Hint == state.local("请在源码模式修改", "Edit in source mode") {
-						foundHint = true
-					}
-				}
-				if !foundHint {
-					t.Fatal("unsafe-list paragraph option lacks source-mode guidance")
+			if !state.renderedContext.open || !state.renderedContextCanParagraph(state.renderedContext) {
+				t.Fatal("known block lacks command-backed paragraph action")
+			}
+			for _, hit := range driver.Snapshot().Hits {
+				if hit.ID == renderedContextItems.At(renderedContextParagraph) && (hit.Disabled || hit.Label != state.local("段落格式", "Paragraph format") || hit.Hint != "") {
+					t.Fatalf("paragraph action=%+v", hit)
 				}
 			}
 			if state.session.Current().Text() != source || state.mode != renderedMode {
@@ -294,7 +282,7 @@ func TestRenderedParagraphContextRejectsDismissedOrComposingAction(t *testing.T)
 	}
 }
 
-func TestRenderedParagraphContextExplainsUnsafeNestedList(t *testing.T) {
+func TestRenderedParagraphContextSupportsNestedList(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("- Parent\n  - Child\n")
 	clickID(t, driver, renderedModeID)
@@ -308,9 +296,7 @@ func TestRenderedParagraphContextExplainsUnsafeNestedList(t *testing.T) {
 	}
 	for _, row := range driver.Snapshot().Hits {
 		if row.ID == renderedContextItems.At(renderedContextParagraph) {
-			if !row.Disabled || row.Bounds.Height != 26 ||
-				row.Label != state.local("段落格式（需源码模式）", "Paragraph format (source mode)") ||
-				row.Hint != state.local("请在源码模式修改", "Edit in source mode") {
+			if row.Disabled || row.Bounds.Height != 26 || row.Label != state.local("段落格式", "Paragraph format") || row.Hint != "" {
 				t.Fatalf("unsafe paragraph option did not keep a compact row and source-mode hint: %+v", row)
 			}
 			return
@@ -319,7 +305,7 @@ func TestRenderedParagraphContextExplainsUnsafeNestedList(t *testing.T) {
 	t.Fatal("unsafe paragraph option is missing")
 }
 
-func TestRenderedParagraphContextRejectsUnsafeStructureAndStaleSelection(t *testing.T) {
+func TestRenderedParagraphContextCommandsAndStaleSelection(t *testing.T) {
 	for _, test := range []struct {
 		name, source string
 		row          int
@@ -342,31 +328,29 @@ func TestRenderedParagraphContextRejectsUnsafeStructureAndStaleSelection(t *test
 					t.Fatal(err)
 				}
 			}
-			if state.rich.active && state.rich.input != nil {
-				context := renderedContextMenu{target: richInputID, owner: state.rich.input}
-				if state.renderedContextCanParagraph(context) {
-					t.Fatal("unsafe structure passed paragraph safety check")
-				}
-			}
-			id := richInputID
-			if state.selection.active {
+			id := renderedRows.At(test.row)
+			if state.rich.active {
+				id = richInputID
+			} else if state.selection.active {
 				id = renderedSelectionID
 			}
-			for _, hit := range driver.Snapshot().Hits {
-				if hit.ID == id && hit.Bounds.Width > 0 && hit.Bounds.Height > 0 {
-					if id == renderedSelectionID {
-						openRenderedContextForTest(t, state, driver, id)
-					} else if err := driver.ClickButton(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+min(hit.Bounds.Height/2, 24), gfx.PointerButtonSecondary); err != nil {
-						t.Fatal(err)
-					}
-					break
-				}
+			openRenderedContextForTest(t, state, driver, id)
+			if !state.renderedContextCanParagraph(state.renderedContext) {
+				t.Fatal("supported structural target was refused")
 			}
-			for _, hit := range driver.Snapshot().Hits {
-				if hit.ID == renderedContextItems.At(renderedContextParagraph) && !hit.Disabled {
-					t.Fatal("unsafe structure offered enabled paragraph conversion")
-				}
+			result := state.performRenderedContextParagraph(state.renderedContext, 1)
+			state.closeRenderedContextMenu()
+			state.focusRequest = result.Focus
+			if err := driver.Pump(); err != nil {
+				t.Fatal(err)
 			}
+			if state.session.Current().Text() == test.source {
+				t.Fatal("heading command did not change the selected structure")
+			}
+			if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+				t.Fatal(err)
+			}
+
 			if state.session.Current().Text() != test.source || state.mode != renderedMode {
 				t.Fatalf("right click changed source or mode: %q", state.session.Current().Text())
 			}

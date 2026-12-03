@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"markstack/internal/editing"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -41,8 +41,6 @@ type renderedEditor struct {
 	virtualInsert         string
 	virtualDepth          int
 	emptyTarget           *renderedEmptyTarget
-	virtualBeforeSelect   text.Range
-	virtualEdit           bool
 	index                 int
 	sourceIndex           int
 	documentID            int
@@ -58,9 +56,7 @@ type renderedEditor struct {
 	dragAnchorX           float32
 	dragAnchorY           float32
 	placeDragAnchor       bool
-	appliedEdits          int
-	undoneEdits           int
-	sourceHistoryOffset   int
+	typed                 bool
 	wrapped               bool
 	mixed                 bool
 	inlineSpans           []markdown.Span
@@ -89,34 +85,11 @@ type renderedEditor struct {
 	pendingCross          bool
 	crossStart            int
 	crossEnd              int
-	crossSelection        text.Range
-	crossInputChange      bool
 	compositionStart      text.Range
 	compositionEdit       bool
-	renderedHistory
-}
-
-type renderedCrossEdit struct {
-	beforeSourceHash, afterSourceHash       [32]byte
-	beforeVisibleHash, afterVisibleHash     [32]byte
-	beforeSelect, afterSelect               text.Range
-	beforeLinkOutside, afterLinkOutside     bool
-	afterLinkContinuation                   bool
-	beforeLinkSourceEnd, afterLinkSourceEnd int
-	beforeVirtual, afterVirtual             *renderedVirtualState
-	inputChanged                            bool
-	virtualText                             bool
-	index                                   int
-	position                                int
-	// group is the number of virtual-text edits one native Undo or Redo
-	// moved together. The text editor coalesces typing into one unit, so
-	// replaying the rendered history must restore that same unit as one step.
-	group int
-	// unrecovered marks the newest retained edit of a sampled native virtual
-	// unit whose oldest edits were already dropped by the history bound. The
-	// unit cannot be replayed as a whole, so its cursor must refuse it instead
-	// of applying a shorter prefix.
-	unrecovered bool
+	compositionSelection  *editing.Selection
+	pendingView           *session.ViewTarget
+	pendingCommand        app.TextCommand
 }
 
 func (rich *renderedEditor) replaceVisible(value string) ([]byte, error) {
@@ -159,27 +132,20 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 	}
 	state.sourceLocation = nil
 	block := blocks[mapping[index]]
-	history, position := state.renderedHistorySnapshot(current)
 	state.selection = renderedSelection{}
 	state.rich = renderedEditor{
 		active: true, index: index, sourceIndex: mapping[index], documentID: current.ID, source: current.Text(),
 		block: block, input: text.NewEditor(block.Visible),
-		renderedHistory: history, sourceHistoryOffset: position,
 	}
-	state.rich.trimHistory(current)
 	state.rich.input.MoveTo(utf8.RuneCountInString(block.Visible), false)
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 }
 
 func (state *model) openVirtualParagraph(index, position int) bool {
-	current := state.session.Current()
-	history, offset := state.renderedHistorySnapshot(current)
 	target := &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: position}
 	if !state.restoreRenderedStructureView(index, 0, target) {
 		return false
 	}
-	state.rich.renderedHistory, state.rich.sourceHistoryOffset = history, offset
-	state.rich.trimHistory(current)
 	state.historyReveal = true
 	return true
 }
@@ -360,6 +326,11 @@ func (state *model) syncRendered(current *session.Document) {
 		state.syncM2Literal(min(rich.input.Caret(), utf8.RuneCountInString(rich.block.Visible)))
 		return
 	}
+	if rich.virtual && rich.block.Kind == markdownedit.Quote {
+		sel := editing.TextSelection(rich.virtualStart, rich.virtualEnd-len(rich.virtualSuffix))
+		state.applyMarkdownCommand(sel, command.InsertText([]byte(rich.source), sel, replacement, current.Newline()), true)
+		return
+	}
 	if rich.virtual {
 		next, err := virtualBlockSource(rich, replacement)
 		if err != nil {
@@ -367,7 +338,7 @@ func (state *model) syncRendered(current *session.Document) {
 			return
 		}
 		before := rich.source
-		if err := applyRenderedSource(current, before, rich.block, string(next)); err != nil {
+		if err := state.applyRenderedTyping(current, before, rich.block, string(next)); err != nil {
 			state.message = err.Error()
 			return
 		}
@@ -379,21 +350,14 @@ func (state *model) syncRendered(current *session.Document) {
 			rich.pendingCross = false
 			return
 		}
-		if rich.virtualEdit {
-			rich.pendingCross, rich.crossInputChange = true, true
-			rich.crossSelection = rich.virtualBeforeSelect
-			rich.rememberCrossHistory(before, current.Text(), rich.block.Visible, replacement, true)
-		}
-		rich.virtualEdit = false
+
 		rich.virtualEnd = rich.virtualStart + len(replacement) + len(rich.virtualSuffix)
-		rich.appliedEdits++
-		rich.undoneEdits = 0
+		rich.typed = true
 		rich.source = current.Text()
-		if before != rich.source {
-			rich.crossRedo, rich.structureRedo = nil, nil
-		}
+
 		rich.refreshVirtualBlock()
-		rich.trimHistory(current)
+		rich.pendingCross = false
+		state.rememberCurrentView(false)
 		state.message = ""
 		return
 	}
@@ -423,29 +387,14 @@ func (state *model) syncRendered(current *session.Document) {
 		state.refuseRenderedInput(previous.Visible, replacement)
 		return
 	}
-	beforeSource := rich.source
-	if err := applyRenderedSource(current, rich.source, previous, string(next)); err != nil {
+	if err := state.applyRenderedTyping(current, rich.source, previous, string(next)); err != nil {
 		state.message = err.Error()
 		return
 	}
-	if beforeSource != current.Text() {
-		rich.structureRedo = nil
-	}
-	if rich.linkOutside {
-		caret := utf8.RuneCountInString(previous.Visible)
-		if rich.linkContinueSourceEnd > 0 {
-			caret = rich.linkContinueCaret
-		}
-		rich.pendingCross, rich.crossInputChange = true, true
-		rich.crossSelection = text.Range{Start: caret, End: caret}
-	}
-	rich.rememberCrossHistory(beforeSource, current.Text(), previous.Visible, replacement, false)
+
 	rich.linkOutside = false
 	rich.linkContinueSourceEnd = 0
-	rich.crossRedo = rich.crossRedo[:0]
-	rich.appliedEdits++
-	rich.undoneEdits = 0
-	rich.trimHistory(current)
+	rich.typed = true
 	rich.source = current.Text()
 	blocks := []markdownedit.Block(nil)
 	if rich.commandSnapshot != nil && string(rich.commandSnapshot.Source) == rich.source {
@@ -458,6 +407,8 @@ func (state *model) syncRendered(current *session.Document) {
 		return
 	}
 	rich.block = blocks[rich.sourceIndex]
+	rich.pendingCross = false
+	state.rememberCurrentView(false)
 	state.message = ""
 }
 
@@ -481,15 +432,19 @@ func (state *model) refuseRenderedInput(previous, replacement string) {
 	}
 	rich.input = text.NewEditor(previous)
 	rich.input.MoveTo(caret, false)
-	rich.appliedEdits, rich.undoneEdits = 0, 0
 	rich.pendingCross = false
-	state.message = "此处无法安全排版编辑；原文未改，请手动切源码模式处理"
-	if start == 0 && oldEnd == 0 && newEnd > 0 && strings.TrimSpace(string(newRunes[:newEnd])) == "" {
-		switch {
-		case rich.block.Kind == markdownedit.Heading:
-			state.message = state.local("标题开头的空格是 Markdown 结构空白，排版模式无法显示；原文未改，请切源码模式修改", "Leading heading spaces are Markdown structural whitespace and cannot be shown here. Source unchanged; edit in Source mode.")
-		case rich.block.Kind == markdownedit.ListItem && rich.block.Task:
-			state.message = state.local("任务开头的空格是 Markdown 结构空白，排版模式无法显示；原文未改，请切源码模式修改", "Leading task spaces are Markdown structural whitespace and cannot be shown here. Source unchanged; edit in Source mode.")
+	if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+		from, to := byteOffsetOfRune(previous, start), byteOffsetOfRune(previous, oldEnd)
+		locator := markdownedit.NewLocator([]byte(rich.source))
+		if i := locator.BlockAt(rich.block.Start); i >= 0 {
+			sel = editing.TextSelection(locator.VisibleToSource(i, from), locator.VisibleToSourceUpstream(i, to))
+			r := command.InsertText([]byte(rich.source), sel, string(newRunes[start:newEnd]), state.session.Current().Newline())
+			r = state.validateRenderedReplacement(r, replacement)
+			if r.Err == nil {
+				state.applyMarkdownCommand(sel, r, true)
+				return
+			}
+			state.message = r.Err.Error()
 		}
 	}
 	state.focusRequest = richInputID
@@ -526,484 +481,6 @@ func applyRenderedSource(current *session.Document, before string, block markdow
 	return current.ApplyPatches([]session.Patch{{Start: start, End: endBefore, Text: after[start:endAfter]}}, beforeSel, text.Range{Start: at, End: at})
 }
 
-// crossHistoryGroup reports how many virtual-text edits the next rendered
-// Undo or Redo must replay together. The native text editor decided the
-// grouping when it coalesced typing; moveVirtualTextHistory records it on the
-// edits it moved, so a recreated input editor still restores the same unit.
-// A marked top edit is always reported as recognized: when any part of its
-// metadata is inconsistent, or sampling proved that its native unit cannot be
-// rebuilt from the retained edits, the caller must refuse the native unit
-// instead of replaying a shorter prefix.
-func (rich *renderedEditor) crossHistoryGroup(undo bool) (steps int, recognized, valid bool) {
-	stack := rich.crossUndo
-	if !undo {
-		stack = rich.crossRedo
-	}
-	if len(stack) == 0 {
-		return 1, false, false
-	}
-	top := stack[len(stack)-1]
-	if top.unrecovered {
-		// Sampling saw a virtual native unit begin at this edit but could not
-		// match it completely, because the history bound had already dropped
-		// its oldest edits. Replaying the retained part would apply a shorter
-		// unit than the native editor did, so report the unit as recognized
-		// but unmatched and let the cursor refuse it atomically.
-		return 1, true, false
-	}
-	if !top.virtualText || top.group < 2 {
-		return 1, false, false
-	}
-	if top.group > len(stack) {
-		return top.group, true, false
-	}
-	steps = top.group
-	for offset := 0; offset < steps; offset++ {
-		edit := stack[len(stack)-1-offset]
-		position := top.position - offset
-		if !undo {
-			position = top.position + offset
-		}
-		if !edit.virtualText || edit.position != position || edit.index != top.index ||
-			edit.beforeVirtual == nil || edit.afterVirtual == nil {
-			return steps, true, false
-		}
-		if offset == 0 {
-			continue
-		}
-		previous := stack[len(stack)-offset]
-		if undo {
-			if edit.afterVisibleHash != previous.beforeVisibleHash || edit.afterSourceHash != previous.beforeSourceHash ||
-				!sameRenderedVirtual(edit.afterVirtual, previous.beforeVirtual) {
-				return steps, true, false
-			}
-		} else if edit.beforeVisibleHash != previous.afterVisibleHash || edit.beforeSourceHash != previous.afterSourceHash ||
-			!sameRenderedVirtual(edit.beforeVirtual, previous.afterVirtual) {
-			return steps, true, false
-		}
-	}
-	return steps, true, true
-}
-
-func sameRenderedVirtual(left, right *renderedVirtualState) bool {
-	if left == nil || right == nil {
-		return left == right
-	}
-	return *left == *right
-}
-
-func (state *model) stepCrossHistory(undo, nativeApplied bool) (app.TextState, bool) {
-	steps, recognized, valid := state.rich.crossHistoryGroup(undo)
-	if !recognized {
-		return state.stepCrossHistoryEdit(undo, nativeApplied)
-	}
-	// Native input history already moved one unit. Its own event path owns the
-	// visible editor; only the recreated-input fallback replays the metadata.
-	if nativeApplied {
-		return state.stepCrossHistoryEdit(undo, nativeApplied)
-	}
-	stack := state.rich.crossUndo
-	if !undo {
-		stack = state.rich.crossRedo
-	}
-	position := stack[len(stack)-1].position
-	if !undo {
-		position--
-	}
-	// A marked unit deeper in the redo stack is not the next source step; the
-	// ordinary history path must still be able to replay the step in front.
-	if state.rich.appliedEdits+state.rich.sourceHistoryOffset != position {
-		return state.stepCrossHistoryEdit(undo, nativeApplied)
-	}
-	if !valid {
-		return state.refuseCrossHistory()
-	}
-	return state.stepCrossHistoryGroup(undo, steps)
-}
-
-func (state *model) refuseCrossHistory() (app.TextState, bool) {
-	state.message = "无法同步跨格式撤销历史；原文未改变"
-	return renderedHistoryInputState(state.rich.input), true
-}
-
-// stepCrossHistoryGroup advances the authoritative source editor through a
-// marked native unit and only publishes the rendered view once the final
-// source, visible target, and selection all match. Any mismatch reverses the
-// source steps already performed; metadata and counters stay untouched.
-func (state *model) stepCrossHistoryGroup(undo bool, steps int) (app.TextState, bool) {
-	rich := &state.rich
-	current := state.session.Current()
-	if current == nil || current.ID != rich.documentID || steps < 2 {
-		return state.refuseCrossHistory()
-	}
-	stack := rich.crossUndo
-	if !undo {
-		stack = rich.crossRedo
-	}
-	if steps > len(stack) {
-		return state.refuseCrossHistory()
-	}
-	top := stack[len(stack)-1]
-	position := top.position
-	if !undo {
-		position--
-	}
-	if rich.appliedEdits+rich.sourceHistoryOffset != position {
-		return state.refuseCrossHistory()
-	}
-	firstSource, firstVisible, firstVirtual := top.afterSourceHash, top.afterVisibleHash, top.afterVirtual
-	if !undo {
-		firstSource, firstVisible, firstVirtual = top.beforeSourceHash, top.beforeVisibleHash, top.beforeVirtual
-	}
-	if firstVirtual == nil || sha256.Sum256([]byte(current.Text())) != firstSource {
-		return state.refuseCrossHistory()
-	}
-	base := rich
-	var target renderedEditor
-	relocated := !rich.active || rich.index != top.index || !rich.virtual || rich.virtualState() == nil ||
-		!sameRenderedVirtual(rich.virtualState(), firstVirtual)
-	if relocated {
-		var valid bool
-		target, valid = renderedHistoryTarget(current, top.index, firstVirtual)
-		if !valid {
-			return state.refuseCrossHistory()
-		}
-		target.renderedHistory = rich.renderedHistory
-		target.sourceHistoryOffset = rich.appliedEdits + rich.sourceHistoryOffset
-		base = &target
-	}
-	if base.input == nil || sha256.Sum256([]byte(base.input.String())) != firstVisible {
-		return state.refuseCrossHistory()
-	}
-	final := stack[len(stack)-steps]
-	finalSource, finalVisible, finalVirtual, finalSelection := final.beforeSourceHash, final.beforeVisibleHash, final.beforeVirtual, final.beforeSelect
-	if !undo {
-		finalSource, finalVisible, finalVirtual, finalSelection = final.afterSourceHash, final.afterVisibleHash, final.afterVirtual, final.afterSelect
-	}
-	if finalVirtual == nil {
-		return state.refuseCrossHistory()
-	}
-	originalSelection := current.Editor.Selection()
-	if current.Editor.Caret() == originalSelection.Start {
-		originalSelection.Start, originalSelection.End = originalSelection.End, originalSelection.Start
-	}
-	applied := 0
-	reverse := func() (app.TextState, bool) {
-		for step := 0; step < applied; step++ {
-			if undo {
-				current.Editor.Redo()
-			} else {
-				current.Editor.Undo()
-			}
-		}
-		current.Editor.SetSelection(originalSelection)
-		return state.refuseCrossHistory()
-	}
-	for offset := 0; offset < steps; offset++ {
-		edit := stack[len(stack)-1-offset]
-		changed := false
-		if undo {
-			changed = current.Editor.Undo()
-		} else {
-			changed = current.Editor.Redo()
-		}
-		if !changed {
-			return reverse()
-		}
-		applied++
-		want := edit.beforeSourceHash
-		if !undo {
-			want = edit.afterSourceHash
-		}
-		if sha256.Sum256([]byte(current.Text())) != want {
-			return reverse()
-		}
-	}
-	candidate, valid := renderedVirtualHistoryEditor(current, final.index, 0, finalVirtual)
-	if !valid || final.index != top.index || sha256.Sum256([]byte(candidate.input.String())) != finalVisible {
-		return reverse()
-	}
-	selection := finalSelection
-	start, end := min(selection.Start, selection.End), max(selection.Start, selection.End)
-	if start < 0 || end > candidate.input.RuneCount() {
-		return reverse()
-	}
-	if sha256.Sum256([]byte(current.Text())) != finalSource {
-		return reverse()
-	}
-	group := make([]renderedCrossEdit, steps)
-	for offset := range steps {
-		group[offset] = stack[len(stack)-1-offset]
-	}
-	if relocated {
-		state.rich = target
-		rich = &state.rich
-	}
-	if undo {
-		rich.crossUndo = rich.crossUndo[:len(rich.crossUndo)-steps]
-		for _, edit := range group {
-			rich.crossRedo = appendRenderedHistory(rich.crossRedo, edit)
-		}
-		rich.sourceHistoryOffset -= steps
-	} else {
-		rich.crossRedo = rich.crossRedo[:len(rich.crossRedo)-steps]
-		for _, edit := range group {
-			rich.crossUndo = appendRenderedHistory(rich.crossUndo, edit)
-		}
-		rich.sourceHistoryOffset += steps
-	}
-	rich.source = current.Text()
-	rich.virtual = true
-	rich.virtualStart, rich.virtualEnd = candidate.virtualStart, candidate.virtualEnd
-	rich.virtualSuffix, rich.virtualInsert = candidate.virtualSuffix, candidate.virtualInsert
-	rich.virtualDepth = candidate.virtualDepth
-	rich.index, rich.sourceIndex = candidate.index, candidate.sourceIndex
-	rich.block = candidate.block
-	if rich.input == nil || rich.input.String() != candidate.input.String() {
-		rich.input = candidate.input
-	}
-	rich.input.SetSelection(selection)
-	if relocated {
-		state.focusRequest = richInputID
-	}
-	rich.trimHistory(current)
-	state.message = ""
-	return app.TextStateOf(rich.input), true
-}
-
-func (state *model) stepCrossHistoryEdit(undo, nativeApplied bool) (app.TextState, bool) {
-	rich := &state.rich
-	stack := rich.crossUndo
-	if !undo {
-		stack = rich.crossRedo
-	}
-	if len(stack) == 0 {
-		return app.TextState{}, false
-	}
-	edit := stack[len(stack)-1]
-	if edit.virtualText && nativeApplied {
-		return app.TextState{}, false
-	}
-	position := edit.position
-	if !undo {
-		position--
-	}
-	if rich.appliedEdits+rich.sourceHistoryOffset != position {
-		return app.TextState{}, false
-	}
-	current := state.session.Current()
-	if current == nil || current.ID != rich.documentID {
-		return app.TextState{}, false
-	}
-	wantVisible, haveSource, wantSource := edit.beforeVisibleHash, edit.afterSourceHash, edit.beforeSourceHash
-	haveVisible := edit.afterVisibleHash
-	haveVirtual := edit.afterVirtual
-	if !undo {
-		wantVisible, haveSource, wantSource = edit.afterVisibleHash, edit.beforeSourceHash, edit.afterSourceHash
-		haveVisible = edit.beforeVisibleHash
-		haveVirtual = edit.beforeVirtual
-	}
-	if sha256.Sum256([]byte(current.Text())) != haveSource || nativeApplied && rich.index != edit.index {
-		return app.TextState{}, false
-	}
-	relocated := !nativeApplied && (!rich.active || rich.index != edit.index || haveVirtual != nil && !rich.virtual)
-	if !nativeApplied && haveVirtual != nil {
-		virtual := rich.virtualState()
-		relocated = relocated || virtual == nil || *virtual != *haveVirtual
-	}
-	if relocated {
-		target, valid := renderedHistoryTarget(current, edit.index, haveVirtual)
-		if !valid {
-			return app.TextState{}, false
-		}
-		target.renderedHistory = rich.renderedHistory
-		target.sourceHistoryOffset = rich.appliedEdits + rich.sourceHistoryOffset
-		rich = &target
-	}
-	expectedVisible := wantVisible
-	if !nativeApplied {
-		expectedVisible = haveVisible
-	}
-	if sha256.Sum256([]byte(rich.input.String())) != expectedVisible {
-		return app.TextState{}, false
-	}
-	var changed bool
-	if undo {
-		changed = current.Editor.Undo()
-	} else {
-		changed = current.Editor.Redo()
-	}
-	block, sourceIndex, virtualEnd := markdownedit.Block{}, rich.sourceIndex, rich.virtualEnd
-	valid := false
-	if rich.virtual {
-		virtual := rich.virtualState()
-		virtual.end += len(current.Text()) - len(rich.source)
-		candidate, ok := renderedVirtualHistoryEditor(current, rich.index, 0, virtual)
-		if ok {
-			block, sourceIndex, virtualEnd, valid = candidate.block, candidate.sourceIndex, candidate.virtualEnd, true
-		}
-	} else {
-		blocks := markdownedit.Parse([]byte(current.Text()))
-		if sourceIndex >= 0 && sourceIndex < len(blocks) && blocks[sourceIndex].Editable {
-			block, valid = blocks[sourceIndex], true
-		}
-	}
-	if !changed || sha256.Sum256([]byte(current.Text())) != wantSource || !valid || sha256.Sum256([]byte(block.Visible)) != wantVisible {
-		steps := 0
-		if changed {
-			steps = 1
-		}
-		if nativeApplied {
-			state.restoreRenderedHistory(undo, steps)
-		} else if changed {
-			if undo {
-				current.Editor.Redo()
-			} else {
-				current.Editor.Undo()
-			}
-		}
-		state.message = "无法同步跨格式撤销历史；原文未改变"
-		return renderedHistoryInputState(state.rich.input), true
-	}
-	if relocated {
-		state.rich = *rich
-		rich = &state.rich
-		state.focusRequest = richInputID
-	}
-	if undo {
-		rich.crossUndo = rich.crossUndo[:len(rich.crossUndo)-1]
-		rich.crossRedo = appendRenderedHistory(rich.crossRedo, edit)
-		if nativeApplied {
-			rich.appliedEdits--
-			rich.undoneEdits++
-		} else {
-			rich.sourceHistoryOffset--
-		}
-	} else {
-		rich.crossRedo = rich.crossRedo[:len(rich.crossRedo)-1]
-		rich.crossUndo = appendRenderedHistory(rich.crossUndo, edit)
-		if nativeApplied {
-			rich.appliedEdits++
-			rich.undoneEdits--
-		} else {
-			rich.sourceHistoryOffset++
-		}
-	}
-	rich.source = current.Text()
-	rich.block, rich.sourceIndex, rich.virtualEnd = block, sourceIndex, virtualEnd
-	if !nativeApplied {
-		if rich.input.String() != rich.block.Visible {
-			rich.input = text.NewEditor(rich.block.Visible)
-		}
-		selection := edit.beforeSelect
-		if !undo {
-			selection = edit.afterSelect
-		}
-		rich.input.SetSelection(selection)
-	}
-	rich.linkOutside = edit.beforeLinkOutside
-	rich.linkContinueSourceEnd = edit.beforeLinkSourceEnd
-	if !undo {
-		rich.linkOutside = edit.afterLinkOutside
-		rich.linkContinueSourceEnd = edit.afterLinkSourceEnd
-	}
-	rich.linkContinuePending = !undo && edit.afterLinkContinuation
-	if rich.linkContinuePending {
-		rich.linkContinueCaret = max(edit.afterSelect.Start, edit.afterSelect.End)
-	}
-	rich.trimHistory(current)
-	state.message = ""
-	return app.TextStateOf(rich.input), true
-}
-
-func (state *model) stepSourceHistory(command app.TextCommand, hadInputHistory bool) app.TextState {
-	rich := &state.rich
-	input := rich.input
-	if hadInputHistory {
-		return app.TextStateOf(input)
-	}
-	current := state.session.Current()
-	if result, handled := state.stepStructureHistory(command == app.TextUndo); handled {
-		return result
-	}
-	beforeSource := current.Text()
-	changed := false
-	switch command {
-	case app.TextUndo:
-		changed = state.stepMarkdownEdit(current, true)
-	case app.TextRedo:
-		changed = state.stepMarkdownEdit(current, false)
-	}
-	if !changed {
-		return renderedHistoryInputState(input)
-	}
-	if result, restored := state.restoreSpecialSourceHistory(current, beforeSource, command); restored {
-		return result
-	}
-	if state.restoreOtherRenderedHistory(current, beforeSource, command) {
-		return renderedHistoryInputState(state.rich.input)
-	}
-	if input == nil {
-		state.specialHistorySourceFallback()
-		return app.TextState{}
-	}
-	if rich.virtual {
-		if state.restoreVirtualSourceHistory(current, command) {
-			return renderedHistoryInputState(state.rich.input)
-		}
-		state.specialHistorySourceFallback()
-		return app.TextStateOf(input)
-	}
-	blocks := markdownedit.Parse([]byte(current.Text()))
-	if rich.sourceIndex >= len(blocks) || !blocks[rich.sourceIndex].Editable || blocks[rich.sourceIndex].Kind != rich.block.Kind {
-		state.specialHistorySourceFallback()
-		return app.TextStateOf(input)
-	}
-	block := blocks[rich.sourceIndex]
-	if block.Start != rich.block.Start || current.Text()[:block.Start] != rich.source[:rich.block.Start] || current.Text()[block.End:] != rich.source[rich.block.End:] {
-		state.specialHistorySourceFallback()
-		return app.TextStateOf(input)
-	}
-	selection := current.Editor.Selection()
-	source := current.Text()
-	from, to, err := markdownedit.VisibleRangeAtSource([]byte(source), block, byteOffsetOfRune(source, selection.Start), byteOffsetOfRune(source, selection.End))
-	if err != nil {
-		state.specialHistorySourceFallback()
-		return app.TextStateOf(input)
-	}
-	visible := text.Range{Start: utf8.RuneCountInString(block.Visible[:from]), End: utf8.RuneCountInString(block.Visible[:to])}
-	if current.Editor.Caret() == selection.Start {
-		visible.Start, visible.End = visible.End, visible.Start
-	}
-	rich.input = text.NewEditor(block.Visible)
-	rich.input.SetSelection(visible)
-	if command == app.TextUndo {
-		rich.sourceHistoryOffset--
-	} else {
-		rich.sourceHistoryOffset++
-	}
-	rich.block = block
-	rich.source = current.Text()
-	rich.trimHistory(current)
-	return app.TextStateOf(rich.input)
-}
-
-func (state *model) restoreRenderedHistory(undo bool, steps int) {
-	current := state.session.Current()
-	for range steps {
-		if undo {
-			current.Editor.Redo()
-		} else {
-			current.Editor.Undo()
-		}
-	}
-	if undo {
-		state.rich.input.Redo()
-	} else {
-		state.rich.input.Undo()
-	}
-}
-
 func (state *model) insertRenderedNewline() gfx.EventResult {
 	if result, handled := state.splitRenderedCommand(); handled {
 		return result
@@ -1020,7 +497,7 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 		selection := directedCodeSelection(rich.input)
 		if rich.input.String() == rich.block.Visible {
 			rich.input.BreakUndoGroup()
-			rich.pendingCross, rich.crossInputChange, rich.crossSelection = true, true, selection
+			rich.pendingCross = true
 			rich.crossStart = byteOffsetOfRune(rich.block.Visible, min(selection.Start, selection.End))
 			rich.crossEnd = byteOffsetOfRune(rich.block.Visible, max(selection.Start, selection.End))
 		}
@@ -1028,7 +505,10 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 		state.syncRendered(current)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 	}
-	state.message = "此处无法安全换行；原文未改，请手动切源码模式处理"
+	if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+		return state.applyMarkdownCommand(sel, command.Split([]byte(current.Text()), sel, current.Newline()))
+	}
+	state.explainMarkdownRawBlock(state.rich.block.Start, state.rich.block.End)
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 }
 
@@ -1065,21 +545,18 @@ func (state *model) finishRenderedEmptyParagraph(beforeSelection text.Range) boo
 	if !ok {
 		return false
 	}
-	if err := applyRenderedSource(current, rich.source, rich.block, string(next)); err != nil {
+	if err := state.applyRenderedTyping(current, rich.source, rich.block, string(next)); err != nil {
 		state.message = err.Error()
 		return false
 	}
 	rich.virtual = true
 	rich.virtualStart, rich.virtualEnd = rich.block.Start, rich.block.End
 	rich.virtualSuffix = ""
-	rich.pendingCross, rich.crossInputChange, rich.crossSelection = true, true, beforeSelection
-	rich.rememberCrossHistory(rich.source, current.Text(), rich.block.Visible, "", true)
-	rich.appliedEdits++
-	rich.undoneEdits = 0
+	rich.pendingCross = true
+	rich.typed = true
 	rich.source, rich.virtualEnd = current.Text(), rich.virtualStart
 	rich.block = markdownedit.Block{Kind: markdownedit.Paragraph}
-	rich.crossRedo, rich.structureRedo = nil, nil
-	rich.trimHistory(current)
+	state.rememberCurrentView(false)
 	state.focusRequest = richInputID
 	state.invalidator.Invalidate()
 	return true

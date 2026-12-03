@@ -78,10 +78,7 @@ func (state *model) commitRenderedInline(sel editing.Selection, r command.Result
 				state.rich.linkContinueSourceEnd = in.Span.End
 			}
 		}
-		if n := len(state.rich.structureUndo); n > 0 {
-			state.rich.structureUndo[n-1].afterInlineLink = true
-			state.rich.structureUndo[n-1].afterInlineLinkEnd = state.rich.linkContinueSourceEnd
-		}
+		state.rememberCurrentView(false)
 	}
 }
 

@@ -223,24 +223,31 @@ func TestMBSupplementPartialProjectionDoesNotSelectHiddenRawRows(t *testing.T) {
 	}
 }
 
-func TestMBSupplementTrailingEmptyQuoteKeepsProtectedPath(t *testing.T) {
+func TestMBSupplementTrailingEmptyQuoteRemainsEditable(t *testing.T) {
 	state, driver := testDriver(t)
 	const source = "> first\n> second\n\nTail\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
 	state.rich.input.MoveTo(state.rich.input.RuneCount(), false)
-	before := state.rich.input.Selection()
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.session.Current().Text() != source || !state.rich.active || state.rich.input.Selection() != before || state.message == "" {
-		t.Fatal("trailing empty quote committed without an editable surface")
+	if !state.rich.active || !state.rich.virtual || state.rich.block.Kind != markdownedit.Quote {
+		t.Fatalf("trailing quote has no virtual target: %q (%s)", state.session.Current().Text(), state.message)
 	}
-	if _, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextPaste, Text: "\n"}); err != nil {
+	if err := driver.Type("third"); err != nil {
 		t.Fatal(err)
 	}
-	if state.session.Current().Text() != source || state.rich.input.Selection() != before {
-		t.Fatal("trailing empty quote paste changed the source")
+	if !strings.Contains(state.session.Current().Text(), "> second\n> third") {
+		t.Fatalf("quote typing=%q (%s)", state.session.Current().Text(), state.message)
+	}
+	for range 2 {
+		if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state.session.Current().Text() != source {
+		t.Fatal("trailing quote edits did not undo")
 	}
 }

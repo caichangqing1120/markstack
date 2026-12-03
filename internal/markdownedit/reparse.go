@@ -211,6 +211,13 @@ func cloneBlock(b Block) Block {
 	b.parts = append([]inlinePart(nil), b.parts...)
 	b.Inlines = append([]InlineSpan(nil), b.Inlines...)
 	b.Cells = append([]Cell(nil), b.Cells...)
+	for i := range b.Cells {
+		if p := b.Cells[i].inline; p != nil {
+			q := *p
+			q.units = append([]cellInlineUnit(nil), p.units...)
+			b.Cells[i].inline = &q
+		}
+	}
 	if b.List != nil {
 		m := *b.List
 		b.List = &m
@@ -255,6 +262,12 @@ func shiftBlock(b *Block, d int) {
 	for i := range b.Cells {
 		b.Cells[i].Start += d
 		b.Cells[i].End += d
+		if p := b.Cells[i].inline; p != nil {
+			for j := range p.units {
+				p.units[j].start += d
+				p.units[j].end += d
+			}
+		}
 	}
 	for i := range b.Inlines {
 		p := &b.Inlines[i]

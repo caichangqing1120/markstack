@@ -47,7 +47,7 @@ func TestRenderedContextUneditableRowKeepsCopyAndSelectAll(t *testing.T) {
 	if err := driver.ClickButton(point.X, point.Y, gfx.PointerButtonSecondary); err != nil {
 		t.Fatal(err)
 	}
-	if !state.renderedContext.open || state.rich.index != 0 || !strings.Contains(state.message, state.local("源码模式", "source mode")) {
+	if !state.renderedContext.open || state.rich.index != 0 || !state.renderedContextCanParagraph(state.renderedContext) {
 		t.Fatalf("uneditable right click lost copy menu or safe focus: menu=%v index=%d message=%q", state.renderedContext.open, state.rich.index, state.message)
 	}
 	for _, hit := range driver.Snapshot().Hits {

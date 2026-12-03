@@ -653,13 +653,13 @@ func TestRenderedTableCellDuplicateTableTargetsSecondSource(t *testing.T) {
 	}
 }
 
-func TestRenderedTableCellComplexContentRequestsManualSource(t *testing.T) {
+func TestRenderedTableCellStyledContentRemainsEditable(t *testing.T) {
 	state, driver := testDriver(t)
 	source := "| A | B |\n| --- | --- |\n| **bold** | plain |\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedTableCells.At(2))
-	if state.mode != renderedMode || state.table.active || driver.Snapshot().Focused == sourceID || state.session.Current().Text() != source || !strings.Contains(state.message, "源码") {
+	if state.mode != renderedMode || !state.table.active || driver.Snapshot().Focused != tableInputID || state.session.Current().Text() != source || state.table.input.String() != "bold" {
 		t.Fatalf("complex cell changed modes or source: mode=%v focus=%v source=%q message=%q", state.mode, driver.Snapshot().Focused, state.session.Current().Text(), state.message)
 	}
 	clickID(t, driver, renderedTableCells.At(3))
@@ -877,7 +877,7 @@ func TestRenderedTableCellParserPaddedCellOffersManualSourceAtItsRow(t *testing.
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedTableCells.At(5))
-	if state.mode != renderedMode || state.table.active || state.session.Current().Text() != source || state.session.Current().Editor.Caret() < len([]rune("# Head\n\n| A | B | C |\n| --- | --- | --- |\n| one")) || !strings.Contains(state.message, "源码") {
+	if state.mode != renderedMode || state.table.active || state.session.Current().Text() != source || state.sourceLocation == nil || state.sourceLocation.selection.Head < strings.Index(source, "| one") || !strings.Contains(state.message, "源码") {
 		t.Fatalf("missing cell changed modes or lost its source row: mode=%v caret=%d message=%q", state.mode, state.session.Current().Editor.Caret(), state.message)
 	}
 }

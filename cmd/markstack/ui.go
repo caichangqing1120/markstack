@@ -89,7 +89,7 @@ func (state *model) look() (ui.Theme, colors) {
 }
 
 func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
-	state.syncRenderedDocumentHistory()
+	state.syncDocumentView()
 	defer state.syncBacklinks()
 	defer state.syncDiskWatch()
 	defer state.scheduleSessionManifest()

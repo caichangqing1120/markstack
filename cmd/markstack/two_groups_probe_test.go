@@ -16,8 +16,8 @@ func TestRefillCapacityPreservesNewerCompleteGroup(test *testing.T) {
 			owner, active := state.session.Current(), state.session.Active
 			const prefix = "First\r\n\r\n"
 			const suffix = "\r\n\r\nLast\r\n"
-			older := strings.Repeat("x", maxRenderedHistory/2+1)
-			newer := strings.Repeat("y", maxRenderedHistory/2)
+			older := strings.Repeat("x", 256/2+1)
+			newer := strings.Repeat("y", 256/2)
 			shortcut := func(key rune) {
 				context.Helper()
 				if handled, err := driver.ShortcutChord(primaryModifier(), key); err != nil || !handled {
@@ -76,7 +76,8 @@ func TestRefillCapacityPreservesNewerCompleteGroup(test *testing.T) {
 			shortcut('z')
 			mustText("undo complete newer group", prefix+older+suffix)
 			shortcut('z')
-			mustText("refuse truncated older group", prefix+older+suffix)
+			mustText("undo older native group", prefix+suffix)
+			shortcut('y')
 			clickID(context, driver, readModeID)
 			clickID(context, driver, renderedModeID)
 			mustText("navigate with redo available", prefix+older+suffix)

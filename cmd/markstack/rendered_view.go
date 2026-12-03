@@ -1,0 +1,207 @@
+package main
+
+import (
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
+	"github.com/vivaui/viva/text"
+	"markstack/internal/markdownedit"
+	"markstack/internal/session"
+	"strings"
+	"unicode/utf8"
+)
+
+type renderedVirtualState struct {
+	kind           markdownedit.Kind
+	start, end     int
+	suffix, insert string
+	depth          int
+	literal        bool
+}
+
+type renderedEmptyTarget struct {
+	index, start, end, depth int
+	insert                   string
+}
+
+func renderedInputState(input *text.Editor) app.TextState {
+	if input == nil {
+		return app.TextState{}
+	}
+	return app.TextStateOf(input)
+}
+func restoreRenderedInputSelection(input *text.Editor, selection text.Range, reversed bool) {
+	if reversed {
+		selection.Start, selection.End = selection.End, selection.Start
+	}
+	input.SetSelection(selection)
+}
+func (rich *renderedEditor) emptyTargetSnapshot(current *session.Document) *renderedEmptyTarget {
+	if current == nil || rich.documentID != current.ID || rich.source != current.Text() {
+		return nil
+	}
+	if !rich.active {
+		return rich.emptyTarget
+	}
+	if !rich.virtual || rich.index < 0 || rich.block.Kind != markdownedit.Paragraph || rich.input == nil || rich.input.String() != "" ||
+		rich.virtualStart < 0 || rich.virtualEnd < rich.virtualStart || rich.virtualEnd > len(rich.source) ||
+		strings.Trim(rich.source[rich.virtualStart:rich.virtualEnd], "\r\n") != "" {
+		return nil
+	}
+	if _, composing := rich.input.Composition(); composing {
+		return nil
+	}
+	return &renderedEmptyTarget{
+		index: rich.index, start: rich.virtualStart, end: rich.virtualEnd, depth: rich.virtualDepth,
+		insert: strings.Clone(rich.virtualInsert),
+	}
+}
+func (state *model) restoreRenderedEmptyTarget(current *session.Document) {
+	if state.rich.active || state.table.active || state.codeBlock.active || state.selection.active {
+		return
+	}
+	target := state.rich.emptyTargetSnapshot(current)
+	if target == nil || target.index < 0 || target.depth < 0 || target.start < 0 || target.end > len(current.Text()) || target.start > target.end {
+		return
+	}
+	source := current.Text()
+	lineStart := strings.LastIndexAny(source[:target.start], "\r\n") + 1
+	lineEnd := len(source)
+	if offset := strings.IndexAny(source[target.end:], "\r\n"); offset >= 0 {
+		lineEnd = target.end + offset
+	}
+	if strings.Trim(source[target.start:target.end], "\r\n") != "" ||
+		strings.Trim(source[lineStart:target.start], " \t") != "" ||
+		strings.Trim(source[target.end:lineEnd], " \t") != "" ||
+		target.start > 0 && target.start < len(source) && source[target.start-1] == '\r' && source[target.start] == '\n' ||
+		target.end > 0 && target.end < len(source) && source[target.end-1] == '\r' && source[target.end] == '\n' {
+		return
+	}
+	for _, block := range markdownedit.Parse([]byte(source)) {
+		if block.Start <= target.start && target.start < block.End || block.Start < target.end && block.End > target.start {
+			return
+		}
+	}
+	var parsed markdown.Document
+	parsed.Parse(source)
+	index := 0
+	for _, block := range parsed.Blocks {
+		if block.Start < target.start {
+			index++
+		}
+	}
+	if index != target.index {
+		return
+	}
+	virtual := &renderedVirtualState{
+		kind: markdownedit.Paragraph, start: target.start, end: target.end,
+		suffix: source[target.start:target.end], insert: target.insert, depth: target.depth,
+	}
+	state.preview.layoutKey = previewLayoutKey{}
+	state.parsed = parsed
+	state.restoreRenderedStructureView(target.index, 0, virtual)
+}
+func (rich *renderedEditor) virtualState() *renderedVirtualState {
+	if !rich.virtual {
+		return nil
+	}
+	return &renderedVirtualState{
+		kind: rich.block.Kind, start: rich.virtualStart, end: rich.virtualEnd,
+		suffix: strings.Clone(rich.virtualSuffix), insert: strings.Clone(rich.virtualInsert), depth: rich.virtualDepth, literal: rich.virtualLiteral,
+	}
+}
+func (state *model) restoreRenderedStructureView(index, caret int, virtual *renderedVirtualState) bool {
+	if virtual == nil {
+		var result gfx.EventResult
+		if index < 0 || index >= len(state.parsed.Blocks) {
+			return false
+		}
+		if state.parsed.Blocks[index].Kind == markdown.Table {
+			cellBase := 0
+			for previous := range index {
+				if state.parsed.Blocks[previous].Kind == markdown.Table {
+					cellBase += len(state.parsed.Cells(&state.parsed.Blocks[previous]))
+				}
+			}
+			result = state.activateTableCell(cellBase)
+		} else {
+			result = state.activateRendered(index)
+		}
+		_, input := state.renderedStructureInput()
+		if input == nil || caret < 0 || caret > input.RuneCount() {
+			return false
+		}
+		input.MoveTo(caret, false)
+		state.focusRequest = result.Focus
+		return true
+	}
+	rich, valid := buildRenderedVirtualEditor(state.session.Current(), index, caret, virtual)
+	if !valid || index > len(state.parsed.Blocks) {
+		return false
+	}
+	state.rich = rich
+	state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}
+	state.focusRequest = richInputID
+	return true
+}
+func (state *model) renderedStructureInput() (int, *text.Editor) {
+	if state.codeBlock.active {
+		return state.codeBlock.renderedIndex, state.codeBlock.input
+	}
+	if state.table.active {
+		return state.table.renderedIndex, state.table.input
+	}
+	return state.rich.index, state.rich.input
+}
+func buildRenderedVirtualEditor(current *session.Document, index, caret int, virtual *renderedVirtualState) (renderedEditor, bool) {
+	return newRenderedVirtualEditor(current.ID, current.Text(), index, caret, virtual)
+}
+func newRenderedVirtualEditor(documentID int, source string, index, caret int, virtual *renderedVirtualState) (renderedEditor, bool) {
+	if index < 0 || virtual.start < 0 || virtual.end > len(source) ||
+		virtual.end-virtual.start < len(virtual.suffix) || virtual.depth < 0 ||
+		virtual.kind != markdownedit.Paragraph && virtual.kind != markdownedit.ListItem && virtual.kind != markdownedit.Heading && virtual.kind != markdownedit.Quote ||
+		!strings.HasSuffix(source[virtual.start:virtual.end], virtual.suffix) {
+		return renderedEditor{}, false
+	}
+	value := source[virtual.start : virtual.end-len(virtual.suffix)]
+	if virtual.literal {
+		value = visibleLiteralMarkdown(value)
+	}
+	if !utf8.ValidString(source[:virtual.start]) || !utf8.ValidString(value) || caret < 0 || caret > utf8.RuneCountInString(value) {
+		return renderedEditor{}, false
+	}
+	rich := renderedEditor{
+		active: true, virtual: true, index: index, documentID: documentID, source: source,
+		input: text.NewEditor(value), block: markdownedit.Block{Kind: virtual.kind},
+		virtualStart: virtual.start, virtualEnd: virtual.end, virtualSuffix: virtual.suffix,
+		virtualInsert: virtual.insert, virtualDepth: virtual.depth, virtualLiteral: virtual.literal,
+	}
+	if next, err := virtualBlockSource(&rich, value); err != nil || string(next) != source {
+		return renderedEditor{}, false
+	}
+	rich.input.MoveTo(caret, false)
+	rich.refreshVirtualBlock()
+	return rich, true
+}
+func buildRenderedTarget(current *session.Document, index int, virtual *renderedVirtualState) (renderedEditor, bool) {
+	source := current.Text()
+	var parsed markdown.Document
+	parsed.Parse(source)
+	if index < 0 || index > len(parsed.Blocks) {
+		return renderedEditor{}, false
+	}
+	if virtual != nil {
+		return buildRenderedVirtualEditor(current, index, 0, virtual)
+	}
+	blocks := markdownedit.Parse([]byte(source))
+	normalizeRenderedTasks(&parsed, blocks)
+	mapping := renderedMapping(&parsed, blocks)
+	if index >= len(mapping) || mapping[index] < 0 {
+		return renderedEditor{}, false
+	}
+	block := blocks[mapping[index]]
+	return renderedEditor{
+		active: true, index: index, sourceIndex: mapping[index], documentID: current.ID,
+		source: source, block: block, input: text.NewEditor(block.Visible),
+	}, true
+}

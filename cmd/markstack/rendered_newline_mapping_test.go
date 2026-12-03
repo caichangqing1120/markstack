@@ -100,7 +100,7 @@ func TestRenderedEnterSelectionAndProtectedLinkBoundaries(test *testing.T) {
 						context.Fatal(err)
 					}
 					supported := map[string]string{
-						"plain-control": "a\n\nd", "bold-selection": "**a**\n\n**d**", "cross-style-selection": "**ab**\n\ngh",
+						"plain-control": "a\n\nd", "partial-link": "[ab](https://example.invalid/raw?a=1&b=2)\n\n[cd](https://example.invalid/raw?a=1&b=2)", "partial-link-cross-refused": "[ab](https://example.invalid/raw?a=1&b=2)\n\nil", "bold-selection": "**a**\n\n**d**", "cross-style-selection": "**ab**\n\ngh",
 						"nested-cross-refused": "**a**\n\nail", "bold-start": "\n\n**abcd**", "bold-start-selection": "\n\n**cd**",
 						"bold-end-selection": "**ab**\n\n", "bold-all": "\n",
 					}

@@ -277,8 +277,6 @@ type renderedSelection struct {
 	clickX          float32
 	clickY          float32
 	extentIndex     int
-	history         renderedHistory
-	historyPosition int
 }
 
 func (state *model) selectRendered(index int) gfx.EventResult {
@@ -301,7 +299,6 @@ func (state *model) selectRendered(index int) gfx.EventResult {
 		// The input editor is about to be discarded. Sample its native units
 		// through the same identity-checked handoff as source or tab changes so
 		// the selection carries the groups instead of losing them.
-		selection.history, selection.historyPosition = state.renderedHistorySnapshot(current)
 	}
 	if selection.anchorVirtual != nil {
 		selection.setVirtualExtent(index, &state.parsed)
@@ -373,8 +370,6 @@ func (state *model) collapseRenderedSelection() gfx.EventResult {
 	if selection.anchorVirtual != nil {
 		if state.restoreRenderedStructureView(selection.anchorIndex, 0, selection.anchorVirtual) {
 			state.selection = renderedSelection{}
-			state.rich.renderedHistory, state.rich.sourceHistoryOffset = selection.history, selection.historyPosition
-			state.rich.trimHistory(current)
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 		}
 		return gfx.EventResult{Handled: true}
@@ -388,9 +383,6 @@ func (state *model) collapseRenderedSelection() gfx.EventResult {
 		if selection.anchorOffset >= 0 && selection.anchorOffset <= len(visible) && utf8.ValidString(visible[:selection.anchorOffset]) {
 			state.rich.input.MoveTo(utf8.RuneCountInString(visible[:selection.anchorOffset]), false)
 		}
-		state.rich.renderedHistory = selection.history
-		state.rich.sourceHistoryOffset = selection.historyPosition
-		state.rich.trimHistory(current)
 	} else {
 		state.selection = renderedSelection{}
 	}

@@ -68,7 +68,7 @@ func TestRenderedReadOutlineSourceBranchKeepsActualRedo(test *testing.T) {
 							}
 							expectRenderedCollisionSave(context, state, driver, filename, original)
 						}
-						if current.Editor.CanUndo() || len(state.rich.structureRedo) != 0 {
+						if current.Editor.CanUndo() {
 							context.Fatal("Source branch retained the discarded structural transaction")
 						}
 					})
@@ -120,7 +120,7 @@ func TestRenderedReadOutlineSourceNoopPreservesRedo(test *testing.T) {
 							context.Fatal(err)
 						}
 					}
-					if current.Editor.CommittedString() != before || len(state.rich.structureRedo) != 1 {
+					if current.Editor.CommittedString() != before {
 						context.Fatal("Source preedit invalidated committed history")
 					}
 					if _, err := state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextCancelComposition}); err != nil {
@@ -130,7 +130,7 @@ func TestRenderedReadOutlineSourceNoopPreservesRedo(test *testing.T) {
 						context.Fatal(err)
 					}
 				}
-				if current.Editor.CommittedString() != before || len(state.rich.structureRedo) != 1 || !current.Editor.CanRedo() {
+				if current.Editor.CommittedString() != before || !current.Editor.CanRedo() {
 					context.Fatal("Source cancellation/no-op discarded structural redo")
 				}
 				expectRenderedCollisionSave(context, state, driver, filename, original)
@@ -196,7 +196,7 @@ func TestRenderedReadOutlineSourceCommitInvalidatesCarrier(test *testing.T) {
 			if current.Editor.CommittedString() == before {
 				context.Fatal("Source commit fixture made no committed change")
 			}
-			if state.rich.input != nil || state.rich.active || state.selection.active || len(state.rich.structureRedo) != 0 || len(state.rich.crossRedo) != 0 || state.rich.sourceHistoryOffset != 0 {
+			if state.rich.input != nil || state.rich.active || state.selection.active {
 				context.Fatal("committed Source mutation retained the inactive rendered carrier")
 			}
 			expectRenderedCollisionSave(context, state, driver, filename, append([]byte{0xef, 0xbb, 0xbf}, []byte(current.Text())...))

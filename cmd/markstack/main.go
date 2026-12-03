@@ -267,7 +267,8 @@ type model struct {
 	previewRichFocused     bool
 	richScrollFocus        *text.Editor
 	richScrollDocument     int
-	renderedDocuments      renderedDocumentHistories
+	viewDocument           *session.Document
+	viewEditor             *text.Editor
 	codeBlock              codeBlockEditor
 	codeCopy               codeCopyFeedback
 	table                  tableEditor
@@ -777,9 +778,12 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		}
 	}
 	if event.Target == renderedSelectionID && state.selection.active && event.Modifiers == primaryModifier() && !event.Release && (event.Text == "z" || event.Text == "y") {
-		if _, handled := state.stepStructureHistory(event.Text == "z"); handled {
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+		command := app.TextUndo
+		if event.Text == "y" {
+			command = app.TextRedo
 		}
+		state.stepSourceHistory(command, false)
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	if event.Target == renderedSelectionID && event.Key == gfx.KeyEscape && state.selection.active {
 		return state.collapseRenderedSelection()
@@ -1846,8 +1850,8 @@ func (state *model) prepareDocumentNavigation() bool {
 }
 
 func (state *model) resetDocumentView() {
-	state.storeRenderedDocumentHistory()
-	if current := state.session.Current(); current == nil || current.Editor != state.renderedDocuments.editor.Value() {
+	state.storeDocumentView()
+	if current := state.session.Current(); current == nil || state.viewDocument == nil || current.Editor != state.viewDocument.Editor {
 		state.preview = previewView{}
 		state.parsed = markdown.Document{}
 		state.compositionPreview = markdown.Document{}
@@ -1890,7 +1894,7 @@ func (state *model) resetDocumentView() {
 	if current := state.session.Current(); current != nil && (current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind) {
 		state.mode = editMode
 	}
-	state.restoreRenderedDocumentHistory()
+	state.restoreDocumentView()
 }
 
 func (state *model) newDocument() gfx.EventResult {

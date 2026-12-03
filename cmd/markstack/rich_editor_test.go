@@ -577,7 +577,7 @@ func TestRenderedMixedWrappedCompositionCommitsOneLeaf(t *testing.T) {
 	}
 }
 
-func TestRenderedMixedWrappedCrossLeafReplacementRejectsWithoutDataLoss(t *testing.T) {
+func TestRenderedMixedWrappedCrossLeafReplacementUsesCommandWithoutDataLoss(t *testing.T) {
 	state, driver := testDriver(t)
 	source := "before " + strings.Repeat("中", 44) + " **boldword** after *italicword* [link](https://example.invalid/stays) tail\n\nTail\n"
 	state.session.Current().Replace(source)
@@ -597,9 +597,13 @@ func TestRenderedMixedWrappedCrossLeafReplacementRejectsWithoutDataLoss(t *testi
 	if state.rich.input == nil {
 		t.Fatalf("cross-leaf rejection lost active input: mode=%v message=%q", state.mode, state.message)
 	}
-	if got := state.session.Current().Text(); got != source || state.rich.input.String() != visible || state.mode != renderedMode || state.message == "" || !hasText(driver, state.message) {
-		t.Fatalf("cross-leaf rejection mode=%v source=%q input=%q message=%q", state.mode, got, state.rich.input.String(), state.message)
+	if got := state.session.Current().Text(); !strings.Contains(got, "X[nk](https://example.invalid/stays) tail\n\nTail\n") || state.mode != renderedMode {
+		t.Fatalf("cross-leaf command=%q", got)
 	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != source {
+		t.Fatal("cross-leaf replacement did not undo atomically")
+	}
+
 	state.rich.input.MoveTo(from+2, false)
 	if err := driver.Type("新"); err != nil {
 		t.Fatal(err)
@@ -609,7 +613,7 @@ func TestRenderedMixedWrappedCrossLeafReplacementRejectsWithoutDataLoss(t *testi
 	}
 }
 
-func TestRenderedMixedWrappedCrossLeafCompositionDoesNotStart(t *testing.T) {
+func TestRenderedMixedWrappedCrossLeafCompositionDefersSourceUntilCommit(t *testing.T) {
 	state, driver := testDriver(t)
 	source := "before **boldword** after *italicword* [link](https://example.invalid/stays)\n"
 	state.session.Current().Replace(source)
@@ -626,9 +630,19 @@ func TestRenderedMixedWrappedCrossLeafCompositionDoesNotStart(t *testing.T) {
 	if err := driver.Compose("pin"); err != nil {
 		t.Fatal(err)
 	}
-	if _, composing := state.rich.input.Composition(); composing || state.rich.input.String() != visible || state.session.Current().Text() != source || state.message == "" {
-		t.Fatalf("cross-leaf preedit source=%q visible=%q composing=%v message=%q", state.session.Current().Text(), state.rich.input.String(), composing, state.message)
+	if _, composing := state.rich.input.Composition(); !composing || state.session.Current().Text() != source {
+		t.Fatal("cross-style preedit changed committed source")
 	}
+	if err := driver.Type("拼"); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.session.Current().Text(); !strings.Contains(got, "拼") || !strings.Contains(got, "https://example.invalid/stays") {
+		t.Fatalf("cross-style commit=%q", got)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != source {
+		t.Fatal("cross-style composition did not undo atomically")
+	}
+
 }
 
 func TestRenderedMixedWrappedCrossStyleEditPreservesLinkAndHistory(t *testing.T) {
@@ -666,9 +680,7 @@ func TestRenderedMixedWrappedCrossStyleEditPreservesLinkAndHistory(t *testing.T)
 		t.Fatalf("cross-style redo=%q mode=%v", got, state.mode)
 	}
 	state.resetRenderedInputHistory()
-	if len(state.rich.crossUndo) != 0 || len(state.rich.crossRedo) != 0 || state.rich.appliedEdits != 0 || state.rich.undoneEdits != 0 {
-		t.Fatalf("format boundary retained cross history: undo=%d redo=%d applied=%d undone=%d", len(state.rich.crossUndo), len(state.rich.crossRedo), state.rich.appliedEdits, state.rich.undoneEdits)
-	}
+
 }
 
 func TestRenderedSuccessiveCrossStyleEditsUndoAndRedoInOrder(t *testing.T) {
@@ -894,7 +906,7 @@ func TestRenderedInvalidLinkLabelRefusesWithoutSwitching(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.session.Current().Text(); got != "[label](https://example.com)\n" || state.mode != renderedMode || !strings.Contains(state.message, "源码") {
+	if got := state.session.Current().Text(); got != "[label](https://example.com)\n" || state.mode != renderedMode || state.message == "" {
 		t.Fatalf("invalid link label mode=%v source=%q", state.mode, got)
 	}
 }
@@ -926,7 +938,7 @@ func TestRenderedStyledUndoRedoSharesSourceHistory(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.session.Current().Text(); got != "**boldA**\n" {
+	if got := state.session.Current().Text(); got != "**bold**\n" {
 		t.Fatalf("styled source undo = %q", got)
 	}
 }
@@ -1093,14 +1105,14 @@ func TestRenderedCoalescedUndoRedoSharesSourceHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := state.session.Current().Text(); got != "# TitleAB\n" {
-		t.Fatalf("coalesced redo = %q rich=%q applied=%d undone=%d canRedo=%v sourceCanRedo=%v message=%q", got, state.rich.input.String(), state.rich.appliedEdits, state.rich.undoneEdits, state.rich.input.CanRedo(), state.session.Current().Editor.CanRedo(), state.message)
+		t.Fatalf("coalesced redo = %q rich=%q applied=%d undone=%d canRedo=%v sourceCanRedo=%v message=%q", got, state.rich.input.String(), 0, 0, state.rich.input.CanRedo(), state.session.Current().Editor.CanRedo(), state.message)
 	}
 	clickID(t, driver, editModeID)
 	clickID(t, driver, sourceID)
 	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.session.Current().Text(); got != "# TitleA\n" {
+	if got := state.session.Current().Text(); got != "# Title\n" {
 		t.Fatalf("source history after rich redo = %q", got)
 	}
 }

@@ -315,7 +315,7 @@ func TestRenderedFormatHistoryMatchesSourceHistoryCapacity(test *testing.T) {
 				test.Fatalf("format history capacity lost transaction %c/%d: mode=%v source=%q", command, operation, state.mode, state.session.Current().Text())
 			}
 		}
-		if command == 'z' && (state.session.Current().Editor.CanUndo() || len(state.rich.crossUndo) != 0) {
+		if command == 'z' && state.session.Current().Editor.CanUndo() {
 			test.Fatal("view metadata retained transactions beyond the source history capacity")
 		}
 	}

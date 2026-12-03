@@ -100,6 +100,12 @@ func (state *model) toggleTaskAt(index int) gfx.EventResult {
 	}
 	caret := utf8.RuneCountInString(source[:block.Start])
 	target := shiftedSelection(selection, caret)
+	if keepSelection {
+		if sourceSelection, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+			target = sourceRuneRange(source, sourceSelection)
+		}
+	}
+	state.rememberCurrentView(true)
 	position := block.TaskStart + 1
 	patch := markdownedit.SourcePatch{Start: position, End: position + 1, Text: string(next[position : position+1])}
 	if err := applyMarkdownPatch(current, patch, target, target); err != nil {
@@ -115,13 +121,7 @@ func (state *model) toggleTaskAt(index int) gfx.EventResult {
 	} else {
 		state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}
 		state.selection = renderedSelection{}
-		history, offset := state.rich.renderedHistory, state.rich.appliedEdits+state.rich.sourceHistoryOffset
-		if state.rich.documentID != current.ID || state.rich.source != source {
-			history, offset = renderedHistory{}, 0
-		}
-		state.rich = renderedEditor{documentID: current.ID, source: current.Text(), renderedHistory: history, sourceHistoryOffset: offset + 1}
-		state.rich.crossRedo, state.rich.structureRedo = nil, nil
-		state.rich.trimHistory(current)
+		state.rich = renderedEditor{documentID: current.ID, source: current.Text()}
 	}
 	state.focusRequest = result.Focus
 	return result

@@ -10,9 +10,8 @@ func TestRenderedContextCutHintOnlyForUnsafeSelection(t *testing.T) {
 		wantHint, wantHintEN   string
 	}{
 		{
-			name: "linked label needs source mode", source: "Alpha [beta](https://example.com) tail\n",
-			selectText: true, wantLabel: "剪切（需源码模式）", wantLabelEN: "Cut (source mode)",
-			wantHint: "请在源码模式修改", wantHintEN: "Edit in source mode",
+			name: "linked label uses commands", source: "Alpha [beta](https://example.com) tail\n",
+			selectText: true, wantLabel: "剪切", wantLabelEN: "Cut",
 		},
 		{
 			name: "safe bold token stays normal", source: "Alpha **beta** tail\n",

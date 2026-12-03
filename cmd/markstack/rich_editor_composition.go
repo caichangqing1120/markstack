@@ -10,6 +10,7 @@ import (
 
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownedit/command"
 )
 
 // pendingCompositionFocus names the native editor that owns uncommitted
@@ -142,13 +143,6 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 	if result, handled := state.pasteRenderedCommand(event); handled {
 		return result, nil
 	}
-	if event.Kind == app.TextPaste && strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") {
-		state.message = state.local("多行内容无法安全粘贴到此排版块；原文未改，请手动切换源码模式", "Cannot safely paste multiple lines into this rendered block; source unchanged. Edit in source mode.")
-		state.invalidator.Invalidate()
-		result := app.TextStateOf(rich.input)
-		result.Redraw = true
-		return result, nil
-	}
 
 	if _, composing := rich.input.Composition(); !composing && state.slashTextEvent(event) {
 		state.invalidator.Invalidate()
@@ -194,9 +188,10 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		// leave no composition-only state behind.
 		event.Apply(rich.input)
 		rich.compositionEdit = false
+		rich.compositionSelection = nil
+		rich.pendingView = nil
 		rich.compositionStart = text.Range{}
 		rich.pendingCross = false
-		rich.virtualEdit = false
 		state.invalidator.Invalidate()
 		return app.TextStateOf(rich.input), nil
 	}
@@ -250,18 +245,13 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 	rich.caretFromPointer, rich.wrapGoalActive = false, false
 	if event.Kind == app.TextPasteNoText {
 		current := state.session.Current()
-		if current == nil || !rich.active || rich.virtual || rich.source != current.Text() || rich.block.Kind != markdownedit.Paragraph ||
-			rich.block.Start < 0 || rich.block.End > len(rich.source) || rich.source[rich.block.Start:rich.block.End] != rich.block.Visible {
-			state.message = "此排版位置无法安全粘贴图片；请切源码模式"
+		sel, ok := state.markdownCommandSelection(app.TextEvent{})
+		if current == nil || !ok {
 			return app.TextStateOf(rich.input), nil
 		}
-		selection := rich.input.Selection()
-		if selection.Start != selection.End {
-			state.message = "请将光标定位到单个文字位置再粘贴图片"
-			return app.TextStateOf(rich.input), nil
-		}
-		position := rich.block.Start + byteOffsetOfRune(rich.input.String(), selection.Start)
-		if err := state.pasteMarkdownClipboardImage(current, position, position); err != nil {
+		start, end := sel.Range()
+		state.rememberCurrentView(true)
+		if err := state.pasteMarkdownClipboardImage(current, start, end, true); err != nil {
 			state.message = err.Error()
 			return app.TextStateOf(rich.input), nil
 		}
@@ -281,22 +271,13 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		if result := state.mergeRenderedParagraph(); result.Handled {
 			state.focusRequest = result.Focus
 			state.invalidator.Invalidate()
-			next := renderedHistoryInputState(state.rich.input)
+			next := renderedInputState(state.rich.input)
 			next.Redraw = true
 			return next, nil
 		}
 	}
 	marked, composing := rich.input.Composition()
-	if rich.virtual && !composing && (event.Kind != app.TextCommandEvent || event.Command != app.TextUndo && event.Command != app.TextRedo) {
-		rich.virtualBeforeSelect = rich.input.Selection()
-		if rich.input.Caret() == rich.virtualBeforeSelect.Start {
-			rich.virtualBeforeSelect.Start, rich.virtualBeforeSelect.End = rich.virtualBeforeSelect.End, rich.virtualBeforeSelect.Start
-		}
-		if event.HasReplacement {
-			rich.virtualBeforeSelect = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
-		}
-		rich.virtualEdit = true
-	}
+
 	if composing {
 		if event.HasReplacement && event.Replacement.Start == marked.Start && event.Replacement.End == marked.End &&
 			(event.Kind == app.TextSetMarked || event.Kind == app.TextInsert || event.Kind == app.TextPaste) {
@@ -320,7 +301,8 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			rich.input.SetSelection(rich.compositionStart)
 		}
 		rich.pendingCross = false
-		rich.virtualEdit = false
+		rich.compositionSelection = nil
+		rich.pendingView = nil
 		return app.TextStateOf(rich.input), nil
 	}
 	if event.Kind == app.TextCommandEvent && !composing && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
@@ -329,17 +311,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		if current == nil || current.ID != rich.documentID {
 			return app.TextStateOf(rich.input), nil
 		}
-		stack := rich.crossUndo
-		hasInputHistory := rich.input.CanUndo()
-		if event.Command == app.TextRedo {
-			stack = rich.crossRedo
-			hasInputHistory = rich.input.CanRedo()
-		}
-		if len(stack) > 0 && (!stack[len(stack)-1].inputChanged || !hasInputHistory) {
-			if result, handled := state.stepCrossHistory(event.Command == app.TextUndo, false); handled {
-				return result, nil
-			}
-		}
+		return state.stepSourceHistory(event.Command, false), nil
 	}
 	if !rich.virtual && !composing && (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextSetMarked || event.Kind == app.TextCommandEvent && (event.Command == app.TextDeleteBackward || event.Command == app.TextDeleteForward)) {
 		selection := rich.input.Selection()
@@ -361,25 +333,37 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 				replacement = ""
 			}
 			if _, err := markdownedit.ReplaceSelection([]byte(rich.source), rich.block, startByte, endByte, replacement); err != nil {
-				state.message = "跨格式选区无法安全替换；原文未改，请切源码模式处理"
-				state.invalidator.Invalidate()
-				result := app.TextStateOf(rich.input)
-				result.Redraw = true
-				return result, nil
+				if sel, ok := state.markdownCommandSelection(event); ok {
+					if event.Kind == app.TextSetMarked {
+						target := state.captureViewTarget(state.session.Current())
+						target.InputSelection = rich.compositionStart
+						rich.pendingView = &target
+						rich.compositionSelection = &sel
+						rich.compositionEdit = true
+						event.Apply(rich.input)
+						return app.TextStateOf(rich.input), nil
+					}
+					r := command.InsertText([]byte(rich.source), sel, replacement, state.session.Current().Newline())
+					expected := rich.block.Visible[:startByte] + replacement + rich.block.Visible[endByte:]
+					r = state.validateRenderedReplacement(r, expected)
+					state.applyMarkdownCommand(sel, r, true)
+					return renderedInputState(state.rich.input), nil
+				}
+				return app.TextStateOf(rich.input), nil
 			}
 			rich.input.BreakUndoGroup()
 			rich.pendingCross = true
 			rich.crossStart, rich.crossEnd = startByte, endByte
-			rich.crossSelection = text.Range{Start: start, End: end}
-			caret := rich.input.Caret()
-			if event.HasReplacement {
-				caret = event.Replacement.End
-			}
-			if caret == start {
-				rich.crossSelection.Start, rich.crossSelection.End = rich.crossSelection.End, rich.crossSelection.Start
-			}
-			rich.crossInputChange = false
+
 		}
+	}
+	if !composing && (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextSetMarked || event.Kind == app.TextCommandEvent && (event.Command == app.TextDeleteBackward || event.Command == app.TextDeleteForward)) {
+		target := state.captureViewTarget(state.session.Current())
+		if event.HasReplacement {
+			target.InputSelection = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
+		}
+		rich.pendingView = &target
+		rich.pendingCommand = event.Command
 	}
 	previous := rich.input.String()
 	beforeSelection := rich.input.Selection()
@@ -392,20 +376,28 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 	if composing {
 		beforeSelection = rich.compositionStart
 	}
-	hadInputHistory := false
-	if event.Kind == app.TextCommandEvent {
-		switch event.Command {
-		case app.TextUndo:
-			hadInputHistory = rich.input.CanUndo()
-		case app.TextRedo:
-			hadInputHistory = rich.input.CanRedo()
+	event.Apply(rich.input)
+	if rich.compositionSelection != nil && composing {
+		if _, pending := rich.input.Composition(); !pending {
+			before := rich.block.Visible
+			from, to := byteOffsetOfRune(before, rich.compositionStart.Start), byteOffsetOfRune(before, rich.compositionStart.End)
+			value := rich.input.String()
+			end := len(value) - (len(before) - to)
+			if from <= end && end <= len(value) && strings.HasPrefix(value, before[:from]) && strings.HasSuffix(value, before[to:]) {
+				sel := *rich.compositionSelection
+				r := state.validateRenderedReplacement(command.InsertText([]byte(rich.source), sel, value[from:end], state.session.Current().Newline()), value)
+				if r.Err != nil {
+					state.refuseRenderedInput(before, value)
+					state.message = r.Err.Error()
+					return app.TextStateOf(state.rich.input), nil
+				}
+				state.applyMarkdownCommand(sel, r, true)
+				return renderedInputState(state.rich.input), nil
+			}
 		}
 	}
-	event.Apply(rich.input)
+
 	if previous != rich.input.String() {
-		if rich.pendingCross {
-			rich.crossInputChange = true
-		}
 		if composing || event.Kind == app.TextSetMarked {
 			rich.compositionEdit = true
 		}
@@ -429,73 +421,10 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		}
 		if previous != "" && rich.input.String() == "" {
 			if _, pending := rich.input.Composition(); !pending && state.finishRenderedEmptyParagraph(beforeSelection) {
-				return renderedHistoryInputState(state.rich.input), nil
+				return renderedInputState(state.rich.input), nil
 			}
 		}
 		return app.TextStateOf(rich.input), nil
 	}
-	undo := event.Command == app.TextUndo
-	if result, handled := state.stepCrossHistory(undo, hadInputHistory); handled {
-		return result, nil
-	}
-	if previous == rich.input.String() {
-		return state.stepSourceHistory(event.Command, hadInputHistory), nil
-	}
-	limit := rich.appliedEdits
-	if !undo {
-		limit = rich.undoneEdits
-	}
-	var next []byte
-	var err error
-	if rich.virtual {
-		next, err = virtualBlockSource(rich, rich.input.String())
-	} else {
-		next, err = markdownedit.Replace([]byte(rich.source), rich.block, rich.input.String())
-	}
-	if err != nil {
-		state.restoreRenderedHistory(undo, 0)
-		return app.TextStateOf(rich.input), nil
-	}
-	current := state.session.Current()
-	want := string(next)
-	steps := 0
-	for current.Text() != want && steps < limit {
-		var changed bool
-		if undo {
-			changed = current.Editor.Undo()
-		} else {
-			changed = current.Editor.Redo()
-		}
-		if !changed {
-			break
-		}
-		steps++
-	}
-	if current.Text() != want {
-		state.restoreRenderedHistory(undo, steps)
-		state.message = "无法同步撤销历史；原文未改变"
-		return app.TextStateOf(rich.input), nil
-	}
-	if rich.virtual {
-		rich.moveVirtualTextHistory(undo, steps)
-	}
-	if undo {
-		rich.appliedEdits -= steps
-		rich.undoneEdits += steps
-	} else {
-		rich.appliedEdits += steps
-		rich.undoneEdits -= steps
-	}
-	rich.source = current.Text()
-	rich.trimHistory(current)
-	if rich.virtual {
-		rich.virtualEnd = rich.virtualStart + len(rich.input.String()) + len(rich.virtualSuffix)
-		rich.refreshVirtualBlock()
-		return app.TextStateOf(rich.input), nil
-	}
-	blocks := markdownedit.Parse([]byte(rich.source))
-	if rich.sourceIndex < len(blocks) && blocks[rich.sourceIndex].Editable && blocks[rich.sourceIndex].Visible == rich.input.String() {
-		rich.block = blocks[rich.sourceIndex]
-	}
-	return app.TextStateOf(rich.input), nil
+	return state.stepSourceHistory(event.Command, false), nil
 }

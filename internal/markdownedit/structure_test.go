@@ -70,7 +70,7 @@ func TestM1TableBoundaryAndStaleSource(test *testing.T) {
 			test.Fatalf("stale table edit=%v", err)
 		}
 	}
-	for _, value := range []string{"| a | b |\n| --- | --- |\n| c |", "| a |\n| --- |\n| **bold** |"} {
+	for _, value := range []string{"| a | b |\n| --- | --- |\n| c |", "| a |\n| --- |\n| <widget>raw</widget> |"} {
 		source := []byte(value)
 		if CanEditTable(source, Parse(source)[0]) {
 			test.Fatalf("non-rectangular or styled table considered simple: %q", value)

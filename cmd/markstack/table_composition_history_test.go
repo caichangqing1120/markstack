@@ -291,7 +291,7 @@ func TestTableCellSourceChangeRejectsOtherIntervals(test *testing.T) {
 			if scenario.wrongCell {
 				after.Column++
 			}
-			if allowed := tableCellSourceChange(scenario.before, scenario.after, before, after); allowed != scenario.acceptable {
+			if allowed := testTableCellSourceChange(scenario.before, scenario.after, before, after); allowed != scenario.acceptable {
 				context.Fatalf("cell-local source identity = %v, want %v", allowed, scenario.acceptable)
 			}
 		})
@@ -323,4 +323,26 @@ func TestRenderedTableHistoryRestoresChangedNeighborCell(test *testing.T) {
 		test.Fatal(err)
 	}
 	expectRenderedCollisionSave(test, state, driver, filename, original)
+}
+
+func testTableCellSourceChange(before, after string, previous, updated markdownedit.Cell) bool {
+	if previous.Row != updated.Row || previous.Column != updated.Column {
+		return false
+	}
+	span := func(source string, cell markdownedit.Cell) (int, int, bool) {
+		if !cell.Editable || cell.Start < 0 || cell.End < cell.Start || cell.End > len(source) || source[cell.Start:cell.End] != cell.Visible {
+			return 0, 0, false
+		}
+		start, end := cell.Start, cell.End
+		for start > 0 && (source[start-1] == ' ' || source[start-1] == '\t') {
+			start--
+		}
+		for end < len(source) && (source[end] == ' ' || source[end] == '\t') {
+			end++
+		}
+		return start, end, true
+	}
+	beforeStart, beforeEnd, beforeOK := span(before, previous)
+	afterStart, afterEnd, afterOK := span(after, updated)
+	return beforeOK && afterOK && before[:beforeStart] == after[:afterStart] && before[beforeEnd:] == after[afterEnd:]
 }

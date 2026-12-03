@@ -381,9 +381,6 @@ func TestRenderedStructuralRedoSurvivesCompositionCancel(test *testing.T) {
 				if err := driver.Pump(); err != nil {
 					context.Fatal(err)
 				}
-				if hasLegacyStructureRedo(state.rich.structureRedo) {
-					context.Fatal("committed formatting retained an obsolete structural redo")
-				}
 				formatted := append([]byte{0xef, 0xbb, 0xbf}, []byte("**abcd**\r\n")...)
 				for _, step := range []struct {
 					command rune

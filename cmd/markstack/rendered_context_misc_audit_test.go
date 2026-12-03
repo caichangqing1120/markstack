@@ -9,7 +9,7 @@ import (
 	"github.com/vivaui/viva/text"
 )
 
-func TestRenderedContextKeyboardSkipsDisabledCut(t *testing.T) {
+func TestRenderedContextKeyboardReachesSupportedLinkCut(t *testing.T) {
 	keyboardAuditEnvironment(t)
 	state, driver := testDriver(t)
 	const source = "Alpha [beta](https://example.com) tail\n"
@@ -35,8 +35,8 @@ func TestRenderedContextKeyboardSkipsDisabledCut(t *testing.T) {
 	if err := driver.Key(gfx.KeyDown, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := driver.Snapshot().Focused; got != renderedContextItems.At(renderedContextPaste) || state.rich.input.Selection() != (text.Range{Start: 6, End: 10}) || state.session.Current().Text() != source {
-		t.Fatalf("Down reached disabled Cut or changed selection: focus=%v selection=%+v source=%q", got, state.rich.input.Selection(), state.session.Current().Text())
+	if got := driver.Snapshot().Focused; got != renderedContextItems.At(renderedContextCut) || state.rich.input.Selection() != (text.Range{Start: 6, End: 10}) || state.session.Current().Text() != source {
+		t.Fatalf("Down skipped supported Cut or changed selection: focus=%v selection=%+v source=%q", got, state.rich.input.Selection(), state.session.Current().Text())
 	}
 }
 

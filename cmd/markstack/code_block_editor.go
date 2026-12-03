@@ -91,7 +91,7 @@ func (state *model) activateCodeBlock(index int) gfx.EventResult {
 		state.rich.emptyTarget = nil
 		state.codeBlock = codeBlockEditor{}
 		state.table = tableEditor{}
-		state.message = "此代码块无法在排版模式安全编辑；请手动切换 Markdown 源码模式"
+		state.explainMarkdownRawBlock(state.parsed.Blocks[index].Start, state.parsed.Blocks[index].End)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 	}
 	block := blocks[sourceIndex]
@@ -115,6 +115,9 @@ func (state *model) refuseCodeBlockInput(beforeSelection *text.Range) {
 }
 
 func (state *model) onCodeBlockTextEvent(event app.TextEvent) (app.TextState, error) {
+	if event.Kind == app.TextPaste {
+		event.Text = normalizeRenderedClipboard(event.Text)
+	}
 	input := state.codeBlock.input
 	if input == nil {
 		return app.TextState{}, nil
@@ -135,10 +138,10 @@ func (state *model) onCodeBlockTextEvent(event app.TextEvent) (app.TextState, er
 		switch event.Command {
 		case app.TextInsertNewline:
 			state.insertCodeNewline()
-			return renderedHistoryInputState(state.codeBlock.input), nil
+			return renderedInputState(state.codeBlock.input), nil
 		case app.TextDeleteBackward, app.TextDeleteForward:
 			if result := state.revertEmptyCodeBlock(); result.Handled {
-				next := renderedHistoryInputState(state.codeBlock.input)
+				next := renderedInputState(state.codeBlock.input)
 				next.Redraw = result.Repaint
 				return next, nil
 			}
@@ -187,7 +190,6 @@ func (state *model) selectFencedCode() gfx.EventResult {
 		first: 0, last: last, firstOffset: 0, lastOffset: len(renderedPlain(&state.parsed, last)),
 		anchorIndex: code.renderedIndex, anchorOffset: len(renderedPlain(&state.parsed, code.renderedIndex)), extentIndex: last,
 	}
-	selection.history, selection.historyPosition = state.renderedHistorySnapshot(current)
 	selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
 	selection.editable = false
 	state.deactivateRenderedView(current)
@@ -278,7 +280,7 @@ func (state *model) applyCodeLanguage(apply bool, language string) gfx.EventResu
 		}
 		blocks := markdownedit.Parse([]byte(next))
 		code.block, code.source = blocks[code.sourceIndex], next
-		state.moveInactiveRenderedHistory(current, source, 1, true)
+		state.syncInactiveViewSource(current, source)
 	}
 	code.languageInput = nil
 	state.message = ""
@@ -743,9 +745,9 @@ func (state *model) deleteCodeBlock(requireEmpty bool) gfx.EventResult {
 	}
 	at := context.start + len(before)
 	state.commitFormat(context, context.start, context.end, before+after, at, at, markdownedit.Paragraph, -1)
-	if n := len(state.rich.structureUndo); n > 0 {
-		state.rich.structureUndo[n-1].noBackspaceUndo = true
-	}
+	target := state.captureViewTarget(current)
+	target.BackspaceUndo = false
+	current.RememberViewTarget(target, false)
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 }
 
@@ -858,58 +860,14 @@ func (state *model) indentSelectedCodeLines(backward bool) {
 }
 
 func (state *model) stepCodeBlockHistory(command app.TextCommand) app.TextState {
-	if !state.flushCardDraft() {
-		return renderedHistoryInputState(state.codeBlock.input)
-	}
-	code := &state.codeBlock
 	current := state.session.Current()
-	if current == nil || code.input == nil {
-		return app.TextState{}
+	if current == nil || state.codeBlock.documentID != current.ID || state.codeBlock.source != current.Text() {
+		return renderedInputState(state.codeBlock.input)
 	}
-	if code.documentID != current.ID || code.source != current.Text() {
-		return app.TextStateOf(code.input)
+	if !state.flushCardDraft() {
+		return renderedInputState(state.codeBlock.input)
 	}
-	if result, handled := state.stepInactiveRenderedHistory(command, code.input); handled {
-		return result
-	}
-	before := current.Text()
-	changed := false
-	if command == app.TextUndo {
-		changed = state.stepMarkdownEdit(current, true)
-	} else {
-		changed = state.stepMarkdownEdit(current, false)
-	}
-	if !changed {
-		return app.TextStateOf(code.input)
-	}
-	if state.restoreOtherRenderedHistory(current, before, command) {
-		state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}
-		return renderedHistoryInputState(state.rich.input)
-	}
-	delta := 1
-	if command == app.TextUndo {
-		delta = -1
-	}
-	blocks := markdownedit.Parse([]byte(current.Text()))
-	if code.sourceIndex >= 0 && code.sourceIndex < len(blocks) && (codeBlockSourceChange(before, current.Text(), code.block, blocks[code.sourceIndex]) || fenceLanguageSourceChange(before, current.Text(), code.block, blocks[code.sourceIndex])) {
-		state.moveInactiveRenderedHistory(current, before, delta, false)
-		caret := min(code.input.Caret(), utf8.RuneCountInString(blocks[code.sourceIndex].Code.Visible))
-		code.input = text.NewEditor(blocks[code.sourceIndex].Code.Visible)
-		if selection, valid := codeSourceHistorySelection(current, blocks[code.sourceIndex]); valid {
-			code.input.SetSelection(selection)
-		} else {
-			code.input.MoveTo(caret, false)
-		}
-		code.block, code.source, code.languageInput = blocks[code.sourceIndex], current.Text(), nil
-		return app.TextStateOf(code.input)
-	}
-	if result, restored := state.restoreSpecialSourceHistory(current, before, command); restored {
-		return result
-	}
-	state.moveInactiveRenderedHistory(current, before, delta, false)
-	previousState := app.TextStateOf(code.input)
-	state.specialHistorySourceFallback()
-	return previousState
+	return state.stepSourceHistory(command, false)
 }
 
 func (state *model) syncCodeBlock(current *session.Document) {
@@ -925,7 +883,7 @@ func (state *model) syncCodeBlockEdit(current *session.Document, beforeSelection
 		state.codeBlock = codeBlockEditor{}
 		return
 	}
-	defer state.moveInactiveRenderedHistory(current, current.Text(), 1, true)
+	defer state.syncInactiveViewSource(current, current.Text())
 	if _, composing := code.input.Composition(); composing || code.input.String() == code.block.Code.Visible {
 		return
 	}
@@ -978,6 +936,10 @@ func (state *model) syncCodeBlockEdit(current *session.Document, beforeSelection
 	afterRange := codeSelectionInSource(string(next), body.Start, value, directedCodeSelection(code.input))
 	beforeSel := editing.TextSelection(byteOffsetOfRune(code.source, beforeRange.Start), byteOffsetOfRune(code.source, beforeRange.End))
 	afterSel := editing.TextSelection(byteOffsetOfRune(string(next), afterRange.Start), byteOffsetOfRune(string(next), afterRange.End))
+	beforeTarget := state.captureViewTarget(current)
+	beforeTarget.Selection = beforeSel
+	beforeTarget.InputSelection = before
+	current.RememberViewTarget(beforeTarget, true)
 	current.RememberViewSelection(beforeSel)
 	err = current.ApplyPatches([]session.Patch{{Start: body.Start + start, End: body.Start + endBefore, Text: inserted}}, beforeRange, afterRange)
 	if err != nil {
@@ -987,6 +949,7 @@ func (state *model) syncCodeBlockEdit(current *session.Document, beforeSelection
 	current.RememberViewSelection(afterSel)
 	code.pendingBefore = nil
 	code.block, code.source = blocks[code.sourceIndex], current.Text()
+	state.rememberCurrentView(false)
 	state.message = ""
 }
 

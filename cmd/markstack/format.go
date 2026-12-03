@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"strconv"
 	"strings"
 
@@ -220,13 +219,12 @@ func (state *model) prepareInlineShortcut() {
 		return
 	}
 	current := state.session.Current()
-	candidate, ok := renderedHistoryTarget(current, rich.index, nil)
+	candidate, ok := buildRenderedTarget(current, rich.index, nil)
 	if !ok || candidate.block.Visible != rich.block.Visible || candidate.block.Start != rich.virtualStart {
 		return
 	}
 	selection := rich.input.Selection()
 	restoreRenderedInputSelection(candidate.input, selection, rich.input.Caret() == selection.Start)
-	candidate.renderedHistory, candidate.sourceHistoryOffset = state.renderedHistorySnapshot(current)
 	state.rich = candidate
 }
 
@@ -378,12 +376,8 @@ func (state *model) resetRenderedInputHistory() {
 	}
 	state.rich.input = text.NewEditor(state.rich.block.Visible)
 	state.rich.input.SetSelection(selection)
-	state.rich.sourceHistoryOffset += state.rich.appliedEdits
-	state.rich.appliedEdits = 0
-	state.rich.undoneEdits = 0
+	state.rich.typed = false
 	state.rich.pendingCross = false
-	state.rich.crossUndo = nil
-	state.rich.crossRedo = nil
 }
 
 func (state *model) resetRenderedFormatHistory(before string) {
@@ -395,32 +389,13 @@ func (state *model) resetRenderedFormatHistoryWithContinuation(before string, co
 	if !continueLink {
 		rich.linkContinueSourceEnd = 0
 	}
-	visible := rich.input.String()
-	beforeLinkOutside := rich.linkOutside
-	selection := rich.input.Selection()
-	if rich.input.Caret() == selection.Start {
-		selection.Start, selection.End = selection.End, selection.Start
-	}
-	history, redo := rich.crossUndo, rich.crossRedo
+	selection := directedCodeSelection(rich.input)
 	state.resetRenderedInputHistory()
-	rich.crossUndo, rich.crossRedo = history, redo
 	rich.linkContinuePending = continueLink
 	if continueLink {
 		rich.linkContinueCaret = max(selection.Start, selection.End)
 	}
-	if before == rich.source {
-		return
-	}
-	rich.crossRedo, rich.structureRedo = nil, nil
-	rich.sourceHistoryOffset++
-	rich.crossUndo = appendRenderedHistory(history, renderedCrossEdit{
-		beforeSourceHash: sha256.Sum256([]byte(before)), afterSourceHash: sha256.Sum256([]byte(rich.source)),
-		beforeVisibleHash: sha256.Sum256([]byte(visible)), afterVisibleHash: sha256.Sum256([]byte(rich.block.Visible)),
-		beforeSelect: selection, afterSelect: selection, index: rich.index, position: rich.sourceHistoryOffset,
-		beforeLinkOutside: beforeLinkOutside, afterLinkOutside: rich.linkOutside, afterLinkContinuation: continueLink,
-		afterLinkSourceEnd: rich.linkContinueSourceEnd,
-	})
-	rich.trimHistory(state.session.Current())
+	state.rememberCurrentView(false)
 }
 
 func (state *model) applyHeadingLevel(level int) {

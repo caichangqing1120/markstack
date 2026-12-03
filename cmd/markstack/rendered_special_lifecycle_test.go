@@ -25,7 +25,7 @@ func specialHistoryEvent(state *model, editor string, event app.TextEvent) (app.
 	return state.onCodeBlockTextEvent(event)
 }
 
-func TestRenderedSpecialRefusalKeepsHistorySelectionAndRenderedMode(test *testing.T) {
+func TestRenderedSpecialSupportedAndOpaqueHistoryTargetsKeepSelectionAndMode(test *testing.T) {
 	for _, editor := range []string{"fence", "table"} {
 		for _, direction := range []string{"caret", "forward", "reverse"} {
 			for _, dark := range []bool{false, true} {
@@ -66,7 +66,13 @@ func TestRenderedSpecialRefusalKeepsHistorySelectionAndRenderedMode(test *testin
 								if current.Editor.Selection() != ordered || current.Editor.Caret() != wantedSelection.End {
 									context.Fatalf("refused special view changed Source history selection: command=%c got=%+v caret=%d want=%+v", command, current.Editor.Selection(), current.Editor.Caret(), wantedSelection)
 								}
-								if state.mode != renderedMode || state.rich.active || state.table.active || state.codeBlock.active || driver.Snapshot().Focused != renderedModeID {
+								expectedFocus := renderedModeID
+								active := !state.rich.active && !state.table.active && !state.codeBlock.active
+								if editor == "table" {
+									expectedFocus = tableInputID
+									active = state.table.active
+								}
+								if state.mode != renderedMode || !active || driver.Snapshot().Focused != expectedFocus {
 									context.Fatalf("unsupported special target left the rendered view: mode=%v rich=%v table=%v code=%v focus=%v", state.mode, state.rich.active, state.table.active, state.codeBlock.active, driver.Snapshot().Focused)
 								}
 								if current.Editor.CanUndo() != (command == 'y') || current.Editor.CanRedo() != (command == 'z') {
@@ -161,7 +167,7 @@ func TestRenderedSpecialRedoLifecycle(test *testing.T) {
 					if _, err := driver.ShortcutChord(primaryModifier(), 's'); err != nil {
 						context.Fatal(err)
 					}
-					if _, composing := input.Composition(); !composing || driver.Snapshot().Focused != focus || current.Dirty() || len(state.rich.structureRedo) != 1 {
+					if _, composing := input.Composition(); !composing || driver.Snapshot().Focused != focus || current.Dirty() {
 						context.Fatal("special preedit save lost owner or changed committed Source/history")
 					}
 					if _, err := specialHistoryEvent(state, editor, app.TextEvent{Kind: app.TextCancelComposition}); err != nil {
@@ -180,7 +186,7 @@ func TestRenderedSpecialRedoLifecycle(test *testing.T) {
 					if err := driver.Type("Z"); err != nil {
 						context.Fatal(err)
 					}
-					if len(state.rich.structureRedo) != 0 || current.Editor.CanRedo() || state.rich.sourceHistoryOffset != 1 {
+					if current.Editor.CanRedo() {
 						context.Fatal("actual special Source branch retained structural redo or lost its real coordinate")
 					}
 					changed := current.Text()
@@ -193,7 +199,7 @@ func TestRenderedSpecialRedoLifecycle(test *testing.T) {
 						context.Fatal(err)
 					}
 					input, activeFocus := specialHistoryInput(state, editor)
-					if state.mode != renderedMode || input == nil || input.String() != before+"Z" || input.Caret() != utf8.RuneCountInString(before)+1 || driver.Snapshot().Focused != activeFocus || current.Text() != changed || len(state.rich.structureRedo) != 0 {
+					if state.mode != renderedMode || input == nil || input.String() != before+"Z" || input.Caret() != utf8.RuneCountInString(before)+1 || driver.Snapshot().Focused != activeFocus || current.Text() != changed {
 						context.Fatal("stale structural redo intercepted the actual special Source branch")
 					}
 					expectRenderedCollisionSave(context, state, driver, filename, append([]byte{0xef, 0xbb, 0xbf}, []byte(changed)...))
@@ -203,7 +209,7 @@ func TestRenderedSpecialRedoLifecycle(test *testing.T) {
 					expectRenderedCollisionSave(context, state, driver, filename, original)
 					return
 				}
-				if len(state.rich.structureRedo) != 1 || !current.Editor.CanRedo() || state.rich.sourceHistoryOffset != 0 {
+				if !current.Editor.CanRedo() {
 					context.Fatal("cancelled/no-op special input discarded redo or advanced Source history")
 				}
 				expectRenderedCollisionSave(context, state, driver, filename, original)
@@ -276,7 +282,7 @@ func TestRenderedSpecialRejectsStaleCarrier(test *testing.T) {
 				case "source":
 					state.rich.source += "stale"
 				case "coordinate":
-					state.rich.sourceHistoryOffset++
+					state.rich.index++
 				}
 				if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 					context.Fatal(err)
@@ -313,14 +319,11 @@ func TestRenderedSpecialHistoryRespectsSourceCapacity(test *testing.T) {
 					context.Fatal(err)
 				}
 			}
-			if state.rich.sourceHistoryOffset != 261 || len(state.rich.structureUndo) != 0 || len(state.rich.structureRedo) != 0 {
-				context.Fatal("special Source commits retained out-of-capacity structure metadata")
-			}
 			for position := 260; position >= 5; position-- {
 				if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 					context.Fatal(err)
 				}
-				if state.mode != renderedMode || state.rich.sourceHistoryOffset != position {
+				if state.mode != renderedMode {
 					context.Fatal("special Source Undo lost its actual coordinate")
 				}
 			}
@@ -331,7 +334,7 @@ func TestRenderedSpecialHistoryRespectsSourceCapacity(test *testing.T) {
 				if _, err := driver.ShortcutChord(primaryModifier(), 'y'); err != nil {
 					context.Fatal(err)
 				}
-				if state.mode != renderedMode || state.rich.sourceHistoryOffset != position {
+				if state.mode != renderedMode {
 					context.Fatal("special Source Redo lost its actual coordinate")
 				}
 			}

@@ -75,6 +75,18 @@ func decodeCell(raw string) string {
 	return b.String()
 }
 func CellSourceOffset(source string, cell Cell, visible int) int {
+	if cell.inline != nil {
+		units := cell.inline.units
+		for _, u := range units {
+			if visible <= u.visibleStart {
+				return u.start
+			}
+			if visible <= u.visibleEnd {
+				return u.end
+			}
+		}
+		return units[len(units)-1].end
+	}
 	raw := source[cell.Start:cell.End]
 	offset, pos := 0, 0
 	for offset < len(raw) && pos < visible {
@@ -88,6 +100,21 @@ func CellSourceOffset(source string, cell Cell, visible int) int {
 	return cell.Start + offset
 }
 func CellVisibleOffset(source string, cell Cell, at int) int {
+	if cell.inline != nil {
+		units := cell.inline.units
+		for _, u := range units {
+			if at <= u.start {
+				return u.visibleStart
+			}
+			if at < u.end {
+				return u.visibleStart
+			}
+			if at == u.end {
+				return u.visibleEnd
+			}
+		}
+		return len(cell.Visible)
+	}
 	raw := source[cell.Start:cell.End]
 	offset, pos := 0, 0
 	for offset < len(raw) && cell.Start+offset < at {

@@ -265,3 +265,45 @@ func BenchmarkCommandPaste10000Lines(b *testing.B) {
 		}
 	}
 }
+
+func TestF1StyledCellReplacementPreservesRawNeighbors(t *testing.T) {
+	for _, change := range []struct{ raw, visible string }{
+		{"**bold**", "boXld"},
+		{"**bold**", "bo\nld"},
+		{"**bo&amp;ld**", "bo&Xld"},
+		{"[link](https://example.com)", "liXnk"},
+		{"`code`", "co*de"},
+	} {
+		t.Run(change.raw+change.visible, func(t *testing.T) {
+			source := []byte("| A | B |\r\n| --- | --- |\r\n| " + change.raw + " | keep &amp; raw |\r\n\r\nTail **untouched**\r\n")
+			table := markdownedit.Parse(source)[0]
+			r := command.ReplaceTableCell(source, table, 1, 0, change.visible, "\r\n")
+			if r.Err != nil {
+				t.Fatal(r.Err)
+			}
+			next := command.Apply(source, r.Patches)
+			if !bytes.HasSuffix(next, []byte(" | keep &amp; raw |\r\n\r\nTail **untouched**\r\n")) {
+				t.Fatalf("rewrote neighbor: %q", next)
+			}
+			if markdownedit.Parse(next)[0].Cells[2].Visible != change.visible {
+				t.Fatalf("cell=%q", next)
+			}
+		})
+	}
+}
+
+func TestF1EmptyQuoteBodyCanExtendExistingQuote(t *testing.T) {
+	for _, nl := range []string{"\n", "\r\n"} {
+		source := []byte(strings.ReplaceAll("> first\n> second\n> \n\nTail **untouched**\n", "\n", nl))
+		at := bytes.Index(source, []byte("> "+nl)) + 2
+		sel := editing.TextSelection(at, at)
+		r := command.InsertText(source, sel, "third", nl)
+		if r.Err != nil {
+			t.Fatalf("empty quote scope: %v; skeleton=%+v", r.Err, markdownedit.ParseSnapshot(source).Skeleton)
+		}
+		next := command.Apply(source, r.Patches)
+		if !bytes.HasSuffix(next, []byte(nl+nl+"Tail **untouched**"+nl)) || !bytes.Contains(next, []byte("> third")) {
+			t.Fatalf("quote insertion=%q", next)
+		}
+	}
+}

@@ -82,13 +82,87 @@ func (document *Document) ApplyPatches(patches []Patch, before, after text.Range
 	if !changed {
 		return nil
 	}
-	document.rememberNativeSelection(before)
+	document.rememberNativeSelection(before, true)
 	document.Editor.BreakUndoGroup()
 	document.Editor.SetSelection(before)
 	if err := document.Editor.ReplaceRangesWith(edits, options); err != nil {
 		return err
 	}
 	document.Editor.BreakUndoGroup()
-	document.rememberNativeSelection(after)
+	document.rememberNativeSelection(after, false)
 	return nil
 }
+
+// ApplyTypingPatch is the single-range native typing counterpart of
+// ApplyPatches. It preserves native insertion/deletion coalescing. Structural
+// commands and paste continue to use atomic ApplyPatches transactions.
+func (document *Document) ApplyTypingPatch(patch Patch, command ...TypingOperation) error {
+	if document.ReadOnly() {
+		return workspace.ErrReadOnlyPreview
+	}
+	if document.Composing() {
+		return ErrCompositionPending
+	}
+	source := document.Text()
+	if patch.End < patch.Start || !sourceBoundary(source, patch.Start) || !sourceBoundary(source, patch.End) || !utf8.ValidString(patch.Text) {
+		return errors.New("invalid typing patch")
+	}
+	if patch.Text != normalizedNewlines(patch.Text, document.Newline()) {
+		return ErrNewlineMismatch
+	}
+	if source[patch.Start:patch.End] == patch.Text {
+		return nil
+	}
+	before := text.Range{Start: utf8.RuneCountInString(source[:patch.Start]), End: utf8.RuneCountInString(source[:patch.End])}
+	deletion := TypingInsert
+	if len(command) > 0 && patch.Text == "" {
+		deletion = command[0]
+	}
+	caret := before.Start
+	if deletion == TypingBackspace {
+		caret = before.End
+	}
+	if deletion == TypingBackspace || deletion == TypingDelete {
+		expected := text.Range{Start: caret, End: caret}
+		// Only a single native grapheme can use deletion coalescing.
+		if text.NextGraphemeBoundary(source, patch.Start) == patch.End {
+			document.rememberNativeSelection(expected, true)
+			if document.Editor.Selection() != expected {
+				document.Editor.SetSelection(expected)
+			}
+			if deletion == TypingBackspace {
+				document.Editor.DeleteBackward()
+			} else {
+				document.Editor.DeleteForward()
+			}
+		} else {
+			document.rememberNativeSelection(before, true)
+			document.Editor.SetSelection(before)
+			document.Editor.Insert(patch.Text)
+		}
+	} else {
+		document.rememberNativeSelection(before, true)
+		if document.Editor.Selection() != before || document.Editor.Caret() != before.End {
+			document.Editor.SetSelection(before)
+		}
+		document.Editor.Insert(patch.Text)
+	}
+	document.rememberNativeSelection(directedNativeSelection(document.Editor), false)
+	return nil
+}
+func directedNativeSelection(editor *text.Editor) text.Range {
+	r := editor.Selection()
+	if editor.Caret() == r.Start {
+		r.Start, r.End = r.End, r.Start
+	}
+	return r
+}
+
+// TypingOperation selects native typing/deletion coalescing without a UI dependency.
+type TypingOperation uint8
+
+const (
+	TypingInsert TypingOperation = iota
+	TypingBackspace
+	TypingDelete
+)

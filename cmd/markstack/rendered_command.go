@@ -104,21 +104,13 @@ func (state *model) applyMarkdownCommand(before editing.Selection, r command.Res
 	if before.Validate(source) != nil || r.Sel.Validate(string(next)) != nil {
 		return result
 	}
-	wasCrossSelection := state.selection.active
-	wasAtomicSelection := state.selection.active && !state.selection.editable
 	prior := state.rich
-	history, position := state.renderedHistorySnapshot(current)
-	beforeIndex, beforeCaret, beforeVirtual := prior.index, 0, prior.virtualState()
-	if prior.input != nil {
-		beforeCaret = prior.input.Caret()
+	targetBefore := state.captureViewTarget(current)
+	if prior.pendingView != nil {
+		targetBefore = *prior.pendingView
 	}
-	if state.selection.active {
-		beforeIndex = state.selection.anchorIndex
-		beforeVirtual = state.selection.anchorVirtual
-		anchor := renderedPlain(&state.parsed, beforeIndex)
-		offset := min(len(anchor), max(0, state.selection.anchorOffset))
-		beforeCaret = utf8.RuneCountInString(anchor[:offset])
-	}
+	targetBefore.Selection = before
+	current.RememberViewTarget(targetBefore, true)
 	patches := make([]session.Patch, len(r.Patches))
 	for i, p := range r.Patches {
 		patches[i] = session.Patch{Start: p.Start, End: p.End, Text: p.Text}
@@ -138,35 +130,24 @@ func (state *model) applyMarkdownCommand(before editing.Selection, r command.Res
 	if r.Slot != nil {
 		s := r.Slot
 		index := prior.index
+		if s.Kind == markdownedit.Quote {
+			index = 0
+			for _, b := range state.parsed.Blocks {
+				if b.Start < s.Start {
+					index++
+				}
+			}
+		}
 		v := &renderedVirtualState{kind: s.Kind, start: s.Start, end: s.End, suffix: s.Suffix, insert: s.Insert, depth: s.Depth}
 		restored = state.restoreRenderedStructureView(index, 0, v)
 	} else {
 		restored = state.restoreMarkdownCommandCaret(r.Sel)
 	}
 	if restored {
-		if state.rich.input != nil || state.codeBlock.input != nil {
-			state.rememberRenderedStructure(history, position, source, beforeIndex, beforeCaret, beforeVirtual)
-			if n := len(state.rich.structureUndo); n > 0 {
-				if len(sourceHistory) > 0 && sourceHistory[0] {
-					state.rich.structureUndo[n-1].sourceBefore = &before
-					state.rich.structureUndo[n-1].sourceAfter = &r.Sel
-					state.rich.structureUndo[n-1].beforeReveal = prior.reveal != nil
-					state.rich.structureUndo[n-1].afterReveal = state.rich.reveal != nil
-				}
-				if wasAtomicSelection {
-					s := before
-					state.rich.structureUndo[n-1].beforeAtomicSelection = &s
-				}
-				if !wasCrossSelection && prior.input != nil {
-					selection := directedCodeSelection(prior.input)
-					state.rich.structureUndo[n-1].commandSelection = selection.Start != selection.End
-					state.rich.structureUndo[n-1].beforeCommandSelection = selection
-				}
-				if state.rich.virtual && state.rich.input != nil && state.rich.input.String() == "" && len(r.Patches) == 1 && r.Patches[0].Text == "" && prior.block.Kind != markdownedit.ListItem {
-					state.rich.structureUndo[n-1].noBackspaceUndo = true
-				}
-			}
-		}
+		targetAfter := state.captureViewTarget(current)
+		targetAfter.Selection = r.Sel
+		targetAfter.BackspaceUndo = !(state.rich.virtual && state.rich.input != nil && state.rich.input.String() == "" && len(r.Patches) == 1 && r.Patches[0].Text == "" && prior.block.Kind != markdownedit.ListItem)
+		current.RememberViewTarget(targetAfter, false)
 		result.Focus = state.focusRequest
 		state.message = ""
 	} else {
@@ -283,55 +264,50 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 }
 
 func (state *model) pasteRenderedCommand(event app.TextEvent) (app.TextState, bool) {
-	if !renderedCommandPaste || event.Kind != app.TextPaste || state.rich.linkContinuePending || state.rich.block.IsCard() || !state.literalQuoteCommandSurface() && state.rich.active && state.rich.block.Start >= 0 && state.rich.block.End <= len(state.rich.source) && state.rich.source[state.rich.block.Start:state.rich.block.End] != state.rich.block.Visible {
+	if !renderedCommandPaste || event.Kind != app.TextPaste || state.rich.block.IsCard() || state.richComposing() {
 		return app.TextState{}, false
 	}
 	sel, ok := state.markdownCommandSelection(event)
 	if !ok {
 		return app.TextState{}, false
 	}
-	r := command.InsertMarkdown([]byte(state.rich.source), sel, event.Text, state.session.Current().Newline())
-	if state.rich.block.Kind == markdownedit.Quote && r.Err == nil {
-		// A paste that introduces a nested editor surface must not strand the
-		// caret in a read-only composite quote after committing the source.
-		if !state.editableQuoteCommandResult(r) {
-			state.message = "此引用中的嵌套结构暂不支持粘贴，原文未改"
-			return renderedHistoryInputState(state.rich.input), true
+	rich := &state.rich
+	if rich.linkContinuePending && !event.HasReplacement && max(rich.input.Selection().Start, rich.input.Selection().End) == rich.linkContinueCaret {
+		if rich.linkContinueSourceEnd > 0 {
+			sel = editing.TextSelection(rich.linkContinueSourceEnd, rich.linkContinueSourceEnd)
+		} else if rich.block.StandaloneLink() {
+			sel = editing.TextSelection(rich.block.End, rich.block.End)
 		}
 	}
+	r := command.InsertMarkdown([]byte(state.rich.source), sel, event.Text, state.session.Current().Newline())
+
+	if !strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") && !rich.virtual {
+		fragment := markdownedit.NewLocator([]byte(event.Text))
+		if len(fragment.Blocks) == 1 && fragment.Blocks[0].Kind == markdownedit.Paragraph {
+			locator := markdownedit.NewLocator([]byte(rich.source))
+			if i := locator.BlockAt(rich.block.Start); i >= 0 {
+				a, b := locator.SourceToVisible(i, sel.Anchor), locator.SourceToVisible(i, sel.Head)
+				a, b = min(a, b), max(a, b)
+				inserted := event.Text
+				if len(markdownedit.ParseInlines([]byte(event.Text))) > 0 {
+					inserted = fragment.Blocks[0].Visible
+				}
+				if a >= 0 && b <= len(rich.block.Visible) {
+					r = state.validateRenderedReplacement(r, rich.block.Visible[:a]+inserted+rich.block.Visible[b:])
+				}
+			}
+		}
+	}
+
 	result := state.applyMarkdownCommand(sel, r)
 	state.focusRequest = result.Focus
 	input := state.rich.input
 	if state.codeBlock.active {
 		input = state.codeBlock.input
 	}
-	next := renderedHistoryInputState(input)
+	next := renderedInputState(input)
 	next.Redraw = true
 	return next, true
-}
-
-func (state *model) editableQuoteCommandResult(r command.Result) bool {
-	next := command.Apply([]byte(state.rich.source), r.Patches)
-	l := markdownedit.NewLocator(next)
-	i := l.BlockAt(r.Sel.Head)
-	return i >= 0 && l.Blocks[i].Editable && l.Blocks[i].Kind == markdownedit.Quote && r.Sel.Head >= l.Blocks[i].Start && r.Sel.Head <= l.Blocks[i].End
-}
-
-func (state *model) literalQuoteCommandSurface() bool {
-	if state.rich.block.Kind != markdownedit.Quote {
-		return false
-	}
-	l := markdownedit.NewLocator([]byte(state.rich.source))
-	i := l.BlockAt(state.rich.block.Start)
-	if i < 0 {
-		return false
-	}
-	for _, in := range l.Blocks[i].Inlines {
-		if in.Kind != "block-marker" {
-			return false
-		}
-	}
-	return l.Blocks[i].Editable
 }
 
 func (state *model) splitRenderedCommand() (gfx.EventResult, bool) {
@@ -342,24 +318,14 @@ func (state *model) splitRenderedCommand() (gfx.EventResult, bool) {
 	if !ok {
 		return gfx.EventResult{}, false
 	}
-	locator := markdownedit.NewLocator([]byte(state.rich.source))
-	a, b := sel.Range()
-	for _, block := range locator.Blocks {
-		for _, in := range block.Inlines {
-			if in.Kind == "link" && (a > in.Span.Start && a < in.Span.End || b > in.Span.Start && b < in.Span.End) {
-				return gfx.EventResult{}, false
-			}
-		}
-	}
+
 	var r command.Result
 	if slot := state.markdownCommandSlot(); slot != nil {
 		r = command.SplitSlot([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())
 	} else {
 		r = command.Split([]byte(state.rich.source), sel, state.session.Current().Newline())
 	}
-	if state.rich.block.Kind == markdownedit.Quote && r.Err == nil && !state.editableQuoteCommandResult(r) {
-		return gfx.EventResult{}, false
-	}
+
 	return state.applyMarkdownCommand(sel, r), true
 }
 
@@ -380,18 +346,16 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 		return gfx.EventResult{}, false
 	}
 	if slot := state.markdownCommandSlot(); slot != nil {
-		if state.rich.appliedEdits != 0 || state.rich.input.String() != "" || state.rich.index == 0 && slot.Depth == 0 {
+		if state.rich.typed || state.rich.input.String() != "" || state.rich.index == 0 && slot.Depth == 0 {
 			return gfx.EventResult{}, false
 		}
 		r := command.MergeBackwardSlot([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())
 		if r.UndoSlot {
-			if n := len(state.rich.structureUndo); n > 0 && state.rich.structureUndo[n-1].noBackspaceUndo {
+			if target, ok := state.session.Current().ViewTarget(false); ok && !target.BackspaceUndo {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
 			}
-			if _, handled := state.stepStructureHistory(true); handled {
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
-			}
-			return gfx.EventResult{}, false
+			state.stepSourceHistory(app.TextUndo, false)
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
 		}
 		return state.applyMarkdownCommand(sel, r), true
 	}
@@ -448,4 +412,25 @@ func (state *model) commandOrdinaryReplacement(source string, block markdownedit
 	}
 	state.rich.commandSnapshot = r.Snapshot
 	return command.Apply([]byte(source), r.Patches), nil
+}
+
+func normalizeRenderedClipboard(value string) string {
+	return strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n").Replace(value)
+}
+
+// Visible editing must not accept marker-looking text that silently changes
+// the requested visible value. Marker-reveal editing has its own raw contract.
+func (state *model) validateRenderedReplacement(r command.Result, want string) command.Result {
+	if r.Err != nil {
+		return r
+	}
+	next := command.Apply([]byte(state.rich.source), r.Patches)
+	locator := markdownedit.NewLocator(next)
+	for _, b := range locator.Blocks {
+		if b.Kind == state.rich.block.Kind && b.Start == state.rich.block.Start && b.Visible == want {
+			return r
+		}
+	}
+	r.Err = command.ErrInlineBoundary
+	return r
 }

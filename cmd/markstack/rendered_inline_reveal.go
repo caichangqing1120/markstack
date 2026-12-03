@@ -252,17 +252,7 @@ func (state *model) onInlineRevealText(event app.TextEvent) (app.TextState, bool
 	}
 	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
 		if _, composing := rich.input.Composition(); !composing {
-			if result, ok := state.stepCrossHistory(event.Command == app.TextUndo, false); ok {
-				return result, true
-			}
-			returnState, ok := state.stepStructureHistory(event.Command == app.TextUndo)
-			if ok {
-				state.refreshInlineReveal()
-				return returnState, true
-			}
-			rich.reveal = nil
-			result := state.stepSourceHistory(event.Command, false)
-			return result, true
+			return state.stepSourceHistory(event.Command, false), true
 		}
 	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextInsertNewline {
@@ -270,7 +260,7 @@ func (state *model) onInlineRevealText(event app.TextEvent) (app.TextState, bool
 			sel := p.selection(rich.input)
 			state.applyMarkdownCommand(sel, command.Split([]byte(rich.source), sel, state.session.Current().Newline()), true)
 			state.refreshInlineReveal()
-			return renderedHistoryInputState(state.rich.input), true
+			return renderedInputState(state.rich.input), true
 		}
 	}
 	// Composition edits live only in this native display editor. Keep p fixed from
@@ -317,7 +307,7 @@ func (state *model) onInlineRevealText(event app.TextEvent) (app.TextState, bool
 	}
 	state.refreshInlineReveal()
 	state.invalidator.Invalidate()
-	return renderedHistoryInputState(state.rich.input), true
+	return renderedInputState(state.rich.input), true
 }
 
 func (state *model) anchorInlineReveal(canvas *gfx.Canvas, bounds ui.Rect) {

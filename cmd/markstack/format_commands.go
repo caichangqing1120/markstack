@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"regexp"
@@ -98,8 +97,6 @@ func (state *model) onFormatShortcut(event gfx.KeyEvent, action keybindings.Acti
 	switch event.Target {
 	case sourceID, richInputID, tableInputID, codeInputID, renderedSelectionID:
 	case renderedModeID:
-		state.message = "请先选择可见编辑位置；此处无法安全排版编辑时请手动切换源码模式"
-		return gfx.EventResult{Handled: true, Repaint: true}
 	default:
 		return gfx.EventResult{}
 	}
@@ -308,8 +305,10 @@ func (state *model) runFormat(command formatCommand) {
 		return
 	}
 	if state.mode == renderedMode && !state.rich.active && !state.table.active && !state.codeBlock.active && !(state.selection.active && state.selection.editable) {
-		state.message = "请先选择可见编辑位置；此处无法安全排版编辑时请手动切换源码模式"
-		return
+		if !state.ensureMarkdownCommandTarget() {
+			state.runNativeMarkdownFormat(command)
+			return
+		}
 	}
 	if !state.flushCardDraft() {
 		return
@@ -624,7 +623,12 @@ func (state *model) commitFormat(context formatContext, start, end int, value st
 		target.continueLink = true
 	}
 	current := context.document
-	history, position := state.renderedHistorySnapshot(current)
+	beforeTarget := state.captureViewTarget(current)
+	beforeTarget.Index, beforeTarget.Cell, beforeTarget.InputSelection = context.view.index, context.view.cell, context.view.selection
+	if v := context.view.virtual; v != nil {
+		beforeTarget.Virtual = &session.VirtualSelection{Kind: string(v.kind), Start: v.start, End: v.end, Depth: v.depth, SuffixBytes: len(v.suffix), Insert: v.insert, Literal: v.literal}
+	}
+	current.RememberViewTarget(beforeTarget, true)
 	if err := applyMarkdownPatch(current, markdownedit.SourcePatch{Start: start, End: end, Text: value}, context.selected, selection); err != nil {
 		state.message = err.Error()
 		return
@@ -632,16 +636,7 @@ func (state *model) commitFormat(context formatContext, start, end int, value st
 	state.parsed, state.preview.formulas, state.preview.displayMath = parsed, formulas, display
 	state.preview.layoutKey = previewLayoutKey{}
 	state.restoreFormatTarget(target)
-	rich := &state.rich
-	rich.renderedHistory, rich.sourceHistoryOffset = history, position+1
-	rich.crossRedo, rich.structureRedo = nil, nil
-	beforeView := context.view
-	rich.structureUndo = appendRenderedHistory(rich.structureUndo, renderedStructureEdit{
-		beforeSourceHash: sha256.Sum256([]byte(context.source)), afterSourceHash: sha256.Sum256([]byte(next)), position: position + 1,
-		beforeIndex: beforeView.index, afterIndex: target.index, beforeVirtual: beforeView.virtual, afterVirtual: target.virtual,
-		formatBefore: &beforeView, formatAfter: &target,
-	})
-	rich.trimHistory(current)
+	state.rememberCurrentView(false)
 	state.invalidator.Invalidate()
 }
 

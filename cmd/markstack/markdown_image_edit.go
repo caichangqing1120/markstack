@@ -171,10 +171,10 @@ func (state *model) changeImageSource(current *session.Document, patches []markd
 		if state.imageRenames == nil {
 			state.imageRenames = make(map[int][]imageRenameEdit)
 		}
-		state.imageRenames[current.ID] = appendRenderedHistory(state.imageRenames[current.ID], *rename)
+		state.imageRenames[current.ID] = appendImageRenameHistory(state.imageRenames[current.ID], *rename)
 		state.recordPendingImageRename(current.ID, *rename)
 	}
-	state.moveInactiveRenderedHistory(current, before, 1, true)
+	state.syncInactiveViewSource(current, before)
 	state.imageInspector.source, state.imageInspector.ref = current.Text(), updated
 	state.invalidator.Invalidate()
 	return nil
@@ -258,4 +258,14 @@ func (state *model) rollbackPendingImageRenames(root string, document *session.D
 		}
 		_, _ = workspace.RenameImageAsset(root, document.Path, document.SavedLocation(), edit.to, edit.from, edit.file)
 	}
+}
+
+func appendImageRenameHistory[T any](items []T, item T) []T {
+	const limit = 256
+	if len(items) >= limit {
+		copy(items, items[len(items)-limit+1:])
+		clear(items[limit-1:])
+		items = items[:limit-1]
+	}
+	return append(items, item)
 }

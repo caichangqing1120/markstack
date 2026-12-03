@@ -15,6 +15,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 )
 
@@ -288,19 +289,28 @@ func (state *model) activateTableCell(hitIndex int) gfx.EventResult {
 	rendered := &state.parsed.Blocks[renderedIndex]
 	sourceIndex := specialSourceBlockIndex(current.Text(), &state.parsed, renderedIndex, blocks)
 	if sourceIndex < 0 {
-		return state.tableCellEditUnavailable()
+		start, end := tableRawRowRange(current.Text(), rendered.Start, cellIndex/max(1, rendered.Columns))
+		return state.tableCellEditUnavailable(start, end)
 	}
 	block := blocks[sourceIndex]
 	cell := block.Cells[cellIndex]
 	if (cell.Start != 0 || cell.End != 0 || cell.Editable) && !renderedTableCellSourceMatches(current.Text(), rendered, cell) {
-		return state.tableCellEditUnavailable()
+		if cell.End <= cell.Start {
+			start, end := tableRawRowRange(current.Text(), rendered.Start, cellIndex/max(1, rendered.Columns))
+			return state.tableCellEditUnavailable(start, end)
+		}
+		return state.tableCellEditUnavailable(cell.Start, cell.End)
 	}
 	var visible string
 	for _, span := range state.parsed.CellSpans(state.parsed.Cells(rendered)[cellIndex]) {
 		visible += span.Text
 	}
 	if !cell.Editable || cell.Row != cellIndex/rendered.Columns || cell.Column != cellIndex%rendered.Columns || cell.Visible != visible && current.Text()[cell.Start:cell.End] == cell.Visible {
-		return state.tableCellEditUnavailable()
+		if cell.End <= cell.Start {
+			start, end := tableRawRowRange(current.Text(), rendered.Start, cellIndex/max(1, rendered.Columns))
+			return state.tableCellEditUnavailable(start, end)
+		}
+		return state.tableCellEditUnavailable(cell.Start, cell.End)
 	}
 	state.deactivateRenderedView(current)
 	state.codeBlock = codeBlockEditor{}
@@ -365,12 +375,14 @@ func (state *model) applyTableAction(action markdownedit.TableAction, firstColum
 		return result
 	}
 	state.message = ""
-	if _, restored := state.restoreSpecialSourceHistory(current, source, app.TextRedo); restored {
-		state.rich.crossRedo, state.rich.structureRedo = nil, nil
+	state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}
+	state.parseEditableMarkdown(current.Text())
+	if state.restoreNativeViewSelection(current) {
+		state.rememberCurrentView(false)
 		state.historyReveal = true
 		return result
 	}
-	state.moveInactiveRenderedHistory(current, source, 1, true)
+	state.syncInactiveViewSource(current, source)
 	return state.focusMarkdownGap(current, position)
 }
 
@@ -396,15 +408,16 @@ func (state *model) focusMarkdownGap(current *session.Document, position int) gf
 		if end < len(current.Text()) {
 			end++
 		}
-		history, offset := state.renderedHistorySnapshot(current)
 		virtual := &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: end, suffix: current.Text()[position:end]}
 		if state.restoreRenderedStructureView(index, 0, virtual) {
-			state.rich.renderedHistory, state.rich.sourceHistoryOffset = history, offset
 			state.historyReveal = true
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 		}
 	}
-	state.message = "无法在排版模式定位表格后的位置，请手动切换源码模式修改"
+	if state.restoreMarkdownCommandCaret(editing.TextSelection(position, position)) {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
+	state.revealSourceLocation(position, position, "已定位表格后的原文位置")
 	state.focusRequest = renderedModeID
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 }
@@ -657,13 +670,13 @@ func (state *model) paintTableEdgeButton(canvas *gfx.Canvas, palette colors, id 
 	canvas.HitWithOptions(id, bounds, state.tableActionLabel(action), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.tableActionHint(action)})
 }
 
-func (state *model) tableCellEditUnavailable() gfx.EventResult {
+func (state *model) tableCellEditUnavailable(start, end int) gfx.EventResult {
 	if current := state.session.Current(); current != nil {
 		state.deactivateRenderedView(current)
 		state.rich.emptyTarget = nil
 	}
 	state.table = tableEditor{}
-	state.message = "此表格单元格无法在排版模式安全编辑，请手动切换源码模式修改"
+	state.explainMarkdownRawBlock(start, end, true)
 	state.focusRequest = renderedModeID
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 }
@@ -675,6 +688,9 @@ func (state *model) rejectTableCellEdit() {
 }
 
 func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, error) {
+	if event.Kind == app.TextPaste {
+		event.Text = normalizeRenderedClipboard(event.Text)
+	}
 	input := state.table.input
 	if input == nil {
 		return app.TextState{}, nil
@@ -721,102 +737,14 @@ func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, er
 }
 
 func (state *model) stepTableSourceHistory(command app.TextCommand) app.TextState {
-	if !state.flushCardDraft() {
-		return renderedHistoryInputState(state.table.input)
-	}
-	table := &state.table
-	input := table.input
 	current := state.session.Current()
-	if current == nil || input == nil {
-		return app.TextState{}
+	if current == nil || state.table.documentID != current.ID || state.table.source != current.Text() {
+		return renderedInputState(state.table.input)
 	}
-	if table.documentID != current.ID || table.source != current.Text() {
-		return app.TextStateOf(input)
+	if !state.flushCardDraft() {
+		return renderedInputState(state.table.input)
 	}
-	if result, handled := state.stepInactiveRenderedHistory(command, input); handled {
-		return result
-	}
-	before := table.source
-	changed := false
-	if command == app.TextUndo {
-		changed = state.stepMarkdownEdit(current, true)
-	} else {
-		changed = state.stepMarkdownEdit(current, false)
-	}
-	if !changed {
-		return app.TextStateOf(input)
-	}
-	if state.restoreOtherRenderedHistory(current, before, command) {
-		state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}
-		return renderedHistoryInputState(state.rich.input)
-	}
-	delta := 1
-	if command == app.TextUndo {
-		delta = -1
-	}
-	blocks := markdownedit.Parse([]byte(current.Text()))
-	if table.sourceIndex >= 0 && table.sourceIndex < len(blocks) && blocks[table.sourceIndex].Kind == markdownedit.Table {
-		block := blocks[table.sourceIndex]
-		for _, cell := range block.Cells {
-			if cell.Row != table.row || cell.Column != table.column || !cell.Editable {
-				continue
-			}
-			next, err := markdownedit.ReplaceCell([]byte(before), table.block, table.row, table.column, cell.Visible)
-			if err == nil && (string(next) == current.Text() || tableCellSourceChange(before, current.Text(), table.cell, cell)) {
-				state.moveInactiveRenderedHistory(current, before, delta, false)
-				source := current.Text()
-				selection := current.Editor.Selection()
-				if current.Editor.Caret() == selection.Start {
-					selection.Start, selection.End = selection.End, selection.Start
-				}
-				limit := utf8.RuneCountInString(cell.Visible)
-				table.input = text.NewEditor(cell.Visible)
-				table.input.SetSelection(text.Range{
-					Start: max(0, min(utf8.RuneCountInString(cell.Visible[:markdownedit.CellVisibleOffset(source, cell, byteOffsetOfRune(source, selection.Start))]), limit)),
-					End:   max(0, min(utf8.RuneCountInString(cell.Visible[:markdownedit.CellVisibleOffset(source, cell, byteOffsetOfRune(source, selection.End))]), limit)),
-				})
-				table.block, table.cell, table.source = block, cell, current.Text()
-				return app.TextStateOf(table.input)
-			}
-			break
-		}
-	}
-	if result, restored := state.restoreSpecialSourceHistory(current, before, command); restored {
-		return result
-	}
-	if table.structured {
-		patch, err := markdownedit.PatchTable([]byte(before), table.block, table.row, table.column, markdownedit.TableDelete)
-		if err == nil && current.Text() == before[:patch.Start]+before[patch.End:] {
-			state.moveInactiveRenderedHistory(current, before, delta, false)
-			state.focusMarkdownGap(current, patch.Start)
-			return renderedHistoryInputState(state.rich.input)
-		}
-	}
-	state.moveInactiveRenderedHistory(current, before, delta, false)
-	state.specialHistorySourceFallback()
-	return app.TextStateOf(input)
-}
-
-func tableCellSourceChange(before, after string, previous, updated markdownedit.Cell) bool {
-	if previous.Row != updated.Row || previous.Column != updated.Column {
-		return false
-	}
-	span := func(source string, cell markdownedit.Cell) (int, int, bool) {
-		if !cell.Editable || cell.Start < 0 || cell.End < cell.Start || cell.End > len(source) || source[cell.Start:cell.End] != cell.Visible {
-			return 0, 0, false
-		}
-		start, end := cell.Start, cell.End
-		for start > 0 && (source[start-1] == ' ' || source[start-1] == '\t') {
-			start--
-		}
-		for end < len(source) && (source[end] == ' ' || source[end] == '\t') {
-			end++
-		}
-		return start, end, true
-	}
-	beforeStart, beforeEnd, beforeOK := span(before, previous)
-	afterStart, afterEnd, afterOK := span(after, updated)
-	return beforeOK && afterOK && before[:beforeStart] == after[:afterStart] && before[beforeEnd:] == after[afterEnd:]
+	return state.stepSourceHistory(command, false)
 }
 
 func (state *model) syncTableCell(current *session.Document) {
@@ -832,12 +760,13 @@ func (state *model) syncTableCellChange(current *session.Document, composition *
 		state.table = tableEditor{}
 		return
 	}
-	defer state.moveInactiveRenderedHistory(current, current.Text(), 1, true)
+	defer state.syncInactiveViewSource(current, current.Text())
 	if _, composing := cell.input.Composition(); composing || cell.input.String() == cell.cell.Visible {
 		return
 	}
 	replacement := cell.input.String()
-	next, err := markdownedit.ReplaceCell([]byte(cell.source), cell.block, cell.row, cell.column, replacement)
+	candidate := command.ReplaceTableCell([]byte(cell.source), cell.block, cell.row, cell.column, replacement, current.Newline())
+	next, err := command.Apply([]byte(cell.source), candidate.Patches), candidate.Err
 	if err != nil {
 		state.rejectTableCellEdit()
 		return
@@ -889,6 +818,10 @@ func (state *model) syncTableCellChange(current *session.Document, composition *
 		afterSel = editing.TextSelection(cell.cell.Start, cell.cell.Start)
 	}
 	patch := session.Patch{Start: cell.cell.Start, End: cell.cell.End, Text: string(next[cell.cell.Start : len(next)-(len(cell.source)-cell.cell.End)])}
+	beforeTarget := state.captureViewTarget(current)
+	beforeTarget.Selection = beforeSel
+	beforeTarget.InputSelection = beforeSelection
+	current.RememberViewTarget(beforeTarget, true)
 	current.RememberViewSelection(beforeSel)
 	if err = current.ApplyPatches([]session.Patch{patch}, sourceRuneRange(cell.source, beforeSel), sourceRuneRange(string(next), afterSel)); err != nil {
 		state.message = err.Error()
@@ -899,6 +832,7 @@ func (state *model) syncTableCellChange(current *session.Document, composition *
 
 	cell.block, cell.cell, cell.source = updatedBlock, updatedCell, current.Text()
 	cell.sourceIndex = updatedIndex
+	state.rememberCurrentView(false)
 	state.message = ""
 }
 
@@ -954,4 +888,25 @@ func (state *model) paintTableCellHits(canvas *gfx.Canvas, palette colors, block
 		}
 		offsetY += height
 	}
+}
+
+// A parser-padded cell has no byte interval. Its physical source row is still
+// known, so the explicit source action opens that row instead of byte zero.
+func tableRawRowRange(source string, start, row int) (int, int) {
+	start = max(0, min(start, len(source)))
+	if row > 0 {
+		row++
+	} // skip the separator row
+	for range row {
+		n := strings.IndexByte(source[start:], '\n')
+		if n < 0 {
+			break
+		}
+		start += n + 1
+	}
+	end := sourceLineEnd(source, start)
+	if end > start && source[end-1] == '\r' {
+		end--
+	}
+	return start, end
 }

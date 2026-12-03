@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editing"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
@@ -360,14 +361,17 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 			menu.codePlaceCaret = true
 			break
 		}
-		if rowIndex < 0 || rowIndex >= len(mapping) || mapping[rowIndex] < 0 {
-			state.message = state.local("此块无法在排版模式编辑，请手动切换源码模式", "This block requires source-mode editing")
+		if rowIndex < 0 || rowIndex >= len(mapping) {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if mapping[rowIndex] < 0 {
+			state.explainMarkdownRawBlock(state.parsed.Blocks[rowIndex].Start, state.parsed.Blocks[rowIndex].End)
 			return state.openRenderedReadOnlyContext(rowIndex, event)
 		}
 		switch blocks[mapping[rowIndex]].Kind {
 		case markdownedit.Paragraph, markdownedit.Heading, markdownedit.Quote, markdownedit.ListItem:
 		default:
-			state.message = state.local("此块无法安全设置段落格式，请手动切换源码模式", "Set this block's format in source mode")
+			state.explainMarkdownRawBlock(blocks[mapping[rowIndex]].Start, blocks[mapping[rowIndex]].End)
 			return state.openRenderedReadOnlyContext(rowIndex, event)
 		}
 		result := state.activateRendered(rowIndex)
@@ -418,6 +422,11 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		menu.target, menu.owner, menu.value, menu.selection = tableInputID, state.table.input, state.table.input.String(), state.table.input.Selection()
 		menu.tableRow, menu.tableColumn = state.table.row, state.table.column
 		menu.tablePlaceCaret = true
+		if markdownedit.CellHasInline(state.table.cell) {
+			state.table.input.SetSelection(text.Range{End: state.table.input.RuneCount()})
+			menu.selection = state.table.input.Selection()
+			menu.tablePlaceCaret = false
+		}
 	case event.Target == tableInputID && state.table.active &&
 		state.table.documentID == current.ID && state.table.source == current.Text() && state.table.input != nil:
 		input := state.table.input
@@ -752,12 +761,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	items := make([]components.ContextMenuItem, 0, 4)
 	if canCopy || canCut || context.selection.Start != context.selection.End {
 		cutItem := components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCut), Label: state.local("剪切", "Cut"), Icon: icons.Scissors, Shortcut: shortcutLabel("X"), Disabled: !canCut}
-		if !canCut && canCopy && context.selection.Start != context.selection.End {
-			if current := state.session.Current(); current != nil && !current.ReadOnly() {
-				cutItem.Label = state.local("剪切（需源码模式）", "Cut (source mode)")
-				cutItem.Hint = state.local("请在源码模式修改", "Edit in source mode")
-			}
-		}
+
 		items = append(items,
 			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopy), Label: copyLabel, Icon: icons.Copy, Shortcut: shortcutLabel("C"), Disabled: !canCopy},
 			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyMarkdown), Label: state.local("复制 Markdown", "Copy Markdown"), Icon: icons.Copy, Disabled: !canCopy || context.markdown == ""},
@@ -772,10 +776,6 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		ID: renderedContextItems.At(renderedContextParagraph), Label: state.local("段落格式", "Paragraph format"), Icon: icons.Pilcrow,
 		Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(renderedContextItems.At(renderedContextParagraph)), Disabled: !paragraph,
 	}
-	if !paragraph {
-		paragraphItem.Label = state.local("段落格式（需源码模式）", "Paragraph format (source mode)")
-		paragraphItem.Hint = state.local("请在源码模式修改", "Edit in source mode")
-	}
 
 	tableCandidate := context.target == tableInputID
 	tableEnabled := tableCandidate && state.renderedContextCanTable(context)
@@ -783,10 +783,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		ID: renderedContextItems.At(renderedContextTable), Label: state.local("表格操作", "Table operations"), Icon: tableToolIcon,
 		Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(renderedContextItems.At(renderedContextTable)), Disabled: !tableEnabled,
 	}
-	if tableCandidate && !tableEnabled {
-		tableItem.Label = state.local("表格操作（需源码模式）", "Table actions (source mode)")
-		tableItem.Hint = state.local("请在源码模式修改", "Edit in source mode")
-	}
+
 	formatLabels := [...]string{
 		state.local("加粗", "Bold"), state.local("斜体", "Italic"),
 		state.local("行内代码", "Inline code"), state.local("链接", "Link"),
@@ -868,15 +865,11 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 
 func (state *model) renderedContextParagraphCandidate(menu renderedContextMenu) bool {
 	current := state.session.Current()
-	if menu.target != richInputID || menu.owner == nil || current == nil || current.ReadOnly() || !state.rich.active ||
-		state.rich.documentID != current.ID || !state.pendingFormatCompositionFocus().IsZero() {
+	if current == nil || current.ReadOnly() || !state.pendingCompositionFocus().IsZero() {
 		return false
 	}
-	switch state.rich.block.Kind {
-	case markdownedit.Paragraph, markdownedit.Heading, markdownedit.Quote, markdownedit.ListItem:
-		return true
-	}
-	return false
+	_, ok := state.contextBlockCommandSelection(menu)
+	return ok
 }
 
 func (state *model) renderedContextCanTable(menu renderedContextMenu) bool {
@@ -993,30 +986,15 @@ func (state *model) renderedContextParagraphCurrent() formatCommand {
 }
 
 func (state *model) renderedContextCanParagraph(menu renderedContextMenu) bool {
-	current := state.session.Current()
-	if !state.renderedContextParagraphCandidate(menu) || state.rich.virtual || state.rich.virtualLiteral || !state.rich.block.Editable {
+	if !state.renderedContextParagraphCandidate(menu) {
 		return false
 	}
-	block := state.rich.block
-	switch block.Kind {
-	case markdownedit.Paragraph, markdownedit.Heading, markdownedit.Quote, markdownedit.ListItem:
-	default:
+	sel, ok := state.contextBlockCommandSelection(menu)
+	if !ok {
 		return false
 	}
-	if block.List != nil && (block.List.Depth != 0 || block.List.Previous >= 0) {
-		return false
-	}
-	if block.List != nil {
-		for _, other := range markdownedit.Parse([]byte(current.Text())) {
-			if other.List != nil && (other.List.Parent == block.List.Line || other.List.Previous == block.List.Line) {
-				return false
-			}
-		}
-	}
-	context := state.formatContext()
-	return context.blockFound && context.block.Start == block.Start && context.block.End == block.End &&
-		context.start >= 0 && context.end <= len(context.source) && context.end >= context.start &&
-		!strings.ContainsAny(context.source[context.start:context.end], "\r\n")
+	r := command.SetBlockKind([]byte(state.session.Current().Text()), sel, markdownedit.Paragraph, 0, state.session.Current().Newline())
+	return r.Err == nil
 }
 
 func (state *model) performRenderedContextParagraph(context renderedContextMenu, index int) gfx.EventResult {
@@ -1026,8 +1004,8 @@ func (state *model) performRenderedContextParagraph(context renderedContextMenu,
 		return result
 	}
 	action := renderedContextParagraphFormats[index]
-	if action != state.renderedContextParagraphCurrent() && renderedCommandBlockKind {
-		sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	if renderedCommandBlockKind {
+		sel, ok := state.contextBlockCommandSelection(context)
 		if !ok {
 			return result
 		}
@@ -1044,7 +1022,7 @@ func (state *model) performRenderedContextParagraph(context renderedContextMenu,
 		case action == cmdTask:
 			kind, level = markdownedit.ListItem, 2
 		}
-		return state.applyMarkdownCommand(sel, command.SetBlockKind([]byte(state.rich.source), sel, kind, level, state.session.Current().Newline()))
+		return state.applyMarkdownCommand(sel, command.SetBlockKind([]byte(state.session.Current().Text()), sel, kind, level, state.session.Current().Newline()))
 	}
 
 	return result
@@ -1105,7 +1083,11 @@ func (state *model) renderedContextActions(target gfx.ID) (canCopy, canCut, canP
 	}
 	if row, ok := target.In(renderedRows); ok {
 		_, atomic := state.renderedAtomicRange(row)
-		return state.renderedContext.value != "", atomic && !current.ReadOnly(), false
+		known := false
+		if sel, ok := state.contextBlockCommandSelection(state.renderedContext); ok {
+			known = command.DeleteRange([]byte(current.Text()), sel, current.Newline()).Err == nil
+		}
+		return state.renderedContext.value != "", (atomic || known) && !current.ReadOnly(), false
 	}
 	if _, cell := target.In(renderedTableCells); cell {
 		return state.renderedContext.value != "", false, false
@@ -1133,23 +1115,15 @@ func (state *model) renderedContextActions(target gfx.ID) (canCopy, canCut, canP
 }
 
 func (state *model) renderedContextCanCut(menu renderedContextMenu) bool {
-	if !state.renderedContextMatches(menu) || menu.target != richInputID || !state.rich.block.Editable ||
-		menu.selection.Start >= menu.selection.End || menu.owner == nil || menu.owner.String() != state.rich.block.Visible {
+	if !state.renderedContextMatches(menu) || menu.target != richInputID || menu.owner == nil || menu.selection.Start == menu.selection.End {
 		return false
 	}
-	block := state.rich.block
-	start, end := byteOffsetOfRune(block.Visible, menu.selection.Start), byteOffsetOfRune(block.Visible, menu.selection.End)
-	if markdownedit.EditableRange(block, start, end) {
-		visible := block.Visible[:start] + block.Visible[end:]
-		if visible == "" {
-			_, ok := removableRenderedParagraph(menu.source, block, state.rich.sourceIndex)
-			return ok
-		}
-		_, err := markdownedit.Replace([]byte(menu.source), block, visible)
-		return err == nil
+	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	if !ok {
+		return false
 	}
-	_, err := markdownedit.ReplaceSelection([]byte(menu.source), block, start, end, "")
-	return err == nil
+	r := command.DeleteRange([]byte(menu.source), sel, state.session.Current().Newline())
+	return r.Err == nil
 }
 
 func (state *model) renderedContextMarkdown(menu renderedContextMenu) (string, bool) {
@@ -1191,14 +1165,26 @@ func (state *model) renderedContextMarkdown(menu renderedContextMenu) (string, b
 		return copyFencedCodeMarkdown(source, code, menu.value[start:end])
 	case tableInputID:
 		cell := state.table.cell
-		if menu.owner == nil || !cell.Editable || menu.selection.Start < 0 || menu.selection.Start >= menu.selection.End ||
-			menu.selection.End > utf8.RuneCountInString(menu.value) || menu.value != cell.Visible ||
-			cell.Start < 0 || cell.End > len(source) || cell.Start > cell.End || string(source[cell.Start:cell.End]) != menu.value {
+		if menu.owner == nil || !cell.Editable || menu.selection.Start < 0 || menu.selection.Start >= menu.selection.End || menu.selection.End > utf8.RuneCountInString(menu.value) || menu.value != cell.Visible {
 			return "", false
 		}
-		start := byteOffsetOfRune(menu.value, menu.selection.Start)
-		end := byteOffsetOfRune(menu.value, menu.selection.End)
-		return menu.value[start:end], true
+		a, b := byteOffsetOfRune(menu.value, menu.selection.Start), byteOffsetOfRune(menu.value, menu.selection.End)
+		raw := string(source[cell.Start:cell.End])
+		if a == 0 && b == len(menu.value) {
+			parsed := markdownedit.Parse([]byte(raw + "\n"))
+			if len(parsed) == 1 && parsed[0].Kind == markdownedit.Paragraph && parsed[0].Editable && parsed[0].Visible == menu.value {
+				return raw, true
+			}
+			return "", false
+		}
+		local := []byte(raw + "\n")
+		if blocks := markdownedit.Parse(local); len(blocks) == 1 && blocks[0].Editable && blocks[0].Visible == menu.value {
+			returnValue, err := markdownedit.CopyMarkdownRange(local, blocks[0], a, b)
+			if err == nil {
+				return returnValue, true
+			}
+		}
+		return markdownedit.CellText(menu.value[a:b]), true
 	case richInputID:
 		if menu.owner == nil || menu.selection.Start >= menu.selection.End ||
 			menu.value != state.rich.block.Visible || menu.selection.Start < 0 ||
@@ -1384,15 +1370,21 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 				if _, selected := state.selectRenderedCard(rowIndex); selected {
 					return state.renderedSelectionClipboard("x")
 				}
+				if sel, ok := state.contextBlockCommandSelection(context); ok {
+					before := state.session.Current().Text()
+					result := state.applyMarkdownCommand(sel, command.DeleteRange([]byte(before), sel, state.session.Current().Newline()), true)
+					if state.session.Current().Text() != before {
+						result.ClipboardText = context.value
+					}
+					return result
+				}
 			}
 		case renderedContextCopy:
 			return gfx.EventResult{Handled: true, ClipboardText: context.value, Focus: state.formatFocus()}
 		case renderedContextSelectAll:
 			state.deactivateRenderedView(state.session.Current())
 			result := state.selectAllRenderedFromContext()
-			if state.selection.active {
-				state.selection.history, state.selection.historyPosition = state.rich.renderedHistory, state.rich.sourceHistoryOffset
-			}
+
 			return result
 		}
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.formatFocus()}
@@ -1422,7 +1414,7 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 		return result
 	}
 	if !state.rich.block.Editable && action != renderedContextCopy && action != renderedContextSelectAll {
-		state.message = state.local("此块无法安全编辑，请手动切换源码模式", "This block cannot be edited safely; switch to source mode")
+		state.explainMarkdownRawBlock(state.rich.block.Start, state.rich.block.End)
 		return result
 	}
 	if action >= renderedContextBold && action <= renderedContextClear {
@@ -1448,10 +1440,7 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 		}
 		return result
 	}
-	if action == renderedContextCut && !state.renderedContextCanCut(context) {
-		state.message = state.local("此选区无法安全剪切；原文未改，请手动切换源码模式", "Cannot safely cut this selection; edit it in source mode")
-		return result
-	}
+
 	value := input.String()
 	selection := input.Selection()
 	start, end := byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
@@ -1503,7 +1492,8 @@ func (state *model) specialContextReplacement(context renderedContextMenu, inser
 		if !table.cell.Editable {
 			return "", false
 		}
-		next, err = markdownedit.ReplaceCell([]byte(context.source), table.block, table.row, table.column, value)
+		r := command.ReplaceTableCell([]byte(context.source), table.block, table.row, table.column, value, state.session.Current().Newline())
+		next, err = command.Apply([]byte(context.source), r.Patches), r.Err
 	case codeInputID:
 		code := &state.codeBlock
 		if !code.block.Code.Editable {
@@ -1562,14 +1552,7 @@ func (state *model) performSpecialContextAction(context renderedContextMenu, act
 			return result
 		}
 	}
-	want, safe := state.specialContextReplacement(context, inserted)
-	if !safe {
-		state.message = state.local("此处无法安全剪贴；原文未改，请手动切换源码模式", "Cannot safely edit here; use source mode")
-		return result
-	}
-	if want == context.source {
-		return result
-	}
+	before := current.Text()
 	if context.target == tableInputID {
 		_, _ = state.onTableCellTextEvent(app.TextEvent{Kind: app.TextPaste, Text: inserted})
 		state.syncTableCell(current)
@@ -1577,12 +1560,8 @@ func (state *model) performSpecialContextAction(context renderedContextMenu, act
 		_, _ = state.onCodeBlockTextEvent(app.TextEvent{Kind: app.TextPaste, Text: inserted})
 		state.syncCodeBlock(current)
 	}
-	if current.Text() == want && state.mode == renderedMode {
-		if action == renderedContextCut {
-			result.ClipboardText = context.value[start:end]
-		}
-	} else if state.message == "" {
-		state.message = state.local("此处无法安全剪贴；原文未改，请手动切换源码模式", "Cannot safely edit here; use source mode")
+	if current.Text() != before && state.mode == renderedMode && action == renderedContextCut {
+		result.ClipboardText = context.value[start:end]
 	}
 	return result
 }
@@ -1605,7 +1584,6 @@ func (state *model) selectAllRenderedFromContext() gfx.EventResult {
 		active: true, documentID: current.ID, source: current.Text(),
 		first: 0, last: last, firstOffset: 0, lastOffset: len(renderedPlain(&state.parsed, last)),
 		anchorIndex: 0, anchorOffset: 0, extentIndex: last,
-		history: state.selection.history, historyPosition: state.selection.historyPosition,
 	}
 	blocks := markdownedit.Parse([]byte(selection.source))
 	selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
@@ -1650,4 +1628,31 @@ func (state *model) renderedSelectionClipboard(key string) gfx.EventResult {
 		}
 	}
 	return result
+}
+
+// Read-only text projections can still run structural commands using their
+// parser-proven source range. Raw/unknown payloads stay atomic.
+func (state *model) contextBlockCommandSelection(menu renderedContextMenu) (editing.Selection, bool) {
+	if menu.target == richInputID {
+		return state.markdownCommandSelection(app.TextEvent{})
+	}
+	if menu.target == renderedSelectionID && state.selection.active && state.selection.editable {
+		return editing.TextSelection(state.selection.start, state.selection.end), true
+	}
+	row, ok := menu.target.In(renderedRows)
+	current := state.session.Current()
+	if !ok || current == nil || row < 0 || row >= len(state.parsed.Blocks) {
+		return editing.Selection{}, false
+	}
+	rendered := state.parsed.Blocks[row]
+	for _, b := range markdownedit.Parse([]byte(current.Text())) {
+		if b.Start < rendered.Start || b.End > rendered.End+len(current.Newline()) {
+			continue
+		}
+		switch b.Kind {
+		case markdownedit.Paragraph, markdownedit.Heading, markdownedit.Quote, markdownedit.ListItem:
+			return editing.TextSelection(b.Start, b.End), true
+		}
+	}
+	return editing.Selection{}, false
 }

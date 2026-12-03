@@ -1,11 +1,9 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -36,20 +34,6 @@ func TestRenderedMixedHistorySharesSourceCapacity(test *testing.T) {
 		wanted := stage{body, row, caret}
 		check(wanted)
 		stages = append(stages, wanted)
-		cursor := state.rich.appliedEdits + state.rich.sourceHistoryOffset
-		if cursor != len(stages)-1 {
-			test.Fatalf("view history cursor=%d, want %d", cursor, len(stages)-1)
-		}
-		for _, edit := range state.rich.structureUndo {
-			if edit.position <= cursor-256 || edit.position > cursor {
-				test.Fatal("structure metadata retained a transaction outside the source history window")
-			}
-		}
-		for _, edit := range state.rich.crossUndo {
-			if edit.position <= cursor-256 || edit.position > cursor {
-				test.Fatal("format metadata retained a transaction outside the source history window")
-			}
-		}
 	}
 	heading := ""
 	for cycle := 0; cycle < 52; cycle++ {
@@ -88,14 +72,11 @@ func TestRenderedMixedHistorySharesSourceCapacity(test *testing.T) {
 				position = 4 + operation
 			}
 			check(stages[position])
-			if state.rich.appliedEdits+state.rich.sourceHistoryOffset != position {
-				test.Fatalf("capacity cursor lost unit %c/%d", command, operation)
-			}
 		}
-		if command == 'z' && (state.session.Current().Editor.CanUndo() || len(state.rich.structureUndo) != 0 || len(state.rich.crossUndo) != 0) {
+		if command == 'z' && state.session.Current().Editor.CanUndo() {
 			test.Fatal("view metadata outlived source undo capacity")
 		}
-		if command == 'y' && (state.session.Current().Editor.CanRedo() || len(state.rich.structureRedo) != 0 || len(state.rich.crossRedo) != 0) {
+		if command == 'y' && state.session.Current().Editor.CanRedo() {
 			test.Fatal("view metadata invented additional source redo units")
 		}
 		body := stages[260]
@@ -104,55 +85,5 @@ func TestRenderedMixedHistorySharesSourceCapacity(test *testing.T) {
 		}
 		wanted := append([]byte{0xef, 0xbb, 0xbf}, []byte(strings.ReplaceAll(prefix+body.body+suffix, "\n", "\r\n"))...)
 		expectRenderedCollisionSave(test, state, driver, filename, wanted)
-	}
-}
-
-func TestRenderedOwnedHistoryRejectsStaleIdentity(test *testing.T) {
-	for _, kind := range []string{"structure", "format"} {
-		for _, stale := range []string{"source", "document", "position"} {
-			test.Run(fmt.Sprintf("%s/%s", kind, stale), func(context *testing.T) {
-				state, driver, _, _ := renderedSourceCollisionFixture(context, "abcd\n", false, 1200)
-				clickID(context, driver, renderedRows.At(0))
-				state.rich.input.MoveTo(2, false)
-				if kind == "structure" {
-					if err := driver.Key(gfx.KeyEnter, 0); err != nil {
-						context.Fatal(err)
-					}
-				} else {
-					state.applyBoldBlock()
-					if err := driver.Pump(); err != nil {
-						context.Fatal(err)
-					}
-				}
-				current := state.session.Current()
-				switch stale {
-				case "source":
-					current.Editor.Insert("external")
-				case "document":
-					state.rich.documentID++
-				case "position":
-					state.rich.sourceHistoryOffset++
-				}
-				before, selection, caret := current.Text(), current.Editor.Selection(), current.Editor.Caret()
-				canUndo, canRedo := current.Editor.CanUndo(), current.Editor.CanRedo()
-				var handled bool
-				if kind == "structure" {
-					_, handled = state.stepStructureHistory(true)
-				} else {
-					_, handled = state.stepCrossHistory(true, false)
-				}
-				if handled || current.Text() != before || current.Editor.Selection() != selection || current.Editor.Caret() != caret || current.Editor.CanUndo() != canUndo || current.Editor.CanRedo() != canRedo {
-					context.Fatal("stale owned view metadata consumed authoritative source history")
-				}
-				if stale == "document" {
-					if _, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextUndo}); err != nil {
-						context.Fatal(err)
-					}
-					if current.Text() != before || current.Editor.Selection() != selection || current.Editor.Caret() != caret || current.Editor.CanUndo() != canUndo || current.Editor.CanRedo() != canRedo {
-						context.Fatal("a stale rendered document consumed another document's source history")
-					}
-				}
-			})
-		}
 	}
 }

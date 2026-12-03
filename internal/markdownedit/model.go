@@ -70,6 +70,7 @@ type CodeBody struct {
 }
 
 type Cell struct {
+	inline   *cellInlineProjection
 	Row      int
 	Column   int
 	Start    int
@@ -365,6 +366,9 @@ func tableCells(source []byte, table *extast.Table) []Cell {
 					cell.Editable = false
 				}
 			}
+			if !cell.Editable {
+				cell.Editable = projectInlineCell(source, node, &cell)
+			}
 			cells = append(cells, cell)
 		}
 		row++
@@ -372,8 +376,23 @@ func tableCells(source []byte, table *extast.Table) []Cell {
 	return cells
 }
 
-func taskBlock(source []byte, node ast.Node, fingerprint [32]byte) Block {
-	block := readOnly(source, node, ListItem, fingerprint)
+func taskBlock(source []byte, node ast.Node, fingerprint [32]byte) (block Block) {
+	block = readOnly(source, node, ListItem, fingerprint)
+	defer func() {
+		if !block.Task || block.Editable || node.Lines().Len() != 1 {
+			return
+		}
+		start := block.TaskStart + 3
+		for start < len(source) && (source[start] == ' ' || source[start] == '\t') {
+			start++
+		}
+		candidate := block
+		candidate.Start = start
+		candidate = mixedInline(source, node, candidate)
+		if candidate.Editable {
+			block = candidate
+		}
+	}()
 	if node.Lines().Len() == 0 {
 		return block
 	}
@@ -593,6 +612,8 @@ func mixedInline(source []byte, node ast.Node, block Block) Block {
 			visible = append(visible, segment.Value(source)...)
 			parts = append(parts, inlinePart{visibleStart: start, visibleEnd: len(visible), sourceStart: segment.Start, sourceEnd: segment.Stop})
 			return true
+		case *extast.TaskCheckBox:
+			return block.Task
 		case *ast.Emphasis:
 			if typed.Level != 1 && typed.Level != 2 {
 				return false

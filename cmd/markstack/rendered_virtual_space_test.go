@@ -68,7 +68,7 @@ func TestRenderedVirtualParagraphKeepsFirstSpace(test *testing.T) {
 						}
 					}
 					for _, step := range []struct{ key, want string }{{" ", "Next "}, {"c", "Next c"}} {
-						input.BreakUndoGroup()
+						state.breakRenderedUndoGroup()
 						if err := driver.Type(step.key); err != nil {
 							test.Fatal(err)
 						}

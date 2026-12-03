@@ -404,12 +404,12 @@ func TestTableCellComplexAndPaddedCellsRemainReadOnly(t *testing.T) {
 	if len(table.Cells) != 9 {
 		t.Fatalf("table cells=%+v", table.Cells)
 	}
-	for _, index := range []int{3, 5} {
+	for _, index := range []int{5} {
 		if table.Cells[index].Editable {
 			t.Fatalf("complex or parser-padded cell %d editable: %+v", index, table.Cells[index])
 		}
 	}
-	if !table.Cells[6].Editable || !table.Cells[7].Editable || !table.Cells[8].Editable || table.Cells[7].Visible != "" {
+	if !table.Cells[3].Editable || table.Cells[3].Visible != "bold" || !table.Cells[6].Editable || !table.Cells[7].Editable || !table.Cells[8].Editable || table.Cells[7].Visible != "" {
 		t.Fatalf("ordinary or physical empty cell lost: %+v", table.Cells[6:])
 	}
 }
@@ -931,17 +931,36 @@ func TestTaskPlainUnicodeLabelRemainsEditable(test *testing.T) {
 	}
 }
 
-func TestTaskStyledLabelStillRequiresSource(test *testing.T) {
+func TestTaskStyledLabelProjectionAndOpaqueLiteralBoundary(test *testing.T) {
 	for _, label := range []string{"before **bold**", "[link](https://example.invalid)", "before `code`", "a &amp; b", "a \\ b"} {
 		test.Run(label, func(context *testing.T) {
 			source := []byte("- [ ] " + label + "\n")
 			blocks := Parse(source)
-			if len(blocks) != 1 || blocks[0].Editable || !blocks[0].Task {
+			wantEditable := strings.Contains(label, "**") || strings.Contains(label, "[link]") || strings.Contains(label, "`code`")
+			if len(blocks) != 1 || blocks[0].Editable != wantEditable || !blocks[0].Task {
 				context.Fatalf("unsafe task label became editable: %+v", blocks)
 			}
 			if next, err := ToggleTask(source, blocks[0]); err != nil || string(next) != "- [x] "+label+"\n" {
 				context.Fatalf("checkbox toggle changed its label: %q, %v", next, err)
 			}
 		})
+	}
+}
+
+func TestF1LocalReparseShiftsStyledCellProjectionWithoutMutatingPrior(t *testing.T) {
+	source := []byte("body\n\n| A |\n| --- |\n| **bold** |\n")
+	snapshot := ParseSnapshot(source)
+	old := snapshot.Blocks[1].Cells[1]
+	originalAt := CellSourceOffset(string(source), old, 2)
+	next, err := snapshot.Reparse(1, 1, "X", true)
+	if err != nil || !next.Local {
+		t.Fatalf("local reparse: %v", err)
+	}
+	cell := next.Blocks[1].Cells[1]
+	if at := CellSourceOffset(string(next.Source), cell, 2); at != originalAt+1 {
+		t.Fatalf("styled cell projection stayed at %d, want %d", at, originalAt+1)
+	}
+	if CellSourceOffset(string(source), old, 2) != originalAt {
+		t.Fatal("new snapshot mutated old cell coordinates")
 	}
 }

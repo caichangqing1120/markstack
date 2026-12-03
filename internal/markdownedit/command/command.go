@@ -86,7 +86,20 @@ func finish(snapshot *markdownedit.Snapshot, original Selection, next []byte, se
 		return Result{Sel: sel, Snapshot: snapshot}
 	}
 	p := patches[0]
-	parsed, err := snapshot.ReparseAffected(p.Start, p.End, p.Text, ordinary, markdownedit.Span{Start: min(original.Anchor, original.Head, p.Start), End: max(original.Anchor, original.Head, p.End)})
+	affected := markdownedit.Span{Start: min(original.Anchor, original.Head, p.Start), End: max(original.Anchor, original.Head, p.End)}
+	// Goldmark omits an empty trailing quote line from the old root span.
+	// Inserting its first character extends that same quote, so include its
+	// proven owner in the validation scope rather than treating it as distant.
+	line := lineStart(snapshot.Source, p.Start)
+	prefix := string(snapshot.Source[line:p.Start])
+	if strings.TrimSpace(prefix) == ">" {
+		for _, top := range snapshot.Skeleton {
+			if top.Kind == "Blockquote" && top.Span.End == line {
+				affected.Start = min(affected.Start, top.Span.Start)
+			}
+		}
+	}
+	parsed, err := snapshot.ReparseAffected(p.Start, p.End, p.Text, ordinary, affected)
 	if err != nil {
 		return failure(original, err)
 	}
@@ -138,7 +151,7 @@ func deleteBytes(src []byte, a, b int) ([]byte, int) {
 		if in.MarkerOpen.End <= in.MarkerOpen.Start || in.MarkerClose.End <= in.MarkerClose.Start {
 			continue
 		}
-		if a == in.Content.Start && b == in.Content.End {
+		if a <= in.Content.Start && b >= in.Content.End {
 			a = min(a, in.MarkerOpen.Start)
 			b = max(b, in.MarkerClose.End)
 			continue
@@ -168,8 +181,16 @@ func InsertText(src []byte, sel Selection, s, newline string) Result {
 }
 func InsertTextIn(snapshot *markdownedit.Snapshot, sel Selection, s, newline string) Result {
 	src := snapshot.Source
+	if err := valid(src, sel, newline); err != nil {
+		return failure(sel, err)
+	}
 	if !utf8.ValidString(s) {
 		return failure(sel, errors.New("invalid UTF-8 input"))
+	}
+	if !strings.ContainsAny(s, "\r\n\u0085\u2028\u2029") && s != "" && inlineTextReplacement(src, sel) {
+		a, b := sel.Range()
+		value := normalize(s, newline)
+		return finish(snapshot, sel, replacement(src, a, b, value), editing.TextSelection(a+len(value), a+len(value)), false)
 	}
 	next, pos, err := prepare(src, sel, newline)
 	if err != nil {
@@ -203,8 +224,16 @@ func gapText(src []byte, sel Selection, s, nl string) string {
 }
 
 func InsertMarkdown(src []byte, sel Selection, md, newline string) Result {
+	if err := valid(src, sel, newline); err != nil {
+		return failure(sel, err)
+	}
 	if !utf8.ValidString(md) {
 		return failure(sel, errors.New("invalid UTF-8 clipboard"))
+	}
+	if !strings.ContainsAny(md, "\r\n\u0085\u2028\u2029") && md != "" && inlineTextReplacement(src, sel) {
+		a, b := sel.Range()
+		value := normalize(md, newline)
+		return finish(markdownedit.ParseSnapshot(src), sel, replacement(src, a, b, value), editing.TextSelection(a+len(value), a+len(value)), false)
 	}
 	next, pos, err := prepare(src, sel, newline)
 	if err != nil {
@@ -212,6 +241,36 @@ func InsertMarkdown(src []byte, sel Selection, md, newline string) Result {
 	}
 	md = closePastedFences(normalize(md, newline), newline)
 	at := pos.Head
+	inlineClose, inlineOpen := "", ""
+	if strings.Contains(md, newline) {
+		inlines := markdownedit.ParseInlines(next)
+		// At a style edge, place whole paragraphs outside that style. Inside
+		// a label/run, preserve the two original halves with paired markers.
+		for pass := 0; pass < len(inlines); pass++ {
+			changed := false
+			for _, in := range inlines {
+				if in.MarkerClose.End <= in.MarkerClose.Start {
+					continue
+				}
+				if at == in.Content.Start {
+					at = in.MarkerOpen.Start
+					changed = true
+				} else if at == in.Content.End {
+					at = in.MarkerClose.End
+					changed = true
+				}
+			}
+			if !changed {
+				break
+			}
+		}
+		for _, in := range inlines {
+			if in.Content.Start < at && at < in.Content.End && in.MarkerClose.End > in.MarkerClose.Start {
+				inlineClose = string(next[in.MarkerClose.Start:in.MarkerClose.End]) + inlineClose
+				inlineOpen += string(next[in.MarkerOpen.Start:in.MarkerOpen.End])
+			}
+		}
+	}
 	suffixLength := 0
 	l := markdownedit.NewLocator(next)
 	i := l.BlockAt(at)
@@ -238,10 +297,10 @@ func InsertMarkdown(src []byte, sel Selection, md, newline string) Result {
 				heading := headingPrefix(string(next[line:at]))
 				left, right := at > l.Spans[i].Start, at < block.End
 				if left {
-					md = newline + newline + md
+					md = inlineClose + newline + newline + md
 				}
 				if right {
-					suffix := newline + newline + heading
+					suffix := newline + newline + heading + inlineOpen
 					md += suffix
 					suffixLength = len(suffix)
 				}
@@ -352,7 +411,7 @@ func Split(src []byte, sel Selection, newline string) Result {
 	}
 	for _, block := range locator.Blocks {
 		for _, in := range block.Inlines {
-			if in.Kind == "emphasis" || in.Kind == "strike" {
+			if in.MarkerOpen.End > in.MarkerOpen.Start && in.MarkerClose.End > in.MarkerClose.Start {
 				if at == in.Content.Start {
 					at = in.MarkerOpen.Start
 				}
@@ -403,14 +462,18 @@ func Split(src []byte, sel Selection, newline string) Result {
 		next = replacement(next, at, at, value)
 		at = caret + len(close)
 	}
-	return finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(at, at), false)
+	result := finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(at, at), false)
+	if result.Err == nil && strings.Contains(prefix, ">") && at <= len(next) && lineEnd(next, at) == at {
+		result.Slot = &Slot{Kind: markdownedit.Quote, Start: at, End: at, Insert: newline + prefix}
+	}
+	return result
 }
 func inlineEdges(src []byte, at int) (string, string) {
 	l := markdownedit.NewLocator(src)
 	close, open := "", ""
 	for _, b := range l.Blocks {
 		for _, in := range b.Inlines {
-			if at > in.Content.Start && at < in.Content.End && (in.Kind == "emphasis" || in.Kind == "strike") {
+			if at > in.Content.Start && at < in.Content.End && in.MarkerOpen.End > in.MarkerOpen.Start && in.MarkerClose.End > in.MarkerClose.Start {
 				close = string(src[in.MarkerClose.Start:in.MarkerClose.End]) + close
 				open += string(src[in.MarkerOpen.Start:in.MarkerOpen.End])
 			}
@@ -590,4 +653,25 @@ func SetBlockKind(src []byte, sel Selection, k Kind, level int, newline string) 
 		out.Anchor, out.Head = out.Head, out.Anchor
 	}
 	return finish(markdownedit.ParseSnapshot(src), sel, next, out, false)
+}
+
+// Replacing text wholly inside one inline run preserves that run's markers.
+// Cutting an empty range or spanning markers uses the structural repair path.
+func inlineTextReplacement(src []byte, sel Selection) bool {
+	a, b := sel.Range()
+	if sel.Card >= 0 || sel.IsGap() || a == b || sel.Validate(string(src)) != nil {
+		return false
+	}
+	contained := false
+	for _, in := range markdownedit.ParseInlines(src) {
+		if in.Content.Start <= a && b <= in.Content.End {
+			contained = true
+		}
+		for _, marker := range []markdownedit.Span{in.MarkerOpen, in.MarkerClose} {
+			if marker.End > marker.Start && a < marker.End && marker.Start < b {
+				return false
+			}
+		}
+	}
+	return contained
 }

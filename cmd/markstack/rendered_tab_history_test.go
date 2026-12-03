@@ -204,16 +204,16 @@ func TestRenderedTabNavigationRetainsSpecialSourceCoordinate(test *testing.T) {
 								if _, err := driver.ShortcutChord(primaryModifier(), command); err != nil {
 									context.Fatal(err)
 								}
-								wanted, value, wantedCaret, coordinate := original, before, caret, 0
+								wanted, value, wantedCaret := original, before, caret
 								if command == 'y' {
-									wanted, value, wantedCaret, coordinate = changed, after, caret+1, 1
+									wanted, value, wantedCaret = changed, after, caret+1
 								}
 								input, _ = specialHistoryInput(state, editor)
 								active := state.table.active
 								if editor == "fence" {
 									active = state.codeBlock.active
 								}
-								if state.mode != renderedMode || !active || input == nil || input.String() != value || input.Caret() != wantedCaret || driver.Snapshot().Focused != focus || state.rich.appliedEdits+state.rich.sourceHistoryOffset != coordinate {
+								if state.mode != renderedMode || !active || input == nil || input.String() != value || input.Caret() != wantedCaret || driver.Snapshot().Focused != focus {
 									context.Fatal("tab traversal lost special target, caret or actual Source coordinate")
 								}
 								expectRenderedCollisionSave(context, state, driver, filename, wanted)

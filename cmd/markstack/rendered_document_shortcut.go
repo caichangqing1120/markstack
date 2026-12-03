@@ -45,10 +45,10 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 		before := current.Text()
 		if command == app.TextUndo {
 			if state.stepMarkdownEdit(current, true) {
-				state.moveInactiveRenderedHistory(current, before, -1, false)
+				state.syncInactiveViewSource(current, before)
 			}
 		} else if state.stepMarkdownEdit(current, false) {
-			state.moveInactiveRenderedHistory(current, before, 1, false)
+			state.syncInactiveViewSource(current, before)
 		}
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -75,11 +75,7 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 			return gfx.EventResult{Handled: true}
 		}
 		state.deactivateRenderedView(current)
-		if _, handled := state.stepCrossHistory(command == app.TextUndo, false); !handled {
-			if _, handled := state.stepStructureHistory(command == app.TextUndo); !handled {
-				state.stepSourceHistory(command, false)
-			}
-		}
+		state.stepSourceHistory(command, false)
 	}
 	if err != nil {
 		state.message = err.Error()

@@ -1,25 +1,31 @@
 package session
 
 import (
+	"crypto/sha256"
 	"github.com/vivaui/viva/text"
 	"markstack/internal/editing"
+	"reflect"
 )
 
-const viewSelectionLimit = 256
+const viewSelectionLimit = 1024
 
 type viewSelectionEntry struct {
-	revision  int
-	selection editing.Selection
+	revision   int
+	selection  editing.Selection
+	source     [32]byte
+	undo, redo *ViewTarget
 }
 
 // This is view metadata, not an Undo stack: only the native editor changes
 // source/history. A document owns its own (documentID, history boundary) ring.
 // No entry retains source strings, ASTs or text replacement payloads.
 type viewSelectionJournal struct {
-	editor   *text.Editor
-	cursor   text.HistoryCursor
-	revision int
-	entries  []viewSelectionEntry
+	editor           *text.Editor
+	cursor           text.HistoryCursor
+	revision         int
+	entries          []viewSelectionEntry
+	navigation       *ViewTarget
+	navigationSource [32]byte
 }
 
 func (document *Document) initViewHistory() {
@@ -42,8 +48,13 @@ func (document *Document) syncViewHistory() bool {
 	if !ok {
 		// ClearHistory may start a fresh native generation. Expired/unprovable
 		// producers fail closed: never restore a selection from another history.
-		document.initViewHistory()
-		return document.viewHistory.cursor != (text.HistoryCursor{})
+		// An expired producer must not destroy document-owned projection metadata.
+		// A fresh generation (ClearHistory) can bootstrap again and clears it.
+		if cursor, _, fresh := document.Editor.TrackHistory(); fresh && cursor != j.cursor {
+			document.initViewHistory()
+			return document.viewHistory.cursor != (text.HistoryCursor{})
+		}
+		return false
 	}
 	j.cursor = cursor
 	for _, frame := range frames {
@@ -83,8 +94,9 @@ func (document *Document) RememberViewSelection(selection editing.Selection) boo
 
 func (document *Document) storeViewSelection(selection editing.Selection) {
 	j := &document.viewHistory
+	source := sha256.Sum256([]byte(document.Text()))
 	for i := range j.entries {
-		if j.entries[i].revision == j.revision {
+		if j.entries[i].revision == j.revision && j.entries[i].source == source {
 			j.entries[i].selection = selection
 			return
 		}
@@ -93,7 +105,7 @@ func (document *Document) storeViewSelection(selection editing.Selection) {
 		copy(j.entries, j.entries[1:])
 		j.entries = j.entries[:viewSelectionLimit-1]
 	}
-	j.entries = append(j.entries, viewSelectionEntry{j.revision, selection})
+	j.entries = append(j.entries, viewSelectionEntry{revision: j.revision, selection: selection, source: source})
 }
 
 // ViewSelection reads metadata after any native Undo/Redo, including operations
@@ -112,13 +124,157 @@ func (document *Document) ViewSelection() (editing.Selection, bool) {
 	return editing.Selection{}, false
 }
 
-func (document *Document) rememberNativeSelection(selection text.Range) {
+func (document *Document) rememberNativeSelection(selection text.Range, before ...bool) {
+	value := document.Text()
 	s := editing.TextSelection(document.Editor.ByteOffset(selection.Start), document.Editor.ByteOffset(selection.End))
-	previous, ok := document.ViewSelection()
-	if ok && previous.Anchor == s.Anchor && previous.Head == s.Head {
+	tracked := document.syncViewHistory()
+	if tracked {
+		previous, ok := document.ViewSelection()
+		if !ok || previous.Anchor != s.Anchor || previous.Head != s.Head {
+			document.storeViewSelection(s)
+		}
+	}
+	if len(before) == 0 {
 		return
 	}
-	if document.syncViewHistory() {
-		document.storeViewSelection(s)
+	j := &document.viewHistory
+	hash := sha256.Sum256([]byte(value))
+	for i := range j.entries {
+		e := &j.entries[i]
+		if e.revision != j.revision || e.source != hash {
+			continue
+		}
+		target := e.redo
+		if before[0] {
+			target = e.undo
+		}
+		if target != nil {
+			target.nativeSelection = s
+		}
 	}
+}
+
+// ViewTarget describes a projection at a native history boundary. It contains
+// coordinates and small syntax prefixes only, never document text or patches.
+// Before and after targets are distinct: navigation between two edits must not
+// replace the view reached by redoing the first edit.
+type ViewTarget struct {
+	nativeSelection      editing.Selection
+	Selection            editing.Selection
+	Index, Cell          int
+	InputSelection       text.Range
+	Virtual              *VirtualSelection
+	Reveal, ContinueLink bool
+	CrossBlock           bool
+	LinkSourceEnd        int
+	BackspaceUndo        bool
+}
+
+type VirtualSelection struct {
+	Kind              string
+	Start, End, Depth int
+	SuffixBytes       int
+	Insert            string
+	Literal           bool
+}
+
+// RememberViewTarget enriches one side of a native boundary. The document owns
+// it across tabs and modes; replacing its Editor invalidates all metadata.
+func (document *Document) RememberViewTarget(target ViewTarget, before bool) {
+	if document.Composing() || target.Selection.Validate(document.Text()) != nil {
+		return
+	}
+	if v := target.Virtual; v != nil {
+		source := document.Text()
+		if v.Start < 0 || v.End < v.Start || v.End > len(source) || v.SuffixBytes < 0 || v.SuffixBytes > v.End-v.Start || !sourceBoundary(source, v.Start) || !sourceBoundary(source, v.End) || !sourceBoundary(source, v.End-v.SuffixBytes) {
+			return
+		}
+	}
+	document.syncViewHistory()
+	target.nativeSelection = editing.TextSelection(target.Selection.Anchor, target.Selection.Head)
+	if !before {
+		r := directedNativeSelection(document.Editor)
+		target.nativeSelection = editing.TextSelection(document.Editor.ByteOffset(r.Start), document.Editor.ByteOffset(r.End))
+	}
+	j := &document.viewHistory
+	hash := sha256.Sum256([]byte(document.Text()))
+	for i := len(j.entries) - 1; i >= 0; i-- {
+		e := &j.entries[i]
+		if e.revision == j.revision && e.source == hash {
+			copy := cloneViewTarget(target)
+			if before {
+				e.undo = &copy
+			} else {
+				e.redo = &copy
+			}
+			return
+		}
+	}
+	document.storeViewSelection(target.Selection)
+	e := &j.entries[len(j.entries)-1]
+	e.source = hash
+	copy := cloneViewTarget(target)
+	if before {
+		e.undo = &copy
+	} else {
+		e.redo = &copy
+	}
+}
+
+func cloneViewTarget(target ViewTarget) ViewTarget {
+	if target.Virtual != nil {
+		v := *target.Virtual
+		target.Virtual = &v
+	}
+	return target
+}
+
+// ViewTarget restores presentation only. Even when the optional Viva producer
+// expires at native trimming, a unique source fingerprint can recover a view;
+// ambiguous/missing fingerprints fall back to the native source selection.
+func (document *Document) ViewTarget(undo bool) (ViewTarget, bool) {
+	if document.Composing() || !document.Editor.CanUndo() && !document.Editor.CanRedo() {
+		return ViewTarget{}, false
+	}
+	tracked := document.syncViewHistory()
+	j := &document.viewHistory
+	hash := sha256.Sum256([]byte(document.Text()))
+	r := directedNativeSelection(document.Editor)
+	native := editing.TextSelection(document.Editor.ByteOffset(r.Start), document.Editor.ByteOffset(r.End))
+	var found *ViewTarget
+	for i := range j.entries {
+		e := &j.entries[i]
+		if e.source != hash || tracked && e.revision != j.revision {
+			continue
+		}
+		target := e.redo
+		if undo {
+			target = e.undo
+		}
+		if target == nil || target.nativeSelection != native {
+			continue
+		}
+		if found != nil && !reflect.DeepEqual(*found, *target) {
+			return ViewTarget{}, false
+		}
+		found = target
+	}
+	if found == nil {
+		return ViewTarget{}, false
+	}
+	return cloneViewTarget(*found), true
+}
+
+func (document *Document) RememberNavigationView(target ViewTarget) {
+	document.syncViewHistory()
+	document.viewHistory.navigation = &target
+	document.viewHistory.navigationSource = sha256.Sum256([]byte(document.Text()))
+}
+func (document *Document) NavigationView() (ViewTarget, bool) {
+	document.syncViewHistory()
+	j := &document.viewHistory
+	if j.navigation == nil || j.navigationSource != sha256.Sum256([]byte(document.Text())) {
+		return ViewTarget{}, false
+	}
+	return cloneViewTarget(*j.navigation), true
 }

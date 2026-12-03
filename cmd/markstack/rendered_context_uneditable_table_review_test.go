@@ -8,11 +8,11 @@ import (
 	"markstack/internal/markdownedit"
 )
 
-func TestRenderedUneditableTableCellFirstRightClickOffersCopy(t *testing.T) {
+func TestRenderedStyledTableCellFirstRightClickOffersCopy(t *testing.T) {
 	const source = "| A | B |\n| --- | --- |\n| [link](https://example.com) | plain |\n"
 	block := markdownedit.Parse([]byte(source))[0]
-	if len(block.Cells) < 3 || block.Cells[2].Editable {
-		t.Fatal("fixture needs a visible but uneditable link cell")
+	if len(block.Cells) < 3 || !block.Cells[2].Editable {
+		t.Fatal("fixture needs an editable projected link cell")
 	}
 	state, driver := testDriver(t)
 	state.session.Current().Replace(source)
@@ -45,9 +45,7 @@ func TestRenderedUneditableTableCellFirstRightClickOffersCopy(t *testing.T) {
 	if got := driver.Clipboard(); got != "link" || state.session.Current().Text() != source || state.mode != renderedMode {
 		t.Fatalf("Copy yielded %q, source=%q mode=%v; want visible cell text only", got, state.session.Current().Text(), state.mode)
 	}
-	if err := driver.ClickButton(x, y, gfx.PointerButtonSecondary); err != nil {
-		t.Fatal(err)
-	}
+	openSpecialEditorContext(t, state, driver, specialEditorSelectedPoint(t, state, driver))
 	if !state.renderedContext.open {
 		t.Fatal("cannot check stale action without an open cell menu")
 	}

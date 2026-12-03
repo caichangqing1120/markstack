@@ -42,7 +42,6 @@ func (state *model) selectRenderedCard(row int) (gfx.EventResult, bool) {
 	if !state.flushCardDraft() {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
 	}
-	history, position := state.renderedHistorySnapshot(current)
 	first, last := row, row
 	for i, b := range state.parsed.Blocks {
 		if b.Start < s.End && b.End > s.Start {
@@ -51,12 +50,12 @@ func (state *model) selectRenderedCard(row int) (gfx.EventResult, bool) {
 	}
 	sel := renderedSelection{active: true, documentID: current.ID, source: current.Text(), first: first, last: last,
 		anchorIndex: first, extentIndex: last, firstOffset: 0, lastOffset: len(renderedPlain(&state.parsed, last)),
-		history: history, historyPosition: position, visible: current.Text()[s.Start:s.End],
+		visible:         current.Text()[s.Start:s.End],
 		sourceSelection: editing.Selection{Anchor: s.Start, Head: s.End, Card: s.Start}}
 	state.rich, state.table, state.codeBlock = renderedEditor{}, tableEditor{}, codeBlockEditor{}
 	state.selection = sel
 	state.prepareAtomicSelectionProjection()
-	state.rich = renderedEditor{documentID: current.ID, source: current.Text(), renderedHistory: history, sourceHistoryOffset: position}
+	state.rich = renderedEditor{documentID: current.ID, source: current.Text()}
 	state.sourceLocation = nil
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}, true
 }

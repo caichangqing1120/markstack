@@ -114,7 +114,7 @@ func TestRenderedContextInlineHidesCrossStyleParagraphCommands(t *testing.T) {
 	}
 }
 
-func TestRenderedContextCutDisablesUnsupportedLinkedSelection(t *testing.T) {
+func TestRenderedContextCutSupportsMixedLinkedSelection(t *testing.T) {
 	state, driver := testDriver(t)
 	const source = "before **bold** [link](https://example.invalid/preserved) tail\n"
 	state.session.Current().Replace(source)
@@ -133,8 +133,8 @@ func TestRenderedContextCutDisablesUnsupportedLinkedSelection(t *testing.T) {
 		switch hit.ID {
 		case renderedContextItems.At(renderedContextCut):
 			cut = true
-			if !hit.Disabled {
-				t.Fatal("unsafe linked selection offered Cut")
+			if hit.Disabled {
+				t.Fatal("command-backed mixed selection disabled Cut")
 			}
 		case renderedContextItems.At(renderedContextCopy):
 			copy = true
@@ -146,8 +146,16 @@ func TestRenderedContextCutDisablesUnsupportedLinkedSelection(t *testing.T) {
 	if !cut || !copy {
 		t.Fatal("expected Cut and Copy menu entries")
 	}
-	state.performRenderedContextAction(state.renderedContext, renderedContextCut)
-	if state.session.Current().Text() != source || state.mode != renderedMode {
-		t.Fatalf("refused Cut changed source or mode: %q, %v", state.session.Current().Text(), state.mode)
+	result := state.performRenderedContextAction(state.renderedContext, renderedContextCut)
+	if result.ClipboardText != "bold link" || state.session.Current().Text() != "before  tail\n" || state.mode != renderedMode {
+		t.Fatalf("mixed Cut: source=%q clipboard=%q", state.session.Current().Text(), result.ClipboardText)
 	}
+	state.closeRenderedContextMenu()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != source {
+		t.Fatal("mixed Cut did not undo")
+	}
+
 }

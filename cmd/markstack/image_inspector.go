@@ -58,7 +58,7 @@ func (state *model) openImageInspectorBitmap(document *session.Document, image m
 	if image.bitmap.Width <= 0 || image.bitmap.Height <= 0 || document == nil {
 		return
 	}
-	state.syncRenderedDocumentHistory()
+	state.syncDocumentView()
 	state.fileMenuOpen = false
 	state.recentOpen = false
 	state.imageInspector = imageInspectorState{

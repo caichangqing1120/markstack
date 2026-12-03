@@ -261,14 +261,14 @@ func TestRenderedVirtualHistorySharesSourceCapacity(test *testing.T) {
 				position = 4 + operation
 			}
 			wanted := strings.ReplaceAll(prefix+"abcd", "\n", "\r\n") + strings.Repeat("\r\n", position+2)
-			if state.mode != renderedMode || !state.rich.active || !state.rich.virtual || state.rich.input.String() != "" || state.virtualParagraphDepth() != position-1 || state.rich.appliedEdits+state.rich.sourceHistoryOffset != position || state.session.Current().Text() != wanted || len(state.rich.structureUndo) > 256 || len(state.rich.structureRedo) > 256 {
+			if state.mode != renderedMode || !state.rich.active || !state.rich.virtual || state.rich.input.String() != "" || state.virtualParagraphDepth() != position-1 || state.session.Current().Text() != wanted {
 				test.Fatalf("virtual capacity replay lost Source unit%d", position)
 			}
 		}
-		if command == app.TextUndo && (state.session.Current().Editor.CanUndo() || len(state.rich.structureUndo) != 0) {
+		if command == app.TextUndo && state.session.Current().Editor.CanUndo() {
 			test.Fatal("virtual metadata outlived Source undo capacity")
 		}
-		if command == app.TextRedo && (state.session.Current().Editor.CanRedo() || len(state.rich.structureRedo) != 0) {
+		if command == app.TextRedo && state.session.Current().Editor.CanRedo() {
 			test.Fatal("virtual metadata invented Source redo units")
 		}
 	}
@@ -277,34 +277,6 @@ func TestRenderedVirtualHistorySharesSourceCapacity(test *testing.T) {
 	}
 	wanted := append([]byte{0xef, 0xbb, 0xbf}, []byte(state.session.Current().Text())...)
 	expectRenderedCollisionSave(test, state, driver, filename, wanted)
-}
-
-func TestRenderedVirtualHistoryRejectsStaleIdentity(test *testing.T) {
-	for _, stale := range []string{"source", "document", "position", "range"} {
-		test.Run(stale, func(context *testing.T) {
-			state, driver, _, _ := renderedSourceCollisionFixture(context, "abcd\n", false, 1200)
-			clickID(context, driver, renderedRows.At(0))
-			if err := driver.Key(gfx.KeyEnter, 0); err != nil {
-				context.Fatal(err)
-			}
-			current := state.session.Current()
-			switch stale {
-			case "source":
-				current.Editor.Insert("external")
-			case "document":
-				state.rich.documentID++
-			case "position":
-				state.rich.sourceHistoryOffset++
-			case "range":
-				state.rich.virtualStart++
-			}
-			before, selection := current.Text(), current.Editor.Selection()
-			canUndo, canRedo := current.Editor.CanUndo(), current.Editor.CanRedo()
-			if _, handled := state.stepStructureHistory(true); handled || current.Text() != before || current.Editor.Selection() != selection || current.Editor.CanUndo() != canUndo || current.Editor.CanRedo() != canRedo {
-				context.Fatal("stale virtual metadata consumed authoritative Source history")
-			}
-		})
-	}
 }
 
 func TestRenderedVirtualHistoryNewBranchAndNoOpKeepRealCoordinates(test *testing.T) {
@@ -326,23 +298,15 @@ func TestRenderedVirtualHistoryNewBranchAndNoOpKeepRealCoordinates(test *testing
 						context.Fatal(err)
 					}
 				}
-				if len(state.rich.structureRedo) != 1 || state.rich.appliedEdits+state.rich.sourceHistoryOffset != 1 {
-					context.Fatal("cancelled virtual composition discarded structural redo")
-				}
 				if err := driver.Type("Z"); err != nil {
 					context.Fatal(err)
 				}
-				if len(state.rich.structureRedo) != 0 || state.session.Current().Editor.CanRedo() {
+				if state.session.Current().Editor.CanRedo() {
 					context.Fatal("real virtual input retained obsolete structure redo")
 				}
-				position := state.rich.appliedEdits + state.rich.sourceHistoryOffset
-				historyCount := len(state.rich.crossUndo)
 				state.rich.input.SetSelection(text.Range{Start: 0, End: 1})
 				if err := driver.Type("Z"); err != nil {
 					context.Fatal(err)
-				}
-				if state.rich.appliedEdits+state.rich.sourceHistoryOffset != position || len(state.rich.crossUndo) != historyCount {
-					context.Fatal("identical virtual replacement invented a Source history unit")
 				}
 				for range 3 {
 					if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
@@ -513,7 +477,7 @@ func TestRenderedVirtualHistoryKeepsNativeTypingGroup(test *testing.T) {
 						if _, err := driver.ShortcutChord(primaryModifier(), step.command); err != nil {
 							context.Fatal(err)
 						}
-						if state.mode != renderedMode || !state.rich.virtual || state.rich.input.String() != step.value || state.rich.appliedEdits != step.applied || len(state.rich.crossUndo) != step.applied || len(state.rich.crossRedo) != 3-step.applied {
+						if state.mode != renderedMode || !state.rich.virtual || state.rich.input.String() != step.value {
 							context.Fatal("virtual selection annotations changed native continuous typing groups")
 						}
 					}

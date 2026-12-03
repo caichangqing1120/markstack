@@ -1,6 +1,7 @@
 package session
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/text"
@@ -73,5 +74,122 @@ func TestViewSelectionBoundedAndDocumentLocal(t *testing.T) {
 	}
 	if got, ok := other.ViewSelection(); !ok || got != initial {
 		t.Fatal("another document's history overwrote HTML metadata")
+	}
+}
+
+func TestViewTargetKeepsBothSidesOfBoundary(t *testing.T) {
+	d := New().Current()
+	before := ViewTarget{Selection: editing.TextSelection(0, 0), Index: 0, Cell: -1, Virtual: &VirtualSelection{Kind: "paragraph"}, BackspaceUndo: true}
+	d.RememberViewTarget(before, true)
+	if err := d.ApplyPatches([]Patch{{Text: "abc"}}, text.Range{}, text.Range{Start: 3, End: 3}); err != nil {
+		t.Fatal(err)
+	}
+	after := ViewTarget{Selection: editing.TextSelection(3, 3), Index: 1, Cell: -1, InputSelection: text.Range{Start: 3, End: 3}}
+	d.RememberViewTarget(after, false)
+	navigated := after
+	navigated.Index = 4
+	d.RememberViewTarget(navigated, true)
+	if err := d.ApplyPatches([]Patch{{Start: 3, End: 3, Text: "def"}}, text.Range{Start: 3, End: 3}, text.Range{Start: 6, End: 6}); err != nil {
+		t.Fatal(err)
+	}
+	d.Editor.Undo()
+	if got, ok := d.ViewTarget(true); !ok || got.Index != 4 {
+		t.Fatalf("undo lost before target: %+v %v", got, ok)
+	}
+	d.Editor.Undo()
+	d.Editor.Redo()
+	if got, ok := d.ViewTarget(false); !ok || got.Index != 1 {
+		t.Fatalf("redo was overwritten by navigation: %+v %v", got, ok)
+	}
+	d.Editor.ClearHistory()
+	if _, ok := d.ViewTarget(false); ok {
+		t.Fatal("cleared native history retained view target")
+	}
+}
+
+func TestTypingPatchNativeGroupSurvivesViewCapacity(t *testing.T) {
+	d := New().Current()
+	for i := range 1100 {
+		before := ViewTarget{Selection: editing.TextSelection(i, i), Index: 0, Cell: -1, Virtual: &VirtualSelection{Kind: "paragraph", End: i}}
+		d.RememberViewTarget(before, true)
+		if err := d.ApplyTypingPatch(Patch{Start: i, End: i, Text: "x"}); err != nil {
+			t.Fatal(err)
+		}
+		after := before
+		after.Selection = editing.TextSelection(i+1, i+1)
+		d.RememberViewTarget(after, false)
+	}
+	if !d.Editor.Undo() || d.Text() != "" || d.Editor.CanUndo() {
+		t.Fatal("view capacity split a native typing unit")
+	}
+	if !d.Editor.Redo() || len(d.Text()) != 1100 {
+		t.Fatal("native group redo lost characters")
+	}
+	if len(d.viewHistory.entries) > viewSelectionLimit {
+		t.Fatal("unbounded metadata")
+	}
+}
+
+func TestViewTargetEditorIdentityAndAmbiguousFingerprint(t *testing.T) {
+	d := New().Current()
+	if err := d.ApplyPatches([]Patch{{Text: "abc"}}, text.Range{}, text.Range{Start: 3, End: 3}); err != nil {
+		t.Fatal(err)
+	}
+	d.RememberViewTarget(ViewTarget{Selection: editing.TextSelection(3, 3), Index: 9, Cell: -1}, false)
+	d.Editor = text.NewEditor("abc")
+	if _, ok := d.ViewTarget(false); ok {
+		t.Fatal("replacement editor inherited a prior view")
+	}
+	if err := d.ApplyPatches([]Patch{{Start: 3, End: 3, Text: "X"}}, text.Range{Start: 3, End: 3}, text.Range{Start: 4, End: 4}); err != nil {
+		t.Fatal(err)
+	}
+	d.Editor.Undo()
+	if _, ok := d.ViewTarget(false); ok {
+		t.Fatal("new source history resurrected an old editor's target")
+	}
+}
+
+func TestViewTargetRejectsSameBytesFromDifferentNativeSelection(t *testing.T) {
+	d := New().Current()
+	if err := d.ApplyPatches([]Patch{{Text: "abc"}}, text.Range{}, text.Range{Start: 3, End: 3}); err != nil {
+		t.Fatal(err)
+	}
+	target := ViewTarget{Selection: editing.TextSelection(1, 1), Index: 7, Cell: -1}
+	d.RememberViewTarget(target, true)
+	if err := d.ApplyPatches([]Patch{{Start: 1, End: 1, Text: "Q"}}, text.Range{Start: 1, End: 1}, text.Range{Start: 2, End: 2}); err != nil {
+		t.Fatal(err)
+	}
+	d.Editor.Undo()
+	if got, ok := d.ViewTarget(true); !ok || got.Index != 7 {
+		t.Fatal("lost the proven UI before target")
+	}
+	// Source mode creates another branch and returns to identical bytes with a
+	// different directed native selection. Old view coordinates cannot prove it.
+	d.Editor.SetSelection(text.Range{Start: 0, End: 1})
+	d.Editor.Insert("X")
+	d.Editor.Undo()
+	if d.Text() != "abc" {
+		t.Fatal("bad branch fixture")
+	}
+	if got, ok := d.ViewTarget(true); ok {
+		t.Fatalf("same bytes revived stale view selection: %+v", got)
+	}
+}
+
+func TestViewTargetBlankSuffixUsesSourceCoordinates(t *testing.T) {
+	d := New().Current()
+	body := strings.Repeat("\n", 1<<20)
+	d.Replace(body)
+	before := ViewTarget{Selection: editing.TextSelection(0, 0), Index: 0, Cell: -1, Virtual: &VirtualSelection{Kind: "paragraph", End: len(body), SuffixBytes: len(body)}}
+	d.RememberViewTarget(before, true)
+	if err := d.ApplyTypingPatch(Patch{Text: "文"}); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Editor.Undo() || d.Text() != body {
+		t.Fatal("large blank source did not undo exactly")
+	}
+	got, ok := d.ViewTarget(true)
+	if !ok || got.Virtual == nil || got.Virtual.SuffixBytes != len(body) || got.Virtual.End != len(body) {
+		t.Fatal("blank-slot source coordinates were lost")
 	}
 }

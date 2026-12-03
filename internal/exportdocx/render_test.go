@@ -14,7 +14,23 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"markstack/internal/markdownsyntax"
 )
+
+func TestCenteredMarkdownHeadingKeepsDOCXAlignment(t *testing.T) {
+	source := []byte("# Center" + markdownsyntax.CenterHeadingMarker + "\n\n## Normal\n")
+	data, err := RenderMarkdown(source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := readParts(t, data)["word/document.xml"]
+	if !bytes.Contains(part, []byte(`<w:pPr><w:pStyle w:val="Heading1"/><w:jc w:val="center"/>`)) ||
+		!bytes.Contains(part, []byte(`<w:pPr><w:pStyle w:val="Heading2"/></w:pPr>`)) ||
+		bytes.Count(part, []byte(`<w:jc w:val="center"/>`)) != 1 || bytes.Contains(part, []byte("markstack:heading-center")) {
+		t.Fatalf("DOCX heading justification or metadata is wrong: %s", part)
+	}
+}
 
 func readParts(t *testing.T, data []byte) map[string][]byte {
 	t.Helper()

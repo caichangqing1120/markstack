@@ -21,7 +21,8 @@ func (rich *renderedEditor) paintTextRows(canvas *gfx.Canvas, bounds ui.Rect, in
 	}
 	selectionColor.Alpha = 0.25
 	for rowIndex, line := range rich.wrapRows {
-		lineBounds := ui.Rect{X: bounds.X, Y: bounds.Y + float32(rowIndex)*rich.wrapLineHeight, Width: bounds.Width, Height: rich.wrapLineHeight}
+		shift := rich.rowOffset(rowIndex)
+		lineBounds := ui.Rect{X: bounds.X + shift, Y: bounds.Y + float32(rowIndex)*rich.wrapLineHeight, Width: bounds.Width - shift, Height: rich.wrapLineHeight}
 		if end > line.Start && start < line.End {
 			for _, span := range canvas.TextSelection(nil, value[line.Start:line.End], rich.wrapSize, rich.wrapWeight, max(start, line.Start)-line.Start, min(end, line.End)-line.Start) {
 				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y, Width: span.Width, Height: min(rich.wrapLineHeight, rich.wrapSize*1.4)}, selectionColor)
@@ -167,7 +168,7 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 		goal = rich.wrapGoalX
 	}
 	next := rich.wrapRows[target]
-	offset := next.Start + rich.wrapCanvas.TextOffsetAt(value[next.Start:next.End], rich.wrapSize, rich.wrapWeight, goal)
+	offset := next.Start + rich.wrapCanvas.TextOffsetAt(value[next.Start:next.End], rich.wrapSize, rich.wrapWeight, goal-rich.rowOffset(target))
 	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
 	upstream := target+1 < len(rich.wrapRows) && rich.wrapRows[target+1].Start == offset && offset == next.End
 	rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, upstream, false
@@ -279,7 +280,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}
 	for index := max(0, first); index < len(state.preview.blocks); index++ {
 		layout := &state.preview.blocks[index]
-		row := ui.Rect{X: x, Y: y + layout.top, Width: width, Height: layout.height}
+		row := ui.Rect{X: x + layout.centerX, Y: y + layout.top, Width: width - layout.centerX, Height: layout.height}
 		lineHeight := bodyLineHeight
 		if layout.kind == markdown.Heading {
 			_, lineHeight = markdownHeadingGeometry(state.parsed.Blocks[index].Level, state.dark, baseSize)
@@ -399,15 +400,27 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				inputBounds.Width -= markdownCardInset
 				inputBounds.Height -= markdownCardHeader + markdownCardBottom
 			}
+			if state.rich.markers != nil && layout.centerX > 0 {
+				// The marker layout centers its own shaped rows over the full column.
+				inputBounds.X -= layout.centerX
+				inputBounds.Width += layout.centerX
+			}
 			value := state.rich.input.String()
 			state.rich.mixed = state.activeMixedSpan()
 			state.rich.preview = &state.preview
 			state.rich.selectionPaintX, state.rich.selectionPaintY, state.rich.selectionPainted = row.X+layout.inset, row.Y, true
 			state.rich.inlineSpans = append(state.rich.inlineSpans[:0], spans...)
 			state.rich.wrapped = false
+			state.rich.wrapOffsets = state.rich.wrapOffsets[:0]
 			if !state.rich.mixed {
 				state.rich.wrapRows = canvas.WrapRows(state.rich.wrapRows[:0], value, fontSize, weight, inputBounds.Width)
 				state.rich.wrapped = len(state.rich.wrapRows) > 1
+				if layout.kind == markdown.Heading && index < len(state.preview.centeredHeadings) && state.preview.centeredHeadings[index] && layout.centerX == 0 {
+					for _, wrapped := range state.rich.wrapRows {
+						width := canvas.TextWidthWeight(value[wrapped.Start:wrapped.End], fontSize, weight)
+						state.rich.wrapOffsets = append(state.rich.wrapOffsets, max(0, (inputBounds.Width-width)/2))
+					}
+				}
 				if layout.kind == markdown.Heading {
 					inputBounds.Height = float32(max(1, len(state.rich.wrapRows))) * lineHeight
 				}
@@ -589,4 +602,11 @@ func renderedTextGeometry(document *markdown.Document, index int, row ui.Rect, n
 		}
 	}
 	return x, size, weight
+}
+
+func (rich *renderedEditor) rowOffset(index int) float32 {
+	if index >= 0 && index < len(rich.wrapOffsets) {
+		return rich.wrapOffsets[index]
+	}
+	return 0
 }

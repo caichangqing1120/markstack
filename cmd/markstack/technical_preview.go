@@ -41,10 +41,75 @@ type inlineFormula struct {
 
 func (state *model) parseMarkdownProjection(source string) {
 	state.preview.formulas, state.preview.displayMath = parseTechnicalMarkdown(&state.parsed, source, true)
+	state.refreshHeadingPreview(source)
+}
+
+func (state *model) refreshHeadingPreview(source string) {
+	restoreHeadingLeadingSpaces(&state.parsed, source)
+	state.preview.centeredHeadings = make([]bool, len(state.parsed.Blocks))
+	for index := range state.parsed.Blocks {
+		block := &state.parsed.Blocks[index]
+		if block.Kind == markdown.Heading {
+			_, _, state.preview.centeredHeadings[index] = markdownsyntax.CenterHeadingMarkerRange([]byte(source), block.Start, block.End)
+		}
+	}
+}
+
+func restoreHeadingLeadingSpaces(document *markdown.Document, source string) {
+	for index := range document.Blocks {
+		block := &document.Blocks[index]
+		if block.Kind != markdown.Heading || block.Start < 0 || block.End > len(source) || block.Start >= block.End {
+			continue
+		}
+		line := strings.TrimLeft(source[block.Start:block.End], " ")
+		marker := len(line) - len(strings.TrimLeft(line, "#"))
+		if marker == 0 || marker > 6 || marker >= len(line) || line[marker] != ' ' && line[marker] != '\t' {
+			continue
+		}
+		content := strings.TrimLeft(line[marker:], " \t")
+		leading := len(content) - len(strings.TrimLeft(content, "\u00a0"))
+		if leading == 0 {
+			continue
+		}
+		spans := document.Spans(block)
+		if len(spans) > 0 && !strings.HasPrefix(spans[0].Text, content[:leading]) {
+			spans[0].Text = content[:leading] + spans[0].Text
+		}
+	}
 }
 
 func parseTechnicalMarkdown(document *markdown.Document, source string, trackFormulas bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {
-	return parseTechnicalProjection(document, source, trackFormulas, true)
+	formulas, display := parseTechnicalProjection(document, maskCenteredHeadingMarkers(source), trackFormulas, true)
+	restoreHeadingLeadingSpaces(document, source)
+	return formulas, display
+}
+
+func maskCenteredHeadingMarkers(source string) string {
+	if strings.Contains(source, markdownsyntax.CenterHeadingMarker) {
+		var original markdown.Document
+		original.Parse(source)
+		var masked []byte
+		for index := range original.Blocks {
+			block := &original.Blocks[index]
+			if block.Kind != markdown.Heading {
+				continue
+			}
+			start, end, ok := markdownsyntax.CenterHeadingMarkerRange([]byte(source), block.Start, block.End)
+			if !ok {
+				continue
+			}
+			if masked == nil {
+				masked = []byte(source)
+			}
+			for offset := start; offset < end; offset++ {
+				masked[offset] = ' '
+			}
+		}
+		if masked != nil {
+			source = string(masked)
+		}
+	}
+	return source
 }
 
 func parseTechnicalProjection(document *markdown.Document, source string, trackFormulas, allowMetadata bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {
@@ -117,11 +182,13 @@ func (state *model) parseMarkdownProjectionWithBlocks(source string) []markdowne
 		state.preview.inlineSource, state.preview.sourceInlines = "", nil
 		state.parsed.Parse(source)
 		state.preview.formulas, state.preview.displayMath = nil, nil
+		state.refreshHeadingPreview(source)
 		return markdownedit.Parse([]byte(source))
 	}
 	projection := markdownedit.ParseProjection([]byte(source))
 	state.preview.inlineSource, state.preview.sourceInlines = source, projection.Inlines
-	state.preview.formulas, state.preview.displayMath = applyTechnicalProjection(&state.parsed, source, true, technicalRanges(projection.Technical))
+	state.preview.formulas, state.preview.displayMath = applyTechnicalProjection(&state.parsed, maskCenteredHeadingMarkers(source), true, technicalRanges(projection.Technical))
+	state.refreshHeadingPreview(source)
 	return projection.Blocks
 }
 
@@ -320,8 +387,15 @@ type technicalRun struct {
 	scale                  float32
 	strike, mono, fallback bool
 	extended               uint8
-	start                  int
+	start, length          int
 	rowTop, rowHeight      float32
+}
+
+func (run technicalRun) visibleLength() int {
+	if run.scene.Width > 0 {
+		return run.length
+	}
+	return len(run.text)
 }
 
 func (view *previewView) editableTechnical(spans []markdown.Span) bool {
@@ -448,7 +522,7 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 				continue
 			}
 			scale := vectorFit(scene, width-inset)
-			run := technicalRun{scene: scene, scale: scale, link: span.Link,
+			run := technicalRun{scene: scene, scale: scale, link: span.Link, start: spanOffset + from, length: formula.length,
 				bounds: ui.Rect{Width: float32(scene.Width) * scale, Height: float32(scene.Height) * scale}}
 			push(run, float32(scene.Baseline)*scale, float32(scene.Height-scene.Baseline)*scale)
 		}
@@ -481,6 +555,10 @@ func paintTechnicalInline(canvas *gfx.Canvas, runs []technicalRun, paint compone
 		}
 		if run.scene.Width > 0 {
 			paintVector(canvas, run.scene, bounds.X, bounds.Y, run.scale, appearance, color)
+			if selectText && paint.Look.Selection.Alpha > 0 && min(paint.Selection.Anchor, paint.Selection.Focus) < run.start+run.visibleLength() &&
+				max(paint.Selection.Anchor, paint.Selection.Focus) > run.start {
+				canvas.Fill(bounds, paint.Look.Selection)
+			}
 			continue
 		}
 		if run.mono {

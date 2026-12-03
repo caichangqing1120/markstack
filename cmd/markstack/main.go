@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
@@ -66,6 +67,7 @@ var (
 	htmlInputID         = controlTree.ID(page, "html-input")
 	taskChecks          = controlTree.Sub(page, controlTree.Name("task-checks"))
 	renderedSelectionID = controlTree.ID(page, "rendered-selection")
+	readingRows         = controlTree.Sub(page, controlTree.Name("reading-rows"))
 	renderedTrailingID  = controlTree.ID(page, "rendered-trailing")
 	headingLevels       = controlTree.Sub(page, controlTree.Name("heading-levels"))
 	blockFormats        = controlTree.Sub(page, controlTree.Name("block-formats"))
@@ -169,6 +171,11 @@ var (
 	saveConfirmID         = controlTree.ID(page, "confirm-save")
 	discardConfirmID      = controlTree.ID(page, "confirm-discard")
 	cancelConfirmID       = controlTree.ID(page, "confirm-cancel")
+)
+
+var (
+	sourceScrollbarID           = controlTree.ID(page, "source-scrollbar")
+	sourceHorizontalScrollbarID = controlTree.ID(page, "source-horizontal-scrollbar")
 )
 
 type viewMode uint8
@@ -275,6 +282,10 @@ type model struct {
 	html                   richHTMLView
 	sourceLocation         *sourceLocation
 	selection              renderedSelection
+	readingSelection       base.TextSelection
+	readingDragging        bool
+	readingSource          string
+	readingDocumentID      int
 	parsed                 markdown.Document
 	compositionPreview     markdown.Document
 	previewScroll          float32
@@ -331,6 +342,7 @@ type model struct {
 	stats, selectionStats documentStats
 	writing               writingMotion
 	sourceShift           float32
+	sourceScrollbarDrag   bool
 	focusRuns             []components.CodeEditorRun
 	anchor                scrollMotion
 	pendingAnchor         int
@@ -372,6 +384,14 @@ func newConfig(state *model) app.Config {
 		WindowMode: app.WindowCustomTitlebar, TitlebarHeight: topBarHeight,
 		Icon:     assets.WindowIcon(),
 		TextMenu: &state.textMenuLabels,
+		WindowControls: func() app.WindowControlsStyle {
+			_, palette := state.look()
+			return app.WindowControlsStyle{Foreground: palette.ink, Hover: palette.selected, Pressed: palette.border}
+		},
+		WindowBorderColor: func() app.Color {
+			_, palette := state.look()
+			return app.Color{Red: float64(palette.bar.Red), Green: float64(palette.bar.Green), Blue: float64(palette.bar.Blue), Alpha: float64(palette.bar.Alpha)}
+		},
 	}
 	config.Paint = state.paint
 	config.OnWake = func() {
@@ -1016,7 +1036,19 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if result := state.onHTMLPointer(event); result.Handled || !result.Focus.IsZero() {
 		return result
 	}
+	if result := state.onReadingSelectionPointer(event); result.Handled {
+		return result
+	}
 	if result := state.onPanePointer(event); result.Handled {
+		return result
+	}
+	if event.Target == sourceScrollbarID || event.Target == sourceHorizontalScrollbarID || state.sourceScrollbarDrag {
+		result := state.source.Pointer(event)
+		if event.Kind == gfx.PointerDown && result.Handled {
+			state.sourceScrollbarDrag = true
+		} else if event.Kind == gfx.PointerUp {
+			state.sourceScrollbarDrag = false
+		}
 		return result
 	}
 	if result := state.onTableMenuScrollPointer(event); result.Handled {
@@ -1356,6 +1388,29 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	primary := primaryModifier()
 	key := strings.ToLower(event.Text)
 	action := state.preferences.Shortcuts.Resolve(event, state.shortcutContext(event.Target))
+	_, readingRow := event.Target.In(readingRows)
+	_, readingLink := event.Target.In(previewLinks)
+	if state.mode == readMode && state.session.Current() != nil && state.session.Current().Kind == workspace.MarkdownKind &&
+		(event.Target == readModeID || readingRow || readingLink) {
+		if event.Key == gfx.KeyEscape && !state.readingSelection.Empty() {
+			state.readingSelection.Clear()
+			state.readingDragging = false
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: readModeID}
+		}
+		if modifiers == primary {
+			switch key {
+			case "c":
+				if value := state.readingSelectedText(); value != "" {
+					return gfx.EventResult{Handled: true, ClipboardText: value, Focus: readModeID}
+				}
+			case "a":
+				current := state.session.Current()
+				state.readingSource, state.readingDocumentID = current.Text(), current.ID
+				state.readingSelection.SelectAll(len(state.preview.blocks), state.readingVisibleLength)
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: readModeID}
+			}
+		}
+	}
 	switch action {
 	case keybindings.SourceIndentSelection, keybindings.SourceOutdent,
 		keybindings.ListIndent, keybindings.ListOutdent,
@@ -1869,6 +1924,9 @@ func (state *model) resetDocumentView() {
 	state.codeBlock = codeBlockEditor{}
 	state.html = richHTMLView{}
 	state.selection = renderedSelection{}
+	state.readingSelection.Clear()
+	state.readingDragging = false
+	state.readingSource, state.readingDocumentID = "", 0
 	state.headingMenuOpen = false
 	state.formatMenu = markdownMenu{}
 	state.linkOpen, state.sourceLink = false, sourceLinkSelection{}

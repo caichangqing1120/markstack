@@ -8,7 +8,6 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 
-	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 )
@@ -117,18 +116,14 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 
 func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, error) {
 	rich := &state.rich
-	if rich.reveal == nil && rich.input != nil && event.Kind == app.TextInsert && strings.HasPrefix(event.Text, " ") && rich.input.Selection() == (text.Range{}) {
-		// Native replacement ranges refer to Visible, before the prefix is
-		// installed. Convert once through source; never insert at prefix byte 0.
-		var replacement editing.Selection
-		valid := true
-		if event.HasReplacement {
-			replacement, valid = inlineSourceSelection(rich.source, rich.block, text.Range{Start: event.Replacement.Start, End: event.Replacement.End})
-		}
+	if rich.reveal == nil && rich.input != nil && event.Kind == app.TextInsert && event.HasReplacement && strings.HasPrefix(event.Text, " ") && rich.input.Selection() == (text.Range{}) {
+		// Native replacement ranges name the old Visible surface. Map them once
+		// before installing the explicit source-prefix editor.
+		replacement, valid := inlineSourceSelection(rich.source, rich.block, text.Range{Start: event.Replacement.Start, End: event.Replacement.End})
 		if valid {
 			state.refreshInlineReveal()
 		}
-		if event.HasReplacement && rich.reveal != nil {
+		if rich.reveal != nil {
 			p := rich.reveal
 			event.Replacement = app.TextRange{Start: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Anchor)]), End: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Head)])}
 		}
@@ -139,6 +134,22 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 	}
 	if rich.input == nil {
 		return app.TextState{}, nil
+	}
+	// Visible-text typing keeps the upstream non-breaking leading spaces.
+	// Explicit source-prefix reveal still edits literal source spaces.
+	if !rich.virtual && (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.HasPrefix(event.Text, " ") {
+		switch rich.block.Kind {
+		case markdownedit.Heading, markdownedit.Paragraph, markdownedit.Quote, markdownedit.ListItem:
+			start := rich.input.Selection().Start
+			if event.HasReplacement {
+				start = event.Replacement.Start
+			}
+			value := rich.input.String()
+			if start >= 0 && start <= rich.input.RuneCount() && strings.Trim(value[:byteOffsetOfRune(value, start)], " \u00a0") == "" {
+				leading := len(event.Text) - len(strings.TrimLeft(event.Text, " "))
+				event.Text = strings.Repeat("\u00a0", leading) + event.Text[leading:]
+			}
+		}
 	}
 	if result, handled := state.pasteRenderedCommand(event); handled {
 		return result, nil
@@ -266,6 +277,10 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		state.focusRequest = renderedModeID
 		state.invalidator.Invalidate()
 		return app.TextState{Redraw: true}, nil
+	}
+	if state.deleteRenderedHeading(event) {
+		state.invalidator.Invalidate()
+		return state.m2TextResult(), nil
 	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteBackward {
 		if result := state.mergeRenderedParagraph(); result.Handled {
@@ -427,4 +442,40 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		return app.TextStateOf(rich.input), nil
 	}
 	return state.stepSourceHistory(event.Command, false), nil
+}
+
+// Retain heading-delete behavior through the command/ApplyPatches pipeline.
+func (state *model) deleteRenderedHeading(event app.TextEvent) bool {
+	rich := &state.rich
+	if event.Kind != app.TextCommandEvent || event.Command != app.TextDeleteBackward && event.Command != app.TextDeleteForward || rich.virtual || rich.block.Kind != markdownedit.Heading || rich.input == nil {
+		return false
+	}
+	sel, ok := state.markdownCommandSelection(event)
+	if !ok {
+		return false
+	}
+	selection := rich.input.Selection()
+	all := selection.Start == 0 && selection.End == rich.input.RuneCount()
+	atStart := selection.Start == 0 && selection.End == 0 && event.Command == app.TextDeleteBackward
+	if !all && !atStart {
+		return false
+	}
+	current := state.session.Current()
+	r := command.SetBlockKind([]byte(rich.source), sel, markdownedit.Paragraph, 0, current.Newline())
+	if all {
+		deleted := command.DeleteRange([]byte(rich.source), sel, current.Newline())
+		if deleted.Err != nil {
+			return false
+		}
+		next := command.Apply([]byte(rich.source), deleted.Patches)
+		r = command.SetBlockKind(next, deleted.Sel, markdownedit.Paragraph, 0, current.Newline())
+		if r.Err == nil {
+			r.Patches = command.Diff([]byte(rich.source), command.Apply(next, r.Patches))
+		}
+	}
+	if r.Err != nil {
+		return false
+	}
+	state.applyMarkdownCommand(sel, r, true)
+	return true
 }

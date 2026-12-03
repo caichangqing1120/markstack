@@ -14,47 +14,104 @@ import (
 	"markstack/internal/markdownedit"
 )
 
-func TestRenderedStructuralLeadingSpaceEditsWithoutSwitchingMode(test *testing.T) {
+func TestRenderedStructuralLeadingSpacesKeepFormatAndSave(test *testing.T) {
 	for _, scenario := range []struct {
-		name, source, after, hint string
-		row                       int
+		name, source, prefix string
+		kind                 markdownedit.Kind
 	}{
-		{"heading", "## 本周任务\n\n尾段\n", "## X本周任务\n\n尾段\n", "标题", 0},
-		{"task", "- [ ] 确认需求\n\n尾段\n", "- [ ] X确认需求\n\n尾段\n", "任务", 0},
+		{"file-title", "# 打撒说的\n\n尾段\n", "# ", markdownedit.Heading},
+		{"heading", "## 本周任务\n\n尾段\n", "## ", markdownedit.Heading},
+		{"task", "- [ ] 确认需求\n\n尾段\n", "- [ ] ", markdownedit.ListItem},
+		{"paragraph", "本周任务\n\n尾段\n", "", markdownedit.Paragraph},
+		{"quote", "> 本周任务\n\n尾段\n", "> ", markdownedit.Quote},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
-			state, driver, filename, original := renderedSourceCollisionFixture(test, scenario.source, false, 1200)
+			state, driver, filename, _ := renderedSourceCollisionFixture(test, scenario.source, false, 1200)
 			current := state.session.Current()
-			clickID(test, driver, renderedRows.At(scenario.row))
+			clickID(test, driver, renderedRows.At(0))
 			state.rich.input.MoveTo(0, false)
-			if err := driver.Type(" "); err != nil {
-				test.Fatal(err)
+			for range 4 {
+				if err := driver.Type(" "); err != nil {
+					test.Fatal(err)
+				}
 			}
-			spaceSource := strings.ReplaceAll(strings.Replace(scenario.after, "X", " ", 1), "\n", "\r\n")
-			if state.mode != renderedMode || !state.rich.active || driver.Snapshot().Focused != richInputID || !current.Dirty() || !current.Editor.CanUndo() || current.Text() != spaceSource || state.message != "" {
-				test.Fatalf("leading space failed: source=%q message=%q", current.Text(), state.message)
+			want := strings.ReplaceAll(scenario.prefix+strings.Repeat("\u00a0", 4)+strings.TrimPrefix(strings.Split(scenario.source, "\n")[0], scenario.prefix)+"\n\n尾段\n", "\n", "\r\n")
+			if state.mode != renderedMode || !state.rich.active || driver.Snapshot().Focused != richInputID || !current.Dirty() || current.Text() != want || state.message != "" || state.rich.block.Kind != scenario.kind || !strings.HasPrefix(state.rich.input.String(), strings.Repeat("\u00a0", 4)) {
+				test.Fatalf("leading spaces changed format or mode: mode=%v source=%q input=%q message=%q", state.mode, current.Text(), state.rich.input.String(), state.message)
 			}
-			expectRenderedCollisionSave(test, state, driver, filename, append([]byte{0xef, 0xbb, 0xbf}, []byte(spaceSource)...))
+			expectRenderedCollisionSave(test, state, driver, filename, append([]byte{0xef, 0xbb, 0xbf}, []byte(want)...))
 			if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 				test.Fatal(err)
 			}
-			expectRenderedCollisionSave(test, state, driver, filename, original)
-			if err := driver.Type("X"); err != nil {
+			if state.mode != renderedMode || current.Text() == want {
+				test.Fatalf("undo failed: mode=%v source=%q", state.mode, current.Text())
+			}
+			if _, err := driver.ShortcutChord(primaryModifier(), 'y'); err != nil {
 				test.Fatal(err)
 			}
-			if state.mode != renderedMode || current.Text() != strings.ReplaceAll(scenario.after, "\n", "\r\n") {
-				test.Fatalf("safe follow-up edit failed: mode=%v source=%q", state.mode, current.Text())
+			if state.mode != renderedMode || current.Text() != want {
+				test.Fatalf("redo failed: mode=%v source=%q", state.mode, current.Text())
+			}
+			reopened, reopenedDriver := testDriver(test)
+			if !reopened.openFile(filename) {
+				test.Fatal(reopened.message)
+			}
+			if err := reopenedDriver.Resize(1200, 780); err != nil {
+				test.Fatal(err)
+			}
+			clickID(test, reopenedDriver, renderedModeID)
+			clickID(test, reopenedDriver, renderedRows.At(0))
+			if reopened.mode != renderedMode || !reopened.rich.active || reopened.rich.block.Kind != scenario.kind || !strings.HasPrefix(reopened.rich.input.String(), strings.Repeat("\u00a0", 4)) {
+				test.Fatalf("reopen lost block formatting: mode=%v active=%v plain=%q", reopened.mode, reopened.rich.active, renderedPlain(&reopened.parsed, 0))
 			}
 		})
 	}
 }
 
-func TestRenderedStructuralTextAllowsInteriorSpaceAfterPrefixExpansion(test *testing.T) {
+func TestRenderedStyledHeadingLeadingSpaceKeepsStyle(test *testing.T) {
+	state, driver, filename, _ := renderedSourceCollisionFixture(test, "# **本周任务**\n\n正文\n", false, 1200)
+	clickID(test, driver, renderedRows.At(0))
+	if !state.rich.active {
+		test.Fatal("styled heading did not activate")
+	}
+	state.rich.input.MoveTo(0, false)
+	if err := driver.Type("  "); err != nil {
+		test.Fatal(err)
+	}
+	want := "# \u00a0\u00a0**本周任务**\r\n\r\n正文\r\n"
+	if state.mode != renderedMode || state.session.Current().Text() != want || !state.rich.active || state.rich.block.Kind != markdownedit.Heading || state.message != "" {
+		test.Fatalf("styled heading changed source or mode: %q, %v, %q", state.session.Current().Text(), state.mode, state.message)
+	}
+	expectRenderedCollisionSave(test, state, driver, filename, append([]byte{0xef, 0xbb, 0xbf}, []byte(want)...))
+	reopened, reopenedDriver := testDriver(test)
+	if !reopened.openFile(filename) {
+		test.Fatal(reopened.message)
+	}
+	if err := reopenedDriver.Resize(1200, 780); err != nil {
+		test.Fatal(err)
+	}
+	clickID(test, reopenedDriver, renderedModeID)
+	clickID(test, reopenedDriver, renderedRows.At(0))
+	if reopened.mode != renderedMode || !reopened.rich.active || reopened.rich.block.Kind != markdownedit.Heading || reopened.rich.input.String() != "\u00a0\u00a0本周任务" {
+		test.Fatalf("reopened styled heading lost layout or editability: mode=%v active=%v visible=%q", reopened.mode, reopened.rich.active, renderedPlain(&reopened.parsed, 0))
+	}
+	reopened.rich.input.MoveTo(2, false)
+	for _, text := range []string{"# \u00a0**本周任务**\r\n\r\n正文\r\n", "# **本周任务**\r\n\r\n正文\r\n"} {
+		if err := reopenedDriver.Key(gfx.KeyBackspace, 0); err != nil {
+			test.Fatal(err)
+		}
+		if reopened.session.Current().Text() != text || !reopened.rich.active || reopened.rich.block.Kind != markdownedit.Heading || reopened.mode != renderedMode {
+			test.Fatalf("deleting leading space changed styled heading: source=%q mode=%v", reopened.session.Current().Text(), reopened.mode)
+		}
+	}
+}
+
+func TestRenderedStructuralTextAllowsInteriorSpaceAfterLeadingSpace(test *testing.T) {
 	for _, scenario := range []struct {
 		name, source, want string
 	}{
-		{"heading", "## 本周任务\n", "##  X 本周任务\n"},
-		{"task", "- [ ] 确认需求\n", "- [ ]  X 确认需求\n"},
+		{"heading", "## 本周任务\n", "## \u00a0X 本周任务\n"},
+		{"task", "- [ ] 确认需求\n", "- [ ] \u00a0X 确认需求\n"},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
 			state, driver, filename, _ := renderedSourceCollisionFixture(test, scenario.source, false, 1200)
@@ -67,8 +124,8 @@ func TestRenderedStructuralTextAllowsInteriorSpaceAfterPrefixExpansion(test *tes
 			if err := driver.Type("X"); err != nil {
 				test.Fatal(err)
 			}
-			state.breakRenderedUndoGroup()
-			state.rich.input.MoveTo(strings.Index(state.rich.input.String(), "X")+1, false)
+			state.rich.input.BreakUndoGroup()
+			state.rich.input.MoveTo(2, false)
 			if err := driver.Type(" "); err != nil {
 				test.Fatal(err)
 			}
@@ -479,7 +536,7 @@ func TestRenderedReadOnlyBlockClickKeepsViewAndSource(test *testing.T) {
 	expectRenderedCollisionSave(test, state, driver, filename, original)
 }
 
-func TestRenderedPrefixSpaceKeepsPriorSafeEditHistory(test *testing.T) {
+func TestRenderedLeadingSpaceKeepsPriorEditHistory(test *testing.T) {
 	const source = "## Task\n"
 	state, driver, filename, original := renderedSourceCollisionFixture(test, source, false, 1200)
 	current := state.session.Current()
@@ -495,14 +552,14 @@ func TestRenderedPrefixSpaceKeepsPriorSafeEditHistory(test *testing.T) {
 	if err := driver.Type(" "); err != nil {
 		test.Fatal(err)
 	}
-	if current.Text() != "##  TaskA\r\n" || state.mode != renderedMode || state.message != "" {
-		test.Fatalf("space edit failed: %q %q", current.Text(), state.message)
+	if current.Text() != "## \u00a0TaskA\r\n" || state.mode != renderedMode || state.message != "" {
+		test.Fatalf("leading space changed format or mode: mode=%v source=%q message=%q", state.mode, current.Text(), state.message)
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 		test.Fatal(err)
 	}
-	if current.Text() != want {
-		test.Fatalf("space undo lost prior text: %q", current.Text())
+	if current.Text() != want || state.mode != renderedMode || !state.rich.active {
+		test.Fatalf("undo did not remove leading space: mode=%v source=%q", state.mode, current.Text())
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 		test.Fatal(err)

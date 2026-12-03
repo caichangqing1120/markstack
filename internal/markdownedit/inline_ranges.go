@@ -30,14 +30,11 @@ func ParseInlines(source []byte) []InlineSpan {
 	if len(source) == 0 || !utf8.Valid(source) {
 		return nil
 	}
-	context := &inlineRangeContext{Context: gmparser.NewContext(), captured: make(map[ast.Node]InlineSpan)}
-	reader := text.NewReader(source)
-	if metadata, ok := markdownsyntax.Metadata(string(source)); ok {
-		reader.Advance(metadata.End)
-	} else if bytes.HasPrefix(source, []byte("\xef\xbb\xbf")) {
-		reader.Advance(3)
-	}
-	root := inlineRangesParser().Parse(reader, gmparser.WithContext(context))
+	var context *inlineRangeContext
+	root := parseHeadingSource(source, func(reader text.Reader) ast.Node {
+		context = &inlineRangeContext{Context: gmparser.NewContext(), captured: make(map[ast.Node]InlineSpan)}
+		return inlineRangesParser().Parse(reader, gmparser.WithContext(context))
+	})
 	return sourceInlines(source, root, context.captured)
 }
 

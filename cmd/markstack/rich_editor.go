@@ -61,6 +61,7 @@ type renderedEditor struct {
 	mixed                 bool
 	inlineSpans           []markdown.Span
 	wrapRows              []gfx.TextRow
+	wrapOffsets           []float32
 	wrapCanvas            *gfx.Canvas
 	wrapX                 float32
 	wrapY                 float32

@@ -58,6 +58,7 @@ func SetLink(src []byte, sel Selection, destination, newline string) Result {
 	if err := valid(src, sel, newline); err != nil {
 		return failure(sel, err)
 	}
+	sel = centeredSelection(src, sel)
 	a, b := sel.Range()
 	for _, in := range markdownedit.ParseInlines(src) {
 		if in.Kind != "link" || a < in.Content.Start || b > in.Content.End {
@@ -76,6 +77,7 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 	if err := valid(src, sel, nl); err != nil {
 		return failure(sel, err)
 	}
+	sel = centeredSelection(src, sel)
 	a, b := sel.Range()
 	if sel.Card >= 0 || sel.IsGap() {
 		return failure(sel, ErrInlineBoundary)

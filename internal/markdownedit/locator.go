@@ -219,7 +219,7 @@ func NewLocator(source []byte) *Locator {
 		}
 
 		// Raw/hidden blocks still have a source projection even without inline nodes.
-		if len(l.parts[i]) == 0 && !b.IsCard() && !(b.Kind == FencedCode && b.Code.Editable) {
+		if len(l.parts[i]) == 0 && !(b.Kind == Heading && b.Editable && b.Visible == "") && !b.IsCard() && !(b.Kind == FencedCode && b.Code.Editable) {
 			appendText(b.Start, b.End, true)
 		}
 		b.Visible = visible.String()

@@ -70,10 +70,11 @@ func render(source []byte, loadImage func(string) ([]byte, error), markdown bool
 }
 
 type blockContext struct {
-	width int
-	quote bool
-	list  *listItem
-	alert string
+	width    int
+	quote    bool
+	list     *listItem
+	alert    string
+	centered bool
 }
 
 type listItem struct {
@@ -96,10 +97,13 @@ func (doc *document) startParagraph(ctx blockContext, style string, rule bool) *
 		style = "Quote"
 	}
 	indent := 0
-	if style != "" || ctx.list != nil || rule || ctx.alert != "" {
+	if style != "" || ctx.list != nil || rule || ctx.alert != "" || ctx.centered {
 		doc.body.write(`<w:p><w:pPr>`)
 		if style != "" {
 			fmt.Fprintf(&doc.body, `<w:pStyle w:val="%s"/>`, style)
+		}
+		if ctx.centered {
+			doc.body.write(`<w:jc w:val="center"/>`)
 		}
 		if ctx.list != nil {
 			if ctx.list.pending {
@@ -147,7 +151,15 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 				} else if node.DataAtom == atom.Pre {
 					style = "CodeBlock"
 				}
-				line := doc.startParagraph(ctx, style, node.DataAtom == atom.Hr)
+				paragraph := ctx
+				if style != "" {
+					for _, class := range strings.Fields(attribute(node, "class")) {
+						if class == "markstack-centered-heading" {
+							paragraph.centered = true
+						}
+					}
+				}
+				line := doc.startParagraph(paragraph, style, node.DataAtom == atom.Hr)
 				format := runFormat{preserve: node.DataAtom == atom.Pre}
 				if ctx.alert != "" && attribute(node, "class") == "callout-title" {
 					format.bold, format.color = true, ctx.alert

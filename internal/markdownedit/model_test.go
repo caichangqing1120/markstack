@@ -3,6 +3,7 @@ package markdownedit
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -198,6 +199,87 @@ func TestReplaceTrailingSpacesAfterStyledInline(t *testing.T) {
 		if trimmed, err := Replace(source, block, "Bold"); err != nil || string(trimmed) != prefix+"**Bold**\n\n<!-- untouched -->\n" {
 			t.Fatalf("removing styled trailing spaces changed markers: %q, %v, parts=%+v", trimmed, err, block.parts)
 		}
+	}
+}
+
+func TestReplaceLeadingSpacesKeepsStructuredBlocks(t *testing.T) {
+	for _, scenario := range []struct {
+		name, prefix string
+		kind         Kind
+	}{
+		{"heading", "## ", Heading},
+		{"task", "- [ ] ", ListItem},
+		{"paragraph", "", Paragraph},
+		{"quote", "> ", Quote},
+	} {
+		for _, count := range []int{1, 4, 12} {
+			t.Run(fmt.Sprintf("%s/%d", scenario.name, count), func(t *testing.T) {
+				original := []byte(scenario.prefix + "本周任务\r\n\r\n尾段\r\n")
+				block := findBlock(t, Parse(original), scenario.kind)
+				visible := strings.Repeat("\u00a0", count) + block.Visible
+				changed, err := Replace(original, block, visible)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.HasSuffix(changed, []byte("\r\n\r\n尾段\r\n")) {
+					t.Fatalf("untouched bytes changed: %q", changed)
+				}
+				reopened := findBlock(t, Parse(changed), scenario.kind)
+				if !reopened.Editable || reopened.Visible != visible || reopened.Task != block.Task {
+					t.Fatalf("reopened block = %+v, want visible %q", reopened, visible)
+				}
+			})
+		}
+	}
+}
+
+func TestReplaceLeadingSpaceBeforeStyledText(t *testing.T) {
+	for _, scenario := range []struct {
+		name, prefix string
+		kind         Kind
+	}{
+		{"heading", "# ", Heading},
+		{"paragraph", "", Paragraph},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			source := []byte(scenario.prefix + "**本周任务**\n\n正文\n")
+			block := findBlock(t, Parse(source), scenario.kind)
+			if !block.Editable {
+				t.Fatal("styled text is not editable")
+			}
+			changed, err := Replace(source, block, "\u00a0\u00a0"+block.Visible)
+			if err != nil || string(changed) != scenario.prefix+"\u00a0\u00a0**本周任务**\n\n正文\n" {
+				t.Fatalf("leading styled space = %q, %v", changed, err)
+			}
+			if reopened := findBlock(t, Parse(changed), scenario.kind); !reopened.Editable || reopened.Visible != "\u00a0\u00a0本周任务" {
+				t.Fatalf("reopened styled text = %+v", reopened)
+			}
+		})
+	}
+}
+
+func TestCenteredHeadingMarkerKeepsMarkdownHeadingEditable(t *testing.T) {
+	const marker = "<!-- markstack:heading-center -->"
+	for _, scenario := range []struct {
+		name, heading, visible, updated string
+	}{
+		{"plain", "# Title", "Title", "Changed"},
+		{"styled", "## **Title**", "Title", "Changed"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			source := []byte(scenario.heading + marker + "\r\n\r\nBody\r\n")
+			block := findBlock(t, Parse(source), Heading)
+			if !block.Editable || block.Visible != scenario.visible {
+				t.Fatalf("centered heading = %+v", block)
+			}
+			changed, err := Replace(source, block, scenario.updated)
+			if err != nil || !bytes.HasSuffix(changed, []byte(marker+"\r\n\r\nBody\r\n")) {
+				t.Fatalf("edited heading = %q, %v", changed, err)
+			}
+			if reopened := findBlock(t, Parse(changed), Heading); !reopened.Editable || reopened.Visible != scenario.updated {
+				t.Fatalf("reopened heading = %+v", reopened)
+			}
+		})
 	}
 }
 

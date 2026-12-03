@@ -1,6 +1,8 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -9,9 +11,18 @@ import (
 type inlineDrawRun struct {
 	partIndex int
 	row       int
+	textStart int
 	text      string
 	markdownPreviewImage
 	bounds ui.Rect
+}
+
+func inlinePreviewText(parts []inlinePreviewPart) string {
+	var value strings.Builder
+	for _, part := range parts {
+		value.WriteString(part.text)
+	}
+	return value.String()
 }
 
 func layoutInlineMedia(canvas *gfx.Canvas, parts []inlinePreviewPart, style components.MarkdownStyle, width float32) ([]inlineDrawRun, float32) {
@@ -25,6 +36,7 @@ func layoutInlineMedia(canvas *gfx.Canvas, parts []inlinePreviewPart, style comp
 		x = 0
 	}
 	textStyle := gfx.TextStyle{Size: style.Size, Weight: gfx.WeightRegular}
+	textOffset := 0
 	for partIndex, part := range parts {
 		if part.bitmap.Width > 0 && part.bitmap.Height > 0 {
 			scale := min(float32(1), width/float32(part.bitmap.Width), 260/float32(part.bitmap.Height)) * markdownImageScale(part.ref.Title)
@@ -54,7 +66,7 @@ func layoutInlineMedia(canvas *gfx.Canvas, parts []inlinePreviewPart, style comp
 				nextRow()
 				continue
 			}
-			runs = append(runs, inlineDrawRun{partIndex: partIndex, row: row, text: value,
+			runs = append(runs, inlineDrawRun{partIndex: partIndex, row: row, text: value, textStart: textOffset + segment.Start,
 				bounds: ui.Rect{X: x, Width: min(max(1, width-x), measured+2), Height: lineHeight}})
 			x += measured + 2
 			if next < 0 {
@@ -63,6 +75,7 @@ func layoutInlineMedia(canvas *gfx.Canvas, parts []inlinePreviewPart, style comp
 			from = next
 			nextRow()
 		}
+		textOffset += len(part.text)
 	}
 	y := float32(0)
 	rowY := make([]float32, len(rowHeights))

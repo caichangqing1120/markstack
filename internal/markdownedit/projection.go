@@ -53,8 +53,11 @@ func ParseProjection(source []byte) Projection {
 		collector.walk(root)
 		result.Blocks = []Block{{Kind: Raw, Start: 0, End: len(source), source: fingerprint}}
 	} else {
-		context := &inlineRangeContext{Context: gmparser.NewContext(), captured: make(map[ast.Node]InlineSpan)}
-		root := inlineRangesParser().Parse(reader, gmparser.WithContext(context))
+		var context *inlineRangeContext
+		root := parseHeadingSource(source, func(reader text.Reader) ast.Node {
+			context = &inlineRangeContext{Context: gmparser.NewContext(), captured: make(map[ast.Node]InlineSpan)}
+			return inlineRangesParser().Parse(reader, gmparser.WithContext(context))
+		})
 		result.Blocks = blocksFromAST(source, root, fingerprint, metadata, hasMetadata)
 		result.Inlines = collectSourceInlines(source, root, context.captured, collector.observe)
 	}

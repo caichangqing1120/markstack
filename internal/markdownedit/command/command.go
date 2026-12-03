@@ -112,6 +112,7 @@ func prepare(src []byte, sel Selection, nl string) ([]byte, Selection, error) {
 	if err := valid(src, sel, nl); err != nil {
 		return nil, sel, err
 	}
+	sel = centeredSelection(src, sel)
 	if sel.Anchor == sel.Head && sel.Card < 0 {
 		return src, sel, nil
 	}
@@ -163,7 +164,9 @@ func deleteBytes(src []byte, a, b int) ([]byte, int) {
 			suffix += string(src[in.MarkerOpen.Start:in.MarkerOpen.End])
 		}
 	}
-	return replacement(src, a, b, prefix+suffix), a + len(prefix)
+	next := replacement(src, a, b, prefix+suffix)
+	next = repairHeadingDeletion(src, next, l, a, b, len(prefix+suffix))
+	return next, a + len(prefix)
 }
 
 func DeleteRange(src []byte, sel Selection, newline string) Result {
@@ -186,6 +189,17 @@ func InsertTextIn(snapshot *markdownedit.Snapshot, sel Selection, s, newline str
 	}
 	if !utf8.ValidString(s) {
 		return failure(sel, errors.New("invalid UTF-8 input"))
+	}
+	if strings.ContainsAny(s, "\r\n\u0085\u2028\u2029") {
+		working, pos, err := prepare(src, sel, newline)
+		if err != nil {
+			return failure(sel, err)
+		}
+		for _, block := range markdownedit.Parse(working) {
+			if tail, ok := centeredTail(working, block); ok && pos.Head >= tail.body && pos.Head <= tail.start {
+				return InsertMarkdown(src, sel, s, newline)
+			}
+		}
 	}
 	if !strings.ContainsAny(s, "\r\n\u0085\u2028\u2029") && s != "" && inlineTextReplacement(src, sel) {
 		a, b := sel.Range()
@@ -296,8 +310,14 @@ func InsertMarkdown(src []byte, sel Selection, md, newline string) Result {
 				line := lineStart(next, at)
 				heading := headingPrefix(string(next[line:at]))
 				left, right := at > l.Spans[i].Start, at < block.End
+				leftTail := ""
+				if tail, ok := centeredTail(next, block); ok && left && at <= tail.start {
+					leftTail = string(next[tail.start:tail.end])
+					next = replacement(next, tail.start, tail.end, "")
+					right = at < tail.start
+				}
 				if left {
-					md = inlineClose + newline + newline + md
+					md = inlineClose + leftTail + newline + newline + md
 				}
 				if right {
 					suffix := newline + newline + heading + inlineOpen
@@ -340,11 +360,15 @@ func lineEnd(src []byte, at int) int {
 	return len(src)
 }
 func headingPrefix(s string) string {
-	n := 0
+	indent := len(s) - len(strings.TrimLeft(s, " "))
+	if indent > 3 {
+		return ""
+	}
+	n := indent
 	for n < len(s) && s[n] == '#' {
 		n++
 	}
-	if n > 0 && n <= 6 && n < len(s) && s[n] == ' ' {
+	if n > indent && n-indent <= 6 && n < len(s) && (s[n] == ' ' || s[n] == '\t') {
 		return s[:n+1]
 	}
 	return ""
@@ -430,6 +454,17 @@ func Split(src []byte, sel Selection, newline string) Result {
 		caret := start + len(fence) + len(newline)
 		return finish(markdownedit.ParseSnapshot(src), sel, replacement(next, start, end, value), editing.TextSelection(caret, caret), false)
 	}
+	// Split the content, then attach alignment/closing hashes to the left
+	// heading before creating the following paragraph.
+	for _, block := range locator.Blocks {
+		if tail, ok := centeredTail(next, block); ok && at > tail.line && at >= tail.body && at <= tail.start {
+			close, open := inlineEdges(next, at)
+			value := close + string(next[tail.start:tail.end]) + newline + newline + open + string(next[at:tail.start])
+			caret := at + len(close) + tail.end - tail.start + 2*len(newline) + len(open)
+			next = replacement(next, at, tail.end, value)
+			return finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(caret, caret), false)
+		}
+	}
 	prefix := containerPrefix(next, at, true)
 	if prefix != "" {
 		old := containerPrefix(next, at, false)
@@ -504,6 +539,12 @@ func MergeBackward(src []byte, sel Selection, newline string) Result {
 				a--
 			}
 			if a <= at {
+				_, previousCentered := centeredTail(src, prev)
+				_, currentCentered := centeredTail(src, b)
+				if previousCentered || currentCentered {
+					next, caret := deleteBytes(src, a, b.Start)
+					return finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(caret, caret), false)
+				}
 				next := replacement(src, a, at, "")
 				return finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(a, a), false)
 			}
@@ -565,7 +606,13 @@ func Indent(src []byte, sel Selection, dir int, newline string) Result {
 		line := string(src[at:stop])
 		change := 2
 		if dir > 0 {
-			line = "  " + line
+			for _, b := range l.Blocks {
+				if tail, ok := centeredTail(src, b); ok && tail.line == at {
+					change = min(2, max(0, 3-(len(line)-len(strings.TrimLeft(line, " ")))))
+					break
+				}
+			}
+			line = strings.Repeat(" ", change) + line
 		} else {
 			n := min(2, len(line)-len(strings.TrimLeft(line, " ")))
 			line = line[n:]
@@ -616,8 +663,10 @@ func SetBlockKind(src []byte, sel Selection, k Kind, level int, newline string) 
 	default:
 		return failure(sel, errors.New("unsupported block kind"))
 	}
+	sel = centeredSelection(src, sel)
 	a, b := sel.Range()
 	start, end := lineStart(src, a), lineEnd(src, b)
+	locator := markdownedit.NewLocator(src)
 	var value strings.Builder
 	deltaA, deltaB := 0, 0
 	for at := start; at <= end; {
@@ -632,8 +681,26 @@ func SetBlockKind(src []byte, sel Selection, k Kind, level int, newline string) 
 		if k == markdownedit.ListItem {
 			insert = indent + prefix
 		}
+		removedFrom, removedTo := 0, 0
+		if k != markdownedit.Heading {
+			for _, block := range locator.Blocks {
+				if tail, ok := centeredTail(src, block); ok && tail.line == at {
+					line = line[:tail.start-at]
+					removedFrom, removedTo = tail.start, tail.end
+					break
+				}
+			}
+		}
 		line = insert + strings.TrimPrefix(line, old)
 		change := len(insert) - len(old)
+		if removedTo > removedFrom {
+			if a >= removedTo {
+				deltaA -= removedTo - removedFrom
+			}
+			if b >= removedTo {
+				deltaB -= removedTo - removedFrom
+			}
+		}
 		if at <= a {
 			deltaA += change
 		}
@@ -660,6 +727,9 @@ func SetBlockKind(src []byte, sel Selection, k Kind, level int, newline string) 
 func inlineTextReplacement(src []byte, sel Selection) bool {
 	a, b := sel.Range()
 	if sel.Card >= 0 || sel.IsGap() || a == b || sel.Validate(string(src)) != nil {
+		return false
+	}
+	if centeredSelection(src, sel) != sel {
 		return false
 	}
 	contained := false

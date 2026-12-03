@@ -70,6 +70,7 @@ const (
 	cmdUndo
 	cmdRedo
 	cmdSave
+	cmdHeadingCenter
 )
 
 var formatCallouts = [...]string{"NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"}
@@ -322,6 +323,8 @@ func (state *model) runFormat(command formatCommand) {
 	}
 	context := state.formatContext()
 	switch {
+	case command == cmdHeadingCenter:
+		state.toggleHeadingCenter(context)
 	case command <= cmdTask:
 		state.formatBlockPrefix(context, command)
 	case command == cmdToggleTask:
@@ -346,6 +349,25 @@ func (state *model) runFormat(command formatCommand) {
 	default:
 		state.insertFormatBlock(context, command)
 	}
+}
+
+func (state *model) toggleHeadingCenter(context formatContext) {
+	if state.mode != renderedMode || !context.blockFound || context.block.Kind != markdownedit.Heading {
+		return
+	}
+	start, end, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(context.source), context.start, context.end)
+	value := markdownsyntax.CenterHeadingMarker
+	if centered {
+		value = ""
+	} else {
+		start, end = context.end, context.end
+		lineStart := formatLineStart(context.source, context.block.Start)
+		lineEnd := formatLineEnd(context.source, lineStart)
+		if closing := atxClosing.FindStringIndex(context.source[lineStart:lineEnd]); closing != nil {
+			start, end = lineStart+closing[0], lineStart+closing[0]
+		}
+	}
+	state.commitFormat(context, start, end, value, context.caret, context.block.Start, markdownedit.Heading, -1)
 }
 
 func (state *model) indentFormatSource(context formatContext, outdent bool) {
@@ -406,6 +428,13 @@ func (state *model) formatBlockPrefix(context formatContext, command formatComma
 	}
 	if command == cmdQuote && strings.HasPrefix(prefix, ">") {
 		next, kind = "", markdownedit.Paragraph
+	}
+	if kind != markdownedit.Heading && context.blockFound && context.block.Kind == markdownedit.Heading {
+		markerStart, markerEnd, found := markdownsyntax.CenterHeadingMarkerRange([]byte(source), start, end)
+		bodyStart := start + len(indent) + len(prefix)
+		if found && markerStart >= bodyStart {
+			body = body[:markerStart-bodyStart] + body[markerEnd-bodyStart:]
+		}
 	}
 	if level > 0 && !setext && kind != markdownedit.Heading {
 		body = atxClosing.ReplaceAllString(body, "")

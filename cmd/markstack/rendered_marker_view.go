@@ -102,6 +102,13 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 		hasInline = hasInline || in.Span.Start >= rich.block.Start && in.Span.End <= rich.block.End
 	}
 	var p *inlineReveal
+	_, _, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(rich.source), formatLineStart(rich.source, rich.block.Start), formatLineEnd(rich.source, rich.block.Start))
+	// Plain centered headings use the same per-row geometry as the reader.
+	// Explicit prefix reveal is still available through refreshInlineReveal.
+	if centered && !hasInline {
+		rich.markers = nil
+		return
+	}
 	if hasInline || rich.block.Kind == markdownedit.Heading || rich.block.Task {
 		p = buildInlineReveal(rich.source, rich.block, inlines, source, true)
 	}
@@ -261,6 +268,20 @@ func (rich *renderedEditor) layoutMarkerView(canvas *gfx.Canvas, width, size, he
 		}
 		run.bounds.X = x
 		x += run.bounds.Width
+	}
+	if rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.centeredHeadings) && rich.preview.centeredHeadings[rich.index] {
+		for first := 0; first < len(v.layout.technical); {
+			last := first + 1
+			for last < len(v.layout.technical) && v.layout.technical[last].rowTop == v.layout.technical[first].rowTop {
+				last++
+			}
+			end := v.layout.technical[last-1]
+			shift := max(0, (width-end.bounds.X-end.bounds.Width)/2)
+			for i := first; i < last; i++ {
+				v.layout.technical[i].bounds.X += shift
+			}
+			first = last
+		}
 	}
 	return v.layout.height
 }

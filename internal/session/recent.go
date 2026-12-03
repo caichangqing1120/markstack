@@ -151,7 +151,7 @@ func (store RecentStore) Save(state RecentState) error {
 		return err
 	}
 	if info, err := root.Lstat(name); err == nil {
-		if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		if !info.Mode().IsRegular() || !privateSessionMode(info.Mode()) {
 			return ErrUnsafeRecentPath
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -180,7 +180,7 @@ func readRecent(root *os.Root, name string) (RecentState, error) {
 	if err != nil {
 		return empty, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+	if !info.Mode().IsRegular() || !privateSessionMode(info.Mode()) {
 		return empty, ErrUnsafeRecentPath
 	}
 	if info.Size() > maxRecentBytes {

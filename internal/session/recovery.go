@@ -206,7 +206,7 @@ func (store RecoveryStore) openRoot(create bool) (*os.Root, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+	if !info.IsDir() || !privateSessionMode(info.Mode()) {
 		return nil, "", ErrUnsafeRecoveryPath
 	}
 	root, err := os.OpenRoot(directory)
@@ -222,7 +222,7 @@ func readRecovery(root *os.Root, name string) (RecoverySnapshot, bool, error) {
 	if err != nil {
 		return empty, false, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+	if !info.Mode().IsRegular() || !privateSessionMode(info.Mode()) {
 		return empty, false, ErrUnsafeRecoveryPath
 	}
 	if info.Size() > maxRecoveryBytes {

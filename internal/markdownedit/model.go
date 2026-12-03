@@ -103,14 +103,8 @@ func parseBlocks(source []byte, projection func(ast.Node)) []Block {
 	if !utf8.Valid(source) {
 		return []Block{{Kind: Raw, Start: 0, End: len(source), source: fingerprint}}
 	}
-	reader := text.NewReader(source)
-	metadata, hasMetadata := markdownsyntax.Metadata(string(source))
-	if hasMetadata {
-		reader.Advance(metadata.End)
-	} else if bytes.HasPrefix(source, []byte("\xef\xbb\xbf")) {
-		reader.Advance(3)
-	}
-	root := parser.Parser().Parse(reader)
+	_, metadata, hasMetadata := projectionReader(source)
+	root := parseHeadingSource(source, func(reader text.Reader) ast.Node { return parser.Parser().Parse(reader) })
 	if projection != nil {
 		projection(root)
 	}
@@ -486,6 +480,16 @@ func isTextBlock(node ast.Node) bool {
 
 func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block {
 	block := readOnly(source, node, kind, fingerprint)
+	if kind == Heading {
+		lineEnd := block.Start
+		for lineEnd < len(source) && source[lineEnd] != '\n' {
+			lineEnd++
+		}
+		if a, _, ok := markdownsyntax.CenterHeadingMarkerRange(source, block.Start, lineEnd); ok && (node.Lines().Len() == 0 || block.Start >= a) {
+			block.Start, block.End, block.Visible, block.Editable = a, a, "", true
+			return block
+		}
+	}
 	if node.Lines().Len() != 1 {
 		if kind == Quote {
 			return plainMultilineQuote(source, node, block)
@@ -752,7 +756,10 @@ func Replace(source []byte, block Block, visibleText string) ([]byte, error) {
 	var err error
 	start, end, rawText, replaceRaw := 0, 0, "", false
 	styledSimple := block.styled && (block.Kind == Paragraph || block.Kind == Heading)
-	if block.styled && block.trailingLink && len(visibleText) > len(block.Visible) && strings.HasPrefix(visibleText, block.Visible) {
+	if block.styled && len(visibleText) > len(block.Visible) && strings.HasSuffix(visibleText, block.Visible) &&
+		strings.Trim(visibleText[:len(visibleText)-len(block.Visible)], "\u00a0") == "" {
+		start, end, rawText, replaceRaw = block.Start, block.Start, visibleText[:len(visibleText)-len(block.Visible)], true
+	} else if block.styled && block.trailingLink && len(visibleText) > len(block.Visible) && strings.HasPrefix(visibleText, block.Visible) {
 		start, end, rawText, replaceRaw = block.End, block.End, visibleText[len(block.Visible):], true
 	} else if styledSimple && len(visibleText) > len(block.Visible) && strings.HasPrefix(visibleText, block.Visible) && strings.Trim(visibleText[len(block.Visible):], " ") == "" {
 		start, end, rawText, replaceRaw = block.End, block.End, visibleText[len(block.Visible):], true

@@ -81,7 +81,7 @@ func (rich *renderedEditor) SelectionContains(point gfx.Point, startByte, endByt
 		for _, span := range rich.wrapCanvas.TextSelection(nil, value[row.Start:row.End], rich.wrapSize, rich.wrapWeight,
 			max(startByte, row.Start)-row.Start, min(endByte, row.End)-row.Start) {
 			bounds := gfx.Rect{
-				X: rich.wrapX + span.X, Y: rich.wrapY + float32(rowIndex)*rich.wrapLineHeight,
+				X: rich.wrapX + rich.rowOffset(rowIndex) + span.X, Y: rich.wrapY + float32(rowIndex)*rich.wrapLineHeight,
 				Width: span.Width, Height: min(rich.wrapLineHeight, rich.wrapSize*1.4),
 			}
 			if contains(bounds, point) {
@@ -174,7 +174,7 @@ func (rich *renderedEditor) offsetAt(point ui.Point) (int, bool) {
 	rowIndex := max(0, min(int((point.Y-rich.wrapY)/rich.wrapLineHeight), len(rich.wrapRows)-1))
 	row := rich.wrapRows[rowIndex]
 	value := rich.input.String()
-	return row.Start + rich.wrapCanvas.TextOffsetAt(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, point.X-rich.wrapX), true
+	return row.Start + rich.wrapCanvas.TextOffsetAt(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, point.X-rich.wrapX-rich.rowOffset(rowIndex)), true
 }
 
 func (rich *renderedEditor) CaretBounds() (ui.Rect, bool) {
@@ -230,7 +230,7 @@ func (rich *renderedEditor) caretBoundsAt(offset int, upstream bool) (ui.Rect, b
 		return ui.Rect{}, false
 	}
 	position := min(offset, row.End)
-	x := rich.wrapX + rich.wrapCanvas.TextCaret(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, position-row.Start)
+	x := rich.wrapX + rich.rowOffset(index) + rich.wrapCanvas.TextCaret(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, position-row.Start)
 	return ui.Rect{X: x, Y: rich.wrapY + float32(index)*rich.wrapLineHeight, Width: 1, Height: height}, true
 }
 

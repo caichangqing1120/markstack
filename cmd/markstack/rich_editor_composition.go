@@ -115,6 +115,9 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 }
 
 func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, error) {
+	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll && state.expandSelectAllRendered(state.rich.input) {
+		return app.TextState{Redraw: true}, nil
+	}
 	rich := &state.rich
 	if rich.reveal == nil && rich.input != nil && event.Kind == app.TextInsert && event.HasReplacement && strings.HasPrefix(event.Text, " ") && rich.input.Selection() == (text.Range{}) {
 		// Native replacement ranges name the old Visible surface. Map them once

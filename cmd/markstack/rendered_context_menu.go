@@ -1451,9 +1451,11 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 		return result
 	}
 	if action == renderedContextSelectAll {
-		_, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextSelectAll})
-		if err != nil {
-			state.message = err.Error()
+		if !state.selectAllRenderedDocument() {
+			_, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextSelectAll})
+			if err != nil {
+				state.message = err.Error()
+			}
 		}
 		if state.selection.active {
 			result.Focus = renderedSelectionID
@@ -1534,7 +1536,12 @@ func (state *model) performSpecialContextAction(context renderedContextMenu, act
 	if action == renderedContextSelectAll {
 		command := app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextSelectAll}
 		if context.target == tableInputID {
-			_, _ = state.onTableCellTextEvent(command)
+			if !state.selectAllRenderedDocument() {
+				_, _ = state.onTableCellTextEvent(command)
+			}
+			if state.selection.active {
+				result.Focus = renderedSelectionID
+			}
 		} else {
 			_, _ = state.onCodeBlockTextEvent(command)
 			if state.selection.active {
@@ -1584,6 +1591,44 @@ func (state *model) performSpecialContextAction(context renderedContextMenu, act
 		result.ClipboardText = context.value[start:end]
 	}
 	return result
+}
+
+// selectAllRenderedDocument turns a native "select all" from a single block
+// editor into a whole-document rendered selection. It reports false when the
+// command must stay with the block editor, such as during IME composition.
+func (state *model) selectAllRenderedDocument() bool {
+	return state.selectAllRenderedDocumentIf(true)
+}
+
+// expandSelectAllRendered is the keyboard path: the first Select All selects
+// the current block through the native editor, and the next one, issued while
+// that block is already fully selected, widens to the whole document.
+func (state *model) expandSelectAllRendered(input *text.Editor) bool {
+	if input == nil {
+		return false
+	}
+	count := input.RuneCount()
+	whole := input.Selection() == (text.Range{End: count})
+	return state.selectAllRenderedDocumentIf(whole && (count > 0 || len(state.parsed.Blocks) > 1))
+}
+
+func (state *model) selectAllRenderedDocumentIf(expand bool) bool {
+	if !expand {
+		return false
+	}
+	current := state.session.Current()
+	if current == nil || current.Kind != workspace.MarkdownKind || state.mode != renderedMode || !state.pendingCompositionFocus().IsZero() {
+		return false
+	}
+	if !state.flushCardDraft() {
+		return true
+	}
+	state.deactivateRenderedView(current)
+	state.table = tableEditor{}
+	state.selectAllRenderedFromContext()
+	state.focusRequest = renderedSelectionID
+	state.invalidator.Invalidate()
+	return true
 }
 
 func (state *model) selectAllRenderedFromContext() gfx.EventResult {

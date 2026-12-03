@@ -688,6 +688,9 @@ func (state *model) rejectTableCellEdit() {
 }
 
 func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, error) {
+	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll && state.expandSelectAllRendered(state.table.input) {
+		return app.TextState{Redraw: true}, nil
+	}
 	if event.Kind == app.TextPaste {
 		event.Text = normalizeRenderedClipboard(event.Text)
 	}

@@ -321,8 +321,10 @@ func TestRenderedLinuxContextFallbackKeepsLocalSelection(t *testing.T) {
 	}
 	openRenderedContextForTest(t, state, driver, richInputID)
 	clickID(t, driver, renderedContextItems.At(renderedContextSelectAll))
-	if state.rich.input.Selection() != (text.Range{Start: 0, End: 11}) {
-		t.Fatalf("fallback Select All = %+v", state.rich.input.Selection())
+	// Select All is document-wide: the block editor closes and the whole
+	// rendered document becomes the selection.
+	if state.rich.active || !state.selection.active || state.selection.visible != "Alpha gamma" {
+		t.Fatalf("fallback Select All = active:%v selection:%+v", state.rich.active, state.selection)
 	}
 }
 

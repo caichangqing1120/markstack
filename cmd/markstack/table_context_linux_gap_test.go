@@ -214,6 +214,14 @@ func TestRenderedLinuxSpecialEditorContextCaretPasteAndSelectAll(t *testing.T) {
 			} else if state.codeBlock.active {
 				selected = state.codeBlock.input.Selection()
 			}
+			if scenario.name == "table cell" {
+				// Table Select All from the menu is document-wide.
+				if state.table.active || !state.selection.active || !strings.Contains(state.selection.visible, "beta") ||
+					state.mode != renderedMode || state.session.Current().Text() != scenario.source {
+					t.Fatalf("table Select All = active:%v selection:%+v source=%q mode=%v", state.table.active, state.selection, state.session.Current().Text(), state.mode)
+				}
+				return
+			}
 			if selected != (text.Range{Start: 0, End: 4}) || state.mode != renderedMode || state.session.Current().Text() != scenario.source {
 				t.Fatalf("Select All = %+v source=%q mode=%v", selected, state.session.Current().Text(), state.mode)
 			}

@@ -16,9 +16,10 @@ import (
 	"markstack/internal/mathrender"
 )
 
-// ParseInlines returns source-only metadata for future inline commands. It
-// parses once, using the same grammar as Parse, without changing source bytes.
-// This opt-in entry point leaves the existing block and rendering parsers intact.
+// ParseInlines returns source-only metadata for inline commands. It parses once,
+// using the same grammar as Parse, without changing source bytes. ParseProjection
+// reuses its delimiter capture and collector when blocks and preview metadata
+// are also needed, avoiding a separate ParseInlines parse for that revision.
 //
 // Inlines are ordered by source start, enclosing span first at equal starts.
 // Containment describes nesting; all ranges are half-open UTF-8 byte offsets.
@@ -50,7 +51,7 @@ type inlineRangeContext struct {
 // Capture reader positions before goldmark trims code whitespace or discards
 // link syntax. In particular, child text cannot locate empty image labels,
 // nested destinations, titles with ')', or reference-link suffixes accurately.
-// This parser is opt-in; the normal Parse/render paths retain their parsers.
+// The block-only Parse path does not pay for this capture state.
 var inlineRangesParser = sync.OnceValue(func() gmparser.Parser {
 	inline := gmparser.DefaultInlineParsers()
 	for i := range inline {
@@ -109,12 +110,22 @@ func inlineSourceSpan(kind string, start, contentStart, contentEnd, end int) Inl
 // source extent of a child (including its markers) keeps outer emphasis ranges
 // correct around links, images, formulas, custom styles and nested emphasis.
 func sourceInlines(source []byte, root ast.Node, captured map[ast.Node]InlineSpan) []InlineSpan {
+	return collectSourceInlines(source, root, captured, nil)
+}
+
+// observe visits projection nodes alongside the inline range collector. A false
+// result suppresses projection observations below an atomic card, while inline
+// ranges inside that card are still collected for its own editor.
+func collectSourceInlines(source []byte, root ast.Node, captured map[ast.Node]InlineSpan, observe func(ast.Node) bool) []InlineSpan {
 	var ranges []InlineSpan
-	var visit func(ast.Node) Span
-	visit = func(node ast.Node) Span {
+	var visit func(ast.Node, bool) Span
+	visit = func(node ast.Node, observing bool) Span {
+		if observing && observe != nil {
+			observing = observe(node)
+		}
 		content := Span{len(source), -1}
 		for child := node.FirstChild(); child != nil; child = child.NextSibling() {
-			r := visit(child)
+			r := visit(child, observing)
 			if r.Start <= r.End {
 				content.Start, content.End = min(content.Start, r.Start), max(content.End, r.End)
 			}
@@ -174,7 +185,7 @@ func sourceInlines(source []byte, root ast.Node, captured map[ast.Node]InlineSpa
 		ranges = append(ranges, in)
 		return in.Span
 	}
-	visit(root)
+	visit(root, true)
 	sort.SliceStable(ranges, func(i, j int) bool {
 		if ranges[i].Span.Start == ranges[j].Span.Start {
 			return ranges[i].Span.End > ranges[j].Span.End

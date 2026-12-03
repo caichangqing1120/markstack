@@ -206,7 +206,7 @@ func (state *model) refreshInlineReveal() {
 		}
 	}
 	if rich.revealSource != rich.source {
-		rich.revealInlines = markdownedit.ParseInlines([]byte(rich.source))
+		rich.revealInlines = state.parseMarkdownInlines(rich.source)
 		rich.revealSource = rich.source
 	}
 	next := buildInlineReveal(rich.source, rich.block, rich.revealInlines, sel.Head)
@@ -340,7 +340,7 @@ func (state *model) setInlineRevealSelection(sel editing.Selection) {
 	if !rich.active || rich.input == nil || rich.virtual || !prefixRevealSafe(rich.source, rich.block) || sel.Anchor > rich.block.Start || sel.Head > rich.block.Start {
 		return
 	}
-	inlines := markdownedit.ParseInlines([]byte(rich.source))
+	inlines := state.parseMarkdownInlines(rich.source)
 	p := buildInlineReveal(rich.source, rich.block, inlines, sel.Head)
 	if p == nil {
 		return
@@ -419,7 +419,7 @@ func prefixRevealSafe(source string, b markdownedit.Block) bool {
 // Exact source navigation distinguishes marker bytes from a nearby visible
 // boundary even when the old locator gives both the same upstream affinity.
 func (state *model) openInlineSourceLocation(index int, source string, block markdownedit.Block, start, end int) bool {
-	inlines := markdownedit.ParseInlines([]byte(source))
+	inlines := state.parseMarkdownInlines(source)
 	marker := false
 	for _, in := range inlines {
 		for _, span := range []markdownedit.Span{in.MarkerOpen, in.MarkerClose} {

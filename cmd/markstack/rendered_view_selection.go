@@ -111,7 +111,7 @@ func (state *model) restoreViewTarget(t session.ViewTarget) bool {
 		return false
 	}
 	if t.Reveal && state.rich.active {
-		inlines := markdownedit.ParseInlines([]byte(current.Text()))
+		inlines := state.parseMarkdownInlines(current.Text())
 		if p := buildInlineReveal(current.Text(), state.rich.block, inlines, t.Selection.Head); p != nil {
 			state.installInlineRevealSelection(t.Selection, p, inlines)
 		}

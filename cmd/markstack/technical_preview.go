@@ -88,6 +88,51 @@ func parseTechnicalProjection(document *markdown.Document, source string, trackF
 		}
 		return ast.WalkContinue, nil
 	})
+	return applyTechnicalProjection(document, source, trackFormulas, ranges)
+}
+
+func technicalRanges(spans []markdownedit.TechnicalSpan) []technicalProjection {
+	if len(spans) == 0 {
+		return nil
+	}
+	ranges := make([]technicalProjection, len(spans))
+	for index, span := range spans {
+		item := &ranges[index]
+		item.start, item.end, item.style, item.display = span.Start, span.End, span.Style, span.Display
+		switch span.Card {
+		case markdownedit.FrontMatter:
+			item.cardInfo, item.cardText = metadataCardInfo, span.Text
+		case markdownedit.Callout:
+			item.cardInfo, item.cardText = calloutCardInfo+span.Name+":"+span.Title, span.Text
+		}
+	}
+	return ranges
+}
+
+// Only the source metadata is shared. Viva still owns span creation and the
+// formula pointer map is rebuilt after each Parse, preserving card lifetimes.
+func (state *model) parseMarkdownProjectionWithBlocks(source string) []markdownedit.Block {
+	_, hasMetadata := markdownsyntax.Metadata(source)
+	if !hasMetadata && !strings.ContainsAny(source, "$>=~^<") {
+		state.preview.inlineSource, state.preview.sourceInlines = "", nil
+		state.parsed.Parse(source)
+		state.preview.formulas, state.preview.displayMath = nil, nil
+		return markdownedit.Parse([]byte(source))
+	}
+	projection := markdownedit.ParseProjection([]byte(source))
+	state.preview.inlineSource, state.preview.sourceInlines = source, projection.Inlines
+	state.preview.formulas, state.preview.displayMath = applyTechnicalProjection(&state.parsed, source, true, technicalRanges(projection.Technical))
+	return projection.Blocks
+}
+
+func (state *model) parseMarkdownInlines(source string) []markdownedit.InlineSpan {
+	if source != "" && state.preview.inlineSource == source {
+		return state.preview.sourceInlines
+	}
+	return markdownedit.ParseInlines([]byte(source))
+}
+
+func applyTechnicalProjection(document *markdown.Document, source string, trackFormulas bool, ranges []technicalProjection) (map[*markdown.Span][]inlineFormula, map[int]bool) {
 	if len(ranges) == 0 {
 		document.Parse(source)
 		return nil, nil

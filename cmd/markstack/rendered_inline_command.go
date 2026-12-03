@@ -73,7 +73,7 @@ func (state *model) commitRenderedInline(sel editing.Selection, r command.Result
 	if r.Err == nil && len(r.Patches) > 0 && link && state.rich.active && state.rich.input != nil {
 		state.rich.linkContinuePending = true
 		state.rich.linkContinueCaret = max(state.rich.input.Selection().Start, state.rich.input.Selection().End)
-		for _, in := range markdownedit.ParseInlines([]byte(state.rich.source)) {
+		for _, in := range state.parseMarkdownInlines(state.rich.source) {
 			if state.rich.block.Kind == markdownedit.Paragraph && in.Kind == "link" && in.Content.Start <= r.Sel.Head && in.Content.End >= r.Sel.Head {
 				state.rich.linkContinueSourceEnd = in.Span.End
 			}

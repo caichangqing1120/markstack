@@ -939,12 +939,11 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, formatted: formatted,
 	}
 	if !cacheable || state.preview.layoutKey != key || state.markdownMediaBlocks == nil {
-		state.parseMarkdownProjection(source)
+		sourceBlocks := state.parseMarkdownProjectionWithBlocks(source)
 		state.preview.editingInline = editingInline
 		state.preview.composingInline = composing
 		state.localLinks.update(source)
 		state.localLinks.project(&state.parsed)
-		sourceBlocks := markdownedit.Parse([]byte(source))
 		state.preview.sourceBlocks = sourceBlocks
 		normalizeRenderedTasks(&state.parsed, sourceBlocks)
 		state.projectRenderedComposition()

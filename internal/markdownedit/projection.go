@@ -1,0 +1,116 @@
+package markdownedit
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"unicode/utf8"
+
+	"github.com/yuin/goldmark/ast"
+	gmparser "github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/text"
+	"markstack/internal/markdownsyntax"
+	"markstack/internal/mathrender"
+)
+
+// Projection contains source metadata for one preview revision. Blocks retain
+// Parse's editability and fingerprint contract; Inlines use ParseInlines' exact
+// delimiter capture. Neither contains pointers into Viva's reusable span storage.
+type Projection struct {
+	Blocks    []Block
+	Inlines   []InlineSpan
+	Technical []TechnicalSpan
+}
+
+// TechnicalSpan describes a source replacement, before Viva creates its spans.
+// A top-level card owns its descendants in the outer preview. Its body is parsed
+// separately by the card, just as before; Inlines can still describe that body.
+type TechnicalSpan struct {
+	Span
+	Card        Kind
+	Name, Title string
+	Text        string
+	Style       uint8
+	Display     *mathrender.Display
+}
+
+// ParseProjection parses the source once for both editor and technical preview.
+// Local-link discovery deliberately retains its raw GFM grammar: for example a
+// link in FrontMatter is clickable in source mode but is not an editing inline.
+func ParseProjection(source []byte) Projection {
+	if len(source) == 0 {
+		return Projection{}
+	}
+	reader, metadata, hasMetadata := projectionReader(source)
+	collector := technicalCollector{source: source}
+	if hasMetadata {
+		collector.metadata(metadata)
+	}
+	var result Projection
+	fingerprint := sha256.Sum256(source)
+	if !utf8.Valid(source) {
+		// Legacy technical preview accepts malformed input; editing stays read-only.
+		root := parser.Parser().Parse(reader)
+		collector.walk(root)
+		result.Blocks = []Block{{Kind: Raw, Start: 0, End: len(source), source: fingerprint}}
+	} else {
+		context := &inlineRangeContext{Context: gmparser.NewContext(), captured: make(map[ast.Node]InlineSpan)}
+		root := inlineRangesParser().Parse(reader, gmparser.WithContext(context))
+		result.Blocks = blocksFromAST(source, root, fingerprint, metadata, hasMetadata)
+		result.Inlines = collectSourceInlines(source, root, context.captured, collector.observe)
+	}
+	result.Technical = collector.ranges
+	return result
+}
+
+func projectionReader(source []byte) (text.Reader, markdownsyntax.FrontMatter, bool) {
+	reader := text.NewReader(source)
+	metadata, hasMetadata := markdownsyntax.Metadata(string(source))
+	if hasMetadata {
+		reader.Advance(metadata.End)
+	} else if bytes.HasPrefix(source, []byte("\xef\xbb\xbf")) {
+		reader.Advance(3)
+	}
+	return reader, metadata, hasMetadata
+}
+
+type technicalCollector struct {
+	source []byte
+	ranges []TechnicalSpan
+}
+
+func (c *technicalCollector) metadata(metadata markdownsyntax.FrontMatter) {
+	// The outer card includes the BOM even though the editing block starts after it.
+	c.ranges = append(c.ranges, TechnicalSpan{Span: Span{0, metadata.End}, Card: FrontMatter, Text: MetadataBody(string(c.source), metadata)})
+}
+
+func (c *technicalCollector) observe(node ast.Node) bool {
+	switch typed := node.(type) {
+	case *markdownsyntax.Callout:
+		if node.Parent().Kind() == ast.KindDocument {
+			c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.End}, Card: Callout,
+				Name: typed.Alert.Name, Title: typed.Title, Text: CalloutBody(string(c.source), typed)})
+			return false
+		}
+	case *markdownsyntax.Inline:
+		if node.Parent().Kind() != ast.KindImage {
+			flag := uint8(1 << typed.Style)
+			c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Open.Start, typed.Open.Stop}, Style: flag}, TechnicalSpan{Span: Span{typed.Close.Start, typed.Close.Stop}, Style: flag})
+		}
+	case *mathrender.Inline:
+		if node.Parent().Kind() != ast.KindImage {
+			c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Range.Start, typed.Range.Stop}})
+		}
+	case *mathrender.Display:
+		c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.End}, Display: typed})
+	}
+	return true
+}
+
+func (c *technicalCollector) walk(root ast.Node) {
+	_ = ast.Walk(root, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if entering && !c.observe(node) {
+			return ast.WalkSkipChildren, nil
+		}
+		return ast.WalkContinue, nil
+	})
+}

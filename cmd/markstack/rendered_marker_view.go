@@ -83,7 +83,7 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	if rich.markerLocator == nil || rich.markerSource != rich.source {
 		rich.markerLocator = markdownedit.NewLocator([]byte(rich.source))
 		rich.markerSource = rich.source
-		rich.markerInlines = markdownedit.ParseInlines([]byte(rich.source))
+		rich.markerInlines = state.parseMarkdownInlines(rich.source)
 	}
 	l := rich.markerLocator
 	i := l.BlockAt(rich.block.Start)

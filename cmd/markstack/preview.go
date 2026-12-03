@@ -136,6 +136,8 @@ type previewView struct {
 	clickedInlineValid bool
 	markedCanvas       gfx.Canvas
 	markedMeasure      previewMeasurements
+	inlineSource       string
+	sourceInlines      []markdownedit.InlineSpan
 	formulas           map[*markdown.Span][]inlineFormula
 	displayMath        map[int]bool
 	editingInline      int

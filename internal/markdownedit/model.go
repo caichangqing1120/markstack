@@ -114,6 +114,10 @@ func parseBlocks(source []byte, projection func(ast.Node)) []Block {
 	if projection != nil {
 		projection(root)
 	}
+	return blocksFromAST(source, root, fingerprint, metadata, hasMetadata)
+}
+
+func blocksFromAST(source []byte, root ast.Node, fingerprint [32]byte, metadata markdownsyntax.FrontMatter, hasMetadata bool) []Block {
 	count := root.ChildCount()
 	for node := root.FirstChild(); node != nil; node = node.NextSibling() {
 		if list, ok := node.(*ast.List); ok {

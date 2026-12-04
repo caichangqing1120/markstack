@@ -81,10 +81,13 @@ func (p *inlineReveal) selection(input *text.Editor) editing.Selection {
 // buildInlineReveal is a view only projection. Source slices are never changed.
 // Opaque/multiline/normalization-sensitive surfaces keep their existing editor.
 func buildInlineReveal(source string, block markdownedit.Block, inlines []markdownedit.InlineSpan, caret int, collapsed ...bool) *inlineReveal {
-	if block.IsCard() || block.Kind != markdownedit.Paragraph && block.Kind != markdownedit.Heading && block.Kind != markdownedit.ListItem {
+	if block.IsCard() || block.Kind != markdownedit.Paragraph && block.Kind != markdownedit.Heading && block.Kind != markdownedit.ListItem && block.Kind != markdownedit.Quote {
 		return nil
 	}
-	if block.Start < 0 || block.End > len(source) || strings.ContainsAny(source[block.Start:block.End], "\r\n") {
+	if block.Start < 0 || block.End > len(source) {
+		return nil
+	}
+	if block.Kind != markdownedit.Paragraph && block.Kind != markdownedit.Quote && strings.ContainsAny(source[block.Start:block.End], "\r\n") {
 		return nil
 	}
 	start := block.Start
@@ -146,6 +149,26 @@ func buildInlineReveal(source string, block markdownedit.Block, inlines []markdo
 		raw := ""
 		if marker && end > at {
 			raw = source[at:end]
+		} else if !literal && (source[at] == '\r' || source[at] == '\n') && (block.Kind == markdownedit.Paragraph || block.Kind == markdownedit.Quote) {
+			end = at
+			if source[end] == '\r' {
+				end++
+			}
+			if end < block.End && source[end] == '\n' {
+				end++
+			}
+			if block.Kind == markdownedit.Quote {
+				for end < block.End && (source[end] == ' ' || source[end] == '\t') {
+					end++
+				}
+				if end < block.End && source[end] == '>' {
+					end++
+					if end < block.End && (source[end] == ' ' || source[end] == '\t') {
+						end++
+					}
+				}
+			}
+			raw = "\n"
 		} else {
 			_, n := utf8.DecodeRuneInString(source[at:block.End])
 			end = at + n

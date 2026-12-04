@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"time"
 
 	"github.com/vivaui/viva/base"
@@ -80,13 +81,41 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	if rich.input.String() != rich.block.Visible || rich.placeCaret || rich.placeDragAnchor {
 		return
 	}
-	if rich.markerLocator == nil || rich.markerSource != rich.source {
-		rich.markerLocator = markdownedit.NewLocator([]byte(rich.source))
-		rich.markerSource = rich.source
-		rich.markerInlines = state.parseMarkdownInlines(rich.source)
+	if rich.block.Kind != markdownedit.Heading && !rich.block.Task && !rich.block.Styled() && !strings.ContainsAny(rich.block.Visible, "*_`[~=$^<\\&") {
+		rich.markers = nil
+		return
 	}
-	l := rich.markerLocator
-	i := l.BlockAt(rich.block.Start)
+	var l *markdownedit.Locator
+	var i int
+	var inlines []markdownedit.InlineSpan
+	localStart := formatLineStart(rich.source, rich.block.Start)
+	if localStart == 0 && strings.HasPrefix(rich.source, "\ufeff") {
+		localStart = 3
+	}
+	localEnd := min(len(rich.source), formatLineEnd(rich.source, rich.block.End)+2)
+	if !strings.Contains(rich.source[localStart:localEnd], "][") && !strings.Contains(rich.source[localStart:localEnd], "]:") {
+		fragment := []byte(rich.source[localStart:localEnd])
+		l = markdownedit.NewLocator(fragment)
+		l.Shift(localStart)
+		inlines = state.parseMarkdownInlines(string(fragment))
+		for ii := range inlines {
+			for _, r := range []*markdownedit.Span{&inlines[ii].Span, &inlines[ii].MarkerOpen, &inlines[ii].Content, &inlines[ii].MarkerClose} {
+				r.Start += localStart
+				r.End += localStart
+			}
+		}
+		i = l.BlockAt(rich.block.Start)
+	}
+	if l == nil || i < 0 || l.Blocks[i].Visible != rich.input.String() {
+		if rich.markerLocator == nil || rich.markerSource != rich.source {
+			rich.markerLocator = markdownedit.NewLocator([]byte(rich.source))
+			rich.markerSource = rich.source
+			rich.markerInlines = state.parseMarkdownInlines(rich.source)
+		}
+		l = rich.markerLocator
+		i = l.BlockAt(rich.block.Start)
+		inlines = rich.markerInlines
+	}
 	if i < 0 || l.Blocks[i].Visible != rich.input.String() {
 		rich.markers = nil
 		return
@@ -96,7 +125,6 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	if rich.caretUpstream {
 		source = l.VisibleToSourceUpstream(i, caret)
 	}
-	inlines := rich.markerInlines
 	hasInline := false
 	for _, in := range inlines {
 		hasInline = hasInline || in.Span.Start >= rich.block.Start && in.Span.End <= rich.block.End
@@ -109,7 +137,7 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 		rich.markers = nil
 		return
 	}
-	if hasInline || rich.block.Kind == markdownedit.Heading || rich.block.Task {
+	if hasInline || rich.block.Kind == markdownedit.Heading || rich.block.Task || (rich.block.Kind == markdownedit.Quote && strings.ContainsRune(rich.block.Visible, '\n')) {
 		p = buildInlineReveal(rich.source, rich.block, inlines, source, true)
 	}
 	if p == nil && rich.markers == nil {

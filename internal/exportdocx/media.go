@@ -20,7 +20,7 @@ const (
 )
 
 type picture struct {
-	id, width, height int
+	id, svgID, width, height int
 }
 
 func (doc *document) image(source string) (result picture) {
@@ -85,7 +85,11 @@ func (doc *document) draw(image picture, maxWidth int, alt string) {
 	out.write(`"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
 		`<a:graphic><a:graphicData uri="` + drawingNS + `picture"><pic:pic><pic:nvPicPr>`)
 	fmt.Fprintf(out, `<pic:cNvPr id="%d" name="Picture %d"/><pic:cNvPicPr/></pic:nvPicPr>`, doc.drawingID, doc.drawingID)
-	fmt.Fprintf(out, `<pic:blipFill><a:blip r:embed="rId%d"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`, image.id)
+	if image.svgID > 0 {
+		fmt.Fprintf(out, `<pic:blipFill><a:blip r:embed="rId%d"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId%d"/></a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`, image.id, image.svgID)
+	} else {
+		fmt.Fprintf(out, `<pic:blipFill><a:blip r:embed="rId%d"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`, image.id)
+	}
 	fmt.Fprintf(out, `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="%d" cy="%d"/></a:xfrm>`, width, height)
 	out.write(`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`)
 }

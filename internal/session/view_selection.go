@@ -1,10 +1,12 @@
 package session
 
 import (
-	"crypto/sha256"
+	"encoding/binary"
+	"hash/maphash"
+	"reflect"
+
 	"github.com/vivaui/viva/text"
 	"markstack/internal/editing"
-	"reflect"
 )
 
 const viewSelectionLimit = 1024
@@ -92,9 +94,25 @@ func (document *Document) RememberViewSelection(selection editing.Selection) boo
 	return true
 }
 
+var viewHashSeed = maphash.MakeSeed()
+
+func viewSourceHash(value string) [32]byte {
+	var out [32]byte
+	var h maphash.Hash
+	h.SetSeed(viewHashSeed)
+	h.WriteString(value)
+	binary.LittleEndian.PutUint64(out[0:8], h.Sum64())
+	binary.LittleEndian.PutUint64(out[8:16], uint64(len(value)))
+	h.WriteByte(0x5a)
+	binary.LittleEndian.PutUint64(out[16:24], h.Sum64())
+	h.WriteByte(0xa5)
+	binary.LittleEndian.PutUint64(out[24:32], h.Sum64())
+	return out
+}
+
 func (document *Document) storeViewSelection(selection editing.Selection) {
 	j := &document.viewHistory
-	source := sha256.Sum256([]byte(document.Text()))
+	source := viewSourceHash(document.Text())
 	for i := range j.entries {
 		if j.entries[i].revision == j.revision && j.entries[i].source == source {
 			j.entries[i].selection = selection
@@ -138,7 +156,7 @@ func (document *Document) rememberNativeSelection(selection text.Range, before .
 		return
 	}
 	j := &document.viewHistory
-	hash := sha256.Sum256([]byte(value))
+	hash := viewSourceHash(value)
 	for i := range j.entries {
 		e := &j.entries[i]
 		if e.revision != j.revision || e.source != hash {
@@ -181,7 +199,7 @@ type VirtualSelection struct {
 // RememberViewTarget enriches one side of a native boundary. The document owns
 // it across tabs and modes; replacing its Editor invalidates all metadata.
 func (document *Document) RememberViewTarget(target ViewTarget, before bool) {
-	if document.Composing() || target.Selection.Validate(document.Text()) != nil {
+	if document.Composing() || target.Selection.ValidateKnownUTF8(document.Text()) != nil {
 		return
 	}
 	if v := target.Virtual; v != nil {
@@ -197,7 +215,7 @@ func (document *Document) RememberViewTarget(target ViewTarget, before bool) {
 		target.nativeSelection = editing.TextSelection(document.Editor.ByteOffset(r.Start), document.Editor.ByteOffset(r.End))
 	}
 	j := &document.viewHistory
-	hash := sha256.Sum256([]byte(document.Text()))
+	hash := viewSourceHash(document.Text())
 	for i := len(j.entries) - 1; i >= 0; i-- {
 		e := &j.entries[i]
 		if e.revision == j.revision && e.source == hash {
@@ -238,7 +256,7 @@ func (document *Document) ViewTarget(undo bool) (ViewTarget, bool) {
 	}
 	tracked := document.syncViewHistory()
 	j := &document.viewHistory
-	hash := sha256.Sum256([]byte(document.Text()))
+	hash := viewSourceHash(document.Text())
 	r := directedNativeSelection(document.Editor)
 	native := editing.TextSelection(document.Editor.ByteOffset(r.Start), document.Editor.ByteOffset(r.End))
 	var found *ViewTarget
@@ -268,12 +286,12 @@ func (document *Document) ViewTarget(undo bool) (ViewTarget, bool) {
 func (document *Document) RememberNavigationView(target ViewTarget) {
 	document.syncViewHistory()
 	document.viewHistory.navigation = &target
-	document.viewHistory.navigationSource = sha256.Sum256([]byte(document.Text()))
+	document.viewHistory.navigationSource = viewSourceHash(document.Text())
 }
 func (document *Document) NavigationView() (ViewTarget, bool) {
 	document.syncViewHistory()
 	j := &document.viewHistory
-	if j.navigation == nil || j.navigationSource != sha256.Sum256([]byte(document.Text())) {
+	if j.navigation == nil || j.navigationSource != viewSourceHash(document.Text()) {
 		return ViewTarget{}, false
 	}
 	return cloneViewTarget(*j.navigation), true

@@ -117,6 +117,25 @@ func (links *localMarkdownLinks) update(source string) {
 	markdownLinkParser.Parse(mdtext.NewReader([]byte(source)), parser.WithContext(context))
 }
 
+func (links *localMarkdownLinks) shiftAfterLocalEdit(prevSource, nextSource string, oldEnd, delta int) bool {
+	if links.source != prevSource {
+		return false
+	}
+	for index := range links.links {
+		link := &links.links[index]
+		if link.end > oldEnd {
+			if link.start < oldEnd {
+				return false
+			}
+			link.start += delta
+			link.closing += delta
+			link.end += delta
+		}
+	}
+	links.source = nextSource
+	return true
+}
+
 func (links *localMarkdownLinks) at(offset int) string {
 	index := sort.Search(len(links.links), func(index int) bool { return links.links[index].end > offset })
 	if index < len(links.links) && offset >= links.links[index].start {

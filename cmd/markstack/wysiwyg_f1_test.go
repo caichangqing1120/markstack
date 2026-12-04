@@ -254,11 +254,11 @@ func TestF1ImagePasteRepairsFormattedSelection(t *testing.T) {
 }
 
 func TestF1BackgroundMultilineBlockFormat(t *testing.T) {
-	state, driver, filename, original := renderedSourceCollisionFixture(t, "Alpha\ncontinued\n\nTail\n", false, 1200)
+	state, driver, filename, original := renderedSourceCollisionFixture(t, "Alpha  \ncontinued\n\nTail\n", false, 1200)
 	current := state.session.Current()
 	current.Editor.MoveTo(2, false)
 	state.runFormat(cmdHeading2)
-	if !strings.Contains(current.Text(), "## Alpha\r\n## continued") || !strings.HasSuffix(current.Text(), "\r\n\r\nTail\r\n") {
+	if !strings.Contains(current.Text(), "## Alpha  \r\n## continued") || !strings.HasSuffix(current.Text(), "\r\n\r\nTail\r\n") {
 		t.Fatalf("background text command refused or damaged tail: %q (%s)", current.Text(), state.message)
 	}
 	if err := driver.Pump(); err != nil {

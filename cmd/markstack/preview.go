@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/markdownedit"
+	"markstack/internal/session"
 	"markstack/internal/vectorrender"
 )
 
@@ -780,6 +781,36 @@ func (view *previewView) materializeSingleBlock(canvas *gfx.Canvas, index int) f
 	return layout.height - oldHeight
 }
 
+func (view *previewView) updateLocalBlockLayout(canvas *gfx.Canvas, style components.MarkdownStyle, document *markdown.Document, index int, width float32, images map[int]markdownPreviewImage, mixed map[int][]inlinePreviewPart, newSource string) {
+	if index < 0 || index >= len(view.blocks) || index >= len(document.Blocks) {
+		return
+	}
+	view.source = newSource
+	layout := &view.blocks[index]
+	oldHeight := layout.height
+	oldBase, oldTableBase, oldLinksLen := layout.base, layout.tableCellBase, len(view.links)
+	view.layoutBlock(layout, canvas, index, style, document, width, images, mixed, nil, false, previewBlockCacheKey{}, "")
+	view.links = view.links[:oldLinksLen]
+	layout.base = oldBase
+	layout.tableCellBase = oldTableBase
+	if view.lazyActive {
+		view.lazyStyle = style
+		view.lazyDoc = document
+		view.lazyWidth = width
+		view.lazyImages = images
+		view.lazyMixed = mixed
+	}
+	if dh := layout.height - oldHeight; dh != 0 {
+		for i := index + 1; i < len(view.blocks); i++ {
+			view.blocks[i].top += dh
+			if view.blocks[i].rule > 0 {
+				view.blocks[i].rule += dh
+			}
+		}
+		view.height += dh
+	}
+}
+
 func (view *previewView) ensureRangeLaidOut(canvas *gfx.Canvas, start, end int) bool {
 	if !view.lazyActive || view.lazyDoc == nil || len(view.blocks) == 0 {
 		return false
@@ -1485,4 +1516,82 @@ func setInlineDocument(document *markdown.Document, spans []markdown.Span, heade
 			output[index].Style |= markdown.Bold
 		}
 	}
+}
+
+func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *session.Document, source string, width, readingSize, bodyLineHeight float32, key previewLayoutKey) bool {
+	if !state.rich.active || state.rich.virtual || state.rich.documentID != current.ID || state.mode != renderedMode {
+		return false
+	}
+	prevKey := state.preview.layoutKey
+	if prevKey.documentID != key.documentID || prevKey.source == "" || prevKey.source == source {
+		return false
+	}
+	prevKey.source = key.source
+	prevKey.editingInline = key.editingInline
+	if prevKey != key || state.preview.editingInline != state.rich.index || key.codeBlockActive || key.tableActive {
+		return false
+	}
+	snap := state.rich.commandSnapshot
+	if snap == nil || !snap.Local || string(snap.Source) != source {
+		return false
+	}
+	ri := state.rich.index
+	si := snap.LocalBlockIndex
+	if si < 0 || si >= len(snap.Blocks) || ri < 0 || ri >= len(state.parsed.Blocks) || ri >= len(state.preview.blocks) ||
+		len(state.preview.sourceBlocks) != len(snap.Blocks) || len(state.preview.mapping) != len(state.parsed.Blocks) ||
+		state.preview.mapping[ri] != si {
+		return false
+	}
+	rb := &state.parsed.Blocks[ri]
+	nb := snap.Blocks[si]
+	if !nb.Editable || nb.Styled() || strings.ContainsAny(nb.Visible, "\r\n") || hasTechnicalSyntax(nb.Visible) {
+		return false
+	}
+	if !((nb.Kind == markdownedit.Paragraph && rb.Kind == markdown.Paragraph && rb.Quote == 0) ||
+		(nb.Kind == markdownedit.Quote && rb.Kind == markdown.Paragraph && rb.Quote > 0) ||
+		(nb.Kind == markdownedit.Heading && rb.Kind == markdown.Heading) ||
+		(nb.Kind == markdownedit.ListItem && rb.Kind == markdown.Item)) {
+		return false
+	}
+	if (ri < len(state.preview.displayMath) && state.preview.displayMath[ri]) || markdownCard(rb) || state.preview.blocks[ri].lazyPending {
+		return false
+	}
+	spans := state.parsed.Spans(rb)
+	if len(spans) != 1 || spans[0].Style != 0 || spans[0].Link != "" || spans[0].Image != "" {
+		return false
+	}
+	if state.preview.formulas != nil && state.preview.formulas[&spans[0]] != nil {
+		return false
+	}
+	if state.markdownMediaID == current.ID && state.markdownMediaPath == current.Path && state.markdownMediaBlocks != nil && state.markdownMediaSource == state.preview.source {
+		state.markdownMediaSource = source
+	} else {
+		state.markdownPreviewImages(current)
+	}
+	delta := snap.LocalDelta
+	oldEnd := rb.End
+	prevSource := state.preview.source
+	if !state.localLinks.shiftAfterLocalEdit(prevSource, source, oldEnd, delta) {
+		return false
+	}
+	spans[0].Text = nb.Visible
+	rb.Text = nb.Visible
+	if nb.Kind == markdownedit.Paragraph {
+		rb.Start = nb.Start
+		rb.End = nb.End
+	} else {
+		rb.End += delta
+	}
+	for i := ri + 1; i < len(state.parsed.Blocks); i++ {
+		state.parsed.Blocks[i].Start += delta
+		state.parsed.Blocks[i].End += delta
+	}
+	state.preview.source = source
+	state.preview.sourceBlocks = snap.Blocks
+	if state.preview.inlineSource == prevSource {
+		state.preview.inlineSource = ""
+		state.preview.sourceInlines = nil
+	}
+	state.preview.updateLocalBlockLayout(canvas, components.MarkdownStyle{Size: readingSize, LineHeight: bodyLineHeight, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns}, &state.parsed, ri, width, state.markdownMediaBlocks, state.markdownInlineBlocks, source)
+	return true
 }

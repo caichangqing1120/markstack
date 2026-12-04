@@ -44,6 +44,7 @@ const (
 	renderedContextCopyMarkdown
 	renderedContextInsert
 	renderedContextAI
+	renderedContextCopyRichHTML
 )
 
 var (
@@ -917,6 +918,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		items = append(items,
 			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopy), Label: copyLabel, Icon: icons.Copy, Shortcut: shortcutLabel("C"), Disabled: !canCopy},
 			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyMarkdown), Label: state.local("复制 Markdown", "Copy Markdown"), Icon: icons.Copy, Disabled: !canCopy || context.markdown == ""},
+			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyRichHTML), Label: state.local("复制为富文本 HTML", "Copy as Rich Text HTML"), Icon: icons.Copy, Disabled: !canCopy || context.markdown == ""},
 			cutItem,
 		)
 	}
@@ -1685,6 +1687,17 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 		}
 		return result
 	}
+	if action == renderedContextCopyRichHTML {
+		result := gfx.EventResult{Handled: true, Repaint: true, Focus: context.target}
+		if !state.pendingCompositionFocus().IsZero() {
+			return result
+		}
+		fragment, ok := state.renderedContextMarkdown(context)
+		if ok && fragment == context.markdown {
+			state.copyMarkdownAsRichHTML(fragment)
+		}
+		return result
+	}
 	rowIndex, row := context.target.In(renderedRows)
 	_, cell := context.target.In(renderedTableCells)
 	if row || cell {
@@ -1807,6 +1820,9 @@ func (state *model) performSourceContextAction(menu renderedContextMenu, action 
 	switch action {
 	case renderedContextCopy, renderedContextCopyMarkdown:
 		result.ClipboardText = menu.markdown
+		return result
+	case renderedContextCopyRichHTML:
+		state.copyMarkdownAsRichHTML(menu.markdown)
 		return result
 	case renderedContextCut:
 		result.ClipboardText = menu.markdown

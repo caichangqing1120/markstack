@@ -45,6 +45,10 @@ func (state *model) showTabBar() bool {
 var chromeTooltipOptions = components.TooltipOptions{Layer: 20, MaxWidth: 360}
 
 func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
+	tPaint := perfTraceStart()
+	defer func() {
+		perfTracePhase("paint.total", tPaint, "")
+	}()
 	defer state.enterUI()()
 	state.drainUIQueue()
 	state.syncDocumentView()
@@ -52,7 +56,11 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	defer state.syncBacklinks()
 	defer state.syncDiskWatch()
 	defer state.scheduleSessionManifest()
-	defer state.scheduleRecovery()
+	defer func() {
+		tRec := perfTraceStart()
+		state.scheduleRecovery()
+		perfTracePhase("recovery", tRec, "")
+	}()
 	defer state.scheduleAutoSave()
 	state.paneViewport = size.Width
 	state.dropHeight = size.Height
@@ -67,9 +75,11 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}
 	if state.mode == renderedMode {
 		if current := state.session.Current(); current != nil {
+			tSync := perfTraceStart()
 			state.syncRendered(current)
 			state.syncCodeBlock(current)
 			state.syncTableCell(current)
+			perfTracePhase("syncRendered", tSync, "")
 		}
 	} else {
 		state.codeBlock = codeBlockEditor{}
@@ -1274,37 +1284,47 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		key.codeBlockLines = activeCodeBlockVisualLines(canvas, theme, codeVal, width, readingSize-1, wrap, lineNumbers)
 	}
 	if !cacheable || state.preview.layoutKey != key || state.markdownMediaBlocks == nil {
-		if state.markdownMediaBlocks == nil {
-			state.preview.prevStyleKey = previewStyleKey{}
-		}
-		sourceBlocks := state.parseMarkdownProjectionWithBlocks(source)
-		state.preview.documentID = current.ID
-		state.preview.readingTheme = state.preferences.ReadingTheme
-		state.preview.mode = state.mode
-		state.preview.source = source
-		state.preview.editingInline = editingInline
-		state.preview.composingInline = composing
-		state.localLinks.update(source)
-		state.localLinks.project(&state.parsed)
-		state.preview.sourceBlocks = sourceBlocks
-		normalizeRenderedTasks(&state.parsed, sourceBlocks)
-		state.projectRenderedComposition()
-		images := state.markdownPreviewImages(current)
-		state.preview.night = state.dark
-		state.preview.topOffset = 0
-		if formatted {
-			state.preview.topOffset = formatBodyInset - previewTopInset
-		}
-		state.preview.Layout(canvas, components.MarkdownStyle{Size: readingSize, LineHeight: bodyLineHeight, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns}, &state.parsed, width, images, state.markdownInlineBlocks, activeTable)
-		if state.mode == renderedMode {
-			state.preview.mapping = renderedMapping(&state.parsed, sourceBlocks)
-		}
-		state.preview.taskMarkers = state.preview.taskMarkers[:0]
-		renderedTasks(&state.parsed, sourceBlocks, func(index int, block markdownedit.Block) {
-			state.preview.taskMarkers = append(state.preview.taskMarkers, previewTaskMarker{index: index, checked: block.Checked, label: "任务 " + renderedPlain(&state.parsed, index)})
-		})
-		if cacheable {
+		if state.tryApplyLocalPreviewPatch(canvas, current, source, width, readingSize, bodyLineHeight, key) {
 			state.preview.layoutKey = key
+		} else {
+			tProj := perfTraceStart()
+			if state.markdownMediaBlocks == nil {
+				state.preview.prevStyleKey = previewStyleKey{}
+			}
+			sourceBlocks := state.parseMarkdownProjectionWithBlocks(source)
+			perfTracePhase("parseProjection", tProj, "")
+			state.preview.documentID = current.ID
+			state.preview.readingTheme = state.preferences.ReadingTheme
+			state.preview.mode = state.mode
+			state.preview.source = source
+			state.preview.editingInline = editingInline
+			state.preview.composingInline = composing
+			tLinks := perfTraceStart()
+			state.localLinks.update(source)
+			state.localLinks.project(&state.parsed)
+			perfTracePhase("localLinks", tLinks, "")
+			state.preview.sourceBlocks = sourceBlocks
+			normalizeRenderedTasks(&state.parsed, sourceBlocks)
+			state.projectRenderedComposition()
+			images := state.markdownPreviewImages(current)
+			state.preview.night = state.dark
+			state.preview.topOffset = 0
+			if formatted {
+				state.preview.topOffset = formatBodyInset - previewTopInset
+			}
+			tLayout := perfTraceStart()
+			state.preview.Layout(canvas, components.MarkdownStyle{Size: readingSize, LineHeight: bodyLineHeight, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns}, &state.parsed, width, images, state.markdownInlineBlocks, activeTable)
+			perfTracePhase("previewLayout", tLayout, "")
+			if state.mode == renderedMode {
+				state.preview.mapping = renderedMapping(&state.parsed, sourceBlocks)
+			}
+			state.preview.taskMarkers = state.preview.taskMarkers[:0]
+			renderedTasks(&state.parsed, sourceBlocks, func(index int, block markdownedit.Block) {
+				state.preview.taskMarkers = append(state.preview.taskMarkers, previewTaskMarker{index: index, checked: block.Checked, label: "任务 " + renderedPlain(&state.parsed, index)})
+			})
+			if cacheable {
+				state.preview.layoutKey = key
+			}
 		}
 	}
 	activeTableIdx, activeCodeIdx, activeRichIdx := -1, -1, -1
@@ -1597,12 +1617,14 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		}
 		labelRight(eol + " · UTF-8")
 		separator()
+		tStats := perfTraceStart()
 		line, column := state.statusCaret(canvas.Focused())
 		labelRight(fmt.Sprintf("L%d:C%d", line, column))
 		separator()
 
 		// Clickable word stats pill
 		statsText := state.statusDocumentStats(message == "")
+		perfTracePhase("stats", tStats, "")
 		statsW := min(size.Width*.32, textWidth(statsText)+12)
 		right -= statsW
 		statsRect := ui.Rect{X: right, Y: bar.Y + 3, Width: statsW, Height: height - 6}

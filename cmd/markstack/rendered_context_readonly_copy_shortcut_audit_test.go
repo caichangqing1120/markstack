@@ -12,7 +12,7 @@ func TestRenderedReadOnlyContextCopyShortcutMatchesEnabledCopy(t *testing.T) {
 		cell               bool
 	}{
 		{"uneditable linked table cell", "| A | B |\n| --- | --- |\n| [link](https://example.com) | plain |\n", "link", true},
-		{"uneditable multiline block", "First\n\nAlpha **bold**\ncontinued\n", "Alpha bold\ncontinued", false},
+		{"uneditable multiline block", "First\n\nAlpha **bold**\ncontinued &amp;\n", "Alpha bold\ncontinued &", false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			keyboardAuditEnvironment(t)

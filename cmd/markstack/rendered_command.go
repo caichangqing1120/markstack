@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"strings"
 	"unicode/utf8"
 
@@ -501,27 +500,45 @@ func (state *model) applyRenderedSelectionCommand(inserted string, split bool) g
 // commandOrdinaryReplacement is used only by the established literal block
 // typing path, preserving the input editor's composition/typing history.
 func (state *model) commandOrdinaryReplacement(source string, block markdownedit.Block, value string) ([]byte, error) {
-	if block.Kind != markdownedit.Paragraph || block.Visible != source[block.Start:block.End] {
-		return markdownedit.Replace([]byte(source), block, value)
+	next, _, _, err := state.commandOrdinaryReplacementWithPatch(source, block, value)
+	return next, err
+}
+
+func (state *model) commandOrdinaryReplacementWithPatch(source string, block markdownedit.Block, value string) ([]byte, session.Patch, bool, error) {
+	switch block.Kind {
+	case markdownedit.Paragraph, markdownedit.Heading, markdownedit.Quote, markdownedit.ListItem:
+	default:
+		next, err := markdownedit.Replace([]byte(source), block, value)
+		return next, session.Patch{}, false, err
+	}
+	if block.Styled() || !block.Editable || block.Visible != source[block.Start:block.End] {
+		next, err := markdownedit.Replace([]byte(source), block, value)
+		return next, session.Patch{}, false, err
 	}
 	patches := command.Diff([]byte(block.Visible), []byte(value))
 	if len(patches) == 0 {
-		return []byte(source), nil
+		return []byte(source), session.Patch{}, false, nil
 	}
 	p := patches[0]
 	if strings.ContainsAny(p.Text+block.Visible[p.Start:p.End], "\r\n`~|#>*_-+=![]\\&<$") {
-		return markdownedit.Replace([]byte(source), block, value)
+		next, err := markdownedit.Replace([]byte(source), block, value)
+		return next, session.Patch{}, false, err
 	}
-	if state.rich.commandSnapshot == nil || !bytes.Equal(state.rich.commandSnapshot.Source, []byte(source)) {
+	if state.rich.commandSnapshot == nil || string(state.rich.commandSnapshot.Source) != source {
 		state.rich.commandSnapshot = markdownedit.ParseSnapshot([]byte(source))
 	}
 	sel := editing.TextSelection(block.Start+p.Start, block.Start+p.End)
 	r := command.InsertTextIn(state.rich.commandSnapshot, sel, p.Text, state.session.Current().Newline())
 	if r.Err != nil {
-		return nil, r.Err
+		next, err := markdownedit.Replace([]byte(source), block, value)
+		return next, session.Patch{}, false, err
 	}
 	state.rich.commandSnapshot = r.Snapshot
-	return command.Apply([]byte(source), r.Patches), nil
+	if r.Snapshot != nil && len(r.Patches) == 1 {
+		rp := r.Patches[0]
+		return r.Snapshot.Source, session.Patch{Start: rp.Start, End: rp.End, Text: rp.Text}, true, nil
+	}
+	return command.Apply([]byte(source), r.Patches), session.Patch{}, false, nil
 }
 
 func normalizeRenderedClipboard(value string) string {

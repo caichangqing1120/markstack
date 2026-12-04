@@ -3,6 +3,7 @@ package editing
 
 import (
 	"errors"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
@@ -74,6 +75,53 @@ func (s Selection) Validate(source string) error {
 		return errors.New("selection splits a grapheme cluster")
 	}
 	return nil
+}
+
+// ValidateKnownUTF8 validates bounds, card/gap invariants, and grapheme-cluster
+// boundaries for s assuming caller already verified source is valid UTF-8.
+func (s Selection) ValidateKnownUTF8(source string) error {
+	if s.Card < -1 || s.Affinity > Upstream || s.Gap > GapAfterBlock ||
+		s.Anchor < 0 || s.Head < 0 || s.Anchor > len(source) || s.Head > len(source) {
+		return errors.New("invalid source selection")
+	}
+	if s.Gap != GapNone && !s.IsGap() {
+		return errors.New("gap must be a collapsed non-card selection")
+	}
+	if s.Card >= 0 && s.Card != min(s.Anchor, s.Head) {
+		return errors.New("card must start at the selection boundary")
+	}
+	if !localGraphemeBoundary(source, s.Anchor) || !localGraphemeBoundary(source, s.Head) {
+		return errors.New("selection splits a grapheme cluster")
+	}
+	return nil
+}
+
+func localGraphemeBoundary(source string, pos int) bool {
+	if pos == 0 || pos == len(source) {
+		return true
+	}
+	if pos < len(source) && pos > 0 && source[pos-1] < 0x80 && source[pos] < 0x80 {
+		return !(source[pos-1] == '\r' && source[pos] == '\n')
+	}
+	start := max(0, pos-128)
+	for start > 0 && !utf8.RuneStart(source[start]) {
+		start--
+	}
+	if start > 0 {
+		if nl := strings.LastIndexByte(source[start:pos], '\n'); nl >= 0 {
+			start += nl + 1
+		}
+	}
+	for at := start; at < pos; {
+		at = text.NextGraphemeBoundary(source, at)
+		if at == pos {
+			return true
+		}
+		if at > pos {
+			return false
+		}
+	}
+	return false
 }
 
 // GapCursor places a virtual caret at either edge of the supplied atomic block.

@@ -19,10 +19,6 @@ func (state *model) captureViewTarget(current *session.Document) session.ViewTar
 	if current == nil {
 		return t
 	}
-	t.Selection = editing.TextSelection(current.Editor.ByteOffset(current.Editor.Selection().Start), current.Editor.ByteOffset(current.Editor.Selection().End))
-	if current.Editor.Caret() == current.Editor.Selection().Start {
-		t.Selection.Anchor, t.Selection.Head = t.Selection.Head, t.Selection.Anchor
-	}
 	if state.selection.active && state.selection.documentID == current.ID && state.selection.source == current.Text() {
 		t.Selection = state.selection.sourceSelection
 		t.CrossBlock = !state.selection.editable
@@ -54,27 +50,37 @@ func (state *model) captureViewTarget(current *session.Document) session.ViewTar
 		return t
 	}
 	rich := &state.rich
-	if !rich.active || rich.input == nil || rich.documentID != current.ID || rich.source != current.Text() {
-		return t
-	}
-	t.Index, t.InputSelection = rich.index, directedCodeSelection(rich.input)
-	t.Reveal, t.ContinueLink, t.LinkSourceEnd = rich.reveal != nil, rich.linkContinuePending || rich.linkOutside, rich.linkContinueSourceEnd
-	if rich.virtual {
-		t.Virtual = &session.VirtualSelection{Kind: string(rich.block.Kind), Start: rich.virtualStart, End: rich.virtualEnd, Depth: rich.virtualDepth, SuffixBytes: len(rich.virtualSuffix), Insert: strings.Clone(rich.virtualInsert), Literal: rich.virtualLiteral}
-		a, b := byteOffsetOfRune(rich.block.Visible, t.InputSelection.Start), byteOffsetOfRune(rich.block.Visible, t.InputSelection.End)
-		if rich.virtualLiteral {
-			a = len(literalMarkdown(rich.block.Visible[:a]))
-			b = len(literalMarkdown(rich.block.Visible[:b]))
+	if rich.active && rich.input != nil && rich.documentID == current.ID && rich.source == current.Text() {
+		t.Index, t.InputSelection = rich.index, directedCodeSelection(rich.input)
+		t.Reveal, t.ContinueLink, t.LinkSourceEnd = rich.reveal != nil, rich.linkContinuePending || rich.linkOutside, rich.linkContinueSourceEnd
+		if rich.virtual {
+			t.Virtual = &session.VirtualSelection{Kind: string(rich.block.Kind), Start: rich.virtualStart, End: rich.virtualEnd, Depth: rich.virtualDepth, SuffixBytes: len(rich.virtualSuffix), Insert: strings.Clone(rich.virtualInsert), Literal: rich.virtualLiteral}
+			a, b := byteOffsetOfRune(rich.block.Visible, t.InputSelection.Start), byteOffsetOfRune(rich.block.Visible, t.InputSelection.End)
+			if rich.virtualLiteral {
+				a = len(literalMarkdown(rich.block.Visible[:a]))
+				b = len(literalMarkdown(rich.block.Visible[:b]))
+			}
+			t.Selection = editing.TextSelection(rich.virtualStart+a, rich.virtualStart+b)
+			return t
 		}
-		t.Selection = editing.TextSelection(rich.virtualStart+a, rich.virtualStart+b)
-	} else if rich.reveal != nil {
-		t.Selection = rich.reveal.selection(rich.input)
-	} else if rich.block.Start >= 0 && rich.block.End <= len(rich.source) && rich.source[rich.block.Start:rich.block.End] == rich.block.Visible {
-		a, b := byteOffsetOfRune(rich.block.Visible, t.InputSelection.Start), byteOffsetOfRune(rich.block.Visible, t.InputSelection.End)
-		t.Selection = editing.TextSelection(rich.block.Start+a, rich.block.Start+b)
-		t.Selection.Affinity = editing.AffinityFromUpstream(rich.caretUpstream)
-	} else if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
-		t.Selection = sel
+		if rich.reveal != nil {
+			t.Selection = rich.reveal.selection(rich.input)
+			return t
+		}
+		if rich.block.Start >= 0 && rich.block.End <= len(rich.source) && rich.source[rich.block.Start:rich.block.End] == rich.block.Visible {
+			a, b := byteOffsetOfRune(rich.block.Visible, t.InputSelection.Start), byteOffsetOfRune(rich.block.Visible, t.InputSelection.End)
+			t.Selection = editing.TextSelection(rich.block.Start+a, rich.block.Start+b)
+			t.Selection.Affinity = editing.AffinityFromUpstream(rich.caretUpstream)
+			return t
+		}
+		if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+			t.Selection = sel
+			return t
+		}
+	}
+	t.Selection = editing.TextSelection(current.Editor.ByteOffset(current.Editor.Selection().Start), current.Editor.ByteOffset(current.Editor.Selection().End))
+	if current.Editor.Caret() == current.Editor.Selection().Start {
+		t.Selection.Anchor, t.Selection.Head = t.Selection.Head, t.Selection.Anchor
 	}
 	return t
 }
@@ -324,7 +330,33 @@ func (state *model) applyRenderedTyping(current *session.Document, before string
 	} else if rich.pendingCommand == app.TextDeleteForward && target.InputSelection.Start == target.InputSelection.End {
 		operation = session.TypingDelete
 	}
-	return current.ApplyTypingPatch(session.Patch{Start: start, End: end, Text: inserted}, operation)
+	if err := current.ApplyTypingPatch(session.Patch{Start: start, End: end, Text: inserted}, operation); err != nil {
+		return err
+	}
+	state.stats.applyLocalLineEdit(current.Text(), start, end, start+len(inserted))
+	return nil
+}
+
+func (state *model) applyRenderedTypingPatch(current *session.Document, patch session.Patch) error {
+	var target session.ViewTarget
+	if state.rich.pendingView != nil {
+		target = *state.rich.pendingView
+		state.rich.pendingView = nil
+	} else {
+		target = state.captureViewTarget(current)
+	}
+	current.RememberViewTarget(target, true)
+	operation := session.TypingInsert
+	if state.rich.pendingCommand == app.TextDeleteBackward && target.InputSelection.Start == target.InputSelection.End {
+		operation = session.TypingBackspace
+	} else if state.rich.pendingCommand == app.TextDeleteForward && target.InputSelection.Start == target.InputSelection.End {
+		operation = session.TypingDelete
+	}
+	if err := current.ApplyTypingPatch(patch, operation); err != nil {
+		return err
+	}
+	state.stats.applyLocalLineEdit(current.Text(), patch.Start, patch.End, patch.Start+len(patch.Text))
+	return nil
 }
 
 // A visible input boundary also terminates the authoritative typing unit.

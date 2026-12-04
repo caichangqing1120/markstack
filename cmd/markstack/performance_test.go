@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
@@ -410,4 +412,97 @@ func BenchmarkLargeFilePaintAndScroll(b *testing.B) {
 			}
 		}
 	})
+}
+
+func TestLargeFileTypingLatencyBudget(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping large-file typing latency budget in -short mode")
+	}
+	for _, spec := range []struct {
+		name      string
+		size      int
+		p95Budget time.Duration
+	}{
+		{"1MiB", 1 << 20, 16 * time.Millisecond},
+		{"5MiB", 5 << 20, 33 * time.Millisecond},
+	} {
+		t.Run(spec.name, func(t *testing.T) {
+			stateDir := t.TempDir()
+			for _, name := range []string{"SETTINGS", "RECOVERY", "SESSION", "RECENT", "AI_CONFIG"} {
+				t.Setenv("MARKSTACK_"+name+"_PATH", filepath.Join(stateDir, strings.ToLower(name)+".json"))
+			}
+			t.Setenv("VIVA_HEADLESS", "1")
+			sample := string(mixedMarkdownSample(spec.size))
+			state := newModel()
+			state.session.Current().Replace(sample)
+			state.mode = renderedMode
+			var canvas gfx.Canvas
+			driver, err := app.NewDriver(newConfig(state), &canvas)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer driver.Close()
+			if err := driver.Resize(1080, 720); err != nil {
+				t.Fatal(err)
+			}
+			targetRows := make([]struct {
+				label string
+				index int
+			}, 0, 2)
+			for index, b := range state.parsed.Blocks {
+				if b.Kind == markdown.Paragraph && b.Quote == 0 && len(state.parsed.Spans(&state.parsed.Blocks[index])) == 1 && !strings.ContainsAny(b.Text, "\n") {
+					targetRows = append(targetRows, struct {
+						label string
+						index int
+					}{label: "paragraph", index: index})
+					break
+				}
+			}
+			for index, b := range state.parsed.Blocks {
+				if b.Kind == markdown.Paragraph && b.Quote > 0 && len(state.parsed.Spans(&state.parsed.Blocks[index])) == 1 && !strings.ContainsAny(b.Text, "\n") {
+					targetRows = append(targetRows, struct {
+						label string
+						index int
+					}{label: "quote", index: index})
+					break
+				}
+			}
+			if len(targetRows) != 2 {
+				t.Fatalf("missing plain paragraph or quote in sample: got %d targets", len(targetRows))
+			}
+			for _, target := range targetRows {
+				clickID(t, driver, renderedRows.At(target.index))
+				if !state.rich.active || state.mode != renderedMode {
+					t.Fatalf("%s row %d did not activate: active=%v mode=%v", target.label, target.index, state.rich.active, state.mode)
+				}
+				// Warm first incremental frame.
+				if err := driver.Type("w"); err != nil {
+					t.Fatal(err)
+				}
+				if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+					t.Fatal(err)
+				}
+				latencies := make([]time.Duration, 0, 20)
+				for i := 0; i < 10; i++ {
+					t0 := time.Now()
+					if err := driver.Type("a"); err != nil {
+						t.Fatal(err)
+					}
+					latencies = append(latencies, time.Since(t0))
+					t1 := time.Now()
+					if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+						t.Fatal(err)
+					}
+					latencies = append(latencies, time.Since(t1))
+				}
+				slices.Sort(latencies)
+				p50 := latencies[len(latencies)/2]
+				p95 := latencies[(len(latencies)*95-1)/100]
+				t.Logf("%s (%s) typing latency (n=%d): p50=%v p95=%v (budget<%v)", spec.name, target.label, len(latencies), p50, p95, spec.p95Budget)
+				if p95 >= spec.p95Budget {
+					t.Fatalf("%s (%s) typing p95 %v >= budget %v (all=%v)", spec.name, target.label, p95, spec.p95Budget, latencies)
+				}
+			}
+		})
+	}
 }

@@ -122,8 +122,20 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 	state.table = tableEditor{}
 	state.headingMenuOpen = false
 	state.linkOpen = false
-	blocks := markdownedit.Parse([]byte(current.Text()))
-	mapping := renderedMapping(&state.parsed, blocks)
+	docText := current.Text()
+	var blocks []markdownedit.Block
+	var mapping []int
+	if state.preview.source == docText && len(state.preview.sourceBlocks) > 0 {
+		blocks = state.preview.sourceBlocks
+		if len(state.preview.mapping) == len(state.parsed.Blocks) {
+			mapping = state.preview.mapping
+		} else {
+			mapping = renderedMapping(&state.parsed, blocks)
+		}
+	} else {
+		blocks = markdownedit.Parse([]byte(docText))
+		mapping = renderedMapping(&state.parsed, blocks)
+	}
 	if mapping[index] < 0 {
 		state.deactivateRenderedView(current)
 		state.rich.emptyTarget = nil
@@ -363,8 +375,12 @@ func (state *model) syncRendered(current *session.Document) {
 		return
 	}
 	previous := rich.block
-	var next []byte
-	var err error
+	var (
+		next           []byte
+		directPatch    session.Patch
+		hasDirectPatch bool
+		err            error
+	)
 	if rich.linkOutside {
 		next, err = rich.replaceVisible(replacement)
 	} else if rich.pendingCross {
@@ -375,7 +391,7 @@ func (state *model) syncRendered(current *session.Document) {
 			next, err = markdownedit.ReplaceSelection([]byte(rich.source), previous, rich.crossStart, rich.crossEnd, replacement[rich.crossStart:end])
 		}
 	} else {
-		next, err = state.commandOrdinaryReplacement(rich.source, previous, replacement)
+		next, directPatch, hasDirectPatch, err = state.commandOrdinaryReplacementWithPatch(rich.source, previous, replacement)
 	}
 	if err != nil {
 		rich.pendingCross = false
@@ -388,7 +404,12 @@ func (state *model) syncRendered(current *session.Document) {
 		state.refuseRenderedInput(previous.Visible, replacement)
 		return
 	}
-	if err := state.applyRenderedTyping(current, rich.source, previous, string(next)); err != nil {
+	if hasDirectPatch {
+		err = state.applyRenderedTypingPatch(current, directPatch)
+	} else {
+		err = state.applyRenderedTyping(current, rich.source, previous, string(next))
+	}
+	if err != nil {
 		state.message = err.Error()
 		return
 	}

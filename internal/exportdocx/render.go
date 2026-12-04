@@ -27,6 +27,8 @@ type document struct {
 	body, rels            limitedBuffer
 	loadImage             func(string) ([]byte, error)
 	images                map[string]picture
+	vectors               []exporthtml.Vector
+	vectorPics            map[int]picture
 	links                 map[string]int
 	media                 []part
 	lists                 []listNumber
@@ -38,14 +40,14 @@ type document struct {
 }
 
 func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
-	fragment, err := exporthtml.MarkdownFragment(source)
+	fragment, vectors, err := exporthtml.MarkdownFragmentWithVectors(source)
 	if errors.Is(err, exporthtml.ErrTooLarge) {
 		return nil, ErrTooLarge
 	}
 	if err != nil {
 		return nil, err
 	}
-	return render(fragment, loadImage, true)
+	return renderWithVectors(fragment, loadImage, vectors, true)
 }
 
 func RenderRichHTML(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
@@ -59,6 +61,10 @@ func RenderRichHTML(source []byte, loadImage func(string) ([]byte, error)) ([]by
 }
 
 func render(source []byte, loadImage func(string) ([]byte, error), markdown bool) ([]byte, error) {
+	return renderWithVectors(source, loadImage, nil, markdown)
+}
+
+func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), vectors []exporthtml.Vector, markdown bool) ([]byte, error) {
 	root := &html.Node{Type: html.ElementNode, DataAtom: atom.Div, Data: "div"}
 	nodes, err := html.ParseFragment(bytes.NewReader(source), root)
 	if err != nil {
@@ -67,7 +73,7 @@ func render(source []byte, loadImage func(string) ([]byte, error), markdown bool
 	for _, node := range nodes {
 		root.AppendChild(node)
 	}
-	doc := document{loadImage: loadImage, images: make(map[string]picture), links: make(map[string]int), headingByNode: make(map[*html.Node]*docxHeading), markdown: markdown}
+	doc := document{loadImage: loadImage, images: make(map[string]picture), vectors: vectors, vectorPics: make(map[int]picture), links: make(map[string]int), headingByNode: make(map[*html.Node]*docxHeading), markdown: markdown}
 	doc.indexHeadings(root)
 	doc.body.write(xml.Header + `<w:document xmlns:w="` + wordNS + `" xmlns:r="` + relsNS + `" xmlns:wp="` + drawingNS + `wordprocessingDrawing" xmlns:a="` + drawingNS + `main" xmlns:pic="` + drawingNS + `picture"><w:body>`)
 	doc.rels.write(xml.Header + `<Relationships xmlns="` + packageNS + `relationships">`)
@@ -157,9 +163,22 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 				doc.renderTOC()
 				continue
 			}
+			if node.Data == "markstack-vector" {
+				if pic, vec, ok := doc.vectorByNode(node); ok && !vec.Inline {
+					closeParagraph()
+					doc.renderVectorParagraph(ctx, pic, vec)
+					continue
+				}
+			}
 			switch node.DataAtom {
 			case atom.P, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Pre, atom.Hr:
 				closeParagraph()
+				if node.DataAtom == atom.P {
+					if pic, vec, ok := doc.singleParagraphVector(node); ok {
+						doc.renderVectorParagraph(ctx, pic, vec)
+						continue
+					}
+				}
 				style := ""
 				if len(node.Data) == 2 && node.Data[0] == 'h' && node.DataAtom != atom.Hr {
 					style = "Heading" + node.Data[1:]

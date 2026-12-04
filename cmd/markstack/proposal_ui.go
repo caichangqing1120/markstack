@@ -35,24 +35,47 @@ const (
 )
 
 var (
-	proposalButtons = controlTree.Sub(page, controlTree.Name("proposal-buttons"))
-	exportPathID    = controlTree.ID(page, "export-proposal-path")
+	proposalButtons     = controlTree.Sub(page, controlTree.Name("proposal-buttons"))
+	proposalHunkButtons = controlTree.Sub(page, controlTree.Name("proposal-hunk-buttons"))
+	exportPathID        = controlTree.ID(page, "export-proposal-path")
 )
 
 type proposalReview struct {
-	providerLabel string
-	startedAt     time.Time
-	stage         aiclient.StreamStage
-	reasoning     string
-	followDelta   bool
-	key           int
-	cancel        func()
-	diff          []editproposal.DiffLine
-	truncated     bool
-	conflict      bool
-	scroll        float32
-	returnTo      gfx.ID
-	hasDelta      bool
+	providerLabel     string
+	startedAt         time.Time
+	stage             aiclient.StreamStage
+	reasoning         string
+	followDelta       bool
+	key               int
+	cancel            func()
+	diff              []editproposal.DiffLine
+	truncated         bool
+	conflict          bool
+	scroll            float32
+	returnTo          gfx.ID
+	hasDelta          bool
+	customStageText   string
+	validationWarning string
+	hunks             []editproposal.Hunk
+	hunkSourceText    string
+}
+
+func (review *proposalReview) ensureHunks(proposal editproposal.Proposal) {
+	if proposal.OriginalText == "" || review.hunkSourceText == proposal.ProposedText {
+		return
+	}
+	review.hunkSourceText = proposal.ProposedText
+	review.hunks = editproposal.BuildHunks(proposal.OriginalText, proposal.ProposedText)
+}
+
+func (review *proposalReview) hunkCounts() (accepted, total int) {
+	total = len(review.hunks)
+	for _, h := range review.hunks {
+		if h.Decision == editproposal.HunkAccepted {
+			accepted++
+		}
+	}
+	return accepted, total
 }
 
 func (review *proposalReview) unchanged(proposal editproposal.Proposal) bool {
@@ -202,6 +225,24 @@ func (state *model) appendProposalDelta(id, delta string) bool {
 	return true
 }
 
+func (state *model) resetProposalDelta(id string) bool {
+	state.syncDocumentGenerations()
+	if !state.proposals.queue.ResetDelta(id) {
+		return false
+	}
+	review := state.proposals.reviews[id]
+	if review == nil {
+		return false
+	}
+	review.hasDelta = false
+	review.followDelta = false
+	review.validationWarning = ""
+	review.hunks = nil
+	review.hunkSourceText = ""
+	state.invalidator.Invalidate()
+	return true
+}
+
 func (state *model) finishProposalStream(id string) bool {
 	state.syncDocumentGenerations()
 	proposal, ok := state.proposals.queue.MarkPending(id)
@@ -213,6 +254,8 @@ func (state *model) finishProposalStream(id string) bool {
 		return false
 	}
 	review.diff, review.truncated = editproposal.BuildLineDiff(proposal.OriginalText, proposal.ProposedText, proposalPreviewLines)
+	review.hunkSourceText = ""
+	review.ensureHunks(proposal)
 	review.scroll = 0
 	if review.cancel != nil {
 		review.cancel()
@@ -264,6 +307,18 @@ func (state *model) applyEditProposal(mode editproposal.ApplyMode) bool {
 		}
 		state.invalidator.Invalidate()
 		return false
+	}
+	if mode == editproposal.ModeReplace && review != nil && proposal.OriginalText != "" {
+		review.ensureHunks(proposal)
+		if len(review.hunks) > 1 {
+			accepted, _ := review.hunkCounts()
+			if accepted == 0 {
+				return false
+			}
+			if accepted < len(review.hunks) {
+				proposal.ProposedText = editproposal.ApplyHunks(proposal.OriginalText, review.hunks, current.Newline())
+			}
+		}
 	}
 	start, end, normalizedReplacement, err := editproposal.TargetRange(committed, proposal, mode, current.Newline())
 	if err != nil {
@@ -349,44 +404,52 @@ func (state *model) proposalCardVisible() bool {
 }
 
 type proposalButton struct {
-	action  proposalAction
-	label   string
-	variant buttonVariant
+	action   proposalAction
+	label    string
+	variant  buttonVariant
+	disabled bool
 }
 
 func (state *model) editProposalButtons(proposal editproposal.Proposal, review *proposalReview) []proposalButton {
 	switch {
 	case review.conflict:
-		return []proposalButton{{proposalDiscard, state.local("丢弃提案", "Discard proposal"), btnDangerSubtle}}
+		return []proposalButton{{proposalDiscard, state.local("丢弃提案", "Discard proposal"), btnDangerSubtle, false}}
 	case proposal.Status == editproposal.StatusStreaming:
-		return []proposalButton{{proposalStop, state.local("停止生成", "Stop generating"), btnSecondary}}
+		return []proposalButton{{proposalStop, state.local("停止生成", "Stop generating"), btnSecondary, false}}
 	default:
 		unchanged := review.unchanged(proposal)
 		reject := state.local("拒绝", "Reject")
 		if unchanged {
 			reject = state.local("关闭", "Close")
 		}
-		buttons := []proposalButton{{proposalReject, reject, btnGhost}}
+		buttons := []proposalButton{{proposalReject, reject, btnGhost, false}}
 		if _, canReplay := state.aiReplay[proposal.ID]; proposal.Source == editproposal.SourceAI && state.aiEnabled() && canReplay {
-			buttons = append(buttons, proposalButton{proposalRegenerate, state.local("重新生成", "Regenerate"), btnSecondary})
+			buttons = append(buttons, proposalButton{proposalRegenerate, state.local("重新生成", "Regenerate"), btnSecondary, false})
 		}
 		if unchanged {
 			return buttons
 		}
 		if proposal.Mode == editproposal.ModeInsertAfter && (proposal.Source == editproposal.SourceAI || proposal.Source == editproposal.SourceMCPResource) {
-			return append(buttons, proposalButton{proposalInsert, state.local("确认插入", "Confirm insertion"), btnPrimary})
+			return append(buttons, proposalButton{proposalInsert, state.local("确认插入", "Confirm insertion"), btnPrimary, false})
 		}
 		if proposal.OriginalText != "" {
-			buttons = append(buttons, proposalButton{proposalInsert, state.local("插入下方", "Insert below"), btnSecondary})
+			buttons = append(buttons, proposalButton{proposalInsert, state.local("插入下方", "Insert below"), btnSecondary, false})
 		}
-		return append(buttons, proposalButton{proposalReplace, state.local("接受替换", "Accept replacement"), btnPrimary})
+		replaceLabel := state.local("接受替换", "Accept replacement")
+		replaceDisabled := false
+		review.ensureHunks(proposal)
+		if accepted, total := review.hunkCounts(); total > 1 {
+			replaceLabel = state.local(fmt.Sprintf("应用已选 (%d/%d)", accepted, total), fmt.Sprintf("Apply Selected (%d/%d)", accepted, total))
+			replaceDisabled = accepted == 0
+		}
+		return append(buttons, proposalButton{proposalReplace, replaceLabel, btnPrimary, replaceDisabled})
 	}
 }
 
 func (state *model) exportProposalButtons() []proposalButton {
 	return []proposalButton{
-		{proposalCancelExport, state.local("取消", "Cancel"), btnGhost},
-		{proposalConfirmExport, state.local("确认导出", "Confirm export"), btnPrimary},
+		{action: proposalCancelExport, label: state.local("取消", "Cancel"), variant: btnGhost},
+		{action: proposalConfirmExport, label: state.local("确认导出", "Confirm export"), variant: btnPrimary},
 	}
 }
 
@@ -545,6 +608,9 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 				elapsed = time.Since(review.startedAt)
 			}
 			summary = state.aiStreamStatus(review.stage, review.providerLabel, proposal.ProposedText, elapsed)
+			if review.customStageText != "" {
+				summary = review.customStageText
+			}
 			lines, truncated = streamingPreview(proposal.ProposedText)
 			if len(lines) == 0 {
 				streamText = strings.TrimSpace(review.reasoning)
@@ -583,8 +649,11 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 	canvas.LabelCenter(title, badge, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightSemibold, Color: palette.accent})
 	label := ui.Rect{X: badge.X + badge.Width + 8, Y: inner.Y, Width: max(0, inner.Width-badge.Width-8), Height: row}
 	ink := palette.ink
-	if review.conflict {
+	if review.conflict || review.validationWarning != "" {
 		ink = palette.warning
+	}
+	if review.validationWarning != "" && proposal.Status == editproposal.StatusPending && !review.conflict {
+		summary = review.validationWarning
 	}
 	if proposal.ID != "" {
 		if truncated {
@@ -625,7 +694,10 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 		buttonWidth := min(available/float32(len(buttons)), max(palette.scaled(58), canvas.TextWidthWeight(button.label, palette.textSize(12), gfx.WeightSemibold)+palette.scaled(20)))
 		x -= buttonWidth
 		bounds := ui.Rect{X: x, Y: buttonY, Width: buttonWidth, Height: buttonHeight}
-		paintStyledButton(canvas, review.buttonID(button.action), button.label, button.label, gfx.Icon{}, bounds, button.variant, false, false, palette, func() {
+		paintStyledButton(canvas, review.buttonID(button.action), button.label, button.label, gfx.Icon{}, bounds, button.variant, false, button.disabled, palette, func() {
+			if button.disabled {
+				return
+			}
 			if state.runProposalAction(button.action, proposal, export) {
 				state.focusRequest = state.proposalReturnFocus(review)
 				state.invalidator.Invalidate()
@@ -672,6 +744,68 @@ func streamingPreview(value string) ([]editproposal.DiffLine, bool) {
 	return lines, truncated
 }
 
+type proposalDiffDisplayRow struct {
+	line      editproposal.DiffLine
+	spans     []editproposal.DiffSpan
+	hunkIndex int
+	isHeader  bool
+	dimmed    bool
+}
+
+func buildProposalDiffDisplayRows(review *proposalReview, status editproposal.Status, lines []editproposal.DiffLine) []proposalDiffDisplayRow {
+	if status == editproposal.StatusPending && review != nil && len(review.hunks) > 1 {
+		rows := make([]proposalDiffDisplayRow, 0, len(review.hunks)*4)
+		for hi := range review.hunks {
+			h := &review.hunks[hi]
+			dimmed := h.Decision == editproposal.HunkRejected
+			rows = append(rows, proposalDiffDisplayRow{hunkIndex: hi, isHeader: true, dimmed: dimmed})
+			inlineMap := pairHunkInlineSpans(h.Lines)
+			for li, line := range h.Lines {
+				rows = append(rows, proposalDiffDisplayRow{
+					line:      line,
+					spans:     inlineMap[li],
+					hunkIndex: hi,
+					dimmed:    dimmed,
+				})
+			}
+		}
+		return rows
+	}
+	inlineMap := pairHunkInlineSpans(lines)
+	rows := make([]proposalDiffDisplayRow, len(lines))
+	for i, line := range lines {
+		rows[i] = proposalDiffDisplayRow{line: line, spans: inlineMap[i], hunkIndex: -1}
+	}
+	return rows
+}
+
+func pairHunkInlineSpans(lines []editproposal.DiffLine) [][]editproposal.DiffSpan {
+	out := make([][]editproposal.DiffSpan, len(lines))
+	for i := 0; i < len(lines); {
+		if lines[i].Kind != editproposal.DiffRemoved {
+			i++
+			continue
+		}
+		remStart := i
+		for i < len(lines) && lines[i].Kind == editproposal.DiffRemoved {
+			i++
+		}
+		remEnd := i
+		addStart := i
+		for i < len(lines) && lines[i].Kind == editproposal.DiffAdded {
+			i++
+		}
+		addEnd := i
+		pairs := min(remEnd-remStart, addEnd-addStart)
+		for k := 0; k < pairs; k++ {
+			bSpans, aSpans := editproposal.ComputeInlineDiffSpans(lines[remStart+k].Text, lines[addStart+k].Text)
+			out[remStart+k] = bSpans
+			out[addStart+k] = aSpans
+		}
+	}
+	return out
+}
+
 func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, preview ui.Rect, review *proposalReview, status editproposal.Status, lines []editproposal.DiffLine) {
 	if preview.Height <= 0 {
 		return
@@ -680,35 +814,100 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 	canvas.Clip(preview)
 	defer canvas.Unclip()
 	lineHeight := palette.scaled(18)
-	state.proposals.maxScroll = max(0, float32(len(lines))*lineHeight-preview.Height)
+	rows := buildProposalDiffDisplayRows(review, status, lines)
+	state.proposals.maxScroll = max(0, float32(len(rows))*lineHeight-preview.Height)
 	if status == editproposal.StatusStreaming && review.followDelta {
 		review.scroll = state.proposals.maxScroll
 		review.followDelta = false
 	}
 	review.scroll = min(review.scroll, state.proposals.maxScroll)
-	if len(lines) == 0 {
+	if len(rows) == 0 {
 		message := state.local("没有文本差异", "No text changes")
 		if status == editproposal.StatusStreaming {
 			message = state.local("正在生成…", "Generating…")
 		}
 		proposalLabel(canvas, palette, ui.Rect{X: preview.X + 8, Y: preview.Y, Width: preview.Width - 16, Height: lineHeight}, message, palette.muted, 11)
 	}
-	for index := int(review.scroll / lineHeight); index < len(lines); index++ {
+	fontSize := palette.textSize(11)
+	for index := int(review.scroll / lineHeight); index < len(rows); index++ {
 		y := preview.Y + float32(index)*lineHeight - review.scroll
 		if y >= preview.Y+preview.Height {
 			break
 		}
-		line := lines[index]
+		entry := rows[index]
+		if entry.isHeader {
+			h := &review.hunks[entry.hunkIndex]
+			headerRect := ui.Rect{X: preview.X, Y: y, Width: preview.Width, Height: lineHeight}
+			canvas.Fill(headerRect, palette.hover)
+			title := state.local(fmt.Sprintf("变更 #%d", h.ID), fmt.Sprintf("Change #%d", h.ID))
+			titleInk := palette.inkSecondary
+			if entry.dimmed {
+				titleInk = palette.muted
+			}
+			proposalLabel(canvas, palette, ui.Rect{X: preview.X + 8, Y: y, Width: preview.Width - 92, Height: lineHeight}, title, titleInk, 10.5)
+			toggleLabel := state.local("✓ 已选", "✓ Keep")
+			toggleFill, toggleInk := palette.selected, palette.accent
+			if h.Decision == editproposal.HunkRejected {
+				toggleLabel = state.local("已跳过", "Skipped")
+				toggleFill, toggleInk = palette.elevated, palette.muted
+			}
+			pillWidth := min(palette.scaled(74), max(palette.scaled(52), canvas.TextWidthWeight(toggleLabel, palette.textSize(10), gfx.WeightSemibold)+palette.scaled(14)))
+			pillBounds := ui.Rect{X: preview.X + preview.Width - pillWidth - 10, Y: y + 1, Width: pillWidth, Height: max(14, lineHeight-2)}
+			id := proposalHunkButtons.At(entry.hunkIndex)
+			canvas.Rounded(pillBounds, radiusPill, toggleFill)
+			canvas.LabelCenter(toggleLabel, pillBounds, gfx.TextStyle{Size: palette.textSize(10), Weight: gfx.WeightSemibold, Color: toggleInk})
+			canvas.HitWithOptions(id, pillBounds, title+" "+toggleLabel, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: h.Decision == editproposal.HunkAccepted, SkipFocus: true})
+			if canvas.Clicked(id) {
+				if h.Decision == editproposal.HunkAccepted {
+					h.Decision = editproposal.HunkRejected
+				} else {
+					h.Decision = editproposal.HunkAccepted
+				}
+				state.invalidator.Invalidate()
+			}
+			continue
+		}
+		line := entry.line
 		prefix, ink := "", palette.inkSecondary
+		var bg, spanHighlight gfx.Color
 		switch line.Kind {
 		case editproposal.DiffAdded:
 			prefix, ink = "+ ", palette.success
-			canvas.Fill(ui.Rect{X: preview.X, Y: y, Width: preview.Width, Height: lineHeight}, palette.successBg)
+			bg = palette.successBg
+			spanHighlight = palette.success.WithAlpha(0.24)
 		case editproposal.DiffRemoved:
 			prefix, ink = "- ", palette.danger
-			canvas.Fill(ui.Rect{X: preview.X, Y: y, Width: preview.Width, Height: lineHeight}, palette.dangerBg)
+			bg = palette.dangerBg
+			spanHighlight = palette.danger.WithAlpha(0.24)
 		}
-		proposalLabel(canvas, palette, ui.Rect{X: preview.X + 8, Y: y, Width: preview.Width - 18, Height: lineHeight}, prefix+boundedProposalLabel(line.Text), ink, 11)
+		if entry.dimmed {
+			bg.Alpha *= 0.35
+			spanHighlight.Alpha *= 0.35
+			ink.Alpha *= 0.45
+		}
+		if bg.Alpha > 0 {
+			canvas.Fill(ui.Rect{X: preview.X, Y: y, Width: preview.Width, Height: lineHeight}, bg)
+		}
+		displayText := boundedProposalLabel(line.Text)
+		if len(entry.spans) > 0 && spanHighlight.Alpha > 0 && len(displayText) == len(line.Text) {
+			prefixWidth := canvas.TextWidth(prefix, fontSize)
+			textLeft := preview.X + 8 + prefixWidth
+			maxRight := preview.X + preview.Width - 10
+			for _, sp := range entry.spans {
+				if !sp.Changed || sp.Start >= sp.End || sp.End > len(line.Text) {
+					continue
+				}
+				beforeWidth := canvas.TextWidth(line.Text[:sp.Start], fontSize)
+				spanWidth := canvas.TextWidth(line.Text[sp.Start:sp.End], fontSize)
+				rectX := textLeft + beforeWidth
+				if rectX >= maxRight || spanWidth <= 0 {
+					continue
+				}
+				rectW := min(spanWidth, maxRight-rectX)
+				canvas.Rounded(ui.Rect{X: rectX, Y: y + 1, Width: rectW, Height: max(12, lineHeight-2)}, 2, spanHighlight)
+			}
+		}
+		proposalLabel(canvas, palette, ui.Rect{X: preview.X + 8, Y: y, Width: preview.Width - 18, Height: lineHeight}, prefix+displayText, ink, 11)
 	}
 	if state.proposals.maxScroll > 0 {
 		height := min(preview.Height, max(12, preview.Height*preview.Height/(state.proposals.maxScroll+preview.Height)))

@@ -278,8 +278,20 @@ func (check *recoveryCheckState) update(s *session.Session, discarded bool) {
 	}
 }
 
+func (state *model) hasLargeDirtyRecoveryDocument() bool {
+	for _, document := range state.session.Tabs {
+		if document.Dirty() && len(document.Editor.CommittedString()) >= largeDocumentStatsThreshold {
+			return true
+		}
+	}
+	return false
+}
+
 func (state *model) scheduleRecovery() {
 	if state.recoveryWriter == nil {
+		return
+	}
+	if !state.recoveryThrottledUntil.IsZero() && time.Now().Before(state.recoveryThrottledUntil) && state.hasLargeDirtyRecoveryDocument() {
 		return
 	}
 	if state.recoveryCheck.matches(state.session, state.recoveryDiscarded) {
@@ -294,6 +306,11 @@ func (state *model) scheduleRecovery() {
 		return
 	}
 	state.recoveryLast = snapshot
+	if state.hasLargeDirtyRecoveryDocument() {
+		state.recoveryThrottledUntil = time.Now().Add(time.Second)
+	} else {
+		state.recoveryThrottledUntil = time.Time{}
+	}
 	state.recoveryWriter.Schedule(snapshot)
 }
 
@@ -301,6 +318,7 @@ func (state *model) flushRecovery() error {
 	if state.recoveryWriter == nil {
 		return nil
 	}
+	state.recoveryThrottledUntil = time.Time{}
 	state.scheduleRecovery()
 	return state.recoveryWriter.Flush()
 }
@@ -309,6 +327,7 @@ func (state *model) stopRecovery() error {
 	if state.recoveryWriter == nil {
 		return nil
 	}
+	state.recoveryThrottledUntil = time.Time{}
 	state.scheduleRecovery()
 	err := state.recoveryWriter.Close()
 	state.recoveryWriter = nil

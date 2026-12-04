@@ -14,13 +14,18 @@ import (
 	"markstack/internal/workspace"
 )
 
-const statsStride = 256
+const (
+	statsStride                 = 256
+	largeDocumentStatsThreshold = 256 << 10
+)
 
 type documentStats struct {
 	source                 string
 	characters, lines, cjk int
 	wordCount              int
 	wordsValid             bool
+	offsetsValid           bool
+	wordsStale             bool
 	offsets                []int
 	lineStarts             []int
 	words                  []text.Range
@@ -41,6 +46,93 @@ func (stats *documentStats) ensureWords() {
 	stats.scanWords()
 }
 
+func (stats *documentStats) ensureOffsets() {
+	if stats.offsetsValid && len(stats.offsets) > 0 {
+		return
+	}
+	stats.offsets = stats.offsets[:0]
+	count := 0
+	for offset := range stats.source {
+		if count%statsStride == 0 {
+			stats.offsets = append(stats.offsets, offset)
+		}
+		count++
+	}
+	stats.offsetsValid = true
+}
+
+func (stats *documentStats) applyLocalLineEdit(nextSource string, editStart, oldEnd, newEnd int) bool {
+	if stats.lines == 0 || len(stats.lineStarts) == 0 || stats.source == "" || len(nextSource) < largeDocumentStatsThreshold {
+		return false
+	}
+	if editStart < 0 || oldEnd < editStart || oldEnd > len(stats.source) || newEnd < editStart || newEnd > len(nextSource) {
+		return false
+	}
+	oldFrag := stats.source[editStart:oldEnd]
+	newFrag := nextSource[editStart:newEnd]
+	if strings.ContainsAny(oldFrag, "\r\n") || strings.ContainsAny(newFrag, "\r\n") {
+		return false
+	}
+	line := stats.lineAt(editStart)
+	if line < 0 || line >= len(stats.lineStarts) {
+		return false
+	}
+	lineStart := stats.lineStarts[line]
+	oldLineEnd := len(stats.source)
+	if line+1 < len(stats.lineStarts) {
+		oldLineEnd = stats.lineStarts[line+1]
+	}
+	delta := newEnd - oldEnd
+	newLineEnd := oldLineEnd + delta
+	if oldLineEnd > len(stats.source) || newLineEnd < lineStart || newLineEnd > len(nextSource) {
+		return false
+	}
+	oldWords, oldCJK := countLineWords(stats.source[lineStart:oldLineEnd])
+	newWords, newCJK := countLineWords(nextSource[lineStart:newLineEnd])
+	for i := line + 1; i < len(stats.lineStarts); i++ {
+		stats.lineStarts[i] += delta
+	}
+	stats.characters += utf8.RuneCountInString(newFrag) - utf8.RuneCountInString(oldFrag)
+	stats.wordCount += newWords - oldWords
+	stats.cjk += newCJK - oldCJK
+	stats.source = nextSource
+	stats.wordsValid = false
+	stats.offsetsValid = false
+	stats.wordsStale = true
+	return true
+}
+
+func countLineWords(segment string) (words, cjk int) {
+	start := -1
+	for offset, character := range segment {
+		if cjkLetter(character) {
+			if start >= 0 {
+				words++
+				start = -1
+			}
+			cjk++
+			words++
+		} else if wordLetter(character) || start >= 0 && unicode.IsMark(character) {
+			if start < 0 {
+				start = offset
+			}
+		} else if start >= 0 {
+			if character == '\'' || character == '’' {
+				next, _ := utf8.DecodeRuneInString(segment[offset+utf8.RuneLen(character):])
+				if wordLetter(next) && !cjkLetter(next) {
+					continue
+				}
+			}
+			words++
+			start = -1
+		}
+	}
+	if start >= 0 {
+		words++
+	}
+	return words, cjk
+}
+
 func (stats *documentStats) updateWithWords(source string, recordWords bool) {
 	if stats.lines != 0 && stats.source == source {
 		if recordWords && !stats.wordsValid {
@@ -51,6 +143,8 @@ func (stats *documentStats) updateWithWords(source string, recordWords bool) {
 	stats.source = source
 	stats.characters, stats.lines, stats.cjk, stats.wordCount = 0, 1, 0, 0
 	stats.wordsValid = recordWords
+	stats.offsetsValid = true
+	stats.wordsStale = false
 	stats.offsets, stats.words = stats.offsets[:0], stats.words[:0]
 	stats.lineStarts = append(stats.lineStarts[:0], 0)
 	start := -1
@@ -165,7 +259,7 @@ func (state *model) statusCaret(target gfx.ID) (line, column int) {
 	}
 	source := current.Editor.CommittedString()
 	state.stats.updateSummary(source)
-	offset := state.stats.byteAt(committedCaret(current.Editor))
+	offset := 0
 	if editor != nil && editor != current.Editor {
 		visibleOffset := byteOffsetOfRune(editor.CommittedString(), committedCaret(editor))
 		switch target {
@@ -187,6 +281,8 @@ func (state *model) statusCaret(target gfx.ID) (line, column int) {
 				offset = markdownedit.CellSourceOffset(source, state.table.cell, visibleOffset)
 			}
 		}
+	} else {
+		offset = state.stats.byteAt(committedCaret(current.Editor))
 	}
 	return state.stats.caretLocation(offset)
 }
@@ -237,6 +333,7 @@ func (stats *documentStats) byteAt(index int) int {
 	if index >= stats.characters {
 		return len(stats.source)
 	}
+	stats.ensureOffsets()
 	base := stats.offsets[index/statsStride]
 	return base + byteOffsetOfRune(stats.source[base:], index%statsStride)
 }
@@ -258,6 +355,10 @@ func (state *model) statisticsLabel() string {
 	}
 	stats := &state.stats
 	stats.updateSummary(current.Editor.CommittedString())
+	if stats.wordsStale && state.statsOpen {
+		stats.source = ""
+		stats.updateSummary(current.Editor.CommittedString())
+	}
 	words := fmt.Sprintf("%d 字", stats.wordCount)
 	if selected := state.selectedWordCount(stats); selected >= 0 {
 		words = fmt.Sprintf("选中 %d / %s", selected, words)

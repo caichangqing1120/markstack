@@ -380,6 +380,7 @@ type model struct {
 	autoSave               autoSaveState
 	recoveryLast           session.RecoverySnapshot
 	recoveryCheck          recoveryCheckState
+	recoveryThrottledUntil time.Time
 	sessionLast            session.SessionManifest
 	recoveryDiscarded      bool
 	quitDiscarded          bool

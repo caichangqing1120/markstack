@@ -2,8 +2,8 @@ package markdownedit
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"errors"
+	"sort"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
@@ -21,14 +21,16 @@ type Skeleton struct {
 }
 
 type Snapshot struct {
-	Source   []byte
-	Blocks   []Block
-	Skeleton []Skeleton
-	Local    bool
+	Source          []byte
+	Blocks          []Block
+	Skeleton        []Skeleton
+	Local           bool
+	LocalDelta      int
+	LocalBlockIndex int
 }
 
 func ParseSnapshot(src []byte) *Snapshot {
-	s := &Snapshot{Source: bytes.Clone(src)}
+	s := &Snapshot{Source: bytes.Clone(src), LocalBlockIndex: -1}
 	s.Blocks = parseBlocks(s.Source, func(root ast.Node) {
 		for n := root.FirstChild(); n != nil; n = n.NextSibling() {
 			s.Skeleton = append(s.Skeleton, skeletonNode(s.Source, n, 0))
@@ -103,55 +105,8 @@ func (s *Snapshot) ReparseAffected(start, end int, replacement string, ordinary 
 	next = append(next, s.Source[end:]...)
 	delta := len(replacement) - (end - start)
 	if ordinary && !strings.ContainsAny(replacement+string(s.Source[start:end]), "\r\n`~|#>*_-+=![]\\&<$") {
-		for i, top := range s.Skeleton {
-			if top.Kind != "Paragraph" || start < top.Span.Start || end > top.Span.End || len(top.Children) != 0 {
-				continue
-			}
-			// Restrict the local path to literal paragraphs; reference-dependent and
-			// container blocks use the full parser with all document context.
-			raw := s.Source[top.Span.Start:top.Span.End]
-			if bytes.ContainsAny(raw, "\r`~|#>*_-+=![]\\&<$") {
-				continue
-			}
-			fragment := ParseSnapshot(next[top.Span.Start : top.Span.End+delta])
-			if len(fragment.Skeleton) != 1 || fragment.Skeleton[0].Kind != top.Kind || len(fragment.Blocks) != 1 {
-				break
-			}
-			out := &Snapshot{Source: next, Local: true, Skeleton: append([]Skeleton(nil), s.Skeleton...), Blocks: make([]Block, 0, len(s.Blocks))}
-			out.Skeleton[i] = fragment.Skeleton[0]
-			shiftSkeleton(&out.Skeleton[i], top.Span.Start)
-			for j := i + 1; j < len(out.Skeleton); j++ {
-				out.Skeleton[j] = cloneSkeleton(out.Skeleton[j])
-				shiftSkeleton(&out.Skeleton[j], delta)
-			}
-			fingerprint := sha256.Sum256(next)
-			for _, b := range s.Blocks {
-				if b.Start >= top.Span.Start {
-					continue
-				}
-				b = cloneBlock(b)
-				if b.Start >= top.Span.End {
-					shiftBlock(&b, delta)
-				}
-				b.source = fingerprint
-				if b.Start < top.Span.Start {
-					out.Blocks = append(out.Blocks, b)
-				}
-			}
-			for _, b := range fragment.Blocks {
-				shiftBlock(&b, top.Span.Start)
-				b.source = fingerprint
-				out.Blocks = append(out.Blocks, b)
-			}
-			for _, b := range s.Blocks {
-				if b.Start >= top.Span.End {
-					b = cloneBlock(b)
-					shiftBlock(&b, delta)
-					b.source = fingerprint
-					out.Blocks = append(out.Blocks, b)
-				}
-			}
-			return out, nil
+		if fast, ok := s.tryLocalReparse(next, start, end, delta); ok {
+			return fast, nil
 		}
 	}
 	out := ParseSnapshot(next)
@@ -194,6 +149,10 @@ func sameSkeleton(a, b []Skeleton) bool {
 	return true
 }
 func cloneSkeleton(s Skeleton) Skeleton {
+	if len(s.Children) == 0 {
+		s.Children = nil
+		return s
+	}
 	s.Children = append([]Skeleton(nil), s.Children...)
 	for i := range s.Children {
 		s.Children[i] = cloneSkeleton(s.Children[i])
@@ -208,15 +167,31 @@ func shiftSkeleton(s *Skeleton, d int) {
 	}
 }
 func cloneBlock(b Block) Block {
-	b.parts = append([]inlinePart(nil), b.parts...)
-	b.Inlines = append([]InlineSpan(nil), b.Inlines...)
-	b.Cells = append([]Cell(nil), b.Cells...)
-	for i := range b.Cells {
-		if p := b.Cells[i].inline; p != nil {
-			q := *p
-			q.units = append([]cellInlineUnit(nil), p.units...)
-			b.Cells[i].inline = &q
+	if len(b.parts) > 0 {
+		b.parts = append([]inlinePart(nil), b.parts...)
+	} else {
+		b.parts = nil
+	}
+	if len(b.Inlines) > 0 {
+		b.Inlines = append([]InlineSpan(nil), b.Inlines...)
+	} else {
+		b.Inlines = nil
+	}
+	if len(b.Cells) > 0 {
+		b.Cells = append([]Cell(nil), b.Cells...)
+		for i := range b.Cells {
+			if p := b.Cells[i].inline; p != nil {
+				q := *p
+				if len(p.units) > 0 {
+					q.units = append([]cellInlineUnit(nil), p.units...)
+				} else {
+					q.units = nil
+				}
+				b.Cells[i].inline = &q
+			}
 		}
+	} else {
+		b.Cells = nil
 	}
 	if b.List != nil {
 		m := *b.List
@@ -276,4 +251,173 @@ func shiftBlock(b *Block, d int) {
 			r.End += d
 		}
 	}
+}
+
+func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapshot, bool) {
+	const specialChars = "\r`~|#>*_-+=![]\\&<$"
+	i := sort.Search(len(s.Skeleton), func(idx int) bool {
+		return s.Skeleton[idx].Span.End >= end
+	})
+	if i >= len(s.Skeleton) {
+		return nil, false
+	}
+	top := s.Skeleton[i]
+	if start < top.Span.Start || end > top.Span.End {
+		return nil, false
+	}
+	raw := s.Source[top.Span.Start:top.Span.End]
+	expectedKind := Kind("")
+	editedOffset := -1
+	oldSpanBlocks := 0
+	switch top.Kind {
+	case "Paragraph":
+		if len(top.Children) != 0 || bytes.ContainsAny(raw, specialChars) {
+			return nil, false
+		}
+		expectedKind = Paragraph
+	case "Heading":
+		if len(top.Children) != 0 {
+			return nil, false
+		}
+		trimmed := bytes.TrimLeft(raw, " ")
+		hashes := 0
+		for hashes < len(trimmed) && trimmed[hashes] == '#' {
+			hashes++
+		}
+		if hashes == 0 || hashes > 6 || hashes >= len(trimmed) || (trimmed[hashes] != ' ' && trimmed[hashes] != '\t') {
+			return nil, false
+		}
+		prefixLen := len(raw) - len(trimmed) + hashes + 1
+		if start < top.Span.Start+prefixLen || bytes.ContainsAny(trimmed[hashes+1:], specialChars) {
+			return nil, false
+		}
+		expectedKind = Heading
+	case "Blockquote":
+		if len(top.Children) != 1 || top.Children[0].Kind != "Paragraph" || len(top.Children[0].Children) != 0 {
+			return nil, false
+		}
+		nl := bytes.IndexByte(raw, '\n')
+		if nl >= 0 && nl < len(raw)-1 {
+			return nil, false
+		}
+		trimmed := bytes.TrimLeft(raw, " ")
+		if len(trimmed) < 2 || trimmed[0] != '>' {
+			return nil, false
+		}
+		prefixLen := len(raw) - len(trimmed) + 1
+		if raw[prefixLen] == ' ' || raw[prefixLen] == '\t' {
+			prefixLen++
+		}
+		if start < top.Span.Start+prefixLen || bytes.ContainsAny(raw[prefixLen:], specialChars) {
+			return nil, false
+		}
+		expectedKind = Quote
+	case "List":
+		if top.Span.End-top.Span.Start > 4096 {
+			return nil, false
+		}
+		for _, b := range s.Blocks {
+			if b.Start < top.Span.Start {
+				continue
+			}
+			if b.Start >= top.Span.End {
+				break
+			}
+			if start >= b.Start && end <= b.End {
+				if b.Kind != ListItem || !b.Editable || b.styled || string(s.Source[b.Start:b.End]) != b.Visible ||
+					bytes.ContainsAny(s.Source[b.Start:b.End], specialChars+"\n") {
+					return nil, false
+				}
+				editedOffset = oldSpanBlocks
+			}
+			oldSpanBlocks++
+		}
+		if editedOffset < 0 {
+			return nil, false
+		}
+	default:
+		return nil, false
+	}
+
+	fragment := ParseSnapshot(next[top.Span.Start : top.Span.End+delta])
+	if len(fragment.Skeleton) != 1 || fragment.Skeleton[0].Kind != top.Kind || fragment.Skeleton[0].Level != top.Level {
+		return nil, false
+	}
+	if top.Kind == "List" {
+		if len(fragment.Blocks) != oldSpanBlocks || editedOffset >= len(fragment.Blocks) {
+			return nil, false
+		}
+		edited := fragment.Blocks[editedOffset]
+		if edited.Kind != ListItem || !edited.Editable || edited.styled {
+			return nil, false
+		}
+	} else {
+		if len(fragment.Blocks) != 1 || fragment.Blocks[0].Kind != expectedKind || !fragment.Blocks[0].Editable || fragment.Blocks[0].styled {
+			return nil, false
+		}
+		editedOffset = 0
+	}
+
+	out := &Snapshot{
+		Source:          next,
+		Local:           true,
+		LocalDelta:      delta,
+		LocalBlockIndex: -1,
+		Skeleton:        append([]Skeleton(nil), s.Skeleton...),
+		Blocks:          make([]Block, 0, len(s.Blocks)),
+	}
+	out.Skeleton[i] = fragment.Skeleton[0]
+	shiftSkeleton(&out.Skeleton[i], top.Span.Start)
+	for j := i + 1; j < len(out.Skeleton); j++ {
+		out.Skeleton[j] = cloneSkeleton(out.Skeleton[j])
+		shiftSkeleton(&out.Skeleton[j], delta)
+	}
+	fingerprint := sourceFingerprint(next)
+	beforeEnd := sort.Search(len(s.Blocks), func(idx int) bool {
+		return s.Blocks[idx].Start >= top.Span.Start
+	})
+	afterStart := beforeEnd
+	for afterStart < len(s.Blocks) && s.Blocks[afterStart].Start < top.Span.End {
+		afterStart++
+	}
+	for k := 0; k < beforeEnd; k++ {
+		b := s.Blocks[k]
+		b.source = fingerprint
+		out.Blocks = append(out.Blocks, b)
+	}
+	out.LocalBlockIndex = beforeEnd + editedOffset
+	for _, b := range fragment.Blocks {
+		shiftBlock(&b, top.Span.Start)
+		b.source = fingerprint
+		out.Blocks = append(out.Blocks, b)
+	}
+	for k := afterStart; k < len(s.Blocks); k++ {
+		b := cloneBlock(s.Blocks[k])
+		shiftBlock(&b, delta)
+		b.source = fingerprint
+		out.Blocks = append(out.Blocks, b)
+	}
+	return out, true
+}
+
+// LocalBlockFastPath reports whether [start, end] lies strictly inside an editable
+// literal block whose source bytes equal Block.Visible.
+func (s *Snapshot) LocalBlockFastPath(start, end int) bool {
+	if s == nil || start < 0 || end < start || end > len(s.Source) {
+		return false
+	}
+	i := sort.Search(len(s.Blocks), func(idx int) bool {
+		return s.Blocks[idx].End >= end
+	})
+	if i >= len(s.Blocks) {
+		return false
+	}
+	b := s.Blocks[i]
+	if b.Start > start || !b.Editable || b.styled {
+		return false
+	}
+	if b.Kind != Paragraph && b.Kind != Heading && b.Kind != Quote && b.Kind != ListItem {
+		return false
+	}
+	return b.End-b.Start == len(b.Visible) && string(s.Source[b.Start:b.End]) == b.Visible
 }

@@ -2,7 +2,6 @@ package markdownedit
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"errors"
 	"net/url"
 	"strings"
@@ -99,7 +98,7 @@ func parseBlocks(source []byte, projection func(ast.Node)) []Block {
 	if len(source) == 0 {
 		return nil
 	}
-	fingerprint := sha256.Sum256(source)
+	fingerprint := sourceFingerprint(source)
 	if !utf8.Valid(source) {
 		return []Block{{Kind: Raw, Start: 0, End: len(source), source: fingerprint}}
 	}
@@ -469,6 +468,8 @@ func withTrailingInlineSpaces(source []byte, block Block) Block {
 	return block
 }
 
+func (block Block) Styled() bool { return block.styled }
+
 func isTextBlock(node ast.Node) bool {
 	switch node.(type) {
 	case *ast.Paragraph, *ast.TextBlock:
@@ -491,8 +492,8 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block
 		}
 	}
 	if node.Lines().Len() != 1 {
-		if kind == Quote {
-			return plainMultilineQuote(source, node, block)
+		if kind == Quote || kind == Paragraph {
+			return multilineBlock(source, node, kind, block)
 		}
 		return block
 	}
@@ -738,13 +739,13 @@ func Replace(source []byte, block Block, visibleText string) ([]byte, error) {
 	if block.IsCard() {
 		return replaceCard(source, block, visibleText)
 	}
-	if block.Kind == Quote && block.Editable && strings.Contains(block.Visible, "\n") {
-		return replaceMultilineQuote(source, block, visibleText)
+	if (block.Kind == Quote || block.Kind == Paragraph) && block.Editable && strings.Contains(block.Visible, "\n") {
+		return replaceMultilineBlock(source, block, visibleText)
 	}
 	if !utf8.ValidString(visibleText) || bytes.ContainsAny([]byte(visibleText), "\r\n") {
 		return nil, ErrReadOnlyBlock
 	}
-	if block.styled && block.Kind == Paragraph && sha256.Sum256(source) == block.source {
+	if block.styled && block.Kind == Paragraph && sourceFingerprint(source) == block.source {
 		first, last, replacementEnd := visibleDiff(block.Visible, visibleText)
 		if first == replacementEnd && first < last {
 			if next, err := RemoveInlineToken(source, block, first, last); err == nil {
@@ -769,7 +770,7 @@ func Replace(source []byte, block Block, visibleText string) ([]byte, error) {
 		}
 	}
 	if replaceRaw {
-		if sha256.Sum256(source) != block.source || !block.Editable || block.End < block.Start || block.End > len(source) {
+		if sourceFingerprint(source) != block.source || !block.Editable || block.End < block.Start || block.End > len(source) {
 			return nil, ErrStaleBlock
 		}
 		next = make([]byte, 0, len(source)-end+start+len(rawText))
@@ -813,7 +814,7 @@ func ReplaceAfterStandaloneLink(source []byte, block Block, visibleText string) 
 }
 
 func ReplaceAfterLinkAt(source []byte, block Block, visibleText string, visibleOffset, sourceOffset int) ([]byte, error) {
-	if sha256.Sum256(source) != block.source {
+	if sourceFingerprint(source) != block.source {
 		return nil, ErrStaleBlock
 	}
 	if block.Kind != Paragraph || !block.Editable || block.Start < 0 || block.End > len(source) ||
@@ -862,7 +863,7 @@ func plainStyledSuffixStart(block Block, visiblePrefix int) (int, bool) {
 }
 
 func ReplaceCode(source []byte, block Block, visible string) ([]byte, error) {
-	if sha256.Sum256(source) != block.source {
+	if sourceFingerprint(source) != block.source {
 		return nil, ErrStaleBlock
 	}
 	code := block.Code
@@ -902,7 +903,7 @@ func ReplaceCode(source []byte, block Block, visible string) ([]byte, error) {
 }
 
 func ReplaceCell(source []byte, table Block, row, column int, visible string) ([]byte, error) {
-	if sha256.Sum256(source) != table.source {
+	if sourceFingerprint(source) != table.source {
 		return nil, ErrStaleBlock
 	}
 	if table.Kind != Table || row < 0 || column < 0 || !utf8.ValidString(visible) || strings.ContainsRune(visible, 0) {
@@ -975,7 +976,7 @@ func ReplaceCell(source []byte, table Block, row, column int, visible string) ([
 }
 
 func ToggleTask(source []byte, block Block) ([]byte, error) {
-	if sha256.Sum256(source) != block.source || block.TaskStart < 0 || block.TaskStart+3 > len(source) {
+	if sourceFingerprint(source) != block.source || block.TaskStart < 0 || block.TaskStart+3 > len(source) {
 		return nil, ErrStaleBlock
 	}
 	if !block.Task || source[block.TaskStart] != '[' || source[block.TaskStart+2] != ']' {
@@ -999,7 +1000,7 @@ func PatchRaw(source []byte, block Block, visibleText string) ([]byte, error) {
 	if block.IsCard() {
 		return replaceCard(source, block, visibleText)
 	}
-	if sha256.Sum256(source) != block.source || block.Start < 0 || block.End > len(source) || block.Start >= block.End {
+	if sourceFingerprint(source) != block.source || block.Start < 0 || block.End > len(source) || block.Start >= block.End {
 		return nil, ErrStaleBlock
 	}
 	if !block.Editable || !utf8.ValidString(visibleText) {
@@ -1059,7 +1060,7 @@ func EditableRange(block Block, start, end int) bool {
 }
 
 func ToggleInline(source []byte, block Block, start, end int, marker string) ([]byte, error) {
-	if sha256.Sum256(source) != block.source || block.Start < 0 || block.End > len(source) {
+	if sourceFingerprint(source) != block.source || block.Start < 0 || block.End > len(source) {
 		return nil, ErrStaleBlock
 	}
 	closing := marker
@@ -1118,7 +1119,7 @@ func LinkSelection(source []byte, block Block, start, end int, destination strin
 }
 
 func LinkSelectionWithPatch(source []byte, block Block, start, end int, destination string) ([]byte, SourcePatch, error) {
-	if sha256.Sum256(source) != block.source || block.Start < 0 || block.End > len(source) {
+	if sourceFingerprint(source) != block.source || block.Start < 0 || block.End > len(source) {
 		return nil, SourcePatch{}, ErrStaleBlock
 	}
 	if !block.Editable || block.Kind != Paragraph || !SafeLinkURL(destination) || start < 0 || start >= end || end > len(block.Visible) || !utf8.ValidString(block.Visible[:start]) || !utf8.ValidString(block.Visible[:end]) {

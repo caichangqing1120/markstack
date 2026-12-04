@@ -2,7 +2,6 @@ package markdownedit
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"strings"
 	"unicode/utf8"
 
@@ -77,7 +76,7 @@ func replaceCard(source []byte, block Block, visible string) ([]byte, error) {
 }
 
 func replaceCardRange(source []byte, block Block, from, to int, inserted string) ([]byte, error) {
-	if sha256.Sum256(source) != block.source {
+	if sourceFingerprint(source) != block.source {
 		return nil, ErrStaleBlock
 	}
 	if !EditableRange(block, from, to) || !utf8.ValidString(inserted) || strings.ContainsAny(inserted, "\r\x00") {

@@ -35,6 +35,12 @@ func TestRenderedContextKeyboardReachesSupportedLinkCut(t *testing.T) {
 	if err := driver.Key(gfx.KeyDown, 0); err != nil {
 		t.Fatal(err)
 	}
+	if got := driver.Snapshot().Focused; got != renderedContextItems.At(renderedContextCopyRichHTML) || state.rich.input.Selection() != (text.Range{Start: 6, End: 10}) || state.session.Current().Text() != source {
+		t.Fatalf("Down missed enabled Copy Rich HTML or changed selection: focus=%v selection=%+v source=%q", got, state.rich.input.Selection(), state.session.Current().Text())
+	}
+	if err := driver.Key(gfx.KeyDown, 0); err != nil {
+		t.Fatal(err)
+	}
 	if got := driver.Snapshot().Focused; got != renderedContextItems.At(renderedContextCut) || state.rich.input.Selection() != (text.Range{Start: 6, End: 10}) || state.session.Current().Text() != source {
 		t.Fatalf("Down skipped supported Cut or changed selection: focus=%v selection=%+v source=%q", got, state.rich.input.Selection(), state.session.Current().Text())
 	}

@@ -381,6 +381,17 @@ func (queue *Queue) AppendDelta(id, delta string) bool {
 	return true
 }
 
+// ResetDelta clears accumulated streaming text before an automatic retry while
+// keeping the proposal in StatusStreaming.
+func (queue *Queue) ResetDelta(id string) bool {
+	docID, index := queue.index(id)
+	if index < 0 || queue.live[docID][index].Status != StatusStreaming {
+		return false
+	}
+	queue.live[docID][index].ProposedText = ""
+	return true
+}
+
 func (queue *Queue) MarkPending(id string) (Proposal, bool) {
 	docID, index := queue.index(id)
 	if index < 0 || queue.live[docID][index].Status != StatusStreaming {

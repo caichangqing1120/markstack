@@ -2,7 +2,6 @@ package markdownedit
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"strings"
 )
 
@@ -20,7 +19,7 @@ func fenceOptionsOnly(token string) bool {
 }
 
 func PatchFenceLanguage(source []byte, block Block, language string) (SourcePatch, error) {
-	if sha256.Sum256(source) != block.source {
+	if sourceFingerprint(source) != block.source {
 		return SourcePatch{}, ErrStaleBlock
 	}
 	if block.Kind != FencedCode || !block.Code.Editable || block.Code.Math || len(language) > 64 {

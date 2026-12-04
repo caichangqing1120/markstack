@@ -2,7 +2,6 @@ package markdownedit
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
@@ -114,7 +113,7 @@ func listMarkerAt(source []byte, marker int) (ListMarker, bool) {
 }
 
 func PatchListIndent(source []byte, block Block, outdent bool) (SourcePatch, int, error) {
-	if sha256.Sum256(source) != block.source {
+	if sourceFingerprint(source) != block.source {
 		return SourcePatch{}, 0, ErrStaleBlock
 	}
 	if block.Kind != ListItem || block.List == nil || !block.Editable {
@@ -327,7 +326,7 @@ func textListBranchEnd(source []byte, line int) (int, bool) {
 }
 
 func ExitEmptyList(source []byte, block Block) (SourcePatch, error) {
-	if sha256.Sum256(source) != block.source {
+	if sourceFingerprint(source) != block.source {
 		return SourcePatch{}, ErrStaleBlock
 	}
 	if block.Kind != ListItem || block.List == nil || !block.Editable || block.Visible != "" {

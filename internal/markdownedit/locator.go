@@ -239,6 +239,22 @@ func NewLocator(source []byte) *Locator {
 	return l
 }
 
+// Shift translates every block, span, and source coordinate in l by delta.
+func (l *Locator) Shift(delta int) {
+	if l == nil || delta == 0 {
+		return
+	}
+	for i := range l.Blocks {
+		shiftBlock(&l.Blocks[i], delta)
+		l.Spans[i].Start += delta
+		l.Spans[i].End += delta
+		for j := range l.parts[i] {
+			l.parts[i][j].source.Start += delta
+			l.parts[i][j].source.End += delta
+		}
+	}
+}
+
 // BlockAt resolves structural prefixes and whitespace to the adjacent block.
 // At a shared boundary the downstream block wins; EOF belongs to the last block.
 func (l *Locator) BlockAt(offset int) int {

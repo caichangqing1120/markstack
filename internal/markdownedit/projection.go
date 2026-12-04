@@ -2,7 +2,6 @@ package markdownedit
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark/ast"
@@ -46,7 +45,7 @@ func ParseProjection(source []byte) Projection {
 		collector.metadata(metadata)
 	}
 	var result Projection
-	fingerprint := sha256.Sum256(source)
+	fingerprint := sourceFingerprint(source)
 	if !utf8.Valid(source) {
 		// Legacy technical preview accepts malformed input; editing stays read-only.
 		root := parser.Parser().Parse(reader)

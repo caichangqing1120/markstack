@@ -2,7 +2,6 @@ package markdownedit
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -42,7 +41,7 @@ func (block Block) CaretSourceOffset(offset int) int {
 }
 
 func VisibleRangeAtSource(source []byte, block Block, start, end int) (int, int, error) {
-	if sha256.Sum256(source) != block.source || block.Start < 0 || block.End < block.Start || block.End > len(source) {
+	if sourceFingerprint(source) != block.source || block.Start < 0 || block.End < block.Start || block.End > len(source) {
 		return 0, 0, ErrStaleBlock
 	}
 	if !block.Editable || start < block.Start || end > block.End || start > end || !utf8.Valid(source[block.Start:start]) || !utf8.Valid(source[start:end]) {
@@ -89,7 +88,7 @@ func CrossBlockBoundary(source []byte, block Block, visibleOffset int, selectedE
 }
 
 func CopyMarkdownRange(source []byte, block Block, start, end int) (string, error) {
-	if sha256.Sum256(source) != block.source || block.Start < 0 || block.End < block.Start || block.End > len(source) {
+	if sourceFingerprint(source) != block.source || block.Start < 0 || block.End < block.Start || block.End > len(source) {
 		return "", ErrStaleBlock
 	}
 	if !block.Editable || start < 0 || start >= end || end > len(block.Visible) ||
@@ -277,7 +276,7 @@ func partialMarkdownToken(source []byte, tokenStart, tokenEnd, leafStart, leafEn
 }
 
 func CrossBlockEdgeAt(source []byte, block Block, visibleOffset int, selectedEnd bool) (CrossBlockEdge, error) {
-	if sha256.Sum256(source) != block.source || block.Start < 0 || block.End < block.Start || block.End > len(source) {
+	if sourceFingerprint(source) != block.source || block.Start < 0 || block.End < block.Start || block.End > len(source) {
 		return CrossBlockEdge{}, ErrStaleBlock
 	}
 	if !block.Editable || block.IsCard() || visibleOffset < 0 || visibleOffset > len(block.Visible) || !utf8.ValidString(block.Visible[:visibleOffset]) {
@@ -351,7 +350,7 @@ func ReplaceSelection(source []byte, block Block, start, end int, replacement st
 			return next, nil
 		}
 	}
-	if sha256.Sum256(source) != block.source || block.Start < 0 || block.End > len(source) {
+	if sourceFingerprint(source) != block.source || block.Start < 0 || block.End > len(source) {
 		return nil, ErrStaleBlock
 	}
 	if !block.Editable || block.Kind != Paragraph || len(block.parts) < 2 || start < 0 || end <= start || end > len(block.Visible) || !utf8.ValidString(block.Visible[:start]) || !utf8.ValidString(block.Visible[:end]) || !utf8.ValidString(replacement) || bytes.ContainsAny([]byte(replacement), "\x00\r\n") {
@@ -403,7 +402,7 @@ func ReplaceSelection(source []byte, block Block, start, end int, replacement st
 }
 
 func RemoveInlineToken(source []byte, block Block, start, end int) ([]byte, error) {
-	if sha256.Sum256(source) != block.source || block.Start < 0 || block.End > len(source) {
+	if sourceFingerprint(source) != block.source || block.Start < 0 || block.End > len(source) {
 		return nil, ErrStaleBlock
 	}
 	if !block.Editable || block.Kind != Paragraph || start < 0 || start >= end || end > len(block.Visible) ||

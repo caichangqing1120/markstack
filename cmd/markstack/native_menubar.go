@@ -161,6 +161,7 @@ func (state *model) buildNativeMenus() []app.Menu {
 					{Title: local("导出 PDF…", "Export PDF…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActivePDF) })},
 					{Title: local("导出 DOCX…", "Export DOCX…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveDOCX) })},
 					{Title: local("导出 HTML…", "Export HTML…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveHTML) })},
+					{Title: local("复制为富文本 HTML", "Copy as Rich Text HTML"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.copyActiveAsRichHTML) })},
 					sep,
 					{Title: local("PDF 自动包含目录", "PDF Auto Table of Contents"), Checked: !key.hidePDFTOC, OnSelect: run(func() {
 						state.changeFormatPreference(func(next *session.Preferences) { next.HidePDFTOC = !next.HidePDFTOC })

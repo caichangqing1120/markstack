@@ -38,7 +38,7 @@ func TestRenderedContextSecondRightClickRetargetsInOnePress(t *testing.T) {
 
 func TestRenderedContextUneditableRowKeepsCopyAndSelectAll(t *testing.T) {
 	state, driver := testDriver(t)
-	const source = "First\n\nAlpha\ncontinued\n"
+	const source = "First\n\nAlpha  \ncontinued\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -77,7 +77,7 @@ func TestRenderedContextUneditableRowKeepsCopyAndSelectAll(t *testing.T) {
 
 func TestRenderedContextUneditableRowClearsOldRichSelection(t *testing.T) {
 	state, driver := testDriver(t)
-	const source = "First\n\nAlpha\ncontinued\n"
+	const source = "First\n\nAlpha  \ncontinued\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -91,7 +91,7 @@ func TestRenderedContextUneditableRowClearsOldRichSelection(t *testing.T) {
 	if !state.renderedContext.open || state.rich.input.Selection() != (text.Range{Start: 5, End: 5}) {
 		t.Fatalf("right click on other block kept stale rich selection: menu=%v selection=%+v", state.renderedContext.open, state.rich.input.Selection())
 	}
-	if result := state.performRenderedContextAction(state.renderedContext, renderedContextCut); result.ClipboardText != "Alpha\ncontinued" || state.session.Current().Text() != "First\n\n" {
+	if result := state.performRenderedContextAction(state.renderedContext, renderedContextCut); result.ClipboardText != "Alpha  \ncontinued" || state.session.Current().Text() != "First\n\n" {
 		t.Fatalf("whole-block Cut modified wrong selection: result=%+v source=%q", result, state.session.Current().Text())
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != source {
@@ -101,7 +101,7 @@ func TestRenderedContextUneditableRowClearsOldRichSelection(t *testing.T) {
 
 func TestRenderedContextUneditableCopyUsesVisibleTextAndRejectsStaleSource(t *testing.T) {
 	state, driver := testDriver(t)
-	const source = "First\n\nAlpha **bold**\ncontinued\n"
+	const source = "First\n\nAlpha **bold**\ncontinued &amp;\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -115,7 +115,7 @@ func TestRenderedContextUneditableCopyUsesVisibleTextAndRejectsStaleSource(t *te
 		t.Fatal("read-only block did not open context menu")
 	}
 	result := state.performRenderedContextAction(context, renderedContextCopy)
-	if result.ClipboardText != "Alpha bold\ncontinued" || state.session.Current().Text() != source {
+	if result.ClipboardText != "Alpha bold\ncontinued &" || state.session.Current().Text() != source {
 		t.Fatalf("visible Copy = %q, source=%q", result.ClipboardText, state.session.Current().Text())
 	}
 	state.session.Current().Replace("First\n\nChanged\n")

@@ -36,6 +36,11 @@ func (state *model) markdownPreviewImages(current *session.Document) map[int]mar
 	if state.markdownMediaID == current.ID && state.markdownMediaPath == current.Path && state.markdownMediaSource == source && state.markdownMediaBlocks != nil {
 		return state.markdownMediaBlocks
 	}
+	if state.markdownMediaID == current.ID && state.markdownMediaPath == current.Path && state.markdownMediaBlocks != nil &&
+		len(state.markdownMediaBlocks) == 0 && len(state.markdownInlineBlocks) == 0 && !strings.Contains(source, "![") {
+		state.markdownMediaSource = source
+		return state.markdownMediaBlocks
+	}
 	state.markdownMediaID = current.ID
 	state.markdownMediaPath = current.Path
 	state.markdownMediaSource = source

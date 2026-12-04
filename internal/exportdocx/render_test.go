@@ -236,3 +236,49 @@ func TestM14MarkdownCalloutsInlineAndMetadata(t *testing.T) {
 		t.Fatalf("unsafe or unexpected markup: %s", part)
 	}
 }
+
+func TestDOCXEmbedsMermaidAndMathSVGsAndPNGs(t *testing.T) {
+	source := []byte("# Diagrams and Math\n\n" +
+		"```mermaid\nflowchart TD\n    Start[Start] --> Done[Done]\n```\n\n" +
+		"$$\nE = mc^2\n$$\n\n" +
+		"Inline formula $a + b$ in paragraph.\n")
+	data, err := RenderMarkdown(source, nil)
+	if err != nil {
+		t.Fatalf("RenderMarkdown: %v", err)
+	}
+	parts := readParts(t, data)
+	requireXML(t, parts["[Content_Types].xml"], `<Default Extension="svg" ContentType="image/svg+xml"/>`)
+	doc := parts["word/document.xml"]
+	rels := parts["word/_rels/document.xml.rels"]
+	requireXML(t, doc, `<w:drawing>`, `<a:blip r:embed=`, `<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed=`)
+
+	var pngCount, svgCount int
+	pngHeader := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+	for name, body := range parts {
+		if !strings.HasPrefix(name, "word/media/") {
+			continue
+		}
+		relTarget := strings.TrimPrefix(name, "word/")
+		if !bytes.Contains(rels, []byte(relTarget)) {
+			t.Errorf("rels missing media target %q", relTarget)
+		}
+		switch {
+		case strings.HasSuffix(name, ".png"):
+			pngCount++
+			if !bytes.HasPrefix(body, pngHeader) {
+				t.Errorf("%s missing PNG header", name)
+			}
+		case strings.HasSuffix(name, ".svg"):
+			svgCount++
+			if !bytes.Contains(body, []byte("<svg")) {
+				t.Errorf("%s missing <svg element", name)
+			}
+		}
+	}
+	if pngCount < 3 || svgCount < 3 {
+		t.Fatalf("expected >= 3 PNGs and >= 3 SVGs (mermaid + block math + inline math), got png=%d svg=%d", pngCount, svgCount)
+	}
+	if got := bytes.Count(doc, []byte(`<asvg:svgBlip`)); got != svgCount {
+		t.Errorf("<asvg:svgBlip count = %d, want %d", got, svgCount)
+	}
+}

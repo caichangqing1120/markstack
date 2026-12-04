@@ -36,6 +36,18 @@ func (line *inlineWriter) node(node *html.Node, format runFormat) {
 		line.text(node.Data, format)
 		return
 	}
+	if node.Data == "markstack-vector" {
+		if pic, vec, ok := line.doc.vectorByNode(node); ok {
+			if pic.id == 0 {
+				line.text(vec.Label, format)
+			} else {
+				line.flushSpace(format)
+				line.doc.draw(pic, line.width, vec.Label)
+				line.started = true
+			}
+			return
+		}
+	}
 	switch node.DataAtom {
 	case atom.Strong, atom.B:
 		format.bold = true

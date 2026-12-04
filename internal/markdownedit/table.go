@@ -2,7 +2,6 @@ package markdownedit
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"slices"
 	"strings"
 )
@@ -106,7 +105,7 @@ func tableLines(source []byte, block Block) ([]tableLine, string, int, bool) {
 }
 
 func CanEditTable(source []byte, block Block) bool {
-	if sha256.Sum256(source) != block.source {
+	if sourceFingerprint(source) != block.source {
 		return false
 	}
 	_, _, _, ok := tableLines(source, block)
@@ -114,7 +113,7 @@ func CanEditTable(source []byte, block Block) bool {
 }
 
 func PatchTable(source []byte, block Block, row, column int, action TableAction) (TablePatch, error) {
-	if sha256.Sum256(source) != block.source {
+	if sourceFingerprint(source) != block.source {
 		return TablePatch{}, ErrStaleBlock
 	}
 	lines, newline, columns, ok := tableLines(source, block)

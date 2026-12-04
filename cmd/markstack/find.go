@@ -1,17 +1,22 @@
 package main
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editing"
+	"markstack/internal/markdownedit/command"
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -25,10 +30,29 @@ type renderedMatch struct {
 }
 
 func (state *model) openDocumentFind() {
-	if current := state.session.Current(); current != nil && (current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind) {
-		selection := current.Editor.Selection()
-		value := current.Text()
-		state.findScope = text.Span{Start: byteOffsetOfRune(value, selection.Start), End: byteOffsetOfRune(value, selection.End)}
+	if current := state.session.Current(); current != nil {
+		switch {
+		case current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind:
+			selection := current.Editor.Selection()
+			value := current.Text()
+			state.findScope = text.Span{Start: byteOffsetOfRune(value, selection.Start), End: byteOffsetOfRune(value, selection.End)}
+		case current.Kind == workspace.MarkdownKind && (state.mode == editMode || state.mode == splitMode):
+			selection := current.Editor.Selection()
+			value := current.Text()
+			state.findScope = text.Span{Start: byteOffsetOfRune(value, selection.Start), End: byteOffsetOfRune(value, selection.End)}
+		case current.Kind == workspace.MarkdownKind && state.mode == renderedMode && state.selection.active:
+			a, b := state.selection.sourceSelection.Range()
+			state.findScope = text.Span{Start: a, End: b}
+		case current.Kind == workspace.MarkdownKind && state.mode == renderedMode && state.rich.active:
+			if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok && sel.Anchor != sel.Head {
+				a, b := sel.Range()
+				state.findScope = text.Span{Start: a, End: b}
+			} else {
+				state.findScope = text.Span{}
+			}
+		default:
+			state.findScope = text.Span{}
+		}
 		state.findSelectedOnly = false
 	}
 	state.findOpen = true
@@ -37,9 +61,29 @@ func (state *model) openDocumentFind() {
 	state.focusRequest = findInputID
 }
 
-func (state *model) sourceReplaceAvailable() bool {
+func (state *model) sourceIndentAvailable() bool {
 	current := state.session.Current()
 	return current != nil && !current.ReadOnly() && state.mode == editMode && (current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind)
+}
+
+func (state *model) sourceRegexReplaceAvailable() bool {
+	current := state.session.Current()
+	if current == nil || current.ReadOnly() {
+		return false
+	}
+	if state.mode == editMode && (current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind) {
+		return true
+	}
+	return current.Kind == workspace.MarkdownKind && (state.mode == editMode || state.mode == splitMode)
+}
+
+func (state *model) renderedMarkdownReplaceAvailable() bool {
+	current := state.session.Current()
+	return current != nil && !current.ReadOnly() && state.mode == renderedMode && current.Kind == workspace.MarkdownKind
+}
+
+func (state *model) documentReplaceAvailable() bool {
+	return state.sourceRegexReplaceAvailable() || state.renderedMarkdownReplaceAvailable()
 }
 
 func (state *model) syncDocumentFind() {
@@ -81,7 +125,7 @@ func (state *model) syncDocumentFind() {
 		state.findMode = state.mode
 		return
 	}
-	if state.sourceReplaceAvailable() {
+	if state.sourceRegexReplaceAvailable() {
 		pattern := query
 		if !state.findRegex {
 			pattern = regexp.QuoteMeta(pattern)
@@ -93,14 +137,14 @@ func (state *model) syncDocumentFind() {
 		if err != nil {
 			state.findError = "正则表达式无效: " + err.Error()
 			state.message = state.findError
-			state.findMode = editMode
+			state.findMode = state.mode
 			return
 		}
 		indices := matcher.FindAllStringIndex(source, maxDocumentMatches+1)
 		if len(indices) > maxDocumentMatches {
 			state.findError = "匹配过多，请缩小搜索范围"
 			state.message = state.findError
-			state.findMode = editMode
+			state.findMode = state.mode
 			return
 		}
 		for _, pair := range indices {
@@ -110,7 +154,7 @@ func (state *model) syncDocumentFind() {
 			state.findMatches = append(state.findMatches, pair[0])
 			state.findEnds = append(state.findEnds, pair[1])
 		}
-		state.findMode = editMode
+		state.findMode = state.mode
 		state.selectDocumentMatch()
 		return
 	}
@@ -174,6 +218,7 @@ func (state *model) syncDocumentFind() {
 
 func (state *model) rejectExcessiveFindMatches() {
 	state.findMatches = state.findMatches[:0]
+	state.findEnds = state.findEnds[:0]
 	state.findVisual = state.findVisual[:0]
 	state.findError = "匹配过多，请缩小搜索范围"
 	state.message = state.findError
@@ -260,11 +305,14 @@ func (state *model) stepDocumentFind(direction int) {
 }
 
 func (state *model) replaceDocumentMatches(all bool) {
-	if !state.findOpen || !state.sourceReplaceAvailable() {
+	if !state.findOpen || !state.documentReplaceAvailable() {
 		return
 	}
 	current := state.session.Current()
-	if _, composing := current.Editor.Composition(); composing {
+	if !state.pendingCompositionFocus().IsZero() {
+		return
+	}
+	if !state.flushCardDraft() {
 		return
 	}
 	state.syncDocumentFind()
@@ -277,15 +325,21 @@ func (state *model) replaceDocumentMatches(all bool) {
 		state.message = "替换文本包含 NUL 字节，已取消"
 		return
 	}
-	if all {
-		replacement = strings.ReplaceAll(strings.ReplaceAll(replacement, "\r\n", "\n"), "\r", "\n")
-		if current.Newline() == "\r\n" {
-			replacement = strings.ReplaceAll(replacement, "\n", "\r\n")
+	prevIndex := state.findIndex
+	if state.renderedMarkdownReplaceAvailable() {
+		state.replaceRenderedMarkdownMatches(current, before, replacement, all)
+		if !all && len(state.findMatches) > 0 {
+			state.findIndex = min(prevIndex, len(state.findMatches)-1)
+			state.selectDocumentMatch()
 		}
+		return
+	}
+	if all {
+		normalized := normalizeDocumentNewlines(replacement, current.Newline())
 		var result strings.Builder
 		projected := int64(len(before))
 		for index, start := range state.findMatches {
-			projected += int64(len(replacement) - (state.findEnds[index] - start))
+			projected += int64(len(normalized) - (state.findEnds[index] - start))
 		}
 		if projected < 0 || projected > workspace.MaxDocumentSize || !current.FitsSavedSize(int(projected)) {
 			state.message = "替换结果超过 16 MiB，已取消"
@@ -295,7 +349,7 @@ func (state *model) replaceDocumentMatches(all bool) {
 		previous := 0
 		for index, start := range state.findMatches {
 			result.WriteString(before[previous:start])
-			result.WriteString(replacement)
+			result.WriteString(normalized)
 			previous = state.findEnds[index]
 		}
 		result.WriteString(before[previous:])
@@ -309,10 +363,7 @@ func (state *model) replaceDocumentMatches(all bool) {
 	} else {
 		index := state.findIndex
 		start, end := state.findMatches[index], state.findEnds[index]
-		normalized := strings.ReplaceAll(strings.ReplaceAll(replacement, "\r\n", "\n"), "\r", "\n")
-		if current.Newline() == "\r\n" {
-			normalized = strings.ReplaceAll(normalized, "\n", "\r\n")
-		}
+		normalized := normalizeDocumentNewlines(replacement, current.Newline())
 		if !current.FitsSavedSize(len(before) - (end - start) + len(normalized)) {
 			state.message = "替换结果超过 16 MiB，已取消"
 			return
@@ -325,6 +376,163 @@ func (state *model) replaceDocumentMatches(all bool) {
 			state.findScope.End += len(current.Text()) - len(before)
 		}
 	}
+	if current.Kind == workspace.MarkdownKind {
+		state.rich = renderedEditor{}
+		state.table = tableEditor{}
+		state.codeBlock = codeBlockEditor{}
+		state.selection = renderedSelection{}
+		state.parseEditableMarkdown(current.Text())
+	}
+	state.syncDocumentFind()
+	if !all && len(state.findMatches) > 0 {
+		state.findIndex = min(prevIndex, len(state.findMatches)-1)
+		state.selectDocumentMatch()
+	}
+}
+
+func normalizeDocumentNewlines(value, newline string) string {
+	normalized := strings.ReplaceAll(strings.ReplaceAll(value, "\r\n", "\n"), "\r", "\n")
+	if newline == "\r\n" {
+		normalized = strings.ReplaceAll(normalized, "\n", "\r\n")
+	}
+	return normalized
+}
+
+func (state *model) replaceRenderedMarkdownMatch(buf []byte, start, end int, visual renderedMatch, replacement, newline string) ([]byte, bool, string) {
+	if start < 0 || end < start || end > len(buf) {
+		return nil, false, "替换区间无效"
+	}
+	if visual.block >= 0 && visual.block < len(state.parsed.Blocks) {
+		block := state.parsed.Blocks[visual.block]
+		switch block.Kind {
+		case markdown.Table:
+			if strings.ContainsAny(replacement, "\r\n|") {
+				return nil, false, "表格单元格替换不能包含换行或未转义的 |"
+			}
+		case markdown.Code:
+		default:
+			if strings.ContainsAny(replacement, "\r\n") {
+				return nil, false, "排版态替换暂不支持插入换行"
+			}
+			r := command.InsertText(buf, editing.TextSelection(start, end), replacement, newline)
+			if r.Err == nil {
+				if len(r.Patches) == 0 {
+					return buf, true, ""
+				}
+				return command.Apply(buf, r.Patches), true, ""
+			}
+			return nil, false, r.Err.Error()
+		}
+	}
+	out := make([]byte, 0, len(buf)-(end-start)+len(replacement))
+	out = append(out, buf[:start]...)
+	out = append(out, replacement...)
+	out = append(out, buf[end:]...)
+	return out, true, ""
+}
+
+func (state *model) replaceRenderedMarkdownMatches(current *session.Document, before, replacement string, all bool) {
+	newline := current.Newline()
+	normalized := normalizeDocumentNewlines(replacement, newline)
+	if !all {
+		index := state.findIndex
+		if index < 0 || index >= len(state.findMatches) || index >= len(state.findEnds) {
+			return
+		}
+		start, end := state.findMatches[index], state.findEnds[index]
+		visual := renderedMatch{block: -1}
+		if index < len(state.findVisual) {
+			visual = state.findVisual[index]
+		}
+		next, ok, reason := state.replaceRenderedMarkdownMatch([]byte(before), start, end, visual, normalized, newline)
+		if !ok {
+			state.message = reason
+			return
+		}
+		if string(next) == before {
+			return
+		}
+		if !current.FitsSavedSize(len(next)) {
+			state.message = "替换结果超过 16 MiB，已取消"
+			return
+		}
+		patches := command.Diff([]byte(before), next)
+		if len(patches) == 0 {
+			return
+		}
+		docPatches := make([]session.Patch, len(patches))
+		for i, p := range patches {
+			docPatches[i] = session.Patch{Start: p.Start, End: p.End, Text: p.Text}
+		}
+		beforeSel := runeSelection([]byte(before), editing.TextSelection(start, end))
+		afterCaret := utf8.RuneCount(next[:min(len(next), start+len(normalized))])
+		if err := current.ApplyPatches(docPatches, beforeSel, text.Range{Start: afterCaret, End: afterCaret}); err != nil {
+			state.message = err.Error()
+			return
+		}
+		if state.findSelectedOnly {
+			state.findScope.End += len(next) - len(before)
+		}
+		state.message = ""
+	} else {
+		type spanItem struct {
+			start, end int
+			visual     renderedMatch
+		}
+		var items []spanItem
+		lastEnd := 0
+		for i, start := range state.findMatches {
+			if i >= len(state.findEnds) {
+				break
+			}
+			end := state.findEnds[i]
+			if start < lastEnd || end <= start {
+				continue
+			}
+			visual := renderedMatch{block: -1}
+			if i < len(state.findVisual) {
+				visual = state.findVisual[i]
+			}
+			items = append(items, spanItem{start: start, end: end, visual: visual})
+			lastEnd = end
+		}
+		buf := []byte(before)
+		replaced, skipped := 0, 0
+		for i := len(items) - 1; i >= 0; i-- {
+			item := items[i]
+			nextBuf, ok, _ := state.replaceRenderedMarkdownMatch(buf, item.start, item.end, item.visual, normalized, newline)
+			if !ok {
+				skipped++
+				continue
+			}
+			buf = nextBuf
+			replaced++
+		}
+		if replaced == 0 || string(buf) == before {
+			if skipped > 0 {
+				state.message = "无可安全替换的匹配（已跳过只读或表格边界匹配）"
+			}
+			return
+		}
+		if !current.FitsSavedSize(len(buf)) {
+			state.message = "替换结果超过 16 MiB，已取消"
+			return
+		}
+		current.Editor.ReplaceRange(text.Range{Start: 0, End: current.Editor.RuneCount()}, string(buf))
+		if state.findSelectedOnly {
+			state.findScope.End += len(buf) - len(before)
+		}
+		if skipped > 0 {
+			state.message = fmt.Sprintf("已替换 %d 处（跳过 %d 处不安全匹配）", replaced, skipped)
+		} else {
+			state.message = ""
+		}
+	}
+	state.rich = renderedEditor{}
+	state.table = tableEditor{}
+	state.codeBlock = codeBlockEditor{}
+	state.selection = renderedSelection{}
+	state.parseEditableMarkdown(current.Text())
 	state.syncDocumentFind()
 }
 
@@ -372,7 +580,7 @@ func (state *model) selectDocumentMatch() {
 	source := current.Text()
 	start := state.findMatches[state.findIndex]
 	end := start + len(state.findQuery)
-	if state.sourceReplaceAvailable() && state.findIndex < len(state.findEnds) {
+	if state.sourceRegexReplaceAvailable() && state.findIndex < len(state.findEnds) {
 		end = state.findEnds[state.findIndex]
 	}
 	current.Editor.SetSelection(text.Range{
@@ -412,7 +620,7 @@ func (state *model) paintDocumentFind(canvas *gfx.Canvas, theme ui.Theme, palett
 	if !state.findOpen || bounds.Width < 180 {
 		return
 	}
-	replaceable := state.sourceReplaceAvailable()
+	replaceable := state.documentReplaceAvailable()
 	width := min(float32(448), bounds.Width-24)
 	height := float32(44)
 	if replaceable {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 
@@ -12,6 +13,51 @@ import (
 // phrase crossing markers is retained even when it is not a source substring.
 func (state *model) syncMarkdownSourceFind(source, query string) {
 	state.parseEditableMarkdown(source)
+	var matcher *regexp.Regexp
+	if state.findRegex || !state.findCaseSensitive {
+		pattern := query
+		if !state.findRegex {
+			pattern = regexp.QuoteMeta(pattern)
+		}
+		if !state.findCaseSensitive {
+			pattern = "(?i)" + pattern
+		}
+		compiled, err := regexp.Compile(pattern)
+		if err != nil {
+			state.findError = "正则表达式无效: " + err.Error()
+			state.message = state.findError
+			state.findMode = state.mode
+			return
+		}
+		matcher = compiled
+	}
+	findRanges := func(haystack string) ([][2]int, bool) {
+		if matcher != nil {
+			indices := matcher.FindAllStringIndex(haystack, maxDocumentMatches+1)
+			if len(indices) > maxDocumentMatches {
+				state.rejectExcessiveFindMatches()
+				return nil, false
+			}
+			ranges := make([][2]int, 0, len(indices))
+			for _, pair := range indices {
+				if pair[0] < pair[1] {
+					ranges = append(ranges, [2]int{pair[0], pair[1]})
+				}
+			}
+			return ranges, true
+		}
+		var ranges [][2]int
+		for offset := 0; offset <= len(haystack)-len(query); {
+			n := strings.Index(haystack[offset:], query)
+			if n < 0 {
+				break
+			}
+			offset += n
+			ranges = append(ranges, [2]int{offset, offset + len(query)})
+			offset += len(query)
+		}
+		return ranges, true
+	}
 	locator := markdownedit.NewLocator([]byte(source))
 	type hit struct {
 		start, end int
@@ -20,7 +66,10 @@ func (state *model) syncMarkdownSourceFind(source, query string) {
 	var hits []hit
 	covered := make(map[int]bool)
 	add := func(start, end int, m renderedMatch) bool {
-		if start < 0 || end < start || end > len(source) || covered[start] {
+		if start < 0 || end <= start || end > len(source) || covered[start] {
+			return true
+		}
+		if state.findSelectedOnly && (start < state.findScope.Start || end > state.findScope.End) {
 			return true
 		}
 		if len(hits) >= maxDocumentMatches {
@@ -48,61 +97,57 @@ func (state *model) syncMarkdownSourceFind(source, query string) {
 					cellStart = sc.Start
 					cellLocator = markdownedit.NewLocator([]byte(source[sc.Start:sc.End]))
 				}
-				for offset := 0; offset <= len(v)-len(query); {
-					n := strings.Index(v[offset:], query)
-					if n < 0 {
-						break
-					}
-					offset += n
+				ranges, ok := findRanges(v)
+				if !ok {
+					return
+				}
+				for _, span := range ranges {
 					if cellLocator != nil && len(cellLocator.Blocks) == 1 && cellLocator.Blocks[0].Visible == v {
-						from := cellStart + cellLocator.VisibleToSource(0, offset)
-						to := cellStart + cellLocator.VisibleToSourceUpstream(0, offset+len(query))
-						if !add(from, to, renderedMatch{block: i, start: flat + offset, end: flat + offset + len(query), cell: c, cellStart: offset}) {
+						from := cellStart + cellLocator.VisibleToSource(0, span[0])
+						to := cellStart + cellLocator.VisibleToSourceUpstream(0, span[1])
+						if !add(from, to, renderedMatch{block: i, start: flat + span[0], end: flat + span[1], cell: c, cellStart: span[0]}) {
 							return
 						}
 					}
-
-					offset += len(query)
 				}
 				flat += len(v) + 1
 			}
 			continue
 		}
 		value := renderedPlain(&state.parsed, i)
+		ranges, ok := findRanges(value)
+		if !ok {
+			return
+		}
 		rawCursor := r.Start
-		for offset := 0; offset <= len(value)-len(query); {
-			n := strings.Index(value[offset:], query)
-			if n < 0 {
-				break
-			}
-			offset += n
+		for _, span := range ranges {
 			start, end := -1, -1
 			if owner >= 0 && (locator.Blocks[owner].Visible == value || strings.TrimSuffix(locator.Blocks[owner].Visible, "\n") == value) {
-				start, end = locator.VisibleToSource(owner, offset), locator.VisibleToSourceUpstream(owner, offset+len(query))
+				start, end = locator.VisibleToSource(owner, span[0]), locator.VisibleToSourceUpstream(owner, span[1])
 			} else if r.Start >= 0 && r.End <= len(source) {
 				raw := source[rawCursor:r.End]
-				p := strings.Index(raw, query)
-				if p >= 0 {
-					start, end = rawCursor+p, rawCursor+p+len(query)
+				subRanges, ok := findRanges(raw)
+				if !ok {
+					return
+				}
+				if len(subRanges) > 0 {
+					start, end = rawCursor+subRanges[0][0], rawCursor+subRanges[0][1]
 					rawCursor = end
 				}
 			}
-			if !add(start, end, renderedMatch{block: i, start: offset, end: offset + len(query)}) {
+			if !add(start, end, renderedMatch{block: i, start: span[0], end: span[1]}) {
 				return
 			}
-			offset += len(query)
 		}
 	}
-	for offset := 0; offset <= len(source)-len(query); {
-		p := strings.Index(source[offset:], query)
-		if p < 0 {
-			break
-		}
-		offset += p
-		if !add(offset, offset+len(query), renderedMatch{block: -1}) {
+	sourceRanges, ok := findRanges(source)
+	if !ok {
+		return
+	}
+	for _, span := range sourceRanges {
+		if !add(span[0], span[1], renderedMatch{block: -1}) {
 			return
 		}
-		offset += len(query)
 	}
 	sort.SliceStable(hits, func(i, j int) bool { return hits[i].start < hits[j].start })
 	for _, h := range hits {

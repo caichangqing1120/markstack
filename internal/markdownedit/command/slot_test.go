@@ -169,3 +169,83 @@ func TestCollapseEmptySlot(t *testing.T) {
 		})
 	}
 }
+
+func TestCollapseEmptySlotForward(t *testing.T) {
+	for _, nl := range []string{"\n", "\r\n"} {
+		t.Run("leading-paragraph", func(t *testing.T) {
+			src := []byte(nl + nl + "Last" + nl)
+			slot := command.Slot{Kind: markdownedit.Paragraph, Start: 0, End: len(nl + nl), Suffix: nl + nl}
+			r := command.CollapseEmptySlotForward(src, caret(0), slot, nl)
+			if r.Err != nil || r.Slot != nil {
+				t.Fatalf("unexpected err/slot: %+v", r)
+			}
+			got := string(command.Apply(src, r.Patches))
+			if got != "Last"+nl || r.Sel != caret(0) {
+				t.Fatalf("got=%q sel=%+v", got, r.Sel)
+			}
+		})
+
+		t.Run("middle-paragraph", func(t *testing.T) {
+			src := []byte("First" + nl + nl + nl + nl + "Last" + nl)
+			at := len("First" + nl + nl)
+			slot := command.Slot{Kind: markdownedit.Paragraph, Start: at, End: at + len(nl), Suffix: nl}
+			r := command.CollapseEmptySlotForward(src, caret(at), slot, nl)
+			if r.Err != nil || r.Slot != nil {
+				t.Fatalf("unexpected err/slot: %+v", r)
+			}
+			got := string(command.Apply(src, r.Patches))
+			want := "First" + nl + nl + "Last" + nl
+			if got != want || r.Sel != caret(len("First"+nl+nl)) {
+				t.Fatalf("got=%q sel=%+v want=%q", got, r.Sel, want)
+			}
+		})
+
+		t.Run("middle-heading-next", func(t *testing.T) {
+			src := []byte("First" + nl + nl + nl + nl + "## Title" + nl)
+			at := len("First" + nl + nl)
+			slot := command.Slot{Kind: markdownedit.Paragraph, Start: at, End: at + len(nl), Suffix: nl}
+			r := command.CollapseEmptySlotForward(src, caret(at), slot, nl)
+			if r.Err != nil || r.Slot != nil {
+				t.Fatalf("unexpected err/slot: %+v", r)
+			}
+			got := string(command.Apply(src, r.Patches))
+			want := "First" + nl + nl + "## Title" + nl
+			if got != want || r.Sel != caret(len("First"+nl+nl+"## ")) {
+				t.Fatalf("got=%q sel=%+v want=%q", got, r.Sel, want)
+			}
+		})
+
+		t.Run("depth-step", func(t *testing.T) {
+			src := []byte("First" + nl + nl + nl + nl + nl + "Last" + nl)
+			at := len("First" + nl + nl)
+			slot := command.Slot{Kind: markdownedit.Paragraph, Start: at, End: at + len(nl), Suffix: nl, Depth: 1}
+			r := command.CollapseEmptySlotForward(src, caret(at), slot, nl)
+			if r.Err != nil || r.Slot == nil || r.Slot.Depth != 0 {
+				t.Fatalf("depth step failed: %+v", r)
+			}
+			got := string(command.Apply(src, r.Patches))
+			if got != "First"+nl+nl+nl+nl+"Last"+nl || r.Sel != caret(at) {
+				t.Fatalf("got=%q sel=%+v", got, r.Sel)
+			}
+		})
+
+		t.Run("card-and-eof-noop", func(t *testing.T) {
+			for _, body := range []string{
+				nl + nl + "```mermaid" + nl + "A-->B" + nl + "```" + nl,
+				"First" + nl + nl + nl + "<div>opaque</div>" + nl,
+				"First" + nl + nl,
+			} {
+				src := []byte(body)
+				slot := command.Slot{Kind: markdownedit.Paragraph, Start: 0, End: len(src), Suffix: body}
+				if strings.HasPrefix(body, "First") {
+					at := len("First" + nl + nl)
+					slot = command.Slot{Kind: markdownedit.Paragraph, Start: at, End: len(src), Suffix: body[at:]}
+				}
+				r := command.CollapseEmptySlotForward(src, caret(slot.Start), slot, nl)
+				if r.Err != nil || len(r.Patches) != 0 {
+					t.Fatalf("%q changed non-editable/eof block: %+v", body, r)
+				}
+			}
+		})
+	}
+}

@@ -518,7 +518,7 @@ func newConfig(state *model) app.Config {
 				return &state.findInput
 			}
 		case replaceInputID:
-			if state.findOpen && state.sourceReplaceAvailable() {
+			if state.findOpen && state.documentReplaceAvailable() {
 				state.replaceInput.Editor = state.replaceEditor
 				return &state.replaceInput
 			}
@@ -877,21 +877,26 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if index, ok := event.Target.In(htmlBlocks); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
 		return state.selectHTMLBlock(index)
 	}
-	if event.Target == renderedSelectionID && state.selection.active && event.Modifiers == 0 && !event.Release {
-		if event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete {
+	if event.Target == renderedSelectionID && state.selection.active && !event.Release {
+		if (event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete) && (event.Modifiers == 0 || event.Modifiers == primaryModifier()) {
 			return state.applyRenderedSelectionCommand("", false)
 		}
-		if event.Key == gfx.KeyEnter {
+		if event.Key == gfx.KeyEnter && event.Modifiers == 0 {
 			return state.applyRenderedSelectionCommand("", true)
 		}
 	}
-	if event.Target == renderedSelectionID && state.selection.active && event.Modifiers == primaryModifier() && !event.Release && (event.Text == "z" || event.Text == "y") {
+	if event.Target == renderedSelectionID && state.selection.active && !event.Release &&
+		((event.Modifiers == primaryModifier() && (event.Text == "z" || event.Text == "y")) ||
+			(event.Modifiers == primaryModifier()|gfx.ModifierShift && strings.EqualFold(event.Text, "z"))) {
 		command := app.TextUndo
-		if event.Text == "y" {
+		if event.Text == "y" || event.Modifiers&gfx.ModifierShift != 0 {
 			command = app.TextRedo
 		}
 		state.stepSourceHistory(command, false)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
+	if result := state.moveAtomicSelectionBoundary(event); result.Handled {
+		return result
 	}
 	if event.Target == renderedSelectionID && event.Key == gfx.KeyEscape && state.selection.active {
 		return state.collapseRenderedSelection()
@@ -922,13 +927,13 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}
 		}
 		caret := byteOffsetOfRune(value, input.Caret())
-		if (event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete) && event.Modifiers == 0 && value == "" {
-			if result := state.revertEmptyCodeBlock(); result.Handled {
+		if (event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete) && (event.Modifiers == 0 || event.Modifiers == primaryModifier()) {
+			if result := state.deleteCodeBlockOnDelete(); result.Handled {
 				return result
 			}
 		}
-		if event.Key == gfx.KeyDown && event.Modifiers == 0 && input.Selection().Start == input.Selection().End && !strings.ContainsRune(value[caret:], '\n') {
-			return state.exitCodeBlockToParagraph()
+		if result := state.moveCodeBlockBoundary(event); result.Handled {
+			return result
 		}
 		movement, extend := components.TextareaMovementForKey(event.Key, event.Modifiers)
 		if movement != components.TextareaMoveNone {
@@ -970,6 +975,11 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		if state.rich.moveVisualRow(event.Key, event.Modifiers&gfx.ModifierShift != 0) {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 		}
+		if !event.Release && event.Modifiers == 0 {
+			if result, handled := state.moveRichHorizontalBoundary(event.Key); handled {
+				return result
+			}
+		}
 		index := state.rich.index
 		switch event.Key {
 		case gfx.KeyUp:
@@ -984,7 +994,10 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		if event.Modifiers&gfx.ModifierShift != 0 {
 			return state.selectRendered(index)
 		}
-		return state.activateRendered(index)
+		if !event.Release {
+			return state.enterRenderedBlockVertical(index, event.Key == gfx.KeyUp)
+		}
+		return gfx.EventResult{}
 	}
 	if event.Target == tableInputID && state.table.active {
 		if event.Key == gfx.KeyEscape && !state.tableComposing() && state.hasCardDraft() {
@@ -1001,6 +1014,9 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			state.onTableCellTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextInsertNewline})
 			state.syncTableCell(state.session.Current())
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+		}
+		if result := state.moveTableBoundary(event); result.Handled {
+			return result
 		}
 		if !state.tableComposing() {
 			movement, extend := components.TextareaMovementForKey(event.Key, event.Modifiers)
@@ -1042,7 +1058,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Target != sourceID || state.mode == readMode {
 		return gfx.EventResult{}
 	}
-	if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.sourceReplaceAvailable() {
+	if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.sourceIndentAvailable() {
 		selection := state.session.Current().Editor.Selection()
 		if (selection.Start != selection.End || event.Modifiers&gfx.ModifierShift != 0) && state.pendingFormatCompositionFocus().IsZero() {
 			return gfx.EventResult{}
@@ -1425,7 +1441,7 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 
 func (state *model) shortcutContext(target gfx.ID) keybindings.Context {
 	context := keybindings.ContextGlobal
-	if target == sourceID && state.sourceReplaceAvailable() {
+	if target == sourceID && state.sourceIndentAvailable() {
 		context = keybindings.ContextSource
 	} else if state.mode == renderedMode && target == htmlInputID && (state.html.active || state.html.atomic) {
 		context = keybindings.ContextHTML
@@ -1767,7 +1783,7 @@ func (state *model) onContextTabShortcut(event gfx.KeyEvent, action keybindings.
 	}
 	switch action {
 	case keybindings.SourceIndentSelection, keybindings.SourceOutdent:
-		if event.Target == sourceID && state.sourceReplaceAvailable() {
+		if event.Target == sourceID && state.sourceIndentAvailable() {
 			selection := state.session.Current().Editor.Selection()
 			if selection.Start != selection.End || action == keybindings.SourceOutdent {
 				state.indentSource(action == keybindings.SourceOutdent)

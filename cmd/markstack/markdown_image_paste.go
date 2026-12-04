@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
@@ -34,6 +37,8 @@ type pendingImagePaste struct {
 	path       string
 	source     string
 	start, end int
+	prefix     string
+	suffix     string
 	image      []byte
 	remoteURL  string
 	feedback   string
@@ -76,6 +81,76 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 	return app.TextStateOf(current.Editor), nil
 }
 
+func isSupportedDropImage(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".gif":
+		return true
+	default:
+		return false
+	}
+}
+
+func sanitizeMarkdownImageAlt(path string) string {
+	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	clean := strings.Map(func(r rune) rune {
+		switch r {
+		case '\r', '\n', '[', ']', '(', ')', 0:
+			return -1
+		default:
+			return r
+		}
+	}, base)
+	clean = strings.TrimSpace(clean)
+	if clean == "" {
+		return "图片"
+	}
+	return clean
+}
+
+func readMarkdownImageFile(path string) ([]byte, string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, "", err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, "", workspace.ErrOutsideWorkspace
+	}
+	if !info.Mode().IsRegular() || info.Size() > 8<<20 {
+		return nil, "", workspace.ErrAssetTooLarge
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, "", err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, (8<<20)+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if len(data) > 8<<20 {
+		return nil, "", workspace.ErrAssetTooLarge
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, "", err
+	}
+	if config.Width <= 0 || config.Height <= 0 || config.Width > 4096 || config.Height > 4096 || config.Width > (8<<20)/config.Height {
+		return nil, "", workspace.ErrAssetTooLarge
+	}
+	if format != "png" {
+		bitmap, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil, "", err
+		}
+		var output bytes.Buffer
+		if err := png.Encode(&output, bitmap); err != nil {
+			return nil, "", err
+		}
+		data = output.Bytes()
+	}
+	return data, sanitizeMarkdownImageAlt(path), nil
+}
+
 func (state *model) pickMarkdownImage(document *session.Document) (string, error) {
 	if document.Path == "" {
 		return "", errors.New("请先保存 Markdown 文件，再插入图片")
@@ -87,44 +162,178 @@ func (state *model) pickMarkdownImage(document *session.Document) (string, error
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}
-	info, err := os.Stat(paths[0])
+	data, _, err := readMarkdownImageFile(paths[0])
 	if err != nil {
 		return "", err
-	}
-	if !info.Mode().IsRegular() || info.Size() > 8<<20 {
-		return "", workspace.ErrAssetTooLarge
-	}
-	file, err := os.Open(paths[0])
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, (8<<20)+1))
-	if err != nil {
-		return "", err
-	}
-	if len(data) > 8<<20 {
-		return "", workspace.ErrAssetTooLarge
-	}
-	config, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return "", err
-	}
-	if config.Width <= 0 || config.Height <= 0 || config.Width > 4096 || config.Height > 4096 || config.Width > (8<<20)/config.Height {
-		return "", workspace.ErrAssetTooLarge
-	}
-	if format != "png" {
-		bitmap, _, err := image.Decode(bytes.NewReader(data))
-		if err != nil {
-			return "", err
-		}
-		var output bytes.Buffer
-		if err := png.Encode(&output, bitmap); err != nil {
-			return "", err
-		}
-		data = output.Bytes()
 	}
 	return workspace.WritePNGAsset(document.Path, document.SavedLocation(), data)
+}
+
+func (state *model) insertDroppedMarkdownImages(paths []string, x, y float32) error {
+	current := state.session.Current()
+	if current == nil || current.Kind != workspace.MarkdownKind {
+		return errors.New("仅支持将图片拖入 Markdown 文档")
+	}
+	if current.ReadOnly() || state.mode == readMode {
+		return errors.New("只读模式下不能插入图片")
+	}
+	if current.Path == "" {
+		return errors.New("请先保存 Markdown 文件，再插入图片")
+	}
+	if state.imageHost.paste != nil {
+		return errors.New(state.local("请先处理上一次粘贴的图片", "Resolve the previous image paste first"))
+	}
+	if !state.flushCardDraft() {
+		return errors.New("当前卡片存在未保存草稿，请先处理")
+	}
+	if _, composing := current.Editor.Composition(); composing {
+		return errors.New("请先完成输入法组合，再插入图片")
+	}
+	if err := current.VerifyDisk(); err != nil {
+		return err
+	}
+
+	type decodedImage struct {
+		data []byte
+		alt  string
+		name string
+	}
+	decoded := make([]decodedImage, 0, len(paths))
+	for _, path := range paths {
+		data, alt, err := readMarkdownImageFile(path)
+		if err != nil {
+			return err
+		}
+		name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + ".png"
+		decoded = append(decoded, decodedImage{data: data, alt: alt, name: name})
+	}
+	if len(decoded) == 0 {
+		return errors.New("没有可插入的图片")
+	}
+
+	source := current.Text()
+	newline := current.Newline()
+	start, end := 0, 0
+	renderedInline := false
+	switch {
+	case state.mode == editMode || state.mode == splitMode:
+		selection := current.Editor.Selection()
+		start = byteOffsetOfRune(source, selection.Start)
+		end = byteOffsetOfRune(source, selection.End)
+	case state.mode == renderedMode && state.rich.active && !state.rich.block.IsCard():
+		if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+			start, end = sel.Range()
+			renderedInline = true
+		} else {
+			start, end = state.droppedRenderedImageOffset(source, y)
+		}
+	default:
+		start, end = state.droppedRenderedImageOffset(source, y)
+	}
+	_ = x
+	if err := state.verifyMarkdownImagePaste(current, start, end); err != nil {
+		return err
+	}
+
+	prefix, suffix := "", ""
+	if !renderedInline {
+		prefix, suffix = droppedImageBlockPadding(source, start, end, newline)
+	}
+	if cfg := state.imageHost.cfg; cfg.Mode == imagehost.ModeHTTP || cfg.Mode == imagehost.ModeS3 {
+		if len(decoded) > 1 {
+			return errors.New("图床模式下每次仅支持拖入单张图片")
+		}
+		if err := state.startImagePasteWithName(cfg, current, start, end, decoded[0].name, decoded[0].data, state.local("正在上传拖入的图片…", "Uploading dropped image…"), prefix, suffix, renderedInline); err != nil {
+			return err
+		}
+		state.message = ""
+		return nil
+	}
+
+	parts := make([]string, len(decoded))
+	for i, img := range decoded {
+		parts[i] = "![" + img.alt + "](" + workspace.PNGAssetPath(img.data) + ")"
+	}
+	markup := prefix + strings.Join(parts, newline+newline) + suffix
+	candidate := markdownImageCommand(current, start, end, markup, renderedInline)
+	if candidate.Err != nil {
+		return candidate.Err
+	}
+	if !current.FitsSavedSize(len(source) - (end - start) + len(markup)) {
+		return errors.New("插入图片后文档超过 16 MiB")
+	}
+	for _, img := range decoded {
+		if err := writeClipboardPNGAsset(current, img.data); err != nil {
+			return err
+		}
+	}
+	if err := current.VerifyDisk(); err != nil {
+		return err
+	}
+	if err := applyMarkdownImageCommand(current, start, end, candidate); err != nil {
+		return err
+	}
+	state.rich = renderedEditor{}
+	state.table = tableEditor{}
+	state.codeBlock = codeBlockEditor{}
+	state.selection = renderedSelection{}
+	state.message = ""
+	if state.mode == renderedMode {
+		state.parseEditableMarkdown(current.Text())
+		state.focusRequest = renderedModeID
+	} else {
+		state.focusRequest = sourceID
+	}
+	if len(decoded) == 1 {
+		state.showToast("已插入图片到 assets/", "Inserted image into assets/")
+	} else {
+		state.showToast(fmt.Sprintf("已插入 %d 张图片到 assets/", len(decoded)), fmt.Sprintf("Inserted %d images into assets/", len(decoded)))
+	}
+	return nil
+}
+
+func (state *model) droppedRenderedImageOffset(source string, y float32) (int, int) {
+	if len(state.parsed.Blocks) > 0 && len(state.preview.blocks) == len(state.parsed.Blocks) && state.previewRect.Height > 0 {
+		baseY := state.previewRect.Y + previewTopInset - state.previewScroll
+		for i, layout := range state.preview.blocks {
+			top := baseY + layout.top
+			bottom := top + layout.height
+			if y < top {
+				pos := max(0, min(len(source), state.parsed.Blocks[i].Start))
+				return pos, pos
+			}
+			if y <= bottom {
+				pos := max(0, min(len(source), state.parsed.Blocks[i].End))
+				return pos, pos
+			}
+		}
+	}
+	return len(source), len(source)
+}
+
+func droppedImageBlockPadding(source string, start, end int, newline string) (string, string) {
+	prefix, suffix := "", ""
+	if start > 0 {
+		before := source[:start]
+		switch {
+		case strings.HasSuffix(before, "\n\n"), strings.HasSuffix(before, "\r\n\r\n"):
+		case strings.HasSuffix(before, "\n"), strings.HasSuffix(before, "\r"):
+			prefix = newline
+		default:
+			prefix = newline + newline
+		}
+	}
+	if end < len(source) {
+		after := source[end:]
+		switch {
+		case strings.HasPrefix(after, "\r\n\r\n"), strings.HasPrefix(after, "\n\n"):
+		case strings.HasPrefix(after, "\r\n"), strings.HasPrefix(after, "\n"):
+			suffix = newline
+		default:
+			suffix = newline + newline
+		}
+	}
+	return prefix, suffix
 }
 
 func (state *model) pasteMarkdownClipboardImage(document *session.Document, start, end int, rendered ...bool) error {
@@ -185,12 +394,19 @@ func pasteLocalMarkdownImage(document *session.Document, start, end int, image [
 }
 
 func (state *model) startImagePaste(cfg imagehost.Config, document *session.Document, start, end int, image []byte, rendered ...bool) {
+	_ = state.startImagePasteWithName(cfg, document, start, end, "image.png", image, state.local("正在上传剪贴板图片…", "Uploading clipboard image…"), "", "", rendered...)
+}
+
+func (state *model) startImagePasteWithName(cfg imagehost.Config, document *session.Document, start, end int, filename string, image []byte, feedback, prefix, suffix string, rendered ...bool) error {
+	if filename == "" {
+		filename = "image.png"
+	}
 	bitmap := bytes.Clone(image)
 	pending := &pendingImagePaste{
 		document: document, editor: document.Editor, path: document.Path,
 		rendered: len(rendered) > 0 && rendered[0],
-		source:   document.Text(), start: start, end: end, image: bitmap,
-		feedback: state.local("正在上传剪贴板图片…", "Uploading clipboard image…"),
+		source:   document.Text(), start: start, end: end, prefix: prefix, suffix: suffix, image: bitmap,
+		feedback: feedback,
 	}
 	state.imageHost.paste = pending
 	upload := state.imageHost.upload
@@ -198,8 +414,9 @@ func (state *model) startImagePaste(cfg imagehost.Config, document *session.Docu
 		upload = imagehost.Upload
 	}
 	pending.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (string, error) {
-		return upload(ctx, cfg, "image.png", bitmap, "image/png")
+		return upload(ctx, cfg, filename, bitmap, "image/png")
 	})
+	return nil
 }
 
 func (state *model) drainImagePaste() {
@@ -254,7 +471,7 @@ func (state *model) applyImagePaste() {
 			return
 		}
 	} else {
-		markup := "![image](<" + pending.remoteURL + ">)"
+		markup := pending.prefix + "![image](<" + pending.remoteURL + ">)" + pending.suffix
 		if !document.FitsSavedSize(len(document.Text()) - (end - start) + len(markup)) {
 			pending.feedback = state.local("插入图片后文档超过 16 MiB", "Inserting the image would exceed the 16 MiB document limit")
 			return

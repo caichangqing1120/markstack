@@ -259,7 +259,8 @@ func (state *model) paintAISwitcherTrigger(canvas *gfx.Canvas, palette colors, i
 	if state.aiSwitcher.open && state.aiSwitcher.trigger == id {
 		state.aiSwitcher.anchor = pill
 	}
-	canvas.RoundedBorder(pill, radiusSM, 1, border, fill)
+	canvas.Rounded(pill, radiusSM, fill)
+	canvas.RoundedBorder(pill, radiusSM, 1, border, ui.Color{})
 	textRect := ui.Rect{X: pill.X + 7, Y: pill.Y, Width: max(0, pill.Width-22), Height: pill.Height}
 	canvas.Label(ellipsize(canvas, label, textRect.Width, size), textRect, gfx.TextStyle{Size: size, Color: ink})
 	chevRect := ui.Rect{X: pill.X + pill.Width - 15, Y: pill.Y + (pill.Height-11)/2, Width: 11, Height: 11}

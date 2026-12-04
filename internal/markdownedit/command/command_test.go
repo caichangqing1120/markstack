@@ -33,6 +33,10 @@ func TestCommands(t *testing.T) {
 				{"split heading", "## abcd", "## ab\n\ncd", caret(5), command.Split},
 				{"split list", "1. hello world\n\nTail\n", "1. hello\n2. world\n\nTail\n", caret(8), command.Split},
 				{"merge", "Left\n\nRight", "LeftRight", caret(6), command.MergeBackward},
+				{"merge forward", "Left\n\nRight", "LeftRight", caret(4), command.MergeForward},
+				{"merge forward heading", "Left\n\n## Right", "LeftRight", caret(4), command.MergeForward},
+				{"merge forward inside inline", "**ab**\n\ncd", "**ab**cd", caret(4), command.MergeForward},
+				{"merge forward trailing grapheme", "ab" + "e\u0301", "ab", caret(2), command.MergeForward},
 				{"fence", "```go\n\nTail\n", "```go\n\n```\n\nTail\n", caret(5), command.Split},
 				{"math", "$$\n\nTail\n", "$$\n\n$$\n\nTail\n", caret(2), command.Split},
 				{"paste middle", "abcd\n\nTail\n", "ab\n\n# New\n\nbody\n\ncd\n\nTail\n", caret(2), func(s []byte, p editing.Selection, n string) command.Result {

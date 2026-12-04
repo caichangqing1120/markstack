@@ -290,8 +290,28 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		if result := state.mergeRenderedParagraph(); result.Handled {
 			state.focusRequest = result.Focus
 			state.invalidator.Invalidate()
+			if result.Focus == renderedSelectionID || state.rich.input == nil {
+				return app.TextState{Redraw: true}, nil
+			}
 			next := renderedInputState(state.rich.input)
 			next.Redraw = true
+			return next, nil
+		}
+	}
+	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteForward {
+		if result, handled := state.mergeRenderedForward(); handled {
+			state.focusRequest = result.Focus
+			state.invalidator.Invalidate()
+			if result.Focus == renderedSelectionID || state.rich.input == nil {
+				return app.TextState{Redraw: true}, nil
+			}
+			next := renderedInputState(state.rich.input)
+			next.Redraw = true
+			return next, nil
+		}
+	}
+	if event.Kind == app.TextCommandEvent && !state.richComposing() {
+		if next, handled := state.handleRichHorizontalTextCommand(event.Command); handled {
 			return next, nil
 		}
 	}

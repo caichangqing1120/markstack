@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -442,4 +444,200 @@ func TestClickingHorizontalRuleInRenderedModeStaysRendered(t *testing.T) {
 	if state.mode != renderedMode {
 		t.Fatalf("clicking horizontal rule unexpectedly switched mode to %v", state.mode)
 	}
+}
+
+func TestMermaidAndMathSelectAllDeleteRemovesBlock(t *testing.T) {
+	const mermaid = "```mermaid\nsequenceDiagram\n    A->>B: hello\n```"
+
+	t.Run("mermaid-backspace-middle-crlf", func(t *testing.T) {
+		state, driver, path, original := renderedSourceCollisionFixture(t, "Before\n\n"+mermaid+"\n\nAfter\n", false, 1200)
+		clickID(t, driver, renderedRows.At(1))
+		if !state.codeBlock.active || driver.Snapshot().Focused != codeInputID {
+			t.Fatalf("mermaid block did not activate: active=%v focus=%v", state.codeBlock.active, driver.Snapshot().Focused)
+		}
+		m1Shortcut(t, driver, primaryModifier(), 'a')
+		if got := state.codeBlock.input.Selection(); got != (text.Range{Start: 0, End: state.codeBlock.input.RuneCount()}) {
+			t.Fatalf("Cmd+A did not select full mermaid body: %+v", got)
+		}
+		upgradeKey(t, driver, gfx.KeyBackspace, 0)
+		if state.codeBlock.active || state.mode != renderedMode || strings.Contains(state.session.Current().Text(), "mermaid") || driver.Snapshot().Focused != richInputID {
+			t.Fatalf("select-all Backspace did not delete mermaid block cleanly: codeActive=%v mode=%v focus=%v text=%q",
+				state.codeBlock.active, state.mode, driver.Snapshot().Focused, state.session.Current().Text())
+		}
+		expectRenderedCollisionSave(t, state, driver, path, m1Saved("Before\n\n\n\nAfter\n"))
+		m1Shortcut(t, driver, primaryModifier(), 'z')
+		if !state.codeBlock.active || driver.Snapshot().Focused != codeInputID {
+			t.Fatalf("single Undo did not restore mermaid code input: active=%v focus=%v", state.codeBlock.active, driver.Snapshot().Focused)
+		}
+		if saved, err := func() ([]byte, error) {
+			if err := state.session.Save(state.session.Active, ""); err != nil {
+				return nil, err
+			}
+			return os.ReadFile(path)
+		}(); err != nil || !bytes.Equal(saved, original) {
+			t.Fatalf("Undo did not restore original BOM+CRLF bytes: err=%v saved=%q original=%q", err, saved, original)
+		}
+		m1Shortcut(t, driver, primaryModifier()|gfx.ModifierShift, 'z')
+		if state.codeBlock.active || strings.Contains(state.session.Current().Text(), "mermaid") {
+			t.Fatalf("single Redo did not re-delete mermaid block: active=%v text=%q", state.codeBlock.active, state.session.Current().Text())
+		}
+	})
+
+	t.Run("mermaid-delete-forward-eof", func(t *testing.T) {
+		for _, source := range []string{"Before\n\n" + mermaid + "\n", mermaid + "\n"} {
+			state, driver := testDriver(t)
+			state.session.Current().Replace(source)
+			clickID(t, driver, renderedModeID)
+			row := 0
+			if strings.HasPrefix(source, "Before") {
+				row = 1
+			}
+			clickID(t, driver, renderedRows.At(row))
+			m1Shortcut(t, driver, primaryModifier(), 'a')
+			upgradeKey(t, driver, gfx.KeyDelete, 0)
+			if state.codeBlock.active || state.mode != renderedMode || strings.Contains(state.session.Current().Text(), "mermaid") {
+				t.Fatalf("select-all Delete on EOF mermaid %q left fence: text=%q", source, state.session.Current().Text())
+			}
+			if strings.HasPrefix(source, "Before") && driver.Snapshot().Focused != richInputID {
+				t.Fatalf("expected richInputID focus after deleting trailing mermaid, got %v", driver.Snapshot().Focused)
+			}
+			m1Shortcut(t, driver, primaryModifier(), 'z')
+			if state.session.Current().Text() != source || !state.codeBlock.active {
+				t.Fatalf("Undo did not restore EOF mermaid: got=%q active=%v", state.session.Current().Text(), state.codeBlock.active)
+			}
+		}
+	})
+
+	t.Run("mermaid-text-delete-to-line-start", func(t *testing.T) {
+		state, driver := testDriver(t)
+		state.session.Current().Replace("Before\n\n" + mermaid + "\n\nAfter\n")
+		clickID(t, driver, renderedModeID)
+		clickID(t, driver, renderedRows.At(1))
+		m1Shortcut(t, driver, primaryModifier(), 'a')
+		if _, err := state.onCodeBlockTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteToLineStart}); err != nil {
+			t.Fatal(err)
+		}
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		if state.codeBlock.active || strings.Contains(state.session.Current().Text(), "mermaid") {
+			t.Fatalf("TextDeleteToLineStart did not delete selected mermaid block: text=%q", state.session.Current().Text())
+		}
+	})
+
+	t.Run("display-math-backspace-deletes", func(t *testing.T) {
+		const source = "Before\n\n$$\nx^2 + y^2 = z^2\n$$\n\nAfter\n"
+		state, driver := testDriver(t)
+		state.session.Current().Replace(source)
+		clickID(t, driver, renderedModeID)
+		clickID(t, driver, renderedRows.At(1))
+		if !state.codeBlock.active {
+			t.Fatal("display math block did not activate")
+		}
+		m1Shortcut(t, driver, primaryModifier(), 'a')
+		upgradeKey(t, driver, gfx.KeyBackspace, 0)
+		if state.codeBlock.active || strings.Contains(state.session.Current().Text(), "$$") || driver.Snapshot().Focused != richInputID {
+			t.Fatalf("select-all Backspace did not delete display math block: active=%v focus=%v text=%q",
+				state.codeBlock.active, driver.Snapshot().Focused, state.session.Current().Text())
+		}
+		m1Shortcut(t, driver, primaryModifier(), 'z')
+		if state.session.Current().Text() != source || !state.codeBlock.active {
+			t.Fatalf("Undo did not restore display math block: text=%q active=%v", state.session.Current().Text(), state.codeBlock.active)
+		}
+	})
+
+	t.Run("mermaid-select-all-replace-keeps-fence", func(t *testing.T) {
+		state, driver := testDriver(t)
+		state.session.Current().Replace(mermaid + "\n")
+		clickID(t, driver, renderedModeID)
+		clickID(t, driver, renderedRows.At(0))
+		m1Shortcut(t, driver, primaryModifier(), 'a')
+		m13Type(t, driver, "pie\n    A: 1")
+		if !state.codeBlock.active || !strings.Contains(state.session.Current().Text(), "```mermaid\npie\n    A: 1\n```") {
+			t.Fatalf("typing over selected mermaid body did not replace cleanly: active=%v text=%q", state.codeBlock.active, state.session.Current().Text())
+		}
+	})
+
+	t.Run("ordinary-code-select-all-clears-then-deletes", func(t *testing.T) {
+		state, driver := testDriver(t)
+		state.session.Current().Replace("# Title\n\n```go\nfmt.Println(1)\n```\n\nTail\n")
+		clickID(t, driver, renderedModeID)
+		clickID(t, driver, renderedRows.At(1))
+		m1Shortcut(t, driver, primaryModifier(), 'a')
+		upgradeKey(t, driver, gfx.KeyBackspace, 0)
+		if !state.codeBlock.active || state.codeBlock.input.String() != "" || !strings.Contains(state.session.Current().Text(), "```go") {
+			t.Fatalf("first Backspace on selected ordinary code should clear body only: active=%v body=%q text=%q",
+				state.codeBlock.active, state.codeBlock.input.String(), state.session.Current().Text())
+		}
+		upgradeKey(t, driver, gfx.KeyBackspace, 0)
+		if state.codeBlock.active || strings.Contains(state.session.Current().Text(), "```go") || driver.Snapshot().Focused != richInputID {
+			t.Fatalf("second Backspace did not delete empty go fence: active=%v focus=%v text=%q",
+				state.codeBlock.active, driver.Snapshot().Focused, state.session.Current().Text())
+		}
+	})
+}
+
+func TestRenderedCardBlueSelectionCmdBackspaceDeletesWholeDiagram(t *testing.T) {
+	const source = "Before\n\n```mermaid\nflowchart TD\n    A-->B\n```\n\nAfter\n"
+	state, driver := testDriver(t)
+	state.session.Current().Replace(source)
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(2))
+	state.rich.input.MoveTo(0, false)
+	upgradeKey(t, driver, gfx.KeyBackspace, 0)
+	if !state.selection.active || state.selection.sourceSelection.Card < 0 || driver.Snapshot().Focused != renderedSelectionID {
+		t.Fatalf("did not enter whole-card blue selection: active=%v card=%d focus=%v",
+			state.selection.active, state.selection.sourceSelection.Card, driver.Snapshot().Focused)
+	}
+	upgradeKey(t, driver, gfx.KeyBackspace, primaryModifier())
+	if state.selection.active || strings.Contains(state.session.Current().Text(), "mermaid") {
+		t.Fatalf("Cmd/Ctrl+Backspace on whole-card selection did not delete mermaid block: sel=%v text=%q",
+			state.selection.active, state.session.Current().Text())
+	}
+	m1Shortcut(t, driver, primaryModifier(), 'z')
+	if state.session.Current().Text() != source {
+		t.Fatalf("Undo did not restore source after whole-card delete: %q", state.session.Current().Text())
+	}
+}
+
+func TestCodeLanguagePillContrastWhenPopoverOpen(t *testing.T) {
+	state, driver := testDriver(t)
+	state.session.Current().Replace("```mermaid\nflowchart TD\n    A-->B\n```\n")
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(0))
+	clickID(t, driver, codeLanguageButtons.At(0))
+	frame := driver.Snapshot()
+	_, palette := state.look()
+	pill, ok := m12HitMaybe(frame, codeLanguageButtons.At(0))
+	if !ok {
+		t.Fatal("missing language button hit rect")
+	}
+	var pillTextColor gfx.Color
+	foundText := false
+	for _, label := range frame.Texts {
+		if label.Value == "Mermaid ▾" {
+			pillTextColor = label.Style.Color
+			foundText = true
+			break
+		}
+	}
+	if !foundText || pillTextColor != palette.accentInk {
+		t.Fatalf("open language pill text color = %+v (found=%v), want white accentInk %+v", pillTextColor, foundText, palette.accentInk)
+	}
+	for _, prim := range frame.Primitives {
+		if prim.Bounds.X >= pill.Bounds.X && prim.Bounds.Right() <= pill.Bounds.Right() &&
+			prim.Bounds.Y >= pill.Bounds.Y && prim.Bounds.Bottom() <= pill.Bounds.Bottom() &&
+			prim.Color == palette.accent && palette.accent != palette.accentFill {
+			t.Fatalf("found solid accent fill overlapping open pill: %+v", prim)
+		}
+	}
+}
+
+func m12HitMaybe(frame app.Snapshot, id gfx.ID) (gfx.Hit, bool) {
+	for _, hit := range frame.Hits {
+		if hit.ID == id {
+			return hit, true
+		}
+	}
+	return gfx.Hit{}, false
 }

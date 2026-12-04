@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 2 ]]; then
+    printf 'usage: bash scripts/patch-macos-bundle.sh APP_PATH REPO_ROOT\n' >&2
+    exit 2
+fi
+
+app=$1
+root=$2
+plist="$app/Contents/Info.plist"
+if [[ ! -f "$plist" ]]; then
+    printf 'missing Info.plist: %s\n' "$plist" >&2
+    exit 1
+fi
+
+/usr/libexec/PlistBuddy -c "Set :CFBundleDevelopmentRegion zh-Hans" "$plist" 2>/dev/null || \
+    /usr/libexec/PlistBuddy -c "Add :CFBundleDevelopmentRegion string zh-Hans" "$plist"
+/usr/libexec/PlistBuddy -c "Delete :CFBundleLocalizations" "$plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:0 string zh-Hans" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:1 string en" "$plist"
+/usr/libexec/PlistBuddy -c "Delete :CFBundleAllowMixedLocalizations" "$plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleAllowMixedLocalizations bool true" "$plist"
+plutil -lint "$plist" >/dev/null
+
+mkdir -p "$app/Contents/Resources/zh-Hans.lproj" "$app/Contents/Resources/en.lproj"
+
+font_license="$root/internal/exportpdf/font/OFL.txt"
+install -m 0644 "$font_license" "$app/Contents/Resources/PDF-Font-OFL.txt"
+cmp -s "$font_license" "$app/Contents/Resources/PDF-Font-OFL.txt"
+printf 'font license  %s\n' "$app/Contents/Resources/PDF-Font-OFL.txt"
+
+icon_license="$root/assets/lucide/LICENSE"
+install -m 0644 "$icon_license" "$app/Contents/Resources/Lucide-LICENSE.txt"
+cmp -s "$icon_license" "$app/Contents/Resources/Lucide-LICENSE.txt"
+printf 'icon license  %s\n' "$app/Contents/Resources/Lucide-LICENSE.txt"

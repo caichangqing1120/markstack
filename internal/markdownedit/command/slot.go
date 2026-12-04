@@ -158,3 +158,112 @@ func CollapseEmptySlot(src []byte, sel Selection, slot Slot, newline string) Res
 	}
 	return finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(caretAt, caretAt), false)
 }
+
+// CollapseEmptySlotForward removes an empty paragraph slot and moves the caret
+// to the start of the following editable block. Non-editable following blocks
+// are left untouched for the UI layer's two-step selection.
+func CollapseEmptySlotForward(src []byte, sel Selection, slot Slot, newline string) Result {
+	if err := valid(src, sel, newline); err != nil {
+		return failure(sel, err)
+	}
+	if !slot.valid(src) {
+		return failure(sel, errors.New("stale empty slot"))
+	}
+	if slot.Kind != markdownedit.Paragraph || slot.End-slot.Start != len(slot.Suffix) || sel.Anchor != slot.Start || sel.Head != slot.Start {
+		return Result{Sel: sel}
+	}
+	l := markdownedit.NewLocator(src)
+	prevIdx, nextIdx := -1, -1
+	for i := range l.Blocks {
+		if l.Blocks[i].End <= slot.Start {
+			prevIdx = i
+		} else if nextIdx < 0 && l.Blocks[i].Start >= slot.Start {
+			nextIdx = i
+			break
+		}
+	}
+	if nextIdx < 0 {
+		return Result{Sel: sel}
+	}
+	nextBlock := l.Blocks[nextIdx]
+	nextBlockStart := l.Spans[nextIdx].Start
+	if !nextBlock.Editable || nextBlock.IsCard() {
+		return Result{Sel: sel}
+	}
+	gapStart := slot.Start
+	if prevIdx >= 0 {
+		prev := l.Blocks[prevIdx]
+		gapStart = prev.End
+		if tail, ok := centeredTail(src, prev); ok {
+			gapStart = tail.end
+		} else {
+			for gapStart > 0 && (src[gapStart-1] == '\n' || src[gapStart-1] == '\r') {
+				gapStart--
+			}
+		}
+	}
+	newlines := 0
+	for _, b := range src[slot.Start:nextBlockStart] {
+		switch b {
+		case '\n':
+			newlines++
+		case ' ', '\t', '\r':
+		default:
+			return Result{Sel: sel}
+		}
+	}
+	if newlines == 0 {
+		return Result{Sel: sel}
+	}
+	// If there is depth or more than one newline separating the empty slot from
+	// the next block, remove one blank step at a time.
+	if slot.Depth > 0 && strings.HasPrefix(string(src[slot.Start:nextBlockStart]), newline) {
+		next := replacement(src, slot.Start, slot.Start+len(newline), "")
+		updated := slot
+		if updated.End >= updated.Start+len(newline) && strings.HasPrefix(updated.Suffix, newline) {
+			updated.Suffix = updated.Suffix[len(newline):]
+			updated.End -= len(newline)
+		}
+		updated.Depth--
+		r := finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(slot.Start, slot.Start), false)
+		r.Slot = &updated
+		return r
+	}
+	// Collapse the empty gap above nextBlock: keep a clean separator after prev
+	// when prev exists, or remove leading blank lines at document start.
+	removeStart, removeEnd := slot.Start, nextBlockStart
+	if prevIdx >= 0 {
+		totalNewlines := strings.Count(string(src[gapStart:nextBlockStart]), "\n")
+		if totalNewlines <= 2 {
+			return Result{Sel: sel}
+		}
+		keepSep := newline + newline
+		// Remove extra newlines so gapStart..nextBlockStart keeps one paragraph break.
+		if slot.Start >= gapStart+len(keepSep) {
+			removeStart = slot.Start
+		} else {
+			removeStart = gapStart + len(keepSep)
+		}
+		if removeEnd <= removeStart {
+			if slot.End > slot.Start {
+				removeStart, removeEnd = slot.Start, slot.End
+			} else {
+				return Result{Sel: sel}
+			}
+		}
+	}
+	next := replacement(src, removeStart, removeEnd, "")
+	after := markdownedit.NewLocator(next)
+	expectedIdx := nextIdx
+	if expectedIdx >= len(after.Blocks) {
+		return Result{Sel: sel}
+	}
+	if prevIdx >= 0 && (prevIdx >= len(after.Blocks) || after.Blocks[prevIdx].Kind != l.Blocks[prevIdx].Kind || after.Blocks[prevIdx].Visible != l.Blocks[prevIdx].Visible) {
+		return Result{Sel: sel}
+	}
+	if after.Blocks[expectedIdx].Kind != nextBlock.Kind || after.Blocks[expectedIdx].Visible != nextBlock.Visible {
+		return Result{Sel: sel}
+	}
+	caretAt := after.VisibleToSource(expectedIdx, 0)
+	return finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(caretAt, caretAt), false)
+}

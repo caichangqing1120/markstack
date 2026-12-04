@@ -369,7 +369,15 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 					return gfx.EventResult{}, false
 				}
 				r := command.CollapseEmptySlot([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())
-				if r.Err != nil || len(r.Patches) == 0 {
+				if r.Err != nil {
+					return gfx.EventResult{}, false
+				}
+				if len(r.Patches) == 0 {
+					if state.rich.index > 0 {
+						if cardRes, selected := state.selectRenderedCard(state.rich.index - 1); selected {
+							return cardRes, true
+						}
+					}
 					return gfx.EventResult{}, false
 				}
 				res := state.applyMarkdownCommand(sel, r)
@@ -394,7 +402,74 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 		}
 		return state.applyMarkdownCommand(sel, r), true
 	}
+	if state.rich.block.Kind == markdownedit.Paragraph && state.rich.reveal == nil && state.rich.index > 0 {
+		if _, atomic := state.renderedAtomicRange(state.rich.index - 1); atomic {
+			if cardRes, selected := state.selectRenderedCard(state.rich.index - 1); selected {
+				return cardRes, true
+			}
+		}
+	}
 	return state.applyMarkdownCommand(sel, command.MergeBackward([]byte(state.rich.source), sel, state.session.Current().Newline())), true
+}
+
+func (state *model) mergeRenderedForward() (gfx.EventResult, bool) {
+	if !renderedCommandMerge || state.rich.block.IsCard() || state.rich.input == nil || state.richComposing() {
+		return gfx.EventResult{}, false
+	}
+	selInput := state.rich.input.Selection()
+	runes := state.rich.input.RuneCount()
+	if selInput.Start != runes || selInput.End != runes {
+		return gfx.EventResult{}, false
+	}
+	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	if !ok {
+		return gfx.EventResult{}, false
+	}
+	nextRow := state.rich.index
+	if !state.virtualParagraphNeedsPlaceholder() {
+		nextRow++
+	}
+	if slot := state.markdownCommandSlot(); slot != nil {
+		if nextRow < len(state.parsed.Blocks) && state.parsed.Blocks[nextRow].Start < slot.Start {
+			nextRow++
+		}
+		if state.rich.input.String() == "" {
+			r := command.CollapseEmptySlotForward([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())
+			if r.Err == nil && len(r.Patches) > 0 {
+				res := state.applyMarkdownCommand(sel, r)
+				if r.Slot != nil && state.rich.active && state.rich.virtual {
+					state.rich.typed = true
+				}
+				return res, true
+			}
+			if nextRow >= 0 && nextRow < len(state.parsed.Blocks) {
+				if cardRes, selected := state.selectRenderedCard(nextRow); selected {
+					return cardRes, true
+				}
+			}
+			return gfx.EventResult{}, false
+		}
+		r := command.MergeForward([]byte(state.rich.source), sel, state.session.Current().Newline())
+		if r.Err == nil && len(r.Patches) > 0 {
+			return state.applyMarkdownCommand(sel, r), true
+		}
+		if nextRow >= 0 && nextRow < len(state.parsed.Blocks) {
+			if cardRes, selected := state.selectRenderedCard(nextRow); selected {
+				return cardRes, true
+			}
+		}
+		return gfx.EventResult{}, false
+	}
+	r := command.MergeForward([]byte(state.rich.source), sel, state.session.Current().Newline())
+	if r.Err == nil && len(r.Patches) > 0 {
+		return state.applyMarkdownCommand(sel, r), true
+	}
+	if nextRow >= 0 && nextRow < len(state.parsed.Blocks) {
+		if cardRes, selected := state.selectRenderedCard(nextRow); selected {
+			return cardRes, true
+		}
+	}
+	return gfx.EventResult{}, false
 }
 
 func (state *model) applyRenderedSelectionCommand(inserted string, split bool) gfx.EventResult {

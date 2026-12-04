@@ -24,18 +24,20 @@ func (state *model) onFileDrop(event gfx.FileDropEvent) gfx.EventResult {
 	if event.Phase != gfx.FileDropDrop {
 		return gfx.EventResult{}
 	}
-	if err := state.openDroppedPaths(event.Paths); err != nil {
+	if err := state.handleDroppedPaths(event.Paths, event.X, event.Y); err != nil {
 		state.message = err.Error()
 		return gfx.EventResult{Repaint: true}
 	}
-	return gfx.EventResult{Handled: true, Repaint: true}
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 }
 
-func (state *model) openDroppedPaths(paths []string) error {
+func (state *model) handleDroppedPaths(paths []string, x, y float32) error {
 	if len(paths) == 0 {
 		return errors.New("没有可打开的文件")
 	}
 	directory := false
+	hasDocument := false
+	hasImage := false
 	for index, path := range paths {
 		if !filepath.IsAbs(path) {
 			return fmt.Errorf("不是绝对路径：%s", path)
@@ -52,9 +54,25 @@ func (state *model) openDroppedPaths(paths []string) error {
 				return errors.New("一次只能打开一个工作区")
 			}
 			directory = true
-		} else if !info.Mode().IsRegular() || workspace.KindOf(path) == workspace.UnsupportedKind {
+			continue
+		}
+		if !info.Mode().IsRegular() {
 			return fmt.Errorf("不是受支持的文档：%s", path)
 		}
+		if isSupportedDropImage(path) {
+			hasImage = true
+			continue
+		}
+		if workspace.KindOf(path) == workspace.UnsupportedKind {
+			return fmt.Errorf("不是受支持的文档：%s", path)
+		}
+		hasDocument = true
+	}
+	if hasImage && hasDocument {
+		return errors.New("不能同时拖入文档和图片")
+	}
+	if hasImage {
+		return state.insertDroppedMarkdownImages(paths, x, y)
 	}
 	if directory {
 		changed, err := state.session.RequestWorkspace(paths[0])

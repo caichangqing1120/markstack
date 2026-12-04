@@ -1096,7 +1096,11 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 	case "full":
 		x, width = centeredEditorColumn(bounds, bounds.Width, 32)
 	}
-	state.paintSource(canvas, theme, palette, ui.Rect{X: x, Y: bounds.Y + 45, Width: width, Height: bounds.Height - 69})
+	topInset := float32(45)
+	if state.findOpen {
+		topInset = 96
+	}
+	state.paintSource(canvas, theme, palette, ui.Rect{X: x, Y: bounds.Y + topInset, Width: width, Height: bounds.Height - (topInset + 24)})
 }
 
 func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {

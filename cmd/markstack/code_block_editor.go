@@ -162,12 +162,17 @@ func (state *model) onCodeBlockTextEvent(event app.TextEvent) (app.TextState, er
 		return state.stepCodeBlockHistory(event.Command), nil
 	}
 	if event.Kind == app.TextCommandEvent && !state.codeBlockComposing() {
+		if next, handled := state.handleCodeBlockHorizontalTextCommand(event.Command); handled {
+			return next, nil
+		}
 		switch event.Command {
 		case app.TextInsertNewline:
 			state.insertCodeNewline()
 			return renderedInputState(state.codeBlock.input), nil
-		case app.TextDeleteBackward, app.TextDeleteForward:
-			if result := state.revertEmptyCodeBlock(); result.Handled {
+		case app.TextDeleteBackward, app.TextDeleteForward,
+			app.TextDeleteWordBackward, app.TextDeleteWordForward,
+			app.TextDeleteToLineStart, app.TextDeleteToLineEnd:
+			if result := state.deleteCodeBlockOnDelete(); result.Handled {
 				next := renderedInputState(state.codeBlock.input)
 				next.Redraw = result.Repaint
 				return next, nil
@@ -494,10 +499,13 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 			continue
 		}
 		id, fill, border, ink := codeLanguageButtons.At(index), palette.sidebar, palette.border, palette.ink
-		if editable && (tag == "" || canvas.Hovered() == id || canvas.Focused() == id || active && state.codeBlock.languageInput != nil) {
+		if editable && active && state.codeBlock.languageInput != nil {
+			fill, border, ink = palette.accentFill, palette.accentFill, palette.accentInk
+		} else if editable && (tag == "" || canvas.Hovered() == id || canvas.Focused() == id) {
 			fill, border, ink = palette.selected, palette.accent, palette.accent
 		}
-		canvas.RoundedBorder(field, field.Height/2, 1, border, fill)
+		canvas.Rounded(field, field.Height/2, fill)
+		canvas.RoundedBorder(field, field.Height/2, 1, border, ui.Color{})
 		canvas.LabelCenter(ellipsizeWeight(canvas, language, field.Width-8, font, gfx.WeightSemibold), field, gfx.TextStyle{Size: font, Weight: gfx.WeightSemibold, Color: ink})
 		if editable {
 			canvas.HitWithOptions(id, field, state.local("代码语言：", "Code language: ")+language, gfx.HitOptions{Role: gfx.RoleButton, Expandable: true, Expanded: active && state.codeBlock.languageInput != nil})
@@ -770,6 +778,29 @@ func codeBoundaryNewline(source string, at int, fallback string) string {
 	default:
 		return fallback
 	}
+}
+
+func (state *model) isActiveTechnicalCodeBlock() bool {
+	code := &state.codeBlock
+	if !code.active || code.renderedIndex < 0 || code.renderedIndex >= len(state.parsed.Blocks) {
+		return false
+	}
+	math := code.block.Code.Math || (code.renderedIndex < len(state.preview.displayMath) && state.preview.displayMath[code.renderedIndex])
+	return technicalBlock(&state.parsed.Blocks[code.renderedIndex], math)
+}
+
+func (state *model) deleteCodeBlockOnDelete() gfx.EventResult {
+	code := &state.codeBlock
+	if !code.active || code.input == nil {
+		return gfx.EventResult{}
+	}
+	if code.input.String() == "" {
+		return state.deleteCodeBlock(true)
+	}
+	if state.isActiveTechnicalCodeBlock() && code.input.Selection() == (text.Range{Start: 0, End: code.input.RuneCount()}) {
+		return state.deleteCodeBlock(false)
+	}
+	return gfx.EventResult{}
 }
 
 func (state *model) revertEmptyCodeBlock() gfx.EventResult {

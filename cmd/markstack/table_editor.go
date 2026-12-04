@@ -746,6 +746,11 @@ func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, er
 		}
 		event = app.TextEvent{Kind: app.TextInsert, Text: "\n"}
 	}
+	if event.Kind == app.TextCommandEvent && !state.tableComposing() {
+		if next, handled := state.handleTableHorizontalTextCommand(event.Command); handled {
+			return next, nil
+		}
+	}
 	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
 		if state.tableComposing() {
 			return app.TextStateOf(input), nil

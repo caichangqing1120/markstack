@@ -575,6 +575,77 @@ func previousCluster(src []byte, at int) int {
 	return 0
 }
 
+func nextCluster(src []byte, at int) int {
+	p := at
+	for p < len(src) {
+		_, n := utf8.DecodeRune(src[p:])
+		p += n
+		if editing.TextSelection(p, p).Validate(string(src)) == nil {
+			return p
+		}
+	}
+	return len(src)
+}
+
+// MergeForward mirrors MergeBackward for TextDeleteForward at a block's end
+// or before a grapheme cluster/newline.
+func MergeForward(src []byte, sel Selection, newline string) Result {
+	if err := valid(src, sel, newline); err != nil {
+		return failure(sel, err)
+	}
+	if sel.Anchor != sel.Head || sel.Card >= 0 {
+		return DeleteRange(src, sel, newline)
+	}
+	at := sel.Head
+	if at >= len(src) {
+		return Result{Sel: sel}
+	}
+	l := markdownedit.NewLocator(src)
+	i := l.BlockAt(at)
+	if i >= 0 {
+		b := l.Blocks[i]
+		contentEnd := l.VisibleToSourceUpstream(i, len(b.Visible))
+		if tail, ok := centeredTail(src, b); ok {
+			contentEnd = tail.start
+		}
+		if at == contentEnd && i+1 < len(l.Blocks) {
+			nextBlock := l.Blocks[i+1]
+			if !nextBlock.Editable || nextBlock.IsCard() {
+				return Result{Sel: sel}
+			}
+			nextContent := l.VisibleToSource(i+1, 0)
+			if nextContent > at {
+				_, prevCentered := centeredTail(src, b)
+				_, nextCentered := centeredTail(src, nextBlock)
+				if prevCentered || nextCentered {
+					next, caret := deleteBytes(src, at, nextContent)
+					return finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(caret, caret), false)
+				}
+				mergeFrom := l.Spans[i].End
+				for mergeFrom > at && (src[mergeFrom-1] == '\n' || src[mergeFrom-1] == '\r') {
+					mergeFrom--
+				}
+				if mergeFrom < at {
+					mergeFrom = at
+				}
+				next := replacement(src, mergeFrom, nextContent, "")
+				caret := mergeFrom
+				if mergeFrom > at {
+					caret = at
+				}
+				return finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(caret, caret), false)
+			}
+		}
+	}
+	b := at
+	if strings.HasPrefix(string(src[at:]), newline) {
+		b = at + len(newline)
+	} else {
+		b = nextCluster(src, at)
+	}
+	return DeleteRange(src, editing.TextSelection(at, b), newline)
+}
+
 func Indent(src []byte, sel Selection, dir int, newline string) Result {
 	if err := valid(src, sel, newline); err != nil {
 		return failure(sel, err)

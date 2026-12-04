@@ -8,7 +8,7 @@ import (
 )
 
 func (state *model) indentSource(outdent bool) {
-	if !state.sourceReplaceAvailable() {
+	if !state.sourceIndentAvailable() {
 		return
 	}
 	current := state.session.Current()

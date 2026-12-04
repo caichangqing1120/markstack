@@ -467,7 +467,8 @@ func (state *model) paintFormatTool(canvas *gfx.Canvas, palette colors, tool for
 		} else {
 			ink = palette.ink
 		}
-		canvas.RoundedBorder(bounds, radiusSM, 1, border, fill)
+		canvas.Rounded(bounds, radiusSM, fill)
+		canvas.RoundedBorder(bounds, radiusSM, 1, border, ui.Color{})
 		if tool.caption != "" {
 			textSize := palette.textSize(12)
 			leftPad := float32(8)

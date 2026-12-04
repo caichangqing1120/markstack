@@ -13,7 +13,7 @@ import (
 const (
 	radiusSM   = float32(6)
 	radiusMD   = float32(8)
-	radiusCard = float32(10)
+	radiusCard = float32(12)
 	radiusLG   = float32(12)
 	radiusPill = float32(999)
 )
@@ -35,9 +35,14 @@ type colors struct {
 	well          ui.Color // Segmented tracks, progress wells, subtle pills
 	hover         ui.Color // Neutral soft hover tint (replaces harsh blue hover)
 	pressed       ui.Color // Neutral press tint
-	accentFill    ui.Color // Solid primary button & switch ON fill
-	accentHover   ui.Color // Solid primary button hover fill
+	accentFill    ui.Color // Solid brand accent fill (badges, focus highlights)
+	accentHover   ui.Color // Solid brand accent hover fill
 	accentInk     ui.Color // Foreground on solid accent fill
+	navSelected   ui.Color // Calm neutral active pill for navigation sidebars
+	primaryFill   ui.Color // Editorial ink primary button fill
+	primaryHover  ui.Color // Editorial ink primary button hover fill
+	primaryInk    ui.Color // Foreground on primary CTA fill
+	switchOn      ui.Color // Semantic emerald switch ON track
 	inkSecondary  ui.Color // Secondary labels, chrome icons, subtitles
 	inkDisabled   ui.Color // Disabled icons & text
 	borderControl ui.Color // Control outline (inputs, secondary buttons, floating surfaces)
@@ -73,17 +78,22 @@ func (state *model) look() (ui.Theme, colors) {
 	theme := ui.LightTheme()
 	palette := colors{
 		background:    ui.RGB(255, 255, 255),
-		sidebar:       ui.RGB(245, 245, 244),
-		bar:           ui.RGB(248, 248, 247),
+		sidebar:       ui.RGB(246, 246, 244),
+		bar:           ui.RGB(244, 244, 241),
 		elevated:      ui.RGB(255, 255, 255),
-		well:          ui.RGB(234, 234, 231),
-		hover:         ui.RGBA(20, 22, 26, 0.055),
-		pressed:       ui.RGBA(20, 22, 26, 0.095),
+		well:          ui.RGB(233, 233, 229),
+		hover:         ui.RGBA(20, 22, 26, 0.05),
+		pressed:       ui.RGBA(20, 22, 26, 0.09),
 		selected:      ui.RGBA(37, 99, 235, 0.11),
 		accent:        ui.RGB(37, 99, 235),
 		accentFill:    ui.RGB(37, 99, 235),
 		accentHover:   ui.RGB(29, 78, 216),
 		accentInk:     ui.RGB(255, 255, 255),
+		navSelected:   ui.RGBA(28, 29, 32, 0.085),
+		primaryFill:   ui.RGB(28, 29, 32),
+		primaryHover:  ui.RGB(48, 50, 56),
+		primaryInk:    ui.RGB(255, 255, 255),
+		switchOn:      ui.RGB(22, 163, 74),
 		ink:           ui.RGB(28, 29, 32),
 		inkSecondary:  ui.RGB(82, 86, 95),
 		muted:         ui.RGB(134, 140, 150),
@@ -116,6 +126,11 @@ func (state *model) look() (ui.Theme, colors) {
 			accentFill:    ui.RGB(59, 130, 246),
 			accentHover:   ui.RGB(79, 146, 250),
 			accentInk:     ui.RGB(255, 255, 255),
+			navSelected:   ui.RGBA(255, 255, 255, 0.10),
+			primaryFill:   ui.RGB(240, 239, 234),
+			primaryHover:  ui.RGB(220, 218, 212),
+			primaryInk:    ui.RGB(20, 21, 24),
+			switchOn:      ui.RGB(34, 197, 94),
 			ink:           ui.RGB(230, 231, 235),
 			inkSecondary:  ui.RGB(164, 168, 178),
 			muted:         ui.RGB(116, 121, 132),
@@ -198,9 +213,9 @@ func paintStyledButton(canvas *gfx.Canvas, id gfx.ID, caption, label string, ico
 		if disabled {
 			fill, foreground = palette.well, palette.inkDisabled
 		} else {
-			fill, foreground = palette.accentFill, palette.accentInk
+			fill, foreground = palette.primaryFill, palette.primaryInk
 			if hovered || pressed {
-				fill = palette.accentHover
+				fill = palette.primaryHover
 			}
 		}
 	case btnSecondary:
@@ -332,7 +347,7 @@ func paintSegmentedControl(canvas *gfx.Canvas, bounds ui.Rect, current string, o
 func paintSwitchControl(canvas *gfx.Canvas, theme ui.Theme, id gfx.ID, hitBounds ui.Rect, label string, checked, enabled bool, palette colors) bool {
 	switchTheme := theme
 	switchTheme.Input = palette.switchOff
-	switchTheme.Primary = palette.accentFill
+	switchTheme.Primary = palette.switchOn
 	switchTheme.PrimaryForeground = ui.RGB(255, 255, 255)
 	switchTheme.Border = palette.border
 	w, h := components.SwitchExtent(switchTheme, false)

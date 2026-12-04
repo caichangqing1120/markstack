@@ -226,6 +226,7 @@ type model struct {
 	settingsError          string
 	settings               settingsPanel
 	imageHost              imageHostState
+	sync                   syncState
 	aiConfig               aiclient.Config
 	aiStore                *aiclient.Store
 	aiLoadErr              error
@@ -234,6 +235,7 @@ type model struct {
 	aiSwitcher             aiModelSwitcher
 	aiTicker               aiStreamTicker
 	aiChat                 aiChatPanel
+	tags                   tagsPanel
 	aiChatWidth            float32
 	aiSelectionMenu        bool
 	aiReplay               map[string]aiRunParams
@@ -461,11 +463,21 @@ func newConfig(state *model) app.Config {
 	onTableText := state.uiTextHandler(state.onTableCellTextEvent)
 	onHTMLText := state.uiTextHandler(state.onHTMLTextEvent)
 	config.TextInput = func(context app.TextInputContext) *app.TextInput {
-		if state.settingsOpen && state.settings.section == settingsImageHost && state.imageHost.form != nil {
-			return state.imageHost.form.fields[context.ID]
-		}
-		if state.settingsOpen && (state.settings.section == settingsAI || state.settings.section == settingsMCP) && state.aiForm != nil {
-			return state.aiForm.fields[context.ID]
+		if state.settingsOpen {
+			if context.ID == settingsSearchID {
+				state.settings.ensureSearch()
+				state.settings.searchInput.Editor = state.settings.search
+				return &state.settings.searchInput
+			}
+			if state.settings.section == settingsImageHost && state.imageHost.form != nil {
+				return state.imageHost.form.fields[context.ID]
+			}
+			if state.settings.section == settingsSync && state.sync.form != nil {
+				return state.sync.form.fields[context.ID]
+			}
+			if (state.settings.section == settingsAI || state.settings.section == settingsMCP) && state.aiForm != nil {
+				return state.aiForm.fields[context.ID]
+			}
 		}
 		switch context.ID {
 		case aiChatInputID:
@@ -617,6 +629,7 @@ func (state *model) requestClose(allow func()) {
 	state.diskWatch.confirm = nil
 	state.imageInspector = imageInspectorState{}
 	state.imageHost.closeForm()
+	state.sync.closeForm()
 	state.settingsOpen = false
 	state.fileMenuOpen = false
 	state.recentOpen = false
@@ -716,8 +729,16 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return result
 		}
 		if event.Key == gfx.KeyEscape {
+			if event.Target == settingsSearchID && state.settings.search != nil && state.settings.search.String() != "" {
+				state.settings.search = text.NewEditor("")
+				state.settings.searchInput.Editor = state.settings.search
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 			state.dismissSettings()
 			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if event.Target == settingsSearchID {
+			return gfx.EventResult{}
 		}
 		if event.Modifiers == 0 && !state.settings.reset && state.session.Pending() == nil {
 			step := max(0, state.settings.scrollbar.Viewport.Height-settingsRowHeight)
@@ -1421,6 +1442,8 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	switch {
 	case contains(state.backlinks.rows, point):
 		state.backlinks.scroll += event.DeltaY
+	case contains(state.tags.rows, point):
+		state.tags.scroll += event.DeltaY
 	case contains(state.outlinePanel.rowsRect, point):
 		state.outlinePanel.scroll += event.DeltaY
 	case contains(state.workspaceSearch.resultsRect, point):
@@ -1519,6 +1542,9 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true}
 	}
 	if state.settingsOpen {
+		if event.Target == settingsSearchID && event.Modifiers == 0 {
+			return gfx.EventResult{}
+		}
 		return state.onSettingsShortcut(event)
 	}
 	if state.imageInspector.open {
@@ -2312,6 +2338,7 @@ func runMain() error {
 		}
 	}
 	state.loadImageHost()
+	state.loadSyncBackup()
 	state.loadAIConfig()
 	state.configureUpdates()
 	if recoveryEnabled() {

@@ -59,6 +59,7 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "复制为富文本 HTML", en: "Copy as Rich Text HTML", run: state.copyActiveAsRichHTML},
 		{zh: "打开设置", en: "Open Settings", shortcut: state.keybindingLabel(keybindings.AppSettings), run: state.openSettings},
 		{zh: "打开图片上传设置", en: "Open Image Upload Settings", run: func() { state.openSettingsSection(settingsImageHost) }},
+		{zh: "打开备份与同步设置", en: "Open Backup & Sync Settings", run: func() { state.openSettingsSection(settingsSync) }},
 		{zh: "关于与更新", en: "Open About & Updates", run: func() { state.openSettingsSection(settingsAbout) }},
 		{zh: "清理孤立图片", en: "Clean Orphan Images", run: func() { state.openMediaManager(); state.mediaManager.orphans = true }},
 		{zh: "切换侧栏", en: "Toggle Sidebar", shortcut: state.keybindingLabel(keybindings.ViewSidebar), run: func() { state.sidebar = !state.sidebar }},

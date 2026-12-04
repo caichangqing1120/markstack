@@ -499,6 +499,10 @@ func TestLargeFileTypingLatencyBudget(t *testing.T) {
 				p50 := latencies[len(latencies)/2]
 				p95 := latencies[(len(latencies)*95-1)/100]
 				t.Logf("%s (%s) typing latency (n=%d): p50=%v p95=%v (budget<%v)", spec.name, target.label, len(latencies), p50, p95, spec.p95Budget)
+				if raceDetectorEnabled {
+					t.Logf("%s (%s): skipping strict wall-clock p95 budget under -race instrumentation", spec.name, target.label)
+					continue
+				}
 				if p95 >= spec.p95Budget {
 					t.Fatalf("%s (%s) typing p95 %v >= budget %v (all=%v)", spec.name, target.label, p95, spec.p95Budget, latencies)
 				}

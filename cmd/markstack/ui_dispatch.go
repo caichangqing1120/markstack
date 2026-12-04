@@ -139,12 +139,14 @@ func (state *model) drainAsync() {
 	state.drainUIQueue()
 	state.drainWorkspaceSearch()
 	state.drainBacklinks()
+	state.drainTags()
 	state.drainMediaManager()
 	state.drainDiskWatch()
 	state.drainRecoveryErrors()
 	state.drainSessionManifestErrors()
 	state.drainAutoSave()
 	state.drainImageHost()
+	state.drainSync()
 }
 
 type documentIdentity struct {
@@ -231,6 +233,7 @@ func (state *model) shutdownBackground() {
 	state.backlinks.scan.stop()
 	state.closeMediaManager()
 	state.imageHost.closeForm()
+	state.sync.closeForm()
 	state.aiForm = nil
 	state.clearImagePaste()
 	state.cancelWorkspaceSearch()

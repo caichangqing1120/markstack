@@ -21,7 +21,7 @@ func (fragmentTOCRenderer) RegisterFuncs(register renderer.NodeRendererFuncRegis
 }
 
 var gfmFragment = goldmark.New(
-	goldmark.WithExtensions(extension.GFM, markdownsyntax.Markdown{}),
+	goldmark.WithExtensions(extension.GFM, extension.Footnote, markdownsyntax.Markdown{}),
 	goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(fragmentTOCRenderer{}, 100))),
 )
 

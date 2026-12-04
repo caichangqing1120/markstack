@@ -130,6 +130,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintDocument(canvas, theme, palette, editorBounds)
 	state.outlinePanel.filterRect, state.outlinePanel.rowsRect = ui.Rect{}, ui.Rect{}
 	state.backlinks.rows = ui.Rect{}
+	state.tags.rows = ui.Rect{}
 	state.aiChat.messagesRect = ui.Rect{}
 	if outlineWidth > 0 {
 		state.paintRightPane(canvas, theme, palette, ui.Rect{X: content.X + content.Width, Y: content.Y, Width: outlineWidth, Height: content.Height})

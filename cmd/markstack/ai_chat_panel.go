@@ -103,13 +103,15 @@ func (state *model) selectRightPane(tab string) {
 	}
 	state.aiChat.selected = tab == "ai"
 	state.backlinks.selected = tab == "backlinks"
-	state.backlinks.rows, state.outlinePanel.rowsRect = ui.Rect{}, ui.Rect{}
+	state.tags.selected = tab == "tags"
+	state.backlinks.rows, state.tags.rows, state.outlinePanel.rowsRect = ui.Rect{}, ui.Rect{}, ui.Rect{}
 	if state.aiChat.selected {
 		state.closeAIBar()
 		state.closeMCPPicker()
 		state.focusRequest = aiChatInputID
 	}
 	state.syncBacklinks()
+	state.syncTags()
 	state.invalidator.Invalidate()
 }
 

@@ -59,6 +59,28 @@ func TestPreferencesReadingThemesRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPreferencesBodyFontRoundTripAndValidation(t *testing.T) {
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	for _, font := range []string{"", "system", "mono"} {
+		want := DefaultPreferences()
+		want.BodyFont = font
+		if err := store.Save(want); err != nil {
+			t.Fatalf("save BodyFont=%q: %v", font, err)
+		}
+		if got, err := store.Load(); err != nil || got != want {
+			t.Fatalf("load BodyFont=%q: got=%+v, err=%v", font, got, err)
+		}
+	}
+	bad := DefaultPreferences()
+	bad.BodyFont = "comic"
+	if bad.Valid() {
+		t.Fatal("accepted unknown BodyFont")
+	}
+	if err := store.Save(bad); !errors.Is(err, ErrCorruptPreferences) {
+		t.Fatalf("saved unknown BodyFont: %v", err)
+	}
+}
+
 func TestPreferencesRejectsUnknownUpdateChannel(t *testing.T) {
 	state := DefaultPreferences()
 	state.UpdateChannel = "nightly"

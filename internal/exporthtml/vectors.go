@@ -47,7 +47,7 @@ func (documentRenderer) RegisterFuncs(register renderer.NodeRendererFuncRegister
 	})
 }
 
-var markdownParser = goldmark.New(goldmark.WithExtensions(extension.GFM, mathrender.Markdown{}, markdownsyntax.Markdown{}),
+var markdownParser = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote, mathrender.Markdown{}, markdownsyntax.Markdown{}),
 	goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(documentRenderer{}, 100))))
 
 func collectVectors(root ast.Node, source []byte, limit int) ([]Vector, error) {

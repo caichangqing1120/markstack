@@ -58,11 +58,14 @@ var (
 	backlinksTabID     = controlTree.ID(page, "backlinks-tab")
 	backlinksRefreshID = controlTree.ID(page, "backlinks-refresh")
 	backlinkRows       = controlTree.Sub(page, controlTree.Name("backlink-rows"))
+	unlinkedButtons    = controlTree.Sub(page, controlTree.Name("unlinked-link"))
 )
 
 type backlinksData struct {
-	rows       []workspace.Backlink
-	incomplete bool
+	rows               []workspace.Backlink
+	unlinked           []workspace.UnlinkedMention
+	incomplete         bool
+	unlinkedIncomplete bool
 }
 
 type backlinksPanel struct {
@@ -99,7 +102,11 @@ func (state *model) syncBacklinks() {
 	if target != "" {
 		panel.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (backlinksData, error) {
 			rows, incomplete, err := workspace.Backlinks(ctx, root, target)
-			return backlinksData{rows, incomplete}, err
+			if err != nil {
+				return backlinksData{rows: rows, incomplete: incomplete}, err
+			}
+			unlinked, unlinkedInc, _ := workspace.UnlinkedMentions(ctx, root, target)
+			return backlinksData{rows: rows, unlinked: unlinked, incomplete: incomplete, unlinkedIncomplete: unlinkedInc}, nil
 		})
 	}
 }
@@ -125,11 +132,14 @@ func (state *model) paintRightPane(canvas *gfx.Canvas, theme ui.Theme, palette c
 		selected = "ai"
 	} else if state.backlinks.selected {
 		selected = "backlinks"
+	} else if state.tags.selected {
+		selected = "tags"
 	}
-	paintSegmentedControl(canvas, ui.Rect{X: bounds.X + 10, Y: bounds.Y + 6, Width: bounds.Width - 20, Height: 28}, selected, []settingOption{
+	paintSegmentedControl(canvas, ui.Rect{X: bounds.X + 8, Y: bounds.Y + 6, Width: bounds.Width - 16, Height: 28}, selected, []settingOption{
 		{outlineTabID, "outline", state.local("大纲", "Outline"), state.local("大纲", "Outline")},
-		{backlinksTabID, "backlinks", state.local("反链", "Backlinks"), "反向链接 / Backlinks"},
-		{aiChatTabID, "ai", state.local("AI 助手", "AI Assistant"), state.local("AI 助手", "AI Assistant")},
+		{backlinksTabID, "backlinks", state.local("反链", "Links"), "反向链接 / Backlinks"},
+		{tagsTabID, "tags", state.local("标签", "Tags"), "标签 / Tags"},
+		{aiChatTabID, "ai", "AI", state.local("AI 助手", "AI Assistant")},
 	}, true, palette, state.selectRightPane)
 	if state.aiChat.selected {
 		state.paintAIChat(canvas, palette, bounds)
@@ -139,12 +149,19 @@ func (state *model) paintRightPane(canvas *gfx.Canvas, theme ui.Theme, palette c
 		state.paintBacklinks(canvas, palette, bounds)
 		return
 	}
+	if state.tags.selected {
+		state.paintTagsPane(canvas, palette, bounds)
+		return
+	}
 	state.paintOutline(canvas, theme, palette, bounds)
 }
 
 func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
 	panel := &state.backlinks
-	status := fmt.Sprintf("%d 处引用", len(panel.data.rows))
+	status := fmt.Sprintf(state.local("%d 处引用 · %d 处未链接", "%d linked · %d unlinked"), len(panel.data.rows), len(panel.data.unlinked))
+	if len(panel.data.unlinked) == 0 {
+		status = fmt.Sprintf(state.local("%d 处引用", "%d linked"), len(panel.data.rows))
+	}
 	switch {
 	case panel.target == "":
 		status = "请打开工作区内的 Markdown 文档"
@@ -152,7 +169,7 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 		status = "正在扫描…"
 	case panel.err != nil:
 		status = "扫描失败：" + panel.err.Error()
-	case panel.data.incomplete:
+	case panel.data.incomplete || panel.data.unlinkedIncomplete:
 		status += " · 结果不完整"
 	}
 	header := ui.Rect{X: bounds.X + 10, Y: bounds.Y + 37, Width: bounds.Width - 20, Height: 26}
@@ -162,14 +179,23 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 	}
 	canvas.Label(ellipsize(canvas, status, header.Width, 11), header, gfx.TextStyle{Size: 11, Color: palette.muted})
 	panel.rows = ui.Rect{X: bounds.X + 7, Y: bounds.Y + 67, Width: bounds.Width - 14, Height: max(0, bounds.Height-67)}
-	panel.scroll = max(0, min(panel.scroll, float32(len(panel.data.rows)*backlinkRowHeight)-panel.rows.Height))
+	const sectionHeaderH = 26
+	totalH := float32(len(panel.data.rows) * backlinkRowHeight)
+	if len(panel.data.unlinked) > 0 {
+		totalH += sectionHeaderH + float32(len(panel.data.unlinked)*backlinkRowHeight)
+	}
+	panel.scroll = max(0, min(panel.scroll, max(0, totalH-panel.rows.Height)))
 	canvas.Clip(panel.rows)
 	defer canvas.Unclip()
-	for index := int(panel.scroll / backlinkRowHeight); index < len(panel.data.rows); index++ {
-		link := panel.data.rows[index]
-		row := ui.Rect{X: panel.rows.X, Y: panel.rows.Y + float32(index*backlinkRowHeight) - panel.scroll, Width: panel.rows.Width, Height: backlinkRowHeight}
+	y := panel.rows.Y - panel.scroll
+	for index, link := range panel.data.rows {
+		row := ui.Rect{X: panel.rows.X, Y: y, Width: panel.rows.Width, Height: backlinkRowHeight}
+		y += backlinkRowHeight
 		if row.Y >= panel.rows.Y+panel.rows.Height {
 			break
+		}
+		if row.Y+row.Height <= panel.rows.Y {
+			continue
 		}
 		id := backlinkRows.At(index)
 		if canvas.Hovered() == id || canvas.FocusVisible() == id {
@@ -177,16 +203,65 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 		}
 		label := fmt.Sprintf("%s:%d", link.Relative, link.Line)
 		location := ui.Rect{X: row.X + 8, Y: row.Y + 3, Width: row.Width - 16, Height: 20}
-		context := location
-		context.Y += 19
+		contextRect := location
+		contextRect.Y += 19
 		canvas.Label(ellipsizeWeight(canvas, label, location.Width, palette.textSize(12), gfx.WeightMedium), location, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
-		canvas.Label(ellipsize(canvas, link.Context, context.Width, palette.textSize(11)), context, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
+		canvas.Label(ellipsize(canvas, link.Context, contextRect.Width, palette.textSize(11)), contextRect, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
 		canvas.HitWithOptions(id, row, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: link.Context})
 		if canvas.Clicked(id) {
 			state.openBacklink(link)
-			break
+			return
 		}
 	}
+	if len(panel.data.unlinked) > 0 {
+		if y+sectionHeaderH > panel.rows.Y && y < panel.rows.Y+panel.rows.Height {
+			canvas.Label(state.local("未链接提及", "Unlinked Mentions"), ui.Rect{X: panel.rows.X + 8, Y: y + 4, Width: panel.rows.Width - 16, Height: 18}, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: palette.inkSecondary})
+		}
+		y += sectionHeaderH
+		for index, mention := range panel.data.unlinked {
+			row := ui.Rect{X: panel.rows.X, Y: y, Width: panel.rows.Width, Height: backlinkRowHeight}
+			y += backlinkRowHeight
+			if row.Y >= panel.rows.Y+panel.rows.Height {
+				break
+			}
+			if row.Y+row.Height <= panel.rows.Y {
+				continue
+			}
+			btnW := float32(52)
+			textW := max(0, row.Width-btnW-18)
+			label := fmt.Sprintf("%s:%d", mention.Relative, mention.Line)
+			location := ui.Rect{X: row.X + 8, Y: row.Y + 3, Width: textW, Height: 20}
+			ctxRect := ui.Rect{X: row.X + 8, Y: row.Y + 22, Width: textW, Height: 20}
+			canvas.Label(ellipsizeWeight(canvas, label, textW, palette.textSize(12), gfx.WeightMedium), location, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
+			canvas.Label(ellipsize(canvas, mention.Context, textW, palette.textSize(11)), ctxRect, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
+			btnRect := ui.Rect{X: row.X + row.Width - btnW - 6, Y: row.Y + (row.Height-24)/2, Width: btnW, Height: 24}
+			mCopy := mention
+			button(canvas, unlinkedButtons.At(index), state.local("链接", "Link"), btnRect, false, palette, func() {
+				state.linkUnlinkedMention(mCopy)
+			})
+		}
+	}
+}
+
+func (state *model) linkUnlinkedMention(mention workspace.UnlinkedMention) {
+	if state.session.Root == "" || state.backlinks.target == "" {
+		return
+	}
+	targetFull := filepath.Join(state.session.Root, filepath.FromSlash(mention.Relative))
+	for _, doc := range state.session.Tabs {
+		if doc.SavedLocation() == targetFull && doc.Dirty() {
+			state.message = state.local("引用文档有未保存修改，请先保存后再转链", "Source note has unsaved edits; save before linking")
+			return
+		}
+	}
+	if _, err := workspace.ConvertMentionToLink(state.session.Root, state.backlinks.target, mention); err != nil {
+		state.message = state.local("转换链接失败：", "Could not create link: ") + err.Error()
+		return
+	}
+	msg := state.local("已将提及转为双向链接", "Converted mention to Markdown link")
+	state.message = msg
+	state.showToast(msg, msg)
+	state.refreshBacklinks()
 }
 
 func (state *model) openBacklink(link workspace.Backlink) {

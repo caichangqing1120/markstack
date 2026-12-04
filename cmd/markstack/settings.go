@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
@@ -63,6 +64,11 @@ var (
 	readingParchmentID        = controlTree.ID(page, "reading-parchment")
 	readingAcademicID         = controlTree.ID(page, "reading-academic")
 	readingNordID             = controlTree.ID(page, "reading-nord")
+	bodyFontSystemID          = controlTree.ID(page, "body-font-system")
+	bodyFontMonoID            = controlTree.ID(page, "body-font-mono")
+	settingsSearchID          = controlTree.ID(page, "settings-search")
+	settingsBackID            = controlTree.ID(page, "settings-back")
+	settingsSearchHits        = controlTree.Sub(page, controlTree.Name("settings-search-hits"))
 )
 
 type settingsSection uint8
@@ -75,6 +81,7 @@ const (
 	settingsAbout
 	settingsAI
 	settingsMCP
+	settingsSync
 )
 
 type settingsPanel struct {
@@ -87,6 +94,15 @@ type settingsPanel struct {
 	scrollbar         components.ScrollAreaGeometry
 	dragging          bool
 	thumbGrab         float32
+	search            *text.Editor
+	searchInput       app.TextInput
+}
+
+func (panel *settingsPanel) ensureSearch() {
+	if panel.search == nil {
+		panel.search = text.NewEditor("")
+		panel.searchInput = app.TextInput{}
+	}
 }
 
 func (state *model) local(zh, english string) string {
@@ -263,10 +279,13 @@ func (state *model) openSettingsSection(section settingsSection) {
 
 func (state *model) selectSettingsSection(section settingsSection) {
 	state.imageHost.closeForm()
+	state.sync.closeForm()
 	state.closeAIMCPForm()
 	state.settings = settingsPanel{section: section}
 	if section == settingsImageHost {
 		state.initImageHostForm()
+	} else if section == settingsSync {
+		state.initSyncForm()
 	} else if section == settingsAI || section == settingsMCP {
 		state.initAIMCPForm()
 	}
@@ -307,78 +326,112 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	view := settingsView{state: state, canvas: canvas, theme: theme, palette: palette}
 	canDismiss := !state.updates.installing
 	closeLabel := state.local("关闭设置", "Close Settings")
-	const sidebarWidth = float32(192)
-	width, height := min(float32(780), viewport.Width-48), min(float32(548), viewport.Height-48)
-	box, dismissed := paintModalSurface(canvas, palette, viewport, settingsBackdropID, closeLabel, canDismiss, width, height, palette.bar)
-	if dismissed {
-		state.dismissSettings()
-		return
-	}
-	// Sidebar surface clipped neatly to the modal's rounded left edge
-	canvas.Clip(ui.Rect{X: box.X, Y: box.Y, Width: sidebarWidth, Height: box.Height})
-	canvas.Rounded(box, radiusLG, palette.sidebar)
-	canvas.Unclip()
-	canvas.RoundedBorder(box, radiusLG, 1, palette.borderControl, ui.Color{})
-	canvas.Fill(ui.Rect{X: box.X + sidebarWidth, Y: box.Y + 1, Width: 1, Height: height - 2}, palette.border)
+
+	// Full-canvas Editorial Studio surface: register backdrop hit so pointer drops & scroll stay captured.
+	canvas.Fill(viewport, palette.bar)
+	canvas.HitWithOptions(settingsBackdropID, viewport, closeLabel, gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
+
+	sidebarWidth := min(float32(224), max(float32(174), viewport.Width*0.24))
+	canvas.Fill(ui.Rect{X: viewport.X, Y: viewport.Y, Width: sidebarWidth, Height: viewport.Height}, palette.sidebar)
+	canvas.Fill(ui.Rect{X: viewport.X + sidebarWidth, Y: viewport.Y, Width: 1, Height: viewport.Height}, palette.border)
+
 	panel := &state.settings
+	panel.ensureSearch()
 	local := state.local
-	view.label(local("设置", "Settings"), ui.Rect{X: box.X + 20, Y: box.Y + 18, Width: sidebarWidth - 40, Height: 28}, 15, gfx.WeightSemibold, palette.ink)
-	closeBounds := ui.Rect{X: box.X + width - 44, Y: box.Y + 16, Width: 28, Height: 28}
+	view.label(local("设置", "Settings"), ui.Rect{X: viewport.X + 18, Y: viewport.Y + 16, Width: sidebarWidth - 36, Height: 26}, 15, gfx.WeightSemibold, palette.ink)
+
+	searchRect := ui.Rect{X: viewport.X + 12, Y: viewport.Y + 48, Width: sidebarWidth - 24, Height: 30}
+	searchFocused := canvas.Focused() == settingsSearchID
+	searchTheme := theme
+	searchTheme.Metrics.FontSizeM = state.uiSize(12)
+	searchTheme.Input = palette.borderControl
+	components.PaintInput(canvas, searchTheme, searchRect, components.InputSnapshot{
+		ID:              settingsSearchID,
+		Label:           local("搜索设置", "Search settings"),
+		Placeholder:     local("搜索设置…", "Search settings…"),
+		Value:           panel.search.String(),
+		Focused:         searchFocused,
+		PlatformEditing: searchFocused && panel.search.String() != "",
+		ShowCaret:       searchFocused && panel.search.String() == "",
+	})
+
+	closeBounds := ui.Rect{X: viewport.X + viewport.Width - 46, Y: viewport.Y + 16, Width: 30, Height: 30}
 	iconButton(canvas, settingsCloseID, icons.X, "", closeLabel, closeBounds, false, !canDismiss, palette, state.dismissSettings)
 	if canDismiss {
 		canvas.SetInitialFocus(settingsCloseID)
 		canvas.SetEscapeTarget(settingsCloseID)
 	}
+
 	tabs := [...]struct {
+		section        settingsSection
 		id             gfx.ID
 		icon           gfx.Icon
 		name, subtitle string
 	}{
-		{settingsGeneralID, icons.Settings2, local("外观与通用", "General"), local("外观、语言与应用偏好", "Appearance, language, and app preferences")},
-		{settingsWritingID, icons.Pencil, local("写作与导出", "Writing & Export"), local("编辑体验、阅读主题与 PDF 排版", "Editor behavior, reading themes, and PDF layout")},
-		{settingsShortcutsID, icons.Keyboard, local("快捷键", "Keyboard Shortcuts"), local("查看与自定义快捷键", "View and customize keyboard shortcuts")},
-		{settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Upload"), local("本地保存与云端对象存储配置", "Local saving and cloud upload settings")},
-		{settingsAboutID, icons.Info, local("关于与更新", "About & Updates"), local("版本、诊断信息与软件更新", "Version, diagnostics, and software updates")},
-		{settingsAIID, icons.NotebookPen, local("AI 助手", "AI Assistant"), local("模型服务商与默认模型配置", "Model providers and default model")},
-		{settingsMCPID, icons.Workflow, "MCP", local("本地 MCP 服务与外部只读资源", "Local MCP server and external read-only resources")},
+		{settingsGeneral, settingsGeneralID, icons.Settings2, local("外观与通用", "General"), local("外观、语言与应用偏好", "Appearance, language, and app preferences")},
+		{settingsWriting, settingsWritingID, icons.Pencil, local("写作与导出", "Writing & Export"), local("编辑体验、阅读主题与 PDF 排版", "Editor behavior, reading themes, and PDF layout")},
+		{settingsShortcuts, settingsShortcutsID, icons.Keyboard, local("快捷键", "Keyboard Shortcuts"), local("查看与自定义快捷键", "View and customize keyboard shortcuts")},
+		{settingsImageHost, settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Upload"), local("本地保存与云端对象存储配置", "Local saving and cloud upload settings")},
+		{settingsSync, settingsSyncID, icons.RefreshCw, local("备份与同步", "Backup & Sync"), local("端到端加密备份与多端同步", "Encrypted backups and remote sync")},
+		{settingsAI, settingsAIID, icons.NotebookPen, local("AI 助手", "AI Assistant"), local("模型服务商与默认模型配置", "Model providers and default model")},
+		{settingsMCP, settingsMCPID, icons.Workflow, "MCP", local("本地 MCP 服务与外部只读资源", "Local MCP server and external read-only resources")},
+		{settingsAbout, settingsAboutID, icons.Info, local("关于与更新", "About & Updates"), local("版本、诊断信息与软件更新", "Version, diagnostics, and software updates")},
 	}
 	navEnabled := canDismiss && !panel.reset && !panel.shortcutsResetAll
 	if navEnabled {
-		for index, item := range tabs {
-			if section := settingsSection(index); section != panel.section && canvas.Clicked(item.id) {
-				state.selectSettingsSection(section)
+		for _, item := range tabs {
+			if item.section != panel.section && canvas.Clicked(item.id) {
+				state.selectSettingsSection(item.section)
+				panel.ensureSearch()
 				break
 			}
 		}
 	}
-	navStep := palette.scaled(38)
-	navHeight := palette.scaled(34)
+	panel.ensureSearch()
+	navStep := palette.scaled(33)
+	navHeight := palette.scaled(30)
+	searching := strings.TrimSpace(panel.search.String()) != ""
+	activeTab := tabs[0]
 	for index, item := range tabs {
-		bounds := ui.Rect{X: box.X + 12, Y: box.Y + 58 + float32(index)*navStep, Width: sidebarWidth - 24, Height: navHeight}
-		view.navigation(item.id, item.icon, item.name, bounds, panel.section == settingsSection(index), navEnabled)
+		if item.section == panel.section {
+			activeTab = item
+		}
+		bounds := ui.Rect{X: viewport.X + 12, Y: viewport.Y + 86 + float32(index)*navStep, Width: sidebarWidth - 24, Height: navHeight}
+		view.navigation(item.id, item.icon, item.name, bounds, !searching && panel.section == item.section, navEnabled)
 	}
-	headerX := box.X + sidebarWidth + 24
-	headerW := closeBounds.X - headerX - 12
-	active := tabs[panel.section]
-	view.label(active.name, ui.Rect{X: headerX, Y: box.Y + 15, Width: headerW, Height: 26}, 16, gfx.WeightSemibold, palette.ink)
-	view.label(active.subtitle, ui.Rect{X: headerX, Y: box.Y + 41, Width: headerW, Height: 18}, 12, gfx.WeightRegular, palette.muted)
-	canvas.Fill(ui.Rect{X: box.X + sidebarWidth + 1, Y: box.Y + 68, Width: width - sidebarWidth - 2, Height: 1}, palette.border)
+
+	backRect := ui.Rect{X: viewport.X + 12, Y: viewport.Y + viewport.Height - 42, Width: sidebarWidth - 24, Height: 30}
+	view.buttonVariant(settingsBackID, local("返回写作", "Back to Editor"), icons.ArrowLeft, backRect, btnGhost, canDismiss, state.dismissSettings)
+
+	rightX := viewport.X + sidebarWidth + 1
+	rightW := max(0, viewport.Width-sidebarWidth-1)
+	colW := min(float32(720), max(float32(320), rightW-36))
+	const gutter = float32(6)
+	bodyW := min(rightW-8, colW+gutter+10)
+	colX := rightX + max(4, (rightW-bodyW)/2)
+	headerTitle := activeTab.name
+	if searching {
+		headerTitle = local("搜索设置", "Search Settings")
+	}
+	view.label(headerTitle, ui.Rect{X: colX, Y: viewport.Y + 15, Width: max(80, closeBounds.X-colX-12), Height: 32}, 20, gfx.WeightSemibold, palette.ink)
+
 	feedback := panel.feedback
 	if panel.section == settingsImageHost && state.imageHost.form != nil {
 		feedback = state.imageHost.form.feedback
+	} else if panel.section == settingsSync && state.sync.form != nil {
+		feedback = state.sync.form.feedback
 	} else if (panel.section == settingsAI || panel.section == settingsMCP) && state.aiForm != nil {
 		feedback = state.aiForm.feedback
 	} else if state.settingsError != "" {
 		feedback = state.settingsError
 	}
-	body := ui.Rect{X: headerX, Y: box.Y + 80, Width: width - sidebarWidth - 34, Height: height - 92}
+	body := ui.Rect{X: colX, Y: viewport.Y + 62, Width: bodyW, Height: max(80, viewport.Height-74)}
 	if feedback != "" {
 		body.Height -= 30
 		barRect := ui.Rect{X: body.X, Y: body.Y + body.Height + 6, Width: body.Width - 10, Height: 24}
 		view.label(feedback, barRect, 12, gfx.WeightMedium, palette.inkSecondary)
 	}
-	const gutter = float32(6)
-	contentWidth := body.Width - gutter - 10
+	contentWidth := max(0, body.Width-gutter-10)
 	if panel.reset {
 		panel.scrollbar = components.ScrollAreaGeometry{}
 		body.Width = contentWidth
@@ -389,6 +442,12 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		panel.scrollbar = components.ScrollAreaGeometry{}
 		body.Width = contentWidth
 		view.paintResetShortcuts(body)
+		return
+	}
+	if searching {
+		panel.scrollbar = components.ScrollAreaGeometry{}
+		body.Width = contentWidth
+		view.paintSettingsSearch(body, panel.search.String())
 		return
 	}
 	scrollTheme := theme
@@ -411,6 +470,8 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		view.paintShortcuts(content)
 	case settingsImageHost:
 		view.paintImageHost(content)
+	case settingsSync:
+		view.paintSyncSection(content)
 	case settingsAbout:
 		view.paintAbout(content)
 	case settingsAI:
@@ -472,6 +533,7 @@ func (state *model) dismissSettings() {
 		state.settings.shortcutsResetAll = false
 	} else {
 		state.imageHost.closeForm()
+		state.sync.closeForm()
 		state.closeAIMCPForm()
 		state.settings.capturing = keybindings.None
 		state.settingsOpen = false
@@ -493,8 +555,8 @@ func (view settingsView) label(text string, bounds ui.Rect, size, weight float32
 func (view settingsView) navigation(id gfx.ID, icon gfx.Icon, title string, bounds ui.Rect, active, enabled bool) {
 	color, weight := view.palette.inkSecondary, float32(gfx.WeightMedium)
 	if active {
-		view.canvas.Rounded(bounds, radiusMD, view.palette.selected)
-		color, weight = view.palette.accent, gfx.WeightSemibold
+		view.canvas.Rounded(bounds, radiusMD, view.palette.navSelected)
+		color, weight = view.palette.ink, gfx.WeightSemibold
 	} else if enabled && view.canvas.Hovered() == id {
 		view.canvas.Rounded(bounds, radiusMD, view.palette.hover)
 		color = view.palette.ink
@@ -549,19 +611,22 @@ func (view settingsView) buttonVariant(id gfx.ID, caption string, icon gfx.Icon,
 }
 
 const (
-	settingsRowHeight    = float32(40)
-	settingsInset        = float32(16)
+	settingsRowHeight    = float32(42)
+	settingsInset        = float32(18)
 	settingsShortControl = float32(156)
 	settingsLongControl  = float32(240)
 )
 
 func (view settingsView) rowH() float32               { return view.palette.scaled(settingsRowHeight) }
-func (view settingsView) subRowH() float32            { return view.palette.scaled(54) }
+func (view settingsView) subRowH() float32            { return view.palette.scaled(56) }
 func (view settingsView) btnH() float32               { return view.palette.scaled(30) }
 func (view settingsView) headingH() float32           { return view.palette.scaled(22) }
 func (view settingsView) groupGap() float32           { return view.palette.scaled(14) }
-func (view settingsView) swatchesH() float32          { return view.palette.scaled(86) }
-func (view settingsView) aboutHeroH() float32         { return view.palette.scaled(68) }
+func (view settingsView) typographyPreviewH() float32 { return view.palette.scaled(74) }
+func (view settingsView) swatchesH() float32          { return view.palette.scaled(90) }
+func (view settingsView) aboutHeroH() float32         { return view.palette.scaled(72) }
+func (view settingsView) aboutGridH() float32         { return view.palette.scaled(124) }
+func (view settingsView) aboutLinksH() float32        { return view.palette.scaled(68) }
 func (view settingsView) aboutUpdateStatusH() float32 { return view.palette.scaled(72) }
 
 func (view settingsView) groupHeight(rows, subRows int) float32 {
@@ -573,8 +638,9 @@ func (view settingsView) contentHeight() float32 {
 	switch view.state.settings.section {
 	case settingsWriting:
 		return view.groupHeight(5, 0) + view.groupGap() +
+			view.typographyPreviewH() + view.groupGap() +
 			view.headingH() + view.swatchesH() + view.groupGap() +
-			view.groupHeight(2, 0) + view.groupGap() +
+			view.groupHeight(3, 0) + view.groupGap() +
 			view.groupHeight(4, 0) + bottomPad
 	case settingsShortcuts:
 		height := view.groupHeight(1, 0) + view.groupGap() + bottomPad
@@ -584,6 +650,8 @@ func (view settingsView) contentHeight() float32 {
 		return height
 	case settingsImageHost:
 		return view.groupHeight(view.imageHostRows(), 0) + bottomPad
+	case settingsSync:
+		return view.syncSectionContentHeight() + bottomPad
 	case settingsAI:
 		return view.aiSectionContentHeight() + bottomPad
 	case settingsMCP:
@@ -591,9 +659,9 @@ func (view settingsView) contentHeight() float32 {
 	case settingsAbout:
 		updatesH := view.headingH() + 2*view.rowH() + view.subRowH() + view.aboutUpdateStatusH()
 		return view.aboutHeroH() + view.groupGap() +
-			view.groupHeight(3, 0) + view.groupGap() +
+			view.headingH() + view.aboutGridH() + view.groupGap() +
 			updatesH + view.groupGap() +
-			view.groupHeight(1, 0) + bottomPad
+			view.headingH() + view.aboutLinksH() + bottomPad
 	default:
 		return view.groupHeight(3, 2) + view.groupGap() + view.groupHeight(2, 0) + bottomPad
 	}
@@ -607,7 +675,6 @@ func (view settingsView) groupSized(bounds ui.Rect, title string, bodyHeight flo
 	view.heading(bounds, title)
 	bounds.Y += view.headingH()
 	bounds.Height = bodyHeight
-	view.canvas.Elevate(bounds, radiusCard, gfx.ShadowXS)
 	view.canvas.RoundedBorder(bounds, radiusCard, 1, view.palette.border, view.palette.elevated)
 	return bounds
 }
@@ -740,20 +807,35 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	label = local("专注模式", "Focus mode")
 	view.toggle(focusModeToggleID, view.row(card, 4, label, 48), label, prefs.FocusMode, func(next *session.Preferences) { next.FocusMode = !next.FocusMode })
 	bounds.Y += view.groupHeight(5, 0) + view.groupGap()
+	view.paintTypographyPreview(bounds)
+	bounds.Y += view.typographyPreviewH() + view.groupGap()
 	view.paintReadingThemes(bounds)
 	bounds.Y += view.headingH() + view.swatchesH() + view.groupGap()
-	card = view.group(bounds, local("Markdown 排版", "Markdown layout"), 2)
-	view.options(view.row(card, 0, local("行距", "Line spacing"), settingsLongControl), prefs.LineSpacing, []settingOption{
+	card = view.group(bounds, local("Markdown 排版", "Markdown layout"), 3)
+	bodyFont := prefs.BodyFont
+	if bodyFont == "" {
+		bodyFont = "system"
+	}
+	view.options(view.row(card, 0, local("正文字体", "Body font"), settingsShortControl), bodyFont, []settingOption{
+		{bodyFontSystemID, "system", local("系统默认", "System"), local("使用系统默认正文字体", "Use system proportional font")},
+		{bodyFontMonoID, "mono", local("等宽打字机", "Monospace"), local("使用等宽字体阅读与导出", "Use monospace font for reading and export")},
+	}, func(next *session.Preferences, value string) {
+		if value == "system" {
+			value = ""
+		}
+		next.BodyFont = value
+	})
+	view.options(view.row(card, 1, local("行距", "Line spacing"), settingsLongControl), prefs.LineSpacing, []settingOption{
 		{lineSpacingCompactID, "compact", local("紧凑", "Compact"), ""},
 		{lineSpacingStandardID, "standard", local("标准", "Standard"), ""},
 		{lineSpacingRelaxedID, "relaxed", local("宽松", "Relaxed"), ""},
 	}, func(next *session.Preferences, value string) { next.LineSpacing = value })
-	view.options(view.row(card, 1, local("页面宽度", "Page width"), settingsLongControl), prefs.EditorWidth, []settingOption{
+	view.options(view.row(card, 2, local("页面宽度", "Page width"), settingsLongControl), prefs.EditorWidth, []settingOption{
 		{editorWidthStandardID, "standard", local("标准", "Standard"), ""},
 		{editorWidthWideID, "wide", local("宽屏", "Wide"), ""},
 		{editorWidthFullID, "full", local("全宽", "Full"), ""},
 	}, func(next *session.Preferences, value string) { next.EditorWidth = value })
-	bounds.Y += view.groupHeight(2, 0) + view.groupGap()
+	bounds.Y += view.groupHeight(3, 0) + view.groupGap()
 	view.paintPDFExport(bounds)
 }
 
@@ -829,7 +911,8 @@ func (view settingsView) paintShortcuts(bounds ui.Rect) {
 			if capturing {
 				caption = local("请按快捷键…", "Press shortcut…")
 			}
-			view.buttonNamed(shortcutBindingButtons.At(int(action)), caption, local(zh, en)+": "+caption, ui.Rect{X: row.X, Y: row.Y, Width: 146, Height: row.Height}, capturing, true, func() {
+			keycapRect := ui.Rect{X: row.X, Y: row.Y + 1, Width: 146, Height: row.Height - 2}
+			view.paintKeycapButton(shortcutBindingButtons.At(int(action)), caption, local(zh, en)+": "+caption, keycapRect, capturing, func() {
 				if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
 					state.settings.feedback = local("请先完成文字输入", "Finish typing first")
 					return
@@ -950,6 +1033,92 @@ func (view settingsView) paintResetShortcuts(bounds ui.Rect) {
 	view.canvas.SetEscapeTarget(cancelResetShortcutsID)
 }
 
+func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
+	state := view.state
+	local := state.local
+	prefs := state.preferences
+	appearance := readingAppearance(prefs.ReadingTheme, state.dark, view.palette)
+	card := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.typographyPreviewH()}
+	view.canvas.RoundedBorder(card, radiusCard, 1, view.palette.border, appearance.palette.background)
+
+	mono := prefs.BodyFont == "mono"
+	sampleTitle := local("墨栈 · Editorial Studio 排版预览", "MarkStack · Editorial Studio Preview")
+	sampleBody := local("正文以 ", "Body text at ") + strconv.Itoa(prefs.ReadingSize) + "px · " + prefs.LineSpacing + " · " + prefs.EditorWidth
+	padX := float32(18)
+	quoteRect := ui.Rect{X: card.X + padX, Y: card.Y + 14, Width: 3, Height: card.Height - 28}
+	view.canvas.Rounded(quoteRect, 1.5, appearance.link)
+	titleRect := ui.Rect{X: card.X + padX + 14, Y: card.Y + 12, Width: card.Width - padX*2 - 14, Height: view.palette.scaled(22)}
+	view.canvas.Label(ellipsizeWeight(view.canvas, sampleTitle, titleRect.Width, state.uiSize(14), gfx.WeightSemibold), titleRect, gfx.TextStyle{
+		Size: state.uiSize(14), Weight: gfx.WeightSemibold, Color: appearance.palette.ink, Mono: mono,
+	})
+	bodyRect := ui.Rect{X: titleRect.X, Y: titleRect.Y + titleRect.Height + 4, Width: titleRect.Width, Height: view.palette.scaled(20)}
+	view.canvas.Label(ellipsize(view.canvas, sampleBody, bodyRect.Width, state.uiSize(12)), bodyRect, gfx.TextStyle{
+		Size: state.uiSize(12), Weight: gfx.WeightRegular, Color: appearance.palette.muted, Mono: mono,
+	})
+}
+
+func (view settingsView) paintKeycapButton(id gfx.ID, caption, label string, bounds ui.Rect, capturing bool, action func()) {
+	fill, border, color := view.palette.bar, view.palette.borderControl, view.palette.ink
+	if capturing {
+		fill, border, color = view.palette.selected, view.palette.accent, view.palette.accent
+	} else if view.canvas.Hovered() == id {
+		fill = view.palette.hover
+	}
+	view.canvas.RoundedBorder(bounds, radiusSM, 1, border, fill)
+	textSize := view.palette.textSize(11.5)
+	view.canvas.LabelCenter(ellipsizeWeight(view.canvas, caption, bounds.Width-12, textSize, gfx.WeightSemibold), bounds, gfx.TextStyle{
+		Size: textSize, Weight: gfx.WeightSemibold, Color: color, Mono: true,
+	})
+	view.control(id, label, bounds, radiusSM, capturing, true, action)
+}
+
+type settingsSearchItem struct {
+	section      settingsSection
+	zh, en, keys string
+}
+
+func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
+	state := view.state
+	local := state.local
+	q := strings.ToLower(strings.TrimSpace(query))
+	catalog := []settingsSearchItem{
+		{settingsGeneral, "外观（浅色/深色）", "Appearance (Light / Dark)", "theme dark light skin 外观 浅色 深色"},
+		{settingsGeneral, "界面语言与字号", "Language & UI Text Size", "language chinese english font size 语言 中文 英文 缩放"},
+		{settingsGeneral, "标签栏与编号", "Tabs & Tab Numbers", "tab numbers always show 标签 序号"},
+		{settingsWriting, "正文字号与字体", "Editor Size & Body Font", "font mono reading source size 字体 字号 等宽"},
+		{settingsWriting, "阅读主题风格", "Reading Themes", "theme standard soft github parchment nord 主题 羊皮纸"},
+		{settingsWriting, "自动保存 / 打字机 / 专注模式", "Auto-save / Typewriter / Focus Mode", "autosave typewriter focus 保存 打字机 专注"},
+		{settingsWriting, "PDF 导出与目录", "PDF Export & TOC", "pdf header footer toc academic 页眉 页脚 目录"},
+		{settingsShortcuts, "自定义键盘快捷键", "Customize Keyboard Shortcuts", "shortcut keybinding keymap 快捷键 键位"},
+		{settingsImageHost, "图床配置（HTTP / S3 / 本地）", "Image Hosting (HTTP / S3 / Local)", "image s3 http oss r2 minio 图床 上传"},
+		{settingsSync, "加密备份与多端同步（WebDAV / S3 / Git）", "Encrypted Backup & Sync (WebDAV / S3 / Git)", "sync backup webdav s3 git aes 备份 同步 加密"},
+		{settingsAI, "AI 助手与模型服务商", "AI Assistant & Providers", "ai openai anthropic claude codex model 模型"},
+		{settingsMCP, "本地 MCP 服务与外部源", "Local MCP Server & Sources", "mcp server token stdio claude cursor 工具"},
+		{settingsAbout, "版本信息、诊断与软件更新", "About, Diagnostics & Updates", "about version update channel diagnostics 关于 更新 版本"},
+	}
+	var matches []settingsSearchItem
+	for _, item := range catalog {
+		hay := strings.ToLower(item.zh + " " + item.en + " " + item.keys)
+		if strings.Contains(hay, q) {
+			matches = append(matches, item)
+		}
+	}
+	if len(matches) == 0 {
+		card := view.group(bounds, local("未找到匹配设置", "No matching settings"), 1)
+		view.label(local("请尝试其他关键词，如“主题”“字体”“AI”“PDF”。", "Try another keyword such as theme, font, AI, or PDF."), view.cardRow(card, 0), 12, gfx.WeightRegular, view.palette.muted)
+		return
+	}
+	card := view.group(bounds, local("匹配结果", "Matches"), len(matches))
+	for index, item := range matches {
+		title := local(item.zh, item.en)
+		btn := view.row(card, index, title, 86)
+		targetSection := item.section
+		view.buttonNamed(settingsSearchHits.At(index), local("前往", "Open"), title, btn, false, true, func() {
+			state.selectSettingsSection(targetSection)
+		})
+	}
+}
+
 func (view settingsView) paintReadingThemes(bounds ui.Rect) {
 	local := view.state.local
 	view.heading(bounds, local("阅读主题", "Reading Themes"))
@@ -969,22 +1138,24 @@ func (view settingsView) paintReadingThemes(bounds ui.Rect) {
 		active := view.state.preferences.ReadingTheme == option.value
 		border, stroke, fill, color, weight := view.palette.border, float32(1), view.palette.elevated, view.palette.ink, float32(gfx.WeightMedium)
 		if active {
-			border, stroke, fill, color, weight = view.palette.accent, 1.5, view.palette.elevated, view.palette.accent, gfx.WeightSemibold
+			border, stroke, fill, color, weight = view.palette.ink, 1.5, view.palette.elevated, view.palette.ink, gfx.WeightSemibold
 		} else if view.canvas.Hovered() == option.id {
 			border = view.palette.borderControl
 			fill = view.palette.elevated.Mix(view.palette.ink, 0.03)
 		}
-		view.canvas.Elevate(box, radiusMD, gfx.ShadowXS)
 		view.canvas.RoundedBorder(box, radiusMD, stroke, border, fill)
-		swatch := ui.Rect{X: box.X + 10, Y: box.Y + (box.Height-24)/2, Width: 28, Height: 24}
-		view.canvas.RoundedBorder(swatch, radiusSM, 1, appearance.tableBorder, appearance.palette.background)
-		view.canvas.LabelCenter("Aa", swatch, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: appearance.palette.ink})
+		miniPage := ui.Rect{X: box.X + 8, Y: box.Y + (box.Height-26)/2, Width: 32, Height: 26}
+		view.canvas.RoundedBorder(miniPage, radiusSM, 1, appearance.tableBorder, appearance.palette.background)
+		view.canvas.Rounded(ui.Rect{X: miniPage.X + 4, Y: miniPage.Y + 5, Width: 2, Height: 16}, 1, appearance.link)
+		view.canvas.LabelCenter("Aa", ui.Rect{X: miniPage.X + 6, Y: miniPage.Y, Width: miniPage.Width - 6, Height: miniPage.Height}, gfx.TextStyle{
+			Size: 11, Weight: gfx.WeightSemibold, Color: appearance.palette.ink,
+		})
 		rightInset := float32(8)
 		if active {
-			view.canvas.DrawIcon(icons.Check, ui.Rect{X: box.X + box.Width - 22, Y: box.Y + (box.Height-13)/2, Width: 13, Height: 13}, view.palette.accent)
+			view.canvas.DrawIcon(icons.Check, ui.Rect{X: box.X + box.Width - 22, Y: box.Y + (box.Height-13)/2, Width: 13, Height: 13}, view.palette.ink)
 			rightInset = 26
 		}
-		view.label(option.caption, box.Inset(gfx.Insets{Left: 46, Right: rightInset}), 12, weight, color)
+		view.label(option.caption, box.Inset(gfx.Insets{Left: 48, Right: rightInset}), 12, weight, color)
 		view.control(option.id, option.label, box, radiusMD, active, true, func() {
 			view.change(func(next *session.Preferences) { next.ReadingTheme = option.value })
 		})

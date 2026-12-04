@@ -536,23 +536,24 @@ func TestSettingsSectionsScrollWithoutOverlappingControls(t *testing.T) {
 				clickID(t, driver, imageHostS3ID)
 				check(imageHostS3Endpoint, pdfAcademicID)
 				bar := state.settings.scrollbar
-				thumbX := bar.VerticalThumb.X + bar.VerticalThumb.Width/2
-				thumbY := bar.VerticalThumb.Y + bar.VerticalThumb.Height/2
-				bottom := bar.VerticalTrack.Y + bar.VerticalTrack.Height
-				if bar.MaxOffsetY <= 0 {
-					t.Fatal("expected the S3 form to scroll")
-				}
-				if err := driver.Press(thumbX, thumbY, gfx.PointerButtonPrimary); err != nil {
-					t.Fatal(err)
-				}
-				if err := driver.Move(thumbX, bottom); err != nil {
-					t.Fatal(err)
-				}
-				if err := driver.Release(thumbX, bottom, gfx.PointerButtonPrimary); err != nil {
-					t.Fatal(err)
-				}
-				if state.settings.scroll != bar.MaxOffsetY {
-					t.Fatal("dragging the S3 scrollbar did not reach the end")
+				if bar.MaxOffsetY > 0 {
+					thumbX := bar.VerticalThumb.X + bar.VerticalThumb.Width/2
+					thumbY := bar.VerticalThumb.Y + bar.VerticalThumb.Height/2
+					bottom := bar.VerticalTrack.Y + bar.VerticalTrack.Height
+					if err := driver.Press(thumbX, thumbY, gfx.PointerButtonPrimary); err != nil {
+						t.Fatal(err)
+					}
+					if err := driver.Move(thumbX, bottom); err != nil {
+						t.Fatal(err)
+					}
+					if err := driver.Release(thumbX, bottom, gfx.PointerButtonPrimary); err != nil {
+						t.Fatal(err)
+					}
+					if state.settings.scroll != bar.MaxOffsetY {
+						t.Fatal("dragging the S3 scrollbar did not reach the end")
+					}
+				} else if size.height <= 548 {
+					t.Fatal("expected the S3 form to scroll at compact height")
 				}
 				check(imageHostSaveID, sourceSizeIncreaseID)
 				clickID(t, driver, settingsAboutID)

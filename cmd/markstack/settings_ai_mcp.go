@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
@@ -142,10 +143,11 @@ type aiMCPForm struct {
 	transport string
 
 	// Shared text inputs & async check state
-	fields       map[gfx.ID]*app.TextInput
-	feedback     string
-	testSequence int
-	cancelTest   context.CancelFunc
+	fields        map[gfx.ID]*app.TextInput
+	feedback      string
+	lastLatencyMs int64
+	testSequence  int
+	cancelTest    context.CancelFunc
 }
 
 func (state *model) initAIMCPForm() {
@@ -651,23 +653,28 @@ func (state *model) runAIMCPCheck(pending string, test func(context.Context) (st
 		form.cancelTest()
 	}
 	form.testSequence++
+	form.lastLatencyMs = 0
 	sequence := form.testSequence
 	ctx, cancel := context.WithCancel(context.Background())
 	form.cancelTest = cancel
 	state.aiMCPFeedback(pending)
+	started := time.Now()
 	if !state.startAIMCPWork(func(lifetime context.Context) {
 		stop := context.AfterFunc(lifetime, cancel)
 		defer stop()
 		defer cancel()
 		count, err := test(ctx)
+		elapsed := max(int64(1), time.Since(started).Milliseconds())
 		_ = state.dispatchUI(ctx, func() {
 			if state.aiForm != form || form.testSequence != sequence {
 				return
 			}
 			form.cancelTest = nil
 			if err != nil {
+				form.lastLatencyMs = 0
 				state.aiMCPFeedback(boundedProposalLabel(aiclient.RedactError(err, secrets...)))
 			} else {
+				form.lastLatencyMs = elapsed
 				state.aiMCPFeedback(success(count))
 			}
 		})
@@ -858,6 +865,7 @@ func (state *model) resetAITestOnly() {
 	}
 	form.testSequence++
 	form.detectSequence++
+	form.lastLatencyMs = 0
 	if form.cliDetection == state.local("正在查找程序…", "Looking for the executable…") {
 		form.cliDetection = ""
 	}
@@ -1313,7 +1321,7 @@ func (view settingsView) aiModelsCardHeight() float32 {
 
 func (view settingsView) aiProviderFormHeight() float32 {
 	form := view.state.aiForm
-	height := view.aiSubviewHeaderH()
+	height := view.aiSubviewHeaderH() + view.palette.scaled(22)
 	var body float32
 	if form.editorMode() == "cli" {
 		// provider dropdown + name + CLI path (subRow) + advanced toggle
@@ -1338,8 +1346,8 @@ func (view settingsView) mcpSectionContentHeight() float32 {
 	if form != nil && form.subview == aiSubviewExternalMCP {
 		return view.mcpExternalFormHeight()
 	}
-	// Local MCP card: 5 subRows
-	localH := view.headingH() + 5*view.subRowH()
+	// Local MCP card: 5 subRows + masked preview box
+	localH := view.headingH() + 5*view.subRowH() + view.palette.scaled(86)
 	// External MCP card: items (subRows or 1 empty row) + footer row
 	count := len(view.state.aiConfig.MCPServers)
 	var listH float32
@@ -1721,7 +1729,11 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 	if form.modelFetchStatus != "" {
 		subtitle += " · " + form.modelFetchStatus
 	}
-	controls := view.rowAt(card, y, view.subRowH(), false, state.activeAIProviderTitle(), subtitle, 212)
+	titleStr := state.activeAIProviderTitle()
+	if form.lastLatencyMs > 0 {
+		titleStr += " · ✓ " + strconv.FormatInt(form.lastLatencyMs, 10) + "ms"
+	}
+	controls := view.rowAt(card, y, view.subRowH(), false, titleStr, subtitle, 212)
 	testLabel := local("测试连接", "Test")
 	if isCLI {
 		testLabel = local("检测状态", "Check")
@@ -1822,6 +1834,9 @@ func (view settingsView) paintAIProviderForm(bounds ui.Rect) {
 		}
 	}
 	cardBounds := ui.Rect{X: bounds.X, Y: y, Width: bounds.Width}
+	noteH := view.palette.scaled(18)
+	view.label(local("密钥与凭证仅保存在本机私密配置文件中，绝不会写入工作区文档。", "API keys and credentials stay private on this device and are never written to notes."), ui.Rect{X: bounds.X + 4, Y: y, Width: bounds.Width - 8, Height: noteH}, 11, gfx.WeightRegular, view.palette.muted)
+	cardBounds.Y += noteH + 4
 	card := view.groupSized(cardBounds, local("连接配置", "Connection"), bodyH)
 	cy := card.Y
 
@@ -1943,7 +1958,7 @@ func (view settingsView) paintMCPSection(bounds ui.Rect) {
 		return
 	}
 	view.paintMCPLocalCard(bounds)
-	bounds.Y += view.headingH() + 5*view.subRowH() + view.groupGap()
+	bounds.Y += view.headingH() + 5*view.subRowH() + view.palette.scaled(86) + view.groupGap()
 	view.paintMCPExternalCard(bounds)
 }
 
@@ -1951,7 +1966,8 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	state := view.state
 	local, form := state.local, state.aiForm
 	subRowH := view.subRowH()
-	card := view.groupSized(bounds, local("本地 MCP 服务", "Local MCP server"), 5*subRowH)
+	previewH := view.palette.scaled(86)
+	card := view.groupSized(bounds, local("本地 MCP 服务", "Local MCP server"), 5*subRowH+previewH)
 	y := card.Y
 
 	// Row 1: Enable local server (live status in subtitle)
@@ -2020,6 +2036,28 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	// Row 5: Temporary token reset
 	tokenSub := local("关闭 MarkStack 后立即失效，不写入任何配置文件", "Expires when MarkStack closes; never written to configs")
 	view.button(mcpResetTokenID, local("重置 Token", "Reset token"), view.rowAt(card, y, subRowH, true, local("临时会话 Token", "Session token"), tokenSub, 102), false, state.mcpServer != nil, state.resetMCPToken)
+	y += subRowH
+
+	// Masked client config preview card
+	previewRow := view.cardRowAt(card, y, previewH, true)
+	boxRect := ui.Rect{X: previewRow.X, Y: previewRow.Y + 8, Width: previewRow.Width, Height: previewRow.Height - 18}
+	view.canvas.RoundedBorder(boxRect, radiusMD, 1, view.palette.border, view.palette.bar)
+	formatTag := "JSON"
+	if target == "codex" {
+		formatTag = "TOML"
+	}
+	view.label(formatTag+" · "+mcpClientLabel(target), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 6, Width: boxRect.Width - 24, Height: 16}, 10.5, gfx.WeightSemibold, view.palette.muted)
+	line1 := `"markstack": { "command": "markstack", "args": ["--mcp-stdio"] }`
+	if target == "codex" {
+		line1 = `[mcp_servers.markstack] command = "markstack"`
+	}
+	line2 := `HTTP: http://127.0.0.1:` + strconv.Itoa(state.aiConfig.ServerPort) + `/mcp · Authorization = "Bearer ********"`
+	view.canvas.Label(ellipsize(view.canvas, line1, boxRect.Width-24, state.uiSize(11)), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 24, Width: boxRect.Width - 24, Height: 16}, gfx.TextStyle{
+		Size: state.uiSize(11), Weight: gfx.WeightRegular, Color: view.palette.ink, Mono: true,
+	})
+	view.canvas.Label(ellipsize(view.canvas, line2, boxRect.Width-24, state.uiSize(11)), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 42, Width: boxRect.Width - 24, Height: 16}, gfx.TextStyle{
+		Size: state.uiSize(11), Weight: gfx.WeightRegular, Color: view.palette.muted, Mono: true,
+	})
 }
 
 func (view settingsView) paintMCPExternalCard(bounds ui.Rect) {

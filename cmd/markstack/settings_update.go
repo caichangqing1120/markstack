@@ -535,13 +535,12 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	panel := &state.updates
 	local := state.local
 
-	// 1. Hero Header Card (Brand + Version pill + Copy diagnostics)
+	// 1. Hero Header Card (Brand + Tagline + Version pill + Copy diagnostics)
 	hero := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.aboutHeroH()}
-	view.canvas.Elevate(hero, radiusCard, gfx.ShadowXS)
 	view.canvas.RoundedBorder(hero, radiusCard, 1, view.palette.border, view.palette.elevated)
-	badge := ui.Rect{X: hero.X + settingsInset, Y: hero.Y + (hero.Height-38)/2, Width: 38, Height: 38}
-	view.canvas.Rounded(badge, radiusMD, view.palette.accentFill)
-	view.canvas.DrawIcon(icons.MarkstackMark, badge.Inset(gfx.All(7)), view.palette.accentInk)
+	badge := ui.Rect{X: hero.X + settingsInset, Y: hero.Y + (hero.Height-40)/2, Width: 40, Height: 40}
+	view.canvas.Rounded(badge, radiusMD, view.palette.primaryFill)
+	view.canvas.DrawIcon(icons.MarkstackMark, badge.Inset(gfx.All(8)), view.palette.primaryInk)
 
 	copyLabel, copyIcon := local("复制诊断信息", "Copy diagnostics"), icons.Copy
 	if panel.copied {
@@ -551,30 +550,57 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	copyRect := ui.Rect{X: hero.X + hero.Width - settingsInset - copyBtnW, Y: hero.Y + (hero.Height-view.btnH())/2, Width: copyBtnW, Height: view.btnH()}
 	view.buttonVariant(copyDiagnosticsID, copyLabel, copyIcon, copyRect, btnSecondary, !panel.installing, state.copyDiagnostics)
 
-	textX := badge.X + badge.Width + 12
+	textX := badge.X + badge.Width + 14
 	textW := max(0, copyRect.X-textX-12)
 	titleTop := hero.Y + (hero.Height-view.palette.scaled(40))/2
-	view.label("墨栈 MarkStack", ui.Rect{X: textX, Y: titleTop, Width: textW, Height: view.palette.scaled(20)}, 15, gfx.WeightSemibold, view.palette.ink)
 	verText := "v" + strings.TrimPrefix(buildinfo.Version, "v") + " · " + buildinfo.Channel
+	titleStr := "墨栈 MarkStack"
+	titleW := min(textW, view.canvas.TextWidthWeight(titleStr, state.uiSize(15), gfx.WeightSemibold)+2)
+	view.label(titleStr, ui.Rect{X: textX, Y: titleTop, Width: titleW, Height: view.palette.scaled(20)}, 15, gfx.WeightSemibold, view.palette.ink)
 	verSize := state.uiSize(11)
-	verW := min(textW, view.canvas.TextWidthWeight(verText, verSize, gfx.WeightMedium)+14)
-	verPill := ui.Rect{X: textX, Y: titleTop + view.palette.scaled(22), Width: verW, Height: view.palette.scaled(18)}
-	view.canvas.Rounded(verPill, radiusSM, view.palette.selected)
-	view.canvas.LabelCenter(verText, verPill, gfx.TextStyle{Size: verSize, Weight: gfx.WeightMedium, Color: view.palette.accent})
+	verX := textX + titleW + 8
+	if availVer := textX + textW - verX; availVer > 40 {
+		verW := min(availVer, view.canvas.TextWidthWeight(verText, verSize, gfx.WeightMedium)+14)
+		verPill := ui.Rect{X: verX, Y: titleTop + view.palette.scaled(1), Width: verW, Height: view.palette.scaled(18)}
+		view.canvas.Rounded(verPill, radiusSM, view.palette.bar)
+		view.canvas.LabelCenter(ellipsizeWeight(view.canvas, verText, verW-8, verSize, gfx.WeightMedium), verPill, gfx.TextStyle{Size: verSize, Weight: gfx.WeightMedium, Color: view.palette.inkSecondary, Mono: true})
+	}
+	view.label(local("本地优先、原文无损的原生 Markdown 写作工作室", "Local-first, lossless native Markdown writing studio"), ui.Rect{X: textX, Y: titleTop + view.palette.scaled(22), Width: textW, Height: view.palette.scaled(18)}, 12, gfx.WeightRegular, view.palette.muted)
 
 	bounds.Y += view.aboutHeroH() + view.groupGap()
 
-	// 2. Build Information Card (Clean aligned key-value rows)
-	card := view.group(bounds, local("构建信息", "Build information"), 3)
-	platform := runtime.GOOS + " / " + runtime.GOARCH
-	view.value(view.row(card, 0, local("平台架构", "Platform"), card.Width-136), platform)
-	view.value(view.row(card, 1, local("运行环境", "Runtime"), card.Width-136), runtime.Version()+" · Viva "+buildinfo.VivaVersion())
-	view.value(view.row(card, 2, local("提交哈希", "Commit"), card.Width-136), shortCommitHash(buildinfo.Commit))
-	bounds.Y += view.groupHeight(3, 0) + view.groupGap()
+	// 2. Build Information 2x2 Tile Grid Card
+	infoCard := view.groupSized(bounds, local("版本信息", "Version & Environment"), view.aboutGridH())
+	tilePad := settingsInset
+	tileGap := float32(10)
+	tileW := max(80, (infoCard.Width-2*tilePad-tileGap)/2)
+	tileH := max(36, (infoCard.Height-2*12-tileGap)/2)
+	tiles := [...]struct {
+		icon       gfx.Icon
+		label, val string
+		monospaced bool
+	}{
+		{icons.Info, local("版本", "Version"), verText, true},
+		{icons.ExternalLink, local("运行平台", "Platform"), runtime.GOOS + " · " + runtime.GOARCH, true},
+		{icons.CodeXml, local("构建", "Build"), shortCommitHash(buildinfo.Commit), true},
+		{icons.Settings2, local("运行时", "Runtime"), runtime.Version() + " · Viva " + buildinfo.VivaVersion(), true},
+	}
+	for idx, tile := range tiles {
+		tx := infoCard.X + tilePad + float32(idx%2)*(tileW+tileGap)
+		ty := infoCard.Y + 12 + float32(idx/2)*(tileH+tileGap)
+		tileRect := ui.Rect{X: tx, Y: ty, Width: tileW, Height: tileH}
+		view.canvas.RoundedBorder(tileRect, radiusMD, 1, view.palette.border, view.palette.bar)
+		view.canvas.DrawIcon(tile.icon, ui.Rect{X: tileRect.X + 12, Y: tileRect.Y + 10, Width: 13, Height: 13}, view.palette.muted)
+		view.label(tile.label, ui.Rect{X: tileRect.X + 30, Y: tileRect.Y + 7, Width: tileRect.Width - 40, Height: view.palette.scaled(16)}, 11, gfx.WeightMedium, view.palette.muted)
+		view.canvas.Label(ellipsizeWeight(view.canvas, tile.val, tileRect.Width-24, state.uiSize(12.5), gfx.WeightSemibold), ui.Rect{X: tileRect.X + 12, Y: tileRect.Y + tileRect.Height - view.palette.scaled(22), Width: tileRect.Width - 24, Height: view.palette.scaled(18)}, gfx.TextStyle{
+			Size: state.uiSize(12.5), Weight: gfx.WeightSemibold, Color: view.palette.ink, Mono: tile.monospaced,
+		})
+	}
+	bounds.Y += view.headingH() + view.aboutGridH() + view.groupGap()
 
 	// 3. Software Updates Card (Integrated status + action row, friendly error banner)
 	rowH, subRowH, statusH := view.rowH(), view.subRowH(), view.aboutUpdateStatusH()
-	card = view.groupSized(bounds, local("增量更新", "Software updates"), 2*rowH+subRowH+statusH)
+	card := view.groupSized(bounds, local("增量更新", "Software updates"), 2*rowH+subRowH+statusH)
 	y := card.Y
 	autoCheck := local("启动时检查更新", "Check on startup")
 	if view.switchControl(autoCheckUpdatesID, view.rowAt(card, y, rowH, false, autoCheck, "", 48), autoCheck, state.preferences.AutoCheckUpdates, !panel.installing) {
@@ -688,18 +714,30 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 
 	bounds.Y += view.headingH() + 2*rowH + subRowH + statusH + view.groupGap()
 
-	// 4. Project Links Card
-	card = view.group(bounds, local("项目链接", "Project links"), 1)
-	buttons := view.row(card, 0, local("开源仓库与社区", "Open source & feedback"), settingsLongControl)
-	linkW := (settingsLongControl - 8) / 2
+	// 4. Project Links Two-Column Card Grid
+	linksCard := view.groupSized(bounds, local("项目与支持", "Project & Feedback"), view.aboutLinksH())
+	linkGap := float32(10)
+	linkW := max(80, (linksCard.Width-2*settingsInset-linkGap)/2)
+	linkH := linksCard.Height - 24
 	for index, link := range []struct {
-		id         gfx.ID
-		label, url string
+		id              gfx.ID
+		icon            gfx.Icon
+		label, sub, url string
 	}{
-		{projectRepoID, local("项目仓库", "Repository"), projectURL},
-		{projectIssuesID, local("问题反馈", "Issues"), projectURL + "/issues"},
+		{projectRepoID, icons.CodeXml, local("开源仓库", "Open Source Repo"), "github.com/caichangqing1120/markstack", projectURL},
+		{projectIssuesID, icons.Info, local("问题反馈", "Issues & Feedback"), local("报告问题或提交功能建议", "Report bugs or feature requests"), projectURL + "/issues"},
 	} {
-		view.buttonVariant(link.id, link.label, icons.ExternalLink, ui.Rect{X: buttons.X + float32(index)*(linkW+8), Y: buttons.Y, Width: linkW, Height: buttons.Height}, btnSecondary, !panel.installing, func() {
+		cardRect := ui.Rect{X: linksCard.X + settingsInset + float32(index)*(linkW+linkGap), Y: linksCard.Y + 12, Width: linkW, Height: linkH}
+		fill := view.palette.bar
+		if !panel.installing && view.canvas.Hovered() == link.id {
+			fill = view.palette.hover
+		}
+		view.canvas.RoundedBorder(cardRect, radiusMD, 1, view.palette.border, fill)
+		view.canvas.DrawIcon(link.icon, ui.Rect{X: cardRect.X + 12, Y: cardRect.Y + (cardRect.Height-16)/2, Width: 16, Height: 16}, view.palette.ink)
+		view.label(link.label, ui.Rect{X: cardRect.X + 36, Y: cardRect.Y + 5, Width: cardRect.Width - 62, Height: view.palette.scaled(16)}, 12.5, gfx.WeightSemibold, view.palette.ink)
+		view.label(link.sub, ui.Rect{X: cardRect.X + 36, Y: cardRect.Y + view.palette.scaled(24), Width: cardRect.Width - 62, Height: view.palette.scaled(15)}, 10.5, gfx.WeightRegular, view.palette.muted)
+		view.canvas.DrawIcon(icons.ExternalLink, ui.Rect{X: cardRect.X + cardRect.Width - 22, Y: cardRect.Y + (cardRect.Height-13)/2, Width: 13, Height: 13}, view.palette.muted)
+		view.control(link.id, link.label, cardRect, radiusMD, false, !panel.installing, func() {
 			if err := app.OpenURL(link.url); err != nil {
 				state.settings.feedback = local("无法打开链接：", "Couldn't open link: ") + err.Error()
 			}

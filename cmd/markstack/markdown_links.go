@@ -285,6 +285,19 @@ func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 	}
 	state.message = ""
 	if parsed.Fragment != "" {
+		if targetByte, ok := resolveFootnoteFragmentOffset(current.Text(), parsed.Fragment); ok {
+			if state.mode == editMode || state.mode == splitMode {
+				state.sourceAnchor = scrollMotion{}
+				state.pendingSourceAnchor = byteOffsetToRune(current.Text(), targetByte)
+				result.Focus = sourceID
+			}
+			if state.mode != editMode {
+				state.pendingAnchor = targetByte
+				state.anchor = scrollMotion{}
+				state.writing = writingMotion{}
+			}
+			return result
+		}
 		panel := &state.outlinePanel
 		panel.index(current.ID, current.Editor.CommittedString())
 		index, found := panel.anchors[strings.ToLower(parsed.Fragment)]
@@ -347,8 +360,8 @@ func (state *model) previewAnchor(canvas *gfx.Canvas, bounds ui.Rect) {
 	if state.pendingAnchor >= 0 {
 		start := state.pendingAnchor
 		state.pendingAnchor = -1
-		index := sort.Search(len(state.parsed.Blocks), func(index int) bool { return state.parsed.Blocks[index].Start >= start })
-		if index < len(state.preview.blocks) && state.parsed.Blocks[index].Start == start {
+		index := sort.Search(len(state.parsed.Blocks), func(index int) bool { return state.parsed.Blocks[index].Start > start }) - 1
+		if index >= 0 && index < len(state.preview.blocks) {
 			if state.mode == renderedMode && state.sourceLocation == nil && !(state.rich.active && state.rich.index == index) && !(state.codeBlock.active && state.codeBlock.renderedIndex == index) && !(state.table.active && state.table.renderedIndex == index) {
 				result := state.activateRendered(index)
 				state.focusRequest = result.Focus
@@ -372,8 +385,12 @@ func (state *model) markdownLinkAt(event gfx.PointerEvent) string {
 	primary := event.Modifiers&primaryModifier() != 0
 	if primary && event.Target == sourceID && contains(state.sourceRect, point) {
 		if offset, ok := state.source.OffsetAt(point); ok {
-			state.localLinks.update(current.Text())
-			return state.localLinks.at(offset)
+			source := current.Text()
+			state.localLinks.update(source)
+			if dest := state.localLinks.at(offset); dest != "" {
+				return dest
+			}
+			return footnoteDestinationAt(source, offset)
 		}
 	}
 	if !contains(state.previewRect, point) {

@@ -58,6 +58,7 @@ mark{background:#ffebaa;color:inherit;border-radius:.2em;padding:0 .12em}u{text-
 .callout-note{--accent:#1e5fa6;--tint:#eff6ff}.callout-tip{--accent:#1a7344;--tint:#ecf8f0}
 .callout-important{--accent:#7142a4;--tint:#f6f0ff}.callout-warning{--accent:#8e580a;--tint:#fff6e7}
 .callout-caution{--accent:#ae3037;--tint:#fff0f0}
+.footnotes{margin-top:2em;font-size:.9em;color:#58646a}.footnote-ref,.footnote-backref{text-decoration:none;font-weight:600}
 .markstack-vector-block{display:block;max-width:100%;height:auto;margin:0 auto 1em}.markstack-vector-inline{max-width:100%}
 @media print{body,body.has-outline{max-width:none;margin:0;padding:0}.markstack-outline{display:none}a{color:inherit}pre,blockquote,table,img{break-inside:avoid}}
 @media(max-width:700px){body{margin:24px auto;padding:0 18px}}
@@ -288,15 +289,21 @@ func (filter *sanitizer) append(parent, source *htmlnode.Node) error {
 		}
 		return nil
 	}
-	if tag == "a" && !safeLink(attribute(source, "href")) {
+	if tag == "a" && !safeMarkdownLink(attribute(source, "href"), filter.markdown) {
 		kind, tag = atom.Span, "span"
 	}
 	clean := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: kind, Data: tag}
 	class := attribute(source, "class")
 	_, alert := markdownsyntax.AlertClass(class)
 	_, inAlert := markdownsyntax.AlertClass(attribute(parent, "class"))
-	if filter.markdown && (tag == "div" && alert || tag == "p" && inAlert && class == "callout-title") {
+	if filter.markdown && (tag == "div" && alert || tag == "p" && inAlert && class == "callout-title" ||
+		tag == "div" && class == "footnotes" || tag == "a" && (class == "footnote-ref" || class == "footnote-backref")) {
 		clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "class", Val: class})
+	}
+	if filter.markdown && (tag == "sup" || tag == "li") {
+		if id := attribute(source, "id"); strings.HasPrefix(id, "fn:") || strings.HasPrefix(id, "fnref:") {
+			clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "id", Val: id})
+		}
 	}
 	if filter.markdown && strings.HasPrefix(tag, "h") && len(tag) == 2 && tag[1] >= '1' && tag[1] <= '6' && class == "markstack-centered-heading" {
 		clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "class", Val: class})
@@ -388,6 +395,14 @@ func (filter *sanitizer) image(destination string) imageValue {
 
 func safeImagePath(destination string) bool {
 	return destination != "" && !strings.HasPrefix(destination, "/") && !strings.ContainsAny(destination, "\\:\x00\r\n\t") && path.Clean(destination) == destination
+}
+
+func safeMarkdownLink(destination string, markdown bool) bool {
+	trimmed := strings.TrimSpace(destination)
+	if markdown && (strings.HasPrefix(trimmed, "#fn:") || strings.HasPrefix(trimmed, "#fnref:")) {
+		return true
+	}
+	return safeLink(trimmed)
 }
 
 func safeLink(destination string) bool {

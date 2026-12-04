@@ -553,7 +553,7 @@ func (state *model) finishRenderedEmptyParagraph(beforeSelection text.Range) boo
 	rich.virtual = true
 	rich.virtualStart, rich.virtualEnd = rich.block.Start, rich.block.End
 	rich.virtualSuffix = ""
-	rich.pendingCross = true
+	rich.pendingCross = false
 	rich.typed = true
 	rich.source, rich.virtualEnd = current.Text(), rich.virtualStart
 	rich.block = markdownedit.Block{Kind: markdownedit.Paragraph}

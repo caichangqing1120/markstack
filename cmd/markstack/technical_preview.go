@@ -112,13 +112,19 @@ func maskCenteredHeadingMarkers(source string) string {
 	return source
 }
 
+func hasTechnicalSyntax(source string) bool {
+	return strings.ContainsAny(source, "$~^<") ||
+		strings.Contains(source, "[!") ||
+		strings.Contains(source, "==")
+}
+
 func parseTechnicalProjection(document *markdown.Document, source string, trackFormulas, allowMetadata bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {
 	var metadata markdownsyntax.FrontMatter
 	var hasMetadata bool
 	if allowMetadata {
 		metadata, hasMetadata = markdownsyntax.Metadata(source)
 	}
-	if !hasMetadata && !strings.ContainsAny(source, "$>=~^<") {
+	if !hasMetadata && !hasTechnicalSyntax(source) {
 		document.Parse(source)
 		return nil, nil
 	}
@@ -178,7 +184,7 @@ func technicalRanges(spans []markdownedit.TechnicalSpan) []technicalProjection {
 // formula pointer map is rebuilt after each Parse, preserving card lifetimes.
 func (state *model) parseMarkdownProjectionWithBlocks(source string) []markdownedit.Block {
 	_, hasMetadata := markdownsyntax.Metadata(source)
-	if !hasMetadata && !strings.ContainsAny(source, "$>=~^<") {
+	if !hasMetadata && !hasTechnicalSyntax(source) {
 		state.preview.inlineSource, state.preview.sourceInlines = "", nil
 		state.parsed.Parse(source)
 		state.preview.formulas, state.preview.displayMath = nil, nil
@@ -341,28 +347,166 @@ func vectorFit(scene vectorrender.Scene, width float32) float32 {
 	return min(1, max(1, width)/float32(scene.Width))
 }
 
-func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float32, appearance markdownAppearance, textColor ui.Color) {
+func vectorVisible(bounds, clip ui.Rect) bool {
+	return clip == (ui.Rect{}) || bounds.Right() >= clip.X && bounds.X <= clip.Right() && bounds.Bottom() >= clip.Y && bounds.Y <= clip.Bottom()
+}
+
+func paintAxisAlignedLine(canvas *gfx.Canvas, x, y, scale float32, stroke ui.Color, thickness float32, dashed bool, points []vectorrender.Point, clip ui.Rect) bool {
+	if len(points) < 2 {
+		return true
+	}
+	for index := 1; index < len(points); index++ {
+		a, b := points[index-1], points[index]
+		if a.X != b.X && a.Y != b.Y {
+			return false
+		}
+	}
+	if thickness < 0.75 {
+		thickness = 0.75
+	}
+	half := thickness * 0.5
+	const dashLen, gapLen = float32(5), float32(4)
+	dashScaled, period := dashLen*scale, (dashLen+gapLen)*scale
+	if period < 2 {
+		dashScaled, period = 2, 3.6
+	}
+	hasClip := clip != (ui.Rect{})
+	for index := 1; index < len(points); index++ {
+		a, b := points[index-1], points[index]
+		ax, ay := x+float32(a.X)*scale, y+float32(a.Y)*scale
+		bx, by := x+float32(b.X)*scale, y+float32(b.Y)*scale
+		if a.X == b.X {
+			lo, hi := min(ay, by), max(ay, by)
+			if hi <= lo {
+				continue
+			}
+			if hasClip && (ax+half < clip.X || ax-half > clip.Right() || hi < clip.Y || lo > clip.Bottom()) {
+				continue
+			}
+			if !dashed {
+				if hasClip {
+					lo = max(lo, clip.Y-half)
+					hi = min(hi, clip.Bottom()+half)
+				}
+				if hi > lo {
+					canvas.Fill(ui.Rect{X: ax - half, Y: lo, Width: thickness, Height: hi - lo}, stroke)
+				}
+				continue
+			}
+			start := lo
+			end := hi
+			if hasClip {
+				if clip.Y > lo {
+					step := float32(int((clip.Y - lo) / period))
+					start = lo + step*period
+				}
+				end = min(hi, clip.Bottom()+period)
+			}
+			for pos := start; pos < end; pos += period {
+				dashEnd := min(pos+dashScaled, hi)
+				if dashEnd > pos {
+					canvas.Fill(ui.Rect{X: ax - half, Y: pos, Width: thickness, Height: dashEnd - pos}, stroke)
+				}
+			}
+		} else {
+			lo, hi := min(ax, bx), max(ax, bx)
+			if hi <= lo {
+				continue
+			}
+			if hasClip && (ay+half < clip.Y || ay-half > clip.Bottom() || hi < clip.X || lo > clip.Right()) {
+				continue
+			}
+			if !dashed {
+				if hasClip {
+					lo = max(lo, clip.X-half)
+					hi = min(hi, clip.Right()+half)
+				}
+				if hi > lo {
+					canvas.Fill(ui.Rect{X: lo, Y: ay - half, Width: hi - lo, Height: thickness}, stroke)
+				}
+				continue
+			}
+			start := lo
+			end := hi
+			if hasClip {
+				if clip.X > lo {
+					step := float32(int((clip.X - lo) / period))
+					start = lo + step*period
+				}
+				end = min(hi, clip.Right()+period)
+			}
+			for pos := start; pos < end; pos += period {
+				dashEnd := min(pos+dashScaled, hi)
+				if dashEnd > pos {
+					canvas.Fill(ui.Rect{X: pos, Y: ay - half, Width: dashEnd - pos, Height: thickness}, stroke)
+				}
+			}
+		}
+	}
+	return true
+}
+
+func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float32, clip ui.Rect, appearance markdownAppearance, textColor ui.Color) {
 	palette := appearance.palette
 	stroke := palette.muted
 	fill := appearance.codeFill
-	width, height := float32(scene.Width), float32(scene.Height)
 	for _, op := range scene.Ops {
 		left, baseline := x+float32(op.At.X)*scale, y+float32(op.At.Y)*scale
 		bounds := ui.Rect{X: left, Y: baseline, Width: float32(op.Width) * scale, Height: float32(op.Height) * scale}
 		size := float32(op.Size) * scale
 		switch op.Kind {
 		case vectorrender.Text:
-			if op.Label {
-				canvas.Rounded(ui.Rect{X: left - 3*scale, Y: baseline - size, Width: bounds.Width + 6*scale, Height: size + 4*scale}, 2*scale, palette.background)
+			actualW := canvas.TextWidth(op.Text, size)
+			drawW := max(bounds.Width, actualW) + 4
+			drawX := left
+			if !op.AlignLeft {
+				drawX = left + (bounds.Width-drawW)/2
 			}
-			canvas.Label(op.Text, ui.Rect{X: left, Y: baseline - size*.89, Width: bounds.Width + 3, Height: size * 1.15}, gfx.TextStyle{Size: size, Color: textColor})
+			textHeight := max(size*1.25, size+4*scale)
+			if op.Label {
+				background := ui.Rect{X: drawX - 3*scale, Y: baseline - size, Width: drawW + 6*scale, Height: textHeight}
+				if vectorVisible(background, clip) {
+					canvas.Rounded(background, 2*scale, palette.background)
+				}
+			}
+			textBounds := ui.Rect{X: drawX, Y: baseline - size*.89, Width: drawW, Height: max(size*1.2, size*1.15)}
+			if vectorVisible(textBounds, clip) {
+				canvas.Label(op.Text, textBounds, gfx.TextStyle{Size: size, Color: textColor})
+			}
 		case vectorrender.Rect:
-			canvas.RoundedBorder(bounds, float32(op.Radius)*scale, size, stroke, fill)
+			if vectorVisible(bounds, clip) {
+				rectFill, rectStroke := fill, stroke
+				if op.Group {
+					rectFill = palette.background.Mix(appearance.codeFill, 0.52)
+					rectStroke = palette.border.Mix(palette.muted, 0.45)
+				}
+				canvas.RoundedBorder(bounds, float32(op.Radius)*scale, size, rectStroke, rectFill)
+			}
 		case vectorrender.Line, vectorrender.Polygon:
-			builder := canvas.PathBuilder()
-			builder.MoveTo(float32(op.Points[0].X), float32(op.Points[0].Y))
+			if len(op.Points) == 0 {
+				continue
+			}
+			if op.Kind == vectorrender.Line && paintAxisAlignedLine(canvas, x, y, scale, stroke, float32(op.Size), op.Dashed, op.Points, clip) {
+				continue
+			}
+			first := op.Points[0]
+			minX, maxX, minY, maxY := first.X, first.X, first.Y, first.Y
 			for _, point := range op.Points[1:] {
-				builder.LineTo(float32(point.X), float32(point.Y))
+				minX, maxX = min(minX, point.X), max(maxX, point.X)
+				minY, maxY = min(minY, point.Y), max(maxY, point.Y)
+			}
+			pad := max(2, op.Size*2)
+			localX, localY := minX-pad, minY-pad
+			width, height := float32(maxX+pad-localX), float32(maxY+pad-localY)
+			pathBounds := ui.Rect{X: x + float32(localX)*scale, Y: y + float32(localY)*scale, Width: width * scale, Height: height * scale}
+			strokeOverhang := float32(pad) * max(0, 1-scale)
+			if !vectorVisible(pathBounds.Inset(gfx.All(-strokeOverhang)), clip) {
+				continue
+			}
+			builder := canvas.PathBuilder()
+			builder.MoveTo(float32(first.X-localX), float32(first.Y-localY))
+			for _, point := range op.Points[1:] {
+				builder.LineTo(float32(point.X-localX), float32(point.Y-localY))
 			}
 			style := gfx.PathStyle{Stroke: stroke, StrokeWidth: float32(op.Size), Dashed: op.Dashed}
 			if op.Kind == vectorrender.Polygon {
@@ -373,7 +517,7 @@ func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float
 					style.Stroke = ui.Color{}
 				}
 			}
-			canvas.DrawPath(builder.Path(width, height), ui.Rect{X: x, Y: y, Width: width * scale, Height: height * scale}, style)
+			canvas.DrawPath(builder.Path(width, height), pathBounds, style)
 		}
 	}
 }
@@ -554,7 +698,7 @@ func paintTechnicalInline(canvas *gfx.Canvas, runs []technicalRun, paint compone
 			}
 		}
 		if run.scene.Width > 0 {
-			paintVector(canvas, run.scene, bounds.X, bounds.Y, run.scale, appearance, color)
+			paintVector(canvas, run.scene, bounds.X, bounds.Y, run.scale, paint.Clip, appearance, color)
 			if selectText && paint.Look.Selection.Alpha > 0 && min(paint.Selection.Anchor, paint.Selection.Focus) < run.start+run.visibleLength() &&
 				max(paint.Selection.Anchor, paint.Selection.Focus) > run.start {
 				canvas.Fill(bounds, paint.Look.Selection)

@@ -30,6 +30,7 @@ type RecentState struct {
 	Version    int      `json:"version"`
 	Workspaces []string `json:"workspaces"`
 	Files      []string `json:"files"`
+	LastKind   string   `json:"lastKind,omitempty"`
 }
 
 func (state *RecentState) AddWorkspace(path string) {
@@ -50,6 +51,7 @@ func (state *RecentState) Clear() {
 	state.Version = recentVersion
 	state.Workspaces = nil
 	state.Files = nil
+	state.LastKind = ""
 }
 
 func addRecentPath(paths []string, path string) []string {
@@ -69,6 +71,9 @@ func validRecentPath(path string) bool {
 
 func validateRecent(state RecentState) error {
 	if state.Version != recentVersion || len(state.Workspaces) > maxRecentPaths || len(state.Files) > maxRecentPaths {
+		return ErrCorruptRecent
+	}
+	if state.LastKind != "" && state.LastKind != "file" && state.LastKind != "workspace" {
 		return ErrCorruptRecent
 	}
 	for _, paths := range [][]string{state.Workspaces, state.Files} {

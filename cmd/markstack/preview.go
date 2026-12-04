@@ -1,6 +1,7 @@
 package main
 
 import (
+	"hash/fnv"
 	"math"
 	"sort"
 	"strconv"
@@ -118,13 +119,60 @@ type previewBlock struct {
 	quoted                    bool
 	card                      markdownCardLayout
 	top, height, rule, width  float32
+	baseHeight                float32
 	inset                     float32
 	base, tableCellBase       int
 	centerX                   float32
+	cachedLinks               []string
+	cacheKey                  previewBlockCacheKey
+	cacheRaw                  string
+	cacheValid                bool
+	lazyPending               bool
+}
+
+const lazyPreviewThreshold = 400
+
+type previewBlockCacheKey struct {
+	kind        markdown.Kind
+	level       int
+	quote       int
+	number      int
+	info        string
+	centered    bool
+	displayMath bool
+	editing     bool
+	digest      uint64
+}
+
+type previewStyleKey struct {
+	documentID                     int
+	width, size, lineHeight, scale float32
+	readingTheme                   string
+	night                          bool
+	mode                           viewMode
+	monoFace                       gfx.MonoFace
+}
+
+type vectorCacheKey struct {
+	math  bool
+	size  float32
+	value string
+}
+
+type vectorCacheEntry struct {
+	scene vectorrender.Scene
+	ok    bool
 }
 
 type previewView struct {
 	layoutKey          previewLayoutKey
+	documentID         int
+	readingTheme       string
+	mode               viewMode
+	source             string
+	prevStyleKey       previewStyleKey
+	prevBlocks         []previewBlock
+	vectorCache        map[vectorCacheKey]vectorCacheEntry
 	sourceBlocks       []markdownedit.Block
 	mapping            []int
 	taskMarkers        []previewTaskMarker
@@ -147,6 +195,13 @@ type previewView struct {
 	displayMath        map[int]bool
 	editingInline      int
 	composingInline    bool
+	lazyActive         bool
+	lazyStyle          components.MarkdownStyle
+	lazyDoc            *markdown.Document
+	lazyWidth          float32
+	lazyImages         map[int]markdownPreviewImage
+	lazyMixed          map[int][]inlinePreviewPart
+	lazyActiveTable    *tableEditor
 }
 
 type previewLayoutKey struct {
@@ -157,6 +212,12 @@ type previewLayoutKey struct {
 	night, formatted                       bool
 	mode                                   viewMode
 	editingInline                          int
+	codeBlockActive                        bool
+	codeBlockIndex, codeBlockLines         int
+	codeBlockWrap, codeBlockLineNums       bool
+	tableActive                            bool
+	tableIndex, tableRow, tableCol         int
+	tableValue                             string
 }
 
 type previewTaskMarker struct {
@@ -250,16 +311,16 @@ func (view *previewView) CaretAtUpstream(canvas *gfx.Canvas, index int, value st
 
 func (view *previewView) reserveBlockHeight(index int, minimum float32) {
 	block := &view.blocks[index]
-	extra := max(float32(0), minimum-block.height)
-	if extra == 0 {
+	height := max(block.baseHeight, minimum)
+	delta := height - block.height
+	if delta == 0 {
 		return
 	}
-	view.layoutKey = previewLayoutKey{}
-	block.height += extra
+	block.height = height
 	if block.rule > 0 {
-		block.rule += extra
+		block.rule += delta
 	}
-	view.shiftBlocks(index+1, extra)
+	view.shiftBlocks(index+1, delta)
 }
 
 func (view *previewView) shiftBlocks(index int, offset float32) {
@@ -273,12 +334,134 @@ func (view *previewView) shiftBlocks(index int, offset float32) {
 	view.height += offset
 }
 
+func (view *previewView) cachedTechnicalScene(canvas *gfx.Canvas, value string, math bool, size float32) (vectorrender.Scene, bool) {
+	key := vectorCacheKey{math: math, size: size, value: value}
+	if view.vectorCache != nil {
+		if entry, exists := view.vectorCache[key]; exists {
+			return entry.scene, entry.ok
+		}
+	}
+	scene, err := technicalScene(canvas, value, math, size)
+	entry := vectorCacheEntry{scene: scene, ok: err == nil && scene.Width > 0}
+	if view.vectorCache == nil {
+		view.vectorCache = make(map[vectorCacheKey]vectorCacheEntry)
+	} else if len(view.vectorCache) >= 128 {
+		clear(view.vectorCache)
+	}
+	view.vectorCache[key] = entry
+	return entry.scene, entry.ok
+}
+
+func (view *previewView) blockCacheKey(document *markdown.Document, block *markdown.Block, index int) previewBlockCacheKey {
+	centered := block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index]
+	h := fnv.New64a()
+	writeString := func(s string) {
+		var buf [4]byte
+		buf[0] = byte(len(s))
+		buf[1] = byte(len(s) >> 8)
+		buf[2] = byte(len(s) >> 16)
+		buf[3] = byte(len(s) >> 24)
+		_, _ = h.Write(buf[:])
+		_, _ = h.Write([]byte(s))
+	}
+	writeInt := func(v int) {
+		var buf [8]byte
+		for i := range 8 {
+			buf[i] = byte(v >> (i * 8))
+		}
+		_, _ = h.Write(buf[:])
+	}
+	writeSpans := func(spans []markdown.Span) {
+		writeInt(len(spans))
+		for i := range spans {
+			sp := &spans[i]
+			writeString(sp.Text)
+			writeInt(int(sp.Style))
+			writeString(sp.Link)
+			writeString(sp.Image)
+			formulas := view.formulas[sp]
+			writeInt(len(formulas))
+			for _, f := range formulas {
+				writeInt(f.tail)
+				writeInt(f.length)
+				writeString(f.body)
+				writeInt(int(f.style))
+			}
+		}
+	}
+	writeString(block.Info)
+	writeString(block.Text)
+	writeSpans(document.Spans(block))
+	if block.Kind == markdown.Table {
+		writeInt(block.Columns)
+		cells := document.Cells(block)
+		writeInt(len(cells))
+		for _, cell := range cells {
+			writeInt(int(cell.Align))
+			writeSpans(document.CellSpans(cell))
+		}
+	}
+	return previewBlockCacheKey{
+		kind:        block.Kind,
+		level:       block.Level,
+		quote:       block.Quote,
+		number:      block.Number,
+		info:        block.Info,
+		centered:    centered,
+		displayMath: view.displayMath[index],
+		editing:     index == view.editingInline,
+		digest:      h.Sum64(),
+	}
+}
+
 func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownStyle, document *markdown.Document, width float32, images map[int]markdownPreviewImage, mixed map[int][]inlinePreviewPart, activeTable *tableEditor) float32 {
 	view.layoutKey = previewLayoutKey{}
-	for len(view.blocks) < len(document.Blocks) {
-		view.blocks = append(view.blocks, previewBlock{})
+	styleKey := previewStyleKey{
+		documentID: view.documentID, width: width, size: style.Size, lineHeight: style.LineHeight,
+		scale: canvas.PixelScale(), readingTheme: view.readingTheme, night: view.night, mode: view.mode, monoFace: style.MonoFace,
 	}
-	view.blocks = view.blocks[:len(document.Blocks)]
+	oldBlocks := view.blocks
+	canReuseAny := styleKey == view.prevStyleKey && len(oldBlocks) > 0 && view.source != ""
+	lazyMode := len(document.Blocks) > lazyPreviewThreshold
+	view.lazyActive = lazyMode
+	if lazyMode {
+		view.lazyStyle = style
+		view.lazyDoc = document
+		view.lazyWidth = width
+		view.lazyImages = images
+		view.lazyMixed = mixed
+		view.lazyActiveTable = activeTable
+	} else {
+		view.lazyDoc = nil
+		view.lazyImages = nil
+		view.lazyMixed = nil
+		view.lazyActiveTable = nil
+	}
+	var used []bool
+	var byHash map[uint64][]int
+	minMat, maxMat := len(oldBlocks), -1
+	if canReuseAny {
+		used = make([]bool, len(oldBlocks))
+		if lazyMode {
+			for i := range oldBlocks {
+				if !oldBlocks[i].lazyPending && oldBlocks[i].cacheValid {
+					if i < minMat {
+						minMat = i
+					}
+					if i > maxMat {
+						maxMat = i
+					}
+				}
+			}
+		}
+	}
+	nextBlocks := view.prevBlocks[:0]
+	if cap(nextBlocks) < len(document.Blocks) {
+		nextBlocks = make([]previewBlock, len(document.Blocks))
+	} else {
+		nextBlocks = nextBlocks[:len(document.Blocks)]
+		clear(nextBlocks)
+	}
 	view.links = view.links[:0]
 	view.height = 0
 	if len(document.Blocks) != 0 {
@@ -287,7 +470,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 	tableCells := 0
 	for index := range document.Blocks {
 		block := &document.Blocks[index]
-		layout := &view.blocks[index]
+		layout := &nextBlocks[index]
 		if view.night {
 			gap := float32(0)
 			if index > 0 {
@@ -316,118 +499,350 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 				view.height += markdownParagraphGap(view.night, 0)
 			}
 		}
-		layout.kind, layout.top, layout.rule, layout.width = block.Kind, view.height, 0, width
-		layout.sourceText = block.Text
-		layout.centerX = 0
-		if block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index] {
-			size, _ := markdownHeadingGeometry(block.Level, view.night, style.Size)
-			weight := gfx.WeightSemibold
-			if block.Level == 1 {
-				weight = gfx.WeightBold
-			}
-			layout.centerX = max(0, (width-canvas.TextWidthWeight(renderedPlain(document, index), size, weight))/2)
+
+		isCard := markdownCard(block)
+		_, hasImage := images[index]
+		_, hasMixed := mixed[index]
+		validRange := view.source != "" && block.Start >= 0 && block.End >= block.Start && block.End <= len(view.source)
+		isEditedInline := index == view.editingInline
+		isActiveTable := activeTable != nil && activeTable.renderedIndex == index
+		canStoreCache := validRange && !isCard && !hasImage && !hasMixed && !isEditedInline && !isActiveTable
+		nearMaterialized := !lazyMode || (index < len(oldBlocks) && !oldBlocks[index].lazyPending && oldBlocks[index].cacheValid) || (maxMat >= 0 && index >= minMat-4 && index <= maxMat+4)
+
+		var blockKey previewBlockCacheKey
+		var rawSource string
+		if canStoreCache && (!lazyMode || (canReuseAny && nearMaterialized)) {
+			rawSource = view.source[block.Start:block.End]
+			blockKey = view.blockCacheKey(document, block, index)
 		}
-		_, layout.inset = markdownListInset(block, style.Size, width)
-		layout.number = block.Number
-		layout.heading = 0
-		if block.Kind == markdown.Heading {
-			layout.heading = block.Level
-		}
-		layout.quoted = block.Quote > 0
-		layout.image, layout.imageAlt, layout.imageWidth, layout.imageHeight = gfx.Bitmap{}, "", 0, 0
-		layout.inline = nil
-		layout.inlineText = ""
-		layout.technical = nil
-		layout.technicalEditable = false
-		layout.vector, layout.vectorScale, layout.editorHeight, layout.mathFallback = vectorrender.Scene{}, 0, 0, false
-		layout.inlineSize = style.Size
-		layout.lineHeight = style.LineHeight
-		layout.base = len(view.links)
-		layout.tableCellBase = tableCells
-		if technicalBlock(block, view.displayMath[index]) {
-			layout.vector, _ = technicalScene(canvas, block.Text, view.displayMath[index], style.Size)
-			layout.mathFallback = view.displayMath[index] && layout.vector.Width == 0
-		}
-		layout.card.label = ""
-		if markdownCard(block) {
-			layout.height = view.layoutCard(canvas, layout, style, block, width)
-		} else if layout.vector.Width > 0 {
-			layout.vectorScale = vectorFit(layout.vector, width-20)
-			layout.height = float32(layout.vector.Height)*layout.vectorScale + 16
-		} else if parts, ok := mixed[index]; ok && len(parts) > 0 {
-			layout.inline, layout.height = layoutInlineMedia(canvas, parts, style, width)
-			layout.inlineText = inlinePreviewText(parts)
-		} else if image, ok := images[index]; ok && image.bitmap.Width > 0 && image.bitmap.Height > 0 {
-			bitmap := image.bitmap
-			layout.image, layout.imageAlt = bitmap, image.alt
-			scale := min(float32(1), width/float32(bitmap.Width), 320/float32(bitmap.Height)) * markdownImageScale(image.ref.Title)
-			layout.imageWidth = float32(bitmap.Width) * scale
-			layout.imageHeight = float32(bitmap.Height) * scale
-			layout.height = layout.imageHeight + 12
-		} else if block.Kind == markdown.Table {
-			var pinned []float32
-			if activeTable != nil && activeTable.renderedIndex == index && activeTable.layoutWidth == width {
-				pinned = activeTable.columns
-			}
-			layout.height = layout.table.layout(view, canvas, style, document, block, width, pinned)
-			tableCells += len(layout.table.cells)
-			for cellIndex := range layout.table.cells {
-				cell := &layout.table.cells[cellIndex]
-				cell.base = len(view.links) - layout.base
-				if len(cell.technical) > 0 {
-					view.registerTechnicalLinks(cell.technical)
-				} else {
-					for link := 0; link < cell.view.LinkCount(); link++ {
-						view.links = append(view.links, cell.view.Link(link))
+		if canReuseAny && canStoreCache && nearMaterialized {
+			match := -1
+			if index < len(oldBlocks) && !used[index] && !oldBlocks[index].lazyPending && oldBlocks[index].cacheValid && oldBlocks[index].cacheKey == blockKey && oldBlocks[index].cacheRaw == rawSource {
+				match = index
+			} else if !lazyMode || maxMat >= 0 {
+				if byHash == nil {
+					if lazyMode {
+						byHash = make(map[uint64][]int, max(8, maxMat-minMat+1))
+						for i := minMat; i <= maxMat; i++ {
+							if !used[i] && !oldBlocks[i].lazyPending && oldBlocks[i].cacheValid {
+								byHash[oldBlocks[i].cacheKey.digest] = append(byHash[oldBlocks[i].cacheKey.digest], i)
+							}
+						}
+					} else {
+						byHash = make(map[uint64][]int, len(oldBlocks))
+						for i := range oldBlocks {
+							if !used[i] && !oldBlocks[i].lazyPending && oldBlocks[i].cacheValid {
+								byHash[oldBlocks[i].cacheKey.digest] = append(byHash[oldBlocks[i].cacheKey.digest], i)
+							}
+						}
+					}
+				}
+				for _, i := range byHash[blockKey.digest] {
+					if !used[i] && oldBlocks[i].cacheKey == blockKey && oldBlocks[i].cacheRaw == rawSource {
+						match = i
+						break
 					}
 				}
 			}
-		} else {
-			part := *document
-			part.Blocks = document.Blocks[index : index+1]
-			blockStyle := style
+			if match >= 0 {
+				used[match] = true
+				*layout = oldBlocks[match]
+				oldBlocks[match] = previewBlock{}
+				layout.lazyPending = false
+				layout.top = view.height
+				layout.base = len(view.links)
+				layout.tableCellBase = tableCells
+				layout.height = layout.baseHeight
+				if layout.rule > 0 {
+					layout.rule = layout.top + layout.height - 1
+				}
+				view.links = append(view.links, layout.cachedLinks...)
+				if block.Kind == markdown.Table {
+					tableCells += len(layout.table.cells)
+				}
+				view.height += layout.height
+				continue
+			}
+		}
+
+		if lazyMode {
+			layout.kind, layout.top, layout.rule, layout.width = block.Kind, view.height, 0, width
+			layout.sourceText = block.Text
+			layout.cacheValid = false
+			layout.lazyPending = true
+			layout.number = block.Number
+			layout.heading = 0
 			if block.Kind == markdown.Heading {
-				blockStyle.Size, blockStyle.LineHeight, _ = markdownHeadingStyle(block.Level, view.night, style.Size)
+				layout.heading = block.Level
 			}
-			spans := document.Spans(block)
-			edited := index == view.editingInline
-			layout.technicalEditable = (!edited || !view.composingInline) && view.editableTechnical(spans)
-			if !edited || layout.technicalEditable {
-				nativeInset, extra := markdownListInset(block, style.Size, width)
-				inset := float32(block.Quote*14) + nativeInset + extra
-				layout.technical, layout.height = view.layoutTechnicalInline(canvas, spans, blockStyle, width, inset)
-				layout.technicalEditable = layout.technicalEditable && len(layout.technical) > 0
+			layout.quoted = block.Quote > 0
+			_, layout.inset = markdownListInset(block, style.Size, width)
+			layout.inlineSize = style.Size
+			layout.lineHeight = style.LineHeight
+			layout.tableCellBase = tableCells
+			if block.Kind == markdown.Table {
+				tableCells += len(document.Cells(block))
 			}
-			rawHeight := layout.view.Layout(canvas, blockStyle, &part, width-layout.inset)
-			_, headingLineHeight := markdownHeadingGeometry(block.Level, view.night, style.Size)
-			if block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index] && rawHeight > headingLineHeight+0.5 {
-				blockStyle.HeadingAlign = markdown.AlignCenter
-				rawHeight = layout.view.Layout(canvas, blockStyle, &part, width-layout.inset)
-				layout.centerX = 0
-			}
-			if len(layout.technical) > 0 {
-				if block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index] {
-					centerTechnicalRows(layout.technical, width)
-					layout.centerX = 0
-				}
-				view.registerTechnicalLinks(layout.technical)
-			} else {
-				layout.height = rawHeight
-				for link := 0; link < layout.view.LinkCount(); link++ {
-					view.links = append(view.links, layout.view.Link(link))
-				}
-			}
-			if block.Kind == markdown.Code {
-				layout.height += codeHeaderHeight
-			}
-			if !view.night && block.Kind == markdown.Heading && block.Level <= 2 {
-				layout.rule = layout.top + layout.height + 5
-				layout.height += 6
-			}
+			est := estimatePreviewBlockHeight(document, block, style, width, view.night)
+			layout.height = est
+			layout.baseHeight = est
+			view.height += est
+			continue
+		}
+
+		layout.top = view.height
+		layout.tableCellBase = tableCells
+		view.layoutBlock(layout, canvas, index, style, document, width, images, mixed, activeTable, canStoreCache, blockKey, rawSource)
+		if block.Kind == markdown.Table {
+			tableCells += len(layout.table.cells)
 		}
 		view.height += layout.height
 	}
+	clear(oldBlocks)
+	view.prevStyleKey = styleKey
+	view.blocks = nextBlocks
+	view.prevBlocks = oldBlocks[:0]
 	return view.height
+}
+
+func estimatePreviewBlockHeight(document *markdown.Document, block *markdown.Block, style components.MarkdownStyle, width float32, night bool) float32 {
+	lineH := max(18, style.LineHeight)
+	if block.Kind == markdown.Heading {
+		_, headingLH := markdownHeadingGeometry(block.Level, night, style.Size)
+		h := headingLH
+		if !night && block.Level <= 2 {
+			h += 6
+		}
+		return h
+	}
+	if block.Kind == markdown.Table {
+		rows := max(2, len(document.Cells(block))/max(1, block.Columns))
+		return float32(rows) * max(28, lineH+10)
+	}
+	lines := strings.Count(block.Text, "\n") + 1
+	charsPerLine := max(20, int(max(120, width)/max(1, style.Size*0.65)))
+	if len(block.Text) > charsPerLine {
+		lines = max(lines, (len(block.Text)+charsPerLine-1)/charsPerLine)
+	}
+	h := float32(lines) * lineH
+	if block.Kind == markdown.Code {
+		h += codeHeaderHeight + 16
+	}
+	return h
+}
+
+func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, index int, style components.MarkdownStyle, document *markdown.Document, width float32, images map[int]markdownPreviewImage, mixed map[int][]inlinePreviewPart, activeTable *tableEditor, canStoreCache bool, blockKey previewBlockCacheKey, rawSource string) {
+	block := &document.Blocks[index]
+	isCard := markdownCard(block)
+	layout.kind, layout.rule, layout.width = block.Kind, 0, width
+	layout.sourceText = block.Text
+	layout.cacheValid = false
+	layout.lazyPending = false
+	layout.centerX = 0
+	if block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index] {
+		size, _ := markdownHeadingGeometry(block.Level, view.night, style.Size)
+		weight := gfx.WeightSemibold
+		if block.Level == 1 {
+			weight = gfx.WeightBold
+		}
+		layout.centerX = max(0, (width-canvas.TextWidthWeight(renderedPlain(document, index), size, weight))/2)
+	}
+	_, layout.inset = markdownListInset(block, style.Size, width)
+	layout.number = block.Number
+	layout.heading = 0
+	if block.Kind == markdown.Heading {
+		layout.heading = block.Level
+	}
+	layout.quoted = block.Quote > 0
+	layout.image, layout.imageAlt, layout.imageWidth, layout.imageHeight = gfx.Bitmap{}, "", 0, 0
+	layout.inline = nil
+	layout.inlineText = ""
+	layout.technical = nil
+	layout.technicalEditable = false
+	layout.vector, layout.vectorScale, layout.editorHeight, layout.mathFallback = vectorrender.Scene{}, 0, 0, false
+	layout.inlineSize = style.Size
+	layout.lineHeight = style.LineHeight
+	layout.base = len(view.links)
+	if technicalBlock(block, view.displayMath[index]) {
+		layout.vector, _ = view.cachedTechnicalScene(canvas, block.Text, view.displayMath[index], style.Size)
+		layout.mathFallback = view.displayMath[index] && layout.vector.Width == 0
+	}
+	layout.card.label = ""
+	if isCard {
+		layout.height = view.layoutCard(canvas, layout, style, block, width)
+	} else if layout.vector.Width > 0 {
+		layout.vectorScale = vectorFit(layout.vector, width-20)
+		layout.height = float32(layout.vector.Height)*layout.vectorScale + 16
+	} else if parts, ok := mixed[index]; ok && len(parts) > 0 {
+		layout.inline, layout.height = layoutInlineMedia(canvas, parts, style, width)
+		layout.inlineText = inlinePreviewText(parts)
+	} else if image, ok := images[index]; ok && image.bitmap.Width > 0 && image.bitmap.Height > 0 {
+		bitmap := image.bitmap
+		layout.image, layout.imageAlt = bitmap, image.alt
+		scale := min(float32(1), width/float32(bitmap.Width), 320/float32(bitmap.Height)) * markdownImageScale(image.ref.Title)
+		layout.imageWidth = float32(bitmap.Width) * scale
+		layout.imageHeight = float32(bitmap.Height) * scale
+		layout.height = layout.imageHeight + 12
+	} else if block.Kind == markdown.Table {
+		var pinned []float32
+		if activeTable != nil && activeTable.renderedIndex == index && activeTable.layoutWidth == width {
+			pinned = activeTable.columns
+		}
+		layout.height = layout.table.layout(view, canvas, style, document, block, width, pinned)
+		for cellIndex := range layout.table.cells {
+			cell := &layout.table.cells[cellIndex]
+			cell.base = len(view.links) - layout.base
+			if len(cell.technical) > 0 {
+				view.registerTechnicalLinks(cell.technical)
+			} else {
+				for link := 0; link < cell.view.LinkCount(); link++ {
+					view.links = append(view.links, cell.view.Link(link))
+				}
+			}
+		}
+	} else {
+		part := *document
+		part.Blocks = document.Blocks[index : index+1]
+		blockStyle := style
+		if block.Kind == markdown.Heading {
+			blockStyle.Size, blockStyle.LineHeight, _ = markdownHeadingStyle(block.Level, view.night, style.Size)
+		}
+		spans := document.Spans(block)
+		edited := index == view.editingInline
+		layout.technicalEditable = (!edited || !view.composingInline) && view.editableTechnical(spans)
+		if !edited || layout.technicalEditable {
+			nativeInset, extra := markdownListInset(block, style.Size, width)
+			inset := float32(block.Quote*14) + nativeInset + extra
+			layout.technical, layout.height = view.layoutTechnicalInline(canvas, spans, blockStyle, width, inset)
+			layout.technicalEditable = layout.technicalEditable && len(layout.technical) > 0
+		}
+		rawHeight := layout.view.Layout(canvas, blockStyle, &part, width-layout.inset)
+		_, headingLineHeight := markdownHeadingGeometry(block.Level, view.night, style.Size)
+		if block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index] && rawHeight > headingLineHeight+0.5 {
+			blockStyle.HeadingAlign = markdown.AlignCenter
+			rawHeight = layout.view.Layout(canvas, blockStyle, &part, width-layout.inset)
+			layout.centerX = 0
+		}
+		if len(layout.technical) > 0 {
+			if block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index] {
+				centerTechnicalRows(layout.technical, width)
+				layout.centerX = 0
+			}
+			view.registerTechnicalLinks(layout.technical)
+		} else {
+			layout.height = rawHeight
+			for link := 0; link < layout.view.LinkCount(); link++ {
+				view.links = append(view.links, layout.view.Link(link))
+			}
+		}
+		if block.Kind == markdown.Code {
+			layout.height += codeHeaderHeight
+		}
+		if !view.night && block.Kind == markdown.Heading && block.Level <= 2 {
+			layout.rule = layout.top + layout.height + 5
+			layout.height += 6
+		}
+	}
+	layout.baseHeight = layout.height
+	if canStoreCache {
+		layout.cacheKey = blockKey
+		layout.cacheRaw = rawSource
+		layout.cacheValid = true
+		layout.cachedLinks = append(layout.cachedLinks[:0], view.links[layout.base:]...)
+	}
+}
+
+func (view *previewView) materializeSingleBlock(canvas *gfx.Canvas, index int) float32 {
+	document := view.lazyDoc
+	if !view.lazyActive || document == nil || index < 0 || index >= len(view.blocks) || index >= len(document.Blocks) {
+		return 0
+	}
+	layout := &view.blocks[index]
+	if !layout.lazyPending {
+		return 0
+	}
+	oldHeight := layout.height
+	block := &document.Blocks[index]
+	isCard := markdownCard(block)
+	_, hasImage := view.lazyImages[index]
+	_, hasMixed := view.lazyMixed[index]
+	validRange := view.source != "" && block.Start >= 0 && block.End >= block.Start && block.End <= len(view.source)
+	isEditedInline := index == view.editingInline
+	isActiveTable := view.lazyActiveTable != nil && view.lazyActiveTable.renderedIndex == index
+	canStoreCache := validRange && !isCard && !hasImage && !hasMixed && !isEditedInline && !isActiveTable
+	var blockKey previewBlockCacheKey
+	var rawSource string
+	if canStoreCache {
+		rawSource = view.source[block.Start:block.End]
+		blockKey = view.blockCacheKey(document, block, index)
+	}
+	view.layoutBlock(layout, canvas, index, view.lazyStyle, document, view.lazyWidth, view.lazyImages, view.lazyMixed, view.lazyActiveTable, canStoreCache, blockKey, rawSource)
+	return layout.height - oldHeight
+}
+
+func (view *previewView) ensureRangeLaidOut(canvas *gfx.Canvas, start, end int) bool {
+	if !view.lazyActive || view.lazyDoc == nil || len(view.blocks) == 0 {
+		return false
+	}
+	start = max(0, start)
+	end = min(len(view.blocks)-1, end)
+	if start > end {
+		return false
+	}
+	shift := float32(0)
+	changed := false
+	for index := start; index <= end; index++ {
+		if shift != 0 {
+			view.blocks[index].top += shift
+			if view.blocks[index].rule > 0 {
+				view.blocks[index].rule += shift
+			}
+		}
+		if view.blocks[index].lazyPending {
+			delta := view.materializeSingleBlock(canvas, index)
+			shift += delta
+			changed = true
+		}
+	}
+	if shift != 0 {
+		for index := end + 1; index < len(view.blocks); index++ {
+			view.blocks[index].top += shift
+			if view.blocks[index].rule > 0 {
+				view.blocks[index].rule += shift
+			}
+		}
+		view.height += shift
+	}
+	return changed
+}
+
+func (view *previewView) ensureBlockLaidOut(canvas *gfx.Canvas, index int) {
+	if !view.lazyActive || index < 0 || index >= len(view.blocks) || !view.blocks[index].lazyPending {
+		return
+	}
+	view.ensureRangeLaidOut(canvas, index, index)
+}
+
+func (view *previewView) ensureVisibleLaidOut(canvas *gfx.Canvas, scrollTop, viewHeight float32, pinned ...int) {
+	if !view.lazyActive || len(view.blocks) == 0 {
+		return
+	}
+	for _, index := range pinned {
+		view.ensureBlockLaidOut(canvas, index)
+	}
+	topLimit := max(float32(0), scrollTop-viewHeight*0.5)
+	bottomLimit := scrollTop + viewHeight*1.5
+	for range 2 {
+		first := max(0, view.firstVisible(topLimit)-4)
+		last := first
+		for last+1 < len(view.blocks) && view.blocks[last].top < bottomLimit {
+			last++
+		}
+		last = min(len(view.blocks)-1, last+8)
+		if !view.ensureRangeLaidOut(canvas, first, last) {
+			break
+		}
+	}
 }
 
 func centerTechnicalRows(runs []technicalRun, width float32) {
@@ -487,6 +902,7 @@ func (view *previewView) PaintMarked(canvas *gfx.Canvas, paint components.Markdo
 	if index < 0 || index >= len(view.blocks) || color.Alpha <= 0 {
 		return
 	}
+	view.ensureBlockLaidOut(canvas, index)
 	block := &view.blocks[index]
 	paint.X += block.inset + block.centerX
 	paint.Y += block.top
@@ -510,6 +926,7 @@ func (view *previewView) PaintFindMatch(canvas *gfx.Canvas, match renderedMatch,
 	if match.block < 0 || match.block >= len(view.blocks) || match.start < 0 || match.start >= match.end {
 		return
 	}
+	view.ensureBlockLaidOut(canvas, match.block)
 	block := &view.blocks[match.block]
 	if block.kind != markdown.Table && match.end > block.view.TextLen() {
 		return
@@ -555,6 +972,9 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 			break
 		}
 		if top+block.height < paint.Clip.Y {
+			continue
+		}
+		if block.lazyPending {
 			continue
 		}
 		if block.rule > 0 {
@@ -630,7 +1050,7 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 
 		if block.vector.Width > 0 {
 			left := paint.X + (block.width-float32(block.vector.Width)*block.vectorScale)/2
-			paintVector(canvas, block.vector, left, top+8, block.vectorScale, appearance, part.Look.Text)
+			paintVector(canvas, block.vector, left, top+8, block.vectorScale, paint.Clip, appearance, part.Look.Text)
 			if part.Look.Selection.Alpha > 0 && part.Selection.Anchor != part.Selection.Focus {
 				canvas.Fill(ui.Rect{X: left, Y: top + 8, Width: float32(block.vector.Width) * block.vectorScale, Height: float32(block.vector.Height) * block.vectorScale}, part.Look.Selection)
 			}
@@ -733,7 +1153,9 @@ func (table *previewTable) layout(view *previewView, canvas *gfx.Canvas, style c
 	table.size = style.Size
 	cells := document.Cells(block)
 	var literal []markdownedit.Cell
-	for _, b := range view.sourceBlocks {
+	startIdx := sort.Search(len(view.sourceBlocks), func(i int) bool { return view.sourceBlocks[i].Start >= block.Start })
+	for idx := startIdx; idx < len(view.sourceBlocks) && view.sourceBlocks[idx].Start <= block.Start; idx++ {
+		b := view.sourceBlocks[idx]
 		if b.Kind == markdownedit.Table && b.Start == block.Start && len(b.Cells) == len(cells) {
 			literal = b.Cells
 			break

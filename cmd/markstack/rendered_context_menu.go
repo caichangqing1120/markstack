@@ -43,11 +43,13 @@ const (
 	renderedContextTable
 	renderedContextCopyMarkdown
 	renderedContextInsert
+	renderedContextAI
 )
 
 var (
 	renderedContextTableItems  = controlTree.Sub(page, controlTree.Name("rendered-context-table-items"))
 	renderedContextInsertItems = controlTree.Sub(page, controlTree.Name("rendered-context-insert-items"))
+	renderedContextAIItems     = controlTree.Sub(page, controlTree.Name("rendered-context-ai-items"))
 )
 
 type renderedContextInsertEntry struct {
@@ -97,6 +99,7 @@ type renderedContextMenu struct {
 	paragraphScroll      components.MenuScroll
 	tableScroll          components.MenuScroll
 	insertScroll         components.MenuScroll
+	aiScroll             components.MenuScroll
 	rootRect             ui.Rect
 	paragraphTrigger     ui.Rect
 	paragraphRect        ui.Rect
@@ -104,6 +107,7 @@ type renderedContextMenu struct {
 	tableRect            ui.Rect
 	insertTrigger        ui.Rect
 	insertRect           ui.Rect
+	aiTrigger, aiRect    ui.Rect
 	tablePlaceCaret      bool
 	codePlaceCaret       bool
 	tableRow             int
@@ -218,6 +222,8 @@ func (state *model) closeRenderedContextMenu() {
 	state.renderedContext.tableRect = ui.Rect{}
 	state.renderedContext.insertTrigger = ui.Rect{}
 	state.renderedContext.insertRect = ui.Rect{}
+	state.renderedContext.aiTrigger, state.renderedContext.aiRect = ui.Rect{}, ui.Rect{}
+	state.renderedContext.aiScroll = components.MenuScroll{}
 	state.renderedContext.tablePlaceCaret = false
 	state.renderedContext.codePlaceCaret = false
 }
@@ -229,7 +235,7 @@ func (state *model) renderedContextValid() bool {
 func (state *model) renderedContextMatches(menu renderedContextMenu) bool {
 	current := state.session.Current()
 	if !menu.open || !state.renderedContext.open || menu.generation != state.renderedContext.generation ||
-		current == nil || current.Kind != workspace.MarkdownKind || state.mode != renderedMode ||
+		current == nil || current.Kind != workspace.MarkdownKind || state.mode != renderedMode && menu.target != sourceID ||
 		current.ID != menu.documentID || current.Text() != menu.source || state.settingsOpen || state.session.Pending() != nil ||
 		state.fileMenuOpen || state.findOpen || state.linkOpen || state.headingMenuOpen || !state.formatMenu.trigger.IsZero() ||
 		state.slash.documentID != 0 || state.table.moreOpen || state.palette.query != nil || state.recentOpen ||
@@ -237,6 +243,8 @@ func (state *model) renderedContextMatches(menu renderedContextMenu) bool {
 		return false
 	}
 	switch menu.target {
+	case sourceID:
+		return state.aiEnabled() && (state.mode == editMode || state.mode == splitMode) && !current.ReadOnly() && !current.Composing() && current.Editor.Selection() == menu.selection
 	case richInputID:
 		return state.rich.active && state.rich.documentID == current.ID && state.rich.input == menu.owner &&
 			menu.owner != nil && menu.owner.String() == menu.value && menu.owner.Selection() == menu.selection &&
@@ -303,12 +311,16 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 			if _, ok := event.Target.In(renderedContextInsertItems); ok {
 				return gfx.EventResult{Handled: true}
 			}
+			if _, ok := event.Target.In(renderedContextAIItems); ok {
+				return gfx.EventResult{Handled: true}
+			}
 		}
 		point := gfx.Point{X: event.X, Y: event.Y}
 		if event.Kind == gfx.PointerMove && menu.submenu.IsAnyOpen() &&
 			!(menu.submenu.IsOpen(renderedContextItems.At(renderedContextParagraph)) && components.SubmenuSafe(menu.paragraphTrigger, menu.paragraphRect, point) ||
 				menu.submenu.IsOpen(renderedContextItems.At(renderedContextTable)) && components.SubmenuSafe(menu.tableTrigger, menu.tableRect, point) ||
-				menu.submenu.IsOpen(renderedContextItems.At(renderedContextInsert)) && components.SubmenuSafe(menu.insertTrigger, menu.insertRect, point)) {
+				menu.submenu.IsOpen(renderedContextItems.At(renderedContextInsert)) && components.SubmenuSafe(menu.insertTrigger, menu.insertRect, point) ||
+				menu.submenu.IsOpen(renderedContextItems.At(renderedContextAI)) && components.SubmenuSafe(menu.aiTrigger, menu.aiRect, point)) {
 			menu.submenu = menu.submenu.Close()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
@@ -336,6 +348,16 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 			}
 			return gfx.EventResult{Handled: true}
 		}
+		if event.Target == renderedContextItems.At(renderedContextAI) && (event.Kind == gfx.PointerMove || event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary) {
+			if state.renderedContextCanAI(*menu) {
+				menu.submenu = menu.submenu.Open(event.Target)
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			return gfx.EventResult{Handled: true}
+		}
+		if index, ok := event.Target.In(renderedContextAIItems); ok && event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary {
+			return state.performContextAI(*menu, index)
+		}
 		if index, ok := event.Target.In(renderedContextParagraphItems); ok && event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary {
 			context := *menu
 			result := state.performRenderedContextParagraph(context, index)
@@ -362,7 +384,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		}
 		return gfx.EventResult{}
 	}
-	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonSecondary || state.mode != renderedMode ||
+	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonSecondary || state.mode != renderedMode && !(event.Target == sourceID && state.aiEnabled()) ||
 		state.session.Pending() != nil || state.settingsOpen || state.fileMenuOpen || state.findOpen || state.linkOpen ||
 		state.headingMenuOpen || !state.formatMenu.trigger.IsZero() || state.slash.documentID != 0 || state.table.moreOpen ||
 		state.palette.query != nil || state.recentOpen || state.fileAction != fileActionNone ||
@@ -371,6 +393,17 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 	}
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind || !state.pendingCompositionFocus().IsZero() {
+		return gfx.EventResult{}
+	}
+	if event.Target == sourceID {
+		start, end, selected := state.aiSelectionRange(sourceID)
+		point := ui.Point{X: event.X, Y: event.Y}
+		if offset, ok := state.source.OffsetAt(point); selected && ok && offset >= start && offset <= end {
+			menu.open, menu.point, menu.documentID, menu.source = true, point, current.ID, current.Text()
+			menu.target, menu.owner, menu.value, menu.selection = sourceID, current.Editor, current.Text(), current.Editor.Selection()
+			menu.markdown = menu.value[start:end]
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+		}
 		return gfx.EventResult{}
 	}
 	rowIndex, renderedRow := event.Target.In(renderedRows)
@@ -614,6 +647,8 @@ func (state *model) onRenderedContextKey(event gfx.KeyEvent) gfx.EventResult {
 				trigger = renderedContextItems.At(renderedContextTable)
 			} else if state.renderedContext.submenu.IsOpen(renderedContextItems.At(renderedContextInsert)) {
 				trigger = renderedContextItems.At(renderedContextInsert)
+			} else if state.renderedContext.submenu.IsOpen(renderedContextItems.At(renderedContextAI)) {
+				trigger = renderedContextItems.At(renderedContextAI)
 			}
 			state.renderedContext.submenu = state.renderedContext.submenu.Close()
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: trigger, FocusVisible: true}
@@ -642,6 +677,28 @@ func (state *model) onRenderedContextKey(event gfx.KeyEvent) gfx.EventResult {
 		state.invalidator.Invalidate()
 		event.Target = target
 		return state.onShortcut(event)
+	}
+	if trigger := renderedContextItems.At(renderedContextAI); state.renderedContextCanAI(*menu) {
+		if event.Target == trigger && (event.Key == gfx.KeyRight || event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
+			menu.submenu = menu.submenu.Open(trigger)
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedContextAIItems.At(0), FocusVisible: true}
+		}
+		if index, child := event.Target.In(renderedContextAIItems); child && menu.submenu.IsOpen(trigger) {
+			switch event.Key {
+			case gfx.KeyEnter, gfx.KeySpace:
+				return state.performContextAI(*menu, index)
+			case gfx.KeyLeft:
+				menu.submenu = menu.submenu.Close()
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: trigger, FocusVisible: true}
+			case gfx.KeyUp, gfx.KeyDown, gfx.KeyTab:
+				step := 1
+				if event.Key == gfx.KeyUp || event.Modifiers == gfx.ModifierShift {
+					step = -1
+				}
+				next := (index + step + len(aiSelectionActions)) % len(aiSelectionActions)
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedContextAIItems.At(next), FocusVisible: true}
+			}
+		}
 	}
 	if command, ok := components.SubmenuCommandForKey(event.Key); ok {
 		switch command {
@@ -764,6 +821,9 @@ func (state *model) scrollRenderedContext(event gfx.ScrollEvent) gfx.EventResult
 	if menu.submenu.IsAnyOpen() && contains(menu.insertRect, point) {
 		return gfx.EventResult{Handled: true, Repaint: menu.insertScroll.Wheel(event)}
 	}
+	if menu.submenu.IsAnyOpen() && contains(menu.aiRect, point) {
+		return gfx.EventResult{Handled: true, Repaint: menu.aiScroll.Wheel(event)}
+	}
 	if contains(menu.rootRect, point) {
 		changed := menu.rootScroll.Wheel(event)
 		if changed {
@@ -837,6 +897,9 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	theme.Metrics.FontSizeM = state.uiSize(14)
 	const rowHeight = float32(26)
 	context := state.renderedContext
+	aiCandidate := state.renderedContextCanAI(context)
+	aiTrigger := renderedContextItems.At(renderedContextAI)
+	aiItem := components.ContextMenuItem{ID: aiTrigger, Label: state.local("AI 助手", "AI Assistant"), Icon: icons.Workflow, Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(aiTrigger)}
 	format := state.renderedContextCanFormat(context)
 	paragraph := state.renderedContextCanParagraph(context)
 	paragraphCandidate := state.renderedContextParagraphCandidate(context)
@@ -923,6 +986,10 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 			measure(item)
 		}
 	}
+	if aiCandidate {
+		height += components.DropdownMenuSeparatorHeight
+		measure(aiItem)
+	}
 	menu := components.BeginContextMenu(canvas, theme, ui.Rect{
 		X: context.point.X, Y: context.point.Y, Width: width, Height: height,
 	}, components.ContextMenuOptions{
@@ -959,6 +1026,11 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 			menu.AddItem(item)
 		}
 	}
+	state.renderedContext.aiTrigger, state.renderedContext.aiRect = ui.Rect{}, ui.Rect{}
+	if aiCandidate {
+		menu.AddSeparator()
+		state.renderedContext.aiTrigger = menu.AddItem(aiItem)
+	}
 	menu.End()
 	if context.submenu.IsOpen(renderedContextItems.At(renderedContextParagraph)) && (!paragraph || state.renderedContext.paragraphTrigger.Width <= 0) ||
 		context.submenu.IsOpen(renderedContextItems.At(renderedContextTable)) && (!tableEnabled || state.renderedContext.tableTrigger.Width <= 0) ||
@@ -974,6 +1046,56 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	if insertCandidate && context.submenu.IsOpen(renderedContextItems.At(renderedContextInsert)) && state.renderedContext.insertTrigger.Width > 0 {
 		state.paintRenderedInsertSubmenu(canvas, theme, viewport)
 	}
+	if aiCandidate && context.submenu.IsOpen(aiTrigger) && state.renderedContext.aiTrigger.Width > 0 {
+		state.paintContextAISubmenu(canvas, theme, viewport)
+	}
+}
+
+func (state *model) renderedContextCanAI(menu renderedContextMenu) bool {
+	if !state.aiEnabled() {
+		return false
+	}
+	_, _, ok := state.aiContextRange(menu)
+	return ok
+}
+
+func (state *model) performContextAI(menu renderedContextMenu, index int) gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: menu.target}
+	if !state.renderedContextMatches(menu) || !state.renderedContextCanAI(menu) {
+		return result
+	}
+	start, end, ok := state.aiContextRange(menu)
+	if !ok {
+		return result
+	}
+	state.closeRenderedContextMenu()
+	state.runAIContextAction(menu.target, start, end, index)
+	if state.visibleAIBar() != nil {
+		result.Focus = aiInputID
+	}
+	return result
+}
+
+func (state *model) paintContextAISubmenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
+	context := &state.renderedContext
+	const rowHeight = float32(26)
+	width, height := float32(170), 2*float32(components.DropdownMenuPadding)
+	var items [len(aiSelectionActions)]components.ContextMenuItem
+	for index, action := range aiSelectionActions {
+		item := components.ContextMenuItem{ID: renderedContextAIItems.At(index), Label: state.local(action.zh, action.en)}
+		items[index] = item
+		width = max(width, components.ContextMenuItemWidth(canvas, theme, item))
+		height += components.ContextMenuItemHeight(theme, item, rowHeight)
+	}
+	context.aiRect = components.SubmenuPlacement(context.aiTrigger, gfx.Size{Width: width, Height: height}, viewport)
+	menu := components.BeginContextMenu(canvas, theme, context.aiRect, components.ContextMenuOptions{
+		Layer: 13, Scope: renderedContextScope, Viewport: viewport, Scroll: &context.aiScroll, Submenu: true, RowHeight: rowHeight,
+	})
+	context.aiRect = menu.Bounds()
+	for _, item := range items {
+		menu.AddItem(item)
+	}
+	menu.End()
 }
 
 func (state *model) renderedContextCanInsert(menu renderedContextMenu) bool {
@@ -1276,6 +1398,10 @@ func (state *model) renderedContextActions(target gfx.ID) (canCopy, canCut, canP
 	if current == nil || !state.pendingCompositionFocus().IsZero() {
 		return false, false, false
 	}
+	if target == sourceID {
+		_, _, selected := state.aiSelectionRange(sourceID)
+		return selected, selected, true
+	}
 	if row, ok := target.In(renderedRows); ok {
 		_, atomic := state.renderedAtomicRange(row)
 		known := false
@@ -1545,6 +1671,9 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 	if !state.renderedContextMatches(context) {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
+	if context.target == sourceID {
+		return state.performSourceContextAction(context, action)
+	}
 	if action == renderedContextCopyMarkdown {
 		result := gfx.EventResult{Handled: true, Repaint: true, Focus: context.target}
 		if !state.pendingCompositionFocus().IsZero() {
@@ -1668,6 +1797,37 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 	}
 	if state.selection.active {
 		result.Focus = renderedSelectionID
+	}
+	return result
+}
+
+func (state *model) performSourceContextAction(menu renderedContextMenu, action int) gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+	var event app.TextEvent
+	switch action {
+	case renderedContextCopy, renderedContextCopyMarkdown:
+		result.ClipboardText = menu.markdown
+		return result
+	case renderedContextCut:
+		result.ClipboardText = menu.markdown
+		event = app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteBackward}
+	case renderedContextPaste:
+		clipboard, err := app.ClipboardText()
+		if err != nil {
+			state.message = err.Error()
+			return result
+		}
+		event = app.TextEvent{Kind: app.TextPaste, Text: clipboard}
+		if clipboard == "" {
+			event.Kind = app.TextPasteNoText
+		}
+	case renderedContextSelectAll:
+		event = app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextSelectAll}
+	default:
+		return result
+	}
+	if _, err := state.onMarkdownSourceTextEvent(event); err != nil {
+		state.message = err.Error()
 	}
 	return result
 }

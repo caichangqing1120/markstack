@@ -51,7 +51,7 @@ func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string,
 		return
 	}
 	name := strings.TrimSuffix(current.Title, filepath.Ext(current.Title)) + ".html"
-	path, err := pick(app.SaveFileOptions{Title: "导出 HTML", SuggestedName: name, DefaultExtension: "html"})
+	path, err := pick(app.SaveFileOptions{Title: state.local("导出 HTML", "Export HTML"), SuggestedName: name, DefaultExtension: "html"})
 	if errors.Is(err, app.ErrCanceled) {
 		return
 	}
@@ -65,17 +65,19 @@ func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string,
 			return
 		}
 	}
-	if err := workspace.WriteNew(path, data); err != nil {
-		state.message = exportDestinationErrorText(err)
+	if err := workspace.WriteExportHTML(path, data); err != nil {
+		errText := state.exportDestinationErrorText(err)
+		state.message = errText
+		state.showToast(errText, errText)
 		return
 	}
-	state.message = "已导出 HTML: " + filepath.Base(path)
+	state.message = state.local("已导出 HTML: ", "Exported HTML: ") + filepath.Base(path)
 	state.showToast("已导出 HTML", "Exported HTML")
 }
 
-func exportDestinationErrorText(err error) string {
+func (state *model) exportDestinationErrorText(err error) string {
 	if errors.Is(err, workspace.ErrConflict) {
-		return "导出目标已存在，请选择其他文件名"
+		return state.local("无法覆盖该导出目标（目标不是普通文件或为符号链接）", "Cannot overwrite export target (not a regular file or is a symlink)")
 	}
 	return err.Error()
 }

@@ -70,7 +70,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 			state.richScrollFocus = nil
 		}
 	}
-	if pressed := canvas.Pressed(); pressed == sourceID || pressed == richInputID {
+	if pressed := canvas.Pressed(); state.proposalCardVisible() || state.visibleAIBar() != nil || pressed == sourceID || pressed == richInputID {
 		return
 	}
 	var selection text.Range
@@ -111,15 +111,62 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 				anchor, ok = end, true
 			}
 		}
+	case tableInputID:
+		if state.mode != renderedMode || !state.table.active || state.table.input == nil || !state.aiEnabled() {
+			return
+		}
+		selection = state.table.input.Selection()
+		if selection.Start == selection.End {
+			return
+		}
+		if _, _, selected := state.aiSelectionRange(tableInputID); !selected {
+			return
+		}
+		clip = state.previewRect
+		anchor = state.table.textBounds
+		if anchor.Width <= 0 || !contains(clip, ui.Point{X: anchor.X, Y: anchor.Y}) {
+			return
+		}
+		anchor.X += anchor.Width / 2
+		state.paintFloatingAIOnly(canvas, palette, clip, anchor, focus)
+		return
+	case codeInputID:
+		if state.mode != renderedMode || !state.codeBlock.active || state.codeBlock.input == nil || !state.aiEnabled() {
+			return
+		}
+		selection = state.codeBlock.input.Selection()
+		if selection.Start == selection.End {
+			return
+		}
+		if _, _, selected := state.aiSelectionRange(codeInputID); !selected {
+			return
+		}
+		clip = state.previewRect
+		caret, ok := state.codeBlock.view.CaretBounds()
+		if !ok || !contains(clip, ui.Point{X: caret.X, Y: caret.Y}) {
+			return
+		}
+		state.paintFloatingAIOnly(canvas, palette, clip, caret, focus)
+		return
 	default:
 		return
 	}
 	const height = float32(34)
 	width := min(float32(268), clip.Width-8)
+	aiWidth := float32(0)
+	if state.aiEnabled() {
+		if _, _, selected := state.aiSelectionRange(focus); selected {
+			aiWidth = min(43, max(0, clip.Width-8-width))
+			if aiWidth < 32 {
+				aiWidth = 38
+				width = min(width, clip.Width-8-aiWidth)
+			}
+		}
+	}
 	if !ok || width < 180 || !contains(clip, ui.Point{X: anchor.X, Y: anchor.Y}) {
 		return
 	}
-	x := max(clip.X+4, min(anchor.X-width/2, clip.X+clip.Width-width-4))
+	x := max(clip.X+4, min(anchor.X-(width+aiWidth)/2, clip.X+clip.Width-width-aiWidth-4))
 	y := anchor.Y - height - 8
 	coveringEditor := false
 	if focus == richInputID && state.rich.index > 0 && state.rich.index < len(state.preview.blocks) {
@@ -140,7 +187,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 			return
 		}
 	}
-	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
+	box := ui.Rect{X: x, Y: y, Width: width + aiWidth, Height: height}
 	canvas.PushLayer(7)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, box)
@@ -171,6 +218,66 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		if canvas.Clicked(id) {
 			cmd := option.command
 			canvas.AfterPaint(func() { state.runFormat(cmd) })
+		}
+	}
+	if aiWidth > 0 {
+		state.paintAISelectionMenu(canvas, palette, clip, ui.Rect{X: x + width - 2, Y: y + 4, Width: aiWidth - 2, Height: 26}, focus)
+	}
+}
+
+func (state *model) paintFloatingAIOnly(canvas *gfx.Canvas, palette colors, clip, anchor ui.Rect, focus gfx.ID) {
+	const width, height = float32(52), float32(34)
+	if clip.Width < width+8 || clip.Height < height+4 {
+		return
+	}
+	x := max(clip.X+4, min(anchor.X-width/2, clip.X+clip.Width-width-4))
+	y := anchor.Y - height - 8
+	if y < clip.Y+2 {
+		y = anchor.Y + anchor.Height + 8
+	}
+	if y+height > clip.Y+clip.Height {
+		return
+	}
+	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
+	canvas.PushLayer(7)
+	defer canvas.PopLayer()
+	paintPopoverSurface(canvas, palette, box)
+	state.paintAISelectionMenu(canvas, palette, clip, ui.Rect{X: x + 4, Y: y + 4, Width: width - 8, Height: 26}, focus)
+}
+
+func (state *model) paintAISelectionMenu(canvas *gfx.Canvas, palette colors, clip, trigger ui.Rect, focus gfx.ID) {
+	button := selectionFormatButtons.At(len(selectionFormatOptions))
+	if canvas.Hovered() == button || state.aiSelectionMenu {
+		canvas.Rounded(trigger, radiusSM, palette.hover)
+	}
+	canvas.LabelCenter("AI ▸", trigger, gfx.TextStyle{Size: palette.textSize(12), Color: palette.ink})
+	canvas.HitWithOptions(button, trigger, state.local("AI 助手", "AI assistant"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	if canvas.Clicked(button) {
+		canvas.AfterPaint(func() { state.aiSelectionMenu = !state.aiSelectionMenu })
+	}
+	if !state.aiSelectionMenu {
+		return
+	}
+	const rowHeight = 26
+	width, height := float32(184), float32(rowHeight*len(aiSelectionActions)+8)
+	y := trigger.Y + trigger.Height + 6
+	if y+height > clip.Y+clip.Height {
+		y = max(clip.Y, trigger.Y-height-6)
+	}
+	box := ui.Rect{X: max(clip.X+4, min(trigger.X+trigger.Width-width, clip.X+clip.Width-width-4)), Y: y, Width: width, Height: height}
+	canvas.PushLayer(8)
+	defer canvas.PopLayer()
+	paintPopoverSurface(canvas, palette, box)
+	for index, item := range aiSelectionActions {
+		id, label := aiSelectionActionIDs.At(index), state.local(item.zh, item.en)
+		row := ui.Rect{X: box.X + 4, Y: box.Y + 4 + float32(index*rowHeight), Width: width - 8, Height: rowHeight}
+		if canvas.Hovered() == id {
+			canvas.Rounded(row, radiusSM, palette.hover)
+		}
+		proposalLabel(canvas, palette, row.Inset(gfx.Insets{Left: 8}), label, palette.ink, 12)
+		canvas.HitWithOptions(id, row, label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+		if canvas.Clicked(id) {
+			canvas.AfterPaint(func() { state.runAISelectionAction(focus, index) })
 		}
 	}
 }

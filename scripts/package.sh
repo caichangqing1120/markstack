@@ -10,6 +10,17 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 go tool viva package --no-sign
 app="$root/build/MarkStack.app"
+plist="$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleDevelopmentRegion zh-Hans" "$plist" 2>/dev/null || \
+    /usr/libexec/PlistBuddy -c "Add :CFBundleDevelopmentRegion string zh-Hans" "$plist"
+/usr/libexec/PlistBuddy -c "Delete :CFBundleLocalizations" "$plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:0 string zh-Hans" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:1 string en" "$plist"
+/usr/libexec/PlistBuddy -c "Delete :CFBundleAllowMixedLocalizations" "$plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleAllowMixedLocalizations bool true" "$plist"
+plutil -lint "$plist" >/dev/null
+mkdir -p "$app/Contents/Resources/zh-Hans.lproj" "$app/Contents/Resources/en.lproj"
 license="$root/internal/exportpdf/font/OFL.txt"
 install -m 0644 "$license" "$app/Contents/Resources/PDF-Font-OFL.txt"
 cmp -s "$license" "$app/Contents/Resources/PDF-Font-OFL.txt"

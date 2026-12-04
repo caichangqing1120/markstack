@@ -47,6 +47,20 @@ MarkStack (墨栈) is a native desktop Markdown workspace built in **Go 1.26** a
 
 In Rendered mode, use **Paragraph → Center heading** (or the heading's context menu) to center a Markdown heading without inserting spaces. The file retains its `#` heading and stores the alignment as an invisible `<!-- markstack:heading-center -->` marker on the same line. Other Markdown editors still recognize the heading, though they may display it left-aligned.
 
+## AI Assistant
+
+In **Settings → AI Assistant**, add and switch between API or local CLI providers and discover available models directly in the Models card. API providers support custom endpoints, explicit OpenAI Chat, OpenAI Responses, Anthropic Messages, or Ollama Chat protocols, and Bearer or `x-api-key` authentication. Local CLI providers use installed Claude Code, Codex, OpenCode, Pi, or Qoder executables with tool and hook controls. Generate text in the editor, then review and apply it from the canvas. External read-only MCP sources configured in **Settings → MCP** support custom environment variables for stdio and custom headers for HTTP.
+
+## Local MCP Server
+
+Open **Settings → MCP** and enable the local server. Connected clients can read the active document and query the open workspace. Enable the separate write switch to let clients request edits or exports. Each request still needs your approval in MarkStack.
+
+- Choose a client from the dropdown and select **Copy config** for a `--mcp-stdio` template. Templates are available for Claude Desktop, Cursor, Claude Code, Codex, OpenCode, VS Code, Windsurf, and Antigravity. The bridge reads the current port and token from the private runtime file. **HTTP** copies only the loopback URL.
+- The default port is `27182`. If another program occupies it at startup or first enablement, MarkStack saves and displays a nearby free port. Manually edited ports report a conflict so you can choose another port.
+- **Codex** — Run `codex mcp add markstack -- "/absolute/path/to/markstack" --mcp-stdio` with the executable path from the copied configuration.
+
+Keep the MarkStack window open while using the bridge. The loopback HTTP endpoint uses `POST /mcp` with JSON responses. The temporary bearer token expires when MarkStack closes and is read automatically by the stdio bridge.
+
 ## Keyboard Shortcuts
 
 > `Primary` is `⌘` (Command) on macOS and `Ctrl` on Windows / Linux.

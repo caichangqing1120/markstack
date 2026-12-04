@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"sort"
 	"strings"
 
@@ -11,6 +12,13 @@ import (
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
+
+type cachedDecodedImage struct {
+	bitmap gfx.Bitmap
+	size   int
+}
+
+const maxCachedDecodedImages = 64
 
 type markdownPreviewImage struct {
 	bitmap gfx.Bitmap
@@ -49,18 +57,40 @@ func (state *model) markdownPreviewImages(current *session.Document) map[int]mar
 		if err != nil {
 			return gfx.Bitmap{}, false
 		}
+		digest := sha256.Sum256(data)
+		if state.decodedImages != nil {
+			if cached, ok := state.decodedImages[digest]; ok && cached.size == len(data) {
+				loaded[destination] = cached.bitmap
+				return cached.bitmap, true
+			}
+		}
 		bitmap, err := decodeRichImage(data)
 		if err != nil {
 			return gfx.Bitmap{}, false
 		}
+		if state.decodedImages == nil {
+			state.decodedImages = make(map[[32]byte]cachedDecodedImage)
+		} else if len(state.decodedImages) >= maxCachedDecodedImages {
+			clear(state.decodedImages)
+		}
+		state.decodedImages[digest] = cachedDecodedImage{bitmap: bitmap, size: len(data)}
 		loaded[destination] = bitmap
 		return bitmap, true
 	}
-	for _, candidate := range markdownmedia.StandaloneImages([]byte(source)) {
-		for index, block := range state.parsed.Blocks {
-			if block.Kind != markdown.Paragraph || block.Start != candidate.Start || block.End != candidate.End {
-				continue
+	findBlock := func(start, end int) int {
+		pos := sort.Search(len(state.parsed.Blocks), func(i int) bool {
+			return state.parsed.Blocks[i].Start >= start
+		})
+		for i := pos; i < len(state.parsed.Blocks) && state.parsed.Blocks[i].Start == start; i++ {
+			block := state.parsed.Blocks[i]
+			if block.Kind == markdown.Paragraph && block.End == end {
+				return i
 			}
+		}
+		return -1
+	}
+	for _, candidate := range markdownmedia.StandaloneImages([]byte(source)) {
+		if index := findBlock(candidate.Start, candidate.End); index >= 0 {
 			if bitmap, ok := load(candidate.Destination); ok {
 				image := markdownPreviewImage{bitmap: bitmap, alt: candidate.Alt}
 				position := sort.Search(len(references), func(index int) bool { return references[index].Start >= candidate.Start })
@@ -69,14 +99,10 @@ func (state *model) markdownPreviewImages(current *session.Document) map[int]mar
 				}
 				state.markdownMediaBlocks[index] = image
 			}
-			break
 		}
 	}
 	for _, candidate := range markdownmedia.MixedParagraphs([]byte(source)) {
-		for index, block := range state.parsed.Blocks {
-			if block.Kind != markdown.Paragraph || block.Start != candidate.Start || block.End != candidate.End {
-				continue
-			}
+		if index := findBlock(candidate.Start, candidate.End); index >= 0 {
 			parts := make([]inlinePreviewPart, 0, len(candidate.Parts))
 			position := sort.Search(len(references), func(index int) bool { return references[index].Start >= candidate.Start })
 			for _, part := range candidate.Parts {
@@ -101,7 +127,6 @@ func (state *model) markdownPreviewImages(current *session.Document) map[int]mar
 				}
 			}
 			state.markdownInlineBlocks[index] = parts
-			break
 		}
 	}
 	return state.markdownMediaBlocks

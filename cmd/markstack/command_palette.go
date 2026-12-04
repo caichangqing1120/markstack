@@ -61,7 +61,7 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "关于与更新", en: "Open About & Updates", run: func() { state.openSettingsSection(settingsAbout) }},
 		{zh: "清理孤立图片", en: "Clean Orphan Images", run: func() { state.openMediaManager(); state.mediaManager.orphans = true }},
 		{zh: "切换侧栏", en: "Toggle Sidebar", shortcut: state.keybindingLabel(keybindings.ViewSidebar), run: func() { state.sidebar = !state.sidebar }},
-		{zh: "切换大纲", en: "Toggle Outline", shortcut: state.keybindingLabel(keybindings.ViewOutline), run: func() { state.outline = !state.outline }},
+		{zh: "切换大纲", en: "Toggle Outline", shortcut: state.keybindingLabel(keybindings.ViewOutline), run: state.toggleOutlinePane},
 		{zh: "切换明暗模式", en: "Toggle Light/Dark Mode", run: state.toggleTheme},
 		{zh: "切换打字机模式", en: "Toggle Typewriter Mode", shortcut: state.keybindingLabel(keybindings.WritingTypewriter), run: func() { state.toggleWritingMode(true) }},
 		{zh: "切换专注模式", en: "Toggle Focus Mode", shortcut: state.keybindingLabel(keybindings.WritingFocus), run: func() { state.toggleWritingMode(false) }},
@@ -79,6 +79,18 @@ func (state *model) paletteCommands() []paletteEntry {
 			next.ReadingTheme = theme.key
 			state.changeSettings(next)
 		}})
+	}
+	if state.aiEnabled() {
+		commands = append(commands,
+			paletteEntry{zh: "AI 快捷写作", en: "AI Quick Writing", shortcut: state.keybindingLabel(keybindings.AIQuickPrompt), run: state.openAIQuickPrompt},
+			paletteEntry{zh: "AI 助手面板", en: "AI Assistant Panel", shortcut: state.keybindingLabel(keybindings.ViewAIChat), run: state.toggleAIChatPanel},
+		)
+		for index, action := range aiDocumentActions {
+			commands = append(commands, paletteEntry{zh: action.zh, en: action.en, run: func() { state.runAIDocumentAction(index) }})
+		}
+	}
+	if state.mcpResourcesEnabled() {
+		commands = append(commands, paletteEntry{zh: "MCP：插入外部资源到文档…", en: "MCP: Insert external resource…", run: state.openMCPInsertPicker})
 	}
 	return commands
 }

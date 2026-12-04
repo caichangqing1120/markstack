@@ -33,6 +33,8 @@ var (
 	settingsWritingID         = controlTree.ID(page, "settings-writing")
 	settingsShortcutsID       = controlTree.ID(page, "settings-shortcuts")
 	settingsAboutID           = controlTree.ID(page, "settings-about")
+	settingsAIID              = controlTree.ID(page, "settings-ai")
+	settingsMCPID             = controlTree.ID(page, "settings-mcp")
 	settingsScrollbarID       = controlTree.ID(page, "settings-scrollbar")
 	shortcutBindingButtons    = controlTree.Sub(page, controlTree.Name("shortcut-binding"))
 	shortcutResetButtons      = controlTree.Sub(page, controlTree.Name("shortcut-reset"))
@@ -71,6 +73,8 @@ const (
 	settingsShortcuts
 	settingsImageHost
 	settingsAbout
+	settingsAI
+	settingsMCP
 )
 
 type settingsPanel struct {
@@ -135,6 +139,7 @@ func (state *model) enablePreferences(store session.PreferencesStore) error {
 	state.preferences = loaded
 	state.dark = loaded.Dark
 	state.applyNativeAppearance()
+	syncNativeLocale(state.preferences.Language)
 	return nil
 }
 
@@ -156,6 +161,7 @@ func (state *model) applyPreferences(next session.Preferences) error {
 	}
 	autoUpdateChanged := next.AutoUpdate != state.preferences.AutoUpdate
 	state.preferences = next
+	syncNativeLocale(next.Language)
 	if channelChanged {
 		state.switchUpdateChannel()
 	} else if autoUpdateChanged {
@@ -247,6 +253,7 @@ func (state *model) openSettings() {
 }
 
 func (state *model) openSettingsSection(section settingsSection) {
+	state.closeAISwitcher(false)
 	state.fileMenuOpen = false
 	state.recentOpen = false
 	state.selectSettingsSection(section)
@@ -256,9 +263,12 @@ func (state *model) openSettingsSection(section settingsSection) {
 
 func (state *model) selectSettingsSection(section settingsSection) {
 	state.imageHost.closeForm()
+	state.closeAIMCPForm()
 	state.settings = settingsPanel{section: section}
 	if section == settingsImageHost {
 		state.initImageHostForm()
+	} else if section == settingsAI || section == settingsMCP {
+		state.initAIMCPForm()
 	}
 }
 
@@ -329,6 +339,8 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		{settingsShortcutsID, icons.Keyboard, local("快捷键", "Keyboard Shortcuts"), local("查看与自定义快捷键", "View and customize keyboard shortcuts")},
 		{settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Upload"), local("本地保存与云端对象存储配置", "Local saving and cloud upload settings")},
 		{settingsAboutID, icons.Info, local("关于与更新", "About & Updates"), local("版本、诊断信息与软件更新", "Version, diagnostics, and software updates")},
+		{settingsAIID, icons.NotebookPen, local("AI 助手", "AI Assistant"), local("模型服务商与默认模型配置", "Model providers and default model")},
+		{settingsMCPID, icons.Workflow, "MCP", local("本地 MCP 服务与外部只读资源", "Local MCP server and external read-only resources")},
 	}
 	navEnabled := canDismiss && !panel.reset && !panel.shortcutsResetAll
 	if navEnabled {
@@ -354,6 +366,8 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	feedback := panel.feedback
 	if panel.section == settingsImageHost && state.imageHost.form != nil {
 		feedback = state.imageHost.form.feedback
+	} else if (panel.section == settingsAI || panel.section == settingsMCP) && state.aiForm != nil {
+		feedback = state.aiForm.feedback
 	} else if state.settingsError != "" {
 		feedback = state.settingsError
 	}
@@ -399,8 +413,15 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		view.paintImageHost(content)
 	case settingsAbout:
 		view.paintAbout(content)
+	case settingsAI:
+		view.paintAISection(content)
+	case settingsMCP:
+		view.paintMCPSection(content)
 	}
 	area.EndContent()
+	if (panel.section == settingsAI || panel.section == settingsMCP) && state.aiForm != nil {
+		view.paintAIMCPPopover(viewport)
+	}
 }
 
 func (panel *settingsPanel) scrollTo(offset float32) gfx.EventResult {
@@ -437,12 +458,21 @@ func (state *model) dismissSettings() {
 	if state.updates.installing {
 		return
 	}
+	if state.aiForm != nil && state.aiForm.openSelect != "" {
+		state.aiForm.openSelect = ""
+		return
+	}
+	if state.aiForm != nil && state.aiForm.subview != aiSubviewNone {
+		state.closeAIMCPSubview()
+		return
+	}
 	if state.settings.reset {
 		state.settings.reset = false
 	} else if state.settings.shortcutsResetAll {
 		state.settings.shortcutsResetAll = false
 	} else {
 		state.imageHost.closeForm()
+		state.closeAIMCPForm()
 		state.settings.capturing = keybindings.None
 		state.settingsOpen = false
 	}
@@ -554,6 +584,10 @@ func (view settingsView) contentHeight() float32 {
 		return height
 	case settingsImageHost:
 		return view.groupHeight(view.imageHostRows(), 0) + bottomPad
+	case settingsAI:
+		return view.aiSectionContentHeight() + bottomPad
+	case settingsMCP:
+		return view.mcpSectionContentHeight() + bottomPad
 	case settingsAbout:
 		updatesH := view.headingH() + 2*view.rowH() + view.subRowH() + view.aboutUpdateStatusH()
 		return view.aboutHeroH() + view.groupGap() +
@@ -768,6 +802,8 @@ func (view settingsView) shortcutCategory(category string) string {
 		return view.state.local("插入", "Insert")
 	case "code":
 		return view.state.local("代码块", "Code Block")
+	case "ai":
+		return view.state.local("AI 助手", "AI Assistant")
 	default:
 		return category
 	}

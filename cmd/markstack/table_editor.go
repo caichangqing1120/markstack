@@ -36,6 +36,7 @@ var (
 	tableMoreID        = tableActions.At(len(tableActionButtons))
 	tableMenuDismissID = tableActions.At(len(tableActionButtons) + 1)
 	tableMenuScrollID  = tableActions.At(len(tableActionButtons) + 2)
+	tableAIActionID    = tableActions.At(len(tableActionButtons) + 3)
 	tableMenuScope     = controlTree.ID(page, "markdown-table-menu-scope")
 )
 
@@ -508,6 +509,11 @@ func (state *model) onTableControlKey(event gfx.KeyEvent) gfx.EventResult {
 			}
 		}
 	}
+	if event.Target == tableAIActionID && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
+		state.table.moreOpen = false
+		state.openAIQuickPromptAt(tableInputID)
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
 	if actionTarget && index < len(tableActionButtons) && state.table.actionVisible(markdownedit.TableAction(index)) && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
 		state.table.moreOpen = false
 		return state.applyTableAction(markdownedit.TableAction(index), false)
@@ -532,6 +538,11 @@ func (state *model) onTableControlPointer(event gfx.PointerEvent) gfx.EventResul
 	if event.Target == tableMenuDismissID {
 		state.table.moreOpen = false
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+	}
+	if event.Target == tableAIActionID {
+		state.table.moreOpen = false
+		state.openAIQuickPromptAt(tableInputID)
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	if index < len(tableActionButtons) && state.table.actionVisible(markdownedit.TableAction(index)) {
 		state.table.moreOpen = false
@@ -622,6 +633,27 @@ func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, 
 		}
 		canvas.DrawIcon(icons.Ellipsis, ui.Rect{X: moreControl.X + 5, Y: moreControl.Y + 4, Width: 16, Height: 16}, iconInk)
 		canvas.HitWithOptions(tableMoreID, moreControl, state.local("更多表格操作", "More table actions"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(state.local("更多表格操作（行、列、对齐、删除）", "More table actions (rows, columns, alignment, delete)"), keybindings.TableMore), Selected: table.moreOpen, Expanded: table.moreOpen})
+	}
+	overlaps := func(a, b ui.Rect) bool {
+		return a.X < b.X+b.Width && a.X+a.Width > b.X && a.Y < b.Y+b.Height && a.Y+a.Height > b.Y
+	}
+	aiControl := ui.Rect{X: moreControl.X, Y: moreControl.Y + moreControl.Height + 3, Width: 26, Height: size}
+	if !inside(aiControl) {
+		aiControl.Y = moreControl.Y - size - 3
+	}
+	if !table.moreOpen && inside(aiControl) && (!table.rowPlusVisible || !overlaps(aiControl, rowControl)) && (!table.columnPlusVisible || !overlaps(aiControl, columnControl)) {
+		aiInk := palette.inkSecondary
+		if canvas.Hovered() == tableAIActionID || canvas.Focused() == tableAIActionID {
+			canvas.RoundedBorder(aiControl, radiusSM, 1, palette.borderControl, palette.hover)
+			aiInk = palette.ink
+		} else {
+			canvas.RoundedBorder(aiControl, radiusSM, 1, palette.border, palette.elevated)
+		}
+		if canvas.FocusVisible() == tableAIActionID {
+			canvas.RoundedBorder(aiControl, radiusSM, 1.5, palette.accent, ui.Color{})
+		}
+		canvas.LabelCenter("AI", aiControl, gfx.TextStyle{Size: palette.textSize(10.5), Weight: gfx.WeightMedium, Color: aiInk})
+		canvas.HitWithOptions(tableAIActionID, aiControl, state.local("AI 助手", "AI Assistant"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(state.local("用 AI 改写或分析当前表格", "Ask AI to edit or explain this table"), keybindings.AIQuickPrompt)})
 	}
 	if !table.moreOpen {
 		return

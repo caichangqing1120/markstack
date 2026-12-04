@@ -82,13 +82,34 @@ func markdownLinkURL(destination string) (*url.URL, bool) {
 	return parsed, workspace.IsMarkdown(parsed.Path)
 }
 
+func hasLocalMarkdownLinkCandidate(source string) bool {
+	position := 0
+	for {
+		hit := strings.Index(source[position:], "](")
+		if hit < 0 {
+			return false
+		}
+		rest := source[position+hit+2:]
+		trimmed := strings.TrimLeft(rest, " \t<")
+		lower := strings.ToLower(trimmed[:min(len(trimmed), 12)])
+		if !strings.HasPrefix(lower, "http://") &&
+			!strings.HasPrefix(lower, "https://") &&
+			!strings.HasPrefix(lower, "mailto:") &&
+			!strings.HasPrefix(lower, "tel:") &&
+			!strings.HasPrefix(lower, "data:") {
+			return true
+		}
+		position += hit + 2
+	}
+}
+
 func (links *localMarkdownLinks) update(source string) {
 	if links.source == source {
 		return
 	}
 	links.source = source
 	links.links = links.links[:0]
-	if !strings.Contains(source, "](") {
+	if !hasLocalMarkdownLinkCandidate(source) {
 		return
 	}
 	context := parser.NewContext()

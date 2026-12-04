@@ -89,6 +89,7 @@ func (session *Session) RenameNode(oldPath, newName string) error {
 		tab.document.Path, tab.document.Title = tab.path, filepath.Base(tab.path)
 		if err != nil || next.Preview != original.Preview || !bytes.Equal(next.Bytes, original.Bytes) || original.Preview && !original.Revision().SameFile(next.Revision()) {
 			tab.document.snapshot = workspace.Snapshot{Path: tab.path, BOM: original.BOM, Newline: original.Newline, Preview: original.Preview}
+			tab.document.snapshotSHA256Done = false
 			tab.document.recoveryConflict = true
 			tab.document.recoveryExists = true
 			tab.document.recoveryBaseline = sha256.Sum256(original.Bytes)
@@ -101,6 +102,7 @@ func (session *Session) RenameNode(oldPath, newName string) error {
 			next.Newline = original.Newline
 		}
 		tab.document.snapshot = next
+		tab.document.snapshotSHA256Done = false
 		tab.document.recoveryConflict = false
 		tab.document.recoveryLocation = ""
 	}

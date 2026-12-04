@@ -16,7 +16,7 @@ import (
 func (state *model) openRecentPanel() {
 	state.fileMenuOpen = false
 	state.recentOpen = true
-	state.recentShowFiles = len(state.recents.Workspaces) == 0 && len(state.recents.Files) > 0
+	state.recentShowFiles = len(state.recents.Files) > 0 && (len(state.recents.Workspaces) == 0 || state.recents.LastKind == "file")
 }
 
 func (state *model) openRecentWorkspace(path string) {
@@ -146,6 +146,9 @@ func (state *model) recordRecentFiles(paths []string) {
 		}
 		state.recents.AddFile(path)
 	}
+	if len(state.recents.Files) > 0 {
+		state.recents.LastKind = "file"
+	}
 	state.saveRecents()
 }
 
@@ -154,6 +157,9 @@ func (state *model) recordRecentWorkspace(path string) {
 		return
 	}
 	state.recents.AddWorkspace(path)
+	if len(state.recents.Workspaces) > 0 {
+		state.recents.LastKind = "workspace"
+	}
 	state.saveRecents()
 }
 

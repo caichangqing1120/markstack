@@ -228,8 +228,8 @@ func (state *model) paintStatsPopover(canvas *gfx.Canvas, palette colors, viewpo
 		}
 	}
 	reading := local("0 分钟", "0 min")
-	if len(stats.words) > 0 {
-		units := stats.cjk*5 + (len(stats.words)-stats.cjk)*8
+	if stats.wordCount > 0 {
+		units := stats.cjk*5 + (stats.wordCount-stats.cjk)*8
 		if units < 2000 {
 			reading = local("< 1 分钟", "< 1 min")
 		} else {
@@ -240,7 +240,7 @@ func (state *model) paintStatsPopover(canvas *gfx.Canvas, palette colors, viewpo
 	selected := state.selectedWordCount(stats)
 
 	rows := []struct{ label, value string }{
-		{local("总字数", "Words"), strconv.Itoa(len(stats.words))},
+		{local("总字数", "Words"), strconv.Itoa(stats.wordCount)},
 		{local("中文字数", "CJK characters"), strconv.Itoa(stats.cjk)},
 		{local("字符数（含空白）", "Characters"), strconv.Itoa(stats.characters)},
 		{local("字符数（不含空白）", "Chars (no spaces)"), strconv.Itoa(nonSpaceChars)},

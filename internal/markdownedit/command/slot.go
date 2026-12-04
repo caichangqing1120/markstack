@@ -62,3 +62,99 @@ func MergeBackwardSlot(src []byte, sel Selection, slot Slot, newline string) Res
 	}
 	return MergeBackward(src, sel, newline)
 }
+
+// CollapseEmptySlot removes an edited/emptied paragraph slot gap and returns
+// the caret to the end of the preceding editable block. Non-editable preceding
+// blocks (cards, fenced code, tables, raw HTML) are left untouched.
+func CollapseEmptySlot(src []byte, sel Selection, slot Slot, newline string) Result {
+	if err := valid(src, sel, newline); err != nil {
+		return failure(sel, err)
+	}
+	if !slot.valid(src) {
+		return failure(sel, errors.New("stale empty slot"))
+	}
+	if slot.Kind != markdownedit.Paragraph || slot.End-slot.Start != len(slot.Suffix) || sel.Anchor != slot.Start || sel.Head != slot.Start {
+		return Result{Sel: sel}
+	}
+	stepBlank := func() Result {
+		if slot.Start < len(newline) || string(src[slot.Start-len(newline):slot.Start]) != newline {
+			return Result{Sel: sel}
+		}
+		next := replacement(src, slot.Start-len(newline), slot.Start, "")
+		updated := slot
+		updated.Start -= len(newline)
+		updated.End -= len(newline)
+		if updated.Depth > 0 {
+			updated.Depth--
+		}
+		r := finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(updated.Start, updated.Start), false)
+		r.Slot = &updated
+		return r
+	}
+	if slot.Depth > 0 && slot.Start >= len(newline) && string(src[slot.Start-len(newline):slot.Start]) == newline {
+		return stepBlank()
+	}
+	l := markdownedit.NewLocator(src)
+	prevIdx := -1
+	for i := range l.Blocks {
+		if l.Blocks[i].End <= slot.Start {
+			prevIdx = i
+		} else {
+			break
+		}
+	}
+	if prevIdx < 0 {
+		return Result{Sel: sel}
+	}
+	prev := l.Blocks[prevIdx]
+	if !prev.Editable || prev.IsCard() {
+		return Result{Sel: sel}
+	}
+	gapStart, caretAt := prev.End, prev.End
+	if tail, ok := centeredTail(src, prev); ok {
+		caretAt = tail.start
+		gapStart = tail.end
+	} else {
+		for gapStart > 0 && (src[gapStart-1] == '\n' || src[gapStart-1] == '\r') {
+			gapStart--
+		}
+		caretAt = gapStart
+	}
+	if gapStart > slot.Start {
+		return Result{Sel: sel}
+	}
+	newlines := 0
+	for _, b := range src[gapStart:slot.Start] {
+		switch b {
+		case '\n':
+			newlines++
+		case ' ', '\t', '\r':
+		default:
+			return Result{Sel: sel}
+		}
+	}
+	if newlines == 0 {
+		return Result{Sel: sel}
+	}
+	if newlines > 2 {
+		if r := stepBlank(); len(r.Patches) > 0 || r.Err != nil {
+			return r
+		}
+	}
+	next := replacement(src, gapStart, slot.Start, "")
+	after := markdownedit.NewLocator(next)
+	if prevIdx >= len(after.Blocks) || after.Blocks[prevIdx].Kind != prev.Kind || after.Blocks[prevIdx].Visible != prev.Visible {
+		if slot.Depth == 0 && newlines == 2 && len(slot.Suffix) > 0 && strings.Trim(slot.Suffix, "\r\n") == "" {
+			collapsed := replacement(src, slot.Start, slot.End, "")
+			checked := markdownedit.NewLocator(collapsed)
+			if prevIdx < len(checked.Blocks) && checked.Blocks[prevIdx].Kind == prev.Kind && checked.Blocks[prevIdx].Visible == prev.Visible {
+				return finish(markdownedit.ParseSnapshot(src), sel, collapsed, editing.TextSelection(caretAt, caretAt), false)
+			}
+		}
+		if r := stepBlank(); len(r.Patches) > 0 || r.Err != nil {
+			return r
+		}
+		return Result{Sel: sel}
+	}
+	return finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(caretAt, caretAt), false)
+}

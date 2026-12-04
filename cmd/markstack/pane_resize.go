@@ -14,7 +14,13 @@ func (state *model) paneWidths(viewport float32) (sidebar, outline float32) {
 		sidebar = min(max(190, preferred), min(420, max(190, viewport-500)))
 	}
 	remaining := viewport - sidebar
-	if state.outline && remaining > 770 {
+	if state.outline && state.aiChat.selected && remaining > 620 {
+		preferred := state.aiChatWidth
+		if preferred == 0 {
+			preferred = 320
+		}
+		outline = aiChatPaneWidth(remaining, preferred)
+	} else if state.outline && !state.aiChat.selected && remaining > 770 {
 		preferred := state.outlineWidth
 		if preferred == 0 {
 			preferred = 184
@@ -22,6 +28,18 @@ func (state *model) paneWidths(viewport float32) (sidebar, outline float32) {
 		outline = min(max(160, preferred), min(360, remaining-500))
 	}
 	return sidebar, outline
+}
+
+func aiChatPaneWidth(remaining, preferred float32) float32 {
+	return min(max(260, preferred), min(480, remaining-300))
+}
+
+func (state *model) resizeRightPane(remaining, preferred float32) {
+	if state.aiChat.selected {
+		state.aiChatWidth = aiChatPaneWidth(remaining, preferred)
+	} else {
+		state.outlineWidth = min(max(160, preferred), min(360, remaining-500))
+	}
 }
 
 func (state *model) onPanePointer(event gfx.PointerEvent) gfx.EventResult {
@@ -47,7 +65,7 @@ func (state *model) onPanePointer(event gfx.PointerEvent) gfx.EventResult {
 	if state.paneDragging == sidebarResizeID {
 		state.sidebarWidth = min(max(190, event.X), min(420, max(190, event.Viewport.Width-500)))
 	} else if outline > 0 {
-		state.outlineWidth = min(max(160, event.Viewport.Width-event.X), min(360, event.Viewport.Width-sidebar-500))
+		state.resizeRightPane(event.Viewport.Width-sidebar, event.Viewport.Width-event.X)
 	}
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
@@ -72,7 +90,7 @@ func (state *model) onPaneKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Target == sidebarResizeID && sidebar > 0 {
 		state.sidebarWidth = min(max(190, sidebar+direction), min(420, max(190, state.paneViewport-500)))
 	} else if event.Target == outlineResizeID && outline > 0 {
-		state.outlineWidth = min(max(160, outline-direction), min(360, state.paneViewport-sidebar-500))
+		state.resizeRightPane(state.paneViewport-sidebar, outline-direction)
 	} else {
 		return gfx.EventResult{}
 	}
@@ -87,8 +105,13 @@ func (state *model) paintPaneResize(canvas *gfx.Canvas, size ui.Size, sidebar, o
 		})
 	}
 	if outline > 0 {
-		canvas.HitWithOptions(outlineResizeID, ui.Rect{X: size.Width - outline - 4, Y: top, Width: 8, Height: height}, "调整大纲宽度", gfx.HitOptions{
-			Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal, Hint: "拖动调整大纲宽度",
+		label, hint := "调整大纲宽度", "拖动调整大纲宽度"
+		if state.aiChat.selected {
+			label = state.local("调整 AI 助手宽度", "Resize AI assistant")
+			hint = label
+		}
+		canvas.HitWithOptions(outlineResizeID, ui.Rect{X: size.Width - outline - 4, Y: top, Width: 8, Height: height}, label, gfx.HitOptions{
+			Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal, Hint: hint,
 		})
 	}
 }

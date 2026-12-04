@@ -316,7 +316,7 @@ func (state *model) viewMenuOptions() []markdownMenuItem {
 		item(5, "显示格式工具栏", "Show formatting toolbar", "", func() {
 			state.changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = !next.HideFormatBar })
 		}).checked(!state.preferences.HideFormatBar),
-		item(6, "显示大纲与反向链接", "Show outline and backlinks", state.keybindingLabel(keybindings.ViewOutline), func() { state.outline = !state.outline }).checked(state.outline),
+		item(6, "显示大纲与反向链接", "Show outline and backlinks", state.keybindingLabel(keybindings.ViewOutline), state.toggleOutlinePane).checked(state.outline && !state.aiChat.selected),
 		markdownMenuItem{},
 		item(7, "打字机模式", "Typewriter mode", state.keybindingLabel(keybindings.WritingTypewriter), func() { state.toggleWritingMode(true) }).checked(state.preferences.TypewriterMode),
 		item(8, "专注模式", "Focus mode", state.keybindingLabel(keybindings.WritingFocus), func() { state.toggleWritingMode(false) }).checked(state.preferences.FocusMode),
@@ -324,6 +324,9 @@ func (state *model) viewMenuOptions() []markdownMenuItem {
 		item(9, "增大字号", "Increase font size", state.keybindingLabel(keybindings.FontIncrease), func() { state.zoomFont(2) }),
 		item(10, "减小字号", "Decrease font size", state.keybindingLabel(keybindings.FontDecrease), func() { state.zoomFont(-2) }),
 		item(11, "重置默认字号", "Reset font size", state.keybindingLabel(keybindings.FontReset), func() { state.zoomFont(0) }),
+		markdownMenuItem{},
+		item(12, "AI 快捷写作", "AI quick writing", state.keybindingLabel(keybindings.AIQuickPrompt), state.openAIQuickPrompt),
+		item(13, "AI 助手面板", "AI assistant panel", state.keybindingLabel(keybindings.ViewAIChat), state.toggleAIChatPanel).checked(state.outline && state.aiChat.selected),
 	)
 }
 

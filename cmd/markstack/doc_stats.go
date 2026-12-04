@@ -19,17 +19,38 @@ const statsStride = 256
 type documentStats struct {
 	source                 string
 	characters, lines, cjk int
+	wordCount              int
+	wordsValid             bool
 	offsets                []int
 	lineStarts             []int
 	words                  []text.Range
 }
 
 func (stats *documentStats) update(source string) {
+	stats.updateWithWords(source, true)
+}
+
+func (stats *documentStats) updateSummary(source string) {
+	stats.updateWithWords(source, false)
+}
+
+func (stats *documentStats) ensureWords() {
+	if stats.wordsValid {
+		return
+	}
+	stats.scanWords()
+}
+
+func (stats *documentStats) updateWithWords(source string, recordWords bool) {
 	if stats.lines != 0 && stats.source == source {
+		if recordWords && !stats.wordsValid {
+			stats.scanWords()
+		}
 		return
 	}
 	stats.source = source
-	stats.characters, stats.lines, stats.cjk = 0, 1, 0
+	stats.characters, stats.lines, stats.cjk, stats.wordCount = 0, 1, 0, 0
+	stats.wordsValid = recordWords
 	stats.offsets, stats.words = stats.offsets[:0], stats.words[:0]
 	stats.lineStarts = append(stats.lineStarts[:0], 0)
 	start := -1
@@ -45,10 +66,56 @@ func (stats *documentStats) update(source string) {
 		}
 		if cjkLetter(character) {
 			if start >= 0 {
-				stats.words = append(stats.words, text.Range{Start: start, End: lastEnd})
+				stats.wordCount++
+				if recordWords {
+					stats.words = append(stats.words, text.Range{Start: start, End: lastEnd})
+				}
 				start = -1
 			}
 			stats.cjk++
+			stats.wordCount++
+			if recordWords {
+				stats.words = append(stats.words, text.Range{Start: offset, End: offset + utf8.RuneLen(character)})
+			}
+		} else if wordLetter(character) || start >= 0 && unicode.IsMark(character) {
+			if start < 0 {
+				start = offset
+			}
+			lastEnd = offset + utf8.RuneLen(character)
+		} else if start >= 0 {
+			if character == '\'' || character == '’' {
+				next, _ := utf8.DecodeRuneInString(source[offset+utf8.RuneLen(character):])
+				if wordLetter(next) && !cjkLetter(next) {
+					continue
+				}
+			}
+			stats.wordCount++
+			if recordWords {
+				stats.words = append(stats.words, text.Range{Start: start, End: lastEnd})
+			}
+			start = -1
+		}
+	}
+	if start >= 0 {
+		stats.wordCount++
+		if recordWords {
+			stats.words = append(stats.words, text.Range{Start: start, End: lastEnd})
+		}
+	}
+}
+
+func (stats *documentStats) scanWords() {
+	stats.wordsValid = true
+	stats.words = stats.words[:0]
+	source := stats.source
+	start := -1
+	lastEnd := 0
+	for offset, character := range source {
+		if cjkLetter(character) {
+			if start >= 0 {
+				stats.words = append(stats.words, text.Range{Start: start, End: lastEnd})
+				start = -1
+			}
 			stats.words = append(stats.words, text.Range{Start: offset, End: offset + utf8.RuneLen(character)})
 		} else if wordLetter(character) || start >= 0 && unicode.IsMark(character) {
 			if start < 0 {
@@ -97,7 +164,7 @@ func (state *model) statusCaret(target gfx.ID) (line, column int) {
 		}
 	}
 	source := current.Editor.CommittedString()
-	state.stats.update(source)
+	state.stats.updateSummary(source)
 	offset := state.stats.byteAt(committedCaret(current.Editor))
 	if editor != nil && editor != current.Editor {
 		visibleOffset := byteOffsetOfRune(editor.CommittedString(), committedCaret(editor))
@@ -147,11 +214,11 @@ func normalizedCodeByte(raw string, visibleOffset int) int {
 func (state *model) statusDocumentStats(showSelection bool) string {
 	current := state.session.Current()
 	stats := &state.stats
-	stats.update(current.Editor.CommittedString())
+	stats.updateSummary(current.Editor.CommittedString())
 	if showSelection && state.local("zh", "en") == "zh" && current.Kind == workspace.MarkdownKind && state.selectedWordCount(stats) >= 0 {
 		return state.statisticsLabel()
 	}
-	return fmt.Sprintf(state.local("字数 %d  |  行 %d", "Words %d  |  Ln %d"), len(stats.words), stats.lines)
+	return fmt.Sprintf(state.local("字数 %d  |  行 %d", "Words %d  |  Ln %d"), stats.wordCount, stats.lines)
 }
 
 func wordLetter(character rune) bool {
@@ -178,6 +245,7 @@ func (stats *documentStats) selected(start, end int) int {
 	if start >= end {
 		return 0
 	}
+	stats.ensureWords()
 	first := sort.Search(len(stats.words), func(index int) bool { return stats.words[index].End > start })
 	last := sort.Search(len(stats.words), func(index int) bool { return stats.words[index].Start >= end })
 	return last - first
@@ -189,14 +257,14 @@ func (state *model) statisticsLabel() string {
 		return ""
 	}
 	stats := &state.stats
-	stats.update(current.Editor.CommittedString())
-	words := fmt.Sprintf("%d 字", len(stats.words))
+	stats.updateSummary(current.Editor.CommittedString())
+	words := fmt.Sprintf("%d 字", stats.wordCount)
 	if selected := state.selectedWordCount(stats); selected >= 0 {
 		words = fmt.Sprintf("选中 %d / %s", selected, words)
 	}
 	reading := "0 分钟"
-	if len(stats.words) > 0 {
-		units := stats.cjk*5 + (len(stats.words)-stats.cjk)*8
+	if stats.wordCount > 0 {
+		units := stats.cjk*5 + (stats.wordCount-stats.cjk)*8
 		if units < 2000 {
 			reading = "<1 分钟"
 		} else {
@@ -213,8 +281,8 @@ func (state *model) selectedWordCount(stats *documentStats) int {
 		var editor *text.Editor
 		switch {
 		case state.selection.active:
-			state.selectionStats.update(state.selection.visible)
-			selected = len(state.selectionStats.words)
+			state.selectionStats.updateSummary(state.selection.visible)
+			selected = state.selectionStats.wordCount
 		case state.codeBlock.active:
 			editor = state.codeBlock.input
 		case state.table.active:

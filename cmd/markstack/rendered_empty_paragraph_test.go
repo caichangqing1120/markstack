@@ -805,3 +805,154 @@ func TestRenderedEmptyParagraphSelectionKeepsLayout(test *testing.T) {
 		}
 	}
 }
+
+func TestRenderedBackspaceContinuesUpwardAcrossEmptiedParagraphs(t *testing.T) {
+	t.Run("mermaid-and-two-paragraphs", func(t *testing.T) {
+		mermaid := "```mermaid\nsequenceDiagram\n    A->>B: hello\n```\n\n"
+		state, driver, filename, original := renderedSourceCollisionFixture(t, mermaid+"答案的\n\n大大敖德萨是打算打\n", false, 1200)
+		clickID(t, driver, renderedRows.At(2))
+		for range len([]rune("大大敖德萨是打算打")) {
+			if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if state.mode != renderedMode || !state.rich.active || state.rich.input.String() != "" {
+			t.Fatalf("clearing second paragraph failed: mode=%v active=%v val=%q", state.mode, state.rich.active, state.rich.input.String())
+		}
+		// One more Backspace deletes the empty line and moves the caret to the end of "答案的".
+		if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatal(err)
+		}
+		if state.mode != renderedMode || !state.rich.active || state.rich.input.String() != "答案的" || state.rich.input.Caret() != 3 {
+			t.Fatalf("Backspace did not move upward to previous paragraph: mode=%v active=%v val=%q caret=%d source=%q", state.mode, state.rich.active, state.rich.input.String(), state.rich.input.Caret(), state.session.Current().Text())
+		}
+		wantMid := strings.ReplaceAll(mermaid+"答案的\n", "\n", "\r\n")
+		if state.session.Current().Text() != wantMid {
+			t.Fatalf("source after collapsing empty paragraph = %q, want %q", state.session.Current().Text(), wantMid)
+		}
+		// Continuing Backspace deletes "的", "案", "答".
+		for range 3 {
+			if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if state.mode != renderedMode || !state.rich.active || state.rich.input.String() != "" {
+			t.Fatalf("continuing Backspace failed on previous paragraph: mode=%v active=%v val=%q", state.mode, state.rich.active, state.rich.input.String())
+		}
+		// Another Backspace below the Mermaid block leaves the Mermaid fence untouched.
+		beforeMermaid := state.session.Current().Text()
+		if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatal(err)
+		}
+		if state.mode != renderedMode || !strings.Contains(state.session.Current().Text(), "sequenceDiagram") || state.session.Current().Text() != beforeMermaid {
+			t.Fatalf("Backspace below Mermaid modified read-only block: got=%q want=%q", state.session.Current().Text(), beforeMermaid)
+		}
+		// Undo back to original source and Redo forward again.
+		for state.session.Current().Editor.CanUndo() {
+			if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+				t.Fatal(err)
+			}
+		}
+		expectRenderedCollisionSave(t, state, driver, filename, original)
+		for state.session.Current().Editor.CanRedo() {
+			if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'z'); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if state.session.Current().Text() != beforeMermaid {
+			t.Fatalf("redo source = %q, want %q", state.session.Current().Text(), beforeMermaid)
+		}
+	})
+
+	t.Run("enter-type-delete-then-collapse", func(t *testing.T) {
+		state, driver, _, _ := renderedSourceCollisionFixture(t, "答案的\n", false, 1200)
+		clickID(t, driver, renderedRows.At(0))
+		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := driver.Type("abc"); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if state.rich.input.String() != "" {
+			t.Fatalf("expected empty virtual paragraph, got %q", state.rich.input.String())
+		}
+		if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatal(err)
+		}
+		if state.rich.input.String() != "答案的" || state.rich.input.Caret() != 3 {
+			t.Fatalf("did not move upward into 答案的|: val=%q caret=%d source=%q", state.rich.input.String(), state.rich.input.Caret(), state.session.Current().Text())
+		}
+		if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatal(err)
+		}
+		if state.rich.input.String() != "答案" || state.rich.input.Caret() != 2 {
+			t.Fatalf("did not continue deleting 答案的: val=%q caret=%d", state.rich.input.String(), state.rich.input.Caret())
+		}
+	})
+
+	t.Run("middle-paragraph-preserves-next", func(t *testing.T) {
+		state, driver, _, _ := renderedSourceCollisionFixture(t, "First\n\nMiddle\n\nLast\n", false, 1200)
+		clickID(t, driver, renderedRows.At(1))
+		for range len("Middle") {
+			if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatal(err)
+		}
+		want := strings.ReplaceAll("First\n\nLast\n", "\n", "\r\n")
+		if state.session.Current().Text() != want || !state.rich.active || state.rich.input.String() != "First" || state.rich.input.Caret() != 5 {
+			t.Fatalf("middle collapse failed: source=%q val=%q caret=%d", state.session.Current().Text(), state.rich.input.String(), state.rich.input.Caret())
+		}
+		if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatal(err)
+		}
+		if state.rich.input.String() != "Firs" || state.rich.input.Caret() != 4 {
+			t.Fatalf("continuing delete after middle collapse failed: val=%q", state.rich.input.String())
+		}
+	})
+
+	t.Run("heading-below-paragraph", func(t *testing.T) {
+		state, driver, _, _ := renderedSourceCollisionFixture(t, "First\n\n# Title\n", false, 1200)
+		clickID(t, driver, renderedRows.At(1))
+		for range len("Title") {
+			if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !state.rich.active || state.rich.input.String() != "" {
+			t.Fatalf("deleting last char of heading did not enter empty virtual paragraph: val=%q source=%q", state.rich.input.String(), state.session.Current().Text())
+		}
+		// Next Backspace collapses upward into "First|".
+		if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatal(err)
+		}
+		if !state.rich.active || state.rich.input.String() != "First" || state.rich.input.Caret() != 5 || state.session.Current().Text() != "First\r\n" {
+			t.Fatalf("heading collapse failed: source=%q val=%q caret=%d", state.session.Current().Text(), state.rich.input.String(), state.rich.input.Caret())
+		}
+	})
+
+	t.Run("typed-virtual-caret-start-merges-upward", func(t *testing.T) {
+		state, driver, _, _ := renderedSourceCollisionFixture(t, "First\n", false, 1200)
+		clickID(t, driver, renderedRows.At(0))
+		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := driver.Type("Right"); err != nil {
+			t.Fatal(err)
+		}
+		state.rich.input.MoveTo(0, false)
+		if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatal(err)
+		}
+		if !state.rich.active || state.rich.input.String() != "FirstRight" || state.rich.input.Caret() != 5 {
+			t.Fatalf("caret-at-0 virtual merge failed: val=%q caret=%d source=%q", state.rich.input.String(), state.rich.input.Caret(), state.session.Current().Text())
+		}
+	})
+}

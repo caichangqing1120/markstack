@@ -25,7 +25,7 @@ func TestExportRechecksSourceAfterPicker(t *testing.T) {
 	}
 	for _, format := range formats {
 		for _, kind := range []string{"md", "mh"} {
-			for _, scenario := range []string{"unchanged", "before-picker", "during-picker", "identity-during-picker", "source-moved", "source-symlink", "cancel", "occupied", "late-target"} {
+			for _, scenario := range []string{"unchanged", "before-picker", "during-picker", "identity-during-picker", "source-moved", "source-symlink", "cancel", "occupied", "late-target", "target-symlink"} {
 				t.Run(format.extension+"/"+kind+"/"+scenario, func(t *testing.T) {
 					root := t.TempDir()
 					path := filepath.Join(root, "note."+kind)
@@ -60,8 +60,17 @@ func TestExportRechecksSourceAfterPicker(t *testing.T) {
 						}
 					}
 					sentinel := []byte("Existing private target\n")
+					var symlinkDest string
 					if scenario == "occupied" {
 						if err := os.WriteFile(target, sentinel, 0600); err != nil {
+							t.Fatal(err)
+						}
+					} else if scenario == "target-symlink" {
+						symlinkDest = filepath.Join(t.TempDir(), "outside."+format.extension)
+						if err := os.WriteFile(symlinkDest, sentinel, 0600); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.Symlink(symlinkDest, target); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -151,11 +160,17 @@ func TestExportRechecksSourceAfterPicker(t *testing.T) {
 						return
 					}
 					if scenario == "occupied" || scenario == "late-target" {
-						if err != nil || !bytes.Equal(data, sentinel) || state.message != "导出目标已存在，请选择其他文件名" {
-							t.Fatalf("existing target was not protected: %q, error=%v, status=%q", data, err, state.message)
+						if err != nil || len(data) == 0 || bytes.Equal(data, sentinel) {
+							t.Fatalf("confirmed existing regular target was not replaced: len=%d error=%v status=%q", len(data), err, state.message)
 						}
 						if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0600 {
 							t.Fatalf("existing target permission changed: %v, error=%v", info, err)
+						}
+						return
+					}
+					if scenario == "target-symlink" {
+						if linkData, lerr := os.ReadFile(symlinkDest); lerr != nil || !bytes.Equal(linkData, sentinel) || state.message != state.local("无法覆盖该导出目标（目标不是普通文件或为符号链接）", "Cannot overwrite export target (not a regular file or is a symlink)") {
+							t.Fatalf("symlink export target was not blocked: link=%q err=%v status=%q", linkData, lerr, state.message)
 						}
 						return
 					}

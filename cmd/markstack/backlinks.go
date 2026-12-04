@@ -82,7 +82,7 @@ func (state *model) syncBacklinks() {
 	panel := &state.backlinks
 	current := state.session.Current()
 	root, target := state.session.Root, ""
-	if state.outline && panel.selected && root != "" && current != nil && current.Kind == workspace.MarkdownKind && current.Path != "" {
+	if state.outline && panel.selected && !state.aiChat.selected && root != "" && current != nil && current.Kind == workspace.MarkdownKind && current.Path != "" {
 		if relative, err := filepath.Rel(root, current.SavedLocation()); err == nil && filepath.IsLocal(relative) {
 			target = current.SavedLocation()
 		}
@@ -121,16 +121,20 @@ func (state *model) paintRightPane(canvas *gfx.Canvas, theme ui.Theme, palette c
 	canvas.Fill(bounds, palette.sidebar)
 	canvas.Fill(ui.Rect{X: bounds.X, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 	selected := "outline"
-	if state.backlinks.selected {
+	if state.aiChat.selected {
+		selected = "ai"
+	} else if state.backlinks.selected {
 		selected = "backlinks"
 	}
 	paintSegmentedControl(canvas, ui.Rect{X: bounds.X + 10, Y: bounds.Y + 6, Width: bounds.Width - 20, Height: 28}, selected, []settingOption{
 		{outlineTabID, "outline", state.local("大纲", "Outline"), state.local("大纲", "Outline")},
-		{backlinksTabID, "backlinks", state.local("反向链接", "Backlinks"), "反向链接 / Backlinks"},
-	}, true, palette, func(value string) {
-		state.backlinks.selected = value == "backlinks"
-		state.syncBacklinks()
-	})
+		{backlinksTabID, "backlinks", state.local("反链", "Backlinks"), "反向链接 / Backlinks"},
+		{aiChatTabID, "ai", state.local("AI 助手", "AI Assistant"), state.local("AI 助手", "AI Assistant")},
+	}, true, palette, state.selectRightPane)
+	if state.aiChat.selected {
+		state.paintAIChat(canvas, palette, bounds)
+		return
+	}
 	if state.backlinks.selected {
 		state.paintBacklinks(canvas, palette, bounds)
 		return

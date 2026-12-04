@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 
+	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 )
@@ -458,15 +459,25 @@ func (state *model) deleteRenderedHeading(event app.TextEvent) bool {
 		return false
 	}
 	selection := rich.input.Selection()
-	all := selection.Start == 0 && selection.End == rich.input.RuneCount()
+	runes := rich.input.RuneCount()
+	all := selection.Start == 0 && selection.End == runes
+	lastBackward := runes == 1 && selection.Start == 1 && selection.End == 1 && event.Command == app.TextDeleteBackward
+	lastForward := runes == 1 && selection.Start == 0 && selection.End == 0 && event.Command == app.TextDeleteForward
 	atStart := selection.Start == 0 && selection.End == 0 && event.Command == app.TextDeleteBackward
-	if !all && !atStart {
+	if !all && !lastBackward && !lastForward && !atStart {
 		return false
 	}
 	current := state.session.Current()
 	r := command.SetBlockKind([]byte(rich.source), sel, markdownedit.Paragraph, 0, current.Newline())
-	if all {
-		deleted := command.DeleteRange([]byte(rich.source), sel, current.Newline())
+	if all || lastBackward || lastForward {
+		delSel := sel
+		if lastBackward || lastForward {
+			locator := markdownedit.NewLocator([]byte(rich.source))
+			if i := locator.BlockAt(rich.block.Start); i >= 0 {
+				delSel = editing.TextSelection(locator.VisibleToSource(i, 0), locator.VisibleToSourceUpstream(i, len(rich.block.Visible)))
+			}
+		}
+		deleted := command.DeleteRange([]byte(rich.source), delSel, current.Newline())
 		if deleted.Err != nil {
 			return false
 		}
@@ -480,5 +491,8 @@ func (state *model) deleteRenderedHeading(event app.TextEvent) bool {
 		return false
 	}
 	state.applyMarkdownCommand(sel, r, true)
+	if state.rich.active && state.rich.virtual && state.rich.input != nil && state.rich.input.String() == "" {
+		state.rich.typed = true
+	}
 	return true
 }

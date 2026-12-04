@@ -349,7 +349,7 @@ func (session *Session) RecoverySnapshot() RecoverySnapshot {
 			if document.recoveryConflict {
 				draft.DiskExists, draft.DiskSHA256, draft.DiskLocation = document.recoveryExists, document.recoveryBaseline, document.recoveryLocation
 			} else if document.snapshot.Exists() {
-				draft.DiskExists, draft.DiskSHA256, draft.DiskLocation = true, sha256.Sum256(document.snapshot.Bytes), document.snapshot.Location()
+				draft.DiskExists, draft.DiskSHA256, draft.DiskLocation = true, document.SnapshotSHA256(), document.snapshot.Location()
 			}
 		}
 		snapshot.Drafts = append(snapshot.Drafts, draft)
@@ -405,6 +405,7 @@ func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
 						current.Newline = draft.Newline
 					}
 					document.snapshot = current
+					document.snapshotSHA256Done = false
 				} else {
 					document.recoveryConflict = true
 				}

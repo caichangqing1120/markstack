@@ -223,6 +223,9 @@ func (state *model) configureUpdates() {
 	store := state.settingsStore
 	var err error
 	if store == nil {
+		if !preferencesEnabled() {
+			return
+		}
 		var fallback session.PreferencesStore
 		fallback, err = defaultPreferencesStore()
 		store = &fallback

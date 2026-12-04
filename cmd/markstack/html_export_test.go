@@ -82,8 +82,24 @@ func TestHTMLExportCancelExistingTargetAndExternalConflictLeaveFilesIntact(t *te
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportHTMLID)
-	if data, err := os.ReadFile(target); err != nil || string(data) != "keep" || state.message == "" {
-		t.Fatalf("existing target=%q, %v, message=%q", data, err, state.message)
+	if data, err := os.ReadFile(target); err != nil || !strings.Contains(string(data), "<h1>Draft</h1>") || !strings.Contains(state.message, "existing.html") {
+		t.Fatalf("existing HTML target was not replaced: %q, %v, message=%q", data, err, state.message)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.html")
+	if err := os.WriteFile(outside, []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(root, "linked.html")
+	if err := os.Symlink(outside, linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.QueueSaveFile(linked, nil); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, fileMenuID)
+	clickID(t, driver, menuExportHTMLID)
+	if data, err := os.ReadFile(outside); err != nil || string(data) != "private" || state.message == "" {
+		t.Fatalf("symlink HTML target=%q, %v, message=%q", data, err, state.message)
 	}
 	if err := os.WriteFile(path, []byte("# External\n"), 0644); err != nil {
 		t.Fatal(err)

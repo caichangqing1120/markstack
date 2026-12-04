@@ -63,7 +63,7 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 		return
 	}
 	name := strings.TrimSuffix(current.Title, filepath.Ext(current.Title)) + ".pdf"
-	path, err := pick(app.SaveFileOptions{Title: "导出 PDF", SuggestedName: name, DefaultExtension: "pdf"})
+	path, err := pick(app.SaveFileOptions{Title: state.local("导出 PDF", "Export PDF"), SuggestedName: name, DefaultExtension: "pdf"})
 	if errors.Is(err, app.ErrCanceled) {
 		return
 	}
@@ -77,11 +77,13 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 			return
 		}
 	}
-	if err := workspace.WriteNewPDF(path, data); err != nil {
-		state.message = exportDestinationErrorText(err)
+	if err := workspace.WriteExportPDF(path, data); err != nil {
+		errText := state.exportDestinationErrorText(err)
+		state.message = errText
+		state.showToast(errText, errText)
 		return
 	}
-	state.message = "已导出 PDF: " + filepath.Base(path)
+	state.message = state.local("已导出 PDF: ", "Exported PDF: ") + filepath.Base(path)
 	state.showToast("已导出 PDF", "Exported PDF")
 }
 

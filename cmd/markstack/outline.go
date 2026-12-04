@@ -102,6 +102,10 @@ func headingSlug(title string) string {
 }
 
 func (panel *outlinePanel) index(documentID int, source string) {
+	panel.indexParsed(documentID, source, nil)
+}
+
+func (panel *outlinePanel) indexParsed(documentID int, source string, parsed *markdown.Document) {
 	if panel.documentID == documentID && panel.source == source {
 		return
 	}
@@ -112,8 +116,11 @@ func (panel *outlinePanel) index(documentID int, source string) {
 	}
 	panel.documentID, panel.source = documentID, source
 	panel.followViewport = false
-	parseTechnicalMarkdown(&panel.parsed, source, false)
-	panel.entries = outlineFrom(source, &panel.parsed)
+	if parsed == nil {
+		parseTechnicalMarkdown(&panel.parsed, source, false)
+		parsed = &panel.parsed
+	}
+	panel.entries = outlineFrom(source, parsed)
 	panel.anchors = make(map[string]int, len(panel.entries))
 	for index, entry := range panel.entries {
 		panel.anchors[entry.anchor] = index
@@ -151,7 +158,7 @@ func (panel *outlinePanel) visibleRows(query string) []int {
 func (state *model) outlinePosition() int {
 	panel := &state.outlinePanel
 	current := state.session.Current()
-	state.stats.update(current.Editor.CommittedString())
+	state.stats.updateSummary(current.Editor.CommittedString())
 	caret := outlineCaret{mode: state.mode, block: -1, caret: current.Editor.Caret()}
 	caret.position = state.stats.byteAt(caret.caret)
 	if state.mode == renderedMode {
@@ -208,7 +215,12 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 	top := bounds.Y + 40
 	switch current.Kind {
 	case workspace.MarkdownKind:
-		panel.index(current.ID, current.Editor.CommittedString())
+		committed := current.Editor.CommittedString()
+		var parsed *markdown.Document
+		if state.mode != editMode && state.preview.layoutKey.source == committed && len(state.parsed.Blocks) > 0 {
+			parsed = &state.parsed
+		}
+		panel.indexParsed(current.ID, committed, parsed)
 		state.outlines = panel.entries
 		position := state.outlinePosition()
 		active = sort.Search(len(panel.entries), func(index int) bool { return panel.entries[index].start > position }) - 1

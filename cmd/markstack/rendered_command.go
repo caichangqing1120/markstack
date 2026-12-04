@@ -346,7 +346,42 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 		return gfx.EventResult{}, false
 	}
 	if slot := state.markdownCommandSlot(); slot != nil {
-		if state.rich.typed || state.rich.input.String() != "" || state.rich.index == 0 && slot.Depth == 0 {
+		if state.rich.input.String() != "" {
+			if state.rich.index == 0 && slot.Kind == markdownedit.Paragraph {
+				return gfx.EventResult{}, false
+			}
+			r := command.MergeBackward([]byte(state.rich.source), sel, state.session.Current().Newline())
+			if r.Err == nil && len(r.Patches) == 0 {
+				return gfx.EventResult{}, false
+			}
+			return state.applyMarkdownCommand(sel, r), true
+		}
+		if state.rich.typed {
+			switch slot.Kind {
+			case markdownedit.ListItem:
+				r := command.MergeBackward([]byte(state.rich.source), sel, state.session.Current().Newline())
+				if r.Err == nil && len(r.Patches) == 0 {
+					return gfx.EventResult{}, false
+				}
+				return state.applyMarkdownCommand(sel, r), true
+			case markdownedit.Paragraph:
+				if state.rich.index == 0 && slot.Depth == 0 {
+					return gfx.EventResult{}, false
+				}
+				r := command.CollapseEmptySlot([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())
+				if r.Err != nil || len(r.Patches) == 0 {
+					return gfx.EventResult{}, false
+				}
+				res := state.applyMarkdownCommand(sel, r)
+				if r.Slot != nil && state.rich.active && state.rich.virtual {
+					state.rich.typed = true
+				}
+				return res, true
+			default:
+				return gfx.EventResult{}, false
+			}
+		}
+		if state.rich.index == 0 && slot.Depth == 0 {
 			return gfx.EventResult{}, false
 		}
 		r := command.MergeBackwardSlot([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())

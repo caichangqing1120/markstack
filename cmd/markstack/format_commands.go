@@ -167,7 +167,11 @@ func (state *model) formatContext() formatContext {
 	source := current.Text()
 	context := formatContext{document: current, source: source, view: formatViewTarget{index: -1, cell: -1}}
 	context.selected = directedCodeSelection(current.Editor)
-	context.caret = byteOffsetOfRune(source, current.Editor.Caret())
+	if state.stats.source == source && state.stats.lines != 0 {
+		context.caret = state.stats.byteAt(current.Editor.Caret())
+	} else {
+		context.caret = byteOffsetOfRune(source, current.Editor.Caret())
+	}
 	if state.mode == renderedMode {
 		index, input := state.renderedStructureInput()
 		if input != nil {
@@ -198,7 +202,11 @@ func (state *model) formatContext() formatContext {
 			context.caret = state.selection.start
 		}
 	} else {
-		for _, block := range markdownedit.Parse([]byte(source)) {
+		blocks := state.preview.sourceBlocks
+		if len(blocks) == 0 || state.preview.layoutKey.source != source {
+			blocks = markdownedit.Parse([]byte(source))
+		}
+		for _, block := range blocks {
 			if block.End > 0 && context.caret >= formatLineStart(source, block.Start) && context.caret <= formatLineEnd(source, block.End) {
 				context.block, context.blockFound = block, true
 				break

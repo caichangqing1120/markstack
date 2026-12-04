@@ -182,10 +182,110 @@ func (state *model) enableRecovery(store session.RecoveryStore) error {
 	return nil
 }
 
+type recoveryDraftKey struct {
+	id                int
+	path, title       string
+	body, saved       string
+	newline, location string
+	bom, conflict     bool
+}
+
+type recoveryCheckState struct {
+	initialized bool
+	discarded   bool
+	root        string
+	activeID    int
+	drafts      []recoveryDraftKey
+}
+
+func (check *recoveryCheckState) matches(s *session.Session, discarded bool) bool {
+	if !check.initialized || check.discarded != discarded {
+		return false
+	}
+	if discarded {
+		return len(check.drafts) == 0
+	}
+	if check.root != s.Root {
+		return false
+	}
+	activeID := 0
+	current := s.Current()
+	dirtyIndex := 0
+	for _, document := range s.Tabs {
+		if !document.Dirty() {
+			continue
+		}
+		if dirtyIndex >= len(check.drafts) {
+			return false
+		}
+		prev := check.drafts[dirtyIndex]
+		dirtyIndex++
+		if prev.id != document.ID ||
+			prev.path != document.Path ||
+			prev.title != document.Title ||
+			prev.body != document.Editor.CommittedString() ||
+			prev.saved != document.SavedText() ||
+			prev.newline != document.Newline() ||
+			prev.bom != document.HasBOM() ||
+			prev.conflict != document.RecoveryConflict() ||
+			prev.location != document.SavedLocation() {
+			return false
+		}
+		if current == document {
+			activeID = document.ID
+		}
+	}
+	if dirtyIndex != len(check.drafts) {
+		return false
+	}
+	if activeID == 0 && len(check.drafts) > 0 {
+		activeID = check.drafts[0].id
+	}
+	return check.activeID == activeID
+}
+
+func (check *recoveryCheckState) update(s *session.Session, discarded bool) {
+	check.initialized = true
+	check.discarded = discarded
+	check.root = s.Root
+	check.drafts = check.drafts[:0]
+	check.activeID = 0
+	if discarded {
+		return
+	}
+	current := s.Current()
+	for _, document := range s.Tabs {
+		if !document.Dirty() {
+			continue
+		}
+		check.drafts = append(check.drafts, recoveryDraftKey{
+			id:       document.ID,
+			path:     document.Path,
+			title:    document.Title,
+			body:     document.Editor.CommittedString(),
+			saved:    document.SavedText(),
+			newline:  document.Newline(),
+			location: document.SavedLocation(),
+			bom:      document.HasBOM(),
+			conflict: document.RecoveryConflict(),
+		})
+		if current == document {
+			check.activeID = document.ID
+		}
+	}
+	if check.activeID == 0 && len(check.drafts) > 0 {
+		check.activeID = check.drafts[0].id
+	}
+}
+
 func (state *model) scheduleRecovery() {
 	if state.recoveryWriter == nil {
 		return
 	}
+	if state.recoveryCheck.matches(state.session, state.recoveryDiscarded) {
+		return
+	}
+	state.recoveryCheck.update(state.session, state.recoveryDiscarded)
 	snapshot := state.session.RecoverySnapshot()
 	if state.recoveryDiscarded {
 		snapshot = session.RecoverySnapshot{Version: 1}

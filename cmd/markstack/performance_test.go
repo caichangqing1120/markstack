@@ -259,3 +259,155 @@ func BenchmarkRenderedMarkdownEditRoundTrip(b *testing.B) {
 		b.Fatal("edit round trip changed source bytes")
 	}
 }
+
+func TestLargeFileCacheHitInRenderedAndSourceMode(t *testing.T) {
+	stateDir := t.TempDir()
+	for _, name := range []string{"SETTINGS", "RECOVERY", "SESSION", "RECENT", "AI_CONFIG"} {
+		t.Setenv("MARKSTACK_"+name+"_PATH", filepath.Join(stateDir, strings.ToLower(name)+".json"))
+	}
+	sample := string(mixedMarkdownSample(200 << 10))
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	state.session.Current().Replace(sample)
+	state.mode = renderedMode
+	state.sidebar = false
+	state.outline = true
+	var canvas gfx.Canvas
+	driver, err := app.NewDriver(newConfig(state), &canvas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	if err := driver.Resize(1080, 720); err != nil {
+		t.Fatal(err)
+	}
+	layoutKey := state.preview.layoutKey
+	formatBefore := state.formatCache
+	outlineEntries := len(state.outlines)
+	if outlineEntries == 0 || layoutKey == (previewLayoutKey{}) || len(state.preview.blocks) < 100 {
+		t.Fatalf("large file did not render expected blocks: blocks=%d outlines=%d", len(state.preview.blocks), outlineEntries)
+	}
+	for range 5 {
+		if err := driver.Scroll(gfx.ScrollEvent{X: state.previewRect.X + 40, Y: state.previewRect.Y + 80, DeltaY: 120, Precise: true}); err != nil {
+			t.Fatal(err)
+		}
+		if state.preview.layoutKey != layoutKey {
+			t.Fatal("rendered scroll invalidated preview layoutKey")
+		}
+		if state.formatCache.source != formatBefore.source {
+			t.Fatal("rendered scroll invalidated toolbar format cache")
+		}
+	}
+	if err := driver.Scroll(gfx.ScrollEvent{X: state.previewRect.X + 40, Y: state.previewRect.Y + 80, DeltaY: -10000, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, renderedRows.At(1))
+	if !state.rich.active || state.rich.input == nil {
+		t.Fatal("failed to activate paragraph in large file")
+	}
+	prevStyle := state.preview.prevStyleKey
+	prevBlockCount := len(state.preview.blocks)
+	reusedSamples := make(map[int]string)
+	for i := 5; i < min(15, prevBlockCount); i++ {
+		if !state.preview.blocks[i].lazyPending && state.preview.blocks[i].cacheValid {
+			reusedSamples[i] = state.preview.blocks[i].cacheRaw
+		}
+	}
+	if len(reusedSamples) == 0 {
+		t.Fatal("expected materialized cached blocks in viewport")
+	}
+	if prevBlockCount > lazyPreviewThreshold && !state.preview.blocks[prevBlockCount-1].lazyPending {
+		t.Fatal("expected far offscreen block to remain lazyPending")
+	}
+	if err := driver.Type("Z"); err != nil {
+		t.Fatal(err)
+	}
+	if state.preview.prevStyleKey != prevStyle || len(state.preview.blocks) != prevBlockCount {
+		t.Fatalf("unexpected style/block delta after 1-char edit: blocks %d->%d", prevBlockCount, len(state.preview.blocks))
+	}
+	for i, raw := range reusedSamples {
+		if state.preview.blocks[i].lazyPending || !state.preview.blocks[i].cacheValid || state.preview.blocks[i].cacheRaw != raw {
+			t.Fatalf("block %d did not preserve cache validity after editing block 1", i)
+		}
+	}
+	if prevBlockCount > lazyPreviewThreshold && !state.preview.blocks[prevBlockCount-1].lazyPending {
+		t.Fatal("1-char edit eagerly laid out far offscreen block")
+	}
+}
+
+func BenchmarkLargeFilePaintAndScroll(b *testing.B) {
+	sample := string(mixedMarkdownSample(200 << 10))
+	setup := func(b *testing.B, mode viewMode) (*model, *app.Driver) {
+		stateDir := b.TempDir()
+		for _, name := range []string{"SETTINGS", "RECOVERY", "SESSION", "RECENT", "AI_CONFIG"} {
+			b.Setenv("MARKSTACK_"+name+"_PATH", filepath.Join(stateDir, strings.ToLower(name)+".json"))
+		}
+		state := newModel()
+		b.Cleanup(state.shutdownBackground)
+		state.session.Current().Replace(sample)
+		state.mode = mode
+		state.sidebar = false
+		var canvas gfx.Canvas
+		driver, err := app.NewDriver(newConfig(state), &canvas)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Cleanup(driver.Close)
+		if err := driver.Resize(1080, 720); err != nil {
+			b.Fatal(err)
+		}
+		return state, driver
+	}
+	b.Run("rendered-scroll", func(b *testing.B) {
+		state, driver := setup(b, renderedMode)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			delta := float32(60)
+			if i%20 >= 10 {
+				delta = -60
+			}
+			if err := driver.Scroll(gfx.ScrollEvent{X: state.previewRect.X + 40, Y: state.previewRect.Y + 80, DeltaY: delta, Precise: true}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("source-paint", func(b *testing.B) {
+		state, driver := setup(b, editMode)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			delta := float32(60)
+			if i%20 >= 10 {
+				delta = -60
+			}
+			if err := driver.Scroll(gfx.ScrollEvent{X: state.sourceRect.X + 40, Y: state.sourceRect.Y + 80, DeltaY: delta, Precise: true}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("rendered-1char-edit", func(b *testing.B) {
+		state, driver := setup(b, renderedMode)
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.ID == renderedRows.At(1) {
+				if err := driver.Click(hit.Bounds.X+10, hit.Bounds.Y+10); err != nil {
+					b.Fatal(err)
+				}
+				break
+			}
+		}
+		if !state.rich.active {
+			b.Fatal("paragraph did not activate")
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if err := driver.Type("x"); err != nil {
+				b.Fatal(err)
+			}
+			if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}

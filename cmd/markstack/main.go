@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -19,9 +22,12 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/assets"
+	"markstack/internal/aiclient"
 	"markstack/internal/editing"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/mcpclient"
+	"markstack/internal/mcpserver"
 	"markstack/internal/richedit"
 	"markstack/internal/session"
 	"markstack/internal/updater"
@@ -198,6 +204,16 @@ type outlineEntry struct {
 }
 
 type model struct {
+	appHandle              *app.Application
+	uiHandleMu             sync.Mutex
+	uiCallbacks            sync.Mutex
+	uiThreadID             atomic.Uint64
+	uiQueue                chan func()
+	uiDone                 chan struct{}
+	docGenerations         map[int]uint64
+	docIdentities          map[int]documentIdentity
+	proposals              proposalManager
+	shutdownHooks          []func()
 	session                *session.Session
 	confirmationShown      *session.Confirmation
 	confirmationPress      *session.Confirmation
@@ -210,6 +226,27 @@ type model struct {
 	settingsError          string
 	settings               settingsPanel
 	imageHost              imageHostState
+	aiConfig               aiclient.Config
+	aiStore                *aiclient.Store
+	aiLoadErr              error
+	aiForm                 *aiMCPForm
+	aiBar                  *aiPromptBar
+	aiSwitcher             aiModelSwitcher
+	aiTicker               aiStreamTicker
+	aiChat                 aiChatPanel
+	aiChatWidth            float32
+	aiSelectionMenu        bool
+	aiReplay               map[string]aiRunParams
+	aiBackground           context.Context
+	cancelAIBackground     context.CancelFunc
+	aiWorkers              sync.WaitGroup
+	mcpClientManager       *mcpclient.Manager
+	mcpPicker              *mcpResourcePicker
+	mcpServer              *mcpserver.Server
+	mcpServerErr           string
+	mcpPortNotice          string
+	mcpRuntimePath         string
+	mcpStarted             bool
 	systemEnglish          bool
 	updates                updatePanel
 	sidebar                bool
@@ -267,6 +304,7 @@ type model struct {
 	linkRect               ui.Rect
 	textMenuLabels         app.TextMenuLabels
 	renderedContext        renderedContextMenu
+	formatCache            formatBarCache
 	sourceInput            app.TextInput
 	source                 components.CodeEditor
 	codeHighlight          codeHighlightCache
@@ -276,6 +314,7 @@ type model struct {
 	markdownMediaPath      string
 	markdownMediaID        int
 	markdownMediaBlocks    map[int]markdownPreviewImage
+	decodedImages          map[[32]byte]cachedDecodedImage
 	imageRenames           map[int][]imageRenameEdit
 	pendingImageRenames    map[int][]imageRenameEdit
 	deferredImageRollbacks []*session.Document
@@ -340,6 +379,7 @@ type model struct {
 	sessionWriter          *sessionWriter
 	autoSave               autoSaveState
 	recoveryLast           session.RecoverySnapshot
+	recoveryCheck          recoveryCheckState
 	sessionLast            session.SessionManifest
 	recoveryDiscarded      bool
 	quitDiscarded          bool
@@ -365,8 +405,11 @@ type model struct {
 
 func newModel() *model {
 	return &model{
+		uiQueue: make(chan func(), 64), uiDone: make(chan struct{}),
 		session: session.New(), sidebar: true, collapsed: make(map[string]bool), preferences: session.DefaultPreferences(),
-		search: text.NewEditor(""), findEditor: text.NewEditor(""), replaceEditor: text.NewEditor(""), linkEditor: text.NewEditor(""), findCaseSensitive: true, focusRequest: sourceID,
+		aiConfig: aiclient.DefaultConfig(),
+		aiChat:   aiChatPanel{includeDoc: true, autoFollow: true, editor: text.NewEditor("")},
+		search:   text.NewEditor(""), findEditor: text.NewEditor(""), replaceEditor: text.NewEditor(""), linkEditor: text.NewEditor(""), findCaseSensitive: true, focusRequest: sourceID,
 		treeName:            text.NewEditor(""),
 		workspaceSearch:     workspaceSearchState{queryEditor: text.NewEditor("")},
 		outlinePanel:        outlinePanel{filter: text.NewEditor("")},
@@ -404,21 +447,30 @@ func newConfig(state *model) app.Config {
 		},
 	}
 	config.Paint = state.paint
-	config.OnWake = func() {
-		state.drainWorkspaceSearch()
-		state.drainBacklinks()
-		state.drainMediaManager()
-		state.drainDiskWatch()
-		state.drainRecoveryErrors()
-		state.drainSessionManifestErrors()
-		state.drainAutoSave()
-		state.drainImageHost()
-	}
+	config.OnWake = state.drainAsync
+	onReadOnlyText := state.uiTextHandler(state.onReadOnlyTextEvent)
+	onMarkdownText := state.uiTextHandler(state.onMarkdownSourceTextEvent)
+	onRenderedText := state.uiTextHandler(state.onRenderedTextEvent)
+	onCodeText := state.uiTextHandler(state.onCodeBlockTextEvent)
+	onTableText := state.uiTextHandler(state.onTableCellTextEvent)
+	onHTMLText := state.uiTextHandler(state.onHTMLTextEvent)
 	config.TextInput = func(context app.TextInputContext) *app.TextInput {
 		if state.settingsOpen && state.settings.section == settingsImageHost && state.imageHost.form != nil {
 			return state.imageHost.form.fields[context.ID]
 		}
+		if state.settingsOpen && (state.settings.section == settingsAI || state.settings.section == settingsMCP) && state.aiForm != nil {
+			return state.aiForm.fields[context.ID]
+		}
 		switch context.ID {
+		case aiChatInputID:
+			if state.aiChatVisible() && state.aiEnabled() {
+				return state.aiChatTextInput()
+			}
+		case aiInputID:
+			if bar := state.visibleAIBar(); bar != nil {
+				bar.input.State = app.TextStateOf(bar.editor)
+				return &bar.input
+			}
 		case paletteInputID:
 			if state.palette.query != nil {
 				state.palette.input.Editor = state.palette.query
@@ -429,13 +481,13 @@ func newConfig(state *model) app.Config {
 				if current.ReadOnly() {
 					state.sourceInput.Editor = nil
 					state.sourceInput.State = app.TextStateOf(current.Editor)
-					state.sourceInput.OnEvent = state.onReadOnlyTextEvent
+					state.sourceInput.OnEvent = onReadOnlyText
 					return &state.sourceInput
 				}
 				if current.Kind == workspace.MarkdownKind {
 					state.sourceInput.Editor = nil
 					state.sourceInput.State = app.TextStateOf(current.Editor)
-					state.sourceInput.OnEvent = state.onMarkdownSourceTextEvent
+					state.sourceInput.OnEvent = onMarkdownText
 				} else {
 					state.sourceInput.Editor = current.Editor
 					state.sourceInput.OnEvent = nil
@@ -484,7 +536,7 @@ func newConfig(state *model) app.Config {
 			if state.mode == renderedMode && state.rich.active {
 				state.rich.textInput.Editor = nil
 				state.rich.textInput.State = app.TextStateOf(state.rich.input)
-				state.rich.textInput.OnEvent = state.onRenderedTextEvent
+				state.rich.textInput.OnEvent = onRenderedText
 				state.bindRenderedCutPreflight(richInputID)
 				state.rich.textInput.HideNativeOverlays = true
 				return &state.rich.textInput
@@ -493,7 +545,7 @@ func newConfig(state *model) app.Config {
 			if state.mode == renderedMode && state.codeBlock.active {
 				state.codeBlock.textInput.Editor = nil
 				state.codeBlock.textInput.State = app.TextStateOf(state.codeBlock.input)
-				state.codeBlock.textInput.OnEvent = state.onCodeBlockTextEvent
+				state.codeBlock.textInput.OnEvent = onCodeText
 				state.bindRenderedCutPreflight(codeInputID)
 				state.codeBlock.textInput.HideNativeOverlays = true
 				return &state.codeBlock.textInput
@@ -507,7 +559,7 @@ func newConfig(state *model) app.Config {
 			if state.mode == renderedMode && state.table.active {
 				state.table.textInput.Editor = nil
 				state.table.textInput.State = app.TextStateOf(state.table.input)
-				state.table.textInput.OnEvent = state.onTableCellTextEvent
+				state.table.textInput.OnEvent = onTableText
 				state.bindRenderedCutPreflight(tableInputID)
 				return &state.table.textInput
 			}
@@ -518,7 +570,7 @@ func newConfig(state *model) app.Config {
 				}
 				state.html.textInput.Editor = nil
 				state.html.textInput.State = state.html.nativeTextState()
-				state.html.textInput.OnEvent = state.onHTMLTextEvent
+				state.html.textInput.OnEvent = onHTMLText
 				return &state.html.textInput
 			}
 		}
@@ -526,7 +578,10 @@ func newConfig(state *model) app.Config {
 	}
 	config.OnKey = state.onKey
 	config.OnPointer = state.onPointer
-	config.OnFileDrop = state.onFileDrop
+	config.OnFileDrop = func(event gfx.FileDropEvent) gfx.EventResult {
+		defer state.enterUI()()
+		return state.onFileDrop(event)
+	}
 	config.OnScroll = state.onScroll
 	config.OnShortcut = state.onShortcut
 	config.CaptureMenuKeys = func() bool {
@@ -534,6 +589,7 @@ func newConfig(state *model) app.Config {
 			(state.fileMenuOpen || !state.formatMenu.trigger.IsZero()) && state.pendingFormatCompositionFocus().IsZero()
 	}
 	config.OnDeactivate = func() gfx.EventResult {
+		defer state.enterUI()()
 		if !state.renderedContext.open {
 			return gfx.EventResult{}
 		}
@@ -542,18 +598,12 @@ func newConfig(state *model) app.Config {
 		return gfx.EventResult{Repaint: true, Focus: focus}
 	}
 	config.OnCloseRequest = state.requestClose
-	config.OnClosed = func() {
-		state.updates.close()
-		state.stopDiskWatch()
-		state.backlinks.scan.stop()
-		state.closeMediaManager()
-		state.imageHost.closeForm()
-		state.clearImagePaste()
-	}
+	config.OnClosed = state.shutdownBackground
 	return config
 }
 
 func (state *model) requestClose(allow func()) {
+	defer state.enterUI()()
 	if state.updates.installing || !state.flushCardDraft() {
 		return
 	}
@@ -579,6 +629,19 @@ func (state *model) requestClose(allow func()) {
 }
 
 func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
+	defer state.enterUI()()
+	if result := state.onMCPPickerKey(event); result.Handled {
+		return result
+	}
+	if result := state.onAISwitcherKey(event); result.Handled {
+		return result
+	}
+	if result := state.onAIBarKey(event); result.Handled {
+		return result
+	}
+	if event.Target == aiChatInputID && state.aiChatVisible() {
+		return state.onAIChatKey(event)
+	}
 	if state.updates.prompt {
 		if event.Key == gfx.KeyEscape {
 			state.dismissUpdatePrompt()
@@ -588,6 +651,9 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{}
 		}
 		return gfx.EventResult{Handled: true}
+	}
+	if result := state.onProposalKey(event); result.Handled {
+		return result
 	}
 	if result := state.onRenderedContextKey(event); result.Handled {
 		return result
@@ -996,6 +1062,21 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 }
 
 func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
+	defer state.enterUI()()
+	if result := state.onAISwitcherPointer(event); result.Handled {
+		return result
+	}
+	if state.aiSelectionMenu && event.Kind == gfx.PointerDown && event.Target != selectionFormatButtons.At(len(selectionFormatOptions)) {
+		if _, action := event.Target.In(aiSelectionActionIDs); !action {
+			state.aiSelectionMenu = false
+			state.invalidator.Invalidate()
+		}
+	}
+	if event.Kind == gfx.PointerDown && contains(state.proposals.rect, ui.Point{X: event.X, Y: event.Y}) && state.proposalCardVisible() {
+		if focus := state.pendingCompositionFocus(); !focus.IsZero() {
+			return gfx.EventResult{Handled: true, Focus: focus}
+		}
+	}
 	if result := state.onRenderedContextPointer(event); result.Handled {
 		return result
 	}
@@ -1169,6 +1250,12 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if index, ok := event.Target.In(renderedTableCells); ok {
 		return state.activateTableCell(index)
 	}
+	if event.Target.IsZero() && state.mode == renderedMode && state.codeBlock.active && !state.codeBlockComposing() &&
+		contains(state.previewRect, ui.Point{X: event.X, Y: event.Y}) && !contains(state.codeBlock.cardRect, ui.Point{X: event.X, Y: event.Y}) &&
+		!state.fileMenuOpen && state.formatMenu.trigger.IsZero() && !state.recentOpen && state.fileAction != fileActionTrashConfirm &&
+		!state.headingMenuOpen && !state.linkOpen && state.codeBlock.languageInput == nil && state.slash.documentID == 0 && !state.selection.active && !closedHeadingMenu {
+		return state.exitCodeBlockToParagraph()
+	}
 	return gfx.EventResult{Repaint: closedHeadingMenu}
 }
 
@@ -1225,6 +1312,13 @@ func (state *model) navigateOutline(index int) bool {
 }
 
 func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
+	defer state.enterUI()()
+	if result := state.scrollMCPPicker(event); result.Handled {
+		return result
+	}
+	if result := state.onAISwitcherScroll(event); result.Handled {
+		return result
+	}
 	if state.renderedContext.open {
 		return state.scrollRenderedContext(event)
 	}
@@ -1254,6 +1348,15 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		return result
 	}
 	if state.settingsOpen {
+		if state.aiForm != nil && state.aiForm.openSelect != "" {
+			if contains(state.aiForm.selectMenuRect, ui.Point{X: event.X, Y: event.Y}) {
+				next := max(0, min(state.aiForm.selectScroll+event.StepY(28), state.aiForm.selectMaxScroll))
+				changed := next != state.aiForm.selectScroll
+				state.aiForm.selectScroll = next
+				return gfx.EventResult{Handled: true, Repaint: changed}
+			}
+			return gfx.EventResult{Handled: true}
+		}
 		if state.session.Pending() == nil && contains(state.settings.scrollbar.Bounds, ui.Point{X: event.X, Y: event.Y}) {
 			return state.settings.scrollTo(state.settings.scroll + event.StepY(settingsRowHeight))
 		}
@@ -1264,6 +1367,12 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	}
 	if state.session.Pending() != nil || state.recentOpen {
 		return gfx.EventResult{Handled: true}
+	}
+	if result := state.onProposalScroll(event); result.Handled {
+		return result
+	}
+	if result := state.onAIChatScroll(event); result.Handled {
+		return result
 	}
 	if result := state.scrollCodeLanguage(event); result.Handled {
 		return result
@@ -1360,6 +1469,7 @@ func (state *model) topMenuShortcut(event gfx.KeyEvent, target gfx.ID) gfx.Event
 }
 
 func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
+	defer state.enterUI()()
 	if state.updates.prompt {
 		return gfx.EventResult{Handled: true}
 	}
@@ -1413,6 +1523,29 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	primary := primaryModifier()
 	key := strings.ToLower(event.Text)
 	action := state.preferences.Shortcuts.Resolve(event, state.shortcutContext(event.Target))
+	if event.Target == aiChatInputID && state.aiChatVisible() {
+		if _, composing := state.aiChat.editor.Composition(); composing {
+			return gfx.EventResult{}
+		}
+	}
+	if action == keybindings.AIQuickPrompt || action == keybindings.ViewAIChat {
+		if focus := state.pendingCompositionFocus(); !focus.IsZero() {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
+		}
+		state.fileMenuOpen = false
+		if action == keybindings.AIQuickPrompt {
+			state.openAIQuickPromptAt(event.Target)
+		} else {
+			state.toggleAIChatPanel()
+		}
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
+	if (event.Target == aiChatInputID || event.Target == aiInputID) && modifiers&primary != 0 {
+		switch key {
+		case "a", "c", "v", "x", "y", "z":
+			return gfx.EventResult{}
+		}
+	}
 	_, readingRow := event.Target.In(readingRows)
 	_, readingLink := event.Target.In(previewLinks)
 	if state.mode == readMode && state.session.Current() != nil && state.session.Current().Kind == workspace.MarkdownKind &&
@@ -1510,7 +1643,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 		}
 		state.fileMenuOpen = false
-		state.outline = !state.outline
+		state.toggleOutlinePane()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if action == keybindings.WritingTypewriter || action == keybindings.WritingFocus {
@@ -1574,7 +1707,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		state.openWorkspaceSearch()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: workspaceQueryID}
 	}
-	if state.mode == renderedMode && state.selection.active && modifiers == primary && (key == "c" || key == "x" || key == "v") {
+	if state.mode == renderedMode && state.selection.active && event.Target != aiInputID && event.Target != aiChatInputID && modifiers == primary && (key == "c" || key == "x" || key == "v") {
 		return state.renderedSelectionClipboard(key)
 	}
 	if event.Target == richInputID && state.mode == renderedMode && state.rich.active && !state.linkOpen && !state.findOpen && !state.selection.active && action == keybindings.SlashOpen {
@@ -1946,6 +2079,7 @@ func (state *model) prepareDocumentNavigation() bool {
 }
 
 func (state *model) resetDocumentView() {
+	state.syncDocumentGenerations()
 	state.storeDocumentView()
 	if current := state.session.Current(); current == nil || state.viewDocument == nil || current.Editor != state.viewDocument.Editor {
 		state.preview = previewView{}
@@ -2086,6 +2220,10 @@ func contains(rect ui.Rect, point ui.Point) bool {
 
 func runApp(state *model) error {
 	return app.RunApplication(func(application *app.Application) error {
+		defer state.enterUI()()
+		state.uiHandleMu.Lock()
+		state.appHandle = application
+		state.uiHandleMu.Unlock()
 		application.OnQuitRequest(state.requestClose)
 		state.updates.quit = application.Quit
 		var canvas gfx.Canvas
@@ -2093,17 +2231,30 @@ func runApp(state *model) error {
 		if err == nil {
 			state.installNativeMenuBar(application)
 			state.startUpdateCheckOnLaunch()
+			application.Post(state.startConfiguredMCPServer)
+		} else {
+			state.shutdownBackground()
 		}
 		return err
 	})
 }
 
 func main() {
+	if err := runMain(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func runMain() error {
 	if handled, err := updater.RunPatchHelper(os.Args[1:]); handled {
-		if err != nil {
-			log.Fatal(err)
+		return err
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--mcp-stdio" {
+		var path string
+		if mcpserver.RuntimeEnabled() {
+			path, _ = mcpserver.DefaultRuntimePath()
 		}
-		return
+		return mcpserver.RunStdioBridge(context.Background(), os.Stdin, os.Stdout, os.Stderr, path)
 	}
 	state := newModel()
 	if os.Getenv("VIVA_HEADLESS") != "1" {
@@ -2126,6 +2277,7 @@ func main() {
 		}
 	}
 	state.loadImageHost()
+	state.loadAIConfig()
 	state.configureUpdates()
 	if recoveryEnabled() {
 		store, err := defaultRecoveryStore()
@@ -2171,10 +2323,11 @@ func main() {
 			}
 		}
 		if err != nil {
-			log.Fatal(err)
+			state.shutdownBackground()
+			return err
 		}
 	}
-	if err := runApp(state); err != nil {
-		log.Fatal(err)
-	}
+	err := runApp(state)
+	state.shutdownBackground()
+	return err
 }

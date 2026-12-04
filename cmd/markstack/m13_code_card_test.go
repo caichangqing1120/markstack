@@ -107,12 +107,13 @@ func TestM13HeaderTogglesCopyFeedbackAndExit(t *testing.T) {
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
-	if !m12Hit(t, driver, codeLineNumberButtons.At(0)).Checked || !m12Hit(t, driver, codeWrapButtons.At(0)).Checked || state.codeBlock.view.ScrollY() <= 0 {
-		t.Fatal("line numbers and wrap did not start on")
+	wrappedHeight := state.preview.blocks[0].editorHeight
+	if !m12Hit(t, driver, codeLineNumberButtons.At(0)).Checked || !m12Hit(t, driver, codeWrapButtons.At(0)).Checked || state.codeBlock.view.ScrollY() != 0 || state.codeBlock.view.ScrollX() != 0 {
+		t.Fatal("line numbers and wrap did not start on without clipping line 1")
 	}
 	clickID(t, driver, codeLineNumberButtons.At(0))
 	clickID(t, driver, codeWrapButtons.At(0))
-	if !state.preferences.HideCodeLineNumbers || !state.preferences.DisableCodeWrap || state.codeBlock.view.ScrollY() != 0 || state.codeBlock.view.ScrollX() <= 0 || m12Hit(t, driver, codeLineNumberButtons.At(0)).Checked || m12Hit(t, driver, codeWrapButtons.At(0)).Checked {
+	if !state.preferences.HideCodeLineNumbers || !state.preferences.DisableCodeWrap || state.preview.blocks[0].editorHeight >= wrappedHeight || state.codeBlock.view.ScrollY() != 0 || state.codeBlock.view.ScrollX() <= 0 || m12Hit(t, driver, codeLineNumberButtons.At(0)).Checked || m12Hit(t, driver, codeWrapButtons.At(0)).Checked {
 		t.Fatal("header toggles did not update the editor and their checked state")
 	}
 	if state.session.Current().Text() != source || driver.Snapshot().Focused != codeInputID {

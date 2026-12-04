@@ -149,3 +149,78 @@ func TestWriteNewPDFNeverFollowsExistingTargetSymlink(t *testing.T) {
 		t.Fatalf("outside PDF modified: %q, %v", data, err)
 	}
 }
+
+func TestWriteExportReplacesRegularFileAndBlocksSymlink(t *testing.T) {
+	root := t.TempDir()
+	var validDOCX bytes.Buffer
+	zw := zip.NewWriter(&validDOCX)
+	for _, name := range []string{"[Content_Types].xml", "_rels/.rels", "word/document.xml"} {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte("<xml/>")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		ext   string
+		first []byte
+		next  []byte
+		write func(string, []byte) error
+	}{
+		{"pdf", []byte("%PDF-1.4\nfirst\n%%EOF\n"), []byte("%PDF-1.4\nreplaced\n%%EOF\n"), WriteExportPDF},
+		{"html", []byte("<html>first</html>"), []byte("<html>replaced</html>"), WriteExportHTML},
+		{"docx", validDOCX.Bytes(), validDOCX.Bytes(), WriteExportDOCX},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.ext, func(t *testing.T) {
+			target := filepath.Join(root, "doc."+tc.ext)
+			if err := tc.write(target, tc.first); err != nil {
+				t.Fatalf("initial write failed: %v", err)
+			}
+			if err := os.Chmod(target, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.write(target, tc.next); err != nil {
+				t.Fatalf("overwrite regular file failed: %v", err)
+			}
+			got, err := os.ReadFile(target)
+			if err != nil || !bytes.Equal(got, tc.next) {
+				t.Fatalf("overwritten content mismatch: err=%v len=%d", err, len(got))
+			}
+			info, err := os.Stat(target)
+			if err != nil || info.Mode().Perm() != 0600 {
+				t.Fatalf("mode not preserved: info=%v err=%v", info, err)
+			}
+
+			outside := filepath.Join(t.TempDir(), "outside."+tc.ext)
+			if err := os.WriteFile(outside, []byte("keep"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(root, "link."+tc.ext)
+			if err := os.Symlink(outside, link); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.write(link, tc.next); !errors.Is(err, ErrConflict) {
+				t.Fatalf("expected ErrConflict for symlink, got %v", err)
+			}
+			if data, err := os.ReadFile(outside); err != nil || string(data) != "keep" {
+				t.Fatalf("symlink target modified: %q err=%v", data, err)
+			}
+
+			dir := filepath.Join(root, "dir."+tc.ext)
+			if err := os.Mkdir(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.write(dir, tc.next); !errors.Is(err, ErrConflict) {
+				t.Fatalf("expected ErrConflict for dir, got %v", err)
+			}
+		})
+	}
+}

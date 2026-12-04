@@ -26,6 +26,7 @@ type Op struct {
 	Text                  string
 	Points                []Point
 	Dashed, Mono, Label   bool
+	Group, AlignLeft      bool
 }
 
 type Scene struct {
@@ -57,7 +58,8 @@ func ValidLabel(value string) bool {
 		return false
 	}
 	for _, character := range value {
-		if character < ' ' || character == 0x7f || character == 0xfffe || character == 0xffff || character > 0xffff {
+		if character < ' ' || character >= 0x7f && character <= 0x9f ||
+			character >= 0xd800 && character <= 0xdfff || character >= 0xfdd0 && character <= 0xfdef || character&0xfffe == 0xfffe {
 			return false
 		}
 	}
@@ -84,7 +86,11 @@ func (scene Scene) SVG(label string, inline bool) string {
 			}
 			fmt.Fprintf(&output, `<text x="%.3f" y="%.3f" font-family="%s" font-size="%.3f" fill="#24292f">%s</text>`, op.At.X, op.At.Y, family, op.Size, html.EscapeString(op.Text))
 		case Rect:
-			fmt.Fprintf(&output, `<rect x="%.3f" y="%.3f" width="%.3f" height="%.3f" rx="%.3f" fill="#eaf2fa" stroke="#576d84" stroke-width="%.3f"/>`, op.At.X, op.At.Y, op.Width, op.Height, op.Radius, op.Size)
+			if op.Group {
+				fmt.Fprintf(&output, `<rect x="%.3f" y="%.3f" width="%.3f" height="%.3f" rx="%.3f" fill="#f6f8fa" fill-opacity="0.55" stroke="#8b949e" stroke-dasharray="4 3" stroke-width="%.3f"/>`, op.At.X, op.At.Y, op.Width, op.Height, op.Radius, op.Size)
+			} else {
+				fmt.Fprintf(&output, `<rect x="%.3f" y="%.3f" width="%.3f" height="%.3f" rx="%.3f" fill="#eaf2fa" stroke="#576d84" stroke-width="%.3f"/>`, op.At.X, op.At.Y, op.Width, op.Height, op.Radius, op.Size)
+			}
 		case Line, Polygon:
 			if op.Kind == Polygon {
 				fill := "#576d84"

@@ -34,15 +34,18 @@ func TestMarkdownReadLayoutRemeasuresOnlyWhenInputsChange(test *testing.T) {
 	canvas.SetTree(&controlTree)
 	bounds := ui.Rect{Width: 740, Height: 260}
 	scale := float32(1)
-	measurements := 0
+	measurements, updatedMeasurements := 0, 0
 	measure := func(value string, size, weight float32) float32 {
 		if strings.Contains(value, "TailMarker") {
 			measurements++
 		}
+		if strings.Contains(value, "Updated") {
+			updatedMeasurements++
+		}
 		return float32(utf8.RuneCountInString(value)) * size * .5
 	}
 	paint := func() int {
-		measurements = 0
+		measurements, updatedMeasurements = 0, 0
 		canvas.Reset()
 		canvas.SetPixelScale(scale)
 		canvas.SetMeasurer(measure)
@@ -82,7 +85,9 @@ func TestMarkdownReadLayoutRemeasuresOnlyWhenInputsChange(test *testing.T) {
 	assertMeasured("workspace refresh")
 	current := state.session.Current()
 	current.Replace(strings.Replace(source, "# Start", "# Updated", 1))
-	assertMeasured("source change")
+	if count := paint(); updatedMeasurements == 0 || count != 0 {
+		test.Errorf("source change did not incrementally rebuild only changed heading: updated=%d tail=%d", updatedMeasurements, count)
+	}
 	if renderedPlain(&state.parsed, 0) != "Updated" {
 		test.Fatal("Read kept stale parsed heading")
 	}

@@ -47,6 +47,20 @@
 
 排版模式中通过 **段落 → 标题居中**（或标题右键菜单）直接居中，无需输入空格。文件仍保留 `#` 标题，并在同一行使用不可见的 `<!-- markstack:heading-center -->` 标记保存对齐；其他 Markdown 编辑器仍能识别标题，但不一定显示居中。
 
+## AI 助手
+
+在 **设置 → AI 助手** 中添加和切换 API 或本地 CLI 服务商，并在模型卡片中自动或手动探测可用模型一键选用。API 支持自定义地址、显式选择 OpenAI Chat、OpenAI Responses、Anthropic Messages 或 Ollama Chat 协议，并可选择 Bearer 或 `x-api-key` 认证。本地模式接入已安装的 Claude Code、Codex、OpenCode、Pi 或 Qoder，并关闭工具与 hooks。生成内容先显示在画布审阅卡，由你决定是否应用。在 **设置 → MCP** 中添加的外部只读 MCP 源支持为 stdio 设置自定义环境变量，为 HTTP 设置自定义请求头。
+
+## 本地 MCP 服务
+
+打开 **设置 → MCP** 并启用本地服务。客户端可读取当前文档并查询已打开的工作区。开启独立的写入开关后，客户端可以发起修改和导出请求，每次仍需在墨栈中确认。
+
+- 从下拉菜单选择目标客户端后点击 **复制配置**，获取基于 `--mcp-stdio` 的模板。支持 Claude Desktop、Cursor、Claude Code、Codex、OpenCode、VS Code、Windsurf、Antigravity。桥接程序从私有运行时文件读取端口和临时令牌。**HTTP** 按钮仅复制回环 URL。
+- 默认端口为 `27182`。启动或首次启用时遇到占用，墨栈会保存并显示附近的可用端口。手动修改端口时，若端口被占用，设置页会提示冲突。
+- **Codex** — 使用复制配置中的程序路径执行 `codex mcp add markstack -- "/墨栈程序的绝对路径" --mcp-stdio`。
+
+使用桥接时请保持墨栈窗口打开。回环 HTTP 接口通过 `POST /mcp` 返回 JSON。stdio 桥会自动读取临时 Token，退出墨栈后该 Token 立即失效。
+
 ## 常用快捷键
 
 > `Primary` 在 macOS 为 `⌘`（Command），在 Windows / Linux 为 `Ctrl`。

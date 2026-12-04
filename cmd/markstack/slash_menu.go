@@ -48,6 +48,8 @@ var slashCommands = [...]struct {
 	{"内容目录", "Contents [TOC]", "toc contents outline directory", "[TOC]", icons.ListTree},
 }
 
+const slashCommandAI = len(slashCommands)
+
 func (state *model) startSlashMenu(shortcut bool) gfx.EventResult {
 	start, _, ok := state.m2ParagraphRange()
 	if !ok || state.pendingCompositionFocus() != (gfx.ID{}) {
@@ -80,13 +82,20 @@ func (state *model) slashMatches() []int {
 		}
 	}
 	query = strings.ToLower(strings.TrimSpace(query))
-	if query != menu.query && menu.typed {
+	queryChanged := query != menu.query && menu.typed
+	if queryChanged {
 		menu.selected, menu.query = 0, query
 	}
 	var matches []int
 	for index, command := range slashCommands {
 		if strings.Contains(command.label, query) || strings.Contains(strings.ToLower(command.en), query) || strings.Contains(command.keywords, query) {
 			matches = append(matches, index)
+		}
+	}
+	if state.aiEnabled() && (menu.typed || state.rich.input.CommittedString() == "") && (query == "" || strings.Contains("ai", query) || strings.Contains("助手", query)) {
+		matches = append(matches, slashCommandAI)
+		if queryChanged && query != "" {
+			menu.selected = len(matches) - 1
 		}
 	}
 	menu.selected = min(menu.selected, max(0, len(matches)-1))
@@ -152,6 +161,9 @@ func (state *model) slashTextEvent(event app.TextEvent) bool {
 }
 
 func (state *model) insertSlashCommand(command int) gfx.EventResult {
+	if command == slashCommandAI {
+		return state.openAISlash()
+	}
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 	start, end, ok := state.m2ParagraphRange()
 	if !ok || state.pendingCompositionFocus() != (gfx.ID{}) {
@@ -288,7 +300,11 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 	windowEnd := min(len(matches), windowStart+maxVisibleRows)
 	for slot, command := range matches[windowStart:windowEnd] {
 		row := windowStart + slot
-		cmd := slashCommands[command]
+		label, syntax, icon := state.local("AI 助手", "AI assistant"), "/ai", icons.Workflow
+		if command != slashCommandAI {
+			cmd := slashCommands[command]
+			label, syntax, icon = state.local(cmd.label, cmd.en), cmd.syntax, cmd.icon
+		}
 		id := slashItems.At(command)
 		rect := ui.Rect{X: box.X + 6, Y: box.Y + 6 + float32(slot)*rowH, Width: width - 12, Height: rowH - 2}
 		selected := row == menu.selected
@@ -301,11 +317,10 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 			canvas.Rounded(rect, radiusSM, palette.hover)
 			iconColor = palette.ink
 		}
-		canvas.DrawIcon(cmd.icon, ui.Rect{X: rect.X + 9, Y: rect.Y + (rect.Height-14)/2, Width: 14, Height: 14}, iconColor)
-		label := state.local(cmd.label, cmd.en)
-		syntaxW := canvas.TextWidth(cmd.syntax, palette.textSize(11)) + 8
+		canvas.DrawIcon(icon, ui.Rect{X: rect.X + 9, Y: rect.Y + (rect.Height-14)/2, Width: 14, Height: 14}, iconColor)
+		syntaxW := canvas.TextWidth(syntax, palette.textSize(11)) + 8
 		canvas.Label(label, ui.Rect{X: rect.X + 30, Y: rect.Y, Width: max(0, rect.Width-38-syntaxW), Height: rect.Height}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightMedium, Color: ink})
-		canvas.Label(cmd.syntax, ui.Rect{X: rect.X + rect.Width - syntaxW - 4, Y: rect.Y, Width: syntaxW, Height: rect.Height}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
+		canvas.Label(syntax, ui.Rect{X: rect.X + rect.Width - syntaxW - 4, Y: rect.Y, Width: syntaxW, Height: rect.Height}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
 		canvas.HitWithOptions(id, rect, label, gfx.HitOptions{Role: gfx.RoleButton, Selected: selected, SkipFocus: true})
 		if canvas.Clicked(id) {
 			chosen := command

@@ -14,6 +14,7 @@ import (
 
 	"markstack/internal/editing"
 	"markstack/internal/icons"
+	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -30,15 +31,39 @@ type codeBlockEditor struct {
 	pendingBefore      *text.Range
 	textInput          app.TextInput
 	view               components.CodeEditor
+	highlights         codeBlockLineHighlights
 	languageInput      *text.Editor
 	languageText       app.TextInput
 	languageQuery      string
 	languageOptions    []string
 	languagePopover    ui.Rect
 	suggestionViewport ui.Rect
+	cardRect           ui.Rect
 	selectedSuggestion int
 	suggestionScroll   float32
 	emptySelected      bool
+}
+
+type codeBlockLineHighlights struct {
+	renderedIndex   int
+	language, value string
+	dark            bool
+	lines           map[string][]components.MarkdownCodeRun
+}
+
+func (cache *codeBlockLineHighlights) prepare(renderedIndex int, language, value string, dark bool) {
+	if cache.lines == nil || cache.renderedIndex != renderedIndex || cache.language != language || cache.value != value || cache.dark != dark {
+		*cache = codeBlockLineHighlights{renderedIndex: renderedIndex, language: language, value: value, dark: dark, lines: make(map[string][]components.MarkdownCodeRun)}
+	}
+}
+
+func (cache *codeBlockLineHighlights) runs(line string) []components.MarkdownCodeRun {
+	runs, found := cache.lines[line]
+	if !found {
+		runs = markdownCodeRuns(cache.language, line, nil)
+		cache.lines[line] = runs
+	}
+	return runs
 }
 
 const (
@@ -57,6 +82,7 @@ type codeCopyFeedback struct {
 var (
 	codeLanguageButtons     = controlTree.Sub(page, controlTree.Name("code-language-buttons"))
 	codeCopyButtons         = controlTree.Sub(page, controlTree.Name("code-copy-buttons"))
+	codeAIButtons           = controlTree.Sub(page, controlTree.Name("code-ai-buttons"))
 	codeExitButtons         = controlTree.Sub(page, controlTree.Name("code-exit-buttons"))
 	codeDeleteButtons       = controlTree.Sub(page, controlTree.Name("code-delete-buttons"))
 	codeLineNumberButtons   = controlTree.Sub(page, controlTree.Name("code-line-number-buttons"))
@@ -326,6 +352,18 @@ func (state *model) onCodeControl(target gfx.ID) gfx.EventResult {
 	if index, ok := target.In(codeCopyButtons); ok {
 		return state.copyCode(index)
 	}
+	if index, ok := target.In(codeAIButtons); ok {
+		if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
+			return gfx.EventResult{Handled: true, Focus: focus}
+		}
+		if !state.codeBlock.active || state.codeBlock.renderedIndex != index {
+			if result := state.activateCodeBlock(index); !state.codeBlock.active {
+				return result
+			}
+		}
+		state.openAIQuickPromptAt(codeInputID)
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
 	if index, ok := target.In(codeLanguageButtons); ok {
 		return state.openCodeLanguage(index)
 	}
@@ -420,6 +458,10 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 			}
 		}
 		control(codeCopyButtons.At(index), copyWidth, caption, state.local("复制代码", "Copy code"), false, copied)
+		editable := state.mode == renderedMode && !state.preview.displayMath[index] && specialSourceBlockIndex(source, &state.parsed, index, blocks) >= 0
+		if editable && active && layout.width >= 260 {
+			control(codeAIButtons.At(index), 32, "AI", state.keybindingHint(state.local("唤醒 AI 助手", "Open AI Assistant"), keybindings.AIQuickPrompt), true, state.visibleAIBar() != nil)
+		}
 		if active {
 			if layout.width >= 380 {
 				control(codeDeleteButtons.At(index), 44, state.local("删除", "Delete"), state.local("删除代码块", "Delete code block"), false, false)
@@ -430,7 +472,6 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 			}
 			control(codeExitButtons.At(index), exitWidth, exitCaption, state.local("下方新段落", "Paragraph below"), false, false)
 		}
-		editable := state.mode == renderedMode && !state.preview.displayMath[index] && specialSourceBlockIndex(source, &state.parsed, index, blocks) >= 0
 		if layout.width >= 280 && (editable || active) {
 			control(codeWrapButtons.At(index), 40, state.local("换行", "Wrap"), state.local("自动换行", "Word wrap"), true, !state.preferences.DisableCodeWrap)
 			lineCaption, lineWidth := "#", float32(28)
@@ -999,9 +1040,10 @@ func (state *model) paintCodeBlock(canvas *gfx.Canvas, theme ui.Theme, palette c
 	}
 	var look components.MarkdownLook
 	appearance.applyCodeLook(&look, state.dark)
-	snapshot.Highlight = func(language, line string, dst []components.CodeEditorRun) []components.CodeEditorRun {
+	code.highlights.prepare(code.renderedIndex, snapshot.Language, value, state.dark)
+	snapshot.Highlight = func(_ string, line string, dst []components.CodeEditorRun) []components.CodeEditorRun {
 		dst = dst[:0]
-		for _, run := range markdownCodeRuns(language, line, nil) {
+		for _, run := range code.highlights.runs(line) {
 			dst = append(dst, components.CodeEditorRun{Start: run.Start, End: run.End, Color: look.Code[run.Class]})
 		}
 		return dst

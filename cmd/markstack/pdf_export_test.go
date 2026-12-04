@@ -227,8 +227,8 @@ func TestPDFExportCancelExistingTargetAndExternalConflict(t *testing.T) {
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportPDFID)
-	if data, err := os.ReadFile(target); err != nil || string(data) != "keep" || state.message == "" {
-		t.Fatalf("existing PDF target=%q, %v, message=%q", data, err, state.message)
+	if data, err := os.ReadFile(target); err != nil || !bytes.HasPrefix(data, []byte("%PDF-")) || !bytes.HasSuffix(bytes.TrimSpace(data), []byte("%%EOF")) || !strings.Contains(state.message, "existing.pdf") {
+		t.Fatalf("existing PDF target was not replaced: len=%d, %v, message=%q", len(data), err, state.message)
 	}
 	outside := filepath.Join(t.TempDir(), "outside.pdf")
 	if err := os.WriteFile(outside, []byte("private"), 0600); err != nil {

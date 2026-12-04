@@ -91,6 +91,8 @@ const (
 	CodeExit
 	CodeIndent
 	CodeOutdent
+	AIQuickPrompt
+	ViewAIChat
 	actionCount
 )
 
@@ -224,6 +226,8 @@ var definitions = [...]definition{
 	CodeOutdent:           {"code.outdent", "减少代码缩进", "Outdent Code", "code", scopeCode, [3]keymap.Chord{named(gfx.ModifierShift, gfx.KeyTab)}},
 	HTMLTableCellNext:     {"html_table.cell_next", "下一个 HTML 表格单元格", "Next HTML Table Cell", "table", scopeHTML, [3]keymap.Chord{named(0, gfx.KeyTab)}},
 	HTMLTableCellPrevious: {"html_table.cell_previous", "上一个 HTML 表格单元格", "Previous HTML Table Cell", "table", scopeHTML, [3]keymap.Chord{named(gfx.ModifierShift, gfx.KeyTab)}},
+	AIQuickPrompt:         {"ai.quick_prompt", "AI 快捷写作", "AI Quick Prompt", "ai", scopeGlobal, [3]keymap.Chord{char(keymap.Primary, 'j')}},
+	ViewAIChat:            {"view.ai_chat", "切换 AI 助手面板", "Toggle AI Assistant Panel", "ai", scopeGlobal, [3]keymap.Chord{char(keymap.Primary, 'l')}},
 }
 
 func Actions() []Action {

@@ -257,6 +257,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}
 	palette = appearance.palette
 	state.rich.rect = ui.Rect{}
+	state.codeBlock.cardRect = ui.Rect{}
 	mapping := state.preview.mapping
 	if actual := current.Text(); actual != source {
 		source = actual
@@ -315,7 +316,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				previewY := row.Y + editor.Height + 8
 				if layout.vector.Width > 0 {
 					left := row.X + (row.Width-float32(layout.vector.Width)*layout.vectorScale)/2
-					paintVector(canvas, layout.vector, left, previewY, layout.vectorScale, appearance, palette.ink)
+					paintVector(canvas, layout.vector, left, previewY, layout.vectorScale, bounds, appearance, palette.ink)
 				} else {
 					note := "不支持的 Mermaid 语法"
 					if state.preview.displayMath[index] {
@@ -324,6 +325,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 					canvas.Label(note, ui.Rect{X: row.X + 10, Y: previewY, Width: row.Width - 20, Height: 20}, gfx.TextStyle{Size: 12, Color: palette.muted})
 				}
 			}
+			state.codeBlock.cardRect = editor
 			paintCodeCard(canvas, editor, appearance, true)
 			editor.Y += codeHeaderHeight
 			editor.Height -= codeHeaderHeight

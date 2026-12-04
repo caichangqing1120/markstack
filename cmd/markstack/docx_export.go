@@ -48,7 +48,7 @@ func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string,
 		return
 	}
 	name := strings.TrimSuffix(current.Title, filepath.Ext(current.Title)) + ".docx"
-	path, err := pick(app.SaveFileOptions{Title: "导出 DOCX", SuggestedName: name, DefaultExtension: "docx"})
+	path, err := pick(app.SaveFileOptions{Title: state.local("导出 DOCX", "Export DOCX"), SuggestedName: name, DefaultExtension: "docx"})
 	if errors.Is(err, app.ErrCanceled) {
 		return
 	}
@@ -62,10 +62,12 @@ func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string,
 			return
 		}
 	}
-	if err := workspace.WriteNewDOCX(path, data); err != nil {
-		state.message = exportDestinationErrorText(err)
+	if err := workspace.WriteExportDOCX(path, data); err != nil {
+		errText := state.exportDestinationErrorText(err)
+		state.message = errText
+		state.showToast(errText, errText)
 		return
 	}
-	state.message = "已导出 DOCX: " + filepath.Base(path)
+	state.message = state.local("已导出 DOCX: ", "Exported DOCX: ") + filepath.Base(path)
 	state.showToast("已导出 DOCX", "Exported DOCX")
 }

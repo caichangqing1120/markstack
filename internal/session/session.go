@@ -1,6 +1,7 @@
 package session
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -34,18 +35,20 @@ const (
 )
 
 type Document struct {
-	ID               int
-	Path             string
-	Title            string
-	Kind             workspace.DocumentKind
-	Editor           *text.Editor
-	saved            string
-	snapshot         workspace.Snapshot
-	recoveryConflict bool
-	recoveryExists   bool
-	recoveryBaseline [32]byte
-	recoveryLocation string
-	viewHistory      viewSelectionJournal
+	ID                 int
+	Path               string
+	Title              string
+	Kind               workspace.DocumentKind
+	Editor             *text.Editor
+	saved              string
+	snapshot           workspace.Snapshot
+	snapshotSHA256     [32]byte
+	snapshotSHA256Done bool
+	recoveryConflict   bool
+	recoveryExists     bool
+	recoveryBaseline   [32]byte
+	recoveryLocation   string
+	viewHistory        viewSelectionJournal
 }
 
 func (document *Document) Text() string { return document.Editor.String() }
@@ -57,9 +60,20 @@ func (document *Document) Composing() bool {
 func (document *Document) SavedLocation() string { return document.snapshot.Location() }
 func (document *Document) VerifyDisk() error     { return workspace.Verify(document.snapshot) }
 func (document *Document) ReadOnly() bool        { return document.snapshot.Preview }
+func (document *Document) HasBOM() bool          { return document.snapshot.BOM }
 func (document *Document) DiskSize() int64       { return document.snapshot.Size() }
 func (document *Document) SavedRevision() workspace.DiskRevision {
 	return document.snapshot.Revision()
+}
+
+func (document *Document) SavedText() string      { return document.saved }
+func (document *Document) RecoveryConflict() bool { return document.recoveryConflict }
+func (document *Document) SnapshotSHA256() [32]byte {
+	if !document.snapshotSHA256Done {
+		document.snapshotSHA256 = sha256.Sum256(document.snapshot.Bytes)
+		document.snapshotSHA256Done = true
+	}
+	return document.snapshotSHA256
 }
 
 func (document *Document) MatchesSavedRevision(snapshot workspace.Snapshot) bool {
@@ -156,9 +170,24 @@ func (session *Session) Current() *Document {
 	return session.Tabs[session.Active]
 }
 
+func (session *Session) nextUntitledTitle(ext string) string {
+	used := make(map[string]bool, len(session.Tabs))
+	for _, tab := range session.Tabs {
+		if tab != nil {
+			used[tab.Title] = true
+		}
+	}
+	for n := 1; ; n++ {
+		title := fmt.Sprintf("未命名-%d%s", n, ext)
+		if !used[title] {
+			return title
+		}
+	}
+}
+
 func (session *Session) NewDocument() *Document {
 	session.nextID++
-	document := &Document{ID: session.nextID, Title: fmt.Sprintf("未命名-%d.md", session.nextID), Kind: workspace.MarkdownKind, Editor: text.NewEditor("")}
+	document := &Document{ID: session.nextID, Title: session.nextUntitledTitle(".md"), Kind: workspace.MarkdownKind, Editor: text.NewEditor("")}
 	document.initViewHistory()
 	session.Tabs = append(session.Tabs, document)
 	session.Active = len(session.Tabs) - 1
@@ -167,7 +196,7 @@ func (session *Session) NewDocument() *Document {
 
 func (session *Session) NewRichHTML() *Document {
 	document := session.NewDocument()
-	document.Title = fmt.Sprintf("未命名-%d.mh", document.ID)
+	document.Title = session.nextUntitledTitle(".mh")
 	document.Kind = workspace.RichHTMLKind
 	document.Editor = text.NewEditor("<p><br></p>")
 	document.initViewHistory()
@@ -176,7 +205,7 @@ func (session *Session) NewRichHTML() *Document {
 
 func (session *Session) NewPlainText() *Document {
 	document := session.NewDocument()
-	document.Title = fmt.Sprintf("未命名-%d.txt", document.ID)
+	document.Title = session.nextUntitledTitle(".txt")
 	document.Kind = workspace.PlainKind
 	return document
 }
@@ -405,7 +434,7 @@ func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, err
 	}
 	if len(tabs) == 0 {
 		nextID++
-		tabs = append(tabs, &Document{ID: nextID, Title: fmt.Sprintf("未命名-%d.md", nextID), Kind: workspace.MarkdownKind, Editor: text.NewEditor("")})
+		tabs = append(tabs, &Document{ID: nextID, Title: "未命名-1.md", Kind: workspace.MarkdownKind, Editor: text.NewEditor("")})
 	}
 	for _, document := range tabs {
 		if document.viewHistory.editor != document.Editor {
@@ -470,6 +499,7 @@ func (session *Session) Save(index int, path string) error {
 		next.Newline = snapshot.Newline
 	}
 	document.snapshot = next
+	document.snapshotSHA256Done = false
 	document.recoveryConflict = false
 	document.recoveryExists = false
 	document.recoveryBaseline = [32]byte{}
@@ -546,6 +576,9 @@ func (session *Session) RequestClose(index int) bool {
 	if session.Tabs[index].Dirty() || session.Tabs[index].Composing() {
 		session.pending = &transition{action: CloseTab, index: index, approved: make(map[*Document]confirmationApproval)}
 		return false
+	}
+	if doc := session.Tabs[0]; len(session.Tabs) == 1 && doc.Path == "" && doc.Kind == workspace.MarkdownKind && doc.Text() == "" {
+		return true
 	}
 	session.close(index)
 	return true

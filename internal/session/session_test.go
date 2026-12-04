@@ -382,3 +382,50 @@ func TestCleanWorkspaceStartsWithFirstUntitledTab(t *testing.T) {
 		t.Fatalf("first title = %q", s.Current().Title)
 	}
 }
+
+func TestRepeatedCloseAndUntitledNumberReuse(t *testing.T) {
+	s := New()
+	if s.Current().Title != "未命名-1.md" {
+		t.Fatalf("initial title = %q", s.Current().Title)
+	}
+	for range 15 {
+		if !s.RequestClose(0) {
+			t.Fatal("closing sole clean blank tab should succeed")
+		}
+		if len(s.Tabs) != 1 || s.Current().Title != "未命名-1.md" {
+			t.Fatalf("repeated close mutated sole blank tab: len=%d title=%q", len(s.Tabs), s.Current().Title)
+		}
+	}
+
+	first := s.NewDocument()
+	if first.Title != "未命名-2.md" {
+		t.Fatalf("second untitled title = %q", first.Title)
+	}
+	if !s.RequestClose(0) {
+		t.Fatal("failed to close first untitled tab")
+	}
+	reopened := s.NewDocument()
+	if reopened.Title != "未命名-1.md" || reopened.ID <= first.ID {
+		t.Fatalf("expected reused 未命名-1.md with newer ID, got title=%q id=%d (prev=%d)", reopened.Title, reopened.ID, first.ID)
+	}
+
+	path := filepath.Join(t.TempDir(), "saved.md")
+	if err := os.WriteFile(path, []byte("# Saved\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	savedSession := New()
+	if _, err := savedSession.Open(path); err != nil {
+		t.Fatal(err)
+	}
+	for len(savedSession.Tabs) > 1 {
+		if !savedSession.RequestClose(0) {
+			t.Fatal("failed to close initial blank tab")
+		}
+	}
+	if !savedSession.RequestClose(savedSession.Active) {
+		t.Fatal("failed to close saved file")
+	}
+	if savedSession.Current().Title != "未命名-1.md" {
+		t.Fatalf("closing saved file should open 未命名-1.md, got %q", savedSession.Current().Title)
+	}
+}

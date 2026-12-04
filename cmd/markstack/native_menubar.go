@@ -21,6 +21,7 @@ type nativeMenuKey struct {
 	mode         viewMode
 	sidebar      bool
 	outline      bool
+	aiChat       bool
 	hideFormat   bool
 	hidePDFTOC   bool
 	typewriter   bool
@@ -52,6 +53,7 @@ func (state *model) currentNativeMenuKey() nativeMenuKey {
 		mode:         state.mode,
 		sidebar:      state.sidebar,
 		outline:      state.outline,
+		aiChat:       state.outline && state.aiChat.selected,
 		hideFormat:   state.preferences.HideFormatBar,
 		hidePDFTOC:   state.preferences.HidePDFTOC,
 		typewriter:   state.preferences.TypewriterMode,
@@ -96,6 +98,7 @@ func (state *model) buildNativeMenus() []app.Menu {
 	key := state.currentNativeMenuKey()
 	run := func(action func()) func() gfx.EventResult {
 		return func() gfx.EventResult {
+			defer state.enterUI()()
 			action()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
@@ -288,7 +291,9 @@ func (state *model) buildNativeMenus() []app.Menu {
 			{Title: local("显示格式工具栏", "Show Formatting Toolbar"), Checked: !key.hideFormat, OnSelect: run(func() {
 				state.changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = !next.HideFormatBar })
 			})},
-			{Title: local("显示大纲与反向链接", "Show Outline & Backlinks"), Shortcut: chord(keybindings.ViewOutline), Checked: key.outline, OnSelect: run(func() { state.outline = !state.outline })},
+			{Title: local("显示大纲与反向链接", "Show Outline & Backlinks"), Shortcut: chord(keybindings.ViewOutline), Checked: key.outline && !key.aiChat, OnSelect: run(state.toggleOutlinePane)},
+			itemKey("AI 快捷写作", "AI Quick Writing", keybindings.AIQuickPrompt, state.openAIQuickPrompt),
+			{Title: local("AI 助手面板", "AI Assistant Panel"), Shortcut: chord(keybindings.ViewAIChat), Checked: key.aiChat, OnSelect: run(state.toggleAIChatPanel)},
 			sep,
 			{Title: local("打字机模式", "Typewriter Mode"), Shortcut: chord(keybindings.WritingTypewriter), Checked: key.typewriter, OnSelect: run(func() { state.toggleWritingMode(true) })},
 			{Title: local("专注模式", "Focus Mode"), Shortcut: chord(keybindings.WritingFocus), Checked: key.focus, OnSelect: run(func() { state.toggleWritingMode(false) })},

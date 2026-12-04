@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
@@ -522,5 +523,53 @@ func TestRecentPanelRejectsSymlinkedFileEntryWithoutTouchingDraft(t *testing.T) 
 	loaded, err := store.Load()
 	if err != nil || len(loaded.Files) != 1 || loaded.Files[0] != entry {
 		t.Fatalf("refused recent entry was dropped from history: %+v, %v", loaded, err)
+	}
+}
+
+func TestRecentPanelOpensFilesTabAfterSavingUntitledDocument(t *testing.T) {
+	store := testRecentStore(t)
+	ws := t.TempDir()
+	canonicalWS, err := workspace.CanonicalLocation(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := session.RecentState{}
+	seed.AddWorkspace(canonicalWS)
+	seed.LastKind = "workspace"
+	if err := store.Save(seed); err != nil {
+		t.Fatal(err)
+	}
+
+	state, driver := testDriver(t)
+	if err := state.enableRecents(store); err != nil {
+		t.Fatal(err)
+	}
+	state.session.Current().Replace("# Second note")
+	savePath := filepath.Join(t.TempDir(), "未命名-2.md")
+	state.saveActiveWithPicker(true, func(app.SaveFileOptions) (string, error) {
+		return savePath, nil
+	})
+	canonicalSave, err := workspace.CanonicalLocation(savePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.recents.Files) == 0 || state.recents.Files[0] != canonicalSave || state.recents.LastKind != "file" {
+		t.Fatalf("saved untitled document not recorded as most recent file: %+v", state.recents)
+	}
+
+	clickID(t, driver, fileMenuID)
+	clickID(t, driver, recentMenuID)
+	if !state.recentOpen || !state.recentShowFiles || !hasText(driver, "未命名-2.md") {
+		t.Fatalf("recent panel did not default to Files tab showing 未命名-2.md: open=%v showFiles=%v", state.recentOpen, state.recentShowFiles)
+	}
+
+	restarted, driver2 := testDriver(t)
+	if err := restarted.enableRecents(store); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver2, fileMenuID)
+	clickID(t, driver2, recentMenuID)
+	if !restarted.recentOpen || !restarted.recentShowFiles || !hasText(driver2, "未命名-2.md") {
+		t.Fatalf("reloaded recent panel did not persist Files tab for 未命名-2.md: open=%v showFiles=%v", restarted.recentOpen, restarted.recentShowFiles)
 	}
 }

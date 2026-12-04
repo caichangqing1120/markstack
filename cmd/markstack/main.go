@@ -402,15 +402,20 @@ type model struct {
 	localLinks            localMarkdownLinks
 	previewLinkHits       []markdownLinkHit
 	linkPress             string
+	navHistory            navHistoryState
+	localHistory          localHistoryModal
+	wikiLink              wikiLinkState
+	snapshots             session.SnapshotStore
 }
 
 func newModel() *model {
 	return &model{
 		uiQueue: make(chan func(), 64), uiDone: make(chan struct{}),
 		session: session.New(), sidebar: true, collapsed: make(map[string]bool), preferences: session.DefaultPreferences(),
-		aiConfig: aiclient.DefaultConfig(),
-		aiChat:   aiChatPanel{includeDoc: true, autoFollow: true, editor: text.NewEditor("")},
-		search:   text.NewEditor(""), findEditor: text.NewEditor(""), replaceEditor: text.NewEditor(""), linkEditor: text.NewEditor(""), findCaseSensitive: true, focusRequest: sourceID,
+		snapshots: session.SnapshotStore{Dir: session.DefaultSnapshotDir()},
+		aiConfig:  aiclient.DefaultConfig(),
+		aiChat:    aiChatPanel{includeDoc: true, autoFollow: true, editor: text.NewEditor("")},
+		search:    text.NewEditor(""), findEditor: text.NewEditor(""), replaceEditor: text.NewEditor(""), linkEditor: text.NewEditor(""), findCaseSensitive: true, focusRequest: sourceID,
 		treeName:            text.NewEditor(""),
 		workspaceSearch:     workspaceSearchState{queryEditor: text.NewEditor("")},
 		outlinePanel:        outlinePanel{filter: text.NewEditor("")},
@@ -746,9 +751,19 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		state.cancelFileAction()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
+	if state.localHistory.open && event.Key == gfx.KeyEscape {
+		state.closeLocalHistory()
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
+	if result, ok := state.onWikiLinkKey(event); ok {
+		return result
+	}
 	if !event.Release && event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
-		!state.fileMenuOpen && !state.recentOpen && state.fileAction != fileActionTrashConfirm && state.pendingFormatCompositionFocus().IsZero() {
+		!state.fileMenuOpen && !state.recentOpen && !state.localHistory.open && state.fileAction != fileActionTrashConfirm && state.pendingFormatCompositionFocus().IsZero() {
 		if result := state.onShortcut(event); result.Handled {
+			return result
+		}
+		if result, ok := state.handleNavShortcut(event); ok {
 			return result
 		}
 	}
@@ -1421,6 +1436,7 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		state.writing.tracking = false
 		state.outlinePanel.followViewport = true
 		state.outlinePanel.followPreview = false
+		state.syncSplitScrollFromSource()
 	case contains(state.previewRect, point):
 		if state.previewRichFocused && state.mode == renderedMode && state.rich.active && state.rich.input != nil {
 			state.richScrollFocus = state.rich.input
@@ -1432,6 +1448,7 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		state.anchor.active = false
 		state.outlinePanel.followViewport = true
 		state.outlinePanel.followPreview = true
+		state.syncSplitScrollFromPreview()
 	case contains(state.treeRect, point):
 		state.treeScroll = max(0, min(state.treeScroll+event.DeltaY, max(0, float32(len(state.visible))*27-state.treeRect.Height)))
 	default:
@@ -1964,6 +1981,7 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 		}
 	} else {
 		state.commitPendingImageRenames(state.session.Current().ID)
+		state.recordLocalSnapshot(state.session.Current())
 		state.message = state.local("已保存 ", "Saved ") + state.session.Current().Title
 		state.showToast("已保存", "Saved")
 		state.recordRecentFile(state.session.Current().Path)

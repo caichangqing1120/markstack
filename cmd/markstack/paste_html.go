@@ -1,0 +1,72 @@
+package main
+
+import (
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/htmltomd"
+	"markstack/internal/workspace"
+)
+
+var readNativeClipboardHTML = osReadClipboardHTML
+
+func (state *model) smartPasteMarkdown(plainFallback string, allowTSV bool) (string, bool) {
+	current := state.session.Current()
+	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() {
+		return "", false
+	}
+	if rawHTML := readNativeClipboardHTML(); rawHTML != "" {
+		if md, ok := htmltomd.Convert(rawHTML); ok {
+			return md, true
+		}
+	}
+	if allowTSV && plainFallback != "" {
+		if md, ok := htmltomd.ConvertTSV(plainFallback); ok {
+			return md, true
+		}
+	}
+	return "", false
+}
+
+func (state *model) pasteClipboardAsMarkdown() gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true}
+	current := state.session.Current()
+	if current == nil || current.ReadOnly() {
+		return result
+	}
+	if state.documentComposing(current) {
+		return result
+	}
+	plain, err := app.ClipboardText()
+	if err != nil {
+		state.message = err.Error()
+		return result
+	}
+	text := plain
+	if md, ok := state.smartPasteMarkdown(plain, true); ok {
+		text = md
+	}
+	if text == "" {
+		return result
+	}
+	if state.mode == renderedMode && state.selection.active {
+		return state.applyRenderedSelectionCommand(text, false)
+	}
+	if state.mode == renderedMode {
+		if _, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextPaste, Text: text}); err != nil {
+			state.message = err.Error()
+		}
+		if state.rich.active {
+			result.Focus = richInputID
+		}
+		return result
+	}
+	if state.mode == editMode || state.mode == splitMode {
+		if _, err := state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextPaste, Text: text}); err != nil {
+			state.message = err.Error()
+		}
+		result.Focus = sourceID
+		return result
+	}
+	return result
+}

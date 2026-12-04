@@ -20,9 +20,11 @@ import (
 )
 
 var (
-	outlineFilterID = controlTree.ID(page, "outline-filter")
-	outlineClearID  = controlTree.ID(page, "outline-filter-clear")
-	outlineFolds    = controlTree.Sub(page, controlTree.Name("outline-folds"))
+	outlineFilterID    = controlTree.ID(page, "outline-filter")
+	outlineClearID     = controlTree.ID(page, "outline-filter-clear")
+	outlineFolds       = controlTree.Sub(page, controlTree.Name("outline-folds"))
+	outlineMoveUpIDs   = controlTree.Sub(page, controlTree.Name("outline-move-up"))
+	outlineMoveDownIDs = controlTree.Sub(page, controlTree.Name("outline-move-down"))
 )
 
 type outlinePanel struct {
@@ -334,7 +336,14 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 	if state.session.Current().Kind == workspace.MarkdownKind {
 		left += 18
 	}
-	labelBounds := ui.Rect{X: left, Y: row.Y, Width: max(0, row.X+row.Width-left-5), Height: row.Height}
+	canReorder := state.session.Current().Kind == workspace.MarkdownKind && !state.session.Current().ReadOnly() && state.outlinePanel.query == ""
+	upID, downID := outlineMoveUpIDs.At(index), outlineMoveDownIDs.At(index)
+	showReorder := canReorder && (active || canvas.Hovered() == outlineRows.At(index) || canvas.Hovered() == upID || canvas.Hovered() == downID)
+	labelRight := row.X + row.Width - 5
+	if showReorder {
+		labelRight -= 40
+	}
+	labelBounds := ui.Rect{X: left, Y: row.Y, Width: max(0, labelRight-left), Height: row.Height}
 	weight := float32(gfx.WeightRegular)
 	ink := palette.inkSecondary
 	if entry.Level <= 2 {
@@ -351,11 +360,44 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 	if foldable {
 		hit.X, hit.Width = left-2, max(0, row.X+row.Width-left+2)
 	}
+	if showReorder {
+		hit.Width = max(0, hit.Width-42)
+	}
 	canvas.HitWithOptions(outlineRows.At(index), hit, entry.Title, gfx.HitOptions{Role: gfx.RoleButton, Selected: active})
 	if canvas.Clicked(outlineRows.At(index)) {
 		state.navigateOutline(index)
 		if state.mode == editMode {
 			state.deferEditingFocus()
+		}
+	}
+	if showReorder {
+		_, canUp := siblingSectionNeighbor(state.outlines, index, -1)
+		_, canDown := siblingSectionNeighbor(state.outlines, index, 1)
+		for bi, opt := range []struct {
+			id      gfx.ID
+			delta   int
+			enabled bool
+			angle   float32
+			label   string
+		}{
+			{upID, -1, canUp, -float32(math.Pi / 2), state.local("上移章节", "Move section up")},
+			{downID, 1, canDown, float32(math.Pi / 2), state.local("下移章节", "Move section down")},
+		} {
+			bx := row.X + row.Width - 40 + float32(bi)*19
+			btn := ui.Rect{X: bx, Y: row.Y + 4, Width: 18, Height: row.Height - 8}
+			if opt.enabled && canvas.Hovered() == opt.id {
+				canvas.Rounded(btn, radiusSM, palette.hover)
+			}
+			iconCol := palette.muted
+			if !opt.enabled {
+				iconCol = palette.muted.WithAlpha(0.3)
+			}
+			canvas.DrawIconTransformed(icons.ChevronRight, ui.Rect{X: btn.X + 3, Y: btn.Y + (btn.Height-12)/2, Width: 12, Height: 12}, iconCol, gfx.IconTransform{Rotate: opt.angle})
+			canvas.HitWithOptions(opt.id, btn, opt.label, gfx.HitOptions{Role: gfx.RoleButton, Disabled: !opt.enabled})
+			if opt.enabled && canvas.Clicked(opt.id) {
+				idx, delta := index, opt.delta
+				canvas.AfterPaint(func() { state.moveOutlineSection(idx, delta) })
+			}
 		}
 	}
 }

@@ -136,6 +136,7 @@ func (state *model) applyFileAction() {
 			return
 		}
 		resultPath = filepath.Join(filepath.Dir(state.fileActionTarget), name)
+		state.rewriteWorkspaceMarkdownLinks(state.fileActionTarget, resultPath)
 		state.rebaseCollapsedNodes(state.fileActionTarget, resultPath)
 		recentErr = state.rebaseRecents(state.fileActionTarget, resultPath)
 		state.resetDocumentView()

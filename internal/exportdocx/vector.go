@@ -6,8 +6,68 @@ import (
 	"strings"
 
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
+	"markstack/internal/codehighlight"
 	"markstack/internal/exporthtml"
+	"markstack/internal/exportpdf"
+	"markstack/internal/vectorrender"
 )
+
+func init() {
+	vectorrender.SetFallbackFontLoader(exportpdf.BundledFont)
+}
+
+func (doc *document) renderHighlightedCode(pre *html.Node, line *inlineWriter, format runFormat) bool {
+	var codeNode *html.Node
+	for c := pre.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && c.DataAtom == atom.Code {
+			codeNode = c
+			break
+		}
+	}
+	if codeNode == nil {
+		return false
+	}
+	var lang string
+	for _, cls := range strings.Fields(attribute(codeNode, "class")) {
+		if strings.HasPrefix(cls, "language-") {
+			lang = strings.TrimPrefix(cls, "language-")
+			break
+		}
+	}
+	if lang == "" {
+		return false
+	}
+	var raw strings.Builder
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.TextNode {
+			raw.WriteString(n.Data)
+			return
+		}
+		if n.DataAtom == atom.Br {
+			raw.WriteByte('\n')
+			return
+		}
+		for ch := n.FirstChild; ch != nil; ch = ch.NextSibling {
+			walk(ch)
+		}
+	}
+	walk(codeNode)
+	if raw.Len() == 0 {
+		return false
+	}
+	spans := codehighlight.Highlight(raw.String(), lang)
+	if len(spans) == 0 {
+		return false
+	}
+	for _, sp := range spans {
+		f := format
+		f.color = sp.Hex
+		line.text(sp.Text, f)
+	}
+	return true
+}
 
 func (doc *document) singleParagraphVector(parent *html.Node) (picture, exporthtml.Vector, bool) {
 	var target *html.Node

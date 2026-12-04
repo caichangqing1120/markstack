@@ -479,6 +479,8 @@ func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float
 				if op.Group {
 					rectFill = palette.background.Mix(appearance.codeFill, 0.52)
 					rectStroke = palette.border.Mix(palette.muted, 0.45)
+				} else if custom, ok := vectorFillUIColor(op.Fill); ok {
+					rectFill = custom
 				}
 				canvas.RoundedBorder(bounds, float32(op.Radius)*scale, size, rectStroke, rectFill)
 			}
@@ -516,10 +518,43 @@ func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float
 					style.Fill = stroke
 					style.Stroke = ui.Color{}
 				}
+				if custom, ok := vectorFillUIColor(op.Fill); ok {
+					style.Fill = custom
+				}
 			}
 			canvas.DrawPath(builder.Path(width, height), pathBounds, style)
 		}
 	}
+}
+
+func vectorFillUIColor(hex string) (ui.Color, bool) {
+	if len(hex) != 7 || hex[0] != '#' {
+		return ui.Color{}, false
+	}
+	nibble := func(b byte) (uint8, bool) {
+		switch {
+		case b >= '0' && b <= '9':
+			return b - '0', true
+		case b >= 'a' && b <= 'f':
+			return b - 'a' + 10, true
+		case b >= 'A' && b <= 'F':
+			return b - 'A' + 10, true
+		default:
+			return 0, false
+		}
+	}
+	pair := func(hi, lo byte) (uint8, bool) {
+		a, ok1 := nibble(hi)
+		b, ok2 := nibble(lo)
+		return a*16 + b, ok1 && ok2
+	}
+	r, ok1 := pair(hex[1], hex[2])
+	g, ok2 := pair(hex[3], hex[4])
+	b, ok3 := pair(hex[5], hex[6])
+	if !ok1 || !ok2 || !ok3 {
+		return ui.Color{}, false
+	}
+	return ui.RGBA(r, g, b, 1), true
 }
 
 type technicalRun struct {

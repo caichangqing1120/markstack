@@ -14,6 +14,7 @@ import (
 var ErrInvalidExport = errors.New("invalid HTML export")
 var ErrInvalidPDFExport = errors.New("invalid PDF export")
 var ErrInvalidDOCXExport = errors.New("invalid DOCX export")
+var ErrInvalidPNGExport = errors.New("invalid PNG export")
 
 func WriteNew(path string, data []byte) error {
 	return writeValidatedNew(path, data, validateHTMLExport)
@@ -40,6 +41,11 @@ func WriteExportPDF(path string, data []byte) error {
 // WriteExportDOCX writes an exported DOCX file, replacing an existing regular file when confirmed by the user.
 func WriteExportDOCX(path string, data []byte) error {
 	return writeValidatedReplace(path, data, validateDOCXExport)
+}
+
+// WriteExportPNG writes an exported PNG file, replacing an existing regular file when confirmed by the user.
+func WriteExportPNG(path string, data []byte) error {
+	return writeValidatedReplace(path, data, validatePNGExport)
 }
 
 func writeValidatedNew(path string, data []byte, validate func(string, []byte) (string, error)) error {
@@ -119,6 +125,17 @@ func validateDOCXExport(path string, data []byte) (string, error) {
 			return "", ErrInvalidDOCXExport
 		}
 		part.Close()
+	}
+	return filepath.Abs(path)
+}
+
+func validatePNGExport(path string, data []byte) (string, error) {
+	pngHeader := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+	if path == "" || len(data) > 64<<20 || !bytes.HasPrefix(data, pngHeader) {
+		return "", ErrInvalidPNGExport
+	}
+	if strings.ToLower(filepath.Ext(path)) != ".png" {
+		return "", fmt.Errorf("%w: choose a .png target", ErrInvalidPNGExport)
 	}
 	return filepath.Abs(path)
 }

@@ -40,7 +40,7 @@ func (state *model) copyMarkdownAsRichHTML(markdown string) bool {
 		}
 		return workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), relative)
 	}
-	richHTML, plainAlt, err := exporthtml.RenderClipboardHTML([]byte(markdown), loadImage)
+	richHTML, plainAlt, err := exporthtml.RenderClipboardHTMLWithTheme([]byte(markdown), exporthtml.ClipboardTheme(state.preferences.RichCopyTheme), loadImage)
 	if err != nil {
 		state.message = err.Error()
 		state.showToast(err.Error(), err.Error())

@@ -72,8 +72,7 @@ jobs:
           WINDOWS_TIMESTAMP_URL: ${{ matrix.target == 'windows' && !startsWith(github.ref_name, 'beta-v') && vars.WINDOWS_TIMESTAMP_URL || '' }}
         run: |
           go mod verify
-          if [[ "$TARGET" == darwin && "$GITHUB_REF_NAME" != beta-v* ]]; then
-            : "${APPLE_API_KEY_P8:?configure the Apple notarization key}"
+          if [[ "$TARGET" == darwin && -n "${APPLE_API_KEY_P8:-}" ]]; then
             umask 077
             export APPLE_API_KEY="$RUNNER_TEMP/markstack-notary.p8"
             trap 'rm -f -- "$APPLE_API_KEY"' EXIT

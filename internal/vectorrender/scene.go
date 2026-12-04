@@ -27,6 +27,7 @@ type Op struct {
 	Points                []Point
 	Dashed, Mono, Label   bool
 	Group, AlignLeft      bool
+	Fill                  string
 }
 
 type Scene struct {
@@ -89,13 +90,20 @@ func (scene Scene) SVG(label string, inline bool) string {
 			if op.Group {
 				fmt.Fprintf(&output, `<rect x="%.3f" y="%.3f" width="%.3f" height="%.3f" rx="%.3f" fill="#f6f8fa" fill-opacity="0.55" stroke="#8b949e" stroke-dasharray="4 3" stroke-width="%.3f"/>`, op.At.X, op.At.Y, op.Width, op.Height, op.Radius, op.Size)
 			} else {
-				fmt.Fprintf(&output, `<rect x="%.3f" y="%.3f" width="%.3f" height="%.3f" rx="%.3f" fill="#eaf2fa" stroke="#576d84" stroke-width="%.3f"/>`, op.At.X, op.At.Y, op.Width, op.Height, op.Radius, op.Size)
+				fill := "#eaf2fa"
+				if op.Fill != "" {
+					fill = html.EscapeString(op.Fill)
+				}
+				fmt.Fprintf(&output, `<rect x="%.3f" y="%.3f" width="%.3f" height="%.3f" rx="%.3f" fill="%s" stroke="#576d84" stroke-width="%.3f"/>`, op.At.X, op.At.Y, op.Width, op.Height, op.Radius, fill, op.Size)
 			}
 		case Line, Polygon:
 			if op.Kind == Polygon {
 				fill := "#576d84"
 				if op.Size > 0 {
 					fill = "#eaf2fa"
+				}
+				if op.Fill != "" {
+					fill = html.EscapeString(op.Fill)
 				}
 				fmt.Fprintf(&output, `<polygon fill="%s"`, fill)
 			} else {

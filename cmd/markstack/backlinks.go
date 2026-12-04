@@ -193,6 +193,7 @@ func (state *model) openBacklink(link workspace.Backlink) {
 	if !state.prepareDocumentNavigation() {
 		return
 	}
+	state.recordNavPoint()
 	root := state.session.Root
 	relative := filepath.FromSlash(link.Relative)
 	snapshot, err := workspace.LoadWorkspaceMarkdown(root, relative)

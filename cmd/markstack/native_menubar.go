@@ -144,12 +144,14 @@ func (state *model) buildNativeMenus() []app.Menu {
 					item("笔记模板", "Note Template", func() { state.newFromTemplate(session.TemplateNote) }),
 					item("方案模板", "Proposal Template", func() { state.newFromTemplate(session.TemplateProposal) }),
 					item("新建富文本 (.mh)", "New Rich Text (.mh)", state.newRichHTML),
+					item("打开欢迎指南", "Open Welcome Guide", state.openWelcomeGuide),
 				},
 			},
 			sep,
 			item("打开文件夹…", "Open Folder…", state.openFolder),
 			itemKey("打开文件…", "Open File…", keybindings.FileOpen, state.openFiles),
 			item("最近打开…", "Open Recent…", state.openRecentPanel),
+			item("本地历史版本…", "Local Version History…", state.openLocalHistory),
 			sep,
 			{Title: local("保存", "Save"), Shortcut: chord(keybindings.FileSave), Disabled: !key.canSave, OnSelect: run(func() { state.saveFromFileMenu(false) })},
 			{Title: local("另存为…", "Save As…"), Shortcut: chord(keybindings.FileSaveAs), Disabled: !key.canSave, OnSelect: run(func() { state.saveFromFileMenu(true) })},
@@ -161,7 +163,25 @@ func (state *model) buildNativeMenus() []app.Menu {
 					{Title: local("导出 PDF…", "Export PDF…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActivePDF) })},
 					{Title: local("导出 DOCX…", "Export DOCX…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveDOCX) })},
 					{Title: local("导出 HTML…", "Export HTML…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveHTML) })},
+					{Title: local("导出长图 (PNG)…", "Export Long Image (PNG)…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActivePNG) })},
 					{Title: local("复制为富文本 HTML", "Copy as Rich Text HTML"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.copyActiveAsRichHTML) })},
+					{
+						Title: local("富文本复制风格", "Rich Copy Style"),
+						Submenu: []app.MenuBarItem{
+							{Title: local("经典简约", "Classic"), Checked: state.preferences.RichCopyTheme == "" || state.preferences.RichCopyTheme == "classic", OnSelect: run(func() {
+								state.changeFormatPreference(func(next *session.Preferences) { next.RichCopyTheme = "classic" })
+							})},
+							{Title: local("科技蓝", "WeChat Blue"), Checked: state.preferences.RichCopyTheme == "wechat-blue", OnSelect: run(func() {
+								state.changeFormatPreference(func(next *session.Preferences) { next.RichCopyTheme = "wechat-blue" })
+							})},
+							{Title: local("雅致社论红", "Editorial"), Checked: state.preferences.RichCopyTheme == "editorial", OnSelect: run(func() {
+								state.changeFormatPreference(func(next *session.Preferences) { next.RichCopyTheme = "editorial" })
+							})},
+							{Title: local("暗夜 Mac 代码框", "Dark Code Box"), Checked: state.preferences.RichCopyTheme == "dark-code", OnSelect: run(func() {
+								state.changeFormatPreference(func(next *session.Preferences) { next.RichCopyTheme = "dark-code" })
+							})},
+						},
+					},
 					sep,
 					{Title: local("PDF 自动包含目录", "PDF Auto Table of Contents"), Checked: !key.hidePDFTOC, OnSelect: run(func() {
 						state.changeFormatPreference(func(next *session.Preferences) { next.HidePDFTOC = !next.HidePDFTOC })
@@ -274,6 +294,7 @@ func (state *model) buildNativeMenus() []app.Menu {
 			sep,
 			fmtItem("超链接", "Link", cmdLink),
 			fmtItem("插入本地图片…", "Insert Image…", cmdImage),
+			{Title: local("粘贴为 Markdown", "Paste as Markdown"), Disabled: !key.canFormat, OnSelect: run(func() { state.pasteClipboardAsMarkdown() })},
 			sep,
 			fmtItem("清除格式", "Clear Formatting", cmdClear),
 		},
@@ -304,6 +325,9 @@ func (state *model) buildNativeMenus() []app.Menu {
 			itemKey("快速打开文件…", "Quick Open File…", keybindings.PaletteFiles, func() { state.openPalette(true, gfx.ID{}) }),
 			itemKey("文内查找…", "Find in Document…", keybindings.SearchDocument, state.openDocumentFind),
 			itemKey("工作区全文搜索…", "Search Workspace…", keybindings.SearchWorkspace, state.openWorkspaceSearch),
+			sep,
+			{Title: local("返回上一位置", "Navigate Back"), Disabled: !state.canNavigateBack(), OnSelect: run(func() { state.navigateBack() })},
+			{Title: local("前进下一位置", "Navigate Forward"), Disabled: !state.canNavigateForward(), OnSelect: run(func() { state.navigateForward() })},
 			sep,
 			itemKey("增大字号", "Increase Font Size", keybindings.FontIncrease, func() { state.zoomFont(2) }),
 			itemKey("减小字号", "Decrease Font Size", keybindings.FontDecrease, func() { state.zoomFont(-2) }),

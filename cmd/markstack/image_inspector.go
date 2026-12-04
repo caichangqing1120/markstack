@@ -19,6 +19,7 @@ import (
 var (
 	imageWidths         = controlTree.Sub(page, controlTree.Name("image-widths"))
 	imageRenameID       = controlTree.ID(page, "image-rename")
+	imageCopyPathID     = controlTree.ID(page, "image-copy-path")
 	imageNameID         = controlTree.ID(page, "image-name")
 	imageRenameApplyID  = controlTree.ID(page, "image-rename-apply")
 	imageRenameCancelID = controlTree.ID(page, "image-rename-cancel")
@@ -165,6 +166,20 @@ func (state *model) cancelInspectorRename() {
 	state.invalidator.Invalidate()
 }
 
+func (state *model) copyInspectorImagePath() {
+	dest := state.imageInspector.ref.Destination
+	if dest == "" {
+		return
+	}
+	if err := app.SetClipboardText(dest); err != nil {
+		state.imageInspector.errorText = err.Error()
+		return
+	}
+	msg := state.local("已复制图片路径", "Copied image path")
+	state.message = msg
+	state.showToast(msg, msg)
+}
+
 func (state *model) paintImageEditing(canvas *gfx.Canvas, theme ui.Theme, palette colors, size ui.Size) {
 	inspector := &state.imageInspector
 	const left, top = float32(20), float32(topBarHeight + 48)
@@ -186,11 +201,16 @@ func (state *model) paintImageEditing(canvas *gfx.Canvas, theme ui.Theme, palett
 		}
 	})
 	name := path.Base(inspector.ref.Destination)
+	nextX := left + 166
+	if inspector.ref.Destination != "" && inspector.rename == nil {
+		paintStyledButton(canvas, imageCopyPathID, state.local("复制路径", "Copy Path"), "", icons.Copy, ui.Rect{X: nextX, Y: top, Width: 96, Height: 28}, btnSecondary, false, false, palette, state.copyInspectorImagePath)
+		nextX += 104
+	}
 	if _, err := workspace.ImageAssetName(inspector.ref.Destination, "image"); err != nil {
 		return
 	}
 	if inspector.rename == nil {
-		paintStyledButton(canvas, imageRenameID, state.local("重命名", "Rename"), "", icons.Pencil, ui.Rect{X: left + 166, Y: top, Width: 82, Height: 28}, btnSecondary, false, false, palette, state.startInspectorRename)
+		paintStyledButton(canvas, imageRenameID, state.local("重命名", "Rename"), "", icons.Pencil, ui.Rect{X: nextX, Y: top, Width: 82, Height: 28}, btnSecondary, false, false, palette, state.startInspectorRename)
 		return
 	}
 	field := ui.Rect{X: left, Y: top + 34, Width: min(float32(276), max(60, size.Width-112)), Height: 28}

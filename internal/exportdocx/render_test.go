@@ -239,7 +239,8 @@ func TestM14MarkdownCalloutsInlineAndMetadata(t *testing.T) {
 
 func TestDOCXEmbedsMermaidAndMathSVGsAndPNGs(t *testing.T) {
 	source := []byte("# Diagrams and Math\n\n" +
-		"```mermaid\nflowchart TD\n    Start[Start] --> Done[Done]\n```\n\n" +
+		"```go\npackage main\nfunc main() { return }\n```\n\n" +
+		"```mermaid\nflowchart TD\n    开始[用户下单] --> 完成[支付成功]\n```\n\n" +
 		"$$\nE = mc^2\n$$\n\n" +
 		"Inline formula $a + b$ in paragraph.\n")
 	data, err := RenderMarkdown(source, nil)
@@ -250,7 +251,7 @@ func TestDOCXEmbedsMermaidAndMathSVGsAndPNGs(t *testing.T) {
 	requireXML(t, parts["[Content_Types].xml"], `<Default Extension="svg" ContentType="image/svg+xml"/>`)
 	doc := parts["word/document.xml"]
 	rels := parts["word/_rels/document.xml.rels"]
-	requireXML(t, doc, `<w:drawing>`, `<a:blip r:embed=`, `<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed=`)
+	requireXML(t, doc, `<w:drawing>`, `<a:blip r:embed=`, `<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed=`, `<w:color w:val="CF222E"/>`)
 
 	var pngCount, svgCount int
 	pngHeader := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}

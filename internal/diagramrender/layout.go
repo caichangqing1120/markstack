@@ -123,7 +123,18 @@ func Layout(source string, measure vectorrender.Measure) (vectorrender.Scene, er
 		}
 		return sequence.sequenceLayout(), nil
 	}
-	header := strings.Fields(strings.TrimSuffix(lines[0], ";"))
+	firstLine := strings.TrimSpace(strings.TrimSuffix(lines[0], ";"))
+	switch {
+	case firstLine == "stateDiagram" || firstLine == "stateDiagram-v2":
+		return layoutStateDiagram(lines[1:], measure)
+	case firstLine == "classDiagram":
+		return layoutClassDiagram(lines[1:], measure)
+	case firstLine == "erDiagram":
+		return layoutERDiagram(lines[1:], measure)
+	case firstLine == "pie" || strings.HasPrefix(firstLine, "pie "):
+		return layoutPieDiagram(lines, measure)
+	}
+	header := strings.Fields(firstLine)
 	if len(header) != 2 || (header[0] != "flowchart" && header[0] != "graph") {
 		return vectorrender.Scene{}, ErrUnsupported
 	}

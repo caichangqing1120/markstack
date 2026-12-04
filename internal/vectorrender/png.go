@@ -45,14 +45,32 @@ func (scene Scene) PNG(scale float64) ([]byte, int, int, error) {
 		return nil, 0, 0, errors.New("vector scene exceeds PNG bounds")
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, pxW, pxH))
+	scene.DrawOn(img, 0, 0, scale)
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
+		return nil, 0, 0, err
+	}
+	if out.Len() > pngMaxBytes {
+		return nil, 0, 0, errors.New("encoded PNG exceeds limit")
+	}
+	return out.Bytes(), pxW, pxH, nil
+}
+
+// DrawOn rasterizes scene onto img with logical origin (offsetX, offsetY) and scale factor.
+func (scene Scene) DrawOn(img *image.NRGBA, offsetX, offsetY, scale float64) {
+	if img == nil || scale <= 0 {
+		return
+	}
 	for _, op := range scene.Ops {
 		switch op.Kind {
 		case Rect:
 			fill, stroke := colNodeFill, colStroke
 			if op.Group {
 				fill, stroke = colGroupFill, colGroupEdge
+			} else if custom, ok := parseHexColor(op.Fill); ok {
+				fill = custom
 			}
-			x0, y0 := op.At.X*scale, op.At.Y*scale
+			x0, y0 := (offsetX+op.At.X)*scale, (offsetY+op.At.Y)*scale
 			w, h := op.Width*scale, op.Height*scale
 			r := min(op.Radius*scale, min(w, h)/2)
 			fillRoundedRect(img, x0, y0, w, h, r, fill)
@@ -66,34 +84,67 @@ func (scene Scene) PNG(scale float64) ([]byte, int, int, error) {
 				if op.Size > 0 {
 					fill = colNodeFill
 				}
-				fillPolygon(img, op.Points, scale, fill)
+				if custom, ok := parseHexColor(op.Fill); ok {
+					fill = custom
+				}
+				shifted := make([]Point, len(op.Points))
+				for i, p := range op.Points {
+					shifted[i] = Point{X: offsetX + p.X, Y: offsetY + p.Y}
+				}
+				fillPolygon(img, shifted, scale, fill)
 				if op.Size > 0 {
-					strokePolyline(img, append(append([]Point(nil), op.Points...), op.Points[0]), scale, max(1.0, op.Size*scale), op.Dashed, colStroke)
+					strokePolyline(img, append(append([]Point(nil), shifted...), shifted[0]), scale, max(1.0, op.Size*scale), op.Dashed, colStroke)
 				}
 			}
 		case Line:
 			if len(op.Points) >= 2 && op.Size > 0 {
-				strokePolyline(img, op.Points, scale, max(1.0, op.Size*scale), op.Dashed, colStroke)
+				shifted := make([]Point, len(op.Points))
+				for i, p := range op.Points {
+					shifted[i] = Point{X: offsetX + p.X, Y: offsetY + p.Y}
+				}
+				strokePolyline(img, shifted, scale, max(1.0, op.Size*scale), op.Dashed, colStroke)
 			}
 		case Text:
 			if op.Label {
-				x0 := (op.At.X - 3) * scale
-				y0 := (op.At.Y - op.Size) * scale
+				x0 := (offsetX + op.At.X - 3) * scale
+				y0 := (offsetY + op.At.Y - op.Size) * scale
 				w := (op.Width + 6) * scale
 				h := (op.Size + 4) * scale
 				fillRoundedRect(img, x0, y0, w, h, 2*scale, colWhite)
 			}
-			drawSceneText(img, op.Text, op.At.X*scale, op.At.Y*scale, op.Size*scale, op.Width*scale, colInk)
+			drawSceneText(img, op.Text, (offsetX+op.At.X)*scale, (offsetY+op.At.Y)*scale, op.Size*scale, op.Width*scale, colInk)
 		}
 	}
-	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil {
-		return nil, 0, 0, err
+}
+
+// FillRoundedRect draws an anti-aliased rounded rectangle in pixel coordinates.
+func FillRoundedRect(img *image.NRGBA, x, y, w, h, r float64, c color.NRGBA) {
+	fillRoundedRect(img, x, y, w, h, r, c)
+}
+
+// MeasureTextWidth returns an accurate text advance width in pixels using the
+// loaded fallback TrueType font when available, falling back to Approximate.
+func MeasureTextWidth(value string, size float64) float64 {
+	ttf := ensureFallbackFont()
+	if ttf == nil || size <= 0 {
+		return Approximate(value, size)
 	}
-	if out.Len() > pngMaxBytes {
-		return nil, 0, 0, errors.New("encoded PNG exceeds limit")
+	var width float64
+	for _, r := range value {
+		if g, ok := ttf.rasterize(r, size); ok {
+			width += g.advanceUnitRatio * size
+		} else {
+			width += Approximate(string(r), size)
+		}
 	}
-	return out.Bytes(), pxW, pxH, nil
+	return width
+}
+
+// DrawTextOnImage renders value at pixel coordinates (x, baselineY) and returns
+// the final horizontal advance width in pixels.
+func DrawTextOnImage(img *image.NRGBA, value string, x, baselineY, size float64, c color.NRGBA) float64 {
+	drawSceneText(img, value, x, baselineY, size, 0, c)
+	return MeasureTextWidth(value, size)
 }
 
 func blendPixel(img *image.NRGBA, x, y int, c color.NRGBA) {
@@ -271,35 +322,90 @@ func fillPolygon(img *image.NRGBA, pts []Point, scale float64, c color.NRGBA) {
 	}
 }
 
+func parseHexColor(hex string) (color.NRGBA, bool) {
+	if len(hex) == 0 || hex[0] != '#' {
+		return color.NRGBA{}, false
+	}
+	hex = hex[1:]
+	nibble := func(b byte) (uint8, bool) {
+		switch {
+		case b >= '0' && b <= '9':
+			return b - '0', true
+		case b >= 'a' && b <= 'f':
+			return b - 'a' + 10, true
+		case b >= 'A' && b <= 'F':
+			return b - 'A' + 10, true
+		default:
+			return 0, false
+		}
+	}
+	if len(hex) == 3 {
+		r, ok1 := nibble(hex[0])
+		g, ok2 := nibble(hex[1])
+		b, ok3 := nibble(hex[2])
+		if !ok1 || !ok2 || !ok3 {
+			return color.NRGBA{}, false
+		}
+		return color.NRGBA{R: r*16 + r, G: g*16 + g, B: b*16 + b, A: 0xff}, true
+	}
+	if len(hex) != 6 {
+		return color.NRGBA{}, false
+	}
+	pair := func(hi, lo byte) (uint8, bool) {
+		a, ok1 := nibble(hi)
+		b, ok2 := nibble(lo)
+		return a*16 + b, ok1 && ok2
+	}
+	r, ok1 := pair(hex[0], hex[1])
+	g, ok2 := pair(hex[2], hex[3])
+	b, ok3 := pair(hex[4], hex[5])
+	if !ok1 || !ok2 || !ok3 {
+		return color.NRGBA{}, false
+	}
+	return color.NRGBA{R: r, G: g, B: b, A: 0xff}, true
+}
+
 func drawSceneText(img *image.NRGBA, value string, x, baselineY, size, boxWidth float64, c color.NRGBA) {
 	if value == "" || size <= 0 {
 		return
 	}
+	ttf := ensureFallbackFont()
 	pixelScale := max(1, int(math.Round(size/10.0)))
 	glyphH := 7 * pixelScale
 	topY := int(math.Round(baselineY)) - glyphH
-	cursorX := int(math.Round(x))
-	stepASCII := 6 * pixelScale
-	stepWide := 7 * pixelScale
+	cursorX := x
+	baseYInt := int(math.Round(baselineY))
+	stepASCII := float64(6 * pixelScale)
+	stepWide := float64(7 * pixelScale)
 	for _, r := range value {
+		if ttf != nil {
+			if g, ok := ttf.rasterize(r, size); ok {
+				drawAlphaGlyph(img, int(math.Round(cursorX)), baseYInt, g, c)
+				cursorX += g.advanceUnitRatio * size
+				if boxWidth > 0 && cursorX > x+boxWidth*1.4 {
+					break
+				}
+				continue
+			}
+		}
 		if r == ' ' {
 			cursorX += stepASCII / 2
 			continue
 		}
 		if glyph, ok := tinyFont5x7[r]; ok {
-			drawBitmapGlyph(img, cursorX, topY, pixelScale, glyph, c)
+			drawBitmapGlyph(img, int(math.Round(cursorX)), topY, pixelScale, glyph, c)
 			cursorX += stepASCII
 		} else if r >= 0x20 && r <= 0x7e {
 			// Generic ASCII fallback box outline
-			drawBitmapGlyph(img, cursorX, topY, pixelScale, [7]uint8{0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e}, c)
+			drawBitmapGlyph(img, int(math.Round(cursorX)), topY, pixelScale, [7]uint8{0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e}, c)
 			cursorX += stepASCII
 		} else {
-			// Compact fallback bar for non-ASCII glyphs (SVG blip carries full vector text)
-			w := max(2, stepWide-pixelScale)
-			fillRoundedRect(img, float64(cursorX), float64(topY+pixelScale), float64(w), float64(glyphH-pixelScale), float64(pixelScale)/2, withGlyphFallbackAlpha(c))
+			// Compact fallback bar when no TrueType font is configured
+			w := max(2, int(stepWide)-pixelScale)
+			fillRoundedRect(img, cursorX, float64(topY+pixelScale), float64(w), float64(glyphH-pixelScale), float64(pixelScale)/2, withGlyphFallbackAlpha(c))
 			cursorX += stepWide
 		}
-		if boxWidth > 0 && float64(cursorX) > x+boxWidth*1.4 {
+		if boxWidth > 0 && cursorX > x+boxWidth*1.4 {
 			break
 		}
 	}

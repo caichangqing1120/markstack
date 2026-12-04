@@ -17,12 +17,12 @@ func TestRenderClipboardHTMLProducesInlineStyledHTMLAndAssets(t *testing.T) {
 	}
 	pngBytes := pngBuf.Bytes()
 
-	source := []byte("# Title\n\n" +
+	source := []byte("# Title\n\n## Section\n\n" +
 		"Paragraph with **bold** and `inline`.\n\n" +
 		"> Quote text\n\n" +
 		"> [!NOTE]\n> Callout body\n\n" +
 		"| ColA | ColB |\n| --- | --- |\n| 1 | 2 |\n\n" +
-		"```go\nfmt.Println(\"hi\")\n```\n\n" +
+		"```go\nfunc main() { fmt.Println(\"hi\") }\n```\n\n" +
 		"```mermaid\nflowchart TD\n  A --> B\n```\n\n" +
 		"Inline $a+b$ math.\n\n" +
 		"![sample](sample.png)\n")
@@ -49,6 +49,7 @@ func TestRenderClipboardHTMLProducesInlineStyledHTMLAndAssets(t *testing.T) {
 		`border-collapse:collapse`,
 		`border-left:4px solid #d0d7de`,
 		`background:#f6f8fa`,
+		`<span style="color:#CF222E;"`,
 		`<svg`,
 		wantB64,
 		`Title`,
@@ -61,6 +62,22 @@ func TestRenderClipboardHTMLProducesInlineStyledHTMLAndAssets(t *testing.T) {
 	for _, needle := range []string{"Title", "Paragraph with bold", "Quote text", "Callout body", "ColA"} {
 		if !strings.Contains(plainAlt, needle) {
 			t.Errorf("plainAlt missing %q; got:\n%s", needle, plainAlt)
+		}
+	}
+
+	for _, theme := range []ClipboardTheme{ClipboardThemeWechatBlue, ClipboardThemeEditorial, ClipboardThemeDarkCode} {
+		themed, _, err := RenderClipboardHTMLWithTheme(source, theme, nil)
+		if err != nil {
+			t.Fatalf("theme %q failed: %v", theme, err)
+		}
+		if theme == ClipboardThemeDarkCode && !strings.Contains(themed, "background:#0d1117") {
+			t.Fatalf("dark-code theme missing dark pre background: %s", themed)
+		}
+		if theme == ClipboardThemeWechatBlue && !strings.Contains(themed, "#2563eb") {
+			t.Fatalf("wechat-blue theme missing blue accent: %s", themed)
+		}
+		if theme == ClipboardThemeEditorial && !strings.Contains(themed, "#b91c1c") {
+			t.Fatalf("editorial theme missing editorial accent: %s", themed)
 		}
 	}
 }

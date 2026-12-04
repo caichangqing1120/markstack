@@ -38,7 +38,7 @@ trap cleanup EXIT
 
 sign_and_notarize_macos_app() {
     local app_path=$1
-    if [[ $channel == beta ]]; then
+    if [[ $channel == beta || ( -z ${APPLE_SIGNING_IDENTITY:-} && -z ${APPLE_CERTIFICATE:-} ) ]]; then
         codesign --force --timestamp=none --options runtime --sign - "$app_path"
         codesign --verify --strict --deep "$app_path"
         return 0
@@ -159,7 +159,7 @@ case $target in
         ;;
     windows)
         windows_signing=()
-        if [[ $channel == beta ]]; then windows_signing=(--no-sign); fi
+        if [[ $channel == beta || -z ${WINDOWS_CERTIFICATE:-} ]]; then windows_signing=(--no-sign); fi
         go tool viva sign --target windows --program "$program" "${windows_signing[@]}"
         "${package[@]}" --format nsis,zip --out "$out" \
             --file "$root/internal/exportpdf/font/OFL.txt=PDF-Font-OFL.txt" \

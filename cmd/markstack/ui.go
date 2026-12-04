@@ -135,6 +135,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		state.paintRightPane(canvas, theme, palette, ui.Rect{X: content.X + content.Width, Y: content.Y, Width: outlineWidth, Height: content.Height})
 	}
 	state.paintSlashMenu(canvas, palette, editorBounds)
+	state.paintWikiLinkPopup(canvas, palette, viewport)
 	state.paintHeadingToolbar(canvas, theme, palette, editorBounds)
 	state.paintSelectionFormat(canvas, palette)
 	state.paintSourceLocation(canvas, palette, editorBounds)
@@ -177,6 +178,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	if state.recentOpen {
 		state.paintRecentPanel(canvas, palette, viewport)
 	}
+	state.paintLocalHistory(canvas, palette, viewport)
 	state.paintConfirmation(canvas, palette, viewport)
 	if state.fileAction == fileActionTrashConfirm {
 		state.paintTreeTrashConfirmation(canvas, palette, viewport)
@@ -186,7 +188,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintMediaManager(canvas, palette, viewport)
 	state.paintDiskReloadConfirmation(canvas, palette, viewport)
 	state.paintRenderedContextMenu(canvas, theme, viewport)
-	if state.palette.query == nil && !state.fileMenuOpen && !state.appearanceOpen && !state.statsOpen && state.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.recentOpen && state.session.Pending() == nil && state.fileAction != fileActionTrashConfirm && !state.imageInspector.open && !state.mediaManager.open && state.diskWatch.confirm == nil {
+	if state.palette.query == nil && !state.fileMenuOpen && !state.appearanceOpen && !state.statsOpen && state.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.recentOpen && !state.localHistory.open && state.session.Pending() == nil && state.fileAction != fileActionTrashConfirm && !state.imageInspector.open && !state.mediaManager.open && state.diskWatch.confirm == nil {
 		state.chromeTooltip.ShowOnFocus()
 		state.chromeTooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
 	}

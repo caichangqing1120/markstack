@@ -60,11 +60,15 @@ func TestImageInspectorKeyboardToolbar(t *testing.T) {
 					press(gfx.KeyTab, 0)
 					focus("Tab visits Markdown width presets", imageWidths.At(index))
 				}
+				press(gfx.KeyTab, 0)
+				focus("Tab visits Copy Path", imageCopyPathID)
 			}
 			press(gfx.KeyTab, 0)
 			focus("Tab skips surfaces and disabled controls", imageZoomInID)
 			press(gfx.KeyTab, gfx.ModifierShift)
 			if markdown {
+				focus("Shift+Tab returns to Copy Path", imageCopyPathID)
+				press(gfx.KeyTab, gfx.ModifierShift)
 				focus("Shift+Tab returns to width controls", imageWidths.At(2))
 				for range imageWidthPresets {
 					press(gfx.KeyTab, gfx.ModifierShift)
@@ -75,6 +79,7 @@ func TestImageInspectorKeyboardToolbar(t *testing.T) {
 				for range imageWidthPresets {
 					press(gfx.KeyTab, 0)
 				}
+				press(gfx.KeyTab, 0)
 			}
 			press(gfx.KeyTab, 0)
 			press(gfx.KeyEnter, 0)
@@ -86,6 +91,7 @@ func TestImageInspectorKeyboardToolbar(t *testing.T) {
 				for range imageWidthPresets {
 					press(gfx.KeyTab, 0)
 				}
+				press(gfx.KeyTab, 0)
 			}
 			press(gfx.KeyTab, 0)
 			focus("Tab reaches enabled Zoom Out", imageZoomOutID)

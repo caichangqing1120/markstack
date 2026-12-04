@@ -45,6 +45,7 @@ const (
 	renderedContextInsert
 	renderedContextAI
 	renderedContextCopyRichHTML
+	renderedContextPasteMarkdown
 )
 
 var (
@@ -924,6 +925,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	}
 	items = append(items,
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPaste), Label: state.local("粘贴", "Paste"), Icon: icons.ClipboardPaste, Shortcut: shortcutLabel("V"), Disabled: !canPaste},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMarkdown), Label: state.local("粘贴为 Markdown", "Paste as Markdown"), Icon: icons.ClipboardPaste, Disabled: !canPaste},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextSelectAll), Label: state.local("全选", "Select All"), Icon: icons.TextSelect, Shortcut: shortcutLabel("A")},
 	)
 	paragraphItem := components.ContextMenuItem{
@@ -1698,6 +1700,12 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 		}
 		return result
 	}
+	if action == renderedContextPasteMarkdown {
+		if !state.pendingCompositionFocus().IsZero() {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: context.target}
+		}
+		return state.pasteClipboardAsMarkdown()
+	}
 	rowIndex, row := context.target.In(renderedRows)
 	_, cell := context.target.In(renderedTableCells)
 	if row || cell {
@@ -1824,6 +1832,8 @@ func (state *model) performSourceContextAction(menu renderedContextMenu, action 
 	case renderedContextCopyRichHTML:
 		state.copyMarkdownAsRichHTML(menu.markdown)
 		return result
+	case renderedContextPasteMarkdown:
+		return state.pasteClipboardAsMarkdown()
 	case renderedContextCut:
 		result.ClipboardText = menu.markdown
 		event = app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteBackward}

@@ -255,6 +255,7 @@ func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 		}
 		return result
 	}
+	state.recordNavPoint()
 	current := state.session.Current()
 	if parsed.Path != "" {
 		relative, err := relativeMarkdownPath(state.session.Root, current.Path, parsed.Path)

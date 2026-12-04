@@ -7,7 +7,19 @@ import (
 
 	htmlnode "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+	"markstack/internal/codehighlight"
 	"markstack/internal/markdownsyntax"
+)
+
+// ClipboardTheme identifies the visual preset applied to inline-styled Rich
+// HTML clipboard output.
+type ClipboardTheme string
+
+const (
+	ClipboardThemeClassic    ClipboardTheme = "classic"
+	ClipboardThemeWechatBlue ClipboardTheme = "wechat-blue"
+	ClipboardThemeEditorial  ClipboardTheme = "editorial"
+	ClipboardThemeDarkCode   ClipboardTheme = "dark-code"
 )
 
 const (
@@ -15,11 +27,16 @@ const (
 	maxClipboardTotalBytes = 8 << 20
 )
 
-// RenderClipboardHTML converts Markdown source into self-contained HTML with
-// inline CSS styles and inline SVG/base64 assets suitable for pasting into
-// rich-text editors (WeChat Official Account, Feishu, Notion, Word, Mail),
-// alongside a clean plain-text fallback without NUL bytes.
+// RenderClipboardHTML converts Markdown source into self-contained HTML using
+// the Classic theme alongside a clean plain-text fallback without NUL bytes.
 func RenderClipboardHTML(source []byte, loadImage func(string) ([]byte, error)) (richHTML string, plainAlt string, err error) {
+	return RenderClipboardHTMLWithTheme(source, ClipboardThemeClassic, loadImage)
+}
+
+// RenderClipboardHTMLWithTheme converts Markdown source into self-contained HTML
+// with theme-aware inline CSS, syntax-highlighted code blocks, inline SVG
+// vectors, and bounded base64 images.
+func RenderClipboardHTMLWithTheme(source []byte, theme ClipboardTheme, loadImage func(string) ([]byte, error)) (richHTML string, plainAlt string, err error) {
 	fragment, vectors, err := MarkdownFragmentWithVectors(source)
 	if err != nil {
 		return "", "", err
@@ -43,6 +60,7 @@ func RenderClipboardHTML(source []byte, loadImage func(string) ([]byte, error)) 
 	if err != nil {
 		return "", "", err
 	}
+	preLangs := collectPreLanguages(nodes)
 	clean := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
 	filter := &sanitizer{
 		load:     boundedLoad,
@@ -61,9 +79,12 @@ func RenderClipboardHTML(source []byte, loadImage func(string) ([]byte, error)) 
 	headings := collectHTMLHeadings(clean)
 	expandInlineHTMLTOC(clean, headings)
 
-	applyClipboardInlineStyles(clean, false)
-	clean.Attr = appendOrReplaceAttr(clean.Attr, "style",
-		"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;font-size:15px;line-height:1.7;color:#1f2329;")
+	if theme == "" {
+		theme = ClipboardThemeClassic
+	}
+	highlightClipboardCodeBlocks(clean, theme, preLangs)
+	applyClipboardInlineStyles(clean, theme, false)
+	clean.Attr = appendOrReplaceAttr(clean.Attr, "style", clipboardRootStyle(theme))
 
 	var out bytes.Buffer
 	if err := htmlnode.Render(&out, clean); err != nil {
@@ -81,23 +102,163 @@ func RenderClipboardHTML(source []byte, loadImage func(string) ([]byte, error)) 
 	return richHTML, plainAlt, nil
 }
 
-func applyClipboardInlineStyles(node *htmlnode.Node, insidePre bool) {
+func clipboardRootStyle(theme ClipboardTheme) string {
+	switch theme {
+	case ClipboardThemeEditorial:
+		return "font-family:'Songti SC','Noto Serif SC',Georgia,serif;font-size:16px;line-height:1.8;color:#222222;"
+	case ClipboardThemeWechatBlue:
+		return "font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;font-size:15px;line-height:1.75;color:#1f2329;"
+	default:
+		return "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;font-size:15px;line-height:1.7;color:#1f2329;"
+	}
+}
+
+func collectPreLanguages(nodes []*htmlnode.Node) []string {
+	var langs []string
+	var walk func(*htmlnode.Node)
+	walk = func(node *htmlnode.Node) {
+		if node == nil || node.Type != htmlnode.ElementNode {
+			return
+		}
+		if node.DataAtom == atom.Pre {
+			lang := ""
+			for child := node.FirstChild; child != nil; child = child.NextSibling {
+				if child.Type == htmlnode.ElementNode && child.DataAtom == atom.Code {
+					lang = codeLanguageFromClass(attribute(child, "class"))
+					break
+				}
+			}
+			langs = append(langs, lang)
+			return
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			walk(child)
+		}
+	}
+	for _, n := range nodes {
+		walk(n)
+	}
+	return langs
+}
+
+func highlightClipboardCodeBlocks(root *htmlnode.Node, theme ClipboardTheme, langs []string) {
+	idx := 0
+	var walk func(*htmlnode.Node)
+	walk = func(node *htmlnode.Node) {
+		if node == nil || node.Type != htmlnode.ElementNode || node.Data == "svg" {
+			return
+		}
+		if node.DataAtom == atom.Pre {
+			lang := ""
+			if idx < len(langs) {
+				lang = langs[idx]
+			}
+			idx++
+			var codeNode *htmlnode.Node
+			for child := node.FirstChild; child != nil; child = child.NextSibling {
+				if child.Type == htmlnode.ElementNode && child.DataAtom == atom.Code {
+					codeNode = child
+					break
+				}
+			}
+			if codeNode != nil {
+				var raw strings.Builder
+				collectNodePlainText(codeNode, &raw)
+				if lang != "" && raw.Len() > 0 {
+					if spans := codehighlight.Highlight(raw.String(), lang); len(spans) > 0 {
+						for c := codeNode.FirstChild; c != nil; {
+							next := c.NextSibling
+							codeNode.RemoveChild(c)
+							c = next
+						}
+						for _, sp := range spans {
+							if sp.Hex == "" {
+								codeNode.AppendChild(&htmlnode.Node{Type: htmlnode.TextNode, Data: sp.Text})
+								continue
+							}
+							hex := darkCodeHex(sp.Hex, theme == ClipboardThemeDarkCode)
+							spanNode := &htmlnode.Node{
+								Type:     htmlnode.ElementNode,
+								DataAtom: atom.Span,
+								Data:     "span",
+								Attr:     []htmlnode.Attribute{{Key: "style", Val: "color:#" + hex + ";"}},
+							}
+							spanNode.AppendChild(&htmlnode.Node{Type: htmlnode.TextNode, Data: sp.Text})
+							codeNode.AppendChild(spanNode)
+						}
+					}
+				}
+			}
+			return
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			walk(child)
+		}
+	}
+	walk(root)
+}
+
+func darkCodeHex(hex string, dark bool) string {
+	if !dark {
+		return hex
+	}
+	switch hex {
+	case "CF222E":
+		return "FF7B72"
+	case "0A3069":
+		return "A5D6FF"
+	case "6E7781":
+		return "8B949E"
+	case "0550AE":
+		return "79C0FF"
+	case "8250DF":
+		return "D2A8FF"
+	case "953800":
+		return "FFA657"
+	default:
+		return hex
+	}
+}
+
+func codeLanguageFromClass(classAttr string) string {
+	for _, cls := range strings.Fields(classAttr) {
+		if strings.HasPrefix(cls, "language-") {
+			return strings.TrimPrefix(cls, "language-")
+		}
+	}
+	return ""
+}
+
+func collectNodePlainText(node *htmlnode.Node, out *strings.Builder) {
+	if node == nil {
+		return
+	}
+	if node.Type == htmlnode.TextNode {
+		out.WriteString(node.Data)
+		return
+	}
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		collectNodePlainText(child, out)
+	}
+}
+
+func applyClipboardInlineStyles(node *htmlnode.Node, theme ClipboardTheme, insidePre bool) {
 	if node == nil || node.Type != htmlnode.ElementNode {
 		return
 	}
 	if node.Data == "svg" {
 		return
 	}
-	if style := clipboardNodeStyle(node, insidePre); style != "" {
+	if style := clipboardNodeStyle(node, theme, insidePre); style != "" {
 		node.Attr = mergeInlineStyle(node.Attr, style)
 	}
 	nextPre := insidePre || node.DataAtom == atom.Pre
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		applyClipboardInlineStyles(child, nextPre)
+		applyClipboardInlineStyles(child, theme, nextPre)
 	}
 }
 
-func clipboardNodeStyle(node *htmlnode.Node, insidePre bool) string {
+func clipboardNodeStyle(node *htmlnode.Node, theme ClipboardTheme, insidePre bool) string {
 	classes := strings.Fields(attribute(node, "class"))
 	hasClass := func(name string) bool {
 		for _, c := range classes {
@@ -106,6 +267,29 @@ func clipboardNodeStyle(node *htmlnode.Node, insidePre bool) string {
 			}
 		}
 		return false
+	}
+
+	accent := "#0969da"
+	quoteBorder := "#d0d7de"
+	quoteColor := "#57606a"
+	headingAccent := ""
+	preStyle := "margin:0 0 12px;padding:12px 14px;background:#f6f8fa;border:1px solid #e5e7eb;border-radius:6px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;color:#1f2329;"
+	thBg := "#f6f8fa"
+
+	switch theme {
+	case ClipboardThemeWechatBlue:
+		accent = "#1d4ed8"
+		quoteBorder = "#3b82f6"
+		headingAccent = "border-left:4px solid #2563eb;padding-left:10px;"
+		thBg = "#eff6ff"
+	case ClipboardThemeEditorial:
+		accent = "#b91c1c"
+		quoteBorder = "#dc2626"
+		headingAccent = "border-bottom:1px solid #e5e7eb;padding-bottom:6px;"
+		thBg = "#fef2f2"
+	case ClipboardThemeDarkCode:
+		accent = "#2563eb"
+		preStyle = "margin:0 0 12px;padding:14px 16px;background:#0d1117;border:1px solid #30363d;border-radius:8px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.55;color:#e6edf3;"
 	}
 
 	var extra string
@@ -132,7 +316,7 @@ func clipboardNodeStyle(node *htmlnode.Node, insidePre bool) string {
 	case atom.H1:
 		return extra + "margin:20px 0 12px;font-size:24px;font-weight:600;line-height:1.3;color:#1f2329;"
 	case atom.H2:
-		return extra + "margin:18px 0 10px;font-size:20px;font-weight:600;line-height:1.35;color:#1f2329;"
+		return extra + headingAccent + "margin:18px 0 10px;font-size:20px;font-weight:600;line-height:1.35;color:#1f2329;"
 	case atom.H3:
 		return extra + "margin:16px 0 8px;font-size:17px;font-weight:600;line-height:1.4;color:#1f2329;"
 	case atom.H4:
@@ -140,30 +324,30 @@ func clipboardNodeStyle(node *htmlnode.Node, insidePre bool) string {
 	case atom.H5:
 		return extra + "margin:12px 0 6px;font-size:14px;font-weight:600;line-height:1.45;color:#1f2329;"
 	case atom.H6:
-		return extra + "margin:12px 0 6px;font-size:13px;font-weight:600;line-height:1.45;color:#57606a;"
+		return extra + "margin:12px 0 6px;font-size:13px;font-weight:600;line-height:1.45;color:" + quoteColor + ";"
 	case atom.P:
 		return "margin:0 0 12px;"
 	case atom.Blockquote:
-		return "margin:0 0 12px;padding:4px 0 4px 14px;border-left:4px solid #d0d7de;color:#57606a;"
+		return "margin:0 0 12px;padding:4px 0 4px 14px;border-left:4px solid " + quoteBorder + ";color:" + quoteColor + ";"
 	case atom.Ul, atom.Ol:
 		return "margin:0 0 12px;padding-left:24px;"
 	case atom.Li:
 		return "margin:4px 0;"
 	case atom.Pre:
-		return "margin:0 0 12px;padding:12px 14px;background:#f6f8fa;border:1px solid #e5e7eb;border-radius:6px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;color:#1f2329;"
+		return preStyle
 	case atom.Code:
 		if insidePre {
-			return "background:transparent;padding:0;font-family:inherit;font-size:inherit;"
+			return "background:transparent;padding:0;font-family:inherit;font-size:inherit;color:inherit;"
 		}
 		return "background:#f3f4f6;padding:2px 5px;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:0.9em;color:#1f2329;"
 	case atom.Table:
 		return "border-collapse:collapse;margin:0 0 12px;width:100%;font-size:14px;"
 	case atom.Th:
-		return "border:1px solid #d0d7de;padding:6px 10px;background:#f6f8fa;font-weight:600;text-align:left;"
+		return "border:1px solid #d0d7de;padding:6px 10px;background:" + thBg + ";font-weight:600;text-align:left;"
 	case atom.Td:
 		return "border:1px solid #d0d7de;padding:6px 10px;"
 	case atom.A:
-		return "color:#0969da;text-decoration:none;"
+		return "color:" + accent + ";text-decoration:none;"
 	case atom.Hr:
 		return "border:none;border-top:1px solid #d0d7de;margin:16px 0;"
 	case atom.Img:

@@ -199,6 +199,10 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 					fmt.Fprintf(&doc.body, `<w:bookmarkStart w:id="%d" w:name="%s"/>`, bookmark.id, bookmark.name)
 				}
 				format := runFormat{preserve: node.DataAtom == atom.Pre}
+				if node.DataAtom == atom.Pre && doc.renderHighlightedCode(node, line, format) {
+					doc.body.write(`</w:p>`)
+					continue
+				}
 				if ctx.alert != "" && attribute(node, "class") == "callout-title" {
 					format.bold, format.color = true, ctx.alert
 				}

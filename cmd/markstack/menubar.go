@@ -487,12 +487,12 @@ func (state *model) paintInsertPopover(canvas *gfx.Canvas, palette colors, viewp
 	popup := &state.formatMenu
 	local := state.local
 	type insertEntry struct {
-		id       gfx.ID
-		icon     gfx.Icon
-		zh, en   string
-		hint     string
-		submenu  gfx.ID
-		command  formatCommand
+		id      gfx.ID
+		icon    gfx.Icon
+		zh, en  string
+		hint    string
+		submenu gfx.ID
+		command formatCommand
 	}
 	entries := []insertEntry{
 		{formatTableTriggerID, icons.Table, "表格", "Table", "6×6 网格 ▸", formatTableTriggerID, 0},

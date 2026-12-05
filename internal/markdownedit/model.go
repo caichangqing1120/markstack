@@ -22,13 +22,13 @@ var (
 type Kind string
 
 const (
-	Heading     Kind = "heading"
-	Paragraph   Kind = "paragraph"
-	ListItem    Kind = "list-item"
-	Quote       Kind = "quote"
-	FencedCode  Kind = "fenced-code"
-	Table       Kind = "table"
-	Raw         Kind = "raw"
+	Heading          Kind = "heading"
+	Paragraph        Kind = "paragraph"
+	ListItem         Kind = "list-item"
+	Quote            Kind = "quote"
+	FencedCode       Kind = "fenced-code"
+	Table            Kind = "table"
+	Raw              Kind = "raw"
 	Callout          Kind = "callout"
 	FrontMatter      Kind = "front-matter"
 	DetailsCard      Kind = "details"

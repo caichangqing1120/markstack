@@ -410,17 +410,17 @@ type model struct {
 	snapshots             session.SnapshotStore
 	appliedBodyFont       string
 	dailyNoteClock        time.Time
-	refPane                referencePaneState
-	detailsOpenState       map[string]bool
-	csvGridTabs            map[int]csvGridBinding
-	isDetachedWindow       bool
-	detachedWindows        []detachedWindowEntry
-	motion                 uiMotionEngine
-	gutter                 gutterState
-	aiMention              aiMentionState
-	aiGhost                aiGhostState
-	quickCapture           quickCaptureState
-	lastPointerModifiers   gfx.Modifiers
+	refPane               referencePaneState
+	detailsOpenState      map[string]bool
+	csvGridTabs           map[int]csvGridBinding
+	isDetachedWindow      bool
+	detachedWindows       []detachedWindowEntry
+	motion                uiMotionEngine
+	gutter                gutterState
+	aiMention             aiMentionState
+	aiGhost               aiGhostState
+	quickCapture          quickCaptureState
+	lastPointerModifiers  gfx.Modifiers
 	spawnWindowProcess    func(exe string, args []string) error
 }
 

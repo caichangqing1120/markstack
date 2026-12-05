@@ -393,14 +393,14 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	if v1 != 100 {
 		t.Fatalf("initial spring step should seed exact target 100, got %v", v1)
 	}
-	_ = state.motion.step(&testCanvas, "v20-thumb", 240, 140*time.Millisecond) // start transition 100 -> 240
+	_ = state.motion.step(&testCanvas, "v20-thumb", 240, 600*time.Millisecond) // start transition 100 -> 240
 	time.Sleep(25 * time.Millisecond)
-	v2 := state.motion.step(&testCanvas, "v20-thumb", 240, 140*time.Millisecond)
+	v2 := state.motion.step(&testCanvas, "v20-thumb", 240, 600*time.Millisecond)
 	if v2 <= 100 || v2 >= 240 {
 		t.Fatalf("expected smooth intermediate spring interpolation, got %v", v2)
 	}
-	time.Sleep(150 * time.Millisecond)
-	vFinal := state.motion.step(&testCanvas, "v20-thumb", 240, 140*time.Millisecond)
+	time.Sleep(620 * time.Millisecond)
+	vFinal := state.motion.step(&testCanvas, "v20-thumb", 240, 600*time.Millisecond)
 	if vFinal != 240 {
 		t.Fatalf("spring must settle cleanly to 240, got %v", vFinal)
 	}

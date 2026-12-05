@@ -349,10 +349,10 @@ func applySegmentHunks(beforeSegs []string, hunks []Hunk, sep string) string {
 }
 
 // StageSingleHunk resolves a single hunk immediately:
-// - If accept is true, newBefore applies ONLY hunkIndex (keeping other hunks unapplied)
-//   while newAfter keeps all other hunks' proposed text on top of the accepted hunk.
-// - If accept is false, newBefore equals before (normalized to newline) while newAfter
-//   reverts hunkIndex back to before so only undecided hunks remain.
+//   - If accept is true, newBefore applies ONLY hunkIndex (keeping other hunks unapplied)
+//     while newAfter keeps all other hunks' proposed text on top of the accepted hunk.
+//   - If accept is false, newBefore equals before (normalized to newline) while newAfter
+//     reverts hunkIndex back to before so only undecided hunks remain.
 func StageSingleHunk(before string, hunks []Hunk, hunkIndex int, accept bool, newline string) (newBefore, newAfter string) {
 	if hunkIndex < 0 || hunkIndex >= len(hunks) {
 		return before, before

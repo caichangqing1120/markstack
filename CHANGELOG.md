@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.0
 
 ### 核心升级亮点（中文）
 - **统一单画布与一等公民 HTML 融合**：顶栏收敛为「画布 / 源码 / 锁定」三态胶囊（分栏收纳至显示菜单，隐藏新建 `.mh` 入口并保留已有 `.mh` 兼容打开）；标准 `.md` 直接支持 `<mark>`、立体 `<kbd>`、深浅自适应 `<span style>` / `<font color>`、可交互折叠 `<details><summary>`、内嵌 HTML `<table>`、`<center>` / `<div align>` 与 `<img width align>`；画布态实时渲染 `![[笔记#章节]]` 嵌入卡片、可点击切换布尔值的 `Properties` 文档属性行、原位局部源码编辑抽屉、全模式 `[[` 补全、行中 ` /` 斜杠菜单与正则 `$1` 捕获组替换。

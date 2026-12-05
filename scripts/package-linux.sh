@@ -47,7 +47,7 @@ install -d -m 0755 "$(dirname -- "$payload/$notice")"
         fi
         sed -E -i.bak 's|^(Exec=[^%]+)$|\1 %U|' "$desktop"
         rm -f "$desktop.bak"
-        grep -v "  $desktop\$" DEBIAN/md5sums > DEBIAN/md5sums.tmp || true
+        grep -Ev "  (\./)?$desktop\$" DEBIAN/md5sums > DEBIAN/md5sums.tmp || true
         md5sum "$desktop" >> DEBIAN/md5sums.tmp
         mv DEBIAN/md5sums.tmp DEBIAN/md5sums
     done

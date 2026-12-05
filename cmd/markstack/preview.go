@@ -164,41 +164,41 @@ type vectorCacheEntry struct {
 }
 
 type previewView struct {
-	layoutKey          previewLayoutKey
-	documentID         int
-	readingTheme       string
-	mode               viewMode
-	source             string
-	prevStyleKey       previewStyleKey
-	prevBlocks         []previewBlock
-	vectorCache        map[vectorCacheKey]vectorCacheEntry
-	sourceBlocks       []markdownedit.Block
-	mapping            []int
-	taskMarkers        []previewTaskMarker
-	appearance         markdownAppearance
-	night              bool
-	blocks             []previewBlock
-	centeredHeadings   []bool
-	links              []string
-	height             float32
-	topOffset          float32
-	clickedImage       int
-	clickedInline      markdownPreviewImage
-	clickedInlineValid bool
-	markedCanvas       gfx.Canvas
-	markedMeasure      previewMeasurements
-	readingCanvas      *gfx.Canvas
-	inlineSource       string
-	sourceInlines      []markdownedit.InlineSpan
-	formulas           map[*markdown.Span][]inlineFormula
-	displayMath        map[int]bool
-	editingInline      int
-	composingInline    bool
-	lazyActive         bool
-	lazyStyle          components.MarkdownStyle
-	lazyDoc            *markdown.Document
-	lazyWidth          float32
-	lazyImages         map[int]markdownPreviewImage
+	layoutKey           previewLayoutKey
+	documentID          int
+	readingTheme        string
+	mode                viewMode
+	source              string
+	prevStyleKey        previewStyleKey
+	prevBlocks          []previewBlock
+	vectorCache         map[vectorCacheKey]vectorCacheEntry
+	sourceBlocks        []markdownedit.Block
+	mapping             []int
+	taskMarkers         []previewTaskMarker
+	appearance          markdownAppearance
+	night               bool
+	blocks              []previewBlock
+	centeredHeadings    []bool
+	links               []string
+	height              float32
+	topOffset           float32
+	clickedImage        int
+	clickedInline       markdownPreviewImage
+	clickedInlineValid  bool
+	markedCanvas        gfx.Canvas
+	markedMeasure       previewMeasurements
+	readingCanvas       *gfx.Canvas
+	inlineSource        string
+	sourceInlines       []markdownedit.InlineSpan
+	formulas            map[*markdown.Span][]inlineFormula
+	displayMath         map[int]bool
+	editingInline       int
+	composingInline     bool
+	lazyActive          bool
+	lazyStyle           components.MarkdownStyle
+	lazyDoc             *markdown.Document
+	lazyWidth           float32
+	lazyImages          map[int]markdownPreviewImage
 	lazyMixed           map[int][]inlinePreviewPart
 	lazyActiveTable     *tableEditor
 	cjkVisualSpacing    bool

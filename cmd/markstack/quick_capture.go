@@ -260,8 +260,8 @@ func (state *model) paintQuickCaptureModal(canvas *gfx.Canvas, theme ui.Theme, p
 	boxW := min(float32(520), viewport.Width-28)
 	boxH := float32(138)
 	box := ui.Rect{
-		X: viewport.X + (viewport.Width-boxW)/2,
-		Y: max(topBarHeight+16, viewport.Height*0.22),
+		X:      viewport.X + (viewport.Width-boxW)/2,
+		Y:      max(topBarHeight+16, viewport.Height*0.22),
 		Width:  boxW,
 		Height: boxH,
 	}

@@ -339,6 +339,10 @@ type model struct {
 	treeRect               ui.Rect
 	presentation           presentationState
 	vaultHealth            vaultHealthState
+	vaultGraph             vaultGraphState
+	hoverPreview           hoverPreviewState
+	manuscriptBinder       manuscriptBinderState
+	focusTimer             focusTimerState
 	changeset              changesetModalState
 	visible                []workspace.Node
 	outlines               []outlineEntry
@@ -407,6 +411,7 @@ type model struct {
 	dailyNoteClock        time.Time
 	refPane               referencePaneState
 	lastPointerModifiers  gfx.Modifiers
+	spawnWindowProcess    func(exe string, args []string) error
 }
 
 func newModel() *model {
@@ -518,6 +523,21 @@ func newConfig(state *model) app.Config {
 			if state.outline && state.outlinePanel.filterRect.Width > 0 {
 				state.outlinePanel.input.Editor = state.outlinePanel.filter
 				return &state.outlinePanel.input
+			}
+		case vaultGraphFilterID:
+			if state.vaultGraph.open && state.vaultGraph.filterRect.Width > 0 {
+				state.vaultGraph.filterInput.Editor = state.ensureVaultGraphFilter()
+				return &state.vaultGraph.filterInput
+			}
+		case manuscriptBinderTitleID:
+			if state.manuscriptBinder.open && state.manuscriptBinder.titleRect.Width > 0 {
+				state.manuscriptBinder.titleInput.Editor = state.ensureManuscriptTitle()
+				return &state.manuscriptBinder.titleInput
+			}
+		case tagsRenameInputID:
+			if state.outline && state.tags.selected && state.tags.renaming && state.tags.renameRect.Width > 0 {
+				state.tags.renameInput.Editor = state.tags.ensureRenameEditor()
+				return &state.tags.renameInput
 			}
 		case workspaceQueryID:
 			if state.workspaceSearch.open {
@@ -683,6 +703,9 @@ func runMain() error {
 			path, _ = mcpserver.DefaultRuntimePath()
 		}
 		return mcpserver.RunStdioBridge(context.Background(), os.Stdin, os.Stdout, os.Stderr, path)
+	}
+	if exe, err := os.Executable(); err == nil {
+		applyPortableEnvironmentIfPresent(exe)
 	}
 	state := newModel()
 	if os.Getenv("VIVA_HEADLESS") != "1" {

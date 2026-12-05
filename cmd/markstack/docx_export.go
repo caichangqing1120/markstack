@@ -42,7 +42,9 @@ func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string,
 	if current.Kind == workspace.RichHTMLKind {
 		render = exportdocx.RenderRichHTML
 	}
-	data, err := render([]byte(current.Editor.CommittedString()), loadImage)
+	source := state.expandDocumentBytesForExport(current, []byte(current.Editor.CommittedString()))
+	source = state.expandWorkspaceBibTeXForExport(current, source)
+	data, err := render(source, loadImage)
 	if err != nil {
 		state.message = err.Error()
 		return

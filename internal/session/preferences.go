@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"unicode/utf8"
 
 	"markstack/internal/keybindings"
@@ -67,6 +68,14 @@ func DefaultPreferences() Preferences {
 func validReadingTheme(theme string) bool {
 	switch theme {
 	case "standard", "soft", "github", "parchment", "academic", "nord":
+		return true
+	}
+	if slug, ok := strings.CutPrefix(theme, "custom:"); ok && len(slug) >= 1 && len(slug) <= 64 {
+		for _, r := range slug {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+				return false
+			}
+		}
 		return true
 	}
 	return false

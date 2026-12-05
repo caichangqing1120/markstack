@@ -561,8 +561,8 @@ func TestM6DriverUpdateFlowAndQuitGate(t *testing.T) {
 	}
 	clickID(t, driver, checkUpdatesID)
 	advanceUntil(func() bool { return state.updates.offer != nil })
-	if !hasText(driver, "Delta 1.4 MiB / Full 19.3 MiB") {
-		t.Fatal("update size badge missing")
+	if !hasText(driver, "Delta 1.4 MiB") || hasText(driver, "Full 19.3 MiB") {
+		t.Fatal("update size badge should display delta size without full package size")
 	}
 	clickID(t, driver, downloadUpdateID)
 	select {

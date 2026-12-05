@@ -178,7 +178,7 @@ func (state *model) startPresentation() {
 		state.showToast(msg, msg)
 		return
 	}
-	slides := splitMarkdownSlides(cur.Text())
+	slides := splitMarkdownSlides(state.expandDocumentTransclusions(cur, cur.Text()))
 	if len(slides) == 0 {
 		slides = []string{""}
 	}

@@ -60,6 +60,8 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "保存", en: "Save", shortcut: state.keybindingLabel(keybindings.FileSave), run: func() { state.saveActive(false) }},
 		{zh: "导出 PDF", en: "Export PDF", run: state.exportActivePDF},
 		{zh: "导出 DOCX", en: "Export DOCX", run: state.exportActiveDOCX},
+		{zh: "多章成书合订导出…", en: "Compile Multi-Chapter Book…", run: state.openManuscriptBinderModal},
+		{zh: "导入 CSV / TSV 为表格…", en: "Import CSV / TSV as Table…", run: state.importCSVFromPicker},
 		{zh: "导出 HTML", en: "Export HTML", run: state.exportActiveHTML},
 		{zh: "导出长图 PNG", en: "Export Long Image (PNG)", run: state.exportActivePNG},
 		{zh: "导出分享卡片 PNG", en: "Export Share Card (PNG)", run: state.exportActiveShareCard},
@@ -68,11 +70,16 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "打开欢迎指南", en: "Open Welcome Guide", run: state.openWelcomeGuide},
 		{zh: "工作区全文搜索", en: "Search Across Workspace", run: func() { state.sidebar = true; state.workspaceSearch.open = true }},
 		{zh: "图片资源管理", en: "Manage Workspace Images", run: state.openMediaManager},
+		{zh: "打开全库知识图谱…", en: "Open Knowledge Graph…", run: state.openVaultGraphModal},
 		{zh: "知识库健康体检与迁移…", en: "Vault Health & Portability…", run: state.openVaultHealthModal},
 		{zh: "表格：格式化", en: "Table: Format", run: func() { state.applyTableAction(markdownedit.TableFormat, false) }},
 		{zh: "表格：复制当前行", en: "Table: Duplicate Row", run: func() { state.applyTableAction(markdownedit.RowDuplicate, false) }},
 		{zh: "表格：上移当前行", en: "Table: Move Row Up", run: func() { state.applyTableAction(markdownedit.RowMoveUp, false) }},
 		{zh: "表格：下移当前行", en: "Table: Move Row Down", run: func() { state.applyTableAction(markdownedit.RowMoveDown, false) }},
+		{zh: "表格：按当前列升序排序", en: "Table: Sort Column Ascending", run: func() { state.runFormatTableAction(markdownedit.ColumnSortAsc) }},
+		{zh: "表格：按当前列降序排序", en: "Table: Sort Column Descending", run: func() { state.runFormatTableAction(markdownedit.ColumnSortDesc) }},
+		{zh: "表格：插入数值合计行 (SUM)", en: "Table: Append Summary Row (SUM)", run: func() { state.runFormatTableAction(markdownedit.TableAppendSumRow) }},
+		{zh: "表格：插入数值均值行 (AVG)", en: "Table: Append Average Row (AVG)", run: func() { state.runFormatTableAction(markdownedit.TableAppendAvgRow) }},
 		{zh: "打开设置", en: "Open Settings", shortcut: state.keybindingLabel(keybindings.AppSettings), run: state.openSettings},
 		{zh: "打开图片上传设置", en: "Open Image Upload Settings", run: func() { state.openSettingsSection(settingsImageHost) }},
 		{zh: "打开备份与同步设置", en: "Open Backup & Sync Settings", run: func() { state.openSettingsSection(settingsSync) }},
@@ -89,6 +96,9 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "视图：阅读", en: "View: Read", shortcut: state.keybindingLabel(keybindings.ViewRead), run: func() { state.switchPaletteView(readMode) }},
 		{zh: "进入演示放映模式", en: "Start Slide Presentation", run: state.startPresentation},
 		{zh: "固定到左侧对照栏", en: "Pin to Reference Split", run: state.pinCurrentToReferencePane},
+		{zh: "将当前章节拆分为独立笔记", en: "Extract Section to Note", run: state.extractCurrentSectionToNote},
+		{zh: "中英排版精修检查", en: "Check CJK/Latin Typography", run: state.runLocalTypographyLint},
+		{zh: "在独立新窗口打开当前文档", en: "Open Active Note in New Window", run: state.openActiveTabInNewWindow},
 	}
 	for _, theme := range []struct{ key, zh, en string }{
 		{"standard", "标准", "Standard"}, {"soft", "柔和", "Soft"}, {"github", "GitHub", "GitHub"},
@@ -100,12 +110,33 @@ func (state *model) paletteCommands() []paletteEntry {
 			state.changeSettings(next)
 		}})
 	}
+	for _, cTheme := range state.workspaceCustomThemes() {
+		ct := cTheme
+		commands = append(commands, paletteEntry{
+			zh: "阅读主题（自定义）：" + ct.Name,
+			en: "Custom Theme: " + ct.Name,
+			run: func() {
+				next := state.preferences
+				next.ReadingTheme = ct.Key
+				state.changeSettings(next)
+			},
+		})
+	}
 	for _, tpl := range state.workspaceCustomTemplates() {
 		tCopy := tpl
 		commands = append(commands, paletteEntry{
 			zh:  "从模板新建：" + tCopy.Name,
 			en:  "New from Template: " + tCopy.Name,
 			run: func() { state.newFromWorkspaceTemplate(tCopy) },
+		})
+	}
+	for _, wp := range state.workspaceCustomPrompts() {
+		pCopy := wp
+		commands = append(commands, paletteEntry{
+			zh:    "AI 技能：" + pCopy.Name,
+			en:    "AI Skill: " + pCopy.Name,
+			badge: "Prompt",
+			run:   func() { state.runWorkspacePrompt(pCopy) },
 		})
 	}
 	if len(state.sync.conflicts) > 0 {

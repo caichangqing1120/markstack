@@ -495,7 +495,12 @@ func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float
 						radius = 4 * scale
 					}
 					if custom, ok := vectorFillUIColor(op.Fill); ok {
-						rectFill = custom
+						if palette.background.Red < 0.25 {
+							rectFill = palette.background.Mix(custom, 0.28)
+							rectStroke = palette.border.Mix(custom, 0.52)
+						} else {
+							rectFill = custom
+						}
 					}
 				}
 				borderW := max(1, min(size, 1.35*scale))

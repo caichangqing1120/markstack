@@ -10,11 +10,9 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/update"
 	"markstack/internal/buildinfo"
-	"markstack/internal/icons"
 	"markstack/internal/session"
 	"markstack/internal/updater"
 )
@@ -37,6 +35,7 @@ var (
 	updatePromptBackID = controlTree.ID(page, "update-prompt-backdrop")
 	updateLaterID      = controlTree.ID(page, "update-later")
 	updateConfirmID    = controlTree.ID(page, "update-confirm")
+	updateNotesLinkID  = controlTree.ID(page, "update-notes-link")
 )
 
 const projectURL = "https://github.com/caichangqing1120/markstack"
@@ -79,6 +78,9 @@ type updatePanel struct {
 	automatic              bool
 	autoInstall            bool
 	prompt                 bool
+	notesScroll            float32
+	notesExtent            float32
+	notesRect              ui.Rect
 	timer                  *time.Timer
 	generation             uint64
 	closed                 bool
@@ -212,6 +214,7 @@ func (state *model) refreshPendingUpdate() {
 			panel.prepared.Close()
 			panel.prepared = nil
 			panel.offer = offer
+			panel.notesScroll = 0
 			panel.prompt = false
 			panel.automatic = true
 			panel.phase, panel.err = updateAvailable, nil
@@ -277,6 +280,7 @@ func (state *model) switchUpdateChannel() {
 	panel.stopAutomaticTimer()
 	panel.prepared.Close()
 	panel.prepared, panel.offer, panel.err = nil, nil, nil
+	panel.notesScroll = 0
 	panel.phase, panel.prompt, panel.automatic = updateIdle, false, false
 	state.configureUpdates()
 	if state.preferences.AutoUpdate {
@@ -302,6 +306,7 @@ func (state *model) startUpdateCheckWithMode(automatic bool) {
 	}
 	panel.prepared.Close()
 	panel.prepared, panel.offer, panel.err = nil, nil, nil
+	panel.notesScroll = 0
 	panel.automatic, panel.prompt = automatic, false
 	panel.phase = updateChecking
 	ctx, cancel := context.WithCancel(context.Background())
@@ -320,6 +325,7 @@ func (state *model) startUpdateCheckWithMode(automatic bool) {
 				panel.phase = updateCurrent
 			default:
 				panel.phase, panel.offer = updateAvailable, offer
+				panel.notesScroll = 0
 			}
 			cancel()
 			if panel.phase == updateAvailable && panel.automatic && state.preferences.AutoUpdate {
@@ -361,6 +367,7 @@ func (state *model) startUpdateDownload() {
 				panel.phase, panel.err = updateFailed, err
 			default:
 				panel.phase, panel.prepared = updateReady, prepared
+				panel.notesScroll = 0
 				panel.prompt = panel.automatic && state.preferences.AutoUpdate
 			}
 			cancel()
@@ -406,6 +413,7 @@ func (state *model) requestUpdateInstall() {
 
 func (state *model) dismissUpdatePrompt() {
 	state.updates.prompt = false
+	state.updates.notesRect = ui.Rect{}
 }
 
 func (state *model) confirmAutomaticUpdate() {
@@ -420,31 +428,6 @@ func (state *model) confirmAutomaticUpdate() {
 		panel.autoInstall = false
 		panel.prompt = true
 	}
-}
-
-func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	if !state.updates.prompt || state.session.Pending() != nil || state.updates.installing {
-		return
-	}
-	canvas.PushLayer(21)
-	canvas.PushFocusScope(updatePromptScope)
-	width := min(float32(440), viewport.Width-40)
-	box, dismissed := paintModalSurface(canvas, palette, viewport, updatePromptBackID, state.local("稍后安装", "Install later"), true, width, 192, palette.elevated)
-	if dismissed {
-		state.dismissUpdatePrompt()
-	}
-	canvas.Label(state.local("更新已准备好", "Update ready to install"), ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
-	version := state.local("版本 ", "Version ") + state.updates.offer.Version + " · " + selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel)
-	canvas.Label(version, ui.Rect{X: box.X + 24, Y: box.Y + 54, Width: width - 48, Height: 22}, gfx.TextStyle{Size: state.uiSize(12), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
-	message := state.local("保存未完成的文档后安装并重启。", "Save your open documents before installing and restarting.")
-	canvas.Label(message, ui.Rect{X: box.X + 24, Y: box.Y + 80, Width: width - 48, Height: 22}, gfx.TextStyle{Size: state.uiSize(12), Color: palette.muted})
-	paintStyledButton(canvas, updateLaterID, state.local("稍后", "Later"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 256, Y: box.Y + 136, Width: 96, Height: 32}, btnSecondary, false, false, palette, state.dismissUpdatePrompt)
-	paintStyledButton(canvas, updateConfirmID, state.local("保存并安装", "Save and install"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 150, Y: box.Y + 136, Width: 126, Height: 32}, btnPrimary, false, false, palette, state.confirmAutomaticUpdate)
-	canvas.SetInitialFocus(updateLaterID)
-	canvas.SetEscapeTarget(updateLaterID)
-	canvas.TrapFocus(updatePromptScope)
-	canvas.PopFocusScope()
-	canvas.PopLayer()
 }
 
 func (state *model) updateStatusText() string {
@@ -483,7 +466,7 @@ func (state *model) updateStatusText() string {
 		if panel.progress.Delta {
 			return local("正在下载增量补丁…", "Downloading delta patch…")
 		}
-		return local("正在下载全量包…", "Downloading full package…")
+		return local("正在下载更新包…", "Downloading update…")
 	case updateReady:
 		return local("下载并校验完成，可以安装", "Verified and ready to install")
 	case updateCanceled:
@@ -518,283 +501,6 @@ func (state *model) updateErrorSummary() (title, detail string) {
 		}
 	}
 	return "", ""
-}
-
-func shortCommitHash(commit string) string {
-	commit = strings.TrimSpace(commit)
-	if commit == "" || commit == "development" {
-		return "dev"
-	}
-	if len(commit) > 10 {
-		return commit[:8]
-	}
-	return commit
-}
-
-func shortVivaVersion(version string) string {
-	version = strings.TrimSpace(version)
-	if version == "" || version == "unknown" {
-		return "unknown"
-	}
-	if idx := strings.Index(version, "-0."); idx > 0 {
-		return version[:idx] + "-dev"
-	}
-	return version
-}
-
-func (view settingsView) paintAbout(bounds ui.Rect) {
-	state := view.state
-	panel := &state.updates
-	local := state.local
-
-	// 1. Unified Literary Colophon Signature Folio (Signature + Borderless 4-Column Edition Strip)
-	colophon := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.aboutColophonH()}
-	view.canvas.Elevate(colophon, radiusCard, gfx.ShadowXS)
-	view.canvas.RoundedBorder(colophon, radiusCard, 1, view.palette.border, view.palette.elevated)
-
-	upperH := view.palette.scaled(84)
-	badge := ui.Rect{X: colophon.X + settingsInset, Y: colophon.Y + (upperH-46)/2, Width: 46, Height: 46}
-	view.canvas.Elevate(badge, radiusLG, gfx.ShadowXS)
-	view.canvas.Rounded(badge, radiusLG, view.palette.primaryFill)
-	view.canvas.DrawIcon(icons.MarkstackMark, badge.Inset(gfx.All(10)), view.palette.primaryInk)
-
-	copyLabel, copyIcon := local("复制诊断信息", "Copy diagnostics"), icons.Copy
-	if panel.copied {
-		copyLabel, copyIcon = local("已复制", "Copied"), icons.Check
-	}
-	copyBtnW := float32(132)
-	copyRect := ui.Rect{X: colophon.X + colophon.Width - settingsInset - copyBtnW, Y: colophon.Y + (upperH-view.btnH())/2, Width: copyBtnW, Height: view.btnH()}
-	view.buttonVariant(copyDiagnosticsID, copyLabel, copyIcon, copyRect, btnSecondary, !panel.installing, state.copyDiagnostics)
-
-	textX := badge.X + badge.Width + 16
-	textW := max(0, copyRect.X-textX-14)
-	titleTop := colophon.Y + (upperH-view.palette.scaled(42))/2
-	verText := "v" + strings.TrimPrefix(buildinfo.Version, "v") + " · " + buildinfo.Channel
-	titleStr := "墨栈 MarkStack"
-	titleW := min(textW, view.canvas.TextWidthWeight(titleStr, state.uiSize(16.5), gfx.WeightSemibold)+2)
-	view.label(titleStr, ui.Rect{X: textX, Y: titleTop, Width: titleW, Height: view.palette.scaled(22)}, 16.5, gfx.WeightSemibold, view.palette.ink)
-	verSize := state.uiSize(11)
-	verStyle := gfx.TextStyle{Size: verSize, Weight: gfx.WeightSemibold, Color: view.palette.inkSecondary, Mono: true}
-	verX := textX + titleW + 10
-	if availVer := textX + textW - verX; availVer > 40 {
-		verW := min(availVer, view.canvas.TextWidthStyle(verText, verStyle)+18)
-		verPill := ui.Rect{X: verX, Y: titleTop + view.palette.scaled(2), Width: verW, Height: view.palette.scaled(19)}
-		view.canvas.RoundedBorder(verPill, radiusPill, 1, view.palette.border, view.palette.bar)
-		view.canvas.LabelCenter(ellipsizeStyle(view.canvas, verText, verW-8, verStyle), verPill, verStyle)
-	}
-	view.label(local("本地优先、原文无损的跨平台 Markdown 写作工作室", "Local-first, lossless cross-platform Markdown writing studio"), ui.Rect{X: textX, Y: titleTop + view.palette.scaled(24), Width: textW, Height: view.palette.scaled(18)}, 12, gfx.WeightRegular, view.palette.muted)
-
-	// Hairline divider separating signature from the 4-column borderless Colophon footer
-	divY := colophon.Y + upperH
-	view.canvas.Fill(ui.Rect{X: colophon.X + settingsInset, Y: divY, Width: colophon.Width - 2*settingsInset, Height: 1}, view.palette.border)
-
-	stripY := divY + 1
-	stripH := colophon.Y + colophon.Height - stripY
-	innerX := colophon.X + settingsInset
-	innerW := max(80, colophon.Width-2*settingsInset)
-	weights := [4]float32{0.18, 0.24, 0.16, 0.42}
-	cols := [...]struct {
-		label, val string
-	}{
-		{local("发行版本", "Edition"), "v" + strings.TrimPrefix(buildinfo.Version, "v")},
-		{local("运行平台", "Platform"), runtime.GOOS + " / " + runtime.GOARCH},
-		{local("修订构建", "Build"), shortCommitHash(buildinfo.Commit)},
-		{local("排版引擎", "Engine"), runtime.Version() + " · Viva " + shortVivaVersion(buildinfo.VivaVersion())},
-	}
-	cx := innerX
-	for idx, col := range cols {
-		colW := innerW * weights[idx]
-		if idx > 0 {
-			view.canvas.Fill(ui.Rect{X: cx, Y: stripY + (stripH-26)/2, Width: 1, Height: 26}, view.palette.border)
-		}
-		padLeft := float32(0)
-		if idx > 0 {
-			padLeft = 14
-		}
-		cellW := max(30, colW-padLeft-10)
-		cellTop := stripY + (stripH-view.palette.scaled(34))/2
-		view.label(col.label, ui.Rect{X: cx + padLeft, Y: cellTop, Width: cellW, Height: view.palette.scaled(14)}, 10.5, gfx.WeightMedium, view.palette.muted)
-		valStyle := gfx.TextStyle{Size: state.uiSize(12), Weight: gfx.WeightSemibold, Color: view.palette.ink, Mono: true}
-		view.canvas.Label(ellipsizeStyle(view.canvas, col.val, cellW, valStyle), ui.Rect{X: cx + padLeft, Y: cellTop + view.palette.scaled(16), Width: cellW, Height: view.palette.scaled(18)}, valStyle)
-		cx += colW
-	}
-	bounds.Y += view.aboutColophonH() + view.groupGap()
-
-	// 3. Software Updates Card (Integrated status + action row, friendly error banner)
-	rowH, subRowH, statusH := view.rowH(), view.subRowH(), view.aboutUpdateStatusH()
-	card := view.groupSized(bounds, local("增量更新", "Software updates"), 2*rowH+subRowH+statusH)
-	y := card.Y
-	autoCheck := local("启动时检查更新", "Check on startup")
-	if view.switchControl(autoCheckUpdatesID, view.rowAt(card, y, rowH, false, autoCheck, "", 48), autoCheck, state.preferences.AutoCheckUpdates, !panel.installing) {
-		view.change(func(next *session.Preferences) { next.AutoCheckUpdates = !next.AutoCheckUpdates })
-	}
-	y += rowH
-	autoUpdate := local("自动下载更新", "Automatic updates")
-	if view.switchControl(autoUpdateID, view.rowAt(card, y, subRowH, true, autoUpdate, local("在后台静默下载，就绪后提醒安装", "Download updates in the background and prompt to install"), 48), autoUpdate, state.preferences.AutoUpdate, !panel.installing) {
-		view.change(func(next *session.Preferences) { next.AutoUpdate = !next.AutoUpdate })
-	}
-	y += subRowH
-	view.segments(view.rowAt(card, y, rowH, true, local("更新通道", "Update channel"), "", settingsShortControl), selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel), []settingOption{
-		{updateStableID, "stable", local("正式版", "Stable"), local("使用正式版更新", "Use stable updates")},
-		{updateBetaID, "beta", "Beta", local("使用 Beta 更新", "Use beta updates")},
-	}, !panel.busy() && panel.refreshCancel == nil, func(value string) {
-		view.change(func(next *session.Preferences) { next.UpdateChannel = value })
-	})
-	y += rowH
-
-	// Integrated Status & Action Row
-	statusRow := view.cardRowAt(card, y, statusH, true)
-	hasError := panel.err != nil && !errors.Is(panel.err, updater.ErrNotConfigured)
-	hasAction := panel.cancel != nil || panel.prepared != nil || panel.offer != nil
-	actionBtnW := float32(110)
-	if hasAction {
-		actionBtnW = 114
-	}
-	secondaryW := float32(0)
-	if hasAction && panel.cancel == nil {
-		secondaryW = 74
-	}
-	rightReserve := actionBtnW + 12
-	if secondaryW > 0 {
-		rightReserve += secondaryW + 8
-	}
-
-	if hasError {
-		bannerRect := ui.Rect{X: statusRow.X, Y: statusRow.Y + 10, Width: statusRow.Width, Height: statusRow.Height - 20}
-		view.canvas.RoundedBorder(bannerRect, radiusMD, 1, view.palette.elevated.Mix(view.palette.danger, 0.35), view.palette.elevated.Mix(view.palette.danger, 0.09))
-		retryW := float32(96)
-		retryRect := ui.Rect{X: bannerRect.X + bannerRect.Width - retryW - 10, Y: bannerRect.Y + (bannerRect.Height-view.btnH())/2, Width: retryW, Height: view.btnH()}
-		if panel.prepared != nil {
-			view.buttonVariant(installUpdateID, local("重试安装", "Retry install"), icons.RefreshCw, retryRect, btnPrimary, !panel.busy() && panel.quit != nil, state.requestUpdateInstall)
-		} else {
-			view.buttonVariant(checkUpdatesID, local("重试", "Retry"), icons.RefreshCw, retryRect, btnSecondary, !panel.busy() && panel.service != nil, state.startUpdateCheck)
-		}
-		view.canvas.DrawIcon(icons.TriangleAlert, ui.Rect{X: bannerRect.X + 12, Y: bannerRect.Y + (bannerRect.Height-16)/2, Width: 16, Height: 16}, view.palette.danger)
-		errTitle, errDetail := state.updateErrorSummary()
-		msgX := bannerRect.X + 36
-		msgW := max(0, retryRect.X-msgX-10)
-		if errDetail != "" {
-			top := bannerRect.Y + (bannerRect.Height-view.palette.scaled(32))/2
-			view.label(errTitle, ui.Rect{X: msgX, Y: top, Width: msgW, Height: view.palette.scaled(17)}, 12, gfx.WeightSemibold, view.palette.danger)
-			view.label(errDetail, ui.Rect{X: msgX, Y: top + view.palette.scaled(17), Width: msgW, Height: view.palette.scaled(15)}, 11, gfx.WeightRegular, view.palette.inkSecondary)
-		} else {
-			view.label(errTitle, ui.Rect{X: msgX, Y: bannerRect.Y, Width: msgW, Height: bannerRect.Height}, 12, gfx.WeightSemibold, view.palette.danger)
-		}
-	} else {
-		leftW := max(0, statusRow.Width-rightReserve)
-		btnY := statusRow.Y + (statusRow.Height-view.btnH())/2
-		switch {
-		case panel.phase == updateDownloading:
-			top := statusRow.Y + (statusRow.Height-view.palette.scaled(36))/2
-			view.label(state.updateStatusText(), ui.Rect{X: statusRow.X, Y: top, Width: leftW, Height: view.palette.scaled(18)}, 12, gfx.WeightMedium, view.palette.ink)
-			track := ui.Rect{X: statusRow.X, Y: top + view.palette.scaled(24), Width: max(0, leftW-44), Height: 6}
-			view.canvas.Rounded(track, 3, view.palette.well)
-			if panel.progress.Total > 0 {
-				fraction := min(float32(1), max(float32(0), float32(panel.progress.Done)/float32(panel.progress.Total)))
-				fill := track
-				fill.Width *= fraction
-				view.canvas.Rounded(fill, 3, view.palette.accentFill)
-				view.value(ui.Rect{X: statusRow.X + leftW - 40, Y: top + view.palette.scaled(17), Width: 40, Height: 18}, fmt.Sprintf("%.0f%%", fraction*100))
-			}
-		case panel.offer != nil:
-			top := statusRow.Y + (statusRow.Height-view.palette.scaled(40))/2
-			view.label(state.updateStatusText(), ui.Rect{X: statusRow.X, Y: top, Width: leftW, Height: view.palette.scaled(18)}, 12, gfx.WeightSemibold, view.palette.ink)
-			offer := panel.offer
-			badgeText := local("全量包 ", "Full ") + updateSize(offer.FullSize)
-			if offer.PatchSize > 0 {
-				badgeText = local("增量补丁 ", "Delta ") + updateSize(offer.PatchSize) + " / " + badgeText
-			}
-			badgeW := min(leftW, view.canvas.TextWidthWeight(badgeText, state.uiSize(11), gfx.WeightMedium)+18)
-			rect := ui.Rect{X: statusRow.X, Y: top + view.palette.scaled(21), Width: badgeW, Height: view.palette.scaled(18)}
-			view.canvas.Rounded(rect, radiusSM, view.palette.selected)
-			view.label(badgeText, rect.Inset(gfx.Insets{Left: 7, Right: 7}), 11, gfx.WeightMedium, view.palette.accent)
-		default:
-			msgX := statusRow.X
-			if panel.phase == updateCurrent {
-				view.canvas.DrawIcon(icons.CircleCheck, ui.Rect{X: statusRow.X, Y: statusRow.Y + (statusRow.Height-15)/2, Width: 15, Height: 15}, view.palette.success)
-				msgX += 21
-			}
-			view.label(state.updateStatusText(), ui.Rect{X: msgX, Y: statusRow.Y, Width: max(0, statusRow.X+leftW-msgX), Height: statusRow.Height}, 12, gfx.WeightMedium, view.palette.inkSecondary)
-		}
-
-		actionRect := ui.Rect{X: statusRow.X + statusRow.Width - actionBtnW, Y: btnY, Width: actionBtnW, Height: view.btnH()}
-		if secondaryW > 0 {
-			recheckRect := ui.Rect{X: actionRect.X - secondaryW - 8, Y: btnY, Width: secondaryW, Height: view.btnH()}
-			view.button(checkUpdatesID, local("重新检查", "Recheck"), recheckRect, false, !panel.busy() && panel.service != nil, state.startUpdateCheck)
-		}
-		switch {
-		case panel.cancel != nil:
-			view.button(cancelUpdateID, local("取消", "Cancel"), actionRect, false, true, panel.cancel)
-		case panel.prepared != nil:
-			view.button(installUpdateID, local("安装并重启", "Install & restart"), actionRect, true, !panel.busy() && panel.quit != nil, state.requestUpdateInstall)
-		case panel.offer != nil:
-			view.button(downloadUpdateID, local("下载更新", "Download"), actionRect, true, !panel.busy(), state.startUpdateDownload)
-		default:
-			view.button(checkUpdatesID, local("检查更新", "Check updates"), actionRect, true, !panel.busy() && panel.service != nil, state.startUpdateCheck)
-		}
-	}
-
-	bounds.Y += view.headingH() + 2*rowH + subRowH + statusH + view.groupGap()
-
-	// 4. Open Source & Feedback Two-Column Brand Icon Card Grid
-	linksCard := view.groupSized(bounds, local("开源与反馈", "Open Source & Feedback"), view.aboutLinksH())
-	colGap, rowGap := float32(12), float32(12)
-	tileW := max(80, (linksCard.Width-2*settingsInset-colGap)/2)
-	tileH := max(48, (linksCard.Height-28-rowGap)/2)
-	tileFillBase := ui.RGB(241, 242, 244)
-	whiteBadge := ui.RGB(255, 255, 255)
-	if state.dark {
-		tileFillBase = ui.RGB(38, 40, 47)
-		whiteBadge = ui.RGB(245, 246, 248)
-	}
-
-	type aboutTile struct {
-		id              gfx.ID
-		label, sub, url string
-		badgeKind       string
-	}
-	tiles := []aboutTile{
-		{projectRepoID, local("开源仓库", "GitHub Repository"), local("源码、路线图与贡献指南", "Source code, roadmap & contributions"), projectURL, "github"},
-		{projectIssuesID, local("问题反馈", "Issues & Ideas"), local("报告问题或提交功能建议", "Report issues or share feature ideas"), projectURL + "/issues", "feedback"},
-		{projectVivaID, "Viva", local("跨平台原生 GPU 界面引擎", "Cross-platform native GPU UI engine"), "https://github.com/vivaui/viva", "viva"},
-	}
-	for index, link := range tiles {
-		col, row := index%2, index/2
-		cardRect := ui.Rect{
-			X:     linksCard.X + settingsInset + float32(col)*(tileW+colGap),
-			Y:     linksCard.Y + 14 + float32(row)*(tileH+rowGap),
-			Width: tileW, Height: tileH,
-		}
-		fill := tileFillBase
-		if !panel.installing && view.canvas.Hovered() == link.id {
-			fill = view.palette.hover
-		}
-		view.canvas.Rounded(cardRect, radiusLG, fill)
-
-		badgeRect := ui.Rect{X: cardRect.X + 14, Y: cardRect.Y + (cardRect.Height-34)/2, Width: 34, Height: 34}
-		view.canvas.RoundedBorder(badgeRect, radiusMD, 1, view.palette.border, whiteBadge)
-		switch link.badgeKind {
-		case "github":
-			view.canvas.DrawIcon(icons.GitHubMark, badgeRect.Inset(gfx.All(5)), ui.RGB(24, 23, 23))
-		case "feedback":
-			view.canvas.DrawIcon(icons.FeedbackMark, badgeRect.Inset(gfx.All(5.5)), ui.RGB(37, 99, 235))
-		case "viva":
-			view.canvas.DrawIcon(icons.VivaMark, badgeRect.Inset(gfx.All(6)), ui.RGB(220, 42, 62))
-		}
-
-		txtX := badgeRect.Right() + 12
-		txtW := max(24, cardRect.Right()-34-txtX)
-		txtTop := cardRect.Y + (cardRect.Height-view.palette.scaled(35))/2
-		view.label(link.label, ui.Rect{X: txtX, Y: txtTop, Width: txtW, Height: view.palette.scaled(18)}, 13, gfx.WeightSemibold, view.palette.ink)
-		view.label(link.sub, ui.Rect{X: txtX, Y: txtTop + view.palette.scaled(19), Width: txtW, Height: view.palette.scaled(16)}, 11, gfx.WeightRegular, view.palette.muted)
-
-		view.canvas.DrawIcon(icons.Link2, ui.Rect{X: cardRect.Right() - 26, Y: cardRect.Y + (cardRect.Height-15)/2, Width: 15, Height: 15}, view.palette.muted)
-		view.control(link.id, link.label, cardRect, radiusLG, false, !panel.installing, func() {
-			if err := app.OpenURL(link.url); err != nil {
-				state.settings.feedback = local("无法打开链接：", "Couldn't open link: ") + err.Error()
-			}
-		})
-	}
 }
 
 func updateSize(bytes int64) string {

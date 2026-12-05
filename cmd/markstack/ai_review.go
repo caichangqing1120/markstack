@@ -98,7 +98,7 @@ func (state *model) runAIEditorialReview() {
 	var citations []workspace.NoteSnippet
 	var vaultSection string
 	if state.session.Root != "" {
-		if retrieved, rErr := workspace.RetrieveRelevantNotes(context.Background(), state.session.Root, limitedDoc, cur.Path, 3); rErr == nil && len(retrieved) > 0 {
+		if retrieved, rErr := workspace.HybridRetrieveRelevantNotes(context.Background(), state.session.Root, limitedDoc, cur.Path, 3); rErr == nil && len(retrieved) > 0 {
 			citations = retrieved
 			var buf strings.Builder
 			for _, note := range retrieved {

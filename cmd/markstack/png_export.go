@@ -38,7 +38,8 @@ func (state *model) exportPNGWithPicker(pick func(app.SaveFileOptions) (string, 
 		}
 		return state.readDocumentOrVaultAsset(current, relative)
 	}
-	data, err := exportpng.RenderMarkdown([]byte(current.Editor.CommittedString()), loadImage)
+	source := state.expandDocumentBytesForExport(current, []byte(current.Editor.CommittedString()))
+	data, err := exportpng.RenderMarkdown(source, loadImage)
 	if err != nil {
 		state.message = err.Error()
 		state.showToast(err.Error(), err.Error())
@@ -106,7 +107,8 @@ func (state *model) exportShareCardWithPicker(pick func(app.SaveFileOptions) (st
 		return state.readDocumentOrVaultAsset(current, relative)
 	}
 	baseTitle := strings.TrimSuffix(current.Title, filepath.Ext(current.Title))
-	data, err := exportpng.RenderShareCard([]byte(current.Editor.CommittedString()), loadImage, exportpng.ShareCardOptions{
+	source := state.expandDocumentBytesForExport(current, []byte(current.Editor.CommittedString()))
+	data, err := exportpng.RenderShareCard(source, loadImage, exportpng.ShareCardOptions{
 		Theme:      state.activeShareCardTheme(),
 		Title:      baseTitle,
 		ShowFooter: true,

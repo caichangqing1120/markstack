@@ -38,7 +38,8 @@ func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string,
 		}
 		return workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), relative)
 	}
-	source := []byte(current.Editor.CommittedString())
+	source := state.expandDocumentBytesForExport(current, []byte(current.Editor.CommittedString()))
+	source = state.expandWorkspaceBibTeXForExport(current, source)
 	var data []byte
 	var err error
 	opts := exporthtml.Options{BodyFont: state.preferences.BodyFont}

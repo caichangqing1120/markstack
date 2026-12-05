@@ -44,7 +44,8 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 		}
 		return workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), relative)
 	}
-	source := []byte(current.Editor.CommittedString())
+	source := state.expandDocumentBytesForExport(current, []byte(current.Editor.CommittedString()))
+	source = state.expandWorkspaceBibTeXForExport(current, source)
 	options := exportpdf.Options{
 		Title:             current.Title,
 		Header:            state.preferences.PDFHeader,

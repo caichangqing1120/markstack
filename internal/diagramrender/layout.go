@@ -130,6 +130,10 @@ func Layout(source string, measure vectorrender.Measure) (vectorrender.Scene, er
 		return layoutERDiagram(lines[1:], measure)
 	case firstLine == "pie" || strings.HasPrefix(firstLine, "pie "):
 		return layoutPieDiagram(lines, measure)
+	case firstLine == "mindmap":
+		return layoutMindmapDiagram(source, measure)
+	case firstLine == "gantt":
+		return layoutGanttDiagram(lines, measure)
 	}
 	header := strings.Fields(firstLine)
 	if len(header) != 2 || (header[0] != "flowchart" && header[0] != "graph") {

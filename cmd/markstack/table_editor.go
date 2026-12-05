@@ -427,7 +427,8 @@ func (state *model) focusMarkdownGap(current *session.Document, position int) gf
 
 func (state *model) tableActionShortcut(action markdownedit.TableAction) string {
 	switch action {
-	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown:
+	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
+		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow:
 		return ""
 	}
 	return state.keybindingLabel(keybindings.TableRowAbove + keybindings.Action(action))
@@ -443,6 +444,14 @@ func (state *model) tableActionLabel(action markdownedit.TableAction) string {
 		return state.local("上移当前行", "Move row up")
 	case markdownedit.RowMoveDown:
 		return state.local("下移当前行", "Move row down")
+	case markdownedit.ColumnSortAsc:
+		return state.local("按当前列升序排序", "Sort column ascending")
+	case markdownedit.ColumnSortDesc:
+		return state.local("按当前列降序排序", "Sort column descending")
+	case markdownedit.TableAppendSumRow:
+		return state.local("插入数值合计行 (SUM)", "Append SUM summary row")
+	case markdownedit.TableAppendAvgRow:
+		return state.local("插入数值均值行 (AVG)", "Append AVG summary row")
 	}
 	zh, en, _ := (keybindings.TableRowAbove + keybindings.Action(action)).Labels()
 	return state.local(zh, en)
@@ -450,7 +459,8 @@ func (state *model) tableActionLabel(action markdownedit.TableAction) string {
 
 func (state *model) tableActionHint(action markdownedit.TableAction) string {
 	switch action {
-	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown:
+	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
+		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow:
 		return state.tableActionLabel(action)
 	}
 	return state.keybindingHint(state.tableActionLabel(action), keybindings.TableRowAbove+keybindings.Action(action))

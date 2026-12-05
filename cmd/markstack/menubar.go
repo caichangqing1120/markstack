@@ -231,6 +231,10 @@ func (state *model) paragraphMenuItems() []markdownMenuItem {
 		{"表格列左对齐", "Align table column left", markdownedit.AlignLeft}, {"表格列居中", "Center table column", markdownedit.AlignCenter},
 		{"表格列右对齐", "Align table column right", markdownedit.AlignRight}, {"删除整张表格", "Delete table", markdownedit.TableDelete},
 		{"格式化整张表格", "Format table", markdownedit.TableFormat},
+		{"按当前列升序排序", "Sort column ascending", markdownedit.ColumnSortAsc},
+		{"按当前列降序排序", "Sort column descending", markdownedit.ColumnSortDesc},
+		{"插入数值合计行 (SUM)", "Append SUM summary row", markdownedit.TableAppendSumRow},
+		{"插入数值均值行 (AVG)", "Append AVG summary row", markdownedit.TableAppendAvgRow},
 	} {
 		shortcut := ""
 		if option.action <= markdownedit.TableDelete {

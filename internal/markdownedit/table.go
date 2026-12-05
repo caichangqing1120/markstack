@@ -35,6 +35,10 @@ const (
 	RowDuplicate
 	RowMoveUp
 	RowMoveDown
+	ColumnSortAsc
+	ColumnSortDesc
+	TableAppendSumRow
+	TableAppendAvgRow
 )
 
 type TablePatch struct {
@@ -199,7 +203,7 @@ func PatchTable(source []byte, block Block, row, column int, action TableAction)
 		separator.ensureEdges()
 	default:
 		var ok bool
-		if rows, row, ok = applyTableRowOp(action, rows, row); !ok {
+		if rows, row, ok = applyTableRowOp(action, rows, row, column); !ok {
 			return TablePatch{}, ErrReadOnlyBlock
 		}
 	}

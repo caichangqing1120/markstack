@@ -34,7 +34,10 @@ type inlinePreviewPart struct {
 }
 
 func (state *model) markdownPreviewImages(current *session.Document) map[int]markdownPreviewImage {
-	source := current.Text()
+	return state.markdownPreviewImagesForSource(current, current.Text())
+}
+
+func (state *model) markdownPreviewImagesForSource(current *session.Document, source string) map[int]markdownPreviewImage {
 	if state.markdownMediaID == current.ID && state.markdownMediaPath == current.Path && state.markdownMediaSource == source && state.markdownMediaBlocks != nil {
 		return state.markdownMediaBlocks
 	}

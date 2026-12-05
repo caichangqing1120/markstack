@@ -182,17 +182,18 @@ func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palet
 	colW := max(80, body.Width-2*padX)
 	readSize := state.readingSize()
 	lineH := state.markdownBodyLineHeight(readSize)
-	if rp.layoutHash != rp.source || rp.layoutW != colW || rp.layoutSize != readSize || rp.layoutDark != state.dark || rp.layoutFont != state.preferences.BodyFont || rp.layoutThm != state.preferences.ReadingTheme {
-		rp.preview.formulas, rp.preview.displayMath = parseTechnicalMarkdown(&rp.parsed, rp.source, true)
+	expandedSrc := state.expandPathTransclusions(rp.path, rp.source)
+	if rp.layoutHash != expandedSrc || rp.layoutW != colW || rp.layoutSize != readSize || rp.layoutDark != state.dark || rp.layoutFont != state.preferences.BodyFont || rp.layoutThm != state.preferences.ReadingTheme {
+		rp.preview.formulas, rp.preview.displayMath = parseTechnicalMarkdown(&rp.parsed, expandedSrc, true)
 		rp.preview.night = state.dark
 		rp.preview.readingTheme = state.preferences.ReadingTheme
 		rp.preview.mode = readMode
-		rp.preview.source = rp.source
+		rp.preview.source = expandedSrc
 		rp.preview.topOffset = 0
 		rp.preview.Layout(canvas, components.MarkdownStyle{
 			Size: readSize, LineHeight: lineH, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns,
 		}, &rp.parsed, colW, nil, nil, nil)
-		rp.layoutHash = rp.source
+		rp.layoutHash = expandedSrc
 		rp.layoutW = colW
 		rp.layoutSize = readSize
 		rp.layoutDark = state.dark

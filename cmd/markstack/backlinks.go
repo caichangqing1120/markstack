@@ -115,6 +115,7 @@ func (state *model) syncBacklinks() {
 
 func (state *model) refreshBacklinks() {
 	state.backlinks.target = ""
+	state.vaultGraph.localTarget = ""
 	state.syncBacklinks()
 	state.invalidator.Invalidate()
 }
@@ -180,7 +181,30 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 		iconButton(canvas, backlinksRefreshID, icons.RefreshCw, "", state.local("刷新反向链接", "Refresh backlinks"), ui.Rect{X: header.X + header.Width + 4, Y: header.Y + 1, Width: 24, Height: 24}, false, false, palette, state.refreshBacklinks)
 	}
 	canvas.Label(ellipsize(canvas, status, header.Width, 11), header, gfx.TextStyle{Size: 11, Color: palette.muted})
-	panel.rows = ui.Rect{X: bounds.X + 7, Y: bounds.Y + 67, Width: bounds.Width - 14, Height: max(0, bounds.Height-67)}
+	listTop := bounds.Y + 67
+	if state.session.Root != "" {
+		bar := ui.Rect{X: bounds.X + 10, Y: bounds.Y + 64, Width: bounds.Width - 20, Height: 24}
+		globalW := float32(48)
+		globalRect := ui.Rect{X: bar.Right() - globalW, Y: bar.Y + 1, Width: globalW, Height: 22}
+		button(canvas, backlinksGlobalGraphID, state.local("全库", "Vault"), globalRect, false, palette, state.openVaultGraphModal)
+		modeSegW := max(80, min(float32(118), globalRect.X-bar.X-6))
+		modeVal := "list"
+		if state.vaultGraph.localMode {
+			modeVal = "graph"
+		}
+		paintSegmentedControl(canvas, ui.Rect{X: bar.X, Y: bar.Y, Width: modeSegW, Height: 24}, modeVal, []settingOption{
+			{backlinksListModeID, "list", state.local("列表", "List"), state.local("反向链接列表", "Backlinks list")},
+			{backlinksGraphModeID, "graph", state.local("图谱", "Graph"), state.local("局部关系图谱", "Local graph")},
+		}, true, palette, func(v string) {
+			state.vaultGraph.localMode = v == "graph"
+		})
+		listTop = bounds.Y + 92
+	}
+	panel.rows = ui.Rect{X: bounds.X + 7, Y: listTop, Width: bounds.Width - 14, Height: max(0, bounds.Bottom()-listTop)}
+	if state.vaultGraph.localMode && state.session.Root != "" {
+		state.paintLocalGraphPane(canvas, palette, panel.rows)
+		return
+	}
 	const sectionHeaderH = 26
 	totalH := float32(len(panel.data.rows) * backlinkRowHeight)
 	if len(panel.data.unlinked) > 0 {

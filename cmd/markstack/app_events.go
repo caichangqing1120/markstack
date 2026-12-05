@@ -149,6 +149,16 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if result, handled := state.onVaultHealthKey(event); handled {
 		return result
 	}
+	if result, handled := state.onVaultGraphKey(event); handled {
+		return result
+	}
+	if result, handled := state.onManuscriptBinderKey(event); handled {
+		return result
+	}
+	if state.hoverPreview.open && !event.Release && event.Key == gfx.KeyEscape {
+		state.closeHoverPreview()
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
 	if result, handled := state.onSyncConflictKey(event); handled {
 		return result
 	}
@@ -159,12 +169,22 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return result
 	}
 	if !event.Release && event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
-		!state.fileMenuOpen && !state.recentOpen && !state.localHistory.open && !state.sync.conflictModal.open && !state.presentation.open && !state.vaultHealth.open && !state.changeset.open && state.fileAction != fileActionTrashConfirm && state.pendingFormatCompositionFocus().IsZero() {
+		!state.fileMenuOpen && !state.recentOpen && !state.localHistory.open && !state.sync.conflictModal.open && !state.presentation.open && !state.vaultHealth.open && !state.vaultGraph.open && !state.manuscriptBinder.open && !state.changeset.open && state.fileAction != fileActionTrashConfirm && state.pendingFormatCompositionFocus().IsZero() {
 		if result := state.onShortcut(event); result.Handled {
 			return result
 		}
 		if result, ok := state.handleNavShortcut(event); ok {
 			return result
+		}
+	}
+	if event.Target == tagsRenameInputID && state.tags.renaming {
+		switch event.Key {
+		case gfx.KeyEnter:
+			state.applyTagRenameToChangeset(state.tags.activeTag, state.tags.ensureRenameEditor().String())
+			return gfx.EventResult{Handled: true, Repaint: true}
+		case gfx.KeyEscape:
+			state.tags.renaming = false
+			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
 	if event.Target == treeNameID && state.fileAction != fileActionNone {
@@ -498,6 +518,12 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if event.Kind == gfx.PointerDown {
 		state.lastPointerModifiers = event.Modifiers
 	}
+	if result, handled := state.onVaultGraphPointer(event); handled {
+		return result
+	}
+	if result := state.onHoverPreviewPointer(event); result.Handled || result.Repaint {
+		return result
+	}
 	if result := state.onAISwitcherPointer(event); result.Handled {
 		return result
 	}
@@ -757,6 +783,9 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if state.renderedContext.open {
 		return state.scrollRenderedContext(event)
 	}
+	if result := state.onUpdatePromptScroll(event); result.Handled {
+		return result
+	}
 	if result := state.onPresentationScroll(event); result.Handled {
 		return result
 	}
@@ -764,6 +793,15 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		return result
 	}
 	if result := state.onVaultHealthScroll(event); result.Handled {
+		return result
+	}
+	if result := state.onVaultGraphScroll(event); result.Handled {
+		return result
+	}
+	if result := state.onManuscriptBinderScroll(event); result.Handled {
+		return result
+	}
+	if result := state.onHoverPreviewScroll(event); result.Handled {
 		return result
 	}
 	if result := state.onSyncConflictScroll(event); result.Handled {

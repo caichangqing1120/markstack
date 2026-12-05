@@ -172,7 +172,7 @@ func (view settingsView) contentHeight() float32 {
 	case settingsMCP:
 		return view.mcpSectionContentHeight() + bottomPad
 	case settingsAbout:
-		updatesH := view.headingH() + 2*view.rowH() + view.subRowH() + view.aboutUpdateStatusH()
+		updatesH := view.headingH() + 2*view.rowH() + view.subRowH() + view.aboutUpdateStatusH() + view.aboutUpdateNotesPreviewH()
 		return view.aboutColophonH() + view.groupGap() +
 			updatesH + view.groupGap() +
 			view.headingH() + view.aboutLinksH() + bottomPad

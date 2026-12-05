@@ -173,6 +173,8 @@ func (state *model) buildNativeMenus() []app.Menu {
 				Submenu: []app.MenuBarItem{
 					{Title: local("导出 PDF…", "Export PDF…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActivePDF) })},
 					{Title: local("导出 DOCX…", "Export DOCX…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveDOCX) })},
+					{Title: local("多章成书合订导出…", "Manuscript Binder…"), OnSelect: run(state.openManuscriptBinderModal)},
+					{Title: local("导入 CSV / TSV 为表格…", "Import CSV / TSV as Table…"), OnSelect: run(state.importCSVFromPicker)},
 					{Title: local("导出 HTML…", "Export HTML…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveHTML) })},
 					{Title: local("导出长图 (PNG)…", "Export Long Image (PNG)…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActivePNG) })},
 					{Title: local("导出分享卡片 (PNG)…", "Export Share Card (PNG)…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveShareCard) })},
@@ -238,6 +240,10 @@ func (state *model) buildNativeMenus() []app.Menu {
 		{"列居中对齐", "Align Center", markdownedit.AlignCenter},
 		{"列右对齐", "Align Right", markdownedit.AlignRight},
 		{"格式化表格", "Format Table", markdownedit.TableFormat},
+		{"按当前列升序排序", "Sort Column Ascending", markdownedit.ColumnSortAsc},
+		{"按当前列降序排序", "Sort Column Descending", markdownedit.ColumnSortDesc},
+		{"插入数值合计行 (SUM)", "Append SUM Row", markdownedit.TableAppendSumRow},
+		{"插入数值均值行 (AVG)", "Append AVG Row", markdownedit.TableAppendAvgRow},
 		{"删除整张表格", "Delete Table", markdownedit.TableDelete},
 	} {
 		act := opt.action
@@ -327,6 +333,7 @@ func (state *model) buildNativeMenus() []app.Menu {
 				state.changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = !next.HideFormatBar })
 			})},
 			{Title: local("显示大纲与反向链接", "Show Outline & Backlinks"), Shortcut: chord(keybindings.ViewOutline), Checked: key.outline && !key.aiChat, OnSelect: run(state.toggleOutlinePane)},
+			item("全库知识图谱…", "Knowledge Graph…", state.openVaultGraphModal),
 			itemKey("AI 快捷写作", "AI Quick Writing", keybindings.AIQuickPrompt, state.openAIQuickPrompt),
 			{Title: local("AI 助手面板", "AI Assistant Panel"), Shortcut: chord(keybindings.ViewAIChat), Checked: key.aiChat, OnSelect: run(state.toggleAIChatPanel)},
 			sep,
@@ -335,6 +342,9 @@ func (state *model) buildNativeMenus() []app.Menu {
 			{Title: local("沉浸写作", "Distraction-Free Mode"), Checked: key.zen, OnSelect: run(state.toggleZen)},
 			{Title: local("演示放映模式", "Slide Presentation Mode"), Disabled: !key.canRead, OnSelect: run(state.startPresentation)},
 			{Title: local("固定当前文档到对照栏", "Pin Document to Reference Split"), OnSelect: run(state.pinCurrentToReferencePane)},
+			{Title: local("在独立新窗口打开当前文档", "Open Active Note in New Window"), OnSelect: run(state.openActiveTabInNewWindow)},
+			{Title: local("将当前章节拆分为独立笔记", "Extract Section to Note"), Disabled: !key.canFormat, OnSelect: run(state.extractCurrentSectionToNote)},
+			{Title: local("中英排版精修检查", "Check CJK/Latin Typography"), Disabled: !key.canFormat, OnSelect: run(state.runLocalTypographyLint)},
 			sep,
 			itemKey("命令面板…", "Command Palette…", keybindings.PaletteCommands, func() { state.openPalette(false, gfx.ID{}) }),
 			itemKey("快速打开文件…", "Quick Open File…", keybindings.PaletteFiles, func() { state.openPalette(true, gfx.ID{}) }),
@@ -365,6 +375,16 @@ func (state *model) buildNativeMenus() []app.Menu {
 			Title:    local(t.zh, t.en),
 			Checked:  key.readingTheme == themeKey,
 			OnSelect: run(func() { state.changeFormatPreference(func(next *session.Preferences) { next.ReadingTheme = themeKey }) }),
+		})
+	}
+	for _, ct := range state.workspaceCustomThemes() {
+		ctCopy := ct
+		themeItems = append(themeItems, app.MenuBarItem{
+			Title:   ctCopy.Name,
+			Checked: key.readingTheme == ctCopy.Key,
+			OnSelect: run(func() {
+				state.changeFormatPreference(func(next *session.Preferences) { next.ReadingTheme = ctCopy.Key })
+			}),
 		})
 	}
 	themeMenu := app.Menu{Title: local("主题", "Themes"), Items: themeItems}

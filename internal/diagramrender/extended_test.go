@@ -50,6 +50,30 @@ func TestExtendedMermaidDiagramTypes(t *testing.T) {
 			wantSVG:  "65.0%",
 			wantFill: "#3b82f6",
 		},
+		{
+			name: "mindmap",
+			src: "mindmap\n" +
+				"  root((墨栈核心))\n" +
+				"    原生引擎\n" +
+				"      Go 1.26\n" +
+				"      Viva GPU\n" +
+				"    知识图谱\n" +
+				"      双链分析\n",
+			wantSVG:  "墨栈核心",
+			wantFill: "#dbeafe",
+		},
+		{
+			name: "gantt",
+			src: "gantt\n" +
+				"  title 旗舰发布排期\n" +
+				"  dateFormat YYYY-MM-DD\n" +
+				"  section 研发阶段\n" +
+				"  知识图谱 :done, g1, 2026-01-01, 5d\n" +
+				"  多章成书 :active, g2, after g1, 4d\n" +
+				"  无头验收 :crit, g3, after g2, 2d\n",
+			wantSVG:  "多章成书",
+			wantFill: "#60a5fa",
+		},
 	}
 
 	for _, tc := range cases {
@@ -84,6 +108,8 @@ func TestExtendedMermaidDiagramTypes(t *testing.T) {
 		"stateDiagram-v2\nstate A {\n",
 		"erDiagram\nA -- B\n",
 		"classDiagram\n",
+		"mindmap\n",
+		"gantt\nsection A\nInvalidRowWithoutColon\n",
 	} {
 		if _, err := Layout(bad, nil); err == nil {
 			t.Errorf("expected ErrUnsupported for malformed %q", bad)

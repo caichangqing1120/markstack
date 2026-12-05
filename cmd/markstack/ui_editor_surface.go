@@ -230,6 +230,9 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	canvas.Fill(bounds, palette.background)
 	current := state.session.Current()
 	source := current.Text()
+	if state.mode == readMode && strings.Contains(source, "![[") {
+		source = state.expandDocumentTransclusions(current, source)
+	}
 	readingSize := state.readingSize()
 	bodyLineHeight := state.markdownBodyLineHeight(readingSize)
 	x, width := state.markdownColumn(bounds)
@@ -298,7 +301,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			state.preview.sourceBlocks = sourceBlocks
 			normalizeRenderedTasks(&state.parsed, sourceBlocks)
 			state.projectRenderedComposition()
-			images := state.markdownPreviewImages(current)
+			images := state.markdownPreviewImagesForSource(current, source)
 			state.preview.night = state.dark
 			state.preview.topOffset = 0
 			if formatted {

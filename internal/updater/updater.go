@@ -24,7 +24,9 @@ type Config struct {
 
 type Client struct {
 	client     *update.Client
+	httpClient *http.Client
 	version    string
+	channel    string
 	directory  string
 	executable string
 	install    func(update.InstallOptions, func()) error
@@ -36,6 +38,8 @@ type Offer struct {
 	Version          string
 	FullSize         int64
 	PatchSize        int64
+	Notes            string
+	NotesURL         string
 	owner            *Client
 	version          string
 	full, patchAsset update.Asset
@@ -93,7 +97,7 @@ func New(config Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{client: client, version: config.Version, directory: directory, install: update.Install, allowDelta: allowDelta, feedURL: config.FeedURL}, nil
+	return &Client{client: client, httpClient: config.HTTP, version: config.Version, channel: config.Channel, directory: directory, install: update.Install, allowDelta: allowDelta, feedURL: config.FeedURL}, nil
 }
 
 func (client *Client) Check(ctx context.Context) (*Offer, error) {
@@ -118,6 +122,7 @@ func (client *Client) Check(ctx context.Context) (*Offer, error) {
 		return nil, fmt.Errorf("%w: missing Windows installer", update.ErrNoAsset)
 	}
 	offer := &Offer{owner: client, version: feed.Latest.Version, Version: feed.Latest.Version, FullSize: full.Size, full: full}
+	offer.Notes, offer.NotesURL = client.fetchReleaseNotes(ctx, feed.Latest.Version, feed.Latest.NotesURL)
 	if client.allowDelta {
 		for _, asset := range feed.Latest.Assets {
 			if asset.OS != full.OS || asset.Arch != full.Arch {

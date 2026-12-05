@@ -4,8 +4,13 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
+	"time"
 
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
@@ -13,11 +18,15 @@ import (
 )
 
 var (
-	tagsTabID     = controlTree.ID(page, "tags-tab")
-	tagsRefreshID = controlTree.ID(page, "tags-refresh")
-	tagsBackAllID = controlTree.ID(page, "tags-back-all")
-	tagRows       = controlTree.Sub(page, controlTree.Name("tag-rows"))
-	tagFileRows   = controlTree.Sub(page, controlTree.Name("tag-file-rows"))
+	tagsTabID          = controlTree.ID(page, "tags-tab")
+	tagsRefreshID      = controlTree.ID(page, "tags-refresh")
+	tagsBackAllID      = controlTree.ID(page, "tags-back-all")
+	tagsRenameOpenID   = controlTree.ID(page, "tags-rename-open")
+	tagsRenameInputID  = controlTree.ID(page, "tags-rename-input")
+	tagsRenameApplyID  = controlTree.ID(page, "tags-rename-apply")
+	tagsRenameCancelID = controlTree.ID(page, "tags-rename-cancel")
+	tagRows            = controlTree.Sub(page, controlTree.Name("tag-rows"))
+	tagFileRows        = controlTree.Sub(page, controlTree.Name("tag-file-rows"))
 )
 
 type tagsData struct {
@@ -26,14 +35,25 @@ type tagsData struct {
 }
 
 type tagsPanel struct {
-	selected  bool
-	root      string
-	activeTag string
-	scan      panelScan[tagsData]
-	data      tagsData
-	err       error
-	rows      ui.Rect
-	scroll    float32
+	selected     bool
+	root         string
+	activeTag    string
+	renaming     bool
+	renameEditor *text.Editor
+	renameInput  app.TextInput
+	renameRect   ui.Rect
+	scan         panelScan[tagsData]
+	data         tagsData
+	err          error
+	rows         ui.Rect
+	scroll       float32
+}
+
+func (panel *tagsPanel) ensureRenameEditor() *text.Editor {
+	if panel.renameEditor == nil {
+		panel.renameEditor = text.NewEditor("")
+	}
+	return panel.renameEditor
 }
 
 const tagRowHeight = 36
@@ -111,15 +131,57 @@ func (state *model) paintTagsPane(canvas *gfx.Canvas, palette colors, bounds ui.
 		backSize := float32(24)
 		iconButton(canvas, tagsBackAllID, icons.ArrowLeft, "", local("返回全部标签", "Back to all tags"), ui.Rect{X: header.X, Y: header.Y + 1, Width: backSize, Height: backSize}, false, false, palette, func() {
 			panel.activeTag = ""
+			panel.renaming = false
 			panel.scroll = 0
 		})
-		titleRect := ui.Rect{X: header.X + backSize + 6, Y: header.Y, Width: max(0, header.Width-backSize-6), Height: header.Height}
+		renBtnW := float32(50)
+		renBtnRect := ui.Rect{X: header.Right() - renBtnW, Y: header.Y + 2, Width: renBtnW, Height: 22}
+		tagCopy := activeSummary.Name
+		button(canvas, tagsRenameOpenID, local("重命名", "Rename"), renBtnRect, panel.renaming, palette, func() {
+			panel.renaming = !panel.renaming
+			if panel.renaming {
+				panel.renameEditor = text.NewEditor(tagCopy)
+				state.focusRequest = tagsRenameInputID
+			}
+		})
+		titleRect := ui.Rect{X: header.X + backSize + 6, Y: header.Y, Width: max(0, renBtnRect.X-(header.X+backSize+10)), Height: header.Height}
 		canvas.Label(ellipsizeWeight(canvas, "#"+activeSummary.Name, titleRect.Width, 12, gfx.WeightSemibold), titleRect, gfx.TextStyle{Size: 12, Weight: gfx.WeightSemibold, Color: palette.ink})
 	} else {
+		panel.renaming = false
 		canvas.Label(ellipsize(canvas, status, header.Width, 11), header, gfx.TextStyle{Size: 11, Color: palette.muted})
 	}
 
-	panel.rows = ui.Rect{X: bounds.X + 7, Y: bounds.Y + 67, Width: bounds.Width - 14, Height: max(0, bounds.Height-67)}
+	rowsTop := bounds.Y + 67
+	if activeSummary != nil && panel.renaming {
+		barY := bounds.Y + 65
+		cancelRect := ui.Rect{X: bounds.Right() - 10 - 24, Y: barY, Width: 24, Height: 25}
+		applyRect := ui.Rect{X: cancelRect.X - 4 - 46, Y: barY, Width: 46, Height: 25}
+		iconButton(canvas, tagsRenameCancelID, icons.X, "", local("取消重命名", "Cancel rename"), cancelRect, false, false, palette, func() {
+			panel.renaming = false
+		})
+		oldTag := activeSummary.Name
+		ed := panel.ensureRenameEditor()
+		button(canvas, tagsRenameApplyID, local("预览", "Diff"), applyRect, false, palette, func() {
+			state.applyTagRenameToChangeset(oldTag, ed.String())
+		})
+		panel.renameRect = ui.Rect{X: bounds.X + 10, Y: barY, Width: max(50, applyRect.X-(bounds.X+10)-6), Height: 25}
+		theme, _ := state.look()
+		theme.Metrics.FontSizeM = 12
+		val := ed.String()
+		focused := canvas.Focused() == tagsRenameInputID
+		components.PaintInput(canvas, theme, panel.renameRect, components.InputSnapshot{
+			ID:              tagsRenameInputID,
+			Label:           local("新标签名", "New tag name"),
+			Value:           val,
+			Placeholder:     local("输入新标签名…", "New tag…"),
+			Focused:         focused,
+			PlatformEditing: focused && val != "",
+			ShowCaret:       focused && val == "",
+		})
+		rowsTop = bounds.Y + 95
+	}
+
+	panel.rows = ui.Rect{X: bounds.X + 7, Y: rowsTop, Width: bounds.Width - 14, Height: max(0, bounds.Bottom()-rowsTop)}
 	if state.session.Root == "" || (panel.scan.ready == nil && len(panel.data.tags) == 0 && panel.err == nil) {
 		empty := local("暂无 #tag 或 Frontmatter tags", "No #tags or frontmatter tags found")
 		if state.session.Root == "" {
@@ -202,5 +264,44 @@ func (state *model) openTaggedFile(relative string) {
 	state.resetDocumentView()
 	state.recordRecentFile(doc.Path)
 	state.deferEditingFocus()
+	state.invalidator.Invalidate()
+}
+
+func (state *model) applyTagRenameToChangeset(oldTag, newTag string) {
+	if state.session.Root == "" {
+		return
+	}
+	planned, err := workspace.PlanTagRename(state.session.Root, oldTag, newTag)
+	if err != nil {
+		state.message = err.Error()
+		state.showToast(err.Error(), err.Error())
+		return
+	}
+	if len(planned) == 0 {
+		msg := state.local("没有需要修改的标签内容", "No matching tag changes needed")
+		state.message = msg
+		state.showToast(msg, msg)
+		return
+	}
+	items := make([]changesetFileItem, len(planned))
+	for i, p := range planned {
+		items[i] = changesetFileItem{
+			RelSlash:     p.RelSlash,
+			AbsPath:      p.AbsPath,
+			OriginalText: p.Original,
+			ProposedText: p.Proposed,
+		}
+	}
+	cleanNew := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(newTag), "#"))
+	title := fmt.Sprintf(state.local("全库重命名标签 #%s → #%s", "Rename tag #%s → #%s"), oldTag, cleanNew)
+	if cleanNew == "" {
+		title = fmt.Sprintf(state.local("全库移除标签 #%s", "Remove tag #%s"), oldTag)
+	}
+	csID := fmt.Sprintf("tag-rename-%d", time.Now().UnixNano())
+	if err := state.enqueueWorkspaceChangeset(csID, title, items); err != nil {
+		state.message = err.Error()
+		return
+	}
+	state.tags.renaming = false
 	state.invalidator.Invalidate()
 }

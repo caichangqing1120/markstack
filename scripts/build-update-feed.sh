@@ -20,8 +20,26 @@ for previous in "$@"; do patches+=(--patch-from "$previous"); done
 shopt -s nullglob
 stale=("$dist"/*.patch)
 [[ ${#stale[@]} == 0 ]]
+if [[ -n "${MARKSTACK_RELEASE_NOTES_FILE:-}" && -f "$MARKSTACK_RELEASE_NOTES_FILE" ]]; then
+    cp -- "$MARKSTACK_RELEASE_NOTES_FILE" "$dist/release-notes.md"
+elif [[ ! -f "$dist/release-notes.md" ]]; then
+    if [[ -f CHANGELOG.md ]]; then
+        awk -v ver="v$version" '
+            $0 == "## " ver { found=1; next }
+            found && /^## v[0-9]/ { exit }
+            found { print }
+        ' CHANGELOG.md > "$dist/release-notes.md"
+    fi
+    if [[ ! -s "$dist/release-notes.md" ]]; then
+        {
+            printf '## MarkStack v%s\n\n' "$version"
+            git log -n 12 --no-merges --pretty=format:'- %s' HEAD
+            printf '\n'
+        } > "$dist/release-notes.md"
+    fi
+fi
 go tool viva feed --version "$version" --channel "$channel" --dir "$dist" --base-url "$base_url" \
-    --valid-for 8760h --patch-max-ratio 0.6 ${patches[@]+"${patches[@]}"}
+    --notes "$base_url/release-notes.md" --valid-for 8760h --patch-max-ratio 0.6 ${patches[@]+"${patches[@]}"}
 go run ./scripts/verify-update-feed.go "$dist/latest.json" "$dist/latest.json.sig"
 
 {
@@ -32,5 +50,5 @@ go run ./scripts/verify-update-feed.go "$dist/latest.json" "$dist/latest.json.si
 } > "$dist/THIRD-PARTY-NOTICES.txt"
 
 cd -- "$dist"
-shasum -a 256 ./*.zip ./*.exe ./*.tar.gz ./*.deb ./*.patch latest.json latest.json.sig THIRD-PARTY-NOTICES.txt > SHA256SUMS
+shasum -a 256 ./*.zip ./*.exe ./*.tar.gz ./*.deb ./*.patch latest.json latest.json.sig release-notes.md THIRD-PARTY-NOTICES.txt > SHA256SUMS
 shasum -a 256 -c SHA256SUMS

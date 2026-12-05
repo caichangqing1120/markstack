@@ -120,7 +120,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintDocument(canvas, theme, palette, editorBounds)
 	state.outlinePanel.filterRect, state.outlinePanel.rowsRect = ui.Rect{}, ui.Rect{}
 	state.backlinks.rows = ui.Rect{}
-	state.tags.rows = ui.Rect{}
+	state.tags.rows, state.tags.renameRect = ui.Rect{}, ui.Rect{}
 	state.aiChat.messagesRect = ui.Rect{}
 	if outlineWidth > 0 {
 		state.paintRightPane(canvas, theme, palette, ui.Rect{X: content.X + content.Width, Y: content.Y, Width: outlineWidth, Height: content.Height})
@@ -136,7 +136,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintMCPPicker(canvas, palette, editorBounds)
 	state.paintAISwitcher(canvas, palette, viewport)
 	state.paintPaneResize(canvas, size, sidebarWidth, outlineWidth, statusHeight, topBarHeight)
-	if !state.focusRequest.IsZero() && state.focusRequest != aiChatInputID && (state.focusRequest == renderedModeID || state.focusRequest == renderedSelectionID || state.focusRequest == readModeID || state.sourceRect.Width > 0 || state.rich.rect.Width > 0 || state.html.inputRect.Width > 0 || state.findRect.Width > 0 || state.linkRect.Width > 0 || state.workspaceSearch.rect.Width > 0 || state.treeNameRect.Width > 0 || state.outlinePanel.filterRect.Width > 0 || state.codeBlock.active || state.table.active || state.imageInspector.open) {
+	if !state.focusRequest.IsZero() && state.focusRequest != aiChatInputID && (state.focusRequest == renderedModeID || state.focusRequest == renderedSelectionID || state.focusRequest == readModeID || state.sourceRect.Width > 0 || state.rich.rect.Width > 0 || state.html.inputRect.Width > 0 || state.findRect.Width > 0 || state.linkRect.Width > 0 || state.workspaceSearch.rect.Width > 0 || state.treeNameRect.Width > 0 || state.outlinePanel.filterRect.Width > 0 || state.vaultGraph.filterRect.Width > 0 || state.manuscriptBinder.titleRect.Width > 0 || state.tags.renameRect.Width > 0 || state.codeBlock.active || state.table.active || state.imageInspector.open) {
 		_, eventPass := canvas.ClickTarget()
 		if !eventPass {
 			if state.focusReset {
@@ -169,9 +169,12 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	if state.recentOpen {
 		state.paintRecentPanel(canvas, palette, viewport)
 	}
+	state.paintHoverPagePreview(canvas, theme, palette, viewport)
 	state.paintLocalHistory(canvas, palette, viewport)
 	state.paintSyncConflictModal(canvas, palette, viewport)
 	state.paintVaultHealthModal(canvas, palette, viewport)
+	state.paintVaultGraphModal(canvas, theme, palette, viewport)
+	state.paintManuscriptBinderModal(canvas, theme, palette, viewport)
 	state.paintChangesetModal(canvas, palette, viewport)
 	state.paintConfirmation(canvas, palette, viewport)
 	if state.fileAction == fileActionTrashConfirm {
@@ -183,7 +186,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintDiskReloadConfirmation(canvas, palette, viewport)
 	state.paintPresentationOverlay(canvas, theme, palette, viewport)
 	state.paintRenderedContextMenu(canvas, theme, viewport)
-	if state.palette.query == nil && !state.fileMenuOpen && !state.appearanceOpen && !state.statsOpen && state.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.recentOpen && !state.localHistory.open && !state.sync.conflictModal.open && !state.presentation.open && !state.vaultHealth.open && !state.changeset.open && state.session.Pending() == nil && state.fileAction != fileActionTrashConfirm && !state.imageInspector.open && !state.mediaManager.open && state.diskWatch.confirm == nil {
+	if state.palette.query == nil && !state.fileMenuOpen && !state.appearanceOpen && !state.statsOpen && state.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.recentOpen && !state.localHistory.open && !state.sync.conflictModal.open && !state.presentation.open && !state.vaultHealth.open && !state.vaultGraph.open && !state.manuscriptBinder.open && !state.hoverPreview.open && !state.changeset.open && state.session.Pending() == nil && state.fileAction != fileActionTrashConfirm && !state.imageInspector.open && !state.mediaManager.open && state.diskWatch.confirm == nil {
 		state.chromeTooltip.ShowOnFocus()
 		state.chromeTooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
 	}

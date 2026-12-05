@@ -3,14 +3,62 @@ package main
 import (
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
-var writingGoalChipIDs = controlTree.Sub(page, controlTree.Name("writing-goal-chips"))
+var (
+	writingGoalChipIDs = controlTree.Sub(page, controlTree.Name("writing-goal-chips"))
+	focusTimerToggleID = controlTree.ID(page, "focus-timer-toggle")
+	focusTimerResetID  = controlTree.ID(page, "focus-timer-reset")
+	writingGoalPresets = [...]int{0, 500, 1000, 2000, 5000}
+)
 
-var writingGoalPresets = [...]int{0, 500, 1000, 2000, 5000}
+const defaultFocusTimerSeconds = 25 * 60
+
+type focusTimerState struct {
+	running   bool
+	remaining time.Duration
+	deadline  time.Time
+}
+
+func (ft *focusTimerState) currentRemaining(now time.Time) time.Duration {
+	if ft.running {
+		rem := ft.deadline.Sub(now)
+		if rem <= 0 {
+			ft.running = false
+			ft.remaining = 0
+			return 0
+		}
+		return rem
+	}
+	if ft.remaining <= 0 {
+		return defaultFocusTimerSeconds * time.Second
+	}
+	return ft.remaining
+}
+
+func (ft *focusTimerState) toggle(now time.Time) {
+	if ft.running {
+		ft.remaining = max(0, ft.deadline.Sub(now))
+		ft.running = false
+		return
+	}
+	rem := ft.remaining
+	if rem <= 0 {
+		rem = defaultFocusTimerSeconds * time.Second
+	}
+	ft.remaining = rem
+	ft.deadline = now.Add(rem)
+	ft.running = true
+}
+
+func (ft *focusTimerState) reset() {
+	ft.running = false
+	ft.remaining = defaultFocusTimerSeconds * time.Second
+}
 
 func writingGoalProgress(words, goal int) float32 {
 	if goal <= 0 || words <= 0 {
@@ -66,4 +114,29 @@ func (state *model) paintWritingGoalSection(canvas *gfx.Canvas, palette colors, 
 			state.changeSettings(prefs)
 		})
 	}
+
+	// Quiet 25-minute Focus Timer row
+	timerY := barY + 28
+	now := time.Now()
+	rem := state.focusTimer.currentRemaining(now)
+	if state.focusTimer.running {
+		canvas.RequestFrame()
+	}
+	totalSec := int((rem + 999*time.Millisecond) / time.Second)
+	mm := totalSec / 60
+	ss := totalSec % 60
+	timerLabel := fmt.Sprintf(local("专注计时 %02d:%02d", "Focus %02d:%02d"), mm, ss)
+	resetRect := ui.Rect{X: bounds.Right() - 44, Y: timerY, Width: 44, Height: 22}
+	toggleRect := ui.Rect{X: resetRect.X - 48, Y: timerY, Width: 44, Height: 22}
+	canvas.Label(timerLabel, ui.Rect{X: bounds.X, Y: timerY + 2, Width: max(60, toggleRect.X-bounds.X-6), Height: 18}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.inkSecondary})
+	toggleText := local("开始", "Start")
+	if state.focusTimer.running {
+		toggleText = local("暂停", "Pause")
+	}
+	button(canvas, focusTimerToggleID, toggleText, toggleRect, state.focusTimer.running, palette, func() {
+		state.focusTimer.toggle(time.Now())
+	})
+	button(canvas, focusTimerResetID, local("重置", "Reset"), resetRect, false, palette, func() {
+		state.focusTimer.reset()
+	})
 }

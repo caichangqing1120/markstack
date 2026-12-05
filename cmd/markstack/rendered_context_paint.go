@@ -309,7 +309,7 @@ func (state *model) renderedContextCanTable(menu renderedContextMenu) bool {
 
 func (state *model) performRenderedContextTable(menu renderedContextMenu, index int) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
-	if index < 0 || index > int(markdownedit.RowMoveDown) || !state.renderedContextCanTable(menu) {
+	if index < 0 || index > int(markdownedit.TableAppendAvgRow) || !state.renderedContextCanTable(menu) {
 		return result
 	}
 	return state.applyTableAction(markdownedit.TableAction(index), false)
@@ -324,7 +324,9 @@ func (state *model) paintRenderedTableSubmenu(canvas *gfx.Canvas, theme ui.Theme
 		markdownedit.ColumnLeft, markdownedit.ColumnRight, markdownedit.ColumnDelete,
 		markdownedit.AlignLeft, markdownedit.AlignCenter, markdownedit.AlignRight,
 		markdownedit.TableDelete,
-		markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown, markdownedit.TableFormat,
+		markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
+		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow,
+		markdownedit.TableFormat,
 	}
 	items := make([]components.ContextMenuItem, 0, len(tableSubActions))
 	for _, action := range tableSubActions {

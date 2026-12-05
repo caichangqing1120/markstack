@@ -272,6 +272,19 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 		label := fmt.Sprintf("%s · 前 %d KiB / %.1f MiB", largePreviewText, workspace.LargePreviewSize>>10, float64(document.DiskSize())/(1<<20))
 		canvas.DrawIcon(icons.Info, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.muted)
 		canvas.Label(ellipsize(canvas, label, bar.Width-22, palette.textSize(12)), ui.Rect{X: bar.X + 20, Y: bar.Y, Width: max(0, bar.Width-20), Height: bar.Height}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
+	} else if document.Kind == workspace.PlainKind && isTabularDataFile(document.Path) && (strings.ContainsRune(document.Text(), ',') || strings.ContainsRune(document.Text(), '\t')) {
+		bar := reserve(34, palette.bar, palette.border).Inset(gfx.Insets{Left: 14, Right: 14})
+		btnW := float32(142)
+		btnRect := ui.Rect{X: bar.Right() - btnW, Y: bar.Y + 5, Width: btnW, Height: 24}
+		docPath := document.Path
+		button(canvas, csvOpenTableViewBtnID, state.local("转为表格视图编辑", "Open as Table"), btnRect, false, palette, func() {
+			state.openCSVFileAsMarkdownTable(docPath)
+		})
+		hint := state.local("检测到 CSV / TSV 结构化表格数据，可转换为可视化 Markdown 表格进行排序与求和", "CSV / TSV tabular file detected — open as visual Markdown table to sort & summarize")
+		canvas.DrawIcon(icons.Table, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.accent)
+		canvas.Label(ellipsize(canvas, hint, max(40, btnRect.X-(bar.X+22)-8), palette.textSize(12)), ui.Rect{
+			X: bar.X + 22, Y: bar.Y, Width: max(40, btnRect.X-(bar.X+22)-8), Height: bar.Height,
+		}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
 	}
 	entry, watched := state.diskWatch.entries[document]
 	dirty := document.Dirty() || state.documentComposing(document)

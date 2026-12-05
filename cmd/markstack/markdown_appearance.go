@@ -39,11 +39,7 @@ func markdownAppearanceFor(dark bool, palette colors) markdownAppearance {
 }
 
 func (state *model) markdownAppearance(palette colors) markdownAppearance {
-	theme := state.preferences.ReadingTheme
-	if theme == "soft" && state.mode != readMode && state.mode != splitMode {
-		theme = "standard"
-	}
-	return readingAppearance(theme, state.dark, palette)
+	return readingAppearance(state.preferences.ReadingTheme, state.dark, palette)
 }
 
 type readingColors struct {

@@ -279,18 +279,18 @@ func (state *model) openBacklink(link workspace.Backlink) {
 	relative := filepath.FromSlash(link.Relative)
 	snapshot, err := workspace.LoadWorkspaceMarkdown(root, relative)
 	if err != nil || sha256.Sum256(snapshot.Bytes) != link.Fingerprint {
-		state.message = "反向链接已变化，请刷新"
+		state.message = state.local("反向链接已变化，请刷新", "Backlinks changed; please refresh")
 		return
 	}
 	for _, document := range state.session.Tabs {
 		if document.SavedLocation() == snapshot.Location() && (document.Dirty() || !document.MatchesSavedRevision(snapshot)) {
-			state.message = "引用文档有未保存或外部修改，无法定位到旧行号"
+			state.message = state.local("引用文档有未保存或外部修改，无法定位到旧行号", "Target file has unsaved or external edits; cannot jump to stale line")
 			return
 		}
 	}
 	document, err := state.session.OpenWorkspaceMarkdown(relative)
 	if err != nil || !document.MatchesSavedRevision(snapshot) || link.ByteOffset < 0 || link.ByteOffset >= len(document.Text()) {
-		state.message = "反向链接已变化，请刷新"
+		state.message = state.local("反向链接已变化，请刷新", "Backlinks changed; please refresh")
 		return
 	}
 	state.resetDocumentView()

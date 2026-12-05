@@ -180,6 +180,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		state.paintRecentPanel(canvas, palette, viewport)
 	}
 	state.paintLocalHistory(canvas, palette, viewport)
+	state.paintSyncConflictModal(canvas, palette, viewport)
 	state.paintConfirmation(canvas, palette, viewport)
 	if state.fileAction == fileActionTrashConfirm {
 		state.paintTreeTrashConfirmation(canvas, palette, viewport)
@@ -189,7 +190,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintMediaManager(canvas, palette, viewport)
 	state.paintDiskReloadConfirmation(canvas, palette, viewport)
 	state.paintRenderedContextMenu(canvas, theme, viewport)
-	if state.palette.query == nil && !state.fileMenuOpen && !state.appearanceOpen && !state.statsOpen && state.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.recentOpen && !state.localHistory.open && state.session.Pending() == nil && state.fileAction != fileActionTrashConfirm && !state.imageInspector.open && !state.mediaManager.open && state.diskWatch.confirm == nil {
+	if state.palette.query == nil && !state.fileMenuOpen && !state.appearanceOpen && !state.statsOpen && state.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.recentOpen && !state.localHistory.open && !state.sync.conflictModal.open && state.session.Pending() == nil && state.fileAction != fileActionTrashConfirm && !state.imageInspector.open && !state.mediaManager.open && state.diskWatch.confirm == nil {
 		state.chromeTooltip.ShowOnFocus()
 		state.chromeTooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
 	}
@@ -1283,7 +1284,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	key := previewLayoutKey{
 		documentID: current.ID, path: current.Path, source: source,
 		width: width, size: readingSize, scale: canvas.PixelScale(), readingTheme: state.preferences.ReadingTheme, night: state.dark, mode: state.mode, editingInline: editingInline,
-		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, formatted: formatted,
+		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, formatted: formatted,
 	}
 	if activeTable != nil {
 		key.tableActive = true

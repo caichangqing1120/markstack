@@ -1,7 +1,13 @@
 package main
 
 import (
+	"context"
+	"encoding/binary"
 	"fmt"
+	"hash/fnv"
+	"io/fs"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/vivaui/viva/app"
@@ -42,10 +48,14 @@ type diskReloadRequest struct {
 }
 
 type diskWatch struct {
-	entries map[*session.Document]diskWatchEntry
-	timer   *time.Timer
-	due     time.Time
-	confirm *diskReloadRequest
+	entries    map[*session.Document]diskWatchEntry
+	timer      *time.Timer
+	due        time.Time
+	confirm    *diskReloadRequest
+	treeRoot   string
+	treeDigest uint64
+	treeSeeded bool
+	treeScan   panelScan[uint64]
 }
 
 func (state *model) onReadOnlyTextEvent(event app.TextEvent) (app.TextState, error) {
@@ -93,7 +103,13 @@ func (state *model) syncDiskWatch() {
 		}
 		watch.entries[document] = diskWatchEntry{path: document.Path, baseline: baseline, observed: baseline}
 	}
-	if len(watch.entries) == 0 {
+	if state.session.Root != watch.treeRoot {
+		watch.treeScan.stop()
+		watch.treeRoot = state.session.Root
+		watch.treeDigest = 0
+		watch.treeSeeded = false
+	}
+	if len(watch.entries) == 0 && state.session.Root == "" {
 		state.stopDiskWatch()
 	} else if watch.timer == nil {
 		watch.due = time.Now().Add(diskPollInterval)
@@ -106,11 +122,64 @@ func (state *model) stopDiskWatch() {
 	if watch.timer != nil {
 		watch.timer.Stop()
 	}
+	watch.treeScan.stop()
 	*watch = diskWatch{}
+}
+
+func computeWorkspaceTreeDigest(ctx context.Context, root string) (uint64, error) {
+	h := fnv.New64a()
+	var buf [16]byte
+	count := 0
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if walkErr != nil || p == root {
+			return nil
+		}
+		name := d.Name()
+		if strings.HasPrefix(name, ".") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() && (name == "node_modules" || name == "vendor" || name == "target" || name == "dist") {
+			return filepath.SkipDir
+		}
+		count++
+		if count > 4096 {
+			return fs.SkipAll
+		}
+		rel, relErr := filepath.Rel(root, p)
+		if relErr != nil {
+			return nil
+		}
+		_, _ = h.Write([]byte(filepath.ToSlash(rel)))
+		if d.IsDir() {
+			_, _ = h.Write([]byte{'D'})
+		} else if info, infoErr := d.Info(); infoErr == nil {
+			binary.LittleEndian.PutUint64(buf[0:8], uint64(info.Size()))
+			binary.LittleEndian.PutUint64(buf[8:16], uint64(info.ModTime().UnixNano()))
+			_, _ = h.Write(buf[:])
+		}
+		return nil
+	})
+	return h.Sum64(), err
 }
 
 func (state *model) drainDiskWatch() {
 	watch := &state.diskWatch
+	if res, ready := watch.treeScan.receive(); ready && res.err == nil && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
+		if !watch.treeSeeded {
+			watch.treeDigest = res.data
+			watch.treeSeeded = true
+		} else if res.data != watch.treeDigest && state.fileAction == fileActionNone {
+			watch.treeDigest = res.data
+			state.refresh()
+			state.refreshBacklinks()
+		}
+	}
 	if watch.timer == nil || time.Now().Before(watch.due) {
 		return
 	}
@@ -120,6 +189,12 @@ func (state *model) drainDiskWatch() {
 			continue
 		}
 		state.observeDisk(document, false)
+	}
+	if state.session.Root != "" && state.fileAction == fileActionNone && watch.treeScan.ready == nil {
+		root := state.session.Root
+		watch.treeScan.start(state.invalidator.Invalidate, func(ctx context.Context) (uint64, error) {
+			return computeWorkspaceTreeDigest(ctx, root)
+		})
 	}
 	watch.timer = nil
 	state.syncDiskWatch()
@@ -148,7 +223,7 @@ func (state *model) openDiskReload(document *session.Document, expected workspac
 		return
 	}
 	if !state.observeDisk(document, false).observed.Same(expected) {
-		state.message = "磁盘版本已再次变化，请重试"
+		state.message = state.local("磁盘版本已再次变化，请重试", "Disk file changed again; please retry")
 		return
 	}
 	if document.Dirty() {
@@ -165,7 +240,7 @@ func (state *model) reloadDisk(document *session.Document, expected workspace.Di
 	}
 	if err := state.session.Reload(document, expected, discardDraft); err != nil {
 		state.observeDisk(document, false)
-		state.message = "重新加载失败：" + err.Error()
+		state.message = state.local("重新加载失败：", "Reload failed: ") + err.Error()
 		return
 	}
 	state.rollbackPendingImageRenames(state.session.Root, document)
@@ -173,7 +248,7 @@ func (state *model) reloadDisk(document *session.Document, expected workspace.Di
 	state.resetDocumentView()
 	state.syncDiskWatch()
 	state.refreshBacklinks()
-	state.message = "已加载磁盘版本"
+	state.message = state.local("已加载磁盘版本", "Reloaded from disk")
 	if state.mode == editMode || state.mode == splitMode || document.ReadOnly() {
 		state.deferEditingFocus()
 	}

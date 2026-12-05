@@ -55,6 +55,7 @@ type commandPalette struct {
 func (state *model) paletteCommands() []paletteEntry {
 	commands := []paletteEntry{
 		{zh: "新建文档", en: "New Document", shortcut: state.keybindingLabel(keybindings.FileNew), run: state.newDocumentFromControl},
+		{zh: "打开今日日记", en: "Open Today's Daily Note", shortcut: state.keybindingLabel(keybindings.FileDailyNote), run: state.openDailyNote},
 		{zh: "打开文件夹", en: "Open Folder", run: state.openFolder},
 		{zh: "保存", en: "Save", shortcut: state.keybindingLabel(keybindings.FileSave), run: func() { state.saveActive(false) }},
 		{zh: "导出 PDF", en: "Export PDF", run: state.exportActivePDF},
@@ -94,6 +95,21 @@ func (state *model) paletteCommands() []paletteEntry {
 			next.ReadingTheme = theme.key
 			state.changeSettings(next)
 		}})
+	}
+	for _, tpl := range state.workspaceCustomTemplates() {
+		tCopy := tpl
+		commands = append(commands, paletteEntry{
+			zh:  "从模板新建：" + tCopy.Name,
+			en:  "New from Template: " + tCopy.Name,
+			run: func() { state.newFromWorkspaceTemplate(tCopy) },
+		})
+	}
+	if len(state.sync.conflicts) > 0 {
+		commands = append(commands, paletteEntry{
+			zh:  "解决同步冲突…",
+			en:  "Resolve Sync Conflicts…",
+			run: state.openSyncConflicts,
+		})
 	}
 	if state.aiEnabled() {
 		commands = append(commands,

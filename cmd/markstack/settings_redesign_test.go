@@ -45,9 +45,14 @@ func TestSettingsRedesignSearchBodyFontAndFullCanvasLayout(t *testing.T) {
 		t.Fatalf("search result navigated to %v, want settingsWriting", state.settings.section)
 	}
 
-	// 2. BodyFont toggle persists & clears cleanly.
-	clickID(t, driver, bodyFontMonoID)
+	// 2. BodyFont toggle persists & clears cleanly across sans/serif/mono.
+	clickID(t, driver, bodyFontSerifID)
 	loaded, err := store.Load()
+	if err != nil || loaded.BodyFont != "serif" {
+		t.Fatalf("saved BodyFont = %q, err=%v", loaded.BodyFont, err)
+	}
+	clickID(t, driver, bodyFontMonoID)
+	loaded, err = store.Load()
 	if err != nil || loaded.BodyFont != "mono" {
 		t.Fatalf("saved BodyFont = %q, err=%v", loaded.BodyFont, err)
 	}

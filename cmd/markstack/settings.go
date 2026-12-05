@@ -69,6 +69,7 @@ var (
 	readingAcademicID         = controlTree.ID(page, "reading-academic")
 	readingNordID             = controlTree.ID(page, "reading-nord")
 	bodyFontSystemID          = controlTree.ID(page, "body-font-system")
+	bodyFontSerifID           = controlTree.ID(page, "body-font-serif")
 	bodyFontMonoID            = controlTree.ID(page, "body-font-mono")
 	settingsSearchID          = controlTree.ID(page, "settings-search")
 	settingsBackID            = controlTree.ID(page, "settings-back")
@@ -159,6 +160,7 @@ func (state *model) enablePreferences(store session.PreferencesStore) error {
 	state.preferences = loaded
 	state.dark = loaded.Dark
 	state.applyNativeAppearance()
+	state.syncNativeBodyFont()
 	syncNativeLocale(state.preferences.Language)
 	return nil
 }
@@ -176,7 +178,7 @@ func (state *model) applyPreferences(next session.Preferences) error {
 			return err
 		}
 	}
-	if next.Dark != state.dark || next.ReadingSize != state.preferences.ReadingSize || next.LineSpacing != state.preferences.LineSpacing || next.EditorWidth != state.preferences.EditorWidth || next.ReadingTheme != state.preferences.ReadingTheme || next.HideFormatBar != state.preferences.HideFormatBar {
+	if next.Dark != state.dark || next.ReadingSize != state.preferences.ReadingSize || next.LineSpacing != state.preferences.LineSpacing || next.EditorWidth != state.preferences.EditorWidth || next.ReadingTheme != state.preferences.ReadingTheme || next.HideFormatBar != state.preferences.HideFormatBar || next.BodyFont != state.preferences.BodyFont {
 		state.captureTableLayoutAnchor()
 	}
 	autoUpdateChanged := next.AutoUpdate != state.preferences.AutoUpdate
@@ -204,6 +206,7 @@ func (state *model) applyPreferences(next session.Preferences) error {
 	}
 	state.dark = next.Dark
 	state.applyNativeAppearance()
+	state.syncNativeBodyFont()
 	state.invalidator.Invalidate()
 	return nil
 }
@@ -1013,9 +1016,10 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	if bodyFont == "" {
 		bodyFont = "system"
 	}
-	view.options(view.row(card, 0, local("正文字体", "Body font"), settingsShortControl), bodyFont, []settingOption{
-		{bodyFontSystemID, "system", local("系统默认", "System"), local("使用系统默认正文字体", "Use system proportional font")},
-		{bodyFontMonoID, "mono", local("等宽打字机", "Monospace"), local("使用等宽字体进行编辑与阅读", "Use monospace font for editing and reading")},
+	view.options(view.row(card, 0, local("正文字体", "Body font"), settingsLongControl), bodyFont, []settingOption{
+		{bodyFontSystemID, "system", local("系统默认", "Sans"), local("使用系统默认无衬线正文字体", "Use system sans-serif body font")},
+		{bodyFontSerifID, "serif", local("出版衬线", "Serif"), local("使用屏显宋体/思源宋体/Georgia 衬线字体进行长文写作与阅读", "Use editorial serif font (Songti / Noto Serif / Georgia)")},
+		{bodyFontMonoID, "mono", local("等宽打字机", "Mono"), local("使用等宽打字机字体进行编辑与阅读", "Use monospace typewriter font for editing and reading")},
 	}, func(next *session.Preferences, value string) {
 		if value == "system" {
 			value = ""
@@ -1277,7 +1281,10 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 		widthLabel = local("全宽", "Full")
 	}
 	fontTag := ""
-	if prefs.BodyFont == "mono" {
+	switch prefs.BodyFont {
+	case "serif":
+		fontTag = local(" · 出版衬线", " · Serif")
+	case "mono":
 		fontTag = local(" · 等宽", " · Mono")
 	}
 	meta := themeName + " · " + strconv.Itoa(prefs.ReadingSize) + "px · " + lineLabel + " · " + widthLabel + fontTag
@@ -1285,6 +1292,7 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	// Quiet paper specimen: clean top caption without busy pill/ruler clutter
 	padX := float32(20)
 	mono := prefs.BodyFont == "mono"
+	serif := prefs.BodyFont == "serif"
 	innerW := max(120, card.Width-2*padX)
 	view.canvas.Label(ellipsize(view.canvas, meta, innerW, state.uiSize(10.5)), ui.Rect{X: card.X + padX, Y: card.Y + 10, Width: innerW, Height: 14}, gfx.TextStyle{
 		Size: state.uiSize(10.5), Weight: gfx.WeightMedium, Color: appearance.palette.muted,
@@ -1292,7 +1300,7 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 
 	titleRect := ui.Rect{X: card.X + padX, Y: card.Y + 29, Width: innerW, Height: view.palette.scaled(19)}
 	view.canvas.Label(ellipsizeWeight(view.canvas, local("墨栈 · 排版预览", "MarkStack · Specimen"), titleRect.Width, state.uiSize(14), gfx.WeightSemibold), titleRect, gfx.TextStyle{
-		Size: state.uiSize(14), Weight: gfx.WeightSemibold, Color: appearance.palette.ink, Mono: mono,
+		Size: state.uiSize(14), Weight: gfx.WeightSemibold, Italic: serif, Color: appearance.palette.ink, Mono: mono,
 	})
 	bodyY := titleRect.Y + titleRect.Height + 2
 	bodyRect := ui.Rect{X: card.X + padX, Y: bodyY, Width: innerW, Height: view.palette.scaled(16)}

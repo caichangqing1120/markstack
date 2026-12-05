@@ -72,7 +72,11 @@ func (scene Scene) DrawOn(img *image.NRGBA, offsetX, offsetY, scale float64) {
 			}
 			x0, y0 := (offsetX+op.At.X)*scale, (offsetY+op.At.Y)*scale
 			w, h := op.Width*scale, op.Height*scale
-			r := min(op.Radius*scale, min(w, h)/2)
+			rawR := op.Radius
+			if !op.Group && rawR == 0 {
+				rawR = 4
+			}
+			r := min(rawR*scale, min(w, h)/2)
 			fillRoundedRect(img, x0, y0, w, h, r, fill)
 			strokeW := max(1.0, op.Size*scale)
 			if op.Size > 0 {

@@ -21,6 +21,9 @@ import (
 
 const remoteTimeout = 30 * time.Second
 
+// ErrRemoteNotFound indicates the remote sync target has not been initialized yet.
+var ErrRemoteNotFound = errors.New("remote sync data not found")
+
 // ValidateEndpoint permits HTTPS remote endpoints and HTTP strictly for local loopback hosts.
 func ValidateEndpoint(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
@@ -99,6 +102,9 @@ func PullWebDAV(ctx context.Context, cfg Config, secrets Secrets) ([]byte, error
 		return nil, RedactError(err, secrets)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrRemoteNotFound
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("WebDAV download returned HTTP %d", resp.StatusCode)
 	}
@@ -171,6 +177,9 @@ func PullS3(ctx context.Context, cfg Config, secrets Secrets) ([]byte, error) {
 		return nil, RedactError(err, secrets)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrRemoteNotFound
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("S3 download returned HTTP %d", resp.StatusCode)
 	}
@@ -311,6 +320,9 @@ func PullGit(ctx context.Context, cfg Config, secrets Secrets, workDir string) (
 	bundlePath := filepath.Join(workDir, "markstack-backup"+BackupExtension)
 	data, err := os.ReadFile(bundlePath)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrRemoteNotFound
+		}
 		return nil, err
 	}
 	return data, nil
@@ -362,6 +374,9 @@ func RedactError(err error, secrets Secrets) error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, ErrRemoteNotFound) {
+		return ErrRemoteNotFound
+	}
 	msg := err.Error()
 	for _, s := range []string{secrets.Passphrase, secrets.WebDAVPassword, secrets.S3SecretKey, secrets.GitToken} {
 		if s != "" {
@@ -369,4 +384,147 @@ func RedactError(err error, secrets Secrets) error {
 		}
 	}
 	return errors.New(msg)
+}
+
+func s3KeyURL(cfg Config, relKey string) (*url.URL, error) {
+	u, err := ValidateEndpoint(cfg.S3Endpoint)
+	if err != nil {
+		return nil, err
+	}
+	bucket := strings.Trim(strings.TrimSpace(cfg.S3Bucket), "/")
+	if bucket == "" {
+		return nil, errors.New("S3 bucket is required")
+	}
+	prefix := strings.Trim(strings.TrimSpace(cfg.S3Prefix), "/")
+	key := strings.TrimLeft(relKey, "/")
+	if prefix != "" {
+		key = prefix + "/" + key
+	}
+	copyURL := *u
+	copyURL.Path = strings.TrimRight(copyURL.Path, "/") + "/" + bucket + "/" + key
+	copyURL.RawPath = s3EscapePath(copyURL.Path)
+	return &copyURL, nil
+}
+
+func PutS3Object(ctx context.Context, cfg Config, secrets Secrets, relKey string, blob []byte) error {
+	target, err := s3KeyURL(cfg, relKey)
+	if err != nil {
+		return err
+	}
+	if cfg.S3AccessKey == "" || secrets.S3SecretKey == "" {
+		return errors.New("S3 access key and secret key are required")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target.String(), bytes.NewReader(blob))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	signS3(req, cfg, secrets.S3SecretKey, sha256Hex(blob), time.Now().UTC())
+	client := &http.Client{Timeout: remoteTimeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		return RedactError(err, secrets)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("S3 upload returned HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func GetS3Object(ctx context.Context, cfg Config, secrets Secrets, relKey string) ([]byte, error) {
+	target, err := s3KeyURL(cfg, relKey)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.S3AccessKey == "" || secrets.S3SecretKey == "" {
+		return nil, errors.New("S3 access key and secret key are required")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	signS3(req, cfg, secrets.S3SecretKey, sha256Hex(nil), time.Now().UTC())
+	client := &http.Client{Timeout: remoteTimeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, RedactError(err, secrets)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrRemoteNotFound
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("S3 download returned HTTP %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, maxArchiveBlobBytes+1))
+}
+
+func webdavDirKeyURL(cfg Config, relKey string) (string, error) {
+	u, err := ValidateEndpoint(cfg.WebDAVEndpoint)
+	if err != nil {
+		return "", err
+	}
+	base := strings.Trim(strings.TrimSpace(cfg.WebDAVPath), "/")
+	key := strings.TrimLeft(relKey, "/")
+	if base != "" {
+		key = base + "/" + key
+	}
+	copyURL := *u
+	copyURL.Path = strings.TrimRight(copyURL.Path, "/") + "/" + key
+	copyURL.RawPath = ""
+	return copyURL.String(), nil
+}
+
+func PutWebDAVObject(ctx context.Context, cfg Config, secrets Secrets, relKey string, blob []byte) error {
+	target, err := webdavDirKeyURL(cfg, relKey)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target, bytes.NewReader(blob))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	if cfg.WebDAVUsername != "" || secrets.WebDAVPassword != "" {
+		req.SetBasicAuth(cfg.WebDAVUsername, secrets.WebDAVPassword)
+	}
+	client := &http.Client{Timeout: remoteTimeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		return RedactError(err, secrets)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("WebDAV upload returned HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func GetWebDAVObject(ctx context.Context, cfg Config, secrets Secrets, relKey string) ([]byte, error) {
+	target, err := webdavDirKeyURL(cfg, relKey)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.WebDAVUsername != "" || secrets.WebDAVPassword != "" {
+		req.SetBasicAuth(cfg.WebDAVUsername, secrets.WebDAVPassword)
+	}
+	client := &http.Client{Timeout: remoteTimeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, RedactError(err, secrets)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrRemoteNotFound
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("WebDAV download returned HTTP %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, maxArchiveBlobBytes+1))
 }

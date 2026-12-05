@@ -61,7 +61,7 @@ func TestPreferencesReadingThemesRoundTrip(t *testing.T) {
 
 func TestPreferencesBodyFontRoundTripAndValidation(t *testing.T) {
 	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
-	for _, font := range []string{"", "system", "mono"} {
+	for _, font := range []string{"", "system", "serif", "mono"} {
 		want := DefaultPreferences()
 		want.BodyFont = font
 		if err := store.Save(want); err != nil {

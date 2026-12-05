@@ -257,7 +257,7 @@ func validPreferences(state Preferences) bool {
 		(state.UpdateChannel == "" || state.UpdateChannel == "beta" || state.UpdateChannel == "stable") &&
 		(state.PDFPreset == "standard" || state.PDFPreset == "compact" || state.PDFPreset == "academic") &&
 		(state.RichCopyTheme == "" || state.RichCopyTheme == "classic" || state.RichCopyTheme == "wechat-blue" || state.RichCopyTheme == "editorial" || state.RichCopyTheme == "dark-code") &&
-		(state.BodyFont == "" || state.BodyFont == "system" || state.BodyFont == "mono") &&
+		(state.BodyFont == "" || state.BodyFont == "system" || state.BodyFont == "serif" || state.BodyFont == "mono") &&
 		(state.WritingGoalWords >= 0 && state.WritingGoalWords <= 1000000) &&
 		state.Shortcuts.Validate() == nil
 }

@@ -295,11 +295,9 @@ func TestMarkdownSoftAppearanceStaysReadingOnly(test *testing.T) {
 					context.Fatal(err)
 				}
 				want := referenceMarkdownColors(dark).palette
-				if mode == readMode {
-					want.background, want.ink = ui.RGB(241, 246, 244), ui.RGB(43, 55, 53)
-					if dark {
-						want.background, want.ink = ui.RGB(41, 47, 46), ui.RGB(233, 238, 235)
-					}
+				want.background, want.ink = ui.RGB(241, 246, 244), ui.RGB(43, 55, 53)
+				if dark {
+					want.background, want.ink = ui.RGB(41, 47, 46), ui.RGB(233, 238, 235)
 				}
 				requireMarkdownTextColor(context, driver.Snapshot(), "Body text", want.ink, state.previewRect)
 				point := ui.Point{X: state.previewRect.X + 4, Y: state.previewRect.Y + state.previewRect.Height - 4}

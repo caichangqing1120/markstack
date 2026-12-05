@@ -19,11 +19,11 @@ func (state *model) exportActiveHTML() {
 func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string, error)) {
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind && current.Kind != workspace.RichHTMLKind {
-		state.message = "当前文档不支持 HTML 导出"
+		state.message = state.local("当前文档不支持 HTML 导出", "Active document cannot be exported as HTML")
 		return
 	}
 	if state.documentComposing(current) {
-		state.message = "请先完成输入法组合，再导出 HTML"
+		state.message = state.local("请先完成输入法组合，再导出 HTML", "Finish IME composition before exporting HTML")
 		return
 	}
 	if current.Path != "" {
@@ -41,10 +41,11 @@ func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string,
 	source := []byte(current.Editor.CommittedString())
 	var data []byte
 	var err error
+	opts := exporthtml.Options{BodyFont: state.preferences.BodyFont}
 	if current.Kind == workspace.RichHTMLKind {
-		data, err = exporthtml.RenderRichHTML(source, loadImage)
+		data, err = exporthtml.RenderRichHTMLWithOptions(source, loadImage, opts)
 	} else {
-		data, err = exporthtml.RenderMarkdown(source, loadImage)
+		data, err = exporthtml.RenderMarkdownWithOptions(source, loadImage, opts)
 	}
 	if err != nil {
 		state.message = err.Error()

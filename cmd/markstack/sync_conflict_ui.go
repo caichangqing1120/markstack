@@ -1,0 +1,327 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/historydiff"
+	"markstack/internal/icons"
+	"markstack/internal/session"
+	"markstack/internal/syncbackup"
+)
+
+var (
+	syncConflictOpenID         = controlTree.ID(page, "sync-conflict-open")
+	syncConflictScope          = controlTree.ID(page, "sync-conflict-scope")
+	syncConflictBackdropID     = controlTree.ID(page, "sync-conflict-backdrop")
+	syncConflictCloseID        = controlTree.ID(page, "sync-conflict-close")
+	syncConflictKeepLocalID    = controlTree.ID(page, "sync-conflict-keep-local")
+	syncConflictAcceptRemoteID = controlTree.ID(page, "sync-conflict-accept-remote")
+	syncConflictKeepBothID     = controlTree.ID(page, "sync-conflict-keep-both")
+	syncConflictRows           = controlTree.Sub(page, controlTree.Name("sync-conflict-rows"))
+)
+
+type syncConflictModal struct {
+	open       bool
+	selected   int
+	listScroll float32
+	listExtent float32
+	listRect   ui.Rect
+	diffScroll float32
+	diffExtent float32
+	diffRect   ui.Rect
+	cachedIdx  int
+	cachedDiff historydiff.DiffResult
+}
+
+func sha256HexLocal(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func (state *model) appendSyncConflicts(incoming []syncbackup.ConflictRecord) {
+	for _, item := range incoming {
+		replaced := false
+		for i := range state.sync.conflicts {
+			if state.sync.conflicts[i].ArchivePath == item.ArchivePath {
+				state.sync.conflicts[i] = item
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			state.sync.conflicts = append(state.sync.conflicts, item)
+		}
+	}
+	state.sync.conflictModal.cachedIdx = -1
+}
+
+func (state *model) openSyncConflicts() {
+	if len(state.sync.conflicts) == 0 {
+		return
+	}
+	state.settingsOpen = false
+	m := &state.sync.conflictModal
+	m.open = true
+	m.selected = min(m.selected, len(state.sync.conflicts)-1)
+	m.diffScroll = 0
+	m.cachedIdx = -1
+	state.invalidator.Invalidate()
+}
+
+func (state *model) closeSyncConflicts() {
+	state.sync.conflictModal.open = false
+	state.invalidator.Invalidate()
+}
+
+func (state *model) resolveSyncConflict(index int, mode string) {
+	if index < 0 || index >= len(state.sync.conflicts) {
+		return
+	}
+	conflict := state.sync.conflicts[index]
+	if state.session.Root != "" {
+		root, err := os.OpenRoot(state.session.Root)
+		if err == nil {
+			wsClean := filepath.Clean(filepath.FromSlash(conflict.WorkspaceRel))
+			cfClean := filepath.Clean(filepath.FromSlash(conflict.ConflictRel))
+			switch mode {
+			case "keep-local":
+				if filepath.IsLocal(cfClean) {
+					_ = root.Remove(cfClean)
+					delete(state.sync.syncStateData.Baseline, "workspace/"+conflict.ConflictRel)
+				}
+			case "accept-remote":
+				if filepath.IsLocal(wsClean) {
+					fullDest := filepath.Join(state.session.Root, wsClean)
+					if prev, readErr := os.ReadFile(fullDest); readErr == nil {
+						_, _ = state.snapshots.RecordWithReason(fullDest, prev, session.SnapshotReasonBeforeRestore)
+					}
+					if f, wErr := root.OpenFile(wsClean, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0640); wErr == nil {
+						_, _ = f.Write(conflict.RemoteBytes)
+						_ = f.Close()
+					}
+					for _, tab := range state.session.Tabs {
+						if tab.Path == fullDest && !tab.Dirty() {
+							tab.Replace(string(conflict.RemoteBytes))
+							_ = state.session.Save(state.session.Active, "")
+						}
+					}
+					state.sync.syncStateData.Baseline[conflict.ArchivePath] = sha256HexLocal(conflict.RemoteBytes)
+				}
+				if filepath.IsLocal(cfClean) {
+					_ = root.Remove(cfClean)
+					delete(state.sync.syncStateData.Baseline, "workspace/"+conflict.ConflictRel)
+				}
+			case "keep-both":
+				// Both files already exist safely on disk and in baseline.
+			}
+			_ = root.Close()
+			state.refresh()
+		}
+	}
+	if state.sync.store != nil {
+		_ = state.sync.store.SaveSyncState(state.sync.syncStateData)
+	}
+	state.sync.conflicts = append(state.sync.conflicts[:index], state.sync.conflicts[index+1:]...)
+	m := &state.sync.conflictModal
+	m.cachedIdx = -1
+	m.diffScroll = 0
+	if len(state.sync.conflicts) == 0 {
+		m.open = false
+		msg := state.local("全部同步冲突已解决", "All sync conflicts resolved")
+		state.setSyncFeedback(msg)
+		state.showToast(msg, msg)
+	} else if m.selected >= len(state.sync.conflicts) {
+		m.selected = len(state.sync.conflicts) - 1
+	}
+	state.scheduleAutoSync()
+	state.invalidator.Invalidate()
+}
+
+func (state *model) onSyncConflictScroll(event gfx.ScrollEvent) gfx.EventResult {
+	m := &state.sync.conflictModal
+	if !m.open {
+		return gfx.EventResult{}
+	}
+	pt := ui.Point{X: event.X, Y: event.Y}
+	switch {
+	case contains(m.diffRect, pt) && m.diffExtent > 0:
+		next := max(0, min(m.diffExtent, m.diffScroll+event.StepY(20)))
+		changed := next != m.diffScroll
+		m.diffScroll = next
+		return gfx.EventResult{Handled: true, Repaint: changed}
+	case contains(m.listRect, pt) && m.listExtent > 0:
+		next := max(0, min(m.listExtent, m.listScroll+event.StepY(48)))
+		changed := next != m.listScroll
+		m.listScroll = next
+		return gfx.EventResult{Handled: true, Repaint: changed}
+	}
+	return gfx.EventResult{Handled: true}
+}
+
+func (state *model) onSyncConflictKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	m := &state.sync.conflictModal
+	if !m.open || event.Release {
+		return gfx.EventResult{}, false
+	}
+	switch event.Key {
+	case gfx.KeyEscape:
+		state.closeSyncConflicts()
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	case gfx.KeyUp, gfx.KeyDown:
+		if len(state.sync.conflicts) == 0 {
+			return gfx.EventResult{Handled: true}, true
+		}
+		delta := 1
+		if event.Key == gfx.KeyUp {
+			delta = -1
+		}
+		m.selected = (m.selected + delta + len(state.sync.conflicts)) % len(state.sync.conflicts)
+		m.diffScroll = 0
+		m.cachedIdx = -1
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (state *model) paintSyncConflictModal(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+	m := &state.sync.conflictModal
+	if !m.open || len(state.sync.conflicts) == 0 {
+		m.listRect, m.diffRect = ui.Rect{}, ui.Rect{}
+		return
+	}
+	local := state.local
+	canvas.PushLayer(12)
+	canvas.PushFocusScope(syncConflictScope)
+	defer func() {
+		canvas.SetEscapeTarget(syncConflictCloseID)
+		canvas.TrapFocus(syncConflictScope)
+		canvas.PopFocusScope()
+		canvas.PopLayer()
+	}()
+
+	panelW := min(float32(820), max(480, viewport.Width-48))
+	panelH := min(float32(540), max(360, viewport.Height-48))
+	panel, clickedBackdrop := paintModalSurface(canvas, palette, viewport, syncConflictBackdropID, local("关闭冲突合并窗口", "Close sync conflicts"), true, panelW, panelH, palette.elevated)
+	if clickedBackdrop {
+		state.closeSyncConflicts()
+		return
+	}
+
+	// Header
+	headerH := float32(52)
+	title := fmt.Sprintf(local("解决同步冲突 (%d)", "Resolve Sync Conflicts (%d)"), len(state.sync.conflicts))
+	canvas.Label(title, ui.Rect{X: panel.X + 20, Y: panel.Y + 14, Width: panel.Width - 68, Height: 24}, gfx.TextStyle{
+		Size: palette.textSize(15), Weight: gfx.WeightSemibold, Color: palette.ink,
+	})
+	iconButton(canvas, syncConflictCloseID, icons.X, "", local("关闭", "Close"), ui.Rect{
+		X: panel.Right() - 40, Y: panel.Y + 13, Width: 26, Height: 26,
+	}, false, false, palette, state.closeSyncConflicts)
+	canvas.Fill(ui.Rect{X: panel.X, Y: panel.Y + headerH, Width: panel.Width, Height: 1}, palette.border)
+
+	footerH := float32(56)
+	bodyTop := panel.Y + headerH + 1
+	bodyH := max(0, panel.Height-headerH-footerH-2)
+	listW := min(float32(236), panel.Width*0.32)
+
+	// Left conflict list
+	m.listRect = ui.Rect{X: panel.X + 8, Y: bodyTop + 8, Width: listW - 16, Height: max(0, bodyH-16)}
+	const rowH = float32(50)
+	totalListH := float32(len(state.sync.conflicts)) * rowH
+	m.listExtent = max(0, totalListH-m.listRect.Height)
+	m.listScroll = min(m.listScroll, m.listExtent)
+	canvas.Clip(m.listRect)
+	for i, c := range state.sync.conflicts {
+		ry := m.listRect.Y + float32(i)*rowH - m.listScroll
+		row := ui.Rect{X: m.listRect.X, Y: ry, Width: m.listRect.Width, Height: rowH - 2}
+		id := syncConflictRows.At(i)
+		if i == m.selected {
+			canvas.Rounded(row, radiusMD, palette.selected)
+		} else if canvas.Hovered() == id {
+			canvas.Rounded(row, radiusMD, palette.hover)
+		}
+		canvas.Label(ellipsizeWeight(canvas, c.WorkspaceRel, row.Width-16, palette.textSize(12), gfx.WeightMedium), ui.Rect{
+			X: row.X + 8, Y: row.Y + 6, Width: row.Width - 16, Height: 18,
+		}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
+		sub := fmt.Sprintf(local("来自 %s", "From %s"), c.RemoteDevice)
+		canvas.Label(ellipsize(canvas, sub, row.Width-16, palette.textSize(10.5)), ui.Rect{
+			X: row.X + 8, Y: row.Y + 25, Width: row.Width - 16, Height: 16,
+		}, gfx.TextStyle{Size: palette.textSize(10.5), Color: palette.muted})
+		canvas.HitWithOptions(id, row, c.WorkspaceRel, gfx.HitOptions{Role: gfx.RoleButton, Selected: i == m.selected})
+		if canvas.Clicked(id) {
+			m.selected = i
+			m.diffScroll = 0
+			m.cachedIdx = -1
+		}
+	}
+	canvas.Unclip()
+	canvas.Fill(ui.Rect{X: panel.X + listW, Y: bodyTop, Width: 1, Height: bodyH}, palette.border)
+
+	// Right diff pane
+	m.selected = min(m.selected, len(state.sync.conflicts)-1)
+	active := state.sync.conflicts[m.selected]
+	if m.cachedIdx != m.selected {
+		m.cachedDiff = historydiff.DiffLines(string(active.LocalBytes), string(active.RemoteBytes))
+		m.cachedIdx = m.selected
+	}
+	diffHeader := ui.Rect{X: panel.X + listW + 16, Y: bodyTop + 8, Width: max(0, panel.Width-listW-32), Height: 22}
+	legend := fmt.Sprintf(local("− 本机保留 (%s)    + 远端副本 (%s)", "− Local (%s)    + Remote (%s)"), active.WorkspaceRel, active.ConflictRel)
+	canvas.Label(ellipsize(canvas, legend, diffHeader.Width, palette.textSize(11)), diffHeader, gfx.TextStyle{
+		Size: palette.textSize(11), Weight: gfx.WeightMedium, Color: palette.inkSecondary,
+	})
+
+	m.diffRect = ui.Rect{X: panel.X + listW + 12, Y: bodyTop + 34, Width: max(0, panel.Width-listW-24), Height: max(0, bodyH-42)}
+	const lineH = float32(20)
+	totalDiffH := float32(max(1, len(m.cachedDiff.Lines))) * lineH
+	m.diffExtent = max(0, totalDiffH-m.diffRect.Height)
+	m.diffScroll = min(m.diffScroll, m.diffExtent)
+	canvas.Rounded(m.diffRect, radiusMD, palette.bar)
+	canvas.Clip(m.diffRect)
+	if len(m.cachedDiff.Lines) == 0 {
+		canvas.LabelCenter(local("文本内容完全一致", "Identical content"), m.diffRect, gfx.TextStyle{Size: palette.textSize(12), Color: palette.muted})
+	} else {
+		for idx, dl := range m.cachedDiff.Lines {
+			ly := m.diffRect.Y + float32(idx)*lineH - m.diffScroll
+			if ly+lineH < m.diffRect.Y || ly > m.diffRect.Bottom() {
+				continue
+			}
+			lRect := ui.Rect{X: m.diffRect.X + 4, Y: ly, Width: m.diffRect.Width - 8, Height: lineH}
+			prefix := "  "
+			fg := palette.inkSecondary
+			switch dl.Kind {
+			case historydiff.Added:
+				prefix = "+ "
+				fg = palette.success
+				canvas.Fill(lRect, palette.successBg)
+			case historydiff.Removed:
+				prefix = "− "
+				fg = palette.danger
+				canvas.Fill(lRect, palette.dangerBg)
+			}
+			canvas.Label(ellipsize(canvas, prefix+dl.Text, lRect.Width-8, palette.textSize(11.5)), ui.Rect{
+				X: lRect.X + 6, Y: lRect.Y + 1, Width: lRect.Width - 12, Height: lineH - 2,
+			}, gfx.TextStyle{Size: palette.textSize(11.5), Mono: true, Color: fg})
+		}
+	}
+	canvas.Unclip()
+
+	// Footer actions
+	footerY := panel.Bottom() - footerH
+	canvas.Fill(ui.Rect{X: panel.X, Y: footerY, Width: panel.Width, Height: 1}, palette.border)
+	btnY := footerY + (footerH-32)/2
+	paintStyledButton(canvas, syncConflictKeepBothID, local("同时保留两份", "Keep Both"), local("同时保留两份文档", "Keep both documents"), gfx.Icon{}, ui.Rect{
+		X: panel.Right() - 344, Y: btnY, Width: 108, Height: 32,
+	}, btnSecondary, false, false, palette, func() { state.resolveSyncConflict(m.selected, "keep-both") })
+	paintStyledButton(canvas, syncConflictAcceptRemoteID, local("采用远端版本", "Accept Remote"), local("采用远端版本（原版自动进本地历史）", "Accept remote version (backs up local to history)"), gfx.Icon{}, ui.Rect{
+		X: panel.Right() - 228, Y: btnY, Width: 108, Height: 32,
+	}, btnSecondary, false, false, palette, func() { state.resolveSyncConflict(m.selected, "accept-remote") })
+	paintStyledButton(canvas, syncConflictKeepLocalID, local("保留本机版本", "Keep Local"), local("保留本机版本并清理冲突副本", "Keep local version and remove conflict copy"), gfx.Icon{}, ui.Rect{
+		X: panel.Right() - 112, Y: btnY, Width: 96, Height: 32,
+	}, btnPrimary, false, false, palette, func() { state.resolveSyncConflict(m.selected, "keep-local") })
+}

@@ -408,6 +408,8 @@ type model struct {
 	localHistory          localHistoryModal
 	wikiLink              wikiLinkState
 	snapshots             session.SnapshotStore
+	appliedBodyFont       string
+	dailyNoteClock        time.Time
 }
 
 func newModel() *model {
@@ -772,6 +774,9 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		state.cancelFileAction()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
+	if result, handled := state.onSyncConflictKey(event); handled {
+		return result
+	}
 	if result, handled := state.onLocalHistoryKey(event); handled {
 		return result
 	}
@@ -779,7 +784,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return result
 	}
 	if !event.Release && event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
-		!state.fileMenuOpen && !state.recentOpen && !state.localHistory.open && state.fileAction != fileActionTrashConfirm && state.pendingFormatCompositionFocus().IsZero() {
+		!state.fileMenuOpen && !state.recentOpen && !state.localHistory.open && !state.sync.conflictModal.open && state.fileAction != fileActionTrashConfirm && state.pendingFormatCompositionFocus().IsZero() {
 		if result := state.onShortcut(event); result.Handled {
 			return result
 		}
@@ -1374,6 +1379,9 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if state.renderedContext.open {
 		return state.scrollRenderedContext(event)
 	}
+	if result := state.onSyncConflictScroll(event); result.Handled {
+		return result
+	}
 	if result := state.onLocalHistoryScroll(event); result.Handled {
 		return result
 	}
@@ -1789,7 +1797,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	switch action {
-	case keybindings.FileNew, keybindings.FileOpen, keybindings.AppSettings, keybindings.FileSave, keybindings.SearchFilename:
+	case keybindings.FileNew, keybindings.FileDailyNote, keybindings.FileOpen, keybindings.AppSettings, keybindings.FileSave, keybindings.SearchFilename:
 	default:
 		return gfx.EventResult{}
 	}
@@ -1797,6 +1805,8 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	switch action {
 	case keybindings.FileNew:
 		return state.newDocument()
+	case keybindings.FileDailyNote:
+		state.openDailyNote()
 	case keybindings.FileOpen:
 		state.openFiles()
 	case keybindings.AppSettings:
@@ -1914,6 +1924,7 @@ func (state *model) openFolder() {
 	if err != nil {
 		state.message = err.Error()
 	} else if changed {
+		state.sidebar = true
 		state.cancelWorkspaceSearch()
 		state.collapsed = make(map[string]bool)
 		state.resetDocumentView()
@@ -2336,9 +2347,20 @@ func runMain() error {
 		if store, err := defaultPreferencesStore(); err != nil {
 			state.message = state.local("设置不可用：", "Settings unavailable: ") + err.Error()
 			log.Print(state.message)
-		} else if err := state.enablePreferences(store); err != nil {
-			state.message = state.settingsErrorText(err)
-			log.Print(state.message)
+		} else {
+			firstRun := false
+			if store.Path != "" {
+				if _, statErr := os.Stat(store.Path); errors.Is(statErr, os.ErrNotExist) {
+					firstRun = true
+				}
+			}
+			if err := state.enablePreferences(store); err != nil {
+				state.message = state.settingsErrorText(err)
+				log.Print(state.message)
+			} else if firstRun && os.Getenv("VIVA_HEADLESS") != "1" {
+				state.preferences.AutoSave = true
+				state.preferences.HideFormatBar = true
+			}
 		}
 	}
 	state.loadImageHost()
@@ -2363,35 +2385,47 @@ func runMain() error {
 	defer state.stopAutoSave()
 	if recentHistoryEnabled() {
 		if store, err := defaultRecentStore(); err != nil {
-			state.message = "最近记录不可用：" + err.Error()
+			state.message = state.local("最近记录不可用：", "Recent items unavailable: ") + err.Error()
 			log.Print(state.message)
 		} else if err := state.enableRecents(store); err != nil {
-			state.message = "最近记录不可用：" + err.Error()
+			state.message = state.local("最近记录不可用：", "Recent items unavailable: ") + err.Error()
 			log.Print(state.message)
 		}
 	}
 	if sessionManifestEnabled() {
 		if store, err := defaultSessionStore(); err != nil {
-			state.message = "会话快照不可用：" + err.Error()
+			state.message = state.local("会话快照不可用：", "Session snapshot unavailable: ") + err.Error()
 			log.Print(state.message)
 		} else if err := state.enableSessionManifest(store, len(os.Args) == 1 || len(state.session.RecoverySnapshot().Drafts) > 0); err != nil {
-			state.message = "会话快照不可用：" + err.Error()
+			state.message = state.local("会话快照不可用：", "Session snapshot unavailable: ") + err.Error()
 			log.Print(state.message)
 		}
 	}
 	if len(os.Args) > 1 {
-		root, err := filepath.Abs(os.Args[1])
+		target, err := filepath.Abs(os.Args[1])
 		if err == nil {
-			var changed bool
-			changed, err = state.session.RequestWorkspace(root)
-			if changed {
-				state.recordRecentWorkspace(state.session.Root)
+			if info, statErr := os.Stat(target); statErr == nil && !info.IsDir() {
+				if openErr := state.session.OpenMany([]string{target}); openErr != nil {
+					err = openErr
+				} else {
+					state.recordRecentFiles([]string{target})
+				}
+			} else {
+				var changed bool
+				changed, err = state.session.RequestWorkspace(target)
+				if changed {
+					state.recordRecentWorkspace(state.session.Root)
+				}
 			}
 		}
 		if err != nil {
 			state.shutdownBackground()
 			return err
 		}
+	}
+	if os.Getenv("VIVA_HEADLESS") != "1" && state.session.Root == "" {
+		state.sidebar = false
+		state.outline = false
 	}
 	err := runApp(state)
 	state.shutdownBackground()

@@ -358,21 +358,6 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapsho
 		editedOffset = 0
 	}
 
-	out := &Snapshot{
-		Source:          next,
-		Local:           true,
-		LocalDelta:      delta,
-		LocalBlockIndex: -1,
-		Skeleton:        append([]Skeleton(nil), s.Skeleton...),
-		Blocks:          make([]Block, 0, len(s.Blocks)),
-	}
-	out.Skeleton[i] = fragment.Skeleton[0]
-	shiftSkeleton(&out.Skeleton[i], top.Span.Start)
-	for j := i + 1; j < len(out.Skeleton); j++ {
-		out.Skeleton[j] = cloneSkeleton(out.Skeleton[j])
-		shiftSkeleton(&out.Skeleton[j], delta)
-	}
-	fingerprint := sourceFingerprint(next)
 	beforeEnd := sort.Search(len(s.Blocks), func(idx int) bool {
 		return s.Blocks[idx].Start >= top.Span.Start
 	})
@@ -380,6 +365,29 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapsho
 	for afterStart < len(s.Blocks) && s.Blocks[afterStart].Start < top.Span.End {
 		afterStart++
 	}
+	out := &Snapshot{
+		Source:          next,
+		Local:           true,
+		LocalDelta:      delta,
+		LocalBlockIndex: -1,
+		Skeleton:        make([]Skeleton, len(s.Skeleton)),
+		Blocks:          make([]Block, 0, len(s.Blocks)-afterStart+beforeEnd+len(fragment.Blocks)),
+	}
+	copy(out.Skeleton[:i], s.Skeleton[:i])
+	out.Skeleton[i] = fragment.Skeleton[0]
+	shiftSkeleton(&out.Skeleton[i], top.Span.Start)
+	var skelChildrenCount int
+	for j := i + 1; j < len(s.Skeleton); j++ {
+		skelChildrenCount += countSkeletonChildren(s.Skeleton[j])
+	}
+	var skelArena []Skeleton
+	if skelChildrenCount > 0 {
+		skelArena = make([]Skeleton, 0, skelChildrenCount)
+	}
+	for j := i + 1; j < len(s.Skeleton); j++ {
+		out.Skeleton[j] = cloneShiftSkeletonArena(s.Skeleton[j], delta, &skelArena)
+	}
+	fingerprint := sourceFingerprint(next)
 	for k := 0; k < beforeEnd; k++ {
 		b := s.Blocks[k]
 		b.source = fingerprint
@@ -391,13 +399,172 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapsho
 		b.source = fingerprint
 		out.Blocks = append(out.Blocks, b)
 	}
+	var totalParts, totalInlines, totalCells, totalInlinePtrs, totalUnits, totalLists int
 	for k := afterStart; k < len(s.Blocks); k++ {
-		b := cloneBlock(s.Blocks[k])
-		shiftBlock(&b, delta)
+		b := &s.Blocks[k]
+		totalParts += len(b.parts)
+		totalInlines += len(b.Inlines)
+		totalCells += len(b.Cells)
+		for ci := range b.Cells {
+			if p := b.Cells[ci].inline; p != nil {
+				totalInlinePtrs++
+				totalUnits += len(p.units)
+			}
+		}
+		if b.List != nil {
+			totalLists++
+		}
+	}
+	var partsArena []inlinePart
+	if totalParts > 0 {
+		partsArena = make([]inlinePart, totalParts)
+	}
+	var inlinesArena []InlineSpan
+	if totalInlines > 0 {
+		inlinesArena = make([]InlineSpan, totalInlines)
+	}
+	var cellsArena []Cell
+	if totalCells > 0 {
+		cellsArena = make([]Cell, totalCells)
+	}
+	var cellInlineArena []cellInlineProjection
+	if totalInlinePtrs > 0 {
+		cellInlineArena = make([]cellInlineProjection, totalInlinePtrs)
+	}
+	var unitsArena []cellInlineUnit
+	if totalUnits > 0 {
+		unitsArena = make([]cellInlineUnit, totalUnits)
+	}
+	var listsArena []ListMarker
+	if totalLists > 0 {
+		listsArena = make([]ListMarker, totalLists)
+	}
+	var partPos, inlinePos, cellPos, cellInlinePos, unitPos, listPos int
+	for k := afterStart; k < len(s.Blocks); k++ {
+		b := s.Blocks[k]
+		if n := len(b.parts); n > 0 {
+			dst := partsArena[partPos : partPos+n : partPos+n]
+			copy(dst, b.parts)
+			for pi := range dst {
+				dst[pi].sourceStart += delta
+				dst[pi].sourceEnd += delta
+				dst[pi].rawStart += delta
+				dst[pi].rawEnd += delta
+			}
+			b.parts = dst
+			partPos += n
+		} else {
+			b.parts = nil
+		}
+		if n := len(b.Inlines); n > 0 {
+			dst := inlinesArena[inlinePos : inlinePos+n : inlinePos+n]
+			copy(dst, b.Inlines)
+			for ii := range dst {
+				p := &dst[ii]
+				p.Span.Start += delta
+				p.Span.End += delta
+				p.MarkerOpen.Start += delta
+				p.MarkerOpen.End += delta
+				p.Content.Start += delta
+				p.Content.End += delta
+				p.MarkerClose.Start += delta
+				p.MarkerClose.End += delta
+			}
+			b.Inlines = dst
+			inlinePos += n
+		} else {
+			b.Inlines = nil
+		}
+		if n := len(b.Cells); n > 0 {
+			dst := cellsArena[cellPos : cellPos+n : cellPos+n]
+			copy(dst, b.Cells)
+			for ci := range dst {
+				dst[ci].Start += delta
+				dst[ci].End += delta
+				if p := dst[ci].inline; p != nil {
+					slot := &cellInlineArena[cellInlinePos]
+					cellInlinePos++
+					*slot = *p
+					if un := len(p.units); un > 0 {
+						udst := unitsArena[unitPos : unitPos+un : unitPos+un]
+						copy(udst, p.units)
+						for ui := range udst {
+							udst[ui].start += delta
+							udst[ui].end += delta
+						}
+						slot.units = udst
+						unitPos += un
+					} else {
+						slot.units = nil
+					}
+					dst[ci].inline = slot
+				}
+			}
+			b.Cells = dst
+			cellPos += n
+		} else {
+			b.Cells = nil
+		}
+		if b.List != nil {
+			slot := &listsArena[listPos]
+			listPos++
+			*slot = *b.List
+			slot.Line += delta
+			slot.Start += delta
+			slot.Content += delta
+			if slot.Parent >= 0 {
+				slot.Parent += delta
+			}
+			if slot.Previous >= 0 {
+				slot.Previous += delta
+			}
+			b.List = slot
+		}
+		b.Start += delta
+		b.End += delta
+		b.textFrom += delta
+		b.textTo += delta
+		if b.Task {
+			b.TaskStart += delta
+		}
+		if b.Code.Editable {
+			b.Code.Start += delta
+			b.Code.End += delta
+		}
+		if b.IsCard() {
+			b.cardBodyStart += delta
+			b.cardBodyEnd += delta
+			b.cardHeaderEnd += delta
+		}
 		b.source = fingerprint
 		out.Blocks = append(out.Blocks, b)
 	}
 	return out, true
+}
+
+func countSkeletonChildren(s Skeleton) int {
+	total := len(s.Children)
+	for i := range s.Children {
+		total += countSkeletonChildren(s.Children[i])
+	}
+	return total
+}
+
+func cloneShiftSkeletonArena(s Skeleton, d int, arena *[]Skeleton) Skeleton {
+	s.Span.Start += d
+	s.Span.End += d
+	if len(s.Children) == 0 {
+		s.Children = nil
+		return s
+	}
+	base := len(*arena)
+	*arena = append(*arena, s.Children...)
+	children := (*arena)[base : base+len(s.Children) : base+len(s.Children)]
+	for i := range children {
+		children[i] = cloneShiftSkeletonArena(children[i], d, arena)
+	}
+	s.Children = children
+	return s
 }
 
 // LocalBlockFastPath reports whether [start, end] lies strictly inside an editable

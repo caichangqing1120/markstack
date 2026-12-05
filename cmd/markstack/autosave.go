@@ -182,14 +182,14 @@ func (state *model) drainAutoSave() {
 			}
 			if err := state.session.Save(index, ""); err != nil {
 				writer.blocked[id] = pending.source
-				state.message = "自动保存失败：" + err.Error()
+				state.message = state.local("自动保存失败：", "Auto-save failed: ") + err.Error()
 			} else {
 				delete(writer.blocked, id)
 				state.commitPendingImageRenames(document.ID)
 				state.recordLocalSnapshotWithReason(document, session.SnapshotReasonAutoSave)
 				state.scheduleAutoSync()
 				if document == state.session.Current() {
-					state.message = "已自动保存 " + document.Title
+					state.message = state.local("已自动保存 ", "Auto-saved ") + document.Title
 				}
 			}
 			state.invalidator.Invalidate()

@@ -55,16 +55,29 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 	if strings.TrimSpace(options.Query) == "" || emit == nil {
 		return summary, errors.New("search query and result handler are required")
 	}
-	pattern := options.Query
+	var structured StructuredQuery
+	effectiveQuery := options.Query
 	if !options.Regex {
-		pattern = regexp.QuoteMeta(options.Query)
+		structured = ParseStructuredQuery(options.Query)
+		if structured.HasFilters() {
+			effectiveQuery = structured.FreeText
+		}
 	}
-	if !options.CaseSensitive {
-		pattern = "(?i)" + pattern
-	}
-	matcher, err := regexp.Compile(pattern)
-	if err != nil {
-		return summary, fmt.Errorf("invalid search expression: %w", err)
+	var matcher *regexp.Regexp
+	var pattern string
+	var err error
+	if effectiveQuery != "" || options.Regex {
+		pattern = effectiveQuery
+		if !options.Regex {
+			pattern = regexp.QuoteMeta(effectiveQuery)
+		}
+		if !options.CaseSensitive {
+			pattern = "(?i)" + pattern
+		}
+		matcher, err = regexp.Compile(pattern)
+		if err != nil {
+			return summary, fmt.Errorf("invalid search expression: %w", err)
+		}
 	}
 	windowOverlap, widthChecked := -1, false
 	root, err = filepath.Abs(root)
@@ -144,9 +157,24 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 			return nil
 		}
 		content := bytes.TrimPrefix(raw, utf8BOM)
+		if structured.HasFilters() && !MatchesMetadataFilters(relative, name, content, structured) {
+			return nil
+		}
 		relative = filepath.FromSlash(relative)
 		fingerprint := sha256.Sum256(raw)
 		rich := KindOf(path) == RichHTMLKind
+		if matcher == nil {
+			return offer(SearchHit{
+				Path:        path,
+				Relative:    relative,
+				FileName:    true,
+				Line:        1,
+				Column:      1,
+				Preview:     firstNonEmptyPreview(content),
+				Fingerprint: fingerprint,
+				Rich:        rich,
+			})
+		}
 		if found := matcher.FindStringIndex(name); found != nil {
 			if err := offer(SearchHit{Path: path, Relative: relative, FileName: true, Column: utf8.RuneCountInString(name[:found[0]]) + 1, Fingerprint: fingerprint, Rich: rich}); err != nil {
 				return err

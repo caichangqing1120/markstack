@@ -26,6 +26,7 @@ type Op struct {
 	Text                  string
 	Points                []Point
 	Dashed, Mono, Label   bool
+	Italic, Bold          bool
 	Group, AlignLeft      bool
 	Fill                  string
 }
@@ -79,22 +80,35 @@ func (scene Scene) SVG(label string, inline bool) string {
 		switch op.Kind {
 		case Text:
 			if op.Label {
-				fmt.Fprintf(&output, `<rect x="%.3f" y="%.3f" width="%.3f" height="%.3f" rx="2" fill="#fff"/>`, op.At.X-3, op.At.Y-op.Size, op.Width+6, op.Size+4)
+				fmt.Fprintf(&output, `<rect x="%.3f" y="%.3f" width="%.3f" height="%.3f" rx="3" fill="#fff"/>`, op.At.X-3, op.At.Y-op.Size, op.Width+6, op.Size+4)
 			}
 			family := "sans-serif"
 			if op.Mono {
 				family = "monospace"
+			} else if op.Italic {
+				family = "Georgia,'Times New Roman',serif"
 			}
-			fmt.Fprintf(&output, `<text x="%.3f" y="%.3f" font-family="%s" font-size="%.3f" fill="#24292f">%s</text>`, op.At.X, op.At.Y, family, op.Size, html.EscapeString(op.Text))
+			var styleAttrs strings.Builder
+			if op.Italic {
+				styleAttrs.WriteString(` font-style="italic"`)
+			}
+			if op.Bold {
+				styleAttrs.WriteString(` font-weight="600"`)
+			}
+			fmt.Fprintf(&output, `<text x="%.3f" y="%.3f" font-family="%s" font-size="%.3f"%s fill="#24292f">%s</text>`, op.At.X, op.At.Y, family, op.Size, styleAttrs.String(), html.EscapeString(op.Text))
 		case Rect:
 			if op.Group {
 				fmt.Fprintf(&output, `<rect x="%.3f" y="%.3f" width="%.3f" height="%.3f" rx="%.3f" fill="#f6f8fa" fill-opacity="0.55" stroke="#8b949e" stroke-dasharray="4 3" stroke-width="%.3f"/>`, op.At.X, op.At.Y, op.Width, op.Height, op.Radius, op.Size)
 			} else {
-				fill := "#eaf2fa"
+				fill := "#f2f6fc"
 				if op.Fill != "" {
 					fill = html.EscapeString(op.Fill)
 				}
-				fmt.Fprintf(&output, `<rect x="%.3f" y="%.3f" width="%.3f" height="%.3f" rx="%.3f" fill="%s" stroke="#576d84" stroke-width="%.3f"/>`, op.At.X, op.At.Y, op.Width, op.Height, op.Radius, fill, op.Size)
+				rx := op.Radius
+				if rx == 0 {
+					rx = 4
+				}
+				fmt.Fprintf(&output, `<rect x="%.3f" y="%.3f" width="%.3f" height="%.3f" rx="%.3f" fill="%s" stroke="#647991" stroke-width="%.3f"/>`, op.At.X, op.At.Y, op.Width, op.Height, rx, fill, op.Size)
 			}
 		case Line, Polygon:
 			if op.Kind == Polygon {

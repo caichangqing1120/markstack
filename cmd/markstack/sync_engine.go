@@ -22,6 +22,9 @@ const defaultAutoSyncDelay = 15 * time.Second
 type syncState struct {
 	cfg            syncbackup.Config
 	secrets        syncbackup.Secrets
+	syncStateData  syncbackup.SyncState
+	conflicts      []syncbackup.ConflictRecord
+	conflictModal  syncConflictModal
 	store          *syncbackup.Store
 	loadErr        error
 	form           *syncForm
@@ -41,6 +44,8 @@ type syncState struct {
 type syncOpResult struct {
 	status   string
 	restored map[string][]byte
+	merged   *syncbackup.MergeResult
+	meta     syncbackup.RemoteTreeMeta
 	silent   bool
 }
 
@@ -78,7 +83,9 @@ func (state *model) loadSyncBackup() {
 func (state *model) enableSyncBackup(store syncbackup.Store) error {
 	state.sync.store = &store
 	cfg, sec, err := store.Load()
+	cfg, _ = syncbackup.EnsureDeviceIdentity(cfg)
 	state.sync.cfg, state.sync.secrets, state.sync.loadErr = cfg, sec, err
+	state.sync.syncStateData = store.LoadSyncState()
 	return err
 }
 
@@ -251,6 +258,12 @@ func (state *model) applyRestoredFiles(files map[string][]byte) error {
 				if dir := filepath.Dir(clean); dir != "." {
 					_ = os.MkdirAll(filepath.Join(state.session.Root, dir), 0750)
 				}
+				fullDest := filepath.Join(state.session.Root, clean)
+				if strings.EqualFold(filepath.Ext(clean), ".md") {
+					if prevBytes, readErr := os.ReadFile(fullDest); readErr == nil && string(prevBytes) != string(data) {
+						_, _ = state.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
+					}
+				}
 				if f, createErr := root.OpenFile(clean, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0640); createErr == nil {
 					_, _ = f.Write(data)
 					_ = f.Close()
@@ -388,27 +401,27 @@ func (state *model) runSyncPush(silent bool) {
 		state.setSyncFeedback(state.local("打包同步内容失败：", "Could not package sync data: ") + err.Error())
 		return
 	}
+	cfg, idChanged := syncbackup.EnsureDeviceIdentity(cfg)
+	if idChanged {
+		state.sync.cfg = cfg
+	}
+	baseCopy := make(map[string]string, len(state.sync.syncStateData.Baseline))
+	for k, v := range state.sync.syncStateData.Baseline {
+		baseCopy[k] = v
+	}
+	now := state.syncNow()
 	cacheDir := state.syncCacheDir()
-	state.setSyncFeedback(state.local("正在加密并上传至远端…", "Encrypting and syncing to remote…"))
+	state.setSyncFeedback(state.local("正在增量比对与端到端加密同步…", "Syncing encrypted delta…"))
 	state.sync.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (syncOpResult, error) {
-		blob, err := syncbackup.BuildEncryptedArchive(sec.Passphrase, files)
-		if err != nil {
-			return syncOpResult{}, syncbackup.RedactError(err, sec)
+		merged, syncErr := syncbackup.SyncBidirectional(ctx, cfg, sec, cacheDir, baseCopy, files, now)
+		if syncErr != nil {
+			return syncOpResult{}, syncbackup.RedactError(syncErr, sec)
 		}
-		switch cfg.Provider {
-		case syncbackup.ProviderWebDAV:
-			err = syncbackup.PushWebDAV(ctx, cfg, sec, blob)
-		case syncbackup.ProviderS3:
-			err = syncbackup.PushS3(ctx, cfg, sec, blob)
-		case syncbackup.ProviderGit:
-			err = syncbackup.PushGit(ctx, cfg, sec, cacheDir, blob)
-		default:
-			err = errors.New("unsupported sync provider")
-		}
-		if err != nil {
-			return syncOpResult{}, syncbackup.RedactError(err, sec)
-		}
-		return syncOpResult{status: "synced " + time.Now().Format("15:04:05"), silent: silent}, nil
+		return syncOpResult{
+			status: "synced " + now.Format("15:04:05"),
+			merged: &merged,
+			silent: silent,
+		}, nil
 	})
 }
 
@@ -431,27 +444,40 @@ func (state *model) startSyncRestore() {
 	cacheDir := state.syncCacheDir()
 	state.setSyncFeedback(state.local("正在从远端拉取并解密…", "Fetching and decrypting remote backup…"))
 	state.sync.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (syncOpResult, error) {
-		var blob []byte
-		var err error
-		switch cfg.Provider {
-		case syncbackup.ProviderWebDAV:
-			blob, err = syncbackup.PullWebDAV(ctx, cfg, sec)
-		case syncbackup.ProviderS3:
-			blob, err = syncbackup.PullS3(ctx, cfg, sec)
-		case syncbackup.ProviderGit:
-			blob, err = syncbackup.PullGit(ctx, cfg, sec, cacheDir)
-		default:
-			err = errors.New("unsupported sync provider")
-		}
+		files, meta, err := syncbackup.PullRemoteTree(ctx, cfg, sec, cacheDir)
 		if err != nil {
 			return syncOpResult{}, syncbackup.RedactError(err, sec)
 		}
-		files, err := syncbackup.ExtractEncryptedArchive(sec.Passphrase, blob)
-		if err != nil {
-			return syncOpResult{}, err
-		}
-		return syncOpResult{status: "restored " + time.Now().Format("15:04:05"), restored: files}, nil
+		return syncOpResult{status: "restored " + time.Now().Format("15:04:05"), restored: files, meta: meta}, nil
 	})
+}
+
+func (state *model) applySyncDeletions(relPaths []string) bool {
+	if len(relPaths) == 0 || state.session.Root == "" {
+		return false
+	}
+	root, err := os.OpenRoot(state.session.Root)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	removed := false
+	for _, rel := range relPaths {
+		clean := filepath.Clean(filepath.FromSlash(rel))
+		if !filepath.IsLocal(clean) {
+			continue
+		}
+		fullPath := filepath.Join(state.session.Root, clean)
+		if strings.EqualFold(filepath.Ext(clean), ".md") {
+			if prevBytes, readErr := os.ReadFile(fullPath); readErr == nil {
+				_, _ = state.snapshots.RecordWithReason(fullPath, prevBytes, session.SnapshotReasonBeforeRestore)
+			}
+		}
+		if root.Remove(clean) == nil {
+			removed = true
+		}
+	}
+	return removed
 }
 
 func (state *model) drainSync() {
@@ -461,10 +487,51 @@ func (state *model) drainSync() {
 			state.setSyncFeedback(msg)
 			state.sync.cfg.LastSyncStatus = msg
 		} else {
-			if len(result.data.restored) > 0 {
+			if result.data.merged != nil {
+				m := result.data.merged
+				if len(m.ToWriteLocal) > 0 {
+					if err := state.applyRestoredFiles(m.ToWriteLocal); err != nil {
+						state.setSyncFeedback(state.local("应用远端增量失败：", "Apply remote delta failed: ") + err.Error())
+						return
+					}
+				}
+				if state.applySyncDeletions(m.ToDeleteRel) {
+					state.refresh()
+				}
+				if len(m.Conflicts) > 0 {
+					state.appendSyncConflicts(m.Conflicts)
+				}
+				state.sync.syncStateData.Baseline = m.NextBaseline
+				state.sync.syncStateData.Devices = m.Devices
+				if state.sync.store != nil {
+					_ = state.sync.store.SaveSyncState(state.sync.syncStateData)
+				}
+				if len(m.Conflicts) > 0 {
+					msg := state.local("同步完成 · 检测到双端冲突（已安全保留两份）", "Synced · Conflicts preserved safely")
+					state.setSyncFeedback(msg)
+					state.showToast(msg, msg)
+				} else {
+					msg := state.local("云端加密同步已完成", "Encrypted sync completed")
+					state.setSyncFeedback(msg + " · " + result.data.status)
+					if !result.data.silent {
+						state.showToast(msg, msg)
+					}
+				}
+			} else if len(result.data.restored) > 0 {
 				if err := state.applyRestoredFiles(result.data.restored); err != nil {
 					state.setSyncFeedback(state.local("应用恢复数据失败：", "Apply restore failed: ") + err.Error())
 					return
+				}
+				newBase := make(map[string]string, len(result.data.restored))
+				for k, v := range result.data.restored {
+					newBase[k] = sha256HexLocal(v)
+				}
+				state.sync.syncStateData.Baseline = newBase
+				if len(result.data.meta.Devices) > 0 {
+					state.sync.syncStateData.Devices = result.data.meta.Devices
+				}
+				if state.sync.store != nil {
+					_ = state.sync.store.SaveSyncState(state.sync.syncStateData)
 				}
 				msg := state.local("已从远端解密恢复", "Restored encrypted backup from remote")
 				state.setSyncFeedback(msg)

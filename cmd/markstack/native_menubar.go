@@ -134,18 +134,29 @@ func (state *model) buildNativeMenus() []app.Menu {
 	sep := app.MenuBarItem{Separator: true}
 
 	// 1. 文件 (File)
+	templateItems := []app.MenuBarItem{
+		item("笔记模板", "Note Template", func() { state.newFromTemplate(session.TemplateNote) }),
+		item("方案模板", "Proposal Template", func() { state.newFromTemplate(session.TemplateProposal) }),
+		item("新建富文本 (.mh)", "New Rich Text (.mh)", state.newRichHTML),
+		item("打开欢迎指南", "Open Welcome Guide", state.openWelcomeGuide),
+	}
+	if customTemplates := state.workspaceCustomTemplates(); len(customTemplates) > 0 {
+		templateItems = append(templateItems, sep)
+		for _, tpl := range customTemplates {
+			tCopy := tpl
+			templateItems = append(templateItems, item("工作区模板："+tCopy.Name, "Workspace Template: "+tCopy.Name, func() {
+				state.newFromWorkspaceTemplate(tCopy)
+			}))
+		}
+	}
 	fileMenu := app.Menu{
 		Title: local("文件", "File"),
 		Items: []app.MenuBarItem{
 			itemKey("新建文档", "New Document", keybindings.FileNew, state.newDocumentFromControl),
+			itemKey("打开今日日记", "Open Today's Daily Note", keybindings.FileDailyNote, state.openDailyNote),
 			{
-				Title: local("从模板新建", "New from Template"),
-				Submenu: []app.MenuBarItem{
-					item("笔记模板", "Note Template", func() { state.newFromTemplate(session.TemplateNote) }),
-					item("方案模板", "Proposal Template", func() { state.newFromTemplate(session.TemplateProposal) }),
-					item("新建富文本 (.mh)", "New Rich Text (.mh)", state.newRichHTML),
-					item("打开欢迎指南", "Open Welcome Guide", state.openWelcomeGuide),
-				},
+				Title:   local("从模板新建", "New from Template"),
+				Submenu: templateItems,
 			},
 			sep,
 			item("打开文件夹…", "Open Folder…", state.openFolder),

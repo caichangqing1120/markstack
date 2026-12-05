@@ -88,8 +88,16 @@ type sanitizer struct {
 	pdf, markdown bool
 }
 
+type Options struct {
+	BodyFont string
+}
+
 func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
 	return renderMarkdown(source, loadImage, 32<<20)
+}
+
+func RenderMarkdownWithOptions(source []byte, loadImage func(string) ([]byte, error), opts Options) ([]byte, error) {
+	return renderMarkdown(source, loadImage, 32<<20, opts)
 }
 
 func MarkdownForPDF(source []byte, loadImage func(string) ([]byte, error)) ([]byte, []Vector, error) {
@@ -97,21 +105,25 @@ func MarkdownForPDF(source []byte, loadImage func(string) ([]byte, error)) ([]by
 }
 
 func RenderRichHTML(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
+	return RenderRichHTMLWithOptions(source, loadImage, Options{})
+}
+
+func RenderRichHTMLWithOptions(source []byte, loadImage func(string) ([]byte, error), opts Options) ([]byte, error) {
 	if !utf8.Valid(source) {
 		return nil, errors.New("HTML export requires UTF-8")
 	}
 	if len(source) > 16<<20 {
 		return nil, ErrTooLarge
 	}
-	return renderFragment(bytes.TrimPrefix(source, []byte{0xef, 0xbb, 0xbf}), nil, loadImage, 32<<20, nil, false, false)
+	return renderFragment(bytes.TrimPrefix(source, []byte{0xef, 0xbb, 0xbf}), nil, loadImage, 32<<20, nil, false, false, opts)
 }
 
-func renderMarkdown(source []byte, loadImage func(string) ([]byte, error), limit int) ([]byte, error) {
-	output, _, err := renderMarkdownDocument(source, loadImage, limit, false)
+func renderMarkdown(source []byte, loadImage func(string) ([]byte, error), limit int, opts ...Options) ([]byte, error) {
+	output, _, err := renderMarkdownDocument(source, loadImage, limit, false, opts...)
 	return output, err
 }
 
-func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error), limit int, pdf bool) ([]byte, []Vector, error) {
+func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error), limit int, pdf bool, opts ...Options) ([]byte, []Vector, error) {
 	if !utf8.Valid(source) {
 		return nil, nil, errors.New("HTML export requires UTF-8")
 	}
@@ -131,7 +143,7 @@ func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error
 	if err := markdownParser.Renderer().Render(&fragment, source, root); err != nil {
 		return nil, nil, err
 	}
-	output, err := renderFragment(fragment.Bytes(), raw, loadImage, limit, vectors, pdf, true)
+	output, err := renderFragment(fragment.Bytes(), raw, loadImage, limit, vectors, pdf, true, opts...)
 	return output, vectors, err
 }
 
@@ -175,7 +187,7 @@ func parseCenteredHeadings(source []byte, markdownParser parser.Parser) ([]byte,
 	return source, root
 }
 
-func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byte, error), limit int, vectors []Vector, pdf, markdown bool) ([]byte, error) {
+func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byte, error), limit int, vectors []Vector, pdf, markdown bool, opts ...Options) ([]byte, error) {
 	context := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
 	nodes, err := htmlnode.ParseFragment(bytes.NewReader(fragment), context)
 	if err != nil {
@@ -204,6 +216,9 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 	output.WriteString(documentStyle)
 	output.WriteString(darkDocumentStyle)
 	output.WriteString(darkTokenCSSVars())
+	if len(opts) > 0 {
+		output.WriteString(bodyFontCSSOverride(opts[0].BodyFont))
+	}
 	if !pdf && len(headings) > 0 {
 		output.WriteString(`</style></head><body class="has-outline">`)
 		writeHTMLOutlineSidebar(&output, headings)
@@ -233,6 +248,17 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 		return nil, ErrTooLarge
 	}
 	return output.Bytes(), nil
+}
+
+func bodyFontCSSOverride(bodyFont string) string {
+	switch bodyFont {
+	case "serif":
+		return "\nhtml{font-family:'Songti SC','STSong','Source Han Serif SC','Noto Serif CJK SC','Noto Serif SC',Charter,Georgia,'Times New Roman',serif;line-height:1.8}\n"
+	case "mono":
+		return "\nhtml{font-family:ui-monospace,SFMono-Regular,'JetBrains Mono',Menlo,Consolas,'PingFang SC','Microsoft YaHei',monospace}\n"
+	default:
+		return ""
+	}
 }
 
 func (filter *sanitizer) append(parent, source *htmlnode.Node) error {

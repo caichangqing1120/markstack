@@ -103,16 +103,102 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, block *preview
 	if selection != nil {
 		start, end = selection.Range([]byte(card.readingText()))
 	}
+	maxW := block.width - 2*markdownCardInset
+	pillStyle := gfx.TextStyle{Size: block.inlineSize * 0.78, Weight: gfx.WeightMedium, Color: paint.Look.Link}
+	pillBg := paint.Look.InlineCodeFill.Mix(paint.Look.Link, 0.12)
+
 	for index, row := range card.metadataRows {
 		offset := card.metadataOffsets[index]
-		bounds := ui.Rect{X: paint.X, Y: paint.Y + float32(index)*block.lineHeight, Width: block.width - 2*markdownCardInset, Height: block.lineHeight}
+		bounds := ui.Rect{X: paint.X, Y: paint.Y + float32(index)*block.lineHeight, Width: maxW, Height: block.lineHeight}
 		from, to := max(0, start-offset), min(len(row), end-offset)
 		if from < to {
-			bounds.X += canvas.TextWidthStyle(row[:from], style)
-			bounds.Width = canvas.TextWidthStyle(row[from:to], style)
-			canvas.Fill(bounds, paint.Look.Selection)
+			selBounds := bounds
+			selBounds.X += canvas.TextWidthStyle(row[:from], style)
+			selBounds.Width = canvas.TextWidthStyle(row[from:to], style)
+			canvas.Fill(selBounds, paint.Look.Selection)
 		}
-		bounds.X, bounds.Width = paint.X, block.width-2*markdownCardInset
-		canvas.Label(row, bounds, style)
+		lineStyle := style
+		if strings.HasPrefix(strings.TrimSpace(row), "#") {
+			lineStyle.Color = paint.Look.Muted
+		}
+		canvas.Label(row, bounds, lineStyle)
+
+		if selection == nil {
+			if prop, ok := parseFrontmatterRow(row); ok && len(prop.pills) > 0 {
+				rowW := canvas.TextWidthStyle(row, style)
+				px := paint.X + rowW + 12
+				pillH := min(block.lineHeight-4, max(17, block.inlineSize*1.2))
+				pillY := bounds.Y + (block.lineHeight-pillH)/2
+				for _, item := range prop.pills {
+					if px+28 > paint.X+maxW {
+						break
+					}
+					label := item
+					if !strings.HasPrefix(label, "#") && (strings.EqualFold(prop.key, "tags") || strings.EqualFold(prop.key, "tag")) {
+						label = "#" + label
+					}
+					tw := canvas.TextWidthStyle(label, pillStyle)
+					pw := min(paint.X+maxW-px, tw+12)
+					if pw < 24 {
+						break
+					}
+					pillRect := ui.Rect{X: px, Y: pillY, Width: pw, Height: pillH}
+					canvas.Rounded(pillRect, pillH/2, pillBg)
+					canvas.LabelCenter(label, pillRect, pillStyle)
+					px += pw + 5
+				}
+			}
+		}
 	}
+}
+
+type frontmatterRowProp struct {
+	key    string
+	scalar string
+	pills  []string
+}
+
+func parseFrontmatterRow(line string) (frontmatterRowProp, bool) {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		return frontmatterRowProp{}, true
+	}
+	if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") || strings.HasPrefix(trimmed, "-") {
+		return frontmatterRowProp{}, false
+	}
+	colon := strings.IndexByte(trimmed, ':')
+	if colon <= 0 {
+		return frontmatterRowProp{}, false
+	}
+	key := strings.TrimSpace(trimmed[:colon])
+	val := strings.TrimSpace(trimmed[colon+1:])
+	if key == "" {
+		return frontmatterRowProp{}, false
+	}
+	if strings.HasPrefix(val, "[") && strings.HasSuffix(val, "]") {
+		inner := strings.TrimSpace(val[1 : len(val)-1])
+		var pills []string
+		if inner != "" {
+			for part := range strings.SplitSeq(inner, ",") {
+				item := strings.Trim(strings.TrimSpace(part), `"'`)
+				if item != "" {
+					pills = append(pills, item)
+				}
+			}
+		}
+		return frontmatterRowProp{key: key, pills: pills}, true
+	}
+	if strings.EqualFold(key, "tags") || strings.EqualFold(key, "tag") || strings.EqualFold(key, "aliases") {
+		var pills []string
+		for part := range strings.FieldsFuncSeq(val, func(r rune) bool { return r == ',' || r == ' ' }) {
+			item := strings.Trim(strings.TrimSpace(part), `"'`)
+			if item != "" {
+				pills = append(pills, item)
+			}
+		}
+		if len(pills) > 0 {
+			return frontmatterRowProp{key: key, pills: pills}, true
+		}
+	}
+	return frontmatterRowProp{key: key, scalar: strings.Trim(val, `"'`)}, true
 }

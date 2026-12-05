@@ -419,7 +419,7 @@ func (state *model) syncRendered(current *session.Document) {
 	rich.typed = true
 	rich.source = current.Text()
 	blocks := []markdownedit.Block(nil)
-	if rich.commandSnapshot != nil && string(rich.commandSnapshot.Source) == rich.source {
+	if rich.commandSnapshot != nil && bytesEqualString(rich.commandSnapshot.Source, rich.source) {
 		blocks = rich.commandSnapshot.Blocks
 	} else {
 		blocks = markdownedit.Parse([]byte(rich.source))

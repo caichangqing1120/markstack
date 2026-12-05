@@ -448,15 +448,25 @@ func paintAxisAlignedLine(canvas *gfx.Canvas, x, y, scale float32, stroke ui.Col
 
 func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float32, clip ui.Rect, appearance markdownAppearance, textColor ui.Color) {
 	palette := appearance.palette
-	stroke := palette.muted
-	fill := appearance.codeFill
+	connectorStroke := palette.muted.Mix(palette.ink, 0.16)
+	nodeStroke := palette.border.Mix(appearance.link, 0.38)
+	nodeFill := palette.background.Mix(appearance.link, 0.065)
+	if palette.background.Red < 0.25 {
+		nodeFill = palette.background.Mix(appearance.link, 0.12)
+		nodeStroke = palette.border.Mix(appearance.link, 0.44)
+	}
 	for _, op := range scene.Ops {
 		left, baseline := x+float32(op.At.X)*scale, y+float32(op.At.Y)*scale
 		bounds := ui.Rect{X: left, Y: baseline, Width: float32(op.Width) * scale, Height: float32(op.Height) * scale}
 		size := float32(op.Size) * scale
 		switch op.Kind {
 		case vectorrender.Text:
-			actualW := canvas.TextWidth(op.Text, size)
+			weight := float32(gfx.WeightRegular)
+			if op.Bold {
+				weight = gfx.WeightSemibold
+			}
+			style := gfx.TextStyle{Size: size, Weight: weight, Italic: op.Italic, Mono: op.Mono, Color: textColor}
+			actualW := canvas.TextWidthStyle(op.Text, style)
 			drawW := max(bounds.Width, actualW) + 4
 			drawX := left
 			if !op.AlignLeft {
@@ -466,29 +476,36 @@ func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float
 			if op.Label {
 				background := ui.Rect{X: drawX - 3*scale, Y: baseline - size, Width: drawW + 6*scale, Height: textHeight}
 				if vectorVisible(background, clip) {
-					canvas.Rounded(background, 2*scale, palette.background)
+					canvas.Rounded(background, 3*scale, palette.background)
 				}
 			}
 			textBounds := ui.Rect{X: drawX, Y: baseline - size*.89, Width: drawW, Height: max(size*1.2, size*1.15)}
 			if vectorVisible(textBounds, clip) {
-				canvas.Label(op.Text, textBounds, gfx.TextStyle{Size: size, Color: textColor})
+				canvas.Label(op.Text, textBounds, style)
 			}
 		case vectorrender.Rect:
 			if vectorVisible(bounds, clip) {
-				rectFill, rectStroke := fill, stroke
+				rectFill, rectStroke := nodeFill, nodeStroke
+				radius := float32(op.Radius) * scale
 				if op.Group {
 					rectFill = palette.background.Mix(appearance.codeFill, 0.52)
-					rectStroke = palette.border.Mix(palette.muted, 0.45)
-				} else if custom, ok := vectorFillUIColor(op.Fill); ok {
-					rectFill = custom
+					rectStroke = palette.border.Mix(palette.muted, 0.42)
+				} else {
+					if radius == 0 {
+						radius = 4 * scale
+					}
+					if custom, ok := vectorFillUIColor(op.Fill); ok {
+						rectFill = custom
+					}
 				}
-				canvas.RoundedBorder(bounds, float32(op.Radius)*scale, size, rectStroke, rectFill)
+				borderW := max(1, min(size, 1.35*scale))
+				canvas.RoundedBorder(bounds, radius, borderW, rectStroke, rectFill)
 			}
 		case vectorrender.Line, vectorrender.Polygon:
 			if len(op.Points) == 0 {
 				continue
 			}
-			if op.Kind == vectorrender.Line && paintAxisAlignedLine(canvas, x, y, scale, stroke, float32(op.Size), op.Dashed, op.Points, clip) {
+			if op.Kind == vectorrender.Line && paintAxisAlignedLine(canvas, x, y, scale, connectorStroke, float32(op.Size), op.Dashed, op.Points, clip) {
 				continue
 			}
 			first := op.Points[0]
@@ -510,12 +527,13 @@ func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float
 			for _, point := range op.Points[1:] {
 				builder.LineTo(float32(point.X-localX), float32(point.Y-localY))
 			}
-			style := gfx.PathStyle{Stroke: stroke, StrokeWidth: float32(op.Size), Dashed: op.Dashed}
+			style := gfx.PathStyle{Stroke: connectorStroke, StrokeWidth: float32(op.Size), Dashed: op.Dashed}
 			if op.Kind == vectorrender.Polygon {
 				builder.Close()
-				style.Fill = fill
+				style.Fill = nodeFill
+				style.Stroke = nodeStroke
 				if op.Size == 0 {
-					style.Fill = stroke
+					style.Fill = connectorStroke
 					style.Stroke = ui.Color{}
 				}
 				if custom, ok := vectorFillUIColor(op.Fill); ok {

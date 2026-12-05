@@ -148,7 +148,7 @@ type previewBlockCacheKey struct {
 type previewStyleKey struct {
 	documentID                     int
 	width, size, lineHeight, scale float32
-	readingTheme                   string
+	readingTheme, bodyFont         string
 	night                          bool
 	mode                           viewMode
 	monoFace                       gfx.MonoFace
@@ -210,6 +210,7 @@ type previewLayoutKey struct {
 	path, source                           string
 	width, size, scale                     float32
 	readingTheme, lineSpacing, editorWidth string
+	bodyFont                               string
 	night, formatted                       bool
 	mode                                   viewMode
 	editingInline                          int
@@ -1532,7 +1533,7 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 		return false
 	}
 	snap := state.rich.commandSnapshot
-	if snap == nil || !snap.Local || string(snap.Source) != source {
+	if snap == nil || !snap.Local || !bytesEqualString(snap.Source, source) {
 		return false
 	}
 	ri := state.rich.index

@@ -40,13 +40,13 @@ func (state *model) selectedTreeNode() string {
 func (state *model) beginFileAction(action fileActionKind) {
 	state.fileMenuOpen = false
 	if state.session.Root == "" {
-		state.message = "请先打开工作区"
+		state.message = state.local("请先打开工作区", "Open a workspace folder first")
 		return
 	}
 	selected := state.selectedTreeNode()
 	if action == fileActionRename || action == fileActionTrashConfirm {
 		if selected == "" {
-			state.message = "请先选择文件或文件夹"
+			state.message = state.local("请先选择文件或文件夹", "Select a file or folder first")
 			return
 		}
 	}
@@ -92,7 +92,7 @@ func (state *model) applyFileAction() {
 	}
 	name := state.treeName.String()
 	if strings.TrimSpace(name) == "" {
-		state.message = "请输入名称"
+		state.message = state.local("请输入名称", "Enter a name")
 		return
 	}
 	root := state.session.Root

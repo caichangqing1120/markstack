@@ -527,7 +527,7 @@ func (state *model) commandOrdinaryReplacementWithPatch(source string, block mar
 		next, err := markdownedit.Replace([]byte(source), block, value)
 		return next, session.Patch{}, false, err
 	}
-	if state.rich.commandSnapshot == nil || string(state.rich.commandSnapshot.Source) != source {
+	if state.rich.commandSnapshot == nil || !bytesEqualString(state.rich.commandSnapshot.Source, source) {
 		state.rich.commandSnapshot = markdownedit.ParseSnapshot([]byte(source))
 	}
 	sel := editing.TextSelection(block.Start+p.Start, block.Start+p.End)

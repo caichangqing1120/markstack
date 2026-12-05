@@ -47,6 +47,8 @@ type Config struct {
 	GitRepoURL string `json:"gitRepoUrl,omitempty"`
 	GitBranch  string `json:"gitBranch,omitempty"`
 
+	DeviceID       string `json:"deviceId,omitempty"`
+	DeviceName     string `json:"deviceName,omitempty"`
 	LastSyncAt     string `json:"lastSyncAt,omitempty"`
 	LastSyncStatus string `json:"lastSyncStatus,omitempty"`
 }

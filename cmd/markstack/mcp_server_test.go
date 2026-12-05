@@ -424,17 +424,17 @@ func TestMCPToolsListRespectsWriteGateAndSearchValidation(t *testing.T) {
 	}
 	state.aiConfig.ServerAllowWrite = false
 	readOnly := listNames()
-	if len(readOnly) != 7 {
-		t.Fatalf("expected 7 read-only tools when write disabled, got %v", readOnly)
+	if len(readOnly) != 8 {
+		t.Fatalf("expected 8 read-only tools when write disabled, got %v", readOnly)
 	}
 	for _, name := range readOnly {
-		if name == "propose_edit" || name == "export_document" {
+		if name == "propose_edit" || name == "propose_workspace_edit" || name == "export_document" {
 			t.Fatalf("write tool %s advertised while ServerAllowWrite=false", name)
 		}
 	}
 	state.aiConfig.ServerAllowWrite = true
-	if all := listNames(); len(all) != 9 {
-		t.Fatalf("expected 9 tools when write enabled, got %v", all)
+	if all := listNames(); len(all) != 11 {
+		t.Fatalf("expected 11 tools when write enabled, got %v", all)
 	}
 	badSearch := mcpCall(t, state, "tools/call", map[string]any{
 		"name":      "search_workspace",

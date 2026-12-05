@@ -192,8 +192,12 @@ func (view settingsView) syncProviderRows() int {
 func (view settingsView) syncSectionContentHeight() float32 {
 	// Card 1: Local Backup (passphrase row + actions row)
 	card1 := view.groupHeight(1, 1)
-	// Card 2: Cloud Sync (provider dropdown + provider rows + auto toggle + sync actions)
-	card2 := view.groupHeight(1+view.syncProviderRows(), 2)
+	// Card 2: Cloud Sync (provider dropdown + provider rows + auto toggle + sync actions + optional conflict row)
+	conflictSubRows := 0
+	if len(view.state.sync.conflicts) > 0 {
+		conflictSubRows = 1
+	}
+	card2 := view.groupHeight(1+view.syncProviderRows(), 2+conflictSubRows)
 	// Card 3: Sync Scope (4 subtitle toggle rows)
 	card3 := view.groupHeight(0, 4)
 	return card1 + view.groupGap() + card2 + view.groupGap() + card3
@@ -258,7 +262,11 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 
 	// Card 2: Cloud Sync (dropdown provider picker + provider fields)
 	providerRows := view.syncProviderRows()
-	card2 := view.groupSized(bounds, local("云端加密同步", "Cloud Sync"), float32(1+providerRows)*rowH+2*subRowH)
+	conflictRows := 0
+	if len(state.sync.conflicts) > 0 {
+		conflictRows = 1
+	}
+	card2 := view.groupSized(bounds, local("云端加密同步", "Cloud Sync"), float32(1+providerRows)*rowH+float32(2+conflictRows)*subRowH)
 	y = card2.Y
 	dropArea := view.rowAt(card2, y, rowH, false, local("同步服务商", "Sync Provider"), "", min(float32(240), card2.Width*0.52))
 	open := form.providerOpen
@@ -333,14 +341,22 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 	if state.sync.cfg.LastSyncStatus != "" {
 		syncSub = state.sync.cfg.LastSyncStatus
 	}
+	if devCount := len(state.sync.syncStateData.Devices); devCount > 0 && state.sync.cfg.DeviceName != "" {
+		syncSub += local(" · 本机 ", " · ") + state.sync.cfg.DeviceName
+	}
 	syncBtns := view.rowAt(card2, y, subRowH, true, local("同步操作", "Sync Actions"), syncSub, 278)
 	view.button(syncSaveID, local("保存", "Save"), ui.Rect{X: syncBtns.X, Y: syncBtns.Y, Width: 72, Height: syncBtns.Height}, false, !busy, func() {
 		state.saveSyncConfig()
 	})
 	view.button(syncNowID, local("立即同步", "Sync Now"), ui.Rect{X: syncBtns.X + 80, Y: syncBtns.Y, Width: 92, Height: syncBtns.Height}, true, !busy && form.provider != syncbackup.ProviderNone, state.startSyncNow)
 	view.button(syncPullID, local("远端恢复", "Pull"), ui.Rect{X: syncBtns.X + 180, Y: syncBtns.Y, Width: 98, Height: syncBtns.Height}, false, !busy && form.provider != syncbackup.ProviderNone, state.startSyncRestore)
+	if conflictRows > 0 {
+		y += subRowH
+		cfArea := view.rowAt(card2, y, subRowH, true, local("检测到双端编辑冲突", "Sync Conflicts Detected"), local("本机与远端版本均已安全保留，点击逐行对比合并", "Both versions are preserved safely; compare and merge"), 124)
+		view.button(syncConflictOpenID, local("对比并解决", "Resolve"), cfArea, true, !busy, state.openSyncConflicts)
+	}
 
-	bounds.Y += view.groupHeight(1+providerRows, 2) + view.groupGap()
+	bounds.Y += view.groupHeight(1+providerRows, 2+conflictRows) + view.groupGap()
 
 	// Card 3: Sync Content Scope
 	card3 := view.groupSized(bounds, local("同步内容", "Sync Scope"), 4*subRowH)

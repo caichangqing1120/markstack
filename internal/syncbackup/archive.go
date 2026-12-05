@@ -20,9 +20,9 @@ const (
 	saltSize               = 16
 	nonceSize              = 12
 	pbkdf2Iterations       = 200_000
-	maxArchiveEntries      = 4096
-	maxArchiveExtractBytes = 64 << 20
-	maxArchiveBlobBytes    = 80 << 20
+	maxArchiveEntries      = 16384
+	maxArchiveExtractBytes = 256 << 20
+	maxArchiveBlobBytes    = 288 << 20
 )
 
 var (

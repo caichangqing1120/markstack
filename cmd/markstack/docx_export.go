@@ -19,11 +19,11 @@ func (state *model) exportActiveDOCX() {
 func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string, error)) {
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind && current.Kind != workspace.RichHTMLKind {
-		state.message = "当前文档不支持 DOCX 导出"
+		state.message = state.local("当前文档不支持 DOCX 导出", "Active document cannot be exported as DOCX")
 		return
 	}
 	if state.documentComposing(current) {
-		state.message = "请先完成输入法组合，再导出 DOCX"
+		state.message = state.local("请先完成输入法组合，再导出 DOCX", "Finish IME composition before exporting DOCX")
 		return
 	}
 	if current.Path != "" {

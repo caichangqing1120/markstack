@@ -78,7 +78,7 @@ func (state *model) openWorkspaceResult(hit workspace.SearchHit) {
 	}
 	relative, err := filepath.Rel(root, hit.Path)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		state.message = "搜索结果不在当前工作区"
+		state.message = state.local("搜索结果不在当前工作区", "Search result is outside the current workspace")
 		return
 	}
 	location, err := workspace.CanonicalLocation(hit.Path)
@@ -88,13 +88,13 @@ func (state *model) openWorkspaceResult(hit workspace.SearchHit) {
 	}
 	for _, document := range state.session.Tabs {
 		if (document.Path == hit.Path || document.SavedLocation() == location) && document.Dirty() {
-			state.message = "此文件有未保存修改，请在文内查找"
+			state.message = state.local("此文件有未保存修改，请在文内查找", "This file has unsaved edits; use Find in Document")
 			return
 		}
 	}
 	snapshot, err := workspace.Load(hit.Path)
 	if err != nil || sha256.Sum256(snapshot.Bytes) != hit.Fingerprint {
-		state.message = "搜索结果已过期，请重新搜索"
+		state.message = state.local("搜索结果已过期，请重新搜索", "Search result is stale; please search again")
 		return
 	}
 	for _, document := range state.session.Tabs {
@@ -108,7 +108,7 @@ func (state *model) openWorkspaceResult(hit workspace.SearchHit) {
 	}
 	current := state.session.Current()
 	if current == nil || !current.MatchesSavedRevision(snapshot) {
-		state.message = "搜索结果已过期，请重新搜索"
+		state.message = state.local("搜索结果已过期，请重新搜索", "Search result is stale; please search again")
 		return
 	}
 	if kind == workspace.RichHTMLKind {
@@ -116,7 +116,7 @@ func (state *model) openWorkspaceResult(hit workspace.SearchHit) {
 		if !hit.FileName {
 			state.html.sync(current)
 			if !hit.Rich || hit.RichBlock < 0 || hit.RichBlock >= len(state.html.parsed.Blocks) || hit.RichStart < 0 || hit.RichEnd < hit.RichStart || hit.RichEnd > len(state.html.parsed.Blocks[hit.RichBlock].Visible) {
-				state.message = "搜索结果已过期，请重新搜索"
+				state.message = state.local("搜索结果已过期，请重新搜索", "Search result is stale; please search again")
 				return
 			}
 			state.html.workspaceMatch = &renderedMatch{block: hit.RichBlock, start: hit.RichStart, end: hit.RichEnd}
@@ -131,7 +131,7 @@ func (state *model) openWorkspaceResult(hit workspace.SearchHit) {
 	}
 	value := current.Text()
 	if start < 0 || end > len(value) || !utf8.ValidString(value[:start]) || !utf8.ValidString(value[:end]) {
-		state.message = "搜索结果已过期，请重新搜索"
+		state.message = state.local("搜索结果已过期，请重新搜索", "Search result is stale; please search again")
 		return
 	}
 	if kind == workspace.MarkdownKind && (state.mode == renderedMode || state.mode == readMode) {
@@ -156,7 +156,7 @@ func (state *model) startWorkspaceSearch(root string, options workspace.SearchOp
 	search := &state.workspaceSearch
 	search.query = options
 	if root == "" {
-		search.error = "请先打开工作区"
+		search.error = state.local("请先打开工作区", "Open a workspace folder first")
 		return
 	}
 	if search.events == nil {

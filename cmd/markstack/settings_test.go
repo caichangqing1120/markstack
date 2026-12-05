@@ -347,8 +347,8 @@ func assertReadingSizeAndSoftTheme(t *testing.T, size int) {
 		t.Fatal("soft theme did not affect reading surface")
 	}
 	clickID(t, driver, renderedModeID)
-	if state.markdownAppearance(base) != markdownAppearanceFor(state.dark, base) {
-		t.Fatal("soft theme leaked into rendered editing")
+	if state.markdownAppearance(base) != readingAppearance("soft", state.dark, base) {
+		t.Fatal("soft theme did not apply consistently in rendered editing")
 	}
 	clickID(t, driver, renderedRows.At(1))
 	painted := typographyBlockTexts(driver.Snapshot(), state, 1)

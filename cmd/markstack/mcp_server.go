@@ -172,14 +172,19 @@ var mcpTools = []mcpToolDefinition{
 	{"get_active_document", "Read the committed document, SHA-256 base hash and UTF-8 byte selection", mcpSchema(nil)},
 	{"get_outline", "Read the active document's headings", mcpSchema(nil)},
 	{"list_workspace_files", "List up to 1000 entries in the open workspace", mcpSchema(nil)},
-	{"search_workspace", "Search the open workspace for literal text (up to 100 hits)", mcpSchema(mcpObject{"query": mcpType("string"), "maxResults": mcpType("integer")}, "query")},
+	{"read_workspace_file", "Read any UTF-8 Markdown, rich text, or code file in the open workspace by relative path along with its SHA-256 baseHash", mcpSchema(mcpObject{"path": mcpType("string")}, "path")},
+	{"search_workspace", "Search the open workspace for literal text or tag:/path:/title: operators (up to 100 hits)", mcpSchema(mcpObject{"query": mcpType("string"), "maxResults": mcpType("integer")}, "query")},
 	{"get_backlinks", "Find links to a workspace Markdown file, or to the active file if target is omitted", mcpSchema(mcpObject{"target": mcpType("string")})},
 	{"scan_orphan_images", "Find unused workspace images without deleting anything", mcpSchema(nil)},
 	{"get_proposal_status", "Look up a pending or recently finished edit proposal", mcpSchema(mcpObject{"proposalId": mcpType("string")}, "proposalId")},
-	{"propose_edit", "Queue a replacement of a UTF-8 byte range for manual review", mcpSchema(mcpObject{
+	{"propose_edit", "Queue a replacement of a UTF-8 byte range on the active document for manual review", mcpSchema(mcpObject{
 		"start": mcpType("integer"), "end": mcpType("integer"), "baseHash": mcpType("string"),
 		"originalText": mcpType("string"), "proposedText": mcpType("string"),
 	}, "start", "end", "baseHash", "originalText", "proposedText")},
+	{"propose_workspace_edit", "Open or create a workspace Markdown file by relative path and queue a UTF-8 byte-range replacement proposal for manual diff review", mcpSchema(mcpObject{
+		"path": mcpType("string"), "start": mcpType("integer"), "end": mcpType("integer"), "baseHash": mcpType("string"),
+		"originalText": mcpType("string"), "proposedText": mcpType("string"), "createIfMissing": mcpType("boolean"),
+	}, "path", "start", "end", "baseHash", "originalText", "proposedText")},
 	{"export_document", "Request approval to export the active Markdown document to a new workspace file", mcpExportSchema()},
 }
 
@@ -205,7 +210,7 @@ func (handler mcpHandler) HandleMCP(ctx context.Context, method string, params j
 		if rpcErr != nil {
 			return nil, rpcErr
 		}
-		tools := mcpTools[:7]
+		tools := mcpTools[:8]
 		if allowWrite {
 			tools = mcpTools
 		}
@@ -286,7 +291,7 @@ func (handler mcpHandler) callTool(ctx context.Context, name string, raw json.Ra
 	var snapshot mcpSnapshot
 	var rpcErr *mcpserver.RPCError
 	switch name {
-	case "propose_edit", "export_document":
+	case "propose_edit", "propose_workspace_edit", "export_document":
 		snapshot, rpcErr = mcpUI(ctx, handler.state, func() mcpSnapshot {
 			if !handler.state.aiConfig.ServerAllowWrite {
 				return mcpSnapshot{failure: "write_disabled"}
@@ -294,16 +299,26 @@ func (handler mcpHandler) callTool(ctx context.Context, name string, raw json.Ra
 			if !validArgs {
 				return mcpSnapshot{failure: "invalid_arguments"}
 			}
-			if name == "propose_edit" {
+			switch name {
+			case "propose_edit":
 				return handler.state.mcpProposeEdit(args)
+			case "propose_workspace_edit":
+				return handler.state.mcpProposeWorkspaceEdit(args)
+			default:
+				return handler.state.mcpQueueExport(args)
 			}
-			return handler.state.mcpQueueExport(args)
 		})
 	case "get_active_document", "get_outline", "list_workspace_files":
 		if !validArgs || len(args) != 0 {
 			snapshot.failure = "invalid_arguments"
 		} else {
 			snapshot, rpcErr = handler.readSnapshot(ctx, name)
+		}
+	case "read_workspace_file":
+		if !validArgs {
+			snapshot.failure = "invalid_arguments"
+		} else {
+			snapshot, rpcErr = handler.readWorkspaceFileTool(ctx, args)
 		}
 	case "get_proposal_status":
 		id, ok := mcpString(args, "proposalId")
@@ -558,6 +573,148 @@ func (state *model) mcpProposeEdit(args mcpArguments) mcpSnapshot {
 		return mcpSnapshot{failure: mcpProposalError(err)}
 	}
 	return mcpSnapshot{value: mcpObject{"proposalId": proposal.ID, "status": proposal.Status}}
+}
+
+func (handler mcpHandler) readWorkspaceFileTool(ctx context.Context, args mcpArguments) (mcpSnapshot, *mcpserver.RPCError) {
+	relPath, ok := mcpString(args, "path")
+	if !ok || strings.TrimSpace(relPath) == "" || len(args) != 1 {
+		return mcpSnapshot{failure: "invalid_arguments"}, nil
+	}
+	clean := filepath.Clean(filepath.FromSlash(relPath))
+	if !filepath.IsLocal(clean) {
+		return mcpSnapshot{failure: "invalid_target"}, nil
+	}
+	type uiState struct {
+		root        string
+		openText    string
+		hasOpenText bool
+		composing   bool
+	}
+	st, rpcErr := mcpUI(ctx, handler.state, func() uiState {
+		res := uiState{root: handler.state.session.Root}
+		if res.root == "" {
+			return res
+		}
+		targetAbs := filepath.Join(res.root, clean)
+		for _, tab := range handler.state.session.Tabs {
+			if tab.Path == targetAbs {
+				if handler.state.mcpDocumentComposing(tab) {
+					res.composing = true
+					return res
+				}
+				res.openText = tab.Editor.CommittedString()
+				res.hasOpenText = true
+				return res
+			}
+		}
+		return res
+	})
+	if rpcErr != nil {
+		return mcpSnapshot{}, rpcErr
+	}
+	if st.root == "" {
+		return mcpSnapshot{failure: "no_workspace"}, nil
+	}
+	if st.composing {
+		return mcpSnapshot{failure: "document_composing"}, nil
+	}
+	var textBody string
+	if st.hasOpenText {
+		textBody = st.openText
+	} else {
+		rootHandle, err := os.OpenRoot(st.root)
+		if err != nil {
+			return mcpSnapshot{failure: "workspace_unavailable"}, nil
+		}
+		defer rootHandle.Close()
+		info, statErr := rootHandle.Lstat(clean)
+		if statErr != nil {
+			if errors.Is(statErr, os.ErrNotExist) {
+				return mcpSnapshot{failure: "not_found"}, nil
+			}
+			return mcpSnapshot{failure: "read_failed"}, nil
+		}
+		if !info.Mode().IsRegular() || info.Size() > workspace.MaxDocumentSize {
+			return mcpSnapshot{failure: "read_only_document"}, nil
+		}
+		raw, readErr := rootHandle.ReadFile(clean)
+		if readErr != nil || !utf8.Valid(raw) {
+			return mcpSnapshot{failure: "read_failed"}, nil
+		}
+		if len(raw) >= 3 && raw[0] == 0xef && raw[1] == 0xbb && raw[2] == 0xbf {
+			raw = raw[3:]
+		}
+		textBody = string(raw)
+	}
+	limited, truncated := mcpTextLimit(textBody, mcpDocumentLimit)
+	return mcpSnapshot{value: mcpObject{
+		"path":      filepath.ToSlash(clean),
+		"text":      limited,
+		"baseHash":  editproposal.ComputeHash(textBody),
+		"truncated": truncated,
+	}}, nil
+}
+
+func (state *model) mcpProposeWorkspaceEdit(args mcpArguments) mcpSnapshot {
+	if !mcpKeys(args, "path", "start", "end", "baseHash", "originalText", "proposedText", "createIfMissing") {
+		return mcpSnapshot{failure: "invalid_arguments"}
+	}
+	relPath, pathOK := mcpString(args, "path")
+	start, startErr := mcpserver.DecodeInt(args["start"])
+	end, endErr := mcpserver.DecodeInt(args["end"])
+	baseHash, hashOK := mcpString(args, "baseHash")
+	original, originalOK := mcpString(args, "originalText")
+	proposed, proposedOK := mcpString(args, "proposedText")
+	if !pathOK || startErr != nil || endErr != nil || !hashOK || !originalOK || !proposedOK {
+		return mcpSnapshot{failure: "invalid_arguments"}
+	}
+	createIfMissing := false
+	if rawCreate, exists := args["createIfMissing"]; exists {
+		if json.Unmarshal(rawCreate, &createIfMissing) != nil {
+			return mcpSnapshot{failure: "invalid_arguments"}
+		}
+	}
+	if state.session.Root == "" {
+		return mcpSnapshot{failure: "no_workspace"}
+	}
+	clean := filepath.Clean(filepath.FromSlash(relPath))
+	if !filepath.IsLocal(clean) || !workspace.IsMarkdown(clean) {
+		return mcpSnapshot{failure: "markdown_required"}
+	}
+	targetAbs := filepath.Join(state.session.Root, clean)
+	if _, statErr := os.Stat(targetAbs); errors.Is(statErr, os.ErrNotExist) {
+		if !createIfMissing {
+			return mcpSnapshot{failure: "not_found"}
+		}
+		if dir := filepath.Dir(clean); dir != "." {
+			_ = os.MkdirAll(filepath.Join(state.session.Root, dir), 0755)
+		}
+		snap, cErr := workspace.CreateMarkdown(state.session.Root, clean, []byte(""))
+		if cErr != nil {
+			return mcpSnapshot{failure: "invalid_proposal"}
+		}
+		targetAbs = snap.Path
+		state.refresh()
+	}
+	if !state.prepareDocumentNavigation() || !state.openFile(targetAbs) {
+		return mcpSnapshot{failure: "document_composing"}
+	}
+	current := state.session.Current()
+	if current == nil || current.Path != targetAbs {
+		return mcpSnapshot{failure: "not_found"}
+	}
+	if state.mcpDocumentComposing(current) {
+		return mcpSnapshot{failure: "document_composing"}
+	}
+	proposal := editproposal.Proposal{
+		ID: newMCPRequestID(), Source: editproposal.SourceMCP, DocumentID: current.ID, Generation: state.documentGeneration(current), Path: current.Path,
+		Start: start, End: end, BaseHash: baseHash, OriginalText: original, ProposedText: proposed, Mode: editproposal.ModeReplace,
+		Status: editproposal.StatusPending, CreatedAt: time.Now(),
+	}
+	if err := state.enqueueEditProposal(proposal, nil); err != nil {
+		return mcpSnapshot{failure: mcpProposalError(err)}
+	}
+	return mcpSnapshot{value: mcpObject{"proposalId": proposal.ID, "status": proposal.Status, "path": filepath.ToSlash(clean)}}
 }
 
 func mcpProposalError(err error) string {

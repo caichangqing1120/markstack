@@ -1834,13 +1834,17 @@ func ellipsize(canvas *gfx.Canvas, value string, width, size float32) string {
 }
 
 func ellipsizeWeight(canvas *gfx.Canvas, value string, width, size, weight float32) string {
+	return ellipsizeStyle(canvas, value, width, gfx.TextStyle{Size: size, Weight: weight})
+}
+
+func ellipsizeStyle(canvas *gfx.Canvas, value string, width float32, style gfx.TextStyle) string {
 	if width <= 0 {
 		return ""
 	}
-	if canvas.TextWidthWeight(value, size, weight) <= width {
+	if canvas.TextWidthStyle(value, style) <= width {
 		return value
 	}
-	for len(value) > 0 && canvas.TextWidthWeight(value+"…", size, weight) > width {
+	for len(value) > 0 && canvas.TextWidthStyle(value+"…", style) > width {
 		_, runeSize := utf8.DecodeLastRuneInString(value)
 		value = value[:len(value)-runeSize]
 	}

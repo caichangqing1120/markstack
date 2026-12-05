@@ -327,8 +327,13 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	canDismiss := !state.updates.installing
 	closeLabel := state.local("关闭设置", "Close Settings")
 
-	// Full-canvas Editorial Studio surface: register backdrop hit so pointer drops & scroll stay captured.
+	// Full-canvas Editorial Studio surface: declare top MoveRegion under Backdrop so window dragging works cleanly.
+	leading, trailing := canvas.TitlebarInsets()
+	topSafe := max(float32(topBarHeight), 38)
 	canvas.Fill(viewport, palette.bar)
+	if dragW := viewport.Width - leading - trailing; dragW > 0 {
+		canvas.MoveRegion(ui.Rect{X: viewport.X + leading, Y: viewport.Y, Width: dragW, Height: topSafe})
+	}
 	canvas.HitWithOptions(settingsBackdropID, viewport, closeLabel, gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
 
 	sidebarWidth := min(float32(224), max(float32(174), viewport.Width*0.24))
@@ -338,24 +343,21 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	panel := &state.settings
 	panel.ensureSearch()
 	local := state.local
-	view.label(local("设置", "Settings"), ui.Rect{X: viewport.X + 18, Y: viewport.Y + 16, Width: sidebarWidth - 36, Height: 26}, 15, gfx.WeightSemibold, palette.ink)
+	view.label(local("设置", "Settings"), ui.Rect{X: viewport.X + 18, Y: viewport.Y + topSafe + 4, Width: sidebarWidth - 36, Height: 26}, 16, gfx.WeightSemibold, palette.ink)
 
-	searchRect := ui.Rect{X: viewport.X + 12, Y: viewport.Y + 48, Width: sidebarWidth - 24, Height: 30}
-	searchFocused := canvas.Focused() == settingsSearchID
-	searchTheme := theme
-	searchTheme.Metrics.FontSizeM = state.uiSize(12)
-	searchTheme.Input = palette.borderControl
-	components.PaintInput(canvas, searchTheme, searchRect, components.InputSnapshot{
-		ID:              settingsSearchID,
-		Label:           local("搜索设置", "Search settings"),
-		Placeholder:     local("搜索设置…", "Search settings…"),
-		Value:           panel.search.String(),
-		Focused:         searchFocused,
-		PlatformEditing: searchFocused && panel.search.String() != "",
-		ShowCaret:       searchFocused && panel.search.String() == "",
-	})
+	searchRect := ui.Rect{X: viewport.X + 12, Y: viewport.Y + topSafe + 34, Width: sidebarWidth - 24, Height: 30}
+	view.paintSearchInput(searchRect, settingsSearchID, local("搜索设置", "Search settings"), local("搜索设置…", "Search settings…"), panel.search.String())
 
-	closeBounds := ui.Rect{X: viewport.X + viewport.Width - 46, Y: viewport.Y + 16, Width: 30, Height: 30}
+	rightX := viewport.X + sidebarWidth + 1
+	rightW := max(0, viewport.Width-sidebarWidth-1)
+	colW := min(float32(720), max(float32(320), rightW-36))
+	const gutter = float32(6)
+	bodyW := min(rightW-8, colW+gutter+10)
+	colX := rightX + max(4, (rightW-bodyW)/2)
+	contentWidth := max(0, bodyW-gutter-10)
+
+	closeX := min(colX+contentWidth-30, viewport.X+viewport.Width-max(float32(46), trailing+16))
+	closeBounds := ui.Rect{X: max(colX+80, closeX), Y: viewport.Y + topSafe + 3, Width: 30, Height: 30}
 	iconButton(canvas, settingsCloseID, icons.X, "", closeLabel, closeBounds, false, !canDismiss, palette, state.dismissSettings)
 	if canDismiss {
 		canvas.SetInitialFocus(settingsCloseID)
@@ -388,7 +390,7 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		}
 	}
 	panel.ensureSearch()
-	navStep := palette.scaled(33)
+	navStep := palette.scaled(32)
 	navHeight := palette.scaled(30)
 	searching := strings.TrimSpace(panel.search.String()) != ""
 	activeTab := tabs[0]
@@ -396,24 +398,22 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		if item.section == panel.section {
 			activeTab = item
 		}
-		bounds := ui.Rect{X: viewport.X + 12, Y: viewport.Y + 86 + float32(index)*navStep, Width: sidebarWidth - 24, Height: navHeight}
+		bounds := ui.Rect{X: viewport.X + 12, Y: viewport.Y + topSafe + 72 + float32(index)*navStep, Width: sidebarWidth - 24, Height: navHeight}
 		view.navigation(item.id, item.icon, item.name, bounds, !searching && panel.section == item.section, navEnabled)
 	}
 
-	backRect := ui.Rect{X: viewport.X + 12, Y: viewport.Y + viewport.Height - 42, Width: sidebarWidth - 24, Height: 30}
-	view.buttonVariant(settingsBackID, local("返回写作", "Back to Editor"), icons.ArrowLeft, backRect, btnGhost, canDismiss, state.dismissSettings)
+	canvas.Fill(ui.Rect{X: viewport.X + 12, Y: viewport.Y + viewport.Height - 48, Width: sidebarWidth - 24, Height: 1}, palette.border)
+	backRect := ui.Rect{X: viewport.X + 12, Y: viewport.Y + viewport.Height - 40, Width: sidebarWidth - 24, Height: 30}
+	view.navigation(settingsBackID, icons.ArrowLeft, local("返回写作", "Back to Editor"), backRect, false, canDismiss)
+	if canDismiss && canvas.Clicked(settingsBackID) {
+		state.dismissSettings()
+	}
 
-	rightX := viewport.X + sidebarWidth + 1
-	rightW := max(0, viewport.Width-sidebarWidth-1)
-	colW := min(float32(720), max(float32(320), rightW-36))
-	const gutter = float32(6)
-	bodyW := min(rightW-8, colW+gutter+10)
-	colX := rightX + max(4, (rightW-bodyW)/2)
 	headerTitle := activeTab.name
 	if searching {
 		headerTitle = local("搜索设置", "Search Settings")
 	}
-	view.label(headerTitle, ui.Rect{X: colX, Y: viewport.Y + 15, Width: max(80, closeBounds.X-colX-12), Height: 32}, 20, gfx.WeightSemibold, palette.ink)
+	view.label(headerTitle, ui.Rect{X: colX, Y: viewport.Y + topSafe + 2, Width: max(80, closeBounds.X-colX-12), Height: 32}, 21, gfx.WeightSemibold, palette.ink)
 
 	feedback := panel.feedback
 	if panel.section == settingsImageHost && state.imageHost.form != nil {
@@ -425,13 +425,13 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	} else if state.settingsError != "" {
 		feedback = state.settingsError
 	}
-	body := ui.Rect{X: colX, Y: viewport.Y + 62, Width: bodyW, Height: max(80, viewport.Height-74)}
+	body := ui.Rect{X: colX, Y: viewport.Y + topSafe + 46, Width: bodyW, Height: max(80, viewport.Height-topSafe-58)}
 	if feedback != "" {
 		body.Height -= 30
 		barRect := ui.Rect{X: body.X, Y: body.Y + body.Height + 6, Width: body.Width - 10, Height: 24}
 		view.label(feedback, barRect, 12, gfx.WeightMedium, palette.inkSecondary)
 	}
-	contentWidth := max(0, body.Width-gutter-10)
+	contentWidth = max(0, body.Width-gutter-10)
 	if panel.reset {
 		panel.scrollbar = components.ScrollAreaGeometry{}
 		body.Width = contentWidth
@@ -617,12 +617,40 @@ const (
 	settingsLongControl  = float32(240)
 )
 
-func (view settingsView) rowH() float32               { return view.palette.scaled(settingsRowHeight) }
-func (view settingsView) subRowH() float32            { return view.palette.scaled(56) }
-func (view settingsView) btnH() float32               { return view.palette.scaled(30) }
-func (view settingsView) headingH() float32           { return view.palette.scaled(22) }
-func (view settingsView) groupGap() float32           { return view.palette.scaled(14) }
-func (view settingsView) typographyPreviewH() float32 { return view.palette.scaled(74) }
+func (view settingsView) rowH() float32     { return view.palette.scaled(settingsRowHeight) }
+func (view settingsView) subRowH() float32  { return view.palette.scaled(56) }
+func (view settingsView) btnH() float32     { return view.palette.scaled(30) }
+func (view settingsView) headingH() float32 { return view.palette.scaled(22) }
+func (view settingsView) groupGap() float32 { return view.palette.scaled(14) }
+func (view settingsView) paintSearchInput(bounds ui.Rect, id gfx.ID, label, placeholder, value string) {
+	focused := view.canvas.Focused() == id
+	borderCol, stroke := view.palette.borderControl, float32(1)
+	iconCol := view.palette.muted
+	if focused {
+		borderCol, stroke = view.palette.accent, 1.5
+		iconCol = view.palette.accent
+	}
+	view.canvas.RoundedBorder(bounds, radiusMD, stroke, borderCol, view.palette.elevated)
+	const iconSize = float32(13)
+	view.canvas.DrawIcon(icons.Search, ui.Rect{
+		X: bounds.X + 10, Y: bounds.Y + (bounds.Height-iconSize)/2,
+		Width: iconSize, Height: iconSize,
+	}, iconCol)
+	inputTheme := view.theme
+	inputTheme.Metrics.FontSizeM = view.state.uiSize(12)
+	contentRect := ui.Rect{X: bounds.X + 28, Y: bounds.Y, Width: max(40, bounds.Width-36), Height: bounds.Height}
+	components.PaintInputContent(view.canvas, inputTheme, bounds, contentRect, components.InputSnapshot{
+		ID:              id,
+		Label:           label,
+		Placeholder:     placeholder,
+		Value:           value,
+		Focused:         focused,
+		PlatformEditing: focused && value != "",
+		ShowCaret:       focused && value == "",
+	})
+}
+
+func (view settingsView) typographyPreviewH() float32 { return view.palette.scaled(82) }
 func (view settingsView) swatchesH() float32          { return view.palette.scaled(90) }
 func (view settingsView) aboutHeroH() float32         { return view.palette.scaled(72) }
 func (view settingsView) aboutGridH() float32         { return view.palette.scaled(124) }
@@ -1041,17 +1069,48 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	card := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.typographyPreviewH()}
 	view.canvas.RoundedBorder(card, radiusCard, 1, view.palette.border, appearance.palette.background)
 
+	lineLabel := local("标准行距", "Standard")
+	switch prefs.LineSpacing {
+	case "compact":
+		lineLabel = local("紧凑行距", "Compact")
+	case "relaxed":
+		lineLabel = local("宽松行距", "Relaxed")
+	}
+	widthLabel := local("标准页宽", "Standard")
+	switch prefs.EditorWidth {
+	case "wide":
+		widthLabel = local("宽屏页宽", "Wide")
+	case "full":
+		widthLabel = local("全宽", "Full")
+	}
+	fontTag := ""
+	if prefs.BodyFont == "mono" {
+		fontTag = local(" · 等宽", " · Mono")
+	}
+	meta := strconv.Itoa(prefs.ReadingSize) + "px · " + lineLabel + " · " + widthLabel + fontTag
+
 	mono := prefs.BodyFont == "mono"
-	sampleTitle := local("墨栈 · Editorial Studio 排版预览", "MarkStack · Editorial Studio Preview")
-	sampleBody := local("正文以 ", "Body text at ") + strconv.Itoa(prefs.ReadingSize) + "px · " + prefs.LineSpacing + " · " + prefs.EditorWidth
+	sampleTitle := local("墨栈 · 沉浸式排印工作台", "MarkStack · Editorial Studio")
+	sampleBody := local("在纯文本之上保持优雅基线，标题、引文与脚注皆可从容阅读。", "Book-grade typography on plain text — headings, quotes, and footnotes in harmony.")
 	padX := float32(18)
-	quoteRect := ui.Rect{X: card.X + padX, Y: card.Y + 14, Width: 3, Height: card.Height - 28}
+	quoteRect := ui.Rect{X: card.X + padX, Y: card.Y + 15, Width: 3, Height: card.Height - 30}
 	view.canvas.Rounded(quoteRect, 1.5, appearance.link)
-	titleRect := ui.Rect{X: card.X + padX + 14, Y: card.Y + 12, Width: card.Width - padX*2 - 14, Height: view.palette.scaled(22)}
-	view.canvas.Label(ellipsizeWeight(view.canvas, sampleTitle, titleRect.Width, state.uiSize(14), gfx.WeightSemibold), titleRect, gfx.TextStyle{
-		Size: state.uiSize(14), Weight: gfx.WeightSemibold, Color: appearance.palette.ink, Mono: mono,
+
+	metaSize := state.uiSize(11)
+	metaW := min(card.Width*0.44, view.canvas.TextWidthWeight(meta, metaSize, gfx.WeightMedium)+16)
+	metaRect := ui.Rect{X: card.X + card.Width - padX - metaW, Y: card.Y + 14, Width: metaW, Height: view.palette.scaled(20)}
+	view.canvas.RoundedBorder(metaRect, radiusPill, 1, appearance.tableBorder, appearance.palette.bar)
+	view.canvas.LabelCenter(ellipsizeWeight(view.canvas, meta, metaW-10, metaSize, gfx.WeightMedium), metaRect, gfx.TextStyle{
+		Size: metaSize, Weight: gfx.WeightMedium, Color: appearance.palette.muted,
 	})
-	bodyRect := ui.Rect{X: titleRect.X, Y: titleRect.Y + titleRect.Height + 4, Width: titleRect.Width, Height: view.palette.scaled(20)}
+
+	textX := card.X + padX + 14
+	titleW := max(60, metaRect.X-textX-12)
+	titleRect := ui.Rect{X: textX, Y: card.Y + 14, Width: titleW, Height: view.palette.scaled(22)}
+	view.canvas.Label(ellipsizeWeight(view.canvas, sampleTitle, titleRect.Width, state.uiSize(14.5), gfx.WeightSemibold), titleRect, gfx.TextStyle{
+		Size: state.uiSize(14.5), Weight: gfx.WeightSemibold, Color: appearance.palette.ink, Mono: mono,
+	})
+	bodyRect := ui.Rect{X: textX, Y: titleRect.Y + titleRect.Height + 6, Width: max(80, card.Width-padX*2-14), Height: view.palette.scaled(22)}
 	view.canvas.Label(ellipsize(view.canvas, sampleBody, bodyRect.Width, state.uiSize(12)), bodyRect, gfx.TextStyle{
 		Size: state.uiSize(12), Weight: gfx.WeightRegular, Color: appearance.palette.muted, Mono: mono,
 	})
@@ -1144,18 +1203,20 @@ func (view settingsView) paintReadingThemes(bounds ui.Rect) {
 			fill = view.palette.elevated.Mix(view.palette.ink, 0.03)
 		}
 		view.canvas.RoundedBorder(box, radiusMD, stroke, border, fill)
-		miniPage := ui.Rect{X: box.X + 8, Y: box.Y + (box.Height-26)/2, Width: 32, Height: 26}
+		miniPage := ui.Rect{X: box.X + 8, Y: box.Y + (box.Height-28)/2, Width: 38, Height: 28}
 		view.canvas.RoundedBorder(miniPage, radiusSM, 1, appearance.tableBorder, appearance.palette.background)
-		view.canvas.Rounded(ui.Rect{X: miniPage.X + 4, Y: miniPage.Y + 5, Width: 2, Height: 16}, 1, appearance.link)
-		view.canvas.LabelCenter("Aa", ui.Rect{X: miniPage.X + 6, Y: miniPage.Y, Width: miniPage.Width - 6, Height: miniPage.Height}, gfx.TextStyle{
-			Size: 11, Weight: gfx.WeightSemibold, Color: appearance.palette.ink,
+		view.canvas.Rounded(ui.Rect{X: miniPage.X + 4, Y: miniPage.Y + 5, Width: 2.5, Height: 18}, 1, appearance.link)
+		view.canvas.Label("Aa", ui.Rect{X: miniPage.X + 9, Y: miniPage.Y + 4, Width: 18, Height: 13}, gfx.TextStyle{
+			Size: 10.5, Weight: gfx.WeightSemibold, Color: appearance.palette.ink,
 		})
+		view.canvas.Rounded(ui.Rect{X: miniPage.X + 9, Y: miniPage.Y + 19, Width: 22, Height: 2}, 1, appearance.palette.muted.WithAlpha(0.45))
+		view.canvas.Rounded(ui.Rect{X: miniPage.X + 9, Y: miniPage.Y + 23, Width: 15, Height: 2}, 1, appearance.palette.muted.WithAlpha(0.28))
 		rightInset := float32(8)
 		if active {
 			view.canvas.DrawIcon(icons.Check, ui.Rect{X: box.X + box.Width - 22, Y: box.Y + (box.Height-13)/2, Width: 13, Height: 13}, view.palette.ink)
 			rightInset = 26
 		}
-		view.label(option.caption, box.Inset(gfx.Insets{Left: 48, Right: rightInset}), 12, weight, color)
+		view.label(option.caption, box.Inset(gfx.Insets{Left: 54, Right: rightInset}), 12, weight, color)
 		view.control(option.id, option.label, box, radiusMD, active, true, func() {
 			view.change(func(next *session.Preferences) { next.ReadingTheme = option.value })
 		})

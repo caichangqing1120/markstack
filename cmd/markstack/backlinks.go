@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/icons"
 	"markstack/internal/workspace"
 )
 
@@ -174,8 +176,8 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 	}
 	header := ui.Rect{X: bounds.X + 10, Y: bounds.Y + 37, Width: bounds.Width - 20, Height: 26}
 	if panel.target != "" {
-		header.Width -= 54
-		button(canvas, backlinksRefreshID, "刷新", ui.Rect{X: header.X + header.Width + 4, Y: header.Y, Width: 50, Height: header.Height}, false, palette, state.refreshBacklinks)
+		header.Width -= 28
+		iconButton(canvas, backlinksRefreshID, icons.RefreshCw, "", state.local("刷新反向链接", "Refresh backlinks"), ui.Rect{X: header.X + header.Width + 4, Y: header.Y + 1, Width: 24, Height: 24}, false, false, palette, state.refreshBacklinks)
 	}
 	canvas.Label(ellipsize(canvas, status, header.Width, 11), header, gfx.TextStyle{Size: 11, Color: palette.muted})
 	panel.rows = ui.Rect{X: bounds.X + 7, Y: bounds.Y + 67, Width: bounds.Width - 14, Height: max(0, bounds.Height-67)}
@@ -215,7 +217,10 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 	}
 	if len(panel.data.unlinked) > 0 {
 		if y+sectionHeaderH > panel.rows.Y && y < panel.rows.Y+panel.rows.Height {
-			canvas.Label(state.local("未链接提及", "Unlinked Mentions"), ui.Rect{X: panel.rows.X + 8, Y: y + 4, Width: panel.rows.Width - 16, Height: 18}, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: palette.inkSecondary})
+			if len(panel.data.rows) > 0 {
+				canvas.Fill(ui.Rect{X: panel.rows.X + 8, Y: y + 1, Width: panel.rows.Width - 16, Height: 1}, palette.border)
+			}
+			canvas.Label(state.local("未链接提及", "Unlinked Mentions"), ui.Rect{X: panel.rows.X + 8, Y: y + 5, Width: panel.rows.Width - 16, Height: 18}, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: palette.inkSecondary})
 		}
 		y += sectionHeaderH
 		for index, mention := range panel.data.unlinked {
@@ -227,14 +232,15 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 			if row.Y+row.Height <= panel.rows.Y {
 				continue
 			}
-			btnW := float32(52)
-			textW := max(0, row.Width-btnW-18)
-			label := fmt.Sprintf("%s:%d", mention.Relative, mention.Line)
+			btnW := float32(42)
+			textW := max(0, row.Width-btnW-16)
+			noteTitle := strings.TrimSuffix(mention.Relative, ".md")
+			label := fmt.Sprintf("%s · L%d", noteTitle, mention.Line)
 			location := ui.Rect{X: row.X + 8, Y: row.Y + 3, Width: textW, Height: 20}
 			ctxRect := ui.Rect{X: row.X + 8, Y: row.Y + 22, Width: textW, Height: 20}
 			canvas.Label(ellipsizeWeight(canvas, label, textW, palette.textSize(12), gfx.WeightMedium), location, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
 			canvas.Label(ellipsize(canvas, mention.Context, textW, palette.textSize(11)), ctxRect, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
-			btnRect := ui.Rect{X: row.X + row.Width - btnW - 6, Y: row.Y + (row.Height-24)/2, Width: btnW, Height: 24}
+			btnRect := ui.Rect{X: row.X + row.Width - btnW - 4, Y: row.Y + (row.Height-22)/2, Width: btnW, Height: 22}
 			mCopy := mention
 			button(canvas, unlinkedButtons.At(index), state.local("链接", "Link"), btnRect, false, palette, func() {
 				state.linkUnlinkedMention(mCopy)

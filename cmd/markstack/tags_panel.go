@@ -104,16 +104,16 @@ func (state *model) paintTagsPane(canvas *gfx.Canvas, palette colors, bounds ui.
 
 	header := ui.Rect{X: bounds.X + 10, Y: bounds.Y + 37, Width: bounds.Width - 20, Height: 26}
 	if state.session.Root != "" {
-		header.Width -= 54
-		button(canvas, tagsRefreshID, local("刷新", "Refresh"), ui.Rect{X: header.X + header.Width + 4, Y: header.Y, Width: 50, Height: header.Height}, false, palette, state.refreshTags)
+		header.Width -= 28
+		iconButton(canvas, tagsRefreshID, icons.RefreshCw, "", local("刷新标签", "Refresh tags"), ui.Rect{X: header.X + header.Width + 4, Y: header.Y + 1, Width: 24, Height: 24}, false, false, palette, state.refreshTags)
 	}
 	if activeSummary != nil {
-		backW := float32(60)
-		paintStyledButton(canvas, tagsBackAllID, local("全部", "All"), local("返回全部标签", "Back to all tags"), icons.ArrowLeft, ui.Rect{X: header.X, Y: header.Y + 1, Width: backW, Height: header.Height - 2}, btnSecondary, false, false, palette, func() {
+		backSize := float32(24)
+		iconButton(canvas, tagsBackAllID, icons.ArrowLeft, "", local("返回全部标签", "Back to all tags"), ui.Rect{X: header.X, Y: header.Y + 1, Width: backSize, Height: backSize}, false, false, palette, func() {
 			panel.activeTag = ""
 			panel.scroll = 0
 		})
-		titleRect := ui.Rect{X: header.X + backW + 8, Y: header.Y, Width: max(0, header.Width-backW-8), Height: header.Height}
+		titleRect := ui.Rect{X: header.X + backSize + 6, Y: header.Y, Width: max(0, header.Width-backSize-6), Height: header.Height}
 		canvas.Label(ellipsizeWeight(canvas, "#"+activeSummary.Name, titleRect.Width, 12, gfx.WeightSemibold), titleRect, gfx.TextStyle{Size: 12, Weight: gfx.WeightSemibold, Color: palette.ink})
 	} else {
 		canvas.Label(ellipsize(canvas, status, header.Width, 11), header, gfx.TextStyle{Size: 11, Color: palette.muted})
@@ -147,7 +147,8 @@ func (state *model) paintTagsPane(canvas *gfx.Canvas, palette colors, bounds ui.
 			if canvas.Hovered() == id || canvas.FocusVisible() == id {
 				canvas.Rounded(row, radiusSM, palette.hover)
 			}
-			canvas.Label(ellipsizeWeight(canvas, rel, row.Width-16, palette.textSize(12), gfx.WeightMedium), row.Inset(gfx.Insets{Left: 8, Right: 8}), gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
+			canvas.DrawIcon(icons.FileText, ui.Rect{X: row.X + 8, Y: row.Y + (row.Height-13)/2, Width: 13, Height: 13}, palette.muted)
+			canvas.Label(ellipsizeWeight(canvas, rel, row.Width-32, palette.textSize(12), gfx.WeightMedium), row.Inset(gfx.Insets{Left: 26, Right: 8}), gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
 			canvas.HitWithOptions(id, row, rel, gfx.HitOptions{Role: gfx.RoleButton, Hint: rel})
 			if canvas.Clicked(id) {
 				relCopy := rel

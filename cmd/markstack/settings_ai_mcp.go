@@ -1661,11 +1661,6 @@ func (view settingsView) paintAIProvidersCard(bounds ui.Rect) {
 			}
 			subtitle := aiProviderSubtitle(local, profile)
 			controls := view.rowAt(card, y, view.subRowH(), index > 0, name, subtitle, 174)
-			if active {
-				// Subtle accent indicator on the left edge of the active provider row
-				barH := float32(22)
-				view.canvas.Rounded(ui.Rect{X: card.X + 4, Y: y + (view.subRowH()-barH)/2, Width: 3, Height: barH}, 1.5, view.palette.accent)
-			}
 			useRect := ui.Rect{X: controls.X, Y: controls.Y, Width: 64, Height: controls.Height}
 			editRect := ui.Rect{X: controls.X + 70, Y: controls.Y, Width: 60, Height: controls.Height}
 			delRect := ui.Rect{X: controls.X + 136, Y: controls.Y, Width: 34, Height: controls.Height}
@@ -1730,10 +1725,20 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 		subtitle += " · " + form.modelFetchStatus
 	}
 	titleStr := state.activeAIProviderTitle()
-	if form.lastLatencyMs > 0 {
-		titleStr += " · ✓ " + strconv.FormatInt(form.lastLatencyMs, 10) + "ms"
-	}
 	controls := view.rowAt(card, y, view.subRowH(), false, titleStr, subtitle, 212)
+	if form.lastLatencyMs > 0 {
+		latText := "✓ " + strconv.FormatInt(form.lastLatencyMs, 10) + "ms"
+		latStyle := gfx.TextStyle{Size: state.uiSize(10.5), Weight: gfx.WeightSemibold, Color: view.palette.success, Mono: true}
+		latW := view.canvas.TextWidthStyle(latText, latStyle) + 14
+		titleW := view.canvas.TextWidthWeight(titleStr, state.uiSize(13), gfx.WeightMedium)
+		latX := card.X + settingsInset + titleW + 10
+		if latX+latW <= controls.X-8 {
+			top := y + (view.subRowH()-view.palette.scaled(36))/2
+			latRect := ui.Rect{X: latX, Y: top + view.palette.scaled(1), Width: latW, Height: view.palette.scaled(18)}
+			view.canvas.RoundedBorder(latRect, radiusPill, 1, view.palette.success.WithAlpha(0.28), view.palette.successBg)
+			view.canvas.LabelCenter(latText, latRect, latStyle)
+		}
+	}
 	testLabel := local("测试连接", "Test")
 	if isCLI {
 		testLabel = local("检测状态", "Check")
@@ -1755,7 +1760,11 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 		if len(form.models) > aiModelPageSize {
 			searchRow := view.cardRowAt(card, y, view.rowH(), true)
 			inputArea := ui.Rect{X: searchRow.X, Y: searchRow.Y + (searchRow.Height-view.btnH())/2, Width: searchRow.Width, Height: view.btnH()}
-			view.paintInputAt(inputArea, aiModelSearchID, local("筛选模型", "Filter models"), local("按名称或 ID 筛选模型…", "Filter by name or model ID…"), false, false)
+			searchVal := ""
+			if input := form.fields[aiModelSearchID]; input != nil && input.Editor != nil {
+				searchVal = input.Editor.String()
+			}
+			view.paintSearchInput(inputArea, aiModelSearchID, local("筛选模型", "Filter models"), local("按名称或 ID 筛选模型…", "Filter by name or model ID…"), searchVal)
 			y += view.rowH()
 		}
 		filtered := form.filteredModels()

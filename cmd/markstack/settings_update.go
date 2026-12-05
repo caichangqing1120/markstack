@@ -521,13 +521,24 @@ func (state *model) updateErrorSummary() (title, detail string) {
 
 func shortCommitHash(commit string) string {
 	commit = strings.TrimSpace(commit)
-	if commit == "" {
+	if commit == "" || commit == "development" {
 		return "dev"
 	}
 	if len(commit) > 10 {
-		return commit[:10]
+		return commit[:8]
 	}
 	return commit
+}
+
+func shortVivaVersion(version string) string {
+	version = strings.TrimSpace(version)
+	if version == "" || version == "unknown" {
+		return "unknown"
+	}
+	if idx := strings.Index(version, "-0."); idx > 0 {
+		return version[:idx] + "-dev"
+	}
+	return version
 }
 
 func (view settingsView) paintAbout(bounds ui.Rect) {
@@ -558,12 +569,13 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	titleW := min(textW, view.canvas.TextWidthWeight(titleStr, state.uiSize(15), gfx.WeightSemibold)+2)
 	view.label(titleStr, ui.Rect{X: textX, Y: titleTop, Width: titleW, Height: view.palette.scaled(20)}, 15, gfx.WeightSemibold, view.palette.ink)
 	verSize := state.uiSize(11)
+	verStyle := gfx.TextStyle{Size: verSize, Weight: gfx.WeightMedium, Color: view.palette.inkSecondary, Mono: true}
 	verX := textX + titleW + 8
 	if availVer := textX + textW - verX; availVer > 40 {
-		verW := min(availVer, view.canvas.TextWidthWeight(verText, verSize, gfx.WeightMedium)+14)
+		verW := min(availVer, view.canvas.TextWidthStyle(verText, verStyle)+18)
 		verPill := ui.Rect{X: verX, Y: titleTop + view.palette.scaled(1), Width: verW, Height: view.palette.scaled(18)}
 		view.canvas.Rounded(verPill, radiusSM, view.palette.bar)
-		view.canvas.LabelCenter(ellipsizeWeight(view.canvas, verText, verW-8, verSize, gfx.WeightMedium), verPill, gfx.TextStyle{Size: verSize, Weight: gfx.WeightMedium, Color: view.palette.inkSecondary, Mono: true})
+		view.canvas.LabelCenter(ellipsizeStyle(view.canvas, verText, verW-8, verStyle), verPill, verStyle)
 	}
 	view.label(local("本地优先、原文无损的原生 Markdown 写作工作室", "Local-first, lossless native Markdown writing studio"), ui.Rect{X: textX, Y: titleTop + view.palette.scaled(22), Width: textW, Height: view.palette.scaled(18)}, 12, gfx.WeightRegular, view.palette.muted)
 
@@ -583,7 +595,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		{icons.Info, local("版本", "Version"), verText, true},
 		{icons.ExternalLink, local("运行平台", "Platform"), runtime.GOOS + " · " + runtime.GOARCH, true},
 		{icons.CodeXml, local("构建", "Build"), shortCommitHash(buildinfo.Commit), true},
-		{icons.Settings2, local("运行时", "Runtime"), runtime.Version() + " · Viva " + buildinfo.VivaVersion(), true},
+		{icons.Settings2, local("运行时", "Runtime"), runtime.Version() + " · Viva " + shortVivaVersion(buildinfo.VivaVersion()), true},
 	}
 	for idx, tile := range tiles {
 		tx := infoCard.X + tilePad + float32(idx%2)*(tileW+tileGap)
@@ -592,9 +604,8 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		view.canvas.RoundedBorder(tileRect, radiusMD, 1, view.palette.border, view.palette.bar)
 		view.canvas.DrawIcon(tile.icon, ui.Rect{X: tileRect.X + 12, Y: tileRect.Y + 10, Width: 13, Height: 13}, view.palette.muted)
 		view.label(tile.label, ui.Rect{X: tileRect.X + 30, Y: tileRect.Y + 7, Width: tileRect.Width - 40, Height: view.palette.scaled(16)}, 11, gfx.WeightMedium, view.palette.muted)
-		view.canvas.Label(ellipsizeWeight(view.canvas, tile.val, tileRect.Width-24, state.uiSize(12.5), gfx.WeightSemibold), ui.Rect{X: tileRect.X + 12, Y: tileRect.Y + tileRect.Height - view.palette.scaled(22), Width: tileRect.Width - 24, Height: view.palette.scaled(18)}, gfx.TextStyle{
-			Size: state.uiSize(12.5), Weight: gfx.WeightSemibold, Color: view.palette.ink, Mono: tile.monospaced,
-		})
+		valStyle := gfx.TextStyle{Size: state.uiSize(12.5), Weight: gfx.WeightSemibold, Color: view.palette.ink, Mono: tile.monospaced}
+		view.canvas.Label(ellipsizeStyle(view.canvas, tile.val, tileRect.Width-24, valStyle), ui.Rect{X: tileRect.X + 12, Y: tileRect.Y + tileRect.Height - view.palette.scaled(22), Width: tileRect.Width - 24, Height: view.palette.scaled(18)}, valStyle)
 	}
 	bounds.Y += view.headingH() + view.aboutGridH() + view.groupGap()
 

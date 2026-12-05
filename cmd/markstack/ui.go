@@ -254,6 +254,10 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 		controlWidth, gap, clusterGap = 22, 2, 4
 		iconSegW = 22
 	}
+	if availW < 380 {
+		controlWidth, gap, clusterGap = 20, 1, 3
+		iconSegW = 20
+	}
 	controlY := (topBarHeight - controlHeight) / 2
 	next := func(width float32) ui.Rect {
 		bounds := ui.Rect{X: left, Y: controlY, Width: width, Height: controlHeight}
@@ -276,6 +280,8 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 	closeSingleW := float32(20)
 	if availW >= 460 {
 		closeSingleW = 22
+	} else if availW < 380 {
+		closeSingleW = 18
 	}
 
 	if state.nativeMenuActive {
@@ -306,8 +312,12 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 		}
 		if sumW+4*gap > maxMenusArea {
 			avail := max(0, maxMenusArea-4*gap)
+			minMenuW := float32(18)
+			if availW < 380 {
+				minMenuW = 14
+			}
 			for i := range menuWidths {
-				menuWidths[i] = max(18, menuWidths[i]*avail/max(1, sumW))
+				menuWidths[i] = max(minMenuW, menuWidths[i]*avail/max(1, sumW))
 			}
 		}
 		file := next(menuWidths[0])

@@ -256,6 +256,11 @@ func (state *model) acceptAIGhost(wordOnly bool) bool {
 	}
 	state.syncDocumentGenerations()
 	if remainder != "" {
+		if state.aiGhost.debounce != nil {
+			state.aiGhost.debounce.Stop()
+			state.aiGhost.debounce = nil
+		}
+		state.aiGhost.seq++
 		if cur := state.session.Current(); cur != nil {
 			if cb, ok := state.currentGhostCaretByte(); ok {
 				state.aiGhost.docID = cur.ID

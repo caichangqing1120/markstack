@@ -58,6 +58,11 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 			state.selection = renderedSelection{}
 		}
 	}()
+	if event.Kind == app.TextCommandEvent && (event.Command == app.TextMoveWordRight || event.Command == app.TextMoveLineEnd) && state.ghostSuggestionValid() {
+		if state.acceptAIGhost(true) {
+			return app.TextStateOf(current.Editor), nil
+		}
+	}
 	if event.Kind == app.TextPasteNoText {
 		selection := current.Editor.Selection()
 		value := current.Text()

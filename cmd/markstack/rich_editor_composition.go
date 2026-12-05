@@ -116,6 +116,11 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 }
 
 func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, error) {
+	if event.Kind == app.TextCommandEvent && (event.Command == app.TextMoveWordRight || event.Command == app.TextMoveLineEnd) && state.ghostSuggestionValid() {
+		if state.acceptAIGhost(true) {
+			return state.m2TextResult(), nil
+		}
+	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll && state.expandSelectAllRendered(state.rich.input) {
 		return app.TextState{Redraw: true}, nil
 	}

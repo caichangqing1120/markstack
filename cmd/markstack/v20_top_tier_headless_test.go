@@ -724,3 +724,53 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 		}
 	}
 }
+
+func TestLinuxCrossPlatformTopbarAndWordGhostAccept(t *testing.T) {
+	// 1. Simulate Windows/Linux custom titlebar trailing window controls (138px) at narrow 740px viewport with 240px sidebar.
+	engine := app.PlatformTextEngine()
+	if engine == nil {
+		t.Skip("platform text engine unavailable")
+	}
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	state.sidebarWidth = 240
+	state.nativeMenuActive = false
+	state.session.Current().Replace("# Head\n\nBody\n")
+	var canvas gfx.Canvas
+	canvas.SetTextEngine(engine)
+	canvas.SetTitlebarInsets(0, 138)
+	driver, err := app.NewDriver(newConfig(state), &canvas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Resize(740, 780); err != nil {
+		t.Fatal(err)
+	}
+	canvas.SetTitlebarInsets(0, 138)
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, readModeID)
+	if state.mode != readMode {
+		t.Fatalf("clicking readModeID at 740px with 138px trailing window controls failed: mode=%v findOpen=%v", state.mode, state.findOpen)
+	}
+
+	// 2. Verify TextMoveWordRight (Ctrl+Right on Linux/Windows, Alt+Right on macOS) accepts one ghost word cleanly.
+	state.setViewMode(editMode)
+	state.aiConfig = aiclient.Config{Provider: "openai", BaseURL: "http://127.0.0.1:9", Model: "gpt-mock", APIKey: "sk-test"}
+	state.preferences.AIGhostText = true
+	doc := state.session.Current()
+	setEditorAllText(doc.Editor, "Prefix ")
+	doc.Editor.MoveTo(doc.Editor.RuneCount(), false)
+	state.aiGhost.docID = doc.ID
+	state.aiGhost.generation = state.documentGeneration(doc)
+	state.aiGhost.caretByte = len(doc.Text())
+	state.aiGhost.suggestion = "Alpha Beta."
+	state.aiGhost.active = true
+	if _, err := state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextMoveWordRight}); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Text(); got != "Prefix Alpha" {
+		t.Fatalf("expected TextMoveWordRight to accept single word 'Alpha', got %q", got)
+	}
+}

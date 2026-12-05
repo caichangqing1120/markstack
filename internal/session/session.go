@@ -68,6 +68,15 @@ func (document *Document) SavedRevision() workspace.DiskRevision {
 
 func (document *Document) SavedText() string      { return document.saved }
 func (document *Document) RecoveryConflict() bool { return document.recoveryConflict }
+
+// ResetCleanContent sets an in-memory document's title, text, and saved baseline
+// so read-only/showcase tabs (such as Welcome Guide) start clean until edited by the user.
+func (document *Document) ResetCleanContent(title, body string) {
+	document.Title = title
+	document.Editor = text.NewEditor(body)
+	document.saved = body
+	document.initViewHistory()
+}
 func (document *Document) SnapshotSHA256() [32]byte {
 	if !document.snapshotSHA256Done {
 		document.snapshotSHA256 = sha256.Sum256(document.snapshot.Bytes)

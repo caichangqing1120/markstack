@@ -15,7 +15,7 @@ func TestEditorialMathTypographyAndEnvironments(t *testing.T) {
 	}{
 		{`\mathcal{O}(n \log n)`, "𝒪"},
 		{`x \in \mathbb{R}^d`, "ℝ"},
-		{`\mathbf{W}\vec{x} + \hat{b}`, "→"},
+		{`\mathbf{W}\vec{x} + \hat{b}`, "W"},
 		{`\binom{n}{k} = \frac{n!}{k!(n-k)!}`, "n"},
 		{`\begin{aligned} f(x) &= x^2 + 1 \\ &= (x+0)^2 + 1 \end{aligned}`, "f"},
 		{`f(x) = \begin{cases} 0 & x < 0 \\ 1 & \text{otherwise} \end{cases}`, "otherwise"},

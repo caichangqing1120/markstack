@@ -253,8 +253,37 @@ func shiftBlock(b *Block, d int) {
 	}
 }
 
+func hasSpecialOrBareCR(data []byte) bool {
+	const specialChars = "`~|#>*_-+=![]\\&<$"
+	for i := range len(data) {
+		c := data[i]
+		if c == '\r' {
+			if i+1 >= len(data) || data[i+1] != '\n' {
+				return true
+			}
+			continue
+		}
+		if strings.IndexByte(specialChars, c) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func bytesEqualStr(b []byte, s string) bool {
+	if len(b) != len(s) {
+		return false
+	}
+	for i := range len(s) {
+		if b[i] != s[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapshot, bool) {
-	const specialChars = "\r`~|#>*_-+=![]\\&<$"
+	const inlineSpecialWithNewline = "\r\n`~|#>*_-+=![]\\&<$"
 	i := sort.Search(len(s.Skeleton), func(idx int) bool {
 		return s.Skeleton[idx].Span.End >= end
 	})
@@ -271,7 +300,7 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapsho
 	oldSpanBlocks := 0
 	switch top.Kind {
 	case "Paragraph":
-		if len(top.Children) != 0 || bytes.ContainsAny(raw, specialChars) {
+		if len(top.Children) != 0 || hasSpecialOrBareCR(raw) {
 			return nil, false
 		}
 		expectedKind = Paragraph
@@ -288,7 +317,7 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapsho
 			return nil, false
 		}
 		prefixLen := len(raw) - len(trimmed) + hashes + 1
-		if start < top.Span.Start+prefixLen || bytes.ContainsAny(trimmed[hashes+1:], specialChars) {
+		if start < top.Span.Start+prefixLen || hasSpecialOrBareCR(trimmed[hashes+1:]) {
 			return nil, false
 		}
 		expectedKind = Heading
@@ -308,7 +337,7 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapsho
 		if raw[prefixLen] == ' ' || raw[prefixLen] == '\t' {
 			prefixLen++
 		}
-		if start < top.Span.Start+prefixLen || bytes.ContainsAny(raw[prefixLen:], specialChars) {
+		if start < top.Span.Start+prefixLen || hasSpecialOrBareCR(raw[prefixLen:]) {
 			return nil, false
 		}
 		expectedKind = Quote
@@ -324,8 +353,8 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapsho
 				break
 			}
 			if start >= b.Start && end <= b.End {
-				if b.Kind != ListItem || !b.Editable || b.styled || string(s.Source[b.Start:b.End]) != b.Visible ||
-					bytes.ContainsAny(s.Source[b.Start:b.End], specialChars+"\n") {
+				if b.Kind != ListItem || !b.Editable || b.styled || !bytesEqualStr(s.Source[b.Start:b.End], b.Visible) ||
+					bytes.ContainsAny(s.Source[b.Start:b.End], inlineSpecialWithNewline) {
 					return nil, false
 				}
 				editedOffset = oldSpanBlocks
@@ -586,5 +615,5 @@ func (s *Snapshot) LocalBlockFastPath(start, end int) bool {
 	if b.Kind != Paragraph && b.Kind != Heading && b.Kind != Quote && b.Kind != ListItem {
 		return false
 	}
-	return b.End-b.Start == len(b.Visible) && string(s.Source[b.Start:b.End]) == b.Visible
+	return bytesEqualStr(s.Source[b.Start:b.End], b.Visible)
 }

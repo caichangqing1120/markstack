@@ -52,7 +52,9 @@ var commands = map[string]string{
 	"subset": "⊂", "subseteq": "⊆", "supset": "⊃", "supseteq": "⊇",
 	"cup": "∪", "cap": "∩", "oplus": "⊕", "otimes": "⊗", "wedge": "∧", "vee": "∨", "neg": "¬", "lnot": "¬",
 	"hbar": "ℏ", "ell": "ℓ", "Re": "ℜ", "Im": "ℑ", "wp": "℘", "aleph": "ℵ",
-	"angle": "∠", "perp": "⊥", "parallel": "∥", "triangle": "△", "prime": "′", "star": "⋆", "circ": "∘", "bullet": "•",
+	"angle": "∠", "perp": "⊥", "top": "⊤", "bot": "⊥", "parallel": "∥", "triangle": "△", "prime": "′", "star": "⋆", "circ": "∘", "bullet": "•",
+	"dagger": "†", "ddagger": "‡", "ll": "≪", "gg": "≫", "prec": "≺", "succ": "≻", "preceq": "≼", "succeq": "≽",
+	"mid": "∣", "nmid": "∤", "vdash": "⊢", "dashv": "⊣", "models": "⊨", "argmin": "argmin", "argmax": "argmax",
 	"langle": "⟨", "rangle": "⟩", "lfloor": "⌊", "rfloor": "⌋", "lceil": "⌈", "rceil": "⌉",
 	"{": "{", "}": "}", "$": "$", "_": "_", "%": "%", "#": "#", "&": "&", "|": "‖",
 	",": " ", ":": " ", ";": "  ", "!": "", " ": " ", "quad": "   ", "qquad": "     ",
@@ -62,7 +64,7 @@ var uprightOperatorCommands = map[string]bool{
 	"sin": true, "cos": true, "tan": true, "cot": true, "sec": true, "csc": true,
 	"arcsin": true, "arccos": true, "arctan": true, "sinh": true, "cosh": true, "tanh": true,
 	"log": true, "lim": true, "ln": true, "exp": true, "max": true, "min": true, "sup": true, "inf": true,
-	"arg": true, "det": true, "dim": true, "ker": true, "deg": true, "gcd": true, "Pr": true, "hom": true,
+	"arg": true, "det": true, "dim": true, "ker": true, "deg": true, "gcd": true, "Pr": true, "hom": true, "argmin": true, "argmax": true,
 }
 
 var blackboardMap = map[rune]string{
@@ -553,14 +555,47 @@ func placeBase(expr expression, size float64, measure vectorrender.Measure) box 
 		}}
 	case "accent":
 		body := place(expr.children[0], size, measure)
-		accSize := size * .78
-		accW := measure(expr.accent, accSize)
-		width := max(body.width, accW)
-		accY := -body.up - size*.04
+		width := max(body.width, size*.46)
+		strokeW := max(.7, size*.068)
+		top := -body.up - size*.22
+		mid := -body.up - size*.13
+		low := -body.up - size*.06
 		return box{width, body.up + size*.28, body.down, func(ops *[]vectorrender.Op, x, y float64) {
 			body.position(ops, x+(width-body.width)/2, y)
-			if expr.accent != "" {
-				*ops = append(*ops, vectorrender.Op{Kind: vectorrender.Text, At: vectorrender.Point{X: x + (width-accW)/2, Y: y + accY}, Width: accW, Size: accSize, Text: expr.accent})
+			cx := x + width/2
+			hw := min(width*.44, max(size*.18, body.width*.42))
+			switch expr.accent {
+			case "^":
+				line(ops, strokeW,
+					vectorrender.Point{X: cx - hw, Y: y + low},
+					vectorrender.Point{X: cx, Y: y + top},
+					vectorrender.Point{X: cx + hw, Y: y + low},
+				)
+			case "→":
+				ah := max(1.6, size*.11)
+				line(ops, strokeW, vectorrender.Point{X: cx - hw, Y: y + mid}, vectorrender.Point{X: cx + hw, Y: y + mid})
+				line(ops, strokeW,
+					vectorrender.Point{X: cx + hw - ah, Y: y + mid - ah*.75},
+					vectorrender.Point{X: cx + hw, Y: y + mid},
+					vectorrender.Point{X: cx + hw - ah, Y: y + mid + ah*.75},
+				)
+			case "~":
+				line(ops, strokeW,
+					vectorrender.Point{X: cx - hw, Y: y + mid + size*.03},
+					vectorrender.Point{X: cx - hw*.33, Y: y + mid - size*.04},
+					vectorrender.Point{X: cx + hw*.33, Y: y + mid + size*.04},
+					vectorrender.Point{X: cx + hw, Y: y + mid - size*.03},
+				)
+			case "˙":
+				r := max(.9, size*.045)
+				line(ops, strokeW*1.35, vectorrender.Point{X: cx - r, Y: y + mid}, vectorrender.Point{X: cx + r, Y: y + mid})
+			case "¨":
+				r := max(.8, size*.04)
+				sep := max(1.8, size*.11)
+				line(ops, strokeW*1.35, vectorrender.Point{X: cx - sep - r, Y: y + mid}, vectorrender.Point{X: cx - sep + r, Y: y + mid})
+				line(ops, strokeW*1.35, vectorrender.Point{X: cx + sep - r, Y: y + mid}, vectorrender.Point{X: cx + sep + r, Y: y + mid})
+			default:
+				line(ops, strokeW, vectorrender.Point{X: cx - hw, Y: y + mid}, vectorrender.Point{X: cx + hw, Y: y + mid})
 			}
 		}}
 	case "sqrt":

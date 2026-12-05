@@ -1,16 +1,37 @@
 package main
 
+import (
+	"markstack/internal/session"
+)
+
 func (state *model) openWelcomeGuide() {
 	if !state.prepareDocumentNavigation() {
 		return
 	}
-	state.newDocument()
-	cur := state.session.Current()
-	if cur == nil {
-		return
+	zh := state.local("zh", "en") == "zh"
+	wantTitle := state.local("欢迎使用 MarkStack.md", "Welcome to MarkStack.md")
+	body := welcomeGuideMarkdown(zh)
+	var cur *session.Document
+	for index, tab := range state.session.Tabs {
+		if tab.Path == "" && !tab.Dirty() && (tab.Title == "欢迎使用 MarkStack.md" || tab.Title == "Welcome to MarkStack.md") {
+			state.session.Active = index
+			cur = tab
+			break
+		}
 	}
-	cur.Title = state.local("欢迎使用 MarkStack.md", "Welcome to MarkStack.md")
-	cur.Replace(welcomeGuideMarkdown(state.local("zh", "en") == "zh"))
+	if cur == nil {
+		// Reuse the initial blank untitled tab if untouched, otherwise open a new tab.
+		if active := state.session.Current(); active != nil && active.Path == "" && !active.Dirty() && active.Text() == "" {
+			cur = active
+		} else {
+			state.newDocument()
+			cur = state.session.Current()
+		}
+		if cur == nil {
+			return
+		}
+	}
+	cur.ResetCleanContent(wantTitle, body)
 	state.setViewMode(renderedMode)
 	state.resetDocumentView()
 	state.previewScroll = 0
@@ -20,7 +41,7 @@ func (state *model) openWelcomeGuide() {
 
 func welcomeGuideMarkdown(zh bool) string {
 	if zh {
-		return `# 欢迎使用墨栈 MarkStack
+		return `# 欢迎使用 MarkStack
 
 > [!TIP]
 > **温润如纸，原文无损**：原生 GPU 渲染（零 WebView），百万字节大文档按键跟手，原文字节、UTF-8 BOM 与 CRLF/LF 100% 无损保留。

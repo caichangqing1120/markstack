@@ -56,7 +56,11 @@ func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui
 		if marker.Y+marker.Height <= clip.Y || marker.Y >= clip.Y+clip.Height {
 			continue
 		}
-		canvas.Fill(marker, palette.background)
+		fillBg := palette.background
+		if state.preview.appearance.palette.background.Alpha > 0 {
+			fillBg = state.preview.appearance.palette.background
+		}
+		canvas.Fill(marker, fillBg)
 		glyph := "☐"
 		if task.checked {
 			glyph = "☑"

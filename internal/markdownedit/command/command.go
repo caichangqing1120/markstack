@@ -109,9 +109,13 @@ func finishPatch(snapshot *markdownedit.Snapshot, original Selection, next []byt
 	}
 	var selErr error
 	if ordinary {
-		selErr = sel.ValidateKnownUTF8(string(next))
+		selErr = sel.ValidateKnownUTF8Bytes(parsed.Source)
 	} else {
-		selErr = sel.Validate(string(next))
+		validateBuf := next
+		if validateBuf == nil {
+			validateBuf = parsed.Source
+		}
+		selErr = sel.Validate(string(validateBuf))
 	}
 	if selErr != nil {
 		return failure(original, selErr)
@@ -198,10 +202,9 @@ func InsertTextIn(snapshot *markdownedit.Snapshot, sel Selection, s, newline str
 	if (newline == "\n" || newline == "\r\n") && !strings.ContainsAny(s, syntaxChars) && sel.Card < 0 && !sel.IsGap() && utf8.ValidString(s) {
 		a, b := sel.Range()
 		if a >= 0 && b <= len(src) && !bytes.ContainsAny(src[a:b], syntaxChars) &&
-			sel.ValidateKnownUTF8(string(src)) == nil && snapshot.LocalBlockFastPath(a, b) {
+			sel.ValidateKnownUTF8Bytes(src) == nil && snapshot.LocalBlockFastPath(a, b) {
 			value := normalize(s, newline)
-			next := replacement(src, a, b, value)
-			return finishPatch(snapshot, sel, next, Patch{Start: a, End: b, Text: value}, editing.TextSelection(a+len(value), a+len(value)), true)
+			return finishPatch(snapshot, sel, nil, Patch{Start: a, End: b, Text: value}, editing.TextSelection(a+len(value), a+len(value)), true)
 		}
 	}
 	if err := valid(src, sel, newline); err != nil {

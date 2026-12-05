@@ -735,7 +735,7 @@ func (view settingsView) appearanceCardsH() float32   { return view.palette.scal
 func (view settingsView) typographyPreviewH() float32 { return view.palette.scaled(92) }
 func (view settingsView) swatchesH() float32          { return view.palette.scaled(96) }
 func (view settingsView) aboutColophonH() float32     { return view.palette.scaled(148) }
-func (view settingsView) aboutLinksH() float32        { return view.palette.scaled(68) }
+func (view settingsView) aboutLinksH() float32        { return view.palette.scaled(168) }
 func (view settingsView) aboutUpdateStatusH() float32 { return view.palette.scaled(72) }
 
 func (view settingsView) groupHeight(rows, subRows int) float32 {

@@ -96,6 +96,43 @@ func (s Selection) ValidateKnownUTF8(source string) error {
 	return nil
 }
 
+// ValidateKnownUTF8Bytes validates bounds, card/gap invariants, and grapheme-cluster
+// boundaries directly on a UTF-8 byte slice without copying the full document to string.
+func (s Selection) ValidateKnownUTF8Bytes(source []byte) error {
+	if s.Card < -1 || s.Affinity > Upstream || s.Gap > GapAfterBlock ||
+		s.Anchor < 0 || s.Head < 0 || s.Anchor > len(source) || s.Head > len(source) {
+		return errors.New("invalid source selection")
+	}
+	if s.Gap != GapNone && !s.IsGap() {
+		return errors.New("gap must be a collapsed non-card selection")
+	}
+	if s.Card >= 0 && s.Card != min(s.Anchor, s.Head) {
+		return errors.New("card must start at the selection boundary")
+	}
+	if !localGraphemeBoundaryBytes(source, s.Anchor) || !localGraphemeBoundaryBytes(source, s.Head) {
+		return errors.New("selection splits a grapheme cluster")
+	}
+	return nil
+}
+
+func localGraphemeBoundaryBytes(source []byte, pos int) bool {
+	if pos == 0 || pos == len(source) {
+		return true
+	}
+	if pos < len(source) && pos > 0 && source[pos-1] < 0x80 && source[pos] < 0x80 {
+		return !(source[pos-1] == '\r' && source[pos] == '\n')
+	}
+	start := max(0, pos-128)
+	for start > 0 && !utf8.RuneStart(source[start]) {
+		start--
+	}
+	end := min(len(source), pos+128)
+	for end < len(source) && !utf8.RuneStart(source[end]) {
+		end++
+	}
+	return localGraphemeBoundary(string(source[start:end]), pos-start)
+}
+
 func localGraphemeBoundary(source string, pos int) bool {
 	if pos == 0 || pos == len(source) {
 		return true

@@ -32,6 +32,7 @@ var (
 	copyDiagnosticsID  = controlTree.ID(page, "copy-diagnostics")
 	projectRepoID      = controlTree.ID(page, "project-repository")
 	projectIssuesID    = controlTree.ID(page, "project-issues")
+	projectVivaID      = controlTree.ID(page, "project-viva")
 	updatePromptScope  = controlTree.ID(page, "update-prompt")
 	updatePromptBackID = controlTree.ID(page, "update-prompt-backdrop")
 	updateLaterID      = controlTree.ID(page, "update-later")
@@ -735,30 +736,60 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 
 	bounds.Y += view.headingH() + 2*rowH + subRowH + statusH + view.groupGap()
 
-	// 4. Project Links Two-Column Card Grid
-	linksCard := view.groupSized(bounds, local("项目与支持", "Project & Feedback"), view.aboutLinksH())
-	linkGap := float32(10)
-	linkW := max(80, (linksCard.Width-2*settingsInset-linkGap)/2)
-	linkH := linksCard.Height - 24
-	for index, link := range []struct {
+	// 4. Open Source & Feedback Two-Column Brand Icon Card Grid
+	linksCard := view.groupSized(bounds, local("开源与反馈", "Open Source & Feedback"), view.aboutLinksH())
+	colGap, rowGap := float32(12), float32(12)
+	tileW := max(80, (linksCard.Width-2*settingsInset-colGap)/2)
+	tileH := max(48, (linksCard.Height-28-rowGap)/2)
+	tileFillBase := ui.RGB(241, 242, 244)
+	whiteBadge := ui.RGB(255, 255, 255)
+	if state.dark {
+		tileFillBase = ui.RGB(38, 40, 47)
+		whiteBadge = ui.RGB(245, 246, 248)
+	}
+
+	type aboutTile struct {
 		id              gfx.ID
-		icon            gfx.Icon
 		label, sub, url string
-	}{
-		{projectRepoID, icons.CodeXml, local("开源仓库", "Open Source Repo"), "github.com/caichangqing1120/markstack", projectURL},
-		{projectIssuesID, icons.Info, local("问题反馈", "Issues & Feedback"), local("报告问题或提交功能建议", "Report bugs or feature requests"), projectURL + "/issues"},
-	} {
-		cardRect := ui.Rect{X: linksCard.X + settingsInset + float32(index)*(linkW+linkGap), Y: linksCard.Y + 12, Width: linkW, Height: linkH}
-		fill := view.palette.bar
+		badgeKind       string
+	}
+	tiles := []aboutTile{
+		{projectRepoID, local("开源仓库", "GitHub Repository"), local("源码、路线图与贡献指南", "Source code, roadmap & contributions"), projectURL, "github"},
+		{projectIssuesID, local("问题反馈", "Issues & Ideas"), local("报告问题或提交功能建议", "Report issues or share feature ideas"), projectURL + "/issues", "feedback"},
+		{projectVivaID, "Viva", local("跨平台原生 GPU 界面引擎", "Cross-platform native GPU UI engine"), "https://github.com/vivaui/viva", "viva"},
+	}
+	for index, link := range tiles {
+		col, row := index%2, index/2
+		cardRect := ui.Rect{
+			X:     linksCard.X + settingsInset + float32(col)*(tileW+colGap),
+			Y:     linksCard.Y + 14 + float32(row)*(tileH+rowGap),
+			Width: tileW, Height: tileH,
+		}
+		fill := tileFillBase
 		if !panel.installing && view.canvas.Hovered() == link.id {
 			fill = view.palette.hover
 		}
-		view.canvas.RoundedBorder(cardRect, radiusMD, 1, view.palette.border, fill)
-		view.canvas.DrawIcon(link.icon, ui.Rect{X: cardRect.X + 12, Y: cardRect.Y + (cardRect.Height-16)/2, Width: 16, Height: 16}, view.palette.ink)
-		view.label(link.label, ui.Rect{X: cardRect.X + 36, Y: cardRect.Y + 5, Width: cardRect.Width - 62, Height: view.palette.scaled(16)}, 12.5, gfx.WeightSemibold, view.palette.ink)
-		view.label(link.sub, ui.Rect{X: cardRect.X + 36, Y: cardRect.Y + view.palette.scaled(24), Width: cardRect.Width - 62, Height: view.palette.scaled(15)}, 10.5, gfx.WeightRegular, view.palette.muted)
-		view.canvas.DrawIcon(icons.ExternalLink, ui.Rect{X: cardRect.X + cardRect.Width - 22, Y: cardRect.Y + (cardRect.Height-13)/2, Width: 13, Height: 13}, view.palette.muted)
-		view.control(link.id, link.label, cardRect, radiusMD, false, !panel.installing, func() {
+		view.canvas.Rounded(cardRect, radiusLG, fill)
+
+		badgeRect := ui.Rect{X: cardRect.X + 14, Y: cardRect.Y + (cardRect.Height-34)/2, Width: 34, Height: 34}
+		view.canvas.RoundedBorder(badgeRect, radiusMD, 1, view.palette.border, whiteBadge)
+		switch link.badgeKind {
+		case "github":
+			view.canvas.DrawIcon(icons.GitHubMark, badgeRect.Inset(gfx.All(5)), ui.RGB(24, 23, 23))
+		case "feedback":
+			view.canvas.DrawIcon(icons.FeedbackMark, badgeRect.Inset(gfx.All(5.5)), ui.RGB(37, 99, 235))
+		case "viva":
+			view.canvas.DrawIcon(icons.VivaMark, badgeRect.Inset(gfx.All(6)), ui.RGB(220, 42, 62))
+		}
+
+		txtX := badgeRect.Right() + 12
+		txtW := max(24, cardRect.Right()-34-txtX)
+		txtTop := cardRect.Y + (cardRect.Height-view.palette.scaled(35))/2
+		view.label(link.label, ui.Rect{X: txtX, Y: txtTop, Width: txtW, Height: view.palette.scaled(18)}, 13, gfx.WeightSemibold, view.palette.ink)
+		view.label(link.sub, ui.Rect{X: txtX, Y: txtTop + view.palette.scaled(19), Width: txtW, Height: view.palette.scaled(16)}, 11, gfx.WeightRegular, view.palette.muted)
+
+		view.canvas.DrawIcon(icons.Link2, ui.Rect{X: cardRect.Right() - 26, Y: cardRect.Y + (cardRect.Height-15)/2, Width: 15, Height: 15}, view.palette.muted)
+		view.control(link.id, link.label, cardRect, radiusLG, false, !panel.installing, func() {
 			if err := app.OpenURL(link.url); err != nil {
 				state.settings.feedback = local("无法打开链接：", "Couldn't open link: ") + err.Error()
 			}

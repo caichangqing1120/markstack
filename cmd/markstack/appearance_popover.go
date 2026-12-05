@@ -251,9 +251,9 @@ func (state *model) paintStatsPopover(canvas *gfx.Canvas, palette colors, viewpo
 		rows = append([]struct{ label, value string }{{local("已选中字数", "Selected words"), strconv.Itoa(selected)}}, rows...)
 	}
 
-	const width = float32(236)
+	const width = float32(276)
 	const rowH = float32(26)
-	height := float32(len(rows))*rowH + 44
+	height := float32(len(rows))*rowH + 44 + 68
 	anchor := state.statsAnchor
 	x := max(8, min(anchor.X+anchor.Width-width, viewport.Width-width-12))
 	y := max(8, viewport.Height-statusHeight-height-8)
@@ -275,4 +275,5 @@ func (state *model) paintStatsPopover(canvas *gfx.Canvas, palette colors, viewpo
 		vw := canvas.TextWidthWeight(item.value, palette.textSize(11.5), gfx.WeightSemibold)
 		canvas.Label(item.value, ui.Rect{X: box.X + width - 14 - vw - 1, Y: ry, Width: vw + 1, Height: rowH}, gfx.TextStyle{Size: palette.textSize(11.5), Weight: gfx.WeightSemibold, Color: palette.ink})
 	}
+	state.paintWritingGoalSection(canvas, palette, ui.Rect{X: box.X + 14, Y: box.Y + 44 + float32(len(rows))*rowH, Width: width - 28, Height: 60}, stats.wordCount)
 }

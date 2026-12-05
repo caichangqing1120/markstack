@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/icons"
 )
 
 const (
@@ -390,6 +391,35 @@ func paintPopoverSurface(canvas *gfx.Canvas, palette colors, box ui.Rect) {
 	canvas.Elevate(box, radiusCard, gfx.ShadowMD)
 	canvas.RoundedBorder(box, radiusCard, 1, palette.borderControl, palette.elevated)
 	canvas.Block(box)
+}
+
+// paintCheckboxVisual draws a crisp 16x16 rounded square vector checkbox.
+func paintCheckboxVisual(canvas *gfx.Canvas, box ui.Rect, checked, disabled bool, palette colors) {
+	if checked {
+		fill := palette.accent
+		if disabled {
+			fill = palette.inkDisabled
+		}
+		canvas.Rounded(box, 4, fill)
+		check := box.Inset(gfx.All(2.5))
+		canvas.DrawIcon(icons.Check, check, ui.RGB(255, 255, 255))
+		return
+	}
+	border := palette.borderControl
+	if disabled {
+		border = palette.inkDisabled
+	}
+	canvas.RoundedBorder(box, 4, 1.2, border, palette.elevated)
+}
+
+// paintCheckbox draws an interactive vector checkbox and returns true when clicked.
+func paintCheckbox(canvas *gfx.Canvas, id gfx.ID, box ui.Rect, label string, checked, disabled bool, palette colors) bool {
+	paintCheckboxVisual(canvas, box, checked, disabled, palette)
+	if !disabled && canvas.FocusVisible() == id {
+		canvas.RoundedBorder(box.Inset(gfx.All(-2)), 6, 1.5, palette.accent, ui.Color{})
+	}
+	canvas.HitWithOptions(id, box, label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: checked, Disabled: disabled})
+	return !disabled && canvas.Clicked(id)
 }
 
 func formatByteSize(bytes int64) string {

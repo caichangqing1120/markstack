@@ -46,6 +46,10 @@ const (
 	cmdTable
 	cmdFlowchart
 	cmdSequence
+	cmdStateDiagram
+	cmdClassDiagram
+	cmdERDiagram
+	cmdPieChart
 	cmdRule
 	cmdTOC
 	cmdFrontMatter
@@ -538,11 +542,8 @@ func (state *model) insertFormatBlock(context formatContext, command formatComma
 		value, kind, offset = fence+newline+body+newline+fence, markdownedit.FencedCode, len(fence+newline)
 	case cmdMathBlock:
 		value, kind, offset = "$$"+newline+newline+"$$", markdownedit.FencedCode, len("$$"+newline)
-	case cmdFlowchart, cmdSequence:
-		starter := "flowchart TD" + newline + "    A[Start] --> B[End]"
-		if command == cmdSequence {
-			starter = "sequenceDiagram" + newline + "    Alice->>Bob: Hello"
-		}
+	case cmdFlowchart, cmdSequence, cmdStateDiagram, cmdClassDiagram, cmdERDiagram, cmdPieChart:
+		starter, _ := mermaidTemplateBody(command, newline)
 		opening := "```mermaid" + newline
 		value, kind, offset = opening+starter+newline+"```", markdownedit.FencedCode, len(opening)
 	case cmdRule:

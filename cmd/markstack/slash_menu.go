@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -26,29 +25,7 @@ type slashMenu struct {
 	typed                    bool
 }
 
-var slashCommands = [...]struct {
-	label, en, keywords, syntax string
-	icon                        gfx.Icon
-}{
-	{"表格", "Table", "table grid", "| |", icons.Table},
-	{"代码块", "Code Block", "code fence", "```", icons.SquareCode},
-	{"引用", "Quote", "quote blockquote", ">", icons.Quote},
-	{"任务列表", "Task List", "task todo checklist", "- [ ]", icons.ListTodo},
-	{"水平分割线", "Horizontal Rule", "rule horizontal divider hr", "---", icons.SeparatorHorizontal},
-	{"本地图片", "Local Image", "image picture photo img", "![]()", icons.Image},
-	{"一级标题", "Heading 1", "h1 heading title #", "#", icons.Type},
-	{"二级标题", "Heading 2", "h2 heading ##", "##", icons.Type},
-	{"三级标题", "Heading 3", "h3 heading ###", "###", icons.Type},
-	{"公式块", "Math Block", "math latex formula equation $$", "$$", icons.Sigma},
-	{"提示框", "Callout", "callout note tip alert warning", "[!NOTE]", icons.Info},
-	{"Mermaid 流程图", "Flowchart", "mermaid flowchart graph diagram", "mermaid", icons.Workflow},
-	{"Mermaid 时序图", "Sequence Diagram", "mermaid sequence diagram", "sequence", icons.Workflow},
-	{"无序列表", "Bullet List", "bullet list ul", "- ", icons.List},
-	{"有序列表", "Ordered List", "ordered list ol 1.", "1.", icons.ListOrdered},
-	{"内容目录", "Contents [TOC]", "toc contents outline directory", "[TOC]", icons.ListTree},
-}
-
-const slashCommandAI = len(slashCommands)
+const slashCommandAI = -1
 
 func (state *model) startSlashMenu(shortcut bool) gfx.EventResult {
 	start, _, ok := state.m2ParagraphRange()
@@ -88,7 +65,7 @@ func (state *model) slashMatches() []int {
 	}
 	var matches []int
 	for index, command := range slashCommands {
-		if strings.Contains(command.label, query) || strings.Contains(strings.ToLower(command.en), query) || strings.Contains(command.keywords, query) {
+		if query == "" || strings.Contains(command.label, query) || strings.Contains(strings.ToLower(command.en), query) || strings.Contains(command.keywords, query) || strings.Contains(strings.ToLower(command.syntax), query) {
 			matches = append(matches, index)
 		}
 	}
@@ -179,22 +156,22 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 	var replacement string
 	var target *renderedVirtualState
 	caret := 0
-	switch command {
-	case 0:
-		replacement = slashTable(menu.rows, menu.columns, newline)
-	case 1:
+	switch slashCommands[command].id {
+	case "table":
+		replacement = buildMarkdownTable(state.local, menu.rows, menu.columns, newline)
+	case "code":
 		replacement = "```" + newline + newline + "```"
-	case 2, 3:
+	case "quote", "task":
 		kind := markdownedit.Quote
 		replacement = "> "
-		if command == 3 {
+		if slashCommands[command].id == "task" {
 			kind, replacement = markdownedit.ListItem, "- [ ] "
 		}
 		position := start + len(prefix) + len(replacement)
 		target = &renderedVirtualState{kind: kind, start: position, end: position, insert: replacement}
-	case 4, 5:
+	case "rule", "image":
 		replacement = "---"
-		if command == 5 {
+		if slashCommands[command].id == "image" {
 			path, err := state.pickMarkdownImage(current)
 			if err != nil {
 				state.message = err.Error()
@@ -203,65 +180,55 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 			if path == "" {
 				return result
 			}
-			replacement = "![图片](" + path + ")"
+			replacement = "![" + state.local("图片", "image") + "](" + path + ")"
 		}
 		replacement += newline + newline
 		position := start + len(prefix) + len(replacement)
 		target = &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: position, insert: newline + newline}
 		index++
-	case 6, 7, 8:
-		replacement = strings.Repeat("#", command-5) + " "
+	case "h1", "h2", "h3":
+		hashes := "#"
+		if slashCommands[command].id == "h2" {
+			hashes = "##"
+		} else if slashCommands[command].id == "h3" {
+			hashes = "###"
+		}
+		replacement = hashes + " "
 		position := start + len(prefix) + len(replacement)
 		target = &renderedVirtualState{kind: markdownedit.Heading, start: position, end: position, insert: replacement}
-	case 9:
+	case "math":
 		replacement = "$$" + newline + "E = mc^2" + newline + "$$"
-	case 10:
+	case "callout":
 		replacement = "> [!NOTE]" + newline + "> "
-	case 11:
-		replacement = "```mermaid" + newline + "flowchart TD" + newline + "    A[开始] --> B[结束]" + newline + "```"
-	case 12:
-		replacement = "```mermaid" + newline + "sequenceDiagram" + newline + "    Alice->>Bob: 你好" + newline + "```"
-	case 13, 14:
+	case "footnote":
+		replacement = "[^1]" + newline + newline + "[^1]: "
+	case "frontmatter":
+		replacement = "---" + newline + "title: " + newline + "tags: []" + newline + "---" + newline + newline
+	case "bullet", "ordered":
 		replacement = "- "
-		if command == 14 {
+		if slashCommands[command].id == "ordered" {
 			replacement = "1. "
 		}
 		position := start + len(prefix) + len(replacement)
 		target = &renderedVirtualState{kind: markdownedit.ListItem, start: position, end: position, insert: replacement}
-	case 15:
+	case "toc":
 		replacement = "[TOC]" + newline + newline
 		position := start + len(prefix) + len(replacement)
 		target = &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: position, insert: newline + newline}
 		index++
 	default:
-		return result
+		if diagCmd, ok := mermaidCommandForSlashID(slashCommands[command].id); ok {
+			body, _ := mermaidTemplateBody(diagCmd, newline)
+			replacement = "```mermaid" + newline + body + newline + "```"
+		} else {
+			return result
+		}
 	}
 	state.slash = slashMenu{}
 	if state.applyM2Patch(start, end, prefix+replacement, index, caret, state.rich.input.Caret(), target) {
 		result.Focus = state.focusRequest
 	}
 	return result
-}
-
-func slashTable(rows, columns int, newline string) string {
-	var table strings.Builder
-	for row := 0; row < rows+1; row++ {
-		if row > 0 {
-			table.WriteString(newline)
-		}
-		table.WriteByte('|')
-		for column := range columns {
-			switch row {
-			case 0:
-				fmt.Fprintf(&table, " 列 %d |", column+1)
-			case 1:
-				table.WriteString(" --- |")
-			default:
-				table.WriteString("   |")
-			}
-		}
-	}
-	return table.String()
 }
 
 func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
@@ -305,7 +272,11 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 			cmd := slashCommands[command]
 			label, syntax, icon = state.local(cmd.label, cmd.en), cmd.syntax, cmd.icon
 		}
-		id := slashItems.At(command)
+		idIdx := command
+		if command == slashCommandAI {
+			idIdx = len(slashCommands)
+		}
+		id := slashItems.At(idIdx)
 		rect := ui.Rect{X: box.X + 6, Y: box.Y + 6 + float32(slot)*rowH, Width: width - 12, Height: rowH - 2}
 		selected := row == menu.selected
 		ink := palette.ink
@@ -334,16 +305,16 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 		for axis, field := range []*int{&menu.rows, &menu.columns} {
 			left := box.X + 8 + float32(axis)*(width-16)/2
 			slotW := (width - 16) / 2
-			label, limit := "行", 20
+			label, limit := state.local("行", " Rows"), 20
 			if axis == 1 {
-				label, limit = "列", 12
+				label, limit = state.local("列", " Cols"), 12
 			}
 			canvas.LabelCenter(strconv.Itoa(*field)+label, ui.Rect{X: left + 26, Y: line, Width: slotW - 56, Height: 26}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
-			iconButton(canvas, slashSize.At(2*axis), icons.Minus, "", "减少"+label, ui.Rect{X: left, Y: line, Width: 24, Height: 26}, false, *field <= 1, palette, func() {
+			iconButton(canvas, slashSize.At(2*axis), icons.Minus, "", state.local("减少", "Decrease ")+strings.TrimSpace(label), ui.Rect{X: left, Y: line, Width: 24, Height: 26}, false, *field <= 1, palette, func() {
 				*field = max(1, *field-1)
 				state.focusRequest = richInputID
 			})
-			iconButton(canvas, slashSize.At(2*axis+1), icons.Plus, "", "增加"+label, ui.Rect{X: left + slotW - 28, Y: line, Width: 24, Height: 26}, false, *field >= limit, palette, func() {
+			iconButton(canvas, slashSize.At(2*axis+1), icons.Plus, "", state.local("增加", "Increase ")+strings.TrimSpace(label), ui.Rect{X: left + slotW - 28, Y: line, Width: 24, Height: 26}, false, *field >= limit, palette, func() {
 				*field = min(limit, *field+1)
 				state.focusRequest = richInputID
 			})

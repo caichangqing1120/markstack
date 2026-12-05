@@ -347,7 +347,7 @@ func (state *model) applyTableAction(action markdownedit.TableAction, firstColum
 		return gfx.EventResult{}
 	}
 	if !state.activeTableRowVisible() {
-		state.message = "当前表格行已滚出视口，请滚回该行后再操作"
+		state.message = state.local("当前表格行已滚出视口，请滚回该行后再操作", "Current table row scrolled out of view; scroll back to edit")
 		return result
 	}
 	column := table.column
@@ -424,15 +424,33 @@ func (state *model) focusMarkdownGap(current *session.Document, position int) gf
 }
 
 func (state *model) tableActionShortcut(action markdownedit.TableAction) string {
+	switch action {
+	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown:
+		return ""
+	}
 	return state.keybindingLabel(keybindings.TableRowAbove + keybindings.Action(action))
 }
 
 func (state *model) tableActionLabel(action markdownedit.TableAction) string {
+	switch action {
+	case markdownedit.TableFormat:
+		return state.local("格式化表格", "Format table")
+	case markdownedit.RowDuplicate:
+		return state.local("复制当前行", "Duplicate row")
+	case markdownedit.RowMoveUp:
+		return state.local("上移当前行", "Move row up")
+	case markdownedit.RowMoveDown:
+		return state.local("下移当前行", "Move row down")
+	}
 	zh, en, _ := (keybindings.TableRowAbove + keybindings.Action(action)).Labels()
 	return state.local(zh, en)
 }
 
 func (state *model) tableActionHint(action markdownedit.TableAction) string {
+	switch action {
+	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown:
+		return state.tableActionLabel(action)
+	}
 	return state.keybindingHint(state.tableActionLabel(action), keybindings.TableRowAbove+keybindings.Action(action))
 }
 
@@ -467,7 +485,7 @@ func (state *model) toggleTableMore() gfx.EventResult {
 	}
 	if !state.activeTableRowVisible() {
 		state.table.moreOpen = false
-		state.message = "当前表格行已滚出视口，请滚回该行后再操作"
+		state.message = state.local("当前表格行已滚出视口，请滚回该行后再操作", "Current table row scrolled out of view; scroll back to edit")
 		return result
 	}
 	state.table.moreOpen = !state.table.moreOpen

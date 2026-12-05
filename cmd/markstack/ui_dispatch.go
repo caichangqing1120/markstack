@@ -233,7 +233,7 @@ func (state *model) shutdownBackground() {
 	state.backlinks.scan.stop()
 	state.closeMediaManager()
 	state.imageHost.closeForm()
-	state.sync.closeForm()
+	state.sync.shutdown()
 	state.aiForm = nil
 	state.clearImagePaste()
 	state.cancelWorkspaceSearch()

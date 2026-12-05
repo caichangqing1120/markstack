@@ -375,7 +375,14 @@ func (state *model) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme, palett
 	case formatCalloutTriggerID:
 		items = state.calloutMenuItems()
 	case formatDiagramTriggerID:
-		items = []markdownMenuItem{state.formatMenuItem(diagramItems.At(0), "流程图 Flowchart", "Flowchart", cmdFlowchart), state.formatMenuItem(diagramItems.At(1), "时序图 Sequence", "Sequence diagram", cmdSequence)}
+		items = []markdownMenuItem{
+			state.formatMenuItem(diagramItems.At(0), "流程图 Flowchart", "Flowchart", cmdFlowchart),
+			state.formatMenuItem(diagramItems.At(1), "时序图 Sequence", "Sequence diagram", cmdSequence),
+			state.formatMenuItem(diagramItems.At(2), "状态图 State", "State diagram", cmdStateDiagram),
+			state.formatMenuItem(diagramItems.At(3), "类图 Class", "Class diagram", cmdClassDiagram),
+			state.formatMenuItem(diagramItems.At(4), "实体关系 ER 图", "ER diagram", cmdERDiagram),
+			state.formatMenuItem(diagramItems.At(5), "饼图 Pie", "Pie chart", cmdPieChart),
+		}
 	case formatTableTriggerID:
 		state.paintFormatTableGrid(canvas, palette, viewport)
 		return
@@ -503,7 +510,7 @@ func (state *model) paintInsertPopover(canvas *gfx.Canvas, palette colors, viewp
 		{formatImageID, icons.Image, "本地图片", "Local image", "PNG/JPG", gfx.ID{}, cmdImage},
 		{formatCalloutTriggerID, icons.Info, "警告框", "Callout", "[!NOTE] ▸", formatCalloutTriggerID, 0},
 		{formatMathBlockID, icons.Sigma, "数学公式", "Math block", "$$…$$", gfx.ID{}, cmdMathBlock},
-		{formatDiagramTriggerID, icons.Workflow, "Mermaid 图表", "Diagram", "流程/时序 ▸", formatDiagramTriggerID, 0},
+		{formatDiagramTriggerID, icons.Workflow, "Mermaid 图表", "Diagram", "6 种图表 ▸", formatDiagramTriggerID, 0},
 		{formatRuleID, icons.SeparatorHorizontal, "水平分割线", "Divider", "---", gfx.ID{}, cmdRule},
 		{formatTOCID, icons.ListTree, "内容目录", "TOC", "[TOC]", gfx.ID{}, cmdTOC},
 		{insertGridItems.At(0), icons.FileText, "YAML 属性", "Front Matter", "---", gfx.ID{}, cmdFrontMatter},

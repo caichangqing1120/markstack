@@ -56,6 +56,10 @@ var (
 	pdfStandardID             = controlTree.ID(page, "pdf-standard")
 	pdfCompactID              = controlTree.ID(page, "pdf-compact")
 	pdfAcademicID             = controlTree.ID(page, "pdf-academic")
+	richCopyClassicID         = controlTree.ID(page, "rich-copy-classic")
+	richCopyBlueID            = controlTree.ID(page, "rich-copy-blue")
+	richCopyEditorialID       = controlTree.ID(page, "rich-copy-editorial")
+	richCopyDarkID            = controlTree.ID(page, "rich-copy-dark")
 	configDirectoryID         = controlTree.ID(page, "config-directory")
 	resetPreferencesID        = controlTree.ID(page, "reset-preferences")
 	cancelResetPreferencesID  = controlTree.ID(page, "reset-preferences-cancel")
@@ -301,6 +305,7 @@ func (state *model) changeSettings(next session.Preferences) {
 		state.message = ""
 	}
 	state.settingsError = ""
+	state.scheduleAutoSync()
 }
 
 func (state *model) settingsErrorText(err error) string {
@@ -723,7 +728,8 @@ func (view settingsView) contentHeight() float32 {
 			view.headingH() + view.swatchesH() + view.groupGap() +
 			view.typographyPreviewH() + view.groupGap() +
 			view.groupHeight(3, 0) + view.groupGap() +
-			view.groupHeight(4, 0) + bottomPad
+			view.groupHeight(4, 0) + view.groupGap() +
+			view.groupHeight(1, 0) + bottomPad
 	case settingsShortcuts:
 		height := view.groupHeight(1, 0) + view.groupGap() + bottomPad
 		for _, group := range shortcutGroups() {
@@ -1451,6 +1457,20 @@ func (view settingsView) paintPDFExport(bounds ui.Rect) {
 		{pdfCompactID, "compact", local("紧凑", "Compact"), local("紧凑 PDF 排版", "Compact PDF layout")},
 		{pdfAcademicID, "academic", local("正式", "Formal"), local("正式 PDF 排版", "Formal PDF layout")},
 	}, func(next *session.Preferences, value string) { next.PDFPreset = value })
+
+	bounds.Y += view.groupHeight(4, 0) + view.groupGap()
+	richTheme := prefs.RichCopyTheme
+	if richTheme == "" {
+		richTheme = "classic"
+	}
+	copyCard := view.group(bounds, local("富文本复制", "Rich Text Copy"), 1)
+	copyW := min(float32(344), copyCard.Width*0.64)
+	view.options(view.rowAt(copyCard, copyCard.Y, view.rowH(), false, local("粘贴样式", "Clipboard theme"), "", copyW), richTheme, []settingOption{
+		{richCopyClassicID, "classic", local("经典", "Classic"), ""},
+		{richCopyBlueID, "wechat-blue", local("科技蓝", "Blue"), ""},
+		{richCopyEditorialID, "editorial", local("社论红", "Editorial"), ""},
+		{richCopyDarkID, "dark-code", local("暗夜", "Dark"), ""},
+	}, func(next *session.Preferences, value string) { next.RichCopyTheme = value })
 }
 
 func (view settingsView) paintReset(bounds ui.Rect) {

@@ -46,16 +46,72 @@ jobs:
       - name: Vet the headless build
         run: go vet -tags vivahead ./...
       - name: Test issue commands and PR policy
-        run: node --test .github/scripts/*.test.cjs
+        run: node --test .github/scripts/*.test.cjs scripts/generate-preview-report.test.cjs
       - name: Test release tag routing
         run: bash scripts/release-tag.test.sh
       - name: Validate GitHub Actions workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color=false
 
+  linux-unit-and-cross:
+    name: Linux internal race tests and cross-compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Run internal tests with race detector
+        run: go test -race ./internal/... -count=1 -timeout=15m
+      - name: Cross-compile headless packages (linux/amd64)
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: go build -tags vivahead ./...
+      - name: Cross-compile headless packages (windows/amd64)
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: go build -tags vivahead ./...
+
+  headless-preview:
+    name: Headless suite and automated UI preview verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Run full headless vivahead suite
+        run: go test -tags vivahead ./... -count=1 -json > headless-tests.json
+      - name: Capture headless Retina UI preview screenshots
+        env:
+          MARKSTACK_VISUAL_AUDIT_DIR: ${{ runner.temp }}/preview-shots
+        run: go test -tags vivahead ./cmd/markstack -run 'TestVisualAuditScreenshots|TestV04VisualAuditScreenshots' -count=1
+      - name: Verify PNGs and build visual preview gallery
+        run: node scripts/generate-preview-report.cjs "${{ runner.temp }}/preview-shots" "${{ runner.temp }}/preview-report" --min-count=8
+      - name: Upload UI preview gallery artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ui-preview-gallery
+          path: ${{ runner.temp }}/preview-report
+          retention-days: 14
+
   macos:
-    name: macOS tests and race detector
+    name: macOS native tests and race detector
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -71,9 +127,9 @@ jobs:
           if ! command -v rg >/dev/null; then
             brew install ripgrep
           fi
-      - name: Test the native build with race detection
+      - name: Test native app with race detection
         run: |
-          if ! go test -race ./... -count=1 -timeout=30m -json > native-tests.json; then
+          if ! go test -race ./cmd/markstack -count=1 -timeout=20m -json > native-tests.json; then
             python3 -c '
           import json
           failed = set()
@@ -99,8 +155,6 @@ jobs:
           '
             exit 1
           fi
-      - name: Test the vivahead build
-        run: go test -tags vivahead ./... -count=1 -json > headless-tests.json
       - name: Compile the native application
         run: go build -o "$RUNNER_TEMP/markstack" ./cmd/markstack
       - name: Upload test results
@@ -108,35 +162,13 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: macos-test-results
-          path: '*-tests.json'
+          path: native-tests.json
           retention-days: 7
-
-  cross-build:
-    name: Headless compile (${{ matrix.target }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [linux, windows]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-      - name: Compile the headless packages
-        env:
-          GOOS: ${{ matrix.target }}
-          GOARCH: amd64
-          CGO_ENABLED: '0'
-        run: go build -tags vivahead ./...
 
   ci:
     name: CI
     if: always()
-    needs: [quality, macos, cross-build]
+    needs: [quality, linux-unit-and-cross, headless-preview, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

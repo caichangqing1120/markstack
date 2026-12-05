@@ -186,6 +186,7 @@ func (state *model) drainAutoSave() {
 			} else {
 				delete(writer.blocked, id)
 				state.commitPendingImageRenames(document.ID)
+				state.scheduleAutoSync()
 				if document == state.session.Current() {
 					state.message = "已自动保存 " + document.Title
 				}

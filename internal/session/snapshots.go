@@ -132,6 +132,20 @@ func (s SnapshotStore) Load(filePath, id string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(s.bucketDir(filePath), clean+".snap"))
 }
 
+// Delete removes one local snapshot and its metadata entry for filePath.
+func (s SnapshotStore) Delete(filePath, id string) error {
+	if s.Dir == "" || filePath == "" || id == "" || strings.Contains(id, "..") {
+		return os.ErrNotExist
+	}
+	clean := filepath.Base(id)
+	if clean != id {
+		return os.ErrNotExist
+	}
+	bucket := s.bucketDir(filePath)
+	_ = os.Remove(filepath.Join(bucket, clean+".json"))
+	return os.Remove(filepath.Join(bucket, clean+".snap"))
+}
+
 func (s SnapshotStore) bucketDir(filePath string) string {
 	abs, err := filepath.Abs(filePath)
 	if err != nil {

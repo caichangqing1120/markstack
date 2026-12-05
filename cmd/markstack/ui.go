@@ -493,10 +493,20 @@ func (state *model) fileMenuTrigger() gfx.ID {
 	return fileMenuID
 }
 
+var (
+	topExportPNGID      = controlTree.ID(page, "top-export-png")
+	topExportRichHTMLID = controlTree.ID(page, "top-export-rich-html")
+	menuExportPNGID     = controlTree.ID(page, "menu-export-png")
+	menuCopyRichHTMLID  = controlTree.ID(page, "menu-copy-rich-html")
+	menuHistoryID       = controlTree.ID(page, "menu-history")
+	menuWelcomeID       = controlTree.ID(page, "menu-welcome")
+	emptyWelcomeID      = controlTree.ID(page, "empty-sidebar-welcome")
+)
+
 func (state *model) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Rect) {
-	const width = 204
+	const width = 224
 	anchor := state.fileMenuAnchor
-	box := ui.Rect{X: max(4, anchor.X+anchor.Width-width), Y: topBarHeight, Width: width, Height: 158}
+	box := ui.Rect{X: max(4, anchor.X+anchor.Width-width), Y: topBarHeight, Width: width, Height: 214}
 	theme, _ := state.look()
 	theme.Metrics.FontSizeM = state.uiSize(14)
 	options := components.DropdownMenuOptions{Layer: 9, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.fileMenuScroll, RowHeight: 26}
@@ -521,6 +531,8 @@ func (state *model) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Rect) {
 		{topExportPDFID, state.local("导出 PDF", "Export PDF"), icons.FileDown, state.exportActivePDF},
 		{topExportDOCXID, state.local("导出 DOCX", "Export DOCX"), icons.FileDown, state.exportActiveDOCX},
 		{topExportHTMLID, state.local("导出 HTML", "Export HTML"), icons.FileCode2, state.exportActiveHTML},
+		{topExportPNGID, state.local("导出长图 PNG", "Export Long PNG"), icons.Image, state.exportActivePNG},
+		{topExportRichHTMLID, state.local("复制为富文本 HTML", "Copy as Rich HTML"), icons.Copy, state.copyActiveAsRichHTML},
 	} {
 		menu.AddItem(components.DropdownMenuItem{ID: item.id, Label: item.label, Icon: item.icon})
 		if canvas.Clicked(item.id) {
@@ -557,9 +569,9 @@ func (state *model) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport u
 	theme.Metrics.FontSizeM = state.uiSize(14)
 	local := state.local
 	anchor := state.fileMenuAnchor
-	box := ui.Rect{X: max(4, anchor.X+anchor.Width/2-36), Y: topBarHeight + 4, Width: 248, Height: 535}
+	box := ui.Rect{X: max(4, anchor.X+anchor.Width/2-36), Y: topBarHeight + 4, Width: 248, Height: min(viewport.Height-topBarHeight-12, 646)}
 	compositionFocus := state.pendingCompositionFocus()
-	options := components.DropdownMenuOptions{Layer: 9, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.fileMenuScroll, RowHeight: 26}
+	options := components.DropdownMenuOptions{Layer: 9, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.fileMenuScroll, RowHeight: 23}
 	if compositionFocus == (gfx.ID{}) {
 		options.Scope = fileMenuScope
 	}
@@ -586,6 +598,7 @@ func (state *model) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport u
 		{openFolderID, local("打开文件夹", "Open folder"), icons.FolderOpen, "", state.openFolder},
 		{openFileID, local("打开文件", "Open file"), icons.FileInput, state.keybindingLabel(keybindings.FileOpen), state.openFiles},
 		{mediaMenuID, local("图片资源管理", "Manage images"), icons.FolderOpen, "", state.openMediaManager},
+		{menuHistoryID, local("本地历史版本…", "Version History…"), icons.History, "", state.openLocalHistory},
 		{menuCheckUpdatesID, local("检查更新...", "Check for Updates..."), icons.FileDown, "", func() { state.openSettingsSection(settingsAbout) }},
 		{saveID, local("保存", "Save"), icons.Save, state.keybindingLabel(keybindings.FileSave), func() { state.saveFromFileMenu(false) }},
 		{saveAsID, local("另存为", "Save as"), icons.SaveAll, state.keybindingLabel(keybindings.FileSaveAs), func() { state.saveFromFileMenu(true) }},
@@ -623,7 +636,7 @@ func (state *model) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport u
 			item.action()
 		}
 		switch id {
-		case newRichHTMLID, menuCheckUpdatesID, saveAsID, menuExportDOCXID, menuFocusModeID, menuSettingsID:
+		case newRichHTMLID, menuCheckUpdatesID, saveAsID, menuExportDOCXID, menuFocusModeID:
 			menu.AddSeparator()
 		}
 	}
@@ -884,7 +897,11 @@ func (state *model) paintEmptySidebar(canvas *gfx.Canvas, palette colors, bounds
 		newLabel := local("新建空白文档", "New Document")
 		newRect := ui.Rect{X: center - btnW/2, Y: curY, Width: btnW, Height: 28}
 		paintStyledButton(canvas, emptyNewDocID, newLabel, newLabel, icons.FilePlus2, newRect, btnGhost, false, false, palette, state.newDocumentFromControl)
+		curY += 32
 	}
+	guideLabel := local("欢迎指南", "Welcome Guide")
+	guideRect := ui.Rect{X: center - btnW/2, Y: curY + 4, Width: btnW, Height: 28}
+	paintStyledButton(canvas, emptyWelcomeID, guideLabel, guideLabel, icons.Info, guideRect, btnGhost, false, false, palette, state.openWelcomeGuide)
 }
 
 func (state *model) visibleNodes(query string) []workspace.Node {

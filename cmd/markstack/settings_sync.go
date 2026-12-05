@@ -1,13 +1,7 @@
 package main
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"os"
-	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
@@ -16,9 +10,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
-	"markstack/internal/session"
 	"markstack/internal/syncbackup"
-	"markstack/internal/workspace"
 )
 
 var (
@@ -57,17 +49,6 @@ var (
 	syncGitTokenID  = controlTree.ID(page, "sync-git-token")
 )
 
-type syncState struct {
-	cfg            syncbackup.Config
-	secrets        syncbackup.Secrets
-	store          *syncbackup.Store
-	loadErr        error
-	form           *syncForm
-	exportDialog   func([]byte) error
-	importDialog   func() ([]byte, error)
-	pendingRestore map[string][]byte
-}
-
 type syncForm struct {
 	provider        string
 	providerOpen    bool
@@ -78,31 +59,6 @@ type syncForm struct {
 	syncWorkspace   bool
 	fields          map[gfx.ID]*app.TextInput
 	feedback        string
-	scan            panelScan[syncOpResult]
-}
-
-type syncOpResult struct {
-	status   string
-	restored map[string][]byte
-}
-
-func (state *model) loadSyncBackup() {
-	if os.Getenv("VIVA_HEADLESS") == "1" && os.Getenv(syncbackup.EnvConfigPath) == "" {
-		state.sync.cfg = syncbackup.DefaultConfig()
-		return
-	}
-	store, err := syncbackup.DefaultStore()
-	if err == nil {
-		err = state.enableSyncBackup(store)
-	}
-	state.sync.loadErr = err
-}
-
-func (state *model) enableSyncBackup(store syncbackup.Store) error {
-	state.sync.store = &store
-	cfg, sec, err := store.Load()
-	state.sync.cfg, state.sync.secrets, state.sync.loadErr = cfg, sec, err
-	return err
 }
 
 func (state *model) initSyncForm() {
@@ -118,6 +74,7 @@ func (state *model) initSyncForm() {
 		syncAIConfig:    cfg.SyncAIConfig,
 		syncWorkspace:   cfg.SyncWorkspace,
 		fields:          make(map[gfx.ID]*app.TextInput),
+		feedback:        state.sync.feedback,
 	}
 	for id, value := range map[gfx.ID]string{
 		syncPassphraseID:  sec.Passphrase,
@@ -141,13 +98,6 @@ func (state *model) initSyncForm() {
 		form.feedback = state.sync.loadErr.Error()
 	}
 	state.sync.form = form
-}
-
-func (s *syncState) closeForm() {
-	if s.form != nil {
-		s.form.scan.stop()
-		s.form = nil
-	}
 }
 
 func (form *syncForm) value(id gfx.ID) string {
@@ -214,301 +164,8 @@ func (state *model) saveSyncConfig() bool {
 		}
 	}
 	state.sync.cfg, state.sync.secrets, state.sync.loadErr = cfg, sec, nil
-	form.feedback = state.local("同步与加密配置已保存（密钥以 0600 仅存本地）", "Sync configuration saved (credentials stored locally with 0600 permissions)")
+	state.setSyncFeedback(state.local("同步与加密配置已保存（密钥以 0600 仅存本地）", "Sync configuration saved (credentials stored locally with 0600 permissions)"))
 	return true
-}
-
-func (state *model) syncCacheDir() string {
-	if state.sync.store != nil {
-		if dir, err := state.sync.store.Directory(); err == nil {
-			return filepath.Join(dir, "git-sync-cache")
-		}
-	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return filepath.Join(os.TempDir(), "markstack-git-sync-cache")
-	}
-	return filepath.Join(dir, "markstack", "git-sync-cache")
-}
-
-func (state *model) collectBackupFiles(cfg syncbackup.Config) (map[string][]byte, error) {
-	files := make(map[string][]byte)
-	if cfg.SyncPreferences {
-		if raw, err := json.MarshalIndent(state.preferences, "", "  "); err == nil {
-			files["preferences/settings.json"] = append(raw, '\n')
-		}
-	}
-	if cfg.SyncAIConfig {
-		if state.aiStore != nil {
-			if raw, err := os.ReadFile(state.aiStore.Path); err == nil {
-				files["config/ai.json"] = raw
-			}
-		}
-		if state.imageHost.store != nil {
-			if raw, err := os.ReadFile(state.imageHost.store.Path); err == nil {
-				files["config/imagehost.json"] = raw
-			}
-		}
-	}
-	if cfg.SyncWorkspace && state.session.Root != "" {
-		_, err := workspace.ScanReferenceFiles(context.Background(), state.session.Root, false, func(file workspace.ReferenceFile) error {
-			if len(file.Source) > 0 {
-				files["workspace/"+file.Relative] = file.Source
-			}
-			return nil
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-	return files, nil
-}
-
-func (state *model) applyRestoredFiles(files map[string][]byte) error {
-	if raw, ok := files["preferences/settings.json"]; ok {
-		var prefs session.Preferences
-		if err := json.Unmarshal(raw, &prefs); err == nil && prefs.Valid() {
-			if err := state.applyPreferences(prefs); err != nil {
-				return err
-			}
-		}
-	}
-	if state.session.Root != "" {
-		root, err := os.OpenRoot(state.session.Root)
-		if err == nil {
-			defer root.Close()
-			for name, data := range files {
-				rel, ok := strings.CutPrefix(name, "workspace/")
-				if !ok || rel == "" {
-					continue
-				}
-				clean := filepath.Clean(filepath.FromSlash(rel))
-				if !filepath.IsLocal(clean) {
-					continue
-				}
-				if dir := filepath.Dir(clean); dir != "." {
-					_ = os.MkdirAll(filepath.Join(state.session.Root, dir), 0750)
-				}
-				if f, createErr := root.OpenFile(clean, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0640); createErr == nil {
-					_, _ = f.Write(data)
-					_ = f.Close()
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func (state *model) exportEncryptedBackup() {
-	if !state.saveSyncConfig() {
-		return
-	}
-	form := state.sync.form
-	cfg, sec := state.sync.cfg, state.sync.secrets
-	if sec.Passphrase == "" {
-		form.feedback = state.local("请先设定备份加密口令", "Set an encryption passphrase first")
-		return
-	}
-	files, err := state.collectBackupFiles(cfg)
-	if err != nil {
-		form.feedback = state.local("收集备份文件失败：", "Could not gather files: ") + err.Error()
-		return
-	}
-	blob, err := syncbackup.BuildEncryptedArchive(sec.Passphrase, files)
-	if err != nil {
-		form.feedback = state.local("加密归档失败：", "Encryption failed: ") + syncbackup.RedactError(err, sec).Error()
-		return
-	}
-	if state.sync.exportDialog != nil {
-		err = state.sync.exportDialog(blob)
-	} else {
-		path, pickErr := app.SaveFile(app.SaveFileOptions{
-			Title:            state.local("导出加密备份", "Export Encrypted Backup"),
-			SuggestedName:    "markstack-backup",
-			DefaultExtension: "msbackup",
-		})
-		if pickErr != nil {
-			if !errors.Is(pickErr, app.ErrCanceled) {
-				err = pickErr
-			} else {
-				return
-			}
-		} else {
-			err = os.WriteFile(path, blob, 0600)
-		}
-	}
-	if err != nil {
-		form.feedback = state.local("导出失败：", "Export failed: ") + err.Error()
-		return
-	}
-	msg := state.local("已导出加密备份文件", "Encrypted backup exported")
-	form.feedback = msg
-	state.showToast(msg, msg)
-}
-
-func (state *model) restoreEncryptedBackup() {
-	if !state.saveSyncConfig() {
-		return
-	}
-	form := state.sync.form
-	sec := state.sync.secrets
-	if sec.Passphrase == "" {
-		form.feedback = state.local("请先输入加密口令以解密备份", "Enter your backup passphrase first")
-		return
-	}
-	var blob []byte
-	var err error
-	if state.sync.importDialog != nil {
-		blob, err = state.sync.importDialog()
-	} else {
-		paths, pickErr := app.OpenFiles(app.OpenFileOptions{
-			Title:   state.local("选择加密备份文件", "Select Encrypted Backup"),
-			Filters: []app.FileFilter{{Name: "MarkStack Backup", Pattern: "*.msbackup"}},
-		})
-		if pickErr != nil {
-			if !errors.Is(pickErr, app.ErrCanceled) {
-				err = pickErr
-			} else {
-				return
-			}
-		} else if len(paths) == 0 {
-			return
-		} else {
-			blob, err = os.ReadFile(paths[0])
-		}
-	}
-	if err != nil {
-		form.feedback = state.local("读取备份失败：", "Could not read backup: ") + err.Error()
-		return
-	}
-	files, err := syncbackup.ExtractEncryptedArchive(sec.Passphrase, blob)
-	if err != nil {
-		form.feedback = state.local("解密或解包失败：", "Decryption failed: ") + err.Error()
-		return
-	}
-	if err := state.applyRestoredFiles(files); err != nil {
-		form.feedback = state.local("恢复应用失败：", "Restore failed: ") + err.Error()
-		return
-	}
-	msg := state.local("已从加密备份恢复设置与文档", "Restored settings and documents from backup")
-	form.feedback = msg
-	state.showToast(msg, msg)
-}
-
-func (state *model) startSyncNow() {
-	if !state.saveSyncConfig() {
-		return
-	}
-	form := state.sync.form
-	cfg, sec := state.sync.cfg, state.sync.secrets
-	if cfg.Provider == syncbackup.ProviderNone {
-		form.feedback = state.local("请先选择一种云同步服务（WebDAV / S3 / Git）", "Select a sync provider (WebDAV, S3, or Git) first")
-		return
-	}
-	if sec.Passphrase == "" {
-		form.feedback = state.local("请先设定端到端加密口令", "Set an end-to-end encryption passphrase first")
-		return
-	}
-	files, err := state.collectBackupFiles(cfg)
-	if err != nil {
-		form.feedback = state.local("打包同步内容失败：", "Could not package sync data: ") + err.Error()
-		return
-	}
-	cacheDir := state.syncCacheDir()
-	form.feedback = state.local("正在加密并上传至远端…", "Encrypting and syncing to remote…")
-	form.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (syncOpResult, error) {
-		blob, err := syncbackup.BuildEncryptedArchive(sec.Passphrase, files)
-		if err != nil {
-			return syncOpResult{}, syncbackup.RedactError(err, sec)
-		}
-		switch cfg.Provider {
-		case syncbackup.ProviderWebDAV:
-			err = syncbackup.PushWebDAV(ctx, cfg, sec, blob)
-		case syncbackup.ProviderS3:
-			err = syncbackup.PushS3(ctx, cfg, sec, blob)
-		case syncbackup.ProviderGit:
-			err = syncbackup.PushGit(ctx, cfg, sec, cacheDir, blob)
-		default:
-			err = errors.New("unsupported sync provider")
-		}
-		if err != nil {
-			return syncOpResult{}, syncbackup.RedactError(err, sec)
-		}
-		return syncOpResult{status: "synced " + time.Now().Format("15:04:05")}, nil
-	})
-}
-
-func (state *model) startSyncRestore() {
-	if !state.saveSyncConfig() {
-		return
-	}
-	form := state.sync.form
-	cfg, sec := state.sync.cfg, state.sync.secrets
-	if cfg.Provider == syncbackup.ProviderNone {
-		form.feedback = state.local("请先选择一种云同步服务（WebDAV / S3 / Git）", "Select a sync provider first")
-		return
-	}
-	if sec.Passphrase == "" {
-		form.feedback = state.local("请先输入加密口令以解密远端备份", "Enter encryption passphrase first")
-		return
-	}
-	cacheDir := state.syncCacheDir()
-	form.feedback = state.local("正在从远端拉取并解密…", "Fetching and decrypting remote backup…")
-	form.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (syncOpResult, error) {
-		var blob []byte
-		var err error
-		switch cfg.Provider {
-		case syncbackup.ProviderWebDAV:
-			blob, err = syncbackup.PullWebDAV(ctx, cfg, sec)
-		case syncbackup.ProviderS3:
-			blob, err = syncbackup.PullS3(ctx, cfg, sec)
-		case syncbackup.ProviderGit:
-			blob, err = syncbackup.PullGit(ctx, cfg, sec, cacheDir)
-		default:
-			err = errors.New("unsupported sync provider")
-		}
-		if err != nil {
-			return syncOpResult{}, syncbackup.RedactError(err, sec)
-		}
-		files, err := syncbackup.ExtractEncryptedArchive(sec.Passphrase, blob)
-		if err != nil {
-			return syncOpResult{}, err
-		}
-		return syncOpResult{status: "restored " + time.Now().Format("15:04:05"), restored: files}, nil
-	})
-}
-
-func (state *model) drainSync() {
-	form := state.sync.form
-	if form == nil {
-		return
-	}
-	if result, ready := form.scan.receive(); ready {
-		if result.err != nil {
-			form.feedback = state.local("同步失败：", "Sync failed: ") + result.err.Error()
-			state.sync.cfg.LastSyncStatus = form.feedback
-		} else {
-			if len(result.data.restored) > 0 {
-				if err := state.applyRestoredFiles(result.data.restored); err != nil {
-					form.feedback = state.local("应用恢复数据失败：", "Apply restore failed: ") + err.Error()
-					return
-				}
-				msg := state.local("已从远端解密恢复", "Restored encrypted backup from remote")
-				form.feedback = msg
-				state.showToast(msg, msg)
-			} else {
-				msg := state.local("云端加密同步已完成", "Encrypted sync completed")
-				form.feedback = msg + " · " + result.data.status
-				state.showToast(msg, msg)
-			}
-			state.sync.cfg.LastSyncAt = time.Now().UTC().Format(time.RFC3339)
-			state.sync.cfg.LastSyncStatus = form.feedback
-			if state.sync.store != nil {
-				_ = state.sync.store.Save(state.sync.cfg, state.sync.secrets)
-			}
-		}
-		state.invalidator.Invalidate()
-	}
 }
 
 func (view settingsView) syncProviderRows() int {
@@ -559,7 +216,7 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 		state.initSyncForm()
 		form = state.sync.form
 	}
-	busy := form.scan.ready != nil
+	busy := state.sync.busy()
 
 	paintSyncField := func(card ui.Rect, y float32, divider bool, id gfx.ID, label, placeholder string, secure bool) {
 		ctrlW := min(float32(310), card.Width*0.58)
@@ -703,7 +360,7 @@ func (view settingsView) paintSyncPopover(viewport ui.Rect) {
 	}
 	canvas := view.canvas
 	local := view.state.local
-	busy := form.scan.ready != nil
+	busy := view.state.sync.busy()
 
 	canvas.PushLayer(12)
 	defer canvas.PopLayer()

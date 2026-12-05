@@ -1,0 +1,153 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/headless"
+	"github.com/vivaui/viva/text"
+
+	"markstack/internal/aiclient"
+	"markstack/internal/markdownmedia"
+	"markstack/internal/session"
+	"markstack/internal/syncbackup"
+)
+
+func TestV04VisualAuditScreenshots(t *testing.T) {
+	shotDir := os.Getenv("MARKSTACK_VISUAL_AUDIT_DIR")
+	if shotDir == "" {
+		t.Skip("set MARKSTACK_VISUAL_AUDIT_DIR to capture v0.4.0 visual audit screenshots")
+	}
+	if err := os.MkdirAll(shotDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VIVA_HEADLESS", "1")
+	privDir := filepath.Join(t.TempDir(), "private")
+	t.Setenv("MARKSTACK_SETTINGS_PATH", filepath.Join(privDir, "settings.json"))
+	t.Setenv("MARKSTACK_AI_CONFIG_PATH", filepath.Join(privDir, "ai.json"))
+	t.Setenv("MARKSTACK_MCP_RUNTIME_PATH", "")
+	t.Setenv(syncbackup.EnvConfigPath, filepath.Join(privDir, "sync.json"))
+
+	wsRoot := evalPathClean(t.TempDir())
+	notePath := filepath.Join(wsRoot, "v04-showcase.md")
+	initial := "# MarkStack v0.4.0\n\nLocal-first Markdown studio with E2EE sync.\n\n## Architecture\n\nPure Go + Viva rendering.\n"
+	if err := os.WriteFile(notePath, []byte(initial), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	state.snapshots.Dir = filepath.Join(privDir, "snapshots")
+
+	var canvas gfx.Canvas
+	hs, err := headless.Open(newConfig(state), &canvas, headless.Options{Scale: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hs.Close()
+	if err := hs.Resize(1120, 740); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.enablePreferences(session.PreferencesStore{Path: filepath.Join(privDir, "settings.json")}); err != nil {
+		t.Fatal(err)
+	}
+	state.preferences.Language = "zh-CN"
+	state.preferences.WritingGoalWords = 500
+	state.aiConfig = state.aiConfig.WithProfile(aiclient.AIProviderProfile{
+		ID: "p-codex", Name: "Codex", Provider: "codex-cli", Model: "gpt-6.2-sol",
+	})
+	state.aiConfig.ActiveProviderID = "p-codex"
+	state.aiConfig = state.aiConfig.Normalize()
+
+	driver := hs.Driver()
+	m5OpenWorkspace(t, driver, wsRoot)
+	m5OpenFile(t, driver, notePath)
+
+	capture := func(name string, dark bool) {
+		t.Helper()
+		state.dark = dark
+		state.preferences.Dark = dark
+		state.invalidator.Invalidate()
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		if err := hs.Rest(); err != nil {
+			t.Fatal(err)
+		}
+		for _, problem := range headless.CheckLayout(hs.Snapshot()) {
+			if problem.Kind == headless.LayoutOverlap || problem.Kind == headless.LayoutSpill {
+				t.Fatalf("%s layout issue: %+v", name, problem)
+			}
+		}
+		if err := hs.Screenshot(filepath.Join(shotDir, name+".png")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Local History Diff Modal (Light + Dark)
+	cur := state.session.Current()
+	state.recordLocalSnapshot(cur)
+	time.Sleep(5 * time.Millisecond)
+	cur.Editor.Insert("\n### Export Highlight\n\n```go\nfunc Hello() {}\n```\n")
+	if err := state.session.Save(state.session.Active, ""); err != nil {
+		t.Fatal(err)
+	}
+	state.recordLocalSnapshot(cur)
+	state.openLocalHistory()
+	if len(state.localHistory.entries) >= 2 {
+		state.localHistory.selected = 1
+		state.syncLocalHistoryPreview()
+	}
+	capture("12-v04-history-diff-light", false)
+	capture("12-v04-history-diff-dark", true)
+	state.localHistory.open = false
+
+	// 2. Writing Goal inside Stats Popover
+	clickID(t, driver, statusStatsID)
+	capture("13-v04-stats-goal-light", false)
+	state.statsOpen = false
+
+	// 3. Media Manager with Vector Checkboxes & Select All
+	state.mediaManager.open = true
+	state.mediaManager.orphans = true
+	state.mediaManager.root = wsRoot
+	state.mediaManager.result = markdownmedia.AuditResult{
+		TotalBytes: 245760,
+		Referenced: []markdownmedia.AuditedImage{{Relative: "assets/cover.png", Bytes: 120000, Documents: []string{"v04-showcase.md"}}},
+		Orphans: []markdownmedia.AuditedImage{
+			{Relative: "assets/unused-hero.png", Bytes: 81920},
+			{Relative: "assets/old-diagram.svg", Bytes: 43840},
+		},
+	}
+	state.mediaManager.selected = map[string]bool{"assets/unused-hero.png": true}
+	capture("14-v04-media-orphans-light", false)
+	state.closeMediaManager()
+
+	// 4. AI Chat Panel with Highlighted Code Card, Reasoning Drawer, Retry & Selection Toggle
+	clickID(t, driver, outlineToggleID)
+	state.selectRightPane("ai")
+	state.aiChat.includeSelection = true
+	state.aiChat.messages = []aiChatMessage{
+		{role: "user", text: "给我一个 Go HTTP 健康检查示例"},
+		{
+			role:              "assistant",
+			providerLabel:     "Codex · gpt-6.2-sol",
+			reasoning:         "Use standard library net/http without external dependencies and return 200 OK.",
+			reasoningExpanded: true,
+			text:              "可用下面简洁实现：\n\n```go\nhttp.HandleFunc(\"/healthz\", func(w http.ResponseWriter, _ *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n})\n```\n",
+		},
+	}
+	capture("15-v04-aichat-code-light", false)
+	capture("15-v04-aichat-code-dark", true)
+	state.outline = false
+
+	// 5. Command Palette # Heading Navigation
+	state.openPalette(true, gfx.ID{})
+	state.palette.query = text.NewEditor("#")
+	state.filterPalette()
+	capture("16-v04-command-headings-light", false)
+	state.finishPalette(-1)
+}

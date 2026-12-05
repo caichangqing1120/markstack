@@ -1173,7 +1173,7 @@ func (state *model) renderedContextCanTable(menu renderedContextMenu) bool {
 
 func (state *model) performRenderedContextTable(menu renderedContextMenu, index int) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
-	if index < 0 || index >= len(tableActionButtons) || !state.renderedContextCanTable(menu) {
+	if index < 0 || index > int(markdownedit.RowMoveDown) || !state.renderedContextCanTable(menu) {
 		return result
 	}
 	return state.applyTableAction(markdownedit.TableAction(index), false)
@@ -1182,12 +1182,18 @@ func (state *model) performRenderedContextTable(menu renderedContextMenu, index 
 func (state *model) paintRenderedTableSubmenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
 	menu := &state.renderedContext
 	const rowHeight = float32(26)
-	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+3*float32(components.DropdownMenuSeparatorHeight)
-	var items [len(tableActionButtons)]components.ContextMenuItem
-	for index := range items {
-		action := markdownedit.TableAction(index)
+	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+4*float32(components.DropdownMenuSeparatorHeight)
+	tableSubActions := []markdownedit.TableAction{
+		markdownedit.RowAbove, markdownedit.RowBelow, markdownedit.RowDelete,
+		markdownedit.ColumnLeft, markdownedit.ColumnRight, markdownedit.ColumnDelete,
+		markdownedit.AlignLeft, markdownedit.AlignCenter, markdownedit.AlignRight,
+		markdownedit.TableDelete,
+		markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown, markdownedit.TableFormat,
+	}
+	items := make([]components.ContextMenuItem, 0, len(tableSubActions))
+	for _, action := range tableSubActions {
 		item := components.ContextMenuItem{
-			ID: renderedContextTableItems.At(index), Label: state.tableActionLabel(action),
+			ID: renderedContextTableItems.At(int(action)), Label: state.tableActionLabel(action),
 			Hint: state.tableActionHint(action), Shortcut: state.tableActionShortcut(action),
 		}
 		switch action {
@@ -1197,7 +1203,7 @@ func (state *model) paintRenderedTableSubmenu(canvas *gfx.Canvas, theme ui.Theme
 		case markdownedit.RowDelete, markdownedit.ColumnDelete, markdownedit.TableDelete:
 			item.Variant = components.ContextMenuItemDestructive
 		}
-		items[index] = item
+		items = append(items, item)
 		width = max(width, components.ContextMenuItemWidth(canvas, theme, item))
 		height += components.ContextMenuItemHeight(theme, item, rowHeight)
 	}
@@ -1208,7 +1214,7 @@ func (state *model) paintRenderedTableSubmenu(canvas *gfx.Canvas, theme ui.Theme
 	})
 	menu.tableRect = child.Bounds()
 	for index, item := range items {
-		if index == 3 || index == 6 || index == 9 {
+		if index == 3 || index == 6 || index == 9 || index == 10 {
 			child.AddSeparator()
 		}
 		child.AddItem(item)

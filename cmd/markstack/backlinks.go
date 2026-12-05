@@ -166,13 +166,13 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 	}
 	switch {
 	case panel.target == "":
-		status = "请打开工作区内的 Markdown 文档"
+		status = state.local("请打开工作区内的 Markdown 文档", "Open a workspace Markdown file")
 	case panel.scan.ready != nil:
-		status = "正在扫描…"
+		status = state.local("正在扫描…", "Scanning…")
 	case panel.err != nil:
-		status = "扫描失败：" + panel.err.Error()
+		status = state.local("扫描失败：", "Scan failed: ") + panel.err.Error()
 	case panel.data.incomplete || panel.data.unlinkedIncomplete:
-		status += " · 结果不完整"
+		status += state.local(" · 结果不完整", " · Incomplete")
 	}
 	header := ui.Rect{X: bounds.X + 10, Y: bounds.Y + 37, Width: bounds.Width - 20, Height: 26}
 	if panel.target != "" {

@@ -42,7 +42,7 @@ func TestAIVirtualSlashAndDisabledPalette(t *testing.T) {
 	if err := driver.Type("/"); err != nil {
 		t.Fatal(err)
 	}
-	if len(slashCommands) != 16 || len(state.slashMatches()) != 16 || len(state.paletteCommands()) != 27 {
+	if len(slashCommands) != 22 || len(state.slashMatches()) != 22 || len(state.paletteCommands()) != 36 {
 		t.Fatal("disabled AI/MCP changed command lists")
 	}
 	state.aiConfig.Provider = "openai"
@@ -55,7 +55,7 @@ func TestAIVirtualSlashAndDisabledPalette(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.visibleAIBar() == nil || state.session.Current().Text() != "" || len(aiTemplates) != 5 || len(state.paletteCommands()) != 32 {
+	if state.visibleAIBar() == nil || state.session.Current().Text() != "" || len(aiTemplates) != 5 || len(state.paletteCommands()) != 41 {
 		t.Fatal("AI slash bar or commands are missing")
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.visibleAIBar() != nil {

@@ -32,6 +32,9 @@ const (
 	AlignRight
 	TableDelete
 	TableFormat
+	RowDuplicate
+	RowMoveUp
+	RowMoveDown
 )
 
 type TablePatch struct {
@@ -195,7 +198,10 @@ func PatchTable(source []byte, block Block, row, column int, action TableAction)
 		}
 		separator.ensureEdges()
 	default:
-		return TablePatch{}, ErrReadOnlyBlock
+		var ok bool
+		if rows, row, ok = applyTableRowOp(action, rows, row); !ok {
+			return TablePatch{}, ErrReadOnlyBlock
+		}
 	}
 	var replacement strings.Builder
 	for index, line := range rows {

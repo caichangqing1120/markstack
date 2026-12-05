@@ -412,6 +412,9 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 		printer.pdf.SetXY(printer.contentX(), lastY)
 		printer.pdf.Ln(3)
 	case atom.Pre:
+		if handled, err := printer.highlightedPre(node); handled {
+			return err
+		}
 		printer.pdf.SetFont("Unicode", "", printer.bodySize-2)
 		printer.pdf.SetFillColor(243, 245, 246)
 		printer.pdf.SetX(printer.contentX())

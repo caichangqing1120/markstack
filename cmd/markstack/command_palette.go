@@ -14,6 +14,7 @@ import (
 
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
+	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
 )
 
@@ -38,6 +39,7 @@ type commandPalette struct {
 	query       *text.Editor
 	input       app.TextInput
 	files       bool
+	mode        paletteMode
 	returnFocus gfx.ID
 	entries     []paletteEntry
 	results     []int
@@ -56,7 +58,16 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "导出 PDF", en: "Export PDF", run: state.exportActivePDF},
 		{zh: "导出 DOCX", en: "Export DOCX", run: state.exportActiveDOCX},
 		{zh: "导出 HTML", en: "Export HTML", run: state.exportActiveHTML},
+		{zh: "导出长图 PNG", en: "Export Long Image (PNG)", run: state.exportActivePNG},
 		{zh: "复制为富文本 HTML", en: "Copy as Rich Text HTML", run: state.copyActiveAsRichHTML},
+		{zh: "本地历史版本", en: "Local Version History", run: state.openLocalHistory},
+		{zh: "打开欢迎指南", en: "Open Welcome Guide", run: state.openWelcomeGuide},
+		{zh: "工作区全文搜索", en: "Search Across Workspace", run: func() { state.sidebar = true; state.workspaceSearch.open = true }},
+		{zh: "图片资源管理", en: "Manage Workspace Images", run: state.openMediaManager},
+		{zh: "表格：格式化", en: "Table: Format", run: func() { state.applyTableAction(markdownedit.TableFormat, false) }},
+		{zh: "表格：复制当前行", en: "Table: Duplicate Row", run: func() { state.applyTableAction(markdownedit.RowDuplicate, false) }},
+		{zh: "表格：上移当前行", en: "Table: Move Row Up", run: func() { state.applyTableAction(markdownedit.RowMoveUp, false) }},
+		{zh: "表格：下移当前行", en: "Table: Move Row Down", run: func() { state.applyTableAction(markdownedit.RowMoveDown, false) }},
 		{zh: "打开设置", en: "Open Settings", shortcut: state.keybindingLabel(keybindings.AppSettings), run: state.openSettings},
 		{zh: "打开图片上传设置", en: "Open Image Upload Settings", run: func() { state.openSettingsSection(settingsImageHost) }},
 		{zh: "打开备份与同步设置", en: "Open Backup & Sync Settings", run: func() { state.openSettingsSection(settingsSync) }},
@@ -137,7 +148,7 @@ func (state *model) paletteFiles() []paletteEntry {
 		if node.Dir || seen[node.Path] {
 			continue
 		}
-		if kind := workspace.KindOf(node.Path); kind != workspace.MarkdownKind && kind != workspace.CodeKind {
+		if kind := workspace.KindOf(node.Path); kind != workspace.MarkdownKind && kind != workspace.CodeKind && kind != workspace.RichHTMLKind {
 			continue
 		}
 		entries = append(entries, paletteEntry{zh: node.Name, en: node.Name, detail: pathLabel(node.Path), run: func() {
@@ -177,7 +188,11 @@ func (panel *commandPalette) filter() {
 	if _, composing := panel.query.Composition(); composing {
 		return
 	}
-	query := strings.Join(strings.Fields(strings.ToLower(panel.query.String())), "")
+	panel.filterQuery(panel.query.String())
+}
+
+func (panel *commandPalette) filterQuery(rawQuery string) {
+	query := strings.Join(strings.Fields(strings.ToLower(rawQuery)), "")
 	if panel.results != nil && panel.lastQuery == query {
 		return
 	}
@@ -200,6 +215,31 @@ func (panel *commandPalette) filter() {
 	}
 }
 
+func (state *model) filterPalette() {
+	panel := &state.palette
+	if panel.query == nil {
+		return
+	}
+	if _, composing := panel.query.Composition(); composing {
+		return
+	}
+	mode, stripped := parsePaletteQuery(panel.query.String())
+	if mode == paletteModeDefault {
+		if panel.files {
+			mode = paletteModeFiles
+		} else {
+			mode = paletteModeCommands
+		}
+	}
+	if panel.mode != mode {
+		panel.mode = mode
+		panel.entries = state.paletteEntriesForMode(mode)
+		panel.results = nil
+		panel.lastQuery = ""
+	}
+	panel.filterQuery(stripped)
+}
+
 func (state *model) openPalette(files bool, focus gfx.ID) gfx.EventResult {
 	if composing := state.pendingFormatCompositionFocus(); !composing.IsZero() {
 		return gfx.EventResult{Handled: true, Focus: composing}
@@ -211,8 +251,10 @@ func (state *model) openPalette(files bool, focus gfx.ID) gfx.EventResult {
 	state.slash = slashMenu{}
 	panel := commandPalette{query: text.NewEditor(""), files: files, returnFocus: focus}
 	if files {
+		panel.mode = paletteModeFiles
 		panel.entries = state.paletteFiles()
 	} else {
+		panel.mode = paletteModeCommands
 		panel.entries = state.paletteCommands()
 	}
 	state.palette = panel
@@ -235,7 +277,7 @@ func (state *model) onPaletteKey(event gfx.KeyEvent) gfx.EventResult {
 	if _, composing := panel.query.Composition(); composing {
 		return gfx.EventResult{}
 	}
-	panel.filter()
+	state.filterPalette()
 	switch event.Key {
 	case gfx.KeyEscape:
 		return state.finishPalette(-1)
@@ -277,11 +319,14 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, theme ui.Theme, pale
 	if panel.query == nil {
 		return
 	}
-	panel.filter()
+	state.filterPalette()
 	local := state.local
-	title, placeholder := local("命令面板", "Command Palette"), local("搜索命令…", "Search commands…")
-	if panel.files {
-		title, placeholder = local("快速打开文件", "Quick Open File"), local("搜索标签页和工作区文件…", "Search tabs and workspace files…")
+	title, placeholder := local("命令面板", "Command Palette"), local("搜索命令…（输入 # 跳标题）", "Search commands… (# for headings)")
+	switch panel.mode {
+	case paletteModeFiles:
+		title, placeholder = local("快速打开文件", "Quick Open File"), local("搜索文件…（> 命令 / # 标题）", "Search files… (> commands / # headings)")
+	case paletteModeHeadings:
+		title, placeholder = local("跳转文档标题", "Jump to Heading"), local("过滤当前文档标题…", "Filter headings in current note…")
 	}
 	rows := min(paletteVisibleRows, max(1, len(panel.entries)))
 	const headerH, footerH = float32(56), float32(30)
@@ -305,8 +350,11 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, theme ui.Theme, pale
 	// Spotlight unified search header
 	canvas.DrawIcon(icons.Search, ui.Rect{X: box.X + 16, Y: box.Y + (headerH-16)/2, Width: 16, Height: 16}, palette.muted)
 	modeTag := local("命令", "Commands")
-	if panel.files {
+	switch panel.mode {
+	case paletteModeFiles:
 		modeTag = local("文件", "Files")
+	case paletteModeHeadings:
+		modeTag = local("标题", "Headings")
 	}
 	tagW := canvas.TextWidthWeight(modeTag, palette.textSize(11), gfx.WeightMedium) + 14
 	tagRect := ui.Rect{X: box.X + width - tagW - 14, Y: box.Y + (headerH-22)/2, Width: tagW, Height: 22}

@@ -52,7 +52,7 @@ func TestRenderMarkdownKeepsReadableGFMStructure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"<h1>中文标题</h1>", "<strong>加粗</strong>", "<ul>", "☑", "<table>", "<pre><code", "fmt.Println", "@media print", `href="https://example.org/a?x=1&amp;y=2"`} {
+	for _, expected := range []string{"<h1>中文标题</h1>", "<strong>加粗</strong>", "<ul>", "☑", "<table>", "<pre><code", "Println", "var(--tok-", "@media print", `href="https://example.org/a?x=1&amp;y=2"`} {
 		if !bytes.Contains(result, []byte(expected)) {
 			t.Errorf("export omitted %q: %s", expected, result)
 		}

@@ -772,9 +772,8 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		state.cancelFileAction()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
-	if state.localHistory.open && event.Key == gfx.KeyEscape {
-		state.closeLocalHistory()
-		return gfx.EventResult{Handled: true, Repaint: true}
+	if result, handled := state.onLocalHistoryKey(event); handled {
+		return result
 	}
 	if result, ok := state.onWikiLinkKey(event); ok {
 		return result
@@ -1374,6 +1373,9 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	}
 	if state.renderedContext.open {
 		return state.scrollRenderedContext(event)
+	}
+	if result := state.onLocalHistoryScroll(event); result.Handled {
+		return result
 	}
 	if state.palette.query != nil {
 		return state.palette.scrollResults(event)
@@ -2008,6 +2010,7 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 	} else {
 		state.commitPendingImageRenames(state.session.Current().ID)
 		state.recordLocalSnapshot(state.session.Current())
+		state.scheduleAutoSync()
 		state.message = state.local("已保存 ", "Saved ") + state.session.Current().Title
 		state.showToast("已保存", "Saved")
 		state.recordRecentFile(state.session.Current().Path)
@@ -2056,6 +2059,7 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 	}
 	if decision == session.Save && confirmation.Document.Path != "" {
 		state.commitPendingImageRenames(confirmation.Document.ID)
+		state.scheduleAutoSync()
 		state.recordRecentFile(confirmation.Document.Path)
 	}
 	if decision == session.Discard {

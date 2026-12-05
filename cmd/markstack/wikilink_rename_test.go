@@ -42,7 +42,7 @@ func TestWikiLinkTriggerAndCompletion(t *testing.T) {
 	if err := driver.Type("[[arch"); err != nil {
 		t.Fatal(err)
 	}
-	if !state.wikiLink.open || len(state.wikiLink.matches) == 0 || state.wikiLink.matches[0] != "notes/architecture.md" {
+	if !state.wikiLink.open || len(state.wikiLink.matches) == 0 || state.wikiLink.matches[0].RelPath != "notes/architecture.md" {
 		t.Fatalf("expected wikilink popup for notes/architecture.md, got %+v", state.wikiLink)
 	}
 	if !state.applyWikiLinkSelection(0) {

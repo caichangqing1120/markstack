@@ -181,6 +181,7 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 	if err != nil {
 		return nil, err
 	}
+	preLangs := collectPreLanguages(nodes)
 	clean := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
 	filter := &sanitizer{load: loadImage, cache: make(map[string]imageValue), limit: limit, vectors: vectors, pdf: pdf, markdown: markdown}
 	for _, node := range nodes {
@@ -193,10 +194,16 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 	if !pdf {
 		headings = collectHTMLHeadings(clean)
 		expandInlineHTMLTOC(clean, headings)
+		highlightHTMLCodeBlocks(clean, preLangs)
 	}
+	title := extractHTMLTitle(headings)
 	var output bytes.Buffer
-	output.WriteString(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>墨栈导出</title><style>`)
+	output.WriteString(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>`)
+	output.WriteString(html.EscapeString(title))
+	output.WriteString(`</title><style>`)
 	output.WriteString(documentStyle)
+	output.WriteString(darkDocumentStyle)
+	output.WriteString(darkTokenCSSVars())
 	if !pdf && len(headings) > 0 {
 		output.WriteString(`</style></head><body class="has-outline">`)
 		writeHTMLOutlineSidebar(&output, headings)
@@ -299,6 +306,11 @@ func (filter *sanitizer) append(parent, source *htmlnode.Node) error {
 	if filter.markdown && (tag == "div" && alert || tag == "p" && inAlert && class == "callout-title" ||
 		tag == "div" && class == "footnotes" || tag == "a" && (class == "footnote-ref" || class == "footnote-backref")) {
 		clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "class", Val: class})
+	}
+	if filter.pdf && filter.markdown && tag == "code" && parent.DataAtom == atom.Pre {
+		if lang := codeLanguageFromClass(class); lang != "" {
+			clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "class", Val: "language-" + lang})
+		}
 	}
 	if filter.markdown && (tag == "sup" || tag == "li") {
 		if id := attribute(source, "id"); strings.HasPrefix(id, "fn:") || strings.HasPrefix(id, "fnref:") {

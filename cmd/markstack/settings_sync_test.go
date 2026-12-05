@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"markstack/internal/aiclient"
+	"markstack/internal/imagehost"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
 )
@@ -118,7 +120,7 @@ func TestSettingsSyncEncryptedBackupAndWebDAVRoundTrip(t *testing.T) {
 		mu.Lock()
 		n := len(storedBlob)
 		mu.Unlock()
-		if n > 0 && state.sync.form != nil && state.sync.form.scan.ready == nil {
+		if n > 0 && !state.sync.busy() {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -139,7 +141,7 @@ func TestSettingsSyncEncryptedBackupAndWebDAVRoundTrip(t *testing.T) {
 	for time.Now().Before(deadline) {
 		_ = driver.Pump()
 		data, _ := os.ReadFile(notePath)
-		if string(data) == "# Encrypted Sync Note\n" && state.sync.form.scan.ready == nil {
+		if string(data) == "# Encrypted Sync Note\n" && !state.sync.busy() {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -147,5 +149,150 @@ func TestSettingsSyncEncryptedBackupAndWebDAVRoundTrip(t *testing.T) {
 	data, _ := os.ReadFile(notePath)
 	if string(data) != "# Encrypted Sync Note\n" {
 		t.Fatalf("remote pull did not restore note: %q (feedback=%q)", string(data), state.sync.form.feedback)
+	}
+}
+
+func TestSettingsSyncRestoresAIImageHostSurvivesCloseAndAutoSyncs(t *testing.T) {
+	root := evalPathClean(t.TempDir())
+	if err := os.WriteFile(filepath.Join(root, "doc.md"), []byte("# Doc\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var storedBlob []byte
+	pushCount := 0
+	davServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method {
+		case http.MethodPut:
+			data, _ := io.ReadAll(r.Body)
+			storedBlob = data
+			pushCount++
+			w.WriteHeader(http.StatusCreated)
+		case http.MethodGet:
+			if len(storedBlob) == 0 {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(storedBlob)
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	defer davServer.Close()
+
+	privDir := filepath.Join(t.TempDir(), "private")
+	t.Setenv("MARKSTACK_AI_CONFIG_PATH", filepath.Join(privDir, "ai.json"))
+	t.Setenv("MARKSTACK_IMAGEHOST_PATH", filepath.Join(privDir, "imagehost.json"))
+	t.Setenv(syncbackup.EnvConfigPath, filepath.Join(privDir, "sync.json"))
+
+	state, driver := testDriver(t)
+	if err := state.enablePreferences(session.PreferencesStore{Path: filepath.Join(privDir, "settings.json")}); err != nil {
+		t.Fatal(err)
+	}
+	state.loadAIConfig()
+	state.loadImageHost()
+	if err := state.enableSyncBackup(syncbackup.StoreForPath(filepath.Join(privDir, "sync.json"))); err != nil {
+		t.Fatal(err)
+	}
+	state.session.Root = root
+
+	// Seed AI & ImageHost configs and verify collect -> restore round-trip.
+	aiCfg := aiclient.DefaultConfig()
+	aiCfg.Provider = "openai"
+	aiCfg.APIKey = "sk-sync-roundtrip"
+	aiCfg.Model = "gpt-5.4"
+	if err := state.aiStore.Save(aiCfg); err != nil {
+		t.Fatal(err)
+	}
+	state.aiConfig = aiCfg
+	hostCfg := imagehost.DefaultConfig()
+	hostCfg.Mode = "http"
+	hostCfg.HTTP.Endpoint = "https://img.example.com/upload"
+	if err := state.imageHost.store.Save(hostCfg); err != nil {
+		t.Fatal(err)
+	}
+	state.imageHost.cfg = hostCfg
+
+	files, err := state.collectBackupFiles(syncbackup.Config{
+		SyncPreferences: true,
+		SyncAIConfig:    true,
+		SyncWorkspace:   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := files["config/ai.json"]; !ok {
+		t.Fatal("expected config/ai.json in backup archive")
+	}
+	if _, ok := files["config/imagehost.json"]; !ok {
+		t.Fatal("expected config/imagehost.json in backup archive")
+	}
+
+	// Overwrite local AI & image host state, then restore.
+	state.aiConfig = aiclient.DefaultConfig()
+	state.imageHost.cfg = imagehost.DefaultConfig()
+	if err := state.applyRestoredFiles(files); err != nil {
+		t.Fatal(err)
+	}
+	if state.aiConfig.Model != "gpt-5.4" || state.imageHost.cfg.HTTP.Endpoint != "https://img.example.com/upload" {
+		t.Fatalf("restored configs mismatch: ai=%q host=%q", state.aiConfig.Model, state.imageHost.cfg.HTTP.Endpoint)
+	}
+
+	// Enable auto-sync, trigger manual push and immediately close Settings: upload must finish cleanly.
+	state.sync.cfg.Provider = syncbackup.ProviderWebDAV
+	state.sync.cfg.WebDAVEndpoint = davServer.URL + "/dav"
+	state.sync.cfg.AutoSync = true
+	state.sync.cfg.SyncWorkspace = true
+	state.sync.secrets.Passphrase = "auto-sync-pass-2026"
+	state.sync.autoDelay = 10 * time.Millisecond
+	state.sync.autoInHeadless = true
+
+	state.openSettingsSection(settingsSync)
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, syncNowID)
+	state.dismissSettings()
+	if state.sync.form != nil {
+		t.Fatal("expected sync form closed after dismissSettings")
+	}
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		_ = driver.Pump()
+		mu.Lock()
+		c := pushCount
+		mu.Unlock()
+		if c >= 1 && !state.sync.busy() {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	mu.Lock()
+	c1 := pushCount
+	mu.Unlock()
+	if c1 < 1 {
+		t.Fatalf("closing Settings aborted background sync; feedback=%q", state.sync.feedback)
+	}
+
+	// Trigger debounced auto-sync while Settings remains closed.
+	state.scheduleAutoSync()
+	deadline = time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		_ = driver.Pump()
+		mu.Lock()
+		c := pushCount
+		mu.Unlock()
+		if c >= 2 && !state.sync.busy() {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	mu.Lock()
+	c2 := pushCount
+	mu.Unlock()
+	if c2 < 2 {
+		t.Fatalf("debounced scheduleAutoSync did not upload while Settings closed; pushes=%d feedback=%q", c2, state.sync.feedback)
 	}
 }

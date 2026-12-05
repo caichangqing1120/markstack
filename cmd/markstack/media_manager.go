@@ -12,18 +12,19 @@ import (
 )
 
 var (
-	mediaMenuID       = controlTree.ID(page, "media-manager")
-	mediaCloseID      = controlTree.ID(page, "media-close")
-	mediaTrashID      = controlTree.ID(page, "media-trash")
-	mediaConfirmID    = controlTree.ID(page, "media-confirm")
-	mediaCancelID     = controlTree.ID(page, "media-cancel")
-	mediaRefreshID    = controlTree.ID(page, "media-refresh")
-	mediaReferencedID = controlTree.ID(page, "media-referenced")
-	mediaOrphansID    = controlTree.ID(page, "media-orphans")
-	mediaBackID       = controlTree.ID(page, "media-back")
-	mediaScope        = controlTree.ID(page, "media-scope")
-	mediaBackdropID   = controlTree.ID(page, "media-backdrop")
-	mediaRows         = controlTree.Sub(page, controlTree.Name("media-rows"))
+	mediaMenuID             = controlTree.ID(page, "media-manager")
+	mediaCloseID            = controlTree.ID(page, "media-close")
+	mediaTrashID            = controlTree.ID(page, "media-trash")
+	mediaConfirmID          = controlTree.ID(page, "media-confirm")
+	mediaCancelID           = controlTree.ID(page, "media-cancel")
+	mediaRefreshID          = controlTree.ID(page, "media-refresh")
+	mediaReferencedID       = controlTree.ID(page, "media-referenced")
+	mediaOrphansID          = controlTree.ID(page, "media-orphans")
+	mediaSelectAllOrphansID = controlTree.ID(page, "media-select-all-orphans")
+	mediaBackID             = controlTree.ID(page, "media-back")
+	mediaScope              = controlTree.ID(page, "media-scope")
+	mediaBackdropID         = controlTree.ID(page, "media-backdrop")
+	mediaRows               = controlTree.Sub(page, controlTree.Name("media-rows"))
 )
 
 type mediaManager struct {
@@ -67,7 +68,7 @@ func (state *model) scanMedia(recheck bool) {
 	panel.status = ""
 	root := panel.root
 	if root == "" {
-		panel.status = "请先打开工作区"
+		panel.status = state.local("请先打开工作区", "Open a workspace folder first")
 		return
 	}
 	panel.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (markdownmedia.AuditResult, error) {
@@ -100,7 +101,7 @@ func (state *model) drainMediaManager() {
 	recheck := panel.rechecking
 	panel.rechecking = false
 	if result.err != nil {
-		panel.status = "扫描失败：" + result.err.Error()
+		panel.status = state.local("扫描失败：", "Scan failed: ") + result.err.Error()
 		clear(panel.selected)
 		return
 	}
@@ -112,7 +113,7 @@ func (state *model) drainMediaManager() {
 	panel.result = result.data
 	clear(panel.selected)
 	if err != nil || state.mediaDraftsPending() || !workspace.TrashAvailable() {
-		panel.status = "引用、图片或草稿已变化，未移动文件"
+		panel.status = state.local("引用、图片或草稿已变化，未移动文件", "References or drafts changed; no files moved")
 		return
 	}
 	trash := panel.trash
@@ -131,9 +132,9 @@ func (state *model) drainMediaManager() {
 	}
 	state.refresh()
 	state.scanMedia(false)
-	panel.status = fmt.Sprintf("已移入回收站 %d 项", len(confirmed)-failures)
+	panel.status = fmt.Sprintf(state.local("已移入回收站 %d 项", "Moved %d item(s) to Trash"), len(confirmed)-failures)
 	if failures != 0 {
-		panel.status += fmt.Sprintf("，失败 %d 项：%v", failures, firstError)
+		panel.status += fmt.Sprintf(state.local("，失败 %d 项：%v", "; %d failed: %v"), failures, firstError)
 	}
 }
 
@@ -152,40 +153,48 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 		width = min(float32(440), viewport.Width-44)
 		height = 180
 	}
-	box, _ := paintModalSurface(canvas, palette, viewport, mediaBackdropID, "图片资源管理", false, width, height, palette.elevated)
+	box, _ := paintModalSurface(canvas, palette, viewport, mediaBackdropID, state.local("图片资源管理", "Workspace Media Manager"), false, width, height, palette.elevated)
 	label := func(value string, x, y, w, h, font float32, color ui.Color) {
 		canvas.Label(ellipsize(canvas, value, w, font), ui.Rect{X: x, Y: y, Width: w, Height: h}, gfx.TextStyle{Size: font, Color: color})
 	}
 	if panel.confirming {
-		canvas.Label("移入系统回收站？", ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
-		label(fmt.Sprintf("已选择 %d 张未引用图片，确认后将再次核对引用关系。", len(panel.selected)), box.X+24, box.Y+54, width-48, 26, state.uiSize(12.5), palette.muted)
-		paintStyledButton(canvas, mediaCancelID, "取消", "", gfx.Icon{}, ui.Rect{X: box.X + width - 228, Y: box.Y + height - 52, Width: 78, Height: 32}, btnSecondary, false, false, palette, func() { panel.confirming = false })
-		paintStyledButton(canvas, mediaConfirmID, "确认移入回收站", "", gfx.Icon{}, ui.Rect{X: box.X + width - 142, Y: box.Y + height - 52, Width: 118, Height: 32}, btnDanger, false, false, palette, func() { state.scanMedia(true) })
+		canvas.Label(state.local("移入系统回收站？", "Move to System Trash?"), ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
+		label(fmt.Sprintf(state.local("已选择 %d 张未引用图片，确认后将再次核对引用关系。", "%d unreferenced image(s) selected. References will be re-verified."), len(panel.selected)), box.X+24, box.Y+54, width-48, 26, state.uiSize(12.5), palette.muted)
+		paintStyledButton(canvas, mediaCancelID, state.local("取消", "Cancel"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 228, Y: box.Y + height - 52, Width: 78, Height: 32}, btnSecondary, false, false, palette, func() { panel.confirming = false })
+		paintStyledButton(canvas, mediaConfirmID, state.local("确认移入回收站", "Move to Trash"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 142, Y: box.Y + height - 52, Width: 118, Height: 32}, btnDanger, false, false, palette, func() { state.scanMedia(true) })
 		canvas.SetInitialFocus(mediaCancelID)
 		canvas.SetEscapeTarget(mediaCancelID)
 		return
 	}
-	canvas.Label("图片资源管理", ui.Rect{X: box.X + 22, Y: box.Y + 14, Width: width - 180, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
-	iconButton(canvas, mediaCloseID, icons.X, "", "关闭", ui.Rect{X: box.X + width - 44, Y: box.Y + 14, Width: 28, Height: 28}, false, false, palette, state.closeMediaManager)
+	canvas.Label(state.local("图片资源管理", "Workspace Media Manager"), ui.Rect{X: box.X + 22, Y: box.Y + 14, Width: width - 180, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
+	iconButton(canvas, mediaCloseID, icons.X, "", state.local("关闭", "Close"), ui.Rect{X: box.X + width - 44, Y: box.Y + 14, Width: 28, Height: 28}, false, false, palette, state.closeMediaManager)
 	canvas.SetInitialFocus(mediaCloseID)
 	canvas.SetEscapeTarget(mediaCloseID)
 	if panel.scan.ready == nil && panel.root != "" {
-		paintStyledButton(canvas, mediaRefreshID, "重新扫描", "", icons.RefreshCw, ui.Rect{X: box.X + width - 144, Y: box.Y + 14, Width: 92, Height: 28}, btnSecondary, false, false, palette, func() { state.scanMedia(false) })
+		paintStyledButton(canvas, mediaRefreshID, state.local("重新扫描", "Rescan"), "", icons.RefreshCw, ui.Rect{X: box.X + width - 144, Y: box.Y + 14, Width: 92, Height: 28}, btnSecondary, false, false, palette, func() { state.scanMedia(false) })
 	}
-	label(fmt.Sprintf("工作区图片总占用：%s（%d 张已引用，%d 张未引用）", formatByteSize(panel.result.TotalBytes), len(panel.result.Referenced), len(panel.result.Orphans)), box.X+22, box.Y+42, width-44, 22, state.uiSize(12), palette.muted)
+	label(fmt.Sprintf(state.local("工作区图片总占用：%s（%d 张已引用，%d 张未引用）", "Workspace total: %s (%d referenced, %d unreferenced)"), formatByteSize(panel.result.TotalBytes), len(panel.result.Referenced), len(panel.result.Orphans)), box.X+22, box.Y+42, width-44, 22, state.uiSize(12), palette.muted)
 	if detail := panel.detail; detail == nil {
 		activeCat := "ref"
 		if panel.orphans {
 			activeCat = "orphans"
 		}
 		paintSegmentedControl(canvas, ui.Rect{X: box.X + 22, Y: box.Y + 70, Width: 288, Height: 30}, activeCat, []settingOption{
-			{mediaReferencedID, "ref", fmt.Sprintf("已引用 (%d)", len(panel.result.Referenced)), ""},
-			{mediaOrphansID, "orphans", fmt.Sprintf("未引用 (%d)", len(panel.result.Orphans)), ""},
+			{mediaReferencedID, "ref", fmt.Sprintf(state.local("已引用 (%d)", "Referenced (%d)"), len(panel.result.Referenced)), ""},
+			{mediaOrphansID, "orphans", fmt.Sprintf(state.local("未引用 (%d)", "Unreferenced (%d)"), len(panel.result.Orphans)), ""},
 		}, true, palette, func(v string) {
 			panel.orphans, panel.scroll = v == "orphans", 0
 		})
+		if panel.orphans && len(panel.result.Orphans) > 0 && panel.scan.ready == nil {
+			allSelected := state.allTrashableOrphansSelected()
+			selectCaption := state.local("全选未引用", "Select all")
+			if allSelected {
+				selectCaption = state.local("取消全选", "Deselect all")
+			}
+			paintStyledButton(canvas, mediaSelectAllOrphansID, selectCaption, "", icons.Check, ui.Rect{X: box.X + width - 134, Y: box.Y + 71, Width: 112, Height: 28}, btnSecondary, allSelected, false, palette, state.toggleSelectAllOrphans)
+		}
 	} else {
-		paintStyledButton(canvas, mediaBackID, "返回", "", icons.ArrowLeft, ui.Rect{X: box.X + 22, Y: box.Y + 70, Width: 72, Height: 30}, btnSecondary, false, false, palette, func() { panel.detail, panel.scroll = nil, 0 })
+		paintStyledButton(canvas, mediaBackID, state.local("返回", "Back"), "", icons.ArrowLeft, ui.Rect{X: box.X + 22, Y: box.Y + 70, Width: 72, Height: 30}, btnSecondary, false, false, palette, func() { panel.detail, panel.scroll = nil, 0 })
 		canvas.Label(ellipsizeWeight(canvas, detail.Relative, width-124, state.uiSize(13), gfx.WeightMedium), ui.Rect{X: box.X + 104, Y: box.Y + 70, Width: width - 124, Height: 30}, gfx.TextStyle{Size: state.uiSize(13), Weight: gfx.WeightMedium, Color: palette.ink})
 	}
 	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + 108, Width: width - 2, Height: 1}, palette.border)
@@ -196,22 +205,22 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 	if status == "" {
 		switch {
 		case panel.rechecking:
-			status = "正在重新核对引用与文件版本…"
+			status = state.local("正在重新核对引用与文件版本…", "Re-verifying references and file revisions…")
 		case panel.scan.ready != nil:
-			status = "正在扫描工作区…"
+			status = state.local("正在扫描工作区…", "Scanning workspace…")
 		case panel.result.Incomplete:
-			status = "扫描不完整：存在跳过的内容或已达扫描上限"
+			status = state.local("扫描不完整：存在跳过的内容或已达扫描上限", "Incomplete scan: skipped entries or limit reached")
 		case state.mediaDraftsPending():
-			status = "存在未保存的 Markdown 草稿，暂不可清理"
+			status = state.local("存在未保存的 Markdown 草稿，暂不可清理", "Save unsaved drafts before moving images to Trash")
 		case !workspace.TrashAvailable():
-			status = "当前运行环境不支持系统回收站"
+			status = state.local("当前运行环境不支持系统回收站", "System Trash is unavailable in this environment")
 		default:
-			status = fmt.Sprintf("已勾选 %d 项", len(panel.selected))
+			status = fmt.Sprintf(state.local("已勾选 %d 项", "%d selected"), len(panel.selected))
 		}
 	}
 	label(status, box.X+22, box.Y+height-40, width-176, 26, state.uiSize(12), palette.muted)
 	if panel.orphans && panel.detail == nil && panel.scan.ready == nil && !panel.result.Incomplete && len(panel.selected) > 0 && !state.mediaDraftsPending() && workspace.TrashAvailable() {
-		paintStyledButton(canvas, mediaTrashID, "移入回收站", "", icons.Trash2, ui.Rect{X: box.X + width - 142, Y: box.Y + height - 42, Width: 120, Height: 32}, btnDanger, false, false, palette, func() { panel.confirming = true })
+		paintStyledButton(canvas, mediaTrashID, state.local("移入回收站", "Move to Trash"), "", icons.Trash2, ui.Rect{X: box.X + width - 142, Y: box.Y + height - 42, Width: 120, Height: 32}, btnDanger, false, false, palette, func() { panel.confirming = true })
 	}
 }
 
@@ -249,16 +258,17 @@ func (state *model) paintMediaRows(canvas *gfx.Canvas, palette colors) {
 		} else if canvas.Hovered() == id || canvas.FocusVisible() == id {
 			canvas.Rounded(row, radiusSM, palette.hover)
 		}
-		prefix, suffix := "", fmt.Sprintf("%s · %d 篇引用", formatByteSize(image.Bytes), len(image.Documents))
+		textX := row.X + 8
+		suffix := fmt.Sprintf(state.local("%s · %d 篇引用", "%s · %d refs"), formatByteSize(image.Bytes), len(image.Documents))
 		options := gfx.HitOptions{Role: gfx.RoleButton, Hint: suffix}
 		if panel.orphans {
-			prefix, suffix = "☐  ", formatByteSize(image.Bytes)
-			if checked {
-				prefix = "☑  "
-			}
-			options = gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: checked, Disabled: !image.Trashable() || panel.result.Incomplete || panel.scan.ready != nil || !workspace.TrashAvailable()}
+			disabled := !image.Trashable() || panel.result.Incomplete || panel.scan.ready != nil || !workspace.TrashAvailable()
+			paintCheckboxVisual(canvas, ui.Rect{X: row.X + 8, Y: row.Y + (row.Height-15)/2, Width: 15, Height: 15}, checked, disabled, palette)
+			textX = row.X + 30
+			suffix = formatByteSize(image.Bytes)
+			options = gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: checked, Disabled: disabled}
 		}
-		label(prefix+image.Relative, ui.Rect{X: row.X + 8, Y: row.Y, Width: row.Width - 164, Height: row.Height}, palette.ink)
+		label(image.Relative, ui.Rect{X: textX, Y: row.Y, Width: max(40, row.X+row.Width-156-textX), Height: row.Height}, palette.ink)
 		label(suffix, ui.Rect{X: row.X + row.Width - 150, Y: row.Y, Width: 142, Height: row.Height}, palette.muted)
 		canvas.HitWithOptions(id, row, image.Relative, options)
 		if !options.Disabled && canvas.Clicked(id) {
@@ -274,6 +284,36 @@ func (state *model) paintMediaRows(canvas *gfx.Canvas, palette colors) {
 		}
 	}
 	if count == 0 && panel.scan.ready == nil {
-		canvas.LabelCenter("没有图片", panel.rows, gfx.TextStyle{Size: 12, Color: palette.muted})
+		canvas.LabelCenter(state.local("没有图片", "No images"), panel.rows, gfx.TextStyle{Size: 12, Color: palette.muted})
+	}
+}
+
+func (state *model) allTrashableOrphansSelected() bool {
+	panel := &state.mediaManager
+	trashableCount := 0
+	for _, image := range panel.result.Orphans {
+		if image.Trashable() {
+			trashableCount++
+			if !panel.selected[image.Relative] {
+				return false
+			}
+		}
+	}
+	return trashableCount > 0
+}
+
+func (state *model) toggleSelectAllOrphans() {
+	panel := &state.mediaManager
+	if state.allTrashableOrphansSelected() {
+		clear(panel.selected)
+		return
+	}
+	if panel.selected == nil {
+		panel.selected = make(map[string]bool)
+	}
+	for _, image := range panel.result.Orphans {
+		if image.Trashable() {
+			panel.selected[image.Relative] = true
+		}
 	}
 }

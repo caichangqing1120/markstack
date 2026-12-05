@@ -4,13 +4,15 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
-	"github.com/vivaui/viva/text"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
 )
 
@@ -185,7 +187,7 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 
 	var heading int
 	var out activeFormatState
-	var start, end int
+	caretByte := -1
 	if state.mode == renderedMode {
 		switch {
 		case state.rich.active:
@@ -205,22 +207,30 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 					out.bullet = true
 				}
 			}
-			if virtual := state.rich.virtualState(); virtual != nil {
-				start, end = formatLineStart(source, virtual.start), virtual.end-len(virtual.suffix)
-			} else if block.Start <= block.End && block.End <= len(source) {
-				start, end = formatLineStart(source, block.Start), formatLineEnd(source, block.End)
+			if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+				if sel.Anchor == sel.Head {
+					caretByte = sel.Head
+				} else {
+					caretByte = (sel.Anchor + sel.Head) / 2
+				}
+			} else if virtual := state.rich.virtualState(); virtual != nil {
+				caretByte = virtual.start
+			} else if block.Start >= 0 && block.Start <= len(source) {
+				caretByte = block.Start
 			}
-		case state.codeBlock.active:
-			start, end = formatLineStart(source, max(0, state.codeBlock.block.Code.Start-1)), formatLineEnd(source, state.codeBlock.block.Code.End)
 		case state.table.active:
-			start, end = formatLineStart(source, state.table.block.Start), formatLineEnd(source, state.table.block.End)
+			caretByte = state.table.block.Start
 		case state.selection.active && state.selection.editable:
-			start, end = formatLineStart(source, state.selection.start), formatLineEnd(source, state.selection.start)
+			if state.selection.start == state.selection.end {
+				caretByte = state.selection.start
+			} else {
+				caretByte = (state.selection.start + state.selection.end) / 2
+			}
 		}
 	} else {
 		state.stats.updateSummary(source)
-		caret := state.stats.byteAt(current.Editor.Caret())
-		start, end = formatLineStart(source, caret), formatLineEnd(source, caret)
+		caretByte = state.stats.byteAt(current.Editor.Caret())
+		start, end := formatLineStart(source, caretByte), formatLineEnd(source, caretByte)
 		if start <= end && end <= len(source) {
 			_, prefix, _ := splitFormatPrefix(source[start:end])
 			heading = formatHeadingLevel(prefix)
@@ -238,26 +248,14 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 			}
 		}
 	}
-	if start >= 0 && start <= end && end <= len(source) {
-		slice := source[start:end]
-		if len(slice) >= 4 && strings.HasPrefix(slice, "**") && strings.HasSuffix(slice, "**") {
-			out.bold = true
-		}
-		if len(slice) >= 2 && strings.HasPrefix(slice, "*") && strings.HasSuffix(slice, "*") && !strings.HasPrefix(slice, "**") {
-			out.italic = true
-		}
-		if len(slice) >= 7 && strings.HasPrefix(slice, "<u>") && strings.HasSuffix(slice, "</u>") {
-			out.underline = true
-		}
-		if len(slice) >= 4 && strings.HasPrefix(slice, "~~") && strings.HasSuffix(slice, "~~") {
-			out.strike = true
-		}
-		if len(slice) >= 2 && strings.HasPrefix(slice, "`") && strings.HasSuffix(slice, "`") {
-			out.inlineCode = true
-		}
-		if len(slice) >= 4 && strings.HasPrefix(slice, "==") && strings.HasSuffix(slice, "==") {
-			out.highlight = true
-		}
+	if caretByte >= 0 && !state.codeBlock.active {
+		inline := markdownsyntax.DetectInlineState(source, caretByte)
+		out.bold = inline.Bold
+		out.italic = inline.Italic
+		out.underline = inline.Underline
+		out.strike = inline.Strike
+		out.inlineCode = inline.Code
+		out.highlight = inline.Highlight
 	}
 
 	*cache = formatBarCache{

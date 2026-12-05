@@ -235,11 +235,11 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 		focused := canvas.Focused() == outlineFilterID
 		theme.Metrics.FontSizeM = 12
 		components.PaintInput(canvas, theme, panel.filterRect, components.InputSnapshot{
-			ID: outlineFilterID, Label: "筛选大纲标题", Value: query, Placeholder: state.local("筛选标题", "Filter headings"), Focused: focused,
+			ID: outlineFilterID, Label: state.local("筛选大纲标题", "Filter outline headings"), Value: query, Placeholder: state.local("筛选标题", "Filter headings"), Focused: focused,
 			PlatformEditing: focused && query != "", ShowCaret: focused && query == "",
 		})
 		if query != "" {
-			iconButton(canvas, outlineClearID, icons.X, "", "清空标题筛选", ui.Rect{X: bounds.X + bounds.Width - 32, Y: bounds.Y + 36, Width: 24, Height: 27}, false, false, palette, func() {
+			iconButton(canvas, outlineClearID, icons.X, "", state.local("清空标题筛选", "Clear heading filter"), ui.Rect{X: bounds.X + bounds.Width - 32, Y: bounds.Y + 36, Width: 24, Height: 27}, false, false, palette, func() {
 				panel.filter = text.NewEditor("")
 				panel.scroll = 0
 				state.focusRequest = outlineFilterID
@@ -315,9 +315,9 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 	if foldable {
 		panel := &state.outlinePanel
 		folded := panel.folded[entry.anchor]
-		label, angle := "折叠 ", float32(math.Pi/2)
+		label, angle := state.local("折叠 ", "Collapse "), float32(math.Pi/2)
 		if folded {
-			label, angle = "展开 ", 0
+			label, angle = state.local("展开 ", "Expand "), 0
 		}
 		id := outlineFolds.At(index)
 		button := ui.Rect{X: left - 4, Y: row.Y + 2, Width: 19, Height: row.Height - 4}

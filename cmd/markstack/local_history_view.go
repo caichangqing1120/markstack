@@ -1,0 +1,252 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/historydiff"
+	"markstack/internal/icons"
+)
+
+var (
+	localHistoryDeleteIDs  = controlTree.Sub(page, controlTree.Name("local-history-delete"))
+	localHistoryModeDiffID = controlTree.ID(page, "local-history-mode-diff")
+	localHistoryModeFullID = controlTree.ID(page, "local-history-mode-full")
+)
+
+func (state *model) onLocalHistoryScroll(event gfx.ScrollEvent) gfx.EventResult {
+	h := &state.localHistory
+	if !h.open {
+		return gfx.EventResult{}
+	}
+	pt := ui.Point{X: event.X, Y: event.Y}
+	switch {
+	case contains(h.diffRect, pt) && h.diffExtent > 0:
+		next := max(0, min(h.diffExtent, h.diffScroll+event.StepY(20)))
+		changed := next != h.diffScroll
+		h.diffScroll = next
+		return gfx.EventResult{Handled: true, Repaint: changed}
+	case contains(h.listRect, pt) && h.listExtent > 0:
+		next := max(0, min(h.listExtent, h.scroll+event.StepY(44)))
+		changed := next != h.scroll
+		h.scroll = next
+		return gfx.EventResult{Handled: true, Repaint: changed}
+	}
+	return gfx.EventResult{Handled: true}
+}
+
+func (state *model) onLocalHistoryKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	h := &state.localHistory
+	if !h.open || event.Release {
+		return gfx.EventResult{}, false
+	}
+	switch event.Key {
+	case gfx.KeyEscape:
+		state.closeLocalHistory()
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	case gfx.KeyUp, gfx.KeyDown:
+		if len(h.entries) == 0 {
+			return gfx.EventResult{Handled: true}, true
+		}
+		delta := 1
+		if event.Key == gfx.KeyUp {
+			delta = -1
+		}
+		next := (h.selected + delta + len(h.entries)) % len(h.entries)
+		state.selectLocalSnapshot(next)
+		const rowH = float32(48)
+		top := float32(next) * rowH
+		if top < h.scroll {
+			h.scroll = top
+		} else if h.listRect.Height > 0 && top+rowH > h.scroll+h.listRect.Height {
+			h.scroll = max(0, top+rowH-h.listRect.Height)
+		}
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	case gfx.KeyEnter:
+		if event.Target == localHistoryCloseID || event.Target == localHistoryModeDiffID || event.Target == localHistoryModeFullID {
+			return gfx.EventResult{}, false
+		}
+		if _, isDel := event.Target.In(localHistoryDeleteIDs); isDel {
+			return gfx.EventResult{}, false
+		}
+		state.restoreLocalSnapshot(h.selected)
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+	h := &state.localHistory
+	if !h.open {
+		return
+	}
+	state.syncLocalHistoryPreview()
+	zh := state.local("zh", "en") == "zh"
+
+	canvas.PushLayer(10)
+	canvas.PushFocusScope(localHistoryScope)
+	defer func() {
+		canvas.SetEscapeTarget(localHistoryCloseID)
+		canvas.TrapFocus(localHistoryScope)
+		canvas.PopFocusScope()
+		canvas.PopLayer()
+	}()
+
+	width := min(float32(780), max(460, viewport.Width-40))
+	height := min(float32(520), max(340, viewport.Height-56))
+	box, clickedBackdrop := paintModalSurface(canvas, palette, viewport, localHistoryBackdropID, state.local("关闭本地历史", "Close local history"), true, width, height, palette.elevated)
+	if clickedBackdrop {
+		state.closeLocalHistory()
+		return
+	}
+
+	// Header
+	canvas.Label(state.local("本地历史版本与差异对比", "Local Version History & Diff"), ui.Rect{X: box.X + 20, Y: box.Y + 14, Width: width - 80, Height: 26}, gfx.TextStyle{Size: state.uiSize(15), Weight: gfx.WeightSemibold, Color: palette.ink})
+	iconButton(canvas, localHistoryCloseID, icons.X, "", state.local("关闭", "Close"), ui.Rect{X: box.X + width - 42, Y: box.Y + 13, Width: 28, Height: 28}, false, false, palette, state.closeLocalHistory)
+	canvas.Fill(ui.Rect{X: box.X, Y: box.Y + 48, Width: width, Height: 1}, palette.border)
+
+	bodyTop := box.Y + 56
+	bodyH := height - 108
+	if len(h.entries) == 0 {
+		h.listRect = ui.Rect{}
+		h.diffRect = ui.Rect{}
+		canvas.LabelCenter(state.local("暂无保存快照（每次保存会自动记录版本）", "No snapshots yet (created automatically on Save)"), ui.Rect{X: box.X + 20, Y: bodyTop, Width: width - 40, Height: bodyH}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.muted})
+	} else {
+		leftW := min(float32(256), max(190, width*0.33))
+		h.listRect = ui.Rect{X: box.X + 12, Y: bodyTop, Width: leftW, Height: bodyH}
+		const rowH = float32(48)
+		h.listExtent = max(0, float32(len(h.entries))*rowH-h.listRect.Height)
+		h.scroll = max(0, min(h.scroll, h.listExtent))
+
+		now := time.Now()
+		canvas.Clip(h.listRect)
+		for i, entry := range h.entries {
+			row := ui.Rect{X: h.listRect.X, Y: h.listRect.Y + float32(i)*rowH - h.scroll, Width: h.listRect.Width, Height: rowH - 4}
+			if row.Y+row.Height < h.listRect.Y || row.Y > h.listRect.Y+h.listRect.Height {
+				continue
+			}
+			id := localHistoryItems.At(i)
+			delID := localHistoryDeleteIDs.At(i)
+			hovered := canvas.Hovered() == id || canvas.Hovered() == delID
+			if i == h.selected {
+				canvas.Rounded(row, radiusSM, palette.selected)
+			} else if hovered {
+				canvas.Rounded(row, radiusSM, palette.hover)
+			}
+			relTime := historydiff.RelativeTime(entry.Timestamp, now, zh)
+			stamp := entry.Timestamp.Local().Format("01-02 15:04:05")
+			meta := fmt.Sprintf(state.local("%d 行 · %.1f KiB", "%d lines · %.1f KiB"), entry.Lines, float64(entry.Size)/1024.0)
+			titleColor := palette.ink
+			if i == h.selected {
+				titleColor = palette.accent
+			}
+			textW := row.Width - 38
+			canvas.Label(ellipsizeWeight(canvas, relTime+"  "+stamp, textW, state.uiSize(12.5), gfx.WeightMedium), ui.Rect{X: row.X + 10, Y: row.Y + 4, Width: textW, Height: 18}, gfx.TextStyle{Size: state.uiSize(12.5), Weight: gfx.WeightMedium, Color: titleColor})
+			canvas.Label(ellipsize(canvas, meta, textW, state.uiSize(11)), ui.Rect{X: row.X + 10, Y: row.Y + 23, Width: textW, Height: 16}, gfx.TextStyle{Size: state.uiSize(11), Color: palette.muted})
+			canvas.HitWithOptions(id, ui.Rect{X: row.X, Y: row.Y, Width: row.Width - 28, Height: row.Height}, stamp+" "+meta, gfx.HitOptions{Role: gfx.RoleButton, Selected: i == h.selected})
+			if canvas.Clicked(id) {
+				idx := i
+				canvas.AfterPaint(func() { state.selectLocalSnapshot(idx) })
+			}
+			if i == h.selected || hovered {
+				delRect := ui.Rect{X: row.X + row.Width - 26, Y: row.Y + (row.Height-22)/2, Width: 22, Height: 22}
+				iconButton(canvas, delID, icons.Trash2, "", state.local("删除快照", "Delete snapshot"), delRect, false, false, palette, func() {
+					idx := i
+					canvas.AfterPaint(func() { state.deleteLocalSnapshot(idx) })
+				})
+			}
+		}
+		canvas.Unclip()
+
+		// Right vertical divider + Preview pane
+		divX := h.listRect.X + h.listRect.Width + 10
+		canvas.Fill(ui.Rect{X: divX, Y: bodyTop, Width: 1, Height: bodyH}, palette.border)
+		paneX := divX + 12
+		paneW := max(160, box.X+width-14-paneX)
+
+		// Toolbar strip above preview
+		modeY := bodyTop
+		currentMode := "diff"
+		if h.showFull {
+			currentMode = "full"
+		}
+		paintSegmentedControl(canvas, ui.Rect{X: paneX, Y: modeY, Width: 172, Height: 26}, currentMode, []settingOption{
+			{id: localHistoryModeDiffID, value: "diff", caption: state.local("对比当前", "Diff")},
+			{id: localHistoryModeFullID, value: "full", caption: state.local("完整内容", "Full")},
+		}, true, palette, func(value string) {
+			h.showFull = value == "full"
+			h.diffScroll = 0
+		})
+		summary := fmt.Sprintf("+%d  -%d", h.diff.Added, h.diff.Removed)
+		canvas.Label(summary, ui.Rect{X: paneX + 184, Y: modeY, Width: paneW - 184, Height: 26}, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightMedium, Color: palette.muted, Mono: true})
+
+		h.diffRect = ui.Rect{X: paneX, Y: modeY + 34, Width: paneW, Height: bodyH - 34}
+		canvas.RoundedBorder(h.diffRect, radiusMD, 1, palette.border, palette.bar)
+
+		const lineH = float32(20)
+		var lineCount int
+		if h.showFull {
+			lines := strings.Split(strings.ReplaceAll(h.previewText, "\r\n", "\n"), "\n")
+			lineCount = len(lines)
+			h.diffExtent = max(0, float32(lineCount)*lineH+12-h.diffRect.Height)
+			h.diffScroll = max(0, min(h.diffScroll, h.diffExtent))
+			canvas.Clip(h.diffRect)
+			for i, line := range lines {
+				y := h.diffRect.Y + 6 + float32(i)*lineH - h.diffScroll
+				if y+lineH < h.diffRect.Y || y > h.diffRect.Y+h.diffRect.Height {
+					continue
+				}
+				if line != "" && !utf8.ValidString(line) {
+					continue
+				}
+				num := fmt.Sprintf("%3d", i+1)
+				canvas.Label(num, ui.Rect{X: h.diffRect.X + 8, Y: y, Width: 30, Height: lineH}, gfx.TextStyle{Size: 11, Color: palette.muted, Mono: true})
+				canvas.Label(ellipsize(canvas, line, h.diffRect.Width-50, 11.5), ui.Rect{X: h.diffRect.X + 42, Y: y, Width: h.diffRect.Width - 50, Height: lineH}, gfx.TextStyle{Size: 11.5, Color: palette.ink, Mono: true})
+			}
+			canvas.Unclip()
+		} else {
+			lineCount = len(h.diff.Lines)
+			h.diffExtent = max(0, float32(lineCount)*lineH+12-h.diffRect.Height)
+			h.diffScroll = max(0, min(h.diffScroll, h.diffExtent))
+			canvas.Clip(h.diffRect)
+			for i, dl := range h.diff.Lines {
+				y := h.diffRect.Y + 6 + float32(i)*lineH - h.diffScroll
+				if y+lineH < h.diffRect.Y || y > h.diffRect.Y+h.diffRect.Height {
+					continue
+				}
+				rowRect := ui.Rect{X: h.diffRect.X + 1, Y: y, Width: h.diffRect.Width - 2, Height: lineH}
+				sign := " "
+				signColor := palette.muted
+				textColor := palette.inkSecondary
+				switch dl.Kind {
+				case historydiff.Added:
+					canvas.Fill(rowRect, palette.success.WithAlpha(0.12))
+					sign = "+"
+					signColor = palette.success
+					textColor = palette.ink
+				case historydiff.Removed:
+					canvas.Fill(rowRect, palette.danger.WithAlpha(0.12))
+					sign = "-"
+					signColor = palette.danger
+					textColor = palette.ink
+				}
+				canvas.Label(sign, ui.Rect{X: h.diffRect.X + 10, Y: y, Width: 14, Height: lineH}, gfx.TextStyle{Size: 11.5, Weight: gfx.WeightSemibold, Color: signColor, Mono: true})
+				canvas.Label(ellipsize(canvas, dl.Text, h.diffRect.Width-36, 11.5), ui.Rect{X: h.diffRect.X + 26, Y: y, Width: h.diffRect.Width - 36, Height: lineH}, gfx.TextStyle{Size: 11.5, Color: textColor, Mono: true})
+			}
+			canvas.Unclip()
+		}
+	}
+
+	footerY := box.Y + height - 44
+	canvas.Fill(ui.Rect{X: box.X, Y: footerY - 8, Width: width, Height: 1}, palette.border)
+	canvas.Label(state.local("↑↓ 切换版本   Enter 恢复   Esc 关闭", "↑↓ Select   Enter Restore   Esc Close"), ui.Rect{X: box.X + 20, Y: footerY, Width: width - 180, Height: 30}, gfx.TextStyle{Size: state.uiSize(11.5), Color: palette.muted})
+	disabled := len(h.entries) == 0 || h.selected < 0 || h.selected >= len(h.entries)
+	paintStyledButton(canvas, localHistoryRestoreID, state.local("恢复此版本", "Restore Snapshot"), "", icons.Check, ui.Rect{X: box.X + width - 148, Y: footerY, Width: 128, Height: 30}, btnPrimary, false, disabled, palette, func() {
+		state.restoreLocalSnapshot(h.selected)
+	})
+}

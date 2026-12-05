@@ -21,6 +21,7 @@ import (
 
 var (
 	wikiLinkPopupScope = controlTree.ID(page, "wikilink-popup-scope")
+	wikiLinkBackdropID = controlTree.ID(page, "wikilink-backdrop")
 	wikiLinkRows       = controlTree.Sub(page, controlTree.Name("wikilink-row"))
 )
 
@@ -28,7 +29,7 @@ type wikiLinkState struct {
 	open     bool
 	docID    int
 	query    string
-	matches  []string
+	matches  []workspace.WikilinkCandidate
 	selected int
 }
 
@@ -55,19 +56,14 @@ func (state *model) checkWikiLinkTrigger() {
 	}
 	val := state.rich.input.String()
 	sel := state.rich.input.Selection()
-	caret := min(sel.Start, sel.End)
-	if caret < 0 || caret > len(val) {
-		return
-	}
-	before := val[:caret]
-	idx := strings.LastIndex(before, "[[")
-	if idx < 0 || strings.ContainsAny(before[idx+2:], "]\n\r") {
+	caretRune := min(sel.Start, sel.End)
+	query, _, _, ok := workspace.ParseWikilinkTrigger(val, caretRune)
+	if !ok {
 		if state.wikiLink.open {
 			state.closeWikiLink()
 		}
 		return
 	}
-	query := before[idx+2:]
 	state.wikiLink.docID = cur.ID
 	state.updateWikiLinkMatches(query)
 	state.wikiLink.open = len(state.wikiLink.matches) > 0
@@ -75,16 +71,13 @@ func (state *model) checkWikiLinkTrigger() {
 
 func (state *model) updateWikiLinkMatches(query string) {
 	all := state.workspaceMarkdownRelatives()
-	q := strings.ToLower(strings.TrimSpace(query))
-	var matches []string
-	for _, rel := range all {
-		if q == "" || strings.Contains(strings.ToLower(rel), q) {
-			matches = append(matches, rel)
-			if len(matches) >= 12 {
-				break
-			}
+	readFile := func(rel string) ([]byte, error) {
+		if state.session.Root == "" {
+			return nil, os.ErrNotExist
 		}
+		return os.ReadFile(filepath.Join(state.session.Root, filepath.FromSlash(rel)))
 	}
+	matches := workspace.MatchWikilinkCandidates(all, query, readFile, 12)
 	state.wikiLink.query = query
 	state.wikiLink.matches = matches
 	if state.wikiLink.selected >= len(matches) {
@@ -138,11 +131,24 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 		state.closeWikiLink()
 		return false
 	}
-	targetRel := state.wikiLink.matches[index]
+	candidate := state.wikiLink.matches[index]
+	targetRel := candidate.RelPath
 	cur := state.session.Current()
 	if cur == nil || cur.ReadOnly() || state.mode != renderedMode || !state.rich.active || state.rich.input == nil {
 		state.closeWikiLink()
 		return false
+	}
+
+	if candidate.CreateNew && state.session.Root != "" {
+		newAbs := filepath.Join(evalPathClean(state.session.Root), filepath.FromSlash(targetRel))
+		if dir := filepath.Dir(newAbs); dir != "." {
+			_ = os.MkdirAll(dir, 0750)
+		}
+		title := strings.TrimSuffix(filepath.Base(targetRel), filepath.Ext(targetRel))
+		if _, err := os.Stat(newAbs); os.IsNotExist(err) {
+			_ = os.WriteFile(newAbs, []byte("# "+title+cur.Newline()+cur.Newline()), 0640)
+			state.refresh()
+		}
 	}
 
 	linkDest := targetRel
@@ -155,22 +161,24 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 		}
 	}
 	title := strings.TrimSuffix(filepath.Base(targetRel), filepath.Ext(targetRel))
+	if candidate.Heading != "" {
+		linkDest += "#" + workspace.HeadingAnchor(candidate.Heading)
+		title += " › " + candidate.Heading
+	}
 	mdLink := "[" + title + "](" + linkDest + ")"
 
 	val := state.rich.input.String()
 	selInput := state.rich.input.Selection()
-	caret := min(selInput.Start, selInput.End)
+	caretRune := min(selInput.Start, selInput.End)
 	srcSel, ok := state.markdownCommandSelection(app.TextEvent{})
 	if !ok {
 		state.closeWikiLink()
 		return false
 	}
 	startOffset := srcSel.Head
-	if caret >= 0 && caret <= len(val) {
-		if idx := strings.LastIndex(val[:caret], "[["); idx >= 0 && !strings.ContainsAny(val[idx+2:caret], "]\n\r") {
-			triggerLen := len(val[idx:caret])
-			startOffset = max(state.rich.block.Start, srcSel.Head-triggerLen)
-		}
+	if _, startByte, caretByte, trigOK := workspace.ParseWikilinkTrigger(val, caretRune); trigOK {
+		triggerLen := caretByte - startByte
+		startOffset = max(state.rich.block.Start, srcSel.Head-triggerLen)
 	}
 	replaceSel := editing.TextSelection(startOffset, srcSel.Head)
 	r := command.InsertText([]byte(cur.Text()), replaceSel, mdLink, cur.Newline())
@@ -214,32 +222,68 @@ func (state *model) paintWikiLinkPopup(canvas *gfx.Canvas, palette colors, viewp
 		state.closeWikiLink()
 		return
 	}
-	rowH := float32(28)
-	boxW := min(float32(340), max(180, state.previewRect.Width-48))
-	boxH := float32(len(w.matches))*rowH + 12
-	x := max(viewport.X+16, state.previewRect.X+44)
-	y := min(viewport.Y+viewport.Height-boxH-32, max(viewport.Y+topBarHeight+20, state.previewRect.Y+120))
+	const rowH = float32(28)
+	const pad = float32(6)
+	maxShow := min(len(w.matches), 8)
+	boxW := min(float32(360), max(200, state.previewRect.Width-48))
+	boxH := float32(maxShow)*rowH + 2*pad
+
+	anchorX := state.previewRect.X + 44
+	anchorY := state.previewRect.Y + 120
+	if caret, ok := state.rich.CaretBounds(); ok && caret.Width >= 0 {
+		anchorX = caret.X
+		anchorY = caret.Y + caret.Height + 6
+	}
+	x := max(viewport.X+12, min(anchorX, viewport.X+viewport.Width-boxW-12))
+	y := anchorY
+	if y+boxH > viewport.Y+viewport.Height-28 {
+		if caret, ok := state.rich.CaretBounds(); ok && caret.Y-6-boxH >= viewport.Y+topBarHeight {
+			y = caret.Y - 6 - boxH
+		} else {
+			y = max(viewport.Y+topBarHeight+12, viewport.Y+viewport.Height-boxH-28)
+		}
+	}
 	box := ui.Rect{X: x, Y: y, Width: boxW, Height: boxH}
 
 	canvas.PushLayer(11)
 	canvas.PushFocusScope(wikiLinkPopupScope)
-	canvas.RoundedBorder(box, radiusMD, 1, palette.borderControl, palette.elevated)
-	for i, rel := range w.matches {
-		row := ui.Rect{X: box.X + 6, Y: box.Y + 6 + float32(i)*rowH, Width: box.Width - 12, Height: rowH - 2}
+	defer func() {
+		canvas.PopFocusScope()
+		canvas.PopLayer()
+	}()
+	canvas.HitWithOptions(wikiLinkBackdropID, viewport, state.local("关闭双链菜单", "Close link menu"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
+	if canvas.Clicked(wikiLinkBackdropID) {
+		state.closeWikiLink()
+		return
+	}
+	paintPopoverSurface(canvas, palette, box)
+	for i := 0; i < maxShow; i++ {
+		cand := w.matches[i]
+		row := ui.Rect{X: box.X + pad, Y: box.Y + pad + float32(i)*rowH, Width: box.Width - 2*pad, Height: rowH - 2}
 		id := wikiLinkRows.At(i)
+		labelColor := palette.ink
+		icon := icons.FileText
+		iconColor := palette.muted
+		if cand.CreateNew {
+			icon = icons.FilePlus2
+		}
 		if i == w.selected || canvas.Hovered() == id {
 			canvas.Rounded(row, radiusSM, palette.selected)
+			labelColor = palette.accent
+			iconColor = palette.accent
 		}
-		canvas.DrawIcon(icons.FileText, ui.Rect{X: row.X + 8, Y: row.Y + 6, Width: 14, Height: 14}, palette.accent)
-		canvas.Label(ellipsize(canvas, rel, row.Width-34, state.uiSize(12)), ui.Rect{X: row.X + 28, Y: row.Y, Width: row.Width - 34, Height: row.Height}, gfx.TextStyle{Size: state.uiSize(12), Color: palette.ink})
-		canvas.HitWithOptions(id, row, rel, gfx.HitOptions{Role: gfx.RoleButton, Selected: i == w.selected})
+		text := cand.Display
+		if cand.CreateNew {
+			text = state.local("新建并链接 ", "Create & link ") + cand.Display
+		}
+		canvas.DrawIcon(icon, ui.Rect{X: row.X + 8, Y: row.Y + 6, Width: 14, Height: 14}, iconColor)
+		canvas.Label(ellipsize(canvas, text, row.Width-34, state.uiSize(12)), ui.Rect{X: row.X + 28, Y: row.Y, Width: row.Width - 34, Height: row.Height}, gfx.TextStyle{Size: state.uiSize(12), Color: labelColor})
+		canvas.HitWithOptions(id, row, text, gfx.HitOptions{Role: gfx.RoleButton, Selected: i == w.selected})
 		if canvas.Clicked(id) {
 			idx := i
 			canvas.AfterPaint(func() { state.applyWikiLinkSelection(idx) })
 		}
 	}
-	canvas.PopFocusScope()
-	canvas.PopLayer()
 }
 
 func evalPathClean(p string) string {

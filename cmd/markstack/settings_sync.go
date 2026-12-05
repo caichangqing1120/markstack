@@ -22,21 +22,23 @@ import (
 )
 
 var (
-	settingsSyncID       = controlTree.ID(page, "settings-sync")
-	syncPassphraseID     = controlTree.ID(page, "sync-passphrase")
-	syncExportLocalID    = controlTree.ID(page, "sync-export-local")
-	syncRestoreLocalID   = controlTree.ID(page, "sync-restore-local")
-	syncProviderNoneID   = controlTree.ID(page, "sync-provider-none")
-	syncProviderWebDAVID = controlTree.ID(page, "sync-provider-webdav")
-	syncProviderS3ID     = controlTree.ID(page, "sync-provider-s3")
-	syncProviderGitID    = controlTree.ID(page, "sync-provider-git")
-	syncAutoToggleID     = controlTree.ID(page, "sync-auto-toggle")
-	syncSaveID           = controlTree.ID(page, "sync-save")
-	syncNowID            = controlTree.ID(page, "sync-now")
-	syncPullID           = controlTree.ID(page, "sync-pull")
-	syncScopePrefsID     = controlTree.ID(page, "sync-scope-prefs")
-	syncScopeAIID        = controlTree.ID(page, "sync-scope-ai")
-	syncScopeWorkspaceID = controlTree.ID(page, "sync-scope-workspace")
+	settingsSyncID         = controlTree.ID(page, "settings-sync")
+	syncPassphraseID       = controlTree.ID(page, "sync-passphrase")
+	syncExportLocalID      = controlTree.ID(page, "sync-export-local")
+	syncRestoreLocalID     = controlTree.ID(page, "sync-restore-local")
+	syncProviderSelectID   = controlTree.ID(page, "sync-provider-select")
+	syncProviderBackdropID = controlTree.ID(page, "sync-provider-backdrop")
+	syncProviderNoneID     = controlTree.ID(page, "sync-provider-none")
+	syncProviderWebDAVID   = controlTree.ID(page, "sync-provider-webdav")
+	syncProviderS3ID       = controlTree.ID(page, "sync-provider-s3")
+	syncProviderGitID      = controlTree.ID(page, "sync-provider-git")
+	syncAutoToggleID       = controlTree.ID(page, "sync-auto-toggle")
+	syncSaveID             = controlTree.ID(page, "sync-save")
+	syncNowID              = controlTree.ID(page, "sync-now")
+	syncPullID             = controlTree.ID(page, "sync-pull")
+	syncScopePrefsID       = controlTree.ID(page, "sync-scope-prefs")
+	syncScopeAIID          = controlTree.ID(page, "sync-scope-ai")
+	syncScopeWorkspaceID   = controlTree.ID(page, "sync-scope-workspace")
 
 	syncDAVEndpointID = controlTree.ID(page, "sync-dav-endpoint")
 	syncDAVUserID     = controlTree.ID(page, "sync-dav-user")
@@ -68,6 +70,8 @@ type syncState struct {
 
 type syncForm struct {
 	provider        string
+	providerOpen    bool
+	providerAnchor  ui.Rect
 	autoSync        bool
 	syncPreferences bool
 	syncAIConfig    bool
@@ -524,19 +528,27 @@ func (view settingsView) syncProviderRows() int {
 	}
 }
 
-func (view settingsView) syncHeroH() float32          { return view.palette.scaled(68) }
-func (view settingsView) syncProviderTilesH() float32 { return view.palette.scaled(66) }
-
 func (view settingsView) syncSectionContentHeight() float32 {
-	// Hero: Encrypted Vault banner
-	hero := view.syncHeroH() + view.groupGap()
 	// Card 1: Local Backup (passphrase row + actions row)
 	card1 := view.groupHeight(1, 1)
-	// Card 2: Remote Sync (4-tile provider picker + provider rows + auto toggle + sync actions)
-	card2 := view.headingH() + view.syncProviderTilesH() + float32(1+view.syncProviderRows())*view.rowH() + view.subRowH()
+	// Card 2: Cloud Sync (provider dropdown + provider rows + auto toggle + sync actions)
+	card2 := view.groupHeight(2+view.syncProviderRows(), 1)
 	// Card 3: Sync Scope (3 toggle rows)
 	card3 := view.groupHeight(3, 0)
-	return hero + card1 + view.groupGap() + card2 + view.groupGap() + card3
+	return card1 + view.groupGap() + card2 + view.groupGap() + card3
+}
+
+func (state *model) syncProviderLabel(provider string) string {
+	switch provider {
+	case syncbackup.ProviderWebDAV:
+		return "WebDAV"
+	case syncbackup.ProviderS3:
+		return "S3"
+	case syncbackup.ProviderGit:
+		return "Git"
+	default:
+		return state.local("关闭（仅本地备份）", "Off (Local backup only)")
+	}
 }
 
 func (view settingsView) paintSyncSection(bounds ui.Rect) {
@@ -548,39 +560,6 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 		form = state.sync.form
 	}
 	busy := form.scan.ready != nil
-
-	// Vault Hero Card
-	hero := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.syncHeroH()}
-	view.canvas.Elevate(hero, radiusCard, gfx.ShadowXS)
-	view.canvas.RoundedBorder(hero, radiusCard, 1, view.palette.border, view.palette.elevated)
-	emblem := ui.Rect{X: hero.X + settingsInset, Y: hero.Y + (hero.Height-38)/2, Width: 38, Height: 38}
-	view.canvas.Rounded(emblem, radiusMD, view.palette.selected)
-	view.canvas.DrawIcon(icons.SaveAll, emblem.Inset(gfx.All(9)), view.palette.accent)
-
-	statusTag := local("仅本地加密备份", "Local Vault Only")
-	statusFg, statusBg, statusBorder := view.palette.inkSecondary, view.palette.bar, view.palette.border
-	if form.provider != syncbackup.ProviderNone {
-		name := strings.ToUpper(form.provider)
-		if form.provider == syncbackup.ProviderWebDAV {
-			name = "WebDAV"
-		} else if form.provider == syncbackup.ProviderGit {
-			name = "Git"
-		}
-		statusTag = name + " · " + local("端到端加密", "E2EE Ready")
-		statusFg, statusBg, statusBorder = view.palette.success, view.palette.successBg, view.palette.success.WithAlpha(0.28)
-	}
-	pillStyle := gfx.TextStyle{Size: state.uiSize(11), Weight: gfx.WeightSemibold, Color: statusFg}
-	pillW := min(hero.Width*0.36, view.canvas.TextWidthStyle(statusTag, pillStyle)+18)
-	pillRect := ui.Rect{X: hero.X + hero.Width - settingsInset - pillW, Y: hero.Y + (hero.Height-22)/2, Width: pillW, Height: 22}
-	view.canvas.RoundedBorder(pillRect, radiusPill, 1, statusBorder, statusBg)
-	view.canvas.LabelCenter(ellipsizeStyle(view.canvas, statusTag, pillW-10, pillStyle), pillRect, pillStyle)
-
-	heroTextX := emblem.X + emblem.Width + 14
-	heroTextW := max(60, pillRect.X-heroTextX-12)
-	heroTop := hero.Y + (hero.Height-view.palette.scaled(36))/2
-	view.label(local("端到端加密保险库", "Encrypted Studio Vault"), ui.Rect{X: heroTextX, Y: heroTop, Width: heroTextW, Height: 19}, 13.5, gfx.WeightSemibold, view.palette.ink)
-	view.label(local("所有 .msbackup 均在本地以 AES-256-GCM 加密，明文与密钥绝不外泄", "Every .msbackup bundle is sealed locally with AES-256-GCM before leaving this device"), ui.Rect{X: heroTextX, Y: heroTop + 19, Width: heroTextW, Height: 17}, 11, gfx.WeightRegular, view.palette.muted)
-	bounds.Y += view.syncHeroH() + view.groupGap()
 
 	paintSyncField := func(card ui.Rect, y float32, divider bool, id gfx.ID, label, placeholder string, secure bool) {
 		ctrlW := min(float32(310), card.Width*0.58)
@@ -616,63 +595,42 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 
 	bounds.Y += view.groupHeight(1, 1) + view.groupGap()
 
-	// Card 2: Cloud Sync (4-column visual provider cards + fields)
+	// Card 2: Cloud Sync (dropdown provider picker + provider fields)
 	providerRows := view.syncProviderRows()
-	tilesH := view.syncProviderTilesH()
-	card2 := view.groupSized(bounds, local("云端加密同步", "Cloud Sync"), tilesH+float32(1+providerRows)*rowH+subRowH)
+	card2 := view.groupSized(bounds, local("云端加密同步", "Cloud Sync"), float32(2+providerRows)*rowH+subRowH)
 	y = card2.Y
-	tilesRow := ui.Rect{X: card2.X + settingsInset, Y: y + 10, Width: card2.Width - 2*settingsInset, Height: tilesH - 20}
-	const tileGap = float32(8)
-	tileW := max(50, (tilesRow.Width-3*tileGap)/4)
-	providers := [...]struct {
-		id         gfx.ID
-		value      string
-		icon       gfx.Icon
-		title, sub string
-	}{
-		{syncProviderNoneID, syncbackup.ProviderNone, icons.SaveAll, local("关闭", "Off"), local("仅本机", "Local only")},
-		{syncProviderWebDAVID, syncbackup.ProviderWebDAV, icons.CloudUpload, "WebDAV", local("私有云/坚果云", "Nextcloud/DAV")},
-		{syncProviderS3ID, syncbackup.ProviderS3, icons.CloudUpload, "S3", local("R2 / OSS / MinIO", "Object store")},
-		{syncProviderGitID, syncbackup.ProviderGit, icons.CodeXml, "Git", local("私有仓库备份", "Git remote")},
+	dropArea := view.rowAt(card2, y, rowH, false, local("同步服务商", "Sync Provider"), "", min(float32(240), card2.Width*0.52))
+	open := form.providerOpen
+	hovered := view.canvas.Hovered() == syncProviderSelectID
+	dropFill, dropBorder := view.palette.elevated, view.palette.borderControl
+	if open {
+		dropBorder = view.palette.accent
+	} else if hovered && !busy {
+		dropFill = view.palette.elevated.Mix(view.palette.ink, 0.04)
 	}
-	for idx, p := range providers {
-		tile := ui.Rect{X: tilesRow.X + float32(idx)*(tileW+tileGap), Y: tilesRow.Y, Width: tileW, Height: tilesRow.Height}
-		active := form.provider == p.value
-		fill, border, stroke := view.palette.bar, view.palette.border, float32(1)
-		titleCol := view.palette.ink
-		if active {
-			view.canvas.Elevate(tile, radiusMD, gfx.ShadowSM)
-			fill = view.palette.elevated.Mix(view.palette.accent, 0.07)
-			if view.state.dark {
-				fill = view.palette.elevated.Mix(view.palette.accent, 0.16)
-			}
-			border, stroke = view.palette.accent, 1.5
-		} else if !busy && view.canvas.Hovered() == p.id {
-			fill = view.palette.hover
-			border = view.palette.borderControl
-		}
-		if busy {
-			titleCol = view.palette.inkDisabled
-		}
-		view.canvas.RoundedBorder(tile, radiusMD, stroke, border, fill)
-		dotCol := view.palette.muted
-		rightReserve := float32(10)
-		if active {
-			dotCol = view.palette.accent
-			chk := ui.Rect{X: tile.X + tile.Width - 22, Y: tile.Y + 7, Width: 14, Height: 14}
-			view.canvas.Rounded(chk, radiusPill, view.palette.accentFill)
-			view.canvas.DrawIcon(icons.Check, chk.Inset(gfx.All(2.5)), view.palette.accentInk)
-			rightReserve = 26
-		}
-		view.canvas.DrawIcon(p.icon, ui.Rect{X: tile.X + 10, Y: tile.Y + 8, Width: 13, Height: 13}, dotCol)
-		view.label(p.title, ui.Rect{X: tile.X + 27, Y: tile.Y + 5, Width: max(20, tile.Width-27-rightReserve), Height: 18}, 12, gfx.WeightSemibold, titleCol)
-		view.label(p.sub, ui.Rect{X: tile.X + 10, Y: tile.Y + 25, Width: tile.Width - 18, Height: 14}, 10.5, gfx.WeightRegular, view.palette.muted)
-		val := p.value
-		view.control(p.id, p.title, tile, radiusMD, active, !busy, func() {
-			form.provider = val
-		})
+	view.canvas.RoundedBorder(dropArea, radiusMD, 1, dropBorder, dropFill)
+	caption := state.syncProviderLabel(form.provider)
+	captionColor := view.palette.ink
+	if busy {
+		captionColor = view.palette.inkDisabled
 	}
-	y += tilesH
+	view.label(caption, ui.Rect{X: dropArea.X + 10, Y: dropArea.Y, Width: max(0, dropArea.Width-30), Height: dropArea.Height}, 12, gfx.WeightMedium, captionColor)
+	view.canvas.DrawIcon(icons.ChevronDown, ui.Rect{
+		X: dropArea.X + dropArea.Width - 20, Y: dropArea.Y + (dropArea.Height-13)/2,
+		Width: 13, Height: 13,
+	}, view.palette.muted)
+	if view.canvas.FocusVisible() == syncProviderSelectID {
+		view.canvas.RoundedBorder(dropArea, radiusMD, 1.5, view.palette.accent, ui.Color{})
+	}
+	view.canvas.HitWithOptions(syncProviderSelectID, dropArea, caption, gfx.HitOptions{Role: gfx.RoleButton, Hint: caption, Disabled: busy, Selected: open})
+	if !busy && view.canvas.Clicked(syncProviderSelectID) {
+		form.providerOpen = !form.providerOpen
+		open = form.providerOpen
+	}
+	if open {
+		form.providerAnchor = dropArea
+	}
+	y += rowH
 	switch form.provider {
 	case syncbackup.ProviderWebDAV:
 		paintSyncField(card2, y, true, syncDAVEndpointID, local("服务器地址", "Endpoint URL"), "https://dav.example.com/dav", false)
@@ -720,7 +678,7 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 	view.button(syncNowID, local("立即同步", "Sync Now"), ui.Rect{X: syncBtns.X + 80, Y: syncBtns.Y, Width: 92, Height: syncBtns.Height}, true, !busy && form.provider != syncbackup.ProviderNone, state.startSyncNow)
 	view.button(syncPullID, local("远端恢复", "Pull"), ui.Rect{X: syncBtns.X + 180, Y: syncBtns.Y, Width: 98, Height: syncBtns.Height}, false, !busy && form.provider != syncbackup.ProviderNone, state.startSyncRestore)
 
-	bounds.Y += view.headingH() + tilesH + float32(1+providerRows)*rowH + subRowH + view.groupGap()
+	bounds.Y += view.groupHeight(2+providerRows, 1) + view.groupGap()
 
 	// Card 3: Sync Content Scope
 	card3 := view.group(bounds, local("同步内容", "Sync Scope"), 3)
@@ -735,5 +693,90 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 	wLabel := local("当前工作区 Markdown 笔记", "Active workspace Markdown notes")
 	if view.switchControl(syncScopeWorkspaceID, view.row(card3, 2, wLabel, 48), wLabel, form.syncWorkspace, !busy) {
 		form.syncWorkspace = !form.syncWorkspace
+	}
+}
+
+func (view settingsView) paintSyncPopover(viewport ui.Rect) {
+	form := view.state.sync.form
+	if form == nil || !form.providerOpen || form.providerAnchor.Width <= 0 {
+		return
+	}
+	canvas := view.canvas
+	local := view.state.local
+	busy := form.scan.ready != nil
+
+	canvas.PushLayer(12)
+	defer canvas.PopLayer()
+
+	canvas.HitWithOptions(syncProviderBackdropID, viewport, local("关闭菜单", "Close menu"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
+	if canvas.Clicked(syncProviderBackdropID) {
+		form.providerOpen = false
+		return
+	}
+
+	options := [...]struct {
+		id         gfx.ID
+		value      string
+		title, sub string
+	}{
+		{syncProviderNoneID, syncbackup.ProviderNone, local("关闭（仅本地备份）", "Off (Local backup only)"), local("所有 .msbackup 仅保存在本地磁盘", "Save encrypted .msbackup bundles locally only")},
+		{syncProviderWebDAVID, syncbackup.ProviderWebDAV, "WebDAV", local("坚果云 / Nextcloud / 私有 DAV 服务", "Nextcloud / Jianguoyun / private DAV")},
+		{syncProviderS3ID, syncbackup.ProviderS3, "S3", local("Cloudflare R2 / 阿里云 OSS / MinIO", "R2 / OSS / MinIO object storage")},
+		{syncProviderGitID, syncbackup.ProviderGit, "Git", local("私有 Git 仓库自动提交同步", "Encrypted bundle in private Git repository")},
+	}
+
+	itemH := view.palette.scaled(42)
+	const pad = float32(5)
+	menuW := max(form.providerAnchor.Width, float32(280))
+	menuH := float32(len(options))*itemH + 2*pad
+
+	x := form.providerAnchor.X
+	if x+menuW > viewport.X+viewport.Width-8 {
+		x = viewport.X + viewport.Width - 8 - menuW
+	}
+	x = max(viewport.X+8, x)
+
+	y := form.providerAnchor.Y + form.providerAnchor.Height + 4
+	if y+menuH > viewport.Y+viewport.Height-8 {
+		above := form.providerAnchor.Y - 4 - menuH
+		if above >= viewport.Y+8 {
+			y = above
+		} else {
+			y = max(viewport.Y+8, viewport.Y+viewport.Height-8-menuH)
+		}
+	}
+	menuRect := ui.Rect{X: x, Y: y, Width: menuW, Height: menuH}
+	paintPopoverSurface(canvas, view.palette, menuRect)
+
+	curY := menuRect.Y + pad
+	innerW := menuRect.Width - 2*pad
+	for _, opt := range options {
+		itemRect := ui.Rect{X: menuRect.X + pad, Y: curY, Width: innerW, Height: itemH}
+		selected := opt.value == form.provider
+		titleCol := view.palette.ink
+		titleWgt := float32(gfx.WeightMedium)
+		if selected {
+			canvas.Rounded(itemRect, radiusSM, view.palette.selected)
+			titleCol = view.palette.accent
+			titleWgt = gfx.WeightSemibold
+		} else if !busy && canvas.Hovered() == opt.id {
+			canvas.Rounded(itemRect, radiusSM, view.palette.hover)
+		}
+		if selected {
+			canvas.DrawIcon(icons.Check, ui.Rect{
+				X: itemRect.X + itemRect.Width - 22, Y: itemRect.Y + (itemRect.Height-13)/2,
+				Width: 13, Height: 13,
+			}, view.palette.accent)
+		}
+		textW := max(20, itemRect.Width-38)
+		textTop := itemRect.Y + (itemRect.Height-view.palette.scaled(31))/2
+		view.label(opt.title, ui.Rect{X: itemRect.X + 10, Y: textTop, Width: textW, Height: view.palette.scaled(16)}, 12.5, titleWgt, titleCol)
+		view.label(opt.sub, ui.Rect{X: itemRect.X + 10, Y: textTop + view.palette.scaled(16), Width: textW, Height: view.palette.scaled(14)}, 10.5, gfx.WeightRegular, view.palette.muted)
+		canvas.HitWithOptions(opt.id, itemRect, opt.title, gfx.HitOptions{Role: gfx.RoleButton, Disabled: busy, Selected: selected})
+		if !busy && canvas.Clicked(opt.id) {
+			form.provider = opt.value
+			form.providerOpen = false
+		}
+		curY += itemH
 	}
 }

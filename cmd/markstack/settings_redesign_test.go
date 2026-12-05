@@ -225,6 +225,9 @@ func TestVisualAuditScreenshots(t *testing.T) {
 	if state.sync.form != nil {
 		state.sync.form.provider = syncbackup.ProviderNone
 		capture("05b-sync-overview-light", false)
+		state.sync.form.providerOpen = true
+		capture("05c-sync-dropdown-light", false)
+		state.sync.form.providerOpen = false
 		state.sync.form.provider = syncbackup.ProviderWebDAV
 	}
 

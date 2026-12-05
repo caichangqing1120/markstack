@@ -344,14 +344,12 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	panel.ensureSearch()
 	local := state.local
 
-	// MarkStack Atelier brand badge in sidebar header (clear of macOS traffic lights).
-	brandBadge := ui.Rect{X: viewport.X + 14, Y: viewport.Y + topSafe + 4, Width: 22, Height: 22}
-	canvas.Rounded(brandBadge, radiusSM, palette.accentFill)
-	canvas.DrawIcon(icons.MarkstackMark, brandBadge.Inset(gfx.All(4)), palette.accentInk)
-	view.label(local("墨栈偏好", "MarkStack"), ui.Rect{X: brandBadge.X + brandBadge.Width + 8, Y: viewport.Y + topSafe + 2, Width: sidebarWidth - 54, Height: 26}, 15, gfx.WeightSemibold, palette.ink)
+	// Quiet sidebar header clear of macOS traffic lights (no loud blue emblem box).
+	view.canvas.DrawIcon(icons.MarkstackMark, ui.Rect{X: viewport.X + 14, Y: viewport.Y + topSafe + 7, Width: 16, Height: 16}, palette.inkSecondary)
+	view.label(local("墨栈设置", "Settings"), ui.Rect{X: viewport.X + 36, Y: viewport.Y + topSafe + 2, Width: sidebarWidth - 48, Height: 26}, 15, gfx.WeightSemibold, palette.ink)
 
 	searchRect := ui.Rect{X: viewport.X + 12, Y: viewport.Y + topSafe + 32, Width: sidebarWidth - 24, Height: 28}
-	view.paintSearchInput(searchRect, settingsSearchID, local("搜索设置", "Search settings"), local("搜索偏好与快捷键…", "Search studio…"), panel.search.String())
+	view.paintSearchInput(searchRect, settingsSearchID, local("搜索设置", "Search settings"), local("搜索偏好与快捷键…", "Search settings…"), panel.search.String())
 
 	rightX := viewport.X + sidebarWidth + 1
 	rightW := max(0, viewport.Width-sidebarWidth-1)
@@ -362,13 +360,11 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	contentWidth := max(0, bodyW-gutter-10)
 
 	closeX := min(colX+contentWidth-32, viewport.X+viewport.Width-max(float32(48), trailing+16))
-	closeBounds := ui.Rect{X: max(colX+80, closeX), Y: viewport.Y + topSafe + 4, Width: 32, Height: 30}
-	closeFill := palette.elevated
+	closeBounds := ui.Rect{X: max(colX+80, closeX), Y: viewport.Y + topSafe + 4, Width: 30, Height: 30}
 	if canvas.Hovered() == settingsCloseID {
-		closeFill = palette.hover
+		canvas.Rounded(closeBounds, radiusMD, palette.hover)
 	}
-	canvas.RoundedBorder(closeBounds, radiusMD, 1, palette.border, closeFill)
-	canvas.DrawIcon(icons.X, closeBounds.Inset(gfx.All(8)), palette.inkSecondary)
+	canvas.DrawIcon(icons.X, closeBounds.Inset(gfx.All(7.5)), palette.muted)
 	if canDismiss && canvas.FocusVisible() == settingsCloseID {
 		canvas.RoundedBorder(closeBounds, radiusMD, 1.5, palette.accent, ui.Color{})
 	}
@@ -526,6 +522,8 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	area.EndContent()
 	if (panel.section == settingsAI || panel.section == settingsMCP) && state.aiForm != nil {
 		view.paintAIMCPPopover(viewport)
+	} else if panel.section == settingsSync && state.sync.form != nil {
+		view.paintSyncPopover(viewport)
 	}
 }
 
@@ -567,6 +565,10 @@ func (state *model) dismissSettings() {
 		state.aiForm.openSelect = ""
 		return
 	}
+	if state.sync.form != nil && state.sync.form.providerOpen {
+		state.sync.form.providerOpen = false
+		return
+	}
 	if state.aiForm != nil && state.aiForm.subview != aiSubviewNone {
 		state.closeAIMCPSubview()
 		return
@@ -600,11 +602,9 @@ func (view settingsView) navigation(id gfx.ID, icon gfx.Icon, title string, boun
 	color, weight := view.palette.inkSecondary, float32(gfx.WeightMedium)
 	iconColor := view.palette.muted
 	if active {
-		view.canvas.Elevate(bounds, radiusMD, gfx.ShadowXS)
-		view.canvas.RoundedBorder(bounds, radiusMD, 1, view.palette.border, view.palette.elevated)
-		view.canvas.Rounded(ui.Rect{X: bounds.X + 3, Y: bounds.Y + (bounds.Height-14)/2, Width: 3, Height: 14}, 1.5, view.palette.accentFill)
+		view.canvas.Rounded(bounds, radiusMD, view.palette.navSelected)
 		color, weight = view.palette.ink, gfx.WeightSemibold
-		iconColor = view.palette.accent
+		iconColor = view.palette.ink
 	} else if enabled && view.canvas.Hovered() == id {
 		view.canvas.Rounded(bounds, radiusMD, view.palette.hover)
 		color = view.palette.ink
@@ -615,8 +615,8 @@ func (view settingsView) navigation(id gfx.ID, icon gfx.Icon, title string, boun
 		iconColor = view.palette.inkDisabled
 	}
 	const iconSize = float32(14.5)
-	view.canvas.DrawIcon(icon, ui.Rect{X: bounds.X + 12, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, iconColor)
-	view.label(title, bounds.Inset(gfx.Insets{Left: 34, Right: 8}), 12.5, weight, color)
+	view.canvas.DrawIcon(icon, ui.Rect{X: bounds.X + 11, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, iconColor)
+	view.label(title, bounds.Inset(gfx.Insets{Left: 33, Right: 8}), 12.5, weight, color)
 	view.control(id, title, bounds, radiusMD, active, enabled, nil)
 }
 
@@ -674,13 +674,17 @@ func (view settingsView) headingH() float32 { return view.palette.scaled(22) }
 func (view settingsView) groupGap() float32 { return view.palette.scaled(11) }
 func (view settingsView) paintSearchInput(bounds ui.Rect, id gfx.ID, label, placeholder, value string) {
 	focused := view.canvas.Focused() == id
-	borderCol, stroke := view.palette.borderControl, float32(1)
 	iconCol := view.palette.muted
 	if focused {
-		borderCol, stroke = view.palette.accent, 1.5
 		iconCol = view.palette.accent
+		view.canvas.RoundedBorder(bounds, radiusMD, 1.5, view.palette.accent, view.palette.elevated)
+	} else {
+		idleFill := view.palette.sidebar.Mix(view.palette.ink, 0.045)
+		if view.canvas.Hovered() == id {
+			idleFill = view.palette.sidebar.Mix(view.palette.ink, 0.07)
+		}
+		view.canvas.Rounded(bounds, radiusMD, idleFill)
 	}
-	view.canvas.RoundedBorder(bounds, radiusMD, stroke, borderCol, view.palette.elevated)
 	const iconSize = float32(13)
 	view.canvas.DrawIcon(icons.Search, ui.Rect{
 		X: bounds.X + 10, Y: bounds.Y + (bounds.Height-iconSize)/2,
@@ -700,7 +704,7 @@ func (view settingsView) paintSearchInput(bounds ui.Rect, id gfx.ID, label, plac
 	})
 }
 
-func (view settingsView) appearanceCardsH() float32   { return view.palette.scaled(124) }
+func (view settingsView) appearanceCardsH() float32   { return view.palette.scaled(114) }
 func (view settingsView) typographyPreviewH() float32 { return view.palette.scaled(92) }
 func (view settingsView) swatchesH() float32          { return view.palette.scaled(96) }
 func (view settingsView) aboutColophonH() float32     { return view.palette.scaled(148) }
@@ -845,8 +849,8 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 		label      string
 		icon       gfx.Icon
 	}{
-		{appearanceLightID, false, local("晴日宣纸", "Paper Light"), local("素笺暖白与群青墨迹", "Warm paper & cobalt ink"), local("使用浅色外观", "Use light appearance"), icons.Sun},
-		{appearanceDarkID, true, local("深夜钴墨", "Cobalt Dark"), local("柔和暗灰护眼夜写", "Low-glare night studio"), local("使用深色外观", "Use dark appearance"), icons.Moon},
+		{appearanceLightID, false, local("晴日素纸", "Paper Light"), local("纯净瓷白", "Crisp porcelain"), local("使用浅色外观", "Use light appearance"), icons.Sun},
+		{appearanceDarkID, true, local("深色夜景", "Studio Dark"), local("低眩暗灰", "Low-glare night"), local("使用深色外观", "Use dark appearance"), icons.Moon},
 	}
 	for idx, mode := range modes {
 		box := ui.Rect{X: bounds.X + float32(idx)*(cardW+cardGap), Y: cardsY, Width: cardW, Height: cardH}
@@ -854,9 +858,6 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 		border, stroke := view.palette.border, float32(1)
 		if active {
 			border, stroke = view.palette.accent, 1.5
-			view.canvas.Elevate(box, radiusCard, gfx.ShadowSM)
-		} else {
-			view.canvas.Elevate(box, radiusCard, gfx.ShadowXS)
 		}
 		fill := view.palette.elevated
 		if !active && view.canvas.Hovered() == mode.id {
@@ -866,42 +867,40 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 		view.canvas.RoundedBorder(box, radiusCard, stroke, border, fill)
 
 		// Miniature studio mockup inside card
-		mini := ui.Rect{X: box.X + 10, Y: box.Y + 10, Width: box.Width - 20, Height: cardH - view.palette.scaled(50)}
+		mini := ui.Rect{X: box.X + 10, Y: box.Y + 10, Width: box.Width - 20, Height: cardH - view.palette.scaled(46)}
 		var winBg, sideBg, lineAccent, lineInk, lineMuted, miniBorder ui.Color
 		if mode.dark {
 			winBg, sideBg = ui.RGB(32, 33, 37), ui.RGB(25, 26, 30)
 			lineAccent = ui.RGB(108, 168, 255)
-			lineInk = ui.RGBA(232, 234, 240, 0.72)
-			lineMuted = ui.RGBA(168, 174, 188, 0.35)
-			miniBorder = ui.RGBA(255, 255, 255, 0.14)
+			lineInk = ui.RGBA(232, 234, 240, 0.65)
+			lineMuted = ui.RGBA(168, 174, 188, 0.30)
+			miniBorder = ui.RGBA(255, 255, 255, 0.11)
 		} else {
-			winBg, sideBg = ui.RGB(255, 255, 255), ui.RGB(242, 240, 234)
-			lineAccent = ui.RGB(37, 99, 235)
-			lineInk = ui.RGBA(28, 29, 32, 0.65)
-			lineMuted = ui.RGBA(130, 134, 142, 0.36)
-			miniBorder = ui.RGBA(38, 33, 25, 0.14)
+			winBg, sideBg = ui.RGB(255, 255, 255), ui.RGB(243, 244, 246)
+			lineAccent = ui.RGB(47, 107, 235)
+			lineInk = ui.RGBA(24, 25, 28, 0.58)
+			lineMuted = ui.RGBA(130, 134, 144, 0.30)
+			miniBorder = ui.RGBA(17, 24, 39, 0.10)
 		}
 		view.canvas.RoundedBorder(mini, radiusSM, 1, miniBorder, winBg)
-		sideW := min(float32(52), mini.Width*0.28)
+		sideW := min(float32(50), mini.Width*0.26)
 		view.canvas.Rounded(ui.Rect{X: mini.X + 1, Y: mini.Y + 1, Width: sideW, Height: mini.Height - 2}, radiusSM-1, sideBg)
 		view.canvas.Fill(ui.Rect{X: mini.X + sideW, Y: mini.Y + 1, Width: 1, Height: mini.Height - 2}, miniBorder)
-		// Mini traffic dots & sidebar bars
 		for d := range 3 {
-			view.canvas.Rounded(ui.Rect{X: mini.X + 7 + float32(d)*6, Y: mini.Y + 7, Width: 3.5, Height: 3.5}, 2, lineMuted)
+			view.canvas.Rounded(ui.Rect{X: mini.X + 7 + float32(d)*5.5, Y: mini.Y + 7, Width: 3, Height: 3}, 1.5, lineMuted)
 		}
-		view.canvas.Rounded(ui.Rect{X: mini.X + 7, Y: mini.Y + 18, Width: sideW - 14, Height: 4}, 2, lineAccent.WithAlpha(0.75))
-		view.canvas.Rounded(ui.Rect{X: mini.X + 7, Y: mini.Y + 26, Width: sideW - 20, Height: 3.5}, 1.5, lineMuted)
-		view.canvas.Rounded(ui.Rect{X: mini.X + 7, Y: mini.Y + 34, Width: sideW - 16, Height: 3.5}, 1.5, lineMuted)
-		// Mini prose canvas lines
+		view.canvas.Rounded(ui.Rect{X: mini.X + 7, Y: mini.Y + 17, Width: sideW - 14, Height: 3.5}, 1.5, lineAccent.WithAlpha(0.65))
+		view.canvas.Rounded(ui.Rect{X: mini.X + 7, Y: mini.Y + 24, Width: sideW - 20, Height: 3}, 1.5, lineMuted)
+		view.canvas.Rounded(ui.Rect{X: mini.X + 7, Y: mini.Y + 31, Width: sideW - 16, Height: 3}, 1.5, lineMuted)
 		edX := mini.X + sideW + 14
 		edW := max(30, mini.Width-sideW-28)
-		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 13, Width: edW * 0.48, Height: 5}, 2, lineAccent)
-		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 24, Width: edW * 0.92, Height: 3.5}, 1.5, lineInk)
-		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 32, Width: edW * 0.78, Height: 3.5}, 1.5, lineMuted)
-		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 40, Width: edW * 0.85, Height: 3.5}, 1.5, lineMuted)
+		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 12, Width: edW * 0.45, Height: 4}, 2, lineAccent)
+		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 22, Width: edW * 0.90, Height: 3}, 1.5, lineInk)
+		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 29, Width: edW * 0.76, Height: 3}, 1.5, lineMuted)
+		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 36, Width: edW * 0.84, Height: 3}, 1.5, lineMuted)
 
 		// Footer strip inside card
-		footY := mini.Y + mini.Height + 7
+		footY := mini.Y + mini.Height + 6
 		view.canvas.DrawIcon(mode.icon, ui.Rect{X: box.X + 12, Y: footY + 3, Width: 14, Height: 14}, func() ui.Color {
 			if active {
 				return view.palette.accent
@@ -910,10 +909,8 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 		}())
 		checkSpace := float32(12)
 		if active {
-			badge := ui.Rect{X: box.X + box.Width - 28, Y: footY + 1, Width: 18, Height: 18}
-			view.canvas.Rounded(badge, radiusPill, view.palette.accentFill)
-			view.canvas.DrawIcon(icons.Check, badge.Inset(gfx.All(3.5)), view.palette.accentInk)
-			checkSpace = 34
+			view.canvas.DrawIcon(icons.Check, ui.Rect{X: box.X + box.Width - 26, Y: footY + 3, Width: 14, Height: 14}, view.palette.accent)
+			checkSpace = 32
 		}
 		textX := box.X + 31
 		textW := max(40, box.X+box.Width-checkSpace-textX)
@@ -1096,7 +1093,12 @@ func (view settingsView) paintShortcuts(bounds ui.Rect) {
 				state.settings.feedback = local("按新快捷键，Esc 取消", "Press a shortcut, Esc to cancel")
 			})
 			changed := state.preferences.Shortcuts != state.preferences.Shortcuts.Reset(action)
-			view.buttonNamed(shortcutResetButtons.At(int(action)), local("重置", "Reset"), local("重置 ", "Reset ")+local(zh, en), ui.Rect{X: row.X + 154, Y: row.Y, Width: 56, Height: row.Height}, false, changed, func() {
+			resetLabel := local("重置", "Reset")
+			resetVariant := btnGhost
+			if changed {
+				resetVariant = btnSecondary
+			}
+			view.buttonVariant(shortcutResetButtons.At(int(action)), resetLabel, gfx.Icon{}, ui.Rect{X: row.X + 154, Y: row.Y, Width: 56, Height: row.Height}, resetVariant, changed, func() {
 				defaults := state.preferences.Shortcuts.Reset(action)
 				if err := defaults.Validate(); err != nil {
 					for _, chord := range defaults.Chords(action) {
@@ -1214,85 +1216,64 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	prefs := state.preferences
 	appearance := readingAppearance(prefs.ReadingTheme, state.dark, view.palette)
 	card := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.typographyPreviewH()}
-	view.canvas.Elevate(card, radiusCard, gfx.ShadowSM)
 	view.canvas.RoundedBorder(card, radiusCard, 1, appearance.tableBorder, appearance.palette.background)
 
-	themeName := local("标准纸面", "Standard")
+	themeName := local("标准", "Standard")
 	switch prefs.ReadingTheme {
 	case "soft":
-		themeName = local("柔和护眼", "Soft Sage")
+		themeName = local("柔和", "Soft Sage")
 	case "github":
 		themeName = "GitHub"
 	case "parchment":
-		themeName = local("羊皮纸卷", "Parchment")
+		themeName = local("羊皮纸", "Parchment")
 	case "academic":
-		themeName = local("典雅长文", "Classic")
+		themeName = local("典雅", "Classic")
 	case "nord":
 		themeName = "Nord"
 	}
 	lineLabel := local("标准行距", "Standard")
-	lineStep := float32(20)
+	lineStep := float32(19)
 	switch prefs.LineSpacing {
 	case "compact":
 		lineLabel = local("紧凑行距", "Compact")
-		lineStep = 17
+		lineStep = 16
 	case "relaxed":
 		lineLabel = local("宽松行距", "Relaxed")
-		lineStep = 23
+		lineStep = 22
 	}
 	widthLabel := local("标准栏宽", "Standard")
-	rulerRatio := float32(0.58)
 	switch prefs.EditorWidth {
 	case "wide":
 		widthLabel = local("宽屏栏宽", "Wide")
-		rulerRatio = 0.78
 	case "full":
-		widthLabel = local("全宽展卷", "Full")
-		rulerRatio = 0.96
+		widthLabel = local("全宽", "Full")
 	}
 	fontTag := ""
 	if prefs.BodyFont == "mono" {
 		fontTag = local(" · 等宽", " · Mono")
 	}
-	meta := strconv.Itoa(prefs.ReadingSize) + "px · " + lineLabel + " · " + widthLabel + fontTag
+	meta := themeName + " · " + strconv.Itoa(prefs.ReadingSize) + "px · " + lineLabel + " · " + widthLabel + fontTag
 
-	// Header strip inside archival manuscript sheet
+	// Quiet paper specimen: clean top caption without busy pill/ruler clutter
 	padX := float32(20)
-	headY := card.Y + 8
-	view.canvas.Rounded(ui.Rect{X: card.X + padX, Y: headY + 5, Width: 7, Height: 7}, 4, appearance.link)
-	view.label(themeName, ui.Rect{X: card.X + padX + 13, Y: headY, Width: 96, Height: 17}, 11, gfx.WeightSemibold, appearance.palette.inkSecondary)
-
-	// Right miniature page-width ruler + metadata pill
-	rulerW := float32(58)
-	rulerTrack := ui.Rect{X: card.X + card.Width - padX - rulerW, Y: headY + 7, Width: rulerW, Height: 4}
-	view.canvas.Rounded(rulerTrack, 2, appearance.tableBorder)
-	fillW := rulerW * rulerRatio
-	view.canvas.Rounded(ui.Rect{X: rulerTrack.X + (rulerW-fillW)/2, Y: rulerTrack.Y, Width: fillW, Height: 4}, 2, appearance.link)
-
-	metaSize := state.uiSize(10.5)
-	metaStyle := gfx.TextStyle{Size: metaSize, Weight: gfx.WeightMedium, Color: appearance.palette.muted}
-	metaW := min(card.Width*0.46, view.canvas.TextWidthStyle(meta, metaStyle)+16)
-	metaRect := ui.Rect{X: rulerTrack.X - metaW - 10, Y: headY - 1, Width: metaW, Height: view.palette.scaled(19)}
-	view.canvas.RoundedBorder(metaRect, radiusPill, 1, appearance.tableBorder, appearance.palette.bar)
-	view.canvas.LabelCenter(ellipsizeStyle(view.canvas, meta, metaW-10, metaStyle), metaRect, metaStyle)
-
-	view.canvas.Fill(ui.Rect{X: card.X + padX, Y: card.Y + 29, Width: card.Width - 2*padX, Height: 1}, appearance.tableBorder)
-
-	// Manuscript body sample (H1 + prose + quote strip)
 	mono := prefs.BodyFont == "mono"
 	innerW := max(120, card.Width-2*padX)
-	titleRect := ui.Rect{X: card.X + padX, Y: card.Y + 34, Width: innerW, Height: view.palette.scaled(18)}
-	view.canvas.Label(ellipsizeWeight(view.canvas, local("墨栈 · 书案手稿实时预览", "MarkStack · Live Manuscript Specimen"), titleRect.Width, state.uiSize(14), gfx.WeightSemibold), titleRect, gfx.TextStyle{
+	view.canvas.Label(ellipsize(view.canvas, meta, innerW, state.uiSize(10.5)), ui.Rect{X: card.X + padX, Y: card.Y + 10, Width: innerW, Height: 14}, gfx.TextStyle{
+		Size: state.uiSize(10.5), Weight: gfx.WeightMedium, Color: appearance.palette.muted,
+	})
+
+	titleRect := ui.Rect{X: card.X + padX, Y: card.Y + 29, Width: innerW, Height: view.palette.scaled(19)}
+	view.canvas.Label(ellipsizeWeight(view.canvas, local("墨栈 · 排版预览", "MarkStack · Specimen"), titleRect.Width, state.uiSize(14), gfx.WeightSemibold), titleRect, gfx.TextStyle{
 		Size: state.uiSize(14), Weight: gfx.WeightSemibold, Color: appearance.palette.ink, Mono: mono,
 	})
-	bodyY := titleRect.Y + titleRect.Height + (lineStep-16)*0.15 + 1
+	bodyY := titleRect.Y + titleRect.Height + 2
 	bodyRect := ui.Rect{X: card.X + padX, Y: bodyY, Width: innerW, Height: view.palette.scaled(16)}
 	view.canvas.Label(ellipsize(view.canvas, local("纯文本之上见字如面，标题、脚注[^1]与引文皆遵循出版级排印韵律。", "Plain text calibrated for long-form focus — headings, footnotes[^1], and quiet rhythm."), bodyRect.Width, state.uiSize(11.5)), bodyRect, gfx.TextStyle{
 		Size: state.uiSize(11.5), Weight: gfx.WeightRegular, Color: appearance.palette.inkSecondary, Mono: mono,
 	})
-	quoteY := min(card.Y+card.Height-19, bodyY+lineStep-2)
-	view.canvas.Rounded(ui.Rect{X: card.X + padX, Y: quoteY + 2, Width: 3, Height: 12}, 1.5, appearance.link)
-	view.canvas.Label(ellipsize(view.canvas, local("“写作不是填写表单，而是在一张安静的纸上梳理思想。”", "“Writing belongs on a calm sheet of paper, never a dashboard.”"), innerW-12, state.uiSize(10.5)), ui.Rect{X: card.X + padX + 10, Y: quoteY, Width: innerW - 12, Height: 15}, gfx.TextStyle{
+	quoteY := min(card.Y+card.Height-19, bodyY+lineStep)
+	view.canvas.Rounded(ui.Rect{X: card.X + padX, Y: quoteY + 2, Width: 2.5, Height: 11}, 1.25, appearance.link)
+	view.canvas.Label(ellipsize(view.canvas, local("“写作是在安静的纸面上梳理思想。”", "“Writing belongs on a calm sheet of paper.”"), innerW-12, state.uiSize(10.5)), ui.Rect{X: card.X + padX + 9, Y: quoteY, Width: innerW - 12, Height: 15}, gfx.TextStyle{
 		Size: state.uiSize(10.5), Italic: true, Color: appearance.palette.muted, Mono: mono,
 	})
 }
@@ -1341,11 +1322,13 @@ func (view settingsView) paintKeycapButton(id gfx.ID, caption, label string, bou
 	x := bounds.X + bounds.Width - totalW - 2
 	capH := min(bounds.Height-2, float32(24))
 	capY := bounds.Y + (bounds.Height-capH)/2
+	keyFill := view.palette.bar
+	if view.state.dark {
+		keyFill = view.palette.elevated
+	}
 	for i, tok := range tokens {
 		capRect := ui.Rect{X: x, Y: capY, Width: widths[i], Height: capH}
-		// 2px lower keycap lip for subtle mechanical depth
-		view.canvas.Rounded(ui.Rect{X: capRect.X, Y: capRect.Y + 2, Width: capRect.Width, Height: capRect.Height}, radiusSM, view.palette.well)
-		view.canvas.RoundedBorder(capRect, radiusSM, 1, view.palette.borderControl, view.palette.elevated)
+		view.canvas.RoundedBorder(capRect, radiusSM, 1, view.palette.borderControl, keyFill)
 		view.canvas.LabelCenter(tok, capRect, keyStyle)
 		x += widths[i] + gap
 	}
@@ -1424,30 +1407,23 @@ func (view settingsView) paintReadingThemes(bounds ui.Rect) {
 		border, stroke, fill := view.palette.border, float32(1), view.palette.elevated
 		if active {
 			border, stroke = view.palette.accent, 1.5
-			view.canvas.Elevate(box, radiusMD, gfx.ShadowSM)
-		} else {
-			view.canvas.Elevate(box, radiusMD, gfx.ShadowXS)
-			if view.canvas.Hovered() == option.id {
-				border = view.palette.borderControl
-				fill = view.palette.elevated.Mix(view.palette.ink, 0.025)
-			}
+		} else if view.canvas.Hovered() == option.id {
+			border = view.palette.borderControl
+			fill = view.palette.elevated.Mix(view.palette.ink, 0.025)
 		}
 		view.canvas.RoundedBorder(box, radiusMD, stroke, border, fill)
-		miniPage := ui.Rect{X: box.X + 8, Y: box.Y + (box.Height-32)/2, Width: 38, Height: 32}
+		miniPage := ui.Rect{X: box.X + 8, Y: box.Y + (box.Height-30)/2, Width: 34, Height: 30}
 		view.canvas.RoundedBorder(miniPage, radiusSM, 1, appearance.tableBorder, appearance.palette.background)
-		view.canvas.Rounded(ui.Rect{X: miniPage.X + 4, Y: miniPage.Y + 4, Width: 2.5, Height: 24}, 1, appearance.link)
-		view.canvas.Label("Aa", ui.Rect{X: miniPage.X + 9, Y: miniPage.Y + 3, Width: 21, Height: 14}, gfx.TextStyle{
+		view.canvas.Label("Aa", ui.Rect{X: miniPage.X + 6, Y: miniPage.Y + 3, Width: 22, Height: 14}, gfx.TextStyle{
 			Size: 11, Weight: gfx.WeightSemibold, Color: appearance.palette.ink,
 		})
-		view.canvas.Rounded(ui.Rect{X: miniPage.X + 9, Y: miniPage.Y + 19, Width: 23, Height: 2}, 1, appearance.palette.muted.WithAlpha(0.48))
-		view.canvas.Rounded(ui.Rect{X: miniPage.X + 9, Y: miniPage.Y + 24, Width: 16, Height: 2}, 1, appearance.palette.muted.WithAlpha(0.30))
+		view.canvas.Rounded(ui.Rect{X: miniPage.X + 6, Y: miniPage.Y + 19, Width: 20, Height: 2}, 1, appearance.palette.muted.WithAlpha(0.45))
+		view.canvas.Rounded(ui.Rect{X: miniPage.X + 6, Y: miniPage.Y + 23, Width: 14, Height: 2}, 1, appearance.palette.muted.WithAlpha(0.28))
 
 		rightInset := float32(8)
 		if active {
-			checkBadge := ui.Rect{X: box.X + box.Width - 22, Y: box.Y + 6, Width: 15, Height: 15}
-			view.canvas.Rounded(checkBadge, radiusPill, view.palette.accentFill)
-			view.canvas.DrawIcon(icons.Check, checkBadge.Inset(gfx.All(2.5)), view.palette.accentInk)
-			rightInset = 26
+			view.canvas.DrawIcon(icons.Check, ui.Rect{X: box.X + box.Width - 21, Y: box.Y + (box.Height-13)/2, Width: 13, Height: 13}, view.palette.accent)
+			rightInset = 25
 		}
 		textX := miniPage.X + miniPage.Width + 8
 		textW := max(20, box.X+box.Width-rightInset-textX)

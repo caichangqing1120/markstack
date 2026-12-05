@@ -554,8 +554,8 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	upperH := view.palette.scaled(84)
 	badge := ui.Rect{X: colophon.X + settingsInset, Y: colophon.Y + (upperH-46)/2, Width: 46, Height: 46}
 	view.canvas.Elevate(badge, radiusLG, gfx.ShadowXS)
-	view.canvas.Rounded(badge, radiusLG, view.palette.accentFill)
-	view.canvas.DrawIcon(icons.MarkstackMark, badge.Inset(gfx.All(10)), view.palette.accentInk)
+	view.canvas.Rounded(badge, radiusLG, view.palette.primaryFill)
+	view.canvas.DrawIcon(icons.MarkstackMark, badge.Inset(gfx.All(10)), view.palette.primaryInk)
 
 	copyLabel, copyIcon := local("复制诊断信息", "Copy diagnostics"), icons.Copy
 	if panel.copied {
@@ -573,12 +573,12 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	titleW := min(textW, view.canvas.TextWidthWeight(titleStr, state.uiSize(16.5), gfx.WeightSemibold)+2)
 	view.label(titleStr, ui.Rect{X: textX, Y: titleTop, Width: titleW, Height: view.palette.scaled(22)}, 16.5, gfx.WeightSemibold, view.palette.ink)
 	verSize := state.uiSize(11)
-	verStyle := gfx.TextStyle{Size: verSize, Weight: gfx.WeightSemibold, Color: view.palette.accent, Mono: true}
+	verStyle := gfx.TextStyle{Size: verSize, Weight: gfx.WeightSemibold, Color: view.palette.inkSecondary, Mono: true}
 	verX := textX + titleW + 10
 	if availVer := textX + textW - verX; availVer > 40 {
 		verW := min(availVer, view.canvas.TextWidthStyle(verText, verStyle)+18)
 		verPill := ui.Rect{X: verX, Y: titleTop + view.palette.scaled(2), Width: verW, Height: view.palette.scaled(19)}
-		view.canvas.Rounded(verPill, radiusPill, view.palette.selected)
+		view.canvas.RoundedBorder(verPill, radiusPill, 1, view.palette.border, view.palette.bar)
 		view.canvas.LabelCenter(ellipsizeStyle(view.canvas, verText, verW-8, verStyle), verPill, verStyle)
 	}
 	view.label(local("本地优先、原文无损的跨平台 Markdown 写作工作室", "Local-first, lossless cross-platform Markdown writing studio"), ui.Rect{X: textX, Y: titleTop + view.palette.scaled(24), Width: textW, Height: view.palette.scaled(18)}, 12, gfx.WeightRegular, view.palette.muted)

@@ -97,6 +97,7 @@ func TestSettingsSyncEncryptedBackupAndWebDAVRoundTrip(t *testing.T) {
 	}
 
 	// Configure WebDAV sync & run remote push + pull.
+	clickID(t, driver, syncProviderSelectID)
 	clickID(t, driver, syncProviderWebDAVID)
 	clickID(t, driver, syncDAVEndpointID)
 	if err := driver.Type(davServer.URL + "/dav"); err != nil {

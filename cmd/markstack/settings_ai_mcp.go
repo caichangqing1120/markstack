@@ -1735,7 +1735,7 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 		if latX+latW <= controls.X-8 {
 			top := y + (view.subRowH()-view.palette.scaled(36))/2
 			latRect := ui.Rect{X: latX, Y: top + view.palette.scaled(1), Width: latW, Height: view.palette.scaled(18)}
-			view.canvas.RoundedBorder(latRect, radiusPill, 1, view.palette.success.WithAlpha(0.28), view.palette.successBg)
+			view.canvas.RoundedBorder(latRect, radiusPill, 1, view.palette.elevated.Mix(view.palette.success, 0.35), view.palette.elevated.Mix(view.palette.success, 0.10))
 			view.canvas.LabelCenter(latText, latRect, latStyle)
 		}
 	}

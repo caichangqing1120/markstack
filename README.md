@@ -17,7 +17,7 @@ English | [简体中文](README.zh-CN.md)
 
 ---
 
-MarkStack (墨栈) is a native desktop Markdown workspace built in **Go 1.26** and **[Viva](https://github.com/vivaui/viva)**. No Electron, no WebView, no cloud lock-in — just crisp GPU-accelerated typography, offline math & diagram rendering, professional PDF/DOCX/HTML export, and fast local workspace management across **macOS, Windows, and Linux**.
+MarkStack (墨栈) is a native desktop Markdown workspace built in **Go 1.26** and **[Viva](https://github.com/vivaui/viva)**. No Electron, no WebView, no cloud lock-in — just crisp GPU-accelerated typography, offline math & diagram rendering, end-to-end encrypted backup & multi-cloud sync, professional PDF/DOCX/HTML/PNG export, and fast local knowledge base workflows across **macOS, Windows, and Linux**.
 
 ## Screenshots
 
@@ -37,52 +37,50 @@ MarkStack (墨栈) is a native desktop Markdown workspace built in **Go 1.26** a
 
 | Category | Capabilities |
 | :--- | :--- |
-| **Four-Mode Seamless Writing** | Switch effortlessly between WYSIWYG **Edit**, **Source**, **Split**, and distraction-free **Read** modes; supports Slash command menu (`/`), auto-trigger Markdown syntax, selection format bubble, typewriter & focus modes, and GFM table editing. |
-| **Offline Math & Diagrams** | Pure-Go native **LaTeX math** (`$inline$` / `$$block$$`) and **Mermaid** (`flowchart`, `graph`, `sequenceDiagram`) vector rendering — zero WebView, works 100% offline. |
-| **47+ Language Syntax Highlighting** | Powered by `chroma/v2` for both fenced Markdown code blocks (with language badge + one-click Copy) and standalone code files — including `SQL` (`mysql`, `postgresql`, `plsql`, `sqlite`), `Go`, `Java`, `Rust`, `C/C++`, `C#`, `Python`, `TypeScript`, `YAML`, `TOML`, `Dockerfile`, `Nginx`, `GraphQL`, `Protobuf`, `Diff`, `PowerShell`, and more. |
-| **Professional PDF, DOCX & HTML Export** | Pure-Go **PDF** export with bundled Noto Sans SC font, running header/footer page numbers, 3 page layouts (`Standard` for everyday docs, `Compact` for dense notes, `Formal` with wider margins & generous spacing for reports/printing), clickable `[TOC]` table of contents, and `/Outlines` sidebar bookmarks; pure-Go **DOCX** export with native Word heading outlines & embedded images; offline self-contained **HTML** export. |
-| **6 Curated Themes & Modern Settings** | Light & Dark modes paired with 6 reading themes (`Standard`, `Soft`, `GitHub`, `Parchment` warm paper, `Classic` high-contrast paper style for long-form reading, `Nord`), live theme swatches, bilingual UI (`简体中文` / `English`), and adjustable UI text scaling. |
-| **Local Images & Optional Cloud Upload** | By default, pasted images are saved into your local `assets/` folder (with orphan image audit & Trash cleanup). If you publish articles online and want public image URLs instead of local files, configure **Settings → Image Upload** with your own HTTP upload endpoint or S3-compatible bucket (AWS S3 / Cloudflare R2 / MinIO / Aliyun OSS): pasted images upload automatically and insert their URL (with one-click fallback to local `assets/` if offline, and `0600` private credential storage). |
-| **Workspace Intelligence & Safety** | Live word/character/reading-time stats, foldable Outline with search, workspace **Backlinks**, **Command Palette** (`Primary+Shift+P`), **Quick Open** (`Primary+P`), external disk change conflict banner, crash-safe recovery journal, and signed multi-base delta auto-updates. |
+| **Four-Mode Seamless Writing** | Switch effortlessly between WYSIWYG **Edit**, **Source**, **Split**, and distraction-free **Read** modes; supports Slash command menu (`/` with footnotes, YAML front matter & 6 Mermaid templates), live inline formatting state detection (`**`, `*`, `<u>`, `~~`, `` ` ``, `==`), selection format bubble, typewriter & focus modes, and GFM table editing with row duplicate / move up / move down actions. |
+| **Offline Math & Diagrams** | Pure-Go native **LaTeX math** (`$inline$` / `$$block$$`) and **Mermaid** (`flowchart`, `sequenceDiagram`, `stateDiagram`, `classDiagram`, `erDiagram`, `pie`) vector rendering — zero WebView, 100% offline. |
+| **47+ Language Syntax Highlighting** | Powered by `chroma/v2` across editor fenced code blocks, standalone code files, **AI reply code cards**, and **PDF & HTML exports** — covering `Go`, `Rust`, `Python`, `TypeScript`, `Java`, `C/C++`, `C#`, `SQL` (`mysql`, `postgresql`, `plsql`, `sqlite`), `YAML`, `TOML`, `Dockerfile`, `Nginx`, `GraphQL`, `Protobuf`, `Diff`, `PowerShell`, and more. |
+| **Professional PDF, DOCX, HTML & PNG Export** | Pure-Go **PDF** export (bundled Noto Sans SC font, running header/footer page numbers, 3 page presets: `Standard`, `Compact`, `Formal`, clickable `[TOC]` & `/Outlines` bookmarks, syntax-highlighted wrapped code blocks); **DOCX** export with native Word heading outlines & embedded images; offline CSP-safe **HTML** export with dynamic `<title>`, syntax highlighting & automatic dark mode; **Long PNG** export and **4 Rich Text Copy themes** (`Classic`, `Blue`, `Editorial`, `Dark`). |
+| **6 Reading Themes & Word Goals** | Light & Dark modes paired with 6 reading themes (`Standard`, `Soft`, `GitHub`, `Parchment`, `Classic`, `Nord`), optional system/monospace body font, live manuscript preview card, bilingual UI (`简体中文` / `English`), UI scaling, and **Writing Word-Count Goals** (`500` / `1000` / `2000` / `5000`) with live progress inside the Document Statistics popover. |
+| **Wikilinks, Diff History & Media Manager** | Caret-anchored `[[` wikilink completion with UTF-8/CJK support, `#heading` anchor filtering, and one-click note creation; **Backlinks** (linked & unlinked mentions); **Local Version History** two-pane line-diff modal with full preview toggle and snapshot deletion; **Media Manager** auditing referenced vs. orphan workspace images with vector checkboxes, select-all, and safe Trash cleanup. |
+| **Command Palette v2 & Quick Open** | Unified spotlight palette supporting `Primary + P` quick open (across `.md`, `.mh`, and code files), `>` for commands, `#` to filter and jump to headings in the active document, plus full-text workspace search (`Primary + Shift + F`) and customizable shortcuts with conflict & reserved-key feedback. |
+| **Local Images & Cloud Upload** | Default local `assets/` storage or custom HTTP / S3-compatible image upload (AWS S3, Cloudflare R2, MinIO, Aliyun OSS) in **Settings → Image Upload**, with one-click local fallback if offline and `0600` credential storage. |
 
 In Rendered mode, use **Paragraph → Center heading** (or the heading's context menu) to center a Markdown heading without inserting spaces. The file retains its `#` heading and stores the alignment as an invisible `<!-- markstack:heading-center -->` marker on the same line. Other Markdown editors still recognize the heading, though they may display it left-aligned.
 
-## AI Assistant
+## Encrypted Backup & Multi-Cloud Sync
 
-In **Settings → AI Assistant**, add and switch between API or local CLI providers and discover available models directly in the Models card. API providers support custom endpoints, explicit OpenAI Chat, OpenAI Responses, Anthropic Messages, or Ollama Chat protocols, and Bearer or `x-api-key` authentication. Local CLI providers use installed Claude Code, Codex, OpenCode, Pi, or Qoder executables with tool and hook controls. Generate text in the editor, then review and apply it from the canvas. External read-only MCP sources configured in **Settings → MCP** support custom environment variables for stdio and custom headers for HTTP.
+In **Settings → Vault & Sync**, export/restore standalone **AES-256-GCM** encrypted `.msbackup` archives locally or enable multi-device cloud sync over **WebDAV**, **S3**, or **Git**:
+- **Zero-Knowledge Encryption**: Passphrases and provider credentials are stored locally with strict `0600` permissions; only AES-256-GCM encrypted archives leave your device.
+- **Background Auto-Sync**: Document saves, auto-saves, and preference changes schedule a 15-second debounced background sync that continues running cleanly even after closing Settings and drains gracefully on exit.
+- **Granular Sync Scopes**: Independently choose whether to include **Preferences** (appearance, typography, export settings & shortcuts), **AI Assistant, MCP & Image Upload config** (`config/ai.json` and `config/imagehost.json`), and **Active workspace Markdown notes** (`.md` notes).
 
-## Local MCP Server
+## AI Assistant & Local MCP Server
 
-Open **Settings → MCP** and enable the local server. Connected clients can read the active document and query the open workspace. Enable the separate write switch to let clients request edits or exports. Each request still needs your approval in MarkStack.
-
-- Choose a client from the dropdown and select **Copy config** for a `--mcp-stdio` template. Templates are available for Claude Desktop, Cursor, Claude Code, Codex, OpenCode, VS Code, Windsurf, and Antigravity. The bridge reads the current port and token from the private runtime file. **HTTP** copies only the loopback URL.
-- The default port is `27182`. If another program occupies it at startup or first enablement, MarkStack saves and displays a nearby free port. Manually edited ports report a conflict so you can choose another port.
-- **Codex** — Run `codex mcp add markstack -- "/absolute/path/to/markstack" --mcp-stdio` with the executable path from the copied configuration.
-
-Keep the MarkStack window open while using the bridge. The loopback HTTP endpoint uses `POST /mcp` with JSON responses. The temporary bearer token expires when MarkStack closes and is read automatically by the stdio bridge.
+In **Settings → AI Assistant**, add and switch between cloud APIs (OpenAI Chat, OpenAI Responses, Anthropic Messages, Ollama Chat) or local CLI providers (Claude Code, Codex, OpenCode, Pi, Qoder), probe available models, and chat directly in the right sidebar or inline canvas bar:
+- **Structured AI Chat**: Fenced code blocks render as syntax-highlighted cards with **Copy** and **Insert** buttons; model reasoning renders in a collapsible **Reasoning** drawer; supports single-click **Retry**, attaching the active document, and toggling **Attach Selection**. Every AI document edit goes through an interactive diff review card before modifying your file.
+- **Local MCP Server & External Sources**: In **Settings → MCP**, expose your workspace to Claude Desktop, Cursor, Claude Code, Codex, OpenCode, VS Code, Windsurf, or Antigravity over `--mcp-stdio` or loopback HTTP (`POST /mcp`, default port `27182`) with explicit read/write approval, and attach read-only external MCP resources directly via `@ Reference`.
+  - **Codex** — Run `codex mcp add markstack -- "/absolute/path/to/markstack" --mcp-stdio` with the executable path from the copied configuration.
 
 ## Keyboard Shortcuts
 
-> `Primary` is `⌘` (Command) on macOS and `Ctrl` on Windows / Linux.
+> `Primary` is `⌘` (Command) on macOS and `Ctrl` on Windows / Linux. All bindings are customizable in **Settings → Shortcuts**.
 
-| Action | Shortcut |
+| Action | Default Shortcut |
 | :--- | :--- |
 | Command Palette | `Primary + Shift + P` |
 | Quick Open File / Tab | `Primary + P` |
 | Settings | `Primary + ,` |
 | Save / Save As | `Primary + S` / `Primary + Shift + S` |
-| Switch Tab 1–9 | `Primary + 1..9` |
+| Switch Tab 1–9 | `Alt + 1..9` |
 | Source / Split / Read Mode | `Primary + Alt + 1` / `2` / `3` |
 | Filter Files / Workspace Search / Find in Doc | `Primary + F` / `Primary + Shift + F` / `Primary + Alt + F` |
 
 ## Installation & First Launch (Unnotarized Builds)
 
-Pre-built binaries currently have no Apple Developer notarization or Windows Authenticode certificate. Beta macOS bundles are signed ad hoc for the in-app updater, but this does not satisfy Gatekeeper for the first browser download. The signed beta update feed verifies full downloads and delta patches independently of developer signing:
+Pre-built binaries currently have no Apple Developer notarization or Windows Authenticode certificate. Beta macOS bundles are signed ad hoc for the in-app updater, while the signed release metadata verifies full packages and binary delta patches before restarting. In **Settings → About & Updates**, you can check manually, enable automatic background checks/downloads, or switch between **Stable** and **Beta** channels.
 
-In **Settings > About & Updates**, **Check on startup** checks once, while **Automatic updates** (off by default) checks five seconds after launch and every hour, then downloads a verified update. Installation always asks before restarting and requires unsaved documents to be saved or the update deferred. Beta builds default to the beta feed; stable builds default to the stable feed.
-You can instead choose either update channel in that panel. Switching channels never applies a patch from the other channel: it downloads the verified full package (including when the channel has the same version), and never automatically downgrades to an older version. Within one channel, an unavailable or unusable delta falls back to the full package.
-
-- **macOS**: After dragging `MarkStack.app` into `/Applications`, if macOS reports *"MarkStack is damaged"* or *"cannot be verified"*, remove the quarantine attribute with one command and launch:
+- **macOS**: After dragging `MarkStack.app` into `/Applications`, if macOS reports *"MarkStack is damaged"* or *"cannot be verified"*, remove the quarantine attribute and launch:
   ```sh
   xattr -dr com.apple.quarantine /Applications/MarkStack.app
   open /Applications/MarkStack.app
@@ -102,8 +100,9 @@ Requires **Go 1.26+** and the platform prerequisites documented by Viva.
 go run ./cmd/markstack
 go run ./cmd/markstack ./examples
 
-# Run tests
+# Run tests (native & headless vivahead)
 go test ./...
+go test -tags vivahead ./...
 
 # Package macOS .app (unsigned local build)
 bash scripts/package.sh --no-sign

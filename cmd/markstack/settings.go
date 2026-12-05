@@ -390,9 +390,9 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		name, subtitle string
 	}{
 		{settingsGeneral, 0, settingsGeneralID, icons.Settings2, local("外观与通用", "General"), local("挑选日夜纸张配色、界面语言与工作台标签行为", "Choose light or dark desk atmosphere, language, and workspace tabs")},
-		{settingsWriting, 0, settingsWritingID, icons.Pencil, local("写作与导出", "Typography & Export"), local("所见微缩手稿预览、阅读主题与出版级 PDF 版式", "Live manuscript preview, reading themes, and PDF page layout")},
+		{settingsWriting, 0, settingsWritingID, icons.Pencil, local("写作与导出", "Typography & Export"), local("正文字体与实时排版预览、阅读主题、PDF 导出与富文本复制", "Body font, live preview, reading themes, PDF export & rich copy")},
 		{settingsShortcuts, 0, settingsShortcutsID, icons.Keyboard, local("快捷键", "Shortcuts"), local("为写作、格式与命令面板定制高效键位", "Customize tactile keyboard shortcuts for writing and commands")},
-		{settingsImageHost, 1, settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Assets"), local("管理本地 assets/ 存储或接入 S3 与图床端点", "Manage local asset folders or cloud S3/HTTP image hosting")},
+		{settingsImageHost, 1, settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Upload"), local("管理本地 assets/ 保存，或配置自定义 HTTP / S3 对象存储自动上传", "Save images locally in assets/ or auto-upload to HTTP / S3 storage")},
 		{settingsSync, 1, settingsSyncID, icons.RefreshCw, local("备份与同步", "Vault & Sync"), local("端到端 AES-256-GCM 本地加密保险库与多端云同步", "End-to-end encrypted vault backups and multi-device sync")},
 		{settingsAI, 2, settingsAIID, icons.NotebookPen, local("AI 助手", "AI Assistant"), local("连接本地 CLI 与云端模型，作为你的写作搭档", "AI writing partner powered by local CLIs or model APIs")},
 		{settingsMCP, 2, settingsMCPID, icons.Workflow, "MCP", local("向外部工具开放当前工作区或接入只读资料源", "Expose workspace over MCP or connect external read-only sources")},
@@ -457,9 +457,6 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		headerSub = local("快速跳转至匹配的写作偏好与工具配置", "Jump directly to matching settings and preferences")
 	}
 	headerW := max(80, closeBounds.X-colX-14)
-	view.label(headerTitle, ui.Rect{X: colX, Y: viewport.Y + topSafe - 2, Width: headerW, Height: 26}, 21, gfx.WeightSemibold, palette.ink)
-	view.label(headerSub, ui.Rect{X: colX, Y: viewport.Y + topSafe + 23, Width: headerW, Height: 17}, 12, gfx.WeightRegular, palette.muted)
-
 	feedback := panel.feedback
 	if panel.section == settingsImageHost && state.imageHost.form != nil {
 		feedback = state.imageHost.form.feedback
@@ -471,10 +468,32 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		feedback = state.settingsError
 	}
 	body := ui.Rect{X: colX, Y: viewport.Y + topSafe + 46, Width: bodyW, Height: max(80, viewport.Height-topSafe-52)}
+	inlineBanner := false
+	var bannerRect ui.Rect
 	if feedback != "" {
-		body.Height -= 30
-		barRect := ui.Rect{X: body.X, Y: body.Y + body.Height + 6, Width: body.Width - 10, Height: 24}
-		view.label(feedback, barRect, 12, gfx.WeightMedium, palette.inkSecondary)
+		pillW := min(max(float32(220), canvas.TextWidthWeight(feedback, state.uiSize(12), gfx.WeightMedium)+48), max(float32(220), closeBounds.X-colX-200))
+		if closeBounds.X-colX >= 480 {
+			inlineBanner = true
+			bannerRect = ui.Rect{X: closeBounds.X - pillW - 12, Y: viewport.Y + topSafe + 2, Width: pillW, Height: palette.scaled(32)}
+			headerW = min(headerW, max(80, bannerRect.X-colX-12))
+		} else {
+			w := min(body.Width-24, pillW)
+			bannerRect = ui.Rect{X: body.X + (body.Width-w)/2, Y: body.Y + body.Height - palette.scaled(42), Width: w, Height: palette.scaled(34)}
+		}
+	}
+	view.label(headerTitle, ui.Rect{X: colX, Y: viewport.Y + topSafe - 2, Width: headerW, Height: 26}, 21, gfx.WeightSemibold, palette.ink)
+	view.label(headerSub, ui.Rect{X: colX, Y: viewport.Y + topSafe + 23, Width: headerW, Height: 17}, 12, gfx.WeightRegular, palette.muted)
+	if feedback != "" {
+		if inlineBanner {
+			view.paintFeedbackBanner(bannerRect, feedback)
+		} else {
+			defer func(rect ui.Rect, msg string) {
+				canvas.PushLayer(11)
+				canvas.Elevate(rect, radiusMD, gfx.ShadowMD)
+				view.paintFeedbackBanner(rect, msg)
+				canvas.PopLayer()
+			}(bannerRect, feedback)
+		}
 	}
 	contentWidth = max(0, body.Width-gutter-10)
 	if panel.reset {
@@ -996,7 +1015,7 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	}
 	view.options(view.row(card, 0, local("正文字体", "Body font"), settingsShortControl), bodyFont, []settingOption{
 		{bodyFontSystemID, "system", local("系统默认", "System"), local("使用系统默认正文字体", "Use system proportional font")},
-		{bodyFontMonoID, "mono", local("等宽打字机", "Monospace"), local("使用等宽字体阅读与导出", "Use monospace font for reading and export")},
+		{bodyFontMonoID, "mono", local("等宽打字机", "Monospace"), local("使用等宽字体进行编辑与阅读", "Use monospace font for editing and reading")},
 	}, func(next *session.Preferences, value string) {
 		if value == "system" {
 			value = ""
@@ -1087,7 +1106,7 @@ func (view settingsView) paintShortcuts(bounds ui.Rect) {
 			}
 			capturing := state.settings.capturing == action
 			if capturing {
-				caption = local("请按快捷键…", "Press shortcut…")
+				caption = local("按下新键…", "Press keys…")
 			}
 			keycapRect := ui.Rect{X: row.X, Y: row.Y + 1, Width: 146, Height: row.Height - 2}
 			view.paintKeycapButton(shortcutBindingButtons.At(int(action)), caption, local(zh, en)+": "+caption, keycapRect, capturing, func() {
@@ -1096,7 +1115,7 @@ func (view settingsView) paintShortcuts(bounds ui.Rect) {
 					return
 				}
 				state.settings.capturing = action
-				state.settings.feedback = local("按新快捷键，Esc 取消", "Press a shortcut, Esc to cancel")
+				state.settings.feedback = local("正在录制「"+zh+"」快捷键：请按下组合键，按 Esc 取消", "Recording "+en+": press a shortcut, Esc to cancel")
 			})
 			changed := state.preferences.Shortcuts != state.preferences.Shortcuts.Reset(action)
 			resetLabel := local("重置", "Reset")
@@ -1175,17 +1194,20 @@ func (state *model) captureSettingsShortcut(event gfx.KeyEvent) gfx.EventResult 
 	}
 	chord, ok := keymap.FromEvent(event)
 	if !ok || chord.Modifiers&(gfx.ModifierControl|gfx.ModifierMeta|gfx.ModifierAlt) == 0 && (chord.Key < gfx.KeyF1 || chord.Key > gfx.KeyF12) {
-		state.settings.feedback = state.local("请使用组合键或功能键", "Use a modified shortcut or function key")
+		state.settings.feedback = state.local("需搭配修饰键（Cmd/Ctrl/Alt）或使用功能键 F1–F12", "Use a modifier (Cmd/Ctrl/Alt) or F1–F12")
 		return result
 	}
 	updated, err := state.preferences.Shortcuts.Bind(state.settings.capturing, chord)
 	if err != nil {
 		var conflict *keybindings.ConflictError
-		if errors.As(err, &conflict) {
+		switch {
+		case errors.As(err, &conflict):
 			zh, en, _ := conflict.With.Labels()
 			state.settings.feedback = state.local("与“"+zh+"”冲突，未修改", "Conflicts with "+en+"; unchanged")
-		} else {
-			state.settings.feedback = state.local("此快捷键不可使用", "This shortcut is unavailable")
+		case errors.Is(err, keybindings.ErrReservedChord):
+			state.settings.feedback = state.local("该组合键为系统或文本编辑保留快捷键（如复制/粘贴/关闭窗口），不可占用", "Reserved by system or text editing; choose another")
+		default:
+			state.settings.feedback = state.local("无法识别该快捷键组合，请重试", "Unrecognized key combination; try again")
 		}
 		return result
 	}
@@ -1284,14 +1306,63 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	})
 }
 
+func (view settingsView) paintFeedbackBanner(bounds ui.Rect, feedback string) {
+	state := view.state
+	toneCol := view.palette.success
+	icon := icons.Check
+	isRecording := state.settings.section == settingsShortcuts &&
+		state.settings.capturing != keybindings.None &&
+		(strings.HasPrefix(feedback, "正在录制") || strings.HasPrefix(feedback, "Recording "))
+	lower := strings.ToLower(feedback)
+	isError := strings.Contains(feedback, "冲突") ||
+		strings.Contains(feedback, "不可") ||
+		strings.Contains(feedback, "无法") ||
+		strings.Contains(feedback, "失败") ||
+		strings.Contains(feedback, "无效") ||
+		strings.Contains(feedback, "需搭配") ||
+		strings.Contains(feedback, "先完成") ||
+		strings.Contains(lower, "conflict") ||
+		strings.Contains(lower, "reserved") ||
+		strings.Contains(lower, "unrecognized") ||
+		strings.Contains(lower, "couldn't") ||
+		strings.Contains(lower, "failed") ||
+		strings.Contains(lower, "use a modifier") ||
+		strings.Contains(lower, "finish typing") ||
+		strings.Contains(lower, "invalid") ||
+		strings.Contains(lower, "error") ||
+		strings.Contains(lower, "unavailable")
+	switch {
+	case isError:
+		toneCol = view.palette.danger
+		icon = icons.TriangleAlert
+	case isRecording:
+		toneCol = view.palette.accent
+		icon = icons.Keyboard
+	}
+	fill := view.palette.elevated.Mix(toneCol, 0.09)
+	border := view.palette.elevated.Mix(toneCol, 0.36)
+	if state.dark {
+		fill = view.palette.elevated.Mix(toneCol, 0.16)
+		border = view.palette.elevated.Mix(toneCol, 0.44)
+	}
+	view.canvas.RoundedBorder(bounds, radiusMD, 1, border, fill)
+	view.canvas.DrawIcon(icon, ui.Rect{X: bounds.X + 11, Y: bounds.Y + (bounds.Height-15)/2, Width: 15, Height: 15}, toneCol)
+	textX := bounds.X + 33
+	view.label(feedback, ui.Rect{X: textX, Y: bounds.Y, Width: max(0, bounds.X+bounds.Width-textX-10), Height: bounds.Height}, 12, gfx.WeightMedium, toneCol)
+}
+
 func (view settingsView) paintKeycapButton(id gfx.ID, caption, label string, bounds ui.Rect, capturing bool, action func()) {
 	if capturing {
-		view.canvas.RoundedBorder(bounds, radiusMD, 1.5, view.palette.accent, view.palette.selected)
+		fill := view.palette.elevated.Mix(view.palette.accent, 0.12)
+		if view.state.dark {
+			fill = view.palette.elevated.Mix(view.palette.accent, 0.22)
+		}
+		view.canvas.RoundedBorder(bounds, radiusMD, 1.5, view.palette.accent, fill)
 		textSize := view.palette.textSize(11.5)
 		view.canvas.LabelCenter(ellipsizeWeight(view.canvas, caption, bounds.Width-12, textSize, gfx.WeightSemibold), bounds, gfx.TextStyle{
 			Size: textSize, Weight: gfx.WeightSemibold, Color: view.palette.accent, Mono: true,
 		})
-		view.control(id, label, bounds, radiusMD, true, true, action)
+		view.control(id, label, bounds, radiusMD, false, true, action)
 		return
 	}
 	if view.canvas.Hovered() == id {
@@ -1359,7 +1430,7 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 		{settingsWriting, "自动保存 / 打字机 / 专注模式", "Auto-save / Typewriter / Focus Mode", "autosave typewriter focus 保存 打字机 专注"},
 		{settingsWriting, "PDF 导出与目录", "PDF Export & TOC", "pdf header footer toc academic 页眉 页脚 目录"},
 		{settingsShortcuts, "自定义键盘快捷键", "Customize Keyboard Shortcuts", "shortcut keybinding keymap 快捷键 键位"},
-		{settingsImageHost, "图床配置（HTTP / S3 / 本地）", "Image Hosting (HTTP / S3 / Local)", "image s3 http oss r2 minio 图床 上传"},
+		{settingsImageHost, "图片上传（本地 / 自定义 HTTP / S3）", "Image Upload (Local / HTTP / S3)", "image s3 http oss r2 minio 图床 上传"},
 		{settingsSync, "加密备份与多端同步（WebDAV / S3 / Git）", "Encrypted Backup & Sync (WebDAV / S3 / Git)", "sync backup webdav s3 git aes 备份 同步 加密"},
 		{settingsAI, "AI 助手与模型服务商", "AI Assistant & Providers", "ai openai anthropic claude codex model 模型"},
 		{settingsMCP, "本地 MCP 服务与外部源", "Local MCP Server & Sources", "mcp server token stdio claude cursor 工具"},

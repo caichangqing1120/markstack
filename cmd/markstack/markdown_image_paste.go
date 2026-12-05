@@ -241,7 +241,7 @@ func (state *model) insertDroppedMarkdownImages(paths []string, x, y float32) er
 	}
 	if cfg := state.imageHost.cfg; cfg.Mode == imagehost.ModeHTTP || cfg.Mode == imagehost.ModeS3 {
 		if len(decoded) > 1 {
-			return errors.New("图床模式下每次仅支持拖入单张图片")
+			return errors.New("云端图片上传模式下每次仅支持拖入单张图片")
 		}
 		if err := state.startImagePasteWithName(cfg, current, start, end, decoded[0].name, decoded[0].data, state.local("正在上传拖入的图片…", "Uploading dropped image…"), prefix, suffix, renderedInline); err != nil {
 			return err

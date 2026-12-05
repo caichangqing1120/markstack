@@ -189,9 +189,9 @@ func (view settingsView) syncSectionContentHeight() float32 {
 	// Card 1: Local Backup (passphrase row + actions row)
 	card1 := view.groupHeight(1, 1)
 	// Card 2: Cloud Sync (provider dropdown + provider rows + auto toggle + sync actions)
-	card2 := view.groupHeight(2+view.syncProviderRows(), 1)
-	// Card 3: Sync Scope (3 toggle rows)
-	card3 := view.groupHeight(3, 0)
+	card2 := view.groupHeight(1+view.syncProviderRows(), 2)
+	// Card 3: Sync Scope (3 subtitle toggle rows)
+	card3 := view.groupHeight(0, 3)
 	return card1 + view.groupGap() + card2 + view.groupGap() + card3
 }
 
@@ -254,7 +254,7 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 
 	// Card 2: Cloud Sync (dropdown provider picker + provider fields)
 	providerRows := view.syncProviderRows()
-	card2 := view.groupSized(bounds, local("云端加密同步", "Cloud Sync"), float32(2+providerRows)*rowH+subRowH)
+	card2 := view.groupSized(bounds, local("云端加密同步", "Cloud Sync"), float32(1+providerRows)*rowH+2*subRowH)
 	y = card2.Y
 	dropArea := view.rowAt(card2, y, rowH, false, local("同步服务商", "Sync Provider"), "", min(float32(240), card2.Width*0.52))
 	open := form.providerOpen
@@ -320,10 +320,11 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 		y += rowH
 	}
 	autoLabel := local("后台自动同步", "Automatic sync")
-	if view.switchControl(syncAutoToggleID, view.rowAt(card2, y, rowH, true, autoLabel, "", 48), autoLabel, form.autoSync, !busy) {
+	autoSub := local("保存文档或修改偏好 15 秒后自动加密同步", "Auto-sync encrypted bundle 15s after changes")
+	if view.switchControl(syncAutoToggleID, view.rowAt(card2, y, subRowH, true, autoLabel, autoSub, 48), autoLabel, form.autoSync, !busy) {
 		form.autoSync = !form.autoSync
 	}
-	y += rowH
+	y += subRowH
 	syncSub := local("尚未同步，远端仅存储 AES-256-GCM 密文包", "Never synced; only AES-256-GCM encrypted bundles leave this device")
 	if state.sync.cfg.LastSyncStatus != "" {
 		syncSub = state.sync.cfg.LastSyncStatus
@@ -335,20 +336,26 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 	view.button(syncNowID, local("立即同步", "Sync Now"), ui.Rect{X: syncBtns.X + 80, Y: syncBtns.Y, Width: 92, Height: syncBtns.Height}, true, !busy && form.provider != syncbackup.ProviderNone, state.startSyncNow)
 	view.button(syncPullID, local("远端恢复", "Pull"), ui.Rect{X: syncBtns.X + 180, Y: syncBtns.Y, Width: 98, Height: syncBtns.Height}, false, !busy && form.provider != syncbackup.ProviderNone, state.startSyncRestore)
 
-	bounds.Y += view.groupHeight(2+providerRows, 1) + view.groupGap()
+	bounds.Y += view.groupHeight(1+providerRows, 2) + view.groupGap()
 
 	// Card 3: Sync Content Scope
-	card3 := view.group(bounds, local("同步内容", "Sync Scope"), 3)
-	pLabel := local("偏好设置（外观、排版、快捷键）", "Preferences (appearance, typography, shortcuts)")
-	if view.switchControl(syncScopePrefsID, view.row(card3, 0, pLabel, 48), pLabel, form.syncPreferences, !busy) {
+	card3 := view.groupSized(bounds, local("同步内容", "Sync Scope"), 3*subRowH)
+	cy := card3.Y
+	pLabel := local("偏好设置", "Preferences")
+	pSub := local("外观主题、语言、字号、排版与导出偏好及快捷键", "Appearance, language, writing/export preferences & shortcuts")
+	if view.switchControl(syncScopePrefsID, view.rowAt(card3, cy, subRowH, false, pLabel, pSub, 48), pLabel, form.syncPreferences, !busy) {
 		form.syncPreferences = !form.syncPreferences
 	}
-	aLabel := local("AI 服务商与图床配置", "AI providers & image host config")
-	if view.switchControl(syncScopeAIID, view.row(card3, 1, aLabel, 48), aLabel, form.syncAIConfig, !busy) {
+	cy += subRowH
+	aLabel := local("AI 助手、MCP 与图片上传配置", "AI Assistant, MCP & Image Upload")
+	aSub := local("包含 AI 服务商与模型、MCP 服务/资源及图片上传配置（随密文包加密）", "Includes AI providers, models, MCP & image upload config (encrypted)")
+	if view.switchControl(syncScopeAIID, view.rowAt(card3, cy, subRowH, true, aLabel, aSub, 48), aLabel, form.syncAIConfig, !busy) {
 		form.syncAIConfig = !form.syncAIConfig
 	}
+	cy += subRowH
 	wLabel := local("当前工作区 Markdown 笔记", "Active workspace Markdown notes")
-	if view.switchControl(syncScopeWorkspaceID, view.row(card3, 2, wLabel, 48), wLabel, form.syncWorkspace, !busy) {
+	wSub := local("仅备份当前工作区内的 .md 文档，不含图片附件与隐藏目录", "Backs up .md notes in the open workspace; excludes images & dotfiles")
+	if view.switchControl(syncScopeWorkspaceID, view.rowAt(card3, cy, subRowH, true, wLabel, wSub, 48), wLabel, form.syncWorkspace, !busy) {
 		form.syncWorkspace = !form.syncWorkspace
 	}
 }

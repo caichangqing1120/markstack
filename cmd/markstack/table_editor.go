@@ -641,7 +641,7 @@ func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, 
 			canvas.Rounded(moreControl, radiusSM, palette.selected)
 			iconInk = palette.accent
 		} else if canvas.Hovered() == tableMoreID || canvas.Focused() == tableMoreID {
-			canvas.RoundedBorder(moreControl, radiusSM, 1, palette.borderControl, palette.hover)
+			canvas.RoundedBorder(moreControl, radiusSM, 1, palette.borderControl, palette.elevated.Mix(palette.ink, 0.05))
 			iconInk = palette.ink
 		} else {
 			canvas.RoundedBorder(moreControl, radiusSM, 1, palette.border, palette.elevated)
@@ -662,7 +662,7 @@ func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, 
 	if !table.moreOpen && inside(aiControl) && (!table.rowPlusVisible || !overlaps(aiControl, rowControl)) && (!table.columnPlusVisible || !overlaps(aiControl, columnControl)) {
 		aiInk := palette.inkSecondary
 		if canvas.Hovered() == tableAIActionID || canvas.Focused() == tableAIActionID {
-			canvas.RoundedBorder(aiControl, radiusSM, 1, palette.borderControl, palette.hover)
+			canvas.RoundedBorder(aiControl, radiusSM, 1, palette.borderControl, palette.elevated.Mix(palette.ink, 0.05))
 			aiInk = palette.ink
 		} else {
 			canvas.RoundedBorder(aiControl, radiusSM, 1, palette.border, palette.elevated)
@@ -714,7 +714,7 @@ func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, 
 func (state *model) paintTableEdgeButton(canvas *gfx.Canvas, palette colors, id gfx.ID, action markdownedit.TableAction, bounds ui.Rect) {
 	iconInk := palette.inkSecondary
 	if canvas.Hovered() == id || canvas.Focused() == id {
-		canvas.RoundedBorder(bounds, radiusSM, 1, palette.borderControl, palette.hover)
+		canvas.RoundedBorder(bounds, radiusSM, 1, palette.borderControl, palette.elevated.Mix(palette.ink, 0.05))
 		iconInk = palette.ink
 	} else {
 		canvas.RoundedBorder(bounds, radiusSM, 1, palette.border, palette.elevated)

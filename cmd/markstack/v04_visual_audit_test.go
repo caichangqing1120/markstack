@@ -8,9 +8,11 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
+	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/aiclient"
+	"markstack/internal/keybindings"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
@@ -150,4 +152,21 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 	state.filterPalette()
 	capture("16-v04-command-headings-light", false)
 	state.finishPalette(-1)
+
+	// 6. Shortcut Recording State + Prominent Top Banner (Light & Dark + Error)
+	state.openSettingsSection(settingsShortcuts)
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, shortcutBindingButtons.At(int(keybindings.PaletteFiles)))
+	capture("17-v04-shortcuts-capture-light", false)
+	capture("17-v04-shortcuts-capture-dark", true)
+	state.onSettingsShortcut(gfx.KeyEvent{Modifiers: keymap.Primary, Text: "c"})
+	capture("18-v04-shortcuts-error-light", false)
+	state.settings.capturing = keybindings.None
+	state.settings.feedback = ""
+
+	// 7. Updated Sync Scope Labels & Subtitles
+	state.openSettingsSection(settingsSync)
+	capture("19-v04-sync-scope-light", false)
 }

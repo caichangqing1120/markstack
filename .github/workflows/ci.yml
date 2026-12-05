@@ -93,25 +93,59 @@ jobs:
         with:
           node-version: '22'
       - name: Run full headless vivahead suite
-        run: go test -tags vivahead ./... -count=1 -json > headless-tests.json
+        run: |
+          if ! go test -tags vivahead ./... -count=1 -json > headless-tests.json; then
+            python3 -c '
+          import json
+          failed = set()
+          outputs = {}
+          with open("headless-tests.json", errors="replace") as fh:
+              for line in fh:
+                  if not line.startswith("{"):
+                      continue
+                  ev = json.loads(line)
+                  key = (ev.get("Package", ""), ev.get("Test", ""))
+                  if ev.get("Action") == "output":
+                      outputs.setdefault(key, []).append(ev.get("Output", ""))
+                  elif ev.get("Action") == "fail" and key[1]:
+                      failed.add(key)
+          for key in sorted(failed):
+              print(f"=== FAILED {key[0]} {key[1]} ===")
+              print("".join(outputs.get(key, []))[-2000:])
+          if not failed:
+              for key in sorted(outputs):
+                  if not key[1]:
+                      tail = "".join(outputs[key])[-4000:]
+                      if "FAIL" in tail or "panic" in tail:
+                          print(f"=== PACKAGE FAILURE {key[0]} ===")
+                          print(tail)
+          '
+            exit 1
+          fi
       - name: Capture headless Retina UI preview screenshots
         env:
           MARKSTACK_VISUAL_AUDIT_DIR: ${{ runner.temp }}/preview-shots
         run: go test -tags vivahead ./cmd/markstack -run 'TestVisualAuditScreenshots|TestV04VisualAuditScreenshots' -count=1
       - name: Verify PNGs and build visual preview gallery
         run: node scripts/generate-preview-report.cjs "${{ runner.temp }}/preview-shots" "${{ runner.temp }}/preview-report" --min-count=8
-      - name: Upload UI preview gallery artifact
+      - name: Upload UI preview gallery and headless logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ui-preview-gallery
-          path: ${{ runner.temp }}/preview-report
+          path: |
+            ${{ runner.temp }}/preview-report
+            headless-tests.json
           retention-days: 14
 
   macos:
-    name: macOS native tests and race detector
+    name: macOS race tests (${{ matrix.shard }}/4)
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -119,7 +153,19 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
+      - name: Compute sharded test filter
+        id: shard
+        run: |
+          TESTS="$(go test -list '^Test' ./cmd/markstack | grep '^Test' | awk -v s='${{ matrix.shard }}' '(NR-1)%4==s')"
+          PATTERN="$(printf '%s\n' "$TESTS" | paste -sd '|' -)"
+          printf 'run_regex=^(%s)$\n' "$PATTERN" >> "$GITHUB_OUTPUT"
+          if printf '%s\n' "$TESTS" | grep -Eq 'VisualCompare|ScreenshotCompare'; then
+            echo 'need_media_tools=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'need_media_tools=false' >> "$GITHUB_OUTPUT"
+          fi
       - name: Install screenshot comparison tools
+        if: steps.shard.outputs.need_media_tools == 'true'
         run: |
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
             brew install ffmpeg
@@ -127,14 +173,14 @@ jobs:
           if ! command -v rg >/dev/null; then
             brew install ripgrep
           fi
-      - name: Test native app with race detection
+      - name: Test native app shard with race detection
         run: |
-          if ! go test -race ./cmd/markstack -count=1 -timeout=20m -json > native-tests.json; then
+          if ! go test -race ./cmd/markstack -count=1 -timeout=20m -run "${{ steps.shard.outputs.run_regex }}" -json > "native-tests-shard-${{ matrix.shard }}.json"; then
             python3 -c '
-          import json
+          import json, sys
           failed = set()
           outputs = {}
-          with open("native-tests.json", errors="replace") as fh:
+          with open(sys.argv[1], errors="replace") as fh:
               for line in fh:
                   if not line.startswith("{"):
                       continue
@@ -152,17 +198,18 @@ jobs:
                   if not key[1] and "panic: test timed out" in "".join(outputs[key]):
                       print(f"=== TIMED OUT {key[0]} ===")
                       print("".join(outputs[key])[-8000:])
-          '
+          ' "native-tests-shard-${{ matrix.shard }}.json"
             exit 1
           fi
       - name: Compile the native application
+        if: matrix.shard == 0
         run: go build -o "$RUNNER_TEMP/markstack" ./cmd/markstack
-      - name: Upload test results
+      - name: Upload shard test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: macos-test-results
-          path: native-tests.json
+          name: macos-test-results-shard-${{ matrix.shard }}
+          path: native-tests-shard-*.json
           retention-days: 7
 
   ci:

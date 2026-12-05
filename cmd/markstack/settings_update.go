@@ -660,7 +660,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 
 	if hasError {
 		bannerRect := ui.Rect{X: statusRow.X, Y: statusRow.Y + 10, Width: statusRow.Width, Height: statusRow.Height - 20}
-		view.canvas.RoundedBorder(bannerRect, radiusMD, 1, view.palette.danger.WithAlpha(0.24), view.palette.dangerBg)
+		view.canvas.RoundedBorder(bannerRect, radiusMD, 1, view.palette.elevated.Mix(view.palette.danger, 0.35), view.palette.elevated.Mix(view.palette.danger, 0.09))
 		retryW := float32(96)
 		retryRect := ui.Rect{X: bannerRect.X + bannerRect.Width - retryW - 10, Y: bannerRect.Y + (bannerRect.Height-view.btnH())/2, Width: retryW, Height: view.btnH()}
 		if panel.prepared != nil {

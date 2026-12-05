@@ -80,8 +80,8 @@ jobs:
 
   headless-preview:
     name: Headless suite and automated UI preview verification
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    runs-on: macos-15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -127,7 +127,7 @@ jobs:
           MARKSTACK_VISUAL_AUDIT_DIR: ${{ runner.temp }}/preview-shots
         run: go test -tags vivahead ./cmd/markstack -run 'TestVisualAuditScreenshots|TestV04VisualAuditScreenshots' -count=1
       - name: Verify PNGs and build visual preview gallery
-        run: node scripts/generate-preview-report.cjs "${{ runner.temp }}/preview-shots" "${{ runner.temp }}/preview-report" --min-count=8
+        run: node scripts/generate-preview-report.cjs "${{ runner.temp }}/preview-shots" "${{ runner.temp }}/preview-report" --min-count=20
       - name: Upload UI preview gallery and headless logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

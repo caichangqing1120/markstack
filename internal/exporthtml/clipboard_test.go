@@ -81,3 +81,38 @@ func TestRenderClipboardHTMLProducesInlineStyledHTMLAndAssets(t *testing.T) {
 		}
 	}
 }
+
+func TestWeChatClipboardRasterizesVectorsAndAppendsFootnotes(t *testing.T) {
+	source := []byte("# 公众号文章\n\n" +
+		"行内公式 $E=mc^2$ 与链接 [墨栈仓库](https://github.com/caichangqing1120/markstack) 以及重复链接 [同链接](https://github.com/caichangqing1120/markstack) 与 [Go 官网](https://go.dev/)。\n\n" +
+		"```mermaid\nflowchart LR\n  Start --> Publish\n```\n")
+
+	richHTML, plainAlt, err := RenderClipboardHTMLWithTheme(source, ClipboardThemeWechatBlue, nil)
+	if err != nil {
+		t.Fatalf("RenderClipboardHTMLWithTheme(wechat-blue): %v", err)
+	}
+	if strings.Contains(richHTML, "<svg") {
+		t.Fatalf("wechat-blue theme must rasterize vectors instead of emitting <svg>: %s", richHTML)
+	}
+	if count := strings.Count(richHTML, "data:image/png;base64,"); count < 2 {
+		t.Fatalf("expected at least 2 rasterized PNG vectors (inline math + mermaid), got %d:\n%s", count, richHTML)
+	}
+	for _, needle := range []string{
+		`class="markstack-wechat-refs"`,
+		`参考链接`,
+		`>[1]</sup>`,
+		`>[2]</sup>`,
+		`[1] 墨栈仓库: https://github.com/caichangqing1120/markstack`,
+		`[2] Go 官网: https://go.dev/`,
+	} {
+		if !strings.Contains(richHTML, needle) {
+			t.Errorf("wechat-blue richHTML missing %q:\n%s", needle, richHTML)
+		}
+	}
+	if strings.Contains(richHTML, "[3]") {
+		t.Errorf("duplicate URL should reuse footnote index [1], got [3] in:\n%s", richHTML)
+	}
+	if !strings.Contains(plainAlt, "参考链接") {
+		t.Errorf("plainAlt should include reference links section, got:\n%s", plainAlt)
+	}
+}

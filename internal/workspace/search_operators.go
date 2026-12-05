@@ -3,7 +3,6 @@ package workspace
 import (
 	"bytes"
 	"context"
-	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -279,86 +278,8 @@ func RetrieveRelevantNotes(ctx context.Context, root, query, excludeAbsPath stri
 	}
 	defer rootHandle.Close()
 
-	type indexedDoc struct {
-		absPath  string
-		relSlash string
-		title    string
-		raw      string
-		tf       map[string]float64
-		docLen   float64
-	}
-	var docs []indexedDoc
-	df := make(map[string]int, len(uniqueQ))
-	var totalLen float64
-
-	_ = fs.WalkDir(rootHandle.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
-		if ctx.Err() != nil || len(docs) >= 1000 {
-			return fs.SkipAll
-		}
-		if walkErr != nil || rel == "." {
-			return nil
-		}
-		name := entry.Name()
-		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") || excludedSearchDir(name) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if strings.HasPrefix(name, ".") || !entry.Type().IsRegular() || !IsMarkdown(name) {
-			return nil
-		}
-		fullPath := filepath.Join(absRoot, filepath.FromSlash(rel))
-		if excludeAbsPath != "" && fullPath == excludeAbsPath {
-			return nil
-		}
-		info, statErr := rootHandle.Lstat(rel)
-		if statErr != nil || !info.Mode().IsRegular() || info.Size() > 512<<10 {
-			return nil
-		}
-		rawBytes, readErr := rootHandle.ReadFile(rel)
-		if readErr != nil || bytes.IndexByte(rawBytes, 0) >= 0 {
-			return nil
-		}
-		cleanBytes := bytes.TrimPrefix(rawBytes, utf8BOM)
-		title, tags := extractNoteMetadata(name, cleanBytes)
-		bodyToks := tokenizeBM25(string(cleanBytes))
-		titleToks := tokenizeBM25(title + " " + strings.TrimSuffix(name, filepath.Ext(name)))
-		tf := make(map[string]float64, 64)
-		for _, t := range bodyToks {
-			if seenQ[t] {
-				tf[t] += 1.0
-			}
-		}
-		for _, t := range titleToks {
-			if seenQ[t] {
-				tf[t] += 3.0
-			}
-		}
-		for tag := range tags {
-			for _, t := range tokenizeBM25(tag) {
-				if seenQ[t] {
-					tf[t] += 2.5
-				}
-			}
-		}
-		if len(tf) == 0 {
-			return nil
-		}
-		for term := range tf {
-			df[term]++
-		}
-		dLen := float64(max(1, len(bodyToks)))
-		totalLen += dLen
-		docs = append(docs, indexedDoc{
-			absPath:  fullPath,
-			relSlash: filepath.ToSlash(rel),
-			title:    title,
-			raw:      string(cleanBytes),
-			tf:       tf,
-			docLen:   dLen,
-		})
-		return nil
+	docs, df, totalLen := walkVaultWithIndex(absRoot, rootHandle, excludeAbsPath, seenQ, func() bool {
+		return ctx.Err() != nil
 	})
 
 	if len(docs) == 0 {
@@ -368,7 +289,11 @@ func RetrieveRelevantNotes(ctx context.Context, root, query, excludeAbsPath stri
 	const k1, b = 1.5, 0.75
 	N := float64(len(docs) + 1)
 
-	var ranked []NoteSnippet
+	type scoredCandidate struct {
+		cand  cachedWalkCandidate
+		score float64
+	}
+	var scored []scoredCandidate
 	for _, d := range docs {
 		var score float64
 		matchedDistinct := 0
@@ -386,24 +311,38 @@ func RetrieveRelevantNotes(ctx context.Context, root, query, excludeAbsPath stri
 		if score <= 0 || (len(uniqueQ) >= 3 && matchedDistinct < 2 && score < 1.2) {
 			continue
 		}
-		heading, snippet := bestSectionExcerpt(d.raw, seenQ, 900)
+		scored = append(scored, scoredCandidate{cand: d, score: score})
+	}
+	sort.Slice(scored, func(i, j int) bool {
+		if scored[i].score != scored[j].score {
+			return scored[i].score > scored[j].score
+		}
+		return scored[i].cand.relSlash < scored[j].cand.relSlash
+	})
+	if len(scored) > topK {
+		scored = scored[:topK]
+	}
+
+	var ranked []NoteSnippet
+	for _, item := range scored {
+		d := item.cand
+		rawText := d.raw
+		if rawText == "" {
+			rawBytes, readErr := rootHandle.ReadFile(d.relOS)
+			if readErr != nil || bytes.IndexByte(rawBytes, 0) >= 0 {
+				continue
+			}
+			rawText = string(bytes.TrimPrefix(rawBytes, utf8BOM))
+		}
+		heading, snippet := bestSectionExcerpt(rawText, seenQ, 900)
 		ranked = append(ranked, NoteSnippet{
 			Path:     d.absPath,
 			Relative: d.relSlash,
 			Title:    d.title,
 			Heading:  heading,
 			Snippet:  snippet,
-			Score:    score,
+			Score:    item.score,
 		})
-	}
-	sort.Slice(ranked, func(i, j int) bool {
-		if ranked[i].Score != ranked[j].Score {
-			return ranked[i].Score > ranked[j].Score
-		}
-		return ranked[i].Relative < ranked[j].Relative
-	})
-	if len(ranked) > topK {
-		ranked = ranked[:topK]
 	}
 	return ranked, nil
 }

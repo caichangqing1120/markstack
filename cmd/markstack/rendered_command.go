@@ -266,7 +266,8 @@ func (state *model) pasteRenderedCommand(event app.TextEvent) (app.TextState, bo
 	if !renderedCommandPaste || event.Kind != app.TextPaste || state.rich.block.IsCard() || state.richComposing() {
 		return app.TextState{}, false
 	}
-	if md, ok := state.smartPasteMarkdown(event.Text, false); ok {
+	allowTabular := state.rich.input != nil && strings.TrimSpace(state.rich.input.String()) == ""
+	if md, ok := state.smartPasteMarkdown(event.Text, allowTabular); ok {
 		event.Text = md
 	}
 	sel, ok := state.markdownCommandSelection(event)

@@ -1,0 +1,407 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/editproposal"
+	"markstack/internal/historydiff"
+	"markstack/internal/icons"
+	"markstack/internal/session"
+	"markstack/internal/workspace"
+)
+
+var (
+	changesetScope       = controlTree.ID(page, "changeset-scope")
+	changesetBackdropID  = controlTree.ID(page, "changeset-backdrop")
+	changesetCloseID     = controlTree.ID(page, "changeset-close")
+	changesetRejectAllID = controlTree.ID(page, "changeset-reject-all")
+	changesetAcceptOneID = controlTree.ID(page, "changeset-accept-one")
+	changesetAcceptAllID = controlTree.ID(page, "changeset-accept-all")
+	changesetRowIDs      = controlTree.Sub(page, controlTree.Name("changeset-rows"))
+)
+
+type changesetFileItem struct {
+	RelSlash        string
+	AbsPath         string
+	OriginalText    string
+	ProposedText    string
+	CreateIfMissing bool
+}
+
+type changesetModalState struct {
+	open       bool
+	id         string
+	title      string
+	items      []changesetFileItem
+	selected   int
+	listScroll float32
+	listExtent float32
+	listRect   ui.Rect
+	diffScroll float32
+	diffExtent float32
+	diffRect   ui.Rect
+	cachedIdx  int
+	cachedDiff historydiff.DiffResult
+	history    map[string]editproposal.Status
+}
+
+func (state *model) recordChangesetStatus(id string, status editproposal.Status) {
+	if id == "" {
+		return
+	}
+	if state.changeset.history == nil {
+		state.changeset.history = make(map[string]editproposal.Status)
+	}
+	if len(state.changeset.history) >= 64 {
+		clear(state.changeset.history)
+	}
+	state.changeset.history[id] = status
+}
+
+func (state *model) changesetStatus(id string) (editproposal.Status, bool) {
+	if state.changeset.open && state.changeset.id == id {
+		return editproposal.StatusPending, true
+	}
+	if state.changeset.history != nil {
+		if st, ok := state.changeset.history[id]; ok {
+			return st, true
+		}
+	}
+	return "", false
+}
+
+func (state *model) enqueueWorkspaceChangeset(id, title string, items []changesetFileItem) error {
+	if len(items) == 0 {
+		return editproposal.ErrInvalidRange
+	}
+	if state.changeset.open && len(state.changeset.items) > 0 {
+		return editproposal.ErrQueueFull
+	}
+	state.settingsOpen = false
+	cs := &state.changeset
+	cs.open = true
+	cs.id = id
+	cs.title = title
+	cs.items = items
+	cs.selected = 0
+	cs.listScroll = 0
+	cs.diffScroll = 0
+	cs.cachedIdx = -1
+	state.recordChangesetStatus(id, editproposal.StatusPending)
+	state.focusRequest = changesetAcceptAllID
+	state.invalidator.Invalidate()
+	return nil
+}
+
+func (state *model) rejectAllChangeset() {
+	cs := &state.changeset
+	if !cs.open {
+		return
+	}
+	state.recordChangesetStatus(cs.id, editproposal.StatusRejected)
+	cs.open = false
+	cs.items = nil
+	cs.cachedIdx = -1
+	msg := state.local("已拒绝多文档变更集", "Rejected workspace changeset")
+	state.message = msg
+	state.showToast(msg, msg)
+	state.invalidator.Invalidate()
+}
+
+func (state *model) applySingleChangesetFile(item changesetFileItem) error {
+	if state.session.Root == "" {
+		return os.ErrNotExist
+	}
+	clean := filepath.Clean(filepath.FromSlash(item.RelSlash))
+	if !filepath.IsLocal(clean) {
+		return os.ErrPermission
+	}
+	root, err := os.OpenRoot(state.session.Root)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	fullDest := filepath.Join(state.session.Root, clean)
+	if prevBytes, readErr := os.ReadFile(fullDest); readErr == nil {
+		_, _ = state.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
+	}
+	if dir := filepath.Dir(clean); dir != "." {
+		if mkErr := root.MkdirAll(dir, 0o755); mkErr != nil {
+			return mkErr
+		}
+	}
+
+	// Update open tab cleanly if already loaded, otherwise write directly via root.
+	updatedOpenTab := false
+	for idx, tab := range state.session.Tabs {
+		if tab.Path != "" && evalPathClean(tab.Path) == evalPathClean(fullDest) {
+			tab.Replace(item.ProposedText)
+			if saveErr := state.session.Save(idx, ""); saveErr != nil {
+				return saveErr
+			}
+			updatedOpenTab = true
+			if idx == state.session.Active {
+				state.resetDocumentView()
+			}
+			break
+		}
+	}
+	if !updatedOpenTab {
+		if _, statErr := root.Lstat(clean); statErr != nil && workspace.IsMarkdown(clean) {
+			if _, cErr := workspace.CreateMarkdown(state.session.Root, clean, []byte(item.ProposedText)); cErr != nil {
+				return cErr
+			}
+		} else {
+			f, openErr := root.OpenFile(clean, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+			if openErr != nil {
+				return openErr
+			}
+			_, wErr := f.Write([]byte(item.ProposedText))
+			cErr := f.Close()
+			if wErr != nil {
+				return wErr
+			}
+			if cErr != nil {
+				return cErr
+			}
+		}
+	}
+	return nil
+}
+
+func (state *model) acceptSelectedChangesetItem() {
+	cs := &state.changeset
+	if !cs.open || cs.selected < 0 || cs.selected >= len(cs.items) {
+		return
+	}
+	item := cs.items[cs.selected]
+	if err := state.applySingleChangesetFile(item); err != nil {
+		state.message = err.Error()
+		state.showToast(err.Error(), err.Error())
+		return
+	}
+	state.refresh()
+	cs.items = append(cs.items[:cs.selected], cs.items[cs.selected+1:]...)
+	cs.cachedIdx = -1
+	cs.diffScroll = 0
+	if len(cs.items) == 0 {
+		state.recordChangesetStatus(cs.id, editproposal.StatusAccepted)
+		cs.open = false
+		msg := state.local("已采纳全部变更集文件", "Accepted all changeset files")
+		state.message = msg
+		state.showToast(msg, msg)
+	} else if cs.selected >= len(cs.items) {
+		cs.selected = len(cs.items) - 1
+	}
+	state.invalidator.Invalidate()
+}
+
+func (state *model) acceptAllChangeset() {
+	cs := &state.changeset
+	if !cs.open || len(cs.items) == 0 {
+		return
+	}
+	applied := 0
+	for _, item := range cs.items {
+		if err := state.applySingleChangesetFile(item); err != nil {
+			state.message = err.Error()
+			state.showToast(err.Error(), err.Error())
+			return
+		}
+		applied++
+	}
+	state.refresh()
+	state.recordChangesetStatus(cs.id, editproposal.StatusAccepted)
+	cs.open = false
+	cs.items = nil
+	cs.cachedIdx = -1
+	msg := fmt.Sprintf(state.local("已审阅并采纳 %d 个文件的变更（原版已备份至本地历史）", "Accepted changes across %d files (originals backed up)"), applied)
+	state.message = msg
+	state.showToast(msg, msg)
+	state.invalidator.Invalidate()
+}
+
+func (state *model) onChangesetKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	cs := &state.changeset
+	if !cs.open || event.Release {
+		return gfx.EventResult{}, false
+	}
+	switch event.Key {
+	case gfx.KeyEscape:
+		state.rejectAllChangeset()
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	case gfx.KeyUp, gfx.KeyDown:
+		if len(cs.items) == 0 {
+			return gfx.EventResult{Handled: true}, true
+		}
+		delta := 1
+		if event.Key == gfx.KeyUp {
+			delta = -1
+		}
+		cs.selected = (cs.selected + delta + len(cs.items)) % len(cs.items)
+		cs.diffScroll = 0
+		cs.cachedIdx = -1
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (state *model) onChangesetScroll(event gfx.ScrollEvent) gfx.EventResult {
+	cs := &state.changeset
+	if !cs.open {
+		return gfx.EventResult{}
+	}
+	pt := ui.Point{X: event.X, Y: event.Y}
+	switch {
+	case contains(cs.diffRect, pt) && cs.diffExtent > 0:
+		next := max(0, min(cs.diffExtent, cs.diffScroll+event.StepY(20)))
+		changed := next != cs.diffScroll
+		cs.diffScroll = next
+		return gfx.EventResult{Handled: true, Repaint: changed}
+	case contains(cs.listRect, pt) && cs.listExtent > 0:
+		next := max(0, min(cs.listExtent, cs.listScroll+event.StepY(44)))
+		changed := next != cs.listScroll
+		cs.listScroll = next
+		return gfx.EventResult{Handled: true, Repaint: changed}
+	}
+	return gfx.EventResult{Handled: true}
+}
+
+func (state *model) paintChangesetModal(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+	cs := &state.changeset
+	if !cs.open || len(cs.items) == 0 {
+		cs.listRect, cs.diffRect = ui.Rect{}, ui.Rect{}
+		return
+	}
+	local := state.local
+	canvas.PushLayer(14)
+	canvas.PushFocusScope(changesetScope)
+	defer func() {
+		canvas.SetEscapeTarget(changesetCloseID)
+		canvas.TrapFocus(changesetScope)
+		canvas.PopFocusScope()
+		canvas.PopLayer()
+	}()
+
+	panelW := min(float32(840), max(480, viewport.Width-48))
+	panelH := min(float32(540), max(360, viewport.Height-48))
+	panel, clickedBackdrop := paintModalSurface(canvas, palette, viewport, changesetBackdropID, local("关闭变更集审阅窗口", "Close changeset review"), false, panelW, panelH, palette.elevated)
+	_ = clickedBackdrop
+
+	headerH := float32(52)
+	heading := fmt.Sprintf(local("多文档变更集审阅 (%d 个文件)", "Review Multi-File Changeset (%d files)"), len(cs.items))
+	if cs.title != "" {
+		heading = cs.title + fmt.Sprintf(" (%d)", len(cs.items))
+	}
+	canvas.Label(ellipsizeWeight(canvas, heading, panel.Width-68, palette.textSize(15), gfx.WeightSemibold), ui.Rect{
+		X: panel.X + 20, Y: panel.Y + 14, Width: panel.Width - 68, Height: 24,
+	}, gfx.TextStyle{Size: palette.textSize(15), Weight: gfx.WeightSemibold, Color: palette.ink})
+	iconButton(canvas, changesetCloseID, icons.X, "", local("拒绝并关闭", "Reject and close"), ui.Rect{
+		X: panel.Right() - 40, Y: panel.Y + 13, Width: 26, Height: 26,
+	}, false, false, palette, state.rejectAllChangeset)
+	canvas.Fill(ui.Rect{X: panel.X, Y: panel.Y + headerH, Width: panel.Width, Height: 1}, palette.border)
+
+	footerH := float32(56)
+	bodyTop := panel.Y + headerH + 1
+	bodyH := max(0, panel.Height-headerH-footerH-2)
+	listW := min(float32(236), panel.Width*0.32)
+
+	cs.listRect = ui.Rect{X: panel.X + 8, Y: bodyTop + 8, Width: listW - 16, Height: max(0, bodyH-16)}
+	const rowH = float32(48)
+	totalListH := float32(len(cs.items)) * rowH
+	cs.listExtent = max(0, totalListH-cs.listRect.Height)
+	cs.listScroll = min(cs.listScroll, cs.listExtent)
+	canvas.Clip(cs.listRect)
+	for i, item := range cs.items {
+		ry := cs.listRect.Y + float32(i)*rowH - cs.listScroll
+		row := ui.Rect{X: cs.listRect.X, Y: ry, Width: cs.listRect.Width, Height: rowH - 2}
+		id := changesetRowIDs.At(i)
+		if i == cs.selected {
+			canvas.Rounded(row, radiusMD, palette.selected)
+		} else if canvas.Hovered() == id {
+			canvas.Rounded(row, radiusMD, palette.hover)
+		}
+		canvas.Label(ellipsizeWeight(canvas, item.RelSlash, row.Width-16, palette.textSize(12), gfx.WeightMedium), ui.Rect{
+			X: row.X + 8, Y: row.Y + 5, Width: row.Width - 16, Height: 18,
+		}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
+		kindBadge := local("~ 修改文档", "~ Modify")
+		if item.OriginalText == "" && item.CreateIfMissing {
+			kindBadge = local("+ 新建文档", "+ Create")
+		}
+		canvas.Label(kindBadge, ui.Rect{X: row.X + 8, Y: row.Y + 24, Width: row.Width - 16, Height: 16}, gfx.TextStyle{
+			Size: palette.textSize(10.5), Color: palette.muted,
+		})
+		canvas.HitWithOptions(id, row, item.RelSlash, gfx.HitOptions{Role: gfx.RoleButton, Selected: i == cs.selected})
+		if canvas.Clicked(id) {
+			cs.selected = i
+			cs.diffScroll = 0
+			cs.cachedIdx = -1
+		}
+	}
+	canvas.Unclip()
+	canvas.Fill(ui.Rect{X: panel.X + listW, Y: bodyTop, Width: 1, Height: bodyH}, palette.border)
+
+	cs.selected = min(cs.selected, len(cs.items)-1)
+	active := cs.items[cs.selected]
+	if cs.cachedIdx != cs.selected {
+		cs.cachedDiff = historydiff.DiffLines(active.OriginalText, active.ProposedText)
+		cs.cachedIdx = cs.selected
+	}
+	diffHeader := ui.Rect{X: panel.X + listW + 16, Y: bodyTop + 8, Width: max(0, panel.Width-listW-32), Height: 22}
+	legend := fmt.Sprintf(local("文件：%s   （− 原文  /  + 提议修改，采纳前自动备份本地历史）", "File: %s   (− Original  /  + Proposed)"), active.RelSlash)
+	canvas.Label(ellipsize(canvas, legend, diffHeader.Width, palette.textSize(11)), diffHeader, gfx.TextStyle{
+		Size: palette.textSize(11), Weight: gfx.WeightMedium, Color: palette.inkSecondary,
+	})
+
+	cs.diffRect = ui.Rect{X: panel.X + listW + 12, Y: bodyTop + 34, Width: max(0, panel.Width-listW-24), Height: max(0, bodyH-42)}
+	const lineH = float32(20)
+	totalDiffH := float32(max(1, len(cs.cachedDiff.Lines))) * lineH
+	cs.diffExtent = max(0, totalDiffH-cs.diffRect.Height)
+	cs.diffScroll = min(cs.diffScroll, cs.diffExtent)
+	canvas.Rounded(cs.diffRect, radiusMD, palette.bar)
+	canvas.Clip(cs.diffRect)
+	for idx, dl := range cs.cachedDiff.Lines {
+		ly := cs.diffRect.Y + float32(idx)*lineH - cs.diffScroll
+		if ly+lineH < cs.diffRect.Y || ly > cs.diffRect.Bottom() {
+			continue
+		}
+		lRect := ui.Rect{X: cs.diffRect.X + 4, Y: ly, Width: cs.diffRect.Width - 8, Height: lineH}
+		prefix := "  "
+		fg := palette.inkSecondary
+		switch dl.Kind {
+		case historydiff.Added:
+			prefix = "+ "
+			fg = palette.success
+			canvas.Fill(lRect, palette.successBg)
+		case historydiff.Removed:
+			prefix = "− "
+			fg = palette.danger
+			canvas.Fill(lRect, palette.dangerBg)
+		}
+		canvas.Label(ellipsize(canvas, prefix+dl.Text, lRect.Width-8, palette.textSize(11.5)), ui.Rect{
+			X: lRect.X + 6, Y: lRect.Y + 1, Width: lRect.Width - 12, Height: lineH - 2,
+		}, gfx.TextStyle{Size: palette.textSize(11.5), Mono: true, Color: fg})
+	}
+	canvas.Unclip()
+
+	footerY := panel.Bottom() - footerH
+	canvas.Fill(ui.Rect{X: panel.X, Y: footerY, Width: panel.Width, Height: 1}, palette.border)
+	btnY := footerY + (footerH-32)/2
+
+	paintStyledButton(canvas, changesetRejectAllID, local("全部拒绝", "Reject All"), local("拒绝整批变更，不修改任何文件", "Reject all changes"), gfx.Icon{}, ui.Rect{
+		X: panel.Right() - 348, Y: btnY, Width: 96, Height: 32,
+	}, btnSecondary, false, false, palette, state.rejectAllChangeset)
+	paintStyledButton(canvas, changesetAcceptOneID, local("采纳此文件", "Accept File"), local("仅采纳当前选中文件的修改", "Accept selected file"), gfx.Icon{}, ui.Rect{
+		X: panel.Right() - 244, Y: btnY, Width: 104, Height: 32,
+	}, btnSecondary, false, false, palette, state.acceptSelectedChangesetItem)
+	acceptAllLabel := fmt.Sprintf(local("全部采纳 (%d)", "Accept All (%d)"), len(cs.items))
+	paintStyledButton(canvas, changesetAcceptAllID, acceptAllLabel, local("采纳整批文件变更并自动创建历史快照", "Accept all files with automatic history snapshot"), gfx.Icon{}, ui.Rect{
+		X: panel.Right() - 132, Y: btnY, Width: 112, Height: 32,
+	}, btnPrimary, false, false, palette, state.acceptAllChangeset)
+}

@@ -36,7 +36,7 @@ func (state *model) exportPNGWithPicker(pick func(app.SaveFileOptions) (string, 
 		if current.Path == "" {
 			return nil, os.ErrNotExist
 		}
-		return workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), relative)
+		return state.readDocumentOrVaultAsset(current, relative)
 	}
 	data, err := exportpng.RenderMarkdown([]byte(current.Editor.CommittedString()), loadImage)
 	if err != nil {
@@ -67,4 +67,76 @@ func (state *model) exportPNGWithPicker(pick func(app.SaveFileOptions) (string, 
 	}
 	state.message = state.local("已导出长图: ", "Exported PNG: ") + filepath.Base(path)
 	state.showToast(state.local("已导出长图 PNG", "Exported PNG"), "Exported PNG")
+}
+
+func (state *model) activeShareCardTheme() string {
+	if state.dark {
+		return exportpng.ShareThemeDark
+	}
+	if state.preferences.ReadingTheme == "parchment" {
+		return exportpng.ShareThemeParchment
+	}
+	return exportpng.ShareThemePaper
+}
+
+func (state *model) exportActiveShareCard() {
+	state.exportShareCardWithPicker(app.SaveFile)
+}
+
+func (state *model) exportShareCardWithPicker(pick func(app.SaveFileOptions) (string, error)) {
+	current := state.session.Current()
+	if current == nil || current.Kind != workspace.MarkdownKind {
+		state.message = state.local("当前文档不支持分享卡片导出", "Current document does not support share card export")
+		return
+	}
+	if state.documentComposing(current) {
+		state.message = state.local("请先完成输入法组合，再导出分享卡片", "Finish composing text before exporting share card")
+		return
+	}
+	if current.Path != "" {
+		if err := current.VerifyDisk(); err != nil {
+			state.message = err.Error()
+			return
+		}
+	}
+	loadImage := func(relative string) ([]byte, error) {
+		if current.Path == "" {
+			return nil, os.ErrNotExist
+		}
+		return state.readDocumentOrVaultAsset(current, relative)
+	}
+	baseTitle := strings.TrimSuffix(current.Title, filepath.Ext(current.Title))
+	data, err := exportpng.RenderShareCard([]byte(current.Editor.CommittedString()), loadImage, exportpng.ShareCardOptions{
+		Theme:      state.activeShareCardTheme(),
+		Title:      baseTitle,
+		ShowFooter: true,
+	})
+	if err != nil {
+		state.message = err.Error()
+		state.showToast(err.Error(), err.Error())
+		return
+	}
+	name := baseTitle + "-card.png"
+	path, err := pick(app.SaveFileOptions{Title: state.local("导出分享卡片 (PNG)", "Export Share Card (PNG)"), SuggestedName: name, DefaultExtension: "png"})
+	if errors.Is(err, app.ErrCanceled) {
+		return
+	}
+	if err != nil {
+		state.message = err.Error()
+		return
+	}
+	if current.Path != "" {
+		if err := current.VerifyDisk(); err != nil {
+			state.message = err.Error()
+			return
+		}
+	}
+	if err := workspace.WriteExportPNG(path, data); err != nil {
+		errText := state.exportDestinationErrorText(err)
+		state.message = errText
+		state.showToast(errText, errText)
+		return
+	}
+	state.message = state.local("已导出分享卡片: ", "Exported Share Card: ") + filepath.Base(path)
+	state.showToast(state.local("已导出分享卡片 PNG", "Exported Share Card PNG"), "Exported Share Card PNG")
 }

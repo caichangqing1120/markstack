@@ -1,0 +1,265 @@
+package main
+
+import (
+	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+	"markstack/internal/icons"
+	"markstack/internal/session"
+)
+
+type settingsView struct {
+	state   *model
+	canvas  *gfx.Canvas
+	theme   ui.Theme
+	palette colors
+}
+
+func (view settingsView) label(text string, bounds ui.Rect, size, weight float32, color ui.Color) {
+	size = view.state.uiSize(size)
+	view.canvas.Label(ellipsizeWeight(view.canvas, text, bounds.Width, size, weight), bounds, gfx.TextStyle{Size: size, Weight: weight, Color: color})
+}
+
+func (view settingsView) navigation(id gfx.ID, icon gfx.Icon, title string, bounds ui.Rect, active, enabled bool) {
+	color, weight := view.palette.inkSecondary, float32(gfx.WeightMedium)
+	iconColor := view.palette.muted
+	if active {
+		view.canvas.Rounded(bounds, radiusMD, view.palette.navSelected)
+		color, weight = view.palette.ink, gfx.WeightSemibold
+		iconColor = view.palette.ink
+	} else if enabled && view.canvas.Hovered() == id {
+		view.canvas.Rounded(bounds, radiusMD, view.palette.hover)
+		color = view.palette.ink
+		iconColor = view.palette.inkSecondary
+	}
+	if !enabled {
+		color = view.palette.inkDisabled
+		iconColor = view.palette.inkDisabled
+	}
+	const iconSize = float32(14.5)
+	view.canvas.DrawIcon(icon, ui.Rect{X: bounds.X + 11, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, iconColor)
+	view.label(title, bounds.Inset(gfx.Insets{Left: 33, Right: 8}), 12.5, weight, color)
+	view.control(id, title, bounds, radiusMD, active, enabled, nil)
+}
+
+func (view settingsView) control(id gfx.ID, label string, bounds ui.Rect, radius float32, selected, enabled bool, action func()) {
+	if enabled && view.canvas.FocusVisible() == id {
+		view.canvas.RoundedBorder(bounds, radius, 1.5, view.palette.accent, ui.Color{})
+	}
+	view.canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: label, Disabled: !enabled, Selected: selected})
+	if enabled && action != nil && view.canvas.Clicked(id) {
+		action()
+	}
+}
+
+func (view settingsView) center(text string, bounds ui.Rect, size, weight float32, color ui.Color) {
+	size = view.state.uiSize(size)
+	view.canvas.LabelCenter(ellipsizeWeight(view.canvas, text, bounds.Width-10, size, weight), bounds, gfx.TextStyle{Size: size, Weight: weight, Color: color})
+}
+
+func (view settingsView) value(bounds ui.Rect, value string) {
+	size := view.state.uiSize(12)
+	value = ellipsizeWeight(view.canvas, value, bounds.Width, size, gfx.WeightRegular)
+	width := view.canvas.TextWidthWeight(value, size, gfx.WeightRegular)
+	bounds.X += max(0, bounds.Width-width-1)
+	bounds.Width = width + 1
+	view.canvas.Label(value, bounds, gfx.TextStyle{Size: size, Weight: gfx.WeightRegular, Color: view.palette.muted})
+}
+
+func (view settingsView) button(id gfx.ID, caption string, bounds ui.Rect, primary, enabled bool, action func()) {
+	view.buttonNamed(id, caption, caption, bounds, primary, enabled, action)
+}
+
+func (view settingsView) buttonNamed(id gfx.ID, caption, label string, bounds ui.Rect, primary, enabled bool, action func()) {
+	variant := btnSecondary
+	if primary {
+		variant = btnPrimary
+	}
+	paintStyledButton(view.canvas, id, caption, label, gfx.Icon{}, bounds, variant, false, !enabled, view.palette, action)
+}
+
+func (view settingsView) buttonVariant(id gfx.ID, caption string, icon gfx.Icon, bounds ui.Rect, variant buttonVariant, enabled bool, action func()) {
+	paintStyledButton(view.canvas, id, caption, caption, icon, bounds, variant, false, !enabled, view.palette, action)
+}
+
+const (
+	settingsRowHeight    = float32(42)
+	settingsInset        = float32(18)
+	settingsShortControl = float32(156)
+	settingsLongControl  = float32(240)
+)
+
+func (view settingsView) rowH() float32 { return view.palette.scaled(settingsRowHeight) }
+
+func (view settingsView) subRowH() float32 { return view.palette.scaled(56) }
+
+func (view settingsView) btnH() float32 { return view.palette.scaled(30) }
+
+func (view settingsView) headingH() float32 { return view.palette.scaled(22) }
+
+func (view settingsView) groupGap() float32 { return view.palette.scaled(11) }
+
+func (view settingsView) paintSearchInput(bounds ui.Rect, id gfx.ID, label, placeholder, value string) {
+	focused := view.canvas.Focused() == id
+	iconCol := view.palette.muted
+	if focused {
+		iconCol = view.palette.accent
+		view.canvas.RoundedBorder(bounds, radiusMD, 1.5, view.palette.accent, view.palette.elevated)
+	} else {
+		idleFill := view.palette.sidebar.Mix(view.palette.ink, 0.045)
+		if view.canvas.Hovered() == id {
+			idleFill = view.palette.sidebar.Mix(view.palette.ink, 0.07)
+		}
+		view.canvas.Rounded(bounds, radiusMD, idleFill)
+	}
+	const iconSize = float32(13)
+	view.canvas.DrawIcon(icons.Search, ui.Rect{
+		X: bounds.X + 10, Y: bounds.Y + (bounds.Height-iconSize)/2,
+		Width: iconSize, Height: iconSize,
+	}, iconCol)
+	inputTheme := view.theme
+	inputTheme.Metrics.FontSizeM = view.state.uiSize(12)
+	contentRect := ui.Rect{X: bounds.X + 28, Y: bounds.Y, Width: max(40, bounds.Width-36), Height: bounds.Height}
+	components.PaintInputContent(view.canvas, inputTheme, bounds, contentRect, components.InputSnapshot{
+		ID:              id,
+		Label:           label,
+		Placeholder:     placeholder,
+		Value:           value,
+		Focused:         focused,
+		PlatformEditing: focused && value != "",
+		ShowCaret:       focused && value == "",
+	})
+}
+
+func (view settingsView) appearanceCardsH() float32 { return view.palette.scaled(114) }
+
+func (view settingsView) typographyPreviewH() float32 { return view.palette.scaled(92) }
+
+func (view settingsView) swatchesH() float32 { return view.palette.scaled(96) }
+
+func (view settingsView) aboutColophonH() float32 { return view.palette.scaled(148) }
+
+func (view settingsView) aboutLinksH() float32 { return view.palette.scaled(168) }
+
+func (view settingsView) aboutUpdateStatusH() float32 { return view.palette.scaled(72) }
+
+func (view settingsView) groupHeight(rows, subRows int) float32 {
+	return view.headingH() + float32(rows)*view.rowH() + float32(subRows)*view.subRowH()
+}
+
+func (view settingsView) contentHeight() float32 {
+	const bottomPad = float32(16)
+	switch view.state.settings.section {
+	case settingsWriting:
+		return view.groupHeight(5, 0) + view.groupGap() +
+			view.headingH() + view.swatchesH() + view.groupGap() +
+			view.typographyPreviewH() + view.groupGap() +
+			view.groupHeight(3, 0) + view.groupGap() +
+			view.groupHeight(4, 0) + view.groupGap() +
+			view.groupHeight(2, 0) + bottomPad
+	case settingsShortcuts:
+		height := view.groupHeight(1, 0) + view.groupGap() + bottomPad
+		for _, group := range shortcutGroups() {
+			height += view.groupHeight(len(group.actions), 0) + view.groupGap()
+		}
+		return height
+	case settingsImageHost:
+		return view.groupHeight(view.imageHostRows(), 0) + bottomPad
+	case settingsSync:
+		return view.syncSectionContentHeight() + bottomPad
+	case settingsAI:
+		return view.aiSectionContentHeight() + bottomPad
+	case settingsMCP:
+		return view.mcpSectionContentHeight() + bottomPad
+	case settingsAbout:
+		updatesH := view.headingH() + 2*view.rowH() + view.subRowH() + view.aboutUpdateStatusH()
+		return view.aboutColophonH() + view.groupGap() +
+			updatesH + view.groupGap() +
+			view.headingH() + view.aboutLinksH() + bottomPad
+	default:
+		return view.headingH() + view.appearanceCardsH() + view.groupGap() +
+			view.groupHeight(2, 2) + view.groupGap() +
+			view.groupHeight(3, 0) + bottomPad
+	}
+}
+
+func (view settingsView) heading(bounds ui.Rect, title string) {
+	view.label(title, ui.Rect{X: bounds.X + 4, Y: bounds.Y, Width: bounds.Width - 8, Height: view.headingH() - 4}, 12, gfx.WeightSemibold, view.palette.inkSecondary)
+}
+
+func (view settingsView) groupSized(bounds ui.Rect, title string, bodyHeight float32) ui.Rect {
+	view.heading(bounds, title)
+	bounds.Y += view.headingH()
+	bounds.Height = bodyHeight
+	view.canvas.Elevate(bounds, radiusCard, gfx.ShadowXS)
+	view.canvas.RoundedBorder(bounds, radiusCard, 1, view.palette.border, view.palette.elevated)
+	return bounds
+}
+
+func (view settingsView) group(bounds ui.Rect, title string, rows int) ui.Rect {
+	return view.groupSized(bounds, title, float32(rows)*view.rowH())
+}
+
+func (view settingsView) cardRowAt(card ui.Rect, y, height float32, divider bool) ui.Rect {
+	row := ui.Rect{X: card.X + settingsInset, Y: y, Width: card.Width - 2*settingsInset, Height: height}
+	if divider {
+		view.canvas.Fill(ui.Rect{X: row.X, Y: row.Y, Width: row.Width, Height: 1}, view.palette.border)
+	}
+	return row
+}
+
+func (view settingsView) cardRow(card ui.Rect, index int) ui.Rect {
+	return view.cardRowAt(card, card.Y+float32(index)*view.rowH(), view.rowH(), index > 0)
+}
+
+func (view settingsView) rowAt(card ui.Rect, y, height float32, divider bool, label, subtitle string, controlWidth float32) ui.Rect {
+	row := view.cardRowAt(card, y, height, divider)
+	controlWidth = min(controlWidth, row.Width)
+	textW := max(0, row.Width-controlWidth-14)
+	if label != "" {
+		if subtitle == "" {
+			view.label(label, ui.Rect{X: row.X, Y: row.Y, Width: textW, Height: row.Height}, 13, gfx.WeightMedium, view.palette.ink)
+		} else {
+			top := row.Y + (row.Height-view.palette.scaled(36))/2
+			view.label(label, ui.Rect{X: row.X, Y: top, Width: textW, Height: view.palette.scaled(20)}, 13, gfx.WeightMedium, view.palette.ink)
+			view.label(subtitle, ui.Rect{X: row.X, Y: top + view.palette.scaled(20), Width: textW, Height: view.palette.scaled(16)}, 11, gfx.WeightRegular, view.palette.muted)
+		}
+	}
+	btnH := view.btnH()
+	return ui.Rect{X: row.X + row.Width - controlWidth, Y: row.Y + (row.Height-btnH)/2, Width: controlWidth, Height: btnH}
+}
+
+func (view settingsView) row(card ui.Rect, index int, label string, controlWidth float32) ui.Rect {
+	return view.rowAt(card, card.Y+float32(index)*view.rowH(), view.rowH(), index > 0, label, "", controlWidth)
+}
+
+type settingOption struct {
+	id                    gfx.ID
+	value, caption, label string
+}
+
+func (view settingsView) options(bounds ui.Rect, current string, options []settingOption, apply func(*session.Preferences, string)) {
+	view.segments(bounds, current, options, true, func(value string) {
+		view.change(func(next *session.Preferences) { apply(next, value) })
+	})
+}
+
+func (view settingsView) segments(bounds ui.Rect, current string, options []settingOption, enabled bool, apply func(string)) {
+	paintSegmentedControl(view.canvas, bounds, current, options, enabled, view.palette, apply)
+}
+
+func (view settingsView) change(apply func(*session.Preferences)) {
+	next := view.state.preferences
+	apply(&next)
+	view.state.changeSettings(next)
+}
+
+func (view settingsView) toggle(id gfx.ID, bounds ui.Rect, label string, checked bool, apply func(*session.Preferences)) {
+	if view.switchControl(id, bounds, label, checked, true) {
+		view.change(apply)
+	}
+}
+
+func (view settingsView) switchControl(id gfx.ID, bounds ui.Rect, label string, checked, enabled bool) bool {
+	return paintSwitchControl(view.canvas, view.theme, id, bounds, label, checked, enabled, view.palette)
+}

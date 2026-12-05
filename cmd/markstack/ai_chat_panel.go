@@ -61,6 +61,7 @@ type aiChatMessage struct {
 	wrappedText                                   string
 	wrapWidth, wrapSize                           float32
 	citations                                     []workspace.NoteSnippet
+	reviews                                       []aiReviewNote
 }
 
 type aiChatPanel struct {
@@ -547,6 +548,9 @@ func (state *model) paintAIChatComposer(canvas *gfx.Canvas, palette colors, boun
 		paintSoftToggle(canvas, aiChatAttachSelID, selLabel, selLabel, selIcon, ui.Rect{X: bounds.X, Y: y + 60, Width: 82, Height: 24}, panel.includeSelection, false, palette, func() {
 			canvas.AfterPaint(func() { panel.includeSelection = !panel.includeSelection })
 		})
+		if bounds.Width >= 220 && panel.cancel == nil {
+			paintAIButton(canvas, palette, aiChatReviewBtnID, state.local("审校", "Review"), ui.Rect{X: bounds.X + 86, Y: y + 60, Width: 56, Height: 24}, false, state.runAIEditorialReview)
+		}
 	}
 	actionLabel := state.local("发送", "Send")
 	action := func() { state.sendAIChat(panel.editor.CommittedString()) }
@@ -577,10 +581,13 @@ func (state *model) paintAIChatMessages(canvas *gfx.Canvas, palette colors, view
 		if message.errText != "" {
 			height += lineHeight
 		}
+		if len(message.reviews) > 0 && !message.streaming {
+			height += state.measureAIReviewCardsHeight(message.reviews)
+		}
 		if len(message.citations) > 0 && !message.streaming {
 			height += 24
 		}
-		if message.role == "assistant" && !message.streaming && message.text != "" && !aiMessageIsSingleCodeOnly(message) {
+		if message.role == "assistant" && !message.streaming && message.text != "" && len(message.reviews) == 0 && !aiMessageIsSingleCodeOnly(message) {
 			height += 28
 		}
 		total += height + 6
@@ -635,6 +642,9 @@ func (state *model) paintAIChatMessage(canvas *gfx.Canvas, palette colors, viewp
 	}
 	line.Y += state.paintAIChatReasoning(canvas, palette, viewport, index, message, line, size, lineHeight)
 	line.Y += state.paintAIChatBody(canvas, palette, viewport, index, message, line, size, lineHeight, canWrite)
+	if len(message.reviews) > 0 && !message.streaming {
+		line.Y += state.paintAIReviewCards(canvas, palette, viewport, index, message.reviews, line.X, line.Y, width)
+	}
 	if message.errText != "" {
 		proposalLabel(canvas, palette, line, message.errText, palette.muted, 11)
 		line.Y += lineHeight
@@ -645,6 +655,10 @@ func (state *model) paintAIChatMessage(canvas *gfx.Canvas, palette colors, viewp
 				cite := message.citations[ci]
 				short := strings.TrimSuffix(filepath.Base(cite.Relative), filepath.Ext(cite.Relative))
 				return aiChatCitationIDs.At(index*8 + ci), "[[" + short + "]]", false, func() {
+					if state.lastPointerModifiers&gfx.ModifierAlt != 0 {
+						state.openPathInReferencePane(cite.Path)
+						return
+					}
 					if state.prepareDocumentNavigation() && state.openFile(cite.Path) {
 						state.deferEditingFocus()
 					}
@@ -653,7 +667,7 @@ func (state *model) paintAIChatMessage(canvas *gfx.Canvas, palette colors, viewp
 		}
 		line.Y += 24
 	}
-	if message.role != "assistant" || message.streaming || message.text == "" || aiMessageIsSingleCodeOnly(message) || line.Y+3 < viewport.Y || line.Y+27 > viewport.Y+viewport.Height {
+	if message.role != "assistant" || message.streaming || message.text == "" || len(message.reviews) > 0 || aiMessageIsSingleCodeOnly(message) || line.Y+3 < viewport.Y || line.Y+27 > viewport.Y+viewport.Height {
 		return
 	}
 	value := message.text

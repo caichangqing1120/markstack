@@ -52,6 +52,7 @@ func MarkdownFragment(source []byte) ([]byte, error) {
 	}
 	source = bytes.TrimPrefix(source, []byte{0xef, 0xbb, 0xbf})
 	source = markdownsyntax.StripMetadata(source)
+	source = normalizeWikiSyntaxForExport(source)
 	source, root := parseCenteredHeadings(source, gfmFragment.Parser())
 	markPDFContents(root, source)
 	var fragment fragmentBuffer
@@ -76,6 +77,7 @@ func MarkdownFragmentWithVectors(source []byte) ([]byte, []Vector, error) {
 	}
 	source = bytes.TrimPrefix(source, []byte{0xef, 0xbb, 0xbf})
 	source = markdownsyntax.StripMetadata(source)
+	source = normalizeWikiSyntaxForExport(source)
 	source, root := parseCenteredHeadings(source, markdownParser.Parser())
 	markPDFContents(root, source)
 	vectors, err := collectVectors(root, source, 32<<20)

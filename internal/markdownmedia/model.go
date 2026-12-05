@@ -8,6 +8,8 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/text"
+
+	"markstack/internal/workspace"
 )
 
 type Image struct {
@@ -105,6 +107,25 @@ func StandaloneImages(source []byte) []Image {
 		}
 		image, ok := paragraph.FirstChild().(*ast.Image)
 		if !ok || image.NextSibling() != nil {
+			// Check standalone Obsidian image embed ![[path/to/image.png|Alt]]
+			if paragraph.FirstChild() != nil {
+				segment := paragraph.Lines().At(0)
+				if segment.Padding == 0 && segment.Start >= 0 && segment.Stop <= len(source) && segment.Start < segment.Stop {
+					rawLine := strings.TrimSpace(string(source[segment.Start:segment.Stop]))
+					if strings.HasPrefix(rawLine, "![[") && strings.HasSuffix(rawLine, "]]") {
+						if wl := workspace.ParseWikiLinks([]byte(rawLine)); len(wl) == 1 && wl[0].Embed && wl[0].Start == 0 && wl[0].End == len(rawLine) && wl[0].Target != "" {
+							alt := wl[0].Alias
+							if alt == "" {
+								alt = wl[0].Target
+							}
+							images = append(images, Image{
+								Start: segment.Start, End: segment.Stop,
+								Alt: alt, Destination: wl[0].Target,
+							})
+						}
+					}
+				}
+			}
 			continue
 		}
 		segment := paragraph.Lines().At(0)

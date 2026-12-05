@@ -1,6 +1,7 @@
 package htmltomd
 
 import (
+	"encoding/csv"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -80,6 +81,65 @@ func ConvertTSV(rawText string) (string, bool) {
 	}
 	out.WriteByte('\n')
 	for _, row := range rows[1:] {
+		writeTableRow(&out, row)
+	}
+	return strings.TrimRight(out.String(), "\n"), true
+}
+
+// ConvertCSV converts clean RFC 4180 comma-separated tabular data (>=2 rows and >=3
+// uniform columns, or >=3 rows and >=2 uniform short columns) into a GFM Markdown table
+// while avoiding false positives on ordinary prose containing commas.
+func ConvertCSV(rawText string) (string, bool) {
+	if rawText == "" || !strings.ContainsRune(rawText, ',') || len(rawText) > maxHTMLInputBytes {
+		return "", false
+	}
+	normalized := strings.TrimSpace(strings.ReplaceAll(rawText, "\r\n", "\n"))
+	if strings.Contains(normalized, "\n\n") || strings.HasPrefix(normalized, "|") || strings.HasPrefix(normalized, "#") || strings.HasPrefix(normalized, "```") {
+		return "", false
+	}
+	rawLines := strings.Split(normalized, "\n")
+	if len(rawLines) < 2 || len(rawLines) > 1000 {
+		return "", false
+	}
+	for _, ln := range rawLines {
+		if len(ln) > 360 {
+			return "", false
+		}
+	}
+	reader := csv.NewReader(strings.NewReader(normalized))
+	reader.FieldsPerRecord = -1
+	reader.TrimLeadingSpace = true
+	records, err := reader.ReadAll()
+	if err != nil || len(records) < 2 || len(records) > 1000 {
+		return "", false
+	}
+	cols := len(records[0])
+	if cols < 2 || cols > 32 {
+		return "", false
+	}
+	if cols == 2 && len(records) < 3 {
+		return "", false
+	}
+	for i := range records {
+		if len(records[i]) != cols {
+			return "", false
+		}
+		for j := range records[i] {
+			val := strings.TrimSpace(records[i][j])
+			if strings.ContainsAny(val, "\r\n") || len(val) > 120 {
+				return "", false
+			}
+			records[i][j] = escapeTableCell(val)
+		}
+	}
+	var out strings.Builder
+	writeTableRow(&out, records[0])
+	out.WriteString("|")
+	for range cols {
+		out.WriteString(" --- |")
+	}
+	out.WriteByte('\n')
+	for _, row := range records[1:] {
 		writeTableRow(&out, row)
 	}
 	return strings.TrimRight(out.String(), "\n"), true

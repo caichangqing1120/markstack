@@ -79,13 +79,14 @@ type imageValue struct {
 }
 
 type sanitizer struct {
-	load          func(string) ([]byte, error)
-	cache         map[string]imageValue
-	unsupported   []string
-	limit         int
-	used          int
-	vectors       []Vector
-	pdf, markdown bool
+	load             func(string) ([]byte, error)
+	cache            map[string]imageValue
+	unsupported      []string
+	limit            int
+	used             int
+	vectors          []Vector
+	pdf, markdown    bool
+	rasterizeVectors bool
 }
 
 type Options struct {
@@ -132,6 +133,7 @@ func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error
 	}
 	source = bytes.TrimPrefix(source, []byte{0xef, 0xbb, 0xbf})
 	source = markdownsyntax.StripMetadata(source)
+	source = normalizeWikiSyntaxForExport(source)
 	source, root := parseCenteredHeadings(source, markdownParser.Parser())
 	markPDFContents(root, source)
 	raw := rawHTML(root, source)
@@ -381,6 +383,9 @@ func (filter *sanitizer) vector(parent *htmlnode.Node, index int) error {
 		node := &htmlnode.Node{Type: htmlnode.ElementNode, Data: "markstack-vector", Attr: []htmlnode.Attribute{{Key: "data-index", Val: strconv.Itoa(index)}}}
 		parent.AppendChild(node)
 		return nil
+	}
+	if filter.rasterizeVectors {
+		return filter.rasterizedVector(parent, vector)
 	}
 	svg := vector.Scene.SVG(vector.Label, vector.Inline)
 	if len(svg) > filter.limit-filter.used {

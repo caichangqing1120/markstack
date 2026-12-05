@@ -2,6 +2,8 @@ package main
 
 import (
 	"crypto/sha256"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -58,7 +60,7 @@ func (state *model) markdownPreviewImages(current *session.Document) map[int]mar
 		if bitmap, ok := loaded[destination]; ok {
 			return bitmap, true
 		}
-		data, err := workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), destination)
+		data, err := state.readDocumentOrVaultAsset(current, destination)
 		if err != nil {
 			return gfx.Bitmap{}, false
 		}
@@ -135,4 +137,28 @@ func (state *model) markdownPreviewImages(current *session.Document) map[int]mar
 		}
 	}
 	return state.markdownMediaBlocks
+}
+
+func (state *model) readDocumentOrVaultAsset(current *session.Document, destination string) ([]byte, error) {
+	if current == nil || current.Path == "" {
+		return nil, os.ErrNotExist
+	}
+	data, err := workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), destination)
+	if err == nil || state.session.Root == "" {
+		return data, err
+	}
+	fromRel, relErr := filepath.Rel(state.session.Root, current.Path)
+	if relErr != nil {
+		fromRel = ""
+	}
+	resolvedRel, ok := workspace.ResolveWikiLinkTarget(state.session.Root, filepath.ToSlash(fromRel), destination)
+	if !ok || resolvedRel == "" {
+		return nil, err
+	}
+	absTarget := filepath.Join(state.session.Root, filepath.FromSlash(resolvedRel))
+	relFromDoc, relTargetErr := filepath.Rel(filepath.Dir(current.Path), absTarget)
+	if relTargetErr != nil {
+		return nil, err
+	}
+	return workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), filepath.ToSlash(relFromDoc))
 }

@@ -44,6 +44,37 @@ var (
 	colAccent     = color.NRGBA{R: 0x09, G: 0x69, B: 0xda, A: 0xff}
 )
 
+type cardPalette struct {
+	backdrop   color.NRGBA
+	cardBg     color.NRGBA
+	cardBorder color.NRGBA
+	ink        color.NRGBA
+	muted      color.NRGBA
+	quoteBar   color.NRGBA
+	quoteBg    color.NRGBA
+	codeBg     color.NRGBA
+	tableHead  color.NRGBA
+	rule       color.NRGBA
+	accent     color.NRGBA
+	dark       bool
+}
+
+func defaultCardPalette() cardPalette {
+	return cardPalette{
+		backdrop:   colBackdrop,
+		cardBg:     colCardBg,
+		cardBorder: colCardBorder,
+		ink:        colInk,
+		muted:      colMuted,
+		quoteBar:   colQuoteBar,
+		quoteBg:    colQuoteBg,
+		codeBg:     colCodeBg,
+		tableHead:  colTableHead,
+		rule:       colRule,
+		accent:     colAccent,
+	}
+}
+
 const (
 	pngScale      = 2.0
 	logicalWidth  = 880.0
@@ -77,6 +108,7 @@ func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]by
 		vectors:   vectors,
 		loadImage: loadImage,
 		images:    make(map[string]image.Image),
+		pal:       defaultCardPalette(),
 		y:         outerPad + cardPad,
 	}
 	// Pass 1: measure height
@@ -116,6 +148,7 @@ type pngRenderer struct {
 	vectors   []exporthtml.Vector
 	loadImage func(string) ([]byte, error)
 	images    map[string]image.Image
+	pal       cardPalette
 	y         float64
 }
 
@@ -127,7 +160,7 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 		if n.Type == htmlnode.TextNode {
 			text := strings.TrimSpace(n.Data)
 			if text != "" {
-				r.drawWrappedParagraph(x, w, 14.5, 23, colInk, text)
+				r.drawWrappedParagraph(x, w, 14.5, 23, r.pal.ink, text)
 				r.y += 10
 			}
 			continue
@@ -149,9 +182,9 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 				if r.y > outerPad+cardPad+4 {
 					r.y += 8
 				}
-				r.drawWrappedParagraph(x, w, size, size*1.45, colInk, text)
+				r.drawWrappedParagraph(x, w, size, size*1.45, r.pal.ink, text)
 				if n.DataAtom == atom.H1 || n.DataAtom == atom.H2 {
-					r.fillRect(x, r.y+2, w, 1, colCardBorder)
+					r.fillRect(x, r.y+2, w, 1, r.pal.cardBorder)
 					r.y += 10
 				} else {
 					r.y += 6
@@ -170,7 +203,7 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 			}
 			text := r.inlineText(n)
 			if text != "" {
-				titleColor := colInk
+				titleColor := r.pal.ink
 				if barColor.A > 0 && attrVal(n, "class") == "callout-title" {
 					titleColor = barColor
 				}
@@ -180,8 +213,8 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 		case atom.Blockquote:
 			startY := r.y
 			r.y += 4
-			r.renderBlocks(n, x+18, max(80, w-18), "", colQuoteBar, depth+1)
-			r.fillRect(x, startY, 4, max(16, r.y-startY-6), colQuoteBar)
+			r.renderBlocks(n, x+18, max(80, w-18), "", r.pal.quoteBar, depth+1)
+			r.fillRect(x, startY, 4, max(16, r.y-startY-6), r.pal.quoteBar)
 			r.y += 6
 		case atom.Div:
 			bar := barColor
@@ -189,8 +222,7 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 				bar = color.NRGBA{R: alert.RGB[0], G: alert.RGB[1], B: alert.RGB[2], A: 0xff}
 				startY := r.y
 				if r.img != nil {
-					// Pass 2 relies on measured height? Keep clean left bar & light tint strip.
-					vectorrender.FillRoundedRect(r.img, x*pngScale, startY*pngScale, w*pngScale, 28*pngScale, 6*pngScale, colQuoteBg)
+					vectorrender.FillRoundedRect(r.img, x*pngScale, startY*pngScale, w*pngScale, 28*pngScale, 6*pngScale, r.pal.quoteBg)
 				}
 				r.y += 6
 				r.renderBlocks(n, x+16, max(80, w-24), "", bar, depth+1)
@@ -209,7 +241,7 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 						idx++
 					}
 					itemStart := r.y
-					r.drawText(x+4, itemStart+15, 14, colMuted, bullet)
+					r.drawText(x+4, itemStart+15, 14, r.pal.muted, bullet)
 					r.renderBlocks(item, x+24, max(80, w-24), bullet, barColor, depth+1)
 				}
 			}
@@ -219,7 +251,7 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 		case atom.Table:
 			r.drawTable(n, x, w)
 		case atom.Hr:
-			r.fillRect(x, r.y+6, w, 1, colRule)
+			r.fillRect(x, r.y+6, w, 1, r.pal.rule)
 			r.y += 18
 		case atom.Img:
 			r.drawImageNode(n, x, w)
@@ -258,7 +290,11 @@ func (r *pngRenderer) drawCodeBlock(pre *htmlnode.Node, x, w float64) {
 	}
 	lines := [][]coloredPart{{}}
 	for _, sp := range spans {
-		c := hexNRGBA(sp.Hex, colInk)
+		hex := sp.Hex
+		if r.pal.dark {
+			hex = darkSyntaxHex(hex)
+		}
+		c := hexNRGBA(hex, r.pal.ink)
 		segs := strings.Split(sp.Text, "\n")
 		for i, seg := range segs {
 			if seg != "" {
@@ -272,8 +308,8 @@ func (r *pngRenderer) drawCodeBlock(pre *htmlnode.Node, x, w float64) {
 	lineH := 20.0
 	boxH := float64(len(lines))*lineH + 22
 	if r.img != nil {
-		vectorrender.FillRoundedRect(r.img, x*pngScale, r.y*pngScale, w*pngScale, boxH*pngScale, 8*pngScale, colCardBorder)
-		vectorrender.FillRoundedRect(r.img, (x+1)*pngScale, (r.y+1)*pngScale, (w-2)*pngScale, (boxH-2)*pngScale, 7*pngScale, colCodeBg)
+		vectorrender.FillRoundedRect(r.img, x*pngScale, r.y*pngScale, w*pngScale, boxH*pngScale, 8*pngScale, r.pal.cardBorder)
+		vectorrender.FillRoundedRect(r.img, (x+1)*pngScale, (r.y+1)*pngScale, (w-2)*pngScale, (boxH-2)*pngScale, 7*pngScale, r.pal.codeBg)
 		curY := r.y + 11 + 14
 		for _, lineParts := range lines {
 			curX := x + 14
@@ -336,20 +372,20 @@ func (r *pngRenderer) drawTable(tbl *htmlnode.Node, x, w float64) {
 		rowH := 32.0
 		if r.img != nil {
 			if row.header {
-				r.fillRect(x, r.y, w, rowH, colTableHead)
+				r.fillRect(x, r.y, w, rowH, r.pal.tableHead)
 			}
-			r.fillRect(x, r.y+rowH-1, w, 1, colCardBorder)
+			r.fillRect(x, r.y+rowH-1, w, 1, r.pal.cardBorder)
 			if rowIdx == 0 {
-				r.fillRect(x, r.y, w, 1, colCardBorder)
+				r.fillRect(x, r.y, w, 1, r.pal.cardBorder)
 			}
 			for colIdx := range cols {
 				cellX := x + float64(colIdx)*colW
-				r.fillRect(cellX, r.y, 1, rowH, colCardBorder)
+				r.fillRect(cellX, r.y, 1, rowH, r.pal.cardBorder)
 				if colIdx < len(row.cells) {
-					r.drawText(cellX+10, r.y+21, 13, colInk, row.cells[colIdx])
+					r.drawText(cellX+10, r.y+21, 13, r.pal.ink, row.cells[colIdx])
 				}
 			}
-			r.fillRect(x+w-1, r.y, 1, rowH, colCardBorder)
+			r.fillRect(x+w-1, r.y, 1, rowH, r.pal.cardBorder)
 		}
 		r.y += rowH
 	}
@@ -359,7 +395,7 @@ func (r *pngRenderer) drawTable(tbl *htmlnode.Node, x, w float64) {
 func (r *pngRenderer) drawVector(vec exporthtml.Vector, x, w float64) {
 	if vec.Scene.Width <= 0 || vec.Scene.Height <= 0 {
 		if vec.Label != "" {
-			r.drawWrappedParagraph(x, w, 13.5, 21, colMuted, "["+vec.Label+"]")
+			r.drawWrappedParagraph(x, w, 13.5, 21, r.pal.muted, "["+vec.Label+"]")
 			r.y += 8
 		}
 		return
@@ -368,6 +404,18 @@ func (r *pngRenderer) drawVector(vec exporthtml.Vector, x, w float64) {
 	drawW := vec.Scene.Width * fit
 	drawH := vec.Scene.Height * fit
 	drawX := x + max(0, (w-drawW)/2)
+	if r.pal.dark {
+		if r.img != nil {
+			plateX := max(x, drawX-12)
+			plateW := min(w, drawW+24)
+			vectorrender.FillRoundedRect(r.img, plateX*pngScale, r.y*pngScale, plateW*pngScale, (drawH+16)*pngScale, 8*pngScale, color.NRGBA{R: 0xf8, G: 0xfa, B: 0xfc, A: 0xff})
+		}
+		if r.img != nil {
+			vec.Scene.DrawOn(r.img, drawX, r.y+8, pngScale*fit)
+		}
+		r.y += drawH + 28
+		return
+	}
 	if r.img != nil {
 		vec.Scene.DrawOn(r.img, drawX, r.y, pngScale*fit)
 	}
@@ -379,7 +427,7 @@ func (r *pngRenderer) drawImageNode(node *htmlnode.Node, x, w float64) {
 	alt := attrVal(node, "alt")
 	if r.loadImage == nil || src == "" || strings.HasPrefix(src, "/") || strings.ContainsAny(src, "\\:\x00\r\n\t") || path.Clean(src) != src {
 		if alt != "" {
-			r.drawWrappedParagraph(x, w, 13.5, 21, colMuted, "[图片: "+alt+"]")
+			r.drawWrappedParagraph(x, w, 13.5, 21, r.pal.muted, "[图片: "+alt+"]")
 			r.y += 8
 		}
 		return
@@ -401,7 +449,7 @@ func (r *pngRenderer) drawImageNode(node *htmlnode.Node, x, w float64) {
 	}
 	if decoded == nil || decoded.Bounds().Dx() <= 0 || decoded.Bounds().Dy() <= 0 {
 		if alt != "" {
-			r.drawWrappedParagraph(x, w, 13.5, 21, colMuted, "[图片: "+alt+"]")
+			r.drawWrappedParagraph(x, w, 13.5, 21, r.pal.muted, "[图片: "+alt+"]")
 			r.y += 8
 		}
 		return

@@ -161,11 +161,30 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 		}
 	}
 	title := strings.TrimSuffix(filepath.Base(targetRel), filepath.Ext(targetRel))
-	if candidate.Heading != "" {
-		linkDest += "#" + workspace.HeadingAnchor(candidate.Heading)
-		title += " › " + candidate.Heading
+	mdLink := ""
+	if state.preferences.WikiLinkStyle == "wikilink" {
+		targetNoExt := strings.TrimSuffix(filepath.ToSlash(targetRel), filepath.Ext(targetRel))
+		shortOK := false
+		if state.session.Root != "" {
+			if resolved, ok := workspace.ResolveWikiLinkTarget(state.session.Root, "", title); ok && resolved == filepath.ToSlash(targetRel) {
+				shortOK = true
+			}
+		}
+		wlCore := targetNoExt
+		if shortOK {
+			wlCore = title
+		}
+		if candidate.Heading != "" {
+			wlCore += "#" + candidate.Heading
+		}
+		mdLink = "[[" + wlCore + "]]"
+	} else {
+		if candidate.Heading != "" {
+			linkDest += "#" + workspace.HeadingAnchor(candidate.Heading)
+			title += " › " + candidate.Heading
+		}
+		mdLink = "[" + title + "](" + linkDest + ")"
 	}
-	mdLink := "[" + title + "](" + linkDest + ")"
 
 	val := state.rich.input.String()
 	selInput := state.rich.input.Selection()
@@ -352,6 +371,9 @@ func (state *model) rewriteWorkspaceMarkdownLinks(oldAbsPath, newAbsPath string)
 				continue
 			}
 			// Find destination slice right after "](" inside [lnk.closing : lnk.end]
+			if strings.HasPrefix(lnk.destination, wikiLinkSchemePrefix) {
+				continue
+			}
 			sub := content[lnk.closing:lnk.end]
 			pos := strings.Index(sub, lnk.destination)
 			if pos < 0 {
@@ -364,15 +386,57 @@ func (state *model) rewriteWorkspaceMarkdownLinks(oldAbsPath, newAbsPath string)
 				Text:  nextDest,
 			})
 		}
+		// Also rewrite literal [[WikiLink]] tokens referencing oldClean!
+		oldRelToRoot, oldRelErr := filepath.Rel(root, oldClean)
+		newRelToRoot, newRelErr := filepath.Rel(root, newClean)
+		if oldRelErr == nil && newRelErr == nil {
+			oldRelSlash := filepath.ToSlash(oldRelToRoot)
+			newRelSlash := filepath.ToSlash(newRelToRoot)
+			oldBase := strings.TrimSuffix(filepath.Base(oldRelSlash), filepath.Ext(oldRelSlash))
+			newBase := strings.TrimSuffix(filepath.Base(newRelSlash), filepath.Ext(newRelSlash))
+			newNoExt := strings.TrimSuffix(newRelSlash, filepath.Ext(newRelSlash))
+			for _, wl := range workspace.ParseWikiLinks([]byte(content)) {
+				if wl.Target == "" || wl.TargetStart >= wl.TargetEnd {
+					continue
+				}
+				matchesOld := false
+				if resolved, ok := workspace.ResolveWikiLinkTarget(root, rel, wl.Target); ok && resolved == oldRelSlash {
+					matchesOld = true
+				} else if !strings.ContainsRune(wl.Target, '/') && strings.EqualFold(strings.TrimSuffix(wl.Target, filepath.Ext(wl.Target)), oldBase) {
+					matchesOld = true
+				} else if strings.EqualFold(strings.TrimSuffix(wl.Target, filepath.Ext(wl.Target)), strings.TrimSuffix(oldRelSlash, filepath.Ext(oldRelSlash))) {
+					matchesOld = true
+				}
+				if !matchesOld {
+					continue
+				}
+				replacementTarget := newNoExt
+				if !strings.ContainsRune(wl.Target, '/') && filepath.Dir(oldRelSlash) == filepath.Dir(newRelSlash) {
+					replacementTarget = newBase
+				}
+				if filepath.Ext(wl.Target) != "" {
+					replacementTarget += filepath.Ext(newRelSlash)
+				}
+				if replacementTarget != wl.Target {
+					patches = append(patches, session.Patch{
+						Start: wl.TargetStart,
+						End:   wl.TargetEnd,
+						Text:  replacementTarget,
+					})
+				}
+			}
+		}
 		if len(patches) == 0 {
 			continue
 		}
 		if isOpen {
 			doc := state.session.Tabs[openIdx]
 			if !doc.ReadOnly() && !state.documentComposing(doc) {
+				sort.Slice(patches, func(i, j int) bool { return patches[i].Start < patches[j].Start })
+				wasClean := !doc.Dirty()
 				beforeSel := doc.Editor.Selection()
 				_ = doc.ApplyPatches(patches, beforeSel, text.Range{})
-				if !doc.Dirty() {
+				if wasClean {
 					_ = state.session.Save(openIdx, "")
 				}
 			}

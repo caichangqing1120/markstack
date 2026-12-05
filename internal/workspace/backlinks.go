@@ -216,7 +216,7 @@ func Backlinks(ctx context.Context, root, target string) ([]Backlink, bool, erro
 		var fingerprint [sha256.Size]byte
 		first := len(links)
 		lineStart, lineNumber := 0, 1
-		return WalkMarkdownReferences(ctx, source, func(node ast.Node) error {
+		err := WalkMarkdownReferences(ctx, source, func(node ast.Node) error {
 			link, ok := node.(*ast.Link)
 			if !ok || !sameReferencePath(root, relative, MarkdownReferencePath(file.Relative, link.Destination)) {
 				return nil
@@ -247,6 +247,31 @@ func Backlinks(ctx context.Context, root, target string) ([]Backlink, bool, erro
 			links = append(links, Backlink{file.Relative, lineNumber, offset, searchPreview(line, offset-lineStart), fingerprint})
 			return nil
 		})
+		if err != nil {
+			return err
+		}
+		for _, wl := range ParseWikiLinks(source) {
+			if wl.Embed || wl.Target == "" {
+				continue
+			}
+			resolved, ok := ResolveWikiLinkTarget(root, file.Relative, wl.Target)
+			if !ok || !sameReferencePath(root, relative, resolved) {
+				continue
+			}
+			if len(links) == referenceResultLimit {
+				return errReferenceLimit
+			}
+			if len(links) == first {
+				fingerprint = sha256.Sum256(file.Source)
+			}
+			end := bytes.IndexByte(source[wl.Start:], '\n')
+			if end < 0 {
+				end = len(source) - wl.Start
+			}
+			line := bytes.TrimSuffix(source[wl.LineStart:wl.Start+end], []byte{'\r'})
+			links = append(links, Backlink{file.Relative, wl.Line, wl.Start, searchPreview(line, wl.Start-wl.LineStart), fingerprint})
+		}
+		return nil
 	})
 	sort.SliceStable(links, func(left, right int) bool { return links[left].Relative < links[right].Relative })
 	return links, incomplete, err

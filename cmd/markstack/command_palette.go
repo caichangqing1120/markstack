@@ -62,11 +62,13 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "导出 DOCX", en: "Export DOCX", run: state.exportActiveDOCX},
 		{zh: "导出 HTML", en: "Export HTML", run: state.exportActiveHTML},
 		{zh: "导出长图 PNG", en: "Export Long Image (PNG)", run: state.exportActivePNG},
+		{zh: "导出分享卡片 PNG", en: "Export Share Card (PNG)", run: state.exportActiveShareCard},
 		{zh: "复制为富文本 HTML", en: "Copy as Rich Text HTML", run: state.copyActiveAsRichHTML},
 		{zh: "本地历史版本", en: "Local Version History", run: state.openLocalHistory},
 		{zh: "打开欢迎指南", en: "Open Welcome Guide", run: state.openWelcomeGuide},
 		{zh: "工作区全文搜索", en: "Search Across Workspace", run: func() { state.sidebar = true; state.workspaceSearch.open = true }},
 		{zh: "图片资源管理", en: "Manage Workspace Images", run: state.openMediaManager},
+		{zh: "知识库健康体检与迁移…", en: "Vault Health & Portability…", run: state.openVaultHealthModal},
 		{zh: "表格：格式化", en: "Table: Format", run: func() { state.applyTableAction(markdownedit.TableFormat, false) }},
 		{zh: "表格：复制当前行", en: "Table: Duplicate Row", run: func() { state.applyTableAction(markdownedit.RowDuplicate, false) }},
 		{zh: "表格：上移当前行", en: "Table: Move Row Up", run: func() { state.applyTableAction(markdownedit.RowMoveUp, false) }},
@@ -85,6 +87,8 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "视图：源码", en: "View: Source", shortcut: state.keybindingLabel(keybindings.ViewSource), run: func() { state.switchPaletteView(editMode) }},
 		{zh: "视图：分栏", en: "View: Split", shortcut: state.keybindingLabel(keybindings.ViewSplit), run: func() { state.switchPaletteView(splitMode) }},
 		{zh: "视图：阅读", en: "View: Read", shortcut: state.keybindingLabel(keybindings.ViewRead), run: func() { state.switchPaletteView(readMode) }},
+		{zh: "进入演示放映模式", en: "Start Slide Presentation", run: state.startPresentation},
+		{zh: "固定到左侧对照栏", en: "Pin to Reference Split", run: state.pinCurrentToReferencePane},
 	}
 	for _, theme := range []struct{ key, zh, en string }{
 		{"standard", "标准", "Standard"}, {"soft", "柔和", "Soft"}, {"github", "GitHub", "GitHub"},
@@ -115,6 +119,7 @@ func (state *model) paletteCommands() []paletteEntry {
 		commands = append(commands,
 			paletteEntry{zh: "AI 快捷写作", en: "AI Quick Writing", shortcut: state.keybindingLabel(keybindings.AIQuickPrompt), run: state.openAIQuickPrompt},
 			paletteEntry{zh: "AI 助手面板", en: "AI Assistant Panel", shortcut: state.keybindingLabel(keybindings.ViewAIChat), run: state.toggleAIChatPanel},
+			paletteEntry{zh: "AI 审校批注", en: "AI Editorial Review", run: state.runAIEditorialReview},
 		)
 		for index, action := range aiDocumentActions {
 			commands = append(commands, paletteEntry{zh: action.zh, en: action.en, run: func() { state.runAIDocumentAction(index) }})

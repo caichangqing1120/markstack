@@ -1,0 +1,48 @@
+package workspace
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestAuditVaultHealthAndRichHTMLPortability(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "index.md"), []byte("# Home\n\nValid [[guide]] and broken [[missing-note]] plus [bad](nope.md).\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "guide.md"), []byte("---\ntitle: Unclosed frontmatter\n\n# Guide\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "legacy.mh"), []byte("<h1>Legacy Note</h1><p>Rich <strong>HTML</strong> content.</p>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "assets", "orphan.png"), []byte("not-referenced"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := AuditVaultHealth(context.Background(), root)
+	if err != nil {
+		t.Fatalf("AuditVaultHealth: %v", err)
+	}
+	if report.MarkdownFiles != 2 || report.RichHTMLFiles != 1 || report.BrokenLinks != 2 || report.OrphanImages != 1 || report.FrontmatterIssues != 1 {
+		t.Fatalf("unexpected health report counts: %+v", report)
+	}
+
+	exported, err := ConvertWorkspaceRichHTMLToMarkdown(root)
+	if err != nil || len(exported) != 1 || exported[0] != "legacy.md" {
+		t.Fatalf("ConvertWorkspaceRichHTMLToMarkdown = %v, err=%v", exported, err)
+	}
+	mdBytes, err := os.ReadFile(filepath.Join(root, "legacy.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mdBytes), "# Legacy Note") || !strings.Contains(string(mdBytes), "**HTML**") {
+		t.Fatalf("unexpected converted Markdown:\n%s", string(mdBytes))
+	}
+}

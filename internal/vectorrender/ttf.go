@@ -271,7 +271,58 @@ func (f *ttfFont) glyphIndex(r rune) uint16 {
 			}
 		}
 	}
+	if fb := fallbackMathRune(r); fb != r {
+		return f.glyphIndex(fb)
+	}
 	return 0
+}
+
+func fallbackMathRune(r rune) rune {
+	switch r {
+	case 'ℒ', 'ℓ':
+		if r == 'ℓ' {
+			return 'l'
+		}
+		return 'L'
+	case 'ℋ', 'ℍ':
+		return 'H'
+	case 'ℛ', 'ℝ', 'ℜ':
+		return 'R'
+	case 'ℕ':
+		return 'N'
+	case 'ℤ':
+		return 'Z'
+	case 'ℚ':
+		return 'Q'
+	case 'ℂ':
+		return 'C'
+	case 'ℙ':
+		return 'P'
+	case 'ℰ', '𝔼':
+		return 'E'
+	case 'ℱ':
+		return 'F'
+	case 'ℳ':
+		return 'M'
+	case 'ℬ':
+		return 'B'
+	case 'ℐ', 'ℑ':
+		return 'I'
+	}
+	// Mathematical Alphanumeric Symbols block (U+1D400 .. U+1D7FF)
+	switch {
+	case r >= 0x1D400 && r <= 0x1D6A3:
+		// 13 alphabets × (26 upper + 26 lower) = 676 code points
+		off := int(r - 0x1D400)
+		slot := off % 52
+		if slot < 26 {
+			return rune('A' + slot)
+		}
+		return rune('a' + (slot - 26))
+	case r >= 0x1D7CE && r <= 0x1D7FF:
+		return rune('0' + int(r-0x1D7CE)%10)
+	}
+	return r
 }
 
 func (f *ttfFont) advanceWidth(gid uint16) uint16 {

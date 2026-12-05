@@ -1,0 +1,410 @@
+package main
+
+import (
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
+	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/ui"
+	"markstack/internal/editing"
+	"markstack/internal/icons"
+	"markstack/internal/keybindings"
+	"markstack/internal/markdownedit"
+	"markstack/internal/markdownedit/command"
+	"markstack/internal/session"
+	"strings"
+	"unicode/utf8"
+)
+
+func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, tableBounds ui.Rect) {
+	_, focusedControl := canvas.Focused().In(tableActions)
+	if !state.table.structured || state.findOpen || state.fileMenuOpen || !state.formatMenu.trigger.IsZero() || !state.activeTableRowVisible() {
+		state.table.moreOpen = false
+		state.table.moreBounds = ui.Rect{}
+		return
+	}
+	if !state.table.moreOpen && !focusedControl && canvas.Focused() != tableInputID {
+		return
+	}
+	table := &state.table
+	layout := state.preview.blocks[table.renderedIndex].table
+	const size = float32(24)
+	rowTop := tableBounds.Y
+	for _, height := range layout.rows[:min(table.row, len(layout.rows))] {
+		rowTop += height
+	}
+	rowBottom := rowTop + layout.rows[table.row]
+	columnRight := tableBounds.X
+	for _, width := range layout.columns[:min(table.column+1, len(layout.columns))] {
+		columnRight += width
+	}
+	rowControl := ui.Rect{X: tableBounds.X - size - 3, Y: rowBottom - size/2, Width: size, Height: size}
+	columnControl := ui.Rect{X: columnRight - size/2, Y: tableBounds.Y - size - 3, Width: size, Height: size}
+	moreControl := ui.Rect{X: tableBounds.X + tableBounds.Width + 3, Y: max(clip.Y+2, min(rowTop+2, clip.Y+clip.Height-size-2)), Width: 26, Height: size}
+	inside := func(bounds ui.Rect) bool {
+		return bounds.X >= clip.X+1 && bounds.X+bounds.Width <= clip.X+clip.Width-1 && bounds.Y >= clip.Y+1 && bounds.Y+bounds.Height <= clip.Y+clip.Height-1
+	}
+	columnOnRow := !inside(columnControl)
+	if table.renderedIndex > 0 {
+		previous := state.preview.blocks[table.renderedIndex-1]
+		current := state.preview.blocks[table.renderedIndex]
+		if current.top-previous.top-previous.height < size+3 {
+			columnOnRow = true
+		}
+	}
+	if columnOnRow {
+		columnControl.Y = rowTop + (layout.rows[table.row]-size)/2
+	}
+	table.rowPlusVisible, table.columnPlusVisible = inside(rowControl), inside(columnControl)
+	if table.rowPlusVisible && !table.moreOpen {
+		id := tableActions.At(int(markdownedit.RowBelow))
+		state.paintTableEdgeButton(canvas, palette, id, markdownedit.RowBelow, rowControl)
+	}
+	if table.columnPlusVisible && !table.moreOpen {
+		id := tableActions.At(int(markdownedit.ColumnRight))
+		state.paintTableEdgeButton(canvas, palette, id, markdownedit.ColumnRight, columnControl)
+	}
+	if layout.width > tableBounds.Width || !inside(moreControl) || columnOnRow && table.columnPlusVisible && columnControl.X < moreControl.X+moreControl.Width && columnControl.X+columnControl.Width > moreControl.X && columnControl.Y < moreControl.Y+moreControl.Height && columnControl.Y+columnControl.Height > moreControl.Y {
+		moreControl.X = tableBounds.X - moreControl.Width - 3
+	}
+	if inside(moreControl) {
+		iconInk := palette.inkSecondary
+		if table.moreOpen {
+			canvas.Rounded(moreControl, radiusSM, palette.selected)
+			iconInk = palette.accent
+		} else if canvas.Hovered() == tableMoreID || canvas.Focused() == tableMoreID {
+			canvas.RoundedBorder(moreControl, radiusSM, 1, palette.borderControl, palette.elevated.Mix(palette.ink, 0.05))
+			iconInk = palette.ink
+		} else {
+			canvas.RoundedBorder(moreControl, radiusSM, 1, palette.border, palette.elevated)
+		}
+		if canvas.FocusVisible() == tableMoreID {
+			canvas.RoundedBorder(moreControl, radiusSM, 1.5, palette.accent, ui.Color{})
+		}
+		canvas.DrawIcon(icons.Ellipsis, ui.Rect{X: moreControl.X + 5, Y: moreControl.Y + 4, Width: 16, Height: 16}, iconInk)
+		canvas.HitWithOptions(tableMoreID, moreControl, state.local("更多表格操作", "More table actions"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(state.local("更多表格操作（行、列、对齐、删除）", "More table actions (rows, columns, alignment, delete)"), keybindings.TableMore), Selected: table.moreOpen, Expanded: table.moreOpen})
+	}
+	overlaps := func(a, b ui.Rect) bool {
+		return a.X < b.X+b.Width && a.X+a.Width > b.X && a.Y < b.Y+b.Height && a.Y+a.Height > b.Y
+	}
+	aiControl := ui.Rect{X: moreControl.X, Y: moreControl.Y + moreControl.Height + 3, Width: 26, Height: size}
+	if !inside(aiControl) {
+		aiControl.Y = moreControl.Y - size - 3
+	}
+	if !table.moreOpen && inside(aiControl) && (!table.rowPlusVisible || !overlaps(aiControl, rowControl)) && (!table.columnPlusVisible || !overlaps(aiControl, columnControl)) {
+		aiInk := palette.inkSecondary
+		if canvas.Hovered() == tableAIActionID || canvas.Focused() == tableAIActionID {
+			canvas.RoundedBorder(aiControl, radiusSM, 1, palette.borderControl, palette.elevated.Mix(palette.ink, 0.05))
+			aiInk = palette.ink
+		} else {
+			canvas.RoundedBorder(aiControl, radiusSM, 1, palette.border, palette.elevated)
+		}
+		if canvas.FocusVisible() == tableAIActionID {
+			canvas.RoundedBorder(aiControl, radiusSM, 1.5, palette.accent, ui.Color{})
+		}
+		canvas.LabelCenter("AI", aiControl, gfx.TextStyle{Size: palette.textSize(10.5), Weight: gfx.WeightMedium, Color: aiInk})
+		canvas.HitWithOptions(tableAIActionID, aiControl, state.local("AI 助手", "AI Assistant"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(state.local("用 AI 改写或分析当前表格", "Ask AI to edit or explain this table"), keybindings.AIQuickPrompt)})
+	}
+	if !table.moreOpen {
+		return
+	}
+	theme, _ := state.look()
+	theme.Metrics.FontSizeM = state.uiSize(13)
+	groups := [...][]markdownedit.TableAction{
+		{markdownedit.RowAbove, markdownedit.RowBelow, markdownedit.RowDelete},
+		{markdownedit.ColumnLeft, markdownedit.ColumnRight, markdownedit.ColumnDelete},
+		{markdownedit.AlignLeft, markdownedit.AlignCenter, markdownedit.AlignRight},
+		{markdownedit.TableDelete},
+	}
+	menuWidth, count := float32(172), 0
+	for _, group := range groups {
+		for _, action := range group {
+			count++
+			menuWidth = max(menuWidth, components.DropdownMenuItemWidth(canvas, theme, components.DropdownMenuItem{
+				Label: state.tableActionLabel(action), Shortcut: state.tableActionShortcut(action),
+			}))
+		}
+	}
+	menuHeight := 2*float32(components.DropdownMenuPadding) + float32(count*25) + 3*float32(components.DropdownMenuSeparatorHeight)
+	menuX := max(clip.X+4, min(moreControl.X+moreControl.Width-menuWidth, clip.X+clip.Width-menuWidth-4))
+	menuY := moreControl.Y + moreControl.Height + 3
+	menu := components.BeginDropdownMenu(canvas, theme, ui.Rect{X: menuX, Y: menuY, Width: menuWidth, Height: menuHeight}, components.DropdownMenuOptions{
+		Layer: 9, Scope: tableMenuScope, DismissID: tableMenuDismissID, Viewport: clip, Scroll: &table.moreScroll, RowHeight: 25,
+	})
+	table.moreBounds = menu.Bounds()
+	defer menu.End()
+	for index, group := range groups {
+		if index > 0 {
+			menu.AddSeparator()
+		}
+		for _, action := range group {
+			menu.AddItem(components.DropdownMenuItem{ID: tableActions.At(int(action)), Label: state.tableActionLabel(action), Hint: state.tableActionHint(action), Shortcut: state.tableActionShortcut(action)})
+		}
+	}
+}
+
+func (state *model) paintTableEdgeButton(canvas *gfx.Canvas, palette colors, id gfx.ID, action markdownedit.TableAction, bounds ui.Rect) {
+	iconInk := palette.inkSecondary
+	if canvas.Hovered() == id || canvas.Focused() == id {
+		canvas.RoundedBorder(bounds, radiusSM, 1, palette.borderControl, palette.elevated.Mix(palette.ink, 0.05))
+		iconInk = palette.ink
+	} else {
+		canvas.RoundedBorder(bounds, radiusSM, 1, palette.border, palette.elevated)
+	}
+	iconBounds := ui.Rect{X: bounds.X + 4, Y: bounds.Y + 4, Width: 16, Height: 16}
+	canvas.DrawIcon(icons.Plus, iconBounds, iconInk)
+	if canvas.FocusVisible() == id {
+		canvas.RoundedBorder(bounds, radiusSM, 1.5, palette.accent, ui.Color{})
+	}
+	canvas.HitWithOptions(id, bounds, state.tableActionLabel(action), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.tableActionHint(action)})
+}
+
+func (state *model) tableCellEditUnavailable(start, end int) gfx.EventResult {
+	if current := state.session.Current(); current != nil {
+		state.deactivateRenderedView(current)
+		state.rich.emptyTarget = nil
+	}
+	state.table = tableEditor{}
+	state.explainMarkdownRawBlock(start, end, true)
+	state.focusRequest = renderedModeID
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
+}
+
+func (state *model) rejectTableCellEdit() {
+	state.message = "此单元格输入无法校验；原文未改，字面输入已保留，按 Esc 放弃本次草稿"
+	state.focusRequest = tableInputID
+	state.invalidator.Invalidate()
+}
+
+func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, error) {
+	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll && state.expandSelectAllRendered(state.table.input) {
+		return app.TextState{Redraw: true}, nil
+	}
+	if event.Kind == app.TextPaste {
+		event.Text = normalizeRenderedClipboard(event.Text)
+	}
+	input := state.table.input
+	if input == nil {
+		return app.TextState{}, nil
+	}
+	if event.Kind == app.TextPaste || event.Kind == app.TextInsert {
+		event.Text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n").Replace(event.Text)
+	}
+	if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+		if state.tableComposing() {
+			return app.TextStateOf(input), nil
+		}
+		event = app.TextEvent{Kind: app.TextInsert, Text: "\n"}
+	}
+	if event.Kind == app.TextCommandEvent && !state.tableComposing() {
+		if next, handled := state.handleTableHorizontalTextCommand(event.Command); handled {
+			return next, nil
+		}
+	}
+	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
+		if state.tableComposing() {
+			return app.TextStateOf(input), nil
+		}
+		state.historyReveal = true
+		return state.stepTableSourceHistory(event.Command), nil
+	}
+	if _, composing := input.Composition(); !composing && input.CommittedString() == state.table.cell.Visible {
+		before := directedCodeSelection(input)
+		if event.HasReplacement && event.Replacement != (app.TextRange{Start: input.Selection().Start, End: input.Selection().End}) {
+			before = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
+		}
+		state.table.pendingBefore = &before
+	}
+	marked, composing := input.Composition()
+	if event.Kind == app.TextSetMarked && (!composing || event.HasReplacement && event.Replacement != (app.TextRange{Start: marked.Start, End: marked.End})) {
+		selection := input.Selection()
+		state.table.compositionBackward = selection.Start != selection.End && input.Caret() == selection.Start
+		if event.HasReplacement && event.Replacement != (app.TextRange{Start: selection.Start, End: selection.End}) {
+			state.table.compositionBackward = event.Replacement.Start > event.Replacement.End
+		}
+	}
+	event.Apply(input)
+	if event.Kind == app.TextUnmark && composing {
+		state.syncTableCellChange(state.session.Current(), &marked)
+	}
+	if state.table.input == nil {
+		return app.TextStateOf(input), nil
+	}
+	return app.TextStateOf(state.table.input), nil
+}
+
+func (state *model) stepTableSourceHistory(command app.TextCommand) app.TextState {
+	current := state.session.Current()
+	if current == nil || state.table.documentID != current.ID || state.table.source != current.Text() {
+		return renderedInputState(state.table.input)
+	}
+	if !state.flushCardDraft() {
+		return renderedInputState(state.table.input)
+	}
+	return state.stepSourceHistory(command, false)
+}
+
+func (state *model) syncTableCell(current *session.Document) {
+	state.syncTableCellChange(current, nil)
+}
+
+func (state *model) syncTableCellChange(current *session.Document, composition *text.Range) {
+	cell := &state.table
+	if !cell.active {
+		return
+	}
+	if current == nil || cell.documentID != current.ID || cell.source != current.Text() || cell.input == nil {
+		state.table = tableEditor{}
+		return
+	}
+	defer state.syncInactiveViewSource(current, current.Text())
+	if _, composing := cell.input.Composition(); composing || cell.input.String() == cell.cell.Visible {
+		return
+	}
+	replacement := cell.input.String()
+	candidate := command.ReplaceTableCell([]byte(cell.source), cell.block, cell.row, cell.column, replacement, current.Newline())
+	next, err := command.Apply([]byte(cell.source), candidate.Patches), candidate.Err
+	if err != nil {
+		state.rejectTableCellEdit()
+		return
+	}
+	maxStart := cell.cell.Start
+	if replacement == "" {
+		for offset := cell.cell.End; offset < len(cell.source) && (cell.source[offset] == ' ' || cell.source[offset] == '\t'); offset++ {
+			maxStart++
+		}
+	}
+	updatedIndex := -1
+	var updatedBlock markdownedit.Block
+	var updatedCell markdownedit.Cell
+	for sourceIndex, block := range markdownedit.Parse(next) {
+		if block.Kind != markdownedit.Table {
+			continue
+		}
+		for _, updated := range block.Cells {
+			if updated.Row == cell.row && updated.Column == cell.column && updated.Start >= cell.cell.Start && updated.Start <= maxStart && updated.Visible == replacement {
+				updatedIndex, updatedBlock, updatedCell = sourceIndex, block, updated
+				break
+			}
+		}
+		if updatedIndex >= 0 {
+			break
+		}
+	}
+	if updatedIndex < 0 {
+		state.rejectTableCellEdit()
+		return
+	}
+	// Keep the native input direction and use the cell codec for source coordinates.
+	old := cell.cell.Visible
+	start, end, _ := renderedInputSourceEdit(old, replacement, byteOffsetOfRune(replacement, cell.input.Caret()))
+	beforeSelection := text.Range{Start: utf8.RuneCountInString(old[:start]), End: utf8.RuneCountInString(old[:end])}
+	if cell.pendingBefore != nil {
+		beforeSelection = *cell.pendingBefore
+	}
+	if composition != nil && cell.pendingBefore == nil {
+		beforeSelection.Start = composition.Start
+		beforeSelection.End = utf8.RuneCountInString(old) - (utf8.RuneCountInString(replacement) - composition.End)
+		if cell.compositionBackward {
+			beforeSelection.Start, beforeSelection.End = beforeSelection.End, beforeSelection.Start
+		}
+	}
+	beforeSel := tableSourceSelection(cell.source, cell.cell, beforeSelection)
+	afterSel := tableSourceSelection(string(next), updatedCell, directedCodeSelection(cell.input))
+	if replacement == "" {
+		afterSel = editing.TextSelection(cell.cell.Start, cell.cell.Start)
+	}
+	patch := session.Patch{Start: cell.cell.Start, End: cell.cell.End, Text: string(next[cell.cell.Start : len(next)-(len(cell.source)-cell.cell.End)])}
+	beforeTarget := state.captureViewTarget(current)
+	beforeTarget.Selection = beforeSel
+	beforeTarget.InputSelection = beforeSelection
+	current.RememberViewTarget(beforeTarget, true)
+	current.RememberViewSelection(beforeSel)
+	if err = current.ApplyPatches([]session.Patch{patch}, sourceRuneRange(cell.source, beforeSel), sourceRuneRange(string(next), afterSel)); err != nil {
+		state.message = err.Error()
+		return
+	}
+	current.RememberViewSelection(afterSel)
+	cell.pendingBefore = nil
+
+	cell.block, cell.cell, cell.source = updatedBlock, updatedCell, current.Text()
+	cell.sourceIndex = updatedIndex
+	state.rememberCurrentView(false)
+	state.message = ""
+}
+
+func (state *model) paintTableCellHits(canvas *gfx.Canvas, palette colors, blockIndex, cellBase int, x, y float32, layout *previewBlock) {
+	table := &layout.table
+	var offsetY float32
+	for row, height := range table.rows {
+		var offsetX float32
+		for column, width := range table.columns {
+			cellIndex := row*len(table.columns) + column
+			bounds := ui.Rect{X: x + offsetX, Y: y + layout.top + offsetY, Width: width, Height: height}
+			if state.table.active && state.table.renderedIndex == blockIndex && state.table.row == row && state.table.column == column {
+				active := &state.table
+				color := palette.background
+				if row%2 == 0 {
+					color = palette.sidebar
+				}
+				active.textCanvas = canvas
+				active.textBounds = ui.Rect{X: bounds.X + 13, Y: bounds.Y + 6, Width: max(10, bounds.Width-26), Height: max(20, bounds.Height-12)}
+				active.textLineHeight = layout.lineHeight
+				active.textAlignment = gfx.AlignLeft
+				switch table.cells[cellIndex].align {
+				case markdown.AlignCenter:
+					active.textAlignment = gfx.AlignCenter
+				case markdown.AlignRight:
+					active.textAlignment = gfx.AlignRight
+				}
+				weight := gfx.WeightRegular
+				if row == 0 {
+					weight = gfx.WeightSemibold
+				}
+				active.textStyle = gfx.TextStyle{Size: layout.inlineSize, Weight: weight, Color: palette.ink}
+				if canvas.Focused() == tableInputID {
+					canvas.Fill(bounds.Inset(gfx.All(2)), color)
+					active.paintText(canvas, palette.accent)
+				}
+				composingConfirmation := state.confirmationCompositionFocus() == tableInputID
+				if composingConfirmation {
+					canvas.PushFocusScope(confirmScope)
+				}
+				canvas.HitWithOptions(tableInputID, bounds, "表格单元格编辑器", gfx.HitOptions{
+					Role: gfx.RoleTextField, Cursor: gfx.PointerCursorText, Value: active.input.String(),
+					TextBounds: active.textBounds, TextSize: active.textStyle.Size, TextWeight: weight,
+					Multiline: true, HideNativeOverlays: true, Placement: active,
+				})
+				if composingConfirmation {
+					canvas.PopFocusScope()
+				}
+			} else {
+				canvas.HitWithOptions(renderedTableCells.At(cellBase+cellIndex), bounds, "编辑表格单元格", gfx.HitOptions{Role: gfx.RoleButton})
+			}
+			offsetX += width
+		}
+		offsetY += height
+	}
+}
+
+// A parser-padded cell has no byte interval. Its physical source row is still
+// known, so the explicit source action opens that row instead of byte zero.
+func tableRawRowRange(source string, start, row int) (int, int) {
+	start = max(0, min(start, len(source)))
+	if row > 0 {
+		row++
+	} // skip the separator row
+	for range row {
+		n := strings.IndexByte(source[start:], '\n')
+		if n < 0 {
+			break
+		}
+		start += n + 1
+	}
+	end := sourceLineEnd(source, start)
+	if end > start && source[end-1] == '\r' {
+		end--
+	}
+	return start, end
+}

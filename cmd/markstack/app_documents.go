@@ -1,0 +1,400 @@
+package main
+
+import (
+	"errors"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
+	"github.com/vivaui/viva/ui"
+	"markstack/internal/session"
+	"markstack/internal/workspace"
+	"path/filepath"
+	"strings"
+)
+
+func (state *model) openFolder() {
+	if !state.prepareDocumentNavigation() {
+		return
+	}
+	root, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: state.local("选择工作区", "Choose workspace")})
+	if errors.Is(err, app.ErrCanceled) {
+		return
+	}
+	if err != nil {
+		state.message = err.Error()
+		return
+	}
+	changed, err := state.session.RequestWorkspace(root)
+	if err != nil {
+		state.message = err.Error()
+	} else if changed {
+		state.sidebar = true
+		state.cancelWorkspaceSearch()
+		state.collapsed = make(map[string]bool)
+		state.resetDocumentView()
+		state.recordRecentWorkspace(state.session.Root)
+	}
+}
+
+func (state *model) openFiles() {
+	if !state.prepareDocumentNavigation() {
+		return
+	}
+	paths, err := app.OpenFiles(app.OpenFileOptions{Title: state.local("打开文档", "Open document")})
+	if errors.Is(err, app.ErrCanceled) {
+		return
+	}
+	if err != nil {
+		state.message = err.Error()
+		return
+	}
+	if err := state.session.OpenMany(paths); err != nil {
+		state.message = err.Error()
+		return
+	}
+	state.resetDocumentView()
+	if state.session.Current().Kind == workspace.RichHTMLKind {
+		state.mode = renderedMode
+	}
+	state.recordRecentFiles(paths)
+}
+
+func (state *model) openFile(path string) bool {
+	if !state.prepareDocumentNavigation() {
+		return false
+	}
+	if _, err := state.session.Open(path); err != nil {
+		state.message = err.Error()
+		return false
+	}
+	state.resetDocumentView()
+	if state.session.Current().Kind == workspace.RichHTMLKind {
+		state.mode = renderedMode
+	}
+	state.recordRecentFile(state.session.Current().Path)
+	return true
+}
+
+func (state *model) saveActive(choosePath bool) {
+	state.saveActiveWithPicker(choosePath, app.SaveFile)
+}
+
+func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.SaveFileOptions) (string, error)) {
+	current := state.session.Current()
+	if current == nil {
+		return
+	}
+	if current.ReadOnly() {
+		state.message = largePreviewText
+		return
+	}
+	if state.documentComposing(current) {
+		state.message = session.ErrCompositionPending.Error()
+		if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
+			state.focusRequest = focus
+			state.invalidator.Invalidate()
+		}
+		return
+	}
+	if !state.flushCardDraft() {
+		return
+	}
+	if choosePath && current.Path != "" && len(state.pendingImageRenames[current.ID]) > 0 {
+		state.message = state.local("当前文档包含未保存的图片重命名，请先保存或撤销后再另存为", "Save or undo pending image renames before Save As")
+		return
+	}
+	path := ""
+	if choosePath || current.Path == "" {
+		var err error
+		path, err = saveFile(app.SaveFileOptions{
+			Title: state.local("保存文档", "Save document"), SuggestedName: current.Title, DefaultExtension: saveExtension(current),
+		})
+		if errors.Is(err, app.ErrCanceled) {
+			return
+		}
+		if err != nil {
+			state.message = err.Error()
+			return
+		}
+	}
+	if err := state.session.Save(state.session.Active, path); err != nil {
+		state.message = err.Error()
+		if current.Path != "" && errors.Is(err, workspace.ErrConflict) {
+			state.observeDisk(current, true)
+		}
+	} else {
+		state.commitPendingImageRenames(state.session.Current().ID)
+		state.recordLocalSnapshot(state.session.Current())
+		state.scheduleAutoSync()
+		state.message = state.local("已保存 ", "Saved ") + state.session.Current().Title
+		state.showToast("已保存", "Saved")
+		state.recordRecentFile(state.session.Current().Path)
+	}
+}
+
+func (state *model) resolve(decision session.Decision) {
+	state.resolveWithSavePicker(decision, app.SaveFile)
+}
+
+func (state *model) resolveWithSavePicker(decision session.Decision, saveFile func(app.SaveFileOptions) (string, error)) {
+	confirmation := state.session.Pending()
+	if confirmation == nil {
+		return
+	}
+	if decision == session.Discard && state.updates.autoInstall {
+		return
+	}
+	if decision == session.Save && confirmation.Document == state.session.Current() && state.documentComposing(confirmation.Document) {
+		state.message = session.ErrCompositionPending.Error()
+		return
+	}
+	path := ""
+	if decision == session.Save && confirmation.Document.Path == "" {
+		var err error
+		path, err = saveFile(app.SaveFileOptions{
+			Title: state.local("保存文档", "Save document"), SuggestedName: confirmation.Document.Title, DefaultExtension: saveExtension(confirmation.Document),
+		})
+		if errors.Is(err, app.ErrCanceled) {
+			return
+		}
+		if err != nil {
+			state.message = err.Error()
+			return
+		}
+		if pending := state.session.Pending(); pending == nil || *pending != *confirmation {
+			state.message = state.local("待保存文档已变化，请重新确认", "The document changed. Confirm again before saving.")
+			return
+		}
+	}
+	previousRoot := state.session.Root
+	completed, err := state.session.Resolve(decision, path)
+	if err != nil {
+		state.message = err.Error()
+		return
+	}
+	if decision == session.Save && confirmation.Document.Path != "" {
+		state.commitPendingImageRenames(confirmation.Document.ID)
+		state.scheduleAutoSync()
+		state.recordRecentFile(confirmation.Document.Path)
+	}
+	if decision == session.Discard {
+		state.deferredImageRollbacks = append(state.deferredImageRollbacks, confirmation.Document)
+	}
+	if decision == session.Cancel {
+		state.deferredImageRollbacks = nil
+		state.allowClose = nil
+		state.quitDiscarded = false
+		if state.updates.quitPending {
+			state.updates.quitPending = false
+			state.updates.autoInstall = false
+			state.openSettingsSection(settingsAbout)
+		}
+		return
+	}
+	if confirmation.Action == session.Quit && decision == session.Discard {
+		state.quitDiscarded = true
+	}
+	if !completed {
+		return
+	}
+	if len(state.deferredImageRollbacks) > 0 {
+		for _, doc := range state.deferredImageRollbacks {
+			state.rollbackPendingImageRenames(previousRoot, doc)
+		}
+		state.deferredImageRollbacks = nil
+	}
+	if confirmation.Action == session.SwitchWorkspace {
+		state.cancelWorkspaceSearch()
+		state.collapsed = make(map[string]bool)
+		state.resetDocumentView()
+		state.recordRecentWorkspace(state.session.Root)
+	}
+	if confirmation.Action == session.Quit {
+		if !state.updates.quitPending {
+			state.finishQuitRecovery()
+		}
+		if state.allowClose != nil {
+			state.cancelWorkspaceSearch()
+			allow := state.allowClose
+			state.allowClose = nil
+			allow()
+		}
+	}
+}
+
+func (state *model) finishQuitRecovery() {
+	state.recoveryDiscarded = state.quitDiscarded
+	state.scheduleRecovery()
+}
+
+func saveExtension(document *session.Document) string {
+	switch document.Kind {
+	case workspace.RichHTMLKind:
+		return "mh"
+	case workspace.PlainKind:
+		return "txt"
+	case workspace.CodeKind:
+		if extension := strings.TrimPrefix(filepath.Ext(document.Path), "."); extension != "" {
+			return extension
+		}
+		return "go"
+	}
+	return "md"
+}
+
+func (state *model) prepareDocumentNavigation() bool {
+	if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
+		state.focusRequest = focus
+		return false
+	}
+	if !state.flushCardDraft() {
+		return false
+	}
+	if current := state.session.Current(); current != nil {
+		state.syncRendered(current)
+		state.syncCodeBlock(current)
+		state.syncTableCell(current)
+	}
+	return true
+}
+
+func (state *model) resetDocumentView() {
+	state.syncDocumentGenerations()
+	state.storeDocumentView()
+	if current := state.session.Current(); current == nil || state.viewDocument == nil || current.Editor != state.viewDocument.Editor {
+		state.preview = previewView{}
+		state.parsed = markdown.Document{}
+		state.compositionPreview = markdown.Document{}
+	}
+	state.source = components.CodeEditor{}
+	state.codeHighlight = codeHighlightCache{}
+	state.markdownMediaSource = ""
+	state.markdownMediaPath = ""
+	state.markdownMediaID = 0
+	state.markdownMediaBlocks = nil
+	state.markdownInlineBlocks = nil
+	state.imageInspector = imageInspectorState{}
+	state.rich = renderedEditor{}
+	state.table = tableEditor{}
+	state.codeBlock = codeBlockEditor{}
+	state.html = richHTMLView{}
+	state.selection = renderedSelection{}
+	state.readingSelection.Clear()
+	state.readingDragging = false
+	state.readingSource, state.readingDocumentID = "", 0
+	state.headingMenuOpen = false
+	state.formatMenu = markdownMenu{}
+	state.linkOpen, state.sourceLink = false, sourceLinkSelection{}
+	state.findOpen = false
+	state.findMatches = nil
+	state.findEnds = nil
+	state.findVisual = nil
+	state.findDocument = 0
+	state.findDeferred = false
+	state.findPositionDeferred = false
+	state.previewScroll = 0
+	state.writing = writingMotion{}
+	state.sourceShift = 0
+	state.anchor = scrollMotion{}
+	state.sourceLocation = nil
+	state.pendingAnchor = -1
+	state.pendingSourceAnchor = -1
+	state.sourceAnchor = scrollMotion{}
+	state.linkPress = ""
+	state.previewLinkHits = nil
+	state.historyReveal = false
+	state.message = ""
+	if current := state.session.Current(); current != nil && (current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind) {
+		state.mode = editMode
+	}
+	state.restoreDocumentView()
+}
+
+func (state *model) newDocument() gfx.EventResult {
+	state.fileMenuOpen = false
+	if !state.prepareDocumentNavigation() {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
+	state.session.NewDocument()
+	if state.mode != renderedMode {
+		state.mode = editMode
+	}
+	state.resetDocumentView()
+	focus := sourceID
+	if state.mode == renderedMode && state.openVirtualParagraph(0, 0) {
+		focus = richInputID
+	}
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
+}
+
+func (state *model) newDocumentFromControl() {
+	result := state.newDocument()
+	state.focusRequest, state.focusReset = result.Focus, true
+}
+
+func (state *model) newFromTemplate(kind session.Template) {
+	state.fileMenuOpen = false
+	if _, err := state.session.NewFromTemplate(kind); err != nil {
+		state.message = err.Error()
+		return
+	}
+	if state.mode != renderedMode {
+		state.mode = editMode
+	}
+	state.resetDocumentView()
+	if state.mode != renderedMode {
+		state.deferEditingFocus()
+	}
+}
+
+func (state *model) newRichHTML() {
+	state.fileMenuOpen = false
+	document := state.session.NewRichHTML()
+	state.mode = renderedMode
+	state.resetDocumentView()
+	state.html.sync(document)
+	state.focusRequest = state.activateHTMLLeafAt(0, 0).Focus
+	state.invalidator.Invalidate()
+}
+
+func (state *model) toggleTheme() {
+	next := state.preferences
+	next.Dark = !state.dark
+	state.changeSettings(next)
+}
+
+func (state *model) deferEditingFocus() {
+	state.focusRequest, state.focusReset = sourceID, true
+}
+
+func (state *model) refresh() {
+	if state.session.Root == "" {
+		return
+	}
+	nodes, err := workspace.Scan(state.session.Root)
+	if err != nil {
+		state.message = err.Error()
+		return
+	}
+	state.session.Nodes = nodes
+	state.html.clearImages()
+	state.markdownMediaPath = ""
+	state.markdownMediaBlocks = nil
+	state.markdownInlineBlocks = nil
+	state.message = state.local("文件树已刷新", "File tree refreshed")
+}
+
+func byteOffsetOfRune(value string, index int) int {
+	for offset := range value {
+		if index == 0 {
+			return offset
+		}
+		index--
+	}
+	return len(value)
+}
+
+func contains(rect ui.Rect, point ui.Point) bool {
+	return rect.Width > 0 && point.X >= rect.X && point.X < rect.X+rect.Width && point.Y >= rect.Y && point.Y < rect.Y+rect.Height
+}

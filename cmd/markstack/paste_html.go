@@ -24,6 +24,9 @@ func (state *model) smartPasteMarkdown(plainFallback string, allowTSV bool) (str
 		if md, ok := htmltomd.ConvertTSV(plainFallback); ok {
 			return md, true
 		}
+		if md, ok := htmltomd.ConvertCSV(plainFallback); ok {
+			return md, true
+		}
 	}
 	return "", false
 }
@@ -53,12 +56,19 @@ func (state *model) pasteClipboardAsMarkdown() gfx.EventResult {
 		return state.applyRenderedSelectionCommand(text, false)
 	}
 	if state.mode == renderedMode {
-		if _, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextPaste, Text: text}); err != nil {
+		if state.rich.active {
+			if _, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextPaste, Text: text}); err != nil {
+				state.message = err.Error()
+			}
+			if state.rich.active {
+				result.Focus = richInputID
+			}
+			return result
+		}
+		if _, err := state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextPaste, Text: text}); err != nil {
 			state.message = err.Error()
 		}
-		if state.rich.active {
-			result.Focus = richInputID
-		}
+		state.resetDocumentView()
 		return result
 	}
 	if state.mode == editMode || state.mode == splitMode {

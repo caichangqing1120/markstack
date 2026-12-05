@@ -176,7 +176,8 @@ var mcpTools = []mcpToolDefinition{
 	{"search_workspace", "Search the open workspace for literal text or tag:/path:/title: operators (up to 100 hits)", mcpSchema(mcpObject{"query": mcpType("string"), "maxResults": mcpType("integer")}, "query")},
 	{"get_backlinks", "Find links to a workspace Markdown file, or to the active file if target is omitted", mcpSchema(mcpObject{"target": mcpType("string")})},
 	{"scan_orphan_images", "Find unused workspace images without deleting anything", mcpSchema(nil)},
-	{"get_proposal_status", "Look up a pending or recently finished edit proposal", mcpSchema(mcpObject{"proposalId": mcpType("string")}, "proposalId")},
+	{"audit_workspace_health", "Audit workspace for broken standard/wiki links, orphan media assets, frontmatter anomalies, rich HTML (.mh) files, and index cache status", mcpSchema(nil)},
+	{"get_proposal_status", "Look up a pending or recently finished edit proposal or workspace changeset", mcpSchema(mcpObject{"proposalId": mcpType("string")}, "proposalId")},
 	{"propose_edit", "Queue a replacement of a UTF-8 byte range on the active document for manual review", mcpSchema(mcpObject{
 		"start": mcpType("integer"), "end": mcpType("integer"), "baseHash": mcpType("string"),
 		"originalText": mcpType("string"), "proposedText": mcpType("string"),
@@ -185,6 +186,7 @@ var mcpTools = []mcpToolDefinition{
 		"path": mcpType("string"), "start": mcpType("integer"), "end": mcpType("integer"), "baseHash": mcpType("string"),
 		"originalText": mcpType("string"), "proposedText": mcpType("string"), "createIfMissing": mcpType("boolean"),
 	}, "path", "start", "end", "baseHash", "originalText", "proposedText")},
+	{"propose_workspace_changeset", "Queue a multi-file Markdown changeset (up to 20 files) for unified visual diff review with automatic local history backup", mcpChangesetSchema()},
 	{"export_document", "Request approval to export the active Markdown document to a new workspace file", mcpExportSchema()},
 }
 
@@ -210,7 +212,7 @@ func (handler mcpHandler) HandleMCP(ctx context.Context, method string, params j
 		if rpcErr != nil {
 			return nil, rpcErr
 		}
-		tools := mcpTools[:8]
+		tools := mcpTools[:9]
 		if allowWrite {
 			tools = mcpTools
 		}
@@ -291,7 +293,7 @@ func (handler mcpHandler) callTool(ctx context.Context, name string, raw json.Ra
 	var snapshot mcpSnapshot
 	var rpcErr *mcpserver.RPCError
 	switch name {
-	case "propose_edit", "propose_workspace_edit", "export_document":
+	case "propose_edit", "propose_workspace_edit", "propose_workspace_changeset", "export_document":
 		snapshot, rpcErr = mcpUI(ctx, handler.state, func() mcpSnapshot {
 			if !handler.state.aiConfig.ServerAllowWrite {
 				return mcpSnapshot{failure: "write_disabled"}
@@ -304,6 +306,8 @@ func (handler mcpHandler) callTool(ctx context.Context, name string, raw json.Ra
 				return handler.state.mcpProposeEdit(args)
 			case "propose_workspace_edit":
 				return handler.state.mcpProposeWorkspaceEdit(args)
+			case "propose_workspace_changeset":
+				return handler.state.mcpProposeWorkspaceChangeset(args)
 			default:
 				return handler.state.mcpQueueExport(args)
 			}
@@ -328,10 +332,19 @@ func (handler mcpHandler) callTool(ctx context.Context, name string, raw json.Ra
 			snapshot, rpcErr = mcpUI(ctx, handler.state, func() mcpSnapshot {
 				status := handler.state.proposalStatus(id)
 				if status == editproposal.StatusNotFound {
+					if csStatus, csOK := handler.state.changesetStatus(id); csOK {
+						return mcpSnapshot{value: mcpObject{"proposalId": id, "status": csStatus}}
+					}
 					return mcpSnapshot{failure: "not_found"}
 				}
 				return mcpSnapshot{value: mcpObject{"proposalId": id, "status": status}}
 			})
+		}
+	case "audit_workspace_health":
+		if !validArgs {
+			snapshot.failure = "invalid_arguments"
+		} else {
+			snapshot, rpcErr = handler.auditWorkspaceHealthTool(ctx, args)
 		}
 	case "search_workspace", "get_backlinks", "scan_orphan_images":
 		if !validArgs {

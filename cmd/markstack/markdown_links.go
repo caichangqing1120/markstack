@@ -71,7 +71,33 @@ func (wrapper localLinkParser) Parse(parent ast.Node, reader mdtext.Reader, cont
 	return node
 }
 
+const wikiLinkSchemePrefix = "wikilink:"
+
+func wikiLinkDestString(target, fragment string) string {
+	dest := wikiLinkSchemePrefix + target
+	if fragment != "" {
+		dest += "#" + fragment
+	}
+	return dest
+}
+
+func wikiLinkDestInText(text string, byteOffset int) string {
+	if byteOffset < 0 || byteOffset > len(text) || !strings.Contains(text, "[[") {
+		return ""
+	}
+	for _, wl := range workspace.ParseWikiLinks([]byte(text)) {
+		if !wl.Embed && byteOffset >= wl.Start && byteOffset <= wl.End {
+			return wikiLinkDestString(wl.Target, wl.Fragment)
+		}
+	}
+	return ""
+}
+
 func markdownLinkURL(destination string) (*url.URL, bool) {
+	if raw, ok := strings.CutPrefix(destination, wikiLinkSchemePrefix); ok {
+		target, frag, _ := strings.Cut(raw, "#")
+		return &url.URL{Path: target, Fragment: frag}, target != "" || frag != ""
+	}
 	parsed, err := url.Parse(destination)
 	if err != nil || parsed.Scheme != "" || parsed.Host != "" || parsed.User != nil || parsed.Opaque != "" || parsed.RawQuery != "" || parsed.ForceQuery {
 		return nil, false
@@ -83,6 +109,9 @@ func markdownLinkURL(destination string) (*url.URL, bool) {
 }
 
 func hasLocalMarkdownLinkCandidate(source string) bool {
+	if strings.Contains(source, "[[") {
+		return true
+	}
 	position := 0
 	for {
 		hit := strings.Index(source[position:], "](")
@@ -115,6 +144,18 @@ func (links *localMarkdownLinks) update(source string) {
 	context := parser.NewContext()
 	context.Set(localLinkContext, &links.links)
 	markdownLinkParser.Parse(mdtext.NewReader([]byte(source)), parser.WithContext(context))
+	for _, wl := range workspace.ParseWikiLinks([]byte(source)) {
+		if wl.Embed {
+			continue
+		}
+		links.links = append(links.links, localMarkdownLink{
+			start:       wl.Start,
+			closing:     wl.End,
+			end:         wl.End,
+			destination: wikiLinkDestString(wl.Target, wl.Fragment),
+		})
+	}
+	sort.Slice(links.links, func(i, j int) bool { return links.links[i].start < links.links[j].start })
 }
 
 func (links *localMarkdownLinks) shiftAfterLocalEdit(prevSource, nextSource string, oldEnd, delta int) bool {
@@ -257,8 +298,25 @@ func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 	}
 	state.recordNavPoint()
 	current := state.session.Current()
+	isWikiLink := strings.HasPrefix(destination, wikiLinkSchemePrefix)
 	if parsed.Path != "" {
-		relative, err := relativeMarkdownPath(state.session.Root, current.Path, parsed.Path)
+		var relative string
+		var err error
+		if isWikiLink {
+			fromRel := ""
+			if state.session.Root != "" && current.Path != "" {
+				if r, relErr := filepath.Rel(evalPathClean(state.session.Root), evalPathClean(current.Path)); relErr == nil && filepath.IsLocal(r) {
+					fromRel = filepath.ToSlash(r)
+				}
+			}
+			if resolved, ok := workspace.ResolveWikiLinkTarget(state.session.Root, fromRel, parsed.Path); ok {
+				relative = filepath.FromSlash(resolved)
+			} else {
+				err = os.ErrNotExist
+			}
+		} else {
+			relative, err = relativeMarkdownPath(state.session.Root, current.Path, parsed.Path)
+		}
 		if err == nil && state.prepareDocumentNavigation() {
 			var next *session.Document
 			next, err = state.session.OpenWorkspaceMarkdown(relative)
@@ -396,10 +454,10 @@ func (state *model) markdownLinkAt(event gfx.PointerEvent) string {
 	if !contains(state.previewRect, point) {
 		return ""
 	}
+	rowIdx, rowHit := event.Target.In(renderedRows)
 	_, previewHit := event.Target.In(previewLinks)
-	_, rowHit := event.Target.In(renderedRows)
 	_, cellHit := event.Target.In(renderedTableCells)
-	if !previewHit && !rowHit && !cellHit && event.Target != richInputID {
+	if !previewHit && !rowHit && !cellHit && event.Target != richInputID && state.mode != readMode {
 		return ""
 	}
 	for _, hit := range state.previewLinkHits {
@@ -411,11 +469,28 @@ func (state *model) markdownLinkAt(event gfx.PointerEvent) string {
 	}
 	if primary && event.Target == richInputID && state.rich.active && state.rich.index < len(state.parsed.Blocks) {
 		if offset, ok := state.rich.offsetAt(point); ok {
+			if wlDest := wikiLinkDestInText(state.rich.input.String(), offset); wlDest != "" {
+				return wlDest
+			}
 			for _, span := range state.parsed.Spans(&state.parsed.Blocks[state.rich.index]) {
 				if offset < len(span.Text) {
 					return span.Link
 				}
 				offset -= len(span.Text)
+			}
+		}
+	}
+	if (primary || state.mode == readMode) && rowHit && rowIdx >= 0 && rowIdx < len(state.preview.blocks) && rowIdx < len(state.parsed.Blocks) {
+		if offset, ok := state.preview.blocks[rowIdx].view.OffsetAt(point); ok {
+			if wlDest := wikiLinkDestInText(renderedPlain(&state.parsed, rowIdx), offset); wlDest != "" {
+				return wlDest
+			}
+		}
+	}
+	if state.mode == readMode {
+		if pt, ok := state.readingSelectionPoint(gfx.Point{X: point.X, Y: point.Y}); ok && pt.Surface >= 0 && pt.Surface < len(state.parsed.Blocks) {
+			if wlDest := wikiLinkDestInText(renderedPlain(&state.parsed, pt.Surface), pt.Offset); wlDest != "" {
+				return wlDest
 			}
 		}
 	}

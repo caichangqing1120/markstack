@@ -61,14 +61,18 @@ func RenderClipboardHTMLWithTheme(source []byte, theme ClipboardTheme, loadImage
 		return "", "", err
 	}
 	preLangs := collectPreLanguages(nodes)
+	if theme == "" {
+		theme = ClipboardThemeClassic
+	}
 	clean := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
 	filter := &sanitizer{
-		load:     boundedLoad,
-		cache:    make(map[string]imageValue),
-		limit:    maxClipboardTotalBytes,
-		vectors:  vectors,
-		pdf:      false,
-		markdown: true,
+		load:             boundedLoad,
+		cache:            make(map[string]imageValue),
+		limit:            maxClipboardTotalBytes,
+		vectors:          vectors,
+		pdf:              false,
+		markdown:         true,
+		rasterizeVectors: theme == ClipboardThemeWechatBlue,
 	}
 	for _, node := range nodes {
 		if err := filter.append(clean, node); err != nil {
@@ -79,11 +83,11 @@ func RenderClipboardHTMLWithTheme(source []byte, theme ClipboardTheme, loadImage
 	headings := collectHTMLHeadings(clean)
 	expandInlineHTMLTOC(clean, headings)
 
-	if theme == "" {
-		theme = ClipboardThemeClassic
-	}
 	highlightClipboardCodeBlocks(clean, theme, preLangs)
 	applyClipboardInlineStyles(clean, theme, false)
+	if theme == ClipboardThemeWechatBlue {
+		appendWeChatLinkFootnotes(clean)
+	}
 	clean.Attr = appendOrReplaceAttr(clean.Attr, "style", clipboardRootStyle(theme))
 
 	var out bytes.Buffer
@@ -351,6 +355,9 @@ func clipboardNodeStyle(node *htmlnode.Node, theme ClipboardTheme, insidePre boo
 	case atom.Hr:
 		return "border:none;border-top:1px solid #d0d7de;margin:16px 0;"
 	case atom.Img:
+		if hasClass("markstack-vector-inline-raster") || hasClass("markstack-vector-raster") {
+			return ""
+		}
 		return "max-width:100%;height:auto;border-radius:4px;"
 	case atom.Mark:
 		return "background:#fff3a3;color:#1f2329;padding:0 2px;border-radius:2px;"

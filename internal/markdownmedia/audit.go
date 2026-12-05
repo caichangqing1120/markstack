@@ -72,6 +72,19 @@ func Audit(ctx context.Context, root string) (AuditResult, error) {
 		if workspace.KindOf(file.Relative) == workspace.RichHTMLKind {
 			return scanHTMLBytes(ctx, file.Relative, file.Source, record)
 		}
+		for _, wl := range workspace.ParseWikiLinks(file.Source) {
+			if wl.Embed && wl.Target != "" {
+				cand := workspace.MarkdownReferencePath(file.Relative, []byte(wl.Target))
+				if cand == "" {
+					if resolved, ok := workspace.ResolveWikiLinkTarget(root, file.Relative, wl.Target); ok {
+						cand = resolved
+					}
+				}
+				if err := record(cand); err != nil {
+					return err
+				}
+			}
+		}
 		return workspace.WalkMarkdownReferences(ctx, file.Source, func(node ast.Node) error {
 			switch node := node.(type) {
 			case *ast.Image:
@@ -240,6 +253,19 @@ func SharedImageReferences(ctx context.Context, root, currentDocRel, targetRel s
 		}
 		if workspace.KindOf(file.Relative) == workspace.RichHTMLKind {
 			return scanHTMLBytes(ctx, file.Relative, file.Source, record)
+		}
+		for _, wl := range workspace.ParseWikiLinks(file.Source) {
+			if wl.Embed && wl.Target != "" {
+				cand := workspace.MarkdownReferencePath(file.Relative, []byte(wl.Target))
+				if cand == "" {
+					if resolved, ok := workspace.ResolveWikiLinkTarget(root, file.Relative, wl.Target); ok {
+						cand = resolved
+					}
+				}
+				if err := record(cand); err != nil {
+					return err
+				}
+			}
 		}
 		return workspace.WalkMarkdownReferences(ctx, file.Source, func(node ast.Node) error {
 			switch node := node.(type) {

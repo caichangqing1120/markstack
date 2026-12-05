@@ -1,0 +1,540 @@
+package main
+
+import (
+	"fmt"
+	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+	"markstack/internal/icons"
+	"markstack/internal/markdownedit"
+	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownsyntax"
+	"unicode/utf8"
+)
+
+func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
+	if menu := &state.renderedContext; menu.open && menu.codePlaceCaret {
+		menu.codePlaceCaret = false
+		if offset, ok := state.codeBlock.view.OffsetAt(menu.point); ok && offset >= 0 && offset <= len(menu.value) {
+			menu.owner.MoveTo(utf8.RuneCountInString(menu.value[:offset]), false)
+			menu.selection = menu.owner.Selection()
+		}
+	}
+	state.captureCodeContextSelection(canvas, theme)
+	if menu := &state.renderedContext; menu.open && menu.tablePlaceCaret {
+		menu.tablePlaceCaret = false
+		if offset, ok := state.table.OffsetAt(menu.point); ok && offset >= 0 && offset <= len(menu.value) {
+			menu.owner.MoveTo(utf8.RuneCountInString(menu.value[:offset]), false)
+			menu.selection = menu.owner.Selection()
+		}
+	}
+	if !state.renderedContextValid() {
+		state.closeRenderedContextMenu()
+		return
+	}
+	theme.Metrics.FontSizeM = state.uiSize(14)
+	const rowHeight = float32(26)
+	context := state.renderedContext
+	aiCandidate := state.renderedContextCanAI(context)
+	aiTrigger := renderedContextItems.At(renderedContextAI)
+	aiItem := components.ContextMenuItem{ID: aiTrigger, Label: state.local("AI 助手", "AI Assistant"), Icon: icons.Workflow, Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(aiTrigger)}
+	format := state.renderedContextCanFormat(context)
+	paragraph := state.renderedContextCanParagraph(context)
+	paragraphCandidate := state.renderedContextParagraphCandidate(context)
+	copyLabel := state.local("复制", "Copy")
+	if _, row := context.target.In(renderedRows); row {
+		copyLabel = state.local("复制块", "Copy block")
+	} else if _, cell := context.target.In(renderedTableCells); cell {
+		copyLabel = state.local("复制单元格", "Copy cell")
+	}
+	canCopy, canCut, canPaste := state.renderedContextActions(context.target)
+	items := make([]components.ContextMenuItem, 0, 4)
+	if canCopy || canCut || context.selection.Start != context.selection.End {
+		cutItem := components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCut), Label: state.local("剪切", "Cut"), Icon: icons.Scissors, Shortcut: shortcutLabel("X"), Disabled: !canCut}
+
+		items = append(items,
+			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopy), Label: copyLabel, Icon: icons.Copy, Shortcut: shortcutLabel("C"), Disabled: !canCopy},
+			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyMarkdown), Label: state.local("复制 Markdown", "Copy Markdown"), Icon: icons.Copy, Disabled: !canCopy || context.markdown == ""},
+			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyRichHTML), Label: state.local("复制为富文本 HTML", "Copy as Rich Text HTML"), Icon: icons.Copy, Disabled: !canCopy || context.markdown == ""},
+			cutItem,
+		)
+	}
+	items = append(items,
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPaste), Label: state.local("粘贴", "Paste"), Icon: icons.ClipboardPaste, Shortcut: shortcutLabel("V"), Disabled: !canPaste},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMarkdown), Label: state.local("粘贴为 Markdown", "Paste as Markdown"), Icon: icons.ClipboardPaste, Disabled: !canPaste},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextSelectAll), Label: state.local("全选", "Select All"), Icon: icons.TextSelect, Shortcut: shortcutLabel("A")},
+	)
+	paragraphItem := components.ContextMenuItem{
+		ID: renderedContextItems.At(renderedContextParagraph), Label: state.local("段落格式", "Paragraph format"), Icon: icons.Pilcrow,
+		Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(renderedContextItems.At(renderedContextParagraph)), Disabled: !paragraph,
+	}
+
+	tableCandidate := context.target == tableInputID
+	tableEnabled := tableCandidate && state.renderedContextCanTable(context)
+	tableItem := components.ContextMenuItem{
+		ID: renderedContextItems.At(renderedContextTable), Label: state.local("表格操作", "Table operations"), Icon: icons.Table,
+		Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(renderedContextItems.At(renderedContextTable)), Disabled: !tableEnabled,
+	}
+
+	insertCandidate := state.renderedContextCanInsert(context)
+	insertItem := components.ContextMenuItem{
+		ID: renderedContextItems.At(renderedContextInsert), Label: state.local("插入", "Insert"), Icon: icons.Plus,
+		Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(renderedContextItems.At(renderedContextInsert)),
+	}
+
+	formatLabels := [...]string{
+		state.local("加粗", "Bold"), state.local("斜体", "Italic"),
+		state.local("行内代码", "Inline code"), state.local("链接", "Link"),
+		state.local("清除格式", "Clear formatting"),
+	}
+	formatIcons := [...]gfx.Icon{icons.Bold, icons.Italic, icons.CodeXml, icons.Link2, icons.Eraser}
+	formatItems := make([]components.ContextMenuItem, 0, len(renderedContextFormats))
+	for index, command := range renderedContextFormats {
+		if !format && !context.safeInline[index] || format && !state.renderedContextCanFormatCommand(context, command) {
+			continue
+		}
+		formatItems = append(formatItems, components.ContextMenuItem{
+			ID: renderedContextItems.At(renderedContextBold + index), Label: formatLabels[index],
+			Icon: formatIcons[index], Shortcut: state.keybindingLabel(formatCommandAction(command)),
+		})
+	}
+	width, height := float32(172), 2*float32(components.DropdownMenuPadding)
+	measure := func(item components.ContextMenuItem) {
+		width = max(width, components.ContextMenuItemWidth(canvas, theme, item))
+		height += components.ContextMenuItemHeight(theme, item, rowHeight)
+	}
+	for _, item := range items {
+		measure(item)
+	}
+	if insertCandidate {
+		height += components.DropdownMenuSeparatorHeight
+		measure(insertItem)
+	}
+	if paragraphCandidate {
+		if !insertCandidate {
+			height += components.DropdownMenuSeparatorHeight
+		}
+		measure(paragraphItem)
+	}
+	if tableCandidate {
+		height += components.DropdownMenuSeparatorHeight
+		measure(tableItem)
+	}
+	if len(formatItems) > 0 {
+		height += components.DropdownMenuSeparatorHeight
+		for _, item := range formatItems {
+			measure(item)
+		}
+	}
+	if aiCandidate {
+		height += components.DropdownMenuSeparatorHeight
+		measure(aiItem)
+	}
+	menu := components.BeginContextMenu(canvas, theme, ui.Rect{
+		X: context.point.X, Y: context.point.Y, Width: width, Height: height,
+	}, components.ContextMenuOptions{
+		Layer: 12, Scope: renderedContextScope, DismissID: renderedContextDismissID,
+		Viewport: viewport, RowHeight: rowHeight, Scroll: &state.renderedContext.rootScroll,
+	})
+	state.renderedContext.rootRect = menu.Bounds()
+	state.renderedContext.paragraphTrigger = ui.Rect{}
+	state.renderedContext.paragraphRect = ui.Rect{}
+	state.renderedContext.tableTrigger = ui.Rect{}
+	state.renderedContext.tableRect = ui.Rect{}
+	state.renderedContext.insertTrigger = ui.Rect{}
+	state.renderedContext.insertRect = ui.Rect{}
+	for _, item := range items {
+		menu.AddItem(item)
+	}
+	if insertCandidate {
+		menu.AddSeparator()
+		state.renderedContext.insertTrigger = menu.AddItem(insertItem)
+	}
+	if paragraphCandidate {
+		if !insertCandidate {
+			menu.AddSeparator()
+		}
+		state.renderedContext.paragraphTrigger = menu.AddItem(paragraphItem)
+	}
+	if tableCandidate {
+		menu.AddSeparator()
+		state.renderedContext.tableTrigger = menu.AddItem(tableItem)
+	}
+	if len(formatItems) > 0 {
+		menu.AddSeparator()
+		for _, item := range formatItems {
+			menu.AddItem(item)
+		}
+	}
+	state.renderedContext.aiTrigger, state.renderedContext.aiRect = ui.Rect{}, ui.Rect{}
+	if aiCandidate {
+		menu.AddSeparator()
+		state.renderedContext.aiTrigger = menu.AddItem(aiItem)
+	}
+	menu.End()
+	if context.submenu.IsOpen(renderedContextItems.At(renderedContextParagraph)) && (!paragraph || state.renderedContext.paragraphTrigger.Width <= 0) ||
+		context.submenu.IsOpen(renderedContextItems.At(renderedContextTable)) && (!tableEnabled || state.renderedContext.tableTrigger.Width <= 0) ||
+		context.submenu.IsOpen(renderedContextItems.At(renderedContextInsert)) && (!insertCandidate || state.renderedContext.insertTrigger.Width <= 0) {
+		state.renderedContext.submenu = state.renderedContext.submenu.Close()
+	}
+	if paragraph && context.submenu.IsOpen(renderedContextItems.At(renderedContextParagraph)) && state.renderedContext.paragraphTrigger.Width > 0 {
+		state.paintRenderedParagraphSubmenu(canvas, theme, viewport)
+	}
+	if tableEnabled && context.submenu.IsOpen(renderedContextItems.At(renderedContextTable)) && state.renderedContext.tableTrigger.Width > 0 {
+		state.paintRenderedTableSubmenu(canvas, theme, viewport)
+	}
+	if insertCandidate && context.submenu.IsOpen(renderedContextItems.At(renderedContextInsert)) && state.renderedContext.insertTrigger.Width > 0 {
+		state.paintRenderedInsertSubmenu(canvas, theme, viewport)
+	}
+	if aiCandidate && context.submenu.IsOpen(aiTrigger) && state.renderedContext.aiTrigger.Width > 0 {
+		state.paintContextAISubmenu(canvas, theme, viewport)
+	}
+}
+
+func (state *model) renderedContextCanAI(menu renderedContextMenu) bool {
+	if !state.aiEnabled() {
+		return false
+	}
+	_, _, ok := state.aiContextRange(menu)
+	return ok
+}
+
+func (state *model) performContextAI(menu renderedContextMenu, index int) gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: menu.target}
+	if !state.renderedContextMatches(menu) || !state.renderedContextCanAI(menu) {
+		return result
+	}
+	start, end, ok := state.aiContextRange(menu)
+	if !ok {
+		return result
+	}
+	state.closeRenderedContextMenu()
+	state.runAIContextAction(menu.target, start, end, index)
+	if state.visibleAIBar() != nil {
+		result.Focus = aiInputID
+	}
+	return result
+}
+
+func (state *model) paintContextAISubmenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
+	context := &state.renderedContext
+	const rowHeight = float32(26)
+	width, height := float32(170), 2*float32(components.DropdownMenuPadding)
+	var items [len(aiSelectionActions)]components.ContextMenuItem
+	for index, action := range aiSelectionActions {
+		item := components.ContextMenuItem{ID: renderedContextAIItems.At(index), Label: state.local(action.zh, action.en)}
+		items[index] = item
+		width = max(width, components.ContextMenuItemWidth(canvas, theme, item))
+		height += components.ContextMenuItemHeight(theme, item, rowHeight)
+	}
+	context.aiRect = components.SubmenuPlacement(context.aiTrigger, gfx.Size{Width: width, Height: height}, viewport)
+	menu := components.BeginContextMenu(canvas, theme, context.aiRect, components.ContextMenuOptions{
+		Layer: 13, Scope: renderedContextScope, Viewport: viewport, Scroll: &context.aiScroll, Submenu: true, RowHeight: rowHeight,
+	})
+	context.aiRect = menu.Bounds()
+	for _, item := range items {
+		menu.AddItem(item)
+	}
+	menu.End()
+}
+
+func (state *model) renderedContextCanInsert(menu renderedContextMenu) bool {
+	current := state.session.Current()
+	return menu.target == richInputID && current != nil && !current.ReadOnly() &&
+		state.rich.active && state.rich.documentID == current.ID && state.rich.input != nil &&
+		state.pendingCompositionFocus().IsZero() && (state.rich.block.Editable || state.rich.virtual)
+}
+
+func (state *model) performRenderedContextInsert(context renderedContextMenu, index int) gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+	if index < 0 || index >= len(renderedContextInsertEntries) || !state.renderedContextMatches(context) || !state.renderedContextCanInsert(context) {
+		return result
+	}
+	state.runFormat(renderedContextInsertEntries[index].command)
+	if !state.focusRequest.IsZero() {
+		result.Focus = state.focusRequest
+	}
+	return result
+}
+
+func (state *model) paintRenderedInsertSubmenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
+	menu := &state.renderedContext
+	const rowHeight = float32(26)
+	width, height := float32(196), 2*float32(components.DropdownMenuPadding)+2*float32(components.DropdownMenuSeparatorHeight)
+	var items [len(renderedContextInsertEntries)]components.ContextMenuItem
+	for index, entry := range renderedContextInsertEntries {
+		item := components.ContextMenuItem{
+			ID:       renderedContextInsertItems.At(index),
+			Label:    state.local(entry.zh, entry.en),
+			Icon:     entry.icon,
+			Shortcut: state.keybindingLabel(formatCommandAction(entry.command)),
+		}
+		items[index] = item
+		width = max(width, components.ContextMenuItemWidth(canvas, theme, item))
+		height += components.ContextMenuItemHeight(theme, item, rowHeight)
+	}
+	menu.insertRect = components.SubmenuPlacement(menu.insertTrigger, gfx.Size{Width: width, Height: height}, viewport)
+	child := components.BeginContextMenu(canvas, theme, menu.insertRect, components.ContextMenuOptions{
+		Layer: 13, Scope: renderedContextScope, Viewport: viewport, Scroll: &menu.insertScroll,
+		Submenu: true, RowHeight: rowHeight,
+	})
+	menu.insertRect = child.Bounds()
+	for index, item := range items {
+		if index == 4 || index == 7 {
+			child.AddSeparator()
+		}
+		child.AddItem(item)
+	}
+	child.End()
+}
+
+func (state *model) renderedContextParagraphCandidate(menu renderedContextMenu) bool {
+	current := state.session.Current()
+	if current == nil || current.ReadOnly() || !state.pendingCompositionFocus().IsZero() {
+		return false
+	}
+	if menu.target == richInputID && state.rich.active && state.rich.documentID == current.ID &&
+		state.rich.virtual && !state.rich.virtualLiteral && state.rich.input != nil {
+		return true
+	}
+	_, ok := state.contextBlockCommandSelection(menu)
+	return ok
+}
+
+func (state *model) renderedContextCanTable(menu renderedContextMenu) bool {
+	current := state.session.Current()
+	return menu.target == tableInputID && state.renderedContextMatches(menu) && current != nil && !current.ReadOnly() &&
+		state.table.structured && state.activeTableRowVisible() && state.pendingFormatCompositionFocus().IsZero()
+}
+
+func (state *model) performRenderedContextTable(menu renderedContextMenu, index int) gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+	if index < 0 || index > int(markdownedit.RowMoveDown) || !state.renderedContextCanTable(menu) {
+		return result
+	}
+	return state.applyTableAction(markdownedit.TableAction(index), false)
+}
+
+func (state *model) paintRenderedTableSubmenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
+	menu := &state.renderedContext
+	const rowHeight = float32(26)
+	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+4*float32(components.DropdownMenuSeparatorHeight)
+	tableSubActions := []markdownedit.TableAction{
+		markdownedit.RowAbove, markdownedit.RowBelow, markdownedit.RowDelete,
+		markdownedit.ColumnLeft, markdownedit.ColumnRight, markdownedit.ColumnDelete,
+		markdownedit.AlignLeft, markdownedit.AlignCenter, markdownedit.AlignRight,
+		markdownedit.TableDelete,
+		markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown, markdownedit.TableFormat,
+	}
+	items := make([]components.ContextMenuItem, 0, len(tableSubActions))
+	for _, action := range tableSubActions {
+		item := components.ContextMenuItem{
+			ID: renderedContextTableItems.At(int(action)), Label: state.tableActionLabel(action),
+			Hint: state.tableActionHint(action), Shortcut: state.tableActionShortcut(action),
+		}
+		switch action {
+		case markdownedit.AlignLeft, markdownedit.AlignCenter, markdownedit.AlignRight:
+			item.Kind = components.ContextMenuRadio
+			item.Selected = state.table.textAlignment == gfx.Alignment(action-markdownedit.AlignLeft)
+		case markdownedit.RowDelete, markdownedit.ColumnDelete, markdownedit.TableDelete:
+			item.Variant = components.ContextMenuItemDestructive
+		}
+		items = append(items, item)
+		width = max(width, components.ContextMenuItemWidth(canvas, theme, item))
+		height += components.ContextMenuItemHeight(theme, item, rowHeight)
+	}
+	menu.tableRect = components.SubmenuPlacement(menu.tableTrigger, gfx.Size{Width: width, Height: height}, viewport)
+	child := components.BeginContextMenu(canvas, theme, menu.tableRect, components.ContextMenuOptions{
+		Layer: 13, Scope: renderedContextScope, Viewport: viewport, Scroll: &menu.tableScroll,
+		Submenu: true, RowHeight: rowHeight,
+	})
+	menu.tableRect = child.Bounds()
+	for index, item := range items {
+		if index == 3 || index == 6 || index == 9 || index == 10 {
+			child.AddSeparator()
+		}
+		child.AddItem(item)
+	}
+	child.End()
+}
+
+func (state *model) paintRenderedParagraphSubmenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
+	menu := &state.renderedContext
+	const rowHeight = float32(26)
+	labels := [...]string{
+		state.local("正文", "Paragraph"),
+		state.local("一级标题", "Heading 1"), state.local("二级标题", "Heading 2"), state.local("三级标题", "Heading 3"),
+		state.local("四级标题", "Heading 4"), state.local("五级标题", "Heading 5"), state.local("六级标题", "Heading 6"),
+		state.local("引用", "Quote"), state.local("无序列表", "Bulleted list"),
+		state.local("有序列表", "Numbered list"), state.local("任务列表", "Task list"),
+		state.local("标题居中", "Center heading"),
+	}
+	current := state.renderedContextParagraphCurrent()
+	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+components.DropdownMenuSeparatorHeight
+	var items [len(renderedContextParagraphFormats)]components.ContextMenuItem
+	for index, label := range labels {
+		if index >= 1 && index <= 6 {
+			label += fmt.Sprintf(" H%d", index)
+		}
+		command := renderedContextParagraphFormats[index]
+		items[index] = components.ContextMenuItem{
+			ID: renderedContextParagraphItems.At(index), Label: label, Kind: components.ContextMenuRadio,
+			Selected: current == command, Shortcut: state.keybindingLabel(formatCommandAction(command)),
+		}
+		if command == cmdHeadingCenter {
+			items[index].Kind = components.ContextMenuCheckbox
+			items[index].Disabled = state.rich.block.Kind != markdownedit.Heading
+			context := state.formatContext()
+			if context.blockFound && context.block.Kind == markdownedit.Heading {
+				_, _, items[index].Selected = markdownsyntax.CenterHeadingMarkerRange([]byte(context.source), context.start, context.end)
+			}
+		}
+		width = max(width, components.ContextMenuItemWidth(canvas, theme, items[index]))
+		height += components.ContextMenuItemHeight(theme, items[index], rowHeight)
+	}
+	menu.paragraphRect = components.SubmenuPlacement(menu.paragraphTrigger, gfx.Size{Width: width, Height: height}, viewport)
+	child := components.BeginContextMenu(canvas, theme, menu.paragraphRect, components.ContextMenuOptions{
+		Layer: 13, Scope: renderedContextScope, Viewport: viewport, Scroll: &menu.paragraphScroll,
+		Submenu: true, RowHeight: rowHeight,
+	})
+	menu.paragraphRect = child.Bounds()
+	for index, item := range items {
+		if index == 7 || index == 11 {
+			child.AddSeparator()
+		}
+		child.AddItem(item)
+	}
+	child.End()
+}
+
+func (state *model) renderedContextParagraphCurrent() formatCommand {
+	block := state.rich.block
+	switch block.Kind {
+	case markdownedit.Heading:
+		return cmdParagraph + formatCommand(state.currentFormatHeading())
+	case markdownedit.Quote:
+		return cmdQuote
+	case markdownedit.ListItem:
+		if block.Task {
+			return cmdTask
+		}
+		if block.List != nil {
+			line := state.session.Current().Text()[block.List.Line:]
+			if len(line) > 0 && line[0] >= '0' && line[0] <= '9' {
+				return cmdOrdered
+			}
+		}
+		return cmdBullet
+	}
+	return cmdParagraph
+}
+
+func (state *model) renderedContextCanParagraph(menu renderedContextMenu) bool {
+	if !state.renderedContextParagraphCandidate(menu) {
+		return false
+	}
+	if menu.target == richInputID && state.rich.active && state.rich.virtual && !state.rich.virtualLiteral {
+		return true
+	}
+	sel, ok := state.contextBlockCommandSelection(menu)
+	if !ok {
+		return false
+	}
+	r := command.SetBlockKind([]byte(state.session.Current().Text()), sel, markdownedit.Paragraph, 0, state.session.Current().Newline())
+	return r.Err == nil
+}
+
+func (state *model) performRenderedContextParagraph(context renderedContextMenu, index int) gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+	if index < 0 || index >= len(renderedContextParagraphFormats) || !state.renderedContextMatches(context) ||
+		!state.renderedContextCanParagraph(context) {
+		return result
+	}
+	action := renderedContextParagraphFormats[index]
+	if action == cmdHeadingCenter {
+		if state.rich.block.Kind == markdownedit.Heading {
+			state.runFormat(action)
+			if !state.focusRequest.IsZero() {
+				result.Focus = state.focusRequest
+			}
+		}
+		return result
+	}
+	if state.rich.active && state.rich.virtual {
+		state.runFormat(action)
+		if !state.focusRequest.IsZero() {
+			result.Focus = state.focusRequest
+		}
+		return result
+	}
+	if renderedCommandBlockKind {
+		sel, ok := state.contextBlockCommandSelection(context)
+		if !ok {
+			return result
+		}
+		kind, level := markdownedit.Paragraph, 0
+		switch {
+		case action >= cmdHeading1 && action <= cmdHeading6:
+			kind, level = markdownedit.Heading, int(action-cmdHeading1)+1
+		case action == cmdQuote:
+			kind = markdownedit.Quote
+		case action == cmdBullet:
+			kind = markdownedit.ListItem
+		case action == cmdOrdered:
+			kind, level = markdownedit.ListItem, 1
+		case action == cmdTask:
+			kind, level = markdownedit.ListItem, 2
+		}
+		return state.applyMarkdownCommand(sel, command.SetBlockKind([]byte(state.session.Current().Text()), sel, kind, level, state.session.Current().Newline()))
+	}
+
+	return result
+}
+
+func (state *model) renderedContextCanFormat(menu renderedContextMenu) bool {
+	current := state.session.Current()
+	return menu.target == richInputID && menu.owner != nil && current != nil && !current.ReadOnly() &&
+		state.rich.active && state.rich.documentID == current.ID && state.rich.block.Kind == markdownedit.Paragraph &&
+		state.rich.block.Editable && !state.rich.virtual && !state.rich.virtualLiteral &&
+		menu.selection.Start != menu.selection.End && state.pendingFormatCompositionFocus().IsZero()
+}
+
+func (state *model) renderedContextCanFormatCommand(menu renderedContextMenu, command formatCommand) bool {
+	if !state.renderedContextCanFormat(menu) || menu.owner != state.rich.input || menu.owner.String() != state.rich.block.Visible ||
+		menu.owner.Selection() != menu.selection || menu.selection.Start < 0 || menu.selection.End > utf8.RuneCountInString(menu.value) {
+		return false
+	}
+	source := []byte(state.session.Current().Text())
+	block := state.rich.block
+	from, to := byteOffsetOfRune(block.Visible, menu.selection.Start), byteOffsetOfRune(block.Visible, menu.selection.End)
+	if from >= to {
+		return false
+	}
+	if from != 0 || to != len(block.Visible) {
+		if _, err := markdownedit.CrossBlockBoundary(source, block, from, false); err != nil {
+			return false
+		}
+		if _, err := markdownedit.CrossBlockBoundary(source, block, to, true); err != nil {
+			return false
+		}
+	}
+	switch command {
+	case cmdClear:
+		return true
+	case cmdLink:
+		next, err := markdownedit.LinkSelection(source, block, from, to, "https://example.com")
+		if err != nil {
+			return false
+		}
+		blocks := markdownedit.Parse(next)
+		return state.rich.sourceIndex >= 0 && state.rich.sourceIndex < len(blocks) &&
+			blocks[state.rich.sourceIndex].Editable && blocks[state.rich.sourceIndex].Visible == block.Visible
+	default:
+		marker := formatWrappers[command][0]
+		if marker == "" {
+			return false
+		}
+		_, err := markdownedit.ToggleInline(source, block, from, to, marker)
+		return err == nil
+	}
+}

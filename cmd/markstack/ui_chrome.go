@@ -412,6 +412,8 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 }
 
 func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size, height float32) {
+	canvas.PushLayer(2)
+	defer canvas.PopLayer()
 	bar := ui.Rect{Y: size.Height - height, Width: size.Width, Height: height}
 	canvas.Fill(bar, palette.sidebar)
 	canvas.Fill(ui.Rect{Y: bar.Y, Width: size.Width, Height: 1}, palette.border)

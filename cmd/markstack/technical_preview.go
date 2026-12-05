@@ -480,7 +480,7 @@ func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float
 				}
 			}
 			textBounds := ui.Rect{X: drawX, Y: baseline - size*.89, Width: drawW, Height: max(size*1.2, size*1.15)}
-			if vectorVisible(textBounds, clip) {
+			if vectorVisible(textBounds, clip) && textBounds.Y+textBounds.Height*0.5 < clip.Bottom() {
 				canvas.Label(op.Text, textBounds, style)
 			}
 		case vectorrender.Rect:

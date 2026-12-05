@@ -138,8 +138,8 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, block *preview
 						label = "#" + label
 					}
 					tw := canvas.TextWidthStyle(label, pillStyle)
-					pw := min(paint.X+maxW-px, tw+12)
-					if pw < 24 {
+					pw := tw + 12
+					if px+pw > paint.X+maxW {
 						break
 					}
 					pillRect := ui.Rect{X: px, Y: pillY, Width: pw, Height: pillH}

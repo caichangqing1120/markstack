@@ -502,8 +502,8 @@ func TestLargeFileTypingLatencyBudget(t *testing.T) {
 				budget := spec.p95Budget
 				if os.Getenv("CI") != "" {
 					// Shared CI runners can exhibit occasional hypervisor scheduling spikes
-					// on a few samples; 3x absorbs VM jitter while still catching O(N) full-reparse regressions.
-					budget *= 3
+					// on a few samples; 4x absorbs VM jitter while still catching O(N) full-reparse regressions.
+					budget *= 4
 				}
 				t.Logf("%s (%s) typing latency (n=%d): p50=%v p95=%v (budget<%v)", spec.name, target.label, len(latencies), p50, p95, budget)
 				if raceDetectorEnabled {

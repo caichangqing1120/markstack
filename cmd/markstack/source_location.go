@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
@@ -11,14 +13,51 @@ import (
 	"markstack/internal/markdownedit"
 )
 
-var sourceLocationOpenID = controlTree.ID(page, "source-location-open")
-var sourceLocationCloseID = controlTree.ID(page, "source-location-close")
+var (
+	sourceLocationApplyID = controlTree.ID(page, "source-location-apply")
+	sourceLocationOpenID  = controlTree.ID(page, "source-location-open")
+	sourceLocationCloseID = controlTree.ID(page, "source-location-close")
+	blockDrawerInputID    = controlTree.ID(page, "block-drawer-input")
+	blockDrawerScrollID   = controlTree.ID(page, "block-drawer-scroll")
+)
 
 type sourceLocation struct {
-	documentID int
-	source     string
-	selection  markdownedit.Selection
-	reason     string
+	documentID           int
+	source               string
+	selection            markdownedit.Selection
+	reason               string
+	blockStart, blockEnd int
+	editor               *text.Editor
+	input                app.TextInput
+	codeView             components.CodeEditor
+	rect                 ui.Rect
+}
+
+func enclosingSourceDrawerBounds(source string, start, end int) (int, int) {
+	if len(source) == 0 {
+		return 0, 0
+	}
+	for _, b := range markdownedit.Parse([]byte(source)) {
+		if b.Start <= start && b.End >= end && b.End > b.Start {
+			bs := strings.LastIndexByte(source[:b.Start], '\n') + 1
+			be := b.End
+			if be < len(source) && source[be] == '\r' {
+				be--
+			}
+			return bs, max(bs, min(len(source), be))
+		}
+	}
+	bs := strings.LastIndexByte(source[:start], '\n') + 1
+	be := end
+	if nl := strings.IndexByte(source[end:], '\n'); nl >= 0 {
+		be = end + nl
+		if be > bs && source[be-1] == '\r' {
+			be--
+		}
+	} else {
+		be = len(source)
+	}
+	return bs, max(bs, be)
 }
 
 func (state *model) revealSourceLocation(start, end int, reason string) {
@@ -29,10 +68,53 @@ func (state *model) revealSourceLocation(start, end int, reason string) {
 	source := current.Text()
 	start = max(0, min(start, len(source)))
 	end = max(start, min(end, len(source)))
+	bs, be := enclosingSourceDrawerBounds(source, start, end)
+	snippet := strings.ReplaceAll(source[bs:be], "\r\n", "\n")
+	ed := text.NewEditor(snippet)
+	relStart := max(0, min(len(snippet), len(strings.ReplaceAll(source[bs:start], "\r\n", "\n"))))
+	relEnd := max(relStart, min(len(snippet), len(strings.ReplaceAll(source[bs:end], "\r\n", "\n"))))
+	ed.SetSelection(text.Range{
+		Start: utf8.RuneCountInString(snippet[:relStart]),
+		End:   utf8.RuneCountInString(snippet[:relEnd]),
+	})
 	state.deactivateRenderedView(current)
 	state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}
-	state.sourceLocation = &sourceLocation{current.ID, source, markdownedit.TextSelection(start, end), reason}
+	loc := &sourceLocation{
+		documentID: current.ID,
+		source:     source,
+		selection:  markdownedit.TextSelection(start, end),
+		reason:     reason,
+		blockStart: bs,
+		blockEnd:   be,
+		editor:     ed,
+	}
+	loc.input.Editor = ed
+	state.sourceLocation = loc
 	state.message = ""
+}
+
+func (state *model) applyBlockSourceDrawer() bool {
+	loc := state.sourceLocation
+	cur := state.session.Current()
+	if loc == nil || loc.editor == nil || cur == nil || cur.ReadOnly() || cur.ID != loc.documentID || cur.Text() != loc.source {
+		return false
+	}
+	if _, composing := loc.editor.Composition(); composing {
+		return false
+	}
+	updated := loc.editor.CommittedString()
+	if cur.Newline() == "\r\n" {
+		updated = strings.ReplaceAll(strings.ReplaceAll(updated, "\r\n", "\n"), "\n", "\r\n")
+	}
+	if err := cur.EditRange(loc.blockStart, loc.blockEnd, updated); err != nil {
+		state.message = err.Error()
+		return false
+	}
+	state.sourceLocation = nil
+	state.preview.layoutKey = previewLayoutKey{}
+	state.focusRequest = renderedModeID
+	state.invalidator.Invalidate()
+	return true
 }
 
 // focusMarkdownSource is the common navigation boundary. It never changes the
@@ -151,9 +233,8 @@ func (state *model) openSourceLocation() {
 	state.deferEditingFocus()
 }
 
-// A source reveal is a read-only inspection surface. Editing is still explicit
-// through the existing Source mode, so unimplemented command semantics cannot
-// accidentally mutate a hidden block.
+// paintSourceLocation renders an in-place editable Block Source Drawer right inside
+// the live canvas so users can tweak raw HTML or complex syntax without mode-switching.
 func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
 	location := state.sourceLocation
 	current := state.session.Current()
@@ -164,62 +245,67 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 		state.sourceLocation = nil
 		return
 	}
-	a, b := location.selection.Range()
-	start := strings.LastIndexByte(location.source[:a], '\n') + 1
-	snippet := location.source[start:]
-	lines := strings.SplitN(snippet, "\n", 7)
-	if len(lines) > 6 {
-		lines = lines[:6]
+	val := ""
+	if location.editor != nil {
+		val = location.editor.String()
 	}
-	height := float32(74 + len(lines)*22)
+	estWrapped := max(1, (utf8.RuneCountInString(val)+34)/35)
+	lineCount := min(10, max(3, max(strings.Count(val, "\n")+1, estWrapped)))
+	editorH := float32(lineCount)*21 + 14
+	height := editorH + 78
 	panel := ui.Rect{X: bounds.X + 14, Y: max(bounds.Y+42, bounds.Y+bounds.Height-height-14), Width: max(0, bounds.Width-28), Height: height}
-	canvas.PushLayer(7)
+	location.rect = panel
+	canvas.PushLayer(15)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, panel)
-	canvas.Label(location.reason, ui.Rect{X: panel.X + 14, Y: panel.Y + 8, Width: panel.Width - 28, Height: 22}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
-	canvas.Clip(panel)
-	offset := start
-	for i, line := range lines {
-		rawLength := len(line) + 1
-		line = strings.TrimSuffix(line, "\r")
-		row := ui.Rect{X: panel.X + 14, Y: panel.Y + 34 + float32(i)*22, Width: panel.Width - 28, Height: 22}
-		lineOffset := offset
-		// Keep a match deep inside a long line visible in the inspection surface.
-		if i == 0 && a > offset {
-			left := a - offset
-			cut := max(0, left-256)
-			for cut < len(line) && !utf8.RuneStart(line[cut]) {
-				cut++
-			}
-			line, lineOffset, left = line[cut:], lineOffset+cut, left-cut
-			for left > 0 && canvas.TextWidth(line[:left], 13) > row.Width/3 {
-				_, size := utf8.DecodeRuneInString(line)
-				line = line[size:]
-				lineOffset += size
-				left -= size
-			}
+	title := state.local("原位局部源码抽屉 · ", "In-Place Block Source · ") + location.reason
+	canvas.Label(ellipsizeWeight(canvas, title, panel.Width-28, palette.textSize(12), gfx.WeightMedium), ui.Rect{X: panel.X + 14, Y: panel.Y + 8, Width: panel.Width - 28, Height: 22}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
+
+	if location.editor != nil && !current.ReadOnly() {
+		edRect := ui.Rect{X: panel.X + 12, Y: panel.Y + 32, Width: max(40, panel.Width-24), Height: editorH}
+		canvas.RoundedBorder(edRect, radiusSM, 1, palette.borderControl, palette.background)
+		theme, _ := state.look()
+		theme.Border = palette.background
+		theme.Ring = palette.accent
+		theme.Selection = palette.accent.WithAlpha(0.25)
+		theme.Metrics.FontSizeM = 13
+		sel := location.editor.Selection()
+		focused := canvas.Focused() == blockDrawerInputID
+		snap := components.CodeEditorSnapshot{
+			ID:             blockDrawerInputID,
+			ScrollbarID:    blockDrawerScrollID,
+			Label:          state.local("局部源码编辑", "Edit block source"),
+			Value:          val,
+			Language:       "markdown",
+			Wrap:           true,
+			FontSize:       13,
+			Focused:        focused,
+			ShowCaret:      focused,
+			SelectionStart: byteOffsetOfRune(val, sel.Start),
+			SelectionEnd:   byteOffsetOfRune(val, sel.End),
+			Caret:          byteOffsetOfRune(val, location.editor.Caret()),
+			Highlight: func(_ string, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
+				return markdownSourceRuns(line, palette, runs)
+			},
 		}
-		if len(line) > 512 {
-			cut := 512
-			for cut > 0 && !utf8.RuneStart(line[cut]) {
-				cut--
-			}
-			line = line[:cut]
+		if marked, composing := location.editor.Composition(); composing {
+			snap.CompositionStart = byteOffsetOfRune(val, marked.Start)
+			snap.CompositionEnd = byteOffsetOfRune(val, marked.End)
 		}
-		from, to := max(a, lineOffset)-lineOffset, min(b, lineOffset+len(line))-lineOffset
-		if from >= 0 && to >= from && to <= len(line) && utf8.ValidString(line[:from]) && utf8.ValidString(line[:to]) {
-			x := canvas.TextWidth(line[:from], 13)
-			w := canvas.TextWidth(line[from:to], 13)
-			color := palette.accent
-			color.Alpha = 0.25
-			canvas.Rounded(ui.Rect{X: row.X + x, Y: row.Y + 2, Width: max(w, 2), Height: 18}, 3, color)
-		}
-		canvas.Label(line, row, gfx.TextStyle{Size: 13, Color: palette.ink})
-		offset += rawLength
+		location.codeView.Paint(canvas, theme, edRect.Inset(gfx.All(4)), snap)
 	}
-	canvas.Unclip()
-	paintStyledButton(canvas, sourceLocationOpenID, "在源码模式中打开此位置", "", gfx.Icon{}, ui.Rect{X: panel.X + 14, Y: panel.Y + height - 34, Width: 184, Height: 26}, btnSecondary, false, false, palette, state.openSourceLocation)
-	paintStyledButton(canvas, sourceLocationCloseID, "关闭", "", gfx.Icon{}, ui.Rect{X: panel.X + panel.Width - 68, Y: panel.Y + height - 34, Width: 54, Height: 26}, btnGhost, false, false, palette, func() { state.sourceLocation = nil })
+
+	footerY := panel.Y + height - 34
+	if location.editor != nil && !current.ReadOnly() {
+		changed := strings.ReplaceAll(location.source[location.blockStart:location.blockEnd], "\r\n", "\n") != location.editor.CommittedString()
+		paintStyledButton(canvas, sourceLocationApplyID, state.local("应用修改", "Apply"), state.local("将局部源码修改写回当前块", "Apply block source edit"), gfx.Icon{}, ui.Rect{X: panel.X + 14, Y: footerY, Width: 88, Height: 26}, btnPrimary, false, !changed, palette, func() {
+			state.applyBlockSourceDrawer()
+		})
+		paintStyledButton(canvas, sourceLocationOpenID, "在源码模式中打开此位置", "", gfx.Icon{}, ui.Rect{X: panel.X + 110, Y: footerY, Width: 184, Height: 26}, btnSecondary, false, false, palette, state.openSourceLocation)
+	} else {
+		paintStyledButton(canvas, sourceLocationOpenID, "在源码模式中打开此位置", "", gfx.Icon{}, ui.Rect{X: panel.X + 14, Y: footerY, Width: 184, Height: 26}, btnSecondary, false, false, palette, state.openSourceLocation)
+	}
+	paintStyledButton(canvas, sourceLocationCloseID, "关闭", "", gfx.Icon{}, ui.Rect{X: panel.X + panel.Width - 68, Y: footerY, Width: 54, Height: 26}, btnGhost, false, false, palette, func() { state.sourceLocation = nil })
 }
 
 // projectedRange derives highlighting from source overlap, including read-only

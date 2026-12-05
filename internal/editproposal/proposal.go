@@ -401,6 +401,15 @@ func (queue *Queue) MarkPending(id string) (Proposal, bool) {
 	return queue.live[docID][index], true
 }
 
+func (queue *Queue) UpdateProposal(id string, mutate func(*Proposal)) (Proposal, bool) {
+	docID, index := queue.index(id)
+	if index < 0 || mutate == nil {
+		return Proposal{}, false
+	}
+	mutate(&queue.live[docID][index])
+	return queue.live[docID][index], true
+}
+
 func (queue *Queue) Finish(id string, status Status) bool {
 	switch status {
 	case StatusAccepted, StatusRejected, StatusCancelled, StatusExpired, StatusError:

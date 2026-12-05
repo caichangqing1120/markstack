@@ -19,21 +19,33 @@ const (
 )
 
 func markdownCard(block *markdown.Block) bool {
-	return block.Kind == markdown.Paragraph && (block.Info == metadataCardInfo || strings.HasPrefix(block.Info, calloutCardInfo))
+	return block.Kind == markdown.Paragraph && (block.Info == metadataCardInfo || strings.HasPrefix(block.Info, calloutCardInfo) || isExtendedMarkdownCardInfo(block.Info))
 }
 
 type markdownCardLayout struct {
-	label, glyph    string
-	accent          ui.Color
-	metadata        bool
-	metadataRows    []string
-	metadataText    string
-	metadataOffsets []int
-	content         *previewView
+	kind              string
+	label, glyph      string
+	accent            ui.Color
+	metadata          bool
+	detailsOpen       bool
+	alignMode         string
+	transcludeTarget  string
+	transcludeSection string
+	blockIndex        int
+	blockStart        int
+	htmlGrid          htmlTableGrid
+	metadataRows      []string
+	metadataText      string
+	metadataOffsets   []int
+	content           *previewView
 }
 
-func (view *previewView) layoutCard(canvas *gfx.Canvas, layout *previewBlock, style components.MarkdownStyle, block *markdown.Block, width float32) float32 {
+func (view *previewView) layoutCard(canvas *gfx.Canvas, index int, layout *previewBlock, style components.MarkdownStyle, block *markdown.Block, width float32) float32 {
 	card := &layout.card
+	card.kind = ""
+	if h, handled := view.layoutExtendedCard(canvas, index, layout, style, block, width); handled {
+		return h
+	}
 	card.metadata = block.Info == metadataCardInfo
 	card.accent = view.appearance.palette.muted
 	if card.metadata {
@@ -86,7 +98,10 @@ func (card *markdownCardLayout) readingText() string {
 	return strings.Join(parts, "\n")
 }
 
-func (card *markdownCardLayout) paint(canvas *gfx.Canvas, block *previewBlock, paint components.MarkdownPaint, editing bool, appearance markdownAppearance, selection *base.TextRange) {
+func (card *markdownCardLayout) paint(canvas *gfx.Canvas, view *previewView, block *previewBlock, paint components.MarkdownPaint, editing bool, appearance markdownAppearance, selection *base.TextRange) {
+	if card.paintExtended(canvas, view, block, paint, editing, appearance) {
+		return
+	}
 	box := ui.Rect{X: paint.X, Y: paint.Y, Width: block.width, Height: block.height}
 	fill := appearance.palette.background.Mix(card.accent, .09)
 	canvas.RoundedBorder(box, 8, 1, fill.Mix(card.accent, .21), fill)
@@ -106,7 +121,7 @@ func (card *markdownCardLayout) paint(canvas *gfx.Canvas, block *previewBlock, p
 	paint.X += markdownCardInset
 	paint.Y += markdownCardHeader
 	if card.metadata {
-		card.paintMetadata(canvas, block, paint, selection)
+		card.paintMetadata(canvas, view, block, paint, selection)
 	} else {
 		part := paint
 		part.Selection = base.TextRange{}

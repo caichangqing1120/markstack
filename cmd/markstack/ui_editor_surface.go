@@ -230,8 +230,24 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	canvas.Fill(bounds, palette.background)
 	current := state.session.Current()
 	source := current.Text()
-	if state.mode == readMode && strings.Contains(source, "![[") {
+	if (state.mode == readMode || state.mode == splitMode) && strings.Contains(source, "![[") {
 		source = state.expandDocumentTransclusions(current, source)
+	}
+	docID, docPath := current.ID, current.Path
+	state.preview.resolveTransclusion = func(target, section string) (string, string, bool) {
+		return state.resolveTransclusionCard(nil, docPath, target, section)
+	}
+	state.preview.isDetailsOpen = func(blockStart int, defaultOpen bool) bool {
+		return state.isDetailsBlockOpen(docID, blockStart, defaultOpen)
+	}
+	state.preview.onToggleDetails = func(blockStart int, nextOpen bool) {
+		state.setDetailsBlockOpen(docID, blockStart, nextOpen)
+	}
+	state.preview.onOpenTransclusion = func(target, section string) {
+		state.openTranscludedTarget(target, section)
+	}
+	state.preview.onToggleFrontBool = func(lineIdx int, key string, nextVal bool) {
+		state.toggleFrontMatterBool(lineIdx, key, nextVal)
 	}
 	readingSize := state.readingSize()
 	bodyLineHeight := state.markdownBodyLineHeight(readingSize)
@@ -255,10 +271,11 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	cacheable := !composing && !state.virtualParagraphNeedsPlaceholder() && state.selection.anchorVirtual == nil
 	formatted := state.mode == renderedMode && state.formatBarRect.Height > 0
+	state.preview.cjkVisualSpacing = state.preferences.CJKVisualSpacing
 	key := previewLayoutKey{
 		documentID: current.ID, path: current.Path, source: source,
 		width: width, size: readingSize, scale: canvas.PixelScale(), readingTheme: state.preferences.ReadingTheme, night: state.dark, mode: state.mode, editingInline: editingInline,
-		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, formatted: formatted,
+		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, formatted: formatted, cjkSpacing: state.preferences.CJKVisualSpacing,
 	}
 	if activeTable != nil {
 		key.tableActive = true
@@ -505,6 +522,11 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	if state.mode == readMode {
 		canvas.Clip(paint.Clip)
 		state.paintTaskMarkers(canvas, palette, paint.Clip, x, paint.Y)
+		canvas.Unclip()
+	}
+	if state.mode == renderedMode {
+		canvas.Clip(paint.Clip)
+		state.paintGutterBlockHandle(canvas, palette, paint.Clip, x, width, paint.Y)
 		canvas.Unclip()
 	}
 	if state.mode != renderedMode {

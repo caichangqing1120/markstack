@@ -231,6 +231,7 @@ func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, er
 	if state.table.input == nil {
 		return app.TextStateOf(input), nil
 	}
+	state.checkWikiLinkTrigger()
 	return app.TextStateOf(state.table.input), nil
 }
 

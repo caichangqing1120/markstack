@@ -1,0 +1,404 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/ui"
+	"markstack/internal/workspace"
+)
+
+const maxAIVaultCapsules = 5
+
+var (
+	aiMentionRowIDs    = controlTree.Sub(page, controlTree.Name("ai-mention-rows"))
+	aiBarVaultChipIDs  = controlTree.Sub(page, controlTree.Name("ai-bar-vault-chips"))
+	aiChatVaultChipIDs = controlTree.Sub(page, controlTree.Name("ai-chat-vault-chips"))
+)
+
+var inlineAtMentionPattern = regexp.MustCompile(`@\[\[([^\]\r\n]+)\]\]`)
+
+type aiVaultCapsule struct {
+	Path     string
+	Relative string
+	Heading  string
+	Label    string
+}
+
+type aiMentionCandidate struct {
+	Capsule  aiVaultCapsule
+	SubLabel string
+	IsMCP    bool
+}
+
+type aiMentionState struct {
+	open      bool
+	target    gfx.ID
+	bar       *aiPromptBar
+	startRune int
+	endRune   int
+	query     string
+	items     []aiMentionCandidate
+	selected  int
+	rect      ui.Rect
+}
+
+func (state *model) closeAIMention() {
+	state.aiMention = aiMentionState{}
+}
+
+func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, editor *text.Editor) {
+	if state.session.Root == "" || editor == nil {
+		state.closeAIMention()
+		return
+	}
+	if _, composing := editor.Composition(); composing {
+		return
+	}
+	value := editor.CommittedString()
+	caret := editor.Caret()
+	offset := byteOffsetOfRune(value, caret)
+	if offset <= 0 || offset > len(value) {
+		state.closeAIMention()
+		return
+	}
+	atByte := -1
+	for i := offset - 1; i >= 0; i-- {
+		ch := value[i]
+		if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' {
+			break
+		}
+		if ch == '@' {
+			if i == 0 || value[i-1] == ' ' || value[i-1] == '\t' || value[i-1] == '\r' || value[i-1] == '\n' {
+				atByte = i
+			}
+			break
+		}
+	}
+	if atByte < 0 {
+		state.closeAIMention()
+		return
+	}
+	rawQuery := value[atByte+1 : offset]
+	if len(rawQuery) > 80 || strings.HasPrefix(rawQuery, "[[") {
+		state.closeAIMention()
+		return
+	}
+	daemon, err := workspace.GetVaultDaemon(state.session.Root)
+	if err != nil || daemon == nil {
+		state.closeAIMention()
+		return
+	}
+	var items []aiMentionCandidate
+	matches := daemon.MatchWikilinks(rawQuery, 8)
+	for _, cand := range matches {
+		if cand.CreateNew || cand.RelPath == "" {
+			continue
+		}
+		absPath := filepath.Join(state.session.Root, filepath.FromSlash(cand.RelPath))
+		short := strings.TrimSuffix(filepath.Base(cand.RelPath), filepath.Ext(cand.RelPath))
+		lbl := "@" + short
+		if cand.Heading != "" {
+			lbl += "#" + cand.Heading
+		}
+		items = append(items, aiMentionCandidate{
+			Capsule: aiVaultCapsule{
+				Path:     absPath,
+				Relative: cand.RelPath,
+				Heading:  cand.Heading,
+				Label:    lbl,
+			},
+			SubLabel: cand.RelPath,
+		})
+		if len(items) >= 7 {
+			break
+		}
+	}
+	if rawQuery == "" && state.mcpResourcesEnabled() {
+		items = append(items, aiMentionCandidate{
+			Capsule:  aiVaultCapsule{Label: state.local("外部 MCP 资源…", "External MCP resources…")},
+			SubLabel: "MCP",
+			IsMCP:    true,
+		})
+	}
+	if len(items) == 0 {
+		state.closeAIMention()
+		return
+	}
+	sel := state.aiMention.selected
+	if !state.aiMention.open || state.aiMention.query != rawQuery {
+		sel = 0
+	}
+	sel = max(0, min(sel, len(items)-1))
+	state.aiMention = aiMentionState{
+		open:      true,
+		target:    target,
+		bar:       bar,
+		startRune: utf8.RuneCountInString(value[:atByte]),
+		endRune:   caret,
+		query:     rawQuery,
+		items:     items,
+		selected:  sel,
+	}
+}
+
+func (state *model) acceptAIMention(index int) bool {
+	if !state.aiMention.open || index < 0 || index >= len(state.aiMention.items) {
+		return false
+	}
+	m := state.aiMention
+	cand := m.items[index]
+	var editor *text.Editor
+	var targetRefs *[]aiVaultCapsule
+	switch m.target {
+	case aiInputID:
+		if m.bar != nil && state.visibleAIBar() == m.bar {
+			editor = m.bar.editor
+			targetRefs = &m.bar.vaultRefs
+		}
+	case aiChatInputID:
+		if state.aiChatVisible() {
+			editor = state.aiChat.editor
+			targetRefs = &state.aiChat.vaultRefs
+		}
+	}
+	if editor == nil {
+		state.closeAIMention()
+		return false
+	}
+	totalRunes := editor.RuneCount()
+	start := max(0, min(m.startRune, totalRunes))
+	end := max(start, min(m.endRune, totalRunes))
+	editor.SetSelection(text.Range{Start: start, End: end})
+	editor.Insert("")
+	state.closeAIMention()
+
+	if cand.IsMCP {
+		if m.target == aiInputID && m.bar != nil {
+			state.openMCPReferencePicker(m.bar)
+		} else if m.target == aiChatInputID {
+			state.openAIChatMCPPicker()
+		}
+		return true
+	}
+
+	if targetRefs != nil {
+		exists := slices.ContainsFunc(*targetRefs, func(c aiVaultCapsule) bool {
+			return c.Path == cand.Capsule.Path && c.Heading == cand.Capsule.Heading
+		})
+		if !exists {
+			if len(*targetRefs) >= maxAIVaultCapsules {
+				state.showToast("最多附加 5 个笔记上下文胶囊", "Up to 5 context capsules can be attached")
+			} else {
+				*targetRefs = append(*targetRefs, cand.Capsule)
+			}
+		}
+	}
+	state.focusRequest = m.target
+	state.invalidator.Invalidate()
+	return true
+}
+
+func (state *model) onAIMentionKey(event gfx.KeyEvent) gfx.EventResult {
+	if !state.aiMention.open || event.Release || event.Modifiers != 0 {
+		return gfx.EventResult{}
+	}
+	switch event.Key {
+	case gfx.KeyEscape:
+		target := state.aiMention.target
+		state.closeAIMention()
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
+	case gfx.KeyUp:
+		state.aiMention.selected = max(0, state.aiMention.selected-1)
+		return gfx.EventResult{Handled: true, Repaint: true}
+	case gfx.KeyDown:
+		state.aiMention.selected = min(len(state.aiMention.items)-1, state.aiMention.selected+1)
+		return gfx.EventResult{Handled: true, Repaint: true}
+	case gfx.KeyEnter, gfx.KeyTab:
+		target := state.aiMention.target
+		if state.acceptAIMention(state.aiMention.selected) {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
+		}
+	}
+	return gfx.EventResult{}
+}
+
+func (state *model) paintAIMentionPopup(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+	if !state.aiMention.open || len(state.aiMention.items) == 0 {
+		state.aiMention.rect = ui.Rect{}
+		return
+	}
+	if state.aiMention.target == aiInputID && state.visibleAIBar() == nil {
+		state.closeAIMention()
+		return
+	}
+	if state.aiMention.target == aiChatInputID && !state.aiChatVisible() {
+		state.closeAIMention()
+		return
+	}
+	const rowH = float32(28)
+	const headerH = float32(24)
+	count := len(state.aiMention.items)
+	boxW := min(float32(340), viewport.Width-24)
+	boxH := headerH + float32(count)*rowH + 10
+	anchor := state.aiMentionAnchorRect(viewport, boxW, boxH)
+	state.aiMention.rect = anchor
+
+	canvas.PushLayer(18)
+	defer canvas.PopLayer()
+	canvas.Block(anchor)
+	paintPopoverSurface(canvas, palette, anchor)
+
+	headerTitle := state.local("@ 引用知识库笔记或 #章节", "@ Mention note or #section")
+	canvas.Label(headerTitle, ui.Rect{X: anchor.X + 10, Y: anchor.Y + 4, Width: anchor.Width - 20, Height: headerH - 4}, gfx.TextStyle{
+		Size: palette.textSize(10.5), Weight: gfx.WeightSemibold, Color: palette.muted,
+	})
+
+	for i, item := range state.aiMention.items {
+		ry := anchor.Y + headerH + 2 + float32(i)*rowH
+		rowRect := ui.Rect{X: anchor.X + 6, Y: ry, Width: anchor.Width - 12, Height: rowH - 2}
+		id := aiMentionRowIDs.At(i)
+		selected := i == state.aiMention.selected
+		if selected {
+			canvas.Rounded(rowRect, radiusSM, palette.selected)
+		} else if canvas.Hovered() == id {
+			canvas.Rounded(rowRect, radiusSM, palette.hover)
+		}
+		mainInk := palette.ink
+		if selected {
+			mainInk = palette.accent
+		}
+		subW := min(rowRect.Width*0.42, canvas.TextWidth(item.SubLabel, palette.textSize(10.5))+8)
+		mainW := max(40, rowRect.Width-subW-18)
+		canvas.Label(ellipsize(canvas, item.Capsule.Label, mainW, palette.textSize(11.5)), ui.Rect{
+			X: rowRect.X + 8, Y: rowRect.Y, Width: mainW, Height: rowRect.Height,
+		}, gfx.TextStyle{Size: palette.textSize(11.5), Weight: gfx.WeightMedium, Color: mainInk})
+		if item.SubLabel != "" && subW > 16 {
+			canvas.Label(ellipsize(canvas, item.SubLabel, subW, palette.textSize(10)), ui.Rect{
+				X: rowRect.X + rowRect.Width - subW - 6, Y: rowRect.Y, Width: subW, Height: rowRect.Height,
+			}, gfx.TextStyle{Size: palette.textSize(10), Color: palette.muted})
+		}
+		canvas.HitWithOptions(id, rowRect, item.Capsule.Label, gfx.HitOptions{Role: gfx.RoleButton, Selected: selected, SkipFocus: true})
+		if canvas.Clicked(id) {
+			idx := i
+			canvas.AfterPaint(func() { state.acceptAIMention(idx) })
+		}
+	}
+}
+
+func (state *model) aiMentionAnchorRect(viewport ui.Rect, width, height float32) ui.Rect {
+	if state.aiMention.target == aiChatInputID && state.aiChat.messagesRect.Width > 0 {
+		mr := state.aiChat.messagesRect
+		x := max(8, min(mr.X, viewport.Width-width-8))
+		y := max(topBarHeight+6, mr.Y+mr.Height-height-4)
+		return ui.Rect{X: x, Y: y, Width: min(width, max(160, mr.Width)), Height: height}
+	}
+	centerArea := viewport
+	if state.previewRect.Width > 160 {
+		centerArea = state.previewRect
+	} else if state.sourceRect.Width > 160 {
+		centerArea = state.sourceRect
+	}
+	x := max(8, centerArea.X+(centerArea.Width-width)/2)
+	x = min(x, viewport.Width-width-8)
+	y := max(topBarHeight+8, viewport.Height-190-height)
+	return ui.Rect{X: x, Y: y, Width: width, Height: height}
+}
+
+func resolveVaultCapsulesForPrompt(root string, capsules []aiVaultCapsule, rawPrompt string) (string, []workspace.NoteSnippet) {
+	if root == "" {
+		return "", nil
+	}
+	merged := slices.Clone(capsules)
+	daemon, err := workspace.GetVaultDaemon(root)
+	if err == nil && daemon != nil {
+		for _, m := range inlineAtMentionPattern.FindAllStringSubmatch(rawPrompt, 5) {
+			if len(m) < 2 {
+				continue
+			}
+			target, heading, _ := strings.Cut(strings.TrimSpace(m[1]), "#")
+			notes := daemon.MatchWikilinks(target, 2)
+			var chosen *workspace.WikilinkCandidate
+			for i := range notes {
+				if !notes[i].CreateNew && notes[i].RelPath != "" {
+					chosen = &notes[i]
+					break
+				}
+			}
+			if chosen == nil {
+				continue
+			}
+			absPath := filepath.Join(root, filepath.FromSlash(chosen.RelPath))
+			short := strings.TrimSuffix(filepath.Base(chosen.RelPath), filepath.Ext(chosen.RelPath))
+			lbl := "@" + short
+			if heading != "" {
+				lbl += "#" + heading
+			}
+			if !slices.ContainsFunc(merged, func(c aiVaultCapsule) bool { return c.Path == absPath && c.Heading == heading }) {
+				merged = append(merged, aiVaultCapsule{Path: absPath, Relative: chosen.RelPath, Heading: heading, Label: lbl})
+			}
+		}
+	}
+	if len(merged) == 0 {
+		return "", nil
+	}
+	var buf strings.Builder
+	var snippets []workspace.NoteSnippet
+	for _, cap := range merged[:min(len(merged), maxAIVaultCapsules)] {
+		raw, err := os.ReadFile(cap.Path)
+		if err != nil {
+			continue
+		}
+		textBody := strings.ReplaceAll(string(raw), "\r\n", "\n")
+		if cap.Heading != "" {
+			if sec := extractMarkdownSectionByHeading(textBody, cap.Heading); sec != "" {
+				textBody = sec
+			}
+		}
+		textBody = boundedUTF8Slice(strings.TrimSpace(textBody), 12<<10)
+		if textBody == "" {
+			continue
+		}
+		buf.WriteString("[[")
+		buf.WriteString(cap.Relative)
+		if cap.Heading != "" {
+			buf.WriteByte('#')
+			buf.WriteString(cap.Heading)
+		}
+		buf.WriteString("]]\n")
+		buf.WriteString(textBody)
+		buf.WriteString("\n\n")
+		snippets = append(snippets, workspace.NoteSnippet{
+			Path:     cap.Path,
+			Relative: cap.Relative,
+			Heading:  cap.Heading,
+			Snippet:  boundedUTF8Slice(textBody, 360),
+		})
+	}
+	return strings.TrimSpace(buf.String()), snippets
+}
+
+func extractMarkdownSectionByHeading(source, targetHeading string) string {
+	headings := extractAIHeadings(source)
+	want := strings.ToLower(strings.TrimSpace(targetHeading))
+	for i, h := range headings {
+		if strings.ToLower(strings.TrimSpace(h.title)) != want {
+			continue
+		}
+		secEnd := len(source)
+		for j := i + 1; j < len(headings); j++ {
+			if headings[j].level <= h.level {
+				secEnd = headings[j].start
+				break
+			}
+		}
+		return source[h.start:secEnd]
+	}
+	return ""
+}

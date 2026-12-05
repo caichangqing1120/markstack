@@ -98,6 +98,7 @@ type previewBlock struct {
 	table                     previewTable
 	image                     gfx.Bitmap
 	imageAlt                  string
+	imageAlign                string
 	imageWidth, imageHeight   float32
 	inline                    []inlineDrawRun
 	inlineText                string
@@ -146,6 +147,7 @@ type previewStyleKey struct {
 	width, size, lineHeight, scale float32
 	readingTheme, bodyFont         string
 	night                          bool
+	cjkSpacing                     bool
 	mode                           viewMode
 	monoFace                       gfx.MonoFace
 }
@@ -197,8 +199,14 @@ type previewView struct {
 	lazyDoc            *markdown.Document
 	lazyWidth          float32
 	lazyImages         map[int]markdownPreviewImage
-	lazyMixed          map[int][]inlinePreviewPart
-	lazyActiveTable    *tableEditor
+	lazyMixed           map[int][]inlinePreviewPart
+	lazyActiveTable     *tableEditor
+	cjkVisualSpacing    bool
+	resolveTransclusion func(target, section string) (title, body string, ok bool)
+	isDetailsOpen       func(blockStart int, defaultOpen bool) bool
+	onToggleDetails     func(blockStart int, nextOpen bool)
+	onOpenTransclusion  func(target, section string)
+	onToggleFrontBool   func(lineIdx int, key string, nextVal bool)
 }
 
 type previewLayoutKey struct {
@@ -207,7 +215,7 @@ type previewLayoutKey struct {
 	width, size, scale                     float32
 	readingTheme, lineSpacing, editorWidth string
 	bodyFont                               string
-	night, formatted                       bool
+	night, formatted, cjkSpacing           bool
 	mode                                   viewMode
 	editingInline                          int
 	codeBlockActive                        bool
@@ -418,7 +426,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 	view.layoutKey = previewLayoutKey{}
 	styleKey := previewStyleKey{
 		documentID: view.documentID, width: width, size: style.Size, lineHeight: style.LineHeight,
-		scale: canvas.PixelScale(), readingTheme: view.readingTheme, night: view.night, mode: view.mode, monoFace: style.MonoFace,
+		scale: canvas.PixelScale(), readingTheme: view.readingTheme, night: view.night, cjkSpacing: view.cjkVisualSpacing, mode: view.mode, monoFace: style.MonoFace,
 	}
 	oldBlocks := view.blocks
 	canReuseAny := styleKey == view.prevStyleKey && len(oldBlocks) > 0 && view.source != ""

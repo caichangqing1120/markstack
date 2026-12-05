@@ -54,3 +54,32 @@ func TestBuildAndApplyHunksPartialAndCRLF(t *testing.T) {
 		t.Fatalf("reject all = %q, want %q", got, before)
 	}
 }
+
+func TestBuildSentenceHunksAndStageSingleHunk(t *testing.T) {
+	before := "墨栈是一款原生写作应用。中间这句保持不变。最后一句有点啰嗦需要精简。"
+	after := "墨栈是一款极速跨平台原生写作应用。中间这句保持不变。末句已精炼。"
+
+	hunks := BuildHunks(before, after)
+	if len(hunks) != 2 || !hunks[0].SentenceMode {
+		t.Fatalf("expected 2 sentence hunks, got %d: %+v", len(hunks), hunks)
+	}
+
+	// Stage hunk 0 as accepted immediately; hunk 1 stays pending in newAfter.
+	midBefore, midAfter := StageSingleHunk(before, hunks, 0, true, "\n")
+	wantMidBefore := "墨栈是一款极速跨平台原生写作应用。中间这句保持不变。最后一句有点啰嗦需要精简。"
+	if midBefore != wantMidBefore || midAfter != after {
+		t.Fatalf("StageSingleHunk accept 0 = (%q, %q)", midBefore, midAfter)
+	}
+
+	// Remaining hunks should now be 1 (only the third sentence).
+	rem := BuildHunks(midBefore, midAfter)
+	if len(rem) != 1 {
+		t.Fatalf("expected 1 remaining hunk, got %d: %+v", len(rem), rem)
+	}
+
+	// Stage remaining hunk 0 as rejected -> converges cleanly to midBefore.
+	finalBefore, finalAfter := StageSingleHunk(midBefore, rem, 0, false, "\n")
+	if finalBefore != wantMidBefore || finalAfter != wantMidBefore {
+		t.Fatalf("StageSingleHunk reject remaining = (%q, %q)", finalBefore, finalAfter)
+	}
+}

@@ -34,7 +34,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		layout.heading = block.Level
 	}
 	layout.quoted = block.Quote > 0
-	layout.image, layout.imageAlt, layout.imageWidth, layout.imageHeight = gfx.Bitmap{}, "", 0, 0
+	layout.image, layout.imageAlt, layout.imageAlign, layout.imageWidth, layout.imageHeight = gfx.Bitmap{}, "", "", 0, 0
 	layout.inline = nil
 	layout.inlineText = ""
 	layout.technical = nil
@@ -49,7 +49,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 	}
 	layout.card.label = ""
 	if isCard {
-		layout.height = view.layoutCard(canvas, layout, style, block, width)
+		layout.height = view.layoutCard(canvas, index, layout, style, block, width)
 	} else if layout.vector.Width > 0 {
 		layout.vectorScale = vectorFit(layout.vector, width-20)
 		layout.height = float32(layout.vector.Height)*layout.vectorScale + 16
@@ -58,10 +58,22 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		layout.inlineText = inlinePreviewText(parts)
 	} else if image, ok := images[index]; ok && image.bitmap.Width > 0 && image.bitmap.Height > 0 {
 		bitmap := image.bitmap
-		layout.image, layout.imageAlt = bitmap, image.alt
-		scale := min(float32(1), width/float32(bitmap.Width), 320/float32(bitmap.Height)) * markdownImageScale(image.ref.Title)
-		layout.imageWidth = float32(bitmap.Width) * scale
-		layout.imageHeight = float32(bitmap.Height) * scale
+		layout.image, layout.imageAlt, layout.imageAlign = bitmap, image.alt, image.align
+		if image.widthPx > 0 {
+			targetW := min(width, float32(image.widthPx))
+			scale := targetW / float32(bitmap.Width)
+			layout.imageWidth = targetW
+			layout.imageHeight = float32(bitmap.Height) * scale
+		} else if image.widthPct > 0 {
+			targetW := width * float32(image.widthPct) / 100
+			scale := targetW / float32(bitmap.Width)
+			layout.imageWidth = targetW
+			layout.imageHeight = float32(bitmap.Height) * scale
+		} else {
+			scale := min(float32(1), width/float32(bitmap.Width), 320/float32(bitmap.Height)) * markdownImageScale(image.ref.Title)
+			layout.imageWidth = float32(bitmap.Width) * scale
+			layout.imageHeight = float32(bitmap.Height) * scale
+		}
 		layout.height = layout.imageHeight + 12
 	} else if block.Kind == markdown.Table {
 		var pinned []float32
@@ -411,7 +423,7 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 					cardSelection = &base.TextRange{Anchor: start, Focus: end}
 				}
 			}
-			block.card.paint(canvas, block, part, index == excluded, appearance, cardSelection)
+			block.card.paint(canvas, view, block, part, index == excluded, appearance, cardSelection)
 			if cardSelection != nil && selectionRange.locator != nil && len(block.card.readingText()) == 0 {
 				canvas.Fill(ui.Rect{X: paint.X, Y: top, Width: block.width, Height: block.height}, paint.Look.Selection)
 			}
@@ -474,7 +486,13 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 			}
 			paintTechnicalInline(canvas, block.technical, part, appearance, paint.Base, block.technicalEditable || selectionRange != nil)
 		} else if block.image.Width > 0 {
-			imageBounds := ui.Rect{X: paint.X, Y: top, Width: block.imageWidth, Height: block.imageHeight}
+			imgX := paint.X
+			if block.imageAlign == "center" {
+				imgX = paint.X + max(0, (block.width-block.imageWidth)/2)
+			} else if block.imageAlign == "right" {
+				imgX = paint.X + max(0, block.width-block.imageWidth)
+			}
+			imageBounds := ui.Rect{X: imgX, Y: top, Width: block.imageWidth, Height: block.imageHeight}
 			canvas.DrawBitmap(block.image, imageBounds)
 			canvas.HitWithOptions(previewImages.At(index), imageBounds, "查看图片 "+block.imageAlt, gfx.HitOptions{Role: gfx.RoleButton, Hint: "查看本地图片"})
 			if canvas.Clicked(previewImages.At(index)) {

@@ -21,7 +21,7 @@ func TestM14CardsPaintAndEditInPlace(t *testing.T) {
 	state.openFile(path)
 	for _, mode := range []gfx.ID{readModeID, splitModeID, renderedModeID} {
 		clickID(t, driver, mode)
-		if len(state.preview.blocks) != 3 || state.preview.blocks[0].card.label != "YAML Front Matter" ||
+		if len(state.preview.blocks) != 3 || state.preview.blocks[0].card.label != "Properties · 文档属性" ||
 			state.preview.blocks[1].card.label != "NOTE 提示 · Custom" || state.preview.blocks[2].heading != 1 {
 			t.Fatalf("mode %v did not project two cards and a heading: %v", state.mode, state.parsed.Blocks)
 		}
@@ -138,7 +138,7 @@ func TestM14InvalidMetadataDraftCannotBeSavedOrAbandonedAccidentally(t *testing.
 	}
 	state.openFile(path)
 	clickID(t, driver, renderedModeID)
-	if !hasText(driver, "title: Original") {
+	if !hasText(driver, "title") || !hasText(driver, "Original") {
 		t.Fatal("metadata content was not painted")
 	}
 	clickID(t, driver, renderedRows.At(0))

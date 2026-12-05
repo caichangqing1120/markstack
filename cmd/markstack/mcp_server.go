@@ -44,6 +44,54 @@ func (state *model) loadAIConfig() {
 	state.aiStore = &aiclient.Store{Path: path}
 	state.aiConfig, state.aiLoadErr = state.aiStore.Load()
 	state.syncMCPResources()
+	syncWorkspaceEmbeddingProvider(state.aiConfig)
+}
+
+func syncWorkspaceEmbeddingProvider(cfg aiclient.Config) {
+	embedEndpoint := strings.TrimSpace(os.Getenv("MARKSTACK_EMBEDDING_ENDPOINT"))
+	embedModel := strings.TrimSpace(os.Getenv("MARKSTACK_EMBEDDING_MODEL"))
+	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	if embedEndpoint == "" {
+		base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+		switch provider {
+		case "ollama":
+			if base == "" {
+				base = "http://127.0.0.1:11434"
+			}
+			embedEndpoint = base + "/api/embed"
+			if embedModel == "" {
+				embedModel = "nomic-embed-text"
+			}
+		case "openai":
+			if embedModel != "" {
+				if base == "" {
+					base = "https://api.openai.com/v1"
+				}
+				embedEndpoint = base + "/embeddings"
+			}
+		case "gemini":
+			if embedModel != "" {
+				if base == "" {
+					base = "https://generativelanguage.googleapis.com/v1beta"
+				}
+				embedEndpoint = base
+			}
+		}
+	}
+	if embedEndpoint == "" || embedModel == "" {
+		workspace.SetEmbeddingProvider(nil)
+		return
+	}
+	ecfg := aiclient.EmbeddingConfig{
+		Provider: provider,
+		Endpoint: embedEndpoint,
+		Model:    embedModel,
+		APIKey:   cfg.APIKey,
+	}
+	workspace.SetEmbeddingProvider(func(ctx context.Context, texts []string) (string, [][]float32, error) {
+		vecs, err := aiclient.EmbedTexts(ctx, ecfg, texts)
+		return ecfg.Provider + ":" + ecfg.Model, vecs, err
+	})
 }
 
 func (state *model) startConfiguredMCPServer() {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/app/singleinstance"
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -409,8 +410,17 @@ type model struct {
 	snapshots             session.SnapshotStore
 	appliedBodyFont       string
 	dailyNoteClock        time.Time
-	refPane               referencePaneState
-	lastPointerModifiers  gfx.Modifiers
+	refPane                referencePaneState
+	detailsOpenState       map[string]bool
+	csvGridTabs            map[int]csvGridBinding
+	isDetachedWindow       bool
+	detachedWindows        []detachedWindowEntry
+	motion                 uiMotionEngine
+	gutter                 gutterState
+	aiMention              aiMentionState
+	aiGhost                aiGhostState
+	quickCapture           quickCaptureState
+	lastPointerModifiers   gfx.Modifiers
 	spawnWindowProcess    func(exe string, args []string) error
 }
 
@@ -427,6 +437,7 @@ func newModel() *model {
 		outlinePanel:        outlinePanel{filter: text.NewEditor("")},
 		pendingAnchor:       -1,
 		pendingSourceAnchor: -1,
+		gutter:              gutterState{hoverBlock: -1, menuBlock: -1, dragBlock: -1},
 		renderedContext:     renderedContextMenu{nativeTextMenu: runtime.GOOS == "darwin" || runtime.GOOS == "windows"},
 	}
 }
@@ -498,6 +509,11 @@ func newConfig(state *model) app.Config {
 				state.palette.input.Editor = state.palette.query
 				return &state.palette.input
 			}
+		case quickCaptureInputID:
+			if state.quickCapture.open && state.quickCapture.rect.Width > 0 {
+				state.quickCapture.input.Editor = state.ensureQuickCaptureEditor()
+				return &state.quickCapture.input
+			}
 		case sourceID:
 			if current := state.session.Current(); current != nil {
 				if current.ReadOnly() {
@@ -558,6 +574,11 @@ func newConfig(state *model) app.Config {
 			if state.findOpen && state.documentReplaceAvailable() {
 				state.replaceInput.Editor = state.replaceEditor
 				return &state.replaceInput
+			}
+		case blockDrawerInputID:
+			if state.sourceLocation != nil && state.sourceLocation.editor != nil && state.sourceLocation.rect.Width > 0 {
+				state.sourceLocation.input.Editor = state.sourceLocation.editor
+				return &state.sourceLocation.input
 			}
 		case linkInputID:
 			if state.linkOpen {
@@ -673,11 +694,26 @@ func runApp(state *model) error {
 		state.appHandle = application
 		state.uiHandleMu.Unlock()
 		application.OnQuitRequest(state.requestClose)
+		application.OnOpenFile(func(path string) {
+			_ = state.dispatchUIAsync(context.Background(), func() {
+				if info, statErr := os.Stat(path); statErr == nil {
+					if info.IsDir() {
+						if changed, wErr := state.session.RequestWorkspace(path); wErr == nil && changed {
+							state.recordRecentWorkspace(state.session.Root)
+						}
+					} else {
+						state.openFile(path)
+					}
+					state.invalidator.Invalidate()
+				}
+			})
+		})
 		state.updates.quit = application.Quit
 		var canvas gfx.Canvas
 		_, err := application.OpenWindow(newConfig(state), &canvas)
 		if err == nil {
 			state.installNativeMenuBar(application)
+			state.installGlobalQuickCapture()
 			state.startUpdateCheckOnLaunch()
 			application.Post(state.startConfiguredMCPServer)
 		} else {
@@ -708,6 +744,35 @@ func runMain() error {
 		applyPortableEnvironmentIfPresent(exe)
 	}
 	state := newModel()
+	if os.Getenv("VIVA_HEADLESS") != "1" && os.Getenv("MARKSTACK_MULTI_INSTANCE") != "1" {
+		claim, primary, siErr := singleinstance.SingleInstance("cn.markstack.desktop", os.Args[1:], func(args []string) {
+			if len(args) == 0 {
+				return
+			}
+			target, absErr := filepath.Abs(args[0])
+			if absErr != nil {
+				return
+			}
+			_ = state.dispatchUIAsync(context.Background(), func() {
+				if info, statErr := os.Stat(target); statErr == nil {
+					if info.IsDir() {
+						if changed, wErr := state.session.RequestWorkspace(target); wErr == nil && changed {
+							state.recordRecentWorkspace(state.session.Root)
+						}
+					} else {
+						state.openFile(target)
+					}
+					state.invalidator.Invalidate()
+				}
+			})
+		})
+		if siErr == nil && !primary {
+			return nil
+		}
+		if claim != nil {
+			defer claim.Close()
+		}
+	}
 	if os.Getenv("VIVA_HEADLESS") != "1" {
 		state.mode = renderedMode
 		state.focusRequest = richInputID
@@ -735,6 +800,7 @@ func runMain() error {
 			} else if firstRun && os.Getenv("VIVA_HEADLESS") != "1" {
 				state.preferences.AutoSave = true
 				state.preferences.HideFormatBar = true
+				state.preferences.CJKVisualSpacing = true
 			}
 		}
 	}

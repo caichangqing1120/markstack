@@ -76,6 +76,9 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 			}
 		default:
 			lines, truncated = review.diff, review.truncated
+			if len(review.hunks) > 1 {
+				height = palette.scaled(242)
+			}
 		}
 	}
 	width := min(palette.scaled(590), editor.Width-16)
@@ -132,7 +135,7 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 				lines = append(lines, editproposal.DiffLine{Kind: editproposal.DiffContext, Text: streamText[row.Start:row.End]})
 			}
 		}
-		state.paintProposalDiff(canvas, palette, preview, review, proposal.Status, lines)
+		state.paintProposalDiff(canvas, palette, preview, review, proposal, lines)
 	}
 	gap := palette.scaled(6)
 	available := max(0, inner.Width-gap*float32(len(buttons)-1))
@@ -254,7 +257,8 @@ func pairHunkInlineSpans(lines []editproposal.DiffLine) [][]editproposal.DiffSpa
 	return out
 }
 
-func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, preview ui.Rect, review *proposalReview, status editproposal.Status, lines []editproposal.DiffLine) {
+func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, preview ui.Rect, review *proposalReview, proposal editproposal.Proposal, lines []editproposal.DiffLine) {
+	status := proposal.Status
 	if preview.Height <= 0 {
 		return
 	}
@@ -288,11 +292,13 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 			headerRect := ui.Rect{X: preview.X, Y: y, Width: preview.Width, Height: lineHeight}
 			canvas.Fill(headerRect, palette.hover)
 			title := state.local(fmt.Sprintf("变更 #%d", h.ID), fmt.Sprintf("Change #%d", h.ID))
+			if h.SentenceMode {
+				title = state.local(fmt.Sprintf("句段 #%d", h.ID), fmt.Sprintf("Clause #%d", h.ID))
+			}
 			titleInk := palette.inkSecondary
 			if entry.dimmed {
 				titleInk = palette.muted
 			}
-			proposalLabel(canvas, palette, ui.Rect{X: preview.X + 8, Y: y, Width: preview.Width - 92, Height: lineHeight}, title, titleInk, 10.5)
 			toggleLabel := state.local("✓ 已选", "✓ Keep")
 			toggleFill, toggleInk := palette.selected, palette.accent
 			if h.Decision == editproposal.HunkRejected {
@@ -300,19 +306,56 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 				toggleFill, toggleInk = palette.elevated, palette.muted
 			}
 			pillWidth := min(palette.scaled(74), max(palette.scaled(52), canvas.TextWidthWeight(toggleLabel, palette.textSize(10), gfx.WeightSemibold)+palette.scaled(14)))
-			pillBounds := ui.Rect{X: preview.X + preview.Width - pillWidth - 10, Y: y + 1, Width: pillWidth, Height: max(14, lineHeight-2)}
+			rightEdge := preview.X + preview.Width - 10
+			pillBounds := ui.Rect{X: rightEdge - pillWidth, Y: y + 1, Width: pillWidth, Height: max(14, lineHeight-2)}
+			headerFullyVisible := y >= preview.Y-1 && y+lineHeight <= preview.Y+preview.Height+2
 			id := proposalHunkButtons.At(entry.hunkIndex)
 			canvas.Rounded(pillBounds, radiusPill, toggleFill)
 			canvas.LabelCenter(toggleLabel, pillBounds, gfx.TextStyle{Size: palette.textSize(10), Weight: gfx.WeightSemibold, Color: toggleInk})
-			canvas.HitWithOptions(id, pillBounds, title+" "+toggleLabel, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: h.Decision == editproposal.HunkAccepted, SkipFocus: true})
-			if canvas.Clicked(id) {
-				if h.Decision == editproposal.HunkAccepted {
-					h.Decision = editproposal.HunkRejected
-				} else {
-					h.Decision = editproposal.HunkAccepted
+			if headerFullyVisible {
+				canvas.HitWithOptions(id, pillBounds, title+" "+toggleLabel, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: h.Decision == editproposal.HunkAccepted, SkipFocus: true})
+				if canvas.Clicked(id) {
+					if h.Decision == editproposal.HunkAccepted {
+						h.Decision = editproposal.HunkRejected
+					} else {
+						h.Decision = editproposal.HunkAccepted
+					}
+					state.invalidator.Invalidate()
 				}
-				state.invalidator.Invalidate()
 			}
+			controlsLeft := pillBounds.X
+			if preview.Width >= 260 && proposal.Mode == editproposal.ModeReplace {
+				rejLabel := state.local("✕ 驳回", "✕ Reject")
+				accLabel := state.local("✓ 采纳", "✓ Accept")
+				actH := max(14, lineHeight-2)
+				rejW := max(palette.scaled(46), canvas.TextWidthWeight(rejLabel, palette.textSize(9.5), gfx.WeightSemibold)+palette.scaled(10))
+				accW := max(palette.scaled(46), canvas.TextWidthWeight(accLabel, palette.textSize(9.5), gfx.WeightSemibold)+palette.scaled(10))
+				rejRect := ui.Rect{X: controlsLeft - rejW - 4, Y: y + 1, Width: rejW, Height: actH}
+				accRect := ui.Rect{X: rejRect.X - accW - 4, Y: y + 1, Width: accW, Height: actH}
+				controlsLeft = accRect.X
+				hi := entry.hunkIndex
+
+				accID := proposalHunkAcceptNowIDs.At(hi)
+				canvas.Rounded(accRect, radiusPill, palette.successBg)
+				canvas.LabelCenter(accLabel, accRect, gfx.TextStyle{Size: palette.textSize(9.5), Weight: gfx.WeightSemibold, Color: palette.success})
+				if headerFullyVisible {
+					canvas.HitWithOptions(accID, accRect, title+" "+accLabel, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+					if canvas.Clicked(accID) {
+						canvas.AfterPaint(func() { state.stageProposalHunkImmediate(hi, true) })
+					}
+				}
+
+				rejID := proposalHunkRejectNowIDs.At(hi)
+				canvas.Rounded(rejRect, radiusPill, palette.dangerBg)
+				canvas.LabelCenter(rejLabel, rejRect, gfx.TextStyle{Size: palette.textSize(9.5), Weight: gfx.WeightSemibold, Color: palette.danger})
+				if headerFullyVisible {
+					canvas.HitWithOptions(rejID, rejRect, title+" "+rejLabel, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+					if canvas.Clicked(rejID) {
+						canvas.AfterPaint(func() { state.stageProposalHunkImmediate(hi, false) })
+					}
+				}
+			}
+			proposalLabel(canvas, palette, ui.Rect{X: preview.X + 8, Y: y, Width: max(40, controlsLeft-preview.X-14), Height: lineHeight}, title, titleInk, 10.5)
 			continue
 		}
 		line := entry.line

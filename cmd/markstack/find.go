@@ -296,6 +296,32 @@ func (state *model) closeDocumentFind() gfx.ID {
 	return gfx.ID{}
 }
 
+func (state *model) compileActiveFindRegex() *regexp.Regexp {
+	if !state.findRegex || state.findQuery == "" {
+		return nil
+	}
+	pattern := state.findQuery
+	if !state.findCaseSensitive {
+		pattern = "(?i)" + pattern
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil
+	}
+	return re
+}
+
+func expandFindRegexReplacement(re *regexp.Regexp, matchedText, template string) string {
+	if re == nil || strings.IndexByte(template, '$') < 0 {
+		return template
+	}
+	sub := re.FindStringSubmatchIndex(matchedText)
+	if len(sub) == 0 {
+		return template
+	}
+	return string(re.ExpandString(nil, template, matchedText, sub))
+}
+
 func (state *model) stepDocumentFind(direction int) {
 	if len(state.findMatches) == 0 {
 		return
@@ -334,12 +360,17 @@ func (state *model) replaceDocumentMatches(all bool) {
 		}
 		return
 	}
+	regexMatcher := state.compileActiveFindRegex()
 	if all {
 		normalized := normalizeDocumentNewlines(replacement, current.Newline())
 		var result strings.Builder
+		var expandedList []string
 		projected := int64(len(before))
 		for index, start := range state.findMatches {
-			projected += int64(len(normalized) - (state.findEnds[index] - start))
+			end := state.findEnds[index]
+			exp := expandFindRegexReplacement(regexMatcher, before[start:end], normalized)
+			expandedList = append(expandedList, exp)
+			projected += int64(len(exp) - (end - start))
 		}
 		if projected < 0 || projected > workspace.MaxDocumentSize || !current.FitsSavedSize(int(projected)) {
 			state.message = "替换结果超过 16 MiB，已取消"
@@ -349,7 +380,7 @@ func (state *model) replaceDocumentMatches(all bool) {
 		previous := 0
 		for index, start := range state.findMatches {
 			result.WriteString(before[previous:start])
-			result.WriteString(normalized)
+			result.WriteString(expandedList[index])
 			previous = state.findEnds[index]
 		}
 		result.WriteString(before[previous:])
@@ -363,12 +394,12 @@ func (state *model) replaceDocumentMatches(all bool) {
 	} else {
 		index := state.findIndex
 		start, end := state.findMatches[index], state.findEnds[index]
-		normalized := normalizeDocumentNewlines(replacement, current.Newline())
+		normalized := expandFindRegexReplacement(regexMatcher, before[start:end], normalizeDocumentNewlines(replacement, current.Newline()))
 		if !current.FitsSavedSize(len(before) - (end - start) + len(normalized)) {
 			state.message = "替换结果超过 16 MiB，已取消"
 			return
 		}
-		if err := current.EditRange(start, end, replacement); err != nil {
+		if err := current.EditRange(start, end, normalized); err != nil {
 			state.message = err.Error()
 			return
 		}
@@ -500,7 +531,8 @@ func (state *model) replaceRenderedMarkdownMatches(current *session.Document, be
 		replaced, skipped := 0, 0
 		for i := len(items) - 1; i >= 0; i-- {
 			item := items[i]
-			nextBuf, ok, _ := state.replaceRenderedMarkdownMatch(buf, item.start, item.end, item.visual, normalized, newline)
+			exp := expandFindRegexReplacement(state.compileActiveFindRegex(), string(buf[item.start:item.end]), normalized)
+			nextBuf, ok, _ := state.replaceRenderedMarkdownMatch(buf, item.start, item.end, item.visual, exp, newline)
 			if !ok {
 				skipped++
 				continue

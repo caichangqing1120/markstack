@@ -29,8 +29,12 @@ const (
 	FencedCode  Kind = "fenced-code"
 	Table       Kind = "table"
 	Raw         Kind = "raw"
-	Callout     Kind = "callout"
-	FrontMatter Kind = "front-matter"
+	Callout          Kind = "callout"
+	FrontMatter      Kind = "front-matter"
+	DetailsCard      Kind = "details"
+	HTMLTableCard    Kind = "html-table"
+	AlignedHTMLCard  Kind = "html-align"
+	TransclusionCard Kind = "transclusion"
 )
 
 type Block struct {

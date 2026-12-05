@@ -1,0 +1,462 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
+	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/icons"
+	"markstack/internal/richedit"
+	"markstack/internal/workspace"
+)
+
+const (
+	detailsCardInfo    = "markstack:details:"
+	htmlTableCardInfo  = "markstack:htmltable"
+	alignedCardInfo    = "markstack:align:"
+	transcludeCardInfo = "markstack:transclude:"
+)
+
+var (
+	detailsCardToggles  = controlTree.Sub(page, controlTree.Name("details-card-toggle"))
+	transcludeCardOpens = controlTree.Sub(page, controlTree.Name("transclude-card-open"))
+	frontmatterBoolIDs  = controlTree.Sub(page, controlTree.Name("frontmatter-bool-toggle"))
+)
+
+type htmlTableCellLayout struct {
+	text   string
+	bold   bool
+	header bool
+}
+
+type htmlTableGrid struct {
+	rows    [][]htmlTableCellLayout
+	colW    []float32
+	rowH    []float32
+	columns int
+}
+
+func isExtendedMarkdownCardInfo(info string) bool {
+	return strings.HasPrefix(info, detailsCardInfo) ||
+		info == htmlTableCardInfo ||
+		strings.HasPrefix(info, alignedCardInfo) ||
+		strings.HasPrefix(info, transcludeCardInfo)
+}
+
+func parseHTMLTableGrid(raw string, canvas *gfx.Canvas, style components.MarkdownStyle, width float32) htmlTableGrid {
+	doc := richedit.Parse([]byte(raw))
+	var grid htmlTableGrid
+	maxRow, maxCol := -1, -1
+	for _, b := range doc.Blocks {
+		if b.Kind == richedit.TableCell {
+			maxRow = max(maxRow, b.Row)
+			maxCol = max(maxCol, b.Column)
+		}
+	}
+	if maxRow < 0 || maxCol < 0 {
+		return grid
+	}
+	rowsCount := maxRow + 1
+	colsCount := maxCol + 1
+	grid.columns = colsCount
+	grid.rows = make([][]htmlTableCellLayout, rowsCount)
+	for r := range rowsCount {
+		grid.rows[r] = make([]htmlTableCellLayout, colsCount)
+	}
+	lowerRaw := strings.ToLower(raw)
+	hasTH := strings.Contains(lowerRaw, "<th")
+	for _, b := range doc.Blocks {
+		if b.Kind != richedit.TableCell || b.Row < 0 || b.Column < 0 {
+			continue
+		}
+		bold := b.Row == 0 && hasTH
+		for _, leaf := range b.Leaves {
+			if leaf.Bold {
+				bold = true
+			}
+		}
+		grid.rows[b.Row][b.Column] = htmlTableCellLayout{
+			text:   strings.TrimSpace(b.Visible),
+			bold:   bold || b.Row == 0,
+			header: b.Row == 0,
+		}
+	}
+	colW := make([]float32, colsCount)
+	evenW := max(48, width/float32(colsCount))
+	for c := range colsCount {
+		colW[c] = evenW
+	}
+	rowH := make([]float32, rowsCount)
+	baseH := max(32, style.LineHeight+10)
+	for r := range rowsCount {
+		h := baseH
+		for c := range colsCount {
+			txt := grid.rows[r][c].text
+			if txt == "" {
+				continue
+			}
+			avail := max(24, colW[c]-16)
+			wrapped := canvas.WrapRows(nil, txt, style.Size, gfx.WeightRegular, avail)
+			if len(wrapped) > 1 {
+				h = max(h, float32(len(wrapped))*style.LineHeight+10)
+			}
+		}
+		rowH[r] = h
+	}
+	grid.colW = colW
+	grid.rowH = rowH
+	return grid
+}
+
+func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layout *previewBlock, style components.MarkdownStyle, block *markdown.Block, width float32) (float32, bool) {
+	card := &layout.card
+	card.blockIndex = index
+	card.blockStart = block.Start
+
+	switch {
+	case strings.HasPrefix(block.Info, detailsCardInfo):
+		rest := strings.TrimPrefix(block.Info, detailsCardInfo)
+		openFlag, summary, _ := strings.Cut(rest, ":")
+		defaultOpen := openFlag == "1"
+		open := defaultOpen
+		if view.isDetailsOpen != nil {
+			open = view.isDetailsOpen(block.Start, defaultOpen)
+		}
+		card.kind = "details"
+		card.detailsOpen = open
+		card.label = summary
+		if card.label == "" {
+			card.label = "详情"
+		}
+		card.glyph = "▸"
+		if open {
+			card.glyph = "▾"
+		}
+		card.accent = view.appearance.palette.accent
+		if !open {
+			return markdownCardHeader + 4, true
+		}
+		if card.content == nil {
+			card.content = &previewView{}
+		}
+		var body markdown.Document
+		card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, block.Text, true, false)
+		card.content.appearance, card.content.night, card.content.editingInline = view.appearance, view.night, -1
+		contentH := card.content.Layout(canvas, style, &body, max(1, width-2*markdownCardInset), nil, nil, nil)
+		view.links = append(view.links, card.content.links...)
+		return markdownCardHeader + markdownCardBottom + contentH, true
+
+	case block.Info == htmlTableCardInfo:
+		card.kind = "htmltable"
+		card.label = "HTML Table"
+		card.glyph = "⊞"
+		card.accent = view.appearance.palette.muted
+		card.htmlGrid = parseHTMLTableGrid(block.Text, canvas, style, max(80, width-2))
+		totalH := float32(0)
+		for _, rh := range card.htmlGrid.rowH {
+			totalH += rh
+		}
+		if totalH <= 0 {
+			totalH = style.LineHeight + 16
+		}
+		return totalH + 4, true
+
+	case strings.HasPrefix(block.Info, alignedCardInfo):
+		align := strings.TrimPrefix(block.Info, alignedCardInfo)
+		card.kind = "align"
+		card.alignMode = align
+		card.label = align
+		card.glyph = "≡"
+		if card.content == nil {
+			card.content = &previewView{}
+		}
+		var body markdown.Document
+		card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, block.Text, true, false)
+		card.content.appearance, card.content.night, card.content.editingInline = view.appearance, view.night, -1
+		contentH := card.content.Layout(canvas, style, &body, max(1, width), nil, nil, nil)
+		for i := range card.content.blocks {
+			cb := &card.content.blocks[i]
+			plain := renderedPlain(&body, i)
+			sz := style.Size
+			wt := float32(gfx.WeightRegular)
+			if body.Blocks[i].Kind == markdown.Heading {
+				sz, _ = markdownHeadingGeometry(body.Blocks[i].Level, view.night, style.Size)
+				wt = gfx.WeightSemibold
+			}
+			tw := canvas.TextWidthWeight(plain, sz, wt)
+			if tw > 0 && tw < width {
+				if align == "right" {
+					cb.centerX = max(0, width-tw)
+				} else {
+					cb.centerX = max(0, (width-tw)/2)
+				}
+			}
+		}
+		view.links = append(view.links, card.content.links...)
+		return max(style.LineHeight, contentH), true
+
+	case strings.HasPrefix(block.Info, transcludeCardInfo):
+		spec := strings.TrimPrefix(block.Info, transcludeCardInfo)
+		target, section, _ := strings.Cut(spec, "\x1f")
+		card.kind = "transclude"
+		card.transcludeTarget = target
+		card.transcludeSection = section
+		card.glyph = "↗"
+		card.accent = view.appearance.palette.accent
+		headerLabel := target
+		bodyMD := ""
+		if view.resolveTransclusion != nil {
+			resolvedTitle, resolvedBody, ok := view.resolveTransclusion(target, section)
+			if ok {
+				headerLabel = resolvedTitle
+				bodyMD = resolvedBody
+			} else {
+				bodyMD = "_未找到嵌入目标：" + target + "_"
+			}
+		} else {
+			if section != "" {
+				headerLabel = target + " › " + section
+			}
+			bodyMD = block.Text
+		}
+		card.label = headerLabel
+		if card.content == nil {
+			card.content = &previewView{}
+		}
+		var body markdown.Document
+		card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, bodyMD, true, false)
+		card.content.appearance, card.content.night, card.content.editingInline = view.appearance, view.night, -1
+		contentH := card.content.Layout(canvas, style, &body, max(1, width-2*markdownCardInset), nil, nil, nil)
+		view.links = append(view.links, card.content.links...)
+		return markdownCardHeader + markdownCardBottom + contentH, true
+	}
+	return 0, false
+}
+
+func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewView, block *previewBlock, paint components.MarkdownPaint, editing bool, appearance markdownAppearance) bool {
+	switch card.kind {
+	case "details":
+		box := ui.Rect{X: paint.X, Y: paint.Y, Width: block.width, Height: block.height}
+		fill := appearance.palette.background.Mix(appearance.palette.sidebar, 0.45)
+		border := appearance.palette.borderControl
+		canvas.RoundedBorder(box, 8, 1, border, fill)
+		headerRect := ui.Rect{X: box.X, Y: box.Y, Width: box.Width, Height: markdownCardHeader}
+		toggleID := detailsCardToggles.At(card.blockIndex)
+		canvas.PushLayer(1)
+		if canvas.Hovered() == toggleID {
+			canvas.Rounded(headerRect.Inset(gfx.All(2)), 6, appearance.palette.hover)
+		}
+		arrowRect := ui.Rect{X: box.X + 12, Y: box.Y + 7, Width: 20, Height: 20}
+		canvas.LabelCenter(card.glyph, arrowRect, gfx.TextStyle{Size: 13, Weight: gfx.WeightBold, Color: card.accent})
+		titleRect := ui.Rect{X: arrowRect.Right() + 4, Y: box.Y + 6, Width: max(0, box.Width-48), Height: 22}
+		canvas.Label(ellipsizeWeight(canvas, card.label, titleRect.Width, block.inlineSize*0.95, gfx.WeightSemibold), titleRect, gfx.TextStyle{Size: block.inlineSize * 0.95, Weight: gfx.WeightSemibold, Color: appearance.palette.ink})
+		canvas.HitWithOptions(toggleID, headerRect, "切换折叠块 "+card.label, gfx.HitOptions{Role: gfx.RoleButton, Expanded: card.detailsOpen, SkipFocus: true})
+		if canvas.Clicked(toggleID) && view != nil && view.onToggleDetails != nil {
+			start := card.blockStart
+			curOpen := card.detailsOpen
+			canvas.AfterPaint(func() { view.onToggleDetails(start, !curOpen) })
+		}
+		canvas.PopLayer()
+		if card.detailsOpen && !editing && card.content != nil {
+			canvas.Fill(ui.Rect{X: box.X + 12, Y: box.Y + markdownCardHeader - 1, Width: max(0, box.Width-24), Height: 1}, appearance.palette.border)
+			part := paint
+			part.X += markdownCardInset
+			part.Y += markdownCardHeader + 4
+			part.Selection = components.MarkdownPaint{}.Selection
+			card.content.Paint(canvas, part)
+		}
+		return true
+
+	case "htmltable":
+		grid := &card.htmlGrid
+		if len(grid.rows) == 0 || len(grid.colW) == 0 {
+			return true
+		}
+		curY := paint.Y + 2
+		borderCol := appearance.tableBorder
+		headerFill := appearance.palette.sidebar.Mix(appearance.palette.background, 0.5)
+		for r, row := range grid.rows {
+			rh := grid.rowH[r]
+			curX := paint.X
+			for c, cell := range row {
+				cw := grid.colW[c]
+				cellBox := ui.Rect{X: curX, Y: curY, Width: cw, Height: rh}
+				if r == 0 {
+					canvas.Fill(cellBox, headerFill)
+				}
+				canvas.RoundedBorder(cellBox, 0, 1, borderCol, ui.Color{})
+				wt := float32(gfx.WeightRegular)
+				if cell.bold {
+					wt = gfx.WeightSemibold
+				}
+				textBox := cellBox.Inset(gfx.Insets{Left: 8, Right: 8, Top: 5, Bottom: 5})
+				wrapped := canvas.WrapRows(nil, cell.text, block.inlineSize*0.94, wt, max(12, textBox.Width))
+				for li, wr := range wrapped {
+					lineRect := ui.Rect{X: textBox.X, Y: textBox.Y + float32(li)*block.lineHeight, Width: textBox.Width, Height: block.lineHeight}
+					canvas.Label(cell.text[wr.Start:wr.End], lineRect, gfx.TextStyle{Size: block.inlineSize * 0.94, Weight: wt, Color: paint.Look.Text})
+				}
+				curX += cw
+			}
+			curY += rh
+		}
+		return true
+
+	case "align":
+		if !editing && card.content != nil {
+			part := paint
+			part.Selection = components.MarkdownPaint{}.Selection
+			card.content.Paint(canvas, part)
+		}
+		return true
+
+	case "transclude":
+		box := ui.Rect{X: paint.X, Y: paint.Y, Width: block.width, Height: block.height}
+		fill := appearance.palette.background.Mix(card.accent, 0.045)
+		border := appearance.palette.border.Mix(card.accent, 0.25)
+		canvas.RoundedBorder(box, 8, 1, border, fill)
+		canvas.Clip(ui.Rect{X: box.X, Y: box.Y, Width: 3.5, Height: box.Height})
+		canvas.Rounded(box, 8, card.accent)
+		canvas.Unclip()
+		iconRect := ui.Rect{X: box.X + 12, Y: box.Y + 9, Width: 14, Height: 14}
+		canvas.DrawIcon(icons.FileText, iconRect, card.accent)
+		openID := transcludeCardOpens.At(card.blockIndex)
+		btnW := float32(68)
+		openRect := ui.Rect{X: box.Right() - btnW - 8, Y: box.Y + 5, Width: btnW, Height: 22}
+		canvas.PushLayer(1)
+		if canvas.Hovered() == openID {
+			canvas.Rounded(openRect, radiusSM, appearance.palette.hover)
+		}
+		canvas.LabelCenter("打开原文 ↗", openRect, gfx.TextStyle{Size: 11.5, Weight: gfx.WeightMedium, Color: card.accent})
+		canvas.HitWithOptions(openID, openRect, "打开嵌入源笔记 "+card.label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+		if canvas.Clicked(openID) && view != nil && view.onOpenTransclusion != nil {
+			tgt, sec := card.transcludeTarget, card.transcludeSection
+			canvas.AfterPaint(func() { view.onOpenTransclusion(tgt, sec) })
+		}
+		canvas.PopLayer()
+		titleRect := ui.Rect{X: iconRect.Right() + 6, Y: box.Y + 6, Width: max(0, openRect.X-iconRect.Right()-12), Height: 22}
+		canvas.Label(ellipsizeWeight(canvas, card.label, titleRect.Width, 12.5, gfx.WeightSemibold), titleRect, gfx.TextStyle{Size: 12.5, Weight: gfx.WeightSemibold, Color: card.accent})
+		if !editing && card.content != nil {
+			part := paint
+			part.X += markdownCardInset
+			part.Y += markdownCardHeader
+			part.Selection = components.MarkdownPaint{}.Selection
+			card.content.Paint(canvas, part)
+		}
+		return true
+	}
+	return false
+}
+
+func (state *model) resolveTransclusionCard(current *workspace.Snapshot, docPath, target, section string) (title, body string, ok bool) {
+	if state.session.Root == "" || strings.TrimSpace(target) == "" {
+		return "", "", false
+	}
+	fromRel := ""
+	if docPath != "" {
+		if r, err := filepath.Rel(evalPathClean(state.session.Root), evalPathClean(docPath)); err == nil && filepath.IsLocal(r) {
+			fromRel = filepath.ToSlash(r)
+		}
+	}
+	resolvedRel, found := workspace.ResolveWikiLinkTarget(state.session.Root, fromRel, target)
+	if !found {
+		return "", "", false
+	}
+	fullPath := filepath.Join(state.session.Root, filepath.FromSlash(resolvedRel))
+	var rawText string
+	for _, tab := range state.session.Tabs {
+		if tab != nil && tab.Path != "" && evalPathClean(tab.Path) == evalPathClean(fullPath) {
+			rawText = tab.Text()
+			break
+		}
+	}
+	spec := "![[" + target
+	if section != "" {
+		spec += "#" + section
+	}
+	spec += "]]"
+	if rawText == "" {
+		if diskBytes, err := os.ReadFile(fullPath); err == nil {
+			rawText = string(diskBytes)
+		}
+	}
+	if rawText != "" {
+		body = rawText
+		if section != "" {
+			if secBody, secOK := workspace.ExtractMarkdownSection(rawText, section); secOK {
+				body = stripLeadingATXHeadingLine(secBody)
+			} else {
+				return "", "", false
+			}
+		}
+		baseTitle := strings.TrimSuffix(filepath.Base(resolvedRel), filepath.Ext(resolvedRel))
+		if section != "" {
+			return fmt.Sprintf("%s › %s", baseTitle, section), trimPreviewLines(strings.TrimSpace(body), 28), true
+		}
+		return baseTitle, trimPreviewLines(strings.TrimSpace(body), 28), true
+	}
+	expanded := state.expandPathTransclusions(docPath, spec)
+	if strings.TrimSpace(expanded) == "" || strings.TrimSpace(expanded) == spec {
+		return "", "", false
+	}
+	var lines []string
+	for line := range strings.SplitSeq(strings.ReplaceAll(expanded, "\r\n", "\n"), "\n") {
+		if strings.HasPrefix(line, "> **📄 ") {
+			continue
+		}
+		if strings.HasPrefix(line, "> ") {
+			lines = append(lines, line[2:])
+		} else if line == ">" {
+			lines = append(lines, "")
+		} else {
+			lines = append(lines, line)
+		}
+	}
+	baseTitle := strings.TrimSuffix(filepath.Base(resolvedRel), filepath.Ext(resolvedRel))
+	if section != "" {
+		baseTitle += " › " + section
+	}
+	return baseTitle, trimPreviewLines(strings.TrimSpace(strings.Join(lines, "\n")), 28), true
+}
+
+func stripLeadingATXHeadingLine(sec string) string {
+	norm := strings.ReplaceAll(sec, "\r\n", "\n")
+	trimmed := strings.TrimLeft(norm, " \t\n")
+	if !strings.HasPrefix(trimmed, "#") {
+		return sec
+	}
+	if nl := strings.IndexByte(trimmed, '\n'); nl >= 0 {
+		return strings.TrimSpace(trimmed[nl+1:])
+	}
+	return ""
+}
+
+func (state *model) isDetailsBlockOpen(docID, blockStart int, defaultOpen bool) bool {
+	if state.detailsOpenState == nil {
+		return defaultOpen
+	}
+	key := fmt.Sprintf("%d:%d", docID, blockStart)
+	if open, exists := state.detailsOpenState[key]; exists {
+		return open
+	}
+	return defaultOpen
+}
+
+func (state *model) setDetailsBlockOpen(docID, blockStart int, open bool) {
+	if state.detailsOpenState == nil {
+		state.detailsOpenState = make(map[string]bool)
+	}
+	key := fmt.Sprintf("%d:%d", docID, blockStart)
+	state.detailsOpenState[key] = open
+	state.preview.layoutKey = previewLayoutKey{}
+	state.invalidator.Invalidate()
+}
+
+func (state *model) openTranscludedTarget(target, section string) {
+	state.followMarkdownLink(wikiLinkDestString(target, section))
+}

@@ -25,11 +25,12 @@ type Projection struct {
 // separately by the card, just as before; Inlines can still describe that body.
 type TechnicalSpan struct {
 	Span
-	Card        Kind
-	Name, Title string
-	Text        string
-	Style       uint8
-	Display     *mathrender.Display
+	Card            Kind
+	Name, Title     string
+	Text            string
+	ColorHex, BgHex string
+	Style           uint8
+	Display         *mathrender.Display
 }
 
 // ParseProjection parses the source once for both editor and technical preview.
@@ -96,7 +97,48 @@ func (c *technicalCollector) observe(node ast.Node) bool {
 	case *markdownsyntax.Inline:
 		if node.Parent().Kind() != ast.KindImage {
 			flag := uint8(1 << typed.Style)
-			c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Open.Start, typed.Open.Stop}, Style: flag}, TechnicalSpan{Span: Span{typed.Close.Start, typed.Close.Stop}, Style: flag})
+			c.ranges = append(c.ranges,
+				TechnicalSpan{Span: Span{typed.Open.Start, typed.Open.Stop}, Style: flag, ColorHex: typed.ColorHex, BgHex: typed.BgHex},
+				TechnicalSpan{Span: Span{typed.Close.Start, typed.Close.Stop}, Style: flag},
+			)
+		}
+	case *ast.HTMLBlock:
+		if node.Parent() != nil && node.Parent().Kind() == ast.KindDocument {
+			b := readOnly(c.source, typed, Raw, [32]byte{})
+			end := b.End
+			if typed.HasClosure() {
+				end = max(end, typed.ClosureLine.Stop)
+			}
+			if b.Start >= 0 && end > b.Start && end <= len(c.source) {
+				raw := string(c.source[b.Start:end])
+				if summary, body, defOpen, ok := markdownsyntax.ParseDetailsBlock(raw); ok {
+					openFlag := "0"
+					if defOpen {
+						openFlag = "1"
+					}
+					c.ranges = append(c.ranges, TechnicalSpan{Span: Span{b.Start, end}, Card: DetailsCard, Name: openFlag, Title: summary, Text: body})
+					return false
+				}
+				if markdownsyntax.IsSafeHTMLTableBlock(raw) {
+					c.ranges = append(c.ranges, TechnicalSpan{Span: Span{b.Start, end}, Card: HTMLTableCard, Text: raw})
+					return false
+				}
+				if align, body, ok := markdownsyntax.ParseAlignedHTMLBlock(raw); ok {
+					c.ranges = append(c.ranges, TechnicalSpan{Span: Span{b.Start, end}, Card: AlignedHTMLCard, Name: align, Text: body})
+					return false
+				}
+			}
+		}
+	case *ast.Paragraph:
+		if node.Parent() != nil && node.Parent().Kind() == ast.KindDocument {
+			b := readOnly(c.source, typed, Paragraph, [32]byte{})
+			if b.Start >= 0 && b.End > b.Start && b.End <= len(c.source) {
+				raw := string(c.source[b.Start:b.End])
+				if target, section, ok := markdownsyntax.ParseSingleLineTransclusion(raw); ok {
+					c.ranges = append(c.ranges, TechnicalSpan{Span: Span{b.Start, b.End}, Card: TransclusionCard, Name: target, Title: section, Text: raw})
+					return false
+				}
+			}
 		}
 	case *mathrender.Inline:
 		if node.Parent().Kind() != ast.KindImage {

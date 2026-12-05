@@ -27,16 +27,54 @@ type slashMenu struct {
 
 const slashCommandAI = -1
 
+func (state *model) slashTargetRange() (int, int, bool) {
+	if s, e, ok := state.m2ParagraphRange(); ok {
+		return s, e, true
+	}
+	rich, current := &state.rich, state.session.Current()
+	if current == nil || state.mode != renderedMode || !rich.active || rich.input == nil || rich.source != current.Text() || rich.documentID != current.ID || rich.block.IsCard() {
+		return 0, 0, false
+	}
+	if rich.block.Kind != markdownedit.ListItem && rich.block.Kind != markdownedit.Quote {
+		return 0, 0, false
+	}
+	start, end := rich.block.Start, rich.block.End
+	if rich.virtual {
+		start, end = rich.virtualStart, rich.virtualEnd-len(rich.virtualSuffix)
+	}
+	if start < 0 || end < start || end > len(rich.source) {
+		return 0, 0, false
+	}
+	return start, end, true
+}
+
+func extractSlashTypedQuery(val string) (beforePrefix, query string, ok bool) {
+	if after, found := strings.CutPrefix(val, "/"); found {
+		if !strings.ContainsAny(after, " \t\r\n") {
+			return "", after, true
+		}
+		return "", "", false
+	}
+	if idx := strings.LastIndex(val, " /"); idx >= 0 {
+		after := val[idx+2:]
+		if !strings.ContainsAny(after, " \t\r\n") {
+			return val[:idx], after, true
+		}
+	}
+	return "", "", false
+}
+
 func (state *model) startSlashMenu(shortcut bool) gfx.EventResult {
-	start, _, ok := state.m2ParagraphRange()
+	start, _, ok := state.slashTargetRange()
 	if !ok || state.pendingCompositionFocus() != (gfx.ID{}) {
 		return gfx.EventResult{}
 	}
 	value := state.rich.input.String()
-	if !shortcut && value != "/" {
+	_, _, typedSlash := extractSlashTypedQuery(value)
+	if !shortcut && !typedSlash {
 		return gfx.EventResult{}
 	}
-	state.slash = slashMenu{documentID: state.rich.documentID, index: state.rich.index, start: start, rows: 2, columns: 2, typed: value == "/"}
+	state.slash = slashMenu{documentID: state.rich.documentID, index: state.rich.index, start: start, rows: 2, columns: 2, typed: typedSlash}
 	state.headingMenuOpen = false
 	state.invalidator.Invalidate()
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
@@ -44,19 +82,19 @@ func (state *model) startSlashMenu(shortcut bool) gfx.EventResult {
 
 func (state *model) slashMatches() []int {
 	menu := &state.slash
-	start, _, ok := state.m2ParagraphRange()
+	start, _, ok := state.slashTargetRange()
 	if menu.documentID == 0 || !ok || menu.documentID != state.rich.documentID || menu.index != state.rich.index || menu.start != start {
 		state.slash = slashMenu{}
 		return nil
 	}
 	query := menu.query
 	if menu.typed {
-		var found bool
-		query, found = strings.CutPrefix(state.rich.input.CommittedString(), "/")
+		_, parsedQ, found := extractSlashTypedQuery(state.rich.input.CommittedString())
 		if !found {
 			state.slash = slashMenu{}
 			return nil
 		}
+		query = parsedQ
 	}
 	query = strings.ToLower(strings.TrimSpace(query))
 	queryChanged := query != menu.query && menu.typed
@@ -142,7 +180,7 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 		return state.openAISlash()
 	}
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
-	start, end, ok := state.m2ParagraphRange()
+	start, end, ok := state.slashTargetRange()
 	if !ok || state.pendingCompositionFocus() != (gfx.ID{}) {
 		return result
 	}
@@ -150,7 +188,15 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 	newline := current.Newline()
 	prefix := ""
 	index := state.rich.index
-	if !menu.typed && state.rich.input.String() != "" {
+	if menu.typed {
+		if beforeText, _, found := extractSlashTypedQuery(state.rich.input.CommittedString()); found && strings.TrimSpace(beforeText) != "" {
+			prefix = beforeText + newline + newline
+			index++
+		} else if state.rich.block.Kind == markdownedit.ListItem || state.rich.block.Kind == markdownedit.Quote {
+			lineStart := formatLineStart(current.Text(), start)
+			start = lineStart
+		}
+	} else if state.rich.input.String() != "" {
 		start, prefix, index = end, newline+newline, index+1
 	}
 	var replacement string

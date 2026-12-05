@@ -442,10 +442,11 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		}
 	}
 	if event.Kind != app.TextCommandEvent || event.Command != app.TextUndo && event.Command != app.TextRedo {
-		if event.Kind == app.TextInsert && !composing && previous == "" && rich.input.String() == "/" {
+		if event.Kind == app.TextInsert && !composing && (rich.input.String() == "/" || strings.HasSuffix(rich.input.String(), " /")) {
 			state.startSlashMenu(false)
 		}
 		state.checkWikiLinkTrigger()
+		state.onEditorTypingForGhost()
 		if _, pending := rich.input.Composition(); !pending && (previous != rich.input.String() || composing && rich.block.Visible != rich.input.String()) {
 			if event.Kind == app.TextInsert && !composing && state.updateM2Typing(beforeSelection.End) {
 				return state.m2TextResult(), nil

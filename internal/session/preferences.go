@@ -57,6 +57,8 @@ type Preferences struct {
 	RichCopyTheme       string                `json:"richCopyTheme,omitempty"`
 	BodyFont            string                `json:"bodyFont,omitempty"`
 	WikiLinkStyle       string                `json:"wikiLinkStyle,omitempty"`
+	CJKVisualSpacing    bool                  `json:"cjkVisualSpacing,omitempty"`
+	AIGhostText         bool                  `json:"aiGhostText,omitempty"`
 	WritingGoalWords    int                   `json:"writingGoalWords,omitempty"`
 	Shortcuts           keybindings.Overrides `json:"shortcuts,omitzero"`
 }

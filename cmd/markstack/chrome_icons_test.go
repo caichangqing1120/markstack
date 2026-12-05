@@ -33,7 +33,7 @@ func TestCobaltModesDisableUnsupportedDocumentKinds(t *testing.T) {
 	if err := driver.Resize(740, 500); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []gfx.ID{renderedModeID, splitModeID, readModeID} {
+	for _, id := range []gfx.ID{renderedModeID, readModeID} {
 		found := false
 		for _, hit := range driver.Snapshot().Hits {
 			if hit.ID == id {
@@ -90,7 +90,7 @@ func TestCobaltTitlebarActionsDoNotOverlap(t *testing.T) {
 				var actions []gfx.Hit
 				actionIDs := map[gfx.ID]bool{
 					sidebarToggleID: true, outlineToggleID: true, fileMenuID: true, paragraphMenuID: true, formatMenuID: true, viewMenuID: true, themeMenuID: true,
-					renderedModeID: true, editModeID: true, splitModeID: true, readModeID: true,
+					renderedModeID: true, editModeID: true, readModeID: true,
 					findDocumentID: true, appearancePopoverID: true, settingsToggleID: true, topExportMenuID: true,
 				}
 				leading, trailing := canvas.TitlebarInsets()

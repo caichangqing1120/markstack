@@ -78,7 +78,7 @@ func metadataCardStyle(size float32) gfx.TextStyle {
 }
 
 func (card *markdownCardLayout) layoutMetadata(canvas *gfx.Canvas, style components.MarkdownStyle, body string, width float32) float32 {
-	card.label, card.glyph = "YAML Front Matter", "≡"
+	card.label, card.glyph = "Properties · 文档属性", "≡"
 	card.metadataText = body
 	card.metadataRows = canvas.WrapLinesStyle(card.metadataRows[:0], body, metadataCardStyle(style.Size), max(1, width-2*markdownCardInset), len(body)+1, nil)
 	card.metadataOffsets = card.metadataOffsets[:0]
@@ -96,7 +96,7 @@ func (card *markdownCardLayout) layoutMetadata(canvas *gfx.Canvas, style compone
 	return markdownCardHeader + markdownCardBottom + float32(max(1, len(card.metadataRows)))*style.LineHeight
 }
 
-func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, block *previewBlock, paint components.MarkdownPaint, selection *base.TextRange) {
+func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewView, block *previewBlock, paint components.MarkdownPaint, selection *base.TextRange) {
 	style := metadataCardStyle(block.inlineSize)
 	style.Color = paint.Look.Text
 	start, end := 0, 0
@@ -106,6 +106,7 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, block *preview
 	maxW := block.width - 2*markdownCardInset
 	pillStyle := gfx.TextStyle{Size: block.inlineSize * 0.78, Weight: gfx.WeightMedium, Color: paint.Look.Link}
 	pillBg := paint.Look.InlineCodeFill.Mix(paint.Look.Link, 0.12)
+	keyColW := min(float32(116), maxW*0.32)
 
 	for index, row := range card.metadataRows {
 		offset := card.metadataOffsets[index]
@@ -117,45 +118,79 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, block *preview
 			selBounds.Width = canvas.TextWidthStyle(row[from:to], style)
 			canvas.Fill(selBounds, paint.Look.Selection)
 		}
+		if selection == nil {
+			if prop, ok := parseFrontmatterRow(row); ok && prop.key != "" {
+				keyStyle := gfx.TextStyle{Size: block.inlineSize * 0.84, Weight: gfx.WeightMedium, Color: paint.Look.Muted}
+				canvas.Label(ellipsizeWeight(canvas, prop.key, keyColW-8, keyStyle.Size, keyStyle.Weight), ui.Rect{X: paint.X, Y: bounds.Y, Width: keyColW - 8, Height: bounds.Height}, keyStyle)
+				valX := paint.X + keyColW
+				pillH := min(block.lineHeight-4, max(18, block.inlineSize*1.22))
+				pillY := bounds.Y + (block.lineHeight-pillH)/2
+
+				if prop.isBool {
+					boolID := frontmatterBoolIDs.At(index)
+					label := "false"
+					bg := paint.Look.InlineCodeFill
+					fg := paint.Look.Muted
+					if prop.boolVal {
+						label = "✓ true"
+						bg = pillBg
+						fg = paint.Look.Link
+					}
+					bw := canvas.TextWidthStyle(label, pillStyle) + 16
+					bRect := ui.Rect{X: valX, Y: pillY, Width: bw, Height: pillH}
+					canvas.PushLayer(1)
+					canvas.Rounded(bRect, pillH/2, bg)
+					canvas.LabelCenter(label, bRect, gfx.TextStyle{Size: pillStyle.Size, Weight: gfx.WeightSemibold, Color: fg})
+					canvas.HitWithOptions(boolID, bRect, "切换属性 "+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal, SkipFocus: true})
+					if canvas.Clicked(boolID) && view != nil && view.onToggleFrontBool != nil {
+						li, k, next := index, prop.key, !prop.boolVal
+						canvas.AfterPaint(func() { view.onToggleFrontBool(li, k, next) })
+					}
+					canvas.PopLayer()
+					continue
+				}
+				if len(prop.pills) > 0 {
+					px := valX
+					for _, item := range prop.pills {
+						if px+28 > paint.X+maxW {
+							break
+						}
+						label := item
+						if !strings.HasPrefix(label, "#") && (strings.EqualFold(prop.key, "tags") || strings.EqualFold(prop.key, "tag")) {
+							label = "#" + label
+						}
+						tw := canvas.TextWidthStyle(label, pillStyle)
+						pw := tw + 12
+						if px+pw > paint.X+maxW {
+							break
+						}
+						pillRect := ui.Rect{X: px, Y: pillY, Width: pw, Height: pillH}
+						canvas.Rounded(pillRect, pillH/2, pillBg)
+						canvas.LabelCenter(label, pillRect, pillStyle)
+						px += pw + 5
+					}
+					continue
+				}
+				valStyle := gfx.TextStyle{Size: block.inlineSize * 0.88, Color: paint.Look.Text}
+				canvas.Label(ellipsize(canvas, prop.scalar, max(0, paint.X+maxW-valX), valStyle.Size), ui.Rect{X: valX, Y: bounds.Y, Width: max(0, paint.X+maxW-valX), Height: bounds.Height}, valStyle)
+				continue
+			}
+		}
+
 		lineStyle := style
 		if strings.HasPrefix(strings.TrimSpace(row), "#") {
 			lineStyle.Color = paint.Look.Muted
 		}
 		canvas.Label(row, bounds, lineStyle)
-
-		if selection == nil {
-			if prop, ok := parseFrontmatterRow(row); ok && len(prop.pills) > 0 {
-				rowW := canvas.TextWidthStyle(row, style)
-				px := paint.X + rowW + 12
-				pillH := min(block.lineHeight-4, max(17, block.inlineSize*1.2))
-				pillY := bounds.Y + (block.lineHeight-pillH)/2
-				for _, item := range prop.pills {
-					if px+28 > paint.X+maxW {
-						break
-					}
-					label := item
-					if !strings.HasPrefix(label, "#") && (strings.EqualFold(prop.key, "tags") || strings.EqualFold(prop.key, "tag")) {
-						label = "#" + label
-					}
-					tw := canvas.TextWidthStyle(label, pillStyle)
-					pw := tw + 12
-					if px+pw > paint.X+maxW {
-						break
-					}
-					pillRect := ui.Rect{X: px, Y: pillY, Width: pw, Height: pillH}
-					canvas.Rounded(pillRect, pillH/2, pillBg)
-					canvas.LabelCenter(label, pillRect, pillStyle)
-					px += pw + 5
-				}
-			}
-		}
 	}
 }
 
 type frontmatterRowProp struct {
-	key    string
-	scalar string
-	pills  []string
+	key     string
+	scalar  string
+	pills   []string
+	isBool  bool
+	boolVal bool
 }
 
 func parseFrontmatterRow(line string) (frontmatterRowProp, bool) {
@@ -200,5 +235,45 @@ func parseFrontmatterRow(line string) (frontmatterRowProp, bool) {
 			return frontmatterRowProp{key: key, pills: pills}, true
 		}
 	}
+	lowerVal := strings.ToLower(strings.Trim(val, `"'`))
+	if lowerVal == "true" || lowerVal == "false" {
+		return frontmatterRowProp{key: key, scalar: val, isBool: true, boolVal: lowerVal == "true"}, true
+	}
 	return frontmatterRowProp{key: key, scalar: strings.Trim(val, `"'`)}, true
+}
+
+func (state *model) toggleFrontMatterBool(lineIdx int, key string, nextVal bool) {
+	cur := state.session.Current()
+	if cur == nil || cur.ReadOnly() {
+		return
+	}
+	src := cur.Text()
+	lines := strings.Split(src, "\n")
+	fmLine := lineIdx + 1
+	if fmLine <= 0 || fmLine >= len(lines) {
+		return
+	}
+	line := lines[fmLine]
+	hasCR := strings.HasSuffix(line, "\r")
+	cleanLine := strings.TrimSuffix(line, "\r")
+	colon := strings.IndexByte(cleanLine, ':')
+	if colon <= 0 || !strings.EqualFold(strings.TrimSpace(cleanLine[:colon]), key) {
+		return
+	}
+	valStr := "false"
+	if nextVal {
+		valStr = "true"
+	}
+	updatedLine := cleanLine[:colon+1] + " " + valStr
+	if hasCR {
+		updatedLine += "\r"
+	}
+	byteStart := 0
+	for i := 0; i < fmLine; i++ {
+		byteStart += len(lines[i]) + 1
+	}
+	byteEnd := byteStart + len(line)
+	_ = cur.EditRange(byteStart, byteEnd, updatedLine)
+	state.preview.layoutKey = previewLayoutKey{}
+	state.invalidator.Invalidate()
 }

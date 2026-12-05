@@ -2,6 +2,7 @@ package markdownsyntax
 
 import (
 	"bytes"
+	"strings"
 	"unicode"
 
 	"github.com/yuin/goldmark"
@@ -20,14 +21,17 @@ const (
 	Underline
 	Subscript
 	Superscript
+	Keyboard
+	ColorSpan
 )
 
-var styleTags = [...]string{"mark", "u", "sub", "sup"}
+var styleTags = [...]string{"mark", "u", "sub", "sup", "kbd", "span"}
 
 type Inline struct {
 	ast.BaseInline
-	Style       Style
-	Open, Close text.Segment
+	Style           Style
+	Open, Close     text.Segment
+	ColorHex, BgHex string
 }
 
 var kindInline = ast.NewNodeKind("MarkStackInlineStyle")
@@ -41,6 +45,8 @@ type token struct {
 	segment            text.Segment
 	style              Style
 	shorthand, closing bool
+	tagKind            string
+	colorHex, bgHex    string
 }
 
 func (*token) Kind() ast.NodeKind                 { return kindToken }
@@ -69,15 +75,25 @@ func (inlineParser) Parse(parent ast.Node, reader text.Reader, context parser.Co
 	parsed := &token{}
 	width := 0
 	if line[0] == '<' {
-		for style := Underline; style <= Superscript; style++ {
+		for style := Highlight; style <= Keyboard; style++ {
 			name := styleTags[style]
-			if bytes.HasPrefix(line, []byte("<"+name+">")) {
+			if hasExactTagPrefix(line, name, false) {
 				parsed.style, width = style, len(name)+2
 				break
 			}
-			if bytes.HasPrefix(line, []byte("</"+name+">")) {
+			if hasExactTagPrefix(line, name, true) {
 				parsed.style, width, parsed.closing = style, len(name)+3, true
 				break
+			}
+		}
+		if width == 0 {
+			if n, fg, bg, tagKind, ok := parseColorOpenTag(line); ok {
+				parsed.style, width = ColorSpan, n
+				parsed.colorHex, parsed.bgHex, parsed.tagKind = fg, bg, tagKind
+			} else if hasExactTagPrefix(line, "span", true) {
+				parsed.style, width, parsed.closing, parsed.tagKind = ColorSpan, 7, true, "span"
+			} else if hasExactTagPrefix(line, "font", true) {
+				parsed.style, width, parsed.closing, parsed.tagKind = ColorSpan, 7, true, "font"
 			}
 		}
 	} else {
@@ -120,16 +136,18 @@ func (inlinePairs) Transform(root *ast.Document, reader text.Reader, _ parser.Co
 		if entering {
 			return ast.WalkContinue, nil
 		}
-		var pending [6]*token
+		var pending [10]*token
 		for child := parent.FirstChild(); child != nil; {
 			next := child.NextSibling()
 			if mark, ok := child.(*token); ok {
 				key := int(mark.style)
 				if mark.shorthand && mark.style != Highlight {
-					key += 2
+					key = 6 + int(mark.style)
+				} else if mark.style == ColorSpan && mark.tagKind == "font" {
+					key = 6
 				}
 				if open := pending[key]; open != nil && (mark.closing || mark.shorthand) && validPair(source, open, mark) {
-					span := &Inline{Style: mark.style, Open: open.segment, Close: mark.segment}
+					span := &Inline{Style: mark.style, Open: open.segment, Close: mark.segment, ColorHex: open.colorHex, BgHex: open.bgHex}
 					parent.InsertBefore(parent, open, span)
 					for inner := open.NextSibling(); inner != mark; {
 						following := inner.NextSibling()
@@ -190,11 +208,45 @@ func (syntaxRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 }
 
 func renderInline(writer util.BufWriter, _ []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
-	tag := styleTags[node.(*Inline).Style]
+	in := node.(*Inline)
+	if in.Style == ColorSpan {
+		if entering {
+			var styles []string
+			if in.ColorHex != "" {
+				styles = append(styles, "color:"+in.ColorHex)
+			}
+			if in.BgHex != "" {
+				styles = append(styles, "background-color:"+in.BgHex)
+			}
+			_, _ = writer.WriteString(`<span style="` + strings.Join(styles, ";") + `">`)
+		} else {
+			_, _ = writer.WriteString("</span>")
+		}
+		return ast.WalkContinue, nil
+	}
+	tag := styleTags[in.Style]
 	if entering {
 		_, _ = writer.WriteString("<" + tag + ">")
 	} else {
 		_, _ = writer.WriteString("</" + tag + ">")
 	}
 	return ast.WalkContinue, nil
+}
+
+func hasExactTagPrefix(line []byte, name string, closing bool) bool {
+	need := len(name) + 2
+	if closing {
+		need++
+	}
+	if len(line) < need || line[0] != '<' || line[need-1] != '>' {
+		return false
+	}
+	start := 1
+	if closing {
+		if line[1] != '/' {
+			return false
+		}
+		start = 2
+	}
+	return strings.EqualFold(string(line[start:need-1]), name)
 }

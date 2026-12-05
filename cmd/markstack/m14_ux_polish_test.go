@@ -13,7 +13,7 @@ func TestM14AiryChrome(t *testing.T) {
 	if got := newConfig(state).TitlebarHeight; got != topBarHeight {
 		t.Errorf("titlebar height = %v, want %d", got, topBarHeight)
 	}
-	modes := []gfx.ID{renderedModeID, splitModeID, editModeID, readModeID}
+	modes := []gfx.ID{renderedModeID, editModeID, readModeID}
 	for _, size := range [][2]int{{740, 500}, {1200, 780}, {1800, 1000}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			if err := driver.Resize(size[0], size[1]); err != nil {

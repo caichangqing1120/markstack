@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
 	"markstack/internal/exporthtml"
 	"markstack/internal/markdownedit"
@@ -177,7 +179,29 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 		t.Fatalf("tag rename failed to preserve BOM/CRLF or update tags:\n%q", string(updatedWAL))
 	}
 
-	// 6. Hybrid BM25 + Semantic Vector search (cross-language concept match)
+	// 6. Hybrid BM25 + Real Neural Embedding HTTP Provider search
+	embedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Input []string `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		vecs := make([][]float32, len(req.Input))
+		for i, txt := range req.Input {
+			low := strings.ToLower(txt)
+			if strings.Contains(low, "crash") || strings.Contains(low, "崩溃") || strings.Contains(low, "断电") {
+				vecs[i] = []float32{0.96, 0.18, 0.05, 0.02}
+			} else {
+				vecs[i] = []float32{0.04, 0.92, 0.22, 0.08}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"embeddings": vecs})
+	}))
+	defer embedSrv.Close()
+	workspace.SetEmbeddingProvider(func(ctx context.Context, texts []string) (string, [][]float32, error) {
+		vecs, eErr := aiclient.EmbedTexts(ctx, aiclient.EmbeddingConfig{Provider: "ollama", Endpoint: embedSrv.URL + "/api/embed", Model: "bge-m3"}, texts)
+		return "bge-m3", vecs, eErr
+	})
+	defer workspace.SetEmbeddingProvider(nil)
 	hybridHits, err := workspace.HybridRetrieveRelevantNotes(context.Background(), wsRoot, "断电崩溃恢复快照", "", 2)
 	if err != nil || len(hybridHits) == 0 || hybridHits[0].Relative != "wal-journal.md" {
 		t.Fatalf("expected wal-journal.md ranked #1 via hybrid vector RRF, got %+v err=%v", hybridHits, err)

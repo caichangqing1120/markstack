@@ -137,7 +137,6 @@ func (state *model) buildNativeMenus() []app.Menu {
 	templateItems := []app.MenuBarItem{
 		item("笔记模板", "Note Template", func() { state.newFromTemplate(session.TemplateNote) }),
 		item("方案模板", "Proposal Template", func() { state.newFromTemplate(session.TemplateProposal) }),
-		item("新建富文本 (.mh)", "New Rich Text (.mh)", state.newRichHTML),
 		item("打开欢迎指南", "Open Welcome Guide", state.openWelcomeGuide),
 	}
 	if customTemplates := state.workspaceCustomTemplates(); len(customTemplates) > 0 {
@@ -208,6 +207,15 @@ func (state *model) buildNativeMenus() []app.Menu {
 			itemKey("偏好设置…", "Settings…", keybindings.AppSettings, state.openSettings),
 			item("检查更新…", "Check for Updates…", func() { state.openSettingsSection(settingsAbout) }),
 		},
+	}
+	if canRegisterOSFileAssociations() {
+		fileMenu.Items = append(fileMenu.Items, sep, item("关联 .md / .csv 打开方式", "Register .md / .csv File Associations", func() {
+			if err := registerOSFileAssociations(); err != nil {
+				state.showToast("文件关联失败："+err.Error(), "Association failed: "+err.Error())
+			} else {
+				state.showToast("已注册当前用户 .md / .csv 打开方式", "Registered .md / .csv file associations")
+			}
+		}))
 	}
 
 	// 2. 段落 (Paragraph) - cleanly organized with submenus!
@@ -334,8 +342,15 @@ func (state *model) buildNativeMenus() []app.Menu {
 			})},
 			{Title: local("显示大纲与反向链接", "Show Outline & Backlinks"), Shortcut: chord(keybindings.ViewOutline), Checked: key.outline && !key.aiChat, OnSelect: run(state.toggleOutlinePane)},
 			item("全库知识图谱…", "Knowledge Graph…", state.openVaultGraphModal),
+			item("灵感速记窗…", "Quick Capture…", state.openQuickCaptureModal),
 			itemKey("AI 快捷写作", "AI Quick Writing", keybindings.AIQuickPrompt, state.openAIQuickPrompt),
 			{Title: local("AI 助手面板", "AI Assistant Panel"), Shortcut: chord(keybindings.ViewAIChat), Checked: key.aiChat, OnSelect: run(state.toggleAIChatPanel)},
+			{Title: local("AI 行内幽灵续写", "Inline AI Ghost Completion"), Checked: state.preferences.AIGhostText, OnSelect: run(func() {
+				state.changeFormatPreference(func(next *session.Preferences) { next.AIGhostText = !next.AIGhostText })
+				if !state.preferences.AIGhostText {
+					state.clearAIGhost()
+				}
+			})},
 			sep,
 			{Title: local("打字机模式", "Typewriter Mode"), Shortcut: chord(keybindings.WritingTypewriter), Checked: key.typewriter, OnSelect: run(func() { state.toggleWritingMode(true) })},
 			{Title: local("专注模式", "Focus Mode"), Shortcut: chord(keybindings.WritingFocus), Checked: key.focus, OnSelect: run(func() { state.toggleWritingMode(false) })},

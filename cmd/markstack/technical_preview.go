@@ -30,13 +30,15 @@ type technicalProjection struct {
 	projectedEnd       int
 	display            *mathrender.Display
 	cardInfo, cardText string
+	colorHex, bgHex    string
 	style              uint8
 }
 
 type inlineFormula struct {
-	tail, length int
-	body         string
-	style        uint8
+	tail, length    int
+	body            string
+	colorHex, bgHex string
+	style           uint8
 }
 
 func (state *model) parseMarkdownProjection(source string) {
@@ -115,6 +117,7 @@ func maskCenteredHeadingMarkers(source string) string {
 func hasTechnicalSyntax(source string) bool {
 	return strings.ContainsAny(source, "$~^<") ||
 		strings.Contains(source, "[!") ||
+		strings.Contains(source, "![[") ||
 		strings.Contains(source, "==")
 }
 
@@ -147,7 +150,52 @@ func parseTechnicalProjection(document *markdown.Document, source string, trackF
 			case *markdownsyntax.Inline:
 				if node.Parent().Kind() != ast.KindImage {
 					flag := uint8(1 << typed.Style)
-					ranges = append(ranges, technicalProjection{start: typed.Open.Start, end: typed.Open.Stop, style: flag}, technicalProjection{start: typed.Close.Start, end: typed.Close.Stop, style: flag})
+					ranges = append(ranges,
+						technicalProjection{start: typed.Open.Start, end: typed.Open.Stop, style: flag, colorHex: typed.ColorHex, bgHex: typed.BgHex},
+						technicalProjection{start: typed.Close.Start, end: typed.Close.Stop, style: flag},
+					)
+				}
+			case *ast.HTMLBlock:
+				if node.Parent() != nil && node.Parent().Kind() == ast.KindDocument {
+					start, end := len(source), 0
+					for li := 0; li < typed.Lines().Len(); li++ {
+						seg := typed.Lines().At(li)
+						start = min(start, seg.Start)
+						end = max(end, seg.Stop)
+					}
+					if typed.HasClosure() {
+						end = max(end, typed.ClosureLine.Stop)
+					}
+					if start >= 0 && end > start && end <= len(source) {
+						raw := source[start:end]
+						if summary, body, defOpen, ok := markdownsyntax.ParseDetailsBlock(raw); ok {
+							openFlag := "0"
+							if defOpen {
+								openFlag = "1"
+							}
+							ranges = append(ranges, technicalProjection{start: start, end: end, cardInfo: detailsCardInfo + openFlag + ":" + summary, cardText: body})
+							return ast.WalkSkipChildren, nil
+						}
+						if markdownsyntax.IsSafeHTMLTableBlock(raw) {
+							ranges = append(ranges, technicalProjection{start: start, end: end, cardInfo: htmlTableCardInfo, cardText: raw})
+							return ast.WalkSkipChildren, nil
+						}
+						if align, body, ok := markdownsyntax.ParseAlignedHTMLBlock(raw); ok {
+							ranges = append(ranges, technicalProjection{start: start, end: end, cardInfo: alignedCardInfo + align, cardText: body})
+							return ast.WalkSkipChildren, nil
+						}
+					}
+				}
+			case *ast.Paragraph:
+				if node.Parent() != nil && node.Parent().Kind() == ast.KindDocument && typed.Lines().Len() == 1 {
+					seg := typed.Lines().At(0)
+					if seg.Start >= 0 && seg.Stop > seg.Start && seg.Stop <= len(source) {
+						raw := source[seg.Start:seg.Stop]
+						if target, section, ok := markdownsyntax.ParseSingleLineTransclusion(raw); ok {
+							ranges = append(ranges, technicalProjection{start: seg.Start, end: seg.Stop, cardInfo: transcludeCardInfo + target + "\x1f" + section, cardText: raw})
+							return ast.WalkSkipChildren, nil
+						}
+					}
 				}
 			case *mathrender.Inline:
 				if node.Parent().Kind() != ast.KindImage {
@@ -170,11 +218,20 @@ func technicalRanges(spans []markdownedit.TechnicalSpan) []technicalProjection {
 	for index, span := range spans {
 		item := &ranges[index]
 		item.start, item.end, item.style, item.display = span.Start, span.End, span.Style, span.Display
+		item.colorHex, item.bgHex = span.ColorHex, span.BgHex
 		switch span.Card {
 		case markdownedit.FrontMatter:
 			item.cardInfo, item.cardText = metadataCardInfo, span.Text
 		case markdownedit.Callout:
 			item.cardInfo, item.cardText = calloutCardInfo+span.Name+":"+span.Title, span.Text
+		case markdownedit.DetailsCard:
+			item.cardInfo, item.cardText = detailsCardInfo+span.Name+":"+span.Title, span.Text
+		case markdownedit.HTMLTableCard:
+			item.cardInfo, item.cardText = htmlTableCardInfo, span.Text
+		case markdownedit.AlignedHTMLCard:
+			item.cardInfo, item.cardText = alignedCardInfo+span.Name, span.Text
+		case markdownedit.TransclusionCard:
+			item.cardInfo, item.cardText = transcludeCardInfo+span.Name+"\x1f"+span.Title, span.Text
 		}
 	}
 	return ranges
@@ -249,11 +306,12 @@ func applyTechnicalProjection(document *markdown.Document, source string, trackF
 	}
 	restore := func(spans []markdown.Span) {
 		var active uint8
+		var activeFG, activeBG string
 		for index := range spans {
 			span := &spans[index]
 			if !strings.Contains(span.Text, marker) {
 				if active != 0 && trackFormulas && span.Text != "" {
-					formulaSpans[span] = []inlineFormula{{tail: len(span.Text), length: len(span.Text), style: active}}
+					formulaSpans[span] = []inlineFormula{{tail: len(span.Text), length: len(span.Text), style: active, colorHex: activeFG, bgHex: activeBG}}
 				}
 				continue
 			}
@@ -262,7 +320,7 @@ func applyTechnicalProjection(document *markdown.Document, source string, trackF
 			remaining := span.Text
 			writeText := func(valueText string) {
 				if active != 0 && valueText != "" && trackFormulas {
-					formulas = append(formulas, inlineFormula{tail: value.Len(), length: len(valueText), style: active})
+					formulas = append(formulas, inlineFormula{tail: value.Len(), length: len(valueText), style: active, colorHex: activeFG, bgHex: activeBG})
 				}
 				value.WriteString(valueText)
 			}
@@ -280,7 +338,15 @@ func applyTechnicalProjection(document *markdown.Document, source string, trackF
 				}
 				item := ranges[itemIndex]
 				if item.style != 0 {
+					wasOn := active&item.style != 0
 					active ^= item.style
+					if item.style&(1<<markdownsyntax.ColorSpan) != 0 {
+						if !wasOn {
+							activeFG, activeBG = item.colorHex, item.bgHex
+						} else {
+							activeFG, activeBG = "", ""
+						}
+					}
 					remaining = tail
 					continue
 				}
@@ -589,6 +655,7 @@ type technicalRun struct {
 	scale                  float32
 	strike, mono, fallback bool
 	extended               uint8
+	colorHex, bgHex        string
 	start, length          int
 	rowTop, rowHeight      float32
 }
@@ -613,18 +680,39 @@ func (view *previewView) editableTechnical(spans []markdown.Span) bool {
 	return styled
 }
 
+func isASCIIWordRune(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+}
+
+func hasAdjacentCJKLatinSpans(spans []markdown.Span) bool {
+	var prev rune
+	for i := range spans {
+		for _, r := range spans[i].Text {
+			if prev != 0 {
+				if (unicode.Is(unicode.Han, prev) && isASCIIWordRune(r)) || (isASCIIWordRune(prev) && unicode.Is(unicode.Han, r)) {
+					return true
+				}
+			}
+			prev = r
+		}
+	}
+	return false
+}
+
 func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markdown.Span, style components.MarkdownStyle, width, inset float32, plain ...gfx.TextStyle) ([]technicalRun, float32) {
 	hasMath := false
 	for index := range spans {
 		hasMath = hasMath || len(view.formulas[&spans[index]]) > 0
 	}
-	if !hasMath && len(plain) == 0 {
+	applyCJKSpacing := view.cjkVisualSpacing && len(plain) == 0 && hasAdjacentCJKLatinSpans(spans)
+	if !hasMath && len(plain) == 0 && !applyCJKSpacing {
 		return nil, 0
 	}
 	width = max(inset+1, width)
 	var runs []technicalRun
 	x, y := inset, float32(0)
 	start := 0
+	var prevLastRune rune
 	baseline, descent := style.LineHeight*.69, style.LineHeight*.31
 	flush := func() {
 		for index := start; index < len(runs); index++ {
@@ -632,18 +720,33 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 			runs[index].rowTop, runs[index].rowHeight = y, baseline+descent
 		}
 		start, x, y = len(runs), inset, y+baseline+descent
+		prevLastRune = 0
 		baseline, descent = style.LineHeight*.69, style.LineHeight*.31
 	}
 	push := func(run technicalRun, up, down float32) {
-		if x > inset && x+run.bounds.Width > width {
+		var firstR, lastR rune
+		if run.text != "" {
+			firstR, _ = utf8.DecodeRuneInString(run.text)
+			lastR, _ = utf8.DecodeLastRuneInString(run.text)
+		}
+		cjkGap := float32(0)
+		if applyCJKSpacing && x > inset && prevLastRune != 0 && firstR != 0 {
+			if (unicode.Is(unicode.Han, prevLastRune) && isASCIIWordRune(firstR)) || (isASCIIWordRune(prevLastRune) && unicode.Is(unicode.Han, firstR)) {
+				cjkGap = style.Size * 0.12
+			}
+		}
+		if x > inset && x+cjkGap+run.bounds.Width > width {
 			flush()
+			cjkGap = 0
 		}
 		if x == inset && run.text != "" && strings.TrimSpace(run.text) == "" {
 			return
 		}
+		x += cjkGap
 		run.bounds.X, run.bounds.Y = x, -up
 		baseline, descent = max(baseline, up), max(descent, down)
 		x += run.bounds.Width
+		prevLastRune = lastR
 		runs = append(runs, run)
 	}
 	spanOffset := 0
@@ -657,7 +760,7 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 			font = gfx.TextStyle{Size: style.Size, Mono: true, MonoFace: style.MonoFace}
 		}
 		base := technicalRun{style: font, link: span.Link, strike: span.Style&markdown.Strike != 0, mono: span.Style&markdown.Mono != 0}
-		addText := func(value string, offset int, fallback bool, extended uint8) {
+		addText := func(value string, offset int, fallback bool, extended uint8, fgHex, bgHex string) {
 			for value != "" {
 				character, length := utf8.DecodeRuneInString(value)
 				if character == '\n' {
@@ -679,6 +782,8 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 				run := base
 				run.fallback = fallback
 				run.extended = extended
+				run.colorHex = fgHex
+				run.bgHex = bgHex
 				up, down := style.LineHeight*.69, style.LineHeight*.31
 				height := style.LineHeight
 				if extended&(1<<markdownsyntax.Subscript|1<<markdownsyntax.Superscript) != 0 {
@@ -712,15 +817,15 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 			if from < position || from+formula.length > len(span.Text) {
 				continue
 			}
-			addText(span.Text[position:from], position, false, 0)
+			addText(span.Text[position:from], position, false, 0, "", "")
 			position = from + formula.length
 			if formula.style != 0 {
-				addText(span.Text[from:position], from, false, formula.style)
+				addText(span.Text[from:position], from, false, formula.style, formula.colorHex, formula.bgHex)
 				continue
 			}
 			scene, err := mathrender.Layout(formula.body, float64(style.Size), nativeMeasure(canvas))
 			if err != nil {
-				addText(span.Text[from:position]+" [不支持的公式]", from, true, 0)
+				addText(span.Text[from:position]+" [不支持的公式]", from, true, 0, "", "")
 				continue
 			}
 			scale := vectorFit(scene, width-inset)
@@ -728,7 +833,7 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 				bounds: ui.Rect{Width: float32(scene.Width) * scale, Height: float32(scene.Height) * scale}}
 			push(run, float32(scene.Baseline)*scale, float32(scene.Height-scene.Baseline)*scale)
 		}
-		addText(span.Text[position:], position, false, 0)
+		addText(span.Text[position:], position, false, 0, "", "")
 		spanOffset += len(span.Text)
 	}
 	flush()
@@ -772,6 +877,36 @@ func paintTechnicalInline(canvas *gfx.Canvas, runs []technicalRun, paint compone
 				fill = gfx.Color{Red: .79, Green: .55, Blue: .15, Alpha: .33}
 			}
 			canvas.Rounded(ui.Rect{X: bounds.X - 1, Y: bounds.Y + 2, Width: bounds.Width + 2, Height: bounds.Height - 4}, 3, fill)
+		}
+		if run.extended&(1<<markdownsyntax.Keyboard) != 0 {
+			kbdBox := ui.Rect{X: bounds.X - 2, Y: bounds.Y + 2, Width: bounds.Width + 4, Height: max(16, bounds.Height-4)}
+			shadowBox := ui.Rect{X: kbdBox.X, Y: kbdBox.Y + 1.5, Width: kbdBox.Width, Height: kbdBox.Height}
+			canvas.Rounded(shadowBox, 4, appearance.palette.borderControl)
+			canvas.RoundedBorder(kbdBox, 4, 1, appearance.palette.borderControl, appearance.palette.sidebar)
+		}
+		var parsedFG ui.Color
+		hasCustomFG := false
+		if run.colorHex != "" {
+			if customFG, ok := vectorFillUIColor(run.colorHex); ok {
+				parsedFG = customFG
+				hasCustomFG = true
+				if appearance.palette.background.Red < .3 {
+					customFG = customFG.Mix(ui.RGB(255, 255, 255), 0.42)
+				}
+				color = customFG
+			}
+		}
+		if run.bgHex != "" {
+			if customBG, ok := vectorFillUIColor(run.bgHex); ok {
+				if appearance.palette.background.Red < .3 {
+					if hasCustomFG {
+						customBG = appearance.palette.background.Mix(parsedFG, 0.22)
+					} else {
+						customBG = appearance.palette.background.Mix(customBG, 0.18)
+					}
+				}
+				canvas.Rounded(ui.Rect{X: bounds.X - 1, Y: bounds.Y + 2, Width: bounds.Width + 2, Height: bounds.Height - 4}, 3, customBG)
+			}
 		}
 		if selectText && paint.Look.Selection.Alpha > 0 {
 			from := max(0, min(paint.Selection.Anchor, paint.Selection.Focus)-run.start)

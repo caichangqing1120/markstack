@@ -288,6 +288,9 @@ func (state *model) hasLargeDirtyRecoveryDocument() bool {
 }
 
 func (state *model) scheduleRecovery() {
+	if state.isDetachedWindow {
+		return
+	}
 	if state.recoveryWriter == nil {
 		return
 	}

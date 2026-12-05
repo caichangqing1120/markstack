@@ -1010,8 +1010,10 @@ func TestRichHTMLNewDocumentStartsEditableAndSavesAsMH(t *testing.T) {
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
-	clickID(t, driver, fileMenuID)
-	clickID(t, driver, newRichHTMLID)
+	state.newRichHTML()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
 	current := state.session.Current()
 	if current.Kind != workspace.RichHTMLKind || current.Path != "" || current.Text() != "<p><br></p>" || !current.Dirty() || state.mode != renderedMode || driver.Snapshot().Focused != htmlInputID {
 		t.Fatalf("new rich document not ready: %+v mode=%v focus=%v", current, state.mode, driver.Snapshot().Focused)

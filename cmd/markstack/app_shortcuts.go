@@ -91,6 +91,10 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if state.fileAction == fileActionTrashConfirm {
 		return gfx.EventResult{Handled: true}
 	}
+	if event.Key == gfx.KeySpace && event.Modifiers == (gfx.ModifierAlt|gfx.ModifierShift) {
+		state.toggleQuickCapture()
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
 	if event.Target == treeNameID && state.fileAction != fileActionNone {
 		return gfx.EventResult{}
 	}

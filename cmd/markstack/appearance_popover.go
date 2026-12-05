@@ -30,6 +30,7 @@ var (
 	popFormatBarToggleID   = controlTree.ID(page, "pop-format-bar-toggle")
 	popTypewriterToggleID  = controlTree.ID(page, "pop-typewriter-toggle")
 	popFocusToggleID       = controlTree.ID(page, "pop-focus-toggle")
+	popCJKSpacingToggleID  = controlTree.ID(page, "pop-cjk-spacing-toggle")
 	statusStatsID          = controlTree.ID(page, "status-stats-trigger")
 	statusStatsBackdropID  = controlTree.ID(page, "status-stats-backdrop")
 	statusSaveID           = controlTree.ID(page, "status-save-indicator")
@@ -59,7 +60,7 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	prefs := state.preferences
 	const width = float32(288)
 	const pad = float32(14)
-	const height = float32(396)
+	const height = float32(428)
 	x := max(8, min(state.appearanceAnchor.X+state.appearanceAnchor.Width-width, viewport.Width-width-8))
 	y := state.appearanceAnchor.Y + state.appearanceAnchor.Height + 6
 	if y+height > viewport.Height-8 {
@@ -198,6 +199,9 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	})
 	quickToggle(popFocusToggleID, local("专注模式", "Focus mode"), prefs.FocusMode, func() {
 		state.toggleWritingMode(false)
+	})
+	quickToggle(popCJKSpacingToggleID, local("中英微字距", "CJK micro-spacing"), prefs.CJKVisualSpacing, func() {
+		state.changeFormatPreference(func(next *session.Preferences) { next.CJKVisualSpacing = !next.CJKVisualSpacing })
 	})
 }
 

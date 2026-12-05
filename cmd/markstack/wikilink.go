@@ -26,11 +26,31 @@ var (
 )
 
 type wikiLinkState struct {
-	open     bool
-	docID    int
-	query    string
-	matches  []workspace.WikilinkCandidate
-	selected int
+	open       bool
+	docID      int
+	targetMode string // "rich", "source", or "table"
+	query      string
+	matches    []workspace.WikilinkCandidate
+	selected   int
+}
+
+func (state *model) activeWikiLinkInput() (*text.Editor, string) {
+	cur := state.session.Current()
+	if cur == nil || cur.Kind != workspace.MarkdownKind || cur.ReadOnly() {
+		return nil, ""
+	}
+	if state.mode == renderedMode {
+		if state.table.active && state.table.input != nil {
+			return state.table.input, "table"
+		}
+		if state.rich.active && state.rich.input != nil {
+			return state.rich.input, "rich"
+		}
+	}
+	if state.mode == editMode || state.mode == splitMode {
+		return cur.Editor, "source"
+	}
+	return nil, ""
 }
 
 func (state *model) closeWikiLink() {
@@ -48,14 +68,18 @@ func (state *model) openWikiLinkPicker() {
 
 func (state *model) checkWikiLinkTrigger() {
 	cur := state.session.Current()
-	if cur == nil || cur.Kind != workspace.MarkdownKind || cur.ReadOnly() || state.mode != renderedMode || !state.rich.active || state.rich.input == nil {
+	ed, targetMode := state.activeWikiLinkInput()
+	if cur == nil || ed == nil {
+		if state.wikiLink.open {
+			state.closeWikiLink()
+		}
 		return
 	}
-	if _, composing := state.rich.input.Composition(); composing {
+	if _, composing := ed.Composition(); composing {
 		return
 	}
-	val := state.rich.input.String()
-	sel := state.rich.input.Selection()
+	val := ed.String()
+	sel := ed.Selection()
 	caretRune := min(sel.Start, sel.End)
 	query, _, _, ok := workspace.ParseWikilinkTrigger(val, caretRune)
 	if !ok {
@@ -65,19 +89,28 @@ func (state *model) checkWikiLinkTrigger() {
 		return
 	}
 	state.wikiLink.docID = cur.ID
+	state.wikiLink.targetMode = targetMode
 	state.updateWikiLinkMatches(query)
 	state.wikiLink.open = len(state.wikiLink.matches) > 0
 }
 
 func (state *model) updateWikiLinkMatches(query string) {
-	all := state.workspaceMarkdownRelatives()
-	readFile := func(rel string) ([]byte, error) {
-		if state.session.Root == "" {
-			return nil, os.ErrNotExist
+	var matches []workspace.WikilinkCandidate
+	if state.session.Root != "" {
+		if daemon, err := workspace.GetVaultDaemon(state.session.Root); err == nil {
+			matches = daemon.MatchWikilinks(query, 12)
 		}
-		return os.ReadFile(filepath.Join(state.session.Root, filepath.FromSlash(rel)))
 	}
-	matches := workspace.MatchWikilinkCandidates(all, query, readFile, 12)
+	if matches == nil {
+		all := state.workspaceMarkdownRelatives()
+		readFile := func(rel string) ([]byte, error) {
+			if state.session.Root == "" {
+				return nil, os.ErrNotExist
+			}
+			return os.ReadFile(filepath.Join(state.session.Root, filepath.FromSlash(rel)))
+		}
+		matches = workspace.MatchWikilinkCandidates(all, query, readFile, 12)
+	}
 	state.wikiLink.query = query
 	state.wikiLink.matches = matches
 	if state.wikiLink.selected >= len(matches) {
@@ -89,11 +122,11 @@ func (state *model) workspaceMarkdownRelatives() []string {
 	if state.session.Root == "" {
 		return nil
 	}
+	if daemon, err := workspace.GetVaultDaemon(state.session.Root); err == nil {
+		return daemon.NoteRelatives()
+	}
 	var out []string
 	for _, node := range state.session.Nodes {
-		if len(out) >= 400 {
-			break
-		}
 		if node.Dir {
 			continue
 		}
@@ -102,25 +135,6 @@ func (state *model) workspaceMarkdownRelatives() []string {
 				out = append(out, filepath.ToSlash(rel))
 			}
 		}
-	}
-	if len(out) == 0 {
-		_ = filepath.WalkDir(state.session.Root, func(path string, d os.DirEntry, err error) error {
-			if err != nil || len(out) >= 400 {
-				return nil
-			}
-			if d.IsDir() {
-				if strings.HasPrefix(d.Name(), ".") && path != state.session.Root {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if workspace.IsMarkdown(path) {
-				if rel, err := filepath.Rel(state.session.Root, path); err == nil && filepath.IsLocal(rel) {
-					out = append(out, filepath.ToSlash(rel))
-				}
-			}
-			return nil
-		})
 	}
 	sort.Strings(out)
 	return out
@@ -134,7 +148,8 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 	candidate := state.wikiLink.matches[index]
 	targetRel := candidate.RelPath
 	cur := state.session.Current()
-	if cur == nil || cur.ReadOnly() || state.mode != renderedMode || !state.rich.active || state.rich.input == nil {
+	ed, targetMode := state.activeWikiLinkInput()
+	if cur == nil || ed == nil {
 		state.closeWikiLink()
 		return false
 	}
@@ -186,9 +201,33 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 		mdLink = "[" + title + "](" + linkDest + ")"
 	}
 
-	val := state.rich.input.String()
-	selInput := state.rich.input.Selection()
+	val := ed.String()
+	selInput := ed.Selection()
 	caretRune := min(selInput.Start, selInput.End)
+	if targetMode == "source" {
+		_, startByte, caretByte, trigOK := workspace.ParseWikilinkTrigger(val, caretRune)
+		if !trigOK {
+			startByte = byteOffsetOfRune(val, caretRune)
+			caretByte = startByte
+		}
+		_ = cur.EditRange(startByte, caretByte, mdLink)
+		state.closeWikiLink()
+		return true
+	}
+	if targetMode == "table" {
+		_, startByte, caretByte, trigOK := workspace.ParseWikilinkTrigger(val, caretRune)
+		if !trigOK {
+			startByte = byteOffsetOfRune(val, caretRune)
+			caretByte = startByte
+		}
+		startR := utf8.RuneCountInString(val[:startByte])
+		endR := utf8.RuneCountInString(val[:caretByte])
+		ed.SetSelection(text.Range{Start: startR, End: endR})
+		ed.Insert(mdLink)
+		state.syncTableCell(cur)
+		state.closeWikiLink()
+		return true
+	}
 	srcSel, ok := state.markdownCommandSelection(app.TextEvent{})
 	if !ok {
 		state.closeWikiLink()
@@ -206,34 +245,46 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 	return true
 }
 
+func (state *model) wikiLinkReturnFocus() gfx.ID {
+	switch state.wikiLink.targetMode {
+	case "source":
+		return sourceID
+	case "table":
+		return tableInputID
+	default:
+		return richInputID
+	}
+}
+
 func (state *model) onWikiLinkKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	if !state.wikiLink.open || event.Release {
 		return gfx.EventResult{}, false
 	}
+	retFocus := state.wikiLinkReturnFocus()
 	switch event.Key {
 	case gfx.KeyEscape:
 		state.closeWikiLink()
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: retFocus}, true
 	case gfx.KeyUp:
 		if state.wikiLink.selected > 0 {
 			state.wikiLink.selected--
 		}
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: retFocus}, true
 	case gfx.KeyDown:
 		if state.wikiLink.selected+1 < len(state.wikiLink.matches) {
 			state.wikiLink.selected++
 		}
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: retFocus}, true
 	case gfx.KeyEnter, gfx.KeyTab:
 		state.applyWikiLinkSelection(state.wikiLink.selected)
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: retFocus}, true
 	}
 	return gfx.EventResult{}, false
 }
 
 func (state *model) paintWikiLinkPopup(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
 	w := &state.wikiLink
-	if !w.open || len(w.matches) == 0 || state.mode != renderedMode {
+	if !w.open || len(w.matches) == 0 || state.mode == readMode {
 		return
 	}
 	cur := state.session.Current()
@@ -244,15 +295,28 @@ func (state *model) paintWikiLinkPopup(canvas *gfx.Canvas, palette colors, viewp
 	const rowH = float32(28)
 	const pad = float32(6)
 	maxShow := min(len(w.matches), 8)
-	boxW := min(float32(360), max(200, state.previewRect.Width-48))
-	boxH := float32(maxShow)*rowH + 2*pad
-
+	surfaceW := state.previewRect.Width
 	anchorX := state.previewRect.X + 44
 	anchorY := state.previewRect.Y + 120
-	if caret, ok := state.rich.CaretBounds(); ok && caret.Width >= 0 {
+	if w.targetMode == "source" && state.sourceRect.Width > 0 {
+		surfaceW = state.sourceRect.Width
+		anchorX = state.sourceRect.X + 32
+		anchorY = state.sourceRect.Y + 80
+		if caret, ok := state.source.CaretBounds(); ok && caret.Width >= 0 {
+			anchorX = caret.X
+			anchorY = caret.Y + caret.Height + 6
+		}
+	} else if w.targetMode == "table" && state.table.active {
+		if caret, ok := state.table.CaretBounds(); ok && caret.Width >= 0 {
+			anchorX = caret.X
+			anchorY = caret.Y + caret.Height + 6
+		}
+	} else if caret, ok := state.rich.CaretBounds(); ok && caret.Width >= 0 {
 		anchorX = caret.X
 		anchorY = caret.Y + caret.Height + 6
 	}
+	boxW := min(float32(360), max(200, surfaceW-48))
+	boxH := float32(maxShow)*rowH + 2*pad
 	x := max(viewport.X+12, min(anchorX, viewport.X+viewport.Width-boxW-12))
 	y := anchorY
 	if y+boxH > viewport.Y+viewport.Height-28 {

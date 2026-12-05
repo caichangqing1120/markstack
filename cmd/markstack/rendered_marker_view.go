@@ -222,6 +222,10 @@ func (v *renderedMarkerView) prepare(input string, inlines []markdownedit.Inline
 					extended |= 1 << markdownsyntax.Subscript
 				case "superscript":
 					extended |= 1 << markdownsyntax.Superscript
+				case "keyboard":
+					extended |= 1 << markdownsyntax.Keyboard
+				case "colorspan":
+					extended |= 1 << markdownsyntax.ColorSpan
 				}
 			}
 		}

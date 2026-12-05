@@ -280,11 +280,25 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 		button(canvas, csvOpenTableViewBtnID, state.local("转为表格视图编辑", "Open as Table"), btnRect, false, palette, func() {
 			state.openCSVFileAsMarkdownTable(docPath)
 		})
-		hint := state.local("检测到 CSV / TSV 结构化表格数据，可转换为可视化 Markdown 表格进行排序与求和", "CSV / TSV tabular file detected — open as visual Markdown table to sort & summarize")
+		hint := state.local("检测到 CSV / TSV 结构化表格数据，可切换原位表格视图排序、求和并直接保存回原文件", "CSV / TSV tabular file detected — switch to in-place table grid to sort, summarize & save back")
 		canvas.DrawIcon(icons.Table, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.accent)
 		canvas.Label(ellipsize(canvas, hint, max(40, btnRect.X-(bar.X+22)-8), palette.textSize(12)), ui.Rect{
 			X: bar.X + 22, Y: bar.Y, Width: max(40, btnRect.X-(bar.X+22)-8), Height: bar.Height,
 		}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
+	} else if state.csvGridTabs != nil {
+		if _, isCSVGrid := state.csvGridTabs[document.ID]; isCSVGrid {
+			bar := reserve(34, palette.bar, palette.border).Inset(gfx.Insets{Left: 14, Right: 14})
+			btnW := float32(126)
+			btnRect := ui.Rect{X: bar.Right() - btnW, Y: bar.Y + 5, Width: btnW, Height: 24}
+			button(canvas, csvSwitchRawBtnID, state.local("切回原始 CSV", "Raw CSV Text"), btnRect, false, palette, func() {
+				state.switchCSVTableBackToRaw()
+			})
+			hint := state.local("CSV 原位网格视图：按 Cmd/Ctrl+S 将无损序列化写回原 .csv/.tsv 文件", "In-place CSV grid view: Cmd/Ctrl+S writes RFC-4180 CSV/TSV directly back to disk")
+			canvas.DrawIcon(icons.Table, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.accent)
+			canvas.Label(ellipsize(canvas, hint, max(40, btnRect.X-(bar.X+22)-8), palette.textSize(12)), ui.Rect{
+				X: bar.X + 22, Y: bar.Y, Width: max(40, btnRect.X-(bar.X+22)-8), Height: bar.Height,
+			}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
+		}
 	}
 	entry, watched := state.diskWatch.entries[document]
 	dirty := document.Dirty() || state.documentComposing(document)

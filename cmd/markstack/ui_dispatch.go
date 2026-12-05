@@ -212,6 +212,7 @@ func (state *model) shutdownBackground() {
 	}
 	close(state.uiDone)
 	state.stopAIStreamTicker()
+	state.clearAIGhost()
 	state.cancelAISwitcherFetch()
 	state.stopAIChat()
 	state.proposals.shutdown()

@@ -17,6 +17,14 @@ import (
 
 func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	defer state.enterUI()()
+	if state.quickCapture.open {
+		if result := state.onQuickCaptureKey(event); result.Handled {
+			return result
+		}
+	}
+	if result := state.onAIMentionKey(event); result.Handled {
+		return result
+	}
 	if result := state.onMCPPickerKey(event); result.Handled {
 		return result
 	}
@@ -126,6 +134,9 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		if result := state.onSlashKey(event); result.Handled {
 			return result
 		}
+	}
+	if result := state.onAIGhostKey(event); result.Handled {
+		return result
 	}
 	if state.session.Pending() != nil {
 		if focus := state.confirmationCompositionFocus(); focus != (gfx.ID{}) && event.Key == gfx.KeyTab {
@@ -378,6 +389,17 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}
 		}
 	}
+	if event.Target == blockDrawerInputID && state.sourceLocation != nil {
+		if event.Key == gfx.KeyEscape && !event.Release {
+			state.sourceLocation = nil
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
+		}
+		if event.Key == gfx.KeyEnter && event.Modifiers&primaryModifier() != 0 && !event.Release {
+			if state.applyBlockSourceDrawer() {
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
+			}
+		}
+	}
 	if event.Target == sourceID && event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.canFormatMarkdown() && (state.mode == editMode || state.mode == splitMode) && state.pendingFormatCompositionFocus() == sourceID {
 		current := state.session.Current()
 		source := current.Text()
@@ -519,6 +541,9 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		state.lastPointerModifiers = event.Modifiers
 	}
 	if result, handled := state.onVaultGraphPointer(event); handled {
+		return result
+	}
+	if result, handled := state.onGutterPointer(event); handled {
 		return result
 	}
 	if result := state.onHoverPreviewPointer(event); result.Handled || result.Repaint {

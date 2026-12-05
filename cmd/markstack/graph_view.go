@@ -36,26 +36,30 @@ var (
 )
 
 type vaultGraphState struct {
-	open        bool
-	localMode   bool
-	includeTags bool
-	zoom        float32
-	panX, panY  float32
-	dragging    bool
-	dragStartX  float32
-	dragStartY  float32
-	dragOriginX float32
-	dragOriginY float32
-	filter      *text.Editor
-	filterInput app.TextInput
-	filterRect  ui.Rect
-	canvasRect  ui.Rect
-	localRect   ui.Rect
-	globalGraph workspace.VaultGraph
-	localGraph  workspace.VaultGraph
-	localRoot   string
-	localTarget string
-	localTags   bool
+	open              bool
+	localMode         bool
+	includeTags       bool
+	zoom              float32
+	panX, panY        float32
+	dragging          bool
+	dragNodeIdx       int
+	dragCandidateIdx  int
+	dragMoved         bool
+	suppressNextClick bool
+	dragStartX        float32
+	dragStartY        float32
+	dragOriginX       float32
+	dragOriginY       float32
+	filter            *text.Editor
+	filterInput       app.TextInput
+	filterRect        ui.Rect
+	canvasRect        ui.Rect
+	localRect         ui.Rect
+	globalGraph       workspace.VaultGraph
+	localGraph        workspace.VaultGraph
+	localRoot         string
+	localTarget       string
+	localTags         bool
 }
 
 func (state *model) ensureVaultGraphFilter() *text.Editor {
@@ -79,6 +83,8 @@ func (state *model) openVaultGraphModal() {
 	}
 	state.rebuildGlobalGraph()
 	state.vaultGraph.open = true
+	state.vaultGraph.dragNodeIdx = -1
+	state.vaultGraph.dragCandidateIdx = -1
 	state.focusRequest = vaultGraphCloseID
 	state.invalidator.Invalidate()
 }
@@ -222,22 +228,40 @@ func (state *model) paintGraphSurface(
 	pts := make([]ui.Point, len(graph.Nodes))
 	matched := make([]bool, len(graph.Nodes))
 	q := strings.ToLower(strings.TrimSpace(spotlight))
+	hoveredID := canvas.Hovered()
+	focusNode := -1
+	if fromModal && state.vaultGraph.dragNodeIdx >= 0 && state.vaultGraph.dragNodeIdx < len(graph.Nodes) {
+		focusNode = state.vaultGraph.dragNodeIdx
+	}
 	for i, n := range graph.Nodes {
 		pts[i] = ui.Point{
 			X: cx + n.X*halfW,
 			Y: cy + n.Y*halfH,
 		}
 		matched[i] = q == "" || strings.Contains(strings.ToLower(n.Label), q) || strings.Contains(strings.ToLower(n.RelSlash), q)
+		if focusNode < 0 && hoveredID == nodeID(i) {
+			focusNode = i
+		}
+	}
+	neighbor := make([]bool, len(graph.Nodes))
+	if focusNode >= 0 {
+		neighbor[focusNode] = true
+		for _, e := range graph.Edges {
+			if e.Source == focusNode && e.Target >= 0 && e.Target < len(neighbor) {
+				neighbor[e.Target] = true
+			} else if e.Target == focusNode && e.Source >= 0 && e.Source < len(neighbor) {
+				neighbor[e.Source] = true
+			}
+		}
 	}
 
-	// Draw edges via PathBuilder
 	edgeColor := palette.border
 	if state.dark {
 		edgeColor = ui.RGBA(148, 163, 184, 92)
 	} else {
 		edgeColor = ui.RGBA(100, 116, 139, 86)
 	}
-	dimEdge := edgeColor.WithAlpha(0.18)
+	dimEdge := edgeColor.WithAlpha(0.14)
 	for _, e := range graph.Edges {
 		if e.Source < 0 || e.Source >= len(pts) || e.Target < 0 || e.Target >= len(pts) {
 			continue
@@ -253,7 +277,15 @@ func (state *model) paintGraphSurface(
 			continue
 		}
 		col := edgeColor
-		if q != "" && (!matched[e.Source] || !matched[e.Target]) {
+		strokeW := float32(1.25)
+		if focusNode >= 0 {
+			if e.Source == focusNode || e.Target == focusNode {
+				col = palette.accent.WithAlpha(0.88)
+				strokeW = 1.9
+			} else {
+				col = dimEdge
+			}
+		} else if q != "" && (!matched[e.Source] || !matched[e.Target]) {
 			col = dimEdge
 		}
 		builder := canvas.PathBuilder()
@@ -261,20 +293,19 @@ func (state *model) paintGraphSurface(
 		builder.LineTo(p2.X-pb.X, p2.Y-pb.Y)
 		canvas.DrawPath(builder.Path(w, h), pb, gfx.PathStyle{
 			Stroke:      col,
-			StrokeWidth: 1.25,
+			StrokeWidth: strokeW,
 			Dashed:      e.Kind == "tag",
 		})
 	}
 
-	// Draw nodes and non-overlapping labels
 	placedLabels := make([]ui.Rect, 0, len(graph.Nodes))
 	placedHits := make([]ui.Rect, 0, len(graph.Nodes))
 	fontSize := float32(11)
 
 	for i, n := range graph.Nodes {
 		pt := pts[i]
-		r := float32(5.5) + float32(min(6, n.Degree))*0.7
-		if n.Active {
+		r := float32(5.2) + min(float32(6.8), float32(math.Sqrt(float64(max(0, n.Degree))))*1.75)
+		if n.Active || i == focusNode {
 			r += 2.0
 		}
 		nodeRect := ui.Rect{X: pt.X - r, Y: pt.Y - r, Width: 2 * r, Height: 2 * r}
@@ -291,12 +322,14 @@ func (state *model) paintGraphSurface(
 		} else if n.Orphan {
 			fill = palette.muted
 		}
-		if q != "" && !matched[i] {
+		if focusNode >= 0 && !neighbor[i] {
+			fill = fill.WithAlpha(0.18)
+		} else if q != "" && !matched[i] {
 			fill = fill.WithAlpha(0.24)
 		}
-		if n.Active {
+		if n.Active || i == focusNode {
 			halo := nodeRect.Inset(gfx.All(-4))
-			canvas.Rounded(halo, halo.Height/2, palette.accent.WithAlpha(0.22))
+			canvas.Rounded(halo, halo.Height/2, palette.accent.WithAlpha(0.24))
 		}
 		canvas.Rounded(nodeRect, r, fill)
 		canvas.RoundedBorder(nodeRect, r, 1.2, palette.elevated, ui.Color{})
@@ -322,12 +355,16 @@ func (state *model) paintGraphSurface(
 			}
 			canvas.HitWithOptions(id, hitRect, n.Label, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint})
 			if canvas.Clicked(id) {
-				state.activateGraphNode(nCopy, fromModal)
-				return
+				if fromModal && state.vaultGraph.suppressNextClick {
+					state.vaultGraph.suppressNextClick = false
+				} else {
+					state.activateGraphNode(nCopy, fromModal)
+					return
+				}
 			}
 		}
 
-		if q != "" && !matched[i] {
+		if (q != "" && !matched[i]) || (focusNode >= 0 && !neighbor[i]) {
 			continue
 		}
 		maxLblW := min(float32(132), stage.Width-16)
@@ -532,19 +569,75 @@ func (state *model) onVaultGraphPointer(event gfx.PointerEvent) (gfx.EventResult
 	pt := ui.Point{X: event.X, Y: event.Y}
 	switch event.Kind {
 	case gfx.PointerDown:
-		if event.Button == gfx.PointerButtonPrimary && event.Target.IsZero() && contains(vg.canvasRect, pt) {
-			vg.dragging = true
-			vg.dragStartX, vg.dragStartY = event.X, event.Y
-			vg.dragOriginX, vg.dragOriginY = vg.panX, vg.panY
-			return gfx.EventResult{Handled: true}, true
+		vg.suppressNextClick = false
+		if event.Button == gfx.PointerButtonPrimary {
+			if idx, ok := event.Target.In(vaultGraphNodeIDs); ok && idx >= 0 && idx < len(vg.globalGraph.Nodes) {
+				vg.dragCandidateIdx = idx
+				vg.dragNodeIdx = -1
+				vg.dragMoved = false
+				vg.dragStartX, vg.dragStartY = event.X, event.Y
+				return gfx.EventResult{}, false
+			}
+			if event.Target.IsZero() && contains(vg.canvasRect, pt) {
+				vg.dragging = true
+				vg.dragStartX, vg.dragStartY = event.X, event.Y
+				vg.dragOriginX, vg.dragOriginY = vg.panX, vg.panY
+				return gfx.EventResult{Handled: true}, true
+			}
 		}
 	case gfx.PointerMove:
+		if vg.dragCandidateIdx >= 0 && vg.dragCandidateIdx < len(vg.globalGraph.Nodes) {
+			dx := event.X - vg.dragStartX
+			dy := event.Y - vg.dragStartY
+			if vg.dragNodeIdx < 0 && (dx*dx+dy*dy) > 16 {
+				vg.dragNodeIdx = vg.dragCandidateIdx
+				vg.dragMoved = true
+			}
+			if vg.dragNodeIdx >= 0 && vg.canvasRect.Width > 60 && vg.canvasRect.Height > 60 {
+				stage := vg.canvasRect.Inset(gfx.All(2))
+				pad := float32(28)
+				halfW := max(20, (stage.Width-2*pad)*0.5*vg.zoom)
+				halfH := max(20, (stage.Height-2*pad)*0.5*vg.zoom)
+				cx := stage.X + stage.Width*0.5 + vg.panX
+				cy := stage.Y + stage.Height*0.5 + vg.panY
+				oldX := vg.globalGraph.Nodes[vg.dragNodeIdx].X
+				oldY := vg.globalGraph.Nodes[vg.dragNodeIdx].Y
+				nx := max(-0.98, min(0.98, (event.X-cx)/halfW))
+				ny := max(-0.98, min(0.98, (event.Y-cy)/halfH))
+				vg.globalGraph.Nodes[vg.dragNodeIdx].X = nx
+				vg.globalGraph.Nodes[vg.dragNodeIdx].Y = ny
+				stepX, stepY := (nx-oldX)*0.32, (ny-oldY)*0.32
+				for _, e := range vg.globalGraph.Edges {
+					peer := -1
+					if e.Source == vg.dragNodeIdx {
+						peer = e.Target
+					} else if e.Target == vg.dragNodeIdx {
+						peer = e.Source
+					}
+					if peer >= 0 && peer < len(vg.globalGraph.Nodes) {
+						vg.globalGraph.Nodes[peer].X = max(-0.98, min(0.98, vg.globalGraph.Nodes[peer].X+stepX))
+						vg.globalGraph.Nodes[peer].Y = max(-0.98, min(0.98, vg.globalGraph.Nodes[peer].Y+stepY))
+					}
+				}
+				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
+		}
 		if vg.dragging {
 			vg.panX = vg.dragOriginX + (event.X - vg.dragStartX)
 			vg.panY = vg.dragOriginY + (event.Y - vg.dragStartY)
 			return gfx.EventResult{Handled: true, Repaint: true}, true
 		}
 	case gfx.PointerUp:
+		if vg.dragCandidateIdx >= 0 {
+			wasDragged := vg.dragMoved
+			vg.dragCandidateIdx = -1
+			vg.dragNodeIdx = -1
+			vg.dragMoved = false
+			if wasDragged {
+				vg.suppressNextClick = true
+				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
+		}
 		if vg.dragging {
 			vg.dragging = false
 			return gfx.EventResult{Handled: true, Repaint: true}, true

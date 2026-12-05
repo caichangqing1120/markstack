@@ -1,0 +1,359 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+	"markstack/internal/aiclient"
+	"markstack/internal/workspace"
+)
+
+var aiGhostPillID = controlTree.ID(page, "ai-ghost-accept-pill")
+
+type aiGhostState struct {
+	docID      int
+	generation uint64
+	caretByte  int
+	suggestion string
+	active     bool
+	seq        uint64
+	cancel     context.CancelFunc
+	debounce   *time.Timer
+}
+
+func (state *model) clearAIGhost() {
+	if state.aiGhost.debounce != nil {
+		state.aiGhost.debounce.Stop()
+		state.aiGhost.debounce = nil
+	}
+	if state.aiGhost.cancel != nil {
+		state.aiGhost.cancel()
+		state.aiGhost.cancel = nil
+	}
+	if state.aiGhost.active || state.aiGhost.suggestion != "" {
+		state.aiGhost.active = false
+		state.aiGhost.suggestion = ""
+		state.invalidator.Invalidate()
+	}
+}
+
+func (state *model) currentGhostCaretByte() (int, bool) {
+	current := state.session.Current()
+	if current == nil || current.ReadOnly() || current.Kind != workspace.MarkdownKind || !state.pendingCompositionFocus().IsZero() {
+		return 0, false
+	}
+	committed := current.Editor.CommittedString()
+	switch state.mode {
+	case editMode, splitMode:
+		sel := current.Editor.Selection()
+		if sel.Start != sel.End {
+			return 0, false
+		}
+		off := byteOffsetOfRune(committed, sel.End)
+		if off < len(committed) && committed[off] != '\n' && committed[off] != '\r' {
+			return 0, false
+		}
+		return off, true
+	case renderedMode:
+		if !state.rich.active || state.rich.input == nil || state.rich.documentID != current.ID || state.rich.source != committed {
+			return 0, false
+		}
+		sel := state.rich.input.Selection()
+		if sel.Start != sel.End || sel.End != state.rich.input.RuneCount() {
+			return 0, false
+		}
+		return state.rich.block.End, true
+	}
+	return 0, false
+}
+
+func (state *model) ghostSuggestionValid() bool {
+	if !state.preferences.AIGhostText || !state.aiEnabled() || !state.aiGhost.active || state.aiGhost.suggestion == "" {
+		return false
+	}
+	current := state.session.Current()
+	if current == nil || current.ID != state.aiGhost.docID || state.documentGeneration(current) != state.aiGhost.generation {
+		return false
+	}
+	caretByte, ok := state.currentGhostCaretByte()
+	return ok && caretByte == state.aiGhost.caretByte
+}
+
+func (state *model) onEditorTypingForGhost() {
+	state.clearAIGhost()
+	if !state.preferences.AIGhostText || !state.aiEnabled() {
+		return
+	}
+	if _, ok := state.currentGhostCaretByte(); !ok {
+		return
+	}
+	state.aiGhost.seq++
+	seq := state.aiGhost.seq
+	state.aiGhost.debounce = time.AfterFunc(520*time.Millisecond, func() {
+		_ = state.dispatchUIAsync(context.Background(), func() {
+			if state.aiGhost.seq == seq {
+				state.requestAIGhostCompletion()
+			}
+		})
+	})
+}
+
+func (state *model) requestAIGhostCompletion() bool {
+	if !state.preferences.AIGhostText || !state.aiEnabled() {
+		return false
+	}
+	current := state.session.Current()
+	caretByte, ok := state.currentGhostCaretByte()
+	if !ok || current == nil {
+		return false
+	}
+	committed := current.Editor.CommittedString()
+	if caretByte <= 0 || caretByte > len(committed) {
+		return false
+	}
+	prefixStart := max(0, caretByte-1600)
+	for prefixStart < caretByte && !utf8.RuneStart(committed[prefixStart]) {
+		prefixStart++
+	}
+	prefix := strings.TrimRight(committed[prefixStart:caretByte], "\r\n")
+	if strings.TrimSpace(prefix) == "" {
+		return false
+	}
+	state.clearAIGhost()
+	state.aiGhost.seq++
+	seq := state.aiGhost.seq
+	docID := current.ID
+	gen := state.documentGeneration(current)
+	cfg := state.aiConfig
+	ctx, cancel := context.WithCancel(context.Background())
+	state.aiGhost.cancel = cancel
+
+	req := aiclient.ChatRequest{
+		SystemPrompt: "You are an inline Markdown autocomplete engine. Continue the user's unfinished sentence naturally in the same language and style. Output ONLY the short continuation text (at most 16 words, single line, no surrounding quotes, do not repeat existing text).",
+		Prompt:       prefix,
+	}
+	return state.startAIMCPWork(func(lifetime context.Context) {
+		defer cancel()
+		stop := context.AfterFunc(lifetime, cancel)
+		defer stop()
+		var out strings.Builder
+		err := aiclient.StreamChat(ctx, cfg, req, func(delta string) {
+			out.WriteString(delta)
+		})
+		if err != nil || ctx.Err() != nil {
+			return
+		}
+		suggestion := cleanGhostSuggestion(out.String())
+		if suggestion == "" {
+			return
+		}
+		_ = state.dispatchUIAsync(context.Background(), func() {
+			if state.aiGhost.seq != seq || !state.preferences.AIGhostText || !state.aiEnabled() {
+				return
+			}
+			cur := state.session.Current()
+			cb, stillOK := state.currentGhostCaretByte()
+			if cur == nil || !stillOK || cur.ID != docID || state.documentGeneration(cur) != gen || cb != caretByte {
+				return
+			}
+			state.aiGhost.docID = docID
+			state.aiGhost.generation = gen
+			state.aiGhost.caretByte = caretByte
+			state.aiGhost.suggestion = suggestion
+			state.aiGhost.active = true
+			state.invalidator.Invalidate()
+		})
+	})
+}
+
+func cleanGhostSuggestion(raw string) string {
+	raw = strings.ReplaceAll(raw, "\r\n", "\n")
+	if idx := strings.IndexByte(raw, '\n'); idx >= 0 {
+		raw = raw[:idx]
+	}
+	raw = strings.TrimRight(raw, " \t")
+	if utf8.RuneCountInString(raw) > 96 {
+		runes := []rune(raw)
+		raw = string(runes[:96])
+	}
+	return raw
+}
+
+func nextGhostChunk(s string) (chunk, rest string) {
+	if s == "" {
+		return "", ""
+	}
+	i := 0
+	for i < len(s) {
+		r, w := utf8.DecodeRuneInString(s[i:])
+		if r == ' ' || r == '\t' {
+			i += w
+		} else {
+			break
+		}
+	}
+	if i >= len(s) {
+		return s, ""
+	}
+	r, w := utf8.DecodeRuneInString(s[i:])
+	if r <= unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
+		i += w
+		for i < len(s) {
+			nr, nw := utf8.DecodeRuneInString(s[i:])
+			if nr <= unicode.MaxASCII && (unicode.IsLetter(nr) || unicode.IsDigit(nr) || nr == '-' || nr == '\'') {
+				i += nw
+			} else {
+				break
+			}
+		}
+	} else {
+		// Advance up to 2 CJK runes or 1 punctuation mark for ergonomic phrase acceptance.
+		i += w
+		if unicode.Is(unicode.Han, r) && i < len(s) {
+			nr, nw := utf8.DecodeRuneInString(s[i:])
+			if unicode.Is(unicode.Han, nr) {
+				i += nw
+			}
+		}
+	}
+	return s[:i], s[i:]
+}
+
+func (state *model) acceptAIGhost(wordOnly bool) bool {
+	if !state.ghostSuggestionValid() {
+		return false
+	}
+	full := state.aiGhost.suggestion
+	insertText := full
+	remainder := ""
+	if wordOnly {
+		insertText, remainder = nextGhostChunk(full)
+	}
+	state.clearAIGhost()
+	if insertText == "" {
+		return false
+	}
+	switch state.mode {
+	case renderedMode:
+		if !state.rich.active || state.rich.input == nil {
+			return false
+		}
+		if _, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextInsert, Text: insertText}); err != nil {
+			return false
+		}
+	case editMode, splitMode:
+		if _, err := state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextInsert, Text: insertText}); err != nil {
+			return false
+		}
+	default:
+		return false
+	}
+	state.syncDocumentGenerations()
+	if remainder != "" {
+		if cur := state.session.Current(); cur != nil {
+			if cb, ok := state.currentGhostCaretByte(); ok {
+				state.aiGhost.docID = cur.ID
+				state.aiGhost.generation = state.documentGeneration(cur)
+				state.aiGhost.caretByte = cb
+				state.aiGhost.suggestion = remainder
+				state.aiGhost.active = true
+			}
+		}
+	}
+	state.invalidator.Invalidate()
+	return true
+}
+
+func (state *model) onAIGhostKey(event gfx.KeyEvent) gfx.EventResult {
+	if event.Release {
+		return gfx.EventResult{}
+	}
+	if (event.Text == "\\" || event.Key == gfx.KeySpace) && event.Modifiers == gfx.ModifierAlt && state.preferences.AIGhostText && state.aiEnabled() {
+		if state.requestAIGhostCompletion() {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+	}
+	if !state.ghostSuggestionValid() {
+		return gfx.EventResult{}
+	}
+	if event.Key == gfx.KeyTab && event.Modifiers == 0 {
+		if state.acceptAIGhost(false) {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+	}
+	if event.Key == gfx.KeyRight && (event.Modifiers == primaryModifier() || event.Modifiers == gfx.ModifierAlt) {
+		if state.acceptAIGhost(true) {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+	}
+	if event.Key == gfx.KeyEscape && event.Modifiers == 0 {
+		state.clearAIGhost()
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
+	return gfx.EventResult{}
+}
+
+func (state *model) paintAIGhostOverlay(canvas *gfx.Canvas, palette colors, editorBounds ui.Rect) {
+	if !state.ghostSuggestionValid() || editorBounds.Width < 160 || editorBounds.Height < 60 {
+		return
+	}
+	textPreview := state.aiGhost.suggestion
+	hint := state.local("Tab 采纳", "Tab")
+	fontSize := palette.textSize(11.5)
+	hintW := canvas.TextWidthWeight(hint, palette.textSize(10), gfx.WeightSemibold) + 14
+	maxW := min(float32(520), editorBounds.Width-24)
+	labelW := min(maxW-hintW-24, canvas.TextWidth(textPreview, fontSize)+8)
+	pillW := max(140, labelW+hintW+24)
+	pillH := float32(26)
+
+	x := editorBounds.X + 20
+	y := editorBounds.Y + editorBounds.Height - pillH - 10
+	if state.mode == renderedMode && state.rich.rect.Width > 0 {
+		x = max(editorBounds.X+12, min(state.rich.rect.X, editorBounds.X+editorBounds.Width-pillW-12))
+		candidateY := state.rich.rect.Y + state.rich.rect.Height + 4
+		if candidateY+pillH <= editorBounds.Y+editorBounds.Height-6 {
+			y = candidateY
+		}
+	} else if (state.mode == editMode || state.mode == splitMode) && state.sourceRect.Width > 0 {
+		if cur := state.session.Current(); cur != nil {
+			src := cur.Editor.CommittedString()
+			off := min(len(src), state.aiGhost.caretByte)
+			lineIdx := strings.Count(src[:off], "\n")
+			lineH := float32(state.preferences.SourceSize) * 1.55
+			x = max(state.sourceRect.X+44, editorBounds.X+24)
+			candidateY := state.sourceRect.Y + 18 + float32(lineIdx+1)*lineH + 6
+			if candidateY >= editorBounds.Y+16 && candidateY+pillH <= editorBounds.Y+editorBounds.Height-8 {
+				y = candidateY
+			}
+		}
+	}
+	pill := ui.Rect{X: x, Y: y, Width: pillW, Height: pillH}
+
+	canvas.PushLayer(14)
+	defer canvas.PopLayer()
+	canvas.Block(pill)
+	canvas.Elevate(pill, radiusMD, gfx.ShadowSM)
+	canvas.RoundedBorder(pill, radiusMD, 1, palette.borderControl, palette.elevated)
+
+	textRect := ui.Rect{X: pill.X + 10, Y: pill.Y, Width: pill.Width - hintW - 18, Height: pillH}
+	canvas.Label(ellipsize(canvas, textPreview, textRect.Width, fontSize), textRect, gfx.TextStyle{
+		Size:  fontSize,
+		Color: palette.muted,
+	})
+	badge := ui.Rect{X: pill.X + pill.Width - hintW - 6, Y: pill.Y + 4, Width: hintW, Height: pillH - 8}
+	canvas.Rounded(badge, radiusSM, palette.selected)
+	canvas.LabelCenter(hint, badge, gfx.TextStyle{Size: palette.textSize(10), Weight: gfx.WeightSemibold, Color: palette.accent})
+	canvas.HitWithOptions(aiGhostPillID, pill, state.local("采纳 AI 续写建议", "Accept AI ghost completion"), gfx.HitOptions{
+		Role:      gfx.RoleButton,
+		SkipFocus: true,
+	})
+	if canvas.Clicked(aiGhostPillID) {
+		canvas.AfterPaint(func() { state.acceptAIGhost(false) })
+	}
+}

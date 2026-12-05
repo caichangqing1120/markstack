@@ -20,13 +20,14 @@ const (
 )
 
 type Hunk struct {
-	ID          int
-	BeforeStart int
-	BeforeEnd   int
-	AfterStart  int
-	AfterEnd    int
-	Lines       []DiffLine
-	Decision    HunkDecision
+	ID           int
+	BeforeStart  int
+	BeforeEnd    int
+	AfterStart   int
+	AfterEnd     int
+	Lines        []DiffLine
+	Decision     HunkDecision
+	SentenceMode bool
 }
 
 type diffToken struct {
@@ -186,12 +187,18 @@ func fallbackInlineSpans(before, after string) (beforeSpans, afterSpans []DiffSp
 }
 
 // BuildHunks groups contiguous changed runs between before and after into
-// independent accept/reject hunks.
+// independent accept/reject hunks. Single-line multi-sentence prose is split at
+// sentence boundaries so writers can accept/reject individual clauses.
 func BuildHunks(before, after string) []Hunk {
 	normBefore := NormalizeNewlines(before, "\n")
 	normAfter := NormalizeNewlines(after, "\n")
 	if normBefore == normAfter {
 		return nil
+	}
+	if !strings.Contains(normBefore, "\n") && !strings.Contains(normAfter, "\n") {
+		if sentenceHunks := buildSentenceHunks(normBefore, normAfter); len(sentenceHunks) > 1 {
+			return sentenceHunks
+		}
 	}
 	beforeLines := splitLinesRaw(normBefore)
 	afterLines := splitLinesRaw(normAfter)
@@ -206,7 +213,11 @@ func BuildHunks(before, after string) []Hunk {
 			Decision:    HunkAccepted,
 		}}
 	}
-	raw := lineDiff(beforeLines, afterLines)
+	return buildSegmentHunks(beforeLines, afterLines, false)
+}
+
+func buildSegmentHunks(beforeSegs, afterSegs []string, sentenceMode bool) []Hunk {
+	raw := lineDiff(beforeSegs, afterSegs)
 	var hunks []Hunk
 	bIdx, aIdx := 0, 0
 	for pos := 0; pos < len(raw); {
@@ -217,10 +228,11 @@ func BuildHunks(before, after string) []Hunk {
 			continue
 		}
 		h := Hunk{
-			ID:          len(hunks) + 1,
-			BeforeStart: bIdx,
-			AfterStart:  aIdx,
-			Decision:    HunkAccepted,
+			ID:           len(hunks) + 1,
+			BeforeStart:  bIdx,
+			AfterStart:   aIdx,
+			Decision:     HunkAccepted,
+			SentenceMode: sentenceMode,
 		}
 		for pos < len(raw) && raw[pos].Kind != DiffContext {
 			h.Lines = append(h.Lines, raw[pos])
@@ -238,6 +250,51 @@ func BuildHunks(before, after string) []Hunk {
 	return hunks
 }
 
+func buildSentenceHunks(before, after string) []Hunk {
+	bSegs := splitSentencesExact(before)
+	aSegs := splitSentencesExact(after)
+	if len(bSegs) < 2 && len(aSegs) < 2 {
+		return nil
+	}
+	if len(bSegs)+len(aSegs) > 2*diffLineLimit {
+		return nil
+	}
+	return buildSegmentHunks(bSegs, aSegs, true)
+}
+
+// splitSentencesExact splits a single line into sentence segments whose
+// concatenation equals s byte-for-byte.
+func splitSentencesExact(s string) []string {
+	if s == "" {
+		return nil
+	}
+	var out []string
+	start := 0
+	for i := 0; i < len(s); {
+		r, w := utf8.DecodeRuneInString(s[i:])
+		i += w
+		isCJKSentenceEnd := r == '。' || r == '！' || r == '？' || r == '；'
+		isASCIISentenceEnd := (r == '.' || r == '!' || r == '?' || r == ';') && i < len(s) && s[i] == ' '
+		if !isCJKSentenceEnd && !isASCIISentenceEnd {
+			continue
+		}
+		for i < len(s) {
+			nr, nw := utf8.DecodeRuneInString(s[i:])
+			if nr == ' ' || nr == '\t' || nr == '"' || nr == '\'' || nr == '”' || nr == '’' || nr == '）' || nr == ')' {
+				i += nw
+			} else {
+				break
+			}
+		}
+		out = append(out, s[start:i])
+		start = i
+	}
+	if start < len(s) {
+		out = append(out, s[start:])
+	}
+	return out
+}
+
 func BuildLineDiffRaw(beforeLines, afterLines []string) []DiffLine {
 	return lineDiff(beforeLines, afterLines)
 }
@@ -252,21 +309,27 @@ func splitLinesRaw(value string) []string {
 // ApplyHunks reconstructs the document text from before, applying only hunks
 // marked HunkAccepted while preserving before lines for HunkRejected hunks.
 func ApplyHunks(before string, hunks []Hunk, newline string) string {
+	if len(hunks) > 0 && hunks[0].SentenceMode {
+		return applySegmentHunks(splitSentencesExact(NormalizeNewlines(before, "\n")), hunks, "")
+	}
 	if newline != "\r\n" {
 		newline = "\n"
 	}
 	normBefore := NormalizeNewlines(before, "\n")
-	beforeLines := splitLinesRaw(normBefore)
+	return applySegmentHunks(splitLinesRaw(normBefore), hunks, newline)
+}
+
+func applySegmentHunks(beforeSegs []string, hunks []Hunk, sep string) string {
 	var out []string
 	cursor := 0
 	for _, h := range hunks {
-		if h.BeforeStart > cursor && h.BeforeStart <= len(beforeLines) {
-			out = append(out, beforeLines[cursor:h.BeforeStart]...)
+		if h.BeforeStart > cursor && h.BeforeStart <= len(beforeSegs) {
+			out = append(out, beforeSegs[cursor:h.BeforeStart]...)
 		}
 		if h.Decision == HunkRejected {
-			end := min(h.BeforeEnd, len(beforeLines))
+			end := min(h.BeforeEnd, len(beforeSegs))
 			start := min(h.BeforeStart, end)
-			out = append(out, beforeLines[start:end]...)
+			out = append(out, beforeSegs[start:end]...)
 		} else {
 			for _, line := range h.Lines {
 				if line.Kind == DiffAdded {
@@ -274,13 +337,43 @@ func ApplyHunks(before string, hunks []Hunk, newline string) string {
 				}
 			}
 		}
-		cursor = min(max(cursor, h.BeforeEnd), len(beforeLines))
+		cursor = min(max(cursor, h.BeforeEnd), len(beforeSegs))
 	}
-	if cursor < len(beforeLines) {
-		out = append(out, beforeLines[cursor:]...)
+	if cursor < len(beforeSegs) {
+		out = append(out, beforeSegs[cursor:]...)
 	}
 	if len(out) == 0 {
 		return ""
 	}
-	return strings.Join(out, newline)
+	return strings.Join(out, sep)
+}
+
+// StageSingleHunk resolves a single hunk immediately:
+// - If accept is true, newBefore applies ONLY hunkIndex (keeping other hunks unapplied)
+//   while newAfter keeps all other hunks' proposed text on top of the accepted hunk.
+// - If accept is false, newBefore equals before (normalized to newline) while newAfter
+//   reverts hunkIndex back to before so only undecided hunks remain.
+func StageSingleHunk(before string, hunks []Hunk, hunkIndex int, accept bool, newline string) (newBefore, newAfter string) {
+	if hunkIndex < 0 || hunkIndex >= len(hunks) {
+		return before, before
+	}
+	beforePlan := make([]Hunk, len(hunks))
+	afterPlan := make([]Hunk, len(hunks))
+	for i := range hunks {
+		beforePlan[i] = hunks[i]
+		afterPlan[i] = hunks[i]
+		if i == hunkIndex {
+			if accept {
+				beforePlan[i].Decision = HunkAccepted
+				afterPlan[i].Decision = HunkAccepted
+			} else {
+				beforePlan[i].Decision = HunkRejected
+				afterPlan[i].Decision = HunkRejected
+			}
+		} else {
+			beforePlan[i].Decision = HunkRejected
+			afterPlan[i].Decision = HunkAccepted
+		}
+	}
+	return ApplyHunks(before, beforePlan, newline), ApplyHunks(before, afterPlan, newline)
 }

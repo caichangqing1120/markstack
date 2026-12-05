@@ -132,8 +132,10 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintSourceLocation(canvas, palette, editorBounds)
 	state.paintDocumentFind(canvas, theme, palette, editorBounds)
 	state.paintProposalCard(canvas, palette, editorBounds)
+	state.paintAIGhostOverlay(canvas, palette, editorBounds)
 	state.paintAIBar(canvas, theme, palette, editorBounds)
 	state.paintMCPPicker(canvas, palette, editorBounds)
+	state.paintAIMentionPopup(canvas, palette, viewport)
 	state.paintAISwitcher(canvas, palette, viewport)
 	state.paintPaneResize(canvas, size, sidebarWidth, outlineWidth, statusHeight, topBarHeight)
 	if !state.focusRequest.IsZero() && state.focusRequest != aiChatInputID && (state.focusRequest == renderedModeID || state.focusRequest == renderedSelectionID || state.focusRequest == readModeID || state.sourceRect.Width > 0 || state.rich.rect.Width > 0 || state.html.inputRect.Width > 0 || state.findRect.Width > 0 || state.linkRect.Width > 0 || state.workspaceSearch.rect.Width > 0 || state.treeNameRect.Width > 0 || state.outlinePanel.filterRect.Width > 0 || state.vaultGraph.filterRect.Width > 0 || state.manuscriptBinder.titleRect.Width > 0 || state.tags.renameRect.Width > 0 || state.codeBlock.active || state.table.active || state.imageInspector.open) {
@@ -170,12 +172,14 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		state.paintRecentPanel(canvas, palette, viewport)
 	}
 	state.paintHoverPagePreview(canvas, theme, palette, viewport)
+	state.paintGutterBlockMenu(canvas, palette, viewport)
 	state.paintLocalHistory(canvas, palette, viewport)
 	state.paintSyncConflictModal(canvas, palette, viewport)
 	state.paintVaultHealthModal(canvas, palette, viewport)
 	state.paintVaultGraphModal(canvas, theme, palette, viewport)
 	state.paintManuscriptBinderModal(canvas, theme, palette, viewport)
 	state.paintChangesetModal(canvas, palette, viewport)
+	state.paintQuickCaptureModal(canvas, theme, palette, viewport)
 	state.paintConfirmation(canvas, palette, viewport)
 	if state.fileAction == fileActionTrashConfirm {
 		state.paintTreeTrashConfirmation(canvas, palette, viewport)
@@ -186,7 +190,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintDiskReloadConfirmation(canvas, palette, viewport)
 	state.paintPresentationOverlay(canvas, theme, palette, viewport)
 	state.paintRenderedContextMenu(canvas, theme, viewport)
-	if state.palette.query == nil && !state.fileMenuOpen && !state.appearanceOpen && !state.statsOpen && state.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.recentOpen && !state.localHistory.open && !state.sync.conflictModal.open && !state.presentation.open && !state.vaultHealth.open && !state.vaultGraph.open && !state.manuscriptBinder.open && !state.hoverPreview.open && !state.changeset.open && state.session.Pending() == nil && state.fileAction != fileActionTrashConfirm && !state.imageInspector.open && !state.mediaManager.open && state.diskWatch.confirm == nil {
+	if state.palette.query == nil && !state.fileMenuOpen && !state.appearanceOpen && !state.statsOpen && !state.gutter.menuOpen && state.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.recentOpen && !state.localHistory.open && !state.sync.conflictModal.open && !state.presentation.open && !state.vaultHealth.open && !state.vaultGraph.open && !state.manuscriptBinder.open && !state.hoverPreview.open && !state.changeset.open && state.session.Pending() == nil && state.fileAction != fileActionTrashConfirm && !state.imageInspector.open && !state.mediaManager.open && state.diskWatch.confirm == nil {
 		state.chromeTooltip.ShowOnFocus()
 		state.chromeTooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
 	}
@@ -261,7 +265,7 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 	rightStart := right - rightClusterW
 
 	const modeInset = float32(2)
-	minModePillW := 4*iconSegW + 2*modeInset
+	minModePillW := 3*iconSegW + 2*modeInset
 
 	// Left cluster: Sidebar toggle (when collapsed) + Menu(s) + New tab / Single-doc close
 	if !sidebarOpen {
@@ -329,7 +333,7 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 		closeReserve = gap + closeSingleW
 	}
 
-	// Center cluster: 4-mode segmented switcher (active mode expands to show short label when space allows)
+	// Center cluster: restrained Single-Canvas switcher (Live Canvas / Source / Read Lock)
 	type modeSpec struct {
 		id          gfx.ID
 		mode        viewMode
@@ -337,15 +341,14 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 		label, hint string
 	}
 	modes := [...]modeSpec{
-		{renderedModeID, renderedMode, icons.PenLine, local("排版", "Edit"), local("排版模式", "Rendered mode")},
-		{splitModeID, splitMode, icons.Columns2, local("分栏", "Split"), local("分栏模式", "Split mode")},
+		{renderedModeID, renderedMode, icons.PenLine, local("画布", "Canvas"), local("实时排版画布", "Live seamless canvas")},
 		{editModeID, editMode, icons.CodeXml, local("源码", "Source"), local("源码模式", "Source mode")},
-		{readModeID, readMode, icons.BookOpen, local("阅读", "Read"), local("阅读模式", "Reading mode")},
+		{readModeID, readMode, icons.BookOpen, local("锁定", "Lock"), local("只读锁定模式", "Read-only lock mode")},
 	}
-	showActiveLabel := availW >= 540 && rightStart-(leftUsed+closeReserve)-2*clusterGap >= 196
+	showActiveLabel := availW >= 520 && rightStart-(leftUsed+closeReserve)-2*clusterGap >= 166
 	modePillW := minModePillW
 	if showActiveLabel {
-		modePillW = 3*iconSegW + labeledSegW + 2*modeInset
+		modePillW = 2*iconSegW + labeledSegW + 2*modeInset
 	}
 	idealCenter := bar.X + (bar.Width-modePillW)/2
 	modeStart := max(leftUsed+closeReserve+clusterGap, min(idealCenter, rightStart-modePillW-clusterGap))
@@ -411,7 +414,21 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 	canvas.Rounded(pillRect, radiusMD, palette.well)
 	segX := modeStart + modeInset
 	for _, control := range modes {
-		active := state.mode == control.mode
+		active := state.mode == control.mode || (control.mode == editMode && state.mode == splitMode)
+		segW := iconSegW
+		if showActiveLabel && active {
+			segW = labeledSegW
+		}
+		if active && state.canUseViewMode(control.mode) {
+			animX := state.motion.step(canvas, "topbar-mode-x", segX, 140*time.Millisecond)
+			animW := state.motion.step(canvas, "topbar-mode-w", segW, 140*time.Millisecond)
+			canvas.Rounded(ui.Rect{X: animX, Y: pillRect.Y + modeInset, Width: animW, Height: pillRect.Height - 2*modeInset}, radiusSM, palette.elevated)
+		}
+		segX += segW
+	}
+	segX = modeStart + modeInset
+	for _, control := range modes {
+		active := state.mode == control.mode || (control.mode == editMode && state.mode == splitMode)
 		segW := iconSegW
 		caption := ""
 		if showActiveLabel && active {
@@ -593,7 +610,6 @@ func (state *model) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport u
 		{menuNewID, local("新建文档", "New document"), icons.FilePlus2, state.keybindingLabel(keybindings.FileNew), state.newDocumentFromControl},
 		{noteTemplateID, local("笔记模板", "Note template"), icons.NotebookPen, "", func() { state.newFromTemplate(session.TemplateNote) }},
 		{proposalTemplateID, local("方案模板", "Proposal template"), icons.PanelsTopLeft, "", func() { state.newFromTemplate(session.TemplateProposal) }},
-		{newRichHTMLID, local("新建富文本", "New rich text"), icons.FileType2, "", state.newRichHTML},
 		{openFolderID, local("打开文件夹", "Open folder"), icons.FolderOpen, "", state.openFolder},
 		{openFileID, local("打开文件", "Open file"), icons.FileInput, state.keybindingLabel(keybindings.FileOpen), state.openFiles},
 		{mediaMenuID, local("图片资源管理", "Manage images"), icons.FolderOpen, "", state.openMediaManager},
@@ -635,7 +651,7 @@ func (state *model) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport u
 			item.action()
 		}
 		switch id {
-		case newRichHTMLID, menuCheckUpdatesID, saveAsID, menuExportDOCXID, menuFocusModeID:
+		case proposalTemplateID, menuCheckUpdatesID, saveAsID, menuExportDOCXID, menuFocusModeID:
 			menu.AddSeparator()
 		}
 	}

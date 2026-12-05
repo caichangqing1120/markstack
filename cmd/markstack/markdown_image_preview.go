@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 
 	"markstack/internal/markdownmedia"
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -23,9 +24,12 @@ type cachedDecodedImage struct {
 const maxCachedDecodedImages = 64
 
 type markdownPreviewImage struct {
-	bitmap gfx.Bitmap
-	alt    string
-	ref    markdownmedia.ImageReference
+	bitmap   gfx.Bitmap
+	alt      string
+	align    string
+	widthPx  int
+	widthPct int
+	ref      markdownmedia.ImageReference
 }
 
 type inlinePreviewPart struct {
@@ -42,7 +46,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 		return state.markdownMediaBlocks
 	}
 	if state.markdownMediaID == current.ID && state.markdownMediaPath == current.Path && state.markdownMediaBlocks != nil &&
-		len(state.markdownMediaBlocks) == 0 && len(state.markdownInlineBlocks) == 0 && !strings.Contains(source, "![") {
+		len(state.markdownMediaBlocks) == 0 && len(state.markdownInlineBlocks) == 0 && !strings.Contains(source, "![") && !strings.Contains(strings.ToLower(source), "<img") {
 		state.markdownMediaSource = source
 		return state.markdownMediaBlocks
 	}
@@ -51,7 +55,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 	state.markdownMediaSource = source
 	state.markdownMediaBlocks = make(map[int]markdownPreviewImage)
 	state.markdownInlineBlocks = make(map[int][]inlinePreviewPart)
-	if !strings.Contains(source, "![") {
+	if !strings.Contains(source, "![") && !strings.Contains(strings.ToLower(source), "<img") {
 		return state.markdownMediaBlocks
 	}
 	loaded := make(map[string]gfx.Bitmap)
@@ -108,6 +112,27 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 					image.ref = references[position]
 				}
 				state.markdownMediaBlocks[index] = image
+			}
+		}
+	}
+	for index := range state.parsed.Blocks {
+		if _, exists := state.markdownMediaBlocks[index]; exists {
+			continue
+		}
+		blk := state.parsed.Blocks[index]
+		if blk.Kind != markdown.Paragraph || blk.Start < 0 || blk.End <= blk.Start || blk.End > len(source) {
+			continue
+		}
+		if src, alt, wPx, wPct, align, ok := markdownsyntax.ParseHTMLImgBlock(source[blk.Start:blk.End]); ok {
+			if bitmap, loadedOK := load(src); loadedOK {
+				state.markdownMediaBlocks[index] = markdownPreviewImage{
+					bitmap:   bitmap,
+					alt:      alt,
+					align:    align,
+					widthPx:  wPx,
+					widthPct: wPct,
+					ref:      markdownmedia.ImageReference{Start: blk.Start, End: blk.End, Destination: src},
+				}
 			}
 		}
 	}

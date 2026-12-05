@@ -83,7 +83,7 @@ func BuildVaultGraph(root, focusAbsPath string, maxHops int, includeTags bool) (
 	noteIdxByRel := make(map[string]int)
 
 	_ = fs.WalkDir(rootHandle.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
-		if len(docs) >= 400 {
+		if len(docs) >= 20000 {
 			return fs.SkipAll
 		}
 		if walkErr != nil || rel == "." {

@@ -118,6 +118,20 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 			return
 		}
 	}
+	if !choosePath {
+		if handledCSV, csvErr := state.saveBoundCSVGridDocument(current); handledCSV {
+			if csvErr != nil {
+				state.message = csvErr.Error()
+				return
+			}
+			state.recordLocalSnapshot(current)
+			state.scheduleAutoSync()
+			state.message = state.local("已保存 ", "Saved ") + current.Title
+			state.showToast("已保存", "Saved")
+			state.recordRecentFile(current.Path)
+			return
+		}
+	}
 	if err := state.session.Save(state.session.Active, path); err != nil {
 		state.message = err.Error()
 		if current.Path != "" && errors.Is(err, workspace.ErrConflict) {

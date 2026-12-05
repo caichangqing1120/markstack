@@ -78,6 +78,8 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 		return app.TextStateOf(current.Editor), nil
 	}
 	event.Apply(current.Editor)
+	state.checkWikiLinkTrigger()
+	state.onEditorTypingForGhost()
 	return app.TextStateOf(current.Editor), nil
 }
 

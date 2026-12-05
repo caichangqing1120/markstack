@@ -1,0 +1,592 @@
+package workspace
+
+import (
+	"bytes"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"unicode"
+)
+
+const maxVaultDaemonNotes = 50000
+
+// VaultSectionChunk represents a single heading section inside a note for block-level BM25 retrieval.
+type VaultSectionChunk struct {
+	Heading string
+	Excerpt string
+	Tokens  map[string]int
+	Length  int
+}
+
+// VaultNoteEntry holds cached metadata and inverted-index tokens for one Markdown note.
+type VaultNoteEntry struct {
+	RelSlash       string
+	AbsPath        string
+	Title          string
+	TitleLower     string
+	RelLower       string
+	Pinyin         string
+	Size           int64
+	ModTimeNano    int64
+	Headings       []string
+	HeadingLowers  []string
+	HeadingPinyins []string
+	Tags           []string
+	WikiOut        []WikiLinkSpan
+	RelLinkOut     []string
+	Sections       []VaultSectionChunk
+}
+
+// VaultDaemon maintains a per-workspace incremental in-memory index of all Markdown notes
+// without the legacy 400-file truncation cliff.
+type VaultDaemon struct {
+	mu          sync.RWMutex
+	root        string
+	notes       map[string]*VaultNoteEntry // keyed by RelSlash
+	sortedRels  []string
+	docFreq     map[string]int
+	totalChunks int
+	avgChunkLen float64
+}
+
+var (
+	vaultDaemonRegistryMu sync.Mutex
+	vaultDaemonRegistry   = make(map[string]*VaultDaemon)
+)
+
+// GetVaultDaemon returns the singleton incremental VaultDaemon for root and refreshes changed files.
+func GetVaultDaemon(root string) (*VaultDaemon, error) {
+	if strings.TrimSpace(root) == "" {
+		return nil, os.ErrNotExist
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	if eval, evalErr := filepath.EvalSymlinks(absRoot); evalErr == nil {
+		absRoot = eval
+	}
+	vaultDaemonRegistryMu.Lock()
+	daemon, exists := vaultDaemonRegistry[absRoot]
+	if !exists {
+		daemon = &VaultDaemon{
+			root:    absRoot,
+			notes:   make(map[string]*VaultNoteEntry),
+			docFreq: make(map[string]int),
+		}
+		vaultDaemonRegistry[absRoot] = daemon
+	}
+	vaultDaemonRegistryMu.Unlock()
+	if err := daemon.Sync(); err != nil {
+		return nil, err
+	}
+	return daemon, nil
+}
+
+// Sync incrementally scans filesystem metadata (size + mtime) and re-parses only modified or new notes.
+func (d *VaultDaemon) Sync() error {
+	rootHandle, err := os.OpenRoot(d.root)
+	if err != nil {
+		return err
+	}
+	defer rootHandle.Close()
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	seen := make(map[string]bool, len(d.notes)+32)
+	changed := false
+
+	_ = fs.WalkDir(rootHandle.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
+		if len(seen) >= maxVaultDaemonNotes {
+			return fs.SkipAll
+		}
+		if walkErr != nil || rel == "." {
+			return nil
+		}
+		name := entry.Name()
+		if entry.IsDir() {
+			if strings.HasPrefix(name, ".") || excludedSearchDir(name) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasPrefix(name, ".") || !entry.Type().IsRegular() || !IsMarkdown(name) {
+			return nil
+		}
+		info, statErr := rootHandle.Lstat(rel)
+		if statErr != nil || !info.Mode().IsRegular() || info.Size() > 2<<20 {
+			return nil
+		}
+		relSlash := filepath.ToSlash(rel)
+		seen[relSlash] = true
+		mtime := info.ModTime().UnixNano()
+		if existing, ok := d.notes[relSlash]; ok && existing.Size == info.Size() && existing.ModTimeNano == mtime {
+			return nil
+		}
+		rawBytes, readErr := rootHandle.ReadFile(rel)
+		if readErr != nil || bytes.IndexByte(rawBytes, 0) >= 0 {
+			return nil
+		}
+		clean := bytes.TrimPrefix(rawBytes, utf8BOM)
+		d.notes[relSlash] = buildVaultNoteEntry(d.root, relSlash, name, info.Size(), mtime, clean)
+		changed = true
+		return nil
+	})
+
+	for relSlash := range d.notes {
+		if !seen[relSlash] {
+			delete(d.notes, relSlash)
+			changed = true
+		}
+	}
+
+	if changed || len(d.sortedRels) != len(d.notes) {
+		d.rebuildCorpusStatsLocked()
+	}
+	return nil
+}
+
+func (d *VaultDaemon) rebuildCorpusStatsLocked() {
+	rels := make([]string, 0, len(d.notes))
+	df := make(map[string]int, len(d.notes)*8)
+	totalChunks := 0
+	totalLen := 0
+	for rel, entry := range d.notes {
+		rels = append(rels, rel)
+		for _, sec := range entry.Sections {
+			totalChunks++
+			totalLen += sec.Length
+			for tok := range sec.Tokens {
+				df[tok]++
+			}
+		}
+	}
+	slices.Sort(rels)
+	d.sortedRels = rels
+	d.docFreq = df
+	d.totalChunks = totalChunks
+	if totalChunks > 0 {
+		d.avgChunkLen = float64(totalLen) / float64(totalChunks)
+	} else {
+		d.avgChunkLen = 1
+	}
+}
+
+func buildVaultNoteEntry(absRoot, relSlash, fileName string, size, mtime int64, clean []byte) *VaultNoteEntry {
+	src := string(clean)
+	title, tagSet := extractNoteMetadata(fileName, clean)
+	if strings.TrimSpace(title) == "" {
+		title = strings.TrimSuffix(fileName, filepath.Ext(fileName))
+	}
+	var tags []string
+	for tg := range tagSet {
+		tags = append(tags, tg)
+	}
+	slices.Sort(tags)
+
+	headings := ExtractHeadings(src)
+	headingLowers := make([]string, len(headings))
+	headingPinyins := make([]string, len(headings))
+	for i, h := range headings {
+		headingLowers[i] = strings.ToLower(h)
+		headingPinyins[i] = PinyinInitials(h)
+	}
+
+	var relLinks []string
+	for _, rl := range scanRelativeMarkdownLinks(src) {
+		relLinks = append(relLinks, rl.target)
+	}
+
+	sections := splitMarkdownIntoBM25Chunks(title, tags, src)
+	return &VaultNoteEntry{
+		RelSlash:       relSlash,
+		AbsPath:        filepath.Join(absRoot, filepath.FromSlash(relSlash)),
+		Title:          title,
+		TitleLower:     strings.ToLower(title),
+		RelLower:       strings.ToLower(relSlash),
+		Pinyin:         PinyinInitials(title + " " + strings.TrimSuffix(fileName, filepath.Ext(fileName))),
+		Size:           size,
+		ModTimeNano:    mtime,
+		Headings:       headings,
+		HeadingLowers:  headingLowers,
+		HeadingPinyins: headingPinyins,
+		Tags:           tags,
+		WikiOut:        ParseWikiLinks(clean),
+		RelLinkOut:     relLinks,
+		Sections:       sections,
+	}
+}
+
+func splitMarkdownIntoBM25Chunks(noteTitle string, tags []string, src string) []VaultSectionChunk {
+	lines := strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n")
+	type rawSec struct {
+		heading string
+		lines   []string
+	}
+	var secs []rawSec
+	cur := rawSec{heading: noteTitle}
+	inFence := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+		}
+		if !inFence && strings.HasPrefix(trimmed, "#") {
+			lvl := 0
+			for lvl < len(trimmed) && trimmed[lvl] == '#' {
+				lvl++
+			}
+			if lvl >= 1 && lvl <= 6 && lvl < len(trimmed) && (trimmed[lvl] == ' ' || trimmed[lvl] == '\t') {
+				if len(cur.lines) > 0 {
+					secs = append(secs, cur)
+				}
+				cur = rawSec{heading: strings.TrimSpace(trimmed[lvl:])}
+				continue
+			}
+		}
+		if trimmed != "" && trimmed != "---" {
+			cur.lines = append(cur.lines, trimmed)
+		}
+	}
+	if len(cur.lines) > 0 || len(secs) == 0 {
+		secs = append(secs, cur)
+	}
+
+	tagBoostText := strings.Join(tags, " ")
+	out := make([]VaultSectionChunk, 0, len(secs))
+	for _, s := range secs {
+		body := strings.Join(s.lines, "\n")
+		excerpt := body
+		if len(excerpt) > 360 {
+			excerpt = excerpt[:360] + "…"
+		}
+		tokens, totalLen := tokenizeBM25F(noteTitle, s.heading, tagBoostText, body)
+		out = append(out, VaultSectionChunk{
+			Heading: s.heading,
+			Excerpt: excerpt,
+			Tokens:  tokens,
+			Length:  max(1, totalLen),
+		})
+	}
+	return out
+}
+
+func tokenizeBM25F(title, heading, tags, body string) (map[string]int, int) {
+	tf := make(map[string]int, 32)
+	totalLen := 0
+	addSegment := func(text string, weight int) {
+		lower := strings.ToLower(text)
+		var word strings.Builder
+		var cjk []rune
+		flushWord := func() {
+			if word.Len() == 0 {
+				return
+			}
+			w := word.String()
+			word.Reset()
+			if len(w) < 2 {
+				return
+			}
+			tf[w] += weight
+			totalLen += weight
+			if len(w) >= 5 {
+				tf["p:"+w[:4]] += max(1, weight/2)
+			}
+		}
+		flushCJK := func() {
+			if len(cjk) == 0 {
+				return
+			}
+			for i, r := range cjk {
+				tf[string(r)] += weight
+				totalLen += weight
+				if i+1 < len(cjk) {
+					tf[string(cjk[i:i+2])] += weight * 2
+				}
+			}
+			cjk = cjk[:0]
+		}
+		for _, r := range lower {
+			if r >= 0x4e00 && r <= 0x9fff {
+				flushWord()
+				cjk = append(cjk, r)
+			} else if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
+				flushCJK()
+				word.WriteRune(r)
+			} else {
+				flushWord()
+				flushCJK()
+			}
+		}
+		flushWord()
+		flushCJK()
+	}
+	addSegment(title, 3)
+	addSegment(heading, 2)
+	addSegment(tags, 2)
+	addSegment(body, 1)
+	return tf, totalLen
+}
+
+// NoteRelatives returns all Markdown relative paths in the workspace without any 400-note cap.
+func (d *VaultDaemon) NoteRelatives() []string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return slices.Clone(d.sortedRels)
+}
+
+// MatchWikilinks performs zero-IO in-memory candidate matching across all workspace notes and headings,
+// supporting substring, fuzzy subsequence, and Chinese Pinyin initials (e.g. "jgsj" -> "架构设计").
+func (d *VaultDaemon) MatchWikilinks(query string, limit int) []WikilinkCandidate {
+	if limit <= 0 {
+		limit = 12
+	}
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+
+	noteQuery := strings.TrimSpace(query)
+	headingQuery := ""
+	hasHash := false
+	if idx := strings.IndexByte(query, '#'); idx >= 0 {
+		noteQuery = strings.TrimSpace(query[:idx])
+		headingQuery = strings.ToLower(strings.TrimSpace(query[idx+1:]))
+		hasHash = true
+	}
+	nqLower := strings.ToLower(noteQuery)
+
+	type scoredCand struct {
+		cand  WikilinkCandidate
+		score int
+	}
+	var scored []scoredCand
+	exactFound := false
+
+	for _, rel := range d.sortedRels {
+		entry := d.notes[rel]
+		if entry == nil {
+			continue
+		}
+		baseNoExt := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
+		baseLower := strings.ToLower(baseNoExt)
+		if baseLower == nqLower || entry.TitleLower == nqLower || entry.RelLower == nqLower+".md" {
+			exactFound = true
+		}
+
+		noteScore := 0
+		switch {
+		case nqLower == "":
+			noteScore = 10
+		case baseLower == nqLower || entry.TitleLower == nqLower:
+			noteScore = 120
+		case strings.HasPrefix(baseLower, nqLower) || strings.HasPrefix(entry.TitleLower, nqLower):
+			noteScore = 90
+		case strings.Contains(baseLower, nqLower) || strings.Contains(entry.TitleLower, nqLower) || strings.Contains(entry.RelLower, nqLower):
+			noteScore = 70
+		case strings.Contains(entry.Pinyin, nqLower):
+			noteScore = 60
+		case isSubsequenceASCII(nqLower, entry.Pinyin) || isSubsequenceASCII(nqLower, baseLower):
+			noteScore = 40
+		default:
+			continue
+		}
+
+		if !hasHash {
+			display := baseNoExt
+			if dir := filepath.ToSlash(filepath.Dir(rel)); dir != "." && dir != "" {
+				display = baseNoExt + "  (" + dir + ")"
+			}
+			scored = append(scored, scoredCand{
+				cand:  WikilinkCandidate{RelPath: rel, Display: display},
+				score: noteScore,
+			})
+			continue
+		}
+
+		for hi, h := range entry.Headings {
+			hLow := entry.HeadingLowers[hi]
+			hPin := entry.HeadingPinyins[hi]
+			hScore := 0
+			switch {
+			case headingQuery == "":
+				hScore = 20
+			case strings.HasPrefix(hLow, headingQuery):
+				hScore = 80
+			case strings.Contains(hLow, headingQuery):
+				hScore = 60
+			case strings.Contains(hPin, headingQuery):
+				hScore = 45
+			default:
+				continue
+			}
+			scored = append(scored, scoredCand{
+				cand: WikilinkCandidate{
+					RelPath: rel,
+					Heading: h,
+					Display: baseNoExt + " › " + h,
+				},
+				score: noteScore + hScore,
+			})
+		}
+	}
+
+	slices.SortFunc(scored, func(a, b scoredCand) int {
+		if a.score != b.score {
+			return b.score - a.score
+		}
+		return strings.Compare(a.cand.RelPath, b.cand.RelPath)
+	})
+
+	out := make([]WikilinkCandidate, 0, min(limit, len(scored)+1))
+	for i := 0; i < len(scored) && len(out) < limit; i++ {
+		out = append(out, scored[i].cand)
+	}
+	if !hasHash && noteQuery != "" && !exactFound && len(out) < limit {
+		cleanNew := strings.TrimSuffix(noteQuery, ".md") + ".md"
+		out = append(out, WikilinkCandidate{
+			RelPath:   cleanNew,
+			Display:   strings.TrimSuffix(noteQuery, ".md"),
+			CreateNew: true,
+		})
+	}
+	return out
+}
+
+// SearchSectionsBM25 ranks section-level chunks across the entire vault using BM25F.
+func (d *VaultDaemon) SearchSectionsBM25(query, excludeAbsPath string, topK int) []NoteSnippet {
+	if topK <= 0 || strings.TrimSpace(query) == "" {
+		return nil
+	}
+	qTokens, _ := tokenizeBM25F("", "", "", query)
+	if len(qTokens) == 0 {
+		return nil
+	}
+
+	exclClean := ""
+	if strings.TrimSpace(excludeAbsPath) != "" {
+		if abs, err := filepath.Abs(excludeAbsPath); err == nil {
+			if eval, eErr := filepath.EvalSymlinks(abs); eErr == nil {
+				exclClean = eval
+			} else {
+				exclClean = filepath.Clean(abs)
+			}
+		}
+	}
+
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+
+	if d.totalChunks == 0 {
+		return nil
+	}
+	const k1 = 1.5
+	const b = 0.75
+	N := float64(d.totalChunks)
+
+	var best []NoteSnippet
+	for _, rel := range d.sortedRels {
+		entry := d.notes[rel]
+		if entry == nil || (exclClean != "" && entry.AbsPath == exclClean) {
+			continue
+		}
+		bestNoteScore := 0.0
+		bestExcerpt := ""
+		bestHeading := ""
+		for _, sec := range entry.Sections {
+			score := 0.0
+			normLen := 1 - b + b*(float64(sec.Length)/max(1.0, d.avgChunkLen))
+			for qTok, qWeight := range qTokens {
+				tf := sec.Tokens[qTok]
+				if tf == 0 {
+					continue
+				}
+				df := float64(d.docFreq[qTok])
+				idf := math.Log(1 + (N-df+0.5)/(df+0.5))
+				tfNorm := (float64(tf) * (k1 + 1)) / (float64(tf) + k1*normLen)
+				score += idf * tfNorm * float64(qWeight)
+			}
+			if score > bestNoteScore {
+				bestNoteScore = score
+				bestExcerpt = sec.Excerpt
+				bestHeading = sec.Heading
+			}
+		}
+		if bestNoteScore > 0 {
+			best = append(best, NoteSnippet{
+				Path:     entry.AbsPath,
+				Relative: entry.RelSlash,
+				Title:    entry.Title,
+				Heading:  bestHeading,
+				Snippet:  bestExcerpt,
+				Score:    bestNoteScore,
+			})
+		}
+	}
+
+	slices.SortFunc(best, func(a, b NoteSnippet) int {
+		if a.Score > b.Score {
+			return -1
+		}
+		if a.Score < b.Score {
+			return 1
+		}
+		return strings.Compare(a.Relative, b.Relative)
+	})
+	if len(best) > topK {
+		best = best[:topK]
+	}
+	return best
+}
+
+func isSubsequenceASCII(needle, haystack string) bool {
+	if needle == "" || len(needle) > len(haystack) {
+		return false
+	}
+	ni := 0
+	for i := 0; i < len(haystack) && ni < len(needle); i++ {
+		if haystack[i] == needle[ni] {
+			ni++
+		}
+	}
+	return ni == len(needle)
+}
+
+// Compact GB2312 / high-frequency CJK initial map + Unicode Han Pinyin boundary table for fast local initials
+var commonHanInitials = map[rune]byte{
+	'架': 'j', '构': 'g', '设': 's', '计': 'j', '系': 'x', '统': 't', '方': 'f', '案': 'a',
+	'算': 's', '法': 'f', '数': 's', '据': 'j', '库': 'k', '缓': 'h', '存': 'c', '网': 'w',
+	'络': 'l', '协': 'x', '安': 'a', '全': 'q', '加': 'j', '密': 'm', '日': 'r',
+	'记': 'j', '周': 'z', '报': 'b', '会': 'h', '议': 'y', '笔': 'b', '项': 'x', '目': 'm',
+	'规': 'g', '划': 'h', '测': 'c', '试': 's', '发': 'f', '布': 'b', '部': 'b', '署': 's',
+	'性': 'x', '能': 'n', '优': 'y', '化': 'h', '崩': 'b', '溃': 'k', '恢': 'h', '复': 'f',
+	'前': 'q', '端': 'd', '后': 'h', '服': 'f', '务': 'w', '接': 'j', '口': 'k', '文': 'w',
+	'模': 'm', '型': 'x', '向': 'x', '量': 'l', '检': 'j', '索': 's', '图': 't',
+	'谱': 'p', '双': 's', '链': 'l', '标': 'b', '签': 'q', '归': 'g', '档': 'd', '总': 'z',
+	'结': 'j', '读': 'd', '书': 's', '研': 'y', '究': 'j', '论': 'l', '导': 'd', '出': 'c',
+}
+
+// PinyinInitials extracts ASCII lowercase initials for mixed Chinese/English titles.
+func PinyinInitials(s string) string {
+	var b strings.Builder
+	prevASCII := false
+	for _, r := range strings.ToLower(s) {
+		if initByte, ok := commonHanInitials[r]; ok {
+			b.WriteByte(initByte)
+			prevASCII = false
+			continue
+		}
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			if !prevASCII {
+				b.WriteRune(r)
+				prevASCII = true
+			}
+		} else {
+			prevASCII = false
+		}
+	}
+	return b.String()
+}

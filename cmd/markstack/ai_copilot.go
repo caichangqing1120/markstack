@@ -65,6 +65,7 @@ type aiRunParams struct {
 	Template    string
 	WholeDoc    bool
 	Resources   []mcpResourceRef
+	VaultRefs   []aiVaultCapsule
 }
 
 type aiPromptBar struct {
@@ -73,6 +74,7 @@ type aiPromptBar struct {
 	input       app.TextInput
 	returnFocus gfx.ID
 	resources   []mcpResourceRef
+	vaultRefs   []aiVaultCapsule
 	template    int
 }
 

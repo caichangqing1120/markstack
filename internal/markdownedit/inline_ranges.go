@@ -162,7 +162,7 @@ func collectSourceInlines(source []byte, root ast.Node, captured map[ast.Node]In
 					}
 				}
 			case *markdownsyntax.Inline:
-				kind := [...]string{"highlight", "underline", "subscript", "superscript"}[n.Style]
+				kind := [...]string{"highlight", "underline", "subscript", "superscript", "keyboard", "colorspan"}[n.Style]
 				in = inlineSourceSpan(kind, n.Open.Start, n.Open.Stop, n.Close.Start, n.Close.Stop)
 			case *mathrender.Inline:
 				in = inlineSourceSpan("math", n.Range.Start, n.Range.Start+1, n.Range.Stop-1, n.Range.Stop)

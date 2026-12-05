@@ -34,9 +34,11 @@ const (
 )
 
 var (
-	proposalButtons     = controlTree.Sub(page, controlTree.Name("proposal-buttons"))
-	proposalHunkButtons = controlTree.Sub(page, controlTree.Name("proposal-hunk-buttons"))
-	exportPathID        = controlTree.ID(page, "export-proposal-path")
+	proposalButtons          = controlTree.Sub(page, controlTree.Name("proposal-buttons"))
+	proposalHunkButtons      = controlTree.Sub(page, controlTree.Name("proposal-hunk-buttons"))
+	proposalHunkAcceptNowIDs = controlTree.Sub(page, controlTree.Name("proposal-hunk-accept-now"))
+	proposalHunkRejectNowIDs = controlTree.Sub(page, controlTree.Name("proposal-hunk-reject-now"))
+	exportPathID             = controlTree.ID(page, "export-proposal-path")
 )
 
 type proposalReview struct {
@@ -192,6 +194,7 @@ func (state *model) enqueueEditProposal(proposal editproposal.Proposal, cancel f
 	}
 	if proposal.Status == editproposal.StatusPending {
 		review.diff, review.truncated = editproposal.BuildLineDiff(proposal.OriginalText, proposal.ProposedText, proposalPreviewLines)
+		review.ensureHunks(proposal)
 	}
 	manager.reviews[proposal.ID] = &review
 	if prior != "" && proposal.Status == editproposal.StatusStreaming {
@@ -393,9 +396,77 @@ func (state *model) currentExportReview() *exportReview {
 	return nil
 }
 
+func (state *model) stageProposalHunkImmediate(hunkIndex int, accept bool) bool {
+	proposal, review := state.currentProposal()
+	if proposal.Status != editproposal.StatusPending || proposal.Mode != editproposal.ModeReplace || review == nil || review.conflict || proposal.OriginalText == "" {
+		return false
+	}
+	review.ensureHunks(proposal)
+	if hunkIndex < 0 || hunkIndex >= len(review.hunks) {
+		return false
+	}
+	if err := state.proposalDocumentError(proposal.DocumentID, proposal.Generation, proposal.Path); err != nil {
+		state.showToast(err.Error(), err.Error())
+		return false
+	}
+	current := state.session.Current()
+	if !state.prepareDocumentNavigation() {
+		return false
+	}
+	committed := current.Editor.CommittedString()
+	if err := editproposal.ValidateRange(committed, proposal.Start, proposal.End); err != nil ||
+		editproposal.ComputeHash(committed) != proposal.BaseHash || committed[proposal.Start:proposal.End] != proposal.OriginalText {
+		review.conflict = true
+		state.invalidator.Invalidate()
+		return false
+	}
+	nl := current.Newline()
+	newBefore, newAfter := editproposal.StageSingleHunk(proposal.OriginalText, review.hunks, hunkIndex, accept, nl)
+	if accept && newBefore != proposal.OriginalText {
+		beforeSel := current.Editor.Selection()
+		afterRune := utf8.RuneCountInString(committed[:proposal.Start]) + utf8.RuneCountInString(newBefore)
+		afterSel := text.Range{Start: afterRune, End: afterRune}
+		if err := current.EditRange(proposal.Start, proposal.End, newBefore, session.RangeEditSelection{Before: beforeSel, After: afterSel}); err != nil {
+			state.showToast(err.Error(), err.Error())
+			return false
+		}
+		state.deactivateRenderedView(current)
+		state.syncDocumentGenerations()
+	}
+	if newAfter == newBefore {
+		status := editproposal.StatusAccepted
+		if !accept && newBefore == proposal.OriginalText {
+			status = editproposal.StatusRejected
+		}
+		state.finishEditProposal(proposal, status)
+		if accept {
+			state.showToast("已完成全部分段审阅", "All diff hunks reviewed")
+		}
+		return true
+	}
+	newCommitted := current.Editor.CommittedString()
+	newGen := state.documentGeneration(current)
+	newHash := editproposal.ComputeHash(newCommitted)
+	updated, ok := state.proposals.queue.UpdateProposal(proposal.ID, func(p *editproposal.Proposal) {
+		p.Generation = newGen
+		p.BaseHash = newHash
+		p.End = p.Start + len(newBefore)
+		p.OriginalText = newBefore
+		p.ProposedText = newAfter
+	})
+	if !ok {
+		return false
+	}
+	review.diff, review.truncated = editproposal.BuildLineDiff(updated.OriginalText, updated.ProposedText, proposalPreviewLines)
+	review.hunkSourceText = ""
+	review.ensureHunks(updated)
+	state.invalidator.Invalidate()
+	return true
+}
+
 func (state *model) proposalCardVisible() bool {
 	if state.settingsOpen || state.palette.query != nil || state.session.Pending() != nil || state.updates.prompt ||
-		state.mediaManager.open || state.diskWatch.confirm != nil || state.imageInspector.open || state.fileAction == fileActionTrashConfirm {
+		state.mediaManager.open || state.diskWatch.confirm != nil || state.imageInspector.open || state.fileAction == fileActionTrashConfirm || state.quickCapture.open {
 		return false
 	}
 	_, review := state.currentProposal()

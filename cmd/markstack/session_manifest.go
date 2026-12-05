@@ -67,6 +67,9 @@ func (state *model) currentSessionManifest() session.SessionManifest {
 }
 
 func (state *model) scheduleSessionManifest() {
+	if state.isDetachedWindow {
+		return
+	}
 	if state.sessionWriter == nil {
 		return
 	}

@@ -58,7 +58,7 @@ func TestCompactTitlebarKeepsActionsAndDragging(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot := driver.Snapshot()
-	for _, id := range []gfx.ID{fileMenuID, editModeID, splitModeID, readModeID} {
+	for _, id := range []gfx.ID{fileMenuID, editModeID, readModeID} {
 		found := false
 		for _, hit := range snapshot.Hits {
 			if hit.ID == id && hit.Bounds.X >= 70 && hit.Bounds.X+hit.Bounds.Width <= 740 && hit.Bounds.Y+hit.Bounds.Height <= topBarHeight {
@@ -285,12 +285,7 @@ func TestChromeKeyboardTabOrderSkipsDisabledControlsAndNamesEveryControl(t *test
 		}
 	}
 	if visited[splitModeID] {
-		t.Error("disabled split mode was not skipped")
-	}
-	for _, hit := range driver.Snapshot().Hits {
-		if hit.ID == splitModeID && !hit.Disabled {
-			t.Error("split mode is not exposed as disabled for rich text")
-		}
+		t.Error("split mode should live in View menu rather than primary titlebar")
 	}
 	titlebarOrder := []gfx.ID{sidebarToggleID, fileMenuID, paragraphMenuID, formatMenuID, viewMenuID, themeMenuID, newFileID, renderedModeID, editModeID, readModeID, findDocumentID, appearancePopoverID, topExportMenuID, settingsToggleID, outlineToggleID}
 	next := 0

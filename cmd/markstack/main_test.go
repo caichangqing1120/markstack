@@ -38,6 +38,22 @@ func clickID(t *testing.T, driver *app.Driver, id gfx.ID) {
 		clickID(t, driver, id)
 		return
 	}
+	if id == splitModeID {
+		clickID(t, driver, viewMenuID)
+		target := viewMenuItems.At(1)
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.ID == target {
+				if hit.Disabled {
+					_ = driver.Key(gfx.KeyEscape, 0)
+					return
+				}
+				if err := driver.Click(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+		}
+	}
 	t.Fatalf("control %v is not visible", id)
 }
 

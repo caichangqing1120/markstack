@@ -8,20 +8,81 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
     shell: bash
 
+env:
+  # Tests that assert macOS CoreText CJK wrapping metrics or macOS traffic-light titlebar layout.
+  MACOS_ONLY_TESTS: 'TestM11TopBarFitsResponsiveWindow|TestM14AiryChrome|TestM5DriverDiskWatcherProtectsDraftsAndStops|TestRenderedExplicitSelectionClearsSoftWrapAffinity|TestRenderedGraphemeReflowKeepsVisualRowsAligned|TestRenderedHeadingPreeditReservesRowsWithoutTouchingSource|TestRenderedInteriorLineEdgesKeepVisualAffinity|TestRenderedLineEdgeReplacementPreservesBOMCRLFAndUndo|TestRenderedLongMixedHeadingFitsNarrowInput|TestRenderedPlainBlocksReservePreeditRows|TestRenderedSoftWrapPointerKeepsBothSidesOfTheSameOffset|TestRenderedUpstreamCaretLeavesReaderAndMainCanvasUntouched|TestRenderedVirtualPreeditKeepsFollowingContentAndSourceIdentity|TestRichHTMLWrappedCJKDoesNotOverlapFollowingStyle|TestTitlebarPressRoutesMovementWithoutStealingCommands|TestUIRoleAdvanceUsesCanvasMeasurement'
+
 jobs:
-  quality:
-    name: Format, vet and bot tests
+  changes:
+    name: Classify changed files
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Classify changed files
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          run_all() {
+            echo "$1: running the full suite"
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          [ "$EVENT" != workflow_dispatch ] || run_all "manual run"
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            run_all "no base commit"
+          fi
+
+          changed=$(mktemp)
+          if [ "$EVENT" = pull_request ]; then
+            gh api "repos/$REPOSITORY/pulls/$NUMBER/files" --paginate --jq '.[].filename' > "$changed" ||
+              run_all "pull request file list unavailable"
+          else
+            gh api "repos/$REPOSITORY/compare/$BASE...$HEAD" --jq '.files[].filename' > "$changed" ||
+              run_all "push diff unavailable"
+            [ "$(wc -l < "$changed")" -lt 300 ] || run_all "diff hit 300-file cap"
+          fi
+
+          code=false
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+            docs/* | .github/ISSUE_TEMPLATE/* | *.md | LICENSE | NOTICE) ;;
+            *)
+              code=true
+              break
+              ;;
+            esac
+          done < "$changed"
+          echo "the change needs Go suite: $code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  quality:
+    name: Format, vet and policy tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -29,6 +90,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-Linux-${{ hashFiles('go.sum') }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22'
@@ -45,17 +111,19 @@ jobs:
         run: go mod verify
       - name: Vet the headless build
         run: go vet -tags vivahead ./...
-      - name: Test issue commands and PR policy
+      - name: Test issue commands, PR policy and preview validator
         run: node --test .github/scripts/*.test.cjs scripts/generate-preview-report.test.cjs
       - name: Test release tag routing
         run: bash scripts/release-tag.test.sh
       - name: Validate GitHub Actions workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color=false
 
-  linux-unit-and-cross:
+  linux-internal-and-cross:
     name: Linux internal race tests and cross-compile
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -63,8 +131,20 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-Linux-${{ hashFiles('go.sum') }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/go-build
+          key: go-race-internal-Linux-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-race-internal-Linux-${{ hashFiles('go.sum') }}-
+            go-race-internal-Linux-
       - name: Run internal tests with race detector
-        run: go test -race ./internal/... -count=1 -timeout=15m
+        run: go test -race ./internal/... -count=1 -timeout=12m
       - name: Cross-compile headless packages (linux/amd64)
         env:
           GOOS: linux
@@ -78,74 +158,16 @@ jobs:
           CGO_ENABLED: '0'
         run: go build -tags vivahead ./...
 
-  headless-preview:
-    name: Headless suite and automated UI preview verification
-    runs-on: macos-15
+  linux-race:
+    name: Linux vivahead race (${{ matrix.shard }}/6)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: '22'
-      - name: Run full headless vivahead suite
-        run: |
-          if ! go test -tags vivahead ./... -count=1 -json > headless-tests.json; then
-            python3 -c '
-          import json
-          failed = set()
-          outputs = {}
-          with open("headless-tests.json", errors="replace") as fh:
-              for line in fh:
-                  if not line.startswith("{"):
-                      continue
-                  ev = json.loads(line)
-                  key = (ev.get("Package", ""), ev.get("Test", ""))
-                  if ev.get("Action") == "output":
-                      outputs.setdefault(key, []).append(ev.get("Output", ""))
-                  elif ev.get("Action") == "fail" and key[1]:
-                      failed.add(key)
-          for key in sorted(failed):
-              print(f"=== FAILED {key[0]} {key[1]} ===")
-              print("".join(outputs.get(key, []))[-2000:])
-          if not failed:
-              for key in sorted(outputs):
-                  if not key[1]:
-                      tail = "".join(outputs[key])[-4000:]
-                      if "FAIL" in tail or "panic" in tail:
-                          print(f"=== PACKAGE FAILURE {key[0]} ===")
-                          print(tail)
-          '
-            exit 1
-          fi
-      - name: Capture headless Retina UI preview screenshots
-        env:
-          MARKSTACK_VISUAL_AUDIT_DIR: ${{ runner.temp }}/preview-shots
-        run: go test -tags vivahead ./cmd/markstack -run 'TestVisualAuditScreenshots|TestV04VisualAuditScreenshots' -count=1
-      - name: Verify PNGs and build visual preview gallery
-        run: node scripts/generate-preview-report.cjs "${{ runner.temp }}/preview-shots" "${{ runner.temp }}/preview-report" --min-count=20
-      - name: Upload UI preview gallery and headless logs
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: ui-preview-gallery
-          path: |
-            ${{ runner.temp }}/preview-report
-            headless-tests.json
-          retention-days: 14
-
-  macos:
-    name: macOS race tests (${{ matrix.shard }}/4)
-    runs-on: macos-15
-    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -153,30 +175,28 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
-      - name: Compute sharded test filter
+          cache: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-Linux-${{ hashFiles('go.sum') }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/go-build
+          key: go-race-cmd-Linux-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-race-cmd-Linux-${{ hashFiles('go.sum') }}-
+            go-race-cmd-Linux-
+      - name: Compute Linux vivahead test shard
         id: shard
         run: |
-          TESTS="$(go test -list '^Test' ./cmd/markstack | grep '^Test' | awk -v s='${{ matrix.shard }}' '(NR-1)%4==s')"
+          TESTS="$(go test -tags vivahead -list '^Test' ./cmd/markstack | grep '^Test' | grep -Ev "^(${MACOS_ONLY_TESTS})$" | awk -v s='${{ matrix.shard }}' '(NR-1)%6==s')"
           PATTERN="$(printf '%s\n' "$TESTS" | paste -sd '|' -)"
           printf 'run_regex=^(%s)$\n' "$PATTERN" >> "$GITHUB_OUTPUT"
-          if printf '%s\n' "$TESTS" | grep -Eq 'VisualCompare|ScreenshotCompare'; then
-            echo 'need_media_tools=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'need_media_tools=false' >> "$GITHUB_OUTPUT"
-          fi
-      - name: Install screenshot comparison tools
-        if: steps.shard.outputs.need_media_tools == 'true'
+      - name: Run vivahead shard with race detector
         run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            brew install ffmpeg
-          fi
-          if ! command -v rg >/dev/null; then
-            brew install ripgrep
-          fi
-      - name: Test native app shard with race detection
-        run: |
-          if ! go test -race ./cmd/markstack -count=1 -timeout=20m -run "${{ steps.shard.outputs.run_regex }}" -json > "native-tests-shard-${{ matrix.shard }}.json"; then
-            python3 -c '
+          if ! go test -tags vivahead -race ./cmd/markstack -count=1 -timeout=15m -run "${{ steps.shard.outputs.run_regex }}" -json > "linux-race-shard-${{ matrix.shard }}.json"; then
+            python3 - <<'PY' "linux-race-shard-${{ matrix.shard }}.json"
           import json, sys
           failed = set()
           outputs = {}
@@ -195,32 +215,115 @@ jobs:
               print("".join(outputs.get(key, []))[-2000:])
           if not failed:
               for key in sorted(outputs):
-                  if not key[1] and "panic: test timed out" in "".join(outputs[key]):
-                      print(f"=== TIMED OUT {key[0]} ===")
-                      print("".join(outputs[key])[-8000:])
-          ' "native-tests-shard-${{ matrix.shard }}.json"
+                  if not key[1]:
+                      tail = "".join(outputs[key])[-4000:]
+                      if "FAIL" in tail or "panic" in tail or "timed out" in tail:
+                          print(f"=== PACKAGE FAILURE {key[0]} ===")
+                          print(tail)
+          PY
             exit 1
           fi
-      - name: Compile the native application
-        if: matrix.shard == 0
-        run: go build -o "$RUNNER_TEMP/markstack" ./cmd/markstack
-      - name: Upload shard test results
+      - name: Upload shard test log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: macos-test-results-shard-${{ matrix.shard }}
-          path: native-tests-shard-*.json
+          name: linux-race-shard-${{ matrix.shard }}
+          path: linux-race-shard-*.json
           retention-days: 7
+
+  macos-verify-and-preview:
+    name: macOS verification and UI preview gallery
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-macOS-${{ hashFiles('go.sum') }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/Library/Caches/go-build
+          key: go-macos-verify-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-macos-verify-${{ hashFiles('go.sum') }}-
+            go-macos-verify-
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Run macOS-only tests with race detector
+        run: go test -race ./cmd/markstack -count=1 -timeout=10m -run "^(${MACOS_ONLY_TESTS})$"
+      - name: Run full headless vivahead suite on macOS
+        run: |
+          if ! go test -tags vivahead ./... -count=1 -timeout=15m -json > headless-tests.json; then
+            python3 - <<'PY' headless-tests.json
+          import json, sys
+          failed = set()
+          outputs = {}
+          with open(sys.argv[1], errors="replace") as fh:
+              for line in fh:
+                  if not line.startswith("{"):
+                      continue
+                  ev = json.loads(line)
+                  key = (ev.get("Package", ""), ev.get("Test", ""))
+                  if ev.get("Action") == "output":
+                      outputs.setdefault(key, []).append(ev.get("Output", ""))
+                  elif ev.get("Action") == "fail" and key[1]:
+                      failed.add(key)
+          for key in sorted(failed):
+              print(f"=== FAILED {key[0]} {key[1]} ===")
+              print("".join(outputs.get(key, []))[-2000:])
+          PY
+            exit 1
+          fi
+      - name: Capture headless Retina UI preview screenshots
+        env:
+          MARKSTACK_VISUAL_AUDIT_DIR: ${{ runner.temp }}/preview-shots
+        run: go test -tags vivahead ./cmd/markstack -run 'TestVisualAuditScreenshots|TestV04VisualAuditScreenshots' -count=1
+      - name: Verify PNGs and build visual preview gallery
+        run: node scripts/generate-preview-report.cjs "${{ runner.temp }}/preview-shots" "${{ runner.temp }}/preview-report" --min-count=20
+      - name: Compile the native macOS application
+        run: go build -o "$RUNNER_TEMP/markstack" ./cmd/markstack
+      - name: Upload UI preview gallery and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ui-preview-gallery
+          path: |
+            ${{ runner.temp }}/preview-report
+            headless-tests.json
+          retention-days: 14
 
   ci:
     name: CI
     if: always()
-    needs: [quality, linux-unit-and-cross, headless-preview, macos]
+    needs: [changes, quality, linux-internal-and-cross, linux-race, macos-verify-and-preview]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require every check to pass
+      - name: Require every applicable check to pass
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CODE_NEEDED: ${{ needs.changes.outputs.code }}
           CHECKS: ${{ toJSON(needs) }}
         run: |
-          node -e 'for (const [name, job] of Object.entries(JSON.parse(process.env.CHECKS))) { if (job.result !== "success") throw new Error(name + ": " + job.result); }'
+          node -e '
+            const checks = JSON.parse(process.env.CHECKS);
+            if (process.env.CHANGES_RESULT !== "success") {
+              throw new Error("changes: " + process.env.CHANGES_RESULT);
+            }
+            const allowed = process.env.CODE_NEEDED === "true" ? new Set(["success"]) : new Set(["success", "skipped"]);
+            for (const [name, job] of Object.entries(checks)) {
+              if (!allowed.has(job.result)) {
+                throw new Error(name + ": " + job.result);
+              }
+            }
+          '

@@ -34,6 +34,8 @@ type mediaManager struct {
 	scan                                  panelScan[markdownmedia.AuditResult]
 	selected                              map[string]bool
 	detail                                *markdownmedia.AuditedImage
+	previewRel                            string
+	thumbs                                map[string]mediaThumbEntry
 	status                                string
 	rows                                  ui.Rect
 	scroll, extent                        float32
@@ -63,6 +65,8 @@ func (state *model) scanMedia(recheck bool) {
 	if !recheck {
 		panel.selected = make(map[string]bool)
 		panel.result, panel.detail = markdownmedia.AuditResult{}, nil
+		panel.previewRel = ""
+		panel.thumbs = nil
 		panel.scroll = 0
 	}
 	panel.status = ""
@@ -148,7 +152,7 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 	canvas.PushFocusScope(mediaScope)
 	defer canvas.PopFocusScope()
 	canvas.TrapFocus(mediaScope)
-	width, height := min(float32(740), viewport.Width-44), min(float32(580), viewport.Height-58)
+	width, height := min(float32(820), viewport.Width-40), min(float32(580), viewport.Height-56)
 	if panel.confirming {
 		width = min(float32(440), viewport.Width-44)
 		height = 180
@@ -183,7 +187,7 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 			{mediaReferencedID, "ref", fmt.Sprintf(state.local("已引用 (%d)", "Referenced (%d)"), len(panel.result.Referenced)), ""},
 			{mediaOrphansID, "orphans", fmt.Sprintf(state.local("未引用 (%d)", "Unreferenced (%d)"), len(panel.result.Orphans)), ""},
 		}, true, palette, func(v string) {
-			panel.orphans, panel.scroll = v == "orphans", 0
+			panel.orphans, panel.scroll, panel.previewRel = v == "orphans", 0, ""
 		})
 		if panel.orphans && len(panel.result.Orphans) > 0 && panel.scan.ready == nil {
 			allSelected := state.allTrashableOrphansSelected()
@@ -198,8 +202,24 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 		canvas.Label(ellipsizeWeight(canvas, detail.Relative, width-124, state.uiSize(13), gfx.WeightMedium), ui.Rect{X: box.X + 104, Y: box.Y + 70, Width: width - 124, Height: 30}, gfx.TextStyle{Size: state.uiSize(13), Weight: gfx.WeightMedium, Color: palette.ink})
 	}
 	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + 108, Width: width - 2, Height: 1}, palette.border)
-	panel.rows = ui.Rect{X: box.X + 18, Y: box.Y + 114, Width: width - 36, Height: height - 170}
-	state.paintMediaRows(canvas, palette)
+	bodyRect := ui.Rect{X: box.X + 18, Y: box.Y + 114, Width: width - 36, Height: height - 170}
+	showSplitPreview := panel.detail == nil && bodyRect.Width >= 560
+	if showSplitPreview {
+		previewW := min(float32(280), max(210, bodyRect.Width*0.38))
+		listW := bodyRect.Width - previewW - 21
+		panel.rows = ui.Rect{X: bodyRect.X, Y: bodyRect.Y, Width: listW, Height: bodyRect.Height}
+		state.paintMediaRows(canvas, palette)
+		divX := bodyRect.X + listW + 10
+		canvas.Fill(ui.Rect{X: divX, Y: bodyRect.Y, Width: 1, Height: bodyRect.Height}, palette.border)
+		rows := panel.result.Referenced
+		if panel.orphans {
+			rows = panel.result.Orphans
+		}
+		state.paintMediaPreviewPane(canvas, palette, ui.Rect{X: divX + 11, Y: bodyRect.Y, Width: previewW, Height: bodyRect.Height}, state.activeMediaPreview(rows))
+	} else {
+		panel.rows = bodyRect
+		state.paintMediaRows(canvas, palette)
+	}
 	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + height - 52, Width: width - 2, Height: 1}, palette.border)
 	status := panel.status
 	if status == "" {
@@ -234,44 +254,54 @@ func (state *model) paintMediaRows(canvas *gfx.Canvas, palette colors) {
 	if panel.detail != nil {
 		count = len(panel.detail.Documents)
 	}
-	const rowHeight = 30
+	rowHeight := 44
+	if panel.detail != nil {
+		rowHeight = 32
+	}
 	panel.extent = max(0, float32(count*rowHeight)-panel.rows.Height)
 	panel.scroll = max(0, min(panel.scroll, panel.extent))
 	canvas.Clip(panel.rows)
 	defer canvas.Unclip()
-	for index := int(panel.scroll / rowHeight); index < count; index++ {
-		row := ui.Rect{X: panel.rows.X, Y: panel.rows.Y + float32(index*rowHeight) - panel.scroll, Width: panel.rows.Width, Height: rowHeight - 1}
+	for index := int(panel.scroll / float32(rowHeight)); index < count; index++ {
+		row := ui.Rect{X: panel.rows.X, Y: panel.rows.Y + float32(index*rowHeight) - panel.scroll, Width: panel.rows.Width, Height: float32(rowHeight - 2)}
 		if row.Y >= panel.rows.Y+panel.rows.Height {
 			break
 		}
-		label := func(value string, bounds ui.Rect, color ui.Color) {
-			canvas.Label(ellipsize(canvas, value, bounds.Width, 12), bounds, gfx.TextStyle{Size: 12, Color: color})
-		}
 		if panel.detail != nil {
-			label(panel.detail.Documents[index], row.Inset(gfx.Insets{Left: 8, Right: 8}), palette.ink)
+			canvas.Label(ellipsize(canvas, panel.detail.Documents[index], row.Width-16, 12), row.Inset(gfx.Insets{Left: 8, Right: 8}), gfx.TextStyle{Size: 12, Color: palette.ink})
 			continue
 		}
 		image, id := rows[index], mediaRows.At(index)
 		checked := panel.selected[image.Relative]
+		hovered := canvas.Hovered() == id
+		if hovered {
+			panel.previewRel = image.Relative
+		}
+		previewed := panel.previewRel == image.Relative
 		if checked {
 			canvas.Rounded(row, radiusSM, palette.selected)
-		} else if canvas.Hovered() == id || canvas.FocusVisible() == id {
+		} else if hovered || previewed || canvas.FocusVisible() == id {
 			canvas.Rounded(row, radiusSM, palette.hover)
 		}
-		textX := row.X + 8
+		curX := row.X + 8
 		suffix := fmt.Sprintf(state.local("%s · %d 篇引用", "%s · %d refs"), formatByteSize(image.Bytes), len(image.Documents))
 		options := gfx.HitOptions{Role: gfx.RoleButton, Hint: suffix}
 		if panel.orphans {
 			disabled := !image.Trashable() || panel.result.Incomplete || panel.scan.ready != nil || !workspace.TrashAvailable()
-			paintCheckboxVisual(canvas, ui.Rect{X: row.X + 8, Y: row.Y + (row.Height-15)/2, Width: 15, Height: 15}, checked, disabled, palette)
-			textX = row.X + 30
+			paintCheckboxVisual(canvas, ui.Rect{X: curX, Y: row.Y + (row.Height-15)/2, Width: 15, Height: 15}, checked, disabled, palette)
+			curX += 22
 			suffix = formatByteSize(image.Bytes)
 			options = gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: checked, Disabled: disabled}
 		}
-		label(image.Relative, ui.Rect{X: textX, Y: row.Y, Width: max(40, row.X+row.Width-156-textX), Height: row.Height}, palette.ink)
-		label(suffix, ui.Rect{X: row.X + row.Width - 150, Y: row.Y, Width: 142, Height: row.Height}, palette.muted)
+		thumbBox := ui.Rect{X: curX, Y: row.Y + (row.Height-30)/2, Width: 30, Height: 30}
+		paintMediaThumbBox(canvas, state.mediaThumb(panel.root, image.Relative), image.Relative, thumbBox, palette)
+		textX := curX + 38
+		textW := max(40, row.X+row.Width-10-textX)
+		canvas.Label(ellipsizeWeight(canvas, image.Relative, textW, state.uiSize(12), gfx.WeightMedium), ui.Rect{X: textX, Y: row.Y + 4, Width: textW, Height: 18}, gfx.TextStyle{Size: state.uiSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
+		canvas.Label(ellipsize(canvas, suffix, textW, state.uiSize(11)), ui.Rect{X: textX, Y: row.Y + 22, Width: textW, Height: 16}, gfx.TextStyle{Size: state.uiSize(11), Color: palette.muted})
 		canvas.HitWithOptions(id, row, image.Relative, options)
 		if !options.Disabled && canvas.Clicked(id) {
+			panel.previewRel = image.Relative
 			if !panel.orphans {
 				panel.detail, panel.scroll = &image, 0
 				return

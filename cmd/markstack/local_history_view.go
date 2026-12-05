@@ -11,7 +11,19 @@ import (
 
 	"markstack/internal/historydiff"
 	"markstack/internal/icons"
+	"markstack/internal/session"
 )
+
+func (state *model) snapshotReasonLabel(reason string) string {
+	switch reason {
+	case session.SnapshotReasonAutoSave:
+		return state.local("自动保存", "Auto-save")
+	case session.SnapshotReasonBeforeRestore:
+		return state.local("恢复前备份", "Pre-restore")
+	default:
+		return state.local("手动保存", "Saved")
+	}
+}
 
 var (
 	localHistoryDeleteIDs  = controlTree.Sub(page, controlTree.Name("local-history-delete"))
@@ -140,7 +152,8 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 			}
 			relTime := historydiff.RelativeTime(entry.Timestamp, now, zh)
 			stamp := entry.Timestamp.Local().Format("01-02 15:04:05")
-			meta := fmt.Sprintf(state.local("%d 行 · %.1f KiB", "%d lines · %.1f KiB"), entry.Lines, float64(entry.Size)/1024.0)
+			reasonTag := state.snapshotReasonLabel(entry.Reason)
+			meta := fmt.Sprintf(state.local("%d 行 · %.1f KiB · %s", "%d lines · %.1f KiB · %s"), entry.Lines, float64(entry.Size)/1024.0, reasonTag)
 			titleColor := palette.ink
 			if i == h.selected {
 				titleColor = palette.accent
@@ -182,10 +195,27 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 			h.showFull = value == "full"
 			h.diffScroll = 0
 		})
-		summary := fmt.Sprintf("+%d  -%d", h.diff.Added, h.diff.Removed)
-		canvas.Label(summary, ui.Rect{X: paneX + 184, Y: modeY, Width: paneW - 184, Height: 26}, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightMedium, Color: palette.muted, Mono: true})
+		if !h.showFull {
+			dirX := paneX + 182
+			addText := fmt.Sprintf("+%d", h.diff.Added)
+			remText := fmt.Sprintf("-%d", h.diff.Removed)
+			addW := canvas.TextWidthStyle(addText, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Mono: true}) + 6
+			remW := canvas.TextWidthStyle(remText, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Mono: true}) + 6
+			canvas.Label(addText, ui.Rect{X: dirX, Y: modeY, Width: addW, Height: 26}, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Color: palette.success, Mono: true})
+			canvas.Label(remText, ui.Rect{X: dirX + addW + 2, Y: modeY, Width: remW, Height: 26}, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Color: palette.danger, Mono: true})
+			hintX := dirX + addW + remW + 10
+			if avail := paneX + paneW - hintX; avail >= 72 {
+				dirLabel := state.local("所选快照 → 当前文档", "Snapshot → Current")
+				canvas.Label(ellipsize(canvas, dirLabel, avail, state.uiSize(11)), ui.Rect{X: hintX, Y: modeY, Width: avail, Height: 26}, gfx.TextStyle{Size: state.uiSize(11), Color: palette.muted})
+			}
+		}
 
-		h.diffRect = ui.Rect{X: paneX, Y: modeY + 34, Width: paneW, Height: bodyH - 34}
+		diffTop := modeY + 34
+		diffH := bodyH - 34
+		if !h.showFull && (h.diff.Added > 0 || h.diff.Removed > 0) {
+			diffH -= 20
+		}
+		h.diffRect = ui.Rect{X: paneX, Y: diffTop, Width: paneW, Height: max(60, diffH)}
 		canvas.RoundedBorder(h.diffRect, radiusMD, 1, palette.border, palette.bar)
 
 		const lineH = float32(20)
@@ -239,6 +269,10 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 				canvas.Label(ellipsize(canvas, dl.Text, h.diffRect.Width-36, 11.5), ui.Rect{X: h.diffRect.X + 26, Y: y, Width: h.diffRect.Width - 36, Height: lineH}, gfx.TextStyle{Size: 11.5, Color: textColor, Mono: true})
 			}
 			canvas.Unclip()
+			if h.diff.Added > 0 || h.diff.Removed > 0 {
+				note := state.local("注：绿行为当前较快照新增，点击「恢复此版本」将还原为左侧所选快照（恢复前自动备份当前内容）", "Note: Green lines were added after this snapshot; restoring reverts to the snapshot (current state is auto-backed up)")
+				canvas.Label(ellipsize(canvas, note, paneW, state.uiSize(10.5)), ui.Rect{X: paneX + 2, Y: h.diffRect.Y + h.diffRect.Height + 4, Width: paneW - 4, Height: 16}, gfx.TextStyle{Size: state.uiSize(10.5), Color: palette.muted})
+			}
 		}
 	}
 

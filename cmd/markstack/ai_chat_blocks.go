@@ -78,6 +78,13 @@ func aiMessageHasCodeBlocks(message *aiChatMessage) bool {
 	return false
 }
 
+func aiMessageIsSingleCodeOnly(message *aiChatMessage) bool {
+	if len(message.blocks) != 1 || message.blocks[0].Kind != aiclient.BlockCode {
+		return false
+	}
+	return strings.TrimSpace(message.blocks[0].Text) != ""
+}
+
 func aiReasonExpanded(message *aiChatMessage) bool {
 	if message.reasoning == "" {
 		return false
@@ -159,47 +166,27 @@ func wrapAICodeLines(canvas *gfx.Canvas, lines [][]aiCodeSpan, maxW, codeSize fl
 	if maxW <= 0 {
 		return lines
 	}
+	style := gfx.TextStyle{Size: codeSize, Mono: true}
+	measure := func(s string) float32 {
+		return canvas.TextWidthStyle(s, style)
+	}
 	var out [][]aiCodeSpan
 	for _, segs := range lines {
 		if len(segs) == 0 {
 			out = append(out, nil)
 			continue
 		}
-		var cur []aiCodeSpan
-		var curW float32
-		flush := func() {
-			out = append(out, cur)
-			cur = nil
-			curW = 0
+		tokens := make([]aiclient.StyledToken, len(segs))
+		for i, seg := range segs {
+			tokens[i] = aiclient.StyledToken{Text: seg.text, Hex: seg.hex}
 		}
-		for _, seg := range segs {
-			style := gfx.TextStyle{Size: codeSize, Mono: true}
-			w := canvas.TextWidthStyle(seg.text, style)
-			if curW+w <= maxW {
-				cur = append(cur, seg)
-				curW += w
-				continue
+		wrapped := aiclient.WrapStyledLine(tokens, maxW, measure)
+		for _, wLine := range wrapped {
+			row := make([]aiCodeSpan, len(wLine))
+			for i, tok := range wLine {
+				row[i] = aiCodeSpan{text: tok.Text, hex: tok.Hex}
 			}
-			var chunk strings.Builder
-			for _, r := range seg.text {
-				rs := string(r)
-				rw := canvas.TextWidthStyle(rs, style)
-				if curW+rw > maxW && (curW > 0 || chunk.Len() > 0) {
-					if chunk.Len() > 0 {
-						cur = append(cur, aiCodeSpan{text: chunk.String(), hex: seg.hex})
-						chunk.Reset()
-					}
-					flush()
-				}
-				chunk.WriteRune(r)
-				curW += rw
-			}
-			if chunk.Len() > 0 {
-				cur = append(cur, aiCodeSpan{text: chunk.String(), hex: seg.hex})
-			}
-		}
-		if len(cur) > 0 {
-			out = append(out, cur)
+			out = append(out, row)
 		}
 	}
 	return out

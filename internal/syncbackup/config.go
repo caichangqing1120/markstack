@@ -26,12 +26,13 @@ var ErrCorruptConfig = errors.New("sync configuration is corrupt")
 
 // Config persists non-secret sync & backup settings.
 type Config struct {
-	Version         int    `json:"version"`
-	Provider        string `json:"provider,omitempty"`
-	AutoSync        bool   `json:"autoSync,omitempty"`
-	SyncPreferences bool   `json:"syncPreferences"`
-	SyncAIConfig    bool   `json:"syncAIConfig"`
-	SyncWorkspace   bool   `json:"syncWorkspace"`
+	Version          int    `json:"version"`
+	Provider         string `json:"provider,omitempty"`
+	AutoSync         bool   `json:"autoSync,omitempty"`
+	SyncPreferences  bool   `json:"syncPreferences"`
+	SyncAIConfig     bool   `json:"syncAIConfig"`
+	SyncWorkspace    bool   `json:"syncWorkspace"`
+	SyncMediaAndRich bool   `json:"syncMediaAndRich,omitempty"`
 
 	WebDAVEndpoint string `json:"webdavEndpoint,omitempty"`
 	WebDAVUsername string `json:"webdavUsername,omitempty"`

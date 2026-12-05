@@ -32,6 +32,8 @@ const (
 
 type paletteEntry struct {
 	zh, en, detail, shortcut string
+	badge                    string
+	indent                   int
 	run                      func()
 }
 
@@ -205,7 +207,7 @@ func (panel *commandPalette) filterQuery(rawQuery string) {
 	for index, entry := range panel.entries {
 		if query == "" {
 			panel.results = append(panel.results, index)
-		} else if score := max(paletteScore(characters, entry.zh), paletteScore(characters, entry.en), paletteScore(characters, entry.detail)/2); score > 0 {
+		} else if score := max(paletteScore(characters, entry.zh), paletteScore(characters, entry.en), paletteScore(characters, entry.badge), paletteScore(characters, entry.detail)/2); score > 0 {
 			matches = append(matches, match{index, score})
 		}
 	}
@@ -392,13 +394,29 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, theme ui.Theme, pale
 		label := local(entry.zh, entry.en)
 		caption := row.Inset(gfx.Insets{Left: 12, Right: 12})
 		if entry.shortcut != "" {
-			badgeWidth := canvas.TextWidthWeight(entry.shortcut, 11, gfx.WeightMedium) + 14
+			shortcutStyle := gfx.TextStyle{Size: 11, Weight: gfx.WeightMedium, Color: palette.inkSecondary, Mono: panel.mode == paletteModeHeadings}
+			badgeWidth := canvas.TextWidthStyle(entry.shortcut, shortcutStyle) + 14
 			badge := ui.Rect{X: row.X + row.Width - badgeWidth - 10, Y: row.Y + (row.Height-20)/2, Width: badgeWidth, Height: 20}
 			canvas.Rounded(badge, 5, palette.well)
-			canvas.LabelCenter(entry.shortcut, badge, gfx.TextStyle{Size: 11, Weight: gfx.WeightMedium, Color: palette.inkSecondary})
+			canvas.LabelCenter(entry.shortcut, badge, shortcutStyle)
 			caption.Width -= badgeWidth + 10
 		}
-		if panel.files {
+		if entry.badge != "" {
+			indentPx := float32(min(max(0, entry.indent), 4)) * 14
+			caption.X += indentPx
+			caption.Width = max(40, caption.Width-indentPx)
+			pillW := float32(26)
+			pill := ui.Rect{X: caption.X, Y: row.Y + (row.Height-19)/2, Width: pillW, Height: 19}
+			pillFill, pillInk := palette.well, palette.inkSecondary
+			if selected {
+				pillFill, pillInk = palette.elevated.Mix(palette.accent, 0.16), palette.accent
+			}
+			canvas.Rounded(pill, 5, pillFill)
+			canvas.LabelCenter(entry.badge, pill, gfx.TextStyle{Size: 10.5, Weight: gfx.WeightSemibold, Color: pillInk, Mono: true})
+			caption.X += pillW + 8
+			caption.Width = max(40, caption.Width-(pillW+8))
+		}
+		if panel.mode == paletteModeFiles && entry.detail != "" {
 			caption.Height = 20
 			canvas.Label(ellipsize(canvas, entry.detail, caption.Width, 10.5), ui.Rect{X: caption.X, Y: row.Y + 21, Width: caption.Width, Height: 14}, gfx.TextStyle{Size: 10.5, Color: palette.muted})
 		}

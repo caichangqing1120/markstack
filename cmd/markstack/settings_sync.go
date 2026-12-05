@@ -31,6 +31,7 @@ var (
 	syncScopePrefsID       = controlTree.ID(page, "sync-scope-prefs")
 	syncScopeAIID          = controlTree.ID(page, "sync-scope-ai")
 	syncScopeWorkspaceID   = controlTree.ID(page, "sync-scope-workspace")
+	syncScopeMediaID       = controlTree.ID(page, "sync-scope-media")
 
 	syncDAVEndpointID = controlTree.ID(page, "sync-dav-endpoint")
 	syncDAVUserID     = controlTree.ID(page, "sync-dav-user")
@@ -50,15 +51,16 @@ var (
 )
 
 type syncForm struct {
-	provider        string
-	providerOpen    bool
-	providerAnchor  ui.Rect
-	autoSync        bool
-	syncPreferences bool
-	syncAIConfig    bool
-	syncWorkspace   bool
-	fields          map[gfx.ID]*app.TextInput
-	feedback        string
+	provider         string
+	providerOpen     bool
+	providerAnchor   ui.Rect
+	autoSync         bool
+	syncPreferences  bool
+	syncAIConfig     bool
+	syncWorkspace    bool
+	syncMediaAndRich bool
+	fields           map[gfx.ID]*app.TextInput
+	feedback         string
 }
 
 func (state *model) initSyncForm() {
@@ -68,13 +70,14 @@ func (state *model) initSyncForm() {
 	}
 	sec := state.sync.secrets
 	form := &syncForm{
-		provider:        cfg.Provider,
-		autoSync:        cfg.AutoSync,
-		syncPreferences: cfg.SyncPreferences,
-		syncAIConfig:    cfg.SyncAIConfig,
-		syncWorkspace:   cfg.SyncWorkspace,
-		fields:          make(map[gfx.ID]*app.TextInput),
-		feedback:        state.sync.feedback,
+		provider:         cfg.Provider,
+		autoSync:         cfg.AutoSync,
+		syncPreferences:  cfg.SyncPreferences,
+		syncAIConfig:     cfg.SyncAIConfig,
+		syncWorkspace:    cfg.SyncWorkspace,
+		syncMediaAndRich: cfg.SyncMediaAndRich,
+		fields:           make(map[gfx.ID]*app.TextInput),
+		feedback:         state.sync.feedback,
 	}
 	for id, value := range map[gfx.ID]string{
 		syncPassphraseID:  sec.Passphrase,
@@ -128,6 +131,7 @@ func (form *syncForm) build(prev syncbackup.Config) (syncbackup.Config, syncback
 	cfg.SyncPreferences = form.syncPreferences
 	cfg.SyncAIConfig = form.syncAIConfig
 	cfg.SyncWorkspace = form.syncWorkspace
+	cfg.SyncMediaAndRich = form.syncMediaAndRich
 	cfg.WebDAVEndpoint = form.value(syncDAVEndpointID)
 	cfg.WebDAVUsername = form.value(syncDAVUserID)
 	cfg.WebDAVPath = form.value(syncDAVPathID)
@@ -190,8 +194,8 @@ func (view settingsView) syncSectionContentHeight() float32 {
 	card1 := view.groupHeight(1, 1)
 	// Card 2: Cloud Sync (provider dropdown + provider rows + auto toggle + sync actions)
 	card2 := view.groupHeight(1+view.syncProviderRows(), 2)
-	// Card 3: Sync Scope (3 subtitle toggle rows)
-	card3 := view.groupHeight(0, 3)
+	// Card 3: Sync Scope (4 subtitle toggle rows)
+	card3 := view.groupHeight(0, 4)
 	return card1 + view.groupGap() + card2 + view.groupGap() + card3
 }
 
@@ -339,7 +343,7 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 	bounds.Y += view.groupHeight(1+providerRows, 2) + view.groupGap()
 
 	// Card 3: Sync Content Scope
-	card3 := view.groupSized(bounds, local("同步内容", "Sync Scope"), 3*subRowH)
+	card3 := view.groupSized(bounds, local("同步内容", "Sync Scope"), 4*subRowH)
 	cy := card3.Y
 	pLabel := local("偏好设置", "Preferences")
 	pSub := local("外观主题、语言、字号、排版与导出偏好及快捷键", "Appearance, language, writing/export preferences & shortcuts")
@@ -354,9 +358,15 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 	}
 	cy += subRowH
 	wLabel := local("当前工作区 Markdown 笔记", "Active workspace Markdown notes")
-	wSub := local("仅备份当前工作区内的 .md 文档，不含图片附件与隐藏目录", "Backs up .md notes in the open workspace; excludes images & dotfiles")
+	wSub := local("备份当前工作区内的 .md 文档（不含隐藏目录）", "Backs up .md notes in the open workspace (excludes dotfiles)")
 	if view.switchControl(syncScopeWorkspaceID, view.rowAt(card3, cy, subRowH, true, wLabel, wSub, 48), wLabel, form.syncWorkspace, !busy) {
 		form.syncWorkspace = !form.syncWorkspace
+	}
+	cy += subRowH
+	mLabel := local("本地图片附件与 .mh 富文本", "Local image assets & .mh rich notes")
+	mSub := local("包含 .mh 富文本与单张 ≤ 5 MB 的本地图片（总计 ≤ 32 MB，免云图床多端不裂图）", "Includes .mh notes and local images ≤ 5 MB each (32 MB total cap)")
+	if view.switchControl(syncScopeMediaID, view.rowAt(card3, cy, subRowH, true, mLabel, mSub, 48), mLabel, form.syncMediaAndRich, !busy) {
+		form.syncMediaAndRich = !form.syncMediaAndRich
 	}
 }
 

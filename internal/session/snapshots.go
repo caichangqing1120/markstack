@@ -15,6 +15,10 @@ import (
 const (
 	maxSnapshotsPerFile = 20
 	maxSnapshotBytes    = 512 << 10
+
+	SnapshotReasonManual        = "manual"
+	SnapshotReasonAutoSave      = "autosave"
+	SnapshotReasonBeforeRestore = "before-restore"
 )
 
 // SnapshotEntry describes a saved local file revision.
@@ -24,6 +28,7 @@ type SnapshotEntry struct {
 	SHA256    string    `json:"sha256"`
 	Size      int       `json:"size"`
 	Lines     int       `json:"lines"`
+	Reason    string    `json:"reason,omitempty"`
 }
 
 // SnapshotStore manages deduplicated bounded local file history outside Git.
@@ -43,8 +48,13 @@ func DefaultSnapshotDir() string {
 	return filepath.Join(base, "markstack", "snapshots")
 }
 
-// Record stores a deduplicated snapshot if content is within bounds and differs from the latest.
+// Record stores a deduplicated manual snapshot if content is within bounds and differs from the latest.
 func (s SnapshotStore) Record(filePath string, content []byte) (SnapshotEntry, error) {
+	return s.RecordWithReason(filePath, content, SnapshotReasonManual)
+}
+
+// RecordWithReason stores a deduplicated snapshot tagged with its trigger reason.
+func (s SnapshotStore) RecordWithReason(filePath string, content []byte, reason string) (SnapshotEntry, error) {
 	if s.Dir == "" || filePath == "" || len(content) == 0 || len(content) > maxSnapshotBytes {
 		return SnapshotEntry{}, errors.New("snapshot skipped")
 	}
@@ -67,6 +77,7 @@ func (s SnapshotStore) Record(filePath string, content []byte) (SnapshotEntry, e
 		SHA256:    digest,
 		Size:      len(content),
 		Lines:     strings.Count(string(content), "\n") + 1,
+		Reason:    reason,
 	}
 	dataPath := filepath.Join(bucket, id+".snap")
 	if err := os.WriteFile(dataPath, content, 0600); err != nil {

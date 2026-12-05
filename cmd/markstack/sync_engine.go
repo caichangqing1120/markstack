@@ -169,6 +169,17 @@ func (state *model) collectBackupFiles(cfg syncbackup.Config) (map[string][]byte
 			return nil, err
 		}
 	}
+	if cfg.SyncMediaAndRich && state.session.Root != "" {
+		extra, err := syncbackup.CollectWorkspaceRichAndMedia(state.session.Root, syncbackup.MaxSyncAssetFileBytes, syncbackup.MaxSyncAssetsTotalBytes)
+		if err != nil {
+			return nil, err
+		}
+		for name, data := range extra {
+			if _, exists := files[name]; !exists {
+				files[name] = data
+			}
+		}
+	}
 	return files, nil
 }
 

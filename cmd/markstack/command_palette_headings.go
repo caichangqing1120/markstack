@@ -33,18 +33,21 @@ func (state *model) paletteHeadingEntries() []paletteEntry {
 	if cur == nil {
 		return nil
 	}
+	source := cur.Text()
 	if len(state.outlines) == 0 && cur.Kind == workspace.MarkdownKind {
-		state.outlines = outlineOf(cur.Text())
+		state.outlines = outlineOf(source)
 	}
 	entries := make([]paletteEntry, 0, len(state.outlines))
 	for index, entry := range state.outlines {
 		idx := index
-		indent := strings.Repeat("  ", max(0, entry.Level-1))
-		label := fmt.Sprintf("%sH%d · %s", indent, entry.Level, entry.Title)
+		offset := max(0, min(entry.start, len(source)))
+		lineNo := strings.Count(source[:offset], "\n") + 1
 		entries = append(entries, paletteEntry{
-			zh:     label,
-			en:     label,
-			detail: state.local("当前文档标题", "Heading in current note"),
+			zh:       entry.Title,
+			en:       entry.Title,
+			badge:    fmt.Sprintf("H%d", entry.Level),
+			indent:   max(0, entry.Level-1),
+			shortcut: fmt.Sprintf("L%d", lineNo),
 			run: func() {
 				state.navigateOutline(idx)
 			},

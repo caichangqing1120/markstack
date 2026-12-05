@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image/color"
 	"os"
 	"path/filepath"
 	"testing"
@@ -91,13 +92,13 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 
 	// 1. Local History Diff Modal (Light + Dark)
 	cur := state.session.Current()
-	state.recordLocalSnapshot(cur)
+	state.recordLocalSnapshotWithReason(cur, session.SnapshotReasonManual)
 	time.Sleep(5 * time.Millisecond)
 	cur.Editor.Insert("\n### Export Highlight\n\n```go\nfunc Hello() {}\n```\n")
 	if err := state.session.Save(state.session.Active, ""); err != nil {
 		t.Fatal(err)
 	}
-	state.recordLocalSnapshot(cur)
+	state.recordLocalSnapshotWithReason(cur, session.SnapshotReasonAutoSave)
 	state.openLocalHistory()
 	if len(state.localHistory.entries) >= 2 {
 		state.localHistory.selected = 1
@@ -112,7 +113,20 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 	capture("13-v04-stats-goal-light", false)
 	state.statsOpen = false
 
-	// 3. Media Manager with Vector Checkboxes & Select All
+	// 3. Media Manager with Real PNG Thumbnails, Live Split Preview & Select All
+	assetsDir := filepath.Join(wsRoot, "assets")
+	if err := os.MkdirAll(assetsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(assetsDir, "unused-hero.png"), makeTestPNGBytes(t, 320, 200, color.RGBA{R: 47, G: 107, B: 235, A: 255}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(assetsDir, "cover.png"), makeTestPNGBytes(t, 240, 160, color.RGBA{R: 21, G: 128, B: 61, A: 255}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(assetsDir, "old-diagram.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	state.mediaManager.open = true
 	state.mediaManager.orphans = true
 	state.mediaManager.root = wsRoot

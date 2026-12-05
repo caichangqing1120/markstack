@@ -989,6 +989,16 @@ func paintAIChipRow(canvas *gfx.Canvas, palette colors, x, y, width float32, cou
 	}
 }
 
+func paintAISoftChipRow(canvas *gfx.Canvas, palette colors, x, y, width float32, count int, chip func(int) (gfx.ID, string, bool, func())) {
+	width = max(1, (width-float32(count-1)*4)/float32(count))
+	for index := range count {
+		id, label, selected, run := chip(index)
+		paintSoftToggle(canvas, id, label, label, gfx.Icon{}, ui.Rect{X: x + float32(index)*(width+4), Y: y, Width: width, Height: 24}, selected, false, palette, func() {
+			canvas.AfterPaint(run)
+		})
+	}
+}
+
 func paintAIButton(canvas *gfx.Canvas, palette colors, id gfx.ID, label string, bounds ui.Rect, selected bool, run func()) {
 	variant := btnSecondary
 	if selected {

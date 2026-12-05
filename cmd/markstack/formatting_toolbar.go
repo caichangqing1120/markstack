@@ -114,7 +114,7 @@ var formatGroups = [][]formatTool{
 		{id: formatInsertMenuID, zh: "插入块元素", en: "Insert block", icon: icons.Plus, dropdown: true},
 	},
 	{
-		{id: formatAIID, zh: "AI 助手", en: "AI Assistant", icon: icons.NotebookPen},
+		{id: formatAIID, zh: "AI 写作", en: "AI Write", icon: icons.NotebookPen},
 	},
 }
 
@@ -297,7 +297,7 @@ func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, b
 		barFill = state.markdownAppearance(palette).palette.background
 	}
 	canvas.Fill(bounds, barFill)
-	canvas.Fill(ui.Rect{X: bounds.X, Y: bounds.Y + bounds.Height - 1, Width: bounds.Width, Height: 1}, palette.border)
+	canvas.Fill(ui.Rect{X: bounds.X, Y: bounds.Y + bounds.Height - 1, Width: bounds.Width, Height: 1}, palette.border.WithAlpha(0.75))
 
 	const padX = float32(12)
 	const btnH = float32(26)
@@ -325,7 +325,7 @@ func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, b
 		headingW = 54
 	}
 	insertW := float32(76)
-	aiW := float32(52)
+	aiW := float32(68)
 	if compact {
 		insertW = 30
 		aiW = iconBtnW
@@ -360,7 +360,7 @@ func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, b
 			case formatAIID:
 				w = aiW
 				if !compact {
-					tool.caption = "AI"
+					tool.caption = state.local("AI 写作", "AI Write")
 				}
 			}
 			if prevGroup >= 0 {

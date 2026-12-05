@@ -64,8 +64,8 @@ func TestCommandPalettePrefixSwitchingAndRichHTMLFiles(t *testing.T) {
 	if len(state.palette.results) != 1 {
 		t.Fatalf("expected 1 heading match for #arch, got %d (%+v)", len(state.palette.results), state.palette.entries)
 	}
-	if got := state.palette.entries[state.palette.results[0]].en; got != "  H2 · Architecture" {
-		t.Fatalf("matched heading = %q, want %q", got, "  H2 · Architecture")
+	if got := state.palette.entries[state.palette.results[0]]; got.en != "Architecture" || got.badge != "H2" || got.indent != 1 || got.shortcut != "L5" {
+		t.Fatalf("matched heading = %+v, want title=Architecture badge=H2 indent=1 shortcut=L5", got)
 	}
 
 	state.palette.query = text.NewEditor("> history")

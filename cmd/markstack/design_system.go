@@ -249,7 +249,7 @@ func paintStyledButton(canvas *gfx.Canvas, id gfx.ID, caption, label string, ico
 		if disabled {
 			fill, border, foreground = palette.bar, palette.border, palette.inkDisabled
 		} else if hovered || pressed {
-			fill, border, foreground = palette.dangerBg, palette.danger.WithAlpha(0.45), palette.danger
+			fill, border, foreground = palette.elevated.Mix(palette.danger, 0.14), palette.danger.WithAlpha(0.45), palette.danger
 		} else {
 			fill, foreground = palette.elevated, palette.danger
 		}
@@ -297,6 +297,55 @@ func paintStyledButton(canvas *gfx.Canvas, id gfx.ID, caption, label string, ico
 		}
 	}
 	canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: label, Disabled: disabled, Selected: active})
+	if !disabled && canvas.Clicked(id) && action != nil {
+		action()
+	}
+}
+
+// paintSoftToggle renders a low-glare toggle pill/chip whose active state uses an opaque
+// accent tint instead of a solid Primary block, keeping visual hierarchy subordinate to CTAs.
+func paintSoftToggle(canvas *gfx.Canvas, id gfx.ID, caption, label string, icon gfx.Icon, bounds ui.Rect, selected, disabled bool, palette colors, action func()) {
+	if label == "" {
+		label = caption
+	}
+	hovered := !disabled && canvas.Hovered() == id
+	pressed := !disabled && canvas.Pressed() == id
+	fill, border, foreground := palette.elevated, palette.borderControl, palette.inkSecondary
+	weight := float32(gfx.WeightMedium)
+	switch {
+	case disabled:
+		fill, border, foreground = palette.bar, palette.border, palette.inkDisabled
+	case selected:
+		fill = palette.elevated.Mix(palette.accent, 0.12)
+		border = palette.accent.WithAlpha(0.42)
+		foreground = palette.accent
+		if hovered || pressed {
+			fill = palette.elevated.Mix(palette.accent, 0.18)
+		}
+	case pressed:
+		fill, foreground = palette.elevated.Mix(palette.ink, 0.08), palette.ink
+	case hovered:
+		fill, foreground = palette.elevated.Mix(palette.ink, 0.04), palette.ink
+	}
+	canvas.RoundedBorder(bounds, radiusSM, 1, border, fill)
+	textSize := palette.textSize(11.5)
+	hasIcon := len(icon.Commands) > 0
+	if hasIcon && caption != "" {
+		const iconSize = float32(12)
+		gap := float32(5)
+		textW := canvas.TextWidthWeight(caption, textSize, weight)
+		totalW := min(max(0, bounds.Width-12), iconSize+gap+textW)
+		startX := bounds.X + (bounds.Width-totalW)/2
+		canvas.DrawIcon(icon, ui.Rect{X: startX, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, foreground)
+		textRect := ui.Rect{X: startX + iconSize + gap, Y: bounds.Y, Width: max(0, bounds.X+bounds.Width-6-(startX+iconSize+gap)), Height: bounds.Height}
+		canvas.Label(ellipsizeWeight(canvas, caption, textRect.Width, textSize, weight), textRect, gfx.TextStyle{Size: textSize, Weight: weight, Color: foreground})
+	} else {
+		canvas.LabelCenter(ellipsizeWeight(canvas, caption, max(0, bounds.Width-10), textSize, weight), bounds, gfx.TextStyle{Size: textSize, Weight: weight, Color: foreground})
+	}
+	if !disabled && canvas.FocusVisible() == id {
+		canvas.RoundedBorder(bounds, radiusSM, 1.5, palette.accent, ui.Color{})
+	}
+	canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: label, Disabled: disabled, Selected: selected})
 	if !disabled && canvas.Clicked(id) && action != nil {
 		action()
 	}

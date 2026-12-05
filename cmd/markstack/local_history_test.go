@@ -27,12 +27,12 @@ func TestLocalHistoryDiffModalScrollKeysDeleteAndRestore(t *testing.T) {
 	state.recordLocalSnapshot(cur)
 	time.Sleep(5 * time.Millisecond)
 
-	// Modify document and save second snapshot
+	// Modify document and save second snapshot with autosave reason
 	cur.Editor.Insert("\nAdded second line\n")
 	if err := state.session.Save(state.session.Active, ""); err != nil {
 		t.Fatal(err)
 	}
-	state.recordLocalSnapshot(cur)
+	state.recordLocalSnapshotWithReason(cur, "autosave")
 
 	// Open history modal and verify initial diff/entries
 	state.openLocalHistory()
@@ -41,6 +41,9 @@ func TestLocalHistoryDiffModalScrollKeysDeleteAndRestore(t *testing.T) {
 	}
 	if !state.localHistory.open || len(state.localHistory.entries) < 2 {
 		t.Fatalf("expected >=2 snapshots, got open=%t count=%d", state.localHistory.open, len(state.localHistory.entries))
+	}
+	if state.localHistory.entries[0].Reason != "autosave" || state.localHistory.entries[1].Reason != "manual" {
+		t.Fatalf("unexpected snapshot reasons: %+v", state.localHistory.entries)
 	}
 
 	// Arrow down selects older snapshot & computes non-empty diff

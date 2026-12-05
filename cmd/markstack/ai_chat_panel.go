@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
+	"markstack/internal/icons"
 	"markstack/internal/workspace"
 )
 
@@ -470,10 +471,16 @@ func (state *model) paintAIChatComposer(canvas *gfx.Canvas, palette colors, boun
 		includeWidth -= 84
 		paintAIButton(canvas, palette, aiChatReferencesID, state.local("@ 引用", "@ Reference"), ui.Rect{X: bounds.X + includeWidth + 4, Y: y, Width: 80, Height: 24}, false, state.openAIChatMCPPicker)
 	}
-	paintAIButton(canvas, palette, aiChatIncludeID, include, ui.Rect{X: bounds.X, Y: y, Width: includeWidth, Height: 24}, panel.includeDoc, func() { panel.includeDoc = !panel.includeDoc })
+	includeIcon := icons.FileText
+	if panel.includeDoc {
+		includeIcon = icons.Check
+	}
+	paintSoftToggle(canvas, aiChatIncludeID, include, include, includeIcon, ui.Rect{X: bounds.X, Y: y, Width: includeWidth, Height: 24}, panel.includeDoc, false, palette, func() {
+		canvas.AfterPaint(func() { panel.includeDoc = !panel.includeDoc })
+	})
 	y += 28
 	if len(panel.resources) > 0 && state.mcpResourcesEnabled() {
-		paintAIChipRow(canvas, palette, bounds.X, y, bounds.Width, len(panel.resources), func(index int) (gfx.ID, string, bool, func()) {
+		paintAISoftChipRow(canvas, palette, bounds.X, y, bounds.Width, len(panel.resources), func(index int) (gfx.ID, string, bool, func()) {
 			return aiChatResourceIDs.At(index), panel.resources[index].Name + " ×", true, func() {
 				if index < len(panel.resources) {
 					panel.resources = slices.Delete(panel.resources, index, index+1)
@@ -503,8 +510,13 @@ func (state *model) paintAIChatComposer(canvas *gfx.Canvas, palette colors, boun
 	}
 	state.focusAIChatControl(canvas, aiChatInputID)
 	if bounds.Width >= 164 {
-		paintAIButton(canvas, palette, aiChatAttachSelID, state.local("附带选区", "Selection"), ui.Rect{X: bounds.X, Y: y + 60, Width: 76, Height: 24}, panel.includeSelection, func() {
-			panel.includeSelection = !panel.includeSelection
+		selIcon := gfx.Icon{}
+		if panel.includeSelection {
+			selIcon = icons.Check
+		}
+		selLabel := state.local("附带选区", "Selection")
+		paintSoftToggle(canvas, aiChatAttachSelID, selLabel, selLabel, selIcon, ui.Rect{X: bounds.X, Y: y + 60, Width: 82, Height: 24}, panel.includeSelection, false, palette, func() {
+			canvas.AfterPaint(func() { panel.includeSelection = !panel.includeSelection })
 		})
 	}
 	actionLabel := state.local("发送", "Send")
@@ -536,7 +548,7 @@ func (state *model) paintAIChatMessages(canvas *gfx.Canvas, palette colors, view
 		if message.errText != "" {
 			height += lineHeight
 		}
-		if message.role == "assistant" && !message.streaming && message.text != "" {
+		if message.role == "assistant" && !message.streaming && message.text != "" && !aiMessageIsSingleCodeOnly(message) {
 			height += 28
 		}
 		total += height + 6
@@ -595,20 +607,27 @@ func (state *model) paintAIChatMessage(canvas *gfx.Canvas, palette colors, viewp
 		proposalLabel(canvas, palette, line, message.errText, palette.muted, 11)
 		line.Y += lineHeight
 	}
-	if message.role != "assistant" || message.streaming || message.text == "" || line.Y+3 < viewport.Y || line.Y+27 > viewport.Y+viewport.Height {
+	if message.role != "assistant" || message.streaming || message.text == "" || aiMessageIsSingleCodeOnly(message) || line.Y+3 < viewport.Y || line.Y+27 > viewport.Y+viewport.Height {
 		return
 	}
 	value := message.text
+	hasCode := aiMessageHasCodeBlocks(message)
+	insertLabel := state.local("插入文档", "Insert")
+	copyLabel := state.local("复制", "Copy")
+	if hasCode {
+		insertLabel = state.local("插入全文", "Insert All")
+		copyLabel = state.local("复制全文", "Copy All")
+	}
 	var buttons []proposalButton
 	if canWrite {
-		buttons = append(buttons, proposalButton{action: proposalInsert, label: state.local("插入文档", "Insert"), variant: btnSecondary})
+		buttons = append(buttons, proposalButton{action: proposalInsert, label: insertLabel, variant: btnSecondary})
 	}
 	if canReplace {
 		buttons = append(buttons, proposalButton{action: proposalReplace, label: state.local("替换选区", "Replace"), variant: btnSecondary})
 	}
 	paintAIChipRow(canvas, palette, line.X, line.Y+3, line.Width, len(buttons)+1, func(buttonIndex int) (gfx.ID, string, bool, func()) {
 		if buttonIndex == len(buttons) {
-			return aiChatReplyIDs.At(index*3 + 2), state.local("复制", "Copy"), false, func() { state.copyAIChatReply(value) }
+			return aiChatReplyIDs.At(index*3 + 2), copyLabel, false, func() { state.copyAIChatReply(value) }
 		}
 		replace := buttons[buttonIndex].action == proposalReplace
 		return aiChatReplyIDs.At(index*3 + buttonIndex), buttons[buttonIndex].label, false, func() { state.enqueueAIChatReply(value, replace) }

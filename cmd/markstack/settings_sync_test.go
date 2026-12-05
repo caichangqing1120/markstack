@@ -215,10 +215,24 @@ func TestSettingsSyncRestoresAIImageHostSurvivesCloseAndAutoSyncs(t *testing.T) 
 	}
 	state.imageHost.cfg = hostCfg
 
+	// Seed .mh rich note and local image asset to verify optional SyncMediaAndRich round-trip.
+	richPath := filepath.Join(root, "visual.mh")
+	assetPath := filepath.Join(root, "assets", "hero.png")
+	if err := os.MkdirAll(filepath.Dir(assetPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(richPath, []byte("<p>Rich synced note</p>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(assetPath, []byte("local-image-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	files, err := state.collectBackupFiles(syncbackup.Config{
-		SyncPreferences: true,
-		SyncAIConfig:    true,
-		SyncWorkspace:   true,
+		SyncPreferences:  true,
+		SyncAIConfig:     true,
+		SyncWorkspace:    true,
+		SyncMediaAndRich: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -229,15 +243,29 @@ func TestSettingsSyncRestoresAIImageHostSurvivesCloseAndAutoSyncs(t *testing.T) 
 	if _, ok := files["config/imagehost.json"]; !ok {
 		t.Fatal("expected config/imagehost.json in backup archive")
 	}
+	if _, ok := files["workspace/visual.mh"]; !ok {
+		t.Fatal("expected workspace/visual.mh when SyncMediaAndRich is enabled")
+	}
+	if _, ok := files["workspace/assets/hero.png"]; !ok {
+		t.Fatal("expected workspace/assets/hero.png when SyncMediaAndRich is enabled")
+	}
 
-	// Overwrite local AI & image host state, then restore.
+	// Overwrite local AI, image host & local asset state, then restore.
 	state.aiConfig = aiclient.DefaultConfig()
 	state.imageHost.cfg = imagehost.DefaultConfig()
+	_ = os.Remove(richPath)
+	_ = os.Remove(assetPath)
 	if err := state.applyRestoredFiles(files); err != nil {
 		t.Fatal(err)
 	}
 	if state.aiConfig.Model != "gpt-5.4" || state.imageHost.cfg.HTTP.Endpoint != "https://img.example.com/upload" {
 		t.Fatalf("restored configs mismatch: ai=%q host=%q", state.aiConfig.Model, state.imageHost.cfg.HTTP.Endpoint)
+	}
+	if restoredAsset, err := os.ReadFile(assetPath); err != nil || string(restoredAsset) != "local-image-bytes" {
+		t.Fatalf("expected restored local image asset, got %q err=%v", string(restoredAsset), err)
+	}
+	if restoredRich, err := os.ReadFile(richPath); err != nil || string(restoredRich) != "<p>Rich synced note</p>" {
+		t.Fatalf("expected restored .mh note, got %q err=%v", string(restoredRich), err)
 	}
 
 	// Enable auto-sync, trigger manual push and immediately close Settings: upload must finish cleanly.

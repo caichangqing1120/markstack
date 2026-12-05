@@ -1757,7 +1757,7 @@ func (state *model) paintAutoSavePill(canvas *gfx.Canvas, palette colors, x, y, 
 		canvas.Rounded(bounds, radiusSM, palette.hover)
 		ink = palette.ink
 	} else if state.preferences.AutoSave {
-		canvas.Rounded(bounds, radiusSM, palette.selected.WithAlpha(0.65))
+		canvas.Rounded(bounds, radiusSM, palette.selected)
 		ink = palette.accent
 	}
 	if canvas.FocusVisible() == topAutoSaveID {

@@ -336,17 +336,22 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}
 	canvas.HitWithOptions(settingsBackdropID, viewport, closeLabel, gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
 
-	sidebarWidth := min(float32(224), max(float32(174), viewport.Width*0.24))
+	sidebarWidth := min(float32(228), max(float32(178), viewport.Width*0.245))
 	canvas.Fill(ui.Rect{X: viewport.X, Y: viewport.Y, Width: sidebarWidth, Height: viewport.Height}, palette.sidebar)
 	canvas.Fill(ui.Rect{X: viewport.X + sidebarWidth, Y: viewport.Y, Width: 1, Height: viewport.Height}, palette.border)
 
 	panel := &state.settings
 	panel.ensureSearch()
 	local := state.local
-	view.label(local("设置", "Settings"), ui.Rect{X: viewport.X + 18, Y: viewport.Y + topSafe + 4, Width: sidebarWidth - 36, Height: 26}, 16, gfx.WeightSemibold, palette.ink)
 
-	searchRect := ui.Rect{X: viewport.X + 12, Y: viewport.Y + topSafe + 34, Width: sidebarWidth - 24, Height: 30}
-	view.paintSearchInput(searchRect, settingsSearchID, local("搜索设置", "Search settings"), local("搜索设置…", "Search settings…"), panel.search.String())
+	// MarkStack Atelier brand badge in sidebar header (clear of macOS traffic lights).
+	brandBadge := ui.Rect{X: viewport.X + 14, Y: viewport.Y + topSafe + 4, Width: 22, Height: 22}
+	canvas.Rounded(brandBadge, radiusSM, palette.accentFill)
+	canvas.DrawIcon(icons.MarkstackMark, brandBadge.Inset(gfx.All(4)), palette.accentInk)
+	view.label(local("墨栈偏好", "MarkStack"), ui.Rect{X: brandBadge.X + brandBadge.Width + 8, Y: viewport.Y + topSafe + 2, Width: sidebarWidth - 54, Height: 26}, 15, gfx.WeightSemibold, palette.ink)
+
+	searchRect := ui.Rect{X: viewport.X + 12, Y: viewport.Y + topSafe + 32, Width: sidebarWidth - 24, Height: 28}
+	view.paintSearchInput(searchRect, settingsSearchID, local("搜索设置", "Search settings"), local("搜索偏好与快捷键…", "Search studio…"), panel.search.String())
 
 	rightX := viewport.X + sidebarWidth + 1
 	rightW := max(0, viewport.Width-sidebarWidth-1)
@@ -356,9 +361,21 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	colX := rightX + max(4, (rightW-bodyW)/2)
 	contentWidth := max(0, bodyW-gutter-10)
 
-	closeX := min(colX+contentWidth-30, viewport.X+viewport.Width-max(float32(46), trailing+16))
-	closeBounds := ui.Rect{X: max(colX+80, closeX), Y: viewport.Y + topSafe + 3, Width: 30, Height: 30}
-	iconButton(canvas, settingsCloseID, icons.X, "", closeLabel, closeBounds, false, !canDismiss, palette, state.dismissSettings)
+	closeX := min(colX+contentWidth-32, viewport.X+viewport.Width-max(float32(48), trailing+16))
+	closeBounds := ui.Rect{X: max(colX+80, closeX), Y: viewport.Y + topSafe + 4, Width: 32, Height: 30}
+	closeFill := palette.elevated
+	if canvas.Hovered() == settingsCloseID {
+		closeFill = palette.hover
+	}
+	canvas.RoundedBorder(closeBounds, radiusMD, 1, palette.border, closeFill)
+	canvas.DrawIcon(icons.X, closeBounds.Inset(gfx.All(8)), palette.inkSecondary)
+	if canDismiss && canvas.FocusVisible() == settingsCloseID {
+		canvas.RoundedBorder(closeBounds, radiusMD, 1.5, palette.accent, ui.Color{})
+	}
+	canvas.HitWithOptions(settingsCloseID, closeBounds, closeLabel, gfx.HitOptions{Role: gfx.RoleButton, Hint: closeLabel, Disabled: !canDismiss})
+	if canDismiss && canvas.Clicked(settingsCloseID) {
+		state.dismissSettings()
+	}
 	if canDismiss {
 		canvas.SetInitialFocus(settingsCloseID)
 		canvas.SetEscapeTarget(settingsCloseID)
@@ -366,18 +383,19 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 
 	tabs := [...]struct {
 		section        settingsSection
+		group          uint8
 		id             gfx.ID
 		icon           gfx.Icon
 		name, subtitle string
 	}{
-		{settingsGeneral, settingsGeneralID, icons.Settings2, local("外观与通用", "General"), local("外观、语言与应用偏好", "Appearance, language, and app preferences")},
-		{settingsWriting, settingsWritingID, icons.Pencil, local("写作与导出", "Writing & Export"), local("编辑体验、阅读主题与 PDF 排版", "Editor behavior, reading themes, and PDF layout")},
-		{settingsShortcuts, settingsShortcutsID, icons.Keyboard, local("快捷键", "Keyboard Shortcuts"), local("查看与自定义快捷键", "View and customize keyboard shortcuts")},
-		{settingsImageHost, settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Upload"), local("本地保存与云端对象存储配置", "Local saving and cloud upload settings")},
-		{settingsSync, settingsSyncID, icons.RefreshCw, local("备份与同步", "Backup & Sync"), local("端到端加密备份与多端同步", "Encrypted backups and remote sync")},
-		{settingsAI, settingsAIID, icons.NotebookPen, local("AI 助手", "AI Assistant"), local("模型服务商与默认模型配置", "Model providers and default model")},
-		{settingsMCP, settingsMCPID, icons.Workflow, "MCP", local("本地 MCP 服务与外部只读资源", "Local MCP server and external read-only resources")},
-		{settingsAbout, settingsAboutID, icons.Info, local("关于与更新", "About & Updates"), local("版本、诊断信息与软件更新", "Version, diagnostics, and software updates")},
+		{settingsGeneral, 0, settingsGeneralID, icons.Settings2, local("外观与通用", "Appearance & Studio"), local("挑选日夜纸张配色、界面语言与工作台标签行为", "Choose light or dark desk atmosphere, language, and workspace tabs")},
+		{settingsWriting, 0, settingsWritingID, icons.Pencil, local("写作与导出", "Typography & Export"), local("所见微缩手稿预览、阅读主题与出版级 PDF 版式", "Live manuscript preview, reading themes, and PDF page layout")},
+		{settingsShortcuts, 0, settingsShortcutsID, icons.Keyboard, local("快捷键", "Shortcuts"), local("为写作、格式与命令面板定制高效键位", "Customize tactile keyboard shortcuts for writing and commands")},
+		{settingsImageHost, 1, settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Assets"), local("管理本地 assets/ 存储或接入 S3 与图床端点", "Manage local asset folders or cloud S3/HTTP image hosting")},
+		{settingsSync, 1, settingsSyncID, icons.RefreshCw, local("备份与同步", "Vault & Sync"), local("端到端 AES-256-GCM 本地加密保险库与多端云同步", "End-to-end encrypted vault backups and multi-device sync")},
+		{settingsAI, 2, settingsAIID, icons.NotebookPen, local("AI 助手", "AI Assistant"), local("连接本地 CLI 与云端模型，作为你的写作搭档", "AI writing partner powered by local CLIs or model APIs")},
+		{settingsMCP, 2, settingsMCPID, icons.Workflow, "MCP", local("向外部工具开放当前工作区或接入只读资料源", "Expose workspace over MCP or connect external read-only sources")},
+		{settingsAbout, 2, settingsAboutID, icons.Info, local("关于与更新", "Colophon & Updates"), local("版本印记、运行环境诊断与静默增量更新通道", "Edition colophon, diagnostics, and delta updates")},
 	}
 	navEnabled := canDismiss && !panel.reset && !panel.shortcutsResetAll
 	if navEnabled {
@@ -390,30 +408,56 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		}
 	}
 	panel.ensureSearch()
-	navStep := palette.scaled(32)
-	navHeight := palette.scaled(30)
+	navY := viewport.Y + topSafe + 66
+	groupLabels := [3]string{
+		local("写作空间", "STUDIO"),
+		local("资产与同步", "LIBRARY"),
+		local("智能与版本", "SYSTEM"),
+	}
+	microH := palette.scaled(16)
+	navHeight := palette.scaled(28)
+	navStep := palette.scaled(29)
+	groupGap := palette.scaled(6)
 	searching := strings.TrimSpace(panel.search.String()) != ""
 	activeTab := tabs[0]
-	for index, item := range tabs {
+	var prevGroup uint8 = 255
+	for _, item := range tabs {
 		if item.section == panel.section {
 			activeTab = item
 		}
-		bounds := ui.Rect{X: viewport.X + 12, Y: viewport.Y + topSafe + 72 + float32(index)*navStep, Width: sidebarWidth - 24, Height: navHeight}
+		if item.group != prevGroup {
+			if prevGroup != 255 {
+				navY += groupGap
+			}
+			view.label(groupLabels[item.group], ui.Rect{X: viewport.X + 18, Y: navY, Width: sidebarWidth - 32, Height: microH}, 10.5, gfx.WeightSemibold, palette.muted)
+			navY += microH
+			prevGroup = item.group
+		}
+		bounds := ui.Rect{X: viewport.X + 12, Y: navY, Width: sidebarWidth - 24, Height: navHeight}
 		view.navigation(item.id, item.icon, item.name, bounds, !searching && panel.section == item.section, navEnabled)
+		navY += navStep
 	}
 
 	canvas.Fill(ui.Rect{X: viewport.X + 12, Y: viewport.Y + viewport.Height - 48, Width: sidebarWidth - 24, Height: 1}, palette.border)
+	backLabel := local("返回写作", "Back to Editor")
+	if doc := state.session.Current(); doc != nil && doc.Title != "" {
+		backLabel = local("返回 · ", "Back · ") + doc.Title
+	}
 	backRect := ui.Rect{X: viewport.X + 12, Y: viewport.Y + viewport.Height - 40, Width: sidebarWidth - 24, Height: 30}
-	view.navigation(settingsBackID, icons.ArrowLeft, local("返回写作", "Back to Editor"), backRect, false, canDismiss)
+	view.navigation(settingsBackID, icons.ArrowLeft, backLabel, backRect, false, canDismiss)
 	if canDismiss && canvas.Clicked(settingsBackID) {
 		state.dismissSettings()
 	}
 
 	headerTitle := activeTab.name
+	headerSub := activeTab.subtitle
 	if searching {
-		headerTitle = local("搜索设置", "Search Settings")
+		headerTitle = local("搜索偏好", "Search Studio")
+		headerSub = local("快速跳转至匹配的写作偏好与工具配置", "Jump directly to matching settings and preferences")
 	}
-	view.label(headerTitle, ui.Rect{X: colX, Y: viewport.Y + topSafe + 2, Width: max(80, closeBounds.X-colX-12), Height: 32}, 21, gfx.WeightSemibold, palette.ink)
+	headerW := max(80, closeBounds.X-colX-14)
+	view.label(headerTitle, ui.Rect{X: colX, Y: viewport.Y + topSafe - 2, Width: headerW, Height: 26}, 21, gfx.WeightSemibold, palette.ink)
+	view.label(headerSub, ui.Rect{X: colX, Y: viewport.Y + topSafe + 23, Width: headerW, Height: 17}, 12, gfx.WeightRegular, palette.muted)
 
 	feedback := panel.feedback
 	if panel.section == settingsImageHost && state.imageHost.form != nil {
@@ -425,7 +469,7 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	} else if state.settingsError != "" {
 		feedback = state.settingsError
 	}
-	body := ui.Rect{X: colX, Y: viewport.Y + topSafe + 46, Width: bodyW, Height: max(80, viewport.Height-topSafe-58)}
+	body := ui.Rect{X: colX, Y: viewport.Y + topSafe + 46, Width: bodyW, Height: max(80, viewport.Height-topSafe-52)}
 	if feedback != "" {
 		body.Height -= 30
 		barRect := ui.Rect{X: body.X, Y: body.Y + body.Height + 6, Width: body.Width - 10, Height: 24}
@@ -554,19 +598,25 @@ func (view settingsView) label(text string, bounds ui.Rect, size, weight float32
 
 func (view settingsView) navigation(id gfx.ID, icon gfx.Icon, title string, bounds ui.Rect, active, enabled bool) {
 	color, weight := view.palette.inkSecondary, float32(gfx.WeightMedium)
+	iconColor := view.palette.muted
 	if active {
-		view.canvas.Rounded(bounds, radiusMD, view.palette.navSelected)
+		view.canvas.Elevate(bounds, radiusMD, gfx.ShadowXS)
+		view.canvas.RoundedBorder(bounds, radiusMD, 1, view.palette.border, view.palette.elevated)
+		view.canvas.Rounded(ui.Rect{X: bounds.X + 3, Y: bounds.Y + (bounds.Height-14)/2, Width: 3, Height: 14}, 1.5, view.palette.accentFill)
 		color, weight = view.palette.ink, gfx.WeightSemibold
+		iconColor = view.palette.accent
 	} else if enabled && view.canvas.Hovered() == id {
 		view.canvas.Rounded(bounds, radiusMD, view.palette.hover)
 		color = view.palette.ink
+		iconColor = view.palette.inkSecondary
 	}
 	if !enabled {
 		color = view.palette.inkDisabled
+		iconColor = view.palette.inkDisabled
 	}
-	const iconSize = float32(15)
-	view.canvas.DrawIcon(icon, ui.Rect{X: bounds.X + 11, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, color)
-	view.label(title, bounds.Inset(gfx.Insets{Left: 34, Right: 8}), 13, weight, color)
+	const iconSize = float32(14.5)
+	view.canvas.DrawIcon(icon, ui.Rect{X: bounds.X + 12, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, iconColor)
+	view.label(title, bounds.Inset(gfx.Insets{Left: 34, Right: 8}), 12.5, weight, color)
 	view.control(id, title, bounds, radiusMD, active, enabled, nil)
 }
 
@@ -621,7 +671,7 @@ func (view settingsView) rowH() float32     { return view.palette.scaled(setting
 func (view settingsView) subRowH() float32  { return view.palette.scaled(56) }
 func (view settingsView) btnH() float32     { return view.palette.scaled(30) }
 func (view settingsView) headingH() float32 { return view.palette.scaled(22) }
-func (view settingsView) groupGap() float32 { return view.palette.scaled(14) }
+func (view settingsView) groupGap() float32 { return view.palette.scaled(11) }
 func (view settingsView) paintSearchInput(bounds ui.Rect, id gfx.ID, label, placeholder, value string) {
 	focused := view.canvas.Focused() == id
 	borderCol, stroke := view.palette.borderControl, float32(1)
@@ -650,10 +700,10 @@ func (view settingsView) paintSearchInput(bounds ui.Rect, id gfx.ID, label, plac
 	})
 }
 
-func (view settingsView) typographyPreviewH() float32 { return view.palette.scaled(82) }
-func (view settingsView) swatchesH() float32          { return view.palette.scaled(90) }
-func (view settingsView) aboutHeroH() float32         { return view.palette.scaled(72) }
-func (view settingsView) aboutGridH() float32         { return view.palette.scaled(124) }
+func (view settingsView) appearanceCardsH() float32   { return view.palette.scaled(124) }
+func (view settingsView) typographyPreviewH() float32 { return view.palette.scaled(92) }
+func (view settingsView) swatchesH() float32          { return view.palette.scaled(96) }
+func (view settingsView) aboutColophonH() float32     { return view.palette.scaled(148) }
 func (view settingsView) aboutLinksH() float32        { return view.palette.scaled(68) }
 func (view settingsView) aboutUpdateStatusH() float32 { return view.palette.scaled(72) }
 
@@ -662,12 +712,12 @@ func (view settingsView) groupHeight(rows, subRows int) float32 {
 }
 
 func (view settingsView) contentHeight() float32 {
-	const bottomPad = float32(14)
+	const bottomPad = float32(16)
 	switch view.state.settings.section {
 	case settingsWriting:
 		return view.groupHeight(5, 0) + view.groupGap() +
-			view.typographyPreviewH() + view.groupGap() +
 			view.headingH() + view.swatchesH() + view.groupGap() +
+			view.typographyPreviewH() + view.groupGap() +
 			view.groupHeight(3, 0) + view.groupGap() +
 			view.groupHeight(4, 0) + bottomPad
 	case settingsShortcuts:
@@ -686,12 +736,13 @@ func (view settingsView) contentHeight() float32 {
 		return view.mcpSectionContentHeight() + bottomPad
 	case settingsAbout:
 		updatesH := view.headingH() + 2*view.rowH() + view.subRowH() + view.aboutUpdateStatusH()
-		return view.aboutHeroH() + view.groupGap() +
-			view.headingH() + view.aboutGridH() + view.groupGap() +
+		return view.aboutColophonH() + view.groupGap() +
 			updatesH + view.groupGap() +
 			view.headingH() + view.aboutLinksH() + bottomPad
 	default:
-		return view.groupHeight(3, 2) + view.groupGap() + view.groupHeight(2, 0) + bottomPad
+		return view.headingH() + view.appearanceCardsH() + view.groupGap() +
+			view.groupHeight(2, 2) + view.groupGap() +
+			view.groupHeight(2, 0) + bottomPad
 	}
 }
 
@@ -703,6 +754,7 @@ func (view settingsView) groupSized(bounds ui.Rect, title string, bodyHeight flo
 	view.heading(bounds, title)
 	bounds.Y += view.headingH()
 	bounds.Height = bodyHeight
+	view.canvas.Elevate(bounds, radiusCard, gfx.ShadowXS)
 	view.canvas.RoundedBorder(bounds, radiusCard, 1, view.palette.border, view.palette.elevated)
 	return bounds
 }
@@ -779,15 +831,109 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 	state := view.state
 	local := state.local
 	prefs := state.preferences
+
+	// 1. Visual Desk Appearance Dual Cards
+	view.heading(bounds, local("外观与书案氛围", "Studio Appearance"))
+	const cardGap = float32(12)
+	cardW := max(120, (bounds.Width-cardGap)/2)
+	cardH := view.appearanceCardsH()
+	cardsY := bounds.Y + view.headingH()
+	modes := [...]struct {
+		id         gfx.ID
+		dark       bool
+		title, sub string
+		label      string
+		icon       gfx.Icon
+	}{
+		{appearanceLightID, false, local("晴日宣纸", "Paper Light"), local("素笺暖白与群青墨迹", "Warm paper & cobalt ink"), local("使用浅色外观", "Use light appearance"), icons.Sun},
+		{appearanceDarkID, true, local("深夜钴墨", "Cobalt Dark"), local("柔和暗灰护眼夜写", "Low-glare night studio"), local("使用深色外观", "Use dark appearance"), icons.Moon},
+	}
+	for idx, mode := range modes {
+		box := ui.Rect{X: bounds.X + float32(idx)*(cardW+cardGap), Y: cardsY, Width: cardW, Height: cardH}
+		active := prefs.Dark == mode.dark
+		border, stroke := view.palette.border, float32(1)
+		if active {
+			border, stroke = view.palette.accent, 1.5
+			view.canvas.Elevate(box, radiusCard, gfx.ShadowSM)
+		} else {
+			view.canvas.Elevate(box, radiusCard, gfx.ShadowXS)
+		}
+		fill := view.palette.elevated
+		if !active && view.canvas.Hovered() == mode.id {
+			fill = view.palette.elevated.Mix(view.palette.ink, 0.025)
+			border = view.palette.borderControl
+		}
+		view.canvas.RoundedBorder(box, radiusCard, stroke, border, fill)
+
+		// Miniature studio mockup inside card
+		mini := ui.Rect{X: box.X + 10, Y: box.Y + 10, Width: box.Width - 20, Height: cardH - view.palette.scaled(50)}
+		var winBg, sideBg, lineAccent, lineInk, lineMuted, miniBorder ui.Color
+		if mode.dark {
+			winBg, sideBg = ui.RGB(32, 33, 37), ui.RGB(25, 26, 30)
+			lineAccent = ui.RGB(108, 168, 255)
+			lineInk = ui.RGBA(232, 234, 240, 0.72)
+			lineMuted = ui.RGBA(168, 174, 188, 0.35)
+			miniBorder = ui.RGBA(255, 255, 255, 0.14)
+		} else {
+			winBg, sideBg = ui.RGB(255, 255, 255), ui.RGB(242, 240, 234)
+			lineAccent = ui.RGB(37, 99, 235)
+			lineInk = ui.RGBA(28, 29, 32, 0.65)
+			lineMuted = ui.RGBA(130, 134, 142, 0.36)
+			miniBorder = ui.RGBA(38, 33, 25, 0.14)
+		}
+		view.canvas.RoundedBorder(mini, radiusSM, 1, miniBorder, winBg)
+		sideW := min(float32(52), mini.Width*0.28)
+		view.canvas.Rounded(ui.Rect{X: mini.X + 1, Y: mini.Y + 1, Width: sideW, Height: mini.Height - 2}, radiusSM-1, sideBg)
+		view.canvas.Fill(ui.Rect{X: mini.X + sideW, Y: mini.Y + 1, Width: 1, Height: mini.Height - 2}, miniBorder)
+		// Mini traffic dots & sidebar bars
+		for d := range 3 {
+			view.canvas.Rounded(ui.Rect{X: mini.X + 7 + float32(d)*6, Y: mini.Y + 7, Width: 3.5, Height: 3.5}, 2, lineMuted)
+		}
+		view.canvas.Rounded(ui.Rect{X: mini.X + 7, Y: mini.Y + 18, Width: sideW - 14, Height: 4}, 2, lineAccent.WithAlpha(0.75))
+		view.canvas.Rounded(ui.Rect{X: mini.X + 7, Y: mini.Y + 26, Width: sideW - 20, Height: 3.5}, 1.5, lineMuted)
+		view.canvas.Rounded(ui.Rect{X: mini.X + 7, Y: mini.Y + 34, Width: sideW - 16, Height: 3.5}, 1.5, lineMuted)
+		// Mini prose canvas lines
+		edX := mini.X + sideW + 14
+		edW := max(30, mini.Width-sideW-28)
+		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 13, Width: edW * 0.48, Height: 5}, 2, lineAccent)
+		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 24, Width: edW * 0.92, Height: 3.5}, 1.5, lineInk)
+		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 32, Width: edW * 0.78, Height: 3.5}, 1.5, lineMuted)
+		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 40, Width: edW * 0.85, Height: 3.5}, 1.5, lineMuted)
+
+		// Footer strip inside card
+		footY := mini.Y + mini.Height + 7
+		view.canvas.DrawIcon(mode.icon, ui.Rect{X: box.X + 12, Y: footY + 3, Width: 14, Height: 14}, func() ui.Color {
+			if active {
+				return view.palette.accent
+			}
+			return view.palette.inkSecondary
+		}())
+		checkSpace := float32(12)
+		if active {
+			badge := ui.Rect{X: box.X + box.Width - 28, Y: footY + 1, Width: 18, Height: 18}
+			view.canvas.Rounded(badge, radiusPill, view.palette.accentFill)
+			view.canvas.DrawIcon(icons.Check, badge.Inset(gfx.All(3.5)), view.palette.accentInk)
+			checkSpace = 34
+		}
+		textX := box.X + 31
+		textW := max(40, box.X+box.Width-checkSpace-textX)
+		titleW := min(textW, view.canvas.TextWidthWeight(mode.title, state.uiSize(12.5), gfx.WeightSemibold)+4)
+		view.label(mode.title, ui.Rect{X: textX, Y: footY, Width: titleW, Height: 19}, 12.5, gfx.WeightSemibold, view.palette.ink)
+		if subAvail := textW - titleW - 8; subAvail > 36 {
+			view.label("· "+mode.sub, ui.Rect{X: textX + titleW + 4, Y: footY + 1, Width: subAvail, Height: 18}, 11, gfx.WeightRegular, view.palette.muted)
+		}
+		targetDark := mode.dark
+		view.control(mode.id, mode.label, box, radiusCard, active, true, func() {
+			view.change(func(next *session.Preferences) { next.Dark = targetDark })
+		})
+	}
+	bounds.Y += view.headingH() + view.appearanceCardsH() + view.groupGap()
+
+	// 2. Language & Workspace Card
 	rowH, subRowH := view.rowH(), view.subRowH()
-	card := view.groupSized(bounds, local("界面", "Interface"), 3*rowH+2*subRowH)
+	card := view.groupSized(bounds, local("语言与工作台", "Language & Workspace"), 2*rowH+2*subRowH)
 	y := card.Y
-	view.options(view.rowAt(card, y, rowH, false, local("外观", "Appearance"), "", settingsShortControl), strconv.FormatBool(prefs.Dark), []settingOption{
-		{appearanceLightID, "false", local("浅色", "Light"), local("使用浅色外观", "Use light appearance")},
-		{appearanceDarkID, "true", local("深色", "Dark"), local("使用深色外观", "Use dark appearance")},
-	}, func(next *session.Preferences, value string) { next.Dark = value == "true" })
-	y += rowH
-	view.options(view.rowAt(card, y, rowH, true, local("界面语言", "Language"), "", settingsLongControl), prefs.Language, []settingOption{
+	view.options(view.rowAt(card, y, rowH, false, local("界面语言", "Language"), "", settingsLongControl), prefs.Language, []settingOption{
 		{languageSystemID, "system", local("跟随系统", "System"), ""}, {languageChineseID, "zh-CN", "简体中文", ""}, {languageEnglishID, "en", "English", ""},
 	}, func(next *session.Preferences, value string) { next.Language = value })
 	y += rowH
@@ -801,7 +947,7 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 	tabNumLabel := local("显示标签编号", "Show tab numbers")
 	view.toggle(tabNumbersID, view.rowAt(card, y, subRowH, true, tabNumLabel, local("在标签标题前显示序号，配合 Alt+1..9 快捷切换", "Display 1–9 tab indices for Alt+1..9 switching"), 48), tabNumLabel, prefs.ShowTabNumbers, func(next *session.Preferences) { next.ShowTabNumbers = !next.ShowTabNumbers })
 
-	bounds.Y += view.groupHeight(3, 2) + view.groupGap()
+	bounds.Y += view.groupHeight(2, 2) + view.groupGap()
 	card = view.group(bounds, local("数据与偏好", "Data & Preferences"), 2)
 	openLabel, resetLabel := local("打开配置目录", "Open settings folder"), local("恢复默认设置", "Restore defaults")
 	view.buttonVariant(configDirectoryID, openLabel, icons.ExternalLink, view.row(card, 0, local("配置文件", "Configuration files"), settingsShortControl), btnSecondary, true, state.openConfigDirectory)
@@ -835,10 +981,11 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	label = local("专注模式", "Focus mode")
 	view.toggle(focusModeToggleID, view.row(card, 4, label, 48), label, prefs.FocusMode, func(next *session.Preferences) { next.FocusMode = !next.FocusMode })
 	bounds.Y += view.groupHeight(5, 0) + view.groupGap()
-	view.paintTypographyPreview(bounds)
-	bounds.Y += view.typographyPreviewH() + view.groupGap()
+
 	view.paintReadingThemes(bounds)
 	bounds.Y += view.headingH() + view.swatchesH() + view.groupGap()
+	view.paintTypographyPreview(bounds)
+	bounds.Y += view.typographyPreviewH() + view.groupGap()
 	card = view.group(bounds, local("Markdown 排版", "Markdown layout"), 3)
 	bodyFont := prefs.BodyFont
 	if bodyFont == "" {
@@ -1067,21 +1214,41 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	prefs := state.preferences
 	appearance := readingAppearance(prefs.ReadingTheme, state.dark, view.palette)
 	card := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.typographyPreviewH()}
-	view.canvas.RoundedBorder(card, radiusCard, 1, view.palette.border, appearance.palette.background)
+	view.canvas.Elevate(card, radiusCard, gfx.ShadowSM)
+	view.canvas.RoundedBorder(card, radiusCard, 1, appearance.tableBorder, appearance.palette.background)
 
+	themeName := local("标准纸面", "Standard")
+	switch prefs.ReadingTheme {
+	case "soft":
+		themeName = local("柔和护眼", "Soft Sage")
+	case "github":
+		themeName = "GitHub"
+	case "parchment":
+		themeName = local("羊皮纸卷", "Parchment")
+	case "academic":
+		themeName = local("典雅长文", "Classic")
+	case "nord":
+		themeName = "Nord"
+	}
 	lineLabel := local("标准行距", "Standard")
+	lineStep := float32(20)
 	switch prefs.LineSpacing {
 	case "compact":
 		lineLabel = local("紧凑行距", "Compact")
+		lineStep = 17
 	case "relaxed":
 		lineLabel = local("宽松行距", "Relaxed")
+		lineStep = 23
 	}
-	widthLabel := local("标准页宽", "Standard")
+	widthLabel := local("标准栏宽", "Standard")
+	rulerRatio := float32(0.58)
 	switch prefs.EditorWidth {
 	case "wide":
-		widthLabel = local("宽屏页宽", "Wide")
+		widthLabel = local("宽屏栏宽", "Wide")
+		rulerRatio = 0.78
 	case "full":
-		widthLabel = local("全宽", "Full")
+		widthLabel = local("全宽展卷", "Full")
+		rulerRatio = 0.96
 	}
 	fontTag := ""
 	if prefs.BodyFont == "mono" {
@@ -1089,46 +1256,100 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	}
 	meta := strconv.Itoa(prefs.ReadingSize) + "px · " + lineLabel + " · " + widthLabel + fontTag
 
-	mono := prefs.BodyFont == "mono"
-	sampleTitle := local("墨栈 · 沉浸式排印工作台", "MarkStack · Editorial Studio")
-	sampleBody := local("在纯文本之上保持优雅基线，标题、引文与脚注皆可从容阅读。", "Book-grade typography on plain text — headings, quotes, and footnotes in harmony.")
-	padX := float32(18)
-	quoteRect := ui.Rect{X: card.X + padX, Y: card.Y + 15, Width: 3, Height: card.Height - 30}
-	view.canvas.Rounded(quoteRect, 1.5, appearance.link)
+	// Header strip inside archival manuscript sheet
+	padX := float32(20)
+	headY := card.Y + 8
+	view.canvas.Rounded(ui.Rect{X: card.X + padX, Y: headY + 5, Width: 7, Height: 7}, 4, appearance.link)
+	view.label(themeName, ui.Rect{X: card.X + padX + 13, Y: headY, Width: 96, Height: 17}, 11, gfx.WeightSemibold, appearance.palette.inkSecondary)
 
-	metaSize := state.uiSize(11)
-	metaW := min(card.Width*0.44, view.canvas.TextWidthWeight(meta, metaSize, gfx.WeightMedium)+16)
-	metaRect := ui.Rect{X: card.X + card.Width - padX - metaW, Y: card.Y + 14, Width: metaW, Height: view.palette.scaled(20)}
+	// Right miniature page-width ruler + metadata pill
+	rulerW := float32(58)
+	rulerTrack := ui.Rect{X: card.X + card.Width - padX - rulerW, Y: headY + 7, Width: rulerW, Height: 4}
+	view.canvas.Rounded(rulerTrack, 2, appearance.tableBorder)
+	fillW := rulerW * rulerRatio
+	view.canvas.Rounded(ui.Rect{X: rulerTrack.X + (rulerW-fillW)/2, Y: rulerTrack.Y, Width: fillW, Height: 4}, 2, appearance.link)
+
+	metaSize := state.uiSize(10.5)
+	metaStyle := gfx.TextStyle{Size: metaSize, Weight: gfx.WeightMedium, Color: appearance.palette.muted}
+	metaW := min(card.Width*0.46, view.canvas.TextWidthStyle(meta, metaStyle)+16)
+	metaRect := ui.Rect{X: rulerTrack.X - metaW - 10, Y: headY - 1, Width: metaW, Height: view.palette.scaled(19)}
 	view.canvas.RoundedBorder(metaRect, radiusPill, 1, appearance.tableBorder, appearance.palette.bar)
-	view.canvas.LabelCenter(ellipsizeWeight(view.canvas, meta, metaW-10, metaSize, gfx.WeightMedium), metaRect, gfx.TextStyle{
-		Size: metaSize, Weight: gfx.WeightMedium, Color: appearance.palette.muted,
-	})
+	view.canvas.LabelCenter(ellipsizeStyle(view.canvas, meta, metaW-10, metaStyle), metaRect, metaStyle)
 
-	textX := card.X + padX + 14
-	titleW := max(60, metaRect.X-textX-12)
-	titleRect := ui.Rect{X: textX, Y: card.Y + 14, Width: titleW, Height: view.palette.scaled(22)}
-	view.canvas.Label(ellipsizeWeight(view.canvas, sampleTitle, titleRect.Width, state.uiSize(14.5), gfx.WeightSemibold), titleRect, gfx.TextStyle{
-		Size: state.uiSize(14.5), Weight: gfx.WeightSemibold, Color: appearance.palette.ink, Mono: mono,
+	view.canvas.Fill(ui.Rect{X: card.X + padX, Y: card.Y + 29, Width: card.Width - 2*padX, Height: 1}, appearance.tableBorder)
+
+	// Manuscript body sample (H1 + prose + quote strip)
+	mono := prefs.BodyFont == "mono"
+	innerW := max(120, card.Width-2*padX)
+	titleRect := ui.Rect{X: card.X + padX, Y: card.Y + 34, Width: innerW, Height: view.palette.scaled(18)}
+	view.canvas.Label(ellipsizeWeight(view.canvas, local("墨栈 · 书案手稿实时预览", "MarkStack · Live Manuscript Specimen"), titleRect.Width, state.uiSize(14), gfx.WeightSemibold), titleRect, gfx.TextStyle{
+		Size: state.uiSize(14), Weight: gfx.WeightSemibold, Color: appearance.palette.ink, Mono: mono,
 	})
-	bodyRect := ui.Rect{X: textX, Y: titleRect.Y + titleRect.Height + 6, Width: max(80, card.Width-padX*2-14), Height: view.palette.scaled(22)}
-	view.canvas.Label(ellipsize(view.canvas, sampleBody, bodyRect.Width, state.uiSize(12)), bodyRect, gfx.TextStyle{
-		Size: state.uiSize(12), Weight: gfx.WeightRegular, Color: appearance.palette.muted, Mono: mono,
+	bodyY := titleRect.Y + titleRect.Height + (lineStep-16)*0.15 + 1
+	bodyRect := ui.Rect{X: card.X + padX, Y: bodyY, Width: innerW, Height: view.palette.scaled(16)}
+	view.canvas.Label(ellipsize(view.canvas, local("纯文本之上见字如面，标题、脚注[^1]与引文皆遵循出版级排印韵律。", "Plain text calibrated for long-form focus — headings, footnotes[^1], and quiet rhythm."), bodyRect.Width, state.uiSize(11.5)), bodyRect, gfx.TextStyle{
+		Size: state.uiSize(11.5), Weight: gfx.WeightRegular, Color: appearance.palette.inkSecondary, Mono: mono,
+	})
+	quoteY := min(card.Y+card.Height-19, bodyY+lineStep-2)
+	view.canvas.Rounded(ui.Rect{X: card.X + padX, Y: quoteY + 2, Width: 3, Height: 12}, 1.5, appearance.link)
+	view.canvas.Label(ellipsize(view.canvas, local("“写作不是填写表单，而是在一张安静的纸上梳理思想。”", "“Writing belongs on a calm sheet of paper, never a dashboard.”"), innerW-12, state.uiSize(10.5)), ui.Rect{X: card.X + padX + 10, Y: quoteY, Width: innerW - 12, Height: 15}, gfx.TextStyle{
+		Size: state.uiSize(10.5), Italic: true, Color: appearance.palette.muted, Mono: mono,
 	})
 }
 
 func (view settingsView) paintKeycapButton(id gfx.ID, caption, label string, bounds ui.Rect, capturing bool, action func()) {
-	fill, border, color := view.palette.bar, view.palette.borderControl, view.palette.ink
 	if capturing {
-		fill, border, color = view.palette.selected, view.palette.accent, view.palette.accent
-	} else if view.canvas.Hovered() == id {
-		fill = view.palette.hover
+		view.canvas.RoundedBorder(bounds, radiusMD, 1.5, view.palette.accent, view.palette.selected)
+		textSize := view.palette.textSize(11.5)
+		view.canvas.LabelCenter(ellipsizeWeight(view.canvas, caption, bounds.Width-12, textSize, gfx.WeightSemibold), bounds, gfx.TextStyle{
+			Size: textSize, Weight: gfx.WeightSemibold, Color: view.palette.accent, Mono: true,
+		})
+		view.control(id, label, bounds, radiusMD, true, true, action)
+		return
 	}
-	view.canvas.RoundedBorder(bounds, radiusSM, 1, border, fill)
-	textSize := view.palette.textSize(11.5)
-	view.canvas.LabelCenter(ellipsizeWeight(view.canvas, caption, bounds.Width-12, textSize, gfx.WeightSemibold), bounds, gfx.TextStyle{
-		Size: textSize, Weight: gfx.WeightSemibold, Color: color, Mono: true,
-	})
-	view.control(id, label, bounds, radiusSM, capturing, true, action)
+	if view.canvas.Hovered() == id {
+		view.canvas.Rounded(bounds, radiusMD, view.palette.hover)
+	}
+	// Render individual tactile split keycaps right-aligned inside bounds (e.g. [Cmd] [Shift] [P]).
+	chords := strings.Split(caption, " / ")
+	tokens := strings.Split(chords[0], "+")
+	if len(chords) > 1 || len(tokens) == 0 {
+		tokens = []string{caption}
+	}
+	keySize := view.palette.textSize(11)
+	keyStyle := gfx.TextStyle{Size: keySize, Weight: gfx.WeightSemibold, Color: view.palette.ink, Mono: true}
+	var widths []float32
+	totalW := float32(0)
+	const gap = float32(4)
+	for i, tok := range tokens {
+		tok = strings.TrimSpace(tok)
+		tokens[i] = tok
+		w := max(float32(22), view.canvas.TextWidthStyle(tok, keyStyle)+13)
+		widths = append(widths, w)
+		totalW += w
+		if i > 0 {
+			totalW += gap
+		}
+	}
+	// Fallback single cap if tokens exceed bounds width
+	if totalW > bounds.Width-4 {
+		view.canvas.RoundedBorder(bounds, radiusSM, 1, view.palette.borderControl, view.palette.bar)
+		view.canvas.LabelCenter(ellipsizeStyle(view.canvas, caption, bounds.Width-10, keyStyle), bounds, keyStyle)
+		view.control(id, label, bounds, radiusSM, false, true, action)
+		return
+	}
+	x := bounds.X + bounds.Width - totalW - 2
+	capH := min(bounds.Height-2, float32(24))
+	capY := bounds.Y + (bounds.Height-capH)/2
+	for i, tok := range tokens {
+		capRect := ui.Rect{X: x, Y: capY, Width: widths[i], Height: capH}
+		// 2px lower keycap lip for subtle mechanical depth
+		view.canvas.Rounded(ui.Rect{X: capRect.X, Y: capRect.Y + 2, Width: capRect.Width, Height: capRect.Height}, radiusSM, view.palette.well)
+		view.canvas.RoundedBorder(capRect, radiusSM, 1, view.palette.borderControl, view.palette.elevated)
+		view.canvas.LabelCenter(tok, capRect, keyStyle)
+		x += widths[i] + gap
+	}
+	view.control(id, label, bounds, radiusSM, false, true, action)
 }
 
 type settingsSearchItem struct {
@@ -1180,43 +1401,59 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 
 func (view settingsView) paintReadingThemes(bounds ui.Rect) {
 	local := view.state.local
-	view.heading(bounds, local("阅读主题", "Reading Themes"))
-	const gap = float32(10)
+	view.heading(bounds, local("纸面阅读主题", "Reading Specimens"))
+	const gap = float32(8)
 	height := (view.swatchesH() - gap) / 2
 	width := (bounds.Width - 2*gap) / 3
-	for index, option := range []settingOption{
-		{readingStandardID, "standard", local("标准", "Standard"), local("标准阅读主题", "Standard reading theme")},
-		{readingSoftID, "soft", local("柔和", "Soft"), local("柔和阅读主题", "Soft reading theme")},
-		{readingGitHubID, "github", "GitHub", local("GitHub 阅读主题", "GitHub reading theme")},
-		{readingParchmentID, "parchment", local("羊皮纸", "Parchment"), local("羊皮纸阅读主题", "Parchment reading theme")},
-		{readingAcademicID, "academic", local("典雅", "Classic"), local("典雅阅读主题", "Classic reading theme")},
-		{readingNordID, "nord", "Nord", local("Nord 阅读主题", "Nord reading theme")},
+	for index, spec := range []struct {
+		opt   settingOption
+		zhSub string
+		enSub string
+	}{
+		{settingOption{readingStandardID, "standard", local("标准", "Standard"), local("标准阅读主题", "Standard reading theme")}, "纯净素白", "Crisp white"},
+		{settingOption{readingSoftID, "soft", local("柔和", "Soft"), local("柔和阅读主题", "Soft reading theme")}, "护眼淡青", "Quiet sage"},
+		{settingOption{readingGitHubID, "github", "GitHub", local("GitHub 阅读主题", "GitHub reading theme")}, "技术文档", "Clean docs"},
+		{settingOption{readingParchmentID, "parchment", local("羊皮纸", "Parchment"), local("羊皮纸阅读主题", "Parchment reading theme")}, "暖黄旧书", "Warm book"},
+		{settingOption{readingAcademicID, "academic", local("典雅", "Classic"), local("典雅阅读主题", "Classic reading theme")}, "长文刊物", "Editorial"},
+		{settingOption{readingNordID, "nord", "Nord", local("Nord 阅读主题", "Nord reading theme")}, "极地冷蓝", "Arctic frost"},
 	} {
+		option := spec.opt
 		box := ui.Rect{X: bounds.X + float32(index%3)*(width+gap), Y: bounds.Y + view.headingH() + float32(index/3)*(height+gap), Width: width, Height: height}
 		appearance := readingAppearance(option.value, view.state.dark, view.palette)
 		active := view.state.preferences.ReadingTheme == option.value
-		border, stroke, fill, color, weight := view.palette.border, float32(1), view.palette.elevated, view.palette.ink, float32(gfx.WeightMedium)
+		border, stroke, fill := view.palette.border, float32(1), view.palette.elevated
 		if active {
-			border, stroke, fill, color, weight = view.palette.ink, 1.5, view.palette.elevated, view.palette.ink, gfx.WeightSemibold
-		} else if view.canvas.Hovered() == option.id {
-			border = view.palette.borderControl
-			fill = view.palette.elevated.Mix(view.palette.ink, 0.03)
+			border, stroke = view.palette.accent, 1.5
+			view.canvas.Elevate(box, radiusMD, gfx.ShadowSM)
+		} else {
+			view.canvas.Elevate(box, radiusMD, gfx.ShadowXS)
+			if view.canvas.Hovered() == option.id {
+				border = view.palette.borderControl
+				fill = view.palette.elevated.Mix(view.palette.ink, 0.025)
+			}
 		}
 		view.canvas.RoundedBorder(box, radiusMD, stroke, border, fill)
-		miniPage := ui.Rect{X: box.X + 8, Y: box.Y + (box.Height-28)/2, Width: 38, Height: 28}
+		miniPage := ui.Rect{X: box.X + 8, Y: box.Y + (box.Height-32)/2, Width: 38, Height: 32}
 		view.canvas.RoundedBorder(miniPage, radiusSM, 1, appearance.tableBorder, appearance.palette.background)
-		view.canvas.Rounded(ui.Rect{X: miniPage.X + 4, Y: miniPage.Y + 5, Width: 2.5, Height: 18}, 1, appearance.link)
-		view.canvas.Label("Aa", ui.Rect{X: miniPage.X + 9, Y: miniPage.Y + 4, Width: 18, Height: 13}, gfx.TextStyle{
-			Size: 10.5, Weight: gfx.WeightSemibold, Color: appearance.palette.ink,
+		view.canvas.Rounded(ui.Rect{X: miniPage.X + 4, Y: miniPage.Y + 4, Width: 2.5, Height: 24}, 1, appearance.link)
+		view.canvas.Label("Aa", ui.Rect{X: miniPage.X + 9, Y: miniPage.Y + 3, Width: 21, Height: 14}, gfx.TextStyle{
+			Size: 11, Weight: gfx.WeightSemibold, Color: appearance.palette.ink,
 		})
-		view.canvas.Rounded(ui.Rect{X: miniPage.X + 9, Y: miniPage.Y + 19, Width: 22, Height: 2}, 1, appearance.palette.muted.WithAlpha(0.45))
-		view.canvas.Rounded(ui.Rect{X: miniPage.X + 9, Y: miniPage.Y + 23, Width: 15, Height: 2}, 1, appearance.palette.muted.WithAlpha(0.28))
+		view.canvas.Rounded(ui.Rect{X: miniPage.X + 9, Y: miniPage.Y + 19, Width: 23, Height: 2}, 1, appearance.palette.muted.WithAlpha(0.48))
+		view.canvas.Rounded(ui.Rect{X: miniPage.X + 9, Y: miniPage.Y + 24, Width: 16, Height: 2}, 1, appearance.palette.muted.WithAlpha(0.30))
+
 		rightInset := float32(8)
 		if active {
-			view.canvas.DrawIcon(icons.Check, ui.Rect{X: box.X + box.Width - 22, Y: box.Y + (box.Height-13)/2, Width: 13, Height: 13}, view.palette.ink)
+			checkBadge := ui.Rect{X: box.X + box.Width - 22, Y: box.Y + 6, Width: 15, Height: 15}
+			view.canvas.Rounded(checkBadge, radiusPill, view.palette.accentFill)
+			view.canvas.DrawIcon(icons.Check, checkBadge.Inset(gfx.All(2.5)), view.palette.accentInk)
 			rightInset = 26
 		}
-		view.label(option.caption, box.Inset(gfx.Insets{Left: 54, Right: rightInset}), 12, weight, color)
+		textX := miniPage.X + miniPage.Width + 8
+		textW := max(20, box.X+box.Width-rightInset-textX)
+		topY := box.Y + (box.Height-view.palette.scaled(30))/2
+		view.label(option.caption, ui.Rect{X: textX, Y: topY, Width: textW, Height: 16}, 12, gfx.WeightSemibold, view.palette.ink)
+		view.label(local(spec.zhSub, spec.enSub), ui.Rect{X: textX, Y: topY + 16, Width: textW, Height: 14}, 10, gfx.WeightRegular, view.palette.muted)
 		view.control(option.id, option.label, box, radiusMD, active, true, func() {
 			view.change(func(next *session.Preferences) { next.ReadingTheme = option.value })
 		})

@@ -546,68 +546,78 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	panel := &state.updates
 	local := state.local
 
-	// 1. Hero Header Card (Brand + Tagline + Version pill + Copy diagnostics)
-	hero := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.aboutHeroH()}
-	view.canvas.RoundedBorder(hero, radiusCard, 1, view.palette.border, view.palette.elevated)
-	badge := ui.Rect{X: hero.X + settingsInset, Y: hero.Y + (hero.Height-40)/2, Width: 40, Height: 40}
-	view.canvas.Rounded(badge, radiusMD, view.palette.primaryFill)
-	view.canvas.DrawIcon(icons.MarkstackMark, badge.Inset(gfx.All(8)), view.palette.primaryInk)
+	// 1. Unified Literary Colophon Signature Folio (Signature + Borderless 4-Column Edition Strip)
+	colophon := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.aboutColophonH()}
+	view.canvas.Elevate(colophon, radiusCard, gfx.ShadowXS)
+	view.canvas.RoundedBorder(colophon, radiusCard, 1, view.palette.border, view.palette.elevated)
+
+	upperH := view.palette.scaled(84)
+	badge := ui.Rect{X: colophon.X + settingsInset, Y: colophon.Y + (upperH-46)/2, Width: 46, Height: 46}
+	view.canvas.Elevate(badge, radiusLG, gfx.ShadowXS)
+	view.canvas.Rounded(badge, radiusLG, view.palette.accentFill)
+	view.canvas.DrawIcon(icons.MarkstackMark, badge.Inset(gfx.All(10)), view.palette.accentInk)
 
 	copyLabel, copyIcon := local("复制诊断信息", "Copy diagnostics"), icons.Copy
 	if panel.copied {
 		copyLabel, copyIcon = local("已复制", "Copied"), icons.Check
 	}
-	copyBtnW := float32(138)
-	copyRect := ui.Rect{X: hero.X + hero.Width - settingsInset - copyBtnW, Y: hero.Y + (hero.Height-view.btnH())/2, Width: copyBtnW, Height: view.btnH()}
+	copyBtnW := float32(132)
+	copyRect := ui.Rect{X: colophon.X + colophon.Width - settingsInset - copyBtnW, Y: colophon.Y + (upperH-view.btnH())/2, Width: copyBtnW, Height: view.btnH()}
 	view.buttonVariant(copyDiagnosticsID, copyLabel, copyIcon, copyRect, btnSecondary, !panel.installing, state.copyDiagnostics)
 
-	textX := badge.X + badge.Width + 14
-	textW := max(0, copyRect.X-textX-12)
-	titleTop := hero.Y + (hero.Height-view.palette.scaled(40))/2
+	textX := badge.X + badge.Width + 16
+	textW := max(0, copyRect.X-textX-14)
+	titleTop := colophon.Y + (upperH-view.palette.scaled(42))/2
 	verText := "v" + strings.TrimPrefix(buildinfo.Version, "v") + " · " + buildinfo.Channel
 	titleStr := "墨栈 MarkStack"
-	titleW := min(textW, view.canvas.TextWidthWeight(titleStr, state.uiSize(15), gfx.WeightSemibold)+2)
-	view.label(titleStr, ui.Rect{X: textX, Y: titleTop, Width: titleW, Height: view.palette.scaled(20)}, 15, gfx.WeightSemibold, view.palette.ink)
+	titleW := min(textW, view.canvas.TextWidthWeight(titleStr, state.uiSize(16.5), gfx.WeightSemibold)+2)
+	view.label(titleStr, ui.Rect{X: textX, Y: titleTop, Width: titleW, Height: view.palette.scaled(22)}, 16.5, gfx.WeightSemibold, view.palette.ink)
 	verSize := state.uiSize(11)
-	verStyle := gfx.TextStyle{Size: verSize, Weight: gfx.WeightMedium, Color: view.palette.inkSecondary, Mono: true}
-	verX := textX + titleW + 8
+	verStyle := gfx.TextStyle{Size: verSize, Weight: gfx.WeightSemibold, Color: view.palette.accent, Mono: true}
+	verX := textX + titleW + 10
 	if availVer := textX + textW - verX; availVer > 40 {
 		verW := min(availVer, view.canvas.TextWidthStyle(verText, verStyle)+18)
-		verPill := ui.Rect{X: verX, Y: titleTop + view.palette.scaled(1), Width: verW, Height: view.palette.scaled(18)}
-		view.canvas.Rounded(verPill, radiusSM, view.palette.bar)
+		verPill := ui.Rect{X: verX, Y: titleTop + view.palette.scaled(2), Width: verW, Height: view.palette.scaled(19)}
+		view.canvas.Rounded(verPill, radiusPill, view.palette.selected)
 		view.canvas.LabelCenter(ellipsizeStyle(view.canvas, verText, verW-8, verStyle), verPill, verStyle)
 	}
-	view.label(local("本地优先、原文无损的原生 Markdown 写作工作室", "Local-first, lossless native Markdown writing studio"), ui.Rect{X: textX, Y: titleTop + view.palette.scaled(22), Width: textW, Height: view.palette.scaled(18)}, 12, gfx.WeightRegular, view.palette.muted)
+	view.label(local("本地优先、原文无损的跨平台 Markdown 写作工作室", "Local-first, lossless cross-platform Markdown writing studio"), ui.Rect{X: textX, Y: titleTop + view.palette.scaled(24), Width: textW, Height: view.palette.scaled(18)}, 12, gfx.WeightRegular, view.palette.muted)
 
-	bounds.Y += view.aboutHeroH() + view.groupGap()
+	// Hairline divider separating signature from the 4-column borderless Colophon footer
+	divY := colophon.Y + upperH
+	view.canvas.Fill(ui.Rect{X: colophon.X + settingsInset, Y: divY, Width: colophon.Width - 2*settingsInset, Height: 1}, view.palette.border)
 
-	// 2. Build Information 2x2 Tile Grid Card
-	infoCard := view.groupSized(bounds, local("版本信息", "Version & Environment"), view.aboutGridH())
-	tilePad := settingsInset
-	tileGap := float32(10)
-	tileW := max(80, (infoCard.Width-2*tilePad-tileGap)/2)
-	tileH := max(36, (infoCard.Height-2*12-tileGap)/2)
-	tiles := [...]struct {
-		icon       gfx.Icon
+	stripY := divY + 1
+	stripH := colophon.Y + colophon.Height - stripY
+	innerX := colophon.X + settingsInset
+	innerW := max(80, colophon.Width-2*settingsInset)
+	weights := [4]float32{0.18, 0.24, 0.16, 0.42}
+	cols := [...]struct {
 		label, val string
-		monospaced bool
 	}{
-		{icons.Info, local("版本", "Version"), verText, true},
-		{icons.ExternalLink, local("运行平台", "Platform"), runtime.GOOS + " · " + runtime.GOARCH, true},
-		{icons.CodeXml, local("构建", "Build"), shortCommitHash(buildinfo.Commit), true},
-		{icons.Settings2, local("运行时", "Runtime"), runtime.Version() + " · Viva " + shortVivaVersion(buildinfo.VivaVersion()), true},
+		{local("发行版本", "Edition"), "v" + strings.TrimPrefix(buildinfo.Version, "v")},
+		{local("运行平台", "Platform"), runtime.GOOS + " / " + runtime.GOARCH},
+		{local("修订构建", "Build"), shortCommitHash(buildinfo.Commit)},
+		{local("排版引擎", "Engine"), runtime.Version() + " · Viva " + shortVivaVersion(buildinfo.VivaVersion())},
 	}
-	for idx, tile := range tiles {
-		tx := infoCard.X + tilePad + float32(idx%2)*(tileW+tileGap)
-		ty := infoCard.Y + 12 + float32(idx/2)*(tileH+tileGap)
-		tileRect := ui.Rect{X: tx, Y: ty, Width: tileW, Height: tileH}
-		view.canvas.RoundedBorder(tileRect, radiusMD, 1, view.palette.border, view.palette.bar)
-		view.canvas.DrawIcon(tile.icon, ui.Rect{X: tileRect.X + 12, Y: tileRect.Y + 10, Width: 13, Height: 13}, view.palette.muted)
-		view.label(tile.label, ui.Rect{X: tileRect.X + 30, Y: tileRect.Y + 7, Width: tileRect.Width - 40, Height: view.palette.scaled(16)}, 11, gfx.WeightMedium, view.palette.muted)
-		valStyle := gfx.TextStyle{Size: state.uiSize(12.5), Weight: gfx.WeightSemibold, Color: view.palette.ink, Mono: tile.monospaced}
-		view.canvas.Label(ellipsizeStyle(view.canvas, tile.val, tileRect.Width-24, valStyle), ui.Rect{X: tileRect.X + 12, Y: tileRect.Y + tileRect.Height - view.palette.scaled(22), Width: tileRect.Width - 24, Height: view.palette.scaled(18)}, valStyle)
+	cx := innerX
+	for idx, col := range cols {
+		colW := innerW * weights[idx]
+		if idx > 0 {
+			view.canvas.Fill(ui.Rect{X: cx, Y: stripY + (stripH-26)/2, Width: 1, Height: 26}, view.palette.border)
+		}
+		padLeft := float32(0)
+		if idx > 0 {
+			padLeft = 14
+		}
+		cellW := max(30, colW-padLeft-10)
+		cellTop := stripY + (stripH-view.palette.scaled(34))/2
+		view.label(col.label, ui.Rect{X: cx + padLeft, Y: cellTop, Width: cellW, Height: view.palette.scaled(14)}, 10.5, gfx.WeightMedium, view.palette.muted)
+		valStyle := gfx.TextStyle{Size: state.uiSize(12), Weight: gfx.WeightSemibold, Color: view.palette.ink, Mono: true}
+		view.canvas.Label(ellipsizeStyle(view.canvas, col.val, cellW, valStyle), ui.Rect{X: cx + padLeft, Y: cellTop + view.palette.scaled(16), Width: cellW, Height: view.palette.scaled(18)}, valStyle)
+		cx += colW
 	}
-	bounds.Y += view.headingH() + view.aboutGridH() + view.groupGap()
+	bounds.Y += view.aboutColophonH() + view.groupGap()
 
 	// 3. Software Updates Card (Integrated status + action row, friendly error banner)
 	rowH, subRowH, statusH := view.rowH(), view.subRowH(), view.aboutUpdateStatusH()

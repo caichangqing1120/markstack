@@ -2047,24 +2047,25 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	view.button(mcpResetTokenID, local("重置 Token", "Reset token"), view.rowAt(card, y, subRowH, true, local("临时会话 Token", "Session token"), tokenSub, 102), false, state.mcpServer != nil, state.resetMCPToken)
 	y += subRowH
 
-	// Masked client config preview card
+	// Masked client config preview card (code-sheet style)
 	previewRow := view.cardRowAt(card, y, previewH, true)
-	boxRect := ui.Rect{X: previewRow.X, Y: previewRow.Y + 8, Width: previewRow.Width, Height: previewRow.Height - 18}
+	boxRect := ui.Rect{X: previewRow.X, Y: previewRow.Y + 8, Width: previewRow.Width, Height: previewRow.Height - 16}
 	view.canvas.RoundedBorder(boxRect, radiusMD, 1, view.palette.border, view.palette.bar)
 	formatTag := "JSON"
 	if target == "codex" {
 		formatTag = "TOML"
 	}
-	view.label(formatTag+" · "+mcpClientLabel(target), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 6, Width: boxRect.Width - 24, Height: 16}, 10.5, gfx.WeightSemibold, view.palette.muted)
+	view.label(formatTag+" · "+mcpClientLabel(target), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 4, Width: boxRect.Width - 24, Height: 16}, 10.5, gfx.WeightSemibold, view.palette.accent)
+	view.canvas.Fill(ui.Rect{X: boxRect.X + 1, Y: boxRect.Y + 23, Width: boxRect.Width - 2, Height: 1}, view.palette.border)
 	line1 := `"markstack": { "command": "markstack", "args": ["--mcp-stdio"] }`
 	if target == "codex" {
 		line1 = `[mcp_servers.markstack] command = "markstack"`
 	}
 	line2 := `HTTP: http://127.0.0.1:` + strconv.Itoa(state.aiConfig.ServerPort) + `/mcp · Authorization = "Bearer ********"`
-	view.canvas.Label(ellipsize(view.canvas, line1, boxRect.Width-24, state.uiSize(11)), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 24, Width: boxRect.Width - 24, Height: 16}, gfx.TextStyle{
+	view.canvas.Label(ellipsize(view.canvas, line1, boxRect.Width-24, state.uiSize(11)), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 28, Width: boxRect.Width - 24, Height: 16}, gfx.TextStyle{
 		Size: state.uiSize(11), Weight: gfx.WeightRegular, Color: view.palette.ink, Mono: true,
 	})
-	view.canvas.Label(ellipsize(view.canvas, line2, boxRect.Width-24, state.uiSize(11)), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 42, Width: boxRect.Width - 24, Height: 16}, gfx.TextStyle{
+	view.canvas.Label(ellipsize(view.canvas, line2, boxRect.Width-24, state.uiSize(11)), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 46, Width: boxRect.Width - 24, Height: 16}, gfx.TextStyle{
 		Size: state.uiSize(11), Weight: gfx.WeightRegular, Color: view.palette.muted, Mono: true,
 	})
 }

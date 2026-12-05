@@ -48,9 +48,9 @@ func welcomeGuideMarkdown(zh bool) string {
 
 ## 一分钟上手指南
 
-- **沉浸式纸面写作**：在空行输入 ` + "`/`" + ` 唤出斜杠块菜单；选中文字即刻浮现行内排版条；支持「系统无衬线 / 出版衬线 / 等宽打字机」三套正文字体与 6 款纸面阅读主题
-- **瞬时导航与检索**：按 ` + "`Cmd/Ctrl + Shift + P`" + ` 打开命令面板（输入 ` + "`#`" + ` 秒跳当前文档任意章节，输入 ` + "`>`" + ` 执行命令），支持双向链接 ` + "`[[笔记名]]`" + `、反向链接与未链接提及
-- **可审阅的 AI 与端到端加密同步**：AI 与外部 MCP 工具的所有修改均经过**按段 Diff 审阅卡**确认后才落盘；支持 WebDAV / S3 / Git 端到端 AES-256-GCM 增量同步与本地历史快照
+- **单画布原生写作与 HTML 融合**：输入 ` + "`/`" + ` 唤出斜杠块菜单，左边距悬停 ` + "`⋮⋮`" + ` 手柄可拖拽重排段落；标准 ` + "`.md`" + ` 直接渲染 ` + "`<mark>`" + ` 荧光、` + "`<kbd>`" + ` 键帽、` + "`<details>`" + ` 折叠块、HTML 表格与实时 ` + "`![[笔记#章节]]`" + ` 嵌入卡片，配齐 ` + "`0.12em`" + ` 中英微字距与 6 款纸面主题
+- **瞬时导航、图谱与灵感速记**：按 ` + "`Cmd/Ctrl + Shift + P`" + ` 打开命令面板（输入 ` + "`#`" + ` 秒跳章节），支持 5 万篇级 ` + "`[[拼音/笔记名]]`" + ` 双链补全与聚光灯知识图谱；随时按 ` + "`Alt + Shift + Space`" + ` 呼出全局灵感速记窗秒入今日日记
+- **逐句可审阅 AI 与端到端加密同步**：支持 ` + "`@笔记#章节`" + ` 挂载精确上下文胶囊，AI 改写支持**逐句段独立采纳 / 驳回**确认后落盘；内置 WebDAV / S3 / Git 端到端 AES-256-GCM 增量同步与多章合订成书导出
 
 ### 代码语法高亮（支持导出与富文本复制）
 
@@ -74,17 +74,17 @@ $$
 
 ` + "```mermaid" + `
 stateDiagram-v2
-    [*] --> 纯纸草稿
-    纯纸草稿 --> AI按段审阅 : Diff 逐段确认
-    AI按段审阅 --> 端到端同步与发布 : PDF / DOCX / HTML / PNG
-    端到端同步与发布 --> [*]
+    [*] --> 单画布起草
+    单画布起草 --> 逐句段AI审阅 : 独立采纳或驳回
+    逐句段AI审阅 --> 加密同步与成书发布 : PDF / DOCX / HTML / PNG
+    加密同步与成书发布 --> [*]
 ` + "```" + `
 
 ` + "```mermaid" + `
 pie showData
     title 墨栈写作与交付能力分布
-    "双引擎无损编辑" : 35
-    "可审阅 AI 与 MCP" : 25
+    "单画布与HTML无损编辑" : 35
+    "精准AI共写与知识库" : 25
     "端到端加密同步" : 20
     "出版级多格式导出" : 20
 ` + "```" + `
@@ -97,9 +97,9 @@ pie showData
 
 ## Quick Tour
 
-- **Calm Paper Writing**: Type ` + "`/`" + ` on an empty line for the block menu, select text for inline formatting, and pair 6 paper themes with Sans, Editorial Serif, or Monospace typography
-- **Instant Navigation**: Open the Command Palette (` + "`Cmd/Ctrl + Shift + P`" + `) and type ` + "`#`" + ` to jump to any heading, or link knowledge with ` + "`[[WikiLinks]]`" + `, Backlinks, and Unlinked Mentions
-- **Reviewed AI & E2EE Sync**: Every AI or MCP edit lands in a per-hunk Diff review card before touching disk, backed by AES-256-GCM sync across WebDAV, S3, and Git
+- **Unified Single Canvas & HTML**: Type ` + "`/`" + ` for the block menu or drag the left-margin ` + "`⋮⋮`" + ` handle to reorder blocks; render ` + "`<mark>`" + `, ` + "`<kbd>`" + `, collapsible ` + "`<details>`" + `, HTML tables, and live ` + "`![[note#Section]]`" + ` cards directly in ` + "`.md`" + ` across 6 paper themes
+- **Zero-Cliff Vault & Quick Capture**: Jump to any heading via ` + "`Cmd/Ctrl + Shift + P`" + ` (` + "`#`" + `), link 50k+ notes with ` + "`[[WikiLinks]]`" + ` & spotlight graphs, or press ` + "`Alt + Shift + Space`" + ` anywhere to capture thoughts into today's Daily Note
+- **Surgical AI & E2EE Sync**: Ground prompts with ` + "`@note#Section`" + ` context capsules, stage AI edits clause-by-clause (` + "`✓ Accept`" + ` / ` + "`✕ Reject`" + `), and sync with AES-256-GCM across WebDAV, S3, and Git
 
 ` + "```go" + `
 package main
@@ -113,17 +113,17 @@ func main() {
 
 ` + "```mermaid" + `
 stateDiagram-v2
-    [*] --> Draft
-    Draft --> HunkReview : Per-hunk AI Diff
-    HunkReview --> ExportAndSync : PDF / DOCX / HTML / E2EE
+    [*] --> CanvasDraft
+    CanvasDraft --> ClauseReview : Per-clause AI Diff
+    ClauseReview --> ExportAndSync : PDF / DOCX / HTML / E2EE
     ExportAndSync --> [*]
 ` + "```" + `
 
 ` + "```mermaid" + `
 pie showData
     title Studio Capabilities
-    "Lossless WYSIWYG" : 35
-    "Reviewed AI & MCP" : 25
+    "Single-Canvas & HTML" : 35
+    "Surgical AI & Vault" : 25
     "E2EE Sync" : 20
     "Publication Exports" : 20
 ` + "```" + `

@@ -105,6 +105,9 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	state.preferences.Labs.Graph = true
+	state.preferences.Labs.FocusTimer = true
+	state.preferences.Labs.CSVGrid = true
 	m5OpenWorkspace(t, driver, wsRoot)
 	m5OpenFile(t, driver, hubPath)
 
@@ -311,6 +314,8 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 		}
 	}
 
+	state.preferences.Labs.Graph = true
+	state.preferences.Labs.FocusTimer = true
 	m5OpenWorkspace(t, driver, wsRoot)
 	m5OpenFile(t, driver, filepath.Join(wsRoot, "01-engine.md"))
 	state.setViewMode(renderedMode)

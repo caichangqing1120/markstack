@@ -63,9 +63,10 @@ func TestSettingsRedesignSearchBodyFontAndFullCanvasLayout(t *testing.T) {
 	}
 
 	// 3. Verify zero overlap or spill across all sections at 740x500, 740x520, and 1200x800 in light & dark mode.
+	state.preferences.Labs.MCPServer = true
 	sections := []gfx.ID{
 		settingsGeneralID, settingsWritingID, settingsShortcutsID,
-		settingsImageHostID, settingsSyncID, settingsAIID, settingsMCPID, settingsAboutID,
+		settingsImageHostID, settingsSyncID, settingsAIID, settingsMCPID, settingsLabsID, settingsAboutID,
 	}
 	for _, size := range []struct{ w, h int }{{740, 500}, {740, 520}, {1200, 800}} {
 		for _, dark := range []bool{false, true} {

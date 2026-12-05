@@ -170,7 +170,12 @@ func (view settingsView) contentHeight() float32 {
 	case settingsAI:
 		return view.aiSectionContentHeight() + bottomPad
 	case settingsMCP:
-		return view.mcpSectionContentHeight() + bottomPad
+		if view.state.labEnabled(labMCPServer) {
+			return view.mcpSectionContentHeight() + bottomPad
+		}
+		return view.labsSectionContentHeight() + bottomPad
+	case settingsLabs:
+		return view.labsSectionContentHeight() + bottomPad
 	case settingsAbout:
 		updatesH := view.headingH() + 2*view.rowH() + view.subRowH() + view.aboutUpdateStatusH() + view.aboutUpdateNotesPreviewH()
 		return view.aboutColophonH() + view.groupGap() +

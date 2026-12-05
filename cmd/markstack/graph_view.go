@@ -38,6 +38,7 @@ var (
 type vaultGraphState struct {
 	open              bool
 	localMode         bool
+	rebuildCount      int
 	includeTags       bool
 	zoom              float32
 	panX, panY        float32
@@ -70,6 +71,9 @@ func (state *model) ensureVaultGraphFilter() *text.Editor {
 }
 
 func (state *model) openVaultGraphModal() {
+	if !state.labEnabled(labGraph) {
+		return
+	}
 	if state.session.Root == "" {
 		msg := state.local("请先打开工作区文件夹再查看知识图谱", "Open a workspace folder before viewing the knowledge graph")
 		state.message = msg
@@ -98,10 +102,11 @@ func (state *model) closeVaultGraphModal() {
 }
 
 func (state *model) rebuildGlobalGraph() {
-	if state.session.Root == "" {
+	if !state.labEnabled(labGraph) || state.session.Root == "" {
 		state.vaultGraph.globalGraph = workspace.VaultGraph{}
 		return
 	}
+	state.vaultGraph.rebuildCount++
 	focusPath := ""
 	if cur := state.session.Current(); cur != nil && cur.Kind == workspace.MarkdownKind {
 		focusPath = cur.SavedLocation()
@@ -114,6 +119,10 @@ func (state *model) rebuildGlobalGraph() {
 
 func (state *model) syncLocalGraph() {
 	vg := &state.vaultGraph
+	if !state.labEnabled(labGraph) {
+		vg.localGraph = workspace.VaultGraph{}
+		return
+	}
 	cur := state.session.Current()
 	focus := ""
 	if state.session.Root != "" && cur != nil && cur.Kind == workspace.MarkdownKind && cur.Path != "" {

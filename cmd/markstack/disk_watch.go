@@ -272,7 +272,7 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 		label := fmt.Sprintf("%s · 前 %d KiB / %.1f MiB", largePreviewText, workspace.LargePreviewSize>>10, float64(document.DiskSize())/(1<<20))
 		canvas.DrawIcon(icons.Info, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.muted)
 		canvas.Label(ellipsize(canvas, label, bar.Width-22, palette.textSize(12)), ui.Rect{X: bar.X + 20, Y: bar.Y, Width: max(0, bar.Width-20), Height: bar.Height}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
-	} else if document.Kind == workspace.PlainKind && isTabularDataFile(document.Path) && (strings.ContainsRune(document.Text(), ',') || strings.ContainsRune(document.Text(), '\t')) {
+	} else if state.labEnabled(labCSVGrid) && document.Kind == workspace.PlainKind && isTabularDataFile(document.Path) && (strings.ContainsRune(document.Text(), ',') || strings.ContainsRune(document.Text(), '\t')) {
 		bar := reserve(34, palette.bar, palette.border).Inset(gfx.Insets{Left: 14, Right: 14})
 		btnW := float32(142)
 		btnRect := ui.Rect{X: bar.Right() - btnW, Y: bar.Y + 5, Width: btnW, Height: 24}

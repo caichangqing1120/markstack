@@ -115,6 +115,11 @@ func (state *model) paintWritingGoalSection(canvas *gfx.Canvas, palette colors, 
 		})
 	}
 
+	if !state.labEnabled(labFocusTimer) {
+		state.focusTimer.running = false
+		return
+	}
+
 	// Quiet 25-minute Focus Timer row
 	timerY := barY + 28
 	now := time.Now()

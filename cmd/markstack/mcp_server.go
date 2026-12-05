@@ -107,6 +107,13 @@ func (state *model) startConfiguredMCPServer() {
 
 func (state *model) applyMCPServer(previousPort int, preferred bool) {
 	state.mcpServerErr = ""
+	if !state.labEnabled(labMCPServer) {
+		state.mcpPortNotice = ""
+		if state.mcpServer != nil {
+			state.stopMCPServer()
+		}
+		return
+	}
 	if previousPort != 0 && previousPort != state.aiConfig.ServerPort || !state.aiConfig.ServerEnabled {
 		state.mcpPortNotice = ""
 	}

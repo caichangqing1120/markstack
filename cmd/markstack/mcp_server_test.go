@@ -318,6 +318,7 @@ func TestMCPSettingsSectionScrollMaskAndSave(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "private", "ai.json")
 	t.Setenv("MARKSTACK_AI_CONFIG_PATH", path)
 	t.Setenv("MARKSTACK_MCP_RUNTIME_PATH", "")
+	state.preferences.Labs.MCPServer = true
 	state.loadAIConfig()
 	state.openSettings()
 	pumpProposal(t, driver)

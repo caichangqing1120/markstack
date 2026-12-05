@@ -182,7 +182,7 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 	}
 	canvas.Label(ellipsize(canvas, status, header.Width, 11), header, gfx.TextStyle{Size: 11, Color: palette.muted})
 	listTop := bounds.Y + 67
-	if state.session.Root != "" {
+	if state.session.Root != "" && state.labEnabled(labGraph) {
 		bar := ui.Rect{X: bounds.X + 10, Y: bounds.Y + 64, Width: bounds.Width - 20, Height: 24}
 		globalW := float32(48)
 		globalRect := ui.Rect{X: bar.Right() - globalW, Y: bar.Y + 1, Width: globalW, Height: 22}
@@ -201,7 +201,7 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 		listTop = bounds.Y + 92
 	}
 	panel.rows = ui.Rect{X: bounds.X + 7, Y: listTop, Width: bounds.Width - 14, Height: max(0, bounds.Bottom()-listTop)}
-	if state.vaultGraph.localMode && state.session.Root != "" {
+	if state.vaultGraph.localMode && state.session.Root != "" && state.labEnabled(labGraph) {
 		state.paintLocalGraphPane(canvas, palette, panel.rows)
 		return
 	}

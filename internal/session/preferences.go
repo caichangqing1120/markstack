@@ -19,10 +19,21 @@ import (
 const maxPreferencesBytes = 4 << 10
 
 const (
-	MinFontSize     = 12
-	DefaultFontSize = 16
-	MaxFontSize     = 32
+	MinFontSize               = 12
+	DefaultFontSize           = 16
+	MaxFontSize               = 32
+	CurrentPreferencesVersion = 2
 )
+
+// LabsFlags gates experimental or non-core features behind opt-in toggles.
+// All flags default to false so new users start with a focused writing workspace.
+type LabsFlags struct {
+	Graph      bool `json:"graph,omitempty"`
+	GhostText  bool `json:"ghostText,omitempty"`
+	MCPServer  bool `json:"mcpServer,omitempty"`
+	CSVGrid    bool `json:"csvGrid,omitempty"`
+	FocusTimer bool `json:"focusTimer,omitempty"`
+}
 
 var (
 	ErrCorruptPreferences    = errors.New("preferences are corrupt")
@@ -58,13 +69,54 @@ type Preferences struct {
 	BodyFont            string                `json:"bodyFont,omitempty"`
 	WikiLinkStyle       string                `json:"wikiLinkStyle,omitempty"`
 	CJKVisualSpacing    bool                  `json:"cjkVisualSpacing,omitempty"`
+	PunctCompression    string                `json:"punctCompression,omitempty"`
+	SmartPunctuation    bool                  `json:"smartPunctuation,omitempty"`
+	DisableSpellCheck   bool                  `json:"disableSpellCheck,omitempty"`
 	AIGhostText         bool                  `json:"aiGhostText,omitempty"`
+	Labs                LabsFlags             `json:"labs,omitzero"`
 	WritingGoalWords    int                   `json:"writingGoalWords,omitempty"`
 	Shortcuts           keybindings.Overrides `json:"shortcuts,omitzero"`
 }
 
 func DefaultPreferences() Preferences {
-	return Preferences{Version: 1, SourceSize: DefaultFontSize, ReadingSize: DefaultFontSize, LineSpacing: "standard", EditorWidth: "standard", ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"}
+	return Preferences{
+		Version:      CurrentPreferencesVersion,
+		SourceSize:   DefaultFontSize,
+		ReadingSize:  DefaultFontSize,
+		LineSpacing:  "standard",
+		EditorWidth:  "standard",
+		ReadingTheme: "standard",
+		Language:     "system",
+		UITextSize:   "medium",
+		PDFPreset:    "standard",
+	}
+}
+
+// EffectivePunctCompression returns the normalized CJK punctuation compression mode.
+func (state Preferences) EffectivePunctCompression() string {
+	if state.PunctCompression == "" {
+		return "all"
+	}
+	return state.PunctCompression
+}
+
+// SpellCheckEnabled reports whether Latin spell checking is active (default true).
+func (state Preferences) SpellCheckEnabled() bool {
+	return !state.DisableSpellCheck
+}
+
+func normalizePreferences(state Preferences) Preferences {
+	if state.AIGhostText {
+		state.Labs.GhostText = true
+		state.AIGhostText = false
+	}
+	if state.Version == 1 {
+		state.Version = CurrentPreferencesVersion
+	}
+	if state.PunctCompression == "all" {
+		state.PunctCompression = ""
+	}
+	return state
 }
 
 func validReadingTheme(theme string) bool {
@@ -109,6 +161,7 @@ func (store PreferencesStore) save(state Preferences, beforeOpen func()) error {
 	if !validPreferences(state) {
 		return ErrCorruptPreferences
 	}
+	state = normalizePreferences(state)
 	data, err := json.Marshal(state)
 	if err != nil || len(data) > maxPreferencesBytes {
 		return ErrCorruptPreferences
@@ -256,19 +309,20 @@ func readPreferences(root *os.Root, name string) (Preferences, error) {
 	if !validPreferences(state) {
 		return fallback, ErrCorruptPreferences
 	}
-	return state, nil
+	return normalizePreferences(state), nil
 }
 
 func validPreferences(state Preferences) bool {
-	return state.Version == 1 && validFontSize(state.SourceSize) && validFontSize(state.ReadingSize) &&
+	return (state.Version == 1 || state.Version == CurrentPreferencesVersion) && validFontSize(state.SourceSize) && validFontSize(state.ReadingSize) &&
 		validReadingTheme(state.ReadingTheme) &&
 		(state.LineSpacing == "standard" || state.LineSpacing == "compact" || state.LineSpacing == "relaxed") &&
 		(state.EditorWidth == "standard" || state.EditorWidth == "wide" || state.EditorWidth == "full") &&
 		(state.Language == "system" || state.Language == "zh-CN" || state.Language == "en") &&
 		(state.UITextSize == "small" || state.UITextSize == "medium" || state.UITextSize == "large") &&
 		(state.UpdateChannel == "" || state.UpdateChannel == "beta" || state.UpdateChannel == "stable") &&
-		(state.PDFPreset == "standard" || state.PDFPreset == "compact" || state.PDFPreset == "academic") &&
-		(state.RichCopyTheme == "" || state.RichCopyTheme == "classic" || state.RichCopyTheme == "wechat-blue" || state.RichCopyTheme == "editorial" || state.RichCopyTheme == "dark-code") &&
+		(state.PDFPreset == "standard" || state.PDFPreset == "compact" || state.PDFPreset == "academic" || state.PDFPreset == "tech" || state.PDFPreset == "official") &&
+		(state.RichCopyTheme == "" || state.RichCopyTheme == "classic" || state.RichCopyTheme == "wechat-blue" || state.RichCopyTheme == "editorial" || state.RichCopyTheme == "dark-code" || state.RichCopyTheme == "zhihu" || state.RichCopyTheme == "generic") &&
+		(state.PunctCompression == "" || state.PunctCompression == "all" || state.PunctCompression == "edges" || state.PunctCompression == "off") &&
 		(state.BodyFont == "" || state.BodyFont == "system" || state.BodyFont == "serif" || state.BodyFont == "mono") &&
 		(state.WikiLinkStyle == "" || state.WikiLinkStyle == "markdown" || state.WikiLinkStyle == "wikilink") &&
 		(state.WritingGoalWords >= 0 && state.WritingGoalWords <= 1000000) &&

@@ -34,6 +34,8 @@ type nativeMenuKey struct {
 	canRendered  bool
 	canSplit     bool
 	canRead      bool
+	labs         session.LabsFlags
+	legacyGhost  bool
 	shortcuts    keybindings.Overrides
 }
 
@@ -66,6 +68,8 @@ func (state *model) currentNativeMenuKey() nativeMenuKey {
 		canRendered:  state.canUseViewMode(renderedMode),
 		canSplit:     state.canUseViewMode(splitMode),
 		canRead:      state.canUseViewMode(readMode),
+		labs:         state.preferences.Labs,
+		legacyGhost:  state.preferences.AIGhostText,
 		shortcuts:    state.preferences.Shortcuts,
 	}
 }
@@ -173,7 +177,6 @@ func (state *model) buildNativeMenus() []app.Menu {
 					{Title: local("导出 PDF…", "Export PDF…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActivePDF) })},
 					{Title: local("导出 DOCX…", "Export DOCX…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveDOCX) })},
 					{Title: local("多章成书合订导出…", "Manuscript Binder…"), OnSelect: run(state.openManuscriptBinderModal)},
-					{Title: local("导入 CSV / TSV 为表格…", "Import CSV / TSV as Table…"), OnSelect: run(state.importCSVFromPicker)},
 					{Title: local("导出 HTML…", "Export HTML…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveHTML) })},
 					{Title: local("导出长图 (PNG)…", "Export Long Image (PNG)…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActivePNG) })},
 					{Title: local("导出分享卡片 (PNG)…", "Export Share Card (PNG)…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveShareCard) })},
@@ -205,8 +208,19 @@ func (state *model) buildNativeMenus() []app.Menu {
 			item("知识库健康体检…", "Vault Health Check…", state.openVaultHealthModal),
 			sep,
 			itemKey("偏好设置…", "Settings…", keybindings.AppSettings, state.openSettings),
+			item("实验室…", "Labs…", func() { state.openSettingsSection(settingsLabs) }),
 			item("检查更新…", "Check for Updates…", func() { state.openSettingsSection(settingsAbout) }),
 		},
+	}
+	if state.labEnabled(labCSVGrid) {
+		for i := range fileMenu.Items {
+			if len(fileMenu.Items[i].Submenu) > 0 && (fileMenu.Items[i].Title == "导出" || fileMenu.Items[i].Title == "Export") {
+				sub := fileMenu.Items[i].Submenu
+				insert := app.MenuBarItem{Title: local("导入 CSV / TSV 为表格…", "Import CSV / TSV as Table…"), OnSelect: run(state.importCSVFromPicker)}
+				fileMenu.Items[i].Submenu = append(append([]app.MenuBarItem{}, sub[:3]...), append([]app.MenuBarItem{insert}, sub[3:]...)...)
+				break
+			}
+		}
 	}
 	if canRegisterOSFileAssociations() {
 		fileMenu.Items = append(fileMenu.Items, sep, item("关联 .md / .csv 打开方式", "Register .md / .csv File Associations", func() {
@@ -341,16 +355,9 @@ func (state *model) buildNativeMenus() []app.Menu {
 				state.changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = !next.HideFormatBar })
 			})},
 			{Title: local("显示大纲与反向链接", "Show Outline & Backlinks"), Shortcut: chord(keybindings.ViewOutline), Checked: key.outline && !key.aiChat, OnSelect: run(state.toggleOutlinePane)},
-			item("全库知识图谱…", "Knowledge Graph…", state.openVaultGraphModal),
 			item("灵感速记窗…", "Quick Capture…", state.openQuickCaptureModal),
 			itemKey("AI 快捷写作", "AI Quick Writing", keybindings.AIQuickPrompt, state.openAIQuickPrompt),
 			{Title: local("AI 助手面板", "AI Assistant Panel"), Shortcut: chord(keybindings.ViewAIChat), Checked: key.aiChat, OnSelect: run(state.toggleAIChatPanel)},
-			{Title: local("AI 行内幽灵续写", "Inline AI Ghost Completion"), Checked: state.preferences.AIGhostText, OnSelect: run(func() {
-				state.changeFormatPreference(func(next *session.Preferences) { next.AIGhostText = !next.AIGhostText })
-				if !state.preferences.AIGhostText {
-					state.clearAIGhost()
-				}
-			})},
 			sep,
 			{Title: local("打字机模式", "Typewriter Mode"), Shortcut: chord(keybindings.WritingTypewriter), Checked: key.typewriter, OnSelect: run(func() { state.toggleWritingMode(true) })},
 			{Title: local("专注模式", "Focus Mode"), Shortcut: chord(keybindings.WritingFocus), Checked: key.focus, OnSelect: run(func() { state.toggleWritingMode(false) })},
@@ -376,6 +383,25 @@ func (state *model) buildNativeMenus() []app.Menu {
 	}
 
 	// 5. 主题 (Themes)
+	if state.labEnabled(labGraph) || state.labEnabled(labGhostText) {
+		var extra []app.MenuBarItem
+		if state.labEnabled(labGraph) {
+			extra = append(extra, item("全库知识图谱…", "Knowledge Graph…", state.openVaultGraphModal))
+		}
+		if state.labEnabled(labGhostText) {
+			extra = append(extra, app.MenuBarItem{
+				Title: local("AI 行内幽灵续写", "Inline AI Ghost Completion"), Checked: state.labEnabled(labGhostText),
+				OnSelect: run(func() {
+					state.changeFormatPreference(func(next *session.Preferences) {
+						next.Labs.GhostText = false
+						next.AIGhostText = false
+					})
+					state.clearAIGhost()
+				}),
+			})
+		}
+		viewMenu.Items = append(viewMenu.Items[:11], append(extra, viewMenu.Items[11:]...)...)
+	}
 	themeItems := []app.MenuBarItem{
 		{Title: local("浅色外观", "Light Appearance"), Checked: !key.dark, OnSelect: run(func() { state.changeFormatPreference(func(next *session.Preferences) { next.Dark = false }) })},
 		{Title: local("深色外观", "Dark Appearance"), Checked: key.dark, OnSelect: run(func() { state.changeFormatPreference(func(next *session.Preferences) { next.Dark = true }) })},

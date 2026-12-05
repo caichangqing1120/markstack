@@ -404,6 +404,7 @@ func TestAIMCPReferencesInsertionSettingsAndShutdown(t *testing.T) {
 	defer ai.Close()
 	state, driver := testDriver(t)
 	defer state.shutdownBackground()
+	state.preferences.Labs.MCPServer = true
 	command, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -525,6 +526,7 @@ func TestAIMCPReferencesInsertionSettingsAndShutdown(t *testing.T) {
 func TestMCPInsertPickerCloseWithOpenAIBarDoesNotPanic(t *testing.T) {
 	state, driver := testDriver(t)
 	defer state.shutdownBackground()
+	state.preferences.Labs.MCPServer = true
 	state.aiConfig.Provider = "openai"
 	state.aiConfig.MCPServers = []aiclient.MCPServerConfig{{ID: "external", Name: "Ext", Transport: "http", URL: "http://127.0.0.1:1/mcp", Enabled: true}}
 	target, _, err := state.prepareAITarget()

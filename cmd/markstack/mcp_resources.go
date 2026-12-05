@@ -48,6 +48,9 @@ func (state *model) mcpPickerReferences(picker *mcpResourcePicker) *[]mcpResourc
 }
 
 func (state *model) mcpResourcesEnabled() bool {
+	if !state.labEnabled(labMCPServer) {
+		return false
+	}
 	return slices.ContainsFunc(state.aiConfig.MCPServers, func(source aiclient.MCPServerConfig) bool { return source.Enabled })
 }
 

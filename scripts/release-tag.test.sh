@@ -17,3 +17,28 @@ for tag in '' beta beta-v0.1 beta-v0.1.0-rc.1 beta-v01.2.3 v1.02.3 v1.2.3-beta.1
         exit 1
     fi
 done
+
+# Verify main-ancestry guard on an isolated temporary git repository.
+tmp_repo=$(mktemp -d)
+trap 'rm -rf "$tmp_repo"' EXIT
+(
+    cd "$tmp_repo"
+    git init -q -b main
+    git config user.name test
+    git config user.email test@example.com
+    printf 'a\n' > a.txt
+    git add a.txt && git commit -q -m init
+    git tag v1.0.0
+    if ! markstack_verify_tag_on_main v1.0.0 main; then
+        printf 'expected v1.0.0 on main to pass ancestry check\n' >&2
+        exit 1
+    fi
+    git checkout -q -b side
+    printf 'b\n' > b.txt
+    git add b.txt && git commit -q -m side
+    git tag v1.1.0-side
+    if markstack_verify_tag_on_main v1.1.0-side main; then
+        printf 'expected off-main tag v1.1.0-side to fail ancestry check\n' >&2
+        exit 1
+    fi
+)

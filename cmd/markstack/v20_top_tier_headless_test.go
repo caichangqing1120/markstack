@@ -81,6 +81,10 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 
 	state, hs, driver, _ := openV05HeadlessSession(t, 1280, 820)
 	t.Cleanup(state.shutdownBackground)
+	state.preferences.Labs.Graph = true
+	state.preferences.Labs.CSVGrid = true
+	state.preferences.Labs.FocusTimer = true
+	state.preferences.Labs.MCPServer = true
 	wsRoot := evalPathClean(t.TempDir())
 
 	capture := func(name string, width, height int, dark bool) {

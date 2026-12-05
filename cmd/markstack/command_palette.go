@@ -61,7 +61,6 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "导出 PDF", en: "Export PDF", run: state.exportActivePDF},
 		{zh: "导出 DOCX", en: "Export DOCX", run: state.exportActiveDOCX},
 		{zh: "多章成书合订导出…", en: "Compile Multi-Chapter Book…", run: state.openManuscriptBinderModal},
-		{zh: "导入 CSV / TSV 为表格…", en: "Import CSV / TSV as Table…", run: state.importCSVFromPicker},
 		{zh: "导出 HTML", en: "Export HTML", run: state.exportActiveHTML},
 		{zh: "导出长图 PNG", en: "Export Long Image (PNG)", run: state.exportActivePNG},
 		{zh: "导出分享卡片 PNG", en: "Export Share Card (PNG)", run: state.exportActiveShareCard},
@@ -70,7 +69,6 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "打开欢迎指南", en: "Open Welcome Guide", run: state.openWelcomeGuide},
 		{zh: "工作区全文搜索", en: "Search Across Workspace", run: func() { state.sidebar = true; state.workspaceSearch.open = true }},
 		{zh: "图片资源管理", en: "Manage Workspace Images", run: state.openMediaManager},
-		{zh: "打开全库知识图谱…", en: "Open Knowledge Graph…", run: state.openVaultGraphModal},
 		{zh: "知识库健康体检与迁移…", en: "Vault Health & Portability…", run: state.openVaultHealthModal},
 		{zh: "表格：格式化", en: "Table: Format", run: func() { state.applyTableAction(markdownedit.TableFormat, false) }},
 		{zh: "表格：复制当前行", en: "Table: Duplicate Row", run: func() { state.applyTableAction(markdownedit.RowDuplicate, false) }},
@@ -83,6 +81,7 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "打开设置", en: "Open Settings", shortcut: state.keybindingLabel(keybindings.AppSettings), run: state.openSettings},
 		{zh: "打开图片上传设置", en: "Open Image Upload Settings", run: func() { state.openSettingsSection(settingsImageHost) }},
 		{zh: "打开备份与同步设置", en: "Open Backup & Sync Settings", run: func() { state.openSettingsSection(settingsSync) }},
+		{zh: "打开实验室设置", en: "Open Labs Settings", run: func() { state.openSettingsSection(settingsLabs) }},
 		{zh: "关于与更新", en: "Open About & Updates", run: func() { state.openSettingsSection(settingsAbout) }},
 		{zh: "清理孤立图片", en: "Clean Orphan Images", run: func() { state.openMediaManager(); state.mediaManager.orphans = true }},
 		{zh: "切换侧栏", en: "Toggle Sidebar", shortcut: state.keybindingLabel(keybindings.ViewSidebar), run: func() { state.sidebar = !state.sidebar }},
@@ -155,6 +154,12 @@ func (state *model) paletteCommands() []paletteEntry {
 		for index, action := range aiDocumentActions {
 			commands = append(commands, paletteEntry{zh: action.zh, en: action.en, run: func() { state.runAIDocumentAction(index) }})
 		}
+	}
+	if state.labEnabled(labGraph) {
+		commands = append(commands, paletteEntry{zh: "打开全库知识图谱…", en: "Open Knowledge Graph…", run: state.openVaultGraphModal})
+	}
+	if state.labEnabled(labCSVGrid) {
+		commands = append(commands, paletteEntry{zh: "导入 CSV / TSV 为表格…", en: "Import CSV / TSV as Table…", run: state.importCSVFromPicker})
 	}
 	if state.mcpResourcesEnabled() {
 		commands = append(commands, paletteEntry{zh: "MCP：插入外部资源到文档…", en: "MCP: Insert external resource…", run: state.openMCPInsertPicker})

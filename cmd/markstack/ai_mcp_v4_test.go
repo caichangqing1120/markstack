@@ -44,6 +44,7 @@ func TestAIMCPPortPersistenceAndSecretFreeClipboard(t *testing.T) {
 	}
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
+	state.preferences.Labs.MCPServer = true
 	state.loadAIConfig()
 	state.startConfiguredMCPServer()
 	stored, err := store.Load()
@@ -353,6 +354,7 @@ func TestSettingsAIAndMCPLayoutAndVisuals(t *testing.T) {
 	captureAndCheck("03-ai-edit-cli")
 
 	// 4. MCP main page
+	state.preferences.Labs.MCPServer = true
 	state.openSettingsSection(settingsMCP)
 	captureAndCheck("04-mcp-main")
 

@@ -18,10 +18,10 @@ func TestPreferencesStoreDefaultsAndPrivateRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "private", "settings.json")
 	store := PreferencesStore{Path: path}
 	defaultState, err := store.Load()
-	if err != nil || defaultState != (Preferences{Version: 1, SourceSize: 16, ReadingSize: 16, LineSpacing: "standard", EditorWidth: "standard", ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"}) {
+	if err != nil || defaultState != (Preferences{Version: CurrentPreferencesVersion, SourceSize: 16, ReadingSize: 16, LineSpacing: "standard", EditorWidth: "standard", ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"}) {
 		t.Fatalf("missing preferences=%+v, %v", defaultState, err)
 	}
-	next := Preferences{Version: 1, Dark: true, SourceSize: 20, ReadingSize: 18, LineSpacing: "relaxed", EditorWidth: "wide", ReadingTheme: "soft", Language: "en", UITextSize: "large", ShowTabNumbers: true, AutoCheckUpdates: true, AutoUpdate: true, UpdateChannel: "beta", PDFHeader: true, PDFFooter: true, PDFPreset: "compact"}
+	next := Preferences{Version: CurrentPreferencesVersion, Dark: true, SourceSize: 20, ReadingSize: 18, LineSpacing: "relaxed", EditorWidth: "wide", ReadingTheme: "soft", Language: "en", UITextSize: "large", ShowTabNumbers: true, AutoCheckUpdates: true, AutoUpdate: true, UpdateChannel: "beta", PDFHeader: true, PDFFooter: true, PDFPreset: "compact"}
 	if err := store.Save(next); err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestPreferencesFontRangeAndLayoutOptions(t *testing.T) {
 func TestPreferencesPDFPresetValidation(t *testing.T) {
 	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
 	state := DefaultPreferences()
-	for _, preset := range []string{"standard", "compact", "academic", "", "unknown"} {
+	for _, preset := range []string{"standard", "compact", "academic", "tech", "official", "", "unknown"} {
 		state.PDFPreset = preset
 		err := store.Save(state)
 		if preset == "" || preset == "unknown" {
@@ -333,7 +333,7 @@ func TestPreferencesStoreRejectsCorruptValuesAndExistingBytes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "private", "settings.json")
 	store := PreferencesStore{Path: path}
 	for _, state := range []Preferences{
-		{Version: 2, SourceSize: 16, ReadingSize: 16, ReadingTheme: "standard"},
+		{Version: 3, SourceSize: 16, ReadingSize: 16, ReadingTheme: "standard"},
 		{Version: 1, SourceSize: 11, ReadingSize: 16, ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"},
 		{Version: 1, SourceSize: 16, ReadingSize: 33, ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"},
 		{Version: 1, SourceSize: 16, ReadingSize: 16, ReadingTheme: "unknown"},

@@ -85,6 +85,7 @@ const (
 	settingsAI
 	settingsMCP
 	settingsSync
+	settingsLabs
 )
 
 type settingsPanel struct {
@@ -180,7 +181,10 @@ func (state *model) applyPreferences(next session.Preferences) error {
 		state.captureTableLayoutAnchor()
 	}
 	autoUpdateChanged := next.AutoUpdate != state.preferences.AutoUpdate
+	prevLabs := state.preferences.Labs
+	prevGhost := state.preferences.AIGhostText
 	state.preferences = next
+	state.syncLabsLifecycle(prevLabs, prevGhost)
 	syncNativeLocale(next.Language)
 	if channelChanged {
 		state.switchUpdateChannel()
@@ -283,6 +287,9 @@ func (state *model) openSettingsSection(section settingsSection) {
 }
 
 func (state *model) selectSettingsSection(section settingsSection) {
+	if section == settingsMCP && !state.labEnabled(labMCPServer) {
+		section = settingsLabs
+	}
 	state.imageHost.closeForm()
 	state.sync.closeForm()
 	state.closeAIMCPForm()
@@ -383,22 +390,28 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		canvas.SetEscapeTarget(settingsCloseID)
 	}
 
-	tabs := [...]struct {
+	type settingsTabSpec struct {
 		section        settingsSection
 		group          uint8
 		id             gfx.ID
 		icon           gfx.Icon
 		name, subtitle string
-	}{
+	}
+	tabs := []settingsTabSpec{
 		{settingsGeneral, 0, settingsGeneralID, icons.Settings2, local("外观与通用", "General"), local("挑选日夜纸张配色、界面语言与工作台标签行为", "Choose light or dark desk atmosphere, language, and workspace tabs")},
 		{settingsWriting, 0, settingsWritingID, icons.Pencil, local("写作与导出", "Typography & Export"), local("正文字体与实时排版预览、阅读主题、PDF 导出与富文本复制", "Body font, live preview, reading themes, PDF export & rich copy")},
 		{settingsShortcuts, 0, settingsShortcutsID, icons.Keyboard, local("快捷键", "Shortcuts"), local("为写作、格式与命令面板定制高效键位", "Customize tactile keyboard shortcuts for writing and commands")},
 		{settingsImageHost, 1, settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Upload"), local("管理本地 assets/ 保存，或配置自定义 HTTP / S3 对象存储自动上传", "Save images locally in assets/ or auto-upload to HTTP / S3 storage")},
 		{settingsSync, 1, settingsSyncID, icons.RefreshCw, local("备份与同步", "Vault & Sync"), local("端到端 AES-256-GCM 本地加密保险库与多端云同步", "End-to-end encrypted vault backups and multi-device sync")},
 		{settingsAI, 2, settingsAIID, icons.NotebookPen, local("AI 助手", "AI Assistant"), local("连接本地 CLI 与云端模型，作为你的写作搭档", "AI writing partner powered by local CLIs or model APIs")},
-		{settingsMCP, 2, settingsMCPID, icons.Workflow, "MCP", local("向外部工具开放当前工作区或接入只读资料源", "Expose workspace over MCP or connect external read-only sources")},
-		{settingsAbout, 2, settingsAboutID, icons.Info, local("关于与更新", "About & Updates"), local("版本印记、运行环境诊断与静默增量更新通道", "Edition colophon, diagnostics, and delta updates")},
 	}
+	if state.labEnabled(labMCPServer) {
+		tabs = append(tabs, settingsTabSpec{settingsMCP, 2, settingsMCPID, icons.Workflow, "MCP", local("向外部工具开放当前工作区或接入只读资料源", "Expose workspace over MCP or connect external read-only sources")})
+	}
+	tabs = append(tabs,
+		settingsTabSpec{settingsLabs, 2, settingsLabsID, icons.Workflow, local("实验室", "Labs"), local("默认关闭的实验性功能开关，按需开启", "Opt-in experimental features (off by default)")},
+		settingsTabSpec{settingsAbout, 2, settingsAboutID, icons.Info, local("关于与更新", "About & Updates"), local("版本印记、运行环境诊断与静默增量更新通道", "Edition colophon, diagnostics, and delta updates")},
+	)
 	navEnabled := canDismiss && !panel.reset && !panel.shortcutsResetAll
 	if navEnabled {
 		for _, item := range tabs {
@@ -542,7 +555,13 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	case settingsAI:
 		view.paintAISection(content)
 	case settingsMCP:
-		view.paintMCPSection(content)
+		if state.labEnabled(labMCPServer) {
+			view.paintMCPSection(content)
+		} else {
+			view.paintLabs(content)
+		}
+	case settingsLabs:
+		view.paintLabs(content)
 	}
 	area.EndContent()
 	if (panel.section == settingsAI || panel.section == settingsMCP) && state.aiForm != nil {

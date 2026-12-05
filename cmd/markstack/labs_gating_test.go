@@ -1,0 +1,208 @@
+//go:build vivahead
+
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/aiclient"
+	"markstack/internal/session"
+)
+
+func menuContainsTitle(menus []app.Menu, needle string) bool {
+	var walk func(items []app.MenuBarItem) bool
+	walk = func(items []app.MenuBarItem) bool {
+		for _, item := range items {
+			if strings.Contains(item.Title, needle) {
+				return true
+			}
+			if len(item.Submenu) > 0 && walk(item.Submenu) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, menu := range menus {
+		if walk(menu.Items) {
+			return true
+		}
+	}
+	return false
+}
+
+func paletteContainsTitle(commands []paletteEntry, needle string) bool {
+	for _, cmd := range commands {
+		if strings.Contains(cmd.zh, needle) || strings.Contains(cmd.en, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
+	root := evalPathClean(t.TempDir())
+	noteA := filepath.Join(root, "alpha.md")
+	noteB := filepath.Join(root, "beta.md")
+	csvPath := filepath.Join(root, "data.csv")
+	if err := os.WriteFile(noteA, []byte("# Alpha\n\nSee [[beta]].\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(noteB, []byte("# Beta\n\nTarget note.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(csvPath, []byte("name,val\na,1\nb,2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	state, hs, driver, _ := openV05HeadlessSession(t, 1120, 760)
+	t.Cleanup(state.shutdownBackground)
+	m5OpenWorkspace(t, driver, root)
+	if _, err := state.session.Open(noteA); err != nil {
+		t.Fatal(err)
+	}
+	state.aiConfig.ServerEnabled = true
+	state.aiConfig.ServerPort = 0
+	state.aiConfig.MCPServers = []aiclient.MCPServerConfig{{Name: "ext", Enabled: true}}
+	state.mcpStarted = true
+
+	// 1. Default OFF state: all 5 features hidden from menu, palette, settings, and no side effects.
+	if state.preferences.Labs != (session.LabsFlags{}) {
+		t.Fatalf("expected all Labs default false, got %+v", state.preferences.Labs)
+	}
+	menusOff := state.buildNativeMenus()
+	for _, title := range []string{"知识图谱", "CSV / TSV", "幽灵续写"} {
+		if menuContainsTitle(menusOff, title) {
+			t.Fatalf("expected native menu to hide %q when Labs is off", title)
+		}
+	}
+	cmdsOff := state.paletteCommands()
+	for _, title := range []string{"知识图谱", "CSV / TSV", "MCP："} {
+		if paletteContainsTitle(cmdsOff, title) {
+			t.Fatalf("expected command palette to hide %q when Labs is off", title)
+		}
+	}
+
+	// Graph OFF: openVaultGraphModal and rebuildGlobalGraph are no-ops.
+	state.openVaultGraphModal()
+	if state.vaultGraph.open || state.vaultGraph.rebuildCount != 0 {
+		t.Fatalf("graph unexpectedly opened or rebuilt while disabled: open=%v rebuilds=%d", state.vaultGraph.open, state.vaultGraph.rebuildCount)
+	}
+
+	// GhostText OFF: request & Alt+Space trigger are no-ops.
+	if state.requestAIGhostCompletion() {
+		t.Fatal("ghost completion unexpectedly started while disabled")
+	}
+	if res := state.onAIGhostKey(gfx.KeyEvent{Key: gfx.KeySpace, Modifiers: gfx.ModifierAlt}); res.Handled {
+		t.Fatal("ghost completion shortcut unexpectedly handled while disabled")
+	}
+
+	// MCP OFF: applyMCPServer binds no port, settingsMCP redirects to settingsLabs.
+	state.applyMCPServer(0, true)
+	if state.mcpServer != nil {
+		t.Fatal("MCP HTTP server started while Labs.MCPServer is off")
+	}
+	state.openSettingsSection(settingsMCP)
+	if state.settings.section != settingsLabs {
+		t.Fatalf("expected settingsMCP redirect to settingsLabs, got %v", state.settings.section)
+	}
+
+	assertV05LayoutClean(t, hs, driver, state, "labs-settings-off")
+	if m3HasHit(driver, settingsMCPID) {
+		t.Fatal("settingsMCPID should be hidden when Labs.MCPServer is off")
+	}
+	if !m3HasHit(driver, settingsLabsID) || !m3HasHit(driver, labGraphToggleID) {
+		t.Fatal("expected Labs settings tab and toggles to be rendered")
+	}
+	state.settingsOpen = false
+
+	// CSV OFF: openCSVFileAsMarkdownTable rejected; opening CSV leaves plain text and no banner button.
+	if state.openCSVFileAsMarkdownTable(csvPath) {
+		t.Fatal("CSV grid opened while Labs.CSVGrid is off")
+	}
+	if _, err := state.session.Open(csvPath); err != nil {
+		t.Fatal(err)
+	}
+	assertV05LayoutClean(t, hs, driver, state, "labs-csv-off")
+	if m3HasHit(driver, csvOpenTableViewBtnID) {
+		t.Fatal("CSV grid banner button should be hidden when Labs.CSVGrid is off")
+	}
+
+	// FocusTimer OFF: stats popover hides timer controls.
+	if _, err := state.session.Open(noteA); err != nil {
+		t.Fatal(err)
+	}
+	state.focusTimer.toggle(time.Now())
+	state.statsOpen = true
+	assertV05LayoutClean(t, hs, driver, state, "labs-timer-off")
+	if m3HasHit(driver, focusTimerToggleID) || state.focusTimer.running {
+		t.Fatal("focus timer should be hidden and stopped when Labs.FocusTimer is off")
+	}
+	state.statsOpen = false
+
+	// 2. Opt-in ON via preferences: all 5 entries appear and work.
+	next := state.preferences
+	next.Labs = session.LabsFlags{
+		Graph:      true,
+		GhostText:  true,
+		MCPServer:  true,
+		CSVGrid:    true,
+		FocusTimer: true,
+	}
+	state.changeSettings(next)
+
+	menusOn := state.buildNativeMenus()
+	for _, title := range []string{"知识图谱", "CSV / TSV", "幽灵续写"} {
+		if !menuContainsTitle(menusOn, title) {
+			t.Fatalf("expected native menu to show %q when Labs is on", title)
+		}
+	}
+	cmdsOn := state.paletteCommands()
+	for _, title := range []string{"知识图谱", "CSV / TSV", "MCP："} {
+		if !paletteContainsTitle(cmdsOn, title) {
+			t.Fatalf("expected command palette to show %q when Labs is on", title)
+		}
+	}
+
+	state.openVaultGraphModal()
+	if !state.vaultGraph.open || state.vaultGraph.rebuildCount == 0 {
+		t.Fatalf("expected graph modal open when Labs.Graph is on: open=%v rebuilds=%d", state.vaultGraph.open, state.vaultGraph.rebuildCount)
+	}
+	state.closeVaultGraphModal()
+
+	state.openSettingsSection(settingsMCP)
+	if state.settings.section != settingsMCP {
+		t.Fatalf("expected settingsMCP section when Labs.MCPServer is on, got %v", state.settings.section)
+	}
+	assertV05LayoutClean(t, hs, driver, state, "labs-mcp-on")
+	if !m3HasHit(driver, settingsMCPID) {
+		t.Fatal("expected settingsMCPID visible when Labs.MCPServer is on")
+	}
+	state.settingsOpen = false
+
+	state.statsOpen = true
+	assertV05LayoutClean(t, hs, driver, state, "labs-timer-on")
+	if !m3HasHit(driver, focusTimerToggleID) {
+		t.Fatal("expected focus timer button visible when Labs.FocusTimer is on")
+	}
+	state.statsOpen = false
+
+	if !state.openCSVFileAsMarkdownTable(csvPath) {
+		t.Fatal("expected CSV grid to open when Labs.CSVGrid is on")
+	}
+
+	// Turning Labs back off cleans up running states immediately.
+	state.focusTimer.toggle(time.Now())
+	off := state.preferences
+	off.Labs = session.LabsFlags{}
+	state.changeSettings(off)
+	if state.mcpServer != nil || state.focusTimer.running || state.vaultGraph.open {
+		t.Fatalf("disabling Labs failed to clean up: mcp=%v timer=%v graph=%v", state.mcpServer != nil, state.focusTimer.running, state.vaultGraph.open)
+	}
+}

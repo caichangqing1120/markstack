@@ -2,7 +2,7 @@
 
 ## 1. 核心定位与唯一事实源
 
-- **唯一北极星目标**：打造在 **Windows、Linux、macOS 三大桌面平台**均流畅、顺手、可 **100% 日常替代 Typora** 的本地优先 Go + Viva 原生 Markdown 写作应用（无 WebView、无云账号、原文无损保存）。
+- **唯一北极星目标**：打造**中文优先、中英双语**的原生 Markdown 编辑器，为长文写作者提供“**打开即写、不丢字、排版即出版**”的体验；在 **Windows、Linux、macOS** 三端同样流畅，本地优先、Go + Viva 原生实现（无 WebView、无云账号、原文无损保存）。产品定义以 `docs/specs/001-markstack/spec.md` 为准，新品类功能一律先进 Labs（默认关闭）。
 - **权威计划入口**：始终以本地 `docs/specs/001-markstack/plan.md` 为唯一当前执行计划；`docs/specs/001-markstack/v0.2-design.md` 提供底层原文无损契约参考。旧版拆散的 `plan-v0.2-*.md` 与 `archive/` 仅作历史查阅，**不再执行其中的 T0–T8 逐像素差分与繁琐台账门禁**。
 - **本地材料红线**：严禁将 `docs/`、`specs/`、`plans/`、`screenshots/`、`plan*.md`、验收日志或测试截图加入 Git 或上传至 Issue/PR。提交前运行 `node .github/scripts/repository-policy.cjs`。
 

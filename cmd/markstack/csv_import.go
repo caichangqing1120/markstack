@@ -186,6 +186,9 @@ func isMarkdownDelimiterRow(cells []string) bool {
 // openCSVFileAsMarkdownTable converts the active .csv/.tsv tab in-place (preserving its disk path
 // for direct Cmd+S writeback) or opens path into a bound bidirectional CSV table tab.
 func (state *model) openCSVFileAsMarkdownTable(path string) bool {
+	if !state.labEnabled(labCSVGrid) {
+		return false
+	}
 	if !state.prepareDocumentNavigation() {
 		return false
 	}
@@ -321,6 +324,9 @@ func writeCSVAtomically(path string, data []byte) error {
 }
 
 func (state *model) importCSVFromPicker() {
+	if !state.labEnabled(labCSVGrid) {
+		return
+	}
 	paths, err := app.OpenFiles(app.OpenFileOptions{Title: state.local("选择 CSV / TSV 表格文件", "Choose CSV / TSV file")})
 	if errors.Is(err, app.ErrCanceled) || len(paths) == 0 {
 		return

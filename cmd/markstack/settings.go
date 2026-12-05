@@ -384,14 +384,14 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		icon           gfx.Icon
 		name, subtitle string
 	}{
-		{settingsGeneral, 0, settingsGeneralID, icons.Settings2, local("外观与通用", "Appearance & Studio"), local("挑选日夜纸张配色、界面语言与工作台标签行为", "Choose light or dark desk atmosphere, language, and workspace tabs")},
+		{settingsGeneral, 0, settingsGeneralID, icons.Settings2, local("外观与通用", "General"), local("挑选日夜纸张配色、界面语言与工作台标签行为", "Choose light or dark desk atmosphere, language, and workspace tabs")},
 		{settingsWriting, 0, settingsWritingID, icons.Pencil, local("写作与导出", "Typography & Export"), local("所见微缩手稿预览、阅读主题与出版级 PDF 版式", "Live manuscript preview, reading themes, and PDF page layout")},
 		{settingsShortcuts, 0, settingsShortcutsID, icons.Keyboard, local("快捷键", "Shortcuts"), local("为写作、格式与命令面板定制高效键位", "Customize tactile keyboard shortcuts for writing and commands")},
 		{settingsImageHost, 1, settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Assets"), local("管理本地 assets/ 存储或接入 S3 与图床端点", "Manage local asset folders or cloud S3/HTTP image hosting")},
 		{settingsSync, 1, settingsSyncID, icons.RefreshCw, local("备份与同步", "Vault & Sync"), local("端到端 AES-256-GCM 本地加密保险库与多端云同步", "End-to-end encrypted vault backups and multi-device sync")},
 		{settingsAI, 2, settingsAIID, icons.NotebookPen, local("AI 助手", "AI Assistant"), local("连接本地 CLI 与云端模型，作为你的写作搭档", "AI writing partner powered by local CLIs or model APIs")},
 		{settingsMCP, 2, settingsMCPID, icons.Workflow, "MCP", local("向外部工具开放当前工作区或接入只读资料源", "Expose workspace over MCP or connect external read-only sources")},
-		{settingsAbout, 2, settingsAboutID, icons.Info, local("关于与更新", "Colophon & Updates"), local("版本印记、运行环境诊断与静默增量更新通道", "Edition colophon, diagnostics, and delta updates")},
+		{settingsAbout, 2, settingsAboutID, icons.Info, local("关于与更新", "About & Updates"), local("版本印记、运行环境诊断与静默增量更新通道", "Edition colophon, diagnostics, and delta updates")},
 	}
 	navEnabled := canDismiss && !panel.reset && !panel.shortcutsResetAll
 	if navEnabled {

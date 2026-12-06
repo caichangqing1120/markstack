@@ -291,6 +291,8 @@ func (state *model) detectActiveFormats() activeFormatState {
 
 func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
 	state.formatBarRect = bounds
+	canvas.PushLayer(1)
+	defer canvas.PopLayer()
 	// Blend toolbar seamlessly with the document paper surface + subtle bottom hairline
 	barFill := palette.background
 	if state.mode == renderedMode || state.mode == splitMode {

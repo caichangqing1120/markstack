@@ -1,0 +1,149 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/headless"
+
+	"markstack/internal/markdownsyntax"
+)
+
+func TestRealWorldMathOperatorsAndZeroOverlap(t *testing.T) {
+	t.Setenv("VIVA_HEADLESS", "1")
+	privDir := filepath.Join(t.TempDir(), "private")
+	t.Setenv("MARKSTACK_SETTINGS_PATH", filepath.Join(privDir, "settings.json"))
+	t.Setenv("MARKSTACK_RECOVERY_PATH", filepath.Join(privDir, "recovery.json"))
+	t.Setenv("MARKSTACK_SESSION_PATH", filepath.Join(privDir, "session.json"))
+	t.Setenv("MARKSTACK_RECENT_PATH", filepath.Join(privDir, "recent.json"))
+
+	const doc = `## 欧几里得算法
+
+如果我们已知两个数 $a$ 和 $b$，我们发现如果 $b$ 是 $a$ 的约数，那么 $b$ 就是二者的最大公约数．
+下面讨论不能整除的情况，即 $a = b \times q + r$，其中 $r < b$．
+
+我们通过证明可以得到 $\gcd(a,b)=\gcd(b,a \bmod b)$，且 $a \equiv r \pmod{b}$，最小公倍数为 $\lcm(a,b)$．
+设 $d \mid a,~d \mid b$，则 $c=a-bk,~\frac{c}{d}=\frac{a}{d}-\frac{b}{d}k$．
+`
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	var canvas gfx.Canvas
+	hs, err := headless.Open(newConfig(state), &canvas, headless.Options{Scale: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hs.Close()
+	if err := hs.Resize(1280, 860); err != nil {
+		t.Fatal(err)
+	}
+	driver := hs.Driver()
+	state.preferences.CJKVisualSpacing = true
+	state.session.Current().Replace(doc)
+	clickID(t, driver, renderedModeID)
+	if err := hs.Rest(); err != nil {
+		t.Fatal(err)
+	}
+	if hasText(driver, "[不支持的公式]") {
+		t.Fatal("real-world modular arithmetic formula fell back to unsupported placeholder")
+	}
+	for _, p := range headless.CheckLayout(hs.Snapshot()) {
+		if p.Kind == headless.LayoutOverlap || p.Kind == headless.LayoutSpill {
+			t.Fatalf("unexpected math layout issue: %+v", p)
+		}
+	}
+	if got := state.session.Current().Text(); got != doc {
+		t.Fatalf("source mutated: got %q", got)
+	}
+}
+
+func TestRealWorldGitHubHeroHTMLAndSetextHeadings(t *testing.T) {
+	if _, _, ok := markdownsyntax.ParseAlignedHTMLBlock("<div>opaque</div>"); ok {
+		t.Fatal("plain opaque div without presentational attributes must remain raw fallback")
+	}
+
+	t.Setenv("VIVA_HEADLESS", "1")
+	privDir := filepath.Join(t.TempDir(), "private")
+	t.Setenv("MARKSTACK_SETTINGS_PATH", filepath.Join(privDir, "settings.json"))
+	t.Setenv("MARKSTACK_RECOVERY_PATH", filepath.Join(privDir, "recovery.json"))
+	t.Setenv("MARKSTACK_SESSION_PATH", filepath.Join(privDir, "session.json"))
+	t.Setenv("MARKSTACK_RECENT_PATH", filepath.Join(privDir, "recent.json"))
+
+	var sb strings.Builder
+	sb.WriteString("goldmark\n==========================================\n\n")
+	sb.WriteString(`<p align="center">
+  <a href="https://vite.dev" target="_blank" rel="noopener noreferrer">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://vite.dev/vite-light.svg">
+      <img alt="vite logo" src="https://vite.dev/vite-dark.svg" height="60">
+    </picture>
+  </a>
+</p>
+<h1 align="center">Mermaid</h1>
+<p align="center">
+  <a href="https://npmjs.com/package/vite"><img src="https://img.shields.io/npm/v/vite.svg" alt="npm package"></a>
+  <a href="https://chat.vite.dev"><img src="https://img.shields.io/badge/chat-discord-blue" alt="discord chat"></a>
+</p>
+<br/>
+
+Motivation
+----------------------
+
+`)
+	for range 24 {
+		sb.WriteString("This paragraph provides realistic vertical scroll height below the formatting toolbar for overlap and spill verification.\n\n")
+	}
+	orig := sb.String()
+	docPath := filepath.Join(t.TempDir(), "readme.md")
+	if err := os.WriteFile(docPath, []byte(orig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	var canvas gfx.Canvas
+	hs, err := headless.Open(newConfig(state), &canvas, headless.Options{Scale: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hs.Close()
+	if err := hs.Resize(1200, 780); err != nil {
+		t.Fatal(err)
+	}
+	driver := hs.Driver()
+	if !state.openFile(docPath) {
+		t.Fatalf("openFile failed: %s", state.message)
+	}
+	clickID(t, driver, renderedModeID)
+	state.preferences.HideFormatBar = false
+	state.invalidator.Invalidate()
+	_ = driver.Pump()
+	_ = hs.Rest()
+
+	if hasText(driver, "==========================================") || hasText(driver, "<picture>") {
+		t.Fatal("Setext underline or raw <picture> tag leaked onto rendered canvas")
+	}
+	if !hasText(driver, "npm package") || !hasText(driver, "Mermaid") {
+		t.Fatal("projected badge or centered heading missing from rendered canvas")
+	}
+
+	for _, scrollY := range []float32{0, 260, 520} {
+		state.previewScroll = scrollY
+		state.invalidator.Invalidate()
+		_ = driver.Pump()
+		_ = hs.Rest()
+		for _, p := range headless.CheckLayout(hs.Snapshot()) {
+			if p.Kind == headless.LayoutOverlap || p.Kind == headless.LayoutSpill {
+				t.Fatalf("scroll=%.0f layout issue: %+v", scrollY, p)
+			}
+		}
+	}
+
+	clickID(t, driver, editModeID)
+	clickID(t, driver, renderedModeID)
+	if state.session.Current().Dirty() || state.session.Current().Text() != orig {
+		t.Fatal("round-trip mode switch altered document bytes or dirty state")
+	}
+}

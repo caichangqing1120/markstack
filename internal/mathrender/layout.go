@@ -39,22 +39,23 @@ var commands = map[string]string{
 	"sum": "∑", "int": "∫", "prod": "∏", "oint": "∮",
 	"le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "ne": "≠", "neq": "≠",
 	"approx": "≈", "equiv": "≡", "sim": "∼", "simeq": "≃", "cong": "≅", "propto": "∝",
-	"infty": "∞", "to": "→", "rightarrow": "→", "leftarrow": "←", "leftrightarrow": "↔",
-	"Rightarrow": "⇒", "Leftarrow": "⇐", "Leftrightarrow": "⇔", "implies": "⇒", "iff": "⇔", "mapsto": "↦",
+	"infty": "∞", "to": "→", "rightarrow": "→", "leftarrow": "←", "gets": "←", "leftrightarrow": "↔",
+	"Rightarrow": "⇒", "Leftarrow": "⇐", "Leftrightarrow": "⇔", "implies": "⇒", "impliedby": "⇐", "iff": "⇔", "mapsto": "↦",
 	"times": "×", "cdot": "·", "pm": "±", "mp": "∓", "div": "÷",
-	"ldots": "…", "dots": "…", "cdots": "⋯", "vdots": "⋮", "ddots": "⋱",
+	"ldots": "…", "dots": "…", "dotsc": "…", "cdots": "⋯", "dotsb": "⋯", "dotsm": "⋯", "vdots": "⋮", "ddots": "⋱",
 	"sin": "sin", "cos": "cos", "tan": "tan", "cot": "cot", "sec": "sec", "csc": "csc",
 	"arcsin": "arcsin", "arccos": "arccos", "arctan": "arctan", "sinh": "sinh", "cosh": "cosh", "tanh": "tanh",
 	"log": "log", "lim": "lim", "ln": "ln", "exp": "exp", "max": "max", "min": "min", "sup": "sup", "inf": "inf",
-	"arg": "arg", "det": "det", "dim": "dim", "ker": "ker", "deg": "deg", "gcd": "gcd", "Pr": "Pr", "hom": "hom",
+	"arg": "arg", "det": "det", "dim": "dim", "ker": "ker", "deg": "deg", "gcd": "gcd", "lcm": "lcm", "Pr": "Pr", "hom": "hom",
+	"bmod": "mod", "mod": "mod", "sgn": "sgn", "rank": "rank", "tr": "tr", "diag": "diag",
 	"partial": "∂", "nabla": "∇", "forall": "∀", "exists": "∃", "nexists": "∄",
 	"emptyset": "∅", "varnothing": "∅", "in": "∈", "notin": "∉", "ni": "∋",
 	"subset": "⊂", "subseteq": "⊆", "supset": "⊃", "supseteq": "⊇",
-	"cup": "∪", "cap": "∩", "oplus": "⊕", "otimes": "⊗", "wedge": "∧", "vee": "∨", "neg": "¬", "lnot": "¬",
+	"cup": "∪", "cap": "∩", "oplus": "⊕", "otimes": "⊗", "wedge": "∧", "land": "∧", "vee": "∨", "lor": "∨", "neg": "¬", "lnot": "¬", "not": "¬",
 	"hbar": "ℏ", "ell": "ℓ", "Re": "ℜ", "Im": "ℑ", "wp": "℘", "aleph": "ℵ",
 	"angle": "∠", "perp": "⊥", "top": "⊤", "bot": "⊥", "parallel": "∥", "triangle": "△", "prime": "′", "star": "⋆", "circ": "∘", "bullet": "•",
-	"dagger": "†", "ddagger": "‡", "ll": "≪", "gg": "≫", "prec": "≺", "succ": "≻", "preceq": "≼", "succeq": "≽",
-	"mid": "∣", "nmid": "∤", "vdash": "⊢", "dashv": "⊣", "models": "⊨", "argmin": "argmin", "argmax": "argmax",
+	"dagger": "†", "ddagger": "‡", "ll": "≪", "gg": "≫", "prec": "≺", "succ": "≻", "preceq": "≼", "succeq": "≽", "leqslant": "≤", "geqslant": "≥",
+	"mid": "∣", "nmid": "∤", "vdash": "⊢", "dashv": "⊣", "models": "⊨", "argmin": "argmin", "argmax": "argmax", "colon": ":",
 	"langle": "⟨", "rangle": "⟩", "lfloor": "⌊", "rfloor": "⌋", "lceil": "⌈", "rceil": "⌉",
 	"{": "{", "}": "}", "$": "$", "_": "_", "%": "%", "#": "#", "&": "&", "|": "‖",
 	",": " ", ":": " ", ";": "  ", "!": "", " ": " ", "quad": "   ", "qquad": "     ",
@@ -64,7 +65,8 @@ var uprightOperatorCommands = map[string]bool{
 	"sin": true, "cos": true, "tan": true, "cot": true, "sec": true, "csc": true,
 	"arcsin": true, "arccos": true, "arctan": true, "sinh": true, "cosh": true, "tanh": true,
 	"log": true, "lim": true, "ln": true, "exp": true, "max": true, "min": true, "sup": true, "inf": true,
-	"arg": true, "det": true, "dim": true, "ker": true, "deg": true, "gcd": true, "Pr": true, "hom": true, "argmin": true, "argmax": true,
+	"arg": true, "det": true, "dim": true, "ker": true, "deg": true, "gcd": true, "lcm": true, "Pr": true, "hom": true, "argmin": true, "argmax": true,
+	"bmod": true, "mod": true, "sgn": true, "rank": true, "tr": true, "diag": true,
 }
 
 var blackboardMap = map[rune]string{
@@ -97,8 +99,9 @@ func Layout(source string, size float64, measure vectorrender.Measure) (vectorre
 		measure = vectorrender.Approximate
 	}
 	box := place(root, size, measure)
-	scene := vectorrender.Scene{Width: box.width + 2, Height: box.up + box.down + 2, Baseline: box.up + 1}
-	box.position(&scene.Ops, 1, scene.Baseline)
+	const padX = 2.2
+	scene := vectorrender.Scene{Width: box.width + 2*padX, Height: box.up + box.down + 2, Baseline: box.up + 1}
+	box.position(&scene.Ops, padX, scene.Baseline)
 	return scene, nil
 }
 
@@ -324,6 +327,13 @@ func (parse *parser) atom(depth int) expression {
 				parse.failed = true
 			}
 			return expression{kind: "delimiters", children: []expression{left, body, parse.delimiter()}}
+		case "pmod":
+			arg := parse.atom(depth + 1)
+			inner := expression{kind: "row", children: []expression{{value: "mod", upright: true}, {value: " ", upright: true}, arg}}
+			return expression{kind: "row", children: []expression{
+				{value: " ", upright: true},
+				{kind: "delimiters", children: []expression{{value: "("}, inner, {value: ")"}}},
+			}}
 		case "begin":
 			return parse.matrix(depth + 1)
 		default:
@@ -335,6 +345,9 @@ func (parse *parser) atom(depth int) expression {
 		value, length := utf8.DecodeRuneInString(parse.rest())
 		if value <= 0xffff && !unicode.IsControl(value) && value != 0xfffe && value != 0xffff && !strings.ContainsRune("}$^_&#%", value) {
 			parse.pos += length
+			if value == '~' {
+				return expression{value: " ", upright: true}
+			}
 			if value == '-' {
 				value = '−'
 			}
@@ -442,7 +455,7 @@ func mathAtomClass(expr expression) byte {
 		return 'o'
 	}
 	switch expr.value {
-	case "=", "<", ">", "≤", "≥", "≠", "≈", "≡", "∼", "≃", "≅", "∝", "∈", "∉", "∋", "⊂", "⊆", "⊃", "⊇", "→", "←", "↔", "⇒", "⇐", "⇔", "↦", ":":
+	case "=", "<", ">", "≤", "≥", "≠", "≈", "≡", "∼", "≃", "≅", "∝", "∈", "∉", "∋", "⊂", "⊆", "⊃", "⊇", "→", "←", "↔", "⇒", "⇐", "⇔", "↦", ":", "∣", "∤", "⊢", "⊣", "⊨", "≼", "≽", "≺", "≻", "≪", "≫":
 		return 'r'
 	case "+", "−", "±", "∓", "×", "·", "÷", "∪", "∩", "⊕", "⊗", "∧", "∨":
 		return 'b'
@@ -451,6 +464,9 @@ func mathAtomClass(expr expression) byte {
 	case ",", ";":
 		return 'p'
 	default:
+		if expr.upright && expr.value == "mod" {
+			return 'b'
+		}
 		if expr.upright && expr.value != "" {
 			return 'f'
 		}

@@ -2,8 +2,12 @@ package markdownsyntax
 
 import (
 	"bytes"
+	"net/url"
+	"path"
 	"strconv"
 	"strings"
+
+	"golang.org/x/net/html"
 )
 
 var namedCSSColors = map[string]string{
@@ -195,19 +199,19 @@ func IsSafeHTMLTableBlock(raw string) bool {
 	return strings.HasPrefix(lower, "<table") && strings.HasSuffix(lower, "</table>") && !containsUnsafeHTML(trimmed)
 }
 
-// ParseAlignedHTMLBlock parses <center>...</center> or <div/p align="center|right">...</div/p>.
+// ParseAlignedHTMLBlock parses <center>...</center>, <div/p/h1..h6 align="center|right">,
+// or safe GitHub-style presentational HTML blocks (<picture>, <img>, badge <a><img></a>, <br>).
 func ParseAlignedHTMLBlock(raw string) (align, body string, ok bool) {
 	trimmed := strings.TrimSpace(raw)
-	if containsUnsafeHTML(trimmed) {
+	if trimmed == "" || strings.HasPrefix(trimmed, "<!--") || containsUnsafeHTML(trimmed) {
 		return "", "", false
 	}
 	lower := strings.ToLower(trimmed)
 	if strings.HasPrefix(lower, "<center>") && strings.HasSuffix(lower, "</center>") {
 		inner := strings.TrimSpace(trimmed[len("<center>") : len(trimmed)-len("</center>")])
-		if inner != "" && !strings.Contains(strings.ToLower(inner), "<center") {
+		if inner != "" && !strings.Contains(inner, "<") {
 			return "center", inner, true
 		}
-		return "", "", false
 	}
 	for _, tag := range []string{"div", "p"} {
 		openPrefix := "<" + tag + " "
@@ -237,12 +241,379 @@ func ParseAlignedHTMLBlock(raw string) (align, body string, ok bool) {
 		}
 		if detected != "" {
 			inner := strings.TrimSpace(trimmed[gt+1 : len(trimmed)-len(closeSuffix)])
-			if inner != "" && !strings.Contains(strings.ToLower(inner), "<"+tag) {
+			if inner != "" && !strings.Contains(inner, "<") {
 				return detected, inner, true
 			}
 		}
 	}
-	return "", "", false
+	return projectPresentationalHTMLBlock(trimmed)
+}
+
+func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool) {
+	tok := html.NewTokenizer(strings.NewReader(trimmed))
+	detectedAlign := ""
+	hasPresentationalTrigger := false
+	var blocks []string
+	var cur strings.Builder
+	var linkHref, linkLabel string
+	inLink := false
+	linkHasImg := false
+	lastWasBadge := false
+	headingLevel := 0
+	inBold, inItalic, inCode := 0, 0, 0
+
+	flushBlock := func() {
+		s := strings.TrimSpace(cur.String())
+		cur.Reset()
+		lastWasBadge = false
+		if s == "" {
+			return
+		}
+		if headingLevel > 0 {
+			blocks = append(blocks, strings.Repeat("#", headingLevel)+" "+s)
+		} else {
+			blocks = append(blocks, s)
+		}
+	}
+
+	extractAlign := func(attrs [][2]string) string {
+		for _, kv := range attrs {
+			switch kv[0] {
+			case "align":
+				v := strings.ToLower(strings.TrimSpace(kv[1]))
+				if v == "center" || v == "right" || v == "left" {
+					return v
+				}
+			case "style":
+				for decl := range strings.SplitSeq(kv[1], ";") {
+					k, v, ok := strings.Cut(decl, ":")
+					if ok && strings.EqualFold(strings.TrimSpace(k), "text-align") {
+						av := strings.ToLower(strings.TrimSpace(v))
+						if av == "center" || av == "right" || av == "left" {
+							return av
+						}
+					}
+				}
+			}
+		}
+		return ""
+	}
+
+	readAttrs := func() ([][2]string, bool) {
+		var out [][2]string
+		for {
+			k, v, more := tok.TagAttr()
+			key := strings.ToLower(string(k))
+			val := strings.TrimSpace(string(v))
+			if strings.HasPrefix(key, "on") {
+				return nil, false
+			}
+			if (key == "href" || key == "src") && !isSafePresentationalURL(val) {
+				return nil, false
+			}
+			if key != "" {
+				out = append(out, [2]string{key, val})
+			}
+			if !more {
+				break
+			}
+		}
+		return out, true
+	}
+
+	attrVal := func(attrs [][2]string, name string) string {
+		for _, kv := range attrs {
+			if kv[0] == name {
+				return kv[1]
+			}
+		}
+		return ""
+	}
+
+	for {
+		tt := tok.Next()
+		switch tt {
+		case html.ErrorToken:
+			if inLink && linkHref != "" {
+				lbl := strings.TrimSpace(linkLabel)
+				if lbl == "" {
+					lbl = fallbackBadgeLabel(linkHref)
+				}
+				cur.WriteString("[" + escapeMDLinkText(lbl) + "](" + linkHref + ")")
+			}
+			flushBlock()
+			if !hasPresentationalTrigger {
+				return "", "", false
+			}
+			if detectedAlign == "" {
+				detectedAlign = "left"
+			}
+			return detectedAlign, strings.Join(blocks, "\n\n"), true
+
+		case html.CommentToken, html.DoctypeToken:
+			return "", "", false
+
+		case html.TextToken:
+			txt := collapseInlineWhitespace(string(tok.Text()))
+			if txt == "" {
+				continue
+			}
+			if inLink {
+				if inBold > 0 {
+					txt = "**" + strings.TrimSpace(txt) + "**"
+				} else if inItalic > 0 {
+					txt = "*" + strings.TrimSpace(txt) + "*"
+				} else if inCode > 0 {
+					txt = "`" + strings.TrimSpace(txt) + "`"
+				}
+				if linkLabel != "" && !strings.HasSuffix(linkLabel, " ") && !strings.HasPrefix(txt, " ") {
+					linkLabel += " "
+				}
+				linkLabel += txt
+			} else {
+				lastWasBadge = false
+				if inBold > 0 {
+					txt = "**" + strings.TrimSpace(txt) + "**"
+				} else if inItalic > 0 {
+					txt = "*" + strings.TrimSpace(txt) + "*"
+				} else if inCode > 0 {
+					txt = "`" + strings.TrimSpace(txt) + "`"
+				}
+				if cur.Len() > 0 {
+					s := cur.String()
+					if !strings.HasSuffix(s, " ") && !strings.HasPrefix(txt, " ") {
+						cur.WriteByte(' ')
+					}
+				}
+				cur.WriteString(txt)
+			}
+
+		case html.StartTagToken, html.SelfClosingTagToken:
+			rawName, hasAttr := tok.TagName()
+			tag := strings.ToLower(string(rawName))
+			var attrs [][2]string
+			if hasAttr {
+				var safe bool
+				attrs, safe = readAttrs()
+				if !safe {
+					return "", "", false
+				}
+			}
+			switch tag {
+			case "center":
+				flushBlock()
+				detectedAlign = "center"
+				hasPresentationalTrigger = true
+			case "div", "p":
+				flushBlock()
+				if a := extractAlign(attrs); a != "" {
+					if detectedAlign == "" || a == "center" {
+						detectedAlign = a
+					}
+					hasPresentationalTrigger = true
+				}
+			case "h1", "h2", "h3", "h4", "h5", "h6":
+				flushBlock()
+				headingLevel = int(tag[1] - '0')
+				hasPresentationalTrigger = true
+				if a := extractAlign(attrs); a != "" {
+					if detectedAlign == "" || a == "center" {
+						detectedAlign = a
+					}
+				}
+			case "br":
+				hasPresentationalTrigger = true
+				if !inLink {
+					flushBlock()
+				}
+			case "picture", "source", "span":
+				if tag == "picture" {
+					hasPresentationalTrigger = true
+				}
+			case "a":
+				href := attrVal(attrs, "href")
+				if href == "" {
+					return "", "", false
+				}
+				hasPresentationalTrigger = true
+				inLink = true
+				linkHref = href
+				linkLabel = ""
+				linkHasImg = false
+			case "img":
+				hasPresentationalTrigger = true
+				src := attrVal(attrs, "src")
+				alt := strings.TrimSpace(attrVal(attrs, "alt"))
+				if inLink {
+					linkHasImg = true
+					if alt != "" && linkLabel == "" {
+						linkLabel = alt
+					}
+				} else if src != "" {
+					isRemote := strings.HasPrefix(strings.ToLower(src), "http://") || strings.HasPrefix(strings.ToLower(src), "https://")
+					if !isRemote {
+						if cur.Len() > 0 {
+							flushBlock()
+						}
+						blocks = append(blocks, "!["+escapeMDLinkText(alt)+"]("+src+")")
+					} else if alt != "" {
+						if cur.Len() > 0 {
+							cur.WriteString(" · ")
+						}
+						cur.WriteString("*[" + escapeMDLinkText(alt) + "]*")
+					}
+				}
+			case "b", "strong":
+				inBold++
+			case "i", "em":
+				inItalic++
+			case "code", "kbd":
+				inCode++
+			default:
+				return "", "", false
+			}
+			if tt == html.SelfClosingTagToken {
+				switch tag {
+				case "h1", "h2", "h3", "h4", "h5", "h6":
+					flushBlock()
+					headingLevel = 0
+				case "a":
+					inLink = false
+				}
+			}
+
+		case html.EndTagToken:
+			rawName, _ := tok.TagName()
+			tag := strings.ToLower(string(rawName))
+			switch tag {
+			case "center", "div", "p":
+				flushBlock()
+			case "h1", "h2", "h3", "h4", "h5", "h6":
+				flushBlock()
+				headingLevel = 0
+			case "a":
+				if inLink && linkHref != "" {
+					lbl := strings.TrimSpace(linkLabel)
+					if lbl == "" {
+						lbl = fallbackBadgeLabel(linkHref)
+					}
+					if linkHasImg && lastWasBadge {
+						cur.WriteString(" · ")
+					} else if cur.Len() > 0 && !strings.HasSuffix(cur.String(), " ") {
+						cur.WriteByte(' ')
+					}
+					cur.WriteString("[" + escapeMDLinkText(lbl) + "](" + linkHref + ")")
+					lastWasBadge = linkHasImg
+				}
+				inLink = false
+				linkHref = ""
+				linkLabel = ""
+				linkHasImg = false
+			case "b", "strong":
+				inBold = max(0, inBold-1)
+			case "i", "em":
+				inItalic = max(0, inItalic-1)
+			case "code", "kbd":
+				inCode = max(0, inCode-1)
+			case "picture", "source", "span":
+			default:
+				return "", "", false
+			}
+		}
+	}
+}
+
+func isSafePresentationalURL(raw string) bool {
+	if raw == "" {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	return !strings.HasPrefix(lower, "javascript:") && !strings.HasPrefix(lower, "vbscript:") && !strings.HasPrefix(lower, "data:text/html")
+}
+
+func collapseInlineWhitespace(s string) string {
+	var b strings.Builder
+	inSpace := false
+	for _, r := range s {
+		if r == ' ' || r == '\t' || r == '\r' || r == '\n' {
+			if !inSpace {
+				b.WriteByte(' ')
+				inSpace = true
+			}
+		} else {
+			b.WriteRune(r)
+			inSpace = false
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func escapeMDLinkText(s string) string {
+	r := strings.NewReplacer("[", "\\[", "]", "\\]", "\n", " ", "\r", "")
+	return strings.TrimSpace(r.Replace(s))
+}
+
+func fallbackBadgeLabel(href string) string {
+	u, err := url.Parse(href)
+	if err == nil && u.Host != "" {
+		host := strings.TrimPrefix(u.Host, "www.")
+		seg := strings.Trim(path.Base(strings.TrimSuffix(u.Path, "/")), "/")
+		if seg != "" && seg != "." && seg != host {
+			return host + "/" + seg
+		}
+		return host
+	}
+	cleaned := strings.Trim(strings.TrimPrefix(href, "./"), "/")
+	if cleaned != "" {
+		return path.Base(cleaned)
+	}
+	return "link"
+}
+
+// SetextHeadingSpan inspects a top-level Goldmark Heading text span [textStart..textEnd]
+// and returns the full Setext block span [fullStart..fullEnd] (including its === or --- underline)
+// along with an equivalent ATX Markdown heading string when the heading uses Setext syntax.
+func SetextHeadingSpan(source []byte, textStart, textEnd, level int) (fullStart, fullEnd int, projected string, ok bool) {
+	if (level != 1 && level != 2) || textStart < 0 || textEnd <= textStart || textEnd > len(source) {
+		return 0, 0, "", false
+	}
+	lineStart := bytes.LastIndexByte(source[:textStart], '\n') + 1
+	if lineStart == 0 && bytes.HasPrefix(source, []byte("\xef\xbb\xbf")) {
+		lineStart = 3
+	}
+	prefix := bytes.TrimSpace(source[lineStart:textStart])
+	if len(prefix) > 0 && prefix[0] == '#' {
+		return 0, 0, "", false
+	}
+	pos := textEnd
+	if pos < len(source) && source[pos] == '\r' {
+		pos++
+	}
+	if pos >= len(source) || source[pos] != '\n' {
+		return 0, 0, "", false
+	}
+	pos++
+	uEnd := pos
+	for uEnd < len(source) && source[uEnd] != '\n' {
+		uEnd++
+	}
+	uLine := bytes.TrimSpace(bytes.TrimRight(source[pos:uEnd], "\r"))
+	wantChar := byte('=')
+	if level == 2 {
+		wantChar = '-'
+	}
+	if len(uLine) == 0 || len(bytes.Trim(uLine, string(wantChar))) != 0 {
+		return 0, 0, "", false
+	}
+	if uEnd < len(source) && source[uEnd] == '\n' {
+		uEnd++
+	}
+	rawTitle := strings.ReplaceAll(string(source[textStart:textEnd]), "\r\n", " ")
+	rawTitle = strings.Join(strings.Fields(rawTitle), " ")
+	if rawTitle == "" {
+		return 0, 0, "", false
+	}
+	return lineStart, uEnd, strings.Repeat("#", level) + " " + rawTitle, true
 }
 
 // ParseSingleLineTransclusion parses a standalone ![[note]] or ![[note#Section]] block.

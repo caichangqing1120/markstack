@@ -173,6 +173,10 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 		card.alignMode = align
 		card.label = align
 		card.glyph = "≡"
+		if strings.TrimSpace(block.Text) == "" {
+			card.content = nil
+			return max(8, style.LineHeight*0.5), true
+		}
 		if card.content == nil {
 			card.content = &previewView{}
 		}
@@ -188,12 +192,15 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 			if body.Blocks[i].Kind == markdown.Heading {
 				sz, _ = markdownHeadingGeometry(body.Blocks[i].Level, view.night, style.Size)
 				wt = gfx.WeightSemibold
+				if body.Blocks[i].Level == 1 {
+					wt = gfx.WeightBold
+				}
 			}
 			tw := canvas.TextWidthWeight(plain, sz, wt)
 			if tw > 0 && tw < width {
 				if align == "right" {
 					cb.centerX = max(0, width-tw)
-				} else {
+				} else if align == "center" {
 					cb.centerX = max(0, (width-tw)/2)
 				}
 			}

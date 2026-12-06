@@ -120,7 +120,8 @@ func hasTechnicalSyntax(source string) bool {
 	return strings.ContainsAny(source, "$~^<") ||
 		strings.Contains(source, "[!") ||
 		strings.Contains(source, "![[") ||
-		strings.Contains(source, "==")
+		strings.Contains(source, "==") ||
+		strings.Contains(source, "\n--")
 }
 
 func parseTechnicalProjection(document *markdown.Document, source string, trackFormulas, allowMetadata bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {
@@ -156,6 +157,19 @@ func parseTechnicalProjection(document *markdown.Document, source string, trackF
 						technicalProjection{start: typed.Open.Start, end: typed.Open.Stop, style: flag, colorHex: typed.ColorHex, bgHex: typed.BgHex},
 						technicalProjection{start: typed.Close.Start, end: typed.Close.Stop, style: flag},
 					)
+				}
+			case *ast.Heading:
+				if node.Parent() != nil && node.Parent().Kind() == ast.KindDocument && typed.Lines().Len() > 0 {
+					tStart, tEnd := len(source), 0
+					for li := 0; li < typed.Lines().Len(); li++ {
+						seg := typed.Lines().At(li)
+						tStart = min(tStart, seg.Start)
+						tEnd = max(tEnd, seg.Stop)
+					}
+					if sStart, sEnd, proj, ok := markdownsyntax.SetextHeadingSpan([]byte(source), tStart, tEnd, typed.Level); ok {
+						ranges = append(ranges, technicalProjection{start: sStart, end: sEnd, cardInfo: alignedCardInfo + "left", cardText: proj})
+						return ast.WalkSkipChildren, nil
+					}
 				}
 			case *ast.HTMLBlock:
 				if node.Parent() != nil && node.Parent().Kind() == ast.KindDocument {

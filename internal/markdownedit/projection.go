@@ -102,6 +102,14 @@ func (c *technicalCollector) observe(node ast.Node) bool {
 				TechnicalSpan{Span: Span{typed.Close.Start, typed.Close.Stop}, Style: flag},
 			)
 		}
+	case *ast.Heading:
+		if node.Parent() != nil && node.Parent().Kind() == ast.KindDocument && typed.Lines().Len() > 0 {
+			b := readOnly(c.source, typed, Heading, [32]byte{})
+			if sStart, sEnd, proj, ok := markdownsyntax.SetextHeadingSpan(c.source, b.Start, b.End, typed.Level); ok {
+				c.ranges = append(c.ranges, TechnicalSpan{Span: Span{sStart, sEnd}, Card: AlignedHTMLCard, Name: "left", Text: proj})
+				return false
+			}
+		}
 	case *ast.HTMLBlock:
 		if node.Parent() != nil && node.Parent().Kind() == ast.KindDocument {
 			b := readOnly(c.source, typed, Raw, [32]byte{})

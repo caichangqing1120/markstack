@@ -191,14 +191,7 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 		card.activeTab = active
 		card.label = tabs[active].Label
 		card.accent = view.appearance.palette.accent
-		if card.content == nil {
-			card.content = &previewView{}
-		}
-		var body markdown.Document
-		card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, tabs[active].BodyMarkdown, true, false)
-		card.content.appearance, card.content.night, card.content.editingInline = view.appearance, view.night, -1
-		contentH := card.content.Layout(canvas, style, &body, max(1, width-2*markdownCardInset), nil, nil, nil)
-		view.links = append(view.links, card.content.links...)
+		_, contentH := card.layoutNestedMarkdown(view, canvas, style, tabs[active].BodyMarkdown, width-2*markdownCardInset)
 		return markdownCardHeader + markdownCardBottom + contentH, true
 
 	case strings.HasPrefix(block.Info, detailsCardInfo):
@@ -223,14 +216,7 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 		if !open {
 			return markdownCardHeader + 4, true
 		}
-		if card.content == nil {
-			card.content = &previewView{}
-		}
-		var body markdown.Document
-		card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, block.Text, true, false)
-		card.content.appearance, card.content.night, card.content.editingInline = view.appearance, view.night, -1
-		contentH := card.content.Layout(canvas, style, &body, max(1, width-2*markdownCardInset), nil, nil, nil)
-		view.links = append(view.links, card.content.links...)
+		_, contentH := card.layoutNestedMarkdown(view, canvas, style, block.Text, width-2*markdownCardInset)
 		return markdownCardHeader + markdownCardBottom + contentH, true
 
 	case block.Info == htmlTableCardInfo:
@@ -258,16 +244,10 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 			card.content = nil
 			return max(8, style.LineHeight*0.5), true
 		}
-		if card.content == nil {
-			card.content = &previewView{}
-		}
-		var body markdown.Document
-		card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, block.Text, true, false)
-		card.content.appearance, card.content.night, card.content.editingInline = view.appearance, view.night, -1
-		contentH := card.content.Layout(canvas, style, &body, max(1, width), nil, nil, nil)
+		body, contentH := card.layoutNestedMarkdown(view, canvas, style, block.Text, width)
 		for i := range card.content.blocks {
 			cb := &card.content.blocks[i]
-			plain := renderedPlain(&body, i)
+			plain := renderedPlain(body, i)
 			sz := style.Size
 			wt := float32(gfx.WeightRegular)
 			if body.Blocks[i].Kind == markdown.Heading {
@@ -286,7 +266,6 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 				}
 			}
 		}
-		view.links = append(view.links, card.content.links...)
 		return max(style.LineHeight, contentH), true
 
 	case strings.HasPrefix(block.Info, transcludeCardInfo):
@@ -314,14 +293,7 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 			bodyMD = block.Text
 		}
 		card.label = headerLabel
-		if card.content == nil {
-			card.content = &previewView{}
-		}
-		var body markdown.Document
-		card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, bodyMD, true, false)
-		card.content.appearance, card.content.night, card.content.editingInline = view.appearance, view.night, -1
-		contentH := card.content.Layout(canvas, style, &body, max(1, width-2*markdownCardInset), nil, nil, nil)
-		view.links = append(view.links, card.content.links...)
+		_, contentH := card.layoutNestedMarkdown(view, canvas, style, bodyMD, width-2*markdownCardInset)
 		return markdownCardHeader + markdownCardBottom + contentH, true
 	}
 	return 0, false
@@ -381,13 +353,7 @@ func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewV
 		}
 		canvas.PopLayer()
 
-		if !editing && card.content != nil {
-			part := paint
-			part.X += markdownCardInset
-			part.Y += markdownCardHeader + 4
-			part.Selection = components.MarkdownPaint{}.Selection
-			card.content.Paint(canvas, part)
-		}
+		card.paintNestedBody(canvas, paint, editing, markdownCardInset, markdownCardHeader+4)
 		return true
 
 	case "details":
@@ -462,11 +428,7 @@ func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewV
 		return true
 
 	case "align":
-		if !editing && card.content != nil {
-			part := paint
-			part.Selection = components.MarkdownPaint{}.Selection
-			card.content.Paint(canvas, part)
-		}
+		card.paintNestedBody(canvas, paint, editing, 0, 0)
 		return true
 
 	case "transclude":
@@ -495,13 +457,7 @@ func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewV
 		canvas.PopLayer()
 		titleRect := ui.Rect{X: iconRect.Right() + 6, Y: box.Y + 6, Width: max(0, openRect.X-iconRect.Right()-12), Height: 22}
 		canvas.Label(ellipsizeWeight(canvas, card.label, titleRect.Width, 12.5, gfx.WeightSemibold), titleRect, gfx.TextStyle{Size: 12.5, Weight: gfx.WeightSemibold, Color: card.accent})
-		if !editing && card.content != nil {
-			part := paint
-			part.X += markdownCardInset
-			part.Y += markdownCardHeader
-			part.Selection = components.MarkdownPaint{}.Selection
-			card.content.Paint(canvas, part)
-		}
+		card.paintNestedBody(canvas, paint, editing, markdownCardInset, markdownCardHeader)
 		return true
 	}
 	return false

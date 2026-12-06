@@ -69,15 +69,31 @@ func (view *previewView) layoutCard(canvas *gfx.Canvas, index int, layout *previ
 		accent = alert.DarkRGB
 	}
 	card.accent = gfx.Color{Red: float32(accent[0]) / 255, Green: float32(accent[1]) / 255, Blue: float32(accent[2]) / 255, Alpha: 1}
+	_, contentHeight := card.layoutNestedMarkdown(view, canvas, style, block.Text, width-2*markdownCardInset)
+	return markdownCardHeader + markdownCardBottom + contentHeight
+}
+
+func (card *markdownCardLayout) layoutNestedMarkdown(view *previewView, canvas *gfx.Canvas, style components.MarkdownStyle, bodyMarkdown string, maxWidth float32) (*markdown.Document, float32) {
 	if card.content == nil {
 		card.content = &previewView{}
 	}
 	var body markdown.Document
-	card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, block.Text, true, false)
+	card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, bodyMarkdown, true, false)
 	card.content.appearance, card.content.night, card.content.editingInline = view.appearance, view.night, -1
-	contentHeight := card.content.Layout(canvas, style, &body, max(1, width-2*markdownCardInset), nil, nil, nil)
+	contentH := card.content.Layout(canvas, style, &body, max(1, maxWidth), nil, nil, nil)
 	view.links = append(view.links, card.content.links...)
-	return markdownCardHeader + markdownCardBottom + contentHeight
+	return &body, contentH
+}
+
+func (card *markdownCardLayout) paintNestedBody(canvas *gfx.Canvas, paint components.MarkdownPaint, editing bool, insetX, insetY float32) {
+	if editing || card.content == nil {
+		return
+	}
+	part := paint
+	part.X += insetX
+	part.Y += insetY
+	part.Selection = components.MarkdownPaint{}.Selection
+	card.content.Paint(canvas, part)
 }
 
 func (card *markdownCardLayout) readingText() string {

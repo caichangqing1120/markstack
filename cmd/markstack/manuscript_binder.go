@@ -13,9 +13,9 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editorcore"
 	"markstack/internal/exportdocx"
 	"markstack/internal/exportpdf"
-	"markstack/internal/editorcore"
 	"markstack/internal/icons"
 	"markstack/internal/session"
 	"markstack/internal/workspace"

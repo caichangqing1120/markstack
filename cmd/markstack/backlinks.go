@@ -138,8 +138,8 @@ func (state *model) paintRightPane(canvas *gfx.Canvas, theme ui.Theme, palette c
 	} else if state.tags.selected {
 		selected = "tags"
 	}
-	paintSegmentedControl(canvas, ui.Rect{X: bounds.X + 8, Y: bounds.Y + 6, Width: bounds.Width - 16, Height: 28}, selected, []settingOption{
-		{outlineTabID, "outline", state.local("大纲", "Outline"), state.local("大纲", "Outline")},
+	paintSegmentedControl(canvas, ui.Rect{X: bounds.X + 4, Y: bounds.Y + 6, Width: bounds.Width - 8, Height: 28}, selected, []settingOption{
+		{outlineTabID, "outline", state.local("大纲", "TOC"), state.local("大纲", "Outline")},
 		{backlinksTabID, "backlinks", state.local("反链", "Links"), "反向链接 / Backlinks"},
 		{tagsTabID, "tags", state.local("标签", "Tags"), "标签 / Tags"},
 		{aiChatTabID, "ai", "AI", state.local("AI 助手", "AI Assistant")},

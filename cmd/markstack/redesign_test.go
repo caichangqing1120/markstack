@@ -176,8 +176,8 @@ func TestRedesignNativeMenuBarStructure(t *testing.T) {
 	for _, lang := range []string{"zh-CN", "en"} {
 		state.preferences.Language = lang
 		menus := state.buildNativeMenus()
-		if len(menus) != 5 {
-			t.Fatalf("lang=%s native menus=%d, want 5", lang, len(menus))
+		if len(menus) != 6 {
+			t.Fatalf("lang=%s native menus=%d, want 6", lang, len(menus))
 		}
 		for _, m := range menus {
 			if m.Title == "" || len(m.Items) == 0 {

@@ -636,7 +636,8 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 			t.Fatalf("expected write-gated rejection when ServerAllowWrite=false, got %v", deniedResp)
 		}
 
-		// 4. Enable ServerAllowWrite via real click in MCP Settings, then propose_workspace_edit -> review & accept in headless UI!
+		// 4. Enable ServerAllowWrite via real click in MCP Settings (opt-in Labs.MCPServer), then propose_workspace_edit -> review & accept in headless UI!
+		state.preferences.Labs.MCPServer = true
 		clickID(t, driver, settingsToggleID)
 		clickID(t, driver, settingsMCPID)
 		assertV05LayoutClean(t, hs, driver, state, "mcp-settings-1280")

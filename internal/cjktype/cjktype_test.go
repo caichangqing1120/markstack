@@ -137,22 +137,22 @@ func TestCLREQSuite(t *testing.T) {
 		candidate int
 		want      int
 	}{
-		{"中文测试，继续", 4, 3},      // avoid '，' at line start (push-out before '试')
-		{"中文测试。继续", 4, 3},      // avoid '。' at line start
-		{"中文测试」继续", 4, 3},      // avoid '」' at line start
-		{"中文测试！）继续", 4, 3},     // avoid '！）' at line start
-		{"中文测「继续", 4, 3},       // avoid '「' at line end (push-out before '「')
-		{"中文测（继续", 4, 3},       // avoid '（' at line end
-		{"中文测《继续", 4, 3},       // avoid '《' at line end
-		{"中文——继续", 3, 2},       // inseparable em-dash pair ——
-		{"中文……继续", 3, 2},       // inseparable ellipsis pair ……
-		{"正常断行位置", 3, 3},       // already legal
-		{"a，b", 1, 2},          // push-in when push-out hits index 0
-		{"（（（（（中", 3, 3},       // all forbidden within ±4: retain candidate
-		{"中文", 0, 0},           // boundary 0
-		{"中文", 2, 2},           // boundary n
-		{"中文", 9, 2},           // clamped > n
-		{"中文测试：继续", 4, 3},      // avoid '：' at line start
+		{"中文测试，继续", 4, 3},  // avoid '，' at line start (push-out before '试')
+		{"中文测试。继续", 4, 3},  // avoid '。' at line start
+		{"中文测试」继续", 4, 3},  // avoid '」' at line start
+		{"中文测试！）继续", 4, 3}, // avoid '！）' at line start
+		{"中文测「继续", 4, 3},   // avoid '「' at line end (push-out before '「')
+		{"中文测（继续", 4, 3},   // avoid '（' at line end
+		{"中文测《继续", 4, 3},   // avoid '《' at line end
+		{"中文——继续", 3, 2},   // inseparable em-dash pair ——
+		{"中文……继续", 3, 2},   // inseparable ellipsis pair ……
+		{"正常断行位置", 3, 3},   // already legal
+		{"a，b", 1, 2},      // push-in when push-out hits index 0
+		{"（（（（（中", 3, 3},   // all forbidden within ±4: retain candidate
+		{"中文", 0, 0},       // boundary 0
+		{"中文", 2, 2},       // boundary n
+		{"中文", 9, 2},       // clamped > n
+		{"中文测试：继续", 4, 3},  // avoid '：' at line start
 	}
 	for i, tc := range breakCases {
 		got := ChooseBreak([]rune(tc.text), tc.candidate)

@@ -79,12 +79,12 @@ type imageValue struct {
 }
 
 type sanitizer struct {
-	load             func(string) ([]byte, error)
-	cache            map[string]imageValue
-	unsupported      []string
-	limit            int
-	used             int
-	vectors          []Vector
+	load              func(string) ([]byte, error)
+	cache             map[string]imageValue
+	unsupported       []string
+	limit             int
+	used              int
+	vectors           []Vector
 	pdf, markdown     bool
 	rasterizeVectors  bool
 	allowRemoteImages bool

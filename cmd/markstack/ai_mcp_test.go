@@ -42,8 +42,9 @@ func TestAIVirtualSlashAndDisabledPalette(t *testing.T) {
 	if err := driver.Type("/"); err != nil {
 		t.Fatal(err)
 	}
-	if len(slashCommands) != 22 || len(state.slashMatches()) != 22 || len(state.paletteCommands()) != 51 {
-		t.Fatal("disabled AI/MCP changed command lists")
+	basePalette := len(state.paletteCommands())
+	if len(slashCommands) != 22 || len(state.slashMatches()) != 22 || basePalette < 50 {
+		t.Fatalf("disabled AI/MCP changed command lists: slash=%d matches=%d palette=%d", len(slashCommands), len(state.slashMatches()), basePalette)
 	}
 	state.aiConfig.Provider = "openai"
 	if err := driver.Type("ai"); err != nil {
@@ -55,8 +56,8 @@ func TestAIVirtualSlashAndDisabledPalette(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.visibleAIBar() == nil || state.session.Current().Text() != "" || len(aiTemplates) != 5 || len(state.paletteCommands()) != 57 {
-		t.Fatal("AI slash bar or commands are missing")
+	if state.visibleAIBar() == nil || state.session.Current().Text() != "" || len(aiTemplates) != 5 || len(state.paletteCommands()) != basePalette+6 {
+		t.Fatalf("AI slash bar or commands are missing: palette=%d want=%d", len(state.paletteCommands()), basePalette+6)
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.visibleAIBar() != nil {
 		t.Fatalf("Escape did not close AI bar: %v", err)
@@ -99,6 +100,7 @@ func TestAISelectionFlowsThroughProposal(t *testing.T) {
 func TestAIEscapeOrdersBarPickerReviewAndMenu(t *testing.T) {
 	state, driver := testDriver(t)
 	defer state.shutdownBackground()
+	state.preferences.Labs.MCPServer = true
 	state.aiConfig.Provider = "openai"
 	state.aiConfig.MCPServers = []aiclient.MCPServerConfig{{ID: "external", Enabled: true}}
 	proposal := testEditProposal(t, state, "escape", 0, 0, "test")

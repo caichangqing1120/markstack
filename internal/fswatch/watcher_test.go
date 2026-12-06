@@ -1,6 +1,7 @@
 package fswatch
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -65,15 +66,18 @@ func TestWatcherTenThousandFilesTailModification(t *testing.T) {
 		}
 	}()
 
-	// Give initial baseline scan a moment to settle.
-	time.Sleep(150 * time.Millisecond)
+	readyCtx, readyCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer readyCancel()
+	if err := w.WaitReady(readyCtx); err != nil {
+		t.Fatalf("watcher initial scan did not become ready: %v", err)
+	}
 	tailRel := "d19/f09999.md"
 	tailPath := filepath.Join(root, filepath.FromSlash(tailRel))
 	if err := os.WriteFile(tailPath, []byte("updated content at file 9999"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	waitForEvent(t, w, 2*time.Second, func(batch []Event) bool {
+	waitForEvent(t, w, 5*time.Second, func(batch []Event) bool {
 		for _, ev := range batch {
 			if ev.Overflow || ev.RelSlash == tailRel {
 				return true

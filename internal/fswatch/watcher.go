@@ -46,14 +46,16 @@ func (o Options) normalized() Options {
 
 // Watcher monitors a directory tree recursively without arbitrary small entry limits.
 type Watcher struct {
-	root    string
-	opts    Options
-	events  chan []Event
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	mu      sync.Mutex
-	closed  bool
-	backend string
+	root      string
+	opts      Options
+	events    chan []Event
+	ready     chan struct{}
+	readyOnce sync.Once
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
+	mu        sync.Mutex
+	closed    bool
+	backend   string
 }
 
 // New starts watching root recursively. Call Close to stop background goroutines.
@@ -81,13 +83,32 @@ func New(root string, opts Options) (*Watcher, error) {
 		root:   abs,
 		opts:   opts,
 		events: make(chan []Event, 16),
+		ready:  make(chan struct{}),
 		cancel: cancel,
 	}
 	raw := make(chan Event, opts.MaxBatch*2)
 	w.wg.Add(1)
 	go w.coalesceLoop(ctx, raw)
 	w.backend = w.startBackend(ctx, raw)
+	if w.backend != "poll" && w.backend != "kqueue+scan" {
+		w.markReady()
+	}
 	return w, nil
+}
+
+func (w *Watcher) markReady() {
+	w.readyOnce.Do(func() { close(w.ready) })
+}
+
+// WaitReady blocks until the initial baseline scan (for scan-based backends) has completed
+// or ctx is canceled. New itself never blocks on initial filesystem scanning.
+func (w *Watcher) WaitReady(ctx context.Context) error {
+	select {
+	case <-w.ready:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // Backend reports the active watching implementation name (e.g. "kqueue+scan", "inotify", "rdcw", "poll").
@@ -110,6 +131,7 @@ func (w *Watcher) Close() error {
 		cancel()
 	}
 	w.wg.Wait()
+	w.markReady()
 	return nil
 }
 
@@ -306,6 +328,7 @@ func diffSignatures(ctx context.Context, prev, next map[string]fileSig, raw chan
 func (w *Watcher) runPollLoop(ctx context.Context, raw chan Event, wake <-chan struct{}, interval time.Duration) {
 	defer w.wg.Done()
 	prev, _ := scanTreeSignatures(ctx, w.root, w.opts.MaxEntries)
+	w.markReady()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {

@@ -58,8 +58,10 @@ func (layout pdfLayout) effectiveBottom() float64 {
 	return layout.margin
 }
 
-func (layout pdfLayout) width() float64  { return pageWidth - 2*layout.margin }
-func (layout pdfLayout) height() float64 { return pageHeight - layout.effectiveTop() - layout.effectiveBottom() }
+func (layout pdfLayout) width() float64 { return pageWidth - 2*layout.margin }
+func (layout pdfLayout) height() float64 {
+	return pageHeight - layout.effectiveTop() - layout.effectiveBottom()
+}
 func (layout pdfLayout) bottom() float64 { return pageHeight - layout.effectiveBottom() }
 
 func (layout pdfLayout) inlineMetrics(size float64) (up, down float64) {

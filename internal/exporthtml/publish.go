@@ -145,11 +145,11 @@ func RenderPublishHTML(source []byte, opts PublishOptions) (PublishResult, error
 	preLangs := collectPreLanguages(nodes)
 	clean := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
 	filter := &sanitizer{
-		load:             boundedLoad,
-		cache:            make(map[string]imageValue),
-		limit:            maxClipboardTotalBytes,
-		vectors:          vectors,
-		pdf:              false,
+		load:              boundedLoad,
+		cache:             make(map[string]imageValue),
+		limit:             maxClipboardTotalBytes,
+		vectors:           vectors,
+		pdf:               false,
 		markdown:          true,
 		rasterizeVectors:  preset == PublishWeChat || theme == ClipboardThemeWechatBlue,
 		allowRemoteImages: true,

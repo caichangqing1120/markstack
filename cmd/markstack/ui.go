@@ -357,7 +357,14 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 		{editModeID, editMode, icons.CodeXml, local("源码", "Source"), local("源码模式", "Source mode")},
 		{readModeID, readMode, icons.BookOpen, local("锁定", "Lock"), local("只读锁定模式", "Read-only lock mode")},
 	}
-	showActiveLabel := availW >= 520 && rightStart-(leftUsed+closeReserve)-2*clusterGap >= 166
+	for _, control := range modes {
+		active := state.mode == control.mode || (control.mode == editMode && state.mode == splitMode)
+		if active {
+			need := float32(int(canvas.TextWidthWeight(control.label, state.uiSize(12), gfx.WeightSemibold))+1) + 34
+			labeledSegW = max(labeledSegW, need)
+		}
+	}
+	showActiveLabel := availW >= 520 && rightStart-(leftUsed+closeReserve)-2*clusterGap >= 2*iconSegW+labeledSegW+2*modeInset+26
 	modePillW := minModePillW
 	if showActiveLabel {
 		modePillW = 2*iconSegW + labeledSegW + 2*modeInset

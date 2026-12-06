@@ -181,9 +181,15 @@ func (state *model) buildNativeMenus() []app.Menu {
 					{Title: local("导出 HTML…", "Export HTML…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveHTML) })},
 					{Title: local("导出长图 (PNG)…", "Export Long Image (PNG)…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActivePNG) })},
 					{Title: local("导出分享卡片 (PNG)…", "Export Share Card (PNG)…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveShareCard) })},
-					{Title: local("复制到公众号", "Copy for WeChat"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(func() { copyActiveForPublish(state, exporthtml.PublishWeChat) }) })},
-					{Title: local("复制到知乎", "Copy for Zhihu"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(func() { copyActiveForPublish(state, exporthtml.PublishZhihu) }) })},
-					{Title: local("复制富文本（通用）", "Copy Rich Text (Generic)"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(func() { copyActiveForPublish(state, exporthtml.PublishGeneric) }) })},
+					{Title: local("复制到公众号", "Copy for WeChat"), Disabled: !key.canExport, OnSelect: run(func() {
+						state.runFileMenuEditingAction(func() { copyActiveForPublish(state, exporthtml.PublishWeChat) })
+					})},
+					{Title: local("复制到知乎", "Copy for Zhihu"), Disabled: !key.canExport, OnSelect: run(func() {
+						state.runFileMenuEditingAction(func() { copyActiveForPublish(state, exporthtml.PublishZhihu) })
+					})},
+					{Title: local("复制富文本（通用）", "Copy Rich Text (Generic)"), Disabled: !key.canExport, OnSelect: run(func() {
+						state.runFileMenuEditingAction(func() { copyActiveForPublish(state, exporthtml.PublishGeneric) })
+					})},
 					{Title: local("复制为富文本 HTML", "Copy as Rich Text HTML"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.copyActiveAsRichHTML) })},
 					{
 						Title: local("富文本复制风格", "Rich Copy Style"),

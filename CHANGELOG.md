@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.2.0
+
+### 核心升级亮点（中文）
+- **产品聚焦与实验室（Labs）分层（零删代码）**：将「知识图谱、AI 行内幽灵续写、本地 MCP HTTP 服务、CSV 表格视图、专注计时器」收敛为 **设置 → 实验室** 中默认关闭的可选项（`settings.json` 升级至 v2，自动迁移旧版 `aiGhostText`；关闭时不监听端口、不重建图谱；`--mcp-stdio` 命令行不受影响）。
+- **无锁后台索引、三端原生监听与可维护性护栏**：`VaultDaemon` 切换为 `atomic.Pointer[VaultSnapshot]` 无锁只读快照与后台分批扫描（彻底消除 UI 线程阻塞 `Sync()`）；新增零 CGO 跨平台 `internal/fswatch`（macOS `kqueue`、Linux `inotify`、Windows `ReadDirectoryChangesW`），移除 `4,096` 文件监听上限；抽取纯函数包 `internal/editorcore` 并接入 `scripts/ratchet.sh`（字段/方法数防回退）。
+- **离线英文拼写检查、脱敏崩溃恢复与零遥测诊断**：新增零 CGO `internal/spell`（macOS `NSSpellChecker`、Windows `ISpellChecker` COM、Linux `libhunspell` 优雅降级），支持波浪线与单步撤销替换；新增 `internal/crashlog`（`debug.SetCrashOutput` + 路径脱敏 + 最近 20 条命令 ID，绝不采集正文）与纯本地 `0600` `internal/diagnostics`。
+- **CLREQ 中文排版引擎、一键发布与 5 套 PDF 模板**：新增 `internal/cjktype`（标点挤压与行首行尾禁则）、可选 IME 安全的智能标点与重复标点检查（保留 `……`/`——`）；新增「复制到公众号（纯内联样式）」「复制到知乎（`data-formula`）」「复制富文本（通用）」发布预设；PDF 导出扩展至 5 套模板（含学术双语首行缩进与 GB/T 9704 公文 156×225 mm 版心），BibTeX 尾注支持 `GB/T 7714` 与 `APA`。
+- **双语质量门禁与无签名分发体验**：新增 300 篇中英双语语料库、4 个 Go Fuzz 目标、100 组 IME 预编辑矩阵、`-tags 'vivahead perfgate'` 性能门禁、Windows CI 验证矩阵与 README 双语结构一致性检查；补齐 macOS `ad-hoc` 签名加固与更新后自签/去隔离、可审计 `scripts/install-macos.sh`、Linux `AppImage` 打包脚本、Homebrew/Scoop/winget 模板及首次启动无向导默认工作区（`~/Documents/墨栈` / `~/Documents/MarkStack`）。
+
+### Highlights (English)
+- **Opt-In Labs Gating & v2 Preferences Migration (Zero Code Deleted)**: Moves Knowledge Graph, Inline Ghost Text, local MCP HTTP server, CSV Grid View, and Focus Timer behind **Settings → Labs** (default OFF; no port bound or graph rebuilt while disabled; legacy `aiGhostText` auto-migrates; `--mcp-stdio` unaffected).
+- **Lock-Free Background Vault Index & Cross-Platform File Watcher**: `VaultDaemon` serves immutable snapshots via `atomic.Pointer[VaultSnapshot]` with batched background scanning (no blocking `Sync()` on the UI thread); adds zero-CGO `internal/fswatch` (`kqueue`, `inotify`, `ReadDirectoryChangesW`) removing the 4,096-entry cliff; extracts `internal/editorcore` and adds `scripts/ratchet.sh` complexity guard.
+- **Offline Latin Spell Check, Redacted Crash Recovery & Local Diagnostics**: Adds zero-CGO `internal/spell` (`NSSpellChecker` / `ISpellChecker` COM / `libhunspell` fallback) with atomic single-undo replacements, `internal/crashlog` (redacted local paths, zero user text), and strictly local-only `0600` `internal/diagnostics`.
+- **CLREQ Typography, Publish Presets & 5 Bilingual PDF Templates**: Adds `internal/cjktype` (punctuation compression & kinsoku rules), opt-in IME-safe smart punctuation, repeated-punctuation lint (`……`/`——` preserved), one-click **Copy for WeChat** / **Copy for Zhihu** / **Copy Rich Text (Generic)**, 5 PDF presets (including `Academic` and `GB/T 9704 Official` 156×225 mm), and `GB/T 7714` + `APA` BibTeX citation styles.
+- **Bilingual Quality Gates & Unsigned Distribution**: Adds a 300-doc bilingual corpus, 4 Go fuzz targets, a 100-case IME matrix, `perfgate` budgets, Windows CI job, README heading-parity guard, macOS ad-hoc bundle signing & post-update re-sign, auditable `scripts/install-macos.sh`, Linux `AppImage` packager, Homebrew/Scoop/winget templates, and zero-wizard first-launch starter workspaces.
+
 ## v1.1.0
 
 ### 核心升级亮点（中文）

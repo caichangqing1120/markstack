@@ -511,22 +511,30 @@ func TestSettingsSectionsScrollWithoutOverlappingControls(t *testing.T) {
 				check(appearanceLightID, sourceSizeIncreaseID)
 				clickID(t, driver, settingsWritingID)
 				check(sourceSizeIncreaseID, appearanceLightID)
-				if err := driver.Key(gfx.KeyPageDown, 0); err != nil {
-					t.Fatal(err)
+				scrollTo := func(target gfx.ID, key gfx.Key) {
+					for range 6 {
+						found := false
+						for _, hit := range driver.Snapshot().Hits {
+							if hit.Scope == settingsScope && hit.ID == target && !hit.Backdrop && !hit.IsLabel && !hit.Presentational && !hit.Block {
+								found = true
+								break
+							}
+						}
+						if found {
+							return
+						}
+						if err := driver.Key(key, 0); err != nil {
+							t.Fatal(err)
+						}
+					}
 				}
+				scrollTo(pdfTOCID, gfx.KeyPageDown)
 				check(pdfTOCID, sourceSizeIncreaseID)
-				if err := driver.Key(gfx.KeyPageDown, 0); err != nil {
-					t.Fatal(err)
-				}
+				scrollTo(pdfAcademicID, gfx.KeyPageDown)
 				check(pdfAcademicID, sourceSizeIncreaseID)
-				if err := driver.Key(gfx.KeyPageUp, 0); err != nil {
-					t.Fatal(err)
-				}
-				if err := driver.Key(gfx.KeyPageUp, 0); err != nil {
-					t.Fatal(err)
-				}
+				scrollTo(sourceSizeIncreaseID, gfx.KeyPageUp)
 				check(sourceSizeIncreaseID, pdfAcademicID)
-				scrollSettings(t, driver, 1000)
+				scrollSettings(t, driver, 1400)
 				check(pdfAcademicID, sourceSizeIncreaseID)
 				clickID(t, driver, pdfAcademicID)
 				if state.preferences.PDFPreset != "academic" {

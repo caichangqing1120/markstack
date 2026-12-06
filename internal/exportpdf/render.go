@@ -492,9 +492,17 @@ func (printer *pageRenderer) paragraph(node *htmlnode.Node) error {
 	if printer.leftInset == 0 && printer.firstLineIndentEM > 0 {
 		indentMM = printer.firstLineIndentEM * printer.bodySize * 0.352778
 	}
-	useCJKFlow := printer.cjkVisualSpacing || indentMM > 0 || printer.punctOpts.Mode != cjktype.ModeOff
+	bodyText := visible(node)
+	hasNonASCII := false
+	for i := 0; i < len(bodyText); i++ {
+		if bodyText[i] >= 0x80 {
+			hasNonASCII = true
+			break
+		}
+	}
+	useCJKFlow := indentMM > 0 || (hasNonASCII && (printer.cjkVisualSpacing || printer.punctOpts.Mode != cjktype.ModeOff))
 	if plain && !useCJKFlow {
-		return printer.text(visible(node), printer.bodySize, 6*printer.lineScale, 3)
+		return printer.text(bodyText, printer.bodySize, 6*printer.lineScale, 3)
 	}
 	flow := inlineFlow{
 		printer:         printer,

@@ -4,13 +4,13 @@
 
 # 墨栈 / MarkStack
 
-**基于 Go 与 Viva 打造的极速、本地优先、跨平台原生 Markdown 与知识写作工作室。**
+**中文优先、中英双语的原生 Markdown 编辑器（Go + Viva）—— 打开即写、不丢字、排版即出版。**
 
 [English](README.md) | 简体中文
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
-[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](#构建与打包)
+[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](#安装与首次打开)
 [![Zero WebView](https://img.shields.io/badge/Runtime-原生%20GPU%20渲染%20%28无%20WebView%29-brightgreen)](#核心亮点)
 
 <p>
@@ -21,85 +21,123 @@
 
 ---
 
-**墨栈（MarkStack）** 是一款使用 **Go 1.26** 与 **[Viva](https://github.com/vivaui/viva)** 原生构建的本地优先 Markdown 与知识写作工作室。不依赖 Electron 或 WebView、无需账号与云端锁定，在 **macOS、Windows 和 Linux** 上提供 120Hz 原生 GPU 排版、单画布 HTML 深度融合、5 万篇规模零断崖知识库索引、离线公式与全家族 Mermaid 图表、逐句精准 AI 共写、端到端加密多云同步及多章成书出版体验。
+**墨栈（MarkStack）** 是一款面向 **macOS、Windows 和 Linux** 的本地优先原生 Markdown 编辑器，基于 **Go 1.26** 与 **[Viva](https://github.com/vivaui/viva)** 构建。不依赖 Electron 或 WebView、无需云端账号、零遥测上报，磁盘上的每一个 `.md` 文件始终保持原文逐字节无损。
+
+可直接打开仓库自带的双语长文示例体验：[examples/中文长文示例.md](examples/中文长文示例.md) ｜ [examples/long-form-sample.md](examples/long-form-sample.md)。
 
 ## 界面预览
 
 <p align="center">
-  <img src="assets/media/preview-editor.png" width="92%" alt="墨栈 MarkStack 主界面" />
+  <img src="assets/media/preview-editor.png" width="92%" alt="墨栈 MarkStack 中文浅色画布" />
 </p>
 
 <details open>
-<summary><b>现代设置页（6 套主题色样）& 全局命令面板</b></summary>
+<summary><b>深色模式、英文双语画布、设置工作台与命令面板</b></summary>
 <p align="center">
-  <img src="assets/media/preview-settings.png" width="48%" alt="墨栈设置页" />
+  <img src="assets/media/preview-editor-dark.png" width="48%" alt="墨栈深色画布" />
+  <img src="assets/media/preview-editor-en.png" width="48%" alt="MarkStack 英文画布" />
+</p>
+<p align="center">
+  <img src="assets/media/preview-settings.png" width="48%" alt="墨栈设置工作台" />
   <img src="assets/media/preview-palette.png" width="48%" alt="墨栈命令面板" />
 </p>
 </details>
 
 ## 核心亮点
 
-| 模块 | 能力介绍 |
+| 维度 | 核心能力 |
 | :--- | :--- |
-| **统一单画布与原生 HTML 融合** | 顶栏精简收敛为 **画布 / 源码 / 锁定** 三态切换（分栏模式收纳至「显示」菜单）；标准 `.md` 直接原生渲染 `<mark>` 荧光标记、3D 立体 `<kbd>` 键帽、深浅色自适应 `<span style>` / `<font color>`、可点击折叠 `<details><summary>`、内嵌 HTML `<table>`、`<center>` / `<div align>` 与 `<img width align>`；画布态实时展开 `![[笔记#章节]]` **嵌入卡片**（磁盘零字节污染）；YAML Front Matter 升级为结构化 **Properties 属性行**（布尔值一键点击切换、`#标签` 胶囊）；内置 **原位局部源码抽屉**（不切离画布直接改块源码）、左边距 `⋮⋮` **块级操作与拖拽重排手柄**，以及零污染 `0.12em` **中英混排视觉微字距**。 |
-| **5 万篇零断崖守护、物理图谱与双向 CSV** | 常驻内存增量索引 **`VaultDaemon`** 消除文件数截断悬崖（支撑 **50,000+** 篇笔记），全模式支持 `< 2ms` `[[` 双链补全（含 `[[jgsj` 中文拼音首字母匹配）；右侧局部图谱与全库 **知识图谱** 支持 **`1-hop` 邻域聚光灯高亮** 与节点拖拽弹簧牵引；支持 `Primary + 悬停` 双链/脚注即时预览卡；打开 `.csv` / `.tsv` 可一键进入 **原位双向表格网格**（支持智能数值/日期列排序、`SUM`/`AVG` 汇总行，按 `Primary + S` 保留 UTF-8 BOM 与 CRLF 无损写回原 CSV）。 |
-| **出版级离线公式与 8 类全家族 Mermaid** | 纯 Go 原生离线渲染 **LaTeX 数学公式**（数学变量斜体、标准算符间距、支持 `aligned`、`cases`、`mathbb`、`mathcal`、`mathbf`、`text`、`binom`、高次根式与重音符）与 **主题化高对比矢量 Mermaid**（完整覆盖 `flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`classDiagram`、`erDiagram`、`pie`、**`mindmap` 思维导图** 与 **`gantt` 甘特图**），零 WebView、100% 离线可用。 |
-| **多章合订成书与专业多格式导出** | 内置 **多章成书合订器（Manuscript Binder）**，自动解析 `SUMMARY.md` 章节编排、重写相对图片路径并合并工作区 `.bib` BibTeX `[@key]` 文献尾注，一键编译单本带总目录的 **PDF** 或 **DOCX**；同时支持单篇纯 Go **PDF**（内置 Noto Sans SC 字体、页眉页脚页码、`[TOC]` 与书签）、**DOCX**、离线自包含 **HTML**、**长图 / 分享卡片 PNG** 及 **4 套富文本复制主题**。 |
-| **47+ 代码语法高亮与定制主题生态** | 基于 `chroma/v2` 覆盖围栏代码块、独立源码文件、AI 代码卡片与导出；浅色/深色搭配 6 套内置阅读主题与 `.markstack/themes/*.json` 自定义主题包，支持 **系统无衬线 / 出版衬线 / 等宽打字机** 三档正文字体、写作字数目标进度条与 `25:00` 静默专注倒计时。 |
-| **全局灵感速记、原生多窗与便携模式** | 系统全局快捷键 **`Alt + Shift + Space` 唤醒灵感速记窗**，回车即刻将 `- HH:MM` 闪念追加至今日日记 `daily/YYYY-MM-DD.md` 且不打断当前文档；基于 `OpenContentWindow` + `SingleInstance` 实现 **单进程原生多窗口拆出** 与系统双击 `.md/.markdown/.mdx/.csv/.tsv` 复用；支持正则 `$1` 捕获组替换、全库 `#tag` 审阅式重命名及 `portable-data/` 绿色便携模式。 |
-| **本地图片管理与云端上传** | 默认粘贴图片保存在本地 `assets/` 并提供 **图片资源管理** 孤儿清理；也可在 **设置 → 图片上传** 配置自定义 HTTP 接口或 S3 兼容对象存储（阿里云 OSS、Cloudflare R2、AWS S3、MinIO），断网一键回退本地，`0600` 权限保存凭证。 |
+| **1. 打开即写** | 基于 Go + Viva 原生 GPU 渲染（零 WebView / Electron），顶栏保持克制的 **画布 / 源码 / 锁定** 三态切换；首次启动无弹窗向导，自动创建本地 `~/Documents/墨栈`（英文环境 `~/Documents/MarkStack`）示例工作区；内置无锁快照后台索引 `VaultDaemon` 与三端原生文件监听（`kqueue` / `inotify` / `ReadDirectoryChangesW`），打字过程不阻塞磁盘扫描。 |
+| **2. 不丢字** | 画布编辑均通过经过校验的源区间补丁（`EditRange` / `ApplyPatches`）写回，保留未触及字节、`UTF-8 BOM` 与 `CRLF`/`LF` 换行符；输入法（IME）未提交的组合态文本绝不落盘（已通过 100 组 IME 矩阵用例、300 篇中英双语语料往返测试与 4 个 Go Fuzz 目标验证）；异常崩溃时仅在本地写入脱敏报告（不含正文），下次启动可一键恢复草稿。 |
+| **3. 中文优先的中英双语排版** | 零字节污染的 `0.12em` 中英混排视觉微字距、**CLREQ** 标点挤压（全部 / 仅行首尾 / 关闭）与行首行尾禁则、可选且兼容 IME 的智能标点、重复标点检查（保留 `……` 与 `——`），以及零 CGO 原生离线英文拼写检查（macOS `NSSpellChecker`、Windows `ISpellChecker` COM、Linux `libhunspell` 并支持优雅降级），右键替换支持单步撤销。 |
+| **4. 一键发布与多格式导出** | 支持一键 **复制到公众号**（纯内联 `style`，零 `<style>`/`class`，汇总待上传本地图片并预留图床上传回调）、**复制到知乎**（严格标签白名单 + `data-formula` 公式）与 **复制富文本（通用）**（6 套主题）；纯 Go **PDF** 导出内置 Noto Sans SC 与 **5 套模板**（标准 / 紧凑 / 技术 / 学术 / **公文 GB/T 9704** 156×225 mm），同时支持 **DOCX**、离线自包含 **HTML** 与多章合订成书（支持 `GB/T 7714` 与 `APA` BibTeX 尾注）。 |
 
-画布模式中通过 **段落 → 标题居中**（或标题右键菜单）可直接居中标题而无需手敲空格，文件保留标准 `#` 标题并在同行写入不可见的 `<!-- markstack:heading-center -->` 标记。
+## 实测性能基线
 
-## 加密备份与多端云同步
+以下数据在 **Apple M4（macOS，Go 1.26）** 上通过可复现的无头性能门禁测得（`go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMatrix$'`）：
 
-在 **设置 → 备份与同步** 中可随时导出/恢复本地 **AES-256-GCM** 加密 `.msbackup` 保险库，或配置 **WebDAV / S3 / Git** 多端云同步：
-- **增量内容寻址加密与三向冲突合并**：S3 / Git / WebDAV 目录模式采用内容寻址加密分块去重（仅传输新增或变更文件块，支持删除墓碑同步与多设备身份记录）；双端并发修改同一篇笔记时**绝不静默覆盖**，自动保留冲突副本并提供内置 **逐行 Diff 冲突合并器**（一键保留本机 / 采用远端 / 同时保留两份）。
-- **后台自动同步**：开启「后台自动同步」后，保存文档、自动保存或修改偏好设置将在 15 秒防抖后自动加密同步；关闭设置面板不中断同步，退出应用时优雅等待收口。
-- **精细控制同步内容**：独立开关控制 **偏好设置**、**AI 助手、MCP 与图片上传配置**、**当前工作区 Markdown 笔记**（`.md`），以及可选的 **本地图片附件**（单张 ≤ 5 MB、总计 ≤ 32 MB，不配云图床也能多端同步不裂图）。
+| 指标 | 实测值（M4 无头） | 门禁预算 |
+| :--- | :---: | :---: |
+| 冷启动至可交互帧 | `43.8 ms` | `< 400 ms` |
+| `100 KB` 文档输入延迟（p99） | `0.038 ms` | `< 8 ms` |
+| `1 MiB` 文档输入延迟（p99） | `0.265 ms` | `< 16 ms` |
+| 打开 `5 MiB` Markdown 文档 | `91.6 ms` | `< 1 s` |
+| 5,000 篇工作区 `[[` 双链补全（p99） | `0.625 ms`（UI 线程 `0` 次 FS 调用） | `< 16 ms` |
+| 打开 10 个标签页空载堆内存 | `47.7 MiB` | `< 200 MiB` |
 
-## 精准 AI 共写与本地 MCP 服务
+> 上述结果为 Apple M4 无头 `vivahead` 自动化测试数据；真实 GUI 启动与帧率会随操作系统、缩放比例与系统字体略有差异。可附加 `--measure-startup` 参数在本机测量实际 GUI 启动耗时。
 
-在 **设置 → AI 助手** 中可添加并切换云端 API（OpenAI Chat、OpenAI Responses、Anthropic Messages、Gemini、Ollama）或本地 CLI 服务商（Claude Code、Codex、OpenCode、Pi、Qoder），支持画布快捷指令栏（`Primary + J`）、`.markstack/prompts/*.md` 自定义技能与右侧对话面板：
-- **句段级独立 Diff 即时采纳 / 驳回**：多行或单段多句改写自动拆分为独立句段（Clause / Hunk），每段均提供独立的 **`[✓ 采纳]`** 与 **`[✕ 驳回]`** 按钮，支持逐句即时落盘并与 `Cmd/Ctrl + Z` 撤销栈无缝衔接。
-- **`@` 知识库上下文胶囊与真实向量融合检索**：在 AI 指令栏或对话输入框键入 `@笔记` 或 `@笔记#章节`（支持 `@jgsj` 拼音首字母）即可挂载精确章节上下文胶囊；工作区问答将章节级 **BM25F** 与 **Ollama / OpenAI / Gemini 真实稠密向量检索**（持久化于 `.markstack/cache/embeddings-v2.json`）通过 RRF 融合排序，并生成可点击跳转的 `[[笔记名]]` 溯源胶囊。
-- **可控的静默行内幽灵续写**：默认关闭零打扰，按需在 **显示 → AI 行内幽灵续写** 开启后，支持 `Primary + Right` 逐词采纳或 `Tab` 整句采纳。
-- **全工作区本地 MCP 服务**：在 **设置 → MCP** 启用后，Claude Desktop、Cursor、Claude Code、Codex、OpenCode、VS Code、Windsurf、Antigravity 可通过 `--mcp-stdio` 或回环 HTTP（`POST /mcp`，默认端口 `27182`）调用 `read_workspace_file` 与受人工审阅保护的 `propose_workspace_edit`；亦可通过 `@ 引用资源` 挂载外部 MCP 资源。
-  - **Codex** — 使用复制配置中的程序路径执行 `codex mcp add markstack -- "/墨栈程序的绝对路径" --mcp-stdio`。
+## 进阶能力与实验室（Labs）
+
+为了在保留全部既有代码的同时让主写作界面保持专注克制，功能按以下两层组织：
+
+### 内置进阶能力
+
+- **单画布 HTML 融合**：标准 `.md` 直接渲染 `<mark>`、`<kbd>`、`<span style>`、`<details><summary>`、HTML `<table>`、`<center>`/`<div align>` 与 `<img width align>`（历史 `.mh` 文档继续兼容打开与编辑）。
+- **离线公式与矢量 Mermaid**：纯 Go 渲染 LaTeX 数学公式与 8 类 Mermaid 图表（`flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`classDiagram`、`erDiagram`、`pie`、`mindmap`、`gantt`）。
+- **47+ 代码高亮与纸面主题**：基于 `chroma/v2`，提供浅色/深色、6 套内置纸面主题、`.markstack/themes/*.json` 自定义主题包与无衬线/衬线/等宽三档正文字体。
+- **本地知识库与多窗口**：`[[` 双链补全（支持中文拼音首字母）、`![[笔记#章节]]` 嵌入预览、反向链接、全局灵感速记（`Alt + Shift + Space`）、原生多窗口拆出、正则 `$1` 替换与本地/HTTP/S3 图片上传。
+- **AI 共写与端到端加密同步**：支持云端 API 与本地 CLI 服务商，改写拆分为逐句段 Diff（`✓ 采纳` / `✕ 驳回`）；内置 AES-256-GCM `.msbackup` 加密备份及 WebDAV / S3 / Git 增量三向冲突合并同步。
+- **CLI MCP Stdio**：`--mcp-stdio` 命令行模式始终可用（例如 `codex mcp add markstack -- "/墨栈绝对路径" --mcp-stdio`）。
+
+### 实验室功能（默认关闭，按需开启）
+
+以下 5 项功能可在 **设置 → 实验室（Labs）** 中独立开启（`settings.json` v2 会自动迁移旧版 `aiGhostText` 开关）：
+
+- **知识图谱（Graph）** — 局部与全库交互式图谱，关闭时零后台图谱重建。
+- **AI 行内幽灵续写（Ghost Text）** — 静默行内续写建议（`Primary + Right` 逐词 / `Tab` 整句采纳）。
+- **本地 MCP HTTP 服务** — 回环 `POST /mcp`（`127.0.0.1:27182`），关闭时不监听任何端口。
+- **CSV / TSV 表格视图** — 原位双向网格编辑；关闭时以纯文本方式打开。
+- **专注计时器（Focus Timer）** — 统计浮层内的 `25:00` 倒计时。
 
 ## 常用快捷键
 
-> `Primary` 在 macOS 为 `⌘`（Command），在 Windows / Linux 为 `Ctrl`；所有键位均可在 **设置 → 快捷键** 中自定义。
+> `Primary` 在 macOS 为 `⌘`（Command），在 Windows / Linux 为 `Ctrl`；所有快捷键均可在 **设置 → 快捷键** 中自定义。
 
 | 功能 | 默认快捷键 |
 | :--- | :--- |
-| 全局灵感速记窗（归档至今日日记） | `Alt + Shift + Space` |
-| 全局命令面板 | `Primary + Shift + P` |
+| 全局命令面板（输入 `#` 跳转章节） | `Primary + Shift + P` |
 | 快速打开文件 / 切换标签 | `Primary + P` |
-| 打开今日日记 | `Primary + Alt + Y` |
-| AI 快捷写作栏（支持 `@笔记#章节` 胶囊） | `Primary + J` |
-| 打开设置 | `Primary + ,` |
+| 切换源码 / 分栏 / 锁定阅读模式 | `Primary + Alt + 1` / `2` / `3` |
 | 保存 / 另存为 | `Primary + S` / `Primary + Shift + S` |
-| 快速切换第 1–9 个标签页 | `Alt + 1..9` |
-| 源码 / 分栏 / 阅读模式 | `Primary + Alt + 1` / `2` / `3` |
-| 筛选文件名 / 工作区全文搜 / 文内查找与正则 `$1` 替换 | `Primary + F` / `Primary + Shift + F` / `Primary + Alt + F` |
+| 全局灵感速记窗（追加至今日日记） | `Alt + Shift + Space` |
+| 打开今日日记 | `Primary + Alt + Y` |
+| AI 快捷写作栏 | `Primary + J` |
+| 筛选文件名 / 全库搜索 / 文内查找与正则替换 | `Primary + F` / `Primary + Shift + F` / `Primary + Alt + F` |
+| 打开设置 | `Primary + ,` |
+| 切换第 1–9 个标签页 | `Alt + 1..9` |
 
-## 安装与首次打开（未签名版本）
+## 隐私与本地诊断
 
-当前预编译安装包暂未配置 Apple 公证或 Windows 商业代码签名证书，应用内增量更新通过签名发布源独立校验完整包与差分补丁；首次打开如遇系统拦截可按以下方式放行：
+- **零遥测、零自动联网上报。** 除非你主动检查更新或配置了第三方服务（AI、云同步、图床），否则 MarkStack 不发起任何网络请求。
+- 基础本地计数（启动次数、模式切换、导出次数、崩溃次数）仅以 `0600` 权限保存在本机 JSON 文件中。
+- 崩溃报告会自动对本机路径与用户名做哈希脱敏，**仅记录** panic 类型、调用栈与最近 20 条操作 ID，绝不采集文档正文。
+- 如需反馈问题，可通过 **帮助 → 导出诊断报告** 或 **帮助 → 问题反馈** 自行审阅后提交。
 
-- **macOS**：将 `MarkStack.app` 拖入「应用程序（`/Applications`）」后，如提示“已损坏，无法打开”或“无法验证开发者”，在终端执行以下快捷命令移除隔离属性即可正常打开：
-  ```sh
-  xattr -dr com.apple.quarantine /Applications/MarkStack.app
-  open /Applications/MarkStack.app
-  ```
-- **Windows**：若 SmartScreen 弹出保护提示，点击 **更多信息** → **仍要运行**（也可直接解压使用便携版 `.zip`；可通过 **文件 → 关联 .md / .csv 打开方式** 免管理员权限注册当前用户默认打开关联）。
-- **Linux**：使用以下命令安装 `.deb` 包：
-  ```sh
-  sudo apt install ./markstack_*.deb
-  ```
+## 安装与首次打开
 
-## 构建与打包
+当前预编译安装包暂未购买 Apple Developer ID 或 Windows 商业代码签名证书（macOS 采用 **ad-hoc 本地自签**）。每个 Release 均附带可核验的 `SHA256SUMS`，完整说明见 [packaging/FIRST_LAUNCH.md](packaging/FIRST_LAUNCH.md)。
+
+- **macOS（含 macOS 15 Sequoia 及以上）**：
+  > macOS 15+ 已取消「右键 → 打开」直接绕过 Gatekeeper 的入口，请按以下任一方式打开：
+  1. 将 `MarkStack.app` 拖入 `/Applications` 并双击一次（警告弹窗点击 **完成**）。
+  2. 打开 **系统设置 → 隐私与安全性**，滚动到 **安全性** 一栏，点击 MarkStack 旁的 **仍要打开**。
+  3. 或在核对 `SHA256SUMS` 后于终端移除隔离属性：
+     ```sh
+     xattr -dr com.apple.quarantine /Applications/MarkStack.app
+     open -a /Applications/MarkStack.app
+     ```
+  4. 或审阅后运行可审计安装脚本（自动校验 SHA-256）：
+     ```sh
+     curl -fsSLO https://raw.githubusercontent.com/caichangqing1120/markstack/main/scripts/install-macos.sh
+     less install-macos.sh
+     bash install-macos.sh
+     ```
+- **Windows**：先用 `Get-FileHash` 核验 `SHA256SUMS`，如 SmartScreen 提示保护，点击 **更多信息 → 仍要运行**（亦提供绿色便携 `.zip`）。
+- **Linux**：安装 `.deb`（`sudo apt install ./markstack_*.deb`）、解压 `.tar.gz`，或运行 AppImage（`chmod +x MarkStack-*.AppImage && ./MarkStack-*.AppImage`）。
+- **包管理器模板**：自建源模板位于 [packaging/homebrew/markstack.rb](packaging/homebrew/markstack.rb)、[packaging/scoop/markstack.json](packaging/scoop/markstack.json) 与 [packaging/winget/caichangqing1120.MarkStack.yaml](packaging/winget/caichangqing1120.MarkStack.yaml)。
+
+## 源码构建与验证
 
 需要 **Go 1.26+** 及 Viva 所需的平台基础环境。
 
@@ -108,15 +146,17 @@
 go run ./cmd/markstack
 go run ./cmd/markstack ./examples
 
-# 运行全量测试（原生 & vivahead 无头模式）
-go test ./...
-go test -tags vivahead ./...
+# 运行单元测试与 vivahead 无头验收
+go test -race ./internal/... -count=1
+go test -tags vivahead ./cmd/markstack -count=1
 
-# 打包 macOS 本地应用（未签名）
+# 运行无头性能门禁
+go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMatrix$'
+
+# 本地无签名打包
 bash scripts/package.sh --no-sign
-
-# 打包 Linux .deb / Windows .exe 与便携 .zip
 bash scripts/package-linux.sh --no-sign amd64
+bash scripts/package-appimage.sh amd64 1.2.0 build
 bash scripts/package-windows.sh --no-sign amd64
 ```
 
@@ -127,4 +167,4 @@ bash scripts/package-windows.sh --no-sign amd64
 内置资源与第三方开源依赖均遵循各自许可协议：
 - **Noto Sans SC Regular**（PDF 导出内置中文字体）：[SIL Open Font License 1.1](internal/exportpdf/font/OFL.txt)
 - **Lucide Icons**：[ISC License](assets/lucide/LICENSE)
-- **Viva**、**Chroma**、**Goldmark**、**go-pdf/fpdf** 及 `go.mod` 中声明的其他 Go 开源依赖
+- **Viva**、**Chroma**、**Goldmark**、**go-pdf/fpdf**、**purego** 及 [go.mod](go.mod) 中声明的其他 Go 开源依赖。

@@ -12,8 +12,8 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
-	"markstack/internal/icons"
 	"markstack/internal/exporthtml"
+	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"

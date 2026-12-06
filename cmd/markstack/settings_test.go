@@ -156,6 +156,11 @@ func TestSettingsAutoSaveSwitchPersistsAndRollsBackOnWriteFailure(t *testing.T) 
 	if err := os.MkdirAll(filepath.Dir(unsafe), 0755); err != nil {
 		t.Fatal(err)
 	}
+	if runtime.GOOS == "windows" {
+		if err := os.MkdirAll(unsafe, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	state.settingsStore = &session.PreferencesStore{Path: unsafe}
 	clickID(t, driver, autoSaveToggleID)
 	if state.preferences.AutoSave || state.settingsError == "" {

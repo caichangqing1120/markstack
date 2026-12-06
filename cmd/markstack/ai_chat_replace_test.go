@@ -48,6 +48,14 @@ func TestAIChatDiffReplaceFullDocumentAndGraphGating(t *testing.T) {
 	state.invalidator.Invalidate()
 	_ = driver.Pump()
 
+	hasPaletteTitle := func(needle string) bool {
+		for _, cmd := range state.paletteCommands() {
+			if strings.Contains(cmd.zh, needle) || strings.Contains(cmd.en, needle) {
+				return true
+			}
+		}
+		return false
+	}
 	// Empty state shows Mermaid mindmap starter, hides Knowledge Graph starter while labGraph is OFF.
 	if !hasText(driver, "生成 Mermaid 思维导图") {
 		t.Fatal("expected Mermaid mindmap starter in AI chat panel")
@@ -55,7 +63,7 @@ func TestAIChatDiffReplaceFullDocumentAndGraphGating(t *testing.T) {
 	if hasText(driver, "知识图谱") {
 		t.Fatal("Knowledge Graph starter leaked into AI chat while Labs.Graph is false")
 	}
-	if paletteContainsTitle(state.paletteCommands(), "提取双链与标签") {
+	if hasPaletteTitle("提取双链与标签") {
 		t.Fatal("Knowledge Graph AI command leaked into palette while Labs.Graph is false")
 	}
 
@@ -66,7 +74,7 @@ func TestAIChatDiffReplaceFullDocumentAndGraphGating(t *testing.T) {
 	if !hasText(driver, "提取 [[双链]] 与 #标签") {
 		t.Fatal("expected Knowledge Graph starter when Labs.Graph is enabled")
 	}
-	if !paletteContainsTitle(state.paletteCommands(), "提取双链与标签") {
+	if !hasPaletteTitle("提取双链与标签") {
 		t.Fatal("expected Knowledge Graph AI command in palette when Labs.Graph is enabled")
 	}
 

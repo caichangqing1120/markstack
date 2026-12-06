@@ -33,6 +33,9 @@ type markdownCardLayout struct {
 	transcludeSection string
 	blockIndex        int
 	blockStart        int
+	blockEnd          int
+	activeTab         int
+	codeTabs          []markdownsyntax.CodeGroupTab
 	htmlGrid          htmlTableGrid
 	metadataRows      []string
 	metadataText      string
@@ -43,6 +46,9 @@ type markdownCardLayout struct {
 func (view *previewView) layoutCard(canvas *gfx.Canvas, index int, layout *previewBlock, style components.MarkdownStyle, block *markdown.Block, width float32) float32 {
 	card := &layout.card
 	card.kind = ""
+	card.blockIndex = index
+	card.blockStart = block.Start
+	card.blockEnd = block.End
 	if h, handled := view.layoutExtendedCard(canvas, index, layout, style, block, width); handled {
 		return h
 	}
@@ -111,7 +117,16 @@ func (card *markdownCardLayout) paint(canvas *gfx.Canvas, view *previewView, blo
 	badge := ui.Rect{X: box.X + markdownCardInset, Y: box.Y + 8, Width: 19, Height: 19}
 	canvas.Rounded(badge, 5, fill.Mix(card.accent, .16))
 	canvas.LabelCenter(card.glyph, badge, gfx.TextStyle{Size: 12, Weight: gfx.WeightBold, Color: card.accent})
-	label := ui.Rect{X: badge.X + 25, Y: box.Y + 7, Width: max(0, box.Width-markdownCardInset-32), Height: 22}
+	rightReserve := float32(32)
+	if !card.metadata && view != nil && view.mode == renderedMode && view.hooks.onEditCardSource != nil && !editing {
+		// Dialect callouts (::: tip / !!! warning) are non-mapped read-only blocks; offer one-click local source editing.
+		readOnlyDialect := card.blockIndex >= len(view.mapping) || view.mapping[card.blockIndex] < 0
+		if readOnlyDialect {
+			rightReserve = 76
+			paintCardEditSourceButton(canvas, card.blockIndex, ui.Rect{X: box.Right() - 56, Y: box.Y + 6, Width: 46, Height: 22}, card.label, card.blockStart, card.blockEnd, appearance, view.hooks.onEditCardSource)
+		}
+	}
+	label := ui.Rect{X: badge.X + 25, Y: box.Y + 7, Width: max(0, box.Width-markdownCardInset-rightReserve), Height: 22}
 	canvas.Clip(label)
 	canvas.Label(card.label, label, gfx.TextStyle{Size: 13, Weight: gfx.WeightBold, Color: card.accent})
 	canvas.Unclip()

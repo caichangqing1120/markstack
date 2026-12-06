@@ -242,7 +242,25 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		return state.cards.isDetailsBlockOpen(docID, blockStart, defaultOpen)
 	}
 	state.preview.hooks.onToggleDetails = func(blockStart int, nextOpen bool) {
-		state.setDetailsBlockOpen(docID, blockStart, nextOpen)
+		state.cards.setDetailsBlockOpen(docID, blockStart, nextOpen)
+		state.preview.layoutKey = previewLayoutKey{}
+		state.invalidator.Invalidate()
+	}
+	state.preview.hooks.activeCodeGroupTab = func(blockStart int) int {
+		return state.cards.activeCodeGroupTab(docID, blockStart)
+	}
+	state.preview.hooks.onSelectCodeGroup = func(blockStart, tabIdx int) {
+		state.cards.setActiveCodeGroupTab(docID, blockStart, tabIdx)
+		state.preview.layoutKey = previewLayoutKey{}
+		state.invalidator.Invalidate()
+	}
+	state.preview.hooks.onEditCardSource = func(blockStart, blockEnd int, label string) {
+		if !state.flushCardDraft() {
+			return
+		}
+		state.revealSourceLocation(blockStart, blockEnd, label)
+		state.focusRequest = blockDrawerInputID
+		state.invalidator.Invalidate()
 	}
 	state.preview.hooks.onOpenTransclusion = func(target, section string) {
 		state.openTranscludedTarget(target, section)

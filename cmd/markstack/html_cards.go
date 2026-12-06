@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/richedit"
 	"markstack/internal/workspace"
 )
@@ -21,13 +22,36 @@ const (
 	htmlTableCardInfo  = "markstack:htmltable"
 	alignedCardInfo    = "markstack:align:"
 	transcludeCardInfo = "markstack:transclude:"
+	codeGroupCardInfo  = "markstack:codegroup"
 )
 
 var (
-	detailsCardToggles  = controlTree.Sub(page, controlTree.Name("details-card-toggle"))
-	transcludeCardOpens = controlTree.Sub(page, controlTree.Name("transclude-card-open"))
-	frontmatterBoolIDs  = controlTree.Sub(page, controlTree.Name("frontmatter-bool-toggle"))
+	detailsCardToggles    = controlTree.Sub(page, controlTree.Name("details-card-toggle"))
+	transcludeCardOpens   = controlTree.Sub(page, controlTree.Name("transclude-card-open"))
+	frontmatterBoolIDs    = controlTree.Sub(page, controlTree.Name("frontmatter-bool-toggle"))
+	codeGroupTabButtons   = controlTree.Sub(page, controlTree.Name("code-group-tab"))
+	cardSourceEditButtons = controlTree.Sub(page, controlTree.Name("card-source-edit"))
 )
+
+func paintCardEditSourceButton(canvas *gfx.Canvas, blockIdx int, btnRect ui.Rect, label string, blockStart, blockEnd int, appearance markdownAppearance, onEdit func(int, int, string)) {
+	if onEdit == nil || blockEnd <= blockStart {
+		return
+	}
+	editID := cardSourceEditButtons.At(blockIdx)
+	canvas.PushLayer(2)
+	if canvas.Hovered() == editID {
+		canvas.RoundedBorder(btnRect, radiusSM, 1, appearance.palette.borderControl, appearance.palette.hover)
+	} else {
+		canvas.RoundedBorder(btnRect, radiusSM, 1, appearance.palette.border, appearance.palette.background.Mix(appearance.palette.sidebar, 0.5))
+	}
+	canvas.LabelCenter("编辑", btnRect, gfx.TextStyle{Size: 11, Weight: gfx.WeightMedium, Color: appearance.palette.inkSecondary})
+	canvas.HitWithOptions(editID, btnRect, "编辑卡片源码 "+label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	if canvas.Clicked(editID) {
+		bs, be, lbl := blockStart, blockEnd, label
+		canvas.AfterPaint(func() { onEdit(bs, be, lbl) })
+	}
+	canvas.PopLayer()
+}
 
 type htmlTableCellLayout struct {
 	text   string
@@ -46,7 +70,8 @@ func isExtendedMarkdownCardInfo(info string) bool {
 	return strings.HasPrefix(info, detailsCardInfo) ||
 		info == htmlTableCardInfo ||
 		strings.HasPrefix(info, alignedCardInfo) ||
-		strings.HasPrefix(info, transcludeCardInfo)
+		strings.HasPrefix(info, transcludeCardInfo) ||
+		info == codeGroupCardInfo
 }
 
 func parseHTMLTableGrid(raw string, canvas *gfx.Canvas, style components.MarkdownStyle, width float32) htmlTableGrid {
@@ -118,8 +143,36 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 	card := &layout.card
 	card.blockIndex = index
 	card.blockStart = block.Start
+	card.blockEnd = block.End
 
 	switch {
+	case block.Info == codeGroupCardInfo:
+		tabs := markdownsyntax.DecodeCodeGroupTabs(block.Text)
+		if len(tabs) == 0 {
+			return 0, false
+		}
+		active := 0
+		if view.hooks.activeCodeGroupTab != nil {
+			active = view.hooks.activeCodeGroupTab(block.Start)
+		}
+		if active < 0 || active >= len(tabs) {
+			active = 0
+		}
+		card.kind = "codegroup"
+		card.codeTabs = tabs
+		card.activeTab = active
+		card.label = tabs[active].Label
+		card.accent = view.appearance.palette.accent
+		if card.content == nil {
+			card.content = &previewView{}
+		}
+		var body markdown.Document
+		card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, tabs[active].BodyMarkdown, true, false)
+		card.content.appearance, card.content.night, card.content.editingInline = view.appearance, view.night, -1
+		contentH := card.content.Layout(canvas, style, &body, max(1, width-2*markdownCardInset), nil, nil, nil)
+		view.links = append(view.links, card.content.links...)
+		return markdownCardHeader + markdownCardBottom + contentH, true
+
 	case strings.HasPrefix(block.Info, detailsCardInfo):
 		rest := strings.TrimPrefix(block.Info, detailsCardInfo)
 		openFlag, summary, _ := strings.Cut(rest, ":")
@@ -247,13 +300,76 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 }
 
 func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewView, block *previewBlock, paint components.MarkdownPaint, editing bool, appearance markdownAppearance) bool {
+	showEditBtn := view != nil && view.mode == renderedMode && view.hooks.onEditCardSource != nil && !editing && card.blockEnd > card.blockStart
+
 	switch card.kind {
+	case "codegroup":
+		box := ui.Rect{X: paint.X, Y: paint.Y, Width: block.width, Height: block.height}
+		headerFill := appearance.palette.sidebar.Mix(appearance.palette.background, 0.35)
+		canvas.RoundedBorder(box, 8, 1, appearance.palette.borderControl, appearance.palette.background)
+		canvas.Clip(ui.Rect{X: box.X + 1, Y: box.Y + 1, Width: max(0, box.Width-2), Height: markdownCardHeader - 1})
+		canvas.Rounded(box, 8, headerFill)
+		canvas.Unclip()
+		canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + markdownCardHeader - 1, Width: max(0, box.Width-2), Height: 1}, appearance.palette.border)
+
+		rightLimit := box.Right() - 10
+		if showEditBtn {
+			editRect := ui.Rect{X: box.Right() - 56, Y: box.Y + 6, Width: 46, Height: 22}
+			paintCardEditSourceButton(canvas, card.blockIndex, editRect, "代码组 "+card.label, card.blockStart, card.blockEnd, appearance, view.hooks.onEditCardSource)
+			rightLimit = editRect.X - 8
+		}
+
+		curX := box.X + 10
+		canvas.PushLayer(1)
+		for ti, tab := range card.codeTabs {
+			isActive := ti == card.activeTab
+			tabStyle := gfx.TextStyle{Size: 12, Weight: gfx.WeightMedium, Color: appearance.palette.muted}
+			if isActive {
+				tabStyle.Weight = gfx.WeightSemibold
+				tabStyle.Color = appearance.palette.accent
+			}
+			tw := min(140, max(38, canvas.TextWidthStyle(tab.Label, tabStyle)+20))
+			if curX+tw > rightLimit {
+				break
+			}
+			pillRect := ui.Rect{X: curX, Y: box.Y + 5, Width: tw, Height: 24}
+			tabID := codeGroupTabButtons.At(card.blockIndex*16 + ti)
+			if isActive {
+				canvas.RoundedBorder(pillRect, 5, 1, appearance.palette.accent.WithAlpha(0.35), appearance.palette.background)
+				canvas.Fill(ui.Rect{X: pillRect.X + 6, Y: box.Y + markdownCardHeader - 2, Width: max(0, pillRect.Width-12), Height: 2}, appearance.palette.accent)
+			} else if canvas.Hovered() == tabID {
+				canvas.Rounded(pillRect, 5, appearance.palette.hover)
+			}
+			canvas.LabelCenter(ellipsizeStyle(canvas, tab.Label, tw-12, tabStyle), pillRect, tabStyle)
+			canvas.HitWithOptions(tabID, pillRect, "切换代码标签 "+tab.Label, gfx.HitOptions{Role: gfx.RoleTab, Selected: isActive, SkipFocus: true})
+			if canvas.Clicked(tabID) && view != nil && view.hooks.onSelectCodeGroup != nil {
+				bs, nextIdx := card.blockStart, ti
+				canvas.AfterPaint(func() { view.hooks.onSelectCodeGroup(bs, nextIdx) })
+			}
+			curX += tw + 4
+		}
+		canvas.PopLayer()
+
+		if !editing && card.content != nil {
+			part := paint
+			part.X += markdownCardInset
+			part.Y += markdownCardHeader + 4
+			part.Selection = components.MarkdownPaint{}.Selection
+			card.content.Paint(canvas, part)
+		}
+		return true
+
 	case "details":
 		box := ui.Rect{X: paint.X, Y: paint.Y, Width: block.width, Height: block.height}
 		fill := appearance.palette.background.Mix(appearance.palette.sidebar, 0.45)
 		border := appearance.palette.borderControl
 		canvas.RoundedBorder(box, 8, 1, border, fill)
-		headerRect := ui.Rect{X: box.X, Y: box.Y, Width: box.Width, Height: markdownCardHeader}
+		toggleW := box.Width
+		if showEditBtn {
+			toggleW = max(40, box.Width-62)
+			paintCardEditSourceButton(canvas, card.blockIndex, ui.Rect{X: box.Right() - 56, Y: box.Y + 6, Width: 46, Height: 22}, card.label, card.blockStart, card.blockEnd, appearance, view.hooks.onEditCardSource)
+		}
+		headerRect := ui.Rect{X: box.X, Y: box.Y, Width: toggleW, Height: markdownCardHeader}
 		toggleID := detailsCardToggles.At(card.blockIndex)
 		canvas.PushLayer(1)
 		if canvas.Hovered() == toggleID {
@@ -261,7 +377,7 @@ func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewV
 		}
 		arrowRect := ui.Rect{X: box.X + 12, Y: box.Y + 7, Width: 20, Height: 20}
 		canvas.LabelCenter(card.glyph, arrowRect, gfx.TextStyle{Size: 13, Weight: gfx.WeightBold, Color: card.accent})
-		titleRect := ui.Rect{X: arrowRect.Right() + 4, Y: box.Y + 6, Width: max(0, box.Width-48), Height: 22}
+		titleRect := ui.Rect{X: arrowRect.Right() + 4, Y: box.Y + 6, Width: max(0, toggleW-48), Height: 22}
 		canvas.Label(ellipsizeWeight(canvas, card.label, titleRect.Width, block.inlineSize*0.95, gfx.WeightSemibold), titleRect, gfx.TextStyle{Size: block.inlineSize * 0.95, Weight: gfx.WeightSemibold, Color: appearance.palette.ink})
 		canvas.HitWithOptions(toggleID, headerRect, "切换折叠块 "+card.label, gfx.HitOptions{Role: gfx.RoleButton, Expanded: card.detailsOpen, SkipFocus: true})
 		if canvas.Clicked(toggleID) && view != nil && view.hooks.onToggleDetails != nil {
@@ -454,14 +570,25 @@ func (state *cardViewState) isDetailsBlockOpen(docID, blockStart int, defaultOpe
 	return defaultOpen
 }
 
-func (state *model) setDetailsBlockOpen(docID, blockStart int, open bool) {
-	if state.cards.detailsOpen == nil {
-		state.cards.detailsOpen = make(map[string]bool)
+func (cards *cardViewState) setDetailsBlockOpen(docID, blockStart int, open bool) {
+	if cards.detailsOpen == nil {
+		cards.detailsOpen = make(map[string]bool)
 	}
-	key := fmt.Sprintf("%d:%d", docID, blockStart)
-	state.cards.detailsOpen[key] = open
-	state.preview.layoutKey = previewLayoutKey{}
-	state.invalidator.Invalidate()
+	cards.detailsOpen[fmt.Sprintf("%d:%d", docID, blockStart)] = open
+}
+
+func (cards *cardViewState) activeCodeGroupTab(docID, blockStart int) int {
+	if cards.codeGroupTabs == nil {
+		return 0
+	}
+	return cards.codeGroupTabs[fmt.Sprintf("%d:%d", docID, blockStart)]
+}
+
+func (cards *cardViewState) setActiveCodeGroupTab(docID, blockStart, tabIdx int) {
+	if cards.codeGroupTabs == nil {
+		cards.codeGroupTabs = make(map[string]int)
+	}
+	cards.codeGroupTabs[fmt.Sprintf("%d:%d", docID, blockStart)] = tabIdx
 }
 
 func (state *model) openTranscludedTarget(target, section string) {

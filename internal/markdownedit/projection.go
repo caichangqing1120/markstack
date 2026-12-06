@@ -96,6 +96,9 @@ func (c *technicalCollector) observe(node ast.Node) bool {
 		}
 	case *markdownsyntax.DialectBlock:
 		if node.Parent().Kind() == ast.KindDocument {
+			if typed.MergedFollowup {
+				return false
+			}
 			switch typed.Dialect {
 			case markdownsyntax.DialectCallout:
 				c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.End}, Card: Callout,
@@ -107,9 +110,17 @@ func (c *technicalCollector) observe(node ast.Node) bool {
 				}
 				c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.End}, Card: DetailsCard,
 					Name: openFlag, Title: typed.Title, Text: typed.BodyText})
+			case markdownsyntax.DialectCodeGroup:
+				c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.End}, Card: CodeGroupCard,
+					Text: markdownsyntax.EncodeCodeGroupTabs(typed.Tabs)})
 			case markdownsyntax.DialectTab:
-				c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.End}, Card: AlignedHTMLCard,
-					Name: "left", Text: "**" + typed.Title + "**\n\n" + typed.BodyText})
+				if len(typed.Tabs) >= 2 && typed.GroupEnd > typed.Start {
+					c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.GroupEnd}, Card: CodeGroupCard,
+						Text: markdownsyntax.EncodeCodeGroupTabs(typed.Tabs)})
+				} else {
+					c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.End}, Card: CodeGroupCard,
+						Text: markdownsyntax.EncodeCodeGroupTabs([]markdownsyntax.CodeGroupTab{{Label: typed.Title, BodyMarkdown: typed.BodyText}})})
+				}
 			case markdownsyntax.DialectTransparent:
 				c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.End}, Card: AlignedHTMLCard,
 					Name: "left", Text: typed.BodyText})

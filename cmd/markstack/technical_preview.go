@@ -149,6 +149,9 @@ func parseTechnicalProjection(document *markdown.Document, source string, trackF
 				}
 			case *markdownsyntax.DialectBlock:
 				if node.Parent().Kind() == ast.KindDocument {
+					if typed.MergedFollowup {
+						return ast.WalkSkipChildren, nil
+					}
 					switch typed.Dialect {
 					case markdownsyntax.DialectCallout:
 						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: calloutCardInfo + typed.Alert.Name + ":" + typed.Title, cardText: typed.BodyText})
@@ -158,8 +161,14 @@ func parseTechnicalProjection(document *markdown.Document, source string, trackF
 							openFlag = "1"
 						}
 						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: detailsCardInfo + openFlag + ":" + typed.Title, cardText: typed.BodyText})
+					case markdownsyntax.DialectCodeGroup:
+						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: codeGroupCardInfo, cardText: markdownsyntax.EncodeCodeGroupTabs(typed.Tabs)})
 					case markdownsyntax.DialectTab:
-						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: alignedCardInfo + "left", cardText: "**" + typed.Title + "**\n\n" + typed.BodyText})
+						if len(typed.Tabs) >= 2 && typed.GroupEnd > typed.Start {
+							ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.GroupEnd, cardInfo: codeGroupCardInfo, cardText: markdownsyntax.EncodeCodeGroupTabs(typed.Tabs)})
+						} else {
+							ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: codeGroupCardInfo, cardText: markdownsyntax.EncodeCodeGroupTabs([]markdownsyntax.CodeGroupTab{{Label: typed.Title, BodyMarkdown: typed.BodyText}})})
+						}
 					case markdownsyntax.DialectTransparent:
 						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: alignedCardInfo + "left", cardText: typed.BodyText})
 					}
@@ -274,6 +283,8 @@ func technicalRanges(spans []markdownedit.TechnicalSpan) []technicalProjection {
 			item.cardInfo, item.cardText = alignedCardInfo+span.Name, span.Text
 		case markdownedit.TransclusionCard:
 			item.cardInfo, item.cardText = transcludeCardInfo+span.Name+"\x1f"+span.Title, span.Text
+		case markdownedit.CodeGroupCard:
+			item.cardInfo, item.cardText = codeGroupCardInfo, span.Text
 		}
 	}
 	return ranges

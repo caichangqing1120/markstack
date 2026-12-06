@@ -35,6 +35,7 @@ const (
 	HTMLTableCard    Kind = "html-table"
 	AlignedHTMLCard  Kind = "html-align"
 	TransclusionCard Kind = "transclusion"
+	CodeGroupCard    Kind = "code-group"
 )
 
 type Block struct {

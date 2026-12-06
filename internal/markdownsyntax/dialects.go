@@ -19,20 +19,30 @@ const (
 	DialectDetails
 	DialectTab
 	DialectTransparent
+	DialectCodeGroup
 )
+
+// CodeGroupTab represents one selectable code pane inside a ::: code-group or consecutive === "Tab" set.
+type CodeGroupTab struct {
+	Label        string
+	BodyMarkdown string
+}
 
 // DialectBlock represents VitePress/VuePress/Docusaurus fenced containers (:::)
 // and MkDocs Material admonitions/tabs (!!!, ???, ???+, === "Tab").
 type DialectBlock struct {
 	ast.BaseBlock
-	Dialect       DialectKind
-	Alert         Alert
-	Title         string
-	OpenByDefault bool
-	Start, End    int
-	BodyText      string
-	closeStart    int
-	indented      bool
+	Dialect        DialectKind
+	Alert          Alert
+	Title          string
+	OpenByDefault  bool
+	Start, End     int
+	GroupEnd       int
+	MergedFollowup bool
+	BodyText       string
+	Tabs           []CodeGroupTab
+	closeStart     int
+	indented       bool
 }
 
 var kindDialectBlock = ast.NewNodeKind("MarkStackDialectBlock")
@@ -167,6 +177,13 @@ func openFencedContainer(rest []byte, segment text.Segment, source []byte) (ast.
 				if len(after) == 0 {
 					if nestedDepth == 0 && colons >= fenceLen {
 						body := strings.TrimRight(strings.ReplaceAll(string(source[segment.Stop:pos]), "\r\n", "\n"), "\n")
+						var tabs []CodeGroupTab
+						if kindName == "code-group" {
+							if parsedTabs, ok := ParseCodeGroupFences(body); ok {
+								dialectKind = DialectCodeGroup
+								tabs = parsedTabs
+							}
+						}
 						return &DialectBlock{
 							Dialect:    dialectKind,
 							Alert:      alert,
@@ -174,6 +191,7 @@ func openFencedContainer(rest []byte, segment text.Segment, source []byte) (ast.
 							Start:      segment.Start,
 							End:        pos + len(bytes.TrimRight(rawLine, " \t")),
 							BodyText:   body,
+							Tabs:       tabs,
 							closeStart: pos,
 						}, parser.NoChildren
 					}
@@ -532,6 +550,138 @@ func (headingAttrParser) Parse(parent ast.Node, reader text.Reader, _ parser.Con
 	return &EmojiShortcode{
 		Range:  text.NewSegment(segment.Start, segment.Start+i+1),
 		Hidden: true,
+	}
+}
+
+// ParseCodeGroupFences extracts fenced code blocks with optional [Tab] labels from a ::: code-group body.
+func ParseCodeGroupFences(body string) ([]CodeGroupTab, bool) {
+	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	var tabs []CodeGroupTab
+	for i := 0; i < len(lines); {
+		trimmed := strings.TrimSpace(lines[i])
+		if trimmed == "" {
+			i++
+			continue
+		}
+		if len(trimmed) < 3 || (trimmed[0] != '`' && trimmed[0] != '~') {
+			return nil, false
+		}
+		ch := trimmed[0]
+		fenceLen := 0
+		for fenceLen < len(trimmed) && trimmed[fenceLen] == ch {
+			fenceLen++
+		}
+		if fenceLen < 3 {
+			return nil, false
+		}
+		info := strings.TrimSpace(trimmed[fenceLen:])
+		lang, label := info, ""
+		if lb := strings.IndexByte(info, '['); lb >= 0 && strings.HasSuffix(info, "]") {
+			label = strings.TrimSpace(info[lb+1 : len(info)-1])
+			lang = strings.TrimSpace(info[:lb])
+		}
+		if fields := strings.Fields(lang); len(fields) > 0 {
+			lang = fields[0]
+		}
+		if label == "" {
+			if lang != "" {
+				label = lang
+			} else {
+				label = "Code"
+			}
+		}
+		var blockLines []string
+		fenceHeader := strings.Repeat(string(ch), fenceLen)
+		if lang != "" {
+			fenceHeader += lang
+		}
+		blockLines = append(blockLines, fenceHeader)
+		i++
+		closed := false
+		for i < len(lines) {
+			cand := strings.TrimSpace(lines[i])
+			n := 0
+			for n < len(cand) && cand[n] == ch {
+				n++
+			}
+			if n >= fenceLen && strings.TrimSpace(cand[n:]) == "" {
+				blockLines = append(blockLines, strings.Repeat(string(ch), fenceLen))
+				i++
+				closed = true
+				break
+			}
+			blockLines = append(blockLines, lines[i])
+			i++
+		}
+		if !closed {
+			return nil, false
+		}
+		tabs = append(tabs, CodeGroupTab{
+			Label:        label,
+			BodyMarkdown: strings.Join(blockLines, "\n"),
+		})
+	}
+	return tabs, len(tabs) > 0
+}
+
+const (
+	codeGroupRecordSep = "\x1e"
+	codeGroupFieldSep  = "\x1f"
+)
+
+// EncodeCodeGroupTabs serializes tabs for preview card projection.
+func EncodeCodeGroupTabs(tabs []CodeGroupTab) string {
+	var parts []string
+	for _, t := range tabs {
+		parts = append(parts, t.Label+codeGroupFieldSep+t.BodyMarkdown)
+	}
+	return strings.Join(parts, codeGroupRecordSep)
+}
+
+// DecodeCodeGroupTabs deserializes tabs from preview card projection.
+func DecodeCodeGroupTabs(encoded string) []CodeGroupTab {
+	if encoded == "" {
+		return nil
+	}
+	raw := strings.Split(encoded, codeGroupRecordSep)
+	tabs := make([]CodeGroupTab, 0, len(raw))
+	for _, item := range raw {
+		label, body, ok := strings.Cut(item, codeGroupFieldSep)
+		if !ok {
+			continue
+		}
+		tabs = append(tabs, CodeGroupTab{Label: label, BodyMarkdown: body})
+	}
+	return tabs
+}
+
+type dialectTabGroupTransformer struct{}
+
+func (dialectTabGroupTransformer) Transform(root *ast.Document, _ text.Reader, _ parser.Context) {
+	for node := root.FirstChild(); node != nil; {
+		first, ok := node.(*DialectBlock)
+		if !ok || first.Dialect != DialectTab {
+			node = node.NextSibling()
+			continue
+		}
+		tabs := []CodeGroupTab{{Label: first.Title, BodyMarkdown: first.BodyText}}
+		groupEnd := first.End
+		next := node.NextSibling()
+		for next != nil {
+			follow, ok := next.(*DialectBlock)
+			if !ok || follow.Dialect != DialectTab {
+				break
+			}
+			tabs = append(tabs, CodeGroupTab{Label: follow.Title, BodyMarkdown: follow.BodyText})
+			groupEnd = follow.End
+			follow.MergedFollowup = true
+			next = next.NextSibling()
+		}
+		if len(tabs) >= 2 {
+			first.Tabs = tabs
+			first.GroupEnd = groupEnd
+		}
+		node = next
 	}
 }
 

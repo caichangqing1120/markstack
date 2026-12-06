@@ -58,7 +58,7 @@ func (Markdown) Extend(markdown goldmark.Markdown) {
 	markdown.Parser().AddOptions(
 		parser.WithInlineParsers(util.Prioritized(inlineParser{}, 350), util.Prioritized(shortcodeParser{}, 360), util.Prioritized(headingAttrParser{}, 365)),
 		parser.WithBlockParsers(util.Prioritized(dialectBlockParser{}, 785), util.Prioritized(calloutParser{}, 790)),
-		parser.WithASTTransformers(util.Prioritized(inlinePairs{}, 100)),
+		parser.WithASTTransformers(util.Prioritized(dialectTabGroupTransformer{}, 95), util.Prioritized(inlinePairs{}, 100)),
 	)
 	markdown.Renderer().AddOptions(renderer.WithNodeRenderers(util.Prioritized(syntaxRenderer{}, 500)))
 }

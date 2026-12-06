@@ -37,6 +37,16 @@ func enclosingSourceDrawerBounds(source string, start, end int) (int, int) {
 	if len(source) == 0 {
 		return 0, 0
 	}
+	if end > start && end <= len(source) && (start == 0 || source[start-1] == '\n') {
+		be := end
+		if be > start && source[be-1] == '\n' {
+			be--
+		}
+		if be > start && source[be-1] == '\r' {
+			be--
+		}
+		return start, max(start, be)
+	}
 	for _, b := range markdownedit.Parse([]byte(source)) {
 		if b.Start <= start && b.End >= end && b.End > b.Start {
 			bs := strings.LastIndexByte(source[:b.Start], '\n') + 1

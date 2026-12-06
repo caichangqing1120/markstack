@@ -435,6 +435,11 @@ func TestSourceDrawerPreservesCRLFAndUTF8BOM(t *testing.T) {
 		t.Fatalf("CRLF paragraph drawer bounds = %q, want %q", got, "alpha beta")
 	}
 
+	// Zero-length selection at offset 0 (e.g. clicking read-only fallback block) must not panic.
+	if zbs, zbe := enclosingSourceDrawerBounds("> - nested item\r\n", 0, 0); zbs != 0 || zbe != len("> - nested item") {
+		t.Fatalf("zero-length offset 0 drawer bounds = (%d,%d), want (0,%d)", zbs, zbe, len("> - nested item"))
+	}
+
 	// First block immediately following UTF-8 BOM must exclude the BOM from the editable range.
 	titleIdx := strings.Index(crlf, "# Title")
 	tbs, tbe := enclosingSourceDrawerBounds(crlf, titleIdx, titleIdx+4)

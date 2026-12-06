@@ -62,10 +62,12 @@ func enclosingSourceDrawerBounds(source string, start, end int) (int, int) {
 			return bs, trimTrailingLineBreak(source, bs, b.End)
 		}
 	}
-	atLineStart := start == 0 || source[start-1] == '\n' || (start == 3 && strings.HasPrefix(source, "\xef\xbb\xbf"))
-	atLineEnd := end == len(source) || source[end-1] == '\n' || source[end] == '\n' || source[end] == '\r'
-	if end > start && end <= len(source) && atLineStart && atLineEnd {
-		return start, trimTrailingLineBreak(source, start, end)
+	if end > start && end <= len(source) {
+		atLineStart := start == 0 || source[start-1] == '\n' || (start == 3 && strings.HasPrefix(source, "\xef\xbb\xbf"))
+		atLineEnd := end == len(source) || source[end-1] == '\n' || source[end] == '\n' || source[end] == '\r'
+		if atLineStart && atLineEnd {
+			return start, trimTrailingLineBreak(source, start, end)
+		}
 	}
 	bs := lineStartPreservingBOM(source, start)
 	be := len(source)

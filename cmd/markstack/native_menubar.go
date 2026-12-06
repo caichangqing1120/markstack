@@ -103,7 +103,7 @@ func (state *model) buildNativeMenus() []app.Menu {
 	key := state.currentNativeMenuKey()
 	run := func(action func()) func() gfx.EventResult {
 		return func() gfx.EventResult {
-			defer state.enterUI()()
+			defer state.runtime.enterUI()()
 			action()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
@@ -383,8 +383,8 @@ func (state *model) buildNativeMenus() []app.Menu {
 			itemKey("文内查找…", "Find in Document…", keybindings.SearchDocument, state.openDocumentFind),
 			itemKey("工作区全文搜索…", "Search Workspace…", keybindings.SearchWorkspace, state.openWorkspaceSearch),
 			sep,
-			{Title: local("返回上一位置", "Navigate Back"), Disabled: !state.canNavigateBack(), OnSelect: run(func() { state.navigateBack() })},
-			{Title: local("前进下一位置", "Navigate Forward"), Disabled: !state.canNavigateForward(), OnSelect: run(func() { state.navigateForward() })},
+			{Title: local("返回上一位置", "Navigate Back"), Disabled: !state.navHistory.canNavigateBack(), OnSelect: run(func() { state.navigateBack() })},
+			{Title: local("前进下一位置", "Navigate Forward"), Disabled: !state.navHistory.canNavigateForward(), OnSelect: run(func() { state.navigateForward() })},
 			sep,
 			itemKey("增大字号", "Increase Font Size", keybindings.FontIncrease, func() { state.zoomFont(2) }),
 			itemKey("减小字号", "Decrease Font Size", keybindings.FontDecrease, func() { state.zoomFont(-2) }),

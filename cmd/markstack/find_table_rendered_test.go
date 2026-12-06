@@ -210,7 +210,7 @@ func TestRenderedFindHighlightsOnlyMatchedTableCell(t *testing.T) {
 	if err := driver.Type("Needle"); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.find.visual) != 1 || len(state.preview.markedCanvas.Rectangles()) > 20 {
-		t.Fatalf("table find repainted unrelated cells: matches=%+v rectangles=%d", state.find.visual, len(state.preview.markedCanvas.Rectangles()))
+	if len(state.find.visual) != 1 || len(state.preview.reuse.markedCanvas.Rectangles()) > 20 {
+		t.Fatalf("table find repainted unrelated cells: matches=%+v rectangles=%d", state.find.visual, len(state.preview.reuse.markedCanvas.Rectangles()))
 	}
 }

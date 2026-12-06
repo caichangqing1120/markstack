@@ -168,8 +168,8 @@ func TestRenderedTableContextRejectsStaleCellAndComposition(t *testing.T) {
 	if err := driver.Press(cell.X+cell.Width/2, cell.Y+cell.Height/2, gfx.PointerButtonSecondary); err != nil {
 		t.Fatal(err)
 	}
-	if state.renderedContext.open || state.session.Current().Text() != tableContextSource || state.mode != renderedMode || !state.tableComposing() {
-		t.Fatalf("table preedit exposed structural menu or changed source: open=%v source=%q composing=%v", state.renderedContext.open, state.session.Current().Text(), state.tableComposing())
+	if state.renderedContext.open || state.session.Current().Text() != tableContextSource || state.mode != renderedMode || !state.table.tableComposing() {
+		t.Fatalf("table preedit exposed structural menu or changed source: open=%v source=%q composing=%v", state.renderedContext.open, state.session.Current().Text(), state.table.tableComposing())
 	}
 }
 

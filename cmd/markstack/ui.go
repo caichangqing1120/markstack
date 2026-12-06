@@ -39,7 +39,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	defer func() {
 		perfTracePhase("paint.total", tPaint, "")
 	}()
-	defer state.enterUI()()
+	defer state.runtime.enterUI()()
 	state.drainUIQueue()
 	state.syncDocumentView()
 	defer state.syncNativeMenuBar()
@@ -291,7 +291,7 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 		if !state.chrome.topExportOpen {
 			state.chrome.fileMenuAnchor = fileBtn
 		}
-		iconButton(canvas, fileMenuID, icons.Menu, "", local("文件与文档菜单", "File menu"), fileBtn, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, false, palette, func() { state.toggleFilePopover(false, fileBtn) })
+		iconButton(canvas, fileMenuID, icons.Menu, "", local("文件与文档菜单", "File menu"), fileBtn, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, false, palette, func() { state.chrome.toggleFilePopover(false, fileBtn) })
 		if !showTabs {
 			iconButton(canvas, newFileID, icons.Plus, "", state.keybindingHint(local("新建文档", "New document"), keybindings.FileNew), next(controlWidth), false, false, palette, state.newDocumentFromControl)
 		}
@@ -328,9 +328,9 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 		}
 		fileLabel := menuLabels[0]
 		if file.Width < canvas.TextWidthWeight(fileLabel, menuSize, gfx.WeightMedium)+4 {
-			iconButton(canvas, fileMenuID, icons.Menu, "", fileLabel, file, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, false, palette, func() { state.toggleFilePopover(false, file) })
+			iconButton(canvas, fileMenuID, icons.Menu, "", fileLabel, file, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, false, palette, func() { state.chrome.toggleFilePopover(false, file) })
 		} else {
-			button(canvas, fileMenuID, fileLabel, file, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, palette, func() { state.toggleFilePopover(false, file) })
+			button(canvas, fileMenuID, fileLabel, file, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, palette, func() { state.chrome.toggleFilePopover(false, file) })
 		}
 		state.paintTopMenuTriggers(canvas, palette, next, [4]float32{menuWidths[1], menuWidths[2], menuWidths[3], menuWidths[4]})
 		if !showTabs {
@@ -472,7 +472,7 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 	if state.chrome.topExportOpen {
 		state.chrome.fileMenuAnchor = exportBounds
 	}
-	iconButton(canvas, topExportMenuID, icons.FileDown, "", local("导出 PDF / DOCX / HTML", "Export PDF / DOCX / HTML"), exportBounds, state.chrome.fileMenuOpen && state.chrome.topExportOpen, !state.canUseViewMode(renderedMode), palette, func() { state.toggleFilePopover(true, exportBounds) })
+	iconButton(canvas, topExportMenuID, icons.FileDown, "", local("导出 PDF / DOCX / HTML", "Export PDF / DOCX / HTML"), exportBounds, state.chrome.fileMenuOpen && state.chrome.topExportOpen, !state.canUseViewMode(renderedMode), palette, func() { state.chrome.toggleFilePopover(true, exportBounds) })
 	iconButton(canvas, settingsToggleID, icons.Settings2, "", state.keybindingHint(local("设置", "Settings"), keybindings.AppSettings), next(controlWidth), state.settingsOpen, false, palette, func() {
 		if state.settingsOpen {
 			state.settingsOpen = false
@@ -512,18 +512,18 @@ func (state *model) setViewMode(mode viewMode) {
 	}
 }
 
-func (state *model) toggleFilePopover(export bool, anchor ui.Rect) {
-	state.chrome.formatMenu = markdownMenu{}
-	state.chrome.appearanceOpen = false
-	state.chrome.statsOpen = false
-	state.chrome.fileMenuOpen = !state.chrome.fileMenuOpen || state.chrome.topExportOpen != export
-	state.chrome.topExportOpen = export
-	state.chrome.fileMenuAnchor = anchor
-	state.chrome.fileMenuScroll = components.MenuScroll{}
+func (state *chromePopoverState) toggleFilePopover(export bool, anchor ui.Rect) {
+	state.formatMenu = markdownMenu{}
+	state.appearanceOpen = false
+	state.statsOpen = false
+	state.fileMenuOpen = !state.fileMenuOpen || state.topExportOpen != export
+	state.topExportOpen = export
+	state.fileMenuAnchor = anchor
+	state.fileMenuScroll = components.MenuScroll{}
 }
 
-func (state *model) fileMenuTrigger() gfx.ID {
-	if state.chrome.topExportOpen {
+func (state *chromePopoverState) fileMenuTrigger() gfx.ID {
+	if state.topExportOpen {
 		return topExportMenuID
 	}
 	return fileMenuID

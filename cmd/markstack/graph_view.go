@@ -63,11 +63,11 @@ type vaultGraphState struct {
 	localTags         bool
 }
 
-func (state *model) ensureVaultGraphFilter() *text.Editor {
-	if state.panels.vaultGraph.filter == nil {
-		state.panels.vaultGraph.filter = text.NewEditor("")
+func (state *studioPanelsState) ensureVaultGraphFilter() *text.Editor {
+	if state.vaultGraph.filter == nil {
+		state.vaultGraph.filter = text.NewEditor("")
 	}
-	return state.panels.vaultGraph.filter
+	return state.vaultGraph.filter
 }
 
 func (state *model) openVaultGraphModal() {
@@ -81,7 +81,7 @@ func (state *model) openVaultGraphModal() {
 		return
 	}
 	state.settingsOpen = false
-	state.ensureVaultGraphFilter()
+	state.panels.ensureVaultGraphFilter()
 	if state.panels.vaultGraph.zoom <= 0 {
 		state.panels.vaultGraph.zoom = 1.0
 	}
@@ -435,7 +435,7 @@ func (state *model) paintVaultGraphModal(canvas *gfx.Canvas, theme ui.Theme, pal
 		return
 	}
 	local := state.local
-	filterEd := state.ensureVaultGraphFilter()
+	filterEd := state.panels.ensureVaultGraphFilter()
 	if vg.zoom <= 0 {
 		vg.zoom = 1.0
 	}
@@ -552,8 +552,8 @@ func (state *model) onVaultGraphKey(event gfx.KeyEvent) (gfx.EventResult, bool) 
 	return gfx.EventResult{Handled: true}, true
 }
 
-func (state *model) onVaultGraphScroll(event gfx.ScrollEvent) gfx.EventResult {
-	vg := &state.panels.vaultGraph
+func (state *studioPanelsState) onVaultGraphScroll(event gfx.ScrollEvent) gfx.EventResult {
+	vg := &state.vaultGraph
 	if !vg.open {
 		return gfx.EventResult{}
 	}
@@ -570,8 +570,8 @@ func (state *model) onVaultGraphScroll(event gfx.ScrollEvent) gfx.EventResult {
 	return gfx.EventResult{Handled: true}
 }
 
-func (state *model) onVaultGraphPointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
-	vg := &state.panels.vaultGraph
+func (state *studioPanelsState) onVaultGraphPointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
+	vg := &state.vaultGraph
 	if !vg.open {
 		return gfx.EventResult{}, false
 	}

@@ -50,25 +50,25 @@ type changesetModalState struct {
 	history    map[string]editproposal.Status
 }
 
-func (state *model) recordChangesetStatus(id string, status editproposal.Status) {
+func (state *studioPanelsState) recordChangesetStatus(id string, status editproposal.Status) {
 	if id == "" {
 		return
 	}
-	if state.panels.changeset.history == nil {
-		state.panels.changeset.history = make(map[string]editproposal.Status)
+	if state.changeset.history == nil {
+		state.changeset.history = make(map[string]editproposal.Status)
 	}
-	if len(state.panels.changeset.history) >= 64 {
-		clear(state.panels.changeset.history)
+	if len(state.changeset.history) >= 64 {
+		clear(state.changeset.history)
 	}
-	state.panels.changeset.history[id] = status
+	state.changeset.history[id] = status
 }
 
-func (state *model) changesetStatus(id string) (editproposal.Status, bool) {
-	if state.panels.changeset.open && state.panels.changeset.id == id {
+func (state *studioPanelsState) changesetStatus(id string) (editproposal.Status, bool) {
+	if state.changeset.open && state.changeset.id == id {
 		return editproposal.StatusPending, true
 	}
-	if state.panels.changeset.history != nil {
-		if st, ok := state.panels.changeset.history[id]; ok {
+	if state.changeset.history != nil {
+		if st, ok := state.changeset.history[id]; ok {
 			return st, true
 		}
 	}
@@ -92,7 +92,7 @@ func (state *model) enqueueWorkspaceChangeset(id, title string, items []changese
 	cs.listScroll = 0
 	cs.diffScroll = 0
 	cs.cachedIdx = -1
-	state.recordChangesetStatus(id, editproposal.StatusPending)
+	state.panels.recordChangesetStatus(id, editproposal.StatusPending)
 	state.focusRequest = changesetAcceptAllID
 	state.invalidator.Invalidate()
 	return nil
@@ -103,7 +103,7 @@ func (state *model) rejectAllChangeset() {
 	if !cs.open {
 		return
 	}
-	state.recordChangesetStatus(cs.id, editproposal.StatusRejected)
+	state.panels.recordChangesetStatus(cs.id, editproposal.StatusRejected)
 	cs.open = false
 	cs.items = nil
 	cs.cachedIdx = -1
@@ -191,7 +191,7 @@ func (state *model) acceptSelectedChangesetItem() {
 	cs.cachedIdx = -1
 	cs.diffScroll = 0
 	if len(cs.items) == 0 {
-		state.recordChangesetStatus(cs.id, editproposal.StatusAccepted)
+		state.panels.recordChangesetStatus(cs.id, editproposal.StatusAccepted)
 		cs.open = false
 		msg := state.local("已采纳全部变更集文件", "Accepted all changeset files")
 		state.message = msg
@@ -217,7 +217,7 @@ func (state *model) acceptAllChangeset() {
 		applied++
 	}
 	state.refresh()
-	state.recordChangesetStatus(cs.id, editproposal.StatusAccepted)
+	state.panels.recordChangesetStatus(cs.id, editproposal.StatusAccepted)
 	cs.open = false
 	cs.items = nil
 	cs.cachedIdx = -1
@@ -252,8 +252,8 @@ func (state *model) onChangesetKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	return gfx.EventResult{}, false
 }
 
-func (state *model) onChangesetScroll(event gfx.ScrollEvent) gfx.EventResult {
-	cs := &state.panels.changeset
+func (state *studioPanelsState) onChangesetScroll(event gfx.ScrollEvent) gfx.EventResult {
+	cs := &state.changeset
 	if !cs.open {
 		return gfx.EventResult{}
 	}

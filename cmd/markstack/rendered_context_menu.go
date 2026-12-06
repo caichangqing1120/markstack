@@ -119,20 +119,20 @@ func (state *model) renderedSelectionContainsPoint(point ui.Point) bool {
 	return false
 }
 
-func (state *model) collapseRenderedContextSelection(point ui.Point) {
-	input := state.rich.input
+func (state *renderedEditor) collapseRenderedContextSelection(point ui.Point) {
+	input := state.input
 	if input == nil {
 		return
 	}
-	if offset, ok := state.rich.OffsetAt(point); ok && offset >= 0 && offset <= len(input.String()) {
+	if offset, ok := state.OffsetAt(point); ok && offset >= 0 && offset <= len(input.String()) {
 		input.MoveTo(utf8.RuneCountInString(input.String()[:offset]), false)
 	} else {
 		input.MoveTo(input.Caret(), false)
 	}
 }
 
-func (state *model) tableContextSelectionContains(point ui.Point, value string, selection text.Range) bool {
-	table := &state.table
+func (state *tableEditor) tableContextSelectionContains(point ui.Point, value string, selection text.Range) bool {
+	table := state
 	if table.textCanvas == nil || !contains(table.textBounds, point) {
 		return false
 	}
@@ -146,11 +146,11 @@ func (state *model) tableContextSelectionContains(point ui.Point, value string, 
 	return false
 }
 
-func (state *model) codeContextSelectionContains(point ui.Point, selection text.Range) bool {
+func (state *renderedContextMenu) codeContextSelectionContains(point ui.Point, selection text.Range) bool {
 	if selection.Start == selection.End {
 		return false
 	}
-	for _, bounds := range state.renderedContext.selectionHits {
+	for _, bounds := range state.selectionHits {
 		if bounds.Width > 0 && bounds.Height > 0 && contains(bounds, point) {
 			return true
 		}
@@ -238,7 +238,7 @@ func (state *model) renderedContextMatches(menu renderedContextMenu) bool {
 	}
 	switch menu.target {
 	case sourceID:
-		return (state.aiEnabled() || state.aux.spellMenuTarget.active) && (state.mode == editMode || state.mode == splitMode) && !current.ReadOnly() && !current.Composing() && current.Editor.Selection() == menu.selection
+		return (state.ai.aiEnabled() || state.aux.spellMenuTarget.active) && (state.mode == editMode || state.mode == splitMode) && !current.ReadOnly() && !current.Composing() && current.Editor.Selection() == menu.selection
 	case richInputID:
 		return state.rich.active && state.rich.documentID == current.ID && state.rich.input == menu.owner &&
 			menu.owner != nil && menu.owner.String() == menu.value && menu.owner.Selection() == menu.selection &&
@@ -402,7 +402,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		}
 		return gfx.EventResult{}
 	}
-	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonSecondary || state.mode != renderedMode && !(event.Target == sourceID && (state.aiEnabled() || state.preferences.SpellCheckEnabled())) ||
+	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonSecondary || state.mode != renderedMode && !(event.Target == sourceID && (state.ai.aiEnabled() || state.preferences.SpellCheckEnabled())) ||
 		state.session.Pending() != nil || state.settingsOpen || state.chrome.fileMenuOpen || state.find.open || state.chrome.linkOpen ||
 		state.chrome.headingMenuOpen || !state.chrome.formatMenu.trigger.IsZero() || state.slash.documentID != 0 || state.table.moreOpen ||
 		state.palette.query != nil || state.persistence.recentOpen || state.tree.fileAction != fileActionNone ||
@@ -417,7 +417,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		start, end, selected := state.aiSelectionRange(sourceID)
 		point := ui.Point{X: event.X, Y: event.Y}
 		offset, ok := state.source.OffsetAt(point)
-		if selected && ok && offset >= start && offset <= end && state.aiEnabled() {
+		if selected && ok && offset >= start && offset <= end && state.ai.aiEnabled() {
 			menu.open, menu.point, menu.documentID, menu.source = true, point, current.ID, current.Text()
 			menu.target, menu.owner, menu.value, menu.selection = sourceID, current.Editor, current.Text(), current.Editor.Selection()
 			menu.markdown = menu.value[start:end]
@@ -451,7 +451,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 			selection := state.rich.input.Selection()
 			if selection.Start != selection.End {
 				if state.rich.index == rowIndex {
-					state.collapseRenderedContextSelection(ui.Point{X: event.X, Y: event.Y})
+					state.rich.collapseRenderedContextSelection(ui.Point{X: event.X, Y: event.Y})
 					return gfx.EventResult{}
 				}
 				state.rich.input.MoveTo(state.rich.input.Caret(), false)
@@ -504,7 +504,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 			value := input.String()
 			start, end := byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
 			if !state.rich.SelectionContains(gfx.Point{X: event.X, Y: event.Y}, start, end) {
-				state.collapseRenderedContextSelection(ui.Point{X: event.X, Y: event.Y})
+				state.rich.collapseRenderedContextSelection(ui.Point{X: event.X, Y: event.Y})
 				selection = input.Selection()
 			}
 		}
@@ -554,7 +554,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		input := state.table.input
 		selection := input.Selection()
 		point := ui.Point{X: event.X, Y: event.Y}
-		if selection.Start != selection.End && !state.tableContextSelectionContains(point, input.String(), selection) {
+		if selection.Start != selection.End && !state.table.tableContextSelectionContains(point, input.String(), selection) {
 			if offset, ok := state.table.OffsetAt(point); ok {
 				input.MoveTo(utf8.RuneCountInString(input.String()[:min(max(offset, 0), len(input.String()))]), false)
 			}
@@ -573,7 +573,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		input := state.codeBlock.input
 		selection := input.Selection()
 		point := ui.Point{X: event.X, Y: event.Y}
-		if selection.Start != selection.End && !state.codeContextSelectionContains(point, selection) {
+		if selection.Start != selection.End && !state.renderedContext.codeContextSelectionContains(point, selection) {
 			if offset, ok := state.codeBlock.view.OffsetAt(point); ok {
 				input.MoveTo(utf8.RuneCountInString(input.String()[:min(max(offset, 0), len(input.String()))]), false)
 			}

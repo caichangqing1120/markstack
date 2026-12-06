@@ -152,8 +152,8 @@ func (ticker *aiStreamTicker) stopAndJoin() {
 	}
 }
 
-func (state *model) stopAIStreamTicker() {
-	ticker := &state.ai.ticker
+func (state *aiWorkspaceState) stopAIStreamTicker() {
+	ticker := &state.ticker
 	ticker.mu.Lock()
 	defer ticker.mu.Unlock()
 	ticker.stopAndJoin()
@@ -249,8 +249,8 @@ func (state *model) aiStreamStatus(stage aiclient.StreamStage, provider, value s
 	return fmt.Sprintf("%s · %.1fs", status, elapsed.Seconds())
 }
 
-func (state *model) aiEnabled() bool {
-	return state.ai.config.Provider != "" && state.ai.config.Provider != "disabled"
+func (state *aiWorkspaceState) aiEnabled() bool {
+	return state.config.Provider != "" && state.config.Provider != "disabled"
 }
 
 func (state *model) activeAIStatusLabel() string {
@@ -267,7 +267,7 @@ func (state *model) openAIQuickPrompt() {
 }
 
 func (state *model) openAIQuickPromptAt(focus gfx.ID) {
-	if !state.aiEnabled() {
+	if !state.ai.aiEnabled() {
 		state.openSettingsSection(settingsAI)
 		state.showToast("请先在「设置 → AI 助手」配置服务商", "Configure a provider in Settings → AI Assistant first")
 		return
@@ -478,7 +478,7 @@ func aiCodeBlockBounds(source string, block markdownedit.Block) (int, int) {
 }
 
 func (state *model) runAIContextAction(focus gfx.ID, start, end, index int) {
-	if !state.aiEnabled() || index < 0 || index >= len(aiSelectionActions) {
+	if !state.ai.aiEnabled() || index < 0 || index >= len(aiSelectionActions) {
 		return
 	}
 	state.ai.selectionMenu = false
@@ -496,7 +496,7 @@ func (state *model) runAIContextAction(focus gfx.ID, start, end, index int) {
 }
 
 func (state *model) runAISelectionAction(focus gfx.ID, index int) {
-	if !state.aiEnabled() || index < 0 || index >= len(aiSelectionActions) {
+	if !state.ai.aiEnabled() || index < 0 || index >= len(aiSelectionActions) {
 		return
 	}
 	state.ai.selectionMenu = false
@@ -508,7 +508,7 @@ func (state *model) runAISelectionAction(focus gfx.ID, index int) {
 }
 
 func (state *model) runAIDocumentAction(index int) {
-	if !state.aiEnabled() || index < 0 || index >= len(aiDocumentActions) {
+	if !state.ai.aiEnabled() || index < 0 || index >= len(aiDocumentActions) {
 		return
 	}
 	target, committed, err := state.prepareAITarget()

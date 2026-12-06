@@ -49,13 +49,13 @@ type aiMentionState struct {
 	rect      ui.Rect
 }
 
-func (state *model) closeAIMention() {
-	state.ai.mention = aiMentionState{}
+func (state *aiWorkspaceState) closeAIMention() {
+	state.mention = aiMentionState{}
 }
 
 func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, editor *text.Editor) {
 	if state.session.Root == "" || editor == nil {
-		state.closeAIMention()
+		state.ai.closeAIMention()
 		return
 	}
 	if _, composing := editor.Composition(); composing {
@@ -65,7 +65,7 @@ func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, edi
 	caret := editor.Caret()
 	offset := byteOffsetOfRune(value, caret)
 	if offset <= 0 || offset > len(value) {
-		state.closeAIMention()
+		state.ai.closeAIMention()
 		return
 	}
 	atByte := -1
@@ -82,17 +82,17 @@ func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, edi
 		}
 	}
 	if atByte < 0 {
-		state.closeAIMention()
+		state.ai.closeAIMention()
 		return
 	}
 	rawQuery := value[atByte+1 : offset]
 	if len(rawQuery) > 80 || strings.HasPrefix(rawQuery, "[[") {
-		state.closeAIMention()
+		state.ai.closeAIMention()
 		return
 	}
 	daemon, err := workspace.GetVaultDaemon(state.session.Root)
 	if err != nil || daemon == nil {
-		state.closeAIMention()
+		state.ai.closeAIMention()
 		return
 	}
 	var items []aiMentionCandidate
@@ -128,7 +128,7 @@ func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, edi
 		})
 	}
 	if len(items) == 0 {
-		state.closeAIMention()
+		state.ai.closeAIMention()
 		return
 	}
 	sel := state.ai.mention.selected
@@ -169,7 +169,7 @@ func (state *model) acceptAIMention(index int) bool {
 		}
 	}
 	if editor == nil {
-		state.closeAIMention()
+		state.ai.closeAIMention()
 		return false
 	}
 	totalRunes := editor.RuneCount()
@@ -177,7 +177,7 @@ func (state *model) acceptAIMention(index int) bool {
 	end := max(start, min(m.endRune, totalRunes))
 	editor.SetSelection(text.Range{Start: start, End: end})
 	editor.Insert("")
-	state.closeAIMention()
+	state.ai.closeAIMention()
 
 	if cand.IsMCP {
 		if m.target == aiInputID && m.bar != nil {
@@ -212,7 +212,7 @@ func (state *model) onAIMentionKey(event gfx.KeyEvent) gfx.EventResult {
 	switch event.Key {
 	case gfx.KeyEscape:
 		target := state.ai.mention.target
-		state.closeAIMention()
+		state.ai.closeAIMention()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
 	case gfx.KeyUp:
 		state.ai.mention.selected = max(0, state.ai.mention.selected-1)
@@ -235,11 +235,11 @@ func (state *model) paintAIMentionPopup(canvas *gfx.Canvas, palette colors, view
 		return
 	}
 	if state.ai.mention.target == aiInputID && state.visibleAIBar() == nil {
-		state.closeAIMention()
+		state.ai.closeAIMention()
 		return
 	}
 	if state.ai.mention.target == aiChatInputID && !state.aiChatVisible() {
-		state.closeAIMention()
+		state.ai.closeAIMention()
 		return
 	}
 	const rowH = float32(28)

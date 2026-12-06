@@ -227,8 +227,8 @@ func (state *model) onHoverPreviewPointer(event gfx.PointerEvent) gfx.EventResul
 	return gfx.EventResult{}
 }
 
-func (state *model) onHoverPreviewScroll(event gfx.ScrollEvent) gfx.EventResult {
-	hp := &state.panels.hoverPreview
+func (state *studioPanelsState) onHoverPreviewScroll(event gfx.ScrollEvent) gfx.EventResult {
+	hp := &state.hoverPreview
 	if !hp.open || !contains(hp.cardRect, ui.Point{X: event.X, Y: event.Y}) {
 		return gfx.EventResult{}
 	}

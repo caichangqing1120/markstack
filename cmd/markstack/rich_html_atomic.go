@@ -12,12 +12,12 @@ import (
 )
 
 func htmlSourceCaret(at int) editing.Selection { return editing.TextSelection(at, at) }
-func (state *model) selectHTMLCard(start, end int) gfx.EventResult {
-	if state.html.input != nil && state.htmlComposing() {
+func (state *richHTMLView) selectHTMLCard(start, end int) gfx.EventResult {
+	if state.input != nil && state.htmlComposing() {
 		return gfx.EventResult{Handled: true, Focus: htmlInputID}
 	}
 
-	v := &state.html
+	v := state
 	v.active = false
 	v.atomic = true
 	v.selection = editing.Selection{Anchor: start, Head: end, Card: start}
@@ -25,15 +25,15 @@ func (state *model) selectHTMLCard(start, end int) gfx.EventResult {
 	v.crossSelection = nil
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
 }
-func (state *model) selectHTMLBlock(index int) gfx.EventResult {
-	if index < 0 || index >= len(state.html.parsed.Blocks) {
+func (state *richHTMLView) selectHTMLBlock(index int) gfx.EventResult {
+	if index < 0 || index >= len(state.parsed.Blocks) {
 		return gfx.EventResult{}
 	}
-	b := state.html.parsed.Blocks[index]
+	b := state.parsed.Blocks[index]
 	return state.selectHTMLCard(b.Start, b.End)
 }
-func (state *model) htmlAtomicGap(kind editing.GapKind) gfx.EventResult {
-	v := &state.html
+func (state *richHTMLView) htmlAtomicGap(kind editing.GapKind) gfx.EventResult {
+	v := state
 	a, b := v.selection.Range()
 	if v.selection.IsGap() {
 		a, b = v.atomicStart, v.atomicEnd
@@ -93,7 +93,7 @@ func (state *model) insertHTMLAtomic(value string) error {
 }
 func (state *model) insertHTMLAtomicParagraph() gfx.EventResult {
 	if !state.html.selection.IsGap() {
-		state.htmlAtomicGap(editing.GapAfterBlock)
+		state.html.htmlAtomicGap(editing.GapAfterBlock)
 	}
 	if e := state.insertHTMLAtomic(""); e != nil {
 		state.message = e.Error()
@@ -137,16 +137,18 @@ func (state *model) onHTMLAtomicText(event app.TextEvent) (app.TextState, error)
 				}
 			}
 		case app.TextMoveLeft, app.TextMoveDocumentStart:
-			state.htmlAtomicGap(editing.GapBeforeBlock)
+			state.html.htmlAtomicGap(editing.GapBeforeBlock)
 		case app.TextMoveRight, app.TextMoveDocumentEnd:
-			state.htmlAtomicGap(editing.GapAfterBlock)
+			state.html.htmlAtomicGap(editing.GapAfterBlock)
 		case app.TextInsertNewline, app.TextInsertLineBreak:
 			state.insertHTMLAtomicParagraph()
 		}
 	}
 	return v.nativeTextState(), nil
 }
-func (state *model) htmlBlockClick(index int) gfx.EventResult { return state.selectHTMLBlock(index) }
+func (state *richHTMLView) htmlBlockClick(index int) gfx.EventResult {
+	return state.selectHTMLBlock(index)
+}
 func (state *model) openHTMLAtomicInterior() gfx.EventResult {
 	v := &state.html
 	for _, b := range v.parsed.Blocks {

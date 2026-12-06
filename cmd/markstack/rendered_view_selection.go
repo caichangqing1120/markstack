@@ -119,7 +119,7 @@ func (state *model) restoreViewTarget(t session.ViewTarget) bool {
 	if t.Reveal && state.rich.active {
 		inlines := state.parseMarkdownInlines(current.Text())
 		if p := buildInlineReveal(current.Text(), state.rich.block, inlines, t.Selection.Head); p != nil {
-			state.installInlineRevealSelection(t.Selection, p, inlines)
+			state.rich.installInlineRevealSelection(t.Selection, p, inlines)
 		}
 	}
 	if state.rich.active {
@@ -240,7 +240,7 @@ func (state *model) deactivateRenderedView(current *session.Document) {
 // Navigation carries no history of its own. Each document owns its view journal.
 func (state *model) storeDocumentView() {
 	if d := state.viewDocument; d != nil && d.Editor == state.viewEditor {
-		state.storeNavigationView(d)
+		state.rich.storeNavigationView(d)
 	}
 }
 func (state *model) restoreDocumentView() {
@@ -267,14 +267,14 @@ func (state *model) syncDocumentView() {
 		state.resetDocumentView()
 	}
 }
-func (state *model) storeNavigationView(d *session.Document) {
-	if e := state.rich.emptyTargetSnapshot(d); e != nil {
+func (state *renderedEditor) storeNavigationView(d *session.Document) {
+	if e := state.emptyTargetSnapshot(d); e != nil {
 		d.RememberNavigationView(session.ViewTarget{Index: e.index, Cell: -1, Selection: editing.TextSelection(e.start, e.start), Virtual: &session.VirtualSelection{Kind: string(markdownedit.Paragraph), Start: e.start, End: e.end, Depth: e.depth, Insert: e.insert}})
 	}
 }
-func (state *model) syncInactiveViewSource(current *session.Document, before string) {
-	if current != nil && !state.rich.active && state.rich.source == before {
-		state.rich.source = current.Text()
+func (state *renderedEditor) syncInactiveViewSource(current *session.Document, before string) {
+	if current != nil && !state.active && state.source == before {
+		state.source = current.Text()
 	}
 }
 

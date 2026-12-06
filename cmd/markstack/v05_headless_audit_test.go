@@ -60,7 +60,7 @@ func openV05HeadlessSession(t *testing.T, width, height int) (*model, *headless.
 	if err := state.enablePreferences(session.PreferencesStore{Path: filepath.Join(privDir, "settings.json")}); err != nil {
 		t.Fatal(err)
 	}
-	state.loadSyncBackup()
+	state.sync.loadSyncBackup()
 	return state, hs, hs.Driver(), privDir
 }
 
@@ -895,7 +895,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	state.sync.cfg.Provider = syncbackup.ProviderS3
 	state.sync.cfg.DeviceName = "MacBook-Pro"
 	state.sync.cfg.LastSyncStatus = "已完成增量同步（跳过 21 个未变更分块）"
-	state.appendSyncConflicts([]syncbackup.ConflictRecord{
+	state.sync.appendSyncConflicts([]syncbackup.ConflictRecord{
 		{
 			ArchivePath:  "workspace/notes/encryption-guide.md",
 			WorkspaceRel: "notes/encryption-guide.md",

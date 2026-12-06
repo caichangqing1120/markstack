@@ -703,7 +703,7 @@ func TestRenderedTableCellCompositionBlocksAutoAndManualSave(t *testing.T) {
 	now := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
 	state.persistence.autoSave.clock = func() time.Time { return now }
 	state.persistence.autoSave.delay = time.Second
-	t.Cleanup(state.stopAutoSave)
+	t.Cleanup(state.persistence.stopAutoSave)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedTableCells.At(1))
 	if err := driver.Type("X"); err != nil {

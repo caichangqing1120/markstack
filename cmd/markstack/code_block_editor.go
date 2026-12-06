@@ -89,11 +89,11 @@ var (
 	codeLanguageBackdropID  = controlTree.ID(page, "code-language-backdrop")
 )
 
-func (state *model) codeBlockComposing() bool {
-	if state.codeBlock.input == nil {
+func (state *codeBlockEditor) codeBlockComposing() bool {
+	if state.input == nil {
 		return false
 	}
-	_, composing := state.codeBlock.input.Composition()
+	_, composing := state.input.Composition()
 	return composing
 }
 
@@ -158,7 +158,7 @@ func (state *model) onCodeBlockTextEvent(event app.TextEvent) (app.TextState, er
 		state.historyReveal = true
 		return state.stepCodeBlockHistory(event.Command), nil
 	}
-	if event.Kind == app.TextCommandEvent && !state.codeBlockComposing() {
+	if event.Kind == app.TextCommandEvent && !state.codeBlock.codeBlockComposing() {
 		if next, handled := state.handleCodeBlockHorizontalTextCommand(event.Command); handled {
 			return next, nil
 		}
@@ -262,7 +262,7 @@ func (state *model) finishCodeLanguage(apply bool) gfx.EventResult {
 	}
 	language := strings.TrimSpace(state.codeBlock.languageInput.String())
 	if apply {
-		if options := state.fenceLanguageSuggestions(); len(options) > 0 {
+		if options := state.codeBlock.fenceLanguageSuggestions(); len(options) > 0 {
 			language = options[state.codeBlock.selectedSuggestion]
 		}
 	}
@@ -309,7 +309,7 @@ func (state *model) applyCodeLanguage(apply bool, language string) gfx.EventResu
 		}
 		blocks := markdownedit.Parse([]byte(next))
 		code.block, code.source = blocks[code.sourceIndex], next
-		state.syncInactiveViewSource(current, source)
+		state.rich.syncInactiveViewSource(current, source)
 	}
 	code.languageInput = nil
 	state.message = ""
@@ -370,7 +370,7 @@ func (state *model) onCodeControl(target gfx.ID) gfx.EventResult {
 		return state.openCodeLanguage(index)
 	}
 	if index, ok := target.In(codeLanguageSuggestions); ok {
-		options := state.fenceLanguageSuggestions()
+		options := state.codeBlock.fenceLanguageSuggestions()
 		if index >= 0 && index < len(options) {
 			return state.applyCodeLanguage(true, options[index])
 		}
@@ -404,8 +404,8 @@ func (state *model) onCodeControl(target gfx.ID) gfx.EventResult {
 	return gfx.EventResult{}
 }
 
-func (state *model) fenceLanguageSuggestions() []string {
-	code := &state.codeBlock
+func (state *codeBlockEditor) fenceLanguageSuggestions() []string {
+	code := state
 	input := code.languageInput
 	if input == nil {
 		return nil
@@ -543,7 +543,7 @@ func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme,
 	if code.languageInput == nil || clip.Height < codeLanguageSearchHeight || clip.Width < 16 {
 		return
 	}
-	options := state.fenceLanguageSuggestions()
+	options := state.codeBlock.fenceLanguageSuggestions()
 	const gap = 5
 	width := min(float32(248), clip.Width-2*gap)
 	below := max(clip.Y+gap, min(anchor.Y+anchor.Height+gap, clip.Y+clip.Height-gap))
@@ -650,7 +650,7 @@ func (state *model) onCodeLanguageKey(event gfx.KeyEvent) gfx.EventResult {
 		if _, composing := code.languageInput.Composition(); composing {
 			return gfx.EventResult{}
 		}
-		if options := state.fenceLanguageSuggestions(); len(options) > 0 {
+		if options := state.codeBlock.fenceLanguageSuggestions(); len(options) > 0 {
 			step := 1
 			if event.Key == gfx.KeyUp {
 				step = -1
@@ -683,8 +683,8 @@ func (state *model) onCodeLanguagePointer(event gfx.PointerEvent) gfx.EventResul
 	return gfx.EventResult{Handled: true, Focus: codeLanguageInputID}
 }
 
-func (state *model) scrollCodeLanguage(event gfx.ScrollEvent) gfx.EventResult {
-	code := &state.codeBlock
+func (state *codeBlockEditor) scrollCodeLanguage(event gfx.ScrollEvent) gfx.EventResult {
+	code := state
 	if code.languageInput == nil {
 		return gfx.EventResult{}
 	}

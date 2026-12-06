@@ -68,54 +68,54 @@ func (s *syncState) shutdown() {
 	s.form = nil
 }
 
-func (state *model) loadSyncBackup() {
+func (state *syncState) loadSyncBackup() {
 	if os.Getenv("VIVA_HEADLESS") == "1" && os.Getenv(syncbackup.EnvConfigPath) == "" {
-		state.sync.cfg = syncbackup.DefaultConfig()
+		state.cfg = syncbackup.DefaultConfig()
 		return
 	}
 	store, err := syncbackup.DefaultStore()
 	if err == nil {
 		err = state.enableSyncBackup(store)
 	}
-	state.sync.loadErr = err
+	state.loadErr = err
 }
 
-func (state *model) enableSyncBackup(store syncbackup.Store) error {
-	state.sync.store = &store
+func (state *syncState) enableSyncBackup(store syncbackup.Store) error {
+	state.store = &store
 	cfg, sec, err := store.Load()
 	cfg, _ = syncbackup.EnsureDeviceIdentity(cfg)
-	state.sync.cfg, state.sync.secrets, state.sync.loadErr = cfg, sec, err
-	state.sync.syncStateData = store.LoadSyncState()
+	state.cfg, state.secrets, state.loadErr = cfg, sec, err
+	state.syncStateData = store.LoadSyncState()
 	return err
 }
 
-func (state *model) syncNow() time.Time {
-	if state.sync.autoClock != nil {
-		return state.sync.autoClock()
+func (state *syncState) syncNow() time.Time {
+	if state.autoClock != nil {
+		return state.autoClock()
 	}
 	return time.Now()
 }
 
-func (state *model) syncAutoDelay() time.Duration {
-	if state.sync.autoDelay > 0 {
-		return state.sync.autoDelay
+func (state *syncState) syncAutoDelay() time.Duration {
+	if state.autoDelay > 0 {
+		return state.autoDelay
 	}
 	return defaultAutoSyncDelay
 }
 
-func (state *model) canAutoSync() bool {
-	if !state.sync.cfg.AutoSync || state.sync.cfg.Provider == syncbackup.ProviderNone || state.sync.secrets.Passphrase == "" {
+func (state *syncState) canAutoSync() bool {
+	if !state.cfg.AutoSync || state.cfg.Provider == syncbackup.ProviderNone || state.secrets.Passphrase == "" {
 		return false
 	}
-	return state.sync.autoInHeadless || os.Getenv("VIVA_HEADLESS") != "1"
+	return state.autoInHeadless || os.Getenv("VIVA_HEADLESS") != "1"
 }
 
 func (state *model) scheduleAutoSync() {
-	if !state.canAutoSync() {
+	if !state.sync.canAutoSync() {
 		return
 	}
-	now := state.syncNow()
-	delay := state.syncAutoDelay()
+	now := state.sync.syncNow()
+	delay := state.sync.syncAutoDelay()
 	state.sync.autoDirty = true
 	state.sync.autoDue = now.Add(delay)
 	if state.sync.autoTimer != nil {
@@ -126,16 +126,16 @@ func (state *model) scheduleAutoSync() {
 	})
 }
 
-func (state *model) setSyncFeedback(msg string) {
-	state.sync.feedback = msg
-	if state.sync.form != nil {
-		state.sync.form.feedback = msg
+func (state *syncState) setSyncFeedback(msg string) {
+	state.feedback = msg
+	if state.form != nil {
+		state.form.feedback = msg
 	}
 }
 
-func (state *model) syncCacheDir() string {
-	if state.sync.store != nil {
-		if dir, err := state.sync.store.Directory(); err == nil {
+func (state *syncState) syncCacheDir() string {
+	if state.store != nil {
+		if dir, err := state.store.Directory(); err == nil {
 			return filepath.Join(dir, "git-sync-cache")
 		}
 	}
@@ -235,7 +235,7 @@ func (state *model) applyRestoredFiles(files map[string][]byte) error {
 				if err := store.Save(hostCfg); err != nil {
 					return err
 				}
-				_ = state.enableImageHost(*store)
+				_ = state.imageHost.enableImageHost(*store)
 			} else {
 				state.imageHost.cfg = hostCfg
 			}
@@ -284,17 +284,17 @@ func (state *model) exportEncryptedBackup() {
 	}
 	cfg, sec := state.sync.cfg, state.sync.secrets
 	if sec.Passphrase == "" {
-		state.setSyncFeedback(state.local("请先设定备份加密口令", "Set an encryption passphrase first"))
+		state.sync.setSyncFeedback(state.local("请先设定备份加密口令", "Set an encryption passphrase first"))
 		return
 	}
 	files, err := state.collectBackupFiles(cfg)
 	if err != nil {
-		state.setSyncFeedback(state.local("收集备份文件失败：", "Could not gather files: ") + err.Error())
+		state.sync.setSyncFeedback(state.local("收集备份文件失败：", "Could not gather files: ") + err.Error())
 		return
 	}
 	blob, err := syncbackup.BuildEncryptedArchive(sec.Passphrase, files)
 	if err != nil {
-		state.setSyncFeedback(state.local("加密归档失败：", "Encryption failed: ") + syncbackup.RedactError(err, sec).Error())
+		state.sync.setSyncFeedback(state.local("加密归档失败：", "Encryption failed: ") + syncbackup.RedactError(err, sec).Error())
 		return
 	}
 	if state.sync.exportDialog != nil {
@@ -316,11 +316,11 @@ func (state *model) exportEncryptedBackup() {
 		}
 	}
 	if err != nil {
-		state.setSyncFeedback(state.local("导出失败：", "Export failed: ") + err.Error())
+		state.sync.setSyncFeedback(state.local("导出失败：", "Export failed: ") + err.Error())
 		return
 	}
 	msg := state.local("已导出加密备份文件", "Encrypted backup exported")
-	state.setSyncFeedback(msg)
+	state.sync.setSyncFeedback(msg)
 	state.showToast(msg, msg)
 }
 
@@ -330,7 +330,7 @@ func (state *model) restoreEncryptedBackup() {
 	}
 	sec := state.sync.secrets
 	if sec.Passphrase == "" {
-		state.setSyncFeedback(state.local("请先输入加密口令以解密备份", "Enter your backup passphrase first"))
+		state.sync.setSyncFeedback(state.local("请先输入加密口令以解密备份", "Enter your backup passphrase first"))
 		return
 	}
 	var blob []byte
@@ -355,20 +355,20 @@ func (state *model) restoreEncryptedBackup() {
 		}
 	}
 	if err != nil {
-		state.setSyncFeedback(state.local("读取备份失败：", "Could not read backup: ") + err.Error())
+		state.sync.setSyncFeedback(state.local("读取备份失败：", "Could not read backup: ") + err.Error())
 		return
 	}
 	files, err := syncbackup.ExtractEncryptedArchive(sec.Passphrase, blob)
 	if err != nil {
-		state.setSyncFeedback(state.local("解密或解包失败：", "Decryption failed: ") + err.Error())
+		state.sync.setSyncFeedback(state.local("解密或解包失败：", "Decryption failed: ") + err.Error())
 		return
 	}
 	if err := state.applyRestoredFiles(files); err != nil {
-		state.setSyncFeedback(state.local("恢复应用失败：", "Restore failed: ") + err.Error())
+		state.sync.setSyncFeedback(state.local("恢复应用失败：", "Restore failed: ") + err.Error())
 		return
 	}
 	msg := state.local("已从加密备份恢复设置与文档", "Restored settings and documents from backup")
-	state.setSyncFeedback(msg)
+	state.sync.setSyncFeedback(msg)
 	state.showToast(msg, msg)
 }
 
@@ -386,19 +386,19 @@ func (state *model) runSyncPush(silent bool) {
 	cfg, sec := state.sync.cfg, state.sync.secrets
 	if cfg.Provider == syncbackup.ProviderNone {
 		if !silent {
-			state.setSyncFeedback(state.local("请先选择一种云同步服务（WebDAV / S3 / Git）", "Select a sync provider (WebDAV, S3, or Git) first"))
+			state.sync.setSyncFeedback(state.local("请先选择一种云同步服务（WebDAV / S3 / Git）", "Select a sync provider (WebDAV, S3, or Git) first"))
 		}
 		return
 	}
 	if sec.Passphrase == "" {
 		if !silent {
-			state.setSyncFeedback(state.local("请先设定端到端加密口令", "Set an end-to-end encryption passphrase first"))
+			state.sync.setSyncFeedback(state.local("请先设定端到端加密口令", "Set an end-to-end encryption passphrase first"))
 		}
 		return
 	}
 	files, err := state.collectBackupFiles(cfg)
 	if err != nil {
-		state.setSyncFeedback(state.local("打包同步内容失败：", "Could not package sync data: ") + err.Error())
+		state.sync.setSyncFeedback(state.local("打包同步内容失败：", "Could not package sync data: ") + err.Error())
 		return
 	}
 	cfg, idChanged := syncbackup.EnsureDeviceIdentity(cfg)
@@ -409,9 +409,9 @@ func (state *model) runSyncPush(silent bool) {
 	for k, v := range state.sync.syncStateData.Baseline {
 		baseCopy[k] = v
 	}
-	now := state.syncNow()
-	cacheDir := state.syncCacheDir()
-	state.setSyncFeedback(state.local("正在增量比对与端到端加密同步…", "Syncing encrypted delta…"))
+	now := state.sync.syncNow()
+	cacheDir := state.sync.syncCacheDir()
+	state.sync.setSyncFeedback(state.local("正在增量比对与端到端加密同步…", "Syncing encrypted delta…"))
 	state.sync.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (syncOpResult, error) {
 		merged, syncErr := syncbackup.SyncBidirectional(ctx, cfg, sec, cacheDir, baseCopy, files, now)
 		if syncErr != nil {
@@ -434,15 +434,15 @@ func (state *model) startSyncRestore() {
 	}
 	cfg, sec := state.sync.cfg, state.sync.secrets
 	if cfg.Provider == syncbackup.ProviderNone {
-		state.setSyncFeedback(state.local("请先选择一种云同步服务（WebDAV / S3 / Git）", "Select a sync provider first"))
+		state.sync.setSyncFeedback(state.local("请先选择一种云同步服务（WebDAV / S3 / Git）", "Select a sync provider first"))
 		return
 	}
 	if sec.Passphrase == "" {
-		state.setSyncFeedback(state.local("请先输入加密口令以解密远端备份", "Enter encryption passphrase first"))
+		state.sync.setSyncFeedback(state.local("请先输入加密口令以解密远端备份", "Enter encryption passphrase first"))
 		return
 	}
-	cacheDir := state.syncCacheDir()
-	state.setSyncFeedback(state.local("正在从远端拉取并解密…", "Fetching and decrypting remote backup…"))
+	cacheDir := state.sync.syncCacheDir()
+	state.sync.setSyncFeedback(state.local("正在从远端拉取并解密…", "Fetching and decrypting remote backup…"))
 	state.sync.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (syncOpResult, error) {
 		files, meta, err := syncbackup.PullRemoteTree(ctx, cfg, sec, cacheDir)
 		if err != nil {
@@ -484,14 +484,14 @@ func (state *model) drainSync() {
 	if result, ready := state.sync.scan.receive(); ready {
 		if result.err != nil {
 			msg := state.local("同步失败：", "Sync failed: ") + result.err.Error()
-			state.setSyncFeedback(msg)
+			state.sync.setSyncFeedback(msg)
 			state.sync.cfg.LastSyncStatus = msg
 		} else {
 			if result.data.merged != nil {
 				m := result.data.merged
 				if len(m.ToWriteLocal) > 0 {
 					if err := state.applyRestoredFiles(m.ToWriteLocal); err != nil {
-						state.setSyncFeedback(state.local("应用远端增量失败：", "Apply remote delta failed: ") + err.Error())
+						state.sync.setSyncFeedback(state.local("应用远端增量失败：", "Apply remote delta failed: ") + err.Error())
 						return
 					}
 				}
@@ -499,7 +499,7 @@ func (state *model) drainSync() {
 					state.refresh()
 				}
 				if len(m.Conflicts) > 0 {
-					state.appendSyncConflicts(m.Conflicts)
+					state.sync.appendSyncConflicts(m.Conflicts)
 				}
 				state.sync.syncStateData.Baseline = m.NextBaseline
 				state.sync.syncStateData.Devices = m.Devices
@@ -508,18 +508,18 @@ func (state *model) drainSync() {
 				}
 				if len(m.Conflicts) > 0 {
 					msg := state.local("同步完成 · 检测到双端冲突（已安全保留两份）", "Synced · Conflicts preserved safely")
-					state.setSyncFeedback(msg)
+					state.sync.setSyncFeedback(msg)
 					state.showToast(msg, msg)
 				} else {
 					msg := state.local("云端加密同步已完成", "Encrypted sync completed")
-					state.setSyncFeedback(msg + " · " + result.data.status)
+					state.sync.setSyncFeedback(msg + " · " + result.data.status)
 					if !result.data.silent {
 						state.showToast(msg, msg)
 					}
 				}
 			} else if len(result.data.restored) > 0 {
 				if err := state.applyRestoredFiles(result.data.restored); err != nil {
-					state.setSyncFeedback(state.local("应用恢复数据失败：", "Apply restore failed: ") + err.Error())
+					state.sync.setSyncFeedback(state.local("应用恢复数据失败：", "Apply restore failed: ") + err.Error())
 					return
 				}
 				newBase := make(map[string]string, len(result.data.restored))
@@ -534,11 +534,11 @@ func (state *model) drainSync() {
 					_ = state.sync.store.SaveSyncState(state.sync.syncStateData)
 				}
 				msg := state.local("已从远端解密恢复", "Restored encrypted backup from remote")
-				state.setSyncFeedback(msg)
+				state.sync.setSyncFeedback(msg)
 				state.showToast(msg, msg)
 			} else {
 				msg := state.local("云端加密同步已完成", "Encrypted sync completed")
-				state.setSyncFeedback(msg + " · " + result.data.status)
+				state.sync.setSyncFeedback(msg + " · " + result.data.status)
 				if !result.data.silent {
 					state.showToast(msg, msg)
 				}
@@ -552,7 +552,7 @@ func (state *model) drainSync() {
 		state.invalidator.Invalidate()
 	}
 
-	if state.sync.autoDirty && !state.sync.busy() && state.canAutoSync() && !state.sync.autoDue.After(state.syncNow()) {
+	if state.sync.autoDirty && !state.sync.busy() && state.sync.canAutoSync() && !state.sync.autoDue.After(state.sync.syncNow()) {
 		state.sync.autoDirty = false
 		if state.sync.autoTimer != nil {
 			state.sync.autoTimer.Stop()

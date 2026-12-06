@@ -48,7 +48,7 @@ func TestM13LanguagePickerScrollDismissPlainAndCustom(t *testing.T) {
 	state.session.Current().Replace(original)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, codeLanguageButtons.At(0))
-	options := state.fenceLanguageSuggestions()
+	options := state.codeBlock.fenceLanguageSuggestions()
 	if len(options) < 49 || strings.Join(options[:7], ",") != "plaintext,go,python,sql,javascript,typescript,java" || !m12Hit(t, driver, codeLanguageSuggestions.At(1)).Selected {
 		t.Fatalf("picker did not pin languages or mark current: %v", options)
 	}
@@ -194,7 +194,7 @@ func TestM13AutoIndentCRLFAndCompositionSafety(t *testing.T) {
 	clickID(t, driver, codeExitButtons.At(0))
 	clickID(t, driver, codeWrapButtons.At(0))
 	upgradeKey(t, driver, gfx.KeyEnter, primaryModifier())
-	if !state.codeBlockComposing() || !state.codeBlock.active || state.preferences.DisableCodeWrap || state.session.Current().Text() != before || driver.Snapshot().Focused != codeInputID {
+	if !state.codeBlock.codeBlockComposing() || !state.codeBlock.active || state.preferences.DisableCodeWrap || state.session.Current().Text() != before || driver.Snapshot().Focused != codeInputID {
 		t.Fatal("a code command interrupted IME or wrote the preedit")
 	}
 	m13Type(t, driver, "你")

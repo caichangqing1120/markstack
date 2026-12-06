@@ -221,7 +221,7 @@ func (state *model) formatInline(command formatCommand) {
 		}
 	}
 	if command == cmdImage {
-		path, err := state.pickMarkdownImage(context.document)
+		path, err := pickMarkdownImage(context.document)
 		if err != nil && !errors.Is(err, app.ErrCanceled) {
 			state.message = err.Error()
 		}

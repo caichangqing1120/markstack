@@ -228,11 +228,11 @@ func TestContextTabShortcutsDoNotDisplaceActiveIME(t *testing.T) {
 		{"code", "```go\nline\n```\n", "code.indent", func(t *testing.T, state *model, driver *app.Driver) {
 			clickID(t, driver, renderedModeID)
 			clickID(t, driver, renderedRows.At(0))
-		}, func(state *model) bool { return state.codeBlockComposing() }},
+		}, func(state *model) bool { return state.codeBlock.codeBlockComposing() }},
 		{"table", "| A | B |\n| --- | --- |\n| one | two |\n", "table.cell_next", func(t *testing.T, state *model, driver *app.Driver) {
 			clickID(t, driver, renderedModeID)
 			clickID(t, driver, renderedTableCells.At(2))
-		}, func(state *model) bool { return state.tableComposing() && state.table.column == 0 }},
+		}, func(state *model) bool { return state.table.tableComposing() && state.table.column == 0 }},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			state, driver := testDriver(t)
@@ -274,7 +274,7 @@ func TestHTMLTableReboundShortcutPreservesComposition(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := state.onShortcut(gfx.KeyEvent{Target: htmlInputID, Key: gfx.KeyF5})
-	if !result.Handled || result.Focus != htmlInputID || state.html.blockIndex != 0 || state.session.Current().Text() != source || !state.htmlComposing() {
+	if !result.Handled || result.Focus != htmlInputID || state.html.blockIndex != 0 || state.session.Current().Text() != source || !state.html.htmlComposing() {
 		t.Fatalf("HTML custom navigation displaced IME: result=%+v block=%d source=%q", result, state.html.blockIndex, state.session.Current().Text())
 	}
 }

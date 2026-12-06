@@ -54,7 +54,7 @@ func TestSettingsSyncEncryptedBackupAndWebDAVRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	syncStore := syncbackup.StoreForPath(filepath.Join(privDir, "sync.json"))
-	if err := state.enableSyncBackup(syncStore); err != nil {
+	if err := state.sync.enableSyncBackup(syncStore); err != nil {
 		t.Fatal(err)
 	}
 	state.session.Root = root
@@ -192,8 +192,8 @@ func TestSettingsSyncRestoresAIImageHostSurvivesCloseAndAutoSyncs(t *testing.T) 
 		t.Fatal(err)
 	}
 	state.loadAIConfig()
-	state.loadImageHost()
-	if err := state.enableSyncBackup(syncbackup.StoreForPath(filepath.Join(privDir, "sync.json"))); err != nil {
+	state.imageHost.loadImageHost()
+	if err := state.sync.enableSyncBackup(syncbackup.StoreForPath(filepath.Join(privDir, "sync.json"))); err != nil {
 		t.Fatal(err)
 	}
 	state.session.Root = root

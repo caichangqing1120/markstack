@@ -493,7 +493,7 @@ func (state *model) editProposalButtons(proposal editproposal.Proposal, review *
 			reject = state.local("关闭", "Close")
 		}
 		buttons := []proposalButton{{proposalReject, reject, btnGhost, false}}
-		if _, canReplay := state.ai.replay[proposal.ID]; proposal.Source == editproposal.SourceAI && state.aiEnabled() && canReplay {
+		if _, canReplay := state.ai.replay[proposal.ID]; proposal.Source == editproposal.SourceAI && state.ai.aiEnabled() && canReplay {
 			buttons = append(buttons, proposalButton{proposalRegenerate, state.local("重新生成", "Regenerate"), btnSecondary, false})
 		}
 		if unchanged {

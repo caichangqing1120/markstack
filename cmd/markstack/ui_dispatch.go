@@ -21,17 +21,17 @@ var (
 
 const uiDispatchTimeout = 5 * time.Second
 
-func (state *model) enterUI() func() {
+func (state *uiRuntimeState) enterUI() func() {
 	runtime.LockOSThread()
 	thread := currentUIThreadID()
-	if state.runtime.uiThreadID.Load() == thread {
+	if state.uiThreadID.Load() == thread {
 		return runtime.UnlockOSThread
 	}
-	state.runtime.uiCallbacks.Lock()
-	state.runtime.uiThreadID.Store(thread)
+	state.uiCallbacks.Lock()
+	state.uiThreadID.Store(thread)
 	return func() {
-		state.runtime.uiThreadID.Store(0)
-		state.runtime.uiCallbacks.Unlock()
+		state.uiThreadID.Store(0)
+		state.uiCallbacks.Unlock()
 		runtime.UnlockOSThread()
 	}
 }
@@ -112,7 +112,7 @@ func (state *model) dispatchUIAsync(ctx context.Context, task func()) error {
 	return nil
 }
 
-func (state *model) uiTextHandler(handler func(app.TextEvent) (app.TextState, error)) func(app.TextEvent) (app.TextState, error) {
+func (state *uiRuntimeState) uiTextHandler(handler func(app.TextEvent) (app.TextState, error)) func(app.TextEvent) (app.TextState, error) {
 	return func(event app.TextEvent) (app.TextState, error) {
 		defer state.enterUI()()
 		return handler(event)
@@ -123,7 +123,7 @@ func (state *model) drainUIQueue() {
 	if len(state.runtime.uiQueue) == 0 {
 		return
 	}
-	defer state.enterUI()()
+	defer state.runtime.enterUI()()
 	for {
 		select {
 		case fn := <-state.runtime.uiQueue:
@@ -136,14 +136,14 @@ func (state *model) drainUIQueue() {
 }
 
 func (state *model) drainAsync() {
-	defer state.enterUI()()
+	defer state.runtime.enterUI()()
 	state.drainUIQueue()
 	state.drainWorkspaceSearch()
 	state.drainBacklinks()
 	state.drainTags()
 	state.drainMediaManager()
 	state.drainDiskWatch()
-	state.drainRecoveryErrors()
+	state.persistence.drainRecoveryErrors()
 	state.drainSessionManifestErrors()
 	state.drainAutoSave()
 	state.drainImageHost()
@@ -205,22 +205,22 @@ func (state *model) bumpDocumentGeneration(docID int) {
 }
 
 func (state *model) shutdownBackground() {
-	defer state.enterUI()()
+	defer state.runtime.enterUI()()
 	select {
 	case <-state.runtime.uiDone:
 		return
 	default:
 	}
 	close(state.runtime.uiDone)
-	state.stopAIStreamTicker()
+	state.ai.stopAIStreamTicker()
 	state.clearAIGhost()
-	state.cancelAISwitcherFetch()
+	state.ai.cancelAISwitcherFetch()
 	state.stopAIChat()
 	state.proposals.shutdown()
 	if state.ai.cancelBackground != nil {
 		state.ai.cancelBackground()
 	}
-	state.stopMCPServer()
+	state.mcp.stopMCPServer()
 	if state.mcp.clientManager != nil {
 		state.mcp.clientManager.Shutdown()
 	}
@@ -235,13 +235,13 @@ func (state *model) shutdownBackground() {
 		workspace.CloseVaultDaemon(state.session.Root)
 	}
 	shutdownRuntimeServices(state)
-	state.stopDiskWatch()
+	state.persistence.stopDiskWatch()
 	state.panels.backlinks.scan.stop()
-	state.closeMediaManager()
+	state.media.closeMediaManager()
 	state.imageHost.closeForm()
 	state.sync.shutdown()
 	state.ai.form = nil
-	state.clearImagePaste()
-	state.cancelWorkspaceSearch()
+	state.imageHost.clearImagePaste()
+	state.workspaceSearch.cancelWorkspaceSearch()
 	state.drainUIQueue()
 }

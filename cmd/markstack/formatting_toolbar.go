@@ -57,7 +57,7 @@ type zenView struct {
 }
 
 func (state *model) toggleZen() {
-	if state.aiChatComposing() {
+	if state.aiChat.aiChatComposing() {
 		return
 	}
 	if state.zen.active {

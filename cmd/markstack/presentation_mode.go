@@ -254,8 +254,8 @@ func (state *model) onPresentationKey(event gfx.KeyEvent) (gfx.EventResult, bool
 	return gfx.EventResult{Handled: true}, true
 }
 
-func (state *model) onPresentationScroll(event gfx.ScrollEvent) gfx.EventResult {
-	p := &state.panels.presentation
+func (state *studioPanelsState) onPresentationScroll(event gfx.ScrollEvent) gfx.EventResult {
+	p := &state.presentation
 	if !p.open {
 		return gfx.EventResult{}
 	}

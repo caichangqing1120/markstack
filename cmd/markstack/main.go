@@ -355,12 +355,12 @@ func newConfig(state *model) app.Config {
 	}
 	config.Paint = state.paint
 	config.OnWake = state.drainAsync
-	onReadOnlyText := state.uiTextHandler(state.onReadOnlyTextEvent)
-	onMarkdownText := state.uiTextHandler(state.onMarkdownSourceTextEvent)
-	onRenderedText := state.uiTextHandler(state.onRenderedTextEvent)
-	onCodeText := state.uiTextHandler(state.onCodeBlockTextEvent)
-	onTableText := state.uiTextHandler(state.onTableCellTextEvent)
-	onHTMLText := state.uiTextHandler(state.onHTMLTextEvent)
+	onReadOnlyText := state.runtime.uiTextHandler(state.onReadOnlyTextEvent)
+	onMarkdownText := state.runtime.uiTextHandler(state.onMarkdownSourceTextEvent)
+	onRenderedText := state.runtime.uiTextHandler(state.onRenderedTextEvent)
+	onCodeText := state.runtime.uiTextHandler(state.onCodeBlockTextEvent)
+	onTableText := state.runtime.uiTextHandler(state.onTableCellTextEvent)
+	onHTMLText := state.runtime.uiTextHandler(state.onHTMLTextEvent)
 	config.TextInput = func(context app.TextInputContext) *app.TextInput {
 		if state.settingsOpen {
 			if context.ID == settingsSearchID {
@@ -380,7 +380,7 @@ func newConfig(state *model) app.Config {
 		}
 		switch context.ID {
 		case aiChatInputID:
-			if state.aiChatVisible() && state.aiEnabled() {
+			if state.aiChatVisible() && state.ai.aiEnabled() {
 				return state.aiChatTextInput()
 			}
 		case aiInputID:
@@ -395,7 +395,7 @@ func newConfig(state *model) app.Config {
 			}
 		case quickCaptureInputID:
 			if state.quickCapture.open && state.quickCapture.rect.Width > 0 {
-				state.quickCapture.input.Editor = state.ensureQuickCaptureEditor()
+				state.quickCapture.input.Editor = state.quickCapture.ensureQuickCaptureEditor()
 				return &state.quickCapture.input
 			}
 		case sourceID:
@@ -426,7 +426,7 @@ func newConfig(state *model) app.Config {
 			}
 		case vaultGraphFilterID:
 			if state.panels.vaultGraph.open && state.panels.vaultGraph.filterRect.Width > 0 {
-				state.panels.vaultGraph.filterInput.Editor = state.ensureVaultGraphFilter()
+				state.panels.vaultGraph.filterInput.Editor = state.panels.ensureVaultGraphFilter()
 				return &state.panels.vaultGraph.filterInput
 			}
 		case manuscriptBinderTitleID:
@@ -521,7 +521,7 @@ func newConfig(state *model) app.Config {
 	config.OnKey = state.onKey
 	config.OnPointer = state.onPointer
 	config.OnFileDrop = func(event gfx.FileDropEvent) gfx.EventResult {
-		defer state.enterUI()()
+		defer state.runtime.enterUI()()
 		return state.onFileDrop(event)
 	}
 	config.OnScroll = state.onScroll
@@ -531,7 +531,7 @@ func newConfig(state *model) app.Config {
 			(state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero()) && state.pendingFormatCompositionFocus().IsZero()
 	}
 	config.OnDeactivate = func() gfx.EventResult {
-		defer state.enterUI()()
+		defer state.runtime.enterUI()()
 		if !state.renderedContext.open {
 			return gfx.EventResult{}
 		}
@@ -545,11 +545,11 @@ func newConfig(state *model) app.Config {
 }
 
 func (state *model) requestClose(allow func()) {
-	defer state.enterUI()()
+	defer state.runtime.enterUI()()
 	if state.updates.installing || !state.flushCardDraft() {
 		return
 	}
-	state.closeMediaManager()
+	state.media.closeMediaManager()
 	state.persistence.diskWatch.confirm = nil
 	state.media.imageInspector = imageInspectorState{}
 	state.imageHost.closeForm()
@@ -563,7 +563,7 @@ func (state *model) requestClose(allow func()) {
 	}
 	state.persistence.quitDiscarded = false
 	if state.requestSessionQuit() {
-		state.cancelWorkspaceSearch()
+		state.workspaceSearch.cancelWorkspaceSearch()
 		allow()
 		return
 	}
@@ -573,7 +573,7 @@ func (state *model) requestClose(allow func()) {
 
 func runApp(state *model) error {
 	return app.RunApplication(func(application *app.Application) error {
-		defer state.enterUI()()
+		defer state.runtime.enterUI()()
 		state.runtime.uiHandleMu.Lock()
 		state.runtime.appHandle = application
 		state.runtime.uiHandleMu.Unlock()
@@ -694,8 +694,8 @@ func runMain() error {
 			}
 		}
 	}
-	state.loadImageHost()
-	state.loadSyncBackup()
+	state.imageHost.loadImageHost()
+	state.sync.loadSyncBackup()
 	state.loadAIConfig()
 	state.configureUpdates()
 	if recoveryEnabled() {
@@ -713,12 +713,12 @@ func runMain() error {
 			log.Printf("recovery journal: %v", err)
 		}
 	}()
-	defer state.stopAutoSave()
+	defer state.persistence.stopAutoSave()
 	if recentHistoryEnabled() {
 		if store, err := defaultRecentStore(); err != nil {
 			state.message = state.local("最近记录不可用：", "Recent items unavailable: ") + err.Error()
 			log.Print(state.message)
-		} else if err := state.enableRecents(store); err != nil {
+		} else if err := state.persistence.enableRecents(store); err != nil {
 			state.message = state.local("最近记录不可用：", "Recent items unavailable: ") + err.Error()
 			log.Print(state.message)
 		}

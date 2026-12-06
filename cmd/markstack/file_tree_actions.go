@@ -137,8 +137,8 @@ func (state *model) applyFileAction() {
 		}
 		resultPath = filepath.Join(filepath.Dir(state.tree.fileActionTarget), name)
 		state.rewriteWorkspaceMarkdownLinks(state.tree.fileActionTarget, resultPath)
-		state.rebaseCollapsedNodes(state.tree.fileActionTarget, resultPath)
-		recentErr = state.rebaseRecents(state.tree.fileActionTarget, resultPath)
+		state.tree.rebaseCollapsedNodes(state.tree.fileActionTarget, resultPath)
+		recentErr = state.persistence.rebaseRecents(state.tree.fileActionTarget, resultPath)
 		state.resetDocumentView()
 	}
 	if nodes, err := workspace.Scan(root); err == nil {
@@ -155,15 +155,15 @@ func (state *model) applyFileAction() {
 	}
 }
 
-func (state *model) rebaseCollapsedNodes(oldPath, newPath string) {
-	updated := make(map[string]bool, len(state.tree.collapsed))
-	for path, value := range state.tree.collapsed {
+func (state *fileTreeController) rebaseCollapsedNodes(oldPath, newPath string) {
+	updated := make(map[string]bool, len(state.collapsed))
+	for path, value := range state.collapsed {
 		if path == oldPath || strings.HasPrefix(path, oldPath+string(filepath.Separator)) {
 			path = newPath + strings.TrimPrefix(path, oldPath)
 		}
 		updated[path] = value
 	}
-	state.tree.collapsed = updated
+	state.collapsed = updated
 }
 
 func (state *model) confirmTreeTrash() {
@@ -177,7 +177,7 @@ func (state *model) confirmTreeTrash() {
 		return
 	}
 	old := state.tree.fileActionTarget
-	recentErr := state.removeRecentPaths(old)
+	recentErr := state.persistence.removeRecentPaths(old)
 	for path := range state.tree.collapsed {
 		if path == old || strings.HasPrefix(path, old+string(filepath.Separator)) {
 			delete(state.tree.collapsed, path)

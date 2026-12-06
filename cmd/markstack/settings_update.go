@@ -145,8 +145,8 @@ func (panel *updatePanel) stopAutomaticTimer() {
 	}
 }
 
-func (state *model) stopAutomaticUpdates() {
-	panel := &state.updates
+func (state *updatePanel) stopAutomaticUpdates() {
+	panel := state
 	panel.stopAutomaticTimer()
 	panel.prompt = false
 	if panel.automatic && panel.cancel != nil {
@@ -411,9 +411,9 @@ func (state *model) requestUpdateInstall() {
 	})
 }
 
-func (state *model) dismissUpdatePrompt() {
-	state.updates.prompt = false
-	state.updates.notesRect = ui.Rect{}
+func (state *updatePanel) dismissUpdatePrompt() {
+	state.prompt = false
+	state.notesRect = ui.Rect{}
 }
 
 func (state *model) confirmAutomaticUpdate() {

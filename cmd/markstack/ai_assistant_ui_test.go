@@ -200,7 +200,7 @@ func TestAIAssistantChatFlow(t *testing.T) {
 	document := state.session.Current()
 	document.Replace("# 原文 only in first request")
 	state.aiChat.editor.SetMarkedText("ni", text.Range{Start: 2, End: 2})
-	if result := state.onKey(gfx.KeyEvent{Target: aiChatInputID, Key: gfx.KeyEnter}); result.Handled || len(state.aiChat.messages) != 0 || !state.aiChatComposing() {
+	if result := state.onKey(gfx.KeyEvent{Target: aiChatInputID, Key: gfx.KeyEnter}); result.Handled || len(state.aiChat.messages) != 0 || !state.aiChat.aiChatComposing() {
 		t.Fatal("enter interrupted IME composition")
 	}
 	state.aiChat.editor.CancelComposition()

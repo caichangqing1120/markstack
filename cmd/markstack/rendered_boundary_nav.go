@@ -126,7 +126,7 @@ func (state *model) renderedTableRange(renderedIndex int) (cellBase, cellCount i
 
 func (state *model) moveCodeBlockBoundary(event gfx.KeyEvent) gfx.EventResult {
 	code := &state.codeBlock
-	if event.Release || event.Modifiers != 0 || !code.active || code.input == nil || state.codeBlockComposing() {
+	if event.Release || event.Modifiers != 0 || !code.active || code.input == nil || state.codeBlock.codeBlockComposing() {
 		return gfx.EventResult{}
 	}
 	selection := code.input.Selection()
@@ -174,7 +174,7 @@ func (state *model) moveCodeBlockBoundary(event gfx.KeyEvent) gfx.EventResult {
 
 func (state *model) moveTableBoundary(event gfx.KeyEvent) gfx.EventResult {
 	table := &state.table
-	if event.Release || event.Modifiers != 0 || !table.active || table.input == nil || table.moreOpen || state.tableComposing() {
+	if event.Release || event.Modifiers != 0 || !table.active || table.input == nil || table.moreOpen || state.table.tableComposing() {
 		return gfx.EventResult{}
 	}
 	selection := table.input.Selection()
@@ -287,7 +287,7 @@ func (state *model) moveAtomicSelectionBoundary(event gfx.KeyEvent) gfx.EventRes
 
 func (state *model) moveRichHorizontalBoundary(key gfx.Key) (gfx.EventResult, bool) {
 	rich := &state.rich
-	if !rich.active || rich.input == nil || state.richComposing() || rich.revealState.active != nil {
+	if !rich.active || rich.input == nil || state.rich.richComposing() || rich.revealState.active != nil {
 		return gfx.EventResult{}, false
 	}
 	sel := rich.input.Selection()
@@ -345,7 +345,7 @@ func (state *model) handleRichHorizontalTextCommand(cmd app.TextCommand) (app.Te
 
 func (state *model) handleCodeBlockHorizontalTextCommand(cmd app.TextCommand) (app.TextState, bool) {
 	key, ok := horizontalMoveKey(cmd)
-	if !ok || !state.codeBlock.active || state.codeBlock.input == nil || state.codeBlockComposing() {
+	if !ok || !state.codeBlock.active || state.codeBlock.input == nil || state.codeBlock.codeBlockComposing() {
 		return app.TextState{}, false
 	}
 	res := state.moveCodeBlockBoundary(gfx.KeyEvent{Key: key})
@@ -364,7 +364,7 @@ func (state *model) handleCodeBlockHorizontalTextCommand(cmd app.TextCommand) (a
 
 func (state *model) handleTableHorizontalTextCommand(cmd app.TextCommand) (app.TextState, bool) {
 	key, ok := horizontalMoveKey(cmd)
-	if !ok || !state.table.active || state.table.input == nil || state.tableComposing() {
+	if !ok || !state.table.active || state.table.input == nil || state.table.tableComposing() {
 		return app.TextState{}, false
 	}
 	res := state.moveTableBoundary(gfx.KeyEvent{Key: key})

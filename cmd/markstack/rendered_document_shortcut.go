@@ -45,10 +45,10 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 		before := current.Text()
 		if command == app.TextUndo {
 			if state.stepMarkdownEdit(current, true) {
-				state.syncInactiveViewSource(current, before)
+				state.rich.syncInactiveViewSource(current, before)
 			}
 		} else if state.stepMarkdownEdit(current, false) {
-			state.syncInactiveViewSource(current, before)
+			state.rich.syncInactiveViewSource(current, before)
 		}
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}

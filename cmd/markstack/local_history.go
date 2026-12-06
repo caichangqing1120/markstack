@@ -37,15 +37,15 @@ type localHistoryModal struct {
 	diff        historydiff.DiffResult
 }
 
-func (state *model) recordLocalSnapshot(doc *session.Document) {
+func (state *persistenceState) recordLocalSnapshot(doc *session.Document) {
 	state.recordLocalSnapshotWithReason(doc, session.SnapshotReasonManual)
 }
 
-func (state *model) recordLocalSnapshotWithReason(doc *session.Document, reason string) {
-	if doc == nil || doc.Path == "" || state.persistence.snapshots.Dir == "" || doc.ReadOnly() {
+func (state *persistenceState) recordLocalSnapshotWithReason(doc *session.Document, reason string) {
+	if doc == nil || doc.Path == "" || state.snapshots.Dir == "" || doc.ReadOnly() {
 		return
 	}
-	_, _ = state.persistence.snapshots.RecordWithReason(doc.Path, []byte(doc.Editor.CommittedString()), reason)
+	_, _ = state.snapshots.RecordWithReason(doc.Path, []byte(doc.Editor.CommittedString()), reason)
 }
 
 func (state *model) openLocalHistory() {
@@ -140,7 +140,7 @@ func (state *model) restoreLocalSnapshot(index int) bool {
 		return false
 	}
 	// Preserve current state before restoring an older snapshot.
-	state.recordLocalSnapshotWithReason(cur, session.SnapshotReasonBeforeRestore)
+	state.persistence.recordLocalSnapshotWithReason(cur, session.SnapshotReasonBeforeRestore)
 	rawText := strings.TrimPrefix(string(raw), "\ufeff")
 	before := cur.Text()
 	start := 0

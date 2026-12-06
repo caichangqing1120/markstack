@@ -125,8 +125,8 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 		openFlag, summary, _ := strings.Cut(rest, ":")
 		defaultOpen := openFlag == "1"
 		open := defaultOpen
-		if view.isDetailsOpen != nil {
-			open = view.isDetailsOpen(block.Start, defaultOpen)
+		if view.hooks.isDetailsOpen != nil {
+			open = view.hooks.isDetailsOpen(block.Start, defaultOpen)
 		}
 		card.kind = "details"
 		card.detailsOpen = open
@@ -218,8 +218,8 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 		card.accent = view.appearance.palette.accent
 		headerLabel := target
 		bodyMD := ""
-		if view.resolveTransclusion != nil {
-			resolvedTitle, resolvedBody, ok := view.resolveTransclusion(target, section)
+		if view.hooks.resolveTransclusion != nil {
+			resolvedTitle, resolvedBody, ok := view.hooks.resolveTransclusion(target, section)
 			if ok {
 				headerLabel = resolvedTitle
 				bodyMD = resolvedBody
@@ -264,10 +264,10 @@ func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewV
 		titleRect := ui.Rect{X: arrowRect.Right() + 4, Y: box.Y + 6, Width: max(0, box.Width-48), Height: 22}
 		canvas.Label(ellipsizeWeight(canvas, card.label, titleRect.Width, block.inlineSize*0.95, gfx.WeightSemibold), titleRect, gfx.TextStyle{Size: block.inlineSize * 0.95, Weight: gfx.WeightSemibold, Color: appearance.palette.ink})
 		canvas.HitWithOptions(toggleID, headerRect, "切换折叠块 "+card.label, gfx.HitOptions{Role: gfx.RoleButton, Expanded: card.detailsOpen, SkipFocus: true})
-		if canvas.Clicked(toggleID) && view != nil && view.onToggleDetails != nil {
+		if canvas.Clicked(toggleID) && view != nil && view.hooks.onToggleDetails != nil {
 			start := card.blockStart
 			curOpen := card.detailsOpen
-			canvas.AfterPaint(func() { view.onToggleDetails(start, !curOpen) })
+			canvas.AfterPaint(func() { view.hooks.onToggleDetails(start, !curOpen) })
 		}
 		canvas.PopLayer()
 		if card.detailsOpen && !editing && card.content != nil {
@@ -341,9 +341,9 @@ func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewV
 		}
 		canvas.LabelCenter("打开原文 ↗", openRect, gfx.TextStyle{Size: 11.5, Weight: gfx.WeightMedium, Color: card.accent})
 		canvas.HitWithOptions(openID, openRect, "打开嵌入源笔记 "+card.label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
-		if canvas.Clicked(openID) && view != nil && view.onOpenTransclusion != nil {
+		if canvas.Clicked(openID) && view != nil && view.hooks.onOpenTransclusion != nil {
 			tgt, sec := card.transcludeTarget, card.transcludeSection
-			canvas.AfterPaint(func() { view.onOpenTransclusion(tgt, sec) })
+			canvas.AfterPaint(func() { view.hooks.onOpenTransclusion(tgt, sec) })
 		}
 		canvas.PopLayer()
 		titleRect := ui.Rect{X: iconRect.Right() + 6, Y: box.Y + 6, Width: max(0, openRect.X-iconRect.Right()-12), Height: 22}
@@ -443,12 +443,12 @@ func stripLeadingATXHeadingLine(sec string) string {
 	return ""
 }
 
-func (state *model) isDetailsBlockOpen(docID, blockStart int, defaultOpen bool) bool {
-	if state.cards.detailsOpen == nil {
+func (state *cardViewState) isDetailsBlockOpen(docID, blockStart int, defaultOpen bool) bool {
+	if state.detailsOpen == nil {
 		return defaultOpen
 	}
 	key := fmt.Sprintf("%d:%d", docID, blockStart)
-	if open, exists := state.cards.detailsOpen[key]; exists {
+	if open, exists := state.detailsOpen[key]; exists {
 		return open
 	}
 	return defaultOpen

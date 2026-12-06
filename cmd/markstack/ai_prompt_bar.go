@@ -20,7 +20,7 @@ import (
 )
 
 func (state *model) runAI(params aiRunParams) bool {
-	if !state.aiEnabled() {
+	if !state.ai.aiEnabled() {
 		return false
 	}
 	proposal, committed, err := state.newAIProposal(params.Target, editproposal.SourceAI)
@@ -225,7 +225,7 @@ func extractMermaidFencedBodies(source string) []string {
 
 func (state *model) regenerateAIProposal(proposal editproposal.Proposal) bool {
 	params, ok := state.ai.replay[proposal.ID]
-	if !ok || !state.aiEnabled() {
+	if !ok || !state.ai.aiEnabled() {
 		return false
 	}
 	if _, _, err := state.newAIProposal(params.Target, editproposal.SourceAI); err != nil {
@@ -239,7 +239,7 @@ func (state *model) regenerateAIProposal(proposal editproposal.Proposal) bool {
 func (state *model) openAISlash() gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 	start, end, ok := state.m2ParagraphRange()
-	if !ok || !state.aiEnabled() {
+	if !ok || !state.ai.aiEnabled() {
 		return result
 	}
 	menu := state.slash
@@ -281,7 +281,7 @@ func (state *model) openAISlash() gfx.EventResult {
 
 func (state *model) openAIBar(target aiTarget, focus gfx.ID) {
 	bar := &aiPromptBar{target: target, template: -1, returnFocus: focus, editor: text.NewEditor("")}
-	bar.input.OnEvent = state.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
+	bar.input.OnEvent = state.runtime.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
 		if state.visibleAIBar() != bar {
 			return app.TextStateOf(bar.editor), nil
 		}
@@ -310,7 +310,7 @@ func (state *model) openAIBar(target aiTarget, focus gfx.ID) {
 }
 
 func (state *model) visibleAIBar() *aiPromptBar {
-	if state.ai.bar != nil && state.aiEnabled() && !state.settingsOpen && state.palette.query == nil && state.session.Pending() == nil {
+	if state.ai.bar != nil && state.ai.aiEnabled() && !state.settingsOpen && state.palette.query == nil && state.session.Pending() == nil {
 		if current := state.session.Current(); current != nil && current.ID == state.ai.bar.target.documentID && state.runtime.docGenerations[current.ID] == state.ai.bar.target.generation {
 			return state.ai.bar
 		}
@@ -322,7 +322,7 @@ func (state *model) closeAIBar() gfx.ID {
 	bar := state.ai.bar
 	state.ai.bar = nil
 	if state.ai.mention.target == aiInputID {
-		state.closeAIMention()
+		state.ai.closeAIMention()
 	}
 	if state.ai.switcher.trigger == aiBarSwitcherID {
 		state.closeAISwitcher(false)
@@ -356,7 +356,7 @@ func (state *model) sendAIBar() {
 		return
 	}
 	if state.runAI(params) {
-		state.closeAIMention()
+		state.ai.closeAIMention()
 		state.closeAIBar()
 		if state.mcp.picker != nil && state.mcp.picker.bar == bar {
 			state.closeMCPPicker()

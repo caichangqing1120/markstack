@@ -30,7 +30,7 @@ func TestRecentNavigationRecordsSuccessfulFileAndWorkspaceOpens(t *testing.T) {
 	}
 	state, driver := testDriver(t)
 	store := testRecentStore(t)
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	if err := driver.QueueOpenDirectory(root, nil); err != nil {
@@ -70,7 +70,7 @@ func TestRecentWorkspaceSwitchRecordsAfterConfirmation(t *testing.T) {
 	first, second := t.TempDir(), t.TempDir()
 	state, driver := testDriver(t)
 	store := testRecentStore(t)
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	if accepted, err := dropAt(driver, 500, 200, first); err != nil || !accepted {
@@ -110,7 +110,7 @@ func TestRecentCorruptionDoesNotBlockNavigationOrOverwriteHistory(t *testing.T) 
 		t.Fatal(err)
 	}
 	state, driver := testDriver(t)
-	if err := state.enableRecents(store); err == nil {
+	if err := state.persistence.enableRecents(store); err == nil {
 		t.Fatal("corrupt history was accepted")
 	}
 	root := t.TempDir()
@@ -139,7 +139,7 @@ func TestRecentRecoveryDoesNotTreatDirtyDraftAsOpenedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = state.stopRecovery() })
-	if err := state.enableRecents(testRecentStore(t)); err != nil {
+	if err := state.persistence.enableRecents(testRecentStore(t)); err != nil {
 		t.Fatal(err)
 	}
 	if state.session.Current().Text() != "unsaved recovery draft" || len(state.persistence.recents.Files) != 0 || len(state.persistence.recents.Workspaces) != 0 {
@@ -150,7 +150,7 @@ func TestRecentRecoveryDoesNotTreatDirtyDraftAsOpenedFile(t *testing.T) {
 func TestRecentUnavailableFileKeepsActiveDraftAndHistory(t *testing.T) {
 	state := newModel()
 	store := testRecentStore(t)
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(t.TempDir(), "missing.md")
@@ -201,7 +201,7 @@ func TestRecentPanelReopensWorkspaceAndFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, driver := testDriver(t)
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, fileMenuID)
@@ -238,7 +238,7 @@ func TestRecentMarkdownFilePreservesViewAndCanSwitchToSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, driver := testDriver(t)
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	state.mode = renderedMode
@@ -271,7 +271,7 @@ func TestRecentPanelEscapeAndClearHistoryPreserveFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, driver := testDriver(t)
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	state.session.Current().Replace("local draft")
@@ -304,7 +304,7 @@ func TestRecentPanelLongPathFitsNarrowViewport(t *testing.T) {
 	if err := store.Save(known); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	if err := driver.Resize(740, 520); err != nil {
@@ -342,7 +342,7 @@ func TestRecentPanelKeyboardOpensFocusedWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, driver := testDriver(t)
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, fileMenuID)
@@ -371,7 +371,7 @@ func TestRecentPanelUsesCompactHeightForOneEntry(t *testing.T) {
 	if err := store.Save(known); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	if err := driver.Resize(740, 520); err != nil {
@@ -404,7 +404,7 @@ func TestRecentFileFollowsTreeRename(t *testing.T) {
 	}
 	state, driver := testDriver(t)
 	store := testRecentStore(t)
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	if err := driver.QueueOpenDirectory(root, nil); err != nil {
@@ -453,7 +453,7 @@ func TestRecentFileIsRemovedAfterSystemTrash(t *testing.T) {
 	}
 	state, driver := testDriver(t)
 	store := testRecentStore(t)
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	if err := driver.QueueOpenDirectory(root, nil); err != nil {
@@ -503,7 +503,7 @@ func TestRecentPanelRejectsSymlinkedFileEntryWithoutTouchingDraft(t *testing.T) 
 		t.Fatal(err)
 	}
 	state, driver := testDriver(t)
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	draft := state.session.Current()
@@ -541,7 +541,7 @@ func TestRecentPanelOpensFilesTabAfterSavingUntitledDocument(t *testing.T) {
 	}
 
 	state, driver := testDriver(t)
-	if err := state.enableRecents(store); err != nil {
+	if err := state.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	state.session.Current().Replace("# Second note")
@@ -564,7 +564,7 @@ func TestRecentPanelOpensFilesTabAfterSavingUntitledDocument(t *testing.T) {
 	}
 
 	restarted, driver2 := testDriver(t)
-	if err := restarted.enableRecents(store); err != nil {
+	if err := restarted.persistence.enableRecents(store); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver2, fileMenuID)

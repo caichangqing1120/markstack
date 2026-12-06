@@ -64,7 +64,7 @@ var (
 	errImageHostIME     = errors.New("finish composing text first")
 )
 
-func (state *model) loadImageHost() {
+func (state *imageHostState) loadImageHost() {
 	if os.Getenv("VIVA_HEADLESS") == "1" && os.Getenv("MARKSTACK_IMAGEHOST_PATH") == "" {
 		return
 	}
@@ -72,13 +72,13 @@ func (state *model) loadImageHost() {
 	if err == nil {
 		err = state.enableImageHost(store)
 	}
-	state.imageHost.loadErr = err
+	state.loadErr = err
 }
 
-func (state *model) enableImageHost(store imagehost.ConfigStore) error {
-	state.imageHost.store = &store
-	state.imageHost.cfg, state.imageHost.loadErr = store.Load()
-	return state.imageHost.loadErr
+func (state *imageHostState) enableImageHost(store imagehost.ConfigStore) error {
+	state.store = &store
+	state.cfg, state.loadErr = store.Load()
+	return state.loadErr
 }
 
 func (state *model) initImageHostForm() {

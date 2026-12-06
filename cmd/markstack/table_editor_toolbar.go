@@ -192,18 +192,18 @@ func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, er
 		event.Text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n").Replace(event.Text)
 	}
 	if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
-		if state.tableComposing() {
+		if state.table.tableComposing() {
 			return app.TextStateOf(input), nil
 		}
 		event = app.TextEvent{Kind: app.TextInsert, Text: "\n"}
 	}
-	if event.Kind == app.TextCommandEvent && !state.tableComposing() {
+	if event.Kind == app.TextCommandEvent && !state.table.tableComposing() {
 		if next, handled := state.handleTableHorizontalTextCommand(event.Command); handled {
 			return next, nil
 		}
 	}
 	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
-		if state.tableComposing() {
+		if state.table.tableComposing() {
 			return app.TextStateOf(input), nil
 		}
 		state.historyReveal = true
@@ -259,7 +259,7 @@ func (state *model) syncTableCellChange(current *session.Document, composition *
 		state.table = tableEditor{}
 		return
 	}
-	defer state.syncInactiveViewSource(current, current.Text())
+	defer state.rich.syncInactiveViewSource(current, current.Text())
 	if _, composing := cell.input.Composition(); composing || cell.input.String() == cell.cell.Visible {
 		return
 	}

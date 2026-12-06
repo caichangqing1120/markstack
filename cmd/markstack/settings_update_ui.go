@@ -86,7 +86,7 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 
 	box, dismissed := paintModalSurface(canvas, palette, viewport, updatePromptBackID, local("稍后安装", "Install later"), true, width, height, palette.elevated)
 	if dismissed {
-		state.dismissUpdatePrompt()
+		state.updates.dismissUpdatePrompt()
 		return
 	}
 
@@ -188,7 +188,7 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 	})
 	paintStyledButton(canvas, updateLaterID, local("稍后", "Later"), "", gfx.Icon{}, ui.Rect{
 		X: box.X + width - 256, Y: btnY, Width: 96, Height: 32,
-	}, btnSecondary, false, false, palette, state.dismissUpdatePrompt)
+	}, btnSecondary, false, false, palette, state.updates.dismissUpdatePrompt)
 	paintStyledButton(canvas, updateConfirmID, local("保存并安装", "Save and install"), "", gfx.Icon{}, ui.Rect{
 		X: box.X + width - 150, Y: btnY, Width: 126, Height: 32,
 	}, btnPrimary, false, false, palette, state.confirmAutomaticUpdate)

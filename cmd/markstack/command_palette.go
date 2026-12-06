@@ -151,7 +151,7 @@ func (state *model) paletteCommands() []paletteEntry {
 			run: state.openSyncConflicts,
 		})
 	}
-	if state.aiEnabled() {
+	if state.ai.aiEnabled() {
 		commands = append(commands,
 			paletteEntry{zh: "AI 快捷写作", en: "AI Quick Writing", shortcut: state.keybindingLabel(keybindings.AIQuickPrompt), run: state.openAIQuickPrompt},
 			paletteEntry{zh: "AI 助手面板", en: "AI Assistant Panel", shortcut: state.keybindingLabel(keybindings.ViewAIChat), run: state.toggleAIChatPanel},

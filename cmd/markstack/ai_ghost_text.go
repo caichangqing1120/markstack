@@ -74,7 +74,7 @@ func (state *model) currentGhostCaretByte() (int, bool) {
 }
 
 func (state *model) ghostSuggestionValid() bool {
-	if !state.labEnabled(labGhostText) || !state.aiEnabled() || !state.ai.ghost.active || state.ai.ghost.suggestion == "" {
+	if !state.labEnabled(labGhostText) || !state.ai.aiEnabled() || !state.ai.ghost.active || state.ai.ghost.suggestion == "" {
 		return false
 	}
 	current := state.session.Current()
@@ -87,7 +87,7 @@ func (state *model) ghostSuggestionValid() bool {
 
 func (state *model) onEditorTypingForGhost() {
 	state.clearAIGhost()
-	if !state.labEnabled(labGhostText) || !state.aiEnabled() {
+	if !state.labEnabled(labGhostText) || !state.ai.aiEnabled() {
 		return
 	}
 	if _, ok := state.currentGhostCaretByte(); !ok {
@@ -105,7 +105,7 @@ func (state *model) onEditorTypingForGhost() {
 }
 
 func (state *model) requestAIGhostCompletion() bool {
-	if !state.labEnabled(labGhostText) || !state.aiEnabled() {
+	if !state.labEnabled(labGhostText) || !state.ai.aiEnabled() {
 		return false
 	}
 	current := state.session.Current()
@@ -154,7 +154,7 @@ func (state *model) requestAIGhostCompletion() bool {
 			return
 		}
 		_ = state.dispatchUIAsync(context.Background(), func() {
-			if state.ai.ghost.seq != seq || !state.labEnabled(labGhostText) || !state.aiEnabled() {
+			if state.ai.ghost.seq != seq || !state.labEnabled(labGhostText) || !state.ai.aiEnabled() {
 				return
 			}
 			cur := state.session.Current()
@@ -279,7 +279,7 @@ func (state *model) onAIGhostKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Release {
 		return gfx.EventResult{}
 	}
-	if (event.Text == "\\" || event.Key == gfx.KeySpace) && event.Modifiers == gfx.ModifierAlt && state.labEnabled(labGhostText) && state.aiEnabled() {
+	if (event.Text == "\\" || event.Key == gfx.KeySpace) && event.Modifiers == gfx.ModifierAlt && state.labEnabled(labGhostText) && state.ai.aiEnabled() {
 		if state.requestAIGhostCompletion() {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}

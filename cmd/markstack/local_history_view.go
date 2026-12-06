@@ -31,8 +31,8 @@ var (
 	localHistoryModeFullID = controlTree.ID(page, "local-history-mode-full")
 )
 
-func (state *model) onLocalHistoryScroll(event gfx.ScrollEvent) gfx.EventResult {
-	h := &state.panels.localHistory
+func (state *studioPanelsState) onLocalHistoryScroll(event gfx.ScrollEvent) gfx.EventResult {
+	h := &state.localHistory
 	if !h.open {
 		return gfx.EventResult{}
 	}

@@ -370,15 +370,15 @@ func (state *model) applyWholeBlockStyle(marker string) {
 	}
 }
 
-func (state *model) resetRenderedInputHistory() {
-	selection := state.rich.input.Selection()
-	if state.rich.input.Caret() == selection.Start {
+func (state *renderedEditor) resetRenderedInputHistory() {
+	selection := state.input.Selection()
+	if state.input.Caret() == selection.Start {
 		selection.Start, selection.End = selection.End, selection.Start
 	}
-	state.rich.input = text.NewEditor(state.rich.block.Visible)
-	state.rich.input.SetSelection(selection)
-	state.rich.typed = false
-	state.rich.imeState.pendingCross = false
+	state.input = text.NewEditor(state.block.Visible)
+	state.input.SetSelection(selection)
+	state.typed = false
+	state.imeState.pendingCross = false
 }
 
 func (state *model) resetRenderedFormatHistory(before string) {
@@ -391,7 +391,7 @@ func (state *model) resetRenderedFormatHistoryWithContinuation(before string, co
 		rich.linkTail.continueSourceEnd = 0
 	}
 	selection := directedCodeSelection(rich.input)
-	state.resetRenderedInputHistory()
+	state.rich.resetRenderedInputHistory()
 	rich.linkTail.continuePending = continueLink
 	if continueLink {
 		rich.linkTail.continueCaret = max(selection.Start, selection.End)

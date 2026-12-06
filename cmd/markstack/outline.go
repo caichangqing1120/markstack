@@ -251,7 +251,7 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 		rows = panel.visibleRows(query)
 		top = bounds.Y + 71
 	case workspace.RichHTMLKind:
-		state.outlines = state.richHTMLHeadingEntries()
+		state.outlines = state.html.richHTMLHeadingEntries()
 		canvas.Clip(ui.Rect{X: bounds.X + 6, Y: top, Width: bounds.Width - 12, Height: bounds.Height - 40})
 		for index, entry := range state.outlines {
 			row := ui.Rect{X: bounds.X + 7, Y: top + 5 + float32(index)*30, Width: bounds.Width - 14, Height: 27}

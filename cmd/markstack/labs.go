@@ -62,7 +62,7 @@ func (state *model) syncLabsLifecycle(prev session.LabsFlags, prevGhost bool) {
 	}
 	if !state.labEnabled(labMCPServer) {
 		if state.mcp.server != nil {
-			state.stopMCPServer()
+			state.mcp.stopMCPServer()
 		}
 		if state.settings.section == settingsMCP {
 			state.settings.section = settingsLabs

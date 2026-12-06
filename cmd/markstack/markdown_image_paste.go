@@ -180,7 +180,7 @@ func readMarkdownImageFile(path string) ([]byte, string, error) {
 	return data, sanitizeMarkdownImageAlt(path), nil
 }
 
-func (state *model) pickMarkdownImage(document *session.Document) (string, error) {
+func pickMarkdownImage(document *session.Document) (string, error) {
 	if document.Path == "" {
 		return "", errors.New("请先保存 Markdown 文件，再插入图片")
 	}
@@ -512,7 +512,7 @@ func (state *model) applyImagePaste() {
 			return
 		}
 	}
-	state.clearImagePaste()
+	state.imageHost.clearImagePaste()
 	state.message = ""
 	state.rich, state.selection = renderedEditor{}, renderedSelection{}
 	if state.mode == renderedMode || state.mode == readMode {
@@ -528,10 +528,10 @@ func (state *model) applyImagePaste() {
 	state.invalidator.Invalidate()
 }
 
-func (state *model) clearImagePaste() {
-	if pending := state.imageHost.paste; pending != nil {
+func (state *imageHostState) clearImagePaste() {
+	if pending := state.paste; pending != nil {
 		pending.scan.stop()
-		state.imageHost.paste = nil
+		state.paste = nil
 	}
 }
 
@@ -582,7 +582,7 @@ func (state *model) paintImagePasteBanner(canvas *gfx.Canvas, theme ui.Theme, pa
 	if ready {
 		paintStyledButton(canvas, imagePasteActionID, action, "", gfx.Icon{}, ui.Rect{X: dismissBounds.X - 160, Y: actionsY, Width: 152, Height: 28}, btnPrimary, false, !canInsert, palette, state.applyImagePaste)
 	}
-	paintStyledButton(canvas, imagePasteDiscardID, dismiss, "", gfx.Icon{}, dismissBounds, btnSecondary, false, false, palette, state.clearImagePaste)
+	paintStyledButton(canvas, imagePasteDiscardID, dismiss, "", gfx.Icon{}, dismissBounds, btnSecondary, false, false, palette, state.imageHost.clearImagePaste)
 	bounds.Y += height
 	bounds.Height = max(0, bounds.Height-height)
 	return bounds

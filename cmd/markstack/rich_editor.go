@@ -418,7 +418,7 @@ func (state *model) refuseRenderedInput(previous, replacement string) {
 		if i := locator.BlockAt(rich.block.Start); i >= 0 {
 			sel = editing.TextSelection(locator.VisibleToSource(i, from), locator.VisibleToSourceUpstream(i, to))
 			r := command.InsertText([]byte(rich.source), sel, string(newRunes[start:newEnd]), state.session.Current().Newline())
-			r = state.validateRenderedReplacement(r, replacement)
+			r = state.rich.validateRenderedReplacement(r, replacement)
 			if r.Err == nil {
 				state.applyMarkdownCommand(sel, r, true)
 				return

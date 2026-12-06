@@ -16,7 +16,7 @@ import (
 )
 
 func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
-	defer state.enterUI()()
+	defer state.runtime.enterUI()()
 	if state.quickCapture.open {
 		if result := state.onQuickCaptureKey(event); result.Handled {
 			return result
@@ -39,7 +39,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	}
 	if state.updates.prompt {
 		if event.Key == gfx.KeyEscape {
-			state.dismissUpdatePrompt()
+			state.updates.dismissUpdatePrompt()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		if event.Key == gfx.KeyTab || event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace {
@@ -86,7 +86,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		// menu here would deactivate the native input before its IME can finish.
 		if event.Key == gfx.KeyEscape && compositionFocus == (gfx.ID{}) {
 			state.chrome.fileMenuOpen = false
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.fileMenuTrigger()}
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.chrome.fileMenuTrigger()}
 		}
 		if compositionFocus == (gfx.ID{}) && event.Modifiers&^gfx.ModifierShift == 0 {
 			if target, handled := state.chrome.fileMenuScroll.Navigate(event.Key, event.Target, true); handled {
@@ -312,7 +312,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		for _, b := range state.html.parsed.Blocks {
 			if flat < len(b.Leaves) {
 				l := b.Leaves[flat]
-				state.selectHTMLCard(l.Start, l.End)
+				state.html.selectHTMLCard(l.Start, l.End)
 				return state.openHTMLAtomicInterior()
 			}
 			flat -= len(b.Leaves)
@@ -322,7 +322,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return state.activateHTMLLeaf(index)
 	}
 	if index, ok := event.Target.In(htmlBlocks); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
-		return state.selectHTMLBlock(index)
+		return state.html.selectHTMLBlock(index)
 	}
 	if event.Target == renderedSelectionID && state.selection.active && !event.Release {
 		if (event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete) && (event.Modifiers == 0 || event.Modifiers == primaryModifier()) {
@@ -363,10 +363,10 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return state.extendRenderedSelection(index + 1)
 		}
 	}
-	if event.Target == codeInputID && state.codeBlock.active && event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.codeBlockComposing() {
+	if event.Target == codeInputID && state.codeBlock.active && event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.codeBlock.codeBlockComposing() {
 		return gfx.EventResult{Handled: true, Focus: codeInputID}
 	}
-	if event.Target == codeInputID && state.codeBlock.active && state.codeBlock.input != nil && !state.codeBlockComposing() && !event.Release {
+	if event.Target == codeInputID && state.codeBlock.active && state.codeBlock.input != nil && !state.codeBlock.codeBlockComposing() && !event.Release {
 		input := state.codeBlock.input
 		value := input.String()
 		if event.Key == gfx.KeyEscape && state.hasCardDraft() {
@@ -412,11 +412,11 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		}
 	}
 	if event.Target == richInputID && state.mode == renderedMode {
-		if event.Key == gfx.KeyEscape && !state.richComposing() && state.hasCardDraft() {
+		if event.Key == gfx.KeyEscape && !state.rich.richComposing() && state.hasCardDraft() {
 			state.discardCardDraft()
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 		}
-		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.richComposing() {
+		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.rich.richComposing() {
 			if result := state.indentRenderedList(event.Modifiers&gfx.ModifierShift != 0); result.Handled {
 				return result
 			}
@@ -458,11 +458,11 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	if event.Target == tableInputID && state.table.active {
-		if event.Key == gfx.KeyEscape && !state.tableComposing() && state.hasCardDraft() {
+		if event.Key == gfx.KeyEscape && !state.table.tableComposing() && state.hasCardDraft() {
 			state.discardCardDraft()
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
 		}
-		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.tableComposing() {
+		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.table.tableComposing() {
 			return state.navigateTableCell(event.Modifiers&gfx.ModifierShift != 0)
 		}
 		if event.Key == gfx.KeyEnter {
@@ -476,7 +476,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		if result := state.moveTableBoundary(event); result.Handled {
 			return result
 		}
-		if !state.tableComposing() {
+		if !state.table.tableComposing() {
 			movement, extend := components.TextareaMovementForKey(event.Key, event.Modifiers)
 			switch movement {
 			case components.TextareaMoveLineStart, components.TextareaMoveTextStart:
@@ -492,9 +492,9 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		if state.html.atomic {
 			switch event.Key {
 			case gfx.KeyUp:
-				return state.htmlAtomicGap(editing.GapBeforeBlock)
+				return state.html.htmlAtomicGap(editing.GapBeforeBlock)
 			case gfx.KeyDown:
-				return state.htmlAtomicGap(editing.GapAfterBlock)
+				return state.html.htmlAtomicGap(editing.GapAfterBlock)
 			case gfx.KeyBackspace, gfx.KeyDelete:
 				state.onHTMLAtomicText(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteBackward})
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
@@ -504,7 +504,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		if event.Key == gfx.KeyEnter {
 			return state.insertHTMLParagraph()
 		}
-		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.htmlComposing() {
+		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.html.htmlComposing() {
 			if result := state.navigateHTMLTable(event.Modifiers&gfx.ModifierShift != 0); result.Handled {
 				return result
 			}
@@ -536,11 +536,11 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 }
 
 func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
-	defer state.enterUI()()
+	defer state.runtime.enterUI()()
 	if event.Kind == gfx.PointerDown {
 		state.lastPointerModifiers = event.Modifiers
 	}
-	if result, handled := state.onVaultGraphPointer(event); handled {
+	if result, handled := state.panels.onVaultGraphPointer(event); handled {
 		return result
 	}
 	if result, handled := state.onGutterPointer(event); handled {
@@ -640,7 +640,7 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		}
 		return result
 	}
-	if result := state.onTableMenuScrollPointer(event); result.Handled {
+	if result := state.table.onTableMenuScrollPointer(event); result.Handled {
 		return result
 	}
 	if state.session.Pending() != nil || event.Button != gfx.PointerButtonPrimary {
@@ -736,7 +736,7 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if index, ok := event.Target.In(renderedTableCells); ok {
 		return state.activateTableCell(index)
 	}
-	if event.Target.IsZero() && state.mode == renderedMode && state.codeBlock.active && !state.codeBlockComposing() &&
+	if event.Target.IsZero() && state.mode == renderedMode && state.codeBlock.active && !state.codeBlock.codeBlockComposing() &&
 		contains(state.previewRect, ui.Point{X: event.X, Y: event.Y}) && !contains(state.codeBlock.cardRect, ui.Point{X: event.X, Y: event.Y}) &&
 		!state.chrome.fileMenuOpen && state.chrome.formatMenu.trigger.IsZero() && !state.persistence.recentOpen && state.tree.fileAction != fileActionTrashConfirm &&
 		!state.chrome.headingMenuOpen && !state.chrome.linkOpen && state.codeBlock.languageInput == nil && state.slash.documentID == 0 && !state.selection.active && !closedHeadingMenu {
@@ -798,44 +798,44 @@ func (state *model) navigateOutline(index int) bool {
 }
 
 func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
-	defer state.enterUI()()
+	defer state.runtime.enterUI()()
 	if result := state.scrollMCPPicker(event); result.Handled {
 		return result
 	}
-	if result := state.onAISwitcherScroll(event); result.Handled {
+	if result := state.ai.onAISwitcherScroll(event); result.Handled {
 		return result
 	}
 	if state.renderedContext.open {
-		return state.scrollRenderedContext(event)
+		return state.renderedContext.scrollRenderedContext(event)
 	}
 	if result := state.onUpdatePromptScroll(event); result.Handled {
 		return result
 	}
-	if result := state.onPresentationScroll(event); result.Handled {
+	if result := state.panels.onPresentationScroll(event); result.Handled {
 		return result
 	}
-	if result := state.onChangesetScroll(event); result.Handled {
+	if result := state.panels.onChangesetScroll(event); result.Handled {
 		return result
 	}
-	if result := state.onVaultHealthScroll(event); result.Handled {
+	if result := state.panels.onVaultHealthScroll(event); result.Handled {
 		return result
 	}
-	if result := state.onVaultGraphScroll(event); result.Handled {
+	if result := state.panels.onVaultGraphScroll(event); result.Handled {
 		return result
 	}
-	if result := state.onManuscriptBinderScroll(event); result.Handled {
+	if result := state.panels.onManuscriptBinderScroll(event); result.Handled {
 		return result
 	}
-	if result := state.onHoverPreviewScroll(event); result.Handled {
+	if result := state.panels.onHoverPreviewScroll(event); result.Handled {
 		return result
 	}
-	if result := state.onSyncConflictScroll(event); result.Handled {
+	if result := state.sync.onSyncConflictScroll(event); result.Handled {
 		return result
 	}
-	if result := state.onReferencePaneScroll(event); result.Handled {
+	if result := state.panels.onReferencePaneScroll(event); result.Handled {
 		return result
 	}
-	if result := state.onLocalHistoryScroll(event); result.Handled {
+	if result := state.panels.onLocalHistoryScroll(event); result.Handled {
 		return result
 	}
 	if state.palette.query != nil {
@@ -860,7 +860,7 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if !state.chrome.formatMenu.trigger.IsZero() {
 		return gfx.EventResult{Handled: true, Repaint: state.chrome.formatMenu.scroll.Wheel(event)}
 	}
-	if result := state.scrollTableMenu(event); result.Handled {
+	if result := state.table.scrollTableMenu(event); result.Handled {
 		return result
 	}
 	if state.settingsOpen {
@@ -890,7 +890,7 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if result := state.onAIChatScroll(event); result.Handled {
 		return result
 	}
-	if result := state.scrollCodeLanguage(event); result.Handled {
+	if result := state.codeBlock.scrollCodeLanguage(event); result.Handled {
 		return result
 	}
 	point := ui.Point{X: event.X, Y: event.Y}

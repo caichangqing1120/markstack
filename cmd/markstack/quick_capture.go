@@ -59,11 +59,11 @@ func (state *model) installGlobalQuickCapture() {
 	}
 }
 
-func (state *model) ensureQuickCaptureEditor() *text.Editor {
-	if state.quickCapture.editor == nil {
-		state.quickCapture.editor = text.NewEditor("")
+func (state *quickCaptureState) ensureQuickCaptureEditor() *text.Editor {
+	if state.editor == nil {
+		state.editor = text.NewEditor("")
 	}
-	return state.quickCapture.editor
+	return state.editor
 }
 
 func (state *model) toggleQuickCapture() {
@@ -78,7 +78,7 @@ func (state *model) openQuickCaptureModal() {
 	if !state.pendingCompositionFocus().IsZero() {
 		return
 	}
-	state.ensureQuickCaptureEditor()
+	state.quickCapture.ensureQuickCaptureEditor()
 	state.quickCapture.open = true
 	state.quickCapture.returnFocus = state.aiDocumentFocus()
 	state.focusRequest = quickCaptureInputID
@@ -115,7 +115,7 @@ func (state *model) commitQuickCapture(openAfter bool) bool {
 		}
 		return false
 	}
-	now := state.currentDailyClock()
+	now := state.aux.currentDailyClock()
 	stamp := now.Format("15:04")
 	normalizedRaw := strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", " "), "\n", " ")
 	entryLine := "- " + stamp + " " + normalizedRaw
@@ -255,7 +255,7 @@ func (state *model) paintQuickCaptureModal(canvas *gfx.Canvas, theme ui.Theme, p
 		state.quickCapture.rect = ui.Rect{}
 		return
 	}
-	editor := state.ensureQuickCaptureEditor()
+	editor := state.quickCapture.ensureQuickCaptureEditor()
 	local := state.local
 	boxW := min(float32(520), viewport.Width-28)
 	boxH := float32(138)
@@ -287,7 +287,7 @@ func (state *model) paintQuickCaptureModal(canvas *gfx.Canvas, theme ui.Theme, p
 
 	pad := float32(14)
 	inner := box.Inset(gfx.All(pad))
-	now := state.currentDailyClock()
+	now := state.aux.currentDailyClock()
 	title := local("⚡ 灵感速记 · Daily Capture", "⚡ Quick Capture · Daily Note")
 	sub := now.Format("2006-01-02 15:04")
 	subW := canvas.TextWidth(sub, palette.textSize(11)) + 4

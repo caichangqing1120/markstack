@@ -17,10 +17,10 @@ import (
 // composition text, so a block or mode switch can keep the marked text and its
 // focus instead of clearing the editor that holds it.
 func (state *model) pendingCompositionFocus() gfx.ID {
-	if state.rich.active && state.rich.input != nil && state.richComposing() {
+	if state.rich.active && state.rich.input != nil && state.rich.richComposing() {
 		return richInputID
 	}
-	if state.codeBlock.active && state.codeBlockComposing() {
+	if state.codeBlock.active && state.codeBlock.codeBlockComposing() {
 		return codeInputID
 	}
 	if state.codeBlock.languageInput != nil {
@@ -28,10 +28,10 @@ func (state *model) pendingCompositionFocus() gfx.ID {
 			return codeLanguageInputID
 		}
 	}
-	if state.table.active && state.table.input != nil && state.tableComposing() {
+	if state.table.active && state.table.input != nil && state.table.tableComposing() {
 		return tableInputID
 	}
-	if state.html.active && state.html.input != nil && state.htmlComposing() {
+	if state.html.active && state.html.input != nil && state.html.htmlComposing() {
 		return htmlInputID
 	}
 	if current := state.session.Current(); current != nil && current.Composing() {
@@ -118,7 +118,7 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, error) {
 	if event.Kind == app.TextCommandEvent && (event.Command == app.TextMoveWordRight || event.Command == app.TextMoveLineEnd) && state.ghostSuggestionValid() {
 		if state.acceptAIGhost(true) {
-			return state.m2TextResult(), nil
+			return state.rich.m2TextResult(), nil
 		}
 	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll && state.expandSelectAllRendered(state.rich.input) {
@@ -166,12 +166,12 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 
 	if _, composing := rich.input.Composition(); !composing && state.slashTextEvent(event) {
 		state.invalidator.Invalidate()
-		return state.m2TextResult(), nil
+		return state.rich.m2TextResult(), nil
 	}
 	if state.slash.documentID != 0 && event.Kind == app.TextCommandEvent && event.Command == app.TextInsertNewline {
 		if result := state.onSlashKey(gfx.KeyEvent{Key: gfx.KeyEnter, Target: richInputID}); result.Handled {
 			state.focusRequest = result.Focus
-			return state.m2TextResult(), nil
+			return state.rich.m2TextResult(), nil
 		}
 	}
 	if current := state.session.Current(); current != nil && rich.active && rich.documentID == current.ID && rich.source == current.Text() && !rich.imeState.pendingCross && rich.input.String() != rich.block.Visible {
@@ -193,12 +193,12 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			if result := state.enterM2Marker(); result.Handled {
 				state.focusRequest = result.Focus
 				state.invalidator.Invalidate()
-				return state.m2TextResult(), nil
+				return state.rich.m2TextResult(), nil
 			}
 			if result := state.insertRenderedNewline(); result.Handled {
 				state.focusRequest = result.Focus
 				state.invalidator.Invalidate()
-				return state.m2TextResult(), nil
+				return state.rich.m2TextResult(), nil
 			}
 		}
 	}
@@ -289,7 +289,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 	}
 	if state.deleteRenderedHeading(event) {
 		state.invalidator.Invalidate()
-		return state.m2TextResult(), nil
+		return state.rich.m2TextResult(), nil
 	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteBackward {
 		if result := state.mergeRenderedParagraph(); result.Handled {
@@ -315,7 +315,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			return next, nil
 		}
 	}
-	if event.Kind == app.TextCommandEvent && !state.richComposing() {
+	if event.Kind == app.TextCommandEvent && !state.rich.richComposing() {
 		if next, handled := state.handleRichHorizontalTextCommand(event.Command); handled {
 			return next, nil
 		}
@@ -389,7 +389,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 					}
 					r := command.InsertText([]byte(rich.source), sel, replacement, state.session.Current().Newline())
 					expected := rich.block.Visible[:startByte] + replacement + rich.block.Visible[endByte:]
-					r = state.validateRenderedReplacement(r, expected)
+					r = state.rich.validateRenderedReplacement(r, expected)
 					state.applyMarkdownCommand(sel, r, true)
 					return renderedInputState(state.rich.input), nil
 				}
@@ -429,7 +429,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			end := len(value) - (len(before) - to)
 			if from <= end && end <= len(value) && strings.HasPrefix(value, before[:from]) && strings.HasSuffix(value, before[to:]) {
 				sel := *rich.imeState.compositionSelection
-				r := state.validateRenderedReplacement(command.InsertText([]byte(rich.source), sel, value[from:end], state.session.Current().Newline()), value)
+				r := state.rich.validateRenderedReplacement(command.InsertText([]byte(rich.source), sel, value[from:end], state.session.Current().Newline()), value)
 				if r.Err != nil {
 					state.refuseRenderedInput(before, value)
 					state.message = r.Err.Error()
@@ -454,15 +454,15 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		state.onEditorTypingForGhost()
 		if _, pending := rich.input.Composition(); !pending && (previous != rich.input.String() || composing && rich.block.Visible != rich.input.String()) {
 			if event.Kind == app.TextInsert && !composing && state.updateM2Typing(beforeSelection.End) {
-				return state.m2TextResult(), nil
+				return state.rich.m2TextResult(), nil
 			}
 			if composing && rich.block.Kind == markdownedit.Paragraph && (m2Marker.MatchString(rich.input.String()) || m2SpaceKind(rich.input.String()) != "") {
 				if start, end, ok := state.m2ParagraphRange(); ok && state.stageM2Literal(start, end, rich.input.String(), beforeSelection.End, markdownedit.Paragraph) {
-					return state.m2TextResult(), nil
+					return state.rich.m2TextResult(), nil
 				}
 			}
 			if state.syncM2Literal(beforeSelection.End) {
-				return state.m2TextResult(), nil
+				return state.rich.m2TextResult(), nil
 			}
 		}
 		if previous != "" && rich.input.String() == "" {

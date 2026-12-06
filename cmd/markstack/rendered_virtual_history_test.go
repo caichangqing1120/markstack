@@ -105,7 +105,7 @@ func TestRenderedVirtualHistoryReplaysEmptyParagraphsAndLists(test *testing.T) {
 					check := func(position int) {
 						context.Helper()
 						wanted := scenario.stages[position]
-						if state.mode != renderedMode || !state.rich.active || state.rich.virtual != wanted.virtual || state.rich.index != wanted.row || state.rich.input.String() != wanted.visible || state.rich.input.Selection() != (text.Range{Start: wanted.caret, End: wanted.caret}) || state.virtualParagraphDepth() != wanted.depth || driver.Snapshot().Focused != richInputID {
+						if state.mode != renderedMode || !state.rich.active || state.rich.virtual != wanted.virtual || state.rich.index != wanted.row || state.rich.input.String() != wanted.visible || state.rich.input.Selection() != (text.Range{Start: wanted.caret, End: wanted.caret}) || state.rich.virtualParagraphDepth() != wanted.depth || driver.Snapshot().Focused != richInputID {
 							context.Fatalf("virtual history lost stage%d: mode=%v active=%v virtual=%v row=%d source=%q selection=%+v message=%q", position, state.mode, state.rich.active, state.rich.virtual, state.rich.index, state.session.Current().Text(), state.session.Current().Editor.Selection(), state.message)
 						}
 						bytes := append([]byte{0xef, 0xbb, 0xbf}, []byte(strings.ReplaceAll(prefix+wanted.body+suffix, "\n", "\r\n"))...)
@@ -261,7 +261,7 @@ func TestRenderedVirtualHistorySharesSourceCapacity(test *testing.T) {
 				position = 4 + operation
 			}
 			wanted := strings.ReplaceAll(prefix+"abcd", "\n", "\r\n") + strings.Repeat("\r\n", position+2)
-			if state.mode != renderedMode || !state.rich.active || !state.rich.virtual || state.rich.input.String() != "" || state.virtualParagraphDepth() != position-1 || state.session.Current().Text() != wanted {
+			if state.mode != renderedMode || !state.rich.active || !state.rich.virtual || state.rich.input.String() != "" || state.rich.virtualParagraphDepth() != position-1 || state.session.Current().Text() != wanted {
 				test.Fatalf("virtual capacity replay lost Source unit%d", position)
 			}
 		}

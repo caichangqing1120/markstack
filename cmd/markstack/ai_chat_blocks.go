@@ -61,7 +61,7 @@ func aiDarkCodeColor(lightHex string, dark bool, fallback ui.Color) ui.Color {
 	return parseCodeColorHex(lightHex, fallback)
 }
 
-func (state *model) ensureAIChatMessageBlocks(message *aiChatMessage) {
+func ensureAIChatMessageBlocks(message *aiChatMessage) {
 	if message.blocksText == message.text && (message.text == "" || len(message.blocks) > 0) {
 		return
 	}
@@ -122,7 +122,7 @@ func splitHighlightLines(source, lang string) [][]aiCodeSpan {
 	return lines
 }
 
-func (state *model) measureAIChatBodyHeight(canvas *gfx.Canvas, message *aiChatMessage, width, size, lineHeight float32) float32 {
+func measureAIChatBodyHeight(canvas *gfx.Canvas, message *aiChatMessage, width, size, lineHeight float32) float32 {
 	var bodyH float32
 	if message.reasoning != "" {
 		bodyH += 24
@@ -131,7 +131,7 @@ func (state *model) measureAIChatBodyHeight(canvas *gfx.Canvas, message *aiChatM
 			bodyH += float32(len(rows))*max(15, lineHeight-2) + 12
 		}
 	}
-	state.ensureAIChatMessageBlocks(message)
+	ensureAIChatMessageBlocks(message)
 	if !aiMessageHasCodeBlocks(message) {
 		if message.wrappedText != message.text || message.wrapWidth != width || message.wrapSize != size {
 			message.wrappedText, message.wrapWidth, message.wrapSize = message.text, width, size
@@ -237,7 +237,7 @@ func (state *model) paintAIChatReasoning(canvas *gfx.Canvas, palette colors, vie
 }
 
 func (state *model) paintAIChatBody(canvas *gfx.Canvas, palette colors, viewport ui.Rect, index int, message *aiChatMessage, line ui.Rect, size, lineHeight float32, canInsert bool) float32 {
-	state.ensureAIChatMessageBlocks(message)
+	ensureAIChatMessageBlocks(message)
 	if !aiMessageHasCodeBlocks(message) {
 		ink := palette.ink
 		if message.text == "" {
@@ -314,7 +314,7 @@ func (state *model) paintAIChatBody(canvas *gfx.Canvas, palette colors, viewport
 
 func (state *model) retryAIChatMessage(index int) bool {
 	panel := &state.aiChat
-	if panel.cancel != nil || state.aiChatComposing() || index <= 0 || index >= len(panel.messages) {
+	if panel.cancel != nil || state.aiChat.aiChatComposing() || index <= 0 || index >= len(panel.messages) {
 		return false
 	}
 	if panel.messages[index].role != "assistant" || panel.messages[index-1].role != "user" {

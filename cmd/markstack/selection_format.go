@@ -112,7 +112,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 			}
 		}
 	case tableInputID:
-		if state.mode != renderedMode || !state.table.active || state.table.input == nil || !state.aiEnabled() {
+		if state.mode != renderedMode || !state.table.active || state.table.input == nil || !state.ai.aiEnabled() {
 			return
 		}
 		selection = state.table.input.Selection()
@@ -131,7 +131,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		state.paintFloatingAIOnly(canvas, palette, clip, anchor, focus)
 		return
 	case codeInputID:
-		if state.mode != renderedMode || !state.codeBlock.active || state.codeBlock.input == nil || !state.aiEnabled() {
+		if state.mode != renderedMode || !state.codeBlock.active || state.codeBlock.input == nil || !state.ai.aiEnabled() {
 			return
 		}
 		selection = state.codeBlock.input.Selection()
@@ -154,7 +154,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 	const height = float32(34)
 	width := min(float32(268), clip.Width-8)
 	aiWidth := float32(0)
-	if state.aiEnabled() {
+	if state.ai.aiEnabled() {
 		if _, _, selected := state.aiSelectionRange(focus); selected {
 			aiWidth = min(43, max(0, clip.Width-8-width))
 			if aiWidth < 32 {

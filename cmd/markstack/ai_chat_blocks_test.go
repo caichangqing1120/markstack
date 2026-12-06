@@ -18,7 +18,7 @@ func TestAIChatBlocksAndReasoningMeasure(t *testing.T) {
 		reasoning:     "First analyze imports, then write idiomatic Go.",
 		text:          "Here is a snippet:\n\n```go\nfunc hello() {}\n```\n",
 	}
-	state.ensureAIChatMessageBlocks(&msg)
+	ensureAIChatMessageBlocks(&msg)
 	if !aiMessageHasCodeBlocks(&msg) {
 		t.Fatal("expected parsed code block")
 	}

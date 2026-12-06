@@ -197,7 +197,7 @@ func (state *model) applyPreferences(next session.Preferences) error {
 				state.startUpdateDownload()
 			}
 		} else {
-			state.stopAutomaticUpdates()
+			state.updates.stopAutomaticUpdates()
 		}
 	}
 	if !next.TypewriterMode {
@@ -205,7 +205,7 @@ func (state *model) applyPreferences(next session.Preferences) error {
 		state.sourceShift = 0
 	}
 	if !next.AutoSave {
-		state.stopAutoSave()
+		state.persistence.stopAutoSave()
 	}
 	state.dark = next.Dark
 	state.applyNativeAppearance()
@@ -293,12 +293,12 @@ func (state *model) selectSettingsSection(section settingsSection) {
 	}
 	state.imageHost.closeForm()
 	state.sync.closeForm()
-	state.closeAIMCPForm()
+	state.ai.closeAIMCPForm()
 	state.settings = settingsPanel{section: section}
 	if section == settingsImageHost {
 		state.initImageHostForm()
 	} else if section == settingsSync {
-		state.initSyncForm()
+		state.sync.initSyncForm()
 	} else if section == settingsAI || section == settingsMCP {
 		state.initAIMCPForm()
 	}
@@ -625,7 +625,7 @@ func (state *model) dismissSettings() {
 	} else {
 		state.imageHost.closeForm()
 		state.sync.closeForm()
-		state.closeAIMCPForm()
+		state.ai.closeAIMCPForm()
 		state.settings.capturing = keybindings.None
 		state.settingsOpen = false
 	}

@@ -28,8 +28,8 @@ type mediaThumbEntry struct {
 	height int
 }
 
-func (state *model) mediaThumb(root, relative string) mediaThumbEntry {
-	panel := &state.media.manager
+func (state *mediaCacheState) mediaThumb(root, relative string) mediaThumbEntry {
+	panel := &state.manager
 	if root == "" || relative == "" {
 		return mediaThumbEntry{loaded: true}
 	}
@@ -120,8 +120,8 @@ func paintMediaThumbBox(canvas *gfx.Canvas, entry mediaThumbEntry, relative stri
 	}, palette.muted)
 }
 
-func (state *model) activeMediaPreview(rows []markdownmedia.AuditedImage) *markdownmedia.AuditedImage {
-	panel := &state.media.manager
+func (state *mediaCacheState) activeMediaPreview(rows []markdownmedia.AuditedImage) *markdownmedia.AuditedImage {
+	panel := &state.manager
 	if len(rows) == 0 {
 		return nil
 	}
@@ -151,7 +151,7 @@ func (state *model) paintMediaPreviewPane(canvas *gfx.Canvas, palette colors, bo
 		canvas.LabelCenter(state.local("选择图片以预览详情", "Select an image to preview"), bounds, gfx.TextStyle{Size: state.uiSize(12), Color: palette.muted})
 		return
 	}
-	entry := state.mediaThumb(state.media.manager.root, image.Relative)
+	entry := state.media.mediaThumb(state.media.manager.root, image.Relative)
 	stageH := min(float32(196), max(112, bounds.Height*0.52))
 	stage := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: stageH}
 	canvas.RoundedBorder(stage, radiusMD, 1, palette.border, palette.bar)

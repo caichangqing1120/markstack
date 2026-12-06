@@ -180,8 +180,8 @@ func (state *model) onRenderedContextKey(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{}
 }
 
-func (state *model) scrollRenderedContext(event gfx.ScrollEvent) gfx.EventResult {
-	menu := &state.renderedContext
+func (state *renderedContextMenu) scrollRenderedContext(event gfx.ScrollEvent) gfx.EventResult {
+	menu := state
 	point := ui.Point{X: event.X, Y: event.Y}
 	if menu.submenu.IsAnyOpen() && contains(menu.tableRect, point) {
 		return gfx.EventResult{Handled: true, Repaint: menu.tableScroll.Wheel(event)}

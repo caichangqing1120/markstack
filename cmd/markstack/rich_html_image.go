@@ -73,7 +73,7 @@ func (state *model) onHTMLImagePointer(event gfx.PointerEvent) gfx.EventResult {
 				if flat < len(block.Leaves) {
 					leaf := block.Leaves[flat]
 					if leaf.ImageSource != "" {
-						state.selectHTMLCard(leaf.Start, leaf.End)
+						state.html.selectHTMLCard(leaf.Start, leaf.End)
 						if event.ClickCount == 2 {
 							return state.openHTMLAtomicInterior()
 						}

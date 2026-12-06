@@ -31,7 +31,7 @@ func (state *model) canSafeRenderedContextInline(menu renderedContextMenu, comma
 	if command == cmdLink {
 		destination = "https://example.com"
 	}
-	sel, ok := state.contextInlineSelection(menu.selection)
+	sel, ok := state.rich.contextInlineSelection(menu.selection)
 	if !ok {
 		return false
 	}
@@ -52,7 +52,7 @@ func (state *model) performSafeRenderedContextInline(menu renderedContextMenu, c
 		return result
 	}
 	if command == cmdLink {
-		sel, _ := state.contextInlineSelection(menu.selection)
+		sel, _ := state.rich.contextInlineSelection(menu.selection)
 		from, to := sel.Anchor, sel.Head
 		selection := text.Range{Start: formatCaretRange(context.source, from).Start, End: formatCaretRange(context.source, to).Start}
 		snapshot := safeRenderedInlineLinkContext{
@@ -65,7 +65,7 @@ func (state *model) performSafeRenderedContextInline(menu renderedContextMenu, c
 		result.Focus = linkInputID
 		return result
 	}
-	sel, ok := state.contextInlineSelection(menu.selection)
+	sel, ok := state.rich.contextInlineSelection(menu.selection)
 	if !ok {
 		return result
 	}
@@ -91,7 +91,7 @@ func (state *model) applySafeRenderedContextLink(link sourceLinkSelection, desti
 		state.dismissLinkEditor()
 		return
 	}
-	sel, ok := state.contextInlineSelection(snapshot.selection)
+	sel, ok := state.rich.contextInlineSelection(snapshot.selection)
 	if !ok {
 		state.dismissLinkEditor()
 		return
@@ -124,8 +124,8 @@ func safeRenderedInlinePatch(source string, block markdownedit.Block, selection 
 	return r.Patches[0], true
 }
 
-func (state *model) contextInlineSelection(selection text.Range) (editing.Selection, bool) {
-	rich := &state.rich
+func (state *renderedEditor) contextInlineSelection(selection text.Range) (editing.Selection, bool) {
+	rich := state
 	if rich.revealState.active != nil && rich.input != nil && rich.input.Selection() == selection {
 		sel := rich.revealState.active.selection(rich.input)
 		return sel, sel.Validate(rich.source) == nil

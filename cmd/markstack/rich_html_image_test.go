@@ -480,7 +480,7 @@ func TestRichHTMLImageInspectorDoesNotInterruptPreedit(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := state.session.Current()
-	if current.Dirty() || current.Editor.CanUndo() || state.html.input != input || !state.htmlComposing() {
+	if current.Dirty() || current.Editor.CanUndo() || state.html.input != input || !state.html.htmlComposing() {
 		t.Fatal("continuing preedit changed the committed state")
 	}
 	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, source) {

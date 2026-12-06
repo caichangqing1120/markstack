@@ -172,9 +172,9 @@ func (state *model) changeImageSource(current *session.Document, patches []markd
 			state.media.imageRenames = make(map[int][]imageRenameEdit)
 		}
 		state.media.imageRenames[current.ID] = appendImageRenameHistory(state.media.imageRenames[current.ID], *rename)
-		state.recordPendingImageRename(current.ID, *rename)
+		state.media.recordPendingImageRename(current.ID, *rename)
 	}
-	state.syncInactiveViewSource(current, before)
+	state.rich.syncInactiveViewSource(current, before)
 	state.media.imageInspector.source, state.media.imageInspector.ref = current.Text(), updated
 	state.invalidator.Invalidate()
 	return nil
@@ -209,7 +209,7 @@ func (state *model) stepMarkdownEdit(current *session.Document, undo bool) bool 
 			state.message = err.Error()
 			return false
 		}
-		state.recordPendingImageRename(current.ID, imageRenameEdit{
+		state.media.recordPendingImageRename(current.ID, imageRenameEdit{
 			documentPath: current.Path,
 			from:         from,
 			to:           to,
@@ -220,37 +220,37 @@ func (state *model) stepMarkdownEdit(current *session.Document, undo bool) bool 
 	return true
 }
 
-func (state *model) recordPendingImageRename(documentID int, edit imageRenameEdit) {
-	if state.media.pendingImageRenames == nil {
-		state.media.pendingImageRenames = make(map[int][]imageRenameEdit)
+func (state *mediaCacheState) recordPendingImageRename(documentID int, edit imageRenameEdit) {
+	if state.pendingImageRenames == nil {
+		state.pendingImageRenames = make(map[int][]imageRenameEdit)
 	}
-	pending := state.media.pendingImageRenames[documentID]
+	pending := state.pendingImageRenames[documentID]
 	if n := len(pending); n > 0 {
 		last := pending[n-1]
 		if last.documentPath == edit.documentPath && last.from == edit.to && last.to == edit.from {
 			pending = pending[:n-1]
 			if len(pending) == 0 {
-				delete(state.media.pendingImageRenames, documentID)
+				delete(state.pendingImageRenames, documentID)
 			} else {
-				state.media.pendingImageRenames[documentID] = pending
+				state.pendingImageRenames[documentID] = pending
 			}
 			return
 		}
 	}
-	state.media.pendingImageRenames[documentID] = append(pending, edit)
+	state.pendingImageRenames[documentID] = append(pending, edit)
 }
 
-func (state *model) commitPendingImageRenames(documentID int) {
-	delete(state.media.pendingImageRenames, documentID)
+func (state *mediaCacheState) commitPendingImageRenames(documentID int) {
+	delete(state.pendingImageRenames, documentID)
 }
 
-func (state *model) rollbackPendingImageRenames(root string, document *session.Document) {
+func (state *mediaCacheState) rollbackPendingImageRenames(root string, document *session.Document) {
 	if document == nil {
 		return
 	}
-	pending := state.media.pendingImageRenames[document.ID]
-	delete(state.media.pendingImageRenames, document.ID)
-	delete(state.media.imageRenames, document.ID)
+	pending := state.pendingImageRenames[document.ID]
+	delete(state.pendingImageRenames, document.ID)
+	delete(state.imageRenames, document.ID)
 	for index := len(pending) - 1; index >= 0; index-- {
 		edit := pending[index]
 		if edit.documentPath == "" || document.Path != edit.documentPath {

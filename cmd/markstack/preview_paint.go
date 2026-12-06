@@ -145,8 +145,8 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 }
 
 func (view *previewView) materializeSingleBlock(canvas *gfx.Canvas, index int) float32 {
-	document := view.lazyDoc
-	if !view.lazyActive || document == nil || index < 0 || index >= len(view.blocks) || index >= len(document.Blocks) {
+	document := view.lazy.doc
+	if !view.lazy.active || document == nil || index < 0 || index >= len(view.blocks) || index >= len(document.Blocks) {
 		return 0
 	}
 	layout := &view.blocks[index]
@@ -156,11 +156,11 @@ func (view *previewView) materializeSingleBlock(canvas *gfx.Canvas, index int) f
 	oldHeight := layout.height
 	block := &document.Blocks[index]
 	isCard := markdownCard(block)
-	_, hasImage := view.lazyImages[index]
-	_, hasMixed := view.lazyMixed[index]
+	_, hasImage := view.lazy.images[index]
+	_, hasMixed := view.lazy.mixed[index]
 	validRange := view.source != "" && block.Start >= 0 && block.End >= block.Start && block.End <= len(view.source)
 	isEditedInline := index == view.editingInline
-	isActiveTable := view.lazyActiveTable != nil && view.lazyActiveTable.renderedIndex == index
+	isActiveTable := view.lazy.activeTable != nil && view.lazy.activeTable.renderedIndex == index
 	canStoreCache := validRange && !isCard && !hasImage && !hasMixed && !isEditedInline && !isActiveTable
 	var blockKey previewBlockCacheKey
 	var rawSource string
@@ -168,7 +168,7 @@ func (view *previewView) materializeSingleBlock(canvas *gfx.Canvas, index int) f
 		rawSource = view.source[block.Start:block.End]
 		blockKey = view.blockCacheKey(document, block, index)
 	}
-	view.layoutBlock(layout, canvas, index, view.lazyStyle, document, view.lazyWidth, view.lazyImages, view.lazyMixed, view.lazyActiveTable, canStoreCache, blockKey, rawSource)
+	view.layoutBlock(layout, canvas, index, view.lazy.style, document, view.lazy.width, view.lazy.images, view.lazy.mixed, view.lazy.activeTable, canStoreCache, blockKey, rawSource)
 	return layout.height - oldHeight
 }
 
@@ -184,12 +184,12 @@ func (view *previewView) updateLocalBlockLayout(canvas *gfx.Canvas, style compon
 	view.links = view.links[:oldLinksLen]
 	layout.base = oldBase
 	layout.tableCellBase = oldTableBase
-	if view.lazyActive {
-		view.lazyStyle = style
-		view.lazyDoc = document
-		view.lazyWidth = width
-		view.lazyImages = images
-		view.lazyMixed = mixed
+	if view.lazy.active {
+		view.lazy.style = style
+		view.lazy.doc = document
+		view.lazy.width = width
+		view.lazy.images = images
+		view.lazy.mixed = mixed
 	}
 	if dh := layout.height - oldHeight; dh != 0 {
 		for i := index + 1; i < len(view.blocks); i++ {
@@ -203,7 +203,7 @@ func (view *previewView) updateLocalBlockLayout(canvas *gfx.Canvas, style compon
 }
 
 func (view *previewView) ensureRangeLaidOut(canvas *gfx.Canvas, start, end int) bool {
-	if !view.lazyActive || view.lazyDoc == nil || len(view.blocks) == 0 {
+	if !view.lazy.active || view.lazy.doc == nil || len(view.blocks) == 0 {
 		return false
 	}
 	start = max(0, start)
@@ -239,14 +239,14 @@ func (view *previewView) ensureRangeLaidOut(canvas *gfx.Canvas, start, end int) 
 }
 
 func (view *previewView) ensureBlockLaidOut(canvas *gfx.Canvas, index int) {
-	if !view.lazyActive || index < 0 || index >= len(view.blocks) || !view.blocks[index].lazyPending {
+	if !view.lazy.active || index < 0 || index >= len(view.blocks) || !view.blocks[index].lazyPending {
 		return
 	}
 	view.ensureRangeLaidOut(canvas, index, index)
 }
 
 func (view *previewView) ensureVisibleLaidOut(canvas *gfx.Canvas, scrollTop, viewHeight float32, pinned ...int) {
-	if !view.lazyActive || len(view.blocks) == 0 {
+	if !view.lazy.active || len(view.blocks) == 0 {
 		return
 	}
 	for _, index := range pinned {
@@ -331,11 +331,11 @@ func (view *previewView) PaintMarked(canvas *gfx.Canvas, paint components.Markdo
 	paint.Look = components.MarkdownLook{Selection: color}
 	paint.Links = 0
 	paint.Selection = marked
-	view.markedCanvas.Reset()
-	view.markedMeasure.canvas = canvas
-	view.markedCanvas.SetTextEngine(&view.markedMeasure)
-	block.view.Paint(&view.markedCanvas, paint)
-	for _, rectangle := range view.markedCanvas.Rectangles() {
+	view.reuse.markedCanvas.Reset()
+	view.reuse.markedMeasure.canvas = canvas
+	view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
+	block.view.Paint(&view.reuse.markedCanvas, paint)
+	for _, rectangle := range view.reuse.markedCanvas.Rectangles() {
 		if rectangle.Color == color {
 			rectangle.Bounds.Y += rectangle.Bounds.Height - 2
 			rectangle.Bounds.Height = 1
@@ -353,20 +353,20 @@ func (view *previewView) PaintFindMatch(canvas *gfx.Canvas, match renderedMatch,
 	if block.kind != markdown.Table && match.end > block.view.TextLen() {
 		return
 	}
-	view.markedCanvas.Reset()
-	view.markedMeasure.canvas = canvas
-	view.markedCanvas.SetTextEngine(&view.markedMeasure)
+	view.reuse.markedCanvas.Reset()
+	view.reuse.markedMeasure.canvas = canvas
+	view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
 	paint := components.MarkdownPaint{
 		X: x + block.inset + block.centerX, Y: y + block.top,
 		Look:      components.MarkdownLook{Selection: color},
 		Selection: base.TextRange{Anchor: match.start, Focus: match.end},
 	}
 	if block.kind == markdown.Table {
-		block.table.paintFindMatch(&view.markedCanvas, paint, match, view.appearance)
+		block.table.paintFindMatch(&view.reuse.markedCanvas, paint, match, view.appearance)
 	} else {
-		block.view.Paint(&view.markedCanvas, paint)
+		block.view.Paint(&view.reuse.markedCanvas, paint)
 	}
-	for _, rectangle := range view.markedCanvas.Rectangles() {
+	for _, rectangle := range view.reuse.markedCanvas.Rectangles() {
 		if rectangle.Color == color {
 			canvas.Fill(rectangle.Bounds, color)
 		}

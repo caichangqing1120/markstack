@@ -28,7 +28,7 @@ func (state *model) captureNavPoint() (navPoint, bool) {
 	}
 	caret := current.Editor.Caret()
 	if state.mode == renderedMode && state.rich.active && state.rich.input != nil {
-		if bStart, ok := state.sourceCaretFromRich(); ok {
+		if bStart, ok := state.rich.sourceCaretFromRich(); ok {
 			caret = utf8.RuneCountInString(current.Text()[:bStart])
 		}
 	}
@@ -40,12 +40,12 @@ func (state *model) captureNavPoint() (navPoint, bool) {
 	}, true
 }
 
-func (state *model) sourceCaretFromRich() (int, bool) {
-	if !state.rich.active || state.rich.input == nil {
+func (state *renderedEditor) sourceCaretFromRich() (int, bool) {
+	if !state.active || state.input == nil {
 		return 0, false
 	}
-	sel := state.rich.input.Selection()
-	return min(state.rich.block.End, state.rich.block.Start+max(0, min(sel.Start, sel.End))), true
+	sel := state.input.Selection()
+	return min(state.block.End, state.block.Start+max(0, min(sel.Start, sel.End))), true
 }
 
 func (state *model) recordNavPoint() {
@@ -71,12 +71,12 @@ func (state *model) recordNavPoint() {
 	h.index = len(h.entries)
 }
 
-func (state *model) canNavigateBack() bool {
-	return state.navHistory.index > 0
+func (state *navHistoryState) canNavigateBack() bool {
+	return state.index > 0
 }
 
-func (state *model) canNavigateForward() bool {
-	return state.navHistory.index+1 < len(state.navHistory.entries)
+func (state *navHistoryState) canNavigateForward() bool {
+	return state.index+1 < len(state.entries)
 }
 
 func (state *model) navigateBack() bool {

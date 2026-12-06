@@ -247,8 +247,8 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 	return true
 }
 
-func (state *model) wikiLinkReturnFocus() gfx.ID {
-	switch state.wikiLink.targetMode {
+func (state *wikiLinkState) wikiLinkReturnFocus() gfx.ID {
+	switch state.targetMode {
 	case "source":
 		return sourceID
 	case "table":
@@ -262,7 +262,7 @@ func (state *model) onWikiLinkKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	if !state.wikiLink.open || event.Release {
 		return gfx.EventResult{}, false
 	}
-	retFocus := state.wikiLinkReturnFocus()
+	retFocus := state.wikiLink.wikiLinkReturnFocus()
 	switch event.Key {
 	case gfx.KeyEscape:
 		state.closeWikiLink()

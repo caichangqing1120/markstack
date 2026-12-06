@@ -67,7 +67,7 @@ func TestBidirectionalSyncDetectsConflictAndModalResolvesCleanly(t *testing.T) {
 	if err := driver.Resize(1200, 800); err != nil {
 		t.Fatal(err)
 	}
-	state.loadSyncBackup()
+	state.sync.loadSyncBackup()
 	if _, err := state.session.RequestWorkspace(rootB); err != nil {
 		t.Fatal(err)
 	}

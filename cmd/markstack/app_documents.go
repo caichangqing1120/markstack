@@ -30,7 +30,7 @@ func (state *model) openFolder() {
 		state.message = err.Error()
 	} else if changed {
 		state.sidebar = true
-		state.cancelWorkspaceSearch()
+		state.workspaceSearch.cancelWorkspaceSearch()
 		state.tree.collapsed = make(map[string]bool)
 		state.resetDocumentView()
 		state.recordRecentWorkspace(state.session.Root)
@@ -124,7 +124,7 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 				state.message = csvErr.Error()
 				return
 			}
-			state.recordLocalSnapshot(current)
+			state.persistence.recordLocalSnapshot(current)
 			state.scheduleAutoSync()
 			state.message = state.local("已保存 ", "Saved ") + current.Title
 			state.showToast("已保存", "Saved")
@@ -138,8 +138,8 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 			state.observeDisk(current, true)
 		}
 	} else {
-		state.commitPendingImageRenames(state.session.Current().ID)
-		state.recordLocalSnapshot(state.session.Current())
+		state.media.commitPendingImageRenames(state.session.Current().ID)
+		state.persistence.recordLocalSnapshot(state.session.Current())
 		state.scheduleAutoSync()
 		state.message = state.local("已保存 ", "Saved ") + state.session.Current().Title
 		state.showToast("已保存", "Saved")
@@ -191,7 +191,7 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 		return
 	}
 	if decision == session.Save && confirmation.Document.Path != "" {
-		state.commitPendingImageRenames(confirmation.Document.ID)
+		state.media.commitPendingImageRenames(confirmation.Document.ID)
 		state.scheduleAutoSync()
 		state.recordRecentFile(confirmation.Document.Path)
 	}
@@ -217,12 +217,12 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 	}
 	if len(state.media.deferredImageRollbacks) > 0 {
 		for _, doc := range state.media.deferredImageRollbacks {
-			state.rollbackPendingImageRenames(previousRoot, doc)
+			state.media.rollbackPendingImageRenames(previousRoot, doc)
 		}
 		state.media.deferredImageRollbacks = nil
 	}
 	if confirmation.Action == session.SwitchWorkspace {
-		state.cancelWorkspaceSearch()
+		state.workspaceSearch.cancelWorkspaceSearch()
 		state.tree.collapsed = make(map[string]bool)
 		state.resetDocumentView()
 		state.recordRecentWorkspace(state.session.Root)
@@ -232,7 +232,7 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 			state.finishQuitRecovery()
 		}
 		if state.allowClose != nil {
-			state.cancelWorkspaceSearch()
+			state.workspaceSearch.cancelWorkspaceSearch()
 			allow := state.allowClose
 			state.allowClose = nil
 			allow()

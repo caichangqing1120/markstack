@@ -37,9 +37,9 @@ type mcpResourcePicker struct {
 	rect        ui.Rect
 }
 
-func (state *model) mcpPickerReferences(picker *mcpResourcePicker) *[]mcpResourceRef {
+func (state *aiChatPanel) mcpPickerReferences(picker *mcpResourcePicker) *[]mcpResourceRef {
 	if picker.returnFocus == aiChatInputID {
-		return &state.aiChat.resources
+		return &state.resources
 	}
 	if picker.bar != nil {
 		return &picker.bar.resources
@@ -94,7 +94,7 @@ func (state *model) openMCPReferencePicker(bar *aiPromptBar) {
 }
 
 func (state *model) openAIChatMCPPicker() {
-	if !state.aiChatVisible() || state.aiChatComposing() {
+	if !state.aiChatVisible() || state.aiChat.aiChatComposing() {
 		return
 	}
 	if current := state.session.Current(); current != nil {
@@ -218,7 +218,7 @@ func (state *model) chooseMCPResource(picker *mcpResourcePicker, index int) {
 		state.closeMCPPicker()
 		return
 	}
-	if refs := state.mcpPickerReferences(picker); refs != nil {
+	if refs := state.aiChat.mcpPickerReferences(picker); refs != nil {
 		state.toggleMCPReference(refs, item, name)
 		return
 	}
@@ -309,7 +309,7 @@ func (state *model) paintMCPPicker(canvas *gfx.Canvas, palette colors, editor ui
 	canvas.Block(box)
 	paintPopoverSurface(canvas, palette, box)
 	title := state.local("插入外部资源", "Insert external resource")
-	refs := state.mcpPickerReferences(picker)
+	refs := state.aiChat.mcpPickerReferences(picker)
 	if refs != nil {
 		title = state.local("引用外部资源（最多 3 条）", "Reference up to 3 external resources")
 	}

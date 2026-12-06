@@ -91,12 +91,12 @@ func (state *model) exportDestinationErrorText(err error) string {
 	return err.Error()
 }
 
-func (state *model) richComposing() bool {
-	_, composing := state.rich.input.Composition()
+func (state *renderedEditor) richComposing() bool {
+	_, composing := state.input.Composition()
 	return composing
 }
 
-func (state *model) htmlComposing() bool {
-	_, composing := state.html.input.Composition()
+func (state *richHTMLView) htmlComposing() bool {
+	_, composing := state.input.Composition()
 	return composing
 }

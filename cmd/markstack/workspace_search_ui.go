@@ -61,7 +61,7 @@ func (state *model) paintWorkspaceSearch(canvas *gfx.Canvas, theme ui.Theme, pal
 	})
 	iconButton(canvas, workspaceRunID, icons.Search, "", local("运行工作区搜索", "Run search"), ui.Rect{X: bounds.Width - 64, Y: y, Width: 26, Height: 24}, false, false, palette, state.runWorkspaceSearch)
 	iconButton(canvas, workspaceStopID, icons.X, "", local("取消搜索", "Cancel search"), ui.Rect{X: bounds.Width - 36, Y: y, Width: 26, Height: 24}, false, false, palette, func() {
-		state.cancelWorkspaceSearch()
+		state.workspaceSearch.cancelWorkspaceSearch()
 		search.error = local("搜索已取消", "Search canceled")
 	})
 

@@ -200,8 +200,8 @@ func (state *model) virtualParagraphNeedsPlaceholder() bool {
 	return rich.block.Kind != markdownedit.Heading || rich.index >= len(state.parsed.Blocks) || state.parsed.Blocks[rich.index].Kind != markdown.Heading
 }
 
-func (state *model) virtualParagraphDepth() int {
-	return state.rich.virtualBlock.depth
+func (state *renderedEditor) virtualParagraphDepth() int {
+	return state.virtualBlock.depth
 }
 
 func (state *model) virtualParagraphTop() float32 {
@@ -210,11 +210,11 @@ func (state *model) virtualParagraphTop() float32 {
 	paragraphGap := markdownParagraphGap(state.dark, 0)
 	top := state.preview.Height() - height - paragraphGap
 	if state.rich.index == 0 {
-		top = state.preview.topOffset + float32(state.virtualParagraphDepth())*(lineHeight+paragraphGap)
+		top = state.preview.topOffset + float32(state.rich.virtualParagraphDepth())*(lineHeight+paragraphGap)
 	}
 	if state.rich.index > 0 && state.rich.index-1 < len(state.preview.blocks) {
 		previous := state.preview.blocks[state.rich.index-1]
-		top = previous.top + previous.height + markdownParagraphGap(state.dark, previous.heading) + float32(state.virtualParagraphDepth())*(lineHeight+paragraphGap)
+		top = previous.top + previous.height + markdownParagraphGap(state.dark, previous.heading) + float32(state.rich.virtualParagraphDepth())*(lineHeight+paragraphGap)
 	}
 	return top
 }
@@ -516,7 +516,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.rich.wrapCache.x, state.rich.wrapCache.y = row.X, row.Y
 			state.rich.wrapSize, state.rich.wrapCache.weight, state.rich.wrapCache.lineHeight = baseSize, gfx.WeightRegular, bodyLineHeight
 			state.rich.paintTextRows(canvas, row, palette.ink, palette.accent)
-			if value == "" && !state.richComposing() && state.rich.block.Kind == markdownedit.Paragraph && len(state.preview.blocks) == 0 {
+			if value == "" && !state.rich.richComposing() && state.rich.block.Kind == markdownedit.Paragraph && len(state.preview.blocks) == 0 {
 				hint := state.local("开始写作，输入 / 插入块，或右键打开快捷菜单…", "Start writing, type / to insert, or right-click for more…")
 				canvas.Label(hint, ui.Rect{X: row.X + 2, Y: row.Y, Width: max(0, row.Width-4), Height: bodyLineHeight}, gfx.TextStyle{Size: baseSize, Color: palette.muted})
 			}

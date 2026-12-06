@@ -85,7 +85,7 @@ func (state *model) aiChatVisible() bool {
 }
 
 func (state *model) toggleAIChatPanel() {
-	if !state.pendingCompositionFocus().IsZero() || state.aiChatComposing() {
+	if !state.pendingCompositionFocus().IsZero() || state.aiChat.aiChatComposing() {
 		return
 	}
 	wasOpen := state.outline && state.aiChat.selected
@@ -104,7 +104,7 @@ func (state *model) toggleAIChatPanel() {
 }
 
 func (state *model) selectRightPane(tab string) {
-	if state.aiChatComposing() {
+	if state.aiChat.aiChatComposing() {
 		return
 	}
 	if tab != "ai" && state.aiChat.selected {
@@ -126,7 +126,7 @@ func (state *model) selectRightPane(tab string) {
 }
 
 func (state *model) toggleOutlinePane() {
-	if state.aiChatComposing() {
+	if state.aiChat.aiChatComposing() {
 		return
 	}
 	if state.outline && state.aiChat.selected {
@@ -156,11 +156,11 @@ func (state *model) focusAIChatControl(canvas *gfx.Canvas, id gfx.ID) {
 	}
 }
 
-func (state *model) aiChatComposing() bool {
-	if state.aiChat.editor == nil {
+func (state *aiChatPanel) aiChatComposing() bool {
+	if state.editor == nil {
 		return false
 	}
-	_, composing := state.aiChat.editor.Composition()
+	_, composing := state.editor.Composition()
 	return composing
 }
 
@@ -198,7 +198,7 @@ func (panel *aiChatPanel) history() []aiclient.ChatMessage {
 func (state *model) sendAIChat(prompt string) bool {
 	panel := &state.aiChat
 	prompt = strings.TrimSpace(prompt)
-	if !state.aiChatVisible() || !state.aiEnabled() || panel.cancel != nil || prompt == "" || state.aiChatComposing() {
+	if !state.aiChatVisible() || !state.ai.aiEnabled() || panel.cancel != nil || prompt == "" || state.aiChat.aiChatComposing() {
 		return false
 	}
 	if len(prompt) > aiChatPromptBytes {
@@ -311,7 +311,7 @@ func (state *model) sendAIChat(prompt string) bool {
 	}
 	panel.editor = text.NewEditor("")
 	panel.vaultRefs = nil
-	state.closeAIMention()
+	state.ai.closeAIMention()
 	panel.autoFollow = true
 	state.focusRequest = aiChatInputID
 	state.invalidator.Invalidate()
@@ -339,13 +339,13 @@ func (state *model) stopAIChat() {
 }
 
 func (state *model) clearAIChat() {
-	if state.aiChatComposing() {
+	if state.aiChat.aiChatComposing() {
 		return
 	}
 	state.finishAIChat()
 	panel := &state.aiChat
 	panel.messages, panel.resources, panel.vaultRefs = nil, nil, nil
-	state.closeAIMention()
+	state.ai.closeAIMention()
 	panel.editor = text.NewEditor("")
 	panel.scroll, panel.maxScroll, panel.autoFollow = 0, 0, true
 	state.focusRequest = aiChatInputID
@@ -355,9 +355,9 @@ func (state *model) clearAIChat() {
 func (state *model) aiChatTextInput() *app.TextInput {
 	panel := &state.aiChat
 	if panel.input.OnEvent == nil {
-		panel.input.OnEvent = state.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
+		panel.input.OnEvent = state.runtime.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
 			editor := panel.editor
-			if !state.aiChatVisible() || !state.aiEnabled() {
+			if !state.aiChatVisible() || !state.ai.aiEnabled() {
 				return app.TextStateOf(editor), nil
 			}
 			_, composing := editor.Composition()
@@ -381,7 +381,7 @@ func (state *model) aiChatTextInput() *app.TextInput {
 }
 
 func (state *model) onAIChatKey(event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || state.aiChatComposing() {
+	if event.Release || state.aiChat.aiChatComposing() {
 		return gfx.EventResult{}
 	}
 	switch {
@@ -409,7 +409,7 @@ func (state *model) onAIChatScroll(event gfx.ScrollEvent) gfx.EventResult {
 }
 
 func (state *model) enqueueAIChatReply(value string, replace bool) {
-	if state.aiChatComposing() {
+	if state.aiChat.aiChatComposing() {
 		return
 	}
 	target, committed, err := state.prepareAITarget()
@@ -448,7 +448,7 @@ func (state *model) copyAIChatReply(value string) {
 }
 
 func (state *model) openAIChatSettings() {
-	if !state.aiChatComposing() {
+	if !state.aiChat.aiChatComposing() {
 		state.openSettingsSection(settingsAI)
 		state.focusRequest = aiChatInputID
 	}
@@ -470,7 +470,7 @@ func (state *model) paintAIChat(canvas *gfx.Canvas, palette colors, bounds ui.Re
 	state.paintAISwitcherTrigger(canvas, palette, aiChatSwitcherID, aiChatInputID, ui.Rect{X: inner.X, Y: inner.Y, Width: inner.Width - 98, Height: buttonHeight})
 	canvas.Fill(ui.Rect{X: inner.X, Y: inner.Y + 30, Width: inner.Width, Height: 1}, palette.border)
 	bodyY, bottom := inner.Y+36, inner.Y+inner.Height
-	if !state.aiEnabled() {
+	if !state.ai.aiEnabled() {
 		if bottom-bodyY < 55 {
 			return
 		}
@@ -603,7 +603,7 @@ func (state *model) paintAIChatMessages(canvas *gfx.Canvas, palette colors, view
 	heights := make([]float32, len(panel.messages))
 	for index := range panel.messages {
 		message := &panel.messages[index]
-		bodyH := state.measureAIChatBodyHeight(canvas, message, width, size, lineHeight)
+		bodyH := measureAIChatBodyHeight(canvas, message, width, size, lineHeight)
 		height := lineHeight + bodyH + 20
 		if message.streaming {
 			height += lineHeight
@@ -612,7 +612,7 @@ func (state *model) paintAIChatMessages(canvas *gfx.Canvas, palette colors, view
 			height += lineHeight
 		}
 		if len(message.reviews) > 0 && !message.streaming {
-			height += state.measureAIReviewCardsHeight(message.reviews)
+			height += measureAIReviewCardsHeight(message.reviews)
 		}
 		if len(message.citations) > 0 && !message.streaming {
 			height += 24

@@ -16,7 +16,7 @@ import (
 func (state *model) insertCodeNewline() {
 	code, current := &state.codeBlock, state.session.Current()
 	if current == nil || !code.active || code.input == nil || code.source != current.Text() || code.documentID != current.ID ||
-		current.Composing() || state.codeBlockComposing() {
+		current.Composing() || state.codeBlock.codeBlockComposing() {
 		return
 	}
 	input := code.input
@@ -148,14 +148,14 @@ func (state *model) deleteCodeBlock(requireEmpty bool) gfx.EventResult {
 func (state *model) indentFencedCode(outdent bool) {
 	code, current := &state.codeBlock, state.session.Current()
 	if current == nil || code.input == nil || code.documentID != current.ID || code.source != current.Text() ||
-		code.block.Code.Visible != code.input.String() || current.Composing() || state.codeBlockComposing() {
+		code.block.Code.Visible != code.input.String() || current.Composing() || state.codeBlock.codeBlockComposing() {
 		return
 	}
 	before := directedCodeSelection(code.input)
 	if before.Start != before.End {
-		state.indentSelectedCodeLines(outdent)
+		state.codeBlock.indentSelectedCodeLines(outdent)
 	} else if outdent {
-		state.unindentCodeLine()
+		state.codeBlock.unindentCodeLine()
 	} else {
 		code.input.Insert("\t")
 	}
@@ -170,8 +170,8 @@ func directedCodeSelection(input *text.Editor) text.Range {
 	return selection
 }
 
-func (state *model) unindentCodeLine() {
-	input := state.codeBlock.input
+func (state *codeBlockEditor) unindentCodeLine() {
+	input := state.input
 	if input == nil || input.Selection().Start != input.Selection().End {
 		return
 	}
@@ -200,8 +200,8 @@ func codeLineIndent(value string, start int) int {
 	return indent
 }
 
-func (state *model) indentSelectedCodeLines(backward bool) {
-	input := state.codeBlock.input
+func (state *codeBlockEditor) indentSelectedCodeLines(backward bool) {
+	input := state.input
 	selection := input.Selection()
 	if selection.Start == selection.End {
 		return
@@ -277,7 +277,7 @@ func (state *model) syncCodeBlockEdit(current *session.Document, beforeSelection
 		state.codeBlock = codeBlockEditor{}
 		return
 	}
-	defer state.syncInactiveViewSource(current, current.Text())
+	defer state.rich.syncInactiveViewSource(current, current.Text())
 	if _, composing := code.input.Composition(); composing || code.input.String() == code.block.Code.Visible {
 		return
 	}

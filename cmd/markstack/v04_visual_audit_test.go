@@ -92,13 +92,13 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 
 	// 1. Local History Diff Modal (Light + Dark)
 	cur := state.session.Current()
-	state.recordLocalSnapshotWithReason(cur, session.SnapshotReasonManual)
+	state.persistence.recordLocalSnapshotWithReason(cur, session.SnapshotReasonManual)
 	time.Sleep(5 * time.Millisecond)
 	cur.Editor.Insert("\n### Export Highlight\n\n```go\nfunc Hello() {}\n```\n")
 	if err := state.session.Save(state.session.Active, ""); err != nil {
 		t.Fatal(err)
 	}
-	state.recordLocalSnapshotWithReason(cur, session.SnapshotReasonAutoSave)
+	state.persistence.recordLocalSnapshotWithReason(cur, session.SnapshotReasonAutoSave)
 	state.openLocalHistory()
 	if len(state.panels.localHistory.entries) >= 2 {
 		state.panels.localHistory.selected = 1
@@ -140,7 +140,7 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 	}
 	state.media.manager.selected = map[string]bool{"assets/unused-hero.png": true}
 	capture("14-v04-media-orphans-light", false)
-	state.closeMediaManager()
+	state.media.closeMediaManager()
 
 	// 4. AI Chat Panel with Highlighted Code Card, Reasoning Drawer, Retry & Selection Toggle
 	clickID(t, driver, outlineToggleID)

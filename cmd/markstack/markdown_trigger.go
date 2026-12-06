@@ -272,8 +272,8 @@ func (state *model) enterM2Marker() gfx.EventResult {
 	return gfx.EventResult{}
 }
 
-func (state *model) m2TextResult() app.TextState {
-	result := renderedInputState(state.rich.input)
+func (state *renderedEditor) m2TextResult() app.TextState {
+	result := renderedInputState(state.input)
 	result.Redraw = true
 	return result
 }

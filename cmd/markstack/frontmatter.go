@@ -142,9 +142,9 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewV
 					canvas.Rounded(bRect, pillH/2, bg)
 					canvas.LabelCenter(label, bRect, gfx.TextStyle{Size: pillStyle.Size, Weight: gfx.WeightSemibold, Color: fg})
 					canvas.HitWithOptions(boolID, bRect, "切换属性 "+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal, SkipFocus: true})
-					if canvas.Clicked(boolID) && view != nil && view.onToggleFrontBool != nil {
+					if canvas.Clicked(boolID) && view != nil && view.hooks.onToggleFrontBool != nil {
 						li, k, next := index, prop.key, !prop.boolVal
-						canvas.AfterPaint(func() { view.onToggleFrontBool(li, k, next) })
+						canvas.AfterPaint(func() { view.hooks.onToggleFrontBool(li, k, next) })
 					}
 					canvas.PopLayer()
 					continue

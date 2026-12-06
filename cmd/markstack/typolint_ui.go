@@ -10,7 +10,7 @@ import (
 	"markstack/internal/workspace"
 )
 
-func (state *model) currentCommittedHash(doc *session.Document) string {
+func currentCommittedHash(doc *session.Document) string {
 	if doc == nil {
 		return ""
 	}

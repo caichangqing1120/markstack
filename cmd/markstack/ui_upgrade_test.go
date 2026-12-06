@@ -179,7 +179,7 @@ func TestEmptySidebarKeepsRenderedComposition(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, emptySidebarOpenID)
-	if state.session.Current() != current || state.session.Root != "" || state.session.Pending() != nil || !state.richComposing() {
+	if state.session.Current() != current || state.session.Root != "" || state.session.Pending() != nil || !state.rich.richComposing() {
 		t.Fatal("opening a workspace interrupted rendered marked text")
 	}
 }

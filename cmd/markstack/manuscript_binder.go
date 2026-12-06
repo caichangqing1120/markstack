@@ -111,9 +111,9 @@ func (state *model) closeManuscriptBinderModal() {
 	state.invalidator.Invalidate()
 }
 
-func (state *model) includedBinderCount() int {
+func (state *studioPanelsState) includedBinderCount() int {
 	n := 0
-	for _, ch := range state.panels.manuscriptBinder.chapters {
+	for _, ch := range state.manuscriptBinder.chapters {
 		if ch.Included {
 			n++
 		}
@@ -140,7 +140,7 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 	if state.session.Root == "" {
 		return os.ErrNotExist
 	}
-	if state.includedBinderCount() == 0 {
+	if state.panels.includedBinderCount() == 0 {
 		msg := state.local("请至少勾选一个章节再导出", "Select at least one chapter to export")
 		state.panels.manuscriptBinder.status = msg
 		state.message = msg
@@ -253,7 +253,7 @@ func (state *model) paintManuscriptBinderModal(canvas *gfx.Canvas, theme ui.Them
 	closeRect := ui.Rect{X: dialog.Right() - 38, Y: dialog.Y + 9, Width: 28, Height: 28}
 	iconButton(canvas, manuscriptBinderCloseID, icons.X, "", local("关闭", "Close"), closeRect, false, false, palette, state.closeManuscriptBinderModal)
 
-	hdrTitle := fmt.Sprintf(local("多章成书合订导出 · 已选 %d / %d 章", "Manuscript Binder · %d / %d chapters"), state.includedBinderCount(), len(mb.chapters))
+	hdrTitle := fmt.Sprintf(local("多章成书合订导出 · 已选 %d / %d 章", "Manuscript Binder · %d / %d chapters"), state.panels.includedBinderCount(), len(mb.chapters))
 	canvas.Label(ellipsizeWeight(canvas, hdrTitle, closeRect.X-(header.X+18)-8, 14, gfx.WeightSemibold), ui.Rect{
 		X: header.X + 18, Y: header.Y + 12, Width: closeRect.X - (header.X + 18) - 8, Height: 22,
 	}, gfx.TextStyle{Size: 14, Weight: gfx.WeightSemibold, Color: palette.ink})
@@ -386,8 +386,8 @@ func (state *model) onManuscriptBinderKey(event gfx.KeyEvent) (gfx.EventResult, 
 	return gfx.EventResult{Handled: true}, true
 }
 
-func (state *model) onManuscriptBinderScroll(event gfx.ScrollEvent) gfx.EventResult {
-	mb := &state.panels.manuscriptBinder
+func (state *studioPanelsState) onManuscriptBinderScroll(event gfx.ScrollEvent) gfx.EventResult {
+	mb := &state.manuscriptBinder
 	if !mb.open {
 		return gfx.EventResult{}
 	}

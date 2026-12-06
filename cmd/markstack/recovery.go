@@ -337,14 +337,14 @@ func (state *model) stopRecovery() error {
 	return err
 }
 
-func (state *model) drainRecoveryErrors() {
-	if state.persistence.recoveryWriter == nil {
+func (state *persistenceState) drainRecoveryErrors() {
+	if state.recoveryWriter == nil {
 		return
 	}
 	for {
 		select {
-		case err := <-state.persistence.recoveryWriter.errors:
-			state.persistence.recoveryWriteErr = err
+		case err := <-state.recoveryWriter.errors:
+			state.recoveryWriteErr = err
 		default:
 			return
 		}

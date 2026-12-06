@@ -229,7 +229,7 @@ func TestWorkspaceSearchCancelStopsWorkerAndIgnoresItsCompletion(t *testing.T) {
 	}
 	state.startWorkspaceSearch(t.TempDir(), workspace.SearchOptions{Query: "cancel"})
 	<-started
-	state.cancelWorkspaceSearch()
+	state.workspaceSearch.cancelWorkspaceSearch()
 	select {
 	case <-finished:
 	case <-time.After(3 * time.Second):

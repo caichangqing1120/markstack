@@ -84,7 +84,7 @@ func TestM1TableBoundaryAndComposition(test *testing.T) {
 	clickID(test, driver, tableMoreID)
 	clickID(test, driver, tableActions.At(int(markdownedit.ColumnRight)))
 	m1Shortcut(test, driver, primaryModifier()|gfx.ModifierShift, '0')
-	if state.session.Current().Text() != string(original[3:]) || !state.tableComposing() || driver.Snapshot().Focused != tableInputID {
+	if state.session.Current().Text() != string(original[3:]) || !state.table.tableComposing() || driver.Snapshot().Focused != tableInputID {
 		test.Fatal("table operation changed source or displaced IME")
 	}
 	state.table.input.CancelComposition()
@@ -117,7 +117,7 @@ func TestM1NestedTaskWorkflows(test *testing.T) {
 	}
 	clickID(test, driver, taskChecks.At(1))
 	m1Shortcut(test, driver, primaryModifier()|gfx.ModifierShift, 't')
-	if state.session.Current().Text() != string(original[3:]) || !state.richComposing() || driver.Snapshot().Focused != richInputID {
+	if state.session.Current().Text() != string(original[3:]) || !state.rich.richComposing() || driver.Snapshot().Focused != richInputID {
 		test.Fatal("list or checkbox operation changed source or displaced IME")
 	}
 	state.rich.input.CancelComposition()
@@ -186,7 +186,7 @@ func TestM1FencedCodeLanguageCopyAndSelectAll(test *testing.T) {
 	}
 	clickID(test, driver, codeLanguageButtons.At(0))
 	m1Shortcut(test, driver, primaryModifier(), 'a')
-	if state.codeBlock.languageInput != nil || !state.codeBlockComposing() || state.mode != renderedMode || state.session.Current().Text() != string(original[3:]) {
+	if state.codeBlock.languageInput != nil || !state.codeBlock.codeBlockComposing() || state.mode != renderedMode || state.session.Current().Text() != string(original[3:]) {
 		test.Fatal("code controls changed source or focus during IME")
 	}
 	state.codeBlock.input.CancelComposition()

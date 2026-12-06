@@ -21,7 +21,7 @@ func autoSaveTestModel(t *testing.T) (*model, *time.Time) {
 	now := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
 	state.persistence.autoSave.clock = func() time.Time { return now }
 	state.persistence.autoSave.delay = time.Second
-	t.Cleanup(state.stopAutoSave)
+	t.Cleanup(state.persistence.stopAutoSave)
 	return state, &now
 }
 
@@ -312,7 +312,7 @@ func TestAutoSaveTimerOnlyWritesOnUIWake(t *testing.T) {
 	state, driver := testDriver(t)
 	state.preferences.AutoSave = true
 	state.persistence.autoSave.delay = 50 * time.Millisecond
-	t.Cleanup(state.stopAutoSave)
+	t.Cleanup(state.persistence.stopAutoSave)
 	document, err := state.session.Open(path)
 	if err != nil {
 		t.Fatal(err)

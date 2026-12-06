@@ -206,8 +206,8 @@ func TestReadingModeCopiesCardText(t *testing.T) {
 	style := metadataCardStyle(metadata.inlineSize)
 	x := column + markdownCardInset
 	y := state.previewRect.Y + previewTopInset - state.previewScroll + metadata.top + markdownCardHeader + 3
-	from := x + state.preview.readingCanvas.TextWidthStyle("title: ", style)
-	to := from + state.preview.readingCanvas.TextWidthStyle("原文", style)
+	from := x + state.preview.reuse.readingCanvas.TextWidthStyle("title: ", style)
+	to := from + state.preview.reuse.readingCanvas.TextWidthStyle("原文", style)
 	if err := driver.Press(from, y, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestReadingMetadataSoftWrapCopiesLogicalLine(t *testing.T) {
 	block := &state.preview.blocks[0]
 	baseY := state.previewRect.Y + previewTopInset - state.previewScroll + block.top + markdownCardHeader
 	last := len(card.metadataRows) - 1
-	end := column + markdownCardInset + state.preview.readingCanvas.TextWidthStyle(card.metadataRows[last], metadataCardStyle(block.inlineSize))
+	end := column + markdownCardInset + state.preview.reuse.readingCanvas.TextWidthStyle(card.metadataRows[last], metadataCardStyle(block.inlineSize))
 	if err := driver.Press(column+markdownCardInset, baseY+3, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
@@ -336,8 +336,8 @@ func TestReadingTechnicalTextCanBeDragged(t *testing.T) {
 		if len(block.technical) == 0 {
 			t.Fatalf("block %d has no technical runs", scenario.block)
 		}
-		start := block.technicalCaret(state.preview.readingCanvas, scenario.from, false)
-		end := block.technicalCaret(state.preview.readingCanvas, scenario.to, false)
+		start := block.technicalCaret(state.preview.reuse.readingCanvas, scenario.from, false)
+		end := block.technicalCaret(state.preview.reuse.readingCanvas, scenario.to, false)
 		if err := driver.Press(start.X, start.Y+3, gfx.PointerButtonPrimary); err != nil {
 			t.Fatal(err)
 		}
@@ -400,7 +400,7 @@ func TestReadingTechnicalTableCellUsesPaintedTextPositions(t *testing.T) {
 	top := state.previewRect.Y + previewTopInset - state.previewScroll + block.top + 6
 	run := cell.technical[0]
 	startX := left + run.bounds.X
-	endX := startX + state.preview.readingCanvas.TextCaretStyle(run.text, run.style, len("Before"))
+	endX := startX + state.preview.reuse.readingCanvas.TextCaretStyle(run.text, run.style, len("Before"))
 	y := top + run.rowTop + 3
 	if err := driver.Press(startX, y, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
@@ -487,7 +487,7 @@ func TestReadingMixedImageParagraphCopiesVisibleText(t *testing.T) {
 	column, _ := state.markdownColumn(state.previewRect)
 	x := column + run.bounds.X
 	y := state.previewRect.Y + previewTopInset - state.previewScroll + block.top + run.bounds.Y + 3
-	end := x + state.preview.readingCanvas.TextCaretStyle(run.text, gfx.TextStyle{Size: block.inlineSize}, len("前文"))
+	end := x + state.preview.reuse.readingCanvas.TextCaretStyle(run.text, gfx.TextStyle{Size: block.inlineSize}, len("前文"))
 	if err := driver.Press(x, y, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}

@@ -55,7 +55,7 @@ func (state *model) topMenuShortcut(event gfx.KeyEvent, target gfx.ID) gfx.Event
 }
 
 func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
-	defer state.enterUI()()
+	defer state.runtime.enterUI()()
 	if state.updates.prompt {
 		return gfx.EventResult{Handled: true}
 	}

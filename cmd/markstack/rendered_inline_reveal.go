@@ -368,11 +368,11 @@ func (state *model) setInlineRevealSelection(sel editing.Selection) {
 	if p == nil {
 		return
 	}
-	state.installInlineRevealSelection(sel, p, inlines)
+	state.rich.installInlineRevealSelection(sel, p, inlines)
 }
 
-func (state *model) installInlineRevealSelection(sel editing.Selection, p *inlineReveal, inlines []markdownedit.InlineSpan) {
-	rich := &state.rich
+func (state *renderedEditor) installInlineRevealSelection(sel editing.Selection, p *inlineReveal, inlines []markdownedit.InlineSpan) {
+	rich := state
 	rich.markers = nil
 	rich.revealState.active = p
 	rich.revealState.source = rich.source
@@ -460,7 +460,7 @@ func (state *model) openInlineSourceLocation(index int, source string, block mar
 	if !state.rich.active {
 		return false
 	}
-	state.installInlineRevealSelection(editing.TextSelection(start, end), p, inlines)
+	state.rich.installInlineRevealSelection(editing.TextSelection(start, end), p, inlines)
 	state.focusRequest = richInputID
 	return true
 }

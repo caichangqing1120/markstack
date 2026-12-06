@@ -140,7 +140,7 @@ func TestVisualAuditScreenshots(t *testing.T) {
 	if err := syncStore.Save(syncCfg, syncbackup.Secrets{Passphrase: "studio-passphrase", WebDAVPassword: "secret"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.enableSyncBackup(syncStore); err != nil {
+	if err := state.sync.enableSyncBackup(syncStore); err != nil {
 		t.Fatal(err)
 	}
 

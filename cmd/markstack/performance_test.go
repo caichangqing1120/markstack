@@ -308,7 +308,7 @@ func TestLargeFileCacheHitInRenderedAndSourceMode(t *testing.T) {
 	if !state.rich.active || state.rich.input == nil {
 		t.Fatal("failed to activate paragraph in large file")
 	}
-	prevStyle := state.preview.prevStyleKey
+	prevStyle := state.preview.reuse.prevStyleKey
 	prevBlockCount := len(state.preview.blocks)
 	reusedSamples := make(map[int]string)
 	for i := 5; i < min(15, prevBlockCount); i++ {
@@ -325,7 +325,7 @@ func TestLargeFileCacheHitInRenderedAndSourceMode(t *testing.T) {
 	if err := driver.Type("Z"); err != nil {
 		t.Fatal(err)
 	}
-	if state.preview.prevStyleKey != prevStyle || len(state.preview.blocks) != prevBlockCount {
+	if state.preview.reuse.prevStyleKey != prevStyle || len(state.preview.blocks) != prevBlockCount {
 		t.Fatalf("unexpected style/block delta after 1-char edit: blocks %d->%d", prevBlockCount, len(state.preview.blocks))
 	}
 	for i, raw := range reusedSamples {

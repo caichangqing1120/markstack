@@ -75,7 +75,7 @@ func TestTableMoreShortcutCanBeCapturedInSettingsAndRespectsIME(t *testing.T) {
 	if err := driver.Compose("ni"); err != nil {
 		t.Fatal(err)
 	}
-	if err := driver.Key(gfx.KeyF2, 0); err != nil || state.table.moreOpen || !state.tableComposing() || state.session.Current().Text() != tableMoreBindingSource {
+	if err := driver.Key(gfx.KeyF2, 0); err != nil || state.table.moreOpen || !state.table.tableComposing() || state.session.Current().Text() != tableMoreBindingSource {
 		t.Fatalf("shortcut displaced table IME: %v, source=%q", err, state.session.Current().Text())
 	}
 	if err := driver.Compose(""); err != nil {

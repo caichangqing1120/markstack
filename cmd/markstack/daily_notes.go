@@ -12,9 +12,9 @@ import (
 	"markstack/internal/workspace"
 )
 
-func (state *model) currentDailyClock() time.Time {
-	if !state.aux.dailyNoteClock.IsZero() {
-		return state.aux.dailyNoteClock
+func (state *studioAux) currentDailyClock() time.Time {
+	if !state.dailyNoteClock.IsZero() {
+		return state.dailyNoteClock
 	}
 	return time.Now()
 }
@@ -42,7 +42,7 @@ func (state *model) openDailyNote() {
 	if !state.prepareDocumentNavigation() {
 		return
 	}
-	now := state.currentDailyClock()
+	now := state.aux.currentDailyClock()
 	dateName := now.Format("2006-01-02") + ".md"
 	if state.session.Root == "" {
 		for index, tab := range state.session.Tabs {
@@ -118,7 +118,7 @@ func (state *model) newFromWorkspaceTemplate(tpl session.WorkspaceTemplate) {
 	if !state.prepareDocumentNavigation() {
 		return
 	}
-	now := state.currentDailyClock()
+	now := state.aux.currentDailyClock()
 	zh := state.local("zh", "en") == "zh"
 	expanded := session.ExpandTemplateVariables(tpl.Body, session.TemplateVars{
 		Title: tpl.Name,

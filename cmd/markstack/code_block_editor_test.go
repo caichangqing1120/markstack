@@ -161,7 +161,7 @@ func TestRenderedFencedCodeSelectAllKeepsActiveComposition(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if state.mode != renderedMode || !state.codeBlock.active || state.selection.active || !state.codeBlockComposing() || state.session.Current().Text() != source || driver.Snapshot().Focused != codeInputID {
+	if state.mode != renderedMode || !state.codeBlock.active || state.selection.active || !state.codeBlock.codeBlockComposing() || state.session.Current().Text() != source || driver.Snapshot().Focused != codeInputID {
 		t.Fatal("select-all moved focus or changed source during active code composition")
 	}
 }
@@ -809,7 +809,7 @@ func TestRenderedFencedCodeVisualNavigationLeavesCompositionToIME(test *testing.
 	input := state.codeBlock.input
 	before, selection, source := input.String(), input.Selection(), state.session.Current().Text()
 	result := state.onKey(gfx.KeyEvent{Target: codeInputID, Key: gfx.KeyHome})
-	if result.Handled || input.String() != before || input.Selection() != selection || !state.codeBlockComposing() || state.session.Current().Text() != source {
+	if result.Handled || input.String() != before || input.Selection() != selection || !state.codeBlock.codeBlockComposing() || state.session.Current().Text() != source {
 		test.Fatal("application code navigation intercepted an active native composition")
 	}
 }

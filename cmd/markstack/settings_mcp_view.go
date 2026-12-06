@@ -32,7 +32,7 @@ func (view settingsView) paintAISection(bounds ui.Rect) {
 		listH = float32(len(providers)) * view.subRowH()
 	}
 	bounds.Y += view.headingH() + listH + view.rowH() + view.groupGap()
-	if view.state.aiEnabled() {
+	if view.state.ai.aiEnabled() {
 		view.paintAIModelsCard(bounds)
 	}
 }
@@ -57,7 +57,7 @@ func (view settingsView) paintAIProvidersCard(bounds ui.Rect) {
 	} else {
 		for index, profile := range providers {
 			isLegacy := profile.ID == aiLegacyProfile
-			active := (isLegacy && state.ai.config.ActiveProviderID == "" && state.aiEnabled()) || (!isLegacy && profile.ID == state.ai.config.ActiveProviderID)
+			active := (isLegacy && state.ai.config.ActiveProviderID == "" && state.ai.aiEnabled()) || (!isLegacy && profile.ID == state.ai.config.ActiveProviderID)
 			name := profile.Name
 			if name == "" {
 				name = defaultProfileDisplayName(local, profile)
@@ -70,7 +70,7 @@ func (view settingsView) paintAIProvidersCard(bounds ui.Rect) {
 
 			profileID := profile.ID
 			savedIdx := index
-			if !isLegacy && state.ai.config.ActiveProviderID == "" && state.aiEnabled() {
+			if !isLegacy && state.ai.config.ActiveProviderID == "" && state.ai.aiEnabled() {
 				savedIdx = index - 1
 			}
 			if active {
@@ -96,7 +96,7 @@ func (view settingsView) paintAIProvidersCard(bounds ui.Rect) {
 
 	footer := view.cardRowAt(card, y, view.rowH(), true)
 	btnY := footer.Y + (footer.Height-view.btnH())/2
-	if state.aiEnabled() {
+	if state.ai.aiEnabled() {
 		view.button(aiDisableID, local("停用 AI", "Disable AI"), ui.Rect{X: footer.X, Y: btnY, Width: 84, Height: view.btnH()}, false, true, state.disableAIProvider)
 	}
 	addW := float32(120)

@@ -22,16 +22,16 @@ type autoSaveState struct {
 	delay     time.Duration
 }
 
-func (state *model) autoSaveNow() time.Time {
-	if state.persistence.autoSave.clock != nil {
-		return state.persistence.autoSave.clock()
+func (state *persistenceState) autoSaveNow() time.Time {
+	if state.autoSave.clock != nil {
+		return state.autoSave.clock()
 	}
 	return time.Now()
 }
 
-func (state *model) autoSaveDelay() time.Duration {
-	if state.persistence.autoSave.delay > 0 {
-		return state.persistence.autoSave.delay
+func (state *persistenceState) autoSaveDelay() time.Duration {
+	if state.autoSave.delay > 0 {
+		return state.autoSave.delay
 	}
 	return time.Second
 }
@@ -46,25 +46,25 @@ func (state *model) documentComposing(document *session.Document) bool {
 	if document.Kind == 0 {
 		return false
 	}
-	if state.rich.active && state.rich.input != nil && state.richComposing() {
+	if state.rich.active && state.rich.input != nil && state.rich.richComposing() {
 		return true
 	}
-	if state.codeBlock.active && state.codeBlockComposing() {
+	if state.codeBlock.active && state.codeBlock.codeBlockComposing() {
 		return true
 	}
-	if state.table.active && state.table.input != nil && state.tableComposing() {
+	if state.table.active && state.table.input != nil && state.table.tableComposing() {
 		return true
 	}
-	return state.html.active && state.html.input != nil && state.htmlComposing()
+	return state.html.active && state.html.input != nil && state.html.htmlComposing()
 }
 
 func (state *model) scheduleAutoSave() {
 	if !state.preferences.AutoSave {
-		state.stopAutoSave()
+		state.persistence.stopAutoSave()
 		return
 	}
 	if state.session.Pending() != nil {
-		state.cancelAutoSavePending()
+		state.persistence.cancelAutoSavePending()
 		return
 	}
 	writer := &state.persistence.autoSave
@@ -74,7 +74,7 @@ func (state *model) scheduleAutoSave() {
 	if writer.blocked == nil {
 		writer.blocked = make(map[int]string)
 	}
-	now := state.autoSaveNow()
+	now := state.persistence.autoSaveNow()
 	open := make(map[int]bool, len(state.session.Tabs))
 	for _, document := range state.session.Tabs {
 		open[document.ID] = true
@@ -102,7 +102,7 @@ func (state *model) scheduleAutoSave() {
 		if pending, ok := writer.pending[document.ID]; ok && pending.source == source && pending.path == document.Path {
 			continue
 		}
-		writer.pending[document.ID] = autoSaveEntry{source: source, path: document.Path, due: now.Add(state.autoSaveDelay())}
+		writer.pending[document.ID] = autoSaveEntry{source: source, path: document.Path, due: now.Add(state.persistence.autoSaveDelay())}
 	}
 	for id := range writer.pending {
 		if !open[id] {
@@ -160,14 +160,14 @@ func (state *model) drainAutoSave() {
 		writer.armedDue = time.Time{}
 	}
 	if !state.preferences.AutoSave {
-		state.stopAutoSave()
+		state.persistence.stopAutoSave()
 		return
 	}
 	if state.session.Pending() != nil {
-		state.cancelAutoSavePending()
+		state.persistence.cancelAutoSavePending()
 		return
 	}
-	now := state.autoSaveNow()
+	now := state.persistence.autoSaveNow()
 	for id, pending := range writer.pending {
 		if pending.due.After(now) {
 			continue
@@ -185,8 +185,8 @@ func (state *model) drainAutoSave() {
 				state.message = state.local("自动保存失败：", "Auto-save failed: ") + err.Error()
 			} else {
 				delete(writer.blocked, id)
-				state.commitPendingImageRenames(document.ID)
-				state.recordLocalSnapshotWithReason(document, session.SnapshotReasonAutoSave)
+				state.media.commitPendingImageRenames(document.ID)
+				state.persistence.recordLocalSnapshotWithReason(document, session.SnapshotReasonAutoSave)
 				state.scheduleAutoSync()
 				if document == state.session.Current() {
 					state.message = state.local("已自动保存 ", "Auto-saved ") + document.Title
@@ -199,8 +199,8 @@ func (state *model) drainAutoSave() {
 	state.scheduleAutoSave()
 }
 
-func (state *model) cancelAutoSavePending() {
-	writer := &state.persistence.autoSave
+func (state *persistenceState) cancelAutoSavePending() {
+	writer := &state.autoSave
 	if writer.timer != nil {
 		writer.timer.Stop()
 		writer.timer = nil
@@ -209,7 +209,7 @@ func (state *model) cancelAutoSavePending() {
 	clear(writer.pending)
 }
 
-func (state *model) stopAutoSave() {
+func (state *persistenceState) stopAutoSave() {
 	state.cancelAutoSavePending()
-	clear(state.persistence.autoSave.blocked)
+	clear(state.autoSave.blocked)
 }

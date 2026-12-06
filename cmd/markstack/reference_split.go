@@ -112,8 +112,8 @@ func (state *model) activateReferencePaneTab() {
 	}
 }
 
-func (state *model) onReferencePaneScroll(event gfx.ScrollEvent) gfx.EventResult {
-	rp := &state.panels.refPane
+func (state *studioPanelsState) onReferencePaneScroll(event gfx.ScrollEvent) gfx.EventResult {
+	rp := &state.refPane
 	if !rp.open {
 		return gfx.EventResult{}
 	}

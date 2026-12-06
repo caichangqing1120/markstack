@@ -24,7 +24,7 @@ func TestLocalHistoryDiffModalScrollKeysDeleteAndRestore(t *testing.T) {
 	if cur == nil {
 		t.Fatal("missing opened document")
 	}
-	state.recordLocalSnapshot(cur)
+	state.persistence.recordLocalSnapshot(cur)
 	time.Sleep(5 * time.Millisecond)
 
 	// Modify document and save second snapshot with autosave reason
@@ -32,7 +32,7 @@ func TestLocalHistoryDiffModalScrollKeysDeleteAndRestore(t *testing.T) {
 	if err := state.session.Save(state.session.Active, ""); err != nil {
 		t.Fatal(err)
 	}
-	state.recordLocalSnapshotWithReason(cur, "autosave")
+	state.persistence.recordLocalSnapshotWithReason(cur, "autosave")
 
 	// Open history modal and verify initial diff/entries
 	state.openLocalHistory()
@@ -57,7 +57,7 @@ func TestLocalHistoryDiffModalScrollKeysDeleteAndRestore(t *testing.T) {
 
 	// Wheel scroll inside preview/list updates scroll offset safely
 	state.panels.localHistory.diffExtent = 120
-	if res := state.onLocalHistoryScroll(gfx.ScrollEvent{
+	if res := state.panels.onLocalHistoryScroll(gfx.ScrollEvent{
 		X:      state.panels.localHistory.diffRect.X + 10,
 		Y:      state.panels.localHistory.diffRect.Y + 10,
 		DeltaY: 40,

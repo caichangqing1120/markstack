@@ -50,7 +50,7 @@ func (state *model) openWorkspaceSearch() {
 }
 
 func (state *model) closeWorkspaceSearch() {
-	state.cancelWorkspaceSearch()
+	state.workspaceSearch.cancelWorkspaceSearch()
 	state.workspaceSearch.open = false
 	state.workspaceSearch.rect = ui.Rect{}
 	state.workspaceSearch.resultsRect = ui.Rect{}
@@ -152,7 +152,7 @@ func (state *model) focusRenderedWorkspaceHit(source string, start, end int) boo
 }
 
 func (state *model) startWorkspaceSearch(root string, options workspace.SearchOptions) {
-	state.cancelWorkspaceSearch()
+	state.workspaceSearch.cancelWorkspaceSearch()
 	search := &state.workspaceSearch
 	search.query = options
 	if root == "" {
@@ -190,8 +190,8 @@ func (state *model) startWorkspaceSearch(root string, options workspace.SearchOp
 	}()
 }
 
-func (state *model) cancelWorkspaceSearch() {
-	search := &state.workspaceSearch
+func (state *workspaceSearchState) cancelWorkspaceSearch() {
+	search := state
 	if search.cancel != nil {
 		search.cancel()
 		search.cancel = nil

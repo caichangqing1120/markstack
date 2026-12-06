@@ -68,7 +68,7 @@ func TestMediaManagerPreviewDecodeAndContain(t *testing.T) {
 		{Relative: "assets/a.png", Bytes: 10},
 		{Relative: "assets/b.png", Bytes: 20},
 	}
-	active := state.activeMediaPreview(rows)
+	active := state.media.activeMediaPreview(rows)
 	if active == nil || active.Relative != "assets/b.png" {
 		t.Fatalf("expected checked orphan prioritized for preview, got %+v", active)
 	}

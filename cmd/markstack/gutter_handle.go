@@ -33,9 +33,9 @@ type gutterState struct {
 	dragStartY float32
 }
 
-func (state *model) closeGutterMenu() {
-	state.gutter.menuOpen = false
-	state.gutter.menuBlock = -1
+func (state *gutterState) closeGutterMenu() {
+	state.menuOpen = false
+	state.menuBlock = -1
 }
 
 func (state *model) fullLineBlockBounds(source string, blockIdx int) (int, int, bool) {
@@ -265,7 +265,7 @@ func (state *model) paintGutterBlockMenu(canvas *gfx.Canvas, palette colors, vie
 	}()
 	canvas.HitWithOptions(gutterMenuBackdrop, viewport, local("关闭块菜单", "Close block menu"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
 	if canvas.Clicked(gutterMenuBackdrop) {
-		state.closeGutterMenu()
+		state.gutter.closeGutterMenu()
 		return
 	}
 	paintPopoverSurface(canvas, palette, box)
@@ -284,7 +284,7 @@ func (state *model) paintGutterBlockMenu(canvas *gfx.Canvas, palette colors, vie
 		canvas.HitWithOptions(id, row, lbl, gfx.HitOptions{Role: gfx.RoleButton})
 		if canvas.Clicked(id) {
 			fn := act.run
-			state.closeGutterMenu()
+			state.gutter.closeGutterMenu()
 			fn()
 			return
 		}

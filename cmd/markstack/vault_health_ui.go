@@ -86,9 +86,9 @@ func (state *model) exportVaultRichHTMLToMarkdown() {
 	state.showToast(msg, msg)
 }
 
-func (state *model) filteredVaultHealthIssues() []workspace.VaultHealthIssue {
-	all := state.panels.vaultHealth.report.Issues
-	f := state.panels.vaultHealth.filter
+func (state *studioPanelsState) filteredVaultHealthIssues() []workspace.VaultHealthIssue {
+	all := state.vaultHealth.report.Issues
+	f := state.vaultHealth.filter
 	if f == "" {
 		return all
 	}
@@ -163,8 +163,8 @@ func (state *model) onVaultHealthKey(event gfx.KeyEvent) (gfx.EventResult, bool)
 	return gfx.EventResult{}, false
 }
 
-func (state *model) onVaultHealthScroll(event gfx.ScrollEvent) gfx.EventResult {
-	vh := &state.panels.vaultHealth
+func (state *studioPanelsState) onVaultHealthScroll(event gfx.ScrollEvent) gfx.EventResult {
+	vh := &state.vaultHealth
 	if !vh.open {
 		return gfx.EventResult{}
 	}
@@ -255,7 +255,7 @@ func (state *model) paintVaultHealthModal(canvas *gfx.Canvas, palette colors, vi
 	vh.rowsRect = ui.Rect{X: panel.X + 20, Y: listTop, Width: panel.Width - 40, Height: max(40, listBottom-listTop)}
 	canvas.RoundedBorder(vh.rowsRect, radiusMD, 1, palette.border, palette.background)
 
-	issues := state.filteredVaultHealthIssues()
+	issues := state.panels.filteredVaultHealthIssues()
 	const rowH = float32(44)
 	totalH := float32(len(issues)) * rowH
 	vh.extent = max(0, totalH-vh.rowsRect.Height)

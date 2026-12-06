@@ -34,7 +34,7 @@ func (view settingsView) aiSectionContentHeight() float32 {
 	}
 	// Providers card: list + footer row
 	height := view.headingH() + listH + view.rowH()
-	if view.state.aiEnabled() {
+	if view.state.ai.aiEnabled() {
 		height += view.groupGap() + view.aiModelsCardHeight()
 	}
 	return height

@@ -396,16 +396,16 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 			if m.Start < 0 || m.End <= m.Start || m.End > block.view.TextLen() {
 				continue
 			}
-			view.markedCanvas.Reset()
-			view.markedMeasure.canvas = canvas
-			view.markedCanvas.SetTextEngine(&view.markedMeasure)
+			view.reuse.markedCanvas.Reset()
+			view.reuse.markedMeasure.canvas = canvas
+			view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
 			paint := components.MarkdownPaint{
 				X: baseX, Y: top,
 				Look:      components.MarkdownLook{Selection: color},
 				Selection: base.TextRange{Anchor: m.Start, Focus: m.End},
 			}
-			block.view.Paint(&view.markedCanvas, paint)
-			for _, rect := range view.markedCanvas.Rectangles() {
+			block.view.Paint(&view.reuse.markedCanvas, paint)
+			for _, rect := range view.reuse.markedCanvas.Rectangles() {
 				if rect.Color == color {
 					paintWavyUnderline(canvas, rect.Bounds, color)
 					drawn++

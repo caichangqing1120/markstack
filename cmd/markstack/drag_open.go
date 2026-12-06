@@ -80,7 +80,7 @@ func (state *model) handleDroppedPaths(paths []string, x, y float32) error {
 			return err
 		}
 		if changed {
-			state.cancelWorkspaceSearch()
+			state.workspaceSearch.cancelWorkspaceSearch()
 			state.tree.collapsed = make(map[string]bool)
 			state.resetDocumentView()
 			state.recordRecentWorkspace(state.session.Root)

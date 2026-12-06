@@ -9,8 +9,8 @@ import (
 	"unicode/utf8"
 )
 
-func (state *model) htmlRange() (first, start, last, end int) {
-	v := &state.html
+func (state *richHTMLView) htmlRange() (first, start, last, end int) {
+	v := state
 	if s := v.crossSelection; s != nil {
 		return s.blockIndex, s.start, s.lastBlock, s.end
 	}
@@ -31,7 +31,7 @@ func (state *model) insertHTMLParagraph() gfx.EventResult {
 	if _, composing := v.input.Composition(); composing {
 		return result
 	}
-	a, x, b, y := state.htmlRange()
+	a, x, b, y := state.html.htmlRange()
 	block := v.parsed.Blocks[a]
 	if a == b && x == y && block.Kind == richedit.ListItem && block.Visible == "" {
 		return state.exitHTMLListItem()

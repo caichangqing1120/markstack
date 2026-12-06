@@ -95,7 +95,7 @@ func syncWorkspaceEmbeddingProvider(cfg aiclient.Config) {
 }
 
 func (state *model) startConfiguredMCPServer() {
-	defer state.enterUI()()
+	defer state.runtime.enterUI()()
 	select {
 	case <-state.runtime.uiDone:
 		return
@@ -110,7 +110,7 @@ func (state *model) applyMCPServer(previousPort int, preferred bool) {
 	if !state.labEnabled(labMCPServer) {
 		state.mcp.portNotice = ""
 		if state.mcp.server != nil {
-			state.stopMCPServer()
+			state.mcp.stopMCPServer()
 		}
 		return
 	}
@@ -118,7 +118,7 @@ func (state *model) applyMCPServer(previousPort int, preferred bool) {
 		state.mcp.portNotice = ""
 	}
 	if state.mcp.server != nil && (!state.ai.config.ServerEnabled || previousPort != state.ai.config.ServerPort) {
-		state.stopMCPServer()
+		state.mcp.stopMCPServer()
 	}
 	if !state.mcp.started || !state.ai.config.ServerEnabled || state.mcp.server != nil || !mcpserver.RuntimeEnabled() {
 		return
@@ -152,7 +152,7 @@ func (state *model) startPreferredMCPServer(path string) error {
 	cfg := state.ai.config
 	cfg.ServerPort = actual
 	if err := state.ai.store.Save(cfg); err != nil {
-		state.stopMCPServer()
+		state.mcp.stopMCPServer()
 		return err
 	}
 	state.ai.config = cfg
@@ -178,7 +178,7 @@ func (state *model) startMCPServer(port int, runtimePath string) error {
 }
 
 func (state *model) startMCPServerForTest(port int, runtimePath string) error {
-	defer state.enterUI()()
+	defer state.runtime.enterUI()()
 	return state.startMCPServer(port, runtimePath)
 }
 
@@ -193,17 +193,17 @@ func sameMCPConfigPath(first, second string) bool {
 	return firstErr == nil && secondErr == nil && os.SameFile(firstInfo, secondInfo)
 }
 
-func (state *model) stopMCPServer() {
-	if state.mcp.server == nil {
+func (state *mcpWorkspaceState) stopMCPServer() {
+	if state.server == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := state.mcp.server.Shutdown(ctx); err != nil {
-		state.mcp.serverErr = aiclient.RedactError(err)
+	if err := state.server.Shutdown(ctx); err != nil {
+		state.serverErr = aiclient.RedactError(err)
 	}
-	state.mcp.server = nil
-	state.mcp.runtimePath = ""
+	state.server = nil
+	state.runtimePath = ""
 }
 
 type mcpHandler struct{ state *model }
@@ -387,7 +387,7 @@ func (handler mcpHandler) callTool(ctx context.Context, name string, raw json.Ra
 			snapshot, rpcErr = mcpUI(ctx, handler.state, func() mcpSnapshot {
 				status := handler.state.proposalStatus(id)
 				if status == editproposal.StatusNotFound {
-					if csStatus, csOK := handler.state.changesetStatus(id); csOK {
+					if csStatus, csOK := handler.state.panels.changesetStatus(id); csOK {
 						return mcpSnapshot{value: mcpObject{"proposalId": id, "status": csStatus}}
 					}
 					return mcpSnapshot{failure: "not_found"}

@@ -108,7 +108,7 @@ func TestImageHostSettingsSaveTestAndMask(t *testing.T) {
 	state, driver := testDriver(t)
 	state.preferences.Language = "en"
 	store := imagehost.ConfigStore{Path: filepath.Join(t.TempDir(), "private", "imagehost.json")}
-	if err := state.enableImageHost(store); err != nil {
+	if err := state.imageHost.enableImageHost(store); err != nil {
 		t.Fatal(err)
 	}
 	state.openSettings()

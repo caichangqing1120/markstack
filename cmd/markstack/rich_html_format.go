@@ -31,7 +31,7 @@ func htmlFormatSupported(command formatCommand) bool {
 	return htmlFormatStyle(command) != "" || command == cmdLink || command == cmdUndo || command == cmdRedo || command == cmdSave
 }
 func (state *model) runHTMLFormat(command formatCommand) {
-	if state.htmlComposing() {
+	if state.html.htmlComposing() {
 		state.message = "请先完成输入法组合，再修改格式"
 		return
 	}
@@ -48,7 +48,7 @@ func (state *model) runHTMLFormat(command formatCommand) {
 		state.message = "请先选择可编辑的 HTML 文字，再修改行内格式"
 		return
 	}
-	a, x, b, y := state.htmlRange()
+	a, x, b, y := state.html.htmlRange()
 	if a != b || x == y {
 		state.message = "请在同一 HTML 块内选择要修改格式的文字"
 		return

@@ -120,15 +120,15 @@ func (state *model) syncDiskWatch() {
 		}
 	}
 	if len(watch.entries) == 0 && state.session.Root == "" {
-		state.stopDiskWatch()
+		state.persistence.stopDiskWatch()
 	} else if watch.timer == nil {
 		watch.due = time.Now().Add(diskPollInterval)
 		watch.timer = time.AfterFunc(diskPollInterval, state.invalidator.Invalidate)
 	}
 }
 
-func (state *model) stopDiskWatch() {
-	watch := &state.persistence.diskWatch
+func (state *persistenceState) stopDiskWatch() {
+	watch := &state.diskWatch
 	if watch.timer != nil {
 		watch.timer.Stop()
 	}
@@ -282,7 +282,7 @@ func (state *model) reloadDisk(document *session.Document, expected workspace.Di
 		state.message = state.local("重新加载失败：", "Reload failed: ") + err.Error()
 		return
 	}
-	state.rollbackPendingImageRenames(state.session.Root, document)
+	state.media.rollbackPendingImageRenames(state.session.Root, document)
 	delete(state.media.imageRenames, document.ID)
 	state.resetDocumentView()
 	state.syncDiskWatch()

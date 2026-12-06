@@ -33,12 +33,12 @@ func TestMediaManagerToggleSelectAllOrphans(t *testing.T) {
 			{Relative: "assets/b.png"},
 		},
 	}
-	state.toggleSelectAllOrphans()
-	if len(state.media.manager.selected) != 2 || !state.allTrashableOrphansSelected() {
+	state.media.toggleSelectAllOrphans()
+	if len(state.media.manager.selected) != 2 || !state.media.allTrashableOrphansSelected() {
 		t.Fatalf("expected both orphans selected, got %+v", state.media.manager.selected)
 	}
-	state.toggleSelectAllOrphans()
-	if len(state.media.manager.selected) != 0 || state.allTrashableOrphansSelected() {
+	state.media.toggleSelectAllOrphans()
+	if len(state.media.manager.selected) != 0 || state.media.allTrashableOrphansSelected() {
 		t.Fatalf("expected deselected orphans, got %+v", state.media.manager.selected)
 	}
 }

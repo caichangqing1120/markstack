@@ -65,11 +65,11 @@ func TestRenderedTableUnmarkHistoryKeepsNativeSelection(test *testing.T) {
 					if err := driver.Resize(width, 780); err != nil {
 						context.Fatal(err)
 					}
-					if !state.tableComposing() || current.Text() != beforeSource || current.Dirty() {
+					if !state.table.tableComposing() || current.Text() != beforeSource || current.Dirty() {
 						context.Fatal("marked text entered committed source")
 					}
 					expectRenderedCollisionSave(context, state, driver, filename, original)
-					if !state.tableComposing() {
+					if !state.table.tableComposing() {
 						context.Fatal("blocked save ended the native composition")
 					}
 					if _, err := state.onTableCellTextEvent(app.TextEvent{Kind: app.TextUnmark}); err != nil {
@@ -83,7 +83,7 @@ func TestRenderedTableUnmarkHistoryKeepsNativeSelection(test *testing.T) {
 					wantedSource := strings.Replace(beforeSource, scenario.before, committed, 1)
 					wanted := append([]byte{0xef, 0xbb, 0xbf}, []byte(wantedSource)...)
 					selected := text.Range{Start: scenario.target.Start + scenario.selected.Start, End: scenario.target.Start + scenario.selected.End}
-					if current.Text() != wantedSource || state.tableComposing() || state.table.input.Selection() != selected {
+					if current.Text() != wantedSource || state.table.tableComposing() || state.table.input.Selection() != selected {
 						context.Fatalf("Unmark lost committed text/selection: text=%q selection=%+v", current.Text(), state.table.input.Selection())
 					}
 					expectRenderedCollisionSave(context, state, driver, filename, wanted)

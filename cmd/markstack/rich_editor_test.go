@@ -682,7 +682,7 @@ func TestRenderedMixedWrappedCrossStyleEditPreservesLinkAndHistory(t *testing.T)
 	if got := state.session.Current().Text(); got != want || state.mode != renderedMode {
 		t.Fatalf("cross-style redo=%q mode=%v", got, state.mode)
 	}
-	state.resetRenderedInputHistory()
+	state.rich.resetRenderedInputHistory()
 
 }
 

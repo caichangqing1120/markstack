@@ -107,7 +107,7 @@ func (state *model) slashMatches() []int {
 			matches = append(matches, index)
 		}
 	}
-	if state.aiEnabled() && (menu.typed || state.rich.input.CommittedString() == "") && (query == "" || strings.Contains("ai", query) || strings.Contains("助手", query)) {
+	if state.ai.aiEnabled() && (menu.typed || state.rich.input.CommittedString() == "") && (query == "" || strings.Contains("ai", query) || strings.Contains("助手", query)) {
 		matches = append(matches, slashCommandAI)
 		if queryChanged && query != "" {
 			menu.selected = len(matches) - 1
@@ -218,7 +218,7 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 	case "rule", "image":
 		replacement = "---"
 		if slashCommands[command].id == "image" {
-			path, err := state.pickMarkdownImage(current)
+			path, err := pickMarkdownImage(current)
 			if err != nil {
 				state.message = err.Error()
 				return result

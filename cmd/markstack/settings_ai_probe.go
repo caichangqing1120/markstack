@@ -44,7 +44,7 @@ func (state *model) testAIProvider() {
 			return
 		}
 	} else {
-		if !state.aiEnabled() {
+		if !state.ai.aiEnabled() {
 			return
 		}
 		cfg = state.ai.config
@@ -192,7 +192,7 @@ func (state *model) fetchAIModels(auto bool) {
 		state.aiMCPFeedback(form.modelFetchStatus)
 		return
 	}
-	if !state.aiEnabled() {
+	if !state.ai.aiEnabled() {
 		return
 	}
 	cfg := state.ai.config
@@ -243,7 +243,7 @@ func (state *model) fetchAIModels(auto bool) {
 				return
 			}
 			form.models = catalog.Models
-			state.cacheAIModels(cfg, catalog.Models)
+			state.ai.cacheAIModels(cfg, catalog.Models)
 			form.modelPage = 0
 			form.modelSearchLast = ""
 			form.setField(aiModelSearchID, "")

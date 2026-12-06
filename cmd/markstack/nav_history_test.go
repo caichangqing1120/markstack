@@ -32,13 +32,13 @@ func TestNavHistoryBackAndForwardAcrossLinks(t *testing.T) {
 	if !res.Handled || state.session.Current().Path != docB {
 		t.Fatalf("followMarkdownLink failed to open %s: path=%s msg=%q", docB, state.session.Current().Path, state.message)
 	}
-	if !state.canNavigateBack() {
+	if !state.navHistory.canNavigateBack() {
 		t.Fatal("expected canNavigateBack() == true")
 	}
 	if !state.navigateBack() || state.session.Current().Path != docA {
 		t.Fatalf("navigateBack did not return to %s: path=%s", docA, state.session.Current().Path)
 	}
-	if !state.canNavigateForward() {
+	if !state.navHistory.canNavigateForward() {
 		t.Fatal("expected canNavigateForward() == true")
 	}
 	if !state.navigateForward() || state.session.Current().Path != docB {

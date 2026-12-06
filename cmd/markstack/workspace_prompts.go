@@ -100,7 +100,7 @@ func (state *model) workspaceCustomPrompts() []WorkspacePrompt {
 }
 
 func (state *model) runWorkspacePrompt(wp WorkspacePrompt) {
-	if !state.aiEnabled() {
+	if !state.ai.aiEnabled() {
 		msg := state.local("请先在设置中启用并配置 AI 模型", "Enable and configure an AI provider in Settings first")
 		state.message = msg
 		state.showToast(msg, msg)

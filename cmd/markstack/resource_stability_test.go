@@ -90,7 +90,7 @@ func TestWorkspaceSearchCancelCyclesReleaseWorkers(t *testing.T) {
 		}
 	}
 	state := newModel()
-	t.Cleanup(state.cancelWorkspaceSearch)
+	t.Cleanup(state.workspaceSearch.cancelWorkspaceSearch)
 	var active atomic.Int64
 	firstHit := make(chan struct{}, stabilitySearchCycles+1)
 	exited := make(chan struct{}, stabilitySearchCycles+1)
@@ -118,7 +118,7 @@ func TestWorkspaceSearchCancelCyclesReleaseWorkers(t *testing.T) {
 		t.Fatal("warmup search did not produce a real hit")
 	}
 	state.drainWorkspaceSearch()
-	state.cancelWorkspaceSearch()
+	state.workspaceSearch.cancelWorkspaceSearch()
 	select {
 	case <-exited:
 	case <-time.After(5 * time.Second):
@@ -147,7 +147,7 @@ func TestWorkspaceSearchCancelCyclesReleaseWorkers(t *testing.T) {
 			t.Fatalf("cycle %d search did not produce a real hit", index)
 		}
 		state.drainWorkspaceSearch()
-		state.cancelWorkspaceSearch()
+		state.workspaceSearch.cancelWorkspaceSearch()
 		select {
 		case <-exited:
 		case <-time.After(5 * time.Second):

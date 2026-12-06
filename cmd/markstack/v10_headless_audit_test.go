@@ -350,7 +350,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 		t.Fatal("Update Ready modal missing release notes box or delta pill!")
 	}
 	assertV05LayoutClean(t, hs, driver, state, "update-ready-modal-740x500")
-	state.dismissUpdatePrompt()
+	state.updates.dismissUpdatePrompt()
 	state.dismissSettings()
 
 	// 2. Local Graph in Right Backlinks Pane + Global Vault Knowledge Graph Modal

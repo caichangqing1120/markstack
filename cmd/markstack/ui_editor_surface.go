@@ -29,7 +29,7 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 	current := state.session.Current()
 	if state.mode == editMode || current == nil || current.Kind != workspace.MarkdownKind {
 		state.preview.layoutKey = previewLayoutKey{}
-		state.preview.prevStyleKey = previewStyleKey{}
+		state.preview.reuse.prevStyleKey = previewStyleKey{}
 	}
 	if current == nil || bounds.Width < 1 || bounds.Height < 1 {
 		state.panels.refPane.rect, state.panels.refPane.bodyRect = ui.Rect{}, ui.Rect{}
@@ -235,19 +235,19 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		source = state.expandDocumentTransclusions(current, source)
 	}
 	docID, docPath := current.ID, current.Path
-	state.preview.resolveTransclusion = func(target, section string) (string, string, bool) {
+	state.preview.hooks.resolveTransclusion = func(target, section string) (string, string, bool) {
 		return state.resolveTransclusionCard(nil, docPath, target, section)
 	}
-	state.preview.isDetailsOpen = func(blockStart int, defaultOpen bool) bool {
-		return state.isDetailsBlockOpen(docID, blockStart, defaultOpen)
+	state.preview.hooks.isDetailsOpen = func(blockStart int, defaultOpen bool) bool {
+		return state.cards.isDetailsBlockOpen(docID, blockStart, defaultOpen)
 	}
-	state.preview.onToggleDetails = func(blockStart int, nextOpen bool) {
+	state.preview.hooks.onToggleDetails = func(blockStart int, nextOpen bool) {
 		state.setDetailsBlockOpen(docID, blockStart, nextOpen)
 	}
-	state.preview.onOpenTransclusion = func(target, section string) {
+	state.preview.hooks.onOpenTransclusion = func(target, section string) {
 		state.openTranscludedTarget(target, section)
 	}
-	state.preview.onToggleFrontBool = func(lineIdx int, key string, nextVal bool) {
+	state.preview.hooks.onToggleFrontBool = func(lineIdx int, key string, nextVal bool) {
 		state.toggleFrontMatterBool(lineIdx, key, nextVal)
 	}
 	readingSize := state.readingSize()
@@ -265,7 +265,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	if state.table.active && state.table.documentID == current.ID {
 		activeTable = &state.table
 	}
-	composing := state.rich.input != nil && state.richComposing()
+	composing := state.rich.input != nil && state.rich.richComposing()
 	editingInline := -1
 	if state.mode == renderedMode && state.rich.active && state.rich.documentID == current.ID {
 		editingInline = state.rich.index
@@ -303,7 +303,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		} else {
 			tProj := perfTraceStart()
 			if state.media.markdownBlocks == nil {
-				state.preview.prevStyleKey = previewStyleKey{}
+				state.preview.reuse.prevStyleKey = previewStyleKey{}
 			}
 			sourceBlocks := state.parseMarkdownProjectionWithBlocks(source)
 			perfTracePhase("parseProjection", tProj, "")
@@ -413,7 +413,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		}
 		state.rich.wrapCache.rows = canvas.WrapRows(state.rich.wrapCache.rows[:0], state.rich.input.String(), readingSize, gfx.WeightRegular, virtualWidth)
 		textHeight = float32(max(1, len(state.rich.wrapCache.rows))) * bodyLineHeight
-		virtualIndex, virtualDepth = state.rich.index, state.virtualParagraphDepth()
+		virtualIndex, virtualDepth = state.rich.index, state.rich.virtualParagraphDepth()
 	} else if state.mode == renderedMode && state.selection.active && state.selection.anchorVirtual != nil && state.selection.documentID == current.ID && state.selection.source == current.Text() {
 		virtualIndex, virtualDepth = state.selection.anchorIndex, state.selection.anchorVirtual.depth
 	}
@@ -445,7 +445,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	paint := components.MarkdownPaint{
 		Look: markdownLook, X: x, Y: bounds.Y + previewTopInset - state.previewScroll, Clip: bounds, Links: previewLinks,
 	}
-	state.preview.readingCanvas = canvas
+	state.preview.reuse.readingCanvas = canvas
 	if state.mode == readMode {
 		for index := state.preview.firstVisible(bounds.Y - paint.Y); index < len(state.preview.blocks); index++ {
 			block := &state.preview.blocks[index]

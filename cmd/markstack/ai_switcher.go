@@ -50,28 +50,28 @@ func aiProviderCacheKey(cfg aiclient.Config) string {
 	return cfg.ActiveProviderID + "\x00" + cfg.Provider + "\x00" + cfg.EffectiveAPIProtocol() + "\x00" + cfg.BaseURL + "\x00" + cfg.CLIPath
 }
 
-func (state *model) cacheAIModels(cfg aiclient.Config, models []aiclient.ModelInfo) {
+func (state *aiWorkspaceState) cacheAIModels(cfg aiclient.Config, models []aiclient.ModelInfo) {
 	if cfg.Provider == "" || cfg.Provider == "disabled" {
 		return
 	}
-	if state.ai.switcher.cache == nil {
-		state.ai.switcher.cache = make(map[string][]aiclient.ModelInfo)
-	} else if len(state.ai.switcher.cache) >= aiSwitcherMaxCachedProviders {
-		clear(state.ai.switcher.cache)
+	if state.switcher.cache == nil {
+		state.switcher.cache = make(map[string][]aiclient.ModelInfo)
+	} else if len(state.switcher.cache) >= aiSwitcherMaxCachedProviders {
+		clear(state.switcher.cache)
 	}
-	state.ai.switcher.cache[aiProviderCacheKey(cfg)] = slices.Clone(models)
+	state.switcher.cache[aiProviderCacheKey(cfg)] = slices.Clone(models)
 }
 
-func (state *model) cachedAIModels(cfg aiclient.Config) ([]aiclient.ModelInfo, bool) {
-	if state.ai.switcher.cache == nil {
+func (state *aiWorkspaceState) cachedAIModels(cfg aiclient.Config) ([]aiclient.ModelInfo, bool) {
+	if state.switcher.cache == nil {
 		return nil, false
 	}
-	models, ok := state.ai.switcher.cache[aiProviderCacheKey(cfg)]
+	models, ok := state.switcher.cache[aiProviderCacheKey(cfg)]
 	return models, ok
 }
 
-func (state *model) cancelAISwitcherFetch() {
-	sw := &state.ai.switcher
+func (state *aiWorkspaceState) cancelAISwitcherFetch() {
+	sw := &state.switcher
 	if sw.fetchCancel != nil {
 		sw.fetchCancel()
 		sw.fetchCancel = nil
@@ -108,8 +108,8 @@ func (state *model) toggleAISwitcher(trigger, returnFocus gfx.ID, anchor ui.Rect
 	sw.anchor = anchor
 	sw.scroll, sw.maxScroll = 0, 0
 	sw.fetchErr = ""
-	if state.aiEnabled() {
-		if _, ok := state.cachedAIModels(state.ai.config); !ok {
+	if state.ai.aiEnabled() {
+		if _, ok := state.ai.cachedAIModels(state.ai.config); !ok {
 			state.fetchAISwitcherModels(true)
 		}
 	}
@@ -118,7 +118,7 @@ func (state *model) toggleAISwitcher(trigger, returnFocus gfx.ID, anchor ui.Rect
 
 func (state *model) fetchAISwitcherModels(auto bool) {
 	sw := &state.ai.switcher
-	if !state.aiEnabled() {
+	if !state.ai.aiEnabled() {
 		return
 	}
 	cfg := state.ai.config
@@ -162,7 +162,7 @@ func (state *model) fetchAISwitcherModels(auto bool) {
 				state.invalidator.Invalidate()
 				return
 			}
-			state.cacheAIModels(cfg, catalog.Models)
+			state.ai.cacheAIModels(cfg, catalog.Models)
 			sw.fetchErr = ""
 			state.invalidator.Invalidate()
 		})
@@ -182,8 +182,8 @@ func (state *model) selectAISwitcherProvider(profile aiclient.AIProviderProfile)
 	}
 	state.ai.switcher.scroll = 0
 	state.ai.switcher.fetchErr = ""
-	if state.aiEnabled() {
-		if _, cached := state.cachedAIModels(state.ai.config); !cached {
+	if state.ai.aiEnabled() {
+		if _, cached := state.ai.cachedAIModels(state.ai.config); !cached {
 			state.fetchAISwitcherModels(true)
 		}
 	}
@@ -199,11 +199,11 @@ func (state *model) selectAISwitcherModel(modelID string) {
 }
 
 func (state *model) aiSwitcherModels() []aiclient.ModelInfo {
-	if !state.aiEnabled() {
+	if !state.ai.aiEnabled() {
 		return nil
 	}
 	isCLI := aiclient.IsCLIProvider(state.ai.config.Provider)
-	cached, _ := state.cachedAIModels(state.ai.config)
+	cached, _ := state.ai.cachedAIModels(state.ai.config)
 	var out []aiclient.ModelInfo
 	seen := make(map[string]bool)
 	if isCLI {
@@ -224,7 +224,7 @@ func (state *model) aiSwitcherModels() []aiclient.ModelInfo {
 	return out
 }
 
-func (state *model) aiSwitcherProviderTag(profile aiclient.AIProviderProfile) string {
+func aiSwitcherProviderTag(profile aiclient.AIProviderProfile) string {
 	if aiclient.IsCLIProvider(profile.Provider) {
 		return "CLI"
 	}
@@ -237,7 +237,7 @@ func (state *model) paintAISwitcherTrigger(canvas *gfx.Canvas, palette colors, i
 		return
 	}
 	label := state.local("未配置服务商", "No provider")
-	if state.aiEnabled() {
+	if state.ai.aiEnabled() {
 		label = state.activeAIStatusLabel()
 	} else if len(state.aiDisplayProviders()) > 0 {
 		label = state.local("选择服务商", "Select provider")
@@ -306,8 +306,8 @@ func (state *model) onAISwitcherPointer(event gfx.PointerEvent) gfx.EventResult 
 	return gfx.EventResult{}
 }
 
-func (state *model) onAISwitcherScroll(event gfx.ScrollEvent) gfx.EventResult {
-	sw := &state.ai.switcher
+func (state *aiWorkspaceState) onAISwitcherScroll(event gfx.ScrollEvent) gfx.EventResult {
+	sw := &state.switcher
 	if !sw.open || sw.listRect.Height <= 0 || !contains(sw.listRect, ui.Point{X: event.X, Y: event.Y}) {
 		return gfx.EventResult{}
 	}
@@ -335,7 +335,7 @@ func (state *model) paintAISwitcher(canvas *gfx.Canvas, palette colors, viewport
 	providers := state.aiDisplayProviders()
 	models := state.aiSwitcherModels()
 	key := aiProviderCacheKey(state.ai.config)
-	fetching := state.aiEnabled() && sw.fetchingKey == key
+	fetching := state.ai.aiEnabled() && sw.fetchingKey == key
 
 	// Compute total scrollable content height
 	contentH := aiSwitcherHeaderRowH
@@ -344,7 +344,7 @@ func (state *model) paintAISwitcher(canvas *gfx.Canvas, palette colors, viewport
 	} else {
 		contentH += float32(len(providers)) * aiSwitcherProviderRowH
 	}
-	if state.aiEnabled() {
+	if state.ai.aiEnabled() {
 		contentH += 9 + aiSwitcherHeaderRowH
 		if fetching {
 			contentH += aiSwitcherModelRowH
@@ -406,7 +406,7 @@ func (state *model) paintAISwitcher(canvas *gfx.Canvas, palette colors, viewport
 			if row.Y+row.Height <= listRect.Y || row.Y >= listRect.Y+listRect.Height {
 				continue
 			}
-			active := state.aiEnabled() && (profile.ID == state.ai.config.ActiveProviderID || (profile.ID == aiLegacyProfile && state.ai.config.ActiveProviderID == ""))
+			active := state.ai.aiEnabled() && (profile.ID == state.ai.config.ActiveProviderID || (profile.ID == aiLegacyProfile && state.ai.config.ActiveProviderID == ""))
 			id := aiSwitcherProviderIDs.At(index)
 			if active {
 				canvas.Rounded(row, radiusSM, palette.selected)
@@ -417,7 +417,7 @@ func (state *model) paintAISwitcher(canvas *gfx.Canvas, palette colors, viewport
 			if title == "" {
 				title = defaultProfileDisplayName(state.local, profile)
 			}
-			tag := state.aiSwitcherProviderTag(profile)
+			tag := aiSwitcherProviderTag(profile)
 			tagSize := palette.textSize(10.5)
 			tagW := canvas.TextWidth(tag, tagSize)
 			rightReserve := float32(24) + tagW + 10
@@ -439,7 +439,7 @@ func (state *model) paintAISwitcher(canvas *gfx.Canvas, palette colors, viewport
 	}
 
 	// Section 2: Available Models for active provider
-	if state.aiEnabled() {
+	if state.ai.aiEnabled() {
 		canvas.Fill(ui.Rect{X: listRect.X + 4, Y: y + 4, Width: innerW - 8, Height: 1}, palette.border)
 		y += 9
 		refreshLabel := state.local("刷新", "Refresh")

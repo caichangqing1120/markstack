@@ -26,7 +26,7 @@ const (
 
 func (state *model) markdownCommandSelection(event app.TextEvent) (editing.Selection, bool) {
 	current, rich := state.session.Current(), &state.rich
-	if current == nil || current.ReadOnly() || state.mode != renderedMode || !rich.active || rich.input == nil || rich.documentID != current.ID || rich.source != current.Text() || state.richComposing() || rich.imeState.pendingCross || rich.linkTail.outside || rich.virtualBlock.literal || rich.revealState.active == nil && rich.input.String() != rich.block.Visible {
+	if current == nil || current.ReadOnly() || state.mode != renderedMode || !rich.active || rich.input == nil || rich.documentID != current.ID || rich.source != current.Text() || state.rich.richComposing() || rich.imeState.pendingCross || rich.linkTail.outside || rich.virtualBlock.literal || rich.revealState.active == nil && rich.input.String() != rich.block.Visible {
 		return editing.Selection{}, false
 	}
 	if rich.revealState.active != nil {
@@ -263,7 +263,7 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 }
 
 func (state *model) pasteRenderedCommand(event app.TextEvent) (app.TextState, bool) {
-	if !renderedCommandPaste || event.Kind != app.TextPaste || state.rich.block.IsCard() || state.richComposing() {
+	if !renderedCommandPaste || event.Kind != app.TextPaste || state.rich.block.IsCard() || state.rich.richComposing() {
 		return app.TextState{}, false
 	}
 	allowTabular := state.rich.input != nil && strings.TrimSpace(state.rich.input.String()) == ""
@@ -296,7 +296,7 @@ func (state *model) pasteRenderedCommand(event app.TextEvent) (app.TextState, bo
 					inserted = fragment.Blocks[0].Visible
 				}
 				if a >= 0 && b <= len(rich.block.Visible) {
-					r = state.validateRenderedReplacement(r, rich.block.Visible[:a]+inserted+rich.block.Visible[b:])
+					r = state.rich.validateRenderedReplacement(r, rich.block.Visible[:a]+inserted+rich.block.Visible[b:])
 				}
 			}
 		}
@@ -323,7 +323,7 @@ func (state *model) splitRenderedCommand() (gfx.EventResult, bool) {
 	}
 
 	var r command.Result
-	if slot := state.markdownCommandSlot(); slot != nil {
+	if slot := state.rich.markdownCommandSlot(); slot != nil {
 		r = command.SplitSlot([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())
 	} else {
 		r = command.Split([]byte(state.rich.source), sel, state.session.Current().Newline())
@@ -332,11 +332,11 @@ func (state *model) splitRenderedCommand() (gfx.EventResult, bool) {
 	return state.applyMarkdownCommand(sel, r), true
 }
 
-func (state *model) markdownCommandSlot() *command.Slot {
-	if !state.rich.virtual {
+func (state *renderedEditor) markdownCommandSlot() *command.Slot {
+	if !state.virtual {
 		return nil
 	}
-	v := state.rich.virtualState()
+	v := state.virtualState()
 	return &command.Slot{Kind: v.kind, Start: v.start, End: v.end, Suffix: v.suffix, Insert: v.insert, Depth: v.depth}
 }
 
@@ -348,7 +348,7 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 	if !ok {
 		return gfx.EventResult{}, false
 	}
-	if slot := state.markdownCommandSlot(); slot != nil {
+	if slot := state.rich.markdownCommandSlot(); slot != nil {
 		if state.rich.input.String() != "" {
 			if state.rich.index == 0 && slot.Kind == markdownedit.Paragraph {
 				return gfx.EventResult{}, false
@@ -416,7 +416,7 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 }
 
 func (state *model) mergeRenderedForward() (gfx.EventResult, bool) {
-	if !renderedCommandMerge || state.rich.block.IsCard() || state.rich.input == nil || state.richComposing() {
+	if !renderedCommandMerge || state.rich.block.IsCard() || state.rich.input == nil || state.rich.richComposing() {
 		return gfx.EventResult{}, false
 	}
 	selInput := state.rich.input.Selection()
@@ -432,7 +432,7 @@ func (state *model) mergeRenderedForward() (gfx.EventResult, bool) {
 	if !state.virtualParagraphNeedsPlaceholder() {
 		nextRow++
 	}
-	if slot := state.markdownCommandSlot(); slot != nil {
+	if slot := state.rich.markdownCommandSlot(); slot != nil {
 		if nextRow < len(state.parsed.Blocks) && state.parsed.Blocks[nextRow].Start < slot.Start {
 			nextRow++
 		}
@@ -551,14 +551,14 @@ func normalizeRenderedClipboard(value string) string {
 
 // Visible editing must not accept marker-looking text that silently changes
 // the requested visible value. Marker-reveal editing has its own raw contract.
-func (state *model) validateRenderedReplacement(r command.Result, want string) command.Result {
+func (state *renderedEditor) validateRenderedReplacement(r command.Result, want string) command.Result {
 	if r.Err != nil {
 		return r
 	}
-	next := command.Apply([]byte(state.rich.source), r.Patches)
+	next := command.Apply([]byte(state.source), r.Patches)
 	locator := markdownedit.NewLocator(next)
 	for _, b := range locator.Blocks {
-		if b.Kind == state.rich.block.Kind && b.Start == state.rich.block.Start && b.Visible == want {
+		if b.Kind == state.block.Kind && b.Start == state.block.Start && b.Visible == want {
 			return r
 		}
 	}

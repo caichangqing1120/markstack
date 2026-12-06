@@ -124,10 +124,10 @@ func (rich *renderedEditor) mixedSelectionContains(point gfx.Point, startByte, e
 		return false
 	}
 	color := gfx.Color{Red: 0.31, Green: 0.67, Blue: 0.19, Alpha: 1}
-	canvas := &rich.preview.markedCanvas
+	canvas := &rich.preview.reuse.markedCanvas
 	canvas.Reset()
-	rich.preview.markedMeasure.canvas = rich.wrapCanvas
-	canvas.SetTextEngine(&rich.preview.markedMeasure)
+	rich.preview.reuse.markedMeasure.canvas = rich.wrapCanvas
+	canvas.SetTextEngine(&rich.preview.reuse.markedMeasure)
 	block.view.Paint(canvas, components.MarkdownPaint{
 		X: rich.wrapCache.selectionPaintX, Y: rich.wrapCache.selectionPaintY,
 		Look:      components.MarkdownLook{Selection: color},

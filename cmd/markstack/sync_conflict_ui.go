@@ -45,21 +45,21 @@ func sha256HexLocal(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (state *model) appendSyncConflicts(incoming []syncbackup.ConflictRecord) {
+func (state *syncState) appendSyncConflicts(incoming []syncbackup.ConflictRecord) {
 	for _, item := range incoming {
 		replaced := false
-		for i := range state.sync.conflicts {
-			if state.sync.conflicts[i].ArchivePath == item.ArchivePath {
-				state.sync.conflicts[i] = item
+		for i := range state.conflicts {
+			if state.conflicts[i].ArchivePath == item.ArchivePath {
+				state.conflicts[i] = item
 				replaced = true
 				break
 			}
 		}
 		if !replaced {
-			state.sync.conflicts = append(state.sync.conflicts, item)
+			state.conflicts = append(state.conflicts, item)
 		}
 	}
-	state.sync.conflictModal.cachedIdx = -1
+	state.conflictModal.cachedIdx = -1
 }
 
 func (state *model) openSyncConflicts() {
@@ -135,7 +135,7 @@ func (state *model) resolveSyncConflict(index int, mode string) {
 	if len(state.sync.conflicts) == 0 {
 		m.open = false
 		msg := state.local("全部同步冲突已解决", "All sync conflicts resolved")
-		state.setSyncFeedback(msg)
+		state.sync.setSyncFeedback(msg)
 		state.showToast(msg, msg)
 	} else if m.selected >= len(state.sync.conflicts) {
 		m.selected = len(state.sync.conflicts) - 1
@@ -144,8 +144,8 @@ func (state *model) resolveSyncConflict(index int, mode string) {
 	state.invalidator.Invalidate()
 }
 
-func (state *model) onSyncConflictScroll(event gfx.ScrollEvent) gfx.EventResult {
-	m := &state.sync.conflictModal
+func (state *syncState) onSyncConflictScroll(event gfx.ScrollEvent) gfx.EventResult {
+	m := &state.conflictModal
 	if !m.open {
 		return gfx.EventResult{}
 	}

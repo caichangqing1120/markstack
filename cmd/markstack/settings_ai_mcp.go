@@ -180,8 +180,8 @@ func (state *model) initAIMCPForm() {
 	}
 }
 
-func (state *model) closeAIMCPForm() {
-	if form := state.ai.form; form != nil {
+func (state *aiWorkspaceState) closeAIMCPForm() {
+	if form := state.form; form != nil {
 		if form.cancelTest != nil {
 			form.cancelTest()
 		}
@@ -189,7 +189,7 @@ func (state *model) closeAIMCPForm() {
 			form.cancelModelFetch()
 		}
 	}
-	state.ai.form = nil
+	state.form = nil
 }
 
 func (state *model) closeAIMCPSubview() {
@@ -376,7 +376,7 @@ func (state *model) saveAIConfig(cfg aiclient.Config) bool {
 	}
 	state.ai.config, state.ai.loadErr = cfg, nil
 	state.syncMCPResources()
-	if !state.aiEnabled() {
+	if !state.ai.aiEnabled() {
 		state.ai.bar, state.ai.selectionMenu = nil, false
 		for id := range state.ai.replay {
 			if state.proposals.queue.Status(id) == editproposal.StatusStreaming {
@@ -384,7 +384,7 @@ func (state *model) saveAIConfig(cfg aiclient.Config) bool {
 			}
 		}
 	}
-	if state.mcp.picker != nil && (!state.mcpResourcesEnabled() || state.mcp.picker.bar != nil && !state.aiEnabled()) {
+	if state.mcp.picker != nil && (!state.mcpResourcesEnabled() || state.mcp.picker.bar != nil && !state.ai.aiEnabled()) {
 		state.closeMCPPicker()
 	}
 	state.aiMCPFeedback(state.local("配置已保存", "Configuration saved"))
@@ -537,7 +537,7 @@ func (state *model) saveProviderForm() {
 
 func (state *model) applyActiveModel(modelID string) {
 	modelID = strings.TrimSpace(modelID)
-	if !state.aiEnabled() {
+	if !state.ai.aiEnabled() {
 		return
 	}
 	cfg := state.ai.config

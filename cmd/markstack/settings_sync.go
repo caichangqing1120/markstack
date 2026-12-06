@@ -63,12 +63,12 @@ type syncForm struct {
 	feedback         string
 }
 
-func (state *model) initSyncForm() {
-	cfg := state.sync.cfg
+func (state *syncState) initSyncForm() {
+	cfg := state.cfg
 	if cfg.Version == 0 {
 		cfg = syncbackup.DefaultConfig()
 	}
-	sec := state.sync.secrets
+	sec := state.secrets
 	form := &syncForm{
 		provider:         cfg.Provider,
 		autoSync:         cfg.AutoSync,
@@ -77,7 +77,7 @@ func (state *model) initSyncForm() {
 		syncWorkspace:    cfg.SyncWorkspace,
 		syncMediaAndRich: cfg.SyncMediaAndRich,
 		fields:           make(map[gfx.ID]*app.TextInput),
-		feedback:         state.sync.feedback,
+		feedback:         state.feedback,
 	}
 	for id, value := range map[gfx.ID]string{
 		syncPassphraseID:  sec.Passphrase,
@@ -97,10 +97,10 @@ func (state *model) initSyncForm() {
 	} {
 		form.fields[id] = &app.TextInput{Editor: text.NewEditor(value)}
 	}
-	if state.sync.loadErr != nil {
-		form.feedback = state.sync.loadErr.Error()
+	if state.loadErr != nil {
+		form.feedback = state.loadErr.Error()
 	}
-	state.sync.form = form
+	state.form = form
 }
 
 func (form *syncForm) value(id gfx.ID) string {
@@ -168,7 +168,7 @@ func (state *model) saveSyncConfig() bool {
 		}
 	}
 	state.sync.cfg, state.sync.secrets, state.sync.loadErr = cfg, sec, nil
-	state.setSyncFeedback(state.local("同步与加密配置已保存（密钥以 0600 仅存本地）", "Sync configuration saved (credentials stored locally with 0600 permissions)"))
+	state.sync.setSyncFeedback(state.local("同步与加密配置已保存（密钥以 0600 仅存本地）", "Sync configuration saved (credentials stored locally with 0600 permissions)"))
 	return true
 }
 
@@ -221,7 +221,7 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 	local := state.local
 	form := state.sync.form
 	if form == nil {
-		state.initSyncForm()
+		state.sync.initSyncForm()
 		form = state.sync.form
 	}
 	busy := state.sync.busy()

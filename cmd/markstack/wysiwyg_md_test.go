@@ -114,7 +114,7 @@ func TestMDUnknownCardGapCutAndUndo(t *testing.T) {
 			if state.mode != renderedMode || state.sourceLocation != nil || state.html.selection.Card != b.Start {
 				t.Fatal("single click did not select card")
 			}
-			state.htmlAtomicGap(kind)
+			state.html.htmlAtomicGap(kind)
 			mdHTMLText(t, state, app.TextEvent{Kind: app.TextInsert, Text: "新<&"})
 			if !strings.Contains(state.session.Current().Text(), "<p>新&lt;&amp;</p>") || !strings.Contains(state.session.Current().Text(), source[b.Start:b.End]) {
 				t.Fatal("gap insertion rewrote unknown HTML")
@@ -123,7 +123,7 @@ func TestMDUnknownCardGapCutAndUndo(t *testing.T) {
 			if state.session.Current().Text() != source {
 				t.Fatal("gap undo failed")
 			}
-			state.selectHTMLBlock(1)
+			state.html.selectHTMLBlock(1)
 			result := state.onShortcut(gfx.KeyEvent{Target: htmlInputID, Text: "x", Modifiers: primaryModifier()})
 			if !result.Handled || result.ClipboardText != source[b.Start:b.End] || strings.Contains(state.session.Current().Text(), "<custom") {
 				t.Fatalf("card cut failed result=%+v source=%q message=%q sel=%+v", result, state.session.Current().Text(), state.message, state.html.selection)

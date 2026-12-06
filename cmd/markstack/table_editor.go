@@ -111,11 +111,11 @@ func (state *model) restoreTableLayoutAnchor(bounds ui.Rect, current *session.Do
 	state.previewScroll = top - anchor.screenY
 }
 
-func (state *model) tableComposing() bool {
-	if state.table.input == nil {
+func (state *tableEditor) tableComposing() bool {
+	if state.input == nil {
 		return false
 	}
-	_, composing := state.table.input.Composition()
+	_, composing := state.input.Composition()
 	return composing
 }
 
@@ -231,7 +231,7 @@ func (table *tableEditor) paintText(canvas *gfx.Canvas, selectionColor gfx.Color
 
 func (state *model) navigateTableCell(backward bool) gfx.EventResult {
 	current := state.session.Current()
-	if current == nil || !state.table.active || state.table.input == nil || state.tableComposing() {
+	if current == nil || !state.table.active || state.table.input == nil || state.table.tableComposing() {
 		return gfx.EventResult{Handled: true}
 	}
 	index := -1
@@ -385,7 +385,7 @@ func (state *model) applyTableAction(action markdownedit.TableAction, firstColum
 		state.historyReveal = true
 		return result
 	}
-	state.syncInactiveViewSource(current, source)
+	state.rich.syncInactiveViewSource(current, source)
 	return state.focusMarkdownGap(current, position)
 }
 
@@ -581,16 +581,16 @@ func (state *model) onTableControlPointer(event gfx.PointerEvent) gfx.EventResul
 	return gfx.EventResult{}
 }
 
-func (state *model) scrollTableMenu(event gfx.ScrollEvent) gfx.EventResult {
-	if !state.table.moreOpen || !contains(state.table.moreBounds, ui.Point{X: event.X, Y: event.Y}) {
+func (state *tableEditor) scrollTableMenu(event gfx.ScrollEvent) gfx.EventResult {
+	if !state.moreOpen || !contains(state.moreBounds, ui.Point{X: event.X, Y: event.Y}) {
 		return gfx.EventResult{}
 	}
-	return gfx.EventResult{Handled: true, Repaint: state.table.moreScroll.Wheel(event)}
+	return gfx.EventResult{Handled: true, Repaint: state.moreScroll.Wheel(event)}
 }
 
-func (state *model) onTableMenuScrollPointer(event gfx.PointerEvent) gfx.EventResult {
-	scroll := &state.table.moreScroll
-	if !state.table.moreOpen || event.Target != tableMenuScrollID && !scroll.Dragging() {
+func (state *tableEditor) onTableMenuScrollPointer(event gfx.PointerEvent) gfx.EventResult {
+	scroll := &state.moreScroll
+	if !state.moreOpen || event.Target != tableMenuScrollID && !scroll.Dragging() {
 		return gfx.EventResult{}
 	}
 	return gfx.EventResult{Handled: true, Repaint: scroll.Drag(event)}

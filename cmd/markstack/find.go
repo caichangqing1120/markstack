@@ -296,12 +296,12 @@ func (state *model) closeDocumentFind() gfx.ID {
 	return gfx.ID{}
 }
 
-func (state *model) compileActiveFindRegex() *regexp.Regexp {
-	if !state.find.regex || state.find.query == "" {
+func (state *findController) compileActiveFindRegex() *regexp.Regexp {
+	if !state.regex || state.query == "" {
 		return nil
 	}
-	pattern := state.find.query
-	if !state.find.caseSensitive {
+	pattern := state.query
+	if !state.caseSensitive {
 		pattern = "(?i)" + pattern
 	}
 	re, err := regexp.Compile(pattern)
@@ -360,7 +360,7 @@ func (state *model) replaceDocumentMatches(all bool) {
 		}
 		return
 	}
-	regexMatcher := state.compileActiveFindRegex()
+	regexMatcher := state.find.compileActiveFindRegex()
 	if all {
 		normalized := normalizeDocumentNewlines(replacement, current.Newline())
 		var result strings.Builder
@@ -531,7 +531,7 @@ func (state *model) replaceRenderedMarkdownMatches(current *session.Document, be
 		replaced, skipped := 0, 0
 		for i := len(items) - 1; i >= 0; i-- {
 			item := items[i]
-			exp := expandFindRegexReplacement(state.compileActiveFindRegex(), string(buf[item.start:item.end]), normalized)
+			exp := expandFindRegexReplacement(state.find.compileActiveFindRegex(), string(buf[item.start:item.end]), normalized)
 			nextBuf, ok, _ := state.replaceRenderedMarkdownMatch(buf, item.start, item.end, item.visual, exp, newline)
 			if !ok {
 				skipped++

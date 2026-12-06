@@ -52,8 +52,8 @@ func (state *model) openMediaManager() {
 	state.scanMedia(false)
 }
 
-func (state *model) closeMediaManager() {
-	panel := &state.media.manager
+func (state *mediaCacheState) closeMediaManager() {
+	panel := &state.manager
 	panel.scan.stop()
 	trash := panel.trash
 	*panel = mediaManager{trash: trash}
@@ -95,7 +95,7 @@ func (state *model) drainMediaManager() {
 		return
 	}
 	if panel.root != state.session.Root {
-		state.closeMediaManager()
+		state.media.closeMediaManager()
 		return
 	}
 	result, ready := panel.scan.receive()
@@ -171,7 +171,7 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 		return
 	}
 	canvas.Label(state.local("图片资源管理", "Workspace Media Manager"), ui.Rect{X: box.X + 22, Y: box.Y + 14, Width: width - 180, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
-	iconButton(canvas, mediaCloseID, icons.X, "", state.local("关闭", "Close"), ui.Rect{X: box.X + width - 44, Y: box.Y + 14, Width: 28, Height: 28}, false, false, palette, state.closeMediaManager)
+	iconButton(canvas, mediaCloseID, icons.X, "", state.local("关闭", "Close"), ui.Rect{X: box.X + width - 44, Y: box.Y + 14, Width: 28, Height: 28}, false, false, palette, state.media.closeMediaManager)
 	canvas.SetInitialFocus(mediaCloseID)
 	canvas.SetEscapeTarget(mediaCloseID)
 	if panel.scan.ready == nil && panel.root != "" {
@@ -190,12 +190,12 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 			panel.orphans, panel.scroll, panel.previewRel = v == "orphans", 0, ""
 		})
 		if panel.orphans && len(panel.result.Orphans) > 0 && panel.scan.ready == nil {
-			allSelected := state.allTrashableOrphansSelected()
+			allSelected := state.media.allTrashableOrphansSelected()
 			selectCaption := state.local("全选未引用", "Select all")
 			if allSelected {
 				selectCaption = state.local("取消全选", "Deselect all")
 			}
-			paintStyledButton(canvas, mediaSelectAllOrphansID, selectCaption, "", icons.Check, ui.Rect{X: box.X + width - 134, Y: box.Y + 71, Width: 112, Height: 28}, btnSecondary, allSelected, false, palette, state.toggleSelectAllOrphans)
+			paintStyledButton(canvas, mediaSelectAllOrphansID, selectCaption, "", icons.Check, ui.Rect{X: box.X + width - 134, Y: box.Y + 71, Width: 112, Height: 28}, btnSecondary, allSelected, false, palette, state.media.toggleSelectAllOrphans)
 		}
 	} else {
 		paintStyledButton(canvas, mediaBackID, state.local("返回", "Back"), "", icons.ArrowLeft, ui.Rect{X: box.X + 22, Y: box.Y + 70, Width: 72, Height: 30}, btnSecondary, false, false, palette, func() { panel.detail, panel.scroll = nil, 0 })
@@ -215,7 +215,7 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 		if panel.orphans {
 			rows = panel.result.Orphans
 		}
-		state.paintMediaPreviewPane(canvas, palette, ui.Rect{X: divX + 11, Y: bodyRect.Y, Width: previewW, Height: bodyRect.Height}, state.activeMediaPreview(rows))
+		state.paintMediaPreviewPane(canvas, palette, ui.Rect{X: divX + 11, Y: bodyRect.Y, Width: previewW, Height: bodyRect.Height}, state.media.activeMediaPreview(rows))
 	} else {
 		panel.rows = bodyRect
 		state.paintMediaRows(canvas, palette)
@@ -294,7 +294,7 @@ func (state *model) paintMediaRows(canvas *gfx.Canvas, palette colors) {
 			options = gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: checked, Disabled: disabled}
 		}
 		thumbBox := ui.Rect{X: curX, Y: row.Y + (row.Height-30)/2, Width: 30, Height: 30}
-		paintMediaThumbBox(canvas, state.mediaThumb(panel.root, image.Relative), image.Relative, thumbBox, palette)
+		paintMediaThumbBox(canvas, state.media.mediaThumb(panel.root, image.Relative), image.Relative, thumbBox, palette)
 		textX := curX + 38
 		textW := max(40, row.X+row.Width-10-textX)
 		canvas.Label(ellipsizeWeight(canvas, image.Relative, textW, state.uiSize(12), gfx.WeightMedium), ui.Rect{X: textX, Y: row.Y + 4, Width: textW, Height: 18}, gfx.TextStyle{Size: state.uiSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
@@ -318,8 +318,8 @@ func (state *model) paintMediaRows(canvas *gfx.Canvas, palette colors) {
 	}
 }
 
-func (state *model) allTrashableOrphansSelected() bool {
-	panel := &state.media.manager
+func (state *mediaCacheState) allTrashableOrphansSelected() bool {
+	panel := &state.manager
 	trashableCount := 0
 	for _, image := range panel.result.Orphans {
 		if image.Trashable() {
@@ -332,8 +332,8 @@ func (state *model) allTrashableOrphansSelected() bool {
 	return trashableCount > 0
 }
 
-func (state *model) toggleSelectAllOrphans() {
-	panel := &state.media.manager
+func (state *mediaCacheState) toggleSelectAllOrphans() {
+	panel := &state.manager
 	if state.allTrashableOrphansSelected() {
 		clear(panel.selected)
 		return

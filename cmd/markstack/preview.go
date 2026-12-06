@@ -164,51 +164,66 @@ type vectorCacheEntry struct {
 	ok    bool
 }
 
-type previewView struct {
-	layoutKey           previewLayoutKey
-	documentID          int
-	readingTheme        string
-	mode                viewMode
-	source              string
-	prevStyleKey        previewStyleKey
-	prevBlocks          []previewBlock
-	vectorCache         map[vectorCacheKey]vectorCacheEntry
-	sourceBlocks        []markdownedit.Block
-	mapping             []int
-	taskMarkers         []previewTaskMarker
-	appearance          markdownAppearance
-	night               bool
-	blocks              []previewBlock
-	centeredHeadings    []bool
-	links               []string
-	height              float32
-	topOffset           float32
-	clickedImage        int
-	clickedInline       markdownPreviewImage
-	clickedInlineValid  bool
-	markedCanvas        gfx.Canvas
-	markedMeasure       previewMeasurements
-	readingCanvas       *gfx.Canvas
-	inlineSource        string
-	sourceInlines       []markdownedit.InlineSpan
-	formulas            map[*markdown.Span][]inlineFormula
-	displayMath         map[int]bool
-	editingInline       int
-	composingInline     bool
-	lazyActive          bool
-	lazyStyle           components.MarkdownStyle
-	lazyDoc             *markdown.Document
-	lazyWidth           float32
-	lazyImages          map[int]markdownPreviewImage
-	lazyMixed           map[int][]inlinePreviewPart
-	lazyActiveTable     *tableEditor
-	cjkVisualSpacing    bool
-	punctCompression    string
+type previewReuseCache struct {
+	prevStyleKey  previewStyleKey
+	prevBlocks    []previewBlock
+	vectorCache   map[vectorCacheKey]vectorCacheEntry
+	markedCanvas  gfx.Canvas
+	markedMeasure previewMeasurements
+	readingCanvas *gfx.Canvas
+}
+
+type previewLazyState struct {
+	active      bool
+	style       components.MarkdownStyle
+	doc         *markdown.Document
+	width       float32
+	images      map[int]markdownPreviewImage
+	mixed       map[int][]inlinePreviewPart
+	activeTable *tableEditor
+}
+
+type previewCardHooks struct {
 	resolveTransclusion func(target, section string) (title, body string, ok bool)
 	isDetailsOpen       func(blockStart int, defaultOpen bool) bool
 	onToggleDetails     func(blockStart int, nextOpen bool)
 	onOpenTransclusion  func(target, section string)
 	onToggleFrontBool   func(lineIdx int, key string, nextVal bool)
+	activeCodeGroupTab  func(blockStart int) int
+	onSelectCodeGroup   func(blockStart, tabIdx int)
+	onEditCardSource    func(blockStart, blockEnd int, label string)
+}
+
+type previewView struct {
+	layoutKey          previewLayoutKey
+	documentID         int
+	readingTheme       string
+	mode               viewMode
+	source             string
+	reuse              previewReuseCache
+	sourceBlocks       []markdownedit.Block
+	mapping            []int
+	taskMarkers        []previewTaskMarker
+	appearance         markdownAppearance
+	night              bool
+	blocks             []previewBlock
+	centeredHeadings   []bool
+	links              []string
+	height             float32
+	topOffset          float32
+	clickedImage       int
+	clickedInline      markdownPreviewImage
+	clickedInlineValid bool
+	inlineSource       string
+	sourceInlines      []markdownedit.InlineSpan
+	formulas           map[*markdown.Span][]inlineFormula
+	displayMath        map[int]bool
+	editingInline      int
+	composingInline    bool
+	lazy               previewLazyState
+	cjkVisualSpacing   bool
+	punctCompression   string
+	hooks              previewCardHooks
 }
 
 type previewLayoutKey struct {
@@ -293,11 +308,11 @@ func (view *previewView) CaretAtUpstream(canvas *gfx.Canvas, index int, value st
 	if !previousOK || !currentOK || previous.Y >= current.Y {
 		return ui.Rect{}, false
 	}
-	view.markedCanvas.Reset()
-	view.markedMeasure.canvas = canvas
-	view.markedCanvas.SetTextEngine(&view.markedMeasure)
+	view.reuse.markedCanvas.Reset()
+	view.reuse.markedMeasure.canvas = canvas
+	view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
 	selectionColor := ui.RGB(255, 255, 255)
-	copyView.Paint(&view.markedCanvas, components.MarkdownPaint{
+	copyView.Paint(&view.reuse.markedCanvas, components.MarkdownPaint{
 		Look:      components.MarkdownLook{Selection: selectionColor},
 		Selection: base.TextRange{Anchor: previousOffset, Focus: offset},
 	})
@@ -305,7 +320,7 @@ func (view *previewView) CaretAtUpstream(canvas *gfx.Canvas, index int, value st
 	if !ok {
 		return ui.Rect{}, false
 	}
-	for _, rectangle := range view.markedCanvas.Rectangles() {
+	for _, rectangle := range view.reuse.markedCanvas.Rectangles() {
 		bounds := rectangle.Bounds
 		if rectangle.Color != selectionColor || bounds.Y != local.Y || bounds.Width <= 0 {
 			continue
@@ -347,19 +362,19 @@ func (view *previewView) shiftBlocks(index int, offset float32) {
 
 func (view *previewView) cachedTechnicalScene(canvas *gfx.Canvas, value string, math bool, size float32) (vectorrender.Scene, bool) {
 	key := vectorCacheKey{math: math, size: size, value: value}
-	if view.vectorCache != nil {
-		if entry, exists := view.vectorCache[key]; exists {
+	if view.reuse.vectorCache != nil {
+		if entry, exists := view.reuse.vectorCache[key]; exists {
 			return entry.scene, entry.ok
 		}
 	}
 	scene, err := technicalScene(canvas, value, math, size)
 	entry := vectorCacheEntry{scene: scene, ok: err == nil && scene.Width > 0}
-	if view.vectorCache == nil {
-		view.vectorCache = make(map[vectorCacheKey]vectorCacheEntry)
-	} else if len(view.vectorCache) >= 128 {
-		clear(view.vectorCache)
+	if view.reuse.vectorCache == nil {
+		view.reuse.vectorCache = make(map[vectorCacheKey]vectorCacheEntry)
+	} else if len(view.reuse.vectorCache) >= 128 {
+		clear(view.reuse.vectorCache)
 	}
-	view.vectorCache[key] = entry
+	view.reuse.vectorCache[key] = entry
 	return entry.scene, entry.ok
 }
 
@@ -432,21 +447,21 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		scale: canvas.PixelScale(), readingTheme: view.readingTheme, night: view.night, cjkSpacing: view.cjkVisualSpacing, punctCompression: view.punctCompression, mode: view.mode, monoFace: style.MonoFace,
 	}
 	oldBlocks := view.blocks
-	canReuseAny := styleKey == view.prevStyleKey && len(oldBlocks) > 0 && view.source != ""
+	canReuseAny := styleKey == view.reuse.prevStyleKey && len(oldBlocks) > 0 && view.source != ""
 	lazyMode := len(document.Blocks) > lazyPreviewThreshold
-	view.lazyActive = lazyMode
+	view.lazy.active = lazyMode
 	if lazyMode {
-		view.lazyStyle = style
-		view.lazyDoc = document
-		view.lazyWidth = width
-		view.lazyImages = images
-		view.lazyMixed = mixed
-		view.lazyActiveTable = activeTable
+		view.lazy.style = style
+		view.lazy.doc = document
+		view.lazy.width = width
+		view.lazy.images = images
+		view.lazy.mixed = mixed
+		view.lazy.activeTable = activeTable
 	} else {
-		view.lazyDoc = nil
-		view.lazyImages = nil
-		view.lazyMixed = nil
-		view.lazyActiveTable = nil
+		view.lazy.doc = nil
+		view.lazy.images = nil
+		view.lazy.mixed = nil
+		view.lazy.activeTable = nil
 	}
 	var used []bool
 	var byHash map[uint64][]int
@@ -466,7 +481,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 			}
 		}
 	}
-	nextBlocks := view.prevBlocks[:0]
+	nextBlocks := view.reuse.prevBlocks[:0]
 	if cap(nextBlocks) < len(document.Blocks) {
 		nextBlocks = make([]previewBlock, len(document.Blocks))
 	} else {
@@ -610,9 +625,9 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		view.height += layout.height
 	}
 	clear(oldBlocks)
-	view.prevStyleKey = styleKey
+	view.reuse.prevStyleKey = styleKey
 	view.blocks = nextBlocks
-	view.prevBlocks = oldBlocks[:0]
+	view.reuse.prevBlocks = oldBlocks[:0]
 	return view.height
 }
 

@@ -216,7 +216,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 }
 
 func (state *model) renderedContextCanAI(menu renderedContextMenu) bool {
-	if !state.aiEnabled() {
+	if !state.ai.aiEnabled() {
 		return false
 	}
 	_, _, ok := state.aiContextRange(menu)

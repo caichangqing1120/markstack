@@ -128,13 +128,13 @@ func TestTableMoreMenuKeyboardAndCompositionGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, tableActions.At(len(tableActionButtons)))
-	if state.session.Current().Text() != source || !state.tableComposing() || driver.Snapshot().Focused != tableInputID {
+	if state.session.Current().Text() != source || !state.table.tableComposing() || driver.Snapshot().Focused != tableInputID {
 		t.Fatal("more button displaced composition")
 	}
 	if err := driver.Key(gfx.KeyDown, gfx.ModifierAlt); err != nil {
 		t.Fatal(err)
 	}
-	if state.session.Current().Text() != source || !state.tableComposing() || driver.Snapshot().Focused != tableInputID {
+	if state.session.Current().Text() != source || !state.table.tableComposing() || driver.Snapshot().Focused != tableInputID {
 		t.Fatal("keyboard menu displaced composition")
 	}
 

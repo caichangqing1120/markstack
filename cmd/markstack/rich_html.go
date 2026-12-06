@@ -385,7 +385,7 @@ func (state *model) paintHTMLSourceHit(canvas *gfx.Canvas, blockIndex int, bound
 	id := htmlBlocks.At(blockIndex)
 	canvas.HitWithOptions(id, bounds, "查看只读 HTML 原文", gfx.HitOptions{Role: gfx.RoleButton, Hint: "查看原始 HTML"})
 	if canvas.Clicked(id) {
-		state.focusRequest = state.htmlBlockClick(blockIndex).Focus
+		state.focusRequest = state.html.htmlBlockClick(blockIndex).Focus
 		state.invalidator.Invalidate()
 	}
 }
@@ -737,11 +737,11 @@ func (state *model) paintRichHTMLTable(canvas *gfx.Canvas, palette colors, first
 	return y - top
 }
 
-func (state *model) richHTMLHeadingEntries() []outlineEntry {
+func (state *richHTMLView) richHTMLHeadingEntries() []outlineEntry {
 	var entries []outlineEntry
-	for _, block := range state.html.parsed.Blocks {
+	for _, block := range state.parsed.Blocks {
 		if block.Kind == richedit.Heading {
-			entries = append(entries, outlineEntry{Title: strings.TrimSpace(block.Visible), Level: block.Level, Rune: utf8.RuneCountInString(state.html.source[:block.Start])})
+			entries = append(entries, outlineEntry{Title: strings.TrimSpace(block.Visible), Level: block.Level, Rune: utf8.RuneCountInString(state.source[:block.Start])})
 		}
 	}
 	return entries

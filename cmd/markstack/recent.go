@@ -27,7 +27,7 @@ func (state *model) openRecentWorkspace(path string) {
 	}
 	state.persistence.recentOpen = false
 	if changed {
-		state.cancelWorkspaceSearch()
+		state.workspaceSearch.cancelWorkspaceSearch()
 		state.tree.collapsed = make(map[string]bool)
 		state.resetDocumentView()
 		state.recordRecentWorkspace(state.session.Root)
@@ -122,13 +122,13 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 	canvas.PopLayer()
 }
 
-func (state *model) enableRecents(store session.RecentStore) error {
+func (state *persistenceState) enableRecents(store session.RecentStore) error {
 	recents, err := store.Load()
 	if err != nil {
 		return err
 	}
-	state.persistence.recents = recents
-	state.persistence.recentStore = &store
+	state.recents = recents
+	state.recentStore = &store
 	return nil
 }
 
@@ -171,16 +171,16 @@ func (state *model) saveRecents() {
 	}
 }
 
-func (state *model) rebaseRecents(oldPath, newPath string) error {
+func (state *persistenceState) rebaseRecents(oldPath, newPath string) error {
 	return state.rewriteRecents(oldPath, newPath)
 }
 
-func (state *model) removeRecentPaths(path string) error {
+func (state *persistenceState) removeRecentPaths(path string) error {
 	return state.rewriteRecents(path, "")
 }
 
-func (state *model) rewriteRecents(oldPath, newPath string) error {
-	if state.persistence.recentStore == nil {
+func (state *persistenceState) rewriteRecents(oldPath, newPath string) error {
+	if state.recentStore == nil {
 		return nil
 	}
 	if location, err := workspace.CanonicalLocation(oldPath); err == nil {
@@ -210,14 +210,14 @@ func (state *model) rewriteRecents(oldPath, newPath string) error {
 		}
 		return next
 	}
-	next := state.persistence.recents
+	next := state.recents
 	next.Workspaces = rebase(next.Workspaces)
 	next.Files = rebase(next.Files)
 	if !changed {
 		return nil
 	}
-	state.persistence.recents = next
-	return state.persistence.recentStore.Save(next)
+	state.recents = next
+	return state.recentStore.Save(next)
 }
 
 func defaultRecentStore() (session.RecentStore, error) {

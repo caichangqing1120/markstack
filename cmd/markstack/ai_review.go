@@ -67,7 +67,7 @@ func parseAIEditorialReviews(raw string) []aiReviewNote {
 }
 
 func (state *model) runAIEditorialReview() {
-	if !state.aiEnabled() {
+	if !state.ai.aiEnabled() {
 		state.openSettingsSection(settingsAI)
 		return
 	}
@@ -214,7 +214,7 @@ func (state *model) proposeAIReviewFix(note aiReviewNote) {
 	state.locateAIReviewQuote(note.Quote)
 }
 
-func (state *model) measureAIReviewCardsHeight(reviews []aiReviewNote) float32 {
+func measureAIReviewCardsHeight(reviews []aiReviewNote) float32 {
 	if len(reviews) == 0 {
 		return 0
 	}

@@ -42,8 +42,8 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 			offset := card.metadataOffsets[row]
 			left, _ := state.markdownColumn(state.previewRect)
 			value := card.metadataRows[row]
-			if state.preview.readingCanvas != nil {
-				offset += state.preview.readingCanvas.TextOffsetAtStyle(value, metadataCardStyle(block.inlineSize), point.X-left-markdownCardInset)
+			if state.preview.reuse.readingCanvas != nil {
+				offset += state.preview.reuse.readingCanvas.TextOffsetAtStyle(value, metadataCardStyle(block.inlineSize), point.X-left-markdownCardInset)
 			}
 			return base.TextPoint{Surface: best, Offset: offset}, true
 		}
@@ -88,10 +88,10 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 					return base.TextPoint{Surface: best, Offset: offset + vectorObjectOffset(inner, point.X, contentX)}, true
 				}
 				if inner.kind == markdown.Table {
-					return base.TextPoint{Surface: best, Offset: offset + inner.table.readingOffsetAt(state.preview.readingCanvas, point, contentX, contentY+inner.top)}, true
+					return base.TextPoint{Surface: best, Offset: offset + inner.table.readingOffsetAt(state.preview.reuse.readingCanvas, point, contentX, contentY+inner.top)}, true
 				}
-				if len(inner.technical) > 0 && state.preview.readingCanvas != nil {
-					return base.TextPoint{Surface: best, Offset: offset + inner.technicalOffsetAt(state.preview.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
+				if len(inner.technical) > 0 && state.preview.reuse.readingCanvas != nil {
+					return base.TextPoint{Surface: best, Offset: offset + inner.technicalOffsetAt(state.preview.reuse.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
 				}
 				local, ok := inner.view.OffsetAt(point)
 				return base.TextPoint{Surface: best, Offset: offset + local}, ok
@@ -100,16 +100,16 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 	}
 	if block := &state.preview.blocks[best]; block.kind == markdown.Table {
 		left, _ := state.markdownColumn(state.previewRect)
-		return base.TextPoint{Surface: best, Offset: block.table.readingOffsetAt(state.preview.readingCanvas, point, left, baseY+block.top)}, true
+		return base.TextPoint{Surface: best, Offset: block.table.readingOffsetAt(state.preview.reuse.readingCanvas, point, left, baseY+block.top)}, true
 	}
 	if block := &state.preview.blocks[best]; block.vector.Width > 0 {
 		left, _ := state.markdownColumn(state.previewRect)
 		return base.TextPoint{Surface: best, Offset: vectorObjectOffset(block, point.X, left)}, true
 	}
-	if block := &state.preview.blocks[best]; len(block.technical) > 0 && state.preview.readingCanvas != nil {
-		return base.TextPoint{Surface: best, Offset: block.technicalOffsetAt(state.preview.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
+	if block := &state.preview.blocks[best]; len(block.technical) > 0 && state.preview.reuse.readingCanvas != nil {
+		return base.TextPoint{Surface: best, Offset: block.technicalOffsetAt(state.preview.reuse.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
 	}
-	if block := &state.preview.blocks[best]; len(block.inline) > 0 && state.preview.readingCanvas != nil {
+	if block := &state.preview.blocks[best]; len(block.inline) > 0 && state.preview.reuse.readingCanvas != nil {
 		left, _ := state.markdownColumn(state.previewRect)
 		bestRun, distanceRun := -1, float32(0)
 		for index := range block.inline {
@@ -129,7 +129,7 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 		}
 		if bestRun >= 0 {
 			run := &block.inline[bestRun]
-			offset := state.preview.readingCanvas.TextOffsetAtStyle(run.text, gfx.TextStyle{Size: block.inlineSize}, point.X-left-run.bounds.X)
+			offset := state.preview.reuse.readingCanvas.TextOffsetAtStyle(run.text, gfx.TextStyle{Size: block.inlineSize}, point.X-left-run.bounds.X)
 			return base.TextPoint{Surface: best, Offset: run.textStart + offset}, true
 		}
 	}

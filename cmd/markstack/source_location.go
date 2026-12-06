@@ -37,7 +37,24 @@ func enclosingSourceDrawerBounds(source string, start, end int) (int, int) {
 	if len(source) == 0 {
 		return 0, 0
 	}
-	if end > start && end <= len(source) && (start == 0 || source[start-1] == '\n') {
+	for _, b := range markdownedit.Parse([]byte(source)) {
+		if b.Start <= start && b.End >= end && b.End > b.Start {
+			bs := strings.LastIndexByte(source[:b.Start], '\n') + 1
+			be := b.End
+			if be > bs && source[be-1] == '\n' {
+				be--
+			}
+			if be > bs && source[be-1] == '\r' {
+				be--
+			}
+			if be < len(source) && source[be] == '\r' {
+				be--
+			}
+			return bs, max(bs, min(len(source), be))
+		}
+	}
+	if end > start && end <= len(source) && (start == 0 || source[start-1] == '\n') &&
+		(end == len(source) || source[end-1] == '\n' || source[end] == '\n' || source[end] == '\r') {
 		be := end
 		if be > start && source[be-1] == '\n' {
 			be--
@@ -46,16 +63,6 @@ func enclosingSourceDrawerBounds(source string, start, end int) (int, int) {
 			be--
 		}
 		return start, max(start, be)
-	}
-	for _, b := range markdownedit.Parse([]byte(source)) {
-		if b.Start <= start && b.End >= end && b.End > b.Start {
-			bs := strings.LastIndexByte(source[:b.Start], '\n') + 1
-			be := b.End
-			if be < len(source) && source[be] == '\r' {
-				be--
-			}
-			return bs, max(bs, min(len(source), be))
-		}
 	}
 	bs := strings.LastIndexByte(source[:start], '\n') + 1
 	be := end

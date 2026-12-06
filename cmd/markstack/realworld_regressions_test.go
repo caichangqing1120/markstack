@@ -278,3 +278,113 @@ v &= x - y
 		t.Fatal("source bytes mutated or marked dirty after dialect & export interactions")
 	}
 }
+
+func TestInteractiveCodeGroupTabsAndCardSourceMicroEditor(t *testing.T) {
+	t.Setenv("VIVA_HEADLESS", "1")
+	privDir := filepath.Join(t.TempDir(), "private")
+	t.Setenv("MARKSTACK_SETTINGS_PATH", filepath.Join(privDir, "settings.json"))
+	t.Setenv("MARKSTACK_RECOVERY_PATH", filepath.Join(privDir, "recovery.json"))
+	t.Setenv("MARKSTACK_SESSION_PATH", filepath.Join(privDir, "session.json"))
+	t.Setenv("MARKSTACK_RECENT_PATH", filepath.Join(privDir, "recent.json"))
+
+	const prefix = "# 卡片交互实测\n\n导言段落保持字节无损。\n\n"
+	const codeGroupAndTabs = "::: code-group\n\n```bash [npm]\nnpm install markstack-cli\n```\n\n```bash [pnpm]\npnpm add markstack-cli\n```\n\n:::\n\n=== \"Python\"\n    ```python\n    print(\"py-variant-one\")\n    ```\n\n=== \"Rust\"\n    ```rust\n    println!(\"rs-variant-two\");\n    ```\n\n"
+	const oldCallout = "::: warning 注意事项\n原始卡片正文内容\n:::\n"
+	const fullDoc = prefix + codeGroupAndTabs + oldCallout
+
+	docPath := filepath.Join(t.TempDir(), "cards.md")
+	if err := os.WriteFile(docPath, []byte(fullDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	var canvas gfx.Canvas
+	hs, err := headless.Open(newConfig(state), &canvas, headless.Options{Scale: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hs.Close()
+	if err := hs.Resize(1280, 900); err != nil {
+		t.Fatal(err)
+	}
+	driver := hs.Driver()
+	if !state.openFile(docPath) {
+		t.Fatalf("openFile failed: %s", state.message)
+	}
+	clickID(t, driver, renderedModeID)
+	_ = hs.Rest()
+
+	// Locate the two codegroup blocks and the dialect warning callout block.
+	viteGroupIdx, mkdocsGroupIdx, calloutIdx := -1, -1, -1
+	for i, blk := range state.preview.blocks {
+		switch blk.card.kind {
+		case "codegroup":
+			if viteGroupIdx < 0 {
+				viteGroupIdx = i
+			} else {
+				mkdocsGroupIdx = i
+			}
+		case "":
+			if !blk.card.metadata && strings.Contains(blk.card.label, "注意事项") {
+				calloutIdx = i
+			}
+		}
+	}
+	if viteGroupIdx < 0 || mkdocsGroupIdx < 0 || calloutIdx < 0 {
+		t.Fatalf("expected 2 codegroups and 1 callout card, got vite=%d mkdocs=%d callout=%d", viteGroupIdx, mkdocsGroupIdx, calloutIdx)
+	}
+
+	// Initially tab 0 is active on both code groups.
+	if !hasText(driver, "npm install markstack-cli") || hasText(driver, "pnpm add markstack-cli") {
+		t.Fatal("expected VitePress code-group to display tab 0 (npm) initially")
+	}
+	if !hasText(driver, "py-variant-one") || hasText(driver, "rs-variant-two") {
+		t.Fatal("expected MkDocs tab group to display tab 0 (Python) initially")
+	}
+
+	// Click tab 1 on both code groups; active code switches cleanly without mutating .md bytes.
+	clickID(t, driver, codeGroupTabButtons.At(viteGroupIdx*16+1))
+	clickID(t, driver, codeGroupTabButtons.At(mkdocsGroupIdx*16+1))
+	_ = hs.Rest()
+
+	if !hasText(driver, "pnpm add markstack-cli") || hasText(driver, "npm install markstack-cli") {
+		t.Fatal("clicking [pnpm] tab did not switch VitePress code-group body")
+	}
+	if !hasText(driver, "rs-variant-two") || hasText(driver, "py-variant-one") {
+		t.Fatal("clicking Rust tab did not switch MkDocs tab-group body")
+	}
+	if state.session.Current().Dirty() || state.session.Current().Text() != fullDoc {
+		t.Fatal("switching code-group tabs mutated document bytes or dirty state")
+	}
+	for _, p := range headless.CheckLayout(hs.Snapshot()) {
+		if p.Kind == headless.LayoutOverlap || p.Kind == headless.LayoutSpill {
+			t.Fatalf("layout issue after switching code-group tabs: %+v", p)
+		}
+	}
+
+	// Click the one-click "编辑" button on the read-only dialect callout card.
+	clickID(t, driver, cardSourceEditButtons.At(calloutIdx))
+	_ = hs.Rest()
+	if state.sourceLocation == nil || state.sourceLocation.editor == nil {
+		t.Fatal("clicking card '编辑' button did not open in-place Block Source Drawer")
+	}
+	snippet := state.sourceLocation.editor.CommittedString()
+	if !strings.Contains(snippet, "原始卡片正文内容") {
+		t.Fatalf("drawer snippet = %q, missing callout source", snippet)
+	}
+	setEditorAllText(state.sourceLocation.editor, strings.Replace(snippet, "原始卡片正文内容", "原位局部微编辑已生效", 1))
+	clickID(t, driver, sourceLocationApplyID)
+	_ = hs.Rest()
+
+	if state.sourceLocation != nil {
+		t.Fatal("expected Block Source Drawer to close after applying edit")
+	}
+	if !hasText(driver, "原位局部微编辑已生效") {
+		t.Fatal("updated callout body did not re-project onto rendered canvas")
+	}
+	wantDoc := prefix + codeGroupAndTabs + "::: warning 注意事项\n原位局部微编辑已生效\n:::\n"
+	if got := state.session.Current().Text(); got != wantDoc {
+		t.Fatalf("byte-lossless range patch mismatch:\ngot:  %q\nwant: %q", got, wantDoc)
+	}
+}

@@ -29,7 +29,9 @@ var regexLexer = chroma.MustNewLexer(&chroma.Config{Name: "Regular expression"},
 	}}
 })
 
-func lexerFor(language string) chroma.Lexer {
+// LexerFor resolves a raw or canonical language tag (or fence info string) to
+// its canonical chroma lexer, ensuring editor and export highlighting agree.
+func LexerFor(language string) chroma.Lexer {
 	fields := strings.Fields(language)
 	if len(fields) == 0 {
 		return nil
@@ -59,7 +61,7 @@ func Highlight(source, language string) (spans []Span) {
 	if len(source) > maxHighlightBytes || !utf8.ValidString(source) {
 		return fallback
 	}
-	lexer := lexerFor(language)
+	lexer := LexerFor(language)
 	if lexer == nil {
 		return fallback
 	}

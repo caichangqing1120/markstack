@@ -65,6 +65,28 @@ func ParseProjection(source []byte) Projection {
 	return result
 }
 
+// ParseTechnicalSpans collects technical preview spans (cards, math, inline
+// markup, emoji shortcodes, Setext headings) through the canonical AST walk.
+func ParseTechnicalSpans(source []byte, allowMetadata bool) []TechnicalSpan {
+	if len(source) == 0 {
+		return nil
+	}
+	reader := text.NewReader(source)
+	collector := technicalCollector{source: source}
+	if allowMetadata {
+		if metadata, hasMetadata := markdownsyntax.Metadata(string(source)); hasMetadata {
+			collector.metadata(metadata)
+			reader.Advance(metadata.End)
+		} else if bytes.HasPrefix(source, []byte("\xef\xbb\xbf")) {
+			reader.Advance(3)
+		}
+	} else if bytes.HasPrefix(source, []byte("\xef\xbb\xbf")) {
+		reader.Advance(3)
+	}
+	collector.walk(parser.Parser().Parse(reader))
+	return collector.ranges
+}
+
 func projectionReader(source []byte) (text.Reader, markdownsyntax.FrontMatter, bool) {
 	reader := text.NewReader(source)
 	metadata, hasMetadata := markdownsyntax.Metadata(string(source))

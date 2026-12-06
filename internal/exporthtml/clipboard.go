@@ -7,7 +7,6 @@ import (
 
 	htmlnode "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
-	"markstack/internal/codehighlight"
 	"markstack/internal/markdownsyntax"
 )
 
@@ -146,60 +145,10 @@ func collectPreLanguages(nodes []*htmlnode.Node) []string {
 }
 
 func highlightClipboardCodeBlocks(root *htmlnode.Node, theme ClipboardTheme, langs []string) {
-	idx := 0
-	var walk func(*htmlnode.Node)
-	walk = func(node *htmlnode.Node) {
-		if node == nil || node.Type != htmlnode.ElementNode || node.Data == "svg" {
-			return
-		}
-		if node.DataAtom == atom.Pre {
-			lang := ""
-			if idx < len(langs) {
-				lang = langs[idx]
-			}
-			idx++
-			var codeNode *htmlnode.Node
-			for child := node.FirstChild; child != nil; child = child.NextSibling {
-				if child.Type == htmlnode.ElementNode && child.DataAtom == atom.Code {
-					codeNode = child
-					break
-				}
-			}
-			if codeNode != nil {
-				var raw strings.Builder
-				collectNodePlainText(codeNode, &raw)
-				if lang != "" && raw.Len() > 0 {
-					if spans := codehighlight.Highlight(raw.String(), lang); len(spans) > 0 {
-						for c := codeNode.FirstChild; c != nil; {
-							next := c.NextSibling
-							codeNode.RemoveChild(c)
-							c = next
-						}
-						for _, sp := range spans {
-							if sp.Hex == "" {
-								codeNode.AppendChild(&htmlnode.Node{Type: htmlnode.TextNode, Data: sp.Text})
-								continue
-							}
-							hex := darkCodeHex(sp.Hex, theme == ClipboardThemeDarkCode)
-							spanNode := &htmlnode.Node{
-								Type:     htmlnode.ElementNode,
-								DataAtom: atom.Span,
-								Data:     "span",
-								Attr:     []htmlnode.Attribute{{Key: "style", Val: "color:#" + hex + ";"}},
-							}
-							spanNode.AppendChild(&htmlnode.Node{Type: htmlnode.TextNode, Data: sp.Text})
-							codeNode.AppendChild(spanNode)
-						}
-					}
-				}
-			}
-			return
-		}
-		for child := node.FirstChild; child != nil; child = child.NextSibling {
-			walk(child)
-		}
-	}
-	walk(root)
+	dark := theme == ClipboardThemeDarkCode
+	highlightPreCodeBlocks(root, langs, func(hex string) string {
+		return "color:#" + darkCodeHex(hex, dark) + ";"
+	})
 }
 
 func darkCodeHex(hex string, dark bool) string {

@@ -7,16 +7,10 @@ import (
 	"strings"
 
 	"github.com/vivaui/viva/markdown"
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
-	mdtext "github.com/yuin/goldmark/text"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/mathrender"
 )
-
-var technicalParser = goldmark.New(goldmark.WithExtensions(extension.GFM, mathrender.Markdown{}, markdownsyntax.Markdown{}))
 
 type technicalProjection struct {
 	start, end         int
@@ -122,140 +116,16 @@ func hasTechnicalSyntax(source string) bool {
 }
 
 func parseTechnicalProjection(document *markdown.Document, source string, trackFormulas, allowMetadata bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {
-	var metadata markdownsyntax.FrontMatter
-	var hasMetadata bool
+	hasMetadata := false
 	if allowMetadata {
-		metadata, hasMetadata = markdownsyntax.Metadata(source)
+		_, hasMetadata = markdownsyntax.Metadata(source)
 	}
 	if !hasMetadata && !hasTechnicalSyntax(source) {
 		document.Parse(source)
 		return nil, nil
 	}
-	reader := mdtext.NewReader([]byte(source))
-	var ranges []technicalProjection
-	if hasMetadata {
-		ranges = append(ranges, technicalProjection{start: 0, end: metadata.End, cardInfo: metadataCardInfo, cardText: markdownedit.MetadataBody(source, metadata)})
-		reader.Advance(metadata.End)
-	} else if strings.HasPrefix(source, "\xef\xbb\xbf") {
-		reader.Advance(3)
-	}
-	_ = ast.Walk(technicalParser.Parser().Parse(reader), func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-		if entering {
-			switch typed := node.(type) {
-			case *markdownsyntax.Callout:
-				if node.Parent().Kind() == ast.KindDocument {
-					ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: calloutCardInfo + typed.Alert.Name + ":" + typed.Title, cardText: markdownedit.CalloutBody(source, typed)})
-					return ast.WalkSkipChildren, nil
-				}
-			case *markdownsyntax.DialectBlock:
-				if node.Parent().Kind() == ast.KindDocument {
-					if typed.MergedFollowup {
-						return ast.WalkSkipChildren, nil
-					}
-					switch typed.Dialect {
-					case markdownsyntax.DialectCallout:
-						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: calloutCardInfo + typed.Alert.Name + ":" + typed.Title, cardText: typed.BodyText})
-					case markdownsyntax.DialectDetails:
-						openFlag := "0"
-						if typed.OpenByDefault {
-							openFlag = "1"
-						}
-						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: detailsCardInfo + openFlag + ":" + typed.Title, cardText: typed.BodyText})
-					case markdownsyntax.DialectCodeGroup:
-						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: codeGroupCardInfo, cardText: markdownsyntax.EncodeCodeGroupTabs(typed.Tabs)})
-					case markdownsyntax.DialectTab:
-						if len(typed.Tabs) >= 2 && typed.GroupEnd > typed.Start {
-							ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.GroupEnd, cardInfo: codeGroupCardInfo, cardText: markdownsyntax.EncodeCodeGroupTabs(typed.Tabs)})
-						} else {
-							ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: codeGroupCardInfo, cardText: markdownsyntax.EncodeCodeGroupTabs([]markdownsyntax.CodeGroupTab{{Label: typed.Title, BodyMarkdown: typed.BodyText}})})
-						}
-					case markdownsyntax.DialectTransparent:
-						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: alignedCardInfo + "left", cardText: typed.BodyText})
-					}
-					return ast.WalkSkipChildren, nil
-				}
-			case *markdownsyntax.EmojiShortcode:
-				if node.Parent().Kind() != ast.KindImage {
-					rep := typed.Emoji
-					if typed.Hidden {
-						rep = "\x00"
-					}
-					ranges = append(ranges, technicalProjection{start: typed.Range.Start, end: typed.Range.Stop, replacement: rep})
-				}
-			case *markdownsyntax.Inline:
-				if node.Parent().Kind() != ast.KindImage {
-					flag := uint8(1 << typed.Style)
-					ranges = append(ranges,
-						technicalProjection{start: typed.Open.Start, end: typed.Open.Stop, style: flag, colorHex: typed.ColorHex, bgHex: typed.BgHex},
-						technicalProjection{start: typed.Close.Start, end: typed.Close.Stop, style: flag},
-					)
-				}
-			case *ast.Heading:
-				if node.Parent() != nil && node.Parent().Kind() == ast.KindDocument && typed.Lines().Len() > 0 {
-					tStart, tEnd := len(source), 0
-					for li := 0; li < typed.Lines().Len(); li++ {
-						seg := typed.Lines().At(li)
-						tStart = min(tStart, seg.Start)
-						tEnd = max(tEnd, seg.Stop)
-					}
-					if sStart, sEnd, proj, ok := markdownsyntax.SetextHeadingSpan([]byte(source), tStart, tEnd, typed.Level); ok {
-						ranges = append(ranges, technicalProjection{start: sStart, end: sEnd, cardInfo: alignedCardInfo + "left", cardText: proj})
-						return ast.WalkSkipChildren, nil
-					}
-				}
-			case *ast.HTMLBlock:
-				if node.Parent() != nil && node.Parent().Kind() == ast.KindDocument {
-					start, end := len(source), 0
-					for li := 0; li < typed.Lines().Len(); li++ {
-						seg := typed.Lines().At(li)
-						start = min(start, seg.Start)
-						end = max(end, seg.Stop)
-					}
-					if typed.HasClosure() {
-						end = max(end, typed.ClosureLine.Stop)
-					}
-					if start >= 0 && end > start && end <= len(source) {
-						raw := source[start:end]
-						if summary, body, defOpen, ok := markdownsyntax.ParseDetailsBlock(raw); ok {
-							openFlag := "0"
-							if defOpen {
-								openFlag = "1"
-							}
-							ranges = append(ranges, technicalProjection{start: start, end: end, cardInfo: detailsCardInfo + openFlag + ":" + summary, cardText: body})
-							return ast.WalkSkipChildren, nil
-						}
-						if markdownsyntax.IsSafeHTMLTableBlock(raw) {
-							ranges = append(ranges, technicalProjection{start: start, end: end, cardInfo: htmlTableCardInfo, cardText: raw})
-							return ast.WalkSkipChildren, nil
-						}
-						if align, body, ok := markdownsyntax.ParseAlignedHTMLBlock(raw); ok {
-							ranges = append(ranges, technicalProjection{start: start, end: end, cardInfo: alignedCardInfo + align, cardText: body})
-							return ast.WalkSkipChildren, nil
-						}
-					}
-				}
-			case *ast.Paragraph:
-				if node.Parent() != nil && node.Parent().Kind() == ast.KindDocument && typed.Lines().Len() == 1 {
-					seg := typed.Lines().At(0)
-					if seg.Start >= 0 && seg.Stop > seg.Start && seg.Stop <= len(source) {
-						raw := source[seg.Start:seg.Stop]
-						if target, section, ok := markdownsyntax.ParseSingleLineTransclusion(raw); ok {
-							ranges = append(ranges, technicalProjection{start: seg.Start, end: seg.Stop, cardInfo: transcludeCardInfo + target + "\x1f" + section, cardText: raw})
-							return ast.WalkSkipChildren, nil
-						}
-					}
-				}
-			case *mathrender.Inline:
-				if node.Parent().Kind() != ast.KindImage {
-					ranges = append(ranges, technicalProjection{start: typed.Range.Start, end: typed.Range.Stop})
-				}
-			case *mathrender.Display:
-				ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, display: typed})
-			}
-		}
-		return ast.WalkContinue, nil
-	})
-	return applyTechnicalProjection(document, source, trackFormulas, ranges)
+	spans := markdownedit.ParseTechnicalSpans([]byte(source), allowMetadata)
+	return applyTechnicalProjection(document, source, trackFormulas, technicalRanges(spans))
 }
 
 func technicalRanges(spans []markdownedit.TechnicalSpan) []technicalProjection {

@@ -5,10 +5,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/codehighlight"
 	"markstack/internal/workspace"
 )
 
@@ -28,28 +28,6 @@ func codeLanguage(path string) string {
 	return workspace.CodeLanguage(path)
 }
 
-var regexLexer = chroma.MustNewLexer(&chroma.Config{Name: "Regular expression"}, func() chroma.Rules {
-	return chroma.Rules{"root": {
-		{Pattern: `\\.`, Type: chroma.LiteralStringEscape},
-		{Pattern: `\[(?:\\.|[^\]\\])*\]`, Type: chroma.LiteralStringRegex},
-		{Pattern: `\{\d+(?:,\d*)?\}`, Type: chroma.LiteralNumber},
-		{Pattern: `[-^$.*+?()|]`, Type: chroma.Keyword},
-		{Pattern: `.`, Type: chroma.Text},
-	}}
-})
-
-func codeLexer(language string) chroma.Lexer {
-	switch language {
-	case "sqlite", "plsql":
-		return lexers.Get("sql")
-	case "less":
-		return lexers.Get("scss")
-	case "regex":
-		return regexLexer
-	}
-	return lexers.Get(language)
-}
-
 func (cache *codeHighlightCache) Prepare(documentID int, source, language string, palette colors, dark bool) {
 	if cache.documentID == documentID && cache.source == source && cache.language == language && cache.dark == dark && cache.palette == palette {
 		return
@@ -59,7 +37,7 @@ func (cache *codeHighlightCache) Prepare(documentID int, source, language string
 	if language == "" || len(source) > maxCodeHighlightBytes || !utf8.ValidString(source) {
 		return
 	}
-	lexer := codeLexer(workspace.NormalizeCodeLanguage(language))
+	lexer := codehighlight.LexerFor(language)
 	if lexer == nil {
 		return
 	}
@@ -149,7 +127,7 @@ func markdownCodeRuns(language, line string, dst []components.MarkdownCodeRun) [
 		return dst
 	}
 	canonical := workspace.NormalizeCodeLanguage(fields[0])
-	lexer := codeLexer(canonical)
+	lexer := codehighlight.LexerFor(canonical)
 	if lexer == nil {
 		return dst
 	}

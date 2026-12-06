@@ -90,6 +90,10 @@ func darkTokenCSSVars() string {
 }
 
 func highlightHTMLCodeBlocks(root *htmlnode.Node, langs []string) {
+	highlightPreCodeBlocks(root, langs, tokenVarStyle)
+}
+
+func highlightPreCodeBlocks(root *htmlnode.Node, langs []string, spanStyle func(hex string) string) {
 	idx := 0
 	var walk func(*htmlnode.Node)
 	walk = func(node *htmlnode.Node) {
@@ -128,7 +132,7 @@ func highlightHTMLCodeBlocks(root *htmlnode.Node, langs []string) {
 								Type:     htmlnode.ElementNode,
 								DataAtom: atom.Span,
 								Data:     "span",
-								Attr:     []htmlnode.Attribute{{Key: "style", Val: tokenVarStyle(sp.Hex)}},
+								Attr:     []htmlnode.Attribute{{Key: "style", Val: spanStyle(sp.Hex)}},
 							}
 							spanNode.AppendChild(&htmlnode.Node{Type: htmlnode.TextNode, Data: sp.Text})
 							codeNode.AppendChild(spanNode)

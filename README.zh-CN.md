@@ -50,7 +50,7 @@
 | **1. 打开即写** | 基于 Go + Viva 原生 GPU 渲染（零 WebView / Electron），顶栏保持克制的 **画布 / 源码 / 锁定** 三态切换；首次启动无弹窗向导，自动创建本地 `~/Documents/墨栈`（英文环境 `~/Documents/MarkStack`）示例工作区；内置无锁快照后台索引 `VaultDaemon` 与三端原生文件监听（`kqueue` / `inotify` / `ReadDirectoryChangesW`），打字过程不阻塞磁盘扫描。 |
 | **2. 不丢字** | 画布编辑均通过经过校验的源区间补丁（`EditRange` / `ApplyPatches`）写回，保留未触及字节、`UTF-8 BOM` 与 `CRLF`/`LF` 换行符；输入法（IME）未提交的组合态文本绝不落盘（已通过 100 组 IME 矩阵用例、300 篇中英双语语料往返测试与 4 个 Go Fuzz 目标验证）；异常崩溃时仅在本地写入脱敏报告（不含正文），下次启动可一键恢复草稿。 |
 | **3. 中文优先的中英双语排版** | 零字节污染的 `0.12em` 中英混排视觉微字距、PDF/HTML 导出端 **CLREQ** 标点挤压（全部 / 仅行首尾 / 关闭）与行首行尾禁则（画布保持原生字宽以确保点击编辑零跳动）、可选且兼容 IME 的智能标点、重复标点检查（保留 `……` 与 `——`），以及覆盖画布与源码双模式的零 CGO 原生离线英文拼写检查（macOS `NSSpellChecker`、Windows `ISpellChecker` COM、Linux `libhunspell` 并支持优雅降级）。 |
-| **4. 一键发布与多格式导出** | 支持一键 **复制到公众号**（纯内联 `style`，零 `<style>`/`class`，保留内联 `<svg>` 公式与图表，汇总待上传本地图片并预留图床上传回调）、**复制到知乎**（严格标签白名单 + `data-formula` 公式）与 **复制富文本（通用）**（6 套主题）；纯 Go **PDF** 导出内置 Noto Sans SC 与 **5 套模板**（标准 / 紧凑 / 技术 / 学术 / **公文版心预设** 156×225 mm），同时支持 **DOCX**、离线自包含 **HTML** 与多章合订成书（支持 `GB/T 7714` 与 `APA` BibTeX 尾注）。 |
+| **4. 一键发布与多格式导出** | 支持一键 **复制到公众号**（纯内联 `style`，零 `<style>`/`class`，保留内联 `<svg>` 公式与图表，汇总待上传本地图片并预留图床上传回调）、**复制到知乎**（严格标签白名单 + `data-formula` 公式）与 **复制富文本（通用）**（6 套主题）；纯 Go **PDF** 导出内置 Noto Sans SC 与 **5 套模板**（标准 / 紧凑 / 技术 / 学术 / **公文版心预设** 156×225 mm，学术与公文支持零体积膨胀的系统宋体按需提取与设置开关、OS/2 `fsType` 授权校验及可选 Emoji 兼容替换），同时支持 **DOCX**、离线自包含 **HTML** 与多章合订成书（支持 `GB/T 7714` 与 `APA` BibTeX 尾注）。 |
 
 ## 实测性能基线
 
@@ -73,8 +73,8 @@
 
 ### 内置进阶能力
 
-- **单画布 HTML 融合**：标准 `.md` 直接渲染 `<mark>`、`<kbd>`、`<span style>`、`<details><summary>`、HTML `<table>`、`<center>`/`<div align>` 与 `<img width align>`（历史 `.mh` 文档继续兼容打开与编辑）。
-- **离线公式与矢量 Mermaid**：纯 Go 渲染 LaTeX 数学公式与 8 类 Mermaid 图表（`flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`classDiagram`、`erDiagram`、`pie`、`mindmap`、`gantt`）。
+- **单画布 HTML 与方言融合**：标准 `.md` 直接渲染 `<mark>`、`<kbd>`、`<span style>`、`<details><summary>`、HTML `<table>`、`<picture>`、`<center>`/`<div align>`、`<img width align>`、Setext 标题、`:emoji:` 短码、`{#id}` 标题锚点及 VitePress / Docusaurus / MkDocs 容器（`:::`、`!!!`、`???`、可交互 `::: code-group` 与 `=== "Tab"` 代码标签卡），并支持只读卡片一键原位源码微编辑（历史 `.mh` 文档继续兼容打开与编辑）。
+- **离线公式与矢量 Mermaid**：纯 Go 渲染 LaTeX 数学公式（支持 `$`/`$$`、`\(...\)`、`\[...\]`、`\begin{...}` 及 `\substack`、模运算等学术宏）与 8 类 Mermaid 图表（`flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`classDiagram`、`erDiagram`、`pie`、`mindmap`、`gantt`）。
 - **47+ 代码高亮与纸面主题**：基于 `chroma/v2`，提供浅色/深色、6 套内置纸面主题、`.markstack/themes/*.json` 自定义主题包与无衬线/衬线/等宽三档正文字体。
 - **本地知识库与多窗口**：`[[` 双链补全（支持中文拼音首字母）、`![[笔记#章节]]` 嵌入预览、反向链接、全局灵感速记（`Alt + Shift + Space`）、原生多窗口拆出、正则 `$1` 替换与本地/HTTP/S3 图片上传。
 - **AI 共写与端到端加密同步**：支持云端 API 与本地 CLI 服务商，改写拆分为逐句段 Diff（`✓ 采纳` / `✕ 驳回`）；内置 AES-256-GCM `.msbackup` 加密备份及 WebDAV / S3 / Git 增量三向冲突合并同步。

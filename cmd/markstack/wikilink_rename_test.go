@@ -1,13 +1,29 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
+
+func waitVaultDaemonReady(t *testing.T, root string) {
+	t.Helper()
+	daemon, err := workspace.GetVaultDaemon(root)
+	if err != nil {
+		t.Fatalf("GetVaultDaemon(%q): %v", root, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := daemon.WaitReady(ctx); err != nil {
+		t.Fatalf("WaitReady(%q): %v", root, err)
+	}
+}
 
 func canonicalTestDir(t *testing.T) string {
 	t.Helper()
@@ -35,6 +51,7 @@ func TestWikiLinkTriggerAndCompletion(t *testing.T) {
 
 	state, driver := testDriver(t)
 	m5OpenWorkspace(t, driver, dir)
+	waitVaultDaemonReady(t, state.session.Root)
 	state.openFile(mainDoc)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))

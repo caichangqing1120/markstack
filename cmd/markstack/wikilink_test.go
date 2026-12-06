@@ -22,6 +22,7 @@ func TestWikiLinkCJKTriggerAndCreateNewNote(t *testing.T) {
 
 	state, driver := testDriver(t)
 	m5OpenWorkspace(t, driver, root)
+	waitVaultDaemonReady(t, state.session.Root)
 	state.openFile(noteA)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))

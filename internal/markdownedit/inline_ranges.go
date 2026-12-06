@@ -134,6 +134,8 @@ func collectSourceInlines(source []byte, root ast.Node, captured map[ast.Node]In
 			switch n := node.(type) {
 			case *ast.Text:
 				return Span{n.Segment.Start, n.Segment.Stop}
+			case *markdownsyntax.EmojiShortcode:
+				return Span{n.Range.Start, n.Range.Stop}
 			case *ast.RawHTML:
 				if n.Segments.Len() > 0 {
 					return Span{n.Segments.At(0).Start, n.Segments.At(n.Segments.Len() - 1).Stop}
@@ -165,7 +167,8 @@ func collectSourceInlines(source []byte, root ast.Node, captured map[ast.Node]In
 				kind := [...]string{"highlight", "underline", "subscript", "superscript", "keyboard", "colorspan"}[n.Style]
 				in = inlineSourceSpan(kind, n.Open.Start, n.Open.Stop, n.Close.Start, n.Close.Stop)
 			case *mathrender.Inline:
-				in = inlineSourceSpan("math", n.Range.Start, n.Range.Start+1, n.Range.Stop-1, n.Range.Stop)
+				w := n.DelimiterWidth(source)
+				in = inlineSourceSpan("math", n.Range.Start, n.Range.Start+w, n.Range.Stop-w, n.Range.Stop)
 			case *ast.Emphasis:
 				kind := "emphasis"
 				if n.Level == 2 {

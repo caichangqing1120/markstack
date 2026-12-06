@@ -327,6 +327,8 @@ func (parse *parser) atom(depth int) expression {
 				parse.failed = true
 			}
 			return expression{kind: "delimiters", children: []expression{left, body, parse.delimiter()}}
+		case "big", "Big", "bigg", "Bigg", "bigl", "bigr", "Bigl", "Bigr", "biggl", "biggr", "Biggl", "Biggr", "bigm", "Bigm", "biggm", "Biggm":
+			return parse.delimiter()
 		case "pmod":
 			arg := parse.atom(depth + 1)
 			inner := expression{kind: "row", children: []expression{{value: "mod", upright: true}, {value: " ", upright: true}, arg}}
@@ -336,6 +338,15 @@ func (parse *parser) atom(depth int) expression {
 			}}
 		case "begin":
 			return parse.matrix(depth + 1)
+		case "label":
+			_ = parse.rawTextGroup()
+			return expression{kind: "row"}
+		case "tag":
+			inner := parse.rawTextGroup()
+			return expression{kind: "row", children: []expression{
+				{value: " ", upright: true},
+				{kind: "delimiters", children: []expression{{value: "("}, inner, {value: ")"}}},
+			}}
 		default:
 			if value, ok := commands[command]; ok {
 				return expression{value: value, upright: uprightOperatorCommands[command]}
@@ -361,13 +372,14 @@ func (parse *parser) atom(depth int) expression {
 
 func (parse *parser) matrix(depth int) expression {
 	var environment string
-	for _, name := range []string{"matrix", "pmatrix", "bmatrix", "vmatrix", "Vmatrix", "aligned", "align*", "align", "split", "cases"} {
+	for _, name := range []string{"matrix", "pmatrix", "bmatrix", "vmatrix", "Vmatrix", "aligned", "align*", "align", "split", "cases", "equation*", "equation", "gather*", "gather"} {
 		if parse.take("{" + name + "}") {
 			environment = name
 			break
 		}
 	}
-	flexible := environment == "aligned" || environment == "align" || environment == "align*" || environment == "split" || environment == "cases"
+	flexible := environment == "aligned" || environment == "align" || environment == "align*" || environment == "split" || environment == "cases" ||
+		environment == "equation" || environment == "equation*" || environment == "gather" || environment == "gather*"
 	kind := "matrix"
 	if environment == "cases" {
 		kind = "cases"

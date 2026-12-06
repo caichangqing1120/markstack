@@ -13,6 +13,7 @@ import (
 	"markstack/internal/cjktype"
 	"markstack/internal/editorcore"
 	"markstack/internal/exporthtml"
+	"markstack/internal/vectorrender"
 	"runtime"
 	"strconv"
 	"strings"
@@ -144,6 +145,11 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	if main == nil {
 		return nil, errors.New("sanitized HTML has no main element")
 	}
+	if options.FallbackEmoji {
+		options.Title = replacePDFEmojis(options.Title)
+		sanitizePDFEmojiDOM(document)
+		vectors = sanitizePDFEmojiVectors(vectors)
+	}
 	pdf := fpdf.New("P", "mm", "A4", "")
 	layout := layoutForPreset(options.Preset)
 	docLang := options.Language
@@ -179,7 +185,9 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	}
 	printer.runningText(options, safeHTML, main, vectors)
 	pdf.AddPage()
-	printer.prepareVectors(vectors)
+	if err := printer.prepareVectors(vectors); err != nil {
+		return nil, err
+	}
 	if err := printer.indexTOC(main, options.IncludeTOC); err != nil {
 		return nil, err
 	}
@@ -263,6 +271,83 @@ func validatePDFText(value string) error {
 		}
 	}
 	return nil
+}
+
+func sanitizePDFEmojiDOM(node *htmlnode.Node) {
+	if node == nil {
+		return
+	}
+	if node.Type == htmlnode.TextNode {
+		node.Data = replacePDFEmojis(node.Data)
+	}
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		sanitizePDFEmojiDOM(child)
+	}
+}
+
+func sanitizePDFEmojiVectors(vectors []exporthtml.Vector) []exporthtml.Vector {
+	if len(vectors) == 0 {
+		return nil
+	}
+	cloned := make([]exporthtml.Vector, len(vectors))
+	for i, vec := range vectors {
+		vec.Label = replacePDFEmojis(vec.Label)
+		vec.Body = replacePDFEmojis(vec.Body)
+		if len(vec.Scene.Ops) > 0 {
+			ops := make([]vectorrender.Op, len(vec.Scene.Ops))
+			copy(ops, vec.Scene.Ops)
+			for j := range ops {
+				if ops[j].Text != "" {
+					ops[j].Text = replacePDFEmojis(ops[j].Text)
+				}
+			}
+			vec.Scene.Ops = ops
+		}
+		cloned[i] = vec
+	}
+	return cloned
+}
+
+// replacePDFEmojis maps supplementary-plane emoji pictographs (U+1F000..U+1FAFF)
+// and common unmapped BMP dingbat emojis to crisp BMP glyphs present in NotoSansSC,
+// while preserving supplementary CJK ideographs (U+20000+) so rare characters never silently vanish.
+func replacePDFEmojis(value string) string {
+	if value == "" {
+		return ""
+	}
+	var out strings.Builder
+	out.Grow(len(value))
+	for _, r := range value {
+		switch {
+		case r == 0xFE0E || r == 0xFE0F || r == 0x200D || r == 0x20E3 ||
+			(r >= 0x1F3FB && r <= 0x1F3FF) || (r >= 0xE0020 && r <= 0xE007F):
+			continue
+		case r >= 0x1F1E6 && r <= 0x1F1FF:
+			out.WriteRune('A' + (r - 0x1F1E6))
+		case r == 0x2705 || r == 0x2611 || r == 0x2714:
+			out.WriteString("✓")
+		case r == 0x274C || r == 0x274E || r == 0x2716 || r == 0x2717 || r == 0x2718:
+			out.WriteString("×")
+		case r == 0x26A1 || r == 0x2728 || r == 0x2B50 || r == 0x1F31F || r == 0x1F3C6 || r == 0x1F3C5 ||
+			r == 0x1F947 || r == 0x1F525 || r == 0x1F389 || r == 0x1F38A || r == 0x1F4AF || r == 0x1F48E:
+			out.WriteString("★")
+		case r == 0x2764 || (r >= 0x1F499 && r <= 0x1F49F) || r == 0x1F9E1 || r == 0x1F5A4 || (r >= 0x1FA75 && r <= 0x1FA77):
+			out.WriteString("♥")
+		case r == 0x1F680 || r == 0x1F517 || r == 0x1F449 || r == 0x27A1:
+			out.WriteString("→")
+		case r == 0x1F4A1 || r == 0x2139 || r == 0x1F4CC || r == 0x1F4CD || r == 0x1F514 || r == 0x1F4E2 || r == 0x1F4E3:
+			out.WriteString("※")
+		case r == 0x1F4DD || r == 0x1F4DA || r == 0x1F4D6 || r == 0x1F4C4 || r == 0x1F4CB || r == 0x1F4E6 || r == 0x1F4C1 || r == 0x1F4C2:
+			out.WriteString("§")
+		case r == 0x1F6A8 || r == 0x1F6AB || r == 0x1F6D1 || r == 0x26D4 || r == 0x2757 || r == 0x2755:
+			out.WriteString("⚠")
+		case r >= 0x1F000 && r <= 0x1FAFF:
+			out.WriteString("•")
+		default:
+			out.WriteRune(r)
+		}
+	}
+	return out.String()
 }
 
 func (printer *pageRenderer) multiCell(width, lineHeight float64, value string, fill bool) error {

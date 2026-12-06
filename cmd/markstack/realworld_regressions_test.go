@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 
@@ -145,5 +146,135 @@ Motivation
 	clickID(t, driver, renderedModeID)
 	if state.session.Current().Dirty() || state.session.Current().Text() != orig {
 		t.Fatal("round-trip mode switch altered document bytes or dirty state")
+	}
+}
+
+func TestRealWorldDialectsLaTeXAndPDFEmojiFallback(t *testing.T) {
+	t.Setenv("VIVA_HEADLESS", "1")
+	privDir := filepath.Join(t.TempDir(), "private")
+	t.Setenv("MARKSTACK_SETTINGS_PATH", filepath.Join(privDir, "settings.json"))
+	t.Setenv("MARKSTACK_RECOVERY_PATH", filepath.Join(privDir, "recovery.json"))
+	t.Setenv("MARKSTACK_SESSION_PATH", filepath.Join(privDir, "session.json"))
+	t.Setenv("MARKSTACK_RECENT_PATH", filepath.Join(privDir, "recent.json"))
+
+	const doc = `# 现代方言兼容实测 {#modern-dialects}
+
+:trophy: 奖项与 :rocket: 性能提升，同时保留 URL https://localhost:8080/api:star:v1 与 C++ ` + "`std::vector`" + ` 及字面 std::chrono::seconds。
+
+在凸优化中，设 \( f: \mathbb{R}^n \to \mathbb{R} \)，复杂度 \( \mathcal{O}(1/\sqrt{T}) \)，转义 \[TOC] 与 [链接](a\(b\).md) 保持原样：
+
+\[
+x_{k+1} = x_k - \eta \nabla f(x_k)
+\]
+
+\begin{equation}
+\mathcal{L}(\theta) = \mathbb{E}[x] - \big(a \parallel b\big) \label{eq:1} \tag{1}
+\end{equation}
+
+\begin{align}
+u &= x + y \\
+v &= x - y
+\end{align}
+
+::: tip 兼容性建议
+支持 VitePress 容器与行内 \( \alpha + \beta \) 公式 :white_check_mark:
+:::
+
+::: code-group
+
+` + "```bash [npm]\nnpm create vite@latest\n```\n\n```bash [pnpm]\npnpm create vite\n```" + `
+
+:::
+
+???+ note "证明"
+    由同余性质可知：
+    $$
+    a \equiv b \pmod m
+    $$
+
+=== "Go"
+    ` + "```go\nfunc Add(a, b int) int { return a + b }\n```" + `
+`
+	tmpDir := t.TempDir()
+	docPath := filepath.Join(tmpDir, "dialects.md")
+	if err := os.WriteFile(docPath, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	var canvas gfx.Canvas
+	hs, err := headless.Open(newConfig(state), &canvas, headless.Options{Scale: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hs.Close()
+	if err := hs.Resize(1280, 860); err != nil {
+		t.Fatal(err)
+	}
+	driver := hs.Driver()
+	state.preferences.AlwaysShowTabs = true
+	state.preferences.HideFormatBar = false
+
+	if !state.openFile(docPath) {
+		t.Fatalf("openFile failed: %s", state.message)
+	}
+	clickID(t, driver, renderedModeID)
+	_ = hs.Rest()
+
+	if hasText(driver, "[不支持的公式]") {
+		t.Fatal("LaTeX delimiter or environment formula fell back to unsupported placeholder")
+	}
+	if hasText(driver, "{#modern-dialects}") || hasText(driver, "::: code-group") || hasText(driver, "???+ note") {
+		t.Fatal("dialect control markers leaked onto rendered canvas")
+	}
+	if !hasText(driver, "🏆") || !hasText(driver, "🚀") {
+		t.Fatal("GitHub :shortcode: emojis were not projected onto rendered canvas")
+	}
+
+	for _, scrollY := range []float32{0, 320, 640} {
+		state.previewScroll = scrollY
+		state.invalidator.Invalidate()
+		_ = driver.Pump()
+		_ = hs.Rest()
+		for _, p := range headless.CheckLayout(hs.Snapshot()) {
+			if p.Kind == headless.LayoutOverlap || p.Kind == headless.LayoutSpill {
+				t.Fatalf("scroll=%.0f layout issue: %+v", scrollY, p)
+			}
+		}
+	}
+
+	// Default strict PDF export gives actionable Settings guidance on emoji.
+	pdfOut := filepath.Join(tmpDir, "out.pdf")
+	state.exportPDFWithPicker(func(app.SaveFileOptions) (string, error) { return pdfOut, nil })
+	if !strings.Contains(state.message, "U+1F") || !strings.Contains(state.message, "设置 -> PDF 导出") {
+		t.Fatalf("expected actionable emoji PDF hint in message, got %q", state.message)
+	}
+
+	// Toggle PDFEmojiFallback in Settings -> Writing -> PDF 导出 and re-export.
+	state.settingsOpen = true
+	state.settings.section = settingsWriting
+	state.settings.scroll = 560
+	state.invalidator.Invalidate()
+	_ = driver.Pump()
+	clickID(t, driver, pdfEmojiFallbackID)
+	if !state.preferences.PDFEmojiFallback {
+		t.Fatal("clicking pdfEmojiFallbackID did not enable PDFEmojiFallback")
+	}
+	state.settingsOpen = false
+	state.invalidator.Invalidate()
+	_ = driver.Pump()
+
+	state.exportPDFWithPicker(func(app.SaveFileOptions) (string, error) { return pdfOut, nil })
+	exported, err := os.ReadFile(pdfOut)
+	if err != nil || !strings.HasPrefix(string(exported), "%PDF-") {
+		t.Fatalf("PDF export after enabling PDFEmojiFallback failed: err=%v msg=%q", err, state.message)
+	}
+
+	clickID(t, driver, editModeID)
+	clickID(t, driver, readModeID)
+	clickID(t, driver, renderedModeID)
+	if state.session.Current().Dirty() || state.session.Current().Text() != doc {
+		t.Fatal("source bytes mutated or marked dirty after dialect & export interactions")
 	}
 }

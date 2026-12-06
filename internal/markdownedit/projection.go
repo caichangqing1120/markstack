@@ -94,6 +94,36 @@ func (c *technicalCollector) observe(node ast.Node) bool {
 				Name: typed.Alert.Name, Title: typed.Title, Text: CalloutBody(string(c.source), typed)})
 			return false
 		}
+	case *markdownsyntax.DialectBlock:
+		if node.Parent().Kind() == ast.KindDocument {
+			switch typed.Dialect {
+			case markdownsyntax.DialectCallout:
+				c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.End}, Card: Callout,
+					Name: typed.Alert.Name, Title: typed.Title, Text: typed.BodyText})
+			case markdownsyntax.DialectDetails:
+				openFlag := "0"
+				if typed.OpenByDefault {
+					openFlag = "1"
+				}
+				c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.End}, Card: DetailsCard,
+					Name: openFlag, Title: typed.Title, Text: typed.BodyText})
+			case markdownsyntax.DialectTab:
+				c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.End}, Card: AlignedHTMLCard,
+					Name: "left", Text: "**" + typed.Title + "**\n\n" + typed.BodyText})
+			case markdownsyntax.DialectTransparent:
+				c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Start, typed.End}, Card: AlignedHTMLCard,
+					Name: "left", Text: typed.BodyText})
+			}
+			return false
+		}
+	case *markdownsyntax.EmojiShortcode:
+		if node.Parent().Kind() != ast.KindImage {
+			rep := typed.Emoji
+			if typed.Hidden {
+				rep = "\x00"
+			}
+			c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Range.Start, typed.Range.Stop}, Text: rep})
+		}
 	case *markdownsyntax.Inline:
 		if node.Parent().Kind() != ast.KindImage {
 			flag := uint8(1 << typed.Style)

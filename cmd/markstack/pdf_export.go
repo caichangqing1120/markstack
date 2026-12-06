@@ -51,6 +51,7 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 		Header:            state.preferences.PDFHeader,
 		FooterPageNumbers: state.preferences.PDFFooter,
 		IncludeTOC:        !state.preferences.HidePDFTOC,
+		FallbackEmoji:     state.preferences.PDFEmojiFallback,
 		Preset:            state.preferences.PDFPreset,
 		CJKVisualSpacing:  state.preferences.CJKVisualSpacing,
 		PunctCompression:  state.preferences.EffectivePunctCompression(),
@@ -62,7 +63,11 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 		data, err = exportpdf.RenderMarkdownWithOptions(source, loadImage, font, options)
 	}
 	if err != nil {
-		state.message = err.Error()
+		msg := err.Error()
+		if !state.preferences.PDFEmojiFallback && strings.Contains(msg, "PDF 导出不支持字符 U+1F") {
+			msg += state.local("（可在 设置 -> PDF 导出 开启 Emoji 兼容替换）", " (enable Emoji fallback in Settings -> PDF Export)")
+		}
+		state.message = msg
 		return
 	}
 	name := strings.TrimSuffix(current.Title, filepath.Ext(current.Title)) + ".pdf"

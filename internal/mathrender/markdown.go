@@ -21,14 +21,32 @@ var KindInline = ast.NewNodeKind("MarkStackInlineMath")
 
 func (*Inline) Kind() ast.NodeKind                 { return KindInline }
 func (node *Inline) Dump(source []byte, level int) { ast.DumpHelper(node, source, level, nil, nil) }
+func (node *Inline) DelimiterWidth(source []byte) int {
+	if node.Range.Stop-node.Range.Start >= 4 && source[node.Range.Start] == '\\' && source[node.Range.Start+1] == '(' {
+		return 2
+	}
+	return 1
+}
 func (node *Inline) Body(source []byte) string {
-	return string(source[node.Range.Start+1 : node.Range.Stop-1])
+	return InlineBody(string(source[node.Range.Start:node.Range.Stop]))
+}
+
+// InlineBody strips surrounding $...$ or \(...\) delimiters from an inline math token.
+func InlineBody(raw string) string {
+	if len(raw) >= 4 && raw[0] == '\\' && raw[1] == '(' && raw[len(raw)-2] == '\\' && raw[len(raw)-1] == ')' {
+		return raw[2 : len(raw)-2]
+	}
+	if len(raw) >= 2 {
+		return raw[1 : len(raw)-1]
+	}
+	return raw
 }
 
 type Display struct {
 	ast.BaseBlock
 	Start, End, BodyStart, BodyEnd int
 	SingleLine                     bool
+	closeStart                     int
 }
 
 var KindDisplay = ast.NewNodeKind("MarkStackDisplayMath")
@@ -46,13 +64,27 @@ func (Markdown) Extend(markdown goldmark.Markdown) {
 
 type inlineParser struct{}
 
-func (inlineParser) Trigger() []byte { return []byte{'$'} }
+func (inlineParser) Trigger() []byte { return []byte{'$', '\\'} }
 
 func (inlineParser) Parse(_ ast.Node, reader text.Reader, _ gmparser.Context) ast.Node {
 	line, rangeAt := reader.PeekLine()
 	source := reader.Source()
 	start := rangeAt.Start
-	if start > 0 && (source[start-1] == '$' || escaped(source, start)) || len(line) < 3 || line[0] != '$' || line[1] == '$' {
+	if len(line) < 3 || start > 0 && escaped(source, start) {
+		return nil
+	}
+	if line[0] == '\\' {
+		if len(line) < 4 || line[1] != '(' {
+			return nil
+		}
+		end := inlineParenClose(line)
+		if end < 0 {
+			return nil
+		}
+		reader.Advance(end + 2)
+		return &Inline{Range: text.NewSegment(start, start+end+2)}
+	}
+	if start > 0 && source[start-1] == '$' || line[0] != '$' || line[1] == '$' {
 		return nil
 	}
 	end := inlineClose(line, 1, 1)
@@ -61,6 +93,25 @@ func (inlineParser) Parse(_ ast.Node, reader text.Reader, _ gmparser.Context) as
 	}
 	reader.Advance(end + 1)
 	return &Inline{Range: text.NewSegment(start, start+end+1)}
+}
+
+func inlineParenClose(line []byte) int {
+	limit := len(line)
+	if breakAt := bytes.IndexAny(line, "\r\n"); breakAt >= 0 {
+		limit = breakAt
+	}
+	for pos := 2; pos+1 < limit; pos++ {
+		if line[pos] == '`' && !escaped(line, pos) {
+			return -1
+		}
+		if line[pos] == '\\' && line[pos+1] == ')' && !escaped(line, pos) {
+			if len(bytes.TrimSpace(line[2:pos])) == 0 {
+				return -1
+			}
+			return pos
+		}
+	}
+	return -1
 }
 
 func escaped(source []byte, position int) bool {
@@ -112,54 +163,145 @@ func currencyLike(body []byte) bool {
 
 type displayParser struct{}
 
-func (displayParser) Trigger() []byte                               { return []byte{'$'} }
+func (displayParser) Trigger() []byte                               { return []byte{'$', '\\'} }
 func (displayParser) CanInterruptParagraph() bool                   { return true }
 func (displayParser) CanAcceptIndentedLine() bool                   { return false }
 func (displayParser) Close(ast.Node, text.Reader, gmparser.Context) {}
 
-func (displayParser) Open(parent ast.Node, reader text.Reader, ctx gmparser.Context) (ast.Node, gmparser.State) {
-	line, span := reader.PeekLine()
-	if parent.Kind() != ast.KindDocument || ctx.BlockOffset() != 0 || !bytes.HasPrefix(line, []byte("$$")) {
-		return nil, gmparser.NoChildren
+var displayMathEnvs = [...]string{"equation*", "equation", "align*", "align", "aligned", "gather*", "gather"}
+
+func matchDisplayMathEnv(trimmed []byte) string {
+	if !bytes.HasPrefix(trimmed, []byte(`\begin{`)) {
+		return ""
 	}
-	trimmed := bytes.TrimRight(line, " \t\r\n")
-	if len(trimmed) != 2 {
-		if end := inlineClose(trimmed, 2, 2); end >= 0 && end+2 == len(trimmed) {
-			return &Display{Start: span.Start, End: span.Start + len(bytes.TrimRight(line, "\r\n")), BodyStart: span.Start + 2, BodyEnd: span.Start + end, SingleLine: true}, gmparser.NoChildren
+	for _, env := range displayMathEnvs {
+		if bytes.HasPrefix(trimmed, []byte(`\begin{`+env+`}`)) {
+			return env
 		}
-		return nil, gmparser.NoChildren
 	}
-	if len(line) == 0 || line[len(line)-1] != '\n' {
-		return nil, gmparser.NoChildren
-	}
-	source := reader.Source()
-	for position := span.Stop; position < len(source); {
+	return ""
+}
+
+func scanMultilineDisplayClose(source []byte, from int, closeToken []byte, inDialect bool) (int, int, bool) {
+	for position := from; position < len(source); {
 		offset := bytes.IndexByte(source[position:], '\n')
 		end := len(source)
 		if offset >= 0 {
 			end = position + offset
 		}
 		candidate := bytes.TrimSuffix(source[position:end], []byte("\r"))
-		if bytes.Equal(bytes.TrimRight(candidate, " \t"), []byte("$$")) {
-			return &Display{Start: span.Start, End: position + len(candidate), BodyStart: span.Stop, BodyEnd: position}, gmparser.NoChildren
+		check := bytes.TrimRight(candidate, " \t")
+		if inDialect {
+			check = bytes.TrimSpace(candidate)
 		}
-		fence := bytes.TrimLeft(candidate, " ")
-		if len(candidate)-len(fence) < 4 && (bytes.HasPrefix(fence, []byte("```")) || bytes.HasPrefix(fence, []byte("~~~"))) {
+		if bytes.Equal(check, closeToken) {
+			return position, position + len(candidate), true
+		}
+		fence := bytes.TrimLeft(candidate, " \t")
+		if !inDialect && len(candidate)-len(bytes.TrimLeft(candidate, " ")) >= 4 {
+			position = end + 1
+			continue
+		}
+		if bytes.HasPrefix(fence, []byte("```")) || bytes.HasPrefix(fence, []byte("~~~")) {
 			break
 		}
 		position = end + 1
+	}
+	return 0, 0, false
+}
+
+func (displayParser) Open(parent ast.Node, reader text.Reader, ctx gmparser.Context) (ast.Node, gmparser.State) {
+	line, span := reader.PeekLine()
+	inDialect := parent.Kind().String() == "MarkStackDialectBlock"
+	if parent.Kind() != ast.KindDocument && !inDialect {
+		return nil, gmparser.NoChildren
+	}
+	if !inDialect && ctx.BlockOffset() != 0 {
+		return nil, gmparser.NoChildren
+	}
+	if inDialect {
+		if w, _ := util.IndentWidth(line, reader.LineOffset()); w > 3 {
+			return nil, gmparser.NoChildren
+		}
+	}
+	trimmed := bytes.TrimRight(line, " \t\r\n")
+	if bytes.HasPrefix(line, []byte("$$")) {
+		if len(trimmed) != 2 {
+			if end := inlineClose(trimmed, 2, 2); end >= 0 && end+2 == len(trimmed) {
+				return &Display{Start: span.Start, End: span.Start + len(bytes.TrimRight(line, "\r\n")), BodyStart: span.Start + 2, BodyEnd: span.Start + end, SingleLine: true}, gmparser.NoChildren
+			}
+			return nil, gmparser.NoChildren
+		}
+		if len(line) == 0 || line[len(line)-1] != '\n' {
+			return nil, gmparser.NoChildren
+		}
+		if closePos, closeEnd, ok := scanMultilineDisplayClose(reader.Source(), span.Stop, []byte("$$"), inDialect); ok {
+			return &Display{Start: span.Start, End: closeEnd, BodyStart: span.Stop, BodyEnd: closePos, closeStart: closePos}, gmparser.NoChildren
+		}
+		return nil, gmparser.NoChildren
+	}
+	if bytes.HasPrefix(line, []byte(`\[`)) {
+		if len(trimmed) > 4 {
+			if bytes.HasSuffix(trimmed, []byte(`\]`)) && !escaped(trimmed, len(trimmed)-2) &&
+				len(bytes.TrimSpace(trimmed[2:len(trimmed)-2])) > 0 &&
+				!bytes.Contains(trimmed, []byte("](")) && !bytes.Contains(trimmed, []byte("][")) {
+				return &Display{
+					Start:      span.Start,
+					End:        span.Start + len(bytes.TrimRight(line, "\r\n")),
+					BodyStart:  span.Start + 2,
+					BodyEnd:    span.Start + len(trimmed) - 2,
+					SingleLine: true,
+				}, gmparser.NoChildren
+			}
+			return nil, gmparser.NoChildren
+		}
+		if bytes.Equal(trimmed, []byte(`\[`)) && len(line) > 0 && line[len(line)-1] == '\n' {
+			if closePos, closeEnd, ok := scanMultilineDisplayClose(reader.Source(), span.Stop, []byte(`\]`), inDialect); ok {
+				return &Display{Start: span.Start, End: closeEnd, BodyStart: span.Stop, BodyEnd: closePos, closeStart: closePos}, gmparser.NoChildren
+			}
+		}
+		return nil, gmparser.NoChildren
+	}
+	if env := matchDisplayMathEnv(trimmed); env != "" {
+		openTag := `\begin{` + env + `}`
+		closeTag := `\end{` + env + `}`
+		if bytes.HasSuffix(trimmed, []byte(closeTag)) && len(trimmed) > len(openTag)+len(closeTag) {
+			lineEnd := span.Start + len(bytes.TrimRight(line, "\r\n"))
+			return &Display{
+				Start:      span.Start,
+				End:        lineEnd,
+				BodyStart:  span.Start,
+				BodyEnd:    span.Start + len(trimmed),
+				SingleLine: true,
+			}, gmparser.NoChildren
+		}
+		if bytes.Equal(trimmed, []byte(openTag)) && len(line) > 0 && line[len(line)-1] == '\n' {
+			if closePos, closeEnd, ok := scanMultilineDisplayClose(reader.Source(), span.Stop, []byte(closeTag), inDialect); ok {
+				return &Display{
+					Start:      span.Start,
+					End:        closeEnd,
+					BodyStart:  span.Start,
+					BodyEnd:    closeEnd,
+					closeStart: closePos,
+				}, gmparser.NoChildren
+			}
+		}
 	}
 	return nil, gmparser.NoChildren
 }
 
 func (displayParser) Continue(node ast.Node, reader text.Reader, _ gmparser.Context) gmparser.State {
 	display := node.(*Display)
+	closeAt := display.BodyEnd
+	if display.closeStart > 0 {
+		closeAt = display.closeStart
+	}
 	_, span := reader.PeekLine()
-	if display.SingleLine || span.Start > display.BodyEnd {
+	if display.SingleLine || span.Start > closeAt {
 		return gmparser.Close
 	}
 	reader.AdvanceToEOL()
-	if span.Start == display.BodyEnd {
+	if span.Start == closeAt {
 		return gmparser.Close
 	}
 	return gmparser.Continue | gmparser.NoChildren

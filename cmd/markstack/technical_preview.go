@@ -32,6 +32,7 @@ type technicalProjection struct {
 	projectedEnd       int
 	display            *mathrender.Display
 	cardInfo, cardText string
+	replacement        string
 	colorHex, bgHex    string
 	style              uint8
 }
@@ -39,6 +40,7 @@ type technicalProjection struct {
 type inlineFormula struct {
 	tail, length    int
 	body            string
+	replacement     string
 	colorHex, bgHex string
 	style           uint8
 }
@@ -118,10 +120,14 @@ func maskCenteredHeadingMarkers(source string) string {
 
 func hasTechnicalSyntax(source string) bool {
 	return strings.ContainsAny(source, "$~^<") ||
+		strings.Contains(source, `\(`) ||
+		strings.Contains(source, `\[`) ||
+		strings.Contains(source, `\begin{`) ||
 		strings.Contains(source, "[!") ||
 		strings.Contains(source, "![[") ||
 		strings.Contains(source, "==") ||
-		strings.Contains(source, "\n--")
+		strings.Contains(source, "\n--") ||
+		markdownsyntax.HasDialectOrShortcode(source)
 }
 
 func parseTechnicalProjection(document *markdown.Document, source string, trackFormulas, allowMetadata bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {
@@ -149,6 +155,32 @@ func parseTechnicalProjection(document *markdown.Document, source string, trackF
 				if node.Parent().Kind() == ast.KindDocument {
 					ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: calloutCardInfo + typed.Alert.Name + ":" + typed.Title, cardText: markdownedit.CalloutBody(source, typed)})
 					return ast.WalkSkipChildren, nil
+				}
+			case *markdownsyntax.DialectBlock:
+				if node.Parent().Kind() == ast.KindDocument {
+					switch typed.Dialect {
+					case markdownsyntax.DialectCallout:
+						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: calloutCardInfo + typed.Alert.Name + ":" + typed.Title, cardText: typed.BodyText})
+					case markdownsyntax.DialectDetails:
+						openFlag := "0"
+						if typed.OpenByDefault {
+							openFlag = "1"
+						}
+						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: detailsCardInfo + openFlag + ":" + typed.Title, cardText: typed.BodyText})
+					case markdownsyntax.DialectTab:
+						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: alignedCardInfo + "left", cardText: "**" + typed.Title + "**\n\n" + typed.BodyText})
+					case markdownsyntax.DialectTransparent:
+						ranges = append(ranges, technicalProjection{start: typed.Start, end: typed.End, cardInfo: alignedCardInfo + "left", cardText: typed.BodyText})
+					}
+					return ast.WalkSkipChildren, nil
+				}
+			case *markdownsyntax.EmojiShortcode:
+				if node.Parent().Kind() != ast.KindImage {
+					rep := typed.Emoji
+					if typed.Hidden {
+						rep = "\x00"
+					}
+					ranges = append(ranges, technicalProjection{start: typed.Range.Start, end: typed.Range.Stop, replacement: rep})
 				}
 			case *markdownsyntax.Inline:
 				if node.Parent().Kind() != ast.KindImage {
@@ -235,6 +267,9 @@ func technicalRanges(spans []markdownedit.TechnicalSpan) []technicalProjection {
 		item := &ranges[index]
 		item.start, item.end, item.style, item.display = span.Start, span.End, span.Style, span.Display
 		item.colorHex, item.bgHex = span.ColorHex, span.BgHex
+		if span.Card == "" {
+			item.replacement = span.Text
+		}
 		switch span.Card {
 		case markdownedit.FrontMatter:
 			item.cardInfo, item.cardText = metadataCardInfo, span.Text
@@ -368,7 +403,11 @@ func applyTechnicalProjection(document *markdown.Document, source string, trackF
 				}
 				raw := source[item.start:item.end]
 				if trackFormulas {
-					formulas = append(formulas, inlineFormula{tail: value.Len(), length: len(raw), body: raw[1 : len(raw)-1]})
+					if item.replacement != "" {
+						formulas = append(formulas, inlineFormula{tail: value.Len(), length: len(raw), replacement: item.replacement})
+					} else {
+						formulas = append(formulas, inlineFormula{tail: value.Len(), length: len(raw), body: mathrender.InlineBody(raw)})
+					}
 				}
 				value.WriteString(raw)
 				remaining = tail
@@ -392,7 +431,7 @@ func applyTechnicalProjection(document *markdown.Document, source string, trackF
 			continue
 		} else if start < len(ranges) && block.Start == projectedStarts[start] && ranges[start].display != nil && block.Kind == markdown.Code {
 			item := ranges[start].display
-			value := strings.ReplaceAll(source[item.BodyStart:item.BodyEnd], "\r\n", "\n")
+			value := strings.ReplaceAll(item.Body([]byte(source)), "\r\n", "\n")
 			if !item.SingleLine {
 				value = strings.TrimSuffix(value, "\n")
 			}
@@ -719,6 +758,7 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 		return nil, 0
 	}
 	width = max(inset+1, width)
+	lineLimit := max(inset+1, width-2)
 	var runs []technicalRun
 	x, y := inset, float32(0)
 	start := 0
@@ -743,7 +783,7 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 		if applyCJKSpacing && x > inset && prevLastRune != 0 && firstR != 0 && editorcore.NeedsCJKLatinGap(prevLastRune, firstR) {
 			cjkGap = style.Size * editorcore.MicroGapEM
 		}
-		if x > inset && x+cjkGap+run.bounds.Width > width {
+		if x > inset && x+cjkGap+run.bounds.Width > lineLimit {
 			if firstR != 0 && cjktype.IsLineStartForbidden(firstR) && len(runs) > start {
 				prevRun := runs[len(runs)-1]
 				if prevRun.text != "" {
@@ -831,7 +871,7 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 					run.style = gfx.TextStyle{Size: style.Size, Mono: true, MonoFace: style.MonoFace}
 					run.mono = true
 				}
-				for _, row := range canvas.WrapRows(nil, piece, run.style.Size, run.style.Weight, width-inset) {
+				for _, row := range canvas.WrapRows(nil, piece, run.style.Size, run.style.Weight, max(1, lineLimit-inset)) {
 					run.text = piece[row.Start:row.End]
 					run.start = spanOffset + offset + row.Start
 					run.bounds = ui.Rect{Width: canvas.TextWidthStyle(run.text, run.style), Height: height}
@@ -851,6 +891,12 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 			position = from + formula.length
 			if formula.style != 0 {
 				addText(span.Text[from:position], from, false, formula.style, formula.colorHex, formula.bgHex)
+				continue
+			}
+			if formula.replacement != "" {
+				if formula.replacement != "\x00" {
+					addText(formula.replacement, from, false, 0, "", "")
+				}
 				continue
 			}
 			scene, err := mathrender.Layout(formula.body, float64(style.Size), nativeMeasure(canvas))

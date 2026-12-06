@@ -303,6 +303,8 @@ func (state *model) visibleNodes(query string) []workspace.Node {
 }
 
 func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) {
+	canvas.PushLayer(1)
+	defer canvas.PopLayer()
 	changeDocument := func(action func()) {
 		if !state.prepareDocumentNavigation() {
 			return

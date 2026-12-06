@@ -64,6 +64,7 @@ type Preferences struct {
 	PDFHeader           bool                  `json:"pdf_header"`
 	PDFFooter           bool                  `json:"pdf_footer"`
 	HidePDFTOC          bool                  `json:"hidePdfToc,omitempty"`
+	PDFEmojiFallback    bool                  `json:"pdfEmojiFallback,omitempty"`
 	PDFPreset           string                `json:"pdf_preset"`
 	RichCopyTheme       string                `json:"richCopyTheme,omitempty"`
 	BodyFont            string                `json:"bodyFont,omitempty"`

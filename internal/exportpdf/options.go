@@ -16,6 +16,7 @@ type Options struct {
 	Header            bool
 	FooterPageNumbers bool
 	IncludeTOC        bool
+	FallbackEmoji     bool
 	Preset            string // "standard", "compact", "tech", "academic", "official"
 	CJKVisualSpacing  bool
 	PunctCompression  string // "", "all", "edges", "off"

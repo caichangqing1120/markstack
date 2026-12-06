@@ -9,6 +9,7 @@ import (
 
 	"github.com/yuin/goldmark/ast"
 	extast "github.com/yuin/goldmark/extension/ast"
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/mathrender"
 )
 
@@ -50,6 +51,10 @@ func NewLocator(source []byte) *Locator {
 		}
 		if m, ok := n.(*mathrender.Inline); ok {
 			leaves = append(leaves, leaf{from: m.Range.Start, to: m.Range.Stop, raw: true})
+			return ast.WalkSkipChildren, nil
+		}
+		if s, ok := n.(*markdownsyntax.EmojiShortcode); ok {
+			leaves = append(leaves, leaf{from: s.Range.Start, to: s.Range.Stop, raw: true})
 			return ast.WalkSkipChildren, nil
 		}
 		if t, ok := n.(*ast.Text); ok {
@@ -332,6 +337,9 @@ func locatorInlines(source []byte, root ast.Node) []InlineSpan {
 		}
 		if m, ok := n.(*mathrender.Inline); ok {
 			return Span{m.Range.Start, m.Range.Stop}
+		}
+		if s, ok := n.(*markdownsyntax.EmojiShortcode); ok {
+			return Span{s.Range.Start, s.Range.Stop}
 		}
 		a, b := len(source), 0
 		for child := n.FirstChild(); child != nil; child = child.NextSibling() {

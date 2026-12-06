@@ -616,7 +616,7 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 		{settingsWriting, "正文字号与字体", "Editor Size & Body Font", "font mono reading source size 字体 字号 等宽"},
 		{settingsWriting, "阅读主题风格", "Reading Themes", "theme standard soft github parchment nord 主题 羊皮纸"},
 		{settingsWriting, "自动保存 / 打字机 / 专注模式", "Auto-save / Typewriter / Focus Mode", "autosave typewriter focus 保存 打字机 专注"},
-		{settingsWriting, "PDF 导出与目录", "PDF Export & TOC", "pdf header footer toc academic 页眉 页脚 目录"},
+		{settingsWriting, "PDF 导出与目录", "PDF Export & TOC", "pdf header footer toc academic emoji 页眉 页脚 目录 表情"},
 		{settingsShortcuts, "自定义键盘快捷键", "Customize Keyboard Shortcuts", "shortcut keybinding keymap 快捷键 键位"},
 		{settingsImageHost, "图片上传（本地 / 自定义 HTTP / S3）", "Image Upload (Local / HTTP / S3)", "image s3 http oss r2 minio 图床 上传"},
 		{settingsSync, "加密备份与多端同步（WebDAV / S3 / Git）", "Encrypted Backup & Sync (WebDAV / S3 / Git)", "sync backup webdav s3 git aes 备份 同步 加密"},
@@ -707,15 +707,17 @@ func (view settingsView) paintReadingThemes(bounds ui.Rect) {
 func (view settingsView) paintPDFExport(bounds ui.Rect) {
 	local := view.state.local
 	prefs := view.state.preferences
-	card := view.group(bounds, local("PDF 导出", "PDF Export"), 4)
+	card := view.group(bounds, local("PDF 导出", "PDF Export"), 5)
 	label := local("自动生成正文目录", "Auto table of contents")
 	view.toggle(pdfTOCID, view.row(card, 0, label, 48), label, !prefs.HidePDFTOC, func(next *session.Preferences) { next.HidePDFTOC = !next.HidePDFTOC })
 	label = local("文档页眉", "Running header")
 	view.toggle(pdfHeaderID, view.row(card, 1, label, 48), label, prefs.PDFHeader, func(next *session.Preferences) { next.PDFHeader = !next.PDFHeader })
 	label = local("页脚页码", "Page numbers")
 	view.toggle(pdfFooterID, view.row(card, 2, label, 48), label, prefs.PDFFooter, func(next *session.Preferences) { next.PDFFooter = !next.PDFFooter })
+	label = local("Emoji 兼容符号替换", "Emoji symbol fallback")
+	view.toggle(pdfEmojiFallbackID, view.row(card, 3, label, 48), label, prefs.PDFEmojiFallback, func(next *session.Preferences) { next.PDFEmojiFallback = !next.PDFEmojiFallback })
 	pdfPresetW := min(float32(360), card.Width*0.68)
-	view.options(view.row(card, 3, local("排版样式", "Layout preset"), pdfPresetW), prefs.PDFPreset, []settingOption{
+	view.options(view.row(card, 4, local("排版样式", "Layout preset"), pdfPresetW), prefs.PDFPreset, []settingOption{
 		{pdfStandardID, "standard", local("标准", "Std"), local("标准 PDF 排版", "Standard PDF layout")},
 		{pdfCompactID, "compact", local("紧凑", "Compact"), local("紧凑 PDF 排版", "Compact PDF layout")},
 		{pdfTechID, "tech", local("技术", "Tech"), local("技术文章 PDF 排版", "Technical article PDF layout")},
@@ -723,7 +725,7 @@ func (view settingsView) paintPDFExport(bounds ui.Rect) {
 		{pdfOfficialID, "official", local("公文", "Memo"), local("公文版心预设（156×225mm 边距，内置开源黑体）", "Official margins preset (156×225mm box, bundled open-source sans)")},
 	}, func(next *session.Preferences, value string) { next.PDFPreset = value })
 
-	bounds.Y += view.groupHeight(4, 0) + view.groupGap()
+	bounds.Y += view.groupHeight(5, 0) + view.groupGap()
 	richTheme := prefs.RichCopyTheme
 	if richTheme == "" {
 		richTheme = "classic"

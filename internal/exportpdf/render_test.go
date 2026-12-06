@@ -1195,3 +1195,46 @@ func TestRenderMarkdownWithoutHeadingsOmitsOutlines(t *testing.T) {
 		t.Fatalf("document without headings should not emit /Outlines")
 	}
 }
+
+func TestRenderMarkdownEmojiFallbackAndMathAlphanumericSafety(t *testing.T) {
+	font := testFont(t)
+
+	// 1. \mathbb{E} (U+1D53C) and \mathcal{O} (U+1D4AA) must never crash fpdf even with FallbackEmoji=false.
+	mathDoc := "# 复杂度分析 {#complexity}\n\n" +
+		`设随机变量满足 \( \mathbb{E}[X] = \mu \)，收敛阶为 \( \mathcal{O}(1/\sqrt{T}) \)。` + "\n\n" +
+		"\\[\nf(x) = \\mathbb{E}_{z}[g(x, z)]\n\\]\n\n" +
+		"\\begin{equation}\n\\mathcal{L}(\\theta) = \\mathbb{E}[x] - \\big(a \\parallel b\\big) \\label{eq:loss} \\tag{1}\n\\end{equation}\n"
+	strictMathPDF, err := RenderMarkdownWithOptions([]byte(mathDoc), nil, font, Options{IncludeTOC: true, FallbackEmoji: false})
+	if err != nil || !bytes.HasPrefix(strictMathPDF, []byte("%PDF-")) {
+		t.Fatalf("math alphanumeric / LaTeX delimiter PDF export failed: %v", err)
+	}
+	outlines := parsePDFOutlines(t, strictMathPDF)
+	if len(outlines) != 1 || outlines[0].title != "复杂度分析" {
+		t.Fatalf("expected heading {#id} stripped from PDF outline, got %+v", outlines)
+	}
+
+	// 2. Emoji & :shortcode: fail closed by default, succeed with FallbackEmoji=true.
+	emojiDoc := "# 发布说明 {#release}\n\n" +
+		":trophy: 获奖与 🚀 加速支持 💡 提示 ✅ 完成 🇨🇳 双语。\n\n" +
+		"::: tip 部署提示\n支持 VitePress 容器与 `code-group`。\n:::\n\n" +
+		"???+ note \"证明\"\n    设 $a \\equiv b \\pmod m$。\n"
+	if _, err := RenderMarkdownWithOptions([]byte(emojiDoc), nil, font, Options{FallbackEmoji: false}); err == nil || !strings.Contains(err.Error(), "U+1F") {
+		t.Fatalf("expected strict mode to reject emoji with U+1F*, got %v", err)
+	}
+	fallbackPDF, err := RenderMarkdownWithOptions([]byte(emojiDoc), nil, font, Options{Title: "🚀 发布", Header: true, IncludeTOC: true, FallbackEmoji: true})
+	if err != nil || !bytes.HasPrefix(fallbackPDF, []byte("%PDF-")) {
+		t.Fatalf("FallbackEmoji=true failed to export emoji/dialect markdown: %v", err)
+	}
+	text := pdfText(t, fallbackPDF)
+	for _, want := range []string{"发布说明", "★", "→", "※", "✓", "CN", "TIP 技巧 · 部署提示", "ⓘ 证明"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("fallback PDF text missing %q in %q", want, text)
+		}
+	}
+
+	// 3. CJK Extension B+ ideographs (U+20000+) must still fail closed even when FallbackEmoji=true.
+	cjkExtB := "生僻字保护：\U0002000b 不能静默丢失。\n"
+	if _, err := RenderMarkdownWithOptions([]byte(cjkExtB), nil, font, Options{FallbackEmoji: true}); err == nil || !strings.Contains(err.Error(), "U+2000B") {
+		t.Fatalf("FallbackEmoji=true must still reject CJK Ext-B U+2000B, got %v", err)
+	}
+}

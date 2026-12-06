@@ -69,6 +69,8 @@ func skeletonNode(src []byte, n ast.Node, depth int) Skeleton {
 		start, end = t.Start, t.End
 	case *markdownsyntax.Callout:
 		start, end = t.Start, t.End
+	case *markdownsyntax.DialectBlock:
+		start, end = t.Start, t.End
 	}
 	if start == 0 && bytes.HasPrefix(src, []byte("\xef\xbb\xbf")) {
 		start = 3

@@ -170,6 +170,8 @@ func blocksFromAST(source []byte, root ast.Node, fingerprint [32]byte, metadata 
 		case *markdownsyntax.Callout:
 			blocks = append(blocks, Block{Kind: Callout, Start: typed.Start, End: typed.End, Editable: true, source: fingerprint,
 				Visible: CalloutBody(string(source), typed), cardBodyStart: typed.BodyStart, cardBodyEnd: typed.End, cardHeaderEnd: typed.HeaderEnd})
+		case *markdownsyntax.DialectBlock:
+			blocks = append(blocks, Block{Kind: Raw, Start: typed.Start, End: typed.End, source: fingerprint})
 		case *ast.FencedCodeBlock:
 			block := readOnly(source, node, FencedCode, fingerprint)
 			block.Code = fencedCodeBody(source, typed)

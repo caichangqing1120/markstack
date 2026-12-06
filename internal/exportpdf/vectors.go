@@ -2,6 +2,7 @@ package exportpdf
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/go-pdf/fpdf"
 	htmlnode "golang.org/x/net/html"
@@ -19,11 +20,66 @@ type pdfVector struct {
 	body   string
 }
 
-func (printer *pageRenderer) prepareVectors(vectors []exporthtml.Vector) {
+func normalizePDFMathAlnum(value string) string {
+	hasMathAlnum := false
+	for _, r := range value {
+		if r >= 0x1D400 && r <= 0x1D7FF {
+			hasMathAlnum = true
+			break
+		}
+	}
+	if !hasMathAlnum {
+		return value
+	}
+	var out strings.Builder
+	out.Grow(len(value))
+	for _, r := range value {
+		switch {
+		case r >= 0x1D400 && r <= 0x1D6A3:
+			off := (r - 0x1D400) % 52
+			if off < 26 {
+				out.WriteRune('A' + off)
+			} else {
+				out.WriteRune('a' + (off - 26))
+			}
+		case r == 0x1D6A4:
+			out.WriteByte('i')
+		case r == 0x1D6A5:
+			out.WriteByte('j')
+		case r >= 0x1D7CE && r <= 0x1D7FF:
+			out.WriteRune('0' + (r-0x1D7CE)%10)
+		case r >= 0x1D6A8 && r <= 0x1D7CB:
+			off := (r - 0x1D6A8) % 58
+			switch {
+			case off < 25:
+				if off == 17 {
+					out.WriteRune('Θ')
+				} else {
+					out.WriteRune('Α' + off)
+				}
+			case off == 25:
+				out.WriteRune('∇')
+			case off >= 26 && off < 51:
+				out.WriteRune('α' + (off - 26))
+			default:
+				out.WriteRune('∂')
+			}
+		default:
+			out.WriteRune(r)
+		}
+	}
+	return out.String()
+}
+
+func (printer *pageRenderer) prepareVectors(vectors []exporthtml.Vector) error {
 	printer.vectors = make([]pdfVector, len(vectors))
 	measure := func(value string, size float64) float64 {
+		safe := normalizePDFMathAlnum(value)
+		if validatePDFText(safe) != nil {
+			return float64(len(safe)) * size * 0.5
+		}
 		printer.pdf.SetFontSize(size * .75)
-		return printer.pdf.GetStringWidth(value) / vectorScale
+		return printer.pdf.GetStringWidth(safe) / vectorScale
 	}
 	for index, vector := range vectors {
 		if len(vector.Scene.Ops) == 0 {
@@ -41,9 +97,23 @@ func (printer *pageRenderer) prepareVectors(vectors []exporthtml.Vector) {
 		} else if layout, err := diagramrender.Layout(vector.Body, measure); err == nil {
 			scene = layout
 		}
+		if len(scene.Ops) > 0 {
+			ops := make([]vectorrender.Op, len(scene.Ops))
+			copy(ops, scene.Ops)
+			for i := range ops {
+				if ops[i].Text != "" {
+					ops[i].Text = normalizePDFMathAlnum(ops[i].Text)
+					if err := validatePDFText(ops[i].Text); err != nil {
+						return err
+					}
+				}
+			}
+			scene.Ops = ops
+		}
 		printer.vectors[index] = pdfVector{scene, vector.Inline, vector.Body}
 	}
 	printer.pdf.SetFontSize(printer.bodySize)
+	return nil
 }
 
 func (printer *pageRenderer) vector(node *htmlnode.Node) *pdfVector {

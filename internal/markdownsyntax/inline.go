@@ -56,8 +56,8 @@ type Markdown struct{}
 
 func (Markdown) Extend(markdown goldmark.Markdown) {
 	markdown.Parser().AddOptions(
-		parser.WithInlineParsers(util.Prioritized(inlineParser{}, 350)),
-		parser.WithBlockParsers(util.Prioritized(calloutParser{}, 790)),
+		parser.WithInlineParsers(util.Prioritized(inlineParser{}, 350), util.Prioritized(shortcodeParser{}, 360), util.Prioritized(headingAttrParser{}, 365)),
+		parser.WithBlockParsers(util.Prioritized(dialectBlockParser{}, 785), util.Prioritized(calloutParser{}, 790)),
 		parser.WithASTTransformers(util.Prioritized(inlinePairs{}, 100)),
 	)
 	markdown.Renderer().AddOptions(renderer.WithNodeRenderers(util.Prioritized(syntaxRenderer{}, 500)))
@@ -205,6 +205,8 @@ type syntaxRenderer struct{}
 func (syntaxRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 	reg.Register(kindInline, renderInline)
 	reg.Register(kindCallout, renderCallout)
+	reg.Register(kindDialectBlock, renderDialectBlock)
+	reg.Register(kindEmojiShortcode, renderEmojiShortcode)
 }
 
 func renderInline(writer util.BufWriter, _ []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {

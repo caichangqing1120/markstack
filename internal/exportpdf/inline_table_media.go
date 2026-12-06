@@ -17,9 +17,19 @@ import (
 	"unicode"
 )
 
+func (flow *inlineFlow) glyphFont(style inlineStyle) string {
+	if style.code {
+		return "Unicode"
+	}
+	if flow.fontFamily != "" {
+		return flow.fontFamily
+	}
+	return flow.printer.bodyFontName()
+}
+
 func (flow *inlineFlow) render(node *htmlnode.Node, prefix string, after float64) error {
 	pdf := flow.printer.pdf
-	pdf.SetFont("Unicode", "", flow.size)
+	pdf.SetFont(flow.glyphFont(inlineStyle{}), "", flow.size)
 	for _, value := range prefix {
 		flow.add(value, inlineStyle{})
 	}
@@ -112,9 +122,7 @@ func (flow *inlineFlow) add(value rune, style inlineStyle) {
 		return
 	}
 	size := inlineSize(flow.size, style)
-	if current, _ := flow.printer.pdf.GetFontSize(); current != size {
-		flow.printer.pdf.SetFontSize(size)
-	}
+	flow.printer.pdf.SetFont(flow.glyphFont(style), "", size)
 	flow.append(inlineGlyph{value: value, style: style, width: flow.printer.pdf.GetStringWidth(string(value))})
 }
 
@@ -282,7 +290,7 @@ func (flow *inlineFlow) drawAt(line []inlineGlyph, x, y, up float64) {
 		for _, glyph := range line[start:end] {
 			value.WriteRune(glyph.value)
 		}
-		flow.printer.segment(value.String(), line[start].style, flow.size)
+		flow.printer.segmentWithFont(flow.glyphFont(line[start].style), value.String(), line[start].style, flow.size)
 		if adj := deltaAt(end - 1); adj != 0 {
 			cx, cy := pdf.GetXY()
 			pdf.SetXY(max(flow.x, cx+adj), cy)
@@ -292,6 +300,10 @@ func (flow *inlineFlow) drawAt(line []inlineGlyph, x, y, up float64) {
 }
 
 func (printer *pageRenderer) segment(value string, style inlineStyle, size float64) {
+	printer.segmentWithFont(printer.bodyFontName(), value, style, size)
+}
+
+func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inlineStyle, size float64) {
 	originalX, originalY := printer.pdf.GetXY()
 	fontSize := inlineSize(size, style)
 	shift := 0.0
@@ -299,7 +311,7 @@ func (printer *pageRenderer) segment(value string, style inlineStyle, size float
 		shift = size * .352778 * .17 * float64(style.vertical)
 	}
 	printer.pdf.SetXY(originalX, originalY-shift+(size-fontSize)*.13)
-	printer.pdf.SetFont("Unicode", "", fontSize)
+	printer.pdf.SetFont(fontFamily, "", fontSize)
 	printer.pdf.SetTextColor(41, 50, 56)
 	width := printer.pdf.GetStringWidth(value)
 	up, down := printer.inlineMetrics(size)
@@ -413,7 +425,8 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 	}
 	width := printer.contentWidth() / float64(columns)
 	size, lineHeight := printer.bodySize-1, 5*printer.lineScale
-	printer.pdf.SetFont("Unicode", "", size)
+	bodyFont := printer.bodyFontName()
+	printer.pdf.SetFont(bodyFont, "", size)
 	printer.pdf.SetTextColor(41, 50, 56)
 	printer.pdf.SetDrawColor(220, 226, 230)
 	printer.pdf.SetLineWidth(0.2)
@@ -423,9 +436,9 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 		for cell := row.FirstChild; cell != nil; cell = cell.NextSibling {
 			if cell.DataAtom == atom.Th || cell.DataAtom == atom.Td {
 				entry := tableCell{value: strings.TrimSpace(visible(cell))}
-				printer.pdf.SetFontSize(size)
+				printer.pdf.SetFont(bodyFont, "", size)
 				if printer.hasVector(cell) || hasExtendedStyle(cell) {
-					flow := &inlineFlow{printer: printer, limit: width - 4, size: size, measureOnly: true}
+					flow := &inlineFlow{printer: printer, fontFamily: bodyFont, limit: width - 4, size: size, measureOnly: true}
 					if err := flow.collect(cell, inlineStyle{}); err != nil {
 						return err
 					}
@@ -466,12 +479,13 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 		}
 		if printer.pdf.GetY()+height > printer.bottom() {
 			printer.pdf.AddPage()
-			printer.pdf.SetFont("Unicode", "", size)
+			printer.pdf.SetFont(bodyFont, "", size)
 		}
 		y := printer.pdf.GetY()
 		for column, entry := range cells {
 			x := printer.contentX() + float64(column)*width
-			printer.pdf.SetFontSize(size)
+			printer.pdf.SetFont(bodyFont, "", size)
+			printer.pdf.SetTextColor(41, 50, 56)
 			printer.pdf.SetDrawColor(220, 226, 230)
 			printer.pdf.SetLineWidth(0.2)
 			printer.pdf.Rect(x, y, width, height, "D")
@@ -483,6 +497,7 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 					lineY += up + down
 				}
 			} else if entry.value != "" {
+				printer.pdf.SetFont(bodyFont, "", size)
 				printer.pdf.SetXY(x+2, y+2)
 				printer.pdf.MultiCell(width-4, lineHeight, entry.value, "", "L", false)
 			}

@@ -55,6 +55,7 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 		Preset:            state.preferences.PDFPreset,
 		CJKVisualSpacing:  state.preferences.CJKVisualSpacing,
 		PunctCompression:  state.preferences.EffectivePunctCompression(),
+		SerifFont:         loadPDFSerifFont(state.preferences.PDFPreset),
 	}
 	var data []byte
 	if current.Kind == workspace.RichHTMLKind {
@@ -111,4 +112,15 @@ func loadPDFFont() ([]byte, error) {
 		return nil, errors.New("PDF 字体不是有效的 TrueType 文件")
 	}
 	return os.ReadFile(path)
+}
+
+func loadPDFSerifFont(preset string) []byte {
+	if preset != "academic" && preset != "official" {
+		return nil
+	}
+	if os.Getenv("MARKSTACK_PDF_FONT") != "" {
+		return nil
+	}
+	serif, _ := exportpdf.SystemSerifFont()
+	return serif
 }

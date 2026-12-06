@@ -21,7 +21,7 @@ func (printer *pageRenderer) callout(node *htmlnode.Node) (bool, error) {
 	defer func() { printer.leftInset = inset }()
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
 		if child.DataAtom == atom.P && htmlClass(child) == "callout-title" {
-			flow := inlineFlow{printer: printer, x: printer.contentX(), limit: printer.contentWidth(), size: printer.bodySize}
+			flow := inlineFlow{printer: printer, fontFamily: "Unicode", x: printer.contentX(), limit: printer.contentWidth(), size: printer.bodySize}
 			pdf.SetFont("Unicode", "", flow.size)
 			if err := flow.collect(child, inlineStyle{color: alert.RGB, bold: true}); err != nil {
 				return true, err

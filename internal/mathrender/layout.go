@@ -17,6 +17,7 @@ type expression struct {
 	kind                  string
 	value, accent         string
 	italic, bold, upright bool
+	limits                bool
 	children              []expression
 	upper, lower          *expression
 	rows                  [][]expression
@@ -127,12 +128,21 @@ func (parse *parser) row(depth int, stop string) expression {
 		parse.skip()
 		remaining := parse.rest()
 		if remaining == "" || stop == "}" && remaining[0] == '}' || stop == "]" && remaining[0] == ']' || stop == `\right` && strings.HasPrefix(remaining, stop) ||
+			stop == "substack" && (remaining[0] == '}' || strings.HasPrefix(remaining, `\\`)) ||
 			stop == "matrix" && (remaining[0] == '&' || strings.HasPrefix(remaining, `\\`) || strings.HasPrefix(remaining, `\end`)) {
 			break
 		}
 		atom := parse.atom(depth)
 		for !parse.failed {
 			parse.skip()
+			if parse.take(`\limits`) {
+				atom.limits = true
+				continue
+			}
+			if parse.take(`\nolimits`) {
+				atom.limits = false
+				continue
+			}
 			var target **expression
 			switch {
 			case parse.take("^"):
@@ -273,6 +283,37 @@ func applyMathStyle(expr expression, italic, bold, upright bool, table map[rune]
 	return expr
 }
 
+func (parse *parser) substack(depth int) expression {
+	parse.skip()
+	if !parse.take("{") {
+		parse.failed = true
+		return expression{}
+	}
+	result := expression{kind: "substack"}
+	nonEmpty := false
+	for !parse.failed && len(result.rows) < 16 {
+		row := parse.row(depth, "substack")
+		if len(row.children) > 0 {
+			nonEmpty = true
+		}
+		result.rows = append(result.rows, []expression{row})
+		if parse.take(`\\`) {
+			continue
+		}
+		if parse.take("}") {
+			if !nonEmpty {
+				parse.failed = true
+				return expression{}
+			}
+			return result
+		}
+		parse.failed = true
+		break
+	}
+	parse.failed = true
+	return expression{}
+}
+
 func (parse *parser) atom(depth int) expression {
 	parse.skip()
 	if depth > 24 || parse.rest() == "" {
@@ -305,13 +346,34 @@ func (parse *parser) atom(depth int) expression {
 			return expression{kind: "overline", children: []expression{parse.group(depth + 1)}}
 		case "underline":
 			return expression{kind: "underline", children: []expression{parse.group(depth + 1)}}
+		case "overbrace":
+			return expression{kind: "overbrace", limits: true, children: []expression{parse.group(depth + 1)}}
+		case "underbrace":
+			return expression{kind: "underbrace", limits: true, children: []expression{parse.group(depth + 1)}}
+		case "overset", "stackrel":
+			top := parse.group(depth + 1)
+			base := parse.group(depth + 1)
+			return expression{kind: "overset", children: []expression{base, top}}
+		case "underset":
+			bot := parse.group(depth + 1)
+			base := parse.group(depth + 1)
+			return expression{kind: "underset", children: []expression{base, bot}}
+		case "cancel", "bcancel", "xcancel":
+			return expression{kind: command, children: []expression{parse.group(depth + 1)}}
+		case "substack":
+			return parse.substack(depth + 1)
 		case "hat", "widehat", "bar", "tilde", "widetilde", "vec", "dot", "ddot":
 			arg := parse.atom(depth + 1)
 			return expression{kind: "accent", accent: accentGlyphs[command], children: []expression{arg}}
 		case "text", "textrm", "mbox":
 			return parse.rawTextGroup()
-		case "mathrm", "operatorname":
+		case "mathrm":
 			return applyMathStyle(parse.group(depth+1), false, false, true, nil)
+		case "operatorname":
+			starred := parse.take("*")
+			op := applyMathStyle(parse.group(depth+1), false, false, true, nil)
+			op.limits = starred
+			return op
 		case "mathbf", "boldsymbol", "bm":
 			return applyMathStyle(parse.group(depth+1), false, true, true, nil)
 		case "mathit":
@@ -443,12 +505,42 @@ func place(expr expression, size float64, measure vectorrender.Measure) box {
 		return base
 	}
 	upper, lower := box{}, box{}
-	upperY, lowerY := -max(size*.57, base.up-size*.27), max(size*.33, base.down+size*.12)
 	if expr.upper != nil {
 		upper = place(*expr.upper, size*.68, measure)
 	}
 	if expr.lower != nil {
 		lower = place(*expr.lower, size*.68, measure)
+	}
+	if expr.limits {
+		width := max(base.width, max(upper.width, lower.width))
+		up, down := base.up, base.down
+		upperY, lowerY := 0.0, 0.0
+		if upper.position != nil {
+			gap := size * .11
+			upperY = -(base.up + gap + upper.down)
+			up = base.up + gap + upper.up + upper.down
+		}
+		if lower.position != nil {
+			gap := size * .13
+			lowerY = base.down + gap + lower.up
+			down = base.down + gap + lower.up + lower.down
+		}
+		return box{width, up, down, func(ops *[]vectorrender.Op, left, baseline float64) {
+			base.position(ops, left+(width-base.width)/2, baseline)
+			if upper.position != nil {
+				upper.position(ops, left+(width-upper.width)/2, baseline+upperY)
+			}
+			if lower.position != nil {
+				lower.position(ops, left+(width-lower.width)/2, baseline+lowerY)
+			}
+		}}
+	}
+	upperY, lowerY := -max(size*.57, base.up-size*.27), max(size*.33, base.down+size*.12)
+	if upper.down > size*.35 {
+		upperY = min(upperY, -upper.down-size*.22)
+	}
+	if lower.up > size*.60 {
+		lowerY = max(lowerY, lower.up-size*.18)
 	}
 	x := base.width + size*.05
 	return box{x + max(upper.width, lower.width), max(base.up, upper.up-upperY), max(base.down, lowerY+lower.down), func(ops *[]vectorrender.Op, left, baseline float64) {
@@ -463,6 +555,9 @@ func place(expr expression, size float64, measure vectorrender.Measure) box {
 }
 
 func mathAtomClass(expr expression) byte {
+	if (expr.kind == "overset" || expr.kind == "underset") && expr.upper == nil && expr.lower == nil && len(expr.children) > 0 {
+		return mathAtomClass(expr.children[0])
+	}
 	if expr.kind != "" || expr.upper != nil || expr.lower != nil {
 		return 'o'
 	}
@@ -581,6 +676,81 @@ func placeBase(expr expression, size float64, measure vectorrender.Measure) box 
 			body.position(ops, x+size*.04, y)
 			line(ops, max(.6, size*.065), vectorrender.Point{X: x, Y: y + bot}, vectorrender.Point{X: x + body.width + size*.08, Y: y + bot})
 		}}
+	case "overbrace":
+		body := place(expr.children[0], size, measure)
+		pad := size * .08
+		width := max(body.width+2*pad, size*.72)
+		tip := max(1.4, size*.11)
+		barY := -body.up - size*.14
+		strokeW := max(.65, size*.065)
+		return box{width, body.up + size*.14 + tip + 1, body.down, func(ops *[]vectorrender.Op, x, y float64) {
+			body.position(ops, x+(width-body.width)/2, y)
+			cx := x + width/2
+			line(ops, strokeW,
+				vectorrender.Point{X: x, Y: y + barY + tip},
+				vectorrender.Point{X: x + tip*.7, Y: y + barY},
+				vectorrender.Point{X: cx - tip*.7, Y: y + barY},
+				vectorrender.Point{X: cx, Y: y + barY - tip},
+				vectorrender.Point{X: cx + tip*.7, Y: y + barY},
+				vectorrender.Point{X: x + width - tip*.7, Y: y + barY},
+				vectorrender.Point{X: x + width, Y: y + barY + tip},
+			)
+		}}
+	case "underbrace":
+		body := place(expr.children[0], size, measure)
+		pad := size * .08
+		width := max(body.width+2*pad, size*.72)
+		tip := max(1.4, size*.11)
+		barY := body.down + size*.16
+		strokeW := max(.65, size*.065)
+		return box{width, body.up, body.down + size*.16 + tip + 1, func(ops *[]vectorrender.Op, x, y float64) {
+			body.position(ops, x+(width-body.width)/2, y)
+			cx := x + width/2
+			line(ops, strokeW,
+				vectorrender.Point{X: x, Y: y + barY - tip},
+				vectorrender.Point{X: x + tip*.7, Y: y + barY},
+				vectorrender.Point{X: cx - tip*.7, Y: y + barY},
+				vectorrender.Point{X: cx, Y: y + barY + tip},
+				vectorrender.Point{X: cx + tip*.7, Y: y + barY},
+				vectorrender.Point{X: x + width - tip*.7, Y: y + barY},
+				vectorrender.Point{X: x + width, Y: y + barY - tip},
+			)
+		}}
+	case "overset":
+		base := place(expr.children[0], size, measure)
+		top := place(expr.children[1], size*.68, measure)
+		width := max(base.width, top.width)
+		gap := size * .10
+		topY := -(base.up + gap + top.down)
+		return box{width, base.up + gap + top.up + top.down, base.down, func(ops *[]vectorrender.Op, x, y float64) {
+			base.position(ops, x+(width-base.width)/2, y)
+			top.position(ops, x+(width-top.width)/2, y+topY)
+		}}
+	case "underset":
+		base := place(expr.children[0], size, measure)
+		bot := place(expr.children[1], size*.68, measure)
+		width := max(base.width, bot.width)
+		gap := size * .12
+		botY := base.down + gap + bot.up
+		return box{width, base.up, base.down + gap + bot.up + bot.down, func(ops *[]vectorrender.Op, x, y float64) {
+			base.position(ops, x+(width-base.width)/2, y)
+			bot.position(ops, x+(width-bot.width)/2, y+botY)
+		}}
+	case "cancel", "bcancel", "xcancel":
+		body := place(expr.children[0], size, measure)
+		padX, padY := size*.06, size*.06
+		width := body.width + 2*padX
+		up, down := body.up+padY, body.down+padY
+		strokeW := max(.65, size*.065)
+		return box{width, up, down, func(ops *[]vectorrender.Op, x, y float64) {
+			body.position(ops, x+padX, y)
+			if expr.kind == "cancel" || expr.kind == "xcancel" {
+				line(ops, strokeW, vectorrender.Point{X: x, Y: y + down}, vectorrender.Point{X: x + width, Y: y - up})
+			}
+			if expr.kind == "bcancel" || expr.kind == "xcancel" {
+				line(ops, strokeW, vectorrender.Point{X: x, Y: y - up}, vectorrender.Point{X: x + width, Y: y + down})
+			}
+		}}
 	case "accent":
 		body := place(expr.children[0], size, measure)
 		width := max(body.width, size*.46)
@@ -644,7 +814,7 @@ func placeBase(expr expression, size float64, measure vectorrender.Measure) box 
 			body.position(ops, totalLead+x, y)
 			line(ops, max(.6, size*.065), vectorrender.Point{X: rx, Y: y - size*.18}, vectorrender.Point{X: rx + lead*.28, Y: y - size*.28}, vectorrender.Point{X: rx + lead*.55, Y: y + body.down}, vectorrender.Point{X: rx + lead*.92, Y: y + top}, vectorrender.Point{X: rx + lead + body.width + size*.1, Y: y + top})
 		}}
-	case "matrix", "aligned", "cases":
+	case "matrix", "aligned", "cases", "substack":
 		return placeGrid(expr.rows, expr.kind, size, measure)
 	case "delimiters":
 		body := place(expr.children[1], size, measure)
@@ -694,6 +864,9 @@ func placeGrid(rows [][]expression, kind string, size float64, measure vectorren
 	} else if kind == "cases" {
 		cellScale = .92
 		gap = size * .48
+	} else if kind == "substack" {
+		cellScale = .82
+		gap = size * .16
 	}
 	for _, row := range rows {
 		var line matrixRow

@@ -59,6 +59,7 @@ func RenderRichHTMLWithOptions(source []byte, loadImage func(string) ([]byte, er
 type pageRenderer struct {
 	pdfLayout
 	pdf              *fpdf.Fpdf
+	bodyFont         string
 	images           pdfImages
 	adam7Images      map[string]registeredImage
 	vectors          []pdfVector
@@ -70,6 +71,13 @@ type pageRenderer struct {
 	docLang          string
 	figureSeq        int
 	tableSeq         int
+}
+
+func (printer *pageRenderer) bodyFontName() string {
+	if printer != nil && printer.bodyFont != "" {
+		return printer.bodyFont
+	}
+	return "Unicode"
 }
 
 func (printer *pageRenderer) contentX() float64 { return printer.margin + printer.leftInset }
@@ -113,6 +121,7 @@ type inlineGlyph struct {
 
 type inlineFlow struct {
 	printer         *pageRenderer
+	fontFamily      string
 	line            []inlineGlyph
 	width           float64
 	lastBreak       int
@@ -161,9 +170,17 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	} else if docLang == "en" && options.Preset == "academic" {
 		layout.firstLineIndentEM = 1.5
 	}
+	useSerif := (options.Preset == "academic" || options.Preset == "official") &&
+		len(options.SerifFont) > 0 &&
+		validPDFTrueTypeFont(options.SerifFont)
+	bodyFont := "Unicode"
+	if useSerif {
+		bodyFont = "SerifBody"
+	}
 	printer := pageRenderer{
 		pdf:              pdf,
 		pdfLayout:        layout,
+		bodyFont:         bodyFont,
 		cjkVisualSpacing: options.CJKVisualSpacing,
 		punctOpts:        cjktype.OptionsForMode(options.PunctCompression),
 		docLang:          docLang,
@@ -178,7 +195,10 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	pdf.SetCreator("MarkStack", true)
 	if err := callPDF("PDF TrueType 字体载入失败", func() error {
 		pdf.AddUTF8FontFromBytes("Unicode", "", font)
-		pdf.SetFont("Unicode", "", printer.bodySize)
+		if useSerif {
+			pdf.AddUTF8FontFromBytes("SerifBody", "", options.SerifFont)
+		}
+		pdf.SetFont(printer.bodyFontName(), "", printer.bodySize)
 		return pdf.Error()
 	}); err != nil {
 		return nil, err
@@ -359,11 +379,15 @@ func (printer *pageRenderer) multiCell(width, lineHeight float64, value string, 
 }
 
 func (printer *pageRenderer) text(value string, size, lineHeight, after float64) error {
+	return printer.textWithFont(printer.bodyFontName(), value, size, lineHeight, after)
+}
+
+func (printer *pageRenderer) textWithFont(fontFamily, value string, size, lineHeight, after float64) error {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return printer.pdf.Error()
 	}
-	printer.pdf.SetFont("Unicode", "", size)
+	printer.pdf.SetFont(fontFamily, "", size)
 	printer.pdf.SetTextColor(41, 50, 56)
 	printer.pdf.SetX(printer.contentX())
 	if err := printer.multiCell(printer.contentWidth(), lineHeight, value, false); err != nil {
@@ -480,7 +504,7 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 				}
 				continue
 			}
-			printer.pdf.SetFont("Unicode", "", printer.bodySize)
+			printer.pdf.SetFont(printer.bodyFontName(), "", printer.bodySize)
 			printer.pdf.SetX(printer.contentX() + float64(depth)*6)
 			if err := printer.multiCell(max(1, printer.contentWidth()-float64(depth)*6), 6*printer.lineScale, prefix+strings.TrimSpace(visible(child)), false); err != nil {
 				return err
@@ -488,7 +512,7 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 		}
 		printer.pdf.Ln(3)
 	case atom.Blockquote:
-		printer.pdf.SetFont("Unicode", "", printer.bodySize)
+		printer.pdf.SetFont(printer.bodyFontName(), "", printer.bodySize)
 		printer.pdf.SetTextColor(88, 100, 106)
 		firstPage, firstY := printer.pdf.PageNo(), printer.pdf.GetY()
 		printer.pdf.SetX(printer.contentX() + 7)

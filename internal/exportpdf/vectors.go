@@ -73,6 +73,7 @@ func normalizePDFMathAlnum(value string) string {
 
 func (printer *pageRenderer) prepareVectors(vectors []exporthtml.Vector) error {
 	printer.vectors = make([]pdfVector, len(vectors))
+	printer.pdf.SetFont("Unicode", "", printer.bodySize)
 	measure := func(value string, size float64) float64 {
 		safe := normalizePDFMathAlnum(value)
 		if validatePDFText(safe) != nil {
@@ -112,7 +113,7 @@ func (printer *pageRenderer) prepareVectors(vectors []exporthtml.Vector) error {
 		}
 		printer.vectors[index] = pdfVector{scene, vector.Inline, vector.Body}
 	}
-	printer.pdf.SetFontSize(printer.bodySize)
+	printer.pdf.SetFont(printer.bodyFontName(), "", printer.bodySize)
 	return nil
 }
 
@@ -189,6 +190,7 @@ func vectorFillRGB(hex string) (int, int, int, bool) {
 
 func (printer *pageRenderer) drawVector(scene vectorrender.Scene, x, y, scale float64) {
 	pdf := printer.pdf
+	pdf.SetFont("Unicode", "", printer.bodySize)
 	for _, op := range scene.Ops {
 		left, top := x+op.At.X*scale, y+op.At.Y*scale
 		width, height := op.Width*scale, op.Height*scale
@@ -243,5 +245,5 @@ func (printer *pageRenderer) drawVector(scene vectorrender.Scene, x, y, scale fl
 			}
 		}
 	}
-	pdf.SetFontSize(printer.bodySize)
+	pdf.SetFont(printer.bodyFontName(), "", printer.bodySize)
 }

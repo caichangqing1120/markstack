@@ -21,6 +21,7 @@ type Options struct {
 	CJKVisualSpacing  bool
 	PunctCompression  string // "", "all", "edges", "off"
 	Language          string // "", "zh", "en" (auto-detected when empty)
+	SerifFont         []byte // optional TrueType serif body font for "academic" / "official" presets
 }
 
 type pdfLayout struct {

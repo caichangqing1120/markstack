@@ -64,7 +64,7 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 		}
 	}
 	if printer.hasVector(node) || hasExtendedStyle(node) {
-		flow := inlineFlow{printer: printer, x: printer.contentX(), limit: printer.contentWidth(), size: size, onFirstLine: mark, center: centered}
+		flow := inlineFlow{printer: printer, fontFamily: "Unicode", x: printer.contentX(), limit: printer.contentWidth(), size: size, onFirstLine: mark, center: centered}
 		return flow.render(node, "", 2)
 	}
 	if title != "" && printer.pdf.GetY()+lineHeight > printer.bottom() {
@@ -79,7 +79,7 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 		printer.pdf.Ln(2)
 		return printer.pdf.Error()
 	}
-	return printer.text(visible(node), size, lineHeight, 2)
+	return printer.textWithFont("Unicode", visible(node), size, lineHeight, 2)
 }
 
 func (printer *pageRenderer) indexTOC(main *htmlnode.Node, auto bool) error {
@@ -134,14 +134,15 @@ func (printer *pageRenderer) drawTOC() error {
 		return printer.text("无标题 / No headings", printer.bodySize, rowHeight, 3)
 	}
 	size := printer.bodySize - 1
-	pdf.SetFont("Unicode", "", size)
+	bodyFont := printer.bodyFontName()
+	pdf.SetFont(bodyFont, "", size)
 	pdf.SetDrawColor(163, 174, 180)
 	pdf.SetLineWidth(.18)
 	right := pageWidth - printer.margin
 	const numberWidth = 18.0
 	for _, heading := range printer.toc.headings {
 		x := printer.margin + float64(heading.level-1)*4
-		flow := inlineFlow{printer: printer, limit: right - x - numberWidth, size: size, measureOnly: true}
+		flow := inlineFlow{printer: printer, fontFamily: bodyFont, limit: right - x - numberWidth, size: size, measureOnly: true}
 		for _, value := range heading.title {
 			flow.add(value, inlineStyle{})
 		}
@@ -157,6 +158,7 @@ func (printer *pageRenderer) drawTOC() error {
 				label.WriteRune(glyph.value)
 			}
 			value := label.String()
+			pdf.SetFont(bodyFont, "", size)
 			pdf.SetTextColor(41, 68, 83)
 			pdf.Text(x, y, value)
 			if index == len(flow.lines)-1 {
@@ -192,7 +194,7 @@ func (printer *pageRenderer) finishTOC() error {
 		if lastNumberPage != number.page {
 			lastNumberPage = number.page
 			pdf.SetPage(number.page)
-			pdf.SetFontSize(size)
+			pdf.SetFont(printer.bodyFontName(), "", size)
 		}
 		pdf.SetTextColor(99, 110, 117)
 		value := strconv.Itoa(number.heading.page)

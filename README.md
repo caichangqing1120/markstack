@@ -13,10 +13,6 @@ English | [简体中文](README.zh-CN.md)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](#installation--first-launch)
 [![Zero WebView](https://img.shields.io/badge/Runtime-Native%20GPU%20%28No%20WebView%29-brightgreen)](#core-highlights)
 
-<p>
-  <a href="https://linux.do"><img src="assets/badge-linuxdo.svg" alt="LINUX DO Community" /></a>
-</p>
-
 </div>
 
 ---

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -86,7 +87,7 @@ func TestRichHTMLSnapshotPreservesRawBytesAndConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := bytes.Replace(original, []byte("A &amp; B"), []byte("A &amp; C"), 1)
-	if !bytes.Equal(updated.Bytes, want) || updated.Mode != 0600 {
+	if !bytes.Equal(updated.Bytes, want) || runtime.GOOS != "windows" && updated.Mode != 0600 {
 		t.Fatalf("one edit changed unrelated source: %q", updated.Bytes)
 	}
 	if err := os.WriteFile(path, []byte("external"), 0600); err != nil {

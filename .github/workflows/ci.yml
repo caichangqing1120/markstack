@@ -113,7 +113,6 @@ jobs:
         run: |
           go vet -tags vivahead ./...
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet -tags vivahead ./...
-          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go vet -tags vivahead ./...
       - name: Test issue commands, PR policy and preview validator
         run: node --test .github/scripts/*.test.cjs scripts/generate-preview-report.test.cjs
       - name: Test release tag routing and macOS installer verification
@@ -268,6 +267,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22'
+      - name: Vet macOS headless build
+        run: go vet -tags vivahead ./...
       - name: Run macOS-only tests with race detector
         run: go test -race ./cmd/markstack -count=1 -timeout=10m -run "^(${MACOS_ONLY_TESTS})$"
       - name: Run full headless vivahead suite on macOS

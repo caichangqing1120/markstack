@@ -39,7 +39,7 @@ trap cleanup EXIT
 sign_and_notarize_macos_app() {
     local app_path=$1
     if [[ $channel == beta || ( -z ${APPLE_SIGNING_IDENTITY:-} && -z ${APPLE_CERTIFICATE:-} ) ]]; then
-        codesign --force --timestamp=none --options runtime --sign - "$app_path"
+        codesign --force --deep --timestamp=none --options runtime --sign - "$app_path"
         codesign --verify --strict --deep "$app_path"
         return 0
     fi
@@ -151,7 +151,7 @@ package=(go tool viva package -C "$scratch" --target "$target" --arch "$arch" --
 case $target in
     darwin)
         "${package[@]}" --format app --out "$out/MarkStack.app" --no-sign
-        bash "$root/scripts/patch-macos-bundle.sh" "$out/MarkStack.app" "$root"
+        MARKSTACK_SKIP_ADHOC_SIGN=1 bash "$root/scripts/patch-macos-bundle.sh" "$out/MarkStack.app" "$root"
         sign_and_notarize_macos_app "$out/MarkStack.app"
         archive="$out/markstack-$version-darwin-$arch.zip"
         rm -f -- "$archive"

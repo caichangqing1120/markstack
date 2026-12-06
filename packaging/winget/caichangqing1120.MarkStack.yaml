@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
+PackageIdentifier: caichangqing1120.MarkStack
+PackageVersion: 1.2.0
+PackageLocale: en-US
+Publisher: caichangqing1120
+PublisherUrl: https://github.com/caichangqing1120
+PublisherSupportUrl: https://github.com/caichangqing1120/markstack/issues
+PackageName: MarkStack
+PackageUrl: https://github.com/caichangqing1120/markstack
+License: Apache-2.0
+LicenseUrl: https://github.com/caichangqing1120/markstack/blob/main/LICENSE
+ShortDescription: Local-first, Chinese-first bilingual native Markdown editor (zero WebView).
+Description: >-
+  MarkStack is a native cross-platform Markdown editor built with Go and Viva.
+  It preserves exact source bytes (including UTF-8 BOM and CRLF/LF), provides
+  CLREQ-grade Chinese punctuation compression and 0.12em CJK-Latin spacing,
+  Latin spell checking, and one-click publishing to WeChat, Zhihu, PDF, DOCX, and HTML.
+Tags:
+  - markdown
+  - editor
+  - writing
+  - cjk
+  - bilingual
+  - native
+  - local-first
+Installers:
+  - Architecture: x64
+    InstallerType: nullsoft
+    InstallerUrl: https://github.com/caichangqing1120/markstack/releases/download/v1.2.0/markstack-1.2.0-windows-amd64-setup.exe
+    InstallerSha256: REPLACE_WITH_WINDOWS_AMD64_NSIS_SHA256
+  - Architecture: arm64
+    InstallerType: nullsoft
+    InstallerUrl: https://github.com/caichangqing1120/markstack/releases/download/v1.2.0/markstack-1.2.0-windows-arm64-setup.exe
+    InstallerSha256: REPLACE_WITH_WINDOWS_ARM64_NSIS_SHA256
+ManifestType: singleton
+ManifestVersion: 1.6.0

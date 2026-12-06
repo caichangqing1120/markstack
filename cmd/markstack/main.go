@@ -786,12 +786,12 @@ func runMain() error {
 			log.Printf("session manifest: %v", err)
 		}
 	}()
+	firstRun := false
 	if preferencesEnabled() {
 		if store, err := defaultPreferencesStore(); err != nil {
 			state.message = state.local("设置不可用：", "Settings unavailable: ") + err.Error()
 			log.Print(state.message)
 		} else {
-			firstRun := false
 			if store.Path != "" {
 				if _, statErr := os.Stat(store.Path); errors.Is(statErr, os.ErrNotExist) {
 					firstRun = true
@@ -801,9 +801,7 @@ func runMain() error {
 				state.message = state.settingsErrorText(err)
 				log.Print(state.message)
 			} else if firstRun && os.Getenv("VIVA_HEADLESS") != "1" {
-				state.preferences.AutoSave = true
-				state.preferences.HideFormatBar = true
-				state.preferences.CJKVisualSpacing = true
+				applyFirstLaunchDefaults(&state.preferences)
 			}
 		}
 	}
@@ -872,6 +870,11 @@ func runMain() error {
 		if err != nil {
 			state.shutdownBackground()
 			return err
+		}
+	} else if firstRun && os.Getenv("VIVA_HEADLESS") != "1" && os.Getenv("MARKSTACK_SKIP_STARTER_WORKSPACE") != "1" &&
+		state.session.Root == "" && len(state.session.RecoverySnapshot().Drafts) == 0 {
+		if docsDir, dirErr := defaultUserDocumentsDir(); dirErr == nil {
+			_, _, _ = initFirstLaunchStarterWorkspace(state, docsDir)
 		}
 	}
 	if os.Getenv("VIVA_HEADLESS") != "1" && state.session.Root == "" {

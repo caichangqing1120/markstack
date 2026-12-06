@@ -65,3 +65,9 @@ icon_license="$root/assets/lucide/LICENSE"
 install -m 0644 "$icon_license" "$app/Contents/Resources/Lucide-LICENSE.txt"
 cmp -s "$icon_license" "$app/Contents/Resources/Lucide-LICENSE.txt"
 printf 'icon license  %s\n' "$app/Contents/Resources/Lucide-LICENSE.txt"
+
+if [[ "${MARKSTACK_SKIP_ADHOC_SIGN:-0}" != "1" ]] && command -v codesign >/dev/null 2>&1; then
+    codesign --force --deep --timestamp=none --sign - "$app"
+    codesign --verify --deep --strict "$app"
+    printf 'ad-hoc signed %s\n' "$app"
+fi

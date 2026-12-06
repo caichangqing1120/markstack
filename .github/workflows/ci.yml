@@ -113,8 +113,10 @@ jobs:
         run: go vet -tags vivahead ./...
       - name: Test issue commands, PR policy and preview validator
         run: node --test .github/scripts/*.test.cjs scripts/generate-preview-report.test.cjs
-      - name: Test release tag routing
-        run: bash scripts/release-tag.test.sh
+      - name: Test release tag routing and macOS installer verification
+        run: |
+          bash scripts/release-tag.test.sh
+          bash scripts/install-macos.test.sh
       - name: Enforce god-object ratchet
         run: bash scripts/ratchet.sh
       - name: Check bilingual README heading parity
@@ -322,6 +324,17 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-Windows-${{ hashFiles('go.sum') }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/go-build
+          key: go-win-verify-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-win-verify-${{ hashFiles('go.sum') }}-
+            go-win-verify-
       - name: Run internal tests (shard 0)
         if: matrix.shard == 0
         shell: bash
@@ -330,15 +343,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          EXCLUDED="$(node -e 'const c=require("./scripts/ratchet.json"); console.log((c.windowsExcludedTests||[]).join("|"));')"
-          if [[ -n "$EXCLUDED" ]]; then
-            TESTS="$(go test -tags vivahead -list '^Test' ./cmd/markstack | grep '^Test' | tr -d '\r' | grep -Ev "^(${EXCLUDED})$" | awk -v s='${{ matrix.shard }}' '(NR-1)%4==s')"
-          else
-            TESTS="$(go test -tags vivahead -list '^Test' ./cmd/markstack | grep '^Test' | tr -d '\r' | awk -v s='${{ matrix.shard }}' '(NR-1)%4==s')"
+          EXTRA_EXCLUDED="$(node -e 'const c=require("./scripts/ratchet.json"); console.log((c.windowsExcludedTests||[]).join("|"));')"
+          SKIP_REGEX="${MACOS_ONLY_TESTS}"
+          if [[ -n "$EXTRA_EXCLUDED" ]]; then
+            SKIP_REGEX="${SKIP_REGEX}|${EXTRA_EXCLUDED}"
           fi
+          go test -tags vivahead -c -o "$RUNNER_TEMP/markstack-vivahead.test.exe" ./cmd/markstack
+          TESTS="$("$RUNNER_TEMP/markstack-vivahead.test.exe" -test.list '^Test' | grep '^Test' | tr -d '\r' | grep -Ev "^(${SKIP_REGEX})$" | awk -v s='${{ matrix.shard }}' '(NR-1)%4==s')"
           if [[ -n "$TESTS" ]]; then
             REGEX="^($(printf '%s\n' "$TESTS" | paste -sd'|' -))$"
-            go test -tags vivahead ./cmd/markstack -count=1 -timeout=15m -run "$REGEX"
+            (cd cmd/markstack && "$RUNNER_TEMP/markstack-vivahead.test.exe" -test.count=1 -test.timeout=15m -test.run "$REGEX")
           fi
 
   ci:

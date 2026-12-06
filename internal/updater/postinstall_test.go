@@ -31,11 +31,20 @@ func TestPrepareMacOSAppBundlePreservesValidSignature(t *testing.T) {
 	}
 }
 
-func TestPrepareMacOSAppBundleResignsWhenVerificationFails(t *testing.T) {
-	appDir := filepath.Join(t.TempDir(), "MarkStack.app")
-	if err := os.MkdirAll(appDir, 0o755); err != nil {
+func TestPrepareMacOSAppBundleSupportsDeltaPayloadDirAndResigns(t *testing.T) {
+	// Viva ApplyPatch produces viva-payload-* without .app suffix containing Contents/{Info.plist,MacOS}.
+	payloadDir := filepath.Join(t.TempDir(), "viva-payload-delta")
+	if err := os.MkdirAll(filepath.Join(payloadDir, "Contents", "MacOS"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(payloadDir, "Contents", "Info.plist"), []byte("<plist/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bundles, err := findStagedPayloadBundles(payloadDir)
+	if err != nil || len(bundles) != 1 || bundles[0] != payloadDir {
+		t.Fatalf("findStagedPayloadBundles(delta) = (%v, %v), want [%s]", bundles, err, payloadDir)
+	}
+
 	var calls []string
 	verifyCount := 0
 	run := func(name string, args ...string) error {
@@ -46,12 +55,12 @@ func TestPrepareMacOSAppBundleResignsWhenVerificationFails(t *testing.T) {
 		if name == "codesign" && len(args) > 0 && args[0] == "--verify" {
 			verifyCount++
 			if verifyCount == 1 {
-				return errors.New("code object is not signed at all")
+				return errors.New("invalid signature after binary patch")
 			}
 		}
 		return nil
 	}
-	if err := PrepareMacOSAppBundle(appDir, run); err != nil {
+	if err := PrepareMacOSAppBundle(payloadDir, run); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(calls) != 4 || !strings.Contains(calls[2], "--force --deep --timestamp=none --sign -") {
@@ -66,7 +75,14 @@ func TestPrepareMacOSAppBundleRejectsNonBundleAndSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := PrepareMacOSAppBundle(plainDir, nil); err == nil {
-		t.Fatal("expected error for non-.app directory")
+		t.Fatal("expected error for non-bundle directory")
+	}
+	zipFile := filepath.Join(tmp, "markstack.zip")
+	if err := os.WriteFile(zipFile, []byte("zip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if bundles, err := findStagedPayloadBundles(zipFile); err != nil || len(bundles) != 0 {
+		t.Fatalf("expected zip file ignored, got (%v, %v)", bundles, err)
 	}
 	realApp := filepath.Join(tmp, "Real.app")
 	if err := os.MkdirAll(realApp, 0o755); err != nil {
@@ -77,14 +93,5 @@ func TestPrepareMacOSAppBundleRejectsNonBundleAndSymlink(t *testing.T) {
 		if err := PrepareMacOSAppBundle(linkApp, nil); err == nil {
 			t.Fatal("expected error for symlinked .app bundle")
 		}
-	}
-	stage := filepath.Join(tmp, "viva-payload-1")
-	stagedApp := filepath.Join(stage, "MarkStack.app")
-	if err := os.MkdirAll(stagedApp, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	bundles, err := findStagedAppBundles(stage)
-	if err != nil || len(bundles) != 1 || bundles[0] != stagedApp {
-		t.Fatalf("findStagedAppBundles = (%v, %v), want [%s]", bundles, err, stagedApp)
 	}
 }

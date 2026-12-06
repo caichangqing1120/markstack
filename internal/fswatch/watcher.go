@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -46,16 +47,18 @@ func (o Options) normalized() Options {
 
 // Watcher monitors a directory tree recursively without arbitrary small entry limits.
 type Watcher struct {
-	root      string
-	opts      Options
-	events    chan []Event
-	ready     chan struct{}
-	readyOnce sync.Once
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
-	mu        sync.Mutex
-	closed    bool
-	backend   string
+	root       string
+	opts       Options
+	events     chan []Event
+	ready      chan struct{}
+	readyOnce  sync.Once
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	mu         sync.Mutex
+	closed     bool
+	backend    string
+	scanCount  atomic.Int64
+	lastScanNs atomic.Int64
 }
 
 // New starts watching root recursively. Call Close to stop background goroutines.
@@ -111,8 +114,27 @@ func (w *Watcher) WaitReady(ctx context.Context) error {
 	}
 }
 
+// IsReady reports non-blockingly whether the initial baseline scan has completed.
+func (w *Watcher) IsReady() bool {
+	if w == nil {
+		return false
+	}
+	select {
+	case <-w.ready:
+		return true
+	default:
+		return false
+	}
+}
+
 // Backend reports the active watching implementation name (e.g. "kqueue+scan", "inotify", "rdcw", "poll").
 func (w *Watcher) Backend() string { return w.backend }
+
+// ScanCount reports the number of full-tree signature scans performed (1 after initial baseline).
+func (w *Watcher) ScanCount() int64 { return w.scanCount.Load() }
+
+// LastScanDuration reports the duration of the most recent tree scan.
+func (w *Watcher) LastScanDuration() time.Duration { return time.Duration(w.lastScanNs.Load()) }
 
 // Events returns the coalesced batch event channel. Closed after Close completes.
 func (w *Watcher) Events() <-chan []Event { return w.events }
@@ -327,18 +349,39 @@ func diffSignatures(ctx context.Context, prev, next map[string]fileSig, raw chan
 
 func (w *Watcher) runPollLoop(ctx context.Context, raw chan Event, wake <-chan struct{}, interval time.Duration) {
 	defer w.wg.Done()
+	t0 := time.Now()
 	prev, _ := scanTreeSignatures(ctx, w.root, w.opts.MaxEntries)
+	lastScanDur := time.Since(t0)
+	lastScanEnd := time.Now()
+	w.lastScanNs.Store(int64(lastScanDur))
+	w.scanCount.Add(1)
 	w.markReady()
+
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
+		wokenByKernel := false
 		select {
 		case <-ctx.Done():
 			return
 		case <-wake:
+			wokenByKernel = true
 		case <-ticker.C:
 		}
+		// Keep periodic idle polling <= 5% of one CPU core on huge vaults by stretching
+		// the effective period to at least 20x the previous scan duration when interval >= 1s.
+		if !wokenByKernel && interval >= time.Second {
+			minGap := max(interval, 20*lastScanDur)
+			if time.Since(lastScanEnd) < minGap {
+				continue
+			}
+		}
+		t0 = time.Now()
 		next, err := scanTreeSignatures(ctx, w.root, w.opts.MaxEntries)
+		lastScanDur = time.Since(t0)
+		lastScanEnd = time.Now()
+		w.lastScanNs.Store(int64(lastScanDur))
+		w.scanCount.Add(1)
 		if err != nil {
 			continue
 		}

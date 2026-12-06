@@ -24,45 +24,59 @@ func defaultCommandRunner(name string, args ...string) error {
 	return nil
 }
 
-// PrepareMacOSAppBundle clears any leftover quarantine xattr on an extracted .app bundle
+func isRegularDir(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&os.ModeSymlink == 0 && info.IsDir()
+}
+
+func isMacOSBundleRoot(path string) bool {
+	if !isRegularDir(path) {
+		return false
+	}
+	if filepath.Ext(path) == ".app" {
+		return true
+	}
+	// Viva ApplyPatch stages macOS delta payloads directly inside viva-payload-*
+	// containing Contents/Info.plist and Contents/MacOS without a .app suffix.
+	plistInfo, err := os.Lstat(filepath.Join(path, "Contents", "Info.plist"))
+	if err != nil || plistInfo.Mode()&os.ModeSymlink != 0 || !plistInfo.Mode().IsRegular() {
+		return false
+	}
+	return isRegularDir(filepath.Join(path, "Contents", "MacOS"))
+}
+
+// PrepareMacOSAppBundle clears any leftover quarantine xattr on a staged macOS bundle
+// directory (either *.app or a Viva delta payload root containing Contents/Info.plist)
 // and verifies its code signature, applying an ad-hoc signature (`--sign -`) only when
 // the bundle is unsigned or its signature was invalidated by delta patching.
-// Rejects symlinks and non-.app paths so a tampered payload cannot redirect signing.
-func PrepareMacOSAppBundle(appPath string, run CommandRunner) error {
-	if appPath == "" || filepath.Ext(appPath) != ".app" {
-		return fmt.Errorf("invalid macOS app bundle path: %q", appPath)
-	}
-	info, err := os.Lstat(appPath)
-	if err != nil {
-		return err
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return fmt.Errorf("macOS app bundle must be a regular directory: %q", appPath)
+// Rejects symlinks and non-bundle paths so a tampered payload cannot redirect signing.
+func PrepareMacOSAppBundle(bundlePath string, run CommandRunner) error {
+	if bundlePath == "" || !isMacOSBundleRoot(bundlePath) {
+		return fmt.Errorf("invalid macOS app bundle path: %q", bundlePath)
 	}
 	if run == nil {
 		run = defaultCommandRunner
 	}
-	// Quarantine removal is best-effort: xattr exits non-zero when no attribute is set.
-	_ = run("xattr", "-dr", "com.apple.quarantine", appPath)
-	if err := run("codesign", "--verify", "--deep", "--strict", appPath); err == nil {
+	_ = run("xattr", "-dr", "com.apple.quarantine", bundlePath)
+	if err := run("codesign", "--verify", "--deep", "--strict", bundlePath); err == nil {
 		return nil
 	}
-	if err := run("codesign", "--force", "--deep", "--timestamp=none", "--sign", "-", appPath); err != nil {
-		return fmt.Errorf("ad-hoc re-sign %s: %w", filepath.Base(appPath), err)
+	if err := run("codesign", "--force", "--deep", "--timestamp=none", "--sign", "-", bundlePath); err != nil {
+		return fmt.Errorf("ad-hoc re-sign %s: %w", filepath.Base(bundlePath), err)
 	}
-	if err := run("codesign", "--verify", "--deep", "--strict", appPath); err != nil {
-		return fmt.Errorf("verify ad-hoc signature %s: %w", filepath.Base(appPath), err)
+	if err := run("codesign", "--verify", "--deep", "--strict", bundlePath); err != nil {
+		return fmt.Errorf("verify ad-hoc signature %s: %w", filepath.Base(bundlePath), err)
 	}
 	return nil
 }
 
-// findStagedAppBundles returns regular .app bundle directories located at artifactPath
-// itself or directly inside a staged payload directory (never following symlinks).
-func findStagedAppBundles(artifactPath string) ([]string, error) {
-	if artifactPath == "" {
+// findStagedPayloadBundles locates regular macOS bundle roots at payloadPath itself
+// (e.g. viva-payload-* delta directory) or immediate *.app subdirectories.
+func findStagedPayloadBundles(payloadPath string) ([]string, error) {
+	if payloadPath == "" {
 		return nil, nil
 	}
-	info, err := os.Lstat(artifactPath)
+	info, err := os.Lstat(payloadPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -72,24 +86,19 @@ func findStagedAppBundles(artifactPath string) ([]string, error) {
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return nil, nil
 	}
-	if filepath.Ext(artifactPath) == ".app" {
-		return []string{artifactPath}, nil
+	if isMacOSBundleRoot(payloadPath) {
+		return []string{payloadPath}, nil
 	}
-	entries, err := os.ReadDir(artifactPath)
+	entries, err := os.ReadDir(payloadPath)
 	if err != nil {
 		return nil, err
 	}
 	var found []string
 	for _, entry := range entries {
-		if filepath.Ext(entry.Name()) != ".app" {
-			continue
+		candidate := filepath.Join(payloadPath, entry.Name())
+		if filepath.Ext(entry.Name()) == ".app" && isMacOSBundleRoot(candidate) {
+			found = append(found, candidate)
 		}
-		candidate := filepath.Join(artifactPath, entry.Name())
-		cinfo, cerr := os.Lstat(candidate)
-		if cerr != nil || cinfo.Mode()&os.ModeSymlink != 0 || !cinfo.IsDir() {
-			continue
-		}
-		found = append(found, candidate)
 	}
 	return found, nil
 }

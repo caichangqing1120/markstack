@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 
+	"markstack/internal/cjktype"
 	"markstack/internal/exporthtml"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/workspace"
@@ -17,32 +18,44 @@ func TestHeadlessM27CLREQCompressionPublishPresetsAndSmartPunct(t *testing.T) {
 	state, hs, driver, _ := openV05HeadlessSession(t, 1200, 780)
 	t.Cleanup(state.shutdownBackground)
 
-	// 1. Canvas CLREQ punctuation compression trims visual width with 0-byte disk change!
+	// 1. CLREQ punctuation compression trims advance width strictly (ModeAll < ModeEdges < ModeOff)
+	// in the typography/export engine while keeping live canvas geometry jump-free and 0-byte lossless.
 	sample := "「引文结束。」（紧邻括号）《书名号》：“中文排版。”\n"
+	runes := []rune(strings.TrimSuffix(sample, "\n"))
+	sumAdvance := func(mode string) float32 {
+		deltas := cjktype.Adjust(runes, cjktype.OptionsForMode(mode))
+		total := float32(len(runes))
+		for _, d := range deltas {
+			total += d
+		}
+		return total
+	}
+	advAll, advEdges, advOff := sumAdvance("all"), sumAdvance("edges"), sumAdvance("off")
+	if !(advAll < advEdges && advEdges < advOff) {
+		t.Fatalf("expected CLREQ advance all (%v) < edges (%v) < off (%v)", advAll, advEdges, advOff)
+	}
+	htmlAll, err := exporthtml.RenderMarkdownWithOptions([]byte(sample), nil, exporthtml.Options{PunctCompression: "all"})
+	if err != nil || !strings.Contains(string(htmlAll), "text-spacing-trim:space-all") {
+		t.Fatalf("expected space-all CLREQ CSS in HTML export: err=%v", err)
+	}
+	htmlEdges, err := exporthtml.RenderMarkdownWithOptions([]byte(sample), nil, exporthtml.Options{PunctCompression: "edges"})
+	if err != nil || !strings.Contains(string(htmlEdges), "text-spacing-trim:trim-start") {
+		t.Fatalf("expected trim-start CLREQ CSS in HTML export: err=%v", err)
+	}
+	htmlOff, err := exporthtml.RenderMarkdownWithOptions([]byte(sample), nil, exporthtml.Options{PunctCompression: "off"})
+	if err != nil || !strings.Contains(string(htmlOff), "text-spacing-trim:normal") {
+		t.Fatalf("expected normal CSS in HTML export when off: err=%v", err)
+	}
+
 	doc := state.session.Current()
 	doc.ResetCleanContent("clreq.md", sample)
 	state.mode = renderedMode
 	state.rich.active = false
-
-	measureWidth := func(mode string) float32 {
+	for _, mode := range []string{"all", "edges", "off"} {
 		next := state.preferences
 		next.PunctCompression = mode
 		state.changeSettings(next)
 		assertV05LayoutClean(t, hs, driver, state, "clreq-"+mode)
-		if len(state.preview.blocks) == 0 {
-			t.Fatal("missing preview block")
-		}
-		runs := state.preview.blocks[0].technical
-		if len(runs) == 0 {
-			return 0
-		}
-		last := runs[len(runs)-1]
-		return last.bounds.X + last.bounds.Width
-	}
-	widthAll := measureWidth("all")
-	widthEdges := measureWidth("edges")
-	if widthAll <= 0 || widthEdges <= 0 || widthAll >= widthEdges {
-		t.Fatalf("expected ModeAll visual width (%v) < ModeEdges (%v)", widthAll, widthEdges)
 	}
 	if doc.Text() != sample {
 		t.Fatalf("punctuation compression mutated document bytes: %q", doc.Text())

@@ -49,8 +49,8 @@ Try the sample documents in [examples/long-form-sample.md](examples/long-form-sa
 | :--- | :--- |
 | **1. Open & Write** | Native GPU rendering via Go + Viva (no WebView or Electron), calm **Canvas / Source / Read** top bar, zero setup wizard on first launch (creates a local `~/Documents/MarkStack` or `~/Documents/墨栈` starter folder), and a lock-free background `VaultDaemon` using native OS file watchers (`kqueue`, `inotify`, `ReadDirectoryChangesW`) so typing never stalls on filesystem scans. |
 | **2. Zero Data Loss** | Visual edits apply validated byte-range patches (`EditRange` / `ApplyPatches`) that preserve untouched bytes, `UTF-8 BOM`, and `CRLF`/`LF` line endings. Uncommitted IME preedit text never writes to disk (verified across a 100-case IME matrix, a 300-doc bilingual round-trip corpus, and 4 Go fuzz targets). Crashes write redacted local reports with zero document text and offer one-click recovery on next launch. |
-| **3. Chinese-First, Bilingual Typography** | Lossless `0.12em` visual CJK-Latin micro-spacing, **CLREQ** punctuation compression (`all` / `edges` / `off`) and line-start/end kinsoku rules, opt-in IME-safe smart punctuation, repeated-punctuation lint (preserving `……` and `——`), and zero-CGO native offline Latin spell checking (`NSSpellChecker` on macOS, `ISpellChecker` COM on Windows, `libhunspell` on Linux with graceful fallback) with atomic single-undo replacement. |
-| **4. One-Click Publish & Export** | Copy directly for **WeChat Official Account** (pure inline `style`, zero `<style>`/`class`, pending local image summary & optional uploader hook), **Zhihu** (strict allowlist + `data-formula`), or **Generic Rich Text** (6 themes). Export pure-Go **PDF** with bundled Noto Sans SC across **5 presets** (`Standard`, `Compact`, `Tech`, `Academic`, and `GB/T 9704 Official` 156×225 mm), **DOCX**, CSP-safe offline **HTML**, and multi-chapter books via **Manuscript Binder** (`GB/T 7714` & `APA` BibTeX). |
+| **3. Chinese-First, Bilingual Typography** | Lossless `0.12em` visual CJK-Latin micro-spacing, **CLREQ** punctuation compression (`all` / `edges` / `off`) in PDF/HTML exports & kinsoku line-breaking (keeping live canvas caret geometry jump-free), opt-in IME-safe smart punctuation, repeated-punctuation lint (preserving `……` and `——`), and zero-CGO native offline Latin spell checking (`NSSpellChecker` on macOS, `ISpellChecker` COM on Windows, `libhunspell` on Linux with graceful fallback) across both Rendered and Source modes. |
+| **4. One-Click Publish & Export** | Copy directly for **WeChat Official Account** (pure inline `style`, zero `<style>`/`class`, inline `<svg>` math & Mermaid, pending local image summary & optional uploader hook), **Zhihu** (strict allowlist + `data-formula`), or **Generic Rich Text** (6 themes). Export pure-Go **PDF** with bundled Noto Sans SC across **5 presets** (`Standard`, `Compact`, `Tech`, `Academic`, and `Official` 156×225 mm text-box margin preset), **DOCX**, CSP-safe offline **HTML**, and multi-chapter books via **Manuscript Binder** (`GB/T 7714` & `APA` BibTeX). |
 
 ## Measured Performance
 
@@ -58,7 +58,7 @@ Measured on **Apple M4 (macOS, Go 1.26)** via the reproducible headless gate (`g
 
 | Metric | Measured (Headless M4) | Gate Budget |
 | :--- | :---: | :---: |
-| Cold startup to interactive frame | `43.8 ms` | `< 400 ms` |
+| Model init to first interactive frame (headless) | `43.8 ms` | `< 400 ms` |
 | Typing latency (`100 KB` doc, p99) | `0.038 ms` | `< 8 ms` |
 | Typing latency (`1 MiB` doc, p99) | `0.265 ms` | `< 16 ms` |
 | Open `5 MiB` Markdown file | `91.6 ms` | `< 1 s` |

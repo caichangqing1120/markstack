@@ -4,6 +4,7 @@ package spell
 
 import (
 	"context"
+	"runtime"
 	"sync"
 
 	"github.com/ebitengine/purego"
@@ -16,7 +17,6 @@ type nsRange struct {
 }
 
 type darwinChecker struct {
-	mu       sync.Mutex
 	dict     *userDictionary
 	shared   objc.ID
 	nsStr    objc.Class
@@ -35,9 +35,17 @@ type darwinChecker struct {
 	ok       bool
 }
 
-var appKitOnce sync.Once
+var (
+	appKitOnce     sync.Once
+	darwinGlobalMu sync.Mutex // NSSpellChecker.sharedSpellChecker is process-global in AppKit
+)
 
 func newPlatformChecker(dict *userDictionary) Checker {
+	darwinGlobalMu.Lock()
+	defer darwinGlobalMu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
 	appKitOnce.Do(func() {
 		_, _ = purego.Dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
 	})
@@ -99,8 +107,10 @@ func (c *darwinChecker) Check(ctx context.Context, text string, lang string) []M
 	if len(tokens) == 0 {
 		return nil
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	darwinGlobalMu.Lock()
+	defer darwinGlobalMu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 
 	pool := objc.Send[objc.ID](objc.Send[objc.ID](objc.ID(c.poolCls), c.selAlloc), c.selInit)
 	defer objc.Send[uintptr](pool, c.selDrain)
@@ -131,8 +141,10 @@ func (c *darwinChecker) Suggest(word, lang string) []string {
 	if !c.ok || word == "" {
 		return nil
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	darwinGlobalMu.Lock()
+	defer darwinGlobalMu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 
 	pool := objc.Send[objc.ID](objc.Send[objc.ID](objc.ID(c.poolCls), c.selAlloc), c.selInit)
 	defer objc.Send[uintptr](pool, c.selDrain)
@@ -161,11 +173,13 @@ func (c *darwinChecker) Suggest(word, lang string) []string {
 
 func (c *darwinChecker) Learn(word string) error {
 	if c.ok && word != "" {
-		c.mu.Lock()
+		darwinGlobalMu.Lock()
+		runtime.LockOSThread()
 		pool := objc.Send[objc.ID](objc.Send[objc.ID](objc.ID(c.poolCls), c.selAlloc), c.selInit)
 		objc.Send[uintptr](c.shared, c.selLearn, c.makeNSString(word))
 		objc.Send[uintptr](pool, c.selDrain)
-		c.mu.Unlock()
+		runtime.UnlockOSThread()
+		darwinGlobalMu.Unlock()
 	}
 	return c.dict.learn(word)
 }

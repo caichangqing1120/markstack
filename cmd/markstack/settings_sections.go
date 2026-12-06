@@ -206,10 +206,10 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 		{editorWidthWideID, "wide", local("宽屏", "Wide"), ""},
 		{editorWidthFullID, "full", local("全宽", "Full"), ""},
 	}, func(next *session.Preferences, value string) { next.EditorWidth = value })
-	view.options(view.row(card, 3, local("标点挤压", "Punctuation trim"), settingsLongControl), prefs.EffectivePunctCompression(), []settingOption{
-		{punctCompAllID, "all", local("全部", "All"), local("挤压相邻标点及行首行尾（CLREQ）", "Compress adjacent & edge CJK punctuation (CLREQ)")},
-		{punctCompEdgesID, "edges", local("仅首尾", "Edges"), local("仅挤压行首开始类与行尾结束类标点", "Trim opening/closing punctuation at line edges only")},
-		{punctCompOffID, "off", local("关闭", "Off"), local("关闭标点挤压", "Disable CJK punctuation compression")},
+	view.options(view.row(card, 3, local("导出标点挤压", "Export punct trim"), settingsLongControl), prefs.EffectivePunctCompression(), []settingOption{
+		{punctCompAllID, "all", local("全部", "All"), local("PDF/HTML 导出挤压相邻标点及行首行尾（CLREQ）", "Compress adjacent & edge CJK punctuation in PDF/HTML exports (CLREQ)")},
+		{punctCompEdgesID, "edges", local("仅首尾", "Edges"), local("导出仅挤压行首开始类与行尾结束类标点", "Trim opening/closing punctuation at line edges in exports")},
+		{punctCompOffID, "off", local("关闭", "Off"), local("关闭导出标点挤压", "Disable CJK punctuation compression in exports")},
 	}, func(next *session.Preferences, value string) {
 		if value == "all" {
 			value = ""
@@ -720,7 +720,7 @@ func (view settingsView) paintPDFExport(bounds ui.Rect) {
 		{pdfCompactID, "compact", local("紧凑", "Compact"), local("紧凑 PDF 排版", "Compact PDF layout")},
 		{pdfTechID, "tech", local("技术", "Tech"), local("技术文章 PDF 排版", "Technical article PDF layout")},
 		{pdfAcademicID, "academic", local("论文", "Academic"), local("课程/论文排版（1.5倍行距、首行缩进、GB/T 7714 / APA）", "Academic paper PDF (1.5x spacing, indent, GB/T 7714 / APA)")},
-		{pdfOfficialID, "official", local("公文", "Memo"), local("公文风格（参照 GB/T 9704 156×225mm 版心，开源字体）", "Formal memo PDF (GB/T 9704 box for ZH)")},
+		{pdfOfficialID, "official", local("公文", "Memo"), local("公文版心预设（156×225mm 边距，内置开源黑体）", "Official margins preset (156×225mm box, bundled open-source sans)")},
 	}, func(next *session.Preferences, value string) { next.PDFPreset = value })
 
 	bounds.Y += view.groupHeight(4, 0) + view.groupGap()

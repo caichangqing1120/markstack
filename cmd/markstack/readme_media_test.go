@@ -107,9 +107,6 @@ func TestGenerateReadmeHeroMedia(t *testing.T) {
 		}
 		for _, problem := range headless.CheckLayout(snap) {
 			if problem.Kind == headless.LayoutOverlap || problem.Kind == headless.LayoutSpill {
-				if problem.Kind == headless.LayoutOverlap && isCJKPunctCompressionOverlap(problem) {
-					continue
-				}
 				t.Fatalf("%s layout issue: %+v", fileName, problem)
 			}
 		}

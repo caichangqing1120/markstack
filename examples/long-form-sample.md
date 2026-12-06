@@ -30,7 +30,7 @@ Every visual edit lowers to an atomic `ApplyPatches` / `EditRange` mutation pair
 | WeChat Official Account | Pure inline `style` (zero `class` / `<style>`) | Reports pending local images or uses uploader callback |
 | Zhihu | Strict tag allowlist | Emits `data-formula` math nodes |
 | Academic PDF | 1.5x line height, 1.5em EN / 2em ZH indent | Supports APA & GB/T 7714 BibTeX citations |
-| Official PDF | GB/T 9704 text area (156×225 mm) | 14pt body with bundled Noto Sans SC |
+| Official PDF | Official margins (156×225 mm box) | 14pt body with bundled Noto Sans SC |
 
 ## 3. Offline Math & Vector Diagrams
 

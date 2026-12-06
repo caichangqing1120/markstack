@@ -117,9 +117,9 @@ func welcomeGuideMarkdown(zh bool) string {
 
 ## 3 分钟上手指南
 
-1. **原文无损与单画布编辑**：点击任意段落即可原位编辑，按 ` + "`Cmd/Ctrl + /`" + ` 在渲染与源码间切换；输入 ` + "`/`" + ` 呼出斜杠块菜单，标准 ` + "`.md`" + ` 直接渲染 ` + "`<mark>`" + ` 高亮、` + "`<kbd>`" + ` 键帽、` + "`<details>`" + ` 折叠块与 HTML 表格。
-2. **中英双语排版**：默认开启 ` + "`0.12em`" + ` 中英混排微字距、CLREQ 标点挤压与行首行尾禁则，以及离线英文拼写波浪线检查（右键替换为单步可撤销补丁）；均可在 **设置 -> 写作** 中按需调整。
-3. **一键发布与多格式导出**：通过菜单或命令面板（` + "`Cmd/Ctrl + Shift + P`" + `）使用 **复制到公众号**（纯内联样式）、**复制到知乎**、**复制富文本（通用）**，或导出 **PDF**（内置标准/紧凑/技术/学术/公文 GB/T 9704 五套模板）、**DOCX** 与单文件离线 **HTML**。
+1. **原文无损与单画布编辑**：点击任意段落即可原位编辑，通过顶栏胶囊或 ` + "`Cmd/Ctrl + Alt + 1 / 2 / 3`" + ` 在画布、源码、分栏与锁定阅读间切换；输入 ` + "`/`" + ` 呼出斜杠块菜单，标准 ` + "`.md`" + ` 直接渲染 ` + "`<mark>`" + ` 高亮、` + "`<kbd>`" + ` 键帽、` + "`<details>`" + ` 折叠块与 HTML 表格。
+2. **中英双语排版**：默认开启 ` + "`0.12em`" + ` 中英混排微字距、导出端 CLREQ 标点挤压与行首行尾禁则，以及离线英文拼写波浪线检查（右键替换为单步可撤销补丁）；均可在 **设置 -> 写作** 中按需调整。
+3. **一键发布与多格式导出**：通过菜单或命令面板（` + "`Cmd/Ctrl + Shift + P`" + `）使用 **复制到公众号**（纯内联样式）、**复制到知乎**、**复制富文本（通用）**，或导出 **PDF**（内置标准/紧凑/技术/学术/公文版心 156×225 mm 五套模板）、**DOCX** 与单文件离线 **HTML**。
 4. **实验功能（Labs）按需开启**：知识图谱、Ghost Text 续写、本地 MCP HTTP 服务、CSV 原位表格视图与专注计时器默认关闭以保持界面清爽，可在 **设置 -> 实验室** 随时启用。
 
 ### 语法高亮代码块
@@ -167,9 +167,9 @@ pie showData
 
 ## 3-Minute Quick Tour
 
-1. **Lossless Single-Canvas Editing**: Click any block to edit in place, toggle Rendered / Source with ` + "`Cmd/Ctrl + /`" + `, or type ` + "`/`" + ` for the block menu. Standard ` + "`.md`" + ` files render ` + "`<mark>`" + `, ` + "`<kbd>`" + `, collapsible ` + "`<details>`" + `, and HTML tables inline.
-2. **Chinese-First, Bilingual Typography**: Ships with ` + "`0.12em`" + ` CJK-Latin micro-spacing, CLREQ punctuation compression & kinsoku line-breaking, and offline Latin spell checking (right-click suggestions apply atomic single-undo patches). Adjust anytime in **Settings -> Writing**.
-3. **One-Click Publishing & Export**: Open the menu or Command Palette (` + "`Cmd/Ctrl + Shift + P`" + `) to run **Copy for WeChat** (pure inline styles), **Copy for Zhihu**, **Copy Rich Text (Generic)**, or export **PDF** (Standard, Compact, Tech, Academic, and GB/T 9704 Official presets), **DOCX**, and self-contained offline **HTML**.
+1. **Lossless Single-Canvas Editing**: Click any block to edit in place, switch Canvas / Source / Split / Read from the top bar or via ` + "`Cmd/Ctrl + Alt + 1 / 2 / 3`" + `, or type ` + "`/`" + ` for the block menu. Standard ` + "`.md`" + ` files render ` + "`<mark>`" + `, ` + "`<kbd>`" + `, collapsible ` + "`<details>`" + `, and HTML tables inline.
+2. **Chinese-First, Bilingual Typography**: Ships with ` + "`0.12em`" + ` CJK-Latin micro-spacing, CLREQ export punctuation compression & kinsoku line-breaking, and offline Latin spell checking (right-click suggestions apply atomic single-undo patches). Adjust anytime in **Settings -> Writing**.
+3. **One-Click Publishing & Export**: Open the menu or Command Palette (` + "`Cmd/Ctrl + Shift + P`" + `) to run **Copy for WeChat** (pure inline styles), **Copy for Zhihu**, **Copy Rich Text (Generic)**, or export **PDF** (Standard, Compact, Tech, Academic, and Official 156×225 mm margin presets), **DOCX**, and self-contained offline **HTML**.
 4. **Opt-In Labs**: Knowledge Graph, Ghost Text, local MCP HTTP server, CSV Grid, and Focus Timer stay off by default for a calm writing canvas; enable any of them in **Settings -> Labs**.
 
 ### Syntax-Highlighted Code

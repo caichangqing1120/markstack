@@ -2,6 +2,6 @@
 
 package updater
 
-func prepareStagedMacOSArtifact(string) error {
+func prepareStagedMacOSPayload(string) error {
 	return nil
 }

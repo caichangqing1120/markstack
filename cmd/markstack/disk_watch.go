@@ -15,7 +15,6 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
-	"markstack/internal/fswatch"
 	"markstack/internal/icons"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -50,16 +49,15 @@ type diskReloadRequest struct {
 }
 
 type diskWatch struct {
-	entries    map[*session.Document]diskWatchEntry
-	timer      *time.Timer
-	due        time.Time
-	confirm    *diskReloadRequest
-	treeRoot   string
-	treeDigest uint64
-	treeSeeded bool
-	treeScan   panelScan[uint64]
-	fsWatcher  *fswatch.Watcher
-	fsDirty    bool
+	entries       map[*session.Document]diskWatchEntry
+	timer         *time.Timer
+	due           time.Time
+	confirm       *diskReloadRequest
+	treeRoot      string
+	treeDigest    uint64
+	treeSeeded    bool
+	treeScan      panelScan[uint64]
+	lastDaemonSeq uint64
 }
 
 func (state *model) onReadOnlyTextEvent(event app.TextEvent) (app.TextState, error) {
@@ -109,19 +107,16 @@ func (state *model) syncDiskWatch() {
 	}
 	if state.session.Root != watch.treeRoot {
 		watch.treeScan.stop()
-		if watch.fsWatcher != nil {
-			_ = watch.fsWatcher.Close()
-			watch.fsWatcher = nil
-		}
 		watch.treeRoot = state.session.Root
 		watch.treeDigest = 0
 		watch.treeSeeded = false
-		watch.fsDirty = false
+		watch.lastDaemonSeq = 0
 		if state.session.Root != "" {
-			if w, err := fswatch.New(state.session.Root, fswatch.Options{PollInterval: 5 * time.Second}); err == nil {
-				watch.fsWatcher = w
+			if daemon, err := workspace.GetVaultDaemon(state.session.Root); err == nil && daemon != nil {
+				watch.lastDaemonSeq = daemon.FSEventSeq()
+				watch.treeSeeded = daemon.WatcherReady()
+				daemon.SetNotify(state.invalidator.Invalidate)
 			}
-			_, _ = workspace.GetVaultDaemon(state.session.Root)
 		}
 	}
 	if len(watch.entries) == 0 && state.session.Root == "" {
@@ -138,9 +133,6 @@ func (state *model) stopDiskWatch() {
 		watch.timer.Stop()
 	}
 	watch.treeScan.stop()
-	if watch.fsWatcher != nil {
-		_ = watch.fsWatcher.Close()
-	}
 	*watch = diskWatch{}
 }
 
@@ -191,37 +183,20 @@ func computeWorkspaceTreeDigest(ctx context.Context, root string) (uint64, error
 
 func (state *model) drainDiskWatch() {
 	watch := &state.diskWatch
-	if watch.fsWatcher != nil {
-		for draining := true; draining; {
-			select {
-			case batch, ok := <-watch.fsWatcher.Events():
-				if !ok {
-					watch.fsWatcher = nil
-					draining = false
-					break
-				}
-				if len(batch) > 0 {
-					watch.fsDirty = true
-					if daemon := workspace.PeekVaultDaemon(watch.treeRoot); daemon != nil {
-						for _, ev := range batch {
-							if ev.Overflow {
-								daemon.MarkDirty("")
-								break
-							}
-							if ev.RelSlash != "" {
-								daemon.MarkDirty(ev.RelSlash)
-							}
-						}
-					}
-				}
-			default:
-				draining = false
-			}
+	var activeDaemon *workspace.VaultDaemon
+	if watch.treeRoot != "" {
+		activeDaemon = workspace.PeekVaultDaemon(watch.treeRoot)
+	}
+	if activeDaemon != nil {
+		if !watch.treeSeeded && activeDaemon.WatcherReady() {
+			watch.treeSeeded = true
 		}
-		if watch.fsDirty && state.fileAction == fileActionNone && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
-			watch.fsDirty = false
-			state.refresh()
-			state.refreshBacklinks()
+		if seq := activeDaemon.FSEventSeq(); seq != watch.lastDaemonSeq {
+			watch.lastDaemonSeq = seq
+			if state.fileAction == fileActionNone && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
+				state.refresh()
+				state.refreshBacklinks()
+			}
 		}
 	}
 	if res, ready := watch.treeScan.receive(); ready && res.err == nil && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
@@ -244,7 +219,9 @@ func (state *model) drainDiskWatch() {
 		}
 		state.observeDisk(document, false)
 	}
-	if state.session.Root != "" && state.fileAction == fileActionNone && watch.treeScan.ready == nil {
+	// Only run fallback full-tree digest walk when VaultDaemon has no OS watcher attached.
+	if state.session.Root != "" && state.fileAction == fileActionNone && watch.treeScan.ready == nil &&
+		(activeDaemon == nil || !activeDaemon.HasWatcher()) {
 		root := state.session.Root
 		watch.treeScan.start(state.invalidator.Invalidate, func(ctx context.Context) (uint64, error) {
 			return computeWorkspaceTreeDigest(ctx, root)

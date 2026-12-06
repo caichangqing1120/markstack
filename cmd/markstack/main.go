@@ -801,7 +801,11 @@ func runMain() error {
 				state.message = state.settingsErrorText(err)
 				log.Print(state.message)
 			} else if firstRun && os.Getenv("VIVA_HEADLESS") != "1" {
-				applyFirstLaunchDefaults(&state.preferences)
+				next := state.preferences
+				applyFirstLaunchDefaults(&next)
+				if applyErr := state.applyPreferences(next); applyErr != nil {
+					log.Printf("first-run preferences: %v", applyErr)
+				}
 			}
 		}
 	}

@@ -28,9 +28,22 @@ func TestHeadlessM28FirstLaunchDefaultsAndStarterWorkspace(t *testing.T) {
 		t.Fatalf("expected all Labs flags OFF on first launch, got %+v", prefs.Labs)
 	}
 
-	// 2. Chinese starter workspace creation, no setup wizard modal, clean layout, non-destructive re-run.
-	state, hs, driver, _ := openV05HeadlessSession(t, 1200, 780)
+	// 2. Verify first-run applyPreferences persists settings.json and syncs runtime state.
+	state, hs, driver, privDir := openV05HeadlessSession(t, 1200, 780)
 	t.Cleanup(state.shutdownBackground)
+	prefStore := session.PreferencesStore{Path: filepath.Join(privDir, "first-run-settings.json")}
+	if err := state.enablePreferences(prefStore); err != nil {
+		t.Fatal(err)
+	}
+	firstPrefs := state.preferences
+	applyFirstLaunchDefaults(&firstPrefs)
+	if err := state.applyPreferences(firstPrefs); err != nil {
+		t.Fatalf("applyPreferences on first launch: %v", err)
+	}
+	persisted, err := prefStore.Load()
+	if err != nil || !persisted.AutoSave || !persisted.CJKVisualSpacing || !persisted.HideFormatBar || persisted.Labs != (session.LabsFlags{}) {
+		t.Fatalf("first-launch preferences not persisted cleanly: %+v err=%v", persisted, err)
+	}
 	state.preferences.Language = "zh-CN"
 
 	docsZH := filepath.Join(t.TempDir(), "Documents")

@@ -77,7 +77,7 @@ func TestWatcherTenThousandFilesTailModification(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitForEvent(t, w, 5*time.Second, func(batch []Event) bool {
+	waitForEvent(t, w, 2*time.Second, func(batch []Event) bool {
 		for _, ev := range batch {
 			if ev.Overflow || ev.RelSlash == tailRel {
 				return true
@@ -85,6 +85,31 @@ func TestWatcherTenThousandFilesTailModification(t *testing.T) {
 		}
 		return false
 	})
+}
+
+func TestWatcherRespectsIdlePollIntervalWithoutBusyLooping(t *testing.T) {
+	root := t.TempDir()
+	for i := 0; i < 64; i++ {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("n%02d.md", i)), []byte("idle"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := New(root, Options{Debounce: 60 * time.Millisecond, PollInterval: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := w.WaitReady(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Over 750ms of quiet idle time, a 5s PollInterval must perform 0 periodic rescans
+	// (eliminating the old 500ms hard-capped busy loop on darwin).
+	time.Sleep(750 * time.Millisecond)
+	if got := w.ScanCount(); got > 1 {
+		t.Fatalf("idle watcher performed %d scans in 750ms with 5s PollInterval, want <= 1", got)
+	}
 }
 
 func TestWatcherStormCoalescesWithoutDroppingUpdates(t *testing.T) {

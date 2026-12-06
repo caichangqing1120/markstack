@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sync"
 	"testing"
 )
 
@@ -102,4 +103,26 @@ func TestPlatformCheckerSmoke(t *testing.T) {
 	if sugg := ch.Suggest("recieve", "en"); len(sugg) > 0 {
 		t.Logf("suggestions for recieve: %v", sugg)
 	}
+}
+
+func TestPlatformCheckerConcurrentGoroutinePreemptionStress(t *testing.T) {
+	// Regression test for libobjc NSAutoreleasePool pthread affinity & process-global
+	// NSSpellChecker.sharedSpellChecker serialization across concurrent goroutines/checkers.
+	var wg sync.WaitGroup
+	for g := range 16 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			ch := NewSystemChecker(filepath.Join(t.TempDir(), "dict.txt"))
+			if !ch.Available() {
+				return
+			}
+			for range 25 {
+				runtime.Gosched()
+				_ = ch.Check(context.Background(), "中文 paragraph with recieve and teh typos across words", "en")
+				_ = ch.Suggest("recieve", "en")
+			}
+		}(g)
+	}
+	wg.Wait()
 }

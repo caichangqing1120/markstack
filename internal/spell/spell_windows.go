@@ -4,6 +4,7 @@ package spell
 
 import (
 	"context"
+	"runtime"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -80,6 +81,9 @@ func (c *windowsChecker) Check(ctx context.Context, text string, _ string) []Mis
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	_, _, _ = procCoInitializeEx.Call(0, 0)
 	var out []Misspelling
 	for _, tok := range tokens {
 		if ctx != nil && ctx.Err() != nil {
@@ -116,6 +120,9 @@ func (c *windowsChecker) Suggest(word, _ string) []string {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	_, _, _ = procCoInitializeEx.Call(0, 0)
 	wPtr, err := windows.UTF16PtrFromString(word)
 	if err != nil {
 		return nil
@@ -144,10 +151,13 @@ func (c *windowsChecker) Suggest(word, _ string) []string {
 func (c *windowsChecker) Learn(word string) error {
 	if word != "" && c.checker != 0 {
 		c.mu.Lock()
+		runtime.LockOSThread()
+		_, _, _ = procCoInitializeEx.Call(0, 0)
 		if wPtr, err := windows.UTF16PtrFromString(word); err == nil {
 			// ISpellChecker::Add is vtable slot 6.
 			_, _, _ = syscall.SyscallN(vtblEntry(c.checker, 6), c.checker, uintptr(unsafe.Pointer(wPtr)))
 		}
+		runtime.UnlockOSThread()
 		c.mu.Unlock()
 	}
 	return c.dict.learn(word)

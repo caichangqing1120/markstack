@@ -16,9 +16,6 @@ const maxKqueueDirWatches = 2048
 func (w *Watcher) startBackend(ctx context.Context, raw chan Event) string {
 	wake := make(chan struct{}, 1)
 	interval := w.opts.PollInterval
-	if interval > 500*time.Millisecond {
-		interval = 500 * time.Millisecond
-	}
 	kq, err := syscall.Kqueue()
 	if err != nil {
 		w.wg.Add(1)

@@ -2,8 +2,8 @@
 
 package updater
 
-func prepareStagedMacOSArtifact(artifactPath string) error {
-	bundles, err := findStagedAppBundles(artifactPath)
+func prepareStagedMacOSPayload(payloadPath string) error {
+	bundles, err := findStagedPayloadBundles(payloadPath)
 	if err != nil {
 		return err
 	}

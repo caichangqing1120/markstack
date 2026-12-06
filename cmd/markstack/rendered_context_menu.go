@@ -239,7 +239,7 @@ func (state *model) renderedContextMatches(menu renderedContextMenu) bool {
 	}
 	switch menu.target {
 	case sourceID:
-		return state.aiEnabled() && (state.mode == editMode || state.mode == splitMode) && !current.ReadOnly() && !current.Composing() && current.Editor.Selection() == menu.selection
+		return (state.aiEnabled() || state.aux.spellMenuTarget.active) && (state.mode == editMode || state.mode == splitMode) && !current.ReadOnly() && !current.Composing() && current.Editor.Selection() == menu.selection
 	case richInputID:
 		return state.rich.active && state.rich.documentID == current.ID && state.rich.input == menu.owner &&
 			menu.owner != nil && menu.owner.String() == menu.value && menu.owner.Selection() == menu.selection &&
@@ -382,6 +382,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		if event.Target == renderedSpellLearnID && event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary {
 			if target := state.aux.spellMenuTarget; target.active {
 				_ = ensureSpellChecker(state).Learn(target.word)
+				invalidateSpellCache(state)
 			}
 			state.closeRenderedContextMenu()
 			return gfx.EventResult{Handled: true, Repaint: true}
@@ -389,6 +390,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		if event.Target == renderedSpellIgnoreID && event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary {
 			if target := state.aux.spellMenuTarget; target.active {
 				ensureSpellChecker(state).Ignore(target.word)
+				invalidateSpellCache(state)
 			}
 			state.closeRenderedContextMenu()
 			return gfx.EventResult{Handled: true, Repaint: true}
@@ -401,7 +403,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		}
 		return gfx.EventResult{}
 	}
-	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonSecondary || state.mode != renderedMode && !(event.Target == sourceID && state.aiEnabled()) ||
+	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonSecondary || state.mode != renderedMode && !(event.Target == sourceID && (state.aiEnabled() || state.preferences.SpellCheckEnabled())) ||
 		state.session.Pending() != nil || state.settingsOpen || state.fileMenuOpen || state.findOpen || state.linkOpen ||
 		state.headingMenuOpen || !state.formatMenu.trigger.IsZero() || state.slash.documentID != 0 || state.table.moreOpen ||
 		state.palette.query != nil || state.recentOpen || state.fileAction != fileActionNone ||
@@ -415,11 +417,21 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 	if event.Target == sourceID {
 		start, end, selected := state.aiSelectionRange(sourceID)
 		point := ui.Point{X: event.X, Y: event.Y}
-		if offset, ok := state.source.OffsetAt(point); selected && ok && offset >= start && offset <= end {
+		offset, ok := state.source.OffsetAt(point)
+		if selected && ok && offset >= start && offset <= end && state.aiEnabled() {
 			menu.open, menu.point, menu.documentID, menu.source = true, point, current.ID, current.Text()
 			menu.target, menu.owner, menu.value, menu.selection = sourceID, current.Editor, current.Text(), current.Editor.Selection()
 			menu.markdown = menu.value[start:end]
+			state.aux.spellMenuTarget = resolveSourceSpellTarget(state, current.Text(), offset)
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+		}
+		if ok && state.preferences.SpellCheckEnabled() && !current.ReadOnly() && !current.Composing() {
+			if target := resolveSourceSpellTarget(state, current.Text(), offset); target.active {
+				menu.open, menu.point, menu.documentID, menu.source = true, point, current.ID, current.Text()
+				menu.target, menu.owner, menu.value, menu.selection = sourceID, current.Editor, current.Text(), current.Editor.Selection()
+				state.aux.spellMenuTarget = target
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+			}
 		}
 		return gfx.EventResult{}
 	}

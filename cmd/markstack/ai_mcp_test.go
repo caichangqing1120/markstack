@@ -42,9 +42,15 @@ func TestAIVirtualSlashAndDisabledPalette(t *testing.T) {
 	if err := driver.Type("/"); err != nil {
 		t.Fatal(err)
 	}
-	basePalette := len(state.paletteCommands())
-	if len(slashCommands) != 22 || len(state.slashMatches()) != 22 || basePalette < 50 {
+	disabledCommands := state.paletteCommands()
+	basePalette := len(disabledCommands)
+	if len(slashCommands) != 22 || len(state.slashMatches()) != 22 || basePalette != 55 {
 		t.Fatalf("disabled AI/MCP changed command lists: slash=%d matches=%d palette=%d", len(slashCommands), len(state.slashMatches()), basePalette)
+	}
+	for _, cmd := range disabledCommands {
+		if strings.Contains(cmd.zh, "AI ") || strings.HasPrefix(cmd.en, "AI:") || strings.Contains(cmd.zh, "知识图谱") || strings.Contains(cmd.zh, "MCP") {
+			t.Fatalf("disabled AI/Labs command leaked into palette: %+v", cmd)
+		}
 	}
 	state.aiConfig.Provider = "openai"
 	if err := driver.Type("ai"); err != nil {

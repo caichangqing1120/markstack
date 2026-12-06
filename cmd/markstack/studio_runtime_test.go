@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"markstack/internal/crashlog"
 	"markstack/internal/diagnostics"
@@ -18,20 +19,87 @@ func TestHeadlessSpellUnderlineReplaceUndoAndDict(t *testing.T) {
 	t.Cleanup(state.shutdownBackground)
 
 	mock := spell.NewMockChecker(
-		map[string]bool{"hello": true, "world": true, "receive": true},
+		map[string]bool{"hello": true, "world": true, "receive": true, "go": true},
 		map[string][]string{"recieve": {"receive"}},
 	)
 	state.aux.spellChecker = spell.NewCachedChecker(mock, 32)
+
+	pumpUntilSpell := func(wantMin int) {
+		t.Helper()
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			state.invalidator.Invalidate()
+			_ = driver.Pump()
+			_ = hs.Rest()
+			if state.aux.spellDrawCount >= wantMin {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 
 	doc := state.session.Current()
 	doc.ResetCleanContent("note.md", "中文段落 hello recieve world。\n")
 	state.mode = renderedMode
 	state.rich.active = false
 
+	pumpUntilSpell(1)
 	assertV05LayoutClean(t, hs, driver, state, "spell-underline")
 	if state.aux.spellDrawCount == 0 {
 		t.Fatal("expected wavy spell underline drawn for misspelled word 'recieve'")
 	}
+
+	// Verify mixed CJK-Latin + inline code skips inline code in plain BlockView path...
+	doc.ResetCleanContent("mixed.md", "使用Go编写recieve函数与 `recieve` 代码。\n")
+	state.aux.spellDrawCount = 0
+	pumpUntilSpell(1)
+	assertV05LayoutClean(t, hs, driver, state, "spell-underline-mixed-plain")
+	if state.aux.spellDrawCount != 1 {
+		t.Fatalf("expected 1 underline in mixed CJK-Latin block (skipping inline code), got %d", state.aux.spellDrawCount)
+	}
+
+	// ...and in block.technical > 0 path (adjacent CJK <-> bold Latin span with CJKVisualSpacing=true)!
+	cjkPrefs := state.preferences
+	cjkPrefs.CJKVisualSpacing = true
+	state.changeSettings(cjkPrefs)
+	doc.ResetCleanContent("tech.md", "使用**Go**编写recieve函数与 `recieve` 代码。\n")
+	state.aux.spellDrawCount = 0
+	pumpUntilSpell(1)
+	assertV05LayoutClean(t, hs, driver, state, "spell-underline-mixed-technical")
+	if len(state.preview.blocks) == 0 || len(state.preview.blocks[0].technical) == 0 {
+		t.Fatal("expected block.technical runs for adjacent CJK/Latin spans")
+	}
+	if state.aux.spellDrawCount != 1 {
+		t.Fatalf("expected 1 underline in technical block (skipping inline code), got %d", state.aux.spellDrawCount)
+	}
+	doc.ResetCleanContent("mixed.md", "使用Go编写recieve函数与 `recieve` 代码。\n")
+
+	// Verify Source Mode (editMode) wavy underline decorations + source spell target resolution!
+	state.setViewMode(editMode)
+	state.aux.spellDrawCount = 0
+	pumpUntilSpell(1)
+	assertV05LayoutClean(t, hs, driver, state, "spell-underline-source-mode")
+	if state.aux.spellDrawCount != 1 {
+		t.Fatalf("expected 1 underline in source mode, got %d", state.aux.spellDrawCount)
+	}
+	srcIdx := strings.Index(doc.Text(), "recieve")
+	srcTarget := resolveSourceSpellTarget(state, doc.Text(), srcIdx+2)
+	if !srcTarget.active || srcTarget.word != "recieve" || len(srcTarget.suggestions) == 0 || srcTarget.suggestions[0] != "receive" {
+		t.Fatalf("unexpected source spell target: %+v", srcTarget)
+	}
+	if !applySpellReplacement(state, srcTarget, "receive") {
+		t.Fatal("applySpellReplacement in source mode returned false")
+	}
+	if got := doc.Text(); got != "使用Go编写receive函数与 `recieve` 代码。\n" {
+		t.Fatalf("after source replacement got %q", got)
+	}
+	doc.Editor.Undo()
+	if got := doc.Text(); got != "使用Go编写recieve函数与 `recieve` 代码。\n" {
+		t.Fatalf("Undo did not restore original source text: %q", got)
+	}
+	state.setViewMode(renderedMode)
+	doc.ResetCleanContent("note.md", "中文段落 hello recieve world。\n")
+	pumpUntilSpell(1)
 
 	// Simulate atomic replacement via ApplyPatches and verify single-step undo!
 	idx := strings.Index(doc.Text(), "recieve")

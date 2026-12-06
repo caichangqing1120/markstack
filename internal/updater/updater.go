@@ -199,7 +199,7 @@ func (client *Client) Install(prepared *Prepared, quitFunc func()) error {
 	if prepared == nil || prepared.owner != client {
 		return errors.New("no prepared update to install")
 	}
-	if err := prepareStagedMacOSArtifact(prepared.options.Artifact); err != nil {
+	if err := prepareStagedMacOSPayload(prepared.options.Payload); err != nil {
 		return err
 	}
 	return client.install(prepared.options, quitFunc)

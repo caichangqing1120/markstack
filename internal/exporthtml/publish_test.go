@@ -11,7 +11,7 @@ import (
 )
 
 func TestPublishWeChatZeroClassZeroStyleAndImageUpload(t *testing.T) {
-	md := []byte("# 在Go1.26中写文章\n\n正文引用 [官网](https://example.com) 与本地图片 ![图](assets/pic.png)。\n\n```go\nfunc Hello() {}\n```\n\n脚注测试[^1]。\n\n[^1]: 参考说明。\n")
+	md := []byte("# 在Go1.26中写文章\n\n正文引用 [官网](https://example.com)、公式 $E=mc^2$ 与本地图片 ![图](assets/pic.png)。\n\n```mermaid\nflowchart LR\n    A --> B\n```\n\n```go\nfunc Hello() {}\n```\n\n脚注测试[^1]。\n\n[^1]: 参考说明。\n")
 	fakePNG := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
 
 	// 1. Without uploader: reports pending local image, zero class/style tags.
@@ -26,6 +26,9 @@ func TestPublishWeChatZeroClassZeroStyleAndImageUpload(t *testing.T) {
 	}
 	if strings.Contains(res.HTML, " class=") || strings.Contains(strings.ToLower(res.HTML), "<style") {
 		t.Fatalf("WeChat HTML must contain zero class attributes or <style> tags:\n%s", res.HTML)
+	}
+	if !strings.Contains(res.HTML, "<svg") || strings.Contains(res.HTML, "data:image/png") {
+		t.Fatalf("WeChat HTML should preserve inline <svg> for math/Mermaid without data:image/png URIs:\n%s", res.HTML)
 	}
 	if !strings.Contains(res.HTML, "width:0.12em") {
 		t.Fatalf("expected 0.12em CJK-Latin visual micro-spacing in WeChat HTML")

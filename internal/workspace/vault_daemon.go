@@ -91,6 +91,8 @@ type VaultDaemon struct {
 	fsWalks      atomic.Int64
 	fsStats      atomic.Int64
 	fsReads      atomic.Int64
+	fsEventSeq   atomic.Uint64
+	notifyFn     atomic.Pointer[func()]
 
 	dirtyMu     sync.Mutex
 	dirtySet    map[string]struct{}
@@ -311,6 +313,38 @@ func (d *VaultDaemon) FSCallCounts() (walks, stats, reads int64) {
 	return d.fsWalks.Load(), d.fsStats.Load(), d.fsReads.Load()
 }
 
+// FSEventSeq returns a monotonic counter bumped whenever the underlying filesystem watcher
+// delivers a non-empty workspace change batch.
+func (d *VaultDaemon) FSEventSeq() uint64 {
+	if d == nil {
+		return 0
+	}
+	return d.fsEventSeq.Load()
+}
+
+// HasWatcher reports whether an OS/polling fswatch.Watcher is attached to this daemon.
+func (d *VaultDaemon) HasWatcher() bool {
+	return d != nil && d.watcher != nil
+}
+
+// WatcherReady reports non-blockingly whether the attached fswatch.Watcher has seeded its baseline.
+func (d *VaultDaemon) WatcherReady() bool {
+	return d != nil && d.watcher != nil && d.watcher.IsReady()
+}
+
+// SetNotify registers an optional non-blocking callback invoked whenever fswatch delivers
+// a workspace change batch (e.g., to wake a GUI invalidator without polling).
+func (d *VaultDaemon) SetNotify(fn func()) {
+	if d == nil {
+		return
+	}
+	if fn == nil {
+		d.notifyFn.Store(nil)
+		return
+	}
+	d.notifyFn.Store(&fn)
+}
+
 // MarkDirty queues a relative path for deduplicated incremental re-indexing in the background.
 // Empty rel requests a full incremental rescan. Safe to call from the UI thread.
 func (d *VaultDaemon) MarkDirty(rel string) {
@@ -340,7 +374,13 @@ func (d *VaultDaemon) MarkDirty(rel string) {
 func (d *VaultDaemon) backgroundLoop(ctx context.Context) {
 	defer d.wg.Done()
 	_ = d.syncBatched(ctx, d.opts.BatchSize)
+	if d.watcher != nil {
+		_ = d.watcher.WaitReady(ctx)
+	}
 	d.markReady()
+	if fnPtr := d.notifyFn.Load(); fnPtr != nil && *fnPtr != nil {
+		(*fnPtr)()
+	}
 
 	var watchCh <-chan []fswatch.Event
 	if d.watcher != nil {
@@ -354,6 +394,12 @@ func (d *VaultDaemon) backgroundLoop(ctx context.Context) {
 			if !ok {
 				watchCh = nil
 				continue
+			}
+			if len(batch) > 0 {
+				d.fsEventSeq.Add(1)
+				if fnPtr := d.notifyFn.Load(); fnPtr != nil && *fnPtr != nil {
+					(*fnPtr)()
+				}
 			}
 			for _, ev := range batch {
 				if ev.Overflow {

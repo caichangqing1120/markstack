@@ -145,13 +145,15 @@ func RenderPublishHTML(source []byte, opts PublishOptions) (PublishResult, error
 	preLangs := collectPreLanguages(nodes)
 	clean := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
 	filter := &sanitizer{
-		load:              boundedLoad,
-		cache:             make(map[string]imageValue),
-		limit:             maxClipboardTotalBytes,
-		vectors:           vectors,
-		pdf:               false,
-		markdown:          true,
-		rasterizeVectors:  preset == PublishWeChat || theme == ClipboardThemeWechatBlue,
+		load:     boundedLoad,
+		cache:    make(map[string]imageValue),
+		limit:    maxClipboardTotalBytes,
+		vectors:  vectors,
+		pdf:      false,
+		markdown: true,
+		// Keep clean inline <svg> in WeChat/Zhihu/Generic: WeChat strips data:image/png URIs
+		// on paste while preserving inline <svg> elements with inline attributes.
+		rasterizeVectors:  false,
 		allowRemoteImages: true,
 	}
 	for _, node := range nodes {

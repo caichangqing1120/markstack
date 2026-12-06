@@ -174,6 +174,7 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 	} else if current.Kind == workspace.PlainKind {
 		snapshot.Language = ""
 	} else if current.Kind == workspace.MarkdownKind {
+		snapshot.Decorations = buildSourceSpellDecorations(state, value)
 		if state.preferences.FocusMode && !current.Composing() {
 			first, last := state.sourceFocusLines(snapshot.Caret)
 			snapshot.HighlightLine = func(_ string, index int, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {

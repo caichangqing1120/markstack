@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -72,6 +75,10 @@ type studioAux struct {
 	spellTimer      *time.Timer
 	spellDrawCount  int
 	spellMenuTarget spellContextTarget
+	spellMu         sync.Mutex
+	spellResults    map[uint64][]spell.Misspelling
+	spellPending    map[uint64]struct{}
+	spellSeq        uint64
 
 	crashStore       *crashlog.Store
 	pendingCrash     *crashlog.Report
@@ -192,6 +199,93 @@ func ensureSpellChecker(state *model) spell.Checker {
 	return state.aux.spellChecker
 }
 
+func activeSpellChecker(state *model) spell.Checker {
+	if state == nil {
+		return nil
+	}
+	checker := state.aux.spellChecker
+	if checker == nil {
+		if isVivaHeadlessBuild || os.Getenv("VIVA_HEADLESS") == "1" {
+			return nil
+		}
+		checker = ensureSpellChecker(state)
+	}
+	if checker == nil || !checker.Available() {
+		return nil
+	}
+	return checker
+}
+
+func invalidateSpellCache(state *model) {
+	if state == nil {
+		return
+	}
+	state.aux.spellMu.Lock()
+	state.aux.spellSeq++
+	clear(state.aux.spellResults)
+	clear(state.aux.spellPending)
+	state.aux.spellMu.Unlock()
+}
+
+func hasASCIILatinLetter(s string) bool {
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') {
+			return true
+		}
+	}
+	return false
+}
+
+// lookupOrScheduleSpell returns cached misspellings without blocking the UI paint thread.
+// Cache misses schedule a background check via safeGo and trigger Invalidate when ready.
+func lookupOrScheduleSpell(state *model, checker spell.Checker, text string) ([]spell.Misspelling, bool) {
+	if text == "" || !hasASCIILatinLetter(text) {
+		return nil, true
+	}
+	state.aux.spellMu.Lock()
+	seq := state.aux.spellSeq
+	h := fnv.New64a()
+	var buf [16]byte
+	binary.LittleEndian.PutUint64(buf[0:8], seq)
+	binary.LittleEndian.PutUint64(buf[8:16], uint64(len(text)))
+	_, _ = h.Write(buf[:])
+	_, _ = h.Write([]byte(text))
+	key := h.Sum64()
+
+	if res, ok := state.aux.spellResults[key]; ok {
+		state.aux.spellMu.Unlock()
+		return res, true
+	}
+	if _, inflight := state.aux.spellPending[key]; inflight {
+		state.aux.spellMu.Unlock()
+		return nil, false
+	}
+	if state.aux.spellResults == nil {
+		state.aux.spellResults = make(map[uint64][]spell.Misspelling, 64)
+	}
+	if state.aux.spellPending == nil {
+		state.aux.spellPending = make(map[uint64]struct{}, 16)
+	}
+	state.aux.spellPending[key] = struct{}{}
+	state.aux.spellMu.Unlock()
+
+	safeGo(state, "spell.check", func() {
+		misses := checker.Check(context.Background(), text, "en")
+		state.aux.spellMu.Lock()
+		if state.aux.spellSeq == seq {
+			if len(state.aux.spellResults) >= 512 {
+				clear(state.aux.spellResults)
+			}
+			state.aux.spellResults[key] = misses
+		}
+		delete(state.aux.spellPending, key)
+		state.aux.spellMu.Unlock()
+		state.invalidator.Invalidate()
+	})
+	return nil, false
+}
+
 func scheduleSpellCheckDebounce(state *model) {
 	if state == nil || !state.preferences.SpellCheckEnabled() {
 		return
@@ -224,25 +318,17 @@ func paintWavyUnderline(canvas *gfx.Canvas, bounds ui.Rect, color ui.Color) {
 }
 
 // paintRenderedSpellUnderlines draws red wavy underlines on misspelled Latin words
-// inside visible prose blocks only, skipping code blocks, tables, math, and CJK.
+// inside visible prose blocks (both plain BlockView and CJK-Latin technical runs),
+// using non-blocking background cached results.
 func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, originY float32, clip ui.Rect, activeRichIdx int) {
 	if state == nil || !state.preferences.SpellCheckEnabled() || state.mode != renderedMode {
 		return
 	}
-	// Respect 300ms idle debounce while typing (skipped if spellIdleUntil is zero).
 	if !state.aux.spellIdleUntil.IsZero() && time.Now().Before(state.aux.spellIdleUntil) {
 		return
 	}
-	// Never lazy-initialize native OS spell frameworks if a headless test hasn't configured one
-	// unless outside VIVA_HEADLESS or explicitly injected via state.aux.spellChecker.
-	checker := state.aux.spellChecker
+	checker := activeSpellChecker(state)
 	if checker == nil {
-		if os.Getenv("VIVA_HEADLESS") == "1" {
-			return
-		}
-		checker = ensureSpellChecker(state)
-	}
-	if !checker.Available() {
 		return
 	}
 	color := spellWaveColorLight
@@ -266,15 +352,44 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 		if block.kind != markdown.Paragraph && block.kind != markdown.Heading && block.kind != markdown.Item {
 			continue
 		}
-		if block.vector.Width > 0 || block.image.Width > 0 || len(block.inline) > 0 || len(block.technical) > 0 {
+		if block.vector.Width > 0 || block.image.Width > 0 || len(block.inline) > 0 {
 			continue
 		}
-		visible := renderedPlain(&state.parsed, index)
+		baseX := originX + block.inset + block.centerX
+		if len(block.technical) > 0 {
+			for _, run := range block.technical {
+				if run.mono || run.scene.Width > 0 || run.text == "" {
+					continue
+				}
+				misses, ok := lookupOrScheduleSpell(state, checker, run.text)
+				if !ok || len(misses) == 0 {
+					continue
+				}
+				for _, m := range misses {
+					if m.Start < 0 || m.End <= m.Start || m.End > len(run.text) {
+						continue
+					}
+					x0 := canvas.TextWidthStyle(run.text[:m.Start], run.style)
+					x1 := canvas.TextWidthStyle(run.text[:m.End], run.style)
+					if x1 > x0 {
+						paintWavyUnderline(canvas, ui.Rect{
+							X:      baseX + run.bounds.X + x0,
+							Y:      top + run.bounds.Y,
+							Width:  x1 - x0,
+							Height: run.bounds.Height,
+						}, color)
+						drawn++
+					}
+				}
+			}
+			continue
+		}
+		visible := renderedProseMaskForSpell(&state.parsed, index)
 		if visible == "" || block.view.TextLen() != len(visible) {
 			continue
 		}
-		misses := checker.Check(context.Background(), visible, "en")
-		if len(misses) == 0 {
+		misses, ok := lookupOrScheduleSpell(state, checker, visible)
+		if !ok || len(misses) == 0 {
 			continue
 		}
 		for _, m := range misses {
@@ -285,7 +400,7 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 			view.markedMeasure.canvas = canvas
 			view.markedCanvas.SetTextEngine(&view.markedMeasure)
 			paint := components.MarkdownPaint{
-				X: originX + block.inset + block.centerX, Y: top,
+				X: baseX, Y: top,
 				Look:      components.MarkdownLook{Selection: color},
 				Selection: base.TextRange{Anchor: m.Start, Focus: m.End},
 			}
@@ -299,6 +414,147 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 		}
 	}
 	state.aux.spellDrawCount = drawn
+}
+
+// renderedProseMaskForSpell builds a string of identical byte length to renderedPlain
+// while masking inline code spans (markdown.Mono) with spaces so spell check skips inline
+// code while keeping exact 1:1 byte offsets for block.view underline geometry.
+func renderedProseMaskForSpell(doc *markdown.Document, blockIndex int) string {
+	if doc == nil || blockIndex < 0 || blockIndex >= len(doc.Blocks) {
+		return ""
+	}
+	spans := doc.Spans(&doc.Blocks[blockIndex])
+	if len(spans) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, sp := range spans {
+		if sp.Style&markdown.Mono != 0 {
+			for i := 0; i < len(sp.Text); i++ {
+				b.WriteByte(' ')
+			}
+		} else {
+			b.WriteString(sp.Text)
+		}
+	}
+	return b.String()
+}
+
+// buildSourceSpellDecorations returns native CodeEditor underline decorations for
+// misspelled Latin words in source/split mode without blocking the UI thread.
+func buildSourceSpellDecorations(state *model, value string) *components.CodeEditorDecorations {
+	if state == nil || !state.preferences.SpellCheckEnabled() || value == "" {
+		return nil
+	}
+	if !state.aux.spellIdleUntil.IsZero() && time.Now().Before(state.aux.spellIdleUntil) {
+		return nil
+	}
+	checker := activeSpellChecker(state)
+	if checker == nil {
+		return nil
+	}
+	checkSlice := value
+	baseOffset := 0
+	const maxFullSourceSpellBytes = 256 << 10
+	if len(value) > maxFullSourceSpellBytes {
+		firstLine, lastLine := state.source.VisibleLines()
+		startByte, endByte := lineRangeByteBounds(value, max(0, firstLine-10), lastLine+20)
+		checkSlice = value[startByte:endByte]
+		baseOffset = startByte
+	}
+	misses, ok := lookupOrScheduleSpell(state, checker, checkSlice)
+	if !ok {
+		return nil
+	}
+	if state.mode == editMode {
+		state.aux.spellDrawCount = len(misses)
+	}
+	if len(misses) == 0 {
+		return nil
+	}
+	spans := make([]text.Span, 0, len(misses))
+	prevEnd := 0
+	for _, m := range misses {
+		s, e := baseOffset+m.Start, baseOffset+m.End
+		if s < prevEnd || s < 0 || e <= s || e > len(value) {
+			continue
+		}
+		spans = append(spans, text.Span{Start: s, End: e})
+		prevEnd = e
+	}
+	if len(spans) == 0 {
+		return nil
+	}
+	color := spellWaveColorLight
+	if state.dark {
+		color = spellWaveColorDark
+	}
+	return &components.CodeEditorDecorations{
+		IndicatorLayers: []components.CodeEditorIndicatorLayer{{
+			Spans: spans,
+			Color: color,
+			Style: components.CodeEditorUnderline,
+		}},
+	}
+}
+
+func lineRangeByteBounds(s string, firstLine, lastLine int) (int, int) {
+	line := 0
+	start := 0
+	startSet := firstLine <= 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\n' {
+			line++
+			if !startSet && line >= firstLine {
+				start = i + 1
+				startSet = true
+			}
+			if line > lastLine {
+				return start, i
+			}
+		}
+	}
+	if !startSet {
+		return len(s), len(s)
+	}
+	return start, len(s)
+}
+
+func resolveSourceSpellTarget(state *model, source string, byteOffset int) spellContextTarget {
+	if state == nil || !state.preferences.SpellCheckEnabled() || source == "" || byteOffset < 0 || byteOffset > len(source) {
+		return spellContextTarget{}
+	}
+	checker := activeSpellChecker(state)
+	if checker == nil {
+		return spellContextTarget{}
+	}
+	// Bound synchronous right-click check to a 4KB window around byteOffset on huge files.
+	winStart := max(0, byteOffset-2048)
+	for winStart > 0 && source[winStart-1] != '\n' {
+		winStart--
+	}
+	winEnd := min(len(source), byteOffset+2048)
+	for winEnd < len(source) && source[winEnd] != '\n' {
+		winEnd++
+	}
+	localOff := byteOffset - winStart
+	misses := checker.Check(context.Background(), source[winStart:winEnd], "en")
+	for _, m := range misses {
+		if localOff >= m.Start && localOff <= m.End {
+			suggs := checker.Suggest(m.Word, "en")
+			if len(suggs) > 4 {
+				suggs = suggs[:4]
+			}
+			return spellContextTarget{
+				active:      true,
+				word:        m.Word,
+				sourceStart: winStart + m.Start,
+				sourceEnd:   winStart + m.End,
+				suggestions: suggs,
+			}
+		}
+	}
+	return spellContextTarget{}
 }
 
 // resolveSpellMenuTarget inspects the word under the caret inside menu.value and maps it

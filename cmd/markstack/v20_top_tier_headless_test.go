@@ -284,6 +284,11 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	//           Real HTTP Neural Embeddings RRF, & Bidirectional CSV Grid
 	// =========================================================================
 	// 2A. Pinyin WikiLink autocomplete across >600 notes in editMode (`sourceID`)!
+	if d, dErr := workspace.GetVaultDaemon(wsRoot); dErr == nil {
+		if err := d.WaitReady(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	curRegexDoc := state.session.Current()
 	curRegexDoc.Editor.MoveTo(curRegexDoc.Editor.RuneCount(), false)
 	if _, err := state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextInsert, Text: " [[jgsj"}); err != nil {

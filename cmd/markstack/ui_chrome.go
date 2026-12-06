@@ -551,6 +551,16 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		left += bw + 8
 	}
 
+	if daemon := workspace.PeekVaultDaemon(state.session.Root); daemon != nil && daemon.Indexing() {
+		indexed, total := daemon.Progress()
+		if total > 0 && right-left > 110 {
+			idxText := fmt.Sprintf(local("索引中 %d / %d", "Indexing %d / %d"), indexed, total)
+			iw := textWidth(idxText) + 8
+			canvas.Label(idxText, row(left, iw), style)
+			left += iw + 4
+		}
+	}
+
 	if message != "" && right-left > 40 {
 		canvas.Fill(ui.Rect{X: left - 4, Y: bar.Y + (height-11)/2, Width: 1, Height: 11}, palette.border)
 		width := max(0, right-left-8)

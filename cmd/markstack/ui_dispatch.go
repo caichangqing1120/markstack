@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 var (
@@ -230,6 +231,9 @@ func (state *model) shutdownBackground() {
 	}
 	state.shutdownHooks = nil
 	state.updates.close()
+	if state.session.Root != "" {
+		workspace.CloseVaultDaemon(state.session.Root)
+	}
 	state.stopDiskWatch()
 	state.backlinks.scan.stop()
 	state.closeMediaManager()

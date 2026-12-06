@@ -32,6 +32,10 @@ func TestVaultDaemonZeroTruncationAndPinyinMatching(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetVaultDaemon: %v", err)
 	}
+	t.Cleanup(func() { CloseVaultDaemon(root) })
+	if err := daemon.WaitReady(context.Background()); err != nil {
+		t.Fatalf("WaitReady: %v", err)
+	}
 	if got := len(daemon.NoteRelatives()); got != 651 {
 		t.Fatalf("expected all 651 notes indexed with zero 400-note cliff, got %d", got)
 	}

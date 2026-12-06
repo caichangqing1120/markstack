@@ -181,8 +181,8 @@ func (state *model) commitQuickCapture(openAfter bool) bool {
 				state.showToast(readErr.Error(), readErr.Error())
 				return false
 			}
-			if daemon, dErr := workspace.GetVaultDaemon(state.session.Root); dErr == nil && daemon != nil {
-				_ = daemon.Sync()
+			if daemon := workspace.PeekVaultDaemon(state.session.Root); daemon != nil {
+				daemon.MarkDirty("")
 			}
 			if created {
 				state.refresh()

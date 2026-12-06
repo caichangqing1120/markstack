@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"io/fs"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/fswatch"
 	"markstack/internal/icons"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -56,6 +58,8 @@ type diskWatch struct {
 	treeDigest uint64
 	treeSeeded bool
 	treeScan   panelScan[uint64]
+	fsWatcher  *fswatch.Watcher
+	fsDirty    bool
 }
 
 func (state *model) onReadOnlyTextEvent(event app.TextEvent) (app.TextState, error) {
@@ -105,9 +109,20 @@ func (state *model) syncDiskWatch() {
 	}
 	if state.session.Root != watch.treeRoot {
 		watch.treeScan.stop()
+		if watch.fsWatcher != nil {
+			_ = watch.fsWatcher.Close()
+			watch.fsWatcher = nil
+		}
 		watch.treeRoot = state.session.Root
 		watch.treeDigest = 0
 		watch.treeSeeded = false
+		watch.fsDirty = false
+		if state.session.Root != "" {
+			if w, err := fswatch.New(state.session.Root, fswatch.Options{PollInterval: 5 * time.Second}); err == nil {
+				watch.fsWatcher = w
+			}
+			_, _ = workspace.GetVaultDaemon(state.session.Root)
+		}
 	}
 	if len(watch.entries) == 0 && state.session.Root == "" {
 		state.stopDiskWatch()
@@ -123,6 +138,9 @@ func (state *model) stopDiskWatch() {
 		watch.timer.Stop()
 	}
 	watch.treeScan.stop()
+	if watch.fsWatcher != nil {
+		_ = watch.fsWatcher.Close()
+	}
 	*watch = diskWatch{}
 }
 
@@ -148,8 +166,11 @@ func computeWorkspaceTreeDigest(ctx context.Context, root string) (uint64, error
 			return filepath.SkipDir
 		}
 		count++
-		if count > 4096 {
+		if count > 100_000 {
 			return fs.SkipAll
+		}
+		if count%512 == 0 {
+			runtime.Gosched()
 		}
 		rel, relErr := filepath.Rel(root, p)
 		if relErr != nil {
@@ -170,6 +191,39 @@ func computeWorkspaceTreeDigest(ctx context.Context, root string) (uint64, error
 
 func (state *model) drainDiskWatch() {
 	watch := &state.diskWatch
+	if watch.fsWatcher != nil {
+		for draining := true; draining; {
+			select {
+			case batch, ok := <-watch.fsWatcher.Events():
+				if !ok {
+					watch.fsWatcher = nil
+					draining = false
+					break
+				}
+				if len(batch) > 0 {
+					watch.fsDirty = true
+					if daemon := workspace.PeekVaultDaemon(watch.treeRoot); daemon != nil {
+						for _, ev := range batch {
+							if ev.Overflow {
+								daemon.MarkDirty("")
+								break
+							}
+							if ev.RelSlash != "" {
+								daemon.MarkDirty(ev.RelSlash)
+							}
+						}
+					}
+				}
+			default:
+				draining = false
+			}
+		}
+		if watch.fsDirty && state.fileAction == fileActionNone && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
+			watch.fsDirty = false
+			state.refresh()
+			state.refreshBacklinks()
+		}
+	}
 	if res, ready := watch.treeScan.receive(); ready && res.err == nil && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
 		if !watch.treeSeeded {
 			watch.treeDigest = res.data

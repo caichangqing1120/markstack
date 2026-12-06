@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit"
 	"sort"
 	"strings"
@@ -103,34 +104,7 @@ func (stats *documentStats) applyLocalLineEdit(nextSource string, editStart, old
 }
 
 func countLineWords(segment string) (words, cjk int) {
-	start := -1
-	for offset, character := range segment {
-		if cjkLetter(character) {
-			if start >= 0 {
-				words++
-				start = -1
-			}
-			cjk++
-			words++
-		} else if wordLetter(character) || start >= 0 && unicode.IsMark(character) {
-			if start < 0 {
-				start = offset
-			}
-		} else if start >= 0 {
-			if character == '\'' || character == '’' {
-				next, _ := utf8.DecodeRuneInString(segment[offset+utf8.RuneLen(character):])
-				if wordLetter(next) && !cjkLetter(next) {
-					continue
-				}
-			}
-			words++
-			start = -1
-		}
-	}
-	if start >= 0 {
-		words++
-	}
-	return words, cjk
+	return editorcore.CountLineWords(segment)
 }
 
 func (stats *documentStats) updateWithWords(source string, recordWords bool) {

@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/editing"
+	"markstack/internal/editorcore"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
@@ -78,10 +79,11 @@ func (state *model) checkWikiLinkTrigger() {
 	if _, composing := ed.Composition(); composing {
 		return
 	}
-	val := ed.String()
+	val := ed.CommittedString()
 	sel := ed.Selection()
 	caretRune := min(sel.Start, sel.End)
-	query, _, _, ok := workspace.ParseWikilinkTrigger(val, caretRune)
+	caretByte := ed.ByteOffset(caretRune)
+	query, _, _, ok := editorcore.ParseWikilinkLineTrigger(val, caretByte)
 	if !ok {
 		if state.wikiLink.open {
 			state.closeWikiLink()
@@ -98,7 +100,7 @@ func (state *model) updateWikiLinkMatches(query string) {
 	var matches []workspace.WikilinkCandidate
 	if state.session.Root != "" {
 		if daemon, err := workspace.GetVaultDaemon(state.session.Root); err == nil {
-			matches = daemon.MatchWikilinks(query, 12)
+			matches = daemon.Snapshot().MatchWikilinks(query, 12)
 		}
 	}
 	if matches == nil {

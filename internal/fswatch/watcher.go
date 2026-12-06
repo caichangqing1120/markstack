@@ -1,0 +1,325 @@
+package fswatch
+
+import (
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Event describes a workspace filesystem change relative to the watched root.
+// When Overflow is true, the watcher coalesced more paths than MaxBatch (or the
+// OS kernel queue overflowed) and consumers should perform an incremental rescan.
+type Event struct {
+	RelSlash string
+	Overflow bool
+}
+
+// Options configures a Watcher.
+type Options struct {
+	Debounce     time.Duration
+	PollInterval time.Duration
+	MaxBatch     int
+	MaxEntries   int
+}
+
+func (o Options) normalized() Options {
+	if o.Debounce <= 0 {
+		o.Debounce = 120 * time.Millisecond
+	}
+	if o.PollInterval <= 0 {
+		o.PollInterval = 5 * time.Second
+	}
+	if o.MaxBatch <= 0 {
+		o.MaxBatch = 512
+	}
+	if o.MaxEntries <= 0 {
+		o.MaxEntries = 100_000
+	}
+	return o
+}
+
+// Watcher monitors a directory tree recursively without arbitrary small entry limits.
+type Watcher struct {
+	root    string
+	opts    Options
+	events  chan []Event
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+	mu      sync.Mutex
+	closed  bool
+	backend string
+}
+
+// New starts watching root recursively. Call Close to stop background goroutines.
+func New(root string, opts Options) (*Watcher, error) {
+	if strings.TrimSpace(root) == "" {
+		return nil, os.ErrNotExist
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	if eval, evalErr := filepath.EvalSymlinks(abs); evalErr == nil {
+		abs = eval
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, os.ErrInvalid
+	}
+	opts = opts.normalized()
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &Watcher{
+		root:   abs,
+		opts:   opts,
+		events: make(chan []Event, 16),
+		cancel: cancel,
+	}
+	raw := make(chan Event, opts.MaxBatch*2)
+	w.wg.Add(1)
+	go w.coalesceLoop(ctx, raw)
+	w.backend = w.startBackend(ctx, raw)
+	return w, nil
+}
+
+// Backend reports the active watching implementation name (e.g. "kqueue+scan", "inotify", "rdcw", "poll").
+func (w *Watcher) Backend() string { return w.backend }
+
+// Events returns the coalesced batch event channel. Closed after Close completes.
+func (w *Watcher) Events() <-chan []Event { return w.events }
+
+// Close terminates the watcher and waits for all background goroutines to exit.
+func (w *Watcher) Close() error {
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return nil
+	}
+	w.closed = true
+	cancel := w.cancel
+	w.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	w.wg.Wait()
+	return nil
+}
+
+func (w *Watcher) coalesceLoop(ctx context.Context, raw <-chan Event) {
+	defer w.wg.Done()
+	defer close(w.events)
+
+	pending := make(map[string]struct{}, 64)
+	overflow := false
+	var timer *time.Timer
+	var timerCh <-chan time.Time
+
+	stopTimer := func() {
+		if timer != nil {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer = nil
+			timerCh = nil
+		}
+	}
+
+	flush := func() {
+		stopTimer()
+		if !overflow && len(pending) == 0 {
+			return
+		}
+		var batch []Event
+		if overflow {
+			batch = []Event{{Overflow: true}}
+		} else {
+			rels := make([]string, 0, len(pending))
+			for rel := range pending {
+				rels = append(rels, rel)
+			}
+			slices.Sort(rels)
+			batch = make([]Event, len(rels))
+			for i, rel := range rels {
+				batch[i] = Event{RelSlash: rel}
+			}
+		}
+		clear(pending)
+		overflow = false
+
+		select {
+		case w.events <- batch:
+		default:
+			// Drop oldest queued batch and replace with an overflow marker so updates are never lost.
+			select {
+			case <-w.events:
+			default:
+			}
+			select {
+			case w.events <- []Event{{Overflow: true}}:
+			default:
+			}
+		}
+	}
+
+	defer stopTimer()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev := <-raw:
+			if ev.Overflow {
+				overflow = true
+				clear(pending)
+			} else if !overflow && ev.RelSlash != "" {
+				if len(pending) >= w.opts.MaxBatch {
+					overflow = true
+					clear(pending)
+				} else {
+					pending[ev.RelSlash] = struct{}{}
+				}
+			}
+			if timer == nil {
+				timer = time.NewTimer(w.opts.Debounce)
+				timerCh = timer.C
+			}
+		case <-timerCh:
+			flush()
+		}
+	}
+}
+
+func emitRaw(ctx context.Context, raw chan Event, ev Event) {
+	select {
+	case raw <- ev:
+	case <-ctx.Done():
+	default:
+		// Channel saturated during a storm: signal overflow without blocking the kernel reader.
+		select {
+		case <-raw:
+		default:
+		}
+		select {
+		case raw <- Event{Overflow: true}:
+		default:
+		}
+	}
+}
+
+// ShouldSkipDir reports whether a directory basename should be ignored during recursive walks.
+func ShouldSkipDir(name string) bool {
+	if strings.HasPrefix(name, ".") {
+		return true
+	}
+	switch name {
+	case "node_modules", "vendor", "target", "dist", ".git":
+		return true
+	}
+	return false
+}
+
+type fileSig struct {
+	size  int64
+	mtime int64
+	isDir bool
+}
+
+func scanTreeSignatures(ctx context.Context, root string, maxEntries int) (map[string]fileSig, error) {
+	sigs := make(map[string]fileSig, 256)
+	count := 0
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if walkErr != nil || p == root {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if ShouldSkipDir(name) {
+				return filepath.SkipDir
+			}
+		} else if strings.HasPrefix(name, ".") {
+			return nil
+		}
+		count++
+		if count > maxEntries {
+			return fs.SkipAll
+		}
+		if count%512 == 0 {
+			runtime.Gosched()
+		}
+		rel, relErr := filepath.Rel(root, p)
+		if relErr != nil {
+			return nil
+		}
+		relSlash := filepath.ToSlash(rel)
+		if d.IsDir() {
+			sigs[relSlash] = fileSig{isDir: true}
+			return nil
+		}
+		info, infoErr := d.Info()
+		if infoErr != nil {
+			return nil
+		}
+		sigs[relSlash] = fileSig{size: info.Size(), mtime: info.ModTime().UnixNano()}
+		return nil
+	})
+	return sigs, err
+}
+
+func diffSignatures(ctx context.Context, prev, next map[string]fileSig, raw chan Event, maxBatch int) {
+	changed := 0
+	for rel, sig := range next {
+		old, ok := prev[rel]
+		if !ok || old != sig {
+			changed++
+			if changed > maxBatch {
+				emitRaw(ctx, raw, Event{Overflow: true})
+				return
+			}
+			emitRaw(ctx, raw, Event{RelSlash: rel})
+		}
+	}
+	for rel := range prev {
+		if _, ok := next[rel]; !ok {
+			changed++
+			if changed > maxBatch {
+				emitRaw(ctx, raw, Event{Overflow: true})
+				return
+			}
+			emitRaw(ctx, raw, Event{RelSlash: rel})
+		}
+	}
+}
+
+func (w *Watcher) runPollLoop(ctx context.Context, raw chan Event, wake <-chan struct{}, interval time.Duration) {
+	defer w.wg.Done()
+	prev, _ := scanTreeSignatures(ctx, w.root, w.opts.MaxEntries)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake:
+		case <-ticker.C:
+		}
+		next, err := scanTreeSignatures(ctx, w.root, w.opts.MaxEntries)
+		if err != nil {
+			continue
+		}
+		diffSignatures(ctx, prev, next, raw, w.opts.MaxBatch)
+		prev = next
+	}
+}

@@ -115,6 +115,10 @@ func SemanticSearchNotes(ctx context.Context, root, query, excludeAbsPath string
 	if err != nil {
 		return nil, err
 	}
+	if err := daemon.WaitReady(ctx); err != nil {
+		return nil, err
+	}
+	_ = daemon.Sync()
 	modelID, qVecs, err := provider(ctx, []string{query})
 	if err != nil || len(qVecs) == 0 || len(qVecs[0]) == 0 {
 		return nil, err
@@ -264,6 +268,8 @@ func HybridRetrieveRelevantNotes(ctx context.Context, root, query, excludeAbsPat
 	}
 	var sectionHits []NoteSnippet
 	if daemon, err := GetVaultDaemon(root); err == nil {
+		_ = daemon.WaitReady(ctx)
+		_ = daemon.Sync()
 		sectionHits = daemon.SearchSectionsBM25(query, excludeAbsPath, max(topK*2, 8))
 	}
 	docBM25Hits, _ := RetrieveRelevantNotes(ctx, root, query, excludeAbsPath, max(topK*2, 8))

@@ -72,8 +72,8 @@ To keep the main writing workspace focused without removing working code, capabi
 - **Single-Canvas HTML & Dialect Fusion**: Renders `<mark>`, `<kbd>`, `<span style>`, `<details><summary>`, HTML `<table>`, `<picture>`, `<center>`/`<div align>`, `<img width align>`, Setext headings, `:emoji:` shortcodes, heading `{#id}` anchors, and VitePress / Docusaurus / MkDocs containers (`:::`, `!!!`, `???`, interactive `::: code-group` & `=== "Tab"` cards) inline in standard `.md` files with one-click in-place card source editing (legacy `.mh` files remain supported for opening and editing).
 - **Offline Math & Vector Mermaid**: Pure-Go LaTeX formulas (supporting `$`/`$$`, `\(...\)`, `\[...\]`, `\begin{...}`, and academic macros such as `\substack` and modular operators) and 8 Mermaid diagram types (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`, `pie`, `mindmap`, `gantt`).
 - **47+ Language Syntax Highlighting & Paper Themes**: Powered by `chroma/v2`, with Light/Dark modes, 6 built-in paper themes, `.markstack/themes/*.json` overrides, and Sans / Serif / Mono body fonts.
-- **Vault, Backlinks & Multi-Window**: `[[` wikilink autocomplete (including Chinese Pinyin initials), `![[note#Section]]` transclusion previews, backlinks, global Quick Capture (`Alt + Shift + Space`), native multi-window tab tear-off, regex `$1` find/replace, and local/HTTP/S3 image upload.
-- **AI Co-Writing & E2EE Sync**: Per-clause diff staging (`✓ Accept` / `✕ Reject`) with cloud API or local CLI providers; AES-256-GCM encrypted `.msbackup` archives and incremental WebDAV / S3 / Git sync with 3-way conflict merge.
+- **Vault, Backlinks & Multi-Window**: `[[` wikilink autocomplete (including Chinese Pinyin initials), `![[note#Section]]` transclusion previews, backlinks, customizable Daily Note templates (global & `.markstack/templates/daily.md`), global Quick Capture (`Alt + Shift + Space`), native multi-window tab tear-off, regex `$1` find/replace, and local/HTTP/S3 image upload.
+- **AI Co-Writing & E2EE Sync**: Per-clause diff staging (`✓ Accept` / `✕ Reject`), full-document **Diff Replace** for attached AI chat rewrites, and `Mermaid` flowchart/sequence/mindmap templates with cloud API or local CLI providers; AES-256-GCM encrypted `.msbackup` archives and incremental WebDAV / S3 / Git sync with 3-way conflict merge.
 - **CLI MCP Stdio**: `--mcp-stdio` remains directly usable for external editors (e.g. `codex mcp add markstack -- "/path/to/markstack" --mcp-stdio`).
 
 ### Opt-In Labs (Off by Default)
@@ -152,7 +152,7 @@ go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMa
 # Package unsigned local builds
 bash scripts/package.sh --no-sign
 bash scripts/package-linux.sh --no-sign amd64
-bash scripts/package-appimage.sh amd64 1.2.0 build
+bash scripts/package-appimage.sh amd64 1.2.1 build
 bash scripts/package-windows.sh --no-sign amd64
 ```
 

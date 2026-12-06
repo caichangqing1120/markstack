@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.2.1
+
+### 核心升级亮点（中文）
+- **自定义今日日记模板（全局 + 工作区）**：支持在 **设置 → 写作与排版 → 今日日记模板**（以及「文件 → 从模板新建」、命令面板与设置搜索）一键编辑或恢复默认模板；优先级为 `工作区 .markstack/templates/daily.md` ＞ `全局配置目录 daily-template.md` ＞ 内置默认模板，支持 `{{date}}`、`{{weekday}}`、`{{time}}`、`{{datetime}}`、`{{year}}`、`{{month}}`、`{{day}}`、`{{title}}` 变量展开，首次打开自动填充占位示例且基于 `os.OpenRoot` 防符号链接逃逸，同时覆盖全局灵感速记新建日记。
+- **AI 对话「对比替换」全文（防重复拼接）**：当对话勾选「附带当前文档」且停留在同一文档、无局部选区时，助手回复底部提供高亮主按钮 **「对比替换」**，自动解包单一外层 ```` ```markdown ```` / ```` ```md ```` 围栏（兼容嵌套 `mermaid` 代码块）并保留原文档尾随换行，直通句段级 Diff 审阅卡片（支持逐段采纳/驳回、超 32KB 原文截断提醒与 `Cmd/Ctrl+Z` 一步撤销）；切换标签页自动隐藏防误覆盖，并将原「插入全文」更名为更明确的 **「追加 / 插入回复」**。
+- **知识图谱使用引导与 AI 思维导图 / 双链提取**：AI 快捷写作栏（`Cmd/Ctrl+J`）与 AI 对话空态新增 **Mermaid 思维导图（`mindmap`）** 模板；在 **设置 → 实验室** 与空图谱画布明确标注入口与 `[[双链]]` / `#标签` 连线方式；开启「知识图谱」实验开关后，AI 对话空态与命令面板提供 **「提取 `[[双链]]` 与 `#标签`（知识图谱）」**（结合工作区已有笔记名清单，关闭时严格隐藏）。
+- **空待办 / 列表退出空行修正**：保持非空项按 `Enter` 续行、空项按 `Enter` 退出列表的约定，修正 `ExitEmptyList` 在已有后续空行且紧跟标题 / 围栏代码块 / 引用、EOF 或连续空行时多插多余空行的问题（保留 CRLF 与普通段落前的分隔空行）。
+
+### Highlights (English)
+- **Customizable Daily Note Templates (Global + Workspace)**: Adds one-click Edit & Reset controls in **Settings → Writing → Daily Note Template** (plus **File → New from Template**, Command Palette, and Settings Search). Resolves templates in order: workspace `.markstack/templates/daily.md` > global `daily-template.md` > built-in default, supporting `{{date}}`, `{{weekday}}`, `{{time}}`, `{{datetime}}`, `{{year}}`, `{{month}}`, `{{day}}`, and `{{title}}` across both Daily Note and Quick Capture with symlink-safe `os.OpenRoot` handling.
+- **AI Chat Full-Document "Diff Replace"**: When **Attach current document** is enabled and the reply matches the active document (with no local selection), displays a primary **Diff Replace** button that unwraps a single outer ```` ```markdown ```` / ```` ```md ```` fence (preserving nested `mermaid` fences and trailing newlines) and routes full-document updates through per-clause Diff review with 32KB truncation warnings and single-step undo. Hides **Diff Replace** when switching tabs and renames ambiguous "Insert All" to **Append / Insert Reply**.
+- **Knowledge Graph Guidance & AI Mindmap / Link Extraction**: Adds a **Mindmap** (`mermaid mindmap`) template to the AI quick bar (`Cmd/Ctrl+J`) and AI chat starters; clarifies Knowledge Graph discovery in Labs and empty-graph states; when `Labs.Graph` is enabled, exposes **Suggest `[[wikilinks]]` & `#tags` (Knowledge Graph)** in AI chat starters and Command Palette using existing workspace note names (strictly hidden when off).
+- **Cleaner Empty List / Task Exit**: Keeps standard Enter behavior (continue non-empty items, exit empty items) while removing an extra redundant blank line in `ExitEmptyList` when followed by an existing blank line before a heading/fence/quote, EOF, or multiple blank lines (preserving CRLF and plain-paragraph separation).
+
+---
+
 ## v1.2.0
 
 ### 核心升级亮点（中文）

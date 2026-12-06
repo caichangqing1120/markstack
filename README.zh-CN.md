@@ -72,8 +72,8 @@
 - **单画布 HTML 与方言融合**：标准 `.md` 直接渲染 `<mark>`、`<kbd>`、`<span style>`、`<details><summary>`、HTML `<table>`、`<picture>`、`<center>`/`<div align>`、`<img width align>`、Setext 标题、`:emoji:` 短码、`{#id}` 标题锚点及 VitePress / Docusaurus / MkDocs 容器（`:::`、`!!!`、`???`、可交互 `::: code-group` 与 `=== "Tab"` 代码标签卡），并支持只读卡片一键原位源码微编辑（历史 `.mh` 文档继续兼容打开与编辑）。
 - **离线公式与矢量 Mermaid**：纯 Go 渲染 LaTeX 数学公式（支持 `$`/`$$`、`\(...\)`、`\[...\]`、`\begin{...}` 及 `\substack`、模运算等学术宏）与 8 类 Mermaid 图表（`flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`classDiagram`、`erDiagram`、`pie`、`mindmap`、`gantt`）。
 - **47+ 代码高亮与纸面主题**：基于 `chroma/v2`，提供浅色/深色、6 套内置纸面主题、`.markstack/themes/*.json` 自定义主题包与无衬线/衬线/等宽三档正文字体。
-- **本地知识库与多窗口**：`[[` 双链补全（支持中文拼音首字母）、`![[笔记#章节]]` 嵌入预览、反向链接、全局灵感速记（`Alt + Shift + Space`）、原生多窗口拆出、正则 `$1` 替换与本地/HTTP/S3 图片上传。
-- **AI 共写与端到端加密同步**：支持云端 API 与本地 CLI 服务商，改写拆分为逐句段 Diff（`✓ 采纳` / `✕ 驳回`）；内置 AES-256-GCM `.msbackup` 加密备份及 WebDAV / S3 / Git 增量三向冲突合并同步。
+- **本地知识库与多窗口**：`[[` 双链补全（支持中文拼音首字母）、`![[笔记#章节]]` 嵌入预览、反向链接、可自定义今日日记模板（全局与 `.markstack/templates/daily.md`）、全局灵感速记（`Alt + Shift + Space`）、原生多窗口拆出、正则 `$1` 替换与本地/HTTP/S3 图片上传。
+- **AI 共写与端到端加密同步**：支持云端 API 与本地 CLI 服务商，改写拆分为逐句段 Diff（`✓ 采纳` / `✕ 驳回`），附带文档对话支持一键 **对比替换** 全文，并内置 `Mermaid` 流程图 / 时序图 / 思维导图模板；内置 AES-256-GCM `.msbackup` 加密备份及 WebDAV / S3 / Git 增量三向冲突合并同步。
 - **CLI MCP Stdio**：`--mcp-stdio` 命令行模式始终可用（例如 `codex mcp add markstack -- "/墨栈绝对路径" --mcp-stdio`）。
 
 ### 实验室功能（默认关闭，按需开启）
@@ -152,7 +152,7 @@ go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMa
 # 本地无签名打包
 bash scripts/package.sh --no-sign
 bash scripts/package-linux.sh --no-sign amd64
-bash scripts/package-appimage.sh amd64 1.2.0 build
+bash scripts/package-appimage.sh amd64 1.2.1 build
 bash scripts/package-windows.sh --no-sign amd64
 ```
 

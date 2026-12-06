@@ -344,8 +344,8 @@ func TestInteractiveCodeGroupTabsAndCardSourceMicroEditor(t *testing.T) {
 	}
 
 	// Click tab 1 on both code groups; active code switches cleanly without mutating .md bytes.
-	clickID(t, driver, codeGroupTabButtons.At(viteGroupIdx*16+1))
-	clickID(t, driver, codeGroupTabButtons.At(mkdocsGroupIdx*16+1))
+	clickID(t, driver, codeGroupTabID(viteGroupIdx, 1))
+	clickID(t, driver, codeGroupTabID(mkdocsGroupIdx, 1))
 	_ = hs.Rest()
 
 	if !hasText(driver, "pnpm add markstack-cli") || hasText(driver, "npm install markstack-cli") {
@@ -362,6 +362,44 @@ func TestInteractiveCodeGroupTabsAndCardSourceMicroEditor(t *testing.T) {
 			t.Fatalf("layout issue after switching code-group tabs: %+v", p)
 		}
 	}
+
+	// Verify active code-group tab survives byte-offset shifts from edits above the card.
+	if err := state.session.Current().EditRange(0, 0, "<!-- header shift -->\n\n"); err != nil {
+		t.Fatal(err)
+	}
+	state.preview.layoutKey = previewLayoutKey{}
+	state.invalidator.Invalidate()
+	_ = driver.Pump()
+	_ = hs.Rest()
+	if !hasText(driver, "pnpm add markstack-cli") || !hasText(driver, "rs-variant-two") {
+		var tabs []int
+		for _, blk := range state.preview.blocks {
+			if blk.card.kind == "codegroup" {
+				tabs = append(tabs, blk.card.activeTab)
+			}
+		}
+		t.Fatalf("editing above code groups reset active tab selection: pnpm=%v rust=%v activeTabs=%v", hasText(driver, "pnpm add markstack-cli"), hasText(driver, "rs-variant-two"), tabs)
+	}
+	if err := state.session.Current().EditRange(0, len("<!-- header shift -->\n\n"), ""); err != nil {
+		t.Fatal(err)
+	}
+	state.preview.layoutKey = previewLayoutKey{}
+	state.invalidator.Invalidate()
+	_ = driver.Pump()
+	_ = hs.Rest()
+
+	// Verify English UI language switches card edit button label to "Edit".
+	state.preferences.Language = "en"
+	state.invalidator.Invalidate()
+	_ = driver.Pump()
+	_ = hs.Rest()
+	if !hasText(driver, "Edit") {
+		t.Fatal("expected English UI language to render 'Edit' button on read-only cards")
+	}
+	state.preferences.Language = "zh"
+	state.invalidator.Invalidate()
+	_ = driver.Pump()
+	_ = hs.Rest()
 
 	// Click the one-click "编辑" button on the read-only dialect callout card.
 	clickID(t, driver, cardSourceEditButtons.At(calloutIdx))

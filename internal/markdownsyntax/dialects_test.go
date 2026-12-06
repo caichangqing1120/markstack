@@ -77,3 +77,27 @@ func TestDialectContainersMkDocsShortcodesAndHeadingAnchors(t *testing.T) {
 		t.Fatalf("heading anchor {#getting-started} leaked into HTML:\n%s", html)
 	}
 }
+
+func TestHasDialectOrShortcodePrecision(t *testing.T) {
+	for _, plain := range []string{
+		"Visit https://example.com:8080/api and https://docs.example.com",
+		"Meeting at 12:30:45 with std::chrono::seconds and std::vector<int>",
+		"Unknown :not_a_real_shortcode: should not trigger dialect parse",
+		"Key: value\nAnother: value",
+	} {
+		if markdownsyntax.HasDialectOrShortcode(plain) {
+			t.Errorf("HasDialectOrShortcode(%q) = true, want false", plain)
+		}
+	}
+	for _, positive := range []string{
+		"Ship fast :rocket:",
+		"Check :white_check_mark: done",
+		"::: tip\nhi\n:::",
+		"# Title {#custom-id}",
+		"=== \"Go\"\n    hi",
+	} {
+		if !markdownsyntax.HasDialectOrShortcode(positive) {
+			t.Errorf("HasDialectOrShortcode(%q) = false, want true", positive)
+		}
+	}
+}

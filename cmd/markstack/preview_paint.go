@@ -48,8 +48,9 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		layout.mathFallback = view.displayMath[index] && layout.vector.Width == 0
 	}
 	layout.card.label = ""
+	layout.card.kind = ""
 	if isCard {
-		layout.height = view.layoutCard(canvas, index, layout, style, block, width)
+		layout.height = view.layoutCard(canvas, index, layout, style, document, block, width)
 	} else if layout.vector.Width > 0 {
 		layout.vectorScale = vectorFit(layout.vector, width-20)
 		layout.height = float32(layout.vector.Height)*layout.vectorScale + 16

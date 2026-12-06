@@ -467,6 +467,45 @@ func validShortcodePrev(r rune) bool {
 	return strings.ContainsRune("([{\"'*_<~-|", r)
 }
 
+func isShortcodeByte(ch byte) bool {
+	return ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '_' || ch == '+' || ch == '-'
+}
+
+func hasKnownEmojiShortcode(source string) bool {
+	for i := 0; i < len(source); {
+		rel := strings.IndexByte(source[i:], ':')
+		if rel < 0 {
+			return false
+		}
+		start := i + rel
+		if start+2 >= len(source) || source[start+1] == ':' {
+			i = start + 1
+			continue
+		}
+		limit := min(len(source), start+40)
+		end := -1
+		for j := start + 1; j < limit; j++ {
+			ch := source[j]
+			if ch == ':' {
+				end = j
+				break
+			}
+			if !isShortcodeByte(ch) {
+				break
+			}
+		}
+		if end >= start+2 {
+			if _, ok := LookupEmojiShortcode(source[start+1 : end]); ok {
+				return true
+			}
+			i = end
+			continue
+		}
+		i = start + 1
+	}
+	return false
+}
+
 type shortcodeParser struct{}
 
 func (shortcodeParser) Trigger() []byte { return []byte{':'} }
@@ -487,7 +526,7 @@ func (shortcodeParser) Parse(_ ast.Node, reader text.Reader, _ parser.Context) a
 			end = i
 			break
 		}
-		if !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '_' || ch == '+' || ch == '-') {
+		if !isShortcodeByte(ch) {
 			return nil
 		}
 	}
@@ -685,12 +724,12 @@ func (dialectTabGroupTransformer) Transform(root *ast.Document, _ text.Reader, _
 	}
 }
 
-// HasDialectOrShortcode reports whether source may contain fenced/MkDocs dialect blocks, {#id}, or :shortcode: tokens.
+// HasDialectOrShortcode reports whether source may contain fenced/MkDocs dialect blocks, {#id}, or known :shortcode: tokens.
 func HasDialectOrShortcode(source string) bool {
 	return strings.Contains(source, ":::") ||
 		strings.Contains(source, "!!!") ||
 		strings.Contains(source, "???") ||
 		strings.Contains(source, "===") ||
 		strings.Contains(source, "{#") ||
-		strings.Count(source, ":") >= 2
+		hasKnownEmojiShortcode(source)
 }

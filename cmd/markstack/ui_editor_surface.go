@@ -246,11 +246,12 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		state.preview.layoutKey = previewLayoutKey{}
 		state.invalidator.Invalidate()
 	}
-	state.preview.hooks.activeCodeGroupTab = func(blockStart int) int {
-		return state.cards.activeCodeGroupTab(docID, blockStart)
+	state.preview.hooks.local = state.local
+	state.preview.hooks.activeCodeGroupTab = func(groupKey string) int {
+		return state.cards.activeCodeGroupTab(docID, groupKey)
 	}
-	state.preview.hooks.onSelectCodeGroup = func(blockStart, tabIdx int) {
-		state.cards.setActiveCodeGroupTab(docID, blockStart, tabIdx)
+	state.preview.hooks.onSelectCodeGroup = func(groupKey string, tabIdx int) {
+		state.cards.setActiveCodeGroupTab(docID, groupKey, tabIdx)
 		state.preview.layoutKey = previewLayoutKey{}
 		state.invalidator.Invalidate()
 	}

@@ -536,10 +536,10 @@ func place(expr expression, size float64, measure vectorrender.Measure) box {
 		}}
 	}
 	upperY, lowerY := -max(size*.57, base.up-size*.27), max(size*.33, base.down+size*.12)
-	if upper.down > size*.35 {
+	if containsSubstack(expr.upper) && upper.down > size*.35 {
 		upperY = min(upperY, -upper.down-size*.22)
 	}
-	if lower.up > size*.60 {
+	if containsSubstack(expr.lower) && lower.up > size*.60 {
 		lowerY = max(lowerY, lower.up-size*.18)
 	}
 	x := base.width + size*.05
@@ -552,6 +552,21 @@ func place(expr expression, size float64, measure vectorrender.Measure) box {
 			lower.position(ops, left+x, baseline+lowerY)
 		}
 	}}
+}
+
+func containsSubstack(expr *expression) bool {
+	if expr == nil {
+		return false
+	}
+	if expr.kind == "substack" {
+		return true
+	}
+	for i := range expr.children {
+		if containsSubstack(&expr.children[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 func mathAtomClass(expr expression) byte {

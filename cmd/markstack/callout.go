@@ -35,6 +35,7 @@ type markdownCardLayout struct {
 	blockStart        int
 	blockEnd          int
 	activeTab         int
+	codeGroupKey      string
 	codeTabs          []markdownsyntax.CodeGroupTab
 	htmlGrid          htmlTableGrid
 	metadataRows      []string
@@ -43,13 +44,13 @@ type markdownCardLayout struct {
 	content           *previewView
 }
 
-func (view *previewView) layoutCard(canvas *gfx.Canvas, index int, layout *previewBlock, style components.MarkdownStyle, block *markdown.Block, width float32) float32 {
+func (view *previewView) layoutCard(canvas *gfx.Canvas, index int, layout *previewBlock, style components.MarkdownStyle, document *markdown.Document, block *markdown.Block, width float32) float32 {
 	card := &layout.card
 	card.kind = ""
 	card.blockIndex = index
 	card.blockStart = block.Start
 	card.blockEnd = block.End
-	if h, handled := view.layoutExtendedCard(canvas, index, layout, style, block, width); handled {
+	if h, handled := view.layoutExtendedCard(canvas, index, layout, style, document, block, width); handled {
 		return h
 	}
 	card.metadata = block.Info == metadataCardInfo
@@ -123,7 +124,7 @@ func (card *markdownCardLayout) paint(canvas *gfx.Canvas, view *previewView, blo
 		readOnlyDialect := card.blockIndex >= len(view.mapping) || view.mapping[card.blockIndex] < 0
 		if readOnlyDialect {
 			rightReserve = 76
-			paintCardEditSourceButton(canvas, card.blockIndex, ui.Rect{X: box.Right() - 56, Y: box.Y + 6, Width: 46, Height: 22}, card.label, card.blockStart, card.blockEnd, appearance, view.hooks.onEditCardSource)
+			paintCardEditSourceButton(canvas, view, card.blockIndex, ui.Rect{X: box.Right() - 56, Y: box.Y + 6, Width: 46, Height: 22}, card.label, card.blockStart, card.blockEnd, appearance, view.hooks.onEditCardSource)
 		}
 	}
 	label := ui.Rect{X: badge.X + 25, Y: box.Y + 7, Width: max(0, box.Width-markdownCardInset-rightReserve), Height: 22}

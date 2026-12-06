@@ -189,9 +189,17 @@ type previewCardHooks struct {
 	onToggleDetails     func(blockStart int, nextOpen bool)
 	onOpenTransclusion  func(target, section string)
 	onToggleFrontBool   func(lineIdx int, key string, nextVal bool)
-	activeCodeGroupTab  func(blockStart int) int
-	onSelectCodeGroup   func(blockStart, tabIdx int)
+	activeCodeGroupTab  func(groupKey string) int
+	onSelectCodeGroup   func(groupKey string, tabIdx int)
 	onEditCardSource    func(blockStart, blockEnd int, label string)
+	local               func(zh, en string) string
+}
+
+func (view *previewView) localText(zh, en string) string {
+	if view != nil && view.hooks.local != nil {
+		return view.hooks.local(zh, en)
+	}
+	return zh
 }
 
 type previewView struct {

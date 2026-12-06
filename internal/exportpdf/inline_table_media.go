@@ -29,7 +29,7 @@ func (flow *inlineFlow) glyphFont(style inlineStyle) string {
 
 func (flow *inlineFlow) render(node *htmlnode.Node, prefix string, after float64) error {
 	pdf := flow.printer.pdf
-	pdf.SetFont(flow.glyphFont(inlineStyle{}), "", flow.size)
+	flow.printer.ensureFont(flow.glyphFont(inlineStyle{}), flow.size)
 	for _, value := range prefix {
 		flow.add(value, inlineStyle{})
 	}
@@ -122,7 +122,7 @@ func (flow *inlineFlow) add(value rune, style inlineStyle) {
 		return
 	}
 	size := inlineSize(flow.size, style)
-	flow.printer.pdf.SetFont(flow.glyphFont(style), "", size)
+	flow.printer.ensureFont(flow.glyphFont(style), size)
 	flow.append(inlineGlyph{value: value, style: style, width: flow.printer.pdf.GetStringWidth(string(value))})
 }
 
@@ -311,7 +311,7 @@ func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inl
 		shift = size * .352778 * .17 * float64(style.vertical)
 	}
 	printer.pdf.SetXY(originalX, originalY-shift+(size-fontSize)*.13)
-	printer.pdf.SetFont(fontFamily, "", fontSize)
+	printer.ensureFont(fontFamily, fontSize)
 	printer.pdf.SetTextColor(41, 50, 56)
 	width := printer.pdf.GetStringWidth(value)
 	up, down := printer.inlineMetrics(size)
@@ -426,7 +426,7 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 	width := printer.contentWidth() / float64(columns)
 	size, lineHeight := printer.bodySize-1, 5*printer.lineScale
 	bodyFont := printer.bodyFontName()
-	printer.pdf.SetFont(bodyFont, "", size)
+	printer.ensureFont(bodyFont, size)
 	printer.pdf.SetTextColor(41, 50, 56)
 	printer.pdf.SetDrawColor(220, 226, 230)
 	printer.pdf.SetLineWidth(0.2)
@@ -436,7 +436,7 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 		for cell := row.FirstChild; cell != nil; cell = cell.NextSibling {
 			if cell.DataAtom == atom.Th || cell.DataAtom == atom.Td {
 				entry := tableCell{value: strings.TrimSpace(visible(cell))}
-				printer.pdf.SetFont(bodyFont, "", size)
+				printer.ensureFont(bodyFont, size)
 				if printer.hasVector(cell) || hasExtendedStyle(cell) {
 					flow := &inlineFlow{printer: printer, fontFamily: bodyFont, limit: width - 4, size: size, measureOnly: true}
 					if err := flow.collect(cell, inlineStyle{}); err != nil {
@@ -479,12 +479,13 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 		}
 		if printer.pdf.GetY()+height > printer.bottom() {
 			printer.pdf.AddPage()
-			printer.pdf.SetFont(bodyFont, "", size)
+			printer.activeFont = ""
+			printer.ensureFont(bodyFont, size)
 		}
 		y := printer.pdf.GetY()
 		for column, entry := range cells {
 			x := printer.contentX() + float64(column)*width
-			printer.pdf.SetFont(bodyFont, "", size)
+			printer.ensureFont(bodyFont, size)
 			printer.pdf.SetTextColor(41, 50, 56)
 			printer.pdf.SetDrawColor(220, 226, 230)
 			printer.pdf.SetLineWidth(0.2)
@@ -497,7 +498,7 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 					lineY += up + down
 				}
 			} else if entry.value != "" {
-				printer.pdf.SetFont(bodyFont, "", size)
+				printer.ensureFont(bodyFont, size)
 				printer.pdf.SetXY(x+2, y+2)
 				printer.pdf.MultiCell(width-4, lineHeight, entry.value, "", "L", false)
 			}

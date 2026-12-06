@@ -46,6 +46,7 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 	}
 	source := state.expandDocumentBytesForExport(current, []byte(current.Editor.CommittedString()))
 	source = state.expandWorkspaceBibTeXForExport(current, source)
+	serifFont, serifName := loadPDFSerifFont(state.preferences.PDFPreset, state.preferences.PDFDisableSystemSerif)
 	options := exportpdf.Options{
 		Title:             current.Title,
 		Header:            state.preferences.PDFHeader,
@@ -55,7 +56,7 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 		Preset:            state.preferences.PDFPreset,
 		CJKVisualSpacing:  state.preferences.CJKVisualSpacing,
 		PunctCompression:  state.preferences.EffectivePunctCompression(),
-		SerifFont:         loadPDFSerifFont(state.preferences.PDFPreset),
+		SerifFont:         serifFont,
 	}
 	var data []byte
 	if current.Kind == workspace.RichHTMLKind {
@@ -95,7 +96,15 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 	if state.aux.diag != nil {
 		state.aux.diag.IncExportPDF()
 	}
-	state.message = state.local("已导出 PDF: ", "Exported PDF: ") + filepath.Base(path)
+	fontNote := ""
+	if state.preferences.PDFPreset == "academic" || state.preferences.PDFPreset == "official" {
+		if serifName != "" {
+			fontNote = state.local("（正文："+serifName+"）", " (body: "+serifName+")")
+		} else {
+			fontNote = state.local("（正文：内置开源黑体）", " (body: bundled sans)")
+		}
+	}
+	state.message = state.local("已导出 PDF: ", "Exported PDF: ") + filepath.Base(path) + fontNote
 	state.showToast("已导出 PDF", "Exported PDF")
 }
 
@@ -114,13 +123,19 @@ func loadPDFFont() ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-func loadPDFSerifFont(preset string) []byte {
-	if preset != "academic" && preset != "official" {
-		return nil
+func loadPDFSerifFont(preset string, disabled bool) ([]byte, string) {
+	if disabled || (preset != "academic" && preset != "official") {
+		return nil, ""
 	}
 	if os.Getenv("MARKSTACK_PDF_FONT") != "" {
-		return nil
+		return nil, ""
 	}
-	serif, _ := exportpdf.SystemSerifFont()
-	return serif
+	serif, psName, ok := exportpdf.SystemSerifFontInfo()
+	if !ok {
+		return nil, ""
+	}
+	if psName == "" {
+		psName = "SystemSerif"
+	}
+	return serif, psName
 }

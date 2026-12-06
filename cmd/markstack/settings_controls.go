@@ -155,7 +155,7 @@ func (view settingsView) contentHeight() float32 {
 			view.headingH() + view.swatchesH() + view.groupGap() +
 			view.typographyPreviewH() + view.groupGap() +
 			view.groupHeight(4, 0) + view.groupGap() +
-			view.groupHeight(5, 0) + view.groupGap() +
+			view.groupHeight(6, 0) + view.groupGap() +
 			view.groupHeight(2, 0) + bottomPad
 	case settingsShortcuts:
 		height := view.groupHeight(1, 0) + view.groupGap() + bottomPad

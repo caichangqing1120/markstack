@@ -2,7 +2,9 @@ package exportpdf
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/binary"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -113,20 +115,45 @@ func buildSyntheticTTCFromTTF(t *testing.T, baseTTF []byte, psNames []string) []
 	return out
 }
 
-func extractedTTFPostScriptName(ttf []byte) string {
-	if len(ttf) < 12 {
-		return ""
-	}
-	n := int(binary.BigEndian.Uint16(ttf[4:6]))
+func cloneTTFWithFSType(t *testing.T, baseTTF []byte, fsType uint16) []byte {
+	t.Helper()
+	out := append([]byte(nil), baseTTF...)
+	n := int(binary.BigEndian.Uint16(out[4:6]))
 	for i := range n {
-		entry := ttf[12+16*i : 12+16*(i+1)]
-		if string(entry[:4]) == "name" {
+		entry := out[12+16*i : 12+16*(i+1)]
+		if string(entry[:4]) == "OS/2" {
 			off := binary.BigEndian.Uint32(entry[8:12])
-			sz := binary.BigEndian.Uint32(entry[12:16])
-			return readTTFPostScriptName(ttf[off : off+sz])
+			binary.BigEndian.PutUint16(out[off+8:off+10], fsType)
+			return out
 		}
 	}
-	return ""
+	t.Fatal("base TTF missing OS/2 table")
+	return nil
+}
+
+func countPDFFontOperators(pdfBytes []byte) int {
+	total := bytes.Count(pdfBytes, []byte(" Tf"))
+	cursor := 0
+	for {
+		start := bytes.Index(pdfBytes[cursor:], []byte("stream\n"))
+		if start < 0 {
+			break
+		}
+		streamStart := cursor + start + len("stream\n")
+		end := bytes.Index(pdfBytes[streamStart:], []byte("\nendstream"))
+		if end < 0 {
+			break
+		}
+		raw := pdfBytes[streamStart : streamStart+end]
+		if zr, err := zlib.NewReader(bytes.NewReader(raw)); err == nil {
+			if decoded, readErr := io.ReadAll(zr); readErr == nil {
+				total += bytes.Count(decoded, []byte(" Tf"))
+			}
+			_ = zr.Close()
+		}
+		cursor = streamStart + end + len("\nendstream")
+	}
+	return total
 }
 
 func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
@@ -152,7 +179,7 @@ func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
 	if !completeTrueTypeFont(extracted) {
 		t.Fatal("repacked TTF failed completeTrueTypeFont validation")
 	}
-	if gotPS := extractedTTFPostScriptName(extracted); gotPS != "STSongti-SC-Regular" {
+	if gotPS := FontPostScriptName(extracted); gotPS != "STSongti-SC-Regular" {
 		t.Fatalf("selected face PostScript name = %q, want STSongti-SC-Regular", gotPS)
 	}
 
@@ -164,7 +191,7 @@ func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
 	if _, ok := probeSystemSerifFont("linux", "", "off"); ok {
 		t.Fatal("expected MARKSTACK_PDF_SERIF_FONT=off to disable probing")
 	}
-	if probed, ok := probeSystemSerifFont("linux", "", ttcPath); !ok || extractedTTFPostScriptName(probed) != "STSongti-SC-Regular" {
+	if probed, ok := probeSystemSerifFont("linux", "", ttcPath); !ok || FontPostScriptName(probed) != "STSongti-SC-Regular" {
 		t.Fatalf("expected custom TTC override to extract STSongti-SC-Regular, ok=%v", ok)
 	}
 
@@ -208,12 +235,15 @@ func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
 	// Verify real macOS Songti.ttc extraction when present on host.
 	if runtime.GOOS == "darwin" {
 		if _, statErr := os.Stat("/System/Library/Fonts/Supplemental/Songti.ttc"); statErr == nil {
-			sysSerif, ok := SystemSerifFont()
+			sysSerif, ps, ok := SystemSerifFontInfo()
 			if !ok {
-				t.Fatal("SystemSerifFont failed to extract macOS Songti.ttc")
+				t.Fatal("SystemSerifFontInfo failed to extract macOS Songti.ttc")
 			}
-			if ps := extractedTTFPostScriptName(sysSerif); !strings.Contains(ps, "Songti") {
+			if !strings.Contains(ps, "Songti") {
 				t.Fatalf("unexpected macOS serif PostScript name: %q", ps)
+			}
+			if !isCachedSystemSerif(sysSerif) {
+				t.Fatal("expected cached system serif fast-path check to match")
 			}
 			realPDF, err := RenderMarkdownWithOptions([]byte(sample), nil, baseFont, Options{
 				Preset:    "official",
@@ -223,5 +253,42 @@ func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
 				t.Fatalf("official PDF with real macOS Songti failed: err=%v fonts=%d", err, bytes.Count(realPDF, []byte("/Subtype /Type0")))
 			}
 		}
+	}
+
+	// OS/2 fsType license / subsetting restrictions must be rejected explicitly
+	// before calling fpdf (which only prints to stdout without setting pdf.Error).
+	for _, blocked := range []uint16{0x0002, 0x0100, 0x0200, 0x0108} {
+		restricted := cloneTTFWithFSType(t, baseFont, blocked)
+		if _, ok := ExtractTTCFont(restricted); ok {
+			t.Fatalf("expected fsType=0x%04x to be rejected", blocked)
+		}
+		fb, err := RenderMarkdownWithOptions([]byte(sample), nil, baseFont, Options{
+			Preset:    "academic",
+			SerifFont: restricted,
+		})
+		if err != nil || bytes.Count(fb, []byte("/Subtype /Type0")) != 1 {
+			t.Fatalf("expected fallback to single font for fsType=0x%04x, err=%v", blocked, err)
+		}
+	}
+	for _, allowed := range []uint16{0x0000, 0x0004, 0x0008} {
+		if _, ok := ExtractTTCFont(cloneTTFWithFSType(t, baseFont, allowed)); !ok {
+			t.Fatalf("expected fsType=0x%04x to be accepted", allowed)
+		}
+	}
+
+	// ensureFont must deduplicate fpdf.SetFont so inlineFlow.add does not emit one
+	// "BT /F.. Tf ET" content-stream operator per character.
+	longPara := "# 标题\n\n" + strings.Repeat("中文排版测试段落不含样式切换，", 25) + "\n"
+	longPDF, err := RenderMarkdownWithOptions([]byte(longPara), nil, baseFont, Options{
+		Preset:           "academic",
+		CJKVisualSpacing: true,
+		PunctCompression: "all",
+		SerifFont:        extracted,
+	})
+	if err != nil {
+		t.Fatalf("long academic PDF failed: %v", err)
+	}
+	if tfCount := countPDFFontOperators(longPDF); tfCount > 25 {
+		t.Fatalf("too many PDF Tf font operators for single-style 350-rune paragraph: got %d, want <= 25", tfCount)
 	}
 }

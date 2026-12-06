@@ -87,6 +87,7 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 					return
 				}
 				pdf.SetFont("Unicode", "", 9)
+				printer.activeFont = ""
 				pdf.SetTextColor(99, 110, 117)
 				pdf.Text(printer.margin, printer.margin/2, printer.fitHeader(title))
 			})
@@ -108,6 +109,7 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 		pdf.AliasNbPages(alias)
 		pdf.SetFooterFunc(func() {
 			pdf.SetFont("Unicode", "", 9)
+			printer.activeFont = ""
 			pdf.SetTextColor(99, 110, 117)
 			prefix := fmt.Sprintf("%d / ", pdf.PageNo())
 			x := (pageWidth - pdf.GetStringWidth(prefix+"99")) / 2

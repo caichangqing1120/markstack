@@ -72,7 +72,7 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 	}
 	mark()
 	if centered {
-		printer.pdf.SetFont("Unicode", "", size)
+		printer.ensureFont("Unicode", size)
 		printer.pdf.SetTextColor(41, 50, 56)
 		printer.pdf.SetX(printer.contentX())
 		printer.pdf.MultiCell(printer.contentWidth(), lineHeight, strings.TrimSpace(visible(node)), "", "C", false)
@@ -122,7 +122,7 @@ func (printer *pageRenderer) drawTOC() error {
 	if pdf.GetY()+titleHeight+rowHeight > printer.bottom() {
 		pdf.AddPage()
 	}
-	pdf.SetFont("Unicode", "", printer.bodySize+3)
+	printer.ensureFont("Unicode", printer.bodySize+3)
 	pdf.SetTextColor(41, 50, 56)
 	const title = "目录 / Table of Contents"
 	pdf.Text(printer.margin, pdf.GetY()+titleHeight-3, title)
@@ -135,7 +135,7 @@ func (printer *pageRenderer) drawTOC() error {
 	}
 	size := printer.bodySize - 1
 	bodyFont := printer.bodyFontName()
-	pdf.SetFont(bodyFont, "", size)
+	printer.ensureFont(bodyFont, size)
 	pdf.SetDrawColor(163, 174, 180)
 	pdf.SetLineWidth(.18)
 	right := pageWidth - printer.margin
@@ -158,7 +158,7 @@ func (printer *pageRenderer) drawTOC() error {
 				label.WriteRune(glyph.value)
 			}
 			value := label.String()
-			pdf.SetFont(bodyFont, "", size)
+			printer.ensureFont(bodyFont, size)
 			pdf.SetTextColor(41, 68, 83)
 			pdf.Text(x, y, value)
 			if index == len(flow.lines)-1 {
@@ -194,7 +194,8 @@ func (printer *pageRenderer) finishTOC() error {
 		if lastNumberPage != number.page {
 			lastNumberPage = number.page
 			pdf.SetPage(number.page)
-			pdf.SetFont(printer.bodyFontName(), "", size)
+			printer.activeFont = ""
+			printer.ensureFont(printer.bodyFontName(), size)
 		}
 		pdf.SetTextColor(99, 110, 117)
 		value := strconv.Itoa(number.heading.page)

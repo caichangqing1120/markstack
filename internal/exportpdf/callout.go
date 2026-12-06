@@ -22,7 +22,7 @@ func (printer *pageRenderer) callout(node *htmlnode.Node) (bool, error) {
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
 		if child.DataAtom == atom.P && htmlClass(child) == "callout-title" {
 			flow := inlineFlow{printer: printer, fontFamily: "Unicode", x: printer.contentX(), limit: printer.contentWidth(), size: printer.bodySize}
-			pdf.SetFont("Unicode", "", flow.size)
+			printer.ensureFont("Unicode", flow.size)
 			if err := flow.collect(child, inlineStyle{color: alert.RGB, bold: true}); err != nil {
 				return true, err
 			}
@@ -48,6 +48,7 @@ func (printer *pageRenderer) callout(node *htmlnode.Node) (bool, error) {
 		}
 	}
 	pdf.SetPage(lastPage)
+	printer.activeFont = ""
 	pdf.SetXY(accentX-1, lastY+3)
 	return true, pdf.Error()
 }

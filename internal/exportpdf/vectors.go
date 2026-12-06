@@ -73,13 +73,13 @@ func normalizePDFMathAlnum(value string) string {
 
 func (printer *pageRenderer) prepareVectors(vectors []exporthtml.Vector) error {
 	printer.vectors = make([]pdfVector, len(vectors))
-	printer.pdf.SetFont("Unicode", "", printer.bodySize)
+	printer.ensureFont("Unicode", printer.bodySize)
 	measure := func(value string, size float64) float64 {
 		safe := normalizePDFMathAlnum(value)
 		if validatePDFText(safe) != nil {
 			return float64(len(safe)) * size * 0.5
 		}
-		printer.pdf.SetFontSize(size * .75)
+		printer.ensureFont("Unicode", size*.75)
 		return printer.pdf.GetStringWidth(safe) / vectorScale
 	}
 	for index, vector := range vectors {
@@ -113,7 +113,7 @@ func (printer *pageRenderer) prepareVectors(vectors []exporthtml.Vector) error {
 		}
 		printer.vectors[index] = pdfVector{scene, vector.Inline, vector.Body}
 	}
-	printer.pdf.SetFont(printer.bodyFontName(), "", printer.bodySize)
+	printer.ensureFont(printer.bodyFontName(), printer.bodySize)
 	return nil
 }
 
@@ -190,7 +190,7 @@ func vectorFillRGB(hex string) (int, int, int, bool) {
 
 func (printer *pageRenderer) drawVector(scene vectorrender.Scene, x, y, scale float64) {
 	pdf := printer.pdf
-	pdf.SetFont("Unicode", "", printer.bodySize)
+	printer.ensureFont("Unicode", printer.bodySize)
 	for _, op := range scene.Ops {
 		left, top := x+op.At.X*scale, y+op.At.Y*scale
 		width, height := op.Width*scale, op.Height*scale
@@ -203,7 +203,7 @@ func (printer *pageRenderer) drawVector(scene vectorrender.Scene, x, y, scale fl
 				pdf.RoundedRect(left-3*scale, top-op.Size*scale, width+6*scale, (op.Size+4)*scale, 2*scale, "1234", "F")
 			}
 			pdf.SetTextColor(36, 41, 47)
-			pdf.SetFontSize(op.Size * scale * 72 / 25.4)
+			printer.ensureFont("Unicode", op.Size*scale*72/25.4)
 			pdf.Text(left, top, op.Text)
 		case vectorrender.Rect:
 			if r, g, b, ok := vectorFillRGB(op.Fill); ok {
@@ -245,5 +245,5 @@ func (printer *pageRenderer) drawVector(scene vectorrender.Scene, x, y, scale fl
 			}
 		}
 	}
-	pdf.SetFont(printer.bodyFontName(), "", printer.bodySize)
+	printer.ensureFont(printer.bodyFontName(), printer.bodySize)
 }

@@ -76,7 +76,7 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 		return false, nil
 	}
 
-	printer.pdf.SetFont("Unicode", "", printer.bodySize-2)
+	printer.ensureFont("Unicode", printer.bodySize-2)
 	lineH := 5 * printer.lineScale
 	padX, padY := 2.0, 2.0
 	maxW := max(10.0, printer.contentWidth()-padX*2)
@@ -94,7 +94,8 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 	for index < len(wrapped) {
 		if printer.pdf.GetY()+lineH+padY*2 > printer.bottom() {
 			printer.pdf.AddPage()
-			printer.pdf.SetFont("Unicode", "", printer.bodySize-2)
+			printer.activeFont = ""
+			printer.ensureFont("Unicode", printer.bodySize-2)
 		}
 		startY := printer.pdf.GetY()
 		availH := printer.bottom() - startY - padY*2

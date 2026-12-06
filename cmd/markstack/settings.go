@@ -50,6 +50,7 @@ var (
 	pdfFooterID               = controlTree.ID(page, "pdf-footer")
 	pdfTOCID                  = controlTree.ID(page, "pdf-toc")
 	pdfEmojiFallbackID        = controlTree.ID(page, "pdf-emoji-fallback")
+	pdfSystemSerifID          = controlTree.ID(page, "pdf-system-serif")
 	pdfStandardID             = controlTree.ID(page, "pdf-standard")
 	pdfCompactID              = controlTree.ID(page, "pdf-compact")
 	pdfAcademicID             = controlTree.ID(page, "pdf-academic")

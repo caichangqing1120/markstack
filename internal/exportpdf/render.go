@@ -60,6 +60,8 @@ type pageRenderer struct {
 	pdfLayout
 	pdf              *fpdf.Fpdf
 	bodyFont         string
+	activeFont       string
+	activeFontSize   float64
 	images           pdfImages
 	adam7Images      map[string]registeredImage
 	vectors          []pdfVector
@@ -78,6 +80,20 @@ func (printer *pageRenderer) bodyFontName() string {
 		return printer.bodyFont
 	}
 	return "Unicode"
+}
+
+// ensureFont skips redundant fpdf.SetFont calls because go-pdf/fpdf emits a new
+// "BT /F.. Tf ET" content-stream operator on every SetFont/SetFontSize call.
+func (printer *pageRenderer) ensureFont(family string, size float64) {
+	if family == "" {
+		family = printer.bodyFontName()
+	}
+	if printer.activeFont == family && printer.activeFontSize == size {
+		return
+	}
+	printer.pdf.SetFont(family, "", size)
+	printer.activeFont = family
+	printer.activeFontSize = size
 }
 
 func (printer *pageRenderer) contentX() float64 { return printer.margin + printer.leftInset }
@@ -198,7 +214,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		if useSerif {
 			pdf.AddUTF8FontFromBytes("SerifBody", "", options.SerifFont)
 		}
-		pdf.SetFont(printer.bodyFontName(), "", printer.bodySize)
+		printer.ensureFont(printer.bodyFontName(), printer.bodySize)
 		return pdf.Error()
 	}); err != nil {
 		return nil, err
@@ -387,7 +403,7 @@ func (printer *pageRenderer) textWithFont(fontFamily, value string, size, lineHe
 	if value == "" {
 		return printer.pdf.Error()
 	}
-	printer.pdf.SetFont(fontFamily, "", size)
+	printer.ensureFont(fontFamily, size)
 	printer.pdf.SetTextColor(41, 50, 56)
 	printer.pdf.SetX(printer.contentX())
 	if err := printer.multiCell(printer.contentWidth(), lineHeight, value, false); err != nil {
@@ -504,7 +520,7 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 				}
 				continue
 			}
-			printer.pdf.SetFont(printer.bodyFontName(), "", printer.bodySize)
+			printer.ensureFont(printer.bodyFontName(), printer.bodySize)
 			printer.pdf.SetX(printer.contentX() + float64(depth)*6)
 			if err := printer.multiCell(max(1, printer.contentWidth()-float64(depth)*6), 6*printer.lineScale, prefix+strings.TrimSpace(visible(child)), false); err != nil {
 				return err
@@ -512,7 +528,7 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 		}
 		printer.pdf.Ln(3)
 	case atom.Blockquote:
-		printer.pdf.SetFont(printer.bodyFontName(), "", printer.bodySize)
+		printer.ensureFont(printer.bodyFontName(), printer.bodySize)
 		printer.pdf.SetTextColor(88, 100, 106)
 		firstPage, firstY := printer.pdf.PageNo(), printer.pdf.GetY()
 		printer.pdf.SetX(printer.contentX() + 7)
@@ -542,13 +558,14 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 			}
 		}
 		printer.pdf.SetPage(lastPage)
+		printer.activeFont = ""
 		printer.pdf.SetXY(printer.contentX(), lastY)
 		printer.pdf.Ln(3)
 	case atom.Pre:
 		if handled, err := printer.highlightedPre(node); handled {
 			return err
 		}
-		printer.pdf.SetFont("Unicode", "", printer.bodySize-2)
+		printer.ensureFont("Unicode", printer.bodySize-2)
 		printer.pdf.SetFillColor(243, 245, 246)
 		printer.pdf.SetX(printer.contentX())
 		if err := printer.multiCell(printer.contentWidth(), 5*printer.lineScale, strings.TrimRight(visible(node), "\n"), true); err != nil {

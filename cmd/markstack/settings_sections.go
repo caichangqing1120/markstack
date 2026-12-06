@@ -707,7 +707,7 @@ func (view settingsView) paintReadingThemes(bounds ui.Rect) {
 func (view settingsView) paintPDFExport(bounds ui.Rect) {
 	local := view.state.local
 	prefs := view.state.preferences
-	card := view.group(bounds, local("PDF 导出", "PDF Export"), 5)
+	card := view.group(bounds, local("PDF 导出", "PDF Export"), 6)
 	label := local("自动生成正文目录", "Auto table of contents")
 	view.toggle(pdfTOCID, view.row(card, 0, label, 48), label, !prefs.HidePDFTOC, func(next *session.Preferences) { next.HidePDFTOC = !next.HidePDFTOC })
 	label = local("文档页眉", "Running header")
@@ -722,10 +722,14 @@ func (view settingsView) paintPDFExport(bounds ui.Rect) {
 		{pdfCompactID, "compact", local("紧凑", "Compact"), local("紧凑 PDF 排版", "Compact PDF layout")},
 		{pdfTechID, "tech", local("技术", "Tech"), local("技术文章 PDF 排版", "Technical article PDF layout")},
 		{pdfAcademicID, "academic", local("论文", "Academic"), local("课程/论文排版（1.5倍行距、首行缩进、GB/T 7714 / APA）", "Academic paper PDF (1.5x spacing, indent, GB/T 7714 / APA)")},
-		{pdfOfficialID, "official", local("公文", "Memo"), local("公文版心预设（156×225mm 边距，内置开源黑体）", "Official margins preset (156×225mm box, bundled open-source sans)")},
+		{pdfOfficialID, "official", local("公文", "Memo"), local("公文版心预设（156×225mm 边距，优先系统宋体）", "Official margins preset (156×225mm box, prefers system serif)")},
 	}, func(next *session.Preferences, value string) { next.PDFPreset = value })
+	serifLabel := local("论文/公文使用系统宋体", "System serif for Academic/Memo")
+	view.toggle(pdfSystemSerifID, view.row(card, 5, serifLabel, 48), serifLabel, !prefs.PDFDisableSystemSerif, func(next *session.Preferences) {
+		next.PDFDisableSystemSerif = !next.PDFDisableSystemSerif
+	})
 
-	bounds.Y += view.groupHeight(5, 0) + view.groupGap()
+	bounds.Y += view.groupHeight(6, 0) + view.groupGap()
 	richTheme := prefs.RichCopyTheme
 	if richTheme == "" {
 		richTheme = "classic"

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf16"
 
 	"github.com/go-pdf/fpdf"
@@ -24,21 +25,55 @@ var defaultPreferredSerifPostScriptNames = []string{
 	"NSimSun",
 	"FangSong",
 	"STFangsong",
+	"NotoSerifSC-Regular",
 	"NotoSerifCJKsc-Regular",
 	"SourceHanSerifSC-Regular",
 	"SourceHanSerifCN-Regular",
 	"UMingCN",
 }
 
-var cachedSystemSerifFont = sync.OnceValues(func() ([]byte, bool) {
-	return probeSystemSerifFont(runtime.GOOS, os.Getenv("WINDIR"), os.Getenv("MARKSTACK_PDF_SERIF_FONT"))
-})
+type validatedFontRecord struct {
+	data   []byte
+	psName string
+}
 
-// SystemSerifFont probes standard OS font directories once per process and returns
-// a validated standalone TrueType (.ttf) CJK serif body font (such as Songti SC,
-// SimSun, or Noto Serif CJK SC) without increasing the MarkStack binary size.
+var (
+	cachedSerifOnce   sync.Once
+	cachedSerifRecord atomic.Pointer[validatedFontRecord]
+)
+
+// SystemSerifFontInfo probes standard OS font directories once per process and
+// returns a validated, embeddable standalone TrueType (.ttf) CJK serif body font
+// alongside its PostScript name without increasing the MarkStack binary size.
+// Callers must treat the returned byte slice as read-only.
+func SystemSerifFontInfo() ([]byte, string, bool) {
+	cachedSerifOnce.Do(func() {
+		if ttf, ok := probeSystemSerifFont(runtime.GOOS, os.Getenv("WINDIR"), os.Getenv("MARKSTACK_PDF_SERIF_FONT")); ok {
+			cachedSerifRecord.Store(&validatedFontRecord{
+				data:   ttf,
+				psName: FontPostScriptName(ttf),
+			})
+		}
+	})
+	rec := cachedSerifRecord.Load()
+	if rec == nil || len(rec.data) == 0 {
+		return nil, "", false
+	}
+	return rec.data, rec.psName, true
+}
+
+// SystemSerifFont returns the cached OS TrueType CJK serif font when available.
 func SystemSerifFont() ([]byte, bool) {
-	return cachedSystemSerifFont()
+	data, _, ok := SystemSerifFontInfo()
+	return data, ok
+}
+
+func isCachedSystemSerif(font []byte) bool {
+	rec := cachedSerifRecord.Load()
+	if rec == nil || len(font) == 0 || len(font) != len(rec.data) {
+		return false
+	}
+	return &font[0] == &rec.data[0]
 }
 
 func probeSystemSerifFont(goos, windir, envOverride string) ([]byte, bool) {
@@ -67,6 +102,9 @@ func probeSystemSerifFont(goos, windir, envOverride string) ([]byte, bool) {
 	return nil, false
 }
 
+// systemSerifFontPaths lists standard TrueType (glyf-outline) CJK serif fonts.
+// Note: fpdf only embeds TrueType (glyf) fonts; OpenType/CFF collections such as
+// Linux fonts-noto-cjk's NotoSerifCJK-Regular.ttc cannot be embedded directly.
 func systemSerifFontPaths(goos, windir string) []string {
 	switch goos {
 	case "darwin":
@@ -87,19 +125,18 @@ func systemSerifFontPaths(goos, windir string) []string {
 		}
 	default:
 		return []string{
-			"/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
-			"/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc",
-			"/usr/share/fonts/truetype/noto/NotoSerifCJK-Regular.ttc",
 			"/usr/share/fonts/truetype/arphic/uming.ttc",
 			"/usr/share/fonts/arphic-uming/uming.ttc",
+			"/usr/share/fonts/truetype/noto/NotoSerifSC-Regular.ttf",
+			"/usr/share/fonts/noto/NotoSerifSC-Regular.ttf",
 		}
 	}
 }
 
 // ExtractTTCFont accepts either a standalone TrueType (.ttf) buffer or a TrueType
 // Collection (.ttc / "ttcf") buffer, selects the best matching Regular Simplified
-// Chinese TrueType face, repacks it as a standalone 4-byte-aligned .ttf, and
-// verifies compatibility with fpdf.
+// Chinese TrueType face whose OS/2 fsType permits PDF embedding and subsetting,
+// repacks it as a standalone 4-byte-aligned .ttf, and validates it with fpdf.
 func ExtractTTCFont(data []byte, preferredPostScriptNames ...string) ([]byte, bool) {
 	if len(data) < 12 {
 		return nil, false
@@ -130,8 +167,8 @@ func ExtractTTCFont(data []byte, preferredPostScriptNames ...string) ([]byte, bo
 	var candidates []candidateFace
 	for i := range numFonts {
 		offset := int(binary.BigEndian.Uint32(data[12+4*i : 16+4*i]))
-		psName, hasGlyf, ok := inspectTTCFace(data, offset)
-		if !ok || !hasGlyf {
+		psName, hasGlyf, embeddable, ok := inspectTTCFace(data, offset)
+		if !ok || !hasGlyf || !embeddable {
 			continue
 		}
 		candidates = append(candidates, candidateFace{
@@ -153,6 +190,34 @@ func ExtractTTCFont(data []byte, preferredPostScriptNames ...string) ([]byte, bo
 		}
 	}
 	return nil, false
+}
+
+// FontPostScriptName returns the PostScript name (nameID 6) of a standalone TTF.
+func FontPostScriptName(ttf []byte) string {
+	psName, _, _, ok := inspectTTCFace(ttf, 0)
+	if !ok {
+		return ""
+	}
+	return psName
+}
+
+// os2AllowsPDFEmbedding enforces OpenType OS/2 fsType bits matching fpdf's UTF-8
+// subsetting rules. fpdf itself prints to stdout and returns 0 without setting
+// pdf.Error() on restricted fonts, so we reject them explicitly beforehand.
+func os2AllowsPDFEmbedding(os2 []byte) bool {
+	if len(os2) == 0 {
+		return true
+	}
+	if len(os2) < 10 {
+		return false
+	}
+	fsType := binary.BigEndian.Uint16(os2[8:10])
+	// Reject Restricted License embedding (0x0002 without Preview/Print 0x0004 or Editable 0x0008),
+	// No Subsetting (0x0100), and Bitmap Embedding Only (0x0200).
+	if (fsType&0x000F) == 0x0002 || (fsType&0x0300) != 0 {
+		return false
+	}
+	return true
 }
 
 func scoreSerifPostScriptName(psName string, preferred []string) int {
@@ -179,35 +244,37 @@ func scoreSerifPostScriptName(psName string, preferred []string) int {
 	return 100
 }
 
-func inspectTTCFace(data []byte, faceOffset int) (postScriptName string, hasGlyf bool, ok bool) {
-	if faceOffset < 12 || faceOffset+12 > len(data) {
-		return "", false, false
+func inspectTTCFace(data []byte, faceOffset int) (postScriptName string, hasGlyf bool, embeddable bool, ok bool) {
+	if faceOffset < 0 || faceOffset+12 > len(data) {
+		return "", false, false, false
 	}
 	sfnt := binary.BigEndian.Uint32(data[faceOffset : faceOffset+4])
 	if sfnt != 0x00010000 && sfnt != 0x74727565 {
-		return "", false, false
+		return "", false, false, false
 	}
 	numTables := int(binary.BigEndian.Uint16(data[faceOffset+4 : faceOffset+6]))
 	if numTables <= 0 || numTables > 128 || faceOffset+12+16*numTables > len(data) {
-		return "", false, false
+		return "", false, false, false
 	}
-	var nameTable []byte
+	var nameTable, os2Table []byte
 	for i := range numTables {
 		entry := data[faceOffset+12+16*i : faceOffset+12+16*(i+1)]
 		tag := string(entry[:4])
 		offset := uint64(binary.BigEndian.Uint32(entry[8:12]))
 		size := uint64(binary.BigEndian.Uint32(entry[12:16]))
 		if offset+size > uint64(len(data)) {
-			return "", false, false
+			return "", false, false, false
 		}
 		switch tag {
 		case "glyf":
 			hasGlyf = size > 0
 		case "name":
 			nameTable = data[offset : offset+size]
+		case "OS/2":
+			os2Table = data[offset : offset+size]
 		}
 	}
-	return readTTFPostScriptName(nameTable), hasGlyf, true
+	return readTTFPostScriptName(nameTable), hasGlyf, os2AllowsPDFEmbedding(os2Table), true
 }
 
 func readTTFPostScriptName(table []byte) string {
@@ -304,7 +371,14 @@ func repackTTCFace(data []byte, faceOffset int) ([]byte, bool) {
 }
 
 func validPDFTrueTypeFont(font []byte) bool {
+	if isCachedSystemSerif(font) {
+		return true
+	}
 	if !completeTrueTypeFont(font) {
+		return false
+	}
+	_, hasGlyf, embeddable, ok := inspectTTCFace(font, 0)
+	if !ok || !hasGlyf || !embeddable {
 		return false
 	}
 	probe := fpdf.New("P", "mm", "A4", "")

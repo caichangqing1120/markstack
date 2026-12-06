@@ -221,7 +221,7 @@ func (state *model) paintGraphSurface(
 		return
 	}
 	if len(graph.Nodes) == 0 {
-		empty := state.local("暂无可展示的双链关系节点", "No linked notes to visualize yet")
+		empty := state.local("暂无可展示的双链关系节点（在笔记中加入 [[双链]] 或 #标签 即可连线）", "No linked notes yet (add [[wikilinks]] or #tags to connect notes)")
 		canvas.LabelCenter(ellipsize(canvas, empty, stage.Width-20, 12), stage, gfx.TextStyle{Size: 12, Color: palette.muted})
 		return
 	}

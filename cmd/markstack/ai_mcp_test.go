@@ -44,7 +44,7 @@ func TestAIVirtualSlashAndDisabledPalette(t *testing.T) {
 	}
 	disabledCommands := state.paletteCommands()
 	basePalette := len(disabledCommands)
-	if len(slashCommands) != 22 || len(state.slashMatches()) != 22 || basePalette != 55 {
+	if len(slashCommands) != 22 || len(state.slashMatches()) != 22 || basePalette != 56 {
 		t.Fatalf("disabled AI/MCP changed command lists: slash=%d matches=%d palette=%d", len(slashCommands), len(state.slashMatches()), basePalette)
 	}
 	for _, cmd := range disabledCommands {
@@ -62,7 +62,7 @@ func TestAIVirtualSlashAndDisabledPalette(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.visibleAIBar() == nil || state.session.Current().Text() != "" || len(aiTemplates) != 5 || len(state.paletteCommands()) != basePalette+6 {
+	if state.visibleAIBar() == nil || state.session.Current().Text() != "" || len(aiTemplates) != 6 || len(state.paletteCommands()) != basePalette+6 {
 		t.Fatalf("AI slash bar or commands are missing: palette=%d want=%d", len(state.paletteCommands()), basePalette+6)
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.visibleAIBar() != nil {

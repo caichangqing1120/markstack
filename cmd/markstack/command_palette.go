@@ -57,6 +57,7 @@ func (state *model) paletteCommands() []paletteEntry {
 	commands := []paletteEntry{
 		{zh: "新建文档", en: "New Document", shortcut: state.keybindingLabel(keybindings.FileNew), run: state.newDocumentFromControl},
 		{zh: "打开今日日记", en: "Open Today's Daily Note", shortcut: state.keybindingLabel(keybindings.FileDailyNote), run: state.openDailyNote},
+		{zh: "自定义今日日记模板…", en: "Customize Daily Note Template…", run: func() { openDailyTemplateForEdit(state, state.session.Root == "") }},
 		{zh: "打开文件夹", en: "Open Folder", run: state.openFolder},
 		{zh: "保存", en: "Save", shortcut: state.keybindingLabel(keybindings.FileSave), run: func() { state.saveActive(false) }},
 		{zh: "导出 PDF", en: "Export PDF", run: state.exportActivePDF},
@@ -163,6 +164,9 @@ func (state *model) paletteCommands() []paletteEntry {
 	}
 	if state.labEnabled(labGraph) {
 		commands = append(commands, paletteEntry{zh: "打开全库知识图谱…", en: "Open Knowledge Graph…", run: state.openVaultGraphModal})
+		if state.ai.aiEnabled() {
+			commands = append(commands, paletteEntry{zh: "AI：提取双链与标签（知识图谱）", en: "AI: Suggest Links & Tags (Knowledge Graph)", run: func() { runAIGraphLinksAction(state) }})
+		}
 	}
 	if state.labEnabled(labCSVGrid) {
 		commands = append(commands, paletteEntry{zh: "导入 CSV / TSV 为表格…", en: "Import CSV / TSV as Table…", run: state.importCSVFromPicker})

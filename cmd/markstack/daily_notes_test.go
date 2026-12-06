@@ -54,3 +54,56 @@ func TestOpenDailyNoteInWorkspaceUsesCustomTemplateAndIdempotentReopen(t *testin
 		t.Fatalf("did not focus existing daily note: %s", state.session.Current().Path)
 	}
 }
+
+func TestDailyNoteTemplatePrecedenceAndSettingsEditReset(t *testing.T) {
+	privDir := filepath.Join(t.TempDir(), "private")
+	t.Setenv("MARKSTACK_SETTINGS_PATH", filepath.Join(privDir, "settings.json"))
+	state, driver := testDriver(t)
+	state.aux.dailyNoteClock = time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+
+	// 1. Customize global template when no workspace is open.
+	openDailyTemplateForEdit(state, true)
+	globalDoc := state.session.Current()
+	if globalDoc == nil || filepath.Base(globalDoc.Path) != "daily-template.md" || state.mode != editMode {
+		t.Fatalf("expected global daily-template.md open in editMode, doc=%+v mode=%v", globalDoc, state.mode)
+	}
+	globalDoc.Replace("# 全局日记 {{date}} ({{weekday}})\n\n- [ ] 核心任务\n")
+	state.saveActive(false)
+	if got := state.renderDailyNoteInitialBody(state.aux.dailyNoteClock); !strings.Contains(got, "# 全局日记 2026-12-06 (周日)") {
+		t.Fatalf("global template did not take effect:\n%s", got)
+	}
+
+	// 2. Workspace template overrides global template.
+	wsRoot := t.TempDir()
+	if _, err := state.session.RequestWorkspace(wsRoot); err != nil {
+		t.Fatal(err)
+	}
+	openDailyTemplateForEdit(state, false)
+	wsDoc := state.session.Current()
+	if wsDoc == nil || !strings.HasSuffix(filepath.ToSlash(wsDoc.Path), ".markstack/templates/daily.md") {
+		t.Fatalf("expected workspace daily.md open, got %+v", wsDoc)
+	}
+	wsDoc.Replace("# 项目日记 {{date}}\n")
+	state.saveActive(false)
+	if got := state.renderDailyNoteInitialBody(state.aux.dailyNoteClock); got != "# 项目日记 2026-12-06\n" {
+		t.Fatalf("workspace template did not override global:\n%s", got)
+	}
+
+	// 3. Reset workspace template -> falls back to global; reset global -> falls back to built-in.
+	resetDailyTemplate(state, false)
+	if got := state.renderDailyNoteInitialBody(state.aux.dailyNoteClock); !strings.Contains(got, "# 全局日记 2026-12-06") {
+		t.Fatalf("did not fall back to global template after workspace reset:\n%s", got)
+	}
+	resetDailyTemplate(state, true)
+	if got := state.renderDailyNoteInitialBody(state.aux.dailyNoteClock); !strings.Contains(got, "## 今日重点") {
+		t.Fatalf("did not fall back to built-in template after global reset:\n%s", got)
+	}
+
+	// 4. Settings -> Writing exposes the Daily Note Template card cleanly.
+	state.openSettingsSection(settingsWriting)
+	_ = driver.Pump()
+	scrollSettings(t, driver, 1600)
+	if !hasText(driver, "今日日记模板") {
+		t.Fatal("expected Daily Note Template card in Settings -> Writing")
+	}
+}

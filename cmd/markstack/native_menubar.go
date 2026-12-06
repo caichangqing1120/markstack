@@ -153,6 +153,9 @@ func (state *model) buildNativeMenus() []app.Menu {
 			}))
 		}
 	}
+	templateItems = append(templateItems, sep, item("自定义今日日记模板…", "Customize Daily Note Template…", func() {
+		openDailyTemplateForEdit(state, state.session.Root == "")
+	}))
 	fileMenu := app.Menu{
 		Title: local("文件", "File"),
 		Items: []app.MenuBarItem{

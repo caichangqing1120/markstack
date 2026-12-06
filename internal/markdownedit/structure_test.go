@@ -124,6 +124,56 @@ func TestM1EmptyListsAndUnsafeIndent(test *testing.T) {
 	}
 }
 
+func TestExitEmptyListAvoidsExtraBlankLinesBeforeHeadingsAndGaps(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		want   string
+	}{
+		{
+			name:   "daily-note-heading-lf",
+			source: "- [x] fd\n- [ ] \n\n## 随手记录\n",
+			want:   "- [x] fd\n\n\n## 随手记录\n",
+		},
+		{
+			name:   "daily-note-heading-crlf",
+			source: "- [x] fd\r\n- [ ] \r\n\r\n## 随手记录\r\n",
+			want:   "- [x] fd\r\n\r\n\r\n## 随手记录\r\n",
+		},
+		{
+			name:   "double-blank-before-paragraph",
+			source: "- [x] fd\n- [ ] \n\n\nTail\n",
+			want:   "- [x] fd\n\n\n\nTail\n",
+		},
+		{
+			name:   "trailing-blank-at-eof",
+			source: "- [x] fd\n- [ ] \n\n",
+			want:   "- [x] fd\n\n\n",
+		},
+		{
+			name:   "single-blank-before-plain-paragraph-keeps-separation",
+			source: "- [x] fd\n- [ ] \n\nTail\n",
+			want:   "- [x] fd\n\n\n\nTail\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := []byte(tc.source)
+			blocks := Parse(src)
+			if len(blocks) < 2 {
+				t.Fatalf("expected >= 2 blocks, got %d", len(blocks))
+			}
+			patch, err := ExitEmptyList(src, blocks[1])
+			if err != nil {
+				t.Fatalf("ExitEmptyList: %v", err)
+			}
+			if got := string(patch.apply(src)); got != tc.want {
+				t.Fatalf("ExitEmptyList(%q) = %q, want %q", tc.source, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestM1FenceLanguageOnlyReplacesTheLanguageToken(test *testing.T) {
 	source := []byte("\xef\xbb\xbf~~~  go  linenos\r\nfmt.Println(\"你好\")\r\n~~~\r\n\r\nTail\n")
 	block := Parse(source)[0]

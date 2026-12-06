@@ -347,7 +347,42 @@ func ExitEmptyList(source []byte, block Block) (SourcePatch, error) {
 			prefix = lineEndingBefore(source, start)
 		}
 	}
-	return SourcePatch{Start: start, End: end - len(ending), Text: prefix}, nil
+	patchEnd := end - len(ending)
+	if prefix != "" && ending != "" && end < len(source) {
+		afterEnd := nextLine(source, end)
+		if len(bytes.TrimSpace(source[end:afterEnd])) == 0 {
+			if afterEnd >= len(source) {
+				patchEnd = end
+			} else {
+				nextAfterEnd := nextLine(source, afterEnd)
+				nextLineBytes := source[afterEnd:nextAfterEnd]
+				if len(bytes.TrimSpace(nextLineBytes)) == 0 || isIndependentBlockStart(nextLineBytes) {
+					patchEnd = end
+				}
+			}
+		}
+	}
+	return SourcePatch{Start: start, End: patchEnd, Text: prefix}, nil
+}
+
+func isIndependentBlockStart(line []byte) bool {
+	trimmed := bytes.TrimLeft(line, " \t")
+	if len(trimmed) == 0 {
+		return false
+	}
+	if trimmed[0] == '#' {
+		n := 0
+		for n < len(trimmed) && n < 6 && trimmed[n] == '#' {
+			n++
+		}
+		if n > 0 && (n == len(trimmed) || trimmed[n] == ' ' || trimmed[n] == '\t' || trimmed[n] == '\r' || trimmed[n] == '\n') {
+			return true
+		}
+	}
+	if bytes.HasPrefix(trimmed, []byte("```")) || bytes.HasPrefix(trimmed, []byte("~~~")) {
+		return true
+	}
+	return trimmed[0] == '>' && (len(trimmed) == 1 || trimmed[1] == ' ' || trimmed[1] == '\t')
 }
 
 func nextLine(source []byte, start int) int {

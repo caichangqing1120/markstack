@@ -617,6 +617,7 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 		{settingsWriting, "阅读主题风格", "Reading Themes", "theme standard soft github parchment nord 主题 羊皮纸"},
 		{settingsWriting, "自动保存 / 打字机 / 专注模式", "Auto-save / Typewriter / Focus Mode", "autosave typewriter focus 保存 打字机 专注"},
 		{settingsWriting, "PDF 导出与目录", "PDF Export & TOC", "pdf header footer toc academic emoji 页眉 页脚 目录 表情"},
+		{settingsWriting, "今日日记模板（自定义变量）", "Daily Note Template (Custom Variables)", "daily note template 日记 模板 date weekday 变量"},
 		{settingsShortcuts, "自定义键盘快捷键", "Customize Keyboard Shortcuts", "shortcut keybinding keymap 快捷键 键位"},
 		{settingsImageHost, "图片上传（本地 / 自定义 HTTP / S3）", "Image Upload (Local / HTTP / S3)", "image s3 http oss r2 minio 图床 上传"},
 		{settingsSync, "加密备份与多端同步（WebDAV / S3 / Git）", "Encrypted Backup & Sync (WebDAV / S3 / Git)", "sync backup webdav s3 git aes 备份 同步 加密"},
@@ -755,6 +756,48 @@ func (view settingsView) paintPDFExport(bounds ui.Rect) {
 		}
 		next.WikiLinkStyle = value
 	})
+
+	bounds.Y += view.groupHeight(2, 0) + view.groupGap()
+	subRowH := view.subRowH()
+	hasWorkspaceTpl, hasGlobalTpl := activeDailyTemplateState(view.state)
+	dailyCard := view.groupSized(bounds, local("今日日记模板", "Daily Note Template"), 3*subRowH)
+	btnPairW := min(float32(204), dailyCard.Width*0.46)
+	paintTemplateRow := func(y float32, divider bool, title, sub string, editID, resetID gfx.ID, canEdit, hasCustom, global bool) {
+		slot := view.rowAt(dailyCard, y, subRowH, divider, title, sub, btnPairW)
+		if hasCustom {
+			gap := float32(6)
+			resetW := min(float32(84), (slot.Width-gap)*0.45)
+			editW := max(48, slot.Width-gap-resetW)
+			editRect := ui.Rect{X: slot.X, Y: slot.Y, Width: editW, Height: slot.Height}
+			resetRect := ui.Rect{X: editRect.Right() + gap, Y: slot.Y, Width: resetW, Height: slot.Height}
+			view.buttonVariant(editID, local("编辑模板", "Edit"), icons.NotebookPen, editRect, btnSecondary, canEdit, func() {
+				openDailyTemplateForEdit(view.state, global)
+			})
+			view.buttonVariant(resetID, local("恢复默认", "Reset"), gfx.Icon{}, resetRect, btnDangerSubtle, true, func() {
+				resetDailyTemplate(view.state, global)
+			})
+			return
+		}
+		view.buttonVariant(editID, local("自定义模板", "Customize"), icons.NotebookPen, slot, btnSecondary, canEdit, func() {
+			openDailyTemplateForEdit(view.state, global)
+		})
+	}
+	globalSub := local("当前使用内置默认（跨工作区生效）", "Using built-in default (applies across workspaces)")
+	if hasGlobalTpl && hasWorkspaceTpl {
+		globalSub = local("已自定义（当前被工作区模板覆盖）", "Customized (overridden by workspace template)")
+	} else if hasGlobalTpl {
+		globalSub = local("当前生效：全局自定义模板 (daily-template.md)", "Active: global template (daily-template.md)")
+	}
+	hasWorkspace := view.state.session.Root != ""
+	wsSub := local("打开工作区后可按项目单独定制", "Open a workspace folder to customize per workspace")
+	if hasWorkspace && hasWorkspaceTpl {
+		wsSub = local("当前生效：.markstack/templates/daily.md（优先于全局）", "Active: .markstack/templates/daily.md (overrides global)")
+	} else if hasWorkspace {
+		wsSub = local("未设置（可创建 .markstack/templates/daily.md 覆盖全局）", "Not set (create .markstack/templates/daily.md to override)")
+	}
+	paintTemplateRow(dailyCard.Y, false, local("全局默认模板", "Global default template"), globalSub, dailyGlobalTemplateEditID, dailyGlobalTemplateResetID, true, hasGlobalTpl, true)
+	paintTemplateRow(dailyCard.Y+subRowH, true, local("当前工作区模板", "Workspace template"), wsSub, dailyWorkspaceTemplateEditID, dailyWorkspaceTemplateResetID, hasWorkspace, hasWorkspaceTpl, false)
+	view.rowAt(dailyCard, dailyCard.Y+2*subRowH, subRowH, true, local("可用模板变量", "Template variables"), session.DailyTemplateVariablesHint, 0)
 }
 
 func (view settingsView) paintReset(bounds ui.Rect) {

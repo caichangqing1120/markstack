@@ -47,3 +47,41 @@ func TestLoadWorkspaceTemplates(t *testing.T) {
 		t.Fatalf("templates = %+v", list)
 	}
 }
+
+func TestDailyTemplateEnsureLoadAndRemove(t *testing.T) {
+	cfgDir := filepath.Join(t.TempDir(), "cfg")
+	seed := DefaultDailyNoteTemplate(true)
+	if !strings.Contains(seed, "{{date}}") || !strings.Contains(seed, "{{weekday}}") {
+		t.Fatalf("default template missing placeholders:\n%s", seed)
+	}
+	path, created, err := EnsureDailyTemplateFile(cfgDir, GlobalDailyTemplateName, seed)
+	if err != nil || !created {
+		t.Fatalf("EnsureDailyTemplateFile create: path=%q created=%v err=%v", path, created, err)
+	}
+	custom := "# 我的每日复盘 {{date}} · {{weekday}}\n"
+	if err := os.WriteFile(path, []byte(custom), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Second call must preserve existing user template without overwriting.
+	_, createdAgain, err := EnsureDailyTemplateFile(cfgDir, GlobalDailyTemplateName, seed)
+	if err != nil || createdAgain {
+		t.Fatalf("EnsureDailyTemplateFile overwrite guard failed: created=%v err=%v", createdAgain, err)
+	}
+	loaded, found, err := LoadDailyTemplateFile(cfgDir, GlobalDailyTemplateName)
+	if err != nil || !found || loaded != custom {
+		t.Fatalf("LoadDailyTemplateFile = %q found=%v err=%v", loaded, found, err)
+	}
+	removed, err := RemoveDailyTemplateFile(cfgDir, GlobalDailyTemplateName)
+	if err != nil || !removed {
+		t.Fatalf("RemoveDailyTemplateFile: removed=%v err=%v", removed, err)
+	}
+	if _, found, err := LoadDailyTemplateFile(cfgDir, GlobalDailyTemplateName); err != nil || found {
+		t.Fatalf("expected removed template to be absent: found=%v err=%v", found, err)
+	}
+
+	wsRoot := t.TempDir()
+	wsPath, wsCreated, err := EnsureWorkspaceDailyTemplate(wsRoot, custom)
+	if err != nil || !wsCreated || !strings.HasSuffix(filepath.ToSlash(wsPath), ".markstack/templates/daily.md") {
+		t.Fatalf("EnsureWorkspaceDailyTemplate: path=%q created=%v err=%v", wsPath, wsCreated, err)
+	}
+}

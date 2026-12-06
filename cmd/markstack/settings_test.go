@@ -545,12 +545,14 @@ func TestSettingsSectionsScrollWithoutOverlappingControls(t *testing.T) {
 				check(pdfAcademicID, sourceSizeIncreaseID)
 				scrollTo(sourceSizeIncreaseID, gfx.KeyPageUp)
 				check(sourceSizeIncreaseID, pdfAcademicID)
-				scrollSettings(t, driver, 1400)
+				scrollSettings(t, driver, 820)
 				check(pdfAcademicID, sourceSizeIncreaseID)
 				clickID(t, driver, pdfAcademicID)
 				if state.preferences.PDFPreset != "academic" {
 					t.Fatal("scrolled PDF control did not apply")
 				}
+				scrollSettings(t, driver, 1200)
+				check(dailyGlobalTemplateEditID, sourceSizeIncreaseID)
 				clickID(t, driver, settingsImageHostID)
 				clickID(t, driver, imageHostS3ID)
 				check(imageHostS3Endpoint, pdfAcademicID)

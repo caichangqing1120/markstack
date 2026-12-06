@@ -106,7 +106,7 @@ func (view settingsView) paintLabs(bounds ui.Rect) {
 		{
 			id:      labGraphToggleID,
 			title:   local("知识图谱", "Knowledge Graph"),
-			sub:     local("全库与局部关系图谱视图（含物理聚光灯）", "Global and local link graph views with focus spotlight"),
+			sub:     local("基于 [[双链]] 与 #标签 自动生成；开启后在右侧「反链 → 图谱」或命令面板查看", "Built from [[wikilinks]] & #tags; open via Backlinks → Graph or Command Palette"),
 			checked: prefs.Labs.Graph,
 			toggle:  func(next *session.Preferences) { next.Labs.Graph = !next.Labs.Graph },
 		},

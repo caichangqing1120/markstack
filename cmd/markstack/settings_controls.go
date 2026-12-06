@@ -156,7 +156,8 @@ func (view settingsView) contentHeight() float32 {
 			view.typographyPreviewH() + view.groupGap() +
 			view.groupHeight(4, 0) + view.groupGap() +
 			view.groupHeight(6, 0) + view.groupGap() +
-			view.groupHeight(2, 0) + bottomPad
+			view.groupHeight(2, 0) + view.groupGap() +
+			view.groupHeight(0, 3) + bottomPad
 	case settingsShortcuts:
 		height := view.groupHeight(1, 0) + view.groupGap() + bottomPad
 		for _, group := range shortcutGroups() {

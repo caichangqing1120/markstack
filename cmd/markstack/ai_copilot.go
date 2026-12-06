@@ -12,6 +12,7 @@ import (
 	"markstack/internal/markdownedit"
 	"markstack/internal/mcpclient"
 	"markstack/internal/workspace"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -40,10 +41,11 @@ var aiSelectionActions = [...]aiAction{
 
 var aiTemplates = [...]aiAction{
 	{"表格", "Table", "Generate a Markdown pipe table with a header and separator row. Return only the table."},
-	{"Mermaid 流程图", "Mermaid flowchart", "Return only one complete, fenced mermaid code block using flowchart TD. Keep nodes and edges concise and clearly structured. Close every node label, subgraph, and code fence. Use plain text labels without raw HTML tags."},
-	{"Mermaid 时序图", "Mermaid sequence", "Return only one complete, fenced mermaid code block using sequenceDiagram. Declare participants and keep messages concise and clearly structured. Close every control block with end and close the code fence. Use plain text labels without raw HTML tags."},
-	{"LaTeX 公式", "LaTeX equation", "Generate a LaTeX display equation between $$ delimiters. Return only the equation block."},
-	{"续写", "Continue writing", "Continue from the preceding Markdown in the same style. Return only the continuation."},
+	{"流程图", "Flowchart", "Return only one complete, fenced mermaid code block using flowchart TD. Keep nodes and edges concise and clearly structured. Close every node label, subgraph, and code fence. Use plain text labels without raw HTML tags."},
+	{"时序图", "Sequence", "Return only one complete, fenced mermaid code block using sequenceDiagram. Declare participants and keep messages concise and clearly structured. Close every control block with end and close the code fence. Use plain text labels without raw HTML tags."},
+	{"思维导图", "Mindmap", "Return only one complete, fenced mermaid code block using mindmap syntax to organize the topic or concepts as a clear hierarchy. Keep labels concise and plain text without raw HTML tags, and close the code fence."},
+	{"公式", "Equation", "Generate a LaTeX display equation between $$ delimiters. Return only the equation block."},
+	{"续写", "Continue", "Continue from the preceding Markdown in the same style. Return only the continuation."},
 }
 
 var aiDocumentActions = [...]aiAction{
@@ -521,6 +523,36 @@ func (state *model) runAIDocumentAction(index int) {
 		target.start = target.end
 	}
 	state.runAI(aiRunParams{Target: target, WholeDoc: true, Instruction: aiDocumentActions[index].instruction})
+}
+
+func runAIGraphLinksAction(state *model) {
+	if !state.ai.aiEnabled() || !state.labEnabled(labGraph) {
+		return
+	}
+	target, _, err := state.prepareAITarget()
+	if err != nil {
+		state.aiFeedback(err)
+		return
+	}
+	target.start = target.end
+	instruction := "Analyze the entire Markdown note and output a concise Markdown section titled '## 关联与标签' (or '## Related & Tags' for English notes) containing relevant #tags and [[note]] wikilinks for the Knowledge Graph. Return only that Markdown section."
+	if state.session.Root != "" {
+		if nodes, scanErr := workspace.Scan(state.session.Root); scanErr == nil && len(nodes) > 0 {
+			var names []string
+			for _, n := range nodes {
+				if len(names) >= 40 {
+					break
+				}
+				if !n.Dir && workspace.IsMarkdown(n.Name) {
+					names = append(names, strings.TrimSuffix(n.Name, filepath.Ext(n.Name)))
+				}
+			}
+			if len(names) > 0 {
+				instruction += " Prefer linking to existing workspace notes when relevant: " + strings.Join(names, ", ") + "."
+			}
+		}
+	}
+	state.runAI(aiRunParams{Target: target, WholeDoc: true, Instruction: instruction})
 }
 
 func (state *model) newAIProposal(target aiTarget, source editproposal.SourceKind) (editproposal.Proposal, string, error) {

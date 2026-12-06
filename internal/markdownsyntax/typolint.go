@@ -233,6 +233,21 @@ func refinePlainSegment(seg string, lineNo int) (string, []TypographyIssue) {
 		issues = append(issues, TypographyIssue{Line: lineNo, Kind: "mixed_punct", Summary: "中文语境混用半角标点"})
 	}
 
+	// 2b. Repeated single punctuation (e.g. ，， 。。 ！！ ？？ 、、 ；； ：：), keeping legitimate …… / —— / ...
+	dedupRunes := make([]rune, 0, len(runes))
+	repeatedPunct := false
+	for i, r := range runes {
+		if i > 0 && r == runes[i-1] && strings.ContainsRune("，。、；：！？,", r) {
+			repeatedPunct = true
+			continue
+		}
+		dedupRunes = append(dedupRunes, r)
+	}
+	if repeatedPunct {
+		runes = dedupRunes
+		issues = append(issues, TypographyIssue{Line: lineNo, Kind: "repeated_punct", Summary: "重复标点符号"})
+	}
+
 	// 3. CJK-ASCII Pangu spacing
 	var pangu strings.Builder
 	panguAdded := false

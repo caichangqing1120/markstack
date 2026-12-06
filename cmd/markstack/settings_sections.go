@@ -714,10 +714,13 @@ func (view settingsView) paintPDFExport(bounds ui.Rect) {
 	view.toggle(pdfHeaderID, view.row(card, 1, label, 48), label, prefs.PDFHeader, func(next *session.Preferences) { next.PDFHeader = !next.PDFHeader })
 	label = local("页脚页码", "Page numbers")
 	view.toggle(pdfFooterID, view.row(card, 2, label, 48), label, prefs.PDFFooter, func(next *session.Preferences) { next.PDFFooter = !next.PDFFooter })
-	view.options(view.row(card, 3, local("排版样式", "Layout preset"), settingsLongControl), prefs.PDFPreset, []settingOption{
-		{pdfStandardID, "standard", local("标准", "Standard"), local("标准 PDF 排版", "Standard PDF layout")},
+	pdfPresetW := min(float32(360), card.Width*0.68)
+	view.options(view.row(card, 3, local("排版样式", "Layout preset"), pdfPresetW), prefs.PDFPreset, []settingOption{
+		{pdfStandardID, "standard", local("标准", "Std"), local("标准 PDF 排版", "Standard PDF layout")},
 		{pdfCompactID, "compact", local("紧凑", "Compact"), local("紧凑 PDF 排版", "Compact PDF layout")},
-		{pdfAcademicID, "academic", local("正式", "Formal"), local("正式 PDF 排版", "Formal PDF layout")},
+		{pdfTechID, "tech", local("技术", "Tech"), local("技术文章 PDF 排版", "Technical article PDF layout")},
+		{pdfAcademicID, "academic", local("论文", "Academic"), local("课程/论文排版（1.5倍行距、首行缩进、GB/T 7714 / APA）", "Academic paper PDF (1.5x spacing, indent, GB/T 7714 / APA)")},
+		{pdfOfficialID, "official", local("公文", "Memo"), local("公文风格（参照 GB/T 9704 156×225mm 版心，开源字体）", "Formal memo PDF (GB/T 9704 box for ZH)")},
 	}, func(next *session.Preferences, value string) { next.PDFPreset = value })
 
 	bounds.Y += view.groupHeight(4, 0) + view.groupGap()

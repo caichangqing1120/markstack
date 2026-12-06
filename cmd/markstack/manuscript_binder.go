@@ -15,6 +15,7 @@ import (
 
 	"markstack/internal/exportdocx"
 	"markstack/internal/exportpdf"
+	"markstack/internal/editorcore"
 	"markstack/internal/icons"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -65,7 +66,20 @@ func (state *model) expandWorkspaceBibTeXForExport(doc *session.Document, raw []
 	if err != nil || len(entries) == 0 {
 		return raw
 	}
-	return workspace.ExpandCitations(raw, entries, state.local("参考文献", "References"))
+	style := "default"
+	lang := editorcore.DetectDocumentLanguage(string(raw))
+	if state.preferences.PDFPreset == "academic" {
+		if lang == "zh" {
+			style = "gbt7714"
+		} else {
+			style = "apa"
+		}
+	}
+	heading := state.local("参考文献", "References")
+	if lang == "en" {
+		heading = "References"
+	}
+	return workspace.ExpandCitationsWithStyle(raw, entries, heading, style)
 }
 
 func (state *model) openManuscriptBinderModal() {

@@ -85,12 +85,16 @@ type sanitizer struct {
 	limit            int
 	used             int
 	vectors          []Vector
-	pdf, markdown    bool
-	rasterizeVectors bool
+	pdf, markdown     bool
+	rasterizeVectors  bool
+	allowRemoteImages bool
 }
 
 type Options struct {
-	BodyFont string
+	BodyFont         string
+	CJKVisualSpacing bool
+	PunctCompression string // "", "all", "edges", "off"
+	Language         string // "", "zh", "en"
 }
 
 func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
@@ -209,10 +213,17 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 		headings = collectHTMLHeadings(clean)
 		expandInlineHTMLTOC(clean, headings)
 		highlightHTMLCodeBlocks(clean, preLangs)
+		if len(opts) > 0 && opts[0].CJKVisualSpacing {
+			InjectCJKLatinMicroSpacing(clean)
+		}
 	}
 	title := extractHTMLTitle(headings)
+	htmlLang := "zh-CN"
+	if len(opts) > 0 && opts[0].Language == "en" {
+		htmlLang = "en"
+	}
 	var output bytes.Buffer
-	output.WriteString(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>`)
+	output.WriteString(`<!doctype html><html lang="` + htmlLang + `"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>`)
 	output.WriteString(html.EscapeString(title))
 	output.WriteString(`</title><style>`)
 	output.WriteString(documentStyle)
@@ -220,6 +231,9 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 	output.WriteString(darkTokenCSSVars())
 	if len(opts) > 0 {
 		output.WriteString(bodyFontCSSOverride(opts[0].BodyFont))
+		output.WriteString(cjkTypographyCSS(opts[0].PunctCompression))
+	} else {
+		output.WriteString(cjkTypographyCSS("all"))
 	}
 	if !pdf && len(headings) > 0 {
 		output.WriteString(`</style></head><body class="has-outline">`)
@@ -408,6 +422,10 @@ func (filter *sanitizer) recordUnsupported(node *htmlnode.Node) {
 }
 
 func (filter *sanitizer) image(destination string) imageValue {
+	trimmed := strings.TrimSpace(destination)
+	if filter.allowRemoteImages && (strings.HasPrefix(trimmed, "https://") || strings.HasPrefix(trimmed, "http://")) && safeLink(trimmed) {
+		return imageValue{uri: trimmed, ok: true}
+	}
 	if !safeImagePath(destination) || filter.load == nil {
 		return imageValue{}
 	}

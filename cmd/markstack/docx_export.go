@@ -70,6 +70,9 @@ func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string,
 		state.showToast(errText, errText)
 		return
 	}
+	if state.aux.diag != nil {
+		state.aux.diag.IncExportDOCX()
+	}
 	state.message = state.local("已导出 DOCX: ", "Exported DOCX: ") + filepath.Base(path)
 	state.showToast("已导出 DOCX", "Exported DOCX")
 }

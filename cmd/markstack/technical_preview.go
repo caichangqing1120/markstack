@@ -16,7 +16,9 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	mdtext "github.com/yuin/goldmark/text"
+	"markstack/internal/cjktype"
 	"markstack/internal/diagramrender"
+	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/mathrender"
@@ -680,18 +682,39 @@ func (view *previewView) editableTechnical(spans []markdown.Span) bool {
 	return styled
 }
 
-func isASCIIWordRune(r rune) bool {
-	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
-}
-
 func hasAdjacentCJKLatinSpans(spans []markdown.Span) bool {
 	var prev rune
 	for i := range spans {
 		for _, r := range spans[i].Text {
-			if prev != 0 {
-				if (unicode.Is(unicode.Han, prev) && isASCIIWordRune(r)) || (isASCIIWordRune(prev) && unicode.Is(unicode.Han, r)) {
+			if prev != 0 && editorcore.NeedsCJKLatinGap(prev, r) {
+				return true
+			}
+			prev = r
+		}
+	}
+	return false
+}
+
+func hasCompressiblePunctPairs(spans []markdown.Span, mode cjktype.Mode) bool {
+	if mode == cjktype.ModeOff {
+		return false
+	}
+	var prev rune
+	firstSeen := false
+	for i := range spans {
+		if spans[i].Style&markdown.Mono != 0 {
+			prev = 0
+			continue
+		}
+		for _, r := range spans[i].Text {
+			if !firstSeen {
+				firstSeen = true
+				if cjktype.Classify(r) == cjktype.PunctOpen {
 					return true
 				}
+			}
+			if mode == cjktype.ModeAll && prev != 0 && cjktype.IsCJKPunct(prev) && cjktype.IsCJKPunct(r) {
+				return true
 			}
 			prev = r
 		}
@@ -704,8 +727,10 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 	for index := range spans {
 		hasMath = hasMath || len(view.formulas[&spans[index]]) > 0
 	}
+	punctOpts := cjktype.OptionsForMode(view.punctCompression)
 	applyCJKSpacing := view.cjkVisualSpacing && len(plain) == 0 && hasAdjacentCJKLatinSpans(spans)
-	if !hasMath && len(plain) == 0 && !applyCJKSpacing {
+	applyPunctTrim := len(plain) == 0 && hasCompressiblePunctPairs(spans, punctOpts.Mode)
+	if !hasMath && len(plain) == 0 && !applyCJKSpacing && !applyPunctTrim {
 		return nil, 0
 	}
 	width = max(inset+1, width)
@@ -730,14 +755,53 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 			lastR, _ = utf8.DecodeLastRuneInString(run.text)
 		}
 		cjkGap := float32(0)
-		if applyCJKSpacing && x > inset && prevLastRune != 0 && firstR != 0 {
-			if (unicode.Is(unicode.Han, prevLastRune) && isASCIIWordRune(firstR)) || (isASCIIWordRune(prevLastRune) && unicode.Is(unicode.Han, firstR)) {
-				cjkGap = style.Size * 0.12
+		if applyCJKSpacing && x > inset && prevLastRune != 0 && firstR != 0 && editorcore.NeedsCJKLatinGap(prevLastRune, firstR) {
+			cjkGap = style.Size * editorcore.MicroGapEM
+		}
+		if applyPunctTrim && !run.mono && firstR != 0 {
+			if x > inset && prevLastRune != 0 && punctOpts.Mode == cjktype.ModeAll && cjktype.IsCJKPunct(prevLastRune) && cjktype.IsCJKPunct(firstR) {
+				pair := cjktype.Adjust([]rune{prevLastRune, firstR}, punctOpts)
+				if pair[0] < 0 && len(runs) > start {
+					prev := &runs[len(runs)-1]
+					if prev.bounds.Width > style.Size*0.72 {
+						trim := min(-pair[0]*style.Size*0.5, prev.bounds.Width-style.Size*0.58)
+						prev.bounds.Width -= trim
+						x -= trim
+					}
+				}
+				if pair[1] < 0 && run.bounds.Width > style.Size*0.72 {
+					trim := min(-pair[1]*style.Size*0.5, run.bounds.Width-style.Size*0.58)
+					run.bounds.Width -= trim
+				}
+			} else if x == inset && cjktype.Classify(firstR) == cjktype.PunctOpen && run.bounds.Width > style.Size*0.75 {
+				run.bounds.Width -= min(style.Size*0.25, run.bounds.Width-style.Size*0.58)
 			}
 		}
 		if x > inset && x+cjkGap+run.bounds.Width > width {
-			flush()
-			cjkGap = 0
+			if firstR != 0 && cjktype.IsLineStartForbidden(firstR) && len(runs) > start {
+				prevRun := runs[len(runs)-1]
+				if prevRun.text != "" {
+					pr, _ := utf8.DecodeRuneInString(prevRun.text)
+					if !cjktype.IsLineStartForbidden(pr) && len(runs)-1 > start {
+						runs = runs[:len(runs)-1]
+						flush()
+						prevRun.bounds.X = inset
+						x = inset + prevRun.bounds.Width
+						runs = append(runs, prevRun)
+						prevLastRune, _ = utf8.DecodeLastRuneInString(prevRun.text)
+						cjkGap = 0
+					} else {
+						flush()
+						cjkGap = 0
+					}
+				} else {
+					flush()
+					cjkGap = 0
+				}
+			} else {
+				flush()
+				cjkGap = 0
+			}
 		}
 		if x == inset && run.text != "" && strings.TrimSpace(run.text) == "" {
 			return
@@ -769,10 +833,11 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 					offset += length
 					continue
 				}
-				if !unicode.IsSpace(character) && !unicode.Is(unicode.Han, character) {
+				splitPunct := applyPunctTrim && punctOpts.Mode == cjktype.ModeAll
+				if !unicode.IsSpace(character) && !unicode.Is(unicode.Han, character) && (!splitPunct || !cjktype.IsCJKPunct(character)) {
 					for length < len(value) {
 						next, bytes := utf8.DecodeRuneInString(value[length:])
-						if unicode.IsSpace(next) || unicode.Is(unicode.Han, next) {
+						if unicode.IsSpace(next) || unicode.Is(unicode.Han, next) || (splitPunct && cjktype.IsCJKPunct(next)) {
 							break
 						}
 						length += bytes

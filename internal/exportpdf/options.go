@@ -16,27 +16,51 @@ type Options struct {
 	Header            bool
 	FooterPageNumbers bool
 	IncludeTOC        bool
-	Preset            string
+	Preset            string // "standard", "compact", "tech", "academic", "official"
+	CJKVisualSpacing  bool
+	PunctCompression  string // "", "all", "edges", "off"
+	Language          string // "", "zh", "en" (auto-detected when empty)
 }
 
 type pdfLayout struct {
-	margin, bodySize, headingScale, lineScale float64
+	margin, topMargin, bottomMargin, bodySize, headingScale, lineScale float64
+	firstLineIndentEM                                                  float64
+	autoCaptionNumbers                                                 bool
 }
 
 func layoutForPreset(preset string) pdfLayout {
 	switch preset {
 	case "compact":
-		return pdfLayout{margin: 13, bodySize: 10, headingScale: .9, lineScale: .85}
+		return pdfLayout{margin: 13, topMargin: 13, bottomMargin: 13, bodySize: 10, headingScale: .9, lineScale: .85}
+	case "tech":
+		return pdfLayout{margin: 18, topMargin: 18, bottomMargin: 18, bodySize: 10.5, headingScale: 1.04, lineScale: 1.12}
 	case "academic":
-		return pdfLayout{margin: 25, bodySize: 12, headingScale: 1.08, lineScale: 1.2}
+		return pdfLayout{margin: 25, topMargin: 25, bottomMargin: 25, bodySize: 12, headingScale: 1.08, lineScale: 1.35, firstLineIndentEM: 2.0, autoCaptionNumbers: true}
+	case "official":
+		// GB/T 9704 exact A4 text box: 210 - 2*27 = 156 mm wide, 297 - 37 - 35 = 225 mm tall.
+		return pdfLayout{margin: 27, topMargin: 37, bottomMargin: 35, bodySize: 14, headingScale: 1.15, lineScale: 1.32, firstLineIndentEM: 2.0}
 	default:
-		return pdfLayout{margin: 18, bodySize: 11, headingScale: 1, lineScale: 1}
+		return pdfLayout{margin: 18, topMargin: 18, bottomMargin: 18, bodySize: 11, headingScale: 1, lineScale: 1}
 	}
 }
 
+func (layout pdfLayout) effectiveTop() float64 {
+	if layout.topMargin > 0 {
+		return layout.topMargin
+	}
+	return layout.margin
+}
+
+func (layout pdfLayout) effectiveBottom() float64 {
+	if layout.bottomMargin > 0 {
+		return layout.bottomMargin
+	}
+	return layout.margin
+}
+
 func (layout pdfLayout) width() float64  { return pageWidth - 2*layout.margin }
-func (layout pdfLayout) height() float64 { return pageHeight - 2*layout.margin }
-func (layout pdfLayout) bottom() float64 { return pageHeight - layout.margin }
+func (layout pdfLayout) height() float64 { return pageHeight - layout.effectiveTop() - layout.effectiveBottom() }
+func (layout pdfLayout) bottom() float64 { return pageHeight - layout.effectiveBottom() }
 
 func (layout pdfLayout) inlineMetrics(size float64) (up, down float64) {
 	up = size * 4.05 / 11

@@ -247,8 +247,70 @@ func cleanBibAuthor(s string) string {
 	return strings.Join(parts, ", ")
 }
 
-// FormatBibCitation renders a human-readable bibliography line for an entry.
+// FormatBibCitation renders a human-readable bibliography line for an entry (default style).
 func FormatBibCitation(e BibEntry) string {
+	return FormatBibCitationWithStyle(e, "default")
+}
+
+// FormatBibCitationWithStyle formats a BibEntry in "gbt7714" (GB/T 7714-2015),
+// "apa" (APA 7th), or "default" style.
+func FormatBibCitationWithStyle(e BibEntry, style string) string {
+	author := strings.TrimRight(strings.TrimSpace(e.Author), ".")
+	title := strings.TrimRight(strings.TrimSpace(e.Title), ".")
+	if title == "" {
+		title = e.Key
+	}
+	venue := strings.TrimRight(strings.TrimSpace(e.Venue), ".")
+	year := strings.TrimSpace(e.Year)
+
+	switch strings.ToLower(strings.TrimSpace(style)) {
+	case "gbt7714":
+		docCode := "M"
+		if e.Type == "article" {
+			docCode = "J"
+		} else if e.Type == "inproceedings" || e.Type == "conference" {
+			docCode = "C"
+		} else if e.Type == "phdthesis" || e.Type == "mastersthesis" {
+			docCode = "D"
+		}
+		var b strings.Builder
+		if author != "" {
+			b.WriteString(author)
+			b.WriteString(". ")
+		}
+		fmt.Fprintf(&b, "%s[%s].", title, docCode)
+		if venue != "" && year != "" {
+			fmt.Fprintf(&b, " %s, %s.", venue, year)
+		} else if venue != "" {
+			fmt.Fprintf(&b, " %s.", venue)
+		} else if year != "" {
+			fmt.Fprintf(&b, " %s.", year)
+		}
+		if e.URL != "" {
+			b.WriteString(" ")
+			b.WriteString(e.URL)
+		}
+		return b.String()
+	case "apa":
+		var b strings.Builder
+		if author != "" {
+			b.WriteString(author)
+			b.WriteString(". ")
+		}
+		if year != "" {
+			fmt.Fprintf(&b, "(%s). ", year)
+		}
+		fmt.Fprintf(&b, "*%s*.", title)
+		if venue != "" {
+			fmt.Fprintf(&b, " %s.", venue)
+		}
+		if e.URL != "" {
+			b.WriteString(" ")
+			b.WriteString(e.URL)
+		}
+		return b.String()
+	}
+
 	var parts []string
 	addPart := func(v string) {
 		v = strings.TrimRight(strings.TrimSpace(v), ".")
@@ -256,14 +318,14 @@ func FormatBibCitation(e BibEntry) string {
 			parts = append(parts, v)
 		}
 	}
-	addPart(e.Author)
+	addPart(author)
 	if e.Title != "" {
-		addPart(fmt.Sprintf("*%s*", e.Title))
+		addPart(fmt.Sprintf("*%s*", title))
 	} else {
 		addPart(e.Key)
 	}
-	addPart(e.Venue)
-	addPart(e.Year)
+	addPart(venue)
+	addPart(year)
 	line := strings.Join(parts, ". ")
 	if !strings.HasSuffix(line, ".") {
 		line += "."
@@ -274,9 +336,14 @@ func FormatBibCitation(e BibEntry) string {
 	return line
 }
 
-// ExpandCitations replaces Pandoc-style [@key] or [@k1; @k2] citations outside code blocks/spans
-// with numbered [1], [2] markers and appends a formatted References section when any entry matches.
+// ExpandCitations replaces Pandoc-style [@key] citations using the default format.
 func ExpandCitations(raw []byte, entries []BibEntry, headingTitle string) []byte {
+	return ExpandCitationsWithStyle(raw, entries, headingTitle, "default")
+}
+
+// ExpandCitationsWithStyle replaces Pandoc-style [@key] or [@k1; @k2] citations outside code blocks/spans
+// with numbered [1], [2] markers and appends a formatted bibliography using style ("gbt7714", "apa", "default").
+func ExpandCitationsWithStyle(raw []byte, entries []BibEntry, headingTitle, style string) []byte {
 	if len(entries) == 0 || !bytes.Contains(raw, []byte("[@")) {
 		return raw
 	}
@@ -321,7 +388,7 @@ func ExpandCitations(raw []byte, entries []BibEntry, headingTitle string) []byte
 	out.WriteString("\n\n")
 	for i, key := range order {
 		entry := byKey[key]
-		fmt.Fprintf(&out, "%d. %s\n", i+1, FormatBibCitation(entry))
+		fmt.Fprintf(&out, "%d. %s\n", i+1, FormatBibCitationWithStyle(entry, style))
 	}
 	return []byte(out.String())
 }

@@ -10,6 +10,8 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"markstack/internal/cjktype"
+	"markstack/internal/editorcore"
 	"net/url"
 	"strings"
 	"unicode"
@@ -116,11 +118,37 @@ func (flow *inlineFlow) add(value rune, style inlineStyle) {
 	flow.append(inlineGlyph{value: value, style: style, width: flow.printer.pdf.GetStringWidth(string(value))})
 }
 
+func (flow *inlineFlow) effectiveLimit() float64 {
+	if !flow.firstLineDone && flow.firstLineIndent > 0 && flow.limit > flow.firstLineIndent+10 {
+		return flow.limit - flow.firstLineIndent
+	}
+	return flow.limit
+}
+
 func (flow *inlineFlow) append(glyph inlineGlyph) {
-	for len(flow.line) > 0 && flow.width+glyph.width > flow.limit {
+	// Inject zero-disk-mutation 0.12em visual micro-spacing at CJK <-> Latin/digit boundaries.
+	if flow.printer != nil && flow.printer.cjkVisualSpacing && glyph.vector == nil && !glyph.style.code && len(flow.line) > 0 {
+		prev := flow.line[len(flow.line)-1]
+		if prev.vector == nil && !prev.style.code && editorcore.NeedsCJKLatinGap(prev.value, glyph.value) {
+			gapMM := editorcore.MicroGapEM * inlineSize(flow.size, glyph.style) * 0.352778
+			flow.line[len(flow.line)-1].adjustMM += gapMM
+			flow.width += gapMM
+		}
+	}
+	for len(flow.line) > 0 && flow.width+glyph.width > flow.effectiveLimit() {
 		split := flow.lastBreak
 		if split == 0 {
 			split = len(flow.line)
+		}
+		// Apply CLREQ kinsoku (避头尾) prohibition across the boundary between line[:split] and line[split:]+glyph.
+		runes := make([]rune, len(flow.line)+1)
+		for i, g := range flow.line {
+			runes[i] = g.value
+		}
+		runes[len(flow.line)] = glyph.value
+		adjusted := cjktype.ChooseBreak(runes, split)
+		if adjusted > 0 && adjusted <= len(flow.line) {
+			split = adjusted
 		}
 		flow.draw(flow.line[:split])
 		flow.line = flow.line[split:]
@@ -131,7 +159,7 @@ func (flow *inlineFlow) append(glyph inlineGlyph) {
 	}
 	flow.line = append(flow.line, glyph)
 	flow.width += glyph.width
-	if unicode.IsSpace(glyph.value) || unicode.Is(unicode.Han, glyph.value) {
+	if unicode.IsSpace(glyph.value) || editorcore.IsCJKLetter(glyph.value) || cjktype.IsCJKPunct(glyph.value) {
 		flow.lastBreak = len(flow.line)
 	}
 	flow.content = true
@@ -140,8 +168,8 @@ func (flow *inlineFlow) append(glyph inlineGlyph) {
 func (flow *inlineFlow) remeasure() {
 	flow.width, flow.lastBreak = 0, 0
 	for index, glyph := range flow.line {
-		flow.width += glyph.width
-		if unicode.IsSpace(glyph.value) || unicode.Is(unicode.Han, glyph.value) {
+		flow.width += glyph.width + glyph.adjustMM
+		if unicode.IsSpace(glyph.value) || editorcore.IsCJKLetter(glyph.value) || cjktype.IsCJKPunct(glyph.value) {
 			flow.lastBreak = index + 1
 		}
 	}
@@ -166,6 +194,7 @@ func (flow *inlineFlow) draw(line []inlineGlyph) {
 	}
 	if flow.measureOnly {
 		flow.lines = append(flow.lines, append([]inlineGlyph(nil), line...))
+		flow.firstLineDone = true
 		return
 	}
 	up, down := flow.lineMetrics(line)
@@ -178,10 +207,14 @@ func (flow *inlineFlow) draw(line []inlineGlyph) {
 	}
 	y := flow.printer.pdf.GetY()
 	x := flow.x
+	if !flow.firstLineDone && flow.firstLineIndent > 0 && !flow.center {
+		x += flow.firstLineIndent
+	}
+	flow.firstLineDone = true
 	if flow.center {
 		width := float64(0)
 		for _, glyph := range line {
-			width += glyph.width
+			width += glyph.width + glyph.adjustMM
 		}
 		x += max(0, (flow.limit-width)/2)
 	}
@@ -206,6 +239,24 @@ func (flow *inlineFlow) drawAt(line []inlineGlyph, x, y, up float64) {
 	baseline := y + up
 	textUp, _ := flow.printer.inlineMetrics(flow.size)
 	pdf.SetXY(x, baseline-textUp)
+	// Compute CLREQ punctuation compression deltas for this line when enabled.
+	var punctDeltas []float32
+	if flow.printer != nil && flow.printer.punctOpts.Mode != cjktype.ModeOff && len(line) > 0 {
+		hasPunct := false
+		for _, g := range line {
+			if g.vector == nil && !g.style.code && cjktype.IsCJKPunct(g.value) {
+				hasPunct = true
+				break
+			}
+		}
+		if hasPunct {
+			runes := make([]rune, len(line))
+			for i, g := range line {
+				runes[i] = g.value
+			}
+			punctDeltas = cjktype.Adjust(runes, flow.printer.punctOpts)
+		}
+	}
 	for start := 0; start < len(line); {
 		if glyph := line[start]; glyph.vector != nil {
 			x, textY := pdf.GetXY()
@@ -214,15 +265,28 @@ func (flow *inlineFlow) drawAt(line []inlineGlyph, x, y, up float64) {
 			start++
 			continue
 		}
+		deltaAt := func(idx int) float64 {
+			d := line[idx].adjustMM
+			if idx < len(punctDeltas) && punctDeltas[idx] != 0 && !line[idx].style.code {
+				d += float64(punctDeltas[idx]) * inlineSize(flow.size, line[idx].style) * 0.352778 * 0.5
+			}
+			return d
+		}
 		end := start + 1
-		for end < len(line) && line[end].vector == nil && line[end].style == line[start].style {
-			end++
+		if deltaAt(start) == 0 {
+			for end < len(line) && line[end].vector == nil && line[end].style == line[start].style && deltaAt(end) == 0 {
+				end++
+			}
 		}
 		var value strings.Builder
 		for _, glyph := range line[start:end] {
 			value.WriteRune(glyph.value)
 		}
 		flow.printer.segment(value.String(), line[start].style, flow.size)
+		if adj := deltaAt(end - 1); adj != 0 {
+			cx, cy := pdf.GetXY()
+			pdf.SetXY(max(flow.x, cx+adj), cy)
+		}
 		start = end
 	}
 }

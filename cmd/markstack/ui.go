@@ -491,6 +491,9 @@ func (state *model) setViewMode(mode viewMode) {
 	if !state.canUseViewMode(mode) || !state.flushCardDraft() {
 		return
 	}
+	if state.mode != mode && state.aux.diag != nil {
+		state.aux.diag.IncModeSwitch()
+	}
 	state.mode = mode
 	if mode != readMode {
 		state.readingSelection.Clear()

@@ -52,6 +52,8 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 		FooterPageNumbers: state.preferences.PDFFooter,
 		IncludeTOC:        !state.preferences.HidePDFTOC,
 		Preset:            state.preferences.PDFPreset,
+		CJKVisualSpacing:  state.preferences.CJKVisualSpacing,
+		PunctCompression:  state.preferences.EffectivePunctCompression(),
 	}
 	var data []byte
 	if current.Kind == workspace.RichHTMLKind {
@@ -83,6 +85,9 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 		state.message = errText
 		state.showToast(errText, errText)
 		return
+	}
+	if state.aux.diag != nil {
+		state.aux.diag.IncExportPDF()
 	}
 	state.message = state.local("已导出 PDF: ", "Exported PDF: ") + filepath.Base(path)
 	state.showToast("已导出 PDF", "Exported PDF")

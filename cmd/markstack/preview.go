@@ -148,6 +148,7 @@ type previewStyleKey struct {
 	readingTheme, bodyFont         string
 	night                          bool
 	cjkSpacing                     bool
+	punctCompression               string
 	mode                           viewMode
 	monoFace                       gfx.MonoFace
 }
@@ -202,6 +203,7 @@ type previewView struct {
 	lazyMixed           map[int][]inlinePreviewPart
 	lazyActiveTable     *tableEditor
 	cjkVisualSpacing    bool
+	punctCompression    string
 	resolveTransclusion func(target, section string) (title, body string, ok bool)
 	isDetailsOpen       func(blockStart int, defaultOpen bool) bool
 	onToggleDetails     func(blockStart int, nextOpen bool)
@@ -216,6 +218,7 @@ type previewLayoutKey struct {
 	readingTheme, lineSpacing, editorWidth string
 	bodyFont                               string
 	night, formatted, cjkSpacing           bool
+	punctCompression                       string
 	mode                                   viewMode
 	editingInline                          int
 	codeBlockActive                        bool
@@ -426,7 +429,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 	view.layoutKey = previewLayoutKey{}
 	styleKey := previewStyleKey{
 		documentID: view.documentID, width: width, size: style.Size, lineHeight: style.LineHeight,
-		scale: canvas.PixelScale(), readingTheme: view.readingTheme, night: view.night, cjkSpacing: view.cjkVisualSpacing, mode: view.mode, monoFace: style.MonoFace,
+		scale: canvas.PixelScale(), readingTheme: view.readingTheme, night: view.night, cjkSpacing: view.cjkVisualSpacing, punctCompression: view.punctCompression, mode: view.mode, monoFace: style.MonoFace,
 	}
 	oldBlocks := view.blocks
 	canReuseAny := styleKey == view.prevStyleKey && len(oldBlocks) > 0 && view.source != ""

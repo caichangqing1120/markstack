@@ -19,6 +19,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/editing"
+	"markstack/internal/editorcore"
 	"markstack/internal/imagehost"
 	mdcommand "markstack/internal/markdownedit/command"
 	"markstack/internal/session"
@@ -81,6 +82,27 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 	if historyTraversal && !current.Composing() && len(state.imageRenames[current.ID]) > 0 {
 		state.stepMarkdownEdit(current, event.Command == app.TextUndo)
 		return app.TextStateOf(current.Editor), nil
+	}
+	if event.Kind == app.TextInsert && len(event.Text) == 1 && state.preferences.SmartPunctuation && !current.Composing() {
+		sel := current.Editor.Selection()
+		if sel.Start == sel.End {
+			caretByte := current.Editor.ByteOffset(sel.Start)
+			lineStart := caretByte
+			for lineStart > 0 && before[lineStart-1] != '\n' && before[lineStart-1] != '\r' {
+				lineStart--
+			}
+			res := editorcore.TransformSmartPunct(before[lineStart:caretByte], event.Text, !state.systemEnglish && state.preferences.Language != "en")
+			if res.Matched {
+				delRunes := utf8.RuneCountInString(before[caretByte-res.DeleteBeforeBytes : caretByte])
+				if delRunes > 0 {
+					current.Editor.ReplaceRange(text.Range{Start: sel.Start - delRunes, End: sel.Start}, res.Insert)
+				} else {
+					current.Editor.Insert(res.Insert)
+				}
+				state.checkWikiLinkTrigger()
+				return app.TextStateOf(current.Editor), nil
+			}
+		}
 	}
 	event.Apply(current.Editor)
 	state.checkWikiLinkTrigger()

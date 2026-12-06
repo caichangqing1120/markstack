@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
+	"markstack/internal/exporthtml"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
@@ -64,6 +65,9 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "导出 HTML", en: "Export HTML", run: state.exportActiveHTML},
 		{zh: "导出长图 PNG", en: "Export Long Image (PNG)", run: state.exportActivePNG},
 		{zh: "导出分享卡片 PNG", en: "Export Share Card (PNG)", run: state.exportActiveShareCard},
+		{zh: "复制到公众号", en: "Copy for WeChat", run: func() { copyActiveForPublish(state, exporthtml.PublishWeChat) }},
+		{zh: "复制到知乎", en: "Copy for Zhihu", run: func() { copyActiveForPublish(state, exporthtml.PublishZhihu) }},
+		{zh: "复制富文本（通用）", en: "Copy Rich Text (Generic)", run: func() { copyActiveForPublish(state, exporthtml.PublishGeneric) }},
 		{zh: "复制为富文本 HTML", en: "Copy as Rich Text HTML", run: state.copyActiveAsRichHTML},
 		{zh: "本地历史版本", en: "Local Version History", run: state.openLocalHistory},
 		{zh: "打开欢迎指南", en: "Open Welcome Guide", run: state.openWelcomeGuide},

@@ -10,6 +10,8 @@ import (
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
+	"markstack/internal/cjktype"
+	"markstack/internal/editorcore"
 	"markstack/internal/exporthtml"
 	"runtime"
 	"strconv"
@@ -55,13 +57,18 @@ func RenderRichHTMLWithOptions(source []byte, loadImage func(string) ([]byte, er
 
 type pageRenderer struct {
 	pdfLayout
-	pdf           *fpdf.Fpdf
-	images        pdfImages
-	adam7Images   map[string]registeredImage
-	vectors       []pdfVector
-	outlineLevels []int
-	toc           *tableOfContents
-	leftInset     float64
+	pdf              *fpdf.Fpdf
+	images           pdfImages
+	adam7Images      map[string]registeredImage
+	vectors          []pdfVector
+	outlineLevels    []int
+	toc              *tableOfContents
+	leftInset        float64
+	cjkVisualSpacing bool
+	punctOpts        cjktype.Options
+	docLang          string
+	figureSeq        int
+	tableSeq         int
 }
 
 func (printer *pageRenderer) contentX() float64 { return printer.margin + printer.leftInset }
@@ -100,19 +107,22 @@ type inlineGlyph struct {
 	style        inlineStyle
 	vector       *pdfVector
 	width, scale float64
+	adjustMM     float64 // negative for CLREQ punctuation trim, positive for 0.12em CJK-Latin gap
 }
 
 type inlineFlow struct {
-	printer        *pageRenderer
-	line           []inlineGlyph
-	width          float64
-	lastBreak      int
-	content        bool
-	x, limit, size float64
-	lines          [][]inlineGlyph
-	measureOnly    bool
-	center         bool
-	onFirstLine    func()
+	printer         *pageRenderer
+	line            []inlineGlyph
+	width           float64
+	lastBreak       int
+	content         bool
+	x, limit, size  float64
+	lines           [][]inlineGlyph
+	measureOnly     bool
+	center          bool
+	firstLineIndent float64
+	firstLineDone   bool
+	onFirstLine     func()
 }
 
 func render(safeHTML, font []byte) ([]byte, error) {
@@ -135,10 +145,30 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		return nil, errors.New("sanitized HTML has no main element")
 	}
 	pdf := fpdf.New("P", "mm", "A4", "")
-	printer := pageRenderer{pdf: pdf, pdfLayout: layoutForPreset(options.Preset)}
-	pdf.SetMargins(printer.margin, printer.margin, printer.margin)
-	pdf.SetAutoPageBreak(true, printer.margin)
-	pdf.SetTitle("墨栈导出", true)
+	layout := layoutForPreset(options.Preset)
+	docLang := options.Language
+	if docLang == "" {
+		docLang = editorcore.DetectDocumentLanguage(visible(main))
+	}
+	if docLang == "en" && options.Preset == "official" {
+		layout.firstLineIndentEM = 0
+	} else if docLang == "en" && options.Preset == "academic" {
+		layout.firstLineIndentEM = 1.5
+	}
+	printer := pageRenderer{
+		pdf:              pdf,
+		pdfLayout:        layout,
+		cjkVisualSpacing: options.CJKVisualSpacing,
+		punctOpts:        cjktype.OptionsForMode(options.PunctCompression),
+		docLang:          docLang,
+	}
+	pdf.SetMargins(printer.margin, printer.effectiveTop(), printer.margin)
+	pdf.SetAutoPageBreak(true, printer.effectiveBottom())
+	pdfTitle := "墨栈导出"
+	if docLang == "en" {
+		pdfTitle = "MarkStack Export"
+	}
+	pdf.SetTitle(pdfTitle, true)
 	pdf.SetCreator("MarkStack", true)
 	if err := callPDF("PDF TrueType 字体载入失败", func() error {
 		pdf.AddUTF8FontFromBytes("Unicode", "", font)
@@ -458,10 +488,22 @@ func (printer *pageRenderer) paragraph(node *htmlnode.Node) error {
 			break
 		}
 	}
-	if plain {
+	indentMM := 0.0
+	if printer.leftInset == 0 && printer.firstLineIndentEM > 0 {
+		indentMM = printer.firstLineIndentEM * printer.bodySize * 0.352778
+	}
+	useCJKFlow := printer.cjkVisualSpacing || indentMM > 0 || printer.punctOpts.Mode != cjktype.ModeOff
+	if plain && !useCJKFlow {
 		return printer.text(visible(node), printer.bodySize, 6*printer.lineScale, 3)
 	}
-	return printer.formatted(node, printer.contentX(), printer.contentWidth(), printer.bodySize, "", 3)
+	flow := inlineFlow{
+		printer:         printer,
+		x:               printer.contentX(),
+		limit:           printer.contentWidth(),
+		size:            printer.bodySize,
+		firstLineIndent: indentMM,
+	}
+	return flow.render(node, "", 3)
 }
 
 func (printer *pageRenderer) formatted(node *htmlnode.Node, x, width, size float64, prefix string, after float64) error {

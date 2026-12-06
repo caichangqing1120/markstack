@@ -42,7 +42,11 @@ func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string,
 	source = state.expandWorkspaceBibTeXForExport(current, source)
 	var data []byte
 	var err error
-	opts := exporthtml.Options{BodyFont: state.preferences.BodyFont}
+	opts := exporthtml.Options{
+		BodyFont:         state.preferences.BodyFont,
+		CJKVisualSpacing: state.preferences.CJKVisualSpacing,
+		PunctCompression: state.preferences.EffectivePunctCompression(),
+	}
 	if current.Kind == workspace.RichHTMLKind {
 		data, err = exporthtml.RenderRichHTMLWithOptions(source, loadImage, opts)
 	} else {
@@ -72,6 +76,9 @@ func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string,
 		state.message = errText
 		state.showToast(errText, errText)
 		return
+	}
+	if state.aux.diag != nil {
+		state.aux.diag.IncExportHTML()
 	}
 	state.message = state.local("已导出 HTML: ", "Exported HTML: ") + filepath.Base(path)
 	state.showToast("已导出 HTML", "Exported HTML")

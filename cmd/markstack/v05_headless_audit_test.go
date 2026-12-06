@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -23,6 +24,7 @@ import (
 	"github.com/vivaui/viva/keymap"
 
 	"markstack/internal/aiclient"
+	"markstack/internal/cjktype"
 	"markstack/internal/editproposal"
 	"markstack/internal/exporthtml"
 	"markstack/internal/mcpserver"
@@ -80,9 +82,28 @@ func assertV05LayoutClean(t *testing.T, hs *headless.Session, driver *app.Driver
 				(strings.Contains(problem.Detail, `"☐"`) || strings.Contains(problem.Detail, `"☑"`)) {
 				continue
 			}
+			// CLREQ ModeAll intentionally tightens full-width CJK punctuation em-boxes
+			// on fonts that report 1em glyph advances (e.g. Linux/Windows CJK fonts).
+			if problem.Kind == headless.LayoutOverlap && isCJKPunctCompressionOverlap(problem) {
+				continue
+			}
 			t.Fatalf("%s layout violation: %+v", label, problem)
 		}
 	}
+}
+
+func isCJKPunctCompressionOverlap(problem headless.LayoutProblem) bool {
+	r1, n1 := utf8.DecodeRuneInString(problem.Text)
+	if n1 == 0 || n1 != len(problem.Text) || !cjktype.IsCJKPunct(r1) {
+		return false
+	}
+	const prefix = `is drawn over "`
+	if !strings.HasPrefix(problem.Detail, prefix) || !strings.HasSuffix(problem.Detail, `"`) {
+		return false
+	}
+	other := problem.Detail[len(prefix) : len(problem.Detail)-1]
+	r2, n2 := utf8.DecodeRuneInString(other)
+	return n2 > 0 && n2 == len(other) && cjktype.IsCJKPunct(r2) && problem.Bounds.Width <= 14
 }
 
 func snapshotContainsText(hs *headless.Session, needle string) bool {

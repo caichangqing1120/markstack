@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -70,7 +71,7 @@ func TestConfigAndSecretsPrivateRoundTrip(t *testing.T) {
 	if gotCfg != cfg || gotSec != secrets {
 		t.Fatalf("mismatch cfg=%+v sec=%+v", gotCfg, gotSec)
 	}
-	if info, err := os.Stat(store.SecretsFile()); err != nil || info.Mode().Perm() != 0600 {
+	if info, err := os.Stat(store.SecretsFile()); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatalf("secrets mode=%v err=%v", info, err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +55,7 @@ func TestAutoSaveDebouncesNamedBOMCRLFMarkdown(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, want) || document.Dirty() {
 		t.Fatalf("auto-save lost BOM/CRLF or dirty state: %q, %v dirty=%v", data, err, document.Dirty())
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0640 {
+	if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 		t.Fatalf("auto-save changed mode: %v, %v", info, err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -74,7 +75,7 @@ func TestMenuExportRestoresEditingFocus(test *testing.T) {
 					if data, err := os.ReadFile(source); err != nil || !bytes.Equal(data, encode(original)) {
 						context.Fatalf("export changed source bytes: %v", err)
 					}
-					if info, err := os.Stat(source); err != nil || info.Mode().Perm() != 0640 {
+					if info, err := os.Stat(source); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 						context.Fatal("export changed source permissions")
 					}
 					if result.err == nil {

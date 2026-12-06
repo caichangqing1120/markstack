@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -105,7 +106,7 @@ func TestMarkdownReadLayoutRemeasuresOnlyWhenInputsChange(test *testing.T) {
 		test.Fatalf("Read changes on disk: %v", err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o640 {
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
 		test.Fatalf("Read changes file mode: %v %v", info, err)
 	}
 }

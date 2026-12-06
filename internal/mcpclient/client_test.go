@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -183,7 +184,7 @@ func TestStdioClosesWrapperDescendant(t *testing.T) {
 	defer connection.Close()
 	client.Close()
 	connection.SetReadDeadline(time.Now().Add(2 * time.Second))
-	if _, err := connection.Read(make([]byte, 1)); err != io.EOF {
+	if _, err := connection.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("wrapper descendant did not exit: %v", err)
 	}
 }

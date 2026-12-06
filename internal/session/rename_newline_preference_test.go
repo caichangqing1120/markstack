@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -53,7 +54,7 @@ func TestRenameAfterLineFreeSaveKeepsNewlinePreference(test *testing.T) {
 								context.Fatalf("unexpected bytes at %s: %q, err=%v", path, data, err)
 							}
 							info, err := os.Stat(path)
-							if err != nil || info.Mode().Perm() != mode {
+							if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != mode {
 								context.Fatalf("unexpected mode at %s: %v, err=%v", path, info, err)
 							}
 						}

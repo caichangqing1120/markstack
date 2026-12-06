@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -74,7 +75,7 @@ func assertSourceIndentSavedBytes(test *testing.T, filename, body string, bom bo
 		test.Fatalf("saved bytes = %q, want %q, err=%v", got, want, err)
 	}
 	info, err := os.Stat(filename)
-	if err != nil || info.Mode().Perm() != 0640 {
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 		test.Fatalf("saved permissions = %v, err=%v", info, err)
 	}
 }

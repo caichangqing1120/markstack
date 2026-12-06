@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -62,7 +63,7 @@ func (fixture findHistoryFixture) checkDisk(test *testing.T, source string) {
 	}
 	data, err := os.ReadFile(fixture.filename)
 	info, statErr := os.Stat(fixture.filename)
-	if err != nil || statErr != nil || !bytes.Equal(data, []byte(source)) || info.Mode().Perm() != 0640 {
+	if err != nil || statErr != nil || !bytes.Equal(data, []byte(source)) || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 		test.Fatalf("saved bytes=%q want=%q read=%v stat=%v", data, source, err, statErr)
 	}
 }

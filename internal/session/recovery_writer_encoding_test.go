@@ -42,7 +42,7 @@ func TestRecoveryStoreWritesMarkupHeavyDraft(t *testing.T) {
 		t.Fatalf("v1 journal did not round-trip the drafts: %v", err)
 	}
 	info, err := os.Stat(store.Path)
-	if err != nil || info.Mode().Perm() != 0600 || info.Size() > maxRecoveryBytes {
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 || info.Size() > maxRecoveryBytes {
 		t.Fatalf("unexpected journal size or permissions: %v, %v", info, err)
 	}
 	wire, err := os.ReadFile(store.Path)
@@ -59,7 +59,7 @@ func TestRecoveryStoreWritesMarkupHeavyDraft(t *testing.T) {
 		}
 		data, err := os.ReadFile(paths[index])
 		stat, statErr := os.Stat(paths[index])
-		if err != nil || statErr != nil || string(data) != "\xef\xbb\xbf"+saved[index] || stat.Mode().Perm() != 0640 {
+		if err != nil || statErr != nil || string(data) != "\xef\xbb\xbf"+saved[index] || runtime.GOOS != "windows" && stat.Mode().Perm() != 0640 {
 			t.Fatalf("source %d changed: %v, %v", index, err, statErr)
 		}
 	}

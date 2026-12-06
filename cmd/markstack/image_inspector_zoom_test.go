@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -87,7 +88,7 @@ func TestImageInspectorZoomLimitStaysAnchoredToFit(test *testing.T) {
 				if stored, err := os.ReadFile(file.path); err != nil || !bytes.Equal(stored, file.want) {
 					subtest.Fatalf("zoom changed disk bytes: %v", err)
 				}
-				if info, err := os.Stat(file.path); err != nil || info.Mode().Perm() != 0o640 {
+				if info, err := os.Stat(file.path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
 					subtest.Fatalf("zoom changed file permissions: %v, %v", info, err)
 				}
 			}

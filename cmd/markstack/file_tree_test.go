@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/vivaui/viva/app"
@@ -207,7 +208,7 @@ func TestFileTreeRenameDistinguishesTargetFromSourceConflict(test *testing.T) {
 			if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, disk) {
 				test.Fatalf("source bytes=%q, err=%v", data, err)
 			}
-			if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0640 {
+			if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 				test.Fatalf("source mode changed: %v, err=%v", info, err)
 			}
 			if scenario.occupied {

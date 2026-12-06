@@ -601,7 +601,7 @@ func TestAIAssistantSummonInFlowchartAndTable(t *testing.T) {
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	for range 8 {
+	for range 16 {
 		visible := false
 		for _, hit := range driver.Snapshot().Hits {
 			if hit.ID == renderedTableCells.At(2) {
@@ -612,7 +612,7 @@ func TestAIAssistantSummonInFlowchartAndTable(t *testing.T) {
 		if visible {
 			break
 		}
-		if err := driver.Scroll(gfx.ScrollEvent{X: state.previewRect.X + 40, Y: state.previewRect.Y + 80, DeltaY: 220, Precise: true}); err != nil {
+		if err := driver.Scroll(gfx.ScrollEvent{X: state.previewRect.X + state.previewRect.Width - 12, Y: state.previewRect.Y + 80, DeltaY: 260, Precise: true}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -67,6 +67,7 @@ func (w *Watcher) runRDCW(ctx context.Context, handle, eventHandle windows.Handl
 			go w.runPollLoop(ctx, raw, nil, w.opts.PollInterval)
 			return
 		}
+		w.markReady()
 		for {
 			waitRes, _ := windows.WaitForSingleObject(eventHandle, 150)
 			if waitRes == windows.WAIT_OBJECT_0 {

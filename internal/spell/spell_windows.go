@@ -22,30 +22,29 @@ var (
 )
 
 type comObject struct {
-	vtbl *uintptr
+	vtbl *[16]uintptr
 }
 
-func vtblEntry(obj uintptr, index uintptr) uintptr {
-	vtbl := *(*uintptr)(unsafe.Pointer(obj))
-	return *(*uintptr)(unsafe.Pointer(vtbl + index*unsafe.Sizeof(uintptr(0))))
+func vtblEntry(obj *comObject, index int) uintptr {
+	return obj.vtbl[index]
 }
 
-func comRelease(obj uintptr) {
-	if obj != 0 {
-		_, _, _ = syscall.SyscallN(vtblEntry(obj, 2), obj)
+func comRelease(obj *comObject) {
+	if obj != nil {
+		_, _, _ = syscall.SyscallN(vtblEntry(obj, 2), uintptr(unsafe.Pointer(obj)))
 	}
 }
 
 type windowsChecker struct {
 	mu      sync.Mutex
 	dict    *userDictionary
-	checker uintptr // ISpellChecker*
+	checker *comObject // ISpellChecker*
 }
 
 func newPlatformChecker(dict *userDictionary) Checker {
 	// COINIT_MULTITHREADED = 0x0
 	_, _, _ = procCoInitializeEx.Call(0, 0)
-	var factory uintptr
+	var factory *comObject
 	hr, _, _ := procCoCreateInstance.Call(
 		uintptr(unsafe.Pointer(&clsidSpellFactory)),
 		0,
@@ -53,7 +52,7 @@ func newPlatformChecker(dict *userDictionary) Checker {
 		uintptr(unsafe.Pointer(&iidISpellCheckerFactory)),
 		uintptr(unsafe.Pointer(&factory)),
 	)
-	if int32(hr) < 0 || factory == 0 {
+	if int32(hr) < 0 || factory == nil {
 		return &unavailableChecker{reason: "ISpellChecker COM unavailable", dict: dict}
 	}
 	defer comRelease(factory)
@@ -63,20 +62,20 @@ func newPlatformChecker(dict *userDictionary) Checker {
 		return &unavailableChecker{reason: "ISpellChecker lang error", dict: dict}
 	}
 	// ISpellCheckerFactory::CreateSpellChecker is vtable slot 5 (IUnknown 0..2, SupportedLanguages 3, IsSupported 4, CreateSpellChecker 5).
-	var checker uintptr
-	hr, _, _ = syscall.SyscallN(vtblEntry(factory, 5), factory, uintptr(unsafe.Pointer(langPtr)), uintptr(unsafe.Pointer(&checker)))
-	if int32(hr) < 0 || checker == 0 {
+	var checker *comObject
+	hr, _, _ = syscall.SyscallN(vtblEntry(factory, 5), uintptr(unsafe.Pointer(factory)), uintptr(unsafe.Pointer(langPtr)), uintptr(unsafe.Pointer(&checker)))
+	if int32(hr) < 0 || checker == nil {
 		return &unavailableChecker{reason: "ISpellChecker en-US unavailable", dict: dict}
 	}
 	return &windowsChecker{dict: dict, checker: checker}
 }
 
-func (c *windowsChecker) Available() bool { return c.checker != 0 }
+func (c *windowsChecker) Available() bool { return c.checker != nil }
 func (c *windowsChecker) Backend() string { return "ISpellChecker" }
 
 func (c *windowsChecker) Check(ctx context.Context, text string, _ string) []Misspelling {
 	tokens := ExtractLatinTokens(text)
-	if len(tokens) == 0 || c.checker == 0 {
+	if len(tokens) == 0 || c.checker == nil {
 		return nil
 	}
 	c.mu.Lock()
@@ -97,15 +96,15 @@ func (c *windowsChecker) Check(ctx context.Context, text string, _ string) []Mis
 			continue
 		}
 		// ISpellChecker::Check is vtable slot 4 (0..2 IUnknown, 3 get_LanguageTag, 4 Check).
-		var enumErrors uintptr
-		hr, _, _ := syscall.SyscallN(vtblEntry(c.checker, 4), c.checker, uintptr(unsafe.Pointer(wPtr)), uintptr(unsafe.Pointer(&enumErrors)))
-		if int32(hr) < 0 || enumErrors == 0 {
+		var enumErrors *comObject
+		hr, _, _ := syscall.SyscallN(vtblEntry(c.checker, 4), uintptr(unsafe.Pointer(c.checker)), uintptr(unsafe.Pointer(wPtr)), uintptr(unsafe.Pointer(&enumErrors)))
+		if int32(hr) < 0 || enumErrors == nil {
 			continue
 		}
 		// IEnumSpellingError::Next is vtable slot 3.
-		var spErr uintptr
-		hrNext, _, _ := syscall.SyscallN(vtblEntry(enumErrors, 3), enumErrors, uintptr(unsafe.Pointer(&spErr)))
-		if hrNext == 0 && spErr != 0 {
+		var spErr *comObject
+		hrNext, _, _ := syscall.SyscallN(vtblEntry(enumErrors, 3), uintptr(unsafe.Pointer(enumErrors)), uintptr(unsafe.Pointer(&spErr)))
+		if hrNext == 0 && spErr != nil {
 			out = append(out, Misspelling{Start: tok.Start, End: tok.End, Word: tok.Word})
 			comRelease(spErr)
 		}
@@ -115,7 +114,7 @@ func (c *windowsChecker) Check(ctx context.Context, text string, _ string) []Mis
 }
 
 func (c *windowsChecker) Suggest(word, _ string) []string {
-	if word == "" || c.checker == 0 {
+	if word == "" || c.checker == nil {
 		return nil
 	}
 	c.mu.Lock()
@@ -128,9 +127,9 @@ func (c *windowsChecker) Suggest(word, _ string) []string {
 		return nil
 	}
 	// ISpellChecker::Suggest is vtable slot 5.
-	var enumStr uintptr
-	hr, _, _ := syscall.SyscallN(vtblEntry(c.checker, 5), c.checker, uintptr(unsafe.Pointer(wPtr)), uintptr(unsafe.Pointer(&enumStr)))
-	if int32(hr) < 0 || enumStr == 0 {
+	var enumStr *comObject
+	hr, _, _ := syscall.SyscallN(vtblEntry(c.checker, 5), uintptr(unsafe.Pointer(c.checker)), uintptr(unsafe.Pointer(wPtr)), uintptr(unsafe.Pointer(&enumStr)))
+	if int32(hr) < 0 || enumStr == nil {
 		return nil
 	}
 	defer comRelease(enumStr)
@@ -138,7 +137,7 @@ func (c *windowsChecker) Suggest(word, _ string) []string {
 	for len(out) < 6 {
 		var sPtr *uint16
 		var fetched uint32
-		hrNext, _, _ := syscall.SyscallN(vtblEntry(enumStr, 3), enumStr, 1, uintptr(unsafe.Pointer(&sPtr)), uintptr(unsafe.Pointer(&fetched)))
+		hrNext, _, _ := syscall.SyscallN(vtblEntry(enumStr, 3), uintptr(unsafe.Pointer(enumStr)), 1, uintptr(unsafe.Pointer(&sPtr)), uintptr(unsafe.Pointer(&fetched)))
 		if hrNext != 0 || fetched == 0 || sPtr == nil {
 			break
 		}
@@ -149,13 +148,13 @@ func (c *windowsChecker) Suggest(word, _ string) []string {
 }
 
 func (c *windowsChecker) Learn(word string) error {
-	if word != "" && c.checker != 0 {
+	if word != "" && c.checker != nil {
 		c.mu.Lock()
 		runtime.LockOSThread()
 		_, _, _ = procCoInitializeEx.Call(0, 0)
 		if wPtr, err := windows.UTF16PtrFromString(word); err == nil {
 			// ISpellChecker::Add is vtable slot 6.
-			_, _, _ = syscall.SyscallN(vtblEntry(c.checker, 6), c.checker, uintptr(unsafe.Pointer(wPtr)))
+			_, _, _ = syscall.SyscallN(vtblEntry(c.checker, 6), uintptr(unsafe.Pointer(c.checker)), uintptr(unsafe.Pointer(wPtr)))
 		}
 		runtime.UnlockOSThread()
 		c.mu.Unlock()

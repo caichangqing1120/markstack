@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/vivaui/viva/app"
@@ -140,7 +141,7 @@ func TestExportRechecksSourceAfterPicker(t *testing.T) {
 					if source, err := os.ReadFile(verifyPath); err != nil || !bytes.Equal(source, wantSource) {
 						t.Fatalf("source bytes changed: %q, error=%v", source, err)
 					}
-					if info, err := os.Stat(verifyPath); err != nil || info.Mode().Perm() != 0640 {
+					if info, err := os.Stat(verifyPath); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 						t.Fatalf("source permission changed: %v, error=%v", info, err)
 					}
 					if calls != wantCalls {
@@ -163,7 +164,7 @@ func TestExportRechecksSourceAfterPicker(t *testing.T) {
 						if err != nil || len(data) == 0 || bytes.Equal(data, sentinel) {
 							t.Fatalf("confirmed existing regular target was not replaced: len=%d error=%v status=%q", len(data), err, state.message)
 						}
-						if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0600 {
+						if info, err := os.Stat(target); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 							t.Fatalf("existing target permission changed: %v, error=%v", info, err)
 						}
 						return

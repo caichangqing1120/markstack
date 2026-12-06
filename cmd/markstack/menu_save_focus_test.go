@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -182,7 +183,7 @@ func TestMenuSaveRestoresOrdinaryEditorFocus(test *testing.T) {
 					if data, err := os.ReadFile(filename); err != nil || !bytes.Equal(data, encode(diskExpected)) {
 						context.Fatalf("original-path bytes=%q want=%q err=%v", data, encode(diskExpected), err)
 					}
-					if info, err := os.Stat(filename); err != nil || info.Mode().Perm() != 0640 {
+					if info, err := os.Stat(filename); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 						context.Fatal("original permissions changed")
 					}
 					if operation == "save-as" || operation == "menu-keyboard-as" {

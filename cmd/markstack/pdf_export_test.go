@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode"
@@ -127,7 +128,7 @@ func TestPDFExportUnsupportedTextPreservesDraftAndPicker(t *testing.T) {
 			if stored, err := os.ReadFile(path); err != nil || !bytes.Equal(stored, original) {
 				t.Fatalf("refused export changed source bytes: %v", err)
 			}
-			if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o640 {
+			if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
 				t.Fatalf("refused export changed source permissions: %v", err)
 			}
 			document.Replace(strings.Replace(fixture.draft, fixture.unsupported, "\u4e2d\u6587", 1))
@@ -194,7 +195,7 @@ func TestPDFExportIncompleteOptionalFontPreservesDraftAndPicker(t *testing.T) {
 		if stored, err := os.ReadFile(fixture.path); err != nil || !bytes.Equal(stored, fixture.data) {
 			t.Fatalf("export changed input bytes: %v", err)
 		}
-		if info, err := os.Stat(fixture.path); err != nil || info.Mode().Perm() != fixture.mode {
+		if info, err := os.Stat(fixture.path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != fixture.mode {
 			t.Fatalf("export changed input permissions: %v", err)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -140,7 +141,7 @@ func TestCrossKindSaveContract(t *testing.T) {
 					t.Fatal(err)
 				}
 				requireBytes(t, path, original, "no-op save bytes")
-				if saved.Mode().Perm() != 0640 {
+				if runtime.GOOS != "windows" && saved.Mode().Perm() != 0640 {
 					t.Fatalf("no-op save changed permissions to %v", saved.Mode().Perm())
 				}
 				if !os.SameFile(opened, saved) {
@@ -390,7 +391,7 @@ func TestCrossKindSaveConflictKeepsDraft(t *testing.T) {
 				t.Fatalf("write failure lost the draft: %q dirty=%v path=%q", document.Text(), document.Dirty(), document.Path)
 			}
 		})
-		if os.Geteuid() == 0 {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 			continue
 		}
 		t.Run(fixture.name+"/permission write failure", func(t *testing.T) {

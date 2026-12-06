@@ -71,6 +71,7 @@ func (w *Watcher) runInotify(ctx context.Context, fd int, raw chan Event) {
 		go w.runPollLoop(ctx, raw, nil, w.opts.PollInterval)
 		return
 	}
+	w.markReady()
 
 	buf := make([]byte, 64<<10)
 	pollFds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}

@@ -16,8 +16,8 @@ type linuxHunspellChecker struct {
 	dict    *userDictionary
 	handle  uintptr
 	spellFn func(uintptr, string) int32
-	suggFn  func(uintptr, *uintptr, string) int32
-	freeFn  func(uintptr, *uintptr, int32)
+	suggFn  func(uintptr, ***byte, string) int32
+	freeFn  func(uintptr, ***byte, int32)
 	addFn   func(uintptr, string) int32
 }
 
@@ -39,8 +39,8 @@ func newPlatformChecker(dict *userDictionary) Checker {
 	}
 	var createFn func(string, string) uintptr
 	var spellFn func(uintptr, string) int32
-	var suggFn func(uintptr, *uintptr, string) int32
-	var freeFn func(uintptr, *uintptr, int32)
+	var suggFn func(uintptr, ***byte, string) int32
+	var freeFn func(uintptr, ***byte, int32)
 	var addFn func(uintptr, string) int32
 	purego.RegisterLibFunc(&createFn, lib, "Hunspell_create")
 	purego.RegisterLibFunc(&spellFn, lib, "Hunspell_spell")
@@ -110,17 +110,17 @@ func (c *linuxHunspellChecker) Suggest(word, _ string) []string {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	var listPtr uintptr
+	var listPtr **byte
 	n := c.suggFn(c.handle, &listPtr, word)
-	if n <= 0 || listPtr == 0 {
+	if n <= 0 || listPtr == nil {
 		return nil
 	}
 	defer c.freeFn(c.handle, &listPtr, n)
 	limit := min(int(n), 6)
-	ptrs := unsafe.Slice((*uintptr)(unsafe.Pointer(listPtr)), limit)
+	ptrs := unsafe.Slice(listPtr, limit)
 	out := make([]string, 0, limit)
 	for _, p := range ptrs {
-		if p == 0 {
+		if p == nil {
 			continue
 		}
 		if s := cStringToGo(p); s != "" {
@@ -130,16 +130,14 @@ func (c *linuxHunspellChecker) Suggest(word, _ string) []string {
 	return out
 }
 
-func cStringToGo(p uintptr) string {
-	var buf []byte
-	for i := uintptr(0); i < 128; i++ {
-		b := *(*byte)(unsafe.Pointer(p + i))
+func cStringToGo(p *byte) string {
+	raw := unsafe.Slice(p, 128)
+	for i, b := range raw {
 		if b == 0 {
-			break
+			return string(raw[:i])
 		}
-		buf = append(buf, b)
 	}
-	return string(buf)
+	return string(raw)
 }
 
 func (c *linuxHunspellChecker) Learn(word string) error {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/vivaui/viva/app"
@@ -106,7 +107,7 @@ func TestApplicationQuitPendingCompositionRequiresDecision(test *testing.T) {
 						if data, err := os.ReadFile(filename); err != nil || !bytes.Equal(data, encode(original)) {
 							context.Fatalf("Quit wrote source/preedit to disk: %q / %v", data, err)
 						}
-						if info, err := os.Stat(filename); err != nil || info.Mode().Perm() != 0640 {
+						if info, err := os.Stat(filename); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 							context.Fatal("Quit changed file permissions")
 						}
 						cancelCompositionFixture(context, state, owner)

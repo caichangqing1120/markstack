@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -436,7 +437,7 @@ func TestHTMLExportLongMixedDraftIsCompleteAndLeavesIdentityUntouched(t *testing
 	if afterInfo, err := os.Stat(path); err != nil || !afterInfo.ModTime().Equal(beforeInfo.ModTime()) || afterInfo.Mode() != beforeInfo.Mode() {
 		t.Fatalf("export touched the source file metadata: %v, %v", afterInfo, err)
 	}
-	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0644 {
+	if info, err := os.Stat(target); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0644 {
 		t.Fatalf("export target metadata=%v, %v", info, err)
 	}
 }

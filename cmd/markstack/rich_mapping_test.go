@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -56,7 +57,7 @@ func expectRenderedCollisionSave(context *testing.T, state *model, driver *app.D
 	if state.session.Current().Dirty() {
 		context.Error("save left the collision document dirty")
 	}
-	if info, err := os.Stat(filename); err != nil || info.Mode().Perm() != 0640 {
+	if info, err := os.Stat(filename); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 		context.Errorf("collision source permissions changed: %v, %v", info, err)
 	}
 }

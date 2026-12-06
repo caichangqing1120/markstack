@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -52,7 +53,7 @@ func TestSourceLineEndKeepsCRLFPairIntact(test *testing.T) {
 			if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, []byte("\ufeff"+want)) {
 				context.Fatalf("saved bytes = %q, err=%v", data, err)
 			}
-			if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0640 {
+			if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 				context.Fatal("source mode changed")
 			}
 		})

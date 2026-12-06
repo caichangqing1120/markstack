@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -51,7 +52,7 @@ func TestRenameNeverClobbersAndPreservesBytesAndMode(t *testing.T) {
 	}
 	moved := filepath.Join(root, "moved.md")
 	info, err := os.Stat(moved)
-	if err != nil || info.Mode().Perm() != 0600 {
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatalf("renamed permissions=%v err=%v", info.Mode(), err)
 	}
 	if got, err := os.ReadFile(moved); err != nil || !bytes.Equal(got, want) {

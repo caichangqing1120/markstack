@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"markstack/internal/workspace"
@@ -35,11 +36,11 @@ func TestRecoveryStoreRoundTripIsPrivateAndDoesNotTouchDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	dirInfo, err := os.Stat(filepath.Dir(store.Path))
-	if err != nil || dirInfo.Mode().Perm() != 0700 {
+	if err != nil || runtime.GOOS != "windows" && dirInfo.Mode().Perm() != 0700 {
 		t.Fatalf("recovery directory mode=%v err=%v", dirInfo.Mode(), err)
 	}
 	fileInfo, err := os.Stat(store.Path)
-	if err != nil || fileInfo.Mode().Perm() != 0600 {
+	if err != nil || runtime.GOOS != "windows" && fileInfo.Mode().Perm() != 0600 {
 		t.Fatalf("recovery file mode=%v err=%v", fileInfo.Mode(), err)
 	}
 	got, err := store.Load()
@@ -357,6 +358,9 @@ func TestRecoveryRestoreDoesNotTrustReplacedWorkspaceRoot(t *testing.T) {
 }
 
 func TestRecoveryStoreRejectsLoosePermissionsWithoutTouchingJournal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are not enforced via chmod on Windows NTFS")
+	}
 	root := t.TempDir()
 	store := RecoveryStore{Path: filepath.Join(root, "MarkStack", "recovery.json")}
 	draft := RecoverySnapshot{Drafts: []RecoveryDraft{{ID: 1, Title: "未命名.md", Body: "dirty", Newline: "\n"}}}

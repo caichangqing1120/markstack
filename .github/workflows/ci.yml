@@ -109,8 +109,11 @@ jobs:
         run: node .github/scripts/repository-policy.cjs
       - name: Verify modules
         run: go mod verify
-      - name: Vet the headless build
-        run: go vet -tags vivahead ./...
+      - name: Vet the headless build across platforms
+        run: |
+          go vet -tags vivahead ./...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet -tags vivahead ./...
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go vet -tags vivahead ./...
       - name: Test issue commands, PR policy and preview validator
         run: node --test .github/scripts/*.test.cjs scripts/generate-preview-report.test.cjs
       - name: Test release tag routing and macOS installer verification

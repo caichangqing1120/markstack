@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -123,7 +124,7 @@ func TestRichHTMLSameTextCompositionCommit(test *testing.T) {
 							}
 							data, err := os.ReadFile(filename)
 							info, statErr := os.Stat(filename)
-							if err != nil || statErr != nil || !bytes.Equal(data, encode(source)) || info.Mode().Perm() != 0640 {
+							if err != nil || statErr != nil || !bytes.Equal(data, encode(source)) || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 								context.Fatalf("%s: saved bytes=%q read=%v stat=%v", stage, data, err, statErr)
 							}
 							if current.Dirty() || len(state.session.RecoverySnapshot().Drafts) != 0 {
@@ -254,7 +255,7 @@ func TestRichHTMLSameTextCommitInterleavedHistory(test *testing.T) {
 						}
 						data, err := os.ReadFile(filename)
 						info, statErr := os.Stat(filename)
-						if err != nil || statErr != nil || !bytes.Equal(data, encode(wanted)) || info.Mode().Perm() != 0640 {
+						if err != nil || statErr != nil || !bytes.Equal(data, encode(wanted)) || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 							context.Fatalf("history save bytes=%q read=%v stat=%v", data, err, statErr)
 						}
 					}
@@ -357,7 +358,7 @@ func TestRichHTMLSameTextCommitPreservesUntouchedEntities(t *testing.T) {
 					t.Fatalf("saved source = %q, %v; want %q", saved, err, expected)
 				}
 				info, err := os.Stat(filename)
-				if err != nil || info.Mode().Perm() != 0640 {
+				if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 					t.Fatalf("mode changed: %v, %v", info, err)
 				}
 			}
@@ -472,7 +473,7 @@ func TestRichHTMLRejectedCompositionCommitKeepsCommittedInputSelectionHistory(te
 						}
 						data, err := os.ReadFile(filename)
 						info, statErr := os.Stat(filename)
-						if err != nil || statErr != nil || !bytes.Equal(data, encode(expected)) || info.Mode().Perm() != 0640 {
+						if err != nil || statErr != nil || !bytes.Equal(data, encode(expected)) || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 							context.Fatalf("%s: saved bytes=%q read=%v stat=%v, want %q", stage, data, err, statErr, expected)
 						}
 						if current.Dirty() || len(state.session.RecoverySnapshot().Drafts) != 0 {
@@ -630,7 +631,7 @@ func TestRichHTMLCompositionCommitReplacingInvalidMarkKeepsOneStepHistory(test *
 			}
 			data, err := os.ReadFile(filename)
 			info, statErr := os.Stat(filename)
-			if err != nil || statErr != nil || string(data) != committed || info.Mode().Perm() != 0640 || current.Dirty() || len(state.session.RecoverySnapshot().Drafts) != 0 {
+			if err != nil || statErr != nil || string(data) != committed || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 || current.Dirty() || len(state.session.RecoverySnapshot().Drafts) != 0 {
 				context.Fatalf("saved=%q read=%v stat=%v dirty=%v", data, err, statErr, current.Dirty())
 			}
 			for step, expected := range []string{valid, original} {
@@ -711,7 +712,7 @@ func TestRichHTMLCompositionCommitOutsideMarkKeepsInvalidText(test *testing.T) {
 	}
 	data, err := os.ReadFile(filename)
 	info, statErr := os.Stat(filename)
-	if err != nil || statErr != nil || string(data) != valid || info.Mode().Perm() != 0640 {
+	if err != nil || statErr != nil || string(data) != valid || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 		test.Fatalf("saved=%q read=%v stat=%v", data, err, statErr)
 	}
 	apply(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextUndo})

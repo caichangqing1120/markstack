@@ -300,7 +300,7 @@ func TestRecentPanelLongPathFitsNarrowViewport(t *testing.T) {
 	state, driver := testDriver(t)
 	store := testRecentStore(t)
 	known := session.RecentState{}
-	known.AddWorkspace("/tmp/" + string(bytes.Repeat([]byte("long-path-"), 12)))
+	known.AddWorkspace(filepath.Join(t.TempDir(), string(bytes.Repeat([]byte("long-path-"), 12))))
 	if err := store.Save(known); err != nil {
 		t.Fatal(err)
 	}

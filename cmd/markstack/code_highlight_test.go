@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -431,6 +432,9 @@ func TestCodeHighlightThemeToggleUsesCurrentPalette(t *testing.T) {
 }
 
 func TestCodeHighlightThemeWriteFailureKeepsCurrentPalette(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX directory permission bits are not enforced via chmod on Windows NTFS")
+	}
 	filename := filepath.Join(t.TempDir(), "palette.go")
 	const source = "package main\n"
 	if err := os.WriteFile(filename, []byte(source), 0640); err != nil {

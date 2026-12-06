@@ -21,6 +21,7 @@ var (
 	procGlobalLock          = kernel32DLL.NewProc("GlobalLock")
 	procGlobalUnlock        = kernel32DLL.NewProc("GlobalUnlock")
 	procGlobalSize          = kernel32DLL.NewProc("GlobalSize")
+	procRtlMoveMemory       = kernel32DLL.NewProc("RtlMoveMemory")
 )
 
 func osReadClipboardHTML() string {
@@ -57,7 +58,8 @@ func osReadClipboardHTML() string {
 		return ""
 	}
 	defer procGlobalUnlock.Call(handle)
-	buf := unsafe.Slice((*byte)(unsafe.Pointer(ptr)), size)
+	buf := make([]byte, size)
+	_, _, _ = procRtlMoveMemory.Call(uintptr(unsafe.Pointer(&buf[0])), ptr, size)
 	for i, b := range buf {
 		if b == 0 {
 			return string(buf[:i])

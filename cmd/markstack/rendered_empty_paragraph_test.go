@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -318,7 +319,7 @@ func TestRenderedEmptyParagraphEnterSaveAsAndSourceBranch(test *testing.T) {
 			if err != nil || string(stored) != string(bytesFor("")) {
 				context.Fatal("Save As or Source branching modified the original file")
 			}
-			if info, err := os.Stat(filename); err != nil || info.Mode().Perm() != 0640 {
+			if info, err := os.Stat(filename); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 				context.Fatal("Save As changed the original file permissions")
 			}
 		})

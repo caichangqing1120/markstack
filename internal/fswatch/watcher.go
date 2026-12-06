@@ -93,9 +93,6 @@ func New(root string, opts Options) (*Watcher, error) {
 	w.wg.Add(1)
 	go w.coalesceLoop(ctx, raw)
 	w.backend = w.startBackend(ctx, raw)
-	if w.backend != "poll" && w.backend != "kqueue+scan" {
-		w.markReady()
-	}
 	return w, nil
 }
 
@@ -103,8 +100,8 @@ func (w *Watcher) markReady() {
 	w.readyOnce.Do(func() { close(w.ready) })
 }
 
-// WaitReady blocks until the initial baseline scan (for scan-based backends) has completed
-// or ctx is canceled. New itself never blocks on initial filesystem scanning.
+// WaitReady blocks until the initial baseline scan or kernel watch registration
+// has completed, or ctx is canceled. New itself never blocks on initial scanning.
 func (w *Watcher) WaitReady(ctx context.Context) error {
 	select {
 	case <-w.ready:

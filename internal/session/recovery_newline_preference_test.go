@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -27,7 +28,7 @@ func TestRecoveryAfterLineFreeSaveRetainsKnownCRLF(test *testing.T) {
 							context.Fatalf("disk %s = %q, want %q; err=%v", path, body, want, err)
 						}
 						info, err := os.Stat(path)
-						if err != nil || info.Mode().Perm() != mode {
+						if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != mode {
 							context.Fatalf("disk permissions %s: %v, want %o; err=%v", path, info, mode, err)
 						}
 					}

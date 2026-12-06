@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -90,7 +91,7 @@ func TestSnapshotWriteDistinguishesSizeAndEncoding(test *testing.T) {
 	if err := Verify(snapshot); err != nil {
 		test.Fatalf("rejected write changed original bytes or identity: %v", err)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0640 {
+	if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 		test.Fatalf("rejected write changed original mode: %v", err)
 	}
 	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
@@ -222,7 +223,7 @@ func TestSaveReplacesContentAndPreservesMode(t *testing.T) {
 		t.Fatalf("Read = %q, %v", got, err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0600 {
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatalf("mode = %v, %v", info.Mode(), err)
 	}
 	entries, err := os.ReadDir(root)

@@ -423,6 +423,9 @@ func TestHeadlessRecoveryRequiresAnExplicitIsolatedPath(t *testing.T) {
 }
 
 func TestApplicationUnsafeRecoveryJournalKeepsOriginalAndIsNotOverwritten(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are not enforced via chmod on Windows NTFS")
+	}
 	root := t.TempDir()
 	store := session.RecoveryStore{Path: filepath.Join(root, "MarkStack", "recovery.json")}
 	writer := newModel()

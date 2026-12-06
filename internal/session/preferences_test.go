@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -29,10 +30,10 @@ func TestPreferencesStoreDefaultsAndPrivateRoundTrip(t *testing.T) {
 	if err != nil || loaded != next {
 		t.Fatalf("reloaded preferences=%+v, %v", loaded, err)
 	}
-	if info, err := os.Stat(filepath.Dir(path)); err != nil || info.Mode().Perm() != 0700 {
+	if info, err := os.Stat(filepath.Dir(path)); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0700 {
 		t.Fatalf("settings directory mode=%v, %v", info, err)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
+	if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatalf("settings file mode=%v, %v", info, err)
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "recent.json")); !os.IsNotExist(err) {
@@ -395,16 +396,21 @@ func TestPreferencesStoreRejectsSymlinkAndLooseDirectory(t *testing.T) {
 	if data, err := os.ReadFile(outside); err != nil || string(data) != "private" {
 		t.Fatalf("outside file changed: %q, %v", data, err)
 	}
-	loose := filepath.Join(root, "loose")
-	if err := os.Mkdir(loose, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := (PreferencesStore{Path: filepath.Join(loose, "settings.json")}).Save(DefaultPreferences()); !errors.Is(err, ErrUnsafePreferencesPath) {
-		t.Fatalf("loose directory accepted=%v", err)
+	if runtime.GOOS != "windows" {
+		loose := filepath.Join(root, "loose")
+		if err := os.Mkdir(loose, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := (PreferencesStore{Path: filepath.Join(loose, "settings.json")}).Save(DefaultPreferences()); !errors.Is(err, ErrUnsafePreferencesPath) {
+			t.Fatalf("loose directory accepted=%v", err)
+		}
 	}
 }
 
 func TestPreferencesStoreRefusesWidePermissionExistingFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are not enforced via chmod on Windows NTFS")
+	}
 	root := t.TempDir()
 	private := filepath.Join(root, "private")
 	if err := os.Mkdir(private, 0700); err != nil {

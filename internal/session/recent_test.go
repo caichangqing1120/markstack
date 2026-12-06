@@ -6,21 +6,25 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestRecentStateKeepsNewestEightUniquePaths(t *testing.T) {
+	base := t.TempDir()
 	var state RecentState
 	for index := range 12 {
-		state.AddWorkspace(fmt.Sprintf("/work/%02d", index))
-		state.AddFile(fmt.Sprintf("/notes/%02d.md", index))
+		state.AddWorkspace(filepath.Join(base, "work", fmt.Sprintf("%02d", index)))
+		state.AddFile(filepath.Join(base, "notes", fmt.Sprintf("%02d.md", index)))
 	}
-	state.AddWorkspace("/work/06")
-	state.AddFile("/notes/06.md")
-	state.AddFile("/notes/unsupported.xlsx")
+	wantWS := filepath.Join(base, "work", "06")
+	wantFile := filepath.Join(base, "notes", "06.md")
+	state.AddWorkspace(wantWS)
+	state.AddFile(wantFile)
+	state.AddFile(filepath.Join(base, "notes", "unsupported.xlsx"))
 	state.AddWorkspace("relative")
-	if len(state.Workspaces) != 8 || state.Workspaces[0] != "/work/06" || len(state.Files) != 8 || state.Files[0] != "/notes/06.md" {
+	if len(state.Workspaces) != 8 || state.Workspaces[0] != wantWS || len(state.Files) != 8 || state.Files[0] != wantFile {
 		t.Fatalf("recent order/cap: %+v", state)
 	}
 	for _, path := range state.Files {
@@ -35,20 +39,23 @@ func TestRecentStateKeepsNewestEightUniquePaths(t *testing.T) {
 }
 
 func TestRecentStorePersistsPrivatePathsOnly(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "private", "recent.json")
+	base := t.TempDir()
+	notesDir := filepath.Join(base, "work", "notes")
+	oneMD := filepath.Join(notesDir, "one.md")
+	path := filepath.Join(base, "private", "recent.json")
 	store := RecentStore{Path: path}
 	state := RecentState{}
-	state.AddWorkspace("/work/notes")
-	state.AddFile("/work/notes/one.md")
+	state.AddWorkspace(notesDir)
+	state.AddFile(oneMD)
 	if err := store.Save(state); err != nil {
 		t.Fatal(err)
 	}
 	directory, err := os.Stat(filepath.Dir(path))
-	if err != nil || directory.Mode().Perm() != 0700 {
+	if err != nil || runtime.GOOS != "windows" && directory.Mode().Perm() != 0700 {
 		t.Fatalf("directory mode=%v, err=%v", directory, err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0600 {
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatalf("file mode=%v, err=%v", info, err)
 	}
 	data, err := os.ReadFile(path)
@@ -56,7 +63,7 @@ func TestRecentStorePersistsPrivatePathsOnly(t *testing.T) {
 		t.Fatalf("history contained content or could not be read: %q, %v", data, err)
 	}
 	loaded, err := store.Load()
-	if err != nil || loaded.Version != 1 || len(loaded.Workspaces) != 1 || loaded.Workspaces[0] != "/work/notes" || len(loaded.Files) != 1 || loaded.Files[0] != "/work/notes/one.md" {
+	if err != nil || loaded.Version != 1 || len(loaded.Workspaces) != 1 || loaded.Workspaces[0] != notesDir || len(loaded.Files) != 1 || loaded.Files[0] != oneMD {
 		t.Fatalf("loaded history=%+v, %v", loaded, err)
 	}
 	loaded.Clear()
@@ -69,14 +76,16 @@ func TestRecentStorePersistsPrivatePathsOnly(t *testing.T) {
 }
 
 func TestRecentStoreKeepsRichHTMLFilePath(t *testing.T) {
-	store := RecentStore{Path: filepath.Join(t.TempDir(), "private", "recent.json")}
+	base := t.TempDir()
+	richMH := filepath.Join(base, "notes", "rich.mh")
+	store := RecentStore{Path: filepath.Join(base, "private", "recent.json")}
 	state := RecentState{}
-	state.AddFile("/notes/rich.mh")
+	state.AddFile(richMH)
 	if err := store.Save(state); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := store.Load()
-	if err != nil || len(loaded.Files) != 1 || loaded.Files[0] != "/notes/rich.mh" {
+	if err != nil || len(loaded.Files) != 1 || loaded.Files[0] != richMH {
 		t.Fatalf("recent rich file=%+v, %v", loaded, err)
 	}
 }
@@ -97,7 +106,7 @@ func TestRecentStorePreservesCorruptAndUnsafeTargets(t *testing.T) {
 		t.Fatalf("corrupt load = %v", err)
 	}
 	valid := RecentState{}
-	valid.AddFile("/notes/valid.md")
+	valid.AddFile(filepath.Join(root, "notes", "valid.md"))
 	if err := store.Save(valid); !errors.Is(err, ErrCorruptRecent) {
 		t.Fatalf("corrupt overwrite = %v", err)
 	}
@@ -120,14 +129,16 @@ func TestRecentStorePreservesCorruptAndUnsafeTargets(t *testing.T) {
 	if got, err := os.ReadFile(outside); err != nil || string(got) != "outside" {
 		t.Fatalf("outside target changed: %q, %v", got, err)
 	}
-	permissive := RecentStore{Path: filepath.Join(root, "public", "recent.json")}
-	if err := os.Mkdir(filepath.Dir(permissive.Path), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := permissive.Save(valid); !errors.Is(err, ErrUnsafeRecentPath) {
-		t.Fatalf("permissive directory accepted: %v", err)
-	}
-	if _, err := os.Lstat(permissive.Path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("permissive directory contains history: %v", err)
+	if runtime.GOOS != "windows" {
+		permissive := RecentStore{Path: filepath.Join(root, "public", "recent.json")}
+		if err := os.Mkdir(filepath.Dir(permissive.Path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := permissive.Save(valid); !errors.Is(err, ErrUnsafeRecentPath) {
+			t.Fatalf("permissive directory accepted: %v", err)
+		}
+		if _, err := os.Lstat(permissive.Path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("permissive directory contains history: %v", err)
+		}
 	}
 }

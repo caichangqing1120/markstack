@@ -6,30 +6,33 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestSessionStoreRoundTripKeepsOnlyPrivateTabMetadata(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "MarkStack", "session.json")
+	base := t.TempDir()
+	notesRoot := filepath.Join(base, "work", "notes")
+	path := filepath.Join(base, "MarkStack", "session.json")
 	store := SessionStore{Path: path}
 	want := SessionManifest{
-		Version: 1, Root: "/work/notes", ActiveID: 3,
+		Version: 1, Root: notesRoot, ActiveID: 3,
 		Tabs: []SessionTab{
-			{ID: 1, Path: "/work/notes/first.md", Caret: 12},
+			{ID: 1, Path: filepath.Join(notesRoot, "first.md"), Caret: 12},
 			{ID: 2, Dirty: true, Caret: 3},
-			{ID: 3, Path: "/work/notes/draft.mh", Dirty: true, Caret: 8},
+			{ID: 3, Path: filepath.Join(notesRoot, "draft.mh"), Dirty: true, Caret: 8},
 		},
 	}
 	if err := store.Save(want); err != nil {
 		t.Fatal(err)
 	}
 	directory, err := os.Stat(filepath.Dir(path))
-	if err != nil || directory.Mode().Perm() != 0700 {
+	if err != nil || runtime.GOOS != "windows" && directory.Mode().Perm() != 0700 {
 		t.Fatalf("private directory = %v, %v", directory, err)
 	}
 	file, err := os.Stat(path)
-	if err != nil || file.Mode().Perm() != 0600 {
+	if err != nil || runtime.GOOS != "windows" && file.Mode().Perm() != 0600 {
 		t.Fatalf("private manifest = %v, %v", file, err)
 	}
 	data, err := os.ReadFile(path)
@@ -49,21 +52,24 @@ func TestSessionStoreRoundTripKeepsOnlyPrivateTabMetadata(t *testing.T) {
 }
 
 func TestSessionStoreRejectsMalformedAndOversizedManifest(t *testing.T) {
-	store := SessionStore{Path: filepath.Join(t.TempDir(), "private", "session.json")}
-	valid := SessionManifest{Version: 1, ActiveID: 1, Tabs: []SessionTab{{ID: 1, Path: "/notes/one.md", Caret: 2}}}
+	base := t.TempDir()
+	oneMD := filepath.Join(base, "notes", "one.md")
+	oneDOCX := filepath.Join(base, "notes", "one.docx")
+	store := SessionStore{Path: filepath.Join(base, "private", "session.json")}
+	valid := SessionManifest{Version: 1, ActiveID: 1, Tabs: []SessionTab{{ID: 1, Path: oneMD, Caret: 2}}}
 	for _, bad := range []SessionManifest{
 		{Version: 99},
 		{Version: 1, Root: "relative"},
-		{Version: 1, Tabs: []SessionTab{{ID: 0, Path: "/notes/one.md"}}},
+		{Version: 1, Tabs: []SessionTab{{ID: 0, Path: oneMD}}},
 		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: "relative.md"}}},
-		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: "/notes/a/../b.md"}}},
-		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: "/notes/one.docx"}}},
-		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: "/notes/one.md", Caret: -1}}},
-		{Version: 1, ActiveID: 2, Tabs: []SessionTab{{ID: 1, Path: "/notes/one.md"}}},
-		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: "/notes/one.md"}, {ID: 1, Dirty: true}}},
-		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: "/notes/one.md"}, {ID: 2, Path: "/notes/one.md"}}},
+		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: filepath.Join(base, "notes") + string(filepath.Separator) + "a" + string(filepath.Separator) + ".." + string(filepath.Separator) + "b.md"}}},
+		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: oneDOCX}}},
+		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: oneMD, Caret: -1}}},
+		{Version: 1, ActiveID: 2, Tabs: []SessionTab{{ID: 1, Path: oneMD}}},
+		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: oneMD}, {ID: 1, Dirty: true}}},
+		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: oneMD}, {ID: 2, Path: oneMD}}},
 		{Version: 1, Tabs: []SessionTab{{ID: 1, Dirty: false}}},
-		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: "/notes/\xff.md"}}},
+		{Version: 1, Tabs: []SessionTab{{ID: 1, Path: filepath.Join(base, "notes", "\xff.md")}}},
 	} {
 		if err := store.Save(bad); !errors.Is(err, ErrCorruptManifest) {
 			t.Errorf("invalid manifest %+v accepted: %v", bad, err)
@@ -111,7 +117,7 @@ func TestSessionStoreRefusesUnsafePathsWithoutTouchingTargets(t *testing.T) {
 	if err := os.Symlink(outside, store.Path); err != nil {
 		t.Fatal(err)
 	}
-	valid := SessionManifest{Version: 1, Tabs: []SessionTab{{ID: 1, Path: "/notes/one.md"}}}
+	valid := SessionManifest{Version: 1, Tabs: []SessionTab{{ID: 1, Path: filepath.Join(root, "notes", "one.md")}}}
 	if _, err := store.Load(); !errors.Is(err, ErrUnsafeManifestPath) {
 		t.Fatalf("symlink load = %v", err)
 	}
@@ -121,15 +127,17 @@ func TestSessionStoreRefusesUnsafePathsWithoutTouchingTargets(t *testing.T) {
 	if got, err := os.ReadFile(outside); err != nil || string(got) != "untouched" {
 		t.Fatalf("outside target changed: %q, %v", got, err)
 	}
-	permissive := SessionStore{Path: filepath.Join(root, "public", "session.json")}
-	if err := os.Mkdir(filepath.Dir(permissive.Path), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := permissive.Save(valid); !errors.Is(err, ErrUnsafeManifestPath) {
-		t.Fatalf("public directory accepted: %v", err)
-	}
-	if _, err := os.Lstat(permissive.Path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("public directory contains manifest: %v", err)
+	if runtime.GOOS != "windows" {
+		permissive := SessionStore{Path: filepath.Join(root, "public", "session.json")}
+		if err := os.Mkdir(filepath.Dir(permissive.Path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := permissive.Save(valid); !errors.Is(err, ErrUnsafeManifestPath) {
+			t.Fatalf("public directory accepted: %v", err)
+		}
+		if _, err := os.Lstat(permissive.Path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("public directory contains manifest: %v", err)
+		}
 	}
 	if err := os.Symlink(private, filepath.Join(root, "linked")); err != nil {
 		t.Fatal(err)
@@ -149,15 +157,19 @@ func TestSessionStoreBoundsTabCountAndPathLength(t *testing.T) {
 	if err := store.Save(tooMany); !errors.Is(err, ErrCorruptManifest) {
 		t.Fatalf("too many tabs accepted: %v", err)
 	}
-	longPath := SessionManifest{Version: 1, Tabs: []SessionTab{{ID: 1, Path: "/" + strings.Repeat("a", 4097) + ".md"}}}
+	longPath := SessionManifest{Version: 1, Tabs: []SessionTab{{ID: 1, Path: filepath.Join(t.TempDir(), strings.Repeat("a", 4097)+".md")}}}
 	if err := store.Save(longPath); !errors.Is(err, ErrCorruptManifest) {
 		t.Fatalf("long path accepted: %v", err)
 	}
 }
 
 func TestSessionStoreRefusesWidePermissionManifest(t *testing.T) {
-	store := SessionStore{Path: filepath.Join(t.TempDir(), "private", "session.json")}
-	valid := SessionManifest{Version: 1, Tabs: []SessionTab{{ID: 1, Path: "/notes/one.md", Caret: 2}}}
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are not enforced via chmod on Windows NTFS")
+	}
+	base := t.TempDir()
+	store := SessionStore{Path: filepath.Join(base, "private", "session.json")}
+	valid := SessionManifest{Version: 1, Tabs: []SessionTab{{ID: 1, Path: filepath.Join(base, "notes", "one.md"), Caret: 2}}}
 	if err := store.Save(valid); err != nil {
 		t.Fatal(err)
 	}

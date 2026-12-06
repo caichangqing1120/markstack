@@ -122,10 +122,10 @@ func writePNGAsset(documentPath, savedLocation string, data []byte, beforeOpen f
 		return relative, nil
 	}
 	file, err := assets.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
-	if errors.Is(err, os.ErrExist) {
-		return readExisting()
-	}
 	if err != nil {
+		if _, statErr := assets.Lstat(name); errors.Is(err, os.ErrExist) || statErr == nil {
+			return readExisting()
+		}
 		return "", err
 	}
 	if _, err := file.Write(data); err != nil {

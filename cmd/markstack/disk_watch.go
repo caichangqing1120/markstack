@@ -187,6 +187,16 @@ func (state *model) drainDiskWatch() {
 	if watch.treeRoot != "" {
 		activeDaemon = workspace.PeekVaultDaemon(watch.treeRoot)
 	}
+	reloadTreeQuiet := func() {
+		if nodes, err := workspace.Scan(state.session.Root); err == nil {
+			state.session.Nodes = nodes
+			state.html.clearImages()
+			state.markdownMediaPath = ""
+			state.markdownMediaBlocks = nil
+			state.markdownInlineBlocks = nil
+		}
+		state.refreshBacklinks()
+	}
 	if activeDaemon != nil {
 		if !watch.treeSeeded && activeDaemon.WatcherReady() {
 			watch.treeSeeded = true
@@ -194,8 +204,7 @@ func (state *model) drainDiskWatch() {
 		if seq := activeDaemon.FSEventSeq(); seq != watch.lastDaemonSeq {
 			watch.lastDaemonSeq = seq
 			if state.fileAction == fileActionNone && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
-				state.refresh()
-				state.refreshBacklinks()
+				reloadTreeQuiet()
 			}
 		}
 	}
@@ -205,8 +214,7 @@ func (state *model) drainDiskWatch() {
 			watch.treeSeeded = true
 		} else if res.data != watch.treeDigest && state.fileAction == fileActionNone {
 			watch.treeDigest = res.data
-			state.refresh()
-			state.refreshBacklinks()
+			reloadTreeQuiet()
 		}
 	}
 	if watch.timer == nil || time.Now().Before(watch.due) {

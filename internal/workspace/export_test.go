@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -195,7 +196,7 @@ func TestWriteExportReplacesRegularFileAndBlocksSymlink(t *testing.T) {
 				t.Fatalf("overwritten content mismatch: err=%v len=%d", err, len(got))
 			}
 			info, err := os.Stat(target)
-			if err != nil || info.Mode().Perm() != 0600 {
+			if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 				t.Fatalf("mode not preserved: info=%v err=%v", info, err)
 			}
 

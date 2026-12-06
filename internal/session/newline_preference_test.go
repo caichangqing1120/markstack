@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -55,7 +56,7 @@ func TestSaveWithoutLineEndingsRetainsKnownNewlinePreference(test *testing.T) {
 							context.Fatalf("continued edit changed newline format: %q, want %q, error=%v", stored, wanted, err)
 						}
 						info, err := os.Stat(filename)
-						if err != nil || info.Mode().Perm() != 0640 {
+						if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 							context.Fatalf("source permissions changed: %v", err)
 						}
 						if saveAs {

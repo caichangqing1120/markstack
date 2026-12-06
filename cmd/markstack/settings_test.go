@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -180,6 +181,9 @@ func TestSettingsSuccessfulRetryClearsOnlyItsOwnWarning(t *testing.T) {
 		{name: "recovery-warning", recoveryAlert: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				t.Skip("POSIX directory permission bits are not enforced via chmod on Windows NTFS")
+			}
 			directory := filepath.Join(t.TempDir(), "settings")
 			store := session.PreferencesStore{Path: filepath.Join(directory, "settings.json")}
 			original := session.DefaultPreferences()
@@ -694,15 +698,17 @@ func TestSettingsRefuseCorruptAndUnsafeConfigurationWithoutOverwriting(t *testin
 		t.Fatalf("symlinked settings target changed: %q, %v", data, err)
 	}
 
-	wide := filepath.Join(private, "wide.json")
-	wideBytes := []byte(`{"version":1,"dark":false,"sourceSize":16,"readingSize":16,"readingTheme":"standard"}`)
-	if err := os.WriteFile(wide, wideBytes, 0644); err != nil {
-		t.Fatal(err)
-	}
-	looseFile, looseDriver := testDriver(t)
-	assertRejected(t, looseFile, looseDriver, session.PreferencesStore{Path: wide}, "unsafe", "设置文件路径或权限不安全")
-	if data, err := os.ReadFile(wide); err != nil || !bytes.Equal(data, wideBytes) {
-		t.Fatalf("wide-permission settings overwritten: %q, %v", data, err)
+	if runtime.GOOS != "windows" {
+		wide := filepath.Join(private, "wide.json")
+		wideBytes := []byte(`{"version":1,"dark":false,"sourceSize":16,"readingSize":16,"readingTheme":"standard"}`)
+		if err := os.WriteFile(wide, wideBytes, 0644); err != nil {
+			t.Fatal(err)
+		}
+		looseFile, looseDriver := testDriver(t)
+		assertRejected(t, looseFile, looseDriver, session.PreferencesStore{Path: wide}, "unsafe", "设置文件路径或权限不安全")
+		if data, err := os.ReadFile(wide); err != nil || !bytes.Equal(data, wideBytes) {
+			t.Fatalf("wide-permission settings overwritten: %q, %v", data, err)
+		}
 	}
 }
 

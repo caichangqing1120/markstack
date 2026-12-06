@@ -180,6 +180,7 @@ type chromePopoverState struct {
 	fontWheelDelta      float32
 	fontWheelLast       time.Time
 	fontWheelStep       time.Time
+	fontWheelClock      func() time.Time
 	tooltip             components.HoverTooltip
 }
 

@@ -111,8 +111,44 @@ func hasTechnicalSyntax(source string) bool {
 		strings.Contains(source, "[!") ||
 		strings.Contains(source, "![[") ||
 		strings.Contains(source, "==") ||
-		strings.Contains(source, "\n--") ||
+		hasSetextUnderline(source) ||
 		markdownsyntax.HasDialectOrShortcode(source)
+}
+
+func hasSetextUnderline(source string) bool {
+	for i := 0; i < len(source); {
+		nl := strings.IndexByte(source[i:], '\n')
+		if nl < 0 {
+			return false
+		}
+		lineStart := i + nl + 1
+		i = lineStart
+		if lineStart >= len(source) {
+			return false
+		}
+		spaces := 0
+		for lineStart+spaces < len(source) && source[lineStart+spaces] == ' ' && spaces < 3 {
+			spaces++
+		}
+		pos := lineStart + spaces
+		if pos >= len(source) {
+			return false
+		}
+		ch := source[pos]
+		if ch != '=' && ch != '-' {
+			continue
+		}
+		for pos < len(source) && source[pos] == ch {
+			pos++
+		}
+		for pos < len(source) && (source[pos] == ' ' || source[pos] == '\t') {
+			pos++
+		}
+		if pos == len(source) || source[pos] == '\n' || (source[pos] == '\r' && (pos+1 == len(source) || source[pos+1] == '\n')) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseTechnicalProjection(document *markdown.Document, source string, trackFormulas, allowMetadata bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {

@@ -5,6 +5,7 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/vivaui/viva/components"
@@ -15,6 +16,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/richedit"
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -576,6 +578,57 @@ func (cards *cardViewState) setActiveCodeGroupTab(docID int, groupKey string, ta
 		cards.codeGroupTabs = make(map[string]int)
 	}
 	cards.codeGroupTabs[fmt.Sprintf("%d:%s", docID, groupKey)] = tabIdx
+}
+
+func (cards *cardViewState) pruneCodeGroupTabs(docID int, document *markdown.Document, openTabs []*session.Document) {
+	if len(cards.codeGroupTabs) == 0 {
+		return
+	}
+	openPrefixes := make(map[string]struct{}, len(openTabs)+1)
+	for _, tab := range openTabs {
+		if tab != nil {
+			openPrefixes[strconv.Itoa(tab.ID)+":"] = struct{}{}
+		}
+	}
+	docPrefix := strconv.Itoa(docID) + ":"
+	openPrefixes[docPrefix] = struct{}{}
+
+	var activeDocKeys map[string]struct{}
+	if document != nil {
+		seenText := make(map[string]int)
+		for i := range document.Blocks {
+			blk := &document.Blocks[i]
+			if blk.Info != codeGroupCardInfo {
+				continue
+			}
+			tabs := markdownsyntax.DecodeCodeGroupTabs(blk.Text)
+			if len(tabs) == 0 {
+				continue
+			}
+			occ := seenText[blk.Text]
+			seenText[blk.Text] = occ + 1
+			if activeDocKeys == nil {
+				activeDocKeys = make(map[string]struct{})
+			}
+			activeDocKeys[fmt.Sprintf("%d:%x#%d", docID, codeGroupSignature(tabs), occ)] = struct{}{}
+		}
+	}
+	for key := range cards.codeGroupTabs {
+		if strings.HasPrefix(key, docPrefix) {
+			if _, ok := activeDocKeys[key]; !ok {
+				delete(cards.codeGroupTabs, key)
+			}
+			continue
+		}
+		colon := strings.IndexByte(key, ':')
+		if colon < 0 {
+			delete(cards.codeGroupTabs, key)
+			continue
+		}
+		if _, ok := openPrefixes[key[:colon+1]]; !ok {
+			delete(cards.codeGroupTabs, key)
+		}
+	}
 }
 
 func (state *model) openTranscludedTarget(target, section string) {

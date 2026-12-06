@@ -150,7 +150,12 @@ func (state *model) confirmMCPExport(rootPath string, rootInfo os.FileInfo, requ
 		}
 		return workspace.ReadAsset(rootPath, current.Path, current.SavedLocation(), relative)
 	}
-	source := []byte(current.Editor.CommittedString())
+	source := state.expandDocumentBytesForExport(current, []byte(current.Editor.CommittedString()))
+	bibPreset := state.preferences.PDFPreset
+	if request.Format == "pdf" && request.Preset != "" {
+		bibPreset = request.Preset
+	}
+	source = expandWorkspaceBibTeXWithPreset(state, current, source, bibPreset)
 	var data []byte
 	switch request.Format {
 	case "pdf":
@@ -158,12 +163,14 @@ func (state *model) confirmMCPExport(rootPath string, rootInfo os.FileInfo, requ
 		if fontErr != nil {
 			return errors.New("pdf_font_unavailable")
 		}
-		data, err = exportpdf.RenderMarkdownWithOptions(source, loadImage, font, exportpdf.Options{
-			Title: current.Title, IncludeTOC: request.IncludeTOC, Header: request.ShowHeader,
-			FooterPageNumbers: request.FooterPageNumbers, Preset: request.Preset,
-		})
+		options, _ := buildPDFExportOptions(state.preferences, current.Title, request.IncludeTOC, request.ShowHeader, request.FooterPageNumbers, request.Preset)
+		data, err = exportpdf.RenderMarkdownWithOptions(source, loadImage, font, options)
 	case "html":
-		data, err = exporthtml.RenderMarkdown(source, loadImage)
+		data, err = exporthtml.RenderMarkdownWithOptions(source, loadImage, exporthtml.Options{
+			BodyFont:         state.preferences.BodyFont,
+			CJKVisualSpacing: state.preferences.CJKVisualSpacing,
+			PunctCompression: state.preferences.EffectivePunctCompression(),
+		})
 	case "docx":
 		data, err = exportdocx.RenderMarkdown(source, loadImage)
 	}

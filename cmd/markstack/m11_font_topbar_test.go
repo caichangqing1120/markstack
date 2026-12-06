@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -257,13 +258,17 @@ func TestM11ToolbarAndWheelZoomUseActiveMode(t *testing.T) {
 	if state.readingSize() != 16 {
 		t.Fatal("the reset button did not reset reading size")
 	}
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	state.chrome.fontWheelClock = func() time.Time { return now }
 	viewport := state.previewRect
 	wheel := gfx.ScrollEvent{X: viewport.X + 5, Y: viewport.Y + 5, Modifiers: primaryModifier(), DeltaY: -12, Precise: true}
 	for _, want := range []float32{16, 16, 18} {
+		now = now.Add(10 * time.Millisecond)
 		if err := driver.Scroll(wheel); err != nil || state.readingSize() != want {
 			t.Fatalf("precise zoom reading=%v want=%v, err=%v", state.readingSize(), want, err)
 		}
 	}
+	now = now.Add(20 * time.Millisecond)
 	wheel.DeltaY = -200
 	if result := state.onScroll(wheel); !result.Handled || state.readingSize() != 18 {
 		t.Fatalf("a burst of precise events skipped a font step: %v, %+v", state.readingSize(), result)
@@ -299,6 +304,21 @@ func TestM11ToolbarAndWheelZoomUseActiveMode(t *testing.T) {
 	clickID(t, driver, appearanceBackdropID)
 	if state.sourceSize() != 14 || state.readingSize() != 22 {
 		t.Fatalf("split/read zoom changed the wrong size: %+v", state.preferences)
+	}
+	// Verify precise zoom resumes once the 120ms cooldown elapses and delta resets after >250ms idle.
+	wheel.X, wheel.Y = state.previewRect.X+5, state.previewRect.Y+5
+	wheel.Phase, wheel.Precise, wheel.DeltaY = gfx.ScrollPhaseWheel, true, -24
+	now = now.Add(130 * time.Millisecond)
+	if result := state.onScroll(wheel); !result.Handled || state.readingSize() != 22 {
+		t.Fatalf("below-threshold precise scroll zoomed: %v, %+v", state.readingSize(), result)
+	}
+	now = now.Add(300 * time.Millisecond)
+	if result := state.onScroll(wheel); !result.Handled || state.readingSize() != 22 {
+		t.Fatalf("stale precise delta did not reset after >250ms idle: %v, %+v", state.readingSize(), result)
+	}
+	now = now.Add(10 * time.Millisecond)
+	if result := state.onScroll(wheel); !result.Handled || state.readingSize() != 24 {
+		t.Fatalf("precise zoom did not resume after cooldown: %v, %+v", state.readingSize(), result)
 	}
 }
 

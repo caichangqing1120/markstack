@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -740,5 +741,49 @@ func TestPDFExportLongMixedDraftCoversEveryPageAndKeepsSourceIdentity(t *testing
 	}
 	if original, err := os.ReadFile(path); err != nil || string(original) != "# Original\n" {
 		t.Fatalf("PDF export changed source bytes: %q, %v", original, err)
+	}
+}
+
+func writeRestrictedFSTypeTTF(t *testing.T, dir string, fsType uint16) string {
+	t.Helper()
+	t.Setenv("MARKSTACK_PDF_FONT", "")
+	base, err := loadPDFFont()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := append([]byte(nil), base...)
+	n := int(binary.BigEndian.Uint16(out[4:6]))
+	patched := false
+	for i := range n {
+		entry := out[12+16*i : 12+16*(i+1)]
+		if string(entry[:4]) == "OS/2" {
+			off := binary.BigEndian.Uint32(entry[8:12])
+			binary.BigEndian.PutUint16(out[off+8:off+10], fsType)
+			patched = true
+			break
+		}
+	}
+	if !patched {
+		t.Fatal("bundled TTF missing OS/2 table")
+	}
+	path := filepath.Join(dir, fmt.Sprintf("restricted-%04x.ttf", fsType))
+	if err := os.WriteFile(path, out, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestLoadPDFFontRejectsRestrictedFSType(t *testing.T) {
+	dir := t.TempDir()
+	for _, blocked := range []uint16{0x0002, 0x0100, 0x0200, 0x0108} {
+		restrictedPath := writeRestrictedFSTypeTTF(t, dir, blocked)
+		t.Setenv("MARKSTACK_PDF_FONT", restrictedPath)
+		_, err := loadPDFFont()
+		if err == nil {
+			t.Fatalf("expected loadPDFFont to reject fsType=0x%04x", blocked)
+		}
+		if !strings.Contains(err.Error(), "TrueType") || !strings.Contains(err.Error(), "授权") {
+			t.Fatalf("unexpected error for fsType=0x%04x: %v", blocked, err)
+		}
 	}
 }

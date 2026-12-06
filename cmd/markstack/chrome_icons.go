@@ -69,6 +69,13 @@ func (state *model) zoomFont(delta int) {
 	}
 }
 
+func (chrome *chromePopoverState) fontWheelNow() time.Time {
+	if chrome.fontWheelClock != nil {
+		return chrome.fontWheelClock()
+	}
+	return time.Now()
+}
+
 func (state *model) scrollFontZoom(event gfx.ScrollEvent) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true}
 	if !state.pendingCompositionFocus().IsZero() {
@@ -80,7 +87,7 @@ func (state *model) scrollFontZoom(event gfx.ScrollEvent) gfx.EventResult {
 	}
 	if event.Precise {
 		const threshold = 36
-		now := time.Now()
+		now := state.chrome.fontWheelNow()
 		if now.Sub(state.chrome.fontWheelLast) > 250*time.Millisecond || state.chrome.fontWheelDelta*event.DeltaY < 0 {
 			state.chrome.fontWheelDelta = 0
 		}

@@ -388,15 +388,69 @@ func TestInteractiveCodeGroupTabsAndCardSourceMicroEditor(t *testing.T) {
 	_ = driver.Pump()
 	_ = hs.Rest()
 
-	// Verify English UI language switches card edit button label to "Edit".
+	// Verify English UI language switches the specific card edit button hit label and caption.
+	findCardEditHit := func(id gfx.ID) (gfx.Hit, bool) {
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.ID == id {
+				return hit, true
+			}
+		}
+		return gfx.Hit{}, false
+	}
+	hasCardEditCaption := func(want string) bool {
+		for _, label := range driver.Snapshot().Labels {
+			if label.Value == want && label.Layer == 2 {
+				return true
+			}
+		}
+		return false
+	}
+	calloutEditID := cardSourceEditButtons.At(calloutIdx)
 	state.preferences.Language = "en"
 	state.invalidator.Invalidate()
 	_ = driver.Pump()
 	_ = hs.Rest()
-	if !hasText(driver, "Edit") {
-		t.Fatal("expected English UI language to render 'Edit' button on read-only cards")
+	enHit, ok := findCardEditHit(calloutEditID)
+	if !ok || !strings.HasPrefix(enHit.Label, "Edit card source ") || !hasCardEditCaption("Edit") {
+		t.Fatalf("expected English card edit hit %v with prefix 'Edit card source ' and layer-2 'Edit' caption, got ok=%v label=%q", calloutEditID, ok, enHit.Label)
 	}
 	state.preferences.Language = "zh"
+	state.invalidator.Invalidate()
+	_ = driver.Pump()
+	_ = hs.Rest()
+	zhHit, ok := findCardEditHit(calloutEditID)
+	if !ok || !strings.HasPrefix(zhHit.Label, "编辑卡片源码 ") || !hasCardEditCaption("编辑") {
+		t.Fatalf("expected Chinese card edit hit %v with prefix '编辑卡片源码 ' and layer-2 '编辑' caption, got ok=%v label=%q", calloutEditID, ok, zhHit.Label)
+	}
+
+	// Editing a code group's content prunes its stale tab-state key without dropping the other group's state.
+	state.cards.codeGroupTabs["999999:stale#0"] = 1
+	beforeTabs := len(state.cards.codeGroupTabs)
+	if beforeTabs != 3 {
+		t.Fatalf("expected 3 codeGroupTabs entries before prune (2 active + 1 closed-tab stale), got %d (%v)", beforeTabs, state.cards.codeGroupTabs)
+	}
+	npmIdx := strings.Index(state.session.Current().Text(), "npm install markstack-cli")
+	if npmIdx < 0 {
+		t.Fatal("missing npm snippet")
+	}
+	if err := state.session.Current().EditRange(npmIdx, npmIdx+len("npm install markstack-cli"), "npm install markstack-next"); err != nil {
+		t.Fatal(err)
+	}
+	state.preview.layoutKey = previewLayoutKey{}
+	state.invalidator.Invalidate()
+	_ = driver.Pump()
+	_ = hs.Rest()
+	if got := len(state.cards.codeGroupTabs); got != 1 {
+		t.Fatalf("expected stale and closed-tab codeGroupTabs keys to be pruned leaving 1 active group, got %d (%v)", got, state.cards.codeGroupTabs)
+	}
+	if !hasText(driver, "rs-variant-two") {
+		t.Fatal("pruning stale codeGroupTabs dropped active selection on untouched MkDocs tab group")
+	}
+	// Restore original npm text so later callout drawer check runs on expected document.
+	if err := state.session.Current().EditRange(npmIdx, npmIdx+len("npm install markstack-next"), "npm install markstack-cli"); err != nil {
+		t.Fatal(err)
+	}
+	state.preview.layoutKey = previewLayoutKey{}
 	state.invalidator.Invalidate()
 	_ = driver.Pump()
 	_ = hs.Rest()
@@ -497,5 +551,32 @@ func TestSourceDrawerPreservesCRLFAndUTF8BOM(t *testing.T) {
 	wantDisk := strings.Replace(strings.Replace(crlf, "alpha beta", "gamma", 1), "old body", "new body", 1)
 	if string(diskBytes) != wantDisk {
 		t.Fatalf("on-disk CRLF/BOM round-trip mismatch:\ngot:  %q\nwant: %q", string(diskBytes), wantDisk)
+	}
+}
+
+func TestHasTechnicalSyntaxSingleCharSetextUnderline(t *testing.T) {
+	for _, positive := range []string{
+		"Title\n=",
+		"Title\n=\n",
+		"Title\r\n=\r\n",
+		"Subtitle\n-",
+		"Subtitle\n   -  \n",
+		"Title\n===\n",
+		"Subtitle\n---\n",
+	} {
+		if !hasTechnicalSyntax(positive) {
+			t.Errorf("hasTechnicalSyntax(%q) = false, want true", positive)
+		}
+	}
+	for _, plain := range []string{
+		"Just a paragraph without underline",
+		"- list item one\n- list item two\n",
+		"Title\n    =\n",
+		"a - b\nc = d\n",
+		"Title\n- not underline\n",
+	} {
+		if hasTechnicalSyntax(plain) {
+			t.Errorf("hasTechnicalSyntax(%q) = true, want false", plain)
+		}
 	}
 }

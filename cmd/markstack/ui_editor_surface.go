@@ -347,6 +347,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			}
 			tLayout := perfTraceStart()
 			state.preview.Layout(canvas, components.MarkdownStyle{Size: readingSize, LineHeight: bodyLineHeight, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns}, &state.parsed, width, images, state.media.markdownInlineBlocks, activeTable)
+			state.cards.pruneCodeGroupTabs(current.ID, &state.parsed, state.session.Tabs)
 			perfTracePhase("previewLayout", tLayout, "")
 			if state.mode == renderedMode {
 				state.preview.mapping = renderedMapping(&state.parsed, sourceBlocks)

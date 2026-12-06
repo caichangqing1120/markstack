@@ -59,6 +59,10 @@ func (state *model) ensureManuscriptTitle() *text.Editor {
 }
 
 func (state *model) expandWorkspaceBibTeXForExport(doc *session.Document, raw []byte) []byte {
+	return expandWorkspaceBibTeXWithPreset(state, doc, raw, state.preferences.PDFPreset)
+}
+
+func expandWorkspaceBibTeXWithPreset(state *model, doc *session.Document, raw []byte, preset string) []byte {
 	if state.session.Root == "" || doc == nil || doc.Kind != workspace.MarkdownKind || !strings.Contains(string(raw), "[@") {
 		return raw
 	}
@@ -68,7 +72,7 @@ func (state *model) expandWorkspaceBibTeXForExport(doc *session.Document, raw []
 	}
 	style := "default"
 	lang := editorcore.DetectDocumentLanguage(string(raw))
-	if state.preferences.PDFPreset == "academic" {
+	if preset == "academic" {
 		if lang == "zh" {
 			style = "gbt7714"
 		} else {
@@ -189,13 +193,8 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 		state.panels.manuscriptBinder.status = err.Error()
 		return err
 	}
-	data, err := exportpdf.RenderMarkdownWithOptions(compiled, state.loadWorkspaceRootAsset, font, exportpdf.Options{
-		Title:             bookTitle,
-		Header:            state.preferences.PDFHeader,
-		FooterPageNumbers: true,
-		IncludeTOC:        true,
-		Preset:            state.preferences.PDFPreset,
-	})
+	pdfOpts, _ := buildPDFExportOptions(state.preferences, bookTitle, true, state.preferences.PDFHeader, true, state.preferences.PDFPreset)
+	data, err := exportpdf.RenderMarkdownWithOptions(compiled, state.loadWorkspaceRootAsset, font, pdfOpts)
 	if err != nil {
 		state.panels.manuscriptBinder.status = err.Error()
 		return err

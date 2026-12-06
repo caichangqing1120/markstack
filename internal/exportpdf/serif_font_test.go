@@ -131,27 +131,80 @@ func cloneTTFWithFSType(t *testing.T, baseTTF []byte, fsType uint16) []byte {
 	return nil
 }
 
+func isPDFDelimiter(b byte) bool {
+	switch b {
+	case 0, '\t', '\n', '\f', '\r', ' ', '(', ')', '<', '>', '[', ']', '{', '}', '/', '%':
+		return true
+	}
+	return false
+}
+
+func countTFInContentStream(buf []byte) int {
+	count := 0
+	for i := 0; i+2 <= len(buf); i++ {
+		if buf[i] == 'T' && buf[i+1] == 'f' {
+			prevOK := i > 0 && (buf[i-1] == ' ' || buf[i-1] == '\t' || buf[i-1] == '\n' || buf[i-1] == '\r')
+			nextOK := i+2 == len(buf) || isPDFDelimiter(buf[i+2])
+			if prevOK && nextOK {
+				count++
+			}
+		}
+	}
+	return count
+}
+
 func countPDFFontOperators(pdfBytes []byte) int {
-	total := bytes.Count(pdfBytes, []byte(" Tf"))
+	total := 0
 	cursor := 0
-	for {
-		start := bytes.Index(pdfBytes[cursor:], []byte("stream\n"))
-		if start < 0 {
+	for cursor < len(pdfBytes) {
+		marker := bytes.Index(pdfBytes[cursor:], []byte("stream"))
+		if marker < 0 {
 			break
 		}
-		streamStart := cursor + start + len("stream\n")
-		end := bytes.Index(pdfBytes[streamStart:], []byte("\nendstream"))
+		streamKeyword := cursor + marker
+		if streamKeyword > 0 && !isPDFDelimiter(pdfBytes[streamKeyword-1]) {
+			cursor = streamKeyword + len("stream")
+			continue
+		}
+		streamStart := streamKeyword + len("stream")
+		if streamStart+1 < len(pdfBytes) && pdfBytes[streamStart] == '\r' && pdfBytes[streamStart+1] == '\n' {
+			streamStart += 2
+		} else if streamStart < len(pdfBytes) && pdfBytes[streamStart] == '\n' {
+			streamStart++
+		} else {
+			cursor = streamStart
+			continue
+		}
+		end := bytes.Index(pdfBytes[streamStart:], []byte("endstream"))
 		if end < 0 {
 			break
 		}
 		raw := pdfBytes[streamStart : streamStart+end]
-		if zr, err := zlib.NewReader(bytes.NewReader(raw)); err == nil {
-			if decoded, readErr := io.ReadAll(zr); readErr == nil {
-				total += bytes.Count(decoded, []byte(" Tf"))
+		if len(raw) > 0 && raw[len(raw)-1] == '\n' {
+			raw = raw[:len(raw)-1]
+			if len(raw) > 0 && raw[len(raw)-1] == '\r' {
+				raw = raw[:len(raw)-1]
 			}
-			_ = zr.Close()
 		}
-		cursor = streamStart + end + len("\nendstream")
+		dictStart := bytes.LastIndex(pdfBytes[:streamKeyword], []byte("<<"))
+		var dict []byte
+		if dictStart >= 0 {
+			dict = pdfBytes[dictStart:streamKeyword]
+		}
+		// Skip embedded font programs (/Length1) and raster images (/Subtype /Image).
+		if !bytes.Contains(dict, []byte("/Length1")) && !bytes.Contains(dict, []byte("/Subtype /Image")) {
+			if bytes.Contains(dict, []byte("/FlateDecode")) {
+				if zr, err := zlib.NewReader(bytes.NewReader(raw)); err == nil {
+					if decoded, readErr := io.ReadAll(zr); readErr == nil {
+						total += countTFInContentStream(decoded)
+					}
+					_ = zr.Close()
+				}
+			} else if !bytes.Contains(dict, []byte("/Filter")) {
+				total += countTFInContentStream(raw)
+			}
+		}
+		cursor = streamStart + end + len("endstream")
 	}
 	return total
 }
@@ -262,6 +315,12 @@ func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
 		if _, ok := ExtractTTCFont(restricted); ok {
 			t.Fatalf("expected fsType=0x%04x to be rejected", blocked)
 		}
+		if err := ValidatePrimaryFont(restricted); err == nil {
+			t.Fatalf("expected ValidatePrimaryFont to reject fsType=0x%04x", blocked)
+		}
+		if _, err := RenderMarkdownWithOptions([]byte(sample), nil, restricted, Options{}); err == nil {
+			t.Fatalf("expected RenderMarkdownWithOptions to reject primary font with fsType=0x%04x", blocked)
+		}
 		fb, err := RenderMarkdownWithOptions([]byte(sample), nil, baseFont, Options{
 			Preset:    "academic",
 			SerifFont: restricted,
@@ -271,8 +330,17 @@ func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
 		}
 	}
 	for _, allowed := range []uint16{0x0000, 0x0004, 0x0008} {
-		if _, ok := ExtractTTCFont(cloneTTFWithFSType(t, baseFont, allowed)); !ok {
+		candidate := cloneTTFWithFSType(t, baseFont, allowed)
+		if _, ok := ExtractTTCFont(candidate); !ok {
 			t.Fatalf("expected fsType=0x%04x to be accepted", allowed)
+		}
+		if err := ValidatePrimaryFont(candidate); err != nil {
+			t.Fatalf("expected ValidatePrimaryFont to accept fsType=0x%04x, got %v", allowed, err)
+		}
+	}
+	for _, p := range systemSerifFontPaths("linux", "") {
+		if !strings.HasSuffix(p, "uming.ttc") {
+			t.Fatalf("unexpected unverified Linux serif font path: %q", p)
 		}
 	}
 
@@ -288,7 +356,7 @@ func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
 	if err != nil {
 		t.Fatalf("long academic PDF failed: %v", err)
 	}
-	if tfCount := countPDFFontOperators(longPDF); tfCount > 25 {
-		t.Fatalf("too many PDF Tf font operators for single-style 350-rune paragraph: got %d, want <= 25", tfCount)
+	if tfCount := countPDFFontOperators(longPDF); tfCount == 0 || tfCount > 25 {
+		t.Fatalf("unexpected decoded PDF Tf font operator count for single-style 350-rune paragraph: got %d, want 1..25", tfCount)
 	}
 }

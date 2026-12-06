@@ -156,11 +156,8 @@ func render(safeHTML, font []byte) ([]byte, error) {
 }
 
 func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options Options) ([]byte, error) {
-	if len(font) == 0 {
-		return nil, ErrFontRequired
-	}
-	if !completeTrueTypeFont(font) {
-		return nil, errors.New("PDF 字体不是完整的 TrueType 文件")
+	if err := ValidatePrimaryFont(font); err != nil {
+		return nil, err
 	}
 	document, err := htmlnode.Parse(bytes.NewReader(safeHTML))
 	if err != nil {

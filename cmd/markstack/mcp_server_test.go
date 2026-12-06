@@ -17,6 +17,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
+	"markstack/internal/exportpdf"
 	"markstack/internal/mcpserver"
 )
 
@@ -444,5 +445,79 @@ func TestMCPToolsListRespectsWriteGateAndSearchValidation(t *testing.T) {
 	result, ok := badSearch.Result.(mcpserver.ToolResult)
 	if !ok || !result.IsError || result.Content[0].Text != "invalid_arguments" {
 		t.Fatalf("expected invalid_arguments for maxResults=0, got %+v", badSearch)
+	}
+}
+
+func TestMCPExportAlignsWithUIExpansionAndSerifToggle(t *testing.T) {
+	t.Setenv("MARKSTACK_PDF_FONT", "")
+	state, driver, root := mcpFixture(t)
+	state.ai.config.ServerAllowWrite = true
+	state.preferences.BodyFont = "serif"
+	if err := os.WriteFile(filepath.Join(root, "snippet.md"), []byte("TRANSCLUDED_PARITY_TOKEN\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bib := "@article{smith2024,\n  author = {Smith, Jane},\n  title = {Parity Reference Title},\n  year = {2024}\n}\n"
+	if err := os.WriteFile(filepath.Join(root, "refs.bib"), []byte(bib), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	notePath := filepath.Join(root, "parity.md")
+	note := "# Parity Note\n\n![[snippet]]\n\nSee citation [@smith2024].\n"
+	if err := os.WriteFile(notePath, []byte(note), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !state.openFile(notePath) {
+		t.Fatalf("openFile failed: %s", state.message)
+	}
+
+	// HTML export expands transclusions + BibTeX and honors BodyFont.
+	mcpToolCall(t, state, "export_document", map[string]any{"format": "html", "relativePath": "out/parity.html"}, false)
+	pumpProposal(t, driver)
+	clickID(t, driver, state.currentExportReview().buttonID(proposalConfirmExport))
+	htmlBytes, err := os.ReadFile(filepath.Join(root, "out", "parity.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlText := string(htmlBytes)
+	if !strings.Contains(htmlText, "TRANSCLUDED_PARITY_TOKEN") || !strings.Contains(htmlText, "Parity Reference Title") {
+		t.Fatalf("MCP HTML export missed transclusion or BibTeX expansion")
+	}
+	if !strings.Contains(htmlText, "Songti SC") {
+		t.Fatalf("MCP HTML export did not honor BodyFont=serif")
+	}
+
+	// PDF academic export honors system serif toggle when an embeddable OS serif font is available.
+	_, _, hasSerif := exportpdf.SystemSerifFontInfo()
+	state.preferences.PDFDisableSystemSerif = false
+	mcpToolCall(t, state, "export_document", map[string]any{"format": "pdf", "relativePath": "out/academic-serif.pdf", "preset": "academic"}, false)
+	pumpProposal(t, driver)
+	clickID(t, driver, state.currentExportReview().buttonID(proposalConfirmExport))
+	pdfSerif, err := os.ReadFile(filepath.Join(root, "out", "academic-serif.pdf"))
+	if err != nil || !bytes.HasPrefix(pdfSerif, []byte("%PDF-")) {
+		t.Fatalf("MCP academic PDF export failed: %v", err)
+	}
+	if hasSerif && bytes.Count(pdfSerif, []byte("/Subtype /Type0")) != 2 {
+		t.Fatalf("expected 2 Type0 fonts in MCP academic PDF when system serif enabled, got %d", bytes.Count(pdfSerif, []byte("/Subtype /Type0")))
+	}
+
+	state.preferences.PDFDisableSystemSerif = true
+	mcpToolCall(t, state, "export_document", map[string]any{"format": "pdf", "relativePath": "out/academic-sans.pdf", "preset": "academic"}, false)
+	pumpProposal(t, driver)
+	clickID(t, driver, state.currentExportReview().buttonID(proposalConfirmExport))
+	pdfSans, err := os.ReadFile(filepath.Join(root, "out", "academic-sans.pdf"))
+	if err != nil || !bytes.HasPrefix(pdfSans, []byte("%PDF-")) {
+		t.Fatalf("MCP academic sans PDF export failed: %v", err)
+	}
+	if bytes.Count(pdfSans, []byte("/Subtype /Type0")) != 1 {
+		t.Fatalf("expected 1 Type0 font when PDFDisableSystemSerif=true, got %d", bytes.Count(pdfSans, []byte("/Subtype /Type0")))
+	}
+
+	// Restricted fsType primary font fails closed in MCP PDF export.
+	restrictedPath := writeRestrictedFSTypeTTF(t, t.TempDir(), 0x0002)
+	t.Setenv("MARKSTACK_PDF_FONT", restrictedPath)
+	mcpToolCall(t, state, "export_document", map[string]any{"format": "pdf", "relativePath": "out/blocked.pdf"}, false)
+	pumpProposal(t, driver)
+	clickID(t, driver, state.currentExportReview().buttonID(proposalConfirmExport))
+	if _, statErr := os.Stat(filepath.Join(root, "out", "blocked.pdf")); !os.IsNotExist(statErr) {
+		t.Fatalf("MCP PDF export wrote file despite restricted fsType font: %v", statErr)
 	}
 }

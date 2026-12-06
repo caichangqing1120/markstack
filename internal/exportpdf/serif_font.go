@@ -2,6 +2,7 @@ package exportpdf
 
 import (
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -103,8 +104,10 @@ func probeSystemSerifFont(goos, windir, envOverride string) ([]byte, bool) {
 }
 
 // systemSerifFontPaths lists standard TrueType (glyf-outline) CJK serif fonts.
-// Note: fpdf only embeds TrueType (glyf) fonts; OpenType/CFF collections such as
-// Linux fonts-noto-cjk's NotoSerifCJK-Regular.ttc cannot be embedded directly.
+// Note: fpdf only embeds TrueType (glyf) fonts; mainstream Linux fonts-noto-cjk
+// packages ship OpenType/CFF collections (.ttc) that cannot be embedded directly.
+// Users on Linux without AR PL UMing can pass a custom TrueType serif font via
+// MARKSTACK_PDF_SERIF_FONT.
 func systemSerifFontPaths(goos, windir string) []string {
 	switch goos {
 	case "darwin":
@@ -127,8 +130,6 @@ func systemSerifFontPaths(goos, windir string) []string {
 		return []string{
 			"/usr/share/fonts/truetype/arphic/uming.ttc",
 			"/usr/share/fonts/arphic-uming/uming.ttc",
-			"/usr/share/fonts/truetype/noto/NotoSerifSC-Regular.ttf",
-			"/usr/share/fonts/noto/NotoSerifSC-Regular.ttf",
 		}
 	}
 }
@@ -199,6 +200,25 @@ func FontPostScriptName(ttf []byte) string {
 		return ""
 	}
 	return psName
+}
+
+// ValidatePrimaryFont verifies that a standalone TrueType font is structurally
+// complete and that its OS/2 fsType permits PDF embedding and subsetting.
+func ValidatePrimaryFont(font []byte) error {
+	if len(font) == 0 {
+		return ErrFontRequired
+	}
+	if !completeTrueTypeFont(font) {
+		return errors.New("PDF 字体不是完整的 TrueType 文件")
+	}
+	_, hasGlyf, embeddable, ok := inspectTTCFace(font, 0)
+	if !ok || !hasGlyf {
+		return errors.New("PDF 字体不是完整的 TrueType 文件")
+	}
+	if !embeddable {
+		return errors.New("PDF TrueType 字体授权禁止嵌入或子集化")
+	}
+	return nil
 }
 
 // os2AllowsPDFEmbedding enforces OpenType OS/2 fsType bits matching fpdf's UTF-8

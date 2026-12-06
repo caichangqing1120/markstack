@@ -34,18 +34,14 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 			if err != nil {
 				return nil, "", err
 			}
-			serifFont, serifName := loadPDFSerifFont(state.preferences.PDFPreset, state.preferences.PDFDisableSystemSerif)
-			options := exportpdf.Options{
-				Title:             current.Title,
-				Header:            state.preferences.PDFHeader,
-				FooterPageNumbers: state.preferences.PDFFooter,
-				IncludeTOC:        !state.preferences.HidePDFTOC,
-				FallbackEmoji:     state.preferences.PDFEmojiFallback,
-				Preset:            state.preferences.PDFPreset,
-				CJKVisualSpacing:  state.preferences.CJKVisualSpacing,
-				PunctCompression:  state.preferences.EffectivePunctCompression(),
-				SerifFont:         serifFont,
-			}
+			options, serifName := buildPDFExportOptions(
+				state.preferences,
+				current.Title,
+				!state.preferences.HidePDFTOC,
+				state.preferences.PDFHeader,
+				state.preferences.PDFFooter,
+				state.preferences.PDFPreset,
+			)
 			var data []byte
 			if current.Kind == workspace.RichHTMLKind {
 				data, err = exportpdf.RenderRichHTMLWithOptions(source, loadImage, font, options)
@@ -90,7 +86,29 @@ func loadPDFFont() ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > 32<<20 {
 		return nil, errors.New("PDF 字体不是有效的 TrueType 文件")
 	}
-	return os.ReadFile(path)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := exportpdf.ValidatePrimaryFont(data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func buildPDFExportOptions(prefs session.Preferences, title string, includeTOC, header, footer bool, preset string) (exportpdf.Options, string) {
+	serifFont, serifName := loadPDFSerifFont(preset, prefs.PDFDisableSystemSerif)
+	return exportpdf.Options{
+		Title:             title,
+		Header:            header,
+		FooterPageNumbers: footer,
+		IncludeTOC:        includeTOC,
+		FallbackEmoji:     prefs.PDFEmojiFallback,
+		Preset:            preset,
+		CJKVisualSpacing:  prefs.CJKVisualSpacing,
+		PunctCompression:  prefs.EffectivePunctCompression(),
+		SerifFont:         serifFont,
+	}, serifName
 }
 
 func loadPDFSerifFont(preset string, disabled bool) ([]byte, string) {

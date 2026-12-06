@@ -445,11 +445,7 @@ func TestCodeHighlightThemeWriteFailureKeepsCurrentPalette(t *testing.T) {
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
-	unsafe := filepath.Join(t.TempDir(), "loose", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(unsafe), 0755); err != nil {
-		t.Fatal(err)
-	}
-	state.settingsStore = &session.PreferencesStore{Path: unsafe}
+	state.settingsStore = &session.PreferencesStore{Path: unsafeSettingsPath(t)}
 	toggleThemeUI(t, state, driver)
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)

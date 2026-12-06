@@ -33,48 +33,46 @@ type sourceLocation struct {
 	rect                 ui.Rect
 }
 
+func trimTrailingLineBreak(source string, start, end int) int {
+	end = min(len(source), end)
+	if end > start && source[end-1] == '\n' {
+		end--
+	}
+	if end > start && source[end-1] == '\r' {
+		end--
+	}
+	return max(start, end)
+}
+
+func lineStartPreservingBOM(source string, offset int) int {
+	bs := strings.LastIndexByte(source[:offset], '\n') + 1
+	if bs == 0 && offset >= 3 && strings.HasPrefix(source, "\xef\xbb\xbf") {
+		return 3
+	}
+	return bs
+}
+
 func enclosingSourceDrawerBounds(source string, start, end int) (int, int) {
 	if len(source) == 0 {
 		return 0, 0
 	}
 	for _, b := range markdownedit.Parse([]byte(source)) {
 		if b.Start <= start && b.End >= end && b.End > b.Start {
-			bs := strings.LastIndexByte(source[:b.Start], '\n') + 1
-			be := b.End
-			if be > bs && source[be-1] == '\n' {
-				be--
-			}
-			if be > bs && source[be-1] == '\r' {
-				be--
-			}
-			if be < len(source) && source[be] == '\r' {
-				be--
-			}
-			return bs, max(bs, min(len(source), be))
+			bs := lineStartPreservingBOM(source, b.Start)
+			return bs, trimTrailingLineBreak(source, bs, b.End)
 		}
 	}
-	if end > start && end <= len(source) && (start == 0 || source[start-1] == '\n') &&
-		(end == len(source) || source[end-1] == '\n' || source[end] == '\n' || source[end] == '\r') {
-		be := end
-		if be > start && source[be-1] == '\n' {
-			be--
-		}
-		if be > start && source[be-1] == '\r' {
-			be--
-		}
-		return start, max(start, be)
+	atLineStart := start == 0 || source[start-1] == '\n' || (start == 3 && strings.HasPrefix(source, "\xef\xbb\xbf"))
+	atLineEnd := end == len(source) || source[end-1] == '\n' || source[end] == '\n' || source[end] == '\r'
+	if end > start && end <= len(source) && atLineStart && atLineEnd {
+		return start, trimTrailingLineBreak(source, start, end)
 	}
-	bs := strings.LastIndexByte(source[:start], '\n') + 1
-	be := end
+	bs := lineStartPreservingBOM(source, start)
+	be := len(source)
 	if nl := strings.IndexByte(source[end:], '\n'); nl >= 0 {
 		be = end + nl
-		if be > bs && source[be-1] == '\r' {
-			be--
-		}
-	} else {
-		be = len(source)
 	}
-	return bs, max(bs, be)
+	return bs, trimTrailingLineBreak(source, bs, be)
 }
 
 func (state *model) revealSourceLocation(start, end int, reason string) {

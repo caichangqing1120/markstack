@@ -388,3 +388,71 @@ func TestInteractiveCodeGroupTabsAndCardSourceMicroEditor(t *testing.T) {
 		t.Fatalf("byte-lossless range patch mismatch:\ngot:  %q\nwant: %q", got, wantDoc)
 	}
 }
+
+func TestSourceDrawerPreservesCRLFAndUTF8BOM(t *testing.T) {
+	const crlf = "\xef\xbb\xbf# Title\r\n\r\nalpha beta\r\n\r\n::: warning Note\r\nold body\r\n:::\r\n\r\ntail\r\n"
+	alphaIdx := strings.Index(crlf, "alpha beta")
+	bs, be := enclosingSourceDrawerBounds(crlf, alphaIdx+2, alphaIdx+5)
+	if got := crlf[bs:be]; got != "alpha beta" {
+		t.Fatalf("CRLF paragraph drawer bounds = %q, want %q", got, "alpha beta")
+	}
+
+	// First block immediately following UTF-8 BOM must exclude the BOM from the editable range.
+	titleIdx := strings.Index(crlf, "# Title")
+	tbs, tbe := enclosingSourceDrawerBounds(crlf, titleIdx, titleIdx+4)
+	if tbs != 3 || crlf[tbs:tbe] != "# Title" {
+		t.Fatalf("BOM first-block drawer bounds = (%d,%d) %q, want (3,10) \"# Title\"", tbs, tbe, crlf[tbs:tbe])
+	}
+
+	// End-to-end drawer apply on CRLF + BOM document preserves BOM, CRLF, and exact trailing char.
+	t.Setenv("VIVA_HEADLESS", "1")
+	privDir := filepath.Join(t.TempDir(), "private")
+	t.Setenv("MARKSTACK_SETTINGS_PATH", filepath.Join(privDir, "settings.json"))
+	t.Setenv("MARKSTACK_RECOVERY_PATH", filepath.Join(privDir, "recovery.json"))
+	t.Setenv("MARKSTACK_SESSION_PATH", filepath.Join(privDir, "session.json"))
+	t.Setenv("MARKSTACK_RECENT_PATH", filepath.Join(privDir, "recent.json"))
+
+	docPath := filepath.Join(t.TempDir(), "crlf-bom.md")
+	if err := os.WriteFile(docPath, []byte(crlf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	if !state.openFile(docPath) {
+		t.Fatalf("openFile failed: %s", state.message)
+	}
+	curText := state.session.Current().Text()
+	inMemAlpha := strings.Index(curText, "alpha beta")
+	state.revealSourceLocation(inMemAlpha+1, inMemAlpha+4, "edit CRLF paragraph")
+	if got := state.sourceLocation.editor.CommittedString(); got != "alpha beta" {
+		t.Fatalf("drawer editor snippet = %q, want %q", got, "alpha beta")
+	}
+	setEditorAllText(state.sourceLocation.editor, "gamma")
+	if !state.applyBlockSourceDrawer() {
+		t.Fatalf("applyBlockSourceDrawer failed: %s", state.message)
+	}
+	wantMem := strings.Replace(curText, "alpha beta", "gamma", 1)
+	if got := state.session.Current().Text(); got != wantMem {
+		t.Fatalf("CRLF drawer apply corrupted text:\ngot:  %q\nwant: %q", got, wantMem)
+	}
+	// Multi-line dialect card round-trip on CRLF + verify on-disk UTF-8 BOM + CRLF.
+	warnStart := strings.Index(wantMem, "::: warning Note")
+	warnEnd := strings.Index(wantMem, "\r\n\r\ntail") + 2
+	state.revealSourceLocation(warnStart, warnEnd, "edit CRLF callout")
+	setEditorAllText(state.sourceLocation.editor, "::: warning Note\nnew body\n:::")
+	if !state.applyBlockSourceDrawer() {
+		t.Fatalf("applyBlockSourceDrawer on callout failed: %s", state.message)
+	}
+	state.saveActive(false)
+	if state.session.Current().Dirty() {
+		t.Fatalf("saveActive left document dirty: %s", state.message)
+	}
+	diskBytes, err := os.ReadFile(docPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDisk := strings.Replace(strings.Replace(crlf, "alpha beta", "gamma", 1), "old body", "new body", 1)
+	if string(diskBytes) != wantDisk {
+		t.Fatalf("on-disk CRLF/BOM round-trip mismatch:\ngot:  %q\nwant: %q", string(diskBytes), wantDisk)
+	}
+}

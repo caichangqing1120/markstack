@@ -152,16 +152,7 @@ func TestSettingsAutoSaveSwitchPersistsAndRollsBackOnWriteFailure(t *testing.T) 
 	if state.preferences.AutoSave {
 		t.Fatal("auto-save switch did not disable")
 	}
-	unsafe := filepath.Join(t.TempDir(), "loose", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(unsafe), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if runtime.GOOS == "windows" {
-		if err := os.MkdirAll(unsafe, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	state.settingsStore = &session.PreferencesStore{Path: unsafe}
+	state.settingsStore = &session.PreferencesStore{Path: unsafeSettingsPath(t)}
 	clickID(t, driver, autoSaveToggleID)
 	if state.preferences.AutoSave || state.settingsError == "" {
 		t.Fatalf("failed preference write enabled auto-save: %+v error=%q", state.preferences, state.settingsError)
@@ -386,14 +377,25 @@ func assertReadingSizeAndSoftTheme(t *testing.T, size int) {
 	t.Fatal("Rendered editing input missing")
 }
 
-func TestSettingsWriteFailureRollsBackAppearance(t *testing.T) {
-	root := t.TempDir()
-	loose := filepath.Join(root, "loose")
-	if err := os.Mkdir(loose, 0755); err != nil {
+func unsafeSettingsPath(t *testing.T) string {
+	t.Helper()
+	unsafe := filepath.Join(t.TempDir(), "loose", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(unsafe), 0755); err != nil {
 		t.Fatal(err)
 	}
+	if runtime.GOOS == "windows" {
+		// Windows NTFS does not enforce POSIX 0700 directory bits; place a directory
+		// at the target path so Save deterministically rejects !IsRegular().
+		if err := os.MkdirAll(unsafe, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return unsafe
+}
+
+func TestSettingsWriteFailureRollsBackAppearance(t *testing.T) {
 	state, driver := testDriver(t)
-	state.settingsStore = &session.PreferencesStore{Path: filepath.Join(loose, "settings.json")}
+	state.settingsStore = &session.PreferencesStore{Path: unsafeSettingsPath(t)}
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)
 	}

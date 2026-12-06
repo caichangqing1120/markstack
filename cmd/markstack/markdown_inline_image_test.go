@@ -59,14 +59,14 @@ func TestInlineMarkdownTwoImagesRenderAndOpenDistinctInspectorHits(t *testing.T)
 	}
 	first, second := previewInlineImages.At(1*64+1), previewInlineImages.At(1*64+3)
 	clickID(t, driver, first)
-	if !state.imageInspector.open || !bytes.Equal(state.imageInspector.bitmap.Pix[:4], []byte{0, 0, 255, 255}) {
+	if !state.media.imageInspector.open || !bytes.Equal(state.media.imageInspector.bitmap.Pix[:4], []byte{0, 0, 255, 255}) {
 		t.Fatal("first inline image did not open its own bitmap")
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, second)
-	if !state.imageInspector.open || !bytes.Equal(state.imageInspector.bitmap.Pix[:4], []byte{0, 255, 0, 255}) {
+	if !state.media.imageInspector.open || !bytes.Equal(state.media.imageInspector.bitmap.Pix[:4], []byte{0, 255, 0, 255}) {
 		t.Fatal("second inline image reused the first bitmap")
 	}
 	if state.session.Current().Text() != source || state.session.Current().Dirty() {
@@ -98,7 +98,7 @@ func TestInlineMarkdownTwoImagesRenderAndOpenDistinctInspectorHits(t *testing.T)
 		t.Fatal("moved mixed document lost local images or changed source")
 	}
 	clickID(t, secondDriver, previewInlineImages.At(1*64+1))
-	if !reopened.imageInspector.open || !bytes.Equal(reopened.imageInspector.bitmap.Pix[:4], []byte{0, 0, 255, 255}) {
+	if !reopened.media.imageInspector.open || !bytes.Equal(reopened.media.imageInspector.bitmap.Pix[:4], []byte{0, 0, 255, 255}) {
 		t.Fatal("moved mixed image could not be inspected through its own hit")
 	}
 	if err := secondDriver.Key(gfx.KeyEscape, 0); err != nil {
@@ -184,8 +184,8 @@ func TestMixedRenderedFindAndEditStayInRenderedMode(t *testing.T) {
 	if err := driver.Type("后文"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || len(state.findMatches) != 1 || state.session.Current().Text() != source || state.message != "" {
-		t.Fatalf("mixed rendered find used stale visual offsets: mode=%v matches=%v", state.mode, state.findMatches)
+	if state.mode != renderedMode || len(state.find.matches) != 1 || state.session.Current().Text() != source || state.message != "" {
+		t.Fatalf("mixed rendered find used stale visual offsets: mode=%v matches=%v", state.mode, state.find.matches)
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)

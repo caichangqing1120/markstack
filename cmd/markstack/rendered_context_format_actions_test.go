@@ -51,14 +51,14 @@ func TestRenderedSelectedTextContextLinkCancelPreservesSource(t *testing.T) {
 	}
 	openRenderedContextForTest(t, state, driver, richInputID)
 	clickID(t, driver, renderedContextItems.At(7))
-	if !state.linkOpen || state.mode != renderedMode || state.session.Current().Text() != source {
-		t.Fatalf("context Link did not open safely: link=%v mode=%v source=%q", state.linkOpen, state.mode, state.session.Current().Text())
+	if !state.chrome.linkOpen || state.mode != renderedMode || state.session.Current().Text() != source {
+		t.Fatalf("context Link did not open safely: link=%v mode=%v source=%q", state.chrome.linkOpen, state.mode, state.session.Current().Text())
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.linkOpen || state.session.Current().Text() != source {
-		t.Fatalf("canceling context Link changed source: link=%v source=%q", state.linkOpen, state.session.Current().Text())
+	if state.chrome.linkOpen || state.session.Current().Text() != source {
+		t.Fatalf("canceling context Link changed source: link=%v source=%q", state.chrome.linkOpen, state.session.Current().Text())
 	}
 }
 
@@ -120,12 +120,12 @@ func TestRenderedContextShortcutDismissesBeforeOpeningLink(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'k'); err != nil {
 		t.Fatal(err)
 	}
-	if !state.linkOpen || state.renderedContext.open || state.mode != renderedMode || state.session.Current().Text() != source {
-		t.Fatalf("Cmd+K failed to replace context menu with link editor: link=%v context=%v source=%q", state.linkOpen, state.renderedContext.open, state.session.Current().Text())
+	if !state.chrome.linkOpen || state.renderedContext.open || state.mode != renderedMode || state.session.Current().Text() != source {
+		t.Fatalf("Cmd+K failed to replace context menu with link editor: link=%v context=%v source=%q", state.chrome.linkOpen, state.renderedContext.open, state.session.Current().Text())
 	}
 	state.performRenderedContextAction(old, renderedContextBold)
-	if !state.linkOpen || state.session.Current().Text() != source {
-		t.Fatalf("stale context action dismissed link editor or formatted source: link=%v source=%q", state.linkOpen, state.session.Current().Text())
+	if !state.chrome.linkOpen || state.session.Current().Text() != source {
+		t.Fatalf("stale context action dismissed link editor or formatted source: link=%v source=%q", state.chrome.linkOpen, state.session.Current().Text())
 	}
 }
 
@@ -173,11 +173,11 @@ func TestRenderedContextInvalidatesForOtherOverlays(t *testing.T) {
 			old := state.renderedContext
 			switch overlay {
 			case "find":
-				state.findOpen = true
+				state.find.open = true
 			case "heading":
-				state.headingMenuOpen = true
+				state.chrome.headingMenuOpen = true
 			case "format":
-				state.formatMenu.trigger = formatMenuID
+				state.chrome.formatMenu.trigger = formatMenuID
 			case "slash":
 				state.slash.documentID = state.session.Current().ID
 			}

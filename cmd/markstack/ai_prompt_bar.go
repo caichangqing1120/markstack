@@ -39,20 +39,20 @@ func (state *model) runAI(params aiRunParams) bool {
 		state.aiFeedback(err)
 		return false
 	}
-	if state.aiReplay == nil {
-		state.aiReplay = make(map[string]aiRunParams)
-		state.proposals.onRemove = func(id string) { delete(state.aiReplay, id) }
+	if state.ai.replay == nil {
+		state.ai.replay = make(map[string]aiRunParams)
+		state.proposals.onRemove = func(id string) { delete(state.ai.replay, id) }
 	}
 	params.Resources = slices.Clone(params.Resources)
 	params.VaultRefs = slices.Clone(params.VaultRefs)
 	for index := range params.Resources {
 		params.Resources[index].Name = ""
 	}
-	state.aiReplay[proposal.ID] = params
+	state.ai.replay[proposal.ID] = params
 	review := state.proposals.reviews[proposal.ID]
 	review.providerLabel, review.startedAt, review.stage = state.activeAIStatusLabel(), time.Now(), aiclient.StageConnecting
-	cfg := state.aiConfig
-	manager := state.mcpClientManager
+	cfg := state.ai.config
+	manager := state.mcp.clientManager
 	req := aiclient.ChatRequest{
 		SystemPrompt: "You are a Markdown writing assistant. Return only the Markdown to insert or replace, with no commentary.",
 		Prompt:       strings.TrimSpace(params.Template + "\n" + params.Instruction),
@@ -224,7 +224,7 @@ func extractMermaidFencedBodies(source string) []string {
 }
 
 func (state *model) regenerateAIProposal(proposal editproposal.Proposal) bool {
-	params, ok := state.aiReplay[proposal.ID]
+	params, ok := state.ai.replay[proposal.ID]
 	if !ok || !state.aiEnabled() {
 		return false
 	}
@@ -304,27 +304,27 @@ func (state *model) openAIBar(target aiTarget, focus gfx.ID) {
 		result.Redraw = true
 		return result, nil
 	})
-	state.aiBar = bar
+	state.ai.bar = bar
 	state.focusRequest = aiInputID
 	state.invalidator.Invalidate()
 }
 
 func (state *model) visibleAIBar() *aiPromptBar {
-	if state.aiBar != nil && state.aiEnabled() && !state.settingsOpen && state.palette.query == nil && state.session.Pending() == nil {
-		if current := state.session.Current(); current != nil && current.ID == state.aiBar.target.documentID && state.docGenerations[current.ID] == state.aiBar.target.generation {
-			return state.aiBar
+	if state.ai.bar != nil && state.aiEnabled() && !state.settingsOpen && state.palette.query == nil && state.session.Pending() == nil {
+		if current := state.session.Current(); current != nil && current.ID == state.ai.bar.target.documentID && state.runtime.docGenerations[current.ID] == state.ai.bar.target.generation {
+			return state.ai.bar
 		}
 	}
 	return nil
 }
 
 func (state *model) closeAIBar() gfx.ID {
-	bar := state.aiBar
-	state.aiBar = nil
-	if state.aiMention.target == aiInputID {
+	bar := state.ai.bar
+	state.ai.bar = nil
+	if state.ai.mention.target == aiInputID {
 		state.closeAIMention()
 	}
-	if state.aiSwitcher.trigger == aiBarSwitcherID {
+	if state.ai.switcher.trigger == aiBarSwitcherID {
 		state.closeAISwitcher(false)
 	}
 	if bar == nil {
@@ -358,7 +358,7 @@ func (state *model) sendAIBar() {
 	if state.runAI(params) {
 		state.closeAIMention()
 		state.closeAIBar()
-		if state.mcpPicker != nil && state.mcpPicker.bar == bar {
+		if state.mcp.picker != nil && state.mcp.picker.bar == bar {
 			state.closeMCPPicker()
 		}
 	}
@@ -381,8 +381,8 @@ func (state *model) onAIBarKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
-	if state.aiSelectionMenu && event.Key == gfx.KeyEscape {
-		state.aiSelectionMenu = false
+	if state.ai.selectionMenu && event.Key == gfx.KeyEscape {
+		state.ai.selectionMenu = false
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	return gfx.EventResult{}
@@ -419,7 +419,7 @@ func (state *model) paintAIBar(canvas *gfx.Canvas, theme ui.Theme, palette color
 		ID: aiInputID, Label: state.local("AI 指令", "AI instruction"), Placeholder: state.local("输入写作指令…", "Describe what to write…"),
 		Value: value, Focused: focused, PlatformEditing: focused && value != "", ShowCaret: focused, NavigationKeys: true,
 	})
-	if state.focusRequest == aiInputID && state.mcpPicker == nil && !state.aiSwitcher.open {
+	if state.focusRequest == aiInputID && state.mcp.picker == nil && !state.ai.switcher.open {
 		if _, eventPass := canvas.ClickTarget(); !eventPass {
 			canvas.RequestFocus(aiInputID)
 			state.focusRequest = gfx.ID{}

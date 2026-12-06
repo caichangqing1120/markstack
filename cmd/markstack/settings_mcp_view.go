@@ -15,7 +15,7 @@ import (
 // =============================================================================
 
 func (view settingsView) paintAISection(bounds ui.Rect) {
-	form := view.state.aiForm
+	form := view.state.ai.form
 	if form == nil {
 		return
 	}
@@ -57,7 +57,7 @@ func (view settingsView) paintAIProvidersCard(bounds ui.Rect) {
 	} else {
 		for index, profile := range providers {
 			isLegacy := profile.ID == aiLegacyProfile
-			active := (isLegacy && state.aiConfig.ActiveProviderID == "" && state.aiEnabled()) || (!isLegacy && profile.ID == state.aiConfig.ActiveProviderID)
+			active := (isLegacy && state.ai.config.ActiveProviderID == "" && state.aiEnabled()) || (!isLegacy && profile.ID == state.ai.config.ActiveProviderID)
 			name := profile.Name
 			if name == "" {
 				name = defaultProfileDisplayName(local, profile)
@@ -70,7 +70,7 @@ func (view settingsView) paintAIProvidersCard(bounds ui.Rect) {
 
 			profileID := profile.ID
 			savedIdx := index
-			if !isLegacy && state.aiConfig.ActiveProviderID == "" && state.aiEnabled() {
+			if !isLegacy && state.ai.config.ActiveProviderID == "" && state.aiEnabled() {
 				savedIdx = index - 1
 			}
 			if active {
@@ -102,21 +102,21 @@ func (view settingsView) paintAIProvidersCard(bounds ui.Rect) {
 	addW := float32(120)
 	view.buttonVariant(aiProfileAddID, local("添加服务商", "Add provider"), icons.Plus, ui.Rect{
 		X: footer.X + footer.Width - addW, Y: btnY, Width: addW, Height: view.btnH(),
-	}, btnPrimary, len(state.aiConfig.Providers) < 24, func() {
+	}, btnPrimary, len(state.ai.config.Providers) < 24, func() {
 		state.openAIProviderForm("")
 	})
 }
 
 func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 	state := view.state
-	local, form := state.local, state.aiForm
-	isCLI := aiclient.IsCLIProvider(state.aiConfig.Provider)
+	local, form := state.local, state.ai.form
+	isCLI := aiclient.IsCLIProvider(state.ai.config.Provider)
 	bodyH := view.aiModelsCardHeight() - view.headingH()
 	card := view.groupSized(bounds, local("模型", "Models"), bodyH)
 	y := card.Y
 
 	// Header row: active provider + current model/status + Test & Discover buttons
-	currentModel := state.aiConfig.Model
+	currentModel := state.ai.config.Model
 	if currentModel == "" && isCLI {
 		currentModel = "default"
 	}
@@ -184,7 +184,7 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 				if sub != "" {
 					h = view.aiModelRowH()
 				}
-				selected := currentModel == item.ID || (isCLI && item.ID == "default" && state.aiConfig.Model == "")
+				selected := currentModel == item.ID || (isCLI && item.ID == "default" && state.ai.config.Model == "")
 				actionRect := view.rowAt(card, y, h, true, title, sub, 76)
 				modelID := item.ID
 				if selected {
@@ -225,7 +225,7 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 
 func (view settingsView) paintAIProviderForm(bounds ui.Rect) {
 	state := view.state
-	local, form := state.local, state.aiForm
+	local, form := state.local, state.ai.form
 	title := local("添加服务商", "Add provider")
 	if form.editingProfileID != "" {
 		title = local("编辑服务商", "Edit provider")
@@ -361,7 +361,7 @@ func (view settingsView) paintAIProviderForm(bounds ui.Rect) {
 // =============================================================================
 
 func (view settingsView) paintMCPSection(bounds ui.Rect) {
-	form := view.state.aiForm
+	form := view.state.ai.form
 	if form == nil {
 		return
 	}
@@ -376,7 +376,7 @@ func (view settingsView) paintMCPSection(bounds ui.Rect) {
 
 func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	state := view.state
-	local, form := state.local, state.aiForm
+	local, form := state.local, state.ai.form
 	subRowH := view.subRowH()
 	previewH := view.palette.scaled(86)
 	card := view.groupSized(bounds, local("本地 MCP 服务", "Local MCP server"), 5*subRowH+previewH)
@@ -385,15 +385,15 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	// Row 1: Enable local server (live status in subtitle)
 	status := local("服务已关闭", "Server is off")
 	switch {
-	case state.mcpServerErr == mcpserver.ErrServerAlreadyRunning.Error():
+	case state.mcp.serverErr == mcpserver.ErrServerAlreadyRunning.Error():
 		status = local("另一个 MarkStack 实例正在运行 MCP 服务", "Another MarkStack instance is running the MCP server")
-	case state.mcpServerErr == mcpserver.ErrListen.Error():
-		status = local("端口 ", "Port ") + strconv.Itoa(state.aiConfig.ServerPort) + local(" 被占用，无法启动", " is already in use")
-	case state.mcpServerErr != "":
-		status = state.mcpServerErr
-	case state.mcpServer != nil:
-		status = local("运行中 · ", "Running · ") + state.mcpServer.URL()
-	case state.aiConfig.ServerEnabled:
+	case state.mcp.serverErr == mcpserver.ErrListen.Error():
+		status = local("端口 ", "Port ") + strconv.Itoa(state.ai.config.ServerPort) + local(" 被占用，无法启动", " is already in use")
+	case state.mcp.serverErr != "":
+		status = state.mcp.serverErr
+	case state.mcp.server != nil:
+		status = local("运行中 · ", "Running · ") + state.mcp.server.URL()
+	case state.ai.config.ServerEnabled:
 		status = local("服务尚未启动", "Server has not started")
 	}
 	enableLabel := local("启用本地服务", "Enable local server")
@@ -413,7 +413,7 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	y += subRowH
 
 	// Row 3: Loopback port + Apply
-	portSub := state.mcpPortNotice
+	portSub := state.mcp.portNotice
 	if portSub == "" {
 		portSub = local("默认固定 27182；若被占用会自动顺延并记住", "Fixed default 27182; auto-avoids conflicts and remembers")
 	}
@@ -447,7 +447,7 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 
 	// Row 5: Temporary token reset
 	tokenSub := local("关闭 MarkStack 后立即失效，不写入任何配置文件", "Expires when MarkStack closes; never written to configs")
-	view.button(mcpResetTokenID, local("重置 Token", "Reset token"), view.rowAt(card, y, subRowH, true, local("临时会话 Token", "Session token"), tokenSub, 102), false, state.mcpServer != nil, state.resetMCPToken)
+	view.button(mcpResetTokenID, local("重置 Token", "Reset token"), view.rowAt(card, y, subRowH, true, local("临时会话 Token", "Session token"), tokenSub, 102), false, state.mcp.server != nil, state.resetMCPToken)
 	y += subRowH
 
 	// Masked client config preview card (code-sheet style)
@@ -464,7 +464,7 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	if target == "codex" {
 		line1 = `[mcp_servers.markstack] command = "markstack"`
 	}
-	line2 := `HTTP: http://127.0.0.1:` + strconv.Itoa(state.aiConfig.ServerPort) + `/mcp · Authorization = "Bearer ********"`
+	line2 := `HTTP: http://127.0.0.1:` + strconv.Itoa(state.ai.config.ServerPort) + `/mcp · Authorization = "Bearer ********"`
 	view.canvas.Label(ellipsize(view.canvas, line1, boxRect.Width-24, state.uiSize(11)), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 28, Width: boxRect.Width - 24, Height: 16}, gfx.TextStyle{
 		Size: state.uiSize(11), Weight: gfx.WeightRegular, Color: view.palette.ink, Mono: true,
 	})
@@ -476,7 +476,7 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 func (view settingsView) paintMCPExternalCard(bounds ui.Rect) {
 	state := view.state
 	local := state.local
-	servers := state.aiConfig.MCPServers
+	servers := state.ai.config.MCPServers
 	var listH float32
 	if len(servers) == 0 {
 		listH = view.rowH()
@@ -519,7 +519,7 @@ func (view settingsView) paintMCPExternalCard(bounds ui.Rect) {
 
 func (view settingsView) paintMCPExternalForm(bounds ui.Rect) {
 	state := view.state
-	local, form := state.local, state.aiForm
+	local, form := state.local, state.ai.form
 	y := view.paintSubviewHeader(bounds, local("添加外部只读 MCP 资源源", "Add external read-only MCP source"))
 
 	bodyH := 5 * view.rowH()

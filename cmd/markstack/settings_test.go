@@ -248,7 +248,7 @@ func TestSettingsSuccessfulRetryClearsOnlyItsOwnWarning(t *testing.T) {
 				state.message = documentWarning
 			}
 			if scenario.recoveryAlert {
-				state.recoveryWriteErr = errors.New("journal unavailable")
+				state.persistence.recoveryWriteErr = errors.New("journal unavailable")
 			}
 			if scenario.toolbarRetry {
 				toggleThemeUI(t, state, driver)

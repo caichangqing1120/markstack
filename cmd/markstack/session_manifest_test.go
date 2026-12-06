@@ -113,7 +113,7 @@ func TestApplicationSessionManifestMergesRecoveryBeforeCleanTabs(t *testing.T) {
 	if data, err := os.ReadFile(dirty); err != nil || string(data) != "disk" {
 		t.Fatalf("dirty disk changed: %q, %v", data, err)
 	}
-	state.quitDiscarded = true
+	state.persistence.quitDiscarded = true
 	if err := state.flushSessionManifest(); err != nil {
 		t.Fatal(err)
 	}

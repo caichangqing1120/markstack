@@ -89,12 +89,12 @@ func TestMDHTMLInlineToolbarAndLinkEditor(t *testing.T) {
 		t.Fatal("markup leaked into input")
 	}
 	state.runFormat(cmdLink)
-	if !state.linkOpen || state.focusRequest != linkInputID {
+	if !state.chrome.linkOpen || state.focusRequest != linkInputID {
 		t.Fatal("HTML link editor missing")
 	}
-	state.linkEditor = text.NewEditor("https://example.test/?x=1&y=2")
+	state.chrome.linkEditor = text.NewEditor("https://example.test/?x=1&y=2")
 	state.applyLinkBlock()
-	if state.linkOpen || !strings.Contains(state.session.Current().Text(), "https://example.test/?x=1&amp;y=2") {
+	if state.chrome.linkOpen || !strings.Contains(state.session.Current().Text(), "https://example.test/?x=1&amp;y=2") {
 		t.Fatalf("link=%q message=%q", state.session.Current().Text(), state.message)
 	}
 	for range 2 {

@@ -99,7 +99,7 @@ func TestRenderedVirtualParagraphSpaceKeepsUnsafeSourceFallback(test *testing.T)
 		test.Run(value, func(test *testing.T) {
 			rich := renderedEditor{
 				block: markdownedit.Block{Kind: markdownedit.Paragraph}, source: "Body\n\n\n\nTail\n",
-				virtualStart: len("Body\n\n"), virtualEnd: len("Body\n\n"),
+				virtualBlock: renderedVirtualBlock{start: len("Body\n\n"), end: len("Body\n\n")},
 			}
 			if next, err := virtualBlockSource(&rich, value); next != nil || !errors.Is(err, markdownedit.ErrReadOnlyBlock) {
 				test.Fatalf("unsafe value %q: got %q, %v; want Source fallback", value, next, err)
@@ -108,7 +108,7 @@ func TestRenderedVirtualParagraphSpaceKeepsUnsafeSourceFallback(test *testing.T)
 	}
 	rich := renderedEditor{
 		block: markdownedit.Block{Kind: markdownedit.Paragraph}, source: "Body\n\n\n\nTail\n",
-		virtualStart: len("Body\n\n"), virtualEnd: len("Body\n\n"),
+		virtualBlock: renderedVirtualBlock{start: len("Body\n\n"), end: len("Body\n\n")},
 	}
 	if next, err := virtualBlockSource(&rich, "Next  "); err != nil || string(next) != "Body\n\nNext  \n\nTail\n" {
 		test.Fatalf("trailing paragraph spaces were lost: %q, %v", next, err)

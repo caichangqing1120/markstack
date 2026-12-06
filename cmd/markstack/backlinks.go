@@ -84,7 +84,7 @@ type backlinksPanel struct {
 const backlinkRowHeight = 46
 
 func (state *model) syncBacklinks() {
-	panel := &state.backlinks
+	panel := &state.panels.backlinks
 	current := state.session.Current()
 	root, target := state.session.Root, ""
 	if state.outline && panel.selected && !state.aiChat.selected && root != "" && current != nil && current.Kind == workspace.MarkdownKind && current.Path != "" {
@@ -114,16 +114,16 @@ func (state *model) syncBacklinks() {
 }
 
 func (state *model) refreshBacklinks() {
-	state.backlinks.target = ""
-	state.vaultGraph.localTarget = ""
+	state.panels.backlinks.target = ""
+	state.panels.vaultGraph.localTarget = ""
 	state.syncBacklinks()
 	state.invalidator.Invalidate()
 }
 
 func (state *model) drainBacklinks() {
 	state.syncBacklinks()
-	if result, ready := state.backlinks.scan.receive(); ready {
-		state.backlinks.data, state.backlinks.err = result.data, result.err
+	if result, ready := state.panels.backlinks.scan.receive(); ready {
+		state.panels.backlinks.data, state.panels.backlinks.err = result.data, result.err
 	}
 }
 
@@ -133,7 +133,7 @@ func (state *model) paintRightPane(canvas *gfx.Canvas, theme ui.Theme, palette c
 	selected := "outline"
 	if state.aiChat.selected {
 		selected = "ai"
-	} else if state.backlinks.selected {
+	} else if state.panels.backlinks.selected {
 		selected = "backlinks"
 	} else if state.tags.selected {
 		selected = "tags"
@@ -148,7 +148,7 @@ func (state *model) paintRightPane(canvas *gfx.Canvas, theme ui.Theme, palette c
 		state.paintAIChat(canvas, palette, bounds)
 		return
 	}
-	if state.backlinks.selected {
+	if state.panels.backlinks.selected {
 		state.paintBacklinks(canvas, palette, bounds)
 		return
 	}
@@ -160,7 +160,7 @@ func (state *model) paintRightPane(canvas *gfx.Canvas, theme ui.Theme, palette c
 }
 
 func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
-	panel := &state.backlinks
+	panel := &state.panels.backlinks
 	status := fmt.Sprintf(state.local("%d 处引用 · %d 处未链接", "%d linked · %d unlinked"), len(panel.data.rows), len(panel.data.unlinked))
 	if len(panel.data.unlinked) == 0 {
 		status = fmt.Sprintf(state.local("%d 处引用", "%d linked"), len(panel.data.rows))
@@ -189,19 +189,19 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 		button(canvas, backlinksGlobalGraphID, state.local("全库", "Vault"), globalRect, false, palette, state.openVaultGraphModal)
 		modeSegW := max(80, min(float32(118), globalRect.X-bar.X-6))
 		modeVal := "list"
-		if state.vaultGraph.localMode {
+		if state.panels.vaultGraph.localMode {
 			modeVal = "graph"
 		}
 		paintSegmentedControl(canvas, ui.Rect{X: bar.X, Y: bar.Y, Width: modeSegW, Height: 24}, modeVal, []settingOption{
 			{backlinksListModeID, "list", state.local("列表", "List"), state.local("反向链接列表", "Backlinks list")},
 			{backlinksGraphModeID, "graph", state.local("图谱", "Graph"), state.local("局部关系图谱", "Local graph")},
 		}, true, palette, func(v string) {
-			state.vaultGraph.localMode = v == "graph"
+			state.panels.vaultGraph.localMode = v == "graph"
 		})
 		listTop = bounds.Y + 92
 	}
 	panel.rows = ui.Rect{X: bounds.X + 7, Y: listTop, Width: bounds.Width - 14, Height: max(0, bounds.Bottom()-listTop)}
-	if state.vaultGraph.localMode && state.session.Root != "" && state.labEnabled(labGraph) {
+	if state.panels.vaultGraph.localMode && state.session.Root != "" && state.labEnabled(labGraph) {
 		state.paintLocalGraphPane(canvas, palette, panel.rows)
 		return
 	}
@@ -274,7 +274,7 @@ func (state *model) paintBacklinks(canvas *gfx.Canvas, palette colors, bounds ui
 }
 
 func (state *model) linkUnlinkedMention(mention workspace.UnlinkedMention) {
-	if state.session.Root == "" || state.backlinks.target == "" {
+	if state.session.Root == "" || state.panels.backlinks.target == "" {
 		return
 	}
 	targetFull := filepath.Join(state.session.Root, filepath.FromSlash(mention.Relative))
@@ -284,7 +284,7 @@ func (state *model) linkUnlinkedMention(mention workspace.UnlinkedMention) {
 			return
 		}
 	}
-	if _, err := workspace.ConvertMentionToLink(state.session.Root, state.backlinks.target, mention); err != nil {
+	if _, err := workspace.ConvertMentionToLink(state.session.Root, state.panels.backlinks.target, mention); err != nil {
 		state.message = state.local("转换链接失败：", "Could not create link: ") + err.Error()
 		return
 	}

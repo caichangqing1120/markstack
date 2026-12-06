@@ -50,7 +50,7 @@ type aiMentionState struct {
 }
 
 func (state *model) closeAIMention() {
-	state.aiMention = aiMentionState{}
+	state.ai.mention = aiMentionState{}
 }
 
 func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, editor *text.Editor) {
@@ -131,12 +131,12 @@ func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, edi
 		state.closeAIMention()
 		return
 	}
-	sel := state.aiMention.selected
-	if !state.aiMention.open || state.aiMention.query != rawQuery {
+	sel := state.ai.mention.selected
+	if !state.ai.mention.open || state.ai.mention.query != rawQuery {
 		sel = 0
 	}
 	sel = max(0, min(sel, len(items)-1))
-	state.aiMention = aiMentionState{
+	state.ai.mention = aiMentionState{
 		open:      true,
 		target:    target,
 		bar:       bar,
@@ -149,10 +149,10 @@ func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, edi
 }
 
 func (state *model) acceptAIMention(index int) bool {
-	if !state.aiMention.open || index < 0 || index >= len(state.aiMention.items) {
+	if !state.ai.mention.open || index < 0 || index >= len(state.ai.mention.items) {
 		return false
 	}
-	m := state.aiMention
+	m := state.ai.mention
 	cand := m.items[index]
 	var editor *text.Editor
 	var targetRefs *[]aiVaultCapsule
@@ -206,23 +206,23 @@ func (state *model) acceptAIMention(index int) bool {
 }
 
 func (state *model) onAIMentionKey(event gfx.KeyEvent) gfx.EventResult {
-	if !state.aiMention.open || event.Release || event.Modifiers != 0 {
+	if !state.ai.mention.open || event.Release || event.Modifiers != 0 {
 		return gfx.EventResult{}
 	}
 	switch event.Key {
 	case gfx.KeyEscape:
-		target := state.aiMention.target
+		target := state.ai.mention.target
 		state.closeAIMention()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
 	case gfx.KeyUp:
-		state.aiMention.selected = max(0, state.aiMention.selected-1)
+		state.ai.mention.selected = max(0, state.ai.mention.selected-1)
 		return gfx.EventResult{Handled: true, Repaint: true}
 	case gfx.KeyDown:
-		state.aiMention.selected = min(len(state.aiMention.items)-1, state.aiMention.selected+1)
+		state.ai.mention.selected = min(len(state.ai.mention.items)-1, state.ai.mention.selected+1)
 		return gfx.EventResult{Handled: true, Repaint: true}
 	case gfx.KeyEnter, gfx.KeyTab:
-		target := state.aiMention.target
-		if state.acceptAIMention(state.aiMention.selected) {
+		target := state.ai.mention.target
+		if state.acceptAIMention(state.ai.mention.selected) {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
 		}
 	}
@@ -230,25 +230,25 @@ func (state *model) onAIMentionKey(event gfx.KeyEvent) gfx.EventResult {
 }
 
 func (state *model) paintAIMentionPopup(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	if !state.aiMention.open || len(state.aiMention.items) == 0 {
-		state.aiMention.rect = ui.Rect{}
+	if !state.ai.mention.open || len(state.ai.mention.items) == 0 {
+		state.ai.mention.rect = ui.Rect{}
 		return
 	}
-	if state.aiMention.target == aiInputID && state.visibleAIBar() == nil {
+	if state.ai.mention.target == aiInputID && state.visibleAIBar() == nil {
 		state.closeAIMention()
 		return
 	}
-	if state.aiMention.target == aiChatInputID && !state.aiChatVisible() {
+	if state.ai.mention.target == aiChatInputID && !state.aiChatVisible() {
 		state.closeAIMention()
 		return
 	}
 	const rowH = float32(28)
 	const headerH = float32(24)
-	count := len(state.aiMention.items)
+	count := len(state.ai.mention.items)
 	boxW := min(float32(340), viewport.Width-24)
 	boxH := headerH + float32(count)*rowH + 10
 	anchor := state.aiMentionAnchorRect(viewport, boxW, boxH)
-	state.aiMention.rect = anchor
+	state.ai.mention.rect = anchor
 
 	canvas.PushLayer(18)
 	defer canvas.PopLayer()
@@ -260,11 +260,11 @@ func (state *model) paintAIMentionPopup(canvas *gfx.Canvas, palette colors, view
 		Size: palette.textSize(10.5), Weight: gfx.WeightSemibold, Color: palette.muted,
 	})
 
-	for i, item := range state.aiMention.items {
+	for i, item := range state.ai.mention.items {
 		ry := anchor.Y + headerH + 2 + float32(i)*rowH
 		rowRect := ui.Rect{X: anchor.X + 6, Y: ry, Width: anchor.Width - 12, Height: rowH - 2}
 		id := aiMentionRowIDs.At(i)
-		selected := i == state.aiMention.selected
+		selected := i == state.ai.mention.selected
 		if selected {
 			canvas.Rounded(rowRect, radiusSM, palette.selected)
 		} else if canvas.Hovered() == id {
@@ -293,7 +293,7 @@ func (state *model) paintAIMentionPopup(canvas *gfx.Canvas, palette colors, view
 }
 
 func (state *model) aiMentionAnchorRect(viewport ui.Rect, width, height float32) ui.Rect {
-	if state.aiMention.target == aiChatInputID && state.aiChat.messagesRect.Width > 0 {
+	if state.ai.mention.target == aiChatInputID && state.aiChat.messagesRect.Width > 0 {
 		mr := state.aiChat.messagesRect
 		x := max(8, min(mr.X, viewport.Width-width-8))
 		y := max(topBarHeight+6, mr.Y+mr.Height-height-4)

@@ -85,8 +85,8 @@ func TestHiddenFindSelectsSourceLocation(t *testing.T) {
 	if err := driver.Type("needle"); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.findMatches) != 2 || len(state.findVisual) != 2 || state.findMatches[0] != 5 {
-		t.Fatalf("matches=%v visual=%+v", state.findMatches, state.findVisual)
+	if len(state.find.matches) != 2 || len(state.find.visual) != 2 || state.find.matches[0] != 5 {
+		t.Fatalf("matches=%v visual=%+v", state.find.matches, state.find.visual)
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
@@ -118,12 +118,12 @@ func TestFindRepeatedTableCellSourcePositions(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := strings.Index(source, "x x x")
-	if len(state.findVisual) != 3 {
-		t.Fatalf("matches=%v", state.findMatches)
+	if len(state.find.visual) != 3 {
+		t.Fatalf("matches=%v", state.find.matches)
 	}
-	for i, m := range state.findVisual {
-		if m.block != 0 || m.cellStart != i*2 || state.findMatches[i] != first+i*2 {
-			t.Fatalf("match %d=%+v source=%d", i, m, state.findMatches[i])
+	for i, m := range state.find.visual {
+		if m.block != 0 || m.cellStart != i*2 || state.find.matches[i] != first+i*2 {
+			t.Fatalf("match %d=%+v source=%d", i, m, state.find.matches[i])
 		}
 	}
 }

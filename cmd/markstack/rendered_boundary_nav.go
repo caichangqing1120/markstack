@@ -74,9 +74,9 @@ func (state *model) enterRenderedBlock(index int, atEnd bool) gfx.EventResult {
 		state.rich.input.MoveTo(pos, false)
 		value := state.rich.input.String()
 		state.rich.caretByte = byteOffsetOfRune(value, pos)
-		state.rich.caretUpstream = false
-		state.rich.linkOutside = false
-		state.rich.wrapGoalActive = false
+		state.rich.caretState.upstream = false
+		state.rich.linkTail.outside = false
+		state.rich.wrapCache.goalActive = false
 		state.historyReveal = true
 	}
 	return result
@@ -106,7 +106,7 @@ func (state *model) enterRenderedBlockVertical(index int, fromUp bool) gfx.Event
 		}
 		state.rich.input.MoveTo(targetPos, false)
 		state.rich.caretByte = byteOffsetOfRune(targetVal, targetPos)
-		state.rich.caretUpstream = false
+		state.rich.caretState.upstream = false
 	}
 	return res
 }
@@ -287,7 +287,7 @@ func (state *model) moveAtomicSelectionBoundary(event gfx.KeyEvent) gfx.EventRes
 
 func (state *model) moveRichHorizontalBoundary(key gfx.Key) (gfx.EventResult, bool) {
 	rich := &state.rich
-	if !rich.active || rich.input == nil || state.richComposing() || rich.reveal != nil {
+	if !rich.active || rich.input == nil || state.richComposing() || rich.revealState.active != nil {
 		return gfx.EventResult{}, false
 	}
 	sel := rich.input.Selection()

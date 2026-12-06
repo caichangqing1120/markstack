@@ -60,22 +60,22 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		}
 		return state.onPaletteKey(event)
 	}
-	if state.mediaManager.open || state.diskWatch.confirm != nil {
+	if state.media.manager.open || state.persistence.diskWatch.confirm != nil {
 		return gfx.EventResult{}
 	}
-	if state.appearanceOpen {
+	if state.chrome.appearanceOpen {
 		if event.Key == gfx.KeyEscape {
-			state.appearanceOpen = false
+			state.chrome.appearanceOpen = false
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: appearancePopoverID}
 		}
 	}
-	if state.statsOpen {
+	if state.chrome.statsOpen {
 		if event.Key == gfx.KeyEscape {
-			state.statsOpen = false
+			state.chrome.statsOpen = false
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
-	if state.fileMenuOpen {
+	if state.chrome.fileMenuOpen {
 		compositionFocus := state.pendingCompositionFocus()
 		if compositionFocus.IsZero() {
 			if result := state.topMenuShortcut(event, state.formatFocus()); result.Handled {
@@ -85,11 +85,11 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		// Marked text owns the keyboard. Moving menu focus or dismissing the
 		// menu here would deactivate the native input before its IME can finish.
 		if event.Key == gfx.KeyEscape && compositionFocus == (gfx.ID{}) {
-			state.fileMenuOpen = false
+			state.chrome.fileMenuOpen = false
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.fileMenuTrigger()}
 		}
 		if compositionFocus == (gfx.ID{}) && event.Modifiers&^gfx.ModifierShift == 0 {
-			if target, handled := state.fileMenuScroll.Navigate(event.Key, event.Target, true); handled {
+			if target, handled := state.chrome.fileMenuScroll.Navigate(event.Key, event.Target, true); handled {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
 			}
 		}
@@ -127,7 +127,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		}
 		return gfx.EventResult{}
 	}
-	if state.imageInspector.open {
+	if state.media.imageInspector.open {
 		return state.onImageInspectorKey(event)
 	}
 	if state.slash.documentID != 0 {
@@ -147,7 +147,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if result := state.onPaneKey(event); result.Handled {
 		return result
 	}
-	if state.fileAction == fileActionTrashConfirm && event.Key == gfx.KeyEscape {
+	if state.tree.fileAction == fileActionTrashConfirm && event.Key == gfx.KeyEscape {
 		state.cancelFileAction()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -166,7 +166,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if result, handled := state.onManuscriptBinderKey(event); handled {
 		return result
 	}
-	if state.hoverPreview.open && !event.Release && event.Key == gfx.KeyEscape {
+	if state.panels.hoverPreview.open && !event.Release && event.Key == gfx.KeyEscape {
 		state.closeHoverPreview()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -180,7 +180,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return result
 	}
 	if !event.Release && event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
-		!state.fileMenuOpen && !state.recentOpen && !state.localHistory.open && !state.sync.conflictModal.open && !state.presentation.open && !state.vaultHealth.open && !state.vaultGraph.open && !state.manuscriptBinder.open && !state.changeset.open && state.fileAction != fileActionTrashConfirm && state.pendingFormatCompositionFocus().IsZero() {
+		!state.chrome.fileMenuOpen && !state.persistence.recentOpen && !state.panels.localHistory.open && !state.sync.conflictModal.open && !state.panels.presentation.open && !state.panels.vaultHealth.open && !state.panels.vaultGraph.open && !state.panels.manuscriptBinder.open && !state.panels.changeset.open && state.tree.fileAction != fileActionTrashConfirm && state.pendingFormatCompositionFocus().IsZero() {
 		if result := state.onShortcut(event); result.Handled {
 			return result
 		}
@@ -198,7 +198,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
-	if event.Target == treeNameID && state.fileAction != fileActionNone {
+	if event.Target == treeNameID && state.tree.fileAction != fileActionNone {
 		switch event.Key {
 		case gfx.KeyEnter:
 			state.applyFileAction()
@@ -208,8 +208,8 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}
 		}
 	}
-	if state.headingMenuOpen && event.Key == gfx.KeyEscape {
-		state.headingMenuOpen = false
+	if state.chrome.headingMenuOpen && event.Key == gfx.KeyEscape {
+		state.chrome.headingMenuOpen = false
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 	}
 	if event.Target == findInputID {
@@ -244,12 +244,12 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}
 		}
 	}
-	if event.Target == linkInputID && state.linkOpen {
+	if event.Target == linkInputID && state.chrome.linkOpen {
 		focus := state.linkReturnFocus()
 		switch event.Key {
 		case gfx.KeyEnter:
 			state.applyLinkBlock()
-			if state.linkOpen {
+			if state.chrome.linkOpen {
 				focus = linkInputID
 			}
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
@@ -552,9 +552,9 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if result := state.onAISwitcherPointer(event); result.Handled {
 		return result
 	}
-	if state.aiSelectionMenu && event.Kind == gfx.PointerDown && event.Target != selectionFormatButtons.At(len(selectionFormatOptions)) {
+	if state.ai.selectionMenu && event.Kind == gfx.PointerDown && event.Target != selectionFormatButtons.At(len(selectionFormatOptions)) {
 		if _, action := event.Target.In(aiSelectionActionIDs); !action {
-			state.aiSelectionMenu = false
+			state.ai.selectionMenu = false
 			state.invalidator.Invalidate()
 		}
 	}
@@ -577,7 +577,7 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Focus: focus}
 		}
 	}
-	if state.mediaManager.open || state.diskWatch.confirm != nil {
+	if state.media.manager.open || state.persistence.diskWatch.confirm != nil {
 		return gfx.EventResult{}
 	}
 	if (event.Target == diskReloadID || event.Target == diskIgnoreID || event.Target == diskSaveAsID) && event.Kind == gfx.PointerDown {
@@ -587,17 +587,17 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	}
 	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary {
 		state.linkPress = ""
-		state.confirmationPress = nil
+		state.chrome.confirmationPress = nil
 		switch event.Target {
 		case cancelConfirmID, discardConfirmID, saveConfirmID:
-			state.confirmationPress = state.confirmationShown
-			state.confirmationButton = event.Target
+			state.chrome.confirmationPress = state.chrome.confirmationShown
+			state.chrome.confirmationButton = event.Target
 		}
 	}
 	if state.settingsOpen {
 		return state.settings.scrollPointer(event)
 	}
-	if state.imageInspector.open {
+	if state.media.imageInspector.open {
 		return state.onImageInspectorPointer(event)
 	}
 	if state.slash.documentID != 0 && event.Kind == gfx.PointerDown {
@@ -646,7 +646,7 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if state.session.Pending() != nil || event.Button != gfx.PointerButtonPrimary {
 		return gfx.EventResult{}
 	}
-	if !state.fileMenuOpen && !state.recentOpen && state.fileAction != fileActionTrashConfirm {
+	if !state.chrome.fileMenuOpen && !state.persistence.recentOpen && state.tree.fileAction != fileActionTrashConfirm {
 		if result := state.onMarkdownLinkPointer(event); result.Handled {
 			return result
 		}
@@ -655,7 +655,7 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		return result
 	}
 	if event.Kind == gfx.PointerDown && event.Target == richInputID && state.rich.active {
-		state.rich.dragAnchorX, state.rich.dragAnchorY, state.rich.placeDragAnchor = event.X, event.Y, true
+		state.rich.caretState.dragAnchorX, state.rich.caretState.dragAnchorY, state.rich.caretState.placeDragAnchor = event.X, event.Y, true
 		return gfx.EventResult{}
 	}
 	if event.Kind != gfx.PointerUp {
@@ -671,35 +671,35 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		return state.activateTechnicalPreview(index)
 	}
 	closedHeadingMenu := false
-	if state.formatMenu.trigger == formatHeadingTriggerID && event.Target != formatHeadingTriggerID {
+	if state.chrome.formatMenu.trigger == formatHeadingTriggerID && event.Target != formatHeadingTriggerID {
 		_, level := event.Target.In(headingLevels)
 		_, block := event.Target.In(blockFormats)
 		if !level && !block && event.Target != paragraphItems.At(7) && event.Target != paragraphItems.At(8) {
-			state.formatMenu = markdownMenu{}
+			state.chrome.formatMenu = markdownMenu{}
 			closedHeadingMenu = true
 		}
 	}
-	if state.headingMenuOpen && event.Target != headingMenuID {
+	if state.chrome.headingMenuOpen && event.Target != headingMenuID {
 		_, headingOption := event.Target.In(headingLevels)
 		_, blockOption := event.Target.In(blockFormats)
 		if !headingOption && !blockOption {
-			state.headingMenuOpen = false
+			state.chrome.headingMenuOpen = false
 			closedHeadingMenu = true
 		}
 	}
-	if closedHeadingMenu && (event.Target == renderedTrailingID || contains(state.formatBarRect, ui.Point{X: event.X, Y: event.Y})) {
+	if closedHeadingMenu && (event.Target == renderedTrailingID || contains(state.chrome.formatBarRect, ui.Point{X: event.X, Y: event.Y})) {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if event.Target == renderedTrailingID {
-		if state.fileMenuOpen || !state.formatMenu.trigger.IsZero() || state.recentOpen || state.fileAction == fileActionTrashConfirm ||
-			state.headingMenuOpen || state.linkOpen || state.codeBlock.languageInput != nil || state.slash.documentID != 0 || state.selection.active {
+		if state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero() || state.persistence.recentOpen || state.tree.fileAction == fileActionTrashConfirm ||
+			state.chrome.headingMenuOpen || state.chrome.linkOpen || state.codeBlock.languageInput != nil || state.slash.documentID != 0 || state.selection.active {
 			return gfx.EventResult{}
 		}
 		return state.activateDocumentEnd()
 	}
 	if event.Target == richInputID && state.rich.active {
 		if index := state.renderedRowAt(event.Y); index >= 0 && (index != state.rich.index || state.virtualParagraphNeedsPlaceholder()) {
-			state.rich.input.MoveTo(state.rich.dragAnchor, false)
+			state.rich.input.MoveTo(state.rich.caretState.dragAnchor, false)
 			return state.selectRenderedAt(index, event.X, event.Y)
 		}
 	}
@@ -738,8 +738,8 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	}
 	if event.Target.IsZero() && state.mode == renderedMode && state.codeBlock.active && !state.codeBlockComposing() &&
 		contains(state.previewRect, ui.Point{X: event.X, Y: event.Y}) && !contains(state.codeBlock.cardRect, ui.Point{X: event.X, Y: event.Y}) &&
-		!state.fileMenuOpen && state.formatMenu.trigger.IsZero() && !state.recentOpen && state.fileAction != fileActionTrashConfirm &&
-		!state.headingMenuOpen && !state.linkOpen && state.codeBlock.languageInput == nil && state.slash.documentID == 0 && !state.selection.active && !closedHeadingMenu {
+		!state.chrome.fileMenuOpen && state.chrome.formatMenu.trigger.IsZero() && !state.persistence.recentOpen && state.tree.fileAction != fileActionTrashConfirm &&
+		!state.chrome.headingMenuOpen && !state.chrome.linkOpen && state.codeBlock.languageInput == nil && state.slash.documentID == 0 && !state.selection.active && !closedHeadingMenu {
 		return state.exitCodeBlockToParagraph()
 	}
 	return gfx.EventResult{Repaint: closedHeadingMenu}
@@ -751,7 +751,7 @@ func (state *model) fileMenuCompositionFocus(target gfx.ID) gfx.ID {
 	if focus == (gfx.ID{}) {
 		return gfx.ID{}
 	}
-	if state.fileMenuOpen || keepsEditingFocus(target) || target == statusModeID {
+	if state.chrome.fileMenuOpen || keepsEditingFocus(target) || target == statusModeID {
 		return focus
 	}
 	return gfx.ID{}
@@ -841,34 +841,34 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if state.palette.query != nil {
 		return state.palette.scrollResults(event)
 	}
-	if panel := &state.mediaManager; panel.open {
+	if panel := &state.media.manager; panel.open {
 		if !panel.confirming && contains(panel.rows, ui.Point{X: event.X, Y: event.Y}) {
 			panel.scroll = max(0, min(panel.scroll+event.DeltaY, panel.extent))
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		return gfx.EventResult{Handled: true}
 	}
-	if state.diskWatch.confirm != nil {
+	if state.persistence.diskWatch.confirm != nil {
 		return gfx.EventResult{Handled: true}
 	}
-	if state.appearanceOpen || state.statsOpen {
+	if state.chrome.appearanceOpen || state.chrome.statsOpen {
 		return gfx.EventResult{Handled: true}
 	}
-	if state.fileMenuOpen {
-		return gfx.EventResult{Handled: true, Repaint: state.fileMenuScroll.Wheel(event)}
+	if state.chrome.fileMenuOpen {
+		return gfx.EventResult{Handled: true, Repaint: state.chrome.fileMenuScroll.Wheel(event)}
 	}
-	if !state.formatMenu.trigger.IsZero() {
-		return gfx.EventResult{Handled: true, Repaint: state.formatMenu.scroll.Wheel(event)}
+	if !state.chrome.formatMenu.trigger.IsZero() {
+		return gfx.EventResult{Handled: true, Repaint: state.chrome.formatMenu.scroll.Wheel(event)}
 	}
 	if result := state.scrollTableMenu(event); result.Handled {
 		return result
 	}
 	if state.settingsOpen {
-		if state.aiForm != nil && state.aiForm.openSelect != "" {
-			if contains(state.aiForm.selectMenuRect, ui.Point{X: event.X, Y: event.Y}) {
-				next := max(0, min(state.aiForm.selectScroll+event.StepY(28), state.aiForm.selectMaxScroll))
-				changed := next != state.aiForm.selectScroll
-				state.aiForm.selectScroll = next
+		if state.ai.form != nil && state.ai.form.openSelect != "" {
+			if contains(state.ai.form.selectMenuRect, ui.Point{X: event.X, Y: event.Y}) {
+				next := max(0, min(state.ai.form.selectScroll+event.StepY(28), state.ai.form.selectMaxScroll))
+				changed := next != state.ai.form.selectScroll
+				state.ai.form.selectScroll = next
 				return gfx.EventResult{Handled: true, Repaint: changed}
 			}
 			return gfx.EventResult{Handled: true}
@@ -878,10 +878,10 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		}
 		return gfx.EventResult{Handled: true}
 	}
-	if state.imageInspector.open {
+	if state.media.imageInspector.open {
 		return state.onImageInspectorScroll(event)
 	}
-	if state.session.Pending() != nil || state.recentOpen {
+	if state.session.Pending() != nil || state.persistence.recentOpen {
 		return gfx.EventResult{Handled: true}
 	}
 	if result := state.onProposalScroll(event); result.Handled {
@@ -894,17 +894,17 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		return result
 	}
 	point := ui.Point{X: event.X, Y: event.Y}
-	if event.Modifiers&primaryModifier() != 0 && state.fileAction != fileActionTrashConfirm && !state.linkOpen && state.slash.documentID == 0 && !state.headingMenuOpen && state.codeBlock.languageInput == nil && (contains(state.previewRect, point) || contains(state.sourceRect, point)) {
+	if event.Modifiers&primaryModifier() != 0 && state.tree.fileAction != fileActionTrashConfirm && !state.chrome.linkOpen && state.slash.documentID == 0 && !state.chrome.headingMenuOpen && state.codeBlock.languageInput == nil && (contains(state.previewRect, point) || contains(state.sourceRect, point)) {
 		return state.scrollFontZoom(event)
 	}
-	state.fontWheelDelta = 0
+	state.chrome.fontWheelDelta = 0
 	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind && state.mode != editMode && contains(state.html.rect, point) {
 		state.html.scroll = max(0, min(state.html.scroll+event.DeltaY, max(0, state.html.height-state.html.rect.Height)))
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	switch {
-	case contains(state.backlinks.rows, point):
-		state.backlinks.scroll += event.DeltaY
+	case contains(state.panels.backlinks.rows, point):
+		state.panels.backlinks.scroll += event.DeltaY
 	case contains(state.tags.rows, point):
 		state.tags.scroll += event.DeltaY
 	case contains(state.outlinePanel.rowsRect, point):
@@ -935,8 +935,8 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		state.outlinePanel.followViewport = true
 		state.outlinePanel.followPreview = true
 		state.syncSplitScrollFromPreview()
-	case contains(state.treeRect, point):
-		state.treeScroll = max(0, min(state.treeScroll+event.DeltaY, max(0, float32(len(state.visible))*27-state.treeRect.Height)))
+	case contains(state.tree.rect, point):
+		state.tree.scroll = max(0, min(state.tree.scroll+event.DeltaY, max(0, float32(len(state.visible))*27-state.tree.rect.Height)))
 	default:
 		return gfx.EventResult{}
 	}

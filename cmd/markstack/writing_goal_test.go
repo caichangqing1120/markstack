@@ -16,7 +16,7 @@ func TestWritingGoalProgressAndPresets(t *testing.T) {
 	state, driver := testDriver(t)
 	state.newDocument()
 	clickID(t, driver, statusStatsID)
-	if !state.statsOpen {
+	if !state.chrome.statsOpen {
 		t.Fatal("expected stats popover to open")
 	}
 	clickID(t, driver, writingGoalChipIDs.At(2)) // 1000
@@ -27,18 +27,18 @@ func TestWritingGoalProgressAndPresets(t *testing.T) {
 
 func TestMediaManagerToggleSelectAllOrphans(t *testing.T) {
 	state, _ := testDriver(t)
-	state.mediaManager.result = markdownmedia.AuditResult{
+	state.media.manager.result = markdownmedia.AuditResult{
 		Orphans: []markdownmedia.AuditedImage{
 			{Relative: "assets/a.png"},
 			{Relative: "assets/b.png"},
 		},
 	}
 	state.toggleSelectAllOrphans()
-	if len(state.mediaManager.selected) != 2 || !state.allTrashableOrphansSelected() {
-		t.Fatalf("expected both orphans selected, got %+v", state.mediaManager.selected)
+	if len(state.media.manager.selected) != 2 || !state.allTrashableOrphansSelected() {
+		t.Fatalf("expected both orphans selected, got %+v", state.media.manager.selected)
 	}
 	state.toggleSelectAllOrphans()
-	if len(state.mediaManager.selected) != 0 || state.allTrashableOrphansSelected() {
-		t.Fatalf("expected deselected orphans, got %+v", state.mediaManager.selected)
+	if len(state.media.manager.selected) != 0 || state.allTrashableOrphansSelected() {
+		t.Fatalf("expected deselected orphans, got %+v", state.media.manager.selected)
 	}
 }

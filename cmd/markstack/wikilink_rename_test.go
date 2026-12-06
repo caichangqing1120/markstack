@@ -89,7 +89,7 @@ func TestLocalHistoryRecordsAndRestoresWithUndo(t *testing.T) {
 	}
 
 	state, driver := testDriver(t)
-	state.snapshots = session.SnapshotStore{Dir: session.DefaultSnapshotDir()}
+	state.persistence.snapshots = session.SnapshotStore{Dir: session.DefaultSnapshotDir()}
 	state.openFile(docPath)
 
 	// Save v1 snapshot, edit to v2 and save.
@@ -98,8 +98,8 @@ func TestLocalHistoryRecordsAndRestoresWithUndo(t *testing.T) {
 	state.saveActive(false)
 
 	state.openLocalHistory()
-	if !state.localHistory.open || len(state.localHistory.entries) != 2 {
-		t.Fatalf("expected 2 snapshots, got %+v (msg=%q)", state.localHistory, state.message)
+	if !state.panels.localHistory.open || len(state.panels.localHistory.entries) != 2 {
+		t.Fatalf("expected 2 snapshots, got %+v (msg=%q)", state.panels.localHistory, state.message)
 	}
 	// Restore oldest (Version 1, index 1)
 	if !state.restoreLocalSnapshot(1) {

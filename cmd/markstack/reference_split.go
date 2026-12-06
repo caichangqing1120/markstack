@@ -44,7 +44,7 @@ func (state *model) pinCurrentToReferencePane() {
 	if cur == nil {
 		return
 	}
-	rp := &state.refPane
+	rp := &state.panels.refPane
 	rp.open = true
 	rp.path = cur.Path
 	rp.title = cur.Title
@@ -70,7 +70,7 @@ func (state *model) openPathInReferencePane(absPath string) bool {
 	clean := evalPathClean(absPath)
 	for _, tab := range state.session.Tabs {
 		if tab.Path != "" && evalPathClean(tab.Path) == clean {
-			rp := &state.refPane
+			rp := &state.panels.refPane
 			rp.open = true
 			rp.path = clean
 			rp.title = filepath.Base(clean)
@@ -85,7 +85,7 @@ func (state *model) openPathInReferencePane(absPath string) bool {
 	if err != nil || len(raw) > 8<<20 || !utf8.Valid(raw) {
 		return false
 	}
-	rp := &state.refPane
+	rp := &state.panels.refPane
 	rp.open = true
 	rp.path = clean
 	rp.title = filepath.Base(clean)
@@ -97,23 +97,23 @@ func (state *model) openPathInReferencePane(absPath string) bool {
 }
 
 func (state *model) closeReferencePane() {
-	state.refPane.open = false
-	state.refPane.rect = ui.Rect{}
-	state.refPane.bodyRect = ui.Rect{}
+	state.panels.refPane.open = false
+	state.panels.refPane.rect = ui.Rect{}
+	state.panels.refPane.bodyRect = ui.Rect{}
 	state.invalidator.Invalidate()
 }
 
 func (state *model) activateReferencePaneTab() {
-	if state.refPane.path == "" {
+	if state.panels.refPane.path == "" {
 		return
 	}
-	if state.prepareDocumentNavigation() && state.openFile(state.refPane.path) {
+	if state.prepareDocumentNavigation() && state.openFile(state.panels.refPane.path) {
 		state.deferEditingFocus()
 	}
 }
 
 func (state *model) onReferencePaneScroll(event gfx.ScrollEvent) gfx.EventResult {
-	rp := &state.refPane
+	rp := &state.panels.refPane
 	if !rp.open {
 		return gfx.EventResult{}
 	}
@@ -131,7 +131,7 @@ func (state *model) onReferencePaneScroll(event gfx.ScrollEvent) gfx.EventResult
 }
 
 func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
-	rp := &state.refPane
+	rp := &state.panels.refPane
 	rp.rect = bounds
 	local := state.local
 

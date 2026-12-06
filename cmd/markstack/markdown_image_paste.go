@@ -79,7 +79,7 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 		result.Redraw = true
 		return result, nil
 	}
-	if historyTraversal && !current.Composing() && len(state.imageRenames[current.ID]) > 0 {
+	if historyTraversal && !current.Composing() && len(state.media.imageRenames[current.ID]) > 0 {
 		state.stepMarkdownEdit(current, event.Command == app.TextUndo)
 		return app.TextStateOf(current.Editor), nil
 	}

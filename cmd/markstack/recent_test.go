@@ -43,22 +43,22 @@ func TestRecentNavigationRecordsSuccessfulFileAndWorkspaceOpens(t *testing.T) {
 	}
 	firstCanonical := filepath.Join(canonical, "first.md")
 	secondCanonical := filepath.Join(canonical, "second.md")
-	if len(state.recents.Workspaces) != 1 || state.recents.Workspaces[0] != canonical {
-		t.Fatalf("workspaces=%q", state.recents.Workspaces)
+	if len(state.persistence.recents.Workspaces) != 1 || state.persistence.recents.Workspaces[0] != canonical {
+		t.Fatalf("workspaces=%q", state.persistence.recents.Workspaces)
 	}
 	clickID(t, driver, fileRows.At(0))
 	if err := driver.QueueOpenFiles([]string{second}, nil); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, openFileID)
-	if len(state.recents.Files) != 2 || state.recents.Files[0] != secondCanonical || state.recents.Files[1] != firstCanonical {
-		t.Fatalf("files=%q", state.recents.Files)
+	if len(state.persistence.recents.Files) != 2 || state.persistence.recents.Files[0] != secondCanonical || state.persistence.recents.Files[1] != firstCanonical {
+		t.Fatalf("files=%q", state.persistence.recents.Files)
 	}
 	if accepted, err := dropAt(driver, 500, 200, first); err != nil || !accepted {
 		t.Fatalf("duplicate drop=%v, %v", accepted, err)
 	}
-	if len(state.recents.Files) != 2 || state.recents.Files[0] != firstCanonical || len(state.session.Tabs) != 3 {
-		t.Fatalf("duplicate recent=%q tabs=%d", state.recents.Files, len(state.session.Tabs))
+	if len(state.persistence.recents.Files) != 2 || state.persistence.recents.Files[0] != firstCanonical || len(state.session.Tabs) != 3 {
+		t.Fatalf("duplicate recent=%q tabs=%d", state.persistence.recents.Files, len(state.session.Tabs))
 	}
 	loaded, err := store.Load()
 	if err != nil || len(loaded.Files) != 2 || loaded.Files[0] != firstCanonical || len(loaded.Workspaces) != 1 {
@@ -80,12 +80,12 @@ func TestRecentWorkspaceSwitchRecordsAfterConfirmation(t *testing.T) {
 	if accepted, err := dropAt(driver, 500, 200, second); err != nil || !accepted || state.session.Pending() == nil {
 		t.Fatalf("pending switch=%v, %v, %v", accepted, err, state.session.Pending())
 	}
-	if len(state.recents.Workspaces) != 1 {
-		t.Fatalf("pending switch recorded too soon: %q", state.recents.Workspaces)
+	if len(state.persistence.recents.Workspaces) != 1 {
+		t.Fatalf("pending switch recorded too soon: %q", state.persistence.recents.Workspaces)
 	}
 	clickID(t, driver, cancelConfirmID)
-	if len(state.recents.Workspaces) != 1 || state.session.Current().Text() != "dirty" {
-		t.Fatalf("cancel changed history or draft: %q", state.recents.Workspaces)
+	if len(state.persistence.recents.Workspaces) != 1 || state.session.Current().Text() != "dirty" {
+		t.Fatalf("cancel changed history or draft: %q", state.persistence.recents.Workspaces)
 	}
 	if accepted, err := dropAt(driver, 500, 200, second); err != nil || !accepted {
 		t.Fatalf("repeated switch=%v, %v", accepted, err)
@@ -95,8 +95,8 @@ func TestRecentWorkspaceSwitchRecordsAfterConfirmation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(state.recents.Workspaces) != 2 || state.recents.Workspaces[0] != canonical || state.session.Root != canonical {
-		t.Fatalf("confirmed history=%q root=%q", state.recents.Workspaces, state.session.Root)
+	if len(state.persistence.recents.Workspaces) != 2 || state.persistence.recents.Workspaces[0] != canonical || state.session.Root != canonical {
+		t.Fatalf("confirmed history=%q root=%q", state.persistence.recents.Workspaces, state.session.Root)
 	}
 }
 
@@ -142,8 +142,8 @@ func TestRecentRecoveryDoesNotTreatDirtyDraftAsOpenedFile(t *testing.T) {
 	if err := state.enableRecents(testRecentStore(t)); err != nil {
 		t.Fatal(err)
 	}
-	if state.session.Current().Text() != "unsaved recovery draft" || len(state.recents.Files) != 0 || len(state.recents.Workspaces) != 0 {
-		t.Fatalf("recovered draft entered recent history: %+v", state.recents)
+	if state.session.Current().Text() != "unsaved recovery draft" || len(state.persistence.recents.Files) != 0 || len(state.persistence.recents.Workspaces) != 0 {
+		t.Fatalf("recovered draft entered recent history: %+v", state.persistence.recents)
 	}
 }
 
@@ -154,15 +154,15 @@ func TestRecentUnavailableFileKeepsActiveDraftAndHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(t.TempDir(), "missing.md")
-	state.recents.AddFile(missing)
-	if err := store.Save(state.recents); err != nil {
+	state.persistence.recents.AddFile(missing)
+	if err := store.Save(state.persistence.recents); err != nil {
 		t.Fatal(err)
 	}
 	draft := state.session.Current()
 	draft.Replace("keep this draft")
 	state.openFile(missing)
-	if state.message == "" || state.session.Current() != draft || draft.Text() != "keep this draft" || len(state.recents.Files) != 1 {
-		t.Fatalf("stale recent mutated state: message=%q recent=%+v", state.message, state.recents)
+	if state.message == "" || state.session.Current() != draft || draft.Text() != "keep this draft" || len(state.persistence.recents.Files) != 1 {
+		t.Fatalf("stale recent mutated state: message=%q recent=%+v", state.message, state.persistence.recents)
 	}
 }
 
@@ -206,18 +206,18 @@ func TestRecentPanelReopensWorkspaceAndFile(t *testing.T) {
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, recentMenuID)
-	if !state.recentOpen {
+	if !state.persistence.recentOpen {
 		t.Fatal("recent panel did not open")
 	}
 	clickID(t, driver, recentRows.At(0))
-	if state.session.Root != canonical || state.recentOpen {
-		t.Fatalf("workspace recent did not navigate: %q, open=%v", state.session.Root, state.recentOpen)
+	if state.session.Root != canonical || state.persistence.recentOpen {
+		t.Fatalf("workspace recent did not navigate: %q, open=%v", state.session.Root, state.persistence.recentOpen)
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, recentMenuID)
 	clickID(t, driver, recentFilesID)
 	clickID(t, driver, recentRows.At(0))
-	if state.session.Current().Text() != "# Recent note" || state.recentOpen || len(state.session.Tabs) != 2 {
+	if state.session.Current().Text() != "# Recent note" || state.persistence.recentOpen || len(state.session.Tabs) != 2 {
 		t.Fatalf("file recent did not open once: %+v", state.session.Tabs)
 	}
 }
@@ -280,7 +280,7 @@ func TestRecentPanelEscapeAndClearHistoryPreserveFiles(t *testing.T) {
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.recentOpen {
+	if state.persistence.recentOpen {
 		t.Fatal("Escape did not close recent panel")
 	}
 	clickID(t, driver, fileMenuID)
@@ -358,8 +358,8 @@ func TestRecentPanelKeyboardOpensFocusedWorkspace(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.session.Root != canonical || state.recentOpen {
-		t.Fatalf("Enter did not reopen workspace: root=%q open=%v", state.session.Root, state.recentOpen)
+	if state.session.Root != canonical || state.persistence.recentOpen {
+		t.Fatalf("Enter did not reopen workspace: root=%q open=%v", state.session.Root, state.persistence.recentOpen)
 	}
 }
 
@@ -427,8 +427,8 @@ func TestRecentFileFollowsTreeRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := filepath.Join(canonical, "after.md")
-	if len(state.recents.Files) != 1 || state.recents.Files[0] != want {
-		t.Fatalf("renamed recent path=%q, want %q", state.recents.Files, want)
+	if len(state.persistence.recents.Files) != 1 || state.persistence.recents.Files[0] != want {
+		t.Fatalf("renamed recent path=%q, want %q", state.persistence.recents.Files, want)
 	}
 	loaded, err := store.Load()
 	if err != nil || len(loaded.Files) != 1 || loaded.Files[0] != want {
@@ -461,12 +461,12 @@ func TestRecentFileIsRemovedAfterSystemTrash(t *testing.T) {
 	}
 	clickID(t, driver, openFolderID)
 	clickID(t, driver, fileRows.At(0))
-	if len(state.recents.Files) != 1 {
-		t.Fatalf("opened file not recorded: %+v", state.recents)
+	if len(state.persistence.recents.Files) != 1 {
+		t.Fatalf("opened file not recorded: %+v", state.persistence.recents)
 	}
 	clickID(t, driver, treeTrashID)
 	clickID(t, driver, treeTrashApproveID)
-	result := state.fileTrashResult
+	result := state.tree.trashResult
 	if result.Original == "" || result.Trashed == "" && runtime.GOOS != "windows" {
 		t.Fatal("system Trash did not return a restorable item")
 	}
@@ -481,8 +481,8 @@ func TestRecentFileIsRemovedAfterSystemTrash(t *testing.T) {
 		t.Fatalf("source still exists after Trash: %v", err)
 	}
 	loaded, err := store.Load()
-	if err != nil || len(state.recents.Files) != 0 || len(loaded.Files) != 0 {
-		t.Fatalf("trashed file remains recent: memory=%+v disk=%+v err=%v", state.recents, loaded, err)
+	if err != nil || len(state.persistence.recents.Files) != 0 || len(loaded.Files) != 0 {
+		t.Fatalf("trashed file remains recent: memory=%+v disk=%+v err=%v", state.persistence.recents, loaded, err)
 	}
 }
 
@@ -553,14 +553,14 @@ func TestRecentPanelOpensFilesTabAfterSavingUntitledDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(state.recents.Files) == 0 || state.recents.Files[0] != canonicalSave || state.recents.LastKind != "file" {
-		t.Fatalf("saved untitled document not recorded as most recent file: %+v", state.recents)
+	if len(state.persistence.recents.Files) == 0 || state.persistence.recents.Files[0] != canonicalSave || state.persistence.recents.LastKind != "file" {
+		t.Fatalf("saved untitled document not recorded as most recent file: %+v", state.persistence.recents)
 	}
 
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, recentMenuID)
-	if !state.recentOpen || !state.recentShowFiles || !hasText(driver, "未命名-2.md") {
-		t.Fatalf("recent panel did not default to Files tab showing 未命名-2.md: open=%v showFiles=%v", state.recentOpen, state.recentShowFiles)
+	if !state.persistence.recentOpen || !state.persistence.recentShowFiles || !hasText(driver, "未命名-2.md") {
+		t.Fatalf("recent panel did not default to Files tab showing 未命名-2.md: open=%v showFiles=%v", state.persistence.recentOpen, state.persistence.recentShowFiles)
 	}
 
 	restarted, driver2 := testDriver(t)
@@ -569,7 +569,7 @@ func TestRecentPanelOpensFilesTabAfterSavingUntitledDocument(t *testing.T) {
 	}
 	clickID(t, driver2, fileMenuID)
 	clickID(t, driver2, recentMenuID)
-	if !restarted.recentOpen || !restarted.recentShowFiles || !hasText(driver2, "未命名-2.md") {
-		t.Fatalf("reloaded recent panel did not persist Files tab for 未命名-2.md: open=%v showFiles=%v", restarted.recentOpen, restarted.recentShowFiles)
+	if !restarted.persistence.recentOpen || !restarted.persistence.recentShowFiles || !hasText(driver2, "未命名-2.md") {
+		t.Fatalf("reloaded recent panel did not persist Files tab for 未命名-2.md: open=%v showFiles=%v", restarted.persistence.recentOpen, restarted.persistence.recentShowFiles)
 	}
 }

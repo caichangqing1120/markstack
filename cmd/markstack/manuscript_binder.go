@@ -48,14 +48,14 @@ type manuscriptBinderState struct {
 }
 
 func (state *model) ensureManuscriptTitle() *text.Editor {
-	if state.manuscriptBinder.title == nil {
+	if state.panels.manuscriptBinder.title == nil {
 		defaultTitle := state.local("项目技术文集", "Project Manuscript")
 		if state.session.Root != "" {
 			defaultTitle = filepath.Base(state.session.Root)
 		}
-		state.manuscriptBinder.title = text.NewEditor(defaultTitle)
+		state.panels.manuscriptBinder.title = text.NewEditor(defaultTitle)
 	}
-	return state.manuscriptBinder.title
+	return state.panels.manuscriptBinder.title
 }
 
 func (state *model) expandWorkspaceBibTeXForExport(doc *session.Document, raw []byte) []byte {
@@ -95,25 +95,25 @@ func (state *model) openManuscriptBinderModal() {
 		return
 	}
 	state.settingsOpen = false
-	state.manuscriptBinder.chapters = chapters
-	state.manuscriptBinder.scroll = 0
-	state.manuscriptBinder.status = ""
+	state.panels.manuscriptBinder.chapters = chapters
+	state.panels.manuscriptBinder.scroll = 0
+	state.panels.manuscriptBinder.status = ""
 	state.ensureManuscriptTitle()
-	state.manuscriptBinder.open = true
+	state.panels.manuscriptBinder.open = true
 	state.focusRequest = manuscriptBinderCloseID
 	state.invalidator.Invalidate()
 }
 
 func (state *model) closeManuscriptBinderModal() {
-	state.manuscriptBinder.open = false
-	state.manuscriptBinder.titleRect = ui.Rect{}
-	state.manuscriptBinder.rowsRect = ui.Rect{}
+	state.panels.manuscriptBinder.open = false
+	state.panels.manuscriptBinder.titleRect = ui.Rect{}
+	state.panels.manuscriptBinder.rowsRect = ui.Rect{}
 	state.invalidator.Invalidate()
 }
 
 func (state *model) includedBinderCount() int {
 	n := 0
-	for _, ch := range state.manuscriptBinder.chapters {
+	for _, ch := range state.panels.manuscriptBinder.chapters {
 		if ch.Included {
 			n++
 		}
@@ -142,7 +142,7 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 	}
 	if state.includedBinderCount() == 0 {
 		msg := state.local("请至少勾选一个章节再导出", "Select at least one chapter to export")
-		state.manuscriptBinder.status = msg
+		state.panels.manuscriptBinder.status = msg
 		state.message = msg
 		return errors.New(msg)
 	}
@@ -150,16 +150,16 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 	if bookTitle == "" {
 		bookTitle = filepath.Base(state.session.Root)
 	}
-	compiled, err := workspace.CompileManuscript(state.session.Root, state.manuscriptBinder.chapters, bookTitle, state.local("参考文献", "References"))
+	compiled, err := workspace.CompileManuscript(state.session.Root, state.panels.manuscriptBinder.chapters, bookTitle, state.local("参考文献", "References"))
 	if err != nil {
-		state.manuscriptBinder.status = err.Error()
+		state.panels.manuscriptBinder.status = err.Error()
 		return err
 	}
 
 	if asDOCX {
 		data, err := exportdocx.RenderMarkdown(compiled, state.loadWorkspaceRootAsset)
 		if err != nil {
-			state.manuscriptBinder.status = err.Error()
+			state.panels.manuscriptBinder.status = err.Error()
 			return err
 		}
 		outPath, err := pick(app.SaveFileOptions{
@@ -174,11 +174,11 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 			return err
 		}
 		if err := workspace.WriteExportDOCX(outPath, data); err != nil {
-			state.manuscriptBinder.status = err.Error()
+			state.panels.manuscriptBinder.status = err.Error()
 			return err
 		}
 		msg := state.local("已导出多章合订 DOCX：", "Exported compiled DOCX: ") + filepath.Base(outPath)
-		state.manuscriptBinder.status = msg
+		state.panels.manuscriptBinder.status = msg
 		state.message = msg
 		state.showToast(msg, msg)
 		return nil
@@ -186,7 +186,7 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 
 	font, err := loadPDFFont()
 	if err != nil {
-		state.manuscriptBinder.status = err.Error()
+		state.panels.manuscriptBinder.status = err.Error()
 		return err
 	}
 	data, err := exportpdf.RenderMarkdownWithOptions(compiled, state.loadWorkspaceRootAsset, font, exportpdf.Options{
@@ -197,7 +197,7 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 		Preset:            state.preferences.PDFPreset,
 	})
 	if err != nil {
-		state.manuscriptBinder.status = err.Error()
+		state.panels.manuscriptBinder.status = err.Error()
 		return err
 	}
 	outPath, err := pick(app.SaveFileOptions{
@@ -212,18 +212,18 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 		return err
 	}
 	if err := workspace.WriteExportPDF(outPath, data); err != nil {
-		state.manuscriptBinder.status = err.Error()
+		state.panels.manuscriptBinder.status = err.Error()
 		return err
 	}
 	msg := state.local("已导出多章合订 PDF：", "Exported compiled PDF: ") + filepath.Base(outPath)
-	state.manuscriptBinder.status = msg
+	state.panels.manuscriptBinder.status = msg
 	state.message = msg
 	state.showToast(msg, msg)
 	return nil
 }
 
 func (state *model) paintManuscriptBinderModal(canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
-	mb := &state.manuscriptBinder
+	mb := &state.panels.manuscriptBinder
 	if !mb.open {
 		mb.titleRect = ui.Rect{}
 		mb.rowsRect = ui.Rect{}
@@ -366,7 +366,7 @@ func (state *model) paintManuscriptBinderModal(canvas *gfx.Canvas, theme ui.Them
 }
 
 func (state *model) onManuscriptBinderKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	if !state.manuscriptBinder.open {
+	if !state.panels.manuscriptBinder.open {
 		return gfx.EventResult{}, false
 	}
 	if event.Release {
@@ -387,7 +387,7 @@ func (state *model) onManuscriptBinderKey(event gfx.KeyEvent) (gfx.EventResult, 
 }
 
 func (state *model) onManuscriptBinderScroll(event gfx.ScrollEvent) gfx.EventResult {
-	mb := &state.manuscriptBinder
+	mb := &state.panels.manuscriptBinder
 	if !mb.open {
 		return gfx.EventResult{}
 	}

@@ -136,11 +136,11 @@ func TestFileTreeCreatesFolderAndRefusesExistingName(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.fileAction == fileActionNone || state.message == "" {
-		t.Fatalf("existing folder collision was not shown: action=%v message=%q", state.fileAction, state.message)
+	if state.tree.fileAction == fileActionNone || state.message == "" {
+		t.Fatalf("existing folder collision was not shown: action=%v message=%q", state.tree.fileAction, state.message)
 	}
 	clickID(t, driver, treeCancelID)
-	if state.fileAction != fileActionNone {
+	if state.tree.fileAction != fileActionNone {
 		t.Fatal("cancel left file name input open")
 	}
 }
@@ -195,12 +195,12 @@ func TestFileTreeRenameDistinguishesTargetFromSourceConflict(test *testing.T) {
 					test.Fatal(err)
 				}
 			}
-			state.treeSelection = folder
+			state.tree.selection = folder
 			state.beginFileAction(fileActionRename)
-			state.treeName.Insert("archive")
+			state.tree.name.Insert("archive")
 			state.applyFileAction()
-			if state.message != scenario.message || state.fileAction != fileActionRename || state.treeName.String() != "archive" {
-				test.Fatalf("rename action=%v name=%q message=%q, want %q", state.fileAction, state.treeName.String(), state.message, scenario.message)
+			if state.message != scenario.message || state.tree.fileAction != fileActionRename || state.tree.name.String() != "archive" {
+				test.Fatalf("rename action=%v name=%q message=%q, want %q", state.tree.fileAction, state.tree.name.String(), state.message, scenario.message)
 			}
 			if state.session.Current() != document || !document.Dirty() || !reflect.DeepEqual(state.session.RecoverySnapshot(), before) {
 				test.Fatal("rename failure changed the active document or recovery state")
@@ -232,8 +232,8 @@ func TestFileTreeRenameRebasesCollapsedFolderState(t *testing.T) {
 		t.Fatalf("workspace changed=%v err=%v", changed, err)
 	}
 	old := filepath.Join(state.session.Root, "notes")
-	state.collapsed[old] = true
-	state.treeSelection = old
+	state.tree.collapsed[old] = true
+	state.tree.selection = old
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
@@ -248,8 +248,8 @@ func TestFileTreeRenameRebasesCollapsedFolderState(t *testing.T) {
 		t.Fatal(err)
 	}
 	newPath := filepath.Join(state.session.Root, "archive")
-	if !state.collapsed[newPath] || state.collapsed[old] || state.treeSelection != newPath {
-		t.Fatalf("collapsed folder not rebased: collapsed=%+v selection=%q", state.collapsed, state.treeSelection)
+	if !state.tree.collapsed[newPath] || state.tree.collapsed[old] || state.tree.selection != newPath {
+		t.Fatalf("collapsed folder not rebased: collapsed=%+v selection=%q", state.tree.collapsed, state.tree.selection)
 	}
 	if info, err := os.Stat(newPath); err != nil || !info.IsDir() {
 		t.Fatalf("renamed folder=%v err=%v", info, err)
@@ -278,8 +278,8 @@ func TestFileTreeCreateRefusesExistingNameWithoutTouchingDraft(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.fileAction != fileActionCreateFile || state.message == "" {
-		t.Fatalf("existing name did not keep the name input with an error: action=%v message=%q", state.fileAction, state.message)
+	if state.tree.fileAction != fileActionCreateFile || state.message == "" {
+		t.Fatalf("existing name did not keep the name input with an error: action=%v message=%q", state.tree.fileAction, state.message)
 	}
 	if len(state.session.Tabs) != 1 || state.session.Current() != draft || draft.Text() != "unsaved draft" || !draft.Dirty() {
 		t.Fatalf("collision changed tabs or draft: tabs=%d text=%q", len(state.session.Tabs), draft.Text())
@@ -300,7 +300,7 @@ func TestFileTreeCreateRefusesExistingNameWithoutTouchingDraft(t *testing.T) {
 		t.Fatalf("escaping name created a file outside the workspace: %v", err)
 	}
 	clickID(t, driver, treeCancelID)
-	if state.fileAction != fileActionNone || state.session.Current() != draft {
+	if state.tree.fileAction != fileActionNone || state.session.Current() != draft {
 		t.Fatal("cancel after collision lost the draft")
 	}
 }
@@ -330,7 +330,7 @@ func TestFileTreeFolderRenameRebasesEveryOpenTab(t *testing.T) {
 		t.Fatal("folder documents did not open")
 	}
 	state.session.Current().Replace("# dirty local")
-	state.treeSelection = folder
+	state.tree.selection = folder
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestFileTreeFolderRenameRebasesEveryOpenTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	if driver.Snapshot().Focused != treeNameID {
-		t.Fatalf("folder rename name input did not take focus: action=%v focused=%v", state.fileAction, driver.Snapshot().Focused)
+		t.Fatalf("folder rename name input did not take focus: action=%v focused=%v", state.tree.fileAction, driver.Snapshot().Focused)
 	}
 	if err := driver.Type("archive"); err != nil {
 		t.Fatal(err)
@@ -366,8 +366,8 @@ func TestFileTreeFolderRenameRebasesEveryOpenTab(t *testing.T) {
 	if dirtyTab.Path != wantDirty || dirtyTab.Title != "dirty.md" || !dirtyTab.Dirty() || dirtyTab.Text() != "# dirty local" {
 		t.Fatalf("dirty tab not rebased: %+v", dirtyTab)
 	}
-	if state.fileAction != fileActionNone || state.treeSelection != canonicalNewFolder {
-		t.Fatalf("rename left action=%v selection=%q", state.fileAction, state.treeSelection)
+	if state.tree.fileAction != fileActionNone || state.tree.selection != canonicalNewFolder {
+		t.Fatalf("rename left action=%v selection=%q", state.tree.fileAction, state.tree.selection)
 	}
 	archiveFound := false
 	for _, node := range state.session.Nodes {
@@ -453,15 +453,15 @@ func TestFileTreeTrashFailureKeepsTabAndDisk(t *testing.T) {
 	clickID(t, driver, fileRows.At(0))
 	opened := state.session.Current()
 	clickID(t, driver, treeTrashID)
-	if state.fileAction != fileActionTrashConfirm {
+	if state.tree.fileAction != fileActionTrashConfirm {
 		t.Fatal("Trash did not ask for confirmation")
 	}
 	if err := os.WriteFile(path, []byte("external update"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, treeTrashApproveID)
-	if state.fileAction != fileActionNone || state.message == "" {
-		t.Fatalf("failed Trash state action=%v message=%q", state.fileAction, state.message)
+	if state.tree.fileAction != fileActionNone || state.message == "" {
+		t.Fatalf("failed Trash state action=%v message=%q", state.tree.fileAction, state.message)
 	}
 	canonicalPath, err := filepath.EvalSymlinks(path)
 	if err != nil {

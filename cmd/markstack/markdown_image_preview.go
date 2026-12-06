@@ -42,21 +42,21 @@ func (state *model) markdownPreviewImages(current *session.Document) map[int]mar
 }
 
 func (state *model) markdownPreviewImagesForSource(current *session.Document, source string) map[int]markdownPreviewImage {
-	if state.markdownMediaID == current.ID && state.markdownMediaPath == current.Path && state.markdownMediaSource == source && state.markdownMediaBlocks != nil {
-		return state.markdownMediaBlocks
+	if state.media.markdownID == current.ID && state.media.markdownPath == current.Path && state.media.markdownSource == source && state.media.markdownBlocks != nil {
+		return state.media.markdownBlocks
 	}
-	if state.markdownMediaID == current.ID && state.markdownMediaPath == current.Path && state.markdownMediaBlocks != nil &&
-		len(state.markdownMediaBlocks) == 0 && len(state.markdownInlineBlocks) == 0 && !strings.Contains(source, "![") && !strings.Contains(strings.ToLower(source), "<img") {
-		state.markdownMediaSource = source
-		return state.markdownMediaBlocks
+	if state.media.markdownID == current.ID && state.media.markdownPath == current.Path && state.media.markdownBlocks != nil &&
+		len(state.media.markdownBlocks) == 0 && len(state.media.markdownInlineBlocks) == 0 && !strings.Contains(source, "![") && !strings.Contains(strings.ToLower(source), "<img") {
+		state.media.markdownSource = source
+		return state.media.markdownBlocks
 	}
-	state.markdownMediaID = current.ID
-	state.markdownMediaPath = current.Path
-	state.markdownMediaSource = source
-	state.markdownMediaBlocks = make(map[int]markdownPreviewImage)
-	state.markdownInlineBlocks = make(map[int][]inlinePreviewPart)
+	state.media.markdownID = current.ID
+	state.media.markdownPath = current.Path
+	state.media.markdownSource = source
+	state.media.markdownBlocks = make(map[int]markdownPreviewImage)
+	state.media.markdownInlineBlocks = make(map[int][]inlinePreviewPart)
 	if !strings.Contains(source, "![") && !strings.Contains(strings.ToLower(source), "<img") {
-		return state.markdownMediaBlocks
+		return state.media.markdownBlocks
 	}
 	loaded := make(map[string]gfx.Bitmap)
 	references := markdownmedia.ImageReferences([]byte(source))
@@ -72,8 +72,8 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 			return gfx.Bitmap{}, false
 		}
 		digest := sha256.Sum256(data)
-		if state.decodedImages != nil {
-			if cached, ok := state.decodedImages[digest]; ok && cached.size == len(data) {
+		if state.media.decodedImages != nil {
+			if cached, ok := state.media.decodedImages[digest]; ok && cached.size == len(data) {
 				loaded[destination] = cached.bitmap
 				return cached.bitmap, true
 			}
@@ -82,12 +82,12 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 		if err != nil {
 			return gfx.Bitmap{}, false
 		}
-		if state.decodedImages == nil {
-			state.decodedImages = make(map[[32]byte]cachedDecodedImage)
-		} else if len(state.decodedImages) >= maxCachedDecodedImages {
-			clear(state.decodedImages)
+		if state.media.decodedImages == nil {
+			state.media.decodedImages = make(map[[32]byte]cachedDecodedImage)
+		} else if len(state.media.decodedImages) >= maxCachedDecodedImages {
+			clear(state.media.decodedImages)
 		}
-		state.decodedImages[digest] = cachedDecodedImage{bitmap: bitmap, size: len(data)}
+		state.media.decodedImages[digest] = cachedDecodedImage{bitmap: bitmap, size: len(data)}
 		loaded[destination] = bitmap
 		return bitmap, true
 	}
@@ -111,12 +111,12 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 				if position < len(references) && references[position].Start == candidate.Start {
 					image.ref = references[position]
 				}
-				state.markdownMediaBlocks[index] = image
+				state.media.markdownBlocks[index] = image
 			}
 		}
 	}
 	for index := range state.parsed.Blocks {
-		if _, exists := state.markdownMediaBlocks[index]; exists {
+		if _, exists := state.media.markdownBlocks[index]; exists {
 			continue
 		}
 		blk := state.parsed.Blocks[index]
@@ -125,7 +125,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 		}
 		if src, alt, wPx, wPct, align, ok := markdownsyntax.ParseHTMLImgBlock(source[blk.Start:blk.End]); ok {
 			if bitmap, loadedOK := load(src); loadedOK {
-				state.markdownMediaBlocks[index] = markdownPreviewImage{
+				state.media.markdownBlocks[index] = markdownPreviewImage{
 					bitmap:   bitmap,
 					alt:      alt,
 					align:    align,
@@ -161,10 +161,10 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 					parts = append(parts, inlinePreviewPart{text: "▧ 图片不可用: " + alt})
 				}
 			}
-			state.markdownInlineBlocks[index] = parts
+			state.media.markdownInlineBlocks[index] = parts
 		}
 	}
-	return state.markdownMediaBlocks
+	return state.media.markdownBlocks
 }
 
 func (state *model) readDocumentOrVaultAsset(current *session.Document, destination string) ([]byte, error) {

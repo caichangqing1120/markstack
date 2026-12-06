@@ -58,8 +58,8 @@ func TestGenerateReadmeHeroMedia(t *testing.T) {
 
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
-	state.snapshots.Dir = filepath.Join(privDir, "snapshots")
-	state.nativeMenuActive = true
+	state.persistence.snapshots.Dir = filepath.Join(privDir, "snapshots")
+	state.chrome.nativeMenuActive = true
 
 	var canvas gfx.Canvas
 	hs, err := headless.Open(newConfig(state), &canvas, headless.Options{Scale: 2})

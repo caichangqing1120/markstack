@@ -14,26 +14,26 @@ import (
 )
 
 func (rich *renderedEditor) OffsetAt(point ui.Point) (int, bool) {
-	rich.linkContinuePending = false
-	rich.linkContinueSourceEnd = 0
+	rich.linkTail.continuePending = false
+	rich.linkTail.continueSourceEnd = 0
 	offset, ok := rich.offsetAt(point)
 	if ok {
 		visibleEnd := len(strings.TrimRight(rich.block.Visible, " "))
-		if rich.mixed && visibleEnd < len(rich.block.Visible) && offset == visibleEnd {
+		if rich.wrapCache.mixed && visibleEnd < len(rich.block.Visible) && offset == visibleEnd {
 			offset = len(rich.block.Visible)
 		}
 		if _, composing := rich.input.Composition(); !composing {
 			primaryPoint := rich.placeCaret && point.X == rich.clickX && point.Y == rich.clickY ||
-				point.X == rich.dragAnchorX && point.Y == rich.dragAnchorY && (rich.dragAnchorX != 0 || rich.dragAnchorY != 0)
-			rich.linkOutside = primaryPoint && rich.outsideStandaloneLink(point, offset)
+				point.X == rich.caretState.dragAnchorX && point.Y == rich.caretState.dragAnchorY && (rich.caretState.dragAnchorX != 0 || rich.caretState.dragAnchorY != 0)
+			rich.linkTail.outside = primaryPoint && rich.outsideStandaloneLink(point, offset)
 		}
-		rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, rich.upstreamAt(point, offset), true
+		rich.caretByte, rich.caretState.upstream, rich.caretState.fromPointer = offset, rich.upstreamAt(point, offset), true
 	}
 	return offset, ok
 }
 
 func (rich *renderedEditor) outsideStandaloneLink(point ui.Point, offset int) bool {
-	if !rich.block.StandaloneLink() || rich.input == nil || rich.wrapCanvas == nil || len(rich.inlineSpans) != 1 ||
+	if !rich.block.StandaloneLink() || rich.input == nil || rich.wrapCanvas == nil || len(rich.wrapCache.inlineSpans) != 1 ||
 		rich.input.String() != rich.block.Visible || offset != len(rich.block.Visible) {
 		return false
 	}
@@ -42,7 +42,7 @@ func (rich *renderedEditor) outsideStandaloneLink(point ui.Point, offset int) bo
 		return false
 	}
 	caret, ok := rich.caretBoundsAt(offset, false)
-	textEnd := rich.wrapX + rich.wrapCanvas.TextWidthStyle(rich.inlineSpans[0].Text, renderedSpanStyle(rich.inlineSpans[0], rich.wrapSize))
+	textEnd := rich.wrapCache.x + rich.wrapCanvas.TextWidthStyle(rich.wrapCache.inlineSpans[0].Text, renderedSpanStyle(rich.wrapCache.inlineSpans[0], rich.wrapSize))
 	return ok && point.Y >= caret.Y && point.Y < caret.Y+caret.Height &&
 		point.X > max(caret.X, textEnd)+2 && point.X <= caret.X+rich.wrapSize*2
 }
@@ -67,22 +67,22 @@ func (rich *renderedEditor) SelectionContains(point gfx.Point, startByte, endByt
 		}
 		return false
 	}
-	if rich.mixed {
+	if rich.wrapCache.mixed {
 		return rich.mixedSelectionContains(point, startByte, endByte)
 	}
 	value := rich.input.String()
-	for rowIndex, row := range rich.wrapRows {
+	for rowIndex, row := range rich.wrapCache.rows {
 		if row.Start < 0 || row.End > len(value) || row.Start > row.End {
 			return false
 		}
 		if endByte <= row.Start || startByte >= row.End {
 			continue
 		}
-		for _, span := range rich.wrapCanvas.TextSelection(nil, value[row.Start:row.End], rich.wrapSize, rich.wrapWeight,
+		for _, span := range rich.wrapCanvas.TextSelection(nil, value[row.Start:row.End], rich.wrapSize, rich.wrapCache.weight,
 			max(startByte, row.Start)-row.Start, min(endByte, row.End)-row.Start) {
 			bounds := gfx.Rect{
-				X: rich.wrapX + rich.rowOffset(rowIndex) + span.X, Y: rich.wrapY + float32(rowIndex)*rich.wrapLineHeight,
-				Width: span.Width, Height: min(rich.wrapLineHeight, rich.wrapSize*1.4),
+				X: rich.wrapCache.x + rich.rowOffset(rowIndex) + span.X, Y: rich.wrapCache.y + float32(rowIndex)*rich.wrapCache.lineHeight,
+				Width: span.Width, Height: min(rich.wrapCache.lineHeight, rich.wrapSize*1.4),
 			}
 			if contains(bounds, point) {
 				return true
@@ -120,7 +120,7 @@ func (rich *renderedEditor) mixedSelectionContains(point gfx.Point, startByte, e
 		}
 		return false
 	}
-	if !rich.selectionPainted || block.view.TextLen() != len(rich.input.String()) {
+	if !rich.wrapCache.selectionPainted || block.view.TextLen() != len(rich.input.String()) {
 		return false
 	}
 	color := gfx.Color{Red: 0.31, Green: 0.67, Blue: 0.19, Alpha: 1}
@@ -129,7 +129,7 @@ func (rich *renderedEditor) mixedSelectionContains(point gfx.Point, startByte, e
 	rich.preview.markedMeasure.canvas = rich.wrapCanvas
 	canvas.SetTextEngine(&rich.preview.markedMeasure)
 	block.view.Paint(canvas, components.MarkdownPaint{
-		X: rich.selectionPaintX, Y: rich.selectionPaintY,
+		X: rich.wrapCache.selectionPaintX, Y: rich.wrapCache.selectionPaintY,
 		Look:      components.MarkdownLook{Selection: color},
 		Selection: base.TextRange{Anchor: startByte, Focus: endByte},
 	})
@@ -145,7 +145,7 @@ func (rich *renderedEditor) offsetAt(point ui.Point) (int, bool) {
 	if rich.markers != nil {
 		return rich.markerOffset(point)
 	}
-	if rich.mixed && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
+	if rich.wrapCache.mixed && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
 		block := &rich.preview.blocks[rich.index]
 		if block.technicalEditable && rich.wrapCanvas != nil {
 			return block.technicalOffsetAt(rich.wrapCanvas, point), true
@@ -154,10 +154,10 @@ func (rich *renderedEditor) offsetAt(point ui.Point) (int, bool) {
 			return offset, true
 		}
 	}
-	if rich.mixed && !rich.wrapped && rich.wrapCanvas != nil {
-		position := point.X - rich.wrapX
+	if rich.wrapCache.mixed && !rich.wrapped && rich.wrapCanvas != nil {
+		position := point.X - rich.wrapCache.x
 		offset := 0
-		for _, span := range rich.inlineSpans {
+		for _, span := range rich.wrapCache.inlineSpans {
 			style := renderedSpanStyle(span, rich.wrapSize)
 			width := rich.wrapCanvas.TextWidthStyle(span.Text, style)
 			if position <= width {
@@ -168,13 +168,13 @@ func (rich *renderedEditor) offsetAt(point ui.Point) (int, bool) {
 		}
 		return offset, true
 	}
-	if rich.wrapCanvas == nil || len(rich.wrapRows) == 0 {
+	if rich.wrapCanvas == nil || len(rich.wrapCache.rows) == 0 {
 		return 0, false
 	}
-	rowIndex := max(0, min(int((point.Y-rich.wrapY)/rich.wrapLineHeight), len(rich.wrapRows)-1))
-	row := rich.wrapRows[rowIndex]
+	rowIndex := max(0, min(int((point.Y-rich.wrapCache.y)/rich.wrapCache.lineHeight), len(rich.wrapCache.rows)-1))
+	row := rich.wrapCache.rows[rowIndex]
 	value := rich.input.String()
-	return row.Start + rich.wrapCanvas.TextOffsetAt(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, point.X-rich.wrapX-rich.rowOffset(rowIndex)), true
+	return row.Start + rich.wrapCanvas.TextOffsetAt(value[row.Start:row.End], rich.wrapSize, rich.wrapCache.weight, point.X-rich.wrapCache.x-rich.rowOffset(rowIndex)), true
 }
 
 func (rich *renderedEditor) CaretBounds() (ui.Rect, bool) {
@@ -182,7 +182,7 @@ func (rich *renderedEditor) CaretBounds() (ui.Rect, bool) {
 		return ui.Rect{}, false
 	}
 	offset := byteOffsetOfRune(rich.input.String(), rich.input.Caret())
-	return rich.caretBoundsAt(offset, rich.caretUpstream && rich.caretByte == offset)
+	return rich.caretBoundsAt(offset, rich.caretState.upstream && rich.caretByte == offset)
 }
 
 func (rich *renderedEditor) caretBoundsAt(offset int, upstream bool) (ui.Rect, bool) {
@@ -190,10 +190,10 @@ func (rich *renderedEditor) caretBoundsAt(offset int, upstream bool) (ui.Rect, b
 		return rich.markerCaret(offset, upstream)
 	}
 	height := rich.wrapSize * 1.4
-	if rich.wrapLineHeight > 0 {
-		height = min(height, rich.wrapLineHeight)
+	if rich.wrapCache.lineHeight > 0 {
+		height = min(height, rich.wrapCache.lineHeight)
 	}
-	if rich.mixed && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
+	if rich.wrapCache.mixed && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
 		block := &rich.preview.blocks[rich.index]
 		if block.technicalEditable && rich.wrapCanvas != nil {
 			return block.technicalCaret(rich.wrapCanvas, offset, upstream), true
@@ -207,37 +207,37 @@ func (rich *renderedEditor) caretBoundsAt(offset int, upstream bool) (ui.Rect, b
 			return caret, true
 		}
 	}
-	if rich.mixed && !rich.wrapped && rich.wrapCanvas != nil {
+	if rich.wrapCache.mixed && !rich.wrapped && rich.wrapCanvas != nil {
 		caret := offset
-		x := rich.wrapX
-		for _, span := range rich.inlineSpans {
+		x := rich.wrapCache.x
+		for _, span := range rich.wrapCache.inlineSpans {
 			end := min(caret, len(span.Text))
 			x += rich.wrapCanvas.TextWidthStyle(span.Text[:end], renderedSpanStyle(span, rich.wrapSize))
 			caret -= end
 		}
-		return ui.Rect{X: x, Y: rich.wrapY, Width: 1, Height: height}, true
+		return ui.Rect{X: x, Y: rich.wrapCache.y, Width: 1, Height: height}, true
 	}
 	if rich.wrapCanvas == nil {
 		return ui.Rect{}, false
 	}
-	if len(rich.wrapRows) == 0 {
-		return ui.Rect{X: rich.wrapX, Y: rich.wrapY, Width: 1, Height: height}, true
+	if len(rich.wrapCache.rows) == 0 {
+		return ui.Rect{X: rich.wrapCache.x, Y: rich.wrapCache.y, Width: 1, Height: height}, true
 	}
 	value := rich.input.String()
 	index := rich.caretRow(offset, upstream)
-	row := rich.wrapRows[index]
+	row := rich.wrapCache.rows[index]
 	if row.Start < 0 || row.End > len(value) || row.Start > row.End {
 		return ui.Rect{}, false
 	}
 	position := min(offset, row.End)
-	x := rich.wrapX + rich.rowOffset(index) + rich.wrapCanvas.TextCaret(value[row.Start:row.End], rich.wrapSize, rich.wrapWeight, position-row.Start)
-	return ui.Rect{X: x, Y: rich.wrapY + float32(index)*rich.wrapLineHeight, Width: 1, Height: height}, true
+	x := rich.wrapCache.x + rich.rowOffset(index) + rich.wrapCanvas.TextCaret(value[row.Start:row.End], rich.wrapSize, rich.wrapCache.weight, position-row.Start)
+	return ui.Rect{X: x, Y: rich.wrapCache.y + float32(index)*rich.wrapCache.lineHeight, Width: 1, Height: height}, true
 }
 
 func (rich *renderedEditor) caretRow(offset int, upstream bool) int {
-	for index := len(rich.wrapRows) - 1; index >= 0; index-- {
-		row := rich.wrapRows[index]
-		if offset < row.Start || upstream && index > 0 && offset == row.Start && rich.wrapRows[index-1].End == offset {
+	for index := len(rich.wrapCache.rows) - 1; index >= 0; index-- {
+		row := rich.wrapCache.rows[index]
+		if offset < row.Start || upstream && index > 0 && offset == row.Start && rich.wrapCache.rows[index-1].End == offset {
 			continue
 		}
 		return index
@@ -291,7 +291,7 @@ func (state *model) selectRendered(index int) gfx.EventResult {
 	mapping := renderedMapping(&state.parsed, blocks)
 	first, last := min(index, state.rich.index), max(index, state.rich.index)
 	anchor := byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret())
-	selection := renderedSelection{sourceSelection: markdownedit.Selection{Affinity: markdownedit.AffinityFromUpstream(state.rich.caretUpstream), Card: -1}, active: true, documentID: current.ID, source: current.Text(), first: first, last: last, anchorIndex: state.rich.index, anchorOffset: anchor, extentIndex: index}
+	selection := renderedSelection{sourceSelection: markdownedit.Selection{Affinity: markdownedit.AffinityFromUpstream(state.rich.caretState.upstream), Card: -1}, active: true, documentID: current.ID, source: current.Text(), first: first, last: last, anchorIndex: state.rich.index, anchorOffset: anchor, extentIndex: index}
 	if state.virtualParagraphNeedsPlaceholder() && state.rich.block.Kind == markdownedit.Paragraph {
 		selection.anchorVirtual = state.rich.virtualState()
 	}

@@ -61,13 +61,13 @@ func TestCustomFormatShortcutReplacesDefaultInRenderedMode(t *testing.T) {
 func TestUnboundShortcutDoesNotDismissFileMenu(t *testing.T) {
 	state, driver := testDriver(t)
 	clickID(t, driver, fileMenuID)
-	if !state.fileMenuOpen {
+	if !state.chrome.fileMenuOpen {
 		t.Fatal("file menu was not opened")
 	}
 	if _, err := driver.ShortcutChord(keymap.Primary|gfx.ModifierAlt, 'z'); err != nil {
 		t.Fatal(err)
 	}
-	if !state.fileMenuOpen {
+	if !state.chrome.fileMenuOpen {
 		t.Fatal("unbound shortcut dismissed the file menu")
 	}
 }

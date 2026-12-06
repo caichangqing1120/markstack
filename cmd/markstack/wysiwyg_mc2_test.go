@@ -110,7 +110,7 @@ func mc2MarkedLabelRectangles(t *testing.T, state *model, canvas *gfx.Canvas) []
 		from, to := max(0, start-at), min(len(label.Value), end-at)
 		if from < to {
 			for _, span := range canvas.TextSelectionStyle(nil, label.Value, label.Style, from, to) {
-				rectangles = append(rectangles, ui.Rect{X: label.Bounds.X + span.X, Y: label.Bounds.Y + state.rich.wrapLineHeight - 2, Width: span.Width, Height: 1})
+				rectangles = append(rectangles, ui.Rect{X: label.Bounds.X + span.X, Y: label.Bounds.Y + state.rich.wrapCache.lineHeight - 2, Width: span.Width, Height: 1})
 			}
 		}
 		at += len(label.Value)
@@ -217,7 +217,7 @@ func TestMC2SoftWrapAffinitySurvivesReveal(t *testing.T) {
 		t.Fatal(err)
 	}
 	up, ok := state.rich.CaretBounds()
-	if !ok || !state.rich.caretUpstream {
+	if !ok || !state.rich.caretState.upstream {
 		t.Fatal("End lost upstream wrap affinity")
 	}
 	sel, valid := state.markdownCommandSelection(app.TextEvent{})
@@ -226,10 +226,10 @@ func TestMC2SoftWrapAffinitySurvivesReveal(t *testing.T) {
 		t.Fatal(err)
 	}
 	after, _ := state.markdownCommandSelection(app.TextEvent{})
-	if !valid || after != sel || !state.rich.caretUpstream {
+	if !valid || after != sel || !state.rich.caretState.upstream {
 		t.Fatal("frame changed source caret/affinity")
 	}
-	state.rich.caretUpstream = false
+	state.rich.caretState.upstream = false
 	down, ok := state.rich.CaretBounds()
 	if !ok || down.Y <= up.Y {
 		t.Fatalf("soft boundary lost its two visual sides: up=%+v down=%+v", up, down)

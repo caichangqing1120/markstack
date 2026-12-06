@@ -410,8 +410,8 @@ func TestRichHTMLFindMatchesVisibleTextNotTags(t *testing.T) {
 	if err := driver.Type("斜体"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || len(state.findVisual) != 1 || state.findVisual[0].block != 0 || state.session.Current().Text() != string(original) {
-		t.Fatalf("rich find fell back to source: mode=%v matches=%+v", state.mode, state.findVisual)
+	if state.mode != renderedMode || len(state.find.visual) != 1 || state.find.visual[0].block != 0 || state.session.Current().Text() != string(original) {
+		t.Fatalf("rich find fell back to source: mode=%v matches=%+v", state.mode, state.find.visual)
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
 		t.Fatal(err)
@@ -419,8 +419,8 @@ func TestRichHTMLFindMatchesVisibleTextNotTags(t *testing.T) {
 	if err := driver.Type("<strong>"); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.findMatches) != 0 || state.mode != renderedMode {
-		t.Fatalf("HTML markup counted as visible match: %+v mode=%v", state.findMatches, state.mode)
+	if len(state.find.matches) != 0 || state.mode != renderedMode {
+		t.Fatalf("HTML markup counted as visible match: %+v mode=%v", state.find.matches, state.mode)
 	}
 	clickID(t, driver, readModeID)
 	clickID(t, driver, findDocumentID)

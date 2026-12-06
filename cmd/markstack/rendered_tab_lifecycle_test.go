@@ -60,13 +60,13 @@ func TestRenderedTabHistoryKeepsNewOwnerImageInspector(test *testing.T) {
 				if err := driver.Pump(); err != nil {
 					context.Fatal(err)
 				}
-				if !state.imageInspector.open || state.imageInspector.documentID != current.ID || state.imageInspector.geometry.Image.Width <= 0 {
+				if !state.media.imageInspector.open || state.media.imageInspector.documentID != current.ID || state.media.imageInspector.geometry.Image.Width <= 0 {
 					context.Fatal("owner synchronization discarded the new document's image inspector")
 				}
 				if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 					context.Fatal(err)
 				}
-				if state.imageInspector.open || current.Text() != before || current.Editor.Selection() != selection || current.Editor.CanUndo() != canUndo || current.Editor.CanRedo() != canRedo {
+				if state.media.imageInspector.open || current.Text() != before || current.Editor.Selection() != selection || current.Editor.CanUndo() != canUndo || current.Editor.CanRedo() != canRedo {
 					context.Fatal("image inspection changed its document or history")
 				}
 				clickID(context, driver, tabRows.At(firstTab))

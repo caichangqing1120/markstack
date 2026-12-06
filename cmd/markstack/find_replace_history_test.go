@@ -250,15 +250,15 @@ func TestSourceReplaceAllGuardsDoNotMutateHistory(test *testing.T) {
 				state, driver := fixture.state, fixture.driver
 				input := state.session.Current().Editor
 				state.openDocumentFind()
-				state.findEditor.Insert("\u540d\u79f0")
-				state.replaceEditor.Insert("\u9879\u76ee")
+				state.find.editor.Insert("\u540d\u79f0")
+				state.find.replaceEditor.Insert("\u9879\u76ee")
 				if scenario == "no-op" {
-					state.replaceEditor = text.NewEditor("\u540d\u79f0")
+					state.find.replaceEditor = text.NewEditor("\u540d\u79f0")
 				} else if scenario == "no-match" {
-					state.findEditor = text.NewEditor("absent")
+					state.find.editor = text.NewEditor("absent")
 				} else if scenario == "bad-regex" {
-					state.findRegex = true
-					state.findEditor = text.NewEditor("[")
+					state.find.regex = true
+					state.find.editor = text.NewEditor("[")
 				}
 				state.syncDocumentFind()
 				input.SetSelection(text.Range{Start: 12, End: 8})

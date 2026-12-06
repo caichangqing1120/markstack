@@ -25,10 +25,10 @@ type detachedWindowEntry struct {
 // workspace VaultDaemon and visual preferences, without touching primary session.json or recovery.json.
 func (state *model) buildDetachedWindowModel(targetPath string) *model {
 	child := newModel()
-	child.isDetachedWindow = true
+	child.runtime.isDetachedWindow = true
 	child.dark = state.dark
 	child.preferences = state.preferences
-	child.aiConfig = state.aiConfig
+	child.ai.config = state.ai.config
 	child.mode = renderedMode
 	child.sidebar = false
 	child.outline = false
@@ -57,12 +57,12 @@ func (state *model) openActiveTabInNewWindow() {
 	}
 
 	// Custom test hook when explicitly injected
-	if state.spawnWindowProcess != nil {
+	if state.runtime.spawnWindowProcess != nil {
 		exe, _ := os.Executable()
 		if exe == "" {
 			exe = "markstack"
 		}
-		if err := state.spawnWindowProcess(exe, args); err != nil {
+		if err := state.runtime.spawnWindowProcess(exe, args); err != nil {
 			state.message = err.Error()
 			state.showToast(err.Error(), err.Error())
 			return
@@ -74,14 +74,14 @@ func (state *model) openActiveTabInNewWindow() {
 	}
 
 	// Prefer Viva's native in-process ContentWindow so multiple windows never fight over session/recovery files!
-	state.uiHandleMu.Lock()
-	application := state.appHandle
-	state.uiHandleMu.Unlock()
+	state.runtime.uiHandleMu.Lock()
+	application := state.runtime.appHandle
+	state.runtime.uiHandleMu.Unlock()
 	if application != nil {
 		childState := state.buildDetachedWindowModel(targetPath)
-		childState.uiHandleMu.Lock()
-		childState.appHandle = application
-		childState.uiHandleMu.Unlock()
+		childState.runtime.uiHandleMu.Lock()
+		childState.runtime.appHandle = application
+		childState.runtime.uiHandleMu.Unlock()
 		var childCanvas gfx.Canvas
 		cfg := newConfig(childState)
 		if cur != nil && cur.Title != "" {
@@ -94,7 +94,7 @@ func (state *model) openActiveTabInNewWindow() {
 			return
 		}
 		cw.Show()
-		state.detachedWindows = append(state.detachedWindows, detachedWindowEntry{state: childState, window: cw})
+		state.runtime.detachedWindows = append(state.runtime.detachedWindows, detachedWindowEntry{state: childState, window: cw})
 		msg := state.local("已在原生独立窗口打开当前文档", "Opened active note in a native window")
 		state.message = msg
 		state.showToast(msg, msg)
@@ -103,7 +103,7 @@ func (state *model) openActiveTabInNewWindow() {
 
 	// Headless / non-Application fallback: construct in-process detached model cleanly without OS process fork
 	childState := state.buildDetachedWindowModel(targetPath)
-	state.detachedWindows = append(state.detachedWindows, detachedWindowEntry{state: childState})
+	state.runtime.detachedWindows = append(state.runtime.detachedWindows, detachedWindowEntry{state: childState})
 	msg := state.local("已在原生独立窗口打开当前文档", "Opened active note in a native window")
 	state.message = msg
 	state.showToast(msg, msg)

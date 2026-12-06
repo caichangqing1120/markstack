@@ -20,22 +20,22 @@ func (rich *renderedEditor) paintTextRows(canvas *gfx.Canvas, bounds ui.Rect, in
 		markedStart, markedEnd = byteOffsetOfRune(value, marked.Start), byteOffsetOfRune(value, marked.End)
 	}
 	selectionColor.Alpha = 0.25
-	for rowIndex, line := range rich.wrapRows {
+	for rowIndex, line := range rich.wrapCache.rows {
 		shift := rich.rowOffset(rowIndex)
-		lineBounds := ui.Rect{X: bounds.X + shift, Y: bounds.Y + float32(rowIndex)*rich.wrapLineHeight, Width: bounds.Width - shift, Height: rich.wrapLineHeight}
+		lineBounds := ui.Rect{X: bounds.X + shift, Y: bounds.Y + float32(rowIndex)*rich.wrapCache.lineHeight, Width: bounds.Width - shift, Height: rich.wrapCache.lineHeight}
 		if end > line.Start && start < line.End {
-			for _, span := range canvas.TextSelection(nil, value[line.Start:line.End], rich.wrapSize, rich.wrapWeight, max(start, line.Start)-line.Start, min(end, line.End)-line.Start) {
-				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y, Width: span.Width, Height: min(rich.wrapLineHeight, rich.wrapSize*1.4)}, selectionColor)
+			for _, span := range canvas.TextSelection(nil, value[line.Start:line.End], rich.wrapSize, rich.wrapCache.weight, max(start, line.Start)-line.Start, min(end, line.End)-line.Start) {
+				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y, Width: span.Width, Height: min(rich.wrapCache.lineHeight, rich.wrapSize*1.4)}, selectionColor)
 			}
 		}
-		if rich.reveal != nil {
-			rich.paintRevealRow(canvas, line, lineBounds, ink, rich.revealMuted)
+		if rich.revealState.active != nil {
+			rich.paintRevealRow(canvas, line, lineBounds, ink, rich.revealState.muted)
 		} else {
-			canvas.Label(value[line.Start:line.End], lineBounds, gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapWeight, Color: ink})
+			canvas.Label(value[line.Start:line.End], lineBounds, gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapCache.weight, Color: ink})
 		}
 		if markedStart < line.End && markedEnd > line.Start {
-			for _, span := range canvas.TextSelection(nil, value[line.Start:line.End], rich.wrapSize, rich.wrapWeight, max(markedStart, line.Start)-line.Start, min(markedEnd, line.End)-line.Start) {
-				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y + rich.wrapLineHeight - 2, Width: span.Width, Height: 1}, ink)
+			for _, span := range canvas.TextSelection(nil, value[line.Start:line.End], rich.wrapSize, rich.wrapCache.weight, max(markedStart, line.Start)-line.Start, min(markedEnd, line.End)-line.Start) {
+				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y + rich.wrapCache.lineHeight - 2, Width: span.Width, Height: 1}, ink)
 			}
 		}
 	}
@@ -77,7 +77,7 @@ func (rich *renderedEditor) moveVisualEdge(event gfx.KeyEvent) bool {
 	value := rich.input.String()
 	offset := 0
 	upstream := false
-	if (rich.markers != nil || rich.mixed) && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
+	if (rich.markers != nil || rich.wrapCache.mixed) && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
 		caret, ok := rich.CaretBounds()
 		if !ok {
 			return false
@@ -94,20 +94,20 @@ func (rich *renderedEditor) moveVisualEdge(event gfx.KeyEvent) bool {
 		upstream = rich.upstreamAt(point, offset)
 	} else {
 		caret := byteOffsetOfRune(value, rich.input.Caret())
-		if len(rich.wrapRows) > 0 {
-			index := rich.caretRow(caret, rich.caretUpstream && rich.caretByte == caret)
-			row := rich.wrapRows[index]
+		if len(rich.wrapCache.rows) > 0 {
+			index := rich.caretRow(caret, rich.caretState.upstream && rich.caretByte == caret)
+			row := rich.wrapCache.rows[index]
 			offset = row.Start
 			if ending {
 				offset = row.End
-				upstream = index+1 < len(rich.wrapRows) && rich.wrapRows[index+1].Start == offset
+				upstream = index+1 < len(rich.wrapCache.rows) && rich.wrapCache.rows[index+1].Start == offset
 			}
 		}
 	}
 	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), event.Modifiers&gfx.ModifierShift != 0)
-	rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, upstream, false
-	rich.linkOutside = false
-	rich.wrapGoalActive = false
+	rich.caretByte, rich.caretState.upstream, rich.caretState.fromPointer = offset, upstream, false
+	rich.linkTail.outside = false
+	rich.wrapCache.goalActive = false
 	return true
 }
 
@@ -117,14 +117,14 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 	}
 	value := rich.input.String()
 	caret := byteOffsetOfRune(value, rich.input.Caret())
-	if (rich.markers != nil || rich.mixed) && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
+	if (rich.markers != nil || rich.wrapCache.mixed) && rich.preview != nil && rich.index >= 0 && rich.index < len(rich.preview.blocks) {
 		current, ok := rich.CaretBounds()
 		if !ok {
 			return false
 		}
 		goal := current.X
-		if rich.wrapGoalActive && rich.wrapGoalCaret == caret {
-			goal = rich.wrapGoalX
+		if rich.wrapCache.goalActive && rich.wrapCache.goalCaret == caret {
+			goal = rich.wrapCache.goalX
 		}
 		direction := float32(-1)
 		if key == gfx.KeyDown {
@@ -138,48 +138,48 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 		upstream := rich.upstreamAt(point, offset)
 		next, ok := rich.caretBoundsAt(offset, upstream)
 		if !ok || next.Y == current.Y {
-			rich.wrapGoalActive = false
+			rich.wrapCache.goalActive = false
 			return false
 		}
 		rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
-		rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, upstream, false
-		rich.linkOutside = false
-		rich.wrapGoalX, rich.wrapGoalCaret, rich.wrapGoalActive = goal, offset, true
+		rich.caretByte, rich.caretState.upstream, rich.caretState.fromPointer = offset, upstream, false
+		rich.linkTail.outside = false
+		rich.wrapCache.goalX, rich.wrapCache.goalCaret, rich.wrapCache.goalActive = goal, offset, true
 		return true
 	}
 	if !rich.wrapped || rich.wrapCanvas == nil {
 		return false
 	}
-	rowIndex := rich.caretRow(caret, rich.caretUpstream && rich.caretByte == caret)
+	rowIndex := rich.caretRow(caret, rich.caretState.upstream && rich.caretByte == caret)
 	target := rowIndex - 1
 	if key == gfx.KeyDown {
 		target = rowIndex + 1
 	}
-	if target < 0 || target >= len(rich.wrapRows) {
-		rich.wrapGoalActive = false
+	if target < 0 || target >= len(rich.wrapCache.rows) {
+		rich.wrapCache.goalActive = false
 		return false
 	}
 	current, ok := rich.CaretBounds()
 	if !ok {
 		return false
 	}
-	goal := current.X - rich.wrapX
-	if rich.wrapGoalActive && rich.wrapGoalCaret == caret {
-		goal = rich.wrapGoalX
+	goal := current.X - rich.wrapCache.x
+	if rich.wrapCache.goalActive && rich.wrapCache.goalCaret == caret {
+		goal = rich.wrapCache.goalX
 	}
-	next := rich.wrapRows[target]
-	offset := next.Start + rich.wrapCanvas.TextOffsetAt(value[next.Start:next.End], rich.wrapSize, rich.wrapWeight, goal-rich.rowOffset(target))
+	next := rich.wrapCache.rows[target]
+	offset := next.Start + rich.wrapCanvas.TextOffsetAt(value[next.Start:next.End], rich.wrapSize, rich.wrapCache.weight, goal-rich.rowOffset(target))
 	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
-	upstream := target+1 < len(rich.wrapRows) && rich.wrapRows[target+1].Start == offset && offset == next.End
-	rich.caretByte, rich.caretUpstream, rich.caretFromPointer = offset, upstream, false
-	rich.linkOutside = false
-	rich.wrapGoalX, rich.wrapGoalCaret, rich.wrapGoalActive = goal, offset, true
+	upstream := target+1 < len(rich.wrapCache.rows) && rich.wrapCache.rows[target+1].Start == offset && offset == next.End
+	rich.caretByte, rich.caretState.upstream, rich.caretState.fromPointer = offset, upstream, false
+	rich.linkTail.outside = false
+	rich.wrapCache.goalX, rich.wrapCache.goalCaret, rich.wrapCache.goalActive = goal, offset, true
 	return true
 }
 
 func (state *model) activeMixedSpan() bool {
 	rich := &state.rich
-	if !rich.active || rich.reveal != nil || rich.virtual || rich.input == nil || rich.index < 0 || rich.index >= len(state.parsed.Blocks) || rich.index >= len(state.preview.blocks) {
+	if !rich.active || rich.revealState.active != nil || rich.virtual || rich.input == nil || rich.index < 0 || rich.index >= len(state.parsed.Blocks) || rich.index >= len(state.preview.blocks) {
 		return false
 	}
 	if _, composing := rich.input.Composition(); composing && renderedPlain(&state.parsed, rich.index) != rich.input.String() {
@@ -201,12 +201,12 @@ func (state *model) virtualParagraphNeedsPlaceholder() bool {
 }
 
 func (state *model) virtualParagraphDepth() int {
-	return state.rich.virtualDepth
+	return state.rich.virtualBlock.depth
 }
 
 func (state *model) virtualParagraphTop() float32 {
 	lineHeight := state.markdownBodyLineHeight(state.readingSize())
-	height := float32(max(1, len(state.rich.wrapRows))) * lineHeight
+	height := float32(max(1, len(state.rich.wrapCache.rows))) * lineHeight
 	paragraphGap := markdownParagraphGap(state.dark, 0)
 	top := state.preview.Height() - height - paragraphGap
 	if state.rich.index == 0 {
@@ -220,18 +220,18 @@ func (state *model) virtualParagraphTop() float32 {
 }
 
 func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
-	if state.rich.reveal != nil {
+	if state.rich.revealState.active != nil {
 		state.refreshInlineReveal()
 	}
 	state.refreshMarkerView(canvas)
-	state.rich.revealMuted = palette.muted
+	state.rich.revealState.muted = palette.muted
 	appearance := state.markdownAppearance(palette)
 	current := state.session.Current()
 	if state.selection.active && (state.selection.documentID != current.ID || state.selection.source != current.Text()) {
 		state.selection = renderedSelection{}
 	}
-	if !state.rich.active && state.rich.emptyTarget != nil && byteOffsetOfRune(current.Text(), current.Editor.Caret()) != state.rich.emptyTarget.start {
-		state.rich.emptyTarget = nil
+	if !state.rich.active && state.rich.virtualBlock.emptyTarget != nil && byteOffsetOfRune(current.Text(), current.Editor.Caret()) != state.rich.virtualBlock.emptyTarget.start {
+		state.rich.virtualBlock.emptyTarget = nil
 	}
 	state.restoreRenderedEmptyTarget(current)
 	if !state.rich.active && !current.Composing() && strings.Trim(current.Text(), "\r\n") == "" {
@@ -333,15 +333,15 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.paintCodeBlock(canvas, theme, palette, editor)
 			continue
 		}
-		if state.findOpen && state.findMode == renderedMode {
-			for findCursor < len(state.findVisual) && state.findVisual[findCursor].block < index {
+		if state.find.open && state.find.mode == renderedMode {
+			for findCursor < len(state.find.visual) && state.find.visual[findCursor].block < index {
 				findCursor++
 			}
-			for findCursor < len(state.findVisual) && state.findVisual[findCursor].block == index {
-				match := state.findVisual[findCursor]
+			for findCursor < len(state.find.visual) && state.find.visual[findCursor].block == index {
+				match := state.find.visual[findCursor]
 				color := palette.accent
 				color.Alpha = 0.18
-				if findCursor == state.findIndex {
+				if findCursor == state.find.index {
 					color.Alpha = 0.36
 				}
 				state.preview.PaintFindMatch(canvas, match, x, y, color)
@@ -408,47 +408,47 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				inputBounds.Width += layout.centerX
 			}
 			value := state.rich.input.String()
-			state.rich.mixed = state.activeMixedSpan()
+			state.rich.wrapCache.mixed = state.activeMixedSpan()
 			state.rich.preview = &state.preview
-			state.rich.selectionPaintX, state.rich.selectionPaintY, state.rich.selectionPainted = row.X+layout.inset, row.Y, true
-			state.rich.inlineSpans = append(state.rich.inlineSpans[:0], spans...)
+			state.rich.wrapCache.selectionPaintX, state.rich.wrapCache.selectionPaintY, state.rich.wrapCache.selectionPainted = row.X+layout.inset, row.Y, true
+			state.rich.wrapCache.inlineSpans = append(state.rich.wrapCache.inlineSpans[:0], spans...)
 			state.rich.wrapped = false
-			state.rich.wrapOffsets = state.rich.wrapOffsets[:0]
-			if !state.rich.mixed {
-				state.rich.wrapRows = canvas.WrapRows(state.rich.wrapRows[:0], value, fontSize, weight, inputBounds.Width)
-				state.rich.wrapped = len(state.rich.wrapRows) > 1
+			state.rich.wrapCache.offsets = state.rich.wrapCache.offsets[:0]
+			if !state.rich.wrapCache.mixed {
+				state.rich.wrapCache.rows = canvas.WrapRows(state.rich.wrapCache.rows[:0], value, fontSize, weight, inputBounds.Width)
+				state.rich.wrapped = len(state.rich.wrapCache.rows) > 1
 				if layout.kind == markdown.Heading && index < len(state.preview.centeredHeadings) && state.preview.centeredHeadings[index] && layout.centerX == 0 {
-					for _, wrapped := range state.rich.wrapRows {
+					for _, wrapped := range state.rich.wrapCache.rows {
 						width := canvas.TextWidthWeight(value[wrapped.Start:wrapped.End], fontSize, weight)
-						state.rich.wrapOffsets = append(state.rich.wrapOffsets, max(0, (inputBounds.Width-width)/2))
+						state.rich.wrapCache.offsets = append(state.rich.wrapCache.offsets, max(0, (inputBounds.Width-width)/2))
 					}
 				}
 				if layout.kind == markdown.Heading {
-					inputBounds.Height = float32(max(1, len(state.rich.wrapRows))) * lineHeight
+					inputBounds.Height = float32(max(1, len(state.rich.wrapCache.rows))) * lineHeight
 				}
 			}
 			state.rich.wrapCanvas = canvas
-			if state.rich.wrapWidth != inputBounds.Width || state.rich.wrapSize != fontSize || state.rich.wrapWeight != weight || state.rich.wrapLineHeight != lineHeight {
-				state.rich.caretUpstream, state.rich.caretFromPointer, state.rich.wrapGoalActive = false, false, false
+			if state.rich.wrapWidth != inputBounds.Width || state.rich.wrapSize != fontSize || state.rich.wrapCache.weight != weight || state.rich.wrapCache.lineHeight != lineHeight {
+				state.rich.caretState.upstream, state.rich.caretState.fromPointer, state.rich.wrapCache.goalActive = false, false, false
 			}
 			state.rich.wrapWidth = inputBounds.Width
-			state.rich.wrapX, state.rich.wrapY = inputBounds.X, inputBounds.Y
-			state.rich.wrapSize, state.rich.wrapWeight, state.rich.wrapLineHeight = fontSize, weight, lineHeight
+			state.rich.wrapCache.x, state.rich.wrapCache.y = inputBounds.X, inputBounds.Y
+			state.rich.wrapSize, state.rich.wrapCache.weight, state.rich.wrapCache.lineHeight = fontSize, weight, lineHeight
 			if state.rich.markers != nil {
 				state.rich.layoutMarkerView(canvas, inputBounds.Width, fontSize, lineHeight, weight)
 				state.rich.markers.layout.technicalOrigin = ui.Point{X: inputBounds.X, Y: inputBounds.Y}
 			}
-			if state.rich.placeDragAnchor {
-				offset := canvas.TextOffsetAt(value, fontSize, weight, state.rich.dragAnchorX-inputBounds.X)
-				if state.rich.wrapped || state.rich.mixed {
-					offset, _ = state.rich.OffsetAt(ui.Point{X: state.rich.dragAnchorX, Y: state.rich.dragAnchorY})
+			if state.rich.caretState.placeDragAnchor {
+				offset := canvas.TextOffsetAt(value, fontSize, weight, state.rich.caretState.dragAnchorX-inputBounds.X)
+				if state.rich.wrapped || state.rich.wrapCache.mixed {
+					offset, _ = state.rich.OffsetAt(ui.Point{X: state.rich.caretState.dragAnchorX, Y: state.rich.caretState.dragAnchorY})
 				}
-				state.rich.dragAnchor = utf8.RuneCountInString(value[:offset])
-				state.rich.placeDragAnchor = false
+				state.rich.caretState.dragAnchor = utf8.RuneCountInString(value[:offset])
+				state.rich.caretState.placeDragAnchor = false
 			}
 			if state.rich.placeCaret {
 				offset := canvas.TextOffsetAt(value, fontSize, weight, state.rich.clickX-inputBounds.X)
-				if state.rich.wrapped || state.rich.mixed {
+				if state.rich.wrapped || state.rich.wrapCache.mixed {
 					offset, _ = state.rich.OffsetAt(ui.Point{X: state.rich.clickX, Y: state.rich.clickY})
 				}
 				state.rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), false)
@@ -457,7 +457,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			}
 			if state.rich.markers != nil {
 				state.rich.paintMarkerView(canvas, inputBounds, appearance, textColor, palette.muted)
-			} else if state.rich.mixed {
+			} else if state.rich.wrapCache.mixed {
 				if canvas.Focused() == richInputID {
 					if caret, ok := state.rich.CaretBounds(); ok {
 						canvas.Fill(caret, palette.ink)
@@ -501,7 +501,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 		}
 	}
 	if state.rich.active && state.virtualParagraphNeedsPlaceholder() {
-		height := float32(max(1, len(state.rich.wrapRows))) * bodyLineHeight
+		height := float32(max(1, len(state.rich.wrapCache.rows))) * bodyLineHeight
 		top := state.virtualParagraphTop()
 		row := ui.Rect{X: x, Y: y + top, Width: width, Height: height}
 		if row.Y+row.Height >= bounds.Y && row.Y < bounds.Y+bounds.Height {
@@ -511,10 +511,10 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				row.Width -= 14
 			}
 			value := state.rich.input.String()
-			state.rich.mixed, state.rich.wrapped = false, len(state.rich.wrapRows) > 1
+			state.rich.wrapCache.mixed, state.rich.wrapped = false, len(state.rich.wrapCache.rows) > 1
 			state.rich.wrapCanvas = canvas
-			state.rich.wrapX, state.rich.wrapY = row.X, row.Y
-			state.rich.wrapSize, state.rich.wrapWeight, state.rich.wrapLineHeight = baseSize, gfx.WeightRegular, bodyLineHeight
+			state.rich.wrapCache.x, state.rich.wrapCache.y = row.X, row.Y
+			state.rich.wrapSize, state.rich.wrapCache.weight, state.rich.wrapCache.lineHeight = baseSize, gfx.WeightRegular, bodyLineHeight
 			state.rich.paintTextRows(canvas, row, palette.ink, palette.accent)
 			if value == "" && !state.richComposing() && state.rich.block.Kind == markdownedit.Paragraph && len(state.preview.blocks) == 0 {
 				hint := state.local("开始写作，输入 / 插入块，或右键打开快捷菜单…", "Start writing, type / to insert, or right-click for more…")
@@ -541,7 +541,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 		bottomY = max(bottomY, y+block.top+block.height)
 	}
 	if state.rich.active && state.virtualParagraphNeedsPlaceholder() {
-		height := float32(max(1, len(state.rich.wrapRows))) * bodyLineHeight
+		height := float32(max(1, len(state.rich.wrapCache.rows))) * bodyLineHeight
 		bottomY = max(bottomY, y+state.virtualParagraphTop()+height)
 	}
 	bottomY = max(bottomY, state.rich.rect.Y+state.rich.rect.Height)
@@ -554,7 +554,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}
 	state.paintTaskMarkers(canvas, palette, bounds, x, y)
 	state.paintCodeControls(canvas, theme, palette, bounds, x, y, blocks)
-	if !state.preferences.TypewriterMode && state.rich.active && (state.rich.wrapped || state.rich.mixed) && canvas.Focused() == richInputID {
+	if !state.preferences.TypewriterMode && state.rich.active && (state.rich.wrapped || state.rich.wrapCache.mixed) && canvas.Focused() == richInputID {
 		if caret, ok := state.rich.CaretBounds(); ok {
 			previous := state.previewScroll
 			limit := max(0, state.preview.Height()-bounds.Height+60)
@@ -611,8 +611,8 @@ func renderedTextGeometry(document *markdown.Document, index int, row ui.Rect, n
 }
 
 func (rich *renderedEditor) rowOffset(index int) float32 {
-	if index >= 0 && index < len(rich.wrapOffsets) {
-		return rich.wrapOffsets[index]
+	if index >= 0 && index < len(rich.wrapCache.offsets) {
+		return rich.wrapCache.offsets[index]
 	}
 	return 0
 }

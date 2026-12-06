@@ -401,7 +401,7 @@ func (state *model) requestUpdateInstall() {
 					panel.quit()
 					return
 				}
-				state.quitDiscarded = false
+				state.persistence.quitDiscarded = false
 				if err == nil {
 					err = errors.New("installer did not confirm restart")
 				}

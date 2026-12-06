@@ -240,7 +240,7 @@ func (state *model) statusCaret(target gfx.ID) (line, column int) {
 		case richInputID:
 			if state.rich.source == source {
 				if state.virtualParagraphNeedsPlaceholder() {
-					offset = state.rich.virtualStart
+					offset = state.rich.virtualBlock.start
 				} else {
 					offset = state.rich.block.CaretSourceOffsetIn(source, visibleOffset)
 				}
@@ -329,7 +329,7 @@ func (state *model) statisticsLabel() string {
 	}
 	stats := &state.stats
 	stats.updateSummary(current.Editor.CommittedString())
-	if stats.wordsStale && state.statsOpen {
+	if stats.wordsStale && state.chrome.statsOpen {
 		stats.source = ""
 		stats.updateSummary(current.Editor.CommittedString())
 	}

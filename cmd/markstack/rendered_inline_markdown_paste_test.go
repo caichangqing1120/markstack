@@ -239,9 +239,9 @@ func TestRenderedPasteStandaloneStructureAtDocumentEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := state.session.Current().Text()
-	at := state.rich.virtualStart
-	if !state.rich.active || !state.rich.virtual || state.rich.virtualEnd != len(before) || at < 0 || !strings.HasSuffix(before[:at], "\n\n") || before[at:] != state.rich.virtualSuffix {
-		t.Fatalf("fixture did not open an empty document-end paragraph: source=%q, start=%d, end=%d, suffix=%q", before, at, state.rich.virtualEnd, state.rich.virtualSuffix)
+	at := state.rich.virtualBlock.start
+	if !state.rich.active || !state.rich.virtual || state.rich.virtualBlock.end != len(before) || at < 0 || !strings.HasSuffix(before[:at], "\n\n") || before[at:] != state.rich.virtualBlock.suffix {
+		t.Fatalf("fixture did not open an empty document-end paragraph: source=%q, start=%d, end=%d, suffix=%q", before, at, state.rich.virtualBlock.end, state.rich.virtualBlock.suffix)
 	}
 	const fragment = "## Next\n\n- [ ] Task"
 	driver.SetClipboard(fragment)
@@ -281,7 +281,7 @@ func TestRenderedPasteAtDocumentEndPreservesCRLFAndBOM(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := state.session.Current().Text()
-	at := state.rich.virtualStart
+	at := state.rich.virtualBlock.start
 	const fragment = "## Next\n\n- [ ] Task"
 	driver.SetClipboard(fragment)
 	if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
@@ -316,8 +316,8 @@ func TestRenderedPasteInMiddleVirtualParagraphPreservesFollowingContent(t *testi
 		t.Fatal(err)
 	}
 	before := state.session.Current().Text()
-	at := state.rich.virtualStart
-	if !state.rich.active || !state.rich.virtual || state.rich.virtualEnd >= len(before) {
+	at := state.rich.virtualBlock.start
+	if !state.rich.active || !state.rich.virtual || state.rich.virtualBlock.end >= len(before) {
 		t.Fatal("fixture requires an empty paragraph before unchanged content")
 	}
 	const fragment = "## Next\n\n- [ ] Task"
@@ -360,7 +360,7 @@ func TestRenderedPasteFencedCodeAtDocumentEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := state.session.Current().Text()
-	at := state.rich.virtualStart
+	at := state.rich.virtualBlock.start
 	const fragment = "```go\nprintln(\"hello\")\n```"
 	driver.SetClipboard(fragment)
 	if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
@@ -391,7 +391,7 @@ func TestRenderedPasteBeforeOpaqueBlockPreservesSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := state.session.Current().Text()
-	at := state.rich.virtualStart
+	at := state.rich.virtualBlock.start
 	driver.SetClipboard("## Next")
 	if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
 		t.Fatal(err)
@@ -450,7 +450,7 @@ func TestRenderedPasteIntoFirstEmptyParagraphPreservesFollowingContent(t *testin
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if before := state.session.Current().Text(); before != "\n\nTail\n" || !state.rich.active || !state.rich.virtual || state.rich.virtualStart != 0 || state.mode != renderedMode {
+	if before := state.session.Current().Text(); before != "\n\nTail\n" || !state.rich.active || !state.rich.virtual || state.rich.virtualBlock.start != 0 || state.mode != renderedMode {
 		t.Fatalf("leading empty paragraph: source=%q, mode=%v, virtual=%v, message=%q", before, state.mode, state.rich.virtual, state.message)
 	}
 	if err := driver.Pump(); err != nil {

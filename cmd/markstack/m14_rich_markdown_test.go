@@ -117,7 +117,7 @@ func TestM14AlertColorsAndExtendedRuns(t *testing.T) {
 	}
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
-	if !state.rich.mixed || !state.preview.blocks[0].technicalEditable {
+	if !state.rich.wrapCache.mixed || !state.preview.blocks[0].technicalEditable {
 		t.Fatal("extended styles disappeared from the active block")
 	}
 	for _, offset := range []int{0, 3, 12, 21, 26, len(state.rich.input.String())} {

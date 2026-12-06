@@ -68,8 +68,8 @@ func TestRenderedStyledSelectionRightClickOnLastGlyphKeepsCopy(t *testing.T) {
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
-	if !state.rich.mixed || state.rich.input == nil || state.rich.input.String() != "Alpha beta" {
-		t.Fatalf("fixture needs editable mixed text, got mixed=%v value=%q", state.rich.mixed, state.rich.input.String())
+	if !state.rich.wrapCache.mixed || state.rich.input == nil || state.rich.input.String() != "Alpha beta" {
+		t.Fatalf("fixture needs editable mixed text, got mixed=%v value=%q", state.rich.wrapCache.mixed, state.rich.input.String())
 	}
 	if err := driver.SelectText(6, 10); err != nil {
 		t.Fatal(err)
@@ -134,8 +134,8 @@ func TestRenderedWrappedLastGlyphRightClickKeepsSelection(t *testing.T) {
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
-	if len(state.rich.wrapRows) < 2 {
-		t.Fatalf("fixture needs wrapped text, got %d rows", len(state.rich.wrapRows))
+	if len(state.rich.wrapCache.rows) < 2 {
+		t.Fatalf("fixture needs wrapped text, got %d rows", len(state.rich.wrapCache.rows))
 	}
 	value := state.rich.input.String()
 	start := len([]rune(value)) - len(tail)
@@ -168,8 +168,8 @@ func TestRenderedExtendedStyleLastGlyphRightClickKeepsSelection(t *testing.T) {
 			state.session.Current().Replace(source)
 			clickID(t, driver, renderedModeID)
 			clickID(t, driver, renderedRows.At(0))
-			if !state.rich.mixed || !state.preview.blocks[0].technicalEditable || state.rich.input.String() != "Alpha beta" {
-				t.Fatalf("fixture needs editable extended style, mixed=%v technical=%v value=%q", state.rich.mixed, state.preview.blocks[0].technicalEditable, state.rich.input.String())
+			if !state.rich.wrapCache.mixed || !state.preview.blocks[0].technicalEditable || state.rich.input.String() != "Alpha beta" {
+				t.Fatalf("fixture needs editable extended style, mixed=%v technical=%v value=%q", state.rich.wrapCache.mixed, state.preview.blocks[0].technicalEditable, state.rich.input.String())
 			}
 			if err := driver.SelectText(6, 10); err != nil {
 				t.Fatal(err)

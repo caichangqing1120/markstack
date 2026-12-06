@@ -62,7 +62,7 @@ func TestM2TriggerAtStartOfExistingParagraph(test *testing.T) {
 	if state.rich.input.String() != "# 正文" || state.rich.input.Caret() != 2 {
 		target, ok := state.session.Current().ViewTarget(true)
 		test.Logf("journal target=%+v virtual=%+v ok=%v native=%+v", target, target.Virtual, ok, state.session.Current().Editor.Selection())
-		test.Fatalf("literal undo input=%q caret=%d active=%v virtual=%v literal=%v source=%q location=%+v", state.rich.input.String(), state.rich.input.Caret(), state.rich.active, state.rich.virtual, state.rich.virtualLiteral, state.session.Current().Text(), state.sourceLocation)
+		test.Fatalf("literal undo input=%q caret=%d active=%v virtual=%v literal=%v source=%q location=%+v", state.rich.input.String(), state.rich.input.Caret(), state.rich.active, state.rich.virtual, state.rich.virtualBlock.literal, state.session.Current().Text(), state.sourceLocation)
 	}
 }
 
@@ -203,7 +203,7 @@ func TestM2ImageInspectorDriver(test *testing.T) {
 	if err := os.WriteFile(oldFile, imagePNG(test, 320, 180), 0600); err != nil {
 		test.Fatal(err)
 	}
-	state.markdownMediaBlocks = nil
+	state.media.markdownBlocks = nil
 	clickID(test, driver, readModeID)
 	width := state.preview.blocks[0].imageWidth
 	clickID(test, driver, previewImages.At(0))
@@ -227,10 +227,10 @@ func TestM2ImageInspectorDriver(test *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		test.Fatal(err)
 	}
-	if state.imageInspector.errorText == "" || !strings.Contains(state.session.Current().Text(), "assets/old.png") {
+	if state.media.imageInspector.errorText == "" || !strings.Contains(state.session.Current().Text(), "assets/old.png") {
 		test.Fatal("invalid path was accepted")
 	}
-	if err := driver.SelectText(0, state.imageInspector.rename.RuneCount()); err != nil {
+	if err := driver.SelectText(0, state.media.imageInspector.rename.RuneCount()); err != nil {
 		test.Fatal(err)
 	}
 	if err := driver.Type("renamed"); err != nil {

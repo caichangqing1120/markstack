@@ -236,10 +236,10 @@ func (state *model) openCSVFileAsMarkdownTable(path string) bool {
 	if newline == "\r\n" {
 		mdTable = strings.ReplaceAll(strings.ReplaceAll(mdTable, "\r\n", "\n"), "\n", "\r\n")
 	}
-	if state.csvGridTabs == nil {
-		state.csvGridTabs = make(map[int]csvGridBinding)
+	if state.cards.csvGridTabs == nil {
+		state.cards.csvGridTabs = make(map[int]csvGridBinding)
 	}
-	state.csvGridTabs[targetDoc.ID] = csvGridBinding{
+	state.cards.csvGridTabs[targetDoc.ID] = csvGridBinding{
 		path:    path,
 		comma:   comma,
 		hasBOM:  hasBOM,
@@ -258,10 +258,10 @@ func (state *model) openCSVFileAsMarkdownTable(path string) bool {
 
 func (state *model) switchCSVTableBackToRaw() bool {
 	cur := state.session.Current()
-	if cur == nil || state.csvGridTabs == nil {
+	if cur == nil || state.cards.csvGridTabs == nil {
 		return false
 	}
-	binding, ok := state.csvGridTabs[cur.ID]
+	binding, ok := state.cards.csvGridTabs[cur.ID]
 	if !ok {
 		return false
 	}
@@ -274,7 +274,7 @@ func (state *model) switchCSVTableBackToRaw() bool {
 		state.message = err.Error()
 		return false
 	}
-	delete(state.csvGridTabs, cur.ID)
+	delete(state.cards.csvGridTabs, cur.ID)
 	cur.Kind = workspace.PlainKind
 	state.mode = editMode
 	if wasDirty {
@@ -288,10 +288,10 @@ func (state *model) switchCSVTableBackToRaw() bool {
 }
 
 func (state *model) saveBoundCSVGridDocument(doc *session.Document) (bool, error) {
-	if doc == nil || state.csvGridTabs == nil {
+	if doc == nil || state.cards.csvGridTabs == nil {
 		return false, nil
 	}
-	binding, ok := state.csvGridTabs[doc.ID]
+	binding, ok := state.cards.csvGridTabs[doc.ID]
 	if !ok || binding.path == "" {
 		return false, nil
 	}

@@ -30,7 +30,7 @@ func TestRedesignAppearancePopoverControls(t *testing.T) {
 	clickID(t, driver, renderedModeID)
 
 	clickID(t, driver, appearancePopoverID)
-	if !state.appearanceOpen {
+	if !state.chrome.appearanceOpen {
 		t.Fatal("appearance popover did not open")
 	}
 
@@ -61,7 +61,7 @@ func TestRedesignAppearancePopoverControls(t *testing.T) {
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.appearanceOpen {
+	if state.chrome.appearanceOpen {
 		t.Fatal("Escape did not dismiss appearance popover")
 	}
 }
@@ -113,13 +113,13 @@ func TestRedesignStatusBarStatsPopoverAndActiveModeChips(t *testing.T) {
 
 	// Open & inspect document stats popover from status bar
 	clickID(t, driver, statusStatsID)
-	if !state.statsOpen || !hasText(driver, "文档统计") || !hasText(driver, "预计阅读") {
+	if !state.chrome.statsOpen || !hasText(driver, "文档统计") || !hasText(driver, "预计阅读") {
 		t.Fatal("status stats popover did not display detailed statistics")
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.statsOpen {
+	if state.chrome.statsOpen {
 		t.Fatal("Escape did not dismiss stats popover")
 	}
 
@@ -129,7 +129,7 @@ func TestRedesignStatusBarStatsPopoverAndActiveModeChips(t *testing.T) {
 		t.Fatal("toolbar collapse did not surface restore chip in status bar")
 	}
 	clickID(t, driver, statusFormatRestoreID)
-	if state.preferences.HideFormatBar || state.formatBarRect.Height == 0 {
+	if state.preferences.HideFormatBar || state.chrome.formatBarRect.Height == 0 {
 		t.Fatal("status restore chip did not restore formatting toolbar")
 	}
 

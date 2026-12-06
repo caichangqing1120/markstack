@@ -23,15 +23,15 @@ type autoSaveState struct {
 }
 
 func (state *model) autoSaveNow() time.Time {
-	if state.autoSave.clock != nil {
-		return state.autoSave.clock()
+	if state.persistence.autoSave.clock != nil {
+		return state.persistence.autoSave.clock()
 	}
 	return time.Now()
 }
 
 func (state *model) autoSaveDelay() time.Duration {
-	if state.autoSave.delay > 0 {
-		return state.autoSave.delay
+	if state.persistence.autoSave.delay > 0 {
+		return state.persistence.autoSave.delay
 	}
 	return time.Second
 }
@@ -67,7 +67,7 @@ func (state *model) scheduleAutoSave() {
 		state.cancelAutoSavePending()
 		return
 	}
-	writer := &state.autoSave
+	writer := &state.persistence.autoSave
 	if writer.pending == nil {
 		writer.pending = make(map[int]autoSaveEntry)
 	}
@@ -123,7 +123,7 @@ func (state *model) scheduleAutoSave() {
 }
 
 func (state *model) armAutoSave(now time.Time) {
-	writer := &state.autoSave
+	writer := &state.persistence.autoSave
 	var earliest time.Time
 	for _, pending := range writer.pending {
 		if earliest.IsZero() || pending.due.Before(earliest) {
@@ -153,7 +153,7 @@ func (state *model) armAutoSave(now time.Time) {
 }
 
 func (state *model) drainAutoSave() {
-	writer := &state.autoSave
+	writer := &state.persistence.autoSave
 	if writer.timer != nil {
 		writer.timer.Stop()
 		writer.timer = nil
@@ -200,7 +200,7 @@ func (state *model) drainAutoSave() {
 }
 
 func (state *model) cancelAutoSavePending() {
-	writer := &state.autoSave
+	writer := &state.persistence.autoSave
 	if writer.timer != nil {
 		writer.timer.Stop()
 		writer.timer = nil
@@ -211,5 +211,5 @@ func (state *model) cancelAutoSavePending() {
 
 func (state *model) stopAutoSave() {
 	state.cancelAutoSavePending()
-	clear(state.autoSave.blocked)
+	clear(state.persistence.autoSave.blocked)
 }

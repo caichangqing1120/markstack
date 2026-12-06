@@ -331,7 +331,7 @@ func TestQuitConfirmationCommittedInputCanBeSaved(test *testing.T) {
 					context.Fatal("committed input did not regain ordinary confirmation modality")
 				}
 				clickID(context, driver, saveConfirmID)
-				if allowed != 1 || state.session.Pending() != nil || state.session.Current().Dirty() || state.recoveryDiscarded {
+				if allowed != 1 || state.session.Pending() != nil || state.session.Current().Dirty() || state.persistence.recoveryDiscarded {
 					context.Fatal("committed Save did not finish Quit safely")
 				}
 				if data, err := os.ReadFile(filename); err != nil || !bytes.Equal(data, encode(wanted)) {
@@ -446,7 +446,7 @@ func TestQuitConfirmationLateCommitInvalidatesDiscard(test *testing.T) {
 					context.Fatal(err)
 				}
 				releaseID(context, driver, discardConfirmID)
-				if !current.Dirty() || current.Text() == original || strings.Contains(current.Text(), "ni") || state.session.Pending() == nil || state.session.Pending().Document != current || allowed != 0 || state.recoveryDiscarded {
+				if !current.Dirty() || current.Text() == original || strings.Contains(current.Text(), "ni") || state.session.Pending() == nil || state.session.Pending().Document != current || allowed != 0 || state.persistence.recoveryDiscarded {
 					context.Fatal("a late committed callback retained a stale Discard approval")
 				}
 				committed := current.Text()
@@ -458,7 +458,7 @@ func TestQuitConfirmationLateCommitInvalidatesDiscard(test *testing.T) {
 					context.Fatal("the renewed Save did not write exactly the committed source")
 				}
 				clickID(context, driver, cancelConfirmID)
-				if allowed != 0 || !later.Dirty() || state.recoveryDiscarded {
+				if allowed != 0 || !later.Dirty() || state.persistence.recoveryDiscarded {
 					context.Fatal("Cancel lost the remaining draft")
 				}
 			})
@@ -584,7 +584,7 @@ func TestQuitConfirmationRejectsActivationOnUnrefreshedPrompt(test *testing.T) {
 				} else if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 					context.Fatal(err)
 				}
-				if pending := state.session.Pending(); pending == nil || pending.Document != current || allowed != 0 || state.recoveryDiscarded {
+				if pending := state.session.Pending(); pending == nil || pending.Document != current || allowed != 0 || state.persistence.recoveryDiscarded {
 					context.Fatal("activation on the unrefreshed prompt discarded the newly committed draft")
 				}
 				if data, err := os.ReadFile(filename); err != nil || !bytes.Equal(data, encode(original)) || !current.Dirty() || !later.Dirty() {

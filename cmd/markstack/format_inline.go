@@ -154,8 +154,8 @@ func (state *model) restoreFormatTarget(target formatViewTarget) {
 	if _, input := state.renderedStructureInput(); input != nil && state.mode == renderedMode {
 		input.SetSelection(target.selection)
 		if target.continueLink && state.rich.active {
-			state.rich.linkContinuePending = true
-			state.rich.linkContinueCaret = max(target.selection.Start, target.selection.End)
+			state.rich.linkTail.continuePending = true
+			state.rich.linkTail.continueCaret = max(target.selection.Start, target.selection.End)
 		}
 		state.historyReveal = true
 		return

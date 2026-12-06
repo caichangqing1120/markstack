@@ -71,11 +71,11 @@ func (state *model) commitRenderedInline(sel editing.Selection, r command.Result
 	result := state.applyMarkdownCommand(sel, r, true)
 	state.focusRequest = result.Focus
 	if r.Err == nil && len(r.Patches) > 0 && link && state.rich.active && state.rich.input != nil {
-		state.rich.linkContinuePending = true
-		state.rich.linkContinueCaret = max(state.rich.input.Selection().Start, state.rich.input.Selection().End)
+		state.rich.linkTail.continuePending = true
+		state.rich.linkTail.continueCaret = max(state.rich.input.Selection().Start, state.rich.input.Selection().End)
 		for _, in := range state.parseMarkdownInlines(state.rich.source) {
 			if state.rich.block.Kind == markdownedit.Paragraph && in.Kind == "link" && in.Content.Start <= r.Sel.Head && in.Content.End >= r.Sel.Head {
-				state.rich.linkContinueSourceEnd = in.Span.End
+				state.rich.linkTail.continueSourceEnd = in.Span.End
 			}
 		}
 		state.rememberCurrentView(false)
@@ -99,7 +99,7 @@ func (state *model) runRenderedInline(cmd formatCommand) bool {
 			destination := strings.TrimSpace(value)
 			lower := strings.ToLower(destination)
 			if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(destination) {
-				state.linkEditor = text.NewEditor(destination)
+				state.chrome.linkEditor = text.NewEditor(destination)
 				state.applyLinkBlock()
 			}
 		}

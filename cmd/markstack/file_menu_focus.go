@@ -48,12 +48,12 @@ func (state *model) fileMenuEditor(target gfx.ID) *text.Editor {
 }
 
 func (state *model) rememberFileMenuEditingFocus(target gfx.ID) {
-	if state.fileMenuOpen || keepsEditingFocus(target) || !state.focusRequest.IsZero() {
+	if state.chrome.fileMenuOpen || keepsEditingFocus(target) || !state.focusRequest.IsZero() {
 		return
 	}
-	state.fileMenuReturnFocus = fileMenuEditingFocus{}
+	state.chrome.fileMenuReturnFocus = fileMenuEditingFocus{}
 	if editor := state.fileMenuEditor(target); editor != nil {
-		state.fileMenuReturnFocus = fileMenuEditingFocus{state.session.Current(), state.mode, target, editor, state.session.Current().Editor}
+		state.chrome.fileMenuReturnFocus = fileMenuEditingFocus{state.session.Current(), state.mode, target, editor, state.session.Current().Editor}
 	}
 }
 
@@ -70,7 +70,7 @@ func (state *model) saveFromFileMenu(choosePath bool) {
 }
 
 func (state *model) runFileMenuEditingAction(action func()) {
-	previous := state.fileMenuReturnFocus
+	previous := state.chrome.fileMenuReturnFocus
 	action()
 	if previous.editor != nil && state.session.Current() == previous.document && state.session.Current().Editor == previous.source && state.mode == previous.mode && state.fileMenuEditor(previous.target) == previous.editor {
 		state.focusRequest = previous.target

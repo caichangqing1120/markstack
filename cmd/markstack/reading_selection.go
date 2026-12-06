@@ -206,8 +206,8 @@ func (state *model) readingVisibleLength(index int) int {
 }
 
 func (state *model) onReadingSelectionPointer(event gfx.PointerEvent) gfx.EventResult {
-	if state.mode != readMode || state.session.Pending() != nil || state.settingsOpen || state.fileMenuOpen || state.recentOpen ||
-		state.palette.query != nil || state.imageInspector.open || state.mediaManager.open {
+	if state.mode != readMode || state.session.Pending() != nil || state.settingsOpen || state.chrome.fileMenuOpen || state.persistence.recentOpen ||
+		state.palette.query != nil || state.media.imageInspector.open || state.media.manager.open {
 		return gfx.EventResult{}
 	}
 	current := state.session.Current()

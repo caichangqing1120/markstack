@@ -43,12 +43,12 @@ type hoverPreviewState struct {
 }
 
 func (state *model) closeHoverPreview() {
-	if !state.hoverPreview.open {
+	if !state.panels.hoverPreview.open {
 		return
 	}
-	state.hoverPreview.open = false
-	state.hoverPreview.destination = ""
-	state.hoverPreview.cardRect = ui.Rect{}
+	state.panels.hoverPreview.open = false
+	state.panels.hoverPreview.destination = ""
+	state.panels.hoverPreview.cardRect = ui.Rect{}
 	state.invalidator.Invalidate()
 }
 
@@ -56,14 +56,14 @@ func (state *model) showHoverPreviewForLink(destination string, anchor ui.Rect) 
 	if strings.TrimSpace(destination) == "" {
 		return false
 	}
-	if state.hoverPreview.open && state.hoverPreview.destination == destination && state.hoverPreview.anchorRect == anchor {
+	if state.panels.hoverPreview.open && state.panels.hoverPreview.destination == destination && state.panels.hoverPreview.anchorRect == anchor {
 		return true
 	}
 	title, excerpt, absPath, ok := state.resolveLinkPreviewContent(destination)
 	if !ok || strings.TrimSpace(excerpt) == "" {
 		return false
 	}
-	hp := &state.hoverPreview
+	hp := &state.panels.hoverPreview
 	hp.open = true
 	hp.destination = destination
 	hp.absPath = absPath
@@ -199,13 +199,13 @@ func (state *model) onHoverPreviewPointer(event gfx.PointerEvent) gfx.EventResul
 		return gfx.EventResult{}
 	}
 	pt := ui.Point{X: event.X, Y: event.Y}
-	hp := &state.hoverPreview
+	hp := &state.panels.hoverPreview
 	if hp.open {
 		if contains(hp.cardRect.Inset(gfx.All(-6)), pt) || contains(hp.anchorRect.Inset(gfx.All(-6)), pt) {
 			return gfx.EventResult{}
 		}
 	}
-	if event.Modifiers&primaryModifier() != 0 && !state.settingsOpen && !state.vaultGraph.open && !state.presentation.open && state.palette.query == nil {
+	if event.Modifiers&primaryModifier() != 0 && !state.settingsOpen && !state.panels.vaultGraph.open && !state.panels.presentation.open && state.palette.query == nil {
 		for _, hit := range state.previewLinkHits {
 			if contains(hit.bounds, pt) {
 				if state.showHoverPreviewForLink(hit.destination, hit.bounds) {
@@ -228,7 +228,7 @@ func (state *model) onHoverPreviewPointer(event gfx.PointerEvent) gfx.EventResul
 }
 
 func (state *model) onHoverPreviewScroll(event gfx.ScrollEvent) gfx.EventResult {
-	hp := &state.hoverPreview
+	hp := &state.panels.hoverPreview
 	if !hp.open || !contains(hp.cardRect, ui.Point{X: event.X, Y: event.Y}) {
 		return gfx.EventResult{}
 	}
@@ -242,7 +242,7 @@ func (state *model) onHoverPreviewScroll(event gfx.ScrollEvent) gfx.EventResult 
 }
 
 func (state *model) paintHoverPagePreview(canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
-	hp := &state.hoverPreview
+	hp := &state.panels.hoverPreview
 	if !hp.open {
 		hp.cardRect = ui.Rect{}
 		return

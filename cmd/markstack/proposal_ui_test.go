@@ -387,7 +387,7 @@ func TestProposalDispatchAndShutdown(t *testing.T) {
 	}
 	go func() { result <- state.dispatchUI(t.Context(), func() { t.Error("shutdown ran a queued callback") }) }()
 	waitProposalTask(t, state)
-	state.shutdownHooks = []func(){func() { state.message = "closed" }}
+	state.runtime.shutdownHooks = []func(){func() { state.message = "closed" }}
 	state.shutdownBackground()
 	state.shutdownBackground()
 	state.drainAsync()
@@ -399,10 +399,10 @@ func TestProposalDispatchAndShutdown(t *testing.T) {
 func waitProposalTask(t *testing.T, state *model) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)
-	for len(state.uiQueue) == 0 && time.Now().Before(deadline) {
+	for len(state.runtime.uiQueue) == 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	if len(state.uiQueue) == 0 {
+	if len(state.runtime.uiQueue) == 0 {
 		t.Error("UI task was not queued")
 	}
 }

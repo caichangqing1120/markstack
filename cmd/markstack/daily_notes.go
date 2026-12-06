@@ -131,6 +131,6 @@ func (state *model) newFromWorkspaceTemplate(tpl session.WorkspaceTemplate) {
 	}
 	state.setViewMode(renderedMode)
 	state.resetDocumentView()
-	state.fileMenuOpen = false
+	state.chrome.fileMenuOpen = false
 	state.invalidator.Invalidate()
 }

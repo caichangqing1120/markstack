@@ -42,10 +42,10 @@ func (state *model) recordLocalSnapshot(doc *session.Document) {
 }
 
 func (state *model) recordLocalSnapshotWithReason(doc *session.Document, reason string) {
-	if doc == nil || doc.Path == "" || state.snapshots.Dir == "" || doc.ReadOnly() {
+	if doc == nil || doc.Path == "" || state.persistence.snapshots.Dir == "" || doc.ReadOnly() {
 		return
 	}
-	_, _ = state.snapshots.RecordWithReason(doc.Path, []byte(doc.Editor.CommittedString()), reason)
+	_, _ = state.persistence.snapshots.RecordWithReason(doc.Path, []byte(doc.Editor.CommittedString()), reason)
 }
 
 func (state *model) openLocalHistory() {
@@ -54,8 +54,8 @@ func (state *model) openLocalHistory() {
 		state.message = state.local("仅已保存文档支持本地历史版本", "Local history requires a saved document")
 		return
 	}
-	entries := state.snapshots.List(cur.Path)
-	state.localHistory = localHistoryModal{
+	entries := state.persistence.snapshots.List(cur.Path)
+	state.panels.localHistory = localHistoryModal{
 		open:     true,
 		filePath: cur.Path,
 		entries:  entries,
@@ -66,12 +66,12 @@ func (state *model) openLocalHistory() {
 }
 
 func (state *model) closeLocalHistory() {
-	state.localHistory = localHistoryModal{}
+	state.panels.localHistory = localHistoryModal{}
 	state.invalidator.Invalidate()
 }
 
 func (state *model) selectLocalSnapshot(index int) {
-	h := &state.localHistory
+	h := &state.panels.localHistory
 	if index < 0 || index >= len(h.entries) {
 		return
 	}
@@ -84,12 +84,12 @@ func (state *model) selectLocalSnapshot(index int) {
 }
 
 func (state *model) deleteLocalSnapshot(index int) {
-	h := &state.localHistory
+	h := &state.panels.localHistory
 	if !h.open || index < 0 || index >= len(h.entries) {
 		return
 	}
-	_ = state.snapshots.Delete(h.filePath, h.entries[index].ID)
-	h.entries = state.snapshots.List(h.filePath)
+	_ = state.persistence.snapshots.Delete(h.filePath, h.entries[index].ID)
+	h.entries = state.persistence.snapshots.List(h.filePath)
 	if h.selected >= len(h.entries) {
 		h.selected = max(0, len(h.entries)-1)
 	}
@@ -99,7 +99,7 @@ func (state *model) deleteLocalSnapshot(index int) {
 }
 
 func (state *model) syncLocalHistoryPreview() {
-	h := &state.localHistory
+	h := &state.panels.localHistory
 	if !h.open || len(h.entries) == 0 || h.selected < 0 || h.selected >= len(h.entries) {
 		h.previewID, h.previewText, h.diff = "", "", historydiff.DiffResult{}
 		return
@@ -112,7 +112,7 @@ func (state *model) syncLocalHistoryPreview() {
 	if h.previewID == entry.ID && h.previewDoc == curText {
 		return
 	}
-	raw, err := state.snapshots.Load(h.filePath, entry.ID)
+	raw, err := state.persistence.snapshots.Load(h.filePath, entry.ID)
 	if err != nil {
 		h.previewID, h.previewText, h.previewDoc, h.diff = entry.ID, "", curText, historydiff.DiffResult{}
 		return
@@ -125,7 +125,7 @@ func (state *model) syncLocalHistoryPreview() {
 }
 
 func (state *model) restoreLocalSnapshot(index int) bool {
-	h := &state.localHistory
+	h := &state.panels.localHistory
 	cur := state.session.Current()
 	if !h.open || cur == nil || cur.Path != h.filePath || index < 0 || index >= len(h.entries) || cur.ReadOnly() {
 		return false
@@ -134,7 +134,7 @@ func (state *model) restoreLocalSnapshot(index int) bool {
 		state.message = session.ErrCompositionPending.Error()
 		return false
 	}
-	raw, err := state.snapshots.Load(h.filePath, h.entries[index].ID)
+	raw, err := state.persistence.snapshots.Load(h.filePath, h.entries[index].ID)
 	if err != nil {
 		state.message = err.Error()
 		return false

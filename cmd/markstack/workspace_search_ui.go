@@ -16,7 +16,7 @@ import (
 func (state *model) paintWorkspaceSearch(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
 	search := &state.workspaceSearch
 	local := state.local
-	state.treeRect = ui.Rect{}
+	state.tree.rect = ui.Rect{}
 	canvas.Fill(bounds, palette.sidebar)
 	canvas.Fill(ui.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 	// Full-height sidebar topbar matching main window header

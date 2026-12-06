@@ -38,7 +38,7 @@ func pumpAIUntil(t *testing.T, driver *app.Driver, ready func() bool) {
 func TestAIVirtualSlashAndDisabledPalette(t *testing.T) {
 	state, driver, _, _ := renderedSourceCollisionFixture(t, "", false, 1200)
 	t.Cleanup(state.shutdownBackground)
-	state.aiConfig = aiclient.DefaultConfig()
+	state.ai.config = aiclient.DefaultConfig()
 	if err := driver.Type("/"); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestAIVirtualSlashAndDisabledPalette(t *testing.T) {
 			t.Fatalf("disabled AI/Labs command leaked into palette: %+v", cmd)
 		}
 	}
-	state.aiConfig.Provider = "openai"
+	state.ai.config.Provider = "openai"
 	if err := driver.Type("ai"); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestAISelectionFlowsThroughProposal(t *testing.T) {
 		io.WriteString(writer, "data: {\"choices\":[{\"delta\":{\"content\":\"new\"}}]}\n\ndata: [DONE]\n\n")
 	}))
 	t.Cleanup(server.Close)
-	state.aiConfig = aiclient.Config{Provider: "openai", BaseURL: server.URL, Model: "mock", APIKey: testKey}
+	state.ai.config = aiclient.Config{Provider: "openai", BaseURL: server.URL, Model: "mock", APIKey: testKey}
 	if err := driver.Type("old"); err != nil {
 		t.Fatal(err)
 	}
@@ -93,12 +93,12 @@ func TestAISelectionFlowsThroughProposal(t *testing.T) {
 		return proposal.Status == editproposal.StatusPending && proposal.ProposedText == "new"
 	})
 	proposal, review := state.currentProposal()
-	if document.Text() != "old" || state.aiReplay[proposal.ID].Instruction == "" {
+	if document.Text() != "old" || state.ai.replay[proposal.ID].Instruction == "" {
 		t.Fatal("stream changed source or did not retain replay parameters")
 	}
 	pumpProposal(t, driver)
 	clickID(t, driver, review.buttonID(proposalReplace))
-	if document.Text() != "new" || len(state.aiReplay) != 0 {
+	if document.Text() != "new" || len(state.ai.replay) != 0 {
 		t.Fatal("proposal did not apply or replay was retained")
 	}
 }
@@ -107,8 +107,8 @@ func TestAIEscapeOrdersBarPickerReviewAndMenu(t *testing.T) {
 	state, driver := testDriver(t)
 	defer state.shutdownBackground()
 	state.preferences.Labs.MCPServer = true
-	state.aiConfig.Provider = "openai"
-	state.aiConfig.MCPServers = []aiclient.MCPServerConfig{{ID: "external", Enabled: true}}
+	state.ai.config.Provider = "openai"
+	state.ai.config.MCPServers = []aiclient.MCPServerConfig{{ID: "external", Enabled: true}}
 	proposal := testEditProposal(t, state, "escape", 0, 0, "test")
 	_, review := state.currentProposal()
 	target, _, err := state.prepareAITarget()
@@ -116,16 +116,16 @@ func TestAIEscapeOrdersBarPickerReviewAndMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.openAIBar(target, sourceID)
-	state.openMCPReferencePicker(state.aiBar)
+	state.openMCPReferencePicker(state.ai.bar)
 	pumpProposal(t, driver)
 	focus := review.buttonID(proposalReject)
 	press := func() { state.onKey(gfx.KeyEvent{Key: gfx.KeyEscape, Target: focus}) }
 	press()
-	if state.mcpPicker != nil || state.aiBar == nil || state.proposalStatus(proposal.ID) != editproposal.StatusPending {
+	if state.mcp.picker != nil || state.ai.bar == nil || state.proposalStatus(proposal.ID) != editproposal.StatusPending {
 		t.Fatal("first Escape must only close the topmost resource picker")
 	}
 	press()
-	if state.aiBar != nil || state.proposalStatus(proposal.ID) != editproposal.StatusPending {
+	if state.ai.bar != nil || state.proposalStatus(proposal.ID) != editproposal.StatusPending {
 		t.Fatal("second Escape must only close the AI bar")
 	}
 	state.renderedContext.open = true
@@ -162,7 +162,7 @@ func TestAIStreamStopRegenerateAndUndoCRLFBOM(t *testing.T) {
 			if err := os.WriteFile(path, []byte("\ufeff"+original), 0600); err != nil || !state.openFile(path) {
 				t.Fatalf("open fixture: %v, %s", err, state.message)
 			}
-			state.aiConfig = aiclient.Config{Provider: provider, BaseURL: server.URL, Model: "mock", APIKey: "fake-ai-credential"}
+			state.ai.config = aiclient.Config{Provider: provider, BaseURL: server.URL, Model: "mock", APIKey: "fake-ai-credential"}
 			doc := state.session.Current()
 			selection := text.Range{Start: 4, End: 6}
 			doc.Editor.SetSelection(selection)
@@ -182,7 +182,7 @@ func TestAIStreamStopRegenerateAndUndoCRLFBOM(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("stop did not cancel the request")
 			}
-			if strings.Contains(fmt.Sprint(state.aiReplay), state.aiConfig.APIKey) {
+			if strings.Contains(fmt.Sprint(state.ai.replay), state.ai.config.APIKey) {
 				t.Fatal("replay contained credentials")
 			}
 			clickID(t, driver, review.buttonID(proposalRegenerate))
@@ -197,7 +197,7 @@ func TestAIStreamStopRegenerateAndUndoCRLFBOM(t *testing.T) {
 				action, want = proposalInsert, "甲🙂\r\n旧值\r\n新🙂\r\n下一行\r\n尾\r\n"
 			}
 			clickID(t, driver, review.buttonID(action))
-			if doc.Text() != want || requests.Load() != 2 || len(state.aiReplay) != 0 {
+			if doc.Text() != want || requests.Load() != 2 || len(state.ai.replay) != 0 {
 				t.Fatalf("applied = %q, requests = %d", doc.Text(), requests.Load())
 			}
 			if err := state.session.Save(state.session.Active, ""); err != nil {
@@ -277,7 +277,7 @@ func TestAIDocumentCommandsAndDisabledMenus(t *testing.T) {
 	if len(disabledIDs) == 0 || slices.Contains(disabledIDs, renderedContextAI) {
 		t.Fatalf("disabled context items = %v", disabledIDs)
 	}
-	state.aiConfig.Provider = "openai"
+	state.ai.config.Provider = "openai"
 	state.invalidator.Invalidate()
 	pumpProposal(t, driver)
 	if ids := menuIDs(contextIDs); !slices.Equal(ids, append(slices.Clone(disabledIDs), renderedContextAI)) {
@@ -305,7 +305,7 @@ func TestAIDocumentCommandsAndDisabledMenus(t *testing.T) {
 		writeAIFixture(writer, "openai", "suggestion", true)
 	}))
 	defer server.Close()
-	state.aiConfig.BaseURL, state.aiConfig.Model = server.URL, "mock"
+	state.ai.config.BaseURL, state.ai.config.Model = server.URL, "mock"
 	for index, action := range aiDocumentActions {
 		runPaletteFixture(t, state, driver, action.en)
 		pumpAIUntil(t, driver, func() bool {
@@ -418,7 +418,7 @@ func TestAIMCPReferencesInsertionSettingsAndShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(t.TempDir(), "child-cwd")
-	state.aiConfig = aiclient.Config{Provider: "openai", BaseURL: ai.URL, Model: "mock", MCPServers: []aiclient.MCPServerConfig{
+	state.ai.config = aiclient.Config{Provider: "openai", BaseURL: ai.URL, Model: "mock", MCPServers: []aiclient.MCPServerConfig{
 		{ID: "http", Name: "HTTP fixture", Transport: "http", URL: mcp.URL, BearerToken: bearer, Enabled: true},
 		{ID: "stdio", Name: "Stdio fixture", Transport: "stdio", Command: command, Args: []string{"-test.run=^TestMCPExternalStdioFixtureProcess$", "--", marker}, Enabled: true},
 	}}
@@ -431,11 +431,11 @@ func TestAIMCPReferencesInsertionSettingsAndShutdown(t *testing.T) {
 	state.openSettingsSection(settingsAI)
 	state.testAIProvider()
 	pumpAIUntil(t, driver, func() bool {
-		return strings.Contains(state.aiForm.feedback, "连接成功") || strings.Contains(state.aiForm.feedback, "Connection successful")
+		return strings.Contains(state.ai.form.feedback, "连接成功") || strings.Contains(state.ai.form.feedback, "Connection successful")
 	})
 	<-prompts
 	state.testExternalMCPSource(0)
-	pumpAIUntil(t, driver, func() bool { return strings.Contains(state.aiForm.feedback, "2") })
+	pumpAIUntil(t, driver, func() bool { return strings.Contains(state.ai.form.feedback, "2") })
 	state.dismissSettings()
 	doc := state.session.Current()
 	target, _, err := state.prepareAITarget()
@@ -447,23 +447,23 @@ func TestAIMCPReferencesInsertionSettingsAndShutdown(t *testing.T) {
 	if err := driver.Type("@"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mcpPicker == nil {
-		t.Fatalf("@ did not open picker: focus=%v wanted=%v source=%q input=%q", driver.Snapshot().Focused, aiInputID, doc.Text(), state.aiBar.editor.CommittedString())
+	if state.mcp.picker == nil {
+		t.Fatalf("@ did not open picker: focus=%v wanted=%v source=%q input=%q", driver.Snapshot().Focused, aiInputID, doc.Text(), state.ai.bar.editor.CommittedString())
 	}
 	pumpAIUntil(t, driver, func() bool {
-		return state.mcpPicker != nil && !state.mcpPicker.loading && len(state.mcpPicker.items) == 4
+		return state.mcp.picker != nil && !state.mcp.picker.loading && len(state.mcp.picker.items) == 4
 	})
 	clickID(t, driver, mcpResourceRows.At(0))
 	clickID(t, driver, mcpResourceRows.At(1))
 	clickID(t, driver, mcpResourceRows.At(2))
 	clickID(t, driver, mcpResourceRows.At(3))
-	if len(state.aiBar.resources) != 3 {
-		t.Fatalf("reference chips: %+v", state.aiBar.resources)
+	if len(state.ai.bar.resources) != 3 {
+		t.Fatalf("reference chips: %+v", state.ai.bar.resources)
 	}
 	clickID(t, driver, mcpResourceDoneID)
 	clickID(t, driver, aiReferenceChipIDs.At(1))
 	clickID(t, driver, aiReferencesID)
-	pumpAIUntil(t, driver, func() bool { return state.mcpPicker != nil && !state.mcpPicker.loading })
+	pumpAIUntil(t, driver, func() bool { return state.mcp.picker != nil && !state.mcp.picker.loading })
 	clickID(t, driver, mcpResourceRows.At(1))
 	clickID(t, driver, mcpResourceDoneID)
 	clickID(t, driver, aiTemplateIDs.At(0))
@@ -491,7 +491,7 @@ func TestAIMCPReferencesInsertionSettingsAndShutdown(t *testing.T) {
 	_, review := state.currentProposal()
 	clickID(t, driver, review.buttonID(proposalReject))
 	runPaletteFixture(t, state, driver, "MCP: Insert external resource…")
-	pumpAIUntil(t, driver, func() bool { return state.mcpPicker != nil && !state.mcpPicker.loading })
+	pumpAIUntil(t, driver, func() bool { return state.mcp.picker != nil && !state.mcp.picker.loading })
 	clickID(t, driver, mcpResourceRows.At(2))
 	pumpAIUntil(t, driver, func() bool {
 		proposal, _ := state.currentProposal()
@@ -514,14 +514,14 @@ func TestAIMCPReferencesInsertionSettingsAndShutdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	localURL := state.mcpServer.URL()
+	localURL := state.mcp.server.URL()
 	state.shutdownBackground()
 	for _, path := range []string{runtimePath, filepath.Join(dir, "mcp-server.lock"), string(childDir)} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("shutdown left %s: %v", filepath.Base(path), err)
 		}
 	}
-	if state.mcpServer != nil || len(state.aiReplay) != 0 || !strings.HasPrefix(localURL, "http://127.0.0.1:") {
+	if state.mcp.server != nil || len(state.ai.replay) != 0 || !strings.HasPrefix(localURL, "http://127.0.0.1:") {
 		t.Fatal("shutdown did not release local server or replay state")
 	}
 	select {
@@ -535,8 +535,8 @@ func TestMCPInsertPickerCloseWithOpenAIBarDoesNotPanic(t *testing.T) {
 	state, driver := testDriver(t)
 	defer state.shutdownBackground()
 	state.preferences.Labs.MCPServer = true
-	state.aiConfig.Provider = "openai"
-	state.aiConfig.MCPServers = []aiclient.MCPServerConfig{{ID: "external", Name: "Ext", Transport: "http", URL: "http://127.0.0.1:1/mcp", Enabled: true}}
+	state.ai.config.Provider = "openai"
+	state.ai.config.MCPServers = []aiclient.MCPServerConfig{{ID: "external", Name: "Ext", Transport: "http", URL: "http://127.0.0.1:1/mcp", Enabled: true}}
 	target, _, err := state.prepareAITarget()
 	if err != nil {
 		t.Fatal(err)
@@ -547,12 +547,12 @@ func TestMCPInsertPickerCloseWithOpenAIBarDoesNotPanic(t *testing.T) {
 	}
 	state.openMCPInsertPicker()
 	pumpProposal(t, driver)
-	if state.mcpPicker == nil || state.mcpPicker.bar != nil {
+	if state.mcp.picker == nil || state.mcp.picker.bar != nil {
 		t.Fatal("expected standalone insert picker with nil bar")
 	}
 	// Must not panic even when aiBar is still open and focusRequest was aiInputID.
 	state.closeMCPPicker()
-	if state.mcpPicker != nil {
+	if state.mcp.picker != nil {
 		t.Fatal("picker did not close")
 	}
 }
@@ -576,7 +576,7 @@ func TestSlashMenuPrefixMatchesAIOnlyWhenEnabled(t *testing.T) {
 	if slices.Contains(state.slashMatches(), slashCommandAI) {
 		t.Fatal("disabled AI must not appear in slash matches")
 	}
-	state.aiConfig.Provider = "openai"
+	state.ai.config.Provider = "openai"
 	if !slices.Contains(state.slashMatches(), slashCommandAI) {
 		t.Fatal("enabled AI should match /a prefix")
 	}

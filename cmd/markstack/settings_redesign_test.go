@@ -146,14 +146,14 @@ func TestVisualAuditScreenshots(t *testing.T) {
 
 	state.preferences.Language = "zh-CN"
 	state.loadAIConfig()
-	state.aiConfig.Providers = []aiclient.AIProviderProfile{
+	state.ai.config.Providers = []aiclient.AIProviderProfile{
 		{ID: "p-codex", Name: "Codex", Provider: "codex-cli", Model: "gpt-6.2-sol"},
 		{ID: "p-openai", Name: "OpenAI", Provider: "openai", BaseURL: "https://api.openai.com/v1", APIKey: "sk-fixture", Model: "gpt-5.4"},
 	}
-	state.aiConfig = state.aiConfig.WithProfile(state.aiConfig.Providers[0])
-	state.aiConfig.ActiveProviderID = "p-codex"
-	state.aiConfig = state.aiConfig.Normalize()
-	state.aiConfig.MCPServers = []aiclient.MCPServerConfig{
+	state.ai.config = state.ai.config.WithProfile(state.ai.config.Providers[0])
+	state.ai.config.ActiveProviderID = "p-codex"
+	state.ai.config = state.ai.config.Normalize()
+	state.ai.config.MCPServers = []aiclient.MCPServerConfig{
 		{ID: "ext-docs", Name: "研发知识库", Transport: "stdio", Command: "npx", Args: []string{"-y", "docs-mcp"}, Enabled: true, TimeoutSeconds: 15},
 	}
 
@@ -202,7 +202,7 @@ func TestVisualAuditScreenshots(t *testing.T) {
 	deadline = time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		_ = driver.Pump()
-		if len(state.backlinks.data.unlinked) >= 1 {
+		if len(state.panels.backlinks.data.unlinked) >= 1 {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)
@@ -238,16 +238,16 @@ func TestVisualAuditScreenshots(t *testing.T) {
 	}
 
 	state.openSettingsSection(settingsAI)
-	if state.aiForm != nil {
-		state.aiForm.models = []aiclient.ModelInfo{
+	if state.ai.form != nil {
+		state.ai.form.models = []aiclient.ModelInfo{
 			{ID: "default"},
 			{ID: "gpt-6.2-sol", DisplayName: "GPT-6.2-Sol"},
 			{ID: "gpt-6.2-astra", DisplayName: "GPT-6.2-Astra"},
 			{ID: "custom/gpt-6-astra", DisplayName: "GPT-6 Astra · custom"},
 			{ID: "token-longshine/deepseek-v4.1-flash", DisplayName: "DeepSeek V4.1 Flash"},
 		}
-		state.aiForm.modelFetchStatus = "已探测到 5 个可用模型（含默认项）"
-		state.aiForm.lastLatencyMs = 420
+		state.ai.form.modelFetchStatus = "已探测到 5 个可用模型（含默认项）"
+		state.ai.form.lastLatencyMs = 420
 	}
 	capture("06-ai-light", false)
 	capture("06-ai-dark", true)

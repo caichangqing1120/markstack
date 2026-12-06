@@ -51,8 +51,8 @@ func TestPaneResizeSidebarDragClampsAndRestoresWidth(t *testing.T) {
 	state.session.Current().Replace("unchanged")
 	handle := paneHandle(t, driver, "调整文件侧栏宽度")
 	dragPane(t, driver, handle, 360)
-	if !near(state.treeRect.Width, 344) || !near(paneBoundary(t, driver, "调整文件侧栏宽度"), 360) {
-		t.Fatalf("sidebar drag: tree=%+v document=%+v", state.treeRect, state.sourceRect)
+	if !near(state.tree.rect.Width, 344) || !near(paneBoundary(t, driver, "调整文件侧栏宽度"), 360) {
+		t.Fatalf("sidebar drag: tree=%+v document=%+v", state.tree.rect, state.sourceRect)
 	}
 	dragPane(t, driver, paneHandle(t, driver, "调整文件侧栏宽度"), 1500)
 	if !near(paneBoundary(t, driver, "调整文件侧栏宽度"), 420) || state.sourceRect.Width < 400 {
@@ -189,7 +189,7 @@ func TestPaneResizeSearchUsesFileSidebarWidth(t *testing.T) {
 		t.Fatalf("search sidebar lost width: %+v", state.workspaceSearch.rect)
 	}
 	clickID(t, driver, workspaceBackID)
-	if !near(state.treeRect.Width, 324) {
-		t.Fatalf("file tree did not restore width: %+v", state.treeRect)
+	if !near(state.tree.rect.Width, 324) {
+		t.Fatalf("file tree did not restore width: %+v", state.tree.rect)
 	}
 }

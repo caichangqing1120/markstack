@@ -49,8 +49,8 @@ func TestRenderedFindPlainMatchSurvivesUnrelatedFallbackBlocks(test *testing.T) 
 					if err := driver.Type("Needle"); err != nil {
 						context.Fatal(err)
 					}
-					if state.mode != renderedMode || state.findMode != renderedMode || len(state.findVisual) != 2 {
-						context.Errorf("unrelated fallback blocks moved a plain match to source: mode=%v find-mode=%v visual=%+v", state.mode, state.findMode, state.findVisual)
+					if state.mode != renderedMode || state.find.mode != renderedMode || len(state.find.visual) != 2 {
+						context.Errorf("unrelated fallback blocks moved a plain match to source: mode=%v find-mode=%v visual=%+v", state.mode, state.find.mode, state.find.visual)
 					}
 					if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 						context.Fatal(err)
@@ -112,8 +112,8 @@ func TestRenderedFindKeepsFormattedAndComplexResultsInView(test *testing.T) {
 					if err := driver.Type("Needle"); err != nil {
 						context.Fatal(err)
 					}
-					if state.mode != renderedMode || state.findMode != renderedMode || len(state.findVisual) != 3 || len(state.findMatches) != 3 || state.message != "" {
-						context.Fatalf("source-backed match lost visibility or count: mode=%v visual=%+v matches=%v message=%q", state.mode, state.findVisual, state.findMatches, state.message)
+					if state.mode != renderedMode || state.find.mode != renderedMode || len(state.find.visual) != 3 || len(state.find.matches) != 3 || state.message != "" {
+						context.Fatalf("source-backed match lost visibility or count: mode=%v visual=%+v matches=%v message=%q", state.mode, state.find.visual, state.find.matches, state.message)
 					}
 
 					selection := state.session.Current().Editor.Selection()
@@ -148,14 +148,14 @@ func TestRenderedFindManyUnmappableBlocks(test *testing.T) {
 		test.Run(scenario.query, func(context *testing.T) {
 			state := newModel()
 			state.session.Current().Replace(source)
-			state.mode, state.findOpen = renderedMode, true
-			state.findEditor.Insert(scenario.query)
+			state.mode, state.find.open = renderedMode, true
+			state.find.editor.Insert(scenario.query)
 			state.syncDocumentFind()
-			if state.mode != scenario.mode || state.findMode != scenario.mode || len(state.findMatches) != scenario.matches {
-				context.Fatalf("large-document find: mode=%v find-mode=%v matches=%d", state.mode, state.findMode, len(state.findMatches))
+			if state.mode != scenario.mode || state.find.mode != scenario.mode || len(state.find.matches) != scenario.matches {
+				context.Fatalf("large-document find: mode=%v find-mode=%v matches=%d", state.mode, state.find.mode, len(state.find.matches))
 			}
-			if scenario.query == "Needle" && (len(state.findVisual) != 1 || state.findVisual[0].block != count) {
-				context.Fatalf("plain match mapped to an unsupported block: %+v", state.findVisual)
+			if scenario.query == "Needle" && (len(state.find.visual) != 1 || state.find.visual[0].block != count) {
+				context.Fatalf("plain match mapped to an unsupported block: %+v", state.find.visual)
 			}
 			if state.session.Current().Text() != source {
 				context.Fatal("large-document search changed the source")

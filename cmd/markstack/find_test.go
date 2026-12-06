@@ -29,8 +29,8 @@ func TestDocumentFindSelectsAndCyclesMatchesWithoutEditing(t *testing.T) {
 	if err := driver.Type("正文"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != editMode || len(state.findMatches) != 2 || state.findIndex != 0 {
-		t.Fatalf("find results = %v, index=%d mode=%v", state.findMatches, state.findIndex, state.mode)
+	if state.mode != editMode || len(state.find.matches) != 2 || state.find.index != 0 {
+		t.Fatalf("find results = %v, index=%d mode=%v", state.find.matches, state.find.index, state.mode)
 	}
 	first := strings.Index(source, "正文")
 	if caret := state.session.Current().Editor.Selection().Start; caret != len([]rune(source[:first])) {
@@ -39,19 +39,19 @@ func TestDocumentFindSelectsAndCyclesMatchesWithoutEditing(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.findIndex != 1 {
-		t.Fatalf("next match index = %d", state.findIndex)
+	if state.find.index != 1 {
+		t.Fatalf("next match index = %d", state.find.index)
 	}
 	if err := driver.Key(gfx.KeyEnter, gfx.ModifierShift); err != nil {
 		t.Fatal(err)
 	}
-	if state.findIndex != 0 {
-		t.Fatalf("previous match index = %d", state.findIndex)
+	if state.find.index != 0 {
+		t.Fatalf("previous match index = %d", state.find.index)
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.findOpen || state.session.Current().Text() != source || state.session.Current().Dirty() {
+	if state.find.open || state.session.Current().Text() != source || state.session.Current().Dirty() {
 		t.Fatal("closing find changed document")
 	}
 }
@@ -61,8 +61,8 @@ func TestDocumentFindShortcutKeepsFilenameFindSeparate(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
 		t.Fatal(err)
 	}
-	if !state.findOpen || driver.Snapshot().Focused != findInputID {
-		t.Fatalf("document find not focused: open=%v focus=%v", state.findOpen, driver.Snapshot().Focused)
+	if !state.find.open || driver.Snapshot().Focused != findInputID {
+		t.Fatalf("document find not focused: open=%v focus=%v", state.find.open, driver.Snapshot().Focused)
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestDocumentFindFitsMinimumWindowAndResetsOnTabSwitch(t *testing.T) {
 		}
 	}
 	clickID(t, driver, newFileID)
-	if state.findOpen || len(state.findMatches) != 0 {
+	if state.find.open || len(state.find.matches) != 0 {
 		t.Fatal("new tab retained another document's matches")
 	}
 }
@@ -117,8 +117,8 @@ func TestRenderedDocumentFindHighlightsWithoutSwitchingViews(t *testing.T) {
 	if err := driver.Type("正文"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || len(state.findMatches) != 2 {
-		t.Fatalf("rendered find mode=%v matches=%v", state.mode, state.findMatches)
+	if state.mode != renderedMode || len(state.find.matches) != 2 {
+		t.Fatalf("rendered find mode=%v matches=%v", state.mode, state.find.matches)
 	}
 	highlights := 0
 	for _, primitive := range driver.Snapshot().Primitives {
@@ -132,8 +132,8 @@ func TestRenderedDocumentFindHighlightsWithoutSwitchingViews(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.findIndex != 1 || state.mode != renderedMode || state.session.Current().Dirty() {
-		t.Fatalf("next match index=%d mode=%v dirty=%v", state.findIndex, state.mode, state.session.Current().Dirty())
+	if state.find.index != 1 || state.mode != renderedMode || state.session.Current().Dirty() {
+		t.Fatalf("next match index=%d mode=%v dirty=%v", state.find.index, state.mode, state.session.Current().Dirty())
 	}
 }
 
@@ -147,8 +147,8 @@ func TestRenderedFindKeepsFormattedMatchWithoutSwitching(t *testing.T) {
 	if err := driver.Type("bold"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || len(state.findMatches) != 1 || len(state.findVisual) != 1 || strings.Contains(state.message, "手动切换") {
-		t.Fatalf("formatted match mode=%v matches=%v visual=%+v message=%q", state.mode, state.findMatches, state.findVisual, state.message)
+	if state.mode != renderedMode || len(state.find.matches) != 1 || len(state.find.visual) != 1 || strings.Contains(state.message, "手动切换") {
+		t.Fatalf("formatted match mode=%v matches=%v visual=%+v message=%q", state.mode, state.find.matches, state.find.visual, state.message)
 	}
 	if selection := state.session.Current().Editor.Selection(); selection != beforeSelection {
 		t.Fatalf("formatted match moved hidden source selection: before=%+v after=%+v", beforeSelection, selection)
@@ -186,8 +186,8 @@ func TestRenderedExampleFindKeepsSimpleMatchesInPlace(t *testing.T) {
 	if err := driver.Type("Markdown"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || len(state.findMatches) != 2 {
-		t.Fatalf("example rendered search mode=%v matches=%v", state.mode, state.findMatches)
+	if state.mode != renderedMode || len(state.find.matches) != 2 {
+		t.Fatalf("example rendered search mode=%v matches=%v", state.mode, state.find.matches)
 	}
 }
 
@@ -208,13 +208,13 @@ func TestRenderedFindJumpKeepsTypingAtMatchedBlock(t *testing.T) {
 	if err := driver.Type("Needle"); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.findMatches) != 1 || state.mode != renderedMode || state.previewScroll <= 0 {
-		t.Fatalf("rendered find mode=%v matches=%d scroll=%v", state.mode, len(state.findMatches), state.previewScroll)
+	if len(state.find.matches) != 1 || state.mode != renderedMode || state.previewScroll <= 0 {
+		t.Fatalf("rendered find mode=%v matches=%d scroll=%v", state.mode, len(state.find.matches), state.previewScroll)
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.findOpen {
+	if state.find.open {
 		t.Fatal("Escape left find open")
 	}
 	if err := driver.Type("新"); err != nil {
@@ -257,8 +257,8 @@ func TestRenderedFindCloseSelectsChosenUnicodeOccurrence(t *testing.T) {
 			if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 				t.Fatal(err)
 			}
-			if state.findIndex != 1 {
-				t.Fatalf("selected match=%d, want 1", state.findIndex)
+			if state.find.index != 1 {
+				t.Fatalf("selected match=%d, want 1", state.find.index)
 			}
 			if closeButton {
 				clickID(t, driver, findCloseID)
@@ -295,8 +295,8 @@ func TestRenderedFindReplaysOrdinaryPositionAfterCompositionCancellation(t *test
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.findIndex != 1 || state.previewScroll != 0 {
-		t.Fatalf("pending composition moved search: index=%d scroll=%v", state.findIndex, state.previewScroll)
+	if state.find.index != 1 || state.previewScroll != 0 {
+		t.Fatalf("pending composition moved search: index=%d scroll=%v", state.find.index, state.previewScroll)
 	}
 	if !state.codeBlock.input.Undo() {
 		t.Fatal("could not cancel the native editor composition")
@@ -308,8 +308,8 @@ func TestRenderedFindReplaysOrdinaryPositionAfterCompositionCancellation(t *test
 	if state.pendingCompositionFocus() != (gfx.ID{}) || state.session.Current().Text() != source || state.session.Current().Dirty() {
 		t.Fatal("composition cancellation changed the committed document")
 	}
-	if state.findIndex != 1 || state.previewScroll <= 0 {
-		t.Fatalf("ordinary find did not replay selected position: index=%d scroll=%v", state.findIndex, state.previewScroll)
+	if state.find.index != 1 || state.previewScroll <= 0 {
+		t.Fatalf("ordinary find did not replay selected position: index=%d scroll=%v", state.find.index, state.previewScroll)
 	}
 	clickID(t, driver, findCloseID)
 	if err := driver.Type("新"); err != nil {
@@ -354,7 +354,7 @@ func TestDocumentFindWithoutMatchRestoresActiveNativeEditor(t *testing.T) {
 				}
 			}
 			clickID(t, driver, findDocumentID)
-			if err := driver.SelectText(0, state.findEditor.RuneCount()); err != nil {
+			if err := driver.SelectText(0, state.find.editor.RuneCount()); err != nil {
 				t.Fatal(err)
 			}
 			if err := driver.Type("Needle"); err != nil {
@@ -363,7 +363,7 @@ func TestDocumentFindWithoutMatchRestoresActiveNativeEditor(t *testing.T) {
 			if state.previewScroll <= 0 && state.html.scroll <= 0 {
 				t.Fatal("distant search did not move the viewport away from the active editor")
 			}
-			if err := driver.SelectText(0, state.findEditor.RuneCount()); err != nil {
+			if err := driver.SelectText(0, state.find.editor.RuneCount()); err != nil {
 				t.Fatal(err)
 			}
 			if err := driver.Type("absent"); err != nil {

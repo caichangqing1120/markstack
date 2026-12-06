@@ -8,9 +8,9 @@ func (state *model) markdownColumn(bounds ui.Rect) (left, width float32) {
 		maximum = 914
 	}
 	switch {
-	case state.paneViewport >= 1800:
+	case state.chrome.paneViewport >= 1800:
 		maximum = 1200
-	case state.paneViewport >= 1400:
+	case state.chrome.paneViewport >= 1400:
 		maximum = 1024
 	}
 	if state.preferences.EditorWidth == "wide" {

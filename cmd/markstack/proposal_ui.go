@@ -272,7 +272,7 @@ func (state *model) currentProposal() (editproposal.Proposal, *proposalReview) {
 	if current == nil {
 		return editproposal.Proposal{}, nil
 	}
-	if identity, tracked := state.docIdentities[current.ID]; tracked && identity != (documentIdentity{current, current.Editor, current.Path}) {
+	if identity, tracked := state.runtime.docIdentities[current.ID]; tracked && identity != (documentIdentity{current, current.Editor, current.Path}) {
 		state.syncDocumentGenerations()
 	}
 	if proposal, ok := state.proposals.queue.Active(current.ID); ok {
@@ -466,7 +466,7 @@ func (state *model) stageProposalHunkImmediate(hunkIndex int, accept bool) bool 
 
 func (state *model) proposalCardVisible() bool {
 	if state.settingsOpen || state.palette.query != nil || state.session.Pending() != nil || state.updates.prompt ||
-		state.mediaManager.open || state.diskWatch.confirm != nil || state.imageInspector.open || state.fileAction == fileActionTrashConfirm || state.quickCapture.open {
+		state.media.manager.open || state.persistence.diskWatch.confirm != nil || state.media.imageInspector.open || state.tree.fileAction == fileActionTrashConfirm || state.quickCapture.open {
 		return false
 	}
 	_, review := state.currentProposal()
@@ -493,7 +493,7 @@ func (state *model) editProposalButtons(proposal editproposal.Proposal, review *
 			reject = state.local("关闭", "Close")
 		}
 		buttons := []proposalButton{{proposalReject, reject, btnGhost, false}}
-		if _, canReplay := state.aiReplay[proposal.ID]; proposal.Source == editproposal.SourceAI && state.aiEnabled() && canReplay {
+		if _, canReplay := state.ai.replay[proposal.ID]; proposal.Source == editproposal.SourceAI && state.aiEnabled() && canReplay {
 			buttons = append(buttons, proposalButton{proposalRegenerate, state.local("重新生成", "Regenerate"), btnSecondary, false})
 		}
 		if unchanged {

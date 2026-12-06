@@ -25,7 +25,7 @@ import (
 func TestAIAssistantQuickPrompt(t *testing.T) {
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
-	state.aiConfig = aiclient.DefaultConfig()
+	state.ai.config = aiclient.DefaultConfig()
 	clickID(t, driver, formatAIID)
 	if !state.settingsOpen || state.settings.section != settingsAI {
 		t.Fatal("the formatting toolbar AI button did not open AI settings")
@@ -36,7 +36,7 @@ func TestAIAssistantQuickPrompt(t *testing.T) {
 		t.Fatal("disabled AI shortcut did not open AI settings")
 	}
 	state.settingsOpen = false
-	state.aiConfig.Provider = "openai"
+	state.ai.config.Provider = "openai"
 	document := state.session.Current()
 	document.Editor.Insert("a中文z")
 	document.Editor.SetSelection(text.Range{Start: 1, End: 3})
@@ -107,7 +107,7 @@ func TestAIAssistantProposalProgressAndUnchangedLayout(t *testing.T) {
 	}
 	pumpAIUntil(t, driver, func() bool { return visibleElapsed() != initialElapsed })
 	capture("ai-proposal-thinking")
-	done := state.aiTicker.done
+	done := state.ai.ticker.done
 	close(allowAnswer)
 	pumpAIUntil(t, driver, func() bool { return state.proposalStatus(proposal.ID) == editproposal.StatusPending })
 	capture("ai-proposal-unchanged")
@@ -163,10 +163,10 @@ func TestAIAssistantChatFlow(t *testing.T) {
 	state.invalidator.Invalidate()
 	pumpProposal(t, driver)
 	clickID(t, driver, backlinksTabID)
-	if !state.backlinks.selected || state.aiChat.selected {
+	if !state.panels.backlinks.selected || state.aiChat.selected {
 		t.Fatal("backlink tab is not exclusive")
 	}
-	if handled, err := driver.ShortcutChord(primaryModifier(), 'l'); err != nil || !handled || !state.aiChat.selected || state.backlinks.selected {
+	if handled, err := driver.ShortcutChord(primaryModifier(), 'l'); err != nil || !handled || !state.aiChat.selected || state.panels.backlinks.selected {
 		t.Fatalf("AI shortcut did not switch tabs: %v, %v", handled, err)
 	}
 	clickID(t, driver, aiChatConfigureID)
@@ -178,7 +178,7 @@ func TestAIAssistantChatFlow(t *testing.T) {
 	state.invalidator.Invalidate()
 	pumpProposal(t, driver)
 	clickID(t, driver, outlineTabID)
-	if state.backlinks.selected || state.aiChat.selected {
+	if state.panels.backlinks.selected || state.aiChat.selected {
 		t.Fatal("outline tab is not exclusive")
 	}
 	clickID(t, driver, aiChatTabID)
@@ -190,7 +190,7 @@ func TestAIAssistantChatFlow(t *testing.T) {
 		t.Fatalf("default chat width = %v", width)
 	}
 	state.onPaneKey(gfx.KeyEvent{Target: outlineResizeID, Key: gfx.KeyLeft})
-	if state.aiChatWidth != 336 || state.outlineWidth != 0 {
+	if state.ai.chatWidth != 336 || state.chrome.outlineWidth != 0 {
 		t.Fatal("resizing AI changed the outline width")
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'l'); err != nil || state.outline {
@@ -277,7 +277,7 @@ func TestAIAssistantChatFlow(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("stop did not cancel the in-flight request")
 	}
-	if state.aiChat.cancel != nil || state.aiTicker.done != nil {
+	if state.aiChat.cancel != nil || state.ai.ticker.done != nil {
 		t.Fatal("stopped chat retained a stream or timer")
 	}
 	if !state.sendAIChat("third question") {
@@ -285,14 +285,14 @@ func TestAIAssistantChatFlow(t *testing.T) {
 	}
 	pumpProposal(t, driver)
 	clickID(t, driver, aiChatClearID)
-	if len(state.aiChat.messages) != 0 || state.aiTicker.done != nil || state.aiChat.cancel != nil {
+	if len(state.aiChat.messages) != 0 || state.ai.ticker.done != nil || state.aiChat.cancel != nil {
 		t.Fatal("clear did not reset chat and stop the stream")
 	}
 }
 
 func configureAIAssistantTest(state *model, endpoint string) {
-	state.aiConfig.Provider, state.aiConfig.BaseURL, state.aiConfig.Model = "openai", endpoint, "test-model"
-	state.aiConfig.ProviderName = "OpenAI"
+	state.ai.config.Provider, state.ai.config.BaseURL, state.ai.config.Model = "openai", endpoint, "test-model"
+	state.ai.config.ProviderName = "OpenAI"
 }
 
 func aiAssistantLayoutDriver(t *testing.T) (*model, *app.Driver, func(string)) {
@@ -331,7 +331,7 @@ func TestAIAssistantStreamTickerAndUnchangedReview(t *testing.T) {
 	t.Cleanup(state.shutdownBackground)
 	stopFirst := state.beginAIStream()
 	stopSecond := state.beginAIStream()
-	done := state.aiTicker.done
+	done := state.ai.ticker.done
 	stopFirst()
 	select {
 	case <-done:
@@ -345,16 +345,16 @@ func TestAIAssistantStreamTickerAndUnchangedReview(t *testing.T) {
 		t.Fatal("ticker was not joined on the last stream")
 	}
 	state.beginAIStream()
-	done = state.aiTicker.done
+	done = state.ai.ticker.done
 	state.shutdownBackground()
 	select {
 	case <-done:
 	default:
 		t.Fatal("shutdown did not join the ticker")
 	}
-	state.aiConfig.Provider = "openai"
+	state.ai.config.Provider = "openai"
 	proposal := editproposal.Proposal{ID: "same", Source: editproposal.SourceAI, OriginalText: "same", ProposedText: "same", Status: editproposal.StatusPending}
-	state.aiReplay = map[string]aiRunParams{proposal.ID: {}}
+	state.ai.replay = map[string]aiRunParams{proposal.ID: {}}
 	review := &proposalReview{}
 	buttons := state.editProposalButtons(proposal, review)
 	if len(buttons) != 2 || buttons[0].action != proposalReject || buttons[1].action != proposalRegenerate {
@@ -404,7 +404,7 @@ func TestAIAssistantNarrowToolbarNoOverlap(t *testing.T) {
 	t.Cleanup(state.shutdownBackground)
 	state.mode = renderedMode
 	state.sidebar = true
-	state.sidebarWidth = 210
+	state.chrome.sidebarWidth = 210
 	var canvas gfx.Canvas
 	session, err := headless.Open(newConfig(state), &canvas, headless.Options{Scale: 2})
 	if err != nil {
@@ -475,7 +475,7 @@ func TestAIAssistantSwitcherChangesProviderAndModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.aiStore = &aiclient.Store{Path: filepath.Join(aiDir, "private", "ai.json")}
+	state.ai.store = &aiclient.Store{Path: filepath.Join(aiDir, "private", "ai.json")}
 	cfg := aiclient.DefaultConfig()
 	cfg.Providers = []aiclient.AIProviderProfile{
 		{ID: "p-alpha", Name: "Alpha API", Provider: "openai", BaseURL: srvA.URL, Model: "alpha-fast"},
@@ -497,11 +497,11 @@ func TestAIAssistantSwitcherChangesProviderAndModel(t *testing.T) {
 
 	clickID(t, driver, aiSwitcherProviderIDs.At(1))
 	pumpAIUntil(t, driver, func() bool {
-		return state.aiConfig.ActiveProviderID == "p-beta" && hasText(driver, "beta-reason")
+		return state.ai.config.ActiveProviderID == "p-beta" && hasText(driver, "beta-reason")
 	})
 	clickID(t, driver, aiSwitcherModelIDs.At(1))
-	if state.aiSwitcher.open || state.aiConfig.Model != "beta-reason" || state.aiConfig.Providers[1].Model != "beta-reason" {
-		t.Fatalf("switcher did not persist selected model: open=%v model=%q profiles=%+v", state.aiSwitcher.open, state.aiConfig.Model, state.aiConfig.Providers)
+	if state.ai.switcher.open || state.ai.config.Model != "beta-reason" || state.ai.config.Providers[1].Model != "beta-reason" {
+		t.Fatalf("switcher did not persist selected model: open=%v model=%q profiles=%+v", state.ai.switcher.open, state.ai.config.Model, state.ai.config.Providers)
 	}
 
 	clickID(t, driver, aiChatToggleID)
@@ -510,16 +510,16 @@ func TestAIAssistantSwitcherChangesProviderAndModel(t *testing.T) {
 	clickID(t, driver, aiBarSwitcherID)
 	pumpAIUntil(t, driver, func() bool { return hasText(driver, "beta-mini") })
 	clickID(t, driver, aiSwitcherModelIDs.At(0))
-	if state.aiSwitcher.open || state.aiConfig.Model != "beta-mini" || driver.Snapshot().Focused != aiInputID {
-		t.Fatalf("aiBar switcher failed to switch model cleanly: open=%v model=%q focus=%v", state.aiSwitcher.open, state.aiConfig.Model, driver.Snapshot().Focused)
+	if state.ai.switcher.open || state.ai.config.Model != "beta-mini" || driver.Snapshot().Focused != aiInputID {
+		t.Fatalf("aiBar switcher failed to switch model cleanly: open=%v model=%q focus=%v", state.ai.switcher.open, state.ai.config.Model, driver.Snapshot().Focused)
 	}
 }
 
 func TestAIAssistantSummonInFlowchartAndTable(t *testing.T) {
 	state, driver, capture := aiAssistantLayoutDriver(t)
 	t.Cleanup(state.shutdownBackground)
-	state.aiConfig.Provider = "openai"
-	state.aiConfig.ProviderName = "Codex"
+	state.ai.config.Provider = "openai"
+	state.ai.config.ProviderName = "Codex"
 	const flowchartBody = `flowchart TD
     A["一个模糊的想法"] --> B
 

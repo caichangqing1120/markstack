@@ -216,12 +216,12 @@ func TestBlockedFileMenuSaveKeepsCompositionAndFocus(t *testing.T) {
 				}
 
 				pressID(t, driver, fileMenuID)
-				if state.fileMenuOpen {
+				if state.chrome.fileMenuOpen {
 					t.Fatal("the File menu opened on press instead of release")
 				}
 				requireNativeComposition(t, driver, owner, initial, action.name+" File trigger press")
 				releaseID(t, driver, fileMenuID)
-				if !state.fileMenuOpen {
+				if !state.chrome.fileMenuOpen {
 					t.Fatal("the File menu did not open")
 				}
 				if _, requested := driver.LastSaveFileRequest(); requested {
@@ -236,7 +236,7 @@ func TestBlockedFileMenuSaveKeepsCompositionAndFocus(t *testing.T) {
 					t.Fatalf("%s did not extend the composition through the open popup", action.name)
 				}
 				requireCompositionExtended(t, action.name+" open popup", initial, continued)
-				if !state.fileMenuOpen {
+				if !state.chrome.fileMenuOpen {
 					t.Fatalf("%s closed the File menu during composition", action.name)
 				}
 				requireNativeComposition(t, driver, owner, continued, action.name+" composition while menu open")
@@ -245,12 +245,12 @@ func TestBlockedFileMenuSaveKeepsCompositionAndFocus(t *testing.T) {
 				}
 
 				pressID(t, driver, action.id)
-				if !state.fileMenuOpen {
+				if !state.chrome.fileMenuOpen {
 					t.Fatalf("%s closed the File menu on press", action.name)
 				}
 				requireNativeComposition(t, driver, owner, continued, action.name+" menu item press")
 				releaseID(t, driver, action.id)
-				if state.fileMenuOpen {
+				if state.chrome.fileMenuOpen {
 					t.Fatalf("%s left the File menu open", action.name)
 				}
 				if state.message != session.ErrCompositionPending.Error() {
@@ -390,7 +390,7 @@ func TestBlockedFileMenuSaveRestoresFocusAfterDirectActivation(t *testing.T) {
 				}
 
 				clickID(t, driver, fileMenuID)
-				if !state.fileMenuOpen {
+				if !state.chrome.fileMenuOpen {
 					t.Fatal("the File menu did not open")
 				}
 				focusMenuActionByTab(t, driver, action.id)
@@ -404,7 +404,7 @@ func TestBlockedFileMenuSaveRestoresFocusAfterDirectActivation(t *testing.T) {
 				if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 					t.Fatal(err)
 				}
-				if state.fileMenuOpen {
+				if state.chrome.fileMenuOpen {
 					t.Fatalf("%s left the File menu open", action.name)
 				}
 				if state.message != session.ErrCompositionPending.Error() {

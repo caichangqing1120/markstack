@@ -46,7 +46,7 @@ func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui
 				canvas.HitWithOptions(taskChecks.At(task.index), ui.Rect{X: a.X, Y: a.Y, Width: max(12, b.X-a.X), Height: a.Height}, task.label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: task.checked})
 				continue
 			}
-			if state.rich.reveal != nil && state.rich.reveal.prefix {
+			if state.rich.revealState.active != nil && state.rich.revealState.active.prefix {
 				continue
 			}
 		}

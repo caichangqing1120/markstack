@@ -40,20 +40,20 @@ var (
 )
 
 func (state *model) toggleAppearancePopover(anchor ui.Rect) {
-	if state.appearanceOpen {
-		state.appearanceOpen = false
+	if state.chrome.appearanceOpen {
+		state.chrome.appearanceOpen = false
 		return
 	}
-	state.fileMenuOpen = false
-	state.formatMenu = markdownMenu{}
-	state.statsOpen = false
-	state.appearanceOpen = true
-	state.appearanceAnchor = anchor
+	state.chrome.fileMenuOpen = false
+	state.chrome.formatMenu = markdownMenu{}
+	state.chrome.statsOpen = false
+	state.chrome.appearanceOpen = true
+	state.chrome.appearanceAnchor = anchor
 	state.invalidator.Invalidate()
 }
 
 func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
-	if !state.appearanceOpen {
+	if !state.chrome.appearanceOpen {
 		return
 	}
 	local := state.local
@@ -61,8 +61,8 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	const width = float32(288)
 	const pad = float32(14)
 	const height = float32(428)
-	x := max(8, min(state.appearanceAnchor.X+state.appearanceAnchor.Width-width, viewport.Width-width-8))
-	y := state.appearanceAnchor.Y + state.appearanceAnchor.Height + 6
+	x := max(8, min(state.chrome.appearanceAnchor.X+state.chrome.appearanceAnchor.Width-width, viewport.Width-width-8))
+	y := state.chrome.appearanceAnchor.Y + state.chrome.appearanceAnchor.Height + 6
 	if y+height > viewport.Height-8 {
 		y = max(8, viewport.Height-height-8)
 	}
@@ -75,7 +75,7 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 
 	canvas.HitWithOptions(appearanceBackdropID, viewport, local("关闭外观面板", "Close appearance panel"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
 	if canvas.Clicked(appearanceBackdropID) {
-		state.appearanceOpen = false
+		state.chrome.appearanceOpen = false
 		state.focusRequest = appearancePopoverID
 		return
 	}
@@ -206,12 +206,12 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 }
 
 func (state *model) paintStatsPopover(canvas *gfx.Canvas, palette colors, viewport ui.Rect, statusHeight float32) {
-	if !state.statsOpen {
+	if !state.chrome.statsOpen {
 		return
 	}
 	current := state.session.Current()
 	if current == nil {
-		state.statsOpen = false
+		state.chrome.statsOpen = false
 		return
 	}
 	source := current.Editor.CommittedString()
@@ -262,7 +262,7 @@ func (state *model) paintStatsPopover(canvas *gfx.Canvas, palette colors, viewpo
 		goalSectionH = 98
 	}
 	height := float32(len(rows))*rowH + 44 + goalSectionH
-	anchor := state.statsAnchor
+	anchor := state.chrome.statsAnchor
 	x := max(8, min(anchor.X+anchor.Width-width, viewport.Width-width-12))
 	y := max(8, viewport.Height-statusHeight-height-8)
 	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
@@ -271,7 +271,7 @@ func (state *model) paintStatsPopover(canvas *gfx.Canvas, palette colors, viewpo
 	defer canvas.PopLayer()
 	canvas.HitWithOptions(statusStatsBackdropID, viewport, local("关闭统计浮层", "Close statistics"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
 	if canvas.Clicked(statusStatsBackdropID) {
-		state.statsOpen = false
+		state.chrome.statsOpen = false
 		return
 	}
 	paintPopoverSurface(canvas, palette, box)

@@ -203,10 +203,10 @@ func TestSettingsSyncRestoresAIImageHostSurvivesCloseAndAutoSyncs(t *testing.T) 
 	aiCfg.Provider = "openai"
 	aiCfg.APIKey = "sk-sync-roundtrip"
 	aiCfg.Model = "gpt-5.4"
-	if err := state.aiStore.Save(aiCfg); err != nil {
+	if err := state.ai.store.Save(aiCfg); err != nil {
 		t.Fatal(err)
 	}
-	state.aiConfig = aiCfg
+	state.ai.config = aiCfg
 	hostCfg := imagehost.DefaultConfig()
 	hostCfg.Mode = "http"
 	hostCfg.HTTP.Endpoint = "https://img.example.com/upload"
@@ -251,15 +251,15 @@ func TestSettingsSyncRestoresAIImageHostSurvivesCloseAndAutoSyncs(t *testing.T) 
 	}
 
 	// Overwrite local AI, image host & local asset state, then restore.
-	state.aiConfig = aiclient.DefaultConfig()
+	state.ai.config = aiclient.DefaultConfig()
 	state.imageHost.cfg = imagehost.DefaultConfig()
 	_ = os.Remove(richPath)
 	_ = os.Remove(assetPath)
 	if err := state.applyRestoredFiles(files); err != nil {
 		t.Fatal(err)
 	}
-	if state.aiConfig.Model != "gpt-5.4" || state.imageHost.cfg.HTTP.Endpoint != "https://img.example.com/upload" {
-		t.Fatalf("restored configs mismatch: ai=%q host=%q", state.aiConfig.Model, state.imageHost.cfg.HTTP.Endpoint)
+	if state.ai.config.Model != "gpt-5.4" || state.imageHost.cfg.HTTP.Endpoint != "https://img.example.com/upload" {
+		t.Fatalf("restored configs mismatch: ai=%q host=%q", state.ai.config.Model, state.imageHost.cfg.HTTP.Endpoint)
 	}
 	if restoredAsset, err := os.ReadFile(assetPath); err != nil || string(restoredAsset) != "local-image-bytes" {
 		t.Fatalf("expected restored local image asset, got %q err=%v", string(restoredAsset), err)

@@ -74,7 +74,7 @@ func TestM12ToolbarLayoutAndVisibility(t *testing.T) {
 		t.Fatal("toolbar should be checked by default")
 	}
 	clickID(t, driver, viewMenuItems.At(5))
-	if !state.preferences.HideFormatBar || m3HasHit(driver, formatBoldID) || state.formatBarRect.Height != 0 {
+	if !state.preferences.HideFormatBar || m3HasHit(driver, formatBoldID) || state.chrome.formatBarRect.Height != 0 {
 		t.Fatal("hide toolbar did not collapse the formatting strip")
 	}
 	clickID(t, driver, viewMenuID)
@@ -161,7 +161,7 @@ func TestM12TopMenusKeyboardPointerAndCheckmarks(t *testing.T) {
 	if err := driver.Click(700, 470); err != nil {
 		t.Fatal(err)
 	}
-	if !state.formatMenu.trigger.IsZero() {
+	if !state.chrome.formatMenu.trigger.IsZero() {
 		t.Fatal("outside click did not dismiss menu")
 	}
 	clickID(t, driver, viewMenuID)
@@ -333,7 +333,7 @@ func TestM12SourceShortcutsAndMenuRespectIME(t *testing.T) {
 	}
 	m12Chord(t, driver, primaryModifier(), '3')
 	requireNativeComposition(t, driver, sourceID, before, "heading shortcut")
-	if current.Editor.CommittedString() != "Body\n" || !state.formatMenu.trigger.IsZero() {
+	if current.Editor.CommittedString() != "Body\n" || !state.chrome.formatMenu.trigger.IsZero() {
 		t.Fatal("formatting committed preedit or opened a menu during composition")
 	}
 	current.Editor.CancelComposition()
@@ -356,8 +356,8 @@ func TestM12SourceShortcutsAndMenuRespectIME(t *testing.T) {
 	if state.showTabBar() {
 		barTop = documentTop
 	}
-	if !state.linkOpen || driver.Snapshot().Focused != linkInputID || state.linkRect.Y < barTop+formatBarHeight {
-		t.Fatalf("source link did not open below the toolbar: %+v", state.linkRect)
+	if !state.chrome.linkOpen || driver.Snapshot().Focused != linkInputID || state.chrome.linkRect.Y < barTop+formatBarHeight {
+		t.Fatalf("source link did not open below the toolbar: %+v", state.chrome.linkRect)
 	}
 	if err := driver.Type("https://example.invalid"); err != nil {
 		t.Fatal(err)

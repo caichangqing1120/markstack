@@ -43,7 +43,7 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
-	state.snapshots.Dir = filepath.Join(privDir, "snapshots")
+	state.persistence.snapshots.Dir = filepath.Join(privDir, "snapshots")
 
 	var canvas gfx.Canvas
 	hs, err := headless.Open(newConfig(state), &canvas, headless.Options{Scale: 2})
@@ -59,11 +59,11 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 	}
 	state.preferences.Language = "zh-CN"
 	state.preferences.WritingGoalWords = 500
-	state.aiConfig = state.aiConfig.WithProfile(aiclient.AIProviderProfile{
+	state.ai.config = state.ai.config.WithProfile(aiclient.AIProviderProfile{
 		ID: "p-codex", Name: "Codex", Provider: "codex-cli", Model: "gpt-6.2-sol",
 	})
-	state.aiConfig.ActiveProviderID = "p-codex"
-	state.aiConfig = state.aiConfig.Normalize()
+	state.ai.config.ActiveProviderID = "p-codex"
+	state.ai.config = state.ai.config.Normalize()
 
 	driver := hs.Driver()
 	m5OpenWorkspace(t, driver, wsRoot)
@@ -100,18 +100,18 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 	}
 	state.recordLocalSnapshotWithReason(cur, session.SnapshotReasonAutoSave)
 	state.openLocalHistory()
-	if len(state.localHistory.entries) >= 2 {
-		state.localHistory.selected = 1
+	if len(state.panels.localHistory.entries) >= 2 {
+		state.panels.localHistory.selected = 1
 		state.syncLocalHistoryPreview()
 	}
 	capture("12-v04-history-diff-light", false)
 	capture("12-v04-history-diff-dark", true)
-	state.localHistory.open = false
+	state.panels.localHistory.open = false
 
 	// 2. Writing Goal inside Stats Popover
 	clickID(t, driver, statusStatsID)
 	capture("13-v04-stats-goal-light", false)
-	state.statsOpen = false
+	state.chrome.statsOpen = false
 
 	// 3. Media Manager with Real PNG Thumbnails, Live Split Preview & Select All
 	assetsDir := filepath.Join(wsRoot, "assets")
@@ -127,10 +127,10 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(assetsDir, "old-diagram.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	state.mediaManager.open = true
-	state.mediaManager.orphans = true
-	state.mediaManager.root = wsRoot
-	state.mediaManager.result = markdownmedia.AuditResult{
+	state.media.manager.open = true
+	state.media.manager.orphans = true
+	state.media.manager.root = wsRoot
+	state.media.manager.result = markdownmedia.AuditResult{
 		TotalBytes: 245760,
 		Referenced: []markdownmedia.AuditedImage{{Relative: "assets/cover.png", Bytes: 120000, Documents: []string{"v04-showcase.md"}}},
 		Orphans: []markdownmedia.AuditedImage{
@@ -138,7 +138,7 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 			{Relative: "assets/old-diagram.svg", Bytes: 43840},
 		},
 	}
-	state.mediaManager.selected = map[string]bool{"assets/unused-hero.png": true}
+	state.media.manager.selected = map[string]bool{"assets/unused-hero.png": true}
 	capture("14-v04-media-orphans-light", false)
 	state.closeMediaManager()
 

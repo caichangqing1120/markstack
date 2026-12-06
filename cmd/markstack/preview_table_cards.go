@@ -414,8 +414,8 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 	if state.preview.formulas != nil && state.preview.formulas[&spans[0]] != nil {
 		return false
 	}
-	if state.markdownMediaID == current.ID && state.markdownMediaPath == current.Path && state.markdownMediaBlocks != nil && state.markdownMediaSource == state.preview.source {
-		state.markdownMediaSource = source
+	if state.media.markdownID == current.ID && state.media.markdownPath == current.Path && state.media.markdownBlocks != nil && state.media.markdownSource == state.preview.source {
+		state.media.markdownSource = source
 	} else {
 		state.markdownPreviewImages(current)
 	}
@@ -443,6 +443,6 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 		state.preview.inlineSource = ""
 		state.preview.sourceInlines = nil
 	}
-	state.preview.updateLocalBlockLayout(canvas, components.MarkdownStyle{Size: readingSize, LineHeight: bodyLineHeight, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns}, &state.parsed, ri, width, state.markdownMediaBlocks, state.markdownInlineBlocks, source)
+	state.preview.updateLocalBlockLayout(canvas, components.MarkdownStyle{Size: readingSize, LineHeight: bodyLineHeight, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns}, &state.parsed, ri, width, state.media.markdownBlocks, state.media.markdownInlineBlocks, source)
 	return true
 }

@@ -52,8 +52,8 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		perfTracePhase("recovery", tRec, "")
 	}()
 	defer state.scheduleAutoSave()
-	state.paneViewport = size.Width
-	state.dropHeight = size.Height
+	state.chrome.paneViewport = size.Width
+	state.chrome.dropHeight = size.Height
 	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind && state.mode == splitMode {
 		state.mode = renderedMode
 	}
@@ -93,7 +93,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	if sidebarOpen {
 		state.paintSidebar(canvas, theme, palette, ui.Rect{X: 0, Y: 0, Width: sidebarWidth, Height: size.Height - statusHeight})
 	} else {
-		state.treeRect = ui.Rect{}
+		state.tree.rect = ui.Rect{}
 		state.workspaceSearch.rect = ui.Rect{}
 		state.workspaceSearch.resultsRect = ui.Rect{}
 	}
@@ -106,7 +106,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		contentY += tabBarHeight
 	}
 	content := ui.Rect{X: main.X, Y: contentY, Width: main.Width, Height: max(0, size.Height-contentY-statusHeight)}
-	state.formatBarRect = ui.Rect{}
+	state.chrome.formatBarRect = ui.Rect{}
 	if state.formatBarVisible() {
 		state.paintFormattingToolbar(canvas, palette, ui.Rect{X: main.X, Y: content.Y, Width: main.Width, Height: formatBarHeight})
 		content.Y += formatBarHeight
@@ -119,7 +119,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	editorBounds = state.paintDocumentBanners(canvas, palette, editorBounds)
 	state.paintDocument(canvas, theme, palette, editorBounds)
 	state.outlinePanel.filterRect, state.outlinePanel.rowsRect = ui.Rect{}, ui.Rect{}
-	state.backlinks.rows = ui.Rect{}
+	state.panels.backlinks.rows = ui.Rect{}
 	state.tags.rows, state.tags.renameRect = ui.Rect{}, ui.Rect{}
 	state.aiChat.messagesRect = ui.Rect{}
 	if outlineWidth > 0 {
@@ -138,7 +138,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintAIMentionPopup(canvas, palette, viewport)
 	state.paintAISwitcher(canvas, palette, viewport)
 	state.paintPaneResize(canvas, size, sidebarWidth, outlineWidth, statusHeight, topBarHeight)
-	if !state.focusRequest.IsZero() && state.focusRequest != aiChatInputID && (state.focusRequest == renderedModeID || state.focusRequest == renderedSelectionID || state.focusRequest == readModeID || state.sourceRect.Width > 0 || state.rich.rect.Width > 0 || state.html.inputRect.Width > 0 || state.findRect.Width > 0 || state.linkRect.Width > 0 || state.workspaceSearch.rect.Width > 0 || state.treeNameRect.Width > 0 || state.outlinePanel.filterRect.Width > 0 || state.vaultGraph.filterRect.Width > 0 || state.manuscriptBinder.titleRect.Width > 0 || state.tags.renameRect.Width > 0 || state.codeBlock.active || state.table.active || state.imageInspector.open) {
+	if !state.focusRequest.IsZero() && state.focusRequest != aiChatInputID && (state.focusRequest == renderedModeID || state.focusRequest == renderedSelectionID || state.focusRequest == readModeID || state.sourceRect.Width > 0 || state.rich.rect.Width > 0 || state.html.inputRect.Width > 0 || state.find.rect.Width > 0 || state.chrome.linkRect.Width > 0 || state.workspaceSearch.rect.Width > 0 || state.tree.nameRect.Width > 0 || state.outlinePanel.filterRect.Width > 0 || state.panels.vaultGraph.filterRect.Width > 0 || state.panels.manuscriptBinder.titleRect.Width > 0 || state.tags.renameRect.Width > 0 || state.codeBlock.active || state.table.active || state.media.imageInspector.open) {
 		_, eventPass := canvas.ClickTarget()
 		if !eventPass {
 			if state.focusReset {
@@ -158,8 +158,8 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	} else if state.session.Current() != nil {
 		state.paintAutoSavePill(canvas, palette, sidebarWidth+14, size.Height-statusBarHeight, state.autoSavePillWidth(canvas, palette))
 	}
-	if state.fileMenuOpen {
-		if state.topExportOpen {
+	if state.chrome.fileMenuOpen {
+		if state.chrome.topExportOpen {
 			state.paintTopExportMenu(canvas, viewport)
 		} else {
 			state.paintFileMenu(canvas, palette, viewport)
@@ -168,7 +168,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintMarkdownMenu(canvas, theme, palette, viewport)
 	state.paintAppearancePopover(canvas, theme, palette, viewport)
 	state.paintStatsPopover(canvas, palette, viewport, statusHeight)
-	if state.recentOpen {
+	if state.persistence.recentOpen {
 		state.paintRecentPanel(canvas, palette, viewport)
 	}
 	state.paintHoverPagePreview(canvas, theme, palette, viewport)
@@ -183,7 +183,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintChangesetModal(canvas, palette, viewport)
 	state.paintQuickCaptureModal(canvas, theme, palette, viewport)
 	state.paintConfirmation(canvas, palette, viewport)
-	if state.fileAction == fileActionTrashConfirm {
+	if state.tree.fileAction == fileActionTrashConfirm {
 		state.paintTreeTrashConfirmation(canvas, palette, viewport)
 	}
 	state.paintImageInspector(canvas, theme, palette, size)
@@ -192,9 +192,9 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintDiskReloadConfirmation(canvas, palette, viewport)
 	state.paintPresentationOverlay(canvas, theme, palette, viewport)
 	state.paintRenderedContextMenu(canvas, theme, viewport)
-	if state.palette.query == nil && !state.fileMenuOpen && !state.appearanceOpen && !state.statsOpen && !state.gutter.menuOpen && state.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.recentOpen && !state.localHistory.open && !state.sync.conflictModal.open && !state.presentation.open && !state.vaultHealth.open && !state.vaultGraph.open && !state.manuscriptBinder.open && !state.hoverPreview.open && !state.changeset.open && state.session.Pending() == nil && state.fileAction != fileActionTrashConfirm && !state.imageInspector.open && !state.mediaManager.open && state.diskWatch.confirm == nil {
-		state.chromeTooltip.ShowOnFocus()
-		state.chromeTooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
+	if state.palette.query == nil && !state.chrome.fileMenuOpen && !state.chrome.appearanceOpen && !state.chrome.statsOpen && !state.gutter.menuOpen && state.chrome.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.persistence.recentOpen && !state.panels.localHistory.open && !state.sync.conflictModal.open && !state.panels.presentation.open && !state.panels.vaultHealth.open && !state.panels.vaultGraph.open && !state.panels.manuscriptBinder.open && !state.panels.hoverPreview.open && !state.panels.changeset.open && state.session.Pending() == nil && state.tree.fileAction != fileActionTrashConfirm && !state.media.imageInspector.open && !state.media.manager.open && state.persistence.diskWatch.confirm == nil {
+		state.chrome.tooltip.ShowOnFocus()
+		state.chrome.tooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
 	}
 	state.paintCommandPalette(canvas, theme, palette, viewport)
 	state.paintToast(canvas, palette, viewport, statusHeight)
@@ -286,12 +286,12 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 		closeSingleW = 18
 	}
 
-	if state.nativeMenuActive {
+	if state.chrome.nativeMenuActive {
 		fileBtn := next(controlWidth)
-		if !state.topExportOpen {
-			state.fileMenuAnchor = fileBtn
+		if !state.chrome.topExportOpen {
+			state.chrome.fileMenuAnchor = fileBtn
 		}
-		iconButton(canvas, fileMenuID, icons.Menu, "", local("文件与文档菜单", "File menu"), fileBtn, state.fileMenuOpen && !state.topExportOpen, false, palette, func() { state.toggleFilePopover(false, fileBtn) })
+		iconButton(canvas, fileMenuID, icons.Menu, "", local("文件与文档菜单", "File menu"), fileBtn, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, false, palette, func() { state.toggleFilePopover(false, fileBtn) })
 		if !showTabs {
 			iconButton(canvas, newFileID, icons.Plus, "", state.keybindingHint(local("新建文档", "New document"), keybindings.FileNew), next(controlWidth), false, false, palette, state.newDocumentFromControl)
 		}
@@ -323,14 +323,14 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 			}
 		}
 		file := next(menuWidths[0])
-		if !state.topExportOpen {
-			state.fileMenuAnchor = file
+		if !state.chrome.topExportOpen {
+			state.chrome.fileMenuAnchor = file
 		}
 		fileLabel := menuLabels[0]
 		if file.Width < canvas.TextWidthWeight(fileLabel, menuSize, gfx.WeightMedium)+4 {
-			iconButton(canvas, fileMenuID, icons.Menu, "", fileLabel, file, state.fileMenuOpen && !state.topExportOpen, false, palette, func() { state.toggleFilePopover(false, file) })
+			iconButton(canvas, fileMenuID, icons.Menu, "", fileLabel, file, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, false, palette, func() { state.toggleFilePopover(false, file) })
 		} else {
-			button(canvas, fileMenuID, fileLabel, file, state.fileMenuOpen && !state.topExportOpen, palette, func() { state.toggleFilePopover(false, file) })
+			button(canvas, fileMenuID, fileLabel, file, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, palette, func() { state.toggleFilePopover(false, file) })
 		}
 		state.paintTopMenuTriggers(canvas, palette, next, [4]float32{menuWidths[1], menuWidths[2], menuWidths[3], menuWidths[4]})
 		if !showTabs {
@@ -461,18 +461,18 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 
 	// Paint Right Cluster
 	left = rightStart
-	iconButton(canvas, findDocumentID, icons.Search, "", state.keybindingHint(local("文内查找", "Find in document"), keybindings.SearchDocument), next(controlWidth), state.findOpen, false, palette, state.openDocumentFind)
+	iconButton(canvas, findDocumentID, icons.Search, "", state.keybindingHint(local("文内查找", "Find in document"), keybindings.SearchDocument), next(controlWidth), state.find.open, false, palette, state.openDocumentFind)
 
 	aaBounds := next(controlWidth)
-	iconButton(canvas, appearancePopoverID, icons.Type, "", local("外观、主题与字号排版", "Appearance, theme & typography"), aaBounds, state.appearanceOpen, false, palette, func() {
+	iconButton(canvas, appearancePopoverID, icons.Type, "", local("外观、主题与字号排版", "Appearance, theme & typography"), aaBounds, state.chrome.appearanceOpen, false, palette, func() {
 		state.toggleAppearancePopover(aaBounds)
 	})
 
 	exportBounds := next(controlWidth)
-	if state.topExportOpen {
-		state.fileMenuAnchor = exportBounds
+	if state.chrome.topExportOpen {
+		state.chrome.fileMenuAnchor = exportBounds
 	}
-	iconButton(canvas, topExportMenuID, icons.FileDown, "", local("导出 PDF / DOCX / HTML", "Export PDF / DOCX / HTML"), exportBounds, state.fileMenuOpen && state.topExportOpen, !state.canUseViewMode(renderedMode), palette, func() { state.toggleFilePopover(true, exportBounds) })
+	iconButton(canvas, topExportMenuID, icons.FileDown, "", local("导出 PDF / DOCX / HTML", "Export PDF / DOCX / HTML"), exportBounds, state.chrome.fileMenuOpen && state.chrome.topExportOpen, !state.canUseViewMode(renderedMode), palette, func() { state.toggleFilePopover(true, exportBounds) })
 	iconButton(canvas, settingsToggleID, icons.Settings2, "", state.keybindingHint(local("设置", "Settings"), keybindings.AppSettings), next(controlWidth), state.settingsOpen, false, palette, func() {
 		if state.settingsOpen {
 			state.settingsOpen = false
@@ -506,24 +506,24 @@ func (state *model) setViewMode(mode viewMode) {
 		state.readingSelection.Clear()
 		state.readingDragging = false
 	}
-	state.fontWheelDelta = 0
+	state.chrome.fontWheelDelta = 0
 	if mode == editMode || mode == splitMode {
 		state.deferEditingFocus()
 	}
 }
 
 func (state *model) toggleFilePopover(export bool, anchor ui.Rect) {
-	state.formatMenu = markdownMenu{}
-	state.appearanceOpen = false
-	state.statsOpen = false
-	state.fileMenuOpen = !state.fileMenuOpen || state.topExportOpen != export
-	state.topExportOpen = export
-	state.fileMenuAnchor = anchor
-	state.fileMenuScroll = components.MenuScroll{}
+	state.chrome.formatMenu = markdownMenu{}
+	state.chrome.appearanceOpen = false
+	state.chrome.statsOpen = false
+	state.chrome.fileMenuOpen = !state.chrome.fileMenuOpen || state.chrome.topExportOpen != export
+	state.chrome.topExportOpen = export
+	state.chrome.fileMenuAnchor = anchor
+	state.chrome.fileMenuScroll = components.MenuScroll{}
 }
 
 func (state *model) fileMenuTrigger() gfx.ID {
-	if state.topExportOpen {
+	if state.chrome.topExportOpen {
 		return topExportMenuID
 	}
 	return fileMenuID
@@ -542,18 +542,18 @@ var (
 
 func (state *model) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Rect) {
 	const width = 224
-	anchor := state.fileMenuAnchor
+	anchor := state.chrome.fileMenuAnchor
 	box := ui.Rect{X: max(4, anchor.X+anchor.Width-width), Y: topBarHeight, Width: width, Height: 214}
 	theme, _ := state.look()
 	theme.Metrics.FontSizeM = state.uiSize(14)
-	options := components.DropdownMenuOptions{Layer: 9, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.fileMenuScroll, RowHeight: 26}
+	options := components.DropdownMenuOptions{Layer: 9, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.chrome.fileMenuScroll, RowHeight: 26}
 	if state.pendingCompositionFocus().IsZero() {
 		options.Scope = fileMenuScope
 	}
 	menu := components.BeginDropdownMenu(canvas, theme, box, options)
 	defer menu.End()
 	if canvas.Clicked(fileMenuBackdropID) {
-		state.fileMenuOpen = false
+		state.chrome.fileMenuOpen = false
 		state.focusRequest = topExportMenuID
 		if focus := state.pendingCompositionFocus(); !focus.IsZero() {
 			state.focusRequest = focus
@@ -574,7 +574,7 @@ func (state *model) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Rect) {
 	} {
 		menu.AddItem(components.DropdownMenuItem{ID: item.id, Label: item.label, Icon: item.icon})
 		if canvas.Clicked(item.id) {
-			state.fileMenuOpen = false
+			state.chrome.fileMenuOpen = false
 			state.runFileMenuEditingAction(item.action)
 		}
 	}
@@ -597,7 +597,7 @@ func (state *model) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Rect) {
 		Icon:  icons.Settings2,
 	})
 	if canvas.Clicked(topExportSettingsID) {
-		state.fileMenuOpen = false
+		state.chrome.fileMenuOpen = false
 		state.openSettingsSection(settingsWriting)
 	}
 }
@@ -606,17 +606,17 @@ func (state *model) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport u
 	theme, _ := state.look()
 	theme.Metrics.FontSizeM = state.uiSize(14)
 	local := state.local
-	anchor := state.fileMenuAnchor
+	anchor := state.chrome.fileMenuAnchor
 	box := ui.Rect{X: max(4, anchor.X+anchor.Width/2-36), Y: topBarHeight + 4, Width: 248, Height: min(viewport.Height-topBarHeight-12, 646)}
 	compositionFocus := state.pendingCompositionFocus()
-	options := components.DropdownMenuOptions{Layer: 9, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.fileMenuScroll, RowHeight: 23}
+	options := components.DropdownMenuOptions{Layer: 9, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.chrome.fileMenuScroll, RowHeight: 23}
 	if compositionFocus == (gfx.ID{}) {
 		options.Scope = fileMenuScope
 	}
 	menu := components.BeginDropdownMenu(canvas, theme, box, options)
 	defer menu.End()
 	if canvas.Clicked(fileMenuBackdropID) {
-		state.fileMenuOpen = false
+		state.chrome.fileMenuOpen = false
 		state.focusRequest = fileMenuID
 		if compositionFocus != (gfx.ID{}) {
 			state.focusRequest = compositionFocus
@@ -669,7 +669,7 @@ func (state *model) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport u
 		}
 		menu.AddItem(option)
 		if enabled && canvas.Clicked(id) {
-			state.fileMenuOpen = false
+			state.chrome.fileMenuOpen = false
 			item.action()
 		}
 		switch id {
@@ -679,7 +679,7 @@ func (state *model) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport u
 	}
 	if compositionFocus != (gfx.ID{}) {
 		canvas.RequestFocus(compositionFocus)
-		if !state.fileMenuOpen && state.focusRequest == compositionFocus {
+		if !state.chrome.fileMenuOpen && state.focusRequest == compositionFocus {
 			state.focusRequest = gfx.ID{}
 		}
 		return

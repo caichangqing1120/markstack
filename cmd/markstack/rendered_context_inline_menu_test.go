@@ -69,14 +69,14 @@ func TestRenderedContextLinkReportsStaleSource(t *testing.T) {
 	}
 	openRenderedContextForTest(t, state, driver, richInputID)
 	clickID(t, driver, renderedContextItems.At(renderedContextLink))
-	if !state.linkOpen {
+	if !state.chrome.linkOpen {
 		t.Fatal("link editor did not open")
 	}
-	state.linkEditor = text.NewEditor("https://example.com")
+	state.chrome.linkEditor = text.NewEditor("https://example.com")
 	state.session.Current().Replace(source + "Tail\n")
 	state.applyLinkBlock()
-	if state.linkOpen || state.mode != renderedMode || state.session.Current().Text() != source+"Tail\n" || !strings.Contains(state.message, state.local("变化", "changed")) {
-		t.Fatalf("stale link did not report safe refusal: open=%v mode=%v source=%q message=%q", state.linkOpen, state.mode, state.session.Current().Text(), state.message)
+	if state.chrome.linkOpen || state.mode != renderedMode || state.session.Current().Text() != source+"Tail\n" || !strings.Contains(state.message, state.local("变化", "changed")) {
+		t.Fatalf("stale link did not report safe refusal: open=%v mode=%v source=%q message=%q", state.chrome.linkOpen, state.mode, state.session.Current().Text(), state.message)
 	}
 }
 
@@ -107,7 +107,7 @@ func TestRenderedContextInlineHidesCrossStyleParagraphCommands(t *testing.T) {
 				}
 			}
 			state.performRenderedContextAction(state.renderedContext, test.action)
-			if state.session.Current().Text() != source || state.mode != renderedMode || state.linkOpen || state.rich.input.Selection() != selection {
+			if state.session.Current().Text() != source || state.mode != renderedMode || state.chrome.linkOpen || state.rich.input.Selection() != selection {
 				t.Fatalf("unsafe action %d changed document, mode or selection: source=%q mode=%v selection=%+v", test.action, state.session.Current().Text(), state.mode, state.rich.input.Selection())
 			}
 		})

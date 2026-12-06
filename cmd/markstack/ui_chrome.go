@@ -33,7 +33,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 
 	if state.session.Root == "" {
 		iconButton(canvas, workspaceOpenID, icons.Search, "", local("工作区全文搜索", "Search workspace content"), ui.Rect{X: bounds.Width - 66, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, false, false, palette, state.openWorkspaceSearch)
-		state.treeNameRect = ui.Rect{}
+		state.tree.nameRect = ui.Rect{}
 		emptyTop := float32(topBarHeight + 8)
 		query := state.search.String()
 		if canvas.Focused() == searchID || state.focusRequest == searchID || query != "" {
@@ -46,8 +46,8 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 			})
 			emptyTop = searchBounds.Y + searchBounds.Height + 8
 		}
-		state.treeRect = ui.Rect{X: 8, Y: emptyTop, Width: bounds.Width - 16, Height: max(0, footerTop-emptyTop-8)}
-		state.paintEmptySidebar(canvas, palette, state.treeRect)
+		state.tree.rect = ui.Rect{X: 8, Y: emptyTop, Width: bounds.Width - 16, Height: max(0, footerTop-emptyTop-8)}
+		state.paintEmptySidebar(canvas, palette, state.tree.rect)
 		state.visible = nil
 		state.paintSidebarFooter(canvas, palette, ui.Rect{X: 0, Y: footerTop, Width: bounds.Width - 1, Height: footerHeight})
 		return
@@ -60,7 +60,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	canvas.Label(ellipsizeWeight(canvas, root, rootBounds.Width, palette.textSize(12.5), gfx.WeightSemibold), rootBounds, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightSemibold, Color: palette.ink})
 	canvas.HitWithOptions(rootSelectID, rootBounds, root, gfx.HitOptions{Role: gfx.RoleButton, Hint: local("选择工作区根目录", "Select workspace root")})
 	if canvas.Clicked(rootSelectID) {
-		state.treeSelection = ""
+		state.tree.selection = ""
 	}
 	iconButton(canvas, fileNewID, icons.FilePlus2, "", local("新建 Markdown 文件", "New Markdown file"), ui.Rect{X: bounds.Width - 88, Y: headerY, Width: 24, Height: 24}, false, false, palette, func() { state.beginFileAction(fileActionCreateFile) })
 	iconButton(canvas, folderNewID, icons.FolderPlus, "", local("新建文件夹", "New folder"), ui.Rect{X: bounds.Width - 62, Y: headerY, Width: 24, Height: 24}, false, false, palette, func() { state.beginFileAction(fileActionCreateFolder) })
@@ -80,10 +80,10 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	paintStyledButton(canvas, workspaceOpenID, local("全文", "All"), local("工作区全文搜索", "Search workspace content"), gfx.Icon{}, ui.Rect{X: searchBounds.X + searchBounds.Width + 4, Y: searchY, Width: fullSearchW, Height: 28}, btnSecondary, false, false, palette, state.openWorkspaceSearch)
 
 	treeTop := state.paintTreeInlineInput(canvas, theme, palette, bounds.Width, searchY+34)
-	state.treeRect = ui.Rect{X: 6, Y: treeTop, Width: bounds.Width - 12, Height: max(0, footerTop-treeTop-6)}
+	state.tree.rect = ui.Rect{X: 6, Y: treeTop, Width: bounds.Width - 12, Height: max(0, footerTop-treeTop-6)}
 	state.visible = state.visibleNodes(query)
 	rowH := palette.scaled(29)
-	state.treeScroll = min(state.treeScroll, max(0, float32(len(state.visible))*rowH-state.treeRect.Height))
+	state.tree.scroll = min(state.tree.scroll, max(0, float32(len(state.visible))*rowH-state.tree.rect.Height))
 
 	// Determine which single row (if any) displays inline rename/trash hover actions without ID collision
 	hovered := canvas.Hovered()
@@ -111,18 +111,18 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 			}
 		}
 	} else if hovered == treeRenameID || hovered == treeTrashID {
-		hoveredPath = state.treeActionNode
+		hoveredPath = state.tree.actionNode
 	}
 	actionPath := hoveredPath
 	if actionPath == "" {
 		actionPath = state.selectedTreeNode()
 	}
-	state.treeActionNode = actionPath
+	state.tree.actionNode = actionPath
 
-	canvas.Clip(state.treeRect)
+	canvas.Clip(state.tree.rect)
 	tree := components.BeginTree(canvas, theme, ui.Rect{
-		X: state.treeRect.X, Y: state.treeRect.Y - state.treeScroll,
-		Width: state.treeRect.Width, Height: max(state.treeRect.Height, float32(len(state.visible))*rowH),
+		X: state.tree.rect.X, Y: state.tree.rect.Y - state.tree.scroll,
+		Width: state.tree.rect.Width, Height: max(state.tree.rect.Height, float32(len(state.visible))*rowH),
 	}).RowHeight(rowH).Indent(13)
 	fileIndex, folderIndex := 0, 0
 	textSize := palette.textSize(12.5)
@@ -135,8 +135,8 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		if node.Dir {
 			index := folderIndex
 			folderIndex++
-			selected := state.treeSelection == node.Path
-			expanded := !state.collapsed[node.Path]
+			selected := state.tree.selection == node.Path
+			expanded := !state.tree.collapsed[node.Path]
 			row := tree.Item(components.TreeItem{
 				ID: folderRows.At(index), DisclosureID: folderRows.At(index + 100000), Label: node.Name,
 				Depth: uint8(max(node.Depth-1, 0)), Branch: true, Expanded: expanded, Selected: selected,
@@ -154,18 +154,18 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 			labelRect := ui.Rect{X: row.Content.X + 21, Y: row.Content.Y, Width: max(0, row.Content.Width-21-rightReserve), Height: row.Content.Height}
 			canvas.Label(ellipsizeWeight(canvas, node.Name, labelRect.Width, textSize, gfx.WeightMedium), labelRect, gfx.TextStyle{Size: textSize, Weight: gfx.WeightMedium, Color: textColor})
 			if showActions {
-				state.paintTreeRowActions(canvas, palette, ui.Rect{X: state.treeRect.X, Y: row.Content.Y, Width: state.treeRect.Width, Height: row.Content.Height}, node.Path)
+				state.paintTreeRowActions(canvas, palette, ui.Rect{X: state.tree.rect.X, Y: row.Content.Y, Width: state.tree.rect.Width, Height: row.Content.Height}, node.Path)
 			}
 			if canvas.Clicked(folderRows.At(index)) || canvas.Clicked(folderRows.At(index+100000)) {
-				state.treeSelection = node.Path
-				state.collapsed[node.Path] = !state.collapsed[node.Path]
+				state.tree.selection = node.Path
+				state.tree.collapsed[node.Path] = !state.tree.collapsed[node.Path]
 			}
 			continue
 		}
 		index := fileIndex
 		fileIndex++
 		isCurrent := state.session.Current() != nil && state.session.Current().Path == node.Path
-		selected := isCurrent || state.treeSelection == node.Path
+		selected := isCurrent || state.tree.selection == node.Path
 		row := tree.Item(components.TreeItem{ID: fileRows.At(index), Label: node.Name, Depth: uint8(node.Depth), Selected: selected})
 		icon := icons.FileText
 		if workspace.KindOf(node.Path) == workspace.CodeKind {
@@ -179,10 +179,10 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		labelRect := ui.Rect{X: row.Content.X + 23, Y: row.Content.Y, Width: max(0, row.Content.Width-23-rightReserve), Height: row.Content.Height}
 		canvas.Label(ellipsizeWeight(canvas, node.Name, labelRect.Width, textSize, weight), labelRect, gfx.TextStyle{Size: textSize, Weight: weight, Color: textColor})
 		if showActions {
-			state.paintTreeRowActions(canvas, palette, ui.Rect{X: state.treeRect.X, Y: row.Content.Y, Width: state.treeRect.Width, Height: row.Content.Height}, node.Path)
+			state.paintTreeRowActions(canvas, palette, ui.Rect{X: state.tree.rect.X, Y: row.Content.Y, Width: state.tree.rect.Width, Height: row.Content.Height}, node.Path)
 		}
 		if canvas.Clicked(fileRows.At(index)) {
-			state.treeSelection = node.Path
+			state.tree.selection = node.Path
 			state.openFile(node.Path)
 		}
 	}
@@ -195,8 +195,8 @@ func (state *model) paintSidebarFooter(canvas *gfx.Canvas, palette colors, bound
 	canvas.Fill(ui.Rect{X: bounds.X + 10, Y: bounds.Y, Width: max(0, bounds.Width-20), Height: 1}, palette.border)
 	half := (bounds.Width - 20) / 2
 	btnY := bounds.Y + (bounds.Height-26)/2
-	paintStyledButton(canvas, sidebarRecentID, local("最近", "Recent"), local("最近打开", "Open recent"), icons.History, ui.Rect{X: bounds.X + 8, Y: btnY, Width: half - 2, Height: 26}, btnGhost, state.recentOpen, false, palette, state.openRecentPanel)
-	paintStyledButton(canvas, sidebarMediaID, local("图片", "Media"), local("图片资源管理", "Manage workspace images"), icons.Image, ui.Rect{X: bounds.X + 12 + half, Y: btnY, Width: half - 2, Height: 26}, btnGhost, state.mediaManager.open, false, palette, state.openMediaManager)
+	paintStyledButton(canvas, sidebarRecentID, local("最近", "Recent"), local("最近打开", "Open recent"), icons.History, ui.Rect{X: bounds.X + 8, Y: btnY, Width: half - 2, Height: 26}, btnGhost, state.persistence.recentOpen, false, palette, state.openRecentPanel)
+	paintStyledButton(canvas, sidebarMediaID, local("图片", "Media"), local("图片资源管理", "Manage workspace images"), icons.Image, ui.Rect{X: bounds.X + 12 + half, Y: btnY, Width: half - 2, Height: 26}, btnGhost, state.media.manager.open, false, palette, state.openMediaManager)
 }
 
 var emptySidebarOpenID = controlTree.ID(page, "empty-sidebar-open-folder")
@@ -204,7 +204,7 @@ var emptySidebarOpenID = controlTree.ID(page, "empty-sidebar-open-folder")
 func (state *model) paintEmptySidebar(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
 	local := state.local
 	center := bounds.X + bounds.Width/2
-	recents := state.recents.Workspaces
+	recents := state.persistence.recents.Workspaces
 	if len(recents) > 3 {
 		recents = recents[:3]
 	}
@@ -295,7 +295,7 @@ func (state *model) visibleNodes(query string) []workspace.Node {
 			collapsedDepth = 0
 		}
 		shown = append(shown, node)
-		if node.Dir && state.collapsed[node.Path] {
+		if node.Dir && state.tree.collapsed[node.Path] {
 			collapsedDepth = node.Depth
 		}
 	}
@@ -468,9 +468,9 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		statsW := min(size.Width*.32, textWidth(statsText)+12)
 		right -= statsW
 		statsRect := ui.Rect{X: right, Y: bar.Y + 3, Width: statsW, Height: height - 6}
-		state.statsAnchor = statsRect
+		state.chrome.statsAnchor = statsRect
 		statsColor := palette.muted
-		if state.statsOpen {
+		if state.chrome.statsOpen {
 			canvas.Rounded(statsRect, radiusSM, palette.selected)
 			statsColor = palette.accent
 		} else if canvas.Hovered() == statusStatsID {
@@ -478,11 +478,11 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 			statsColor = palette.ink
 		}
 		canvas.LabelCenter(ellipsize(canvas, statsText, statsRect.Width-8, fontSize), statsRect, gfx.TextStyle{Size: fontSize, Color: statsColor})
-		canvas.HitWithOptions(statusStatsID, statsRect, local("查看文档统计详情", "View document statistics"), gfx.HitOptions{Role: gfx.RoleButton, Hint: local("点击查看详细字数与阅读时长", "Click for detailed word count and reading time"), Selected: state.statsOpen})
+		canvas.HitWithOptions(statusStatsID, statsRect, local("查看文档统计详情", "View document statistics"), gfx.HitOptions{Role: gfx.RoleButton, Hint: local("点击查看详细字数与阅读时长", "Click for detailed word count and reading time"), Selected: state.chrome.statsOpen})
 		if canvas.Clicked(statusStatsID) {
-			state.appearanceOpen = false
-			state.fileMenuOpen = false
-			state.statsOpen = !state.statsOpen
+			state.chrome.appearanceOpen = false
+			state.chrome.fileMenuOpen = false
+			state.chrome.statsOpen = !state.chrome.statsOpen
 		}
 
 		// Optional active writing-mode chips (only when enabled)
@@ -605,11 +605,11 @@ func (state *model) paintAutoSavePill(canvas *gfx.Canvas, palette colors, x, y, 
 }
 
 func (state *model) recoveryStatusWarning() string {
-	if state.recoveryLoadErr != nil {
-		return state.local("恢复快照不可用：", "Recovery snapshot unavailable: ") + state.recoveryLoadErr.Error()
+	if state.persistence.recoveryLoadErr != nil {
+		return state.local("恢复快照不可用：", "Recovery snapshot unavailable: ") + state.persistence.recoveryLoadErr.Error()
 	}
-	if state.recoveryWriteErr != nil {
-		return state.local("恢复快照失败：", "Recovery snapshot failed: ") + state.recoveryWriteErr.Error()
+	if state.persistence.recoveryWriteErr != nil {
+		return state.local("恢复快照失败：", "Recovery snapshot failed: ") + state.persistence.recoveryWriteErr.Error()
 	}
 	return ""
 }
@@ -627,7 +627,7 @@ func (state *model) paintRecoveryStatusWarning(canvas *gfx.Canvas, palette color
 func (state *model) paintConfirmation(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
 	confirmation := state.session.Pending()
 	if _, clickPass := canvas.ClickTarget(); !clickPass {
-		state.confirmationShown = confirmation
+		state.chrome.confirmationShown = confirmation
 	}
 	if confirmation == nil {
 		return
@@ -649,13 +649,13 @@ func (state *model) paintConfirmation(canvas *gfx.Canvas, palette colors, viewpo
 	canvas.Label(ellipsize(canvas, confirmation.Document.Title, width-48, state.uiSize(13)), ui.Rect{X: box.X + 24, Y: box.Y + 54, Width: width - 48, Height: 24}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.muted})
 	resolve := func(id gfx.ID, decision session.Decision) func() {
 		return func() {
-			press := state.confirmationPress
-			state.confirmationPress = nil
+			press := state.chrome.confirmationPress
+			state.chrome.confirmationPress = nil
 			byKey := canvas.ClickedByKey(id)
 			if byKey {
-				press = state.confirmationShown
+				press = state.chrome.confirmationShown
 			}
-			if press != nil && *press == *confirmation && (byKey || state.confirmationButton == id) {
+			if press != nil && *press == *confirmation && (byKey || state.chrome.confirmationButton == id) {
 				state.resolve(decision)
 			}
 		}

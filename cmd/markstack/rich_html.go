@@ -281,8 +281,8 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 					}
 				}
 			}
-			if state.findOpen && state.findMode == state.mode && value == leaf.Visible {
-				for matchIndex, match := range state.findVisual {
+			if state.find.open && state.find.mode == state.mode && value == leaf.Visible {
+				for matchIndex, match := range state.find.visual {
 					if match.block != blockIndex {
 						continue
 					}
@@ -293,7 +293,7 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 					}
 					color := palette.accent
 					color.Alpha = 0.18
-					if matchIndex == state.findIndex {
+					if matchIndex == state.find.index {
 						color.Alpha = 0.36
 					}
 					for _, span := range canvas.TextSelectionStyle(nil, value[start:end], style, from-start, to-start) {

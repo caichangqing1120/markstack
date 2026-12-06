@@ -30,10 +30,10 @@ func TestRenderedFindLocatesVisibleTableCell(t *testing.T) {
 	if err := driver.Type("x"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != renderedMode || state.findMode != renderedMode || len(state.findVisual) != 1 || strings.Contains(state.message, "源码模式") {
-		t.Fatalf("visible table match fell back to source: mode=%v findMode=%v visual=%+v message=%q", state.mode, state.findMode, state.findVisual, state.message)
+	if state.mode != renderedMode || state.find.mode != renderedMode || len(state.find.visual) != 1 || strings.Contains(state.message, "源码模式") {
+		t.Fatalf("visible table match fell back to source: mode=%v findMode=%v visual=%+v message=%q", state.mode, state.find.mode, state.find.visual, state.message)
 	}
-	matchRow := state.preview.blocks[state.findVisual[0].block]
+	matchRow := state.preview.blocks[state.find.visual[0].block]
 	matchY := state.previewRect.Y + previewTopInset - state.previewScroll + matchRow.top + matchRow.table.rows[0]
 	painted := false
 	for _, primitive := range driver.Snapshot().Primitives {
@@ -84,10 +84,10 @@ func TestRenderedFindCyclesBetweenTables(t *testing.T) {
 	if err := driver.Type("hit"); err != nil {
 		t.Fatal(err)
 	}
-	if state.findMode != renderedMode || len(state.findVisual) != 2 || state.findVisual[0].block != 0 || state.findVisual[1].block != 2 {
-		t.Fatalf("table matches lost rendered order: mode=%v visual=%+v", state.findMode, state.findVisual)
+	if state.find.mode != renderedMode || len(state.find.visual) != 2 || state.find.visual[0].block != 0 || state.find.visual[1].block != 2 {
+		t.Fatalf("table matches lost rendered order: mode=%v visual=%+v", state.find.mode, state.find.visual)
 	}
-	for _, match := range state.findVisual {
+	for _, match := range state.find.visual {
 		if match.start < 0 || match.end > state.preview.blocks[match.block].table.visibleLength() {
 			t.Fatalf("table highlight outside rendered text: %+v", match)
 		}
@@ -139,8 +139,8 @@ func TestRenderedFindSeparatesTableLinkLabelFromHiddenURL(t *testing.T) {
 			if err := driver.Type(scenario.query); err != nil {
 				t.Fatal(err)
 			}
-			if state.mode != renderedMode || len(state.findMatches) != 1 || len(state.findVisual) != 1 || (state.findVisual[0].block >= 0) != scenario.visible || state.message != "" {
-				t.Fatalf("table link find confused label and URL: visual=%+v matches=%v message=%q", state.findVisual, state.findMatches, state.message)
+			if state.mode != renderedMode || len(state.find.matches) != 1 || len(state.find.visual) != 1 || (state.find.visual[0].block >= 0) != scenario.visible || state.message != "" {
+				t.Fatalf("table link find confused label and URL: visual=%+v matches=%v message=%q", state.find.visual, state.find.matches, state.message)
 			}
 			if state.session.Current().Text() != source {
 				t.Fatal("table link search changed the source")
@@ -160,11 +160,11 @@ func TestRenderedFindCapsLargeTableAndHiddenSourceQueries(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			state := newModel()
 			state.session.Current().Replace(scenario.source)
-			state.mode, state.findOpen = renderedMode, true
-			state.findEditor.Insert("x")
+			state.mode, state.find.open = renderedMode, true
+			state.find.editor.Insert("x")
 			state.syncDocumentFind()
-			if state.findError != "匹配过多，请缩小搜索范围" || len(state.findMatches) != 0 || len(state.findVisual) != 0 || state.mode != renderedMode {
-				t.Fatalf("unbounded rendered find: error=%q matches=%d visual=%d mode=%v", state.findError, len(state.findMatches), len(state.findVisual), state.mode)
+			if state.find.err != "匹配过多，请缩小搜索范围" || len(state.find.matches) != 0 || len(state.find.visual) != 0 || state.mode != renderedMode {
+				t.Fatalf("unbounded rendered find: error=%q matches=%d visual=%d mode=%v", state.find.err, len(state.find.matches), len(state.find.visual), state.mode)
 			}
 			if state.session.Current().Text() != scenario.source {
 				t.Fatal("large search changed the source")
@@ -185,10 +185,10 @@ func TestRenderedFindScrollsToMatchedTableRow(t *testing.T) {
 	if err := driver.Type("Needle"); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.findVisual) != 1 || state.findVisual[0].cell != 81 {
-		t.Fatalf("large table match lost its row: %+v", state.findVisual)
+	if len(state.find.visual) != 1 || state.find.visual[0].cell != 81 {
+		t.Fatalf("large table match lost its row: %+v", state.find.visual)
 	}
-	block := &state.preview.blocks[state.findVisual[0].block]
+	block := &state.preview.blocks[state.find.visual[0].block]
 	targetTop := block.top + 46
 	for _, height := range block.table.rows[:81] {
 		targetTop += height
@@ -210,7 +210,7 @@ func TestRenderedFindHighlightsOnlyMatchedTableCell(t *testing.T) {
 	if err := driver.Type("Needle"); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.findVisual) != 1 || len(state.preview.markedCanvas.Rectangles()) > 20 {
-		t.Fatalf("table find repainted unrelated cells: matches=%+v rectangles=%d", state.findVisual, len(state.preview.markedCanvas.Rectangles()))
+	if len(state.find.visual) != 1 || len(state.preview.markedCanvas.Rectangles()) > 20 {
+		t.Fatalf("table find repainted unrelated cells: matches=%+v rectangles=%d", state.find.visual, len(state.preview.markedCanvas.Rectangles()))
 	}
 }

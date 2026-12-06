@@ -52,9 +52,9 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 	}
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() ||
-		state.palette.query != nil || state.fileMenuOpen || !state.formatMenu.trigger.IsZero() || state.recentOpen || state.settingsOpen || state.session.Pending() != nil ||
-		state.findOpen || state.headingMenuOpen || state.linkOpen || state.slash.documentID != 0 || state.imageInspector.open ||
-		state.fileAction != fileActionNone || state.mediaManager.open || state.diskWatch.confirm != nil || !state.pendingFormatCompositionFocus().IsZero() {
+		state.palette.query != nil || state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero() || state.persistence.recentOpen || state.settingsOpen || state.session.Pending() != nil ||
+		state.find.open || state.chrome.headingMenuOpen || state.chrome.linkOpen || state.slash.documentID != 0 || state.media.imageInspector.open ||
+		state.tree.fileAction != fileActionNone || state.media.manager.open || state.persistence.diskWatch.confirm != nil || !state.pendingFormatCompositionFocus().IsZero() {
 		state.richScrollFocus = nil
 		return
 	}
@@ -94,7 +94,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		anchor, ok = state.source.CaretBounds()
 	case richInputID:
 		rich := &state.rich
-		if state.mode != renderedMode || !rich.active || rich.input == nil || state.selection.active || rich.block.Kind != markdownedit.Paragraph || rich.virtualLiteral {
+		if state.mode != renderedMode || !rich.active || rich.input == nil || state.selection.active || rich.block.Kind != markdownedit.Paragraph || rich.virtualBlock.literal {
 			return
 		}
 		selection = rich.input.Selection()
@@ -247,15 +247,15 @@ func (state *model) paintFloatingAIOnly(canvas *gfx.Canvas, palette colors, clip
 
 func (state *model) paintAISelectionMenu(canvas *gfx.Canvas, palette colors, clip, trigger ui.Rect, focus gfx.ID) {
 	button := selectionFormatButtons.At(len(selectionFormatOptions))
-	if canvas.Hovered() == button || state.aiSelectionMenu {
+	if canvas.Hovered() == button || state.ai.selectionMenu {
 		canvas.Rounded(trigger, radiusSM, palette.hover)
 	}
 	canvas.LabelCenter("AI ▸", trigger, gfx.TextStyle{Size: palette.textSize(12), Color: palette.ink})
 	canvas.HitWithOptions(button, trigger, state.local("AI 助手", "AI assistant"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	if canvas.Clicked(button) {
-		canvas.AfterPaint(func() { state.aiSelectionMenu = !state.aiSelectionMenu })
+		canvas.AfterPaint(func() { state.ai.selectionMenu = !state.ai.selectionMenu })
 	}
-	if !state.aiSelectionMenu {
+	if !state.ai.selectionMenu {
 		return
 	}
 	const rowHeight = 26

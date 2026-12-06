@@ -50,7 +50,7 @@ func TestImageInspectorKeyboardToolbar(t *testing.T) {
 			}
 			clickID(t, driver, readModeID)
 			clickID(t, driver, fixture.image)
-			if !state.imageInspector.open {
+			if !state.media.imageInspector.open {
 				t.Fatal("image viewer did not open")
 			}
 			focus("open", imageCloseID)
@@ -83,7 +83,7 @@ func TestImageInspectorKeyboardToolbar(t *testing.T) {
 			}
 			press(gfx.KeyTab, 0)
 			press(gfx.KeyEnter, 0)
-			if state.imageInspector.zoom <= 0 {
+			if state.media.imageInspector.zoom <= 0 {
 				t.Error("Enter did not activate Zoom In")
 			}
 			press(gfx.KeyTab, 0)
@@ -98,14 +98,14 @@ func TestImageInspectorKeyboardToolbar(t *testing.T) {
 			press(gfx.KeyTab, 0)
 			focus("Tab reaches enabled Fit", imageFitID)
 			press(gfx.KeySpace, 0)
-			if state.imageInspector.zoom != 0 {
+			if state.media.imageInspector.zoom != 0 {
 				t.Error("Space did not activate Fit")
 			}
 			focus("Fit hands off focus when it becomes disabled", imageZoomInID)
 			press(gfx.KeyTab, 0)
 			focus("Tab reaches Close", imageCloseID)
 			press(gfx.KeyEnter, 0)
-			if state.imageInspector.open {
+			if state.media.imageInspector.open {
 				t.Error("Enter did not close the viewer")
 			}
 			focus("close returns to the invoking image", fixture.image)
@@ -116,7 +116,7 @@ func TestImageInspectorKeyboardToolbar(t *testing.T) {
 				press(gfx.KeyTab, gfx.ModifierShift)
 			}
 			press(gfx.KeyEnter, gfx.ModifierAlt)
-			if !state.imageInspector.open {
+			if !state.media.imageInspector.open {
 				t.Error("Alt+Enter unexpectedly closed the viewer")
 			} else {
 				press(gfx.KeyEscape, 0)
@@ -171,7 +171,7 @@ func TestImageInspectorRejectsBackgroundFileDrops(t *testing.T) {
 				}
 				clickID(t, driver, readModeID)
 				clickID(t, driver, fixture.image)
-				if !state.imageInspector.open || driver.Snapshot().Focused != imageCloseID {
+				if !state.media.imageInspector.open || driver.Snapshot().Focused != imageCloseID {
 					t.Fatal("image viewer did not open with Close focused")
 				}
 				if accepted, err := driver.Drop(gfx.FileDropEvent{Phase: gfx.FileDropOver, X: 500, Y: 200}); err != nil || accepted {
@@ -180,7 +180,7 @@ func TestImageInspectorRejectsBackgroundFileDrops(t *testing.T) {
 				if accepted, err := dropAt(driver, 500, 200, dropPath); err != nil || accepted {
 					t.Errorf("viewer accepted background %s drop: %v, %v", dropKind, accepted, err)
 				}
-				if !state.imageInspector.open || driver.Snapshot().Focused != imageCloseID || state.session.Pending() != nil || state.session.Root != workspace || len(state.session.Tabs) != tabCount || state.session.Current() != current {
+				if !state.media.imageInspector.open || driver.Snapshot().Focused != imageCloseID || state.session.Pending() != nil || state.session.Root != workspace || len(state.session.Tabs) != tabCount || state.session.Current() != current {
 					t.Fatal("drop changed viewer focus, workspace, tabs or the active document")
 				}
 				if current.Text() != draft || !current.Dirty() || !current.Editor.CanUndo() {
@@ -220,8 +220,8 @@ func TestMarkdownImageInspectorZoomPanAndEscapeKeepSource(t *testing.T) {
 	}
 	clickID(t, driver, readModeID)
 	clickID(t, driver, previewImages.At(1))
-	if !state.imageInspector.open || state.imageInspector.zoom != 0 || state.session.Current().Dirty() {
-		t.Fatalf("inspector open=%v zoom=%v dirty=%v", state.imageInspector.open, state.imageInspector.zoom, state.session.Current().Dirty())
+	if !state.media.imageInspector.open || state.media.imageInspector.zoom != 0 || state.session.Current().Dirty() {
+		t.Fatalf("inspector open=%v zoom=%v dirty=%v", state.media.imageInspector.open, state.media.imageInspector.zoom, state.session.Current().Dirty())
 	}
 	for _, text := range driver.Snapshot().Texts {
 		if text.Value == "−" {
@@ -236,10 +236,10 @@ func TestMarkdownImageInspectorZoomPanAndEscapeKeepSource(t *testing.T) {
 			t.Fatalf("image zoom control has unclear name: %+v", hit)
 		}
 	}
-	if state.imageInspector.zoom <= 1 || state.imageInspector.geometry.Image.Width <= state.imageInspector.bounds.Width {
-		t.Fatalf("inspector zoom=%v geometry=%+v bounds=%+v", state.imageInspector.zoom, state.imageInspector.geometry, state.imageInspector.bounds)
+	if state.media.imageInspector.zoom <= 1 || state.media.imageInspector.geometry.Image.Width <= state.media.imageInspector.bounds.Width {
+		t.Fatalf("inspector zoom=%v geometry=%+v bounds=%+v", state.media.imageInspector.zoom, state.media.imageInspector.geometry, state.media.imageInspector.bounds)
 	}
-	point := state.imageInspector.bounds
+	point := state.media.imageInspector.bounds
 	centerX, centerY := point.X+point.Width/2, point.Y+point.Height/2
 	if err := driver.Press(centerX, centerY, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
@@ -250,14 +250,14 @@ func TestMarkdownImageInspectorZoomPanAndEscapeKeepSource(t *testing.T) {
 	if err := driver.Release(centerX+200, centerY+20, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if state.imageInspector.pan.X <= 0 || state.imageInspector.pan.X > (state.imageInspector.geometry.Image.Width-point.Width)/2+1 {
-		t.Fatalf("inspector pan=%+v geometry=%+v", state.imageInspector.pan, state.imageInspector.geometry)
+	if state.media.imageInspector.pan.X <= 0 || state.media.imageInspector.pan.X > (state.media.imageInspector.geometry.Image.Width-point.Width)/2+1 {
+		t.Fatalf("inspector pan=%+v geometry=%+v", state.media.imageInspector.pan, state.media.imageInspector.geometry)
 	}
 	clickID(t, driver, imageFitID)
-	if state.imageInspector.zoom != 0 || state.imageInspector.pan != (ui.Point{}) {
-		t.Fatalf("fit did not reset zoom/pan: %+v", state.imageInspector)
+	if state.media.imageInspector.zoom != 0 || state.media.imageInspector.pan != (ui.Point{}) {
+		t.Fatalf("fit did not reset zoom/pan: %+v", state.media.imageInspector)
 	}
-	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.imageInspector.open {
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.media.imageInspector.open {
 		t.Fatalf("escape did not close image inspector: %v", err)
 	}
 	if state.session.Current().Text() != source || state.session.Current().Dirty() {
@@ -292,7 +292,7 @@ func TestMarkdownImageInspectorDoesNotOpenUnsafeOrMissingImages(t *testing.T) {
 			t.Fatalf("unsafe image became actionable: %+v", hit)
 		}
 	}
-	if state.imageInspector.open {
+	if state.media.imageInspector.open {
 		t.Fatal("unsafe image opened inspector")
 	}
 }
@@ -330,8 +330,8 @@ func TestMarkdownImageInspectorNarrowDarkLayoutAndModalIsolation(t *testing.T) {
 		if err := session.Resize(viewport.width, viewport.height); err != nil {
 			t.Fatal(err)
 		}
-		if len(canvas.Images()) != 2 || !state.imageInspector.open {
-			t.Fatalf("viewport=%+v image layers=%d open=%v", viewport, len(canvas.Images()), state.imageInspector.open)
+		if len(canvas.Images()) != 2 || !state.media.imageInspector.open {
+			t.Fatalf("viewport=%+v image layers=%d open=%v", viewport, len(canvas.Images()), state.media.imageInspector.open)
 		}
 		for _, problem := range headless.CheckLayout(session.Snapshot()) {
 			if problem.Kind == headless.LayoutOverlap || problem.Kind == headless.LayoutSpill {
@@ -347,7 +347,7 @@ func TestMarkdownImageInspectorNarrowDarkLayoutAndModalIsolation(t *testing.T) {
 		}
 	}
 	clickID(t, session.Driver(), fileMenuID)
-	if state.fileMenuOpen || state.imageInspector.open {
-		t.Fatalf("backdrop did not isolate background action: menu=%v inspector=%v", state.fileMenuOpen, state.imageInspector.open)
+	if state.chrome.fileMenuOpen || state.media.imageInspector.open {
+		t.Fatalf("backdrop did not isolate background action: menu=%v inspector=%v", state.chrome.fileMenuOpen, state.media.imageInspector.open)
 	}
 }

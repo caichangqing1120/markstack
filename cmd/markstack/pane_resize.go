@@ -7,7 +7,7 @@ import (
 
 func (state *model) paneWidths(viewport float32) (sidebar, outline float32) {
 	if state.sidebar {
-		preferred := state.sidebarWidth
+		preferred := state.chrome.sidebarWidth
 		if preferred == 0 {
 			preferred = min(280, max(190, viewport*0.168))
 		}
@@ -15,13 +15,13 @@ func (state *model) paneWidths(viewport float32) (sidebar, outline float32) {
 	}
 	remaining := viewport - sidebar
 	if state.outline && state.aiChat.selected && remaining > 620 {
-		preferred := state.aiChatWidth
+		preferred := state.ai.chatWidth
 		if preferred == 0 {
 			preferred = 320
 		}
 		outline = aiChatPaneWidth(remaining, preferred)
 	} else if state.outline && !state.aiChat.selected && remaining > 770 {
-		preferred := state.outlineWidth
+		preferred := state.chrome.outlineWidth
 		if preferred == 0 {
 			preferred = 184
 		}
@@ -36,34 +36,34 @@ func aiChatPaneWidth(remaining, preferred float32) float32 {
 
 func (state *model) resizeRightPane(remaining, preferred float32) {
 	if state.aiChat.selected {
-		state.aiChatWidth = aiChatPaneWidth(remaining, preferred)
+		state.ai.chatWidth = aiChatPaneWidth(remaining, preferred)
 	} else {
-		state.outlineWidth = min(max(160, preferred), min(360, remaining-500))
+		state.chrome.outlineWidth = min(max(160, preferred), min(360, remaining-500))
 	}
 }
 
 func (state *model) onPanePointer(event gfx.PointerEvent) gfx.EventResult {
-	if state.session.Pending() != nil || state.fileAction == fileActionTrashConfirm {
-		state.paneDragging = gfx.ID{}
+	if state.session.Pending() != nil || state.tree.fileAction == fileActionTrashConfirm {
+		state.chrome.paneDragging = gfx.ID{}
 		return gfx.EventResult{}
 	}
 	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && (event.Target == sidebarResizeID || event.Target == outlineResizeID) {
-		state.paneDragging = event.Target
+		state.chrome.paneDragging = event.Target
 		return gfx.EventResult{Handled: true}
 	}
-	if state.paneDragging.IsZero() {
+	if state.chrome.paneDragging.IsZero() {
 		return gfx.EventResult{}
 	}
 	if event.Kind == gfx.PointerUp {
-		state.paneDragging = gfx.ID{}
+		state.chrome.paneDragging = gfx.ID{}
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if event.Kind != gfx.PointerMove {
 		return gfx.EventResult{}
 	}
 	sidebar, outline := state.paneWidths(event.Viewport.Width)
-	if state.paneDragging == sidebarResizeID {
-		state.sidebarWidth = min(max(190, event.X), min(420, max(190, event.Viewport.Width-500)))
+	if state.chrome.paneDragging == sidebarResizeID {
+		state.chrome.sidebarWidth = min(max(190, event.X), min(420, max(190, event.Viewport.Width-500)))
 	} else if outline > 0 {
 		state.resizeRightPane(event.Viewport.Width-sidebar, event.Viewport.Width-event.X)
 	}
@@ -71,7 +71,7 @@ func (state *model) onPanePointer(event gfx.PointerEvent) gfx.EventResult {
 }
 
 func (state *model) onPaneKey(event gfx.KeyEvent) gfx.EventResult {
-	if state.session.Pending() != nil || state.fileAction == fileActionTrashConfirm || event.Modifiers != 0 {
+	if state.session.Pending() != nil || state.tree.fileAction == fileActionTrashConfirm || event.Modifiers != 0 {
 		return gfx.EventResult{}
 	}
 	if event.Target != sidebarResizeID && event.Target != outlineResizeID {
@@ -86,11 +86,11 @@ func (state *model) onPaneKey(event gfx.KeyEvent) gfx.EventResult {
 	default:
 		return gfx.EventResult{}
 	}
-	sidebar, outline := state.paneWidths(state.paneViewport)
+	sidebar, outline := state.paneWidths(state.chrome.paneViewport)
 	if event.Target == sidebarResizeID && sidebar > 0 {
-		state.sidebarWidth = min(max(190, sidebar+direction), min(420, max(190, state.paneViewport-500)))
+		state.chrome.sidebarWidth = min(max(190, sidebar+direction), min(420, max(190, state.chrome.paneViewport-500)))
 	} else if event.Target == outlineResizeID && outline > 0 {
-		state.resizeRightPane(state.paneViewport-sidebar, outline-direction)
+		state.resizeRightPane(state.chrome.paneViewport-sidebar, outline-direction)
 	} else {
 		return gfx.EventResult{}
 	}

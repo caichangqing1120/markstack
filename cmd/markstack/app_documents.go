@@ -31,7 +31,7 @@ func (state *model) openFolder() {
 	} else if changed {
 		state.sidebar = true
 		state.cancelWorkspaceSearch()
-		state.collapsed = make(map[string]bool)
+		state.tree.collapsed = make(map[string]bool)
 		state.resetDocumentView()
 		state.recordRecentWorkspace(state.session.Root)
 	}
@@ -100,7 +100,7 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 	if !state.flushCardDraft() {
 		return
 	}
-	if choosePath && current.Path != "" && len(state.pendingImageRenames[current.ID]) > 0 {
+	if choosePath && current.Path != "" && len(state.media.pendingImageRenames[current.ID]) > 0 {
 		state.message = state.local("当前文档包含未保存的图片重命名，请先保存或撤销后再另存为", "Save or undo pending image renames before Save As")
 		return
 	}
@@ -196,12 +196,12 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 		state.recordRecentFile(confirmation.Document.Path)
 	}
 	if decision == session.Discard {
-		state.deferredImageRollbacks = append(state.deferredImageRollbacks, confirmation.Document)
+		state.media.deferredImageRollbacks = append(state.media.deferredImageRollbacks, confirmation.Document)
 	}
 	if decision == session.Cancel {
-		state.deferredImageRollbacks = nil
+		state.media.deferredImageRollbacks = nil
 		state.allowClose = nil
-		state.quitDiscarded = false
+		state.persistence.quitDiscarded = false
 		if state.updates.quitPending {
 			state.updates.quitPending = false
 			state.updates.autoInstall = false
@@ -210,20 +210,20 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 		return
 	}
 	if confirmation.Action == session.Quit && decision == session.Discard {
-		state.quitDiscarded = true
+		state.persistence.quitDiscarded = true
 	}
 	if !completed {
 		return
 	}
-	if len(state.deferredImageRollbacks) > 0 {
-		for _, doc := range state.deferredImageRollbacks {
+	if len(state.media.deferredImageRollbacks) > 0 {
+		for _, doc := range state.media.deferredImageRollbacks {
 			state.rollbackPendingImageRenames(previousRoot, doc)
 		}
-		state.deferredImageRollbacks = nil
+		state.media.deferredImageRollbacks = nil
 	}
 	if confirmation.Action == session.SwitchWorkspace {
 		state.cancelWorkspaceSearch()
-		state.collapsed = make(map[string]bool)
+		state.tree.collapsed = make(map[string]bool)
 		state.resetDocumentView()
 		state.recordRecentWorkspace(state.session.Root)
 	}
@@ -241,7 +241,7 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 }
 
 func (state *model) finishQuitRecovery() {
-	state.recoveryDiscarded = state.quitDiscarded
+	state.persistence.recoveryDiscarded = state.persistence.quitDiscarded
 	state.scheduleRecovery()
 }
 
@@ -286,12 +286,12 @@ func (state *model) resetDocumentView() {
 	}
 	state.source = components.CodeEditor{}
 	state.codeHighlight = codeHighlightCache{}
-	state.markdownMediaSource = ""
-	state.markdownMediaPath = ""
-	state.markdownMediaID = 0
-	state.markdownMediaBlocks = nil
-	state.markdownInlineBlocks = nil
-	state.imageInspector = imageInspectorState{}
+	state.media.markdownSource = ""
+	state.media.markdownPath = ""
+	state.media.markdownID = 0
+	state.media.markdownBlocks = nil
+	state.media.markdownInlineBlocks = nil
+	state.media.imageInspector = imageInspectorState{}
 	state.rich = renderedEditor{}
 	state.table = tableEditor{}
 	state.codeBlock = codeBlockEditor{}
@@ -300,16 +300,16 @@ func (state *model) resetDocumentView() {
 	state.readingSelection.Clear()
 	state.readingDragging = false
 	state.readingSource, state.readingDocumentID = "", 0
-	state.headingMenuOpen = false
-	state.formatMenu = markdownMenu{}
-	state.linkOpen, state.sourceLink = false, sourceLinkSelection{}
-	state.findOpen = false
-	state.findMatches = nil
-	state.findEnds = nil
-	state.findVisual = nil
-	state.findDocument = 0
-	state.findDeferred = false
-	state.findPositionDeferred = false
+	state.chrome.headingMenuOpen = false
+	state.chrome.formatMenu = markdownMenu{}
+	state.chrome.linkOpen, state.sourceLink = false, sourceLinkSelection{}
+	state.find.open = false
+	state.find.matches = nil
+	state.find.ends = nil
+	state.find.visual = nil
+	state.find.document = 0
+	state.find.deferred = false
+	state.find.positionDeferred = false
 	state.previewScroll = 0
 	state.writing = writingMotion{}
 	state.sourceShift = 0
@@ -329,7 +329,7 @@ func (state *model) resetDocumentView() {
 }
 
 func (state *model) newDocument() gfx.EventResult {
-	state.fileMenuOpen = false
+	state.chrome.fileMenuOpen = false
 	if !state.prepareDocumentNavigation() {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
@@ -351,7 +351,7 @@ func (state *model) newDocumentFromControl() {
 }
 
 func (state *model) newFromTemplate(kind session.Template) {
-	state.fileMenuOpen = false
+	state.chrome.fileMenuOpen = false
 	if _, err := state.session.NewFromTemplate(kind); err != nil {
 		state.message = err.Error()
 		return
@@ -366,7 +366,7 @@ func (state *model) newFromTemplate(kind session.Template) {
 }
 
 func (state *model) newRichHTML() {
-	state.fileMenuOpen = false
+	state.chrome.fileMenuOpen = false
 	document := state.session.NewRichHTML()
 	state.mode = renderedMode
 	state.resetDocumentView()
@@ -396,9 +396,9 @@ func (state *model) refresh() {
 	}
 	state.session.Nodes = nodes
 	state.html.clearImages()
-	state.markdownMediaPath = ""
-	state.markdownMediaBlocks = nil
-	state.markdownInlineBlocks = nil
+	state.media.markdownPath = ""
+	state.media.markdownBlocks = nil
+	state.media.markdownInlineBlocks = nil
 	state.message = state.local("文件树已刷新", "File tree refreshed")
 }
 

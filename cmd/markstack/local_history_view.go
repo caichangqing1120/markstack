@@ -32,7 +32,7 @@ var (
 )
 
 func (state *model) onLocalHistoryScroll(event gfx.ScrollEvent) gfx.EventResult {
-	h := &state.localHistory
+	h := &state.panels.localHistory
 	if !h.open {
 		return gfx.EventResult{}
 	}
@@ -53,7 +53,7 @@ func (state *model) onLocalHistoryScroll(event gfx.ScrollEvent) gfx.EventResult 
 }
 
 func (state *model) onLocalHistoryKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	h := &state.localHistory
+	h := &state.panels.localHistory
 	if !h.open || event.Release {
 		return gfx.EventResult{}, false
 	}
@@ -93,7 +93,7 @@ func (state *model) onLocalHistoryKey(event gfx.KeyEvent) (gfx.EventResult, bool
 }
 
 func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	h := &state.localHistory
+	h := &state.panels.localHistory
 	if !h.open {
 		return
 	}

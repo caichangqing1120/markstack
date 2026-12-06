@@ -64,10 +64,10 @@ type vaultGraphState struct {
 }
 
 func (state *model) ensureVaultGraphFilter() *text.Editor {
-	if state.vaultGraph.filter == nil {
-		state.vaultGraph.filter = text.NewEditor("")
+	if state.panels.vaultGraph.filter == nil {
+		state.panels.vaultGraph.filter = text.NewEditor("")
 	}
-	return state.vaultGraph.filter
+	return state.panels.vaultGraph.filter
 }
 
 func (state *model) openVaultGraphModal() {
@@ -82,43 +82,43 @@ func (state *model) openVaultGraphModal() {
 	}
 	state.settingsOpen = false
 	state.ensureVaultGraphFilter()
-	if state.vaultGraph.zoom <= 0 {
-		state.vaultGraph.zoom = 1.0
+	if state.panels.vaultGraph.zoom <= 0 {
+		state.panels.vaultGraph.zoom = 1.0
 	}
 	state.rebuildGlobalGraph()
-	state.vaultGraph.open = true
-	state.vaultGraph.dragNodeIdx = -1
-	state.vaultGraph.dragCandidateIdx = -1
+	state.panels.vaultGraph.open = true
+	state.panels.vaultGraph.dragNodeIdx = -1
+	state.panels.vaultGraph.dragCandidateIdx = -1
 	state.focusRequest = vaultGraphCloseID
 	state.invalidator.Invalidate()
 }
 
 func (state *model) closeVaultGraphModal() {
-	state.vaultGraph.open = false
-	state.vaultGraph.dragging = false
-	state.vaultGraph.canvasRect = ui.Rect{}
-	state.vaultGraph.filterRect = ui.Rect{}
+	state.panels.vaultGraph.open = false
+	state.panels.vaultGraph.dragging = false
+	state.panels.vaultGraph.canvasRect = ui.Rect{}
+	state.panels.vaultGraph.filterRect = ui.Rect{}
 	state.invalidator.Invalidate()
 }
 
 func (state *model) rebuildGlobalGraph() {
 	if !state.labEnabled(labGraph) || state.session.Root == "" {
-		state.vaultGraph.globalGraph = workspace.VaultGraph{}
+		state.panels.vaultGraph.globalGraph = workspace.VaultGraph{}
 		return
 	}
-	state.vaultGraph.rebuildCount++
+	state.panels.vaultGraph.rebuildCount++
 	focusPath := ""
 	if cur := state.session.Current(); cur != nil && cur.Kind == workspace.MarkdownKind {
 		focusPath = cur.SavedLocation()
 	}
-	g, err := workspace.BuildVaultGraph(state.session.Root, focusPath, 0, state.vaultGraph.includeTags)
+	g, err := workspace.BuildVaultGraph(state.session.Root, focusPath, 0, state.panels.vaultGraph.includeTags)
 	if err == nil {
-		state.vaultGraph.globalGraph = g
+		state.panels.vaultGraph.globalGraph = g
 	}
 }
 
 func (state *model) syncLocalGraph() {
-	vg := &state.vaultGraph
+	vg := &state.panels.vaultGraph
 	if !state.labEnabled(labGraph) {
 		vg.localGraph = workspace.VaultGraph{}
 		return
@@ -169,7 +169,7 @@ func (state *model) activateGraphNode(node workspace.GraphNode, fromModal bool) 
 		state.closeVaultGraphModal()
 	}
 	if state.prepareDocumentNavigation() && state.openFile(node.AbsPath) {
-		state.vaultGraph.localTarget = ""
+		state.panels.vaultGraph.localTarget = ""
 		state.deferEditingFocus()
 	}
 }
@@ -239,8 +239,8 @@ func (state *model) paintGraphSurface(
 	q := strings.ToLower(strings.TrimSpace(spotlight))
 	hoveredID := canvas.Hovered()
 	focusNode := -1
-	if fromModal && state.vaultGraph.dragNodeIdx >= 0 && state.vaultGraph.dragNodeIdx < len(graph.Nodes) {
-		focusNode = state.vaultGraph.dragNodeIdx
+	if fromModal && state.panels.vaultGraph.dragNodeIdx >= 0 && state.panels.vaultGraph.dragNodeIdx < len(graph.Nodes) {
+		focusNode = state.panels.vaultGraph.dragNodeIdx
 	}
 	for i, n := range graph.Nodes {
 		pts[i] = ui.Point{
@@ -364,8 +364,8 @@ func (state *model) paintGraphSurface(
 			}
 			canvas.HitWithOptions(id, hitRect, n.Label, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint})
 			if canvas.Clicked(id) {
-				if fromModal && state.vaultGraph.suppressNextClick {
-					state.vaultGraph.suppressNextClick = false
+				if fromModal && state.panels.vaultGraph.suppressNextClick {
+					state.panels.vaultGraph.suppressNextClick = false
 				} else {
 					state.activateGraphNode(nCopy, fromModal)
 					return
@@ -422,13 +422,13 @@ func (state *model) paintGraphSurface(
 
 func (state *model) paintLocalGraphPane(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
 	state.syncLocalGraph()
-	state.vaultGraph.localRect = bounds
+	state.panels.vaultGraph.localRect = bounds
 	canvas.RoundedBorder(bounds.Inset(gfx.All(2)), radiusMD, 1, palette.border, palette.background)
-	state.paintGraphSurface(canvas, palette, bounds.Inset(gfx.All(4)), state.vaultGraph.localGraph, localGraphNodeIDs.At, 1.0, 0, 0, "", false)
+	state.paintGraphSurface(canvas, palette, bounds.Inset(gfx.All(4)), state.panels.vaultGraph.localGraph, localGraphNodeIDs.At, 1.0, 0, 0, "", false)
 }
 
 func (state *model) paintVaultGraphModal(canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
-	vg := &state.vaultGraph
+	vg := &state.panels.vaultGraph
 	if !vg.open {
 		vg.canvasRect = ui.Rect{}
 		vg.filterRect = ui.Rect{}
@@ -527,16 +527,16 @@ func (state *model) paintVaultGraphModal(canvas *gfx.Canvas, theme ui.Theme, pal
 }
 
 func (state *model) onVaultGraphKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	if !state.vaultGraph.open {
+	if !state.panels.vaultGraph.open {
 		return gfx.EventResult{}, false
 	}
 	if event.Release {
 		return gfx.EventResult{Handled: true}, true
 	}
 	if event.Key == gfx.KeyEscape {
-		if event.Target == vaultGraphFilterID && state.vaultGraph.filter != nil && state.vaultGraph.filter.String() != "" {
-			state.vaultGraph.filter = text.NewEditor("")
-			state.vaultGraph.filterInput.Editor = state.vaultGraph.filter
+		if event.Target == vaultGraphFilterID && state.panels.vaultGraph.filter != nil && state.panels.vaultGraph.filter.String() != "" {
+			state.panels.vaultGraph.filter = text.NewEditor("")
+			state.panels.vaultGraph.filterInput.Editor = state.panels.vaultGraph.filter
 			return gfx.EventResult{Handled: true, Repaint: true}, true
 		}
 		state.closeVaultGraphModal()
@@ -553,7 +553,7 @@ func (state *model) onVaultGraphKey(event gfx.KeyEvent) (gfx.EventResult, bool) 
 }
 
 func (state *model) onVaultGraphScroll(event gfx.ScrollEvent) gfx.EventResult {
-	vg := &state.vaultGraph
+	vg := &state.panels.vaultGraph
 	if !vg.open {
 		return gfx.EventResult{}
 	}
@@ -571,7 +571,7 @@ func (state *model) onVaultGraphScroll(event gfx.ScrollEvent) gfx.EventResult {
 }
 
 func (state *model) onVaultGraphPointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
-	vg := &state.vaultGraph
+	vg := &state.panels.vaultGraph
 	if !vg.open {
 		return gfx.EventResult{}, false
 	}

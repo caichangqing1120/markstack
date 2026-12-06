@@ -52,26 +52,26 @@ func (state *model) labEnabled(feature labFeature) bool {
 
 func (state *model) syncLabsLifecycle(prev session.LabsFlags, prevGhost bool) {
 	if !state.labEnabled(labGraph) {
-		state.vaultGraph.open = false
-		state.vaultGraph.localMode = false
-		state.vaultGraph.globalGraph = workspace.VaultGraph{}
-		state.vaultGraph.localGraph = workspace.VaultGraph{}
+		state.panels.vaultGraph.open = false
+		state.panels.vaultGraph.localMode = false
+		state.panels.vaultGraph.globalGraph = workspace.VaultGraph{}
+		state.panels.vaultGraph.localGraph = workspace.VaultGraph{}
 	}
 	if !state.labEnabled(labGhostText) && (prev.GhostText || prevGhost) {
 		state.clearAIGhost()
 	}
 	if !state.labEnabled(labMCPServer) {
-		if state.mcpServer != nil {
+		if state.mcp.server != nil {
 			state.stopMCPServer()
 		}
 		if state.settings.section == settingsMCP {
 			state.settings.section = settingsLabs
 		}
-	} else if !prev.MCPServer && state.mcpStarted {
+	} else if !prev.MCPServer && state.mcp.started {
 		state.applyMCPServer(0, true)
 	}
 	if !state.labEnabled(labFocusTimer) {
-		state.focusTimer.running = false
+		state.panels.focusTimer.running = false
 	}
 }
 

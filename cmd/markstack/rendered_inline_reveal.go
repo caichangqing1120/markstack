@@ -199,7 +199,7 @@ func buildInlineReveal(source string, block markdownedit.Block, inlines []markdo
 func (state *model) refreshInlineReveal() {
 	rich := &state.rich
 	current := state.session.Current()
-	if state.mode != renderedMode || current == nil || !rich.active || rich.virtual || rich.input == nil || rich.source != current.Text() || rich.documentID != current.ID || rich.placeCaret || rich.placeDragAnchor {
+	if state.mode != renderedMode || current == nil || !rich.active || rich.virtual || rich.input == nil || rich.source != current.Text() || rich.documentID != current.ID || rich.placeCaret || rich.caretState.placeDragAnchor {
 		return
 	}
 	if _, composing := rich.input.Composition(); composing {
@@ -208,16 +208,16 @@ func (state *model) refreshInlineReveal() {
 	// The legacy visible-text editors still own mixed inline navigation/history.
 	// Enable the source-prefix surface only when editing a literal heading/task
 	// at its beginning. Do not replace an unrelated native editor mid-selection.
-	if rich.reveal == nil && (rich.input.Caret() != 0 || rich.input.Selection().Start != rich.input.Selection().End || !prefixRevealSafe(rich.source, rich.block)) {
+	if rich.revealState.active == nil && (rich.input.Caret() != 0 || rich.input.Selection().Start != rich.input.Selection().End || !prefixRevealSafe(rich.source, rich.block)) {
 		return
 	}
 	var sel editing.Selection
-	if rich.reveal != nil {
+	if rich.revealState.active != nil {
 		// A committed display edit must be submitted before replacing its projection.
-		if rich.input.String() != rich.reveal.value {
+		if rich.input.String() != rich.revealState.active.value {
 			return
 		}
-		sel = rich.reveal.selection(rich.input)
+		sel = rich.revealState.active.selection(rich.input)
 	} else {
 		if rich.input.String() != rich.block.Visible {
 			return
@@ -228,27 +228,27 @@ func (state *model) refreshInlineReveal() {
 			return
 		}
 	}
-	if rich.revealSource != rich.source {
-		rich.revealInlines = state.parseMarkdownInlines(rich.source)
-		rich.revealSource = rich.source
+	if rich.revealState.source != rich.source {
+		rich.revealState.inlines = state.parseMarkdownInlines(rich.source)
+		rich.revealState.source = rich.source
 	}
-	next := buildInlineReveal(rich.source, rich.block, rich.revealInlines, sel.Head)
-	if next == nil && rich.reveal == nil {
+	next := buildInlineReveal(rich.source, rich.block, rich.revealState.inlines, sel.Head)
+	if next == nil && rich.revealState.active == nil {
 		return
 	}
 	value := rich.block.Visible
 	if next != nil {
 		value = next.value
 	}
-	if rich.reveal != nil && next != nil && rich.reveal.value == next.value && rich.reveal.active == next.active {
+	if rich.revealState.active != nil && next != nil && rich.revealState.active.value == next.value && rich.revealState.active.active == next.active {
 		return
 	}
 	if caret, ok := rich.CaretBounds(); ok && rich.rect.Width > 0 {
-		rich.revealAnchorY = caret.Y
-		rich.revealAnchor = true
+		rich.revealState.anchorY = caret.Y
+		rich.revealState.anchor = true
 	}
-	rich.reveal = next
-	rich.revealSince = time.Now()
+	rich.revealState.active = next
+	rich.revealState.since = time.Now()
 	rich.input = text.NewEditor(value)
 	if next != nil {
 		rich.input.SetSelection(text.Range{Start: utf8.RuneCountInString(value[:next.viewAt(sel.Anchor)]), End: utf8.RuneCountInString(value[:next.viewAt(sel.Head)])})
@@ -258,14 +258,14 @@ func (state *model) refreshInlineReveal() {
 		a, b := locator.SourceToVisible(i, sel.Anchor), locator.SourceToVisible(i, sel.Head)
 		rich.input.SetSelection(text.Range{Start: utf8.RuneCountInString(value[:a]), End: utf8.RuneCountInString(value[:b])})
 	}
-	rich.mixed = false
-	rich.wrapGoalActive = false
+	rich.wrapCache.mixed = false
+	rich.wrapCache.goalActive = false
 	state.preview.layoutKey = previewLayoutKey{}
 }
 
 func (state *model) onInlineRevealText(event app.TextEvent) (app.TextState, bool) {
 	rich := &state.rich
-	p := rich.reveal
+	p := rich.revealState.active
 	if p == nil {
 		return app.TextState{}, false
 	}
@@ -290,17 +290,17 @@ func (state *model) onInlineRevealText(event app.TextEvent) (app.TextState, bool
 	// SetMarked through cancellation/commit, including empty marked strings.
 	if event.Kind == app.TextSetMarked {
 		if _, composing := rich.input.Composition(); !composing {
-			rich.revealComposition = p.selection(rich.input)
+			rich.revealState.composition = p.selection(rich.input)
 			if event.HasReplacement {
 				value := rich.input.String()
 				a, b := byteOffsetOfRune(value, event.Replacement.Start), byteOffsetOfRune(value, event.Replacement.End)
-				rich.revealComposition = editing.TextSelection(p.sourceAt(a, false), p.sourceAt(b, true))
+				rich.revealState.composition = editing.TextSelection(p.sourceAt(a, false), p.sourceAt(b, true))
 			}
 		}
 	}
 	before := p.selection(rich.input)
 	if _, composing := rich.input.Composition(); composing {
-		before = rich.revealComposition
+		before = rich.revealState.composition
 	}
 	event.Apply(rich.input)
 	if _, composing := rich.input.Composition(); composing {
@@ -323,7 +323,7 @@ func (state *model) onInlineRevealText(event app.TextEvent) (app.TextState, bool
 			if r.Err != nil || state.session.Current().Text() != string(expected) {
 				rich = &state.rich
 				rich.input = text.NewEditor(p.value)
-				rich.reveal = p
+				rich.revealState.active = p
 				rich.input.SetSelection(text.Range{Start: utf8.RuneCountInString(p.value[:p.viewAt(before.Anchor)]), End: utf8.RuneCountInString(p.value[:p.viewAt(before.Head)])})
 			}
 		}
@@ -335,7 +335,7 @@ func (state *model) onInlineRevealText(event app.TextEvent) (app.TextState, bool
 
 func (state *model) anchorInlineReveal(canvas *gfx.Canvas, bounds ui.Rect) {
 	rich := &state.rich
-	if !rich.revealAnchor || !rich.active || rich.index < 0 || rich.index >= len(state.preview.blocks) {
+	if !rich.revealState.anchor || !rich.active || rich.index < 0 || rich.index >= len(state.preview.blocks) {
 		return
 	}
 	_, width := state.markdownColumn(bounds)
@@ -346,16 +346,16 @@ func (state *model) anchorInlineReveal(canvas *gfx.Canvas, bounds ui.Rect) {
 	if rich.block.Kind == markdownedit.Heading {
 		_, lineHeight = markdownHeadingGeometry(state.parsed.Blocks[rich.index].Level, state.dark, state.readingSize())
 	}
-	rich.wrapRows = canvas.WrapRows(rich.wrapRows[:0], rich.input.String(), size, weight, width-inset)
+	rich.wrapCache.rows = canvas.WrapRows(rich.wrapCache.rows[:0], rich.input.String(), size, weight, width-inset)
 	at := byteOffsetOfRune(rich.input.String(), rich.input.Caret())
-	rowY := float32(rich.caretRow(at, rich.caretUpstream)) * lineHeight
+	rowY := float32(rich.caretRow(at, rich.caretState.upstream)) * lineHeight
 	if v := rich.markers; v != nil && len(v.layout.technical) > 0 {
-		caret := v.layout.technicalCaret(canvas, v.viewAt(at, rich.caretUpstream), rich.caretUpstream)
+		caret := v.layout.technicalCaret(canvas, v.viewAt(at, rich.caretState.upstream), rich.caretState.upstream)
 		rowY = caret.Y - v.layout.technicalOrigin.Y
 	}
 	y := bounds.Y + previewTopInset - state.previewScroll + state.preview.blocks[rich.index].top + rowY
-	state.previewScroll = max(0, state.previewScroll+y-rich.revealAnchorY)
-	rich.revealAnchor = false
+	state.previewScroll = max(0, state.previewScroll+y-rich.revealState.anchorY)
+	rich.revealState.anchor = false
 }
 
 func (state *model) setInlineRevealSelection(sel editing.Selection) {
@@ -374,14 +374,14 @@ func (state *model) setInlineRevealSelection(sel editing.Selection) {
 func (state *model) installInlineRevealSelection(sel editing.Selection, p *inlineReveal, inlines []markdownedit.InlineSpan) {
 	rich := &state.rich
 	rich.markers = nil
-	rich.reveal = p
-	rich.revealSource = rich.source
-	rich.revealInlines = inlines
-	rich.revealSince = time.Now()
+	rich.revealState.active = p
+	rich.revealState.source = rich.source
+	rich.revealState.inlines = inlines
+	rich.revealState.since = time.Now()
 	rich.input = text.NewEditor(p.value)
 	a, b := p.viewAt(sel.Anchor), p.viewAt(sel.Head)
 	rich.input.SetSelection(text.Range{Start: utf8.RuneCountInString(p.value[:a]), End: utf8.RuneCountInString(p.value[:b])})
-	rich.mixed = false
+	rich.wrapCache.mixed = false
 }
 
 func (rich *renderedEditor) paintRevealRow(canvas *gfx.Canvas, row gfx.TextRow, bounds ui.Rect, ink, muted ui.Color) {
@@ -391,7 +391,7 @@ func (rich *renderedEditor) paintRevealRow(canvas *gfx.Canvas, row gfx.TextRow, 
 	alpha := float32(1)
 	if !canvas.ReduceMotion() {
 		if _, composing := rich.input.Composition(); !composing {
-			t := min(float32(1), float32(time.Since(rich.revealSince))/float32(120*time.Millisecond))
+			t := min(float32(1), float32(time.Since(rich.revealState.since))/float32(120*time.Millisecond))
 			alpha = 1 - (1-t)*(1-t)
 		}
 	}
@@ -413,8 +413,8 @@ func (rich *renderedEditor) paintRevealRow(canvas *gfx.Canvas, row gfx.TextRow, 
 		if marker {
 			color = muted
 		}
-		x := canvas.TextWidthStyle(value[row.Start:at], gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapWeight})
-		canvas.Label(value[at:end], ui.Rect{X: bounds.X + x, Y: bounds.Y, Width: bounds.Width - x, Height: bounds.Height}, gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapWeight, Color: color})
+		x := canvas.TextWidthStyle(value[row.Start:at], gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapCache.weight})
+		canvas.Label(value[at:end], ui.Rect{X: bounds.X + x, Y: bounds.Y, Width: bounds.Width - x, Height: bounds.Height}, gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapCache.weight, Color: color})
 		at = end
 	}
 	if alpha < 1 {
@@ -472,13 +472,13 @@ func (rich *renderedEditor) revealMarkerRanges() []markdownedit.Span {
 	marked, composing := rich.input.Composition()
 	a, b, delta := 0, 0, 0
 	if composing {
-		a = rich.reveal.viewAt(min(rich.revealComposition.Anchor, rich.revealComposition.Head))
-		b = rich.reveal.viewAt(max(rich.revealComposition.Anchor, rich.revealComposition.Head))
+		a = rich.revealState.active.viewAt(min(rich.revealState.composition.Anchor, rich.revealState.composition.Head))
+		b = rich.revealState.active.viewAt(max(rich.revealState.composition.Anchor, rich.revealState.composition.Head))
 		value := rich.input.String()
 		delta = byteOffsetOfRune(value, marked.End) - byteOffsetOfRune(value, marked.Start) - (b - a)
 	}
 	var spans []markdownedit.Span
-	for _, piece := range rich.reveal.pieces {
+	for _, piece := range rich.revealState.active.pieces {
 		if !piece.marker {
 			continue
 		}
@@ -527,7 +527,7 @@ func (state *model) focusMarkdownInlineSource(start, end int) bool {
 }
 
 func (state *model) revealedTaskInset(index int, width, size float32) float32 {
-	if !state.rich.active || state.rich.index != index || !state.rich.markerTaskPrefix() && (state.rich.reveal == nil || !state.rich.reveal.prefix || !state.rich.block.Task) {
+	if !state.rich.active || state.rich.index != index || !state.rich.markerTaskPrefix() && (state.rich.revealState.active == nil || !state.rich.revealState.active.prefix || !state.rich.block.Task) {
 		return 0
 	}
 	native, extra := markdownListInset(&state.parsed.Blocks[index], size, width)

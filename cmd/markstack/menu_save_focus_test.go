@@ -174,7 +174,7 @@ func TestMenuSaveRestoresOrdinaryEditorFocus(test *testing.T) {
 					if err := driver.Pump(); err != nil {
 						context.Fatal(err)
 					}
-					if state.fileMenuOpen || state.session.Current() != current || current.ID != documentID || current.Editor != sourceInput || owner.editor(state) != input || input.Selection() != selection || input.Caret() != caret {
+					if state.chrome.fileMenuOpen || state.session.Current() != current || current.ID != documentID || current.Editor != sourceInput || owner.editor(state) != input || input.Selection() != selection || input.Caret() != caret {
 						context.Fatal("save changed editor/document/selection identity")
 					}
 					if driver.Snapshot().Focused != focus {
@@ -235,7 +235,7 @@ func TestMenuSaveDoesNotStealFindOrSearchFocus(test *testing.T) {
 			if err := driver.Pump(); err != nil {
 				context.Fatal(err)
 			}
-			if driver.Snapshot().Focused == sourceID || !state.findOpen && control != searchID {
+			if driver.Snapshot().Focused == sourceID || !state.find.open && control != searchID {
 				context.Fatal("save stole focus or hid the Find bar")
 			}
 		})
@@ -247,7 +247,7 @@ func TestMenuSaveDoesNotRestoreStaleFocus(test *testing.T) {
 		test.Run(scenario, func(context *testing.T) {
 			state, driver, _, _, _ := openMenuSaveFixture(context, cancelCompositionCases[0], "lf")
 			state.rememberFileMenuEditingFocus(richInputID)
-			if state.fileMenuReturnFocus.editor == nil {
+			if state.chrome.fileMenuReturnFocus.editor == nil {
 				context.Fatal("fixture editing focus was not captured")
 			}
 			state.focusRequest = gfx.ID{}

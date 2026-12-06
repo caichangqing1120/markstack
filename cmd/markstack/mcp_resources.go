@@ -51,17 +51,17 @@ func (state *model) mcpResourcesEnabled() bool {
 	if !state.labEnabled(labMCPServer) {
 		return false
 	}
-	return slices.ContainsFunc(state.aiConfig.MCPServers, func(source aiclient.MCPServerConfig) bool { return source.Enabled })
+	return slices.ContainsFunc(state.ai.config.MCPServers, func(source aiclient.MCPServerConfig) bool { return source.Enabled })
 }
 
 func (state *model) syncMCPResources() {
-	if state.mcpClientManager == nil {
+	if state.mcp.clientManager == nil {
 		if !state.mcpResourcesEnabled() {
 			return
 		}
-		state.mcpClientManager = new(mcpclient.Manager)
+		state.mcp.clientManager = new(mcpclient.Manager)
 	}
-	state.mcpClientManager.Sync(state.aiConfig.MCPServers)
+	state.mcp.clientManager.Sync(state.ai.config.MCPServers)
 }
 
 func streamAIProposal(ctx context.Context, cfg aiclient.Config, manager *mcpclient.Manager, references []mcpResourceRef, req aiclient.ChatRequest, onDelta func(string)) error {
@@ -135,17 +135,17 @@ func (state *model) openMCPPicker(target aiTarget, bar *aiPromptBar, focus gfx.I
 	state.focusRequest = gfx.ID{}
 	ctx, cancel := context.WithCancel(context.Background())
 	picker := &mcpResourcePicker{target: target, bar: bar, returnFocus: focus, cancel: cancel, loading: true}
-	state.mcpPicker = picker
+	state.mcp.picker = picker
 	state.invalidator.Invalidate()
-	manager := state.mcpClientManager
+	manager := state.mcp.clientManager
 	if !state.startAIMCPWork(func(lifetime context.Context) {
 		stop := context.AfterFunc(lifetime, cancel)
 		defer stop()
 		items, err := manager.ListAllResources(ctx)
 		apply := func(loadErr error) {
-			if state.mcpPicker == picker {
+			if state.mcp.picker == picker {
 				picker.items, picker.loading = items, false
-				picker.err = aiclient.RedactError(loadErr, aiSecrets(state.aiConfig)...)
+				picker.err = aiclient.RedactError(loadErr, aiSecrets(state.ai.config)...)
 				state.invalidator.Invalidate()
 			}
 		}
@@ -158,12 +158,12 @@ func (state *model) openMCPPicker(target aiTarget, bar *aiPromptBar, focus gfx.I
 }
 
 func (state *model) visibleMCPPicker() *mcpResourcePicker {
-	picker := state.mcpPicker
+	picker := state.mcp.picker
 	if picker != nil && state.mcpResourcesEnabled() && !state.settingsOpen && state.palette.query == nil && state.session.Pending() == nil {
 		if picker.returnFocus == aiChatInputID && !state.aiChatVisible() {
 			return nil
 		}
-		if current := state.session.Current(); current != nil && picker.target.documentID == current.ID && picker.target.generation == state.docGenerations[current.ID] {
+		if current := state.session.Current(); current != nil && picker.target.documentID == current.ID && picker.target.generation == state.runtime.docGenerations[current.ID] {
 			return picker
 		}
 	}
@@ -171,8 +171,8 @@ func (state *model) visibleMCPPicker() *mcpResourcePicker {
 }
 
 func (state *model) closeMCPPicker() gfx.ID {
-	picker := state.mcpPicker
-	state.mcpPicker = nil
+	picker := state.mcp.picker
+	state.mcp.picker = nil
 	if picker == nil {
 		return gfx.ID{}
 	}
@@ -222,7 +222,7 @@ func (state *model) chooseMCPResource(picker *mcpResourcePicker, index int) {
 		state.toggleMCPReference(refs, item, name)
 		return
 	}
-	manager := state.mcpClientManager
+	manager := state.mcp.clientManager
 	state.closeMCPPicker()
 	state.startAIMCPWork(func(ctx context.Context) {
 		content, err := manager.ReadResource(ctx, item.ServerID, item.URI)

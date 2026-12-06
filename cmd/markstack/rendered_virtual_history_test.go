@@ -376,7 +376,7 @@ func TestRenderedVirtualHistoryRetainsEarlierFormatting(test *testing.T) {
 func TestRenderedVirtualHistoryDetachesSourceFragments(test *testing.T) {
 	source := strings.Repeat("a", 1<<20) + "\r\n"
 	fragment := source[len(source)-2:]
-	rich := renderedEditor{virtual: true, source: source, virtualSuffix: fragment, virtualInsert: fragment}
+	rich := renderedEditor{virtual: true, source: source, virtualBlock: renderedVirtualBlock{suffix: fragment, insert: fragment}}
 	virtual := rich.virtualState()
 	if unsafe.StringData(virtual.suffix) == unsafe.StringData(fragment) || unsafe.StringData(virtual.insert) == unsafe.StringData(fragment) {
 		test.Fatal("bounded virtual descriptor retains the full Source backing string")

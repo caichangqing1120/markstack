@@ -52,11 +52,11 @@ func TestWrappedCenteredHeadingKeepsLastLineAndCaretCentered(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.rich.wrapRows) < 2 || len(state.rich.wrapOffsets) != len(state.rich.wrapRows) || state.preview.blocks[0].centerX != 0 {
-		t.Fatalf("wrapped heading has no per-line center: rows=%d shifts=%v center=%v", len(state.rich.wrapRows), state.rich.wrapOffsets, state.preview.blocks[0].centerX)
+	if len(state.rich.wrapCache.rows) < 2 || len(state.rich.wrapCache.offsets) != len(state.rich.wrapCache.rows) || state.preview.blocks[0].centerX != 0 {
+		t.Fatalf("wrapped heading has no per-line center: rows=%d shifts=%v center=%v", len(state.rich.wrapCache.rows), state.rich.wrapCache.offsets, state.preview.blocks[0].centerX)
 	}
-	last := state.rich.wrapRows[len(state.rich.wrapRows)-1]
-	lastWidth := state.rich.wrapCanvas.TextWidthWeight(value[last.Start:last.End], state.rich.wrapSize, state.rich.wrapWeight)
+	last := state.rich.wrapCache.rows[len(state.rich.wrapCache.rows)-1]
+	lastWidth := state.rich.wrapCanvas.TextWidthWeight(value[last.Start:last.End], state.rich.wrapSize, state.rich.wrapCache.weight)
 	want := state.rich.rect.X + (state.rich.rect.Width+lastWidth)/2
 	caret, ok := state.rich.CaretBounds()
 	if !ok || math.Abs(float64(caret.X-want)) > 2 {

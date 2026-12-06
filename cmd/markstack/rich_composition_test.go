@@ -164,8 +164,8 @@ func TestRenderedCrossStylePreeditMatchesSafeCommitWithoutFlatteningNeighbors(t 
 				if err := driver.Compose(pending); err != nil {
 					t.Fatal(err)
 				}
-				if !state.rich.mixed || renderedPlain(&state.parsed, 1) != state.rich.input.String() {
-					t.Errorf("cross-style preedit flattened the reader or lost text: mixed=%v parsed=%q editor=%q", state.rich.mixed, renderedPlain(&state.parsed, 1), state.rich.input.String())
+				if !state.rich.wrapCache.mixed || renderedPlain(&state.parsed, 1) != state.rich.input.String() {
+					t.Errorf("cross-style preedit flattened the reader or lost text: mixed=%v parsed=%q editor=%q", state.rich.wrapCache.mixed, renderedPlain(&state.parsed, 1), state.rich.input.String())
 				}
 				if state.session.Current().Text() != source || state.session.Current().Dirty() {
 					t.Fatal("cross-style preedit reached committed source")
@@ -250,8 +250,8 @@ func TestRenderedCrossStyleProjectionPreservesOtherBlockSourceAnchors(t *testing
 		if err := driver.Compose(marked); err != nil {
 			t.Fatal(err)
 		}
-		if !state.rich.mixed || len(state.parsed.Blocks) != len(starts) {
-			t.Fatalf("projection changed block identity: mixed=%v blocks=%d", state.rich.mixed, len(state.parsed.Blocks))
+		if !state.rich.wrapCache.mixed || len(state.parsed.Blocks) != len(starts) {
+			t.Fatalf("projection changed block identity: mixed=%v blocks=%d", state.rich.wrapCache.mixed, len(state.parsed.Blocks))
 		}
 		for index, block := range state.parsed.Blocks {
 			if block.Start != starts[index] || block.End != ends[index] {
@@ -682,7 +682,7 @@ func TestRenderedCrossStylePreeditArtifacts(t *testing.T) {
 	if err := driver.Compose(strings.Repeat("候选", 24)); err != nil {
 		t.Fatal(err)
 	}
-	if !state.rich.mixed || renderedPlain(&state.parsed, 0) != state.rich.input.String() || state.preview.LinkCount() != 1 || state.session.Current().Text() != source || state.session.Current().Dirty() {
+	if !state.rich.wrapCache.mixed || renderedPlain(&state.parsed, 0) != state.rich.input.String() || state.preview.LinkCount() != 1 || state.session.Current().Text() != source || state.session.Current().Dirty() {
 		t.Fatal("preedit artifact lost the reader projection, link, or original source")
 	}
 	if err := session.Screenshot(filepath.Join(artifacts, "rendered-cross-style-preedit-740.png")); err != nil {
@@ -748,8 +748,8 @@ func TestRenderedStyledWrappedPreeditUsesReaderGeometry(t *testing.T) {
 			if err := driver.Compose(strings.Repeat("候选", 24)); err != nil {
 				t.Fatal(err)
 			}
-			if !state.rich.mixed || state.session.Current().Text() != source {
-				t.Fatalf("styled preedit lost its reader or changed source: mixed=%v source=%q", state.rich.mixed, state.session.Current().Text())
+			if !state.rich.wrapCache.mixed || state.session.Current().Text() != source {
+				t.Fatalf("styled preedit lost its reader or changed source: mixed=%v source=%q", state.rich.wrapCache.mixed, state.session.Current().Text())
 			}
 			for _, problem := range headless.CheckLayout(driver.Snapshot()) {
 				if problem.Kind == headless.LayoutOverlap {
@@ -789,8 +789,8 @@ func TestRenderedStyledWrappedPreeditUsesReaderGeometry(t *testing.T) {
 			if state.rich.markers != nil {
 				markedRectangles = nil
 				for _, bounds := range mc2MarkedLabelRectangles(t, state, &canvas) {
-					bounds.Y -= state.rich.wrapLineHeight - 2
-					bounds.Height = state.rich.wrapLineHeight
+					bounds.Y -= state.rich.wrapCache.lineHeight - 2
+					bounds.Height = state.rich.wrapCache.lineHeight
 					markedRectangles = append(markedRectangles, gfx.Rectangle{Bounds: bounds, Color: selected})
 				}
 			}
@@ -1065,8 +1065,8 @@ func TestRenderedCrossStylePreeditPreservesStrikeDecoration(t *testing.T) {
 	if err := driver.Compose("p"); err != nil {
 		t.Fatal(err)
 	}
-	if !state.rich.mixed || renderedPlain(&state.parsed, 1) != state.rich.input.String() {
-		t.Fatalf("short cross-style preedit flattened the reader: mixed=%v parsed=%q editor=%q", state.rich.mixed, renderedPlain(&state.parsed, 1), state.rich.input.String())
+	if !state.rich.wrapCache.mixed || renderedPlain(&state.parsed, 1) != state.rich.input.String() {
+		t.Fatalf("short cross-style preedit flattened the reader: mixed=%v parsed=%q editor=%q", state.rich.wrapCache.mixed, renderedPlain(&state.parsed, 1), state.rich.input.String())
 	}
 	assertStrike("short preedit", "word")
 	assertPreeditOutOfDocument("short preedit")
@@ -1074,8 +1074,8 @@ func TestRenderedCrossStylePreeditPreservesStrikeDecoration(t *testing.T) {
 	if err := driver.Compose(long); err != nil {
 		t.Fatal(err)
 	}
-	if !state.rich.mixed || renderedPlain(&state.parsed, 1) != state.rich.input.String() {
-		t.Fatalf("long cross-style preedit flattened the reader: mixed=%v parsed=%q editor=%q", state.rich.mixed, renderedPlain(&state.parsed, 1), state.rich.input.String())
+	if !state.rich.wrapCache.mixed || renderedPlain(&state.parsed, 1) != state.rich.input.String() {
+		t.Fatalf("long cross-style preedit flattened the reader: mixed=%v parsed=%q editor=%q", state.rich.wrapCache.mixed, renderedPlain(&state.parsed, 1), state.rich.input.String())
 	}
 	assertStrike("long preedit", "word")
 	assertPreeditOutOfDocument("long preedit")

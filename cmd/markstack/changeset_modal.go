@@ -54,21 +54,21 @@ func (state *model) recordChangesetStatus(id string, status editproposal.Status)
 	if id == "" {
 		return
 	}
-	if state.changeset.history == nil {
-		state.changeset.history = make(map[string]editproposal.Status)
+	if state.panels.changeset.history == nil {
+		state.panels.changeset.history = make(map[string]editproposal.Status)
 	}
-	if len(state.changeset.history) >= 64 {
-		clear(state.changeset.history)
+	if len(state.panels.changeset.history) >= 64 {
+		clear(state.panels.changeset.history)
 	}
-	state.changeset.history[id] = status
+	state.panels.changeset.history[id] = status
 }
 
 func (state *model) changesetStatus(id string) (editproposal.Status, bool) {
-	if state.changeset.open && state.changeset.id == id {
+	if state.panels.changeset.open && state.panels.changeset.id == id {
 		return editproposal.StatusPending, true
 	}
-	if state.changeset.history != nil {
-		if st, ok := state.changeset.history[id]; ok {
+	if state.panels.changeset.history != nil {
+		if st, ok := state.panels.changeset.history[id]; ok {
 			return st, true
 		}
 	}
@@ -79,11 +79,11 @@ func (state *model) enqueueWorkspaceChangeset(id, title string, items []changese
 	if len(items) == 0 {
 		return editproposal.ErrInvalidRange
 	}
-	if state.changeset.open && len(state.changeset.items) > 0 {
+	if state.panels.changeset.open && len(state.panels.changeset.items) > 0 {
 		return editproposal.ErrQueueFull
 	}
 	state.settingsOpen = false
-	cs := &state.changeset
+	cs := &state.panels.changeset
 	cs.open = true
 	cs.id = id
 	cs.title = title
@@ -99,7 +99,7 @@ func (state *model) enqueueWorkspaceChangeset(id, title string, items []changese
 }
 
 func (state *model) rejectAllChangeset() {
-	cs := &state.changeset
+	cs := &state.panels.changeset
 	if !cs.open {
 		return
 	}
@@ -129,7 +129,7 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 
 	fullDest := filepath.Join(state.session.Root, clean)
 	if prevBytes, readErr := os.ReadFile(fullDest); readErr == nil {
-		_, _ = state.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
+		_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
 	}
 	if dir := filepath.Dir(clean); dir != "." {
 		if mkErr := root.MkdirAll(dir, 0o755); mkErr != nil {
@@ -176,7 +176,7 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 }
 
 func (state *model) acceptSelectedChangesetItem() {
-	cs := &state.changeset
+	cs := &state.panels.changeset
 	if !cs.open || cs.selected < 0 || cs.selected >= len(cs.items) {
 		return
 	}
@@ -203,7 +203,7 @@ func (state *model) acceptSelectedChangesetItem() {
 }
 
 func (state *model) acceptAllChangeset() {
-	cs := &state.changeset
+	cs := &state.panels.changeset
 	if !cs.open || len(cs.items) == 0 {
 		return
 	}
@@ -228,7 +228,7 @@ func (state *model) acceptAllChangeset() {
 }
 
 func (state *model) onChangesetKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	cs := &state.changeset
+	cs := &state.panels.changeset
 	if !cs.open || event.Release {
 		return gfx.EventResult{}, false
 	}
@@ -253,7 +253,7 @@ func (state *model) onChangesetKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 }
 
 func (state *model) onChangesetScroll(event gfx.ScrollEvent) gfx.EventResult {
-	cs := &state.changeset
+	cs := &state.panels.changeset
 	if !cs.open {
 		return gfx.EventResult{}
 	}
@@ -274,7 +274,7 @@ func (state *model) onChangesetScroll(event gfx.ScrollEvent) gfx.EventResult {
 }
 
 func (state *model) paintChangesetModal(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	cs := &state.changeset
+	cs := &state.panels.changeset
 	if !cs.open || len(cs.items) == 0 {
 		cs.listRect, cs.diffRect = ui.Rect{}, ui.Rect{}
 		return

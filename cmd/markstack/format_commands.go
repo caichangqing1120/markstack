@@ -85,10 +85,10 @@ func (state *model) onFormatShortcut(event gfx.KeyEvent, action keybindings.Acti
 	if result := state.onHTMLFormatShortcut(event, action); result.Handled {
 		return result
 	}
-	if !state.canFormatMarkdown() || state.fileMenuOpen || !state.formatMenu.trigger.IsZero() {
+	if !state.canFormatMarkdown() || state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero() {
 		return gfx.EventResult{}
 	}
-	if state.linkOpen && event.Target != linkInputID {
+	if state.chrome.linkOpen && event.Target != linkInputID {
 		return gfx.EventResult{}
 	}
 	command, ok := formatCommandForAction(action)
@@ -188,11 +188,11 @@ func (state *model) formatContext() formatContext {
 				context.view.cell = state.table.row*state.parsed.Blocks[index].Columns + state.table.column
 				context.caret = markdownedit.CellSourceOffset(source, state.table.cell, byteOffsetOfRune(visible, input.Caret()))
 			case rich.virtual:
-				context.caret = rich.virtualStart + byteOffsetOfRune(visible, input.Caret())
+				context.caret = rich.virtualBlock.start + byteOffsetOfRune(visible, input.Caret())
 			case rich.active:
 				context.block, context.blockFound = rich.block, true
-				if rich.reveal != nil {
-					context.caret = rich.reveal.selection(input).Head
+				if rich.revealState.active != nil {
+					context.caret = rich.revealState.active.selection(input).Head
 				} else {
 					context.caret = rich.block.CaretSourceOffsetIn(source, byteOffsetOfRune(visible, input.Caret()))
 				}
@@ -299,8 +299,8 @@ func (state *model) runFormat(command formatCommand) {
 	if !state.canFormatMarkdown() || state.refuseComposingFormat() {
 		return
 	}
-	state.headingMenuOpen = false
-	if state.linkOpen {
+	state.chrome.headingMenuOpen = false
+	if state.chrome.linkOpen {
 		state.dismissLinkEditor()
 		if command == cmdLink {
 			return

@@ -12,15 +12,15 @@ import (
 )
 
 func (state *model) paintTreeInlineInput(canvas *gfx.Canvas, theme ui.Theme, palette colors, width, y float32) float32 {
-	state.treeNameRect = ui.Rect{}
-	if state.fileAction == fileActionNone || state.fileAction == fileActionTrashConfirm {
+	state.tree.nameRect = ui.Rect{}
+	if state.tree.fileAction == fileActionNone || state.tree.fileAction == fileActionTrashConfirm {
 		return y
 	}
 	input := ui.Rect{X: 10, Y: y, Width: max(40, width-76), Height: 28}
-	state.treeNameRect = input
+	state.tree.nameRect = input
 	inputTheme := theme
 	inputTheme.Metrics.FontSizeM = palette.textSize(12)
-	value := state.treeName.String()
+	value := state.tree.name.String()
 	focused := canvas.Focused() == treeNameID
 	components.PaintInput(canvas, inputTheme, input, components.InputSnapshot{
 		ID: treeNameID, Label: state.local("文件或文件夹名称", "File or folder name"), Value: value, Placeholder: state.local("输入名称…", "Name…"), Focused: focused,
@@ -40,7 +40,7 @@ func (state *model) paintTreeRowActions(canvas *gfx.Canvas, palette colors, row 
 	if canTrash {
 		right -= btnSize
 		iconButton(canvas, treeTrashID, icons.Trash2, "", state.local("移到系统回收站", "Move to Trash"), ui.Rect{X: right, Y: y, Width: btnSize, Height: btnSize}, false, false, palette, func() {
-			state.treeSelection = nodePath
+			state.tree.selection = nodePath
 			state.beginFileAction(fileActionTrashConfirm)
 		})
 		right -= 2
@@ -48,7 +48,7 @@ func (state *model) paintTreeRowActions(canvas *gfx.Canvas, palette colors, row 
 	if canRename {
 		right -= btnSize
 		iconButton(canvas, treeRenameID, icons.Pencil, "", state.local("重命名选中项", "Rename"), ui.Rect{X: right, Y: y, Width: btnSize, Height: btnSize}, false, false, palette, func() {
-			state.treeSelection = nodePath
+			state.tree.selection = nodePath
 			state.beginFileAction(fileActionRename)
 		})
 	}
@@ -63,7 +63,7 @@ func (state *model) paintTreeTrashConfirmation(canvas *gfx.Canvas, palette color
 		state.cancelFileAction()
 	}
 	canvas.Label(state.local("移到系统回收站？", "Move to Trash?"), ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
-	canvas.Label(ellipsize(canvas, filepath.Base(state.fileActionTarget), width-48, state.uiSize(13)), ui.Rect{X: box.X + 24, Y: box.Y + 54, Width: width - 48, Height: 24}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.muted})
+	canvas.Label(ellipsize(canvas, filepath.Base(state.tree.fileActionTarget), width-48, state.uiSize(13)), ui.Rect{X: box.X + 24, Y: box.Y + 54, Width: width - 48, Height: 24}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.muted})
 	paintStyledButton(canvas, treeTrashCancelID, state.local("取消", "Cancel"), state.local("取消回收站操作", "Cancel"), gfx.Icon{}, ui.Rect{X: box.X + width - 210, Y: box.Y + 108, Width: 82, Height: 32}, btnSecondary, false, false, palette, state.cancelFileAction)
 	paintStyledButton(canvas, treeTrashApproveID, state.local("移到回收站", "Move to Trash"), state.local("确认移到系统回收站", "Confirm move to Trash"), gfx.Icon{}, ui.Rect{X: box.X + width - 120, Y: box.Y + 108, Width: 96, Height: 32}, btnDanger, false, false, palette, state.confirmTreeTrash)
 	canvas.SetInitialFocus(treeTrashCancelID)

@@ -67,10 +67,10 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 	if _, err := state.session.Open(noteA); err != nil {
 		t.Fatal(err)
 	}
-	state.aiConfig.ServerEnabled = true
-	state.aiConfig.ServerPort = 0
-	state.aiConfig.MCPServers = []aiclient.MCPServerConfig{{Name: "ext", Enabled: true}}
-	state.mcpStarted = true
+	state.ai.config.ServerEnabled = true
+	state.ai.config.ServerPort = 0
+	state.ai.config.MCPServers = []aiclient.MCPServerConfig{{Name: "ext", Enabled: true}}
+	state.mcp.started = true
 
 	// 1. Default OFF state: all 5 features hidden from menu, palette, settings, and no side effects.
 	if state.preferences.Labs != (session.LabsFlags{}) {
@@ -91,8 +91,8 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 
 	// Graph OFF: openVaultGraphModal and rebuildGlobalGraph are no-ops.
 	state.openVaultGraphModal()
-	if state.vaultGraph.open || state.vaultGraph.rebuildCount != 0 {
-		t.Fatalf("graph unexpectedly opened or rebuilt while disabled: open=%v rebuilds=%d", state.vaultGraph.open, state.vaultGraph.rebuildCount)
+	if state.panels.vaultGraph.open || state.panels.vaultGraph.rebuildCount != 0 {
+		t.Fatalf("graph unexpectedly opened or rebuilt while disabled: open=%v rebuilds=%d", state.panels.vaultGraph.open, state.panels.vaultGraph.rebuildCount)
 	}
 
 	// GhostText OFF: request & Alt+Space trigger are no-ops.
@@ -105,7 +105,7 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 
 	// MCP OFF: applyMCPServer binds no port, settingsMCP redirects to settingsLabs.
 	state.applyMCPServer(0, true)
-	if state.mcpServer != nil {
+	if state.mcp.server != nil {
 		t.Fatal("MCP HTTP server started while Labs.MCPServer is off")
 	}
 	state.openSettingsSection(settingsMCP)
@@ -138,13 +138,13 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 	if _, err := state.session.Open(noteA); err != nil {
 		t.Fatal(err)
 	}
-	state.focusTimer.toggle(time.Now())
-	state.statsOpen = true
+	state.panels.focusTimer.toggle(time.Now())
+	state.chrome.statsOpen = true
 	assertV05LayoutClean(t, hs, driver, state, "labs-timer-off")
-	if m3HasHit(driver, focusTimerToggleID) || state.focusTimer.running {
+	if m3HasHit(driver, focusTimerToggleID) || state.panels.focusTimer.running {
 		t.Fatal("focus timer should be hidden and stopped when Labs.FocusTimer is off")
 	}
-	state.statsOpen = false
+	state.chrome.statsOpen = false
 
 	// 2. Opt-in ON via preferences: all 5 entries appear and work.
 	next := state.preferences
@@ -171,8 +171,8 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 	}
 
 	state.openVaultGraphModal()
-	if !state.vaultGraph.open || state.vaultGraph.rebuildCount == 0 {
-		t.Fatalf("expected graph modal open when Labs.Graph is on: open=%v rebuilds=%d", state.vaultGraph.open, state.vaultGraph.rebuildCount)
+	if !state.panels.vaultGraph.open || state.panels.vaultGraph.rebuildCount == 0 {
+		t.Fatalf("expected graph modal open when Labs.Graph is on: open=%v rebuilds=%d", state.panels.vaultGraph.open, state.panels.vaultGraph.rebuildCount)
 	}
 	state.closeVaultGraphModal()
 
@@ -186,23 +186,23 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 	}
 	state.settingsOpen = false
 
-	state.statsOpen = true
+	state.chrome.statsOpen = true
 	assertV05LayoutClean(t, hs, driver, state, "labs-timer-on")
 	if !m3HasHit(driver, focusTimerToggleID) {
 		t.Fatal("expected focus timer button visible when Labs.FocusTimer is on")
 	}
-	state.statsOpen = false
+	state.chrome.statsOpen = false
 
 	if !state.openCSVFileAsMarkdownTable(csvPath) {
 		t.Fatal("expected CSV grid to open when Labs.CSVGrid is on")
 	}
 
 	// Turning Labs back off cleans up running states immediately.
-	state.focusTimer.toggle(time.Now())
+	state.panels.focusTimer.toggle(time.Now())
 	off := state.preferences
 	off.Labs = session.LabsFlags{}
 	state.changeSettings(off)
-	if state.mcpServer != nil || state.focusTimer.running || state.vaultGraph.open {
-		t.Fatalf("disabling Labs failed to clean up: mcp=%v timer=%v graph=%v", state.mcpServer != nil, state.focusTimer.running, state.vaultGraph.open)
+	if state.mcp.server != nil || state.panels.focusTimer.running || state.panels.vaultGraph.open {
+		t.Fatalf("disabling Labs failed to clean up: mcp=%v timer=%v graph=%v", state.mcp.server != nil, state.panels.focusTimer.running, state.panels.vaultGraph.open)
 	}
 }

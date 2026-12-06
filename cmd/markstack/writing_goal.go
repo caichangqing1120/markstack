@@ -116,15 +116,15 @@ func (state *model) paintWritingGoalSection(canvas *gfx.Canvas, palette colors, 
 	}
 
 	if !state.labEnabled(labFocusTimer) {
-		state.focusTimer.running = false
+		state.panels.focusTimer.running = false
 		return
 	}
 
 	// Quiet 25-minute Focus Timer row
 	timerY := barY + 28
 	now := time.Now()
-	rem := state.focusTimer.currentRemaining(now)
-	if state.focusTimer.running {
+	rem := state.panels.focusTimer.currentRemaining(now)
+	if state.panels.focusTimer.running {
 		canvas.RequestFrame()
 	}
 	totalSec := int((rem + 999*time.Millisecond) / time.Second)
@@ -135,13 +135,13 @@ func (state *model) paintWritingGoalSection(canvas *gfx.Canvas, palette colors, 
 	toggleRect := ui.Rect{X: resetRect.X - 48, Y: timerY, Width: 44, Height: 22}
 	canvas.Label(timerLabel, ui.Rect{X: bounds.X, Y: timerY + 2, Width: max(60, toggleRect.X-bounds.X-6), Height: 18}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.inkSecondary})
 	toggleText := local("开始", "Start")
-	if state.focusTimer.running {
+	if state.panels.focusTimer.running {
 		toggleText = local("暂停", "Pause")
 	}
-	button(canvas, focusTimerToggleID, toggleText, toggleRect, state.focusTimer.running, palette, func() {
-		state.focusTimer.toggle(time.Now())
+	button(canvas, focusTimerToggleID, toggleText, toggleRect, state.panels.focusTimer.running, palette, func() {
+		state.panels.focusTimer.toggle(time.Now())
 	})
 	button(canvas, focusTimerResetID, local("重置", "Reset"), resetRect, false, palette, func() {
-		state.focusTimer.reset()
+		state.panels.focusTimer.reset()
 	})
 }

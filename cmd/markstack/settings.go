@@ -280,8 +280,8 @@ func (state *model) openSettings() {
 
 func (state *model) openSettingsSection(section settingsSection) {
 	state.closeAISwitcher(false)
-	state.fileMenuOpen = false
-	state.recentOpen = false
+	state.chrome.fileMenuOpen = false
+	state.persistence.recentOpen = false
 	state.selectSettingsSection(section)
 	state.settingsOpen = true
 	state.invalidator.Invalidate()
@@ -477,8 +477,8 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		feedback = state.imageHost.form.feedback
 	} else if panel.section == settingsSync && state.sync.form != nil {
 		feedback = state.sync.form.feedback
-	} else if (panel.section == settingsAI || panel.section == settingsMCP) && state.aiForm != nil {
-		feedback = state.aiForm.feedback
+	} else if (panel.section == settingsAI || panel.section == settingsMCP) && state.ai.form != nil {
+		feedback = state.ai.form.feedback
 	} else if state.settingsError != "" {
 		feedback = state.settingsError
 	}
@@ -565,7 +565,7 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		view.paintLabs(content)
 	}
 	area.EndContent()
-	if (panel.section == settingsAI || panel.section == settingsMCP) && state.aiForm != nil {
+	if (panel.section == settingsAI || panel.section == settingsMCP) && state.ai.form != nil {
 		view.paintAIMCPPopover(viewport)
 	} else if panel.section == settingsSync && state.sync.form != nil {
 		view.paintSyncPopover(viewport)
@@ -606,15 +606,15 @@ func (state *model) dismissSettings() {
 	if state.updates.installing {
 		return
 	}
-	if state.aiForm != nil && state.aiForm.openSelect != "" {
-		state.aiForm.openSelect = ""
+	if state.ai.form != nil && state.ai.form.openSelect != "" {
+		state.ai.form.openSelect = ""
 		return
 	}
 	if state.sync.form != nil && state.sync.form.providerOpen {
 		state.sync.form.providerOpen = false
 		return
 	}
-	if state.aiForm != nil && state.aiForm.subview != aiSubviewNone {
+	if state.ai.form != nil && state.ai.form.subview != aiSubviewNone {
 		state.closeAIMCPSubview()
 		return
 	}

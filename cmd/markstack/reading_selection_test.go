@@ -119,7 +119,7 @@ func TestReadingSelectionShortcutsLeaveFindInputAlone(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
 		t.Fatal(err)
 	}
-	if driver.Snapshot().Focused != findInputID || state.findEditor.Selection().Start == state.findEditor.Selection().End {
+	if driver.Snapshot().Focused != findInputID || state.find.editor.Selection().Start == state.find.editor.Selection().End {
 		t.Fatal("reading Select All stole focus from the find field")
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil {
@@ -131,8 +131,8 @@ func TestReadingSelectionShortcutsLeaveFindInputAlone(t *testing.T) {
 	if err := driver.Type("Second"); err != nil {
 		t.Fatal(err)
 	}
-	if state.findEditor.String() != "Second" || state.mode != readMode {
-		t.Fatalf("find query after selection = %q mode=%v", state.findEditor.String(), state.mode)
+	if state.find.editor.String() != "Second" || state.mode != readMode {
+		t.Fatalf("find query after selection = %q mode=%v", state.find.editor.String(), state.mode)
 	}
 }
 
@@ -158,8 +158,8 @@ func TestReadingCanSelectVisibleTextWithFindOpen(t *testing.T) {
 	if err := driver.Release(end.X, end.Y+3, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.readingSelectedText(); got != "First" || !state.findOpen {
-		t.Fatalf("reading selection with Find open = %q, find=%v", got, state.findOpen)
+	if got := state.readingSelectedText(); got != "First" || !state.find.open {
+		t.Fatalf("reading selection with Find open = %q, find=%v", got, state.find.open)
 	}
 }
 

@@ -52,25 +52,25 @@ func (state *model) captureViewTarget(current *session.Document) session.ViewTar
 	rich := &state.rich
 	if rich.active && rich.input != nil && rich.documentID == current.ID && rich.source == current.Text() {
 		t.Index, t.InputSelection = rich.index, directedCodeSelection(rich.input)
-		t.Reveal, t.ContinueLink, t.LinkSourceEnd = rich.reveal != nil, rich.linkContinuePending || rich.linkOutside, rich.linkContinueSourceEnd
+		t.Reveal, t.ContinueLink, t.LinkSourceEnd = rich.revealState.active != nil, rich.linkTail.continuePending || rich.linkTail.outside, rich.linkTail.continueSourceEnd
 		if rich.virtual {
-			t.Virtual = &session.VirtualSelection{Kind: string(rich.block.Kind), Start: rich.virtualStart, End: rich.virtualEnd, Depth: rich.virtualDepth, SuffixBytes: len(rich.virtualSuffix), Insert: strings.Clone(rich.virtualInsert), Literal: rich.virtualLiteral}
+			t.Virtual = &session.VirtualSelection{Kind: string(rich.block.Kind), Start: rich.virtualBlock.start, End: rich.virtualBlock.end, Depth: rich.virtualBlock.depth, SuffixBytes: len(rich.virtualBlock.suffix), Insert: strings.Clone(rich.virtualBlock.insert), Literal: rich.virtualBlock.literal}
 			a, b := byteOffsetOfRune(rich.block.Visible, t.InputSelection.Start), byteOffsetOfRune(rich.block.Visible, t.InputSelection.End)
-			if rich.virtualLiteral {
+			if rich.virtualBlock.literal {
 				a = len(literalMarkdown(rich.block.Visible[:a]))
 				b = len(literalMarkdown(rich.block.Visible[:b]))
 			}
-			t.Selection = editing.TextSelection(rich.virtualStart+a, rich.virtualStart+b)
+			t.Selection = editing.TextSelection(rich.virtualBlock.start+a, rich.virtualBlock.start+b)
 			return t
 		}
-		if rich.reveal != nil {
-			t.Selection = rich.reveal.selection(rich.input)
+		if rich.revealState.active != nil {
+			t.Selection = rich.revealState.active.selection(rich.input)
 			return t
 		}
 		if rich.block.Start >= 0 && rich.block.End <= len(rich.source) && rich.source[rich.block.Start:rich.block.End] == rich.block.Visible {
 			a, b := byteOffsetOfRune(rich.block.Visible, t.InputSelection.Start), byteOffsetOfRune(rich.block.Visible, t.InputSelection.End)
 			t.Selection = editing.TextSelection(rich.block.Start+a, rich.block.Start+b)
-			t.Selection.Affinity = editing.AffinityFromUpstream(rich.caretUpstream)
+			t.Selection.Affinity = editing.AffinityFromUpstream(rich.caretState.upstream)
 			return t
 		}
 		if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
@@ -123,7 +123,7 @@ func (state *model) restoreViewTarget(t session.ViewTarget) bool {
 		}
 	}
 	if state.rich.active {
-		state.rich.linkContinueSourceEnd = t.LinkSourceEnd
+		state.rich.linkTail.continueSourceEnd = t.LinkSourceEnd
 	}
 	return true
 }
@@ -230,7 +230,7 @@ func (state *model) restoreNativeViewSelection(current *session.Document) bool {
 
 func (state *model) deactivateRenderedView(current *session.Document) {
 	empty := state.rich.emptyTargetSnapshot(current)
-	state.rich = renderedEditor{emptyTarget: empty}
+	state.rich = renderedEditor{virtualBlock: renderedVirtualBlock{emptyTarget: empty}}
 	state.selection = renderedSelection{}
 	if current != nil {
 		state.rich.documentID, state.rich.source = current.ID, current.Text()
@@ -253,7 +253,7 @@ func (state *model) restoreDocumentView() {
 		state.rich = renderedEditor{documentID: d.ID, source: d.Text()}
 		if t, ok := d.NavigationView(); ok && t.Virtual != nil {
 			p := t.Virtual
-			state.rich.emptyTarget = &renderedEmptyTarget{index: t.Index, start: p.Start, end: p.End, depth: p.Depth, insert: p.Insert}
+			state.rich.virtualBlock.emptyTarget = &renderedEmptyTarget{index: t.Index, start: p.Start, end: p.End, depth: p.Depth, insert: p.Insert}
 		}
 	}
 }
@@ -282,9 +282,9 @@ func (state *model) syncInactiveViewSource(current *session.Document, before str
 // paragraphs. The disposable projection editor never decides source Undo units.
 func (state *model) applyRenderedTyping(current *session.Document, before string, block markdownedit.Block, after string) error {
 	var target session.ViewTarget
-	if state.rich.pendingView != nil {
-		target = *state.rich.pendingView
-		state.rich.pendingView = nil
+	if state.rich.imeState.pendingView != nil {
+		target = *state.rich.imeState.pendingView
+		state.rich.imeState.pendingView = nil
 	} else {
 		target = state.captureViewTarget(current)
 	}
@@ -296,7 +296,7 @@ func (state *model) applyRenderedTyping(current *session.Document, before string
 	afterCaret := patches[0].Start + len(patches[0].Text)
 	rich := &state.rich
 	if rich.virtual {
-		afterCaret = rich.virtualStart + byteOffsetOfRune(rich.input.String(), rich.input.Caret())
+		afterCaret = rich.virtualBlock.start + byteOffsetOfRune(rich.input.String(), rich.input.Caret())
 	} else if block.Start >= 0 && block.End <= len(before) && before[block.Start:block.End] == block.Visible {
 		afterCaret = block.Start + byteOffsetOfRune(rich.input.String(), rich.input.Caret())
 	} else {
@@ -325,9 +325,9 @@ func (state *model) applyRenderedTyping(current *session.Document, before string
 		start, end, inserted = p.Start, p.End, p.Text
 	}
 	operation := session.TypingInsert
-	if rich.pendingCommand == app.TextDeleteBackward && target.InputSelection.Start == target.InputSelection.End {
+	if rich.imeState.pendingCommand == app.TextDeleteBackward && target.InputSelection.Start == target.InputSelection.End {
 		operation = session.TypingBackspace
-	} else if rich.pendingCommand == app.TextDeleteForward && target.InputSelection.Start == target.InputSelection.End {
+	} else if rich.imeState.pendingCommand == app.TextDeleteForward && target.InputSelection.Start == target.InputSelection.End {
 		operation = session.TypingDelete
 	}
 	if err := current.ApplyTypingPatch(session.Patch{Start: start, End: end, Text: inserted}, operation); err != nil {
@@ -339,17 +339,17 @@ func (state *model) applyRenderedTyping(current *session.Document, before string
 
 func (state *model) applyRenderedTypingPatch(current *session.Document, patch session.Patch) error {
 	var target session.ViewTarget
-	if state.rich.pendingView != nil {
-		target = *state.rich.pendingView
-		state.rich.pendingView = nil
+	if state.rich.imeState.pendingView != nil {
+		target = *state.rich.imeState.pendingView
+		state.rich.imeState.pendingView = nil
 	} else {
 		target = state.captureViewTarget(current)
 	}
 	current.RememberViewTarget(target, true)
 	operation := session.TypingInsert
-	if state.rich.pendingCommand == app.TextDeleteBackward && target.InputSelection.Start == target.InputSelection.End {
+	if state.rich.imeState.pendingCommand == app.TextDeleteBackward && target.InputSelection.Start == target.InputSelection.End {
 		operation = session.TypingBackspace
-	} else if state.rich.pendingCommand == app.TextDeleteForward && target.InputSelection.Start == target.InputSelection.End {
+	} else if state.rich.imeState.pendingCommand == app.TextDeleteForward && target.InputSelection.Start == target.InputSelection.End {
 		operation = session.TypingDelete
 	}
 	if err := current.ApplyTypingPatch(patch, operation); err != nil {

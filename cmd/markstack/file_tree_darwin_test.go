@@ -26,7 +26,7 @@ func TestFileTreeTrashRequiresConfirmationAndRefusesDirtyDocument(t *testing.T) 
 	}
 	clickID(t, driver, fileRows.At(0))
 	clickID(t, driver, treeTrashID)
-	if state.fileAction != fileActionTrashConfirm {
+	if state.tree.fileAction != fileActionTrashConfirm {
 		t.Fatal("Trash started without confirmation")
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'n'); err != nil {
@@ -39,7 +39,7 @@ func TestFileTreeTrashRequiresConfirmationAndRefusesDirtyDocument(t *testing.T) 
 		t.Fatalf("confirmation moved file before approval: %q err=%v", data, err)
 	}
 	clickID(t, driver, treeTrashCancelID)
-	if state.fileAction != fileActionNone {
+	if state.tree.fileAction != fileActionNone {
 		t.Fatal("cancel left Trash confirmation open")
 	}
 	state.session.Current().Replace("dirty")
@@ -59,7 +59,7 @@ func TestFileTreeTrashRequiresConfirmationAndRefusesDirtyDocument(t *testing.T) 
 	}
 	clickID(t, driver, treeTrashID)
 	clickID(t, driver, treeTrashApproveID)
-	result := state.fileTrashResult
+	result := state.tree.trashResult
 	t.Cleanup(func() {
 		if result.Trashed != "" {
 			if _, err := os.Lstat(result.Trashed); err == nil {
@@ -69,7 +69,7 @@ func TestFileTreeTrashRequiresConfirmationAndRefusesDirtyDocument(t *testing.T) 
 			}
 		}
 	})
-	if result.Trashed == "" || state.session.Current().Path == path || state.fileAction != fileActionNone {
+	if result.Trashed == "" || state.session.Current().Path == path || state.tree.fileAction != fileActionNone {
 		t.Fatalf("confirmed Trash did not close clean tab: result=%+v tabs=%+v", result, state.session.Tabs)
 	}
 	if data, err := os.ReadFile(result.Trashed); err != nil || string(data) != "dirty" {

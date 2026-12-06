@@ -26,12 +26,12 @@ const (
 
 func (state *model) markdownCommandSelection(event app.TextEvent) (editing.Selection, bool) {
 	current, rich := state.session.Current(), &state.rich
-	if current == nil || current.ReadOnly() || state.mode != renderedMode || !rich.active || rich.input == nil || rich.documentID != current.ID || rich.source != current.Text() || state.richComposing() || rich.pendingCross || rich.linkOutside || rich.virtualLiteral || rich.reveal == nil && rich.input.String() != rich.block.Visible {
+	if current == nil || current.ReadOnly() || state.mode != renderedMode || !rich.active || rich.input == nil || rich.documentID != current.ID || rich.source != current.Text() || state.richComposing() || rich.imeState.pendingCross || rich.linkTail.outside || rich.virtualBlock.literal || rich.revealState.active == nil && rich.input.String() != rich.block.Visible {
 		return editing.Selection{}, false
 	}
-	if rich.reveal != nil {
-		sel := rich.reveal.selection(rich.input)
-		sel.Affinity = editing.AffinityFromUpstream(rich.caretUpstream)
+	if rich.revealState.active != nil {
+		sel := rich.revealState.active.selection(rich.input)
+		sel.Affinity = editing.AffinityFromUpstream(rich.caretState.upstream)
 		return sel, sel.Validate(current.Text()) == nil
 	}
 	sel := directedCodeSelection(rich.input)
@@ -41,7 +41,7 @@ func (state *model) markdownCommandSelection(event app.TextEvent) (editing.Selec
 	value := rich.input.String()
 	a, b := byteOffsetOfRune(value, sel.Start), byteOffsetOfRune(value, sel.End)
 	if rich.virtual {
-		s := editing.TextSelection(rich.virtualStart+a, rich.virtualStart+b)
+		s := editing.TextSelection(rich.virtualBlock.start+a, rich.virtualBlock.start+b)
 		return s, s.Validate(current.Text()) == nil
 	}
 	if rich.block.Start >= 0 && rich.block.End <= len(rich.source) && rich.source[rich.block.Start:rich.block.End] == value {
@@ -54,7 +54,7 @@ func (state *model) markdownCommandSelection(event app.TextEvent) (editing.Selec
 		return editing.Selection{}, false
 	}
 	start, end := locator.VisibleToSource(i, a), locator.VisibleToSource(i, b)
-	if a == b && rich.caretUpstream {
+	if a == b && rich.caretState.upstream {
 		start = locator.VisibleToSourceUpstream(i, a)
 		end = start
 	}
@@ -67,7 +67,7 @@ func (state *model) markdownCommandSelection(event app.TextEvent) (editing.Selec
 		}
 	}
 	s := editing.TextSelection(start, end)
-	s.Affinity = editing.AffinityFromUpstream(rich.caretUpstream)
+	s.Affinity = editing.AffinityFromUpstream(rich.caretState.upstream)
 	return s, s.Validate(current.Text()) == nil
 }
 
@@ -105,8 +105,8 @@ func (state *model) applyMarkdownCommand(before editing.Selection, r command.Res
 	}
 	prior := state.rich
 	targetBefore := state.captureViewTarget(current)
-	if prior.pendingView != nil {
-		targetBefore = *prior.pendingView
+	if prior.imeState.pendingView != nil {
+		targetBefore = *prior.imeState.pendingView
 	}
 	targetBefore.Selection = before
 	current.RememberViewTarget(targetBefore, true)
@@ -275,9 +275,9 @@ func (state *model) pasteRenderedCommand(event app.TextEvent) (app.TextState, bo
 		return app.TextState{}, false
 	}
 	rich := &state.rich
-	if rich.linkContinuePending && !event.HasReplacement && max(rich.input.Selection().Start, rich.input.Selection().End) == rich.linkContinueCaret {
-		if rich.linkContinueSourceEnd > 0 {
-			sel = editing.TextSelection(rich.linkContinueSourceEnd, rich.linkContinueSourceEnd)
+	if rich.linkTail.continuePending && !event.HasReplacement && max(rich.input.Selection().Start, rich.input.Selection().End) == rich.linkTail.continueCaret {
+		if rich.linkTail.continueSourceEnd > 0 {
+			sel = editing.TextSelection(rich.linkTail.continueSourceEnd, rich.linkTail.continueSourceEnd)
 		} else if rich.block.StandaloneLink() {
 			sel = editing.TextSelection(rich.block.End, rich.block.End)
 		}
@@ -405,7 +405,7 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 		}
 		return state.applyMarkdownCommand(sel, r), true
 	}
-	if state.rich.block.Kind == markdownedit.Paragraph && state.rich.reveal == nil && state.rich.index > 0 {
+	if state.rich.block.Kind == markdownedit.Paragraph && state.rich.revealState.active == nil && state.rich.index > 0 {
 		if _, atomic := state.renderedAtomicRange(state.rich.index - 1); atomic {
 			if cardRes, selected := state.selectRenderedCard(state.rich.index - 1); selected {
 				return cardRes, true

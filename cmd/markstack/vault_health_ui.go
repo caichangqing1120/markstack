@@ -42,8 +42,8 @@ func (state *model) openVaultHealthModal() {
 	}
 	state.settingsOpen = false
 	state.rescanVaultHealth()
-	state.vaultHealth.open = true
-	state.vaultHealth.scroll = 0
+	state.panels.vaultHealth.open = true
+	state.panels.vaultHealth.scroll = 0
 	state.focusRequest = vaultHealthCloseID
 	state.invalidator.Invalidate()
 }
@@ -54,17 +54,17 @@ func (state *model) rescanVaultHealth() {
 	}
 	report, err := workspace.AuditVaultHealth(context.Background(), state.session.Root)
 	if err != nil {
-		state.vaultHealth.statusText = err.Error()
+		state.panels.vaultHealth.statusText = err.Error()
 		return
 	}
-	state.vaultHealth.report = report
-	state.vaultHealth.statusText = ""
+	state.panels.vaultHealth.report = report
+	state.panels.vaultHealth.statusText = ""
 	state.invalidator.Invalidate()
 }
 
 func (state *model) closeVaultHealthModal() {
-	state.vaultHealth.open = false
-	state.vaultHealth.rowsRect = ui.Rect{}
+	state.panels.vaultHealth.open = false
+	state.panels.vaultHealth.rowsRect = ui.Rect{}
 	state.invalidator.Invalidate()
 }
 
@@ -74,21 +74,21 @@ func (state *model) exportVaultRichHTMLToMarkdown() {
 	}
 	exported, err := workspace.ConvertWorkspaceRichHTMLToMarkdown(state.session.Root)
 	if err != nil {
-		state.vaultHealth.statusText = err.Error()
+		state.panels.vaultHealth.statusText = err.Error()
 		state.showToast(err.Error(), err.Error())
 		return
 	}
 	state.refresh()
 	state.rescanVaultHealth()
 	msg := fmt.Sprintf(state.local("已无损转换 %d 个 .mh 文档为标准 .md", "Exported %d .mh files to standard .md"), len(exported))
-	state.vaultHealth.statusText = msg
+	state.panels.vaultHealth.statusText = msg
 	state.message = msg
 	state.showToast(msg, msg)
 }
 
 func (state *model) filteredVaultHealthIssues() []workspace.VaultHealthIssue {
-	all := state.vaultHealth.report.Issues
-	f := state.vaultHealth.filter
+	all := state.panels.vaultHealth.report.Issues
+	f := state.panels.vaultHealth.filter
 	if f == "" {
 		return all
 	}
@@ -119,7 +119,7 @@ func (state *model) jumpToVaultHealthIssue(issue workspace.VaultHealthIssue) {
 	if issue.Kind == "orphan_image" {
 		state.closeVaultHealthModal()
 		state.openMediaManager()
-		state.mediaManager.orphans = true
+		state.media.manager.orphans = true
 		return
 	}
 	absPath := filepath.Join(state.session.Root, filepath.FromSlash(issue.File))
@@ -153,7 +153,7 @@ func runeOffsetForLine(src string, targetLine int) int {
 }
 
 func (state *model) onVaultHealthKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	if !state.vaultHealth.open || event.Release {
+	if !state.panels.vaultHealth.open || event.Release {
 		return gfx.EventResult{}, false
 	}
 	if event.Key == gfx.KeyEscape {
@@ -164,7 +164,7 @@ func (state *model) onVaultHealthKey(event gfx.KeyEvent) (gfx.EventResult, bool)
 }
 
 func (state *model) onVaultHealthScroll(event gfx.ScrollEvent) gfx.EventResult {
-	vh := &state.vaultHealth
+	vh := &state.panels.vaultHealth
 	if !vh.open {
 		return gfx.EventResult{}
 	}
@@ -178,7 +178,7 @@ func (state *model) onVaultHealthScroll(event gfx.ScrollEvent) gfx.EventResult {
 }
 
 func (state *model) paintVaultHealthModal(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	vh := &state.vaultHealth
+	vh := &state.panels.vaultHealth
 	if !vh.open {
 		vh.rowsRect = ui.Rect{}
 		return

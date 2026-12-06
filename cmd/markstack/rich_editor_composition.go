@@ -44,7 +44,7 @@ func (state *model) projectRenderedComposition() {
 	rich := &state.rich
 	current := state.session.Current()
 	if state.mode != renderedMode || !rich.active || rich.virtual || rich.input == nil || current == nil ||
-		rich.reveal != nil || rich.documentID != current.ID || rich.source != current.Text() || rich.index < 0 || rich.index >= len(state.parsed.Blocks) {
+		rich.revealState.active != nil || rich.documentID != current.ID || rich.source != current.Text() || rich.index < 0 || rich.index >= len(state.parsed.Blocks) {
 		return
 	}
 	marked, composing := rich.input.Composition()
@@ -125,19 +125,19 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		return app.TextState{Redraw: true}, nil
 	}
 	rich := &state.rich
-	if rich.reveal == nil && rich.input != nil && event.Kind == app.TextInsert && event.HasReplacement && strings.HasPrefix(event.Text, " ") && rich.input.Selection() == (text.Range{}) {
+	if rich.revealState.active == nil && rich.input != nil && event.Kind == app.TextInsert && event.HasReplacement && strings.HasPrefix(event.Text, " ") && rich.input.Selection() == (text.Range{}) {
 		// Native replacement ranges name the old Visible surface. Map them once
 		// before installing the explicit source-prefix editor.
 		replacement, valid := inlineSourceSelection(rich.source, rich.block, text.Range{Start: event.Replacement.Start, End: event.Replacement.End})
 		if valid {
 			state.refreshInlineReveal()
 		}
-		if rich.reveal != nil {
-			p := rich.reveal
+		if rich.revealState.active != nil {
+			p := rich.revealState.active
 			event.Replacement = app.TextRange{Start: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Anchor)]), End: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Head)])}
 		}
 	}
-	if rich.reveal != nil {
+	if rich.revealState.active != nil {
 		result, _ := state.onInlineRevealText(event)
 		return result, nil
 	}
@@ -174,7 +174,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			return state.m2TextResult(), nil
 		}
 	}
-	if current := state.session.Current(); current != nil && rich.active && rich.documentID == current.ID && rich.source == current.Text() && !rich.pendingCross && rich.input.String() != rich.block.Visible {
+	if current := state.session.Current(); current != nil && rich.active && rich.documentID == current.ID && rich.source == current.Text() && !rich.imeState.pendingCross && rich.input.String() != rich.block.Visible {
 		if _, composing := rich.input.Composition(); !composing {
 			var err error
 			if rich.virtual {
@@ -207,39 +207,39 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		// selection the marked string replaced, so this is not an edit and must
 		// leave no composition-only state behind.
 		event.Apply(rich.input)
-		rich.compositionEdit = false
-		rich.compositionSelection = nil
-		rich.pendingView = nil
+		rich.imeState.compositionEdit = false
+		rich.imeState.compositionSelection = nil
+		rich.imeState.pendingView = nil
 		rich.compositionStart = text.Range{}
-		rich.pendingCross = false
+		rich.imeState.pendingCross = false
 		state.invalidator.Invalidate()
 		return app.TextStateOf(rich.input), nil
 	}
-	if rich.linkContinuePending {
+	if rich.linkTail.continuePending {
 		selection := rich.input.Selection()
 		if event.Kind == app.TextSetSelection && (event.Selection.Start != selection.Start || event.Selection.End != selection.End) {
-			rich.linkContinuePending = false
-			rich.linkContinueSourceEnd = 0
+			rich.linkTail.continuePending = false
+			rich.linkTail.continueSourceEnd = 0
 		} else if (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextSetMarked && event.Text != "") && !event.HasReplacement {
-			if current := state.session.Current(); current != nil && max(selection.Start, selection.End) == rich.linkContinueCaret && rich.source == current.Text() {
-				rich.input.MoveTo(rich.linkContinueCaret, false)
-				rich.linkOutside = rich.linkContinueSourceEnd > 0 || rich.block.StandaloneLink() && rich.linkContinueCaret == rich.input.RuneCount()
+			if current := state.session.Current(); current != nil && max(selection.Start, selection.End) == rich.linkTail.continueCaret && rich.source == current.Text() {
+				rich.input.MoveTo(rich.linkTail.continueCaret, false)
+				rich.linkTail.outside = rich.linkTail.continueSourceEnd > 0 || rich.block.StandaloneLink() && rich.linkTail.continueCaret == rich.input.RuneCount()
 			}
-			rich.linkContinuePending = false
+			rich.linkTail.continuePending = false
 		}
 	}
 	value := rich.input.String()
-	if rich.linkOutside {
+	if rich.linkTail.outside {
 		boundary := utf8.RuneCountInString(rich.block.Visible)
-		if rich.linkContinueSourceEnd > 0 {
-			boundary = rich.linkContinueCaret
+		if rich.linkTail.continueSourceEnd > 0 {
+			boundary = rich.linkTail.continueCaret
 		}
 		switch event.Kind {
 		case app.TextSetSelection:
 			if _, composing := rich.input.Composition(); !composing &&
-				(!rich.caretFromPointer || event.Selection.Start != boundary || event.Selection.End != boundary) {
-				rich.linkOutside = false
-				rich.linkContinueSourceEnd = 0
+				(!rich.caretState.fromPointer || event.Selection.Start != boundary || event.Selection.End != boundary) {
+				rich.linkTail.outside = false
+				rich.linkTail.continueSourceEnd = 0
 			}
 		case app.TextInsert, app.TextPaste:
 			if _, composing := rich.input.Composition(); !composing {
@@ -249,20 +249,20 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 					start, end = event.Replacement.Start, event.Replacement.End
 				}
 				if start != boundary || end != boundary {
-					rich.linkOutside = false
-					rich.linkContinueSourceEnd = 0
+					rich.linkTail.outside = false
+					rich.linkTail.continueSourceEnd = 0
 				}
 			}
 		case app.TextCommandEvent:
-			rich.linkOutside = false
-			rich.linkContinueSourceEnd = 0
+			rich.linkTail.outside = false
+			rich.linkTail.continueSourceEnd = 0
 		}
 	}
-	if event.Kind != app.TextSetSelection || !rich.caretFromPointer || rich.caretByte < 0 || rich.caretByte > len(value) ||
+	if event.Kind != app.TextSetSelection || !rich.caretState.fromPointer || rich.caretByte < 0 || rich.caretByte > len(value) ||
 		event.Selection.End != utf8.RuneCountInString(value[:rich.caretByte]) {
-		rich.caretUpstream = false
+		rich.caretState.upstream = false
 	}
-	rich.caretFromPointer, rich.wrapGoalActive = false, false
+	rich.caretState.fromPointer, rich.wrapCache.goalActive = false, false
 	if event.Kind == app.TextPasteNoText {
 		current := state.session.Current()
 		sel, ok := state.markdownCommandSelection(app.TextEvent{})
@@ -336,17 +336,17 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		if event.HasReplacement {
 			rich.compositionStart = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
 		}
-		rich.compositionEdit = false
+		rich.imeState.compositionEdit = false
 	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextUndo && composing {
-		if rich.compositionEdit {
+		if rich.imeState.compositionEdit {
 			event.Apply(rich.input)
 		} else {
 			rich.input.SetSelection(rich.compositionStart)
 		}
-		rich.pendingCross = false
-		rich.compositionSelection = nil
-		rich.pendingView = nil
+		rich.imeState.pendingCross = false
+		rich.imeState.compositionSelection = nil
+		rich.imeState.pendingView = nil
 		return app.TextStateOf(rich.input), nil
 	}
 	if event.Kind == app.TextCommandEvent && !composing && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
@@ -381,9 +381,9 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 					if event.Kind == app.TextSetMarked {
 						target := state.captureViewTarget(state.session.Current())
 						target.InputSelection = rich.compositionStart
-						rich.pendingView = &target
-						rich.compositionSelection = &sel
-						rich.compositionEdit = true
+						rich.imeState.pendingView = &target
+						rich.imeState.compositionSelection = &sel
+						rich.imeState.compositionEdit = true
 						event.Apply(rich.input)
 						return app.TextStateOf(rich.input), nil
 					}
@@ -396,8 +396,8 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 				return app.TextStateOf(rich.input), nil
 			}
 			rich.input.BreakUndoGroup()
-			rich.pendingCross = true
-			rich.crossStart, rich.crossEnd = startByte, endByte
+			rich.imeState.pendingCross = true
+			rich.imeState.crossStart, rich.imeState.crossEnd = startByte, endByte
 
 		}
 	}
@@ -406,8 +406,8 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		if event.HasReplacement {
 			target.InputSelection = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
 		}
-		rich.pendingView = &target
-		rich.pendingCommand = event.Command
+		rich.imeState.pendingView = &target
+		rich.imeState.pendingCommand = event.Command
 	}
 	previous := rich.input.String()
 	beforeSelection := rich.input.Selection()
@@ -421,14 +421,14 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		beforeSelection = rich.compositionStart
 	}
 	event.Apply(rich.input)
-	if rich.compositionSelection != nil && composing {
+	if rich.imeState.compositionSelection != nil && composing {
 		if _, pending := rich.input.Composition(); !pending {
 			before := rich.block.Visible
 			from, to := byteOffsetOfRune(before, rich.compositionStart.Start), byteOffsetOfRune(before, rich.compositionStart.End)
 			value := rich.input.String()
 			end := len(value) - (len(before) - to)
 			if from <= end && end <= len(value) && strings.HasPrefix(value, before[:from]) && strings.HasSuffix(value, before[to:]) {
-				sel := *rich.compositionSelection
+				sel := *rich.imeState.compositionSelection
 				r := state.validateRenderedReplacement(command.InsertText([]byte(rich.source), sel, value[from:end], state.session.Current().Newline()), value)
 				if r.Err != nil {
 					state.refuseRenderedInput(before, value)
@@ -443,7 +443,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 
 	if previous != rich.input.String() {
 		if composing || event.Kind == app.TextSetMarked {
-			rich.compositionEdit = true
+			rich.imeState.compositionEdit = true
 		}
 	}
 	if event.Kind != app.TextCommandEvent || event.Command != app.TextUndo && event.Command != app.TextRedo {

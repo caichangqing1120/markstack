@@ -245,7 +245,7 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 		}
 		clickID(t, driver, findDocumentID)
 		clickID(t, driver, findCloseID)
-		if state.findOpen {
+		if state.find.open {
 			t.Fatal("the find close button left the bar open")
 		}
 		requireMarked(t, state, driver, "code", codeInputID, codeCompositionSource)
@@ -284,7 +284,7 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 			t.Fatal(err)
 		}
-		if !state.findDeferred {
+		if !state.find.deferred {
 			t.Fatal("the complex match was not deferred while composing")
 		}
 		// The headless driver can commit a composition but cannot cancel one, so
@@ -302,10 +302,10 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 		clickID(t, driver, findDocumentID)
 		state.syncDocumentFind()
 		driver.Snapshot()
-		if state.findDeferred {
+		if state.find.deferred {
 			t.Fatal("the deferred flag survived a finished composition")
 		}
-		if len(state.findMatches) == 0 {
+		if len(state.find.matches) == 0 {
 			t.Fatal("the deferred complex match never produced a full answer")
 		}
 	})
@@ -331,8 +331,8 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 			t.Fatal(err)
 		}
-		if !state.findPositionDeferred || len(state.findVisual) == 0 {
-			t.Fatalf("the fixture did not reach the deferred positioning branch: deferred=%v visual=%d", state.findPositionDeferred, len(state.findVisual))
+		if !state.find.positionDeferred || len(state.find.visual) == 0 {
+			t.Fatalf("the fixture did not reach the deferred positioning branch: deferred=%v visual=%d", state.find.positionDeferred, len(state.find.visual))
 		}
 		if state.previewScroll != before {
 			t.Fatalf("the deferred find scrolled the composing editor away: %v -> %v", before, state.previewScroll)
@@ -381,7 +381,7 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 				// The replace bar shows its own close button; it must restore the
 				// composing editor's focus exactly like Escape does.
 				clickID(t, driver, findCloseID)
-				if state.findOpen {
+				if state.find.open {
 					t.Fatal("the close button left the find bar open")
 				}
 				if got := driver.Snapshot().Focused; got != sourceID {

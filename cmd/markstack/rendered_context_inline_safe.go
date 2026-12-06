@@ -23,8 +23,8 @@ type safeRenderedInlineLinkContext struct {
 func (state *model) canSafeRenderedContextInline(menu renderedContextMenu, command formatCommand) bool {
 	current := state.session.Current()
 	if !state.renderedContextMatches(menu) || menu.target != richInputID || current == nil || current.Kind != workspace.MarkdownKind ||
-		current.ReadOnly() || !state.rich.block.Editable || state.rich.block.Task || !state.rich.active || state.rich.virtual || state.rich.virtualLiteral || state.rich.input != menu.owner ||
-		state.rich.reveal == nil && state.rich.input.String() != state.rich.block.Visible || !state.pendingFormatCompositionFocus().IsZero() {
+		current.ReadOnly() || !state.rich.block.Editable || state.rich.block.Task || !state.rich.active || state.rich.virtual || state.rich.virtualBlock.literal || state.rich.input != menu.owner ||
+		state.rich.revealState.active == nil && state.rich.input.String() != state.rich.block.Visible || !state.pendingFormatCompositionFocus().IsZero() {
 		return false
 	}
 	destination := ""
@@ -82,7 +82,7 @@ func (state *model) applySafeRenderedContextLink(link sourceLinkSelection, desti
 	snapshot := link.safeContext
 	if snapshot == nil || link.context == nil || current == nil || current != link.document || current.Text() != link.source ||
 		current.Kind != workspace.MarkdownKind || current.ReadOnly() || state.mode != renderedMode || !state.rich.active ||
-		state.rich.virtual || state.rich.virtualLiteral || state.rich.input != snapshot.owner ||
+		state.rich.virtual || state.rich.virtualBlock.literal || state.rich.input != snapshot.owner ||
 		state.rich.input.Selection() != snapshot.selection || state.rich.index != snapshot.viewIndex ||
 		state.rich.block.Start != snapshot.blockStart || state.rich.block.End != snapshot.blockEnd ||
 		state.rich.block.Kind != snapshot.blockKind || state.rich.block.Visible != link.context.block.Visible ||
@@ -126,8 +126,8 @@ func safeRenderedInlinePatch(source string, block markdownedit.Block, selection 
 
 func (state *model) contextInlineSelection(selection text.Range) (editing.Selection, bool) {
 	rich := &state.rich
-	if rich.reveal != nil && rich.input != nil && rich.input.Selection() == selection {
-		sel := rich.reveal.selection(rich.input)
+	if rich.revealState.active != nil && rich.input != nil && rich.input.Selection() == selection {
+		sel := rich.revealState.active.selection(rich.input)
 		return sel, sel.Validate(rich.source) == nil
 	}
 	return inlineSourceSelection(rich.source, rich.block, selection)

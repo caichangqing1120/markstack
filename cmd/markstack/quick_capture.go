@@ -41,7 +41,7 @@ type quickCaptureState struct {
 }
 
 func (state *model) installGlobalQuickCapture() {
-	if state.isDetachedWindow || state.quickCapture.shortcutInstalled {
+	if state.runtime.isDetachedWindow || state.quickCapture.shortcutInstalled {
 		return
 	}
 	stop, err := app.RegisterGlobalShortcut(quickCaptureGlobalShortcut, func() {
@@ -55,7 +55,7 @@ func (state *model) installGlobalQuickCapture() {
 	}
 	state.quickCapture.shortcutInstalled = true
 	if stop != nil {
-		state.shutdownHooks = append(state.shutdownHooks, stop)
+		state.runtime.shutdownHooks = append(state.runtime.shutdownHooks, stop)
 	}
 }
 

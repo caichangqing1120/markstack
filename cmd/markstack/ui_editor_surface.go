@@ -24,7 +24,7 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 		if state.selection.active || state.rich.active {
 			state.deactivateRenderedView(state.session.Current())
 		}
-		state.headingMenuOpen = false
+		state.chrome.headingMenuOpen = false
 	}
 	current := state.session.Current()
 	if state.mode == editMode || current == nil || current.Kind != workspace.MarkdownKind {
@@ -32,20 +32,20 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 		state.preview.prevStyleKey = previewStyleKey{}
 	}
 	if current == nil || bounds.Width < 1 || bounds.Height < 1 {
-		state.refPane.rect, state.refPane.bodyRect = ui.Rect{}, ui.Rect{}
+		state.panels.refPane.rect, state.panels.refPane.bodyRect = ui.Rect{}, ui.Rect{}
 		return
 	}
-	if state.refPane.open && bounds.Width >= 660 {
+	if state.panels.refPane.open && bounds.Width >= 660 {
 		refW := min(float32(520), bounds.Width*0.44)
 		state.paintReferencePane(canvas, theme, palette, ui.Rect{X: bounds.X, Y: bounds.Y, Width: refW, Height: bounds.Height})
 		canvas.Fill(ui.Rect{X: bounds.X + refW, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 		bounds = ui.Rect{X: bounds.X + refW + 1, Y: bounds.Y, Width: bounds.Width - refW - 1, Height: bounds.Height}
 	} else {
-		state.refPane.rect, state.refPane.bodyRect = ui.Rect{}, ui.Rect{}
+		state.panels.refPane.rect, state.panels.refPane.bodyRect = ui.Rect{}, ui.Rect{}
 	}
 	if current.ReadOnly() {
 		top := float32(12)
-		if state.findOpen {
+		if state.find.open {
 			top = 96
 		}
 		state.paintSource(canvas, theme, palette, ui.Rect{X: bounds.X + 14, Y: bounds.Y + top, Width: bounds.Width - 28, Height: bounds.Height - top - 12})
@@ -63,7 +63,7 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 		width := min(float32(1050), max(0, bounds.Width-36))
 		x := bounds.X + (bounds.Width-width)/2
 		topInset := float32(16)
-		if state.findOpen {
+		if state.find.open {
 			topInset = 96
 		}
 		state.paintSource(canvas, theme, palette, ui.Rect{X: x, Y: bounds.Y + topInset, Width: width, Height: bounds.Height - topInset - 14})
@@ -99,7 +99,7 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 		x, width = centeredEditorColumn(bounds, bounds.Width, 32)
 	}
 	topInset := float32(45)
-	if state.findOpen {
+	if state.find.open {
 		topInset = 96
 	}
 	state.paintSource(canvas, theme, palette, ui.Rect{X: x, Y: bounds.Y + topInset, Width: width, Height: bounds.Height - (topInset + 24)})
@@ -256,7 +256,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	if source == "" && !(state.mode == renderedMode && state.rich.active && state.rich.virtual) {
 		hint := state.local("开始写作，或键入 / 插入标题、表格与代码块…", "Start writing, or type / to insert blocks…")
 		hintY := bounds.Y + previewTopInset
-		if state.mode == renderedMode && state.formatBarRect.Height > 0 {
+		if state.mode == renderedMode && state.chrome.formatBarRect.Height > 0 {
 			hintY = bounds.Y + formatBodyInset
 		}
 		canvas.Label(ellipsize(canvas, hint, width, readingSize), ui.Rect{X: x, Y: hintY, Width: width, Height: max(28, bodyLineHeight)}, gfx.TextStyle{Size: readingSize, Color: palette.muted.WithAlpha(0.75)})
@@ -271,7 +271,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		editingInline = state.rich.index
 	}
 	cacheable := !composing && !state.virtualParagraphNeedsPlaceholder() && state.selection.anchorVirtual == nil
-	formatted := state.mode == renderedMode && state.formatBarRect.Height > 0
+	formatted := state.mode == renderedMode && state.chrome.formatBarRect.Height > 0
 	state.preview.cjkVisualSpacing = state.preferences.CJKVisualSpacing
 	state.preview.punctCompression = state.preferences.EffectivePunctCompression()
 	key := previewLayoutKey{
@@ -297,12 +297,12 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		key.codeBlockWrap, key.codeBlockLineNums = wrap, lineNumbers
 		key.codeBlockLines = activeCodeBlockVisualLines(canvas, theme, codeVal, width, readingSize-1, wrap, lineNumbers)
 	}
-	if !cacheable || state.preview.layoutKey != key || state.markdownMediaBlocks == nil {
+	if !cacheable || state.preview.layoutKey != key || state.media.markdownBlocks == nil {
 		if state.tryApplyLocalPreviewPatch(canvas, current, source, width, readingSize, bodyLineHeight, key) {
 			state.preview.layoutKey = key
 		} else {
 			tProj := perfTraceStart()
-			if state.markdownMediaBlocks == nil {
+			if state.media.markdownBlocks == nil {
 				state.preview.prevStyleKey = previewStyleKey{}
 			}
 			sourceBlocks := state.parseMarkdownProjectionWithBlocks(source)
@@ -327,7 +327,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 				state.preview.topOffset = formatBodyInset - previewTopInset
 			}
 			tLayout := perfTraceStart()
-			state.preview.Layout(canvas, components.MarkdownStyle{Size: readingSize, LineHeight: bodyLineHeight, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns}, &state.parsed, width, images, state.markdownInlineBlocks, activeTable)
+			state.preview.Layout(canvas, components.MarkdownStyle{Size: readingSize, LineHeight: bodyLineHeight, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns}, &state.parsed, width, images, state.media.markdownInlineBlocks, activeTable)
 			perfTracePhase("previewLayout", tLayout, "")
 			if state.mode == renderedMode {
 				state.preview.mapping = renderedMapping(&state.parsed, sourceBlocks)
@@ -393,8 +393,8 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			if state.rich.block.IsCard() {
 				available -= markdownCardInset
 			}
-			state.rich.wrapRows = canvas.WrapRows(state.rich.wrapRows[:0], state.rich.input.String(), size, weight, available)
-			minimum = float32(max(1, len(state.rich.wrapRows))) * lineHeight
+			state.rich.wrapCache.rows = canvas.WrapRows(state.rich.wrapCache.rows[:0], state.rich.input.String(), size, weight, available)
+			minimum = float32(max(1, len(state.rich.wrapCache.rows))) * lineHeight
 		}
 		if state.rich.block.IsCard() {
 			minimum += markdownCardHeader + markdownCardBottom
@@ -411,8 +411,8 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		if state.rich.block.Kind == markdownedit.Quote {
 			virtualWidth -= 14
 		}
-		state.rich.wrapRows = canvas.WrapRows(state.rich.wrapRows[:0], state.rich.input.String(), readingSize, gfx.WeightRegular, virtualWidth)
-		textHeight = float32(max(1, len(state.rich.wrapRows))) * bodyLineHeight
+		state.rich.wrapCache.rows = canvas.WrapRows(state.rich.wrapCache.rows[:0], state.rich.input.String(), readingSize, gfx.WeightRegular, virtualWidth)
+		textHeight = float32(max(1, len(state.rich.wrapCache.rows))) * bodyLineHeight
 		virtualIndex, virtualDepth = state.rich.index, state.virtualParagraphDepth()
 	} else if state.mode == renderedMode && state.selection.active && state.selection.anchorVirtual != nil && state.selection.documentID == current.ID && state.selection.source == current.Text() {
 		virtualIndex, virtualDepth = state.selection.anchorIndex, state.selection.anchorVirtual.depth

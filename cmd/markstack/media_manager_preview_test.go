@@ -62,8 +62,8 @@ func TestMediaManagerPreviewDecodeAndContain(t *testing.T) {
 	}
 
 	state := newModel()
-	state.mediaManager.orphans = true
-	state.mediaManager.selected = map[string]bool{"assets/b.png": true}
+	state.media.manager.orphans = true
+	state.media.manager.selected = map[string]bool{"assets/b.png": true}
 	rows := []markdownmedia.AuditedImage{
 		{Relative: "assets/a.png", Bytes: 10},
 		{Relative: "assets/b.png", Bytes: 20},

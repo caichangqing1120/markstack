@@ -231,20 +231,20 @@ func TestImageInspectorAndExportCancelCyclesKeepHandlesStable(t *testing.T) {
 		t.Helper()
 		bitmap := gfx.Bitmap{Width: 8, Height: 8, Stride: 32, Pix: make([]byte, 8*8*4)}
 		state.openImageInspectorBitmap(document, markdownPreviewImage{bitmap: bitmap, alt: "test"})
-		if !state.imageInspector.open {
+		if !state.media.imageInspector.open {
 			t.Fatal("image inspector did not open")
 		}
 		if err := driver.Pump(); err != nil {
 			t.Fatal(err)
 		}
-		if len(canvas.Images()) != 1 || state.imageInspector.geometry.Image.Width <= 0 {
+		if len(canvas.Images()) != 1 || state.media.imageInspector.geometry.Image.Width <= 0 {
 			t.Fatal("image inspector did not paint its bitmap")
 		}
 		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 			t.Fatal(err)
 		}
 		driver.Snapshot()
-		if state.imageInspector.open || len(canvas.Images()) != 0 {
+		if state.media.imageInspector.open || len(canvas.Images()) != 0 {
 			t.Fatal("image inspector did not close and clear its image frame")
 		}
 	}
@@ -268,7 +268,7 @@ func TestImageInspectorAndExportCancelCyclesKeepHandlesStable(t *testing.T) {
 		inspector()
 		export()
 	}
-	if state.imageInspector.open {
+	if state.media.imageInspector.open {
 		t.Fatal("image inspector left open")
 	}
 	if got := stabilityGoroutines(t, baselineGoroutines, "after overlay cycles"); got > baselineGoroutines+stabilityGoroutineBand {

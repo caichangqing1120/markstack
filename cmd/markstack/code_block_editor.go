@@ -112,7 +112,7 @@ func (state *model) activateCodeBlock(index int) gfx.EventResult {
 	sourceIndex := specialSourceBlockIndex(current.Text(), &state.parsed, index, blocks)
 	if sourceIndex < 0 {
 		state.deactivateRenderedView(current)
-		state.rich.emptyTarget = nil
+		state.rich.virtualBlock.emptyTarget = nil
 		state.codeBlock = codeBlockEditor{}
 		state.table = tableEditor{}
 		state.explainMarkdownRawBlock(state.parsed.Blocks[index].Start, state.parsed.Blocks[index].End)

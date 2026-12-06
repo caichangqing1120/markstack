@@ -268,15 +268,15 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	m5OpenFile(t, driver, regexScratchPath)
 	state.setViewMode(editMode)
 	state.openDocumentFind()
-	state.findRegex = true
-	setEditorAllText(state.findEditor, `v([0-9]+)`)
-	setEditorAllText(state.replaceEditor, `milestone-$1`)
+	state.find.regex = true
+	setEditorAllText(state.find.editor, `v([0-9]+)`)
+	setEditorAllText(state.find.replaceEditor, `milestone-$1`)
 	state.syncDocumentFind()
 	state.replaceDocumentMatches(true)
 	if got := state.session.Current().Text(); !strings.Contains(got, "milestone-10") || !strings.Contains(got, "milestone-20") {
 		t.Fatalf("regex $1 capture-group replace failed, got %q", got)
 	}
-	state.findOpen = false
+	state.find.open = false
 	state.saveActive(false)
 
 	// =========================================================================
@@ -361,7 +361,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	_ = driver.Move(12, 12)
 	assertV05LayoutClean(t, hs, driver, state, "battle2-csv-grid")
 	csvDoc := state.session.Current()
-	if _, bound := state.csvGridTabs[csvDoc.ID]; state.mode != renderedMode || !bound {
+	if _, bound := state.cards.csvGridTabs[csvDoc.ID]; state.mode != renderedMode || !bound {
 		t.Fatalf("expected metrics.csv opened directly in bidirectional CSV Table View, mode=%v bound=%v", state.mode, bound)
 	}
 	capture("v20-04-bidirectional-csv-grid-light", 1280, 820, false)
@@ -388,7 +388,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	}
 	clickID(t, driver, csvSwitchRawBtnID)
 	assertV05LayoutClean(t, hs, driver, state, "battle2-csv-raw-mode")
-	if _, stillBound := state.csvGridTabs[state.session.Current().ID]; stillBound || state.mode != editMode {
+	if _, stillBound := state.cards.csvGridTabs[state.session.Current().ID]; stillBound || state.mode != editMode {
 		t.Fatal("expected clicking csvSwitchRawBtnID to switch to raw CSV source mode")
 	}
 
@@ -465,12 +465,12 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	state.openVaultGraphModal()
 	state.rebuildGlobalGraph()
 	assertV05LayoutClean(t, hs, driver, state, "battle3-graph-open")
-	if len(state.vaultGraph.globalGraph.Nodes) < 500 {
-		t.Fatalf("expected VaultDaemon global graph to include >500 notes without 400-note cliff, got %d", len(state.vaultGraph.globalGraph.Nodes))
+	if len(state.panels.vaultGraph.globalGraph.Nodes) < 500 {
+		t.Fatalf("expected VaultDaemon global graph to include >500 notes without 400-note cliff, got %d", len(state.panels.vaultGraph.globalGraph.Nodes))
 	}
 	hubIdx := -1
 	var hubRect ui.Rect
-	for i, n := range state.vaultGraph.globalGraph.Nodes {
+	for i, n := range state.panels.vaultGraph.globalGraph.Nodes {
 		if strings.Contains(n.Label, "架构设计方案") {
 			if r, ok := snapshotHitRect(hs, vaultGraphNodeIDs.At(i)); ok {
 				hubIdx = i
@@ -481,7 +481,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	}
 	if hubIdx < 0 {
 		// Pick first visible graph node hit if hub is outside initial viewport cluster
-		for i := range state.vaultGraph.globalGraph.Nodes {
+		for i := range state.panels.vaultGraph.globalGraph.Nodes {
 			if r, ok := snapshotHitRect(hs, vaultGraphNodeIDs.At(i)); ok {
 				hubIdx = i
 				hubRect = r
@@ -492,14 +492,14 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	if hubIdx < 0 {
 		t.Fatal("expected visible graph node hit in VaultGraphModal")
 	}
-	hubBeforeX := state.vaultGraph.globalGraph.Nodes[hubIdx].X
+	hubBeforeX := state.panels.vaultGraph.globalGraph.Nodes[hubIdx].X
 	cx, cy := hubRect.X+hubRect.Width/2, hubRect.Y+hubRect.Height/2
 	_ = driver.Move(cx, cy)
 	_ = driver.Press(cx, cy, gfx.PointerButtonPrimary)
 	_ = driver.Move(cx+48, cy+24)
 	capture("v20-06-graph-spotlight-physics-dark", 1280, 820, true)
 	_ = driver.Release(cx+48, cy+24, gfx.PointerButtonPrimary)
-	if state.vaultGraph.globalGraph.Nodes[hubIdx].X == hubBeforeX {
+	if state.panels.vaultGraph.globalGraph.Nodes[hubIdx].X == hubBeforeX {
 		t.Fatal("expected interactive graph node drag to move node coordinates")
 	}
 	state.closeVaultGraphModal()
@@ -585,7 +585,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	}))
 	defer aiMock.Close()
 
-	state.aiConfig = aiclient.Config{Provider: "openai", BaseURL: aiMock.URL, Model: "gpt-mock", APIKey: "sk-test"}
+	state.ai.config = aiclient.Config{Provider: "openai", BaseURL: aiMock.URL, Model: "gpt-mock", APIKey: "sk-test"}
 	targetAI, _, err := state.prepareAITarget()
 	if err != nil {
 		t.Fatal(err)
@@ -597,16 +597,16 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertV05LayoutClean(t, hs, driver, state, "battle4-ai-mention-popup")
-	if !state.aiMention.open || len(state.aiMention.items) == 0 {
-		t.Fatalf("expected @jgsj to open @ Context Capsule popup, open=%v", state.aiMention.open)
+	if !state.ai.mention.open || len(state.ai.mention.items) == 0 {
+		t.Fatalf("expected @jgsj to open @ Context Capsule popup, open=%v", state.ai.mention.open)
 	}
 	capture("v20-08-ai-at-mention-capsule-light", 1280, 820, false)
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
 	assertV05LayoutClean(t, hs, driver, state, "battle4-ai-capsule-attached")
-	if state.aiBar == nil || len(state.aiBar.vaultRefs) != 1 || !strings.Contains(state.aiBar.vaultRefs[0].Label, "架构设计方案") {
-		t.Fatalf("expected @架构设计方案 capsule attached to AI Bar, got %+v", state.aiBar)
+	if state.ai.bar == nil || len(state.ai.bar.vaultRefs) != 1 || !strings.Contains(state.ai.bar.vaultRefs[0].Label, "架构设计方案") {
+		t.Fatalf("expected @架构设计方案 capsule attached to AI Bar, got %+v", state.ai.bar)
 	}
 	if err := driver.Type(" 总结核心契约"); err != nil {
 		t.Fatal(err)
@@ -742,8 +742,8 @@ func TestLinuxCrossPlatformTopbarAndWordGhostAccept(t *testing.T) {
 	}
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
-	state.sidebarWidth = 240
-	state.nativeMenuActive = false
+	state.chrome.sidebarWidth = 240
+	state.chrome.nativeMenuActive = false
 	state.session.Current().Replace("# Head\n\nBody\n")
 	var canvas gfx.Canvas
 	canvas.SetTextEngine(engine)
@@ -761,21 +761,21 @@ func TestLinuxCrossPlatformTopbarAndWordGhostAccept(t *testing.T) {
 	}
 	clickID(t, driver, readModeID)
 	if state.mode != readMode {
-		t.Fatalf("clicking readModeID at 740px with 138px trailing window controls failed: mode=%v findOpen=%v", state.mode, state.findOpen)
+		t.Fatalf("clicking readModeID at 740px with 138px trailing window controls failed: mode=%v findOpen=%v", state.mode, state.find.open)
 	}
 
 	// 2. Verify TextMoveWordRight (Ctrl+Right on Linux/Windows, Alt+Right on macOS) accepts one ghost word cleanly.
 	state.setViewMode(editMode)
-	state.aiConfig = aiclient.Config{Provider: "openai", BaseURL: "http://127.0.0.1:9", Model: "gpt-mock", APIKey: "sk-test"}
+	state.ai.config = aiclient.Config{Provider: "openai", BaseURL: "http://127.0.0.1:9", Model: "gpt-mock", APIKey: "sk-test"}
 	state.preferences.AIGhostText = true
 	doc := state.session.Current()
 	setEditorAllText(doc.Editor, "Prefix ")
 	doc.Editor.MoveTo(doc.Editor.RuneCount(), false)
-	state.aiGhost.docID = doc.ID
-	state.aiGhost.generation = state.documentGeneration(doc)
-	state.aiGhost.caretByte = len(doc.Text())
-	state.aiGhost.suggestion = "Alpha Beta."
-	state.aiGhost.active = true
+	state.ai.ghost.docID = doc.ID
+	state.ai.ghost.generation = state.documentGeneration(doc)
+	state.ai.ghost.caretByte = len(doc.Text())
+	state.ai.ghost.suggestion = "Alpha Beta."
+	state.ai.ghost.active = true
 	if _, err := state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextMoveWordRight}); err != nil {
 		t.Fatal(err)
 	}

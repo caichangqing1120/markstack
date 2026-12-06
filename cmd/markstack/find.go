@@ -35,29 +35,29 @@ func (state *model) openDocumentFind() {
 		case current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind:
 			selection := current.Editor.Selection()
 			value := current.Text()
-			state.findScope = text.Span{Start: byteOffsetOfRune(value, selection.Start), End: byteOffsetOfRune(value, selection.End)}
+			state.find.scope = text.Span{Start: byteOffsetOfRune(value, selection.Start), End: byteOffsetOfRune(value, selection.End)}
 		case current.Kind == workspace.MarkdownKind && (state.mode == editMode || state.mode == splitMode):
 			selection := current.Editor.Selection()
 			value := current.Text()
-			state.findScope = text.Span{Start: byteOffsetOfRune(value, selection.Start), End: byteOffsetOfRune(value, selection.End)}
+			state.find.scope = text.Span{Start: byteOffsetOfRune(value, selection.Start), End: byteOffsetOfRune(value, selection.End)}
 		case current.Kind == workspace.MarkdownKind && state.mode == renderedMode && state.selection.active:
 			a, b := state.selection.sourceSelection.Range()
-			state.findScope = text.Span{Start: a, End: b}
+			state.find.scope = text.Span{Start: a, End: b}
 		case current.Kind == workspace.MarkdownKind && state.mode == renderedMode && state.rich.active:
 			if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok && sel.Anchor != sel.Head {
 				a, b := sel.Range()
-				state.findScope = text.Span{Start: a, End: b}
+				state.find.scope = text.Span{Start: a, End: b}
 			} else {
-				state.findScope = text.Span{}
+				state.find.scope = text.Span{}
 			}
 		default:
-			state.findScope = text.Span{}
+			state.find.scope = text.Span{}
 		}
-		state.findSelectedOnly = false
+		state.find.selectedOnly = false
 	}
-	state.findOpen = true
-	state.findDocument = 0
-	state.headingMenuOpen = false
+	state.find.open = true
+	state.find.document = 0
+	state.chrome.headingMenuOpen = false
 	state.focusRequest = findInputID
 }
 
@@ -87,74 +87,74 @@ func (state *model) documentReplaceAvailable() bool {
 }
 
 func (state *model) syncDocumentFind() {
-	if !state.findOpen {
+	if !state.find.open {
 		return
 	}
 	current := state.session.Current()
 	if current == nil {
 		return
 	}
-	query, source := state.findEditor.String(), current.Text()
-	if state.findDeferred && state.pendingCompositionFocus() == (gfx.ID{}) {
+	query, source := state.find.editor.String(), current.Text()
+	if state.find.deferred && state.pendingCompositionFocus() == (gfx.ID{}) {
 		// The last answer skipped source-backed results because composition owned
 		// the keyboard. With composition finished, answer the query fully.
-		state.findDeferred = false
-		state.findDocument = 0
+		state.find.deferred = false
+		state.find.document = 0
 	}
-	if state.findDocument == current.ID && state.findQuery == query && state.findSource == source && state.findMode == state.mode &&
-		state.findAppliedRegex == state.findRegex && state.findAppliedCase == state.findCaseSensitive && state.findAppliedScope == state.findSelectedOnly {
-		if state.findPositionDeferred {
+	if state.find.document == current.ID && state.find.query == query && state.find.source == source && state.find.mode == state.mode &&
+		state.find.appliedRegex == state.find.regex && state.find.appliedCase == state.find.caseSensitive && state.find.appliedScope == state.find.selectedOnly {
+		if state.find.positionDeferred {
 			state.selectDocumentMatch()
 		}
 		return
 	}
-	state.findDocument, state.findQuery, state.findSource = current.ID, query, source
-	state.findAppliedRegex, state.findAppliedCase, state.findAppliedScope = state.findRegex, state.findCaseSensitive, state.findSelectedOnly
-	state.findIndex = 0
-	state.findMatches = state.findMatches[:0]
-	state.findEnds = state.findEnds[:0]
-	state.findVisual = state.findVisual[:0]
+	state.find.document, state.find.query, state.find.source = current.ID, query, source
+	state.find.appliedRegex, state.find.appliedCase, state.find.appliedScope = state.find.regex, state.find.caseSensitive, state.find.selectedOnly
+	state.find.index = 0
+	state.find.matches = state.find.matches[:0]
+	state.find.ends = state.find.ends[:0]
+	state.find.visual = state.find.visual[:0]
 	state.sourceLocation = nil
-	if state.findError != "" && state.message == state.findError {
+	if state.find.err != "" && state.message == state.find.err {
 		state.message = ""
 	}
-	state.findError = ""
-	state.findDeferred = false
-	state.findPositionDeferred = false
+	state.find.err = ""
+	state.find.deferred = false
+	state.find.positionDeferred = false
 	if query == "" {
-		state.findMode = state.mode
+		state.find.mode = state.mode
 		return
 	}
 	if state.sourceRegexReplaceAvailable() {
 		pattern := query
-		if !state.findRegex {
+		if !state.find.regex {
 			pattern = regexp.QuoteMeta(pattern)
 		}
-		if !state.findCaseSensitive {
+		if !state.find.caseSensitive {
 			pattern = "(?i)" + pattern
 		}
 		matcher, err := regexp.Compile(pattern)
 		if err != nil {
-			state.findError = "正则表达式无效: " + err.Error()
-			state.message = state.findError
-			state.findMode = state.mode
+			state.find.err = "正则表达式无效: " + err.Error()
+			state.message = state.find.err
+			state.find.mode = state.mode
 			return
 		}
 		indices := matcher.FindAllStringIndex(source, maxDocumentMatches+1)
 		if len(indices) > maxDocumentMatches {
-			state.findError = "匹配过多，请缩小搜索范围"
-			state.message = state.findError
-			state.findMode = state.mode
+			state.find.err = "匹配过多，请缩小搜索范围"
+			state.message = state.find.err
+			state.find.mode = state.mode
 			return
 		}
 		for _, pair := range indices {
-			if pair[0] == pair[1] || state.findSelectedOnly && (pair[0] < state.findScope.Start || pair[1] > state.findScope.End) {
+			if pair[0] == pair[1] || state.find.selectedOnly && (pair[0] < state.find.scope.Start || pair[1] > state.find.scope.End) {
 				continue
 			}
-			state.findMatches = append(state.findMatches, pair[0])
-			state.findEnds = append(state.findEnds, pair[1])
+			state.find.matches = append(state.find.matches, pair[0])
+			state.find.ends = append(state.find.ends, pair[1])
 		}
-		state.findMode = state.mode
+		state.find.mode = state.mode
 		state.selectDocumentMatch()
 		return
 	}
@@ -173,65 +173,65 @@ func (state *model) syncDocumentFind() {
 				offset += len(query)
 			}
 		}
-		state.findMode = state.mode
+		state.find.mode = state.mode
 		state.selectDocumentMatch()
 		return
 	}
 	if state.mode == renderedMode || state.mode == readMode {
 		state.syncMarkdownSourceFind(source, query)
-		if state.pendingCompositionFocus() != (gfx.ID{}) && len(state.findMatches) > 0 {
+		if state.pendingCompositionFocus() != (gfx.ID{}) && len(state.find.matches) > 0 {
 			allHidden := true
-			for _, m := range state.findVisual {
+			for _, m := range state.find.visual {
 				if m.block >= 0 {
 					allHidden = false
 					break
 				}
 			}
 			if allHidden {
-				state.findDeferred = true
-				state.findMatches = nil
-				state.findEnds = nil
-				state.findVisual = nil
+				state.find.deferred = true
+				state.find.matches = nil
+				state.find.ends = nil
+				state.find.visual = nil
 			}
 		}
-		state.findMode = state.mode
+		state.find.mode = state.mode
 		state.selectDocumentMatch()
 		return
 	}
 
-	state.findMode = state.mode
+	state.find.mode = state.mode
 	for offset := 0; offset <= len(source)-len(query); {
 		found := strings.Index(source[offset:], query)
 		if found < 0 {
 			break
 		}
 		offset += found
-		if len(state.findMatches) >= maxDocumentMatches {
+		if len(state.find.matches) >= maxDocumentMatches {
 			state.rejectExcessiveFindMatches()
 			return
 		}
-		state.findMatches = append(state.findMatches, offset)
+		state.find.matches = append(state.find.matches, offset)
 		offset += len(query)
 	}
 	state.selectDocumentMatch()
 }
 
 func (state *model) rejectExcessiveFindMatches() {
-	state.findMatches = state.findMatches[:0]
-	state.findEnds = state.findEnds[:0]
-	state.findVisual = state.findVisual[:0]
-	state.findError = "匹配过多，请缩小搜索范围"
-	state.message = state.findError
-	state.findMode = state.mode
+	state.find.matches = state.find.matches[:0]
+	state.find.ends = state.find.ends[:0]
+	state.find.visual = state.find.visual[:0]
+	state.find.err = "匹配过多，请缩小搜索范围"
+	state.message = state.find.err
+	state.find.mode = state.mode
 }
 
 func (state *model) appendVisualFindMatch(match renderedMatch) bool {
-	if len(state.findMatches) >= maxDocumentMatches {
+	if len(state.find.matches) >= maxDocumentMatches {
 		state.rejectExcessiveFindMatches()
 		return false
 	}
-	state.findMatches = append(state.findMatches, len(state.findMatches))
-	state.findVisual = append(state.findVisual, match)
+	state.find.matches = append(state.find.matches, len(state.find.matches))
+	state.find.visual = append(state.find.visual, match)
 	return true
 }
 
@@ -240,7 +240,7 @@ func (state *model) appendVisualFindMatch(match renderedMatch) bool {
 // continues at the jump target instead of being dropped on an invisible view.
 func (state *model) closeDocumentFind() gfx.ID {
 	state.syncDocumentFind()
-	state.findOpen = false
+	state.find.open = false
 	if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 		return focus
 	}
@@ -248,9 +248,9 @@ func (state *model) closeDocumentFind() gfx.ID {
 	if current == nil {
 		return gfx.ID{}
 	}
-	if current.Kind == workspace.MarkdownKind && state.mode == renderedMode && state.findMode == renderedMode && len(state.findMatches) > 0 {
-		index := max(0, min(state.findIndex, len(state.findMatches)-1))
-		if state.focusMarkdownInlineSource(state.findMatches[index], state.findEnds[index]) {
+	if current.Kind == workspace.MarkdownKind && state.mode == renderedMode && state.find.mode == renderedMode && len(state.find.matches) > 0 {
+		index := max(0, min(state.find.index, len(state.find.matches)-1))
+		if state.focusMarkdownInlineSource(state.find.matches[index], state.find.ends[index]) {
 			if state.rich.active {
 				return richInputID
 			}
@@ -297,11 +297,11 @@ func (state *model) closeDocumentFind() gfx.ID {
 }
 
 func (state *model) compileActiveFindRegex() *regexp.Regexp {
-	if !state.findRegex || state.findQuery == "" {
+	if !state.find.regex || state.find.query == "" {
 		return nil
 	}
-	pattern := state.findQuery
-	if !state.findCaseSensitive {
+	pattern := state.find.query
+	if !state.find.caseSensitive {
 		pattern = "(?i)" + pattern
 	}
 	re, err := regexp.Compile(pattern)
@@ -323,15 +323,15 @@ func expandFindRegexReplacement(re *regexp.Regexp, matchedText, template string)
 }
 
 func (state *model) stepDocumentFind(direction int) {
-	if len(state.findMatches) == 0 {
+	if len(state.find.matches) == 0 {
 		return
 	}
-	state.findIndex = (state.findIndex + direction + len(state.findMatches)) % len(state.findMatches)
+	state.find.index = (state.find.index + direction + len(state.find.matches)) % len(state.find.matches)
 	state.selectDocumentMatch()
 }
 
 func (state *model) replaceDocumentMatches(all bool) {
-	if !state.findOpen || !state.documentReplaceAvailable() {
+	if !state.find.open || !state.documentReplaceAvailable() {
 		return
 	}
 	current := state.session.Current()
@@ -342,20 +342,20 @@ func (state *model) replaceDocumentMatches(all bool) {
 		return
 	}
 	state.syncDocumentFind()
-	if state.findError != "" || len(state.findMatches) == 0 || state.findDocument != current.ID || state.findSource != current.Text() {
+	if state.find.err != "" || len(state.find.matches) == 0 || state.find.document != current.ID || state.find.source != current.Text() {
 		return
 	}
 	before := current.Text()
-	replacement := state.replaceEditor.String()
+	replacement := state.find.replaceEditor.String()
 	if strings.IndexByte(replacement, 0) >= 0 {
 		state.message = "替换文本包含 NUL 字节，已取消"
 		return
 	}
-	prevIndex := state.findIndex
+	prevIndex := state.find.index
 	if state.renderedMarkdownReplaceAvailable() {
 		state.replaceRenderedMarkdownMatches(current, before, replacement, all)
-		if !all && len(state.findMatches) > 0 {
-			state.findIndex = min(prevIndex, len(state.findMatches)-1)
+		if !all && len(state.find.matches) > 0 {
+			state.find.index = min(prevIndex, len(state.find.matches)-1)
 			state.selectDocumentMatch()
 		}
 		return
@@ -366,8 +366,8 @@ func (state *model) replaceDocumentMatches(all bool) {
 		var result strings.Builder
 		var expandedList []string
 		projected := int64(len(before))
-		for index, start := range state.findMatches {
-			end := state.findEnds[index]
+		for index, start := range state.find.matches {
+			end := state.find.ends[index]
 			exp := expandFindRegexReplacement(regexMatcher, before[start:end], normalized)
 			expandedList = append(expandedList, exp)
 			projected += int64(len(exp) - (end - start))
@@ -378,22 +378,22 @@ func (state *model) replaceDocumentMatches(all bool) {
 		}
 		result.Grow(int(projected))
 		previous := 0
-		for index, start := range state.findMatches {
+		for index, start := range state.find.matches {
 			result.WriteString(before[previous:start])
 			result.WriteString(expandedList[index])
-			previous = state.findEnds[index]
+			previous = state.find.ends[index]
 		}
 		result.WriteString(before[previous:])
 		if result.String() == before {
 			return
 		}
 		current.Editor.ReplaceRange(text.Range{Start: 0, End: current.Editor.RuneCount()}, result.String())
-		if state.findSelectedOnly {
-			state.findScope.End += len(result.String()) - len(before)
+		if state.find.selectedOnly {
+			state.find.scope.End += len(result.String()) - len(before)
 		}
 	} else {
-		index := state.findIndex
-		start, end := state.findMatches[index], state.findEnds[index]
+		index := state.find.index
+		start, end := state.find.matches[index], state.find.ends[index]
 		normalized := expandFindRegexReplacement(regexMatcher, before[start:end], normalizeDocumentNewlines(replacement, current.Newline()))
 		if !current.FitsSavedSize(len(before) - (end - start) + len(normalized)) {
 			state.message = "替换结果超过 16 MiB，已取消"
@@ -403,8 +403,8 @@ func (state *model) replaceDocumentMatches(all bool) {
 			state.message = err.Error()
 			return
 		}
-		if state.findSelectedOnly {
-			state.findScope.End += len(current.Text()) - len(before)
+		if state.find.selectedOnly {
+			state.find.scope.End += len(current.Text()) - len(before)
 		}
 	}
 	if current.Kind == workspace.MarkdownKind {
@@ -415,8 +415,8 @@ func (state *model) replaceDocumentMatches(all bool) {
 		state.parseEditableMarkdown(current.Text())
 	}
 	state.syncDocumentFind()
-	if !all && len(state.findMatches) > 0 {
-		state.findIndex = min(prevIndex, len(state.findMatches)-1)
+	if !all && len(state.find.matches) > 0 {
+		state.find.index = min(prevIndex, len(state.find.matches)-1)
 		state.selectDocumentMatch()
 	}
 }
@@ -466,14 +466,14 @@ func (state *model) replaceRenderedMarkdownMatches(current *session.Document, be
 	newline := current.Newline()
 	normalized := normalizeDocumentNewlines(replacement, newline)
 	if !all {
-		index := state.findIndex
-		if index < 0 || index >= len(state.findMatches) || index >= len(state.findEnds) {
+		index := state.find.index
+		if index < 0 || index >= len(state.find.matches) || index >= len(state.find.ends) {
 			return
 		}
-		start, end := state.findMatches[index], state.findEnds[index]
+		start, end := state.find.matches[index], state.find.ends[index]
 		visual := renderedMatch{block: -1}
-		if index < len(state.findVisual) {
-			visual = state.findVisual[index]
+		if index < len(state.find.visual) {
+			visual = state.find.visual[index]
 		}
 		next, ok, reason := state.replaceRenderedMarkdownMatch([]byte(before), start, end, visual, normalized, newline)
 		if !ok {
@@ -501,8 +501,8 @@ func (state *model) replaceRenderedMarkdownMatches(current *session.Document, be
 			state.message = err.Error()
 			return
 		}
-		if state.findSelectedOnly {
-			state.findScope.End += len(next) - len(before)
+		if state.find.selectedOnly {
+			state.find.scope.End += len(next) - len(before)
 		}
 		state.message = ""
 	} else {
@@ -512,17 +512,17 @@ func (state *model) replaceRenderedMarkdownMatches(current *session.Document, be
 		}
 		var items []spanItem
 		lastEnd := 0
-		for i, start := range state.findMatches {
-			if i >= len(state.findEnds) {
+		for i, start := range state.find.matches {
+			if i >= len(state.find.ends) {
 				break
 			}
-			end := state.findEnds[i]
+			end := state.find.ends[i]
 			if start < lastEnd || end <= start {
 				continue
 			}
 			visual := renderedMatch{block: -1}
-			if i < len(state.findVisual) {
-				visual = state.findVisual[i]
+			if i < len(state.find.visual) {
+				visual = state.find.visual[i]
 			}
 			items = append(items, spanItem{start: start, end: end, visual: visual})
 			lastEnd = end
@@ -551,8 +551,8 @@ func (state *model) replaceRenderedMarkdownMatches(current *session.Document, be
 			return
 		}
 		current.Editor.ReplaceRange(text.Range{Start: 0, End: current.Editor.RuneCount()}, string(buf))
-		if state.findSelectedOnly {
-			state.findScope.End += len(buf) - len(before)
+		if state.find.selectedOnly {
+			state.find.scope.End += len(buf) - len(before)
 		}
 		if skipped > 0 {
 			state.message = fmt.Sprintf("已替换 %d 处（跳过 %d 处不安全匹配）", replaced, skipped)
@@ -569,19 +569,19 @@ func (state *model) replaceRenderedMarkdownMatches(current *session.Document, be
 }
 
 func (state *model) selectDocumentMatch() {
-	if len(state.findMatches) == 0 {
-		state.findPositionDeferred = false
+	if len(state.find.matches) == 0 {
+		state.find.positionDeferred = false
 		return
 	}
 	if state.pendingCompositionFocus() != (gfx.ID{}) {
 		// Marked text owns the keyboard: scrolling a match into view would also
 		// scroll the composing editor away and drop the focus it still owns.
-		state.findPositionDeferred = true
+		state.find.positionDeferred = true
 		return
 	}
-	state.findPositionDeferred = false
-	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind && state.findMode != editMode && state.mode == state.findMode {
-		match := state.findVisual[state.findIndex]
+	state.find.positionDeferred = false
+	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind && state.find.mode != editMode && state.mode == state.find.mode {
+		match := state.find.visual[state.find.index]
 		if match.block < len(state.html.blockY) && state.html.rect.Height > 0 {
 			top := state.html.blockY[match.block]
 			if top-state.html.scroll < 42 || top-state.html.scroll > state.html.rect.Height-60 {
@@ -590,10 +590,10 @@ func (state *model) selectDocumentMatch() {
 		}
 		return
 	}
-	if (state.findMode == renderedMode || state.findMode == readMode) && state.mode == state.findMode && len(state.findVisual) > 0 {
-		match := state.findVisual[state.findIndex]
+	if (state.find.mode == renderedMode || state.find.mode == readMode) && state.mode == state.find.mode && len(state.find.visual) > 0 {
+		match := state.find.visual[state.find.index]
 		if match.block < 0 || state.mode == readMode {
-			state.revealSourceLocation(state.findMatches[state.findIndex], state.findEnds[state.findIndex], "已展开匹配位置的原文")
+			state.revealSourceLocation(state.find.matches[state.find.index], state.find.ends[state.find.index], "已展开匹配位置的原文")
 		} else {
 			state.sourceLocation = nil
 		}
@@ -610,10 +610,10 @@ func (state *model) selectDocumentMatch() {
 		return
 	}
 	source := current.Text()
-	start := state.findMatches[state.findIndex]
-	end := start + len(state.findQuery)
-	if state.sourceRegexReplaceAvailable() && state.findIndex < len(state.findEnds) {
-		end = state.findEnds[state.findIndex]
+	start := state.find.matches[state.find.index]
+	end := start + len(state.find.query)
+	if state.sourceRegexReplaceAvailable() && state.find.index < len(state.find.ends) {
+		end = state.find.ends[state.find.index]
 	}
 	current.Editor.SetSelection(text.Range{
 		Start: utf8.RuneCountInString(source[:start]), End: utf8.RuneCountInString(source[:end]),
@@ -648,8 +648,8 @@ func findCommand(canvas *gfx.Canvas, id gfx.ID, caption, label string, bounds ui
 }
 
 func (state *model) paintDocumentFind(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
-	state.findRect = ui.Rect{}
-	if !state.findOpen || bounds.Width < 180 {
+	state.find.rect = ui.Rect{}
+	if !state.find.open || bounds.Width < 180 {
 		return
 	}
 	replaceable := state.documentReplaceAvailable()
@@ -659,7 +659,7 @@ func (state *model) paintDocumentFind(canvas *gfx.Canvas, theme ui.Theme, palett
 		height = 80
 	}
 	bar := ui.Rect{X: bounds.X + bounds.Width - width - 14, Y: bounds.Y + 8, Width: width, Height: height}
-	state.findRect = bar
+	state.find.rect = bar
 	canvas.PushLayer(7)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, bar)
@@ -670,41 +670,41 @@ func (state *model) paintDocumentFind(canvas *gfx.Canvas, theme ui.Theme, palett
 	field := ui.Rect{X: bar.X + 8, Y: bar.Y + 8, Width: bar.Width - controlsWidth, Height: 28}
 	findTheme := theme
 	findTheme.Metrics.FontSizeM = palette.textSize(12)
-	if state.findError != "" {
+	if state.find.err != "" {
 		findTheme.Input = palette.danger
 	}
-	query := state.findEditor.String()
+	query := state.find.editor.String()
 	focused := canvas.Focused() == findInputID
 	components.PaintInput(canvas, findTheme, field, components.InputSnapshot{
 		ID: findInputID, Label: "文内查找", Value: query, Placeholder: state.local("查找当前文档…", "Find in document…"),
 		Focused: focused, PlatformEditing: focused && query != "", ShowCaret: focused && query == "",
 	})
 	count := "0/0"
-	if len(state.findMatches) > 0 {
-		count = strconv.Itoa(state.findIndex+1) + "/" + strconv.Itoa(len(state.findMatches))
+	if len(state.find.matches) > 0 {
+		count = strconv.Itoa(state.find.index+1) + "/" + strconv.Itoa(len(state.find.matches))
 	}
 	canvas.LabelCenter(count, ui.Rect{X: field.X + field.Width + 4, Y: bar.Y + 8, Width: 40, Height: 28}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
 	x := field.X + field.Width + 46
 	button(canvas, findPreviousID, "↑", ui.Rect{X: x, Y: bar.Y + 9, Width: 24, Height: 26}, false, palette, func() { state.stepDocumentFind(-1) })
 	button(canvas, findNextID, "↓", ui.Rect{X: x + 26, Y: bar.Y + 9, Width: 24, Height: 26}, false, palette, func() { state.stepDocumentFind(1) })
 	if replaceable {
-		labeledButton(canvas, findCaseID, "Aa", "区分大小写", ui.Rect{X: x + 52, Y: bar.Y + 9, Width: 24, Height: 26}, state.findCaseSensitive, palette, func() { state.findCaseSensitive = !state.findCaseSensitive })
-		labeledButton(canvas, findRegexID, ".*", "正则表达式", ui.Rect{X: x + 78, Y: bar.Y + 9, Width: 24, Height: 26}, state.findRegex, palette, func() { state.findRegex = !state.findRegex })
+		labeledButton(canvas, findCaseID, "Aa", "区分大小写", ui.Rect{X: x + 52, Y: bar.Y + 9, Width: 24, Height: 26}, state.find.caseSensitive, palette, func() { state.find.caseSensitive = !state.find.caseSensitive })
+		labeledButton(canvas, findRegexID, ".*", "正则表达式", ui.Rect{X: x + 78, Y: bar.Y + 9, Width: 24, Height: 26}, state.find.regex, palette, func() { state.find.regex = !state.find.regex })
 		button(canvas, findCloseID, "×", ui.Rect{X: x + 104, Y: bar.Y + 9, Width: 24, Height: 26}, false, palette, func() {
 			state.focusRequest = state.closeDocumentFind()
 		})
 		replaceField := ui.Rect{X: bar.X + 8, Y: bar.Y + 44, Width: bar.Width - 166, Height: 28}
 		focused := canvas.Focused() == replaceInputID
 		components.PaintInput(canvas, findTheme, replaceField, components.InputSnapshot{
-			ID: replaceInputID, Label: "替换文本", Value: state.replaceEditor.String(), Placeholder: state.local("替换为…", "Replace with…"),
-			Focused: focused, PlatformEditing: focused && state.replaceEditor.String() != "", ShowCaret: focused && state.replaceEditor.String() == "",
+			ID: replaceInputID, Label: "替换文本", Value: state.find.replaceEditor.String(), Placeholder: state.local("替换为…", "Replace with…"),
+			Focused: focused, PlatformEditing: focused && state.find.replaceEditor.String() != "", ShowCaret: focused && state.find.replaceEditor.String() == "",
 		})
 		left := replaceField.X + replaceField.Width + 6
-		findCommand(canvas, findScopeID, "选区", "仅在选区中查找", ui.Rect{X: left, Y: bar.Y + 45, Width: 36, Height: 26}, state.findSelectedOnly, state.findScope.Start < state.findScope.End, palette, func() {
-			state.findSelectedOnly = !state.findSelectedOnly
+		findCommand(canvas, findScopeID, "选区", "仅在选区中查找", ui.Rect{X: left, Y: bar.Y + 45, Width: 36, Height: 26}, state.find.selectedOnly, state.find.scope.Start < state.find.scope.End, palette, func() {
+			state.find.selectedOnly = !state.find.selectedOnly
 		})
-		findCommand(canvas, replaceOneID, "替换", "替换当前匹配", ui.Rect{X: left + 38, Y: bar.Y + 45, Width: 52, Height: 26}, false, len(state.findMatches) > 0 && state.findError == "", palette, func() { state.replaceDocumentMatches(false) })
-		findCommand(canvas, replaceAllID, "全部", "替换所有匹配", ui.Rect{X: left + 92, Y: bar.Y + 45, Width: 52, Height: 26}, false, len(state.findMatches) > 0 && state.findError == "", palette, func() { state.replaceDocumentMatches(true) })
+		findCommand(canvas, replaceOneID, "替换", "替换当前匹配", ui.Rect{X: left + 38, Y: bar.Y + 45, Width: 52, Height: 26}, false, len(state.find.matches) > 0 && state.find.err == "", palette, func() { state.replaceDocumentMatches(false) })
+		findCommand(canvas, replaceAllID, "全部", "替换所有匹配", ui.Rect{X: left + 92, Y: bar.Y + 45, Width: 52, Height: 26}, false, len(state.find.matches) > 0 && state.find.err == "", palette, func() { state.replaceDocumentMatches(true) })
 	} else {
 		button(canvas, findCloseID, "×", ui.Rect{X: x + 52, Y: bar.Y + 9, Width: 24, Height: 26}, false, palette, func() {
 			state.focusRequest = state.closeDocumentFind()

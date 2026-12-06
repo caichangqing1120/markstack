@@ -21,7 +21,7 @@ func TestM14AiryChrome(t *testing.T) {
 			}
 			newTab := m12Hit(t, driver, newFileID).Bounds
 			tab := m12Hit(t, driver, tabClose.At(0)).Bounds
-			bar := state.formatBarRect
+			bar := state.chrome.formatBarRect
 			if newTab.Y+newTab.Height > topBarHeight || tab.Y+tab.Height > topBarHeight || bar.Y != topBarHeight || bar.Height != formatBarHeight || state.sourceRect.Y < topBarHeight+formatBarHeight {
 				t.Errorf("single-tab chrome: tab=%+v new=%+v format=%+v source=%+v", tab, newTab, bar, state.sourceRect)
 			}

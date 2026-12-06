@@ -96,13 +96,13 @@ func TestRichHTMLRefreshReloadsChangedLocalImage(t *testing.T) {
 	if err := driver.Release(x, y, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if state.imageInspector.open {
+	if state.media.imageInspector.open {
 		t.Fatal("release opened the refreshed bitmap without a new press")
 	}
 	if err := driver.DoubleClick(x, y); err != nil {
 		t.Fatal(err)
 	}
-	if !state.imageInspector.open || !bytes.Equal(state.imageInspector.bitmap.Pix[:4], []byte{0, 255, 0, 255}) {
+	if !state.media.imageInspector.open || !bytes.Equal(state.media.imageInspector.bitmap.Pix[:4], []byte{0, 255, 0, 255}) {
 		t.Fatal("a new click did not open the refreshed bitmap")
 	}
 }
@@ -185,7 +185,7 @@ func TestRichHTMLDrawsOnlyConfinedLocalImage(t *testing.T) {
 					t.Fatal("blocked image cannot be selected for deletion")
 				}
 				state.openHTMLAtomicInterior()
-				if state.imageInspector.open || len(canvas.Images()) != 0 {
+				if state.media.imageInspector.open || len(canvas.Images()) != 0 {
 					t.Fatal("blocked asset was opened or loaded")
 				}
 			}
@@ -255,7 +255,7 @@ func TestRichHTMLImageInspectorOpensExactLocalImage(t *testing.T) {
 			if err := driver.Release(dragX+30, dragY, gfx.PointerButtonPrimary); err != nil {
 				t.Fatal(err)
 			}
-			if state.imageInspector.open {
+			if state.media.imageInspector.open {
 				t.Error("dragging inside an image opened the viewer")
 				if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 					t.Fatal(err)
@@ -273,15 +273,15 @@ func TestRichHTMLImageInspectorOpensExactLocalImage(t *testing.T) {
 				if err := driver.DoubleClick(image.Bounds.X+image.Bounds.Width/2, image.Bounds.Y+image.Bounds.Height/2); err != nil {
 					t.Fatal(err)
 				}
-				if !state.imageInspector.open || state.imageInspector.alt != name || state.imageInspector.bitmap.ID != image.Bitmap.ID {
-					t.Fatalf("click did not open exact bitmap %s: open=%v alt=%q", name, state.imageInspector.open, state.imageInspector.alt)
+				if !state.media.imageInspector.open || state.media.imageInspector.alt != name || state.media.imageInspector.bitmap.ID != image.Bitmap.ID {
+					t.Fatalf("click did not open exact bitmap %s: open=%v alt=%q", name, state.media.imageInspector.open, state.media.imageInspector.alt)
 				}
 				clickID(t, driver, imageZoomInID)
-				if state.imageInspector.zoom <= 0 {
+				if state.media.imageInspector.zoom <= 0 {
 					t.Fatal("shared zoom did not apply")
 				}
 				clickID(t, driver, imageFitID)
-				if state.imageInspector.zoom != 0 {
+				if state.media.imageInspector.zoom != 0 {
 					t.Fatal("shared Fit did not reset zoom")
 				}
 				if index == 0 {
@@ -291,7 +291,7 @@ func TestRichHTMLImageInspectorOpensExactLocalImage(t *testing.T) {
 				} else {
 					clickID(t, driver, imageCloseID)
 				}
-				if state.imageInspector.open {
+				if state.media.imageInspector.open {
 					t.Fatal("viewer did not close")
 				}
 				if !read && driver.Snapshot().Focused != htmlInputID {
@@ -373,13 +373,13 @@ func TestRichHTMLImageInspectorRejectsPressAcrossDocuments(t *testing.T) {
 	if err := driver.Release(x, y, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if state.imageInspector.open {
-		t.Fatalf("release opened the other document's image %q", state.imageInspector.alt)
+	if state.media.imageInspector.open {
+		t.Fatalf("release opened the other document's image %q", state.media.imageInspector.alt)
 	}
 	if err := driver.DoubleClick(x, y); err != nil {
 		t.Fatal(err)
 	}
-	if !state.imageInspector.open || state.imageInspector.bitmap.ID != next.Bitmap.ID {
+	if !state.media.imageInspector.open || state.media.imageInspector.bitmap.ID != next.Bitmap.ID {
 		t.Fatal("a new click did not open the current bitmap")
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
@@ -410,7 +410,7 @@ func TestRichHTMLImageInspectorRejectsPressAcrossDocuments(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if !state.imageInspector.open || state.imageInspector.bitmap.ID != next.Bitmap.ID {
+	if !state.media.imageInspector.open || state.media.imageInspector.bitmap.ID != next.Bitmap.ID {
 		t.Fatal("the focused image did not open from the keyboard")
 	}
 }
@@ -473,7 +473,7 @@ func TestRichHTMLImageInspectorDoesNotInterruptPreedit(t *testing.T) {
 	if err := driver.DoubleClick(image.Bounds.X+image.Bounds.Width/2, image.Bounds.Y+image.Bounds.Height/2); err != nil {
 		t.Fatal(err)
 	}
-	if state.imageInspector.open || driver.Snapshot().Focused != htmlInputID || state.html.input != input || app.TextStateOf(input) != before {
+	if state.media.imageInspector.open || driver.Snapshot().Focused != htmlInputID || state.html.input != input || app.TextStateOf(input) != before {
 		t.Fatal("image click interrupted the active preedit")
 	}
 	if err := driver.Compose("nihao"); err != nil {
@@ -529,7 +529,7 @@ func TestRichHTMLLocalImageSurvivesDirectoryMoveAndSave(t *testing.T) {
 		if err := driver.DoubleClick(image.Bounds.X+image.Bounds.Width/2, image.Bounds.Y+image.Bounds.Height/2); err != nil {
 			t.Fatal(err)
 		}
-		if !state.imageInspector.open || state.imageInspector.bitmap.ID != image.Bitmap.ID {
+		if !state.media.imageInspector.open || state.media.imageInspector.bitmap.ID != image.Bitmap.ID {
 			t.Fatal("local image did not open after resolving its relative path")
 		}
 		if err := driver.Key(gfx.KeyEscape, 0); err != nil {

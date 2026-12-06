@@ -95,10 +95,10 @@ func TestApplicationQuitPendingCompositionRequiresDecision(test *testing.T) {
 						if state.session.Pending() != nil || state.allowClose != nil {
 							context.Fatal("Quit decision did not finish the existing transition")
 						}
-						if decision == session.Cancel && (allowed != 0 || state.recoveryDiscarded) {
+						if decision == session.Cancel && (allowed != 0 || state.persistence.recoveryDiscarded) {
 							context.Fatal("Cancel allowed Quit or discarded committed recovery")
 						}
-						if decision == session.Discard && (allowed != 1 || !state.recoveryDiscarded) {
+						if decision == session.Discard && (allowed != 1 || !state.persistence.recoveryDiscarded) {
 							context.Fatalf("Discard did not invoke the original allow callback exactly once: %d", allowed)
 						}
 						if app.TextStateOf(input) != before || current.Editor.CommittedString() != baseline {
@@ -174,7 +174,7 @@ func TestApplicationQuitMixedDocumentsKeepsProjectedConfirmation(test *testing.T
 					}
 					if cancel {
 						state.resolve(session.Cancel)
-						if allowed != 0 || state.allowClose != nil || state.quitDiscarded || !earlier.Dirty() || !later.Dirty() {
+						if allowed != 0 || state.allowClose != nil || state.persistence.quitDiscarded || !earlier.Dirty() || !later.Dirty() {
 							context.Fatal("Cancel lost earlier/later committed drafts or allowed Quit")
 						}
 						state.requestClose(func() { allowed += 10 })
@@ -184,7 +184,7 @@ func TestApplicationQuitMixedDocumentsKeepsProjectedConfirmation(test *testing.T
 						state.resolve(session.Cancel)
 					} else {
 						state.resolve(session.Discard)
-						if allowed != 1 || !state.recoveryDiscarded || state.allowClose != nil {
+						if allowed != 1 || !state.persistence.recoveryDiscarded || state.allowClose != nil {
 							context.Fatal("completed Quit did not retain original callback/discard intent")
 						}
 					}

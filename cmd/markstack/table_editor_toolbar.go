@@ -19,7 +19,7 @@ import (
 
 func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, tableBounds ui.Rect) {
 	_, focusedControl := canvas.Focused().In(tableActions)
-	if !state.table.structured || state.findOpen || state.fileMenuOpen || !state.formatMenu.trigger.IsZero() || !state.activeTableRowVisible() {
+	if !state.table.structured || state.find.open || state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero() || !state.activeTableRowVisible() {
 		state.table.moreOpen = false
 		state.table.moreBounds = ui.Rect{}
 		return
@@ -163,7 +163,7 @@ func (state *model) paintTableEdgeButton(canvas *gfx.Canvas, palette colors, id 
 func (state *model) tableCellEditUnavailable(start, end int) gfx.EventResult {
 	if current := state.session.Current(); current != nil {
 		state.deactivateRenderedView(current)
-		state.rich.emptyTarget = nil
+		state.rich.virtualBlock.emptyTarget = nil
 	}
 	state.table = tableEditor{}
 	state.explainMarkdownRawBlock(start, end, true)

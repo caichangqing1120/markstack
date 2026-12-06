@@ -78,7 +78,7 @@ func (state *model) onReadOnlyTextEvent(event app.TextEvent) (app.TextState, err
 }
 
 func (state *model) syncDiskWatch() {
-	watch := &state.diskWatch
+	watch := &state.persistence.diskWatch
 	for document := range watch.entries {
 		found := false
 		for _, tab := range state.session.Tabs {
@@ -128,7 +128,7 @@ func (state *model) syncDiskWatch() {
 }
 
 func (state *model) stopDiskWatch() {
-	watch := &state.diskWatch
+	watch := &state.persistence.diskWatch
 	if watch.timer != nil {
 		watch.timer.Stop()
 	}
@@ -182,7 +182,7 @@ func computeWorkspaceTreeDigest(ctx context.Context, root string) (uint64, error
 }
 
 func (state *model) drainDiskWatch() {
-	watch := &state.diskWatch
+	watch := &state.persistence.diskWatch
 	var activeDaemon *workspace.VaultDaemon
 	if watch.treeRoot != "" {
 		activeDaemon = workspace.PeekVaultDaemon(watch.treeRoot)
@@ -191,9 +191,9 @@ func (state *model) drainDiskWatch() {
 		if nodes, err := workspace.Scan(state.session.Root); err == nil {
 			state.session.Nodes = nodes
 			state.html.clearImages()
-			state.markdownMediaPath = ""
-			state.markdownMediaBlocks = nil
-			state.markdownInlineBlocks = nil
+			state.media.markdownPath = ""
+			state.media.markdownBlocks = nil
+			state.media.markdownInlineBlocks = nil
 		}
 		state.refreshBacklinks()
 	}
@@ -203,7 +203,7 @@ func (state *model) drainDiskWatch() {
 		}
 		if seq := activeDaemon.FSEventSeq(); seq != watch.lastDaemonSeq {
 			watch.lastDaemonSeq = seq
-			if state.fileAction == fileActionNone && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
+			if state.tree.fileAction == fileActionNone && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
 				reloadTreeQuiet()
 			}
 		}
@@ -212,7 +212,7 @@ func (state *model) drainDiskWatch() {
 		if !watch.treeSeeded {
 			watch.treeDigest = res.data
 			watch.treeSeeded = true
-		} else if res.data != watch.treeDigest && state.fileAction == fileActionNone {
+		} else if res.data != watch.treeDigest && state.tree.fileAction == fileActionNone {
 			watch.treeDigest = res.data
 			reloadTreeQuiet()
 		}
@@ -228,7 +228,7 @@ func (state *model) drainDiskWatch() {
 		state.observeDisk(document, false)
 	}
 	// Only run fallback full-tree digest walk when VaultDaemon has no OS watcher attached.
-	if state.session.Root != "" && state.fileAction == fileActionNone && watch.treeScan.ready == nil &&
+	if state.session.Root != "" && state.tree.fileAction == fileActionNone && watch.treeScan.ready == nil &&
 		(activeDaemon == nil || !activeDaemon.HasWatcher()) {
 		root := state.session.Root
 		watch.treeScan.start(state.invalidator.Invalidate, func(ctx context.Context) (uint64, error) {
@@ -240,10 +240,10 @@ func (state *model) drainDiskWatch() {
 }
 
 func (state *model) observeDisk(document *session.Document, showAgain bool) diskWatchEntry {
-	entry := state.diskWatch.entries[document]
+	entry := state.persistence.diskWatch.entries[document]
 	if entry.path != document.Path || !entry.baseline.Same(document.SavedRevision()) {
 		state.syncDiskWatch()
-		entry = state.diskWatch.entries[document]
+		entry = state.persistence.diskWatch.entries[document]
 	}
 	if entry.path == "" {
 		return entry
@@ -253,7 +253,7 @@ func (state *model) observeDisk(document *session.Document, showAgain bool) disk
 		entry.ignored = false
 	}
 	entry.observed = observed
-	state.diskWatch.entries[document] = entry
+	state.persistence.diskWatch.entries[document] = entry
 	return entry
 }
 
@@ -266,7 +266,7 @@ func (state *model) openDiskReload(document *session.Document, expected workspac
 		return
 	}
 	if document.Dirty() {
-		state.diskWatch.confirm = &diskReloadRequest{document, document.Editor, document.Editor.CommittedString(), expected}
+		state.persistence.diskWatch.confirm = &diskReloadRequest{document, document.Editor, document.Editor.CommittedString(), expected}
 		return
 	}
 	state.reloadDisk(document, expected, false)
@@ -283,7 +283,7 @@ func (state *model) reloadDisk(document *session.Document, expected workspace.Di
 		return
 	}
 	state.rollbackPendingImageRenames(state.session.Root, document)
-	delete(state.imageRenames, document.ID)
+	delete(state.media.imageRenames, document.ID)
 	state.resetDocumentView()
 	state.syncDiskWatch()
 	state.refreshBacklinks()
@@ -325,8 +325,8 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 		canvas.Label(ellipsize(canvas, hint, max(40, btnRect.X-(bar.X+22)-8), palette.textSize(12)), ui.Rect{
 			X: bar.X + 22, Y: bar.Y, Width: max(40, btnRect.X-(bar.X+22)-8), Height: bar.Height,
 		}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
-	} else if state.csvGridTabs != nil {
-		if _, isCSVGrid := state.csvGridTabs[document.ID]; isCSVGrid {
+	} else if state.cards.csvGridTabs != nil {
+		if _, isCSVGrid := state.cards.csvGridTabs[document.ID]; isCSVGrid {
 			bar := reserve(34, palette.bar, palette.border).Inset(gfx.Insets{Left: 14, Right: 14})
 			btnW := float32(126)
 			btnRect := ui.Rect{X: bar.Right() - btnW, Y: bar.Y + 5, Width: btnW, Height: 24}
@@ -340,7 +340,7 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 			}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
 		}
 	}
-	entry, watched := state.diskWatch.entries[document]
+	entry, watched := state.persistence.diskWatch.entries[document]
 	dirty := document.Dirty() || state.documentComposing(document)
 	if !watched || entry.path != document.Path || !entry.baseline.Same(document.SavedRevision()) || entry.observed.Same(entry.baseline) || entry.ignored && entry.ignoredDirty == dirty {
 		return bounds
@@ -370,7 +370,7 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 	canvas.Label(ellipsize(canvas, message, labelWidth, palette.textSize(12)), ui.Rect{X: bar.X + 35, Y: bar.Y + 4, Width: labelWidth, Height: 28}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
 	ignore := func() {
 		entry.ignored, entry.ignoredDirty = true, dirty
-		state.diskWatch.entries[document] = entry
+		state.persistence.diskWatch.entries[document] = entry
 		state.focusRequest = state.pendingCompositionFocus()
 	}
 	if dirty {
@@ -391,7 +391,7 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 }
 
 func (state *model) paintDiskReloadConfirmation(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	request := state.diskWatch.confirm
+	request := state.persistence.diskWatch.confirm
 	if request == nil {
 		return
 	}
@@ -404,9 +404,9 @@ func (state *model) paintDiskReloadConfirmation(canvas *gfx.Canvas, palette colo
 	box, _ := paintModalSurface(canvas, palette, viewport, diskReloadBackdrop, "重载磁盘版本确认", false, width, 174, palette.elevated)
 	canvas.Label("放弃草稿并加载磁盘版本？", ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
 	canvas.Label(ellipsize(canvas, request.document.Title, width-48, state.uiSize(13)), ui.Rect{X: box.X + 24, Y: box.Y + 54, Width: width - 48, Height: 24}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.muted})
-	paintStyledButton(canvas, diskReloadCancelID, "取消", "", gfx.Icon{}, ui.Rect{X: box.X + width - 242, Y: box.Y + 118, Width: 78, Height: 32}, btnSecondary, false, false, palette, func() { state.diskWatch.confirm = nil })
+	paintStyledButton(canvas, diskReloadCancelID, "取消", "", gfx.Icon{}, ui.Rect{X: box.X + width - 242, Y: box.Y + 118, Width: 78, Height: 32}, btnSecondary, false, false, palette, func() { state.persistence.diskWatch.confirm = nil })
 	paintStyledButton(canvas, diskReloadConfirmID, "放弃草稿并加载", "", gfx.Icon{}, ui.Rect{X: box.X + width - 156, Y: box.Y + 118, Width: 132, Height: 32}, btnDanger, false, false, palette, func() {
-		state.diskWatch.confirm = nil
+		state.persistence.diskWatch.confirm = nil
 		document := state.session.Current()
 		if document != request.document || document.Editor != request.editor || document.Editor.CommittedString() != request.draft {
 			state.message = "当前草稿已变化，请重新确认"

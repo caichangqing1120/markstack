@@ -701,8 +701,8 @@ func TestRenderedTableCellCompositionBlocksAutoAndManualSave(t *testing.T) {
 	state.openFile(path)
 	state.preferences.AutoSave = true
 	now := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
-	state.autoSave.clock = func() time.Time { return now }
-	state.autoSave.delay = time.Second
+	state.persistence.autoSave.clock = func() time.Time { return now }
+	state.persistence.autoSave.delay = time.Second
 	t.Cleanup(state.stopAutoSave)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedTableCells.At(1))

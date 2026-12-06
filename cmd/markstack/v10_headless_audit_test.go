@@ -171,8 +171,8 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	// 5. Workspace-wide #tag rename -> Changeset Modal review -> Accept All!
 	state.applyTagRenameToChangeset("draft", "released")
 	assertV05LayoutClean(t, hs, driver, state, "tag-rename-changeset-modal")
-	if !state.changeset.open || len(state.changeset.items) != 2 {
-		t.Fatalf("expected 2 files in tag rename changeset modal, got open=%v len=%d", state.changeset.open, len(state.changeset.items))
+	if !state.panels.changeset.open || len(state.panels.changeset.items) != 2 {
+		t.Fatalf("expected 2 files in tag rename changeset modal, got open=%v len=%d", state.panels.changeset.open, len(state.panels.changeset.items))
 	}
 	state.acceptAllChangeset()
 	assertV05LayoutClean(t, hs, driver, state, "after-tag-rename-accept")
@@ -224,10 +224,10 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	}
 
 	m5OpenFile(t, driver, hubPath)
-	state.aiConfig.Provider = "openai"
-	state.aiConfig.BaseURL = promptSSE.URL + "/v1"
-	state.aiConfig.APIKey = "test-skill-key"
-	state.aiConfig.Model = "gpt-4o-mini"
+	state.ai.config.Provider = "openai"
+	state.ai.config.BaseURL = promptSSE.URL + "/v1"
+	state.ai.config.APIKey = "test-skill-key"
+	state.ai.config.Model = "gpt-4o-mini"
 	prompts := state.workspaceCustomPrompts()
 	if len(prompts) != 1 || prompts[0].Name != "技术规格润色" {
 		t.Fatalf("expected custom workspace prompt, got %+v", prompts)
@@ -250,7 +250,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	// 8. Multi-window process tear-off
 	var spawnedExe string
 	var spawnedArgs []string
-	state.spawnWindowProcess = func(exe string, args []string) error {
+	state.runtime.spawnWindowProcess = func(exe string, args []string) error {
 		spawnedExe = exe
 		spawnedArgs = append([]string(nil), args...)
 		return nil
@@ -358,11 +358,11 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	state.preferences.Dark = false
 	state.outline = true
 	state.selectRightPane("backlinks")
-	state.vaultGraph.localMode = true
+	state.panels.vaultGraph.localMode = true
 	capture("04-local-graph-right-pane-light", 1280, 820, false)
 
 	state.openVaultGraphModal()
-	state.vaultGraph.includeTags = true
+	state.panels.vaultGraph.includeTags = true
 	state.rebuildGlobalGraph()
 	capture("05-global-vault-graph-modal-light", 1280, 820, false)
 	capture("06-global-vault-graph-modal-dark", 1280, 820, true)
@@ -435,13 +435,13 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	nextPrefs := state.preferences
 	nextPrefs.WritingGoalWords = 500
 	state.changeSettings(nextPrefs)
-	state.statsOpen = true
-	state.statsAnchor = ui.Rect{X: 1080, Y: 790, Width: 120, Height: 24}
+	state.chrome.statsOpen = true
+	state.chrome.statsAnchor = ui.Rect{X: 1080, Y: 790, Width: 120, Height: 24}
 	capture("12-stats-writing-goal-focus-timer-light", 1280, 820, false)
 	if !snapshotContainsText(hs, "专注计时") {
 		t.Fatal("stats popover missing quiet focus countdown timer!")
 	}
-	state.statsOpen = false
+	state.chrome.statsOpen = false
 
 	// 7. Offline Local CJK/Latin Typography Lint -> Inline Review Proposal Card -> Accept!
 	m5OpenFile(t, driver, filepath.Join(wsRoot, "06-typolint.md"))

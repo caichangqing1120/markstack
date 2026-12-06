@@ -44,11 +44,11 @@ func TestMarkdownSourceAndSplitReplaceSingleStepUndoPreservesEncoding(t *testing
 			if err := driver.Type("旧词"); err != nil {
 				t.Fatal(err)
 			}
-			if len(state.findMatches) != 3 {
-				t.Fatalf("matches = %v, want 3", state.findMatches)
+			if len(state.find.matches) != 3 {
+				t.Fatalf("matches = %v, want 3", state.find.matches)
 			}
-			if tc.want == editMode && state.sourceRect.Y < state.findRect.Y+state.findRect.Height {
-				t.Fatalf("markdown find bar overlaps source: find=%+v source=%+v", state.findRect, state.sourceRect)
+			if tc.want == editMode && state.sourceRect.Y < state.find.rect.Y+state.find.rect.Height {
+				t.Fatalf("markdown find bar overlaps source: find=%+v source=%+v", state.find.rect, state.sourceRect)
 			}
 			clickID(t, driver, replaceInputID)
 			if err := driver.Type("新词"); err != nil {
@@ -59,8 +59,8 @@ func TestMarkdownSourceAndSplitReplaceSingleStepUndoPreservesEncoding(t *testing
 			if got := state.session.Current().Text(); got != wantOne {
 				t.Fatalf("replace one = %q, want %q", got, wantOne)
 			}
-			if len(state.findMatches) != 2 {
-				t.Fatalf("remaining matches after replace one = %d, want 2", len(state.findMatches))
+			if len(state.find.matches) != 2 {
+				t.Fatalf("remaining matches after replace one = %d, want 2", len(state.find.matches))
 			}
 			clickID(t, driver, replaceAllID)
 			wantAll := strings.ReplaceAll(source, "旧词", "新词")
@@ -104,8 +104,8 @@ func TestMarkdownRenderedFindReplaceRegexCaseScopeAndFormats(t *testing.T) {
 	}
 	clickID(t, driver, findRegexID)
 	clickID(t, driver, findCaseID)
-	if state.mode != renderedMode || state.findError != "" || len(state.findMatches) != 2 {
-		t.Fatalf("rendered regex find = matches=%v error=%q mode=%v", state.findMatches, state.findError, state.mode)
+	if state.mode != renderedMode || state.find.err != "" || len(state.find.matches) != 2 {
+		t.Fatalf("rendered regex find = matches=%v error=%q mode=%v", state.find.matches, state.find.err, state.mode)
 	}
 	// Replace all regex matches in one Undo step.
 	clickID(t, driver, replaceInputID)
@@ -129,12 +129,12 @@ func TestMarkdownRenderedFindReplaceRegexCaseScopeAndFormats(t *testing.T) {
 
 	// Replace inside **bold** preserves markers, and table cell refuses pipe/newline.
 	clickID(t, driver, findInputID)
-	state.findEditor.SetSelection(text.Range{Start: 0, End: state.findEditor.RuneCount()})
+	state.find.editor.SetSelection(text.Range{Start: 0, End: state.find.editor.RuneCount()})
 	if err := driver.Type("bold"); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, replaceInputID)
-	state.replaceEditor.SetSelection(text.Range{Start: 0, End: state.replaceEditor.RuneCount()})
+	state.find.replaceEditor.SetSelection(text.Range{Start: 0, End: state.find.replaceEditor.RuneCount()})
 	if err := driver.Type("strong"); err != nil {
 		t.Fatal(err)
 	}
@@ -146,12 +146,12 @@ func TestMarkdownRenderedFindReplaceRegexCaseScopeAndFormats(t *testing.T) {
 
 	// Table cell valid replace + pipe rejection.
 	clickID(t, driver, findInputID)
-	state.findEditor.SetSelection(text.Range{Start: 0, End: state.findEditor.RuneCount()})
+	state.find.editor.SetSelection(text.Range{Start: 0, End: state.find.editor.RuneCount()})
 	if err := driver.Type("Cell1"); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, replaceInputID)
-	state.replaceEditor.SetSelection(text.Range{Start: 0, End: state.replaceEditor.RuneCount()})
+	state.find.replaceEditor.SetSelection(text.Range{Start: 0, End: state.find.replaceEditor.RuneCount()})
 	if err := driver.Type("Bad|Pipe"); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestMarkdownRenderedFindReplaceRegexCaseScopeAndFormats(t *testing.T) {
 		t.Fatalf("table pipe replace was not rejected: src=%q msg=%q", state.session.Current().Text(), state.message)
 	}
 	clickID(t, driver, replaceInputID)
-	state.replaceEditor.SetSelection(text.Range{Start: 0, End: state.replaceEditor.RuneCount()})
+	state.find.replaceEditor.SetSelection(text.Range{Start: 0, End: state.find.replaceEditor.RuneCount()})
 	if err := driver.Type("Cell2"); err != nil {
 		t.Fatal(err)
 	}
@@ -188,8 +188,8 @@ func TestMarkdownRenderedReplaceHandlesMarkerCrossingAndCompositionGuard(t *test
 	}
 	// Replace while IME composition is active must be rejected cleanly.
 	state.openDocumentFind()
-	state.findEditor.Insert("bold")
-	state.replaceEditor.Insert("plain")
+	state.find.editor.Insert("bold")
+	state.find.replaceEditor.Insert("plain")
 	state.syncDocumentFind()
 	state.replaceDocumentMatches(false)
 	if state.session.Current().Text() != source {
@@ -198,8 +198,8 @@ func TestMarkdownRenderedReplaceHandlesMarkerCrossingAndCompositionGuard(t *test
 	state.rich.input.CancelComposition()
 	state.rich = renderedEditor{}
 	state.syncDocumentFind()
-	if len(state.findMatches) != 1 {
-		t.Fatalf("marker-crossing match missing: %v", state.findMatches)
+	if len(state.find.matches) != 1 {
+		t.Fatalf("marker-crossing match missing: %v", state.find.matches)
 	}
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
@@ -216,9 +216,9 @@ func TestMarkdownRenderedReplaceHandlesMarkerCrossingAndCompositionGuard(t *test
 	}
 	// Selection-only scope works in renderedMode.
 	state.session.Current().Replace("Alpha one\n\nAlpha two\n")
-	state.findOpen = false
-	state.findEditor = text.NewEditor("")
-	state.replaceEditor = text.NewEditor("")
+	state.find.open = false
+	state.find.editor = text.NewEditor("")
+	state.find.replaceEditor = text.NewEditor("")
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)
 	}
@@ -231,8 +231,8 @@ func TestMarkdownRenderedReplaceHandlesMarkerCrossingAndCompositionGuard(t *test
 	}
 	state.rich = renderedEditor{}
 	clickID(t, driver, findDocumentID)
-	if !state.documentReplaceAvailable() || state.findScope.Start != 0 || state.findScope.End != len("Alpha one") {
-		t.Fatalf("rendered selection scope = %+v", state.findScope)
+	if !state.documentReplaceAvailable() || state.find.scope.Start != 0 || state.find.scope.End != len("Alpha one") {
+		t.Fatalf("rendered selection scope = %+v", state.find.scope)
 	}
 	if err := driver.Type("Alpha"); err != nil {
 		t.Fatal(err)

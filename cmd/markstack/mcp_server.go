@@ -32,19 +32,19 @@ const (
 )
 
 func (state *model) loadAIConfig() {
-	state.aiConfig = aiclient.DefaultConfig()
+	state.ai.config = aiclient.DefaultConfig()
 	if !aiclient.Enabled() {
 		return
 	}
 	path, err := aiclient.DefaultPath()
 	if err != nil {
-		state.aiLoadErr = err
+		state.ai.loadErr = err
 		return
 	}
-	state.aiStore = &aiclient.Store{Path: path}
-	state.aiConfig, state.aiLoadErr = state.aiStore.Load()
+	state.ai.store = &aiclient.Store{Path: path}
+	state.ai.config, state.ai.loadErr = state.ai.store.Load()
 	state.syncMCPResources()
-	syncWorkspaceEmbeddingProvider(state.aiConfig)
+	syncWorkspaceEmbeddingProvider(state.ai.config)
 }
 
 func syncWorkspaceEmbeddingProvider(cfg aiclient.Config) {
@@ -97,30 +97,30 @@ func syncWorkspaceEmbeddingProvider(cfg aiclient.Config) {
 func (state *model) startConfiguredMCPServer() {
 	defer state.enterUI()()
 	select {
-	case <-state.uiDone:
+	case <-state.runtime.uiDone:
 		return
 	default:
 	}
-	state.mcpStarted = true
+	state.mcp.started = true
 	state.applyMCPServer(0, true)
 }
 
 func (state *model) applyMCPServer(previousPort int, preferred bool) {
-	state.mcpServerErr = ""
+	state.mcp.serverErr = ""
 	if !state.labEnabled(labMCPServer) {
-		state.mcpPortNotice = ""
-		if state.mcpServer != nil {
+		state.mcp.portNotice = ""
+		if state.mcp.server != nil {
 			state.stopMCPServer()
 		}
 		return
 	}
-	if previousPort != 0 && previousPort != state.aiConfig.ServerPort || !state.aiConfig.ServerEnabled {
-		state.mcpPortNotice = ""
+	if previousPort != 0 && previousPort != state.ai.config.ServerPort || !state.ai.config.ServerEnabled {
+		state.mcp.portNotice = ""
 	}
-	if state.mcpServer != nil && (!state.aiConfig.ServerEnabled || previousPort != state.aiConfig.ServerPort) {
+	if state.mcp.server != nil && (!state.ai.config.ServerEnabled || previousPort != state.ai.config.ServerPort) {
 		state.stopMCPServer()
 	}
-	if !state.mcpStarted || !state.aiConfig.ServerEnabled || state.mcpServer != nil || !mcpserver.RuntimeEnabled() {
+	if !state.mcp.started || !state.ai.config.ServerEnabled || state.mcp.server != nil || !mcpserver.RuntimeEnabled() {
 		return
 	}
 	path, err := mcpserver.DefaultRuntimePath()
@@ -128,51 +128,51 @@ func (state *model) applyMCPServer(previousPort int, preferred bool) {
 		if preferred {
 			err = state.startPreferredMCPServer(path)
 		} else {
-			err = state.startMCPServer(state.aiConfig.ServerPort, path)
+			err = state.startMCPServer(state.ai.config.ServerPort, path)
 		}
 	}
 	if err != nil {
-		state.mcpServerErr = aiclient.RedactError(err)
+		state.mcp.serverErr = aiclient.RedactError(err)
 	}
 }
 
 func (state *model) startPreferredMCPServer(path string) error {
-	if state.aiStore == nil || sameMCPConfigPath(state.aiStore.Path, path) {
+	if state.ai.store == nil || sameMCPConfigPath(state.ai.store.Path, path) {
 		return errors.New("MCP runtime path must be separate from the AI configuration")
 	}
-	preferred := state.aiConfig.ServerPort
+	preferred := state.ai.config.ServerPort
 	server, actual, switched, err := mcpserver.StartPreferred(preferred, path, mcpHandler{state: state})
 	if err != nil {
 		return err
 	}
-	state.mcpServer, state.mcpRuntimePath = server, path
+	state.mcp.server, state.mcp.runtimePath = server, path
 	if !switched {
 		return nil
 	}
-	cfg := state.aiConfig
+	cfg := state.ai.config
 	cfg.ServerPort = actual
-	if err := state.aiStore.Save(cfg); err != nil {
+	if err := state.ai.store.Save(cfg); err != nil {
 		state.stopMCPServer()
 		return err
 	}
-	state.aiConfig = cfg
-	state.mcpPortNotice = fmt.Sprintf(state.local("端口 %d 已被占用，已自动固定为端口 %d", "Port %d is busy. MarkStack now uses port %d."), preferred, actual)
-	if state.aiForm != nil {
-		state.aiForm.setField(mcpServerPortID, strconv.Itoa(actual))
+	state.ai.config = cfg
+	state.mcp.portNotice = fmt.Sprintf(state.local("端口 %d 已被占用，已自动固定为端口 %d", "Port %d is busy. MarkStack now uses port %d."), preferred, actual)
+	if state.ai.form != nil {
+		state.ai.form.setField(mcpServerPortID, strconv.Itoa(actual))
 	}
 	return nil
 }
 
 func (state *model) startMCPServer(port int, runtimePath string) error {
-	if state.mcpServer != nil {
+	if state.mcp.server != nil {
 		return mcpserver.ErrServerAlreadyRunning
 	}
-	if state.aiStore != nil && sameMCPConfigPath(state.aiStore.Path, runtimePath) {
+	if state.ai.store != nil && sameMCPConfigPath(state.ai.store.Path, runtimePath) {
 		return errors.New("MCP runtime path must be separate from the AI configuration")
 	}
 	server, err := mcpserver.Start(port, runtimePath, mcpHandler{state: state})
 	if err == nil {
-		state.mcpServer, state.mcpRuntimePath = server, runtimePath
+		state.mcp.server, state.mcp.runtimePath = server, runtimePath
 	}
 	return err
 }
@@ -194,16 +194,16 @@ func sameMCPConfigPath(first, second string) bool {
 }
 
 func (state *model) stopMCPServer() {
-	if state.mcpServer == nil {
+	if state.mcp.server == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := state.mcpServer.Shutdown(ctx); err != nil {
-		state.mcpServerErr = aiclient.RedactError(err)
+	if err := state.mcp.server.Shutdown(ctx); err != nil {
+		state.mcp.serverErr = aiclient.RedactError(err)
 	}
-	state.mcpServer = nil
-	state.mcpRuntimePath = ""
+	state.mcp.server = nil
+	state.mcp.runtimePath = ""
 }
 
 type mcpHandler struct{ state *model }
@@ -262,7 +262,7 @@ func (handler mcpHandler) HandleMCP(ctx context.Context, method string, params j
 	switch method {
 	case "tools/list":
 		allowWrite, rpcErr := mcpUI(ctx, handler.state, func() bool {
-			return handler.state.aiConfig.ServerAllowWrite
+			return handler.state.ai.config.ServerAllowWrite
 		})
 		if rpcErr != nil {
 			return nil, rpcErr
@@ -350,7 +350,7 @@ func (handler mcpHandler) callTool(ctx context.Context, name string, raw json.Ra
 	switch name {
 	case "propose_edit", "propose_workspace_edit", "propose_workspace_changeset", "export_document":
 		snapshot, rpcErr = mcpUI(ctx, handler.state, func() mcpSnapshot {
-			if !handler.state.aiConfig.ServerAllowWrite {
+			if !handler.state.ai.config.ServerAllowWrite {
 				return mcpSnapshot{failure: "write_disabled"}
 			}
 			if !validArgs {

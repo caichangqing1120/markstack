@@ -119,7 +119,7 @@ func (state *model) mcpQueueExport(args mcpArguments) mcpSnapshot {
 }
 
 func (state *model) confirmMCPExport(rootPath string, rootInfo os.FileInfo, request editproposal.ExportRequest) error {
-	if !state.aiConfig.ServerAllowWrite {
+	if !state.ai.config.ServerAllowWrite {
 		return errors.New("write_disabled")
 	}
 	current := state.session.Current()

@@ -40,7 +40,7 @@ func (state *model) slashTargetRange() (int, int, bool) {
 	}
 	start, end := rich.block.Start, rich.block.End
 	if rich.virtual {
-		start, end = rich.virtualStart, rich.virtualEnd-len(rich.virtualSuffix)
+		start, end = rich.virtualBlock.start, rich.virtualBlock.end-len(rich.virtualBlock.suffix)
 	}
 	if start < 0 || end < start || end > len(rich.source) {
 		return 0, 0, false
@@ -75,7 +75,7 @@ func (state *model) startSlashMenu(shortcut bool) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	state.slash = slashMenu{documentID: state.rich.documentID, index: state.rich.index, start: start, rows: 2, columns: 2, typed: typedSlash}
-	state.headingMenuOpen = false
+	state.chrome.headingMenuOpen = false
 	state.invalidator.Invalidate()
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 }

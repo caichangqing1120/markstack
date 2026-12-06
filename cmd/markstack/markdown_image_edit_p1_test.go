@@ -22,7 +22,7 @@ func openImageInspectorForTest(t *testing.T, state *model) {
 	if len(refs) == 0 {
 		t.Fatalf("no image reference in %q", current.Text())
 	}
-	state.imageInspector = imageInspectorState{
+	state.media.imageInspector = imageInspectorState{
 		open:       true,
 		documentID: current.ID,
 		path:       current.Path,
@@ -316,13 +316,13 @@ func TestSaveAsBlockedWhilePendingImageRenamesExist(t *testing.T) {
 	if _, err := os.Stat(docB); !os.IsNotExist(err) {
 		t.Fatalf("Save As should not create %s while blocked", docB)
 	}
-	if len(state.pendingImageRenames[state.session.Current().ID]) == 0 {
+	if len(state.media.pendingImageRenames[state.session.Current().ID]) == 0 {
 		t.Fatal("pending image renames must remain tracked after blocked Save As")
 	}
 
 	// Saving the original document commits the rename; subsequent Save As succeeds.
 	state.saveActiveWithPicker(false, nil)
-	if len(state.pendingImageRenames[state.session.Current().ID]) != 0 {
+	if len(state.media.pendingImageRenames[state.session.Current().ID]) != 0 {
 		t.Fatal("expected pending image renames cleared after saving original document")
 	}
 	state.saveActiveWithPicker(true, func(app.SaveFileOptions) (string, error) {

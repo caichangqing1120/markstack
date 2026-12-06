@@ -501,12 +501,12 @@ func TestRenderedEmptyTargetRejectsStaleMetadata(test *testing.T) {
 			}
 			current := state.session.Current()
 			state.deactivateRenderedView(current)
-			if state.rich.input != nil || state.rich.active || state.rich.emptyTarget == nil {
+			if state.rich.input != nil || state.rich.active || state.rich.virtualBlock.emptyTarget == nil {
 				context.Fatal("deactivation did not keep only the bounded empty-target metadata")
 			}
 			switch mutation {
 			case "missing":
-				state.rich.emptyTarget = nil
+				state.rich.virtualBlock.emptyTarget = nil
 			case "document":
 				state.rich.documentID++
 			case "source":
@@ -517,13 +517,13 @@ func TestRenderedEmptyTargetRejectsStaleMetadata(test *testing.T) {
 				current.Replace("<div>opaque</div>")
 				state.rich.source = current.Text()
 			case "negative-start":
-				state.rich.emptyTarget.start = -1
+				state.rich.virtualBlock.emptyTarget.start = -1
 			case "past-end":
-				state.rich.emptyTarget.end = len(current.Text()) + 1
+				state.rich.virtualBlock.emptyTarget.end = len(current.Text()) + 1
 			case "reversed":
-				state.rich.emptyTarget.end = state.rich.emptyTarget.start - 1
+				state.rich.virtualBlock.emptyTarget.end = state.rich.virtualBlock.emptyTarget.start - 1
 			case "negative-depth":
-				state.rich.emptyTarget.depth = -1
+				state.rich.virtualBlock.emptyTarget.depth = -1
 			}
 			source, selection, undo, redo := current.Text(), current.Editor.Selection(), current.Editor.CanUndo(), current.Editor.CanRedo()
 			state.restoreRenderedEmptyTarget(current)

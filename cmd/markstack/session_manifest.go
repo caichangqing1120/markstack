@@ -39,17 +39,17 @@ func (state *model) enableSessionManifest(store session.SessionStore, restore bo
 			state.message = fmt.Sprintf("会话恢复跳过 %d 个不可用标签", len(warnings))
 		}
 	}
-	state.sessionLast = state.session.Manifest()
-	state.sessionWriter = newSessionWriter(store.Save, &state.invalidator)
-	if !restore && !reflect.DeepEqual(manifest, state.sessionLast) {
-		state.sessionWriter.Schedule(state.sessionLast)
+	state.persistence.sessionLast = state.session.Manifest()
+	state.persistence.sessionWriter = newSessionWriter(store.Save, &state.invalidator)
+	if !restore && !reflect.DeepEqual(manifest, state.persistence.sessionLast) {
+		state.persistence.sessionWriter.Schedule(state.persistence.sessionLast)
 	}
 	return nil
 }
 
 func (state *model) currentSessionManifest() session.SessionManifest {
 	manifest := state.session.Manifest()
-	if !state.quitDiscarded {
+	if !state.persistence.quitDiscarded {
 		return manifest
 	}
 	kept := manifest.Tabs[:0]
@@ -67,45 +67,45 @@ func (state *model) currentSessionManifest() session.SessionManifest {
 }
 
 func (state *model) scheduleSessionManifest() {
-	if state.isDetachedWindow {
+	if state.runtime.isDetachedWindow {
 		return
 	}
-	if state.sessionWriter == nil {
+	if state.persistence.sessionWriter == nil {
 		return
 	}
 	manifest := state.currentSessionManifest()
-	if reflect.DeepEqual(manifest, state.sessionLast) {
+	if reflect.DeepEqual(manifest, state.persistence.sessionLast) {
 		return
 	}
-	state.sessionLast = manifest
-	state.sessionWriter.Schedule(manifest)
+	state.persistence.sessionLast = manifest
+	state.persistence.sessionWriter.Schedule(manifest)
 }
 
 func (state *model) flushSessionManifest() error {
-	if state.sessionWriter == nil {
+	if state.persistence.sessionWriter == nil {
 		return nil
 	}
 	state.scheduleSessionManifest()
-	return state.sessionWriter.Flush()
+	return state.persistence.sessionWriter.Flush()
 }
 
 func (state *model) stopSessionManifest() error {
-	if state.sessionWriter == nil {
+	if state.persistence.sessionWriter == nil {
 		return nil
 	}
 	state.scheduleSessionManifest()
-	err := state.sessionWriter.Close()
-	state.sessionWriter = nil
+	err := state.persistence.sessionWriter.Close()
+	state.persistence.sessionWriter = nil
 	return err
 }
 
 func (state *model) drainSessionManifestErrors() {
-	if state.sessionWriter == nil {
+	if state.persistence.sessionWriter == nil {
 		return
 	}
 	for {
 		select {
-		case err := <-state.sessionWriter.errors:
+		case err := <-state.persistence.sessionWriter.errors:
 			if err != nil {
 				state.message = "会话快照失败：" + err.Error()
 			} else if strings.HasPrefix(state.message, "会话快照失败：") {

@@ -70,7 +70,7 @@ func (v *renderedMarkerView) inputAt(at int) int {
 func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	rich := &state.rich
 	current := state.session.Current()
-	if state.mode != renderedMode || current == nil || !rich.active || rich.virtual || rich.reveal != nil || rich.input == nil || rich.documentID != current.ID || rich.source != current.Text() {
+	if state.mode != renderedMode || current == nil || !rich.active || rich.virtual || rich.revealState.active != nil || rich.input == nil || rich.documentID != current.ID || rich.source != current.Text() {
 		rich.markers = nil
 		return
 	}
@@ -78,7 +78,7 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 		// Never choose a different inline from the preedit caret.
 		return
 	}
-	if rich.input.String() != rich.block.Visible || rich.placeCaret || rich.placeDragAnchor {
+	if rich.input.String() != rich.block.Visible || rich.placeCaret || rich.caretState.placeDragAnchor {
 		return
 	}
 	if rich.block.Kind != markdownedit.Heading && !rich.block.Task && !rich.block.Styled() && !strings.ContainsAny(rich.block.Visible, "*_`[~=$^<\\&") {
@@ -107,14 +107,14 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 		i = l.BlockAt(rich.block.Start)
 	}
 	if l == nil || i < 0 || l.Blocks[i].Visible != rich.input.String() {
-		if rich.markerLocator == nil || rich.markerSource != rich.source {
-			rich.markerLocator = markdownedit.NewLocator([]byte(rich.source))
-			rich.markerSource = rich.source
-			rich.markerInlines = state.parseMarkdownInlines(rich.source)
+		if rich.markerCache.locator == nil || rich.markerCache.source != rich.source {
+			rich.markerCache.locator = markdownedit.NewLocator([]byte(rich.source))
+			rich.markerCache.source = rich.source
+			rich.markerCache.inlines = state.parseMarkdownInlines(rich.source)
 		}
-		l = rich.markerLocator
+		l = rich.markerCache.locator
 		i = l.BlockAt(rich.block.Start)
-		inlines = rich.markerInlines
+		inlines = rich.markerCache.inlines
 	}
 	if i < 0 || l.Blocks[i].Visible != rich.input.String() {
 		rich.markers = nil
@@ -122,7 +122,7 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	}
 	caret := byteOffsetOfRune(rich.input.String(), rich.input.Caret())
 	source := l.VisibleToSource(i, caret)
-	if rich.caretUpstream {
+	if rich.caretState.upstream {
 		source = l.VisibleToSourceUpstream(i, caret)
 	}
 	hasInline := false
@@ -147,7 +147,7 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 		return
 	}
 	if caret, ok := rich.CaretBounds(); ok && rich.rect.Width > 0 {
-		rich.revealAnchorY, rich.revealAnchor = caret.Y, true
+		rich.revealState.anchorY, rich.revealState.anchor = caret.Y, true
 	}
 	rich.markers = nil
 	if p != nil {

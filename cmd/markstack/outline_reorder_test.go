@@ -59,7 +59,7 @@ func TestImageInspectorCopiesPath(t *testing.T) {
 		}(),
 		alt: "demo",
 	})
-	state.imageInspector.ref.Destination = "assets/demo.png"
+	state.media.imageInspector.ref.Destination = "assets/demo.png"
 	state.copyInspectorImagePath()
 	if got := driver.Clipboard(); got != "assets/demo.png" {
 		t.Fatalf("clipboard path = %q, want assets/demo.png", got)

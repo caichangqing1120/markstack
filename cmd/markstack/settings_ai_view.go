@@ -21,7 +21,7 @@ func (view settingsView) aiNoteH() float32 { return view.palette.scaled(26) }
 func (view settingsView) aiModelRowH() float32 { return view.palette.scaled(48) }
 
 func (view settingsView) aiSectionContentHeight() float32 {
-	form := view.state.aiForm
+	form := view.state.ai.form
 	if form != nil && form.subview == aiSubviewProvider {
 		return view.aiProviderFormHeight()
 	}
@@ -41,7 +41,7 @@ func (view settingsView) aiSectionContentHeight() float32 {
 }
 
 func (view settingsView) aiModelsCardHeight() float32 {
-	form := view.state.aiForm
+	form := view.state.ai.form
 	// Header subRow + manual model row
 	body := view.subRowH() + view.rowH()
 	if form != nil && len(form.models) > 0 {
@@ -52,7 +52,7 @@ func (view settingsView) aiModelsCardHeight() float32 {
 		if len(filtered) == 0 {
 			body += view.rowH()
 		} else {
-			isCLI := aiclient.IsCLIProvider(view.state.aiConfig.Provider)
+			isCLI := aiclient.IsCLIProvider(view.state.ai.config.Provider)
 			start := form.modelPage * aiModelPageSize
 			end := min(start+aiModelPageSize, len(filtered))
 			for _, item := range filtered[start:end] {
@@ -71,7 +71,7 @@ func (view settingsView) aiModelsCardHeight() float32 {
 }
 
 func (view settingsView) aiProviderFormHeight() float32 {
-	form := view.state.aiForm
+	form := view.state.ai.form
 	height := view.aiSubviewHeaderH() + view.palette.scaled(22)
 	var body float32
 	if form.editorMode() == "cli" {
@@ -93,14 +93,14 @@ func (view settingsView) aiProviderFormHeight() float32 {
 }
 
 func (view settingsView) mcpSectionContentHeight() float32 {
-	form := view.state.aiForm
+	form := view.state.ai.form
 	if form != nil && form.subview == aiSubviewExternalMCP {
 		return view.mcpExternalFormHeight()
 	}
 	// Local MCP card: 5 subRows + masked preview box
 	localH := view.headingH() + 5*view.subRowH() + view.palette.scaled(86)
 	// External MCP card: items (subRows or 1 empty row) + footer row
-	count := len(view.state.aiConfig.MCPServers)
+	count := len(view.state.ai.config.MCPServers)
 	var listH float32
 	if count == 0 {
 		listH = view.rowH()
@@ -112,7 +112,7 @@ func (view settingsView) mcpSectionContentHeight() float32 {
 }
 
 func (view settingsView) mcpExternalFormHeight() float32 {
-	form := view.state.aiForm
+	form := view.state.ai.form
 	// transport + name + target + args/token + advanced toggle
 	body := 5 * view.rowH()
 	if form != nil && form.extShowAdvanced {
@@ -126,7 +126,7 @@ func (view settingsView) mcpExternalFormHeight() float32 {
 // =============================================================================
 
 func (view settingsView) paintInputAt(area ui.Rect, id gfx.ID, label, placeholder string, secure bool, multiline bool) {
-	input := view.state.aiForm.fields[id]
+	input := view.state.ai.form.fields[id]
 	if input == nil {
 		return
 	}
@@ -188,7 +188,7 @@ func (view settingsView) paintCollapsibleRow(card ui.Rect, y float32, divider bo
 }
 
 func (view settingsView) paintDropdown(key string, id gfx.ID, bounds ui.Rect, current string, options []aiSelectOption, apply func(string)) {
-	form := view.state.aiForm
+	form := view.state.ai.form
 	caption := current
 	for _, opt := range options {
 		if !opt.header && opt.value == current {
@@ -234,7 +234,7 @@ func (view settingsView) paintDropdown(key string, id gfx.ID, bounds ui.Rect, cu
 }
 
 func (view settingsView) paintAIMCPPopover(viewport ui.Rect) {
-	form := view.state.aiForm
+	form := view.state.ai.form
 	if form == nil || form.openSelect == "" || len(form.selectOptions) == 0 || form.selectAnchor.Width <= 0 {
 		return
 	}

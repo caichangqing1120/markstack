@@ -318,7 +318,7 @@ func (state *model) renderedContextParagraphCandidate(menu renderedContextMenu) 
 		return false
 	}
 	if menu.target == richInputID && state.rich.active && state.rich.documentID == current.ID &&
-		state.rich.virtual && !state.rich.virtualLiteral && state.rich.input != nil {
+		state.rich.virtual && !state.rich.virtualBlock.literal && state.rich.input != nil {
 		return true
 	}
 	_, ok := state.contextBlockCommandSelection(menu)
@@ -459,7 +459,7 @@ func (state *model) renderedContextCanParagraph(menu renderedContextMenu) bool {
 	if !state.renderedContextParagraphCandidate(menu) {
 		return false
 	}
-	if menu.target == richInputID && state.rich.active && state.rich.virtual && !state.rich.virtualLiteral {
+	if menu.target == richInputID && state.rich.active && state.rich.virtual && !state.rich.virtualBlock.literal {
 		return true
 	}
 	sel, ok := state.contextBlockCommandSelection(menu)
@@ -521,7 +521,7 @@ func (state *model) renderedContextCanFormat(menu renderedContextMenu) bool {
 	current := state.session.Current()
 	return menu.target == richInputID && menu.owner != nil && current != nil && !current.ReadOnly() &&
 		state.rich.active && state.rich.documentID == current.ID && state.rich.block.Kind == markdownedit.Paragraph &&
-		state.rich.block.Editable && !state.rich.virtual && !state.rich.virtualLiteral &&
+		state.rich.block.Editable && !state.rich.virtual && !state.rich.virtualBlock.literal &&
 		menu.selection.Start != menu.selection.End && state.pendingFormatCompositionFocus().IsZero()
 }
 

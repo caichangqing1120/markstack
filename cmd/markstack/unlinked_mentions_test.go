@@ -29,19 +29,19 @@ func TestUnlinkedMentionsConvertOneClick(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		_ = driver.Pump()
-		if len(state.backlinks.data.unlinked) == 1 {
+		if len(state.panels.backlinks.data.unlinked) == 1 {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
-	if len(state.backlinks.data.unlinked) != 1 {
-		t.Fatalf("expected 1 unlinked mention, got %+v", state.backlinks.data.unlinked)
+	if len(state.panels.backlinks.data.unlinked) != 1 {
+		t.Fatalf("expected 1 unlinked mention, got %+v", state.panels.backlinks.data.unlinked)
 	}
 	clickID(t, driver, unlinkedButtons.At(0))
 	deadline = time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		_ = driver.Pump()
-		if len(state.backlinks.data.rows) == 1 && len(state.backlinks.data.unlinked) == 0 {
+		if len(state.panels.backlinks.data.rows) == 1 && len(state.panels.backlinks.data.unlinked) == 0 {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)
@@ -53,7 +53,7 @@ func TestUnlinkedMentionsConvertOneClick(t *testing.T) {
 	if !strings.Contains(string(raw), "[架构规划](架构规划.md)") {
 		t.Fatalf("converted file content = %q", string(raw))
 	}
-	if len(state.backlinks.data.rows) != 1 || len(state.backlinks.data.unlinked) != 0 {
-		t.Fatalf("backlinks did not refresh after linking: rows=%d unlinked=%d", len(state.backlinks.data.rows), len(state.backlinks.data.unlinked))
+	if len(state.panels.backlinks.data.rows) != 1 || len(state.panels.backlinks.data.unlinked) != 0 {
+		t.Fatalf("backlinks did not refresh after linking: rows=%d unlinked=%d", len(state.panels.backlinks.data.rows), len(state.panels.backlinks.data.unlinked))
 	}
 }

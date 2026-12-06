@@ -155,12 +155,12 @@ func (state *model) paintHTMLActiveBlock(canvas *gfx.Canvas, palette colors, blo
 				color.Alpha = .25
 				highlight(a, z, color)
 			}
-			if state.findOpen && state.findMode == state.mode {
-				for i, m := range state.findVisual {
+			if state.find.open && state.find.mode == state.mode {
+				for i, m := range state.find.visual {
 					if m.block == index {
 						color := palette.accent
 						color.Alpha = .18
-						if i == state.findIndex {
+						if i == state.find.index {
 							color.Alpha = .36
 						}
 						highlight(m.start, m.end, color)

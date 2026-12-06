@@ -168,7 +168,7 @@ func (state *model) outlinePosition() int {
 		case state.rich.active:
 			caret.block, caret.caret = state.rich.index, state.rich.input.Caret()
 			if state.virtualParagraphNeedsPlaceholder() {
-				caret.position = state.rich.virtualStart
+				caret.position = state.rich.virtualBlock.start
 			}
 		case state.codeBlock.active:
 			caret.block, caret.caret = state.codeBlock.renderedIndex, state.codeBlock.input.Caret()

@@ -24,14 +24,14 @@ const uiDispatchTimeout = 5 * time.Second
 func (state *model) enterUI() func() {
 	runtime.LockOSThread()
 	thread := currentUIThreadID()
-	if state.uiThreadID.Load() == thread {
+	if state.runtime.uiThreadID.Load() == thread {
 		return runtime.UnlockOSThread
 	}
-	state.uiCallbacks.Lock()
-	state.uiThreadID.Store(thread)
+	state.runtime.uiCallbacks.Lock()
+	state.runtime.uiThreadID.Store(thread)
 	return func() {
-		state.uiThreadID.Store(0)
-		state.uiCallbacks.Unlock()
+		state.runtime.uiThreadID.Store(0)
+		state.runtime.uiCallbacks.Unlock()
 		runtime.UnlockOSThread()
 	}
 }
@@ -41,11 +41,11 @@ func (state *model) dispatchUI(ctx context.Context, fn func()) error {
 		return err
 	}
 	select {
-	case <-state.uiDone:
+	case <-state.runtime.uiDone:
 		return errUIUnavailable
 	default:
 	}
-	if thread := state.uiThreadID.Load(); thread != 0 && thread == currentUIThreadID() {
+	if thread := state.runtime.uiThreadID.Load(); thread != 0 && thread == currentUIThreadID() {
 		fn()
 		return nil
 	}
@@ -59,7 +59,7 @@ func (state *model) dispatchUI(ctx context.Context, fn func()) error {
 			return
 		}
 		select {
-		case <-state.uiDone:
+		case <-state.runtime.uiDone:
 			done <- errUIUnavailable
 		default:
 			if !claimed.CompareAndSwap(false, true) {
@@ -88,22 +88,22 @@ func (state *model) dispatchUI(ctx context.Context, fn func()) error {
 		return err
 	case <-ctx.Done():
 		return resultOr(context.Cause(ctx))
-	case <-state.uiDone:
+	case <-state.runtime.uiDone:
 		return resultOr(errUIUnavailable)
 	}
 }
 
 func (state *model) dispatchUIAsync(ctx context.Context, task func()) error {
 	select {
-	case state.uiQueue <- task:
+	case state.runtime.uiQueue <- task:
 	case <-ctx.Done():
 		return context.Cause(ctx)
-	case <-state.uiDone:
+	case <-state.runtime.uiDone:
 		return errUIUnavailable
 	}
-	state.uiHandleMu.Lock()
-	application := state.appHandle
-	state.uiHandleMu.Unlock()
+	state.runtime.uiHandleMu.Lock()
+	application := state.runtime.appHandle
+	state.runtime.uiHandleMu.Unlock()
 	if application != nil {
 		application.Post(state.drainUIQueue)
 	} else {
@@ -120,13 +120,13 @@ func (state *model) uiTextHandler(handler func(app.TextEvent) (app.TextState, er
 }
 
 func (state *model) drainUIQueue() {
-	if len(state.uiQueue) == 0 {
+	if len(state.runtime.uiQueue) == 0 {
 		return
 	}
 	defer state.enterUI()()
 	for {
 		select {
-		case fn := <-state.uiQueue:
+		case fn := <-state.runtime.uiQueue:
 			fn()
 		default:
 			state.invalidator.Invalidate()
@@ -157,23 +157,23 @@ type documentIdentity struct {
 }
 
 func (state *model) syncDocumentGenerations() {
-	if state.docGenerations == nil {
+	if state.runtime.docGenerations == nil {
 		return
 	}
 	current := make(map[int]documentIdentity, len(state.session.Tabs))
 	for _, document := range state.session.Tabs {
 		current[document.ID] = documentIdentity{document, document.Editor, document.Path}
 	}
-	previous := state.docIdentities
-	state.docIdentities = current
+	previous := state.runtime.docIdentities
+	state.runtime.docIdentities = current
 	for id, prior := range previous {
 		if current[id] != prior {
 			state.bumpDocumentGeneration(id)
 		}
 	}
 	for id := range current {
-		if state.docGenerations[id] == 0 {
-			state.docGenerations[id] = 1
+		if state.runtime.docGenerations[id] == 0 {
+			state.runtime.docGenerations[id] = 1
 		}
 	}
 }
@@ -182,65 +182,65 @@ func (state *model) documentGeneration(document *session.Document) uint64 {
 	if document == nil {
 		return 0
 	}
-	if state.docGenerations == nil {
-		state.docGenerations = make(map[int]uint64)
+	if state.runtime.docGenerations == nil {
+		state.runtime.docGenerations = make(map[int]uint64)
 	}
 	state.syncDocumentGenerations()
-	return state.docGenerations[document.ID]
+	return state.runtime.docGenerations[document.ID]
 }
 
 func (state *model) bumpDocumentGeneration(docID int) {
-	if state.docGenerations == nil {
-		state.docGenerations = make(map[int]uint64)
+	if state.runtime.docGenerations == nil {
+		state.runtime.docGenerations = make(map[int]uint64)
 	}
-	state.docGenerations[docID]++
+	state.runtime.docGenerations[docID]++
 	state.proposals.expireDocument(docID)
-	if state.aiBar != nil && state.aiBar.target.documentID == docID {
-		state.aiBar = nil
+	if state.ai.bar != nil && state.ai.bar.target.documentID == docID {
+		state.ai.bar = nil
 	}
-	if state.mcpPicker != nil && state.mcpPicker.target.documentID == docID {
-		state.mcpPicker.cancel()
-		state.mcpPicker = nil
+	if state.mcp.picker != nil && state.mcp.picker.target.documentID == docID {
+		state.mcp.picker.cancel()
+		state.mcp.picker = nil
 	}
 }
 
 func (state *model) shutdownBackground() {
 	defer state.enterUI()()
 	select {
-	case <-state.uiDone:
+	case <-state.runtime.uiDone:
 		return
 	default:
 	}
-	close(state.uiDone)
+	close(state.runtime.uiDone)
 	state.stopAIStreamTicker()
 	state.clearAIGhost()
 	state.cancelAISwitcherFetch()
 	state.stopAIChat()
 	state.proposals.shutdown()
-	if state.cancelAIBackground != nil {
-		state.cancelAIBackground()
+	if state.ai.cancelBackground != nil {
+		state.ai.cancelBackground()
 	}
 	state.stopMCPServer()
-	if state.mcpClientManager != nil {
-		state.mcpClientManager.Shutdown()
+	if state.mcp.clientManager != nil {
+		state.mcp.clientManager.Shutdown()
 	}
-	state.aiWorkers.Wait()
-	state.aiReplay, state.aiBar, state.mcpPicker = nil, nil, nil
-	for _, hook := range state.shutdownHooks {
+	state.ai.workers.Wait()
+	state.ai.replay, state.ai.bar, state.mcp.picker = nil, nil, nil
+	for _, hook := range state.runtime.shutdownHooks {
 		hook()
 	}
-	state.shutdownHooks = nil
+	state.runtime.shutdownHooks = nil
 	state.updates.close()
 	if state.session.Root != "" {
 		workspace.CloseVaultDaemon(state.session.Root)
 	}
 	shutdownRuntimeServices(state)
 	state.stopDiskWatch()
-	state.backlinks.scan.stop()
+	state.panels.backlinks.scan.stop()
 	state.closeMediaManager()
 	state.imageHost.closeForm()
 	state.sync.shutdown()
-	state.aiForm = nil
+	state.ai.form = nil
 	state.clearImagePaste()
 	state.cancelWorkspaceSearch()
 	state.drainUIQueue()

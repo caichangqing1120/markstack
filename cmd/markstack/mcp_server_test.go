@@ -42,7 +42,7 @@ func mcpFixture(t *testing.T) (*model, *app.Driver, string) {
 	if !state.openFile(filepath.Join(root, "note.md")) {
 		t.Fatal(state.message)
 	}
-	state.aiConfig = aiclient.DefaultConfig()
+	state.ai.config = aiclient.DefaultConfig()
 	pumpProposal(t, driver)
 	return state, driver, root
 }
@@ -150,7 +150,7 @@ func TestMCPWriteGateProposalAndExportConfirmation(t *testing.T) {
 			t.Fatalf("%s returned %s", tool, got)
 		}
 	}
-	state.aiConfig.ServerAllowWrite = true
+	state.ai.config.ServerAllowWrite = true
 	state.preferences.HidePDFTOC = true
 	state.preferences.PDFHeader = true
 	state.preferences.PDFFooter = true
@@ -282,9 +282,9 @@ func TestMCPHeadlessLifecycleAndUIUnavailable(t *testing.T) {
 	t.Setenv("MARKSTACK_MCP_RUNTIME_PATH", "")
 	state := newModel()
 	state.loadAIConfig()
-	state.aiConfig.ServerEnabled = true
+	state.ai.config.ServerEnabled = true
 	state.startConfiguredMCPServer()
-	if state.aiStore != nil || state.mcpServer != nil || state.mcpRuntimePath != "" {
+	if state.ai.store != nil || state.mcp.server != nil || state.mcp.runtimePath != "" {
 		t.Fatal("headless startup used implicit config or TCP")
 	}
 	path := filepath.Join(t.TempDir(), "private", "runtime.json")
@@ -331,7 +331,7 @@ func TestMCPSettingsSectionScrollMaskAndSave(t *testing.T) {
 		t.Fatal("MCP settings are not visible")
 	}
 	clickID(t, driver, mcpAllowWriteID)
-	if config, err := state.aiStore.Load(); err != nil || !config.ServerAllowWrite || config.ServerEnabled {
+	if config, err := state.ai.store.Load(); err != nil || !config.ServerAllowWrite || config.ServerEnabled {
 		t.Fatalf("local MCP settings were not persisted: %v", err)
 	}
 	scrollToAIMCPControl(t, driver, mcpExternalOpenAddID, 72)
@@ -346,16 +346,16 @@ func TestMCPSettingsSectionScrollMaskAndSave(t *testing.T) {
 	}
 	scrollToAIMCPControl(t, driver, mcpExternalAddID, 72)
 	clickID(t, driver, mcpExternalAddID)
-	if config, err := state.aiStore.Load(); err != nil || len(config.MCPServers) != 1 || !config.MCPServers[0].Enabled || config.MCPServers[0].Command != "/path/to/mcp" {
+	if config, err := state.ai.store.Load(); err != nil || len(config.MCPServers) != 1 || !config.MCPServers[0].Enabled || config.MCPServers[0].Command != "/path/to/mcp" {
 		t.Fatalf("external MCP source was not persisted: %v", err)
 	}
 	scrollToAIMCPControl(t, driver, mcpExternalSwitch.At(0), 72)
 	clickID(t, driver, mcpExternalSwitch.At(0))
-	if config, err := state.aiStore.Load(); err != nil || len(config.MCPServers) != 1 || config.MCPServers[0].Enabled {
+	if config, err := state.ai.store.Load(); err != nil || len(config.MCPServers) != 1 || config.MCPServers[0].Enabled {
 		t.Fatalf("external MCP source was not disabled: %v", err)
 	}
 	clickID(t, driver, mcpExternalDelete.At(0))
-	if config, err := state.aiStore.Load(); err != nil || len(config.MCPServers) != 0 {
+	if config, err := state.ai.store.Load(); err != nil || len(config.MCPServers) != 0 {
 		t.Fatalf("external MCP source was not deleted: %v", err)
 	}
 	clickID(t, driver, settingsAIID)
@@ -377,10 +377,10 @@ func TestMCPSettingsSectionScrollMaskAndSave(t *testing.T) {
 	}
 	scrollToAIMCPControl(t, driver, aiSaveID, 72)
 	clickID(t, driver, aiSaveID)
-	if config, err := state.aiStore.Load(); err != nil || config.Provider != "openai" || config.APIKey != "secret-test-key" || !config.ServerAllowWrite {
+	if config, err := state.ai.store.Load(); err != nil || config.Provider != "openai" || config.APIKey != "secret-test-key" || !config.ServerAllowWrite {
 		t.Fatalf("AI settings were not persisted: %v", err)
 	}
-	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.aiForm != nil {
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.ai.form != nil {
 		t.Fatalf("dismiss settings: %v", err)
 	}
 }
@@ -423,7 +423,7 @@ func TestMCPToolsListRespectsWriteGateAndSearchValidation(t *testing.T) {
 		}
 		return names
 	}
-	state.aiConfig.ServerAllowWrite = false
+	state.ai.config.ServerAllowWrite = false
 	readOnly := listNames()
 	if len(readOnly) != 9 {
 		t.Fatalf("expected 9 read-only tools when write disabled, got %v", readOnly)
@@ -433,7 +433,7 @@ func TestMCPToolsListRespectsWriteGateAndSearchValidation(t *testing.T) {
 			t.Fatalf("write tool %s advertised while ServerAllowWrite=false", name)
 		}
 	}
-	state.aiConfig.ServerAllowWrite = true
+	state.ai.config.ServerAllowWrite = true
 	if all := listNames(); len(all) != 13 {
 		t.Fatalf("expected 13 tools when write enabled, got %v", all)
 	}

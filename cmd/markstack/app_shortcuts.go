@@ -41,14 +41,14 @@ func (state *model) topMenuShortcut(event gfx.KeyEvent, target gfx.ID) gfx.Event
 	if action == keybindings.None {
 		return gfx.EventResult{}
 	}
-	fileOpen, formatMenu := state.fileMenuOpen, state.formatMenu
+	fileOpen, formatMenu := state.chrome.fileMenuOpen, state.chrome.formatMenu
 	if action != keybindings.FileSave && action != keybindings.FileSaveAs {
-		state.fileMenuOpen = false
+		state.chrome.fileMenuOpen = false
 	}
-	state.formatMenu = markdownMenu{}
+	state.chrome.formatMenu = markdownMenu{}
 	result := state.onShortcut(event)
 	if !result.Handled {
-		state.fileMenuOpen, state.formatMenu = fileOpen, formatMenu
+		state.chrome.fileMenuOpen, state.chrome.formatMenu = fileOpen, formatMenu
 		return gfx.EventResult{Handled: true}
 	}
 	return result
@@ -64,7 +64,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	} else {
 		event = retargeted
 	}
-	if state.mediaManager.open || state.diskWatch.confirm != nil {
+	if state.media.manager.open || state.persistence.diskWatch.confirm != nil {
 		if event.Modifiers == 0 {
 			return gfx.EventResult{}
 		}
@@ -76,7 +76,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 		return state.onSettingsShortcut(event)
 	}
-	if state.imageInspector.open {
+	if state.media.imageInspector.open {
 		if event.Target == imageNameID {
 			return gfx.EventResult{}
 		}
@@ -85,17 +85,17 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 		return gfx.EventResult{Handled: true}
 	}
-	if state.session.Pending() != nil || state.recentOpen {
+	if state.session.Pending() != nil || state.persistence.recentOpen {
 		return gfx.EventResult{Handled: true}
 	}
-	if state.fileAction == fileActionTrashConfirm {
+	if state.tree.fileAction == fileActionTrashConfirm {
 		return gfx.EventResult{Handled: true}
 	}
 	if event.Key == gfx.KeySpace && event.Modifiers == (gfx.ModifierAlt|gfx.ModifierShift) {
 		state.toggleQuickCapture()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
-	if event.Target == treeNameID && state.fileAction != fileActionNone {
+	if event.Target == treeNameID && state.tree.fileAction != fileActionNone {
 		return gfx.EventResult{}
 	}
 	if state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event) || state.preferences.Shortcuts.Matches(keybindings.PaletteCommands, event) {
@@ -125,7 +125,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		if focus := state.pendingCompositionFocus(); !focus.IsZero() {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 		}
-		state.fileMenuOpen = false
+		state.chrome.fileMenuOpen = false
 		if action == keybindings.AIQuickPrompt {
 			state.openAIQuickPromptAt(event.Target)
 		} else {
@@ -184,7 +184,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if action == keybindings.TabPrevious || action == keybindings.TabNext {
 		return state.stepDocumentTab(action == keybindings.TabPrevious)
 	}
-	if !state.fileMenuOpen && !state.linkOpen {
+	if !state.chrome.fileMenuOpen && !state.chrome.linkOpen {
 		switch action {
 		case keybindings.FontIncrease:
 			state.zoomFont(2)
@@ -201,7 +201,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 		}
-		state.fileMenuOpen = false
+		state.chrome.fileMenuOpen = false
 		current := state.session.Current()
 		switch action {
 		case keybindings.ViewRendered:
@@ -227,7 +227,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 		}
-		state.fileMenuOpen = false
+		state.chrome.fileMenuOpen = false
 		state.sidebar = !state.sidebar
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -235,7 +235,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 		}
-		state.fileMenuOpen = false
+		state.chrome.fileMenuOpen = false
 		state.toggleOutlinePane()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -303,15 +303,15 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if state.mode == renderedMode && state.selection.active && event.Target != aiInputID && event.Target != aiChatInputID && modifiers == primary && (key == "c" || key == "x" || key == "v") {
 		return state.renderedSelectionClipboard(key)
 	}
-	if event.Target == richInputID && state.mode == renderedMode && state.rich.active && !state.linkOpen && !state.findOpen && !state.selection.active && action == keybindings.SlashOpen {
+	if event.Target == richInputID && state.mode == renderedMode && state.rich.active && !state.chrome.linkOpen && !state.find.open && !state.selection.active && action == keybindings.SlashOpen {
 		if state.refuseComposingFormat() {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 		}
 		return state.startSlashMenu(true)
 	}
-	fromFileMenu := state.fileMenuOpen
+	fromFileMenu := state.chrome.fileMenuOpen
 	if action == keybindings.FileSaveAs {
-		state.fileMenuOpen = false
+		state.chrome.fileMenuOpen = false
 		if fromFileMenu {
 			state.saveFromFileMenu(true)
 		} else {
@@ -324,7 +324,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	default:
 		return gfx.EventResult{}
 	}
-	state.fileMenuOpen = false
+	state.chrome.fileMenuOpen = false
 	switch action {
 	case keybindings.FileNew:
 		return state.newDocument()
@@ -344,7 +344,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 			state.saveActive(false)
 		}
 	case keybindings.SearchFilename:
-		state.findOpen = false
+		state.find.open = false
 		state.sidebar = true
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}
 	default:
@@ -354,7 +354,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 }
 
 func (state *model) onContextTabShortcut(event gfx.KeyEvent, action keybindings.Action) gfx.EventResult {
-	if state.fileMenuOpen || !state.formatMenu.trigger.IsZero() || state.headingMenuOpen || state.linkOpen || state.slash.documentID != 0 || state.table.moreOpen {
+	if state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero() || state.chrome.headingMenuOpen || state.chrome.linkOpen || state.slash.documentID != 0 || state.table.moreOpen {
 		return gfx.EventResult{}
 	}
 	if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
@@ -426,7 +426,7 @@ func (state *model) selectDocumentTab(index int) gfx.EventResult {
 	if index >= 0 && index < len(state.session.Tabs) && index != state.session.Active && state.prepareDocumentNavigation() {
 		state.session.Active = index
 		state.resetDocumentView()
-		state.fileMenuOpen = false
+		state.chrome.fileMenuOpen = false
 	}
 	return gfx.EventResult{Handled: true, Repaint: true}
 }

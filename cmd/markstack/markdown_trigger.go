@@ -54,7 +54,7 @@ func (state *model) m2ParagraphRange() (int, int, bool) {
 	}
 	start, end := rich.block.Start, rich.block.End
 	if rich.virtual {
-		start, end = rich.virtualStart, rich.virtualEnd-len(rich.virtualSuffix)
+		start, end = rich.virtualBlock.start, rich.virtualBlock.end-len(rich.virtualBlock.suffix)
 	}
 	source := rich.source
 	if start < 0 || end < start || end > len(source) || start != 0 && source[start-1] != '\n' {
@@ -147,8 +147,8 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 	caretByte := byteOffsetOfRune(value, caret)
 	start, end, paragraph := state.m2ParagraphRange()
 	marker, suffix := value[:caretByte], value[caretByte:]
-	if rich.virtual && rich.block.Kind == markdownedit.ListItem && rich.virtualInsert == "- " && strings.HasPrefix("[ ] ", marker) && marker != "" {
-		start, end = rich.virtualStart, rich.virtualEnd-len(rich.virtualSuffix)
+	if rich.virtual && rich.block.Kind == markdownedit.ListItem && rich.virtualBlock.insert == "- " && strings.HasPrefix("[ ] ", marker) && marker != "" {
+		start, end = rich.virtualBlock.start, rich.virtualBlock.end-len(rich.virtualBlock.suffix)
 		if marker != "[ ] " {
 			return state.stageM2Literal(start, end, value, beforeCaret, markdownedit.ListItem)
 		}
@@ -162,7 +162,7 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 		if !state.stageM2Literal(start, end, marker+suffix, beforeCaret, markdownedit.Paragraph) {
 			return false
 		}
-		end = state.rich.virtualEnd
+		end = state.rich.virtualBlock.end
 		target := &renderedVirtualState{kind: kind, start: start + len(marker), end: start + len(marker) + len(suffix), insert: marker}
 		state.applyM2Patch(start, end, marker+suffix, state.rich.index, 0, utf8.RuneCountInString(marker), target)
 		return true
@@ -197,23 +197,23 @@ func (state *model) stageM2Literal(start, end int, value string, beforeCaret int
 	encoded := literalMarkdown(value)
 	target := &renderedVirtualState{kind: kind, start: start, end: start + len(encoded), literal: true}
 	if kind == markdownedit.ListItem {
-		target.insert = rich.virtualInsert
+		target.insert = rich.virtualBlock.insert
 	}
 	return state.applyM2Patch(start, end, encoded, rich.index, utf8.RuneCountInString(value), beforeCaret, target)
 }
 
 func (state *model) syncM2Literal(beforeCaret int) bool {
 	rich := &state.rich
-	if !rich.virtualLiteral || rich.input.String() == rich.block.Visible {
+	if !rich.virtualBlock.literal || rich.input.String() == rich.block.Visible {
 		return false
 	}
 	if _, composing := rich.input.Composition(); composing {
 		return false
 	}
 	value := rich.input.String()
-	start, end := rich.virtualStart, rich.virtualEnd-len(rich.virtualSuffix)
+	start, end := rich.virtualBlock.start, rich.virtualBlock.end-len(rich.virtualBlock.suffix)
 	plain := *rich
-	plain.virtualLiteral = false
+	plain.virtualBlock.literal = false
 	if _, err := virtualBlockSource(&plain, value); err == nil {
 		target := plain.virtualState()
 		target.end = start + len(value) + len(target.suffix)
@@ -260,13 +260,13 @@ func (state *model) enterM2Marker() gfx.EventResult {
 		return state.applyMarkdownCommand(sel, command.CompleteFence([]byte(rich.source), sel, start, end, value, newline))
 	}
 
-	if !rich.virtualLiteral && !state.stageM2Literal(start, end, value, rich.input.Caret(), markdownedit.Paragraph) {
+	if !rich.virtualBlock.literal && !state.stageM2Literal(start, end, value, rich.input.Caret(), markdownedit.Paragraph) {
 		return gfx.EventResult{}
 	}
 	replacement := value + newline + newline
 	position := start + len(replacement)
 	target := &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: position, insert: newline + newline}
-	if state.applyM2Patch(start, state.rich.virtualEnd, replacement, state.rich.index+1, 0, rich.input.Caret(), target) {
+	if state.applyM2Patch(start, state.rich.virtualBlock.end, replacement, state.rich.index+1, 0, rich.input.Caret(), target) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	return gfx.EventResult{}

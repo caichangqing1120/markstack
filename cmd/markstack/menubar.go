@@ -64,7 +64,7 @@ func (state *model) paintTopMenuTriggers(canvas *gfx.Canvas, palette colors, nex
 		width := widths[i]
 		bounds := next(width)
 		label := state.local(trigger.zh, trigger.en)
-		active := state.formatMenu.trigger == trigger.id
+		active := state.chrome.formatMenu.trigger == trigger.id
 		if width < canvas.TextWidthWeight(label, menuSize, gfx.WeightMedium)+4 {
 			iconButton(canvas, trigger.id, trigger.icon, "", label, bounds, active, false, palette, func() {
 				id, anchor := trigger.id, bounds
@@ -99,35 +99,35 @@ func (state *model) toggleMarkdownMenu(trigger gfx.ID, anchor ui.Rect) {
 	if state.refuseComposingFormat() {
 		return
 	}
-	if state.formatMenu.trigger == trigger {
+	if state.chrome.formatMenu.trigger == trigger {
 		state.dismissMarkdownMenu()
 		return
 	}
-	state.fileMenuOpen, state.headingMenuOpen = false, false
-	if state.linkOpen {
+	state.chrome.fileMenuOpen, state.chrome.headingMenuOpen = false, false
+	if state.chrome.linkOpen {
 		state.dismissLinkEditor()
 	}
 	state.slash = slashMenu{}
-	state.formatMenu = markdownMenu{trigger: trigger, anchor: anchor, previous: state.formatFocus()}
+	state.chrome.formatMenu = markdownMenu{trigger: trigger, anchor: anchor, previous: state.formatFocus()}
 	state.invalidator.Invalidate()
 }
 
 func (state *model) dismissMarkdownMenu() gfx.ID {
-	focus := state.formatMenu.previous
+	focus := state.chrome.formatMenu.previous
 	if focus.IsZero() {
-		focus = state.formatMenu.trigger
+		focus = state.chrome.formatMenu.trigger
 	}
-	state.formatMenu = markdownMenu{}
+	state.chrome.formatMenu = markdownMenu{}
 	state.focusRequest = focus
 	state.invalidator.Invalidate()
 	return focus
 }
 
 func (state *model) onMarkdownMenuKey(event gfx.KeyEvent) gfx.EventResult {
-	if state.formatMenu.trigger.IsZero() || event.Release || !state.pendingFormatCompositionFocus().IsZero() {
+	if state.chrome.formatMenu.trigger.IsZero() || event.Release || !state.pendingFormatCompositionFocus().IsZero() {
 		return gfx.EventResult{}
 	}
-	if result := state.topMenuShortcut(event, state.formatMenu.previous); result.Handled {
+	if result := state.topMenuShortcut(event, state.chrome.formatMenu.previous); result.Handled {
 		return result
 	}
 	if event.Key == gfx.KeyEscape {
@@ -136,8 +136,8 @@ func (state *model) onMarkdownMenuKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Modifiers&^gfx.ModifierShift != 0 {
 		return gfx.EventResult{Handled: true}
 	}
-	if state.formatMenu.trigger == formatTableTriggerID {
-		index := state.formatMenu.gridIndex
+	if state.chrome.formatMenu.trigger == formatTableTriggerID {
+		index := state.chrome.formatMenu.gridIndex
 		row, column := index/6, index%6
 		switch event.Key {
 		case gfx.KeyUp:
@@ -151,10 +151,10 @@ func (state *model) onMarkdownMenuKey(event gfx.KeyEvent) gfx.EventResult {
 		default:
 			return gfx.EventResult{}
 		}
-		state.formatMenu.gridIndex = row*6 + column
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableGridCells.At(state.formatMenu.gridIndex)}
+		state.chrome.formatMenu.gridIndex = row*6 + column
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableGridCells.At(state.chrome.formatMenu.gridIndex)}
 	}
-	if target, handled := state.formatMenu.scroll.Navigate(event.Key, event.Target, true); handled {
+	if target, handled := state.chrome.formatMenu.scroll.Navigate(event.Key, event.Target, true); handled {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
 	}
 	return gfx.EventResult{}
@@ -358,7 +358,7 @@ func (state *model) themeMenuOptions() []markdownMenuItem {
 }
 
 func (state *model) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
-	popup := &state.formatMenu
+	popup := &state.chrome.formatMenu
 	var items []markdownMenuItem
 	switch popup.trigger {
 	case paragraphMenuID:
@@ -413,11 +413,11 @@ func (state *model) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme, palett
 	box := ui.Rect{X: min(anchor.X, viewport.Width-width-4), Y: y, Width: width, Height: min(height, viewport.Height-y-5)}
 	if popup.trigger == formatHeadingTriggerID && state.rich.active && state.rich.block.Kind == markdownedit.Heading && state.rich.rect.Width > 0 {
 		hRect := state.rich.rect
-		if state.rich.wrapX > hRect.X {
-			hRect.X = state.rich.wrapX
+		if state.rich.wrapCache.x > hRect.X {
+			hRect.X = state.rich.wrapCache.x
 		}
 		if state.rich.input != nil {
-			hSize, hWeight := state.rich.wrapSize, state.rich.wrapWeight
+			hSize, hWeight := state.rich.wrapSize, state.rich.wrapCache.weight
 			if hSize <= 0 {
 				hSize, hWeight = hRect.Height*0.86, gfx.WeightBold
 			}
@@ -498,7 +498,7 @@ func (state *model) moreInlineMenuItems() []markdownMenuItem {
 }
 
 func (state *model) paintInsertPopover(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	popup := &state.formatMenu
+	popup := &state.chrome.formatMenu
 	local := state.local
 	type insertEntry struct {
 		id      gfx.ID
@@ -571,7 +571,7 @@ func (state *model) paintInsertPopover(canvas *gfx.Canvas, palette colors, viewp
 			anchor := popup.anchor
 			canvas.AfterPaint(func() {
 				if chosen.submenu != (gfx.ID{}) {
-					state.formatMenu = markdownMenu{trigger: chosen.submenu, anchor: anchor, previous: popup.previous}
+					state.chrome.formatMenu = markdownMenu{trigger: chosen.submenu, anchor: anchor, previous: popup.previous}
 					state.invalidator.Invalidate()
 					return
 				}
@@ -585,7 +585,7 @@ func (state *model) paintInsertPopover(canvas *gfx.Canvas, palette colors, viewp
 func (state *model) paintFormatTableGrid(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
 	const pitch, pad = 25, 10
 	const width, height = 6*pitch + 2*pad, 6*pitch + 2*pad + 24
-	popup := &state.formatMenu
+	popup := &state.chrome.formatMenu
 	box := ui.Rect{X: max(8, min(popup.anchor.X, viewport.Width-width-8)), Y: popup.anchor.Y + popup.anchor.Height + 6, Width: width, Height: height}
 	canvas.PushLayer(9)
 	defer canvas.PopLayer()

@@ -290,7 +290,7 @@ func (state *model) detectActiveFormats() activeFormatState {
 }
 
 func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
-	state.formatBarRect = bounds
+	state.chrome.formatBarRect = bounds
 	canvas.PushLayer(1)
 	defer canvas.PopLayer()
 	// Blend toolbar seamlessly with the document paper surface + subtle bottom hairline
@@ -407,11 +407,11 @@ func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, b
 
 		tool := item.tool
 		if tool.id == formatLinkID {
-			state.formatLinkAnchor = rect
+			state.chrome.formatLinkAnchor = rect
 		}
-		active := state.formatMenu.trigger == tool.id ||
-			tool.id == formatInsertMenuID && (state.formatMenu.trigger == formatTableTriggerID || state.formatMenu.trigger == formatCalloutTriggerID || state.formatMenu.trigger == formatDiagramTriggerID) ||
-			tool.id == formatLinkID && state.linkOpen ||
+		active := state.chrome.formatMenu.trigger == tool.id ||
+			tool.id == formatInsertMenuID && (state.chrome.formatMenu.trigger == formatTableTriggerID || state.chrome.formatMenu.trigger == formatCalloutTriggerID || state.chrome.formatMenu.trigger == formatDiagramTriggerID) ||
+			tool.id == formatLinkID && state.chrome.linkOpen ||
 			tool.id == formatAIID && state.visibleAIBar() != nil ||
 			tool.id == formatBoldID && activeFmt.bold ||
 			tool.id == formatItalicID && activeFmt.italic ||

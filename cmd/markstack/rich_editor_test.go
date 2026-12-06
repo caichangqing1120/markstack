@@ -28,9 +28,12 @@ func TestRenderedItalicCaretUsesStyledFontAdvance(t *testing.T) {
 	input := text.NewEditor(prefix + emphasis + " after")
 	input.MoveTo(len([]rune(prefix+emphasis)), false)
 	rich := renderedEditor{
-		mixed: true, wrapCanvas: &canvas, wrapSize: 20, wrapX: 10, wrapY: 20,
-		inlineSpans: []markdown.Span{{Text: prefix}, {Text: emphasis, Style: markdown.Italic}, {Text: " after"}},
-		input:       input,
+		wrapCanvas: &canvas, wrapSize: 20,
+		wrapCache: renderedWrapCache{
+			mixed: true, x: 10, y: 20,
+			inlineSpans: []markdown.Span{{Text: prefix}, {Text: emphasis, Style: markdown.Italic}, {Text: " after"}},
+		},
+		input: input,
 	}
 	caret, ok := rich.CaretBounds()
 	want := float32(10) + canvas.TextWidthWeight(prefix, 20, gfx.WeightRegular) + canvas.TextWidthStyle(emphasis, gfx.TextStyle{Size: 20, Weight: gfx.WeightRegular, Italic: true})
@@ -125,8 +128,8 @@ func TestRenderedWrappedParagraphUsesAllVisualRows(t *testing.T) {
 	if state.rich.rect.Height < state.preview.blocks[1].height-1 {
 		t.Fatalf("active paragraph cropped to %v of %v pixels", state.rich.rect.Height, state.preview.blocks[1].height)
 	}
-	for _, line := range state.rich.wrapRows {
-		width := state.rich.wrapCanvas.TextWidthWeight(state.rich.input.String()[line.Start:line.End], state.rich.wrapSize, state.rich.wrapWeight)
+	for _, line := range state.rich.wrapCache.rows {
+		width := state.rich.wrapCanvas.TextWidthWeight(state.rich.input.String()[line.Start:line.End], state.rich.wrapSize, state.rich.wrapCache.weight)
 		if width > state.rich.rect.Width+0.5 {
 			t.Fatalf("wrapped row width=%v exceeds input=%v: %q", width, state.rich.rect.Width, state.rich.input.String()[line.Start:line.End])
 		}
@@ -151,11 +154,11 @@ func TestRenderedWrappedParagraphClickPlacesCaretOnSecondRow(t *testing.T) {
 	}
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
-	if len(state.rich.wrapRows) < 2 {
+	if len(state.rich.wrapCache.rows) < 2 {
 		t.Fatal("fixture did not wrap")
 	}
-	second := state.rich.wrapRows[1]
-	if err := driver.Click(state.rich.wrapX+5, state.rich.wrapY+32); err != nil {
+	second := state.rich.wrapCache.rows[1]
+	if err := driver.Click(state.rich.wrapCache.x+5, state.rich.wrapCache.y+32); err != nil {
 		t.Fatal(err)
 	}
 	caret := byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret())
@@ -179,14 +182,14 @@ func TestRenderedWrappedParagraphArrowMovesWithinVisualRows(t *testing.T) {
 	}
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
-	if len(state.rich.wrapRows) < 2 {
+	if len(state.rich.wrapCache.rows) < 2 {
 		t.Fatal("fixture did not wrap")
 	}
 	state.rich.input.MoveTo(0, false)
 	if err := driver.Key(gfx.KeyDown, 0); err != nil {
 		t.Fatal(err)
 	}
-	if !state.rich.active || state.rich.index != 0 || byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret()) < state.rich.wrapRows[1].Start {
+	if !state.rich.active || state.rich.index != 0 || byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret()) < state.rich.wrapCache.rows[1].Start {
 		t.Fatalf("Down left wrapped paragraph: active=%v index=%d caret=%d", state.rich.active, state.rich.index, state.rich.input.Caret())
 	}
 	if err := driver.Key(gfx.KeyUp, 0); err != nil {
@@ -215,8 +218,8 @@ func TestRenderedLongFixtureRowsStayWithinInputBounds(t *testing.T) {
 	if err := driver.Type("新"); err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range state.rich.wrapRows {
-		width := state.rich.wrapCanvas.TextWidthWeight(state.rich.input.String()[line.Start:line.End], state.rich.wrapSize, state.rich.wrapWeight)
+	for _, line := range state.rich.wrapCache.rows {
+		width := state.rich.wrapCanvas.TextWidthWeight(state.rich.input.String()[line.Start:line.End], state.rich.wrapSize, state.rich.wrapCache.weight)
 		if width > state.rich.rect.Width+0.5 {
 			t.Fatalf("long fixture row width=%v exceeds input=%v: %q", width, state.rich.rect.Width, state.rich.input.String()[line.Start:line.End])
 		}
@@ -257,8 +260,8 @@ func TestNativeWrappedLongFixtureRowsFitTheirInput(t *testing.T) {
 	if !state.rich.wrapped {
 		t.Fatal("native fixture did not wrap")
 	}
-	for _, line := range state.rich.wrapRows {
-		width := canvas.TextWidthWeight(state.rich.input.String()[line.Start:line.End], state.rich.wrapSize, state.rich.wrapWeight)
+	for _, line := range state.rich.wrapCache.rows {
+		width := canvas.TextWidthWeight(state.rich.input.String()[line.Start:line.End], state.rich.wrapSize, state.rich.wrapCache.weight)
 		if width > state.rich.rect.Width+0.5 {
 			t.Fatalf("native row width=%v exceeds input=%v: %q", width, state.rich.rect.Width, state.rich.input.String()[line.Start:line.End])
 		}
@@ -855,8 +858,8 @@ func TestRenderedMixedInlineClickPatchesOnlyBoldLeaf(t *testing.T) {
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
 	canvas := state.rich.wrapCanvas
-	x := state.rich.wrapX + canvas.TextWidthWeight("before ", 16, gfx.WeightRegular) + canvas.TextWidthWeight("bo", 16, gfx.WeightSemibold)
-	if err := driver.Click(x, state.rich.wrapY+8); err != nil {
+	x := state.rich.wrapCache.x + canvas.TextWidthWeight("before ", 16, gfx.WeightRegular) + canvas.TextWidthWeight("bo", 16, gfx.WeightSemibold)
+	if err := driver.Click(x, state.rich.wrapCache.y+8); err != nil {
 		t.Fatal(err)
 	}
 	if err := driver.Type("新"); err != nil {
@@ -1456,16 +1459,16 @@ func TestRenderedHeadingPreeditReservesRowsWithoutTouchingSource(t *testing.T) {
 	if state.session.Current().Text() != before || state.session.Current().Dirty() {
 		t.Fatal("heading preedit changed committed source")
 	}
-	if len(state.rich.wrapRows) < 3 {
+	if len(state.rich.wrapCache.rows) < 3 {
 		t.Fatal("heading preedit did not wrap")
 	}
-	wantHeight := float32(len(state.rich.wrapRows)) * 43
+	wantHeight := float32(len(state.rich.wrapCache.rows)) * 43
 	if state.rich.rect.Height != wantHeight {
 		t.Errorf("heading preedit input height=%v, want %v", state.rich.rect.Height, wantHeight)
 	}
 	tailTop := state.previewRect.Y + 46 - state.previewScroll + state.preview.blocks[1].top
 	if tailTop < state.rich.rect.Y+wantHeight+16 {
-		t.Errorf("heading preedit overlaps Tail: input=%+v rows=%d tail=%v", state.rich.rect, len(state.rich.wrapRows), tailTop)
+		t.Errorf("heading preedit overlaps Tail: input=%+v rows=%d tail=%v", state.rich.rect, len(state.rich.wrapCache.rows), tailTop)
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 's'); err != nil {
 		t.Fatal(err)
@@ -1528,10 +1531,10 @@ func TestRenderedPlainBlocksReservePreeditRows(t *testing.T) {
 			if err := driver.Compose(strings.Repeat("文", 80)); err != nil {
 				t.Fatal(err)
 			}
-			if len(state.rich.wrapRows) < 3 || state.session.Current().Text() != source {
-				t.Fatalf("plain preedit rows=%d source=%q", len(state.rich.wrapRows), state.session.Current().Text())
+			if len(state.rich.wrapCache.rows) < 3 || state.session.Current().Text() != source {
+				t.Fatalf("plain preedit rows=%d source=%q", len(state.rich.wrapCache.rows), state.session.Current().Text())
 			}
-			wantHeight := float32(len(state.rich.wrapRows)) * 26
+			wantHeight := float32(len(state.rich.wrapCache.rows)) * 26
 			if state.rich.rect.Height != wantHeight {
 				t.Errorf("plain preedit input height=%v, want %v", state.rich.rect.Height, wantHeight)
 			}
@@ -1843,8 +1846,8 @@ func TestRenderedWrappedHeadingPaintsOnlyMarkedCompositionUnderlines(t *testing.
 	if err := driver.Compose(strings.Repeat("文", 20)); err != nil {
 		t.Fatal(err)
 	}
-	if state.session.Current().Text() != source || len(state.rich.wrapRows) != 2 {
-		t.Fatalf("unexpected heading composition: source=%q rows=%d", state.session.Current().Text(), len(state.rich.wrapRows))
+	if state.session.Current().Text() != source || len(state.rich.wrapCache.rows) != 2 {
+		t.Fatalf("unexpected heading composition: source=%q rows=%d", state.session.Current().Text(), len(state.rich.wrapCache.rows))
 	}
 	want := mc2MarkedLabelRectangles(t, state, &canvas)
 	near := func(first, second ui.Rect) bool {
@@ -1980,7 +1983,7 @@ func TestRenderedLongMixedHeadingFitsNarrowInput(t *testing.T) {
 	}
 	if state.previewScroll <= 0 {
 		caret, ok := state.rich.CaretBounds()
-		t.Fatalf("mixed heading did not reveal its last-line caret: mixed=%v wrapped=%v focus=%v caret=%+v visible=%v viewport=%+v", state.rich.mixed, state.rich.wrapped, driver.Snapshot().Focused, caret, ok, state.previewRect)
+		t.Fatalf("mixed heading did not reveal its last-line caret: mixed=%v wrapped=%v focus=%v caret=%+v visible=%v viewport=%+v", state.rich.wrapCache.mixed, state.rich.wrapped, driver.Snapshot().Focused, caret, ok, state.previewRect)
 	}
 	if caret, ok := state.rich.CaretBounds(); !ok || caret.Y+caret.Height > state.previewRect.Y+state.previewRect.Height+1 {
 		t.Fatalf("mixed heading caret %+v visible=%v exceeds viewport %+v", caret, ok, state.previewRect)

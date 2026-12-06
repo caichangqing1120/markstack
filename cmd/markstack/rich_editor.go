@@ -3,7 +3,6 @@ package main
 import (
 	"markstack/internal/editing"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
@@ -19,85 +18,43 @@ import (
 )
 
 type renderedEditor struct {
-	markers               *renderedMarkerView
-	markerLocator         *markdownedit.Locator
-	markerSource          string
-	markerInlines         []markdownedit.InlineSpan
-	reveal                *inlineReveal
-	revealMuted           ui.Color
-	revealSource          string
-	revealInlines         []markdownedit.InlineSpan
-	revealSince           time.Time
-	revealAnchor          bool
-	revealAnchorY         float32
-	revealComposition     editing.Selection
-	commandSnapshot       *markdownedit.Snapshot
-	active                bool
-	virtual               bool
-	virtualLiteral        bool
-	virtualStart          int
-	virtualEnd            int
-	virtualSuffix         string
-	virtualInsert         string
-	virtualDepth          int
-	emptyTarget           *renderedEmptyTarget
-	index                 int
-	sourceIndex           int
-	documentID            int
-	source                string
-	block                 markdownedit.Block
-	input                 *text.Editor
-	textInput             app.TextInput
-	rect                  ui.Rect
-	clickX                float32
-	clickY                float32
-	placeCaret            bool
-	dragAnchor            int
-	dragAnchorX           float32
-	dragAnchorY           float32
-	placeDragAnchor       bool
-	typed                 bool
-	wrapped               bool
-	mixed                 bool
-	inlineSpans           []markdown.Span
-	wrapRows              []gfx.TextRow
-	wrapOffsets           []float32
-	wrapCanvas            *gfx.Canvas
-	wrapX                 float32
-	wrapY                 float32
-	wrapSize              float32
-	wrapWeight            float32
-	wrapLineHeight        float32
-	wrapWidth             float32
-	wrapGoalX             float32
-	wrapGoalCaret         int
-	wrapGoalActive        bool
-	selectionPaintX       float32
-	selectionPaintY       float32
-	selectionPainted      bool
-	caretByte             int
-	caretUpstream         bool
-	caretFromPointer      bool
-	linkOutside           bool
-	linkContinuePending   bool
-	linkContinueCaret     int
-	linkContinueSourceEnd int
-	preview               *previewView
-	pendingCross          bool
-	crossStart            int
-	crossEnd              int
-	compositionStart      text.Range
-	compositionEdit       bool
-	compositionSelection  *editing.Selection
-	pendingView           *session.ViewTarget
-	pendingCommand        app.TextCommand
+	markers          *renderedMarkerView
+	markerCache      renderedMarkerCache
+	revealState      renderedRevealState
+	commandSnapshot  *markdownedit.Snapshot
+	active           bool
+	virtual          bool
+	virtualBlock     renderedVirtualBlock
+	index            int
+	sourceIndex      int
+	documentID       int
+	source           string
+	block            markdownedit.Block
+	input            *text.Editor
+	textInput        app.TextInput
+	rect             ui.Rect
+	clickX           float32
+	clickY           float32
+	placeCaret       bool
+	caretState       renderedCaretState
+	typed            bool
+	wrapped          bool
+	wrapCanvas       *gfx.Canvas
+	wrapSize         float32
+	wrapWidth        float32
+	wrapCache        renderedWrapCache
+	caretByte        int
+	linkTail         renderedLinkTail
+	preview          *previewView
+	compositionStart text.Range
+	imeState         renderedIMEState
 }
 
 func (rich *renderedEditor) replaceVisible(value string) ([]byte, error) {
-	if rich.linkOutside {
-		if rich.linkContinueSourceEnd > 0 {
+	if rich.linkTail.outside {
+		if rich.linkTail.continueSourceEnd > 0 {
 			return markdownedit.ReplaceAfterLinkAt([]byte(rich.source), rich.block, value,
-				byteOffsetOfRune(rich.block.Visible, rich.linkContinueCaret), rich.linkContinueSourceEnd)
+				byteOffsetOfRune(rich.block.Visible, rich.linkTail.continueCaret), rich.linkTail.continueSourceEnd)
 		}
 		return markdownedit.ReplaceAfterStandaloneLink([]byte(rich.source), rich.block, value)
 	}
@@ -120,8 +77,8 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 	}
 	state.codeBlock = codeBlockEditor{}
 	state.table = tableEditor{}
-	state.headingMenuOpen = false
-	state.linkOpen = false
+	state.chrome.headingMenuOpen = false
+	state.chrome.linkOpen = false
 	docText := current.Text()
 	var blocks []markdownedit.Block
 	var mapping []int
@@ -138,7 +95,7 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 	}
 	if mapping[index] < 0 {
 		state.deactivateRenderedView(current)
-		state.rich.emptyTarget = nil
+		state.rich.virtualBlock.emptyTarget = nil
 		state.revealSourceLocation(state.parsed.Blocks[index].Start, state.parsed.Blocks[index].Start, "此块的语法暂不支持排版编辑，原文可在此查看")
 		state.focusRequest = renderedModeID
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
@@ -331,16 +288,16 @@ func (state *model) syncRendered(current *session.Document) {
 		state.rich = renderedEditor{}
 		return
 	}
-	if _, composing := rich.input.Composition(); composing || rich.reveal != nil || rich.input.String() == rich.block.Visible && !rich.pendingCross {
+	if _, composing := rich.input.Composition(); composing || rich.revealState.active != nil || rich.input.String() == rich.block.Visible && !rich.imeState.pendingCross {
 		return
 	}
 	replacement := rich.input.String()
-	if rich.virtualLiteral {
+	if rich.virtualBlock.literal {
 		state.syncM2Literal(min(rich.input.Caret(), utf8.RuneCountInString(rich.block.Visible)))
 		return
 	}
 	if rich.virtual && rich.block.Kind == markdownedit.Quote {
-		sel := editing.TextSelection(rich.virtualStart, rich.virtualEnd-len(rich.virtualSuffix))
+		sel := editing.TextSelection(rich.virtualBlock.start, rich.virtualBlock.end-len(rich.virtualBlock.suffix))
 		state.applyMarkdownCommand(sel, command.InsertText([]byte(rich.source), sel, replacement, current.Newline()), true)
 		return
 	}
@@ -360,16 +317,16 @@ func (state *model) syncRendered(current *session.Document) {
 			return
 		}
 		if before == current.Text() {
-			rich.pendingCross = false
+			rich.imeState.pendingCross = false
 			return
 		}
 
-		rich.virtualEnd = rich.virtualStart + len(replacement) + len(rich.virtualSuffix)
+		rich.virtualBlock.end = rich.virtualBlock.start + len(replacement) + len(rich.virtualBlock.suffix)
 		rich.typed = true
 		rich.source = current.Text()
 
 		rich.refreshVirtualBlock()
-		rich.pendingCross = false
+		rich.imeState.pendingCross = false
 		state.rememberCurrentView(false)
 		state.message = ""
 		return
@@ -381,22 +338,22 @@ func (state *model) syncRendered(current *session.Document) {
 		hasDirectPatch bool
 		err            error
 	)
-	if rich.linkOutside {
+	if rich.linkTail.outside {
 		next, err = rich.replaceVisible(replacement)
-	} else if rich.pendingCross {
-		end := len(replacement) - (len(previous.Visible) - rich.crossEnd)
-		if end < rich.crossStart || !strings.HasPrefix(replacement, previous.Visible[:rich.crossStart]) || !strings.HasSuffix(replacement, previous.Visible[rich.crossEnd:]) {
+	} else if rich.imeState.pendingCross {
+		end := len(replacement) - (len(previous.Visible) - rich.imeState.crossEnd)
+		if end < rich.imeState.crossStart || !strings.HasPrefix(replacement, previous.Visible[:rich.imeState.crossStart]) || !strings.HasSuffix(replacement, previous.Visible[rich.imeState.crossEnd:]) {
 			err = markdownedit.ErrReadOnlyBlock
 		} else {
-			next, err = markdownedit.ReplaceSelection([]byte(rich.source), previous, rich.crossStart, rich.crossEnd, replacement[rich.crossStart:end])
+			next, err = markdownedit.ReplaceSelection([]byte(rich.source), previous, rich.imeState.crossStart, rich.imeState.crossEnd, replacement[rich.imeState.crossStart:end])
 		}
 	} else {
 		next, directPatch, hasDirectPatch, err = state.commandOrdinaryReplacementWithPatch(rich.source, previous, replacement)
 	}
 	if err != nil {
-		rich.pendingCross = false
-		rich.linkOutside = false
-		rich.linkContinueSourceEnd = 0
+		rich.imeState.pendingCross = false
+		rich.linkTail.outside = false
+		rich.linkTail.continueSourceEnd = 0
 		if previous.IsCard() {
 			state.message = state.local("无效卡片草稿，尚未保存（Esc 放弃）", "Invalid card draft, not saved (Esc to discard)")
 			return
@@ -414,8 +371,8 @@ func (state *model) syncRendered(current *session.Document) {
 		return
 	}
 
-	rich.linkOutside = false
-	rich.linkContinueSourceEnd = 0
+	rich.linkTail.outside = false
+	rich.linkTail.continueSourceEnd = 0
 	rich.typed = true
 	rich.source = current.Text()
 	blocks := []markdownedit.Block(nil)
@@ -429,7 +386,7 @@ func (state *model) syncRendered(current *session.Document) {
 		return
 	}
 	rich.block = blocks[rich.sourceIndex]
-	rich.pendingCross = false
+	rich.imeState.pendingCross = false
 	state.rememberCurrentView(false)
 	state.message = ""
 }
@@ -454,7 +411,7 @@ func (state *model) refuseRenderedInput(previous, replacement string) {
 	}
 	rich.input = text.NewEditor(previous)
 	rich.input.MoveTo(caret, false)
-	rich.pendingCross = false
+	rich.imeState.pendingCross = false
 	if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
 		from, to := byteOffsetOfRune(previous, start), byteOffsetOfRune(previous, oldEnd)
 		locator := markdownedit.NewLocator([]byte(rich.source))
@@ -519,9 +476,9 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 		selection := directedCodeSelection(rich.input)
 		if rich.input.String() == rich.block.Visible {
 			rich.input.BreakUndoGroup()
-			rich.pendingCross = true
-			rich.crossStart = byteOffsetOfRune(rich.block.Visible, min(selection.Start, selection.End))
-			rich.crossEnd = byteOffsetOfRune(rich.block.Visible, max(selection.Start, selection.End))
+			rich.imeState.pendingCross = true
+			rich.imeState.crossStart = byteOffsetOfRune(rich.block.Visible, min(selection.Start, selection.End))
+			rich.imeState.crossEnd = byteOffsetOfRune(rich.block.Visible, max(selection.Start, selection.End))
 		}
 		rich.input.Insert("\n")
 		state.syncRendered(current)
@@ -544,11 +501,11 @@ func (state *model) mergeRenderedParagraph() gfx.EventResult {
 func (rich *renderedEditor) refreshVirtualBlock() {
 	kind := rich.block.Kind
 	rich.block = markdownedit.Block{Kind: kind, Visible: rich.input.String()}
-	if rich.virtualLiteral || rich.block.Visible == "" && kind != markdownedit.ListItem {
+	if rich.virtualBlock.literal || rich.block.Visible == "" && kind != markdownedit.ListItem {
 		return
 	}
 	for index, block := range markdownedit.Parse([]byte(rich.source)) {
-		if matched, ok := matchVirtualBlock(block, kind, rich.virtualStart, rich.block.Visible); ok {
+		if matched, ok := matchVirtualBlock(block, kind, rich.virtualBlock.start, rich.block.Visible); ok {
 			rich.block = matched
 			rich.sourceIndex = index
 			return
@@ -572,11 +529,11 @@ func (state *model) finishRenderedEmptyParagraph(beforeSelection text.Range) boo
 		return false
 	}
 	rich.virtual = true
-	rich.virtualStart, rich.virtualEnd = rich.block.Start, rich.block.End
-	rich.virtualSuffix = ""
-	rich.pendingCross = false
+	rich.virtualBlock.start, rich.virtualBlock.end = rich.block.Start, rich.block.End
+	rich.virtualBlock.suffix = ""
+	rich.imeState.pendingCross = false
 	rich.typed = true
-	rich.source, rich.virtualEnd = current.Text(), rich.virtualStart
+	rich.source, rich.virtualBlock.end = current.Text(), rich.virtualBlock.start
 	rich.block = markdownedit.Block{Kind: markdownedit.Paragraph}
 	state.rememberCurrentView(false)
 	state.focusRequest = richInputID
@@ -618,18 +575,18 @@ func removableRenderedParagraph(source string, block markdownedit.Block, sourceI
 }
 
 func virtualBlockSource(rich *renderedEditor, value string) ([]byte, error) {
-	if rich.virtualStart < 0 || rich.virtualEnd > len(rich.source) || rich.virtualStart > rich.virtualEnd || rich.virtualEnd-rich.virtualStart < len(rich.virtualSuffix) || !strings.HasSuffix(rich.source[rich.virtualStart:rich.virtualEnd], rich.virtualSuffix) {
+	if rich.virtualBlock.start < 0 || rich.virtualBlock.end > len(rich.source) || rich.virtualBlock.start > rich.virtualBlock.end || rich.virtualBlock.end-rich.virtualBlock.start < len(rich.virtualBlock.suffix) || !strings.HasSuffix(rich.source[rich.virtualBlock.start:rich.virtualBlock.end], rich.virtualBlock.suffix) {
 		return nil, markdownedit.ErrStaleBlock
 	}
-	if rich.virtualLiteral {
-		return []byte(rich.source[:rich.virtualStart] + literalMarkdown(value) + rich.virtualSuffix + rich.source[rich.virtualEnd:]), nil
+	if rich.virtualBlock.literal {
+		return []byte(rich.source[:rich.virtualBlock.start] + literalMarkdown(value) + rich.virtualBlock.suffix + rich.source[rich.virtualBlock.end:]), nil
 	}
-	next := []byte(rich.source[:rich.virtualStart] + value + rich.virtualSuffix + rich.source[rich.virtualEnd:])
+	next := []byte(rich.source[:rich.virtualBlock.start] + value + rich.virtualBlock.suffix + rich.source[rich.virtualBlock.end:])
 	if value == "" {
 		return next, nil
 	}
 	for _, block := range markdownedit.Parse(next) {
-		if _, ok := matchVirtualBlock(block, rich.block.Kind, rich.virtualStart, value); ok {
+		if _, ok := matchVirtualBlock(block, rich.block.Kind, rich.virtualBlock.start, value); ok {
 			return next, nil
 		}
 	}

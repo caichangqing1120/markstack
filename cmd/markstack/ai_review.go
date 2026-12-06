@@ -115,7 +115,7 @@ func (state *model) runAIEditorialReview() {
 		SystemPrompt: systemPrompt,
 		Prompt:       userPrompt,
 	}
-	cfg := state.aiConfig
+	cfg := state.ai.config
 	stream, cancel := context.WithCancel(context.Background())
 	endStream := state.beginAIStream()
 	panel.cancel = func() { cancel(); endStream() }
@@ -130,7 +130,7 @@ func (state *model) runAIEditorialReview() {
 		aiChatMessage{role: "assistant", streaming: true, stage: aiclient.StageConnecting, providerLabel: state.activeAIStatusLabel(), startedAt: time.Now(), citations: citations},
 	)
 
-	if !state.startAIStream(stream, cancel, cfg, state.mcpClientManager, nil, req, func(update aiStreamUpdate) {
+	if !state.startAIStream(stream, cancel, cfg, state.mcp.clientManager, nil, req, func(update aiStreamUpdate) {
 		if panel.seq != seq || panel.cancel == nil {
 			return
 		}

@@ -42,7 +42,7 @@ func TestImageInspectorZoomLimitStaysAnchoredToFit(test *testing.T) {
 			}
 			clickID(subtest, driver, readModeID)
 			clickID(subtest, driver, fixture.image)
-			inspector := &state.imageInspector
+			inspector := &state.media.imageInspector
 			fit := inspector.geometry.Scale * inspector.deviceScale
 			if !inspector.open || fit <= 0 || (4*fit > 16) != fixture.fitBasedLimit {
 				subtest.Fatalf("fixture did not reach the expected Fit branch: open=%v fit=%g", inspector.open, fit)

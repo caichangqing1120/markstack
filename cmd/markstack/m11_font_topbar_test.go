@@ -79,11 +79,11 @@ func TestM11StatusShowsCursorAndDirtyStateAlongsideMessage(t *testing.T) {
 		}
 	}
 	clickID(t, driver, statusStatsID)
-	if !state.statsOpen {
+	if !state.chrome.statsOpen {
 		t.Fatal("status stats click did not open statistics popover")
 	}
 	clickID(t, driver, statusStatsBackdropID)
-	if state.statsOpen {
+	if state.chrome.statsOpen {
 		t.Fatal("backdrop click did not close statistics popover")
 	}
 }
@@ -137,8 +137,8 @@ func TestM11LayoutPreferencesApplyToPreviewAndActiveEditor(t *testing.T) {
 			}
 		}
 		clickID(t, driver, renderedRows.At(1))
-		if !state.rich.active || state.rich.wrapSize != float32(entry.size) || !typographyNear(state.rich.wrapLineHeight, wantHeight) || !typographyNear(state.rich.rect.X, listX) {
-			t.Fatalf("%+v: active list x=%v (preview %v) size=%v line=%v", entry, state.rich.rect.X, listX, state.rich.wrapSize, state.rich.wrapLineHeight)
+		if !state.rich.active || state.rich.wrapSize != float32(entry.size) || !typographyNear(state.rich.wrapCache.lineHeight, wantHeight) || !typographyNear(state.rich.rect.X, listX) {
+			t.Fatalf("%+v: active list x=%v (preview %v) size=%v line=%v", entry, state.rich.rect.X, listX, state.rich.wrapSize, state.rich.wrapCache.lineHeight)
 		}
 		marker := false
 		for _, run := range typographyBlockTexts(driver.Snapshot(), state, 1) {
@@ -277,7 +277,7 @@ func TestM11ToolbarAndWheelZoomUseActiveMode(t *testing.T) {
 	if err := driver.Scroll(wheel); err != nil || state.readingSize() != 18 {
 		t.Fatalf("wheel zoomed behind menu: %v, %v", state.readingSize(), err)
 	}
-	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.fileMenuOpen || driver.Snapshot().Focused != topExportMenuID {
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.chrome.fileMenuOpen || driver.Snapshot().Focused != topExportMenuID {
 		t.Fatalf("export dismissal did not restore trigger focus: %v", err)
 	}
 	clickID(t, driver, editModeID)
@@ -323,7 +323,7 @@ func TestM11QuickActionsProtectMarkedText(t *testing.T) {
 	requireMarked(t, state, driver, "rich", richInputID, uncommittedCompositionSource)
 	clickID(t, driver, topExportMenuID)
 	clickID(t, driver, topExportHTMLID)
-	if state.fileMenuOpen {
+	if state.chrome.fileMenuOpen {
 		t.Fatal("refused export did not dismiss its menu")
 	}
 	if _, requested := driver.LastSaveFileRequest(); requested {
@@ -406,7 +406,7 @@ func TestM11TopBarActionsSaveAndExportWithoutChangingSource(t *testing.T) {
 		}
 		clickID(t, driver, topExportMenuID)
 		clickID(t, driver, format.id)
-		if got, err := os.ReadFile(target); err != nil || !bytes.HasPrefix(got, []byte(format.prefix)) || state.fileMenuOpen {
+		if got, err := os.ReadFile(target); err != nil || !bytes.HasPrefix(got, []byte(format.prefix)) || state.chrome.fileMenuOpen {
 			t.Fatalf("quick export %s failed: %v (%s)", format.extension, err, state.message)
 		}
 	}

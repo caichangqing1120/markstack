@@ -201,13 +201,13 @@ func TestFilteringClampsStaleTreeScroll(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, openFolderID)
-	state.treeScroll = 900
+	state.tree.scroll = 900
 	state.search.Insert("note-59")
 	if err := driver.Resize(1100, 740); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.visible) != 1 || state.treeScroll != 0 {
-		t.Fatalf("filtered tree stays scrolled away: visible=%d scroll=%v", len(state.visible), state.treeScroll)
+	if len(state.visible) != 1 || state.tree.scroll != 0 {
+		t.Fatalf("filtered tree stays scrolled away: visible=%d scroll=%v", len(state.visible), state.tree.scroll)
 	}
 }
 
@@ -216,8 +216,8 @@ func TestLargeWindowKeepsTyporaLikeSidebarProportion(t *testing.T) {
 	if err := driver.Resize(1605, 955); err != nil {
 		t.Fatal(err)
 	}
-	if state.treeRect.Width < 250 || state.treeRect.Width > 280 {
-		t.Fatalf("sidebar content width = %v at a 1605px window", state.treeRect.Width)
+	if state.tree.rect.Width < 250 || state.tree.rect.Width > 280 {
+		t.Fatalf("sidebar content width = %v at a 1605px window", state.tree.rect.Width)
 	}
 }
 

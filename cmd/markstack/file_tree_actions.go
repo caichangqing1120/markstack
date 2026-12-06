@@ -23,7 +23,7 @@ const (
 )
 
 func (state *model) selectedTreeNode() string {
-	path := state.treeSelection
+	path := state.tree.selection
 	if path == "" && state.session.Current() != nil {
 		path = state.session.Current().Path
 	}
@@ -38,7 +38,7 @@ func (state *model) selectedTreeNode() string {
 }
 
 func (state *model) beginFileAction(action fileActionKind) {
-	state.fileMenuOpen = false
+	state.chrome.fileMenuOpen = false
 	if state.session.Root == "" {
 		state.message = state.local("请先打开工作区", "Open a workspace folder first")
 		return
@@ -50,8 +50,8 @@ func (state *model) beginFileAction(action fileActionKind) {
 			return
 		}
 	}
-	state.fileAction = action
-	state.fileActionTarget = selected
+	state.tree.fileAction = action
+	state.tree.fileActionTarget = selected
 	if action == fileActionCreateFile || action == fileActionCreateFolder {
 		parent := state.session.Root
 		if selected != "" {
@@ -61,7 +61,7 @@ func (state *model) beginFileAction(action fileActionKind) {
 				parent = filepath.Dir(selected)
 			}
 		}
-		state.fileActionTarget = parent
+		state.tree.fileActionTarget = parent
 	}
 	if action == fileActionTrashConfirm {
 		state.invalidator.Invalidate()
@@ -71,26 +71,26 @@ func (state *model) beginFileAction(action fileActionKind) {
 	if action == fileActionRename {
 		name = filepath.Base(selected)
 	}
-	state.treeName = text.NewEditor(name)
+	state.tree.name = text.NewEditor(name)
 	if name != "" {
-		state.treeName.SetSelection(text.Range{End: state.treeName.RuneCount()})
+		state.tree.name.SetSelection(text.Range{End: state.tree.name.RuneCount()})
 	}
 	state.focusRequest, state.focusReset = treeNameID, true
 	state.invalidator.Invalidate()
 }
 
 func (state *model) cancelFileAction() {
-	state.fileAction = fileActionNone
-	state.fileActionTarget = ""
-	state.treeNameRect = ui.Rect{}
+	state.tree.fileAction = fileActionNone
+	state.tree.fileActionTarget = ""
+	state.tree.nameRect = ui.Rect{}
 	state.invalidator.Invalidate()
 }
 
 func (state *model) applyFileAction() {
-	if state.fileAction == fileActionNone || state.fileAction == fileActionTrashConfirm {
+	if state.tree.fileAction == fileActionNone || state.tree.fileAction == fileActionTrashConfirm {
 		return
 	}
-	name := state.treeName.String()
+	name := state.tree.name.String()
 	if strings.TrimSpace(name) == "" {
 		state.message = state.local("请输入名称", "Enter a name")
 		return
@@ -98,12 +98,12 @@ func (state *model) applyFileAction() {
 	root := state.session.Root
 	var resultPath string
 	var recentErr error
-	switch state.fileAction {
+	switch state.tree.fileAction {
 	case fileActionCreateFile:
 		if filepath.Ext(name) == "" {
 			name += ".md"
 		}
-		resultPath = filepath.Join(state.fileActionTarget, name)
+		resultPath = filepath.Join(state.tree.fileActionTarget, name)
 		relative, err := filepath.Rel(root, resultPath)
 		if err != nil {
 			state.message = err.Error()
@@ -117,7 +117,7 @@ func (state *model) applyFileAction() {
 		state.openFile(snapshot.Path)
 		resultPath = snapshot.Path
 	case fileActionCreateFolder:
-		resultPath = filepath.Join(state.fileActionTarget, name)
+		resultPath = filepath.Join(state.tree.fileActionTarget, name)
 		relative, err := filepath.Rel(root, resultPath)
 		if err != nil {
 			state.message = err.Error()
@@ -128,23 +128,23 @@ func (state *model) applyFileAction() {
 			return
 		}
 	case fileActionRename:
-		if err := state.session.RenameNode(state.fileActionTarget, name); err != nil {
+		if err := state.session.RenameNode(state.tree.fileActionTarget, name); err != nil {
 			state.message = err.Error()
 			if errors.Is(err, workspace.ErrRenameTargetExists) {
 				state.message = "目标名称已存在"
 			}
 			return
 		}
-		resultPath = filepath.Join(filepath.Dir(state.fileActionTarget), name)
-		state.rewriteWorkspaceMarkdownLinks(state.fileActionTarget, resultPath)
-		state.rebaseCollapsedNodes(state.fileActionTarget, resultPath)
-		recentErr = state.rebaseRecents(state.fileActionTarget, resultPath)
+		resultPath = filepath.Join(filepath.Dir(state.tree.fileActionTarget), name)
+		state.rewriteWorkspaceMarkdownLinks(state.tree.fileActionTarget, resultPath)
+		state.rebaseCollapsedNodes(state.tree.fileActionTarget, resultPath)
+		recentErr = state.rebaseRecents(state.tree.fileActionTarget, resultPath)
 		state.resetDocumentView()
 	}
 	if nodes, err := workspace.Scan(root); err == nil {
 		state.session.Nodes = nodes
 	}
-	state.treeSelection = resultPath
+	state.tree.selection = resultPath
 	state.cancelFileAction()
 	if state.session.Current().Path == resultPath {
 		state.deferEditingFocus()
@@ -156,35 +156,35 @@ func (state *model) applyFileAction() {
 }
 
 func (state *model) rebaseCollapsedNodes(oldPath, newPath string) {
-	updated := make(map[string]bool, len(state.collapsed))
-	for path, value := range state.collapsed {
+	updated := make(map[string]bool, len(state.tree.collapsed))
+	for path, value := range state.tree.collapsed {
 		if path == oldPath || strings.HasPrefix(path, oldPath+string(filepath.Separator)) {
 			path = newPath + strings.TrimPrefix(path, oldPath)
 		}
 		updated[path] = value
 	}
-	state.collapsed = updated
+	state.tree.collapsed = updated
 }
 
 func (state *model) confirmTreeTrash() {
-	if state.fileAction != fileActionTrashConfirm {
+	if state.tree.fileAction != fileActionTrashConfirm {
 		return
 	}
-	result, err := state.session.TrashNode(state.fileActionTarget)
+	result, err := state.session.TrashNode(state.tree.fileActionTarget)
 	if err != nil {
 		state.cancelFileAction()
 		state.message = err.Error()
 		return
 	}
-	old := state.fileActionTarget
+	old := state.tree.fileActionTarget
 	recentErr := state.removeRecentPaths(old)
-	for path := range state.collapsed {
+	for path := range state.tree.collapsed {
 		if path == old || strings.HasPrefix(path, old+string(filepath.Separator)) {
-			delete(state.collapsed, path)
+			delete(state.tree.collapsed, path)
 		}
 	}
-	state.fileTrashResult = result
-	state.treeSelection = ""
+	state.tree.trashResult = result
+	state.tree.selection = ""
 	state.cancelFileAction()
 	state.resetDocumentView()
 	state.message = "已移到系统回收站"

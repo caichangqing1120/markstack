@@ -100,7 +100,7 @@ func (state *model) resolveSyncConflict(index int, mode string) {
 				if filepath.IsLocal(wsClean) {
 					fullDest := filepath.Join(state.session.Root, wsClean)
 					if prev, readErr := os.ReadFile(fullDest); readErr == nil {
-						_, _ = state.snapshots.RecordWithReason(fullDest, prev, session.SnapshotReasonBeforeRestore)
+						_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prev, session.SnapshotReasonBeforeRestore)
 					}
 					if f, wErr := root.OpenFile(wsClean, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0640); wErr == nil {
 						_, _ = f.Write(conflict.RemoteBytes)

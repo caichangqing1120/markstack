@@ -50,7 +50,7 @@ type imageInspectorState struct {
 }
 
 func (state *model) openImageInspector(document *session.Document, index int) {
-	image, ok := state.markdownMediaBlocks[index]
+	image, ok := state.media.markdownBlocks[index]
 	if !ok {
 		return
 	}
@@ -62,9 +62,9 @@ func (state *model) openImageInspectorBitmap(document *session.Document, image m
 		return
 	}
 	state.syncDocumentView()
-	state.fileMenuOpen = false
-	state.recentOpen = false
-	state.imageInspector = imageInspectorState{
+	state.chrome.fileMenuOpen = false
+	state.persistence.recentOpen = false
+	state.media.imageInspector = imageInspectorState{
 		open: true, documentID: document.ID, path: document.Path, source: document.Text(),
 		alt: image.alt, bitmap: image.bitmap, ref: image.ref,
 	}
@@ -72,12 +72,12 @@ func (state *model) openImageInspectorBitmap(document *session.Document, image m
 }
 
 func (state *model) closeImageInspector() {
-	state.imageInspector = imageInspectorState{}
+	state.media.imageInspector = imageInspectorState{}
 	state.invalidator.Invalidate()
 }
 
 func (state *model) changeImageZoom(direction int) {
-	inspector := &state.imageInspector
+	inspector := &state.media.imageInspector
 	if direction > 0 {
 		if inspector.zoom == 0 {
 			inspector.zoom = max(1, inspector.geometry.Scale*inspector.deviceScale*1.25)
@@ -96,7 +96,7 @@ func (state *model) changeImageZoom(direction int) {
 }
 
 func (state *model) onImageInspectorKey(event gfx.KeyEvent) gfx.EventResult {
-	if event.Target == imageNameID && state.imageInspector.rename != nil {
+	if event.Target == imageNameID && state.media.imageInspector.rename != nil {
 		switch event.Key {
 		case gfx.KeyEnter:
 			state.applyInspectorRename()
@@ -132,7 +132,7 @@ func (state *model) onImageInspectorKey(event gfx.KeyEvent) gfx.EventResult {
 }
 
 func (state *model) startInspectorRename() {
-	inspector := &state.imageInspector
+	inspector := &state.media.imageInspector
 	name := path.Base(inspector.ref.Destination)
 	inspector.rename = text.NewEditor(name)
 	inspector.rename.SetSelection(text.Range{End: inspector.rename.RuneCount() - len([]rune(path.Ext(name)))})
@@ -142,7 +142,7 @@ func (state *model) startInspectorRename() {
 }
 
 func (state *model) applyInspectorRename() {
-	inspector := &state.imageInspector
+	inspector := &state.media.imageInspector
 	if inspector.rename == nil {
 		return
 	}
@@ -160,19 +160,19 @@ func (state *model) applyInspectorRename() {
 }
 
 func (state *model) cancelInspectorRename() {
-	state.imageInspector.rename = nil
-	state.imageInspector.errorText = ""
+	state.media.imageInspector.rename = nil
+	state.media.imageInspector.errorText = ""
 	state.focusRequest = imageRenameID
 	state.invalidator.Invalidate()
 }
 
 func (state *model) copyInspectorImagePath() {
-	dest := state.imageInspector.ref.Destination
+	dest := state.media.imageInspector.ref.Destination
 	if dest == "" {
 		return
 	}
 	if err := app.SetClipboardText(dest); err != nil {
-		state.imageInspector.errorText = err.Error()
+		state.media.imageInspector.errorText = err.Error()
 		return
 	}
 	msg := state.local("已复制图片路径", "Copied image path")
@@ -181,7 +181,7 @@ func (state *model) copyInspectorImagePath() {
 }
 
 func (state *model) paintImageEditing(canvas *gfx.Canvas, theme ui.Theme, palette colors, size ui.Size) {
-	inspector := &state.imageInspector
+	inspector := &state.media.imageInspector
 	const left, top = float32(20), float32(topBarHeight + 48)
 	currentWidth := strconv.Itoa(markdownmedia.WidthPercent(inspector.ref.Title))
 	opts := make([]settingOption, len(imageWidthPresets))
@@ -222,7 +222,7 @@ func (state *model) paintImageEditing(canvas *gfx.Canvas, theme ui.Theme, palett
 }
 
 func (state *model) onImageInspectorPointer(event gfx.PointerEvent) gfx.EventResult {
-	inspector := &state.imageInspector
+	inspector := &state.media.imageInspector
 	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && event.Target == imageCanvasID {
 		inspector.dragging = true
 		inspector.lastPoint = ui.Point{X: event.X, Y: event.Y}
@@ -253,7 +253,7 @@ func (state *model) onImageInspectorScroll(event gfx.ScrollEvent) gfx.EventResul
 }
 
 func (state *model) panImage(deltaX, deltaY float32) {
-	inspector := &state.imageInspector
+	inspector := &state.media.imageInspector
 	maximumX := max(0, (inspector.geometry.Image.Width-inspector.bounds.Width)/2)
 	maximumY := max(0, (inspector.geometry.Image.Height-inspector.bounds.Height)/2)
 	inspector.pan.X = min(max(inspector.pan.X+deltaX, -maximumX), maximumX)
@@ -262,7 +262,7 @@ func (state *model) panImage(deltaX, deltaY float32) {
 }
 
 func (state *model) paintImageInspector(canvas *gfx.Canvas, theme ui.Theme, palette colors, size ui.Size) {
-	inspector := &state.imageInspector
+	inspector := &state.media.imageInspector
 	if !inspector.open {
 		return
 	}

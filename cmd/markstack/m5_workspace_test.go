@@ -61,7 +61,7 @@ func m5OpenFile(t *testing.T, driver *app.Driver, path string) {
 
 func m5Poll(t *testing.T, state *model, driver *app.Driver) {
 	t.Helper()
-	state.diskWatch.due = time.Now().Add(-time.Second)
+	state.persistence.diskWatch.due = time.Now().Add(-time.Second)
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestM5DriverBacklinksNavigationInBothThemes(t *testing.T) {
 				t.Fatalf("current=%s caret=%d dirty=%v", current.Title, current.Editor.Caret(), current.Dirty())
 			}
 			clickID(t, driver, outlineTabID)
-			if state.backlinks.scan.ready != nil || state.backlinks.selected {
+			if state.panels.backlinks.scan.ready != nil || state.panels.backlinks.selected {
 				t.Fatal("switching to outline did not stop the backlink scan")
 			}
 		})
@@ -112,7 +112,7 @@ func TestM5DriverMediaUsesSelectionConfirmationAndFreshAudit(t *testing.T) {
 	m5OpenWorkspace(t, driver, root)
 	toggleThemeUI(t, state, driver)
 	var trashed []string
-	state.mediaManager.trash = func(_ markdownmedia.AuditResult, _ string, image markdownmedia.AuditedImage) (workspace.TrashResult, error) {
+	state.media.manager.trash = func(_ markdownmedia.AuditResult, _ string, image markdownmedia.AuditedImage) (workspace.TrashResult, error) {
 		trashed = append(trashed, image.Relative)
 		return workspace.TrashResult{}, nil
 	}
@@ -168,7 +168,7 @@ func TestM5DriverMediaUsesSelectionConfirmationAndFreshAudit(t *testing.T) {
 		}
 	}
 	clickID(t, driver, mediaCloseID)
-	if state.mediaManager.open || state.mediaManager.scan.ready != nil {
+	if state.media.manager.open || state.media.manager.scan.ready != nil {
 		t.Fatal("media scan remains open")
 	}
 }
@@ -233,7 +233,7 @@ func TestM5DriverDiskWatcherProtectsDraftsAndStops(t *testing.T) {
 		t.Fatalf("confirmed reload: %q dirty=%v", doc.Text(), doc.Dirty())
 	}
 	clickID(t, driver, tabClose.At(state.session.Active))
-	if state.diskWatch.timer != nil || len(state.diskWatch.entries) != 0 {
+	if state.persistence.diskWatch.timer != nil || len(state.persistence.diskWatch.entries) != 0 {
 		t.Fatal("watch remains armed with no saved tab")
 	}
 }

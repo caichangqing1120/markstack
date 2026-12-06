@@ -36,7 +36,7 @@ func TestMCLinkAcrossExistingBoundary(t *testing.T) {
 	clickID(t, driver, renderedRows.At(0))
 	state.rich.input.SetSelection(text.Range{Start: 1, End: 4})
 	state.openLinkEditor()
-	state.linkEditor = text.NewEditor("https://new.test")
+	state.chrome.linkEditor = text.NewEditor("https://new.test")
 	state.applyLinkBlock()
 	if got := state.session.Current().Text(); got != "a[b **c**](https://new.test)**d** ef\n" {
 		t.Fatalf("%q message=%s", got, state.message)
@@ -63,7 +63,7 @@ func TestMCRevealKeepsSourceOffsetsAndFreezesIME(t *testing.T) {
 	clickID(t, driver, renderedRows.At(0))
 	state.rich.input.MoveTo(0, false)
 	state.refreshInlineReveal()
-	if state.rich.reveal == nil || state.rich.input.String() != "###### title" {
+	if state.rich.revealState.active == nil || state.rich.input.String() != "###### title" {
 		t.Fatalf("prefix not expanded %q", state.rich.input.String())
 	}
 	before, ok := state.markdownCommandSelection(app.TextEvent{})
@@ -71,9 +71,9 @@ func TestMCRevealKeepsSourceOffsetsAndFreezesIME(t *testing.T) {
 		t.Fatalf("caret moved %+v", before)
 	}
 	state.onRenderedTextEvent(app.TextEvent{Kind: app.TextSetMarked, Text: "pin"})
-	old := state.rich.reveal
+	old := state.rich.revealState.active
 	state.refreshInlineReveal()
-	if state.rich.reveal != old || state.session.Current().Text() != src {
+	if state.rich.revealState.active != old || state.session.Current().Text() != src {
 		t.Fatal("composition changed reveal/source")
 	}
 	state.onRenderedTextEvent(app.TextEvent{Kind: app.TextCancelComposition})
@@ -92,7 +92,7 @@ func TestMCHeadingTaskLeadingSpacesAndAtomicUndo(t *testing.T) {
 			clickID(t, driver, renderedRows.At(0))
 			state.rich.input.MoveTo(0, false)
 			state.refreshInlineReveal()
-			if state.rich.reveal == nil {
+			if state.rich.revealState.active == nil {
 				t.Fatal("prefix not expanded")
 			}
 			at := strings.Index(state.rich.input.String(), "title")
@@ -131,7 +131,7 @@ func TestMCSourceMarkerLocationRevealsInnermostAndFreezesIME(t *testing.T) {
 	state.session.Current().Replace(src)
 	clickID(t, driver, renderedModeID)
 	at := strings.Index(src, "*three")
-	if !state.focusMarkdownInlineSource(at, at) || state.rich.reveal == nil {
+	if !state.focusMarkdownInlineSource(at, at) || state.rich.revealState.active == nil {
 		t.Fatalf("marker did not open in text flow active=%v location=%+v block=%+v projection=%+v", state.rich.active, state.sourceLocation, markdownedit.Parse([]byte(src))[0], buildInlineReveal(src, markdownedit.Parse([]byte(src))[0], markdownedit.ParseInlines([]byte(src)), at))
 	}
 	if got := state.rich.input.String(); got != "one two *three* four end" {
@@ -141,16 +141,16 @@ func TestMCSourceMarkerLocationRevealsInnermostAndFreezesIME(t *testing.T) {
 	if !ok || before.Head != at {
 		t.Fatalf("source offset moved %+v", before)
 	}
-	old := state.rich.reveal
+	old := state.rich.revealState.active
 	state.onRenderedTextEvent(app.TextEvent{Kind: app.TextSetMarked, Text: "pin"})
 	state.refreshInlineReveal()
-	if state.rich.reveal != old || state.session.Current().Text() != src {
+	if state.rich.revealState.active != old || state.session.Current().Text() != src {
 		t.Fatal("preedit changed source/reveal")
 	}
 	state.onRenderedTextEvent(app.TextEvent{Kind: app.TextCancelComposition})
 	state.rich.input.MoveTo(state.rich.input.RuneCount(), false)
 	state.refreshInlineReveal()
-	if state.rich.reveal != nil || strings.Contains(state.rich.input.String(), "*") {
+	if state.rich.revealState.active != nil || strings.Contains(state.rich.input.String(), "*") {
 		t.Fatalf("collapse %q", state.rich.input.String())
 	}
 }
@@ -160,7 +160,7 @@ func TestMCRevealIMEPaintKeepsUTF8Labels(t *testing.T) {
 	const src = "**ab**\n"
 	state.session.Current().Replace(src)
 	clickID(t, driver, renderedModeID)
-	if !state.focusMarkdownInlineSource(0, 0) || state.rich.reveal == nil {
+	if !state.focusMarkdownInlineSource(0, 0) || state.rich.revealState.active == nil {
 		t.Fatal("reveal")
 	}
 	state.rich.input.MoveTo(4, false)
@@ -183,7 +183,7 @@ func TestMCRevealUndoRestoresExactMarkerCaret(t *testing.T) {
 	const src = "**ab**\n"
 	state.session.Current().Replace(src)
 	clickID(t, driver, renderedModeID)
-	if !state.focusMarkdownInlineSource(0, 0) || state.rich.reveal == nil {
+	if !state.focusMarkdownInlineSource(0, 0) || state.rich.revealState.active == nil {
 		t.Fatal("reveal")
 	}
 	state.onRenderedTextEvent(app.TextEvent{Kind: app.TextInsert, Text: "X"})
@@ -203,7 +203,7 @@ func TestMCRevealCollapseAnchorsCaretVisualLine(t *testing.T) {
 	state.session.Current().Replace(src)
 	clickID(t, driver, renderedModeID)
 	at := strings.Index(src, "**target")
-	if !state.focusMarkdownInlineSource(at, at) || state.rich.reveal == nil {
+	if !state.focusMarkdownInlineSource(at, at) || state.rich.revealState.active == nil {
 		t.Fatal("reveal")
 	}
 	if err := driver.Pump(); err != nil {
@@ -215,7 +215,7 @@ func TestMCRevealCollapseAnchorsCaretVisualLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := at + len("**target** ") + 4
-	p := state.rich.reveal
+	p := state.rich.revealState.active
 	v := p.viewAt(target)
 	state.rich.input.MoveTo(utf8.RuneCountInString(p.value[:v]), false)
 	before, ok := state.rich.CaretBounds()

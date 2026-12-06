@@ -22,8 +22,8 @@ func (state *model) pendingFormatCompositionFocus() gfx.ID {
 	if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 		return focus
 	}
-	if state.linkOpen && state.linkEditor != nil {
-		if _, composing := state.linkEditor.Composition(); composing {
+	if state.chrome.linkOpen && state.chrome.linkEditor != nil {
+		if _, composing := state.chrome.linkEditor.Composition(); composing {
 			return linkInputID
 		}
 	}
@@ -69,34 +69,34 @@ func applyMarkdownPatch(current *session.Document, patch markdownedit.SourcePatc
 }
 
 func (state *model) paintHeadingToolbar(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
-	state.linkRect = ui.Rect{}
+	state.chrome.linkRect = ui.Rect{}
 	if state.formatBarVisible() {
-		if state.linkOpen {
-			anchor := state.formatLinkAnchor
-			width := min(float32(310), state.formatBarRect.Width-16)
-			x := min(anchor.X, state.formatBarRect.X+state.formatBarRect.Width-width-12)
-			state.paintLinkInput(canvas, theme, palette, ui.Rect{X: x, Y: state.formatBarRect.Y + state.formatBarRect.Height, Width: width + 12})
+		if state.chrome.linkOpen {
+			anchor := state.chrome.formatLinkAnchor
+			width := min(float32(310), state.chrome.formatBarRect.Width-16)
+			x := min(anchor.X, state.chrome.formatBarRect.X+state.chrome.formatBarRect.Width-width-12)
+			state.paintLinkInput(canvas, theme, palette, ui.Rect{X: x, Y: state.chrome.formatBarRect.Y + state.chrome.formatBarRect.Height, Width: width + 12})
 		}
 		return
 	}
-	if state.linkOpen && state.sourceLink.context != nil {
+	if state.chrome.linkOpen && state.sourceLink.context != nil {
 		bounds.Y += 36
 		state.paintLinkInput(canvas, theme, palette, bounds)
 		return
 	}
-	if state.linkOpen && state.sourceLink.document != nil {
+	if state.chrome.linkOpen && state.sourceLink.document != nil {
 		if state.sourceLink.document == state.session.Current() && state.sourceRect.Width > 0 {
 			source := state.sourceRect
 			source.Y += 36
 			state.paintLinkInput(canvas, theme, palette, source)
 		} else {
-			state.linkOpen, state.sourceLink = false, sourceLinkSelection{}
+			state.chrome.linkOpen, state.sourceLink = false, sourceLinkSelection{}
 		}
 		return
 	}
-	if state.mode != renderedMode || !state.rich.active || state.rich.virtual || state.findOpen || state.rich.block.Kind != markdownedit.Heading && state.rich.block.Kind != markdownedit.Paragraph && state.rich.block.Kind != markdownedit.Quote && state.rich.block.Kind != markdownedit.ListItem {
-		state.headingMenuOpen = false
-		state.linkOpen = false
+	if state.mode != renderedMode || !state.rich.active || state.rich.virtual || state.find.open || state.rich.block.Kind != markdownedit.Heading && state.rich.block.Kind != markdownedit.Paragraph && state.rich.block.Kind != markdownedit.Quote && state.rich.block.Kind != markdownedit.ListItem {
+		state.chrome.headingMenuOpen = false
+		state.chrome.linkOpen = false
 		return
 	}
 	if source := state.session.Current().Text(); state.rich.block.Kind == markdownedit.Paragraph {
@@ -130,12 +130,12 @@ func (state *model) paintHeadingToolbar(canvas *gfx.Canvas, theme ui.Theme, pale
 			if selected {
 				label = "链接选区"
 			}
-			labeledButton(canvas, linkBlockID, "链接", label, ui.Rect{X: bounds.X + bounds.Width - 190, Y: bounds.Y + 6, Width: 53, Height: 25}, state.linkOpen, palette, func() {
+			labeledButton(canvas, linkBlockID, "链接", label, ui.Rect{X: bounds.X + bounds.Width - 190, Y: bounds.Y + 6, Width: 53, Height: 25}, state.chrome.linkOpen, palette, func() {
 				if state.refuseComposingFormat() {
 					return
 				}
-				if state.linkOpen {
-					state.linkOpen = false
+				if state.chrome.linkOpen {
+					state.chrome.linkOpen = false
 				} else {
 					state.openLinkEditor()
 				}
@@ -143,18 +143,18 @@ func (state *model) paintHeadingToolbar(canvas *gfx.Canvas, theme ui.Theme, pale
 		}
 	}
 	trigger := ui.Rect{X: bounds.X + bounds.Width - 28, Y: bounds.Y + 6, Width: 24, Height: 25}
-	labeledButton(canvas, headingMenuID, "H", "标题级别", trigger, state.headingMenuOpen, palette, func() {
+	labeledButton(canvas, headingMenuID, "H", "标题级别", trigger, state.chrome.headingMenuOpen, palette, func() {
 		if state.refuseComposingFormat() {
 			return
 		}
-		state.headingMenuOpen = !state.headingMenuOpen
-		state.linkOpen = false
+		state.chrome.headingMenuOpen = !state.chrome.headingMenuOpen
+		state.chrome.linkOpen = false
 	})
-	if state.linkOpen {
+	if state.chrome.linkOpen {
 		bounds.Y += 36
 		state.paintLinkInput(canvas, theme, palette, bounds)
 	}
-	if !state.headingMenuOpen {
+	if !state.chrome.headingMenuOpen {
 		return
 	}
 	canvas.PushLayer(8)
@@ -190,10 +190,10 @@ func (state *model) openLinkEditor() {
 	if state.refuseComposingFormat() {
 		return
 	}
-	state.linkOpen = true
+	state.chrome.linkOpen = true
 	state.sourceLink = sourceLinkSelection{}
-	state.headingMenuOpen = false
-	state.linkEditor = text.NewEditor("")
+	state.chrome.headingMenuOpen = false
+	state.chrome.linkEditor = text.NewEditor("")
 	state.focusRequest = linkInputID
 	state.invalidator.Invalidate()
 }
@@ -203,7 +203,7 @@ func (state *model) openLinkShortcut() gfx.ID {
 	destination := strings.TrimSpace(value)
 	lower := strings.ToLower(destination)
 	if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(destination) {
-		state.linkEditor = text.NewEditor(destination)
+		state.chrome.linkEditor = text.NewEditor(destination)
 		before := state.session.Current().Text()
 		state.applyLinkBlock()
 		if before != state.session.Current().Text() {
@@ -216,12 +216,12 @@ func (state *model) openLinkShortcut() gfx.ID {
 
 func (state *model) prepareInlineShortcut() {
 	rich := &state.rich
-	if !rich.virtual || rich.virtualLiteral || rich.block.Kind != markdownedit.Paragraph || rich.block.Visible == "" || rich.input.String() != rich.block.Visible {
+	if !rich.virtual || rich.virtualBlock.literal || rich.block.Kind != markdownedit.Paragraph || rich.block.Visible == "" || rich.input.String() != rich.block.Visible {
 		return
 	}
 	current := state.session.Current()
 	candidate, ok := buildRenderedTarget(current, rich.index, nil)
-	if !ok || candidate.block.Visible != rich.block.Visible || candidate.block.Start != rich.virtualStart {
+	if !ok || candidate.block.Visible != rich.block.Visible || candidate.block.Start != rich.virtualBlock.start {
 		return
 	}
 	selection := rich.input.Selection()
@@ -232,13 +232,13 @@ func (state *model) prepareInlineShortcut() {
 func (state *model) paintLinkInput(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
 	width := min(float32(328), bounds.Width-16)
 	box := ui.Rect{X: bounds.X + bounds.Width - width - 12, Y: bounds.Y + 6, Width: width, Height: 44}
-	state.linkRect = box
+	state.chrome.linkRect = box
 	canvas.PushLayer(8)
 	paintPopoverSurface(canvas, palette, box)
 	field := ui.Rect{X: box.X + 8, Y: box.Y + 8, Width: width - 78, Height: 28}
 	inputTheme := theme
 	inputTheme.Metrics.FontSizeM = palette.textSize(12)
-	value := state.linkEditor.String()
+	value := state.chrome.linkEditor.String()
 	focused := canvas.Focused() == linkInputID
 	components.PaintInput(canvas, inputTheme, field, components.InputSnapshot{
 		ID: linkInputID, Label: "链接地址", Value: value, Placeholder: "https://",
@@ -266,7 +266,7 @@ func (state *model) linkReturnFocus() gfx.ID {
 
 func (state *model) dismissLinkEditor() {
 	state.focusRequest = state.linkReturnFocus()
-	state.linkOpen, state.sourceLink = false, sourceLinkSelection{}
+	state.chrome.linkOpen, state.sourceLink = false, sourceLinkSelection{}
 	state.invalidator.Invalidate()
 }
 
@@ -275,7 +275,7 @@ func (state *model) applyLinkBlock() {
 		return
 	}
 	current := state.session.Current()
-	destination := strings.TrimSpace(state.linkEditor.String())
+	destination := strings.TrimSpace(state.chrome.linkEditor.String())
 	if !markdownedit.SafeLinkURL(destination) {
 		state.message = "仅支持安全的 http(s) 或 mailto 链接"
 		return
@@ -333,7 +333,7 @@ func (state *model) applyLinkBlock() {
 		if start, end, ok := state.m2ParagraphRange(); ok && state.rich.input.String() == "" {
 			if state.applyM2Patch(start, end, "[链接]("+destination+")", state.rich.index, 0, 0, nil) {
 				state.rich.input.SetSelection(text.Range{End: state.rich.input.RuneCount()})
-				state.linkOpen = false
+				state.chrome.linkOpen = false
 			}
 		}
 		return
@@ -343,7 +343,7 @@ func (state *model) applyLinkBlock() {
 		return
 	}
 	state.commitRenderedInline(sel, command.SetLink([]byte(current.Text()), sel, destination, current.Newline()), true)
-	state.linkOpen = false
+	state.chrome.linkOpen = false
 }
 
 func (state *model) applyBoldBlock() {
@@ -378,7 +378,7 @@ func (state *model) resetRenderedInputHistory() {
 	state.rich.input = text.NewEditor(state.rich.block.Visible)
 	state.rich.input.SetSelection(selection)
 	state.rich.typed = false
-	state.rich.pendingCross = false
+	state.rich.imeState.pendingCross = false
 }
 
 func (state *model) resetRenderedFormatHistory(before string) {
@@ -388,13 +388,13 @@ func (state *model) resetRenderedFormatHistory(before string) {
 func (state *model) resetRenderedFormatHistoryWithContinuation(before string, continueLink bool) {
 	rich := &state.rich
 	if !continueLink {
-		rich.linkContinueSourceEnd = 0
+		rich.linkTail.continueSourceEnd = 0
 	}
 	selection := directedCodeSelection(rich.input)
 	state.resetRenderedInputHistory()
-	rich.linkContinuePending = continueLink
+	rich.linkTail.continuePending = continueLink
 	if continueLink {
-		rich.linkContinueCaret = max(selection.Start, selection.End)
+		rich.linkTail.continueCaret = max(selection.Start, selection.End)
 	}
 	state.rememberCurrentView(false)
 }

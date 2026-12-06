@@ -21,7 +21,7 @@ func toggleThemeUI(t *testing.T, state *model, driver *app.Driver) {
 	} else {
 		clickID(t, driver, popDarkID)
 	}
-	if state.appearanceOpen {
+	if state.chrome.appearanceOpen {
 		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 			t.Fatal(err)
 		}
@@ -183,8 +183,8 @@ func TestTyporaViewportReadingAnchors(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, readModeID)
-	if state.treeRect.Width < 252 || state.treeRect.Width > 258 {
-		t.Fatalf("sidebar content width=%v", state.treeRect.Width)
+	if state.tree.rect.Width < 252 || state.tree.rect.Width > 258 {
+		t.Fatalf("sidebar content width=%v", state.tree.rect.Width)
 	}
 	contentTop := float32(topBarHeight)
 	if state.showTabBar() {
@@ -348,8 +348,8 @@ func TestChromeKeyboardOnlyWalkReachesFindSettingsFileTreeAndConfirmation(t *tes
 	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
 		t.Fatal(err)
 	}
-	if !state.findOpen || driver.Snapshot().Focused != findInputID {
-		t.Fatalf("find shortcut open=%v focus=%v", state.findOpen, driver.Snapshot().Focused)
+	if !state.find.open || driver.Snapshot().Focused != findInputID {
+		t.Fatalf("find shortcut open=%v focus=%v", state.find.open, driver.Snapshot().Focused)
 	}
 	if err := driver.Type("Body"); err != nil {
 		t.Fatal(err)
@@ -357,8 +357,8 @@ func TestChromeKeyboardOnlyWalkReachesFindSettingsFileTreeAndConfirmation(t *tes
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.findOpen || driver.Snapshot().Focused != sourceID {
-		t.Fatalf("find Escape open=%v focus=%v", state.findOpen, driver.Snapshot().Focused)
+	if state.find.open || driver.Snapshot().Focused != sourceID {
+		t.Fatalf("find Escape open=%v focus=%v", state.find.open, driver.Snapshot().Focused)
 	}
 
 	for range 40 {
@@ -372,7 +372,7 @@ func TestChromeKeyboardOnlyWalkReachesFindSettingsFileTreeAndConfirmation(t *tes
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if !state.fileMenuOpen {
+	if !state.chrome.fileMenuOpen {
 		t.Fatal("keyboard Enter did not open the file menu")
 	}
 	if err := driver.Key(gfx.KeyEnd, 0); err != nil {

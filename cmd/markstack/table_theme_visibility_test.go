@@ -90,7 +90,7 @@ func TestRenderedTableCellRemainsVisibleWhenChromeTakesFocus(test *testing.T) {
 						context.Fatal("toolbar changed the active table selection")
 					}
 					requireMarkdownTextColor(context, frame, "three", referenceMarkdownColors(state.dark).palette.ink, state.previewRect)
-					if state.appearanceOpen {
+					if state.chrome.appearanceOpen {
 						if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 							context.Fatal(err)
 						}

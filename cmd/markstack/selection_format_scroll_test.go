@@ -154,7 +154,7 @@ func TestRenderedSelectionBubbleDoesNotReturnAfterFocusLeaves(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "sidebar blank":
-				if err := driver.Click(state.treeRect.X+10, state.treeRect.Y+state.treeRect.Height-10); err != nil {
+				if err := driver.Click(state.tree.rect.X+10, state.tree.rect.Y+state.tree.rect.Height-10); err != nil {
 					t.Fatal(err)
 				}
 			case "settings":

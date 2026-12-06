@@ -85,10 +85,10 @@ type aiStreamTicker struct {
 }
 
 func (state *model) beginAIStream() func() {
-	ticker := &state.aiTicker
+	ticker := &state.ai.ticker
 	ticker.mu.Lock()
 	select {
-	case <-state.uiDone:
+	case <-state.runtime.uiDone:
 		ticker.mu.Unlock()
 		return func() {}
 	default:
@@ -109,16 +109,16 @@ func (state *model) beginAIStream() func() {
 }
 
 func (state *model) ensureAIStreamTicker() {
-	ticker := &state.aiTicker
+	ticker := &state.ai.ticker
 	ticker.mu.Lock()
 	defer ticker.mu.Unlock()
 	state.ensureAIStreamTickerLocked()
 }
 
 func (state *model) ensureAIStreamTickerLocked() {
-	ticker := &state.aiTicker
+	ticker := &state.ai.ticker
 	select {
-	case <-state.uiDone:
+	case <-state.runtime.uiDone:
 		return
 	default:
 	}
@@ -135,7 +135,7 @@ func (state *model) ensureAIStreamTickerLocked() {
 			select {
 			case <-stop:
 				return
-			case <-state.uiDone:
+			case <-state.runtime.uiDone:
 				return
 			case <-heartbeat.C:
 				state.invalidator.Invalidate()
@@ -153,7 +153,7 @@ func (ticker *aiStreamTicker) stopAndJoin() {
 }
 
 func (state *model) stopAIStreamTicker() {
-	ticker := &state.aiTicker
+	ticker := &state.ai.ticker
 	ticker.mu.Lock()
 	defer ticker.mu.Unlock()
 	ticker.stopAndJoin()
@@ -250,12 +250,12 @@ func (state *model) aiStreamStatus(stage aiclient.StreamStage, provider, value s
 }
 
 func (state *model) aiEnabled() bool {
-	return state.aiConfig.Provider != "" && state.aiConfig.Provider != "disabled"
+	return state.ai.config.Provider != "" && state.ai.config.Provider != "disabled"
 }
 
 func (state *model) activeAIStatusLabel() string {
 	name := state.activeAIProviderTitle()
-	model := strings.TrimSpace(state.aiConfig.Model)
+	model := strings.TrimSpace(state.ai.config.Model)
 	if model == "" {
 		model = state.local("默认", "Default")
 	}
@@ -285,7 +285,7 @@ func (state *model) openAIQuickPromptAt(focus gfx.ID) {
 	start, end, _ := state.aiDocumentRange(value, focus)
 	target.start, target.end = start, end
 	state.closeMCPPicker()
-	state.aiSelectionMenu = false
+	state.ai.selectionMenu = false
 	state.slash = slashMenu{}
 	state.openAIBar(target, state.aiDocumentFocus())
 }
@@ -369,7 +369,7 @@ func aiSecrets(cfg aiclient.Config) []string {
 }
 
 func (state *model) aiFeedback(err error) {
-	message := boundedProposalLabel(aiclient.RedactError(err, aiSecrets(state.aiConfig)...))
+	message := boundedProposalLabel(aiclient.RedactError(err, aiSecrets(state.ai.config)...))
 	state.showToast(message, message)
 }
 
@@ -481,7 +481,7 @@ func (state *model) runAIContextAction(focus gfx.ID, start, end, index int) {
 	if !state.aiEnabled() || index < 0 || index >= len(aiSelectionActions) {
 		return
 	}
-	state.aiSelectionMenu = false
+	state.ai.selectionMenu = false
 	target, _, err := state.prepareAITarget()
 	if err != nil {
 		state.aiFeedback(err)
@@ -499,7 +499,7 @@ func (state *model) runAISelectionAction(focus gfx.ID, index int) {
 	if !state.aiEnabled() || index < 0 || index >= len(aiSelectionActions) {
 		return
 	}
-	state.aiSelectionMenu = false
+	state.ai.selectionMenu = false
 	start, end, ok := state.aiSelectionRange(focus)
 	if !ok {
 		return
@@ -550,14 +550,14 @@ func (state *model) newAIProposal(target aiTarget, source editproposal.SourceKin
 
 func (state *model) startAIMCPWork(run func(context.Context)) bool {
 	select {
-	case <-state.uiDone:
+	case <-state.runtime.uiDone:
 		return false
 	default:
 	}
-	if state.aiBackground == nil {
-		state.aiBackground, state.cancelAIBackground = context.WithCancel(context.Background())
+	if state.ai.background == nil {
+		state.ai.background, state.ai.cancelBackground = context.WithCancel(context.Background())
 	}
-	ctx := state.aiBackground
-	state.aiWorkers.Go(func() { run(ctx) })
+	ctx := state.ai.background
+	state.ai.workers.Go(func() { run(ctx) })
 	return true
 }

@@ -94,7 +94,7 @@ func TestRenderedFormattingKeepsPendingComposition(test *testing.T) {
 					if driver.Snapshot().Focused != richInputID {
 						pumpQueuedFrame(context, driver, "blocked format")
 					}
-					if driver.Snapshot().Focused != richInputID || state.linkOpen {
+					if driver.Snapshot().Focused != richInputID || state.chrome.linkOpen {
 						context.Fatal("blocked format did not retain the composition owner focus")
 					}
 					requireNativeComposition(context, driver, richInputID, nativeBefore, "blocked format")
@@ -172,7 +172,7 @@ func TestRenderedLinkFormatKeepsURLComposition(test *testing.T) {
 				context.Fatal(err)
 			}
 			source := state.session.Current().Text()
-			owner := state.linkEditor
+			owner := state.chrome.linkEditor
 			before, selection := owner.String(), owner.Selection()
 			nativeBefore := app.TextStateOf(owner)
 			pressID(context, driver, target.id)
@@ -188,7 +188,7 @@ func TestRenderedLinkFormatKeepsURLComposition(test *testing.T) {
 			if saved, err := os.ReadFile(filename); err != nil || !bytes.Equal(saved, original) {
 				context.Errorf("pending URL composition reached disk: %q, %v", saved, err)
 			}
-			if !state.linkOpen || state.linkEditor != owner || owner.String() != before || owner.Selection() != selection {
+			if !state.chrome.linkOpen || state.chrome.linkEditor != owner || owner.String() != before || owner.Selection() != selection {
 				context.Fatal("format discarded the pending link editor")
 			}
 			if _, composing := owner.Composition(); !composing {

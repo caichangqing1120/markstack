@@ -94,14 +94,14 @@ func TestSafeRenderedInlineContextLinkSaveReopen(t *testing.T) {
 		t.Fatal("simple list link was not offered")
 	}
 	state.performSafeRenderedContextInline(context, cmdLink)
-	if !state.linkOpen {
+	if !state.chrome.linkOpen {
 		t.Fatal("link editor did not open")
 	}
-	state.linkEditor = text.NewEditor("https://example.com")
+	state.chrome.linkEditor = text.NewEditor("https://example.com")
 	state.applyLinkBlock()
 	const expected = "- Alpha [beta](https://example.com)\r\n\r\nTail\r\n"
-	if got := state.session.Current().Text(); got != expected || state.mode != renderedMode || state.linkOpen {
-		t.Fatalf("link = %q, mode=%v, open=%v", got, state.mode, state.linkOpen)
+	if got := state.session.Current().Text(); got != expected || state.mode != renderedMode || state.chrome.linkOpen {
+		t.Fatalf("link = %q, mode=%v, open=%v", got, state.mode, state.chrome.linkOpen)
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 's'); err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestSafeRenderedInlineContextRejectsStaleAndPreedit(t *testing.T) {
 				state.performSafeRenderedContextInline(context, cmdBold)
 			case "stale link source":
 				state.performSafeRenderedContextInline(context, cmdLink)
-				state.linkEditor = text.NewEditor("https://example.com")
+				state.chrome.linkEditor = text.NewEditor("https://example.com")
 				state.session.Current().Replace(source + "Tail\n")
 				state.applyLinkBlock()
 			}

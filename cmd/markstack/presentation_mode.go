@@ -182,27 +182,27 @@ func (state *model) startPresentation() {
 	if len(slides) == 0 {
 		slides = []string{""}
 	}
-	state.presentation.open = true
-	state.presentation.slides = slides
-	state.presentation.index = 0
-	state.presentation.scroll = 0
-	state.presentation.layoutSlide = "\x00"
+	state.panels.presentation.open = true
+	state.panels.presentation.slides = slides
+	state.panels.presentation.index = 0
+	state.panels.presentation.scroll = 0
+	state.panels.presentation.layoutSlide = "\x00"
 	state.focusRequest = presentationNextID
 	state.invalidator.Invalidate()
 }
 
 func (state *model) closePresentation() {
-	if !state.presentation.open {
+	if !state.panels.presentation.open {
 		return
 	}
-	state.presentation.open = false
-	state.presentation.slides = nil
+	state.panels.presentation.open = false
+	state.panels.presentation.slides = nil
 	state.deferEditingFocus()
 	state.invalidator.Invalidate()
 }
 
 func (state *model) stepPresentation(delta int) bool {
-	p := &state.presentation
+	p := &state.panels.presentation
 	if !p.open || len(p.slides) == 0 {
 		return false
 	}
@@ -218,7 +218,7 @@ func (state *model) stepPresentation(delta int) bool {
 }
 
 func (state *model) onPresentationKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	p := &state.presentation
+	p := &state.panels.presentation
 	if !p.open {
 		return gfx.EventResult{}, false
 	}
@@ -255,7 +255,7 @@ func (state *model) onPresentationKey(event gfx.KeyEvent) (gfx.EventResult, bool
 }
 
 func (state *model) onPresentationScroll(event gfx.ScrollEvent) gfx.EventResult {
-	p := &state.presentation
+	p := &state.panels.presentation
 	if !p.open {
 		return gfx.EventResult{}
 	}
@@ -282,8 +282,8 @@ func (state *model) loadSlidePreviewImages(cur *session.Document, doc *markdown.
 					break
 				}
 				digest := sha256.Sum256(data)
-				if state.decodedImages != nil {
-					if cached, ok := state.decodedImages[digest]; ok && cached.size == len(data) {
+				if state.media.decodedImages != nil {
+					if cached, ok := state.media.decodedImages[digest]; ok && cached.size == len(data) {
 						out[i] = markdownPreviewImage{bitmap: cached.bitmap, alt: candidate.Alt}
 						break
 					}
@@ -299,7 +299,7 @@ func (state *model) loadSlidePreviewImages(cur *session.Document, doc *markdown.
 }
 
 func (state *model) paintPresentationOverlay(canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
-	p := &state.presentation
+	p := &state.panels.presentation
 	if !p.open || len(p.slides) == 0 {
 		return
 	}

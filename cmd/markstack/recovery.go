@@ -169,16 +169,16 @@ func (state *model) enableRecovery(store session.RecoveryStore) error {
 		}
 		state.message = "已恢复未保存草稿"
 	}
-	state.autoSave.recovered = make(map[int]string, len(snapshot.Drafts))
+	state.persistence.autoSave.recovered = make(map[int]string, len(snapshot.Drafts))
 	if len(snapshot.Drafts) > 0 {
 		for _, document := range state.session.Tabs {
 			if document.Dirty() {
-				state.autoSave.recovered[document.ID] = document.Editor.CommittedString()
+				state.persistence.autoSave.recovered[document.ID] = document.Editor.CommittedString()
 			}
 		}
 	}
-	state.recoveryLast = state.session.RecoverySnapshot()
-	state.recoveryWriter = newRecoveryWriter(store.Save, &state.invalidator)
+	state.persistence.recoveryLast = state.session.RecoverySnapshot()
+	state.persistence.recoveryWriter = newRecoveryWriter(store.Save, &state.invalidator)
 	return nil
 }
 
@@ -288,63 +288,63 @@ func (state *model) hasLargeDirtyRecoveryDocument() bool {
 }
 
 func (state *model) scheduleRecovery() {
-	if state.isDetachedWindow {
+	if state.runtime.isDetachedWindow {
 		return
 	}
-	if state.recoveryWriter == nil {
+	if state.persistence.recoveryWriter == nil {
 		return
 	}
-	if !state.recoveryThrottledUntil.IsZero() && time.Now().Before(state.recoveryThrottledUntil) && state.hasLargeDirtyRecoveryDocument() {
+	if !state.persistence.recoveryThrottledUntil.IsZero() && time.Now().Before(state.persistence.recoveryThrottledUntil) && state.hasLargeDirtyRecoveryDocument() {
 		return
 	}
-	if state.recoveryCheck.matches(state.session, state.recoveryDiscarded) {
+	if state.persistence.recoveryCheck.matches(state.session, state.persistence.recoveryDiscarded) {
 		return
 	}
-	state.recoveryCheck.update(state.session, state.recoveryDiscarded)
+	state.persistence.recoveryCheck.update(state.session, state.persistence.recoveryDiscarded)
 	snapshot := state.session.RecoverySnapshot()
-	if state.recoveryDiscarded {
+	if state.persistence.recoveryDiscarded {
 		snapshot = session.RecoverySnapshot{Version: 1}
 	}
-	if reflect.DeepEqual(snapshot, state.recoveryLast) {
+	if reflect.DeepEqual(snapshot, state.persistence.recoveryLast) {
 		return
 	}
-	state.recoveryLast = snapshot
+	state.persistence.recoveryLast = snapshot
 	if state.hasLargeDirtyRecoveryDocument() {
-		state.recoveryThrottledUntil = time.Now().Add(time.Second)
+		state.persistence.recoveryThrottledUntil = time.Now().Add(time.Second)
 	} else {
-		state.recoveryThrottledUntil = time.Time{}
+		state.persistence.recoveryThrottledUntil = time.Time{}
 	}
-	state.recoveryWriter.Schedule(snapshot)
+	state.persistence.recoveryWriter.Schedule(snapshot)
 }
 
 func (state *model) flushRecovery() error {
-	if state.recoveryWriter == nil {
+	if state.persistence.recoveryWriter == nil {
 		return nil
 	}
-	state.recoveryThrottledUntil = time.Time{}
+	state.persistence.recoveryThrottledUntil = time.Time{}
 	state.scheduleRecovery()
-	return state.recoveryWriter.Flush()
+	return state.persistence.recoveryWriter.Flush()
 }
 
 func (state *model) stopRecovery() error {
-	if state.recoveryWriter == nil {
+	if state.persistence.recoveryWriter == nil {
 		return nil
 	}
-	state.recoveryThrottledUntil = time.Time{}
+	state.persistence.recoveryThrottledUntil = time.Time{}
 	state.scheduleRecovery()
-	err := state.recoveryWriter.Close()
-	state.recoveryWriter = nil
+	err := state.persistence.recoveryWriter.Close()
+	state.persistence.recoveryWriter = nil
 	return err
 }
 
 func (state *model) drainRecoveryErrors() {
-	if state.recoveryWriter == nil {
+	if state.persistence.recoveryWriter == nil {
 		return
 	}
 	for {
 		select {
-		case err := <-state.recoveryWriter.errors:
-			state.recoveryWriteErr = err
+		case err := <-state.persistence.recoveryWriter.errors:
+			state.persistence.recoveryWriteErr = err
 		default:
 			return
 		}

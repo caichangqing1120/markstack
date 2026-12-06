@@ -14,7 +14,6 @@ import (
 	"log"
 	"markstack/assets"
 	"markstack/internal/aiclient"
-	"markstack/internal/mcpclient"
 	"markstack/internal/mcpserver"
 	"markstack/internal/session"
 	"markstack/internal/updater"
@@ -22,8 +21,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -197,241 +194,129 @@ type outlineEntry struct {
 }
 
 type model struct {
-	appHandle              *app.Application
-	uiHandleMu             sync.Mutex
-	uiCallbacks            sync.Mutex
-	uiThreadID             atomic.Uint64
-	uiQueue                chan func()
-	uiDone                 chan struct{}
-	docGenerations         map[int]uint64
-	docIdentities          map[int]documentIdentity
-	proposals              proposalManager
-	shutdownHooks          []func()
-	session                *session.Session
-	confirmationShown      *session.Confirmation
-	confirmationPress      *session.Confirmation
-	confirmationButton     gfx.ID
-	mode                   viewMode
-	dark                   bool
-	preferences            session.Preferences
-	settingsStore          *session.PreferencesStore
-	settingsOpen           bool
-	settingsError          string
-	settings               settingsPanel
-	imageHost              imageHostState
-	sync                   syncState
-	aiConfig               aiclient.Config
-	aiStore                *aiclient.Store
-	aiLoadErr              error
-	aiForm                 *aiMCPForm
-	aiBar                  *aiPromptBar
-	aiSwitcher             aiModelSwitcher
-	aiTicker               aiStreamTicker
-	aiChat                 aiChatPanel
-	tags                   tagsPanel
-	aiChatWidth            float32
-	aiSelectionMenu        bool
-	aiReplay               map[string]aiRunParams
-	aiBackground           context.Context
-	cancelAIBackground     context.CancelFunc
-	aiWorkers              sync.WaitGroup
-	mcpClientManager       *mcpclient.Manager
-	mcpPicker              *mcpResourcePicker
-	mcpServer              *mcpserver.Server
-	mcpServerErr           string
-	mcpPortNotice          string
-	mcpRuntimePath         string
-	mcpStarted             bool
-	systemEnglish          bool
-	updates                updatePanel
-	sidebar                bool
-	outline                bool
-	sidebarWidth           float32
-	outlineWidth           float32
-	paneDragging           gfx.ID
-	paneViewport           float32
-	dropHeight             float32
-	collapsed              map[string]bool
-	search                 *text.Editor
-	searchInput            app.TextInput
-	findEditor             *text.Editor
-	findInput              app.TextInput
-	findOpen               bool
-	findMatches            []int
-	findEnds               []int
-	findVisual             []renderedMatch
-	findIndex              int
-	findQuery              string
-	findSource             string
-	findDocument           int
-	findDeferred           bool
-	findPositionDeferred   bool
-	findMode               viewMode
-	findRect               ui.Rect
-	findRegex              bool
-	findCaseSensitive      bool
-	findSelectedOnly       bool
-	findAppliedRegex       bool
-	findAppliedCase        bool
-	findAppliedScope       bool
-	findScope              text.Span
-	findError              string
-	replaceEditor          *text.Editor
-	replaceInput           app.TextInput
-	headingMenuOpen        bool
-	formatBarRect          ui.Rect
-	formatLinkAnchor       ui.Rect
-	formatMenu             markdownMenu
-	appearanceOpen         bool
-	appearanceAnchor       ui.Rect
-	statsOpen              bool
-	statsAnchor            ui.Rect
-	nativeApp              *app.Application
-	nativeMenuActive       bool
-	lastNativeMenu         nativeMenuKey
-	treeActionNode         string
-	zen                    zenView
-	linkEditor             *text.Editor
-	sourceLink             sourceLinkSelection
-	slash                  slashMenu
-	linkInput              app.TextInput
-	linkOpen               bool
-	linkRect               ui.Rect
-	textMenuLabels         app.TextMenuLabels
-	renderedContext        renderedContextMenu
-	formatCache            formatBarCache
-	sourceInput            app.TextInput
-	source                 components.CodeEditor
-	codeHighlight          codeHighlightCache
-	preview                previewView
-	imageInspector         imageInspectorState
-	markdownMediaSource    string
-	markdownMediaPath      string
-	markdownMediaID        int
-	markdownMediaBlocks    map[int]markdownPreviewImage
-	decodedImages          map[[32]byte]cachedDecodedImage
-	imageRenames           map[int][]imageRenameEdit
-	pendingImageRenames    map[int][]imageRenameEdit
-	deferredImageRollbacks []*session.Document
-	markdownInlineBlocks   map[int][]inlinePreviewPart
-	rich                   renderedEditor
-	previewRichFocused     bool
-	richScrollFocus        *text.Editor
-	richScrollDocument     int
-	viewDocument           *session.Document
-	viewEditor             *text.Editor
-	codeBlock              codeBlockEditor
-	codeCopy               codeCopyFeedback
-	table                  tableEditor
-	html                   richHTMLView
-	sourceLocation         *sourceLocation
-	selection              renderedSelection
-	readingSelection       base.TextSelection
-	readingDragging        bool
-	readingSource          string
-	readingDocumentID      int
-	parsed                 markdown.Document
-	compositionPreview     markdown.Document
-	previewScroll          float32
-	historyReveal          bool
-	treeScroll             float32
-	sourceRect             ui.Rect
-	previewRect            ui.Rect
-	treeRect               ui.Rect
-	presentation           presentationState
-	vaultHealth            vaultHealthState
-	vaultGraph             vaultGraphState
-	hoverPreview           hoverPreviewState
-	manuscriptBinder       manuscriptBinderState
-	focusTimer             focusTimerState
-	changeset              changesetModalState
-	visible                []workspace.Node
-	outlines               []outlineEntry
-	message                string
-	palette                commandPalette
-	toast                  toastState
-	allowClose             func()
-	invalidator            app.Invalidator
-	tabStart               int
-	focusRequest           gfx.ID
-	focusReset             bool
-	fileMenuOpen           bool
-	fileMenuReturnFocus    fileMenuEditingFocus
-	fileMenuScroll         components.MenuScroll
-	topExportOpen          bool
-	fileMenuAnchor         ui.Rect
-	fontWheelDelta         float32
-	fontWheelLast          time.Time
-	fontWheelStep          time.Time
-	chromeTooltip          components.HoverTooltip
-	fileAction             fileActionKind
-	fileActionTarget       string
-	treeSelection          string
-	treeName               *text.Editor
-	treeNameInput          app.TextInput
-	treeNameRect           ui.Rect
-	fileTrashResult        workspace.TrashResult
-	workspaceSearch        workspaceSearchState
-	backlinks              backlinksPanel
-	mediaManager           mediaManager
-	diskWatch              diskWatch
-	recoveryWriter         *recoveryWriter
-	recoveryLoadErr        error
-	recoveryWriteErr       error
-	sessionWriter          *sessionWriter
-	autoSave               autoSaveState
-	recoveryLast           session.RecoverySnapshot
-	recoveryCheck          recoveryCheckState
-	recoveryThrottledUntil time.Time
-	sessionLast            session.SessionManifest
-	recoveryDiscarded      bool
-	quitDiscarded          bool
-	recentStore            *session.RecentStore
-	recents                session.RecentState
-	recentOpen             bool
-	recentShowFiles        bool
-
-	outlinePanel          outlinePanel
-	stats, selectionStats documentStats
-	writing               writingMotion
-	sourceShift           float32
-	sourceScrollbarDrag   bool
-	focusRuns             []components.CodeEditorRun
-	anchor                scrollMotion
-	pendingAnchor         int
-	sourceAnchor          scrollMotion
-	pendingSourceAnchor   int
-	localLinks            localMarkdownLinks
-	previewLinkHits       []markdownLinkHit
-	linkPress             string
-	navHistory            navHistoryState
-	localHistory          localHistoryModal
-	wikiLink              wikiLinkState
-	snapshots             session.SnapshotStore
-	aux                   studioAux
-	refPane               referencePaneState
-	detailsOpenState      map[string]bool
-	csvGridTabs           map[int]csvGridBinding
-	isDetachedWindow      bool
-	detachedWindows       []detachedWindowEntry
-	motion                uiMotionEngine
-	gutter                gutterState
-	aiMention             aiMentionState
-	aiGhost               aiGhostState
-	quickCapture          quickCaptureState
-	lastPointerModifiers  gfx.Modifiers
-	spawnWindowProcess    func(exe string, args []string) error
+	runtime              uiRuntimeState
+	proposals            proposalManager
+	session              *session.Session
+	mode                 viewMode
+	dark                 bool
+	preferences          session.Preferences
+	settingsStore        *session.PreferencesStore
+	settingsOpen         bool
+	settingsError        string
+	settings             settingsPanel
+	imageHost            imageHostState
+	sync                 syncState
+	ai                   aiWorkspaceState
+	aiChat               aiChatPanel
+	mcp                  mcpWorkspaceState
+	tags                 tagsPanel
+	systemEnglish        bool
+	updates              updatePanel
+	sidebar              bool
+	outline              bool
+	tree                 fileTreeController
+	search               *text.Editor
+	searchInput          app.TextInput
+	find                 findController
+	chrome               chromePopoverState
+	zen                  zenView
+	sourceLink           sourceLinkSelection
+	slash                slashMenu
+	textMenuLabels       app.TextMenuLabels
+	renderedContext      renderedContextMenu
+	formatCache          formatBarCache
+	sourceInput          app.TextInput
+	source               components.CodeEditor
+	codeHighlight        codeHighlightCache
+	preview              previewView
+	media                mediaCacheState
+	rich                 renderedEditor
+	previewRichFocused   bool
+	richScrollFocus      *text.Editor
+	richScrollDocument   int
+	viewDocument         *session.Document
+	viewEditor           *text.Editor
+	codeBlock            codeBlockEditor
+	codeCopy             codeCopyFeedback
+	table                tableEditor
+	html                 richHTMLView
+	sourceLocation       *sourceLocation
+	selection            renderedSelection
+	readingSelection     base.TextSelection
+	readingDragging      bool
+	readingSource        string
+	readingDocumentID    int
+	parsed               markdown.Document
+	compositionPreview   markdown.Document
+	previewScroll        float32
+	historyReveal        bool
+	sourceRect           ui.Rect
+	previewRect          ui.Rect
+	panels               studioPanelsState
+	visible              []workspace.Node
+	outlines             []outlineEntry
+	message              string
+	palette              commandPalette
+	toast                toastState
+	allowClose           func()
+	invalidator          app.Invalidator
+	tabStart             int
+	focusRequest         gfx.ID
+	focusReset           bool
+	workspaceSearch      workspaceSearchState
+	persistence          persistenceState
+	outlinePanel         outlinePanel
+	stats                documentStats
+	selectionStats       documentStats
+	writing              writingMotion
+	sourceShift          float32
+	sourceScrollbarDrag  bool
+	focusRuns            []components.CodeEditorRun
+	anchor               scrollMotion
+	pendingAnchor        int
+	sourceAnchor         scrollMotion
+	pendingSourceAnchor  int
+	localLinks           localMarkdownLinks
+	previewLinkHits      []markdownLinkHit
+	linkPress            string
+	navHistory           navHistoryState
+	wikiLink             wikiLinkState
+	aux                  studioAux
+	cards                cardViewState
+	motion               uiMotionEngine
+	gutter               gutterState
+	quickCapture         quickCaptureState
+	lastPointerModifiers gfx.Modifiers
 }
 
 func newModel() *model {
 	return &model{
-		uiQueue: make(chan func(), 64), uiDone: make(chan struct{}),
-		session: session.New(), sidebar: true, collapsed: make(map[string]bool), preferences: session.DefaultPreferences(),
-		snapshots: session.SnapshotStore{Dir: session.DefaultSnapshotDir()},
-		aiConfig:  aiclient.DefaultConfig(),
-		aiChat:    aiChatPanel{includeDoc: true, autoFollow: true, editor: text.NewEditor("")},
-		search:    text.NewEditor(""), findEditor: text.NewEditor(""), replaceEditor: text.NewEditor(""), linkEditor: text.NewEditor(""), findCaseSensitive: true, focusRequest: sourceID,
-		treeName:            text.NewEditor(""),
+		runtime: uiRuntimeState{
+			uiQueue: make(chan func(), 64),
+			uiDone:  make(chan struct{}),
+		},
+		session:     session.New(),
+		sidebar:     true,
+		preferences: session.DefaultPreferences(),
+		persistence: persistenceState{
+			snapshots: session.SnapshotStore{Dir: session.DefaultSnapshotDir()},
+		},
+		ai:     aiWorkspaceState{config: aiclient.DefaultConfig()},
+		aiChat: aiChatPanel{includeDoc: true, autoFollow: true, editor: text.NewEditor("")},
+		search: text.NewEditor(""),
+		find: findController{
+			editor:        text.NewEditor(""),
+			replaceEditor: text.NewEditor(""),
+			caseSensitive: true,
+		},
+		chrome: chromePopoverState{
+			linkEditor: text.NewEditor(""),
+		},
+		tree: fileTreeController{
+			collapsed: make(map[string]bool),
+			name:      text.NewEditor(""),
+		},
+		focusRequest:        sourceID,
 		workspaceSearch:     workspaceSearchState{queryEditor: text.NewEditor("")},
 		outlinePanel:        outlinePanel{filter: text.NewEditor("")},
 		pendingAnchor:       -1,
@@ -489,8 +374,8 @@ func newConfig(state *model) app.Config {
 			if state.settings.section == settingsSync && state.sync.form != nil {
 				return state.sync.form.fields[context.ID]
 			}
-			if (state.settings.section == settingsAI || state.settings.section == settingsMCP) && state.aiForm != nil {
-				return state.aiForm.fields[context.ID]
+			if (state.settings.section == settingsAI || state.settings.section == settingsMCP) && state.ai.form != nil {
+				return state.ai.form.fields[context.ID]
 			}
 		}
 		switch context.ID {
@@ -540,14 +425,14 @@ func newConfig(state *model) app.Config {
 				return &state.outlinePanel.input
 			}
 		case vaultGraphFilterID:
-			if state.vaultGraph.open && state.vaultGraph.filterRect.Width > 0 {
-				state.vaultGraph.filterInput.Editor = state.ensureVaultGraphFilter()
-				return &state.vaultGraph.filterInput
+			if state.panels.vaultGraph.open && state.panels.vaultGraph.filterRect.Width > 0 {
+				state.panels.vaultGraph.filterInput.Editor = state.ensureVaultGraphFilter()
+				return &state.panels.vaultGraph.filterInput
 			}
 		case manuscriptBinderTitleID:
-			if state.manuscriptBinder.open && state.manuscriptBinder.titleRect.Width > 0 {
-				state.manuscriptBinder.titleInput.Editor = state.ensureManuscriptTitle()
-				return &state.manuscriptBinder.titleInput
+			if state.panels.manuscriptBinder.open && state.panels.manuscriptBinder.titleRect.Width > 0 {
+				state.panels.manuscriptBinder.titleInput.Editor = state.ensureManuscriptTitle()
+				return &state.panels.manuscriptBinder.titleInput
 			}
 		case tagsRenameInputID:
 			if state.outline && state.tags.selected && state.tags.renaming && state.tags.renameRect.Width > 0 {
@@ -560,19 +445,19 @@ func newConfig(state *model) app.Config {
 				return &state.workspaceSearch.input
 			}
 		case treeNameID:
-			if state.fileAction == fileActionCreateFile || state.fileAction == fileActionCreateFolder || state.fileAction == fileActionRename {
-				state.treeNameInput.Editor = state.treeName
-				return &state.treeNameInput
+			if state.tree.fileAction == fileActionCreateFile || state.tree.fileAction == fileActionCreateFolder || state.tree.fileAction == fileActionRename {
+				state.tree.nameInput.Editor = state.tree.name
+				return &state.tree.nameInput
 			}
 		case findInputID:
-			if state.findOpen {
-				state.findInput.Editor = state.findEditor
-				return &state.findInput
+			if state.find.open {
+				state.find.input.Editor = state.find.editor
+				return &state.find.input
 			}
 		case replaceInputID:
-			if state.findOpen && state.documentReplaceAvailable() {
-				state.replaceInput.Editor = state.replaceEditor
-				return &state.replaceInput
+			if state.find.open && state.documentReplaceAvailable() {
+				state.find.replaceInput.Editor = state.find.replaceEditor
+				return &state.find.replaceInput
 			}
 		case blockDrawerInputID:
 			if state.sourceLocation != nil && state.sourceLocation.editor != nil && state.sourceLocation.rect.Width > 0 {
@@ -580,14 +465,14 @@ func newConfig(state *model) app.Config {
 				return &state.sourceLocation.input
 			}
 		case linkInputID:
-			if state.linkOpen {
-				state.linkInput.Editor = state.linkEditor
-				return &state.linkInput
+			if state.chrome.linkOpen {
+				state.chrome.linkInput.Editor = state.chrome.linkEditor
+				return &state.chrome.linkInput
 			}
 		case imageNameID:
-			if state.imageInspector.open && state.imageInspector.rename != nil {
-				state.imageInspector.nameInput.Editor = state.imageInspector.rename
-				return &state.imageInspector.nameInput
+			if state.media.imageInspector.open && state.media.imageInspector.rename != nil {
+				state.media.imageInspector.nameInput.Editor = state.media.imageInspector.rename
+				return &state.media.imageInspector.nameInput
 			}
 		case richInputID:
 			if state.mode == renderedMode && state.rich.active {
@@ -643,7 +528,7 @@ func newConfig(state *model) app.Config {
 	config.OnShortcut = state.onShortcut
 	config.CaptureMenuKeys = func() bool {
 		return state.renderedContext.open ||
-			(state.fileMenuOpen || !state.formatMenu.trigger.IsZero()) && state.pendingFormatCompositionFocus().IsZero()
+			(state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero()) && state.pendingFormatCompositionFocus().IsZero()
 	}
 	config.OnDeactivate = func() gfx.EventResult {
 		defer state.enterUI()()
@@ -665,18 +550,18 @@ func (state *model) requestClose(allow func()) {
 		return
 	}
 	state.closeMediaManager()
-	state.diskWatch.confirm = nil
-	state.imageInspector = imageInspectorState{}
+	state.persistence.diskWatch.confirm = nil
+	state.media.imageInspector = imageInspectorState{}
 	state.imageHost.closeForm()
 	state.sync.closeForm()
 	state.settingsOpen = false
-	state.fileMenuOpen = false
-	state.recentOpen = false
+	state.chrome.fileMenuOpen = false
+	state.persistence.recentOpen = false
 	state.palette = commandPalette{}
 	if state.session.Pending() != nil {
 		return
 	}
-	state.quitDiscarded = false
+	state.persistence.quitDiscarded = false
 	if state.requestSessionQuit() {
 		state.cancelWorkspaceSearch()
 		allow()
@@ -689,9 +574,9 @@ func (state *model) requestClose(allow func()) {
 func runApp(state *model) error {
 	return app.RunApplication(func(application *app.Application) error {
 		defer state.enterUI()()
-		state.uiHandleMu.Lock()
-		state.appHandle = application
-		state.uiHandleMu.Unlock()
+		state.runtime.uiHandleMu.Lock()
+		state.runtime.appHandle = application
+		state.runtime.uiHandleMu.Unlock()
 		application.OnQuitRequest(state.requestClose)
 		application.OnOpenFile(func(path string) {
 			_ = state.dispatchUIAsync(context.Background(), func() {
@@ -819,7 +704,7 @@ func runMain() error {
 			err = state.enableRecovery(store)
 		}
 		if err != nil {
-			state.recoveryLoadErr = err
+			state.persistence.recoveryLoadErr = err
 			log.Printf("恢复快照不可用：%v", err)
 		}
 	}

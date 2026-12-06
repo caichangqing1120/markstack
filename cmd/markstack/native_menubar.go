@@ -79,23 +79,23 @@ func (state *model) installNativeMenuBar(application *app.Application) {
 	if runtime.GOOS != "darwin" || application == nil {
 		return
 	}
-	state.nativeApp = application
+	state.chrome.nativeApp = application
 	if err := application.SetMenuBar(state.buildNativeMenus()); err == nil {
-		state.nativeMenuActive = true
-		state.lastNativeMenu = state.currentNativeMenuKey()
+		state.chrome.nativeMenuActive = true
+		state.chrome.lastNativeMenu = state.currentNativeMenuKey()
 	}
 }
 
 func (state *model) syncNativeMenuBar() {
-	if !state.nativeMenuActive || state.nativeApp == nil {
+	if !state.chrome.nativeMenuActive || state.chrome.nativeApp == nil {
 		return
 	}
 	key := state.currentNativeMenuKey()
-	if key == state.lastNativeMenu {
+	if key == state.chrome.lastNativeMenu {
 		return
 	}
-	state.lastNativeMenu = key
-	_ = state.nativeApp.SetMenuBar(state.buildNativeMenus())
+	state.chrome.lastNativeMenu = key
+	_ = state.chrome.nativeApp.SetMenuBar(state.buildNativeMenus())
 }
 
 func (state *model) buildNativeMenus() []app.Menu {

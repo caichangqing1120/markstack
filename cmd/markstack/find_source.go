@@ -14,19 +14,19 @@ import (
 func (state *model) syncMarkdownSourceFind(source, query string) {
 	state.parseEditableMarkdown(source)
 	var matcher *regexp.Regexp
-	if state.findRegex || !state.findCaseSensitive {
+	if state.find.regex || !state.find.caseSensitive {
 		pattern := query
-		if !state.findRegex {
+		if !state.find.regex {
 			pattern = regexp.QuoteMeta(pattern)
 		}
-		if !state.findCaseSensitive {
+		if !state.find.caseSensitive {
 			pattern = "(?i)" + pattern
 		}
 		compiled, err := regexp.Compile(pattern)
 		if err != nil {
-			state.findError = "正则表达式无效: " + err.Error()
-			state.message = state.findError
-			state.findMode = state.mode
+			state.find.err = "正则表达式无效: " + err.Error()
+			state.message = state.find.err
+			state.find.mode = state.mode
 			return
 		}
 		matcher = compiled
@@ -69,7 +69,7 @@ func (state *model) syncMarkdownSourceFind(source, query string) {
 		if start < 0 || end <= start || end > len(source) || covered[start] {
 			return true
 		}
-		if state.findSelectedOnly && (start < state.findScope.Start || end > state.findScope.End) {
+		if state.find.selectedOnly && (start < state.find.scope.Start || end > state.find.scope.End) {
 			return true
 		}
 		if len(hits) >= maxDocumentMatches {
@@ -151,8 +151,8 @@ func (state *model) syncMarkdownSourceFind(source, query string) {
 	}
 	sort.SliceStable(hits, func(i, j int) bool { return hits[i].start < hits[j].start })
 	for _, h := range hits {
-		state.findMatches = append(state.findMatches, h.start)
-		state.findEnds = append(state.findEnds, h.end)
-		state.findVisual = append(state.findVisual, h.visual)
+		state.find.matches = append(state.find.matches, h.start)
+		state.find.ends = append(state.find.ends, h.end)
+		state.find.visual = append(state.find.visual, h.visual)
 	}
 }

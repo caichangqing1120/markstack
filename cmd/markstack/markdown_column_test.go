@@ -35,7 +35,7 @@ func TestMarkdownReferenceColumnUsesViewportBreakpoints(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state, driver := testDriver(t)
-			state.sidebarWidth, state.dark = test.sidebar, test.dark
+			state.chrome.sidebarWidth, state.dark = test.sidebar, test.dark
 			state.session.Current().Replace("# Head\n\nBody\n")
 			if err := driver.Resize(test.viewport, 955); err != nil {
 				t.Fatal(err)
@@ -68,7 +68,7 @@ func TestMarkdownReferenceColumnUsesViewportBreakpoints(t *testing.T) {
 func TestMarkdownReferenceColumnRespectsPaneBounds(t *testing.T) {
 	for _, mode := range []viewMode{readMode, splitMode} {
 		state, driver := testDriver(t)
-		state.sidebarWidth, state.outline, state.outlineWidth = 270, true, 184
+		state.chrome.sidebarWidth, state.outline, state.chrome.outlineWidth = 270, true, 184
 		state.session.Current().Replace("# Head\n\nBody\n")
 		state.mode = mode
 		if err := driver.Resize(1605, 955); err != nil {
@@ -111,7 +111,7 @@ func TestMarkdownReferenceColumnClickPreservesSourceBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := newModel()
-	state.sidebarWidth = 240
+	state.chrome.sidebarWidth = 240
 	state.openFile(path)
 	var canvas gfx.Canvas
 	canvas.SetTextEngine(engine)
@@ -176,7 +176,7 @@ func TestMarkdownReferenceColumnNativeHeadingBounds(t *testing.T) {
 	}{{"narrow", 740, 190, 220, 490}, {"reference", 1605, 270, 455.5, 964}} {
 		t.Run(test.name, func(t *testing.T) {
 			state := newModel()
-			state.sidebarWidth = test.sidebar
+			state.chrome.sidebarWidth = test.sidebar
 			state.session.Current().Replace(string(source))
 			var canvas gfx.Canvas
 			canvas.SetTextEngine(engine)
@@ -296,7 +296,7 @@ func TestMarkdownReferenceColumnWelcomeNativeBounds(t *testing.T) {
 // 914px-based column at the reference viewport.
 func TestMarkdownReferenceColumnThemeRoundTripKeepsMeasuredGeometry(t *testing.T) {
 	state, driver := testDriver(t)
-	state.sidebarWidth = 200
+	state.chrome.sidebarWidth = 200
 	state.session.Current().Replace("# Title\n\n- one\n- two\n\n> Quoted line\n\n| A | B |\n| --- | --- |\n| one | two |\n| three | four |\n\n```go\nfirst line\nsecond line\n```\n")
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)

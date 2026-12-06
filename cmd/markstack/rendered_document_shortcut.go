@@ -31,7 +31,7 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 		return gfx.EventResult{}
 	}
 	current := state.session.Current()
-	if current == nil || current.Kind != workspace.MarkdownKind || state.mode != renderedMode && state.mode != readMode || state.linkOpen || state.fileAction != fileActionNone {
+	if current == nil || current.Kind != workspace.MarkdownKind || state.mode != renderedMode && state.mode != readMode || state.chrome.linkOpen || state.tree.fileAction != fileActionNone {
 		return gfx.EventResult{}
 	}
 	switch event.Target {
@@ -55,7 +55,7 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 	if state.html.input != nil {
 		return gfx.EventResult{}
 	}
-	state.fileMenuOpen = false
+	state.chrome.fileMenuOpen = false
 	state.syncRendered(current)
 	state.syncCodeBlock(current)
 	state.syncTableCell(current)
@@ -132,7 +132,7 @@ func (state *model) revealRenderedHistoryTarget(canvas *gfx.Canvas, theme ui.The
 		}
 		offset := byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret())
 		if v := state.rich.markers; v != nil && len(v.layout.technical) > 0 {
-			caret := v.layout.technicalCaret(canvas, v.viewAt(offset, state.rich.caretUpstream), state.rich.caretUpstream)
+			caret := v.layout.technicalCaret(canvas, v.viewAt(offset, state.rich.caretState.upstream), state.rich.caretState.upstream)
 			top, height = top+caret.Y-v.layout.technicalOrigin.Y, caret.Height
 		} else if state.activeMixedSpan() {
 			view := state.preview.blocks[index].view

@@ -19,8 +19,8 @@ func autoSaveTestModel(t *testing.T) (*model, *time.Time) {
 	state := newModel()
 	state.preferences.AutoSave = true
 	now := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
-	state.autoSave.clock = func() time.Time { return now }
-	state.autoSave.delay = time.Second
+	state.persistence.autoSave.clock = func() time.Time { return now }
+	state.persistence.autoSave.delay = time.Second
 	t.Cleanup(state.stopAutoSave)
 	return state, &now
 }
@@ -311,7 +311,7 @@ func TestAutoSaveTimerOnlyWritesOnUIWake(t *testing.T) {
 	}
 	state, driver := testDriver(t)
 	state.preferences.AutoSave = true
-	state.autoSave.delay = 50 * time.Millisecond
+	state.persistence.autoSave.delay = 50 * time.Millisecond
 	t.Cleanup(state.stopAutoSave)
 	document, err := state.session.Open(path)
 	if err != nil {
@@ -441,7 +441,7 @@ func TestAutoSaveStaysOffByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.scheduleAutoSave()
-	if data, err := os.ReadFile(path); err != nil || string(data) != "original" || !document.Dirty() || len(state.autoSave.pending) != 0 {
-		t.Fatalf("default-off auto-save wrote %q dirty=%v pending=%d", data, document.Dirty(), len(state.autoSave.pending))
+	if data, err := os.ReadFile(path); err != nil || string(data) != "original" || !document.Dirty() || len(state.persistence.autoSave.pending) != 0 {
+		t.Fatalf("default-off auto-save wrote %q dirty=%v pending=%d", data, document.Dirty(), len(state.persistence.autoSave.pending))
 	}
 }

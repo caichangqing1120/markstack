@@ -18,7 +18,7 @@ import (
 
 func TestMCPReadAndProposeWorkspaceEditAcrossInactiveNotes(t *testing.T) {
 	state, driver, root := mcpFixture(t)
-	state.aiConfig.ServerAllowWrite = true
+	state.ai.config.ServerAllowWrite = true
 
 	bgFile := filepath.Join(root, "spec-v2.md")
 	if err := os.WriteFile(bgFile, []byte("# Spec v2\n\nDraft paragraph.\n"), 0644); err != nil {
@@ -92,15 +92,15 @@ func TestWorkspaceTreeWatcherAutoRefreshesAndAIChatCitesVaultNotes(t *testing.T)
 	}
 
 	state.syncDiskWatch()
-	state.diskWatch.due = time.Now().Add(-time.Millisecond)
+	state.persistence.diskWatch.due = time.Now().Add(-time.Millisecond)
 	state.drainDiskWatch()
 	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && !state.diskWatch.treeSeeded {
+	for time.Now().Before(deadline) && !state.persistence.diskWatch.treeSeeded {
 		_ = driver.Pump()
 		state.drainDiskWatch()
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !state.diskWatch.treeSeeded {
+	if !state.persistence.diskWatch.treeSeeded {
 		t.Fatal("workspace tree watcher did not seed baseline")
 	}
 
@@ -108,7 +108,7 @@ func TestWorkspaceTreeWatcherAutoRefreshesAndAIChatCitesVaultNotes(t *testing.T)
 	if err := os.WriteFile(extFile, []byte("# Created by External CLI\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	state.diskWatch.due = time.Now().Add(-time.Millisecond)
+	state.persistence.diskWatch.due = time.Now().Add(-time.Millisecond)
 	state.drainDiskWatch()
 	deadline = time.Now().Add(2 * time.Second)
 	foundExt := false
@@ -138,7 +138,7 @@ func TestWorkspaceTreeWatcherAutoRefreshesAndAIChatCitesVaultNotes(t *testing.T)
 	}))
 	defer aiSrv.Close()
 
-	state.aiConfig = aiclient.Config{Provider: "openai", BaseURL: aiSrv.URL, Model: "mock-gpt", APIKey: "sk-test"}
+	state.ai.config = aiclient.Config{Provider: "openai", BaseURL: aiSrv.URL, Model: "mock-gpt", APIKey: "sk-test"}
 	state.outline = true
 	state.selectRightPane("ai")
 	if err := driver.Pump(); err != nil {

@@ -54,24 +54,24 @@ func (state *model) cacheAIModels(cfg aiclient.Config, models []aiclient.ModelIn
 	if cfg.Provider == "" || cfg.Provider == "disabled" {
 		return
 	}
-	if state.aiSwitcher.cache == nil {
-		state.aiSwitcher.cache = make(map[string][]aiclient.ModelInfo)
-	} else if len(state.aiSwitcher.cache) >= aiSwitcherMaxCachedProviders {
-		clear(state.aiSwitcher.cache)
+	if state.ai.switcher.cache == nil {
+		state.ai.switcher.cache = make(map[string][]aiclient.ModelInfo)
+	} else if len(state.ai.switcher.cache) >= aiSwitcherMaxCachedProviders {
+		clear(state.ai.switcher.cache)
 	}
-	state.aiSwitcher.cache[aiProviderCacheKey(cfg)] = slices.Clone(models)
+	state.ai.switcher.cache[aiProviderCacheKey(cfg)] = slices.Clone(models)
 }
 
 func (state *model) cachedAIModels(cfg aiclient.Config) ([]aiclient.ModelInfo, bool) {
-	if state.aiSwitcher.cache == nil {
+	if state.ai.switcher.cache == nil {
 		return nil, false
 	}
-	models, ok := state.aiSwitcher.cache[aiProviderCacheKey(cfg)]
+	models, ok := state.ai.switcher.cache[aiProviderCacheKey(cfg)]
 	return models, ok
 }
 
 func (state *model) cancelAISwitcherFetch() {
-	sw := &state.aiSwitcher
+	sw := &state.ai.switcher
 	if sw.fetchCancel != nil {
 		sw.fetchCancel()
 		sw.fetchCancel = nil
@@ -81,7 +81,7 @@ func (state *model) cancelAISwitcherFetch() {
 }
 
 func (state *model) closeAISwitcher(restoreFocus bool) {
-	sw := &state.aiSwitcher
+	sw := &state.ai.switcher
 	if !sw.open {
 		return
 	}
@@ -97,7 +97,7 @@ func (state *model) closeAISwitcher(restoreFocus bool) {
 }
 
 func (state *model) toggleAISwitcher(trigger, returnFocus gfx.ID, anchor ui.Rect) {
-	sw := &state.aiSwitcher
+	sw := &state.ai.switcher
 	if sw.open && sw.trigger == trigger {
 		state.closeAISwitcher(true)
 		return
@@ -109,7 +109,7 @@ func (state *model) toggleAISwitcher(trigger, returnFocus gfx.ID, anchor ui.Rect
 	sw.scroll, sw.maxScroll = 0, 0
 	sw.fetchErr = ""
 	if state.aiEnabled() {
-		if _, ok := state.cachedAIModels(state.aiConfig); !ok {
+		if _, ok := state.cachedAIModels(state.ai.config); !ok {
 			state.fetchAISwitcherModels(true)
 		}
 	}
@@ -117,11 +117,11 @@ func (state *model) toggleAISwitcher(trigger, returnFocus gfx.ID, anchor ui.Rect
 }
 
 func (state *model) fetchAISwitcherModels(auto bool) {
-	sw := &state.aiSwitcher
+	sw := &state.ai.switcher
 	if !state.aiEnabled() {
 		return
 	}
-	cfg := state.aiConfig
+	cfg := state.ai.config
 	key := aiProviderCacheKey(cfg)
 	if sw.fetchCancel != nil {
 		if sw.fetchingKey == key && auto {
@@ -180,10 +180,10 @@ func (state *model) selectAISwitcherProvider(profile aiclient.AIProviderProfile)
 	if profile.ID != aiLegacyProfile {
 		state.useAIProfile(profile.ID)
 	}
-	state.aiSwitcher.scroll = 0
-	state.aiSwitcher.fetchErr = ""
+	state.ai.switcher.scroll = 0
+	state.ai.switcher.fetchErr = ""
 	if state.aiEnabled() {
-		if _, cached := state.cachedAIModels(state.aiConfig); !cached {
+		if _, cached := state.cachedAIModels(state.ai.config); !cached {
 			state.fetchAISwitcherModels(true)
 		}
 	}
@@ -191,7 +191,7 @@ func (state *model) selectAISwitcherProvider(profile aiclient.AIProviderProfile)
 }
 
 func (state *model) selectAISwitcherModel(modelID string) {
-	if aiclient.IsCLIProvider(state.aiConfig.Provider) && modelID == "default" {
+	if aiclient.IsCLIProvider(state.ai.config.Provider) && modelID == "default" {
 		modelID = ""
 	}
 	state.applyActiveModel(modelID)
@@ -202,8 +202,8 @@ func (state *model) aiSwitcherModels() []aiclient.ModelInfo {
 	if !state.aiEnabled() {
 		return nil
 	}
-	isCLI := aiclient.IsCLIProvider(state.aiConfig.Provider)
-	cached, _ := state.cachedAIModels(state.aiConfig)
+	isCLI := aiclient.IsCLIProvider(state.ai.config.Provider)
+	cached, _ := state.cachedAIModels(state.ai.config)
 	var out []aiclient.ModelInfo
 	seen := make(map[string]bool)
 	if isCLI {
@@ -217,7 +217,7 @@ func (state *model) aiSwitcherModels() []aiclient.ModelInfo {
 		seen[item.ID] = true
 		out = append(out, item)
 	}
-	current := strings.TrimSpace(state.aiConfig.Model)
+	current := strings.TrimSpace(state.ai.config.Model)
 	if current != "" && !seen[current] {
 		out = append(out, aiclient.ModelInfo{ID: current, DisplayName: current})
 	}
@@ -242,7 +242,7 @@ func (state *model) paintAISwitcherTrigger(canvas *gfx.Canvas, palette colors, i
 	} else if len(state.aiDisplayProviders()) > 0 {
 		label = state.local("选择服务商", "Select provider")
 	}
-	open := state.aiSwitcher.open && state.aiSwitcher.trigger == id
+	open := state.ai.switcher.open && state.ai.switcher.trigger == id
 	hovered := canvas.Hovered() == id
 	fill, border, ink := ui.Color{}, ui.Color{}, palette.inkSecondary
 	if open {
@@ -256,8 +256,8 @@ func (state *model) paintAISwitcherTrigger(canvas *gfx.Canvas, palette colors, i
 	textW := canvas.TextWidth(label, size)
 	maxW := min(bounds.Width, textW+26)
 	pill := ui.Rect{X: bounds.X, Y: bounds.Y, Width: max(48, maxW), Height: bounds.Height}
-	if state.aiSwitcher.open && state.aiSwitcher.trigger == id {
-		state.aiSwitcher.anchor = pill
+	if state.ai.switcher.open && state.ai.switcher.trigger == id {
+		state.ai.switcher.anchor = pill
 	}
 	canvas.Rounded(pill, radiusSM, fill)
 	canvas.RoundedBorder(pill, radiusSM, 1, border, ui.Color{})
@@ -285,7 +285,7 @@ func (state *model) paintAISwitcherTrigger(canvas *gfx.Canvas, palette colors, i
 }
 
 func (state *model) onAISwitcherKey(event gfx.KeyEvent) gfx.EventResult {
-	if !state.aiSwitcher.open || event.Release {
+	if !state.ai.switcher.open || event.Release {
 		return gfx.EventResult{}
 	}
 	if event.Key == gfx.KeyEscape && event.Modifiers == 0 {
@@ -296,7 +296,7 @@ func (state *model) onAISwitcherKey(event gfx.KeyEvent) gfx.EventResult {
 }
 
 func (state *model) onAISwitcherPointer(event gfx.PointerEvent) gfx.EventResult {
-	if !state.aiSwitcher.open {
+	if !state.ai.switcher.open {
 		return gfx.EventResult{}
 	}
 	if event.Target == aiSwitcherBackdropID && event.Kind == gfx.PointerDown {
@@ -307,7 +307,7 @@ func (state *model) onAISwitcherPointer(event gfx.PointerEvent) gfx.EventResult 
 }
 
 func (state *model) onAISwitcherScroll(event gfx.ScrollEvent) gfx.EventResult {
-	sw := &state.aiSwitcher
+	sw := &state.ai.switcher
 	if !sw.open || sw.listRect.Height <= 0 || !contains(sw.listRect, ui.Point{X: event.X, Y: event.Y}) {
 		return gfx.EventResult{}
 	}
@@ -318,7 +318,7 @@ func (state *model) onAISwitcherScroll(event gfx.ScrollEvent) gfx.EventResult {
 }
 
 func (state *model) paintAISwitcher(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	sw := &state.aiSwitcher
+	sw := &state.ai.switcher
 	if !sw.open {
 		return
 	}
@@ -334,7 +334,7 @@ func (state *model) paintAISwitcher(canvas *gfx.Canvas, palette colors, viewport
 
 	providers := state.aiDisplayProviders()
 	models := state.aiSwitcherModels()
-	key := aiProviderCacheKey(state.aiConfig)
+	key := aiProviderCacheKey(state.ai.config)
 	fetching := state.aiEnabled() && sw.fetchingKey == key
 
 	// Compute total scrollable content height
@@ -406,7 +406,7 @@ func (state *model) paintAISwitcher(canvas *gfx.Canvas, palette colors, viewport
 			if row.Y+row.Height <= listRect.Y || row.Y >= listRect.Y+listRect.Height {
 				continue
 			}
-			active := state.aiEnabled() && (profile.ID == state.aiConfig.ActiveProviderID || (profile.ID == aiLegacyProfile && state.aiConfig.ActiveProviderID == ""))
+			active := state.aiEnabled() && (profile.ID == state.ai.config.ActiveProviderID || (profile.ID == aiLegacyProfile && state.ai.config.ActiveProviderID == ""))
 			id := aiSwitcherProviderIDs.At(index)
 			if active {
 				canvas.Rounded(row, radiusSM, palette.selected)
@@ -467,8 +467,8 @@ func (state *model) paintAISwitcher(canvas *gfx.Canvas, palette colors, viewport
 			y += aiSwitcherModelRowH
 		}
 
-		isCLI := aiclient.IsCLIProvider(state.aiConfig.Provider)
-		activeModel := strings.TrimSpace(state.aiConfig.Model)
+		isCLI := aiclient.IsCLIProvider(state.ai.config.Provider)
+		activeModel := strings.TrimSpace(state.ai.config.Model)
 		if len(models) == 0 {
 			canvas.Label(state.local("暂无模型，点击刷新探测", "No models; click Refresh"), ui.Rect{X: listRect.X + 8, Y: y, Width: innerW - 16, Height: aiSwitcherModelRowH}, gfx.TextStyle{Size: itemSize, Color: palette.muted})
 			y += aiSwitcherModelRowH

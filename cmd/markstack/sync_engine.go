@@ -154,8 +154,8 @@ func (state *model) collectBackupFiles(cfg syncbackup.Config) (map[string][]byte
 		}
 	}
 	if cfg.SyncAIConfig {
-		if state.aiStore != nil {
-			if raw, err := os.ReadFile(state.aiStore.Path); err == nil {
+		if state.ai.store != nil {
+			if raw, err := os.ReadFile(state.ai.store.Path); err == nil {
 				files["config/ai.json"] = raw
 			}
 		}
@@ -202,7 +202,7 @@ func (state *model) applyRestoredFiles(files map[string][]byte) error {
 	if raw, ok := files["config/ai.json"]; ok {
 		var aiCfg aiclient.Config
 		if err := json.Unmarshal(raw, &aiCfg); err == nil {
-			store := state.aiStore
+			store := state.ai.store
 			if store == nil {
 				if path, err := aiclient.DefaultPath(); err == nil && path != "" {
 					store = &aiclient.Store{Path: path}
@@ -212,12 +212,12 @@ func (state *model) applyRestoredFiles(files map[string][]byte) error {
 				if err := store.Save(aiCfg); err != nil {
 					return err
 				}
-				state.aiStore = store
+				state.ai.store = store
 			}
-			state.aiConfig = aiCfg.Normalize()
-			state.aiLoadErr = nil
+			state.ai.config = aiCfg.Normalize()
+			state.ai.loadErr = nil
 			state.syncMCPResources()
-			if state.aiForm != nil {
+			if state.ai.form != nil {
 				state.initAIMCPForm()
 			}
 		}
@@ -261,7 +261,7 @@ func (state *model) applyRestoredFiles(files map[string][]byte) error {
 				fullDest := filepath.Join(state.session.Root, clean)
 				if strings.EqualFold(filepath.Ext(clean), ".md") {
 					if prevBytes, readErr := os.ReadFile(fullDest); readErr == nil && string(prevBytes) != string(data) {
-						_, _ = state.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
+						_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
 					}
 				}
 				if f, createErr := root.OpenFile(clean, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0640); createErr == nil {
@@ -470,7 +470,7 @@ func (state *model) applySyncDeletions(relPaths []string) bool {
 		fullPath := filepath.Join(state.session.Root, clean)
 		if strings.EqualFold(filepath.Ext(clean), ".md") {
 			if prevBytes, readErr := os.ReadFile(fullPath); readErr == nil {
-				_, _ = state.snapshots.RecordWithReason(fullPath, prevBytes, session.SnapshotReasonBeforeRestore)
+				_, _ = state.persistence.snapshots.RecordWithReason(fullPath, prevBytes, session.SnapshotReasonBeforeRestore)
 			}
 		}
 		if root.Remove(clean) == nil {

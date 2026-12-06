@@ -22,8 +22,8 @@ func TestMarkdownImagePreviewWithoutSyntaxAvoidsParserAllocations(test *testing.
 	measure := func(source string) float64 {
 		document.Replace(source)
 		return testing.AllocsPerRun(3, func() {
-			state.markdownMediaBlocks = nil
-			if len(state.markdownPreviewImages(document)) != 0 || len(state.markdownInlineBlocks) != 0 {
+			state.media.markdownBlocks = nil
+			if len(state.markdownPreviewImages(document)) != 0 || len(state.media.markdownInlineBlocks) != 0 {
 				test.Fatal("text without image syntax created preview assets")
 			}
 		})
@@ -194,14 +194,14 @@ func TestMarkdownImageNarrowDarkLayoutAndCacheRefresh(t *testing.T) {
 	if err := session.Resize(742, 520); err != nil {
 		t.Fatal(err)
 	}
-	if len(canvas.Images()) != 2 || len(state.markdownMediaBlocks) != 1 || len(state.markdownInlineBlocks) != 1 {
+	if len(canvas.Images()) != 2 || len(state.media.markdownBlocks) != 1 || len(state.media.markdownInlineBlocks) != 1 {
 		t.Fatal("fixture did not warm both image caches")
 	}
 	document.Replace("Below\n")
 	if err := session.Resize(743, 520); err != nil {
 		t.Fatal(err)
 	}
-	if len(canvas.Images()) != 0 || len(state.markdownMediaBlocks) != 0 || len(state.markdownInlineBlocks) != 0 {
+	if len(canvas.Images()) != 0 || len(state.media.markdownBlocks) != 0 || len(state.media.markdownInlineBlocks) != 0 {
 		t.Fatal("preview retained an image after the last image was removed")
 	}
 	if stored, err := os.ReadFile(path); err != nil || string(stored) != "![Photo](assets/p.png)\n\nBelow\n" || !document.Dirty() {

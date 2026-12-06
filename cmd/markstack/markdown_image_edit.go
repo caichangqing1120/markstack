@@ -45,7 +45,7 @@ func markdownImageScale(title string) float32 {
 }
 
 func (state *model) activeImageDocument() *session.Document {
-	current, inspector := state.session.Current(), &state.imageInspector
+	current, inspector := state.session.Current(), &state.media.imageInspector
 	if current == nil || current.Kind != workspace.MarkdownKind || !inspector.open || inspector.ref.Destination == "" || inspector.documentID != current.ID || inspector.path != current.Path || inspector.source != current.Text() || current.Composing() {
 		return nil
 	}
@@ -57,7 +57,7 @@ func (state *model) setMarkdownImageWidth(percent int) error {
 	if current == nil || percent != 50 && percent != 75 && percent != 100 {
 		return errors.New("图片引用已变化")
 	}
-	inspector := &state.imageInspector
+	inspector := &state.media.imageInspector
 	if markdownmedia.WidthPercent(inspector.ref.Title) == percent {
 		return nil
 	}
@@ -70,7 +70,7 @@ func (state *model) renameMarkdownImage(name string) error {
 	if current == nil {
 		return errors.New("图片引用已变化")
 	}
-	from := state.imageInspector.ref.Destination
+	from := state.media.imageInspector.ref.Destination
 	to, err := workspace.ImageAssetName(from, name)
 	if err != nil || from == to {
 		return err
@@ -120,7 +120,7 @@ func (state *model) changeImageSource(current *session.Document, patches []markd
 	start, end := patches[0].Start, patches[len(patches)-1].End
 	var replacement strings.Builder
 	position := start
-	imageStart := state.imageInspector.ref.Start
+	imageStart := state.media.imageInspector.ref.Start
 	for _, patch := range patches {
 		if patch.Start < position || patch.End < patch.Start || patch.End > len(before) {
 			return errors.New("无效的图片引用区间")
@@ -128,7 +128,7 @@ func (state *model) changeImageSource(current *session.Document, patches []markd
 		replacement.WriteString(before[position:patch.Start])
 		replacement.WriteString(patch.Text)
 		position = patch.End
-		if patch.End <= state.imageInspector.ref.Start {
+		if patch.End <= state.media.imageInspector.ref.Start {
 			imageStart += len(patch.Text) - (patch.End - patch.Start)
 		}
 	}
@@ -168,14 +168,14 @@ func (state *model) changeImageSource(current *session.Document, patches []markd
 	}
 	if rename != nil {
 		rename.before, rename.after = sha256.Sum256([]byte(before)), sha256.Sum256([]byte(after))
-		if state.imageRenames == nil {
-			state.imageRenames = make(map[int][]imageRenameEdit)
+		if state.media.imageRenames == nil {
+			state.media.imageRenames = make(map[int][]imageRenameEdit)
 		}
-		state.imageRenames[current.ID] = appendImageRenameHistory(state.imageRenames[current.ID], *rename)
+		state.media.imageRenames[current.ID] = appendImageRenameHistory(state.media.imageRenames[current.ID], *rename)
 		state.recordPendingImageRename(current.ID, *rename)
 	}
 	state.syncInactiveViewSource(current, before)
-	state.imageInspector.source, state.imageInspector.ref = current.Text(), updated
+	state.media.imageInspector.source, state.media.imageInspector.ref = current.Text(), updated
 	state.invalidator.Invalidate()
 	return nil
 }
@@ -185,7 +185,7 @@ func (state *model) stepMarkdownEdit(current *session.Document, undo bool) bool 
 	if undo {
 		move, restore = current.Editor.Undo, current.Editor.Redo
 	}
-	edits := state.imageRenames[current.ID]
+	edits := state.media.imageRenames[current.ID]
 	if len(edits) == 0 {
 		return move()
 	}
@@ -221,36 +221,36 @@ func (state *model) stepMarkdownEdit(current *session.Document, undo bool) bool 
 }
 
 func (state *model) recordPendingImageRename(documentID int, edit imageRenameEdit) {
-	if state.pendingImageRenames == nil {
-		state.pendingImageRenames = make(map[int][]imageRenameEdit)
+	if state.media.pendingImageRenames == nil {
+		state.media.pendingImageRenames = make(map[int][]imageRenameEdit)
 	}
-	pending := state.pendingImageRenames[documentID]
+	pending := state.media.pendingImageRenames[documentID]
 	if n := len(pending); n > 0 {
 		last := pending[n-1]
 		if last.documentPath == edit.documentPath && last.from == edit.to && last.to == edit.from {
 			pending = pending[:n-1]
 			if len(pending) == 0 {
-				delete(state.pendingImageRenames, documentID)
+				delete(state.media.pendingImageRenames, documentID)
 			} else {
-				state.pendingImageRenames[documentID] = pending
+				state.media.pendingImageRenames[documentID] = pending
 			}
 			return
 		}
 	}
-	state.pendingImageRenames[documentID] = append(pending, edit)
+	state.media.pendingImageRenames[documentID] = append(pending, edit)
 }
 
 func (state *model) commitPendingImageRenames(documentID int) {
-	delete(state.pendingImageRenames, documentID)
+	delete(state.media.pendingImageRenames, documentID)
 }
 
 func (state *model) rollbackPendingImageRenames(root string, document *session.Document) {
 	if document == nil {
 		return
 	}
-	pending := state.pendingImageRenames[document.ID]
-	delete(state.pendingImageRenames, document.ID)
-	delete(state.imageRenames, document.ID)
+	pending := state.media.pendingImageRenames[document.ID]
+	delete(state.media.pendingImageRenames, document.ID)
+	delete(state.media.imageRenames, document.ID)
 	for index := len(pending) - 1; index >= 0; index-- {
 		edit := pending[index]
 		if edit.documentPath == "" || document.Path != edit.documentPath {

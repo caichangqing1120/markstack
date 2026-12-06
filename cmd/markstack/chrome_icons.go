@@ -72,7 +72,7 @@ func (state *model) zoomFont(delta int) {
 func (state *model) scrollFontZoom(event gfx.ScrollEvent) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true}
 	if !state.pendingCompositionFocus().IsZero() {
-		state.fontWheelDelta = 0
+		state.chrome.fontWheelDelta = 0
 		return result
 	}
 	if event.DeltaY == 0 || event.Phase == gfx.ScrollPhaseMomentum || event.Phase == gfx.ScrollPhaseEnd {
@@ -81,21 +81,21 @@ func (state *model) scrollFontZoom(event gfx.ScrollEvent) gfx.EventResult {
 	if event.Precise {
 		const threshold = 36
 		now := time.Now()
-		if now.Sub(state.fontWheelLast) > 250*time.Millisecond || state.fontWheelDelta*event.DeltaY < 0 {
-			state.fontWheelDelta = 0
+		if now.Sub(state.chrome.fontWheelLast) > 250*time.Millisecond || state.chrome.fontWheelDelta*event.DeltaY < 0 {
+			state.chrome.fontWheelDelta = 0
 		}
-		state.fontWheelLast = now
-		state.fontWheelDelta += event.DeltaY
-		if state.fontWheelDelta > -threshold && state.fontWheelDelta < threshold {
+		state.chrome.fontWheelLast = now
+		state.chrome.fontWheelDelta += event.DeltaY
+		if state.chrome.fontWheelDelta > -threshold && state.chrome.fontWheelDelta < threshold {
 			return result
 		}
-		state.fontWheelDelta = 0
-		if now.Sub(state.fontWheelStep) < 120*time.Millisecond {
+		state.chrome.fontWheelDelta = 0
+		if now.Sub(state.chrome.fontWheelStep) < 120*time.Millisecond {
 			return result
 		}
-		state.fontWheelStep = now
+		state.chrome.fontWheelStep = now
 	}
-	state.fontWheelDelta = 0
+	state.chrome.fontWheelDelta = 0
 	if event.DeltaY < 0 {
 		state.zoomFont(2)
 	} else {

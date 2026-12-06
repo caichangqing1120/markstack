@@ -46,7 +46,7 @@ func openV05HeadlessSession(t *testing.T, width, height int) (*model, *headless.
 
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
-	state.snapshots.Dir = filepath.Join(privDir, "snapshots")
+	state.persistence.snapshots.Dir = filepath.Join(privDir, "snapshots")
 
 	var canvas gfx.Canvas
 	hs, err := headless.Open(newConfig(state), &canvas, headless.Options{Scale: 2})
@@ -445,7 +445,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 		if err != nil || !strings.Contains(string(diskAfter), "Remote workstation milestone v0.6.") {
 			t.Fatalf("expected remote version written to roadmap.md, got %q err=%v", string(diskAfter), err)
 		}
-		snaps := state.snapshots.List(roadmapPath)
+		snaps := state.persistence.snapshots.List(roadmapPath)
 		if len(snaps) == 0 {
 			t.Fatalf("expected SnapshotReasonBeforeRestore backup in %s, got 0", privDir)
 		}
@@ -472,17 +472,17 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 
 		pumpWatcherTick := func() {
 			t.Helper()
-			if state.diskWatch.timer == nil {
+			if state.persistence.diskWatch.timer == nil {
 				state.syncDiskWatch()
 			}
-			state.diskWatch.due = time.Now().Add(-10 * time.Millisecond)
+			state.persistence.diskWatch.due = time.Now().Add(-10 * time.Millisecond)
 			state.invalidator.Invalidate()
 			_ = driver.Pump()
 			deadline := time.Now().Add(2 * time.Second)
 			for time.Now().Before(deadline) {
 				state.invalidator.Invalidate()
 				_ = driver.Pump()
-				if state.diskWatch.treeScan.ready == nil {
+				if state.persistence.diskWatch.treeScan.ready == nil {
 					break
 				}
 				time.Sleep(10 * time.Millisecond)
@@ -503,7 +503,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 		for time.Now().Before(deadline) {
 			state.invalidator.Invalidate()
 			_ = driver.Pump()
-			if snapshotContainsText(hs, "external-agent-note") && len(state.backlinks.data.rows) >= 1 {
+			if snapshotContainsText(hs, "external-agent-note") && len(state.panels.backlinks.data.rows) >= 1 {
 				break
 			}
 			time.Sleep(15 * time.Millisecond)
@@ -511,7 +511,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 		if !snapshotContainsText(hs, "external-agent-note") {
 			t.Fatalf("live filesystem watcher did not auto-add external-agent-note.md to sidebar")
 		}
-		if len(state.backlinks.data.rows) < 1 {
+		if len(state.panels.backlinks.data.rows) < 1 {
 			t.Fatalf("live filesystem watcher did not refresh backlinks for [[architecture]]")
 		}
 
@@ -535,7 +535,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 		// Now test Full-Workspace MCP over real RunStdioBridge + loopback TCP + Bearer auth + UI write gate!
 		state.loadAIConfig()
 		runtimePath := filepath.Join(privDir, "mcp-runtime.json")
-		state.aiConfig.ServerAllowWrite = false
+		state.ai.config.ServerAllowWrite = false
 		if err := state.startMCPServerForTest(0, runtimePath); err != nil {
 			t.Fatal(err)
 		}
@@ -630,11 +630,11 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 		assertV05LayoutClean(t, hs, driver, state, "mcp-settings-1280")
 		clickID(t, driver, mcpAllowWriteID)
 		clickID(t, driver, settingsBackID)
-		if !state.aiConfig.ServerAllowWrite {
+		if !state.ai.config.ServerAllowWrite {
 			t.Fatal("clicking mcpAllowWriteID did not enable ServerAllowWrite")
 		}
 		// Headless mode intentionally suppresses implicit TCP auto-start; re-bind explicit test listener with write gate active.
-		if state.mcpServer == nil {
+		if state.mcp.server == nil {
 			if err := state.startMCPServerForTest(0, runtimePath); err != nil {
 				t.Fatal(err)
 			}
@@ -921,7 +921,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	m5OpenFile(t, driver, showcasePath)
-	state.aiConfig = aiclient.Config{
+	state.ai.config = aiclient.Config{
 		Provider: "openai",
 		BaseURL:  aiSSE.URL,
 		APIKey:   "sk-test-local",

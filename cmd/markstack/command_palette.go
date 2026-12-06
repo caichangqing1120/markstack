@@ -89,7 +89,7 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "关于与更新", en: "Open About & Updates", run: func() { state.openSettingsSection(settingsAbout) }},
 		{zh: "帮助：反馈问题…", en: "Help: Send Feedback…", run: func() { openFeedbackIssuePage(state) }},
 		{zh: "帮助：导出本地诊断报告", en: "Help: Export Diagnostic Report", run: func() { exportDiagnosticReport(state) }},
-		{zh: "清理孤立图片", en: "Clean Orphan Images", run: func() { state.openMediaManager(); state.mediaManager.orphans = true }},
+		{zh: "清理孤立图片", en: "Clean Orphan Images", run: func() { state.openMediaManager(); state.media.manager.orphans = true }},
 		{zh: "切换侧栏", en: "Toggle Sidebar", shortcut: state.keybindingLabel(keybindings.ViewSidebar), run: func() { state.sidebar = !state.sidebar }},
 		{zh: "切换大纲", en: "Toggle Outline", shortcut: state.keybindingLabel(keybindings.ViewOutline), run: state.toggleOutlinePane},
 		{zh: "切换明暗模式", en: "Toggle Light/Dark Mode", run: state.toggleTheme},
@@ -312,7 +312,7 @@ func (state *model) openPalette(files bool, focus gfx.ID) gfx.EventResult {
 	if state.palette.query != nil {
 		focus = state.palette.returnFocus
 	}
-	state.fileMenuOpen, state.headingMenuOpen = false, false
+	state.chrome.fileMenuOpen, state.chrome.headingMenuOpen = false, false
 	state.slash = slashMenu{}
 	panel := commandPalette{query: text.NewEditor(""), files: files, returnFocus: focus}
 	if files {

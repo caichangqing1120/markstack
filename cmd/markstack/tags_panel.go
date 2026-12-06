@@ -61,7 +61,7 @@ const tagRowHeight = 36
 func (state *model) syncTags() {
 	panel := &state.tags
 	root := ""
-	if state.outline && panel.selected && !state.aiChat.selected && !state.backlinks.selected && state.session.Root != "" {
+	if state.outline && panel.selected && !state.aiChat.selected && !state.panels.backlinks.selected && state.session.Root != "" {
 		root = state.session.Root
 	}
 	if root == panel.root {

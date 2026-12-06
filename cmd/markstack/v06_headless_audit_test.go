@@ -155,9 +155,9 @@ func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 	}
 
 	// 3. Verify [[WikiLink]] rename refactoring preserves UTF-8 BOM + CRLF in index.md!
-	state.treeSelection = archPath
+	state.tree.selection = archPath
 	state.beginFileAction(fileActionRename)
-	state.treeName = text.NewEditor("system-design.md")
+	state.tree.name = text.NewEditor("system-design.md")
 	state.applyFileAction()
 	assertV05LayoutClean(t, hs, driver, state, "after-wikilink-rename")
 	rawAfterRename, err := os.ReadFile(indexPath)
@@ -213,7 +213,7 @@ func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 	// 7. Verify MCP audit_workspace_health (read-only) + propose_workspace_changeset (write-gated) over RunStdioBridge!
 	state.loadAIConfig()
 	runtimePath := filepath.Join(privDir, "mcp-v06.json")
-	state.aiConfig.ServerAllowWrite = false
+	state.ai.config.ServerAllowWrite = false
 	if err := state.startMCPServerForTest(0, runtimePath); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 		t.Fatalf("expected write_disabled when ServerAllowWrite=false, got %+v", blockedCS)
 	}
 
-	state.aiConfig.ServerAllowWrite = true
+	state.ai.config.ServerAllowWrite = true
 	oldScratch := state.session.Current().Editor.CommittedString()
 	csRes := callMCP(3, "propose_workspace_changeset", map[string]any{
 		"title": "重构知识库索引与总结",
@@ -290,7 +290,7 @@ func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 		Status     string `json:"status"`
 		FileCount  int    `json:"fileCount"`
 	}
-	if err := json.Unmarshal([]byte(csRes.Content[0].Text), &csMeta); err != nil || csMeta.FileCount != 2 || !state.changeset.open {
+	if err := json.Unmarshal([]byte(csRes.Content[0].Text), &csMeta); err != nil || csMeta.FileCount != 2 || !state.panels.changeset.open {
 		t.Fatalf("expected open changeset modal for 2 files, got %+v err=%v", csMeta, err)
 	}
 	assertV05LayoutClean(t, hs, driver, state, "changeset-modal-open")
@@ -304,7 +304,7 @@ func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(wsRoot, "kb", "generated-summary.md")); err != nil {
 		t.Fatalf("expected kb/generated-summary.md created on disk: %v", err)
 	}
-	if len(state.snapshots.List(scratchNote)) == 0 {
+	if len(state.persistence.snapshots.List(scratchNote)) == 0 {
 		t.Fatalf("expected SnapshotReasonBeforeRestore backup recorded before applying changeset to paste-test.md")
 	}
 }
@@ -405,8 +405,8 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.startPresentation()
-	if !state.presentation.open || len(state.presentation.slides) != 3 {
-		t.Fatalf("expected 3 presentation slides, got open=%v len=%d", state.presentation.open, len(state.presentation.slides))
+	if !state.panels.presentation.open || len(state.panels.presentation.slides) != 3 {
+		t.Fatalf("expected 3 presentation slides, got open=%v len=%d", state.panels.presentation.open, len(state.panels.presentation.slides))
 	}
 	capture("05-presentation-slide-1-light", 1280, 820, false)
 	if err := driver.Key(gfx.KeyRight, 0); err != nil {
@@ -423,7 +423,7 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if state.presentation.open {
+	if state.panels.presentation.open {
 		t.Fatal("Escape did not exit presentation mode")
 	}
 
@@ -479,11 +479,11 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 	state.closeVaultHealthModal()
 
 	// 6. AI Editorial Margin Review Cards + 1-click [转为修订建议] -> inline diff proposal!
-	state.aiConfig.Provider = "openai"
-	state.aiConfig.BaseURL = reviewSSE.URL + "/v1"
-	state.aiConfig.APIKey = "test-review-key"
-	state.aiConfig.Model = "gpt-4o-mini"
-	state.aiChatWidth = 340
+	state.ai.config.Provider = "openai"
+	state.ai.config.BaseURL = reviewSSE.URL + "/v1"
+	state.ai.config.APIKey = "test-review-key"
+	state.ai.config.Model = "gpt-4o-mini"
+	state.ai.chatWidth = 340
 	state.runAIEditorialReview()
 
 	deadline := time.Now().Add(4 * time.Second)

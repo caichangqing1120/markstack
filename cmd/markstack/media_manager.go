@@ -46,21 +46,21 @@ func (state *model) openMediaManager() {
 	if !state.prepareDocumentNavigation() {
 		return
 	}
-	panel := &state.mediaManager
+	panel := &state.media.manager
 	panel.open, panel.orphans = true, false
 	panel.root = state.session.Root
 	state.scanMedia(false)
 }
 
 func (state *model) closeMediaManager() {
-	panel := &state.mediaManager
+	panel := &state.media.manager
 	panel.scan.stop()
 	trash := panel.trash
 	*panel = mediaManager{trash: trash}
 }
 
 func (state *model) scanMedia(recheck bool) {
-	panel := &state.mediaManager
+	panel := &state.media.manager
 	panel.confirming, panel.rechecking = false, recheck
 	if !recheck {
 		panel.selected = make(map[string]bool)
@@ -90,7 +90,7 @@ func (state *model) mediaDraftsPending() bool {
 }
 
 func (state *model) drainMediaManager() {
-	panel := &state.mediaManager
+	panel := &state.media.manager
 	if !panel.open {
 		return
 	}
@@ -143,7 +143,7 @@ func (state *model) drainMediaManager() {
 }
 
 func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	panel := &state.mediaManager
+	panel := &state.media.manager
 	if !panel.open {
 		return
 	}
@@ -245,7 +245,7 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 }
 
 func (state *model) paintMediaRows(canvas *gfx.Canvas, palette colors) {
-	panel := &state.mediaManager
+	panel := &state.media.manager
 	rows := panel.result.Referenced
 	if panel.orphans {
 		rows = panel.result.Orphans
@@ -319,7 +319,7 @@ func (state *model) paintMediaRows(canvas *gfx.Canvas, palette colors) {
 }
 
 func (state *model) allTrashableOrphansSelected() bool {
-	panel := &state.mediaManager
+	panel := &state.media.manager
 	trashableCount := 0
 	for _, image := range panel.result.Orphans {
 		if image.Trashable() {
@@ -333,7 +333,7 @@ func (state *model) allTrashableOrphansSelected() bool {
 }
 
 func (state *model) toggleSelectAllOrphans() {
-	panel := &state.mediaManager
+	panel := &state.media.manager
 	if state.allTrashableOrphansSelected() {
 		clear(panel.selected)
 		return

@@ -186,13 +186,13 @@ func TestRenderedEmptyParagraphRejectsUnsafeCachedTargets(test *testing.T) {
 			}
 			current := state.session.Current()
 			state.deactivateRenderedView(current)
-			if state.rich.input != nil || state.rich.active || state.rich.emptyTarget == nil {
+			if state.rich.input != nil || state.rich.active || state.rich.virtualBlock.emptyTarget == nil {
 				context.Fatal("deactivation did not retain only the empty slot metadata")
 			}
-			target := state.rich.emptyTarget
+			target := state.rich.virtualBlock.emptyTarget
 			switch mutation {
 			case "missing":
-				state.rich.emptyTarget = nil
+				state.rich.virtualBlock.emptyTarget = nil
 			case "document":
 				state.rich.documentID++
 			case "source":

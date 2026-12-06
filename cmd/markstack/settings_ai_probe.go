@@ -18,7 +18,7 @@ import (
 )
 
 func (state *model) testAIProvider() {
-	form := state.aiForm
+	form := state.ai.form
 	if form == nil || form.composing() {
 		return
 	}
@@ -47,7 +47,7 @@ func (state *model) testAIProvider() {
 		if !state.aiEnabled() {
 			return
 		}
-		cfg = state.aiConfig
+		cfg = state.ai.config
 	}
 	state.testAIMCPConnection(func(ctx context.Context) (string, error) {
 		return "", aiclient.TestConnection(ctx, cfg)
@@ -55,18 +55,18 @@ func (state *model) testAIProvider() {
 }
 
 func (state *model) testExternalMCPSource(index int) {
-	if state.aiForm == nil || index < 0 || index >= len(state.aiConfig.MCPServers) {
+	if state.ai.form == nil || index < 0 || index >= len(state.ai.config.MCPServers) {
 		return
 	}
-	cfg := state.aiConfig.MCPServers[index]
-	if state.mcpClientManager == nil {
-		state.mcpClientManager = new(mcpclient.Manager)
+	cfg := state.ai.config.MCPServers[index]
+	if state.mcp.clientManager == nil {
+		state.mcp.clientManager = new(mcpclient.Manager)
 	}
-	manager := state.mcpClientManager
+	manager := state.mcp.clientManager
 	state.testAIMCPConnection(func(ctx context.Context) (string, error) {
 		count, err := manager.TestServer(ctx, cfg)
 		return strconv.Itoa(count), err
-	}, state.aiConfig.Secrets()...)
+	}, state.ai.config.Secrets()...)
 }
 
 func (state *model) testAIMCPConnection(test func(context.Context) (string, error), secrets ...string) {
@@ -80,7 +80,7 @@ func (state *model) testAIMCPConnection(test func(context.Context) (string, erro
 }
 
 func (state *model) runAIMCPCheck(pending string, test func(context.Context) (string, error), success func(string) string, secrets ...string) {
-	form := state.aiForm
+	form := state.ai.form
 	if form.cancelTest != nil {
 		form.cancelTest()
 	}
@@ -98,7 +98,7 @@ func (state *model) runAIMCPCheck(pending string, test func(context.Context) (st
 		count, err := test(ctx)
 		elapsed := max(int64(1), time.Since(started).Milliseconds())
 		_ = state.dispatchUI(ctx, func() {
-			if state.aiForm != form || form.testSequence != sequence {
+			if state.ai.form != form || form.testSequence != sequence {
 				return
 			}
 			form.cancelTest = nil
@@ -120,7 +120,7 @@ func (state *model) runAIMCPCheck(pending string, test func(context.Context) (st
 }
 
 func (state *model) detectCLI() {
-	form := state.aiForm
+	form := state.ai.form
 	if form == nil {
 		return
 	}
@@ -133,7 +133,7 @@ func (state *model) detectCLI() {
 	if !state.startAIMCPWork(func(ctx context.Context) {
 		path, err := aiclient.CLIExecutablePath(provider, customPath)
 		_ = state.dispatchUI(ctx, func() {
-			if state.aiForm != form || form.detectSequence != sequence || provider != form.provider || customPath != form.value(aiCLIPathID) {
+			if state.ai.form != form || form.detectSequence != sequence || provider != form.provider || customPath != form.value(aiCLIPathID) {
 				return
 			}
 			if err != nil {
@@ -152,8 +152,8 @@ func (state *model) detectCLI() {
 }
 
 func (state *model) autoFetchCLIModelsForActive() {
-	form := state.aiForm
-	cfg := state.aiConfig
+	form := state.ai.form
+	cfg := state.ai.config
 	if form == nil || !aiclient.IsCLIProvider(cfg.Provider) || form.modelFetching || len(form.models) > 0 {
 		return
 	}
@@ -169,7 +169,7 @@ func (state *model) autoFetchCLIModelsForActive() {
 			return
 		}
 		_ = state.dispatchUI(ctx, func() {
-			if state.aiForm != form || form.detectSequence != sequence || state.aiConfig.Provider != provider || state.aiConfig.CLIPath != customPath {
+			if state.ai.form != form || form.detectSequence != sequence || state.ai.config.Provider != provider || state.ai.config.CLIPath != customPath {
 				return
 			}
 			state.fetchAIModels(true)
@@ -178,7 +178,7 @@ func (state *model) autoFetchCLIModelsForActive() {
 }
 
 func (state *model) fetchAIModels(auto bool) {
-	form := state.aiForm
+	form := state.ai.form
 	if form == nil {
 		return
 	}
@@ -195,7 +195,7 @@ func (state *model) fetchAIModels(auto bool) {
 	if !state.aiEnabled() {
 		return
 	}
-	cfg := state.aiConfig
+	cfg := state.ai.config
 	if form.cancelModelFetch != nil {
 		form.cancelModelFetch()
 	}
@@ -220,7 +220,7 @@ func (state *model) fetchAIModels(auto bool) {
 		defer cancel()
 		catalog, err := aiclient.DiscoverModels(ctx, cfg)
 		_ = state.dispatchUI(ctx, func() {
-			if state.aiForm != form || form.modelSequence != sequence {
+			if state.ai.form != form || form.modelSequence != sequence {
 				return
 			}
 			form.cancelModelFetch = nil
@@ -287,7 +287,7 @@ func (state *model) fetchAIModels(auto bool) {
 }
 
 func (state *model) resetAITestOnly() {
-	form := state.aiForm
+	form := state.ai.form
 	if form == nil {
 		return
 	}
@@ -307,7 +307,7 @@ func (state *model) resetAITestOnly() {
 }
 
 func (state *model) resetAIProbe() {
-	form := state.aiForm
+	form := state.ai.form
 	if form == nil {
 		return
 	}
@@ -326,7 +326,7 @@ func (state *model) resetAIProbe() {
 }
 
 func (state *model) useAIProfile(id string) {
-	cfg := state.aiConfig
+	cfg := state.ai.config
 	index := slices.IndexFunc(cfg.Providers, func(profile aiclient.AIProviderProfile) bool {
 		return profile.ID == id
 	})
@@ -338,17 +338,17 @@ func (state *model) useAIProfile(id string) {
 	cfg.ActiveProviderID = target.ID
 	if state.saveAIConfig(cfg) {
 		state.resetAIProbe()
-		if state.aiForm != nil {
-			state.aiForm.setField(aiModelID, state.aiConfig.Model)
+		if state.ai.form != nil {
+			state.ai.form.setField(aiModelID, state.ai.config.Model)
 		}
-		if aiclient.IsCLIProvider(state.aiConfig.Provider) {
+		if aiclient.IsCLIProvider(state.ai.config.Provider) {
 			state.autoFetchCLIModelsForActive()
 		}
 	}
 }
 
 func (state *model) deleteAIProfile(index int) {
-	cfg := state.aiConfig
+	cfg := state.ai.config
 	if index < 0 || index >= len(cfg.Providers) {
 		return
 	}
@@ -360,14 +360,14 @@ func (state *model) deleteAIProfile(index int) {
 	}
 	if state.saveAIConfig(cfg) && active {
 		state.resetAIProbe()
-		if state.aiForm != nil {
-			state.aiForm.setField(aiModelID, "")
+		if state.ai.form != nil {
+			state.ai.form.setField(aiModelID, "")
 		}
 	}
 }
 
 func (state *model) addExternalMCPSource() {
-	form := state.aiForm
+	form := state.ai.form
 	source := aiclient.MCPServerConfig{ID: newMCPRequestID(), Name: form.value(mcpExternalNameID), Transport: form.transport, Enabled: true, TimeoutSeconds: 15}
 	var overridesErr error
 	if source.Transport == "http" {
@@ -385,7 +385,7 @@ func (state *model) addExternalMCPSource() {
 		state.aiMCPFeedback(overridesErr.Error())
 		return
 	}
-	cfg := state.aiConfig
+	cfg := state.ai.config
 	cfg.MCPServers = append(slices.Clone(cfg.MCPServers), source)
 	if state.saveAIConfig(cfg) {
 		form.subview = aiSubviewNone
@@ -398,7 +398,7 @@ func (state *model) addExternalMCPSource() {
 }
 
 func (state *model) changeExternalMCPSource(index int, remove bool) {
-	cfg := state.aiConfig
+	cfg := state.ai.config
 	if index < 0 || index >= len(cfg.MCPServers) {
 		return
 	}
@@ -412,7 +412,7 @@ func (state *model) changeExternalMCPSource(index int, remove bool) {
 }
 
 func (state *model) copyMCPStdioConfig() {
-	data, err := mcpStdioConfig(state.aiForm.clientTarget)
+	data, err := mcpStdioConfig(state.ai.form.clientTarget)
 	if err == nil {
 		err = app.SetClipboardText(data)
 	}
@@ -420,7 +420,7 @@ func (state *model) copyMCPStdioConfig() {
 		state.aiMCPFeedback(state.local("无法复制 MCP 配置", "Could not copy MCP configuration"))
 		return
 	}
-	state.aiMCPFeedback(state.local("已复制 ", "Copied ") + mcpClientLabel(state.aiForm.clientTarget) + state.local(" 配置", " config"))
+	state.aiMCPFeedback(state.local("已复制 ", "Copied ") + mcpClientLabel(state.ai.form.clientTarget) + state.local(" 配置", " config"))
 }
 
 func mcpStdioConfig(target string) (string, error) {
@@ -464,9 +464,9 @@ func mcpStdioConfig(target string) (string, error) {
 }
 
 func (state *model) copyMCPHTTPAddress() {
-	address := "http://127.0.0.1:" + strconv.Itoa(state.aiConfig.ServerPort) + "/mcp"
-	if state.mcpServer != nil {
-		address = state.mcpServer.URL()
+	address := "http://127.0.0.1:" + strconv.Itoa(state.ai.config.ServerPort) + "/mcp"
+	if state.mcp.server != nil {
+		address = state.mcp.server.URL()
 	}
 	if err := app.SetClipboardText(address); err != nil {
 		state.aiMCPFeedback(state.local("无法复制 HTTP 地址", "Could not copy HTTP address"))
@@ -476,10 +476,10 @@ func (state *model) copyMCPHTTPAddress() {
 }
 
 func (state *model) resetMCPToken() {
-	if state.mcpServer == nil {
+	if state.mcp.server == nil {
 		return
 	}
-	if err := state.mcpServer.ResetToken(); err != nil {
+	if err := state.mcp.server.ResetToken(); err != nil {
 		state.aiMCPFeedback(aiclient.RedactError(err))
 		return
 	}
@@ -522,7 +522,7 @@ var cliChoices = []struct{ value, label, detail string }{
 }
 
 func (state *model) pickAPIPreset(value string) {
-	form := state.aiForm
+	form := state.ai.form
 	for _, preset := range apiPresets {
 		if preset.id != value {
 			continue
@@ -543,7 +543,7 @@ func (state *model) pickAPIPreset(value string) {
 }
 
 func (state *model) pickCLI(value string) {
-	form := state.aiForm
+	form := state.ai.form
 	if form.provider != value {
 		state.resetAITestOnly()
 		form.provider = value
@@ -671,9 +671,9 @@ func aiProtocolShortLabel(protocol string) string {
 }
 
 func (state *model) aiDisplayProviders() []aiclient.AIProviderProfile {
-	profiles := state.aiConfig.Providers
-	if state.aiConfig.ActiveProviderID == "" && state.aiConfig.Provider != "" && state.aiConfig.Provider != "disabled" {
-		legacy := state.aiConfig.Profile(aiLegacyProfile)
+	profiles := state.ai.config.Providers
+	if state.ai.config.ActiveProviderID == "" && state.ai.config.Provider != "" && state.ai.config.Provider != "disabled" {
+		legacy := state.ai.config.Profile(aiLegacyProfile)
 		if legacy.Name == "" {
 			legacy.Name = defaultProfileDisplayName(state.local, legacy)
 		}
@@ -686,8 +686,8 @@ func (state *model) aiDisplayProviders() []aiclient.AIProviderProfile {
 }
 
 func (state *model) activeAIProviderTitle() string {
-	if name := strings.TrimSpace(state.aiConfig.ProviderName); name != "" {
+	if name := strings.TrimSpace(state.ai.config.ProviderName); name != "" {
 		return name
 	}
-	return defaultProfileDisplayName(state.local, state.aiConfig.Profile(""))
+	return defaultProfileDisplayName(state.local, state.ai.config.Profile(""))
 }

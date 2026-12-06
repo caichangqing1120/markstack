@@ -49,7 +49,7 @@ func typographySession(t *testing.T, night bool, viewport int) (*model, *app.Dri
 		t.Skip("platform text engine unavailable")
 	}
 	state := newModel()
-	state.sidebarWidth = 270
+	state.chrome.sidebarWidth = 270
 	state.dark = night
 	state.session.Current().Replace(markdownTypographySource)
 	var canvas gfx.Canvas
@@ -165,9 +165,9 @@ func TestMarkdownTypographyRolesShareMeasuredMetrics(t *testing.T) {
 					if !state.rich.active || state.rich.index != role.block {
 						t.Fatalf("block %d did not become the active editor: active=%v index=%d", role.block, state.rich.active, state.rich.index)
 					}
-					if !typographyNear(state.rich.wrapSize, size) || !typographyNear(state.rich.wrapWeight, weight) || !typographyNear(state.rich.wrapLineHeight, lineHeight) {
+					if !typographyNear(state.rich.wrapSize, size) || !typographyNear(state.rich.wrapCache.weight, weight) || !typographyNear(state.rich.wrapCache.lineHeight, lineHeight) {
 						t.Fatalf("active editor style size=%v weight=%v line=%v, reading size=%v weight=%v line=%v",
-							state.rich.wrapSize, state.rich.wrapWeight, state.rich.wrapLineHeight, size, weight, lineHeight)
+							state.rich.wrapSize, state.rich.wrapCache.weight, state.rich.wrapCache.lineHeight, size, weight, lineHeight)
 					}
 					if !typographyNear(state.rich.wrapWidth, readingWidth) {
 						t.Fatalf("active editor width=%v, reading width=%v", state.rich.wrapWidth, readingWidth)

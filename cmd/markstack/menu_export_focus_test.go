@@ -66,7 +66,7 @@ func TestMenuExportRestoresEditingFocus(test *testing.T) {
 					if err := driver.Pump(); err != nil {
 						context.Fatal(err)
 					}
-					if state.fileMenuOpen || state.session.Current() != current || current.Path != source || owner.editor(state) != input || input.Selection() != selection || input.Caret() != caret {
+					if state.chrome.fileMenuOpen || state.session.Current() != current || current.Path != source || owner.editor(state) != input || input.Selection() != selection || input.Caret() != caret {
 						context.Fatal("export changed document, editor identity or selection")
 					}
 					if current.Text() != changed || !reflect.DeepEqual(state.session.RecoverySnapshot(), recovery) {
@@ -125,7 +125,7 @@ func TestMenuExportDoesNotStealFindFocus(test *testing.T) {
 	if _, requested := driver.LastSaveFileRequest(); !requested {
 		test.Fatal("export did not open the picker")
 	}
-	if !state.findOpen || state.fileMenuEditor(driver.Snapshot().Focused) != nil {
+	if !state.find.open || state.fileMenuEditor(driver.Snapshot().Focused) != nil {
 		test.Fatal("export closed Find or moved focus into an editor")
 	}
 }
@@ -133,7 +133,7 @@ func TestMenuExportDoesNotStealFindFocus(test *testing.T) {
 func TestFileMenuEditingActionDoesNotRestoreReplacedEditor(test *testing.T) {
 	state, _, _, _, _ := openMenuSaveFixture(test, cancelCompositionCases[0], "lf")
 	state.rememberFileMenuEditingFocus(richInputID)
-	if state.fileMenuReturnFocus.editor == nil {
+	if state.chrome.fileMenuReturnFocus.editor == nil {
 		test.Fatal("fixture editing focus was not captured")
 	}
 	state.runFileMenuEditingAction(func() {
@@ -163,7 +163,7 @@ func TestMenuExportRefusalKeepsCompositionFocus(test *testing.T) {
 				focus := compositionFocusByCase[owner.name]
 				clickID(context, driver, fileMenuID)
 				clickID(context, driver, format.item)
-				if state.fileMenuOpen || !strings.Contains(state.message, "再导出 "+format.name) {
+				if state.chrome.fileMenuOpen || !strings.Contains(state.message, "再导出 "+format.name) {
 					context.Fatalf("unexpected export refusal: %q", state.message)
 				}
 				if _, requested := driver.LastSaveFileRequest(); requested {

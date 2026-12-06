@@ -103,14 +103,14 @@ func TestRenderedHeadingMenuEscapeReturnsToEditor(t *testing.T) {
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
 	clickID(t, driver, headingMenuID)
-	if state.formatMenu.trigger != headingMenuID {
+	if state.chrome.formatMenu.trigger != headingMenuID {
 		t.Fatal("heading menu did not open")
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if !state.formatMenu.trigger.IsZero() || driver.Snapshot().Focused != richInputID {
-		t.Fatalf("Escape left heading menu open=%v focus=%v", state.formatMenu.trigger, driver.Snapshot().Focused)
+	if !state.chrome.formatMenu.trigger.IsZero() || driver.Snapshot().Focused != richInputID {
+		t.Fatalf("Escape left heading menu open=%v focus=%v", state.chrome.formatMenu.trigger, driver.Snapshot().Focused)
 	}
 }
 
@@ -121,8 +121,8 @@ func TestRenderedHeadingMenuClosesOnAnotherBlock(t *testing.T) {
 	clickID(t, driver, renderedRows.At(0))
 	clickID(t, driver, headingMenuID)
 	clickID(t, driver, renderedRows.At(1))
-	if !state.formatMenu.trigger.IsZero() || !state.rich.active || state.rich.index != 1 {
-		t.Fatalf("menu remained after block navigation: open=%v row=%d", state.formatMenu.trigger, state.rich.index)
+	if !state.chrome.formatMenu.trigger.IsZero() || !state.rich.active || state.rich.index != 1 {
+		t.Fatalf("menu remained after block navigation: open=%v row=%d", state.chrome.formatMenu.trigger, state.rich.index)
 	}
 }
 
@@ -135,7 +135,7 @@ func TestRenderedHeadingMenuClosesOnBlankClick(t *testing.T) {
 	if err := driver.Click(650, 95); err != nil {
 		t.Fatal(err)
 	}
-	if !state.formatMenu.trigger.IsZero() {
+	if !state.chrome.formatMenu.trigger.IsZero() {
 		t.Fatal("blank click left heading menu open")
 	}
 }
@@ -213,8 +213,8 @@ func TestRenderedWholeParagraphLinkAppliesSafeURL(t *testing.T) {
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(1))
 	clickID(t, driver, linkBlockID)
-	if !state.linkOpen || driver.Snapshot().Focused != linkInputID {
-		t.Fatalf("link input not focused: open=%v focused=%v", state.linkOpen, driver.Snapshot().Focused)
+	if !state.chrome.linkOpen || driver.Snapshot().Focused != linkInputID {
+		t.Fatalf("link input not focused: open=%v focused=%v", state.chrome.linkOpen, driver.Snapshot().Focused)
 	}
 	if err := driver.Type("https://example.com/doc"); err != nil {
 		t.Fatal(err)
@@ -222,8 +222,8 @@ func TestRenderedWholeParagraphLinkAppliesSafeURL(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.session.Current().Text(); got != "# Title\r\n\r\n[Body](https://example.com/doc)\r\n\r\nTail\r\n" || state.mode != renderedMode || state.linkOpen {
-		t.Fatalf("link action mode=%v open=%v source=%q", state.mode, state.linkOpen, got)
+	if got := state.session.Current().Text(); got != "# Title\r\n\r\n[Body](https://example.com/doc)\r\n\r\nTail\r\n" || state.mode != renderedMode || state.chrome.linkOpen {
+		t.Fatalf("link action mode=%v open=%v source=%q", state.mode, state.chrome.linkOpen, got)
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 's'); err != nil {
 		t.Fatal(err)
@@ -247,13 +247,13 @@ func TestRenderedLinkRejectsUnsafeAddressAndCanCancel(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if !state.linkOpen || state.session.Current().Text() != "Body\n" {
-		t.Fatalf("unsafe link changed source=%q open=%v", state.session.Current().Text(), state.linkOpen)
+	if !state.chrome.linkOpen || state.session.Current().Text() != "Body\n" {
+		t.Fatalf("unsafe link changed source=%q open=%v", state.session.Current().Text(), state.chrome.linkOpen)
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.linkOpen || state.session.Current().Text() != "Body\n" {
+	if state.chrome.linkOpen || state.session.Current().Text() != "Body\n" {
 		t.Fatal("canceling link changed document")
 	}
 }
@@ -284,8 +284,8 @@ func TestRenderedWholeBlockFormattingShortcuts(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'k'); err != nil {
 		t.Fatal(err)
 	}
-	if !state.linkOpen || driver.Snapshot().Focused != linkInputID || state.session.Current().Text() != "Body\n" {
-		t.Fatalf("Cmd+K open=%v source=%q", state.linkOpen, state.session.Current().Text())
+	if !state.chrome.linkOpen || driver.Snapshot().Focused != linkInputID || state.session.Current().Text() != "Body\n" {
+		t.Fatalf("Cmd+K open=%v source=%q", state.chrome.linkOpen, state.session.Current().Text())
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'b'); err != nil {
 		t.Fatal(err)

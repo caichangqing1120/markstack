@@ -120,8 +120,8 @@ func TestNightMarkdownHeadingEditingKeepsReaderGeometryAndSourceBytes(t *testing
 	if err := driver.Click(reader.Bounds.X+1, reader.Bounds.Y+reader.Bounds.Height/2); err != nil {
 		t.Fatal(err)
 	}
-	if !state.rich.active || state.rich.rect.Y != reader.Bounds.Y || state.rich.wrapSize != 40 || state.rich.wrapLineHeight != 44 {
-		t.Fatalf("Night input moved: reader=%+v rect=%+v size/line=%v/%v active=%v", reader.Bounds, state.rich.rect, state.rich.wrapSize, state.rich.wrapLineHeight, state.rich.active)
+	if !state.rich.active || state.rich.rect.Y != reader.Bounds.Y || state.rich.wrapSize != 40 || state.rich.wrapCache.lineHeight != 44 {
+		t.Fatalf("Night input moved: reader=%+v rect=%+v size/line=%v/%v active=%v", reader.Bounds, state.rich.rect, state.rich.wrapSize, state.rich.wrapCache.lineHeight, state.rich.active)
 	}
 	if err := driver.Type("X"); err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func TestNightMarkdownStyledHeadingPreeditKeepsItsColorAndMarkup(t *testing.T) {
 	if err := driver.Compose("pin"); err != nil {
 		t.Fatal(err)
 	}
-	if !state.rich.mixed || state.session.Current().Text() != source {
+	if !state.rich.wrapCache.mixed || state.session.Current().Text() != source {
 		t.Fatal("Night preedit flattened the styled heading or changed committed source")
 	}
 	headingColor := ui.RGB(222, 222, 222)
@@ -261,7 +261,7 @@ func TestNightMarkdownDetailsMatchMeasuredGeometryAndPalette(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state, driver := testDriver(t)
-			state.sidebarWidth, state.dark = test.sidebar, test.dark
+			state.chrome.sidebarWidth, state.dark = test.sidebar, test.dark
 			state.session.Current().Replace(source)
 			if err := driver.Resize(test.width, 780); err != nil {
 				t.Fatal(err)
@@ -490,8 +490,8 @@ func TestNightMarkdownEmptyParagraphFirstCharacterStaysOnItsLine(t *testing.T) {
 				if firstY != inputY || firstLine != 26 {
 					t.Fatalf("first character line=%v/%v want %v/26", firstY, firstLine, inputY)
 				}
-				if state.rich.rect.Y != inputY || state.rich.wrapSize != 16 || state.rich.wrapLineHeight != 26 {
-					t.Fatalf("Night body input metrics moved: rect=%+v size/line=%v/%v", state.rich.rect, state.rich.wrapSize, state.rich.wrapLineHeight)
+				if state.rich.rect.Y != inputY || state.rich.wrapSize != 16 || state.rich.wrapCache.lineHeight != 26 {
+					t.Fatalf("Night body input metrics moved: rect=%+v size/line=%v/%v", state.rich.rect, state.rich.wrapSize, state.rich.wrapCache.lineHeight)
 				}
 				if err := driver.Type(" continued"); err != nil {
 					t.Fatal(err)

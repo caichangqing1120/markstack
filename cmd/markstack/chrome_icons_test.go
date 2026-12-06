@@ -67,8 +67,8 @@ func TestCobaltFileMenuArrowNavigationAndActivation(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.fileMenuOpen || len(state.session.Tabs) != 2 {
-		t.Fatalf("template keyboard activation: menu=%v tabs=%d", state.fileMenuOpen, len(state.session.Tabs))
+	if state.chrome.fileMenuOpen || len(state.session.Tabs) != 2 {
+		t.Fatalf("template keyboard activation: menu=%v tabs=%d", state.chrome.fileMenuOpen, len(state.session.Tabs))
 	}
 }
 
@@ -133,13 +133,13 @@ func TestCobaltMenuDismissalDoesNotActivateBackground(t *testing.T) {
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.fileMenuOpen || driver.Snapshot().Focused != fileMenuID {
-		t.Fatalf("Escape menu=%v focus=%v", state.fileMenuOpen, driver.Snapshot().Focused)
+	if state.chrome.fileMenuOpen || driver.Snapshot().Focused != fileMenuID {
+		t.Fatalf("Escape menu=%v focus=%v", state.chrome.fileMenuOpen, driver.Snapshot().Focused)
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, newFileID)
-	if state.fileMenuOpen || len(state.session.Tabs) != 1 {
-		t.Fatalf("outside dismissal activated background: menu=%v tabs=%d", state.fileMenuOpen, len(state.session.Tabs))
+	if state.chrome.fileMenuOpen || len(state.session.Tabs) != 1 {
+		t.Fatalf("outside dismissal activated background: menu=%v tabs=%d", state.chrome.fileMenuOpen, len(state.session.Tabs))
 	}
 }
 

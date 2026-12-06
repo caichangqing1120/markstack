@@ -41,19 +41,19 @@ func (rich *renderedEditor) emptyTargetSnapshot(current *session.Document) *rend
 		return nil
 	}
 	if !rich.active {
-		return rich.emptyTarget
+		return rich.virtualBlock.emptyTarget
 	}
 	if !rich.virtual || rich.index < 0 || rich.block.Kind != markdownedit.Paragraph || rich.input == nil || rich.input.String() != "" ||
-		rich.virtualStart < 0 || rich.virtualEnd < rich.virtualStart || rich.virtualEnd > len(rich.source) ||
-		strings.Trim(rich.source[rich.virtualStart:rich.virtualEnd], "\r\n") != "" {
+		rich.virtualBlock.start < 0 || rich.virtualBlock.end < rich.virtualBlock.start || rich.virtualBlock.end > len(rich.source) ||
+		strings.Trim(rich.source[rich.virtualBlock.start:rich.virtualBlock.end], "\r\n") != "" {
 		return nil
 	}
 	if _, composing := rich.input.Composition(); composing {
 		return nil
 	}
 	return &renderedEmptyTarget{
-		index: rich.index, start: rich.virtualStart, end: rich.virtualEnd, depth: rich.virtualDepth,
-		insert: strings.Clone(rich.virtualInsert),
+		index: rich.index, start: rich.virtualBlock.start, end: rich.virtualBlock.end, depth: rich.virtualBlock.depth,
+		insert: strings.Clone(rich.virtualBlock.insert),
 	}
 }
 func (state *model) restoreRenderedEmptyTarget(current *session.Document) {
@@ -106,8 +106,8 @@ func (rich *renderedEditor) virtualState() *renderedVirtualState {
 		return nil
 	}
 	return &renderedVirtualState{
-		kind: rich.block.Kind, start: rich.virtualStart, end: rich.virtualEnd,
-		suffix: strings.Clone(rich.virtualSuffix), insert: strings.Clone(rich.virtualInsert), depth: rich.virtualDepth, literal: rich.virtualLiteral,
+		kind: rich.block.Kind, start: rich.virtualBlock.start, end: rich.virtualBlock.end,
+		suffix: strings.Clone(rich.virtualBlock.suffix), insert: strings.Clone(rich.virtualBlock.insert), depth: rich.virtualBlock.depth, literal: rich.virtualBlock.literal,
 	}
 }
 func (state *model) restoreRenderedStructureView(index, caret int, virtual *renderedVirtualState) bool {
@@ -173,8 +173,10 @@ func newRenderedVirtualEditor(documentID int, source string, index, caret int, v
 	rich := renderedEditor{
 		active: true, virtual: true, index: index, documentID: documentID, source: source,
 		input: text.NewEditor(value), block: markdownedit.Block{Kind: virtual.kind},
-		virtualStart: virtual.start, virtualEnd: virtual.end, virtualSuffix: virtual.suffix,
-		virtualInsert: virtual.insert, virtualDepth: virtual.depth, virtualLiteral: virtual.literal,
+		virtualBlock: renderedVirtualBlock{
+			start: virtual.start, end: virtual.end, suffix: virtual.suffix,
+			insert: virtual.insert, depth: virtual.depth, literal: virtual.literal,
+		},
 	}
 	if next, err := virtualBlockSource(&rich, value); err != nil || string(next) != source {
 		return renderedEditor{}, false

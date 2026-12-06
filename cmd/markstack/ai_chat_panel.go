@@ -112,9 +112,9 @@ func (state *model) selectRightPane(tab string) {
 		state.restoreAIChatFocus()
 	}
 	state.aiChat.selected = tab == "ai"
-	state.backlinks.selected = tab == "backlinks"
+	state.panels.backlinks.selected = tab == "backlinks"
 	state.tags.selected = tab == "tags"
-	state.backlinks.rows, state.tags.rows, state.outlinePanel.rowsRect = ui.Rect{}, ui.Rect{}, ui.Rect{}
+	state.panels.backlinks.rows, state.tags.rows, state.outlinePanel.rowsRect = ui.Rect{}, ui.Rect{}, ui.Rect{}
 	if state.aiChat.selected {
 		state.closeAIBar()
 		state.closeMCPPicker()
@@ -141,14 +141,14 @@ func (state *model) toggleOutlinePane() {
 }
 
 func (state *model) restoreAIChatFocus() {
-	if state.mcpPicker != nil && state.mcpPicker.returnFocus == aiChatInputID {
+	if state.mcp.picker != nil && state.mcp.picker.returnFocus == aiChatInputID {
 		state.closeMCPPicker()
 	}
 	state.focusRequest = state.aiDocumentFocus()
 }
 
 func (state *model) focusAIChatControl(canvas *gfx.Canvas, id gfx.ID) {
-	if state.focusRequest == aiChatInputID && state.aiChatVisible() && state.mcpPicker == nil {
+	if state.focusRequest == aiChatInputID && state.aiChatVisible() && state.mcp.picker == nil {
 		if _, eventPass := canvas.ClickTarget(); !eventPass {
 			canvas.RequestFocus(id)
 			state.focusRequest = gfx.ID{}
@@ -274,7 +274,7 @@ func (state *model) sendAIChat(prompt string) bool {
 		state.syncMCPResources()
 		refs = slices.Clone(panel.resources)
 	}
-	cfg := state.aiConfig
+	cfg := state.ai.config
 	stream, cancel := context.WithCancel(context.Background())
 	endStream := state.beginAIStream()
 	panel.cancel = func() { cancel(); endStream() }
@@ -287,7 +287,7 @@ func (state *model) sendAIChat(prompt string) bool {
 		aiChatMessage{role: "user", text: prompt},
 		aiChatMessage{role: "assistant", streaming: true, stage: aiclient.StageConnecting, providerLabel: state.activeAIStatusLabel(), startedAt: time.Now(), citations: citations},
 	)
-	if !state.startAIStream(stream, cancel, cfg, state.mcpClientManager, refs, req, func(update aiStreamUpdate) {
+	if !state.startAIStream(stream, cancel, cfg, state.mcp.clientManager, refs, req, func(update aiStreamUpdate) {
 		if panel.seq != seq || panel.cancel == nil {
 			return
 		}

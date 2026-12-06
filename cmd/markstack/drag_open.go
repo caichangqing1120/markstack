@@ -12,7 +12,7 @@ import (
 )
 
 func (state *model) onFileDrop(event gfx.FileDropEvent) gfx.EventResult {
-	if event.Phase == gfx.FileDropLeave || state.palette.query != nil || state.settingsOpen || state.imageInspector.open || state.mediaManager.open || state.diskWatch.confirm != nil || event.X < 0 || event.X >= state.paneViewport || event.Y < 32 || event.Y >= state.dropHeight || state.session.Pending() != nil || state.fileAction != fileActionNone || state.fileMenuOpen || state.recentOpen {
+	if event.Phase == gfx.FileDropLeave || state.palette.query != nil || state.settingsOpen || state.media.imageInspector.open || state.media.manager.open || state.persistence.diskWatch.confirm != nil || event.X < 0 || event.X >= state.chrome.paneViewport || event.Y < 32 || event.Y >= state.chrome.dropHeight || state.session.Pending() != nil || state.tree.fileAction != fileActionNone || state.chrome.fileMenuOpen || state.persistence.recentOpen {
 		return gfx.EventResult{}
 	}
 	if state.pendingCompositionFocus() != (gfx.ID{}) {
@@ -81,7 +81,7 @@ func (state *model) handleDroppedPaths(paths []string, x, y float32) error {
 		}
 		if changed {
 			state.cancelWorkspaceSearch()
-			state.collapsed = make(map[string]bool)
+			state.tree.collapsed = make(map[string]bool)
 			state.resetDocumentView()
 			state.recordRecentWorkspace(state.session.Root)
 		} else {

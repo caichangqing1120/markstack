@@ -444,22 +444,22 @@ func stripLeadingATXHeadingLine(sec string) string {
 }
 
 func (state *model) isDetailsBlockOpen(docID, blockStart int, defaultOpen bool) bool {
-	if state.detailsOpenState == nil {
+	if state.cards.detailsOpen == nil {
 		return defaultOpen
 	}
 	key := fmt.Sprintf("%d:%d", docID, blockStart)
-	if open, exists := state.detailsOpenState[key]; exists {
+	if open, exists := state.cards.detailsOpen[key]; exists {
 		return open
 	}
 	return defaultOpen
 }
 
 func (state *model) setDetailsBlockOpen(docID, blockStart int, open bool) {
-	if state.detailsOpenState == nil {
-		state.detailsOpenState = make(map[string]bool)
+	if state.cards.detailsOpen == nil {
+		state.cards.detailsOpen = make(map[string]bool)
 	}
 	key := fmt.Sprintf("%d:%d", docID, blockStart)
-	state.detailsOpenState[key] = open
+	state.cards.detailsOpen[key] = open
 	state.preview.layoutKey = previewLayoutKey{}
 	state.invalidator.Invalidate()
 }

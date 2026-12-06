@@ -687,7 +687,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	defer aiSSE.Close()
 
 	state, hs, driver, _ := openV05HeadlessSession(t, 1280, 820)
-	state.dailyNoteClock = time.Date(2026, 12, 5, 9, 30, 0, 0, time.Local)
+	state.aux.dailyNoteClock = time.Date(2026, 12, 5, 9, 30, 0, 0, time.Local)
 	state.preferences.Language = "zh-CN"
 
 	wsRoot := evalPathClean(t.TempDir())

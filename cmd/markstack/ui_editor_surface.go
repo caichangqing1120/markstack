@@ -512,6 +512,11 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	} else {
 		state.preview.Paint(canvas, paint)
 	}
+	if state.mode == renderedMode {
+		canvas.Clip(paint.Clip)
+		paintRenderedSpellUnderlines(state, canvas, x, paint.Y, paint.Clip, activeRichIdx)
+		canvas.Unclip()
+	}
 	state.captureMarkdownLinkHits(canvas, firstHit)
 	if state.preview.clickedImage >= 0 {
 		state.openImageInspector(current, state.preview.clickedImage)

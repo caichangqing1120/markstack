@@ -656,7 +656,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	//           Cross-Platform OS File Association Metadata Verification
 	// =========================================================================
 	state.installGlobalQuickCapture()
-	state.dailyNoteClock = time.Date(2026, 12, 6, 9, 42, 0, 0, time.Local)
+	state.aux.dailyNoteClock = time.Date(2026, 12, 6, 9, 42, 0, 0, time.Local)
 
 	handledShortcut, err := driver.PressGlobalShortcut(quickCaptureGlobalShortcut)
 	if err != nil || !handledShortcut {

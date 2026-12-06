@@ -83,6 +83,8 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "打开备份与同步设置", en: "Open Backup & Sync Settings", run: func() { state.openSettingsSection(settingsSync) }},
 		{zh: "打开实验室设置", en: "Open Labs Settings", run: func() { state.openSettingsSection(settingsLabs) }},
 		{zh: "关于与更新", en: "Open About & Updates", run: func() { state.openSettingsSection(settingsAbout) }},
+		{zh: "帮助：反馈问题…", en: "Help: Send Feedback…", run: func() { openFeedbackIssuePage(state) }},
+		{zh: "帮助：导出本地诊断报告", en: "Help: Export Diagnostic Report", run: func() { exportDiagnosticReport(state) }},
 		{zh: "清理孤立图片", en: "Clean Orphan Images", run: func() { state.openMediaManager(); state.mediaManager.orphans = true }},
 		{zh: "切换侧栏", en: "Toggle Sidebar", shortcut: state.keybindingLabel(keybindings.ViewSidebar), run: func() { state.sidebar = !state.sidebar }},
 		{zh: "切换大纲", en: "Toggle Outline", shortcut: state.keybindingLabel(keybindings.ViewOutline), run: state.toggleOutlinePane},

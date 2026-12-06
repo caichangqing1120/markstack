@@ -408,8 +408,7 @@ type model struct {
 	localHistory          localHistoryModal
 	wikiLink              wikiLinkState
 	snapshots             session.SnapshotStore
-	appliedBodyFont       string
-	dailyNoteClock        time.Time
+	aux                   studioAux
 	refPane               referencePaneState
 	detailsOpenState      map[string]bool
 	csvGridTabs           map[int]csvGridBinding
@@ -730,10 +729,12 @@ func main() {
 }
 
 func runMain() error {
-	if handled, err := updater.RunPatchHelper(os.Args[1:]); handled {
+	processStartupBegin = time.Now()
+	cliArgs, measureStartup := filterStartupArgs(os.Args[1:])
+	if handled, err := updater.RunPatchHelper(cliArgs); handled {
 		return err
 	}
-	if len(os.Args) > 1 && os.Args[1] == "--mcp-stdio" {
+	if len(cliArgs) > 0 && cliArgs[0] == "--mcp-stdio" {
 		var path string
 		if mcpserver.RuntimeEnabled() {
 			path, _ = mcpserver.DefaultRuntimePath()
@@ -744,8 +745,10 @@ func runMain() error {
 		applyPortableEnvironmentIfPresent(exe)
 	}
 	state := newModel()
+	state.aux.measureStartup = measureStartup
+	state.aux.startupBegin = processStartupBegin
 	if os.Getenv("VIVA_HEADLESS") != "1" && os.Getenv("MARKSTACK_MULTI_INSTANCE") != "1" {
-		claim, primary, siErr := singleinstance.SingleInstance("cn.markstack.desktop", os.Args[1:], func(args []string) {
+		claim, primary, siErr := singleinstance.SingleInstance("cn.markstack.desktop", cliArgs, func(args []string) {
 			if len(args) == 0 {
 				return
 			}
@@ -837,13 +840,20 @@ func runMain() error {
 		if store, err := defaultSessionStore(); err != nil {
 			state.message = state.local("会话快照不可用：", "Session snapshot unavailable: ") + err.Error()
 			log.Print(state.message)
-		} else if err := state.enableSessionManifest(store, len(os.Args) == 1 || len(state.session.RecoverySnapshot().Drafts) > 0); err != nil {
+		} else if err := state.enableSessionManifest(store, len(cliArgs) == 0 || len(state.session.RecoverySnapshot().Drafts) > 0); err != nil {
 			state.message = state.local("会话快照不可用：", "Session snapshot unavailable: ") + err.Error()
 			log.Print(state.message)
 		}
 	}
-	if len(os.Args) > 1 {
-		target, err := filepath.Abs(os.Args[1])
+	if preferencesEnabled() && os.Getenv("VIVA_HEADLESS") != "1" {
+		if store, err := defaultPreferencesStore(); err == nil {
+			if cfgDir, dirErr := store.Directory(); dirErr == nil {
+				initRuntimeServices(state, cfgDir, len(state.session.RecoverySnapshot().Drafts))
+			}
+		}
+	}
+	if len(cliArgs) > 0 {
+		target, err := filepath.Abs(cliArgs[0])
 		if err == nil {
 			if info, statErr := os.Stat(target); statErr == nil && !info.IsDir() {
 				if openErr := state.session.OpenMany([]string{target}); openErr != nil {

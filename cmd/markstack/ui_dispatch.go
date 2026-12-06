@@ -234,6 +234,7 @@ func (state *model) shutdownBackground() {
 	if state.session.Root != "" {
 		workspace.CloseVaultDaemon(state.session.Root)
 	}
+	shutdownRuntimeServices(state)
 	state.stopDiskWatch()
 	state.backlinks.scan.stop()
 	state.closeMediaManager()

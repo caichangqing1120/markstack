@@ -139,7 +139,8 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 func (view settingsView) paintWriting(bounds ui.Rect) {
 	local := view.state.local
 	prefs := view.state.preferences
-	card := view.group(bounds, local("写作与编辑", "Writing & Editing"), 5)
+	rowH, subRowH := view.rowH(), view.subRowH()
+	card := view.groupSized(bounds, local("写作与编辑", "Writing & Editing"), 6*rowH+subRowH)
 	stepper := func(index int, size int, label, minus, plus string, decrease, increase gfx.ID, apply func(*session.Preferences, int)) {
 		row := view.row(card, index, label, 116)
 		view.canvas.Rounded(row, radiusMD, view.palette.well)
@@ -162,13 +163,25 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	view.toggle(typewriterToggleID, view.row(card, 3, label, 48), label, prefs.TypewriterMode, func(next *session.Preferences) { next.TypewriterMode = !next.TypewriterMode })
 	label = local("专注模式", "Focus mode")
 	view.toggle(focusModeToggleID, view.row(card, 4, label, 48), label, prefs.FocusMode, func(next *session.Preferences) { next.FocusMode = !next.FocusMode })
-	bounds.Y += view.groupHeight(5, 0) + view.groupGap()
+	spellSub := local("检查英文/西文拼写，自动跳过中文、代码、公式与链接", "Check Latin words; skips CJK, code, math, and links")
+	if view.state.aux.spellChecker != nil && !view.state.aux.spellChecker.Available() {
+		spellSub = local("当前系统不可用：", "Unavailable on this system: ") + view.state.aux.spellChecker.Backend()
+	}
+	spellLabel := local("拼写检查", "Spell check")
+	view.toggle(spellCheckToggleID, view.rowAt(card, card.Y+5*rowH, subRowH, true, spellLabel, spellSub, 48), spellLabel, prefs.SpellCheckEnabled(), func(next *session.Preferences) {
+		next.DisableSpellCheck = !next.DisableSpellCheck
+	})
+	smartLabel := local("智能标点（输入时转换引号/省略号/破折号）", "Smart punctuation (quotes, ellipsis, dashes)")
+	view.toggle(smartPunctToggleID, view.rowAt(card, card.Y+5*rowH+subRowH, rowH, true, smartLabel, "", 48), smartLabel, prefs.SmartPunctuation, func(next *session.Preferences) {
+		next.SmartPunctuation = !next.SmartPunctuation
+	})
+	bounds.Y += view.groupHeight(6, 1) + view.groupGap()
 
 	view.paintReadingThemes(bounds)
 	bounds.Y += view.headingH() + view.swatchesH() + view.groupGap()
 	view.paintTypographyPreview(bounds)
 	bounds.Y += view.typographyPreviewH() + view.groupGap()
-	card = view.group(bounds, local("Markdown 排版", "Markdown layout"), 3)
+	card = view.group(bounds, local("Markdown 排版", "Markdown layout"), 4)
 	bodyFont := prefs.BodyFont
 	if bodyFont == "" {
 		bodyFont = "system"
@@ -193,7 +206,17 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 		{editorWidthWideID, "wide", local("宽屏", "Wide"), ""},
 		{editorWidthFullID, "full", local("全宽", "Full"), ""},
 	}, func(next *session.Preferences, value string) { next.EditorWidth = value })
-	bounds.Y += view.groupHeight(3, 0) + view.groupGap()
+	view.options(view.row(card, 3, local("标点挤压", "Punctuation trim"), settingsLongControl), prefs.EffectivePunctCompression(), []settingOption{
+		{punctCompAllID, "all", local("全部", "All"), local("挤压相邻标点及行首行尾（CLREQ）", "Compress adjacent & edge CJK punctuation (CLREQ)")},
+		{punctCompEdgesID, "edges", local("仅首尾", "Edges"), local("仅挤压行首开始类与行尾结束类标点", "Trim opening/closing punctuation at line edges only")},
+		{punctCompOffID, "off", local("关闭", "Off"), local("关闭标点挤压", "Disable CJK punctuation compression")},
+	}, func(next *session.Preferences, value string) {
+		if value == "all" {
+			value = ""
+		}
+		next.PunctCompression = value
+	})
+	bounds.Y += view.groupHeight(4, 0) + view.groupGap()
 	view.paintPDFExport(bounds)
 }
 

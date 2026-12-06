@@ -13,8 +13,8 @@ import (
 )
 
 func (state *model) currentDailyClock() time.Time {
-	if !state.dailyNoteClock.IsZero() {
-		return state.dailyNoteClock
+	if !state.aux.dailyNoteClock.IsZero() {
+		return state.aux.dailyNoteClock
 	}
 	return time.Now()
 }

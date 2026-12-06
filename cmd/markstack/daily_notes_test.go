@@ -24,7 +24,7 @@ func TestOpenDailyNoteInWorkspaceUsesCustomTemplateAndIdempotentReopen(t *testin
 	if _, err := state.session.RequestWorkspace(root); err != nil {
 		t.Fatal(err)
 	}
-	state.dailyNoteClock = time.Date(2026, 12, 5, 8, 15, 0, 0, time.UTC)
+	state.aux.dailyNoteClock = time.Date(2026, 12, 5, 8, 15, 0, 0, time.UTC)
 
 	state.openDailyNote()
 	if err := driver.Pump(); err != nil {

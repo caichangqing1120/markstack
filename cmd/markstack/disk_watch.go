@@ -321,6 +321,7 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 		canvas.Fill(ui.Rect{X: bar.X, Y: bar.Y + bar.Height - 1, Width: bar.Width, Height: 1}, line)
 		return bar
 	}
+	bounds = paintCrashRecoveryBanner(state, canvas, palette, bounds, reserve)
 	if document.ReadOnly() {
 		bar := reserve(34, palette.bar, palette.border).Inset(gfx.Insets{Left: 14, Right: 14})
 		label := fmt.Sprintf("%s · 前 %d KiB / %.1f MiB", largePreviewText, workspace.LargePreviewSize>>10, float64(document.DiskSize())/(1<<20))

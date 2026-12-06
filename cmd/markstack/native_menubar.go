@@ -430,5 +430,15 @@ func (state *model) buildNativeMenus() []app.Menu {
 	}
 	themeMenu := app.Menu{Title: local("主题", "Themes"), Items: themeItems}
 
-	return []app.Menu{fileMenu, paragraphMenu, formatMenu, viewMenu, themeMenu}
+	helpMenu := app.Menu{
+		Title: local("帮助", "Help"),
+		Items: []app.MenuBarItem{
+			item("打开欢迎指南", "Open Welcome Guide", state.openWelcomeGuide),
+			sep,
+			item("反馈问题…", "Send Feedback…", func() { openFeedbackIssuePage(state) }),
+			item("导出本地诊断报告…", "Export Diagnostic Report…", func() { exportDiagnosticReport(state) }),
+		},
+	}
+
+	return []app.Menu{fileMenu, paragraphMenu, formatMenu, viewMenu, themeMenu, helpMenu}
 }

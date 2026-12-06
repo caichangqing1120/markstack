@@ -91,10 +91,10 @@ func resolveBodyFontFamily(bodyFont string, installed []string) string {
 
 func (state *model) syncNativeBodyFont() {
 	norm := normalizeBodyFont(state.preferences.BodyFont)
-	if norm == state.appliedBodyFont {
+	if norm == state.aux.appliedBodyFont {
 		return
 	}
-	state.appliedBodyFont = norm
+	state.aux.appliedBodyFont = norm
 	if os.Getenv("VIVA_HEADLESS") == "1" {
 		return
 	}

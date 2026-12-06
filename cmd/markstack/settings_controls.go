@@ -151,10 +151,10 @@ func (view settingsView) contentHeight() float32 {
 	const bottomPad = float32(16)
 	switch view.state.settings.section {
 	case settingsWriting:
-		return view.groupHeight(5, 0) + view.groupGap() +
+		return view.groupHeight(6, 1) + view.groupGap() +
 			view.headingH() + view.swatchesH() + view.groupGap() +
 			view.typographyPreviewH() + view.groupGap() +
-			view.groupHeight(3, 0) + view.groupGap() +
+			view.groupHeight(4, 0) + view.groupGap() +
 			view.groupHeight(4, 0) + view.groupGap() +
 			view.groupHeight(2, 0) + bottomPad
 	case settingsShortcuts:

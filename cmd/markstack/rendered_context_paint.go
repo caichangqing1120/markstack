@@ -103,6 +103,24 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		width = max(width, components.ContextMenuItemWidth(canvas, theme, item))
 		height += components.ContextMenuItemHeight(theme, item, rowHeight)
 	}
+	var spellItems []components.ContextMenuItem
+	if target := state.aux.spellMenuTarget; target.active {
+		for i, sugg := range target.suggestions {
+			spellItems = append(spellItems, components.ContextMenuItem{
+				ID: renderedSpellItems.At(i), Label: sugg, Icon: icons.Check,
+			})
+		}
+		spellItems = append(spellItems,
+			components.ContextMenuItem{ID: renderedSpellLearnID, Label: state.local("加入词典", "Add to Dictionary"), Icon: icons.Plus},
+			components.ContextMenuItem{ID: renderedSpellIgnoreID, Label: state.local("忽略此词", "Ignore Word"), Icon: icons.Eraser},
+		)
+	}
+	for _, item := range spellItems {
+		measure(item)
+	}
+	if len(spellItems) > 0 {
+		height += components.DropdownMenuSeparatorHeight
+	}
 	for _, item := range items {
 		measure(item)
 	}
@@ -143,6 +161,12 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	state.renderedContext.tableRect = ui.Rect{}
 	state.renderedContext.insertTrigger = ui.Rect{}
 	state.renderedContext.insertRect = ui.Rect{}
+	if len(spellItems) > 0 {
+		for _, item := range spellItems {
+			menu.AddItem(item)
+		}
+		menu.AddSeparator()
+	}
 	for _, item := range items {
 		menu.AddItem(item)
 	}

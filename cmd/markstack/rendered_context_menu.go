@@ -220,6 +220,7 @@ func (state *model) closeRenderedContextMenu() {
 	state.renderedContext.aiScroll = components.MenuScroll{}
 	state.renderedContext.tablePlaceCaret = false
 	state.renderedContext.codePlaceCaret = false
+	state.aux.spellMenuTarget = spellContextTarget{}
 }
 
 func (state *model) renderedContextValid() bool {
@@ -369,6 +370,28 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 			result := state.performRenderedContextInsert(context, index)
 			state.closeRenderedContextMenu()
 			return result
+		}
+		if index, ok := event.Target.In(renderedSpellItems); ok && event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary {
+			target := state.aux.spellMenuTarget
+			if target.active && index >= 0 && index < len(target.suggestions) {
+				applySpellReplacement(state, target, target.suggestions[index])
+			}
+			state.closeRenderedContextMenu()
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if event.Target == renderedSpellLearnID && event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary {
+			if target := state.aux.spellMenuTarget; target.active {
+				_ = ensureSpellChecker(state).Learn(target.word)
+			}
+			state.closeRenderedContextMenu()
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if event.Target == renderedSpellIgnoreID && event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary {
+			if target := state.aux.spellMenuTarget; target.active {
+				ensureSpellChecker(state).Ignore(target.word)
+			}
+			state.closeRenderedContextMenu()
+			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		if index, ok := event.Target.In(renderedContextItems); ok && event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary {
 			context := *menu
@@ -561,6 +584,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		menu.owner, menu.value, menu.selection = state.rich.input, state.rich.input.String(), state.rich.input.Selection()
 	}
 	menu.open, menu.point, menu.documentID, menu.source = true, ui.Point{X: event.X, Y: event.Y}, current.ID, current.Text()
+	state.aux.spellMenuTarget = resolveSpellMenuTarget(state, *menu)
 	menu.markdown = ""
 	if markdown, ok := state.renderedContextMarkdown(*menu); ok {
 		menu.markdown = markdown

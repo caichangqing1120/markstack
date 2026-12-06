@@ -173,6 +173,8 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}
 	state.paintHoverPagePreview(canvas, theme, palette, viewport)
 	state.paintGutterBlockMenu(canvas, palette, viewport)
+	paintCrashReportModal(state, canvas, palette, viewport)
+	logStartupMeasurementIfNeeded(state)
 	state.paintLocalHistory(canvas, palette, viewport)
 	state.paintSyncConflictModal(canvas, palette, viewport)
 	state.paintVaultHealthModal(canvas, palette, viewport)

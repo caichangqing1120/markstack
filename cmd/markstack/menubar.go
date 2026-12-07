@@ -18,12 +18,14 @@ var (
 	formatMenuID           = controlTree.ID(page, "format-menu")
 	viewMenuID             = controlTree.ID(page, "view-menu")
 	themeMenuID            = controlTree.ID(page, "theme-menu")
+	helpMenuID             = controlTree.ID(page, "help-menu")
 	markdownMenuScope      = controlTree.ID(page, "markdown-menu-scope")
 	markdownMenuBackdropID = controlTree.ID(page, "markdown-menu-backdrop")
 	paragraphItems         = controlTree.Sub(page, controlTree.Name("paragraph-menu-item"))
 	inlineFormatItems      = controlTree.Sub(page, controlTree.Name("format-menu-item"))
 	viewMenuItems          = controlTree.Sub(page, controlTree.Name("view-menu-item"))
 	themeMenuItems         = controlTree.Sub(page, controlTree.Name("theme-menu-item"))
+	helpMenuItems          = controlTree.Sub(page, controlTree.Name("help-menu-item"))
 	calloutItems           = controlTree.Sub(page, controlTree.Name("callout-item"))
 	diagramItems           = controlTree.Sub(page, controlTree.Name("diagram-item"))
 	tableGridCells         = controlTree.Sub(page, controlTree.Name("table-grid-cell"))
@@ -49,7 +51,7 @@ func (item markdownMenuItem) checked(active bool) markdownMenuItem {
 	return item
 }
 
-func (state *model) paintTopMenuTriggers(canvas *gfx.Canvas, palette colors, next func(float32) ui.Rect, widths [4]float32) {
+func (state *model) paintTopMenuTriggers(canvas *gfx.Canvas, palette colors, next func(float32) ui.Rect, widths [5]float32) {
 	menuSize := palette.textSize(12)
 	for i, trigger := range []struct {
 		id     gfx.ID
@@ -60,6 +62,7 @@ func (state *model) paintTopMenuTriggers(canvas *gfx.Canvas, palette colors, nex
 		{formatMenuID, "格式", "Format", icons.Type},
 		{viewMenuID, "显示", "View", icons.Columns2},
 		{themeMenuID, "主题", "Themes", icons.Sun},
+		{helpMenuID, "帮助", "Help", icons.Info},
 	} {
 		width := widths[i]
 		bounds := next(width)
@@ -242,7 +245,12 @@ func (state *model) paragraphMenuItems() []markdownMenuItem {
 		}
 		items = append(items, markdownMenuItem{components.DropdownMenuItem{ID: tableMenuItems.At(index), Label: state.local(option.zh, option.en), Shortcut: shortcut, Disabled: !canEdit}, func() { state.runFormatTableAction(option.action) }})
 	}
-	items = append(items, markdownMenuItem{}, state.formatMenuItem(paragraphItems.At(10), "公式块", "Math block", cmdMathBlock), state.formatMenuItem(paragraphItems.At(11), "代码块", "Code block", cmdCodeBlock))
+	items = append(items, markdownMenuItem{},
+		state.formatMenuItem(paragraphItems.At(10), "公式块", "Math block", cmdMathBlock),
+		state.formatMenuItem(paragraphItems.At(11), "代码块", "Code block", cmdCodeBlock),
+		state.formatMenuItem(paragraphItems.At(31), "Mermaid 流程图", "Mermaid Flowchart", cmdFlowchart),
+		state.formatMenuItem(paragraphItems.At(32), "Mermaid 时序图", "Mermaid Sequence Diagram", cmdSequence),
+	)
 	items = append(items, state.calloutMenuItems()...)
 	items = append(items, markdownMenuItem{})
 	for index, option := range []struct {
@@ -268,7 +276,16 @@ func (state *model) paragraphMenuItems() []markdownMenuItem {
 		}
 		items = append(items, item)
 	}
-	return items
+	quickInsert := markdownMenuItem{
+		option: components.DropdownMenuItem{
+			ID:       paragraphItems.At(33),
+			Label:    state.local("快速插入菜单…", "Quick Insert Menu…"),
+			Shortcut: state.keybindingLabel(keybindings.SlashOpen),
+			Disabled: !state.canFormatMarkdown() || state.mode != renderedMode,
+		},
+		action: func() { state.startSlashMenu(true) },
+	}
+	return append(items, markdownMenuItem{}, quickInsert)
 }
 
 func (state *model) inlineFormatMenuItems() []markdownMenuItem {
@@ -283,7 +300,17 @@ func (state *model) inlineFormatMenuItems() []markdownMenuItem {
 		{"超链接", "Link", cmdLink}, {"插入图片…", "Insert image…", cmdImage}, {}, {"清除格式", "Clear formatting", cmdClear},
 	} {
 		if option.zh == "" {
-			items = append(items, markdownMenuItem{})
+			items = append(items,
+				markdownMenuItem{
+					option: components.DropdownMenuItem{
+						ID:       inlineFormatItems.At(13),
+						Label:    state.local("粘贴为 Markdown", "Paste as Markdown"),
+						Disabled: !state.canFormatMarkdown(),
+					},
+					action: func() { _ = state.pasteClipboardAsMarkdown() },
+				},
+				markdownMenuItem{},
+			)
 		} else {
 			items = append(items, state.formatMenuItem(inlineFormatItems.At(index), option.zh, option.en, option.command))
 		}
@@ -315,22 +342,60 @@ func (state *model) viewMenuOptions() []markdownMenuItem {
 		entry.option.Disabled = !state.canUseViewMode(option.mode)
 		items = append(items, entry)
 	}
-	return append(items, markdownMenuItem{},
+	canFormat := state.canFormatMarkdown()
+	items = append(items, markdownMenuItem{},
 		item(4, "显示侧边栏", "Show sidebar", state.keybindingLabel(keybindings.ViewSidebar), func() { state.sidebar = !state.sidebar }).checked(state.sidebar),
 		item(5, "显示格式工具栏", "Show formatting toolbar", "", func() {
 			state.changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = !next.HideFormatBar })
 		}).checked(!state.preferences.HideFormatBar),
 		item(6, "显示大纲与反向链接", "Show outline and backlinks", state.keybindingLabel(keybindings.ViewOutline), state.toggleOutlinePane).checked(state.outline && !state.aiChat.selected),
-		markdownMenuItem{},
+		item(14, "灵感速记窗…", "Quick Capture…", "", state.openQuickCaptureModal),
+		item(12, "AI 快捷写作", "AI quick writing", state.keybindingLabel(keybindings.AIQuickPrompt), state.openAIQuickPrompt),
+		item(13, "AI 助手面板", "AI assistant panel", state.keybindingLabel(keybindings.ViewAIChat), state.toggleAIChatPanel).checked(state.outline && state.aiChat.selected),
+	)
+	if state.labEnabled(labGraph) {
+		items = append(items, item(15, "全库知识图谱…", "Knowledge Graph…", "", state.openVaultGraphModal))
+	}
+	if state.labEnabled(labGhostText) {
+		items = append(items, item(16, "AI 行内幽灵续写", "Inline AI Ghost Completion", "", func() {
+			state.changeFormatPreference(func(next *session.Preferences) {
+				next.Labs.GhostText = false
+				next.AIGhostText = false
+			})
+			state.clearAIGhost()
+		}).checked(true))
+	}
+	slideItem := item(18, "演示放映模式", "Slide Presentation Mode", "", state.startPresentation)
+	slideItem.option.Disabled = !state.canUseViewMode(readMode)
+	extractItem := item(21, "将当前章节拆分为独立笔记", "Extract Section to Note", "", state.extractCurrentSectionToNote)
+	extractItem.option.Disabled = !canFormat
+	lintItem := item(22, "中英排版精修检查", "Check CJK/Latin Typography", "", state.runLocalTypographyLint)
+	lintItem.option.Disabled = !canFormat
+	backItem := item(27, "返回上一位置", "Navigate Back", "", func() { state.navigateBack() })
+	backItem.option.Disabled = !state.navHistory.canNavigateBack()
+	fwdItem := item(28, "前进下一位置", "Navigate Forward", "", func() { state.navigateForward() })
+	fwdItem.option.Disabled = !state.navHistory.canNavigateForward()
+	return append(items, markdownMenuItem{},
 		item(7, "打字机模式", "Typewriter mode", state.keybindingLabel(keybindings.WritingTypewriter), func() { state.toggleWritingMode(true) }).checked(state.preferences.TypewriterMode),
 		item(8, "专注模式", "Focus mode", state.keybindingLabel(keybindings.WritingFocus), func() { state.toggleWritingMode(false) }).checked(state.preferences.FocusMode),
+		item(17, "沉浸写作", "Distraction-Free Mode", "", state.toggleZen).checked(state.zen.active),
+		slideItem,
+		item(19, "固定当前文档到对照栏", "Pin Document to Reference Split", "", state.pinCurrentToReferencePane),
+		item(20, "在独立新窗口打开当前文档", "Open Active Note in New Window", "", state.openActiveTabInNewWindow),
+		extractItem,
+		lintItem,
+		markdownMenuItem{},
+		item(23, "命令面板…", "Command Palette…", state.keybindingLabel(keybindings.PaletteCommands), func() { state.openPalette(false, gfx.ID{}) }),
+		item(24, "快速打开文件…", "Quick Open File…", state.keybindingLabel(keybindings.PaletteFiles), func() { state.openPalette(true, gfx.ID{}) }),
+		item(25, "文内查找…", "Find in Document…", state.keybindingLabel(keybindings.SearchDocument), state.openDocumentFind),
+		item(26, "工作区全文搜索…", "Search Workspace…", state.keybindingLabel(keybindings.SearchWorkspace), state.openWorkspaceSearch),
+		markdownMenuItem{},
+		backItem,
+		fwdItem,
 		markdownMenuItem{},
 		item(9, "增大字号", "Increase font size", state.keybindingLabel(keybindings.FontIncrease), func() { state.zoomFont(2) }),
 		item(10, "减小字号", "Decrease font size", state.keybindingLabel(keybindings.FontDecrease), func() { state.zoomFont(-2) }),
 		item(11, "重置默认字号", "Reset font size", state.keybindingLabel(keybindings.FontReset), func() { state.zoomFont(0) }),
-		markdownMenuItem{},
-		item(12, "AI 快捷写作", "AI quick writing", state.keybindingLabel(keybindings.AIQuickPrompt), state.openAIQuickPrompt),
-		item(13, "AI 助手面板", "AI assistant panel", state.keybindingLabel(keybindings.ViewAIChat), state.toggleAIChatPanel).checked(state.outline && state.aiChat.selected),
 	)
 }
 
@@ -354,7 +419,26 @@ func (state *model) themeMenuOptions() []markdownMenuItem {
 	} {
 		items = append(items, makeItem(index+2, theme.zh, theme.en, state.preferences.ReadingTheme == theme.key, func(next *session.Preferences) { next.ReadingTheme = theme.key }))
 	}
+	if custom := state.workspaceCustomThemes(); len(custom) > 0 {
+		items = append(items, markdownMenuItem{})
+		for index, ct := range custom {
+			ctKey := ct.Key
+			items = append(items, makeItem(index+8, ct.Name, ct.Name, state.preferences.ReadingTheme == ctKey, func(next *session.Preferences) { next.ReadingTheme = ctKey }))
+		}
+	}
 	return items
+}
+
+func helpMenuOptions(state *model) []markdownMenuItem {
+	local := state.local
+	return []markdownMenuItem{
+		{option: components.DropdownMenuItem{ID: helpMenuItems.At(0), Label: local("打开欢迎指南", "Open Welcome Guide"), Icon: icons.Info}, action: state.openWelcomeGuide},
+		{},
+		{option: components.DropdownMenuItem{ID: helpMenuItems.At(1), Label: local("反馈问题…", "Send Feedback…"), Icon: icons.ExternalLink}, action: func() { openFeedbackIssuePage(state) }},
+		{option: components.DropdownMenuItem{ID: helpMenuItems.At(2), Label: local("导出本地诊断报告…", "Export Diagnostic Report…"), Icon: icons.FileDown}, action: func() { exportDiagnosticReport(state) }},
+		{},
+		{option: components.DropdownMenuItem{ID: helpMenuItems.At(3), Label: local("检查更新…", "Check for Updates…"), Icon: icons.RefreshCw}, action: func() { state.openSettingsSection(settingsAbout) }},
+	}
 }
 
 func (state *model) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
@@ -369,6 +453,8 @@ func (state *model) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme, palett
 		items = state.viewMenuOptions()
 	case themeMenuID:
 		items = state.themeMenuOptions()
+	case helpMenuID:
+		items = helpMenuOptions(state)
 	case formatHeadingTriggerID:
 		items = state.legacyHeadingItems()
 	case formatMoreInlineID:
@@ -407,10 +493,10 @@ func (state *model) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme, palett
 	anchor := popup.anchor
 	y := anchor.Y + anchor.Height + 3
 	switch popup.trigger {
-	case paragraphMenuID, formatMenuID, viewMenuID, themeMenuID:
+	case paragraphMenuID, formatMenuID, viewMenuID, themeMenuID, helpMenuID:
 		y = topBarHeight + 4
 	}
-	box := ui.Rect{X: min(anchor.X, viewport.Width-width-4), Y: y, Width: width, Height: min(height, viewport.Height-y-5)}
+	box := ui.Rect{X: max(4, min(anchor.X, viewport.Width-width-4)), Y: y, Width: width, Height: min(height, viewport.Height-y-5)}
 	if popup.trigger == formatHeadingTriggerID && state.rich.active && state.rich.block.Kind == markdownedit.Heading && state.rich.rect.Width > 0 {
 		hRect := state.rich.rect
 		if state.rich.wrapCache.x > hRect.X {

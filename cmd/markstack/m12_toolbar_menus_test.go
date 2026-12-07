@@ -372,7 +372,7 @@ func TestM12LongMenuKeyboardAndNewParagraphTyping(t *testing.T) {
 	for _, option := range []struct {
 		stepsUp int
 		want    string
-	}{{5, "New\n\nBody\n\nTail\n"}, {4, "Body\n\nNew\n\nTail\n"}} {
+	}{{6, "New\n\nBody\n\nTail\n"}, {5, "Body\n\nNew\n\nTail\n"}} {
 		state, driver := testDriver(t)
 		current := state.session.Current()
 		current.Replace("Body\n\nTail\n")

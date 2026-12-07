@@ -15,6 +15,22 @@ import (
 	"unicode/utf8"
 )
 
+func isFileSubmenuTarget(target gfx.ID) bool {
+	if _, ok := target.In(menuWorkspaceTemplates); ok {
+		return true
+	}
+	switch target {
+	case menuDailyTemplateID, menuWelcomeID,
+		menuManuscriptBinderID, menuImportCSVID,
+		menuExportPNGID, menuExportShareCardID,
+		menuCopyWeChatID, menuCopyZhihuID, menuCopyRichGenericID, menuCopyRichHTMLID,
+		menuRichStyleClassicID, menuRichStyleBlueID, menuRichStyleEditorialID, menuRichStyleDarkID,
+		menuPDFTOCID:
+		return true
+	}
+	return false
+}
+
 func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
 	if state.quickCapture.open {
@@ -85,11 +101,39 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		// Marked text owns the keyboard. Moving menu focus or dismissing the
 		// menu here would deactivate the native input before its IME can finish.
 		if event.Key == gfx.KeyEscape && compositionFocus == (gfx.ID{}) {
+			if !state.chrome.topExportOpen && state.chrome.fileMenuSub.IsAnyOpen() {
+				trigger := state.chrome.fileMenuSub.Trigger()
+				state.chrome.fileMenuSub = components.SubmenuState{}
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: trigger}
+			}
 			state.chrome.fileMenuOpen = false
+			state.chrome.fileMenuSub = components.SubmenuState{}
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.chrome.fileMenuTrigger()}
 		}
 		if compositionFocus == (gfx.ID{}) && event.Modifiers&^gfx.ModifierShift == 0 {
-			if target, handled := state.chrome.fileMenuScroll.Navigate(event.Key, event.Target, true); handled {
+			if !state.chrome.topExportOpen {
+				if cmd, ok := components.SubmenuCommandForKey(event.Key); ok {
+					switch cmd {
+					case components.SubmenuCommandOpen:
+						if event.Target == menuTemplatesSubID || event.Target == menuMoreExportSubID {
+							state.chrome.fileMenuSub = state.chrome.fileMenuSub.Open(event.Target)
+							state.chrome.fileMenuSubScroll = components.MenuScroll{}
+							return gfx.EventResult{Handled: true, Repaint: true}
+						}
+					case components.SubmenuCommandClose:
+						if state.chrome.fileMenuSub.IsAnyOpen() {
+							trigger := state.chrome.fileMenuSub.Trigger()
+							state.chrome.fileMenuSub = components.SubmenuState{}
+							return gfx.EventResult{Handled: true, Repaint: true, Focus: trigger}
+						}
+					}
+				}
+			}
+			scroll := &state.chrome.fileMenuScroll
+			if !state.chrome.topExportOpen && state.chrome.fileMenuSub.IsAnyOpen() && isFileSubmenuTarget(event.Target) {
+				scroll = &state.chrome.fileMenuSubScroll
+			}
+			if target, handled := scroll.Navigate(event.Key, event.Target, true); handled {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
 			}
 		}
@@ -855,6 +899,9 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true}
 	}
 	if state.chrome.fileMenuOpen {
+		if !state.chrome.topExportOpen && state.chrome.fileMenuSub.IsAnyOpen() && isFileSubmenuTarget(event.Target) {
+			return gfx.EventResult{Handled: true, Repaint: state.chrome.fileMenuSubScroll.Wheel(event)}
+		}
 		return gfx.EventResult{Handled: true, Repaint: state.chrome.fileMenuScroll.Wheel(event)}
 	}
 	if !state.chrome.formatMenu.trigger.IsZero() {

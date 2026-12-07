@@ -67,8 +67,15 @@ func TestShortcutLabelsFollowOverridesAcrossSurfaces(t *testing.T) {
 	if got := state.viewMenuOptions()[2].option.Shortcut; got != state.keybindingLabel(keybindings.ViewSource) {
 		t.Errorf("view menu source = %q", got)
 	}
-	if got := state.viewMenuOptions()[10].option.Shortcut; got != state.keybindingLabel(keybindings.WritingFocus) {
-		t.Errorf("view menu focus = %q", got)
+	focusShortcut := ""
+	for _, entry := range state.viewMenuOptions() {
+		if entry.option.ID == viewMenuItems.At(8) {
+			focusShortcut = entry.option.Shortcut
+			break
+		}
+	}
+	if focusShortcut != state.keybindingLabel(keybindings.WritingFocus) {
+		t.Errorf("view menu focus = %q, want %q", focusShortcut, state.keybindingLabel(keybindings.WritingFocus))
 	}
 	clickID(t, driver, fileMenuID)
 	if !hasText(driver, fileLabel) {

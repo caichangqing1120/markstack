@@ -25,7 +25,21 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	canvas.Fill(bounds, palette.sidebar)
 	canvas.Fill(ui.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 
-	// Full-height sidebar topbar (macOS traffic lights sit naturally in leading area)
+	// Full-height sidebar topbar: macOS traffic lights occupy leading area; on Windows/Linux show draggable brand mark.
+	leading, _ := canvas.TitlebarInsets()
+	if leading == 0 {
+		brandRight := bounds.Width - 42
+		if state.session.Root == "" {
+			brandRight = bounds.Width - 72
+		}
+		if brandRight >= 36 {
+			canvas.DrawIcon(icons.MarkstackMark, ui.Rect{X: 12, Y: (topBarHeight - 16) / 2, Width: 16, Height: 16}, palette.accent)
+			if labelW := brandRight - 34; labelW >= 24 {
+				brand := local("墨栈 MarkStack", "MarkStack")
+				canvas.Label(ellipsizeWeight(canvas, brand, labelW, palette.textSize(12.5), gfx.WeightSemibold), ui.Rect{X: 34, Y: 0, Width: labelW, Height: topBarHeight}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightSemibold, Color: palette.ink})
+			}
+		}
+	}
 	iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.keybindingHint(local("收起侧边栏", "Hide sidebar"), keybindings.ViewSidebar), ui.Rect{X: bounds.Width - 36, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, true, false, palette, func() { state.sidebar = false })
 
 	const footerHeight = float32(40)

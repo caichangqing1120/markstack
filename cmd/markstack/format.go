@@ -41,7 +41,7 @@ func (state *model) refuseComposingFormat() bool {
 }
 
 func (state *model) formatControlCompositionFocus(target gfx.ID) gfx.ID {
-	if target == paragraphMenuID || target == formatMenuID || target == viewMenuID || target == themeMenuID || target == markdownMenuBackdropID {
+	if target == paragraphMenuID || target == formatMenuID || target == viewMenuID || target == themeMenuID || target == helpMenuID || target == markdownMenuBackdropID {
 		return state.pendingFormatCompositionFocus()
 	}
 	switch target {

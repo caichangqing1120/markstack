@@ -94,7 +94,7 @@ func TestTitlebarPressRoutesMovementWithoutStealingCommands(t *testing.T) {
 		var menu ui.Rect
 		for _, hit := range driver.Snapshot().Hits {
 			switch hit.ID {
-			case themeMenuID:
+			case helpMenuID:
 				left = hit.Bounds.X + hit.Bounds.Width
 			case renderedModeID:
 				right = hit.Bounds.X
@@ -287,7 +287,7 @@ func TestChromeKeyboardTabOrderSkipsDisabledControlsAndNamesEveryControl(t *test
 	if visited[splitModeID] {
 		t.Error("split mode should live in View menu rather than primary titlebar")
 	}
-	titlebarOrder := []gfx.ID{sidebarToggleID, fileMenuID, paragraphMenuID, formatMenuID, viewMenuID, themeMenuID, newFileID, renderedModeID, editModeID, readModeID, findDocumentID, appearancePopoverID, topExportMenuID, settingsToggleID, outlineToggleID}
+	titlebarOrder := []gfx.ID{sidebarToggleID, fileMenuID, paragraphMenuID, formatMenuID, viewMenuID, themeMenuID, helpMenuID, newFileID, renderedModeID, editModeID, readModeID, findDocumentID, appearancePopoverID, topExportMenuID, settingsToggleID, outlineToggleID}
 	next := 0
 	for _, id := range order {
 		if next < len(titlebarOrder) && id == titlebarOrder[next] {
@@ -378,11 +378,16 @@ func TestChromeKeyboardOnlyWalkReachesFindSettingsFileTreeAndConfirmation(t *tes
 	if err := driver.Key(gfx.KeyEnd, 0); err != nil {
 		t.Fatal(err)
 	}
-	if driver.Snapshot().Focused != recentMenuID {
-		t.Fatalf("menu End focus=%v", driver.Snapshot().Focused)
+	if driver.Snapshot().Focused != menuCheckUpdatesID {
+		t.Fatalf("menu End focus=%v, want check updates", driver.Snapshot().Focused)
 	}
-	if err := driver.Key(gfx.KeyUp, 0); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if err := driver.Key(gfx.KeyUp, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if driver.Snapshot().Focused != menuSettingsID {
+		t.Fatalf("menu Settings focus=%v", driver.Snapshot().Focused)
 	}
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)

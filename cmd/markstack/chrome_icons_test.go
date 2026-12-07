@@ -89,7 +89,7 @@ func TestCobaltTitlebarActionsDoNotOverlap(t *testing.T) {
 				}
 				var actions []gfx.Hit
 				actionIDs := map[gfx.ID]bool{
-					sidebarToggleID: true, outlineToggleID: true, fileMenuID: true, paragraphMenuID: true, formatMenuID: true, viewMenuID: true, themeMenuID: true,
+					sidebarToggleID: true, outlineToggleID: true, fileMenuID: true, paragraphMenuID: true, formatMenuID: true, viewMenuID: true, themeMenuID: true, helpMenuID: true,
 					renderedModeID: true, editModeID: true, readModeID: true,
 					findDocumentID: true, appearancePopoverID: true, settingsToggleID: true, topExportMenuID: true,
 				}
@@ -150,16 +150,34 @@ func TestCobaltMenuSkipsDisabledExports(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnd, 0); err != nil {
 		t.Fatal(err)
 	}
-	if driver.Snapshot().Focused != recentMenuID {
-		t.Fatalf("End focus=%v", driver.Snapshot().Focused)
+	if driver.Snapshot().Focused != menuCheckUpdatesID {
+		t.Fatalf("End focus=%v, want check updates", driver.Snapshot().Focused)
 	}
-	for _, want := range []gfx.ID{menuSettingsID, saveAsID} {
+	for _, want := range []gfx.ID{menuLabsID, menuSettingsID} {
 		if err := driver.Key(gfx.KeyUp, 0); err != nil {
 			t.Fatal(err)
 		}
 		if driver.Snapshot().Focused != want {
 			t.Fatalf("Up focus=%v, want %v", driver.Snapshot().Focused, want)
 		}
+	}
+	// Step upward through workspace tools and "More Export & Publish" submenu, verifying disabled PDF/DOCX/HTML items are skipped.
+	reachedSaveAs := false
+	for range 8 {
+		if err := driver.Key(gfx.KeyUp, 0); err != nil {
+			t.Fatal(err)
+		}
+		focused := driver.Snapshot().Focused
+		if focused == menuExportHTMLID || focused == menuExportPDFID || focused == menuExportDOCXID {
+			t.Fatalf("keyboard navigation landed on disabled export: %v", focused)
+		}
+		if focused == saveAsID {
+			reachedSaveAs = true
+			break
+		}
+	}
+	if !reachedSaveAs {
+		t.Fatalf("Up focus did not skip disabled exports to reach saveAsID (stuck at %v)", driver.Snapshot().Focused)
 	}
 	for _, hit := range driver.Snapshot().Hits {
 		if (hit.ID == menuExportHTMLID || hit.ID == menuExportPDFID || hit.ID == menuExportDOCXID) && !hit.Disabled {

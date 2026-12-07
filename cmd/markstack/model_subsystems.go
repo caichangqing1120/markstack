@@ -175,6 +175,9 @@ type chromePopoverState struct {
 	fileMenuOpen        bool
 	fileMenuReturnFocus fileMenuEditingFocus
 	fileMenuScroll      components.MenuScroll
+	fileMenuSub         components.SubmenuState
+	fileMenuSubY        float32
+	fileMenuSubScroll   components.MenuScroll
 	topExportOpen       bool
 	fileMenuAnchor      ui.Rect
 	fontWheelDelta      float32

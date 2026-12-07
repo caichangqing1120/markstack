@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.2
+
+### 核心升级亮点（中文）
+- **最近工作区与文件单条移除（绝不删本地文件）**：在左侧空态「最近工作区」列表（悬停/聚焦显示 `×`）与「最近打开」弹窗（工作区 / 文件两个页签常驻 `×`）支持逐条移除历史记录，采用精确路径匹配（不误删嵌套子路径），清空当前类别时自动回退/清空 `LastKind` 并原子持久化到 `recent.json`；若历史文件损坏或路径不安全则保持内存与磁盘原状。
+- **失效记录自动清理与一键清理**：点击已不存在的最近工作区或文件（`os.ErrNotExist` 且 `os.Lstat` 确认缺失）时自动从最近列表移除并显示友好中英文状态提示，替代原始 `lstat ... no such file or directory` 报错；「最近打开」弹窗底部新增 **「清理失效项」** 按钮（仅点击时按需检测，绘制阶段零磁盘 I/O）；悬空符号链接与安全策略拒绝项不会被误删。
+- **侧边栏同名工作区父目录消歧**：当空态「最近工作区」出现多个同名文件夹（如多个 `workspace`）时，自动向上逐级补齐父目录区分（如 `alpha/workspace`、`beta/workspace`，兼容深层重名、根目录与 Windows 盘符）。
+
+### Highlights (English)
+- **Single-Entry Recent History Removal (Non-Destructive)**: Adds per-row `×` remove buttons to both the empty sidebar **Recent Workspaces** list (revealed on hover/focus) and the **Open Recent** modal (always visible on both Workspaces and Files tabs). Removes only exact matching paths from `recent.json` (never touching files or folders on disk, never deleting nested child entries), updates `LastKind` when a category empties, and preserves corrupt/unsafe history files on save failure.
+- **Auto-Removal & One-Click Pruning of Missing Recents**: Clicking a missing recent workspace or file (`os.ErrNotExist` verified via `os.Lstat`) automatically removes the stale entry and shows a clear localized status notice instead of raw `lstat ... no such file or directory` errors. Adds an on-demand **Prune Missing** button to the **Open Recent** footer (zero disk I/O during paint) while preserving dangling symlinks and security-refused entries.
+- **Sidebar Duplicate Workspace Disambiguation**: Automatically prepends minimal distinguishing parent directory segments (e.g. `alpha/workspace`, `beta/workspace`, including deeper collisions and Windows drive letters) when multiple recent workspaces share the same folder name.
+
+---
+
 ## v1.2.1
 
 ### 核心升级亮点（中文）

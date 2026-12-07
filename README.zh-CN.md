@@ -152,7 +152,7 @@ go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMa
 # 本地无签名打包
 bash scripts/package.sh --no-sign
 bash scripts/package-linux.sh --no-sign amd64
-bash scripts/package-appimage.sh amd64 1.2.1 build
+bash scripts/package-appimage.sh amd64 1.2.2 build
 bash scripts/package-windows.sh --no-sign amd64
 ```
 

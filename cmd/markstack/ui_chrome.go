@@ -240,18 +240,38 @@ func (state *model) paintEmptySidebar(canvas *gfx.Canvas, palette colors, bounds
 		curY += 14
 		canvas.Label(local("最近工作区", "Recent Workspaces"), ui.Rect{X: bounds.X + 12, Y: curY, Width: bounds.Width - 24, Height: 18}, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightSemibold, Color: palette.muted})
 		curY += 20
+		labels := sidebarRecentLabels(recents)
 		for i, wsPath := range recents {
 			row := ui.Rect{X: bounds.X + 6, Y: curY, Width: bounds.Width - 12, Height: 26}
+			removeSize := float32(22)
+			removeRect := ui.Rect{X: row.X + row.Width - removeSize - 2, Y: row.Y + (row.Height-removeSize)/2, Width: removeSize, Height: removeSize}
+			openRect := ui.Rect{X: row.X, Y: row.Y, Width: max(0, removeRect.X-row.X), Height: row.Height}
 			id := emptyRecentRows.At(i)
-			if canvas.Hovered() == id {
+			removeID := emptyRecentRemoveIDs.At(i)
+			rowHovered := canvas.Hovered() == id || canvas.Hovered() == removeID
+			showRemove := rowHovered || canvas.FocusVisible() == id || canvas.FocusVisible() == removeID
+			if rowHovered {
 				canvas.Rounded(row, radiusSM, palette.hover)
 			}
 			canvas.DrawIcon(icons.Folder, ui.Rect{X: row.X + 8, Y: row.Y + 6, Width: 14, Height: 14}, palette.muted)
-			canvas.Label(ellipsize(canvas, filepath.Base(wsPath), row.Width-30, palette.textSize(12)), ui.Rect{X: row.X + 27, Y: row.Y, Width: row.Width - 32, Height: row.Height}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
-			canvas.HitWithOptions(id, row, filepath.Base(wsPath), gfx.HitOptions{Role: gfx.RoleButton, Hint: wsPath})
+			labelW := max(0, row.Width-32)
+			if showRemove {
+				labelW = max(0, removeRect.X-(row.X+27)-4)
+			}
+			canvas.Label(ellipsize(canvas, labels[i], labelW, palette.textSize(12)), ui.Rect{X: row.X + 27, Y: row.Y, Width: labelW, Height: row.Height}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
+			if canvas.FocusVisible() == id {
+				canvas.RoundedBorder(openRect, radiusSM, 1.5, palette.accent, ui.Color{})
+			}
+			canvas.HitWithOptions(id, openRect, labels[i], gfx.HitOptions{Role: gfx.RoleButton, Hint: wsPath})
 			if canvas.Clicked(id) {
 				target := wsPath
 				canvas.AfterPaint(func() { state.openRecentWorkspace(target) })
+			}
+			removeLabel := local("从最近列表移除 ", "Remove from recent ") + labels[i]
+			removeHint := local("仅从最近列表移除，不删除本地文件夹", "Remove from recent list only; keeps folder on disk")
+			if paintRecentRemoveButton(canvas, removeID, removeRect, 5, showRemove, removeLabel, removeHint, palette) {
+				target := wsPath
+				canvas.AfterPaint(func() { removeRecentWithFeedback(state, target, false) })
 			}
 			curY += 28
 		}

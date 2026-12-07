@@ -47,11 +47,65 @@ func (state *RecentState) AddFile(path string) {
 	}
 }
 
+func (state *RecentState) RemoveWorkspace(path string) bool {
+	next, removed := removeRecentPath(state.Workspaces, path)
+	if !removed {
+		return false
+	}
+	state.Version = recentVersion
+	state.Workspaces = next
+	if len(state.Workspaces) == 0 && state.LastKind == "workspace" {
+		if len(state.Files) > 0 {
+			state.LastKind = "file"
+		} else {
+			state.LastKind = ""
+		}
+	}
+	return true
+}
+
+func (state *RecentState) RemoveFile(path string) bool {
+	next, removed := removeRecentPath(state.Files, path)
+	if !removed {
+		return false
+	}
+	state.Version = recentVersion
+	state.Files = next
+	if len(state.Files) == 0 && state.LastKind == "file" {
+		if len(state.Workspaces) > 0 {
+			state.LastKind = "workspace"
+		} else {
+			state.LastKind = ""
+		}
+	}
+	return true
+}
+
 func (state *RecentState) Clear() {
 	state.Version = recentVersion
 	state.Workspaces = nil
 	state.Files = nil
 	state.LastKind = ""
+}
+
+func removeRecentPath(paths []string, target string) ([]string, bool) {
+	if target == "" {
+		return paths, false
+	}
+	for i, candidate := range paths {
+		if candidate != target {
+			continue
+		}
+		next := make([]string, 0, len(paths)-1)
+		next = append(next, paths[:i]...)
+		for _, rest := range paths[i+1:] {
+			if rest != target {
+				next = append(next, rest)
+			}
+		}
+		return next, true
+	}
+	return paths, false
 }
 
 func addRecentPath(paths []string, path string) []string {

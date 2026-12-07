@@ -142,3 +142,57 @@ func TestRecentStorePreservesCorruptAndUnsafeTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestRecentStateRemoveWorkspaceAndFile(t *testing.T) {
+	base := t.TempDir()
+	parentWS := filepath.Join(base, "work")
+	childWS := filepath.Join(parentWS, "nested")
+	fileA := filepath.Join(parentWS, "a.md")
+	fileB := filepath.Join(childWS, "b.md")
+
+	store := RecentStore{Path: filepath.Join(base, "private", "recent.json")}
+	state := RecentState{}
+	state.AddWorkspace(childWS)
+	state.AddWorkspace(parentWS)
+	state.LastKind = "workspace"
+	state.AddFile(fileB)
+	state.AddFile(fileA)
+
+	if state.RemoveWorkspace("") || state.RemoveWorkspace(filepath.Join(base, "absent")) {
+		t.Fatal("removed nonexistent workspace")
+	}
+	if !state.RemoveWorkspace(parentWS) {
+		t.Fatal("expected exact workspace removal")
+	}
+	if len(state.Workspaces) != 1 || state.Workspaces[0] != childWS || len(state.Files) != 2 {
+		t.Fatalf("exact removal affected nested entries: %+v", state)
+	}
+	if state.LastKind != "workspace" {
+		t.Fatalf("LastKind=%q, want workspace while another workspace exists", state.LastKind)
+	}
+	if !state.RemoveWorkspace(childWS) {
+		t.Fatal("expected last workspace removal")
+	}
+	if len(state.Workspaces) != 0 || state.LastKind != "file" {
+		t.Fatalf("expected LastKind fallback to file: %+v", state)
+	}
+	if !state.RemoveFile(fileA) || len(state.Files) != 1 || state.Files[0] != fileB || state.LastKind != "file" {
+		t.Fatalf("single file removal mismatch: %+v", state)
+	}
+	if err := store.Save(state); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load()
+	if err != nil || len(loaded.Workspaces) != 0 || len(loaded.Files) != 1 || loaded.Files[0] != fileB || loaded.LastKind != "file" {
+		t.Fatalf("persisted state=%+v, err=%v", loaded, err)
+	}
+	if !loaded.RemoveFile(fileB) || loaded.LastKind != "" {
+		t.Fatalf("removing last file should clear LastKind: %+v", loaded)
+	}
+	if err := store.Save(loaded); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(store.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("saving empty history should delete file: %v", err)
+	}
+}

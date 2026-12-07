@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +24,10 @@ func (state *model) openRecentPanel() {
 func (state *model) openRecentWorkspace(path string) {
 	changed, err := state.session.RequestWorkspace(path)
 	if err != nil {
+		if isMissingRecentError(path, err) {
+			pruneMissingRecentEntry(state, path, false)
+			return
+		}
 		state.message = err.Error()
 		return
 	}
@@ -37,8 +43,13 @@ func (state *model) openRecentWorkspace(path string) {
 }
 
 func (state *model) openRecentFile(path string) {
-	if state.openFile(path) {
+	opened, err := openFileResult(state, path)
+	if opened {
 		state.persistence.recentOpen = false
+		return
+	}
+	if err != nil && isMissingRecentError(path, err) {
+		pruneMissingRecentEntry(state, path, true)
 	}
 }
 
@@ -84,29 +95,48 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 	canvas.Clip(list)
 	for index, path := range paths {
 		row := ui.Rect{X: list.X + 4, Y: list.Y + float32(index)*40, Width: list.Width - 8, Height: 36}
+		removeSize := float32(26)
+		removeRect := ui.Rect{X: row.X + row.Width - removeSize - 6, Y: row.Y + (row.Height-removeSize)/2, Width: removeSize, Height: removeSize}
+		openRect := ui.Rect{X: row.X, Y: row.Y, Width: max(0, removeRect.X-row.X), Height: row.Height}
 		id := recentRows.At(index)
-		if canvas.Hovered() == id {
+		removeID := recentRowRemoveIDs.At(index)
+		if canvas.Hovered() == id || canvas.Hovered() == removeID {
 			canvas.Rounded(row, radiusSM, palette.hover)
 		}
+		isFile := state.persistence.recentShowFiles
 		rowIcon := icons.Folder
-		if state.persistence.recentShowFiles {
+		if isFile {
 			rowIcon = icons.FileText
 		}
+		base := recentPathBase(path)
+		textW := max(0, removeRect.X-(row.X+34)-8)
 		canvas.DrawIcon(rowIcon, ui.Rect{X: row.X + 10, Y: row.Y + (row.Height-15)/2, Width: 15, Height: 15}, palette.muted)
-		canvas.Label(ellipsizeWeight(canvas, filepath.Base(path), row.Width-44, palette.textSize(12.5), gfx.WeightMedium), ui.Rect{X: row.X + 34, Y: row.Y + 3, Width: row.Width - 44, Height: 17}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightMedium, Color: palette.ink})
-		canvas.Label(ellipsize(canvas, filepath.Dir(path), row.Width-44, palette.textSize(10.5)), ui.Rect{X: row.X + 34, Y: row.Y + 20, Width: row.Width - 44, Height: 15}, gfx.TextStyle{Size: palette.textSize(10.5), Color: palette.muted})
+		canvas.Label(ellipsizeWeight(canvas, base, textW, palette.textSize(12.5), gfx.WeightMedium), ui.Rect{X: row.X + 34, Y: row.Y + 3, Width: textW, Height: 17}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightMedium, Color: palette.ink})
+		canvas.Label(ellipsize(canvas, filepath.Dir(path), textW, palette.textSize(10.5)), ui.Rect{X: row.X + 34, Y: row.Y + 20, Width: textW, Height: 15}, gfx.TextStyle{Size: palette.textSize(10.5), Color: palette.muted})
 		label := "打开最近工作区 " + path
-		if state.persistence.recentShowFiles {
+		if isFile {
 			label = "打开最近文件 " + path
 		}
-		canvas.HitWithOptions(id, row, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: path})
+		if canvas.FocusVisible() == id {
+			canvas.RoundedBorder(openRect, radiusSM, 1.5, palette.accent, ui.Color{})
+		}
+		canvas.HitWithOptions(id, openRect, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: path})
 		if canvas.Clicked(id) {
 			target := path
-			if state.persistence.recentShowFiles {
+			if isFile {
 				state.openRecentFile(target)
 			} else {
 				state.openRecentWorkspace(target)
 			}
+		}
+		removeLabel := local("从最近列表移除 ", "Remove from recent ") + base
+		removeHint := local("仅从最近列表移除，不删除本地文件夹", "Remove from recent list only; keeps folder on disk")
+		if isFile {
+			removeHint = local("仅从最近列表移除，不删除本地文件", "Remove from recent list only; keeps file on disk")
+		}
+		if paintRecentRemoveButton(canvas, removeID, removeRect, 6, true, removeLabel, removeHint, palette) {
+			target := path
+			removeRecentWithFeedback(state, target, isFile)
 		}
 	}
 	canvas.Unclip()
@@ -114,7 +144,11 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 		canvas.LabelCenter(local("暂无最近记录", "No recent items"), list, gfx.TextStyle{Size: palette.textSize(12.5), Color: palette.muted})
 	}
 	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + height - 42, Width: width - 2, Height: 1}, palette.border)
-	paintStyledButton(canvas, recentClearID, local("清空记录", "Clear History"), "", gfx.Icon{}, ui.Rect{X: box.X + 20, Y: box.Y + height - 35, Width: 96, Height: 28}, btnDangerSubtle, false, len(state.persistence.recents.Workspaces) == 0 && len(state.persistence.recents.Files) == 0, palette, state.clearRecents)
+	noRecents := len(state.persistence.recents.Workspaces) == 0 && len(state.persistence.recents.Files) == 0
+	paintStyledButton(canvas, recentClearID, local("清空记录", "Clear History"), "", gfx.Icon{}, ui.Rect{X: box.X + 20, Y: box.Y + height - 35, Width: 96, Height: 28}, btnDangerSubtle, false, noRecents, palette, state.clearRecents)
+	paintStyledButton(canvas, recentPruneID, local("清理失效项", "Prune Missing"), local("移除本地已不存在的最近工作区与文件记录", "Remove recent entries whose paths no longer exist on disk"), gfx.Icon{}, ui.Rect{X: box.X + 124, Y: box.Y + height - 35, Width: 118, Height: 28}, btnGhost, false, noRecents, palette, func() {
+		pruneAllMissingRecents(state)
+	})
 	canvas.SetInitialFocus(recentCloseID)
 	canvas.SetEscapeTarget(recentCloseID)
 	canvas.TrapFocus(recentScope)
@@ -229,6 +263,203 @@ func defaultRecentStore() (session.RecentStore, error) {
 		return session.RecentStore{}, err
 	}
 	return session.RecentStore{Path: filepath.Join(root, "MarkStack", "recent.json")}, nil
+}
+
+func (state *persistenceState) removeRecentEntry(path string, isFile bool) (bool, error) {
+	next := state.recents
+	var removed bool
+	if isFile {
+		removed = next.RemoveFile(path)
+	} else {
+		removed = next.RemoveWorkspace(path)
+	}
+	if !removed {
+		return false, nil
+	}
+	if state.recentStore != nil {
+		if err := state.recentStore.Save(next); err != nil {
+			return false, err
+		}
+	}
+	state.recents = next
+	return true, nil
+}
+
+func (state *persistenceState) pruneMissingEntries() (int, error) {
+	next := state.recents
+	removed := 0
+	for _, ws := range state.recents.Workspaces {
+		if isMissingRecentPath(ws) && next.RemoveWorkspace(ws) {
+			removed++
+		}
+	}
+	for _, file := range state.recents.Files {
+		if isMissingRecentPath(file) && next.RemoveFile(file) {
+			removed++
+		}
+	}
+	if removed == 0 {
+		return 0, nil
+	}
+	if state.recentStore != nil {
+		if err := state.recentStore.Save(next); err != nil {
+			return 0, err
+		}
+	}
+	state.recents = next
+	return removed, nil
+}
+
+func isMissingRecentPath(path string) bool {
+	_, err := os.Lstat(path)
+	return errors.Is(err, os.ErrNotExist)
+}
+
+func isMissingRecentError(path string, err error) bool {
+	return errors.Is(err, os.ErrNotExist) && isMissingRecentPath(path)
+}
+
+func removeRecentWithFeedback(state *model, path string, isFile bool) {
+	removed, err := state.persistence.removeRecentEntry(path, isFile)
+	if err != nil {
+		state.message = state.local("最近记录未更新：", "Could not update recent history: ") + err.Error()
+		return
+	}
+	if removed {
+		state.message = state.local("已从最近列表移除：", "Removed from recent: ") + recentPathBase(path)
+	}
+}
+
+func pruneMissingRecentEntry(state *model, path string, isFile bool) {
+	base := recentPathBase(path)
+	removed, err := state.persistence.removeRecentEntry(path, isFile)
+	if err != nil {
+		if isFile {
+			state.message = state.local("文件已不存在（移除记录失败：", "File not found (could not update history: ") + err.Error() + state.local("）", ")")
+		} else {
+			state.message = state.local("文件夹已不存在（移除记录失败：", "Folder not found (could not update history: ") + err.Error() + state.local("）", ")")
+		}
+		return
+	}
+	if removed {
+		if isFile {
+			state.message = state.local("文件已不存在，已从最近列表移除：", "File not found; removed from recent: ") + base
+		} else {
+			state.message = state.local("文件夹已不存在，已从最近列表移除：", "Folder not found; removed from recent: ") + base
+		}
+		return
+	}
+	if isFile {
+		state.message = state.local("文件已不存在：", "File not found: ") + base
+	} else {
+		state.message = state.local("文件夹已不存在：", "Folder not found: ") + base
+	}
+}
+
+func pruneAllMissingRecents(state *model) {
+	removed, err := state.persistence.pruneMissingEntries()
+	if err != nil {
+		state.message = state.local("失效记录未清理：", "Could not prune missing recents: ") + err.Error()
+		return
+	}
+	if removed == 0 {
+		state.message = state.local("没有发现失效的最近记录", "No missing recent items found")
+		return
+	}
+	state.message = fmt.Sprintf(state.local("已清理 %d 条失效的最近记录", "Removed %d missing recent item(s)"), removed)
+}
+
+func paintRecentRemoveButton(canvas *gfx.Canvas, id gfx.ID, bounds ui.Rect, inset float32, visible bool, label, hint string, palette colors) bool {
+	if visible {
+		ink := palette.muted
+		if canvas.Pressed() == id || canvas.Hovered() == id {
+			canvas.Rounded(bounds, radiusSM, palette.dangerBg)
+			ink = palette.danger
+		}
+		canvas.DrawIcon(icons.X, bounds.Inset(gfx.All(inset)), ink)
+		if canvas.FocusVisible() == id {
+			canvas.RoundedBorder(bounds, radiusSM, 1.5, palette.accent, ui.Color{})
+		}
+	}
+	canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint})
+	return canvas.Clicked(id)
+}
+
+func recentPathBase(path string) string {
+	cleaned := filepath.Clean(path)
+	base := filepath.Base(cleaned)
+	if base == "" || base == "." || base == string(filepath.Separator) {
+		return cleaned
+	}
+	return base
+}
+
+func sidebarRecentLabels(paths []string) []string {
+	labels := make([]string, len(paths))
+	if len(paths) == 0 {
+		return labels
+	}
+	cleaned := make([]string, len(paths))
+	depths := make([]int, len(paths))
+	for i, path := range paths {
+		cleaned[i] = filepath.Clean(path)
+		depths[i] = 1
+		labels[i] = recentPathSuffix(cleaned[i], 1)
+	}
+	for {
+		counts := make(map[string]int, len(paths))
+		for _, label := range labels {
+			counts[label]++
+		}
+		expanded := false
+		for i, label := range labels {
+			if counts[label] <= 1 {
+				continue
+			}
+			next := recentPathSuffix(cleaned[i], depths[i]+1)
+			if next != label {
+				depths[i]++
+				labels[i] = next
+				expanded = true
+			}
+		}
+		if !expanded {
+			break
+		}
+	}
+	return labels
+}
+
+func recentPathSuffix(cleaned string, depth int) string {
+	if depth <= 1 {
+		return recentPathBase(cleaned)
+	}
+	parts := make([]string, 0, depth)
+	cur := cleaned
+	for len(parts) < depth {
+		base := filepath.Base(cur)
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			if len(parts) == 0 {
+				return cur
+			}
+			if vol := filepath.VolumeName(cur); vol != "" {
+				parts = append(parts, vol)
+			}
+			break
+		}
+		if base != "" && base != "." && base != string(filepath.Separator) {
+			parts = append(parts, base)
+		}
+		cur = parent
+	}
+	if len(parts) == 0 {
+		return cleaned
+	}
+	for left, right := 0, len(parts)-1; left < right; left, right = left+1, right-1 {
+		parts[left], parts[right] = parts[right], parts[left]
+	}
+	return strings.Join(parts, "/")
 }
 
 func recentHistoryEnabled() bool {

@@ -22,10 +22,11 @@ const (
 )
 
 var (
-	emptyRecentRows = controlTree.Sub(page, controlTree.Name("empty-sidebar-recents"))
-	emptyNewDocID   = controlTree.ID(page, "empty-sidebar-new-doc")
-	sidebarRecentID = controlTree.ID(page, "sidebar-recent")
-	sidebarMediaID  = controlTree.ID(page, "sidebar-media")
+	emptyRecentRows      = controlTree.Sub(page, controlTree.Name("empty-sidebar-recents"))
+	emptyRecentRemoveIDs = controlTree.Sub(page, controlTree.Name("empty-sidebar-recent-remove"))
+	emptyNewDocID        = controlTree.ID(page, "empty-sidebar-new-doc")
+	sidebarRecentID      = controlTree.ID(page, "sidebar-recent")
+	sidebarMediaID       = controlTree.ID(page, "sidebar-media")
 )
 
 func (state *model) showTabBar() bool {

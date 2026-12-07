@@ -61,19 +61,24 @@ func (state *model) openFiles() {
 }
 
 func (state *model) openFile(path string) bool {
+	opened, _ := openFileResult(state, path)
+	return opened
+}
+
+func openFileResult(state *model, path string) (bool, error) {
 	if !state.prepareDocumentNavigation() {
-		return false
+		return false, nil
 	}
 	if _, err := state.session.Open(path); err != nil {
 		state.message = err.Error()
-		return false
+		return false, err
 	}
 	state.resetDocumentView()
 	if state.session.Current().Kind == workspace.RichHTMLKind {
 		state.mode = renderedMode
 	}
 	state.recordRecentFile(state.session.Current().Path)
-	return true
+	return true, nil
 }
 
 func (state *model) saveActive(choosePath bool) {

@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.3
+
+### 核心升级亮点（中文）
+- **Windows / Linux 顶栏 6 菜单与 macOS 原生菜单全量对齐**：在非 macOS 窗口内顶栏补齐第 6 个 **「帮助」** 菜单（欢迎指南、反馈问题、导出本地诊断报告、检查更新），同步补齐 **「文件」**（今日日记、知识库健康体检、实验室及此前被 `darwin` 分支屏蔽的 Windows **关联 `.md / .csv` 打开方式**）、**「段落」**（Mermaid 流程图/时序图、快速插入菜单）、**「格式」**（粘贴为 Markdown）、**「显示」**（灵感速记窗、沉浸写作、演示放映、对照栏固定、独立新窗口、章节拆分、中英排版检查、命令面板/搜索/导航，以及按 `Labs` 严格门控的知识图谱与行内幽灵续写）和 **「主题」**（工作区自定义主题）。
+- **重做「文件」下拉菜单与侧弹子菜单**：新增 `measureFileMenu` 动态宽高计算，彻底消除底部约 `200px` 空白与 `740×500` 矮窗裁切；下拉框改为与「文件」按钮严格左对齐（不再向左越过侧边栏分隔线）；移除重复且错位的复选框，统一图标列与快捷键右对齐；新增 **「更多模板与日记 ▸」**（含自定义今日日记模板与工作区 `.markstack/templates/` 模板）与 **「更多导出与发布 ▸」**（含多章合订导出、按 `Labs.CSVGrid` 门控的 CSV/TSV 导入、长图/分享卡、公众号/知乎/通用富文本复制、4 套复制风格与 PDF 自动目录），支持悬停（`HoverCrossed` 防 `Esc` 后误重弹）、点击与 `→` / `←` / `Esc` 键盘导航；同步补齐顶栏右侧导出下拉菜单。
+- **Windows / Linux 左上角品牌区**：当 `TitlebarInsets` 左侧留白为 `0`（无 macOS 红绿灯）时，在侧边栏顶栏左上角展示可拖拽的 `墨栈 MarkStack` 图标与标题，填补原空白区域；macOS 自动隐藏不遮挡红绿灯。
+
+### Highlights (English)
+- **Full Windows / Linux 6-Menu Parity with macOS Native Menu Bar**: Adds the 6th **Help** menu (Welcome Guide, Send Feedback, Export Diagnostic Report, Check for Updates) to the in-window top bar and brings **File** (Daily Note, Vault Health Check, Labs, and Windows-only **Register `.md / .csv` Associations**, previously unreachable behind the `darwin` gate), **Paragraph** (Mermaid Flowchart/Sequence, Quick Insert Menu), **Format** (Paste as Markdown), **View** (Quick Capture, Distraction-Free, Slide Presentation, Reference Split pin, Open in New Window, Extract Section, CJK/Latin Typography Lint, Command Palette/Search/History, plus Labs-gated Knowledge Graph and Inline AI Ghost Completion), and **Themes** (workspace custom themes) to full parity.
+- **Redesigned File Dropdown & Interactive Flyout Submenus**: Replaces hardcoded `646px` menu height with dynamic `measureFileMenu` sizing to eliminate the ~200px blank bottom area while keeping core actions accessible at `740×500`; aligns the dropdown flush-left with the **File** trigger instead of overlapping the sidebar divider; removes duplicate misaligned checkboxes for uniform icon and shortcut columns; adds **More Templates & Daily ▸** (custom daily note template, workspace `.markstack/templates/`, Welcome Guide) and **More Export & Publish ▸** (Manuscript Binder, Labs-gated CSV/TSV import, PNG/Share Card, WeChat/Zhihu/Generic rich copy, 4 rich-copy styles, PDF auto-TOC) with `HoverCrossed` guards and `ArrowRight` / `ArrowLeft` / `Escape` keyboard support; brings the top-right Export popover to parity.
+- **Windows / Linux Top-Left Titlebar Brand Mark**: Displays a draggable `MarkStack` mark and label in the empty sidebar titlebar corner whenever the leading titlebar inset is `0` (automatically omitted on macOS so traffic lights stay clear).
+
+---
+
 ## v1.2.2
 
 ### 核心升级亮点（中文）

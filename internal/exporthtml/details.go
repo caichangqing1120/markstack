@@ -98,7 +98,7 @@ func promoteSafeDetailsBlocks(parent ast.Node, source []byte) {
 						closeNode = sb
 						break
 					}
-				} else if _, _, _, isOpen := parseMultiBlockDetailsOpen(sraw); isOpen {
+				} else if isAnyDetailsOpenBlock(sraw) {
 					depth++
 				}
 			}
@@ -173,13 +173,50 @@ func isSafeDetailsClose(raw string) bool {
 	return strings.EqualFold(strings.TrimSpace(raw), "</details>")
 }
 
+func asciiLower(s string) string {
+	hasUpper := false
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 'A' && s[i] <= 'Z' {
+			hasUpper = true
+			break
+		}
+	}
+	if !hasUpper {
+		return s
+	}
+	b := make([]byte, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		b[i] = c
+	}
+	return string(b)
+}
+
+func isAnyDetailsOpenBlock(raw string) bool {
+	lower := asciiLower(strings.TrimSpace(raw))
+	if !strings.HasPrefix(lower, "<details") {
+		return false
+	}
+	if len(lower) > 8 {
+		next := lower[8]
+		if next != '>' && next != ' ' && next != '\t' && next != '\r' && next != '\n' && next != '/' {
+			return false
+		}
+	}
+	// Do not bump depth for a single self-contained <details>...</details> block.
+	return !strings.Contains(lower, "</details>")
+}
+
 func parseSafeSummaryPrefix(raw string) (summary, rest string, ok bool) {
 	trimmed := strings.TrimLeft(raw, " \t\r\n")
-	if len(trimmed) < len("<summary></summary>") || !strings.EqualFold(trimmed[:9], "<summary>") {
+	if len(trimmed) < len("<summary></summary>") || asciiLower(trimmed[:9]) != "<summary>" {
 		return "", "", false
 	}
 	afterOpen := trimmed[9:]
-	lower := strings.ToLower(afterOpen)
+	lower := asciiLower(afterOpen)
 	closeIdx := strings.Index(lower, "</summary>")
 	if closeIdx < 0 || strings.Contains(lower[:closeIdx], "<summary") {
 		return "", "", false
@@ -209,7 +246,7 @@ func parseMultiBlockDetailsOpen(raw string) (open bool, summaryHTML, bodyHTML st
 		if tail == "" {
 			return openFlag, rendered, "", true
 		}
-		if strings.Contains(strings.ToLower(tail), "<details") || strings.Contains(strings.ToLower(tail), "</details>") {
+		if strings.Contains(asciiLower(tail), "<details") || strings.Contains(asciiLower(tail), "</details>") {
 			return false, "", "", false
 		}
 		renderedBody, bodySafe := renderSafeBlockMarkdown(unwrapBareParagraphTags(tail))
@@ -235,7 +272,7 @@ func parseSingleSafeDetailsBlock(raw string) (*safeDetailsNode, bool) {
 		return nil, false
 	}
 	inner := strings.TrimSpace(raw[gt+1 : len(raw)-len(closeTag)])
-	if strings.Contains(strings.ToLower(inner), "<details") || strings.Contains(strings.ToLower(inner), "</details>") {
+	if strings.Contains(asciiLower(inner), "<details") || strings.Contains(asciiLower(inner), "</details>") {
 		return nil, false
 	}
 	var summaryHTML string
@@ -264,7 +301,7 @@ func unwrapBareParagraphTags(s string) string {
 		"<p>", "\n\n", "<P>", "\n\n",
 		"</p>", "\n\n", "</P>", "\n\n",
 	)
-	return strings.TrimSpace(r.Replace(s))
+	return strings.TrimSpace(transformMarkdownOutsideCode(s, r.Replace))
 }
 
 func renderSafeInlineMarkdown(src string) (string, bool) {

@@ -348,20 +348,29 @@ func TestPDFHeadingKeepWithNextOrphanProtection(t *testing.T) {
 
 func TestPDFMetadataTitleUsesOptionsTitle(t *testing.T) {
 	font := testFont(t)
-	custom, err := RenderMarkdownWithOptions([]byte("# 正文\n"), nil, font, Options{Title: "Custom Report 2026"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := decodePDFInfoTitle(t, custom); got != "Custom Report 2026" {
-		t.Fatalf("PDF /Title = %q, want %q", got, "Custom Report 2026")
-	}
-
-	defZH, err := RenderMarkdownWithOptions([]byte("# 中文标题\n"), nil, font, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := decodePDFInfoTitle(t, defZH); got != "墨栈导出" {
-		t.Fatalf("default ZH PDF /Title = %q, want %q", got, "墨栈导出")
+	for _, tc := range []struct {
+		name string
+		src  string
+		opts Options
+		want string
+	}{
+		{"custom-ascii", "# 正文\n", Options{Title: "Custom Report 2026"}, "Custom Report 2026"},
+		{"default-zh", "# 中文标题\n", Options{}, "墨栈导出"},
+		{"default-en", "# English Title\n", Options{Language: "en"}, "MarkStack Export"},
+		{"pdf-escapes", "# 正文\n", Options{Title: `Spec (v1.2) \ test`}, `Spec (v1.2) \ test`},
+		{"non-bmp-emoji", "# 正文\n", Options{Title: "Report 🚀 发布"}, "Report 🚀 发布"},
+		{"invalid-utf8", "# 正文\n", Options{Title: "Bad \xe4 title"}, "Bad \uFFFD title"},
+		{"truncated-tail-utf8", "# 正文\n", Options{Title: "\xe4"}, "\uFFFD"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := RenderMarkdownWithOptions([]byte(tc.src), nil, font, tc.opts)
+			if err != nil {
+				t.Fatalf("RenderMarkdownWithOptions: %v", err)
+			}
+			if got := decodePDFInfoTitle(t, data); got != tc.want {
+				t.Fatalf("PDF /Title = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

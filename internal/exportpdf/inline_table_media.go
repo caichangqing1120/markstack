@@ -48,6 +48,9 @@ func (flow *inlineFlow) render(node *htmlnode.Node, prefix string, after float64
 func (flow *inlineFlow) collect(node *htmlnode.Node, style inlineStyle) error {
 	if vector := flow.printer.vector(node); vector != nil {
 		if !vector.inline {
+			if flow.measureOnly {
+				return nil
+			}
 			flow.flush(false)
 			flow.content = true
 			flow.printer.vectorBlock(vector)

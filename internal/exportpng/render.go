@@ -287,7 +287,16 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 			r.renderBlocks(n, x, w, "", barColor, depth+1)
 		case atom.Summary:
 			if text := r.inlineText(n); text != "" {
-				r.drawWrappedParagraph(x, w, 14.5, 23, r.pal.ink, "▸ "+text)
+				marker := "▸ "
+				if n.Parent != nil && n.Parent.DataAtom == atom.Details {
+					for _, a := range n.Parent.Attr {
+						if strings.EqualFold(a.Key, "open") {
+							marker = "▾ "
+							break
+						}
+					}
+				}
+				r.drawWrappedParagraph(x, w, 14.5, 23, r.pal.ink, marker+text)
 				r.y += 6
 			}
 		case atom.Img:

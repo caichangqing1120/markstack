@@ -2,6 +2,7 @@ package exportpdf
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"github.com/go-pdf/fpdf"
@@ -17,6 +18,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 var (
@@ -213,14 +215,14 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	}
 	pdf.SetMargins(printer.margin, printer.effectiveTop(), printer.margin)
 	pdf.SetAutoPageBreak(true, printer.effectiveBottom())
-	pdfTitle := strings.Join(strings.Fields(options.Title), " ")
+	pdfTitle := strings.Join(strings.Fields(strings.ToValidUTF8(options.Title, "\uFFFD")), " ")
 	if pdfTitle == "" {
 		pdfTitle = "墨栈导出"
 		if docLang == "en" {
 			pdfTitle = "MarkStack Export"
 		}
 	}
-	pdf.SetTitle(pdfTitle, true)
+	pdf.SetTitle(encodePDFUTF16BE(pdfTitle), false)
 	pdf.SetCreator("MarkStack", true)
 	if err := callPDF("PDF TrueType 字体载入失败", func() error {
 		pdf.AddUTF8FontFromBytes("Unicode", "", font)
@@ -269,6 +271,19 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		return nil, ErrTooLarge
 	}
 	return output.Bytes(), nil
+}
+
+// encodePDFUTF16BE encodes s as a PDF UTF-16BE string with BOM (0xFE 0xFF),
+// supporting non-BMP surrogate pairs and replacing invalid UTF-8 with U+FFFD
+// (avoiding go-pdf/fpdf v0.9.0's 3-byte-only unchecked utf8toutf16 helper).
+func encodePDFUTF16BE(s string) string {
+	units := utf16.Encode([]rune(strings.ToValidUTF8(s, "\uFFFD")))
+	buf := make([]byte, 2+len(units)*2)
+	buf[0], buf[1] = 0xFE, 0xFF
+	for i, u := range units {
+		binary.BigEndian.PutUint16(buf[2+i*2:], u)
+	}
+	return string(buf)
 }
 
 func callPDF(stage string, operation func() error) (err error) {

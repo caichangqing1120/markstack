@@ -31,7 +31,7 @@ func renderStyles() string {
 		`<w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="76A2B6"/></w:pBdr>` +
 		`<w:ind w:left="360"/></w:pPr><w:rPr><w:color w:val="58646A"/></w:rPr></w:style>` +
 		`<w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/>` +
-		`<w:pPr><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/>` + codeShade + `<w:spacing w:before="120" w:after="180"/></w:pPr>` +
+		`<w:pPr>` + codeShade + `<w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/><w:spacing w:before="120" w:after="180"/></w:pPr>` +
 		`<w:rPr>` + monoFonts + `<w:sz w:val="20"/></w:rPr></w:style>` +
 		`<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/>` +
 		`<w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>` +

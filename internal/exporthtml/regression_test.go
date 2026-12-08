@@ -226,3 +226,30 @@ func TestTableColumnAlignmentPreserved(t *testing.T) {
 		}
 	}
 }
+
+func TestDetailsSummaryCaseFoldingUnicodeAndInlineCodeP(t *testing.T) {
+	// U+023A (Ⱥ, 2B -> 3B under strings.ToLower), U+023E (Ⱦ, 2B -> 3B),
+	// and U+0130 (İ, 2B -> 1B) must neither panic nor corrupt UTF-8.
+	md := []byte(
+		"<details><summary>Ⱥ</summary></details>\n\n" +
+			"<details><summary>Ⱦ</summary>ok</details>\n\n" +
+			"<details><summary>İ</summary>body</details>\n\n" +
+			"<details><SUMMARY>Mixed İȺ</SUMMARY><p>literal `<p>` tag</p></details>\n",
+	)
+	out, err := RenderMarkdown(md, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainHTML := extractMainInnerHTML(t, string(out))
+	for _, want := range []string{
+		"<details><summary>Ⱥ</summary></details>",
+		"<details><summary>Ⱦ</summary><p>ok</p>",
+		"<details><summary>İ</summary><p>body</p>",
+		"<details><summary>Mixed İȺ</summary><p>literal <code>&lt;p&gt;</code> tag</p>",
+	} {
+		if !strings.Contains(mainHTML, want) {
+			t.Errorf("missing %q in:\n%s", want, mainHTML)
+		}
+	}
+	assertInertDOM(t, out)
+}

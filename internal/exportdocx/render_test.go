@@ -304,4 +304,18 @@ func TestDOCXA4PageSizeAndCJKStyleProperties(t *testing.T) {
 		`<w:autoSpaceDE w:val="0"/>`,
 		`<w:autoSpaceDN w:val="0"/>`,
 	)
+	// Verify ECMA-376 CT_PPrBase element order: in CodeBlock, w:shd must precede w:autoSpaceDE/DN and w:spacing.
+	stylesStr := string(styles)
+	cbStart := strings.Index(stylesStr, `w:styleId="CodeBlock"`)
+	if cbStart < 0 {
+		t.Fatal("missing CodeBlock style")
+	}
+	cbChunk := stylesStr[cbStart:]
+	shdIdx := strings.Index(cbChunk, "<w:shd ")
+	deIdx := strings.Index(cbChunk, `<w:autoSpaceDE w:val="0"/>`)
+	dnIdx := strings.Index(cbChunk, `<w:autoSpaceDN w:val="0"/>`)
+	spIdx := strings.Index(cbChunk, "<w:spacing ")
+	if !(shdIdx > 0 && shdIdx < deIdx && deIdx < dnIdx && dnIdx < spIdx) {
+		t.Fatalf("invalid CT_PPrBase order in CodeBlock: shd=%d autoSpaceDE=%d autoSpaceDN=%d spacing=%d", shdIdx, deIdx, dnIdx, spIdx)
+	}
 }

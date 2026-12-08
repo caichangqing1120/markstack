@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -567,7 +568,10 @@ func TestR2P1_4_EscapeMarkdownRelPathSpecialDelimitersAndLiteralCJK(t *testing.T
 	}
 
 	// End-to-end rename rewrite must produce links that localMarkdownLinks + markdownLinkURL resolve back!
-	for _, newBaseName := range []string{"C#指南.md", "faq?.md", "section1).md", "第一章 绪论.md"} {
+	for _, newBaseName := range []string{"C#指南.md", "faq?.md", "section1).md", "100%完成.md", "第一章 绪论.md"} {
+		if runtime.GOOS == "windows" && strings.ContainsAny(newBaseName, "<>:\"/\\|?*") {
+			continue
+		}
 		dir := canonicalTestDir(t)
 		refPath := filepath.Join(dir, "index.md")
 		oldTarget := filepath.Join(dir, "a.md")

@@ -4,10 +4,8 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
-	"markstack/internal/exporthtml"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
-	"markstack/internal/session"
 	"markstack/internal/workspace"
 	"time"
 	"unicode/utf8"
@@ -70,7 +68,8 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	defer state.runtime.enterUI()()
 	state.drainUIQueue()
 	state.syncDocumentView()
-	defer state.syncNativeMenuBar()
+	menuCtrl := menuBarController{state: state}
+	defer menuCtrl.syncNativeMenuBar()
 	defer state.syncBacklinks()
 	defer state.syncDiskWatch()
 	defer state.scheduleSessionManifest()
@@ -134,7 +133,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}
 	main := ui.Rect{X: sidebarWidth, Y: 0, Width: size.Width - sidebarWidth, Height: size.Height - statusHeight}
 	showTabs := state.showTabBar()
-	state.paintTopBar(canvas, size, palette, sidebarWidth, sidebarOpen, showTabs)
+	menuCtrl.paintTopBar(canvas, size, palette, sidebarWidth, sidebarOpen, showTabs)
 	contentY := float32(topBarHeight)
 	if showTabs {
 		state.paintTabs(canvas, palette, ui.Rect{X: main.X, Y: topBarHeight, Width: main.Width, Height: tabBarHeight})
@@ -211,12 +210,12 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}
 	if state.chrome.fileMenuOpen {
 		if state.chrome.topExportOpen {
-			state.paintTopExportMenu(canvas, viewport)
+			menuCtrl.paintTopExportMenu(canvas, viewport)
 		} else {
-			state.paintFileMenu(canvas, palette, viewport)
+			menuCtrl.paintFileMenu(canvas, palette, viewport)
 		}
 	}
-	state.paintMarkdownMenu(canvas, theme, palette, viewport)
+	menuCtrl.paintMarkdownMenu(canvas, theme, palette, viewport)
 	state.paintAppearancePopover(canvas, theme, palette, viewport)
 	state.paintStatsPopover(canvas, palette, viewport, statusHeight)
 	if state.persistence.recentOpen {
@@ -249,7 +248,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		state.chrome.tooltip.ShowOnFocus()
 		state.chrome.tooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
 	}
-	state.paintCommandPalette(canvas, theme, palette, viewport)
+	paletteController{state: state}.paint(canvas, theme, palette, viewport)
 	state.paintToast(canvas, palette, viewport, statusHeight)
 	state.paintUpdatePrompt(canvas, palette, viewport)
 	state.rememberFileMenuEditingFocus(canvas.Focused())
@@ -285,7 +284,9 @@ func labeledButton(canvas *gfx.Canvas, id gfx.ID, caption, label string, bounds 
 	}
 }
 
-func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors, sidebarWidth float32, sidebarOpen, showTabs bool) {
+func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors, sidebarWidth float32, sidebarOpen, showTabs bool) {
+	state := m.state
+	reg := m.registry()
 	local := state.local
 	leading, trailing := canvas.TitlebarInsets()
 	bar := ui.Rect{X: sidebarWidth, Y: 0, Width: size.Width - sidebarWidth, Height: topBarHeight}
@@ -358,7 +359,10 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 			}
 		}
 		maxMenusArea := max(0, rightStart-minModePillW-2*clusterGap-left-extraLeft)
-		menuLabels := [6]string{local("文件", "File"), local("段落", "Paragraph"), local("格式", "Format"), local("显示", "View"), local("主题", "Themes"), local("帮助", "Help")}
+		var menuLabels [6]string
+		for i, spec := range topMenuSpecs {
+			menuLabels[i] = local(spec.zh, spec.en)
+		}
 		var menuWidths [6]float32
 		sumW := float32(0)
 		for i, lbl := range menuLabels {
@@ -385,7 +389,7 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 		} else {
 			button(canvas, fileMenuID, fileLabel, file, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, palette, func() { state.chrome.toggleFilePopover(false, file) })
 		}
-		state.paintTopMenuTriggers(canvas, palette, next, [5]float32{menuWidths[1], menuWidths[2], menuWidths[3], menuWidths[4], menuWidths[5]})
+		m.paintTopMenuTriggers(canvas, palette, next, [5]float32{menuWidths[1], menuWidths[2], menuWidths[3], menuWidths[4], menuWidths[5]})
 		if !showTabs {
 			iconButton(canvas, newFileID, icons.Plus, "", state.keybindingHint(local("新建文档", "New document"), keybindings.FileNew), next(controlWidth), false, false, palette, state.newDocumentFromControl)
 		}
@@ -493,7 +497,7 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 		if showActiveLabel && active {
 			segW = labeledSegW
 		}
-		if active && state.canUseViewMode(control.mode) {
+		if active && reg.canUseViewMode(control.mode) {
 			animX := state.motion.step(canvas, "topbar-mode-x", segX, 140*time.Millisecond)
 			animW := state.motion.step(canvas, "topbar-mode-w", segW, 140*time.Millisecond)
 			activeRect := ui.Rect{X: animX, Y: pillRect.Y + modeInset, Width: animW, Height: pillRect.Height - 2*modeInset}
@@ -512,7 +516,7 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 			segW = labeledSegW
 			caption = control.label
 		}
-		disabled := !state.canUseViewMode(control.mode)
+		disabled := !reg.canUseViewMode(control.mode)
 		hint := control.hint
 		if disabled {
 			if currentDoc != nil && currentDoc.ReadOnly() {
@@ -522,7 +526,7 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 			}
 		}
 		bounds := ui.Rect{X: segX, Y: pillRect.Y + modeInset, Width: segW, Height: pillRect.Height - 2*modeInset}
-		segmentButtonLabeled(canvas, control.id, control.icon, caption, control.label, hint, bounds, active, disabled, palette, func() { state.setViewMode(control.mode) })
+		segmentButtonLabeled(canvas, control.id, control.icon, caption, control.label, hint, bounds, active, disabled, palette, func() { reg.setViewMode(control.mode) })
 		segX += segW
 	}
 
@@ -539,7 +543,7 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 	if state.chrome.topExportOpen {
 		state.chrome.fileMenuAnchor = exportBounds
 	}
-	iconButton(canvas, topExportMenuID, icons.FileDown, "", local("导出 PDF / DOCX / HTML", "Export PDF / DOCX / HTML"), exportBounds, state.chrome.fileMenuOpen && state.chrome.topExportOpen, !state.canUseViewMode(renderedMode), palette, func() { state.chrome.toggleFilePopover(true, exportBounds) })
+	iconButton(canvas, topExportMenuID, icons.FileDown, "", local("导出 PDF / DOCX / HTML", "Export PDF / DOCX / HTML"), exportBounds, state.chrome.fileMenuOpen && state.chrome.topExportOpen, !reg.canUseViewMode(renderedMode), palette, func() { state.chrome.toggleFilePopover(true, exportBounds) })
 	iconButton(canvas, settingsToggleID, icons.Settings2, "", state.keybindingHint(local("设置", "Settings"), keybindings.AppSettings), next(controlWidth), state.settingsOpen, false, palette, func() {
 		if state.settingsOpen {
 			state.settingsOpen = false
@@ -552,36 +556,13 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 	iconButton(canvas, aiChatToggleID, icons.NotebookPen, "", state.keybindingHint(local("AI 助手", "AI Assistant"), keybindings.ViewAIChat), next(controlWidth), state.outline && state.aiChat.selected, false, palette, state.toggleAIChatPanel)
 }
 
+// Thin *model shims retained for external callers in unowned files/tests.
 func (state *model) canUseViewMode(mode viewMode) bool {
-	current := state.session.Current()
-	return mode == editMode || current != nil && !current.ReadOnly() && (current.Kind == workspace.MarkdownKind || current.Kind == workspace.RichHTMLKind && mode != splitMode)
+	return commandRegistry{state: state}.canUseViewMode(mode)
 }
 
 func (state *model) setViewMode(mode viewMode) {
-	if focus := state.pendingCompositionFocus(); !focus.IsZero() {
-		state.focusRequest = focus
-		return
-	}
-	if !state.canUseViewMode(mode) || !state.flushCardDraft() {
-		return
-	}
-	if state.mode != mode && state.aux.diag != nil {
-		state.aux.diag.IncModeSwitch()
-	}
-	state.mode = mode
-	if current := state.session.Current(); current != nil && current.Kind == workspace.MarkdownKind && !current.ReadOnly() {
-		state.chrome.preferredMarkdownMode = mode
-		state.chrome.hasPreferredMarkdownMode = true
-		state.chrome.forcedSourceMode = false
-	}
-	if mode != readMode {
-		state.readingSelection.Clear()
-		state.readingDragging = false
-	}
-	state.chrome.fontWheelDelta = 0
-	if mode == editMode || mode == splitMode {
-		state.deferEditingFocus()
-	}
+	commandRegistry{state: state}.setViewMode(mode)
 }
 
 func (state *chromePopoverState) toggleFilePopover(export bool, anchor ui.Rect) {
@@ -680,46 +661,31 @@ func measureFileMenu(canvas *gfx.Canvas, theme ui.Theme, entries []fileMenuEntry
 	return width, height, rowH
 }
 
-func (state *model) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Rect) {
-	local := state.local
+func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Rect) {
+	state := m.state
+	reg := m.registry()
 	theme, _ := state.look()
 	theme.Metrics.FontSizeM = state.uiSize(13)
-	tocOption := components.DropdownMenuItem{
-		ID:    topExportTOCID,
-		Label: local("PDF 自动包含目录", "PDF Auto Table of Contents"),
-		Inset: state.preferences.HidePDFTOC,
-	}
-	if !state.preferences.HidePDFTOC {
-		tocOption.Icon = icons.Check
-	}
 	entries := []fileMenuEntry{
-		{option: components.DropdownMenuItem{ID: topExportPDFID, Label: local("导出 PDF…", "Export PDF…"), Icon: icons.FileDown}, action: func() { state.runFileMenuEditingAction(state.exportActivePDF) }},
-		{option: components.DropdownMenuItem{ID: topExportDOCXID, Label: local("导出 DOCX…", "Export DOCX…"), Icon: icons.FileDown}, action: func() { state.runFileMenuEditingAction(state.exportActiveDOCX) }},
-		{option: components.DropdownMenuItem{ID: topExportBinderID, Label: local("多章成书合订导出…", "Manuscript Binder…"), Icon: icons.BookOpen}, action: state.openManuscriptBinderModal},
+		reg.fileEntry(topExportPDFID, cmdIDFileExportPDF),
+		reg.fileEntry(topExportDOCXID, cmdIDFileExportDOCX),
+		reg.fileEntry(topExportBinderID, cmdIDFileManuscriptBinder),
 	}
-	if state.labEnabled(labCSVGrid) {
-		entries = append(entries, fileMenuEntry{option: components.DropdownMenuItem{ID: topExportImportCSVID, Label: local("导入 CSV / TSV 为表格…", "Import CSV / TSV as Table…"), Icon: icons.Table}, action: state.importCSVFromPicker})
+	if reg.visible(cmdIDFileImportCSV) {
+		entries = append(entries, reg.fileEntry(topExportImportCSVID, cmdIDFileImportCSV))
 	}
 	entries = append(entries,
-		fileMenuEntry{option: components.DropdownMenuItem{ID: topExportHTMLID, Label: local("导出 HTML…", "Export HTML…"), Icon: icons.FileCode2}, action: func() { state.runFileMenuEditingAction(state.exportActiveHTML) }},
-		fileMenuEntry{option: components.DropdownMenuItem{ID: topExportPNGID, Label: local("导出长图 (PNG)…", "Export Long Image (PNG)…"), Icon: icons.Image}, action: func() { state.runFileMenuEditingAction(state.exportActivePNG) }},
-		fileMenuEntry{option: components.DropdownMenuItem{ID: topExportShareCardID, Label: local("导出分享卡片 (PNG)…", "Export Share Card (PNG)…"), Icon: icons.Image}, action: func() { state.runFileMenuEditingAction(state.exportActiveShareCard) }},
+		reg.fileEntry(topExportHTMLID, cmdIDFileExportHTML),
+		reg.fileEntry(topExportPNGID, cmdIDFileExportPNG),
+		reg.fileEntry(topExportShareCardID, cmdIDFileExportShareCard),
 		fileMenuEntry{separator: true},
-		fileMenuEntry{option: components.DropdownMenuItem{ID: topExportWeChatID, Label: local("复制到公众号", "Copy for WeChat"), Icon: icons.Copy}, action: func() {
-			state.runFileMenuEditingAction(func() { copyActiveForPublish(state, exporthtml.PublishWeChat) })
-		}},
-		fileMenuEntry{option: components.DropdownMenuItem{ID: topExportZhihuID, Label: local("复制到知乎", "Copy for Zhihu"), Icon: icons.Copy}, action: func() {
-			state.runFileMenuEditingAction(func() { copyActiveForPublish(state, exporthtml.PublishZhihu) })
-		}},
-		fileMenuEntry{option: components.DropdownMenuItem{ID: topExportRichGenericID, Label: local("复制富文本（通用）", "Copy Rich Text (Generic)"), Icon: icons.Copy}, action: func() {
-			state.runFileMenuEditingAction(func() { copyActiveForPublish(state, exporthtml.PublishGeneric) })
-		}},
-		fileMenuEntry{option: components.DropdownMenuItem{ID: topExportRichHTMLID, Label: local("复制为富文本 HTML", "Copy as Rich Text HTML"), Icon: icons.FileCode2}, action: func() { state.runFileMenuEditingAction(state.copyActiveAsRichHTML) }},
+		reg.fileEntry(topExportWeChatID, cmdIDFileCopyWeChat),
+		reg.fileEntry(topExportZhihuID, cmdIDFileCopyZhihu),
+		reg.fileEntry(topExportRichGenericID, cmdIDFileCopyRichGeneric),
+		reg.fileEntry(topExportRichHTMLID, cmdIDFileCopyRichHTML),
 		fileMenuEntry{separator: true},
-		fileMenuEntry{keepOpen: true, option: tocOption, action: func() {
-			state.changeFormatPreference(func(next *session.Preferences) { next.HidePDFTOC = !next.HidePDFTOC })
-		}},
-		fileMenuEntry{option: components.DropdownMenuItem{ID: topExportSettingsID, Label: local("导出设置…", "Export Settings…"), Icon: icons.Settings2}, action: func() { state.openSettingsSection(settingsWriting) }},
+		reg.fileEntry(topExportTOCID, cmdIDFileTogglePDFTOC),
+		reg.fileEntry(topExportSettingsID, cmdIDFileExportSettings),
 	)
 	availH := max(120, viewport.Height-topBarHeight-12)
 	width, height, rowH := measureFileMenu(canvas, theme, entries, 224, max(224, viewport.Width-8), 26, 21, availH)
@@ -753,17 +719,15 @@ func (state *model) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Rect) {
 	}
 }
 
+// Thin shim retained for tests in unowned files.
 func buildFileMenuEntries(state *model) []fileMenuEntry {
+	return menuBarController{state: state}.buildFileMenuEntries()
+}
+
+func (m menuBarController) buildFileMenuEntries() []fileMenuEntry {
+	state := m.state
+	reg := m.registry()
 	local := state.local
-	current := state.session.Current()
-	canSave := current != nil && !current.ReadOnly()
-	canExport := canSave && (current.Kind == workspace.MarkdownKind || current.Kind == workspace.RichHTMLKind)
-	item := func(id gfx.ID, label string, icon gfx.Icon, shortcut string, disabled bool, action func()) fileMenuEntry {
-		return fileMenuEntry{
-			option: components.DropdownMenuItem{ID: id, Label: label, Icon: icon, Shortcut: shortcut, Disabled: disabled},
-			action: action,
-		}
-	}
 	submenu := func(id gfx.ID, label string, icon gfx.Icon) fileMenuEntry {
 		return fileMenuEntry{
 			option: components.DropdownMenuItem{
@@ -776,56 +740,49 @@ func buildFileMenuEntries(state *model) []fileMenuEntry {
 		}
 	}
 	entries := []fileMenuEntry{
-		item(menuNewID, local("新建文档", "New Document"), icons.FilePlus2, state.keybindingLabel(keybindings.FileNew), false, state.newDocumentFromControl),
-		item(noteTemplateID, local("笔记模板", "Note Template"), icons.NotebookPen, "", false, func() { state.newFromTemplate(session.TemplateNote) }),
-		item(proposalTemplateID, local("方案模板", "Proposal Template"), icons.PanelsTopLeft, "", false, func() { state.newFromTemplate(session.TemplateProposal) }),
-		item(menuDailyNoteID, local("打开今日日记", "Open Today's Daily Note"), icons.FileText, state.keybindingLabel(keybindings.FileDailyNote), false, state.openDailyNote),
+		reg.fileEntry(menuNewID, cmdIDFileNew),
+		reg.fileEntry(noteTemplateID, cmdIDFileTemplateNote),
+		reg.fileEntry(proposalTemplateID, cmdIDFileTemplateProposal),
+		reg.fileEntry(menuDailyNoteID, cmdIDFileDailyNote),
 		submenu(menuTemplatesSubID, local("更多模板与日记", "More Templates & Daily"), icons.Pencil),
 		{separator: true},
-		item(openFolderID, local("打开文件夹…", "Open Folder…"), icons.FolderOpen, "", false, state.openFolder),
-		item(menuCloseWorkspaceID, local("关闭工作区", "Close Workspace"), icons.X, "", state.session.Root == "", func() { closeWorkspace(state) }),
-		item(openFileID, local("打开文件…", "Open File…"), icons.FileInput, state.keybindingLabel(keybindings.FileOpen), false, state.openFiles),
-		item(recentMenuID, local("最近打开…", "Open Recent…"), icons.History, "", false, state.openRecentPanel),
-		item(menuHistoryID, local("本地历史版本…", "Local Version History…"), icons.History, "", false, state.openLocalHistory),
+		reg.fileEntry(openFolderID, cmdIDFileOpenFolder),
+		reg.fileEntry(menuCloseWorkspaceID, cmdIDFileCloseWorkspace),
+		reg.fileEntry(openFileID, cmdIDFileOpen),
+		reg.fileEntry(recentMenuID, cmdIDFileOpenRecent),
+		reg.fileEntry(menuHistoryID, cmdIDFileLocalHistory),
 		{separator: true},
-		item(saveID, local("保存", "Save"), icons.Save, state.keybindingLabel(keybindings.FileSave), !canSave, func() { state.saveFromFileMenu(false) }),
-		item(saveAsID, local("另存为…", "Save As…"), icons.SaveAll, state.keybindingLabel(keybindings.FileSaveAs), !canSave, func() { state.saveFromFileMenu(true) }),
+		reg.fileEntry(saveID, cmdIDFileSave),
+		reg.fileEntry(saveAsID, cmdIDFileSaveAs),
 		{separator: true},
-		item(menuExportPDFID, local("导出 PDF…", "Export PDF…"), icons.FileDown, "", !canExport, func() { state.runFileMenuEditingAction(state.exportActivePDF) }),
-		item(menuExportDOCXID, local("导出 DOCX…", "Export DOCX…"), icons.FileDown, "", !canExport, func() { state.runFileMenuEditingAction(state.exportActiveDOCX) }),
-		item(menuExportHTMLID, local("导出 HTML…", "Export HTML…"), icons.FileCode2, "", !canExport, func() { state.runFileMenuEditingAction(state.exportActiveHTML) }),
+		reg.fileEntry(menuExportPDFID, cmdIDFileExportPDF),
+		reg.fileEntry(menuExportDOCXID, cmdIDFileExportDOCX),
+		reg.fileEntry(menuExportHTMLID, cmdIDFileExportHTML),
 		submenu(menuMoreExportSubID, local("更多导出与发布", "More Export & Publish"), icons.Copy),
 		{separator: true},
-		item(mediaMenuID, local("图片资源管理…", "Manage Images…"), icons.Image, "", false, state.openMediaManager),
-		item(menuVaultHealthID, local("知识库健康体检…", "Vault Health Check…"), icons.CircleCheck, "", false, state.openVaultHealthModal),
+		reg.fileEntry(mediaMenuID, cmdIDFileManageImages),
+		reg.fileEntry(menuVaultHealthID, cmdIDFileVaultHealth),
 	}
-	if canRegisterOSFileAssociations() {
-		entries = append(entries, item(menuFileAssocID, local("关联 .md / .csv 打开方式", "Register .md / .csv Associations"), icons.Link2, "", false, func() {
-			if err := registerOSFileAssociations(); err != nil {
-				state.showToast("文件关联失败："+err.Error(), "Association failed: "+err.Error())
-			} else {
-				state.showToast("已注册当前用户 .md / .csv 打开方式", "Registered .md / .csv file associations")
-			}
-		}))
+	if reg.visible(cmdIDFileRegisterAssociations) {
+		entries = append(entries, reg.fileEntry(menuFileAssocID, cmdIDFileRegisterAssociations))
 	}
 	entries = append(entries,
 		fileMenuEntry{separator: true},
-		item(menuSettingsID, local("偏好设置…", "Settings…"), icons.Settings2, state.keybindingLabel(keybindings.AppSettings), false, state.openSettings),
-		item(menuLabsID, local("实验室…", "Labs…"), icons.Workflow, "", false, func() { state.openSettingsSection(settingsLabs) }),
-		item(menuCheckUpdatesID, local("检查更新…", "Check for Updates…"), icons.RefreshCw, "", false, func() { state.openSettingsSection(settingsAbout) }),
+		reg.fileEntry(menuSettingsID, cmdIDAppSettings),
+		reg.fileEntry(menuLabsID, cmdIDAppLabs),
+		reg.fileEntry(menuCheckUpdatesID, cmdIDAppCheckUpdates),
 	)
 	return entries
 }
 
-func buildFileSubmenuEntries(state *model, trigger gfx.ID) []fileMenuEntry {
+func (m menuBarController) buildFileSubmenuEntries(trigger gfx.ID) []fileMenuEntry {
+	state := m.state
+	reg := m.registry()
 	local := state.local
 	switch trigger {
 	case menuTemplatesSubID:
 		entries := []fileMenuEntry{
-			{
-				option: components.DropdownMenuItem{ID: menuDailyTemplateID, Label: local("自定义今日日记模板…", "Customize Daily Note Template…"), Icon: icons.Pencil},
-				action: func() { openDailyTemplateForEdit(state, state.session.Root == "") },
-			},
+			reg.fileEntry(menuDailyTemplateID, cmdIDFileDailyTemplate),
 		}
 		if customTemplates := state.workspaceCustomTemplates(); len(customTemplates) > 0 {
 			entries = append(entries, fileMenuEntry{separator: true}, fileMenuEntry{group: local("工作区模板", "Workspace Templates")})
@@ -839,96 +796,34 @@ func buildFileSubmenuEntries(state *model, trigger gfx.ID) []fileMenuEntry {
 		}
 		entries = append(entries,
 			fileMenuEntry{separator: true},
-			fileMenuEntry{
-				option: components.DropdownMenuItem{ID: menuWelcomeID, Label: local("打开欢迎指南", "Open Welcome Guide"), Icon: icons.Info},
-				action: state.openWelcomeGuide,
-			},
+			reg.fileEntry(menuWelcomeID, cmdIDFileOpenWelcome),
 		)
 		return entries
 	case menuMoreExportSubID:
-		current := state.session.Current()
-		canExport := current != nil && !current.ReadOnly() && (current.Kind == workspace.MarkdownKind || current.Kind == workspace.RichHTMLKind)
-		styleItem := func(id gfx.ID, key, zh, en string) fileMenuEntry {
-			active := state.preferences.RichCopyTheme == key || (key == "classic" && state.preferences.RichCopyTheme == "")
-			opt := components.DropdownMenuItem{ID: id, Label: local(zh, en), Inset: !active}
-			if active {
-				opt.Icon = icons.Check
-			}
-			return fileMenuEntry{
-				keepOpen: true,
-				option:   opt,
-				action: func() {
-					state.changeFormatPreference(func(next *session.Preferences) { next.RichCopyTheme = key })
-				},
-			}
-		}
-		tocOpt := components.DropdownMenuItem{
-			ID:    menuPDFTOCID,
-			Label: local("PDF 自动包含目录", "PDF Auto Table of Contents"),
-			Inset: state.preferences.HidePDFTOC,
-		}
-		if !state.preferences.HidePDFTOC {
-			tocOpt.Icon = icons.Check
-		}
 		entries := []fileMenuEntry{
-			{
-				option: components.DropdownMenuItem{ID: menuManuscriptBinderID, Label: local("多章成书合订导出…", "Manuscript Binder…"), Icon: icons.BookOpen},
-				action: state.openManuscriptBinderModal,
-			},
+			reg.fileEntry(menuManuscriptBinderID, cmdIDFileManuscriptBinder),
 		}
-		if state.labEnabled(labCSVGrid) {
-			entries = append(entries, fileMenuEntry{
-				option: components.DropdownMenuItem{ID: menuImportCSVID, Label: local("导入 CSV / TSV 为表格…", "Import CSV / TSV as Table…"), Icon: icons.Table},
-				action: state.importCSVFromPicker,
-			})
+		if reg.visible(cmdIDFileImportCSV) {
+			entries = append(entries, reg.fileEntry(menuImportCSVID, cmdIDFileImportCSV))
 		}
 		entries = append(entries,
 			fileMenuEntry{separator: true},
-			fileMenuEntry{
-				option: components.DropdownMenuItem{ID: menuExportPNGID, Label: local("导出长图 (PNG)…", "Export Long Image (PNG)…"), Icon: icons.Image, Disabled: !canExport},
-				action: func() { state.runFileMenuEditingAction(state.exportActivePNG) },
-			},
-			fileMenuEntry{
-				option: components.DropdownMenuItem{ID: menuExportShareCardID, Label: local("导出分享卡片 (PNG)…", "Export Share Card (PNG)…"), Icon: icons.Image, Disabled: !canExport},
-				action: func() { state.runFileMenuEditingAction(state.exportActiveShareCard) },
-			},
+			reg.fileEntry(menuExportPNGID, cmdIDFileExportPNG),
+			reg.fileEntry(menuExportShareCardID, cmdIDFileExportShareCard),
 			fileMenuEntry{separator: true},
-			fileMenuEntry{
-				option: components.DropdownMenuItem{ID: menuCopyWeChatID, Label: local("复制到公众号", "Copy for WeChat"), Icon: icons.Copy, Disabled: !canExport},
-				action: func() {
-					state.runFileMenuEditingAction(func() { copyActiveForPublish(state, exporthtml.PublishWeChat) })
-				},
-			},
-			fileMenuEntry{
-				option: components.DropdownMenuItem{ID: menuCopyZhihuID, Label: local("复制到知乎", "Copy for Zhihu"), Icon: icons.Copy, Disabled: !canExport},
-				action: func() {
-					state.runFileMenuEditingAction(func() { copyActiveForPublish(state, exporthtml.PublishZhihu) })
-				},
-			},
-			fileMenuEntry{
-				option: components.DropdownMenuItem{ID: menuCopyRichGenericID, Label: local("复制富文本（通用）", "Copy Rich Text (Generic)"), Icon: icons.Copy, Disabled: !canExport},
-				action: func() {
-					state.runFileMenuEditingAction(func() { copyActiveForPublish(state, exporthtml.PublishGeneric) })
-				},
-			},
-			fileMenuEntry{
-				option: components.DropdownMenuItem{ID: menuCopyRichHTMLID, Label: local("复制为富文本 HTML", "Copy as Rich Text HTML"), Icon: icons.FileCode2, Disabled: !canExport},
-				action: func() { state.runFileMenuEditingAction(state.copyActiveAsRichHTML) },
-			},
+			reg.fileEntry(menuCopyWeChatID, cmdIDFileCopyWeChat),
+			reg.fileEntry(menuCopyZhihuID, cmdIDFileCopyZhihu),
+			reg.fileEntry(menuCopyRichGenericID, cmdIDFileCopyRichGeneric),
+			reg.fileEntry(menuCopyRichHTMLID, cmdIDFileCopyRichHTML),
 			fileMenuEntry{separator: true},
 			fileMenuEntry{group: local("富文本复制风格", "Rich Copy Style")},
-			styleItem(menuRichStyleClassicID, "classic", "经典简约", "Classic"),
-			styleItem(menuRichStyleBlueID, "wechat-blue", "科技蓝", "WeChat Blue"),
-			styleItem(menuRichStyleEditorialID, "editorial", "雅致社论红", "Editorial"),
-			styleItem(menuRichStyleDarkID, "dark-code", "暗夜 Mac 代码框", "Dark Code Box"),
+		)
+		for _, s := range richCopyStyleSpecs {
+			entries = append(entries, reg.fileEntry(s.controlID, s.id))
+		}
+		entries = append(entries,
 			fileMenuEntry{separator: true},
-			fileMenuEntry{
-				keepOpen: true,
-				option:   tocOpt,
-				action: func() {
-					state.changeFormatPreference(func(next *session.Preferences) { next.HidePDFTOC = !next.HidePDFTOC })
-				},
-			},
+			reg.fileEntry(menuPDFTOCID, cmdIDFileTogglePDFTOC),
 		)
 		return entries
 	default:
@@ -936,9 +831,10 @@ func buildFileSubmenuEntries(state *model, trigger gfx.ID) []fileMenuEntry {
 	}
 }
 
-func paintFileSubmenu(state *model, canvas *gfx.Canvas, theme ui.Theme, parentBox, viewport ui.Rect, compositionFocus gfx.ID) {
+func (m menuBarController) paintFileSubmenu(canvas *gfx.Canvas, theme ui.Theme, parentBox, viewport ui.Rect, compositionFocus gfx.ID) {
+	state := m.state
 	trigger := state.chrome.fileMenuSub.Trigger()
-	entries := buildFileSubmenuEntries(state, trigger)
+	entries := m.buildFileSubmenuEntries(trigger)
 	if len(entries) == 0 {
 		state.chrome.fileMenuSub = components.SubmenuState{}
 		return
@@ -998,10 +894,11 @@ func paintFileSubmenu(state *model, canvas *gfx.Canvas, theme ui.Theme, parentBo
 	}
 }
 
-func (state *model) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+	state := m.state
 	theme, _ := state.look()
 	theme.Metrics.FontSizeM = state.uiSize(13)
-	entries := buildFileMenuEntries(state)
+	entries := m.buildFileMenuEntries()
 	availH := max(120, viewport.Height-topBarHeight-12)
 	width, height, rowH := measureFileMenu(canvas, theme, entries, 240, max(240, min(340, viewport.Width-8)), 26, 17, availH)
 	anchor := state.chrome.fileMenuAnchor
@@ -1066,7 +963,7 @@ func (state *model) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport u
 		}
 	}
 	if state.chrome.fileMenuOpen && state.chrome.fileMenuSub.IsAnyOpen() {
-		paintFileSubmenu(state, canvas, theme, box, viewport, compositionFocus)
+		m.paintFileSubmenu(canvas, theme, box, viewport, compositionFocus)
 	}
 	if compositionFocus != (gfx.ID{}) {
 		canvas.RequestFocus(compositionFocus)

@@ -12,10 +12,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
-	"markstack/internal/exporthtml"
 	"markstack/internal/icons"
-	"markstack/internal/keybindings"
-	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
 )
 
@@ -30,6 +27,59 @@ const (
 	paletteVisibleRows = 8
 	paletteRowHeight   = 40
 )
+
+var basePaletteCommandIDs = [...]commandID{
+	cmdIDFileNew,
+	cmdIDFileDailyNote,
+	cmdIDFileDailyTemplate,
+	cmdIDFileOpenFolder,
+	cmdIDFileSave,
+	cmdIDFileExportPDF,
+	cmdIDFileExportDOCX,
+	cmdIDFileManuscriptBinder,
+	cmdIDFileExportHTML,
+	cmdIDFileExportPNG,
+	cmdIDFileExportShareCard,
+	cmdIDFileCopyWeChat,
+	cmdIDFileCopyZhihu,
+	cmdIDFileCopyRichGeneric,
+	cmdIDFileCopyRichHTML,
+	cmdIDFileLocalHistory,
+	cmdIDFileOpenWelcome,
+	cmdIDSearchWorkspace,
+	cmdIDFileManageImages,
+	cmdIDFileVaultHealth,
+	cmdIDTableFormat,
+	cmdIDTableRowDuplicate,
+	cmdIDTableRowMoveUp,
+	cmdIDTableRowMoveDown,
+	cmdIDTableSortAsc,
+	cmdIDTableSortDesc,
+	cmdIDTableAppendSum,
+	cmdIDTableAppendAvg,
+	cmdIDAppSettings,
+	cmdIDAppSettingsImageHost,
+	cmdIDAppSettingsSync,
+	cmdIDAppLabs,
+	cmdIDAppCheckUpdates,
+	cmdIDHelpFeedback,
+	cmdIDHelpDiagnostics,
+	cmdIDFileCleanOrphanImages,
+	cmdIDViewSidebar,
+	cmdIDViewOutline,
+	cmdIDViewToggleTheme,
+	cmdIDViewTypewriter,
+	cmdIDViewFocus,
+	cmdIDViewRendered,
+	cmdIDViewSource,
+	cmdIDViewSplit,
+	cmdIDViewRead,
+	cmdIDViewPresentation,
+	cmdIDViewPinReference,
+	cmdIDViewExtractSection,
+	cmdIDViewTypographyLint,
+	cmdIDViewNewWindow,
+}
 
 type paletteEntry struct {
 	zh, en, detail, shortcut string
@@ -53,86 +103,25 @@ type commandPalette struct {
 	list        ui.Rect
 }
 
-func (state *model) paletteCommands() []paletteEntry {
-	commands := []paletteEntry{
-		{zh: "新建文档", en: "New Document", shortcut: state.keybindingLabel(keybindings.FileNew), run: state.newDocumentFromControl},
-		{zh: "打开今日日记", en: "Open Today's Daily Note", shortcut: state.keybindingLabel(keybindings.FileDailyNote), run: state.openDailyNote},
-		{zh: "自定义今日日记模板…", en: "Customize Daily Note Template…", run: func() { openDailyTemplateForEdit(state, state.session.Root == "") }},
-		{zh: "打开文件夹", en: "Open Folder", run: state.openFolder},
-		{zh: "保存", en: "Save", shortcut: state.keybindingLabel(keybindings.FileSave), run: func() { state.saveActive(false) }},
-		{zh: "导出 PDF", en: "Export PDF", run: state.exportActivePDF},
-		{zh: "导出 DOCX", en: "Export DOCX", run: state.exportActiveDOCX},
-		{zh: "多章成书合订导出…", en: "Compile Multi-Chapter Book…", run: state.openManuscriptBinderModal},
-		{zh: "导出 HTML", en: "Export HTML", run: state.exportActiveHTML},
-		{zh: "导出长图 PNG", en: "Export Long Image (PNG)", run: state.exportActivePNG},
-		{zh: "导出分享卡片 PNG", en: "Export Share Card (PNG)", run: state.exportActiveShareCard},
-		{zh: "复制到公众号", en: "Copy for WeChat", run: func() { copyActiveForPublish(state, exporthtml.PublishWeChat) }},
-		{zh: "复制到知乎", en: "Copy for Zhihu", run: func() { copyActiveForPublish(state, exporthtml.PublishZhihu) }},
-		{zh: "复制富文本（通用）", en: "Copy Rich Text (Generic)", run: func() { copyActiveForPublish(state, exporthtml.PublishGeneric) }},
-		{zh: "复制为富文本 HTML", en: "Copy as Rich Text HTML", run: state.copyActiveAsRichHTML},
-		{zh: "本地历史版本", en: "Local Version History", run: state.openLocalHistory},
-		{zh: "打开欢迎指南", en: "Open Welcome Guide", run: state.openWelcomeGuide},
-		{zh: "工作区全文搜索", en: "Search Across Workspace", run: func() { state.sidebar = true; state.workspaceSearch.open = true }},
-		{zh: "图片资源管理", en: "Manage Workspace Images", run: state.openMediaManager},
-		{zh: "知识库健康体检与迁移…", en: "Vault Health & Portability…", run: state.openVaultHealthModal},
-		{zh: "表格：格式化", en: "Table: Format", run: func() { state.applyTableAction(markdownedit.TableFormat, false) }},
-		{zh: "表格：复制当前行", en: "Table: Duplicate Row", run: func() { state.applyTableAction(markdownedit.RowDuplicate, false) }},
-		{zh: "表格：上移当前行", en: "Table: Move Row Up", run: func() { state.applyTableAction(markdownedit.RowMoveUp, false) }},
-		{zh: "表格：下移当前行", en: "Table: Move Row Down", run: func() { state.applyTableAction(markdownedit.RowMoveDown, false) }},
-		{zh: "表格：按当前列升序排序", en: "Table: Sort Column Ascending", run: func() { state.runFormatTableAction(markdownedit.ColumnSortAsc) }},
-		{zh: "表格：按当前列降序排序", en: "Table: Sort Column Descending", run: func() { state.runFormatTableAction(markdownedit.ColumnSortDesc) }},
-		{zh: "表格：插入数值合计行 (SUM)", en: "Table: Append Summary Row (SUM)", run: func() { state.runFormatTableAction(markdownedit.TableAppendSumRow) }},
-		{zh: "表格：插入数值均值行 (AVG)", en: "Table: Append Average Row (AVG)", run: func() { state.runFormatTableAction(markdownedit.TableAppendAvgRow) }},
-		{zh: "打开设置", en: "Open Settings", shortcut: state.keybindingLabel(keybindings.AppSettings), run: state.openSettings},
-		{zh: "打开图片上传设置", en: "Open Image Upload Settings", run: func() { state.openSettingsSection(settingsImageHost) }},
-		{zh: "打开备份与同步设置", en: "Open Backup & Sync Settings", run: func() { state.openSettingsSection(settingsSync) }},
-		{zh: "打开实验室设置", en: "Open Labs Settings", run: func() { state.openSettingsSection(settingsLabs) }},
-		{zh: "关于与更新", en: "Open About & Updates", run: func() { state.openSettingsSection(settingsAbout) }},
-		{zh: "帮助：反馈问题…", en: "Help: Send Feedback…", run: func() { openFeedbackIssuePage(state) }},
-		{zh: "帮助：导出本地诊断报告", en: "Help: Export Diagnostic Report", run: func() { exportDiagnosticReport(state) }},
-		{zh: "清理孤立图片", en: "Clean Orphan Images", run: func() { state.openMediaManager(); state.media.manager.orphans = true }},
-		{zh: "切换侧栏", en: "Toggle Sidebar", shortcut: state.keybindingLabel(keybindings.ViewSidebar), run: func() { state.sidebar = !state.sidebar }},
-		{zh: "切换大纲", en: "Toggle Outline", shortcut: state.keybindingLabel(keybindings.ViewOutline), run: state.toggleOutlinePane},
-		{zh: "切换明暗模式", en: "Toggle Light/Dark Mode", run: state.toggleTheme},
-		{zh: "切换打字机模式", en: "Toggle Typewriter Mode", shortcut: state.keybindingLabel(keybindings.WritingTypewriter), run: func() { state.toggleWritingMode(true) }},
-		{zh: "切换专注模式", en: "Toggle Focus Mode", shortcut: state.keybindingLabel(keybindings.WritingFocus), run: func() { state.toggleWritingMode(false) }},
-		{zh: "视图：排版", en: "View: Edit", shortcut: state.keybindingLabel(keybindings.ViewRendered), run: func() { state.switchPaletteView(renderedMode) }},
-		{zh: "视图：源码", en: "View: Source", shortcut: state.keybindingLabel(keybindings.ViewSource), run: func() { state.switchPaletteView(editMode) }},
-		{zh: "视图：分栏", en: "View: Split", shortcut: state.keybindingLabel(keybindings.ViewSplit), run: func() { state.switchPaletteView(splitMode) }},
-		{zh: "视图：阅读", en: "View: Read", shortcut: state.keybindingLabel(keybindings.ViewRead), run: func() { state.switchPaletteView(readMode) }},
-		{zh: "进入演示放映模式", en: "Start Slide Presentation", run: state.startPresentation},
-		{zh: "固定到左侧对照栏", en: "Pin to Reference Split", run: state.pinCurrentToReferencePane},
-		{zh: "将当前章节拆分为独立笔记", en: "Extract Section to Note", run: state.extractCurrentSectionToNote},
-		{zh: "中英排版精修检查", en: "Check CJK/Latin Typography", run: state.runLocalTypographyLint},
-		{zh: "在独立新窗口打开当前文档", en: "Open Active Note in New Window", run: state.openActiveTabInNewWindow},
+func (p paletteController) commands() []paletteEntry {
+	state := p.state
+	reg := p.registry()
+	commands := make([]paletteEntry, 0, len(basePaletteCommandIDs)+len(readingThemeSpecs)+8)
+	for _, id := range basePaletteCommandIDs {
+		commands = append(commands, reg.paletteEntry(id))
 	}
-	if state.session.Root != "" {
-		commands = slices.Insert(commands, 4, paletteEntry{
-			zh:  "关闭工作区",
-			en:  "Close Workspace",
-			run: func() { closeWorkspace(state) },
-		})
+	if reg.enabled(cmdIDFileCloseWorkspace) {
+		commands = slices.Insert(commands, 4, reg.paletteEntry(cmdIDFileCloseWorkspace))
 	}
-	for _, theme := range []struct{ key, zh, en string }{
-		{"standard", "标准", "Standard"}, {"soft", "柔和", "Soft"}, {"github", "GitHub", "GitHub"},
-		{"parchment", "羊皮纸", "Parchment"}, {"academic", "典雅", "Classic"}, {"nord", "Nord", "Nord"},
-	} {
-		commands = append(commands, paletteEntry{zh: "阅读主题：" + theme.zh, en: "Reading Theme: " + theme.en, run: func() {
-			next := state.preferences
-			next.ReadingTheme = theme.key
-			state.changeSettings(next)
-		}})
+	for _, theme := range readingThemeSpecs {
+		commands = append(commands, reg.paletteEntry(theme.id))
 	}
 	for _, cTheme := range state.workspaceCustomThemes() {
 		ct := cTheme
 		commands = append(commands, paletteEntry{
-			zh: "阅读主题（自定义）：" + ct.Name,
-			en: "Custom Theme: " + ct.Name,
-			run: func() {
-				next := state.preferences
-				next.ReadingTheme = ct.Key
-				state.changeSettings(next)
-			},
+			zh:  "阅读主题（自定义）：" + ct.Name,
+			en:  "Custom Theme: " + ct.Name,
+			run: func() { reg.setReadingTheme(ct.Key) },
 		})
 	}
 	for _, tpl := range state.workspaceCustomTemplates() {
@@ -152,43 +141,41 @@ func (state *model) paletteCommands() []paletteEntry {
 			run:   func() { state.runWorkspacePrompt(pCopy) },
 		})
 	}
-	if len(state.sync.conflicts) > 0 {
-		commands = append(commands, paletteEntry{
-			zh:  "解决同步冲突…",
-			en:  "Resolve Sync Conflicts…",
-			run: state.openSyncConflicts,
-		})
+	if reg.visible(cmdIDSyncResolveConflicts) {
+		commands = append(commands, reg.paletteEntry(cmdIDSyncResolveConflicts))
 	}
 	if state.ai.aiEnabled() {
 		commands = append(commands,
-			paletteEntry{zh: "AI 快捷写作", en: "AI Quick Writing", shortcut: state.keybindingLabel(keybindings.AIQuickPrompt), run: state.openAIQuickPrompt},
-			paletteEntry{zh: "AI 助手面板", en: "AI Assistant Panel", shortcut: state.keybindingLabel(keybindings.ViewAIChat), run: state.toggleAIChatPanel},
-			paletteEntry{zh: "AI 审校批注", en: "AI Editorial Review", run: state.runAIEditorialReview},
+			reg.paletteEntry(cmdIDAIQuickPrompt),
+			reg.paletteEntry(cmdIDViewAIChat),
+			reg.paletteEntry(cmdIDAIEditorialReview),
 		)
 		for index, action := range aiDocumentActions {
-			commands = append(commands, paletteEntry{zh: action.zh, en: action.en, run: func() { state.runAIDocumentAction(index) }})
+			idx := index
+			commands = append(commands, paletteEntry{zh: action.zh, en: action.en, run: func() { state.runAIDocumentAction(idx) }})
 		}
 	}
-	if state.labEnabled(labGraph) {
-		commands = append(commands, paletteEntry{zh: "打开全库知识图谱…", en: "Open Knowledge Graph…", run: state.openVaultGraphModal})
-		if state.ai.aiEnabled() {
-			commands = append(commands, paletteEntry{zh: "AI：提取双链与标签（知识图谱）", en: "AI: Suggest Links & Tags (Knowledge Graph)", run: func() { runAIGraphLinksAction(state) }})
+	if reg.visible(cmdIDViewVaultGraph) {
+		commands = append(commands, reg.paletteEntry(cmdIDViewVaultGraph))
+		if reg.visible(cmdIDAIGraphLinks) {
+			commands = append(commands, reg.paletteEntry(cmdIDAIGraphLinks))
 		}
 	}
-	if state.labEnabled(labCSVGrid) {
-		commands = append(commands, paletteEntry{zh: "导入 CSV / TSV 为表格…", en: "Import CSV / TSV as Table…", run: state.importCSVFromPicker})
+	if reg.visible(cmdIDFileImportCSV) {
+		commands = append(commands, reg.paletteEntry(cmdIDFileImportCSV))
 	}
-	if state.mcpResourcesEnabled() {
-		commands = append(commands, paletteEntry{zh: "MCP：插入外部资源到文档…", en: "MCP: Insert external resource…", run: state.openMCPInsertPicker})
+	if reg.visible(cmdIDMCPInsertResource) {
+		commands = append(commands, reg.paletteEntry(cmdIDMCPInsertResource))
 	}
 	return commands
 }
 
-func (state *model) switchPaletteView(mode viewMode) {
-	state.setViewMode(mode)
+func (p paletteController) switchView(mode viewMode) {
+	p.registry().setViewMode(mode)
 }
 
-func (state *model) paletteFiles() []paletteEntry {
+func (p paletteController) files() []paletteEntry {
+	state := p.state
 	entries := make([]paletteEntry, 0, len(state.session.Tabs)+len(state.session.Nodes))
 	seen := make(map[string]bool)
 	pathLabel := func(path string) string {
@@ -205,8 +192,9 @@ func (state *model) paletteFiles() []paletteEntry {
 			seen[tab.Path] = true
 			detail = pathLabel(tab.Path)
 		}
+		tabCopy := tab
 		entries = append(entries, paletteEntry{zh: tab.Title, en: tab.Title, detail: detail, run: func() {
-			if index := slices.Index(state.session.Tabs, tab); index >= 0 && index != state.session.Active && state.prepareDocumentNavigation() {
+			if index := slices.Index(state.session.Tabs, tabCopy); index >= 0 && index != state.session.Active && state.prepareDocumentNavigation() {
 				state.session.Active = index
 				state.resetDocumentView()
 				state.deferEditingFocus()
@@ -220,8 +208,9 @@ func (state *model) paletteFiles() []paletteEntry {
 		if kind := workspace.KindOf(node.Path); kind != workspace.MarkdownKind && kind != workspace.CodeKind && kind != workspace.RichHTMLKind {
 			continue
 		}
+		nodePath := node.Path
 		entries = append(entries, paletteEntry{zh: node.Name, en: node.Name, detail: pathLabel(node.Path), run: func() {
-			if state.openFile(node.Path) {
+			if state.openFile(nodePath) {
 				state.deferEditingFocus()
 			}
 		}})
@@ -290,7 +279,8 @@ func (panel *commandPalette) filterQuery(rawQuery string) {
 	}
 }
 
-func (state *model) filterPalette() {
+func (p paletteController) filter() {
+	state := p.state
 	panel := &state.palette
 	if panel.query == nil {
 		return
@@ -315,7 +305,8 @@ func (state *model) filterPalette() {
 	panel.filterQuery(stripped)
 }
 
-func (state *model) openPalette(files bool, focus gfx.ID) gfx.EventResult {
+func (p paletteController) open(files bool, focus gfx.ID) gfx.EventResult {
+	state := p.state
 	if composing := state.pendingFormatCompositionFocus(); !composing.IsZero() {
 		return gfx.EventResult{Handled: true, Focus: composing}
 	}
@@ -328,17 +319,18 @@ func (state *model) openPalette(files bool, focus gfx.ID) gfx.EventResult {
 	panel := commandPalette{query: text.NewEditor(""), files: files, returnFocus: focus}
 	if files {
 		panel.mode = paletteModeFiles
-		panel.entries = state.paletteFiles()
+		panel.entries = p.files()
 	} else {
 		panel.mode = paletteModeCommands
-		panel.entries = state.paletteCommands()
+		panel.entries = p.commands()
 	}
 	state.palette = panel
 	state.focusRequest = gfx.ID{}
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: paletteInputID}
 }
 
-func (state *model) finishPalette(index int) gfx.EventResult {
+func (p paletteController) finish(index int) gfx.EventResult {
+	state := p.state
 	panel := state.palette
 	state.palette = commandPalette{}
 	state.focusRequest, state.focusReset = panel.returnFocus, false
@@ -348,20 +340,20 @@ func (state *model) finishPalette(index int) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-func (state *model) onPaletteKey(event gfx.KeyEvent) gfx.EventResult {
-	panel := &state.palette
+func (p paletteController) onKey(event gfx.KeyEvent) gfx.EventResult {
+	panel := &p.state.palette
 	if _, composing := panel.query.Composition(); composing {
 		return gfx.EventResult{}
 	}
-	state.filterPalette()
+	p.filter()
 	switch event.Key {
 	case gfx.KeyEscape:
-		return state.finishPalette(-1)
+		return p.finish(-1)
 	case gfx.KeyEnter:
 		if len(panel.results) == 0 {
 			return gfx.EventResult{Handled: true}
 		}
-		return state.finishPalette(panel.selected)
+		return p.finish(panel.selected)
 	case gfx.KeyDown, gfx.KeyUp:
 		if count := len(panel.results); count != 0 {
 			delta := 1
@@ -390,12 +382,13 @@ func (panel *commandPalette) scrollResults(event gfx.ScrollEvent) gfx.EventResul
 	return gfx.EventResult{Handled: true, Repaint: changed}
 }
 
-func (state *model) paintCommandPalette(canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
+func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
+	state := p.state
 	panel := &state.palette
 	if panel.query == nil {
 		return
 	}
-	state.filterPalette()
+	p.filter()
 	local := state.local
 	title, placeholder := local("命令面板", "Command Palette"), local("搜索命令…（输入 # 跳标题）", "Search commands… (# for headings)")
 	switch panel.mode {
@@ -417,7 +410,7 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, theme ui.Theme, pale
 	canvas.HitWithOptions(paletteBackdrop, viewport, local("关闭面板", "Close palette"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
 	_, composing := panel.query.Composition()
 	if !composing && canvas.Clicked(paletteBackdrop) {
-		canvas.AfterPaint(func() { state.finishPalette(-1) })
+		canvas.AfterPaint(func() { p.finish(-1) })
 	}
 	canvas.Elevate(box, radiusLG, gfx.ShadowLG)
 	canvas.RoundedBorder(box, radiusLG, 1, palette.borderControl, palette.elevated)
@@ -503,10 +496,33 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, theme ui.Theme, pale
 		canvas.HitWithOptions(id, row, label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Selected: selected, Hint: entry.detail})
 		if !composing && canvas.Clicked(id) {
 			chosen := index
-			canvas.AfterPaint(func() { state.finishPalette(chosen) })
+			canvas.AfterPaint(func() { p.finish(chosen) })
 		}
 	}
 	footerY := box.Y + height - footerH
 	canvas.Fill(ui.Rect{X: box.X + 1, Y: footerY, Width: width - 2, Height: 1}, palette.border)
 	canvas.Label(local("↑↓ 选择   ↵ 执行   Esc 关闭", "↑↓ Navigate   ↵ Select   Esc Dismiss"), ui.Rect{X: box.X + 14, Y: footerY, Width: width - 28, Height: footerH}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
+}
+
+// Thin *model shims retained for external callers in unowned files/tests.
+func (state *model) paletteCommands() []paletteEntry {
+	return paletteController{state: state}.commands()
+}
+func (state *model) switchPaletteView(mode viewMode) {
+	paletteController{state: state}.switchView(mode)
+}
+func (state *model) paletteFiles() []paletteEntry {
+	return paletteController{state: state}.files()
+}
+func (state *model) filterPalette() {
+	paletteController{state: state}.filter()
+}
+func (state *model) openPalette(files bool, focus gfx.ID) gfx.EventResult {
+	return paletteController{state: state}.open(files, focus)
+}
+func (state *model) finishPalette(index int) gfx.EventResult {
+	return paletteController{state: state}.finish(index)
+}
+func (state *model) onPaletteKey(event gfx.KeyEvent) gfx.EventResult {
+	return paletteController{state: state}.onKey(event)
 }

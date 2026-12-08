@@ -31,7 +31,8 @@ const (
 	mcpTreeURI       = "markstack://workspace/tree"
 )
 
-func (state *model) loadAIConfig() {
+func (c mcpCoordinator) loadAIConfig() {
+	state := c.state
 	state.ai.config = aiclient.DefaultConfig()
 	if !aiclient.Enabled() {
 		return
@@ -43,7 +44,7 @@ func (state *model) loadAIConfig() {
 	}
 	state.ai.store = &aiclient.Store{Path: path}
 	state.ai.config, state.ai.loadErr = state.ai.store.Load()
-	state.syncMCPResources()
+	c.syncResources()
 	syncWorkspaceEmbeddingProvider(state.ai.config)
 }
 
@@ -94,7 +95,8 @@ func syncWorkspaceEmbeddingProvider(cfg aiclient.Config) {
 	})
 }
 
-func (state *model) startConfiguredMCPServer() {
+func (c mcpCoordinator) startConfiguredServer() {
+	state := c.state
 	defer state.runtime.enterUI()()
 	select {
 	case <-state.runtime.uiDone:
@@ -102,10 +104,11 @@ func (state *model) startConfiguredMCPServer() {
 	default:
 	}
 	state.mcp.started = true
-	state.applyMCPServer(0, true)
+	c.applyServer(0, true)
 }
 
-func (state *model) applyMCPServer(previousPort int, preferred bool) {
+func (c mcpCoordinator) applyServer(previousPort int, preferred bool) {
+	state := c.state
 	state.mcp.serverErr = ""
 	if !state.labEnabled(labMCPServer) {
 		state.mcp.portNotice = ""
@@ -126,9 +129,9 @@ func (state *model) applyMCPServer(previousPort int, preferred bool) {
 	path, err := mcpserver.DefaultRuntimePath()
 	if err == nil {
 		if preferred {
-			err = state.startPreferredMCPServer(path)
+			err = c.startPreferredServer(path)
 		} else {
-			err = state.startMCPServer(state.ai.config.ServerPort, path)
+			err = c.startServer(state.ai.config.ServerPort, path)
 		}
 	}
 	if err != nil {
@@ -136,7 +139,8 @@ func (state *model) applyMCPServer(previousPort int, preferred bool) {
 	}
 }
 
-func (state *model) startPreferredMCPServer(path string) error {
+func (c mcpCoordinator) startPreferredServer(path string) error {
+	state := c.state
 	if state.ai.store == nil || sameMCPConfigPath(state.ai.store.Path, path) {
 		return errors.New("MCP runtime path must be separate from the AI configuration")
 	}
@@ -163,7 +167,8 @@ func (state *model) startPreferredMCPServer(path string) error {
 	return nil
 }
 
-func (state *model) startMCPServer(port int, runtimePath string) error {
+func (c mcpCoordinator) startServer(port int, runtimePath string) error {
+	state := c.state
 	if state.mcp.server != nil {
 		return mcpserver.ErrServerAlreadyRunning
 	}
@@ -177,9 +182,9 @@ func (state *model) startMCPServer(port int, runtimePath string) error {
 	return err
 }
 
-func (state *model) startMCPServerForTest(port int, runtimePath string) error {
-	defer state.runtime.enterUI()()
-	return state.startMCPServer(port, runtimePath)
+func (c mcpCoordinator) startServerForTest(port int, runtimePath string) error {
+	defer c.state.runtime.enterUI()()
+	return c.startServer(port, runtimePath)
 }
 
 func sameMCPConfigPath(first, second string) bool {
@@ -207,6 +212,10 @@ func (state *mcpWorkspaceState) stopMCPServer() {
 }
 
 type mcpHandler struct{ state *model }
+
+func (handler mcpHandler) coordinator() mcpCoordinator {
+	return mcpCoordinator{state: handler.state}
+}
 
 type mcpObject = map[string]any
 type mcpArguments = map[string]json.RawMessage
@@ -261,7 +270,7 @@ func mcpSchema(properties mcpObject, required ...string) mcpObject {
 func (handler mcpHandler) HandleMCP(ctx context.Context, method string, params json.RawMessage) (any, *mcpserver.RPCError) {
 	switch method {
 	case "tools/list":
-		allowWrite, rpcErr := mcpUI(ctx, handler.state, func() bool {
+		allowWrite, rpcErr := mcpUI(ctx, handler.coordinator(), func() bool {
 			return handler.state.ai.config.ServerAllowWrite
 		})
 		if rpcErr != nil {
@@ -296,9 +305,9 @@ func (handler mcpHandler) HandleMCP(ctx context.Context, method string, params j
 	}
 }
 
-func mcpUI[Value any](ctx context.Context, state *model, read func() Value) (Value, *mcpserver.RPCError) {
+func mcpUI[Value any](ctx context.Context, coord mcpCoordinator, read func() Value) (Value, *mcpserver.RPCError) {
 	var snapshot Value
-	if err := state.dispatchUI(ctx, func() { snapshot = read() }); err != nil {
+	if err := coord.state.dispatchUI(ctx, func() { snapshot = read() }); err != nil {
 		var zero Value
 		return zero, mcpserver.NewError(mcpserver.CodeUIUnavailable)
 	}
@@ -347,10 +356,11 @@ func (handler mcpHandler) callTool(ctx context.Context, name string, raw json.Ra
 	validArgs := len(raw) == 0 || mcpserver.DecodeObject(raw, &args) == nil
 	var snapshot mcpSnapshot
 	var rpcErr *mcpserver.RPCError
+	coord := handler.coordinator()
 	switch name {
 	case "propose_edit", "propose_workspace_edit", "propose_workspace_changeset", "export_document":
-		snapshot, rpcErr = mcpUI(ctx, handler.state, func() mcpSnapshot {
-			if !handler.state.ai.config.ServerAllowWrite {
+		snapshot, rpcErr = mcpUI(ctx, coord, func() mcpSnapshot {
+			if !coord.state.ai.config.ServerAllowWrite {
 				return mcpSnapshot{failure: "write_disabled"}
 			}
 			if !validArgs {
@@ -358,13 +368,13 @@ func (handler mcpHandler) callTool(ctx context.Context, name string, raw json.Ra
 			}
 			switch name {
 			case "propose_edit":
-				return handler.state.mcpProposeEdit(args)
+				return coord.proposeEdit(args)
 			case "propose_workspace_edit":
-				return handler.state.mcpProposeWorkspaceEdit(args)
+				return coord.proposeWorkspaceEdit(args)
 			case "propose_workspace_changeset":
-				return handler.state.mcpProposeWorkspaceChangeset(args)
+				return coord.proposeWorkspaceChangeset(args)
 			default:
-				return handler.state.mcpQueueExport(args)
+				return coord.queueExport(args)
 			}
 		})
 	case "get_active_document", "get_outline", "list_workspace_files":
@@ -384,10 +394,10 @@ func (handler mcpHandler) callTool(ctx context.Context, name string, raw json.Ra
 		if !validArgs || !ok || id == "" || len(args) != 1 {
 			snapshot.failure = "invalid_arguments"
 		} else {
-			snapshot, rpcErr = mcpUI(ctx, handler.state, func() mcpSnapshot {
-				status := handler.state.proposalStatus(id)
+			snapshot, rpcErr = mcpUI(ctx, coord, func() mcpSnapshot {
+				status := coord.state.proposalStatus(id)
 				if status == editproposal.StatusNotFound {
-					if csStatus, csOK := handler.state.panels.changesetStatus(id); csOK {
+					if csStatus, csOK := coord.state.panels.changesetStatus(id); csOK {
 						return mcpSnapshot{value: mcpObject{"proposalId": id, "status": csStatus}}
 					}
 					return mcpSnapshot{failure: "not_found"}
@@ -440,16 +450,17 @@ type mcpOutlineSource struct {
 }
 
 func (handler mcpHandler) readSnapshot(ctx context.Context, name string) (mcpSnapshot, *mcpserver.RPCError) {
-	state := handler.state
-	snapshot, rpcErr := mcpUI(ctx, state, func() mcpSnapshot {
+	coord := handler.coordinator()
+	state := coord.state
+	snapshot, rpcErr := mcpUI(ctx, coord, func() mcpSnapshot {
 		if name == "list_workspace_files" {
-			return state.mcpWorkspaceTree()
+			return coord.workspaceTree()
 		}
 		current := state.session.Current()
 		if current == nil {
 			return mcpSnapshot{failure: "no_active_document"}
 		}
-		if name == "get_active_document" && state.mcpDocumentComposing(current) {
+		if name == "get_active_document" && coord.documentComposing(current) {
 			return mcpSnapshot{failure: "document_composing"}
 		}
 		committed := current.Editor.CommittedString()
@@ -504,7 +515,8 @@ func mcpOutline(source mcpOutlineSource) mcpObject {
 	return mcpObject{"headings": headings, "truncated": truncated}
 }
 
-func (state *model) mcpWorkspaceTree() mcpSnapshot {
+func (c mcpCoordinator) workspaceTree() mcpSnapshot {
+	state := c.state
 	root := state.session.Root
 	if root == "" {
 		return mcpSnapshot{failure: "no_workspace"}
@@ -533,9 +545,10 @@ func (state *model) mcpWorkspaceTree() mcpSnapshot {
 }
 
 func (handler mcpHandler) queryWorkspace(ctx context.Context, name string, args mcpArguments) (mcpSnapshot, *mcpserver.RPCError) {
-	state := handler.state
+	coord := handler.coordinator()
+	state := coord.state
 	type location struct{ root, path string }
-	where, rpcErr := mcpUI(ctx, state, func() location {
+	where, rpcErr := mcpUI(ctx, coord, func() location {
 		result := location{root: state.session.Root}
 		if current := state.session.Current(); current != nil {
 			result.path = current.Path
@@ -609,11 +622,13 @@ func (handler mcpHandler) queryWorkspace(ctx context.Context, name string, args 
 	}
 }
 
-func (state *model) mcpDocumentComposing(current *session.Document) bool {
+func (c mcpCoordinator) documentComposing(current *session.Document) bool {
+	state := c.state
 	return current.Composing() || state.documentComposing(current) || !state.pendingCompositionFocus().IsZero()
 }
 
-func (state *model) mcpProposeEdit(args mcpArguments) mcpSnapshot {
+func (c mcpCoordinator) proposeEdit(args mcpArguments) mcpSnapshot {
+	state := c.state
 	if len(args) != 5 {
 		return mcpSnapshot{failure: "invalid_arguments"}
 	}
@@ -629,7 +644,7 @@ func (state *model) mcpProposeEdit(args mcpArguments) mcpSnapshot {
 	if current == nil {
 		return mcpSnapshot{failure: "no_active_document"}
 	}
-	if state.mcpDocumentComposing(current) {
+	if c.documentComposing(current) {
 		return mcpSnapshot{failure: "document_composing"}
 	}
 	proposal := editproposal.Proposal{
@@ -658,15 +673,16 @@ func (handler mcpHandler) readWorkspaceFileTool(ctx context.Context, args mcpArg
 		hasOpenText bool
 		composing   bool
 	}
-	st, rpcErr := mcpUI(ctx, handler.state, func() uiState {
-		res := uiState{root: handler.state.session.Root}
+	coord := handler.coordinator()
+	st, rpcErr := mcpUI(ctx, coord, func() uiState {
+		res := uiState{root: coord.state.session.Root}
 		if res.root == "" {
 			return res
 		}
 		targetAbs := filepath.Join(res.root, clean)
-		for _, tab := range handler.state.session.Tabs {
+		for _, tab := range coord.state.session.Tabs {
 			if tab.Path == targetAbs {
-				if handler.state.mcpDocumentComposing(tab) {
+				if coord.documentComposing(tab) {
 					res.composing = true
 					return res
 				}
@@ -723,7 +739,8 @@ func (handler mcpHandler) readWorkspaceFileTool(ctx context.Context, args mcpArg
 	}}, nil
 }
 
-func (state *model) mcpProposeWorkspaceEdit(args mcpArguments) mcpSnapshot {
+func (c mcpCoordinator) proposeWorkspaceEdit(args mcpArguments) mcpSnapshot {
+	state := c.state
 	if !mcpKeys(args, "path", "start", "end", "baseHash", "originalText", "proposedText", "createIfMissing") {
 		return mcpSnapshot{failure: "invalid_arguments"}
 	}
@@ -771,7 +788,7 @@ func (state *model) mcpProposeWorkspaceEdit(args mcpArguments) mcpSnapshot {
 	if current == nil || current.Path != targetAbs {
 		return mcpSnapshot{failure: "not_found"}
 	}
-	if state.mcpDocumentComposing(current) {
+	if c.documentComposing(current) {
 		return mcpSnapshot{failure: "document_composing"}
 	}
 	proposal := editproposal.Proposal{

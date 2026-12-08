@@ -228,7 +228,8 @@ func TestSettingsSyncRestoresAIImageHostSurvivesCloseAndAutoSyncs(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	files, err := state.collectBackupFiles(syncbackup.Config{
+	syncCoord := syncCoordinator{state: state}
+	files, err := syncCoord.collectBackupFiles(syncbackup.Config{
 		SyncPreferences:  true,
 		SyncAIConfig:     true,
 		SyncWorkspace:    true,
@@ -255,7 +256,7 @@ func TestSettingsSyncRestoresAIImageHostSurvivesCloseAndAutoSyncs(t *testing.T) 
 	state.imageHost.cfg = imagehost.DefaultConfig()
 	_ = os.Remove(richPath)
 	_ = os.Remove(assetPath)
-	if err := state.applyRestoredFiles(files); err != nil {
+	if err := syncCoord.applyRestoredFiles(files); err != nil {
 		t.Fatal(err)
 	}
 	if state.ai.config.Model != "gpt-5.4" || state.imageHost.cfg.HTTP.Endpoint != "https://img.example.com/upload" {

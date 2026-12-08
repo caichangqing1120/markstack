@@ -75,7 +75,7 @@ func TestBidirectionalSyncDetectsConflictAndModalResolvesCleanly(t *testing.T) {
 	cfgB.DeviceID, cfgB.DeviceName = "dev-b", "LaptopB"
 	state.sync.cfg = cfgB
 	state.sync.secrets = sec
-	state.runSyncPush(false)
+	syncCoordinator{state: state}.runSyncPush(false)
 
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {

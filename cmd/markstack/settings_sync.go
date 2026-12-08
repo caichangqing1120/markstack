@@ -151,7 +151,8 @@ func (form *syncForm) build(prev syncbackup.Config) (syncbackup.Config, syncback
 	return cfg, sec
 }
 
-func (state *model) saveSyncConfig() bool {
+func (c syncCoordinator) saveConfig() bool {
+	state := c.state
 	form := state.sync.form
 	if form == nil {
 		return false
@@ -203,7 +204,8 @@ func (view settingsView) syncSectionContentHeight() float32 {
 	return card1 + view.groupGap() + card2 + view.groupGap() + card3
 }
 
-func (state *model) syncProviderLabel(provider string) string {
+func (c syncCoordinator) providerLabel(provider string) string {
+	state := c.state
 	switch provider {
 	case syncbackup.ProviderWebDAV:
 		return "WebDAV"
@@ -218,6 +220,7 @@ func (state *model) syncProviderLabel(provider string) string {
 
 func (view settingsView) paintSyncSection(bounds ui.Rect) {
 	state := view.state
+	coord := syncCoordinator{state: state}
 	local := state.local
 	form := state.sync.form
 	if form == nil {
@@ -255,8 +258,8 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 	y += rowH
 	actionArea := view.rowAt(card, y, subRowH, true, local("备份全部选定数据", "Backup Selected Data"), local("打包为单个端到端加密的 .msbackup 文件", "Archive selected preferences and workspace files locally"), 184)
 	btnW := float32(88)
-	view.button(syncExportLocalID, local("导出", "Export"), ui.Rect{X: actionArea.X, Y: actionArea.Y, Width: btnW, Height: actionArea.Height}, false, !busy, state.exportEncryptedBackup)
-	view.button(syncRestoreLocalID, local("恢复", "Restore"), ui.Rect{X: actionArea.X + btnW + 8, Y: actionArea.Y, Width: btnW, Height: actionArea.Height}, false, !busy, state.restoreEncryptedBackup)
+	view.button(syncExportLocalID, local("导出", "Export"), ui.Rect{X: actionArea.X, Y: actionArea.Y, Width: btnW, Height: actionArea.Height}, false, !busy, coord.exportEncryptedBackup)
+	view.button(syncRestoreLocalID, local("恢复", "Restore"), ui.Rect{X: actionArea.X + btnW + 8, Y: actionArea.Y, Width: btnW, Height: actionArea.Height}, false, !busy, coord.restoreEncryptedBackup)
 
 	bounds.Y += view.groupHeight(1, 1) + view.groupGap()
 
@@ -278,7 +281,7 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 		dropFill = view.palette.elevated.Mix(view.palette.ink, 0.04)
 	}
 	view.canvas.RoundedBorder(dropArea, radiusMD, 1, dropBorder, dropFill)
-	caption := state.syncProviderLabel(form.provider)
+	caption := coord.providerLabel(form.provider)
 	captionColor := view.palette.ink
 	if busy {
 		captionColor = view.palette.inkDisabled
@@ -346,14 +349,14 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 	}
 	syncBtns := view.rowAt(card2, y, subRowH, true, local("同步操作", "Sync Actions"), syncSub, 278)
 	view.button(syncSaveID, local("保存", "Save"), ui.Rect{X: syncBtns.X, Y: syncBtns.Y, Width: 72, Height: syncBtns.Height}, false, !busy, func() {
-		state.saveSyncConfig()
+		coord.saveConfig()
 	})
-	view.button(syncNowID, local("立即同步", "Sync Now"), ui.Rect{X: syncBtns.X + 80, Y: syncBtns.Y, Width: 92, Height: syncBtns.Height}, true, !busy && form.provider != syncbackup.ProviderNone, state.startSyncNow)
-	view.button(syncPullID, local("远端恢复", "Pull"), ui.Rect{X: syncBtns.X + 180, Y: syncBtns.Y, Width: 98, Height: syncBtns.Height}, false, !busy && form.provider != syncbackup.ProviderNone, state.startSyncRestore)
+	view.button(syncNowID, local("立即同步", "Sync Now"), ui.Rect{X: syncBtns.X + 80, Y: syncBtns.Y, Width: 92, Height: syncBtns.Height}, true, !busy && form.provider != syncbackup.ProviderNone, coord.startSyncNow)
+	view.button(syncPullID, local("远端恢复", "Pull"), ui.Rect{X: syncBtns.X + 180, Y: syncBtns.Y, Width: 98, Height: syncBtns.Height}, false, !busy && form.provider != syncbackup.ProviderNone, coord.startSyncRestore)
 	if conflictRows > 0 {
 		y += subRowH
 		cfArea := view.rowAt(card2, y, subRowH, true, local("检测到双端编辑冲突", "Sync Conflicts Detected"), local("本机与远端版本均已安全保留，点击逐行对比合并", "Both versions are preserved safely; compare and merge"), 124)
-		view.button(syncConflictOpenID, local("对比并解决", "Resolve"), cfArea, true, !busy, state.openSyncConflicts)
+		view.button(syncConflictOpenID, local("对比并解决", "Resolve"), cfArea, true, !busy, coord.openConflicts)
 	}
 
 	bounds.Y += view.groupHeight(1+providerRows, 2+conflictRows) + view.groupGap()

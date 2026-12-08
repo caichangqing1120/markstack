@@ -53,7 +53,8 @@ func mcpExportSchema() mcpObject {
 	return schema
 }
 
-func (state *model) mcpQueueExport(args mcpArguments) mcpSnapshot {
+func (c mcpCoordinator) queueExport(args mcpArguments) mcpSnapshot {
+	state := c.state
 	format, formatOK := mcpString(args, "format")
 	path, pathOK := mcpString(args, "relativePath")
 	if !formatOK || !pathOK || (format != "pdf" && format != "html" && format != "docx") || !mcpKeys(args, "format", "relativePath", "includeTOC", "showHeader", "footerPageNumbers", "preset") {
@@ -93,7 +94,7 @@ func (state *model) mcpQueueExport(args mcpArguments) mcpSnapshot {
 	if current == nil {
 		return mcpSnapshot{failure: "no_active_document"}
 	}
-	if state.mcpDocumentComposing(current) {
+	if c.documentComposing(current) {
 		return mcpSnapshot{failure: "document_composing"}
 	}
 	request.ID, request.DocumentID = newMCPRequestID(), current.ID
@@ -110,7 +111,7 @@ func (state *model) mcpQueueExport(args mcpArguments) mcpSnapshot {
 		return mcpSnapshot{failure: err.Error()}
 	}
 	confirm := func(accepted editproposal.ExportRequest) error {
-		return state.confirmMCPExport(rootPath, rootInfo, accepted)
+		return c.confirmExport(rootPath, rootInfo, accepted)
 	}
 	if err := state.queueExportRequest(request, confirm, nil); err != nil {
 		return mcpSnapshot{failure: mcpProposalError(err)}
@@ -118,7 +119,8 @@ func (state *model) mcpQueueExport(args mcpArguments) mcpSnapshot {
 	return mcpSnapshot{value: mcpObject{"requestId": request.ID, "status": request.Status}}
 }
 
-func (state *model) confirmMCPExport(rootPath string, rootInfo os.FileInfo, request editproposal.ExportRequest) error {
+func (c mcpCoordinator) confirmExport(rootPath string, rootInfo os.FileInfo, request editproposal.ExportRequest) error {
+	state := c.state
 	if !state.ai.config.ServerAllowWrite {
 		return errors.New("write_disabled")
 	}
@@ -126,7 +128,7 @@ func (state *model) confirmMCPExport(rootPath string, rootInfo os.FileInfo, requ
 	if current == nil || state.session.Root != rootPath || current.ID != request.DocumentID || state.documentGeneration(current) != request.Generation || current.Path != request.Path || current.ReadOnly() {
 		return editproposal.ErrStaleDocument
 	}
-	if state.mcpDocumentComposing(current) {
+	if c.documentComposing(current) {
 		return errors.New("document_composing")
 	}
 	parts := mcpExportComponents(request.RelativePath, request.Format)

@@ -35,7 +35,7 @@ func (handler mcpHandler) auditWorkspaceHealthTool(ctx context.Context, args mcp
 	if len(args) != 0 {
 		return mcpSnapshot{failure: "invalid_arguments"}, nil
 	}
-	root, rpcErr := mcpUI(ctx, handler.state, func() string {
+	root, rpcErr := mcpUI(ctx, handler.coordinator(), func() string {
 		return handler.state.session.Root
 	})
 	if rpcErr != nil {
@@ -51,7 +51,8 @@ func (handler mcpHandler) auditWorkspaceHealthTool(ctx context.Context, args mcp
 	return mcpSnapshot{value: report}, nil
 }
 
-func (state *model) mcpProposeWorkspaceChangeset(args mcpArguments) mcpSnapshot {
+func (c mcpCoordinator) proposeWorkspaceChangeset(args mcpArguments) mcpSnapshot {
+	state := c.state
 	if !mcpKeys(args, "title", "changes") {
 		return mcpSnapshot{failure: "invalid_arguments"}
 	}
@@ -112,7 +113,7 @@ func (state *model) mcpProposeWorkspaceChangeset(args mcpArguments) mcpSnapshot 
 
 		for _, tab := range state.session.Tabs {
 			if tab.Path != "" && evalPathClean(tab.Path) == evalPathClean(fullDest) {
-				if state.mcpDocumentComposing(tab) {
+				if c.documentComposing(tab) {
 					return mcpSnapshot{failure: "document_composing"}
 				}
 				if tab.ReadOnly() {

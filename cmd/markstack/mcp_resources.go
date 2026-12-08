@@ -47,16 +47,18 @@ func (state *aiChatPanel) mcpPickerReferences(picker *mcpResourcePicker) *[]mcpR
 	return nil
 }
 
-func (state *model) mcpResourcesEnabled() bool {
+func (c mcpCoordinator) resourcesEnabled() bool {
+	state := c.state
 	if !state.labEnabled(labMCPServer) {
 		return false
 	}
 	return slices.ContainsFunc(state.ai.config.MCPServers, func(source aiclient.MCPServerConfig) bool { return source.Enabled })
 }
 
-func (state *model) syncMCPResources() {
+func (c mcpCoordinator) syncResources() {
+	state := c.state
 	if state.mcp.clientManager == nil {
-		if !state.mcpResourcesEnabled() {
+		if !c.resourcesEnabled() {
 			return
 		}
 		state.mcp.clientManager = new(mcpclient.Manager)
@@ -87,22 +89,24 @@ func streamAIProposal(ctx context.Context, cfg aiclient.Config, manager *mcpclie
 	return aiclient.StreamChat(ctx, cfg, req, onDelta)
 }
 
-func (state *model) openMCPReferencePicker(bar *aiPromptBar) {
-	if state.visibleAIBar() == bar && bar != nil {
-		state.openMCPPicker(bar.target, bar, aiInputID)
+func (c mcpCoordinator) openReferencePicker(bar *aiPromptBar) {
+	if c.state.visibleAIBar() == bar && bar != nil {
+		c.openPicker(bar.target, bar, aiInputID)
 	}
 }
 
-func (state *model) openAIChatMCPPicker() {
+func (c mcpCoordinator) openAIChatPicker() {
+	state := c.state
 	if !state.aiChatVisible() || state.aiChat.aiChatComposing() {
 		return
 	}
 	if current := state.session.Current(); current != nil {
-		state.openMCPPicker(aiTarget{documentID: current.ID, generation: state.documentGeneration(current)}, nil, aiChatInputID)
+		c.openPicker(aiTarget{documentID: current.ID, generation: state.documentGeneration(current)}, nil, aiChatInputID)
 	}
 }
 
-func (state *model) openMCPInsertPicker() {
+func (c mcpCoordinator) openInsertPicker() {
+	state := c.state
 	target, committed, err := state.prepareAITarget()
 	if err != nil {
 		state.aiFeedback(err)
@@ -123,15 +127,16 @@ func (state *model) openMCPInsertPicker() {
 		position++
 	}
 	target.start, target.end = position, position
-	state.openMCPPicker(target, nil, focus)
+	c.openPicker(target, nil, focus)
 }
 
-func (state *model) openMCPPicker(target aiTarget, bar *aiPromptBar, focus gfx.ID) {
-	if !state.mcpResourcesEnabled() {
+func (c mcpCoordinator) openPicker(target aiTarget, bar *aiPromptBar, focus gfx.ID) {
+	state := c.state
+	if !c.resourcesEnabled() {
 		return
 	}
-	state.syncMCPResources()
-	state.closeMCPPicker()
+	c.syncResources()
+	c.closePicker()
 	state.focusRequest = gfx.ID{}
 	ctx, cancel := context.WithCancel(context.Background())
 	picker := &mcpResourcePicker{target: target, bar: bar, returnFocus: focus, cancel: cancel, loading: true}
@@ -153,13 +158,14 @@ func (state *model) openMCPPicker(target aiTarget, bar *aiPromptBar, focus gfx.I
 			_ = state.dispatchUIAsync(context.Background(), func() { apply(dispatchErr) })
 		}
 	}) {
-		state.closeMCPPicker()
+		c.closePicker()
 	}
 }
 
-func (state *model) visibleMCPPicker() *mcpResourcePicker {
+func (c mcpCoordinator) visiblePicker() *mcpResourcePicker {
+	state := c.state
 	picker := state.mcp.picker
-	if picker != nil && state.mcpResourcesEnabled() && !state.settingsOpen && state.palette.query == nil && state.session.Pending() == nil {
+	if picker != nil && c.resourcesEnabled() && !state.settingsOpen && state.palette.query == nil && state.session.Pending() == nil {
 		if picker.returnFocus == aiChatInputID && !state.aiChatVisible() {
 			return nil
 		}
@@ -170,7 +176,8 @@ func (state *model) visibleMCPPicker() *mcpResourcePicker {
 	return nil
 }
 
-func (state *model) closeMCPPicker() gfx.ID {
+func (c mcpCoordinator) closePicker() gfx.ID {
+	state := c.state
 	picker := state.mcp.picker
 	state.mcp.picker = nil
 	if picker == nil {
@@ -194,7 +201,8 @@ func findMCPRef(refs []mcpResourceRef, resource mcpclient.Resource) int {
 	return slices.IndexFunc(refs, func(ref mcpResourceRef) bool { return ref.URI == resource.URI && ref.ServerID == resource.ServerID })
 }
 
-func (state *model) toggleMCPReference(refs *[]mcpResourceRef, item mcpclient.Resource, name string) {
+func (c mcpCoordinator) toggleReference(refs *[]mcpResourceRef, item mcpclient.Resource, name string) {
+	state := c.state
 	if old := findMCPRef(*refs, item); old >= 0 {
 		*refs = slices.Delete(*refs, old, old+1)
 	} else if len(*refs) < mcpclient.MaxContextResources {
@@ -205,8 +213,9 @@ func (state *model) toggleMCPReference(refs *[]mcpResourceRef, item mcpclient.Re
 	state.invalidator.Invalidate()
 }
 
-func (state *model) chooseMCPResource(picker *mcpResourcePicker, index int) {
-	if state.visibleMCPPicker() != picker || index < 0 || index >= len(picker.items) {
+func (c mcpCoordinator) chooseResource(picker *mcpResourcePicker, index int) {
+	state := c.state
+	if c.visiblePicker() != picker || index < 0 || index >= len(picker.items) {
 		return
 	}
 	item := picker.items[index]
@@ -215,15 +224,15 @@ func (state *model) chooseMCPResource(picker *mcpResourcePicker, index int) {
 		name = item.URI
 	}
 	if picker.bar != nil && state.visibleAIBar() != picker.bar {
-		state.closeMCPPicker()
+		c.closePicker()
 		return
 	}
 	if refs := state.aiChat.mcpPickerReferences(picker); refs != nil {
-		state.toggleMCPReference(refs, item, name)
+		c.toggleReference(refs, item, name)
 		return
 	}
 	manager := state.mcp.clientManager
-	state.closeMCPPicker()
+	c.closePicker()
 	state.startAIMCPWork(func(ctx context.Context) {
 		content, err := manager.ReadResource(ctx, item.ServerID, item.URI)
 		_ = state.dispatchUI(ctx, func() {
@@ -247,15 +256,15 @@ func (state *model) chooseMCPResource(picker *mcpResourcePicker, index int) {
 	})
 }
 
-func (state *model) onMCPPickerKey(event gfx.KeyEvent) gfx.EventResult {
-	picker := state.visibleMCPPicker()
+func (c mcpCoordinator) onPickerKey(event gfx.KeyEvent) gfx.EventResult {
+	picker := c.visiblePicker()
 	if picker == nil || event.Release || event.Modifiers != 0 {
 		return gfx.EventResult{}
 	}
 	result := gfx.EventResult{Handled: true, Repaint: true}
 	switch event.Key {
 	case gfx.KeyEscape:
-		result.Focus = state.closeMCPPicker()
+		result.Focus = c.closePicker()
 	case gfx.KeyUp, gfx.KeyDown:
 		step := 1
 		if event.Key == gfx.KeyUp {
@@ -268,11 +277,11 @@ func (state *model) onMCPPickerKey(event gfx.KeyEvent) gfx.EventResult {
 		}
 	case gfx.KeyEnter:
 		if event.Target == mcpResourceCancelID || event.Target == mcpResourceDoneID {
-			result.Focus = state.closeMCPPicker()
+			result.Focus = c.closePicker()
 		} else if index, row := event.Target.In(mcpResourceRows); row {
-			state.chooseMCPResource(picker, index)
+			c.chooseResource(picker, index)
 		} else {
-			state.chooseMCPResource(picker, picker.selected)
+			c.chooseResource(picker, picker.selected)
 		}
 	default:
 		return gfx.EventResult{}
@@ -280,8 +289,8 @@ func (state *model) onMCPPickerKey(event gfx.KeyEvent) gfx.EventResult {
 	return result
 }
 
-func (state *model) scrollMCPPicker(event gfx.ScrollEvent) gfx.EventResult {
-	picker := state.visibleMCPPicker()
+func (c mcpCoordinator) scrollPicker(event gfx.ScrollEvent) gfx.EventResult {
+	picker := c.visiblePicker()
 	if picker == nil || !contains(picker.rect, ui.Point{X: event.X, Y: event.Y}) {
 		return gfx.EventResult{}
 	}
@@ -294,8 +303,9 @@ func (state *model) scrollMCPPicker(event gfx.ScrollEvent) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-func (state *model) paintMCPPicker(canvas *gfx.Canvas, palette colors, editor ui.Rect) {
-	picker := state.visibleMCPPicker()
+func (c mcpCoordinator) paintPicker(canvas *gfx.Canvas, palette colors, editor ui.Rect) {
+	state := c.state
+	picker := c.visiblePicker()
 	if picker == nil || editor.Width < 110 || editor.Height < 110 {
 		return
 	}
@@ -341,14 +351,14 @@ func (state *model) paintMCPPicker(canvas *gfx.Canvas, palette colors, editor ui
 			label += " · " + item.ServerName
 		}
 		row := ui.Rect{X: box.X + 8, Y: box.Y + 31 + 28*float32(index-picker.first), Width: box.Width - 16, Height: 26}
-		paintAIButton(canvas, palette, mcpResourceRows.At(index), boundedProposalLabel(label), row, index == picker.selected, func() { state.chooseMCPResource(picker, index) })
+		paintAIButton(canvas, palette, mcpResourceRows.At(index), boundedProposalLabel(label), row, index == picker.selected, func() { c.chooseResource(picker, index) })
 	}
 	action := mcpResourceCancelID
 	label := state.local("取消", "Cancel")
 	if refs != nil {
 		action, label = mcpResourceDoneID, state.local("完成", "Done")
 	}
-	paintAIButton(canvas, palette, action, label, ui.Rect{X: box.X + box.Width - 90, Y: box.Y + height - 32, Width: 80, Height: 24}, false, func() { state.closeMCPPicker() })
+	paintAIButton(canvas, palette, action, label, ui.Rect{X: box.X + box.Width - 90, Y: box.Y + height - 32, Width: 80, Height: 24}, false, func() { c.closePicker() })
 	if canvas.Focused() == aiInputID || canvas.Focused() == picker.returnFocus || canvas.Focused().IsZero() {
 		canvas.RequestFocus(action)
 	}

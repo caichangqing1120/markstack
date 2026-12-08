@@ -110,7 +110,8 @@ func (state *syncState) canAutoSync() bool {
 	return state.autoInHeadless || os.Getenv("VIVA_HEADLESS") != "1"
 }
 
-func (state *model) scheduleAutoSync() {
+func (c syncCoordinator) scheduleAutoSync() {
+	state := c.state
 	if !state.sync.canAutoSync() {
 		return
 	}
@@ -146,7 +147,8 @@ func (state *syncState) syncCacheDir() string {
 	return filepath.Join(dir, "markstack", "git-sync-cache")
 }
 
-func (state *model) collectBackupFiles(cfg syncbackup.Config) (map[string][]byte, error) {
+func (c syncCoordinator) collectBackupFiles(cfg syncbackup.Config) (map[string][]byte, error) {
+	state := c.state
 	files := make(map[string][]byte)
 	if cfg.SyncPreferences {
 		if raw, err := json.MarshalIndent(state.preferences, "", "  "); err == nil {
@@ -190,7 +192,8 @@ func (state *model) collectBackupFiles(cfg syncbackup.Config) (map[string][]byte
 	return files, nil
 }
 
-func (state *model) applyRestoredFiles(files map[string][]byte) error {
+func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
+	state := c.state
 	if raw, ok := files["preferences/settings.json"]; ok {
 		var prefs session.Preferences
 		if err := json.Unmarshal(raw, &prefs); err == nil && prefs.Valid() {
@@ -216,7 +219,7 @@ func (state *model) applyRestoredFiles(files map[string][]byte) error {
 			}
 			state.ai.config = aiCfg.Normalize()
 			state.ai.loadErr = nil
-			state.syncMCPResources()
+			mcpCoordinator{state: state}.syncResources()
 			if state.ai.form != nil {
 				state.initAIMCPForm()
 			}
@@ -278,8 +281,9 @@ func (state *model) applyRestoredFiles(files map[string][]byte) error {
 	return nil
 }
 
-func (state *model) exportEncryptedBackup() {
-	if !state.saveSyncConfig() {
+func (c syncCoordinator) exportEncryptedBackup() {
+	state := c.state
+	if !c.saveConfig() {
 		return
 	}
 	cfg, sec := state.sync.cfg, state.sync.secrets
@@ -287,7 +291,7 @@ func (state *model) exportEncryptedBackup() {
 		state.sync.setSyncFeedback(state.local("请先设定备份加密口令", "Set an encryption passphrase first"))
 		return
 	}
-	files, err := state.collectBackupFiles(cfg)
+	files, err := c.collectBackupFiles(cfg)
 	if err != nil {
 		state.sync.setSyncFeedback(state.local("收集备份文件失败：", "Could not gather files: ") + err.Error())
 		return
@@ -324,8 +328,9 @@ func (state *model) exportEncryptedBackup() {
 	state.showToast(msg, msg)
 }
 
-func (state *model) restoreEncryptedBackup() {
-	if !state.saveSyncConfig() {
+func (c syncCoordinator) restoreEncryptedBackup() {
+	state := c.state
+	if !c.saveConfig() {
 		return
 	}
 	sec := state.sync.secrets
@@ -363,7 +368,7 @@ func (state *model) restoreEncryptedBackup() {
 		state.sync.setSyncFeedback(state.local("解密或解包失败：", "Decryption failed: ") + err.Error())
 		return
 	}
-	if err := state.applyRestoredFiles(files); err != nil {
+	if err := c.applyRestoredFiles(files); err != nil {
 		state.sync.setSyncFeedback(state.local("恢复应用失败：", "Restore failed: ") + err.Error())
 		return
 	}
@@ -372,14 +377,15 @@ func (state *model) restoreEncryptedBackup() {
 	state.showToast(msg, msg)
 }
 
-func (state *model) startSyncNow() {
-	if !state.saveSyncConfig() {
+func (c syncCoordinator) startSyncNow() {
+	if !c.saveConfig() {
 		return
 	}
-	state.runSyncPush(false)
+	c.runSyncPush(false)
 }
 
-func (state *model) runSyncPush(silent bool) {
+func (c syncCoordinator) runSyncPush(silent bool) {
+	state := c.state
 	if state.sync.busy() {
 		return
 	}
@@ -396,7 +402,7 @@ func (state *model) runSyncPush(silent bool) {
 		}
 		return
 	}
-	files, err := state.collectBackupFiles(cfg)
+	files, err := c.collectBackupFiles(cfg)
 	if err != nil {
 		state.sync.setSyncFeedback(state.local("打包同步内容失败：", "Could not package sync data: ") + err.Error())
 		return
@@ -425,8 +431,9 @@ func (state *model) runSyncPush(silent bool) {
 	})
 }
 
-func (state *model) startSyncRestore() {
-	if !state.saveSyncConfig() {
+func (c syncCoordinator) startSyncRestore() {
+	state := c.state
+	if !c.saveConfig() {
 		return
 	}
 	if state.sync.busy() {
@@ -452,7 +459,8 @@ func (state *model) startSyncRestore() {
 	})
 }
 
-func (state *model) applySyncDeletions(relPaths []string) bool {
+func (c syncCoordinator) applySyncDeletions(relPaths []string) bool {
+	state := c.state
 	if len(relPaths) == 0 || state.session.Root == "" {
 		return false
 	}
@@ -480,7 +488,8 @@ func (state *model) applySyncDeletions(relPaths []string) bool {
 	return removed
 }
 
-func (state *model) drainSync() {
+func (c syncCoordinator) drainSync() {
+	state := c.state
 	if result, ready := state.sync.scan.receive(); ready {
 		if result.err != nil {
 			msg := state.local("同步失败：", "Sync failed: ") + result.err.Error()
@@ -490,12 +499,12 @@ func (state *model) drainSync() {
 			if result.data.merged != nil {
 				m := result.data.merged
 				if len(m.ToWriteLocal) > 0 {
-					if err := state.applyRestoredFiles(m.ToWriteLocal); err != nil {
+					if err := c.applyRestoredFiles(m.ToWriteLocal); err != nil {
 						state.sync.setSyncFeedback(state.local("应用远端增量失败：", "Apply remote delta failed: ") + err.Error())
 						return
 					}
 				}
-				if state.applySyncDeletions(m.ToDeleteRel) {
+				if c.applySyncDeletions(m.ToDeleteRel) {
 					state.refresh()
 				}
 				if len(m.Conflicts) > 0 {
@@ -518,7 +527,7 @@ func (state *model) drainSync() {
 					}
 				}
 			} else if len(result.data.restored) > 0 {
-				if err := state.applyRestoredFiles(result.data.restored); err != nil {
+				if err := c.applyRestoredFiles(result.data.restored); err != nil {
 					state.sync.setSyncFeedback(state.local("应用恢复数据失败：", "Apply restore failed: ") + err.Error())
 					return
 				}
@@ -558,6 +567,6 @@ func (state *model) drainSync() {
 			state.sync.autoTimer.Stop()
 			state.sync.autoTimer = nil
 		}
-		state.runSyncPush(true)
+		c.runSyncPush(true)
 	}
 }

@@ -62,7 +62,8 @@ func (state *syncState) appendSyncConflicts(incoming []syncbackup.ConflictRecord
 	state.conflictModal.cachedIdx = -1
 }
 
-func (state *model) openSyncConflicts() {
+func (c syncCoordinator) openConflicts() {
+	state := c.state
 	if len(state.sync.conflicts) == 0 {
 		return
 	}
@@ -75,12 +76,14 @@ func (state *model) openSyncConflicts() {
 	state.invalidator.Invalidate()
 }
 
-func (state *model) closeSyncConflicts() {
+func (c syncCoordinator) closeConflicts() {
+	state := c.state
 	state.sync.conflictModal.open = false
 	state.invalidator.Invalidate()
 }
 
-func (state *model) resolveSyncConflict(index int, mode string) {
+func (c syncCoordinator) resolveConflict(index int, mode string) {
+	state := c.state
 	if index < 0 || index >= len(state.sync.conflicts) {
 		return
 	}
@@ -140,7 +143,7 @@ func (state *model) resolveSyncConflict(index int, mode string) {
 	} else if m.selected >= len(state.sync.conflicts) {
 		m.selected = len(state.sync.conflicts) - 1
 	}
-	state.scheduleAutoSync()
+	c.scheduleAutoSync()
 	state.invalidator.Invalidate()
 }
 
@@ -165,14 +168,15 @@ func (state *syncState) onSyncConflictScroll(event gfx.ScrollEvent) gfx.EventRes
 	return gfx.EventResult{Handled: true}
 }
 
-func (state *model) onSyncConflictKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+func (c syncCoordinator) onConflictKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	state := c.state
 	m := &state.sync.conflictModal
 	if !m.open || event.Release {
 		return gfx.EventResult{}, false
 	}
 	switch event.Key {
 	case gfx.KeyEscape:
-		state.closeSyncConflicts()
+		c.closeConflicts()
 		return gfx.EventResult{Handled: true, Repaint: true}, true
 	case gfx.KeyUp, gfx.KeyDown:
 		if len(state.sync.conflicts) == 0 {
@@ -190,7 +194,8 @@ func (state *model) onSyncConflictKey(event gfx.KeyEvent) (gfx.EventResult, bool
 	return gfx.EventResult{}, false
 }
 
-func (state *model) paintSyncConflictModal(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+func (c syncCoordinator) paintConflictModal(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+	state := c.state
 	m := &state.sync.conflictModal
 	if !m.open || len(state.sync.conflicts) == 0 {
 		m.listRect, m.diffRect = ui.Rect{}, ui.Rect{}
@@ -210,7 +215,7 @@ func (state *model) paintSyncConflictModal(canvas *gfx.Canvas, palette colors, v
 	panelH := min(float32(540), max(360, viewport.Height-48))
 	panel, clickedBackdrop := paintModalSurface(canvas, palette, viewport, syncConflictBackdropID, local("关闭冲突合并窗口", "Close sync conflicts"), true, panelW, panelH, palette.elevated)
 	if clickedBackdrop {
-		state.closeSyncConflicts()
+		c.closeConflicts()
 		return
 	}
 
@@ -222,7 +227,7 @@ func (state *model) paintSyncConflictModal(canvas *gfx.Canvas, palette colors, v
 	})
 	iconButton(canvas, syncConflictCloseID, icons.X, "", local("关闭", "Close"), ui.Rect{
 		X: panel.Right() - 40, Y: panel.Y + 13, Width: 26, Height: 26,
-	}, false, false, palette, state.closeSyncConflicts)
+	}, false, false, palette, c.closeConflicts)
 	canvas.Fill(ui.Rect{X: panel.X, Y: panel.Y + headerH, Width: panel.Width, Height: 1}, palette.border)
 
 	footerH := float32(56)
@@ -317,11 +322,11 @@ func (state *model) paintSyncConflictModal(canvas *gfx.Canvas, palette colors, v
 	btnY := footerY + (footerH-32)/2
 	paintStyledButton(canvas, syncConflictKeepBothID, local("同时保留两份", "Keep Both"), local("同时保留两份文档", "Keep both documents"), gfx.Icon{}, ui.Rect{
 		X: panel.Right() - 344, Y: btnY, Width: 108, Height: 32,
-	}, btnSecondary, false, false, palette, func() { state.resolveSyncConflict(m.selected, "keep-both") })
+	}, btnSecondary, false, false, palette, func() { c.resolveConflict(m.selected, "keep-both") })
 	paintStyledButton(canvas, syncConflictAcceptRemoteID, local("采用远端版本", "Accept Remote"), local("采用远端版本（原版自动进本地历史）", "Accept remote version (backs up local to history)"), gfx.Icon{}, ui.Rect{
 		X: panel.Right() - 228, Y: btnY, Width: 108, Height: 32,
-	}, btnSecondary, false, false, palette, func() { state.resolveSyncConflict(m.selected, "accept-remote") })
+	}, btnSecondary, false, false, palette, func() { c.resolveConflict(m.selected, "accept-remote") })
 	paintStyledButton(canvas, syncConflictKeepLocalID, local("保留本机版本", "Keep Local"), local("保留本机版本并清理冲突副本", "Keep local version and remove conflict copy"), gfx.Icon{}, ui.Rect{
 		X: panel.Right() - 112, Y: btnY, Width: 96, Height: 32,
-	}, btnPrimary, false, false, palette, func() { state.resolveSyncConflict(m.selected, "keep-local") })
+	}, btnPrimary, false, false, palette, func() { c.resolveConflict(m.selected, "keep-local") })
 }

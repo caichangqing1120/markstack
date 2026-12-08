@@ -65,11 +65,6 @@ type diskWatch struct {
 	csvValid        bool
 	csvDocID        int
 	csvSavedRev     workspace.DiskRevision
-	csvDirty        bool
-	csvRuneCount    int
-	csvCaret        int
-	csvCanUndo      bool
-	csvCanRedo      bool
 	csvHasDelimiter bool
 }
 
@@ -245,27 +240,18 @@ func documentHasCSVDelimiter(watch *diskWatch, doc *session.Document) bool {
 	}
 	rev := doc.SavedRevision()
 	dirty := doc.Dirty()
-	if !dirty && watch.csvValid && watch.csvDocID == doc.ID && !watch.csvDirty && watch.csvSavedRev.Same(rev) {
-		return watch.csvHasDelimiter
-	}
-	runes := doc.Editor.RuneCount()
-	caret := doc.Editor.Caret()
-	canUndo := doc.Editor.CanUndo()
-	canRedo := doc.Editor.CanRedo()
-	if dirty && watch.csvValid && watch.csvDocID == doc.ID && watch.csvDirty && watch.csvSavedRev.Same(rev) &&
-		watch.csvRuneCount == runes && watch.csvCaret == caret && watch.csvCanUndo == canUndo && watch.csvCanRedo == canRedo {
+	if !dirty && watch.csvValid && watch.csvDocID == doc.ID && watch.csvSavedRev.Same(rev) {
 		return watch.csvHasDelimiter
 	}
 	has := strings.ContainsAny(doc.Text(), ",\t")
-	watch.csvValid = true
-	watch.csvDocID = doc.ID
-	watch.csvSavedRev = rev
-	watch.csvDirty = dirty
-	watch.csvRuneCount = runes
-	watch.csvCaret = caret
-	watch.csvCanUndo = canUndo
-	watch.csvCanRedo = canRedo
-	watch.csvHasDelimiter = has
+	if !dirty {
+		watch.csvValid = true
+		watch.csvDocID = doc.ID
+		watch.csvSavedRev = rev
+		watch.csvHasDelimiter = has
+	} else {
+		watch.csvValid = false
+	}
 	return has
 }
 

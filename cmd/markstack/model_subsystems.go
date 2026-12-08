@@ -120,7 +120,6 @@ type fileTreeController struct {
 	cacheNodesLen      int
 	cacheFirstPath     string
 	cacheLastPath      string
-	cacheCollapseVer   uint64
 }
 
 // mediaCacheState owns decoded bitmap caches, Markdown image rename tracking, and image inspector state.

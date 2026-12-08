@@ -646,3 +646,98 @@ func TestCrossOSHelpersPortablePathPrefixAndBlockingOverlay(t *testing.T) {
 		t.Fatal("expected icons.Bold to be distinct from icons.Type")
 	}
 }
+
+func TestClosedDetachedWindowDoesNotLockQuitOrPinDaemon(t *testing.T) {
+	rootA := evalPathClean(t.TempDir())
+	t.Cleanup(func() { workspace.CloseVaultDaemon(rootA) })
+	daemonA, err := workspace.GetVaultDaemon(rootA)
+	if err != nil || daemonA == nil {
+		t.Fatalf("GetVaultDaemon(rootA) = (%v, %v)", daemonA, err)
+	}
+
+	primary := newModel()
+	t.Cleanup(primary.shutdownBackground)
+	if changed, err := primary.session.RequestWorkspace(rootA); !changed || err != nil {
+		t.Fatalf("primary RequestWorkspace = (%v, %v)", changed, err)
+	}
+
+	// Dirty child closed with Discard keeps Dirty()==true in memory, but shutdownBackground closes uiDone.
+	child := primary.buildDetachedWindowModel("")
+	child.session.Current().Replace("discarded draft")
+	primary.runtime.detachedWindows = append(primary.runtime.detachedWindows, detachedWindowEntry{state: child})
+
+	grandchild := child.buildDetachedWindowModel("")
+	grandchild.session.Current().Replace("live grandchild draft")
+	child.runtime.detachedWindows = append(child.runtime.detachedWindows, detachedWindowEntry{state: grandchild})
+
+	// Simulate child closing via Discard (do not close shared daemon via child.shutdownBackground before test check:
+	// ui_dispatch.go closes session.Root on shutdown, so recreate/re-fetch if needed after closing child).
+	child.session.Root = ""
+	child.shutdownBackground()
+	// Restore child.session.Root to verify modelIsClosed(child) is what ignores it in anyDetachedWindowUsesRoot.
+	child.session.Root = rootA
+	if !modelIsClosed(child) {
+		t.Fatal("expected modelIsClosed(child) == true after shutdownBackground")
+	}
+
+	// Closed child + live dirty grandchild MUST still block primary quit AND retain daemonA.
+	allowed := false
+	primary.requestClose(func() { allowed = true })
+	if allowed {
+		t.Fatal("requestClose allowed quit while live dirty grandchild existed under closed child")
+	}
+	if !anyDetachedWindowUsesRoot(primary.runtime.detachedWindows, rootA, map[*model]bool{primary: true}) {
+		t.Fatal("anyDetachedWindowUsesRoot missed live grandchild under closed child")
+	}
+
+	// After grandchild also shuts down (still Dirty()==true in memory), primary quit MUST succeed and daemonA MUST detach.
+	grandchild.session.Root = ""
+	grandchild.shutdownBackground()
+	grandchild.session.Root = rootA
+	if anyDetachedWindowUsesRoot(primary.runtime.detachedWindows, rootA, map[*model]bool{primary: true}) {
+		t.Fatal("closed detached windows still pinned rootA")
+	}
+	if !closeWorkspace(primary) {
+		t.Fatal("primary closeWorkspace failed")
+	}
+	if primary.tree.cachedVisible != nil || primary.tree.cacheNodesPtr != nil {
+		t.Fatal("closeWorkspace did not release cachedVisible/cacheNodesPtr")
+	}
+	if workspace.PeekVaultDaemon(rootA) != nil {
+		t.Fatal("closed detached windows prevented VaultDaemon cleanup")
+	}
+	allowed = false
+	primary.requestClose(func() { allowed = true })
+	if !allowed {
+		t.Fatal("requestClose remained locked after all dirty detached windows closed")
+	}
+}
+
+func TestCSVDelimiterCacheDetectsEqualLengthReplacement(t *testing.T) {
+	dir := evalPathClean(t.TempDir())
+	p := filepath.Join(dir, "plain.csv")
+	if err := os.WriteFile(p, []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	if !state.openFile(p) {
+		t.Fatal("openFile failed")
+	}
+	doc := state.session.Current()
+	var w diskWatch
+	if documentHasCSVDelimiter(&w, doc) || !w.csvValid {
+		t.Fatalf("expected clean no-delimiter cache hit, valid=%v", w.csvValid)
+	}
+	// Replace 'b' with ',' keeping identical length, caret, and undo/redo booleans.
+	doc.Editor.SetSelection(text.Range{Start: 1, End: 2})
+	doc.Editor.Insert(",")
+	if !documentHasCSVDelimiter(&w, doc) {
+		t.Fatal("equal-length dirty edit 'abc' -> 'a,c' missed delimiter")
+	}
+	doc.Editor.SetSelection(text.Range{Start: 1, End: 2})
+	doc.Editor.Insert("x")
+	if documentHasCSVDelimiter(&w, doc) {
+		t.Fatal("equal-length dirty edit 'a,c' -> 'axc' retained stale delimiter")
+	}
+}

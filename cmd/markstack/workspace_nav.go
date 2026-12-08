@@ -51,7 +51,7 @@ func anyDetachedWindowUsesRoot(entries []detachedWindowEntry, root string, seen 
 			continue
 		}
 		seen[child] = true
-		if child.session.Root == root {
+		if !modelIsClosed(child) && child.session.Root == root {
 			return true
 		}
 		if anyDetachedWindowUsesRoot(child.runtime.detachedWindows, root, seen) {
@@ -148,7 +148,11 @@ func closeWorkspace(state *model) bool {
 	state.cancelFileAction()
 	state.tree.selection = ""
 	state.tree.collapsed = make(map[string]bool)
-	state.tree.cacheCollapseVer++
+	state.tree.cachedVisible = nil
+	state.tree.cacheNodesPtr = nil
+	state.tree.cacheNodesLen = 0
+	state.tree.cacheFirstPath = ""
+	state.tree.cacheLastPath = ""
 	state.tree.cacheValid = false
 	state.tree.scroll = 0
 	state.visible = nil

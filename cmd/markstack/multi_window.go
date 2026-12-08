@@ -44,6 +44,18 @@ func (state *model) buildDetachedWindowModel(targetPath string) *model {
 	return child
 }
 
+func modelIsClosed(state *model) bool {
+	if state == nil || state.runtime.uiDone == nil {
+		return false
+	}
+	select {
+	case <-state.runtime.uiDone:
+		return true
+	default:
+		return false
+	}
+}
+
 func detachedWindowHasUnsaved(entries []detachedWindowEntry, seen map[*model]bool) *model {
 	for _, entry := range entries {
 		child := entry.state
@@ -51,12 +63,14 @@ func detachedWindowHasUnsaved(entries []detachedWindowEntry, seen map[*model]boo
 			continue
 		}
 		seen[child] = true
-		if child.session.Pending() != nil {
-			return child
-		}
-		for _, tab := range child.session.Tabs {
-			if tab != nil && (tab.Dirty() || child.documentComposing(tab)) {
+		if !modelIsClosed(child) {
+			if child.session.Pending() != nil {
 				return child
+			}
+			for _, tab := range child.session.Tabs {
+				if tab != nil && (tab.Dirty() || child.documentComposing(tab)) {
+					return child
+				}
 			}
 		}
 		if nested := detachedWindowHasUnsaved(child.runtime.detachedWindows, seen); nested != nil {

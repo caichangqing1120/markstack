@@ -95,7 +95,8 @@ const autoCollapseWorkspaceThreshold = 200
 func resetTreeForWorkspace(state *model) {
 	state.tree.collapsed = make(map[string]bool)
 	state.tree.scroll = 0
-	state.tree.cacheCollapseVer++
+	state.tree.cachedVisible = nil
+	state.tree.cacheNodesPtr = nil
 	state.tree.cacheValid = false
 	if len(state.session.Nodes) > autoCollapseWorkspaceThreshold {
 		for _, node := range state.session.Nodes {
@@ -295,7 +296,6 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 			if canvas.Clicked(folderRows.At(index)) || canvas.Clicked(folderRows.At(index+100000)) {
 				state.tree.selection = node.Path
 				state.tree.collapsed[node.Path] = !state.tree.collapsed[node.Path]
-				state.tree.cacheCollapseVer++
 				state.tree.cacheValid = false
 			}
 			continue

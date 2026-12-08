@@ -239,7 +239,7 @@ func TestExplicitWorkspaceCancelKeepsRecoveredCleanAndDirtyTabs(t *testing.T) {
 	if line, err := reader.ReadString('\n'); err != nil || !strings.Contains(line, "ok ready") {
 		t.Fatalf("startup=%q, %v", line, err)
 	}
-	for _, step := range []string{`click "取消"`, `find "关闭 clean.md"`, `find "关闭 dirty.md"`} {
+	for _, step := range []string{`click "取消"`, `find "关闭 dirty.md"`, `find "tab:clean.md"`, `click "tab:clean.md"`, `find "关闭 clean.md"`} {
 		if _, err := fmt.Fprintln(input, step); err != nil {
 			t.Fatal(err)
 		}

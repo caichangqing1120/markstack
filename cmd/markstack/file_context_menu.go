@@ -539,6 +539,7 @@ func buildFileContextEntries(state *model) []fileMenuEntry {
 				action: func() {
 					state.tree.selection = ""
 					state.beginFileAction(fileActionCreateFile)
+					state.tree.fileActionTarget = state.session.Root
 				},
 			},
 			{
@@ -546,6 +547,7 @@ func buildFileContextEntries(state *model) []fileMenuEntry {
 				action: func() {
 					state.tree.selection = ""
 					state.beginFileAction(fileActionCreateFolder)
+					state.tree.fileActionTarget = state.session.Root
 				},
 			},
 			{separator: true},

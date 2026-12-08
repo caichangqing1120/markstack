@@ -255,7 +255,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}
 		}
 	}
-	if !event.Release && event.Key == gfx.KeyF2 && event.Modifiers == 0 && state.session.Root != "" && state.tree.fileAction == fileActionNone && !state.tree.tabRename.open {
+	if !event.Release && event.Key == gfx.KeyF2 && event.Modifiers == 0 && !modalBlockingFileContext(state) && !state.tree.itemMenu.open && state.session.Root != "" && state.tree.fileAction == fileActionNone && !state.tree.tabRename.open {
 		if node, ok := resolveVisibleTreeNode(state.visible, event.Target); ok && workspace.RenameAvailable() {
 			state.tree.selection = node.Path
 			state.beginFileAction(fileActionRename)

@@ -173,7 +173,6 @@ func (state *fileTreeController) rebaseCollapsedNodes(oldPath, newPath string) {
 		updated[path] = value
 	}
 	state.collapsed = updated
-	state.cacheCollapseVer++
 	state.cacheValid = false
 }
 
@@ -194,7 +193,6 @@ func (state *model) confirmTreeTrash() {
 			delete(state.tree.collapsed, path)
 		}
 	}
-	state.tree.cacheCollapseVer++
 	state.tree.cacheValid = false
 	state.tree.trashResult = result
 	state.tree.selection = ""

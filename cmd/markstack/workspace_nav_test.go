@@ -159,6 +159,7 @@ func TestWorkspaceHeaderMenuAndClosePreservesDirtyTabs(t *testing.T) {
 
 	// Right-click header also opens the workspace menu.
 	state.preferences.Language = "zh-CN"
+	state.search.Insert("draft")
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
@@ -168,8 +169,11 @@ func TestWorkspaceHeaderMenuAndClosePreservesDirtyTabs(t *testing.T) {
 		t.Fatalf("right-click root header did not open workspace menu: %+v", state.tree.itemMenu)
 	}
 
-	// Close Workspace from header menu keeps dirty tabs, cancels search, detaches daemon, shows message.
+	// Close Workspace from header menu keeps dirty tabs, clears filter, cancels search, detaches daemon, shows message.
 	clickID(t, driver, wsCtxCloseID)
+	if state.search.String() != "" {
+		t.Fatalf("sidebar filter not cleared on close workspace: %q", state.search.String())
+	}
 	if state.session.Root != "" || len(state.session.Nodes) != 0 {
 		t.Fatalf("workspace not closed: root=%q nodes=%d", state.session.Root, len(state.session.Nodes))
 	}
@@ -477,4 +481,238 @@ func TestCloseWorkspaceFileMenuNativeMenuAndPaletteAvailability(t *testing.T) {
 	if _, ok := hasPaletteCommand(state.paletteCommands(), "Close Workspace"); ok {
 		t.Fatal("palette still exposes Close Workspace after closing")
 	}
+}
+
+func TestDetachWorkspaceWatcherPreservesSharedMultiWindowDaemon(t *testing.T) {
+	rootA := evalPathClean(t.TempDir())
+	rootB := evalPathClean(t.TempDir())
+	t.Cleanup(func() {
+		workspace.CloseVaultDaemon(rootA)
+		workspace.CloseVaultDaemon(rootB)
+	})
+	daemonA, err := workspace.GetVaultDaemon(rootA)
+	if err != nil || daemonA == nil {
+		t.Fatalf("GetVaultDaemon(rootA) = (%v, %v)", daemonA, err)
+	}
+
+	primary := newModel()
+	t.Cleanup(primary.shutdownBackground)
+	if changed, err := primary.session.RequestWorkspace(rootA); !changed || err != nil {
+		t.Fatalf("primary RequestWorkspace = (%v, %v)", changed, err)
+	}
+
+	// 1) Direct detached child sharing rootA prevents primary from closing daemonA.
+	child := primary.buildDetachedWindowModel("")
+	t.Cleanup(child.shutdownBackground)
+	primary.runtime.detachedWindows = append(primary.runtime.detachedWindows, detachedWindowEntry{state: child})
+	if !closeWorkspace(primary) {
+		t.Fatal("primary closeWorkspace failed")
+	}
+	if workspace.PeekVaultDaemon(rootA) != daemonA {
+		t.Fatal("primary closed VaultDaemon still used by direct detached child")
+	}
+
+	// 2) Nested grandchild sharing rootA prevents primary from closing daemonA even after child switches to rootB.
+	if changed, err := primary.session.RequestWorkspace(rootA); !changed || err != nil {
+		t.Fatalf("primary reopen rootA = (%v, %v)", changed, err)
+	}
+	grandchild := child.buildDetachedWindowModel("")
+	t.Cleanup(grandchild.shutdownBackground)
+	child.runtime.detachedWindows = append(child.runtime.detachedWindows, detachedWindowEntry{state: grandchild})
+	if !switchWorkspaceRoot(child, rootB) {
+		t.Fatalf("child switchWorkspaceRoot(rootB) failed: %s", child.message)
+	}
+	if workspace.PeekVaultDaemon(rootA) != daemonA {
+		t.Fatal("detached child closed shared VaultDaemon on workspace switch")
+	}
+	if !switchWorkspaceRoot(primary, rootB) {
+		t.Fatalf("primary switchWorkspaceRoot(rootB) failed: %s", primary.message)
+	}
+	if workspace.PeekVaultDaemon(rootA) != daemonA {
+		t.Fatal("primary closed VaultDaemon still used by nested grandchild window")
+	}
+
+	// 3) Detached grandchild closing rootA must not close primary's daemonA while primary owns rootA.
+	if !switchWorkspaceRoot(primary, rootA) {
+		t.Fatalf("primary switchWorkspaceRoot(rootA) failed: %s", primary.message)
+	}
+	if !closeWorkspace(grandchild) {
+		t.Fatal("grandchild closeWorkspace failed")
+	}
+	if workspace.PeekVaultDaemon(rootA) != daemonA {
+		t.Fatal("detached grandchild closed primary's VaultDaemon")
+	}
+
+	// 4) Once no detached descendant uses rootA, primary closing rootA closes daemonA cleanly.
+	if !closeWorkspace(primary) {
+		t.Fatal("primary final closeWorkspace failed")
+	}
+	if workspace.PeekVaultDaemon(rootA) != nil {
+		t.Fatal("primary failed to close unshared VaultDaemon on workspace close")
+	}
+}
+
+func TestWorkspaceHeaderMenuBackdropRestoresFocusInReadMode(t *testing.T) {
+	ws := evalPathClean(t.TempDir())
+	notePath := filepath.Join(ws, "readme.md")
+	if err := os.WriteFile(notePath, []byte("# Title\n\nBody paragraph.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	state, driver := testDriver(t)
+	t.Cleanup(state.shutdownBackground)
+	if err := driver.Resize(1200, 780); err != nil {
+		t.Fatal(err)
+	}
+	if !switchWorkspaceRoot(state, ws) {
+		t.Fatalf("switchWorkspaceRoot failed: %s", state.message)
+	}
+	if !state.openFile(notePath) {
+		t.Fatalf("openFile failed: %s", state.message)
+	}
+	clickID(t, driver, readModeID)
+	if state.mode != readMode {
+		t.Fatalf("mode = %v, want readMode", state.mode)
+	}
+
+	clickID(t, driver, rootSelectID)
+	if !state.tree.itemMenu.open || state.tree.itemMenu.kind != fileContextWorkspaceRoot {
+		t.Fatalf("workspace menu did not open in readMode: %+v", state.tree.itemMenu)
+	}
+	// Click outside menu on Layer-11 backdrop.
+	if err := driver.Click(700, 400); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if state.tree.itemMenu.open {
+		t.Fatal("backdrop click did not close workspace menu in readMode")
+	}
+	if !state.focusRequest.IsZero() {
+		t.Fatalf("stale focusRequest left pending in readMode: %v", state.focusRequest)
+	}
+	if got := driver.Snapshot().Focused; got != rootSelectID {
+		t.Fatalf("focus after readMode backdrop dismiss = %v, want rootSelectID (%v)", got, rootSelectID)
+	}
+
+	// Switching back to source editing must focus sourceID without stale rootSelectID stealing focus.
+	clickID(t, driver, editModeID)
+	for range 3 {
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := driver.Snapshot().Focused; got != sourceID {
+		t.Fatalf("focus after switching to editMode = %v, want sourceID (%v)", got, sourceID)
+	}
+
+	// If sidebar hides while focusRequest targets rootSelectID, paint clears it instead of leaking.
+	state.sidebar = false
+	state.focusRequest = rootSelectID
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if !state.focusRequest.IsZero() {
+		t.Fatalf("focusRequest not cleared when sidebar hidden: %v", state.focusRequest)
+	}
+}
+
+func TestWorkspaceNavigationGuardsActiveIMEComposition(t *testing.T) {
+	base := evalPathClean(t.TempDir())
+	ws := filepath.Join(base, "vault")
+	sub := filepath.Join(ws, "nested")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	notePath := filepath.Join(ws, "note.md")
+	const initial = "Hello world\n"
+	if err := os.WriteFile(notePath, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("rendered", func(t *testing.T) {
+		state, driver := testDriver(t)
+		t.Cleanup(state.shutdownBackground)
+		if err := driver.Resize(1200, 780); err != nil {
+			t.Fatal(err)
+		}
+		if !switchWorkspaceRoot(state, ws) {
+			t.Fatalf("switchWorkspaceRoot failed: %s", state.message)
+		}
+		if !state.openFile(notePath) {
+			t.Fatalf("openFile failed: %s", state.message)
+		}
+		clickID(t, driver, renderedModeID)
+		clickID(t, driver, renderedRows.At(0))
+		if err := driver.Compose("ni"); err != nil {
+			t.Fatal(err)
+		}
+		state.tree.selection = notePath
+
+		clickID(t, driver, rootSelectID)
+		if state.tree.itemMenu.open {
+			t.Fatal("left-clicking rootSelectID opened menu during active IME composition")
+		}
+		if state.tree.selection != notePath {
+			t.Fatalf("left-click during composition cleared tree selection: %q", state.tree.selection)
+		}
+		requireMarked(t, state, driver, "rich", richInputID, initial)
+
+		rightClickID(t, driver, rootSelectID)
+		if state.tree.itemMenu.open {
+			t.Fatal("right-clicking rootSelectID opened menu during active IME composition")
+		}
+		if state.tree.selection != notePath {
+			t.Fatalf("right-click during composition cleared tree selection: %q", state.tree.selection)
+		}
+		requireMarked(t, state, driver, "rich", richInputID, initial)
+
+		if switchWorkspaceRoot(state, sub) {
+			t.Fatal("switchWorkspaceRoot succeeded during active IME composition")
+		}
+		if openParentWorkspace(state) {
+			t.Fatal("openParentWorkspace succeeded during active IME composition")
+		}
+		if state.session.Root != ws {
+			t.Fatalf("workspace root changed during IME composition: %q", state.session.Root)
+		}
+		requireMarked(t, state, driver, "rich", richInputID, initial)
+	})
+
+	t.Run("source", func(t *testing.T) {
+		state, driver := testDriver(t)
+		t.Cleanup(state.shutdownBackground)
+		if err := driver.Resize(1200, 780); err != nil {
+			t.Fatal(err)
+		}
+		if !switchWorkspaceRoot(state, ws) {
+			t.Fatalf("switchWorkspaceRoot failed: %s", state.message)
+		}
+		if !state.openFile(notePath) {
+			t.Fatalf("openFile failed: %s", state.message)
+		}
+		clickID(t, driver, editModeID)
+		clickID(t, driver, sourceID)
+		if err := driver.Compose("nihao"); err != nil {
+			t.Fatal(err)
+		}
+		state.tree.selection = notePath
+
+		clickID(t, driver, rootSelectID)
+		rightClickID(t, driver, rootSelectID)
+		if state.tree.itemMenu.open {
+			t.Fatal("rootSelectID menu opened during source IME composition")
+		}
+		if state.tree.selection != notePath {
+			t.Fatalf("composition-blocked header click altered selection: %q", state.tree.selection)
+		}
+		if switchWorkspaceRoot(state, sub) || openParentWorkspace(state) || state.session.Root != ws {
+			t.Fatalf("workspace switch ran during source IME composition: root=%q", state.session.Root)
+		}
+		if _, composing := state.session.Current().Editor.Composition(); !composing {
+			t.Fatal("source IME composition was lost")
+		}
+	})
 }

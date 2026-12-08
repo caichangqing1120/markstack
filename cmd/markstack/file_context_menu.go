@@ -140,7 +140,6 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 	}
 	var next fileContextMenuState
 	if event.Target == rootSelectID && state.session.Root != "" {
-		state.tree.selection = ""
 		next = fileContextMenuState{
 			open:        true,
 			kind:        fileContextWorkspaceRoot,
@@ -151,7 +150,6 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 			returnFocus: rootSelectID,
 		}
 	} else if node, ok := resolveVisibleTreeNode(state.visible, event.Target); ok && state.session.Root != "" {
-		state.tree.selection = node.Path
 		next = fileContextMenuState{
 			open:  true,
 			kind:  fileContextTreeNode,
@@ -186,6 +184,12 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 	}
 	if focus := state.pendingCompositionFocus(); !focus.IsZero() {
 		return gfx.EventResult{Handled: true, Focus: focus}
+	}
+	switch next.kind {
+	case fileContextWorkspaceRoot:
+		state.tree.selection = ""
+	case fileContextTreeNode:
+		state.tree.selection = next.path
 	}
 	dismissOtherPopoversForFileContext(state)
 	state.tree.itemMenu = next

@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
@@ -42,6 +43,23 @@ func parentWorkspaceDir(root string) (string, bool) {
 	return parent, true
 }
 
+func anyDetachedWindowUsesRoot(entries []detachedWindowEntry, root string, seen map[*model]bool) bool {
+	for _, entry := range entries {
+		child := entry.state
+		if child == nil || seen[child] {
+			continue
+		}
+		seen[child] = true
+		if child.session.Root == root {
+			return true
+		}
+		if anyDetachedWindowUsesRoot(child.runtime.detachedWindows, root, seen) {
+			return true
+		}
+	}
+	return false
+}
+
 func detachWorkspaceWatcher(state *model, previousRoot string) {
 	if previousRoot == "" || previousRoot == state.session.Root {
 		return
@@ -49,10 +67,8 @@ func detachWorkspaceWatcher(state *model, previousRoot string) {
 	if state.runtime.isDetachedWindow {
 		return
 	}
-	for _, entry := range state.runtime.detachedWindows {
-		if entry.state != nil && entry.state.session.Root == previousRoot {
-			return
-		}
+	if anyDetachedWindowUsesRoot(state.runtime.detachedWindows, previousRoot, map[*model]bool{state: true}) {
+		return
 	}
 	if daemon := workspace.PeekVaultDaemon(previousRoot); daemon != nil {
 		daemon.SetNotify(nil)
@@ -130,6 +146,12 @@ func closeWorkspace(state *model) bool {
 	state.tree.collapsed = make(map[string]bool)
 	state.tree.scroll = 0
 	state.visible = nil
+	if state.search != nil && state.search.String() != "" {
+		if _, composing := state.search.Composition(); !composing {
+			state.search = text.NewEditor("")
+			state.searchInput.Editor = state.search
+		}
+	}
 	state.workspaceSearch.cancelWorkspaceSearch()
 	state.workspaceSearch.open = false
 	state.workspaceSearch.rect = ui.Rect{}
@@ -211,7 +233,6 @@ func paintSidebarWorkspaceHeader(state *model, canvas *gfx.Canvas, palette color
 	hint := state.session.Root + " — " + local("点击返回上级、切换或关闭工作区", "Click to navigate, switch, or close workspace")
 	canvas.HitWithOptions(rootSelectID, rootBounds, root, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, Selected: menuOpen})
 	if canvas.Clicked(rootSelectID) {
-		state.tree.selection = ""
 		openWorkspaceHeaderMenu(state, rootBounds.X, rootBounds.Y+rootBounds.Height+4, rootSelectID)
 	}
 

@@ -16,7 +16,7 @@ import (
 	"markstack/internal/keybindings"
 )
 
-const maxPreferencesBytes = 4 << 10
+const maxPreferencesBytes = 16 << 10
 
 const (
 	MinFontSize               = 12

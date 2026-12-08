@@ -246,3 +246,197 @@ func TestStreamChatCancellationAndSSRF(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamChatIdleTimeoutAllowsSlowStreamAndAbortsHungSocket(t *testing.T) {
+	// Fast unit check for idleTimeoutReader: active reads exceeding total timeout succeed,
+	// while a single stalled read aborts with context.DeadlineExceeded.
+	pr, pw := io.Pipe()
+	go func() {
+		defer pw.Close()
+		for _, chunk := range []string{"a", "b", "c", "d"} {
+			time.Sleep(35 * time.Millisecond)
+			_, _ = io.WriteString(pw, chunk)
+		}
+	}()
+	active := newIdleTimeoutReader(pr, 90*time.Millisecond, func() { _ = pr.Close() })
+	got, err := io.ReadAll(active)
+	if err != nil || string(got) != "abcd" {
+		t.Fatalf("active stream read = (%q, %v), want (abcd, nil)", got, err)
+	}
+
+	hr, hw := io.Pipe()
+	defer hw.Close()
+	hung := newIdleTimeoutReader(hr, 50*time.Millisecond, func() { _ = hr.Close() })
+	buf := make([]byte, 16)
+	if _, err := hung.Read(buf); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("hung read err = %v, want context.DeadlineExceeded", err)
+	}
+
+	// End-to-end StreamChat with TimeoutSeconds=1: 4 chunks spaced 350ms apart
+	// (~1.4s total > 1s TimeoutSeconds) must NOT be aborted mid-stream.
+	slowServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		flusher := writer.(http.Flusher)
+		for _, word := range []string{"one", " ", "two", "!"} {
+			select {
+			case <-request.Context().Done():
+				return
+			case <-time.After(350 * time.Millisecond):
+			}
+			fmt.Fprintf(writer, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\n", word)
+			flusher.Flush()
+		}
+		io.WriteString(writer, "data: [DONE]\n\n")
+		flusher.Flush()
+	}))
+	defer slowServer.Close()
+
+	cfg := Config{Provider: "openai", BaseURL: slowServer.URL, Model: "test", TimeoutSeconds: 1}
+	var out strings.Builder
+	if err := StreamChat(t.Context(), cfg, ChatRequest{Prompt: "slow"}, func(delta string) { out.WriteString(delta) }); err != nil || out.String() != "one two!" {
+		t.Fatalf("slow streaming aborted: out=%q err=%v", out.String(), err)
+	}
+
+	// Hung headers exceed ResponseHeaderTimeout and return context.DeadlineExceeded.
+	headerDone := make(chan struct{})
+	headerClosed := make(chan struct{})
+	hungHeader := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		_, _ = io.Copy(io.Discard, request.Body)
+		select {
+		case <-request.Context().Done():
+		case <-headerDone:
+		}
+		close(headerClosed)
+	}))
+	defer hungHeader.Close()
+	defer close(headerDone)
+	cfg.BaseURL = hungHeader.URL
+	if err := StreamChat(t.Context(), cfg, ChatRequest{Prompt: "hang-headers"}, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("hung headers err = %v, want context.DeadlineExceeded", err)
+	}
+	select {
+	case <-headerClosed:
+	case <-time.After(time.Second):
+		t.Fatal("hung header connection was not closed after ResponseHeaderTimeout")
+	}
+
+	// Hung mid-stream body exceeds idle read timeout and returns context.DeadlineExceeded.
+	bodyDone := make(chan struct{})
+	bodyClosed := make(chan struct{})
+	hungBody := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_, _ = io.Copy(io.Discard, request.Body)
+		io.WriteString(writer, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
+		writer.(http.Flusher).Flush()
+		select {
+		case <-request.Context().Done():
+		case <-bodyDone:
+		}
+		close(bodyClosed)
+	}))
+	defer hungBody.Close()
+	defer close(bodyDone)
+	cfg.BaseURL = hungBody.URL
+	if err := StreamChat(t.Context(), cfg, ChatRequest{Prompt: "hang-body"}, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("hung body err = %v, want context.DeadlineExceeded", err)
+	}
+	select {
+	case <-bodyClosed:
+	case <-time.After(time.Second):
+		t.Fatal("hung body connection was not closed after idle timeout")
+	}
+}
+
+func TestChatRequestMaxTokensOverrideAcrossProtocols(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		protocol string
+		model    string
+		override int
+		check    func(t *testing.T, payload map[string]any)
+	}{
+		{
+			name: "openai-chat-standard-override", protocol: "openai-chat", model: "gpt-4o", override: 64,
+			check: func(t *testing.T, p map[string]any) {
+				if p["max_tokens"] != float64(64) {
+					t.Fatalf("max_tokens=%v, want 64", p["max_tokens"])
+				}
+			},
+		},
+		{
+			name: "openai-chat-standard-default-omits", protocol: "openai-chat", model: "gpt-4o", override: 0,
+			check: func(t *testing.T, p map[string]any) {
+				if _, ok := p["max_tokens"]; ok {
+					t.Fatalf("unexpected default max_tokens=%v", p["max_tokens"])
+				}
+			},
+		},
+		{
+			name: "openai-chat-reasoning-override", protocol: "openai-chat", model: "gpt-5", override: 16384,
+			check: func(t *testing.T, p map[string]any) {
+				if p["max_completion_tokens"] != float64(16384) {
+					t.Fatalf("max_completion_tokens=%v, want 16384", p["max_completion_tokens"])
+				}
+			},
+		},
+		{
+			name: "openai-responses-override", protocol: "openai-responses", model: "gpt-5", override: 16384,
+			check: func(t *testing.T, p map[string]any) {
+				if p["max_output_tokens"] != float64(16384) {
+					t.Fatalf("max_output_tokens=%v, want 16384", p["max_output_tokens"])
+				}
+			},
+		},
+		{
+			name: "anthropic-override", protocol: "anthropic-messages", model: "claude-sonnet", override: 64,
+			check: func(t *testing.T, p map[string]any) {
+				if p["max_tokens"] != float64(64) {
+					t.Fatalf("max_tokens=%v, want 64", p["max_tokens"])
+				}
+			},
+		},
+		{
+			name: "ollama-override", protocol: "ollama-chat", model: "llama3", override: 64,
+			check: func(t *testing.T, p map[string]any) {
+				opts, _ := p["options"].(map[string]any)
+				if opts["num_predict"] != float64(64) {
+					t.Fatalf("num_predict=%v, want 64", opts["num_predict"])
+				}
+			},
+		},
+		{
+			name: "ollama-default-omits", protocol: "ollama-chat", model: "llama3", override: 0,
+			check: func(t *testing.T, p map[string]any) {
+				opts, _ := p["options"].(map[string]any)
+				if _, ok := opts["num_predict"]; ok {
+					t.Fatalf("unexpected default num_predict=%v", opts["num_predict"])
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"
+			switch tc.protocol {
+			case "openai-responses":
+				stream = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\ndata: {\"type\":\"response.completed\"}\n\n"
+			case "anthropic-messages":
+				stream = "event: content_block_delta\ndata: {\"delta\":{\"text\":\"ok\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"
+			case "ollama-chat":
+				stream = "{\"message\":{\"content\":\"ok\"},\"done\":true}\n"
+			}
+			var captured map[string]any
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if err := json.NewDecoder(request.Body).Decode(&captured); err != nil {
+					t.Error(err)
+				}
+				io.WriteString(writer, stream)
+			}))
+			defer server.Close()
+			cfg := DefaultConfig()
+			cfg.Provider, cfg.APIProtocol, cfg.BaseURL, cfg.Model = "custom", tc.protocol, server.URL, tc.model
+			var out strings.Builder
+			if err := StreamChat(t.Context(), cfg, ChatRequest{Prompt: "hi", MaxTokens: tc.override}, func(d string) { out.WriteString(d) }); err != nil || out.String() != "ok" {
+				t.Fatalf("StreamChat = (%q, %v)", out.String(), err)
+			}
+			tc.check(t, captured)
+		})
+	}
+}

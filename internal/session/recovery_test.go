@@ -400,3 +400,69 @@ func TestRecoveryStoreRejectsLoosePermissionsWithoutTouchingJournal(t *testing.T
 		t.Fatalf("public directory contains a journal: %v", err)
 	}
 }
+
+func TestRestoreRecoveryFallsBackToMarkdownForUntitledUnsupportedTitle(t *testing.T) {
+	store := RecoveryStore{Path: filepath.Join(t.TempDir(), "MarkStack", "recovery.json")}
+	snapshot := RecoverySnapshot{
+		Version:  recoveryVersion,
+		ActiveID: 2,
+		Drafts: []RecoveryDraft{
+			{ID: 1, Title: "报告 v1.2", Body: "legacy dot title draft", Saved: "", Newline: "\n"},
+			{ID: 2, Title: "sibling.md", Body: "must not be lost", Saved: "", Newline: "\n"},
+		},
+	}
+	if err := store.Save(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := New()
+	if err := restored.RestoreRecovery(loaded); err != nil {
+		t.Fatalf("RestoreRecovery rejected untitled dot title: %v", err)
+	}
+	if len(restored.Tabs) != 2 || restored.Tabs[0].Kind != workspace.MarkdownKind || restored.Tabs[0].Title != "报告 v1.2" || restored.Tabs[0].Text() != "legacy dot title draft" {
+		t.Fatalf("unexpected untitled fallback tab: %+v", restored.Tabs)
+	}
+	if restored.Current().ID != 2 || restored.Current().Text() != "must not be lost" {
+		t.Fatalf("sibling draft lost: %+v", restored.Current())
+	}
+
+	// Named drafts with unsupported file extensions must still be rejected.
+	badNamed := RecoverySnapshot{
+		Version: recoveryVersion,
+		Drafts: []RecoveryDraft{
+			{ID: 1, Path: filepath.Join(t.TempDir(), "bad.docx"), Title: "bad.docx", Body: "x", Saved: "", Newline: "\n", DiskExists: true, DiskLocation: filepath.Join(t.TempDir(), "bad.docx")},
+		},
+	}
+	if err := New().RestoreRecovery(badNamed); !errors.Is(err, ErrCorruptRecovery) {
+		t.Fatalf("named unsupported draft = %v, want ErrCorruptRecovery", err)
+	}
+}
+
+func TestRecoveryStoreSupportsMoreThan32DraftsAndEnforcesCeiling(t *testing.T) {
+	store := RecoveryStore{Path: filepath.Join(t.TempDir(), "MarkStack", "recovery.json")}
+	snapshot := RecoverySnapshot{Version: recoveryVersion, ActiveID: 40}
+	for id := 1; id <= maxRecoveryDraft; id++ {
+		snapshot.Drafts = append(snapshot.Drafts, RecoveryDraft{
+			ID: id, Title: "draft.md", Body: "dirty", Saved: "", Newline: "\n",
+		})
+	}
+	if maxRecoveryDraft <= 32 {
+		t.Fatalf("expected maxRecoveryDraft > 32, got %d", maxRecoveryDraft)
+	}
+	if err := store.Save(snapshot); err != nil {
+		t.Fatalf("Save with %d drafts failed: %v", maxRecoveryDraft, err)
+	}
+	got, err := store.Load()
+	if err != nil || len(got.Drafts) != maxRecoveryDraft {
+		t.Fatalf("Load returned %d drafts, err=%v", len(got.Drafts), err)
+	}
+	snapshot.Drafts = append(snapshot.Drafts, RecoveryDraft{
+		ID: maxRecoveryDraft + 1, Title: "overflow.md", Body: "dirty", Saved: "", Newline: "\n",
+	})
+	if err := store.Save(snapshot); !errors.Is(err, ErrCorruptRecovery) {
+		t.Fatalf("Save with %d drafts = %v, want ErrCorruptRecovery", len(snapshot.Drafts), err)
+	}
+}

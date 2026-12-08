@@ -25,12 +25,12 @@ func reconcileRenamedTabs(affected []renamedTab) error {
 		next, err := workspace.LoadView(tab.path)
 		tab.document.Path, tab.document.Title = tab.path, filepath.Base(tab.path)
 		if err != nil || next.Preview != original.Preview || !bytes.Equal(next.Bytes, original.Bytes) || original.Preview && !original.Revision().SameFile(next.Revision()) {
-			tab.document.snapshot = workspace.Snapshot{Path: tab.path, BOM: original.BOM, Newline: original.Newline, Preview: original.Preview}
+			tab.document.snapshot = workspace.Snapshot{Path: tab.path, BOM: original.BOM, Newline: original.Newline, Mode: original.Mode, Preview: original.Preview}
 			tab.document.snapshotSHA256Done = false
 			tab.document.recoveryConflict = true
 			tab.document.recoveryExists = true
 			tab.document.recoveryBaseline = sha256.Sum256(original.Bytes)
-			tab.document.recoveryLocation = original.Location()
+			tab.document.recoveryLocation = tab.path
 			postError = workspace.ErrConflict
 			continue
 		}
@@ -47,6 +47,10 @@ func reconcileRenamedTabs(affected []renamedTab) error {
 }
 
 func (session *Session) RenameDocument(tabIndex int, newName string) (oldPath, newPath string, err error) {
+	return session.renameDocument(tabIndex, newName, nil)
+}
+
+func (session *Session) renameDocument(tabIndex int, newName string, afterRename func(target string)) (oldPath, newPath string, err error) {
 	if session.pending != nil {
 		return "", "", errors.New("another document transition is pending")
 	}
@@ -56,14 +60,18 @@ func (session *Session) RenameDocument(tabIndex int, newName string) (oldPath, n
 	doc := session.Tabs[tabIndex]
 	newName = strings.TrimSpace(newName)
 	if doc.Path == "" {
-		if filepath.Ext(newName) == "" {
-			if ext := filepath.Ext(doc.Title); ext != "" {
-				newName += ext
-			} else if doc.Kind == workspace.MarkdownKind {
-				newName += ".md"
-			} else if doc.Kind == workspace.RichHTMLKind {
-				newName += ".mh"
+		if targetKind := workspace.KindOf(newName); targetKind != doc.Kind {
+			if targetKind != workspace.UnsupportedKind {
+				if err := workspace.ValidateName(newName); err != nil {
+					return "", "", err
+				}
+				return "", "", errors.New("cannot rename a document to a different format")
 			}
+			ext := untitledExtension(doc)
+			if ext == "" {
+				return "", "", errors.New("cannot rename a document to a different format")
+			}
+			newName += ext
 		}
 		if err := workspace.ValidateName(newName); err != nil {
 			return "", "", err
@@ -86,10 +94,15 @@ func (session *Session) RenameDocument(tabIndex int, newName string) (oldPath, n
 	if session.Root != "" {
 		if root, rootErr := filepath.EvalSymlinks(session.Root); rootErr == nil {
 			if rel, within := relativePath(root, oldLocation); within && rel != "." {
-				if err := session.RenameNode(oldLocation, newName); err != nil {
+				target := filepath.Join(filepath.Dir(oldLocation), newName)
+				renamed, err := session.renameNode(oldLocation, newName, afterRename)
+				if err != nil {
+					if renamed {
+						return oldLocation, target, err
+					}
 					return "", "", err
 				}
-				return oldLocation, filepath.Join(filepath.Dir(oldLocation), newName), nil
+				return oldLocation, target, nil
 			}
 		}
 	}
@@ -119,7 +132,7 @@ func (session *Session) RenameDocument(tabIndex int, newName string) (oldPath, n
 		if candidate.Path == "" {
 			continue
 		}
-		loc, locErr := workspace.CanonicalLocation(candidate.Path)
+		loc, locErr := resolveTabLocation(candidate)
 		if locErr != nil {
 			return "", "", locErr
 		}
@@ -134,64 +147,72 @@ func (session *Session) RenameDocument(tabIndex int, newName string) (oldPath, n
 	if err := workspace.Rename(parent, oldBase, newName); err != nil {
 		return "", "", err
 	}
+	if afterRename != nil {
+		afterRename(target)
+	}
 	return oldLocation, target, reconcileRenamedTabs(affected)
 }
 
 func (session *Session) RenameNode(oldPath, newName string) error {
+	_, err := session.renameNode(oldPath, newName, nil)
+	return err
+}
+
+func (session *Session) renameNode(oldPath, newName string, afterRename func(target string)) (bool, error) {
 	if session.pending != nil {
-		return errors.New("another document transition is pending")
+		return false, errors.New("another document transition is pending")
 	}
 	if session.Root == "" {
-		return workspace.ErrOutsideWorkspace
+		return false, workspace.ErrOutsideWorkspace
 	}
 	if err := workspace.ValidateName(newName); err != nil {
-		return err
+		return false, err
 	}
 	root, err := filepath.EvalSymlinks(session.Root)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if info, err := os.Lstat(session.Root); err != nil || !info.Mode().IsDir() {
-		return workspace.ErrOutsideWorkspace
+		return false, workspace.ErrOutsideWorkspace
 	}
 	oldLocation, err := workspace.CanonicalLocation(oldPath)
 	if err != nil {
-		return err
+		return false, err
 	}
 	relative, within := relativePath(root, oldLocation)
 	if !within || relative == "." {
-		return workspace.ErrOutsideWorkspace
+		return false, workspace.ErrOutsideWorkspace
 	}
 	info, err := os.Lstat(oldLocation)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() && !info.IsDir() {
-		return workspace.ErrOutsideWorkspace
+		return false, workspace.ErrOutsideWorkspace
 	}
 	targetRelative := filepath.Join(filepath.Dir(relative), newName)
 	if relative == targetRelative {
-		return nil
+		return false, nil
 	}
 	target := filepath.Join(root, targetRelative)
 	if !info.IsDir() && workspace.KindOf(oldLocation) != workspace.KindOf(target) {
-		return errors.New("cannot rename a document to a different format")
+		return false, errors.New("cannot rename a document to a different format")
 	}
 	var affected []renamedTab
 	for _, document := range session.Tabs {
 		if document.Path == "" {
 			continue
 		}
-		location, err := workspace.CanonicalLocation(document.Path)
+		location, err := resolveTabLocation(document)
 		if err != nil {
-			return err
+			return false, err
 		}
 		suffix, inside := relativePath(oldLocation, location)
 		if !inside || !info.IsDir() && suffix != "." {
 			continue
 		}
 		if err := workspace.Verify(document.snapshot); err != nil {
-			return err
+			return false, err
 		}
 		newPath := target
 		if suffix != "." {
@@ -200,7 +221,10 @@ func (session *Session) RenameNode(oldPath, newName string) error {
 		affected = append(affected, renamedTab{document: document, path: newPath})
 	}
 	if err := workspace.Rename(root, relative, targetRelative); err != nil {
-		return err
+		return false, err
+	}
+	if afterRename != nil {
+		afterRename(target)
 	}
 	postError := reconcileRenamedTabs(affected)
 	nodes, err := workspace.Scan(root)
@@ -208,9 +232,45 @@ func (session *Session) RenameNode(oldPath, newName string) error {
 		session.Nodes = nodes
 	}
 	if postError != nil {
-		return postError
+		return true, postError
 	}
-	return err
+	return true, err
+}
+
+func untitledExtension(doc *Document) string {
+	if ext := filepath.Ext(doc.Title); ext != "" && workspace.KindOf("doc"+ext) == doc.Kind {
+		return ext
+	}
+	switch doc.Kind {
+	case workspace.MarkdownKind:
+		return ".md"
+	case workspace.RichHTMLKind:
+		return ".mh"
+	case workspace.PlainKind:
+		return ".txt"
+	default:
+		return ""
+	}
+}
+
+func resolveTabLocation(document *Document) (string, error) {
+	location, err := workspace.CanonicalLocation(document.Path)
+	if err == nil {
+		return location, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if saved := document.SavedLocation(); saved != "" {
+		return saved, nil
+	}
+	if document.recoveryLocation != "" {
+		return document.recoveryLocation, nil
+	}
+	if abs, absErr := filepath.Abs(document.Path); absErr == nil {
+		return filepath.Clean(abs), nil
+	}
+	return filepath.Clean(document.Path), nil
 }
 
 func relativePath(root, path string) (string, bool) {
@@ -249,7 +309,7 @@ func (session *Session) TrashNode(path string) (workspace.TrashResult, error) {
 		if document.Path == "" {
 			continue
 		}
-		documentLocation, err := workspace.CanonicalLocation(document.Path)
+		documentLocation, err := resolveTabLocation(document)
 		if err != nil {
 			return workspace.TrashResult{}, err
 		}

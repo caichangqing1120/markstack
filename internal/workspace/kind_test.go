@@ -16,7 +16,7 @@ func TestDocumentKindClassifiesMarkdownAndRichHTML(t *testing.T) {
 		path string
 		kind DocumentKind
 	}{
-		{"note.md", MarkdownKind}, {"note.MARKDOWN", MarkdownKind}, {"note.mdx", MarkdownKind},
+		{"note.md", MarkdownKind}, {"note.MARKDOWN", MarkdownKind}, {"note.mdx", MarkdownKind}, {"note.mdown", MarkdownKind}, {"note.MDOWN", MarkdownKind},
 		{"note.mh", RichHTMLKind}, {"note.MH", RichHTMLKind},
 		{"main.go", CodeKind}, {"app.js", CodeKind}, {"app.ts", CodeKind}, {"view.jsx", CodeKind}, {"view.tsx", CodeKind},
 		{"data.json", CodeKind}, {"config.yml", CodeKind}, {"config.yaml", CodeKind}, {"page.html", CodeKind}, {"page.htm", CodeKind}, {"icon.svg", CodeKind},

@@ -16,7 +16,7 @@ import (
 const (
 	manifestVersion  = 1
 	maxManifestBytes = 64 << 10
-	maxManifestTabs  = 32
+	maxManifestTabs  = 64
 )
 
 var (

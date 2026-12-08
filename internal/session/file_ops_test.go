@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -267,5 +268,242 @@ func TestTrashFolderRefusesAnyDirtyDescendant(t *testing.T) {
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "base" || document.Path != path {
 		t.Fatalf("dirty folder moved=%q tab=%q err=%v", data, document.Path, err)
+	}
+}
+
+func TestRenameUntitledDocumentHandlesDotsAndRejectsFormatMismatch(t *testing.T) {
+	s := New()
+	mdDoc := s.Current()
+	mdDoc.Replace("draft content")
+
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"报告 v1.2", "报告 v1.2.md"},
+		{"2026.12", "2026.12.md"},
+		{"plain title", "plain title.md"},
+		{"explicit.markdown", "explicit.markdown"},
+		{"explicit.mdown", "explicit.mdown"},
+		{"version.3", "version.3.mdown"},
+	} {
+		oldP, newP, err := s.RenameDocument(0, tc.input)
+		if err != nil || oldP != "" || newP != "" || mdDoc.Title != tc.want {
+			t.Fatalf("RenameDocument(%q) = (%q, %q, %v) title=%q, want %q", tc.input, oldP, newP, err, mdDoc.Title, tc.want)
+		}
+	}
+
+	// Verify dot-titled untitled draft round-trips through recovery without ErrCorruptRecovery.
+	if _, _, err := s.RenameDocument(0, "报告 v1.2"); err != nil {
+		t.Fatal(err)
+	}
+	store := RecoveryStore{Path: filepath.Join(t.TempDir(), "state", "recovery.json")}
+	if err := store.Save(s.RecoverySnapshot()); err != nil {
+		t.Fatalf("Save recovery: %v", err)
+	}
+	loaded, err := store.Load()
+	if err != nil {
+		t.Fatalf("Load recovery: %v", err)
+	}
+	restored := New()
+	if err := restored.RestoreRecovery(loaded); err != nil {
+		t.Fatalf("RestoreRecovery dot title failed: %v", err)
+	}
+	if restored.Current().Kind != workspace.MarkdownKind || restored.Current().Text() != "draft content" {
+		t.Fatalf("restored doc = %+v", restored.Current())
+	}
+
+	// Other recognized formats are rejected and leave title unchanged.
+	prevTitle := mdDoc.Title
+	for _, mismatch := range []string{"note.txt", "note.mh", "main.go"} {
+		if _, _, err := s.RenameDocument(0, mismatch); err == nil {
+			t.Errorf("accepted format mismatch %q for Markdown untitled doc", mismatch)
+		}
+		if mdDoc.Title != prevTitle {
+			t.Fatalf("title mutated on mismatch: %q != %q", mdDoc.Title, prevTitle)
+		}
+	}
+	// Traversal with recognized extension still reports ErrOutsideWorkspace.
+	if _, _, err := s.RenameDocument(0, "../evil.txt"); !errors.Is(err, workspace.ErrOutsideWorkspace) {
+		t.Fatalf("traversal err = %v, want ErrOutsideWorkspace", err)
+	}
+
+	// RichHTML and Plain untitled documents auto-append .mh and .txt respectively.
+	mhDoc := &Document{ID: 998, Title: "未命名-2.mh", Kind: workspace.RichHTMLKind, Editor: mdDoc.Editor}
+	s.Tabs = append(s.Tabs, mhDoc)
+	mhIdx := len(s.Tabs) - 1
+	if _, _, err := s.RenameDocument(mhIdx, "2026.12"); err != nil || mhDoc.Title != "2026.12.mh" {
+		t.Fatalf("rich html dot rename: title=%q err=%v", mhDoc.Title, err)
+	}
+	if _, _, err := s.RenameDocument(mhIdx, "wrong.md"); err == nil {
+		t.Fatal("accepted .md for RichHTML untitled doc")
+	}
+
+	plainDoc := &Document{ID: 999, Title: "notes", Kind: workspace.PlainKind, Editor: mdDoc.Editor}
+	s.Tabs = append(s.Tabs, plainDoc)
+	plainIdx := len(s.Tabs) - 1
+	if _, _, err := s.RenameDocument(plainIdx, "log.2026"); err != nil || plainDoc.Title != "log.2026.txt" {
+		t.Fatalf("plain dot rename: title=%q err=%v", plainDoc.Title, err)
+	}
+
+	// Legacy recovered untitled Markdown doc whose title lacks a valid extension still appends .md.
+	legacyDoc := &Document{ID: 1000, Title: "报告 v1.2", Kind: workspace.MarkdownKind, Editor: mdDoc.Editor}
+	s.Tabs = append(s.Tabs, legacyDoc)
+	if _, _, err := s.RenameDocument(len(s.Tabs)-1, "新报告 v2.0"); err != nil || legacyDoc.Title != "新报告 v2.0.md" {
+		t.Fatalf("legacy dot rename: title=%q err=%v", legacyDoc.Title, err)
+	}
+}
+
+func TestFileOpsIgnoreUnrelatedTabWithMissingParentDir(t *testing.T) {
+	root := t.TempDir()
+	notePath := filepath.Join(root, "note.md")
+	otherPath := filepath.Join(root, "other.md")
+	for _, p := range []string{notePath, otherPath} {
+		if err := os.WriteFile(p, []byte("body\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	externalDir := filepath.Join(t.TempDir(), "unmounted")
+	if err := os.Mkdir(externalDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	externalFile := filepath.Join(externalDir, "gone.md")
+	if err := os.WriteFile(externalFile, []byte("external\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New()
+	if _, err := s.RequestWorkspace(root); err != nil {
+		t.Fatal(err)
+	}
+	noteDoc, err := s.Open(notePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Open(externalFile); err != nil {
+		t.Fatal(err)
+	}
+	// Delete the unrelated tab's parent directory entirely.
+	if err := os.RemoveAll(externalDir); err != nil {
+		t.Fatal(err)
+	}
+
+	// RenameNode and RenameDocument (both workspace and standalone) must ignore the unrelated missing tab.
+	if err := s.RenameNode(notePath, "renamed.md"); err != nil {
+		t.Fatalf("RenameNode blocked by unrelated missing tab: %v", err)
+	}
+	renamedPath := filepath.Join(s.Root, "renamed.md")
+	if noteDoc.Path != renamedPath {
+		t.Fatalf("noteDoc.Path = %q, want %q", noteDoc.Path, renamedPath)
+	}
+
+	standaloneDir := t.TempDir()
+	standaloneFile := filepath.Join(standaloneDir, "solo.md")
+	if err := os.WriteFile(standaloneFile, []byte("solo\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	soloDoc, err := s.Open(standaloneFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	soloIdx := len(s.Tabs) - 1
+	oldP, newP, err := s.RenameDocument(soloIdx, "solo2.md")
+	if err != nil || oldP == "" || !strings.HasSuffix(newP, "solo2.md") || soloDoc.Path != newP {
+		t.Fatalf("standalone RenameDocument blocked: (%q, %q, %v)", oldP, newP, err)
+	}
+
+	// Affected missing descendant inside a renamed folder must still fail with ErrConflict.
+	folder := filepath.Join(root, "dir")
+	sub := filepath.Join(folder, "sub")
+	if err := os.MkdirAll(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(sub, "child.md")
+	if err := os.WriteFile(child, []byte("child\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Open(child); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(sub); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenameNode(folder, "dir2"); !errors.Is(err, workspace.ErrConflict) {
+		t.Fatalf("RenameNode with missing child tab = %v, want ErrConflict", err)
+	}
+	if _, err := s.TrashNode(folder); !errors.Is(err, workspace.ErrConflict) {
+		t.Fatalf("TrashNode with missing child tab = %v, want ErrConflict", err)
+	}
+}
+
+func TestReconcileRenamedTabsPreservesModeAndSetsNewRecoveryLocationOnConflict(t *testing.T) {
+	root := t.TempDir()
+	oldPath := filepath.Join(root, "note.md")
+	if err := os.WriteFile(oldPath, []byte("original\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	if _, err := s.RequestWorkspace(root); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := s.Open(oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Replace("local edit\n")
+	tabIdx := s.Active
+	wantMode := doc.snapshot.Mode
+
+	oldLoc, newLoc, err := s.renameDocument(tabIdx, "moved.md", func(target string) {
+		_ = os.WriteFile(target, []byte("concurrent external edit\n"), 0600)
+	})
+	if !errors.Is(err, workspace.ErrConflict) {
+		t.Fatalf("expected ErrConflict after concurrent post-rename modification, got %v", err)
+	}
+	wantNew := filepath.Join(s.Root, "moved.md")
+	if oldLoc == "" || newLoc != wantNew {
+		t.Fatalf("workspace RenameDocument dropped renamed paths on post-rename conflict: old=%q new=%q wantNew=%q", oldLoc, newLoc, wantNew)
+	}
+	if doc.Path != wantNew || doc.Title != "moved.md" || !doc.RecoveryConflict() {
+		t.Fatalf("tab state after conflict = path:%q title:%q conflict:%v", doc.Path, doc.Title, doc.RecoveryConflict())
+	}
+	if doc.snapshot.Mode != wantMode {
+		t.Fatalf("snapshot Mode lost on conflict: got %v, want %v", doc.snapshot.Mode, wantMode)
+	}
+	if doc.recoveryLocation != wantNew {
+		t.Fatalf("recoveryLocation = %q, want new path %q", doc.recoveryLocation, wantNew)
+	}
+	rec := s.RecoverySnapshot()
+	if len(rec.Drafts) != 1 || rec.Drafts[0].Path != wantNew || rec.Drafts[0].DiskLocation != wantNew {
+		t.Fatalf("recovery draft = %+v", rec.Drafts)
+	}
+	// Pre-rename conflict must still return empty old/new paths.
+	other := filepath.Join(root, "other.md")
+	if err := os.WriteFile(other, []byte("base\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Open(other); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte("changed before rename\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if preOld, preNew, preErr := s.RenameDocument(s.Active, "other2.md"); !errors.Is(preErr, workspace.ErrConflict) || preOld != "" || preNew != "" {
+		t.Fatalf("pre-rename conflict returned (%q, %q, %v), want empty paths + ErrConflict", preOld, preNew, preErr)
+	}
+
+	if runtime.GOOS == "darwin" {
+		caseFile := filepath.Join(root, "case.md")
+		if err := os.WriteFile(caseFile, []byte("case\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		caseDoc, err := s.Open(caseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cOld, cNew, cErr := s.RenameDocument(s.Active, "Case.md")
+		if cErr != nil || filepath.Base(cOld) != "case.md" || filepath.Base(cNew) != "Case.md" || caseDoc.Title != "Case.md" {
+			t.Fatalf("case-only RenameDocument = (%q, %q, %v) title=%q", cOld, cNew, cErr, caseDoc.Title)
+		}
 	}
 }

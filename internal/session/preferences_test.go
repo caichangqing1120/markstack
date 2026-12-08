@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -364,11 +365,100 @@ func TestPreferencesStoreRejectsCorruptValuesAndExistingBytes(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, corrupt) {
 		t.Fatalf("corrupt bytes changed: %q, %v", data, err)
 	}
-	if err := os.WriteFile(path, bytes.Repeat([]byte{'x'}, 4097), 0600); err != nil {
+	if err := os.WriteFile(path, bytes.Repeat([]byte{'x'}, maxPreferencesBytes+1), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Load(); !errors.Is(err, ErrCorruptPreferences) {
 		t.Fatalf("oversized settings=%v", err)
+	}
+}
+
+func TestPreferencesAllActionsCustomShortcutsExceedLegacy4KiBLimit(t *testing.T) {
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	state := DefaultPreferences()
+	state.Dark = true
+	state.AutoSave = true
+	state.TypewriterMode = true
+	state.FocusMode = true
+	state.HideFormatBar = true
+	state.HideCodeLineNumbers = true
+	state.DisableCodeWrap = true
+	state.ShowTabNumbers = true
+	state.AlwaysShowTabs = true
+	state.AutoCheckUpdates = true
+	state.AutoUpdate = true
+	state.UpdateChannel = "stable"
+	state.PDFHeader = true
+	state.PDFFooter = true
+	state.HidePDFTOC = true
+	state.PDFEmojiFallback = true
+	state.PDFDisableSystemSerif = true
+	state.PDFPreset = "academic"
+	state.ReadingTheme = "custom:" + strings.Repeat("t", 64)
+	state.RichCopyTheme = "wechat-blue"
+	state.BodyFont = "serif"
+	state.WikiLinkStyle = "wikilink"
+	state.CJKVisualSpacing = true
+	state.PunctCompression = "edges"
+	state.SmartPunctuation = true
+	state.DisableSpellCheck = true
+	state.Labs = LabsFlags{Graph: true, GhostText: true, MCPServer: true, CSVGrid: true, FocusTimer: true}
+	state.WritingGoalWords = 50000
+	actions := keybindings.Actions()
+	// Bind every action to a distinct multi-modifier chord so the JSON payload
+	// exceeds the legacy 4096-byte ceiling while staying well under 16 KiB.
+	pool := make([]keymap.Chord, 0, 192)
+	modSets := []gfx.Modifiers{
+		keymap.Primary | gfx.ModifierAlt | gfx.ModifierShift,
+		keymap.Primary | gfx.ModifierControl | gfx.ModifierAlt | gfx.ModifierShift,
+		keymap.Primary | gfx.ModifierAlt,
+		gfx.ModifierAlt | gfx.ModifierShift,
+	}
+	namedKeys := []gfx.Key{
+		gfx.KeyBackspace, gfx.KeyDelete, gfx.KeyPageUp, gfx.KeyPageDown,
+		gfx.KeyHome, gfx.KeyEnd, gfx.KeyInsert, gfx.KeyF10, gfx.KeyF11, gfx.KeyF12,
+		gfx.KeyF1, gfx.KeyF2, gfx.KeyF3, gfx.KeyF4, gfx.KeyF5, gfx.KeyF6, gfx.KeyF7, gfx.KeyF8, gfx.KeyF9,
+	}
+	for _, mods := range modSets {
+		for _, k := range namedKeys {
+			pool = append(pool, keymap.Chord{Modifiers: mods, Key: k})
+		}
+		for ch := byte('a'); ch <= 'z'; ch++ {
+			pool = append(pool, keymap.Chord{Modifiers: mods, Char: ch})
+		}
+		for ch := byte('0'); ch <= '9'; ch++ {
+			pool = append(pool, keymap.Chord{Modifiers: mods, Char: ch})
+		}
+	}
+	nextChord := 0
+	for _, action := range actions {
+		bound := false
+		for nextChord < len(pool) {
+			candidate, err := state.Shortcuts.Bind(action, pool[nextChord])
+			nextChord++
+			if err == nil {
+				state.Shortcuts = candidate
+				bound = true
+				break
+			}
+		}
+		if !bound {
+			t.Fatalf("could not find unique chord for action %q", action)
+		}
+	}
+	raw, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) <= 4<<10 {
+		t.Fatalf("expected full custom shortcut payload > 4096 bytes, got %d", len(raw))
+	}
+	if err := store.Save(state); err != nil {
+		t.Fatalf("Save with %d-byte custom shortcuts failed: %v", len(raw), err)
+	}
+	loaded, err := store.Load()
+	if err != nil || loaded != state {
+		t.Fatalf("Load roundtrip failed: err=%v equal=%v", err, loaded == state)
 	}
 }
 

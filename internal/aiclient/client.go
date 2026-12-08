@@ -9,16 +9,19 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 const (
 	maxResponseBytes = 256 << 10
 	maxStreamLine    = 512 << 10
+	defaultMaxTokens = 4096
 )
 
 var ErrResponseTooLarge = errors.New("AI response exceeds 256 KiB")
@@ -46,6 +49,7 @@ type ChatRequest struct {
 	SystemPrompt string
 	Prompt       string
 	Messages     []ChatMessage
+	MaxTokens    int
 	OnProgress   func(StreamProgress)
 }
 
@@ -162,8 +166,8 @@ func chatPayload(cfg Config, req ChatRequest, maxTokens int) ([]byte, error) {
 		}
 	case "ollama-chat":
 		options := map[string]any{"temperature": temperature}
-		if maxTokens == 1 {
-			options["num_predict"] = 1
+		if req.MaxTokens > 0 || maxTokens == 1 {
+			options["num_predict"] = maxTokens
 		}
 		payload["options"] = options
 	case "openai-chat":
@@ -172,8 +176,8 @@ func chatPayload(cfg Config, req ChatRequest, maxTokens int) ([]byte, error) {
 			payload["max_completion_tokens"] = maxTokens
 		} else {
 			payload["temperature"] = temperature
-			if maxTokens == 1 {
-				payload["max_tokens"] = 1
+			if req.MaxTokens > 0 || maxTokens == 1 {
+				payload["max_tokens"] = maxTokens
 			}
 		}
 	case "openai-responses":
@@ -197,7 +201,11 @@ func reasoningModel(model string) bool {
 }
 
 func StreamChat(ctx context.Context, cfg Config, req ChatRequest, onDelta func(string)) error {
-	return streamChat(ctx, cfg, req, 4096, onDelta)
+	maxTokens := req.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = defaultMaxTokens
+	}
+	return streamChat(ctx, cfg, req, maxTokens, onDelta)
 }
 
 func TestConnection(ctx context.Context, cfg Config) error {
@@ -225,7 +233,8 @@ func streamChat(ctx context.Context, cfg Config, req ChatRequest, maxTokens int,
 	if cfg.Model == "" || cfg.TimeoutSeconds < 1 {
 		return errors.New("AI model and a positive timeout are required")
 	}
-	client, err := NewSafeHTTPClient(time.Duration(min(cfg.TimeoutSeconds, 86400))*time.Second, endpoint, true)
+	timeout := time.Duration(min(cfg.TimeoutSeconds, 86400)) * time.Second
+	client, err := NewSafeStreamingHTTPClient(timeout, endpoint, true)
 	if err != nil {
 		return err
 	}
@@ -235,7 +244,9 @@ func streamChat(ctx context.Context, cfg Config, req ChatRequest, maxTokens int,
 	if err != nil {
 		return err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(data))
+	streamCtx, streamCancel := context.WithCancel(ctx)
+	defer streamCancel()
+	request, err := http.NewRequestWithContext(streamCtx, http.MethodPost, endpoint, bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
@@ -247,6 +258,10 @@ func streamChat(ctx context.Context, cfg Config, req ChatRequest, maxTokens int,
 	reportProgress(req.OnProgress, StreamProgress{Stage: StageConnecting})
 	response, err := client.Do(request)
 	if err != nil {
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() && !errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("%v: %w", err, context.DeadlineExceeded)
+		}
 		return err
 	}
 	defer response.Body.Close()
@@ -256,7 +271,43 @@ func streamChat(ctx context.Context, cfg Config, req ChatRequest, maxTokens int,
 		return fmt.Errorf("AI endpoint returned HTTP %d", response.StatusCode)
 	}
 	reportProgress(req.OnProgress, StreamProgress{Stage: StageThinking})
-	return readStreamWithProgress(response.Body, cfg.EffectiveAPIProtocol(), onDelta, req.OnProgress)
+	body := newIdleTimeoutReader(response.Body, timeout, func() {
+		streamCancel()
+		_ = response.Body.Close()
+	})
+	return readStreamWithProgress(body, cfg.EffectiveAPIProtocol(), onDelta, req.OnProgress)
+}
+
+type idleTimeoutReader struct {
+	reader   io.Reader
+	timeout  time.Duration
+	onIdle   func()
+	timedOut atomic.Bool
+}
+
+func newIdleTimeoutReader(reader io.Reader, timeout time.Duration, onIdle func()) *idleTimeoutReader {
+	return &idleTimeoutReader{reader: reader, timeout: timeout, onIdle: onIdle}
+}
+
+func (r *idleTimeoutReader) Read(p []byte) (int, error) {
+	if r.timedOut.Load() {
+		return 0, fmt.Errorf("AI stream idle timeout: %w", context.DeadlineExceeded)
+	}
+	if r.timeout <= 0 {
+		return r.reader.Read(p)
+	}
+	timer := time.AfterFunc(r.timeout, func() {
+		r.timedOut.Store(true)
+		if r.onIdle != nil {
+			r.onIdle()
+		}
+	})
+	n, err := r.reader.Read(p)
+	timer.Stop()
+	if r.timedOut.Load() && err != nil {
+		return n, fmt.Errorf("AI stream idle timeout: %w", context.DeadlineExceeded)
+	}
+	return n, err
 }
 
 func safeAIError(ctx context.Context, err error, secrets []string) error {

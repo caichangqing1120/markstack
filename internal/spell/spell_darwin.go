@@ -5,7 +5,9 @@ package spell
 import (
 	"context"
 	"runtime"
+	"strings"
 	"sync"
+	"unicode/utf16"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -138,7 +140,11 @@ func (c *darwinChecker) Check(ctx context.Context, text string, lang string) []M
 }
 
 func (c *darwinChecker) Suggest(word, lang string) []string {
-	if !c.ok || word == "" {
+	if !c.ok || word == "" || strings.IndexByte(word, 0) >= 0 {
+		return nil
+	}
+	utf16Len := uint64(len(utf16.Encode([]rune(word))))
+	if utf16Len == 0 {
 		return nil
 	}
 	darwinGlobalMu.Lock()
@@ -150,8 +156,11 @@ func (c *darwinChecker) Suggest(word, lang string) []string {
 	defer objc.Send[uintptr](pool, c.selDrain)
 
 	nsWord := c.makeNSString(word)
+	if nsWord == 0 {
+		return nil
+	}
 	nsLang := c.makeNSString(c.langOrDefault(lang))
-	arr := objc.Send[objc.ID](c.shared, c.selGuess, nsRange{Location: 0, Length: uint64(len(word))}, nsWord, nsLang, int64(0))
+	arr := objc.Send[objc.ID](c.shared, c.selGuess, nsRange{Location: 0, Length: utf16Len}, nsWord, nsLang, int64(0))
 	if arr == 0 {
 		return nil
 	}
@@ -172,11 +181,13 @@ func (c *darwinChecker) Suggest(word, lang string) []string {
 }
 
 func (c *darwinChecker) Learn(word string) error {
-	if c.ok && word != "" {
+	if c.ok && word != "" && strings.IndexByte(word, 0) < 0 {
 		darwinGlobalMu.Lock()
 		runtime.LockOSThread()
 		pool := objc.Send[objc.ID](objc.Send[objc.ID](objc.ID(c.poolCls), c.selAlloc), c.selInit)
-		objc.Send[uintptr](c.shared, c.selLearn, c.makeNSString(word))
+		if nsWord := c.makeNSString(word); nsWord != 0 {
+			objc.Send[uintptr](c.shared, c.selLearn, nsWord)
+		}
 		objc.Send[uintptr](pool, c.selDrain)
 		runtime.UnlockOSThread()
 		darwinGlobalMu.Unlock()

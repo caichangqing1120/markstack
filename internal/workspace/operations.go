@@ -106,6 +106,8 @@ func CreateFolder(root, relative string) error {
 	return nil
 }
 
+var renameCaseOnly func(dir *os.File, oldName, newName string, info, dstInfo os.FileInfo) error
+
 func Rename(root, oldRelative, newRelative string) error {
 	if oldRelative == newRelative {
 		return nil
@@ -130,8 +132,14 @@ func Rename(root, oldRelative, newRelative string) error {
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() && !info.IsDir() {
 		return ErrOutsideWorkspace
 	}
-	if _, err := newParent.Lstat(newName); err == nil {
-		return ErrRenameTargetExists
+	sameParent := filepath.Dir(oldRelative) == filepath.Dir(newRelative)
+	var caseOnlyDst os.FileInfo
+	if dstInfo, err := newParent.Lstat(newName); err == nil {
+		if renameCaseOnly != nil && sameParent && strings.EqualFold(oldName, newName) && dstInfo.Mode()&os.ModeSymlink == 0 && os.SameFile(info, dstInfo) {
+			caseOnlyDst = dstInfo
+		} else {
+			return ErrRenameTargetExists
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -140,6 +148,15 @@ func Rename(root, oldRelative, newRelative string) error {
 		return err
 	}
 	defer oldDir.Close()
+	if caseOnlyDst != nil {
+		if err := renameCaseOnly(oldDir, oldName, newName, info, caseOnlyDst); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				return ErrRenameTargetExists
+			}
+			return err
+		}
+		return nil
+	}
 	newDir, err := newParent.Open(".")
 	if err != nil {
 		return err

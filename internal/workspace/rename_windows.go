@@ -8,7 +8,18 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func init() {
+	renameCaseOnly = renameCaseOnlyWindows
+}
+
 func RenameAvailable() bool { return true }
+
+func renameCaseOnlyWindows(dir *os.File, oldName, newName string, info, dstInfo os.FileInfo) error {
+	if info.IsDir() != dstInfo.IsDir() {
+		return ErrRenameTargetExists
+	}
+	return renameNoReplace(dir, oldName, dir, newName)
+}
 
 type fileRenameInformation struct {
 	flags      uint32

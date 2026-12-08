@@ -50,6 +50,17 @@ func explicitLoopback(host string) bool {
 }
 
 func NewSafeHTTPClient(timeout time.Duration, rawURL string, allowLoopbackHTTP bool) (*http.Client, error) {
+	return newSafeHTTPClient(timeout, 0, rawURL, allowLoopbackHTTP)
+}
+
+// NewSafeStreamingHTTPClient returns an SSRF-guarded HTTP client suited for SSE
+// and NDJSON streams: it enforces ResponseHeaderTimeout without capping total
+// streaming body lifetime, so callers pair it with a per-read idle timeout.
+func NewSafeStreamingHTTPClient(headerTimeout time.Duration, rawURL string, allowLoopbackHTTP bool) (*http.Client, error) {
+	return newSafeHTTPClient(0, headerTimeout, rawURL, allowLoopbackHTTP)
+}
+
+func newSafeHTTPClient(clientTimeout, headerTimeout time.Duration, rawURL string, allowLoopbackHTTP bool) (*http.Client, error) {
 	initial, _, err := ValidateEndpointURL(rawURL, allowLoopbackHTTP)
 	if err != nil {
 		return nil, err
@@ -64,20 +75,29 @@ func NewSafeHTTPClient(timeout time.Duration, rawURL string, allowLoopbackHTTP b
 		}
 		return nil
 	}
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dialTimeout := 10 * time.Second
+	if headerTimeout > 0 && headerTimeout < dialTimeout {
+		dialTimeout = headerTimeout
+	}
+	tlsTimeout := 10 * time.Second
+	if headerTimeout > 0 && headerTimeout < tlsTimeout {
+		tlsTimeout = headerTimeout
+	}
+	dialer := &net.Dialer{Timeout: dialTimeout}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			return guardedDial(ctx, network, address, net.DefaultResolver.LookupIPAddr, dialer.DialContext)
 		},
 		TLSClientConfig:        &tls.Config{ServerName: initial.Hostname(), MinVersion: tls.VersionTLS12},
 		ForceAttemptHTTP2:      true,
-		TLSHandshakeTimeout:    10 * time.Second,
+		TLSHandshakeTimeout:    tlsTimeout,
+		ResponseHeaderTimeout:  headerTimeout,
 		IdleConnTimeout:        90 * time.Second,
 		MaxIdleConns:           10,
 		MaxResponseHeaderBytes: 64 << 10,
 	}
 	return &http.Client{
-		Timeout:   timeout,
+		Timeout:   clientTimeout,
 		Transport: &endpointTransport{Transport: transport, checkURL: checkURL},
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
 			if len(via) > 3 {

@@ -23,7 +23,7 @@ import (
 const (
 	recoveryVersion  = 1
 	maxRecoveryBytes = 64 << 20
-	maxRecoveryDraft = 32
+	maxRecoveryDraft = 128
 	maxDraftBytes    = 16 << 20
 )
 
@@ -375,12 +375,13 @@ func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
 	for index, draft := range snapshot.Drafts {
 		editor := text.NewEditor(draft.Body)
 		editor.MoveTo(0, false)
-		kindPath := draft.Path
-		if kindPath == "" {
-			kindPath = draft.Title
-		}
-		kind := workspace.KindOf(kindPath)
-		if kind == workspace.UnsupportedKind {
+		kind := workspace.KindOf(draft.Path)
+		if draft.Path == "" {
+			kind = workspace.KindOf(draft.Title)
+			if kind == workspace.UnsupportedKind {
+				kind = workspace.MarkdownKind
+			}
+		} else if kind == workspace.UnsupportedKind {
 			return ErrCorruptRecovery
 		}
 		document := &Document{

@@ -17,7 +17,7 @@ const (
 
 func KindOf(path string) DocumentKind {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".md", ".markdown", ".mdx":
+	case ".md", ".markdown", ".mdx", ".mdown":
 		return MarkdownKind
 	case ".mh":
 		return RichHTMLKind

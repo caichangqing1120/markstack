@@ -42,3 +42,36 @@ func TestWindowsRenameUnicodeNoReplace(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsRenameCaseOnlyFileAndFolder(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "note.md"), []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rename(root, "note.md", "Note.md"); err != nil {
+		t.Fatalf("case-only file rename failed: %v", err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "Note.md" {
+		t.Fatalf("entries after file rename = %+v, err = %v", entries, err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "notes"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rename(root, "notes", "Notes"); err != nil {
+		t.Fatalf("case-only folder rename failed: %v", err)
+	}
+	found := false
+	entries, err = os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name() == "Notes" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("Notes folder missing after rename: %+v", entries)
+	}
+}

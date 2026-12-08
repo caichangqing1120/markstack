@@ -105,6 +105,21 @@ func TestPlatformCheckerSmoke(t *testing.T) {
 	}
 }
 
+func TestPlatformCheckerSuggestMultibyteUTF16DoesNotCrash(t *testing.T) {
+	// Regression test for macOS NSSpellChecker NSRangeException when UTF-8 byte
+	// length exceeds UTF-16 code unit length (e.g. U+2019 curly apostrophe).
+	ch := NewSystemChecker(filepath.Join(t.TempDir(), "dict.txt"))
+	if !ch.Available() {
+		t.Skipf("platform spell checker unavailable: %s", ch.Backend())
+	}
+	for _, word := range []string{"don’tt", "it’ss", "wouldn’tt", "caféé", "😀badword", "a\x00bc"} {
+		_ = ch.Suggest(word, "en")
+	}
+	if bad := ch.Check(context.Background(), "We don’tt want crashes on it’ss.", "en"); len(bad) == 0 {
+		t.Logf("note: platform dictionary accepted curly-apostrophe typos: %v", bad)
+	}
+}
+
 func TestPlatformCheckerConcurrentGoroutinePreemptionStress(t *testing.T) {
 	// Regression test for libobjc NSAutoreleasePool pthread affinity & process-global
 	// NSSpellChecker.sharedSpellChecker serialization across concurrent goroutines/checkers.

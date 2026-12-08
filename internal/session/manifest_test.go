@@ -150,10 +150,21 @@ func TestSessionStoreRefusesUnsafePathsWithoutTouchingTargets(t *testing.T) {
 
 func TestSessionStoreBoundsTabCountAndPathLength(t *testing.T) {
 	store := SessionStore{Path: filepath.Join(t.TempDir(), "private", "session.json")}
-	tooMany := SessionManifest{Version: 1}
-	for index := 1; index <= maxManifestTabs+1; index++ {
-		tooMany.Tabs = append(tooMany.Tabs, SessionTab{ID: index, Dirty: true})
+	if maxManifestTabs <= 32 {
+		t.Fatalf("expected maxManifestTabs > 32, got %d", maxManifestTabs)
 	}
+	atLimit := SessionManifest{Version: 1, ActiveID: 40}
+	for index := 1; index <= maxManifestTabs; index++ {
+		atLimit.Tabs = append(atLimit.Tabs, SessionTab{ID: index, Dirty: true})
+	}
+	if err := store.Save(atLimit); err != nil {
+		t.Fatalf("valid %d-tab manifest rejected: %v", maxManifestTabs, err)
+	}
+	if got, err := store.Load(); err != nil || len(got.Tabs) != maxManifestTabs {
+		t.Fatalf("loaded %d tabs, err=%v", len(got.Tabs), err)
+	}
+	tooMany := atLimit
+	tooMany.Tabs = append(append([]SessionTab(nil), atLimit.Tabs...), SessionTab{ID: maxManifestTabs + 1, Dirty: true})
 	if err := store.Save(tooMany); !errors.Is(err, ErrCorruptManifest) {
 		t.Fatalf("too many tabs accepted: %v", err)
 	}

@@ -9,6 +9,10 @@ import (
 )
 
 func buildVaultNoteEntry(absRoot, relSlash, fileName string, size, mtime int64, clean []byte) *VaultNoteEntry {
+	return buildVaultNoteEntryWithOptions(absRoot, relSlash, fileName, size, mtime, clean, true)
+}
+
+func buildVaultNoteEntryWithOptions(absRoot, relSlash, fileName string, size, mtime int64, clean []byte, includeSectionTokens bool) *VaultNoteEntry {
 	src := string(clean)
 	title, tagSet := extractNoteMetadata(fileName, clean)
 	if strings.TrimSpace(title) == "" {
@@ -33,7 +37,7 @@ func buildVaultNoteEntry(absRoot, relSlash, fileName string, size, mtime int64, 
 		relLinks = append(relLinks, rl.target)
 	}
 
-	sections := splitMarkdownIntoBM25Chunks(title, tags, src)
+	sections := splitMarkdownIntoBM25Chunks(title, tags, src, includeSectionTokens)
 	return &VaultNoteEntry{
 		RelSlash:       relSlash,
 		AbsPath:        filepath.Join(absRoot, filepath.FromSlash(relSlash)),
@@ -53,7 +57,7 @@ func buildVaultNoteEntry(absRoot, relSlash, fileName string, size, mtime int64, 
 	}
 }
 
-func splitMarkdownIntoBM25Chunks(noteTitle string, tags []string, src string) []VaultSectionChunk {
+func splitMarkdownIntoBM25Chunks(noteTitle string, tags []string, src string, includeTokens bool) []VaultSectionChunk {
 	lines := strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n")
 	type rawSec struct {
 		heading string
@@ -88,13 +92,23 @@ func splitMarkdownIntoBM25Chunks(noteTitle string, tags []string, src string) []
 		secs = append(secs, cur)
 	}
 
-	tagBoostText := strings.Join(tags, " ")
+	tagBoostText := ""
+	if includeTokens {
+		tagBoostText = strings.Join(tags, " ")
+	}
 	out := make([]VaultSectionChunk, 0, len(secs))
 	for _, s := range secs {
 		body := strings.Join(s.lines, "\n")
 		excerpt := body
 		if len(excerpt) > 360 {
 			excerpt = excerpt[:360] + "…"
+		}
+		if !includeTokens {
+			out = append(out, VaultSectionChunk{
+				Heading: s.heading,
+				Excerpt: excerpt,
+			})
+			continue
 		}
 		tokens, totalLen := tokenizeBM25F(noteTitle, s.heading, tagBoostText, body)
 		out = append(out, VaultSectionChunk{
@@ -108,7 +122,8 @@ func splitMarkdownIntoBM25Chunks(noteTitle string, tags []string, src string) []
 }
 
 func tokenizeBM25F(title, heading, tags, body string) (map[string]int, int) {
-	tf := make(map[string]int, 32)
+	estCap := min(32, max(4, (len(title)+len(heading)+len(tags)+len(body))/16))
+	tf := make(map[string]int, estCap)
 	totalLen := 0
 	addSegment := func(text string, weight int) {
 		lower := strings.ToLower(text)
@@ -342,6 +357,9 @@ func (s *VaultSnapshot) SearchSectionsBM25(query, excludeAbsPath string, topK in
 		bestExcerpt := ""
 		bestHeading := ""
 		for _, sec := range entry.Sections {
+			if len(sec.Tokens) == 0 {
+				continue
+			}
 			score := 0.0
 			normLen := 1 - b + b*(float64(sec.Length)/max(1.0, s.AvgChunkLen))
 			for qTok, qWeight := range qTokens {

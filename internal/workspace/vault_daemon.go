@@ -18,9 +18,14 @@ import (
 )
 
 const (
-	maxVaultDaemonNotes  = 50000
-	vaultIndexBatchSize  = 256
-	vaultDirtyQueueLimit = 1024
+	maxVaultDaemonNotes          = MaxScanNodes
+	maxVaultDaemonTextBytes      = int64(256 << 20)
+	maxVaultSectionTokenBytes    = int64(64 << 20)
+	maxVaultSectionTokenEntries  = int64(2_000_000)
+	vaultIndexBatchSize          = 256
+	vaultDirtyQueueLimit         = 1024
+	vaultSnapshotPublishInterval = 250 * time.Millisecond
+	maxVaultPeekMissCache        = 64
 )
 
 // VaultSnapshot is an immutable point-in-time index snapshot safe for lock-free UI reads.
@@ -73,24 +78,40 @@ type VaultNoteEntry struct {
 // VaultDaemon maintains a per-workspace incremental background index of all Markdown notes
 // without blocking the UI thread or hitting the legacy 400-file truncation cliff.
 type VaultDaemon struct {
-	mu          sync.RWMutex
-	root        string
-	notes       map[string]*VaultNoteEntry // keyed by RelSlash (mutated only under mu)
-	sortedRels  []string
-	docFreq     map[string]int
-	totalChunks int
-	avgChunkLen float64
+	syncMu             sync.Mutex // serializes syncBatched and drainDirty; never acquired while holding mu
+	mu                 sync.RWMutex
+	root               string
+	notes              map[string]*VaultNoteEntry // keyed by RelSlash (mutated only under mu via ensureMutableLocked)
+	notesShared        bool
+	sortedRels         []string
+	docFreq            map[string]int
+	docFreqShared      bool
+	totalChunks        int
+	totalChunkLen      int
+	avgChunkLen        float64
+	totalTextBytes     int64
+	totalSectionTokens int64
+
+	// Optional budget/interval overrides used by tests (zero uses package defaults).
+	maxTextBytesOverride           int64
+	maxSectionTokenBytesOverride   int64
+	maxSectionTokenEntriesOverride int64
+	publishIntervalOverride        time.Duration
 
 	snap atomic.Pointer[VaultSnapshot]
 
-	indexedCount atomic.Int64
-	totalCount   atomic.Int64
-	indexing     atomic.Bool
-	fsWalks      atomic.Int64
-	fsStats      atomic.Int64
-	fsReads      atomic.Int64
-	fsEventSeq   atomic.Uint64
-	notifyFn     atomic.Pointer[func()]
+	indexedCount      atomic.Int64
+	totalCount        atomic.Int64
+	indexing          atomic.Bool
+	fsWalks           atomic.Int64
+	fsStats           atomic.Int64
+	fsReads           atomic.Int64
+	fsEventSeq        atomic.Uint64
+	snapshotPublishes atomic.Int64
+	notifyFn          atomic.Pointer[func()]
+	notifyMu          sync.RWMutex
+	notifyNextID      uint64
+	notifySubs        map[uint64]func()
 
 	dirtyMu     sync.Mutex
 	dirtySet    map[string]struct{}
@@ -108,10 +129,96 @@ type VaultDaemon struct {
 	inReg     bool
 }
 
+type vaultDaemonEntry struct {
+	daemon    *VaultDaemon
+	refs      int
+	canonical string
+	aliases   []string
+}
+
 var (
 	vaultDaemonRegistryMu sync.Mutex
-	vaultDaemonRegistry   = make(map[string]*VaultDaemon)
+	vaultDaemonRegistry   = make(map[string]*vaultDaemonEntry) // keyed by canonical abs path
+	vaultDaemonRawIndex   = make(map[string]*vaultDaemonEntry) // keyed by cleaned raw, abs, and canonical paths
+	vaultDaemonMissCache  = make(map[string]struct{})
+	vaultDaemonRegGen     uint64
+	vaultEvalSymlinks     = filepath.EvalSymlinks
 )
+
+func resolveVaultRootKeys(root string) (rawKey, absKey, canonical string, err error) {
+	trimmed := strings.TrimSpace(root)
+	if trimmed == "" {
+		return "", "", "", os.ErrNotExist
+	}
+	rawKey = filepath.Clean(trimmed)
+	abs, err := filepath.Abs(rawKey)
+	if err != nil {
+		return "", "", "", err
+	}
+	absKey = filepath.Clean(abs)
+	canonical = absKey
+	if eval, evalErr := vaultEvalSymlinks(absKey); evalErr == nil {
+		canonical = filepath.Clean(eval)
+	}
+	return rawKey, absKey, canonical, nil
+}
+
+func registerDaemonAliasesLocked(entry *vaultDaemonEntry, keys ...string) {
+	for _, key := range keys {
+		if key == "" {
+			continue
+		}
+		delete(vaultDaemonMissCache, key)
+		if existing := vaultDaemonRawIndex[key]; existing == entry {
+			continue
+		}
+		vaultDaemonRawIndex[key] = entry
+		entry.aliases = append(entry.aliases, key)
+	}
+}
+
+func unregisterDaemonEntryLocked(entry *vaultDaemonEntry) {
+	if entry == nil {
+		return
+	}
+	if vaultDaemonRegistry[entry.canonical] == entry {
+		delete(vaultDaemonRegistry, entry.canonical)
+	}
+	for _, alias := range entry.aliases {
+		if vaultDaemonRawIndex[alias] == entry {
+			delete(vaultDaemonRawIndex, alias)
+		}
+	}
+	entry.aliases = nil
+}
+
+func (d *VaultDaemon) maxTextBytes() int64 {
+	if d.maxTextBytesOverride > 0 {
+		return d.maxTextBytesOverride
+	}
+	return maxVaultDaemonTextBytes
+}
+
+func (d *VaultDaemon) maxSectionTokenBytes() int64 {
+	if d.maxSectionTokenBytesOverride > 0 {
+		return d.maxSectionTokenBytesOverride
+	}
+	return maxVaultSectionTokenBytes
+}
+
+func (d *VaultDaemon) maxSectionTokenEntries() int64 {
+	if d.maxSectionTokenEntriesOverride > 0 {
+		return d.maxSectionTokenEntriesOverride
+	}
+	return maxVaultSectionTokenEntries
+}
+
+func (d *VaultDaemon) publishInterval() time.Duration {
+	if d.publishIntervalOverride > 0 {
+		return d.publishIntervalOverride
+	}
+	return vaultSnapshotPublishInterval
+}
 
 // OpenVaultIndex starts a dedicated background VaultIndex for root. Call Close to stop it.
 func OpenVaultIndex(ctx context.Context, root string, opts VaultIndexOptions) *VaultIndex {
@@ -122,7 +229,7 @@ func OpenVaultIndex(ctx context.Context, root string, opts VaultIndexOptions) *V
 	if err != nil {
 		return nil
 	}
-	if eval, evalErr := filepath.EvalSymlinks(absRoot); evalErr == nil {
+	if eval, evalErr := vaultEvalSymlinks(absRoot); evalErr == nil {
 		absRoot = eval
 	}
 	if opts.BatchSize <= 0 {
@@ -156,70 +263,195 @@ func OpenVaultIndex(ctx context.Context, root string, opts VaultIndexOptions) *V
 	return d
 }
 
-// GetVaultDaemon returns the singleton background VaultDaemon for root WITHOUT performing
-// any blocking filesystem Sync on the caller's thread.
-func GetVaultDaemon(root string) (*VaultDaemon, error) {
-	if strings.TrimSpace(root) == "" {
-		return nil, os.ErrNotExist
-	}
-	absRoot, err := filepath.Abs(root)
+func getOrCreateVaultDaemon(root string, acquire bool) (*VaultDaemon, error) {
+	rawKey, absKey, canonical, err := resolveVaultRootKeys(root)
 	if err != nil {
 		return nil, err
 	}
-	if eval, evalErr := filepath.EvalSymlinks(absRoot); evalErr == nil {
-		absRoot = eval
-	}
 	vaultDaemonRegistryMu.Lock()
-	daemon, exists := vaultDaemonRegistry[absRoot]
+	entry, exists := vaultDaemonRegistry[canonical]
 	if !exists {
-		if info, statErr := os.Stat(absRoot); statErr != nil || !info.IsDir() {
-			vaultDaemonRegistryMu.Unlock()
+		vaultDaemonRegistryMu.Unlock()
+		if info, statErr := os.Stat(canonical); statErr != nil || !info.IsDir() {
 			if statErr != nil {
 				return nil, statErr
 			}
 			return nil, os.ErrInvalid
 		}
-		daemon = OpenVaultIndex(context.Background(), absRoot, VaultIndexOptions{})
-		daemon.inReg = true
-		vaultDaemonRegistry[absRoot] = daemon
+		vaultDaemonRegistryMu.Lock()
+		entry, exists = vaultDaemonRegistry[canonical]
+		if !exists {
+			daemon := OpenVaultIndex(context.Background(), canonical, VaultIndexOptions{})
+			if daemon == nil {
+				vaultDaemonRegistryMu.Unlock()
+				return nil, os.ErrInvalid
+			}
+			daemon.inReg = true
+			entry = &vaultDaemonEntry{
+				daemon:    daemon,
+				canonical: canonical,
+			}
+			vaultDaemonRegistry[canonical] = entry
+			vaultDaemonRegGen++
+			clear(vaultDaemonMissCache)
+		}
 	}
+	registerDaemonAliasesLocked(entry, rawKey, absKey, canonical)
+	if acquire {
+		entry.refs++
+	}
+	daemon := entry.daemon
 	vaultDaemonRegistryMu.Unlock()
 	return daemon, nil
 }
 
-// PeekVaultDaemon returns an already-registered VaultDaemon for root without starting one or touching the filesystem.
+// GetVaultDaemon returns the singleton background VaultDaemon for root WITHOUT performing
+// any blocking filesystem Sync on the caller's thread. It does not increment the reference
+// count, keeping existing read-only callers compatible with AcquireVaultDaemon/ReleaseVaultDaemon.
+func GetVaultDaemon(root string) (*VaultDaemon, error) {
+	return getOrCreateVaultDaemon(root, false)
+}
+
+// AcquireVaultDaemon returns the singleton background VaultDaemon for root and increments
+// its owner reference count. Call ReleaseVaultDaemon with the same root when done.
+func AcquireVaultDaemon(root string) (*VaultDaemon, error) {
+	return getOrCreateVaultDaemon(root, true)
+}
+
+// ReleaseVaultDaemon decrements the reference count for root's registered daemon, closing
+// and unregistering it once the reference count reaches zero.
+func ReleaseVaultDaemon(root string) {
+	trimmed := strings.TrimSpace(root)
+	if trimmed == "" {
+		return
+	}
+	rawKey := filepath.Clean(trimmed)
+	vaultDaemonRegistryMu.Lock()
+	entry := vaultDaemonRawIndex[rawKey]
+	if entry == nil {
+		if len(vaultDaemonRegistry) == 0 {
+			vaultDaemonRegistryMu.Unlock()
+			return
+		}
+		vaultDaemonRegistryMu.Unlock()
+		_, _, canonical, err := resolveVaultRootKeys(root)
+		if err != nil {
+			return
+		}
+		vaultDaemonRegistryMu.Lock()
+		entry = vaultDaemonRegistry[canonical]
+	}
+	if entry == nil {
+		vaultDaemonRegistryMu.Unlock()
+		return
+	}
+	if entry.refs > 0 {
+		entry.refs--
+	}
+	if entry.refs > 0 {
+		vaultDaemonRegistryMu.Unlock()
+		return
+	}
+	unregisterDaemonEntryLocked(entry)
+	d := entry.daemon
+	vaultDaemonRegistryMu.Unlock()
+	if d != nil {
+		_ = d.Close()
+	}
+}
+
+// PeekVaultDaemon returns an already-registered VaultDaemon for root without starting one.
+// Cleaned raw and canonical keys (and misses for the current registry generation) are cached
+// so per-frame calls do not execute filepath.EvalSymlinks.
 func PeekVaultDaemon(root string) *VaultDaemon {
-	if strings.TrimSpace(root) == "" {
+	trimmed := strings.TrimSpace(root)
+	if trimmed == "" {
 		return nil
 	}
-	absRoot, err := filepath.Abs(root)
+	rawKey := filepath.Clean(trimmed)
+	vaultDaemonRegistryMu.Lock()
+	if entry := vaultDaemonRawIndex[rawKey]; entry != nil {
+		d := entry.daemon
+		vaultDaemonRegistryMu.Unlock()
+		return d
+	}
+	if len(vaultDaemonRegistry) == 0 {
+		vaultDaemonRegistryMu.Unlock()
+		return nil
+	}
+	if _, missed := vaultDaemonMissCache[rawKey]; missed {
+		vaultDaemonRegistryMu.Unlock()
+		return nil
+	}
+	vaultDaemonRegistryMu.Unlock()
+
+	abs, err := filepath.Abs(rawKey)
 	if err != nil {
 		return nil
 	}
-	if eval, evalErr := filepath.EvalSymlinks(absRoot); evalErr == nil {
-		absRoot = eval
+	absKey := filepath.Clean(abs)
+	vaultDaemonRegistryMu.Lock()
+	if entry := vaultDaemonRawIndex[absKey]; entry != nil {
+		registerDaemonAliasesLocked(entry, rawKey)
+		d := entry.daemon
+		vaultDaemonRegistryMu.Unlock()
+		return d
+	}
+	if _, missed := vaultDaemonMissCache[absKey]; missed {
+		if len(vaultDaemonMissCache) >= maxVaultPeekMissCache {
+			clear(vaultDaemonMissCache)
+		}
+		vaultDaemonMissCache[rawKey] = struct{}{}
+		vaultDaemonRegistryMu.Unlock()
+		return nil
+	}
+	genBefore := vaultDaemonRegGen
+	vaultDaemonRegistryMu.Unlock()
+
+	canonical := absKey
+	if eval, evalErr := vaultEvalSymlinks(absKey); evalErr == nil {
+		canonical = filepath.Clean(eval)
 	}
 	vaultDaemonRegistryMu.Lock()
-	d := vaultDaemonRegistry[absRoot]
+	if entry := vaultDaemonRegistry[canonical]; entry != nil {
+		registerDaemonAliasesLocked(entry, rawKey, absKey)
+		d := entry.daemon
+		vaultDaemonRegistryMu.Unlock()
+		return d
+	}
+	if vaultDaemonRegGen == genBefore {
+		if len(vaultDaemonMissCache) >= maxVaultPeekMissCache {
+			clear(vaultDaemonMissCache)
+		}
+		vaultDaemonMissCache[rawKey] = struct{}{}
+	}
 	vaultDaemonRegistryMu.Unlock()
-	return d
+	return nil
 }
 
 // CloseVaultDaemon closes and unregisters the singleton daemon for root if present.
 func CloseVaultDaemon(root string) {
-	if strings.TrimSpace(root) == "" {
+	trimmed := strings.TrimSpace(root)
+	if trimmed == "" {
 		return
 	}
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		return
-	}
-	if eval, evalErr := filepath.EvalSymlinks(absRoot); evalErr == nil {
-		absRoot = eval
-	}
+	rawKey := filepath.Clean(trimmed)
 	vaultDaemonRegistryMu.Lock()
-	d := vaultDaemonRegistry[absRoot]
-	delete(vaultDaemonRegistry, absRoot)
+	entry := vaultDaemonRawIndex[rawKey]
+	if entry == nil && len(vaultDaemonRegistry) > 0 {
+		vaultDaemonRegistryMu.Unlock()
+		_, _, canonical, err := resolveVaultRootKeys(root)
+		if err != nil {
+			return
+		}
+		vaultDaemonRegistryMu.Lock()
+		entry = vaultDaemonRegistry[canonical]
+	}
+	var d *VaultDaemon
+	if entry != nil {
+		unregisterDaemonEntryLocked(entry)
+		d = entry.daemon
+	}
 	vaultDaemonRegistryMu.Unlock()
 	if d != nil {
 		_ = d.Close()
@@ -234,8 +466,8 @@ func (d *VaultDaemon) Close() error {
 	d.closeOnce.Do(func() {
 		if d.inReg {
 			vaultDaemonRegistryMu.Lock()
-			if vaultDaemonRegistry[d.root] == d {
-				delete(vaultDaemonRegistry, d.root)
+			if entry := vaultDaemonRegistry[d.root]; entry != nil && entry.daemon == d {
+				unregisterDaemonEntryLocked(entry)
 			}
 			vaultDaemonRegistryMu.Unlock()
 		}
@@ -246,7 +478,12 @@ func (d *VaultDaemon) Close() error {
 			_ = d.watcher.Close()
 		}
 		d.wg.Wait()
+		d.notifyFn.Store(nil)
+		d.notifyMu.Lock()
+		clear(d.notifySubs)
+		d.notifyMu.Unlock()
 		d.markReady()
+		EvictVaultIndex(d.root)
 	})
 	return nil
 }
@@ -330,8 +567,9 @@ func (d *VaultDaemon) WatcherReady() bool {
 	return d != nil && d.watcher != nil && d.watcher.IsReady()
 }
 
-// SetNotify registers an optional non-blocking callback invoked whenever fswatch delivers
-// a workspace change batch (e.g., to wake a GUI invalidator without polling).
+// SetNotify registers an optional non-blocking callback invoked whenever initial indexing
+// completes or fswatch delivers a workspace change batch. For multi-window subscribers,
+// prefer SubscribeNotify so windows do not overwrite each other's callbacks.
 func (d *VaultDaemon) SetNotify(fn func()) {
 	if d == nil {
 		return
@@ -341,6 +579,55 @@ func (d *VaultDaemon) SetNotify(fn func()) {
 		return
 	}
 	d.notifyFn.Store(&fn)
+}
+
+// SubscribeNotify registers an additional non-blocking callback invoked whenever initial
+// indexing completes or fswatch delivers a workspace change batch. Call the returned
+// function to unsubscribe cleanly.
+func (d *VaultDaemon) SubscribeNotify(fn func()) (unsubscribe func()) {
+	if d == nil || fn == nil {
+		return func() {}
+	}
+	d.notifyMu.Lock()
+	d.notifyNextID++
+	id := d.notifyNextID
+	if d.notifySubs == nil {
+		d.notifySubs = make(map[uint64]func(), 2)
+	}
+	d.notifySubs[id] = fn
+	d.notifyMu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			d.notifyMu.Lock()
+			delete(d.notifySubs, id)
+			d.notifyMu.Unlock()
+		})
+	}
+}
+
+func (d *VaultDaemon) emitNotify() {
+	if d == nil {
+		return
+	}
+	if fnPtr := d.notifyFn.Load(); fnPtr != nil && *fnPtr != nil {
+		(*fnPtr)()
+	}
+	d.notifyMu.RLock()
+	var subs []func()
+	if len(d.notifySubs) > 0 {
+		subs = make([]func(), 0, len(d.notifySubs))
+		for _, fn := range d.notifySubs {
+			if fn != nil {
+				subs = append(subs, fn)
+			}
+		}
+	}
+	d.notifyMu.RUnlock()
+	for _, fn := range subs {
+		fn()
+	}
 }
 
 // MarkDirty queues a relative path for deduplicated incremental re-indexing in the background.
@@ -376,9 +663,7 @@ func (d *VaultDaemon) backgroundLoop(ctx context.Context) {
 		_ = d.watcher.WaitReady(ctx)
 	}
 	d.markReady()
-	if fnPtr := d.notifyFn.Load(); fnPtr != nil && *fnPtr != nil {
-		(*fnPtr)()
-	}
+	d.emitNotify()
 
 	var watchCh <-chan []fswatch.Event
 	if d.watcher != nil {
@@ -395,9 +680,7 @@ func (d *VaultDaemon) backgroundLoop(ctx context.Context) {
 			}
 			if len(batch) > 0 {
 				d.fsEventSeq.Add(1)
-				if fnPtr := d.notifyFn.Load(); fnPtr != nil && *fnPtr != nil {
-					(*fnPtr)()
-				}
+				d.emitNotify()
 			}
 			for _, ev := range batch {
 				if ev.Overflow {
@@ -415,6 +698,9 @@ func (d *VaultDaemon) backgroundLoop(ctx context.Context) {
 }
 
 func (d *VaultDaemon) drainDirty(ctx context.Context) {
+	d.syncMu.Lock()
+	defer d.syncMu.Unlock()
+
 	d.dirtyMu.Lock()
 	full := d.fullResync
 	d.fullResync = false
@@ -429,7 +715,7 @@ func (d *VaultDaemon) drainDirty(ctx context.Context) {
 	d.dirtyMu.Unlock()
 
 	if full {
-		_ = d.syncBatched(ctx, d.opts.BatchSize)
+		_ = d.syncBatchedLocked(ctx, d.opts.BatchSize)
 		return
 	}
 	if len(paths) == 0 {
@@ -441,8 +727,36 @@ func (d *VaultDaemon) drainDirty(ctx context.Context) {
 	}
 	defer rootHandle.Close()
 
-	d.mu.Lock()
-	changed := false
+	type existingMeta struct {
+		size   int64
+		mtime  int64
+		tokens int64
+	}
+	d.mu.RLock()
+	prevMeta := make(map[string]existingMeta, len(paths))
+	for _, relSlash := range paths {
+		if existing, ok := d.notes[relSlash]; ok && existing != nil {
+			prevMeta[relSlash] = existingMeta{
+				size:   existing.Size,
+				mtime:  existing.ModTimeNano,
+				tokens: entryTokenCount(existing),
+			}
+		}
+	}
+	curBytes := d.totalTextBytes
+	curTokens := d.totalSectionTokens
+	curNotes := len(d.notes)
+	d.mu.RUnlock()
+
+	maxBytes := d.maxTextBytes()
+	maxTokBytes := d.maxSectionTokenBytes()
+	maxTokEntries := d.maxSectionTokenEntries()
+
+	var removedPrefixes []string
+	var removedExact []string
+	var updates []*VaultNoteEntry
+
+	// Perform all Lstat, ReadFile, and entry construction outside d.mu.Lock().
 	for _, relSlash := range paths {
 		if ctx.Err() != nil {
 			break
@@ -451,34 +765,49 @@ func (d *VaultDaemon) drainDirty(ctx context.Context) {
 		d.fsStats.Add(1)
 		info, statErr := rootHandle.Lstat(relOS)
 		if statErr != nil {
-			if _, existed := d.notes[relSlash]; existed {
-				delete(d.notes, relSlash)
-				changed = true
+			if prev, ok := prevMeta[relSlash]; ok {
+				curBytes = max(0, curBytes-prev.size)
+				curTokens = max(0, curTokens-prev.tokens)
+				curNotes = max(0, curNotes-1)
+				delete(prevMeta, relSlash)
 			}
-			prefix := relSlash + "/"
-			for k := range d.notes {
-				if strings.HasPrefix(k, prefix) {
-					delete(d.notes, k)
-					changed = true
-				}
-			}
+			removedPrefixes = append(removedPrefixes, relSlash)
 			continue
 		}
+		name := filepath.Base(relSlash)
 		if info.IsDir() {
-			d.mu.Unlock()
-			_ = d.syncBatched(ctx, d.opts.BatchSize)
+			if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
+				continue
+			}
+			_ = d.syncBatchedLocked(ctx, d.opts.BatchSize)
 			return
 		}
-		name := filepath.Base(relSlash)
 		if !info.Mode().IsRegular() || strings.HasPrefix(name, ".") || !IsMarkdown(name) || info.Size() > 2<<20 {
-			if _, existed := d.notes[relSlash]; existed {
-				delete(d.notes, relSlash)
-				changed = true
+			if prev, ok := prevMeta[relSlash]; ok {
+				curBytes = max(0, curBytes-prev.size)
+				curTokens = max(0, curTokens-prev.tokens)
+				curNotes = max(0, curNotes-1)
+				delete(prevMeta, relSlash)
+				removedExact = append(removedExact, relSlash)
 			}
 			continue
 		}
 		mtime := info.ModTime().UnixNano()
-		if existing, ok := d.notes[relSlash]; ok && existing.Size == info.Size() && existing.ModTimeNano == mtime {
+		prev, existed := prevMeta[relSlash]
+		if existed && prev.size == info.Size() && prev.mtime == mtime {
+			continue
+		}
+		if !existed && curNotes >= maxVaultDaemonNotes {
+			continue
+		}
+		if curBytes-prev.size+info.Size() > maxBytes {
+			if existed {
+				curBytes = max(0, curBytes-prev.size)
+				curTokens = max(0, curTokens-prev.tokens)
+				curNotes = max(0, curNotes-1)
+				delete(prevMeta, relSlash)
+				removedExact = append(removedExact, relSlash)
+			}
 			continue
 		}
 		d.fsReads.Add(1)
@@ -487,11 +816,55 @@ func (d *VaultDaemon) drainDirty(ctx context.Context) {
 			continue
 		}
 		clean := bytes.TrimPrefix(rawBytes, utf8BOM)
-		d.notes[relSlash] = buildVaultNoteEntry(d.root, relSlash, name, info.Size(), mtime, clean)
+		includeTokens := curBytes < maxTokBytes && curTokens < maxTokEntries
+		entry := buildVaultNoteEntryWithOptions(d.root, relSlash, name, info.Size(), mtime, clean, includeTokens)
+		entryToks := entryTokenCount(entry)
+		curBytes = max(0, curBytes-prev.size) + entry.Size
+		curTokens = max(0, curTokens-prev.tokens) + entryToks
+		if !existed {
+			curNotes++
+		}
+		prevMeta[relSlash] = existingMeta{size: entry.Size, mtime: entry.ModTimeNano, tokens: entryToks}
+		updates = append(updates, entry)
+	}
+
+	if len(removedPrefixes) == 0 && len(removedExact) == 0 && len(updates) == 0 {
+		return
+	}
+
+	d.mu.Lock()
+	changed := false
+	for _, relSlash := range removedPrefixes {
+		if d.removeNoteLocked(relSlash) {
+			changed = true
+		}
+		prefix := relSlash + "/"
+		var prefixMatches []string
+		for k := range d.notes {
+			if strings.HasPrefix(k, prefix) {
+				prefixMatches = append(prefixMatches, k)
+			}
+		}
+		for _, k := range prefixMatches {
+			if d.removeNoteLocked(k) {
+				changed = true
+			}
+		}
+	}
+	for _, relSlash := range removedExact {
+		if d.removeNoteLocked(relSlash) {
+			changed = true
+		}
+	}
+	for _, entry := range updates {
+		if _, exists := d.notes[entry.RelSlash]; !exists && len(d.notes) >= maxVaultDaemonNotes {
+			continue
+		}
+		d.putNoteLocked(entry.RelSlash, entry)
 		changed = true
 	}
 	if changed {
-		d.rebuildCorpusStatsLocked()
+		d.publishSnapshotLocked()
 		d.indexedCount.Store(int64(len(d.notes)))
 		d.totalCount.Store(int64(len(d.notes)))
 	}
@@ -507,6 +880,12 @@ func (d *VaultDaemon) Sync() error {
 }
 
 func (d *VaultDaemon) syncBatched(ctx context.Context, batchSize int) error {
+	d.syncMu.Lock()
+	defer d.syncMu.Unlock()
+	return d.syncBatchedLocked(ctx, batchSize)
+}
+
+func (d *VaultDaemon) syncBatchedLocked(ctx context.Context, batchSize int) error {
 	rootHandle, err := os.OpenRoot(d.root)
 	if err != nil {
 		return err
@@ -523,6 +902,7 @@ func (d *VaultDaemon) syncBatched(ctx context.Context, batchSize int) error {
 		name     string
 	}
 	var candidates []candidate
+	candSet := make(map[string]struct{})
 	_ = fs.WalkDir(rootHandle.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -535,7 +915,7 @@ func (d *VaultDaemon) syncBatched(ctx context.Context, batchSize int) error {
 		}
 		name := entry.Name()
 		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") || excludedSearchDir(name) {
+			if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -543,7 +923,9 @@ func (d *VaultDaemon) syncBatched(ctx context.Context, batchSize int) error {
 		if strings.HasPrefix(name, ".") || !entry.Type().IsRegular() || !IsMarkdown(name) {
 			return nil
 		}
-		candidates = append(candidates, candidate{rel: rel, relSlash: filepath.ToSlash(rel), name: name})
+		relSlash := filepath.ToSlash(rel)
+		candidates = append(candidates, candidate{rel: rel, relSlash: relSlash, name: name})
+		candSet[relSlash] = struct{}{}
 		if batchSize > 0 && len(candidates)%512 == 0 {
 			runtime.Gosched()
 		}
@@ -554,61 +936,148 @@ func (d *VaultDaemon) syncBatched(ctx context.Context, batchSize int) error {
 	}
 
 	d.totalCount.Store(int64(len(candidates)))
+
+	type existingMeta struct {
+		size   int64
+		mtime  int64
+		tokens int64
+	}
+	d.mu.RLock()
+	prevMeta := make(map[string]existingMeta, len(d.notes))
+	curBytes := d.totalTextBytes
+	curTokens := d.totalSectionTokens
+	for relSlash, existing := range d.notes {
+		if existing == nil {
+			continue
+		}
+		toks := entryTokenCount(existing)
+		if _, stillPresent := candSet[relSlash]; !stillPresent {
+			// Reclaim budget for files no longer present on disk.
+			curBytes = max(0, curBytes-existing.Size)
+			curTokens = max(0, curTokens-toks)
+			continue
+		}
+		prevMeta[relSlash] = existingMeta{
+			size:   existing.Size,
+			mtime:  existing.ModTimeNano,
+			tokens: toks,
+		}
+	}
+	d.mu.RUnlock()
+
+	maxBytes := d.maxTextBytes()
+	maxTokBytes := d.maxSectionTokenBytes()
+	maxTokEntries := d.maxSectionTokenEntries()
+	pubInterval := d.publishInterval()
+
+	stepSize := batchSize
+	if stepSize <= 0 {
+		stepSize = vaultIndexBatchSize
+	}
 	seen := make(map[string]bool, len(candidates))
-	d.mu.Lock()
-	changed := false
+	batchUpdates := make([]*VaultNoteEntry, 0, stepSize)
+	lastPublish := time.Now()
+	dirty := false
 	processed := 0
+
+	flushBatch := func() {
+		if len(batchUpdates) == 0 {
+			return
+		}
+		published := false
+		d.mu.Lock()
+		for _, entry := range batchUpdates {
+			d.putNoteLocked(entry.RelSlash, entry)
+		}
+		dirty = true
+		if batchSize > 0 && time.Since(lastPublish) >= pubInterval {
+			d.publishSnapshotLocked()
+			dirty = false
+			lastPublish = time.Now()
+			published = true
+		}
+		d.mu.Unlock()
+		batchUpdates = batchUpdates[:0]
+		if published && d.opts.OnUpdate != nil {
+			d.opts.OnUpdate()
+		}
+	}
+
+	// Run Lstat, ReadFile, and buildVaultNoteEntryWithOptions strictly outside d.mu.Lock().
 	for _, cand := range candidates {
 		if ctx.Err() != nil {
-			d.mu.Unlock()
 			return ctx.Err()
 		}
 		d.fsStats.Add(1)
 		info, statErr := rootHandle.Lstat(cand.rel)
 		processed++
+		prev, existed := prevMeta[cand.relSlash]
 		if statErr != nil || !info.Mode().IsRegular() || info.Size() > 2<<20 {
+			if existed {
+				curBytes = max(0, curBytes-prev.size)
+				curTokens = max(0, curTokens-prev.tokens)
+			}
+			d.indexedCount.Store(int64(processed))
 			continue
 		}
-		seen[cand.relSlash] = true
 		mtime := info.ModTime().UnixNano()
-		if existing, ok := d.notes[cand.relSlash]; ok && existing.Size == info.Size() && existing.ModTimeNano == mtime {
+		if existed && prev.size == info.Size() && prev.mtime == mtime {
+			seen[cand.relSlash] = true
+			d.indexedCount.Store(int64(processed))
+			continue
+		}
+		if curBytes-prev.size+info.Size() > maxBytes {
+			if existed {
+				curBytes = max(0, curBytes-prev.size)
+				curTokens = max(0, curTokens-prev.tokens)
+			}
 			d.indexedCount.Store(int64(processed))
 			continue
 		}
 		d.fsReads.Add(1)
 		rawBytes, readErr := rootHandle.ReadFile(cand.rel)
 		if readErr != nil || bytes.IndexByte(rawBytes, 0) >= 0 {
+			if existed {
+				curBytes = max(0, curBytes-prev.size)
+				curTokens = max(0, curTokens-prev.tokens)
+			}
 			d.indexedCount.Store(int64(processed))
 			continue
 		}
+		seen[cand.relSlash] = true
 		clean := bytes.TrimPrefix(rawBytes, utf8BOM)
-		d.notes[cand.relSlash] = buildVaultNoteEntry(d.root, cand.relSlash, cand.name, info.Size(), mtime, clean)
-		changed = true
+		includeTokens := curBytes < maxTokBytes && curTokens < maxTokEntries
+		entry := buildVaultNoteEntryWithOptions(d.root, cand.relSlash, cand.name, info.Size(), mtime, clean, includeTokens)
+		entryToks := entryTokenCount(entry)
+		curBytes = max(0, curBytes-prev.size) + entry.Size
+		curTokens = max(0, curTokens-prev.tokens) + entryToks
+		batchUpdates = append(batchUpdates, entry)
 		d.indexedCount.Store(int64(processed))
 
-		if batchSize > 0 && processed%batchSize == 0 {
-			if changed {
-				d.rebuildCorpusStatsLocked()
-				changed = false
-				if d.opts.OnUpdate != nil {
-					d.opts.OnUpdate()
-				}
+		if len(batchUpdates) >= stepSize || (batchSize > 0 && processed%stepSize == 0) {
+			flushBatch()
+			if batchSize > 0 {
+				runtime.Gosched()
 			}
-			d.mu.Unlock()
-			runtime.Gosched()
-			d.mu.Lock()
 		}
 	}
+	flushBatch()
 
+	d.mu.Lock()
+	var toRemove []string
 	for relSlash := range d.notes {
 		if !seen[relSlash] {
-			delete(d.notes, relSlash)
-			changed = true
+			toRemove = append(toRemove, relSlash)
+		}
+	}
+	for _, relSlash := range toRemove {
+		if d.removeNoteLocked(relSlash) {
+			dirty = true
 		}
 	}
 
-	if changed || len(d.sortedRels) != len(d.notes) || d.snap.Load() == nil {
-		d.rebuildCorpusStatsLocked()
+	if dirty || len(d.sortedRels) != len(d.notes) || d.snap.Load() == nil {
+		d.publishSnapshotLocked()
 	}
 	d.indexedCount.Store(int64(len(d.notes)))
 	d.totalCount.Store(int64(len(d.notes)))
@@ -619,16 +1088,144 @@ func (d *VaultDaemon) syncBatched(ctx context.Context, batchSize int) error {
 	return nil
 }
 
+func isIndexedSection(sec VaultSectionChunk) bool {
+	return len(sec.Tokens) > 0 || sec.Length > 0
+}
+
+func entryTokenCount(entry *VaultNoteEntry) int64 {
+	if entry == nil {
+		return 0
+	}
+	var total int64
+	for _, sec := range entry.Sections {
+		total += int64(len(sec.Tokens))
+	}
+	return total
+}
+
+func (d *VaultDaemon) ensureMutableLocked() {
+	if d.notes == nil {
+		d.notes = make(map[string]*VaultNoteEntry)
+		d.notesShared = false
+	} else if d.notesShared {
+		d.notes = maps.Clone(d.notes)
+		d.notesShared = false
+	}
+	if d.docFreq == nil {
+		d.docFreq = make(map[string]int)
+		d.docFreqShared = false
+	} else if d.docFreqShared {
+		d.docFreq = maps.Clone(d.docFreq)
+		d.docFreqShared = false
+	}
+}
+
+func (d *VaultDaemon) removeNoteLocked(rel string) bool {
+	old, existed := d.notes[rel]
+	if !existed {
+		return false
+	}
+	d.ensureMutableLocked()
+	delete(d.notes, rel)
+	if old == nil {
+		return true
+	}
+	d.totalTextBytes = max(0, d.totalTextBytes-old.Size)
+	for _, sec := range old.Sections {
+		if !isIndexedSection(sec) {
+			continue
+		}
+		d.totalChunks = max(0, d.totalChunks-1)
+		d.totalChunkLen = max(0, d.totalChunkLen-sec.Length)
+		d.totalSectionTokens = max(0, d.totalSectionTokens-int64(len(sec.Tokens)))
+		for tok := range sec.Tokens {
+			if c := d.docFreq[tok] - 1; c <= 0 {
+				delete(d.docFreq, tok)
+			} else {
+				d.docFreq[tok] = c
+			}
+		}
+	}
+	return true
+}
+
+func (d *VaultDaemon) putNoteLocked(rel string, entry *VaultNoteEntry) {
+	if _, existed := d.notes[rel]; existed {
+		d.removeNoteLocked(rel)
+	}
+	d.ensureMutableLocked()
+	d.notes[rel] = entry
+	if entry == nil {
+		return
+	}
+	d.totalTextBytes += entry.Size
+	for _, sec := range entry.Sections {
+		if !isIndexedSection(sec) {
+			continue
+		}
+		d.totalChunks++
+		d.totalChunkLen += sec.Length
+		d.totalSectionTokens += int64(len(sec.Tokens))
+		for tok := range sec.Tokens {
+			d.docFreq[tok]++
+		}
+	}
+}
+
+// publishSnapshotLocked publishes the incrementally maintained corpus state as an
+// immutable snapshot without double-cloning rels or docFreq (using copy-on-write on
+// the next mutation via ensureMutableLocked).
+func (d *VaultDaemon) publishSnapshotLocked() {
+	if d.notes == nil {
+		d.notes = make(map[string]*VaultNoteEntry)
+	}
+	if d.docFreq == nil {
+		d.docFreq = make(map[string]int)
+	}
+	rels := make([]string, 0, len(d.notes))
+	for rel := range d.notes {
+		rels = append(rels, rel)
+	}
+	slices.Sort(rels)
+	d.sortedRels = rels
+	if d.totalChunks > 0 {
+		d.avgChunkLen = float64(d.totalChunkLen) / float64(d.totalChunks)
+	} else {
+		d.avgChunkLen = 1
+	}
+	d.notesShared = true
+	d.docFreqShared = true
+	d.snap.Store(&VaultSnapshot{
+		Notes:       d.notes,
+		SortedRels:  rels,
+		DocFreq:     d.docFreq,
+		TotalChunks: d.totalChunks,
+		AvgChunkLen: d.avgChunkLen,
+	})
+	d.snapshotPublishes.Add(1)
+}
+
 func (d *VaultDaemon) rebuildCorpusStatsLocked() {
 	rels := make([]string, 0, len(d.notes))
-	df := make(map[string]int, len(d.notes)*8)
+	dfCap := max(64, min(len(d.notes)*4, 65536))
+	df := make(map[string]int, dfCap)
 	totalChunks := 0
 	totalLen := 0
+	var totalBytes int64
+	var totalTokens int64
 	for rel, entry := range d.notes {
 		rels = append(rels, rel)
+		if entry == nil {
+			continue
+		}
+		totalBytes += entry.Size
 		for _, sec := range entry.Sections {
+			if !isIndexedSection(sec) {
+				continue
+			}
 			totalChunks++
 			totalLen += sec.Length
+			totalTokens += int64(len(sec.Tokens))
 			for tok := range sec.Tokens {
 				df[tok]++
 			}
@@ -638,16 +1235,24 @@ func (d *VaultDaemon) rebuildCorpusStatsLocked() {
 	d.sortedRels = rels
 	d.docFreq = df
 	d.totalChunks = totalChunks
+	d.totalChunkLen = totalLen
+	d.totalTextBytes = totalBytes
+	d.totalSectionTokens = totalTokens
 	if totalChunks > 0 {
 		d.avgChunkLen = float64(totalLen) / float64(totalChunks)
 	} else {
 		d.avgChunkLen = 1
 	}
+	// Hand ownership of freshly built rels and df straight to the snapshot (no redundant clones);
+	// any future in-place mutation clones once via ensureMutableLocked.
+	d.notesShared = true
+	d.docFreqShared = true
 	d.snap.Store(&VaultSnapshot{
-		Notes:       maps.Clone(d.notes),
-		SortedRels:  slices.Clone(rels),
-		DocFreq:     maps.Clone(df),
+		Notes:       d.notes,
+		SortedRels:  rels,
+		DocFreq:     df,
 		TotalChunks: totalChunks,
 		AvgChunkLen: d.avgChunkLen,
 	})
+	d.snapshotPublishes.Add(1)
 }

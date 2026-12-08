@@ -17,9 +17,12 @@ const (
 	MaxScanNodes = 25000
 )
 
-func shouldSkipScanDir(name string) bool {
+// ShouldSkipDir reports whether a non-hidden dependency, build, or cache directory basename
+// should be skipped during recursive workspace walks (case-insensitive).
+func ShouldSkipDir(name string) bool {
 	switch strings.ToLower(name) {
-	case "node_modules", "vendor", "dist", "build", "target", "coverage", "out", "__pycache__":
+	case "node_modules", "vendor", "dist", "build", "target", "coverage", "out",
+		"__pycache__", "venv", "pods", "deriveddata", "_build", "bower_components":
 		return true
 	}
 	return false
@@ -88,7 +91,7 @@ func ScanWithLimit(root string, limit int) ([]Node, bool, error) {
 			if strings.HasPrefix(name, ".") || entry.Type()&os.ModeSymlink != 0 {
 				continue
 			}
-			if entry.IsDir() && shouldSkipScanDir(name) {
+			if entry.IsDir() && ShouldSkipDir(name) {
 				continue
 			}
 			path := filepath.Join(dir, name)

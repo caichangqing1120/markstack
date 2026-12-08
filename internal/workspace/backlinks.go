@@ -64,7 +64,7 @@ func ScanReferenceFiles(ctx context.Context, directory string, audit bool, visit
 					return errReferenceLimit
 				}
 				name := entry.Name()
-				if strings.EqualFold(name, ".git") || !audit && (strings.HasPrefix(name, ".") || excludedSearchDir(name)) {
+				if strings.EqualFold(name, ".git") || !audit && (strings.HasPrefix(name, ".") || ShouldSkipDir(name)) {
 					continue
 				}
 				child := filepath.Join(relative, name)
@@ -210,11 +210,26 @@ func Backlinks(ctx context.Context, root, target string) ([]Backlink, bool, erro
 		return nil, false, ErrOutsideWorkspace
 	}
 	relative = filepath.ToSlash(relative)
+	targetBaseLower := strings.ToLower(path.Base(relative))
+	wikiIdx := NewWikiLinkIndex([]string{relative})
+	type pendingWikiBacklink struct {
+		target string
+		hit    Backlink
+	}
+	var pendingWiki []pendingWikiBacklink
 	var links []Backlink
 	incomplete, err := ScanReferenceFiles(ctx, root, false, func(file ReferenceFile) error {
+		wikiIdx.Add(file.Relative)
 		source := bytes.TrimPrefix(file.Source, utf8BOM)
 		var fingerprint [sha256.Size]byte
-		first := len(links)
+		hasFingerprint := false
+		fileFingerprint := func() [sha256.Size]byte {
+			if !hasFingerprint {
+				fingerprint = sha256.Sum256(file.Source)
+				hasFingerprint = true
+			}
+			return fingerprint
+		}
 		lineStart, lineNumber := 0, 1
 		err := WalkMarkdownReferences(ctx, source, func(node ast.Node) error {
 			link, ok := node.(*ast.Link)
@@ -240,41 +255,59 @@ func Backlinks(ctx context.Context, root, target string) ([]Backlink, bool, erro
 			if end < 0 {
 				end = len(source) - offset
 			}
-			if len(links) == first {
-				fingerprint = sha256.Sum256(file.Source)
-			}
 			line := bytes.TrimSuffix(source[lineStart:offset+end], []byte{'\r'})
-			links = append(links, Backlink{file.Relative, lineNumber, offset, searchPreview(line, offset-lineStart), fingerprint})
+			links = append(links, Backlink{file.Relative, lineNumber, offset, searchPreview(line, offset-lineStart), fileFingerprint()})
 			return nil
 		})
 		if err != nil {
 			return err
 		}
 		for _, wl := range ParseWikiLinks(source) {
-			if wl.Embed || wl.Target == "" {
+			if wl.Embed || wl.Target == "" || !wikiTargetMayMatchBase(wl.Target, targetBaseLower) {
 				continue
-			}
-			resolved, ok := ResolveWikiLinkTarget(root, file.Relative, wl.Target)
-			if !ok || !sameReferencePath(root, relative, resolved) {
-				continue
-			}
-			if len(links) == referenceResultLimit {
-				return errReferenceLimit
-			}
-			if len(links) == first {
-				fingerprint = sha256.Sum256(file.Source)
 			}
 			end := bytes.IndexByte(source[wl.Start:], '\n')
 			if end < 0 {
 				end = len(source) - wl.Start
 			}
 			line := bytes.TrimSuffix(source[wl.LineStart:wl.Start+end], []byte{'\r'})
-			links = append(links, Backlink{file.Relative, wl.Line, wl.Start, searchPreview(line, wl.Start-wl.LineStart), fingerprint})
+			pendingWiki = append(pendingWiki, pendingWikiBacklink{
+				target: wl.Target,
+				hit:    Backlink{file.Relative, wl.Line, wl.Start, searchPreview(line, wl.Start-wl.LineStart), fileFingerprint()},
+			})
 		}
 		return nil
 	})
+	if err == nil {
+		for _, cand := range pendingWiki {
+			resolved, ok := wikiIdx.Resolve(cand.hit.Relative, cand.target)
+			if !ok || !sameReferencePath(root, relative, resolved) {
+				continue
+			}
+			if len(links) == referenceResultLimit {
+				incomplete = true
+				break
+			}
+			links = append(links, cand.hit)
+		}
+	}
 	sort.SliceStable(links, func(left, right int) bool { return links[left].Relative < links[right].Relative })
 	return links, incomplete, err
+}
+
+func wikiTargetMayMatchBase(rawTarget, targetBaseLower string) bool {
+	cleaned := path.Clean(strings.TrimSpace(filepath.ToSlash(rawTarget)))
+	if cleaned == "" || cleaned == "." || cleaned == ".." {
+		return false
+	}
+	base := strings.ToLower(path.Base(cleaned))
+	if base == targetBaseLower {
+		return true
+	}
+	if path.Ext(base) == "" {
+		return base+".md" == targetBaseLower || base+".markdown" == targetBaseLower
+	}
+	return false
 }
 
 func sameReferencePath(root, target, candidate string) bool {

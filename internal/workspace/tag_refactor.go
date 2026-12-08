@@ -51,21 +51,37 @@ func PlanTagRename(root, oldTag, newTag string) ([]TagRefactorFile, error) {
 	}
 	defer rootHandle.Close()
 
+	const (
+		maxTagRefactorWalkEntries  = 50_000
+		maxTagRefactorFiles        = MaxScanNodes
+		maxTagRefactorChangedFiles = 4_000
+	)
 	var changes []TagRefactorFile
+	walked := 0
+	scannedFiles := 0
 	_ = fs.WalkDir(rootHandle.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || rel == "." {
 			return nil
 		}
 		name := entry.Name()
 		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") || excludedSearchDir(name) {
+			if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
 				return filepath.SkipDir
 			}
+			walked++
+			if walked > maxTagRefactorWalkEntries {
+				return fs.SkipAll
+			}
 			return nil
+		}
+		walked++
+		if walked > maxTagRefactorWalkEntries || scannedFiles >= maxTagRefactorFiles || len(changes) >= maxTagRefactorChangedFiles {
+			return fs.SkipAll
 		}
 		if strings.HasPrefix(name, ".") || !entry.Type().IsRegular() || !IsMarkdown(name) {
 			return nil
 		}
+		scannedFiles++
 		info, statErr := rootHandle.Lstat(rel)
 		if statErr != nil || !info.Mode().IsRegular() || info.Size() > 2<<20 {
 			return nil

@@ -258,15 +258,42 @@ func emitRaw(ctx context.Context, raw chan Event, ev Event) {
 }
 
 // ShouldSkipDir reports whether a directory basename should be ignored during recursive walks.
+// The non-hidden exclusion list mirrors workspace.ShouldSkipDir (case-insensitive).
 func ShouldSkipDir(name string) bool {
 	if strings.HasPrefix(name, ".") {
 		return true
 	}
-	switch name {
-	case "node_modules", "vendor", "target", "dist", ".git":
+	switch strings.ToLower(name) {
+	case "node_modules", "vendor", "dist", "build", "target", "coverage", "out",
+		"__pycache__", "venv", "pods", "deriveddata", "_build", "bower_components":
 		return true
 	}
 	return false
+}
+
+// dropWatchMapping removes a watch descriptor/fd entry from both lookup tables without
+// clobbering a newer descriptor that has already replaced the same directory path.
+func dropWatchMapping(idToDir map[int]string, dirToID map[string]int, id int) (string, bool) {
+	dir, ok := idToDir[id]
+	if !ok {
+		return "", false
+	}
+	delete(idToDir, id)
+	if cur, exists := dirToID[dir]; exists && cur == id {
+		delete(dirToID, dir)
+	}
+	return dir, true
+}
+
+func kernelWakeMinGap(debounce, interval, lastScanDur time.Duration) time.Duration {
+	gap := max(debounce, 20*lastScanDur)
+	maxCap := 10 * time.Second
+	if interval >= time.Second {
+		maxCap = max(interval, 10*time.Second)
+	} else if interval > 0 {
+		maxCap = max(debounce, max(interval*3, 600*time.Millisecond))
+	}
+	return min(gap, maxCap)
 }
 
 type fileSig struct {
@@ -356,6 +383,22 @@ func (w *Watcher) runPollLoop(ctx context.Context, raw chan Event, wake <-chan s
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	var wakeTimer *time.Timer
+	var wakeTimerCh <-chan time.Time
+	stopWakeTimer := func() {
+		if wakeTimer != nil {
+			if !wakeTimer.Stop() {
+				select {
+				case <-wakeTimer.C:
+				default:
+				}
+			}
+			wakeTimer = nil
+			wakeTimerCh = nil
+		}
+	}
+	defer stopWakeTimer()
+
 	for {
 		wokenByKernel := false
 		select {
@@ -363,16 +406,30 @@ func (w *Watcher) runPollLoop(ctx context.Context, raw chan Event, wake <-chan s
 			return
 		case <-wake:
 			wokenByKernel = true
+		case <-wakeTimerCh:
+			stopWakeTimer()
+			wokenByKernel = true
 		case <-ticker.C:
 		}
-		// Keep periodic idle polling <= 5% of one CPU core on huge vaults by stretching
-		// the effective period to at least 20x the previous scan duration when interval >= 1s.
-		if !wokenByKernel && interval >= time.Second {
+		// Apply bounded 20*lastScanDur backpressure to both periodic idle ticks and kernel
+		// wakeups so continuous filesystem churn cannot pin a CPU core rescanning huge trees.
+		elapsed := time.Since(lastScanEnd)
+		if wokenByKernel {
+			minGap := kernelWakeMinGap(w.opts.Debounce, interval, lastScanDur)
+			if elapsed < minGap {
+				if wakeTimer == nil {
+					wakeTimer = time.NewTimer(minGap - elapsed)
+					wakeTimerCh = wakeTimer.C
+				}
+				continue
+			}
+		} else if interval >= time.Second {
 			minGap := max(interval, 20*lastScanDur)
-			if time.Since(lastScanEnd) < minGap {
+			if elapsed < minGap {
 				continue
 			}
 		}
+		stopWakeTimer()
 		t0 = time.Now()
 		next, err := scanTreeSignatures(ctx, w.root, w.opts.MaxEntries)
 		lastScanDur = time.Since(t0)

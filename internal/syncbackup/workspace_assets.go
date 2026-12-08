@@ -1,12 +1,15 @@
 package syncbackup
 
 import (
+	"context"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"markstack/internal/workspace"
 )
 
 const (
@@ -14,6 +17,10 @@ const (
 	MaxSyncAssetFileBytes int64 = 5 << 20
 	// MaxSyncAssetsTotalBytes caps total local images and .mh bytes packed into one archive.
 	MaxSyncAssetsTotalBytes int64 = 32 << 20
+	// MaxSyncAssetScanEntries caps total filesystem entries visited when collecting sync assets.
+	MaxSyncAssetScanEntries = 50_000
+	// MaxSyncAssetCandidates caps the number of candidate asset files collected per pass.
+	MaxSyncAssetCandidates = 10_000
 )
 
 var syncMediaExtensions = map[string]bool{
@@ -30,8 +37,24 @@ var syncMediaExtensions = map[string]bool{
 }
 
 // CollectWorkspaceRichAndMedia gathers workspace .mh rich notes and local image assets
-// safely under root while skipping hidden paths, symlinks, and files exceeding byte caps.
+// safely under root while skipping hidden paths, build/dependency directories, symlinks,
+// and files exceeding entry or byte caps.
 func CollectWorkspaceRichAndMedia(root string, maxFileBytes, maxTotalBytes int64) (map[string][]byte, error) {
+	return CollectWorkspaceRichAndMediaContext(context.Background(), root, maxFileBytes, maxTotalBytes)
+}
+
+// CollectWorkspaceRichAndMediaContext is the context-aware variant of CollectWorkspaceRichAndMedia.
+func CollectWorkspaceRichAndMediaContext(ctx context.Context, root string, maxFileBytes, maxTotalBytes int64) (map[string][]byte, error) {
+	return collectWorkspaceRichAndMedia(ctx, root, maxFileBytes, maxTotalBytes, MaxSyncAssetScanEntries, MaxSyncAssetCandidates)
+}
+
+func collectWorkspaceRichAndMedia(ctx context.Context, root string, maxFileBytes, maxTotalBytes int64, maxScanEntries, maxCandidates int) (map[string][]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if root == "" {
 		return nil, nil
 	}
@@ -41,8 +64,18 @@ func CollectWorkspaceRichAndMedia(root string, maxFileBytes, maxTotalBytes int64
 	if maxTotalBytes <= 0 {
 		maxTotalBytes = MaxSyncAssetsTotalBytes
 	}
+	if maxScanEntries <= 0 {
+		maxScanEntries = MaxSyncAssetScanEntries
+	}
+	if maxCandidates <= 0 {
+		maxCandidates = MaxSyncAssetCandidates
+	}
 	var candidates []string
+	visited := 0
 	err := filepath.WalkDir(root, func(fullPath string, d fs.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if walkErr != nil {
 			return nil
 		}
@@ -64,7 +97,18 @@ func CollectWorkspaceRichAndMedia(root string, maxFileBytes, maxTotalBytes int64
 			return nil
 		}
 		if d.IsDir() {
+			if workspace.ShouldSkipDir(name) {
+				return filepath.SkipDir
+			}
+			visited++
+			if visited > maxScanEntries {
+				return fs.SkipAll
+			}
 			return nil
+		}
+		visited++
+		if visited > maxScanEntries || len(candidates) >= maxCandidates {
+			return fs.SkipAll
 		}
 		if !syncMediaExtensions[strings.ToLower(filepath.Ext(name))] {
 			return nil
@@ -83,6 +127,9 @@ func CollectWorkspaceRichAndMedia(root string, maxFileBytes, maxTotalBytes int64
 	if err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	sort.Strings(candidates)
 
 	dir, err := os.OpenRoot(root)
@@ -94,6 +141,9 @@ func CollectWorkspaceRichAndMedia(root string, maxFileBytes, maxTotalBytes int64
 	files := make(map[string][]byte)
 	var totalBytes int64
 	for _, rel := range candidates {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		f, err := dir.Open(rel)
 		if err != nil {
 			continue

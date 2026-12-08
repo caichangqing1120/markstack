@@ -45,7 +45,10 @@ type SearchSummary struct {
 	Truncated bool
 }
 
-var errStopSearch = errors.New("stop workspace search")
+var (
+	errStopSearch = errors.New("stop workspace search")
+	searchSHA256  = sha256.Sum256
+)
 
 func Search(ctx context.Context, root string, options SearchOptions, emit func(SearchHit) bool) (SearchSummary, error) {
 	var summary SearchSummary
@@ -131,7 +134,7 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 		path := filepath.Join(root, filepath.FromSlash(relative))
 		name := entry.Name()
 		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") || excludedSearchDir(name) {
+			if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -161,7 +164,15 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 			return nil
 		}
 		relative = filepath.FromSlash(relative)
-		fingerprint := sha256.Sum256(raw)
+		var fingerprint [sha256.Size]byte
+		hasFingerprint := false
+		fileFingerprint := func() [sha256.Size]byte {
+			if !hasFingerprint {
+				fingerprint = searchSHA256(raw)
+				hasFingerprint = true
+			}
+			return fingerprint
+		}
 		rich := KindOf(path) == RichHTMLKind
 		if matcher == nil {
 			return offer(SearchHit{
@@ -171,12 +182,12 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 				Line:        1,
 				Column:      1,
 				Preview:     firstNonEmptyPreview(content),
-				Fingerprint: fingerprint,
+				Fingerprint: fileFingerprint(),
 				Rich:        rich,
 			})
 		}
 		if found := matcher.FindStringIndex(name); found != nil {
-			if err := offer(SearchHit{Path: path, Relative: relative, FileName: true, Column: utf8.RuneCountInString(name[:found[0]]) + 1, Fingerprint: fingerprint, Rich: rich}); err != nil {
+			if err := offer(SearchHit{Path: path, Relative: relative, FileName: true, Column: utf8.RuneCountInString(name[:found[0]]) + 1, Fingerprint: fileFingerprint(), Rich: rich}); err != nil {
 				return err
 			}
 		}
@@ -198,7 +209,7 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 					hit := SearchHit{
 						Path: path, Relative: relative, Rich: true, RichBlock: blockIndex, RichStart: start, RichEnd: end,
 						Line: bytes.Count(content[:block.Start], []byte{'\n'}) + 1, Column: utf8.RuneCountInString(block.Visible[:start]) + 1,
-						Preview: searchPreview([]byte(block.Visible), start), ByteOffset: block.Start, Fingerprint: fingerprint,
+						Preview: searchPreview([]byte(block.Visible), start), ByteOffset: block.Start, Fingerprint: fileFingerprint(),
 					}
 					if err := offer(hit); err != nil {
 						return err
@@ -248,7 +259,7 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 				hit := SearchHit{
 					Path: path, Relative: relative, Line: lineNumber,
 					Column:  utf8.RuneCount(line[:found[0]]) + 1,
-					Preview: searchPreview(line, found[0]), ByteOffset: offset + found[0], MatchBytes: found[1] - found[0], Fingerprint: fingerprint,
+					Preview: searchPreview(line, found[0]), ByteOffset: offset + found[0], MatchBytes: found[1] - found[0], Fingerprint: fileFingerprint(),
 				}
 				if longCancelableLine {
 					if err := ctx.Err(); err != nil {
@@ -270,12 +281,7 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 }
 
 func excludedSearchDir(name string) bool {
-	switch strings.ToLower(name) {
-	case "node_modules", "vendor", "dist", "build", "target", "coverage", "out":
-		return true
-	default:
-		return false
-	}
+	return ShouldSkipDir(name)
 }
 
 func searchPreview(line []byte, match int) string {

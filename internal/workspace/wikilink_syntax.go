@@ -6,8 +6,145 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 )
+
+// WikiLinkIndex provides O(1) in-memory Obsidian-style WikiLink resolution without
+// issuing per-link filesystem walks. Build one once per scan pass.
+type WikiLinkIndex struct {
+	exact      map[string]struct{}
+	lower      map[string]string
+	byBase     map[string][]string
+	byBaseBest map[string]string
+}
+
+// NewWikiLinkIndex constructs a WikiLinkIndex populated with slash-separated workspace relative paths.
+func NewWikiLinkIndex(relSlashes []string) *WikiLinkIndex {
+	capHint := max(16, len(relSlashes))
+	idx := &WikiLinkIndex{
+		exact:      make(map[string]struct{}, capHint),
+		lower:      make(map[string]string, capHint),
+		byBase:     make(map[string][]string, capHint),
+		byBaseBest: make(map[string]string, capHint),
+	}
+	for _, rel := range relSlashes {
+		idx.Add(rel)
+	}
+	return idx
+}
+
+func shorterWikiPath(a, b string) bool {
+	return len(a) < len(b) || (len(a) == len(b) && a < b)
+}
+
+// Add registers a workspace relative file path in the index.
+func (idx *WikiLinkIndex) Add(relSlash string) {
+	if idx == nil {
+		return
+	}
+	cleaned := path.Clean(filepath.ToSlash(strings.TrimSpace(relSlash)))
+	if cleaned == "" || cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+		return
+	}
+	if _, dup := idx.exact[cleaned]; dup {
+		return
+	}
+	idx.exact[cleaned] = struct{}{}
+	lowRel := strings.ToLower(cleaned)
+	if prev, ok := idx.lower[lowRel]; !ok || shorterWikiPath(cleaned, prev) {
+		idx.lower[lowRel] = cleaned
+	}
+	lowBase := strings.ToLower(path.Base(cleaned))
+	idx.byBase[lowBase] = append(idx.byBase[lowBase], cleaned)
+	if prev, ok := idx.byBaseBest[lowBase]; !ok || shorterWikiPath(cleaned, prev) {
+		idx.byBaseBest[lowBase] = cleaned
+	}
+}
+
+// ByBasename returns all indexed slash-separated relative paths matching base (case-insensitive).
+func (idx *WikiLinkIndex) ByBasename(base string) []string {
+	if idx == nil || base == "" {
+		return nil
+	}
+	return slices.Clone(idx.byBase[strings.ToLower(base)])
+}
+
+// Resolve resolves target relative to fromRel using the same precedence as ResolveWikiLinkTarget
+// (1: current document dir, 2: workspace root, 3: shortest basename match when target has no '/')
+// in O(1) memory lookups with zero filesystem I/O.
+func (idx *WikiLinkIndex) Resolve(fromRel, target string) (string, bool) {
+	target = strings.TrimSpace(filepath.ToSlash(target))
+	if target == "" {
+		if fromRel != "" && IsMarkdown(fromRel) {
+			return filepath.ToSlash(fromRel), true
+		}
+		return "", false
+	}
+	if idx == nil || strings.Contains(target, "://") || strings.HasPrefix(target, "/") || strings.ContainsRune(target, '\x00') {
+		return "", false
+	}
+
+	candidates := [3]string{target}
+	candCount := 1
+	if path.Ext(target) == "" {
+		candidates[1] = target + ".md"
+		candidates[2] = target + ".markdown"
+		candCount = 3
+	}
+	fromDir := "."
+	if fromRel != "" {
+		fromDir = path.Dir(filepath.ToSlash(fromRel))
+	}
+	checkRel := func(relSlash string) (string, bool) {
+		cleaned := path.Clean(relSlash)
+		if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+			return "", false
+		}
+		if !filepath.IsLocal(filepath.FromSlash(cleaned)) {
+			return "", false
+		}
+		if _, ok := idx.exact[cleaned]; ok {
+			return cleaned, true
+		}
+		if runtime.GOOS != "linux" {
+			if actual, ok := idx.lower[strings.ToLower(cleaned)]; ok {
+				return actual, true
+			}
+		}
+		return "", false
+	}
+
+	// 1. Relative to current document directory.
+	for i := range candCount {
+		if got, ok := checkRel(path.Join(fromDir, candidates[i])); ok {
+			return got, true
+		}
+	}
+	// 2. Relative to workspace root.
+	for i := range candCount {
+		if got, ok := checkRel(candidates[i]); ok {
+			return got, true
+		}
+	}
+	// 3. Obsidian-style shortest-path basename match when target has no '/'.
+	if strings.ContainsRune(target, '/') {
+		return "", false
+	}
+	bestMatch := ""
+	for i := range candCount {
+		if match, ok := idx.byBaseBest[strings.ToLower(candidates[i])]; ok {
+			if bestMatch == "" || shorterWikiPath(match, bestMatch) {
+				bestMatch = match
+			}
+		}
+	}
+	if bestMatch != "" {
+		return bestMatch, true
+	}
+	return "", false
+}
 
 // WikiLinkSpan describes a parsed [[target#fragment|alias]] or ![[embed|alt]] token in Markdown source.
 type WikiLinkSpan struct {
@@ -304,7 +441,7 @@ func ResolveWikiLinkTarget(root, fromRel, target string) (string, bool) {
 		}
 		name := entry.Name()
 		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") || excludedSearchDir(name) {
+			if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
 				return filepath.SkipDir
 			}
 			return nil

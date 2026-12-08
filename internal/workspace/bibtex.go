@@ -40,8 +40,15 @@ func LoadWorkspaceBibTeX(root string) ([]BibEntry, error) {
 	}
 	defer rootHandle.Close()
 
+	const (
+		maxBibTeXWalkEntries = 50_000
+		maxBibTeXFiles       = 256
+		maxBibTeXEntries     = 20_000
+	)
 	var all []BibEntry
 	seen := make(map[string]bool)
+	walked := 0
+	filesRead := 0
 
 	_ = fs.WalkDir(rootHandle.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || rel == "." {
@@ -49,10 +56,18 @@ func LoadWorkspaceBibTeX(root string) ([]BibEntry, error) {
 		}
 		name := entry.Name()
 		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") || excludedSearchDir(name) {
+			if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
 				return filepath.SkipDir
 			}
+			walked++
+			if walked > maxBibTeXWalkEntries {
+				return fs.SkipAll
+			}
 			return nil
+		}
+		walked++
+		if walked > maxBibTeXWalkEntries || filesRead >= maxBibTeXFiles || len(all) >= maxBibTeXEntries {
+			return fs.SkipAll
 		}
 		if strings.HasPrefix(name, ".") || !entry.Type().IsRegular() || strings.ToLower(filepath.Ext(name)) != ".bib" {
 			return nil
@@ -65,8 +80,12 @@ func LoadWorkspaceBibTeX(root string) ([]BibEntry, error) {
 		if readErr != nil {
 			return nil
 		}
+		filesRead++
 		relSlash := filepath.ToSlash(rel)
 		for _, item := range ParseBibTeX(raw) {
+			if len(all) >= maxBibTeXEntries {
+				return fs.SkipAll
+			}
 			if !seen[item.Key] {
 				seen[item.Key] = true
 				item.FileRel = relSlash

@@ -4,7 +4,9 @@ package fswatch
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unsafe"
 
@@ -52,13 +54,15 @@ func (w *Watcher) runRDCW(ctx context.Context, handle, eventHandle windows.Handl
 	const filter = windows.FILE_NOTIFY_CHANGE_FILE_NAME | windows.FILE_NOTIFY_CHANGE_DIR_NAME | windows.FILE_NOTIFY_CHANGE_SIZE | windows.FILE_NOTIFY_CHANGE_LAST_WRITE
 	buf := make([]byte, 64<<10)
 	var ov windows.Overlapped
-	ov.HEvent = eventHandle
+	defer runtime.KeepAlive(buf)
+	defer runtime.KeepAlive(&ov)
 
 	for {
 		if ctx.Err() != nil {
 			return
 		}
 		_ = windows.ResetEvent(eventHandle)
+		ov = windows.Overlapped{HEvent: eventHandle}
 		var returned uint32
 		err := windows.ReadDirectoryChanges(handle, &buf[0], uint32(len(buf)), true, filter, &returned, &ov, 0)
 		if err != nil && err != windows.ERROR_IO_PENDING {
@@ -74,11 +78,15 @@ func (w *Watcher) runRDCW(ctx context.Context, handle, eventHandle windows.Handl
 				break
 			}
 			if ctx.Err() != nil {
-				_ = windows.CancelIoEx(handle, &ov)
+				cancelErr := windows.CancelIoEx(handle, &ov)
+				if cancelErr == nil || !errors.Is(cancelErr, windows.ERROR_NOT_FOUND) {
+					// Wait for the kernel to finish canceling the IRP before freeing ov/buf.
+					_ = windows.GetOverlappedResult(handle, &ov, &returned, true)
+				}
 				return
 			}
 		}
-		if err := windows.GetOverlappedResult(handle, &ov, &returned, false); err != nil {
+		if err := windows.GetOverlappedResult(handle, &ov, &returned, true); err != nil {
 			if ctx.Err() != nil {
 				return
 			}

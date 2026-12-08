@@ -7,11 +7,19 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"markstack/internal/htmltomd"
+)
+
+const (
+	maxHealthWalkEntries   = 50_000
+	maxHealthMarkdownFiles = MaxScanNodes
+	maxHealthRichHTMLFiles = 4_000
+	maxHealthImageFiles    = 25_000
 )
 
 // VaultHealthIssue describes one broken link, orphan asset, or metadata anomaly.
@@ -60,6 +68,8 @@ func AuditVaultHealth(ctx context.Context, root string) (VaultHealthReport, erro
 	var mhRels []string
 	var imgRels []string
 	fileSet := make(map[string]bool)
+	wikiIdx := NewWikiLinkIndex(nil)
+	walked := 0
 
 	_ = fs.WalkDir(rootHandle.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
 		if ctx.Err() != nil {
@@ -70,10 +80,18 @@ func AuditVaultHealth(ctx context.Context, root string) (VaultHealthReport, erro
 		}
 		name := entry.Name()
 		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") || excludedSearchDir(name) {
+			if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
 				return filepath.SkipDir
 			}
+			walked++
+			if walked > maxHealthWalkEntries {
+				return fs.SkipAll
+			}
 			return nil
+		}
+		walked++
+		if walked > maxHealthWalkEntries {
+			return fs.SkipAll
 		}
 		if strings.HasPrefix(name, ".") || !entry.Type().IsRegular() {
 			return nil
@@ -81,19 +99,26 @@ func AuditVaultHealth(ctx context.Context, root string) (VaultHealthReport, erro
 		relSlash := filepath.ToSlash(rel)
 		fileSet[relSlash] = true
 		fileSet[strings.ToLower(relSlash)] = true
+		wikiIdx.Add(relSlash)
 
 		switch KindOf(name) {
 		case MarkdownKind:
-			report.MarkdownFiles++
-			mdRels = append(mdRels, rel)
+			if len(mdRels) < maxHealthMarkdownFiles {
+				report.MarkdownFiles++
+				mdRels = append(mdRels, rel)
+			}
 		case RichHTMLKind:
-			report.RichHTMLFiles++
-			mhRels = append(mhRels, rel)
+			if len(mhRels) < maxHealthRichHTMLFiles {
+				report.RichHTMLFiles++
+				mhRels = append(mhRels, rel)
+			}
 		}
 		ext := strings.ToLower(filepath.Ext(name))
 		if ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".webp" || ext == ".svg" {
-			report.ImageFiles++
-			imgRels = append(imgRels, relSlash)
+			if len(imgRels) < maxHealthImageFiles {
+				report.ImageFiles++
+				imgRels = append(imgRels, relSlash)
+			}
 		}
 		return nil
 	})
@@ -133,7 +158,7 @@ func AuditVaultHealth(ctx context.Context, root string) (VaultHealthReport, erro
 			if strings.TrimSpace(wl.Target) == "" {
 				continue
 			}
-			resolved, found := ResolveWikiLinkTarget(absRoot, relSlash, wl.Target)
+			resolved, found := wikiIdx.Resolve(relSlash, wl.Target)
 			if !found || resolved == "" {
 				report.BrokenLinks++
 				report.Issues = append(report.Issues, VaultHealthIssue{
@@ -165,14 +190,35 @@ func AuditVaultHealth(ctx context.Context, root string) (VaultHealthReport, erro
 		}
 	}
 
-	// Mark images referenced from .mh rich HTML files
-	for _, mhRel := range mhRels {
-		if raw, err := rootHandle.ReadFile(mhRel); err == nil {
-			lowerBody := strings.ToLower(string(raw))
-			for _, imgRel := range imgRels {
-				if strings.Contains(lowerBody, strings.ToLower(filepath.Base(imgRel))) {
-					referencedImages[strings.ToLower(imgRel)] = true
-				}
+	// Mark images referenced from .mh rich HTML files using O(1) basename index lookups
+	// instead of an O(M * I) cross-product scan.
+	if len(mhRels) > 0 && len(imgRels) > 0 {
+		imgByBase := make(map[string][]string, len(imgRels))
+		extSet := make(map[string]struct{}, 6)
+		for _, imgRel := range imgRels {
+			lowRel := strings.ToLower(imgRel)
+			lowBase := path.Base(lowRel)
+			imgByBase[lowBase] = append(imgByBase[lowBase], lowRel)
+			if ext := path.Ext(lowBase); ext != "" {
+				extSet[ext] = struct{}{}
+			}
+		}
+		presentExts := make([]string, 0, len(extSet))
+		for ext := range extSet {
+			presentExts = append(presentExts, ext)
+		}
+		slices.Sort(presentExts)
+
+		for _, mhRel := range mhRels {
+			if ctx.Err() != nil {
+				return report, ctx.Err()
+			}
+			info, statErr := rootHandle.Lstat(mhRel)
+			if statErr != nil || !info.Mode().IsRegular() || info.Size() > MaxDocumentSize {
+				continue
+			}
+			if raw, err := rootHandle.ReadFile(mhRel); err == nil {
+				markRichHTMLImageRefs(strings.ToLower(string(raw)), imgByBase, presentExts, referencedImages)
 			}
 		}
 	}
@@ -221,16 +267,25 @@ func ConvertWorkspaceRichHTMLToMarkdown(root string) ([]string, error) {
 	defer rootHandle.Close()
 
 	var mhFiles []string
+	walked := 0
 	_ = fs.WalkDir(rootHandle.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || rel == "." {
 			return nil
 		}
 		name := entry.Name()
 		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") || excludedSearchDir(name) {
+			if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
 				return filepath.SkipDir
 			}
+			walked++
+			if walked > maxHealthWalkEntries {
+				return fs.SkipAll
+			}
 			return nil
+		}
+		walked++
+		if walked > maxHealthWalkEntries || len(mhFiles) >= maxHealthRichHTMLFiles {
+			return fs.SkipAll
 		}
 		if !strings.HasPrefix(name, ".") && entry.Type().IsRegular() && KindOf(name) == RichHTMLKind {
 			mhFiles = append(mhFiles, rel)
@@ -403,4 +458,54 @@ func resolveRelativeTarget(sourceRelSlash, target string, fileSet map[string]boo
 func lineNumberAtByte(src string, offset int) int {
 	offset = max(0, min(len(src), offset))
 	return strings.Count(src[:offset], "\n") + 1
+}
+
+func markRichHTMLImageRefs(lowerBody string, imgByBase map[string][]string, presentExts []string, referenced map[string]bool) {
+	markToken := func(tok string) {
+		tok = strings.TrimSpace(tok)
+		if tok == "" {
+			return
+		}
+		if rels, ok := imgByBase[tok]; ok {
+			for _, rel := range rels {
+				referenced[rel] = true
+			}
+		}
+		if strings.ContainsRune(tok, '%') {
+			if decoded, err := url.PathUnescape(tok); err == nil && decoded != tok {
+				if rels, ok := imgByBase[strings.ToLower(decoded)]; ok {
+					for _, rel := range rels {
+						referenced[rel] = true
+					}
+				}
+			}
+		}
+	}
+	for _, ext := range presentExts {
+		searchFrom := 0
+		for searchFrom < len(lowerBody) {
+			relIdx := strings.Index(lowerBody[searchFrom:], ext)
+			if relIdx < 0 {
+				break
+			}
+			extIdx := searchFrom + relIdx
+			end := extIdx + len(ext)
+			searchFrom = end
+			// Walk back to the nearest structural/path delimiter to capture basenames including spaces.
+			hardStart := extIdx
+			for hardStart > 0 {
+				ch := lowerBody[hardStart-1]
+				if ch == '/' || ch == '\\' || ch == '"' || ch == '\'' || ch == '<' || ch == '>' || ch == '\r' || ch == '\n' {
+					break
+				}
+				hardStart--
+			}
+			fullTok := lowerBody[hardStart:end]
+			markToken(fullTok)
+			// Also check suffix after softer delimiters (e.g. url(pic.png), unquoted text, attr=pic.png).
+			if soft := strings.LastIndexAny(fullTok, " \t(=?#,;`"); soft >= 0 && soft+1 < len(fullTok) {
+				markToken(fullTok[soft+1:])
+			}
+		}
+	}
 }

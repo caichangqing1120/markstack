@@ -38,8 +38,13 @@ func DiscoverBinderChapters(root string) ([]BinderChapter, error) {
 	}
 	defer rootHandle.Close()
 
+	const (
+		maxBinderWalkEntries = 50_000
+		maxBinderChapters    = 4_000
+	)
 	titleByRel := make(map[string]string)
 	var allRels []string
+	walked := 0
 
 	_ = fs.WalkDir(rootHandle.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || rel == "." {
@@ -47,10 +52,18 @@ func DiscoverBinderChapters(root string) ([]BinderChapter, error) {
 		}
 		name := entry.Name()
 		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") || excludedSearchDir(name) {
+			if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
 				return filepath.SkipDir
 			}
+			walked++
+			if walked > maxBinderWalkEntries {
+				return fs.SkipAll
+			}
 			return nil
+		}
+		walked++
+		if walked > maxBinderWalkEntries || len(allRels) >= maxBinderChapters {
+			return fs.SkipAll
 		}
 		if strings.HasPrefix(name, ".") || !entry.Type().IsRegular() || !IsMarkdown(name) {
 			return nil
@@ -73,6 +86,7 @@ func DiscoverBinderChapters(root string) ([]BinderChapter, error) {
 		return nil
 	})
 	slices.Sort(allRels)
+	wikiIdx := NewWikiLinkIndex(allRels)
 
 	var ordered []BinderChapter
 	seen := make(map[string]bool)
@@ -86,7 +100,7 @@ func DiscoverBinderChapters(root string) ([]BinderChapter, error) {
 		}
 		seen[manifest] = true
 		for _, linkTarget := range extractManifestLinks(string(bytes.TrimPrefix(raw, utf8BOM))) {
-			resolved, ok := ResolveWikiLinkTarget(absRoot, "", linkTarget)
+			resolved, ok := wikiIdx.Resolve("", linkTarget)
 			if !ok {
 				cleanRel := path.Clean(strings.TrimPrefix(linkTarget, "./"))
 				if _, exists := titleByRel[cleanRel]; exists {

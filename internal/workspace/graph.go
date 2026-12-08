@@ -71,19 +71,26 @@ func BuildVaultGraph(root, focusAbsPath string, maxHops int, includeTags bool) (
 	}
 	defer rootHandle.Close()
 
+	const (
+		maxGraphNotes       = 20_000
+		maxGraphWalkEntries = 100_000
+	)
 	type rawDoc struct {
-		rel      string
-		relSlash string
-		absPath  string
-		title    string
-		src      string
-		tags     []string
+		rel         string
+		relSlash    string
+		absPath     string
+		title       string
+		tags        []string
+		wikiTargets []string
+		relTargets  []string
 	}
 	var docs []rawDoc
 	noteIdxByRel := make(map[string]int)
+	wikiIdx := NewWikiLinkIndex(nil)
+	walked := 0
 
 	_ = fs.WalkDir(rootHandle.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
-		if len(docs) >= 20000 {
+		if len(docs) >= maxGraphNotes || walked >= maxGraphWalkEntries {
 			return fs.SkipAll
 		}
 		if walkErr != nil || rel == "." {
@@ -91,14 +98,19 @@ func BuildVaultGraph(root, focusAbsPath string, maxHops int, includeTags bool) (
 		}
 		name := entry.Name()
 		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") || excludedSearchDir(name) {
+			if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
 				return filepath.SkipDir
 			}
+			walked++
 			return nil
 		}
+		walked++
 		if strings.HasPrefix(name, ".") || !entry.Type().IsRegular() || !IsMarkdown(name) {
 			return nil
 		}
+		relSlash := filepath.ToSlash(rel)
+		wikiIdx.Add(relSlash)
+
 		info, statErr := rootHandle.Lstat(rel)
 		if statErr != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
 			return nil
@@ -118,16 +130,31 @@ func BuildVaultGraph(root, focusAbsPath string, maxHops int, includeTags bool) (
 		}
 		slices.Sort(tags)
 
-		relSlash := filepath.ToSlash(rel)
+		var wikiTargets []string
+		for _, wl := range ParseWikiLinks(cleanBytes) {
+			if wl.Target != "" {
+				wikiTargets = append(wikiTargets, wl.Target)
+			}
+		}
+		var relTargets []string
+		if bytes.Contains(cleanBytes, []byte("](")) {
+			for _, rl := range scanRelativeMarkdownLinks(string(cleanBytes)) {
+				if rl.target != "" {
+					relTargets = append(relTargets, rl.target)
+				}
+			}
+		}
+
 		absPath := filepath.Join(absRoot, filepath.FromSlash(rel))
 		idx := len(docs)
 		docs = append(docs, rawDoc{
-			rel:      rel,
-			relSlash: relSlash,
-			absPath:  absPath,
-			title:    title,
-			src:      string(cleanBytes),
-			tags:     tags,
+			rel:         rel,
+			relSlash:    relSlash,
+			absPath:     absPath,
+			title:       title,
+			tags:        tags,
+			wikiTargets: wikiTargets,
+			relTargets:  relTargets,
 		})
 		noteIdxByRel[relSlash] = idx
 		noteIdxByRel[strings.ToLower(relSlash)] = idx
@@ -183,18 +210,15 @@ func BuildVaultGraph(root, focusAbsPath string, maxHops int, includeTags bool) (
 
 	tagIdx := make(map[string]int)
 	for srcIdx, d := range docs {
-		for _, wl := range ParseWikiLinks([]byte(d.src)) {
-			if wl.Target == "" {
-				continue
-			}
-			if resolved, ok := ResolveWikiLinkTarget(absRoot, d.relSlash, wl.Target); ok {
+		for _, target := range d.wikiTargets {
+			if resolved, ok := wikiIdx.Resolve(d.relSlash, target); ok {
 				if dstIdx, exists := noteIdxByRel[strings.ToLower(resolved)]; exists {
 					addEdge(srcIdx, dstIdx, "link")
 				}
 			}
 		}
-		for _, rl := range scanRelativeMarkdownLinks(d.src) {
-			if resolved, ok := resolveRelativeTarget(d.relSlash, rl.target, fileSet); ok {
+		for _, target := range d.relTargets {
+			if resolved, ok := resolveRelativeTarget(d.relSlash, target, fileSet); ok {
 				if dstIdx, exists := noteIdxByRel[strings.ToLower(resolved)]; exists {
 					addEdge(srcIdx, dstIdx, "link")
 				}
@@ -311,61 +335,116 @@ func layoutGraphDeterministic(nodes []GraphNode, edges []GraphEdge) {
 		px[activeIdx], py[activeIdx] = 0, 0
 	}
 
-	k := math.Sqrt(4.0 / float64(n))
-	temp := 0.35
-	dx := make([]float64, n)
-	dy := make([]float64, n)
-
-	for step := 0; step < 56; step++ {
-		for i := range n {
-			dx[i], dy[i] = 0, 0
+	const maxRepulsionNodes = 1000
+	if n > maxRepulsionNodes {
+		// Deterministic O(N + E) layout for large graphs (skip O(N^2) pairwise repulsion).
+		goldenAngle := math.Pi * (3.0 - math.Sqrt(5.0))
+		ix := make([]float64, n)
+		iy := make([]float64, n)
+		for i, nd := range nodes {
+			h := fnv.New32a()
+			_, _ = h.Write([]byte(nd.ID))
+			seed := float64(h.Sum32()%1000) / 1000.0
+			r := math.Sqrt(float64(i+1)/float64(n)) * (0.88 + 0.12*seed)
+			if nd.Degree > 0 {
+				r *= 1.0 / (1.0 + 0.08*math.Log1p(float64(nd.Degree)))
+			}
+			angle := float64(i)*goldenAngle + seed*0.15
+			ix[i] = math.Cos(angle) * r
+			iy[i] = math.Sin(angle) * r
+			px[i], py[i] = ix[i], iy[i]
 		}
-		for i := 0; i < n; i++ {
-			for j := i + 1; j < n; j++ {
-				vx := px[i] - px[j]
-				vy := py[i] - py[j]
-				d2 := vx*vx + vy*vy
-				if d2 < 1e-4 {
-					vx, vy, d2 = 0.01, 0.01, 0.0002
+		if activeIdx >= 0 {
+			ix[activeIdx], iy[activeIdx] = 0, 0
+			px[activeIdx], py[activeIdx] = 0, 0
+		}
+		if len(edges) > 0 {
+			sumX := make([]float64, n)
+			sumY := make([]float64, n)
+			cnt := make([]int, n)
+			for range 8 {
+				clear(sumX)
+				clear(sumY)
+				clear(cnt)
+				for _, e := range edges {
+					sumX[e.Source] += px[e.Target]
+					sumY[e.Source] += py[e.Target]
+					cnt[e.Source]++
+					sumX[e.Target] += px[e.Source]
+					sumY[e.Target] += py[e.Source]
+					cnt[e.Target]++
 				}
-				d := math.Sqrt(d2)
-				rep := (k * k) / d
-				fx := (vx / d) * rep
-				fy := (vy / d) * rep
-				dx[i] += fx
-				dy[i] += fy
-				dx[j] -= fx
-				dy[j] -= fy
+				for i := range n {
+					if i == activeIdx {
+						px[i], py[i] = 0, 0
+						continue
+					}
+					if cnt[i] > 0 {
+						avgX := sumX[i] / float64(cnt[i])
+						avgY := sumY[i] / float64(cnt[i])
+						px[i] = 0.65*px[i] + 0.20*avgX + 0.15*ix[i]
+						py[i] = 0.65*py[i] + 0.20*avgY + 0.15*iy[i]
+					}
+				}
 			}
 		}
-		for _, e := range edges {
-			vx := px[e.Source] - px[e.Target]
-			vy := py[e.Source] - py[e.Target]
-			d := math.Max(0.01, math.Hypot(vx, vy))
-			att := (d * d) / k
-			fx := (vx / d) * att
-			fy := (vy / d) * att
-			dx[e.Source] -= fx
-			dy[e.Source] -= fy
-			dx[e.Target] += fx
-			dy[e.Target] += fy
-		}
-		// Gentle gravity toward center so orphan nodes stay neatly framed
-		for i := range n {
-			if i == activeIdx {
-				px[i], py[i] = 0, 0
-				continue
+	} else {
+		k := math.Sqrt(4.0 / float64(n))
+		temp := 0.35
+		dx := make([]float64, n)
+		dy := make([]float64, n)
+
+		for step := 0; step < 56; step++ {
+			for i := range n {
+				dx[i], dy[i] = 0, 0
 			}
-			dx[i] -= px[i] * 0.18
-			dy[i] -= py[i] * 0.18
-			mag := math.Hypot(dx[i], dy[i])
-			if mag > 0 {
-				stepLen := math.Min(mag, temp)
-				px[i] += (dx[i] / mag) * stepLen
-				py[i] += (dy[i] / mag) * stepLen
+			for i := 0; i < n; i++ {
+				for j := i + 1; j < n; j++ {
+					vx := px[i] - px[j]
+					vy := py[i] - py[j]
+					d2 := vx*vx + vy*vy
+					if d2 < 1e-4 {
+						vx, vy, d2 = 0.01, 0.01, 0.0002
+					}
+					d := math.Sqrt(d2)
+					rep := (k * k) / d
+					fx := (vx / d) * rep
+					fy := (vy / d) * rep
+					dx[i] += fx
+					dy[i] += fy
+					dx[j] -= fx
+					dy[j] -= fy
+				}
 			}
+			for _, e := range edges {
+				vx := px[e.Source] - px[e.Target]
+				vy := py[e.Source] - py[e.Target]
+				d := math.Max(0.01, math.Hypot(vx, vy))
+				att := (d * d) / k
+				fx := (vx / d) * att
+				fy := (vy / d) * att
+				dx[e.Source] -= fx
+				dy[e.Source] -= fy
+				dx[e.Target] += fx
+				dy[e.Target] += fy
+			}
+			// Gentle gravity toward center so orphan nodes stay neatly framed
+			for i := range n {
+				if i == activeIdx {
+					px[i], py[i] = 0, 0
+					continue
+				}
+				dx[i] -= px[i] * 0.18
+				dy[i] -= py[i] * 0.18
+				mag := math.Hypot(dx[i], dy[i])
+				if mag > 0 {
+					stepLen := math.Min(mag, temp)
+					px[i] += (dx[i] / mag) * stepLen
+					py[i] += (dy[i] / mag) * stepLen
+				}
+			}
+			temp *= 0.93
 		}
-		temp *= 0.93
 	}
 
 	maxAbs := 0.01

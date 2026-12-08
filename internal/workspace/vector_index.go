@@ -118,7 +118,6 @@ func SemanticSearchNotes(ctx context.Context, root, query, excludeAbsPath string
 	if err := daemon.WaitReady(ctx); err != nil {
 		return nil, err
 	}
-	_ = daemon.Sync()
 	modelID, qVecs, err := provider(ctx, []string{query})
 	if err != nil || len(qVecs) == 0 || len(qVecs[0]) == 0 {
 		return nil, err
@@ -146,9 +145,9 @@ func SemanticSearchNotes(ctx context.Context, root, query, excludeAbsPath string
 		input   string
 	}
 	var toEmbed []pendingEmbed
-	daemon.mu.RLock()
-	for _, rel := range daemon.sortedRels {
-		entry := daemon.notes[rel]
+	snap := daemon.Snapshot()
+	for _, rel := range snap.SortedRels {
+		entry := snap.Notes[rel]
 		if entry == nil {
 			continue
 		}
@@ -180,7 +179,6 @@ func SemanticSearchNotes(ctx context.Context, root, query, excludeAbsPath string
 			input:   payload,
 		})
 	}
-	daemon.mu.RUnlock()
 
 	dirty := false
 	const batchSize = 16
@@ -267,10 +265,8 @@ func HybridRetrieveRelevantNotes(ctx context.Context, root, query, excludeAbsPat
 		return nil, nil
 	}
 	var sectionHits []NoteSnippet
-	if daemon, err := GetVaultDaemon(root); err == nil {
-		_ = daemon.WaitReady(ctx)
-		_ = daemon.Sync()
-		sectionHits = daemon.SearchSectionsBM25(query, excludeAbsPath, max(topK*2, 8))
+	if daemon, err := GetVaultDaemon(root); err == nil && daemon != nil {
+		sectionHits = daemon.Snapshot().SearchSectionsBM25(query, excludeAbsPath, max(topK*2, 8))
 	}
 	docBM25Hits, _ := RetrieveRelevantNotes(ctx, root, query, excludeAbsPath, max(topK*2, 8))
 	semHits, _ := SemanticSearchNotes(ctx, root, query, excludeAbsPath, max(topK*2, 8))

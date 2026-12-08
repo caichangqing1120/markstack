@@ -13,6 +13,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// maxInotifyDirWatches caps per-watcher Linux inotify descriptors so opening a huge tree
+// falls back gracefully to polling instead of exhausting global fs.inotify.max_user_watches.
+const maxInotifyDirWatches = 4096
+
 func (w *Watcher) startBackend(ctx context.Context, raw chan Event) string {
 	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
 	if err != nil {
@@ -38,12 +42,21 @@ func (w *Watcher) runInotify(ctx context.Context, fd int, raw chan Event) {
 		if _, ok := dirToWD[dir]; ok {
 			return
 		}
+		if len(dirToWD) >= maxInotifyDirWatches {
+			limitHit = true
+			return
+		}
 		wd, err := unix.InotifyAddWatch(fd, dir, mask)
 		if err != nil {
 			if err == unix.ENOSPC || err == unix.EMFILE {
 				limitHit = true
 			}
 			return
+		}
+		if prevDir, existed := wdToDir[wd]; existed && prevDir != dir {
+			if dirToWD[prevDir] == wd {
+				delete(dirToWD, prevDir)
+			}
 		}
 		wdToDir[wd] = dir
 		dirToWD[dir] = wd
@@ -101,6 +114,10 @@ func (w *Watcher) runInotify(ctx context.Context, fd int, raw chan Event) {
 			offset += int(ev.Len)
 			if ev.Mask&unix.IN_Q_OVERFLOW != 0 {
 				emitRaw(ctx, raw, Event{Overflow: true})
+				continue
+			}
+			if ev.Mask&unix.IN_IGNORED != 0 {
+				dropWatchMapping(wdToDir, dirToWD, int(ev.Wd))
 				continue
 			}
 			if idx := bytes.IndexByte(nameBytes, 0); idx >= 0 {

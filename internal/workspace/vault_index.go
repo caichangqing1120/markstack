@@ -3,11 +3,14 @@ package workspace
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 const (
@@ -37,10 +40,35 @@ type VaultIndexStats struct {
 }
 
 var (
-	vaultIdxMu    sync.Mutex
-	vaultIdxMem   = make(map[string]*vaultIndexDisk)
-	vaultIdxStats = make(map[string]VaultIndexStats)
+	vaultIdxMu     sync.Mutex
+	vaultIdxMem    = make(map[string]*vaultIndexDisk)
+	vaultIdxStats  = make(map[string]VaultIndexStats)
+	vaultIdxTmpSeq atomic.Uint64
 )
+
+// EvictVaultIndex removes the cached in-memory persistent index and stats for root.
+// The on-disk cache file (.markstack/cache/index-v1.json) is preserved.
+func EvictVaultIndex(root string) {
+	trimmed := strings.TrimSpace(root)
+	if trimmed == "" {
+		return
+	}
+	rawClean := filepath.Clean(trimmed)
+	absKey := rawClean
+	if abs, err := filepath.Abs(rawClean); err == nil {
+		absKey = filepath.Clean(abs)
+	}
+	canonical := absKey
+	if eval, err := filepath.EvalSymlinks(absKey); err == nil {
+		canonical = filepath.Clean(eval)
+	}
+	vaultIdxMu.Lock()
+	for _, key := range []string{rawClean, absKey, canonical} {
+		delete(vaultIdxMem, key)
+		delete(vaultIdxStats, key)
+	}
+	vaultIdxMu.Unlock()
+}
 
 // InspectVaultIndex returns current persistent index statistics for root.
 func InspectVaultIndex(root string) VaultIndexStats {
@@ -55,31 +83,43 @@ func InspectVaultIndex(root string) VaultIndexStats {
 		absRoot = eval
 	}
 	rootHandle, openErr := os.OpenRoot(absRoot)
+	if openErr != nil {
+		return VaultIndexStats{}
+	}
+	defer rootHandle.Close()
+
 	diskExists := false
+	if info, statErr := rootHandle.Stat(vaultIndexFile); statErr == nil && info.Mode().IsRegular() {
+		diskExists = true
+	}
+	vaultIdxMu.Lock()
+	mem, ok := vaultIdxMem[absRoot]
+	st := vaultIdxStats[absRoot]
 	diskCount := 0
-	if openErr == nil {
-		if info, statErr := rootHandle.Stat(vaultIndexFile); statErr == nil && info.Mode().IsRegular() {
-			diskExists = true
-		}
+	if ok && mem != nil {
+		diskCount = len(mem.Entries)
+	}
+	vaultIdxMu.Unlock()
+
+	if !ok && diskExists {
+		loaded := loadVaultIndexFromDisk(rootHandle)
 		vaultIdxMu.Lock()
-		if mem, ok := vaultIdxMem[absRoot]; ok {
-			diskCount = len(mem.Entries)
-		} else if diskExists {
-			loaded := loadVaultIndexLocked(rootHandle)
+		if existing, exists := vaultIdxMem[absRoot]; exists && existing != nil {
+			diskCount = len(existing.Entries)
+		} else {
 			vaultIdxMem[absRoot] = loaded
 			diskCount = len(loaded.Entries)
 		}
-		st := vaultIdxStats[absRoot]
+		st = vaultIdxStats[absRoot]
 		vaultIdxMu.Unlock()
-		_ = rootHandle.Close()
-		st.CachedNotes = diskCount
-		st.DiskBacked = diskExists
-		return st
 	}
-	return VaultIndexStats{}
+
+	st.CachedNotes = diskCount
+	st.DiskBacked = diskExists
+	return st
 }
 
-func loadVaultIndexLocked(rootHandle *os.Root) *vaultIndexDisk {
+func loadVaultIndexFromDisk(rootHandle *os.Root) *vaultIndexDisk {
 	idx := &vaultIndexDisk{Version: 1, Entries: make(map[string]vaultIndexDoc)}
 	raw, err := rootHandle.ReadFile(vaultIndexFile)
 	if err != nil || len(raw) == 0 || len(raw) > 16<<20 {
@@ -92,7 +132,7 @@ func loadVaultIndexLocked(rootHandle *os.Root) *vaultIndexDisk {
 	return idx
 }
 
-func saveVaultIndexLocked(rootHandle *os.Root, idx *vaultIndexDisk) bool {
+func saveVaultIndexToDisk(rootHandle *os.Root, idx *vaultIndexDisk) bool {
 	if err := rootHandle.MkdirAll(vaultIndexDir, 0o755); err != nil {
 		return false
 	}
@@ -100,7 +140,7 @@ func saveVaultIndexLocked(rootHandle *os.Root, idx *vaultIndexDisk) bool {
 	if err != nil || len(encoded) > 16<<20 {
 		return false
 	}
-	tmpPath := vaultIndexFile + ".tmp"
+	tmpPath := fmt.Sprintf("%s.%d.tmp", vaultIndexFile, vaultIdxTmpSeq.Add(1))
 	f, err := rootHandle.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return false
@@ -160,15 +200,23 @@ type cachedWalkCandidate struct {
 func walkVaultWithIndex(absRoot string, rootHandle *os.Root, excludeAbsPath string, seenQ map[string]bool, checkCancel func() bool) ([]cachedWalkCandidate, map[string]int, float64) {
 	vaultIdxMu.Lock()
 	memIdx, ok := vaultIdxMem[absRoot]
-	if !ok {
-		memIdx = loadVaultIndexLocked(rootHandle)
-		vaultIdxMem[absRoot] = memIdx
-	}
-	snapshotEntries := make(map[string]vaultIndexDoc, len(memIdx.Entries))
-	for k, v := range memIdx.Entries {
-		snapshotEntries[k] = v
+	var snapshotEntries map[string]vaultIndexDoc
+	if ok && memIdx != nil {
+		snapshotEntries = maps.Clone(memIdx.Entries)
 	}
 	vaultIdxMu.Unlock()
+
+	if !ok || memIdx == nil {
+		loaded := loadVaultIndexFromDisk(rootHandle)
+		vaultIdxMu.Lock()
+		if existing, exists := vaultIdxMem[absRoot]; exists && existing != nil {
+			snapshotEntries = maps.Clone(existing.Entries)
+		} else {
+			vaultIdxMem[absRoot] = loaded
+			snapshotEntries = maps.Clone(loaded.Entries)
+		}
+		vaultIdxMu.Unlock()
+	}
 
 	visited := make(map[string]bool, len(snapshotEntries))
 	updates := make(map[string]vaultIndexDoc)
@@ -191,7 +239,7 @@ func walkVaultWithIndex(absRoot string, rootHandle *os.Root, excludeAbsPath stri
 		}
 		name := entry.Name()
 		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") || excludedSearchDir(name) {
+			if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -274,19 +322,31 @@ func walkVaultWithIndex(absRoot string, rootHandle *os.Root, excludeAbsPath stri
 			}
 		}
 	}
-	diskSaved := false
+	cachedCount := len(cur.Entries)
+	var toSave *vaultIndexDisk
 	if dirty {
-		diskSaved = saveVaultIndexLocked(rootHandle, cur)
+		toSave = &vaultIndexDisk{Version: 1, Entries: maps.Clone(cur.Entries)}
+	}
+	vaultIdxMu.Unlock()
+
+	// Perform JSON marshaling and disk I/O strictly outside vaultIdxMu.
+	diskSaved := false
+	if toSave != nil {
+		diskSaved = saveVaultIndexToDisk(rootHandle, toSave)
 	} else {
 		if info, err := rootHandle.Stat(vaultIndexFile); err == nil && info.Mode().IsRegular() {
 			diskSaved = true
 		}
 	}
-	vaultIdxStats[absRoot] = VaultIndexStats{
-		CachedNotes: len(cur.Entries),
-		DiskBacked:  diskSaved,
-		LastHits:    hits,
-		LastMisses:  misses,
+
+	vaultIdxMu.Lock()
+	if vaultIdxMem[absRoot] != nil {
+		vaultIdxStats[absRoot] = VaultIndexStats{
+			CachedNotes: cachedCount,
+			DiskBacked:  diskSaved,
+			LastHits:    hits,
+			LastMisses:  misses,
+		}
 	}
 	vaultIdxMu.Unlock()
 

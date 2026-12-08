@@ -419,13 +419,18 @@ func TestLargeFileTypingLatencyBudget(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping large-file typing latency budget in -short mode")
 	}
+	const (
+		warmupPairs   = 4
+		measuredPairs = 30 // n=60 samples (Type + Backspace per pair)
+	)
 	for _, spec := range []struct {
 		name      string
 		size      int
+		p50Budget time.Duration
 		p95Budget time.Duration
 	}{
-		{"1MiB", 1 << 20, 16 * time.Millisecond},
-		{"5MiB", 5 << 20, 33 * time.Millisecond},
+		{"1MiB", 1 << 20, 10 * time.Millisecond, 16 * time.Millisecond},
+		{"5MiB", 5 << 20, 22 * time.Millisecond, 33 * time.Millisecond},
 	} {
 		t.Run(spec.name, func(t *testing.T) {
 			stateDir := t.TempDir()
@@ -435,6 +440,7 @@ func TestLargeFileTypingLatencyBudget(t *testing.T) {
 			t.Setenv("VIVA_HEADLESS", "1")
 			sample := string(mixedMarkdownSample(spec.size))
 			state := newModel()
+			t.Cleanup(state.shutdownBackground)
 			state.session.Current().Replace(sample)
 			state.mode = renderedMode
 			var canvas gfx.Canvas
@@ -476,15 +482,19 @@ func TestLargeFileTypingLatencyBudget(t *testing.T) {
 				if !state.rich.active || state.mode != renderedMode {
 					t.Fatalf("%s row %d did not activate: active=%v mode=%v", target.label, target.index, state.rich.active, state.mode)
 				}
-				// Warm first incremental frame.
-				if err := driver.Type("w"); err != nil {
-					t.Fatal(err)
+				// Warm incremental frames and flush setup garbage before timing so
+				// shared-VM GC pauses from loading the sample do not skew tail latency.
+				for range warmupPairs {
+					if err := driver.Type("w"); err != nil {
+						t.Fatal(err)
+					}
+					if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+						t.Fatal(err)
+					}
 				}
-				if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
-					t.Fatal(err)
-				}
-				latencies := make([]time.Duration, 0, 20)
-				for i := 0; i < 10; i++ {
+				runtime.GC()
+				latencies := make([]time.Duration, 0, measuredPairs*2)
+				for range measuredPairs {
 					t0 := time.Now()
 					if err := driver.Type("a"); err != nil {
 						t.Fatal(err)
@@ -499,19 +509,25 @@ func TestLargeFileTypingLatencyBudget(t *testing.T) {
 				slices.Sort(latencies)
 				p50 := latencies[len(latencies)/2]
 				p95 := latencies[(len(latencies)*95-1)/100]
-				budget := spec.p95Budget
+				p50Budget := spec.p50Budget
+				p95Budget := spec.p95Budget
 				if os.Getenv("CI") != "" {
-					// Shared CI runners can exhibit occasional hypervisor scheduling spikes
-					// on a few samples; 4x absorbs VM jitter while still catching O(N) full-reparse regressions.
-					budget *= 4
+					// Shared CI runners have slower single-core throughput and occasional
+					// hypervisor scheduling spikes; keep p50 tighter to catch steady-state
+					// regressions while 4x p95 absorbs isolated VM jitter.
+					p50Budget *= 3
+					p95Budget *= 4
 				}
-				t.Logf("%s (%s) typing latency (n=%d): p50=%v p95=%v (budget<%v)", spec.name, target.label, len(latencies), p50, p95, budget)
+				t.Logf("%s (%s) typing latency (n=%d): p50=%v (budget<%v) p95=%v (budget<%v)", spec.name, target.label, len(latencies), p50, p50Budget, p95, p95Budget)
 				if raceDetectorEnabled {
-					t.Logf("%s (%s): skipping strict wall-clock p95 budget under -race instrumentation", spec.name, target.label)
+					t.Logf("%s (%s): skipping strict wall-clock p50/p95 budget under -race instrumentation", spec.name, target.label)
 					continue
 				}
-				if p95 >= budget {
-					t.Fatalf("%s (%s) typing p95 %v >= budget %v (all=%v)", spec.name, target.label, p95, budget, latencies)
+				if p50 >= p50Budget {
+					t.Fatalf("%s (%s) typing p50 %v >= budget %v (p95=%v, all=%v)", spec.name, target.label, p50, p50Budget, p95, latencies)
+				}
+				if p95 >= p95Budget {
+					t.Fatalf("%s (%s) typing p95 %v >= budget %v (p50=%v, all=%v)", spec.name, target.label, p95, p95Budget, p50, latencies)
 				}
 			}
 		})

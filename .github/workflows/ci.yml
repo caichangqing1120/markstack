@@ -153,6 +153,15 @@ jobs:
             go-race-internal-Linux-
       - name: Run internal tests with race detector
         run: go test -race ./internal/... -count=1 -timeout=12m
+      - name: Run native technical driver tests
+        run: |
+          state=$(mktemp -d)
+          trap 'rm -rf -- "$state"' EXIT
+          export MARKSTACK_RECOVERY_PATH="$state/recovery.json"
+          export MARKSTACK_SESSION_PATH="$state/session.json"
+          export MARKSTACK_SETTINGS_PATH="$state/settings.json"
+          export MARKSTACK_RECENT_PATH="$state/recent.json"
+          go test ./cmd/markstack -run '^TestTechnicalDriver' -count=1
       - name: Cross-compile headless packages (linux/amd64)
         env:
           GOOS: linux
@@ -191,8 +200,9 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/go-build
-          key: go-race-cmd-Linux-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          key: go-race-cmd-Linux-${{ hashFiles('go.sum') }}-shard${{ matrix.shard }}-${{ github.run_id }}
           restore-keys: |
+            go-race-cmd-Linux-${{ hashFiles('go.sum') }}-shard${{ matrix.shard }}-
             go-race-cmd-Linux-${{ hashFiles('go.sum') }}-
             go-race-cmd-Linux-
       - name: Compute Linux vivahead test shard
@@ -271,6 +281,15 @@ jobs:
         run: go vet -tags vivahead ./...
       - name: Run macOS-only tests with race detector
         run: go test -race ./cmd/markstack -count=1 -timeout=10m -run "^(${MACOS_ONLY_TESTS})$"
+      - name: Run native technical driver tests
+        run: |
+          state=$(mktemp -d)
+          trap 'rm -rf -- "$state"' EXIT
+          export MARKSTACK_RECOVERY_PATH="$state/recovery.json"
+          export MARKSTACK_SESSION_PATH="$state/session.json"
+          export MARKSTACK_SETTINGS_PATH="$state/settings.json"
+          export MARKSTACK_RECENT_PATH="$state/recent.json"
+          go test ./cmd/markstack -run '^TestTechnicalDriver' -count=1
       - name: Run full headless vivahead suite on macOS
         run: |
           if ! go test -tags vivahead ./... -count=1 -timeout=15m -json > headless-tests.json; then
@@ -332,17 +351,34 @@ jobs:
         with:
           path: ~/go/pkg/mod
           key: go-mod-Windows-${{ hashFiles('go.sum') }}
+      - name: Resolve Go build cache directory
+        id: go-cache
+        shell: bash
+        run: printf 'dir=%s\n' "$(go env GOCACHE | tr -d '\r')" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          path: ~/.cache/go-build
-          key: go-win-verify-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          path: ${{ steps.go-cache.outputs.dir }}
+          key: go-win-verify-${{ hashFiles('go.sum') }}-shard${{ matrix.shard }}-${{ github.run_id }}
           restore-keys: |
+            go-win-verify-${{ hashFiles('go.sum') }}-shard${{ matrix.shard }}-
             go-win-verify-${{ hashFiles('go.sum') }}-
             go-win-verify-
       - name: Run internal tests (shard 0)
         if: matrix.shard == 0
         shell: bash
         run: go test ./internal/... -count=1 -timeout=12m
+      - name: Run native technical driver tests (shard 0)
+        if: matrix.shard == 0
+        shell: bash
+        run: |
+          state=$(mktemp -d)
+          trap 'rm -rf -- "$state"' EXIT
+          state_path=$(cygpath -aw "$state")
+          export MARKSTACK_RECOVERY_PATH="$state_path/recovery.json"
+          export MARKSTACK_SESSION_PATH="$state_path/session.json"
+          export MARKSTACK_SETTINGS_PATH="$state_path/settings.json"
+          export MARKSTACK_RECENT_PATH="$state_path/recent.json"
+          go test ./cmd/markstack -run '^TestTechnicalDriver' -count=1
       - name: Run Windows vivahead test shard
         shell: bash
         run: |

@@ -2,27 +2,10 @@ name: Development package
 
 on:
   workflow_dispatch:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
-    paths:
-      - 'cmd/**'
-      - 'internal/**'
-      - 'assets/**'
-      - 'go.mod'
-      - 'go.sum'
-      - 'viva.toml'
-      - 'scripts/package*.sh'
-      - '.github/workflows/packages.yml'
-  pull_request:
-    paths:
-      - 'cmd/**'
-      - 'internal/**'
-      - 'assets/**'
-      - 'go.mod'
-      - 'go.sum'
-      - 'viva.toml'
-      - 'scripts/package*.sh'
-      - '.github/workflows/packages.yml'
 
 permissions:
   contents: read
@@ -32,47 +15,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  native-tests:
-    name: Native tests (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-      - name: Test M4 natively and with the Driver
-        run: |
-          state=$(mktemp -d)
-          trap 'rm -rf -- "$state"' EXIT
-          state_path="$state"
-          if [[ "$RUNNER_OS" == Windows ]]; then state_path=$(cygpath -aw "$state"); fi
-          export MARKSTACK_RECOVERY_PATH="$state_path/recovery.json"
-          export MARKSTACK_SESSION_PATH="$state_path/session.json"
-          export MARKSTACK_SETTINGS_PATH="$state_path/settings.json"
-          export MARKSTACK_RECENT_PATH="$state_path/recent.json"
-          go mod verify
-          go test ./internal/mathrender ./internal/diagramrender ./internal/markdownedit ./internal/exporthtml ./internal/exportpdf -count=1
-          go test ./internal/workspace -run 'Test(RenameFolder|WindowsRename|LinuxTrash)' -count=1
-          go test ./cmd/markstack -run '^TestTechnicalDriver' -count=1
-          go test -tags vivahead ./cmd/markstack -run '^TestTechnicalDriver' -count=1
-
   macos:
     name: Unsigned macOS development package
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
     runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -92,7 +43,7 @@ jobs:
           git rev-parse HEAD >> build/build-info.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: MarkStack-macos-unsigned-${{ github.sha }}
+          name: MarkStack-macos-unsigned-${{ github.event.workflow_run.head_sha || github.sha }}
           path: |
             build/MarkStack-macos-unsigned.zip
             build/SHA256SUMS
@@ -102,11 +53,13 @@ jobs:
 
   linux:
     name: Unsigned Linux development package
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -123,7 +76,7 @@ jobs:
           (cd build && sha256sum ./*.deb > SHA256SUMS && sha256sum --check SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: MarkStack-linux-amd64-${{ github.sha }}
+          name: MarkStack-linux-amd64-${{ github.event.workflow_run.head_sha || github.sha }}
           path: |
             build/*.deb
             build/SHA256SUMS
@@ -132,11 +85,13 @@ jobs:
 
   windows:
     name: Unsigned Windows development packages
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -158,7 +113,7 @@ jobs:
           (cd build && sha256sum ./*windows-amd64.zip ./*windows-amd64-setup.exe > SHA256SUMS && sha256sum --check SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: MarkStack-windows-amd64-${{ github.sha }}
+          name: MarkStack-windows-amd64-${{ github.event.workflow_run.head_sha || github.sha }}
           path: |
             build/*windows-amd64.zip
             build/*windows-amd64-setup.exe

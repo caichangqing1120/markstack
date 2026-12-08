@@ -206,7 +206,7 @@ var topMenuSpecs = [6]topMenuSpec{
 	{formatMenuID, "格式", "Format", icons.TextSelect},
 	{viewMenuID, "显示", "View", icons.Columns2},
 	{themeMenuID, "主题", "Themes", icons.Sun},
-	{helpMenuID, "帮助", "Help", icons.Info},
+	{helpMenuID, "帮助", "Help", icons.CircleHelp},
 }
 
 type readingThemeSpec struct {
@@ -368,7 +368,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			zh:     "打开今日日记",
 			en:     "Open Today's Daily Note",
 			action: keybindings.FileDailyNote,
-			icon:   icons.FileText,
+			icon:   icons.CalendarDays,
 			run:    func(r commandRegistry) { r.state.openDailyNote() },
 		},
 		{
@@ -389,14 +389,14 @@ func buildCommandSpecCatalog() []commandSpec {
 			id:   cmdIDFileDailyTemplate,
 			zh:   "自定义今日日记模板…",
 			en:   "Customize Daily Note Template…",
-			icon: icons.Pencil,
+			icon: icons.PenLine,
 			run:  func(r commandRegistry) { openDailyTemplateForEdit(r.state, r.state.session.Root == "") },
 		},
 		{
 			id:   cmdIDFileOpenWelcome,
 			zh:   "打开欢迎指南",
 			en:   "Open Welcome Guide",
-			icon: icons.Info,
+			icon: icons.Compass,
 			run:  func(r commandRegistry) { r.state.openWelcomeGuide() },
 		},
 		{
@@ -412,7 +412,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			id:      cmdIDFileCloseWorkspace,
 			zh:      "关闭工作区",
 			en:      "Close Workspace",
-			icon:    icons.X,
+			icon:    icons.FolderX,
 			enabled: func(r commandRegistry) bool { return r.state.session.Root != "" },
 			run:     func(r commandRegistry) { closeWorkspace(r.state) },
 		},
@@ -428,7 +428,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			id:   cmdIDFileOpenRecent,
 			zh:   "最近打开…",
 			en:   "Open Recent…",
-			icon: icons.History,
+			icon: icons.Clock,
 			run:  func(r commandRegistry) { r.state.openRecentPanel() },
 		},
 		{
@@ -479,7 +479,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			en:        "Export DOCX…",
 			paletteZh: "导出 DOCX",
 			paletteEn: "Export DOCX",
-			icon:      icons.FileDown,
+			icon:      icons.FileType2,
 			enabled:   commandRegistry.canExport,
 			run:       func(r commandRegistry) { r.state.exportActiveDOCX() },
 			runMenu:   func(r commandRegistry) { r.state.runFileMenuEditingAction(r.state.exportActiveDOCX) },
@@ -517,7 +517,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			en:        "Export Long Image (PNG)…",
 			paletteZh: "导出长图 PNG",
 			paletteEn: "Export Long Image (PNG)",
-			icon:      icons.Image,
+			icon:      icons.ImageDown,
 			enabled:   commandRegistry.canExport,
 			run:       func(r commandRegistry) { r.state.exportActivePNG() },
 			runMenu:   func(r commandRegistry) { r.state.runFileMenuEditingAction(r.state.exportActivePNG) },
@@ -528,7 +528,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			en:        "Export Share Card (PNG)…",
 			paletteZh: "导出分享卡片 PNG",
 			paletteEn: "Export Share Card (PNG)",
-			icon:      icons.Image,
+			icon:      icons.ShareCard,
 			enabled:   commandRegistry.canExport,
 			run:       func(r commandRegistry) { r.state.exportActiveShareCard() },
 			runMenu:   func(r commandRegistry) { r.state.runFileMenuEditingAction(r.state.exportActiveShareCard) },
@@ -537,7 +537,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			id:      cmdIDFileCopyWeChat,
 			zh:      "复制到公众号",
 			en:      "Copy for WeChat",
-			icon:    icons.Copy,
+			icon:    icons.MessageCircle,
 			enabled: commandRegistry.canExport,
 			run:     func(r commandRegistry) { copyActiveForPublish(r.state, exporthtml.PublishWeChat) },
 			runMenu: func(r commandRegistry) {
@@ -548,7 +548,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			id:      cmdIDFileCopyZhihu,
 			zh:      "复制到知乎",
 			en:      "Copy for Zhihu",
-			icon:    icons.Copy,
+			icon:    icons.BookMarked,
 			enabled: commandRegistry.canExport,
 			run:     func(r commandRegistry) { copyActiveForPublish(r.state, exporthtml.PublishZhihu) },
 			runMenu: func(r commandRegistry) {
@@ -570,7 +570,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			id:      cmdIDFileCopyRichHTML,
 			zh:      "复制为富文本 HTML",
 			en:      "Copy as Rich Text HTML",
-			icon:    icons.FileCode2,
+			icon:    icons.CodeXml,
 			enabled: commandRegistry.canExport,
 			run:     func(r commandRegistry) { r.state.copyActiveAsRichHTML() },
 			runMenu: func(r commandRegistry) { r.state.runFileMenuEditingAction(r.state.copyActiveAsRichHTML) },
@@ -652,7 +652,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			en:        "Labs…",
 			paletteZh: "打开实验室设置",
 			paletteEn: "Open Labs Settings",
-			icon:      icons.Workflow,
+			icon:      icons.FlaskConical,
 			run:       func(r commandRegistry) { openSettingsClean(r.state, settingsLabs) },
 		},
 		{
@@ -679,7 +679,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			en:        "Export Diagnostic Report…",
 			paletteZh: "帮助：导出本地诊断报告",
 			paletteEn: "Help: Export Diagnostic Report",
-			icon:      icons.FileDown,
+			icon:      icons.Activity,
 			run:       func(r commandRegistry) { exportDiagnosticReport(r.state) },
 		},
 
@@ -1281,11 +1281,8 @@ func (r commandRegistry) fileEntry(controlID gfx.ID, id commandID) fileMenuEntry
 		Disabled: spec.enabled != nil && !spec.enabled(r),
 	}
 	if spec.checked != nil {
-		active := spec.checked(r)
-		opt.Inset = !active
-		if active {
-			opt.Icon = icons.Check
-		}
+		opt.Kind = components.DropdownMenuCheckbox
+		opt.Checked = spec.checked(r)
 	}
 	return fileMenuEntry{
 		keepOpen: spec.keepOpen,

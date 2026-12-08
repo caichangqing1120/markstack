@@ -178,7 +178,8 @@ func (state *model) applyFileAction() {
 		state.resetDocumentView()
 	}
 	if nodes, err := workspace.Scan(root); err == nil {
-		state.session.Nodes = nodes
+		state.session.Nodes = mergeLazyExpandedSubtrees(state, nodes)
+		state.tree.cacheValid = false
 	}
 	state.tree.selection = resultPath
 	state.cancelFileAction()
@@ -224,6 +225,16 @@ func (state *fileTreeController) rebaseCollapsedNodes(oldPath, newPath string) {
 		updated[path] = value
 	}
 	state.collapsed = updated
+	if len(state.lazyExpanded) > 0 {
+		lazy := make(map[string]bool, len(state.lazyExpanded))
+		for path, value := range state.lazyExpanded {
+			if hasPathPrefix(path, oldPath) {
+				path = rebasePrefixedPath(path, oldPath, newPath)
+			}
+			lazy[path] = value
+		}
+		state.lazyExpanded = lazy
+	}
 	state.cacheValid = false
 }
 
@@ -242,6 +253,11 @@ func (state *model) confirmTreeTrash() {
 	for path := range state.tree.collapsed {
 		if hasPathPrefix(path, old) {
 			delete(state.tree.collapsed, path)
+		}
+	}
+	for path := range state.tree.lazyExpanded {
+		if hasPathPrefix(path, old) {
+			delete(state.tree.lazyExpanded, path)
 		}
 	}
 	state.tree.cacheValid = false

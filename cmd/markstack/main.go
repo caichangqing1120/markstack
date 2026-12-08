@@ -32,6 +32,7 @@ var (
 	rootSelectID        = controlTree.ID(page, "workspace-root-select")
 	fileNewID           = controlTree.ID(page, "file-tree-new-file")
 	folderNewID         = controlTree.ID(page, "file-tree-new-folder")
+	treeOpenRootID      = controlTree.ID(page, "file-tree-open-root")
 	treeRenameID        = controlTree.ID(page, "file-tree-rename")
 	treeTrashID         = controlTree.ID(page, "file-tree-trash")
 	treeNameID          = controlTree.ID(page, "file-tree-name")

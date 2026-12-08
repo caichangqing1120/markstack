@@ -57,7 +57,7 @@ var renderedContextInsertEntries = [...]renderedContextInsertEntry{
 	{"本地图片…", "Local Image…", icons.Image, cmdImage},
 	{"提示框 [!NOTE]", "Callout [!NOTE]", icons.Info, cmdNote},
 	{"Mermaid 流程图", "Mermaid Flowchart", icons.Workflow, cmdFlowchart},
-	{"Mermaid 时序图", "Mermaid Sequence", icons.Workflow, cmdSequence},
+	{"Mermaid 时序图", "Mermaid Sequence", icons.ArrowLeftRight, cmdSequence},
 	{"水平分割线", "Horizontal Rule", icons.SeparatorHorizontal, cmdRule},
 	{"内容目录 [TOC]", "Table of Contents [TOC]", icons.ListTree, cmdTOC},
 	{"YAML Front Matter", "YAML Front Matter", icons.FileText, cmdFrontMatter},

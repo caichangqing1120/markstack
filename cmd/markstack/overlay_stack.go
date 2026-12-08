@@ -4,6 +4,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/ui"
 	"markstack/internal/keybindings"
 	"markstack/internal/workspace"
 )
@@ -146,7 +147,7 @@ func (d overlayDispatcher) handleCommandPaletteKey(event gfx.KeyEvent) (gfx.Even
 	if s.palette.query == nil {
 		return gfx.EventResult{}, false
 	}
-	if event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
+	if !event.Release && event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
 		(s.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event) || s.preferences.Shortcuts.Matches(keybindings.PaletteCommands, event)) {
 		return s.onShortcut(event), true
 	}
@@ -189,6 +190,12 @@ func (d overlayDispatcher) handleFileMenuKey(event gfx.KeyEvent) (gfx.EventResul
 		return gfx.EventResult{}, false
 	}
 	compositionFocus := s.pendingCompositionFocus()
+	if event.Release {
+		if compositionFocus.IsZero() {
+			return gfx.EventResult{Handled: true}, true
+		}
+		return gfx.EventResult{}, false
+	}
 	if compositionFocus.IsZero() {
 		if result := s.topMenuShortcut(event, s.formatFocus()); result.Handled {
 			return result, true
@@ -199,11 +206,11 @@ func (d overlayDispatcher) handleFileMenuKey(event gfx.KeyEvent) (gfx.EventResul
 	if event.Key == gfx.KeyEscape && compositionFocus == (gfx.ID{}) {
 		if !s.chrome.topExportOpen && s.chrome.fileMenuSub.IsAnyOpen() {
 			trigger := s.chrome.fileMenuSub.Trigger()
-			s.chrome.fileMenuSub = components.SubmenuState{}
+			s.chrome.clearFileSubmenu()
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: trigger}, true
 		}
 		s.chrome.fileMenuOpen = false
-		s.chrome.fileMenuSub = components.SubmenuState{}
+		s.chrome.clearFileSubmenu()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: s.chrome.fileMenuTrigger()}, true
 	}
 	if compositionFocus == (gfx.ID{}) && event.Modifiers&^gfx.ModifierShift == 0 {
@@ -214,12 +221,14 @@ func (d overlayDispatcher) handleFileMenuKey(event gfx.KeyEvent) (gfx.EventResul
 					if event.Target == menuTemplatesSubID || event.Target == menuMoreExportSubID {
 						s.chrome.fileMenuSub = s.chrome.fileMenuSub.Open(event.Target)
 						s.chrome.fileMenuSubScroll = components.MenuScroll{}
-						return gfx.EventResult{Handled: true, Repaint: true}, true
+						s.chrome.fileMenuSubRect = ui.Rect{}
+						focus := s.menuCtrl().firstFileSubmenuItemID(event.Target)
+						return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}, true
 					}
 				case components.SubmenuCommandClose:
 					if s.chrome.fileMenuSub.IsAnyOpen() {
 						trigger := s.chrome.fileMenuSub.Trigger()
-						s.chrome.fileMenuSub = components.SubmenuState{}
+						s.chrome.clearFileSubmenu()
 						return gfx.EventResult{Handled: true, Repaint: true, Focus: trigger}, true
 					}
 				}
@@ -467,6 +476,9 @@ func (d overlayDispatcher) dispatchGlobalShortcut(event gfx.KeyEvent) (gfx.Event
 }
 
 func (d overlayDispatcher) dispatchInlineControlKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if event.Release {
+		return gfx.EventResult{}, false
+	}
 	s := d.state
 	if event.Target == tagsRenameInputID && s.tags.renaming {
 		switch event.Key {

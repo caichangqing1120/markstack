@@ -394,9 +394,10 @@ func (state *model) drainDiskWatch() {
 		})
 	}
 	if res, ready := watch.reloadScan.receive(); ready && res.err == nil && state.session.Root == watch.reloadRoot && watch.reloadRoot != "" {
-		changed, imageChanged := workspaceNodesDiff(state.session.Nodes, res.data)
+		merged := mergeLazyExpandedSubtrees(state, res.data)
+		changed, imageChanged := workspaceNodesDiff(state.session.Nodes, merged)
 		if changed {
-			state.session.Nodes = res.data
+			state.session.Nodes = merged
 			state.tree.cacheValid = false
 			state.refreshBacklinks()
 		}

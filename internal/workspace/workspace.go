@@ -60,56 +60,144 @@ func ScanWithLimit(root string, limit int) ([]Node, bool, error) {
 	if !info.IsDir() {
 		return nil, false, fmt.Errorf("not a directory: %s", root)
 	}
-	var nodes []Node
-	truncated := false
-	var walk func(string, int) error
-	walk = func(dir string, depth int) error {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			if depth > 1 && (errors.Is(err, os.ErrPermission) || errors.Is(err, os.ErrNotExist)) {
-				return nil
-			}
-			return err
-		}
-		slices.SortFunc(entries, func(left, right os.DirEntry) int {
-			if left.IsDir() != right.IsDir() {
-				if left.IsDir() {
-					return -1
-				}
-				return 1
-			}
-			return strings.Compare(strings.ToLower(left.Name()), strings.ToLower(right.Name()))
-		})
-		for _, entry := range entries {
-			if limit > 0 && len(nodes) >= limit {
-				truncated = true
-				if depth > 1 {
-					return nil
-				}
-			}
-			name := entry.Name()
-			if strings.HasPrefix(name, ".") || entry.Type()&os.ModeSymlink != 0 {
-				continue
-			}
-			if entry.IsDir() && ShouldSkipDir(name) {
-				continue
-			}
-			path := filepath.Join(dir, name)
-			if !entry.IsDir() && KindOf(path) == UnsupportedKind {
-				continue
-			}
-			nodes = append(nodes, Node{Path: path, Name: name, Depth: depth, Dir: entry.IsDir()})
-			if entry.IsDir() && !truncated {
-				if err := walk(path, depth+1); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+	return scanTreeBFS(root, 1, limit, true)
+}
+
+// ScanSubtree scans a single subdirectory on demand using the same skip/symlink
+// rules and breadth-first level fairness as ScanWithLimit, emitting pre-order
+// DFS Node entries starting at childDepth.
+func ScanSubtree(dirPath string, childDepth, limit int) ([]Node, error) {
+	if dirPath == "" {
+		return nil, errors.New("empty directory path")
 	}
-	if err := walk(root, 1); err != nil {
+	clean := filepath.Clean(dirPath)
+	if childDepth < 1 {
+		childDepth = 1
+	}
+	info, err := os.Lstat(clean)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, nil
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("not a directory: %s", clean)
+	}
+	nodes, _, err := scanTreeBFS(clean, childDepth, limit, false)
+	return nodes, err
+}
+
+type scanTreeNode struct {
+	node     Node
+	children []*scanTreeNode
+}
+
+func readSortedValidEntries(dir string, ignoreAccessErr bool) ([]os.DirEntry, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if ignoreAccessErr && (errors.Is(err, os.ErrPermission) || errors.Is(err, os.ErrNotExist)) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	filtered := entries[:0]
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") || entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		if entry.IsDir() {
+			if ShouldSkipDir(name) {
+				continue
+			}
+		} else if KindOf(filepath.Join(dir, name)) == UnsupportedKind {
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	slices.SortFunc(filtered, func(left, right os.DirEntry) int {
+		if left.IsDir() != right.IsDir() {
+			if left.IsDir() {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(strings.ToLower(left.Name()), strings.ToLower(right.Name()))
+	})
+	return filtered, nil
+}
+
+func scanTreeBFS(root string, startDepth, limit int, preserveFirstLevel bool) ([]Node, bool, error) {
+	topEntries, err := readSortedValidEntries(root, false)
+	if err != nil {
 		return nil, false, err
 	}
+	topNodes := make([]*scanTreeNode, 0, len(topEntries))
+	var queue []*scanTreeNode
+	count := 0
+	truncated := false
+	for _, entry := range topEntries {
+		if limit > 0 && count >= limit {
+			truncated = true
+			if !preserveFirstLevel {
+				break
+			}
+		}
+		isDir := entry.IsDir()
+		item := &scanTreeNode{
+			node: Node{
+				Path:  filepath.Join(root, entry.Name()),
+				Name:  entry.Name(),
+				Depth: startDepth,
+				Dir:   isDir,
+			},
+		}
+		topNodes = append(topNodes, item)
+		count++
+		if isDir {
+			queue = append(queue, item)
+		}
+	}
+	for head := 0; head < len(queue) && !truncated; head++ {
+		parent := queue[head]
+		childDepth := parent.node.Depth + 1
+		entries, err := readSortedValidEntries(parent.node.Path, true)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, entry := range entries {
+			if limit > 0 && count >= limit {
+				truncated = true
+				break
+			}
+			isDir := entry.IsDir()
+			child := &scanTreeNode{
+				node: Node{
+					Path:  filepath.Join(parent.node.Path, entry.Name()),
+					Name:  entry.Name(),
+					Depth: childDepth,
+					Dir:   isDir,
+				},
+			}
+			parent.children = append(parent.children, child)
+			count++
+			if isDir {
+				queue = append(queue, child)
+			}
+		}
+	}
+	nodes := make([]Node, 0, count)
+	var flatten func([]*scanTreeNode)
+	flatten = func(items []*scanTreeNode) {
+		for _, item := range items {
+			nodes = append(nodes, item.node)
+			if len(item.children) > 0 {
+				flatten(item.children)
+			}
+		}
+	}
+	flatten(topNodes)
 	return nodes, truncated, nil
 }
 

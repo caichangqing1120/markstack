@@ -438,7 +438,7 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 			continue
 		}
 		active := state.codeBlock.active && state.codeBlock.renderedIndex == index
-		if !active && (layout.vector.Width > 0 || layout.mathFallback) {
+		if !active && (layout.vector.Width > 0 || layout.mathFallback || layout.emptyMath) {
 			continue
 		}
 		right := x + layout.width - 6

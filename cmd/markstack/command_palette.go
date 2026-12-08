@@ -341,6 +341,9 @@ func (p paletteController) finish(index int) gfx.EventResult {
 }
 
 func (p paletteController) onKey(event gfx.KeyEvent) gfx.EventResult {
+	if event.Release {
+		return gfx.EventResult{}
+	}
 	panel := &p.state.palette
 	if _, composing := panel.query.Composition(); composing {
 		return gfx.EventResult{}

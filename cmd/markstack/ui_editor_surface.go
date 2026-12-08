@@ -579,7 +579,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			if top >= bounds.Y+bounds.Height {
 				break
 			}
-			if block.vector.Width > 0 || block.mathFallback {
+			if block.vector.Width > 0 || block.mathFallback || block.emptyMath {
 				canvas.HitWithOptions(technicalPreviewRows.At(index), ui.Rect{X: x, Y: top, Width: width, Height: block.height}, "编辑公式或图表源码", gfx.HitOptions{Role: gfx.RoleButton})
 			}
 		}

@@ -99,6 +99,7 @@ type findController struct {
 // fileTreeController owns workspace sidebar tree expansion, inline rename, and trash confirmation state.
 type fileTreeController struct {
 	collapsed          map[string]bool
+	lazyExpanded       map[string]bool
 	actionNode         string
 	scroll             float32
 	rect               ui.Rect
@@ -186,8 +187,13 @@ type chromePopoverState struct {
 	fileMenuOpen             bool
 	fileMenuReturnFocus      fileMenuEditingFocus
 	fileMenuScroll           components.MenuScroll
+	fileMenuRect             ui.Rect
 	fileMenuSub              components.SubmenuState
 	fileMenuSubY             float32
+	fileMenuSubTriggerRect   ui.Rect
+	fileMenuSubRect          ui.Rect
+	fileMenuPointer          gfx.Point
+	hasFileMenuPointer       bool
 	fileMenuSubScroll        components.MenuScroll
 	topExportOpen            bool
 	fileMenuAnchor           ui.Rect

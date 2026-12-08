@@ -318,9 +318,21 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 					left := row.X + (row.Width-float32(layout.vector.Width)*layout.vectorScale)/2
 					paintVector(canvas, layout.vector, left, previewY, layout.vectorScale, bounds, appearance, palette.ink)
 				} else {
-					note := "不支持的 Mermaid 语法"
-					if state.preview.displayMath[index] {
-						note = "不支持的公式 · LaTeX"
+					body := state.parsed.Blocks[index].Text
+					if state.codeBlock.input != nil {
+						body = state.codeBlock.input.String()
+					}
+					empty := strings.TrimSpace(body) == ""
+					var note string
+					switch {
+					case state.preview.displayMath[index] && empty:
+						note = state.local("输入 LaTeX 公式后实时预览", "Type a LaTeX formula for live preview")
+					case state.preview.displayMath[index]:
+						note = state.local("不支持的公式 · LaTeX", "Unsupported formula · LaTeX")
+					case empty:
+						note = state.local("输入 Mermaid 图表语法后实时预览", "Type Mermaid syntax for live preview")
+					default:
+						note = state.local("不支持的 Mermaid 语法", "Unsupported Mermaid syntax")
 					}
 					canvas.Label(note, ui.Rect{X: row.X + 10, Y: previewY, Width: row.Width - 20, Height: 20}, gfx.TextStyle{Size: 12, Color: palette.muted})
 				}
@@ -486,7 +498,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			label = "编辑 " + blocks[mapping[index]].Visible
 		}
 		id := renderedRows.At(index)
-		if layout.kind == markdown.Code && layout.vector.Width == 0 && row.Height > codeHeaderHeight {
+		if layout.kind == markdown.Code && layout.vector.Width == 0 && !layout.mathFallback && !layout.emptyMath && row.Height > codeHeaderHeight {
 			row.Y += codeHeaderHeight
 			row.Height -= codeHeaderHeight
 		}

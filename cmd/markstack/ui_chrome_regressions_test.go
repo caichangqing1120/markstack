@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -838,5 +839,523 @@ func TestP2FormatMenuIconBlockingOverlaySearchCancelAndPlainIMECommitCRLF(t *tes
 	}
 	if got, want := cur.Text(), "first_lineA\r\nlineB\r\nsecond\r\n"; got != want {
 		t.Fatalf("handlePlainSourceTextEvent CRLF IME commit = %q, want %q", got, want)
+	}
+}
+
+func TestFileMenuSubmenuHitTestingBackdropDismissAndEscapeRelease(t *testing.T) {
+	ws := t.TempDir()
+	tplDir := filepath.Join(ws, ".markstack", "templates")
+	if err := os.MkdirAll(tplDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tplDir, "sprint.md"), []byte("# Sprint\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	state, driver := testDriver(t)
+	t.Cleanup(state.shutdownBackground)
+	state.chrome.nativeMenuActive = false
+	if changed, err := state.session.RequestWorkspace(ws); err != nil || !changed {
+		t.Fatalf("RequestWorkspace: changed=%v err=%v", changed, err)
+	}
+	if err := driver.Resize(1200, 780); err != nil {
+		t.Fatal(err)
+	}
+
+	// (a) Open File menu -> More Templates & Daily submenu, then click a sibling parent-menu item below (menuSettingsID).
+	// Previously deadlocked by TrapFocus(fileSubmenuScope).
+	clickID(t, driver, fileMenuID)
+	clickID(t, driver, menuTemplatesSubID)
+	if !state.chrome.fileMenuOpen || !state.chrome.fileMenuSub.IsOpen(menuTemplatesSubID) {
+		t.Fatalf("expected templates submenu open, open=%v sub=%v", state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
+	}
+	if _, ok := findHitBounds(driver, menuDailyTemplateID); !ok {
+		t.Fatal("expected menuDailyTemplateID in templates submenu")
+	}
+	clickID(t, driver, menuSettingsID)
+	if !state.settingsOpen || state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() {
+		t.Fatalf("clicking sibling parent item while submenu open failed: settings=%v menuOpen=%v sub=%v",
+			state.settingsOpen, state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
+	}
+	state.dismissSettings()
+
+	// (b) Open File menu -> More Export & Publish submenu, then click outside on fileMenuBackdropID.
+	clickID(t, driver, fileMenuID)
+	clickID(t, driver, menuMoreExportSubID)
+	if !state.chrome.fileMenuOpen || !state.chrome.fileMenuSub.IsOpen(menuMoreExportSubID) {
+		t.Fatalf("expected export submenu open, open=%v sub=%v", state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
+	}
+	if err := driver.Click(1190, 770); err != nil {
+		t.Fatal(err)
+	}
+	if state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() {
+		t.Fatalf("outside click did not dismiss submenu and File menu: menuOpen=%v sub=%v",
+			state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
+	}
+
+	// (c) Real OS Escape press+release (KeyDown + KeyUp) closes ONLY the open submenu first,
+	// leaving fileMenuOpen == true; second Escape (KeyDown + KeyUp) closes fileMenuOpen.
+	clickID(t, driver, fileMenuID)
+	clickID(t, driver, menuTemplatesSubID)
+	if !state.chrome.fileMenuSub.IsOpen(menuTemplatesSubID) {
+		t.Fatal("expected templates submenu open before Escape")
+	}
+	if err := driver.KeyDown(gfx.KeyEscape, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.KeyUp(gfx.KeyEscape, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() || driver.Snapshot().Focused != menuTemplatesSubID {
+		t.Fatalf("first Escape KeyDown+KeyUp should close only submenu: menuOpen=%v sub=%v focus=%v",
+			state.chrome.fileMenuOpen, state.chrome.fileMenuSub, driver.Snapshot().Focused)
+	}
+	// ArrowRight (KeyDown+KeyUp) opens submenu and focuses its first item; ArrowLeft (KeyDown+KeyUp) closes submenu without double-firing.
+	if err := driver.KeyDown(gfx.KeyRight, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.KeyUp(gfx.KeyRight, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !state.chrome.fileMenuSub.IsOpen(menuTemplatesSubID) || driver.Snapshot().Focused != menuDailyTemplateID {
+		t.Fatalf("ArrowRight KeyDown+KeyUp did not focus menuDailyTemplateID: sub=%v focus=%v",
+			state.chrome.fileMenuSub, driver.Snapshot().Focused)
+	}
+	if err := driver.KeyDown(gfx.KeyLeft, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.KeyUp(gfx.KeyLeft, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() || driver.Snapshot().Focused != menuTemplatesSubID {
+		t.Fatalf("ArrowLeft KeyDown+KeyUp failed: menuOpen=%v sub=%v focus=%v",
+			state.chrome.fileMenuOpen, state.chrome.fileMenuSub, driver.Snapshot().Focused)
+	}
+	if err := driver.KeyDown(gfx.KeyEscape, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.KeyUp(gfx.KeyEscape, ""); err != nil {
+		t.Fatal(err)
+	}
+	if state.chrome.fileMenuOpen {
+		t.Fatal("second Escape KeyDown+KeyUp did not close File menu")
+	}
+
+	// (d) Hovering vertically onto a sibling parent row or outside onto backdrop closes the open submenu,
+	// while diagonal motion into the 28px trailing aim strip keeps it open until horizontal exit onto the row body.
+	clickID(t, driver, fileMenuID)
+	clickID(t, driver, menuTemplatesSubID)
+	openFolderHit, ok := findHitBounds(driver, openFolderID)
+	if !ok {
+		t.Fatal("missing openFolderID hit")
+	}
+	aimX := state.chrome.fileMenuRect.X + state.chrome.fileMenuRect.Width - 12
+	aimY := openFolderHit.Bounds.Y + openFolderHit.Bounds.Height/2
+	if err := driver.Move(aimX, aimY); err != nil {
+		t.Fatal(err)
+	}
+	if !state.chrome.fileMenuSub.IsOpen(menuTemplatesSubID) {
+		t.Fatal("diagonal move into 28px trailing aim strip of openFolderID prematurely closed submenu")
+	}
+	if err := driver.Move(openFolderHit.Bounds.X+24, aimY); err != nil {
+		t.Fatal(err)
+	}
+	if state.chrome.fileMenuSub.IsAnyOpen() || !state.chrome.fileMenuOpen {
+		t.Fatalf("horizontal move left out of aim strip onto openFolderID body did not close submenu: menuOpen=%v sub=%v",
+			state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
+	}
+
+	// Stationary pointer resting on openFolderID must NOT kill a keyboard-opened submenu!
+	if err := driver.KeyDown(gfx.KeyUp, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.KeyUp(gfx.KeyUp, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Navigate up to menuTemplatesSubID while pointer remains stationary over openFolderID.
+	for range 8 {
+		if driver.Snapshot().Focused == menuTemplatesSubID {
+			break
+		}
+		if err := driver.KeyDown(gfx.KeyUp, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := driver.KeyUp(gfx.KeyUp, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if driver.Snapshot().Focused != menuTemplatesSubID {
+		t.Fatalf("expected keyboard navigation to reach menuTemplatesSubID, focused=%v", driver.Snapshot().Focused)
+	}
+	if err := driver.KeyDown(gfx.KeyRight, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.KeyUp(gfx.KeyRight, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !state.chrome.fileMenuSub.IsOpen(menuTemplatesSubID) || driver.Snapshot().Focused != menuDailyTemplateID {
+		t.Fatalf("stationary pointer on openFolderID killed keyboard-opened submenu: sub=%v focus=%v",
+			state.chrome.fileMenuSub, driver.Snapshot().Focused)
+	}
+	if _, ok := findHitBounds(driver, menuDailyTemplateID); !ok {
+		t.Fatal("expected menuDailyTemplateID hit while stationary pointer rests on openFolderID")
+	}
+
+	// Clicking topbar fileMenuID anchor bounds while submenu is open dismisses both submenu and File menu cleanly.
+	fileAnchor := state.chrome.fileMenuAnchor
+	if err := driver.Click(fileAnchor.X+fileAnchor.Width/2, fileAnchor.Y+fileAnchor.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	if state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() {
+		t.Fatalf("clicking topbar fileMenuID anchor while submenu open did not dismiss cleanly: menuOpen=%v sub=%v",
+			state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
+	}
+
+	// (e) Every topbar menu trigger dismisses cleanly via outside click and Escape KeyDown+KeyUp.
+	for _, trigger := range []gfx.ID{paragraphMenuID, formatMenuID, viewMenuID, themeMenuID, helpMenuID, topExportMenuID} {
+		clickID(t, driver, trigger)
+		if trigger == topExportMenuID {
+			if !state.chrome.fileMenuOpen || !state.chrome.topExportOpen {
+				t.Fatal("topExportMenuID did not open")
+			}
+		} else if state.chrome.formatMenu.trigger != trigger {
+			t.Fatalf("trigger %v did not open markdown menu", trigger)
+		}
+		if err := driver.Click(1190, 770); err != nil {
+			t.Fatal(err)
+		}
+		if state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero() {
+			t.Fatalf("outside click did not close menu %v", trigger)
+		}
+		clickID(t, driver, trigger)
+		if err := driver.KeyDown(gfx.KeyEscape, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := driver.KeyUp(gfx.KeyEscape, ""); err != nil {
+			t.Fatal(err)
+		}
+		if state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero() {
+			t.Fatalf("Escape KeyDown+KeyUp did not close menu %v", trigger)
+		}
+	}
+}
+
+func TestEmptyDisplayMathAndMermaidPlaceholdersVsUnsupportedFallback(t *testing.T) {
+	state, driver := testDriver(t)
+	t.Cleanup(state.shutdownBackground)
+	state.chrome.nativeMenuActive = false
+	if err := driver.Resize(1200, 780); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, renderedModeID)
+
+	// 1. Insert empty math block via Paragraph menu -> 公式块 ("$$\n\n$$").
+	clickID(t, driver, paragraphMenuID)
+	clickID(t, driver, paragraphItems.At(10))
+	if !state.codeBlock.active {
+		t.Fatal("expected newly inserted math block to be active")
+	}
+	if hasText(driver, "不支持的公式") {
+		t.Fatal("active empty math block falsely displayed '不支持的公式'")
+	}
+	if !hasText(driver, "输入 LaTeX 公式后实时预览") {
+		t.Fatal("active empty math block missing live preview placeholder hint")
+	}
+
+	// Unfocus to reading/rendered card view and verify empty math card placeholder.
+	clickID(t, driver, readModeID)
+	if hasText(driver, "不支持的公式") {
+		t.Fatal("unfocused empty math block in read mode falsely displayed '不支持的公式'")
+	}
+	if !hasText(driver, "数学公式 · LaTeX") || !hasText(driver, "点击输入 LaTeX 公式") {
+		t.Fatal("unfocused empty math block missing friendly card title or placeholder")
+	}
+	clickID(t, driver, renderedModeID)
+	if len(state.preview.blocks) == 0 || !state.preview.blocks[0].emptyMath || state.preview.blocks[0].mathFallback {
+		t.Fatalf("expected emptyMath=true and mathFallback=false on empty $$ block, got %+v", state.preview.blocks)
+	}
+	if hasText(driver, "不支持的公式") {
+		t.Fatal("unfocused empty math block in rendered mode falsely displayed '不支持的公式'")
+	}
+
+	// Click empty math card to activate in-place editing and type valid LaTeX \frac{a}{b}.
+	clickID(t, driver, renderedRows.At(0))
+	if !state.codeBlock.active {
+		t.Fatal("clicking empty math card did not activate codeBlock editor")
+	}
+	if err := driver.Type(`\frac{a}{b}`); err != nil {
+		t.Fatal(err)
+	}
+	if state.preview.blocks[0].vector.Width == 0 || hasText(driver, "不支持的公式") {
+		t.Fatal("typing valid LaTeX \\frac{a}{b} did not render vector math")
+	}
+
+	// Replace with genuinely unsupported non-empty LaTeX \unknown{x} -> must still show '不支持的公式'.
+	state.codeBlock.input.SetSelection(text.Range{Start: 0, End: state.codeBlock.input.RuneCount()})
+	if err := driver.Type(`\unknown{x}`); err != nil {
+		t.Fatal(err)
+	}
+	if !hasText(driver, "不支持的公式") {
+		t.Fatal("active unsupported non-empty LaTeX should display '不支持的公式'")
+	}
+	clickID(t, driver, readModeID)
+	if !state.preview.blocks[0].mathFallback || state.preview.blocks[0].emptyMath || !hasText(driver, "不支持的公式") {
+		t.Fatal("unfocused unsupported non-empty LaTeX should set mathFallback and display '不支持的公式'")
+	}
+
+	// 2. Empty Mermaid block shows live preview hint instead of '不支持的 Mermaid 语法' when active.
+	clickID(t, driver, renderedModeID)
+	state.session.Current().Replace("```mermaid\n\n```\n")
+	state.resetDocumentView()
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, renderedRows.At(0))
+	if !state.codeBlock.active {
+		t.Fatal("clicking empty mermaid block did not activate editor")
+	}
+	if hasText(driver, "不支持的 Mermaid 语法") || !hasText(driver, "输入 Mermaid 图表语法后实时预览") {
+		t.Fatal("active empty Mermaid block did not show friendly live preview placeholder")
+	}
+}
+
+func assertUniqueMenuIcons(t *testing.T, menuName string, iconsList []gfx.Icon, labels []string) {
+	t.Helper()
+	var seen []gfx.Icon
+	var seenLabels []string
+	for i, ic := range iconsList {
+		if len(ic.Commands) == 0 && len(ic.Layers) == 0 {
+			continue
+		}
+		for j, prev := range seen {
+			if reflect.DeepEqual(ic, prev) {
+				t.Fatalf("%s: duplicate icon reused between %q and %q", menuName, seenLabels[j], labels[i])
+			}
+		}
+		seen = append(seen, ic)
+		seenLabels = append(seenLabels, labels[i])
+	}
+}
+
+func assertUniqueFileMenuEntries(t *testing.T, menuName string, entries []fileMenuEntry) {
+	t.Helper()
+	iconsList := make([]gfx.Icon, 0, len(entries))
+	labels := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.separator || entry.group != "" {
+			continue
+		}
+		iconsList = append(iconsList, entry.option.Icon)
+		labels = append(labels, entry.option.Label)
+	}
+	assertUniqueMenuIcons(t, menuName, iconsList, labels)
+}
+
+func TestMenuIconsUniquenessAcrossAllMenus(t *testing.T) {
+	ws := t.TempDir()
+	tplDir := filepath.Join(ws, ".markstack", "templates")
+	if err := os.MkdirAll(tplDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tplDir, "custom.md"), []byte("# Custom\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	notePath := filepath.Join(ws, "note.md")
+	if err := os.WriteFile(notePath, []byte("# Note\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	subDir := filepath.Join(ws, "docs")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	state.preferences.Labs.CSVGrid = true
+	if changed, err := state.session.RequestWorkspace(ws); err != nil || !changed {
+		t.Fatalf("RequestWorkspace: changed=%v err=%v", changed, err)
+	}
+	if !state.openFile(notePath) {
+		t.Fatal("openFile(note.md) failed")
+	}
+	ctrl := state.menuCtrl()
+	reg := ctrl.registry()
+
+	// 1. Top menu triggers
+	var topIcons []gfx.Icon
+	var topLabels []string
+	for _, spec := range topMenuSpecs {
+		topIcons = append(topIcons, spec.icon)
+		topLabels = append(topLabels, spec.zh)
+	}
+	assertUniqueMenuIcons(t, "topMenuSpecs", topIcons, topLabels)
+
+	// 2. File menu (including Windows file-association entry even on non-Windows)
+	fileEntries := ctrl.buildFileMenuEntries()
+	hasAssoc := false
+	for _, e := range fileEntries {
+		if e.option.ID == menuFileAssocID {
+			hasAssoc = true
+			break
+		}
+	}
+	if !hasAssoc {
+		fileEntries = append(fileEntries, reg.fileEntry(menuFileAssocID, cmdIDFileRegisterAssociations))
+	}
+	assertUniqueFileMenuEntries(t, "FileMenu", fileEntries)
+
+	// 3. File submenus
+	assertUniqueFileMenuEntries(t, "FileSubmenu(Templates)", ctrl.buildFileSubmenuEntries(menuTemplatesSubID))
+	assertUniqueFileMenuEntries(t, "FileSubmenu(MoreExport)", ctrl.buildFileSubmenuEntries(menuMoreExportSubID))
+
+	// 4. Top-Right Export menu (12 icon items)
+	topExportEntries := ctrl.buildTopExportMenuEntries()
+	assertUniqueFileMenuEntries(t, "TopExportMenu", topExportEntries)
+
+	// 5. Help menu
+	helpItems := ctrl.helpMenuOptions()
+	var helpIcons []gfx.Icon
+	var helpLabels []string
+	for _, item := range helpItems {
+		if item.action == nil {
+			continue
+		}
+		helpIcons = append(helpIcons, item.option.Icon)
+		helpLabels = append(helpLabels, item.option.Label)
+	}
+	assertUniqueMenuIcons(t, "HelpMenu", helpIcons, helpLabels)
+
+	// 6. Workspace header, folder, file, empty-tree, and tab context menus
+	for _, tc := range []struct {
+		name string
+		menu fileContextMenuState
+	}{
+		{"WorkspaceRootContext", fileContextMenuState{open: true, kind: fileContextWorkspaceRoot, path: ws, isDir: true}},
+		{"FolderContext", fileContextMenuState{open: true, kind: fileContextTreeNode, path: subDir, isDir: true}},
+		{"FileContext", fileContextMenuState{open: true, kind: fileContextTreeNode, path: notePath, isDir: false}},
+		{"EmptyTreeContext", fileContextMenuState{open: true, kind: fileContextTreeEmpty}},
+		{"TabContext", fileContextMenuState{open: true, kind: fileContextTab, tabIndex: 0}},
+	} {
+		state.tree.itemMenu = tc.menu
+		assertUniqueFileMenuEntries(t, tc.name, buildFileContextEntries(state))
+	}
+
+	// 7. Editor right-click context menu & Insert submenu
+	var insertIcons []gfx.Icon
+	var insertLabels []string
+	for _, entry := range renderedContextInsertEntries {
+		insertIcons = append(insertIcons, entry.icon)
+		insertLabels = append(insertLabels, entry.zh)
+	}
+	assertUniqueMenuIcons(t, "RenderedContextInsertSubmenu", insertIcons, insertLabels)
+
+	ctxIcons := []gfx.Icon{
+		icons.Check, icons.BookMarked, icons.X,
+		icons.Copy, icons.FileText, icons.FileCode2, icons.Scissors,
+		icons.ClipboardPaste, icons.FileInput, icons.TextSelect,
+		icons.Plus, icons.Pilcrow, icons.Table,
+		icons.Bold, icons.Italic, icons.CodeXml, icons.Link2, icons.Eraser,
+		icons.Sparkles,
+	}
+	ctxLabels := []string{
+		"SpellSuggestion", "AddToDictionary", "IgnoreWord",
+		"Copy", "CopyMarkdown", "CopyRichHTML", "Cut",
+		"Paste", "PasteAsMarkdown", "SelectAll",
+		"Insert", "ParagraphFormat", "TableOperations",
+		"Bold", "Italic", "InlineCode", "Link", "ClearFormatting",
+		"AIAssistant",
+	}
+	assertUniqueMenuIcons(t, "RenderedContextMenu", ctxIcons, ctxLabels)
+}
+
+func TestTruncatedWorkspaceLazyFolderExpandAndOneClickOpenAsRoot(t *testing.T) {
+	ws := t.TempDir()
+	evalWS, err := filepath.EvalSymlinks(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desktopDir := filepath.Join(evalWS, "Desktop")
+	docsDir := filepath.Join(evalWS, "Documents")
+	if err := os.MkdirAll(desktopDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(docsDir, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	todoPath := filepath.Join(desktopDir, "todo.md")
+	planPath := filepath.Join(docsDir, "work", "plan.md")
+	if err := os.WriteFile(todoPath, []byte("# Todo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(planPath, []byte("# Plan\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	state, driver := testDriver(t)
+	t.Cleanup(state.shutdownBackground)
+	if changed, err := state.session.RequestWorkspace(evalWS); err != nil || !changed {
+		t.Fatalf("RequestWorkspace: changed=%v err=%v", changed, err)
+	}
+	state.sidebar = true
+	// Simulate a truncated scan where Desktop and Documents were emitted as top-level shells with 0 children.
+	truncatedShells := []workspace.Node{
+		{Path: desktopDir, Name: "Desktop", Depth: 1, Dir: true},
+		{Path: docsDir, Name: "Documents", Depth: 1, Dir: true},
+	}
+	state.session.Nodes = append([]workspace.Node(nil), truncatedShells...)
+	state.tree.collapsed[desktopDir] = true
+	state.tree.collapsed[docsDir] = true
+	state.tree.cacheValid = false
+	if err := driver.Resize(1200, 780); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Clicking Documents lazily populates and expands its subtree on demand.
+	clickID(t, driver, folderRows.At(1))
+	if state.tree.collapsed[docsDir] {
+		t.Fatal("expected Documents to expand on click")
+	}
+	foundPlan := false
+	for _, n := range state.visible {
+		if n.Path == planPath {
+			foundPlan = true
+			break
+		}
+	}
+	if !foundPlan {
+		t.Fatalf("expected lazy-scanned %q in visible sidebar nodes, got %+v", planPath, state.visible)
+	}
+
+	// Verify mergeLazyExpandedSubtrees preserves lazily expanded folder children across truncated rescans.
+	merged := mergeLazyExpandedSubtrees(state, append([]workspace.Node(nil), truncatedShells...))
+	foundInMerged := false
+	for _, n := range merged {
+		if n.Path == planPath {
+			foundInMerged = true
+			break
+		}
+	}
+	if !foundInMerged {
+		t.Fatalf("mergeLazyExpandedSubtrees dropped lazy-expanded children: %+v", merged)
+	}
+
+	// 2. Hovering Desktop reveals one-click drill-down button treeOpenRootID; clicking it switches workspace root.
+	desktopHit, ok := findHitBounds(driver, folderRows.At(0))
+	if !ok {
+		t.Fatal("missing Desktop folder row hit")
+	}
+	if err := driver.Move(desktopHit.Bounds.X+20, desktopHit.Bounds.Y+desktopHit.Bounds.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := findHitBounds(driver, treeOpenRootID); !ok {
+		t.Fatal("expected treeOpenRootID hover action button on folder row")
+	}
+	clickID(t, driver, treeOpenRootID)
+	if state.session.Root != desktopDir {
+		t.Fatalf("treeOpenRootID did not drill workspace root into %q: got %q", desktopDir, state.session.Root)
+	}
+	if len(state.session.Nodes) != 1 || state.session.Nodes[0].Path != todoPath {
+		t.Fatalf("unexpected nodes after drilling into Desktop: %+v", state.session.Nodes)
 	}
 }

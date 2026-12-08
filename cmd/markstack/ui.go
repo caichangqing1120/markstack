@@ -559,11 +559,18 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 		}
 	})
 	iconButton(canvas, outlineToggleID, icons.PanelRight, "", state.keybindingHint(local("大纲与反向链接", "Outline & backlinks"), keybindings.ViewOutline), next(controlWidth), state.outline && !state.aiChat.selected, false, palette, state.aiCtrl().toggleOutlinePane)
-	iconButton(canvas, aiChatToggleID, icons.NotebookPen, "", state.keybindingHint(local("AI 助手", "AI Assistant"), keybindings.ViewAIChat), next(controlWidth), state.outline && state.aiChat.selected, false, palette, state.aiCtrl().toggleAIChatPanel)
+	iconButton(canvas, aiChatToggleID, icons.Sparkles, "", state.keybindingHint(local("AI 助手", "AI Assistant"), keybindings.ViewAIChat), next(controlWidth), state.outline && state.aiChat.selected, false, palette, state.aiCtrl().toggleAIChatPanel)
 }
 
 func (state *model) cmdReg() commandRegistry {
 	return commandRegistry{state: state}
+}
+
+func (state *chromePopoverState) clearFileSubmenu() {
+	state.fileMenuSub = components.SubmenuState{}
+	state.fileMenuSubTriggerRect = ui.Rect{}
+	state.fileMenuSubRect = ui.Rect{}
+	state.fileMenuSubScroll = components.MenuScroll{}
 }
 
 func (state *chromePopoverState) toggleFilePopover(export bool, anchor ui.Rect) {
@@ -573,9 +580,10 @@ func (state *chromePopoverState) toggleFilePopover(export bool, anchor ui.Rect) 
 	state.fileMenuOpen = !state.fileMenuOpen || state.topExportOpen != export
 	state.topExportOpen = export
 	state.fileMenuAnchor = anchor
+	state.fileMenuRect = ui.Rect{}
 	state.fileMenuScroll = components.MenuScroll{}
-	state.fileMenuSub = components.SubmenuState{}
-	state.fileMenuSubScroll = components.MenuScroll{}
+	state.hasFileMenuPointer = false
+	state.clearFileSubmenu()
 }
 
 func (state *chromePopoverState) fileMenuTrigger() gfx.ID {
@@ -594,7 +602,6 @@ var (
 	topExportZhihuID         = controlTree.ID(page, "top-export-zhihu")
 	topExportRichGenericID   = controlTree.ID(page, "top-export-rich-generic")
 	topExportRichHTMLID      = controlTree.ID(page, "top-export-rich-html")
-	fileSubmenuScope         = controlTree.ID(page, "file-submenu-scope")
 	menuDailyNoteID          = controlTree.ID(page, "menu-daily-note")
 	menuDailyTemplateID      = controlTree.ID(page, "menu-daily-template")
 	menuTemplatesSubID       = controlTree.ID(page, "menu-templates-sub")
@@ -662,11 +669,8 @@ func measureFileMenu(canvas *gfx.Canvas, theme ui.Theme, entries []fileMenuEntry
 	return width, height, rowH
 }
 
-func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Rect) {
-	state := m.state
+func (m menuBarController) buildTopExportMenuEntries() []fileMenuEntry {
 	reg := m.registry()
-	theme, _ := state.look()
-	theme.Metrics.FontSizeM = state.uiSize(13)
 	entries := []fileMenuEntry{
 		reg.fileEntry(topExportPDFID, cmdIDFileExportPDF),
 		reg.fileEntry(topExportDOCXID, cmdIDFileExportDOCX),
@@ -675,7 +679,7 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 	if reg.visible(cmdIDFileImportCSV) {
 		entries = append(entries, reg.fileEntry(topExportImportCSVID, cmdIDFileImportCSV))
 	}
-	entries = append(entries,
+	return append(entries,
 		reg.fileEntry(topExportHTMLID, cmdIDFileExportHTML),
 		reg.fileEntry(topExportPNGID, cmdIDFileExportPNG),
 		reg.fileEntry(topExportShareCardID, cmdIDFileExportShareCard),
@@ -688,35 +692,54 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 		reg.fileEntry(topExportTOCID, cmdIDFileTogglePDFTOC),
 		reg.fileEntry(topExportSettingsID, cmdIDFileExportSettings),
 	)
+}
+
+func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Rect) {
+	state := m.state
+	theme, _ := state.look()
+	theme.Metrics.FontSizeM = state.uiSize(13)
+	entries := m.buildTopExportMenuEntries()
 	availH := max(120, viewport.Height-topBarHeight-12)
 	width, height, rowH := measureFileMenu(canvas, theme, entries, 224, max(224, viewport.Width-8), 26, 21, availH)
 	anchor := state.chrome.fileMenuAnchor
 	box := ui.Rect{X: max(4, min(anchor.X+anchor.Width-width, viewport.Width-width-4)), Y: topBarHeight + 4, Width: width, Height: height}
+	compositionFocus := state.pendingCompositionFocus()
 	options := components.DropdownMenuOptions{Layer: layerDropdownMenu, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.chrome.fileMenuScroll, RowHeight: rowH}
-	if state.pendingCompositionFocus().IsZero() {
+	if compositionFocus.IsZero() {
 		options.Scope = fileMenuScope
 	}
 	menu := components.BeginDropdownMenu(canvas, theme, box, options)
 	defer menu.End()
 	if canvas.Clicked(fileMenuBackdropID) {
 		state.chrome.fileMenuOpen = false
+		state.chrome.clearFileSubmenu()
 		state.focusRequest = topExportMenuID
-		if focus := state.pendingCompositionFocus(); !focus.IsZero() {
-			state.focusRequest = focus
+		if !compositionFocus.IsZero() {
+			state.focusRequest = compositionFocus
 		}
 	}
+	var first gfx.ID
 	for _, entry := range entries {
 		if entry.separator {
 			menu.AddSeparator()
 			continue
 		}
+		if first.IsZero() && !entry.option.Disabled {
+			first = entry.option.ID
+		}
 		menu.AddItem(entry.option)
 		if !entry.option.Disabled && canvas.Clicked(entry.option.ID) && entry.action != nil {
 			if !entry.keepOpen {
 				state.chrome.fileMenuOpen = false
+				state.chrome.clearFileSubmenu()
 			}
 			entry.action()
 		}
+	}
+	if compositionFocus.IsZero() && !first.IsZero() {
+		canvas.PushFocusScope(fileMenuScope)
+		canvas.SetInitialFocus(first)
+		canvas.PopFocusScope()
 	}
 }
 
@@ -740,7 +763,7 @@ func (m menuBarController) buildFileMenuEntries() []fileMenuEntry {
 		reg.fileEntry(noteTemplateID, cmdIDFileTemplateNote),
 		reg.fileEntry(proposalTemplateID, cmdIDFileTemplateProposal),
 		reg.fileEntry(menuDailyNoteID, cmdIDFileDailyNote),
-		submenu(menuTemplatesSubID, local("更多模板与日记", "More Templates & Daily"), icons.Pencil),
+		submenu(menuTemplatesSubID, local("更多模板与日记", "More Templates & Daily"), icons.LayoutTemplate),
 		{separator: true},
 		reg.fileEntry(openFolderID, cmdIDFileOpenFolder),
 		reg.fileEntry(menuCloseWorkspaceID, cmdIDFileCloseWorkspace),
@@ -754,7 +777,7 @@ func (m menuBarController) buildFileMenuEntries() []fileMenuEntry {
 		reg.fileEntry(menuExportPDFID, cmdIDFileExportPDF),
 		reg.fileEntry(menuExportDOCXID, cmdIDFileExportDOCX),
 		reg.fileEntry(menuExportHTMLID, cmdIDFileExportHTML),
-		submenu(menuMoreExportSubID, local("更多导出与发布", "More Export & Publish"), icons.Copy),
+		submenu(menuMoreExportSubID, local("更多导出与发布", "More Export & Publish"), icons.Share2),
 		{separator: true},
 		reg.fileEntry(mediaMenuID, cmdIDFileManageImages),
 		reg.fileEntry(menuVaultHealthID, cmdIDFileVaultHealth),
@@ -827,12 +850,64 @@ func (m menuBarController) buildFileSubmenuEntries(trigger gfx.ID) []fileMenuEnt
 	}
 }
 
+func (m menuBarController) firstFileSubmenuItemID(trigger gfx.ID) gfx.ID {
+	for _, entry := range m.buildFileSubmenuEntries(trigger) {
+		if !entry.separator && entry.group == "" && !entry.option.Disabled && !entry.option.ID.IsZero() {
+			return entry.option.ID
+		}
+	}
+	return gfx.ID{}
+}
+
+func fileSubmenuPointerInAimStrip(parentBox, triggerRect, subRect ui.Rect, pt gfx.Point, hasPt bool) bool {
+	if !hasPt || triggerRect.Width <= 0 || subRect.Width <= 0 {
+		return false
+	}
+	if !components.SubmenuSafe(triggerRect, subRect, pt) {
+		return false
+	}
+	// Only the 28px trailing edge facing the open submenu acts as a diagonal aim zone;
+	// hovering vertically onto the main body of a sibling parent row dismisses immediately.
+	if subRect.X < parentBox.X {
+		return pt.X <= parentBox.X+28
+	}
+	return pt.X >= parentBox.X+parentBox.Width-28
+}
+
+func onFileMenuPointer(state *model, event gfx.PointerEvent) gfx.EventResult {
+	if !state.chrome.fileMenuOpen || state.chrome.topExportOpen {
+		return gfx.EventResult{}
+	}
+	if event.Kind == gfx.PointerMove {
+		pt := gfx.Point{X: event.X, Y: event.Y}
+		state.chrome.fileMenuPointer = pt
+		state.chrome.hasFileMenuPointer = true
+		if state.chrome.fileMenuSub.IsAnyOpen() && state.chrome.fileMenuSubRect.Width > 0 {
+			if event.Target == fileMenuBackdropID &&
+				!components.SubmenuSafe(state.chrome.fileMenuSubTriggerRect, state.chrome.fileMenuSubRect, pt) {
+				state.chrome.clearFileSubmenu()
+				return gfx.EventResult{Repaint: true}
+			}
+			if !contains(state.chrome.fileMenuSubRect, pt) &&
+				contains(state.chrome.fileMenuRect, pt) &&
+				!contains(state.chrome.fileMenuSubTriggerRect, pt) &&
+				event.Target != menuTemplatesSubID &&
+				event.Target != menuMoreExportSubID &&
+				!fileSubmenuPointerInAimStrip(state.chrome.fileMenuRect, state.chrome.fileMenuSubTriggerRect, state.chrome.fileMenuSubRect, pt, true) {
+				state.chrome.clearFileSubmenu()
+				return gfx.EventResult{Repaint: true}
+			}
+		}
+	}
+	return gfx.EventResult{}
+}
+
 func (m menuBarController) paintFileSubmenu(canvas *gfx.Canvas, theme ui.Theme, parentBox, viewport ui.Rect, compositionFocus gfx.ID) {
 	state := m.state
 	trigger := state.chrome.fileMenuSub.Trigger()
 	entries := m.buildFileSubmenuEntries(trigger)
 	if len(entries) == 0 {
-		state.chrome.fileMenuSub = components.SubmenuState{}
+		state.chrome.clearFileSubmenu()
 		return
 	}
 	availH := max(120, viewport.Height-topBarHeight-12)
@@ -858,11 +933,13 @@ func (m menuBarController) paintFileSubmenu(canvas *gfx.Canvas, theme ui.Theme, 
 		RowHeight: rowH,
 	}
 	if compositionFocus == (gfx.ID{}) {
-		options.Scope = fileSubmenuScope
+		// Share fileMenuScope with the parent File menu so TrapFocus never locks out
+		// sibling parent rows or fileMenuBackdropID outside-click dismissal.
+		options.Scope = fileMenuScope
 	}
 	sub := components.BeginDropdownMenu(canvas, theme, subBox, options)
+	state.chrome.fileMenuSubRect = sub.Bounds()
 	defer sub.End()
-	var first gfx.ID
 	for _, entry := range entries {
 		switch {
 		case entry.separator:
@@ -870,23 +947,15 @@ func (m menuBarController) paintFileSubmenu(canvas *gfx.Canvas, theme ui.Theme, 
 		case entry.group != "":
 			sub.AddLabel(entry.group, true)
 		default:
-			if first.IsZero() && !entry.option.Disabled {
-				first = entry.option.ID
-			}
 			sub.AddItem(entry.option)
 			if !entry.option.Disabled && canvas.Clicked(entry.option.ID) && entry.action != nil {
 				if !entry.keepOpen {
 					state.chrome.fileMenuOpen = false
-					state.chrome.fileMenuSub = components.SubmenuState{}
+					state.chrome.clearFileSubmenu()
 				}
 				entry.action()
 			}
 		}
-	}
-	if compositionFocus == (gfx.ID{}) && !first.IsZero() {
-		canvas.PushFocusScope(fileSubmenuScope)
-		canvas.SetInitialFocus(first)
-		canvas.PopFocusScope()
 	}
 }
 
@@ -905,15 +974,20 @@ func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, vie
 		options.Scope = fileMenuScope
 	}
 	menu := components.BeginDropdownMenu(canvas, theme, box, options)
+	menuBounds := menu.Bounds()
+	state.chrome.fileMenuRect = menuBounds
 	defer menu.End()
 	if canvas.Clicked(fileMenuBackdropID) {
 		state.chrome.fileMenuOpen = false
-		state.chrome.fileMenuSub = components.SubmenuState{}
+		state.chrome.clearFileSubmenu()
 		state.focusRequest = fileMenuID
 		if compositionFocus != (gfx.ID{}) {
 			state.focusRequest = compositionFocus
 		}
 	}
+	prevTriggerRect := state.chrome.fileMenuSubTriggerRect
+	prevSubRect := state.chrome.fileMenuSubRect
+	var activeTriggerRect ui.Rect
 	hovered := canvas.Hovered()
 	hoverCrossed := canvas.HoverCrossed()
 	for _, entry := range entries {
@@ -926,40 +1000,56 @@ func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, vie
 		if entry.option.Kind == components.DropdownMenuSubmenu {
 			if state.chrome.fileMenuSub.IsOpen(id) && row.Height > 0 {
 				state.chrome.fileMenuSubY = row.Y
+				activeTriggerRect = row
 			}
 			if hoverCrossed && hovered == id && row.Height > 0 {
 				if !state.chrome.fileMenuSub.IsOpen(id) {
 					state.chrome.fileMenuSub = state.chrome.fileMenuSub.Open(id)
 					state.chrome.fileMenuSubScroll = components.MenuScroll{}
+					state.chrome.fileMenuSubRect = ui.Rect{}
 					canvas.RequestFrame()
 				}
 				state.chrome.fileMenuSubY = row.Y
+				activeTriggerRect = row
 			}
 			if canvas.Clicked(id) {
-				if state.chrome.fileMenuSub.IsOpen(id) {
-					state.chrome.fileMenuSub = components.SubmenuState{}
-				} else {
+				if !state.chrome.fileMenuSub.IsOpen(id) {
 					state.chrome.fileMenuSub = state.chrome.fileMenuSub.Open(id)
 					state.chrome.fileMenuSubScroll = components.MenuScroll{}
-					if row.Height > 0 {
-						state.chrome.fileMenuSubY = row.Y
+					state.chrome.fileMenuSubRect = ui.Rect{}
+				}
+				if row.Height > 0 {
+					state.chrome.fileMenuSubY = row.Y
+					activeTriggerRect = row
+				}
+				if canvas.FocusVisible() == id {
+					if first := m.firstFileSubmenuItemID(id); !first.IsZero() {
+						canvas.RequestFocusOnce(first)
 					}
 				}
 			}
 			continue
 		}
-		if hoverCrossed && hovered == id && state.chrome.fileMenuSub.IsAnyOpen() {
-			state.chrome.fileMenuSub = components.SubmenuState{}
+		if hoverCrossed && hovered == id && state.chrome.fileMenuSub.IsAnyOpen() &&
+			(!state.chrome.hasFileMenuPointer ||
+				!fileSubmenuPointerInAimStrip(menuBounds, prevTriggerRect, prevSubRect, state.chrome.fileMenuPointer, state.chrome.hasFileMenuPointer)) {
+			state.chrome.clearFileSubmenu()
+			activeTriggerRect = ui.Rect{}
 			canvas.RequestFrame()
 		}
 		if !entry.option.Disabled && canvas.Clicked(id) && entry.action != nil {
 			state.chrome.fileMenuOpen = false
-			state.chrome.fileMenuSub = components.SubmenuState{}
+			state.chrome.clearFileSubmenu()
+			activeTriggerRect = ui.Rect{}
 			entry.action()
 		}
 	}
 	if state.chrome.fileMenuOpen && state.chrome.fileMenuSub.IsAnyOpen() {
-		m.paintFileSubmenu(canvas, theme, box, viewport, compositionFocus)
+		state.chrome.fileMenuSubTriggerRect = activeTriggerRect
+		m.paintFileSubmenu(canvas, theme, menuBounds, viewport, compositionFocus)
+	} else {
+		state.chrome.fileMenuSubTriggerRect = ui.Rect{}
+		state.chrome.fileMenuSubRect = ui.Rect{}
 	}
 	if compositionFocus != (gfx.ID{}) {
 		canvas.RequestFocus(compositionFocus)

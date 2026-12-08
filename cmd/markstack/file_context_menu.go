@@ -198,7 +198,7 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 			path:  node.Path,
 			isDir: node.Dir,
 		}
-	} else if (event.Target == treeRenameID || event.Target == treeTrashID) && state.session.Root != "" {
+	} else if (event.Target == treeOpenRootID || event.Target == treeRenameID || event.Target == treeTrashID) && state.session.Root != "" {
 		if node, ok := resolveTreeNodeByPath(state.visible, state.tree.actionNode); ok {
 			next = fileContextMenuState{
 				open:  true,
@@ -522,7 +522,7 @@ func buildFileContextEntries(state *model) []fileMenuEntry {
 					},
 				},
 				fileMenuEntry{
-					option: components.DropdownMenuItem{ID: fileCtxOpenAsRootID, Label: local("设为工作区根目录", "Open as Workspace Root"), Icon: icons.FolderOpen},
+					option: components.DropdownMenuItem{ID: fileCtxOpenAsRootID, Label: local("设为工作区根目录", "Open as Workspace Root"), Icon: icons.FolderInput},
 					action: func() {
 						switchWorkspaceRoot(state, path)
 					},
@@ -695,7 +695,7 @@ func buildFileContextEntries(state *model) []fileMenuEntry {
 				option: components.DropdownMenuItem{
 					ID:    wsCtxCloseID,
 					Label: local("关闭工作区", "Close Workspace"),
-					Icon:  icons.X,
+					Icon:  icons.FolderX,
 				},
 				action: func() { closeWorkspace(state) },
 			},

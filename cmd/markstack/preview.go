@@ -111,6 +111,7 @@ type previewBlock struct {
 	vector                    vectorrender.Scene
 	vectorScale, editorHeight float32
 	mathFallback              bool
+	emptyMath                 bool
 	kind                      markdown.Kind
 	number                    int
 	heading                   int

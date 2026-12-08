@@ -31,7 +31,7 @@ func (state *model) paintTreeInlineInput(canvas *gfx.Canvas, theme ui.Theme, pal
 	return y + 34
 }
 
-func (state *model) paintTreeRowActions(canvas *gfx.Canvas, palette colors, row ui.Rect, nodePath string) {
+func paintTreeRowActions(state *model, canvas *gfx.Canvas, palette colors, row ui.Rect, nodePath string, isDir bool) {
 	canRename := workspace.RenameAvailable()
 	canTrash := workspace.TrashAvailable()
 	btnSize := float32(22)
@@ -50,6 +50,14 @@ func (state *model) paintTreeRowActions(canvas *gfx.Canvas, palette colors, row 
 		iconButton(canvas, treeRenameID, icons.Pencil, "", state.local("重命名选中项", "Rename"), ui.Rect{X: right, Y: y, Width: btnSize, Height: btnSize}, false, false, palette, func() {
 			state.tree.selection = nodePath
 			state.beginFileAction(fileActionRename)
+		})
+		right -= 2
+	}
+	if isDir {
+		right -= btnSize
+		target := nodePath
+		iconButton(canvas, treeOpenRootID, icons.FolderInput, "", state.local("进入此文件夹（设为工作区根目录）", "Open Folder as Workspace Root"), ui.Rect{X: right, Y: y, Width: btnSize, Height: btnSize}, false, false, palette, func() {
+			canvas.AfterPaint(func() { switchWorkspaceRoot(state, target) })
 		})
 	}
 }

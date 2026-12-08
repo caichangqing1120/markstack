@@ -56,7 +56,7 @@ func (r eventRouter) activeEditorFocus() gfx.ID {
 
 func (r eventRouter) dispatchDocumentControlKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	s := r.state
-	activate := event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace
+	activate := !event.Release && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace)
 	if _, ok := event.Target.In(codeCopyButtons); ok && activate {
 		return s.onCodeControl(event.Target), true
 	}
@@ -424,6 +424,9 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		return result
 	}
 	if result := state.onRenderedContextPointer(event); result.Handled {
+		return result
+	}
+	if result := onFileMenuPointer(state, event); result.Handled || result.Repaint {
 		return result
 	}
 	if event.Kind == gfx.PointerDown && event.Target != richInputID {

@@ -140,3 +140,99 @@ func TestScanSkipsUnreadableNestedDir(t *testing.T) {
 		t.Fatalf("missing sibling keep.md: %+v", nodes)
 	}
 }
+
+func TestScanWithLimitBFSFairnessPreservesSiblingSubtreesAndPreOrderDFS(t *testing.T) {
+	root := t.TempDir()
+	// Create an early alphabetical deep Maven-like tree (>200 nodes across depths 2-8).
+	for g := range 3 {
+		for a := range 3 {
+			for v := range 3 {
+				deepDir := filepath.Join(
+					root,
+					"aaa-maven",
+					fmt.Sprintf("group-%d", g),
+					fmt.Sprintf("artifact-%d", a),
+					fmt.Sprintf("v%d", v),
+					"sub1",
+					"sub2",
+				)
+				if err := os.MkdirAll(deepDir, 0755); err != nil {
+					t.Fatal(err)
+				}
+				for f := range 4 {
+					p := filepath.Join(deepDir, fmt.Sprintf("doc%d.md", f))
+					if err := os.WriteFile(p, []byte("# maven"), 0644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		}
+	}
+	mustWrite := func(rel string) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("# note"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWrite(filepath.Join("chatgpt", "summary.md"))
+	mustWrite(filepath.Join("Desktop", "todo.md"))
+	mustWrite(filepath.Join("Documents", "work", "note.md"))
+
+	nodes, truncated, err := ScanWithLimit(root, 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !truncated {
+		t.Fatal("expected truncated=true when deep tree exceeds limit=60")
+	}
+	if len(nodes) > 60 {
+		t.Fatalf("expected len(nodes) <= 60, got %d", len(nodes))
+	}
+	seenRel := make(map[string]int, len(nodes))
+	evalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stack []Node
+	for i, n := range nodes {
+		rel, err := filepath.Rel(evalRoot, n.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seenRel[filepath.ToSlash(rel)] = i
+		// Verify strict pre-order DFS tree structure: every node with Depth > 1 must sit directly under its parent directory.
+		for len(stack) > 0 && stack[len(stack)-1].Depth >= n.Depth {
+			stack = stack[:len(stack)-1]
+		}
+		if n.Depth == 1 {
+			if filepath.Dir(n.Path) != evalRoot {
+				t.Fatalf("depth-1 node %q parent != root %q", n.Path, evalRoot)
+			}
+		} else {
+			if len(stack) == 0 || !stack[len(stack)-1].Dir || filepath.Dir(n.Path) != stack[len(stack)-1].Path {
+				t.Fatalf("pre-order DFS invariant violated at index %d: node=%+v stack=%+v", i, n, stack)
+			}
+		}
+		if n.Dir {
+			stack = append(stack, n)
+		}
+	}
+	for _, want := range []string{"chatgpt/summary.md", "Desktop/todo.md", "Documents/work/note.md"} {
+		if _, ok := seenRel[want]; !ok {
+			t.Fatalf("BFS fairness failed: missing %q in limited scan (got %d nodes)", want, len(nodes))
+		}
+	}
+
+	// Also verify ScanSubtree expands an arbitrary subdirectory starting at requested childDepth.
+	docsPath := filepath.Join(evalRoot, "Documents")
+	sub, err := ScanSubtree(docsPath, 2, 100)
+	if err != nil {
+		t.Fatalf("ScanSubtree failed: %v", err)
+	}
+	if len(sub) != 2 || sub[0].Name != "work" || sub[0].Depth != 2 || !sub[0].Dir || sub[1].Name != "note.md" || sub[1].Depth != 3 {
+		t.Fatalf("unexpected ScanSubtree output: %+v", sub)
+	}
+}

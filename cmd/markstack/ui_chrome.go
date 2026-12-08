@@ -12,6 +12,7 @@ import (
 	"markstack/internal/workspace"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -90,10 +91,15 @@ func tabTooltipHint(doc *session.Document, local func(string, string) string) st
 	return doc.Title + local("（未保存）", " (unsaved)")
 }
 
-const autoCollapseWorkspaceThreshold = 200
+const (
+	autoCollapseWorkspaceThreshold = 200
+	lazySubtreeScanLimit           = 2000
+	lazySubtreeAutoCollapseLimit   = 60
+)
 
 func resetTreeForWorkspace(state *model) {
 	state.tree.collapsed = make(map[string]bool)
+	state.tree.lazyExpanded = nil
 	state.tree.scroll = 0
 	state.tree.cachedVisible = nil
 	state.tree.cacheNodesPtr = nil
@@ -111,6 +117,99 @@ func resetTreeForWorkspace(state *model) {
 			fmt.Sprintf("Large workspace: skipped dependency/build folders and loaded first %d items (consider opening a subfolder)", workspace.MaxScanNodes),
 		)
 	}
+}
+
+func treeFolderChildRange(nodes []workspace.Node, folderPath string) (idx, childEnd int, found bool) {
+	for i := range nodes {
+		if nodes[i].Dir && nodes[i].Path == folderPath {
+			depth := nodes[i].Depth
+			end := i + 1
+			for end < len(nodes) && nodes[end].Depth > depth {
+				end++
+			}
+			return i, end, true
+		}
+	}
+	return -1, -1, false
+}
+
+func toggleOrExpandTreeFolder(state *model, node workspace.Node) {
+	state.tree.selection = node.Path
+	if state.tree.collapsed == nil {
+		state.tree.collapsed = make(map[string]bool)
+	}
+	wasCollapsed := state.tree.collapsed[node.Path]
+	idx, childEnd, found := treeFolderChildRange(state.session.Nodes, node.Path)
+	hasChildren := found && childEnd > idx+1
+	if wasCollapsed || !hasChildren {
+		if !hasChildren && found {
+			if subNodes, err := workspace.ScanSubtree(node.Path, node.Depth+1, lazySubtreeScanLimit); err == nil && len(subNodes) > 0 {
+				if len(subNodes) > lazySubtreeAutoCollapseLimit {
+					for _, sub := range subNodes {
+						if sub.Dir && sub.Depth > node.Depth {
+							state.tree.collapsed[sub.Path] = true
+						}
+					}
+				}
+				spliced := make([]workspace.Node, 0, len(state.session.Nodes)+len(subNodes))
+				spliced = append(spliced, state.session.Nodes[:idx+1]...)
+				spliced = append(spliced, subNodes...)
+				spliced = append(spliced, state.session.Nodes[idx+1:]...)
+				state.session.Nodes = spliced
+				if state.tree.lazyExpanded == nil {
+					state.tree.lazyExpanded = make(map[string]bool)
+				}
+				state.tree.lazyExpanded[node.Path] = true
+				state.tree.collapsed[node.Path] = false
+				state.tree.cacheValid = false
+				return
+			}
+		}
+		if wasCollapsed {
+			state.tree.collapsed[node.Path] = false
+			state.tree.cacheValid = false
+			return
+		}
+	}
+	state.tree.collapsed[node.Path] = !wasCollapsed
+	state.tree.cacheValid = false
+}
+
+func mergeLazyExpandedSubtrees(state *model, scanned []workspace.Node) []workspace.Node {
+	if len(state.tree.lazyExpanded) == 0 {
+		return scanned
+	}
+	paths := make([]string, 0, len(state.tree.lazyExpanded))
+	for p := range state.tree.lazyExpanded {
+		paths = append(paths, p)
+	}
+	slices.SortFunc(paths, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(a) - len(b)
+		}
+		return strings.Compare(a, b)
+	})
+	nodes := scanned
+	for _, path := range paths {
+		idx, childEnd, found := treeFolderChildRange(nodes, path)
+		if !found {
+			delete(state.tree.lazyExpanded, path)
+			continue
+		}
+		if state.tree.collapsed[path] || childEnd > idx+1 {
+			continue
+		}
+		subNodes, err := workspace.ScanSubtree(path, nodes[idx].Depth+1, lazySubtreeScanLimit)
+		if err != nil || len(subNodes) == 0 {
+			continue
+		}
+		spliced := make([]workspace.Node, 0, len(nodes)+len(subNodes))
+		spliced = append(spliced, nodes[:idx+1]...)
+		spliced = append(spliced, subNodes...)
+		spliced = append(spliced, nodes[idx+1:]...)
+		nodes = spliced
+	}
+	return nodes
 }
 
 func visibleTreeRowRange(count int, scroll, viewportH, rowH float32) (int, int) {
@@ -233,7 +332,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	hoveredPath := ""
 	if node, ok := resolveVisibleTreeNode(state.visible, hovered); ok {
 		hoveredPath = node.Path
-	} else if hovered == treeRenameID || hovered == treeTrashID {
+	} else if hovered == treeOpenRootID || hovered == treeRenameID || hovered == treeTrashID {
 		hoveredPath = state.tree.actionNode
 	}
 	actionPath := hoveredPath
@@ -241,7 +340,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		focused := canvas.Focused()
 		if node, ok := resolveVisibleTreeNode(state.visible, focused); ok {
 			actionPath = node.Path
-		} else if focused == treeRenameID || focused == treeTrashID {
+		} else if focused == treeOpenRootID || focused == treeRenameID || focused == treeTrashID {
 			actionPath = state.tree.actionNode
 		}
 	}
@@ -267,7 +366,11 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		showActions := node.Path != "" && node.Path == actionPath
 		rightReserve := float32(8)
 		if showActions {
-			rightReserve = 52
+			if node.Dir {
+				rightReserve = 76
+			} else {
+				rightReserve = 52
+			}
 		}
 		if node.Dir {
 			index := folderIndex
@@ -291,12 +394,10 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 			labelRect := ui.Rect{X: row.Content.X + 21, Y: row.Content.Y, Width: max(0, row.Content.Width-21-rightReserve), Height: row.Content.Height}
 			canvas.Label(ellipsizeWeight(canvas, node.Name, labelRect.Width, textSize, gfx.WeightMedium), labelRect, gfx.TextStyle{Size: textSize, Weight: gfx.WeightMedium, Color: textColor})
 			if showActions {
-				state.paintTreeRowActions(canvas, palette, ui.Rect{X: state.tree.rect.X, Y: row.Content.Y, Width: state.tree.rect.Width, Height: row.Content.Height}, node.Path)
+				paintTreeRowActions(state, canvas, palette, ui.Rect{X: state.tree.rect.X, Y: row.Content.Y, Width: state.tree.rect.Width, Height: row.Content.Height}, node.Path, true)
 			}
 			if canvas.Clicked(folderRows.At(index)) || canvas.Clicked(folderRows.At(index+100000)) {
-				state.tree.selection = node.Path
-				state.tree.collapsed[node.Path] = !state.tree.collapsed[node.Path]
-				state.tree.cacheValid = false
+				toggleOrExpandTreeFolder(state, node)
 			}
 			continue
 		}
@@ -317,7 +418,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		labelRect := ui.Rect{X: row.Content.X + 23, Y: row.Content.Y, Width: max(0, row.Content.Width-23-rightReserve), Height: row.Content.Height}
 		canvas.Label(ellipsizeWeight(canvas, node.Name, labelRect.Width, textSize, weight), labelRect, gfx.TextStyle{Size: textSize, Weight: weight, Color: textColor})
 		if showActions {
-			state.paintTreeRowActions(canvas, palette, ui.Rect{X: state.tree.rect.X, Y: row.Content.Y, Width: state.tree.rect.Width, Height: row.Content.Height}, node.Path)
+			paintTreeRowActions(state, canvas, palette, ui.Rect{X: state.tree.rect.X, Y: row.Content.Y, Width: state.tree.rect.Width, Height: row.Content.Height}, node.Path, false)
 		}
 		if canvas.Clicked(fileRows.At(index)) {
 			state.tree.selection = node.Path

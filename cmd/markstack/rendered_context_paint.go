@@ -37,7 +37,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	context := state.renderedContext
 	aiCandidate := state.renderedContextCanAI(context)
 	aiTrigger := renderedContextItems.At(renderedContextAI)
-	aiItem := components.ContextMenuItem{ID: aiTrigger, Label: state.local("AI 助手", "AI Assistant"), Icon: icons.Workflow, Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(aiTrigger)}
+	aiItem := components.ContextMenuItem{ID: aiTrigger, Label: state.local("AI 助手", "AI Assistant"), Icon: icons.Sparkles, Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(aiTrigger)}
 	format := state.renderedContextCanFormat(context)
 	paragraph := state.renderedContextCanParagraph(context)
 	paragraphCandidate := state.renderedContextParagraphCandidate(context)
@@ -54,14 +54,14 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 
 		items = append(items,
 			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopy), Label: copyLabel, Icon: icons.Copy, Shortcut: shortcutLabel("C"), Disabled: !canCopy},
-			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyMarkdown), Label: state.local("复制 Markdown", "Copy Markdown"), Icon: icons.Copy, Disabled: !canCopy || context.markdown == ""},
-			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyRichHTML), Label: state.local("复制为富文本 HTML", "Copy as Rich Text HTML"), Icon: icons.Copy, Disabled: !canCopy || context.markdown == ""},
+			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyMarkdown), Label: state.local("复制 Markdown", "Copy Markdown"), Icon: icons.FileText, Disabled: !canCopy || context.markdown == ""},
+			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyRichHTML), Label: state.local("复制为富文本 HTML", "Copy as Rich Text HTML"), Icon: icons.FileCode2, Disabled: !canCopy || context.markdown == ""},
 			cutItem,
 		)
 	}
 	items = append(items,
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPaste), Label: state.local("粘贴", "Paste"), Icon: icons.ClipboardPaste, Shortcut: shortcutLabel("V"), Disabled: !canPaste},
-		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMarkdown), Label: state.local("粘贴为 Markdown", "Paste as Markdown"), Icon: icons.ClipboardPaste, Disabled: !canPaste},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMarkdown), Label: state.local("粘贴为 Markdown", "Paste as Markdown"), Icon: icons.FileInput, Disabled: !canPaste},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextSelectAll), Label: state.local("全选", "Select All"), Icon: icons.TextSelect, Shortcut: shortcutLabel("A")},
 	)
 	paragraphItem := components.ContextMenuItem{
@@ -111,8 +111,8 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 			})
 		}
 		spellItems = append(spellItems,
-			components.ContextMenuItem{ID: renderedSpellLearnID, Label: state.local("加入词典", "Add to Dictionary"), Icon: icons.Plus},
-			components.ContextMenuItem{ID: renderedSpellIgnoreID, Label: state.local("忽略此词", "Ignore Word"), Icon: icons.Eraser},
+			components.ContextMenuItem{ID: renderedSpellLearnID, Label: state.local("加入词典", "Add to Dictionary"), Icon: icons.BookMarked},
+			components.ContextMenuItem{ID: renderedSpellIgnoreID, Label: state.local("忽略此词", "Ignore Word"), Icon: icons.X},
 		)
 	}
 	for _, item := range spellItems {

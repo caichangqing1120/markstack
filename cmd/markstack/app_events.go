@@ -144,6 +144,9 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if result := state.onMarkdownMenuKey(event); result.Handled {
 		return result
 	}
+	if result := handleFileContextKey(state, event); result.Handled {
+		return result
+	}
 	if state.settingsOpen {
 		if result := state.onSettingsKey(event); result.Handled {
 			return result
@@ -607,6 +610,9 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Focus: focus}
 		}
 	}
+	if result := handleFileContextPointer(state, event); result.Handled {
+		return result
+	}
 	if result := state.onRenderedContextPointer(event); result.Handled {
 		return result
 	}
@@ -897,6 +903,9 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	}
 	if state.chrome.appearanceOpen || state.chrome.statsOpen {
 		return gfx.EventResult{Handled: true}
+	}
+	if state.tree.itemMenu.open {
+		return gfx.EventResult{Handled: true, Repaint: state.tree.itemMenu.scroll.Wheel(event)}
 	}
 	if state.chrome.fileMenuOpen {
 		if !state.chrome.topExportOpen && state.chrome.fileMenuSub.IsAnyOpen() && isFileSubmenuTarget(event.Target) {

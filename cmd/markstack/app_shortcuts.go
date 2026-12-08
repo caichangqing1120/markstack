@@ -95,7 +95,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		state.toggleQuickCapture()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
-	if event.Target == treeNameID && state.tree.fileAction != fileActionNone {
+	if (event.Target == treeNameID && state.tree.fileAction != fileActionNone) || (event.Target == fileRenameInputID && state.tree.tabRename.open) {
 		return gfx.EventResult{}
 	}
 	if state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event) || state.preferences.Shortcuts.Matches(keybindings.PaletteCommands, event) {

@@ -13,6 +13,130 @@ import (
 
 var ErrDirtyDocument = errors.New("save or discard open changes before moving to Trash")
 
+type renamedTab struct {
+	document *Document
+	path     string
+}
+
+func reconcileRenamedTabs(affected []renamedTab) error {
+	var postError error
+	for _, tab := range affected {
+		original := tab.document.snapshot
+		next, err := workspace.LoadView(tab.path)
+		tab.document.Path, tab.document.Title = tab.path, filepath.Base(tab.path)
+		if err != nil || next.Preview != original.Preview || !bytes.Equal(next.Bytes, original.Bytes) || original.Preview && !original.Revision().SameFile(next.Revision()) {
+			tab.document.snapshot = workspace.Snapshot{Path: tab.path, BOM: original.BOM, Newline: original.Newline, Preview: original.Preview}
+			tab.document.snapshotSHA256Done = false
+			tab.document.recoveryConflict = true
+			tab.document.recoveryExists = true
+			tab.document.recoveryBaseline = sha256.Sum256(original.Bytes)
+			tab.document.recoveryLocation = original.Location()
+			postError = workspace.ErrConflict
+			continue
+		}
+		if !strings.ContainsAny(next.Text, "\r\n") && (original.Newline == "\n" || original.Newline == "\r\n") {
+			// Line-free bytes cannot reveal the newline; keep the preference this tab already knew.
+			next.Newline = original.Newline
+		}
+		tab.document.snapshot = next
+		tab.document.snapshotSHA256Done = false
+		tab.document.recoveryConflict = false
+		tab.document.recoveryLocation = ""
+	}
+	return postError
+}
+
+func (session *Session) RenameDocument(tabIndex int, newName string) (oldPath, newPath string, err error) {
+	if session.pending != nil {
+		return "", "", errors.New("another document transition is pending")
+	}
+	if tabIndex < 0 || tabIndex >= len(session.Tabs) {
+		return "", "", errors.New("document not found")
+	}
+	doc := session.Tabs[tabIndex]
+	newName = strings.TrimSpace(newName)
+	if doc.Path == "" {
+		if filepath.Ext(newName) == "" {
+			if ext := filepath.Ext(doc.Title); ext != "" {
+				newName += ext
+			} else if doc.Kind == workspace.MarkdownKind {
+				newName += ".md"
+			} else if doc.Kind == workspace.RichHTMLKind {
+				newName += ".mh"
+			}
+		}
+		if err := workspace.ValidateName(newName); err != nil {
+			return "", "", err
+		}
+		doc.Title = newName
+		return "", "", nil
+	}
+	if filepath.Ext(newName) == "" {
+		if ext := filepath.Ext(doc.Path); ext != "" && (doc.Kind == workspace.MarkdownKind || doc.Kind == workspace.RichHTMLKind) {
+			newName += ext
+		}
+	}
+	if err := workspace.ValidateName(newName); err != nil {
+		return "", "", err
+	}
+	oldLocation, err := workspace.CanonicalLocation(doc.Path)
+	if err != nil {
+		return "", "", err
+	}
+	if session.Root != "" {
+		if root, rootErr := filepath.EvalSymlinks(session.Root); rootErr == nil {
+			if rel, within := relativePath(root, oldLocation); within && rel != "." {
+				if err := session.RenameNode(oldLocation, newName); err != nil {
+					return "", "", err
+				}
+				return oldLocation, filepath.Join(filepath.Dir(oldLocation), newName), nil
+			}
+		}
+	}
+	if rawInfo, lstatErr := os.Lstat(doc.Path); lstatErr != nil {
+		return "", "", lstatErr
+	} else if rawInfo.Mode()&os.ModeSymlink != 0 || !rawInfo.Mode().IsRegular() {
+		return "", "", workspace.ErrOutsideWorkspace
+	}
+	info, err := os.Lstat(oldLocation)
+	if err != nil {
+		return "", "", err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return "", "", workspace.ErrOutsideWorkspace
+	}
+	parent := filepath.Dir(oldLocation)
+	oldBase := filepath.Base(oldLocation)
+	if oldBase == newName {
+		return oldLocation, oldLocation, nil
+	}
+	target := filepath.Join(parent, newName)
+	if workspace.KindOf(oldLocation) != workspace.KindOf(target) {
+		return "", "", errors.New("cannot rename a document to a different format")
+	}
+	var affected []renamedTab
+	for _, candidate := range session.Tabs {
+		if candidate.Path == "" {
+			continue
+		}
+		loc, locErr := workspace.CanonicalLocation(candidate.Path)
+		if locErr != nil {
+			return "", "", locErr
+		}
+		if loc != oldLocation {
+			continue
+		}
+		if err := workspace.Verify(candidate.snapshot); err != nil {
+			return "", "", err
+		}
+		affected = append(affected, renamedTab{document: candidate, path: target})
+	}
+	if err := workspace.Rename(parent, oldBase, newName); err != nil {
+		return "", "", err
+	}
+	return oldLocation, target, reconcileRenamedTabs(affected)
+}
+
 func (session *Session) RenameNode(oldPath, newName string) error {
 	if session.pending != nil {
 		return errors.New("another document transition is pending")
@@ -53,11 +177,7 @@ func (session *Session) RenameNode(oldPath, newName string) error {
 	if !info.IsDir() && workspace.KindOf(oldLocation) != workspace.KindOf(target) {
 		return errors.New("cannot rename a document to a different format")
 	}
-	type affectedTab struct {
-		document *Document
-		path     string
-	}
-	var affected []affectedTab
+	var affected []renamedTab
 	for _, document := range session.Tabs {
 		if document.Path == "" {
 			continue
@@ -77,35 +197,12 @@ func (session *Session) RenameNode(oldPath, newName string) error {
 		if suffix != "." {
 			newPath = filepath.Join(target, suffix)
 		}
-		affected = append(affected, affectedTab{document: document, path: newPath})
+		affected = append(affected, renamedTab{document: document, path: newPath})
 	}
 	if err := workspace.Rename(root, relative, targetRelative); err != nil {
 		return err
 	}
-	var postError error
-	for _, tab := range affected {
-		original := tab.document.snapshot
-		next, err := workspace.LoadView(tab.path)
-		tab.document.Path, tab.document.Title = tab.path, filepath.Base(tab.path)
-		if err != nil || next.Preview != original.Preview || !bytes.Equal(next.Bytes, original.Bytes) || original.Preview && !original.Revision().SameFile(next.Revision()) {
-			tab.document.snapshot = workspace.Snapshot{Path: tab.path, BOM: original.BOM, Newline: original.Newline, Preview: original.Preview}
-			tab.document.snapshotSHA256Done = false
-			tab.document.recoveryConflict = true
-			tab.document.recoveryExists = true
-			tab.document.recoveryBaseline = sha256.Sum256(original.Bytes)
-			tab.document.recoveryLocation = original.Location()
-			postError = workspace.ErrConflict
-			continue
-		}
-		if !strings.ContainsAny(next.Text, "\r\n") && (original.Newline == "\n" || original.Newline == "\r\n") {
-			// Line-free bytes cannot reveal the newline; keep the preference this tab already knew.
-			next.Newline = original.Newline
-		}
-		tab.document.snapshot = next
-		tab.document.snapshotSHA256Done = false
-		tab.document.recoveryConflict = false
-		tab.document.recoveryLocation = ""
-	}
+	postError := reconcileRenamedTabs(affected)
 	nodes, err := workspace.Scan(root)
 	if err == nil {
 		session.Nodes = nodes

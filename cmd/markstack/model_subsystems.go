@@ -98,17 +98,20 @@ type findController struct {
 
 // fileTreeController owns workspace sidebar tree expansion, inline rename, and trash confirmation state.
 type fileTreeController struct {
-	collapsed        map[string]bool
-	actionNode       string
-	scroll           float32
-	rect             ui.Rect
-	fileAction       fileActionKind
-	fileActionTarget string
-	selection        string
-	name             *text.Editor
-	nameInput        app.TextInput
-	nameRect         ui.Rect
-	trashResult      workspace.TrashResult
+	collapsed          map[string]bool
+	actionNode         string
+	scroll             float32
+	rect               ui.Rect
+	singleDocTitleRect ui.Rect
+	fileAction         fileActionKind
+	fileActionTarget   string
+	selection          string
+	name               *text.Editor
+	nameInput          app.TextInput
+	nameRect           ui.Rect
+	trashResult        workspace.TrashResult
+	itemMenu           fileContextMenuState
+	tabRename          tabRenameModalState
 }
 
 // mediaCacheState owns decoded bitmap caches, Markdown image rename tracking, and image inspector state.

@@ -140,7 +140,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintAIMentionPopup(canvas, palette, viewport)
 	state.paintAISwitcher(canvas, palette, viewport)
 	state.paintPaneResize(canvas, size, sidebarWidth, outlineWidth, statusHeight, topBarHeight)
-	if !state.focusRequest.IsZero() && state.focusRequest != aiChatInputID && (state.focusRequest == renderedModeID || state.focusRequest == renderedSelectionID || state.focusRequest == readModeID || state.sourceRect.Width > 0 || state.rich.rect.Width > 0 || state.html.inputRect.Width > 0 || state.find.rect.Width > 0 || state.chrome.linkRect.Width > 0 || state.workspaceSearch.rect.Width > 0 || state.tree.nameRect.Width > 0 || state.outlinePanel.filterRect.Width > 0 || state.panels.vaultGraph.filterRect.Width > 0 || state.panels.manuscriptBinder.titleRect.Width > 0 || state.tags.renameRect.Width > 0 || state.codeBlock.active || state.table.active || state.media.imageInspector.open) {
+	if !state.focusRequest.IsZero() && state.focusRequest != aiChatInputID && (state.focusRequest == renderedModeID || state.focusRequest == renderedSelectionID || state.focusRequest == readModeID || state.sourceRect.Width > 0 || state.rich.rect.Width > 0 || state.html.inputRect.Width > 0 || state.find.rect.Width > 0 || state.chrome.linkRect.Width > 0 || state.workspaceSearch.rect.Width > 0 || state.tree.nameRect.Width > 0 || state.tree.tabRename.open || state.outlinePanel.filterRect.Width > 0 || state.panels.vaultGraph.filterRect.Width > 0 || state.panels.manuscriptBinder.titleRect.Width > 0 || state.tags.renameRect.Width > 0 || state.codeBlock.active || state.table.active || state.media.imageInspector.open) {
 		_, eventPass := canvas.ClickTarget()
 		if !eventPass {
 			if state.focusReset {
@@ -194,7 +194,9 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintDiskReloadConfirmation(canvas, palette, viewport)
 	state.paintPresentationOverlay(canvas, theme, palette, viewport)
 	state.paintRenderedContextMenu(canvas, theme, viewport)
-	if state.palette.query == nil && !state.chrome.fileMenuOpen && !state.chrome.appearanceOpen && !state.chrome.statsOpen && !state.gutter.menuOpen && state.chrome.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.persistence.recentOpen && !state.panels.localHistory.open && !state.sync.conflictModal.open && !state.panels.presentation.open && !state.panels.vaultHealth.open && !state.panels.vaultGraph.open && !state.panels.manuscriptBinder.open && !state.panels.hoverPreview.open && !state.panels.changeset.open && state.session.Pending() == nil && state.tree.fileAction != fileActionTrashConfirm && !state.media.imageInspector.open && !state.media.manager.open && state.persistence.diskWatch.confirm == nil {
+	paintFileContextMenu(state, canvas, theme, viewport)
+	paintTabRenameModal(state, canvas, theme, palette, viewport)
+	if state.palette.query == nil && !state.chrome.fileMenuOpen && !state.chrome.appearanceOpen && !state.chrome.statsOpen && !state.gutter.menuOpen && !state.tree.itemMenu.open && !state.tree.tabRename.open && state.chrome.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.persistence.recentOpen && !state.panels.localHistory.open && !state.sync.conflictModal.open && !state.panels.presentation.open && !state.panels.vaultHealth.open && !state.panels.vaultGraph.open && !state.panels.manuscriptBinder.open && !state.panels.hoverPreview.open && !state.panels.changeset.open && state.session.Pending() == nil && state.tree.fileAction != fileActionTrashConfirm && !state.media.imageInspector.open && !state.media.manager.open && state.persistence.diskWatch.confirm == nil {
 		state.chrome.tooltip.ShowOnFocus()
 		state.chrome.tooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
 	}
@@ -375,6 +377,7 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 	modeStart := max(leftUsed+closeReserve+clusterGap, min(idealCenter, rightStart-modePillW-clusterGap))
 
 	// In single-document mode (auto-collapsed tab bar), render quiet document title + dirty/close control
+	state.tree.singleDocTitleRect = ui.Rect{}
 	if singleDoc {
 		current := state.session.Tabs[0]
 		titleAvail := modeStart - left - clusterGap
@@ -397,7 +400,8 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 			}
 			closeRect := ui.Rect{X: titleRect.X + titleRect.Width - closeSingleW, Y: titleRect.Y + (controlHeight-closeSingleW)/2, Width: closeSingleW, Height: closeSingleW}
 			labelW := max(0, closeRect.X-tx-4)
-			canvas.Label(ellipsizeWeight(canvas, current.Title, labelW, titleSize, gfx.WeightMedium), ui.Rect{X: tx, Y: titleRect.Y, Width: labelW, Height: controlHeight}, gfx.TextStyle{Size: titleSize, Weight: gfx.WeightMedium, Color: palette.inkSecondary})
+			state.tree.singleDocTitleRect = ui.Rect{X: tx, Y: titleRect.Y, Width: labelW, Height: controlHeight}
+			canvas.Label(ellipsizeWeight(canvas, current.Title, labelW, titleSize, gfx.WeightMedium), state.tree.singleDocTitleRect, gfx.TextStyle{Size: titleSize, Weight: gfx.WeightMedium, Color: palette.inkSecondary})
 			if canvas.Hovered() == closeID {
 				canvas.Rounded(closeRect, radiusSM, palette.hover)
 			}

@@ -451,6 +451,11 @@ func newConfig(state *model) app.Config {
 				state.tree.nameInput.Editor = state.tree.name
 				return &state.tree.nameInput
 			}
+		case fileRenameInputID:
+			if state.tree.tabRename.open && state.tree.tabRename.editor != nil {
+				state.tree.tabRename.input.Editor = state.tree.tabRename.editor
+				return &state.tree.tabRename.input
+			}
 		case findInputID:
 			if state.find.open {
 				state.find.input.Editor = state.find.editor

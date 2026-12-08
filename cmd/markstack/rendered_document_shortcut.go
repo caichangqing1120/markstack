@@ -31,11 +31,11 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 		return gfx.EventResult{}
 	}
 	current := state.session.Current()
-	if current == nil || current.Kind != workspace.MarkdownKind || state.mode != renderedMode && state.mode != readMode || state.chrome.linkOpen || state.tree.fileAction != fileActionNone {
+	if current == nil || current.Kind != workspace.MarkdownKind || state.mode != renderedMode && state.mode != readMode || state.chrome.linkOpen || state.tree.fileAction != fileActionNone || state.tree.tabRename.open {
 		return gfx.EventResult{}
 	}
 	switch event.Target {
-	case sourceID, richInputID, tableInputID, codeInputID, htmlInputID, searchID, workspaceQueryID, treeNameID, findInputID, replaceInputID, linkInputID, codeLanguageInputID, aiInputID, aiChatInputID:
+	case sourceID, richInputID, tableInputID, codeInputID, htmlInputID, searchID, workspaceQueryID, treeNameID, fileRenameInputID, findInputID, replaceInputID, linkInputID, codeLanguageInputID, aiInputID, aiChatInputID:
 		return gfx.EventResult{}
 	}
 	if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {

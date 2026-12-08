@@ -284,7 +284,7 @@ func (state *model) openSettings() {
 }
 
 func (state *model) openSettingsSection(section settingsSection) {
-	state.closeAISwitcher(false)
+	state.aiCtrl().closeAISwitcher(false)
 	state.chrome.fileMenuOpen = false
 	state.persistence.recentOpen = false
 	state.selectSettingsSection(section)
@@ -305,7 +305,7 @@ func (state *model) selectSettingsSection(section settingsSection) {
 	} else if section == settingsSync {
 		state.sync.initSyncForm()
 	} else if section == settingsAI || section == settingsMCP {
-		state.initAIMCPForm()
+		state.aiCtrl().initAIMCPForm()
 	}
 }
 
@@ -319,7 +319,7 @@ func (state *model) changeSettings(next session.Preferences) {
 		state.message = ""
 	}
 	state.settingsError = ""
-	state.scheduleAutoSync()
+	state.syncCoord().scheduleAutoSync()
 }
 
 func (state *model) settingsErrorText(err error) string {
@@ -620,7 +620,7 @@ func (state *model) dismissSettings() {
 		return
 	}
 	if state.ai.form != nil && state.ai.form.subview != aiSubviewNone {
-		state.closeAIMCPSubview()
+		state.aiCtrl().closeAIMCPSubview()
 		return
 	}
 	if state.settings.reset {

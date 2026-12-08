@@ -239,7 +239,7 @@ func (view settingsView) paintAIMCPPopover(viewport ui.Rect) {
 		return
 	}
 	canvas := view.canvas
-	canvas.PushLayer(12)
+	canvas.PushLayer(layerSettingsPopover)
 	defer canvas.PopLayer()
 
 	// Dismiss when clicking outside the dropdown menu

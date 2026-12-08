@@ -221,7 +221,7 @@ func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 			state.ai.loadErr = nil
 			mcpCoordinator{state: state}.syncResources()
 			if state.ai.form != nil {
-				state.initAIMCPForm()
+				state.aiCtrl().initAIMCPForm()
 			}
 		}
 	}

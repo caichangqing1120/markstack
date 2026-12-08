@@ -45,8 +45,8 @@ func TestAIMCPPortPersistenceAndSecretFreeClipboard(t *testing.T) {
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
 	state.preferences.Labs.MCPServer = true
-	state.loadAIConfig()
-	state.startConfiguredMCPServer()
+	state.mcpCoord().loadAIConfig()
+	state.mcpCoord().startConfiguredServer()
 	stored, err := store.Load()
 	if err != nil || stored.ServerPort == preferred || stored.ServerPort != state.ai.config.ServerPort || state.mcp.server == nil || state.mcp.portNotice == "" {
 		t.Fatalf("did not persist port avoidance: port=%d err=%v status=%s", stored.ServerPort, err, state.mcp.serverErr)
@@ -82,12 +82,12 @@ func TestAIMCPPortPersistenceAndSecretFreeClipboard(t *testing.T) {
 		t.Fatal("HTTP clipboard content was not the exact loopback URL")
 	}
 	state.ai.form.setField(mcpServerPortID, strconv.Itoa(preferred))
-	state.saveLocalMCP()
+	state.aiCtrl().saveLocalMCP()
 	stored, err = store.Load()
 	if err != nil || stored.ServerPort != preferred || stored.MCPClientTarget != "antigravity" || state.mcp.serverErr != mcpserver.ErrListen.Error() || state.mcp.server != nil {
 		t.Fatalf("manual conflict silently changed the port: %v, %s", err, state.mcp.serverErr)
 	}
-	state.saveLocalMCP()
+	state.aiCtrl().saveLocalMCP()
 	stored, err = store.Load()
 	if err != nil || stored.ServerPort != preferred || state.mcp.serverErr != mcpserver.ErrListen.Error() || state.mcp.server != nil {
 		t.Fatalf("retry of a manually selected port silently avoided a conflict: %v, %s", err, state.mcp.serverErr)
@@ -109,23 +109,23 @@ func TestAICustomResponsesProfileSavedAndUsed(t *testing.T) {
 	t.Setenv("MARKSTACK_AI_CONFIG_PATH", filepath.Join(t.TempDir(), "private", "ai.json"))
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
-	state.loadAIConfig()
+	state.mcpCoord().loadAIConfig()
 	state.openSettingsSection(settingsAI)
-	state.openAIProviderForm("")
-	state.pickAPIPreset("custom")
+	state.aiCtrl().openAIProviderForm("")
+	state.aiCtrl().pickAPIPreset("custom")
 	form := state.ai.form
 	form.protocol, form.auth = "openai-responses", "x-api-key"
 	form.setField(aiProviderNameID, "My gateway")
 	form.setField(aiBaseURLID, server.URL+"/proxy/v1")
 	form.setField(aiAPIKeyID, "api-fixture-key")
 	form.setField(aiHeadersID, "X-Fixture: custom-fixture")
-	state.saveProviderForm()
-	state.applyActiveModel("fixture-model")
+	state.aiCtrl().saveProviderForm()
+	state.aiCtrl().applyActiveModel("fixture-model")
 	cfg, err := state.ai.store.Load()
 	if err != nil || cfg.ProviderName != "My gateway" || cfg.ActiveProviderID == "" || cfg.EffectiveAPIProtocol() != "openai-responses" || cfg.Model != "fixture-model" {
 		t.Fatalf("incorrect saved profile: %v", err)
 	}
-	state.testAIProvider()
+	state.aiCtrl().testAIProvider()
 	pumpAIUntil(t, driver, func() bool {
 		return strings.Contains(form.feedback, "Connection successful") || strings.Contains(form.feedback, "连接成功")
 	})
@@ -156,12 +156,12 @@ printf '%s\n' '{"type":"result","subtype":"success"}'
 	doc := state.session.Current()
 	selection := text.Range{Start: 0, End: 8}
 	doc.Editor.SetSelection(selection)
-	state.runAISelectionAction(sourceID, 0)
+	state.aiCtrl().runAISelectionAction(sourceID, 0)
 	pumpAIUntil(t, driver, func() bool {
-		proposal, _ := state.currentProposal()
+		proposal, _ := state.aiCtrl().currentProposal()
 		return proposal.Status == editproposal.StatusPending && proposal.ProposedText == "CLI replacement"
 	})
-	_, review := state.currentProposal()
+	_, review := state.aiCtrl().currentProposal()
 	if doc.Text() != "Original text" {
 		t.Fatal("CLI bypassed the review card")
 	}
@@ -195,17 +195,17 @@ func TestAIMCPModelDiscoverySelectionSearchAndProfileSwitch(t *testing.T) {
 	t.Setenv("MARKSTACK_AI_CONFIG_PATH", filepath.Join(t.TempDir(), "private", "ai.json"))
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
-	state.loadAIConfig()
+	state.mcpCoord().loadAIConfig()
 	state.openSettingsSection(settingsAI)
-	state.openAIProviderForm("")
-	state.pickAPIPreset("custom")
+	state.aiCtrl().openAIProviderForm("")
+	state.aiCtrl().pickAPIPreset("custom")
 	form := state.ai.form
 	form.setField(aiProviderNameID, "Catalog API")
 	form.setField(aiBaseURLID, server.URL+"/v1")
 	form.setField(aiAPIKeyID, "fixture-key")
-	state.saveProviderForm()
+	state.aiCtrl().saveProviderForm()
 
-	state.fetchAIModels(false)
+	state.aiCtrl().fetchAIModels(false)
 	pumpAIUntil(t, driver, func() bool {
 		return !form.modelFetching && len(form.models) == 6
 	})
@@ -220,7 +220,7 @@ func TestAIMCPModelDiscoverySelectionSearchAndProfileSwitch(t *testing.T) {
 		t.Fatalf("search filter failed: %+v page=%d", filtered, form.modelPage)
 	}
 	// Clicking a model immediately persists it while keeping discovered models visible.
-	state.applyActiveModel(filtered[0].ID)
+	state.aiCtrl().applyActiveModel(filtered[0].ID)
 	saved, err := state.ai.store.Load()
 	if err != nil || saved.Model != "zeta-6" || saved.ActiveProviderID == "" || len(form.models) != 6 {
 		t.Fatalf("saved selected model = %+v, %v", saved, err)
@@ -228,12 +228,12 @@ func TestAIMCPModelDiscoverySelectionSearchAndProfileSwitch(t *testing.T) {
 	profileID := saved.ActiveProviderID
 
 	// Disable AI, save, then re-enable via useAIProfile.
-	state.disableAIProvider()
+	state.aiCtrl().disableAIProvider()
 	disabled, err := state.ai.store.Load()
 	if err != nil || disabled.Provider != "disabled" || disabled.ActiveProviderID != "" {
 		t.Fatalf("disabled save = %+v, %v", disabled, err)
 	}
-	state.useAIProfile(profileID)
+	state.aiCtrl().useAIProfile(profileID)
 	restored, err := state.ai.store.Load()
 	if err != nil || restored.Provider != "custom" || restored.ActiveProviderID != profileID || restored.Model != "zeta-6" {
 		t.Fatalf("useAIProfile failed: %+v, %v", restored, err)
@@ -261,10 +261,10 @@ exit 2
 	if err := os.WriteFile(scriptPath, []byte(cliScript), 0700); err != nil {
 		t.Fatal(err)
 	}
-	state.openAIProviderForm("")
-	state.pickCLI("claude-code-cli")
+	state.aiCtrl().openAIProviderForm("")
+	state.aiCtrl().pickCLI("claude-code-cli")
 	form.setField(aiCLIPathID, scriptPath)
-	state.saveProviderForm()
+	state.aiCtrl().saveProviderForm()
 	pumpAIUntil(t, driver, func() bool {
 		return !form.modelFetching && len(form.models) == 3
 	})
@@ -289,7 +289,7 @@ func TestSettingsAIAndMCPLayoutAndVisuals(t *testing.T) {
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
 	state.preferences.Language = "zh-CN"
-	state.loadAIConfig()
+	state.mcpCoord().loadAIConfig()
 	state.ai.config.Providers = []aiclient.AIProviderProfile{
 		{ID: "p-codex", Name: "Codex", Provider: "codex-cli", Model: "gpt-6.2-sol"},
 		{ID: "p-openai", Name: "OpenAI", Provider: "openai", BaseURL: "https://api.openai.com/v1", APIKey: "sk-fixture", Model: "gpt-5.4"},
@@ -343,13 +343,13 @@ func TestSettingsAIAndMCPLayoutAndVisuals(t *testing.T) {
 	captureAndCheck("01-ai-main")
 
 	// 2. AI Assistant -> Add/Edit Provider sub-view (unified CLI + API dropdown open)
-	state.openAIProviderForm("p-openai")
+	state.aiCtrl().openAIProviderForm("p-openai")
 	pumpProposal(t, session.Driver())
 	clickID(t, session.Driver(), aiProviderSelectID)
 	captureAndCheck("02-ai-edit-api-dropdown")
 
 	// 3. AI Assistant -> Edit CLI provider sub-view
-	state.openAIProviderForm("p-codex")
+	state.aiCtrl().openAIProviderForm("p-codex")
 	state.ai.form.cliDetection = "已找到：/Users/ccq/.local/bin/codex"
 	captureAndCheck("03-ai-edit-cli")
 
@@ -363,6 +363,6 @@ func TestSettingsAIAndMCPLayoutAndVisuals(t *testing.T) {
 	captureAndCheck("05-mcp-client-dropdown")
 
 	// 6. MCP -> Add external source sub-view
-	state.openExternalMCPForm()
+	state.aiCtrl().openExternalMCPForm()
 	captureAndCheck("06-mcp-add-external")
 }

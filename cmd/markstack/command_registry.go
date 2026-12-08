@@ -715,7 +715,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			paletteEn: "Toggle Outline",
 			action:    keybindings.ViewOutline,
 			checked:   func(r commandRegistry) bool { return r.state.outline && !r.state.aiChat.selected },
-			run:       func(r commandRegistry) { r.state.toggleOutlinePane() },
+			run:       func(r commandRegistry) { r.state.aiCtrl().toggleOutlinePane() },
 		},
 		{
 			id:  cmdIDViewQuickCapture,
@@ -728,7 +728,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			zh:     "AI 快捷写作",
 			en:     "AI Quick Writing",
 			action: keybindings.AIQuickPrompt,
-			run:    func(r commandRegistry) { r.state.openAIQuickPrompt() },
+			run:    func(r commandRegistry) { r.state.aiCtrl().openAIQuickPrompt() },
 		},
 		{
 			id:      cmdIDViewAIChat,
@@ -736,7 +736,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			en:      "AI Assistant Panel",
 			action:  keybindings.ViewAIChat,
 			checked: func(r commandRegistry) bool { return r.state.outline && r.state.aiChat.selected },
-			run:     func(r commandRegistry) { r.state.toggleAIChatPanel() },
+			run:     func(r commandRegistry) { r.state.aiCtrl().toggleAIChatPanel() },
 		},
 		{
 			id:        cmdIDViewVaultGraph,
@@ -916,14 +916,14 @@ func buildCommandSpecCatalog() []commandSpec {
 			zh:      "解决同步冲突…",
 			en:      "Resolve Sync Conflicts…",
 			visible: func(r commandRegistry) bool { return len(r.state.sync.conflicts) > 0 },
-			run:     func(r commandRegistry) { r.state.openSyncConflicts() },
+			run:     func(r commandRegistry) { r.state.syncCoord().openConflicts() },
 		},
 		{
 			id:      cmdIDAIEditorialReview,
 			zh:      "AI 审校批注",
 			en:      "AI Editorial Review",
 			visible: func(r commandRegistry) bool { return r.state.ai.aiEnabled() },
-			run:     func(r commandRegistry) { r.state.runAIEditorialReview() },
+			run:     func(r commandRegistry) { r.state.aiCtrl().runAIEditorialReview() },
 		},
 		{
 			id:      cmdIDAIGraphLinks,
@@ -931,15 +931,15 @@ func buildCommandSpecCatalog() []commandSpec {
 			en:      "AI: Suggest Links & Tags (Knowledge Graph)",
 			lab:     labGateGraph,
 			visible: func(r commandRegistry) bool { return r.state.ai.aiEnabled() },
-			run:     func(r commandRegistry) { runAIGraphLinksAction(r.state) },
+			run:     func(r commandRegistry) { r.state.aiCtrl().runAIGraphLinksAction() },
 		},
 		{
 			id:      cmdIDMCPInsertResource,
 			zh:      "MCP：插入外部资源到文档…",
 			en:      "MCP: Insert external resource…",
 			lab:     labGateMCPServer,
-			visible: func(r commandRegistry) bool { return r.state.mcpResourcesEnabled() },
-			run:     func(r commandRegistry) { r.state.openMCPInsertPicker() },
+			visible: func(r commandRegistry) bool { return r.state.mcpCoord().resourcesEnabled() },
+			run:     func(r commandRegistry) { r.state.mcpCoord().openInsertPicker() },
 		},
 
 		// Paragraph & Block Formatting
@@ -1387,7 +1387,7 @@ func (r commandRegistry) disableGhostText() {
 		next.Labs.GhostText = false
 		next.AIGhostText = false
 	})
-	r.state.clearAIGhost()
+	r.state.aiCtrl().clearAIGhost()
 }
 
 func (r commandRegistry) registerFileAssociations() {

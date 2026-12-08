@@ -363,7 +363,7 @@ func (state *model) onCodeControl(target gfx.ID) gfx.EventResult {
 				return result
 			}
 		}
-		state.openAIQuickPromptAt(codeInputID)
+		state.aiCtrl().openAIQuickPromptAt(codeInputID)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	if index, ok := target.In(codeLanguageButtons); ok {
@@ -387,7 +387,7 @@ func (state *model) onCodeControl(target gfx.ID) gfx.EventResult {
 		if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
 			return gfx.EventResult{Handled: true, Focus: focus}
 		}
-		state.changeFormatPreference(func(next *session.Preferences) {
+		state.cmdReg().changeFormatPreference(func(next *session.Preferences) {
 			if lines {
 				next.HideCodeLineNumbers = !next.HideCodeLineNumbers
 			}
@@ -462,7 +462,7 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 		control(codeCopyButtons.At(index), copyWidth, caption, state.local("复制代码", "Copy code"), false, copied)
 		editable := state.mode == renderedMode && !state.preview.displayMath[index] && specialSourceBlockIndex(source, &state.parsed, index, blocks) >= 0
 		if editable && active && layout.width >= 260 {
-			control(codeAIButtons.At(index), 32, "AI", state.keybindingHint(state.local("唤醒 AI 助手", "Open AI Assistant"), keybindings.AIQuickPrompt), true, state.visibleAIBar() != nil)
+			control(codeAIButtons.At(index), 32, "AI", state.keybindingHint(state.local("唤醒 AI 助手", "Open AI Assistant"), keybindings.AIQuickPrompt), true, state.aiCtrl().visibleAIBar() != nil)
 		}
 		if active {
 			if layout.width >= 380 {

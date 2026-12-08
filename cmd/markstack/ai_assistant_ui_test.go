@@ -42,14 +42,14 @@ func TestAIAssistantQuickPrompt(t *testing.T) {
 	document.Editor.SetSelection(text.Range{Start: 1, End: 3})
 	state.mode = editMode
 	state.onShortcut(shortcut)
-	if bar := state.visibleAIBar(); bar == nil || bar.target.start != 1 || bar.target.end != 7 || state.focusRequest != aiInputID {
+	if bar := state.aiCtrl().visibleAIBar(); bar == nil || bar.target.start != 1 || bar.target.end != 7 || state.focusRequest != aiInputID {
 		t.Fatalf("wrong source prompt target: %+v", bar)
 	}
 	state.aiCtrl().closeAIBar()
 	for _, mode := range []viewMode{renderedMode, readMode} {
 		state.mode = mode
-		state.openAIQuickPrompt()
-		if bar := state.visibleAIBar(); bar == nil || bar.target.start != len(document.Text()) || bar.target.end != len(document.Text()) {
+		state.aiCtrl().openAIQuickPrompt()
+		if bar := state.aiCtrl().visibleAIBar(); bar == nil || bar.target.start != len(document.Text()) || bar.target.end != len(document.Text()) {
 			t.Fatalf("mode %v did not target the document end: %+v", mode, bar)
 		}
 		state.aiCtrl().closeAIBar()
@@ -75,7 +75,7 @@ func TestAIAssistantProposalProgressAndUnchangedLayout(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(state.shutdownBackground)
 	configureAIAssistantTest(state, server.URL)
-	state.openAIQuickPrompt()
+	state.aiCtrl().openAIQuickPrompt()
 	pumpProposal(t, driver)
 	capture("ai-quick-prompt")
 	if err := driver.Type("keep it as is"); err != nil {
@@ -85,10 +85,10 @@ func TestAIAssistantProposalProgressAndUnchangedLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	pumpAIUntil(t, driver, func() bool {
-		_, review := state.currentProposal()
+		_, review := state.aiCtrl().currentProposal()
 		return review != nil && strings.HasSuffix(review.reasoning, "核对原文")
 	})
-	proposal, review := state.currentProposal()
+	proposal, review := state.aiCtrl().currentProposal()
 	if proposal.Status != editproposal.StatusStreaming || review.stage != aiclient.StageThinking || len(review.reasoning) > 2000 || !hasText(driver, "核对原文") || !hasText(driver, "AI 生成中") {
 		t.Fatal("streaming reasoning and state were not presented")
 	}
@@ -109,7 +109,7 @@ func TestAIAssistantProposalProgressAndUnchangedLayout(t *testing.T) {
 	capture("ai-proposal-thinking")
 	done := state.ai.ticker.done
 	close(allowAnswer)
-	pumpAIUntil(t, driver, func() bool { return state.proposalStatus(proposal.ID) == editproposal.StatusPending })
+	pumpAIUntil(t, driver, func() bool { return state.aiCtrl().proposalStatus(proposal.ID) == editproposal.StatusPending })
 	capture("ai-proposal-unchanged")
 	if !hasText(driver, "AI 未对原文作修改") || !hasText(driver, "返回结果与原文一致") || hasText(driver, "排队 0 条") {
 		t.Fatal("unchanged review summary or queue visibility is wrong")
@@ -248,10 +248,10 @@ func TestAIAssistantChatFlow(t *testing.T) {
 	document.Editor.MoveTo(len([]rune(before)), false)
 	clickID(t, driver, aiChatReplyIDs.At(3))
 	pumpAIUntil(t, driver, func() bool {
-		proposal, _ := state.currentProposal()
+		proposal, _ := state.aiCtrl().currentProposal()
 		return proposal.Status == editproposal.StatusPending
 	})
-	proposal, review := state.currentProposal()
+	proposal, review := state.aiCtrl().currentProposal()
 	if proposal.Source != editproposal.SourceAI || document.Text() != before {
 		t.Fatal("chat insert did not pass through review")
 	}
@@ -263,7 +263,7 @@ func TestAIAssistantChatFlow(t *testing.T) {
 		t.Fatalf("reply did not undo in one step: %v", err)
 	}
 	clickID(t, driver, aiChatIncludeID)
-	if !state.sendAIChat("second question") {
+	if !state.aiCtrl().sendAIChat("second question") {
 		t.Fatal("could not start the second turn")
 	}
 	pumpAIUntil(t, driver, func() bool { return len(state.aiChat.messages) == 4 && state.aiChat.messages[3].reasoning != "" })
@@ -280,7 +280,7 @@ func TestAIAssistantChatFlow(t *testing.T) {
 	if state.aiChat.cancel != nil || state.ai.ticker.done != nil {
 		t.Fatal("stopped chat retained a stream or timer")
 	}
-	if !state.sendAIChat("third question") {
+	if !state.aiCtrl().sendAIChat("third question") {
 		t.Fatal("could not restart after stopping")
 	}
 	pumpProposal(t, driver)
@@ -356,15 +356,15 @@ func TestAIAssistantStreamTickerAndUnchangedReview(t *testing.T) {
 	proposal := editproposal.Proposal{ID: "same", Source: editproposal.SourceAI, OriginalText: "same", ProposedText: "same", Status: editproposal.StatusPending}
 	state.ai.replay = map[string]aiRunParams{proposal.ID: {}}
 	review := &proposalReview{}
-	buttons := state.editProposalButtons(proposal, review)
+	buttons := state.aiCtrl().editProposalButtons(proposal, review)
 	if len(buttons) != 2 || buttons[0].action != proposalReject || buttons[1].action != proposalRegenerate {
 		t.Fatalf("wrong unchanged review buttons: %v", buttons)
 	}
 	proposal.Status = editproposal.StatusStreaming
-	if buttons = state.editProposalButtons(proposal, review); len(buttons) != 1 || buttons[0].action != proposalStop {
+	if buttons = state.aiCtrl().editProposalButtons(proposal, review); len(buttons) != 1 || buttons[0].action != proposalStop {
 		t.Fatalf("streaming review lost stop action: %v", buttons)
 	}
-	status := state.aiStreamStatus(aiclient.StageGenerating, "OpenAI · test", "中文", time.Second)
+	status := state.aiCtrl().aiStreamStatus(aiclient.StageGenerating, "OpenAI · test", "中文", time.Second)
 	if !strings.Contains(status, "2") || !strings.Contains(status, "1.0s") || !strings.Contains(status, "OpenAI · test") {
 		t.Fatalf("wrong streaming status: %q", status)
 	}
@@ -386,8 +386,8 @@ func TestAIAssistantQuickPromptClipboardDoesNotMutateSelection(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'j'); err != nil {
 		t.Fatal(err)
 	}
-	if state.visibleAIBar() == nil || driver.Snapshot().Focused != aiInputID {
-		t.Fatalf("quick prompt did not open with focus on aiInputID: bar=%v focus=%v", state.visibleAIBar(), driver.Snapshot().Focused)
+	if state.aiCtrl().visibleAIBar() == nil || driver.Snapshot().Focused != aiInputID {
+		t.Fatalf("quick prompt did not open with focus on aiInputID: bar=%v focus=%v", state.aiCtrl().visibleAIBar(), driver.Snapshot().Focused)
 	}
 	for _, key := range []rune{'c', 'x', 'v'} {
 		if _, err := driver.ShortcutChord(primaryModifier(), key); err != nil {
@@ -505,7 +505,7 @@ func TestAIAssistantSwitcherChangesProviderAndModel(t *testing.T) {
 	}
 
 	clickID(t, driver, aiChatToggleID)
-	state.openAIQuickPrompt()
+	state.aiCtrl().openAIQuickPrompt()
 	pumpProposal(t, driver)
 	clickID(t, driver, aiBarSwitcherID)
 	pumpAIUntil(t, driver, func() bool { return hasText(driver, "beta-mini") })
@@ -569,14 +569,14 @@ func TestAIAssistantSummonInFlowchartAndTable(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'j'); err != nil {
 		t.Fatal(err)
 	}
-	bar := state.visibleAIBar()
+	bar := state.aiCtrl().visibleAIBar()
 	if bar == nil || strings.TrimSpace(doc[bar.target.start:bar.target.end]) != "```mermaid\n"+flowchartBody+"\n```" {
 		t.Fatalf("Cmd+J inside flowchart did not target the code block: %+v", bar)
 	}
 	state.aiCtrl().closeAIBar()
 
 	clickID(t, driver, codeAIButtons.At(1))
-	if bar = state.visibleAIBar(); bar == nil || !strings.HasPrefix(doc[bar.target.start:bar.target.end], "```mermaid") {
+	if bar = state.aiCtrl().visibleAIBar(); bar == nil || !strings.HasPrefix(doc[bar.target.start:bar.target.end], "```mermaid") {
 		t.Fatalf("header AI button inside code block failed to open prompt: %+v", bar)
 	}
 	state.aiCtrl().closeAIBar()
@@ -592,7 +592,7 @@ func TestAIAssistantSummonInFlowchartAndTable(t *testing.T) {
 	if err := driver.Key(gfx.KeyRight, gfx.ModifierShift); err != nil {
 		t.Fatal(err)
 	}
-	if s, e, ok := state.aiSelectionRange(codeInputID); !ok || s >= e || !strings.HasPrefix(doc[s:e], "第一步") {
+	if s, e, ok := state.aiCtrl().aiSelectionRange(codeInputID); !ok || s >= e || !strings.HasPrefix(doc[s:e], "第一步") {
 		t.Fatalf("codeInputID selection did not map to source: %d..%d ok=%v", s, e, ok)
 	}
 
@@ -623,7 +623,7 @@ func TestAIAssistantSummonInFlowchartAndTable(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'j'); err != nil {
 		t.Fatal(err)
 	}
-	bar = state.visibleAIBar()
+	bar = state.aiCtrl().visibleAIBar()
 	if bar == nil || !strings.Contains(doc[bar.target.start:bar.target.end], "| status | active |") {
 		t.Fatalf("Cmd+J inside table did not target the table: %+v", bar)
 	}
@@ -633,7 +633,7 @@ func TestAIAssistantSummonInFlowchartAndTable(t *testing.T) {
 	}
 
 	clickID(t, driver, tableAIActionID)
-	if bar = state.visibleAIBar(); bar == nil || !strings.Contains(doc[bar.target.start:bar.target.end], "| status | active |") {
+	if bar = state.aiCtrl().visibleAIBar(); bar == nil || !strings.Contains(doc[bar.target.start:bar.target.end], "| status | active |") {
 		t.Fatalf("tableAIActionID failed to open prompt for table: %+v", bar)
 	}
 	state.aiCtrl().closeAIBar()

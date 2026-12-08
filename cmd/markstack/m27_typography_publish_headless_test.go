@@ -62,12 +62,12 @@ func TestHeadlessM27CLREQCompressionPublishPresetsAndSmartPunct(t *testing.T) {
 	}
 
 	// 2. One-click publish presets (WeChat, Zhihu, Generic) in menu + palette + execution.
-	menus := state.buildNativeMenus()
+	menus := state.menuCtrl().buildNativeMenus()
 	for _, title := range []string{"复制到公众号", "复制到知乎", "复制富文本（通用）"} {
 		if !menuContainsTitle(menus, title) {
 			t.Fatalf("native menu missing publish preset %q", title)
 		}
-		if !paletteContainsTitle(state.paletteCommands(), title) {
+		if !paletteContainsTitle(state.paletteCtrl().commands(), title) {
 			t.Fatalf("command palette missing publish preset %q", title)
 		}
 	}

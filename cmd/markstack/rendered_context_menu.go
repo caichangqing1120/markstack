@@ -414,7 +414,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		return gfx.EventResult{}
 	}
 	if event.Target == sourceID {
-		start, end, selected := state.aiSelectionRange(sourceID)
+		start, end, selected := state.aiCtrl().aiSelectionRange(sourceID)
 		point := ui.Point{X: event.X, Y: event.Y}
 		offset, ok := state.source.OffsetAt(point)
 		if selected && ok && offset >= start && offset <= end && state.ai.aiEnabled() {

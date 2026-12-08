@@ -244,7 +244,7 @@ func (state *model) openSourceLocation() {
 		return
 	}
 	a, b := location.selection.Range()
-	state.setViewMode(editMode)
+	state.cmdReg().setViewMode(editMode)
 	current.Editor.SetSelection(text.Range{Start: utf8.RuneCountInString(location.source[:a]), End: utf8.RuneCountInString(location.source[:b])})
 	state.sourceLocation = nil
 	state.deferEditingFocus()

@@ -25,7 +25,7 @@ func testEditProposal(t *testing.T, state *model, id string, start, end int, rep
 		Source: editproposal.SourceMCP, BaseHash: editproposal.ComputeHash(body), Start: start, End: end,
 		OriginalText: body[start:end], ProposedText: replacement, Status: editproposal.StatusPending, Mode: editproposal.ModeReplace,
 	}
-	if err := state.enqueueEditProposal(proposal, nil); err != nil {
+	if err := state.aiCtrl().enqueueEditProposal(proposal, nil); err != nil {
 		t.Fatal(err)
 	}
 	return proposal
@@ -49,7 +49,7 @@ func TestProposalDiffPreservesEditorEnterAndEscape(t *testing.T) {
 	if !hasText(driver, "- 旧🙂") || !hasText(driver, "+ 新🙂") || driver.Snapshot().Focused != sourceID {
 		t.Fatal("diff card did not render without moving editor focus")
 	}
-	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.proposalStatus(proposal.ID) != editproposal.StatusPending {
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.aiCtrl().proposalStatus(proposal.ID) != editproposal.StatusPending {
 		t.Fatalf("editor Escape dismissed proposal: %v", err)
 	}
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil || document.Text() != "旧🙂\n" {
@@ -63,7 +63,7 @@ func TestProposalDiffPreservesEditorEnterAndEscape(t *testing.T) {
 		t.Fatal("conflict warning missing")
 	}
 	clickID(t, driver, state.proposals.reviews[proposal.ID].buttonID(proposalDiscard))
-	if status := state.proposalStatus(proposal.ID); status != editproposal.StatusExpired {
+	if status := state.aiCtrl().proposalStatus(proposal.ID); status != editproposal.StatusExpired {
 		t.Fatalf("discarded conflict status = %q", status)
 	}
 }
@@ -87,8 +87,8 @@ func TestEditProposalCRLFBOMAndSingleUndo(t *testing.T) {
 	proposal := testEditProposal(t, state, "bom", start, start+len("旧值"), "新🙂\n第二行")
 	pumpProposal(t, driver)
 	clickID(t, driver, state.proposals.reviews[proposal.ID].buttonID(proposalReplace))
-	if document.Text() != changed || document.Editor.Selection() != (text.Range{Start: 11, End: 11}) || state.proposalStatus(proposal.ID) != editproposal.StatusAccepted {
-		t.Fatalf("application = %q, selection %+v, status %s", document.Text(), document.Editor.Selection(), state.proposalStatus(proposal.ID))
+	if document.Text() != changed || document.Editor.Selection() != (text.Range{Start: 11, End: 11}) || state.aiCtrl().proposalStatus(proposal.ID) != editproposal.StatusAccepted {
+		t.Fatalf("application = %q, selection %+v, status %s", document.Text(), document.Editor.Selection(), state.aiCtrl().proposalStatus(proposal.ID))
 	}
 	if err := state.session.Save(state.session.Active, ""); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestEditProposalRejectsCompositionReadOnlyAndSize(t *testing.T) {
 		if driver.Snapshot().Focused != sourceID || !document.Composing() || document.Editor.CommittedString() != "" {
 			t.Fatal("proposal click disturbed the composing editor")
 		}
-		if state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || !document.Composing() || document.Editor.CommittedString() != "" || state.proposalStatus(proposal.ID) != editproposal.StatusPending {
+		if state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || !document.Composing() || document.Editor.CommittedString() != "" || state.aiCtrl().proposalStatus(proposal.ID) != editproposal.StatusPending {
 			t.Fatal("proposal disturbed IME composition")
 		}
 	})
@@ -141,7 +141,7 @@ func TestEditProposalRejectsCompositionReadOnlyAndSize(t *testing.T) {
 		}
 		document := state.session.Current()
 		proposal := editproposal.Proposal{ID: "readonly", DocumentID: document.ID, Generation: state.documentGeneration(document), Path: path, Status: editproposal.StatusPending}
-		if err := state.enqueueEditProposal(proposal, nil); !errors.Is(err, workspace.ErrReadOnlyPreview) {
+		if err := state.aiCtrl().enqueueEditProposal(proposal, nil); !errors.Is(err, workspace.ErrReadOnlyPreview) {
 			t.Fatalf("read-only proposal submission returned %v", err)
 		}
 		if err := state.proposals.queue.Enqueue(proposal); err != nil {
@@ -159,7 +159,7 @@ func TestEditProposalRejectsCompositionReadOnlyAndSize(t *testing.T) {
 		}
 		document := state.session.Current()
 		proposal := testEditProposal(t, state, "size", 0, len(document.Text()), strings.Repeat("a\n", workspace.MaxDocumentSize/3))
-		if state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || document.Dirty() || document.Text() != "A\r\n" || state.proposalStatus(proposal.ID) != editproposal.StatusPending {
+		if state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || document.Dirty() || document.Text() != "A\r\n" || state.aiCtrl().proposalStatus(proposal.ID) != editproposal.StatusPending {
 			t.Fatal("proposal exceeded the saved size limit after newline normalization")
 		}
 	})
@@ -170,12 +170,12 @@ func TestEditProposalNoOpAndUnsavableText(t *testing.T) {
 	document := state.session.Current()
 	document.Replace("base")
 	same := testEditProposal(t, state, "same", 0, len("base"), "base")
-	if !state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || state.proposalStatus(same.ID) != editproposal.StatusAccepted || strings.Contains(state.toast.label, "撤销") {
+	if !state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || state.aiCtrl().proposalStatus(same.ID) != editproposal.StatusAccepted || strings.Contains(state.toast.label, "撤销") {
 		t.Fatal("an unchanged proposal claimed to create an undo step")
 	}
 	invalid := same
 	invalid.ID, invalid.ProposedText = "nul", "before\x00after"
-	if err := state.enqueueEditProposal(invalid, nil); !errors.Is(err, workspace.ErrReadOnlyEncoding) {
+	if err := state.aiCtrl().enqueueEditProposal(invalid, nil); !errors.Is(err, workspace.ErrReadOnlyEncoding) {
 		t.Fatalf("accepted NUL: %v", err)
 	}
 	testEditProposal(t, state, "bom-in-body", 0, len("base"), "\ufeffnew body")
@@ -199,7 +199,7 @@ func TestProposalScopeFollowsTabAndGeneration(t *testing.T) {
 		t.Fatal("switching tabs lost the original proposal")
 	}
 	clickID(t, driver, tabClose.At(0))
-	if state.documentGeneration(first) <= proposal.Generation || state.proposalStatus(proposal.ID) != editproposal.StatusExpired || state.session.Current() != second || second.Text() != "" {
+	if state.documentGeneration(first) <= proposal.Generation || state.aiCtrl().proposalStatus(proposal.ID) != editproposal.StatusExpired || state.session.Current() != second || second.Text() != "" {
 		t.Fatal("closing a document did not expire its proposal and invalidate its generation")
 	}
 }
@@ -217,12 +217,12 @@ func TestProposalReloadExpiresSameSourceAndCancelsStream(t *testing.T) {
 		Source: editproposal.SourceAI, BaseHash: editproposal.ComputeHash(body), Status: editproposal.StatusStreaming,
 	}
 	cancelled := 0
-	if err := state.enqueueEditProposal(proposal, func() { cancelled++ }); err != nil {
+	if err := state.aiCtrl().enqueueEditProposal(proposal, func() { cancelled++ }); err != nil {
 		t.Fatal(err)
 	}
 	state.reloadDisk(document, document.SavedRevision(), false)
-	if state.documentGeneration(document) <= proposal.Generation || state.proposalStatus(proposal.ID) != editproposal.StatusExpired ||
-		cancelled != 1 || document.Editor.CommittedString() != body || state.appendProposalDelta(proposal.ID, "late") {
+	if state.documentGeneration(document) <= proposal.Generation || state.aiCtrl().proposalStatus(proposal.ID) != editproposal.StatusExpired ||
+		cancelled != 1 || document.Editor.CommittedString() != body || state.aiCtrl().appendProposalDelta(proposal.ID, "late") {
 		t.Fatal("reload did not invalidate the proposal for a matching body")
 	}
 }
@@ -265,10 +265,10 @@ func TestProposalStreamingPreviewAndKeyboardReview(t *testing.T) {
 		Source: editproposal.SourceAI, BaseHash: editproposal.ComputeHash("base"), End: len("base"), OriginalText: "base", Status: editproposal.StatusStreaming,
 	}
 	stops := 0
-	if err := state.enqueueEditProposal(proposal, func() { stops++ }); err != nil {
+	if err := state.aiCtrl().enqueueEditProposal(proposal, func() { stops++ }); err != nil {
 		t.Fatal(err)
 	}
-	state.appendProposalDelta(proposal.ID, strings.Repeat("draft\n", 12)+"last line")
+	state.aiCtrl().appendProposalDelta(proposal.ID, strings.Repeat("draft\n", 12)+"last line")
 	pumpProposal(t, driver)
 	review := state.proposals.reviews[proposal.ID]
 	if !hasText(driver, "draft") || hasText(driver, "+ draft") || review.diff != nil {
@@ -280,12 +280,12 @@ func TestProposalStreamingPreviewAndKeyboardReview(t *testing.T) {
 	}
 	focusProposalButton(t, state, driver, review.buttonID(proposalStop))
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil || stops != 1 || review.diff == nil ||
-		state.proposalStatus(proposal.ID) != editproposal.StatusPending || state.appendProposalDelta(proposal.ID, "late") ||
+		state.aiCtrl().proposalStatus(proposal.ID) != editproposal.StatusPending || state.aiCtrl().appendProposalDelta(proposal.ID, "late") ||
 		!hasText(driver, "+ draft") || document.Editor.CommittedString() != "base" {
-		t.Fatalf("stop did not preserve the partial result for review: stops=%d status=%s err=%v", stops, state.proposalStatus(proposal.ID), err)
+		t.Fatalf("stop did not preserve the partial result for review: stops=%d status=%s err=%v", stops, state.aiCtrl().proposalStatus(proposal.ID), err)
 	}
 	focusProposalButton(t, state, driver, review.buttonID(proposalReplace))
-	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.proposalStatus(proposal.ID) != editproposal.StatusRejected || document.Text() != "base" {
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.aiCtrl().proposalStatus(proposal.ID) != editproposal.StatusRejected || document.Text() != "base" {
 		t.Fatalf("focused Escape did not reject the proposal: %v", err)
 	}
 }
@@ -329,22 +329,22 @@ func TestProposalExportRequiresConfirmation(t *testing.T) {
 		return nil
 	}
 	cancel := func(request editproposal.ExportRequest) { cancelled = append(cancelled, request) }
-	if err := state.queueExportRequest(request, confirm, cancel); err != nil {
+	if err := state.aiCtrl().queueExportRequest(request, confirm, cancel); err != nil {
 		t.Fatal(err)
 	}
 	pumpProposal(t, driver)
 	if len(confirmed) != 0 || !hasText(driver, request.RelativePath) || !hasText(driver, "PDF · 含目录 · 含页码 · compact") || driver.Snapshot().Focused != sourceID {
 		t.Fatal("export card did not display the options without exporting or moving focus")
 	}
-	clickID(t, driver, state.currentExportReview().buttonID(proposalConfirmExport))
-	if len(confirmed) != 1 || len(cancelled) != 0 || confirmed[0].ID != request.ID || state.currentExportReview() != nil {
+	clickID(t, driver, state.aiCtrl().currentExportReview().buttonID(proposalConfirmExport))
+	if len(confirmed) != 1 || len(cancelled) != 0 || confirmed[0].ID != request.ID || state.aiCtrl().currentExportReview() != nil {
 		t.Fatal("explicit confirmation did not run exactly one export")
 	}
-	if err := state.queueExportRequest(request, confirm, cancel); err != nil {
+	if err := state.aiCtrl().queueExportRequest(request, confirm, cancel); err != nil {
 		t.Fatal(err)
 	}
 	pumpProposal(t, driver)
-	clickID(t, driver, state.currentExportReview().buttonID(proposalCancelExport))
+	clickID(t, driver, state.aiCtrl().currentExportReview().buttonID(proposalCancelExport))
 	if len(confirmed) != 1 || len(cancelled) != 1 || cancelled[0].Status != editproposal.StatusCancelled {
 		t.Fatal("cancelling the request ran the export or skipped its cancel callback")
 	}

@@ -308,7 +308,7 @@ func TestNonMarkdownModeMemoryOutlineAndMenus(t *testing.T) {
 	if !state.openFile(mdPath) {
 		t.Fatal("open md failed")
 	}
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	if state.mode != renderedMode {
 		t.Fatalf("mode = %v, want renderedMode", state.mode)
 	}
@@ -331,7 +331,7 @@ func TestNonMarkdownModeMemoryOutlineAndMenus(t *testing.T) {
 	if !hasText(driver, "仅支持 Markdown / .mh 大纲") {
 		t.Fatal("outline empty-state label missing for .txt document")
 	}
-	if expItem, ok := findNativeMenuItem(state.buildNativeMenus(), "导出"); !ok || expItem.Disabled {
+	if expItem, ok := findNativeMenuItem(state.menuCtrl().buildNativeMenus(), "导出"); !ok || expItem.Disabled {
 		t.Fatalf("native Export parent menu should remain enabled for .txt/.csv: ok=%v disabled=%v", ok, expItem.Disabled)
 	}
 
@@ -344,7 +344,7 @@ func TestNonMarkdownModeMemoryOutlineAndMenus(t *testing.T) {
 	}
 
 	// Palette view switching routes through setViewMode and updates preferredMarkdownMode.
-	state.switchPaletteView(editMode)
+	state.paletteCtrl().switchView(editMode)
 	if state.mode != editMode || state.chrome.preferredMarkdownMode != editMode {
 		t.Fatalf("switchPaletteView did not update preferredMarkdownMode: mode=%v pref=%v", state.mode, state.chrome.preferredMarkdownMode)
 	}

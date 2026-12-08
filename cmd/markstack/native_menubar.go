@@ -352,14 +352,3 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 
 	return []app.Menu{fileMenu, paragraphMenu, formatMenu, viewMenu, themeMenu, helpMenu}
 }
-
-// Thin *model shims retained for external callers in unowned files/tests.
-func (state *model) currentNativeMenuKey() nativeMenuKey {
-	return menuBarController{state: state}.currentNativeMenuKey()
-}
-func (state *model) installNativeMenuBar(application *app.Application) {
-	menuBarController{state: state}.installNativeMenuBar(application)
-}
-func (state *model) buildNativeMenus() []app.Menu {
-	return menuBarController{state: state}.buildNativeMenus()
-}

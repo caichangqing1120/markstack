@@ -69,7 +69,7 @@ func TestWindowsFileMenuFlushLeftTightHeightAndBrandMark(t *testing.T) {
 		menuSpan := (lastHit.Bounds.Y + lastHit.Bounds.Height) - (topBarHeight + 4)
 		theme, _ := state.look()
 		theme.Metrics.FontSizeM = state.uiSize(13)
-		_, measuredH, _ := measureFileMenu(&canvas, theme, buildFileMenuEntries(state), 240, 340, 26, 17, float32(vp.h-topBarHeight-12))
+		_, measuredH, _ := measureFileMenu(&canvas, theme, state.menuCtrl().buildFileMenuEntries(), 240, 340, 26, 17, float32(vp.h-topBarHeight-12))
 		if gap := measuredH - menuSpan; gap < 0 || gap > 16 {
 			t.Fatalf("vp=%dx%d: unexpected bottom gap in File menu: measuredH=%v span=%v gap=%v", vp.w, vp.h, measuredH, menuSpan, gap)
 		}
@@ -188,7 +188,7 @@ func TestWindowsFileMenuSubmenusAndLabsGating(t *testing.T) {
 
 	// Windows-only file association entry must be wired into in-window File menu.
 	hasAssoc := false
-	for _, entry := range buildFileMenuEntries(state) {
+	for _, entry := range state.menuCtrl().buildFileMenuEntries() {
 		if entry.option.ID == menuFileAssocID {
 			hasAssoc = true
 			break
@@ -242,7 +242,7 @@ func TestInWindowSixMenusParityAndNoOverlap(t *testing.T) {
 	clickID(t, driver, paragraphMenuID)
 	for _, idx := range []int{31, 32} {
 		found := false
-		for _, item := range state.paragraphMenuItems() {
+		for _, item := range state.menuCtrl().paragraphMenuItems() {
 			if item.option.ID == paragraphItems.At(idx) {
 				found = true
 				break
@@ -267,7 +267,7 @@ func TestInWindowSixMenusParityAndNoOverlap(t *testing.T) {
 
 	// View Labs gating: Graph (15) & GhostText (16) hidden off, shown on
 	hasViewIdx := func(idx int) bool {
-		for _, item := range state.viewMenuOptions() {
+		for _, item := range state.menuCtrl().viewMenuOptions() {
 			if item.option.ID == viewMenuItems.At(idx) {
 				return true
 			}

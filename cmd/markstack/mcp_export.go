@@ -99,7 +99,7 @@ func (c mcpCoordinator) queueExport(args mcpArguments) mcpSnapshot {
 	}
 	request.ID, request.DocumentID = newMCPRequestID(), current.ID
 	request.Generation, request.Path = state.documentGeneration(current), current.Path
-	if err := state.proposalDocumentError(request.DocumentID, request.Generation, request.Path); err != nil {
+	if err := state.aiCtrl().proposalDocumentError(request.DocumentID, request.Generation, request.Path); err != nil {
 		return mcpSnapshot{failure: mcpProposalError(err)}
 	}
 	root, rootInfo, err := openMCPExportRoot(rootPath)
@@ -113,7 +113,7 @@ func (c mcpCoordinator) queueExport(args mcpArguments) mcpSnapshot {
 	confirm := func(accepted editproposal.ExportRequest) error {
 		return c.confirmExport(rootPath, rootInfo, accepted)
 	}
-	if err := state.queueExportRequest(request, confirm, nil); err != nil {
+	if err := state.aiCtrl().queueExportRequest(request, confirm, nil); err != nil {
 		return mcpSnapshot{failure: mcpProposalError(err)}
 	}
 	return mcpSnapshot{value: mcpObject{"requestId": request.ID, "status": request.Status}}

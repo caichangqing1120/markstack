@@ -70,7 +70,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 			state.richScrollFocus = nil
 		}
 	}
-	if pressed := canvas.Pressed(); state.proposalCardVisible() || state.visibleAIBar() != nil || pressed == sourceID || pressed == richInputID {
+	if pressed := canvas.Pressed(); state.aiCtrl().proposalCardVisible() || state.aiCtrl().visibleAIBar() != nil || pressed == sourceID || pressed == richInputID {
 		return
 	}
 	var selection text.Range
@@ -123,7 +123,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		if selection.Start == selection.End {
 			return
 		}
-		if _, _, selected := state.aiSelectionRange(tableInputID); !selected {
+		if _, _, selected := state.aiCtrl().aiSelectionRange(tableInputID); !selected {
 			return
 		}
 		clip = state.previewRect
@@ -142,7 +142,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		if selection.Start == selection.End {
 			return
 		}
-		if _, _, selected := state.aiSelectionRange(codeInputID); !selected {
+		if _, _, selected := state.aiCtrl().aiSelectionRange(codeInputID); !selected {
 			return
 		}
 		clip = state.previewRect
@@ -159,7 +159,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 	width := min(float32(268), clip.Width-8)
 	aiWidth := float32(0)
 	if state.ai.aiEnabled() {
-		if _, _, selected := state.aiSelectionRange(focus); selected {
+		if _, _, selected := state.aiCtrl().aiSelectionRange(focus); selected {
 			aiWidth = min(43, max(0, clip.Width-8-width))
 			if aiWidth < 32 {
 				aiWidth = 38
@@ -281,7 +281,7 @@ func (state *model) paintAISelectionMenu(canvas *gfx.Canvas, palette colors, cli
 		proposalLabel(canvas, palette, row.Inset(gfx.Insets{Left: 8}), label, palette.ink, 12)
 		canvas.HitWithOptions(id, row, label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 		if canvas.Clicked(id) {
-			canvas.AfterPaint(func() { state.runAISelectionAction(focus, index) })
+			canvas.AfterPaint(func() { state.aiCtrl().runAISelectionAction(focus, index) })
 		}
 	}
 }

@@ -740,7 +740,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 				canvas.LabelCenter(restoreLabel, rect, gfx.TextStyle{Size: fontSize, Color: rInk})
 				canvas.HitWithOptions(statusFormatRestoreID, rect, restoreLabel, gfx.HitOptions{Role: gfx.RoleButton})
 				if canvas.Clicked(statusFormatRestoreID) {
-					state.changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = false })
+					state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = false })
 				}
 			}
 		}

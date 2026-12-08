@@ -29,7 +29,7 @@ func TestFootnoteRoundTripJumpAndExport(t *testing.T) {
 	if !state.openFile(path) {
 		t.Fatal(state.message)
 	}
-	state.setViewMode(editMode)
+	state.cmdReg().setViewMode(editMode)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}

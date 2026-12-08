@@ -219,7 +219,7 @@ func (state *model) renderedContextCanAI(menu renderedContextMenu) bool {
 	if !state.ai.aiEnabled() {
 		return false
 	}
-	_, _, ok := state.aiContextRange(menu)
+	_, _, ok := state.aiCtrl().aiContextRange(menu)
 	return ok
 }
 
@@ -228,13 +228,13 @@ func (state *model) performContextAI(menu renderedContextMenu, index int) gfx.Ev
 	if !state.renderedContextMatches(menu) || !state.renderedContextCanAI(menu) {
 		return result
 	}
-	start, end, ok := state.aiContextRange(menu)
+	start, end, ok := state.aiCtrl().aiContextRange(menu)
 	if !ok {
 		return result
 	}
 	state.closeRenderedContextMenu()
-	state.runAIContextAction(menu.target, start, end, index)
-	if state.visibleAIBar() != nil {
+	state.aiCtrl().runAIContextAction(menu.target, start, end, index)
+	if state.aiCtrl().visibleAIBar() != nil {
 		result.Focus = aiInputID
 	}
 	return result

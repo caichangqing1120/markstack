@@ -64,7 +64,7 @@ func initFirstLaunchStarterWorkspace(state *model, docsDir string) (wsRoot, welc
 	}
 	if err := state.session.OpenMany([]string{welcomePath}); err == nil {
 		state.recordRecentFiles([]string{welcomePath})
-		state.setViewMode(renderedMode)
+		state.cmdReg().setViewMode(renderedMode)
 		state.resetDocumentView()
 		state.previewScroll = 0
 		state.focusRequest = renderedModeID
@@ -101,7 +101,7 @@ func (state *model) openWelcomeGuide() {
 		}
 	}
 	cur.ResetCleanContent(wantTitle, body)
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	state.resetDocumentView()
 	state.previewScroll = 0
 	state.focusRequest = renderedModeID

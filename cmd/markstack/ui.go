@@ -33,7 +33,7 @@ func (state *model) showTabBar() bool {
 }
 
 var chromeTooltipOptions = components.TooltipOptions{
-	Layer:    20,
+	Layer:    layerTooltip,
 	MaxWidth: 360,
 	SideOf: func(id gfx.ID) components.TooltipSide {
 		switch id {
@@ -57,7 +57,7 @@ func hasBlockingOverlay(state *model) bool {
 		state.tree.fileAction == fileActionTrashConfirm || state.media.imageInspector.open ||
 		state.media.manager.open || state.persistence.diskWatch.confirm != nil ||
 		state.quickCapture.open || state.ai.switcher.open || state.ai.mention.open ||
-		state.visibleMCPPicker() != nil || state.updates.prompt
+		state.mcpCoord().visiblePicker() != nil || state.updates.prompt
 }
 
 func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
@@ -170,11 +170,11 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintSourceLocation(canvas, palette, editorBounds)
 	state.paintDocumentFind(canvas, theme, palette, editorBounds)
 	state.paintProposalCard(canvas, palette, editorBounds)
-	state.paintAIGhostOverlay(canvas, palette, editorBounds)
-	state.paintAIBar(canvas, theme, palette, editorBounds)
-	state.paintMCPPicker(canvas, palette, editorBounds)
-	state.paintAIMentionPopup(canvas, palette, viewport)
-	state.paintAISwitcher(canvas, palette, viewport)
+	state.aiCtrl().paintAIGhostOverlay(canvas, palette, editorBounds)
+	state.aiCtrl().paintAIBar(canvas, theme, palette, editorBounds)
+	state.mcpCoord().paintPicker(canvas, palette, editorBounds)
+	state.aiCtrl().paintAIMentionPopup(canvas, palette, viewport)
+	state.aiCtrl().paintAISwitcher(canvas, palette, viewport)
 	state.paintPaneResize(canvas, size, sidebarWidth, outlineWidth, statusHeight, topBarHeight)
 	if state.focusRequest == rootSelectID && (!sidebarOpen || state.session.Root == "" || state.workspaceSearch.open) {
 		state.focusRequest = gfx.ID{}
@@ -197,7 +197,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 			state.paintRecoveryStatusWarning(canvas, palette, size, recoveryWarning)
 		}
 	} else if state.session.Current() != nil {
-		canvas.PushLayer(2)
+		canvas.PushLayer(layerStatusBar)
 		statusH := palette.scaled(statusBarHeight)
 		pillW := state.autoSavePillWidth(canvas, palette)
 		pillX := sidebarWidth + 14
@@ -226,7 +226,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	paintCrashReportModal(state, canvas, palette, viewport)
 	logStartupMeasurementIfNeeded(state)
 	state.paintLocalHistory(canvas, palette, viewport)
-	state.paintSyncConflictModal(canvas, palette, viewport)
+	state.syncCoord().paintConflictModal(canvas, palette, viewport)
 	state.paintVaultHealthModal(canvas, palette, viewport)
 	state.paintVaultGraphModal(canvas, theme, palette, viewport)
 	state.paintManuscriptBinderModal(canvas, theme, palette, viewport)
@@ -552,17 +552,12 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			state.openSettings()
 		}
 	})
-	iconButton(canvas, outlineToggleID, icons.PanelRight, "", state.keybindingHint(local("大纲与反向链接", "Outline & backlinks"), keybindings.ViewOutline), next(controlWidth), state.outline && !state.aiChat.selected, false, palette, state.toggleOutlinePane)
-	iconButton(canvas, aiChatToggleID, icons.NotebookPen, "", state.keybindingHint(local("AI 助手", "AI Assistant"), keybindings.ViewAIChat), next(controlWidth), state.outline && state.aiChat.selected, false, palette, state.toggleAIChatPanel)
+	iconButton(canvas, outlineToggleID, icons.PanelRight, "", state.keybindingHint(local("大纲与反向链接", "Outline & backlinks"), keybindings.ViewOutline), next(controlWidth), state.outline && !state.aiChat.selected, false, palette, state.aiCtrl().toggleOutlinePane)
+	iconButton(canvas, aiChatToggleID, icons.NotebookPen, "", state.keybindingHint(local("AI 助手", "AI Assistant"), keybindings.ViewAIChat), next(controlWidth), state.outline && state.aiChat.selected, false, palette, state.aiCtrl().toggleAIChatPanel)
 }
 
-// Thin *model shims retained for external callers in unowned files/tests.
-func (state *model) canUseViewMode(mode viewMode) bool {
-	return commandRegistry{state: state}.canUseViewMode(mode)
-}
-
-func (state *model) setViewMode(mode viewMode) {
-	commandRegistry{state: state}.setViewMode(mode)
+func (state *model) cmdReg() commandRegistry {
+	return commandRegistry{state: state}
 }
 
 func (state *chromePopoverState) toggleFilePopover(export bool, anchor ui.Rect) {
@@ -691,7 +686,7 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 	width, height, rowH := measureFileMenu(canvas, theme, entries, 224, max(224, viewport.Width-8), 26, 21, availH)
 	anchor := state.chrome.fileMenuAnchor
 	box := ui.Rect{X: max(4, min(anchor.X+anchor.Width-width, viewport.Width-width-4)), Y: topBarHeight + 4, Width: width, Height: height}
-	options := components.DropdownMenuOptions{Layer: 9, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.chrome.fileMenuScroll, RowHeight: rowH}
+	options := components.DropdownMenuOptions{Layer: layerDropdownMenu, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.chrome.fileMenuScroll, RowHeight: rowH}
 	if state.pendingCompositionFocus().IsZero() {
 		options.Scope = fileMenuScope
 	}
@@ -717,11 +712,6 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 			entry.action()
 		}
 	}
-}
-
-// Thin shim retained for tests in unowned files.
-func buildFileMenuEntries(state *model) []fileMenuEntry {
-	return menuBarController{state: state}.buildFileMenuEntries()
 }
 
 func (m menuBarController) buildFileMenuEntries() []fileMenuEntry {
@@ -855,7 +845,7 @@ func (m menuBarController) paintFileSubmenu(canvas *gfx.Canvas, theme ui.Theme, 
 	subBox := ui.Rect{X: x, Y: y, Width: width, Height: height}
 	options := components.DropdownMenuOptions{
 		ID:        trigger,
-		Layer:     10,
+		Layer:     layerDropdownSubmenu,
 		Viewport:  viewport,
 		Scroll:    &state.chrome.fileMenuSubScroll,
 		Submenu:   true,
@@ -904,7 +894,7 @@ func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, vie
 	anchor := state.chrome.fileMenuAnchor
 	box := ui.Rect{X: max(4, min(anchor.X, viewport.Width-width-4)), Y: topBarHeight + 4, Width: width, Height: height}
 	compositionFocus := state.pendingCompositionFocus()
-	options := components.DropdownMenuOptions{Layer: 9, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.chrome.fileMenuScroll, RowHeight: rowH}
+	options := components.DropdownMenuOptions{Layer: layerDropdownMenu, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.chrome.fileMenuScroll, RowHeight: rowH}
 	if compositionFocus == (gfx.ID{}) {
 		options.Scope = fileMenuScope
 	}

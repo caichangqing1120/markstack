@@ -386,11 +386,11 @@ func newConfig(state *model) app.Config {
 		}
 		switch context.ID {
 		case aiChatInputID:
-			if state.aiChatVisible() && state.ai.aiEnabled() {
-				return state.aiChatTextInput()
+			if state.aiCtrl().aiChatVisible() && state.ai.aiEnabled() {
+				return state.aiCtrl().aiChatTextInput()
 			}
 		case aiInputID:
-			if bar := state.visibleAIBar(); bar != nil {
+			if bar := state.aiCtrl().visibleAIBar(); bar != nil {
 				bar.input.State = app.TextStateOf(bar.editor)
 				return &bar.input
 			}
@@ -622,10 +622,10 @@ func runApp(state *model) error {
 		var canvas gfx.Canvas
 		_, err := application.OpenWindow(newConfig(state), &canvas)
 		if err == nil {
-			state.installNativeMenuBar(application)
+			state.menuCtrl().installNativeMenuBar(application)
 			state.installGlobalQuickCapture()
 			state.startUpdateCheckOnLaunch()
-			application.Post(state.startConfiguredMCPServer)
+			application.Post(state.mcpCoord().startConfiguredServer)
 		} else {
 			state.shutdownBackground()
 		}
@@ -712,7 +712,7 @@ func runMain() error {
 	}
 	state.imageHost.loadImageHost()
 	state.sync.loadSyncBackup()
-	state.loadAIConfig()
+	state.mcpCoord().loadAIConfig()
 	state.configureUpdates()
 	if recoveryEnabled() {
 		store, err := defaultRecoveryStore()

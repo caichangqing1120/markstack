@@ -175,7 +175,7 @@ func TestRedesignNativeMenuBarStructure(t *testing.T) {
 	state := newModel()
 	for _, lang := range []string{"zh-CN", "en"} {
 		state.preferences.Language = lang
-		menus := state.buildNativeMenus()
+		menus := state.menuCtrl().buildNativeMenus()
 		if len(menus) != 6 {
 			t.Fatalf("lang=%s native menus=%d, want 6", lang, len(menus))
 		}
@@ -259,7 +259,7 @@ func TestRedesignNativeMenuBarShortcutsAndLiveSync(t *testing.T) {
 		return app.MenuBarItem{}, false
 	}
 
-	menus := state.buildNativeMenus()
+	menus := state.menuCtrl().buildNativeMenus()
 	expected := map[string]keybindings.Action{
 		"新建文档":       keybindings.FileNew,
 		"保存":         keybindings.FileSave,
@@ -293,17 +293,17 @@ func TestRedesignNativeMenuBarShortcutsAndLiveSync(t *testing.T) {
 	}
 
 	// Verify live shortcut customization updates nativeMenuKey and menu chord
-	beforeKey := state.currentNativeMenuKey()
+	beforeKey := state.menuCtrl().currentNativeMenuKey()
 	customChord := keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierAlt, Char: 'm'}
 	updated, err := state.preferences.Shortcuts.Bind(keybindings.ViewSidebar, customChord)
 	if err != nil {
 		t.Fatal(err)
 	}
 	state.preferences.Shortcuts = updated
-	if afterKey := state.currentNativeMenuKey(); afterKey == beforeKey {
+	if afterKey := state.menuCtrl().currentNativeMenuKey(); afterKey == beforeKey {
 		t.Fatal("customizing shortcut did not invalidate nativeMenuKey")
 	}
-	it, ok := findItem(state.buildNativeMenus(), "显示侧边栏")
+	it, ok := findItem(state.menuCtrl().buildNativeMenus(), "显示侧边栏")
 	if !ok || it.Shortcut != customChord {
 		t.Fatalf("updated native menu sidebar shortcut=%+v want %+v", it.Shortcut, customChord)
 	}

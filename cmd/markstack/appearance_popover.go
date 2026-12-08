@@ -95,7 +95,7 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 		{popLightID, "false", local("浅色", "Light"), local("浅色模式", "Light appearance")},
 		{popDarkID, "true", local("深色", "Dark"), local("深色模式", "Dark appearance")},
 	}, true, palette, func(value string) {
-		state.changeFormatPreference(func(next *session.Preferences) { next.Dark = value == "true" })
+		state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.Dark = value == "true" })
 	})
 	curY += 40
 
@@ -131,7 +131,7 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 		canvas.HitWithOptions(id, cell, local(item.zh, item.en), gfx.HitOptions{Role: gfx.RoleButton, Selected: active})
 		if canvas.Clicked(id) {
 			key := item.key
-			state.changeFormatPreference(func(next *session.Preferences) { next.ReadingTheme = key })
+			state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.ReadingTheme = key })
 		}
 	}
 	curY += 2*cardH + gap + 12
@@ -164,7 +164,7 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 		{popLineStandardID, "standard", local("标准", "Normal"), ""},
 		{popLineRelaxedID, "relaxed", local("宽松", "Loose"), ""},
 	}, true, palette, func(value string) {
-		state.changeFormatPreference(func(next *session.Preferences) { next.LineSpacing = value })
+		state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.LineSpacing = value })
 	})
 	curY += 36
 
@@ -174,7 +174,7 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 		{popWidthWideID, "wide", local("宽屏", "Wide"), ""},
 		{popWidthFullID, "full", local("全宽", "Full"), ""},
 	}, true, palette, func(value string) {
-		state.changeFormatPreference(func(next *session.Preferences) { next.EditorWidth = value })
+		state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.EditorWidth = value })
 	})
 	curY += 38
 
@@ -192,7 +192,7 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 		curY += 32
 	}
 	quickToggle(popFormatBarToggleID, local("格式工具栏", "Formatting toolbar"), !prefs.HideFormatBar, func() {
-		state.changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = !next.HideFormatBar })
+		state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = !next.HideFormatBar })
 	})
 	quickToggle(popTypewriterToggleID, local("打字机模式", "Typewriter mode"), prefs.TypewriterMode, func() {
 		state.toggleWritingMode(true)
@@ -201,7 +201,7 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 		state.toggleWritingMode(false)
 	})
 	quickToggle(popCJKSpacingToggleID, local("中英微字距", "CJK micro-spacing"), prefs.CJKVisualSpacing, func() {
-		state.changeFormatPreference(func(next *session.Preferences) { next.CJKVisualSpacing = !next.CJKVisualSpacing })
+		state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.CJKVisualSpacing = !next.CJKVisualSpacing })
 	})
 }
 

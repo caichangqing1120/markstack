@@ -130,16 +130,16 @@ func (state *model) runWorkspacePrompt(wp WorkspacePrompt) {
 
 	if wp.Mode == "chat" || cur == nil || cur.Kind != workspace.MarkdownKind || cur.ReadOnly() {
 		state.outline = true
-		state.selectRightPane("ai")
+		state.aiCtrl().selectRightPane("ai")
 		state.aiChat.editor = text.NewEditor("")
-		state.sendAIChat(expanded)
+		state.aiCtrl().sendAIChat(expanded)
 		return
 	}
 
 	// Proposal mode: edit selection if non-empty, otherwise full document
-	target, committed, err := state.prepareAITarget()
+	target, committed, err := state.aiCtrl().prepareAITarget()
 	if err != nil {
-		state.aiFeedback(err)
+		state.aiCtrl().aiFeedback(err)
 		return
 	}
 	startB, endB := 0, len(committed)
@@ -155,7 +155,7 @@ func (state *model) runWorkspacePrompt(wp WorkspacePrompt) {
 		}
 	}
 	target.start, target.end = startB, endB
-	state.runAI(aiRunParams{
+	state.aiCtrl().runAI(aiRunParams{
 		Target:      target,
 		Instruction: expanded,
 		WholeDoc:    wholeDoc,

@@ -299,13 +299,13 @@ func (ctrl aiController) openAIBar(target aiTarget, focus gfx.ID) {
 		event.Apply(bar.editor)
 		value := bar.editor.CommittedString()
 		_, composing := bar.editor.Composition()
-		if !composing && len(value) > len(previous) && ctrl.state.mcpResourcesEnabled() && ctrl.state.session.Root == "" {
+		if !composing && len(value) > len(previous) && ctrl.state.mcpCoord().resourcesEnabled() && ctrl.state.session.Root == "" {
 			caret := bar.editor.Caret()
 			offset := byteOffsetOfRune(value, caret)
 			if offset > 0 && value[offset-1] == '@' {
 				bar.editor.SetSelection(text.Range{Start: caret - 1, End: caret})
 				bar.editor.Insert("")
-				ctrl.state.openMCPReferencePicker(bar)
+				ctrl.state.mcpCoord().openReferencePicker(bar)
 			}
 		} else if !composing && ctrl.state.session.Root != "" {
 			ctrl.syncAIMentionFromEditor(aiInputID, bar, bar.editor)
@@ -369,7 +369,7 @@ func (ctrl aiController) sendAIBar() {
 		ctrl.state.ai.closeAIMention()
 		ctrl.closeAIBar()
 		if ctrl.state.mcp.picker != nil && ctrl.state.mcp.picker.bar == bar {
-			ctrl.state.closeMCPPicker()
+			ctrl.state.mcpCoord().closePicker()
 		}
 	}
 }
@@ -417,7 +417,7 @@ func (ctrl aiController) paintAIBar(canvas *gfx.Canvas, theme ui.Theme, palette 
 		y = min(y, ctrl.state.rich.rect.Y+ctrl.state.rich.rect.Height+8)
 	}
 	box := ui.Rect{X: editor.X + (editor.Width-width)/2, Y: max(editor.Y+4, y), Width: width, Height: height}
-	canvas.PushLayer(10)
+	canvas.PushLayer(layerAIPromptBar)
 	defer canvas.PopLayer()
 	canvas.Block(box)
 	paintPopoverSurface(canvas, palette, box)
@@ -471,8 +471,8 @@ func (ctrl aiController) paintAIBar(canvas *gfx.Canvas, theme ui.Theme, palette 
 	x := inner.X + inner.Width - actionWidth
 	paintAIButton(canvas, palette, aiSendID, ctrl.state.local("发送", "Send"), ui.Rect{X: x, Y: buttonY, Width: actionWidth, Height: 24}, true, ctrl.sendAIBar)
 	paintAIButton(canvas, palette, aiCancelID, ctrl.state.local("取消", "Cancel"), ui.Rect{X: x - actionWidth - 3, Y: buttonY, Width: actionWidth, Height: 24}, false, func() { ctrl.closeAIBar() })
-	if ctrl.state.mcpResourcesEnabled() {
-		paintAIButton(canvas, palette, aiReferencesID, ctrl.state.local("@ 引用资源", "@ Resources"), ui.Rect{X: inner.X, Y: buttonY, Width: max(1, min(120, inner.Width-2*actionWidth-8)), Height: 24}, false, func() { ctrl.state.openMCPReferencePicker(bar) })
+	if ctrl.state.mcpCoord().resourcesEnabled() {
+		paintAIButton(canvas, palette, aiReferencesID, ctrl.state.local("@ 引用资源", "@ Resources"), ui.Rect{X: inner.X, Y: buttonY, Width: max(1, min(120, inner.Width-2*actionWidth-8)), Height: 24}, false, func() { ctrl.state.mcpCoord().openReferencePicker(bar) })
 	}
 }
 

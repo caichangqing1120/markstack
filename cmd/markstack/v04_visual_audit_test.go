@@ -147,7 +147,7 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 
 	// 4. AI Chat Panel with Highlighted Code Card, Reasoning Drawer, Retry & Selection Toggle
 	clickID(t, driver, outlineToggleID)
-	state.selectRightPane("ai")
+	state.aiCtrl().selectRightPane("ai")
 	state.aiChat.includeSelection = true
 	state.aiChat.messages = []aiChatMessage{
 		{role: "user", text: "给我一个 Go HTTP 健康检查示例"},
@@ -164,11 +164,11 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 	state.outline = false
 
 	// 5. Command Palette # Heading Navigation
-	state.openPalette(true, gfx.ID{})
+	state.paletteCtrl().open(true, gfx.ID{})
 	state.palette.query = text.NewEditor("#")
-	state.filterPalette()
+	state.paletteCtrl().filter()
 	capture("16-v04-command-headings-light", false)
-	state.finishPalette(-1)
+	state.paletteCtrl().finish(-1)
 
 	// 6. Shortcut Recording State + Prominent Top Banner (Light & Dark + Error)
 	state.openSettingsSection(settingsShortcuts)

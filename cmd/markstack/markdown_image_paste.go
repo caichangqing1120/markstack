@@ -65,8 +65,8 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 			state.selection = renderedSelection{}
 		}
 	}()
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextMoveWordRight || event.Command == app.TextMoveLineEnd) && state.ghostSuggestionValid() {
-		if state.acceptAIGhost(true) {
+	if event.Kind == app.TextCommandEvent && (event.Command == app.TextMoveWordRight || event.Command == app.TextMoveLineEnd) && state.aiCtrl().ghostSuggestionValid() {
+		if state.aiCtrl().acceptAIGhost(true) {
 			return app.TextStateOf(current.Editor), nil
 		}
 	}
@@ -116,7 +116,7 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 		if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
 			current.Editor.Insert(current.Newline())
 			state.checkWikiLinkTrigger()
-			state.onEditorTypingForGhost()
+			state.aiCtrl().onEditorTypingForGhost()
 			return app.TextStateOf(current.Editor), nil
 		}
 		if (event.Kind == app.TextPaste || event.Kind == app.TextInsert) && strings.ContainsAny(event.Text, "\r\n") {
@@ -125,7 +125,7 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 	}
 	event.Apply(current.Editor)
 	state.checkWikiLinkTrigger()
-	state.onEditorTypingForGhost()
+	state.aiCtrl().onEditorTypingForGhost()
 	return app.TextStateOf(current.Editor), nil
 }
 

@@ -76,13 +76,13 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 	if state.preferences.Labs != (session.LabsFlags{}) {
 		t.Fatalf("expected all Labs default false, got %+v", state.preferences.Labs)
 	}
-	menusOff := state.buildNativeMenus()
+	menusOff := state.menuCtrl().buildNativeMenus()
 	for _, title := range []string{"知识图谱", "CSV / TSV", "幽灵续写"} {
 		if menuContainsTitle(menusOff, title) {
 			t.Fatalf("expected native menu to hide %q when Labs is off", title)
 		}
 	}
-	cmdsOff := state.paletteCommands()
+	cmdsOff := state.paletteCtrl().commands()
 	for _, title := range []string{"知识图谱", "CSV / TSV", "MCP："} {
 		if paletteContainsTitle(cmdsOff, title) {
 			t.Fatalf("expected command palette to hide %q when Labs is off", title)
@@ -96,15 +96,15 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 	}
 
 	// GhostText OFF: request & Alt+Space trigger are no-ops.
-	if state.requestAIGhostCompletion() {
+	if state.aiCtrl().requestAIGhostCompletion() {
 		t.Fatal("ghost completion unexpectedly started while disabled")
 	}
-	if res := state.onAIGhostKey(gfx.KeyEvent{Key: gfx.KeySpace, Modifiers: gfx.ModifierAlt}); res.Handled {
+	if res := state.aiCtrl().onAIGhostKey(gfx.KeyEvent{Key: gfx.KeySpace, Modifiers: gfx.ModifierAlt}); res.Handled {
 		t.Fatal("ghost completion shortcut unexpectedly handled while disabled")
 	}
 
 	// MCP OFF: applyMCPServer binds no port, settingsMCP redirects to settingsLabs.
-	state.applyMCPServer(0, true)
+	state.mcpCoord().applyServer(0, true)
 	if state.mcp.server != nil {
 		t.Fatal("MCP HTTP server started while Labs.MCPServer is off")
 	}
@@ -157,13 +157,13 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 	}
 	state.changeSettings(next)
 
-	menusOn := state.buildNativeMenus()
+	menusOn := state.menuCtrl().buildNativeMenus()
 	for _, title := range []string{"知识图谱", "CSV / TSV", "幽灵续写"} {
 		if !menuContainsTitle(menusOn, title) {
 			t.Fatalf("expected native menu to show %q when Labs is on", title)
 		}
 	}
-	cmdsOn := state.paletteCommands()
+	cmdsOn := state.paletteCtrl().commands()
 	for _, title := range []string{"知识图谱", "CSV / TSV", "MCP："} {
 		if !paletteContainsTitle(cmdsOn, title) {
 			t.Fatalf("expected command palette to show %q when Labs is on", title)

@@ -75,7 +75,7 @@ func TestHeadlessSpellUnderlineReplaceUndoAndDict(t *testing.T) {
 	doc.ResetCleanContent("mixed.md", "使用Go编写recieve函数与 `recieve` 代码。\n")
 
 	// Verify Source Mode (editMode) wavy underline decorations + source spell target resolution!
-	state.setViewMode(editMode)
+	state.cmdReg().setViewMode(editMode)
 	state.aux.spellDrawCount = 0
 	pumpUntilSpell(1)
 	assertV05LayoutClean(t, hs, driver, state, "spell-underline-source-mode")
@@ -97,7 +97,7 @@ func TestHeadlessSpellUnderlineReplaceUndoAndDict(t *testing.T) {
 	if got := doc.Text(); got != "使用Go编写recieve函数与 `recieve` 代码。\n" {
 		t.Fatalf("Undo did not restore original source text: %q", got)
 	}
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	doc.ResetCleanContent("note.md", "中文段落 hello recieve world。\n")
 	pumpUntilSpell(1)
 
@@ -190,7 +190,7 @@ func TestHeadlessCrashRecoveryBannerRedactionAndDiagnostics(t *testing.T) {
 	if !strings.Contains(rep, "zero document content") || !strings.Contains(rep, "Recorded crashes: 1") {
 		t.Fatalf("unexpected diagnostic report:\n%s", rep)
 	}
-	if !menuContainsTitle(state.buildNativeMenus(), "反馈问题") {
+	if !menuContainsTitle(state.menuCtrl().buildNativeMenus(), "反馈问题") {
 		t.Fatal("expected Help -> Feedback item in native menu")
 	}
 

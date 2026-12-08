@@ -90,14 +90,14 @@ func streamAIProposal(ctx context.Context, cfg aiclient.Config, manager *mcpclie
 }
 
 func (c mcpCoordinator) openReferencePicker(bar *aiPromptBar) {
-	if c.state.visibleAIBar() == bar && bar != nil {
+	if c.state.aiCtrl().visibleAIBar() == bar && bar != nil {
 		c.openPicker(bar.target, bar, aiInputID)
 	}
 }
 
 func (c mcpCoordinator) openAIChatPicker() {
 	state := c.state
-	if !state.aiChatVisible() || state.aiChat.aiChatComposing() {
+	if !state.aiCtrl().aiChatVisible() || state.aiChat.aiChatComposing() {
 		return
 	}
 	if current := state.session.Current(); current != nil {
@@ -107,9 +107,9 @@ func (c mcpCoordinator) openAIChatPicker() {
 
 func (c mcpCoordinator) openInsertPicker() {
 	state := c.state
-	target, committed, err := state.prepareAITarget()
+	target, committed, err := state.aiCtrl().prepareAITarget()
 	if err != nil {
-		state.aiFeedback(err)
+		state.aiCtrl().aiFeedback(err)
 		return
 	}
 	document := state.session.Current()
@@ -118,7 +118,7 @@ func (c mcpCoordinator) openInsertPicker() {
 		focus = state.focusRequest
 	}
 	position := byteOffsetOfRune(committed, document.Editor.Selection().End)
-	if _, end, ok := state.aiSelectionRange(focus); ok {
+	if _, end, ok := state.aiCtrl().aiSelectionRange(focus); ok {
 		position = end
 	} else if state.mode == renderedMode {
 		position = state.captureViewTarget(document).Selection.Head
@@ -143,7 +143,7 @@ func (c mcpCoordinator) openPicker(target aiTarget, bar *aiPromptBar, focus gfx.
 	state.mcp.picker = picker
 	state.invalidator.Invalidate()
 	manager := state.mcp.clientManager
-	if !state.startAIMCPWork(func(lifetime context.Context) {
+	if !state.aiCtrl().startAIMCPWork(func(lifetime context.Context) {
 		stop := context.AfterFunc(lifetime, cancel)
 		defer stop()
 		items, err := manager.ListAllResources(ctx)
@@ -166,7 +166,7 @@ func (c mcpCoordinator) visiblePicker() *mcpResourcePicker {
 	state := c.state
 	picker := state.mcp.picker
 	if picker != nil && c.resourcesEnabled() && !state.settingsOpen && state.palette.query == nil && state.session.Pending() == nil {
-		if picker.returnFocus == aiChatInputID && !state.aiChatVisible() {
+		if picker.returnFocus == aiChatInputID && !state.aiCtrl().aiChatVisible() {
 			return nil
 		}
 		if current := state.session.Current(); current != nil && picker.target.documentID == current.ID && picker.target.generation == state.runtime.docGenerations[current.ID] {
@@ -185,7 +185,7 @@ func (c mcpCoordinator) closePicker() gfx.ID {
 	}
 	picker.cancel()
 	focus := picker.returnFocus
-	if focus == aiInputID && state.visibleAIBar() != picker.bar {
+	if focus == aiInputID && state.aiCtrl().visibleAIBar() != picker.bar {
 		if picker.bar != nil {
 			focus = picker.bar.returnFocus
 		} else {
@@ -223,7 +223,7 @@ func (c mcpCoordinator) chooseResource(picker *mcpResourcePicker, index int) {
 	if name == "" {
 		name = item.URI
 	}
-	if picker.bar != nil && state.visibleAIBar() != picker.bar {
+	if picker.bar != nil && state.aiCtrl().visibleAIBar() != picker.bar {
 		c.closePicker()
 		return
 	}
@@ -233,24 +233,24 @@ func (c mcpCoordinator) chooseResource(picker *mcpResourcePicker, index int) {
 	}
 	manager := state.mcp.clientManager
 	c.closePicker()
-	state.startAIMCPWork(func(ctx context.Context) {
+	state.aiCtrl().startAIMCPWork(func(ctx context.Context) {
 		content, err := manager.ReadResource(ctx, item.ServerID, item.URI)
 		_ = state.dispatchUI(ctx, func() {
 			if err != nil {
-				state.aiFeedback(err)
+				state.aiCtrl().aiFeedback(err)
 				return
 			}
-			proposal, _, err := state.newAIProposal(picker.target, editproposal.SourceMCPResource)
+			proposal, _, err := state.aiCtrl().newAIProposal(picker.target, editproposal.SourceMCPResource)
 			if err == nil {
 				proposal.Status, proposal.Mode, proposal.ProposedText = editproposal.StatusPending, editproposal.ModeInsertAfter, content.Text
 				proposal.Summary = boundedProposalLabel(name)
 				if content.Truncated {
 					proposal.Summary += state.local(" · 资源已截断", " · resource truncated")
 				}
-				err = state.enqueueEditProposal(proposal, nil)
+				err = state.aiCtrl().enqueueEditProposal(proposal, nil)
 			}
 			if err != nil {
-				state.aiFeedback(err)
+				state.aiCtrl().aiFeedback(err)
 			}
 		})
 	})
@@ -314,7 +314,7 @@ func (c mcpCoordinator) paintPicker(canvas *gfx.Canvas, palette colors, editor u
 	height := 78 + 28*float32(max(1, count))
 	box := ui.Rect{X: editor.X + (editor.Width-width)/2, Y: editor.Y + max(6, (editor.Height-height)/2-32), Width: width, Height: height}
 	picker.rect = box
-	canvas.PushLayer(13)
+	canvas.PushLayer(layerMCPPicker)
 	defer canvas.PopLayer()
 	canvas.Block(box)
 	paintPopoverSurface(canvas, palette, box)

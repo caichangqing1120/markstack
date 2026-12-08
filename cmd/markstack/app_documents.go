@@ -127,7 +127,7 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 				return
 			}
 			state.persistence.recordLocalSnapshot(current)
-			state.scheduleAutoSync()
+			state.syncCoord().scheduleAutoSync()
 			state.message = state.local("已保存 ", "Saved ") + current.Title
 			state.showToast("已保存", "Saved")
 			state.recordRecentFile(current.Path)
@@ -142,7 +142,7 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 	} else {
 		state.media.commitPendingImageRenames(state.session.Current().ID)
 		state.persistence.recordLocalSnapshot(state.session.Current())
-		state.scheduleAutoSync()
+		state.syncCoord().scheduleAutoSync()
 		state.message = state.local("已保存 ", "Saved ") + state.session.Current().Title
 		state.showToast("已保存", "Saved")
 		state.recordRecentFile(state.session.Current().Path)
@@ -194,7 +194,7 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 	}
 	if decision == session.Save && confirmation.Document.Path != "" {
 		state.media.commitPendingImageRenames(confirmation.Document.ID)
-		state.scheduleAutoSync()
+		state.syncCoord().scheduleAutoSync()
 		state.recordRecentFile(confirmation.Document.Path)
 	}
 	if decision == session.Discard {
@@ -333,7 +333,7 @@ func (state *model) resetDocumentView() {
 			}
 		} else if current.Kind == workspace.MarkdownKind && state.chrome.forcedSourceMode {
 			state.chrome.forcedSourceMode = false
-			if state.chrome.hasPreferredMarkdownMode && state.canUseViewMode(state.chrome.preferredMarkdownMode) {
+			if state.chrome.hasPreferredMarkdownMode && state.cmdReg().canUseViewMode(state.chrome.preferredMarkdownMode) {
 				state.mode = state.chrome.preferredMarkdownMode
 			}
 		} else if current.Kind == workspace.RichHTMLKind {

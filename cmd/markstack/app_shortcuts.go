@@ -105,7 +105,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 				return gfx.EventResult{Handled: true}
 			}
 		}
-		return state.openPalette(state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event), event.Target)
+		return state.paletteCtrl().open(state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event), event.Target)
 	}
 	if state.palette.query != nil {
 		return gfx.EventResult{}
@@ -117,7 +117,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	primary := primaryModifier()
 	key := strings.ToLower(event.Text)
 	action := state.preferences.Shortcuts.Resolve(event, state.shortcutContext(event.Target))
-	if event.Target == aiChatInputID && state.aiChatVisible() {
+	if event.Target == aiChatInputID && state.aiCtrl().aiChatVisible() {
 		if _, composing := state.aiChat.editor.Composition(); composing {
 			return gfx.EventResult{}
 		}
@@ -128,9 +128,9 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 		state.chrome.fileMenuOpen = false
 		if action == keybindings.AIQuickPrompt {
-			state.openAIQuickPromptAt(event.Target)
+			state.aiCtrl().openAIQuickPromptAt(event.Target)
 		} else {
-			state.toggleAIChatPanel()
+			state.aiCtrl().toggleAIChatPanel()
 		}
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
@@ -205,19 +205,19 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		state.chrome.fileMenuOpen = false
 		switch action {
 		case keybindings.ViewRendered:
-			state.setViewMode(renderedMode)
+			state.cmdReg().setViewMode(renderedMode)
 			if state.mode == renderedMode {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 			}
 		case keybindings.ViewSource:
-			state.setViewMode(editMode)
+			state.cmdReg().setViewMode(editMode)
 			if state.mode == editMode {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
 			}
 		case keybindings.ViewSplit:
-			state.setViewMode(splitMode)
+			state.cmdReg().setViewMode(splitMode)
 		case keybindings.ViewRead:
-			state.setViewMode(readMode)
+			state.cmdReg().setViewMode(readMode)
 		}
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -234,7 +234,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 		}
 		state.chrome.fileMenuOpen = false
-		state.toggleOutlinePane()
+		state.aiCtrl().toggleOutlinePane()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if action == keybindings.WritingTypewriter || action == keybindings.WritingFocus {

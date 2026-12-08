@@ -376,7 +376,7 @@ func (ctrl aiController) paintAISwitcher(canvas *gfx.Canvas, palette colors, vie
 	box := ui.Rect{X: boxX, Y: boxY, Width: width, Height: wantH}
 	sw.rect = box
 
-	canvas.PushLayer(11)
+	canvas.PushLayer(layerAISwitcher)
 	defer canvas.PopLayer()
 	canvas.HitWithOptions(aiSwitcherBackdropID, viewport, "", gfx.HitOptions{SkipFocus: true})
 	canvas.Block(box)

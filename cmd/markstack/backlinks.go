@@ -143,9 +143,9 @@ func (state *model) paintRightPane(canvas *gfx.Canvas, theme ui.Theme, palette c
 		{backlinksTabID, "backlinks", state.local("反链", "Links"), "反向链接 / Backlinks"},
 		{tagsTabID, "tags", state.local("标签", "Tags"), "标签 / Tags"},
 		{aiChatTabID, "ai", "AI", state.local("AI 助手", "AI Assistant")},
-	}, true, palette, state.selectRightPane)
+	}, true, palette, state.aiCtrl().selectRightPane)
 	if state.aiChat.selected {
-		state.paintAIChat(canvas, palette, bounds)
+		state.aiCtrl().paintAIChat(canvas, palette, bounds)
 		return
 	}
 	if state.panels.backlinks.selected {

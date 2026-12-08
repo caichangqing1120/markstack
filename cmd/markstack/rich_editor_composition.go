@@ -117,8 +117,8 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 }
 
 func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, error) {
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextMoveWordRight || event.Command == app.TextMoveLineEnd) && state.ghostSuggestionValid() {
-		if state.acceptAIGhost(true) {
+	if event.Kind == app.TextCommandEvent && (event.Command == app.TextMoveWordRight || event.Command == app.TextMoveLineEnd) && state.aiCtrl().ghostSuggestionValid() {
+		if state.aiCtrl().acceptAIGhost(true) {
 			return state.rich.m2TextResult(), nil
 		}
 	}
@@ -482,7 +482,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			}
 		}
 		state.checkWikiLinkTrigger()
-		state.onEditorTypingForGhost()
+		state.aiCtrl().onEditorTypingForGhost()
 		if _, pending := rich.input.Composition(); !pending && (previous != rich.input.String() || composing && rich.block.Visible != rich.input.String()) {
 			if event.Kind == app.TextInsert && !composing && state.updateM2Typing(beforeSelection.End) {
 				return state.rich.m2TextResult(), nil

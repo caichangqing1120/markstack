@@ -120,7 +120,7 @@ func (ctrl aiController) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar
 			break
 		}
 	}
-	if rawQuery == "" && ctrl.state.mcpResourcesEnabled() {
+	if rawQuery == "" && ctrl.state.mcpCoord().resourcesEnabled() {
 		items = append(items, aiMentionCandidate{
 			Capsule:  aiVaultCapsule{Label: ctrl.state.local("外部 MCP 资源…", "External MCP resources…")},
 			SubLabel: "MCP",
@@ -181,9 +181,9 @@ func (ctrl aiController) acceptAIMention(index int) bool {
 
 	if cand.IsMCP {
 		if m.target == aiInputID && m.bar != nil {
-			ctrl.state.openMCPReferencePicker(m.bar)
+			ctrl.state.mcpCoord().openReferencePicker(m.bar)
 		} else if m.target == aiChatInputID {
-			ctrl.state.openAIChatMCPPicker()
+			ctrl.state.mcpCoord().openAIChatPicker()
 		}
 		return true
 	}
@@ -250,7 +250,7 @@ func (ctrl aiController) paintAIMentionPopup(canvas *gfx.Canvas, palette colors,
 	anchor := ctrl.aiMentionAnchorRect(viewport, boxW, boxH)
 	ctrl.state.ai.mention.rect = anchor
 
-	canvas.PushLayer(18)
+	canvas.PushLayer(layerAIMentionPopup)
 	defer canvas.PopLayer()
 	canvas.Block(anchor)
 	paintPopoverSurface(canvas, palette, anchor)

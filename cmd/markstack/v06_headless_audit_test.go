@@ -95,7 +95,7 @@ func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 
 	m5OpenWorkspace(t, driver, wsRoot)
 	m5OpenFile(t, driver, indexPath)
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	assertV05LayoutClean(t, hs, driver, state, "v06-systems-initial")
 
 	// Verify ![[assets/badge.png|Badge]] is NOT treated as orphan while unused-orphan.png IS flagged!
@@ -186,7 +186,7 @@ func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 		t.Fatal(err)
 	}
 	m5OpenFile(t, driver, scratchNote)
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	assertV05LayoutClean(t, hs, driver, state, "before-csv-paste")
 	// Move caret to end and paste CSV via pasteClipboardAsMarkdown / handleRenderedPaste
 	cur := state.session.Current()
@@ -211,10 +211,10 @@ func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 	}
 
 	// 7. Verify MCP audit_workspace_health (read-only) + propose_workspace_changeset (write-gated) over RunStdioBridge!
-	state.loadAIConfig()
+	state.mcpCoord().loadAIConfig()
 	runtimePath := filepath.Join(privDir, "mcp-v06.json")
 	state.ai.config.ServerAllowWrite = false
-	if err := state.startMCPServerForTest(0, runtimePath); err != nil {
+	if err := state.mcpCoord().startServerForTest(0, runtimePath); err != nil {
 		t.Fatal(err)
 	}
 	callMCP := func(id int, name string, args map[string]any) mcpserver.ToolResult {
@@ -376,7 +376,7 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 
 	m5OpenWorkspace(t, driver, wsRoot)
 	m5OpenFile(t, driver, mainPath)
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 
 	// 1. Nested Mermaid subgraph + [[WikiLink]] + ![[Embed]] in Light & Dark + 740x500 check
 	capture("01-nested-mermaid-wikilink-embed-light", 1280, 820, false)
@@ -484,7 +484,7 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 	state.ai.config.APIKey = "test-review-key"
 	state.ai.config.Model = "gpt-4o-mini"
 	state.ai.chatWidth = 340
-	state.runAIEditorialReview()
+	state.aiCtrl().runAIEditorialReview()
 
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
@@ -507,7 +507,7 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 	assistIdx := len(state.aiChat.messages) - 1
 	clickID(t, driver, aiReviewProposeIDs.At(assistIdx*16))
 	capture("13-ai-editorial-review-to-inline-proposal-light", 1280, 820, false)
-	prop, _ := state.currentProposal()
+	prop, _ := state.aiCtrl().currentProposal()
 	if prop.Status != editproposal.StatusPending || prop.ProposedText != "本地优先原生 Markdown 写作工作室" {
 		t.Fatalf("expected inline diff proposal queued from AI review card, got %+v", prop)
 	}

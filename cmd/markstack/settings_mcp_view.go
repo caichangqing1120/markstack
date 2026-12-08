@@ -24,7 +24,7 @@ func (view settingsView) paintAISection(bounds ui.Rect) {
 		return
 	}
 	view.paintAIProvidersCard(bounds)
-	providers := view.state.aiDisplayProviders()
+	providers := view.state.aiCtrl().aiDisplayProviders()
 	var listH float32
 	if len(providers) == 0 {
 		listH = view.rowH()
@@ -40,7 +40,7 @@ func (view settingsView) paintAISection(bounds ui.Rect) {
 func (view settingsView) paintAIProvidersCard(bounds ui.Rect) {
 	state := view.state
 	local := state.local
-	providers := state.aiDisplayProviders()
+	providers := state.aiCtrl().aiDisplayProviders()
 	var listH float32
 	if len(providers) == 0 {
 		listH = view.rowH()
@@ -77,17 +77,17 @@ func (view settingsView) paintAIProvidersCard(bounds ui.Rect) {
 				view.paintActiveBadge(aiProfileUseIDs.At(index), local("使用中", "Active"), useRect)
 			} else {
 				view.button(aiProfileUseIDs.At(index), local("启用", "Use"), useRect, false, true, func() {
-					state.useAIProfile(profileID)
+					state.aiCtrl().useAIProfile(profileID)
 				})
 			}
 			view.button(aiProfileEditIDs.At(index), local("编辑", "Edit"), editRect, false, true, func() {
-				state.openAIProviderForm(profileID)
+				state.aiCtrl().openAIProviderForm(profileID)
 			})
 			view.buttonVariant(aiProfileDeleteIDs.At(index), "", icons.Trash2, delRect, btnDangerSubtle, true, func() {
 				if isLegacy {
-					state.disableAIProvider()
+					state.aiCtrl().disableAIProvider()
 				} else {
-					state.deleteAIProfile(savedIdx)
+					state.aiCtrl().deleteAIProfile(savedIdx)
 				}
 			})
 			y += view.subRowH()
@@ -97,13 +97,13 @@ func (view settingsView) paintAIProvidersCard(bounds ui.Rect) {
 	footer := view.cardRowAt(card, y, view.rowH(), true)
 	btnY := footer.Y + (footer.Height-view.btnH())/2
 	if state.ai.aiEnabled() {
-		view.button(aiDisableID, local("停用 AI", "Disable AI"), ui.Rect{X: footer.X, Y: btnY, Width: 84, Height: view.btnH()}, false, true, state.disableAIProvider)
+		view.button(aiDisableID, local("停用 AI", "Disable AI"), ui.Rect{X: footer.X, Y: btnY, Width: 84, Height: view.btnH()}, false, true, state.aiCtrl().disableAIProvider)
 	}
 	addW := float32(120)
 	view.buttonVariant(aiProfileAddID, local("添加服务商", "Add provider"), icons.Plus, ui.Rect{
 		X: footer.X + footer.Width - addW, Y: btnY, Width: addW, Height: view.btnH(),
 	}, btnPrimary, len(state.ai.config.Providers) < 24, func() {
-		state.openAIProviderForm("")
+		state.aiCtrl().openAIProviderForm("")
 	})
 }
 
@@ -127,7 +127,7 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 	if form.modelFetchStatus != "" {
 		subtitle += " · " + form.modelFetchStatus
 	}
-	titleStr := state.activeAIProviderTitle()
+	titleStr := state.aiCtrl().activeAIProviderTitle()
 	controls := view.rowAt(card, y, view.subRowH(), false, titleStr, subtitle, 212)
 	if form.lastLatencyMs > 0 {
 		latText := "✓ " + strconv.FormatInt(form.lastLatencyMs, 10) + "ms"
@@ -152,9 +152,9 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 	} else if len(form.models) > 0 {
 		fetchLabel = local("刷新模型", "Refresh")
 	}
-	view.button(aiTestID, testLabel, ui.Rect{X: controls.X, Y: controls.Y, Width: 94, Height: controls.Height}, false, true, state.testAIProvider)
+	view.button(aiTestID, testLabel, ui.Rect{X: controls.X, Y: controls.Y, Width: 94, Height: controls.Height}, false, true, state.aiCtrl().testAIProvider)
 	view.buttonVariant(aiModelFetchID, fetchLabel, icons.RefreshCw, ui.Rect{X: controls.X + 102, Y: controls.Y, Width: 110, Height: controls.Height}, btnSecondary, true, func() {
-		state.fetchAIModels(false)
+		state.aiCtrl().fetchAIModels(false)
 	})
 	y += view.subRowH()
 
@@ -191,7 +191,7 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 					view.paintActiveBadge(aiModelRowIDs.At(index), local("使用中", "Active"), actionRect)
 				} else {
 					view.button(aiModelRowIDs.At(index), local("使用", "Use"), actionRect, false, true, func() {
-						state.applyActiveModel(modelID)
+						state.aiCtrl().applyActiveModel(modelID)
 					})
 				}
 				y += h
@@ -219,7 +219,7 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 	applyRect := ui.Rect{X: manualArea.X + manualArea.Width - applyW, Y: manualArea.Y, Width: applyW, Height: manualArea.Height}
 	view.paintInputAt(inputRect, aiModelID, local("模型", "Model"), placeholder, false, false)
 	view.button(aiModelApplyID, local("应用", "Apply"), applyRect, false, true, func() {
-		state.applyActiveModel(form.value(aiModelID))
+		state.aiCtrl().applyActiveModel(form.value(aiModelID))
 	})
 }
 
@@ -273,9 +273,9 @@ func (view settingsView) paintAIProviderForm(bounds ui.Rect) {
 	dropRect := view.rowAt(card, cy, view.rowH(), false, local("服务商", "Provider"), "", min(float32(310), card.Width*0.58))
 	view.paintDropdown("provider-unified", aiProviderSelectID, dropRect, currentSelection, providerOpts, func(value string) {
 		if cliKind, ok := strings.CutPrefix(value, "cli:"); ok {
-			state.pickCLI(cliKind)
+			state.aiCtrl().pickCLI(cliKind)
 		} else if presetID, ok := strings.CutPrefix(value, "api:"); ok {
-			state.pickAPIPreset(presetID)
+			state.aiCtrl().pickAPIPreset(presetID)
 		}
 	})
 	cy += view.rowH()
@@ -350,10 +350,10 @@ func (view settingsView) paintAIProviderForm(bounds ui.Rect) {
 	if isCLI {
 		testLabel = local("检测状态", "Check status")
 	}
-	view.button(aiTestID, testLabel, ui.Rect{X: bounds.X, Y: barY, Width: 104, Height: view.btnH()}, false, true, state.testAIProvider)
+	view.button(aiTestID, testLabel, ui.Rect{X: bounds.X, Y: barY, Width: 104, Height: view.btnH()}, false, true, state.aiCtrl().testAIProvider)
 	saveW, cancelW := float32(88), float32(76)
-	view.button(aiFormCancelID, local("取消", "Cancel"), ui.Rect{X: bounds.X + bounds.Width - saveW - cancelW - 8, Y: barY, Width: cancelW, Height: view.btnH()}, false, true, state.closeAIMCPSubview)
-	view.button(aiSaveID, local("保存", "Save"), ui.Rect{X: bounds.X + bounds.Width - saveW, Y: barY, Width: saveW, Height: view.btnH()}, true, true, state.saveProviderForm)
+	view.button(aiFormCancelID, local("取消", "Cancel"), ui.Rect{X: bounds.X + bounds.Width - saveW - cancelW - 8, Y: barY, Width: cancelW, Height: view.btnH()}, false, true, state.aiCtrl().closeAIMCPSubview)
+	view.button(aiSaveID, local("保存", "Save"), ui.Rect{X: bounds.X + bounds.Width - saveW, Y: barY, Width: saveW, Height: view.btnH()}, true, true, state.aiCtrl().saveProviderForm)
 }
 
 // =============================================================================
@@ -399,7 +399,7 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	enableLabel := local("启用本地服务", "Enable local server")
 	if view.switchControl(mcpServerEnabledID, view.rowAt(card, y, subRowH, false, enableLabel, status, 48), enableLabel, form.serverEnabled, true) {
 		form.serverEnabled = !form.serverEnabled
-		state.saveLocalMCP()
+		state.aiCtrl().saveLocalMCP()
 	}
 	y += subRowH
 
@@ -408,7 +408,7 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	writeSub := local("外部修改和导出请求仍须在画布审阅卡确认", "External edits and exports still require review")
 	if view.switchControl(mcpAllowWriteID, view.rowAt(card, y, subRowH, true, writeLabel, writeSub, 48), writeLabel, form.allowWrite, true) {
 		form.allowWrite = !form.allowWrite
-		state.saveLocalMCP()
+		state.aiCtrl().saveLocalMCP()
 	}
 	y += subRowH
 
@@ -421,7 +421,7 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	portInput := ui.Rect{X: portControls.X, Y: portControls.Y, Width: 94, Height: portControls.Height}
 	portApply := ui.Rect{X: portControls.X + 102, Y: portControls.Y, Width: 68, Height: portControls.Height}
 	view.paintInputAt(portInput, mcpServerPortID, local("回环端口", "Loopback port"), "27182", false, false)
-	view.button(mcpSaveID, local("应用", "Apply"), portApply, true, true, state.saveLocalMCP)
+	view.button(mcpSaveID, local("应用", "Apply"), portApply, true, true, state.aiCtrl().saveLocalMCP)
 	y += subRowH
 
 	// Row 4: Target client dropdown + Copy Config + Copy HTTP
@@ -440,14 +440,14 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	dropRect := ui.Rect{X: copyArea.X, Y: copyArea.Y, Width: dropW, Height: copyArea.Height}
 	copyRect := ui.Rect{X: dropRect.X + dropRect.Width + 7, Y: copyArea.Y, Width: copyW, Height: copyArea.Height}
 	httpRect := ui.Rect{X: copyRect.X + copyRect.Width + 7, Y: copyArea.Y, Width: httpW, Height: copyArea.Height}
-	view.paintDropdown("mcp-client", mcpClientSelectID, dropRect, target, clientOpts, state.setMCPClientTarget)
-	view.button(mcpCopyID, local("复制配置", "Copy config"), copyRect, false, true, state.copyMCPStdioConfig)
-	view.buttonVariant(mcpCopyHTTPID, "HTTP", icons.Copy, httpRect, btnSecondary, true, state.copyMCPHTTPAddress)
+	view.paintDropdown("mcp-client", mcpClientSelectID, dropRect, target, clientOpts, state.aiCtrl().setMCPClientTarget)
+	view.button(mcpCopyID, local("复制配置", "Copy config"), copyRect, false, true, state.aiCtrl().copyMCPStdioConfig)
+	view.buttonVariant(mcpCopyHTTPID, "HTTP", icons.Copy, httpRect, btnSecondary, true, state.aiCtrl().copyMCPHTTPAddress)
 	y += subRowH
 
 	// Row 5: Temporary token reset
 	tokenSub := local("关闭 MarkStack 后立即失效，不写入任何配置文件", "Expires when MarkStack closes; never written to configs")
-	view.button(mcpResetTokenID, local("重置 Token", "Reset token"), view.rowAt(card, y, subRowH, true, local("临时会话 Token", "Session token"), tokenSub, 102), false, state.mcp.server != nil, state.resetMCPToken)
+	view.button(mcpResetTokenID, local("重置 Token", "Reset token"), view.rowAt(card, y, subRowH, true, local("临时会话 Token", "Session token"), tokenSub, 102), false, state.mcp.server != nil, state.aiCtrl().resetMCPToken)
 	y += subRowH
 
 	// Masked client config preview card (code-sheet style)
@@ -499,13 +499,13 @@ func (view settingsView) paintMCPExternalCard(bounds ui.Rect) {
 			controls := view.rowAt(card, y, view.subRowH(), index > 0, source.Name, sub, 166)
 			toggle := ui.Rect{X: controls.X, Y: controls.Y, Width: 48, Height: controls.Height}
 			if view.switchControl(mcpExternalSwitch.At(index), toggle, local("启停 ", "Toggle ")+source.Name, source.Enabled, true) {
-				state.changeExternalMCPSource(index, false)
+				state.aiCtrl().changeExternalMCPSource(index, false)
 			}
 			testRect := ui.Rect{X: controls.X + 56, Y: controls.Y, Width: 68, Height: controls.Height}
 			delRect := ui.Rect{X: controls.X + 132, Y: controls.Y, Width: 34, Height: controls.Height}
 			idx := index
-			view.button(mcpExternalTest.At(index), local("测试", "Test"), testRect, false, true, func() { state.testExternalMCPSource(idx) })
-			view.buttonVariant(mcpExternalDelete.At(index), "", icons.Trash2, delRect, btnDangerSubtle, true, func() { state.changeExternalMCPSource(idx, true) })
+			view.button(mcpExternalTest.At(index), local("测试", "Test"), testRect, false, true, func() { state.aiCtrl().testExternalMCPSource(idx) })
+			view.buttonVariant(mcpExternalDelete.At(index), "", icons.Trash2, delRect, btnDangerSubtle, true, func() { state.aiCtrl().changeExternalMCPSource(idx, true) })
 			y += view.subRowH()
 		}
 	}
@@ -514,7 +514,7 @@ func (view settingsView) paintMCPExternalCard(bounds ui.Rect) {
 	addW := float32(124)
 	view.buttonVariant(mcpExternalOpenAddID, local("添加外部源", "Add source"), icons.Plus, ui.Rect{
 		X: footer.X + footer.Width - addW, Y: footer.Y + (footer.Height-view.btnH())/2, Width: addW, Height: view.btnH(),
-	}, btnPrimary, true, state.openExternalMCPForm)
+	}, btnPrimary, true, state.aiCtrl().openExternalMCPForm)
 }
 
 func (view settingsView) paintMCPExternalForm(bounds ui.Rect) {
@@ -571,6 +571,6 @@ func (view settingsView) paintMCPExternalForm(bounds ui.Rect) {
 
 	barY := card.Y + card.Height + (view.aiActionBarH()-view.btnH())/2
 	saveW, cancelW := float32(104), float32(76)
-	view.button(aiFormCancelID, local("取消", "Cancel"), ui.Rect{X: bounds.X + bounds.Width - saveW - cancelW - 8, Y: barY, Width: cancelW, Height: view.btnH()}, false, true, state.closeAIMCPSubview)
-	view.button(mcpExternalAddID, local("添加并保存", "Add & save"), ui.Rect{X: bounds.X + bounds.Width - saveW, Y: barY, Width: saveW, Height: view.btnH()}, true, true, state.addExternalMCPSource)
+	view.button(aiFormCancelID, local("取消", "Cancel"), ui.Rect{X: bounds.X + bounds.Width - saveW - cancelW - 8, Y: barY, Width: cancelW, Height: view.btnH()}, false, true, state.aiCtrl().closeAIMCPSubview)
+	view.button(mcpExternalAddID, local("添加并保存", "Add & save"), ui.Rect{X: bounds.X + bounds.Width - saveW, Y: barY, Width: saveW, Height: view.btnH()}, true, true, state.aiCtrl().addExternalMCPSource)
 }

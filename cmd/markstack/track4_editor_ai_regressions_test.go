@@ -420,7 +420,7 @@ func TestTrack4AIGraphLinksOffsetAndRetryAndGhostText(t *testing.T) {
 	state.ai.config = aiclient.Config{Provider: "ollama", BaseURL: srv.URL, Model: "gpt-test"}
 	body := "---\ntitle: Demo\n---\n\nBody text.\n"
 	state.session.Current().Replace(body)
-	runAIGraphLinksAction(state)
+	state.aiCtrl().runAIGraphLinksAction()
 	active, ok := state.proposals.queue.Active(state.session.Current().ID)
 	if !ok {
 		t.Fatalf("expected queued AI proposal, msg=%q", state.message)
@@ -428,47 +428,47 @@ func TestTrack4AIGraphLinksOffsetAndRetryAndGhostText(t *testing.T) {
 	if active.Start != len(body) || active.End != len(body) {
 		t.Fatalf("graph links range = [%d,%d], want [%d,%d]", active.Start, active.End, len(body), len(body))
 	}
-	state.finishEditProposal(active, editproposal.StatusCancelled)
+	state.aiCtrl().finishEditProposal(active, editproposal.StatusCancelled)
 
 	// 2. Partial-error stream sets validationWarning on review card.
-	target2, _, err := state.prepareAITarget()
+	target2, _, err := state.aiCtrl().prepareAITarget()
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, _, err := state.newAIProposal(target2, editproposal.SourceAI)
+	p, _, err := state.aiCtrl().newAIProposal(target2, editproposal.SourceAI)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.Status = editproposal.StatusStreaming
-	if err := state.enqueueEditProposal(p, func() {}); err != nil {
+	if err := state.aiCtrl().enqueueEditProposal(p, func() {}); err != nil {
 		t.Fatal(err)
 	}
 	rev := state.proposals.reviews[p.ID]
-	state.appendProposalDelta(p.ID, "partial text")
-	state.completeAIProposalAttempt(p, aiRunParams{}, state.ai.config, nil, rev, aiclient.ChatRequest{}, errors.New("network reset"), false, 0)
+	state.aiCtrl().appendProposalDelta(p.ID, "partial text")
+	state.aiCtrl().completeAIProposalAttempt(p, aiRunParams{}, state.ai.config, nil, rev, aiclient.ChatRequest{}, errors.New("network reset"), false, 0)
 	if rev.validationWarning == "" {
 		t.Fatal("expected validationWarning on partial-error stream")
 	}
-	state.finishEditProposal(p, editproposal.StatusCancelled)
+	state.aiCtrl().finishEditProposal(p, editproposal.StatusCancelled)
 
 	// 2b. Mermaid retry chains previous cancel/endStream so 250ms ticker never leaks.
-	target3, _, err := state.prepareAITarget()
+	target3, _, err := state.aiCtrl().prepareAITarget()
 	if err != nil {
 		t.Fatal(err)
 	}
-	pm, _, err := state.newAIProposal(target3, editproposal.SourceAI)
+	pm, _, err := state.aiCtrl().newAIProposal(target3, editproposal.SourceAI)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pm.Status = editproposal.StatusStreaming
 	endStreamCalled := false
-	if err := state.enqueueEditProposal(pm, func() { endStreamCalled = true }); err != nil {
+	if err := state.aiCtrl().enqueueEditProposal(pm, func() { endStreamCalled = true }); err != nil {
 		t.Fatal(err)
 	}
 	revm := state.proposals.reviews[pm.ID]
-	state.appendProposalDelta(pm.ID, "```mermaid\nnot_a_valid_diagram @@@\n```")
-	state.completeAIProposalAttempt(pm, aiRunParams{Target: target3, Instruction: "mermaid"}, state.ai.config, nil, revm, aiclient.ChatRequest{Prompt: "draw"}, nil, true, 0)
-	state.finishEditProposal(pm, editproposal.StatusCancelled)
+	state.aiCtrl().appendProposalDelta(pm.ID, "```mermaid\nnot_a_valid_diagram @@@\n```")
+	state.aiCtrl().completeAIProposalAttempt(pm, aiRunParams{Target: target3, Instruction: "mermaid"}, state.ai.config, nil, revm, aiclient.ChatRequest{Prompt: "draw"}, nil, true, 0)
+	state.aiCtrl().finishEditProposal(pm, editproposal.StatusCancelled)
 	if !endStreamCalled {
 		t.Fatal("Mermaid retry overwrote review.cancel without chaining previous endStream")
 	}
@@ -484,7 +484,7 @@ func TestTrack4AIGraphLinksOffsetAndRetryAndGhostText(t *testing.T) {
 		block:        markdownedit.Block{Kind: markdownedit.Paragraph, Start: 0, End: 0},
 		virtualBlock: renderedVirtualBlock{start: len(body), end: len(body)},
 	}
-	off, ok := state.currentGhostCaretByte()
+	off, ok := state.aiCtrl().currentGhostCaretByte()
 	if !ok || off != len(body) {
 		t.Fatalf("virtual paragraph ghost offset = (%d,%v), want (%d,true)", off, ok, len(body))
 	}

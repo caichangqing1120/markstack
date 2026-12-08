@@ -67,7 +67,7 @@ func TestMCPReadAndProposeWorkspaceEditAcrossInactiveNotes(t *testing.T) {
 		t.Fatalf("propose_workspace_edit failed: %s", propTool.Content[0].Text)
 	}
 	pumpProposal(t, driver)
-	proposal, review := state.currentProposal()
+	proposal, review := state.aiCtrl().currentProposal()
 	if proposal.Status != editproposal.StatusPending {
 		t.Fatalf("expected pending proposal on spec-v2.md, got %+v", proposal)
 	}
@@ -140,11 +140,11 @@ func TestWorkspaceTreeWatcherAutoRefreshesAndAIChatCitesVaultNotes(t *testing.T)
 
 	state.ai.config = aiclient.Config{Provider: "openai", BaseURL: aiSrv.URL, Model: "mock-gpt", APIKey: "sk-test"}
 	state.outline = true
-	state.selectRightPane("ai")
+	state.aiCtrl().selectRightPane("ai")
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if !state.sendAIChat("请问离线密文使用什么 AES-256-GCM 方案？") {
+	if !state.aiCtrl().sendAIChat("请问离线密文使用什么 AES-256-GCM 方案？") {
 		t.Fatal("sendAIChat returned false")
 	}
 	pumpAIUntil(t, driver, func() bool { return state.aiChat.cancel == nil })

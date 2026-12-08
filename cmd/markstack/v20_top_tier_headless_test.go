@@ -161,7 +161,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 
 	m5OpenWorkspace(t, driver, wsRoot)
 	m5OpenFile(t, driver, canvasPath)
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 
 	// =========================================================================
 	// BATTLE 1: Single-Canvas Switcher, HTML-in-Markdown, Live Transclusion,
@@ -266,7 +266,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 		t.Fatal(err)
 	}
 	m5OpenFile(t, driver, regexScratchPath)
-	state.setViewMode(editMode)
+	state.cmdReg().setViewMode(editMode)
 	state.openDocumentFind()
 	state.find.regex = true
 	setEditorAllText(state.find.editor, `v([0-9]+)`)
@@ -421,14 +421,14 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 		t.Fatal(err)
 	}
 	m5OpenFile(t, driver, typoPath)
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	state.deactivateRenderedView(state.session.Current())
 
-	state.changeFormatPreference(func(next *session.Preferences) { next.CJKVisualSpacing = false })
+	state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.CJKVisualSpacing = false })
 	assertV05LayoutClean(t, hs, driver, state, "battle3-cjk-off")
 	widthOff := block1MaxRight(hs, state)
 
-	state.changeFormatPreference(func(next *session.Preferences) { next.CJKVisualSpacing = true })
+	state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.CJKVisualSpacing = true })
 	assertV05LayoutClean(t, hs, driver, state, "battle3-cjk-on")
 	widthOn := block1MaxRight(hs, state)
 	if widthOn <= widthOff+0.5 {
@@ -516,14 +516,14 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 		t.Fatal(err)
 	}
 	m5OpenFile(t, driver, aiDocPath)
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 
 	// 4A. Sentence-level hunks (3 clauses) + Immediate `[✓ 采纳]` on #1, `[✕ 驳回]` on #2, & `[拒绝]` on #3!
 	curAIDoc := state.session.Current()
 	origLine := strings.TrimSuffix(aiDocRaw, "\n")
 	propLine := "墨栈是一款旗舰级跨平台原生写作应用。第二句稳定衔接不变。第三句已精简无冗余。第四句保持原貌。末句已高度精炼。"
 	propID := "v20-sentence-hunks"
-	if err := state.enqueueEditProposal(editproposal.Proposal{
+	if err := state.aiCtrl().enqueueEditProposal(editproposal.Proposal{
 		ID:           propID,
 		Source:       editproposal.SourceAI,
 		DocumentID:   curAIDoc.ID,
@@ -541,28 +541,28 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 		t.Fatal(err)
 	}
 	capture("v20-07-ai-sentence-hunks-light", 1280, 820, false)
-	_, rev := state.currentProposal()
+	_, rev := state.aiCtrl().currentProposal()
 	if rev == nil || len(rev.hunks) != 3 || !rev.hunks[0].SentenceMode {
 		t.Fatalf("expected 3 sentence-level hunks in Proposal Card, got %+v", rev)
 	}
 	// Accept Clause #1 immediately -> 2 hunks remain!
 	clickID(t, driver, proposalHunkAcceptNowIDs.At(0))
 	assertV05LayoutClean(t, hs, driver, state, "battle4-after-hunk0-accept")
-	_, revAfter1 := state.currentProposal()
+	_, revAfter1 := state.aiCtrl().currentProposal()
 	if revAfter1 == nil || len(revAfter1.hunks) != 2 {
 		t.Fatalf("expected 2 remaining hunks after accepting hunk 0, got %+v", revAfter1)
 	}
 	// Reject next Clause (#2) immediately -> 1 hunk remains!
 	clickID(t, driver, proposalHunkRejectNowIDs.At(0))
 	assertV05LayoutClean(t, hs, driver, state, "battle4-after-hunk1-reject")
-	_, revAfter2 := state.currentProposal()
+	_, revAfter2 := state.aiCtrl().currentProposal()
 	if revAfter2 == nil || len(revAfter2.hunks) != 1 {
 		t.Fatalf("expected 1 remaining hunk after rejecting hunk 1, got %+v", revAfter2)
 	}
 	// Accept final remaining Clause (#3) via primary Replace button!
 	clickID(t, driver, revAfter2.buttonID(proposalReplace))
 	assertV05LayoutClean(t, hs, driver, state, "battle4-after-final-accept")
-	if activeProp, _ := state.currentProposal(); activeProp.ID != "" {
+	if activeProp, _ := state.aiCtrl().currentProposal(); activeProp.ID != "" {
 		t.Fatalf("expected proposal closed after deciding all hunks, got %+v", activeProp)
 	}
 	wantFinalProse := "墨栈是一款旗舰级跨平台原生写作应用。第二句稳定衔接不变。第三句措辞有些重复。第四句保持原貌。末句已高度精炼。\n"
@@ -586,12 +586,12 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	defer aiMock.Close()
 
 	state.ai.config = aiclient.Config{Provider: "openai", BaseURL: aiMock.URL, Model: "gpt-mock", APIKey: "sk-test"}
-	targetAI, _, err := state.prepareAITarget()
+	targetAI, _, err := state.aiCtrl().prepareAITarget()
 	if err != nil {
 		t.Fatal(err)
 	}
 	targetAI.start, targetAI.end = len(curAIDoc.Text()), len(curAIDoc.Text())
-	state.openAIBar(targetAI, renderedModeID)
+	state.aiCtrl().openAIBar(targetAI, renderedModeID)
 	assertV05LayoutClean(t, hs, driver, state, "battle4-aibar-open")
 	if err := driver.Type("请结合 @jgsj"); err != nil {
 		t.Fatal(err)
@@ -613,25 +613,25 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	}
 	clickID(t, driver, aiSendID)
 	pumpAIUntil(t, driver, func() bool {
-		p, _ := state.currentProposal()
+		p, _ := state.aiCtrl().currentProposal()
 		return p.Status == editproposal.StatusPending
 	})
 	if !strings.Contains(lastAIPrompt, "MS_MENTION_REF_") || !strings.Contains(lastAIPrompt, "零 WebView 纯原生 GPU 场景树直出") {
 		t.Fatalf("expected @ capsule note content injected into AI prompt, got:\n%s", lastAIPrompt)
 	}
-	_, mentionRev := state.currentProposal()
+	_, mentionRev := state.aiCtrl().currentProposal()
 	clickID(t, driver, mentionRev.buttonID(proposalReject))
 
 	// 4C. Opt-In Inline AI Ghost Text Completion (`Cmd/Ctrl+Right` word accept + `Tab` full accept)
-	state.setViewMode(editMode)
-	state.changeFormatPreference(func(next *session.Preferences) { next.AIGhostText = true })
+	state.cmdReg().setViewMode(editMode)
+	state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.AIGhostText = true })
 	setEditorAllText(curAIDoc.Editor, "墨栈内置三端一致的")
 	curAIDoc.Editor.MoveTo(curAIDoc.Editor.RuneCount(), false)
-	if !state.requestAIGhostCompletion() {
+	if !state.aiCtrl().requestAIGhostCompletion() {
 		t.Fatal("expected requestAIGhostCompletion to start")
 	}
 	pumpAIUntil(t, driver, func() bool {
-		return state.ghostSuggestionValid()
+		return state.aiCtrl().ghostSuggestionValid()
 	})
 	capture("v20-09-ai-ghost-completion-dark", 1280, 820, true)
 	if err := driver.Key(gfx.KeyRight, primaryModifier()); err != nil {
@@ -646,7 +646,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	if got := curAIDoc.Text(); got != "墨栈内置三端一致的GPU 矢量渲染管线。" {
 		t.Fatalf("expected Tab full ghost accept, got %q", got)
 	}
-	state.changeFormatPreference(func(next *session.Preferences) { next.AIGhostText = false })
+	state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.AIGhostText = false })
 	state.dark = false
 	state.preferences.Dark = false
 	state.saveActive(false)
@@ -765,7 +765,7 @@ func TestLinuxCrossPlatformTopbarAndWordGhostAccept(t *testing.T) {
 	}
 
 	// 2. Verify TextMoveWordRight (Ctrl+Right on Linux/Windows, Alt+Right on macOS) accepts one ghost word cleanly.
-	state.setViewMode(editMode)
+	state.cmdReg().setViewMode(editMode)
 	state.ai.config = aiclient.Config{Provider: "openai", BaseURL: "http://127.0.0.1:9", Model: "gpt-mock", APIKey: "sk-test"}
 	state.preferences.AIGhostText = true
 	doc := state.session.Current()

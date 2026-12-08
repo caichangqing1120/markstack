@@ -202,7 +202,7 @@ func (c syncCoordinator) paintConflictModal(canvas *gfx.Canvas, palette colors, 
 		return
 	}
 	local := state.local
-	canvas.PushLayer(12)
+	canvas.PushLayer(layerModal)
 	canvas.PushFocusScope(syncConflictScope)
 	defer func() {
 		canvas.SetEscapeTarget(syncConflictCloseID)

@@ -49,7 +49,7 @@ func TestAIChatDiffReplaceFullDocumentAndGraphGating(t *testing.T) {
 	_ = driver.Pump()
 
 	hasPaletteTitle := func(needle string) bool {
-		for _, cmd := range state.paletteCommands() {
+		for _, cmd := range state.paletteCtrl().commands() {
 			if strings.Contains(cmd.zh, needle) || strings.Contains(cmd.en, needle) {
 				return true
 			}
@@ -100,7 +100,7 @@ func TestAIChatDiffReplaceFullDocumentAndGraphGating(t *testing.T) {
 	clickID(t, driver, aiChatReplaceDocIDs.At(1))
 	_ = driver.Pump()
 
-	proposal, review := state.currentProposal()
+	proposal, review := state.aiCtrl().currentProposal()
 	if proposal.Status != editproposal.StatusPending || proposal.Mode != editproposal.ModeReplace {
 		t.Fatalf("expected pending ModeReplace proposal, got %+v", proposal)
 	}

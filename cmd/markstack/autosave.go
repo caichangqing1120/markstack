@@ -192,7 +192,7 @@ func (state *model) drainAutoSave() {
 				delete(writer.blocked, id)
 				state.media.commitPendingImageRenames(document.ID)
 				state.persistence.recordLocalSnapshotWithReason(document, session.SnapshotReasonAutoSave)
-				state.scheduleAutoSync()
+				state.syncCoord().scheduleAutoSync()
 				if document == state.session.Current() {
 					state.message = state.local("已自动保存 ", "Auto-saved ") + document.Title
 				}

@@ -14,7 +14,7 @@ func TestRenderedContextHeadingLabelsMatchParagraphMenu(t *testing.T) {
 	openRenderedContextForTest(t, state, driver, richInputID)
 	clickID(t, driver, renderedContextItems.At(renderedContextParagraph))
 
-	menuLabels := state.headingMenuItems(false)
+	menuLabels := state.menuCtrl().headingMenuItems(false)
 	for index := 1; index <= 6; index++ {
 		want := menuLabels[index].option.Label
 		found := false

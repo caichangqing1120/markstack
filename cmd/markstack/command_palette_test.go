@@ -39,7 +39,7 @@ func TestCommandPalettePrefixSwitchingAndRichHTMLFiles(t *testing.T) {
 	m5OpenWorkspace(t, driver, root)
 	state.openFile(mdPath)
 
-	files := state.paletteFiles()
+	files := state.paletteCtrl().files()
 	foundMH := false
 	for _, entry := range files {
 		if entry.en == "visual.mh" {
@@ -51,13 +51,13 @@ func TestCommandPalettePrefixSwitchingAndRichHTMLFiles(t *testing.T) {
 		t.Fatalf("expected visual.mh (RichHTMLKind) in paletteFiles, got %+v", files)
 	}
 
-	state.openPalette(true, gfx.ID{})
+	state.paletteCtrl().open(true, gfx.ID{})
 	if state.palette.mode != paletteModeFiles {
 		t.Fatalf("initial mode = %v, want files", state.palette.mode)
 	}
 
 	state.palette.query = text.NewEditor("#arch")
-	state.filterPalette()
+	state.paletteCtrl().filter()
 	if state.palette.mode != paletteModeHeadings {
 		t.Fatalf("mode after '#arch' = %v, want headings", state.palette.mode)
 	}
@@ -69,7 +69,7 @@ func TestCommandPalettePrefixSwitchingAndRichHTMLFiles(t *testing.T) {
 	}
 
 	state.palette.query = text.NewEditor("> history")
-	state.filterPalette()
+	state.paletteCtrl().filter()
 	if state.palette.mode != paletteModeCommands {
 		t.Fatalf("mode after '> history' = %v, want commands", state.palette.mode)
 	}
@@ -78,7 +78,7 @@ func TestCommandPalettePrefixSwitchingAndRichHTMLFiles(t *testing.T) {
 	}
 
 	state.palette.query = text.NewEditor("")
-	state.filterPalette()
+	state.paletteCtrl().filter()
 	if state.palette.mode != paletteModeFiles {
 		t.Fatalf("mode after clearing query = %v, want files", state.palette.mode)
 	}

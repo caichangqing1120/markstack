@@ -35,7 +35,7 @@ func TestParagraphTableMenuHintsFollowReboundAndDisabledShortcuts(t *testing.T) 
 		{markdownedit.TableFormat, ""},
 	} {
 		found := false
-		for _, item := range state.paragraphMenuItems() {
+		for _, item := range state.menuCtrl().paragraphMenuItems() {
 			if item.option.ID != tableMenuItems.At(int(sample.action)) {
 				continue
 			}

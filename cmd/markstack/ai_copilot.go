@@ -287,7 +287,7 @@ func (ctrl aiController) openAIQuickPromptAt(focus gfx.ID) {
 	}
 	start, end, _ := ctrl.aiDocumentRange(value, focus)
 	target.start, target.end = start, end
-	ctrl.state.closeMCPPicker()
+	ctrl.state.mcpCoord().closePicker()
 	ctrl.state.ai.selectionMenu = false
 	ctrl.state.slash = slashMenu{}
 	ctrl.openAIBar(target, ctrl.aiDocumentFocus())

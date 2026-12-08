@@ -380,7 +380,7 @@ func (ctrl aiController) paintAIGhostOverlay(canvas *gfx.Canvas, palette colors,
 	}
 	pill := ui.Rect{X: x, Y: y, Width: pillW, Height: pillH}
 
-	canvas.PushLayer(14)
+	canvas.PushLayer(layerAIGhostOverlay)
 	defer canvas.PopLayer()
 	canvas.Block(pill)
 	canvas.Elevate(pill, radiusMD, gfx.ShadowSM)

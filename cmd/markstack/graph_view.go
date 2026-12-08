@@ -156,7 +156,7 @@ func (state *model) activateGraphNode(node workspace.GraphNode, fromModal bool) 
 			state.closeVaultGraphModal()
 		}
 		state.outline = true
-		state.selectRightPane("tags")
+		state.aiCtrl().selectRightPane("tags")
 		state.tags.activeTag = tagName
 		state.invalidator.Invalidate()
 		return

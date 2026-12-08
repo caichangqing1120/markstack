@@ -99,7 +99,7 @@ func TestBidirectionalSyncDetectsConflictAndModalResolvesCleanly(t *testing.T) {
 	}
 
 	// Open Sync Conflict Modal and click Accept Remote -> backs up local & writes remote!
-	state.openSyncConflicts()
+	state.syncCoord().openConflicts()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}

@@ -417,14 +417,14 @@ func TestCloseWorkspaceFileMenuNativeMenuAndPaletteAvailability(t *testing.T) {
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	nativeItem, ok := findNativeMenuItem(state.buildNativeMenus(), "关闭工作区")
+	nativeItem, ok := findNativeMenuItem(state.menuCtrl().buildNativeMenus(), "关闭工作区")
 	if !ok || !nativeItem.Disabled {
 		t.Fatalf("native File menu Close Workspace (zh) with no root: ok=%v disabled=%v", ok, nativeItem.Disabled)
 	}
-	if _, ok := hasPaletteCommand(state.paletteCommands(), "Close Workspace"); ok {
+	if _, ok := hasPaletteCommand(state.paletteCtrl().commands(), "Close Workspace"); ok {
 		t.Fatal("palette should omit Close Workspace when no workspace is open")
 	}
-	emptyKey := state.currentNativeMenuKey()
+	emptyKey := state.menuCtrl().currentNativeMenuKey()
 
 	// Open workspace -> all three surfaces enable Close Workspace, and nativeMenuKey changes.
 	if !switchWorkspaceRoot(state, ws) {
@@ -433,7 +433,7 @@ func TestCloseWorkspaceFileMenuNativeMenuAndPaletteAvailability(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if openKey := state.currentNativeMenuKey(); openKey == emptyKey {
+	if openKey := state.menuCtrl().currentNativeMenuKey(); openKey == emptyKey {
 		t.Fatal("nativeMenuKey did not invalidate when workspace opened")
 	}
 
@@ -456,7 +456,7 @@ func TestCloseWorkspaceFileMenuNativeMenuAndPaletteAvailability(t *testing.T) {
 	} else if !changed {
 		state.resolve(session.Discard)
 	}
-	nativeItem, ok = findNativeMenuItem(state.buildNativeMenus(), "Close Workspace")
+	nativeItem, ok = findNativeMenuItem(state.menuCtrl().buildNativeMenus(), "Close Workspace")
 	if !ok || nativeItem.Disabled || nativeItem.OnSelect == nil {
 		t.Fatalf("native File menu Close Workspace (en) with root open: ok=%v disabled=%v", ok, nativeItem.Disabled)
 	}
@@ -469,7 +469,7 @@ func TestCloseWorkspaceFileMenuNativeMenuAndPaletteAvailability(t *testing.T) {
 	if !switchWorkspaceRoot(state, ws) {
 		t.Fatalf("switchWorkspaceRoot failed: %s", state.message)
 	}
-	entry, ok := hasPaletteCommand(state.paletteCommands(), "Close Workspace")
+	entry, ok := hasPaletteCommand(state.paletteCtrl().commands(), "Close Workspace")
 	if !ok || entry.zh != "关闭工作区" {
 		t.Fatalf("palette Close Workspace missing or wrong label: ok=%v entry=%+v", ok, entry)
 	}
@@ -478,7 +478,7 @@ func TestCloseWorkspaceFileMenuNativeMenuAndPaletteAvailability(t *testing.T) {
 	if state.session.Root != "" || state.session.Current().Text() != "keep via palette" {
 		t.Fatalf("palette Close Workspace failed: root=%q text=%q", state.session.Root, state.session.Current().Text())
 	}
-	if _, ok := hasPaletteCommand(state.paletteCommands(), "Close Workspace"); ok {
+	if _, ok := hasPaletteCommand(state.paletteCtrl().commands(), "Close Workspace"); ok {
 		t.Fatal("palette still exposes Close Workspace after closing")
 	}
 }

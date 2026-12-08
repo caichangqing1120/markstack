@@ -44,7 +44,7 @@ func TestShortcutLabelsFollowOverridesAcrossSurfaces(t *testing.T) {
 		t.Fatalf("font tooltip %q lacks %q", got, fontLabel)
 	}
 	clickID(t, driver, appearanceBackdropID)
-	commands := state.paletteCommands()
+	commands := state.paletteCtrl().commands()
 	for _, sample := range []struct {
 		name, want string
 	}{{"Save", fileLabel}, {"Toggle Focus Mode", state.keybindingLabel(keybindings.WritingFocus)}, {"View: Source", state.keybindingLabel(keybindings.ViewSource)}} {
@@ -61,14 +61,14 @@ func TestShortcutLabelsFollowOverridesAcrossSurfaces(t *testing.T) {
 			t.Fatalf("palette entry %q missing", sample.name)
 		}
 	}
-	if got := state.inlineFormatMenuItems()[0].option.Shortcut; got != boldLabel {
+	if got := state.menuCtrl().inlineFormatMenuItems()[0].option.Shortcut; got != boldLabel {
 		t.Errorf("format menu bold = %q, want %q", got, boldLabel)
 	}
-	if got := state.viewMenuOptions()[2].option.Shortcut; got != state.keybindingLabel(keybindings.ViewSource) {
+	if got := state.menuCtrl().viewMenuOptions()[2].option.Shortcut; got != state.keybindingLabel(keybindings.ViewSource) {
 		t.Errorf("view menu source = %q", got)
 	}
 	focusShortcut := ""
-	for _, entry := range state.viewMenuOptions() {
+	for _, entry := range state.menuCtrl().viewMenuOptions() {
 		if entry.option.ID == viewMenuItems.At(8) {
 			focusShortcut = entry.option.Shortcut
 			break
@@ -107,13 +107,13 @@ func TestDisabledShortcutsDisappearWithoutHidingActions(t *testing.T) {
 		t.Errorf("disabled shortcut left stale tooltip %q", got)
 	}
 	clickID(t, driver, appearanceBackdropID)
-	if got := state.inlineFormatMenuItems()[0].option.Shortcut; got != "" {
+	if got := state.menuCtrl().inlineFormatMenuItems()[0].option.Shortcut; got != "" {
 		t.Errorf("disabled bold menu shortcut = %q", got)
 	}
-	if got := state.viewMenuOptions()[2].option.Shortcut; got != "" {
+	if got := state.menuCtrl().viewMenuOptions()[2].option.Shortcut; got != "" {
 		t.Errorf("disabled source view shortcut = %q", got)
 	}
-	for _, entry := range state.paletteCommands() {
+	for _, entry := range state.paletteCtrl().commands() {
 		if entry.en == "Save" && entry.shortcut != "" {
 			t.Errorf("disabled save palette shortcut = %q", entry.shortcut)
 		}

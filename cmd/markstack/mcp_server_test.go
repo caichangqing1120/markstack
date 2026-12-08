@@ -193,14 +193,14 @@ func TestMCPWriteGateProposalAndExportConfirmation(t *testing.T) {
 		mcpToolCall(t, state, "export_document", map[string]any{"format": "pdf", "relativePath": "never.pdf", name: value}, true)
 	}
 	mcpToolCall(t, state, "export_document", map[string]any{"format": "html", "relativePath": "raced.html"}, false)
-	if options := state.currentExportReview().request; options.IncludeTOC || options.ShowHeader || options.FooterPageNumbers || options.Preset != "" {
+	if options := state.aiCtrl().currentExportReview().request; options.IncludeTOC || options.ShowHeader || options.FooterPageNumbers || options.Preset != "" {
 		t.Fatalf("HTML review contains PDF-only options: %+v", options)
 	}
 	if err := os.WriteFile(filepath.Join(root, "raced.html"), []byte("other writer"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	pumpProposal(t, driver)
-	clickID(t, driver, state.currentExportReview().buttonID(proposalConfirmExport))
+	clickID(t, driver, state.aiCtrl().currentExportReview().buttonID(proposalConfirmExport))
 	if data, err := os.ReadFile(filepath.Join(root, "raced.html")); err != nil || string(data) != "other writer" {
 		t.Fatalf("target created after queuing changed: %q (%v)", data, err)
 	}
@@ -210,7 +210,7 @@ func TestMCPWriteGateProposalAndExportConfirmation(t *testing.T) {
 			t.Fatal(err)
 		}
 		pumpProposal(t, driver)
-		clickID(t, driver, state.currentExportReview().buttonID(proposalConfirmExport))
+		clickID(t, driver, state.aiCtrl().currentExportReview().buttonID(proposalConfirmExport))
 		if _, err := os.Stat(filepath.Join(outside, "escape.html")); !os.IsNotExist(err) {
 			t.Fatalf("symlink created after queuing was followed: %v", err)
 		}
@@ -225,7 +225,7 @@ func TestMCPWriteGateProposalAndExportConfirmation(t *testing.T) {
 	if !fullPathHint || !hasText(driver, "final-name.html") {
 		t.Fatal("long export destination does not show the filename and full-path hint")
 	}
-	clickID(t, driver, state.currentExportReview().buttonID(proposalCancelExport))
+	clickID(t, driver, state.aiCtrl().currentExportReview().buttonID(proposalCancelExport))
 	for _, format := range []string{"pdf", "html", "docx"} {
 		path := "exports/new/note." + format
 		request := mcpToolCall(t, state, "export_document", map[string]any{"format": format, "relativePath": path}, false)
@@ -237,7 +237,7 @@ func TestMCPWriteGateProposalAndExportConfirmation(t *testing.T) {
 			t.Fatalf("export exists before user confirmation: %v", err)
 		}
 		if format == "pdf" {
-			options := state.currentExportReview().request
+			options := state.aiCtrl().currentExportReview().request
 			if options.IncludeTOC || !options.ShowHeader || !options.FooterPageNumbers || options.Preset != "compact" {
 				t.Fatalf("PDF defaults were not inherited: %+v", options)
 			}
@@ -246,7 +246,7 @@ func TestMCPWriteGateProposalAndExportConfirmation(t *testing.T) {
 			}
 		}
 		pumpProposal(t, driver)
-		clickID(t, driver, state.currentExportReview().buttonID(proposalConfirmExport))
+		clickID(t, driver, state.aiCtrl().currentExportReview().buttonID(proposalConfirmExport))
 		data, err := os.ReadFile(fullPath)
 		if err != nil {
 			t.Fatal(err)
@@ -282,14 +282,14 @@ func TestMCPHeadlessLifecycleAndUIUnavailable(t *testing.T) {
 	t.Setenv("MARKSTACK_AI_CONFIG_PATH", "")
 	t.Setenv("MARKSTACK_MCP_RUNTIME_PATH", "")
 	state := newModel()
-	state.loadAIConfig()
+	state.mcpCoord().loadAIConfig()
 	state.ai.config.ServerEnabled = true
-	state.startConfiguredMCPServer()
+	state.mcpCoord().startConfiguredServer()
 	if state.ai.store != nil || state.mcp.server != nil || state.mcp.runtimePath != "" {
 		t.Fatal("headless startup used implicit config or TCP")
 	}
 	path := filepath.Join(t.TempDir(), "private", "runtime.json")
-	if err := state.startMCPServerForTest(0, path); err != nil {
+	if err := state.mcpCoord().startServerForTest(0, path); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(state.shutdownBackground)
@@ -320,7 +320,7 @@ func TestMCPSettingsSectionScrollMaskAndSave(t *testing.T) {
 	t.Setenv("MARKSTACK_AI_CONFIG_PATH", path)
 	t.Setenv("MARKSTACK_MCP_RUNTIME_PATH", "")
 	state.preferences.Labs.MCPServer = true
-	state.loadAIConfig()
+	state.mcpCoord().loadAIConfig()
 	state.openSettings()
 	pumpProposal(t, driver)
 	if settingsAbout != 4 || settingsAI != 5 || settingsMCP != 6 {
@@ -472,7 +472,7 @@ func TestMCPExportAlignsWithUIExpansionAndSerifToggle(t *testing.T) {
 	// HTML export expands transclusions + BibTeX and honors BodyFont.
 	mcpToolCall(t, state, "export_document", map[string]any{"format": "html", "relativePath": "out/parity.html"}, false)
 	pumpProposal(t, driver)
-	clickID(t, driver, state.currentExportReview().buttonID(proposalConfirmExport))
+	clickID(t, driver, state.aiCtrl().currentExportReview().buttonID(proposalConfirmExport))
 	htmlBytes, err := os.ReadFile(filepath.Join(root, "out", "parity.html"))
 	if err != nil {
 		t.Fatal(err)
@@ -490,7 +490,7 @@ func TestMCPExportAlignsWithUIExpansionAndSerifToggle(t *testing.T) {
 	state.preferences.PDFDisableSystemSerif = false
 	mcpToolCall(t, state, "export_document", map[string]any{"format": "pdf", "relativePath": "out/academic-serif.pdf", "preset": "academic"}, false)
 	pumpProposal(t, driver)
-	clickID(t, driver, state.currentExportReview().buttonID(proposalConfirmExport))
+	clickID(t, driver, state.aiCtrl().currentExportReview().buttonID(proposalConfirmExport))
 	pdfSerif, err := os.ReadFile(filepath.Join(root, "out", "academic-serif.pdf"))
 	if err != nil || !bytes.HasPrefix(pdfSerif, []byte("%PDF-")) {
 		t.Fatalf("MCP academic PDF export failed: %v", err)
@@ -502,7 +502,7 @@ func TestMCPExportAlignsWithUIExpansionAndSerifToggle(t *testing.T) {
 	state.preferences.PDFDisableSystemSerif = true
 	mcpToolCall(t, state, "export_document", map[string]any{"format": "pdf", "relativePath": "out/academic-sans.pdf", "preset": "academic"}, false)
 	pumpProposal(t, driver)
-	clickID(t, driver, state.currentExportReview().buttonID(proposalConfirmExport))
+	clickID(t, driver, state.aiCtrl().currentExportReview().buttonID(proposalConfirmExport))
 	pdfSans, err := os.ReadFile(filepath.Join(root, "out", "academic-sans.pdf"))
 	if err != nil || !bytes.HasPrefix(pdfSans, []byte("%PDF-")) {
 		t.Fatalf("MCP academic sans PDF export failed: %v", err)
@@ -516,7 +516,7 @@ func TestMCPExportAlignsWithUIExpansionAndSerifToggle(t *testing.T) {
 	t.Setenv("MARKSTACK_PDF_FONT", restrictedPath)
 	mcpToolCall(t, state, "export_document", map[string]any{"format": "pdf", "relativePath": "out/blocked.pdf"}, false)
 	pumpProposal(t, driver)
-	clickID(t, driver, state.currentExportReview().buttonID(proposalConfirmExport))
+	clickID(t, driver, state.aiCtrl().currentExportReview().buttonID(proposalConfirmExport))
 	if _, statErr := os.Stat(filepath.Join(root, "out", "blocked.pdf")); !os.IsNotExist(statErr) {
 		t.Fatalf("MCP PDF export wrote file despite restricted fsType font: %v", statErr)
 	}

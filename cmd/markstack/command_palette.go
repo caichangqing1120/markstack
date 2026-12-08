@@ -152,7 +152,7 @@ func (p paletteController) commands() []paletteEntry {
 		)
 		for index, action := range aiDocumentActions {
 			idx := index
-			commands = append(commands, paletteEntry{zh: action.zh, en: action.en, run: func() { state.runAIDocumentAction(idx) }})
+			commands = append(commands, paletteEntry{zh: action.zh, en: action.en, run: func() { state.aiCtrl().runAIDocumentAction(idx) }})
 		}
 	}
 	if reg.visible(cmdIDViewVaultGraph) {
@@ -401,7 +401,7 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 	const headerH, footerH = float32(56), float32(30)
 	width, height := min(float32(560), viewport.Width-32), headerH+footerH+float32(rows*paletteRowHeight)+12
 	box := ui.Rect{X: (viewport.Width - width) / 2, Y: max(48, (viewport.Height-height)*0.36), Width: width, Height: height}
-	canvas.PushLayer(21)
+	canvas.PushLayer(layerCommandPalette)
 	defer canvas.PopLayer()
 	canvas.PushFocusScope(paletteScope)
 	defer canvas.PopFocusScope()
@@ -504,25 +504,6 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 	canvas.Label(local("↑↓ 选择   ↵ 执行   Esc 关闭", "↑↓ Navigate   ↵ Select   Esc Dismiss"), ui.Rect{X: box.X + 14, Y: footerY, Width: width - 28, Height: footerH}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
 }
 
-// Thin *model shims retained for external callers in unowned files/tests.
-func (state *model) paletteCommands() []paletteEntry {
-	return paletteController{state: state}.commands()
-}
-func (state *model) switchPaletteView(mode viewMode) {
-	paletteController{state: state}.switchView(mode)
-}
-func (state *model) paletteFiles() []paletteEntry {
-	return paletteController{state: state}.files()
-}
-func (state *model) filterPalette() {
-	paletteController{state: state}.filter()
-}
-func (state *model) openPalette(files bool, focus gfx.ID) gfx.EventResult {
-	return paletteController{state: state}.open(files, focus)
-}
-func (state *model) finishPalette(index int) gfx.EventResult {
-	return paletteController{state: state}.finish(index)
-}
-func (state *model) onPaletteKey(event gfx.KeyEvent) gfx.EventResult {
-	return paletteController{state: state}.onKey(event)
+func (state *model) paletteCtrl() paletteController {
+	return paletteController{state: state}
 }

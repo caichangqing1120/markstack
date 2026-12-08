@@ -406,7 +406,7 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if result := state.onHoverPreviewPointer(event); result.Handled || result.Repaint {
 		return result
 	}
-	if result := state.onAISwitcherPointer(event); result.Handled {
+	if result := state.aiCtrl().onAISwitcherPointer(event); result.Handled {
 		return result
 	}
 	if state.ai.selectionMenu && event.Kind == gfx.PointerDown && event.Target != selectionFormatButtons.At(len(selectionFormatOptions)) {
@@ -415,7 +415,7 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 			state.invalidator.Invalidate()
 		}
 	}
-	if event.Kind == gfx.PointerDown && contains(state.proposals.rect, ui.Point{X: event.X, Y: event.Y}) && state.proposalCardVisible() {
+	if event.Kind == gfx.PointerDown && contains(state.proposals.rect, ui.Point{X: event.X, Y: event.Y}) && state.aiCtrl().proposalCardVisible() {
 		if focus := state.pendingCompositionFocus(); !focus.IsZero() {
 			return gfx.EventResult{Handled: true, Focus: focus}
 		}
@@ -649,7 +649,7 @@ func (state *model) navigateOutline(index int) bool {
 
 func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
-	if result := state.scrollMCPPicker(event); result.Handled {
+	if result := state.mcpCoord().scrollPicker(event); result.Handled {
 		return result
 	}
 	if result := state.ai.onAISwitcherScroll(event); result.Handled {
@@ -740,10 +740,10 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if state.session.Pending() != nil || state.persistence.recentOpen {
 		return gfx.EventResult{Handled: true}
 	}
-	if result := state.onProposalScroll(event); result.Handled {
+	if result := state.aiCtrl().onProposalScroll(event); result.Handled {
 		return result
 	}
-	if result := state.onAIChatScroll(event); result.Handled {
+	if result := state.aiCtrl().onAIChatScroll(event); result.Handled {
 		return result
 	}
 	if result := state.codeBlock.scrollCodeLanguage(event); result.Handled {

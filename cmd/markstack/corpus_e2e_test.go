@@ -24,9 +24,9 @@ func TestHeadlessGoldenCorpusModeToggleRoundTrip(t *testing.T) {
 
 		for cycle := range 10 {
 			if cycle%2 == 0 {
-				state.setViewMode(renderedMode)
+				state.cmdReg().setViewMode(renderedMode)
 			} else {
-				state.setViewMode(editMode)
+				state.cmdReg().setViewMode(editMode)
 			}
 			_ = hs.Frame()
 		}

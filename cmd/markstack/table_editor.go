@@ -541,7 +541,7 @@ func (state *model) onTableControlKey(event gfx.KeyEvent) gfx.EventResult {
 	}
 	if event.Target == tableAIActionID && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
 		state.table.moreOpen = false
-		state.openAIQuickPromptAt(tableInputID)
+		state.aiCtrl().openAIQuickPromptAt(tableInputID)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	if actionTarget && index < len(tableActionButtons) && state.table.actionVisible(markdownedit.TableAction(index)) && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
@@ -571,7 +571,7 @@ func (state *model) onTableControlPointer(event gfx.PointerEvent) gfx.EventResul
 	}
 	if event.Target == tableAIActionID {
 		state.table.moreOpen = false
-		state.openAIQuickPromptAt(tableInputID)
+		state.aiCtrl().openAIQuickPromptAt(tableInputID)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	if index < len(tableActionButtons) && state.table.actionVisible(markdownedit.TableAction(index)) {

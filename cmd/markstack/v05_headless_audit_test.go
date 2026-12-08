@@ -467,7 +467,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 		m5OpenFile(t, driver, targetPath)
 		state.sidebar = true
 		state.outline = true
-		state.selectRightPane("backlinks")
+		state.aiCtrl().selectRightPane("backlinks")
 		assertV05LayoutClean(t, hs, driver, state, "watcher-initial")
 
 		pumpWatcherTick := func() {
@@ -533,10 +533,10 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 		}
 
 		// Now test Full-Workspace MCP over real RunStdioBridge + loopback TCP + Bearer auth + UI write gate!
-		state.loadAIConfig()
+		state.mcpCoord().loadAIConfig()
 		runtimePath := filepath.Join(privDir, "mcp-runtime.json")
 		state.ai.config.ServerAllowWrite = false
-		if err := state.startMCPServerForTest(0, runtimePath); err != nil {
+		if err := state.mcpCoord().startServerForTest(0, runtimePath); err != nil {
 			t.Fatal(err)
 		}
 
@@ -635,7 +635,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 		}
 		// Headless mode intentionally suppresses implicit TCP auto-start; re-bind explicit test listener with write gate active.
 		if state.mcp.server == nil {
-			if err := state.startMCPServerForTest(0, runtimePath); err != nil {
+			if err := state.mcpCoord().startServerForTest(0, runtimePath); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -648,7 +648,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 			t.Fatalf("propose_workspace_edit failed: %v", propResp["error"])
 		}
 		assertV05LayoutClean(t, hs, driver, state, "mcp-workspace-proposal-banner")
-		proposal, review := state.currentProposal()
+		proposal, review := state.aiCtrl().currentProposal()
 		if proposal.Status != editproposal.StatusPending || state.session.Current().Path != inactivePath {
 			t.Fatalf("expected active pending proposal on inactive-spec.md, got status=%v path=%s", proposal.Status, state.session.Current().Path)
 		}
@@ -760,7 +760,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	state.sidebar = false
 	state.outline = false
 	state.preferences.HideFormatBar = true
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	capture("01-zen-editorial-math-mermaid-light", 1280, 820, false)
 	capture("02-zen-editorial-math-mermaid-dark", 1280, 820, true)
 	assertV05LayoutClean(t, hs, driver, state, "zen-min-740x500")
@@ -776,7 +776,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	m5OpenFile(t, driver, showcasePath)
 	state.sidebar = true
 	state.preferences.ReadingTheme = "soft"
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	capture("03-soft-paper-serif-workspace-light", 1280, 820, false)
 	if err := hs.Resize(740, 500); err != nil {
 		t.Fatal(err)
@@ -784,10 +784,10 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	assertV05LayoutClean(t, hs, driver, state, "soft-paper-min-740x500")
 
 	state.preferences.ReadingTheme = "parchment"
-	state.setViewMode(readMode)
+	state.cmdReg().setViewMode(readMode)
 	capture("04-parchment-readmode-light", 1280, 820, false)
 	state.preferences.ReadingTheme = "standard"
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 
 	// 3. BodyFont Switching (Sans -> Serif -> Mono) via Real Settings Clicks + HTML Export Font Check
 	clickID(t, driver, settingsToggleID)
@@ -929,7 +929,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	}
 
 	state.outline = true
-	state.selectRightPane("ai")
+	state.aiCtrl().selectRightPane("ai")
 	assertV05LayoutClean(t, hs, driver, state, "ai-chat-open")
 	clickID(t, driver, aiChatInputID)
 	if err := driver.Type("加密同步是如何派生密钥的？"); err != nil {

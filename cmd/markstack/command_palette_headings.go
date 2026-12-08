@@ -59,10 +59,10 @@ func (state *model) paletteHeadingEntries() []paletteEntry {
 func (state *model) paletteEntriesForMode(mode paletteMode) []paletteEntry {
 	switch mode {
 	case paletteModeFiles:
-		return state.paletteFiles()
+		return state.paletteCtrl().files()
 	case paletteModeHeadings:
 		return state.paletteHeadingEntries()
 	default:
-		return state.paletteCommands()
+		return state.paletteCtrl().commands()
 	}
 }

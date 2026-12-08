@@ -395,7 +395,7 @@ func (handler mcpHandler) callTool(ctx context.Context, name string, raw json.Ra
 			snapshot.failure = "invalid_arguments"
 		} else {
 			snapshot, rpcErr = mcpUI(ctx, coord, func() mcpSnapshot {
-				status := coord.state.proposalStatus(id)
+				status := coord.state.aiCtrl().proposalStatus(id)
 				if status == editproposal.StatusNotFound {
 					if csStatus, csOK := coord.state.panels.changesetStatus(id); csOK {
 						return mcpSnapshot{value: mcpObject{"proposalId": id, "status": csStatus}}
@@ -652,7 +652,7 @@ func (c mcpCoordinator) proposeEdit(args mcpArguments) mcpSnapshot {
 		Start: start, End: end, BaseHash: baseHash, OriginalText: original, ProposedText: proposed, Mode: editproposal.ModeReplace,
 		Status: editproposal.StatusPending, CreatedAt: time.Now(),
 	}
-	if err := state.enqueueEditProposal(proposal, nil); err != nil {
+	if err := state.aiCtrl().enqueueEditProposal(proposal, nil); err != nil {
 		return mcpSnapshot{failure: mcpProposalError(err)}
 	}
 	return mcpSnapshot{value: mcpObject{"proposalId": proposal.ID, "status": proposal.Status}}
@@ -796,7 +796,7 @@ func (c mcpCoordinator) proposeWorkspaceEdit(args mcpArguments) mcpSnapshot {
 		Start: start, End: end, BaseHash: baseHash, OriginalText: original, ProposedText: proposed, Mode: editproposal.ModeReplace,
 		Status: editproposal.StatusPending, CreatedAt: time.Now(),
 	}
-	if err := state.enqueueEditProposal(proposal, nil); err != nil {
+	if err := state.aiCtrl().enqueueEditProposal(proposal, nil); err != nil {
 		return mcpSnapshot{failure: mcpProposalError(err)}
 	}
 	return mcpSnapshot{value: mcpObject{"proposalId": proposal.ID, "status": proposal.Status, "path": filepath.ToSlash(clean)}}

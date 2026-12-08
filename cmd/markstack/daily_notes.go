@@ -99,7 +99,7 @@ func openDailyTemplateForEdit(state *model, global bool) {
 	state.settingsOpen = false
 	state.chrome.fileMenuOpen = false
 	if state.openFile(path) {
-		state.setViewMode(editMode)
+		state.cmdReg().setViewMode(editMode)
 		state.resetDocumentView()
 		state.settings.feedback = ""
 		var msg string
@@ -175,7 +175,7 @@ func (state *model) openDailyNote() {
 		for index, tab := range state.session.Tabs {
 			if tab.Path == "" && tab.Title == dateName {
 				state.session.Active = index
-				state.setViewMode(renderedMode)
+				state.cmdReg().setViewMode(renderedMode)
 				state.resetDocumentView()
 				state.invalidator.Invalidate()
 				return
@@ -188,7 +188,7 @@ func (state *model) openDailyNote() {
 			return
 		}
 		doc.Title = dateName
-		state.setViewMode(renderedMode)
+		state.cmdReg().setViewMode(renderedMode)
 		state.resetDocumentView()
 		msg := state.local("已打开今日日记（未绑定工作区）", "Opened today's daily note")
 		state.message = msg
@@ -219,7 +219,7 @@ func (state *model) openDailyNote() {
 	}
 	if state.openFile(fullPath) {
 		if current := state.session.Current(); current != nil && current.Kind == workspace.MarkdownKind {
-			state.setViewMode(renderedMode)
+			state.cmdReg().setViewMode(renderedMode)
 		}
 		msg := state.local("已打开今日日记 ", "Opened daily note ") + now.Format("2006-01-02")
 		state.message = msg
@@ -256,7 +256,7 @@ func (state *model) newFromWorkspaceTemplate(tpl session.WorkspaceTemplate) {
 		state.message = err.Error()
 		return
 	}
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	state.resetDocumentView()
 	state.chrome.fileMenuOpen = false
 	state.invalidator.Invalidate()

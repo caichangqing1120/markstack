@@ -127,7 +127,7 @@ func (ctrl aiController) selectRightPane(tab string) {
 	ctrl.state.panels.backlinks.rows, ctrl.state.tags.rows, ctrl.state.outlinePanel.rowsRect = ui.Rect{}, ui.Rect{}, ui.Rect{}
 	if ctrl.state.aiChat.selected {
 		ctrl.closeAIBar()
-		ctrl.state.closeMCPPicker()
+		ctrl.state.mcpCoord().closePicker()
 		ctrl.state.focusRequest = aiChatInputID
 	}
 	ctrl.state.syncBacklinks()
@@ -152,7 +152,7 @@ func (ctrl aiController) toggleOutlinePane() {
 
 func (ctrl aiController) restoreAIChatFocus() {
 	if ctrl.state.mcp.picker != nil && ctrl.state.mcp.picker.returnFocus == aiChatInputID {
-		ctrl.state.closeMCPPicker()
+		ctrl.state.mcpCoord().closePicker()
 	}
 	ctrl.state.focusRequest = ctrl.aiDocumentFocus()
 }
@@ -284,8 +284,8 @@ func (ctrl aiController) sendAIChat(prompt string) bool {
 		}
 	}
 	var refs []mcpResourceRef
-	if ctrl.state.mcpResourcesEnabled() {
-		ctrl.state.syncMCPResources()
+	if ctrl.state.mcpCoord().resourcesEnabled() {
+		ctrl.state.mcpCoord().syncResources()
 		refs = slices.Clone(panel.resources)
 	}
 	cfg := ctrl.state.ai.config
@@ -613,7 +613,7 @@ func (ctrl aiController) paintAIChat(canvas *gfx.Canvas, palette colors, bounds 
 		return
 	}
 	footerHeight := float32(112)
-	if len(panel.resources) > 0 && ctrl.state.mcpResourcesEnabled() {
+	if len(panel.resources) > 0 && ctrl.state.mcpCoord().resourcesEnabled() {
 		footerHeight += 28
 	}
 	if len(panel.vaultRefs) > 0 {
@@ -651,9 +651,9 @@ func (ctrl aiController) paintAIChatComposer(canvas *gfx.Canvas, palette colors,
 		include += " · " + document.Title
 	}
 	includeWidth := bounds.Width
-	if ctrl.state.mcpResourcesEnabled() {
+	if ctrl.state.mcpCoord().resourcesEnabled() {
 		includeWidth -= 84
-		paintAIButton(canvas, palette, aiChatReferencesID, ctrl.state.local("@ 引用", "@ Reference"), ui.Rect{X: bounds.X + includeWidth + 4, Y: y, Width: 80, Height: 24}, false, ctrl.state.openAIChatMCPPicker)
+		paintAIButton(canvas, palette, aiChatReferencesID, ctrl.state.local("@ 引用", "@ Reference"), ui.Rect{X: bounds.X + includeWidth + 4, Y: y, Width: 80, Height: 24}, false, ctrl.state.mcpCoord().openAIChatPicker)
 	}
 	includeIcon := icons.FileText
 	if panel.includeDoc {
@@ -673,7 +673,7 @@ func (ctrl aiController) paintAIChatComposer(canvas *gfx.Canvas, palette colors,
 		})
 		y += 28
 	}
-	if len(panel.resources) > 0 && ctrl.state.mcpResourcesEnabled() {
+	if len(panel.resources) > 0 && ctrl.state.mcpCoord().resourcesEnabled() {
 		paintAISoftChipRow(canvas, palette, bounds.X, y, bounds.Width, len(panel.resources), func(index int) (gfx.ID, string, bool, func()) {
 			return aiChatResourceIDs.At(index), panel.resources[index].Name + " ×", true, func() {
 				if index < len(panel.resources) {

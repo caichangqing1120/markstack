@@ -13,11 +13,11 @@ import (
 func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor ui.Rect) {
 	state.proposals.rect = ui.Rect{}
 	state.proposals.maxScroll = 0
-	if editor.Width < 120 || editor.Height < 108 || !state.proposalCardVisible() {
+	if editor.Width < 120 || editor.Height < 108 || !state.aiCtrl().proposalCardVisible() {
 		return
 	}
-	proposal, review := state.currentProposal()
-	export := state.currentExportReview()
+	proposal, review := state.aiCtrl().currentProposal()
+	export := state.aiCtrl().currentExportReview()
 	var title, summary, detail string
 	var buttons []proposalButton
 	var lines []editproposal.DiffLine
@@ -29,7 +29,7 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 		title = state.local("导出确认", "Confirm export")
 		summary = export.request.RelativePath
 		detail = state.exportProposalSummary(export.request)
-		buttons = state.exportProposalButtons()
+		buttons = state.aiCtrl().exportProposalButtons()
 		height = palette.scaled(108)
 	} else {
 		title = state.local("MCP 提案", "MCP proposal")
@@ -47,7 +47,7 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 		if review.conflict {
 			summary = state.local("文档已变更，无法安全应用这条提案", "The document changed. This proposal cannot be applied safely.")
 		}
-		buttons = state.editProposalButtons(proposal, review)
+		buttons = state.aiCtrl().editProposalButtons(proposal, review)
 		switch {
 		case proposal.Status == editproposal.StatusStreaming:
 			title = state.local("AI 生成中", "AI generating")
@@ -55,7 +55,7 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 			if !review.startedAt.IsZero() {
 				elapsed = time.Since(review.startedAt)
 			}
-			summary = state.aiStreamStatus(review.stage, review.providerLabel, proposal.ProposedText, elapsed)
+			summary = state.aiCtrl().aiStreamStatus(review.stage, review.providerLabel, proposal.ProposedText, elapsed)
 			if review.customStageText != "" {
 				summary = review.customStageText
 			}
@@ -63,7 +63,7 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 			if len(lines) == 0 {
 				streamText = strings.TrimSpace(review.reasoning)
 				if streamText == "" {
-					streamText = state.aiStreamPhase(review.stage) + strings.Repeat(".", 1+int(elapsed/(250*time.Millisecond))%3)
+					streamText = state.aiCtrl().aiStreamPhase(review.stage) + strings.Repeat(".", 1+int(elapsed/(250*time.Millisecond))%3)
 				}
 				review.followDelta = true
 			}
@@ -149,8 +149,8 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 			if button.disabled {
 				return
 			}
-			if state.runProposalAction(button.action, proposal, export) {
-				state.focusRequest = state.proposalReturnFocus(review)
+			if state.aiCtrl().runProposalAction(button.action, proposal, export) {
+				state.focusRequest = state.aiCtrl().proposalReturnFocus(review)
 				state.invalidator.Invalidate()
 			}
 		})
@@ -341,7 +341,7 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 				if headerFullyVisible {
 					canvas.HitWithOptions(accID, accRect, title+" "+accLabel, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 					if canvas.Clicked(accID) {
-						canvas.AfterPaint(func() { state.stageProposalHunkImmediate(hi, true) })
+						canvas.AfterPaint(func() { state.aiCtrl().stageProposalHunkImmediate(hi, true) })
 					}
 				}
 
@@ -351,7 +351,7 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 				if headerFullyVisible {
 					canvas.HitWithOptions(rejID, rejRect, title+" "+rejLabel, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 					if canvas.Clicked(rejID) {
-						canvas.AfterPaint(func() { state.stageProposalHunkImmediate(hi, false) })
+						canvas.AfterPaint(func() { state.aiCtrl().stageProposalHunkImmediate(hi, false) })
 					}
 				}
 			}

@@ -58,7 +58,7 @@ func (state *model) syncLabsLifecycle(prev session.LabsFlags, prevGhost bool) {
 		state.panels.vaultGraph.localGraph = workspace.VaultGraph{}
 	}
 	if !state.labEnabled(labGhostText) && (prev.GhostText || prevGhost) {
-		state.clearAIGhost()
+		state.aiCtrl().clearAIGhost()
 	}
 	if !state.labEnabled(labMCPServer) {
 		if state.mcp.server != nil {
@@ -68,7 +68,7 @@ func (state *model) syncLabsLifecycle(prev session.LabsFlags, prevGhost bool) {
 			state.settings.section = settingsLabs
 		}
 	} else if !prev.MCPServer && state.mcp.started {
-		state.applyMCPServer(0, true)
+		state.mcpCoord().applyServer(0, true)
 	}
 	if !state.labEnabled(labFocusTimer) {
 		state.panels.focusTimer.running = false

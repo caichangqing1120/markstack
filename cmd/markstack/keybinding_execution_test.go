@@ -117,10 +117,10 @@ func TestRenderedViewBindingAppearsInMenuAndPalette(t *testing.T) {
 	}
 	state.preferences.Shortcuts = bindings
 	want := state.keybindingLabel(keybindings.ViewRendered)
-	if got := state.viewMenuOptions()[0].option.Shortcut; got != want {
+	if got := state.menuCtrl().viewMenuOptions()[0].option.Shortcut; got != want {
 		t.Fatalf("rendered view menu shortcut=%q want %q", got, want)
 	}
-	for _, entry := range state.paletteCommands() {
+	for _, entry := range state.paletteCtrl().commands() {
 		if entry.zh == "视图：排版" {
 			if entry.shortcut != want {
 				t.Fatalf("rendered view palette shortcut=%q want %q", entry.shortcut, want)

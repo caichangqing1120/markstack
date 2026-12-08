@@ -48,13 +48,13 @@ func TestAIMermaidAutoValidationRetriesOnceOnError(t *testing.T) {
 	t.Cleanup(server.Close)
 	configureAIAssistantTest(state, server.URL)
 
-	target, committed, err := state.prepareAITarget()
+	target, committed, err := state.aiCtrl().prepareAITarget()
 	if err != nil {
 		t.Fatal(err)
 	}
 	target.start = strings.Index(committed, "Target")
 	target.end = len(committed) - 1
-	if !state.runAI(aiRunParams{
+	if !state.aiCtrl().runAI(aiRunParams{
 		Target:   target,
 		Template: aiTemplates[1].instruction,
 	}) {
@@ -62,7 +62,7 @@ func TestAIMermaidAutoValidationRetriesOnceOnError(t *testing.T) {
 	}
 
 	pumpAIUntil(t, driver, func() bool {
-		p, _ := state.currentProposal()
+		p, _ := state.aiCtrl().currentProposal()
 		return p.Status == editproposal.StatusPending
 	})
 
@@ -74,7 +74,7 @@ func TestAIMermaidAutoValidationRetriesOnceOnError(t *testing.T) {
 	if !strings.Contains(prompts[1], "Diagram validation error:") {
 		t.Fatalf("retry prompt did not include diagram validation error feedback: %s", prompts[1])
 	}
-	proposal, review := state.currentProposal()
+	proposal, review := state.aiCtrl().currentProposal()
 	if review == nil || review.validationWarning != "" {
 		t.Fatalf("expected cleared validationWarning after valid retry, got %+v", review)
 	}
@@ -100,11 +100,11 @@ func TestAIMermaidValidationStopsAfterSingleRetryAndSurfacesWarning(t *testing.T
 	t.Cleanup(server.Close)
 	configureAIAssistantTest(state, server.URL)
 
-	target, _, err := state.prepareAITarget()
+	target, _, err := state.aiCtrl().prepareAITarget()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !state.runAI(aiRunParams{
+	if !state.aiCtrl().runAI(aiRunParams{
 		Target:   target,
 		Template: aiTemplates[1].instruction,
 	}) {
@@ -112,7 +112,7 @@ func TestAIMermaidValidationStopsAfterSingleRetryAndSurfacesWarning(t *testing.T
 	}
 
 	pumpAIUntil(t, driver, func() bool {
-		p, _ := state.currentProposal()
+		p, _ := state.aiCtrl().currentProposal()
 		return p.Status == editproposal.StatusPending
 	})
 	mu.Lock()
@@ -121,7 +121,7 @@ func TestAIMermaidValidationStopsAfterSingleRetryAndSurfacesWarning(t *testing.T
 	if gotCalls != 2 {
 		t.Fatalf("expected exactly 2 calls (initial + 1 retry cap), got %d", gotCalls)
 	}
-	_, review := state.currentProposal()
+	_, review := state.aiCtrl().currentProposal()
 	if review == nil || review.validationWarning == "" {
 		t.Fatalf("expected persistent validationWarning when retry fails, got %+v", review)
 	}
@@ -179,15 +179,15 @@ func TestAIOutlineAndActiveSectionContextInjectedWithDelimiters(t *testing.T) {
 		Start: runeOffset(longDoc, start),
 		End:   runeOffset(longDoc, end),
 	})
-	target, _, err := state.prepareAITarget()
+	target, _, err := state.aiCtrl().prepareAITarget()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !state.runAI(aiRunParams{Target: target, Instruction: "Polish"}) {
+	if !state.aiCtrl().runAI(aiRunParams{Target: target, Instruction: "Polish"}) {
 		t.Fatal("runAI failed")
 	}
 	pumpAIUntil(t, driver, func() bool {
-		p, _ := state.currentProposal()
+		p, _ := state.aiCtrl().currentProposal()
 		return p.Status == editproposal.StatusPending
 	})
 
@@ -199,10 +199,10 @@ func TestAIOutlineAndActiveSectionContextInjectedWithDelimiters(t *testing.T) {
 	}
 
 	// Reject proposal and test truncated AI Chat context injection.
-	p, _ := state.currentProposal()
-	state.finishEditProposal(p, editproposal.StatusRejected)
+	p, _ := state.aiCtrl().currentProposal()
+	state.aiCtrl().finishEditProposal(p, editproposal.StatusRejected)
 	clickID(t, driver, aiChatToggleID)
-	if !state.sendAIChat("Summarize this section") {
+	if !state.aiCtrl().sendAIChat("Summarize this section") {
 		t.Fatal("sendAIChat failed")
 	}
 	pumpAIUntil(t, driver, func() bool {
@@ -227,7 +227,7 @@ func TestProposalWordDiffAndPerHunkPartialApplyAndSingleUndo(t *testing.T) {
 	doc := state.session.Current()
 	doc.Replace(before)
 	doc.Editor.SetSelection(text.Range{Start: 0, End: doc.Editor.RuneCount()})
-	target, committed, err := state.prepareAITarget()
+	target, committed, err := state.aiCtrl().prepareAITarget()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,15 +239,15 @@ func TestProposalWordDiffAndPerHunkPartialApplyAndSingleUndo(t *testing.T) {
 	configureAIAssistantTest(state, server.URL)
 
 	_ = committed
-	if !state.runAI(aiRunParams{Target: target, Instruction: "Edit"}) {
+	if !state.aiCtrl().runAI(aiRunParams{Target: target, Instruction: "Edit"}) {
 		t.Fatal("runAI failed")
 	}
 	pumpAIUntil(t, driver, func() bool {
-		p, _ := state.currentProposal()
+		p, _ := state.aiCtrl().currentProposal()
 		return p.Status == editproposal.StatusPending
 	})
 
-	_, review := state.currentProposal()
+	_, review := state.aiCtrl().currentProposal()
 	if review == nil || len(review.hunks) != 2 {
 		t.Fatalf("expected 2 hunks, got %+v", review)
 	}

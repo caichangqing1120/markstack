@@ -375,7 +375,7 @@ func (ctrl aiController) saveAIConfig(cfg aiclient.Config) bool {
 		return false
 	}
 	ctrl.state.ai.config, ctrl.state.ai.loadErr = cfg, nil
-	ctrl.state.syncMCPResources()
+	ctrl.state.mcpCoord().syncResources()
 	if !ctrl.state.ai.aiEnabled() {
 		ctrl.state.ai.bar, ctrl.state.ai.selectionMenu = nil, false
 		for id := range ctrl.state.ai.replay {
@@ -384,8 +384,8 @@ func (ctrl aiController) saveAIConfig(cfg aiclient.Config) bool {
 			}
 		}
 	}
-	if ctrl.state.mcp.picker != nil && (!ctrl.state.mcpResourcesEnabled() || ctrl.state.mcp.picker.bar != nil && !ctrl.state.ai.aiEnabled()) {
-		ctrl.state.closeMCPPicker()
+	if ctrl.state.mcp.picker != nil && (!ctrl.state.mcpCoord().resourcesEnabled() || ctrl.state.mcp.picker.bar != nil && !ctrl.state.ai.aiEnabled()) {
+		ctrl.state.mcpCoord().closePicker()
 	}
 	ctrl.aiMCPFeedback(ctrl.state.local("配置已保存", "Configuration saved"))
 	return true
@@ -404,7 +404,7 @@ func (ctrl aiController) saveLocalMCP() {
 	cfg.ServerEnabled, cfg.ServerAllowWrite, cfg.ServerPort = form.serverEnabled, form.allowWrite, port
 	cfg.MCPClientTarget = form.clientTarget
 	if ctrl.saveAIConfig(cfg) {
-		ctrl.state.applyMCPServer(previousPort, preferred)
+		ctrl.state.mcpCoord().applyServer(previousPort, preferred)
 		if ctrl.state.mcp.serverErr != "" {
 			ctrl.aiMCPFeedback(ctrl.state.mcp.serverErr)
 		} else if ctrl.state.mcp.portNotice != "" {

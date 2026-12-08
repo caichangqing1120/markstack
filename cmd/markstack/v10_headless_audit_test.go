@@ -112,7 +112,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	m5OpenFile(t, driver, hubPath)
 
 	// 2. Verify Section Transclusion in Read Mode + HTML export without touching hub.md bytes!
-	state.setViewMode(readMode)
+	state.cmdReg().setViewMode(readMode)
 	assertV05LayoutClean(t, hs, driver, state, "transclusion-readmode")
 	if !snapshotContainsText(hs, "输入事件经增量解析器直达 GPU 矢量场景树") {
 		t.Fatal("expected ![[system-design#核心数据流]] expanded in readMode")
@@ -127,7 +127,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	}
 
 	// 3. Extract Section to Note refactoring
-	state.setViewMode(editMode)
+	state.cmdReg().setViewMode(editMode)
 	cur := state.session.Current()
 	idxSplit := strings.Index(cur.Text(), "## 待独立拆分章节")
 	cur.Editor.MoveTo(byteOffsetToRune(cur.Text(), idxSplit+4), false)
@@ -236,16 +236,16 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
 		_ = driver.Pump()
-		if p, rev := state.currentProposal(); rev != nil && p.Status == editproposal.StatusPending {
+		if p, rev := state.aiCtrl().currentProposal(); rev != nil && p.Status == editproposal.StatusPending {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	prop, revProp := state.currentProposal()
+	prop, revProp := state.aiCtrl().currentProposal()
 	if revProp == nil || !strings.Contains(prop.ProposedText, "润色后标题") {
 		t.Fatalf("expected pending proposal from custom workspace prompt, got %+v", prop)
 	}
-	state.finishEditProposal(prop, editproposal.StatusRejected)
+	state.aiCtrl().finishEditProposal(prop, editproposal.StatusRejected)
 
 	// 8. Multi-window process tear-off
 	var spawnedExe string
@@ -318,7 +318,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	state.preferences.Labs.FocusTimer = true
 	m5OpenWorkspace(t, driver, wsRoot)
 	m5OpenFile(t, driver, filepath.Join(wsRoot, "01-engine.md"))
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 
 	// 1. Updater "更新已准备好" Modal + Settings "关于与更新": MUST show release notes & delta size ONLY (NO 全量包!)
 	releaseNotes := "• 新增交互式全库/局部知识图谱与 Cmd+悬停即时预览\n• 新增 Mermaid 思维导图、甘特图与表格智能排序/求和\n• 新增多章合订 PDF/DOCX 成书导出与中英排版精修\n• 精简增量更新体积徽章展示"
@@ -357,7 +357,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	state.dark = false
 	state.preferences.Dark = false
 	state.outline = true
-	state.selectRightPane("backlinks")
+	state.aiCtrl().selectRightPane("backlinks")
 	state.panels.vaultGraph.localMode = true
 	capture("04-local-graph-right-pane-light", 1280, 820, false)
 
@@ -387,7 +387,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 
 	// 4. Full Mermaid Suite Showcase (mindmap + gantt + stateDiagram-v2)
 	m5OpenFile(t, driver, filepath.Join(wsRoot, "05-diagrams.md"))
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	capture("08-mermaid-mindmap-gantt-suite-light", 1280, 820, false)
 	capture("09-mermaid-mindmap-gantt-suite-dark", 1280, 820, true)
 	if snapshotContainsText(hs, "不支持的图表") {
@@ -445,10 +445,10 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 
 	// 7. Offline Local CJK/Latin Typography Lint -> Inline Review Proposal Card -> Accept!
 	m5OpenFile(t, driver, filepath.Join(wsRoot, "06-typolint.md"))
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	state.runLocalTypographyLint()
 	capture("13-offline-typography-lint-proposal-light", 1280, 820, false)
-	prop, rev := state.currentProposal()
+	prop, rev := state.aiCtrl().currentProposal()
 	if rev == nil || prop.Status != editproposal.StatusPending {
 		t.Fatalf("expected pending typography lint proposal, got %+v", prop)
 	}

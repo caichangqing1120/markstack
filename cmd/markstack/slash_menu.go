@@ -190,7 +190,7 @@ func (state *model) slashTextEvent(event app.TextEvent) bool {
 
 func (state *model) insertSlashCommand(command int) gfx.EventResult {
 	if command == slashCommandAI {
-		return state.openAISlash()
+		return state.aiCtrl().openAISlash()
 	}
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 	if current := state.session.Current(); current != nil && state.rich.active && !state.rich.virtual &&

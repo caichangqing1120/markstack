@@ -145,7 +145,7 @@ func TestVisualAuditScreenshots(t *testing.T) {
 	}
 
 	state.preferences.Language = "zh-CN"
-	state.loadAIConfig()
+	state.mcpCoord().loadAIConfig()
 	state.ai.config.Providers = []aiclient.AIProviderProfile{
 		{ID: "p-codex", Name: "Codex", Provider: "codex-cli", Model: "gpt-6.2-sol"},
 		{ID: "p-openai", Name: "OpenAI", Provider: "openai", BaseURL: "https://api.openai.com/v1", APIKey: "sk-fixture", Model: "gpt-5.4"},

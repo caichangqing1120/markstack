@@ -70,7 +70,7 @@ func (state *model) toggleZen() {
 		return
 	}
 	if state.outline && state.aiChat.selected {
-		state.restoreAIChatFocus()
+		state.aiCtrl().restoreAIChatFocus()
 	}
 	state.zen = zenView{active: true, sidebar: state.sidebar, outline: state.outline}
 	state.sidebar, state.outline = false, false
@@ -412,7 +412,7 @@ func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, b
 		active := state.chrome.formatMenu.trigger == tool.id ||
 			tool.id == formatInsertMenuID && (state.chrome.formatMenu.trigger == formatTableTriggerID || state.chrome.formatMenu.trigger == formatCalloutTriggerID || state.chrome.formatMenu.trigger == formatDiagramTriggerID) ||
 			tool.id == formatLinkID && state.chrome.linkOpen ||
-			tool.id == formatAIID && state.visibleAIBar() != nil ||
+			tool.id == formatAIID && state.aiCtrl().visibleAIBar() != nil ||
 			tool.id == formatBoldID && activeFmt.bold ||
 			tool.id == formatItalicID && activeFmt.italic ||
 			tool.id == formatUnderlineID && activeFmt.underline ||
@@ -518,11 +518,11 @@ func (state *model) paintFormatTool(canvas *gfx.Canvas, palette colors, tool for
 			}
 			switch tool.id {
 			case formatHeadingTriggerID, formatMoreInlineID, formatInsertMenuID, formatCalloutTriggerID, formatTableTriggerID, formatDiagramTriggerID:
-				state.toggleMarkdownMenu(tool.id, bounds)
+				state.menuCtrl().toggleMarkdownMenu(tool.id, bounds)
 			case formatAIID:
-				state.openAIQuickPrompt()
+				state.aiCtrl().openAIQuickPrompt()
 			case formatCollapseID:
-				state.changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = true })
+				state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = true })
 			case formatZenID:
 				state.toggleZen()
 			default:

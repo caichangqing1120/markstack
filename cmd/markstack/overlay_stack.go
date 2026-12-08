@@ -83,28 +83,28 @@ func (d overlayDispatcher) handleQuickCaptureKey(event gfx.KeyEvent) (gfx.EventR
 }
 
 func (d overlayDispatcher) handleAIMentionKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	result := d.state.onAIMentionKey(event)
+	result := d.state.aiCtrl().onAIMentionKey(event)
 	return result, result.Handled
 }
 
 func (d overlayDispatcher) handleMCPPickerKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	result := d.state.onMCPPickerKey(event)
+	result := d.state.mcpCoord().onPickerKey(event)
 	return result, result.Handled
 }
 
 func (d overlayDispatcher) handleAISwitcherKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	result := d.state.onAISwitcherKey(event)
+	result := d.state.aiCtrl().onAISwitcherKey(event)
 	return result, result.Handled
 }
 
 func (d overlayDispatcher) handleAIBarKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	result := d.state.onAIBarKey(event)
+	result := d.state.aiCtrl().onAIBarKey(event)
 	return result, result.Handled
 }
 
 func (d overlayDispatcher) handleAIChatInputKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	if event.Target == aiChatInputID && d.state.aiChatVisible() {
-		return d.state.onAIChatKey(event), true
+	if event.Target == aiChatInputID && d.state.aiCtrl().aiChatVisible() {
+		return d.state.aiCtrl().onAIChatKey(event), true
 	}
 	return gfx.EventResult{}, false
 }
@@ -124,7 +124,7 @@ func (d overlayDispatcher) handleUpdatePromptKey(event gfx.KeyEvent) (gfx.EventR
 }
 
 func (d overlayDispatcher) handleProposalKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	result := d.state.onProposalKey(event)
+	result := d.state.aiCtrl().onProposalKey(event)
 	return result, result.Handled
 }
 
@@ -142,7 +142,7 @@ func (d overlayDispatcher) handleCommandPaletteKey(event gfx.KeyEvent) (gfx.Even
 		(s.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event) || s.preferences.Shortcuts.Matches(keybindings.PaletteCommands, event)) {
 		return s.onShortcut(event), true
 	}
-	return s.onPaletteKey(event), true
+	return s.paletteCtrl().onKey(event), true
 }
 
 func (d overlayDispatcher) handleBlockingMediaOrDiskWatch(_ gfx.KeyEvent) (gfx.EventResult, bool) {
@@ -225,7 +225,7 @@ func (d overlayDispatcher) handleFileMenuKey(event gfx.KeyEvent) (gfx.EventResul
 }
 
 func (d overlayDispatcher) handleMarkdownMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	result := d.state.onMarkdownMenuKey(event)
+	result := d.state.menuCtrl().onMarkdownMenuKey(event)
 	return result, result.Handled
 }
 
@@ -282,7 +282,7 @@ func (d overlayDispatcher) handleSlashMenuKey(event gfx.KeyEvent) (gfx.EventResu
 }
 
 func (d overlayDispatcher) handleAIGhostKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	result := d.state.onAIGhostKey(event)
+	result := d.state.aiCtrl().onAIGhostKey(event)
 	return result, result.Handled
 }
 
@@ -338,7 +338,7 @@ func (d overlayDispatcher) handleHoverPreviewKey(event gfx.KeyEvent) (gfx.EventR
 }
 
 func (d overlayDispatcher) handleSyncConflictKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	return d.state.onSyncConflictKey(event)
+	return d.state.syncCoord().onConflictKey(event)
 }
 
 func (d overlayDispatcher) handleLocalHistoryKey(event gfx.KeyEvent) (gfx.EventResult, bool) {

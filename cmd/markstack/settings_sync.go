@@ -398,7 +398,7 @@ func (view settingsView) paintSyncPopover(viewport ui.Rect) {
 	local := view.state.local
 	busy := view.state.sync.busy()
 
-	canvas.PushLayer(12)
+	canvas.PushLayer(layerSettingsPopover)
 	defer canvas.PopLayer()
 
 	canvas.HitWithOptions(syncProviderBackdropID, viewport, local("关闭菜单", "Close menu"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})

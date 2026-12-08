@@ -59,7 +59,7 @@ func (state *model) runLocalTypographyLint() {
 		Status:       editproposal.StatusPending,
 		CreatedAt:    time.Now(),
 	}
-	if err := state.enqueueEditProposal(proposal, nil); err != nil {
+	if err := state.aiCtrl().enqueueEditProposal(proposal, nil); err != nil {
 		state.message = err.Error()
 		state.showToast(err.Error(), err.Error())
 		return

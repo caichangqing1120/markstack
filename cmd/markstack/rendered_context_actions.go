@@ -19,7 +19,7 @@ func (state *model) renderedContextActions(target gfx.ID) (canCopy, canCut, canP
 		return false, false, false
 	}
 	if target == sourceID {
-		_, _, selected := state.aiSelectionRange(sourceID)
+		_, _, selected := state.aiCtrl().aiSelectionRange(sourceID)
 		return selected, selected, true
 	}
 	if row, ok := target.In(renderedRows); ok {

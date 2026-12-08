@@ -80,7 +80,7 @@ func (state *model) openQuickCaptureModal() {
 	}
 	state.quickCapture.ensureQuickCaptureEditor()
 	state.quickCapture.open = true
-	state.quickCapture.returnFocus = state.aiDocumentFocus()
+	state.quickCapture.returnFocus = state.aiCtrl().aiDocumentFocus()
 	state.focusRequest = quickCaptureInputID
 	state.invalidator.Invalidate()
 }
@@ -93,7 +93,7 @@ func (state *model) closeQuickCapture() gfx.ID {
 	state.quickCapture.rect = ui.Rect{}
 	focus := state.quickCapture.returnFocus
 	if focus.IsZero() {
-		focus = state.aiDocumentFocus()
+		focus = state.aiCtrl().aiDocumentFocus()
 	}
 	state.focusRequest = focus
 	state.invalidator.Invalidate()

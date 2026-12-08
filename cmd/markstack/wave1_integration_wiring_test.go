@@ -221,32 +221,32 @@ func TestAIMaxTokensWiredForGhostTextAndFullDocReview(t *testing.T) {
 	}
 
 	// 1) Ghost text passes MaxTokens: 64.
-	if !state.requestAIGhostCompletion() {
+	if !state.aiCtrl().requestAIGhostCompletion() {
 		t.Fatal("requestAIGhostCompletion returned false")
 	}
 	if p := waitPayload("ghost-text"); p["max_tokens"] != float64(64) {
 		t.Fatalf("ghost-text max_tokens = %v, want 64", p["max_tokens"])
 	}
-	state.clearAIGhost()
+	state.aiCtrl().clearAIGhost()
 
 	// 2) Full-doc proofread (index 2) passes MaxTokens: 16384.
-	state.runAIDocumentAction(2)
+	state.aiCtrl().runAIDocumentAction(2)
 	if p := waitPayload("proofread"); p["max_tokens"] != float64(16384) {
 		t.Fatalf("full-doc proofread max_tokens = %v, want 16384", p["max_tokens"])
 	}
 	state.proposals.shutdown()
 
 	// 3) Summary document action (index 0) leaves MaxTokens unset (0 -> omitted on standard openai-chat).
-	state.runAIDocumentAction(0)
+	state.aiCtrl().runAIDocumentAction(0)
 	if p := waitPayload("summary"); p["max_tokens"] != nil {
 		t.Fatalf("summary action unexpected max_tokens = %v, want nil", p["max_tokens"])
 	}
 	state.proposals.shutdown()
 
 	// 4) Editorial margin review passes MaxTokens: 16384.
-	state.runAIEditorialReview()
+	state.aiCtrl().runAIEditorialReview()
 	if p := waitPayload("editorial-review"); p["max_tokens"] != float64(16384) {
 		t.Fatalf("editorial review max_tokens = %v, want 16384", p["max_tokens"])
 	}
-	state.stopAIChat()
+	state.aiCtrl().stopAIChat()
 }

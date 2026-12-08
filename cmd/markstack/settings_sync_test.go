@@ -191,7 +191,7 @@ func TestSettingsSyncRestoresAIImageHostSurvivesCloseAndAutoSyncs(t *testing.T) 
 	if err := state.enablePreferences(session.PreferencesStore{Path: filepath.Join(privDir, "settings.json")}); err != nil {
 		t.Fatal(err)
 	}
-	state.loadAIConfig()
+	state.mcpCoord().loadAIConfig()
 	state.imageHost.loadImageHost()
 	if err := state.sync.enableSyncBackup(syncbackup.StoreForPath(filepath.Join(privDir, "sync.json"))); err != nil {
 		t.Fatal(err)
@@ -306,7 +306,7 @@ func TestSettingsSyncRestoresAIImageHostSurvivesCloseAndAutoSyncs(t *testing.T) 
 	}
 
 	// Trigger debounced auto-sync while Settings remains closed.
-	state.scheduleAutoSync()
+	state.syncCoord().scheduleAutoSync()
 	deadline = time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
 		_ = driver.Pump()

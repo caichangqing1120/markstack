@@ -10,7 +10,6 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
-	"markstack/internal/session"
 )
 
 var (
@@ -497,7 +496,7 @@ func (m menuBarController) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme,
 			}
 		}
 	}
-	options := components.DropdownMenuOptions{ID: popup.trigger, Layer: 9, Scope: markdownMenuScope, DismissID: markdownMenuBackdropID, Viewport: viewport, Scroll: &popup.scroll, RowHeight: rowHeight}
+	options := components.DropdownMenuOptions{ID: popup.trigger, Layer: layerDropdownMenu, Scope: markdownMenuScope, DismissID: markdownMenuBackdropID, Viewport: viewport, Scroll: &popup.scroll, RowHeight: rowHeight}
 	if popup.trigger == formatHeadingTriggerID {
 		options.DismissID = gfx.ID{}
 		options.Scope = gfx.ID{}
@@ -589,7 +588,7 @@ func (m menuBarController) paintInsertPopover(canvas *gfx.Canvas, palette colors
 		y = max(8, popup.anchor.Y-height-6)
 	}
 	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.PushLayer(9)
+	canvas.PushLayer(layerDropdownMenu)
 	defer canvas.PopLayer()
 	canvas.HitWithOptions(markdownMenuBackdropID, viewport, local("关闭插入面板", "Close insert menu"), gfx.HitOptions{SkipFocus: true})
 	paintPopoverSurface(canvas, palette, box)
@@ -646,7 +645,7 @@ func (m menuBarController) paintFormatTableGrid(canvas *gfx.Canvas, palette colo
 	const width, height = 6*pitch + 2*pad, 6*pitch + 2*pad + 24
 	popup := &state.chrome.formatMenu
 	box := ui.Rect{X: max(8, min(popup.anchor.X, viewport.Width-width-8)), Y: popup.anchor.Y + popup.anchor.Height + 6, Width: width, Height: height}
-	canvas.PushLayer(9)
+	canvas.PushLayer(layerDropdownMenu)
 	defer canvas.PopLayer()
 	canvas.HitWithOptions(markdownMenuBackdropID, viewport, state.local("关闭菜单", "Close menu"), gfx.HitOptions{SkipFocus: true})
 	paintPopoverSurface(canvas, palette, box)
@@ -682,28 +681,6 @@ func (m menuBarController) paintFormatTableGrid(canvas *gfx.Canvas, palette colo
 	}
 }
 
-// Thin *model shims retained for external callers in unowned files/tests.
-func (state *model) toggleMarkdownMenu(trigger gfx.ID, anchor ui.Rect) {
-	menuBarController{state: state}.toggleMarkdownMenu(trigger, anchor)
-}
-func (state *model) onMarkdownMenuKey(event gfx.KeyEvent) gfx.EventResult {
-	return menuBarController{state: state}.onMarkdownMenuKey(event)
-}
-func (state *model) formatMenuItem(id gfx.ID, zh, en string, command formatCommand) markdownMenuItem {
-	return menuBarController{state: state}.formatMenuItem(id, zh, en, command)
-}
-func (state *model) headingMenuItems(legacy bool) []markdownMenuItem {
-	return menuBarController{state: state}.headingMenuItems(legacy)
-}
-func (state *model) paragraphMenuItems() []markdownMenuItem {
-	return menuBarController{state: state}.paragraphMenuItems()
-}
-func (state *model) inlineFormatMenuItems() []markdownMenuItem {
-	return menuBarController{state: state}.inlineFormatMenuItems()
-}
-func (state *model) viewMenuOptions() []markdownMenuItem {
-	return menuBarController{state: state}.viewMenuOptions()
-}
-func (state *model) changeFormatPreference(update func(*session.Preferences)) {
-	commandRegistry{state: state}.changeFormatPreference(update)
+func (state *model) menuCtrl() menuBarController {
+	return menuBarController{state: state}
 }

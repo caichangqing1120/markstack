@@ -86,9 +86,9 @@ func TestGenerateReadmeHeroMedia(t *testing.T) {
 		state.session.Active = len(state.session.Tabs) - 1
 		state.resetDocumentView()
 	}
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	state.outline = true
-	state.selectRightPane("outline")
+	state.aiCtrl().selectRightPane("outline")
 
 	renderAndSave := func(fileName string) {
 		t.Helper()
@@ -133,16 +133,16 @@ func TestGenerateReadmeHeroMedia(t *testing.T) {
 	state.dismissSettings()
 
 	// 4. Command Palette (# Heading Navigation over rendered canvas)
-	state.openPalette(true, gfx.ID{})
+	state.paletteCtrl().open(true, gfx.ID{})
 	state.palette.query = text.NewEditor("#")
-	state.filterPalette()
+	state.paletteCtrl().filter()
 	renderAndSave("preview-palette.png")
-	state.finishPalette(-1)
+	state.paletteCtrl().finish(-1)
 
 	// 5. English Light Rendered Mode
 	state.preferences.Language = "en"
 	m5OpenFile(t, driver, enDoc)
-	state.setViewMode(renderedMode)
+	state.cmdReg().setViewMode(renderedMode)
 	state.previewScroll = 0
 	renderAndSave("preview-editor-en.png")
 }

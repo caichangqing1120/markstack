@@ -147,7 +147,7 @@ func (state *model) drainAsync() {
 	state.drainSessionManifestErrors()
 	state.drainAutoSave()
 	state.drainImageHost()
-	state.drainSync()
+	state.syncCoord().drainSync()
 }
 
 type documentIdentity struct {
@@ -213,9 +213,9 @@ func (state *model) shutdownBackground() {
 	}
 	close(state.runtime.uiDone)
 	state.ai.stopAIStreamTicker()
-	state.clearAIGhost()
+	state.aiCtrl().clearAIGhost()
 	state.ai.cancelAISwitcherFetch()
-	state.stopAIChat()
+	state.aiCtrl().stopAIChat()
 	state.proposals.shutdown()
 	if state.ai.cancelBackground != nil {
 		state.ai.cancelBackground()

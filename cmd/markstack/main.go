@@ -589,9 +589,9 @@ func runApp(state *model) error {
 			_ = state.dispatchUIAsync(context.Background(), func() {
 				if info, statErr := os.Stat(path); statErr == nil {
 					if info.IsDir() {
+						previousRoot := state.session.Root
 						if changed, wErr := state.session.RequestWorkspace(path); wErr == nil && changed {
-							resetTreeForWorkspace(state)
-							state.recordRecentWorkspace(state.session.Root)
+							finishWorkspaceSwitch(state, previousRoot, false)
 						}
 					} else {
 						state.openFile(path)
@@ -652,9 +652,9 @@ func runMain() error {
 			_ = state.dispatchUIAsync(context.Background(), func() {
 				if info, statErr := os.Stat(target); statErr == nil {
 					if info.IsDir() {
+						previousRoot := state.session.Root
 						if changed, wErr := state.session.RequestWorkspace(target); wErr == nil && changed {
-							resetTreeForWorkspace(state)
-							state.recordRecentWorkspace(state.session.Root)
+							finishWorkspaceSwitch(state, previousRoot, false)
 						}
 					} else {
 						state.openFile(target)

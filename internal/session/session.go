@@ -634,6 +634,18 @@ func (session *Session) RequestWorkspace(root string) (bool, error) {
 	return true, nil
 }
 
+func (session *Session) CloseWorkspace() (bool, error) {
+	if session.pending != nil {
+		return false, errors.New("another transition is pending")
+	}
+	if session.Root == "" && len(session.Nodes) == 0 {
+		return false, nil
+	}
+	session.Root = ""
+	session.Nodes = nil
+	return true, nil
+}
+
 func (session *Session) RequestQuit() bool {
 	return session.RequestQuitWithPending(nil)
 }

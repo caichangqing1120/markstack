@@ -75,15 +75,13 @@ func (state *model) handleDroppedPaths(paths []string, x, y float32) error {
 		return state.insertDroppedMarkdownImages(paths, x, y)
 	}
 	if directory {
+		previousRoot := state.session.Root
 		changed, err := state.session.RequestWorkspace(paths[0])
 		if err != nil {
 			return err
 		}
 		if changed {
-			state.workspaceSearch.cancelWorkspaceSearch()
-			state.resetDocumentView()
-			resetTreeForWorkspace(state)
-			state.recordRecentWorkspace(state.session.Root)
+			finishWorkspaceSwitch(state, previousRoot, false)
 		} else {
 			state.message = ""
 		}

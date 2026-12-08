@@ -25,15 +25,12 @@ func (state *model) openFolder() {
 		state.message = err.Error()
 		return
 	}
+	previousRoot := state.session.Root
 	changed, err := state.session.RequestWorkspace(root)
 	if err != nil {
 		state.message = err.Error()
 	} else if changed {
-		state.sidebar = true
-		state.workspaceSearch.cancelWorkspaceSearch()
-		state.resetDocumentView()
-		resetTreeForWorkspace(state)
-		state.recordRecentWorkspace(state.session.Root)
+		finishWorkspaceSwitch(state, previousRoot, true)
 	}
 }
 
@@ -227,10 +224,7 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 		state.media.deferredImageRollbacks = nil
 	}
 	if confirmation.Action == session.SwitchWorkspace {
-		state.workspaceSearch.cancelWorkspaceSearch()
-		state.resetDocumentView()
-		resetTreeForWorkspace(state)
-		state.recordRecentWorkspace(state.session.Root)
+		finishWorkspaceSwitch(state, previousRoot, false)
 	}
 	if confirmation.Action == session.Quit {
 		if !state.updates.quitPending {

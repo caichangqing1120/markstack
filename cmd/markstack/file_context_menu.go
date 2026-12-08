@@ -24,16 +24,18 @@ const (
 	fileContextNone fileContextTargetKind = iota
 	fileContextTreeNode
 	fileContextTab
+	fileContextWorkspaceRoot
 )
 
 type fileContextMenuState struct {
-	open     bool
-	kind     fileContextTargetKind
-	x, y     float32
-	path     string
-	isDir    bool
-	tabIndex int
-	scroll   components.MenuScroll
+	open        bool
+	kind        fileContextTargetKind
+	x, y        float32
+	path        string
+	isDir       bool
+	tabIndex    int
+	returnFocus gfx.ID
+	scroll      components.MenuScroll
 }
 
 type tabRenameModalState struct {
@@ -119,6 +121,16 @@ func dismissFileContextMenu(state *model) {
 	state.tree.itemMenu = fileContextMenuState{}
 }
 
+func dismissOtherPopoversForFileContext(state *model) {
+	state.chrome.fileMenuOpen = false
+	state.chrome.fileMenuSub = components.SubmenuState{}
+	state.chrome.formatMenu = markdownMenu{}
+	state.chrome.appearanceOpen = false
+	state.chrome.statsOpen = false
+	state.gutter.menuOpen = false
+	state.renderedContext.open = false
+}
+
 func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventResult {
 	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonSecondary {
 		return gfx.EventResult{}
@@ -127,7 +139,18 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 		return gfx.EventResult{}
 	}
 	var next fileContextMenuState
-	if node, ok := resolveVisibleTreeNode(state.visible, event.Target); ok && state.session.Root != "" {
+	if event.Target == rootSelectID && state.session.Root != "" {
+		state.tree.selection = ""
+		next = fileContextMenuState{
+			open:        true,
+			kind:        fileContextWorkspaceRoot,
+			x:           event.X,
+			y:           event.Y,
+			path:        state.session.Root,
+			isDir:       true,
+			returnFocus: rootSelectID,
+		}
+	} else if node, ok := resolveVisibleTreeNode(state.visible, event.Target); ok && state.session.Root != "" {
 		state.tree.selection = node.Path
 		next = fileContextMenuState{
 			open:  true,
@@ -164,13 +187,7 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 	if focus := state.pendingCompositionFocus(); !focus.IsZero() {
 		return gfx.EventResult{Handled: true, Focus: focus}
 	}
-	state.chrome.fileMenuOpen = false
-	state.chrome.fileMenuSub = components.SubmenuState{}
-	state.chrome.formatMenu = markdownMenu{}
-	state.chrome.appearanceOpen = false
-	state.chrome.statsOpen = false
-	state.gutter.menuOpen = false
-	state.renderedContext.open = false
+	dismissOtherPopoversForFileContext(state)
 	state.tree.itemMenu = next
 	state.invalidator.Invalidate()
 	return gfx.EventResult{Handled: true, Repaint: true}
@@ -197,8 +214,9 @@ func handleFileContextKey(state *model, event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	if event.Key == gfx.KeyEscape {
+		ret := state.tree.itemMenu.returnFocus
 		dismissFileContextMenu(state)
-		return gfx.EventResult{Handled: true, Repaint: true}
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: ret}
 	}
 	if event.Modifiers&^gfx.ModifierShift == 0 {
 		if target, handled := state.tree.itemMenu.scroll.Navigate(event.Key, event.Target, true); handled {
@@ -381,6 +399,12 @@ func buildFileContextEntries(state *model) []fileMenuEntry {
 						state.beginFileAction(fileActionCreateFolder)
 					},
 				},
+				fileMenuEntry{
+					option: components.DropdownMenuItem{ID: fileCtxOpenAsRootID, Label: local("设为工作区根目录", "Open as Workspace Root"), Icon: icons.FolderOpen},
+					action: func() {
+						switchWorkspaceRoot(state, path)
+					},
+				},
 			)
 		} else {
 			entries = append(entries, fileMenuEntry{
@@ -494,6 +518,56 @@ func buildFileContextEntries(state *model) []fileMenuEntry {
 			})
 		}
 		return entries
+	case fileContextWorkspaceRoot:
+		root := state.session.Root
+		if root == "" {
+			return nil
+		}
+		parent, hasParent := parentWorkspaceDir(root)
+		return []fileMenuEntry{
+			{
+				option: components.DropdownMenuItem{
+					ID:       wsCtxParentID,
+					Label:    local("返回上一级目录", "Open Parent Folder"),
+					Icon:     icons.ArrowUp,
+					Disabled: !hasParent,
+				},
+				action: func() { switchWorkspaceRoot(state, parent) },
+			},
+			{
+				option: components.DropdownMenuItem{
+					ID:    wsCtxSwitchID,
+					Label: local("切换文件夹…", "Switch Folder…"),
+					Icon:  icons.FolderOpen,
+				},
+				action: state.openFolder,
+			},
+			{
+				option: components.DropdownMenuItem{
+					ID:    wsCtxCloseID,
+					Label: local("关闭工作区", "Close Workspace"),
+					Icon:  icons.X,
+				},
+				action: func() { closeWorkspace(state) },
+			},
+			{separator: true},
+			{
+				option: components.DropdownMenuItem{
+					ID:    fileCtxCopyPathID,
+					Label: local("复制路径", "Copy Path"),
+					Icon:  icons.Copy,
+				},
+				action: func() { copyPathWithToast(state, root) },
+			},
+			{
+				option: components.DropdownMenuItem{
+					ID:    fileCtxRevealID,
+					Label: revealInFileManagerLabel(state),
+					Icon:  icons.ExternalLink,
+				},
+				action: func() { revealPathWithToast(state, root) },
+			},
+		}
 	default:
 		return nil
 	}
@@ -526,7 +600,11 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 	menu := components.BeginDropdownMenu(canvas, theme, box, options)
 	defer menu.End()
 	if canvas.Clicked(fileCtxBackdropID) {
+		ret := state.tree.itemMenu.returnFocus
 		dismissFileContextMenu(state)
+		if !ret.IsZero() {
+			state.focusRequest = ret
+		}
 		return
 	}
 	var first gfx.ID

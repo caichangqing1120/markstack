@@ -717,6 +717,7 @@ func buildFileMenuEntries(state *model) []fileMenuEntry {
 		submenu(menuTemplatesSubID, local("更多模板与日记", "More Templates & Daily"), icons.Pencil),
 		{separator: true},
 		item(openFolderID, local("打开文件夹…", "Open Folder…"), icons.FolderOpen, "", false, state.openFolder),
+		item(menuCloseWorkspaceID, local("关闭工作区", "Close Workspace"), icons.X, "", state.session.Root == "", func() { closeWorkspace(state) }),
 		item(openFileID, local("打开文件…", "Open File…"), icons.FileInput, state.keybindingLabel(keybindings.FileOpen), false, state.openFiles),
 		item(recentMenuID, local("最近打开…", "Open Recent…"), icons.History, "", false, state.openRecentPanel),
 		item(menuHistoryID, local("本地历史版本…", "Local Version History…"), icons.History, "", false, state.openLocalHistory),
@@ -936,7 +937,7 @@ func (state *model) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport u
 	theme.Metrics.FontSizeM = state.uiSize(13)
 	entries := buildFileMenuEntries(state)
 	availH := max(120, viewport.Height-topBarHeight-12)
-	width, height, rowH := measureFileMenu(canvas, theme, entries, 240, max(240, min(340, viewport.Width-8)), 26, 20, availH)
+	width, height, rowH := measureFileMenu(canvas, theme, entries, 240, max(240, min(340, viewport.Width-8)), 26, 18, availH)
 	anchor := state.chrome.fileMenuAnchor
 	box := ui.Rect{X: max(4, min(anchor.X, viewport.Width-width-4)), Y: topBarHeight + 4, Width: width, Height: height}
 	compositionFocus := state.pendingCompositionFocus()

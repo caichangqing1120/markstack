@@ -109,18 +109,9 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		return
 	}
 
-	// Workspace header row: Folder name + compact New File / New Folder / Refresh
+	// Workspace header row: Folder switcher dropdown trigger + compact New File / New Folder / Refresh
 	headerY := float32(topBarHeight + 6)
-	root := filepath.Base(state.session.Root)
-	rootBounds := ui.Rect{X: 14, Y: headerY, Width: max(20, bounds.Width-104), Height: 26}
-	canvas.Label(ellipsizeWeight(canvas, root, rootBounds.Width, palette.textSize(12.5), gfx.WeightSemibold), rootBounds, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightSemibold, Color: palette.ink})
-	canvas.HitWithOptions(rootSelectID, rootBounds, root, gfx.HitOptions{Role: gfx.RoleButton, Hint: local("选择工作区根目录", "Select workspace root")})
-	if canvas.Clicked(rootSelectID) {
-		state.tree.selection = ""
-	}
-	iconButton(canvas, fileNewID, icons.FilePlus2, "", local("新建 Markdown 文件", "New Markdown file"), ui.Rect{X: bounds.Width - 88, Y: headerY, Width: 24, Height: 24}, false, false, palette, func() { state.beginFileAction(fileActionCreateFile) })
-	iconButton(canvas, folderNewID, icons.FolderPlus, "", local("新建文件夹", "New folder"), ui.Rect{X: bounds.Width - 62, Y: headerY, Width: 24, Height: 24}, false, false, palette, func() { state.beginFileAction(fileActionCreateFolder) })
-	iconButton(canvas, refreshID, icons.RefreshCw, "", local("刷新工作区", "Refresh workspace"), ui.Rect{X: bounds.Width - 36, Y: headerY, Width: 24, Height: 24}, false, false, palette, state.refresh)
+	paintSidebarWorkspaceHeader(state, canvas, palette, bounds, headerY)
 
 	// Unified search bar: Filename filter input + trailing [全文] switch
 	searchY := headerY + 32

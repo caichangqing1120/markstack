@@ -129,6 +129,11 @@ func TestFileTreeCreatesFolderAndRefusesExistingName(t *testing.T) {
 		}
 	}
 	clickID(t, driver, rootSelectID)
+	if state.tree.itemMenu.open {
+		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
 	clickID(t, driver, folderNewID)
 	if err := driver.Type("notes"); err != nil {
 		t.Fatal(err)

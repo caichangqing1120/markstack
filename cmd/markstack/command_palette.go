@@ -106,6 +106,13 @@ func (state *model) paletteCommands() []paletteEntry {
 		{zh: "中英排版精修检查", en: "Check CJK/Latin Typography", run: state.runLocalTypographyLint},
 		{zh: "在独立新窗口打开当前文档", en: "Open Active Note in New Window", run: state.openActiveTabInNewWindow},
 	}
+	if state.session.Root != "" {
+		commands = slices.Insert(commands, 4, paletteEntry{
+			zh:  "关闭工作区",
+			en:  "Close Workspace",
+			run: func() { closeWorkspace(state) },
+		})
+	}
 	for _, theme := range []struct{ key, zh, en string }{
 		{"standard", "标准", "Standard"}, {"soft", "柔和", "Soft"}, {"github", "GitHub", "GitHub"},
 		{"parchment", "羊皮纸", "Parchment"}, {"academic", "典雅", "Classic"}, {"nord", "Nord", "Nord"},
@@ -317,6 +324,7 @@ func (state *model) openPalette(files bool, focus gfx.ID) gfx.EventResult {
 		focus = state.palette.returnFocus
 	}
 	state.chrome.fileMenuOpen, state.chrome.headingMenuOpen = false, false
+	dismissFileContextMenu(state)
 	state.slash = slashMenu{}
 	panel := commandPalette{query: text.NewEditor(""), files: files, returnFocus: focus}
 	if files {

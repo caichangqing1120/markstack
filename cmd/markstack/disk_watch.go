@@ -106,11 +106,13 @@ func (state *model) syncDiskWatch() {
 		watch.entries[document] = diskWatchEntry{path: document.Path, baseline: baseline, observed: baseline}
 	}
 	if state.session.Root != watch.treeRoot {
+		prevRoot := watch.treeRoot
 		watch.treeScan.stop()
 		watch.treeRoot = state.session.Root
 		watch.treeDigest = 0
 		watch.treeSeeded = false
 		watch.lastDaemonSeq = 0
+		detachWorkspaceWatcher(state, prevRoot)
 		if state.session.Root != "" {
 			if daemon, err := workspace.GetVaultDaemon(state.session.Root); err == nil && daemon != nil {
 				watch.lastDaemonSeq = daemon.FSEventSeq()

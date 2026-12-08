@@ -30,6 +30,7 @@ type nativeMenuKey struct {
 	zen          bool
 	canSave      bool
 	canExport    bool
+	hasWorkspace bool
 	canFormat    bool
 	canEditTable bool
 	canRendered  bool
@@ -64,6 +65,7 @@ func (state *model) currentNativeMenuKey() nativeMenuKey {
 		zen:          state.zen.active,
 		canSave:      canSave,
 		canExport:    canExport,
+		hasWorkspace: state.session.Root != "",
 		canFormat:    canFormat,
 		canEditTable: canEditTable,
 		canRendered:  state.canUseViewMode(renderedMode),
@@ -167,6 +169,7 @@ func (state *model) buildNativeMenus() []app.Menu {
 			},
 			sep,
 			item("打开文件夹…", "Open Folder…", state.openFolder),
+			{Title: local("关闭工作区", "Close Workspace"), Disabled: !key.hasWorkspace, OnSelect: run(func() { closeWorkspace(state) })},
 			itemKey("打开文件…", "Open File…", keybindings.FileOpen, state.openFiles),
 			item("最近打开…", "Open Recent…", state.openRecentPanel),
 			item("本地历史版本…", "Local Version History…", state.openLocalHistory),

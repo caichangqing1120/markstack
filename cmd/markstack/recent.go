@@ -22,6 +22,7 @@ func (state *model) openRecentPanel() {
 }
 
 func (state *model) openRecentWorkspace(path string) {
+	previousRoot := state.session.Root
 	changed, err := state.session.RequestWorkspace(path)
 	if err != nil {
 		if isMissingRecentError(path, err) {
@@ -33,10 +34,7 @@ func (state *model) openRecentWorkspace(path string) {
 	}
 	state.persistence.recentOpen = false
 	if changed {
-		state.workspaceSearch.cancelWorkspaceSearch()
-		state.resetDocumentView()
-		resetTreeForWorkspace(state)
-		state.recordRecentWorkspace(state.session.Root)
+		finishWorkspaceSwitch(state, previousRoot, false)
 	} else {
 		state.message = ""
 	}

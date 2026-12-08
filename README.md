@@ -130,7 +130,7 @@ Pre-built releases are currently **unsigned** (macOS bundles are **ad-hoc signed
      bash install-macos.sh
      ```
 - **Windows**: Verify `SHA256SUMS` with `Get-FileHash`, then click **More info → Run anyway** if SmartScreen prompts (portable `.zip` also available).
-- **Linux**: Install the `.deb` package (`sudo apt install ./markstack_*.deb`), extract the `.tar.gz`, or run the AppImage (`chmod +x MarkStack-*.AppImage && ./MarkStack-*.AppImage`).
+- **Linux**: GitHub Releases publish `.deb` (`sudo apt install ./markstack_*.deb`) and `.tar.gz` archives. If you prefer an AppImage, build it locally via `scripts/package-appimage.sh` (`chmod +x MarkStack-*.AppImage && ./MarkStack-*.AppImage`).
 - **Package manager templates**: Self-hosted templates live in [packaging/homebrew/markstack.rb](packaging/homebrew/markstack.rb), [packaging/scoop/markstack.json](packaging/scoop/markstack.json), and [packaging/winget/caichangqing1120.MarkStack.yaml](packaging/winget/caichangqing1120.MarkStack.yaml).
 
 ## Build & Verification
@@ -152,7 +152,7 @@ go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMa
 # Package unsigned local builds
 bash scripts/package.sh --no-sign
 bash scripts/package-linux.sh --no-sign amd64
-bash scripts/package-appimage.sh amd64 1.2.4 build
+bash scripts/package-appimage.sh amd64 1.2.5 build
 bash scripts/package-windows.sh --no-sign amd64
 ```
 

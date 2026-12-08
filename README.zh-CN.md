@@ -130,7 +130,7 @@
      bash install-macos.sh
      ```
 - **Windows**：先用 `Get-FileHash` 核验 `SHA256SUMS`，如 SmartScreen 提示保护，点击 **更多信息 → 仍要运行**（亦提供绿色便携 `.zip`）。
-- **Linux**：安装 `.deb`（`sudo apt install ./markstack_*.deb`）、解压 `.tar.gz`，或运行 AppImage（`chmod +x MarkStack-*.AppImage && ./MarkStack-*.AppImage`）。
+- **Linux**：GitHub Releases 提供 `.deb`（`sudo apt install ./markstack_*.deb`）与 `.tar.gz` 安装包；如需 AppImage，可通过 `scripts/package-appimage.sh` 在本地打包后运行（`chmod +x MarkStack-*.AppImage && ./MarkStack-*.AppImage`）。
 - **包管理器模板**：自建源模板位于 [packaging/homebrew/markstack.rb](packaging/homebrew/markstack.rb)、[packaging/scoop/markstack.json](packaging/scoop/markstack.json) 与 [packaging/winget/caichangqing1120.MarkStack.yaml](packaging/winget/caichangqing1120.MarkStack.yaml)。
 
 ## 源码构建与验证
@@ -152,7 +152,7 @@ go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMa
 # 本地无签名打包
 bash scripts/package.sh --no-sign
 bash scripts/package-linux.sh --no-sign amd64
-bash scripts/package-appimage.sh amd64 1.2.4 build
+bash scripts/package-appimage.sh amd64 1.2.5 build
 bash scripts/package-windows.sh --no-sign amd64
 ```
 

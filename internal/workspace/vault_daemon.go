@@ -519,9 +519,9 @@ func (d *VaultDaemon) Snapshot() *VaultSnapshot {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return &VaultSnapshot{
-		Notes:       d.notes,
-		SortedRels:  d.sortedRels,
-		DocFreq:     d.docFreq,
+		Notes:       maps.Clone(d.notes),
+		SortedRels:  slices.Clone(d.sortedRels),
+		DocFreq:     maps.Clone(d.docFreq),
 		TotalChunks: d.totalChunks,
 		AvgChunkLen: max(1.0, d.avgChunkLen),
 	}
@@ -816,7 +816,7 @@ func (d *VaultDaemon) drainDirty(ctx context.Context) {
 			continue
 		}
 		clean := bytes.TrimPrefix(rawBytes, utf8BOM)
-		includeTokens := curBytes < maxTokBytes && curTokens < maxTokEntries
+		includeTokens := max(0, curBytes-prev.size) < maxTokBytes && max(0, curTokens-prev.tokens) < maxTokEntries
 		entry := buildVaultNoteEntryWithOptions(d.root, relSlash, name, info.Size(), mtime, clean, includeTokens)
 		entryToks := entryTokenCount(entry)
 		curBytes = max(0, curBytes-prev.size) + entry.Size
@@ -1046,7 +1046,7 @@ func (d *VaultDaemon) syncBatchedLocked(ctx context.Context, batchSize int) erro
 		}
 		seen[cand.relSlash] = true
 		clean := bytes.TrimPrefix(rawBytes, utf8BOM)
-		includeTokens := curBytes < maxTokBytes && curTokens < maxTokEntries
+		includeTokens := max(0, curBytes-prev.size) < maxTokBytes && max(0, curTokens-prev.tokens) < maxTokEntries
 		entry := buildVaultNoteEntryWithOptions(d.root, cand.relSlash, cand.name, info.Size(), mtime, clean, includeTokens)
 		entryToks := entryTokenCount(entry)
 		curBytes = max(0, curBytes-prev.size) + entry.Size

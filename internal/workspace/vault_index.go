@@ -140,7 +140,7 @@ func saveVaultIndexToDisk(rootHandle *os.Root, idx *vaultIndexDisk) bool {
 	if err != nil || len(encoded) > 16<<20 {
 		return false
 	}
-	tmpPath := fmt.Sprintf("%s.%d.tmp", vaultIndexFile, vaultIdxTmpSeq.Add(1))
+	tmpPath := fmt.Sprintf("%s.%d.%d.tmp", vaultIndexFile, os.Getpid(), vaultIdxTmpSeq.Add(1))
 	f, err := rootHandle.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return false

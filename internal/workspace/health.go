@@ -195,10 +195,12 @@ func AuditVaultHealth(ctx context.Context, root string) (VaultHealthReport, erro
 	if len(mhRels) > 0 && len(imgRels) > 0 {
 		imgByBase := make(map[string][]string, len(imgRels))
 		extSet := make(map[string]struct{}, 6)
+		maxBaseLen := 0
 		for _, imgRel := range imgRels {
 			lowRel := strings.ToLower(imgRel)
 			lowBase := path.Base(lowRel)
 			imgByBase[lowBase] = append(imgByBase[lowBase], lowRel)
+			maxBaseLen = max(maxBaseLen, len(lowBase))
 			if ext := path.Ext(lowBase); ext != "" {
 				extSet[ext] = struct{}{}
 			}
@@ -218,7 +220,7 @@ func AuditVaultHealth(ctx context.Context, root string) (VaultHealthReport, erro
 				continue
 			}
 			if raw, err := rootHandle.ReadFile(mhRel); err == nil {
-				markRichHTMLImageRefs(strings.ToLower(string(raw)), imgByBase, presentExts, referencedImages)
+				markRichHTMLImageRefs(strings.ToLower(string(raw)), imgByBase, presentExts, maxBaseLen, referencedImages)
 			}
 		}
 	}
@@ -460,7 +462,7 @@ func lineNumberAtByte(src string, offset int) int {
 	return strings.Count(src[:offset], "\n") + 1
 }
 
-func markRichHTMLImageRefs(lowerBody string, imgByBase map[string][]string, presentExts []string, referenced map[string]bool) {
+func markRichHTMLImageRefs(lowerBody string, imgByBase map[string][]string, presentExts []string, maxBaseLen int, referenced map[string]bool) {
 	markToken := func(tok string) {
 		tok = strings.TrimSpace(tok)
 		if tok == "" {
@@ -491,9 +493,14 @@ func markRichHTMLImageRefs(lowerBody string, imgByBase map[string][]string, pres
 			extIdx := searchFrom + relIdx
 			end := extIdx + len(ext)
 			searchFrom = end
-			// Walk back to the nearest structural/path delimiter to capture basenames including spaces.
+			// Walk back to the nearest structural/path delimiter (bounded by 3x maxBaseLen
+			// to handle percent-encoding while preventing O(bodyLen^2) on delimiter-free blobs).
+			minStart := 0
+			if maxBaseLen > 0 {
+				minStart = max(0, end-maxBaseLen*3)
+			}
 			hardStart := extIdx
-			for hardStart > 0 {
+			for hardStart > minStart {
 				ch := lowerBody[hardStart-1]
 				if ch == '/' || ch == '\\' || ch == '"' || ch == '\'' || ch == '<' || ch == '>' || ch == '\r' || ch == '\n' {
 					break

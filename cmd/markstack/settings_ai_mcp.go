@@ -139,8 +139,8 @@ type aiMCPForm struct {
 	cancelTest    context.CancelFunc
 }
 
-func (state *model) initAIMCPForm() {
-	cfg := state.ai.config
+func (ctrl aiController) initAIMCPForm() {
+	cfg := ctrl.state.ai.config
 	clientTarget := cfg.MCPClientTarget
 	if clientTarget == "" {
 		clientTarget = "claude-desktop"
@@ -171,12 +171,12 @@ func (state *model) initAIMCPForm() {
 	} {
 		form.setField(id, value)
 	}
-	if state.ai.loadErr != nil {
-		form.feedback = aiclient.RedactError(state.ai.loadErr)
+	if ctrl.state.ai.loadErr != nil {
+		form.feedback = aiclient.RedactError(ctrl.state.ai.loadErr)
 	}
-	state.ai.form = form
-	if state.settings.section == settingsAI && aiclient.IsCLIProvider(cfg.Provider) {
-		state.autoFetchCLIModelsForActive()
+	ctrl.state.ai.form = form
+	if ctrl.state.settings.section == settingsAI && aiclient.IsCLIProvider(cfg.Provider) {
+		ctrl.autoFetchCLIModelsForActive()
 	}
 }
 
@@ -192,8 +192,8 @@ func (state *aiWorkspaceState) closeAIMCPForm() {
 	state.form = nil
 }
 
-func (state *model) closeAIMCPSubview() {
-	form := state.ai.form
+func (ctrl aiController) closeAIMCPSubview() {
+	form := ctrl.state.ai.form
 	if form == nil {
 		return
 	}
@@ -202,10 +202,10 @@ func (state *model) closeAIMCPSubview() {
 	form.editingProfileID = ""
 	form.showAdvanced = false
 	form.extShowAdvanced = false
-	state.settings.scroll = 0
-	state.resetAITestOnly()
-	form.setField(aiModelID, state.ai.config.Model)
-	state.invalidator.Invalidate()
+	ctrl.state.settings.scroll = 0
+	ctrl.resetAITestOnly()
+	form.setField(aiModelID, ctrl.state.ai.config.Model)
+	ctrl.state.invalidator.Invalidate()
 }
 
 func (form *aiMCPForm) setField(id gfx.ID, value string) {
@@ -261,12 +261,12 @@ func inferAPIPreset(profile aiclient.AIProviderProfile) string {
 	return "custom"
 }
 
-func (state *model) openAIProviderForm(profileID string) {
-	form := state.ai.form
+func (ctrl aiController) openAIProviderForm(profileID string) {
+	form := ctrl.state.ai.form
 	if form == nil {
 		return
 	}
-	state.resetAITestOnly()
+	ctrl.resetAITestOnly()
 	var profile aiclient.AIProviderProfile
 	switch profileID {
 	case "":
@@ -276,27 +276,27 @@ func (state *model) openAIProviderForm(profileID string) {
 			BaseURL:  "https://api.openai.com/v1",
 		}
 	case aiLegacyProfile:
-		profile = state.ai.config.Profile("")
+		profile = ctrl.state.ai.config.Profile("")
 	default:
-		index := slices.IndexFunc(state.ai.config.Providers, func(item aiclient.AIProviderProfile) bool {
+		index := slices.IndexFunc(ctrl.state.ai.config.Providers, func(item aiclient.AIProviderProfile) bool {
 			return item.ID == profileID
 		})
 		if index < 0 {
 			return
 		}
-		profile = state.ai.config.Providers[index]
+		profile = ctrl.state.ai.config.Providers[index]
 	}
 	form.subview = aiSubviewProvider
 	form.loadProviderEditor(profile, profileID)
-	state.settings.scroll = 0
+	ctrl.state.settings.scroll = 0
 	if aiclient.IsCLIProvider(form.provider) {
-		state.detectCLI()
+		ctrl.detectCLI()
 	}
-	state.invalidator.Invalidate()
+	ctrl.state.invalidator.Invalidate()
 }
 
-func (state *model) openExternalMCPForm() {
-	form := state.ai.form
+func (ctrl aiController) openExternalMCPForm() {
+	form := ctrl.state.ai.form
 	if form == nil {
 		return
 	}
@@ -307,8 +307,8 @@ func (state *model) openExternalMCPForm() {
 	for _, id := range []gfx.ID{mcpExternalNameID, mcpExternalTargetID, mcpExternalArgsID, mcpExternalTokenID, mcpExternalEnvID, mcpExternalHeadersID} {
 		form.setField(id, "")
 	}
-	state.settings.scroll = 0
-	state.invalidator.Invalidate()
+	ctrl.state.settings.scroll = 0
+	ctrl.state.invalidator.Invalidate()
 }
 
 func parseAIMCPFields(input, separator string) (map[string]string, error) {
@@ -353,86 +353,86 @@ func (form *aiMCPForm) composing() bool {
 	return false
 }
 
-func (state *model) aiMCPFeedback(message string) {
-	if state.ai.form != nil {
-		state.ai.form.feedback = message
+func (ctrl aiController) aiMCPFeedback(message string) {
+	if ctrl.state.ai.form != nil {
+		ctrl.state.ai.form.feedback = message
 	}
-	state.invalidator.Invalidate()
+	ctrl.state.invalidator.Invalidate()
 }
 
-func (state *model) saveAIConfig(cfg aiclient.Config) bool {
-	if state.ai.form != nil && state.ai.form.composing() {
-		state.aiMCPFeedback(state.local("请先完成输入法组合", "Finish composing text first"))
+func (ctrl aiController) saveAIConfig(cfg aiclient.Config) bool {
+	if ctrl.state.ai.form != nil && ctrl.state.ai.form.composing() {
+		ctrl.aiMCPFeedback(ctrl.state.local("请先完成输入法组合", "Finish composing text first"))
 		return false
 	}
-	if state.ai.store == nil {
-		state.aiMCPFeedback(state.local("AI 配置存储不可用", "AI configuration storage is unavailable"))
+	if ctrl.state.ai.store == nil {
+		ctrl.aiMCPFeedback(ctrl.state.local("AI 配置存储不可用", "AI configuration storage is unavailable"))
 		return false
 	}
 	cfg = cfg.Normalize()
-	if err := state.ai.store.Save(cfg); err != nil {
-		state.aiMCPFeedback(aiclient.RedactError(err, aiSecrets(cfg)...))
+	if err := ctrl.state.ai.store.Save(cfg); err != nil {
+		ctrl.aiMCPFeedback(aiclient.RedactError(err, aiSecrets(cfg)...))
 		return false
 	}
-	state.ai.config, state.ai.loadErr = cfg, nil
-	state.syncMCPResources()
-	if !state.ai.aiEnabled() {
-		state.ai.bar, state.ai.selectionMenu = nil, false
-		for id := range state.ai.replay {
-			if state.proposals.queue.Status(id) == editproposal.StatusStreaming {
-				state.finishEditProposal(editproposal.Proposal{ID: id}, editproposal.StatusCancelled)
+	ctrl.state.ai.config, ctrl.state.ai.loadErr = cfg, nil
+	ctrl.state.syncMCPResources()
+	if !ctrl.state.ai.aiEnabled() {
+		ctrl.state.ai.bar, ctrl.state.ai.selectionMenu = nil, false
+		for id := range ctrl.state.ai.replay {
+			if ctrl.state.proposals.queue.Status(id) == editproposal.StatusStreaming {
+				ctrl.finishEditProposal(editproposal.Proposal{ID: id}, editproposal.StatusCancelled)
 			}
 		}
 	}
-	if state.mcp.picker != nil && (!state.mcpResourcesEnabled() || state.mcp.picker.bar != nil && !state.ai.aiEnabled()) {
-		state.closeMCPPicker()
+	if ctrl.state.mcp.picker != nil && (!ctrl.state.mcpResourcesEnabled() || ctrl.state.mcp.picker.bar != nil && !ctrl.state.ai.aiEnabled()) {
+		ctrl.state.closeMCPPicker()
 	}
-	state.aiMCPFeedback(state.local("配置已保存", "Configuration saved"))
+	ctrl.aiMCPFeedback(ctrl.state.local("配置已保存", "Configuration saved"))
 	return true
 }
 
-func (state *model) saveLocalMCP() {
-	form := state.ai.form
+func (ctrl aiController) saveLocalMCP() {
+	form := ctrl.state.ai.form
 	port, err := strconv.Atoi(form.value(mcpServerPortID))
 	if err != nil || port < 1024 || port > 65535 {
-		state.aiMCPFeedback(state.local("端口必须是 1024 到 65535 之间的整数", "Port must be an integer from 1024 to 65535"))
+		ctrl.aiMCPFeedback(ctrl.state.local("端口必须是 1024 到 65535 之间的整数", "Port must be an integer from 1024 to 65535"))
 		return
 	}
-	cfg := state.ai.config
+	cfg := ctrl.state.ai.config
 	previousPort := cfg.ServerPort
 	preferred := !cfg.ServerEnabled && port == previousPort
 	cfg.ServerEnabled, cfg.ServerAllowWrite, cfg.ServerPort = form.serverEnabled, form.allowWrite, port
 	cfg.MCPClientTarget = form.clientTarget
-	if state.saveAIConfig(cfg) {
-		state.applyMCPServer(previousPort, preferred)
-		if state.mcp.serverErr != "" {
-			state.aiMCPFeedback(state.mcp.serverErr)
-		} else if state.mcp.portNotice != "" {
-			state.aiMCPFeedback(state.mcp.portNotice)
+	if ctrl.saveAIConfig(cfg) {
+		ctrl.state.applyMCPServer(previousPort, preferred)
+		if ctrl.state.mcp.serverErr != "" {
+			ctrl.aiMCPFeedback(ctrl.state.mcp.serverErr)
+		} else if ctrl.state.mcp.portNotice != "" {
+			ctrl.aiMCPFeedback(ctrl.state.mcp.portNotice)
 		}
 	}
 }
 
-func (state *model) setMCPClientTarget(target string) {
-	form := state.ai.form
+func (ctrl aiController) setMCPClientTarget(target string) {
+	form := ctrl.state.ai.form
 	if form == nil {
 		return
 	}
 	form.clientTarget = target
-	cfg := state.ai.config
+	cfg := ctrl.state.ai.config
 	cfg.MCPClientTarget = target
-	if state.ai.store != nil {
+	if ctrl.state.ai.store != nil {
 		cfg = cfg.Normalize()
-		if err := state.ai.store.Save(cfg); err == nil {
-			state.ai.config = cfg
+		if err := ctrl.state.ai.store.Save(cfg); err == nil {
+			ctrl.state.ai.config = cfg
 		}
 	}
-	state.invalidator.Invalidate()
+	ctrl.state.invalidator.Invalidate()
 }
 
 // aiProviderEditorDraft builds a Config representing the provider currently being edited in aiSubviewProvider.
-func (state *model) aiProviderEditorDraft() (aiclient.AIProviderProfile, aiclient.Config, error) {
-	form, cfg := state.ai.form, state.ai.config
+func (ctrl aiController) aiProviderEditorDraft() (aiclient.AIProviderProfile, aiclient.Config, error) {
+	form, cfg := ctrl.state.ai.form, ctrl.state.ai.config
 	var existingModel string
 	switch form.editingProfileID {
 	case "":
@@ -469,7 +469,7 @@ func (state *model) aiProviderEditorDraft() (aiclient.AIProviderProfile, aiclien
 		return profile, cfg, err
 	}
 	if profile.Name == "" {
-		profile.Name = defaultProfileDisplayName(state.local, profile)
+		profile.Name = defaultProfileDisplayName(ctrl.state.local, profile)
 	}
 	testCfg := cfg.WithProfile(profile)
 	testCfg.ActiveProviderID = ""
@@ -491,21 +491,21 @@ func defaultProfileDisplayName(local func(string, string) string, profile aiclie
 	return local("自定义服务商", "Custom Provider")
 }
 
-func (state *model) saveProviderForm() {
-	form := state.ai.form
+func (ctrl aiController) saveProviderForm() {
+	form := ctrl.state.ai.form
 	if form == nil {
 		return
 	}
-	if form.editingProfileID == "" && len(state.ai.config.Providers) >= 24 {
-		state.aiMCPFeedback(state.local("最多保存 24 个服务商", "At most 24 providers can be saved"))
+	if form.editingProfileID == "" && len(ctrl.state.ai.config.Providers) >= 24 {
+		ctrl.aiMCPFeedback(ctrl.state.local("最多保存 24 个服务商", "At most 24 providers can be saved"))
 		return
 	}
-	profile, _, err := state.aiProviderEditorDraft()
+	profile, _, err := ctrl.aiProviderEditorDraft()
 	if err != nil {
-		state.aiMCPFeedback(err.Error())
+		ctrl.aiMCPFeedback(err.Error())
 		return
 	}
-	cfg := state.ai.config
+	cfg := ctrl.state.ai.config
 	cfg.Providers = slices.Clone(cfg.Providers)
 	updated := false
 	for index, saved := range cfg.Providers {
@@ -521,26 +521,26 @@ func (state *model) saveProviderForm() {
 	}
 	cfg = cfg.WithProfile(profile)
 	cfg.ActiveProviderID = profile.ID
-	if state.saveAIConfig(cfg) {
-		state.resetAIProbe()
+	if ctrl.saveAIConfig(cfg) {
+		ctrl.resetAIProbe()
 		form.subview = aiSubviewNone
 		form.editingProfileID = ""
 		form.showAdvanced = false
 		form.openSelect = ""
-		state.settings.scroll = 0
-		form.setField(aiModelID, state.ai.config.Model)
-		if aiclient.IsCLIProvider(state.ai.config.Provider) {
-			state.autoFetchCLIModelsForActive()
+		ctrl.state.settings.scroll = 0
+		form.setField(aiModelID, ctrl.state.ai.config.Model)
+		if aiclient.IsCLIProvider(ctrl.state.ai.config.Provider) {
+			ctrl.autoFetchCLIModelsForActive()
 		}
 	}
 }
 
-func (state *model) applyActiveModel(modelID string) {
+func (ctrl aiController) applyActiveModel(modelID string) {
 	modelID = strings.TrimSpace(modelID)
-	if !state.ai.aiEnabled() {
+	if !ctrl.state.ai.aiEnabled() {
 		return
 	}
-	cfg := state.ai.config
+	cfg := ctrl.state.ai.config
 	cfg.Model = modelID
 	cfg.Providers = slices.Clone(cfg.Providers)
 	for index, saved := range cfg.Providers {
@@ -549,27 +549,27 @@ func (state *model) applyActiveModel(modelID string) {
 			break
 		}
 	}
-	if state.saveAIConfig(cfg) {
-		if state.ai.form != nil {
-			state.ai.form.setField(aiModelID, state.ai.config.Model)
+	if ctrl.saveAIConfig(cfg) {
+		if ctrl.state.ai.form != nil {
+			ctrl.state.ai.form.setField(aiModelID, ctrl.state.ai.config.Model)
 		}
 		if modelID == "" {
-			state.aiMCPFeedback(state.local("已切换为默认模型", "Switched to default model"))
+			ctrl.aiMCPFeedback(ctrl.state.local("已切换为默认模型", "Switched to default model"))
 		} else {
-			state.aiMCPFeedback(state.local("已切换模型：", "Active model: ") + modelID)
+			ctrl.aiMCPFeedback(ctrl.state.local("已切换模型：", "Active model: ") + modelID)
 		}
 	}
 }
 
-func (state *model) disableAIProvider() {
-	cfg := state.ai.config
+func (ctrl aiController) disableAIProvider() {
+	cfg := ctrl.state.ai.config
 	cfg.ActiveProviderID = ""
 	cfg = cfg.WithProfile(aiclient.AIProviderProfile{Provider: "disabled"})
-	if state.saveAIConfig(cfg) {
-		state.resetAIProbe()
-		if state.ai.form != nil {
-			state.ai.form.setField(aiModelID, "")
+	if ctrl.saveAIConfig(cfg) {
+		ctrl.resetAIProbe()
+		if ctrl.state.ai.form != nil {
+			ctrl.state.ai.form.setField(aiModelID, "")
 		}
-		state.aiMCPFeedback(state.local("AI 助手已停用", "AI Assistant disabled"))
+		ctrl.aiMCPFeedback(ctrl.state.local("AI 助手已停用", "AI Assistant disabled"))
 	}
 }

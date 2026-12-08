@@ -25,7 +25,7 @@ func (view settingsView) aiSectionContentHeight() float32 {
 	if form != nil && form.subview == aiSubviewProvider {
 		return view.aiProviderFormHeight()
 	}
-	providers := view.state.aiDisplayProviders()
+	providers := view.state.aiCtrl().aiDisplayProviders()
 	var listH float32
 	if len(providers) == 0 {
 		listH = view.rowH()
@@ -165,7 +165,7 @@ func (view settingsView) paintSubviewHeader(bounds ui.Rect, title string) float3
 	local := state.local
 	headerH := view.aiSubviewHeaderH()
 	backRect := ui.Rect{X: bounds.X, Y: bounds.Y + (headerH-view.btnH())/2 - 2, Width: 76, Height: view.btnH()}
-	view.buttonVariant(aiSubviewBackID, local("返回", "Back"), icons.ArrowLeft, backRect, btnGhost, true, state.closeAIMCPSubview)
+	view.buttonVariant(aiSubviewBackID, local("返回", "Back"), icons.ArrowLeft, backRect, btnGhost, true, state.aiCtrl().closeAIMCPSubview)
 	titleRect := ui.Rect{X: backRect.X + backRect.Width + 8, Y: bounds.Y, Width: max(0, bounds.Width-backRect.Width-8), Height: headerH - 4}
 	view.label(title, titleRect, 14, gfx.WeightSemibold, view.palette.ink)
 	return bounds.Y + headerH

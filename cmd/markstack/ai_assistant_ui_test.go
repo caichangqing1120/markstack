@@ -45,14 +45,14 @@ func TestAIAssistantQuickPrompt(t *testing.T) {
 	if bar := state.visibleAIBar(); bar == nil || bar.target.start != 1 || bar.target.end != 7 || state.focusRequest != aiInputID {
 		t.Fatalf("wrong source prompt target: %+v", bar)
 	}
-	state.closeAIBar()
+	state.aiCtrl().closeAIBar()
 	for _, mode := range []viewMode{renderedMode, readMode} {
 		state.mode = mode
 		state.openAIQuickPrompt()
 		if bar := state.visibleAIBar(); bar == nil || bar.target.start != len(document.Text()) || bar.target.end != len(document.Text()) {
 			t.Fatalf("mode %v did not target the document end: %+v", mode, bar)
 		}
-		state.closeAIBar()
+		state.aiCtrl().closeAIBar()
 	}
 }
 
@@ -329,8 +329,8 @@ func aiAssistantLayoutDriver(t *testing.T) (*model, *app.Driver, func(string)) {
 func TestAIAssistantStreamTickerAndUnchangedReview(t *testing.T) {
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
-	stopFirst := state.beginAIStream()
-	stopSecond := state.beginAIStream()
+	stopFirst := state.aiCtrl().beginAIStream()
+	stopSecond := state.aiCtrl().beginAIStream()
 	done := state.ai.ticker.done
 	stopFirst()
 	select {
@@ -344,7 +344,7 @@ func TestAIAssistantStreamTickerAndUnchangedReview(t *testing.T) {
 	default:
 		t.Fatal("ticker was not joined on the last stream")
 	}
-	state.beginAIStream()
+	state.aiCtrl().beginAIStream()
 	done = state.ai.ticker.done
 	state.shutdownBackground()
 	select {
@@ -484,7 +484,7 @@ func TestAIAssistantSwitcherChangesProviderAndModel(t *testing.T) {
 	cfg = cfg.WithProfile(cfg.Providers[0])
 	cfg.ActiveProviderID = "p-alpha"
 	cfg = cfg.Normalize()
-	if !state.saveAIConfig(cfg) {
+	if !state.aiCtrl().saveAIConfig(cfg) {
 		t.Fatalf("failed to save multi-provider config: %s", state.message)
 	}
 
@@ -573,13 +573,13 @@ func TestAIAssistantSummonInFlowchartAndTable(t *testing.T) {
 	if bar == nil || strings.TrimSpace(doc[bar.target.start:bar.target.end]) != "```mermaid\n"+flowchartBody+"\n```" {
 		t.Fatalf("Cmd+J inside flowchart did not target the code block: %+v", bar)
 	}
-	state.closeAIBar()
+	state.aiCtrl().closeAIBar()
 
 	clickID(t, driver, codeAIButtons.At(1))
 	if bar = state.visibleAIBar(); bar == nil || !strings.HasPrefix(doc[bar.target.start:bar.target.end], "```mermaid") {
 		t.Fatalf("header AI button inside code block failed to open prompt: %+v", bar)
 	}
-	state.closeAIBar()
+	state.aiCtrl().closeAIBar()
 
 	// Select subtext inside codeInputID and verify selection target & right-click context menu.
 	selPos := strings.Index(flowchartBody, "第一步")
@@ -636,7 +636,7 @@ func TestAIAssistantSummonInFlowchartAndTable(t *testing.T) {
 	if bar = state.visibleAIBar(); bar == nil || !strings.Contains(doc[bar.target.start:bar.target.end], "| status | active |") {
 		t.Fatalf("tableAIActionID failed to open prompt for table: %+v", bar)
 	}
-	state.closeAIBar()
+	state.aiCtrl().closeAIBar()
 
 	// Verify right-click context menu inside table without selection exposes AI Assistant.
 	menu := renderedContextMenu{open: true, target: tableInputID, documentID: state.session.Current().ID, source: state.session.Current().Text(), owner: state.table.input, value: state.table.input.String(), blockStart: state.table.cell.Start, blockEnd: state.table.cell.End, tableRow: state.table.row, tableColumn: state.table.column}

@@ -53,9 +53,9 @@ func (state *aiWorkspaceState) closeAIMention() {
 	state.mention = aiMentionState{}
 }
 
-func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, editor *text.Editor) {
-	if state.session.Root == "" || editor == nil {
-		state.ai.closeAIMention()
+func (ctrl aiController) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, editor *text.Editor) {
+	if ctrl.state.session.Root == "" || editor == nil {
+		ctrl.state.ai.closeAIMention()
 		return
 	}
 	if _, composing := editor.Composition(); composing {
@@ -65,7 +65,7 @@ func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, edi
 	caret := editor.Caret()
 	offset := byteOffsetOfRune(value, caret)
 	if offset <= 0 || offset > len(value) {
-		state.ai.closeAIMention()
+		ctrl.state.ai.closeAIMention()
 		return
 	}
 	atByte := -1
@@ -82,17 +82,17 @@ func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, edi
 		}
 	}
 	if atByte < 0 {
-		state.ai.closeAIMention()
+		ctrl.state.ai.closeAIMention()
 		return
 	}
 	rawQuery := value[atByte+1 : offset]
 	if len(rawQuery) > 80 || strings.HasPrefix(rawQuery, "[[") {
-		state.ai.closeAIMention()
+		ctrl.state.ai.closeAIMention()
 		return
 	}
-	daemon, err := workspace.GetVaultDaemon(state.session.Root)
+	daemon, err := workspace.GetVaultDaemon(ctrl.state.session.Root)
 	if err != nil || daemon == nil {
-		state.ai.closeAIMention()
+		ctrl.state.ai.closeAIMention()
 		return
 	}
 	var items []aiMentionCandidate
@@ -101,7 +101,7 @@ func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, edi
 		if cand.CreateNew || cand.RelPath == "" {
 			continue
 		}
-		absPath := filepath.Join(state.session.Root, filepath.FromSlash(cand.RelPath))
+		absPath := filepath.Join(ctrl.state.session.Root, filepath.FromSlash(cand.RelPath))
 		short := strings.TrimSuffix(filepath.Base(cand.RelPath), filepath.Ext(cand.RelPath))
 		lbl := "@" + short
 		if cand.Heading != "" {
@@ -120,23 +120,23 @@ func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, edi
 			break
 		}
 	}
-	if rawQuery == "" && state.mcpResourcesEnabled() {
+	if rawQuery == "" && ctrl.state.mcpResourcesEnabled() {
 		items = append(items, aiMentionCandidate{
-			Capsule:  aiVaultCapsule{Label: state.local("外部 MCP 资源…", "External MCP resources…")},
+			Capsule:  aiVaultCapsule{Label: ctrl.state.local("外部 MCP 资源…", "External MCP resources…")},
 			SubLabel: "MCP",
 			IsMCP:    true,
 		})
 	}
 	if len(items) == 0 {
-		state.ai.closeAIMention()
+		ctrl.state.ai.closeAIMention()
 		return
 	}
-	sel := state.ai.mention.selected
-	if !state.ai.mention.open || state.ai.mention.query != rawQuery {
+	sel := ctrl.state.ai.mention.selected
+	if !ctrl.state.ai.mention.open || ctrl.state.ai.mention.query != rawQuery {
 		sel = 0
 	}
 	sel = max(0, min(sel, len(items)-1))
-	state.ai.mention = aiMentionState{
+	ctrl.state.ai.mention = aiMentionState{
 		open:      true,
 		target:    target,
 		bar:       bar,
@@ -148,28 +148,28 @@ func (state *model) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, edi
 	}
 }
 
-func (state *model) acceptAIMention(index int) bool {
-	if !state.ai.mention.open || index < 0 || index >= len(state.ai.mention.items) {
+func (ctrl aiController) acceptAIMention(index int) bool {
+	if !ctrl.state.ai.mention.open || index < 0 || index >= len(ctrl.state.ai.mention.items) {
 		return false
 	}
-	m := state.ai.mention
+	m := ctrl.state.ai.mention
 	cand := m.items[index]
 	var editor *text.Editor
 	var targetRefs *[]aiVaultCapsule
 	switch m.target {
 	case aiInputID:
-		if m.bar != nil && state.visibleAIBar() == m.bar {
+		if m.bar != nil && ctrl.visibleAIBar() == m.bar {
 			editor = m.bar.editor
 			targetRefs = &m.bar.vaultRefs
 		}
 	case aiChatInputID:
-		if state.aiChatVisible() {
-			editor = state.aiChat.editor
-			targetRefs = &state.aiChat.vaultRefs
+		if ctrl.aiChatVisible() {
+			editor = ctrl.state.aiChat.editor
+			targetRefs = &ctrl.state.aiChat.vaultRefs
 		}
 	}
 	if editor == nil {
-		state.ai.closeAIMention()
+		ctrl.state.ai.closeAIMention()
 		return false
 	}
 	totalRunes := editor.RuneCount()
@@ -177,13 +177,13 @@ func (state *model) acceptAIMention(index int) bool {
 	end := max(start, min(m.endRune, totalRunes))
 	editor.SetSelection(text.Range{Start: start, End: end})
 	editor.Insert("")
-	state.ai.closeAIMention()
+	ctrl.state.ai.closeAIMention()
 
 	if cand.IsMCP {
 		if m.target == aiInputID && m.bar != nil {
-			state.openMCPReferencePicker(m.bar)
+			ctrl.state.openMCPReferencePicker(m.bar)
 		} else if m.target == aiChatInputID {
-			state.openAIChatMCPPicker()
+			ctrl.state.openAIChatMCPPicker()
 		}
 		return true
 	}
@@ -194,77 +194,77 @@ func (state *model) acceptAIMention(index int) bool {
 		})
 		if !exists {
 			if len(*targetRefs) >= maxAIVaultCapsules {
-				state.showToast("最多附加 5 个笔记上下文胶囊", "Up to 5 context capsules can be attached")
+				ctrl.state.showToast("最多附加 5 个笔记上下文胶囊", "Up to 5 context capsules can be attached")
 			} else {
 				*targetRefs = append(*targetRefs, cand.Capsule)
 			}
 		}
 	}
-	state.focusRequest = m.target
-	state.invalidator.Invalidate()
+	ctrl.state.focusRequest = m.target
+	ctrl.state.invalidator.Invalidate()
 	return true
 }
 
-func (state *model) onAIMentionKey(event gfx.KeyEvent) gfx.EventResult {
-	if !state.ai.mention.open || event.Release || event.Modifiers != 0 {
+func (ctrl aiController) onAIMentionKey(event gfx.KeyEvent) gfx.EventResult {
+	if !ctrl.state.ai.mention.open || event.Release || event.Modifiers != 0 {
 		return gfx.EventResult{}
 	}
 	switch event.Key {
 	case gfx.KeyEscape:
-		target := state.ai.mention.target
-		state.ai.closeAIMention()
+		target := ctrl.state.ai.mention.target
+		ctrl.state.ai.closeAIMention()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
 	case gfx.KeyUp:
-		state.ai.mention.selected = max(0, state.ai.mention.selected-1)
+		ctrl.state.ai.mention.selected = max(0, ctrl.state.ai.mention.selected-1)
 		return gfx.EventResult{Handled: true, Repaint: true}
 	case gfx.KeyDown:
-		state.ai.mention.selected = min(len(state.ai.mention.items)-1, state.ai.mention.selected+1)
+		ctrl.state.ai.mention.selected = min(len(ctrl.state.ai.mention.items)-1, ctrl.state.ai.mention.selected+1)
 		return gfx.EventResult{Handled: true, Repaint: true}
 	case gfx.KeyEnter, gfx.KeyTab:
-		target := state.ai.mention.target
-		if state.acceptAIMention(state.ai.mention.selected) {
+		target := ctrl.state.ai.mention.target
+		if ctrl.acceptAIMention(ctrl.state.ai.mention.selected) {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
 		}
 	}
 	return gfx.EventResult{}
 }
 
-func (state *model) paintAIMentionPopup(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	if !state.ai.mention.open || len(state.ai.mention.items) == 0 {
-		state.ai.mention.rect = ui.Rect{}
+func (ctrl aiController) paintAIMentionPopup(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+	if !ctrl.state.ai.mention.open || len(ctrl.state.ai.mention.items) == 0 {
+		ctrl.state.ai.mention.rect = ui.Rect{}
 		return
 	}
-	if state.ai.mention.target == aiInputID && state.visibleAIBar() == nil {
-		state.ai.closeAIMention()
+	if ctrl.state.ai.mention.target == aiInputID && ctrl.visibleAIBar() == nil {
+		ctrl.state.ai.closeAIMention()
 		return
 	}
-	if state.ai.mention.target == aiChatInputID && !state.aiChatVisible() {
-		state.ai.closeAIMention()
+	if ctrl.state.ai.mention.target == aiChatInputID && !ctrl.aiChatVisible() {
+		ctrl.state.ai.closeAIMention()
 		return
 	}
 	const rowH = float32(28)
 	const headerH = float32(24)
-	count := len(state.ai.mention.items)
+	count := len(ctrl.state.ai.mention.items)
 	boxW := min(float32(340), viewport.Width-24)
 	boxH := headerH + float32(count)*rowH + 10
-	anchor := state.aiMentionAnchorRect(viewport, boxW, boxH)
-	state.ai.mention.rect = anchor
+	anchor := ctrl.aiMentionAnchorRect(viewport, boxW, boxH)
+	ctrl.state.ai.mention.rect = anchor
 
 	canvas.PushLayer(18)
 	defer canvas.PopLayer()
 	canvas.Block(anchor)
 	paintPopoverSurface(canvas, palette, anchor)
 
-	headerTitle := state.local("@ 引用知识库笔记或 #章节", "@ Mention note or #section")
+	headerTitle := ctrl.state.local("@ 引用知识库笔记或 #章节", "@ Mention note or #section")
 	canvas.Label(headerTitle, ui.Rect{X: anchor.X + 10, Y: anchor.Y + 4, Width: anchor.Width - 20, Height: headerH - 4}, gfx.TextStyle{
 		Size: palette.textSize(10.5), Weight: gfx.WeightSemibold, Color: palette.muted,
 	})
 
-	for i, item := range state.ai.mention.items {
+	for i, item := range ctrl.state.ai.mention.items {
 		ry := anchor.Y + headerH + 2 + float32(i)*rowH
 		rowRect := ui.Rect{X: anchor.X + 6, Y: ry, Width: anchor.Width - 12, Height: rowH - 2}
 		id := aiMentionRowIDs.At(i)
-		selected := i == state.ai.mention.selected
+		selected := i == ctrl.state.ai.mention.selected
 		if selected {
 			canvas.Rounded(rowRect, radiusSM, palette.selected)
 		} else if canvas.Hovered() == id {
@@ -287,23 +287,23 @@ func (state *model) paintAIMentionPopup(canvas *gfx.Canvas, palette colors, view
 		canvas.HitWithOptions(id, rowRect, item.Capsule.Label, gfx.HitOptions{Role: gfx.RoleButton, Selected: selected, SkipFocus: true})
 		if canvas.Clicked(id) {
 			idx := i
-			canvas.AfterPaint(func() { state.acceptAIMention(idx) })
+			canvas.AfterPaint(func() { ctrl.acceptAIMention(idx) })
 		}
 	}
 }
 
-func (state *model) aiMentionAnchorRect(viewport ui.Rect, width, height float32) ui.Rect {
-	if state.ai.mention.target == aiChatInputID && state.aiChat.messagesRect.Width > 0 {
-		mr := state.aiChat.messagesRect
+func (ctrl aiController) aiMentionAnchorRect(viewport ui.Rect, width, height float32) ui.Rect {
+	if ctrl.state.ai.mention.target == aiChatInputID && ctrl.state.aiChat.messagesRect.Width > 0 {
+		mr := ctrl.state.aiChat.messagesRect
 		x := max(8, min(mr.X, viewport.Width-width-8))
 		y := max(topBarHeight+6, mr.Y+mr.Height-height-4)
 		return ui.Rect{X: x, Y: y, Width: min(width, max(160, mr.Width)), Height: height}
 	}
 	centerArea := viewport
-	if state.previewRect.Width > 160 {
-		centerArea = state.previewRect
-	} else if state.sourceRect.Width > 160 {
-		centerArea = state.sourceRect
+	if ctrl.state.previewRect.Width > 160 {
+		centerArea = ctrl.state.previewRect
+	} else if ctrl.state.sourceRect.Width > 160 {
+		centerArea = ctrl.state.sourceRect
 	}
 	x := max(8, centerArea.X+(centerArea.Width-width)/2)
 	x = min(x, viewport.Width-width-8)

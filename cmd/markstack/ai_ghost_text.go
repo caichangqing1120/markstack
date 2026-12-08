@@ -29,29 +29,29 @@ type aiGhostState struct {
 	nextAfter  time.Time
 }
 
-func (state *model) clearAIGhost() {
-	if state.ai.ghost.debounce != nil {
-		state.ai.ghost.debounce.Stop()
-		state.ai.ghost.debounce = nil
+func (ctrl aiController) clearAIGhost() {
+	if ctrl.state.ai.ghost.debounce != nil {
+		ctrl.state.ai.ghost.debounce.Stop()
+		ctrl.state.ai.ghost.debounce = nil
 	}
-	if state.ai.ghost.cancel != nil {
-		state.ai.ghost.cancel()
-		state.ai.ghost.cancel = nil
+	if ctrl.state.ai.ghost.cancel != nil {
+		ctrl.state.ai.ghost.cancel()
+		ctrl.state.ai.ghost.cancel = nil
 	}
-	if state.ai.ghost.active || state.ai.ghost.suggestion != "" {
-		state.ai.ghost.active = false
-		state.ai.ghost.suggestion = ""
-		state.invalidator.Invalidate()
+	if ctrl.state.ai.ghost.active || ctrl.state.ai.ghost.suggestion != "" {
+		ctrl.state.ai.ghost.active = false
+		ctrl.state.ai.ghost.suggestion = ""
+		ctrl.state.invalidator.Invalidate()
 	}
 }
 
-func (state *model) currentGhostCaretByte() (int, bool) {
-	current := state.session.Current()
-	if current == nil || current.ReadOnly() || current.Kind != workspace.MarkdownKind || !state.pendingCompositionFocus().IsZero() {
+func (ctrl aiController) currentGhostCaretByte() (int, bool) {
+	current := ctrl.state.session.Current()
+	if current == nil || current.ReadOnly() || current.Kind != workspace.MarkdownKind || !ctrl.state.pendingCompositionFocus().IsZero() {
 		return 0, false
 	}
 	committed := current.Editor.CommittedString()
-	switch state.mode {
+	switch ctrl.state.mode {
 	case editMode, splitMode:
 		sel := current.Editor.Selection()
 		if sel.Start != sel.End {
@@ -63,62 +63,62 @@ func (state *model) currentGhostCaretByte() (int, bool) {
 		}
 		return off, true
 	case renderedMode:
-		if !state.rich.active || state.rich.input == nil || state.rich.documentID != current.ID || state.rich.source != committed {
+		if !ctrl.state.rich.active || ctrl.state.rich.input == nil || ctrl.state.rich.documentID != current.ID || ctrl.state.rich.source != committed {
 			return 0, false
 		}
-		sel := state.rich.input.Selection()
-		if sel.Start != sel.End || sel.End != state.rich.input.RuneCount() {
+		sel := ctrl.state.rich.input.Selection()
+		if sel.Start != sel.End || sel.End != ctrl.state.rich.input.RuneCount() {
 			return 0, false
 		}
-		if state.rich.virtual {
-			pos := state.rich.virtualBlock.end - len(state.rich.virtualBlock.suffix)
+		if ctrl.state.rich.virtual {
+			pos := ctrl.state.rich.virtualBlock.end - len(ctrl.state.rich.virtualBlock.suffix)
 			return max(0, min(len(committed), pos)), true
 		}
-		return state.rich.block.End, true
+		return ctrl.state.rich.block.End, true
 	}
 	return 0, false
 }
 
-func (state *model) ghostSuggestionValid() bool {
-	if !state.labEnabled(labGhostText) || !state.ai.aiEnabled() || !state.ai.ghost.active || state.ai.ghost.suggestion == "" {
+func (ctrl aiController) ghostSuggestionValid() bool {
+	if !ctrl.state.labEnabled(labGhostText) || !ctrl.state.ai.aiEnabled() || !ctrl.state.ai.ghost.active || ctrl.state.ai.ghost.suggestion == "" {
 		return false
 	}
-	current := state.session.Current()
-	if current == nil || current.ID != state.ai.ghost.docID || state.documentGeneration(current) != state.ai.ghost.generation {
+	current := ctrl.state.session.Current()
+	if current == nil || current.ID != ctrl.state.ai.ghost.docID || ctrl.state.documentGeneration(current) != ctrl.state.ai.ghost.generation {
 		return false
 	}
-	caretByte, ok := state.currentGhostCaretByte()
-	return ok && caretByte == state.ai.ghost.caretByte
+	caretByte, ok := ctrl.currentGhostCaretByte()
+	return ok && caretByte == ctrl.state.ai.ghost.caretByte
 }
 
-func (state *model) onEditorTypingForGhost() {
-	state.clearAIGhost()
-	if !state.labEnabled(labGhostText) || !state.ai.aiEnabled() {
+func (ctrl aiController) onEditorTypingForGhost() {
+	ctrl.clearAIGhost()
+	if !ctrl.state.labEnabled(labGhostText) || !ctrl.state.ai.aiEnabled() {
 		return
 	}
-	if _, ok := state.currentGhostCaretByte(); !ok {
+	if _, ok := ctrl.currentGhostCaretByte(); !ok {
 		return
 	}
-	if !state.ai.ghost.nextAfter.IsZero() && time.Now().Before(state.ai.ghost.nextAfter) {
+	if !ctrl.state.ai.ghost.nextAfter.IsZero() && time.Now().Before(ctrl.state.ai.ghost.nextAfter) {
 		return
 	}
-	state.ai.ghost.seq++
-	seq := state.ai.ghost.seq
-	state.ai.ghost.debounce = time.AfterFunc(520*time.Millisecond, func() {
-		_ = state.dispatchUIAsync(context.Background(), func() {
-			if state.ai.ghost.seq == seq {
-				state.requestAIGhostCompletion()
+	ctrl.state.ai.ghost.seq++
+	seq := ctrl.state.ai.ghost.seq
+	ctrl.state.ai.ghost.debounce = time.AfterFunc(520*time.Millisecond, func() {
+		_ = ctrl.state.dispatchUIAsync(context.Background(), func() {
+			if ctrl.state.ai.ghost.seq == seq {
+				ctrl.requestAIGhostCompletion()
 			}
 		})
 	})
 }
 
-func (state *model) requestAIGhostCompletion() bool {
-	if !state.labEnabled(labGhostText) || !state.ai.aiEnabled() {
+func (ctrl aiController) requestAIGhostCompletion() bool {
+	if !ctrl.state.labEnabled(labGhostText) || !ctrl.state.ai.aiEnabled() {
 		return false
 	}
-	current := state.session.Current()
-	caretByte, ok := state.currentGhostCaretByte()
+	current := ctrl.state.session.Current()
+	caretByte, ok := ctrl.currentGhostCaretByte()
 	if !ok || current == nil {
 		return false
 	}
@@ -134,21 +134,21 @@ func (state *model) requestAIGhostCompletion() bool {
 	if strings.TrimSpace(prefix) == "" {
 		return false
 	}
-	state.clearAIGhost()
-	state.ai.ghost.seq++
-	seq := state.ai.ghost.seq
+	ctrl.clearAIGhost()
+	ctrl.state.ai.ghost.seq++
+	seq := ctrl.state.ai.ghost.seq
 	docID := current.ID
-	gen := state.documentGeneration(current)
-	cfg := state.ai.config
+	gen := ctrl.state.documentGeneration(current)
+	cfg := ctrl.state.ai.config
 	ctx, cancel := context.WithCancel(context.Background())
-	state.ai.ghost.cancel = cancel
+	ctrl.state.ai.ghost.cancel = cancel
 
 	req := aiclient.ChatRequest{
 		SystemPrompt: "You are an inline Markdown autocomplete engine. Continue the user's unfinished sentence naturally in the same language and style. Output ONLY the short continuation text (at most 16 words, single line, no surrounding quotes, do not repeat existing text).",
 		Prompt:       prefix,
 		MaxTokens:    64,
 	}
-	return state.startAIMCPWork(func(lifetime context.Context) {
+	return ctrl.startAIMCPWork(func(lifetime context.Context) {
 		defer cancel()
 		stop := context.AfterFunc(lifetime, cancel)
 		defer stop()
@@ -174,38 +174,38 @@ func (state *model) requestAIGhostCompletion() bool {
 		})
 		if !stoppedEarly && (err != nil || ctx.Err() != nil) {
 			if err != nil && lifetime.Err() == nil && ctx.Err() == nil {
-				_ = state.dispatchUIAsync(context.Background(), func() {
-					if state.ai.ghost.seq != seq {
+				_ = ctrl.state.dispatchUIAsync(context.Background(), func() {
+					if ctrl.state.ai.ghost.seq != seq {
 						return
 					}
-					state.ai.ghost.failures = min(state.ai.ghost.failures+1, 6)
-					backoff := min(60*time.Second, time.Second<<state.ai.ghost.failures)
-					state.ai.ghost.nextAfter = time.Now().Add(backoff)
+					ctrl.state.ai.ghost.failures = min(ctrl.state.ai.ghost.failures+1, 6)
+					backoff := min(60*time.Second, time.Second<<ctrl.state.ai.ghost.failures)
+					ctrl.state.ai.ghost.nextAfter = time.Now().Add(backoff)
 				})
 			}
 			return
 		}
 		suggestion := cleanGhostSuggestion(out.String())
-		_ = state.dispatchUIAsync(context.Background(), func() {
-			if state.ai.ghost.seq != seq {
+		_ = ctrl.state.dispatchUIAsync(context.Background(), func() {
+			if ctrl.state.ai.ghost.seq != seq {
 				return
 			}
-			state.ai.ghost.failures = 0
-			state.ai.ghost.nextAfter = time.Time{}
-			if suggestion == "" || !state.labEnabled(labGhostText) || !state.ai.aiEnabled() {
+			ctrl.state.ai.ghost.failures = 0
+			ctrl.state.ai.ghost.nextAfter = time.Time{}
+			if suggestion == "" || !ctrl.state.labEnabled(labGhostText) || !ctrl.state.ai.aiEnabled() {
 				return
 			}
-			cur := state.session.Current()
-			cb, stillOK := state.currentGhostCaretByte()
-			if cur == nil || !stillOK || cur.ID != docID || state.documentGeneration(cur) != gen || cb != caretByte {
+			cur := ctrl.state.session.Current()
+			cb, stillOK := ctrl.currentGhostCaretByte()
+			if cur == nil || !stillOK || cur.ID != docID || ctrl.state.documentGeneration(cur) != gen || cb != caretByte {
 				return
 			}
-			state.ai.ghost.docID = docID
-			state.ai.ghost.generation = gen
-			state.ai.ghost.caretByte = caretByte
-			state.ai.ghost.suggestion = suggestion
-			state.ai.ghost.active = true
-			state.invalidator.Invalidate()
+			ctrl.state.ai.ghost.docID = docID
+			ctrl.state.ai.ghost.generation = gen
+			ctrl.state.ai.ghost.caretByte = caretByte
+			ctrl.state.ai.ghost.suggestion = suggestion
+			ctrl.state.ai.ghost.active = true
+			ctrl.state.invalidator.Invalidate()
 		})
 	})
 }
@@ -263,93 +263,93 @@ func nextGhostChunk(s string) (chunk, rest string) {
 	return s[:i], s[i:]
 }
 
-func (state *model) acceptAIGhost(wordOnly bool) bool {
-	if !state.ghostSuggestionValid() {
+func (ctrl aiController) acceptAIGhost(wordOnly bool) bool {
+	if !ctrl.ghostSuggestionValid() {
 		return false
 	}
-	full := state.ai.ghost.suggestion
+	full := ctrl.state.ai.ghost.suggestion
 	insertText := full
 	remainder := ""
 	if wordOnly {
 		insertText, remainder = nextGhostChunk(full)
 	}
-	state.clearAIGhost()
+	ctrl.clearAIGhost()
 	if insertText == "" {
 		return false
 	}
-	switch state.mode {
+	switch ctrl.state.mode {
 	case renderedMode:
-		if !state.rich.active || state.rich.input == nil {
+		if !ctrl.state.rich.active || ctrl.state.rich.input == nil {
 			return false
 		}
-		if _, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextInsert, Text: insertText}); err != nil {
+		if _, err := ctrl.state.onRenderedTextEvent(app.TextEvent{Kind: app.TextInsert, Text: insertText}); err != nil {
 			return false
 		}
 	case editMode, splitMode:
-		if _, err := state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextInsert, Text: insertText}); err != nil {
+		if _, err := ctrl.state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextInsert, Text: insertText}); err != nil {
 			return false
 		}
 	default:
 		return false
 	}
-	state.syncDocumentGenerations()
+	ctrl.state.syncDocumentGenerations()
 	if remainder != "" {
-		if state.ai.ghost.debounce != nil {
-			state.ai.ghost.debounce.Stop()
-			state.ai.ghost.debounce = nil
+		if ctrl.state.ai.ghost.debounce != nil {
+			ctrl.state.ai.ghost.debounce.Stop()
+			ctrl.state.ai.ghost.debounce = nil
 		}
-		state.ai.ghost.seq++
-		if cur := state.session.Current(); cur != nil {
-			if cb, ok := state.currentGhostCaretByte(); ok {
-				state.ai.ghost.docID = cur.ID
-				state.ai.ghost.generation = state.documentGeneration(cur)
-				state.ai.ghost.caretByte = cb
-				state.ai.ghost.suggestion = remainder
-				state.ai.ghost.active = true
+		ctrl.state.ai.ghost.seq++
+		if cur := ctrl.state.session.Current(); cur != nil {
+			if cb, ok := ctrl.currentGhostCaretByte(); ok {
+				ctrl.state.ai.ghost.docID = cur.ID
+				ctrl.state.ai.ghost.generation = ctrl.state.documentGeneration(cur)
+				ctrl.state.ai.ghost.caretByte = cb
+				ctrl.state.ai.ghost.suggestion = remainder
+				ctrl.state.ai.ghost.active = true
 			}
 		}
 	}
-	state.invalidator.Invalidate()
+	ctrl.state.invalidator.Invalidate()
 	return true
 }
 
-func (state *model) onAIGhostKey(event gfx.KeyEvent) gfx.EventResult {
+func (ctrl aiController) onAIGhostKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Release {
 		return gfx.EventResult{}
 	}
-	if (event.Text == "\\" || event.Key == gfx.KeySpace) && event.Modifiers == gfx.ModifierAlt && state.labEnabled(labGhostText) && state.ai.aiEnabled() {
-		state.ai.ghost.failures = 0
-		state.ai.ghost.nextAfter = time.Time{}
-		if state.requestAIGhostCompletion() {
+	if (event.Text == "\\" || event.Key == gfx.KeySpace) && event.Modifiers == gfx.ModifierAlt && ctrl.state.labEnabled(labGhostText) && ctrl.state.ai.aiEnabled() {
+		ctrl.state.ai.ghost.failures = 0
+		ctrl.state.ai.ghost.nextAfter = time.Time{}
+		if ctrl.requestAIGhostCompletion() {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
-	if !state.ghostSuggestionValid() {
+	if !ctrl.ghostSuggestionValid() {
 		return gfx.EventResult{}
 	}
 	if event.Key == gfx.KeyTab && event.Modifiers == 0 {
-		if state.acceptAIGhost(false) {
+		if ctrl.acceptAIGhost(false) {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
 	if event.Key == gfx.KeyRight && (event.Modifiers == primaryModifier() || event.Modifiers == gfx.ModifierAlt) {
-		if state.acceptAIGhost(true) {
+		if ctrl.acceptAIGhost(true) {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
 	if event.Key == gfx.KeyEscape && event.Modifiers == 0 {
-		state.clearAIGhost()
+		ctrl.clearAIGhost()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	return gfx.EventResult{}
 }
 
-func (state *model) paintAIGhostOverlay(canvas *gfx.Canvas, palette colors, editorBounds ui.Rect) {
-	if !state.ghostSuggestionValid() || editorBounds.Width < 160 || editorBounds.Height < 60 {
+func (ctrl aiController) paintAIGhostOverlay(canvas *gfx.Canvas, palette colors, editorBounds ui.Rect) {
+	if !ctrl.ghostSuggestionValid() || editorBounds.Width < 160 || editorBounds.Height < 60 {
 		return
 	}
-	textPreview := state.ai.ghost.suggestion
-	hint := state.local("Tab 采纳", "Tab")
+	textPreview := ctrl.state.ai.ghost.suggestion
+	hint := ctrl.state.local("Tab 采纳", "Tab")
 	fontSize := palette.textSize(11.5)
 	hintW := canvas.TextWidthWeight(hint, palette.textSize(10), gfx.WeightSemibold) + 14
 	maxW := min(float32(520), editorBounds.Width-24)
@@ -359,20 +359,20 @@ func (state *model) paintAIGhostOverlay(canvas *gfx.Canvas, palette colors, edit
 
 	x := editorBounds.X + 20
 	y := editorBounds.Y + editorBounds.Height - pillH - 10
-	if state.mode == renderedMode && state.rich.rect.Width > 0 {
-		x = max(editorBounds.X+12, min(state.rich.rect.X, editorBounds.X+editorBounds.Width-pillW-12))
-		candidateY := state.rich.rect.Y + state.rich.rect.Height + 4
+	if ctrl.state.mode == renderedMode && ctrl.state.rich.rect.Width > 0 {
+		x = max(editorBounds.X+12, min(ctrl.state.rich.rect.X, editorBounds.X+editorBounds.Width-pillW-12))
+		candidateY := ctrl.state.rich.rect.Y + ctrl.state.rich.rect.Height + 4
 		if candidateY+pillH <= editorBounds.Y+editorBounds.Height-6 {
 			y = candidateY
 		}
-	} else if (state.mode == editMode || state.mode == splitMode) && state.sourceRect.Width > 0 {
-		if cur := state.session.Current(); cur != nil {
+	} else if (ctrl.state.mode == editMode || ctrl.state.mode == splitMode) && ctrl.state.sourceRect.Width > 0 {
+		if cur := ctrl.state.session.Current(); cur != nil {
 			src := cur.Editor.CommittedString()
-			off := min(len(src), state.ai.ghost.caretByte)
+			off := min(len(src), ctrl.state.ai.ghost.caretByte)
 			lineIdx := strings.Count(src[:off], "\n")
-			lineH := float32(state.preferences.SourceSize) * 1.55
-			x = max(state.sourceRect.X+44, editorBounds.X+24)
-			candidateY := state.sourceRect.Y + 18 + float32(lineIdx+1)*lineH + 6
+			lineH := float32(ctrl.state.preferences.SourceSize) * 1.55
+			x = max(ctrl.state.sourceRect.X+44, editorBounds.X+24)
+			candidateY := ctrl.state.sourceRect.Y + 18 + float32(lineIdx+1)*lineH + 6
 			if candidateY >= editorBounds.Y+16 && candidateY+pillH <= editorBounds.Y+editorBounds.Height-8 {
 				y = candidateY
 			}
@@ -394,11 +394,11 @@ func (state *model) paintAIGhostOverlay(canvas *gfx.Canvas, palette colors, edit
 	badge := ui.Rect{X: pill.X + pill.Width - hintW - 6, Y: pill.Y + 4, Width: hintW, Height: pillH - 8}
 	canvas.Rounded(badge, radiusSM, palette.selected)
 	canvas.LabelCenter(hint, badge, gfx.TextStyle{Size: palette.textSize(10), Weight: gfx.WeightSemibold, Color: palette.accent})
-	canvas.HitWithOptions(aiGhostPillID, pill, state.local("采纳 AI 续写建议", "Accept AI ghost completion"), gfx.HitOptions{
+	canvas.HitWithOptions(aiGhostPillID, pill, ctrl.state.local("采纳 AI 续写建议", "Accept AI ghost completion"), gfx.HitOptions{
 		Role:      gfx.RoleButton,
 		SkipFocus: true,
 	})
 	if canvas.Clicked(aiGhostPillID) {
-		canvas.AfterPaint(func() { state.acceptAIGhost(false) })
+		canvas.AfterPaint(func() { ctrl.acceptAIGhost(false) })
 	}
 }

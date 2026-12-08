@@ -66,30 +66,30 @@ func parseAIEditorialReviews(raw string) []aiReviewNote {
 	return out
 }
 
-func (state *model) runAIEditorialReview() {
-	if !state.ai.aiEnabled() {
-		state.openSettingsSection(settingsAI)
+func (ctrl aiController) runAIEditorialReview() {
+	if !ctrl.state.ai.aiEnabled() {
+		ctrl.state.openSettingsSection(settingsAI)
 		return
 	}
-	cur := state.session.Current()
+	cur := ctrl.state.session.Current()
 	if cur == nil || cur.Kind != workspace.MarkdownKind {
-		msg := state.local("请先打开 Markdown 文档再运行 AI 审校批注", "Open a Markdown document to run AI editorial review")
-		state.message = msg
-		state.showToast(msg, msg)
+		msg := ctrl.state.local("请先打开 Markdown 文档再运行 AI 审校批注", "Open a Markdown document to run AI editorial review")
+		ctrl.state.message = msg
+		ctrl.state.showToast(msg, msg)
 		return
 	}
 	docText := cur.Editor.CommittedString()
 	if strings.TrimSpace(docText) == "" {
-		msg := state.local("当前文档为空，暂无可审校内容", "Document is empty")
-		state.message = msg
-		state.showToast(msg, msg)
+		msg := ctrl.state.local("当前文档为空，暂无可审校内容", "Document is empty")
+		ctrl.state.message = msg
+		ctrl.state.showToast(msg, msg)
 		return
 	}
-	if !state.outline || !state.aiChat.selected {
-		state.outline = true
-		state.selectRightPane("ai")
+	if !ctrl.state.outline || !ctrl.state.aiChat.selected {
+		ctrl.state.outline = true
+		ctrl.selectRightPane("ai")
 	}
-	panel := &state.aiChat
+	panel := &ctrl.state.aiChat
 	if panel.cancel != nil {
 		return
 	}
@@ -97,8 +97,8 @@ func (state *model) runAIEditorialReview() {
 	limitedDoc, _ := mcpTextLimit(docText, aiChatDocumentBytes)
 	var citations []workspace.NoteSnippet
 	var vaultSection string
-	if state.session.Root != "" {
-		if retrieved, rErr := workspace.HybridRetrieveRelevantNotes(context.Background(), state.session.Root, limitedDoc, cur.Path, 3); rErr == nil && len(retrieved) > 0 {
+	if ctrl.state.session.Root != "" {
+		if retrieved, rErr := workspace.HybridRetrieveRelevantNotes(context.Background(), ctrl.state.session.Root, limitedDoc, cur.Path, 3); rErr == nil && len(retrieved) > 0 {
 			citations = retrieved
 			var buf strings.Builder
 			for _, note := range retrieved {
@@ -116,22 +116,22 @@ func (state *model) runAIEditorialReview() {
 		Prompt:       userPrompt,
 		MaxTokens:    16384,
 	}
-	cfg := state.ai.config
+	cfg := ctrl.state.ai.config
 	stream, cancel := context.WithCancel(context.Background())
-	endStream := state.beginAIStream()
+	endStream := ctrl.beginAIStream()
 	panel.cancel = func() { cancel(); endStream() }
 	panel.seq++
 	seq := panel.seq
 	if len(panel.messages) >= aiChatStoredMessages {
 		panel.messages = slices.Delete(panel.messages, 0, 2)
 	}
-	userLabel := state.local("AI 审校批注：", "AI Editorial Review: ") + cur.Title
+	userLabel := ctrl.state.local("AI 审校批注：", "AI Editorial Review: ") + cur.Title
 	panel.messages = append(panel.messages,
 		aiChatMessage{role: "user", text: userLabel},
-		aiChatMessage{role: "assistant", streaming: true, stage: aiclient.StageConnecting, providerLabel: state.activeAIStatusLabel(), startedAt: time.Now(), citations: citations},
+		aiChatMessage{role: "assistant", streaming: true, stage: aiclient.StageConnecting, providerLabel: ctrl.activeAIStatusLabel(), startedAt: time.Now(), citations: citations},
 	)
 
-	if !state.startAIStream(stream, cancel, cfg, state.mcp.clientManager, nil, req, func(update aiStreamUpdate) {
+	if !ctrl.startAIStream(stream, cancel, cfg, ctrl.state.mcp.clientManager, nil, req, func(update aiStreamUpdate) {
 		if panel.seq != seq || panel.cancel == nil {
 			return
 		}
@@ -145,58 +145,58 @@ func (state *model) runAIEditorialReview() {
 			message.errText = boundedProposalLabel(aiclient.RedactError(update.err, aiSecrets(cfg)...))
 			if notes := parseAIEditorialReviews(message.text); len(notes) > 0 {
 				message.reviews = notes
-				message.text = state.local("已生成审校批注卡（点击定位原文或一键转为非破坏性修订建议）：", "Editorial margin notes ready:")
+				message.text = ctrl.state.local("已生成审校批注卡（点击定位原文或一键转为非破坏性修订建议）：", "Editorial margin notes ready:")
 			} else if message.text == "" && message.errText == "" {
-				message.errText = state.local("AI 未返回审校结果", "AI returned no review notes")
+				message.errText = ctrl.state.local("AI 未返回审校结果", "AI returned no review notes")
 			}
-			state.finishAIChat()
+			ctrl.finishAIChat()
 		}
 	}) {
-		state.finishAIChat()
+		ctrl.finishAIChat()
 		panel.messages = slices.Delete(panel.messages, len(panel.messages)-2, len(panel.messages))
 		return
 	}
 	panel.autoFollow = true
-	state.invalidator.Invalidate()
+	ctrl.state.invalidator.Invalidate()
 }
 
-func (state *model) locateAIReviewQuote(quote string) {
-	cur := state.session.Current()
+func (ctrl aiController) locateAIReviewQuote(quote string) {
+	cur := ctrl.state.session.Current()
 	if cur == nil || quote == "" {
 		return
 	}
 	committed := cur.Editor.CommittedString()
 	byteIdx := strings.Index(committed, quote)
 	if byteIdx < 0 {
-		msg := state.local("原文中未找到该片段（可能已被修改）", "Quote no longer matches current document")
-		state.showToast(msg, msg)
+		msg := ctrl.state.local("原文中未找到该片段（可能已被修改）", "Quote no longer matches current document")
+		ctrl.state.showToast(msg, msg)
 		return
 	}
 	startRune := utf8.RuneCountInString(committed[:byteIdx])
 	endRune := startRune + utf8.RuneCountInString(quote)
 	cur.Editor.SetSelection(text.Range{Start: startRune, End: endRune})
-	state.resetDocumentView()
-	state.deferEditingFocus()
-	state.invalidator.Invalidate()
+	ctrl.state.resetDocumentView()
+	ctrl.state.deferEditingFocus()
+	ctrl.state.invalidator.Invalidate()
 }
 
-func (state *model) proposeAIReviewFix(note aiReviewNote) {
-	cur := state.session.Current()
+func (ctrl aiController) proposeAIReviewFix(note aiReviewNote) {
+	cur := ctrl.state.session.Current()
 	if cur == nil || cur.Kind != workspace.MarkdownKind || cur.ReadOnly() || cur.Composing() || note.Quote == "" || note.Replacement == "" {
 		return
 	}
 	committed := cur.Editor.CommittedString()
 	byteIdx := strings.Index(committed, note.Quote)
 	if byteIdx < 0 {
-		msg := state.local("原文已变更，无法定位该审校片段", "Quote not found in current document text")
-		state.showToast(msg, msg)
+		msg := ctrl.state.local("原文已变更，无法定位该审校片段", "Quote not found in current document text")
+		ctrl.state.showToast(msg, msg)
 		return
 	}
 	proposal := editproposal.Proposal{
 		ID:           newMCPRequestID(),
 		Source:       editproposal.SourceAI,
 		DocumentID:   cur.ID,
-		Generation:   state.documentGeneration(cur),
+		Generation:   ctrl.state.documentGeneration(cur),
 		Path:         cur.Path,
 		Start:        byteIdx,
 		End:          byteIdx + len(note.Quote),
@@ -208,11 +208,11 @@ func (state *model) proposeAIReviewFix(note aiReviewNote) {
 		Status:       editproposal.StatusPending,
 		CreatedAt:    time.Now(),
 	}
-	if err := state.enqueueEditProposal(proposal, nil); err != nil {
-		state.aiFeedback(err)
+	if err := ctrl.enqueueEditProposal(proposal, nil); err != nil {
+		ctrl.aiFeedback(err)
 		return
 	}
-	state.locateAIReviewQuote(note.Quote)
+	ctrl.locateAIReviewQuote(note.Quote)
 }
 
 func measureAIReviewCardsHeight(reviews []aiReviewNote) float32 {
@@ -222,11 +222,11 @@ func measureAIReviewCardsHeight(reviews []aiReviewNote) float32 {
 	return float32(len(reviews))*86 + 4
 }
 
-func (state *model) paintAIReviewCards(canvas *gfx.Canvas, palette colors, viewport ui.Rect, msgIdx int, reviews []aiReviewNote, x, y, width float32) float32 {
+func (ctrl aiController) paintAIReviewCards(canvas *gfx.Canvas, palette colors, viewport ui.Rect, msgIdx int, reviews []aiReviewNote, x, y, width float32) float32 {
 	if len(reviews) == 0 {
 		return 0
 	}
-	local := state.local
+	local := ctrl.state.local
 	const cardH = float32(80)
 	curY := y
 	for i, note := range reviews {
@@ -247,13 +247,13 @@ func (state *model) paintAIReviewCards(canvas *gfx.Canvas, palette colors, viewp
 			noteCopy := note
 			paintAIButton(canvas, palette, locID, local("定位原文", "Locate"), ui.Rect{
 				X: card.X + 8, Y: btnY, Width: 64, Height: 20,
-			}, false, func() { state.locateAIReviewQuote(noteCopy.Quote) })
+			}, false, func() { ctrl.locateAIReviewQuote(noteCopy.Quote) })
 
 			if note.Replacement != "" && note.Replacement != note.Quote {
 				propID := aiReviewProposeIDs.At(msgIdx*16 + i)
 				paintAIButton(canvas, palette, propID, local("转为修订建议", "Propose Fix"), ui.Rect{
 					X: card.X + 78, Y: btnY, Width: 86, Height: 20,
-				}, true, func() { state.proposeAIReviewFix(noteCopy) })
+				}, true, func() { ctrl.proposeAIReviewFix(noteCopy) })
 			}
 		}
 		curY += cardH + 6

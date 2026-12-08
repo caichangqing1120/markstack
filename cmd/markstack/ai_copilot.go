@@ -87,17 +87,17 @@ type aiStreamTicker struct {
 	stop, done chan struct{}
 }
 
-func (state *model) beginAIStream() func() {
-	ticker := &state.ai.ticker
+func (ctrl aiController) beginAIStream() func() {
+	ticker := &ctrl.state.ai.ticker
 	ticker.mu.Lock()
 	select {
-	case <-state.runtime.uiDone:
+	case <-ctrl.state.runtime.uiDone:
 		ticker.mu.Unlock()
 		return func() {}
 	default:
 	}
 	ticker.active++
-	state.ensureAIStreamTickerLocked()
+	ctrl.ensureAIStreamTickerLocked()
 	ticker.mu.Unlock()
 	return sync.OnceFunc(func() {
 		ticker.mu.Lock()
@@ -111,17 +111,17 @@ func (state *model) beginAIStream() func() {
 	})
 }
 
-func (state *model) ensureAIStreamTicker() {
-	ticker := &state.ai.ticker
+func (ctrl aiController) ensureAIStreamTicker() {
+	ticker := &ctrl.state.ai.ticker
 	ticker.mu.Lock()
 	defer ticker.mu.Unlock()
-	state.ensureAIStreamTickerLocked()
+	ctrl.ensureAIStreamTickerLocked()
 }
 
-func (state *model) ensureAIStreamTickerLocked() {
-	ticker := &state.ai.ticker
+func (ctrl aiController) ensureAIStreamTickerLocked() {
+	ticker := &ctrl.state.ai.ticker
 	select {
-	case <-state.runtime.uiDone:
+	case <-ctrl.state.runtime.uiDone:
 		return
 	default:
 	}
@@ -138,10 +138,10 @@ func (state *model) ensureAIStreamTickerLocked() {
 			select {
 			case <-stop:
 				return
-			case <-state.runtime.uiDone:
+			case <-ctrl.state.runtime.uiDone:
 				return
 			case <-heartbeat.C:
-				state.invalidator.Invalidate()
+				ctrl.state.invalidator.Invalidate()
 			}
 		}
 	}()
@@ -180,8 +180,8 @@ func aiTextTail(value string, limit int) string {
 	return strings.Clone(value[cut:])
 }
 
-func (state *model) startAIStream(stream context.Context, cancel context.CancelFunc, cfg aiclient.Config, manager *mcpclient.Manager, refs []mcpResourceRef, req aiclient.ChatRequest, apply func(aiStreamUpdate)) bool {
-	return state.startAIMCPWork(func(lifetime context.Context) {
+func (ctrl aiController) startAIStream(stream context.Context, cancel context.CancelFunc, cfg aiclient.Config, manager *mcpclient.Manager, refs []mcpResourceRef, req aiclient.ChatRequest, apply func(aiStreamUpdate)) bool {
+	return ctrl.startAIMCPWork(func(lifetime context.Context) {
 		defer cancel()
 		stop := context.AfterFunc(lifetime, cancel)
 		defer stop()
@@ -205,7 +205,7 @@ func (state *model) startAIStream(stream context.Context, cancel context.CancelF
 			if alreadyQueued {
 				return
 			}
-			if err := state.dispatchUIAsync(stream, func() {
+			if err := ctrl.state.dispatchUIAsync(stream, func() {
 				lock.Lock()
 				update := pending
 				update.text = buffer.String()
@@ -229,25 +229,25 @@ func (state *model) startAIStream(stream context.Context, cancel context.CancelF
 	})
 }
 
-func (state *model) aiStreamPhase(stage aiclient.StreamStage) string {
+func (ctrl aiController) aiStreamPhase(stage aiclient.StreamStage) string {
 	switch stage {
 	case aiclient.StageGenerating:
-		return state.local("正在生成", "Generating")
+		return ctrl.state.local("正在生成", "Generating")
 	case aiclient.StageThinking:
-		return state.local("正在思考", "Thinking")
+		return ctrl.state.local("正在思考", "Thinking")
 	default:
-		return state.local("正在连接", "Connecting")
+		return ctrl.state.local("正在连接", "Connecting")
 	}
 }
 
-func (state *model) aiStreamStatus(stage aiclient.StreamStage, provider, value string, elapsed time.Duration) string {
-	status := state.aiStreamPhase(stage)
+func (ctrl aiController) aiStreamStatus(stage aiclient.StreamStage, provider, value string, elapsed time.Duration) string {
+	status := ctrl.aiStreamPhase(stage)
 	if provider != "" {
 		status += " · " + provider
 	}
 	if stage == aiclient.StageGenerating {
 		count := utf8.RuneCountInString(value)
-		status += state.local(fmt.Sprintf(" · 已输出 %d 字", count), fmt.Sprintf(" · %d characters", count))
+		status += ctrl.state.local(fmt.Sprintf(" · 已输出 %d 字", count), fmt.Sprintf(" · %d characters", count))
 	}
 	return fmt.Sprintf("%s · %.1fs", status, elapsed.Seconds())
 }
@@ -256,98 +256,98 @@ func (state *aiWorkspaceState) aiEnabled() bool {
 	return state.config.Provider != "" && state.config.Provider != "disabled"
 }
 
-func (state *model) activeAIStatusLabel() string {
-	name := state.activeAIProviderTitle()
-	model := strings.TrimSpace(state.ai.config.Model)
+func (ctrl aiController) activeAIStatusLabel() string {
+	name := ctrl.activeAIProviderTitle()
+	model := strings.TrimSpace(ctrl.state.ai.config.Model)
 	if model == "" {
-		model = state.local("默认", "Default")
+		model = ctrl.state.local("默认", "Default")
 	}
 	return name + " · " + model
 }
 
-func (state *model) openAIQuickPrompt() {
-	state.openAIQuickPromptAt(gfx.ID{})
+func (ctrl aiController) openAIQuickPrompt() {
+	ctrl.openAIQuickPromptAt(gfx.ID{})
 }
 
-func (state *model) openAIQuickPromptAt(focus gfx.ID) {
-	if !state.ai.aiEnabled() {
-		state.openSettingsSection(settingsAI)
-		state.showToast("请先在「设置 → AI 助手」配置服务商", "Configure a provider in Settings → AI Assistant first")
+func (ctrl aiController) openAIQuickPromptAt(focus gfx.ID) {
+	if !ctrl.state.ai.aiEnabled() {
+		ctrl.state.openSettingsSection(settingsAI)
+		ctrl.state.showToast("请先在「设置 → AI 助手」配置服务商", "Configure a provider in Settings → AI Assistant first")
 		return
 	}
-	if bar := state.visibleAIBar(); bar != nil {
-		state.focusRequest = aiInputID
-		state.invalidator.Invalidate()
+	if bar := ctrl.visibleAIBar(); bar != nil {
+		ctrl.state.focusRequest = aiInputID
+		ctrl.state.invalidator.Invalidate()
 		return
 	}
-	target, value, err := state.prepareAITarget()
+	target, value, err := ctrl.prepareAITarget()
 	if err != nil {
-		state.aiFeedback(err)
+		ctrl.aiFeedback(err)
 		return
 	}
-	start, end, _ := state.aiDocumentRange(value, focus)
+	start, end, _ := ctrl.aiDocumentRange(value, focus)
 	target.start, target.end = start, end
-	state.closeMCPPicker()
-	state.ai.selectionMenu = false
-	state.slash = slashMenu{}
-	state.openAIBar(target, state.aiDocumentFocus())
+	ctrl.state.closeMCPPicker()
+	ctrl.state.ai.selectionMenu = false
+	ctrl.state.slash = slashMenu{}
+	ctrl.openAIBar(target, ctrl.aiDocumentFocus())
 }
 
-func (state *model) aiDocumentFocus() gfx.ID {
-	if state.mode == readMode {
+func (ctrl aiController) aiDocumentFocus() gfx.ID {
+	if ctrl.state.mode == readMode {
 		return readModeID
 	}
-	if state.mode == renderedMode && state.selection.active {
+	if ctrl.state.mode == renderedMode && ctrl.state.selection.active {
 		return renderedSelectionID
 	}
-	if focus := state.formatFocus(); !focus.IsZero() {
+	if focus := ctrl.state.formatFocus(); !focus.IsZero() {
 		return focus
 	}
 	return renderedModeID
 }
 
-func (state *model) aiDocumentRange(value string, focus gfx.ID) (start, end int, selected bool) {
-	document := state.session.Current()
+func (ctrl aiController) aiDocumentRange(value string, focus gfx.ID) (start, end int, selected bool) {
+	document := ctrl.state.session.Current()
 	start, end = len(value), len(value)
-	switch state.mode {
+	switch ctrl.state.mode {
 	case editMode, splitMode:
-		if state.mode == splitMode && focus == readModeID && state.readingSelectionValid() {
-			return state.aiReadingRange(value)
+		if ctrl.state.mode == splitMode && focus == readModeID && ctrl.state.readingSelectionValid() {
+			return ctrl.aiReadingRange(value)
 		}
-		if from, to, ok := state.aiSelectionRange(sourceID); ok {
+		if from, to, ok := ctrl.aiSelectionRange(sourceID); ok {
 			return from, to, true
 		}
 		start = byteOffsetOfRune(value, document.Editor.Caret())
 	case renderedMode:
-		if from, to, ok := state.aiSelectionRange(state.aiDocumentFocus()); ok {
+		if from, to, ok := ctrl.aiSelectionRange(ctrl.aiDocumentFocus()); ok {
 			return from, to, true
 		}
 		if !focus.IsZero() {
-			if from, to, ok := state.aiSelectionRange(focus); ok {
+			if from, to, ok := ctrl.aiSelectionRange(focus); ok {
 				return from, to, true
 			}
 		}
-		if state.codeBlock.active && state.codeBlock.documentID == document.ID && state.codeBlock.source == value {
-			from, to := aiCodeBlockBounds(value, state.codeBlock.block)
+		if ctrl.state.codeBlock.active && ctrl.state.codeBlock.documentID == document.ID && ctrl.state.codeBlock.source == value {
+			from, to := aiCodeBlockBounds(value, ctrl.state.codeBlock.block)
 			if from < to && editproposal.ValidateRange(value, from, to) == nil {
 				return from, to, true
 			}
 		}
-		if state.table.active && state.table.documentID == document.ID && state.table.source == value {
-			from, to := state.table.block.Start, state.table.block.End
+		if ctrl.state.table.active && ctrl.state.table.documentID == document.ID && ctrl.state.table.source == value {
+			from, to := ctrl.state.table.block.Start, ctrl.state.table.block.End
 			if from < to && editproposal.ValidateRange(value, from, to) == nil {
 				return from, to, true
 			}
 		}
-		if view := state.captureViewTarget(document); view.Index >= 0 && view.Virtual == nil {
+		if view := ctrl.state.captureViewTarget(document); view.Index >= 0 && view.Virtual == nil {
 			from, to := min(view.Selection.Anchor, view.Selection.Head), max(view.Selection.Anchor, view.Selection.Head)
-			if !state.selection.active && from < to && editproposal.ValidateRange(value, from, to) == nil {
+			if !ctrl.state.selection.active && from < to && editproposal.ValidateRange(value, from, to) == nil {
 				return from, to, true
 			}
 			start = view.Selection.Head
 		}
 	case readMode:
-		return state.aiReadingRange(value)
+		return ctrl.aiReadingRange(value)
 	}
 	if editproposal.ValidateRange(value, start, start) != nil {
 		start = end
@@ -355,11 +355,11 @@ func (state *model) aiDocumentRange(value string, focus gfx.ID) (start, end int,
 	return start, start, false
 }
 
-func (state *model) aiReadingRange(value string) (start, end int, selected bool) {
-	if !state.readingSelection.Empty() && state.readingSelectionValid() {
-		selection := state.readingHighlight()
-		blocks := state.preview.sourceBlocks
-		from, to, prefix, suffix, ok := renderedSelectionSourceRange([]byte(value), blocks, renderedMapping(&state.parsed, blocks), selection.first, selection.last, selection.firstOffset, selection.lastOffset)
+func (ctrl aiController) aiReadingRange(value string) (start, end int, selected bool) {
+	if !ctrl.state.readingSelection.Empty() && ctrl.state.readingSelectionValid() {
+		selection := ctrl.state.readingHighlight()
+		blocks := ctrl.state.preview.sourceBlocks
+		from, to, prefix, suffix, ok := renderedSelectionSourceRange([]byte(value), blocks, renderedMapping(&ctrl.state.parsed, blocks), selection.first, selection.last, selection.firstOffset, selection.lastOffset)
 		if ok && from < to && prefix == "" && suffix == "" && editproposal.ValidateRange(value, from, to) == nil {
 			return from, to, true
 		}
@@ -371,21 +371,21 @@ func aiSecrets(cfg aiclient.Config) []string {
 	return cfg.Secrets()
 }
 
-func (state *model) aiFeedback(err error) {
-	message := boundedProposalLabel(aiclient.RedactError(err, aiSecrets(state.ai.config)...))
-	state.showToast(message, message)
+func (ctrl aiController) aiFeedback(err error) {
+	message := boundedProposalLabel(aiclient.RedactError(err, aiSecrets(ctrl.state.ai.config)...))
+	ctrl.state.showToast(message, message)
 }
 
-func (state *model) prepareAITarget() (aiTarget, string, error) {
-	document := state.session.Current()
+func (ctrl aiController) prepareAITarget() (aiTarget, string, error) {
+	document := ctrl.state.session.Current()
 	if document == nil {
 		return aiTarget{}, "", editproposal.ErrStaleDocument
 	}
-	target := aiTarget{documentID: document.ID, generation: state.documentGeneration(document)}
-	if err := state.proposalDocumentError(document.ID, target.generation, document.Path); err != nil {
+	target := aiTarget{documentID: document.ID, generation: ctrl.state.documentGeneration(document)}
+	if err := ctrl.proposalDocumentError(document.ID, target.generation, document.Path); err != nil {
 		return aiTarget{}, "", err
 	}
-	if !state.prepareDocumentNavigation() {
+	if !ctrl.state.prepareDocumentNavigation() {
 		return aiTarget{}, "", errors.New("could not commit the current editor text")
 	}
 	committed := document.Editor.CommittedString()
@@ -393,9 +393,9 @@ func (state *model) prepareAITarget() (aiTarget, string, error) {
 	return target, committed, nil
 }
 
-func (state *model) aiSelectionRange(focus gfx.ID) (start, end int, ok bool) {
-	document := state.session.Current()
-	if document == nil || document.ReadOnly() || document.Kind != workspace.MarkdownKind || !state.pendingCompositionFocus().IsZero() {
+func (ctrl aiController) aiSelectionRange(focus gfx.ID) (start, end int, ok bool) {
+	document := ctrl.state.session.Current()
+	if document == nil || document.ReadOnly() || document.Kind != workspace.MarkdownKind || !ctrl.state.pendingCompositionFocus().IsZero() {
 		return 0, 0, false
 	}
 	value := document.Editor.CommittedString()
@@ -404,19 +404,19 @@ func (state *model) aiSelectionRange(focus gfx.ID) (start, end int, ok bool) {
 		selection := document.Editor.Selection()
 		start, end = byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
 	case richInputID:
-		selection, valid := state.markdownCommandSelection(app.TextEvent{})
+		selection, valid := ctrl.state.markdownCommandSelection(app.TextEvent{})
 		if !valid {
 			return 0, 0, false
 		}
 		start, end = selection.Anchor, selection.Head
 	case renderedSelectionID:
-		selection := state.selection
+		selection := ctrl.state.selection
 		if !selection.active || !selection.editable || selection.prefix != "" || selection.suffix != "" || selection.source != value || selection.documentID != document.ID {
 			return 0, 0, false
 		}
 		start, end = selection.start, selection.end
 	case codeInputID:
-		code := &state.codeBlock
+		code := &ctrl.state.codeBlock
 		if !code.active || code.documentID != document.ID || code.source != value || code.input == nil {
 			return 0, 0, false
 		}
@@ -427,7 +427,7 @@ func (state *model) aiSelectionRange(focus gfx.ID) (start, end int, ok bool) {
 		r := codeSelectionInSource(value, code.block.Code.Start, code.block.Code.Visible, selection)
 		start, end = byteOffsetOfRune(value, r.Start), byteOffsetOfRune(value, r.End)
 	case tableInputID:
-		table := &state.table
+		table := &ctrl.state.table
 		if !table.active || table.documentID != document.ID || table.source != value || table.input == nil {
 			return 0, 0, false
 		}
@@ -444,28 +444,28 @@ func (state *model) aiSelectionRange(focus gfx.ID) (start, end int, ok bool) {
 	return start, end, start != end && editproposal.ValidateRange(value, start, end) == nil
 }
 
-func (state *model) aiContextRange(menu renderedContextMenu) (start, end int, ok bool) {
-	if start, end, ok := state.aiSelectionRange(menu.target); ok {
+func (ctrl aiController) aiContextRange(menu renderedContextMenu) (start, end int, ok bool) {
+	if start, end, ok := ctrl.aiSelectionRange(menu.target); ok {
 		return start, end, true
 	}
-	document := state.session.Current()
-	if document == nil || document.ReadOnly() || document.Kind != workspace.MarkdownKind || !state.pendingCompositionFocus().IsZero() {
+	document := ctrl.state.session.Current()
+	if document == nil || document.ReadOnly() || document.Kind != workspace.MarkdownKind || !ctrl.state.pendingCompositionFocus().IsZero() {
 		return 0, 0, false
 	}
 	value := document.Editor.CommittedString()
 	switch {
-	case menu.target == codeInputID && state.codeBlock.active && state.codeBlock.documentID == document.ID && state.codeBlock.source == value:
-		start, end = aiCodeBlockBounds(value, state.codeBlock.block)
-	case menu.target == tableInputID && state.table.active && state.table.documentID == document.ID && state.table.source == value:
-		start, end = state.table.block.Start, state.table.block.End
+	case menu.target == codeInputID && ctrl.state.codeBlock.active && ctrl.state.codeBlock.documentID == document.ID && ctrl.state.codeBlock.source == value:
+		start, end = aiCodeBlockBounds(value, ctrl.state.codeBlock.block)
+	case menu.target == tableInputID && ctrl.state.table.active && ctrl.state.table.documentID == document.ID && ctrl.state.table.source == value:
+		start, end = ctrl.state.table.block.Start, ctrl.state.table.block.End
 	default:
-		if rowIndex, row := menu.target.In(renderedRows); row && rowIndex >= 0 && rowIndex < len(state.parsed.Blocks) {
-			start, end = state.parsed.Blocks[rowIndex].Start, state.parsed.Blocks[rowIndex].End
-		} else if techIndex, tech := menu.target.In(technicalPreviewRows); tech && techIndex >= 0 && techIndex < len(state.parsed.Blocks) {
-			start, end = state.parsed.Blocks[techIndex].Start, state.parsed.Blocks[techIndex].End
+		if rowIndex, row := menu.target.In(renderedRows); row && rowIndex >= 0 && rowIndex < len(ctrl.state.parsed.Blocks) {
+			start, end = ctrl.state.parsed.Blocks[rowIndex].Start, ctrl.state.parsed.Blocks[rowIndex].End
+		} else if techIndex, tech := menu.target.In(technicalPreviewRows); tech && techIndex >= 0 && techIndex < len(ctrl.state.parsed.Blocks) {
+			start, end = ctrl.state.parsed.Blocks[techIndex].Start, ctrl.state.parsed.Blocks[techIndex].End
 		} else if cellIndex, cell := menu.target.In(renderedTableCells); cell {
-			if blockIndex, _, _, found := state.renderedContextCell(cellIndex); found && blockIndex >= 0 && blockIndex < len(state.parsed.Blocks) {
-				start, end = state.parsed.Blocks[blockIndex].Start, state.parsed.Blocks[blockIndex].End
+			if blockIndex, _, _, found := ctrl.state.renderedContextCell(cellIndex); found && blockIndex >= 0 && blockIndex < len(ctrl.state.parsed.Blocks) {
+				start, end = ctrl.state.parsed.Blocks[blockIndex].Start, ctrl.state.parsed.Blocks[blockIndex].End
 			}
 		}
 	}
@@ -480,43 +480,43 @@ func aiCodeBlockBounds(source string, block markdownedit.Block) (int, int) {
 	return block.Start, block.End
 }
 
-func (state *model) runAIContextAction(focus gfx.ID, start, end, index int) {
-	if !state.ai.aiEnabled() || index < 0 || index >= len(aiSelectionActions) {
+func (ctrl aiController) runAIContextAction(focus gfx.ID, start, end, index int) {
+	if !ctrl.state.ai.aiEnabled() || index < 0 || index >= len(aiSelectionActions) {
 		return
 	}
-	state.ai.selectionMenu = false
-	target, _, err := state.prepareAITarget()
+	ctrl.state.ai.selectionMenu = false
+	target, _, err := ctrl.prepareAITarget()
 	if err != nil {
-		state.aiFeedback(err)
+		ctrl.aiFeedback(err)
 		return
 	}
 	target.start, target.end = start, end
 	if instruction := aiSelectionActions[index].instruction; instruction != "" {
-		state.runAI(aiRunParams{Target: target, Instruction: instruction})
+		ctrl.runAI(aiRunParams{Target: target, Instruction: instruction})
 	} else {
-		state.openAIBar(target, focus)
+		ctrl.openAIBar(target, focus)
 	}
 }
 
-func (state *model) runAISelectionAction(focus gfx.ID, index int) {
-	if !state.ai.aiEnabled() || index < 0 || index >= len(aiSelectionActions) {
+func (ctrl aiController) runAISelectionAction(focus gfx.ID, index int) {
+	if !ctrl.state.ai.aiEnabled() || index < 0 || index >= len(aiSelectionActions) {
 		return
 	}
-	state.ai.selectionMenu = false
-	start, end, ok := state.aiSelectionRange(focus)
+	ctrl.state.ai.selectionMenu = false
+	start, end, ok := ctrl.aiSelectionRange(focus)
 	if !ok {
 		return
 	}
-	state.runAIContextAction(focus, start, end, index)
+	ctrl.runAIContextAction(focus, start, end, index)
 }
 
-func (state *model) runAIDocumentAction(index int) {
-	if !state.ai.aiEnabled() || index < 0 || index >= len(aiDocumentActions) {
+func (ctrl aiController) runAIDocumentAction(index int) {
+	if !ctrl.state.ai.aiEnabled() || index < 0 || index >= len(aiDocumentActions) {
 		return
 	}
-	target, committed, err := state.prepareAITarget()
+	target, committed, err := ctrl.prepareAITarget()
 	if err != nil {
-		state.aiFeedback(err)
+		ctrl.aiFeedback(err)
 		return
 	}
 	target.end = len(committed)
@@ -526,25 +526,25 @@ func (state *model) runAIDocumentAction(index int) {
 	} else {
 		target.start = target.end
 	}
-	state.runAI(aiRunParams{Target: target, WholeDoc: true, MaxTokens: maxTokens, Instruction: aiDocumentActions[index].instruction})
+	ctrl.runAI(aiRunParams{Target: target, WholeDoc: true, MaxTokens: maxTokens, Instruction: aiDocumentActions[index].instruction})
 }
 
-func runAIGraphLinksAction(state *model) {
-	if !state.ai.aiEnabled() || !state.labEnabled(labGraph) {
+func (ctrl aiController) runAIGraphLinksAction() {
+	if !ctrl.state.ai.aiEnabled() || !ctrl.state.labEnabled(labGraph) {
 		return
 	}
-	target, committed, err := state.prepareAITarget()
+	target, committed, err := ctrl.prepareAITarget()
 	if err != nil {
-		state.aiFeedback(err)
+		ctrl.aiFeedback(err)
 		return
 	}
 	target.end = len(committed)
 	target.start = target.end
 	instruction := "Analyze the entire Markdown note and output a concise Markdown section titled '## 关联与标签' (or '## Related & Tags' for English notes) containing relevant #tags and [[note]] wikilinks for the Knowledge Graph. Return only that Markdown section."
-	if state.session.Root != "" {
-		nodes := state.session.Nodes
+	if ctrl.state.session.Root != "" {
+		nodes := ctrl.state.session.Nodes
 		if len(nodes) == 0 {
-			nodes, _ = workspace.Scan(state.session.Root)
+			nodes, _ = workspace.Scan(ctrl.state.session.Root)
 		}
 		if len(nodes) > 0 {
 			var names []string
@@ -561,18 +561,18 @@ func runAIGraphLinksAction(state *model) {
 			}
 		}
 	}
-	state.runAI(aiRunParams{Target: target, WholeDoc: true, Instruction: instruction})
+	ctrl.runAI(aiRunParams{Target: target, WholeDoc: true, Instruction: instruction})
 }
 
-func (state *model) newAIProposal(target aiTarget, source editproposal.SourceKind) (editproposal.Proposal, string, error) {
-	document := state.session.Current()
+func (ctrl aiController) newAIProposal(target aiTarget, source editproposal.SourceKind) (editproposal.Proposal, string, error) {
+	document := ctrl.state.session.Current()
 	if document == nil {
 		return editproposal.Proposal{}, "", editproposal.ErrStaleDocument
 	}
-	if err := state.proposalDocumentError(target.documentID, target.generation, document.Path); err != nil {
+	if err := ctrl.proposalDocumentError(target.documentID, target.generation, document.Path); err != nil {
 		return editproposal.Proposal{}, "", err
 	}
-	if !state.prepareDocumentNavigation() {
+	if !ctrl.state.prepareDocumentNavigation() {
 		return editproposal.Proposal{}, "", errors.New("could not commit the current editor text")
 	}
 	committed := document.Editor.CommittedString()
@@ -589,16 +589,16 @@ func (state *model) newAIProposal(target aiTarget, source editproposal.SourceKin
 	}, committed, nil
 }
 
-func (state *model) startAIMCPWork(run func(context.Context)) bool {
+func (ctrl aiController) startAIMCPWork(run func(context.Context)) bool {
 	select {
-	case <-state.runtime.uiDone:
+	case <-ctrl.state.runtime.uiDone:
 		return false
 	default:
 	}
-	if state.ai.background == nil {
-		state.ai.background, state.ai.cancelBackground = context.WithCancel(context.Background())
+	if ctrl.state.ai.background == nil {
+		ctrl.state.ai.background, ctrl.state.ai.cancelBackground = context.WithCancel(context.Background())
 	}
-	ctx := state.ai.background
-	state.ai.workers.Go(func() { run(ctx) })
+	ctx := ctrl.state.ai.background
+	ctrl.state.ai.workers.Go(func() { run(ctx) })
 	return true
 }

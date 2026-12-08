@@ -295,7 +295,7 @@ func TestAIDocumentCommandsAndDisabledMenus(t *testing.T) {
 	if state.visibleAIBar() == nil {
 		t.Fatal("selection custom action did not open the instruction bar")
 	}
-	state.closeAIBar()
+	state.aiCtrl().closeAIBar()
 	document.Replace("Alpha beta\r\n\r\nSecond line")
 	pumpProposal(t, driver)
 	prompts := make(chan string, len(aiDocumentActions))

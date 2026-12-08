@@ -55,7 +55,7 @@ func TestProposalDiffPreservesEditorEnterAndEscape(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil || document.Text() != "旧🙂\n" {
 		t.Fatalf("editor Enter = %q, %v", document.Text(), err)
 	}
-	if state.applyEditProposal(editproposal.ModeReplace) {
+	if state.aiCtrl().applyEditProposal(editproposal.ModeReplace) {
 		t.Fatal("accepted a proposal after Enter changed the committed text")
 	}
 	pumpProposal(t, driver)
@@ -114,7 +114,7 @@ func TestEditProposalRejectsCompositionReadOnlyAndSize(t *testing.T) {
 		if driver.Snapshot().Focused != sourceID || !document.Composing() || document.Editor.CommittedString() != "" {
 			t.Fatal("proposal click disturbed the composing editor")
 		}
-		if state.applyEditProposal(editproposal.ModeReplace) || !document.Composing() || document.Editor.CommittedString() != "" || state.proposalStatus(proposal.ID) != editproposal.StatusPending {
+		if state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || !document.Composing() || document.Editor.CommittedString() != "" || state.proposalStatus(proposal.ID) != editproposal.StatusPending {
 			t.Fatal("proposal disturbed IME composition")
 		}
 	})
@@ -147,7 +147,7 @@ func TestEditProposalRejectsCompositionReadOnlyAndSize(t *testing.T) {
 		if err := state.proposals.queue.Enqueue(proposal); err != nil {
 			t.Fatal(err)
 		}
-		if state.applyEditProposal(editproposal.ModeReplace) || document.Dirty() {
+		if state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || document.Dirty() {
 			t.Fatal("applied proposal to a read-only preview")
 		}
 	})
@@ -159,7 +159,7 @@ func TestEditProposalRejectsCompositionReadOnlyAndSize(t *testing.T) {
 		}
 		document := state.session.Current()
 		proposal := testEditProposal(t, state, "size", 0, len(document.Text()), strings.Repeat("a\n", workspace.MaxDocumentSize/3))
-		if state.applyEditProposal(editproposal.ModeReplace) || document.Dirty() || document.Text() != "A\r\n" || state.proposalStatus(proposal.ID) != editproposal.StatusPending {
+		if state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || document.Dirty() || document.Text() != "A\r\n" || state.proposalStatus(proposal.ID) != editproposal.StatusPending {
 			t.Fatal("proposal exceeded the saved size limit after newline normalization")
 		}
 	})
@@ -170,7 +170,7 @@ func TestEditProposalNoOpAndUnsavableText(t *testing.T) {
 	document := state.session.Current()
 	document.Replace("base")
 	same := testEditProposal(t, state, "same", 0, len("base"), "base")
-	if !state.applyEditProposal(editproposal.ModeReplace) || state.proposalStatus(same.ID) != editproposal.StatusAccepted || strings.Contains(state.toast.label, "撤销") {
+	if !state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || state.proposalStatus(same.ID) != editproposal.StatusAccepted || strings.Contains(state.toast.label, "撤销") {
 		t.Fatal("an unchanged proposal claimed to create an undo step")
 	}
 	invalid := same
@@ -179,7 +179,7 @@ func TestEditProposalNoOpAndUnsavableText(t *testing.T) {
 		t.Fatalf("accepted NUL: %v", err)
 	}
 	testEditProposal(t, state, "bom-in-body", 0, len("base"), "\ufeffnew body")
-	if state.applyEditProposal(editproposal.ModeReplace) || document.Editor.CommittedString() != "base" {
+	if state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || document.Editor.CommittedString() != "base" {
 		t.Fatal("the proposal added an implicit BOM to a BOM-free document")
 	}
 }
@@ -191,7 +191,7 @@ func TestProposalScopeFollowsTabAndGeneration(t *testing.T) {
 	state.newDocument()
 	second := state.session.Current()
 	pumpProposal(t, driver)
-	if hasText(driver, "MCP 提案") || state.applyEditProposal(editproposal.ModeReplace) || second.Text() != "" {
+	if hasText(driver, "MCP 提案") || state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || second.Text() != "" {
 		t.Fatal("proposal leaked onto another tab")
 	}
 	clickID(t, driver, tabRows.At(0))
@@ -239,7 +239,7 @@ func TestEditProposalRechecksAfterFlushingRenderedInput(t *testing.T) {
 	if document.Editor.CommittedString() != "First\n\nSecond\n" {
 		t.Fatal("fixture already committed the buffered edit")
 	}
-	if state.applyEditProposal(editproposal.ModeReplace) || document.Editor.CommittedString() != "First!\n\nSecond\n" || !state.proposals.reviews[proposal.ID].conflict {
+	if state.aiCtrl().applyEditProposal(editproposal.ModeReplace) || document.Editor.CommittedString() != "First!\n\nSecond\n" || !state.proposals.reviews[proposal.ID].conflict {
 		t.Fatalf("apply did not preserve the flushed text: %q", document.Editor.CommittedString())
 	}
 }

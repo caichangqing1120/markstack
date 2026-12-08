@@ -196,12 +196,12 @@ func paletteOrSmall(size float32) float32 {
 	return max(10.5, size-1)
 }
 
-func (state *model) paintAIChatReasoning(canvas *gfx.Canvas, palette colors, viewport ui.Rect, index int, message *aiChatMessage, line ui.Rect, size, lineHeight float32) float32 {
+func (ctrl aiController) paintAIChatReasoning(canvas *gfx.Canvas, palette colors, viewport ui.Rect, index int, message *aiChatMessage, line ui.Rect, size, lineHeight float32) float32 {
 	if message.reasoning == "" {
 		return 0
 	}
 	expanded := aiReasonExpanded(message)
-	toggleLabel := state.local("思考过程", "Reasoning")
+	toggleLabel := ctrl.state.local("思考过程", "Reasoning")
 	toggleRect := ui.Rect{X: line.X, Y: line.Y, Width: line.Width, Height: 22}
 	if toggleRect.Bottom() >= viewport.Y && toggleRect.Y <= viewport.Bottom() {
 		id := aiChatReasonToggleIDs.At(index)
@@ -217,7 +217,7 @@ func (state *model) paintAIChatReasoning(canvas *gfx.Canvas, palette colors, vie
 		canvas.HitWithOptions(id, toggleRect, toggleLabel, gfx.HitOptions{Role: gfx.RoleButton, Expanded: expanded})
 		if canvas.Clicked(id) {
 			message.reasoningExpanded = !expanded
-			state.invalidator.Invalidate()
+			ctrl.state.invalidator.Invalidate()
 		}
 	}
 	used := float32(24)
@@ -238,7 +238,7 @@ func (state *model) paintAIChatReasoning(canvas *gfx.Canvas, palette colors, vie
 	return used + boxH + 4
 }
 
-func (state *model) paintAIChatBody(canvas *gfx.Canvas, palette colors, viewport ui.Rect, index int, message *aiChatMessage, line ui.Rect, size, lineHeight float32, canInsert bool) float32 {
+func (ctrl aiController) paintAIChatBody(canvas *gfx.Canvas, palette colors, viewport ui.Rect, index int, message *aiChatMessage, line ui.Rect, size, lineHeight float32, canInsert bool) float32 {
 	ensureAIChatMessageBlocks(message)
 	if !aiMessageHasCodeBlocks(message) {
 		ink := palette.ink
@@ -274,13 +274,13 @@ func (state *model) paintAIChatBody(canvas *gfx.Canvas, palette colors, viewport
 				canvas.Label(langLabel, ui.Rect{X: headerRect.X + 8, Y: headerRect.Y, Width: max(40, headerRect.Width-104), Height: 24}, gfx.TextStyle{Size: palette.textSize(10.5), Weight: gfx.WeightSemibold, Color: palette.muted, Mono: true})
 				rawBlock := b.Text
 				copyRect := ui.Rect{X: card.X + card.Width - 46, Y: card.Y + 3, Width: 42, Height: 18}
-				paintAIButton(canvas, palette, aiChatCodeCopyIDs.At(index*32+bIdx), state.local("复制", "Copy"), copyRect, false, func() {
-					state.copyAIChatReply(rawBlock)
+				paintAIButton(canvas, palette, aiChatCodeCopyIDs.At(index*32+bIdx), ctrl.state.local("复制", "Copy"), copyRect, false, func() {
+					ctrl.copyAIChatReply(rawBlock)
 				})
 				if canInsert {
 					insRect := ui.Rect{X: copyRect.X - 46, Y: card.Y + 3, Width: 42, Height: 18}
-					paintAIButton(canvas, palette, aiChatCodeInsertIDs.At(index*32+bIdx), state.local("插入", "Insert"), insRect, false, func() {
-						state.enqueueAIChatReply(rawBlock, false)
+					paintAIButton(canvas, palette, aiChatCodeInsertIDs.At(index*32+bIdx), ctrl.state.local("插入", "Insert"), insRect, false, func() {
+						ctrl.enqueueAIChatReply(rawBlock, false)
 					})
 				}
 
@@ -294,7 +294,7 @@ func (state *model) paintAIChatBody(canvas *gfx.Canvas, palette colors, viewport
 							if seg.text == "" {
 								continue
 							}
-							col := aiDarkCodeColor(seg.hex, state.dark, palette.ink)
+							col := aiDarkCodeColor(seg.hex, ctrl.state.dark, palette.ink)
 							style := gfx.TextStyle{Size: codeSize, Color: col, Mono: true}
 							w := canvas.TextWidthStyle(seg.text, style)
 							canvas.Label(seg.text, ui.Rect{X: cx, Y: cy, Width: w + 2, Height: codeLineH}, style)
@@ -314,9 +314,9 @@ func (state *model) paintAIChatBody(canvas *gfx.Canvas, palette colors, viewport
 	return total
 }
 
-func (state *model) retryAIChatMessage(index int) bool {
-	panel := &state.aiChat
-	if panel.cancel != nil || state.aiChat.aiChatComposing() || index <= 0 || index >= len(panel.messages) {
+func (ctrl aiController) retryAIChatMessage(index int) bool {
+	panel := &ctrl.state.aiChat
+	if panel.cancel != nil || ctrl.state.aiChat.aiChatComposing() || index <= 0 || index >= len(panel.messages) {
 		return false
 	}
 	if panel.messages[index].role != "assistant" || panel.messages[index-1].role != "user" {
@@ -324,19 +324,19 @@ func (state *model) retryAIChatMessage(index int) bool {
 	}
 	prompt := panel.messages[index-1].text
 	panel.messages = slices.Delete(panel.messages, index-1, index+1)
-	if !state.sendAIChat(prompt) {
+	if !ctrl.sendAIChat(prompt) {
 		return false
 	}
 	return true
 }
 
-func (state *model) selectedTextForAI() (string, bool) {
-	current := state.session.Current()
+func (ctrl aiController) selectedTextForAI() (string, bool) {
+	current := ctrl.state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind {
 		return "", false
 	}
 	committed := current.Editor.CommittedString()
-	start, end, ok := state.aiDocumentRange(committed, gfx.ID{})
+	start, end, ok := ctrl.aiDocumentRange(committed, gfx.ID{})
 	if !ok || start < 0 || end <= start || end > len(committed) {
 		return "", false
 	}

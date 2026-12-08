@@ -68,12 +68,16 @@ func (state *model) beginFileAction(action fileActionKind) {
 		return
 	}
 	name := ""
+	isDir := false
 	if action == fileActionRename {
 		name = filepath.Base(selected)
+		if info, err := os.Lstat(selected); err == nil && info.IsDir() {
+			isDir = true
+		}
 	}
 	state.tree.name = text.NewEditor(name)
 	if name != "" {
-		state.tree.name.SetSelection(text.Range{End: state.tree.name.RuneCount()})
+		selectFileNameStem(state.tree.name, name, isDir)
 	}
 	state.focusRequest, state.focusReset = treeNameID, true
 	state.invalidator.Invalidate()
@@ -90,8 +94,13 @@ func (state *model) applyFileAction() {
 	if state.tree.fileAction == fileActionNone || state.tree.fileAction == fileActionTrashConfirm {
 		return
 	}
-	name := state.tree.name.String()
-	if strings.TrimSpace(name) == "" {
+	if state.tree.name != nil {
+		if _, composing := state.tree.name.Composition(); composing {
+			return
+		}
+	}
+	name := strings.TrimSpace(state.tree.name.String())
+	if name == "" {
 		state.message = state.local("请输入名称", "Enter a name")
 		return
 	}
@@ -131,7 +140,7 @@ func (state *model) applyFileAction() {
 		if err := state.session.RenameNode(state.tree.fileActionTarget, name); err != nil {
 			state.message = err.Error()
 			if errors.Is(err, workspace.ErrRenameTargetExists) {
-				state.message = "目标名称已存在"
+				state.message = state.local("目标名称已存在", "A file or folder with that name already exists")
 			}
 			return
 		}
@@ -149,21 +158,23 @@ func (state *model) applyFileAction() {
 	if state.session.Current().Path == resultPath {
 		state.deferEditingFocus()
 	}
-	state.message = "已完成文件操作"
+	state.message = state.local("已完成文件操作", "File operation completed")
 	if recentErr != nil {
-		state.message = "最近记录未保存：" + recentErr.Error()
+		state.message = state.local("最近记录未保存：", "Failed to save recent items: ") + recentErr.Error()
 	}
 }
 
 func (state *fileTreeController) rebaseCollapsedNodes(oldPath, newPath string) {
 	updated := make(map[string]bool, len(state.collapsed))
 	for path, value := range state.collapsed {
-		if path == oldPath || strings.HasPrefix(path, oldPath+string(filepath.Separator)) {
-			path = newPath + strings.TrimPrefix(path, oldPath)
+		if hasPathPrefix(path, oldPath) {
+			path = rebasePrefixedPath(path, oldPath, newPath)
 		}
 		updated[path] = value
 	}
 	state.collapsed = updated
+	state.cacheCollapseVer++
+	state.cacheValid = false
 }
 
 func (state *model) confirmTreeTrash() {
@@ -179,16 +190,18 @@ func (state *model) confirmTreeTrash() {
 	old := state.tree.fileActionTarget
 	recentErr := state.persistence.removeRecentPaths(old)
 	for path := range state.tree.collapsed {
-		if path == old || strings.HasPrefix(path, old+string(filepath.Separator)) {
+		if hasPathPrefix(path, old) {
 			delete(state.tree.collapsed, path)
 		}
 	}
+	state.tree.cacheCollapseVer++
+	state.tree.cacheValid = false
 	state.tree.trashResult = result
 	state.tree.selection = ""
 	state.cancelFileAction()
 	state.resetDocumentView()
-	state.message = "已移到系统回收站"
+	state.message = state.local("已移到系统回收站", "Moved to Trash")
 	if recentErr != nil {
-		state.message = "最近记录未保存：" + recentErr.Error()
+		state.message = state.local("最近记录未保存：", "Failed to save recent items: ") + recentErr.Error()
 	}
 }

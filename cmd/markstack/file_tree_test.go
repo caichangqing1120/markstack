@@ -14,6 +14,17 @@ import (
 	"markstack/internal/workspace"
 )
 
+func hoverID(t *testing.T, driver *app.Driver, id gfx.ID) {
+	t.Helper()
+	hit, ok := findHitBounds(driver, id)
+	if !ok {
+		t.Fatalf("hoverID: control %v is not visible", id)
+	}
+	if err := driver.Move(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFileTreeCreatesMarkdownThenRenamesDirtyOpenTab(t *testing.T) {
 	root := t.TempDir()
 	state, driver := testDriver(t)
@@ -55,6 +66,7 @@ func TestFileTreeCreatesMarkdownThenRenamesDirtyOpenTab(t *testing.T) {
 	if !state.session.Current().Dirty() {
 		t.Fatal("new document input was not marked unsaved")
 	}
+	hoverID(t, driver, fileRows.At(0))
 	clickID(t, driver, treeRenameID)
 	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
 		t.Fatal(err)
@@ -242,6 +254,7 @@ func TestFileTreeRenameRebasesCollapsedFolderState(t *testing.T) {
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
+	hoverID(t, driver, folderRows.At(0))
 	clickID(t, driver, treeRenameID)
 	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
 		t.Fatal(err)
@@ -339,6 +352,7 @@ func TestFileTreeFolderRenameRebasesEveryOpenTab(t *testing.T) {
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)
 	}
+	hoverID(t, driver, folderRows.At(0))
 	clickID(t, driver, treeRenameID)
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)

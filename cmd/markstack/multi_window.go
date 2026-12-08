@@ -44,6 +44,28 @@ func (state *model) buildDetachedWindowModel(targetPath string) *model {
 	return child
 }
 
+func detachedWindowHasUnsaved(entries []detachedWindowEntry, seen map[*model]bool) *model {
+	for _, entry := range entries {
+		child := entry.state
+		if child == nil || seen[child] {
+			continue
+		}
+		seen[child] = true
+		if child.session.Pending() != nil {
+			return child
+		}
+		for _, tab := range child.session.Tabs {
+			if tab != nil && (tab.Dirty() || child.documentComposing(tab)) {
+				return child
+			}
+		}
+		if nested := detachedWindowHasUnsaved(child.runtime.detachedWindows, seen); nested != nil {
+			return nested
+		}
+	}
+	return nil
+}
+
 func (state *model) openActiveTabInNewWindow() {
 	cur := state.session.Current()
 	targetPath := ""
@@ -51,6 +73,9 @@ func (state *model) openActiveTabInNewWindow() {
 	if cur != nil && cur.Path != "" {
 		if cur.Dirty() {
 			state.saveActive(false)
+			if cur.Dirty() {
+				return
+			}
 		}
 		targetPath = cur.Path
 		args = append(args, cur.Path)

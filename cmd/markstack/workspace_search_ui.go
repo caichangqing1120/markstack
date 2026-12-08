@@ -20,6 +20,7 @@ func (state *model) paintWorkspaceSearch(canvas *gfx.Canvas, theme ui.Theme, pal
 	canvas.Fill(bounds, palette.sidebar)
 	canvas.Fill(ui.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 	// Full-height sidebar topbar matching main window header
+	paintSidebarBrand(canvas, palette, bounds, local, 42)
 	iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.keybindingHint(local("收起侧边栏", "Hide sidebar"), keybindings.ViewSidebar), ui.Rect{X: bounds.Width - 36, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, true, false, palette, func() { state.sidebar = false })
 
 	headerY := bounds.Y + topBarHeight + 6
@@ -34,7 +35,7 @@ func (state *model) paintWorkspaceSearch(canvas *gfx.Canvas, theme ui.Theme, pal
 	focused := canvas.Focused() == workspaceQueryID
 	components.PaintInput(canvas, inputTheme, inputRect, components.InputSnapshot{
 		ID: workspaceQueryID, Label: local("搜索工作区内容", "Search workspace content"), Value: value, Placeholder: local("搜索文件内容…", "Search in files…"), Focused: focused,
-		PlatformEditing: focused && value != "", ShowCaret: focused && value == "",
+		PlatformEditing: focused, ShowCaret: false,
 	})
 
 	y := headerY + 66

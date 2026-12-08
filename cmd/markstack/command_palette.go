@@ -185,14 +185,7 @@ func (state *model) paletteCommands() []paletteEntry {
 }
 
 func (state *model) switchPaletteView(mode viewMode) {
-	current := state.session.Current()
-	if current == nil || mode != editMode && (current.ReadOnly() || current.Kind != workspace.MarkdownKind && (current.Kind != workspace.RichHTMLKind || mode == splitMode)) {
-		return
-	}
-	state.mode = mode
-	if mode == editMode || mode == splitMode {
-		state.deferEditingFocus()
-	}
+	state.setViewMode(mode)
 }
 
 func (state *model) paletteFiles() []paletteEntry {
@@ -281,8 +274,14 @@ func (panel *commandPalette) filterQuery(rawQuery string) {
 	for index, entry := range panel.entries {
 		if query == "" {
 			panel.results = append(panel.results, index)
-		} else if score := max(paletteScore(characters, entry.zh), paletteScore(characters, entry.en), paletteScore(characters, entry.badge), paletteScore(characters, entry.detail)/2); score > 0 {
-			matches = append(matches, match{index, score})
+		} else {
+			enScore := 0
+			if entry.en != entry.zh {
+				enScore = paletteScore(characters, entry.en)
+			}
+			if score := max(paletteScore(characters, entry.zh), enScore, paletteScore(characters, entry.badge), paletteScore(characters, entry.detail)/2); score > 0 {
+				matches = append(matches, match{index, score})
+			}
 		}
 	}
 	slices.SortStableFunc(matches, func(left, right match) int { return right.score - left.score })

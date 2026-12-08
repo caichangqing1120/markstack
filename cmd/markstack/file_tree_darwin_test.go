@@ -46,6 +46,7 @@ func TestFileTreeTrashRequiresConfirmationAndRefusesDirtyDocument(t *testing.T) 
 	if err := driver.Resize(741, 520); err != nil {
 		t.Fatal(err)
 	}
+	hoverID(t, driver, fileRows.At(0))
 	clickID(t, driver, treeTrashID)
 	clickID(t, driver, treeTrashApproveID)
 	if !strings.Contains(state.message, "save or discard") || state.session.Current().Text() != "dirty" || !state.session.Current().Dirty() {
@@ -57,6 +58,7 @@ func TestFileTreeTrashRequiresConfirmationAndRefusesDirtyDocument(t *testing.T) 
 	if _, err := driver.ShortcutChord(primaryModifier(), 's'); err != nil {
 		t.Fatal(err)
 	}
+	hoverID(t, driver, fileRows.At(0))
 	clickID(t, driver, treeTrashID)
 	clickID(t, driver, treeTrashApproveID)
 	result := state.tree.trashResult

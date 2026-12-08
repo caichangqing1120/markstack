@@ -177,8 +177,6 @@ func segmentButtonLabeled(canvas *gfx.Canvas, id gfx.ID, icon gfx.Icon, caption,
 	if disabled {
 		foreground = palette.inkDisabled
 	} else if active {
-		canvas.Elevate(bounds, radiusSM, gfx.ShadowXS)
-		canvas.Rounded(bounds, radiusSM, palette.elevated)
 		foreground = palette.ink
 	} else if canvas.Pressed() == id {
 		canvas.Rounded(bounds, radiusSM, palette.pressed)

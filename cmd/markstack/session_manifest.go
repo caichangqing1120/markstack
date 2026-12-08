@@ -44,7 +44,8 @@ func (state *model) enableSessionManifest(store session.SessionStore, restore bo
 	}
 	state.persistence.sessionLast = state.session.Manifest()
 	state.persistence.sessionWriter = newSessionWriter(store.Save, &state.invalidator)
-	if !restore && !reflect.DeepEqual(manifest, state.persistence.sessionLast) {
+	populated := state.persistence.sessionLast.Root != "" || len(state.persistence.sessionLast.Tabs) > 0
+	if !restore && populated && !reflect.DeepEqual(manifest, state.persistence.sessionLast) {
 		state.persistence.sessionWriter.Schedule(state.persistence.sessionLast)
 	}
 	return nil

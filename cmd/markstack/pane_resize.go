@@ -100,12 +100,13 @@ func (state *model) onPaneKey(event gfx.KeyEvent) gfx.EventResult {
 func (state *model) paintPaneResize(canvas *gfx.Canvas, size ui.Size, sidebar, outline, statusHeight, top float32) {
 	height := max(0, size.Height-top-statusHeight)
 	if sidebar > 0 {
-		canvas.HitWithOptions(sidebarResizeID, ui.Rect{X: sidebar - 4, Y: top, Width: 8, Height: height}, "调整文件侧栏宽度", gfx.HitOptions{
-			Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal, Hint: "拖动调整文件侧栏宽度",
+		label := state.local("调整文件侧栏宽度", "Resize file sidebar")
+		canvas.HitWithOptions(sidebarResizeID, ui.Rect{X: sidebar - 4, Y: top, Width: 8, Height: height}, label, gfx.HitOptions{
+			Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal, Hint: state.local("拖动调整文件侧栏宽度", "Drag to resize file sidebar"),
 		})
 	}
 	if outline > 0 {
-		label, hint := "调整大纲宽度", "拖动调整大纲宽度"
+		label, hint := state.local("调整大纲宽度", "Resize outline pane"), state.local("拖动调整大纲宽度", "Drag to resize outline pane")
 		if state.aiChat.selected {
 			label = state.local("调整 AI 助手宽度", "Resize AI assistant")
 			hint = label

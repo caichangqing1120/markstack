@@ -73,7 +73,7 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	canvas.PushFocusScope(appearanceScope)
 	defer canvas.PopFocusScope()
 
-	canvas.HitWithOptions(appearanceBackdropID, viewport, local("关闭外观面板", "Close appearance panel"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
+	canvas.HitWithOptions(appearanceBackdropID, viewport, local("关闭外观面板", "Close appearance panel"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, PassSecondary: true, SkipFocus: true})
 	if canvas.Clicked(appearanceBackdropID) {
 		state.chrome.appearanceOpen = false
 		state.focusRequest = appearancePopoverID
@@ -269,7 +269,7 @@ func (state *model) paintStatsPopover(canvas *gfx.Canvas, palette colors, viewpo
 
 	canvas.PushLayer(9)
 	defer canvas.PopLayer()
-	canvas.HitWithOptions(statusStatsBackdropID, viewport, local("关闭统计浮层", "Close statistics"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
+	canvas.HitWithOptions(statusStatsBackdropID, viewport, local("关闭统计浮层", "Close statistics"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, PassSecondary: true, SkipFocus: true})
 	if canvas.Clicked(statusStatsBackdropID) {
 		state.chrome.statsOpen = false
 		return

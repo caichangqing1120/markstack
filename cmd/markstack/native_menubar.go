@@ -178,8 +178,7 @@ func (state *model) buildNativeMenus() []app.Menu {
 			{Title: local("另存为…", "Save As…"), Shortcut: chord(keybindings.FileSaveAs), Disabled: !key.canSave, OnSelect: run(func() { state.saveFromFileMenu(true) })},
 			sep,
 			{
-				Title:    local("导出", "Export"),
-				Disabled: !key.canExport,
+				Title: local("导出", "Export"),
 				Submenu: []app.MenuBarItem{
 					{Title: local("导出 PDF…", "Export PDF…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActivePDF) })},
 					{Title: local("导出 DOCX…", "Export DOCX…"), Disabled: !key.canExport, OnSelect: run(func() { state.runFileMenuEditingAction(state.exportActiveDOCX) })},

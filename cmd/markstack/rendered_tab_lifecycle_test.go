@@ -325,6 +325,7 @@ func TestRenderedTabHistoryPrunesClosedDocuments(test *testing.T) {
 	if err := driver.Pump(); err != nil {
 		test.Fatal(err)
 	}
+	hoverID(test, driver, tabRows.At(tab))
 	clickID(test, driver, tabClose.At(tab))
 	if state.session.Pending() != nil {
 		test.Fatal("closed tab retained history metadata")
@@ -401,6 +402,7 @@ func TestRenderedTabNavigationKeepsComposingOwner(test *testing.T) {
 				case "close":
 					clickID(context, driver, tabClose.At(tab))
 				case "close-other":
+					hoverID(context, driver, tabRows.At(otherTab))
 					clickID(context, driver, tabClose.At(otherTab))
 				case "next":
 					clickID(context, driver, tabNextID)

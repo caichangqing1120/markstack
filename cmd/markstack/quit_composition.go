@@ -16,6 +16,7 @@ func (state *model) requestSessionQuit() bool {
 	}{
 		{state.rich.active, state.rich.documentID, state.rich.input},
 		{state.codeBlock.active, state.codeBlock.documentID, state.codeBlock.input},
+		{state.codeBlock.active, state.codeBlock.documentID, state.codeBlock.languageInput},
 		{state.table.active, state.table.documentID, state.table.input},
 		{state.html.active, state.html.documentID, state.html.input},
 	} {
@@ -59,6 +60,11 @@ func (state *model) confirmationCompositionFocus() gfx.ID {
 	confirmation := state.session.Pending()
 	if confirmation == nil || confirmation.Action != session.Quit || !state.session.NeedsConfirmation(state.session.Current()) {
 		return gfx.ID{}
+	}
+	if state.mode == renderedMode && state.codeBlock.active && state.codeBlock.documentID == state.session.Current().ID && state.codeBlock.languageInput != nil {
+		if _, composing := state.codeBlock.languageInput.Composition(); composing {
+			return codeLanguageInputID
+		}
 	}
 	for _, target := range []gfx.ID{richInputID, codeInputID, tableInputID, htmlInputID, sourceID} {
 		if input := state.fileMenuEditor(target); input != nil {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -179,19 +180,56 @@ func (session *Session) Current() *Document {
 	return session.Tabs[session.Active]
 }
 
-func (session *Session) nextUntitledTitle(ext string) string {
-	used := make(map[string]bool, len(session.Tabs))
-	for _, tab := range session.Tabs {
+func foldedLocationKey(path string) string {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		return strings.ToLower(path)
+	}
+	return path
+}
+
+func sameDocumentLocation(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		return false
+	}
+	if !strings.EqualFold(a, b) {
+		return false
+	}
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	if errA == nil && errB == nil {
+		return os.SameFile(infoA, infoB)
+	}
+	return runtime.GOOS == "windows"
+}
+
+func nextUntitledTitleFor(tabs []*Document, nodes []workspace.Node, ext string) string {
+	used := make(map[string]bool, len(tabs))
+	for _, tab := range tabs {
 		if tab != nil {
-			used[tab.Title] = true
+			used[strings.ToLower(tab.Title)] = true
+		}
+	}
+	for _, node := range nodes {
+		if !node.Dir && node.Depth <= 1 && node.Name != "" {
+			used[strings.ToLower(node.Name)] = true
 		}
 	}
 	for n := 1; ; n++ {
 		title := fmt.Sprintf("未命名-%d%s", n, ext)
-		if !used[title] {
+		if !used[strings.ToLower(title)] {
 			return title
 		}
 	}
+}
+
+func (session *Session) nextUntitledTitle(ext string) string {
+	return nextUntitledTitleFor(session.Tabs, session.Nodes, ext)
 }
 
 func (session *Session) NewDocument() *Document {
@@ -235,7 +273,7 @@ func (session *Session) OpenWorkspaceMarkdown(relative string) (*Document, error
 		return nil, err
 	}
 	for index, document := range session.Tabs {
-		if document.Path == snapshot.Path || document.SavedLocation() == snapshot.Location() {
+		if sameDocumentLocation(document.Path, snapshot.Path) || sameDocumentLocation(document.SavedLocation(), snapshot.Location()) {
 			session.Active = index
 			return document, nil
 		}
@@ -263,13 +301,23 @@ func (session *Session) OpenMany(paths []string) error {
 	if session.pending != nil {
 		return errors.New("another document transition is pending")
 	}
-	exact := make(map[string]*Document, len(session.Tabs)+len(paths))
-	known := make(map[string]*Document, len(session.Tabs)+len(paths))
+	exact := make(map[string][]*Document, len(session.Tabs)+len(paths))
+	known := make(map[string][]*Document, len(session.Tabs)+len(paths))
+	matchBucket := func(bucket map[string][]*Document, target string, get func(*Document) string) *Document {
+		for _, doc := range bucket[foldedLocationKey(target)] {
+			if sameDocumentLocation(get(doc), target) {
+				return doc
+			}
+		}
+		return nil
+	}
 	for _, document := range session.Tabs {
 		if document.Path != "" {
-			exact[document.Path] = document
+			k := foldedLocationKey(document.Path)
+			exact[k] = append(exact[k], document)
 			if location := document.snapshot.Location(); location != "" {
-				known[location] = document
+				lk := foldedLocationKey(location)
+				known[lk] = append(known[lk], document)
 			}
 		}
 	}
@@ -284,7 +332,7 @@ func (session *Session) OpenMany(paths []string) error {
 		if kind == workspace.UnsupportedKind {
 			return fmt.Errorf("unsupported document: %s", path)
 		}
-		if document := exact[path]; document != nil {
+		if document := matchBucket(exact, path, func(d *Document) string { return d.Path }); document != nil {
 			last = document
 			continue
 		}
@@ -292,7 +340,7 @@ func (session *Session) OpenMany(paths []string) error {
 		if err != nil {
 			return err
 		}
-		if document := known[location]; document != nil {
+		if document := matchBucket(known, location, func(d *Document) string { return d.snapshot.Location() }); document != nil {
 			last = document
 			continue
 		}
@@ -301,8 +349,12 @@ func (session *Session) OpenMany(paths []string) error {
 			return err
 		}
 		document := newDiskDocument(snapshot, kind)
-		exact[path] = document
-		known[snapshot.Location()] = document
+		pk := foldedLocationKey(path)
+		exact[pk] = append(exact[pk], document)
+		if snapLoc := snapshot.Location(); snapLoc != "" {
+			lk := foldedLocationKey(snapLoc)
+			known[lk] = append(known[lk], document)
+		}
 		additions = append(additions, document)
 		last = document
 	}
@@ -342,7 +394,11 @@ func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, err
 		return nil, err
 	}
 	recovered := make(map[int]*Document)
-	recoveredLocations := make(map[string]*Document)
+	type recoveredLoc struct {
+		location string
+		doc      *Document
+	}
+	recoveredLocations := make(map[string][]recoveredLoc)
 	previousActive := session.Current()
 	for _, document := range session.Tabs {
 		if !document.Dirty() {
@@ -350,14 +406,28 @@ func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, err
 		}
 		recovered[document.ID] = document
 		if location := document.recoveryLocation; location != "" {
-			recoveredLocations[location] = document
+			k := foldedLocationKey(location)
+			recoveredLocations[k] = append(recoveredLocations[k], recoveredLoc{location: location, doc: document})
 		} else if location := document.snapshot.Location(); location != "" {
-			recoveredLocations[location] = document
+			k := foldedLocationKey(location)
+			recoveredLocations[k] = append(recoveredLocations[k], recoveredLoc{location: location, doc: document})
 		}
 	}
 	tabs := make([]*Document, 0, len(manifest.Tabs)+len(recovered))
 	used := make(map[*Document]bool, len(recovered))
-	locations := make(map[string]bool, len(manifest.Tabs))
+	locations := make(map[string][]string, len(manifest.Tabs))
+	hasLocation := func(target string) bool {
+		for _, seen := range locations[foldedLocationKey(target)] {
+			if sameDocumentLocation(seen, target) {
+				return true
+			}
+		}
+		return false
+	}
+	addLocation := func(target string) {
+		k := foldedLocationKey(target)
+		locations[k] = append(locations[k], target)
+	}
 	carets := make(map[*Document]int, len(recovered))
 	var warnings []string
 	active, nextID := -1, 0
@@ -368,13 +438,18 @@ func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, err
 				location = canonical
 			}
 		}
-		if location != "" && locations[location] {
+		if location != "" && hasLocation(location) {
 			warnings = append(warnings, entry.Path)
 			continue
 		}
 		document := recovered[entry.ID]
 		if document == nil && location != "" {
-			document = recoveredLocations[location]
+			for _, candidate := range recoveredLocations[foldedLocationKey(location)] {
+				if sameDocumentLocation(candidate.location, location) {
+					document = candidate.doc
+					break
+				}
+			}
 		}
 		if document == nil && entry.Dirty {
 			warnings = append(warnings, entry.Path)
@@ -391,6 +466,10 @@ func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, err
 				Editor: text.NewEditor(loaded.Text), saved: loaded.Text, snapshot: loaded,
 			}
 			location = loaded.Location()
+			if location != "" && hasLocation(location) {
+				warnings = append(warnings, entry.Path)
+				continue
+			}
 		}
 		if used[document] {
 			warnings = append(warnings, entry.Path)
@@ -398,7 +477,7 @@ func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, err
 		}
 		used[document] = true
 		if location != "" {
-			locations[location] = true
+			addLocation(location)
 		}
 		carets[document] = max(0, min(entry.Caret, document.Editor.RuneCount()))
 		tabs = append(tabs, document)
@@ -443,7 +522,7 @@ func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, err
 	}
 	if len(tabs) == 0 {
 		nextID++
-		tabs = append(tabs, &Document{ID: nextID, Title: "未命名-1.md", Kind: workspace.MarkdownKind, Editor: text.NewEditor("")})
+		tabs = append(tabs, &Document{ID: nextID, Title: nextUntitledTitleFor(nil, nodes, ".md"), Kind: workspace.MarkdownKind, Editor: text.NewEditor("")})
 	}
 	for _, document := range tabs {
 		if document.viewHistory.editor != document.Editor {
@@ -486,8 +565,12 @@ func (session *Session) Save(index int, path string) error {
 	if document.recoveryConflict && document.snapshot.SameLocation(path) {
 		return workspace.ErrConflict
 	}
+	saveLocation := path
+	if canonical, locErr := workspace.CanonicalLocation(path); locErr == nil && canonical != "" {
+		saveLocation = canonical
+	}
 	for otherIndex, other := range session.Tabs {
-		if otherIndex != index && other.Path == path {
+		if otherIndex != index && other.Path != "" && (sameDocumentLocation(other.Path, path) || sameDocumentLocation(other.SavedLocation(), saveLocation)) {
 			return errors.New("file is already open in another tab")
 		}
 	}

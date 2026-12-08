@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -359,6 +360,9 @@ func newConfig(state *model) app.Config {
 	config.OnWake = state.drainAsync
 	onReadOnlyText := state.runtime.uiTextHandler(state.onReadOnlyTextEvent)
 	onMarkdownText := state.runtime.uiTextHandler(state.onMarkdownSourceTextEvent)
+	onPlainSourceText := state.runtime.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
+		return handlePlainSourceTextEvent(state, event)
+	})
 	onRenderedText := state.runtime.uiTextHandler(state.onRenderedTextEvent)
 	onCodeText := state.runtime.uiTextHandler(state.onCodeBlockTextEvent)
 	onTableText := state.runtime.uiTextHandler(state.onTableCellTextEvent)
@@ -413,8 +417,9 @@ func newConfig(state *model) app.Config {
 					state.sourceInput.State = app.TextStateOf(current.Editor)
 					state.sourceInput.OnEvent = onMarkdownText
 				} else {
-					state.sourceInput.Editor = current.Editor
-					state.sourceInput.OnEvent = nil
+					state.sourceInput.Editor = nil
+					state.sourceInput.State = app.TextStateOf(current.Editor)
+					state.sourceInput.OnEvent = onPlainSourceText
 				}
 				return &state.sourceInput
 			}
@@ -535,16 +540,24 @@ func newConfig(state *model) app.Config {
 	config.OnShortcut = state.onShortcut
 	config.CaptureMenuKeys = func() bool {
 		return state.renderedContext.open ||
+			(state.tree.itemMenu.open && state.pendingCompositionFocus().IsZero()) ||
 			(state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero()) && state.pendingFormatCompositionFocus().IsZero()
 	}
 	config.OnDeactivate = func() gfx.EventResult {
 		defer state.runtime.enterUI()()
-		if !state.renderedContext.open {
-			return gfx.EventResult{}
+		var res gfx.EventResult
+		if state.tree.itemMenu.open {
+			ret := state.tree.itemMenu.returnFocus
+			dismissFileContextMenu(state)
+			res.Repaint = true
+			res.Focus = ret
 		}
-		focus := state.renderedContext.target
-		state.closeRenderedContextMenu()
-		return gfx.EventResult{Repaint: true, Focus: focus}
+		if state.renderedContext.open {
+			focus := state.renderedContext.target
+			state.closeRenderedContextMenu()
+			return gfx.EventResult{Repaint: true, Focus: focus}
+		}
+		return res
 	}
 	config.OnCloseRequest = state.requestClose
 	config.OnClosed = state.shutdownBackground
@@ -568,6 +581,14 @@ func (state *model) requestClose(allow func()) {
 	if state.session.Pending() != nil {
 		return
 	}
+	if dirtyChild := detachedWindowHasUnsaved(state.runtime.detachedWindows, map[*model]bool{state: true}); dirtyChild != nil {
+		msg := state.local("独立窗口存在未保存更改，请先保存或关闭独立窗口", "Another window has unsaved changes; save or close it before quitting")
+		state.message = msg
+		state.showToast(msg, msg)
+		dirtyChild.invalidator.Invalidate()
+		state.invalidator.Invalidate()
+		return
+	}
 	state.persistence.quitDiscarded = false
 	if state.requestSessionQuit() {
 		state.workspaceSearch.cancelWorkspaceSearch()
@@ -589,10 +610,7 @@ func runApp(state *model) error {
 			_ = state.dispatchUIAsync(context.Background(), func() {
 				if info, statErr := os.Stat(path); statErr == nil {
 					if info.IsDir() {
-						previousRoot := state.session.Root
-						if changed, wErr := state.session.RequestWorkspace(path); wErr == nil && changed {
-							finishWorkspaceSwitch(state, previousRoot, false)
-						}
+						switchWorkspaceRoot(state, path)
 					} else {
 						state.openFile(path)
 					}
@@ -641,26 +659,15 @@ func runMain() error {
 	state.aux.measureStartup = measureStartup
 	state.aux.startupBegin = processStartupBegin
 	if os.Getenv("VIVA_HEADLESS") != "1" && os.Getenv("MARKSTACK_MULTI_INSTANCE") != "1" {
-		claim, primary, siErr := singleinstance.SingleInstance("cn.markstack.desktop", cliArgs, func(args []string) {
+		absCLIArgs := resolveAbsoluteCLIArgs(cliArgs)
+		claim, primary, siErr := singleinstance.SingleInstance("cn.markstack.desktop", absCLIArgs, func(args []string) {
 			if len(args) == 0 {
 				return
 			}
-			target, absErr := filepath.Abs(args[0])
-			if absErr != nil {
-				return
-			}
+			forwarded := append([]string(nil), args...)
 			_ = state.dispatchUIAsync(context.Background(), func() {
-				if info, statErr := os.Stat(target); statErr == nil {
-					if info.IsDir() {
-						previousRoot := state.session.Root
-						if changed, wErr := state.session.RequestWorkspace(target); wErr == nil && changed {
-							finishWorkspaceSwitch(state, previousRoot, false)
-						}
-					} else {
-						state.openFile(target)
-					}
-					state.invalidator.Invalidate()
-				}
+				openForwardedCLIArgs(state, forwarded)
+				state.invalidator.Invalidate()
 			})
 		})
 		if siErr == nil && !primary {
@@ -733,10 +740,11 @@ func runMain() error {
 		}
 	}
 	if sessionManifestEnabled() {
+		restoreSession := len(cliArgs) == 0 || !cliArgsHasDirectory(cliArgs) || len(state.session.RecoverySnapshot().Drafts) > 0
 		if store, err := defaultSessionStore(); err != nil {
 			state.message = state.local("会话快照不可用：", "Session snapshot unavailable: ") + err.Error()
 			log.Print(state.message)
-		} else if err := state.enableSessionManifest(store, len(cliArgs) == 0 || len(state.session.RecoverySnapshot().Drafts) > 0); err != nil {
+		} else if err := state.enableSessionManifest(store, restoreSession); err != nil {
 			state.message = state.local("会话快照不可用：", "Session snapshot unavailable: ") + err.Error()
 			log.Print(state.message)
 		}
@@ -749,24 +757,7 @@ func runMain() error {
 		}
 	}
 	if len(cliArgs) > 0 {
-		target, err := filepath.Abs(cliArgs[0])
-		if err == nil {
-			if info, statErr := os.Stat(target); statErr == nil && !info.IsDir() {
-				if openErr := state.session.OpenMany([]string{target}); openErr != nil {
-					err = openErr
-				} else {
-					state.recordRecentFiles([]string{target})
-				}
-			} else {
-				var changed bool
-				changed, err = state.session.RequestWorkspace(target)
-				if changed {
-					resetTreeForWorkspace(state)
-					state.recordRecentWorkspace(state.session.Root)
-				}
-			}
-		}
-		if err != nil {
+		if err := openStartupCLIArgs(state, cliArgs); err != nil {
 			state.shutdownBackground()
 			return err
 		}
@@ -783,4 +774,135 @@ func runMain() error {
 	err := runApp(state)
 	state.shutdownBackground()
 	return err
+}
+
+func normalizeSourceNewlines(value, newline string) string {
+	normalized := strings.ReplaceAll(strings.ReplaceAll(value, "\r\n", "\n"), "\r", "\n")
+	if newline == "\r\n" {
+		return strings.ReplaceAll(normalized, "\n", "\r\n")
+	}
+	return normalized
+}
+
+func handlePlainSourceTextEvent(state *model, event app.TextEvent) (app.TextState, error) {
+	current := state.session.Current()
+	if current == nil {
+		return app.TextState{}, nil
+	}
+	if !current.Composing() {
+		if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+			current.Editor.Insert(current.Newline())
+			return app.TextStateOf(current.Editor), nil
+		}
+		if (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.ContainsAny(event.Text, "\r\n") {
+			event.Text = normalizeSourceNewlines(event.Text, current.Newline())
+		}
+	}
+	event.Apply(current.Editor)
+	return app.TextStateOf(current.Editor), nil
+}
+
+func resolveAbsoluteCLIArgs(args []string) []string {
+	resolved := make([]string, len(args))
+	for i, arg := range args {
+		if abs, err := filepath.Abs(arg); err == nil {
+			resolved[i] = abs
+		} else {
+			resolved[i] = arg
+		}
+	}
+	return resolved
+}
+
+func cliArgsHasDirectory(args []string) bool {
+	for _, arg := range args {
+		target, err := filepath.Abs(arg)
+		if err != nil {
+			continue
+		}
+		if info, statErr := os.Stat(target); statErr == nil && info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+func openStartupCLIArgs(state *model, args []string) error {
+	var files []string
+	var workspaceDir string
+	for _, arg := range args {
+		target, err := filepath.Abs(arg)
+		if err != nil {
+			return err
+		}
+		info, statErr := os.Stat(target)
+		if statErr == nil && info.IsDir() {
+			if workspaceDir == "" {
+				workspaceDir = target
+			}
+			continue
+		}
+		if statErr == nil && !info.IsDir() {
+			files = append(files, target)
+			continue
+		}
+		// Preserve historical RequestWorkspace error for missing single target.
+		if len(args) == 1 {
+			workspaceDir = target
+		} else {
+			return statErr
+		}
+	}
+	if workspaceDir != "" {
+		changed, err := state.session.RequestWorkspace(workspaceDir)
+		if err != nil {
+			return err
+		}
+		if changed {
+			resetTreeForWorkspace(state)
+			state.recordRecentWorkspace(state.session.Root)
+		}
+	}
+	if len(files) > 0 {
+		if err := state.session.OpenMany(files); err != nil {
+			return err
+		}
+		state.resetDocumentView()
+		if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind {
+			state.mode = renderedMode
+		}
+		state.recordRecentFiles(files)
+	}
+	return nil
+}
+
+func openForwardedCLIArgs(state *model, args []string) {
+	var files []string
+	for _, arg := range args {
+		target, err := filepath.Abs(arg)
+		if err != nil {
+			continue
+		}
+		info, statErr := os.Stat(target)
+		if statErr != nil {
+			continue
+		}
+		if info.IsDir() {
+			switchWorkspaceRoot(state, target)
+		} else {
+			files = append(files, target)
+		}
+	}
+	if len(files) == 0 || !state.prepareDocumentNavigation() {
+		return
+	}
+	if err := state.session.OpenMany(files); err != nil {
+		state.message = err.Error()
+		return
+	}
+	state.resetDocumentView()
+	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind {
+		state.mode = renderedMode
+	}
+	state.recordRecentFiles(files)
 }

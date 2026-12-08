@@ -24,7 +24,7 @@ func (state *model) paintTreeInlineInput(canvas *gfx.Canvas, theme ui.Theme, pal
 	focused := canvas.Focused() == treeNameID
 	components.PaintInput(canvas, inputTheme, input, components.InputSnapshot{
 		ID: treeNameID, Label: state.local("文件或文件夹名称", "File or folder name"), Value: value, Placeholder: state.local("输入名称…", "Name…"), Focused: focused,
-		PlatformEditing: focused && value != "", ShowCaret: focused && value == "",
+		PlatformEditing: focused, ShowCaret: false,
 	})
 	iconButton(canvas, treeApplyID, icons.Check, "", state.local("确认名称", "Confirm name"), ui.Rect{X: width - 62, Y: y + 1, Width: 26, Height: 26}, false, false, palette, state.applyFileAction)
 	iconButton(canvas, treeCancelID, icons.X, "", state.local("取消文件操作", "Cancel"), ui.Rect{X: width - 34, Y: y + 1, Width: 26, Height: 26}, false, false, palette, state.cancelFileAction)

@@ -45,5 +45,6 @@ func applyPortableEnvironmentIfPresent(execPath string) (string, bool) {
 	setDefaultEnv("MARKSTACK_SESSION_PATH", "session.json")
 	setDefaultEnv("MARKSTACK_RECOVERY_PATH", "recovery.json")
 	setDefaultEnv("MARKSTACK_RECENT_PATH", "recent.json")
+	setDefaultEnv("MARKSTACK_SNAPSHOTS_DIR", "snapshots")
 	return dir, true
 }

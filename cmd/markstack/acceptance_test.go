@@ -224,9 +224,12 @@ func TestManyTabsKeepActiveDocumentReachable(t *testing.T) {
 			t.Fatalf("active tab is outside the window: %+v", hit.Bounds)
 		}
 	}
-	for state.session.Active > 0 {
+	for state.tabStart > 0 {
 		clickID(t, driver, tabPreviousID)
-		clickID(t, driver, tabRows.At(state.session.Active))
+	}
+	clickID(t, driver, tabRows.At(0))
+	if state.session.Active != 0 {
+		t.Fatalf("expected active tab 0 after panning left, got %d", state.session.Active)
 	}
 }
 

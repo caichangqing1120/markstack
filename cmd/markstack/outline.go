@@ -207,8 +207,14 @@ func (state *model) outlinePosition() int {
 
 func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
 	current := state.session.Current()
-	if current == nil || current.ReadOnly() {
+	if current == nil {
 		state.outlines = nil
+		return
+	}
+	if current.ReadOnly() {
+		state.outlines = nil
+		msg := state.local("只读大文件暂不生成大纲", "Outline unavailable for large preview")
+		canvas.LabelCenter(ellipsize(canvas, msg, max(0, bounds.Width-24), palette.textSize(12)), ui.Rect{X: bounds.X + 12, Y: bounds.Y + 56, Width: max(0, bounds.Width-24), Height: 24}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.muted})
 		return
 	}
 	panel := &state.outlinePanel
@@ -236,7 +242,7 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 		theme.Metrics.FontSizeM = 12
 		components.PaintInput(canvas, theme, panel.filterRect, components.InputSnapshot{
 			ID: outlineFilterID, Label: state.local("筛选大纲标题", "Filter outline headings"), Value: query, Placeholder: state.local("筛选标题", "Filter headings"), Focused: focused,
-			PlatformEditing: focused && query != "", ShowCaret: focused && query == "",
+			PlatformEditing: focused, ShowCaret: false,
 		})
 		if query != "" {
 			iconButton(canvas, outlineClearID, icons.X, "", state.local("清空标题筛选", "Clear heading filter"), ui.Rect{X: bounds.X + bounds.Width - 32, Y: bounds.Y + 36, Width: 24, Height: 27}, false, false, palette, func() {
@@ -252,15 +258,32 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 		top = bounds.Y + 71
 	case workspace.RichHTMLKind:
 		state.outlines = state.html.richHTMLHeadingEntries()
-		canvas.Clip(ui.Rect{X: bounds.X + 6, Y: top, Width: bounds.Width - 12, Height: bounds.Height - 40})
-		for index, entry := range state.outlines {
-			row := ui.Rect{X: bounds.X + 7, Y: top + 5 + float32(index)*30, Width: bounds.Width - 14, Height: 27}
-			state.paintOutlineRow(canvas, palette, row, index, entry, false, false)
+		const richRowH = float32(30)
+		panel.rowsRect = ui.Rect{X: bounds.X + 6, Y: top, Width: max(0, bounds.Width-12), Height: max(0, bounds.Height-40)}
+		panel.scroll = max(0, min(panel.scroll, max(0, float32(len(state.outlines))*richRowH+5-panel.rowsRect.Height)))
+		if len(state.outlines) == 0 {
+			msg := state.local("当前文档暂无标题", "No headings in this document")
+			canvas.LabelCenter(ellipsize(canvas, msg, max(0, bounds.Width-24), palette.textSize(12)), ui.Rect{X: bounds.X + 12, Y: top + 20, Width: max(0, bounds.Width-24), Height: 24}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.muted})
+			return
+		}
+		canvas.Clip(panel.rowsRect)
+		firstIdx := max(0, int(panel.scroll/richRowH))
+		for index := firstIdx; index < len(state.outlines); index++ {
+			row := ui.Rect{X: bounds.X + 7, Y: top + 5 + float32(index)*richRowH - panel.scroll, Width: max(0, bounds.Width-14), Height: 27}
+			if row.Y >= panel.rowsRect.Y+panel.rowsRect.Height {
+				break
+			}
+			if row.Y+row.Height < panel.rowsRect.Y {
+				continue
+			}
+			state.paintOutlineRow(canvas, palette, row, index, state.outlines[index], false, false)
 		}
 		canvas.Unclip()
 		return
 	default:
 		state.outlines = nil
+		msg := state.local("仅支持 Markdown / .mh 大纲", "Outline available for Markdown / .mh")
+		canvas.LabelCenter(ellipsize(canvas, msg, max(0, bounds.Width-24), palette.textSize(12)), ui.Rect{X: bounds.X + 12, Y: top + 20, Width: max(0, bounds.Width-24), Height: 24}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.muted})
 		return
 	}
 	const rowHeight = 28

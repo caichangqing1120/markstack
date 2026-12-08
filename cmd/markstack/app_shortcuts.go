@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
@@ -88,7 +89,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if state.session.Pending() != nil || state.persistence.recentOpen {
 		return gfx.EventResult{Handled: true}
 	}
-	if state.tree.fileAction == fileActionTrashConfirm {
+	if state.tree.fileAction == fileActionTrashConfirm || state.tree.itemMenu.open {
 		return gfx.EventResult{Handled: true}
 	}
 	if event.Key == gfx.KeySpace && event.Modifiers == (gfx.ModifierAlt|gfx.ModifierShift) {
@@ -202,7 +203,6 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 		}
 		state.chrome.fileMenuOpen = false
-		current := state.session.Current()
 		switch action {
 		case keybindings.ViewRendered:
 			state.setViewMode(renderedMode)
@@ -210,16 +210,14 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 			}
 		case keybindings.ViewSource:
-			state.mode = editMode
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+			state.setViewMode(editMode)
+			if state.mode == editMode {
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+			}
 		case keybindings.ViewSplit:
-			if current.Kind == workspace.MarkdownKind && !current.ReadOnly() {
-				state.mode = splitMode
-			}
+			state.setViewMode(splitMode)
 		case keybindings.ViewRead:
-			if !current.ReadOnly() && (current.Kind == workspace.MarkdownKind || current.Kind == workspace.RichHTMLKind) {
-				state.mode = readMode
-			}
+			state.setViewMode(readMode)
 		}
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -345,6 +343,9 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 	case keybindings.SearchFilename:
 		state.find.open = false
+		state.workspaceSearch.open = false
+		state.workspaceSearch.rect = ui.Rect{}
+		state.workspaceSearch.resultsRect = ui.Rect{}
 		state.sidebar = true
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}
 	default:

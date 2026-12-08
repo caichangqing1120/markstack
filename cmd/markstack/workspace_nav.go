@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -89,6 +90,9 @@ func finishWorkspaceSwitch(state *model, previousRoot string, openSidebar bool) 
 	watch := &state.persistence.diskWatch
 	if watch.treeRoot != "" && watch.treeRoot != state.session.Root {
 		watch.treeScan.stop()
+		watch.reloadScan.stop()
+		watch.reloadPendingAt = time.Time{}
+		watch.reloadRoot = ""
 		watch.treeRoot = ""
 		watch.treeDigest = 0
 		watch.treeSeeded = false
@@ -144,6 +148,8 @@ func closeWorkspace(state *model) bool {
 	state.cancelFileAction()
 	state.tree.selection = ""
 	state.tree.collapsed = make(map[string]bool)
+	state.tree.cacheCollapseVer++
+	state.tree.cacheValid = false
 	state.tree.scroll = 0
 	state.visible = nil
 	if state.search != nil && state.search.String() != "" {

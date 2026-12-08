@@ -59,7 +59,7 @@ func (state *model) paintTopMenuTriggers(canvas *gfx.Canvas, palette colors, nex
 		icon   gfx.Icon
 	}{
 		{paragraphMenuID, "段落", "Paragraph", icons.Pilcrow},
-		{formatMenuID, "格式", "Format", icons.Type},
+		{formatMenuID, "格式", "Format", icons.Bold},
 		{viewMenuID, "显示", "View", icons.Columns2},
 		{themeMenuID, "主题", "Themes", icons.Sun},
 		{helpMenuID, "帮助", "Help", icons.Info},

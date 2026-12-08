@@ -321,8 +321,24 @@ func (state *model) resetDocumentView() {
 	state.previewLinkHits = nil
 	state.historyReveal = false
 	state.message = ""
-	if current := state.session.Current(); current != nil && (current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind) {
-		state.mode = editMode
+	if current := state.session.Current(); current != nil {
+		if current.ReadOnly() || current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind {
+			if state.mode != editMode {
+				if !state.chrome.hasPreferredMarkdownMode {
+					state.chrome.preferredMarkdownMode = state.mode
+					state.chrome.hasPreferredMarkdownMode = true
+				}
+				state.chrome.forcedSourceMode = true
+				state.mode = editMode
+			}
+		} else if current.Kind == workspace.MarkdownKind && state.chrome.forcedSourceMode {
+			state.chrome.forcedSourceMode = false
+			if state.chrome.hasPreferredMarkdownMode && state.canUseViewMode(state.chrome.preferredMarkdownMode) {
+				state.mode = state.chrome.preferredMarkdownMode
+			}
+		} else if current.Kind == workspace.RichHTMLKind {
+			state.chrome.forcedSourceMode = false
+		}
 	}
 	state.restoreDocumentView()
 }

@@ -52,6 +52,11 @@ func (state *model) documentComposing(document *session.Document) bool {
 	if state.codeBlock.active && state.codeBlock.codeBlockComposing() {
 		return true
 	}
+	if state.codeBlock.active && state.codeBlock.languageInput != nil {
+		if _, composing := state.codeBlock.languageInput.Composition(); composing {
+			return true
+		}
+	}
 	if state.table.active && state.table.input != nil && state.table.tableComposing() {
 		return true
 	}

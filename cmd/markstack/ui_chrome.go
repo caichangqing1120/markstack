@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
@@ -13,13 +14,89 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unsafe"
 )
+
+var statusMessageID = controlTree.ID(page, "status-message")
+
+func paintSidebarBrand(canvas *gfx.Canvas, palette colors, bounds ui.Rect, local func(string, string) string, reserveRight float32) {
+	leading, _ := canvas.TitlebarInsets()
+	if leading != 0 {
+		return
+	}
+	brandRight := bounds.Width - reserveRight
+	if brandRight < 36 {
+		return
+	}
+	canvas.DrawIcon(icons.MarkstackMark, ui.Rect{X: 12, Y: (topBarHeight - 16) / 2, Width: 16, Height: 16}, palette.accent)
+	if labelW := brandRight - 34; labelW >= 24 {
+		brand := local("墨栈 MarkStack", "MarkStack")
+		canvas.Label(ellipsizeWeight(canvas, brand, labelW, palette.textSize(12.5), gfx.WeightSemibold), ui.Rect{X: 34, Y: 0, Width: labelW, Height: topBarHeight}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightSemibold, Color: palette.ink})
+	}
+}
+
+func tabDisplayLabels(tabs []*session.Document, local func(string, string) string) []string {
+	labels := make([]string, len(tabs))
+	if len(tabs) == 0 {
+		return labels
+	}
+	diskGroups := make(map[string][]int)
+	diskBases := make(map[string]bool)
+	for i, doc := range tabs {
+		if doc == nil {
+			continue
+		}
+		labels[i] = doc.Title
+		if doc.Path != "" {
+			base := strings.ToLower(recentPathBase(filepath.Clean(doc.Path)))
+			diskGroups[base] = append(diskGroups[base], i)
+			diskBases[base] = true
+			if doc.Title != "" {
+				diskBases[strings.ToLower(doc.Title)] = true
+			}
+		}
+	}
+	for _, indices := range diskGroups {
+		if len(indices) <= 1 {
+			continue
+		}
+		paths := make([]string, len(indices))
+		for k, idx := range indices {
+			paths[k] = tabs[idx].Path
+		}
+		disambiguated := sidebarRecentLabels(paths)
+		for k, idx := range indices {
+			if disambiguated[k] != "" {
+				labels[idx] = disambiguated[k]
+			}
+		}
+	}
+	unsavedSuffix := local(" (未保存)", " (unsaved)")
+	for i, doc := range tabs {
+		if doc != nil && doc.Path == "" && diskBases[strings.ToLower(doc.Title)] {
+			labels[i] = doc.Title + unsavedSuffix
+		}
+	}
+	return labels
+}
+
+func tabTooltipHint(doc *session.Document, local func(string, string) string) string {
+	if doc == nil {
+		return ""
+	}
+	if doc.Path != "" {
+		return doc.Path
+	}
+	return doc.Title + local("（未保存）", " (unsaved)")
+}
 
 const autoCollapseWorkspaceThreshold = 200
 
 func resetTreeForWorkspace(state *model) {
 	state.tree.collapsed = make(map[string]bool)
 	state.tree.scroll = 0
+	state.tree.cacheCollapseVer++
+	state.tree.cacheValid = false
 	if len(state.session.Nodes) > autoCollapseWorkspaceThreshold {
 		for _, node := range state.session.Nodes {
 			if node.Dir {
@@ -68,24 +145,16 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	canvas.Fill(ui.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 
 	// Full-height sidebar topbar: macOS traffic lights occupy leading area; on Windows/Linux show draggable brand mark.
-	leading, _ := canvas.TitlebarInsets()
-	if leading == 0 {
-		brandRight := bounds.Width - 42
-		if state.session.Root == "" {
-			brandRight = bounds.Width - 72
-		}
-		if brandRight >= 36 {
-			canvas.DrawIcon(icons.MarkstackMark, ui.Rect{X: 12, Y: (topBarHeight - 16) / 2, Width: 16, Height: 16}, palette.accent)
-			if labelW := brandRight - 34; labelW >= 24 {
-				brand := local("墨栈 MarkStack", "MarkStack")
-				canvas.Label(ellipsizeWeight(canvas, brand, labelW, palette.textSize(12.5), gfx.WeightSemibold), ui.Rect{X: 34, Y: 0, Width: labelW, Height: topBarHeight}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightSemibold, Color: palette.ink})
-			}
-		}
+	reserveRight := float32(42)
+	if state.session.Root == "" {
+		reserveRight = 72
 	}
+	paintSidebarBrand(canvas, palette, bounds, local, reserveRight)
 	iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.keybindingHint(local("收起侧边栏", "Hide sidebar"), keybindings.ViewSidebar), ui.Rect{X: bounds.Width - 36, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, true, false, palette, func() { state.sidebar = false })
 
 	const footerHeight = float32(40)
 	footerTop := bounds.Y + bounds.Height - footerHeight
+	searchHint := state.keybindingHint(local("筛选文件名", "Filter files"), keybindings.SearchFilename)
 
 	if state.session.Root == "" {
 		iconButton(canvas, workspaceOpenID, icons.Search, "", local("工作区全文搜索", "Search workspace content"), ui.Rect{X: bounds.Width - 66, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, false, false, palette, state.openWorkspaceSearch)
@@ -93,13 +162,25 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		emptyTop := float32(topBarHeight + 8)
 		query := state.search.String()
 		if canvas.Focused() == searchID || state.focusRequest == searchID || query != "" {
-			searchBounds := ui.Rect{X: 10, Y: topBarHeight + 6, Width: max(40, bounds.Width-20), Height: 28}
+			searchW := max(40, bounds.Width-20)
+			if query != "" {
+				searchW = max(40, bounds.Width-46)
+			}
+			searchBounds := ui.Rect{X: 10, Y: topBarHeight + 6, Width: searchW, Height: 28}
 			searchTheme := theme
 			searchTheme.Metrics.FontSizeM = palette.textSize(12)
+			focused := canvas.Focused() == searchID
 			components.PaintInput(canvas, searchTheme, searchBounds, components.InputSnapshot{
-				ID: searchID, Label: local("筛选文件名", "Filter files"), Value: query, Placeholder: local("筛选文件…", "Filter files…"), Focused: canvas.Focused() == searchID,
-				PlatformEditing: canvas.Focused() == searchID && query != "", ShowCaret: canvas.Focused() == searchID && query == "",
+				ID: searchID, Label: local("筛选文件名", "Filter files"), Hint: searchHint, Value: query, Placeholder: local("筛选文件…", "Filter files…"), Focused: focused,
+				PlatformEditing: focused, ShowCaret: false,
 			})
+			if query != "" {
+				iconButton(canvas, clearSearchID, icons.X, "", local("清空文件筛选", "Clear file filter"), ui.Rect{X: searchBounds.X + searchBounds.Width + 2, Y: searchBounds.Y, Width: 24, Height: 28}, false, false, palette, func() {
+					state.search = text.NewEditor("")
+					state.searchInput.Editor = state.search
+					state.focusRequest = searchID
+				})
+			}
 			emptyTop = searchBounds.Y + searchBounds.Height + 8
 		}
 		state.tree.rect = ui.Rect{X: 8, Y: emptyTop, Width: bounds.Width - 16, Height: max(0, footerTop-emptyTop-8)}
@@ -113,18 +194,32 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	headerY := float32(topBarHeight + 6)
 	paintSidebarWorkspaceHeader(state, canvas, palette, bounds, headerY)
 
-	// Unified search bar: Filename filter input + trailing [全文] switch
+	// Unified search bar: Filename filter input + optional clear button + trailing [全文] switch
 	searchY := headerY + 32
 	const fullSearchW = float32(38)
 	query := state.search.String()
-	searchBounds := ui.Rect{X: 10, Y: searchY, Width: max(40, bounds.Width-20-fullSearchW-4), Height: 28}
+	clearReserve := float32(0)
+	if query != "" {
+		clearReserve = 26
+	}
+	searchBounds := ui.Rect{X: 10, Y: searchY, Width: max(40, bounds.Width-20-fullSearchW-4-clearReserve), Height: 28}
 	searchTheme := theme
 	searchTheme.Metrics.FontSizeM = palette.textSize(12)
+	focusedSearch := canvas.Focused() == searchID
 	components.PaintInput(canvas, searchTheme, searchBounds, components.InputSnapshot{
-		ID: searchID, Label: local("筛选文件名", "Filter files"), Value: query, Placeholder: local("筛选文件…", "Filter files…"), Focused: canvas.Focused() == searchID,
-		PlatformEditing: canvas.Focused() == searchID && query != "", ShowCaret: canvas.Focused() == searchID && query == "",
+		ID: searchID, Label: local("筛选文件名", "Filter files"), Hint: searchHint, Value: query, Placeholder: local("筛选文件…", "Filter files…"), Focused: focusedSearch,
+		PlatformEditing: focusedSearch, ShowCaret: false,
 	})
-	paintStyledButton(canvas, workspaceOpenID, local("全文", "All"), local("工作区全文搜索", "Search workspace content"), gfx.Icon{}, ui.Rect{X: searchBounds.X + searchBounds.Width + 4, Y: searchY, Width: fullSearchW, Height: 28}, btnSecondary, false, false, palette, state.openWorkspaceSearch)
+	fullBtnX := searchBounds.X + searchBounds.Width + 4
+	if query != "" {
+		iconButton(canvas, clearSearchID, icons.X, "", local("清空文件筛选", "Clear file filter"), ui.Rect{X: searchBounds.X + searchBounds.Width + 2, Y: searchY, Width: 24, Height: 28}, false, false, palette, func() {
+			state.search = text.NewEditor("")
+			state.searchInput.Editor = state.search
+			state.focusRequest = searchID
+		})
+		fullBtnX = searchBounds.X + searchBounds.Width + clearReserve + 4
+	}
+	paintStyledButton(canvas, workspaceOpenID, local("全文", "All"), local("工作区全文搜索", "Search workspace content"), gfx.Icon{}, ui.Rect{X: fullBtnX, Y: searchY, Width: fullSearchW, Height: 28}, btnSecondary, false, false, palette, state.openWorkspaceSearch)
 
 	treeTop := state.paintTreeInlineInput(canvas, theme, palette, bounds.Width, searchY+34)
 	state.tree.rect = ui.Rect{X: 6, Y: treeTop, Width: bounds.Width - 12, Height: max(0, footerTop-treeTop-6)}
@@ -132,37 +227,22 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	rowH := palette.scaled(29)
 	state.tree.scroll = max(0, min(state.tree.scroll, max(0, float32(len(state.visible))*rowH-state.tree.rect.Height)))
 
-	// Determine which single row (if any) displays inline rename/trash hover actions without ID collision
+	// Determine which single row (if any) displays inline rename/trash actions on hover or keyboard focus (without permanently shrinking selected rows).
 	hovered := canvas.Hovered()
 	hoveredPath := ""
-	if idx, ok := hovered.In(folderRows); ok {
-		folderSeen := 0
-		for _, n := range state.visible {
-			if n.Dir {
-				if folderSeen == idx || folderSeen+100000 == idx {
-					hoveredPath = n.Path
-					break
-				}
-				folderSeen++
-			}
-		}
-	} else if idx, ok := hovered.In(fileRows); ok {
-		fileSeen := 0
-		for _, n := range state.visible {
-			if !n.Dir {
-				if fileSeen == idx {
-					hoveredPath = n.Path
-					break
-				}
-				fileSeen++
-			}
-		}
+	if node, ok := resolveVisibleTreeNode(state.visible, hovered); ok {
+		hoveredPath = node.Path
 	} else if hovered == treeRenameID || hovered == treeTrashID {
 		hoveredPath = state.tree.actionNode
 	}
 	actionPath := hoveredPath
 	if actionPath == "" {
-		actionPath = state.selectedTreeNode()
+		focused := canvas.Focused()
+		if node, ok := resolveVisibleTreeNode(state.visible, focused); ok {
+			actionPath = node.Path
+		} else if focused == treeRenameID || focused == treeTrashID {
+			actionPath = state.tree.actionNode
+		}
 	}
 	state.tree.actionNode = actionPath
 
@@ -215,6 +295,8 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 			if canvas.Clicked(folderRows.At(index)) || canvas.Clicked(folderRows.At(index+100000)) {
 				state.tree.selection = node.Path
 				state.tree.collapsed[node.Path] = !state.tree.collapsed[node.Path]
+				state.tree.cacheCollapseVer++
+				state.tree.cacheValid = false
 			}
 			continue
 		}
@@ -344,37 +426,62 @@ func (state *model) paintEmptySidebar(canvas *gfx.Canvas, palette colors, bounds
 
 func (state *model) visibleNodes(query string) []workspace.Node {
 	query = strings.ToLower(strings.TrimSpace(query))
+	nodes := state.session.Nodes
+	var nodesPtr *workspace.Node
+	firstPath, lastPath := "", ""
+	if len(nodes) > 0 {
+		nodesPtr = unsafe.SliceData(nodes)
+		firstPath = nodes[0].Path
+		lastPath = nodes[len(nodes)-1].Path
+	}
+	t := &state.tree
+	if t.cacheValid && t.cacheRoot == state.session.Root && t.cacheQuery == query &&
+		t.cacheNodesPtr == nodesPtr && t.cacheNodesLen == len(nodes) &&
+		t.cacheFirstPath == firstPath && t.cacheLastPath == lastPath {
+		return t.cachedVisible
+	}
 	var shown []workspace.Node
 	if query != "" {
 		ancestors := make(map[string]bool)
-		for _, node := range state.session.Nodes {
+		matched := make([]bool, len(nodes))
+		for i, node := range nodes {
 			if node.Dir || !strings.Contains(strings.ToLower(node.Name), query) {
 				continue
 			}
+			matched[i] = true
 			for dir := filepath.Dir(node.Path); dir != state.session.Root && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
 				ancestors[dir] = true
 			}
 		}
-		for _, node := range state.session.Nodes {
-			if node.Dir && ancestors[node.Path] || !node.Dir && strings.Contains(strings.ToLower(node.Name), query) {
+		for i, node := range nodes {
+			if node.Dir && ancestors[node.Path] || matched[i] {
 				shown = append(shown, node)
 			}
 		}
-		return shown
-	}
-	collapsedDepth := 0
-	for _, node := range state.session.Nodes {
-		if collapsedDepth != 0 {
-			if node.Depth > collapsedDepth {
-				continue
+	} else {
+		shown = make([]workspace.Node, 0, len(nodes))
+		collapsedDepth := 0
+		for _, node := range nodes {
+			if collapsedDepth != 0 {
+				if node.Depth > collapsedDepth {
+					continue
+				}
+				collapsedDepth = 0
 			}
-			collapsedDepth = 0
-		}
-		shown = append(shown, node)
-		if node.Dir && state.tree.collapsed[node.Path] {
-			collapsedDepth = node.Depth
+			shown = append(shown, node)
+			if node.Dir && state.tree.collapsed[node.Path] {
+				collapsedDepth = node.Depth
+			}
 		}
 	}
+	t.cachedVisible = shown
+	t.cacheValid = true
+	t.cacheRoot = state.session.Root
+	t.cacheQuery = query
+	t.cacheNodesPtr = nodesPtr
+	t.cacheNodesLen = len(nodes)
+	t.cacheFirstPath = firstPath
+	t.cacheLastPath = lastPath
 	return shown
 }
 
@@ -389,6 +496,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 		state.resetDocumentView()
 	}
 	bar := ui.Rect{X: main.X, Y: main.Y, Width: main.Width, Height: tabBarHeight}
+	state.chrome.tabBarRect = bar
 	canvas.Fill(bar, palette.bar)
 	canvas.Fill(ui.Rect{X: bar.X, Y: bar.Y + bar.Height - 1, Width: bar.Width, Height: 1}, palette.border)
 	canvas.Clip(bar)
@@ -400,43 +508,61 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 		if state.message != "" {
 			info = state.message + "  ·  " + info
 		}
-		bounds := ui.Rect{X: bar.X + tabsWidth + 4, Y: bar.Y + 5, Width: reserve - 12, Height: 22}
+		bounds := ui.Rect{X: bar.X + tabsWidth + 4, Y: bar.Y + 5, Width: max(0, reserve-12), Height: 22}
 		canvas.Rounded(bounds, 5, palette.sidebar)
 		canvas.Label(ellipsize(canvas, info, bounds.Width-16, 11), bounds.Inset(gfx.Insets{Left: 8, Right: 8}), gfx.TextStyle{Size: 11, Color: palette.muted})
 	}
-	const newTabWidth = 28
-	available := tabsWidth - 12 - newTabWidth
-	capacity := max(1, int(available/108))
+	const (
+		newTabWidth = float32(28)
+		minTabWidth = float32(112)
+	)
+	available := max(float32(60), tabsWidth-12-newTabWidth)
+	capacity := max(1, int(available/minTabWidth))
 	if len(state.session.Tabs) > capacity {
-		available -= 58
-		capacity = max(1, int(available/136))
-		state.tabStart = min(max(state.tabStart, 0), max(0, len(state.session.Tabs)-capacity))
-		if state.session.Active < state.tabStart {
-			state.tabStart = state.session.Active
-		} else if state.session.Active >= state.tabStart+capacity {
-			state.tabStart = state.session.Active - capacity + 1
+		available = max(float32(60), available-58)
+		capacity = max(1, int(available/minTabWidth))
+		maxStart := max(0, len(state.session.Tabs)-capacity)
+		state.tabStart = min(max(state.tabStart, 0), maxStart)
+		if state.session.Active != state.chrome.tabLastActive || capacity != state.chrome.tabVisibleCap {
+			if state.session.Active < state.tabStart {
+				state.tabStart = state.session.Active
+			} else if state.session.Active >= state.tabStart+capacity {
+				state.tabStart = state.session.Active - capacity + 1
+			}
 		}
-		labeledButton(canvas, tabPreviousID, "‹", "上一标签页", ui.Rect{X: bar.X + tabsWidth - 57, Y: bar.Y + 4, Width: 25, Height: 25}, false, palette, func() {
-			changeDocument(func() { state.session.Active = max(0, state.session.Active-1) })
+		state.tabStart = min(max(state.tabStart, 0), maxStart)
+		panTabs := func(delta int) {
+			if focus := state.pendingCompositionFocus(); !focus.IsZero() {
+				state.focusRequest = focus
+				return
+			}
+			state.tabStart = min(max(state.tabStart+delta, 0), maxStart)
+		}
+		iconButton(canvas, tabPreviousID, icons.ChevronLeft, "", state.local("向左滚动标签页", "Scroll tabs left"), ui.Rect{X: bar.X + tabsWidth - 57, Y: bar.Y + 4, Width: 25, Height: 25}, false, state.tabStart <= 0, palette, func() {
+			panTabs(-1)
 		})
-		labeledButton(canvas, tabNextID, "›", "下一标签页", ui.Rect{X: bar.X + tabsWidth - 30, Y: bar.Y + 4, Width: 25, Height: 25}, false, palette, func() {
-			changeDocument(func() { state.session.Active = min(len(state.session.Tabs)-1, state.session.Active+1) })
+		iconButton(canvas, tabNextID, icons.ChevronRight, "", state.local("向右滚动标签页", "Scroll tabs right"), ui.Rect{X: bar.X + tabsWidth - 30, Y: bar.Y + 4, Width: 25, Height: 25}, false, state.tabStart >= maxStart, palette, func() {
+			panTabs(1)
 		})
 	} else {
 		state.tabStart = 0
 	}
+	state.chrome.tabVisibleCap = capacity
+	state.chrome.tabLastActive = state.session.Active
 	visibleEnd := min(len(state.session.Tabs), state.tabStart+capacity)
 	width := min(float32(184), available/float32(max(1, visibleEnd-state.tabStart)))
 	activeBg := palette.background
 	if state.mode == renderedMode || state.mode == readMode {
 		activeBg = state.markdownAppearance(palette).palette.background
 	}
+	displayLabels := tabDisplayLabels(state.session.Tabs, state.local)
 	for index := state.tabStart; index < visibleEnd && index < len(state.session.Tabs); index++ {
 		document := state.session.Tabs[index]
 		x := bar.X + 8 + float32(index-state.tabStart)*width
 		isActive := index == state.session.Active
-		tab := ui.Rect{X: x, Y: bar.Y + 4, Width: width - 4, Height: bar.Height - 4}
-		tabHovered := canvas.Hovered() == tabRows.At(index) || canvas.Hovered() == tabClose.At(index)
+		tab := ui.Rect{X: x, Y: bar.Y + 4, Width: max(0, width-4), Height: bar.Height - 4}
+		closeID := tabClose.At(index)
+		tabHovered := canvas.Hovered() == tabRows.At(index) || canvas.Hovered() == closeID
 		if isActive {
 			// Seamless paper-merged active tab without harsh cobalt top stripe
 			tabBox := ui.Rect{X: tab.X, Y: tab.Y, Width: tab.Width, Height: tab.Height + 6}
@@ -450,7 +576,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 				canvas.Fill(ui.Rect{X: tab.X + tab.Width + 1, Y: bar.Y + 10, Width: 1, Height: 14}, palette.border)
 			}
 		}
-		caption := document.Title
+		caption := displayLabels[index]
 		if state.preferences.ShowTabNumbers && index < 9 {
 			caption = strconv.Itoa(index+1) + ". " + caption
 		}
@@ -459,29 +585,41 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 		if isActive {
 			textColor, textWeight = palette.ink, gfx.WeightMedium
 		}
-		canvas.Label(ellipsizeWeight(canvas, caption, tab.Width-38, textSize, textWeight), ui.Rect{X: tab.X + 11, Y: tab.Y, Width: max(0, tab.Width-36), Height: tab.Height - 1}, gfx.TextStyle{Size: textSize, Weight: textWeight, Color: textColor})
-		canvas.HitWithOptions(tabRows.At(index), ui.Rect{X: tab.X, Y: tab.Y, Width: max(0, tab.Width-24), Height: tab.Height}, caption, gfx.HitOptions{Role: gfx.RoleTab, Selected: isActive})
+		showCloseHit := isActive || tabHovered || document.Dirty() || canvas.Focused() == closeID
+		labelRightPad := float32(36)
+		rowHitW := max(0, tab.Width-24)
+		if !showCloseHit {
+			labelRightPad = 14
+			rowHitW = tab.Width
+		}
+		canvas.Label(ellipsizeWeight(canvas, caption, max(0, tab.Width-labelRightPad-2), textSize, textWeight), ui.Rect{X: tab.X + 11, Y: tab.Y, Width: max(0, tab.Width-labelRightPad), Height: tab.Height - 1}, gfx.TextStyle{Size: textSize, Weight: textWeight, Color: textColor})
+		canvas.HitWithOptions(tabRows.At(index), ui.Rect{X: tab.X, Y: tab.Y, Width: rowHitW, Height: tab.Height}, caption, gfx.HitOptions{
+			Role:     gfx.RoleTab,
+			Selected: isActive,
+			Hint:     tabTooltipHint(document, state.local),
+		})
 		if canvas.Clicked(tabRows.At(index)) {
 			changeDocument(func() { state.session.Active = index })
 		}
-		closeRect := ui.Rect{X: tab.X + tab.Width - 23, Y: tab.Y + (tab.Height-20)/2 - 1, Width: 19, Height: 19}
-		closeID := tabClose.At(index)
-		showClose := tabHovered || (isActive && !document.Dirty())
-		if document.Dirty() && !tabHovered {
-			canvas.Rounded(ui.Rect{X: closeRect.X + 6.5, Y: closeRect.Y + 6.5, Width: 6, Height: 6}, 3, palette.warning)
-		} else if showClose {
-			if canvas.Hovered() == closeID {
-				canvas.Rounded(closeRect, radiusSM, palette.hover)
+		if showCloseHit {
+			closeRect := ui.Rect{X: tab.X + tab.Width - 23, Y: tab.Y + (tab.Height-20)/2 - 1, Width: 19, Height: 19}
+			showClose := tabHovered || (isActive && !document.Dirty())
+			if document.Dirty() && !tabHovered {
+				canvas.Rounded(ui.Rect{X: closeRect.X + 6.5, Y: closeRect.Y + 6.5, Width: 6, Height: 6}, 3, palette.warning)
+			} else if showClose {
+				if canvas.Hovered() == closeID {
+					canvas.Rounded(closeRect, radiusSM, palette.hover)
+				}
+				closeInk := palette.muted
+				if canvas.Hovered() == closeID {
+					closeInk = palette.ink
+				}
+				canvas.DrawIcon(icons.X, closeRect.Inset(gfx.All(3.5)), closeInk)
 			}
-			closeInk := palette.muted
-			if canvas.Hovered() == closeID {
-				closeInk = palette.ink
+			canvas.HitWithOptions(closeID, closeRect, state.local("关闭 ", "Close ")+document.Title, gfx.HitOptions{Role: gfx.RoleButton, Hint: state.local("关闭 ", "Close ") + document.Title})
+			if canvas.Clicked(closeID) {
+				changeDocument(func() { state.session.RequestClose(index) })
 			}
-			canvas.DrawIcon(icons.X, closeRect.Inset(gfx.All(3.5)), closeInk)
-		}
-		canvas.HitWithOptions(closeID, closeRect, state.local("关闭 ", "Close ")+document.Title, gfx.HitOptions{Role: gfx.RoleButton, Hint: state.local("关闭 ", "Close ") + document.Title})
-		if canvas.Clicked(closeID) {
-			changeDocument(func() { state.session.RequestClose(index) })
 		}
 	}
 	newTab := ui.Rect{X: bar.X + 10 + float32(visibleEnd-state.tabStart)*width, Y: bar.Y + 4, Width: 26, Height: 26}
@@ -493,6 +631,8 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 	canvas.PushLayer(2)
 	defer canvas.PopLayer()
 	bar := ui.Rect{Y: size.Height - height, Width: size.Width, Height: height}
+	canvas.Clip(bar)
+	defer canvas.Unclip()
 	canvas.Fill(bar, palette.sidebar)
 	canvas.Fill(ui.Rect{Y: bar.Y, Width: size.Width, Height: 1}, palette.border)
 	current := state.session.Current()
@@ -521,8 +661,12 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 	if current.Dirty() && (strings.HasPrefix(message, "已保存 ") || strings.HasPrefix(message, "Saved ")) {
 		message = ""
 	}
+	encoding := "UTF-8"
+	if current.HasBOM() {
+		encoding = "UTF-8 BOM"
+	}
 	if current.ReadOnly() {
-		labelRight(local("局部预览 · UTF-8", "Partial preview · UTF-8"))
+		labelRight(local("局部预览 · ", "Partial preview · ") + encoding)
 		if message == "" {
 			message = largePreviewText
 		}
@@ -531,7 +675,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		if current.Newline() == "\r\n" {
 			eol = "CRLF"
 		}
-		labelRight(eol + " · UTF-8")
+		labelRight(eol + " · " + encoding)
 		separator()
 		tStats := perfTraceStart()
 		line, column := state.statusCaret(canvas.Focused())
@@ -631,18 +775,30 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 
 	if daemon := workspace.PeekVaultDaemon(state.session.Root); daemon != nil && daemon.Indexing() {
 		indexed, total := daemon.Progress()
-		if total > 0 && right-left > 110 {
+		if total > 0 {
 			idxText := fmt.Sprintf(local("索引中 %d / %d", "Indexing %d / %d"), indexed, total)
 			iw := textWidth(idxText) + 8
-			canvas.Label(idxText, row(left, iw), style)
-			left += iw + 4
+			if iw <= right-left-8 {
+				canvas.Label(idxText, row(left, iw), style)
+				left += iw + 4
+			}
 		}
 	}
 
 	if message != "" && right-left > 40 {
 		canvas.Fill(ui.Rect{X: left - 4, Y: bar.Y + (height-11)/2, Width: 1, Height: 11}, palette.border)
 		width := max(0, right-left-8)
-		canvas.Label(ellipsize(canvas, message, width, fontSize), row(left+4, width), style)
+		msgRect := row(left+4, width)
+		shown := ellipsize(canvas, message, width, fontSize)
+		canvas.Label(shown, msgRect, style)
+		if shown != message {
+			canvas.HitWithOptions(statusMessageID, msgRect, message, gfx.HitOptions{
+				Role:      gfx.RoleStatus,
+				ReadOnly:  true,
+				SkipFocus: true,
+				Hint:      message,
+			})
+		}
 	}
 }
 
@@ -691,8 +847,12 @@ func (state *model) recoveryStatusWarning() string {
 }
 
 func (state *model) paintRecoveryStatusWarning(canvas *gfx.Canvas, palette colors, size ui.Size, warning string) {
+	canvas.PushLayer(2)
+	defer canvas.PopLayer()
 	statusH := palette.scaled(statusBarHeight)
 	bounds := ui.Rect{Y: size.Height - statusH - 22, Width: size.Width, Height: 22}
+	canvas.Clip(bounds)
+	defer canvas.Unclip()
 	canvas.Fill(bounds, palette.warningBg)
 	canvas.Fill(ui.Rect{Y: bounds.Y, Width: bounds.Width, Height: 1}, palette.warning.WithAlpha(0.3))
 	textSize := state.uiSize(11)
@@ -722,7 +882,12 @@ func (state *model) paintConfirmation(canvas *gfx.Canvas, palette colors, viewpo
 		title = state.local("安装更新前请保存文档", "Save this document before updating")
 	}
 	canvas.Label(title, ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
-	canvas.Label(ellipsize(canvas, confirmation.Document.Title, width-48, state.uiSize(13)), ui.Rect{X: box.X + 24, Y: box.Y + 54, Width: width - 48, Height: 24}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.muted})
+	canvas.Label(ellipsizeWeight(canvas, confirmation.Document.Title, width-48, state.uiSize(13), gfx.WeightMedium), ui.Rect{X: box.X + 24, Y: box.Y + 52, Width: width - 48, Height: 22}, gfx.TextStyle{Size: state.uiSize(13), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
+	subtitle := confirmation.Document.Path
+	if subtitle == "" {
+		subtitle = state.local("未保存到磁盘的草稿", "Unsaved draft (not yet on disk)")
+	}
+	canvas.Label(ellipsize(canvas, subtitle, width-48, state.uiSize(11.5)), ui.Rect{X: box.X + 24, Y: box.Y + 75, Width: width - 48, Height: 18}, gfx.TextStyle{Size: state.uiSize(11.5), Color: palette.muted})
 	resolve := func(id gfx.ID, decision session.Decision) func() {
 		return func() {
 			press := state.chrome.confirmationPress

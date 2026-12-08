@@ -69,7 +69,7 @@ func TestWindowsFileMenuFlushLeftTightHeightAndBrandMark(t *testing.T) {
 		menuSpan := (lastHit.Bounds.Y + lastHit.Bounds.Height) - (topBarHeight + 4)
 		theme, _ := state.look()
 		theme.Metrics.FontSizeM = state.uiSize(13)
-		_, measuredH, _ := measureFileMenu(&canvas, theme, buildFileMenuEntries(state), 240, 340, 26, 20, float32(vp.h-topBarHeight-12))
+		_, measuredH, _ := measureFileMenu(&canvas, theme, buildFileMenuEntries(state), 240, 340, 26, 17, float32(vp.h-topBarHeight-12))
 		if gap := measuredH - menuSpan; gap < 0 || gap > 16 {
 			t.Fatalf("vp=%dx%d: unexpected bottom gap in File menu: measuredH=%v span=%v gap=%v", vp.w, vp.h, measuredH, menuSpan, gap)
 		}

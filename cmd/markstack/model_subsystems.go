@@ -112,6 +112,15 @@ type fileTreeController struct {
 	trashResult        workspace.TrashResult
 	itemMenu           fileContextMenuState
 	tabRename          tabRenameModalState
+	cachedVisible      []workspace.Node
+	cacheValid         bool
+	cacheRoot          string
+	cacheQuery         string
+	cacheNodesPtr      *workspace.Node
+	cacheNodesLen      int
+	cacheFirstPath     string
+	cacheLastPath      string
+	cacheCollapseVer   uint64
 }
 
 // mediaCacheState owns decoded bitmap caches, Markdown image rename tracking, and image inspector state.
@@ -152,42 +161,48 @@ type persistenceState struct {
 
 // chromePopoverState owns window split widths, menus, popovers, native menubar sync, and wheel zoom state.
 type chromePopoverState struct {
-	confirmationShown   *session.Confirmation
-	confirmationPress   *session.Confirmation
-	confirmationButton  gfx.ID
-	sidebarWidth        float32
-	outlineWidth        float32
-	paneDragging        gfx.ID
-	paneViewport        float32
-	dropHeight          float32
-	headingMenuOpen     bool
-	formatBarRect       ui.Rect
-	formatLinkAnchor    ui.Rect
-	formatMenu          markdownMenu
-	appearanceOpen      bool
-	appearanceAnchor    ui.Rect
-	statsOpen           bool
-	statsAnchor         ui.Rect
-	nativeApp           *app.Application
-	nativeMenuActive    bool
-	lastNativeMenu      nativeMenuKey
-	linkEditor          *text.Editor
-	linkInput           app.TextInput
-	linkOpen            bool
-	linkRect            ui.Rect
-	fileMenuOpen        bool
-	fileMenuReturnFocus fileMenuEditingFocus
-	fileMenuScroll      components.MenuScroll
-	fileMenuSub         components.SubmenuState
-	fileMenuSubY        float32
-	fileMenuSubScroll   components.MenuScroll
-	topExportOpen       bool
-	fileMenuAnchor      ui.Rect
-	fontWheelDelta      float32
-	fontWheelLast       time.Time
-	fontWheelStep       time.Time
-	fontWheelClock      func() time.Time
-	tooltip             components.HoverTooltip
+	confirmationShown        *session.Confirmation
+	confirmationPress        *session.Confirmation
+	confirmationButton       gfx.ID
+	sidebarWidth             float32
+	outlineWidth             float32
+	paneDragging             gfx.ID
+	paneViewport             float32
+	dropHeight               float32
+	headingMenuOpen          bool
+	formatBarRect            ui.Rect
+	formatLinkAnchor         ui.Rect
+	formatMenu               markdownMenu
+	appearanceOpen           bool
+	appearanceAnchor         ui.Rect
+	statsOpen                bool
+	statsAnchor              ui.Rect
+	nativeApp                *app.Application
+	nativeMenuActive         bool
+	lastNativeMenu           nativeMenuKey
+	linkEditor               *text.Editor
+	linkInput                app.TextInput
+	linkOpen                 bool
+	linkRect                 ui.Rect
+	fileMenuOpen             bool
+	fileMenuReturnFocus      fileMenuEditingFocus
+	fileMenuScroll           components.MenuScroll
+	fileMenuSub              components.SubmenuState
+	fileMenuSubY             float32
+	fileMenuSubScroll        components.MenuScroll
+	topExportOpen            bool
+	fileMenuAnchor           ui.Rect
+	fontWheelDelta           float32
+	fontWheelLast            time.Time
+	fontWheelStep            time.Time
+	fontWheelClock           func() time.Time
+	tooltip                  components.HoverTooltip
+	preferredMarkdownMode    viewMode
+	hasPreferredMarkdownMode bool
+	forcedSourceMode         bool
+	tabBarRect               ui.Rect
+	tabVisibleCap            int
+	tabLastActive            int
 }
 
 // cardViewState owns interactive view-only card states (collapsible details, code-group tabs, CSV grids).

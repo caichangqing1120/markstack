@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -23,6 +24,7 @@ type fileContextTargetKind uint8
 const (
 	fileContextNone fileContextTargetKind = iota
 	fileContextTreeNode
+	fileContextTreeEmpty
 	fileContextTab
 	fileContextWorkspaceRoot
 )
@@ -31,6 +33,7 @@ type fileContextMenuState struct {
 	open        bool
 	kind        fileContextTargetKind
 	x, y        float32
+	menuRect    ui.Rect
 	path        string
 	isDir       bool
 	tabIndex    int
@@ -43,6 +46,8 @@ type tabRenameModalState struct {
 	tabIndex int
 	editor   *text.Editor
 	input    app.TextInput
+	errMsg   string
+	lastVal  string
 }
 
 var (
@@ -51,6 +56,7 @@ var (
 	fileCtxOpenID        = controlTree.ID(page, "file-ctx-open")
 	fileCtxNewFileID     = controlTree.ID(page, "file-ctx-new-file")
 	fileCtxNewFolderID   = controlTree.ID(page, "file-ctx-new-folder")
+	fileCtxRefreshID     = controlTree.ID(page, "file-ctx-refresh")
 	fileCtxRenameID      = controlTree.ID(page, "file-ctx-rename")
 	fileCtxCopyPathID    = controlTree.ID(page, "file-ctx-copy-path")
 	fileCtxRevealID      = controlTree.ID(page, "file-ctx-reveal")
@@ -131,12 +137,45 @@ func dismissOtherPopoversForFileContext(state *model) {
 	state.renderedContext.open = false
 }
 
+func selectFileNameStem(editor *text.Editor, name string, isDir bool) {
+	if editor == nil || name == "" {
+		return
+	}
+	selectEnd := editor.RuneCount()
+	if !isDir {
+		if ext := filepath.Ext(name); ext != "" && len(ext) < len(name) {
+			selectEnd = utf8.RuneCountInString(strings.TrimSuffix(name, ext))
+		}
+	}
+	if selectEnd > 0 {
+		editor.SetSelection(text.Range{End: selectEnd})
+	}
+}
+
+func resolveTreeNodeByPath(visible []workspace.Node, targetPath string) (workspace.Node, bool) {
+	if targetPath == "" {
+		return workspace.Node{}, false
+	}
+	for _, n := range visible {
+		if n.Path == targetPath {
+			return n, true
+		}
+	}
+	return workspace.Node{}, false
+}
+
 func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventResult {
 	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonSecondary {
 		return gfx.EventResult{}
 	}
 	if modalBlockingFileContext(state) {
 		return gfx.EventResult{}
+	}
+	pt := ui.Point{X: event.X, Y: event.Y}
+	if state.tree.itemMenu.open && contains(state.tree.itemMenu.menuRect, pt) {
+		dismissFileContextMenu(state)
+		state.invalidator.Invalidate()
+		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	var next fileContextMenuState
 	if event.Target == rootSelectID && state.session.Root != "" {
@@ -158,6 +197,17 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 			path:  node.Path,
 			isDir: node.Dir,
 		}
+	} else if (event.Target == treeRenameID || event.Target == treeTrashID) && state.session.Root != "" {
+		if node, ok := resolveTreeNodeByPath(state.visible, state.tree.actionNode); ok {
+			next = fileContextMenuState{
+				open:  true,
+				kind:  fileContextTreeNode,
+				x:     event.X,
+				y:     event.Y,
+				path:  node.Path,
+				isDir: node.Dir,
+			}
+		}
 	} else if tabIdx, ok := event.Target.In(tabRows); ok && tabIdx >= 0 && tabIdx < len(state.session.Tabs) {
 		next = fileContextMenuState{
 			open:     true,
@@ -166,7 +216,15 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 			y:        event.Y,
 			tabIndex: tabIdx,
 		}
-	} else if !state.showTabBar() && len(state.session.Tabs) > 0 && contains(state.tree.singleDocTitleRect, ui.Point{X: event.X, Y: event.Y}) {
+	} else if tabIdx, ok := event.Target.In(tabClose); ok && tabIdx >= 0 && tabIdx < len(state.session.Tabs) {
+		next = fileContextMenuState{
+			open:     true,
+			kind:     fileContextTab,
+			x:        event.X,
+			y:        event.Y,
+			tabIndex: tabIdx,
+		}
+	} else if !state.showTabBar() && len(state.session.Tabs) > 0 && !state.chrome.fileMenuOpen && state.chrome.formatMenu.trigger.IsZero() && !state.chrome.appearanceOpen && !state.chrome.statsOpen && contains(state.tree.singleDocTitleRect, pt) {
 		next = fileContextMenuState{
 			open:     true,
 			kind:     fileContextTab,
@@ -174,11 +232,19 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 			y:        event.Y,
 			tabIndex: 0,
 		}
+	} else if state.sidebar && !state.workspaceSearch.open && state.session.Root != "" && !state.chrome.fileMenuOpen && state.chrome.formatMenu.trigger.IsZero() && !state.chrome.appearanceOpen && !state.chrome.statsOpen && contains(state.tree.rect, pt) {
+		next = fileContextMenuState{
+			open: true,
+			kind: fileContextTreeEmpty,
+			x:    event.X,
+			y:    event.Y,
+		}
 	}
 	if !next.open {
 		if state.tree.itemMenu.open {
 			dismissFileContextMenu(state)
-			return gfx.EventResult{Repaint: true}
+			state.invalidator.Invalidate()
+			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		return gfx.EventResult{}
 	}
@@ -245,9 +311,15 @@ func revealPathWithToast(state *model, path string) {
 	if path == "" {
 		return
 	}
-	if err := app.RevealPath(path); err != nil {
-		state.message = state.local("无法在文件管理器中显示：", "Could not reveal path: ") + err.Error()
-	}
+	go func() {
+		if err := app.RevealPath(path); err != nil {
+			errText := err.Error()
+			_ = state.dispatchUIAsync(context.Background(), func() {
+				state.message = state.local("无法在文件管理器中显示：", "Could not reveal path: ") + errText
+				state.invalidator.Invalidate()
+			})
+		}
+	}()
 }
 
 func closeOtherCleanTabs(state *model, keepIndex int) {
@@ -299,17 +371,12 @@ func openTabRenameModal(state *model, tabIndex int) {
 		initial = filepath.Base(doc.Path)
 	}
 	editor := text.NewEditor(initial)
-	selectEnd := editor.RuneCount()
-	if ext := filepath.Ext(initial); ext != "" && len(ext) < len(initial) {
-		selectEnd = utf8.RuneCountInString(strings.TrimSuffix(initial, ext))
-	}
-	if selectEnd > 0 {
-		editor.SetSelection(text.Range{End: selectEnd})
-	}
+	selectFileNameStem(editor, initial, false)
 	state.tree.tabRename = tabRenameModalState{
 		open:     true,
 		tabIndex: tabIndex,
 		editor:   editor,
+		lastVal:  initial,
 	}
 	state.focusRequest, state.focusReset = fileRenameInputID, true
 	state.invalidator.Invalidate()
@@ -331,7 +398,10 @@ func applyTabRename(state *model) {
 	}
 	name := strings.TrimSpace(modal.editor.String())
 	if name == "" {
-		state.message = state.local("请输入文件名", "Enter a file name")
+		msg := state.local("请输入文件名", "Enter a file name")
+		modal.errMsg = msg
+		state.message = msg
+		state.invalidator.Invalidate()
 		return
 	}
 	if modal.tabIndex < 0 || modal.tabIndex >= len(state.session.Tabs) {
@@ -340,11 +410,13 @@ func applyTabRename(state *model) {
 	}
 	oldPath, newPath, err := state.session.RenameDocument(modal.tabIndex, name)
 	if err != nil {
+		msg := err.Error()
 		if errors.Is(err, workspace.ErrRenameTargetExists) {
-			state.message = state.local("目标文件名已存在", "A file with that name already exists")
-		} else {
-			state.message = err.Error()
+			msg = state.local("目标文件名已存在", "A file with that name already exists")
 		}
+		modal.errMsg = msg
+		state.message = msg
+		state.invalidator.Invalidate()
 		return
 	}
 	var recentErr error
@@ -457,6 +529,31 @@ func buildFileContextEntries(state *model) []fileMenuEntry {
 			},
 		)
 		return entries
+	case fileContextTreeEmpty:
+		if state.session.Root == "" {
+			return nil
+		}
+		return []fileMenuEntry{
+			{
+				option: components.DropdownMenuItem{ID: fileCtxNewFileID, Label: local("新建 Markdown 文件", "New Markdown File"), Icon: icons.FilePlus2},
+				action: func() {
+					state.tree.selection = ""
+					state.beginFileAction(fileActionCreateFile)
+				},
+			},
+			{
+				option: components.DropdownMenuItem{ID: fileCtxNewFolderID, Label: local("新建文件夹", "New Folder"), Icon: icons.FolderPlus},
+				action: func() {
+					state.tree.selection = ""
+					state.beginFileAction(fileActionCreateFolder)
+				},
+			},
+			{separator: true},
+			{
+				option: components.DropdownMenuItem{ID: fileCtxRefreshID, Label: local("刷新工作区", "Refresh Workspace"), Icon: icons.RefreshCw},
+				action: state.refresh,
+			},
+		}
 	case fileContextTab:
 		if ctx.tabIndex < 0 || ctx.tabIndex >= len(state.session.Tabs) {
 			return nil
@@ -592,6 +689,7 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 	x := max(4, min(state.tree.itemMenu.x, viewport.Width-width-4))
 	y := max(4, min(state.tree.itemMenu.y, viewport.Height-height-4))
 	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
+	state.tree.itemMenu.menuRect = box
 	options := components.DropdownMenuOptions{
 		ID:        fileCtxScope,
 		Layer:     11,
@@ -648,8 +746,17 @@ func paintTabRenameModal(state *model, canvas *gfx.Canvas, theme ui.Theme, palet
 	defer canvas.PopLayer()
 	canvas.PushFocusScope(fileRenameScope)
 	defer canvas.PopFocusScope()
+	val := modal.editor.String()
+	if val != modal.lastVal {
+		modal.lastVal = val
+		modal.errMsg = ""
+	}
 	width := min(float32(420), viewport.Width-32)
-	box, dismissed := paintModalSurface(canvas, palette, viewport, fileRenameBackdropID, local("取消重命名", "Cancel rename"), true, width, 152, palette.elevated)
+	modalH := float32(152)
+	if modal.errMsg != "" {
+		modalH = 172
+	}
+	box, dismissed := paintModalSurface(canvas, palette, viewport, fileRenameBackdropID, local("取消重命名", "Cancel rename"), true, width, modalH, palette.elevated)
 	if dismissed {
 		closeTabRenameModal(state)
 		return
@@ -662,21 +769,26 @@ func paintTabRenameModal(state *model, canvas *gfx.Canvas, theme ui.Theme, palet
 	inputRect := ui.Rect{X: box.X + 22, Y: box.Y + 54, Width: width - 44, Height: 34}
 	inputTheme := theme
 	inputTheme.Metrics.FontSizeM = palette.textSize(13)
-	val := modal.editor.String()
 	focused := canvas.Focused() == fileRenameInputID
 	components.PaintInput(canvas, inputTheme, inputRect, components.InputSnapshot{
 		ID:              fileRenameInputID,
 		Label:           local("文件名", "File name"),
 		Value:           val,
 		Placeholder:     local("输入新文件名…", "Enter new file name…"),
+		Invalid:         modal.errMsg != "",
 		Focused:         focused,
-		PlatformEditing: focused && val != "",
-		ShowCaret:       focused && val == "",
+		PlatformEditing: focused,
+		ShowCaret:       false,
 	})
-	paintStyledButton(canvas, fileRenameCancelID, local("取消", "Cancel"), local("取消重命名", "Cancel rename"), gfx.Icon{}, ui.Rect{X: box.X + width - 196, Y: box.Y + 104, Width: 82, Height: 30}, btnSecondary, false, false, palette, func() {
+	btnY := box.Y + 104
+	if modal.errMsg != "" {
+		canvas.Label(ellipsize(canvas, modal.errMsg, width-44, state.uiSize(11.5)), ui.Rect{X: box.X + 22, Y: box.Y + 92, Width: width - 44, Height: 18}, gfx.TextStyle{Size: state.uiSize(11.5), Color: palette.danger})
+		btnY = box.Y + 122
+	}
+	paintStyledButton(canvas, fileRenameCancelID, local("取消", "Cancel"), local("取消重命名", "Cancel rename"), gfx.Icon{}, ui.Rect{X: box.X + width - 196, Y: btnY, Width: 82, Height: 30}, btnSecondary, false, false, palette, func() {
 		closeTabRenameModal(state)
 	})
-	paintStyledButton(canvas, fileRenameApplyID, local("确认重命名", "Rename"), local("确认重命名", "Confirm rename"), gfx.Icon{}, ui.Rect{X: box.X + width - 106, Y: box.Y + 104, Width: 84, Height: 30}, btnPrimary, false, strings.TrimSpace(val) == "", palette, func() {
+	paintStyledButton(canvas, fileRenameApplyID, local("确认重命名", "Rename"), local("确认重命名", "Confirm rename"), gfx.Icon{}, ui.Rect{X: box.X + width - 106, Y: btnY, Width: 84, Height: 30}, btnPrimary, false, strings.TrimSpace(val) == "", palette, func() {
 		applyTabRename(state)
 	})
 	canvas.SetInitialFocus(fileRenameInputID)

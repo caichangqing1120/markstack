@@ -34,7 +34,33 @@ func (state *model) showTabBar() bool {
 	return len(state.session.Tabs) > 1 || state.preferences.AlwaysShowTabs
 }
 
-var chromeTooltipOptions = components.TooltipOptions{Layer: 20, MaxWidth: 360}
+var chromeTooltipOptions = components.TooltipOptions{
+	Layer:    20,
+	MaxWidth: 360,
+	SideOf: func(id gfx.ID) components.TooltipSide {
+		switch id {
+		case rootSelectID:
+			return components.TooltipRight
+		case fileNewID, folderNewID, refreshID:
+			return components.TooltipTop
+		}
+		return components.TooltipBottom
+	},
+}
+
+func hasBlockingOverlay(state *model) bool {
+	return state.palette.query != nil || state.chrome.fileMenuOpen || state.chrome.appearanceOpen ||
+		state.chrome.statsOpen || state.gutter.menuOpen || state.tree.itemMenu.open ||
+		state.tree.tabRename.open || !state.chrome.formatMenu.trigger.IsZero() ||
+		state.settingsOpen || state.persistence.recentOpen || state.panels.localHistory.open ||
+		state.sync.conflictModal.open || state.panels.presentation.open || state.panels.vaultHealth.open ||
+		state.panels.vaultGraph.open || state.panels.manuscriptBinder.open || state.panels.hoverPreview.open ||
+		state.panels.changeset.open || state.session.Pending() != nil ||
+		state.tree.fileAction == fileActionTrashConfirm || state.media.imageInspector.open ||
+		state.media.manager.open || state.persistence.diskWatch.confirm != nil ||
+		state.quickCapture.open || state.ai.switcher.open || state.ai.mention.open ||
+		state.visibleMCPPicker() != nil || state.updates.prompt
+}
 
 func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	tPaint := perfTraceStart()
@@ -60,7 +86,14 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		state.mode = renderedMode
 	}
 	if current := state.session.Current(); current != nil && (current.ReadOnly() || current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind) {
-		state.mode = editMode
+		if state.mode != editMode {
+			if !state.chrome.hasPreferredMarkdownMode {
+				state.chrome.preferredMarkdownMode = state.mode
+				state.chrome.hasPreferredMarkdownMode = true
+			}
+			state.chrome.forcedSourceMode = true
+			state.mode = editMode
+		}
 	}
 	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind {
 		state.html.sync(current)
@@ -106,6 +139,10 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	if showTabs {
 		state.paintTabs(canvas, palette, ui.Rect{X: main.X, Y: topBarHeight, Width: main.Width, Height: tabBarHeight})
 		contentY += tabBarHeight
+	} else {
+		state.chrome.tabBarRect = ui.Rect{}
+		state.chrome.tabVisibleCap = 0
+		state.chrome.tabLastActive = state.session.Active
 	}
 	content := ui.Rect{X: main.X, Y: contentY, Width: main.Width, Height: max(0, size.Height-contentY-statusHeight)}
 	state.chrome.formatBarRect = ui.Rect{}
@@ -156,12 +193,21 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		}
 	}
 	if statusHeight > 0 {
-		state.paintStatus(canvas, palette, size, statusHeight)
+		state.paintStatus(canvas, palette, size, palette.scaled(statusBarHeight))
 		if recoveryWarning != "" {
 			state.paintRecoveryStatusWarning(canvas, palette, size, recoveryWarning)
 		}
 	} else if state.session.Current() != nil {
-		state.paintAutoSavePill(canvas, palette, sidebarWidth+14, size.Height-statusBarHeight, state.autoSavePillWidth(canvas, palette))
+		canvas.PushLayer(2)
+		statusH := palette.scaled(statusBarHeight)
+		pillW := state.autoSavePillWidth(canvas, palette)
+		pillX := sidebarWidth + 14
+		pillY := size.Height - statusH - 6
+		card := ui.Rect{X: pillX - 2, Y: pillY + 1, Width: pillW + 4, Height: max(22, statusH-2)}
+		canvas.Elevate(card, radiusSM, gfx.ShadowXS)
+		canvas.RoundedBorder(card, radiusSM, 1, palette.border, palette.elevated)
+		state.paintAutoSavePill(canvas, palette, pillX, pillY, pillW)
+		canvas.PopLayer()
 	}
 	if state.chrome.fileMenuOpen {
 		if state.chrome.topExportOpen {
@@ -199,7 +245,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintRenderedContextMenu(canvas, theme, viewport)
 	paintFileContextMenu(state, canvas, theme, viewport)
 	paintTabRenameModal(state, canvas, theme, palette, viewport)
-	if state.palette.query == nil && !state.chrome.fileMenuOpen && !state.chrome.appearanceOpen && !state.chrome.statsOpen && !state.gutter.menuOpen && !state.tree.itemMenu.open && !state.tree.tabRename.open && state.chrome.formatMenu.trigger.IsZero() && !state.settingsOpen && !state.persistence.recentOpen && !state.panels.localHistory.open && !state.sync.conflictModal.open && !state.panels.presentation.open && !state.panels.vaultHealth.open && !state.panels.vaultGraph.open && !state.panels.manuscriptBinder.open && !state.panels.hoverPreview.open && !state.panels.changeset.open && state.session.Pending() == nil && state.tree.fileAction != fileActionTrashConfirm && !state.media.imageInspector.open && !state.media.manager.open && state.persistence.diskWatch.confirm == nil {
+	if !hasBlockingOverlay(state) {
 		state.chrome.tooltip.ShowOnFocus()
 		state.chrome.tooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
 	}
@@ -450,11 +496,14 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 		if active && state.canUseViewMode(control.mode) {
 			animX := state.motion.step(canvas, "topbar-mode-x", segX, 140*time.Millisecond)
 			animW := state.motion.step(canvas, "topbar-mode-w", segW, 140*time.Millisecond)
-			canvas.Rounded(ui.Rect{X: animX, Y: pillRect.Y + modeInset, Width: animW, Height: pillRect.Height - 2*modeInset}, radiusSM, palette.elevated)
+			activeRect := ui.Rect{X: animX, Y: pillRect.Y + modeInset, Width: animW, Height: pillRect.Height - 2*modeInset}
+			canvas.Elevate(activeRect, radiusSM, gfx.ShadowXS)
+			canvas.Rounded(activeRect, radiusSM, palette.elevated)
 		}
 		segX += segW
 	}
 	segX = modeStart + modeInset
+	currentDoc := state.session.Current()
 	for _, control := range modes {
 		active := state.mode == control.mode || (control.mode == editMode && state.mode == splitMode)
 		segW := iconSegW
@@ -463,8 +512,17 @@ func (state *model) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette colors
 			segW = labeledSegW
 			caption = control.label
 		}
+		disabled := !state.canUseViewMode(control.mode)
+		hint := control.hint
+		if disabled {
+			if currentDoc != nil && currentDoc.ReadOnly() {
+				hint += local("（超大文件只读预览仅支持源码模式）", " (Large read-only preview supports Source mode only)")
+			} else {
+				hint += local("（仅支持 Markdown / .mh 文档）", " (Available for Markdown / .mh documents only)")
+			}
+		}
 		bounds := ui.Rect{X: segX, Y: pillRect.Y + modeInset, Width: segW, Height: pillRect.Height - 2*modeInset}
-		segmentButtonLabeled(canvas, control.id, control.icon, caption, control.label, control.hint, bounds, active, !state.canUseViewMode(control.mode), palette, func() { state.setViewMode(control.mode) })
+		segmentButtonLabeled(canvas, control.id, control.icon, caption, control.label, hint, bounds, active, disabled, palette, func() { state.setViewMode(control.mode) })
 		segX += segW
 	}
 
@@ -511,6 +569,11 @@ func (state *model) setViewMode(mode viewMode) {
 		state.aux.diag.IncModeSwitch()
 	}
 	state.mode = mode
+	if current := state.session.Current(); current != nil && current.Kind == workspace.MarkdownKind && !current.ReadOnly() {
+		state.chrome.preferredMarkdownMode = mode
+		state.chrome.hasPreferredMarkdownMode = true
+		state.chrome.forcedSourceMode = false
+	}
 	if mode != readMode {
 		state.readingSelection.Clear()
 		state.readingDragging = false

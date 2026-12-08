@@ -228,12 +228,12 @@ func (state *persistenceState) rewriteRecents(oldPath, newPath string) error {
 		next := make([]string, 0, len(paths))
 		seen := make(map[string]bool, len(paths))
 		for _, path := range paths {
-			if path == oldPath || strings.HasPrefix(path, oldPath+string(filepath.Separator)) {
+			if hasPathPrefix(path, oldPath) {
 				changed = true
 				if newPath == "" {
 					continue
 				}
-				path = newPath + strings.TrimPrefix(path, oldPath)
+				path = rebasePrefixedPath(path, oldPath, newPath)
 			}
 			if !seen[path] {
 				seen[path] = true
@@ -462,4 +462,36 @@ func recentPathSuffix(cleaned string, depth int) string {
 
 func recentHistoryEnabled() bool {
 	return os.Getenv("VIVA_HEADLESS") != "1" || os.Getenv("MARKSTACK_RECENT_PATH") != ""
+}
+
+func hasPathPrefix(path, prefix string) bool {
+	if prefix == "" {
+		return false
+	}
+	if path == prefix {
+		return true
+	}
+	sep := string(filepath.Separator)
+	if strings.HasSuffix(prefix, sep) {
+		return strings.HasPrefix(path, prefix)
+	}
+	return strings.HasPrefix(path, prefix+sep)
+}
+
+func rebasePrefixedPath(path, oldPrefix, newPrefix string) string {
+	if path == oldPrefix {
+		return newPrefix
+	}
+	sep := string(filepath.Separator)
+	rest := strings.TrimPrefix(path, oldPrefix)
+	if strings.HasSuffix(oldPrefix, sep) {
+		if strings.HasSuffix(newPrefix, sep) {
+			return newPrefix + rest
+		}
+		return newPrefix + sep + rest
+	}
+	if strings.HasSuffix(newPrefix, sep) {
+		return newPrefix + strings.TrimPrefix(rest, sep)
+	}
+	return newPrefix + rest
 }

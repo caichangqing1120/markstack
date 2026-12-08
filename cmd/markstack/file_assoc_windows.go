@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 )
 
 func canRegisterOSFileAssociations() bool { return true }
@@ -44,6 +45,7 @@ func registerOSFileAssociations() error {
 			args = append(args, "/v", item[1], "/t", "REG_SZ", "/d", item[2])
 		}
 		cmd := exec.Command("reg.exe", args...)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		if out, runErr := cmd.CombinedOutput(); runErr != nil {
 			return fmt.Errorf("reg add %s: %w (%s)", item[0], runErr, string(out))
 		}

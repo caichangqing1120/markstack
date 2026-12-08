@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	diskPollInterval = 2 * time.Second
-	largePreviewText = "超大文件只读视图（>16 MiB）"
+	diskPollInterval   = 2 * time.Second
+	treeReloadDebounce = time.Second
+	largePreviewText   = "超大文件只读视图（>16 MiB）"
 )
 
 var (
@@ -49,15 +50,27 @@ type diskReloadRequest struct {
 }
 
 type diskWatch struct {
-	entries       map[*session.Document]diskWatchEntry
-	timer         *time.Timer
-	due           time.Time
-	confirm       *diskReloadRequest
-	treeRoot      string
-	treeDigest    uint64
-	treeSeeded    bool
-	treeScan      panelScan[uint64]
-	lastDaemonSeq uint64
+	entries         map[*session.Document]diskWatchEntry
+	timer           *time.Timer
+	due             time.Time
+	confirm         *diskReloadRequest
+	treeRoot        string
+	treeDigest      uint64
+	treeSeeded      bool
+	treeScan        panelScan[uint64]
+	reloadScan      panelScan[[]workspace.Node]
+	reloadPendingAt time.Time
+	reloadRoot      string
+	lastDaemonSeq   uint64
+	csvValid        bool
+	csvDocID        int
+	csvSavedRev     workspace.DiskRevision
+	csvDirty        bool
+	csvRuneCount    int
+	csvCaret        int
+	csvCanUndo      bool
+	csvCanRedo      bool
+	csvHasDelimiter bool
 }
 
 func (state *model) onReadOnlyTextEvent(event app.TextEvent) (app.TextState, error) {
@@ -108,6 +121,9 @@ func (state *model) syncDiskWatch() {
 	if state.session.Root != watch.treeRoot {
 		prevRoot := watch.treeRoot
 		watch.treeScan.stop()
+		watch.reloadScan.stop()
+		watch.reloadPendingAt = time.Time{}
+		watch.reloadRoot = ""
 		watch.treeRoot = state.session.Root
 		watch.treeDigest = 0
 		watch.treeSeeded = false
@@ -135,6 +151,7 @@ func (state *persistenceState) stopDiskWatch() {
 		watch.timer.Stop()
 	}
 	watch.treeScan.stop()
+	watch.reloadScan.stop()
 	*watch = diskWatch{}
 }
 
@@ -183,21 +200,98 @@ func computeWorkspaceTreeDigest(ctx context.Context, root string) (uint64, error
 	return h.Sum64(), err
 }
 
+func isWorkspaceImageExt(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif":
+		return true
+	}
+	return false
+}
+
+func workspaceNodesDiff(oldNodes, newNodes []workspace.Node) (changed, imageChanged bool) {
+	if len(oldNodes) == len(newNodes) {
+		same := true
+		for i := range oldNodes {
+			if oldNodes[i] != newNodes[i] {
+				same = false
+				break
+			}
+		}
+		if same {
+			return false, false
+		}
+	}
+	oldImages := make(map[string]struct{})
+	for _, n := range oldNodes {
+		if !n.Dir && isWorkspaceImageExt(n.Path) {
+			oldImages[n.Path] = struct{}{}
+		}
+	}
+	newImageCount := 0
+	for _, n := range newNodes {
+		if !n.Dir && isWorkspaceImageExt(n.Path) {
+			newImageCount++
+			if _, ok := oldImages[n.Path]; !ok {
+				return true, true
+			}
+		}
+	}
+	return true, newImageCount != len(oldImages)
+}
+
+func documentHasCSVDelimiter(watch *diskWatch, doc *session.Document) bool {
+	if doc == nil {
+		return false
+	}
+	rev := doc.SavedRevision()
+	dirty := doc.Dirty()
+	if !dirty && watch.csvValid && watch.csvDocID == doc.ID && !watch.csvDirty && watch.csvSavedRev.Same(rev) {
+		return watch.csvHasDelimiter
+	}
+	runes := doc.Editor.RuneCount()
+	caret := doc.Editor.Caret()
+	canUndo := doc.Editor.CanUndo()
+	canRedo := doc.Editor.CanRedo()
+	if dirty && watch.csvValid && watch.csvDocID == doc.ID && watch.csvDirty && watch.csvSavedRev.Same(rev) &&
+		watch.csvRuneCount == runes && watch.csvCaret == caret && watch.csvCanUndo == canUndo && watch.csvCanRedo == canRedo {
+		return watch.csvHasDelimiter
+	}
+	has := strings.ContainsAny(doc.Text(), ",\t")
+	watch.csvValid = true
+	watch.csvDocID = doc.ID
+	watch.csvSavedRev = rev
+	watch.csvDirty = dirty
+	watch.csvRuneCount = runes
+	watch.csvCaret = caret
+	watch.csvCanUndo = canUndo
+	watch.csvCanRedo = canRedo
+	watch.csvHasDelimiter = has
+	return has
+}
+
 func (state *model) drainDiskWatch() {
 	watch := &state.persistence.diskWatch
 	var activeDaemon *workspace.VaultDaemon
 	if watch.treeRoot != "" {
 		activeDaemon = workspace.PeekVaultDaemon(watch.treeRoot)
 	}
-	reloadTreeQuiet := func() {
-		if nodes, err := workspace.Scan(state.session.Root); err == nil {
-			state.session.Nodes = nodes
-			state.html.clearImages()
-			state.media.markdownPath = ""
-			state.media.markdownBlocks = nil
-			state.media.markdownInlineBlocks = nil
+	now := time.Now()
+	scheduleReload := func(delay time.Duration) {
+		if state.session.Root == "" || state.session.Root != watch.treeRoot {
+			return
 		}
-		state.refreshBacklinks()
+		target := now.Add(delay)
+		if watch.reloadPendingAt.IsZero() || target.After(watch.reloadPendingAt) {
+			watch.reloadPendingAt = target
+		}
+		if watch.timer == nil || watch.due.After(watch.reloadPendingAt) {
+			if watch.timer != nil {
+				watch.timer.Stop()
+			}
+			wait := max(time.Millisecond, time.Until(watch.reloadPendingAt))
+			watch.due = watch.reloadPendingAt
+			watch.timer = time.AfterFunc(wait, state.invalidator.Invalidate)
+		}
 	}
 	if activeDaemon != nil {
 		if !watch.treeSeeded && activeDaemon.WatcherReady() {
@@ -205,9 +299,35 @@ func (state *model) drainDiskWatch() {
 		}
 		if seq := activeDaemon.FSEventSeq(); seq != watch.lastDaemonSeq {
 			watch.lastDaemonSeq = seq
-			if state.tree.fileAction == fileActionNone && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
-				reloadTreeQuiet()
+			if state.session.Root == watch.treeRoot && watch.treeRoot != "" {
+				scheduleReload(treeReloadDebounce)
 			}
+		}
+	}
+	if !watch.reloadPendingAt.IsZero() && !now.Before(watch.reloadPendingAt) && watch.reloadScan.ready == nil &&
+		state.tree.fileAction == fileActionNone && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
+		root := state.session.Root
+		watch.reloadPendingAt = time.Time{}
+		watch.reloadRoot = root
+		watch.reloadScan.start(state.invalidator.Invalidate, func(ctx context.Context) ([]workspace.Node, error) {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return workspace.Scan(root)
+		})
+	}
+	if res, ready := watch.reloadScan.receive(); ready && res.err == nil && state.session.Root == watch.reloadRoot && watch.reloadRoot != "" {
+		changed, imageChanged := workspaceNodesDiff(state.session.Nodes, res.data)
+		if changed {
+			state.session.Nodes = res.data
+			state.tree.cacheValid = false
+			state.refreshBacklinks()
+		}
+		if imageChanged {
+			state.html.clearImages()
+			state.media.markdownPath = ""
+			state.media.markdownBlocks = nil
+			state.media.markdownInlineBlocks = nil
 		}
 	}
 	if res, ready := watch.treeScan.receive(); ready && res.err == nil && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
@@ -216,10 +336,10 @@ func (state *model) drainDiskWatch() {
 			watch.treeSeeded = true
 		} else if res.data != watch.treeDigest && state.tree.fileAction == fileActionNone {
 			watch.treeDigest = res.data
-			reloadTreeQuiet()
+			scheduleReload(0)
 		}
 	}
-	if watch.timer == nil || time.Now().Before(watch.due) {
+	if watch.timer == nil || now.Before(watch.due) {
 		return
 	}
 	watch.timer.Stop()
@@ -314,7 +434,7 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 		label := fmt.Sprintf("%s · 前 %d KiB / %.1f MiB", largePreviewText, workspace.LargePreviewSize>>10, float64(document.DiskSize())/(1<<20))
 		canvas.DrawIcon(icons.Info, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.muted)
 		canvas.Label(ellipsize(canvas, label, bar.Width-22, palette.textSize(12)), ui.Rect{X: bar.X + 20, Y: bar.Y, Width: max(0, bar.Width-20), Height: bar.Height}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
-	} else if state.labEnabled(labCSVGrid) && document.Kind == workspace.PlainKind && isTabularDataFile(document.Path) && (strings.ContainsRune(document.Text(), ',') || strings.ContainsRune(document.Text(), '\t')) {
+	} else if state.labEnabled(labCSVGrid) && document.Kind == workspace.PlainKind && isTabularDataFile(document.Path) && documentHasCSVDelimiter(&state.persistence.diskWatch, document) {
 		bar := reserve(34, palette.bar, palette.border).Inset(gfx.Insets{Left: 14, Right: 14})
 		btnW := float32(142)
 		btnRect := ui.Rect{X: bar.Right() - btnW, Y: bar.Y + 5, Width: btnW, Height: 24}

@@ -227,7 +227,7 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return result
 	}
 	if !event.Release && event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
-		!state.chrome.fileMenuOpen && !state.persistence.recentOpen && !state.panels.localHistory.open && !state.sync.conflictModal.open && !state.panels.presentation.open && !state.panels.vaultHealth.open && !state.panels.vaultGraph.open && !state.panels.manuscriptBinder.open && !state.panels.changeset.open && state.tree.fileAction != fileActionTrashConfirm && state.pendingFormatCompositionFocus().IsZero() {
+		!state.chrome.fileMenuOpen && !state.tree.itemMenu.open && !state.persistence.recentOpen && !state.panels.localHistory.open && !state.sync.conflictModal.open && !state.panels.presentation.open && !state.panels.vaultHealth.open && !state.panels.vaultGraph.open && !state.panels.manuscriptBinder.open && !state.panels.changeset.open && state.tree.fileAction != fileActionTrashConfirm && state.pendingFormatCompositionFocus().IsZero() {
 		if result := state.onShortcut(event); result.Handled {
 			return result
 		}
@@ -245,7 +245,29 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
+	if event.Target == searchID && event.Key == gfx.KeyEscape && !event.Release && state.search != nil {
+		if _, composing := state.search.Composition(); composing {
+			return gfx.EventResult{}
+		}
+		if state.search.String() != "" {
+			state.search = text.NewEditor("")
+			state.searchInput.Editor = state.search
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}
+		}
+	}
+	if !event.Release && event.Key == gfx.KeyF2 && event.Modifiers == 0 && state.session.Root != "" && state.tree.fileAction == fileActionNone && !state.tree.tabRename.open {
+		if node, ok := resolveVisibleTreeNode(state.visible, event.Target); ok && workspace.RenameAvailable() {
+			state.tree.selection = node.Path
+			state.beginFileAction(fileActionRename)
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: treeNameID}
+		}
+	}
 	if event.Target == treeNameID && state.tree.fileAction != fileActionNone {
+		if state.tree.name != nil {
+			if _, composing := state.tree.name.Composition(); composing {
+				return gfx.EventResult{}
+			}
+		}
 		switch event.Key {
 		case gfx.KeyEnter:
 			state.applyFileAction()
@@ -622,7 +644,7 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if state.palette.query != nil {
 		return gfx.EventResult{}
 	}
-	if event.Target == emptySidebarOpenID && event.Kind == gfx.PointerDown {
+	if event.Kind == gfx.PointerDown && (event.Target == emptySidebarOpenID || (state.showTabBar() && contains(state.chrome.tabBarRect, ui.Point{X: event.X, Y: event.Y}))) {
 		if focus := state.pendingCompositionFocus(); !focus.IsZero() {
 			return gfx.EventResult{Handled: true, Focus: focus}
 		}
@@ -633,6 +655,21 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if (event.Target == diskReloadID || event.Target == diskIgnoreID || event.Target == diskSaveAsID) && event.Kind == gfx.PointerDown {
 		if focus := state.pendingCompositionFocus(); !focus.IsZero() {
 			return gfx.EventResult{Focus: focus}
+		}
+	}
+	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonMiddle && !modalBlockingFileContext(state) && !state.chrome.fileMenuOpen && state.chrome.formatMenu.trigger.IsZero() && !state.tree.itemMenu.open {
+		tabIdx := -1
+		if idx, ok := event.Target.In(tabRows); ok {
+			tabIdx = idx
+		} else if idx, ok := event.Target.In(tabClose); ok {
+			tabIdx = idx
+		}
+		if tabIdx >= 0 && tabIdx < len(state.session.Tabs) {
+			if state.prepareDocumentNavigation() {
+				state.session.RequestClose(tabIdx)
+				state.resetDocumentView()
+			}
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 		}
 	}
 	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary {
@@ -959,6 +996,23 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	switch {
+	case state.showTabBar() && contains(state.chrome.tabBarRect, point):
+		capTabs := max(1, state.chrome.tabVisibleCap)
+		maxStart := max(0, len(state.session.Tabs)-capTabs)
+		if maxStart == 0 {
+			return gfx.EventResult{Handled: true}
+		}
+		delta := event.DeltaX
+		if delta == 0 {
+			delta = event.DeltaY
+		}
+		prev := state.tabStart
+		if delta > 0 {
+			state.tabStart = min(maxStart, state.tabStart+1)
+		} else if delta < 0 {
+			state.tabStart = max(0, state.tabStart-1)
+		}
+		return gfx.EventResult{Handled: true, Repaint: state.tabStart != prev}
 	case contains(state.panels.backlinks.rows, point):
 		state.panels.backlinks.scroll += event.DeltaY
 	case contains(state.tags.rows, point):

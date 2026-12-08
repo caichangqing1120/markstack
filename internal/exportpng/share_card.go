@@ -100,14 +100,24 @@ func darkSyntaxHex(hex string) string {
 // RenderShareCard renders Markdown into a curated 2x Retina social share card
 // with Paper / Parchment / Studio Dark editorial styling and optional colophon.
 func RenderShareCard(source []byte, loadImage func(string) ([]byte, error), opts ShareCardOptions) ([]byte, error) {
-	fragment, vectors, err := exporthtml.MarkdownFragmentWithVectors(source)
+	res, err := RenderShareCardResult(source, loadImage, opts)
 	if err != nil {
 		return nil, err
+	}
+	return res.PNG, nil
+}
+
+// RenderShareCardResult behaves like RenderShareCard and additionally reports
+// unclamped/rendered logical heights and whether output was clamped at MaxLogicalHeight.
+func RenderShareCardResult(source []byte, loadImage func(string) ([]byte, error), opts ShareCardOptions) (RenderResult, error) {
+	fragment, vectors, err := exporthtml.MarkdownFragmentWithVectors(source)
+	if err != nil {
+		return RenderResult{}, err
 	}
 	parseCtx := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
 	nodes, err := htmlnode.ParseFragment(bytes.NewReader(fragment), parseCtx)
 	if err != nil {
-		return nil, err
+		return RenderResult{}, err
 	}
 	root := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
 	for _, n := range nodes {
@@ -136,7 +146,9 @@ func RenderShareCard(source []byte, loadImage func(string) ([]byte, error), opts
 		footerExtra = 42.0
 	}
 	cardBottom := max(r.y+footerExtra+shareCardPad, shareOuterPad+shareCardPad*2+56)
-	totalLogicalH := min(cardBottom+shareOuterPad, float64(maxPNGHeight)/pngScale)
+	unclampedLogicalH := cardBottom + shareOuterPad
+	truncated := unclampedLogicalH > MaxLogicalHeight
+	totalLogicalH := min(unclampedLogicalH, MaxLogicalHeight)
 
 	pxW := int(math.Ceil(shareWidth * pngScale))
 	pxH := min(maxPNGHeight, max(160, int(math.Ceil(totalLogicalH*pngScale))))
@@ -168,12 +180,17 @@ func RenderShareCard(source []byte, loadImage func(string) ([]byte, error), opts
 
 	var out bytes.Buffer
 	if err := png.Encode(&out, img); err != nil {
-		return nil, err
+		return RenderResult{}, err
 	}
 	if out.Len() > maxOutput {
-		return nil, ErrTooLarge
+		return RenderResult{}, ErrTooLarge
 	}
-	return out.Bytes(), nil
+	return RenderResult{
+		PNG:            out.Bytes(),
+		LogicalHeight:  unclampedLogicalH,
+		RenderedHeight: totalLogicalH,
+		Truncated:      truncated,
+	}, nil
 }
 
 func countShareCharacters(source []byte) int {

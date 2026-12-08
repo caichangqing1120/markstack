@@ -68,6 +68,8 @@ type pageRenderer struct {
 	outlineLevels    []int
 	toc              *tableOfContents
 	leftInset        float64
+	baseColor        [3]uint8
+	hasBaseColor     bool
 	cjkVisualSpacing bool
 	punctOpts        cjktype.Options
 	docLang          string
@@ -100,6 +102,13 @@ func (printer *pageRenderer) contentX() float64 { return printer.margin + printe
 
 func (printer *pageRenderer) contentWidth() float64 { return max(1, printer.width()-printer.leftInset) }
 
+func (printer *pageRenderer) baseTextColor() (int, int, int) {
+	if printer != nil && printer.hasBaseColor {
+		return int(printer.baseColor[0]), int(printer.baseColor[1]), int(printer.baseColor[2])
+	}
+	return 41, 50, 56
+}
+
 type registeredImage struct {
 	name    string
 	size    image.Point
@@ -113,7 +122,8 @@ type preparedImage struct {
 }
 
 type tableCell struct {
-	value      string
+	header     bool
+	align      string
 	textHeight float64
 	images     []preparedImage
 	flow       *inlineFlow
@@ -124,6 +134,9 @@ type inlineStyle struct {
 	underline, highlight, strike bool
 	vertical                     int
 	color                        [3]uint8
+	hasColor                     bool
+	bgColor                      [3]uint8
+	hasBgColor                   bool
 	link                         string
 }
 
@@ -200,9 +213,12 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	}
 	pdf.SetMargins(printer.margin, printer.effectiveTop(), printer.margin)
 	pdf.SetAutoPageBreak(true, printer.effectiveBottom())
-	pdfTitle := "墨栈导出"
-	if docLang == "en" {
-		pdfTitle = "MarkStack Export"
+	pdfTitle := strings.Join(strings.Fields(options.Title), " ")
+	if pdfTitle == "" {
+		pdfTitle = "墨栈导出"
+		if docLang == "en" {
+			pdfTitle = "MarkStack Export"
+		}
 	}
 	pdf.SetTitle(pdfTitle, true)
 	pdf.SetCreator("MarkStack", true)
@@ -401,7 +417,8 @@ func (printer *pageRenderer) textWithFont(fontFamily, value string, size, lineHe
 		return printer.pdf.Error()
 	}
 	printer.ensureFont(fontFamily, size)
-	printer.pdf.SetTextColor(41, 50, 56)
+	r, g, b := printer.baseTextColor()
+	printer.pdf.SetTextColor(r, g, b)
 	printer.pdf.SetX(printer.contentX())
 	if err := printer.multiCell(printer.contentWidth(), lineHeight, value, false); err != nil {
 		return err
@@ -491,73 +508,29 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 			return err
 		}
 	case atom.Ul, atom.Ol:
-		number := 1
-		if node.DataAtom == atom.Ol {
-			for _, attribute := range node.Attr {
-				if attribute.Key == "start" {
-					if start, err := strconv.Atoi(attribute.Val); err == nil && start > 0 {
-						number = start
-					}
-				}
-			}
-		}
-		for child := node.FirstChild; child != nil; child = child.NextSibling {
-			if child.DataAtom != atom.Li {
-				continue
-			}
-			prefix := "• "
-			if node.DataAtom == atom.Ol {
-				prefix = strconv.Itoa(number) + ". "
-				number++
-			}
-			if printer.hasVector(child) || hasExtendedStyle(child) {
-				inset := float64(depth) * 6
-				if err := printer.formatted(child, printer.contentX()+inset, max(1, printer.contentWidth()-inset), printer.bodySize, prefix, 0); err != nil {
-					return err
-				}
-				continue
-			}
-			printer.ensureFont(printer.bodyFontName(), printer.bodySize)
-			printer.pdf.SetX(printer.contentX() + float64(depth)*6)
-			if err := printer.multiCell(max(1, printer.contentWidth()-float64(depth)*6), 6*printer.lineScale, prefix+strings.TrimSpace(visible(child)), false); err != nil {
-				return err
-			}
-		}
-		printer.pdf.Ln(3)
+		return printer.list(node, depth)
 	case atom.Blockquote:
-		printer.ensureFont(printer.bodyFontName(), printer.bodySize)
-		printer.pdf.SetTextColor(88, 100, 106)
-		firstPage, firstY := printer.pdf.PageNo(), printer.pdf.GetY()
-		printer.pdf.SetX(printer.contentX() + 7)
-		var err error
-		if printer.hasVector(node) || hasExtendedStyle(node) {
-			err = printer.formatted(node, printer.contentX()+7, max(1, printer.contentWidth()-7), printer.bodySize, "", 0)
-		} else {
-			err = printer.multiCell(max(1, printer.contentWidth()-7), 6*printer.lineScale, strings.TrimSpace(visible(node)), false)
-		}
-		if err != nil {
+		return printer.blockquote(node, depth)
+	case atom.Details:
+		if err := printer.blocks(node, depth); err != nil {
 			return err
 		}
-		lastPage, lastY := printer.pdf.PageNo(), printer.pdf.GetY()
-		printer.pdf.SetDrawColor(118, 162, 182)
-		printer.pdf.SetLineWidth(0.7)
-		for page := firstPage; page <= lastPage; page++ {
-			printer.pdf.SetPage(page)
-			top, bottom := printer.margin, printer.bottom()
-			if page == firstPage {
-				top = firstY
-			}
-			if page == lastPage {
-				bottom = lastY
-			}
-			if bottom > top {
-				printer.pdf.Line(printer.contentX()+1, top, printer.contentX()+1, bottom)
+		printer.pdf.Ln(2)
+	case atom.Summary:
+		prefix := "▸ "
+		if node.Parent != nil && node.Parent.DataAtom == atom.Details {
+			for _, attr := range node.Parent.Attr {
+				if strings.EqualFold(attr.Key, "open") {
+					prefix = "▾ "
+					break
+				}
 			}
 		}
-		printer.pdf.SetPage(lastPage)
-		printer.activeFont = ""
-		printer.pdf.SetXY(printer.contentX(), lastY)
-		printer.pdf.Ln(3)
+		var children []*htmlnode.Node
+		for c := node.FirstChild; c != nil; c = c.NextSibling {
+			children = append(children, c)
+		}
+		return printer.renderInlineNodes(children, printer.contentX(), printer.contentWidth(), printer.bodySize, prefix, 1.5, inlineStyle{bold: true})
 	case atom.Pre:
 		if handled, err := printer.highlightedPre(node); handled {
 			return err
@@ -640,4 +613,245 @@ func (printer *pageRenderer) paragraph(node *htmlnode.Node) error {
 func (printer *pageRenderer) formatted(node *htmlnode.Node, x, width, size float64, prefix string, after float64) error {
 	flow := inlineFlow{printer: printer, x: x, limit: width, size: size}
 	return flow.render(node, prefix, after)
+}
+
+func (printer *pageRenderer) isBlockNode(node *htmlnode.Node) bool {
+	if node == nil || node.Type != htmlnode.ElementNode {
+		return false
+	}
+	if node.Data == "markstack-toc" {
+		return true
+	}
+	if vector := printer.vector(node); vector != nil {
+		return !vector.inline
+	}
+	switch node.DataAtom {
+	case atom.P, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6,
+		atom.Ul, atom.Ol, atom.Blockquote, atom.Pre, atom.Table,
+		atom.Div, atom.Hr, atom.Section, atom.Article, atom.Details,
+		atom.Summary, atom.Figure, atom.Figcaption:
+		return true
+	}
+	return false
+}
+
+func (printer *pageRenderer) renderInlineNodes(nodes []*htmlnode.Node, x, width, size float64, prefix string, after float64, baseStyle inlineStyle) error {
+	// Trim trailing whitespace-only text nodes so tight lists/quotes don't emit blank lines before nested blocks.
+	for len(nodes) > 0 && nodes[len(nodes)-1].Type == htmlnode.TextNode && strings.TrimSpace(nodes[len(nodes)-1].Data) == "" {
+		nodes = nodes[:len(nodes)-1]
+	}
+	flow := inlineFlow{printer: printer, x: x, limit: max(1, width), size: size}
+	printer.ensureFont(flow.glyphFont(baseStyle), size)
+	for _, value := range prefix {
+		flow.add(value, baseStyle)
+	}
+	for i, child := range nodes {
+		if i == len(nodes)-1 && child.Type == htmlnode.TextNode {
+			trimmed := strings.TrimRight(child.Data, "\r\n")
+			if err := validatePDFText(trimmed); err != nil {
+				return err
+			}
+			for _, value := range trimmed {
+				flow.add(value, baseStyle)
+			}
+			continue
+		}
+		if err := flow.collect(child, baseStyle); err != nil {
+			return err
+		}
+	}
+	flow.flush(false)
+	if flow.content {
+		printer.pdf.Ln(after)
+	}
+	return printer.pdf.Error()
+}
+
+func (printer *pageRenderer) list(node *htmlnode.Node, depth int) error {
+	number := 1
+	if node.DataAtom == atom.Ol {
+		for _, attribute := range node.Attr {
+			if attribute.Key == "start" {
+				if start, err := strconv.Atoi(attribute.Val); err == nil && start > 0 {
+					number = start
+				}
+			}
+		}
+	}
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.DataAtom != atom.Li {
+			continue
+		}
+		prefix := "• "
+		if node.DataAtom == atom.Ol {
+			prefix = strconv.Itoa(number) + ". "
+			number++
+		}
+		if err := printer.listItem(child, prefix, depth); err != nil {
+			return err
+		}
+	}
+	if depth == 0 {
+		printer.pdf.Ln(3)
+	}
+	return printer.pdf.Error()
+}
+
+func (printer *pageRenderer) listItem(item *htmlnode.Node, prefix string, depth int) error {
+	pendingPrefix := prefix
+	var inlineRun []*htmlnode.Node
+	flushInline := func(after float64) error {
+		if len(inlineRun) == 0 {
+			return nil
+		}
+		err := printer.renderInlineNodes(inlineRun, printer.contentX(), printer.contentWidth(), printer.bodySize, pendingPrefix, after, inlineStyle{})
+		pendingPrefix = ""
+		inlineRun = inlineRun[:0]
+		return err
+	}
+	hasMoreContent := func(from *htmlnode.Node) bool {
+		for s := from; s != nil; s = s.NextSibling {
+			if s.Type == htmlnode.TextNode && strings.TrimSpace(s.Data) == "" {
+				continue
+			}
+			return true
+		}
+		return false
+	}
+	for child := item.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == htmlnode.TextNode && len(inlineRun) == 0 && strings.TrimSpace(child.Data) == "" {
+			continue
+		}
+		if printer.isBlockNode(child) {
+			if err := flushInline(0); err != nil {
+				return err
+			}
+			if child.DataAtom == atom.P && pendingPrefix != "" {
+				after := 0.0
+				if hasMoreContent(child.NextSibling) {
+					after = 1.5
+				}
+				if err := printer.formatted(child, printer.contentX(), printer.contentWidth(), printer.bodySize, pendingPrefix, after); err != nil {
+					return err
+				}
+				pendingPrefix = ""
+				continue
+			}
+			if pendingPrefix != "" {
+				if err := printer.renderInlineNodes(nil, printer.contentX(), printer.contentWidth(), printer.bodySize, strings.TrimRight(pendingPrefix, " "), 0, inlineStyle{}); err != nil {
+					return err
+				}
+				pendingPrefix = ""
+			}
+			prevInset := printer.leftInset
+			printer.leftInset = min(prevInset+6, printer.width()/2)
+			err := printer.block(child, depth+1)
+			printer.leftInset = prevInset
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		inlineRun = append(inlineRun, child)
+	}
+	if err := flushInline(0); err != nil {
+		return err
+	}
+	if pendingPrefix != "" {
+		return printer.renderInlineNodes(nil, printer.contentX(), printer.contentWidth(), printer.bodySize, strings.TrimRight(pendingPrefix, " "), 0, inlineStyle{})
+	}
+	return nil
+}
+
+func (printer *pageRenderer) blockquote(node *htmlnode.Node, depth int) error {
+	pdf := printer.pdf
+	if pdf.GetY()+6*printer.lineScale > printer.bottom() {
+		pdf.AddPage()
+	}
+	firstPage, firstY := pdf.PageNo(), pdf.GetY()
+	barX := printer.contentX() + 1
+	prevInset := printer.leftInset
+	prevColor, prevHasColor := printer.baseColor, printer.hasBaseColor
+	printer.leftInset = min(prevInset+7, printer.width()/2)
+	printer.baseColor, printer.hasBaseColor = [3]uint8{88, 100, 106}, true
+	defer func() {
+		printer.leftInset = prevInset
+		printer.baseColor, printer.hasBaseColor = prevColor, prevHasColor
+	}()
+
+	var inlineRun []*htmlnode.Node
+	flushInline := func(after float64) error {
+		if len(inlineRun) == 0 {
+			return nil
+		}
+		err := printer.renderInlineNodes(inlineRun, printer.contentX(), printer.contentWidth(), printer.bodySize, "", after, inlineStyle{})
+		inlineRun = inlineRun[:0]
+		return err
+	}
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == htmlnode.TextNode && len(inlineRun) == 0 && strings.TrimSpace(child.Data) == "" {
+			continue
+		}
+		if printer.isBlockNode(child) {
+			if err := flushInline(2); err != nil {
+				return err
+			}
+			if err := printer.block(child, depth+1); err != nil {
+				return err
+			}
+			continue
+		}
+		inlineRun = append(inlineRun, child)
+	}
+	if err := flushInline(0); err != nil {
+		return err
+	}
+
+	lastPage, lastY := pdf.PageNo(), pdf.GetY()
+	barBottom := lastY
+	if last := lastElementChild(node); last != nil && last.DataAtom == atom.P {
+		if lastPage == firstPage {
+			barBottom = max(firstY, lastY-3)
+		} else {
+			barBottom = max(printer.effectiveTop(), lastY-3)
+		}
+	}
+	pdf.SetDrawColor(118, 162, 182)
+	pdf.SetLineWidth(0.7)
+	for page := firstPage; page <= lastPage; page++ {
+		pdf.SetPage(page)
+		top, bottom := printer.effectiveTop(), printer.bottom()
+		if page == firstPage {
+			top = firstY
+		}
+		if page == lastPage {
+			bottom = barBottom
+		}
+		if bottom > top {
+			pdf.Line(barX, top, barX, bottom)
+		}
+	}
+	pdf.SetPage(lastPage)
+	printer.activeFont = ""
+	pdf.SetXY(barX-1, barBottom)
+	pdf.Ln(3)
+	return pdf.Error()
+}
+
+func lastElementChild(node *htmlnode.Node) *htmlnode.Node {
+	for c := node.LastChild; c != nil; c = c.PrevSibling {
+		if c.Type == htmlnode.ElementNode {
+			return c
+		}
+	}
+	return nil
+}
+
+func nextElementSibling(node *htmlnode.Node) *htmlnode.Node {
+	for s := node.NextSibling; s != nil; s = s.NextSibling {
+		if s.Type == htmlnode.ElementNode {
+			return s
+		}
+	}
+	return nil
 }

@@ -38,6 +38,7 @@ type documentRenderer struct{}
 
 func (documentRenderer) RegisterFuncs(register renderer.NodeRendererFuncRegisterer) {
 	register.Register(kindPDFContents, renderPDFContents)
+	registerSafeDetailsRenderer(register)
 	register.Register(kindVector, func(writer util.BufWriter, _ []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil

@@ -63,23 +63,35 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 			}
 		}
 	}
-	if printer.hasVector(node) || hasExtendedStyle(node) {
-		flow := inlineFlow{printer: printer, fontFamily: "Unicode", x: printer.contentX(), limit: printer.contentWidth(), size: size, onFirstLine: mark, center: centered}
-		return flow.render(node, "", 2)
-	}
-	if title != "" && printer.pdf.GetY()+lineHeight > printer.bottom() {
-		printer.pdf.AddPage()
-	}
-	mark()
-	if centered {
-		printer.ensureFont("Unicode", size)
-		printer.pdf.SetTextColor(41, 50, 56)
-		printer.pdf.SetX(printer.contentX())
-		printer.pdf.MultiCell(printer.contentWidth(), lineHeight, strings.TrimSpace(visible(node)), "", "C", false)
-		printer.pdf.Ln(2)
+	if title == "" && !printer.hasVector(node) {
 		return printer.pdf.Error()
 	}
-	return printer.textWithFont("Unicode", visible(node), size, lineHeight, 2)
+	measure := inlineFlow{printer: printer, fontFamily: "Unicode", x: printer.contentX(), limit: printer.contentWidth(), size: size, measureOnly: true, center: centered}
+	printer.ensureFont("Unicode", size)
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if err := measure.collect(child, inlineStyle{}); err != nil {
+			return err
+		}
+	}
+	measure.flush(false)
+	headingH := 0.0
+	for _, line := range measure.lines {
+		up, down := measure.lineMetrics(line)
+		headingH += up + down
+	}
+	if headingH == 0 {
+		headingH = lineHeight
+	}
+	// Keep-with-next orphan protection: avoid stranding a heading alone at the bottom of a page.
+	needed := headingH
+	if title != "" && nextElementSibling(node) != nil {
+		needed += 2 + 6*printer.lineScale
+	}
+	if printer.pdf.GetY() > printer.effectiveTop()+4 && printer.pdf.GetY()+needed > printer.bottom() {
+		printer.pdf.AddPage()
+	}
+	flow := inlineFlow{printer: printer, fontFamily: "Unicode", x: printer.contentX(), limit: printer.contentWidth(), size: size, onFirstLine: mark, center: centered}
+	return flow.render(node, "", 2)
 }
 
 func (printer *pageRenderer) indexTOC(main *htmlnode.Node, auto bool) error {

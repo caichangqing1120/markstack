@@ -396,11 +396,29 @@ func TestRenderPDFRejectsInvalidSourceAndMissingFont(t *testing.T) {
 	}
 }
 
-func TestRenderRichHTMLRejectsTableRowTooTallForPage(t *testing.T) {
-	source := "<table><tr><td>" + strings.Repeat("超长内容", 1800) + "</td></tr></table>"
+func TestRenderRichHTMLSplitsTallTableRowAcrossPagesAndRejectsUnfitColumns(t *testing.T) {
+	const repeats = 1800
+	source := "<table><tr><td>" + strings.Repeat("超长内容", repeats) + "</td></tr></table>"
 	data, err := RenderRichHTML([]byte(source), nil, testFont(t))
-	if !errors.Is(err, ErrLayout) || data != nil {
-		t.Fatalf("oversized table row produced PDF=%d bytes, error=%v", len(data), err)
+	if err != nil || !bytes.HasPrefix(data, []byte("%PDF-")) {
+		t.Fatalf("tall table row failed to split gracefully: len=%d err=%v", len(data), err)
+	}
+	parsed := inspectPDF(t, data)
+	if len(parsed.pages) < 2 {
+		t.Fatalf("expected tall table row to span multiple pages, got %d", len(parsed.pages))
+	}
+	var all strings.Builder
+	for _, runs := range parsed.pageTexts {
+		all.WriteString(strings.Join(runs, ""))
+	}
+	if got := strings.Count(all.String(), "超长内容"); got != repeats {
+		t.Fatalf("split tall table row preserved %d repeats, want %d", got, repeats)
+	}
+
+	// Truly unlayoutable table (60 columns => width <= 4mm padding) still returns ErrLayout.
+	tooWide := "<table><tr>" + strings.Repeat("<td>x</td>", 60) + "</tr></table>"
+	if bad, err := RenderRichHTML([]byte(tooWide), nil, testFont(t)); !errors.Is(err, ErrLayout) || bad != nil {
+		t.Fatalf("60-column table produced len=%d err=%v, want ErrLayout", len(bad), err)
 	}
 }
 

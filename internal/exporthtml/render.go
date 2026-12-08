@@ -53,6 +53,10 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #dce2e6;padding
 img{display:block;max-width:100%;height:auto;margin:12px 0}.missing-image,.unsupported{color:#657179}.unsupported pre{white-space:pre-wrap}
 a{color:#20779a}del{color:#69747a}
 mark{background:#ffebaa;color:inherit;border-radius:.2em;padding:0 .12em}u{text-underline-offset:.14em}sub,sup{font-size:.78em;line-height:0}
+kbd{display:inline-block;padding:1px 5px;font-family:ui-monospace,SFMono-Regular,monospace;font-size:.86em;line-height:1.3;color:#293238;background:#f3f5f6;border:1px solid #cbd3d8;border-bottom-width:2px;border-radius:4px}
+main details{margin:0 0 1em;padding:8px 14px;border:1px solid #dce2e6;border-radius:8px;background:#fafbfc}
+main details>summary{cursor:pointer;font-weight:600;margin:-2px 0;user-select:none}
+main details[open]>summary{margin-bottom:8px}
 .callout{border-left:4px solid var(--accent);border-radius:8px;background:var(--tint);padding:10px 16px;margin:0 0 1em}
 .callout-title{color:var(--accent);margin:0 0 .4em}.callout>:last-child{margin-bottom:0}
 .callout-note{--accent:#1e5fa6;--tint:#eff6ff}.callout-tip{--accent:#1a7344;--tint:#ecf8f0}
@@ -71,6 +75,7 @@ var allowedTags = map[string]atom.Atom{
 	"a": atom.A, "table": atom.Table, "thead": atom.Thead, "tbody": atom.Tbody,
 	"tr": atom.Tr, "th": atom.Th, "td": atom.Td, "hr": atom.Hr, "br": atom.Br,
 	"u": atom.U, "mark": atom.Mark, "sub": atom.Sub, "sup": atom.Sup, "div": atom.Div, "span": atom.Span,
+	"kbd": atom.Kbd, "details": atom.Details, "summary": atom.Summary,
 }
 
 type imageValue struct {
@@ -140,6 +145,7 @@ func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error
 	source = normalizeWikiSyntaxForExport(source)
 	source, root := parseCenteredHeadings(source, markdownParser.Parser())
 	markPDFContents(root, source)
+	promoteSafeDetailsBlocks(root, source)
 	raw := rawHTML(root, source)
 	vectors, err := collectVectors(root, source, limit)
 	if err != nil {
@@ -325,8 +331,10 @@ func (filter *sanitizer) append(parent, source *htmlnode.Node) error {
 	kind, ok := allowedTags[tag]
 	if !filter.markdown {
 		switch kind {
-		case atom.U, atom.Mark, atom.Sub, atom.Sup, atom.Div, atom.Span:
+		case atom.U, atom.Mark, atom.Sub, atom.Sup, atom.Div:
 			ok = false
+		case atom.Span:
+			ok = sanitizeSpanStyle(attribute(source, "style")) != ""
 		}
 	}
 	if !ok {
@@ -368,6 +376,24 @@ func (filter *sanitizer) append(parent, source *htmlnode.Node) error {
 	if tag == "ol" {
 		if start, err := strconv.Atoi(attribute(source, "start")); err == nil && start > 0 && start <= 100000 {
 			clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "start", Val: strconv.Itoa(start)})
+		}
+	}
+	if tag == "span" && strings.EqualFold(source.Data, "span") {
+		if safeStyle := sanitizeSpanStyle(attribute(source, "style")); safeStyle != "" {
+			clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "style", Val: safeStyle})
+		}
+	}
+	if tag == "details" {
+		for _, entry := range source.Attr {
+			if strings.EqualFold(entry.Key, "open") {
+				clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "open", Val: ""})
+				break
+			}
+		}
+	}
+	if tag == "th" || tag == "td" {
+		if align := sanitizeTableCellAlign(source); align != "" {
+			clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "style", Val: "text-align:" + align})
 		}
 	}
 	parent.AppendChild(clean)
@@ -488,6 +514,116 @@ func attribute(node *htmlnode.Node, name string) string {
 		}
 	}
 	return ""
+}
+
+// sanitizeSpanStyle allows strictly validated color and background-color CSS
+// declarations on <span> elements, emitting only canonical #rrggbb values so
+// url(), expression(), scripts, and arbitrary properties can never pass through.
+func sanitizeSpanStyle(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > 256 {
+		return ""
+	}
+	lower := strings.ToLower(trimmed)
+	for _, forbidden := range []string{"url(", "expression(", "javascript:", "vbscript:", "data:", "@import", "/*", "\\", "<", ">", `"`, "'", "behavior", "-moz-binding"} {
+		if strings.Contains(lower, forbidden) {
+			return ""
+		}
+	}
+	var fg, bg string
+	for decl := range strings.SplitSeq(trimmed, ";") {
+		decl = strings.TrimSpace(decl)
+		if decl == "" {
+			continue
+		}
+		key, val, ok := strings.Cut(decl, ":")
+		if !ok {
+			continue
+		}
+		prop := strings.ToLower(strings.TrimSpace(key))
+		if prop != "color" && prop != "background-color" {
+			continue
+		}
+		hex, valid := normalizeSafeSpanColor(val)
+		if !valid {
+			return ""
+		}
+		if prop == "color" {
+			fg = hex
+		} else {
+			bg = hex
+		}
+	}
+	switch {
+	case fg != "" && bg != "":
+		return "color:" + fg + ";background-color:" + bg
+	case fg != "":
+		return "color:" + fg
+	case bg != "":
+		return "background-color:" + bg
+	default:
+		return ""
+	}
+}
+
+func normalizeSafeSpanColor(raw string) (string, bool) {
+	if hex, ok := markdownsyntax.NormalizeSafeCSSColor(raw); ok {
+		return hex, true
+	}
+	s := strings.ToLower(strings.TrimSpace(raw))
+	switch s {
+	case "black":
+		return "#000000", true
+	case "white":
+		return "#ffffff", true
+	}
+	if strings.HasPrefix(s, "rgb(") && strings.HasSuffix(s, ")") {
+		parts := strings.Split(s[4:len(s)-1], ",")
+		if len(parts) != 3 {
+			return "", false
+		}
+		var channels [3]int
+		for i, p := range parts {
+			p = strings.TrimSpace(p)
+			if p == "" || len(p) > 3 {
+				return "", false
+			}
+			for j := 0; j < len(p); j++ {
+				if p[j] < '0' || p[j] > '9' {
+					return "", false
+				}
+			}
+			v, err := strconv.Atoi(p)
+			if err != nil || v < 0 || v > 255 {
+				return "", false
+			}
+			channels[i] = v
+		}
+		return fmt.Sprintf("#%02x%02x%02x", channels[0], channels[1], channels[2]), true
+	}
+	return "", false
+}
+
+func sanitizeTableCellAlign(node *htmlnode.Node) string {
+	normalize := func(v string) string {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "left", "center", "right":
+			return strings.ToLower(strings.TrimSpace(v))
+		default:
+			return ""
+		}
+	}
+	if style := attribute(node, "style"); style != "" {
+		for decl := range strings.SplitSeq(style, ";") {
+			k, v, ok := strings.Cut(decl, ":")
+			if ok && strings.EqualFold(strings.TrimSpace(k), "text-align") {
+				if align := normalize(v); align != "" {
+					return align
+				}
+			}
+		}
+	}
+	return normalize(attribute(node, "align"))
 }
 
 func rawHTML(root ast.Node, source []byte) []string {

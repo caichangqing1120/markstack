@@ -16,7 +16,8 @@ import (
 const (
 	emuPerTwip  = 635
 	emuPerPixel = 9525
-	pageHeight  = 12960
+	// A4 printable height: 16838 - 2*1440 = 13958 twips.
+	pageHeight = 13958
 )
 
 type picture struct {

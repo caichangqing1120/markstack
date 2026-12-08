@@ -80,7 +80,7 @@ func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), ve
 	doc.relationship("styles", "styles.xml", false)
 	doc.relationship("numbering", "numbering.xml", false)
 	doc.blocks(root, blockContext{width: pageWidth})
-	doc.body.write(`<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`)
+	doc.body.write(`<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`)
 	doc.rels.write(`</Relationships>`)
 	return doc.pack()
 }
@@ -171,7 +171,7 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 				}
 			}
 			switch node.DataAtom {
-			case atom.P, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Pre, atom.Hr:
+			case atom.P, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Pre, atom.Hr, atom.Summary:
 				closeParagraph()
 				if node.DataAtom == atom.P {
 					if pic, vec, ok := doc.singleParagraphVector(node); ok {
@@ -205,6 +205,8 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 				}
 				if ctx.alert != "" && attribute(node, "class") == "callout-title" {
 					format.bold, format.color = true, ctx.alert
+				} else if node.DataAtom == atom.Summary {
+					format.bold = true
 				}
 				line.children(node, format)
 				if bookmark != nil {
@@ -212,7 +214,7 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 				}
 				doc.body.write(`</w:p>`)
 				continue
-			case atom.Ul, atom.Ol, atom.Table, atom.Blockquote, atom.Div, atom.Section, atom.Article, atom.Main, atom.Figure, atom.Figcaption:
+			case atom.Ul, atom.Ol, atom.Table, atom.Blockquote, atom.Div, atom.Section, atom.Article, atom.Main, atom.Figure, atom.Figcaption, atom.Details:
 				closeParagraph()
 				switch node.DataAtom {
 				case atom.Ul, atom.Ol, atom.Table:

@@ -82,11 +82,11 @@ func (flow *inlineFlow) collect(node *htmlnode.Node, style inlineStyle) error {
 		flow.flush(false)
 	}
 	switch node.DataAtom {
-	case atom.Strong:
+	case atom.Strong, atom.B:
 		style.bold = true
-	case atom.Em:
+	case atom.Em, atom.I:
 		style.italic = true
-	case atom.Code:
+	case atom.Code, atom.Kbd:
 		style.code = true
 	case atom.U:
 		style.underline = true
@@ -96,8 +96,10 @@ func (flow *inlineFlow) collect(node *htmlnode.Node, style inlineStyle) error {
 		style.vertical = -1
 	case atom.Sup:
 		style.vertical = 1
-	case atom.Del:
+	case atom.Del, atom.S:
 		style.strike = true
+	case atom.Span:
+		applySpanInlineColors(node, &style)
 	case atom.A:
 		for _, attribute := range node.Attr {
 			if attribute.Key == "href" && safePDFLink(attribute.Val) {
@@ -143,7 +145,30 @@ func (flow *inlineFlow) append(glyph inlineGlyph) {
 			flow.width += gapMM
 		}
 	}
-	for len(flow.line) > 0 && flow.width+glyph.width > flow.effectiveLimit() {
+	isCJK := isCJKBreakRune(glyph.value)
+	markNonCJKToCJKBreak := func() {
+		if len(flow.line) > 0 && isCJK && !cjktype.IsLineStartForbidden(glyph.value) {
+			prev := flow.line[len(flow.line)-1].value
+			if !unicode.IsSpace(prev) && !isCJKBreakRune(prev) {
+				flow.lastBreak = len(flow.line)
+			}
+		}
+	}
+	exceedsLimit := func() bool {
+		limit := flow.effectiveLimit()
+		if flow.width+glyph.width <= limit {
+			return false
+		}
+		if flow.printer == nil || flow.printer.punctOpts.Mode == cjktype.ModeOff {
+			return true
+		}
+		candidate := make([]inlineGlyph, len(flow.line)+1)
+		copy(candidate, flow.line)
+		candidate[len(flow.line)] = glyph
+		return flow.lineVisualWidth(candidate) > limit
+	}
+	markNonCJKToCJKBreak()
+	for len(flow.line) > 0 && exceedsLimit() {
 		split := flow.lastBreak
 		if split == 0 {
 			split = len(flow.line)
@@ -164,20 +189,31 @@ func (flow *inlineFlow) append(glyph inlineGlyph) {
 			flow.line = flow.line[1:]
 		}
 		flow.remeasure()
+		markNonCJKToCJKBreak()
 	}
 	flow.line = append(flow.line, glyph)
 	flow.width += glyph.width
-	if unicode.IsSpace(glyph.value) || editorcore.IsCJKLetter(glyph.value) || cjktype.IsCJKPunct(glyph.value) {
+	if unicode.IsSpace(glyph.value) || editorcore.IsCJKLetter(glyph.value) || (cjktype.IsCJKPunct(glyph.value) && !cjktype.IsLineEndForbidden(glyph.value)) {
 		flow.lastBreak = len(flow.line)
 	}
 	flow.content = true
 }
 
+func isCJKBreakRune(r rune) bool {
+	return editorcore.IsCJKLetter(r) || cjktype.IsCJKPunct(r)
+}
+
 func (flow *inlineFlow) remeasure() {
 	flow.width, flow.lastBreak = 0, 0
 	for index, glyph := range flow.line {
+		if index > 0 && isCJKBreakRune(glyph.value) && !cjktype.IsLineStartForbidden(glyph.value) {
+			prev := flow.line[index-1].value
+			if !unicode.IsSpace(prev) && !isCJKBreakRune(prev) {
+				flow.lastBreak = index
+			}
+		}
 		flow.width += glyph.width + glyph.adjustMM
-		if unicode.IsSpace(glyph.value) || editorcore.IsCJKLetter(glyph.value) || cjktype.IsCJKPunct(glyph.value) {
+		if unicode.IsSpace(glyph.value) || editorcore.IsCJKLetter(glyph.value) || (cjktype.IsCJKPunct(glyph.value) && !cjktype.IsLineEndForbidden(glyph.value)) {
 			flow.lastBreak = index + 1
 		}
 	}
@@ -220,10 +256,7 @@ func (flow *inlineFlow) draw(line []inlineGlyph) {
 	}
 	flow.firstLineDone = true
 	if flow.center {
-		width := float64(0)
-		for _, glyph := range line {
-			width += glyph.width + glyph.adjustMM
-		}
+		width := flow.lineVisualWidth(line)
 		x += max(0, (flow.limit-width)/2)
 	}
 	flow.drawAt(line, x, y, up)
@@ -242,58 +275,121 @@ func (flow *inlineFlow) lineMetrics(line []inlineGlyph) (up, down float64) {
 	return up, down
 }
 
+func (flow *inlineFlow) computePunctDeltas(line []inlineGlyph) []float32 {
+	if flow.printer == nil || flow.printer.punctOpts.Mode == cjktype.ModeOff || len(line) == 0 {
+		return nil
+	}
+	hasPunct := false
+	for _, g := range line {
+		if g.vector == nil && !g.style.code && cjktype.IsCJKPunct(g.value) {
+			hasPunct = true
+			break
+		}
+	}
+	if !hasPunct {
+		return nil
+	}
+	runes := make([]rune, len(line))
+	for i, g := range line {
+		runes[i] = g.value
+	}
+	return cjktype.Adjust(runes, flow.printer.punctOpts)
+}
+
+func (flow *inlineFlow) punctDeltaMM(line []inlineGlyph, deltas []float32, idx int) float64 {
+	if idx >= len(deltas) || deltas[idx] == 0 {
+		return 0
+	}
+	g := line[idx]
+	if g.vector != nil || g.style.code {
+		return 0
+	}
+	emMM := inlineSize(flow.size, g.style) * 0.352778
+	// Only compress glyphs occupying full-width advance in the active font so
+	// proportional quotes (if any font provides ~0.5em glyphs) never over-shift.
+	spare := g.width - 0.5*emMM
+	if spare <= 0 {
+		return 0
+	}
+	d := float64(deltas[idx]) * emMM
+	if -d > spare {
+		return -spare
+	}
+	return d
+}
+
+func (flow *inlineFlow) glyphAdjust(line []inlineGlyph, deltas []float32, idx int) (pre, post float64) {
+	if idx+1 < len(line) {
+		post = line[idx].adjustMM
+	}
+	d := flow.punctDeltaMM(line, deltas, idx)
+	if d == 0 {
+		return 0, post
+	}
+	switch cjktype.Classify(line[idx].value) {
+	case cjktype.PunctOpen:
+		// Opening punctuation has blank advance on its LEFT half: shift left BEFORE drawing.
+		pre = d
+	case cjktype.PunctMiddle:
+		// Centered middle dot has blank advance on both halves: split trim evenly.
+		pre = d * 0.5
+		post += d - pre
+	default:
+		// Closing / stop / comma / colon / excl punctuation has blank advance on its RIGHT half: shift left AFTER drawing.
+		post += d
+	}
+	return pre, post
+}
+
+func (flow *inlineFlow) lineVisualWidth(line []inlineGlyph) float64 {
+	deltas := flow.computePunctDeltas(line)
+	width := 0.0
+	for i, g := range line {
+		width += g.width + flow.punctDeltaMM(line, deltas, i)
+		if i+1 < len(line) {
+			width += g.adjustMM
+		}
+	}
+	return width
+}
+
 func (flow *inlineFlow) drawAt(line []inlineGlyph, x, y, up float64) {
 	pdf := flow.printer.pdf
 	baseline := y + up
 	textUp, _ := flow.printer.inlineMetrics(flow.size)
 	pdf.SetXY(x, baseline-textUp)
-	// Compute CLREQ punctuation compression deltas for this line when enabled.
-	var punctDeltas []float32
-	if flow.printer != nil && flow.printer.punctOpts.Mode != cjktype.ModeOff && len(line) > 0 {
-		hasPunct := false
-		for _, g := range line {
-			if g.vector == nil && !g.style.code && cjktype.IsCJKPunct(g.value) {
-				hasPunct = true
-				break
-			}
-		}
-		if hasPunct {
-			runes := make([]rune, len(line))
-			for i, g := range line {
-				runes[i] = g.value
-			}
-			punctDeltas = cjktype.Adjust(runes, flow.printer.punctOpts)
-		}
-	}
+	punctDeltas := flow.computePunctDeltas(line)
 	for start := 0; start < len(line); {
 		if glyph := line[start]; glyph.vector != nil {
-			x, textY := pdf.GetXY()
-			flow.printer.drawVector(glyph.vector.scene, x, baseline-glyph.vector.scene.Baseline*glyph.scale, glyph.scale)
-			pdf.SetXY(x+glyph.width, textY)
+			gx, textY := pdf.GetXY()
+			flow.printer.drawVector(glyph.vector.scene, gx, baseline-glyph.vector.scene.Baseline*glyph.scale, glyph.scale)
+			pdf.SetXY(gx+glyph.width, textY)
 			start++
 			continue
 		}
-		deltaAt := func(idx int) float64 {
-			d := line[idx].adjustMM
-			if idx < len(punctDeltas) && punctDeltas[idx] != 0 && !line[idx].style.code {
-				d += float64(punctDeltas[idx]) * inlineSize(flow.size, line[idx].style) * 0.352778 * 0.5
-			}
-			return d
-		}
+		pre, post := flow.glyphAdjust(line, punctDeltas, start)
 		end := start + 1
-		if deltaAt(start) == 0 {
-			for end < len(line) && line[end].vector == nil && line[end].style == line[start].style && deltaAt(end) == 0 {
+		if pre == 0 && post == 0 {
+			for end < len(line) && line[end].vector == nil && line[end].style == line[start].style {
+				ep, eo := flow.glyphAdjust(line, punctDeltas, end)
+				if ep != 0 || eo != 0 {
+					break
+				}
 				end++
 			}
+		}
+		if pre != 0 {
+			cx, cy := pdf.GetXY()
+			pdf.SetXY(max(0, cx+pre), cy)
 		}
 		var value strings.Builder
 		for _, glyph := range line[start:end] {
 			value.WriteRune(glyph.value)
 		}
 		flow.printer.segmentWithFont(flow.glyphFont(line[start].style), value.String(), line[start].style, flow.size)
-		if adj := deltaAt(end - 1); adj != 0 {
+		if post != 0 {
 			cx, cy := pdf.GetXY()
-			pdf.SetXY(max(flow.x, cx+adj), cy)
+			pdf.SetXY(max(0, cx+post), cy)
 		}
 		start = end
 	}
@@ -312,26 +408,30 @@ func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inl
 	}
 	printer.pdf.SetXY(originalX, originalY-shift+(size-fontSize)*.13)
 	printer.ensureFont(fontFamily, fontSize)
-	printer.pdf.SetTextColor(41, 50, 56)
+	r, g, b := printer.baseTextColor()
 	width := printer.pdf.GetStringWidth(value)
 	up, down := printer.inlineMetrics(size)
 	height := up + down
 	if style.highlight {
 		printer.pdf.SetFillColor(255, 235, 170)
 		printer.pdf.Rect(printer.pdf.GetX(), printer.pdf.GetY(), width, height, "F")
+	} else if style.hasBgColor {
+		printer.pdf.SetFillColor(int(style.bgColor[0]), int(style.bgColor[1]), int(style.bgColor[2]))
+		printer.pdf.Rect(printer.pdf.GetX(), printer.pdf.GetY(), width, height, "F")
 	} else if style.code {
-		printer.pdf.SetTextColor(80, 90, 97)
+		r, g, b = 80, 90, 97
 		printer.pdf.SetFillColor(243, 245, 246)
 		printer.pdf.Rect(printer.pdf.GetX(), printer.pdf.GetY(), width, height, "F")
 	}
 	if style.link != "" {
-		printer.pdf.SetTextColor(32, 119, 154)
+		r, g, b = 32, 119, 154
 	}
-	if style.color != ([3]uint8{}) {
-		printer.pdf.SetTextColor(int(style.color[0]), int(style.color[1]), int(style.color[2]))
+	if style.hasColor || style.color != ([3]uint8{}) {
+		r, g, b = int(style.color[0]), int(style.color[1]), int(style.color[2])
 	}
+	printer.pdf.SetTextColor(r, g, b)
 	if style.bold {
-		printer.pdf.SetDrawColor(41, 50, 56)
+		printer.pdf.SetDrawColor(r, g, b)
 		printer.pdf.SetLineWidth(0.1)
 		printer.pdf.SetTextRenderingMode(2)
 	}
@@ -348,7 +448,7 @@ func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inl
 		printer.pdf.SetTextRenderingMode(0)
 	}
 	if style.underline || style.strike {
-		printer.pdf.SetDrawColor(41, 50, 56)
+		printer.pdf.SetDrawColor(r, g, b)
 		printer.pdf.SetLineWidth(.22)
 		underlineY := originalY - shift + height*.80
 		if style.underline {
@@ -369,9 +469,43 @@ func inlineSize(size float64, style inlineStyle) float64 {
 	return size
 }
 
+func applySpanInlineColors(node *htmlnode.Node, style *inlineStyle) {
+	var raw string
+	for _, attr := range node.Attr {
+		if attr.Key == "style" {
+			raw = attr.Val
+			break
+		}
+	}
+	if raw == "" {
+		return
+	}
+	for decl := range strings.SplitSeq(raw, ";") {
+		key, val, ok := strings.Cut(decl, ":")
+		if !ok {
+			continue
+		}
+		val = strings.TrimSpace(val)
+		if len(val) != 7 || val[0] != '#' {
+			continue
+		}
+		rgb := parseHexRGB(val[1:])
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "color":
+			style.color = rgb
+			style.hasColor = true
+		case "background-color":
+			style.bgColor = rgb
+			style.hasBgColor = true
+		}
+	}
+}
+
 func hasExtendedStyle(node *htmlnode.Node) bool {
 	switch node.DataAtom {
-	case atom.U, atom.Mark, atom.Sub, atom.Sup:
+	case atom.U, atom.Mark, atom.Sub, atom.Sup,
+		atom.Strong, atom.B, atom.Em, atom.I,
+		atom.Code, atom.Kbd, atom.A, atom.Del, atom.S, atom.Span:
 		return true
 	}
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
@@ -380,6 +514,37 @@ func hasExtendedStyle(node *htmlnode.Node) bool {
 		}
 	}
 	return false
+}
+
+func tableCellAlign(cell *htmlnode.Node) string {
+	normalize := func(v string) string {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "left", "center", "right":
+			return strings.ToLower(strings.TrimSpace(v))
+		default:
+			return ""
+		}
+	}
+	for _, attr := range cell.Attr {
+		if attr.Key == "style" {
+			for decl := range strings.SplitSeq(attr.Val, ";") {
+				k, v, ok := strings.Cut(decl, ":")
+				if ok && strings.EqualFold(strings.TrimSpace(k), "text-align") {
+					if align := normalize(v); align != "" {
+						return align
+					}
+				}
+			}
+		}
+	}
+	for _, attr := range cell.Attr {
+		if attr.Key == "align" {
+			if align := normalize(attr.Val); align != "" {
+				return align
+			}
+		}
+	}
+	return ""
 }
 
 func safePDFLink(value string) bool {
@@ -424,93 +589,206 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 		return nil
 	}
 	width := printer.contentWidth() / float64(columns)
-	size, lineHeight := printer.bodySize-1, 5*printer.lineScale
+	if width <= 4 {
+		return ErrLayout
+	}
+	size := printer.bodySize - 1
 	bodyFont := printer.bodyFontName()
 	printer.ensureFont(bodyFont, size)
-	printer.pdf.SetTextColor(41, 50, 56)
-	printer.pdf.SetDrawColor(220, 226, 230)
-	printer.pdf.SetLineWidth(0.2)
+	maxImgH := min(80.0, max(1.0, printer.height()-6))
 	for _, row := range rows {
 		var cells []tableCell
 		height := 8.0
 		for cell := row.FirstChild; cell != nil; cell = cell.NextSibling {
-			if cell.DataAtom == atom.Th || cell.DataAtom == atom.Td {
-				entry := tableCell{value: strings.TrimSpace(visible(cell))}
-				printer.ensureFont(bodyFont, size)
-				if printer.hasVector(cell) || hasExtendedStyle(cell) {
-					flow := &inlineFlow{printer: printer, fontFamily: bodyFont, limit: width - 4, size: size, measureOnly: true}
-					if err := flow.collect(cell, inlineStyle{}); err != nil {
-						return err
-					}
-					flow.flush(false)
-					for _, line := range flow.lines {
-						up, down := flow.lineMetrics(line)
-						entry.textHeight += up + down
-					}
-					entry.flow = flow
-				} else if entry.value != "" {
-					if err := validatePDFText(entry.value); err != nil {
-						return err
-					}
-					entry.textHeight = float64(len(printer.pdf.SplitText(entry.value, width-4))) * lineHeight
+			if cell.DataAtom != atom.Th && cell.DataAtom != atom.Td {
+				continue
+			}
+			isHeader := cell.DataAtom == atom.Th
+			entry := tableCell{
+				header: isHeader,
+				align:  tableCellAlign(cell),
+			}
+			printer.ensureFont(bodyFont, size)
+			flow := &inlineFlow{printer: printer, fontFamily: bodyFont, limit: width - 4, size: size, measureOnly: true}
+			baseStyle := inlineStyle{bold: isHeader}
+			for child := cell.FirstChild; child != nil; child = child.NextSibling {
+				if err := flow.collect(child, baseStyle); err != nil {
+					return err
 				}
-				var imageNodes []*htmlnode.Node
-				collectImages(cell, &imageNodes)
-				if len(imageNodes) > 8 {
+			}
+			flow.flush(false)
+			for _, line := range flow.lines {
+				up, down := flow.lineMetrics(line)
+				if up+down+4 > printer.height() {
 					return ErrLayout
 				}
-				for _, imageNode := range imageNodes {
-					prepared, err := printer.prepareImage(imageNode, width-4, 80)
-					if err != nil {
-						return err
-					}
-					entry.images = append(entry.images, prepared)
+				entry.textHeight += up + down
+			}
+			entry.flow = flow
+
+			var imageNodes []*htmlnode.Node
+			collectImages(cell, &imageNodes)
+			if len(imageNodes) > 8 {
+				return ErrLayout
+			}
+			for _, imageNode := range imageNodes {
+				prepared, err := printer.prepareImage(imageNode, width-4, maxImgH)
+				if err != nil {
+					return err
 				}
-				cellHeight := entry.textHeight + 4
+				entry.images = append(entry.images, prepared)
+			}
+			cellHeight := entry.textHeight + 4
+			for _, image := range entry.images {
+				cellHeight += image.height + 2
+			}
+			cells = append(cells, entry)
+			height = max(height, cellHeight)
+		}
+		if len(cells) == 0 {
+			continue
+		}
+		if height <= printer.height() {
+			if printer.pdf.GetY()+height > printer.bottom() {
+				printer.pdf.AddPage()
+				printer.activeFont = ""
+				printer.ensureFont(bodyFont, size)
+			}
+			y := printer.pdf.GetY()
+			for column, entry := range cells {
+				x := printer.contentX() + float64(column)*width
+				printer.drawTableCellFrame(x, y, width, height, entry.header)
+				lineY := y + 2
+				for _, line := range entry.flow.lines {
+					up, down := entry.flow.lineMetrics(line)
+					drawTableCellLine(entry, line, x, width, lineY, up)
+					lineY += up + down
+				}
+				imageY := y + 2 + entry.textHeight
 				for _, image := range entry.images {
-					cellHeight += image.height + 2
+					printer.pdf.ImageOptions(image.name, x+2, imageY, image.width, image.height, false, image.options, 0, "")
+					imageY += image.height + 2
 				}
-				cells = append(cells, entry)
-				height = max(height, cellHeight)
+			}
+			printer.pdf.SetY(y + height)
+			continue
+		}
+		// Tall row exceeds a single page height: split gracefully across pages line-by-line.
+		if err := printer.drawSplitTableRow(cells, width, bodyFont, size); err != nil {
+			return err
+		}
+	}
+	printer.pdf.Ln(4)
+	return printer.pdf.Error()
+}
+
+func (printer *pageRenderer) drawTableCellFrame(x, y, width, height float64, header bool) {
+	printer.pdf.SetDrawColor(220, 226, 230)
+	printer.pdf.SetLineWidth(0.2)
+	if header {
+		printer.pdf.SetFillColor(243, 245, 246)
+		printer.pdf.Rect(x, y, width, height, "FD")
+		return
+	}
+	printer.pdf.Rect(x, y, width, height, "D")
+}
+
+func drawTableCellLine(entry tableCell, line []inlineGlyph, cellX, cellW, lineY, up float64) {
+	innerW := cellW - 4
+	drawX := cellX + 2
+	if entry.align == "center" || entry.align == "right" {
+		lineW := entry.flow.lineVisualWidth(line)
+		if entry.align == "center" {
+			drawX += max(0, (innerW-lineW)/2)
+		} else {
+			drawX += max(0, innerW-lineW)
+		}
+	}
+	entry.flow.x = drawX
+	entry.flow.drawAt(line, drawX, lineY, up)
+}
+
+func (printer *pageRenderer) drawSplitTableRow(cells []tableCell, width float64, bodyFont string, size float64) error {
+	lineIdx := make([]int, len(cells))
+	imgIdx := make([]int, len(cells))
+	hasRemaining := func() bool {
+		for c, entry := range cells {
+			if lineIdx[c] < len(entry.flow.lines) || imgIdx[c] < len(entry.images) {
+				return true
 			}
 		}
-		if height > printer.height() {
+		return false
+	}
+	for hasRemaining() {
+		avail := printer.bottom() - printer.pdf.GetY() - 4
+		nextLine := make([]int, len(cells))
+		nextImg := make([]int, len(cells))
+		copy(nextLine, lineIdx)
+		copy(nextImg, imgIdx)
+		sliceContentH := 0.0
+		progressed := false
+		for c, entry := range cells {
+			used := 0.0
+			for nextLine[c] < len(entry.flow.lines) {
+				up, down := entry.flow.lineMetrics(entry.flow.lines[nextLine[c]])
+				lh := up + down
+				if used+lh > avail {
+					break
+				}
+				used += lh
+				nextLine[c]++
+				progressed = true
+			}
+			if nextLine[c] == len(entry.flow.lines) {
+				for nextImg[c] < len(entry.images) {
+					ih := entry.images[nextImg[c]].height + 2
+					if used+ih > avail {
+						break
+					}
+					used += ih
+					nextImg[c]++
+					progressed = true
+				}
+			}
+			sliceContentH = max(sliceContentH, used)
+		}
+		if !progressed {
+			if printer.pdf.GetY() > printer.effectiveTop()+0.5 {
+				printer.pdf.AddPage()
+				printer.activeFont = ""
+				printer.ensureFont(bodyFont, size)
+				continue
+			}
 			return ErrLayout
 		}
-		if printer.pdf.GetY()+height > printer.bottom() {
+		sliceH := max(8.0, sliceContentH+4)
+		y := printer.pdf.GetY()
+		for c, entry := range cells {
+			x := printer.contentX() + float64(c)*width
+			printer.ensureFont(bodyFont, size)
+			printer.drawTableCellFrame(x, y, width, sliceH, entry.header)
+			curY := y + 2
+			for i := lineIdx[c]; i < nextLine[c]; i++ {
+				line := entry.flow.lines[i]
+				up, down := entry.flow.lineMetrics(line)
+				drawTableCellLine(entry, line, x, width, curY, up)
+				curY += up + down
+			}
+			for i := imgIdx[c]; i < nextImg[c]; i++ {
+				img := entry.images[i]
+				printer.pdf.ImageOptions(img.name, x+2, curY, img.width, img.height, false, img.options, 0, "")
+				curY += img.height + 2
+			}
+			lineIdx[c] = nextLine[c]
+			imgIdx[c] = nextImg[c]
+		}
+		printer.pdf.SetY(y + sliceH)
+		if hasRemaining() {
 			printer.pdf.AddPage()
 			printer.activeFont = ""
 			printer.ensureFont(bodyFont, size)
 		}
-		y := printer.pdf.GetY()
-		for column, entry := range cells {
-			x := printer.contentX() + float64(column)*width
-			printer.ensureFont(bodyFont, size)
-			printer.pdf.SetTextColor(41, 50, 56)
-			printer.pdf.SetDrawColor(220, 226, 230)
-			printer.pdf.SetLineWidth(0.2)
-			printer.pdf.Rect(x, y, width, height, "D")
-			if entry.flow != nil {
-				lineY := y + 2
-				for _, line := range entry.flow.lines {
-					up, down := entry.flow.lineMetrics(line)
-					entry.flow.drawAt(line, x+2, lineY, up)
-					lineY += up + down
-				}
-			} else if entry.value != "" {
-				printer.ensureFont(bodyFont, size)
-				printer.pdf.SetXY(x+2, y+2)
-				printer.pdf.MultiCell(width-4, lineHeight, entry.value, "", "L", false)
-			}
-			imageY := y + 2 + entry.textHeight
-			for _, image := range entry.images {
-				printer.pdf.ImageOptions(image.name, x+2, imageY, image.width, image.height, false, image.options, 0, "")
-				imageY += image.height + 2
-			}
-		}
-		printer.pdf.SetY(y + height)
 	}
-	printer.pdf.Ln(4)
 	return printer.pdf.Error()
 }
 

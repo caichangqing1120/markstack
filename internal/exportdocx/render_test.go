@@ -171,7 +171,7 @@ func TestRichHTMLImagesAndSafeLinks(t *testing.T) {
 	doc, rels := parts["word/document.xml"], parts["word/_rels/document.xml.rels"]
 	requireXML(t, doc, `<w:b/>`, `<w:i/>`, `<w:strike/>`, `unsafe link`, `relative link`, `clean文字`,
 		`Missing`, `Still missing`, `Corrupt`, `Remote`, `Absolute`, `Traversal`, `File URL`,
-		`<wp:extent cx="5486400" cy="1371600"/>`, `descr="Wide &amp; tall"`)
+		`<wp:extent cx="5274310" cy="1318577"/>`, `descr="Wide &amp; tall"`)
 	if got := bytes.Count(doc, []byte("<w:drawing>")); got != 4 {
 		t.Errorf("drawings = %d; want 4", got)
 	}
@@ -282,4 +282,26 @@ func TestDOCXEmbedsMermaidAndMathSVGsAndPNGs(t *testing.T) {
 	if got := bytes.Count(doc, []byte(`<asvg:svgBlip`)); got != svgCount {
 		t.Errorf("<asvg:svgBlip count = %d, want %d", got, svgCount)
 	}
+}
+
+func TestDOCXA4PageSizeAndCJKStyleProperties(t *testing.T) {
+	data, err := RenderMarkdown([]byte("# 中文文档\n\n在Go1.26中测试A4与东亚排版属性。\n\n```go\nvar x = 1\n```\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := readParts(t, data)
+	doc := parts["word/document.xml"]
+	styles := parts["word/styles.xml"]
+	requireXML(t, doc, `<w:pgSz w:w="11906" w:h="16838"/>`)
+	if bytes.Contains(doc, []byte(`w:w="12240"`)) {
+		t.Fatalf("DOCX still contains US Letter width 12240")
+	}
+	requireXML(t, styles,
+		`w:eastAsia="Noto Sans SC"`,
+		`<w:kinsoku/>`,
+		`<w:autoSpaceDE/>`,
+		`<w:autoSpaceDN/>`,
+		`<w:autoSpaceDE w:val="0"/>`,
+		`<w:autoSpaceDN w:val="0"/>`,
+	)
 }

@@ -18,6 +18,8 @@ const darkDocumentStyle = `@media(prefers-color-scheme:dark){` +
 	`th{background:#1d2228}th,td{border-color:#2b3238}` +
 	`a{color:#58a6ff}` +
 	`mark{background:#4f4112;color:#f4e3a3}` +
+	`kbd{background:#1a1f24;color:#d6dee5;border-color:#3a434c}` +
+	`main details{background:#192027;border-color:#2b3238}` +
 	`.callout{background:#192027;border-color:#2b3540}` +
 	`.callout-note,.callout-info{border-left-color:#3b82f6}` +
 	`.callout-tip,.callout-success{border-left-color:#22c55e}` +

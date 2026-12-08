@@ -15,7 +15,8 @@ const (
 	packageNS = "http://schemas.openxmlformats.org/package/2006/"
 	relsNS    = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 	drawingNS = "http://schemas.openxmlformats.org/drawingml/2006/"
-	pageWidth = 8640
+	// A4 printable width: 11906 - 2*1800 = 8306 twips.
+	pageWidth = 8306
 )
 
 var ErrTooLarge = errors.New("DOCX export is too large")

@@ -18,6 +18,7 @@ type fragmentTOCRenderer struct{}
 
 func (fragmentTOCRenderer) RegisterFuncs(register renderer.NodeRendererFuncRegisterer) {
 	register.Register(kindPDFContents, renderPDFContents)
+	registerSafeDetailsRenderer(register)
 }
 
 var gfmFragment = goldmark.New(
@@ -55,6 +56,7 @@ func MarkdownFragment(source []byte) ([]byte, error) {
 	source = normalizeWikiSyntaxForExport(source)
 	source, root := parseCenteredHeadings(source, gfmFragment.Parser())
 	markPDFContents(root, source)
+	promoteSafeDetailsBlocks(root, source)
 	var fragment fragmentBuffer
 	if err := gfmFragment.Renderer().Render(&fragment, source, root); err != nil {
 		return nil, err
@@ -80,6 +82,7 @@ func MarkdownFragmentWithVectors(source []byte) ([]byte, []Vector, error) {
 	source = normalizeWikiSyntaxForExport(source)
 	source, root := parseCenteredHeadings(source, markdownParser.Parser())
 	markPDFContents(root, source)
+	promoteSafeDetailsBlocks(root, source)
 	vectors, err := collectVectors(root, source, 32<<20)
 	if err != nil {
 		return nil, nil, err

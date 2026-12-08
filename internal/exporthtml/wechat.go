@@ -19,93 +19,35 @@ func normalizeWikiSyntaxForExport(source []byte) []byte {
 	if !bytes.Contains(source, []byte("[[")) {
 		return source
 	}
-	var out bytes.Buffer
-	out.Grow(len(source))
-	inFence := false
-	var fenceChar byte
-	fenceLen := 0
-	lineStart := true
+	return []byte(transformMarkdownOutsideCode(string(source), expandWikiSyntaxInProse))
+}
 
-	for i := 0; i < len(source); {
-		if lineStart {
-			lineStart = false
-			trimmed := i
-			for trimmed < len(source) && source[trimmed] == ' ' && trimmed-i < 3 {
-				trimmed++
-			}
-			if trimmed+3 <= len(source) && (source[trimmed] == '`' || source[trimmed] == '~') {
-				ch := source[trimmed]
-				run := 0
-				for trimmed+run < len(source) && source[trimmed+run] == ch {
-					run++
-				}
-				if run >= 3 {
-					if !inFence {
-						inFence, fenceChar, fenceLen = true, ch, run
-					} else if ch == fenceChar && run >= fenceLen {
-						inFence = false
-					}
-				}
-			}
-		}
-		if source[i] == '\n' {
-			lineStart = true
-			out.WriteByte('\n')
-			i++
-			continue
-		}
-		if inFence {
-			out.WriteByte(source[i])
-			i++
-			continue
-		}
-		if source[i] == '`' {
-			tickRun := 0
-			for i+tickRun < len(source) && source[i+tickRun] == '`' {
-				tickRun++
-			}
-			out.Write(source[i : i+tickRun])
-			i += tickRun
-			for i < len(source) {
-				if source[i] == '\n' {
-					lineStart = true
-				}
-				if source[i] == '`' {
-					endRun := 0
-					for i+endRun < len(source) && source[i+endRun] == '`' {
-						endRun++
-					}
-					out.Write(source[i : i+endRun])
-					i += endRun
-					if endRun == tickRun {
-						break
-					}
-					continue
-				}
-				out.WriteByte(source[i])
-				i++
-			}
-			continue
-		}
-		embed := source[i] == '!' && i+2 < len(source) && source[i+1] == '[' && source[i+2] == '['
-		wiki := source[i] == '[' && i+1 < len(source) && source[i+1] == '['
+func expandWikiSyntaxInProse(prose string) string {
+	if !strings.Contains(prose, "[[") {
+		return prose
+	}
+	var out strings.Builder
+	out.Grow(len(prose))
+	for i := 0; i < len(prose); {
+		embed := prose[i] == '!' && i+2 < len(prose) && prose[i+1] == '[' && prose[i+2] == '['
+		wiki := prose[i] == '[' && i+1 < len(prose) && prose[i+1] == '['
 		if embed || wiki {
 			openLen := 2
 			if embed {
 				openLen = 3
 			}
 			closeIdx := -1
-			for j := i + openLen; j+1 < len(source); j++ {
-				if source[j] == '\n' || source[j] == '[' {
+			for j := i + openLen; j+1 < len(prose); j++ {
+				if prose[j] == '\n' || prose[j] == '[' {
 					break
 				}
-				if source[j] == ']' && source[j+1] == ']' {
+				if prose[j] == ']' && prose[j+1] == ']' {
 					closeIdx = j
 					break
 				}
 			}
 			if closeIdx > i+openLen {
-				inner := strings.TrimSpace(string(source[i+openLen : closeIdx]))
+				inner := strings.TrimSpace(prose[i+openLen : closeIdx])
 				targetPart, aliasPart := inner, ""
 				if p := strings.IndexByte(inner, '|'); p >= 0 {
 					targetPart = strings.TrimSpace(inner[:p])
@@ -138,10 +80,10 @@ func normalizeWikiSyntaxForExport(source []byte) []byte {
 				}
 			}
 		}
-		out.WriteByte(source[i])
+		out.WriteByte(prose[i])
 		i++
 	}
-	return out.Bytes()
+	return out.String()
 }
 
 type wechatRef struct {

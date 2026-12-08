@@ -10,7 +10,8 @@ const (
 	listStep    = 420
 	listHanging = 240
 	listLevels  = 9
-	monoFonts   = `<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>`
+	bodyFonts   = `<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Noto Sans SC" w:cs="Calibri"/>`
+	monoFonts   = `<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:eastAsia="Noto Sans SC"/>`
 	codeShade   = `<w:shd w:val="clear" w:color="auto" w:fill="F3F5F6"/>`
 )
 
@@ -18,8 +19,8 @@ func renderStyles() string {
 	var styles strings.Builder
 	styles.WriteString(xml.Header + `<w:styles xmlns:w="` + wordNS + `">` +
 		`<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>` +
-		`<w:pPr><w:spacing w:after="140" w:line="276" w:lineRule="auto"/></w:pPr>` +
-		`<w:rPr><w:sz w:val="22"/></w:rPr></w:style>`)
+		`<w:pPr><w:kinsoku/><w:autoSpaceDE/><w:autoSpaceDN/><w:spacing w:after="140" w:line="276" w:lineRule="auto"/></w:pPr>` +
+		`<w:rPr>` + bodyFonts + `<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:style>`)
 	for index, size := range []int{36, 32, 28, 26, 24, 22} {
 		fmt.Fprintf(&styles, `<w:style w:type="paragraph" w:styleId="Heading%d"><w:name w:val="heading %d"/>`+
 			`<w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>`+
@@ -30,7 +31,7 @@ func renderStyles() string {
 		`<w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="76A2B6"/></w:pBdr>` +
 		`<w:ind w:left="360"/></w:pPr><w:rPr><w:color w:val="58646A"/></w:rPr></w:style>` +
 		`<w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/>` +
-		`<w:pPr>` + codeShade + `<w:spacing w:before="120" w:after="180"/></w:pPr>` +
+		`<w:pPr><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/>` + codeShade + `<w:spacing w:before="120" w:after="180"/></w:pPr>` +
 		`<w:rPr>` + monoFonts + `<w:sz w:val="20"/></w:rPr></w:style>` +
 		`<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/>` +
 		`<w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>` +

@@ -3,6 +3,7 @@ package exportpng
 import (
 	"bytes"
 	"image/png"
+	"strings"
 	"testing"
 )
 
@@ -24,5 +25,32 @@ func TestRenderMarkdownProducesLongPNGWithCJKCodeTableAndMermaid(t *testing.T) {
 	}
 	if cfg.Width != 1760 || cfg.Height < 800 {
 		t.Fatalf("unexpected PNG dims %dx%d", cfg.Width, cfg.Height)
+	}
+}
+
+func TestRenderMarkdownResultReportsTruncation(t *testing.T) {
+	shortRes, err := RenderMarkdownResult([]byte("# Short\n\nOne paragraph.\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shortRes.Truncated || shortRes.LogicalHeight != shortRes.RenderedHeight || shortRes.RenderedHeight >= MaxLogicalHeight {
+		t.Fatalf("unexpected short result metadata: %+v", shortRes)
+	}
+
+	// ~300 paragraphs * 33px > 8192 logical px clamp.
+	longMD := []byte(strings.Repeat("这是一段用于验证超长图导出截断标记的测试文本。\n\n", 300))
+	longRes, err := RenderMarkdownResult(longMD, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !longRes.Truncated || longRes.LogicalHeight <= MaxLogicalHeight || longRes.RenderedHeight != MaxLogicalHeight {
+		t.Fatalf("expected Truncated=true for >8192px doc, got: truncated=%v logical=%.1f rendered=%.1f", longRes.Truncated, longRes.LogicalHeight, longRes.RenderedHeight)
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(longRes.PNG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Height != maxPNGHeight {
+		t.Fatalf("clamped PNG height = %d, want %d", cfg.Height, maxPNGHeight)
 	}
 }

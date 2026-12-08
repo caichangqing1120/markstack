@@ -84,20 +84,43 @@ const (
 	maxPNGHeight  = 16384
 	maxImageInput = 8 << 20
 	maxOutput     = 32 << 20
+
+	// MaxLogicalHeight is the maximum logical-pixel height (8192px, or 16384px at 2x scale)
+	// before long PNG / share-card exports are vertically clamped.
+	MaxLogicalHeight = float64(maxPNGHeight) / pngScale
 )
+
+// RenderResult holds encoded PNG bytes alongside height metadata so callers can
+// warn users when rendered height exceeds MaxLogicalHeight and is truncated.
+type RenderResult struct {
+	PNG            []byte
+	LogicalHeight  float64
+	RenderedHeight float64
+	Truncated      bool
+}
 
 // RenderMarkdown renders Markdown into a crisp 2x Retina long PNG card containing
 // formatted text, CJK/ASCII glyphs, syntax-highlighted code blocks, tables,
 // Mermaid/math vectors, and local raster images.
 func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
-	fragment, vectors, err := exporthtml.MarkdownFragmentWithVectors(source)
+	res, err := RenderMarkdownResult(source, loadImage)
 	if err != nil {
 		return nil, err
+	}
+	return res.PNG, nil
+}
+
+// RenderMarkdownResult behaves like RenderMarkdown and additionally reports
+// unclamped/rendered logical heights and whether output was clamped at MaxLogicalHeight.
+func RenderMarkdownResult(source []byte, loadImage func(string) ([]byte, error)) (RenderResult, error) {
+	fragment, vectors, err := exporthtml.MarkdownFragmentWithVectors(source)
+	if err != nil {
+		return RenderResult{}, err
 	}
 	parseCtx := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
 	nodes, err := htmlnode.ParseFragment(bytes.NewReader(fragment), parseCtx)
 	if err != nil {
-		return nil, err
+		return RenderResult{}, err
 	}
 	root := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
 	for _, n := range nodes {
@@ -114,7 +137,9 @@ func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]by
 	// Pass 1: measure height
 	r.renderBlocks(root, outerPad+cardPad, contentWidth, "", color.NRGBA{}, 0)
 	cardBottom := max(r.y+cardPad, outerPad+cardPad*2+40)
-	totalLogicalH := min(cardBottom+outerPad, float64(maxPNGHeight)/pngScale)
+	unclampedLogicalH := cardBottom + outerPad
+	truncated := unclampedLogicalH > MaxLogicalHeight
+	totalLogicalH := min(unclampedLogicalH, MaxLogicalHeight)
 
 	pxW := int(math.Ceil(logicalWidth * pngScale))
 	pxH := min(maxPNGHeight, max(120, int(math.Ceil(totalLogicalH*pngScale))))
@@ -135,12 +160,17 @@ func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]by
 
 	var out bytes.Buffer
 	if err := png.Encode(&out, img); err != nil {
-		return nil, err
+		return RenderResult{}, err
 	}
 	if out.Len() > maxOutput {
-		return nil, ErrTooLarge
+		return RenderResult{}, ErrTooLarge
 	}
-	return out.Bytes(), nil
+	return RenderResult{
+		PNG:            out.Bytes(),
+		LogicalHeight:  unclampedLogicalH,
+		RenderedHeight: totalLogicalH,
+		Truncated:      truncated,
+	}, nil
 }
 
 type pngRenderer struct {
@@ -253,6 +283,13 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 		case atom.Hr:
 			r.fillRect(x, r.y+6, w, 1, r.pal.rule)
 			r.y += 18
+		case atom.Details:
+			r.renderBlocks(n, x, w, "", barColor, depth+1)
+		case atom.Summary:
+			if text := r.inlineText(n); text != "" {
+				r.drawWrappedParagraph(x, w, 14.5, 23, r.pal.ink, "▸ "+text)
+				r.y += 6
+			}
 		case atom.Img:
 			r.drawImageNode(n, x, w)
 		}

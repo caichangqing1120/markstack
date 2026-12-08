@@ -65,13 +65,16 @@ func RenderClipboardHTMLWithTheme(source []byte, theme ClipboardTheme, loadImage
 	}
 	clean := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
 	filter := &sanitizer{
-		load:             boundedLoad,
-		cache:            make(map[string]imageValue),
-		limit:            maxClipboardTotalBytes,
-		vectors:          vectors,
-		pdf:              false,
-		markdown:         true,
-		rasterizeVectors: theme == ClipboardThemeWechatBlue,
+		load:     boundedLoad,
+		cache:    make(map[string]imageValue),
+		limit:    maxClipboardTotalBytes,
+		vectors:  vectors,
+		pdf:      false,
+		markdown: true,
+		// Match RenderPublishHTML: keep clean inline <svg> even for WeChat Blue,
+		// because WeChat Official Accounts strips data:image/png URIs on paste
+		// while preserving inline <svg> elements with inline attributes.
+		rasterizeVectors: wechatRasterizeVectors,
 	}
 	for _, node := range nodes {
 		if err := filter.append(clean, node); err != nil {
@@ -296,7 +299,11 @@ func clipboardNodeStyle(node *htmlnode.Node, theme ClipboardTheme, insidePre boo
 	case atom.Table:
 		return "border-collapse:collapse;margin:0 0 12px;width:100%;font-size:14px;"
 	case atom.Th:
-		return "border:1px solid #d0d7de;padding:6px 10px;background:" + thBg + ";font-weight:600;text-align:left;"
+		align := "text-align:left;"
+		if strings.Contains(attribute(node, "style"), "text-align:") {
+			align = ""
+		}
+		return "border:1px solid #d0d7de;padding:6px 10px;background:" + thBg + ";font-weight:600;" + align
 	case atom.Td:
 		return "border:1px solid #d0d7de;padding:6px 10px;"
 	case atom.A:
@@ -310,6 +317,12 @@ func clipboardNodeStyle(node *htmlnode.Node, theme ClipboardTheme, insidePre boo
 		return "max-width:100%;height:auto;border-radius:4px;"
 	case atom.Mark:
 		return "background:#fff3a3;color:#1f2329;padding:0 2px;border-radius:2px;"
+	case atom.Kbd:
+		return "display:inline-block;padding:1px 5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:0.86em;color:#1f2329;background:#f3f4f6;border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:4px;"
+	case atom.Details:
+		return "margin:0 0 12px;padding:8px 14px;border:1px solid #d0d7de;border-radius:6px;background:#f8fafc;"
+	case atom.Summary:
+		return "font-weight:600;color:#1f2329;"
 	case atom.Del, atom.S, atom.Strike:
 		return "text-decoration:line-through;color:#6e7781;"
 	default:

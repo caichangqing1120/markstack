@@ -102,7 +102,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		}
 		spans := document.Spans(block)
 		edited := index == view.editingInline
-		layout.technicalEditable = (!edited || !view.composingInline) && view.editableTechnicalBlock(block.Kind, spans)
+		layout.technicalEditable = (!edited || !view.composingInline) && view.editableTechnical(spans)
 		if !edited || layout.technicalEditable {
 			nativeInset, extra := markdownListInset(block, style.Size, width)
 			inset := float32(block.Quote*14) + nativeInset + extra
@@ -364,6 +364,9 @@ func (view *previewView) PaintFindMatch(canvas *gfx.Canvas, match renderedMatch,
 	}
 	if block.kind == markdown.Table {
 		block.table.paintFindMatch(&view.reuse.markedCanvas, paint, match, view.appearance)
+	} else if len(block.technical) > 0 {
+		paint.X = x + block.centerX
+		paintTechnicalInline(&view.reuse.markedCanvas, block.technical, paint, view.appearance, 0, true)
 	} else {
 		block.view.Paint(&view.reuse.markedCanvas, paint)
 	}

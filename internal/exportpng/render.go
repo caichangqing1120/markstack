@@ -208,6 +208,9 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 		case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
 			size := headingFontSize(n.DataAtom)
 			text := r.inlineText(n)
+			if listPrefix == "\x00task" && n == firstElementChild(parent) {
+				text = trimLeadingTaskCheckboxText(text)
+			}
 			if text != "" {
 				if r.y > outerPad+cardPad+4 {
 					r.y += 8
@@ -232,6 +235,9 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 				continue
 			}
 			text := r.inlineText(n)
+			if listPrefix == "\x00task" && n == firstElementChild(parent) {
+				text = trimLeadingTaskCheckboxText(text)
+			}
 			if text != "" {
 				titleColor := r.pal.ink
 				if barColor.A > 0 && attrVal(n, "class") == "callout-title" {
@@ -266,13 +272,40 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 			for item := n.FirstChild; item != nil; item = item.NextSibling {
 				if item.Type == htmlnode.ElementNode && item.DataAtom == atom.Li {
 					bullet := "•"
+					bulletIndent := 24.0
+					isTask := false
 					if n.DataAtom == atom.Ol {
 						bullet = fmt.Sprintf("%d.", idx)
 						idx++
+					} else if checked, ok := peekPNGTaskCheckbox(item); ok {
+						isTask = true
+						if checked {
+							bullet = "[x]"
+						} else {
+							bullet = "[ ]"
+						}
+						bulletIndent = 30.0
 					}
 					itemStart := r.y
-					r.drawText(x+4, itemStart+15, 14, r.pal.muted, bullet)
-					r.renderBlocks(item, x+24, max(80, w-24), bullet, barColor, depth+1)
+					r.drawText(x+2, itemStart+15, 14, r.pal.muted, bullet)
+					if isSimpleInlineListItem(item) {
+						text := r.inlineText(item)
+						if isTask {
+							text = trimLeadingTaskCheckboxText(text)
+						}
+						if text != "" {
+							r.drawWrappedParagraph(x+bulletIndent, max(80, w-bulletIndent), 14.5, 23, r.pal.ink, text)
+							r.y += 6
+						} else {
+							r.y += 23
+						}
+					} else {
+						nextPrefix := bullet
+						if isTask {
+							nextPrefix = "\x00task"
+						}
+						r.renderBlocks(item, x+bulletIndent, max(80, w-bulletIndent), nextPrefix, barColor, depth+1)
+					}
 				}
 			}
 			r.y += 4
@@ -287,11 +320,11 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 			r.renderBlocks(n, x, w, "", barColor, depth+1)
 		case atom.Summary:
 			if text := r.inlineText(n); text != "" {
-				marker := "▸ "
+				marker := "▶ "
 				if n.Parent != nil && n.Parent.DataAtom == atom.Details {
 					for _, a := range n.Parent.Attr {
 						if strings.EqualFold(a.Key, "open") {
-							marker = "▾ "
+							marker = "▼ "
 							break
 						}
 					}
@@ -483,6 +516,8 @@ func (r *pngRenderer) drawImageNode(node *htmlnode.Node, x, w float64) {
 		data, err := r.loadImage(src)
 		if err != nil || len(data) == 0 || len(data) > maxImageInput {
 			r.images[src] = nil
+		} else if cfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(data)); cfgErr != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 8192 || cfg.Height > 8192 || cfg.Width > (24<<20)/cfg.Height {
+			r.images[src] = nil
 		} else {
 			img, _, err := image.Decode(bytes.NewReader(data))
 			if err == nil {
@@ -530,7 +565,84 @@ func (r *pngRenderer) drawImageNode(node *htmlnode.Node, x, w float64) {
 	r.y += drawH + 12
 }
 
+var pngBundledFontReplacer = strings.NewReplacer(
+	"\u25b8", "▶",
+	"\u25be", "▼",
+	"\u2610", "[ ]",
+	"\u2611", "[x]",
+)
+
+func normalizePNGBundledGlyphs(text string) string {
+	if !strings.ContainsAny(text, "\u25b8\u25be\u2610\u2611") {
+		return text
+	}
+	return pngBundledFontReplacer.Replace(text)
+}
+
+func peekPNGTaskCheckbox(li *htmlnode.Node) (checked bool, ok bool) {
+	for c := li.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == htmlnode.TextNode && strings.TrimSpace(c.Data) == "" {
+			continue
+		}
+		if c.Type == htmlnode.ElementNode && c.DataAtom == atom.Input && strings.EqualFold(attrVal(c, "type"), "checkbox") {
+			return hasAttr(c, "checked"), true
+		}
+		if c.Type == htmlnode.ElementNode && c.DataAtom == atom.P {
+			return peekPNGTaskCheckbox(c)
+		}
+		return false, false
+	}
+	return false, false
+}
+
+func trimLeadingTaskCheckboxText(text string) string {
+	for _, p := range []string{"[x] ", "[ ] ", "[x]", "[ ]"} {
+		if strings.HasPrefix(text, p) {
+			return strings.TrimLeft(text[len(p):], " ")
+		}
+	}
+	return text
+}
+
+func firstElementChild(parent *htmlnode.Node) *htmlnode.Node {
+	if parent == nil {
+		return nil
+	}
+	for c := parent.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == htmlnode.ElementNode {
+			return c
+		}
+	}
+	return nil
+}
+
+func isSimpleInlineListItem(li *htmlnode.Node) bool {
+	for c := li.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type != htmlnode.ElementNode {
+			continue
+		}
+		switch c.DataAtom {
+		case atom.P, atom.Ul, atom.Ol, atom.Pre, atom.Blockquote, atom.Table, atom.Div, atom.Details, atom.Summary, atom.Hr, atom.Img:
+			return false
+		}
+		if c.Data == "markstack-vector" {
+			return false
+		}
+	}
+	return true
+}
+
+func hasAttr(n *htmlnode.Node, key string) bool {
+	for _, a := range n.Attr {
+		if strings.EqualFold(a.Key, key) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *pngRenderer) drawWrappedParagraph(x, maxW, size, lineH float64, c color.NRGBA, text string) {
+	text = normalizePNGBundledGlyphs(text)
 	lines := wrapTextLines(text, size, maxW)
 	for _, line := range lines {
 		if r.img != nil && line != "" {
@@ -541,6 +653,7 @@ func (r *pngRenderer) drawWrappedParagraph(x, maxW, size, lineH float64, c color
 }
 
 func (r *pngRenderer) drawText(x, baselineY, size float64, c color.NRGBA, text string) float64 {
+	text = normalizePNGBundledGlyphs(text)
 	if r.img == nil {
 		return vectorrender.MeasureTextWidth(text, size*pngScale) / pngScale
 	}
@@ -568,6 +681,14 @@ func (r *pngRenderer) inlineText(n *htmlnode.Node) string {
 	walk = func(cur *htmlnode.Node) {
 		if cur.Type == htmlnode.TextNode {
 			out.WriteString(cur.Data)
+			return
+		}
+		if cur.Type == htmlnode.ElementNode && cur.DataAtom == atom.Input && strings.EqualFold(attrVal(cur, "type"), "checkbox") {
+			if hasAttr(cur, "checked") {
+				out.WriteString("[x] ")
+			} else {
+				out.WriteString("[ ] ")
+			}
 			return
 		}
 		if cur.Data == "markstack-vector" {

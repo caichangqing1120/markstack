@@ -51,23 +51,6 @@ func (view *previewView) editableTechnical(spans []markdown.Span) bool {
 	return styled
 }
 
-func (view *previewView) editableTechnicalBlock(kind markdown.Kind, spans []markdown.Span) bool {
-	if view.editableTechnical(spans) {
-		return true
-	}
-	if kind != markdown.Paragraph || !view.cjkVisualSpacing || !hasAdjacentCJKLatinSpans(spans) {
-		return false
-	}
-	for index := range spans {
-		for _, run := range view.formulas[&spans[index]] {
-			if run.style == 0 {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 func hasAdjacentCJKLatinSpans(spans []markdown.Span) bool {
 	var prev rune
 	for i := range spans {

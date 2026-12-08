@@ -89,6 +89,70 @@ func TestPublishZhihuAllowlistAndLatexPreservation(t *testing.T) {
 	walk(doc)
 }
 
+func TestPublishZhihuNeverInjectsFormulaImgInsideAttributes(t *testing.T) {
+	md := []byte(`See [Equation](https://example.com/path/$x$/view "Title $z=1$") and ![Plot of $y=x$](https://example.com/plot.png) plus inline $E=mc^2$.` + "\n")
+	res, err := RenderPublishHTML(md, PublishOptions{
+		Preset:           PublishZhihu,
+		CJKVisualSpacing: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(res.HTML, "MARKSTACKZHIHUMATH") {
+		t.Fatalf("unexpanded math placeholder leaked into HTML:\n%s", res.HTML)
+	}
+	doc, err := htmlnode.Parse(strings.NewReader(res.HTML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundLink := false
+	foundPlotImg := false
+	foundFormulaImg := false
+	var walk func(*htmlnode.Node)
+	walk = func(n *htmlnode.Node) {
+		if n.Type == htmlnode.ElementNode {
+			for _, a := range n.Attr {
+				if strings.Contains(a.Val, "<img") || strings.Contains(a.Val, "eeimg") {
+					t.Fatalf("formula <img> broke into <%s %s=%q>:\n%s", n.Data, a.Key, a.Val, res.HTML)
+				}
+			}
+			if n.Data == "a" {
+				for _, a := range n.Attr {
+					if a.Key == "href" && a.Val == "https://example.com/path/$x$/view" {
+						foundLink = true
+					}
+				}
+			}
+			if n.Data == "img" {
+				src, alt, formula := "", "", ""
+				for _, a := range n.Attr {
+					switch a.Key {
+					case "src":
+						src = a.Val
+					case "alt":
+						alt = a.Val
+					case "data-formula":
+						formula = a.Val
+					}
+				}
+				if src == "https://example.com/plot.png" && alt == "Plot of $y=x$" {
+					foundPlotImg = true
+				}
+				if formula == "E=mc^2" && strings.HasPrefix(src, "https://www.zhihu.com/equation?tex=") {
+					foundFormulaImg = true
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	if !foundLink || !foundPlotImg || !foundFormulaImg {
+		t.Fatalf("missing expected nodes (link=%v plotImg=%v formulaImg=%v) in:\n%s", foundLink, foundPlotImg, foundFormulaImg, res.HTML)
+	}
+}
+
 func TestPublish30SampleStructuralConsistency(t *testing.T) {
 	for i := range 30 {
 		md := []byte(fmt.Sprintf("# 样本文章 Sample %02d\n\n在Go1.26中编写第%d篇中文技术文章，附 `code`、**加粗** 与链接 [a](https://example.com/%d)。\n\n> 引用一段话。\n\n- 列表一\n- 列表二\n", i+1, i+1, i+1))

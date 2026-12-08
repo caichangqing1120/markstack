@@ -2,9 +2,12 @@ package exporthtml
 
 import (
 	"bytes"
+	"image"
+	"image/png"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCJKTypographyCSSTextSpacingTrimMapping(t *testing.T) {
@@ -252,4 +255,58 @@ func TestDetailsSummaryCaseFoldingUnicodeAndInlineCodeP(t *testing.T) {
 		}
 	}
 	assertInertDOM(t, out)
+}
+
+func TestUnclosedDetailsLinearTimeSingleBlockMathAnd5KImage(t *testing.T) {
+	// 1. 3,000 unclosed <details> blocks must process in O(N) single-pass stack time.
+	const count = 3000
+	unclosed := []byte(strings.Repeat("<details>\n\n", count))
+	start := time.Now()
+	if _, err := RenderMarkdown(unclosed, nil); err != nil {
+		t.Fatalf("RenderMarkdown on %d unclosed <details>: %v", count, err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("promoteSafeDetailsBlocks took %v on %d unclosed blocks (quadratic regression?)", elapsed, count)
+	}
+
+	// 2. Single-block <details> renders inline math as vector SVG (matching multi-block <details>)
+	// while legacy MarkdownFragment never panics.
+	mathDetails := []byte("<details><summary>定理 $E=mc^2$</summary><p>证明 $a+b$</p></details>\n")
+	if frag, err := MarkdownFragment(mathDetails); err != nil || !bytes.Contains(frag, []byte("<details><summary>")) {
+		t.Fatalf("MarkdownFragment single-block math details failed: err=%v frag=%s", err, frag)
+	}
+	htmlOut, err := RenderMarkdown(mathDetails, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainHTML := extractMainInnerHTML(t, string(htmlOut))
+	if strings.Count(mainHTML, "<svg") < 2 {
+		t.Fatalf("expected >= 2 vector math <svg> elements inside single-block <details>, got:\n%s", mainHTML)
+	}
+
+	// 3. 5120x10 5K Retina PNG renders as data:image/png;base64 while 9000x10 oversized PNG falls back.
+	var wide5K, tooWide bytes.Buffer
+	if err := png.Encode(&wide5K, image.NewRGBA(image.Rect(0, 0, 5120, 10))); err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(&tooWide, image.NewRGBA(image.Rect(0, 0, 9000, 10))); err != nil {
+		t.Fatal(err)
+	}
+	imgOut, err := RenderMarkdown([]byte("![5k](assets/5k.png)\n\n![big](assets/big.png)\n"), func(p string) ([]byte, error) {
+		switch p {
+		case "assets/5k.png":
+			return wide5K.Bytes(), nil
+		case "assets/big.png":
+			return tooWide.Bytes(), nil
+		default:
+			return nil, os.ErrNotExist
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	imgStr := string(imgOut)
+	if !strings.Contains(imgStr, "data:image/png;base64,") || strings.Contains(imgStr, "[图片不可用: 5k]") || !strings.Contains(imgStr, "[图片不可用: big]") {
+		t.Fatalf("unexpected 8192px image export output:\n%s", imgStr)
+	}
 }

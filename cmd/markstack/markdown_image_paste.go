@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"image"
@@ -89,7 +87,7 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 		state.stepMarkdownEdit(current, event.Command == app.TextUndo)
 		return app.TextStateOf(current.Editor), nil
 	}
-	if event.Kind == app.TextInsert && len(event.Text) == 1 && state.preferences.SmartPunctuation && !current.Composing() {
+	if event.Kind == app.TextInsert && len(event.Text) == 1 && !event.HasReplacement && state.preferences.SmartPunctuation && !current.Composing() {
 		sel := current.Editor.Selection()
 		if sel.Start == sel.End {
 			caretByte := current.Editor.ByteOffset(sel.Start)
@@ -112,16 +110,14 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 			}
 		}
 	}
-	if !current.Composing() {
-		if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
-			current.Editor.Insert(current.Newline())
-			state.checkWikiLinkTrigger()
-			state.aiCtrl().onEditorTypingForGhost()
-			return app.TextStateOf(current.Editor), nil
-		}
-		if (event.Kind == app.TextPaste || event.Kind == app.TextInsert) && strings.ContainsAny(event.Text, "\r\n") {
-			event.Text = normalizeMarkdownNewlines(event.Text, current.Newline())
-		}
+	if !current.Composing() && event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+		current.Editor.Insert(current.Newline())
+		state.checkWikiLinkTrigger()
+		state.aiCtrl().onEditorTypingForGhost()
+		return app.TextStateOf(current.Editor), nil
+	}
+	if (event.Kind == app.TextPaste || event.Kind == app.TextInsert) && strings.ContainsAny(event.Text, "\r\n") {
+		event.Text = normalizeMarkdownNewlines(event.Text, current.Newline())
 	}
 	event.Apply(current.Editor)
 	state.checkWikiLinkTrigger()
@@ -132,12 +128,12 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 const (
 	maxDropImageBytes  = 8 << 20
 	maxDropImageDim    = 8192
-	maxDropImagePixels = 24_000_000
+	maxDropImagePixels = 24 << 20
 )
 
 func isSupportedDropImage(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg":
+	case ".png", ".jpg", ".jpeg", ".gif":
 		return true
 	default:
 		return false
@@ -190,22 +186,8 @@ func readMarkdownImageAsset(path string) ([]byte, string, string, error) {
 		return nil, "", "", workspace.ErrAssetTooLarge
 	}
 	alt := sanitizeMarkdownImageAlt(path)
-	ext := strings.ToLower(filepath.Ext(path))
-	switch ext {
-	case ".svg":
-		if err := validateSVGImage(data); err != nil {
-			return nil, "", "", err
-		}
-		return data, alt, ".svg", nil
-	case ".webp":
-		w, h, err := parseWebPDimensions(data)
-		if err != nil {
-			return nil, "", "", err
-		}
-		if !validImageDimensions(w, h) {
-			return nil, "", "", workspace.ErrAssetTooLarge
-		}
-		return data, alt, ".webp", nil
+	if ext := strings.ToLower(filepath.Ext(path)); ext == ".webp" || ext == ".svg" {
+		return nil, "", "", image.ErrFormat
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
@@ -242,76 +224,12 @@ func validImageDimensions(w, h int) bool {
 	return w > 0 && h > 0 && w <= maxDropImageDim && h <= maxDropImageDim && w <= maxDropImagePixels/h
 }
 
-func validateSVGImage(data []byte) error {
-	if len(data) == 0 || !utf8.Valid(data) {
-		return errors.New("invalid svg image")
-	}
-	dec := xml.NewDecoder(bytes.NewReader(data))
-	sawRoot := false
-	for {
-		tok, err := dec.Token()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		if start, ok := tok.(xml.StartElement); ok && !sawRoot {
-			if !strings.EqualFold(start.Name.Local, "svg") {
-				return errors.New("invalid svg root element")
-			}
-			sawRoot = true
-		}
-	}
-	if !sawRoot {
-		return errors.New("empty svg image")
-	}
-	return nil
-}
-
-func parseWebPDimensions(data []byte) (int, int, error) {
-	if len(data) < 20 || string(data[0:4]) != "RIFF" || string(data[8:12]) != "WEBP" {
-		return 0, 0, errors.New("invalid webp header")
-	}
-	chunk := string(data[12:16])
-	switch chunk {
-	case "VP8X":
-		if len(data) < 30 {
-			return 0, 0, errors.New("truncated webp vp8x")
-		}
-		w := 1 + (int(data[24]) | int(data[25])<<8 | int(data[26])<<16)
-		h := 1 + (int(data[27]) | int(data[28])<<8 | int(data[29])<<16)
-		return w, h, nil
-	case "VP8L":
-		if len(data) < 25 || data[20] != 0x2f {
-			return 0, 0, errors.New("invalid webp vp8l")
-		}
-		bits := binary.LittleEndian.Uint32(data[21:25])
-		w := int(bits&0x3fff) + 1
-		h := int((bits>>14)&0x3fff) + 1
-		return w, h, nil
-	case "VP8 ":
-		if len(data) < 30 || data[23] != 0x9d || data[24] != 0x01 || data[25] != 0x2a {
-			return 0, 0, errors.New("invalid webp vp8")
-		}
-		w := int(binary.LittleEndian.Uint16(data[26:28]) & 0x3fff)
-		h := int(binary.LittleEndian.Uint16(data[28:30]) & 0x3fff)
-		return w, h, nil
-	default:
-		return 0, 0, errors.New("unsupported webp chunk")
-	}
-}
-
 func imageMimeForExt(ext string) string {
 	switch strings.ToLower(ext) {
 	case ".jpg", ".jpeg":
 		return "image/jpeg"
 	case ".gif":
 		return "image/gif"
-	case ".webp":
-		return "image/webp"
-	case ".svg":
-		return "image/svg+xml"
 	default:
 		return "image/png"
 	}
@@ -335,8 +253,18 @@ func writeLocalImageAsset(documentPath, savedLocation string, data []byte, ext s
 	}
 	ext = strings.ToLower(ext)
 	if ext == "" || ext == ".png" {
-		if cfg, err := png.DecodeConfig(bytes.NewReader(data)); err == nil && cfg.Width <= 4096 && cfg.Height <= 4096 && cfg.Height > 0 && cfg.Width <= (8<<20)/cfg.Height {
+		cfg, err := png.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			return "", err
+		}
+		if !validImageDimensions(cfg.Width, cfg.Height) {
+			return "", workspace.ErrAssetTooLarge
+		}
+		if cfg.Width <= 4096 && cfg.Height <= 4096 && cfg.Width <= (8<<20)/cfg.Height {
 			return workspace.WritePNGAsset(documentPath, savedLocation, data)
+		}
+		if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+			return "", err
 		}
 		ext = ".png"
 	}
@@ -530,55 +458,7 @@ func parseFenceRun(line string) (byte, int, string) {
 }
 
 func smartPunctBlockedInLine(lineBefore string) bool {
-	codeTicks := 0
-	inHTML := false
-	var htmlQuote byte
-	for i := 0; i < len(lineBefore); {
-		b := lineBefore[i]
-		if codeTicks == 0 && b == '\\' && i+1 < len(lineBefore) && !inHTML {
-			i += 2
-			continue
-		}
-		if !inHTML && b == '`' {
-			j := i
-			for j < len(lineBefore) && lineBefore[j] == '`' {
-				j++
-			}
-			run := j - i
-			if codeTicks == 0 {
-				codeTicks = run
-			} else if run == codeTicks {
-				codeTicks = 0
-			}
-			i = j
-			continue
-		}
-		if codeTicks > 0 {
-			i++
-			continue
-		}
-		if !inHTML {
-			if b == '<' && i+1 < len(lineBefore) {
-				next := lineBefore[i+1]
-				if (next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z') || next == '/' || next == '!' || next == '?' {
-					inHTML = true
-					htmlQuote = 0
-				}
-			}
-		} else {
-			if htmlQuote != 0 {
-				if b == htmlQuote {
-					htmlQuote = 0
-				}
-			} else if b == '"' || b == '\'' {
-				htmlQuote = b
-			} else if b == '>' {
-				inHTML = false
-			}
-		}
-		i++
-	}
-	return codeTicks > 0 || inHTML
+	return editorcore.IsSmartPunctBlockedInLine(lineBefore)
 }
 
 func pickMarkdownImage(document *session.Document) (string, error) {
@@ -588,7 +468,7 @@ func pickMarkdownImage(document *session.Document) (string, error) {
 	if err := document.VerifyDisk(); err != nil {
 		return "", err
 	}
-	paths, err := app.OpenFiles(app.OpenFileOptions{Title: "插入本地图片", Filters: []app.FileFilter{{Name: "图片", Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.svg"}}})
+	paths, err := app.OpenFiles(app.OpenFileOptions{Title: "插入本地图片", Filters: []app.FileFilter{{Name: "图片", Pattern: "*.png;*.jpg;*.jpeg;*.gif"}}})
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}
@@ -1027,11 +907,7 @@ func writeClipboardImageAsset(document *session.Document, image []byte, ext stri
 }
 
 func writeClipboardPNGAsset(document *session.Document, image []byte) error {
-	_, err := workspace.WritePNGAsset(document.Path, document.SavedLocation(), image)
-	if errors.Is(err, workspace.ErrAssetContentConflict) {
-		return errors.New("同名图片文件已存在，内容不同")
-	}
-	return err
+	return writeClipboardImageAsset(document, image, ".png")
 }
 
 // Rendered image insertion uses the same paired-marker repairs as text paste.

@@ -94,7 +94,7 @@ func decodeRichImage(data []byte) (gfx.Bitmap, error) {
 	if err != nil {
 		return gfx.Bitmap{}, err
 	}
-	if configuration.Width <= 0 || configuration.Height <= 0 || configuration.Width > 4096 || configuration.Height > 4096 || configuration.Width > (8<<20)/configuration.Height {
+	if configuration.Width <= 0 || configuration.Height <= 0 || configuration.Width > 8192 || configuration.Height > 8192 || configuration.Width > (24<<20)/configuration.Height {
 		return gfx.Bitmap{}, errRichImageTooLarge
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(data))

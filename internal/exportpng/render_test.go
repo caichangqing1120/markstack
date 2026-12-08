@@ -2,7 +2,10 @@ package exportpng
 
 import (
 	"bytes"
+	"image"
+	"image/color"
 	"image/png"
+	"os"
 	"strings"
 	"testing"
 )
@@ -52,5 +55,62 @@ func TestRenderMarkdownResultReportsTruncation(t *testing.T) {
 	}
 	if cfg.Height != maxPNGHeight {
 		t.Fatalf("clamped PNG height = %d, want %d", cfg.Height, maxPNGHeight)
+	}
+}
+
+func TestRenderPNGSupports5KImageDetailsDisclosureAndTaskList(t *testing.T) {
+	img5K := image.NewRGBA(image.Rect(0, 0, 5120, 10))
+	for y := range 10 {
+		for x := range 5120 {
+			img5K.SetRGBA(x, y, color.RGBA{R: 220, G: 30, B: 40, A: 255})
+		}
+	}
+	var wide5K, tooWide bytes.Buffer
+	if err := png.Encode(&wide5K, img5K); err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(&tooWide, image.NewRGBA(image.Rect(0, 0, 9000, 10))); err != nil {
+		t.Fatal(err)
+	}
+	loader := func(p string) ([]byte, error) {
+		switch p {
+		case "assets/5k.png":
+			return wide5K.Bytes(), nil
+		case "assets/9k.png":
+			return tooWide.Bytes(), nil
+		default:
+			return nil, os.ErrNotExist
+		}
+	}
+	md := []byte(
+		"<details><summary>折叠摘要 $E=mc^2$</summary><p>内文 $a+b$</p></details>\n\n" +
+			"<details open>\n<summary>展开摘要</summary>\n\n- [ ] 待办任务\n- [x] 已完成任务\n\n</details>\n\n" +
+			"![fivek](assets/5k.png)\n\n![oversized](assets/9k.png)\n",
+	)
+	outPNG, err := RenderMarkdown(md, loader)
+	if err != nil {
+		t.Fatalf("RenderMarkdown: %v", err)
+	}
+	decoded, err := png.Decode(bytes.NewReader(outPNG))
+	if err != nil {
+		t.Fatalf("png.Decode: %v", err)
+	}
+	sawRed5K := false
+	b := decoded.Bounds()
+	for y := b.Min.Y; y < b.Max.Y && !sawRed5K; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, _ := decoded.At(x, y).RGBA()
+			if r>>8 > 200 && g>>8 < 50 && bl>>8 < 60 {
+				sawRed5K = true
+				break
+			}
+		}
+	}
+	if !sawRed5K {
+		t.Fatalf("expected 5120x10 red PNG to render onto exported long PNG")
+	}
+	cardPNG, err := RenderShareCard(md, loader, ShareCardOptions{Theme: ShareThemePaper, ShowFooter: true})
+	if err != nil || len(cardPNG) == 0 {
+		t.Fatalf("RenderShareCard with 5120x10 PNG failed: %v", err)
 	}
 }

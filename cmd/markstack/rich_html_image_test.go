@@ -115,7 +115,10 @@ func TestRichHTMLImageDecoderBoundsPixelsAndConvertsBGRA(t *testing.T) {
 	if _, err := decodeRichImage([]byte("not an image")); err == nil {
 		t.Fatal("malformed image was accepted")
 	}
-	if _, err := decodeRichImage(imagePNG(t, 5000, 1)); !errors.Is(err, errRichImageTooLarge) {
+	if wide, err := decodeRichImage(imagePNG(t, 5120, 1)); err != nil || wide.Width != 5120 {
+		t.Fatalf("5K width image rejected: %+v, %v", wide, err)
+	}
+	if _, err := decodeRichImage(imagePNG(t, 9000, 1)); !errors.Is(err, errRichImageTooLarge) {
 		t.Fatalf("oversized dimensions=%v", err)
 	}
 }

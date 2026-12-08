@@ -113,7 +113,7 @@ func RenderPublishHTML(source []byte, opts PublishOptions) (PublishResult, error
 	}
 
 	// For Zhihu, preserve LaTeX formulas so Zhihu's equation engine renders them natively.
-	var zhihuTokens map[string]string
+	var zhihuTokens map[string]zhihuEquation
 	if preset == PublishZhihu {
 		working, zhihuTokens = protectZhihuMath(working)
 	}
@@ -179,6 +179,9 @@ func RenderPublishHTML(source []byte, opts PublishOptions) (PublishResult, error
 	if opts.CodeLineNumbers && preset != PublishZhihu {
 		prependPreLineNumbers(clean)
 	}
+	if preset == PublishZhihu && len(zhihuTokens) > 0 {
+		expandZhihuMathDOM(clean, zhihuTokens)
+	}
 	if opts.CJKVisualSpacing {
 		InjectCJKLatinMicroSpacing(clean)
 	}
@@ -205,11 +208,6 @@ func RenderPublishHTML(source []byte, opts PublishOptions) (PublishResult, error
 		return PublishResult{}, ErrTooLarge
 	}
 	htmlStr := strings.ReplaceAll(out.String(), "\x00", "")
-	if preset == PublishZhihu && len(zhihuTokens) > 0 {
-		for tok, imgHTML := range zhihuTokens {
-			htmlStr = strings.ReplaceAll(htmlStr, tok, imgHTML)
-		}
-	}
 	plain := extractClipboardPlainText(clean)
 	if plain == "" {
 		plain = strings.TrimSpace(strings.ReplaceAll(string(source), "\x00", ""))
@@ -334,18 +332,42 @@ func sanitizeForZhihu(node *htmlnode.Node) {
 	}
 }
 
-func protectZhihuMath(src []byte) ([]byte, map[string]string) {
-	tokens := map[string]string{}
+type zhihuEquation struct {
+	key      string
+	raw      string
+	cleanTex string
+	block    bool
+}
+
+func (eq zhihuEquation) imgNode() *htmlnode.Node {
+	altVal := eq.cleanTex
+	if eq.block {
+		altVal += `\\`
+	}
+	return &htmlnode.Node{
+		Type:     htmlnode.ElementNode,
+		DataAtom: atom.Img,
+		Data:     "img",
+		Attr: []htmlnode.Attribute{
+			{Key: "eeimg", Val: "1"},
+			{Key: "src", Val: "https://www.zhihu.com/equation?tex=" + url.QueryEscape(eq.cleanTex)},
+			{Key: "alt", Val: altVal},
+			{Key: "data-formula", Val: eq.cleanTex},
+		},
+	}
+}
+
+func protectZhihuMath(src []byte) ([]byte, map[string]zhihuEquation) {
+	tokens := map[string]zhihuEquation{}
 	counter := 0
-	makeEquation := func(tex string, block bool) string {
+	makeEquation := func(raw, tex string, block bool) string {
 		counter++
 		key := fmt.Sprintf("MARKSTACKZHIHUMATH%04dEND", counter)
-		cleanTex := strings.TrimSpace(tex)
-		enc := url.QueryEscape(cleanTex)
-		if block {
-			tokens[key] = fmt.Sprintf(`<img eeimg="1" src="https://www.zhihu.com/equation?tex=%s" alt="%s\\" data-formula="%s">`, enc, htmlEscapeAttr(cleanTex), htmlEscapeAttr(cleanTex))
-		} else {
-			tokens[key] = fmt.Sprintf(`<img eeimg="1" src="https://www.zhihu.com/equation?tex=%s" alt="%s" data-formula="%s">`, enc, htmlEscapeAttr(cleanTex), htmlEscapeAttr(cleanTex))
+		tokens[key] = zhihuEquation{
+			key:      key,
+			raw:      raw,
+			cleanTex: strings.TrimSpace(tex),
+			block:    block,
 		}
 		return key
 	}
@@ -354,6 +376,111 @@ func protectZhihuMath(src []byte) ([]byte, map[string]string) {
 		return replaceZhihuMathInProse(prose, makeEquation)
 	})
 	return []byte(transformed), tokens
+}
+
+// expandZhihuMathDOM expands protected math tokens into parsed *htmlnode.Node
+// <img> elements ONLY inside prose htmlnode.TextNodes (outside code/pre/script/style),
+// while restoring literal raw "$...$" text if a token landed inside an element
+// attribute (such as href, src, alt, or title) or code element.
+func expandZhihuMathDOM(root *htmlnode.Node, tokens map[string]zhihuEquation) {
+	if root == nil || len(tokens) == 0 {
+		return
+	}
+	const prefix = "MARKSTACKZHIHUMATH"
+	const tokLen = len("MARKSTACKZHIHUMATH0001END")
+
+	restoreLiteral := func(s string) string {
+		if !strings.Contains(s, prefix) {
+			return s
+		}
+		var b strings.Builder
+		b.Grow(len(s))
+		for i := 0; i < len(s); {
+			idx := strings.Index(s[i:], prefix)
+			if idx < 0 {
+				b.WriteString(s[i:])
+				break
+			}
+			b.WriteString(s[i : i+idx])
+			pos := i + idx
+			if pos+tokLen <= len(s) {
+				if eq, ok := tokens[s[pos:pos+tokLen]]; ok {
+					b.WriteString(eq.raw)
+					i = pos + tokLen
+					continue
+				}
+			}
+			b.WriteString(prefix)
+			i = pos + len(prefix)
+		}
+		return b.String()
+	}
+
+	var walk func(n *htmlnode.Node, inCode bool)
+	walk = func(n *htmlnode.Node, inCode bool) {
+		if n.Type == htmlnode.ElementNode {
+			for i := range n.Attr {
+				if strings.Contains(n.Attr[i].Val, prefix) {
+					n.Attr[i].Val = restoreLiteral(n.Attr[i].Val)
+				}
+			}
+			switch n.DataAtom {
+			case atom.Pre, atom.Code, atom.Script, atom.Style, atom.Svg:
+				inCode = true
+			}
+		}
+		for c := n.FirstChild; c != nil; {
+			next := c.NextSibling
+			if c.Type == htmlnode.TextNode && strings.Contains(c.Data, prefix) {
+				if inCode {
+					c.Data = restoreLiteral(c.Data)
+				} else {
+					expandZhihuTextNode(n, c, tokens)
+				}
+			} else if c.Type == htmlnode.ElementNode {
+				walk(c, inCode)
+			}
+			c = next
+		}
+	}
+	walk(root, false)
+}
+
+func expandZhihuTextNode(parent, textNode *htmlnode.Node, tokens map[string]zhihuEquation) {
+	const prefix = "MARKSTACKZHIHUMATH"
+	const tokLen = len("MARKSTACKZHIHUMATH0001END")
+	s := textNode.Data
+	changed := false
+	i := 0
+	last := 0
+	for i < len(s) {
+		idx := strings.Index(s[i:], prefix)
+		if idx < 0 {
+			break
+		}
+		pos := i + idx
+		if pos+tokLen <= len(s) {
+			if eq, ok := tokens[s[pos:pos+tokLen]]; ok {
+				if pos > last {
+					parent.InsertBefore(&htmlnode.Node{Type: htmlnode.TextNode, Data: s[last:pos]}, textNode)
+				}
+				parent.InsertBefore(eq.imgNode(), textNode)
+				i = pos + tokLen
+				last = i
+				changed = true
+				continue
+			}
+		}
+		i = pos + len(prefix)
+	}
+	if !changed {
+		return
+	}
+	if last < len(s) {
+		textNode.Data = s[last:]
+	} else {
+		parent.RemoveChild(textNode)
+	}
 }
 
 // transformMarkdownOutsideCode applies fn only to prose segments outside fenced
@@ -493,7 +620,7 @@ func isEscapedBackslash(s string, pos int) bool {
 	return count%2 == 1
 }
 
-func replaceZhihuMathInProse(prose string, makeEquation func(tex string, block bool) string) string {
+func replaceZhihuMathInProse(prose string, makeEquation func(raw, tex string, block bool) string) string {
 	if !strings.ContainsRune(prose, '$') {
 		return prose
 	}
@@ -526,7 +653,7 @@ func replaceZhihuMathInProse(prose string, makeEquation func(tex string, block b
 			}
 			if closeIdx > i+2 && strings.TrimSpace(prose[i+2:closeIdx]) != "" {
 				out.WriteByte('\n')
-				out.WriteString(makeEquation(prose[i+2:closeIdx], true))
+				out.WriteString(makeEquation(prose[i:closeIdx+2], prose[i+2:closeIdx], true))
 				out.WriteByte('\n')
 				i = closeIdx + 2
 				continue
@@ -559,7 +686,7 @@ func replaceZhihuMathInProse(prose string, makeEquation func(tex string, block b
 						next, _ = utf8.DecodeRuneInString(prose[j+1:])
 					}
 					if body != "" && !unicode.IsSpace(last) && !unicode.IsDigit(next) && !isZhihuCurrencyLike(body) {
-						out.WriteString(makeEquation(body, false))
+						out.WriteString(makeEquation(prose[i:j+1], body, false))
 						i = j + 1
 						matched = true
 					}
@@ -585,11 +712,6 @@ func isZhihuCurrencyLike(body string) bool {
 		return false
 	}
 	return strings.ContainsAny(body, " \t，。、；：！？（）「」")
-}
-
-func htmlEscapeAttr(s string) string {
-	r := strings.NewReplacer("&", "&amp;", `"`, "&quot;", "<", "&lt;", ">", "&gt;")
-	return r.Replace(s)
 }
 
 func prependPreLineNumbers(root *htmlnode.Node) {

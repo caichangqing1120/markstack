@@ -43,7 +43,7 @@ func (doc *document) image(source string) (result picture) {
 		return result
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width > 4096 || config.Height > 4096 || config.Width > (8<<20)/config.Height {
+	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width > 8192 || config.Height > 8192 || config.Width > (24<<20)/config.Height {
 		return result
 	}
 	switch format {

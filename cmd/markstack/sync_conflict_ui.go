@@ -1,19 +1,25 @@
 package main
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/historydiff"
 	"markstack/internal/icons"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 var (
@@ -43,6 +49,83 @@ type syncConflictModal struct {
 func sha256HexLocal(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+func sameSyncDocumentLocation(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	ca, cb := evalPathClean(a), evalPathClean(b)
+	if ca == cb {
+		return true
+	}
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		return false
+	}
+	if !strings.EqualFold(ca, cb) {
+		return false
+	}
+	pA, errPA := os.Stat(filepath.Dir(ca))
+	pB, errPB := os.Stat(filepath.Dir(cb))
+	if errPA != nil || errPB != nil || !os.SameFile(pA, pB) {
+		return false
+	}
+	infoA, errA := os.Stat(ca)
+	infoB, errB := os.Stat(cb)
+	if errA == nil && errB == nil {
+		return os.SameFile(infoA, infoB)
+	}
+	return errors.Is(errA, os.ErrNotExist) && errors.Is(errB, os.ErrNotExist)
+}
+
+func writeAtomicSyncConflictFile(root *os.Root, relDest string, data []byte) error {
+	perm := os.FileMode(0o640)
+	if info, err := root.Lstat(relDest); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return workspace.ErrOutsideWorkspace
+		}
+		if p := info.Mode().Perm(); p != 0 {
+			perm = p
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var rnd [8]byte
+	_, _ = rand.Read(rnd[:])
+	tmpName := ".markstack-sync-" + hex.EncodeToString(rnd[:])
+	tmpRel := tmpName
+	if dir := filepath.Dir(relDest); dir != "." {
+		tmpRel = filepath.Join(dir, tmpName)
+	}
+	tmp, err := root.OpenFile(tmpRel, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = root.Remove(tmpRel)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := root.Chmod(tmpRel, perm); err != nil {
+		return err
+	}
+	if err := root.Rename(tmpRel, relDest); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func (state *syncState) appendSyncConflicts(incoming []syncbackup.ConflictRecord) {
@@ -87,46 +170,108 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 	if index < 0 || index >= len(state.sync.conflicts) {
 		return
 	}
+	if state.sync.syncStateData.Baseline == nil {
+		state.sync.syncStateData.Baseline = make(map[string]string)
+	}
+	failResolve := func(msg string) {
+		state.message = msg
+		state.sync.setSyncFeedback(msg)
+		state.showToast(msg, msg)
+		state.invalidator.Invalidate()
+	}
 	conflict := state.sync.conflicts[index]
 	if state.session.Root != "" {
 		root, err := os.OpenRoot(state.session.Root)
-		if err == nil {
-			wsClean := filepath.Clean(filepath.FromSlash(conflict.WorkspaceRel))
-			cfClean := filepath.Clean(filepath.FromSlash(conflict.ConflictRel))
-			switch mode {
-			case "keep-local":
-				if filepath.IsLocal(cfClean) {
-					_ = root.Remove(cfClean)
-					delete(state.sync.syncStateData.Baseline, "workspace/"+conflict.ConflictRel)
-				}
-			case "accept-remote":
-				if filepath.IsLocal(wsClean) {
-					fullDest := filepath.Join(state.session.Root, wsClean)
-					if prev, readErr := os.ReadFile(fullDest); readErr == nil {
-						_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prev, session.SnapshotReasonBeforeRestore)
-					}
-					if f, wErr := root.OpenFile(wsClean, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0640); wErr == nil {
-						_, _ = f.Write(conflict.RemoteBytes)
-						_ = f.Close()
-					}
-					for _, tab := range state.session.Tabs {
-						if tab.Path == fullDest && !tab.Dirty() {
-							tab.Replace(string(conflict.RemoteBytes))
-							_ = state.session.Save(state.session.Active, "")
-						}
-					}
-					state.sync.syncStateData.Baseline[conflict.ArchivePath] = sha256HexLocal(conflict.RemoteBytes)
-				}
-				if filepath.IsLocal(cfClean) {
-					_ = root.Remove(cfClean)
-					delete(state.sync.syncStateData.Baseline, "workspace/"+conflict.ConflictRel)
-				}
-			case "keep-both":
-				// Both files already exist safely on disk and in baseline.
-			}
-			_ = root.Close()
-			state.refresh()
+		if err != nil {
+			failResolve(err.Error())
+			return
 		}
+		wsClean := filepath.Clean(filepath.FromSlash(conflict.WorkspaceRel))
+		cfClean := filepath.Clean(filepath.FromSlash(conflict.ConflictRel))
+		switch mode {
+		case "keep-local":
+			if filepath.IsLocal(cfClean) {
+				_ = root.Remove(cfClean)
+				delete(state.sync.syncStateData.Baseline, "workspace/"+conflict.ConflictRel)
+			}
+		case "accept-remote":
+			if !filepath.IsLocal(wsClean) {
+				_ = root.Close()
+				failResolve(workspace.ErrOutsideWorkspace.Error())
+				return
+			}
+			if lstatInfo, lstatErr := root.Lstat(wsClean); (lstatErr != nil && !errors.Is(lstatErr, os.ErrNotExist)) || (lstatErr == nil && lstatInfo.Mode()&os.ModeSymlink != 0) {
+				_ = root.Close()
+				failResolve(workspace.ErrOutsideWorkspace.Error())
+				return
+			}
+			fullDest := filepath.Join(state.session.Root, wsClean)
+			openTabIdx := -1
+			for tabIdx, tab := range state.session.Tabs {
+				if tab != nil && tab.Path != "" && sameSyncDocumentLocation(tab.Path, fullDest) {
+					if tab.Dirty() || state.documentComposing(tab) || tab.ReadOnly() {
+						_ = root.Close()
+						failResolve(state.local(
+							"该冲突文档在标签页中有未保存修改或处于只读/输入法组合状态，请先保存后再采用远端版本",
+							"Save or finish editing the open tab before accepting the remote version",
+						))
+						return
+					}
+					if openTabIdx < 0 {
+						openTabIdx = tabIdx
+					}
+				}
+			}
+			if prev, readErr := root.ReadFile(wsClean); readErr == nil {
+				_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prev, session.SnapshotReasonBeforeRestore)
+			}
+			if openTabIdx >= 0 {
+				tab := state.session.Tabs[openTabIdx]
+				remoteText := strings.TrimPrefix(string(conflict.RemoteBytes), "\xef\xbb\xbf")
+				remoteText = normalizeMarkdownNewlines(remoteText, tab.Newline())
+				before := tab.Editor.CommittedString()
+				beforeSel := tab.Editor.Selection()
+				if applyErr := tab.ApplyPatches([]session.Patch{{Start: 0, End: len(before), Text: remoteText}}, beforeSel, text.Range{}); applyErr != nil {
+					_ = root.Close()
+					failResolve(applyErr.Error())
+					return
+				}
+				if saveErr := state.session.Save(openTabIdx, ""); saveErr != nil {
+					_ = root.Close()
+					failResolve(saveErr.Error())
+					return
+				}
+				if openTabIdx == state.session.Active {
+					state.resetDocumentView()
+				}
+			} else {
+				if dir := filepath.Dir(wsClean); dir != "." {
+					if mkErr := root.MkdirAll(dir, 0o750); mkErr != nil {
+						_ = root.Close()
+						failResolve(mkErr.Error())
+						return
+					}
+				}
+				if wErr := writeAtomicSyncConflictFile(root, wsClean, conflict.RemoteBytes); wErr != nil {
+					_ = root.Close()
+					failResolve(wErr.Error())
+					return
+				}
+			}
+			if diskBytes, readErr := root.ReadFile(wsClean); readErr == nil {
+				state.sync.syncStateData.Baseline[conflict.ArchivePath] = sha256HexLocal(diskBytes)
+			} else {
+				state.sync.syncStateData.Baseline[conflict.ArchivePath] = sha256HexLocal(conflict.RemoteBytes)
+			}
+			if filepath.IsLocal(cfClean) {
+				_ = root.Remove(cfClean)
+				delete(state.sync.syncStateData.Baseline, "workspace/"+conflict.ConflictRel)
+			}
+		case "keep-both":
+			// Both files already exist safely on disk and in baseline.
+		}
+		_ = root.Close()
+		state.refresh()
 	}
 	if state.sync.store != nil {
 		_ = state.sync.store.SaveSyncState(state.sync.syncStateData)

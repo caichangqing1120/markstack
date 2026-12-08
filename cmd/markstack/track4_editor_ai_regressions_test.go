@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -202,32 +201,38 @@ func TestTrack4ImageAssetFormatsPreserveRawBytes(t *testing.T) {
 		t.Fatalf("GIF not preserved raw: ext=%q err=%v", extGIF, err)
 	}
 
+	// Option A: .svg and .webp are cleanly rejected in drop/picker allowlists,
+	// while 5K Retina (5120px) PNGs succeed end-to-end.
 	svgPath := filepath.Join(dir, "icon.svg")
 	svgRaw := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>`)
 	if err := os.WriteFile(svgPath, svgRaw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	gotSVG, _, extSVG, err := readMarkdownImageAsset(svgPath)
-	if err != nil || extSVG != ".svg" || !bytes.Equal(gotSVG, svgRaw) {
-		t.Fatalf("SVG rejected: ext=%q err=%v", extSVG, err)
+	if _, _, _, err := readMarkdownImageAsset(svgPath); err == nil {
+		t.Fatal("expected .svg asset to be rejected")
+	}
+	webpPath := filepath.Join(dir, "photo.webp")
+	if err := os.WriteFile(webpPath, []byte("RIFF\x16\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00\xbf\x0f\x00\xcf\x0b\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := readMarkdownImageAsset(webpPath); err == nil {
+		t.Fatal("expected .webp asset to be rejected")
+	}
+	if isSupportedDropImage("a.webp") || isSupportedDropImage("a.svg") {
+		t.Fatal("expected .webp and .svg to be rejected by isSupportedDropImage")
+	}
+	if !isSupportedDropImage("a.png") || !isSupportedDropImage("a.jpg") || !isSupportedDropImage("a.jpeg") || !isSupportedDropImage("a.gif") {
+		t.Fatal("expected .png/.jpg/.jpeg/.gif to remain supported drop images")
 	}
 
-	// VP8X WebP 4032x3024 (12MP phone photo) must parse accurately and pass 24MP check.
-	webp := make([]byte, 30)
-	copy(webp[0:4], "RIFF")
-	binary.LittleEndian.PutUint32(webp[4:8], 22)
-	copy(webp[8:12], "WEBP")
-	copy(webp[12:16], "VP8X")
-	binary.LittleEndian.PutUint32(webp[16:20], 10)
-	wMinus1, hMinus1 := uint32(4032-1), uint32(3024-1)
-	webp[24], webp[25], webp[26] = byte(wMinus1), byte(wMinus1>>8), byte(wMinus1>>16)
-	webp[27], webp[28], webp[29] = byte(hMinus1), byte(hMinus1>>8), byte(hMinus1>>16)
-	w, h, err := parseWebPDimensions(webp)
-	if err != nil || w != 4032 || h != 3024 || !validImageDimensions(w, h) {
-		t.Fatalf("parseWebPDimensions VP8X = (%d,%d,%v)", w, h, err)
+	png5kPath := filepath.Join(dir, "retina-5k.png")
+	png5kRaw := makeTestPNGBytes(t, 5120, 10, color.RGBA{R: 20, G: 140, B: 220, A: 255})
+	if err := os.WriteFile(png5kPath, png5kRaw, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if !isSupportedDropImage("a.webp") || !isSupportedDropImage("a.svg") {
-		t.Fatal("expected .webp and .svg to be supported drop images")
+	got5K, _, ext5K, err := readMarkdownImageAsset(png5kPath)
+	if err != nil || ext5K != ".png" || !bytes.Equal(got5K, png5kRaw) {
+		t.Fatalf("5120x10 5K PNG rejected: ext=%q err=%v", ext5K, err)
 	}
 }
 

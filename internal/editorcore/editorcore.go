@@ -248,11 +248,150 @@ type SmartPunctResult struct {
 	Matched           bool
 }
 
+// IsSmartPunctBlockedInLine reports whether typing at the end of lineBefore is
+// inside an inline backtick code span, an inline HTML tag / URI autolink (<...>),
+// a Markdown inline link/image destination or title (](...)), or a link reference
+// definition line ([ref]: ...).
+func IsSmartPunctBlockedInLine(lineBefore string) bool {
+	if isLinkReferenceDefPrefix(lineBefore) {
+		return true
+	}
+	codeTicks := 0
+	inAngle := false
+	var angleQuote byte
+	linkParenDepth := 0
+	var linkQuote byte
+	linkAngle := false
+	for i := 0; i < len(lineBefore); {
+		b := lineBefore[i]
+		if codeTicks == 0 && !inAngle {
+			if b == '\\' && i+1 < len(lineBefore) {
+				i += 2
+				continue
+			}
+			if linkParenDepth > 0 {
+				if linkAngle {
+					if b == '>' {
+						linkAngle = false
+					}
+					i++
+					continue
+				}
+				if linkQuote != 0 {
+					if b == linkQuote {
+						linkQuote = 0
+					}
+					i++
+					continue
+				}
+				switch b {
+				case '<':
+					linkAngle = true
+				case '"', '\'':
+					if i > 0 && (lineBefore[i-1] == ' ' || lineBefore[i-1] == '\t') {
+						linkQuote = b
+					}
+				case '(':
+					linkParenDepth++
+				case ')':
+					linkParenDepth--
+				}
+				i++
+				continue
+			}
+			if b == ']' && i+1 < len(lineBefore) && lineBefore[i+1] == '(' {
+				linkParenDepth = 1
+				linkQuote = 0
+				linkAngle = false
+				i += 2
+				continue
+			}
+		}
+		if !inAngle && b == '`' {
+			j := i
+			for j < len(lineBefore) && lineBefore[j] == '`' {
+				j++
+			}
+			run := j - i
+			if codeTicks == 0 {
+				codeTicks = run
+			} else if run == codeTicks {
+				codeTicks = 0
+			}
+			i = j
+			continue
+		}
+		if codeTicks > 0 {
+			i++
+			continue
+		}
+		if !inAngle {
+			if b == '<' && i+1 < len(lineBefore) {
+				next := lineBefore[i+1]
+				if (next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z') || next == '/' || next == '!' || next == '?' {
+					inAngle = true
+					angleQuote = 0
+				}
+			}
+		} else {
+			if angleQuote != 0 {
+				if b == angleQuote {
+					angleQuote = 0
+				}
+			} else if b == '"' || b == '\'' {
+				angleQuote = b
+			} else if b == '>' {
+				inAngle = false
+			}
+		}
+		i++
+	}
+	return codeTicks > 0 || inAngle || linkParenDepth > 0
+}
+
+func isLinkReferenceDefPrefix(lineBefore string) bool {
+	i := 0
+	for i < len(lineBefore) && i < 3 && lineBefore[i] == ' ' {
+		i++
+	}
+	if i+2 >= len(lineBefore) || lineBefore[i] != '[' || lineBefore[i+1] == '^' {
+		return false
+	}
+	for j := i + 1; j < len(lineBefore); j++ {
+		if lineBefore[j] == '\\' && j+1 < len(lineBefore) {
+			j++
+			continue
+		}
+		if lineBefore[j] == '[' {
+			return false
+		}
+		if lineBefore[j] == ']' {
+			return j > i+1 && j+1 < len(lineBefore) && lineBefore[j+1] == ':'
+		}
+	}
+	return false
+}
+
+func isTableSeparatorOrRulePrefix(lineBefore string) bool {
+	if lineBefore == "" {
+		return false
+	}
+	for _, r := range lineBefore {
+		switch r {
+		case ' ', '\t', '|', '-', ':', '>', '–':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // TransformSmartPunct evaluates whether typing typedText immediately after lineBefore
 // should convert quotes, ellipses, or dashes. It never rewrites existing text in bulk
-// and skips inline code spans (odd backtick count on the line).
+// and skips inline code spans, link destinations/titles, autolinks/HTML tags, and
+// GFM pipe-table separator / thematic-break prefixes.
 func TransformSmartPunct(lineBefore, typedText string, preferCJK bool) SmartPunctResult {
-	if len(typedText) != 1 || strings.Count(lineBefore, "`")%2 == 1 {
+	if len(typedText) != 1 || IsSmartPunctBlockedInLine(lineBefore) {
 		return SmartPunctResult{}
 	}
 	cjkContext := isCJKContext(lineBefore, preferCJK)
@@ -275,11 +414,11 @@ func TransformSmartPunct(lineBefore, typedText string, preferCJK bool) SmartPunc
 			return SmartPunctResult{DeleteBeforeBytes: 2, Insert: "…", Matched: true}
 		}
 	case `-`:
-		if !cjkContext {
+		if !cjkContext && !isTableSeparatorOrRulePrefix(lineBefore) {
 			if strings.HasSuffix(lineBefore, "–") {
 				return SmartPunctResult{DeleteBeforeBytes: len("–"), Insert: "—", Matched: true}
 			}
-			if strings.HasSuffix(lineBefore, "-") && !strings.HasSuffix(lineBefore, "--") && strings.TrimSpace(lineBefore) != "-" {
+			if strings.HasSuffix(lineBefore, "-") && !strings.HasSuffix(lineBefore, "--") {
 				return SmartPunctResult{DeleteBeforeBytes: 1, Insert: "–", Matched: true}
 			}
 		}

@@ -221,7 +221,7 @@ func TestMarkdownPlainInlineRendersButInvalidLocalImagesStayLiteral(t *testing.T
 	if err := os.WriteFile(filepath.Join(root, "assets", "broken.png"), []byte("not a PNG"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "assets", "huge.png"), imagePNG(t, 5000, 1), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "assets", "huge.png"), imagePNG(t, 9000, 1), 0644); err != nil {
 		t.Fatal(err)
 	}
 	source := "before ![Inline](assets/valid.png) after\n\n![Broken](assets/broken.png)\n\n![Huge](assets/huge.png)\n"

@@ -319,3 +319,39 @@ func TestDOCXA4PageSizeAndCJKStyleProperties(t *testing.T) {
 		t.Fatalf("invalid CT_PPrBase order in CodeBlock: shd=%d autoSpaceDE=%d autoSpaceDN=%d spacing=%d", shdIdx, deIdx, dnIdx, spIdx)
 	}
 }
+
+func TestDOCXSupports5K8192ImageAndSingleBlockDetailsMath(t *testing.T) {
+	var wide5K, tooWide bytes.Buffer
+	if err := png.Encode(&wide5K, image.NewRGBA(image.Rect(0, 0, 5120, 10))); err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(&tooWide, image.NewRGBA(image.Rect(0, 0, 9000, 10))); err != nil {
+		t.Fatal(err)
+	}
+	md := []byte("![fivek](assets/5k.png)\n\n![oversized](assets/9k.png)\n\n<details><summary>公式 $E=mc^2$</summary><p>结果 $a+b$</p></details>\n")
+	data, err := RenderMarkdown(md, func(p string) ([]byte, error) {
+		switch p {
+		case "assets/5k.png":
+			return wide5K.Bytes(), nil
+		case "assets/9k.png":
+			return tooWide.Bytes(), nil
+		default:
+			return nil, errors.New("missing")
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := readParts(t, data)
+	if !bytes.Equal(parts["word/media/image1.png"], wide5K.Bytes()) {
+		t.Fatalf("expected 5120x10 PNG embedded as word/media/image1.png")
+	}
+	for name, content := range parts {
+		if strings.HasPrefix(name, "word/media/") && bytes.Equal(content, tooWide.Bytes()) {
+			t.Fatalf("9000x10 oversized PNG should not be embedded (%s)", name)
+		}
+	}
+	if got := bytes.Count(parts["word/document.xml"], []byte(`<asvg:svgBlip`)); got < 2 {
+		t.Fatalf("expected >= 2 vector math equations inside single-block <details>, got %d", got)
+	}
+}

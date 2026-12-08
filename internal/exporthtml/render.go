@@ -464,7 +464,7 @@ func (filter *sanitizer) image(destination string) imageValue {
 		return imageValue{}
 	}
 	configuration, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || format != "png" && format != "jpeg" && format != "gif" || configuration.Width <= 0 || configuration.Height <= 0 || configuration.Width > 4096 || configuration.Height > 4096 || configuration.Width > (8<<20)/configuration.Height {
+	if err != nil || format != "png" && format != "jpeg" && format != "gif" || configuration.Width <= 0 || configuration.Height <= 0 || configuration.Width > 8192 || configuration.Height > 8192 || configuration.Width > (24<<20)/configuration.Height {
 		return imageValue{}
 	}
 	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {

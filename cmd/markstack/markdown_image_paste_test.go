@@ -306,7 +306,7 @@ func TestMarkdownSourceImagePasteRejectsOversizedPNGAndCanReplaceUnicodeSelectio
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "assets")); !os.IsNotExist(err) {
 		t.Fatalf("corrupt image created assets: %v", err)
 	}
-	if err := driver.SetClipboardImage(imagePNG(t, 5000, 1)); err != nil {
+	if err := driver.SetClipboardImage(imagePNG(t, 9000, 1)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'v'); err != nil {

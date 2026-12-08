@@ -285,6 +285,9 @@ func (ctrl aiController) acceptAIGhost(wordOnly bool) bool {
 		if _, err := ctrl.state.onRenderedTextEvent(app.TextEvent{Kind: app.TextInsert, Text: insertText}); err != nil {
 			return false
 		}
+		if cur := ctrl.state.session.Current(); cur != nil && !ctrl.state.rich.richComposing() {
+			ctrl.state.syncRendered(cur)
+		}
 	case editMode, splitMode:
 		if _, err := ctrl.state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextInsert, Text: insertText}); err != nil {
 			return false

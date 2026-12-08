@@ -182,6 +182,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	if main == nil {
 		return nil, errors.New("sanitized HTML has no main element")
 	}
+	normalizePDFBundledFontGlyphs(document)
 	if options.FallbackEmoji {
 		options.Title = replacePDFEmojis(options.Title)
 		sanitizePDFEmojiDOM(document)
@@ -347,6 +348,45 @@ func sanitizePDFEmojiDOM(node *htmlnode.Node) {
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
 		sanitizePDFEmojiDOM(child)
 	}
+}
+
+var pdfBundledFontReplacer = strings.NewReplacer(
+	"\u25b8", "▶",
+	"\u25be", "▼",
+	"\u2610", "[ ]",
+	"\u2611", "[x]",
+)
+
+// normalizePDFBundledFontGlyphs maps disclosure and checkbox glyphs absent from
+// bundled NotoSansSC-Regular.ttf (U+25B8, U+25BE, U+2610, U+2611) to glyphs
+// present in NotoSansSC so PDF exports never render .notdef tofu boxes.
+func normalizePDFBundledFontGlyphs(node *htmlnode.Node) {
+	if node == nil {
+		return
+	}
+	if node.Type == htmlnode.TextNode && strings.ContainsAny(node.Data, "\u25b8\u25be\u2610\u2611") {
+		node.Data = pdfBundledFontReplacer.Replace(node.Data)
+	}
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		normalizePDFBundledFontGlyphs(child)
+	}
+}
+
+func isPDFTaskListItem(li *htmlnode.Node) bool {
+	for c := li.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == htmlnode.TextNode {
+			trimmed := strings.TrimLeft(c.Data, " \t\r\n")
+			if trimmed == "" {
+				continue
+			}
+			return strings.HasPrefix(trimmed, "[ ] ") || strings.HasPrefix(trimmed, "[x] ") || trimmed == "[ ]" || trimmed == "[x]"
+		}
+		if c.Type == htmlnode.ElementNode && c.DataAtom == atom.P {
+			return isPDFTaskListItem(c)
+		}
+		return false
+	}
+	return false
 }
 
 func sanitizePDFEmojiVectors(vectors []exporthtml.Vector) []exporthtml.Vector {
@@ -532,11 +572,11 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 		}
 		printer.pdf.Ln(2)
 	case atom.Summary:
-		prefix := "▸ "
+		prefix := "▶ "
 		if node.Parent != nil && node.Parent.DataAtom == atom.Details {
 			for _, attr := range node.Parent.Attr {
 				if strings.EqualFold(attr.Key, "open") {
-					prefix = "▾ "
+					prefix = "▼ "
 					break
 				}
 			}
@@ -701,6 +741,8 @@ func (printer *pageRenderer) list(node *htmlnode.Node, depth int) error {
 		if node.DataAtom == atom.Ol {
 			prefix = strconv.Itoa(number) + ". "
 			number++
+		} else if isPDFTaskListItem(child) {
+			prefix = ""
 		}
 		if err := printer.listItem(child, prefix, depth); err != nil {
 			return err

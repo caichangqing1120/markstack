@@ -140,6 +140,54 @@ func TestTransformSmartPunct(t *testing.T) {
 	if r := TransformSmartPunct("`code..", ".", true); r.Matched {
 		t.Fatalf("should skip inline code span: %+v", r)
 	}
+	// Multi-backtick code span: ``a ` b`` must block inside and resume after closing ``.
+	if r := TransformSmartPunct("``a ` b..", ".", false); r.Matched {
+		t.Fatalf("should skip unclosed double-backtick span: %+v", r)
+	}
+	if r := TransformSmartPunct("``a ` b`` wait..", ".", false); !r.Matched || r.Insert != "…" {
+		t.Fatalf("should resume SmartPunct after closed double-backtick span: %+v", r)
+	}
+	// GFM pipe-table separator lines must never turn -- / --- into en-dash / em-dash.
+	for _, prefix := range []string{
+		"| -",
+		"| --",
+		"  | :-",
+		"| --- | -",
+		"| :---: | ---: | -",
+		":-",
+		"--- | -",
+		"> | -",
+	} {
+		if r := TransformSmartPunct(prefix, "-", false); r.Matched {
+			t.Fatalf("GFM table separator prefix %q must not transform '-': %+v", prefix, r)
+		}
+	}
+	// Markdown link destinations/titles, reference defs, and autolinks must skip SmartPunct.
+	for _, sample := range []struct {
+		before, ch string
+	}{
+		{`[docs](https://example.com/my-`, `-`},
+		{`[docs](https://example.com/my--page `, `"`},
+		{`[docs](https://example.com/my--page "Docs`, `"`},
+		{`[wiki](https://en.wikipedia.org/wiki/Foo_(bar)-`, `-`},
+		{`![img](assets/pic-`, `-`},
+		{`[ref]: https://example.com/my-`, `-`},
+		{`[ref]: https://example.com/my--page "Title`, `"`},
+		{`<https://example.com/my-`, `-`},
+		{`<http://example.com/a..`, `.`},
+	} {
+		if r := TransformSmartPunct(sample.before, sample.ch, false); r.Matched {
+			t.Fatalf("link/autolink context (%q + %q) should not match SmartPunct: %+v", sample.before, sample.ch, r)
+		}
+	}
+	// After link closes with ')', normal prose SmartPunct resumes.
+	if r := TransformSmartPunct(`[docs](https://example.com/my--page "Docs") -`, `-`, false); !r.Matched || r.Insert != "–" {
+		t.Fatalf("expected SmartPunct to resume after closed link: %+v", r)
+	}
+	// Footnote definition [^1]: prose IS prose, not a link ref definition.
+	if r := TransformSmartPunct(`[^1]: `, `"`, false); !r.Matched || r.Insert != "“" {
+		t.Fatalf("expected SmartPunct inside footnote prose: %+v", r)
+	}
 }
 
 func TestDetectDocumentLanguage(t *testing.T) {

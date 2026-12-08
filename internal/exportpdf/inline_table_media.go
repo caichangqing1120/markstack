@@ -827,7 +827,7 @@ func (printer *pageRenderer) prepareImage(node *htmlnode.Node, maxWidth, maxHeig
 		return preparedImage{}, errors.New("invalid sanitized PDF image")
 	}
 	configuration, kind, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || configuration.Width <= 0 || configuration.Height <= 0 || configuration.Width > 4096 || configuration.Height > 4096 || kind != "png" && kind != "jpeg" && kind != "gif" {
+	if err != nil || configuration.Width <= 0 || configuration.Height <= 0 || configuration.Width > 8192 || configuration.Height > 8192 || configuration.Width > (24<<20)/configuration.Height || kind != "png" && kind != "jpeg" && kind != "gif" {
 		return preparedImage{}, errors.New("invalid sanitized PDF image")
 	}
 	size := image.Pt(configuration.Width, configuration.Height)

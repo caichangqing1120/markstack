@@ -162,8 +162,9 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 		if prevBytes, readErr := os.ReadFile(fullDest); readErr == nil {
 			_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
 		}
+		normalizedProposed := normalizeMarkdownNewlines(cleanProposed, tab.Newline())
 		beforeSel := tab.Editor.Selection()
-		if err := tab.ApplyPatches([]session.Patch{{Start: 0, End: len(before), Text: cleanProposed}}, beforeSel, text.Range{}); err != nil {
+		if err := tab.ApplyPatches([]session.Patch{{Start: 0, End: len(before), Text: normalizedProposed}}, beforeSel, text.Range{}); err != nil {
 			return err
 		}
 		if saveErr := state.session.Save(openIdx, ""); saveErr != nil {
@@ -206,7 +207,8 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 	if snap.Text != cleanOriginal {
 		return workspace.ErrConflict
 	}
-	if _, wErr := workspace.Write(snap, snap.Encode(cleanProposed)); wErr != nil {
+	normalizedProposed := normalizeMarkdownNewlines(cleanProposed, snap.Newline)
+	if _, wErr := workspace.Write(snap, snap.Encode(normalizedProposed)); wErr != nil {
 		return wErr
 	}
 	return nil

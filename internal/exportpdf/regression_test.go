@@ -3,7 +3,10 @@ package exportpdf
 import (
 	"bytes"
 	"encoding/binary"
+	"image"
+	"image/png"
 	"math"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -394,4 +397,40 @@ func decodePDFInfoTitle(t *testing.T, data []byte) string {
 		return string(utf16.Decode(u16))
 	}
 	return string(raw)
+}
+
+func TestPDFBundledFontDisclosureTaskGlyphsSingleDetailsMathAnd5KImage(t *testing.T) {
+	var wide5K bytes.Buffer
+	if err := png.Encode(&wide5K, image.NewRGBA(image.Rect(0, 0, 5120, 10))); err != nil {
+		t.Fatal(err)
+	}
+	md := []byte(
+		"<details><summary>折叠项 $E=mc^2$</summary><p>折叠体 $a+b$</p></details>\n\n" +
+			"<details open>\n<summary>展开项</summary>\n\n- [ ] 待办甲\n- [x] 完成乙\n\n</details>\n\n" +
+			"![fivek](assets/5k.png)\n",
+	)
+	data, err := RenderMarkdown(md, func(p string) ([]byte, error) {
+		if p == "assets/5k.png" {
+			return wide5K.Bytes(), nil
+		}
+		return nil, os.ErrNotExist
+	}, testFont(t))
+	if err != nil {
+		t.Fatalf("RenderMarkdown: %v", err)
+	}
+	if !bytes.Contains(data, []byte("/Subtype /Image")) {
+		t.Fatalf("expected 5120x10 PNG embedded as /Subtype /Image in PDF")
+	}
+	parsed := inspectPDF(t, data)
+	joined := strings.Join(parsed.pageTexts[0], "")
+	for _, want := range []string{"▶", "▼", "[ ]", "[x]", "待办甲", "完成乙", "E", "a+b"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("PDF text missing %q in %q", want, joined)
+		}
+	}
+	for _, forbidden := range []string{"\u25b8", "\u25be", "\u2610", "\u2611"} {
+		if strings.Contains(joined, forbidden) {
+			t.Errorf("PDF text still contains unmapped NotoSansSC glyph %q in %q", forbidden, joined)
+		}
+	}
 }

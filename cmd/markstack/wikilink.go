@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -199,6 +198,7 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 		}
 		mdLink = "[[" + wlCore + "]]"
 	} else {
+		linkDest = escapeMarkdownRelPath(filepath.ToSlash(linkDest))
 		if candidate.Heading != "" {
 			linkDest += "#" + workspace.HeadingAnchor(candidate.Heading)
 			title += " › " + candidate.Heading
@@ -654,12 +654,51 @@ func wikiLinkMatchesRenamedTarget(preIndex wikiLinkRewriteIndex, fromRel, rawTar
 func escapeMarkdownRelPath(relSlash string) string {
 	parts := strings.Split(relSlash, "/")
 	for i, seg := range parts {
-		if seg == "." || seg == ".." {
+		if seg == "." || seg == ".." || seg == "" {
 			continue
 		}
-		if strings.ContainsRune(seg, ' ') {
-			parts[i] = url.PathEscape(seg)
-		}
+		parts[i] = escapeMarkdownPathSegment(seg)
 	}
 	return strings.Join(parts, "/")
+}
+
+func escapeMarkdownPathSegment(seg string) string {
+	needsEscape := false
+	for i := 0; i < len(seg); i++ {
+		switch seg[i] {
+		case ' ', '#', '?', '(', ')', '%', '<', '>':
+			needsEscape = true
+		}
+		if needsEscape {
+			break
+		}
+	}
+	if !needsEscape {
+		return seg
+	}
+	var b strings.Builder
+	b.Grow(len(seg) + 6)
+	for i := 0; i < len(seg); i++ {
+		switch seg[i] {
+		case ' ':
+			b.WriteString("%20")
+		case '#':
+			b.WriteString("%23")
+		case '?':
+			b.WriteString("%3F")
+		case '(':
+			b.WriteString("%28")
+		case ')':
+			b.WriteString("%29")
+		case '%':
+			b.WriteString("%25")
+		case '<':
+			b.WriteString("%3C")
+		case '>':
+			b.WriteString("%3E")
+		default:
+			b.WriteByte(seg[i])
+		}
+	}
+	return b.String()
 }

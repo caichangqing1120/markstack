@@ -358,6 +358,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		}
 		return state.stepSourceHistory(event.Command, false), nil
 	}
+	smartPunctReplaced := false
 	if event.Kind == app.TextInsert && len(event.Text) == 1 && !event.HasReplacement && !composing &&
 		state.preferences.SmartPunctuation && !rich.block.IsCard() && !rich.virtualBlock.literal && state.slash.documentID == 0 {
 		sel := rich.input.Selection()
@@ -376,8 +377,17 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 				if res.Matched {
 					delRunes := utf8.RuneCountInString(lineBefore[len(lineBefore)-res.DeleteBeforeBytes:])
 					if delRunes > 0 {
+						if current := state.session.Current(); current != nil && rich.active && rich.documentID == current.ID && rich.source == current.Text() && !rich.imeState.pendingCross && rich.input.String() != rich.block.Visible {
+							state.syncRendered(current)
+							rich = &state.rich
+							if !rich.active || rich.input == nil {
+								return state.rich.m2TextResult(), nil
+							}
+							sel = rich.input.Selection()
+						}
 						event.HasReplacement = true
 						event.Replacement = app.TextRange{Start: sel.Start - delRunes, End: sel.Start}
+						smartPunctReplaced = true
 					}
 					event.Text = res.Insert
 				}
@@ -430,7 +440,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 	}
 	if !composing && (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextSetMarked || event.Kind == app.TextCommandEvent && (event.Command == app.TextDeleteBackward || event.Command == app.TextDeleteForward)) {
 		target := state.captureViewTarget(state.session.Current())
-		if event.HasReplacement {
+		if event.HasReplacement && !smartPunctReplaced {
 			target.InputSelection = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
 		}
 		rich.imeState.pendingView = &target

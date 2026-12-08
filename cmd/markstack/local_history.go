@@ -149,7 +149,7 @@ func (state *model) restoreLocalSnapshot(index int) bool {
 	if strings.HasPrefix(before, "\ufeff") {
 		start = len("\ufeff")
 	}
-	textValue := normalizeSourceNewlines(rawText, cur.Newline())
+	textValue := normalizeMarkdownNewlines(rawText, cur.Newline())
 	beforeRune := utf8.RuneCountInString(before[:start])
 	beforeRange := text.Range{Start: beforeRune, End: beforeRune}
 	if err := cur.ApplyPatches([]session.Patch{{Start: start, End: len(before), Text: textValue}}, beforeRange, beforeRange); err != nil {

@@ -518,8 +518,8 @@ func TestTrack4PanelsPerfHistoryRestoreStatsAndExtract(t *testing.T) {
 	}
 	big := gfx.Bitmap{Pix: make([]byte, 800*400*4), Width: 800, Height: 400, Stride: 800 * 4, ID: 7}
 	small := downsampleMediaThumb(big, maxMediaThumbDim)
-	if small.Width != maxMediaThumbDim || small.Height != 192 {
-		t.Fatalf("downsampleMediaThumb = %dx%d, want %dx192", small.Width, small.Height, maxMediaThumbDim)
+	if small.Width != maxMediaThumbDim || small.Height != 192 || small.ID == 0 || small.ID == big.ID {
+		t.Fatalf("downsampleMediaThumb = %dx%d id=%d, want %dx192 distinct non-zero id", small.Width, small.Height, small.ID, maxMediaThumbDim)
 	}
 
 	// 4. Local history restore normalizes LF snapshot into CRLF document without ErrNewlineMismatch.
@@ -580,6 +580,19 @@ func TestTrack4PanelsPerfHistoryRestoreStatsAndExtract(t *testing.T) {
 	got101, err := os.ReadFile(filepath.Join(extractDir, "topic-101.md"))
 	if err != nil || !bytes.HasPrefix(got101, []byte("\xef\xbb\xbf")) || !strings.Contains(string(got101), "Extracted body.\r\n") {
 		t.Fatalf("topic-101.md missing or BOM/CRLF lost: err=%v raw=%q", err, string(got101))
+	}
+
+	// 6b. Subdirectory extraction uses OS-native relative path (workspace.CreateMarkdown Windows contract).
+	subDir := filepath.Join(extractDir, "nested", "chapter")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	subStem, err := createUniqueExtractedNote(extractDir, subDir, "part", []byte("# Part\n"))
+	if err != nil || subStem != "part" {
+		t.Fatalf("subdirectory createUniqueExtractedNote = (%q, %v), want (part, nil)", subStem, err)
+	}
+	if subRaw, err := os.ReadFile(filepath.Join(subDir, "part.md")); err != nil || string(subRaw) != "# Part\n" {
+		t.Fatalf("nested/chapter/part.md = (%q, %v)", string(subRaw), err)
 	}
 
 	// 7. Hover preview negative cache avoids repeated failed resolution within TTL.

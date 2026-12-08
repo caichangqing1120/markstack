@@ -120,7 +120,7 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 			return app.TextStateOf(current.Editor), nil
 		}
 		if (event.Kind == app.TextPaste || event.Kind == app.TextInsert) && strings.ContainsAny(event.Text, "\r\n") {
-			event.Text = normalizeSourceNewlines(event.Text, current.Newline())
+			event.Text = normalizeMarkdownNewlines(event.Text, current.Newline())
 		}
 	}
 	event.Apply(current.Editor)
@@ -434,7 +434,7 @@ func writeLocalImageAsset(documentPath, savedLocation string, data []byte, ext s
 	return relative, nil
 }
 
-func normalizeSourceNewlines(value, newline string) string {
+func normalizeMarkdownNewlines(value, newline string) string {
 	normalized := strings.ReplaceAll(value, "\r\n", "\n")
 	normalized = strings.ReplaceAll(normalized, "\r", "\n")
 	if newline != "" && newline != "\n" {

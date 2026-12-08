@@ -103,7 +103,11 @@ func downsampleMediaThumb(src gfx.Bitmap, maxDim int) gfx.Bitmap {
 			copy(dst[do:do+4], src.Pix[so:so+4])
 		}
 	}
-	return gfx.Bitmap{Pix: dst, Width: dstW, Height: dstH, Stride: dstW * 4, ID: src.ID}
+	id := src.ID ^ (uint64(dstW)<<32 | uint64(dstH)<<16 | 0x5448)
+	if id == 0 {
+		id = 1
+	}
+	return gfx.Bitmap{Pix: dst, Width: dstW, Height: dstH, Stride: dstW * 4, ID: id}
 }
 
 func loadMediaThumbEntry(root, relative string) mediaThumbEntry {

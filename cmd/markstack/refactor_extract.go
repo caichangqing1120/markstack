@@ -158,7 +158,7 @@ func (state *model) extractCurrentSectionToNote() {
 	dir := filepath.Dir(cur.Path)
 	baseStem := sanitizeNoteFileStem(sec.title)
 	newline := cur.Newline()
-	noteBody := normalizeSourceNewlines(strings.TrimSpace(sec.body)+"\n", newline)
+	noteBody := normalizeMarkdownNewlines(strings.TrimSpace(sec.body)+"\n", newline)
 	var noteBytes []byte
 	if cur.HasBOM() {
 		noteBytes = make([]byte, 0, 3+len(noteBody))
@@ -232,7 +232,7 @@ func createUniqueExtractedNote(root, dir, baseStem string, data []byte) (string,
 		if useWorkspace {
 			relPath := stem + ".md"
 			if relDir != "." && relDir != "" {
-				relPath = filepath.ToSlash(filepath.Join(relDir, relPath))
+				relPath = filepath.Join(relDir, relPath)
 			}
 			_, err := workspace.CreateMarkdown(root, relPath, data)
 			if errors.Is(err, workspace.ErrConflict) || errors.Is(err, os.ErrExist) {

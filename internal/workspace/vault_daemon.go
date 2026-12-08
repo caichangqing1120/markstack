@@ -36,6 +36,7 @@ type VaultSnapshot struct {
 	DocFreq     map[string]int
 	TotalChunks int
 	AvgChunkLen float64
+	Ready       bool
 }
 
 // VaultIndexOptions configures a background VaultIndex / VaultDaemon.
@@ -92,6 +93,7 @@ type VaultDaemon struct {
 	avgChunkLen        float64
 	totalTextBytes     int64
 	totalSectionTokens int64
+	scanReady          bool
 
 	// Optional budget/interval overrides used by tests (zero uses package defaults).
 	maxTextBytesOverride           int64
@@ -467,6 +469,43 @@ func PeekVaultDaemon(root string) *VaultDaemon {
 	return nil
 }
 
+// RegisterUnreadyVaultDaemonForTest registers a stationary VaultDaemon whose snapshot
+// remains empty and unready (Ready: false) with no background indexing goroutine.
+// Callers must invoke the returned release function when done.
+func RegisterUnreadyVaultDaemonForTest(root string) (func(), error) {
+	rawKey, absKey, canonical, err := resolveVaultRootKeys(root)
+	if err != nil {
+		return nil, err
+	}
+	d := &VaultDaemon{
+		root:    canonical,
+		notes:   make(map[string]*VaultNoteEntry),
+		docFreq: make(map[string]int),
+		readyCh: make(chan struct{}),
+		inReg:   true,
+	}
+	d.snap.Store(&VaultSnapshot{Notes: map[string]*VaultNoteEntry{}, DocFreq: map[string]int{}, AvgChunkLen: 1})
+	entry := &vaultDaemonEntry{
+		daemon:    d,
+		refs:      1,
+		canonical: canonical,
+	}
+	vaultDaemonRegistryMu.Lock()
+	if _, exists := vaultDaemonRegistry[canonical]; exists {
+		vaultDaemonRegistryMu.Unlock()
+		return nil, os.ErrExist
+	}
+	vaultDaemonRegistry[canonical] = entry
+	vaultDaemonRegGen++
+	clear(vaultDaemonMissCache)
+	registerDaemonAliasesLocked(entry, rawKey, absKey, canonical)
+	vaultDaemonRegistryMu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() { ReleaseVaultDaemon(canonical) })
+	}, nil
+}
+
 // CloseVaultDaemon closes and unregisters the singleton daemon for root if present.
 func CloseVaultDaemon(root string) {
 	trimmed := strings.TrimSpace(root)
@@ -564,6 +603,7 @@ func (d *VaultDaemon) Snapshot() *VaultSnapshot {
 		DocFreq:     maps.Clone(d.docFreq),
 		TotalChunks: d.totalChunks,
 		AvgChunkLen: max(1.0, d.avgChunkLen),
+		Ready:       true,
 	}
 }
 
@@ -1124,7 +1164,9 @@ func (d *VaultDaemon) syncBatchedLocked(ctx context.Context, batchSize int) erro
 		}
 	}
 
-	if dirty || len(d.sortedRels) != len(d.notes) || d.snap.Load() == nil {
+	wasReady := d.scanReady
+	d.scanReady = true
+	if !wasReady || dirty || len(d.sortedRels) != len(d.notes) || d.snap.Load() == nil {
 		d.publishSnapshotLocked()
 	}
 	d.indexedCount.Store(int64(len(d.notes)))
@@ -1249,6 +1291,7 @@ func (d *VaultDaemon) publishSnapshotLocked() {
 		DocFreq:     d.docFreq,
 		TotalChunks: d.totalChunks,
 		AvgChunkLen: d.avgChunkLen,
+		Ready:       d.scanReady,
 	})
 	d.snapshotPublishes.Add(1)
 }
@@ -1295,12 +1338,14 @@ func (d *VaultDaemon) rebuildCorpusStatsLocked() {
 	// any future in-place mutation clones once via ensureMutableLocked.
 	d.notesShared = true
 	d.docFreqShared = true
+	d.scanReady = true
 	d.snap.Store(&VaultSnapshot{
 		Notes:       d.notes,
 		SortedRels:  rels,
 		DocFreq:     df,
 		TotalChunks: totalChunks,
 		AvgChunkLen: d.avgChunkLen,
+		Ready:       true,
 	})
 	d.snapshotPublishes.Add(1)
 }

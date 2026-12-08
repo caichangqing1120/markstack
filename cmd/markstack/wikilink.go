@@ -101,8 +101,10 @@ func (state *model) checkWikiLinkTrigger() {
 func (state *model) updateWikiLinkMatches(query string) {
 	var matches []workspace.WikilinkCandidate
 	if state.session.Root != "" {
-		if daemon, err := workspace.GetVaultDaemon(state.session.Root); err == nil {
-			matches = daemon.Snapshot().MatchWikilinks(query, 12)
+		if daemon := workspace.PeekVaultDaemon(state.session.Root); daemon != nil {
+			if snap := daemon.Snapshot(); snap != nil && snap.Ready {
+				matches = snap.MatchWikilinks(query, 12)
+			}
 		}
 	}
 	if matches == nil {
@@ -126,8 +128,40 @@ func (state *model) workspaceMarkdownRelatives() []string {
 	if state.session.Root == "" {
 		return nil
 	}
-	if daemon, err := workspace.GetVaultDaemon(state.session.Root); err == nil {
-		return daemon.NoteRelatives()
+	if daemon := workspace.PeekVaultDaemon(state.session.Root); daemon != nil {
+		if snap := daemon.Snapshot(); snap != nil && snap.Ready {
+			out := snap.NoteRelatives()
+			if len(state.session.Nodes) > 0 {
+				var seenExtra map[string]struct{}
+				added := false
+				for _, node := range state.session.Nodes {
+					if node.Dir || !workspace.IsMarkdown(node.Path) {
+						continue
+					}
+					rel, err := filepath.Rel(state.session.Root, node.Path)
+					if err != nil || !filepath.IsLocal(rel) {
+						continue
+					}
+					relSlash := filepath.ToSlash(rel)
+					if _, ok := snap.Notes[relSlash]; ok {
+						continue
+					}
+					if seenExtra == nil {
+						seenExtra = make(map[string]struct{}, 4)
+					}
+					if _, dup := seenExtra[relSlash]; dup {
+						continue
+					}
+					seenExtra[relSlash] = struct{}{}
+					out = append(out, relSlash)
+					added = true
+				}
+				if added {
+					sort.Strings(out)
+				}
+			}
+			return out
+		}
 	}
 	var out []string
 	for _, node := range state.session.Nodes {

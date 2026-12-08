@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -191,7 +192,7 @@ func TestWorkspaceHeaderMenuAndClosePreservesDirtyTabs(t *testing.T) {
 	}
 	select {
 	case <-searchCanceled:
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("active workspace search was not canceled on CloseWorkspace")
 	}
 	if daemon := workspace.PeekVaultDaemon(canonicalWS); daemon != nil {

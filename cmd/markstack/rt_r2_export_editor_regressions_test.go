@@ -2,13 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"image/color"
 	"math"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -651,4 +654,149 @@ func TestR2P1_13a_AIGhostTextWordByWordAcceptanceSurvivesCanvasPaintFrame(t *tes
 	if got := cur.Text(); got != "Hello world and universe\n" {
 		t.Fatalf("final accepted text = %q, want %q", got, "Hello world and universe\n")
 	}
+}
+
+func TestR2P1_4_WikiLinkAndRenameFallbackBeforeVaultDaemonReady(t *testing.T) {
+	t.Run("no_daemon_uses_session_nodes_without_spawning_daemon", func(t *testing.T) {
+		dir := canonicalTestDir(t)
+		indexPath := filepath.Join(dir, "index.md")
+		guidePath := filepath.Join(dir, "guide.md")
+		if err := os.WriteFile(indexPath, []byte("See [Guide](guide.md) and [[guide]].\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(guidePath, []byte("# Guide\n\n## Intro\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		nodes, err := workspace.Scan(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := newModel()
+		t.Cleanup(state.shutdownBackground)
+		state.session.Root = dir
+		state.session.Nodes = nodes
+
+		state.updateWikiLinkMatches("guide")
+		if len(state.wikiLink.matches) == 0 || state.wikiLink.matches[0].RelPath != "guide.md" || state.wikiLink.matches[0].CreateNew {
+			t.Fatalf("updateWikiLinkMatches(guide) without daemon = %+v, want guide.md", state.wikiLink.matches)
+		}
+		if workspace.PeekVaultDaemon(dir) != nil {
+			t.Fatal("updateWikiLinkMatches lazily spawned an unreferenced VaultDaemon")
+		}
+
+		renamedPath := filepath.Join(dir, "guide v2.md")
+		if err := os.Rename(guidePath, renamedPath); err != nil {
+			t.Fatal(err)
+		}
+		state.rewriteWorkspaceMarkdownLinks(guidePath, renamedPath)
+		if workspace.PeekVaultDaemon(dir) != nil {
+			t.Fatal("rewriteWorkspaceMarkdownLinks lazily spawned an unreferenced VaultDaemon")
+		}
+		got, err := os.ReadFile(indexPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "See [Guide](guide%20v2.md) and [[guide v2]].\n"
+		if string(got) != want {
+			t.Fatalf("index.md = %q, want %q", string(got), want)
+		}
+	})
+
+	t.Run("active_unready_daemon_falls_back_to_session_nodes", func(t *testing.T) {
+		dir := canonicalTestDir(t)
+		notesDir := filepath.Join(dir, "notes")
+		if err := os.MkdirAll(notesDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		indexPath := filepath.Join(dir, "index.md")
+		guidePath := filepath.Join(notesDir, "guide.md")
+		if err := os.WriteFile(indexPath, []byte("Read [Guide](notes/guide.md#intro) and [[notes/guide]].\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(guidePath, []byte("# Guide\n\n## Intro\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		release, err := workspace.RegisterUnreadyVaultDaemonForTest(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(release)
+
+		state, driver := testDriver(t)
+		t.Cleanup(state.shutdownBackground)
+		m5OpenWorkspace(t, driver, dir)
+
+		daemon := workspace.PeekVaultDaemon(dir)
+		if daemon == nil {
+			t.Fatal("expected active registered VaultDaemon")
+		}
+		if snap := daemon.Snapshot(); snap == nil || snap.Ready || len(snap.NoteRelatives()) != 0 {
+			t.Fatalf("expected empty unready snapshot, got %+v", snap)
+		}
+
+		state.updateWikiLinkMatches("")
+		if len(state.wikiLink.matches) != 2 {
+			t.Fatalf("updateWikiLinkMatches(\"\") while unready = %+v, want 2 notes", state.wikiLink.matches)
+		}
+		state.updateWikiLinkMatches("guide")
+		if len(state.wikiLink.matches) == 0 || state.wikiLink.matches[0].RelPath != "notes/guide.md" || state.wikiLink.matches[0].CreateNew {
+			t.Fatalf("updateWikiLinkMatches(\"guide\") while unready = %+v, want notes/guide.md", state.wikiLink.matches)
+		}
+		state.updateWikiLinkMatches("guide#intro")
+		if len(state.wikiLink.matches) != 1 || state.wikiLink.matches[0].Heading != "Intro" {
+			t.Fatalf("updateWikiLinkMatches(\"guide#intro\") while unready = %+v, want Intro heading", state.wikiLink.matches)
+		}
+
+		renamedPath := filepath.Join(notesDir, "guide final.md")
+		if err := os.Rename(guidePath, renamedPath); err != nil {
+			t.Fatal(err)
+		}
+		state.rewriteWorkspaceMarkdownLinks(guidePath, renamedPath)
+		got, err := os.ReadFile(indexPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "Read [Guide](notes/guide%20final.md#intro) and [[notes/guide final]].\n"
+		if string(got) != want {
+			t.Fatalf("index.md while daemon unready = %q, want %q", string(got), want)
+		}
+	})
+
+	t.Run("ready_daemon_merges_and_deduplicates_unindexed_session_nodes", func(t *testing.T) {
+		dir := canonicalTestDir(t)
+		bPath := filepath.Join(dir, "beta.md")
+		if err := os.WriteFile(bPath, []byte("# Beta\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		daemon, err := workspace.AcquireVaultDaemon(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { workspace.ReleaseVaultDaemon(dir) })
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := daemon.WaitReady(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if snap := daemon.Snapshot(); snap == nil || !snap.Ready {
+			t.Fatalf("expected Ready snapshot after WaitReady, got %+v", snap)
+		}
+
+		state := newModel()
+		t.Cleanup(state.shutdownBackground)
+		state.session.Root = dir
+		unindexedPath := filepath.Join(dir, "alpha-new.md")
+		state.session.Nodes = []workspace.Node{
+			{Path: bPath},
+			{Path: unindexedPath},
+			{Path: unindexedPath},
+			{Path: filepath.Join(dir, "subdir"), Dir: true},
+			{Path: filepath.Join(dir, "ignore.txt")},
+		}
+		got := state.workspaceMarkdownRelatives()
+		want := []string{"alpha-new.md", "beta.md"}
+		if !slices.Equal(got, want) {
+			t.Fatalf("workspaceMarkdownRelatives() = %v, want %v", got, want)
+		}
+	})
 }

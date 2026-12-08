@@ -221,6 +221,54 @@ func TestVaultDaemonDrainDirtyEvictsBinaryOverwriteAndClosePreservesNewerDaemon(
 	}
 }
 
+func TestVaultSnapshotReadyTransitions(t *testing.T) {
+	// Direct struct literal (no atomic snapshot stored) remains ready for unit tests.
+	direct := &VaultDaemon{
+		notes:      map[string]*VaultNoteEntry{"a.md": {RelSlash: "a.md"}},
+		sortedRels: []string{"a.md"},
+	}
+	if !direct.Snapshot().Ready {
+		t.Fatal("direct VaultDaemon fallback snapshot should report Ready=true")
+	}
+
+	// Mid-scan snapshot publish while scanReady is false must keep Ready=false.
+	partial := &VaultDaemon{
+		notes:   map[string]*VaultNoteEntry{"part.md": {RelSlash: "part.md"}},
+		docFreq: make(map[string]int),
+	}
+	partial.mu.Lock()
+	partial.publishSnapshotLocked()
+	partial.mu.Unlock()
+	if partial.Snapshot().Ready {
+		t.Fatal("partial snapshot published before scanReady must keep Ready=false")
+	}
+
+	// Empty directory must still transition Ready from false -> true after initial scan.
+	emptyRoot := t.TempDir()
+	emptyDaemon := OpenVaultIndex(context.Background(), emptyRoot, VaultIndexOptions{DisableWatcher: true})
+	defer emptyDaemon.Close()
+	if err := emptyDaemon.WaitReady(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if snap := emptyDaemon.Snapshot(); snap == nil || !snap.Ready || len(snap.SortedRels) != 0 {
+		t.Fatalf("empty vault ready snapshot = %+v, want Ready=true with 0 rels", snap)
+	}
+
+	// Non-empty directory must report Ready=true with indexed notes once WaitReady finishes.
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	daemon := OpenVaultIndex(context.Background(), root, VaultIndexOptions{DisableWatcher: true})
+	defer daemon.Close()
+	if err := daemon.WaitReady(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if snap := daemon.Snapshot(); snap == nil || !snap.Ready || snap.Notes["note.md"] == nil {
+		t.Fatalf("non-empty vault ready snapshot = %+v, want Ready=true with note.md", snap)
+	}
+}
+
 func BenchmarkVaultMatch5k(b *testing.B) {
 	snap := &VaultSnapshot{
 		Notes:      make(map[string]*VaultNoteEntry, 5000),

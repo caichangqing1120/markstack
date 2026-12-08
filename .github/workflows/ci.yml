@@ -292,7 +292,7 @@ jobs:
           go test ./cmd/markstack -run '^TestTechnicalDriver' -count=1
       - name: Run full headless vivahead suite on macOS
         run: |
-          if ! go test -tags vivahead ./... -count=1 -timeout=15m -json > headless-tests.json; then
+          if ! go test -tags vivahead ./... -skip '^TestLargeFileTypingLatencyBudget$' -count=1 -timeout=15m -json > headless-tests.json; then
             python3 - <<'PY' headless-tests.json
           import json, sys
           failed = set()
@@ -313,6 +313,7 @@ jobs:
           PY
             exit 1
           fi
+          go test -tags vivahead ./cmd/markstack -run '^TestLargeFileTypingLatencyBudget$' -count=1 -timeout=5m
       - name: Capture headless Retina UI preview screenshots
         env:
           MARKSTACK_VISUAL_AUDIT_DIR: ${{ runner.temp }}/preview-shots

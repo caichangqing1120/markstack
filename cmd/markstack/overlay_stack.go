@@ -28,40 +28,42 @@ type overlayKeyEntry struct {
 var overlayKeyPrecedence []overlayKeyEntry
 
 func init() {
+	// Strictly ordered top-down by canvas z-layer (see layers.go) so higher-tier
+	// modals always receive Escape/navigation keys ahead of occluded surfaces.
 	overlayKeyPrecedence = []overlayKeyEntry{
-		{name: "quickCapture", handle: overlayDispatcher.handleQuickCaptureKey},
-		{name: "aiMention", handle: overlayDispatcher.handleAIMentionKey},
-		{name: "mcpPicker", handle: overlayDispatcher.handleMCPPickerKey},
-		{name: "aiSwitcher", handle: overlayDispatcher.handleAISwitcherKey},
-		{name: "aiBar", handle: overlayDispatcher.handleAIBarKey},
-		{name: "aiChatInput", handle: overlayDispatcher.handleAIChatInputKey},
-		{name: "updatePrompt", handle: overlayDispatcher.handleUpdatePromptKey},
-		{name: "proposal", handle: overlayDispatcher.handleProposalKey},
-		{name: "renderedContext", handle: overlayDispatcher.handleRenderedContextKey},
-		{name: "commandPalette", handle: overlayDispatcher.handleCommandPaletteKey},
-		{name: "mediaOrDiskWatch", handle: overlayDispatcher.handleBlockingMediaOrDiskWatch},
-		{name: "appearancePopover", handle: overlayDispatcher.handleAppearancePopoverKey},
-		{name: "statsPopover", handle: overlayDispatcher.handleStatsPopoverKey},
-		{name: "fileMenu", handle: overlayDispatcher.handleFileMenuKey},
-		{name: "markdownMenu", handle: overlayDispatcher.handleMarkdownMenuKey},
-		{name: "fileContext", handle: overlayDispatcher.handleFileContextMenuKey},
-		{name: "settings", handle: overlayDispatcher.handleSettingsKey},
-		{name: "imageInspector", handle: overlayDispatcher.handleImageInspectorKey},
-		{name: "slashMenu", handle: overlayDispatcher.handleSlashMenuKey},
-		{name: "aiGhost", handle: overlayDispatcher.handleAIGhostKey},
-		{name: "pendingConfirmation", handle: overlayDispatcher.handlePendingConfirmationKey},
-		{name: "paneResize", handle: overlayDispatcher.handlePaneResizeKey},
-		{name: "treeTrashConfirm", handle: overlayDispatcher.handleTreeTrashConfirmKey},
-		{name: "presentation", handle: overlayDispatcher.handlePresentationKey},
-		{name: "changeset", handle: overlayDispatcher.handleChangesetKey},
-		{name: "vaultHealth", handle: overlayDispatcher.handleVaultHealthKey},
-		{name: "vaultGraph", handle: overlayDispatcher.handleVaultGraphKey},
-		{name: "manuscriptBinder", handle: overlayDispatcher.handleManuscriptBinderKey},
-		{name: "hoverPreview", handle: overlayDispatcher.handleHoverPreviewKey},
-		{name: "syncConflict", handle: overlayDispatcher.handleSyncConflictKey},
-		{name: "localHistory", handle: overlayDispatcher.handleLocalHistoryKey},
-		{name: "recentPanel", handle: overlayDispatcher.handleRecentPanelKey},
-		{name: "wikiLink", handle: overlayDispatcher.handleWikiLinkKey},
+		{name: "pendingConfirmation", handle: overlayDispatcher.handlePendingConfirmationKey}, // layerConfirmModal (36)
+		{name: "quickCapture", handle: overlayDispatcher.handleQuickCaptureKey},               // layerQuickCapture (34)
+		{name: "manuscriptBinder", handle: overlayDispatcher.handleManuscriptBinderKey},       // layerManuscriptBinder (32)
+		{name: "vaultGraph", handle: overlayDispatcher.handleVaultGraphKey},                   // layerVaultGraph (31)
+		{name: "hoverPreview", handle: overlayDispatcher.handleHoverPreviewKey},               // layerHoverPreview (28)
+		{name: "updatePrompt", handle: overlayDispatcher.handleUpdatePromptKey},               // layerUpdatePrompt (21)
+		{name: "commandPalette", handle: overlayDispatcher.handleCommandPaletteKey},           // layerCommandPalette (21)
+		{name: "presentation", handle: overlayDispatcher.handlePresentationKey},               // layerPresentation (18)
+		{name: "aiMention", handle: overlayDispatcher.handleAIMentionKey},                     // layerAIMentionPopup (18)
+		{name: "aiGhost", handle: overlayDispatcher.handleAIGhostKey},                         // layerAIGhostOverlay (14)
+		{name: "changeset", handle: overlayDispatcher.handleChangesetKey},                     // layerChangesetModal (14)
+		{name: "vaultHealth", handle: overlayDispatcher.handleVaultHealthKey},                 // layerVaultHealthModal (13)
+		{name: "mcpPicker", handle: overlayDispatcher.handleMCPPickerKey},                     // layerMCPPicker (13)
+		{name: "proposal", handle: overlayDispatcher.handleProposalKey},                       // focused proposalButtons guard
+		{name: "renderedContext", handle: overlayDispatcher.handleRenderedContextKey},         // layerRenderedContext (12/13)
+		{name: "mediaOrDiskWatch", handle: overlayDispatcher.handleBlockingMediaOrDiskWatch},  // layerModal (12)
+		{name: "imageInspector", handle: overlayDispatcher.handleImageInspectorKey},           // layerModal (12)
+		{name: "syncConflict", handle: overlayDispatcher.handleSyncConflictKey},               // layerModal (12)
+		{name: "fileContext", handle: overlayDispatcher.handleFileContextMenuKey},             // tabRename (12) / itemMenu (11)
+		{name: "aiSwitcher", handle: overlayDispatcher.handleAISwitcherKey},                   // layerAISwitcher (11)
+		{name: "treeTrashConfirm", handle: overlayDispatcher.handleTreeTrashConfirmKey},       // layerTreeConfirm (11)
+		{name: "settings", handle: overlayDispatcher.handleSettingsKey},                       // layerSettingsModal (11/12)
+		{name: "wikiLink", handle: overlayDispatcher.handleWikiLinkKey},                       // layerWikiLinkPopup (11)
+		{name: "localHistory", handle: overlayDispatcher.handleLocalHistoryKey},               // layerOverlayPanel (10)
+		{name: "recentPanel", handle: overlayDispatcher.handleRecentPanelKey},                 // layerOverlayPanel (10)
+		{name: "aiBar", handle: overlayDispatcher.handleAIBarKey},                             // layerAIPromptBar (10)
+		{name: "appearancePopover", handle: overlayDispatcher.handleAppearancePopoverKey},     // layerDropdownMenu (9)
+		{name: "statsPopover", handle: overlayDispatcher.handleStatsPopoverKey},               // layerDropdownMenu (9)
+		{name: "fileMenu", handle: overlayDispatcher.handleFileMenuKey},                       // layerDropdownMenu (9/10)
+		{name: "markdownMenu", handle: overlayDispatcher.handleMarkdownMenuKey},               // layerDropdownMenu (9)
+		{name: "slashMenu", handle: overlayDispatcher.handleSlashMenuKey},                     // layerInlinePopover (8)
+		{name: "paneResize", handle: overlayDispatcher.handlePaneResizeKey},                   // split divider drag
+		{name: "aiChatInput", handle: overlayDispatcher.handleAIChatInputKey},                 // right-pane AI chat
 	}
 }
 
@@ -79,7 +81,7 @@ func (d overlayDispatcher) handleQuickCaptureKey(event gfx.KeyEvent) (gfx.EventR
 		return gfx.EventResult{}, false
 	}
 	result := d.state.onQuickCaptureKey(event)
-	return result, result.Handled
+	return result, true
 }
 
 func (d overlayDispatcher) handleAIMentionKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
@@ -113,6 +115,9 @@ func (d overlayDispatcher) handleUpdatePromptKey(event gfx.KeyEvent) (gfx.EventR
 	if !d.state.updates.prompt {
 		return gfx.EventResult{}, false
 	}
+	if event.Release {
+		return gfx.EventResult{Handled: true}, true
+	}
 	if event.Key == gfx.KeyEscape {
 		d.state.updates.dismissUpdatePrompt()
 		return gfx.EventResult{Handled: true, Repaint: true}, true
@@ -124,6 +129,9 @@ func (d overlayDispatcher) handleUpdatePromptKey(event gfx.KeyEvent) (gfx.EventR
 }
 
 func (d overlayDispatcher) handleProposalKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if d.state.aiCtrl().visibleAIBar() != nil {
+		return gfx.EventResult{}, false
+	}
 	result := d.state.aiCtrl().onProposalKey(event)
 	return result, result.Handled
 }
@@ -145,7 +153,14 @@ func (d overlayDispatcher) handleCommandPaletteKey(event gfx.KeyEvent) (gfx.Even
 	return s.paletteCtrl().onKey(event), true
 }
 
-func (d overlayDispatcher) handleBlockingMediaOrDiskWatch(_ gfx.KeyEvent) (gfx.EventResult, bool) {
+func (d overlayDispatcher) handleBlockingMediaOrDiskWatch(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if d.state.aux.crashModalOpen {
+		if !event.Release && event.Key == gfx.KeyEscape {
+			d.state.aux.crashModalOpen = false
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		}
+		return gfx.EventResult{}, true
+	}
 	if d.state.media.manager.open || d.state.persistence.diskWatch.confirm != nil {
 		return gfx.EventResult{}, true
 	}
@@ -153,7 +168,7 @@ func (d overlayDispatcher) handleBlockingMediaOrDiskWatch(_ gfx.KeyEvent) (gfx.E
 }
 
 func (d overlayDispatcher) handleAppearancePopoverKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	if d.state.chrome.appearanceOpen && event.Key == gfx.KeyEscape {
+	if d.state.chrome.appearanceOpen && !event.Release && event.Key == gfx.KeyEscape {
 		d.state.chrome.appearanceOpen = false
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: appearancePopoverID}, true
 	}
@@ -161,7 +176,7 @@ func (d overlayDispatcher) handleAppearancePopoverKey(event gfx.KeyEvent) (gfx.E
 }
 
 func (d overlayDispatcher) handleStatsPopoverKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	if d.state.chrome.statsOpen && event.Key == gfx.KeyEscape {
+	if d.state.chrome.statsOpen && !event.Release && event.Key == gfx.KeyEscape {
 		d.state.chrome.statsOpen = false
 		return gfx.EventResult{Handled: true, Repaint: true}, true
 	}
@@ -230,6 +245,9 @@ func (d overlayDispatcher) handleMarkdownMenuKey(event gfx.KeyEvent) (gfx.EventR
 }
 
 func (d overlayDispatcher) handleFileContextMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if d.state.tree.tabRename.open {
+		return handleFileContextKey(d.state, event), true
+	}
 	result := handleFileContextKey(d.state, event)
 	return result, result.Handled
 }
@@ -243,6 +261,9 @@ func (d overlayDispatcher) handleSettingsKey(event gfx.KeyEvent) (gfx.EventResul
 		return result, true
 	}
 	if event.Key == gfx.KeyEscape {
+		if event.Release {
+			return gfx.EventResult{}, true
+		}
 		if event.Target == settingsSearchID && s.settings.search != nil && s.settings.search.String() != "" {
 			s.settings.search = text.NewEditor("")
 			s.settings.searchInput.Editor = s.settings.search
@@ -282,7 +303,15 @@ func (d overlayDispatcher) handleSlashMenuKey(event gfx.KeyEvent) (gfx.EventResu
 }
 
 func (d overlayDispatcher) handleAIGhostKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	result := d.state.aiCtrl().onAIGhostKey(event)
+	s := d.state
+	if d.shortcutsBlockedByOverlay() || s.settingsOpen || s.renderedContext.open ||
+		s.media.manager.open || s.persistence.diskWatch.confirm != nil || s.media.imageInspector.open ||
+		s.chrome.appearanceOpen || s.chrome.statsOpen || !s.chrome.formatMenu.trigger.IsZero() ||
+		s.slash.documentID != 0 || s.wikiLink.open || s.ai.switcher.open ||
+		s.mcpCoord().visiblePicker() != nil || s.aiCtrl().visibleAIBar() != nil {
+		return gfx.EventResult{}, false
+	}
+	result := s.aiCtrl().onAIGhostKey(event)
 	return result, result.Handled
 }
 
@@ -302,11 +331,14 @@ func (d overlayDispatcher) handlePaneResizeKey(event gfx.KeyEvent) (gfx.EventRes
 }
 
 func (d overlayDispatcher) handleTreeTrashConfirmKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	if d.state.tree.fileAction == fileActionTrashConfirm && event.Key == gfx.KeyEscape {
+	if d.state.tree.fileAction != fileActionTrashConfirm {
+		return gfx.EventResult{}, false
+	}
+	if !event.Release && event.Key == gfx.KeyEscape {
 		d.state.cancelFileAction()
 		return gfx.EventResult{Handled: true, Repaint: true}, true
 	}
-	return gfx.EventResult{}, false
+	return gfx.EventResult{}, true
 }
 
 func (d overlayDispatcher) handlePresentationKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
@@ -314,11 +346,19 @@ func (d overlayDispatcher) handlePresentationKey(event gfx.KeyEvent) (gfx.EventR
 }
 
 func (d overlayDispatcher) handleChangesetKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	return d.state.onChangesetKey(event)
+	if !d.state.panels.changeset.open {
+		return gfx.EventResult{}, false
+	}
+	result, _ := d.state.onChangesetKey(event)
+	return result, true
 }
 
 func (d overlayDispatcher) handleVaultHealthKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	return d.state.onVaultHealthKey(event)
+	if !d.state.panels.vaultHealth.open {
+		return gfx.EventResult{}, false
+	}
+	result, _ := d.state.onVaultHealthKey(event)
+	return result, true
 }
 
 func (d overlayDispatcher) handleVaultGraphKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
@@ -338,11 +378,19 @@ func (d overlayDispatcher) handleHoverPreviewKey(event gfx.KeyEvent) (gfx.EventR
 }
 
 func (d overlayDispatcher) handleSyncConflictKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	return d.state.syncCoord().onConflictKey(event)
+	if !d.state.sync.conflictModal.open {
+		return gfx.EventResult{}, false
+	}
+	result, _ := d.state.syncCoord().onConflictKey(event)
+	return result, true
 }
 
 func (d overlayDispatcher) handleLocalHistoryKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	return d.state.onLocalHistoryKey(event)
+	if !d.state.panels.localHistory.open {
+		return gfx.EventResult{}, false
+	}
+	result, _ := d.state.onLocalHistoryKey(event)
+	return result, true
 }
 
 func (d overlayDispatcher) handleRecentPanelKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
@@ -357,9 +405,10 @@ func (d overlayDispatcher) handleWikiLinkKey(event gfx.KeyEvent) (gfx.EventResul
 	return d.state.onWikiLinkKey(event)
 }
 
-func (d overlayDispatcher) shortcutsBlockedByOverlay() bool {
+func (d overlayDispatcher) modalBlocksGlobalShortcuts() bool {
 	s := d.state
-	return s.chrome.fileMenuOpen ||
+	return s.quickCapture.open ||
+		s.tree.tabRename.open ||
 		s.tree.itemMenu.open ||
 		s.persistence.recentOpen ||
 		s.panels.localHistory.open ||
@@ -369,7 +418,12 @@ func (d overlayDispatcher) shortcutsBlockedByOverlay() bool {
 		s.panels.vaultGraph.open ||
 		s.panels.manuscriptBinder.open ||
 		s.panels.changeset.open ||
-		s.tree.fileAction == fileActionTrashConfirm
+		s.tree.fileAction == fileActionTrashConfirm ||
+		s.aux.crashModalOpen
+}
+
+func (d overlayDispatcher) shortcutsBlockedByOverlay() bool {
+	return d.state.chrome.fileMenuOpen || d.modalBlocksGlobalShortcuts()
 }
 
 func (d overlayDispatcher) inlineOverlayActive() bool {

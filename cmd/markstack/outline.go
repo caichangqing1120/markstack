@@ -242,7 +242,7 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 		theme.Metrics.FontSizeM = 12
 		components.PaintInput(canvas, theme, panel.filterRect, components.InputSnapshot{
 			ID: outlineFilterID, Label: state.local("筛选大纲标题", "Filter outline headings"), Value: query, Placeholder: state.local("筛选标题", "Filter headings"), Focused: focused,
-			PlatformEditing: focused, ShowCaret: false,
+			PlatformEditing: focused && query != "", ShowCaret: false,
 		})
 		if query != "" {
 			iconButton(canvas, outlineClearID, icons.X, "", state.local("清空标题筛选", "Clear heading filter"), ui.Rect{X: bounds.X + bounds.Width - 32, Y: bounds.Y + 36, Width: 24, Height: 27}, false, false, palette, func() {

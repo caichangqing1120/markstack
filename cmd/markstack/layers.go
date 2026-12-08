@@ -15,7 +15,7 @@ const (
 
 	// Primary menus and workspace/document overlays.
 	layerDropdownMenu   = 9  // file/export/markdown dropdowns, appearance & stats popovers, table menu, insert/table-grid popovers
-	layerOverlayPanel   = 10 // file submenu, confirmation dialog, recent panel, local history modal, AI prompt bar
+	layerOverlayPanel   = 10 // file submenu, recent panel, local history modal, AI prompt bar
 	layerContextMenu    = 11 // file/tab context menu, tree trash confirmation, settings modal, wikilink popup, AI switcher
 	layerModal          = 12 // tab rename modal, disk reload modal, image inspector, media manager, crash modal, rendered context menu, settings sub-popovers, sync conflict modal
 	layerContextSubmenu = 13 // rendered context submenus, vault health modal, MCP resource picker
@@ -34,6 +34,7 @@ const (
 	layerVaultGraph       = 31 // interactive vault graph modal
 	layerManuscriptBinder = 32 // manuscript binder / compile modal
 	layerQuickCapture     = 34 // quick capture floating modal
+	layerConfirmModal     = 36 // dirty-document close/quit confirmation modal
 	layerToast            = 40 // top-most transient toast notifications
 )
 

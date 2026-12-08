@@ -203,7 +203,7 @@ type topMenuSpec struct {
 var topMenuSpecs = [6]topMenuSpec{
 	{fileMenuID, "文件", "File", icons.Menu},
 	{paragraphMenuID, "段落", "Paragraph", icons.Pilcrow},
-	{formatMenuID, "格式", "Format", icons.Bold},
+	{formatMenuID, "格式", "Format", icons.TextSelect},
 	{viewMenuID, "显示", "View", icons.Columns2},
 	{themeMenuID, "主题", "Themes", icons.Sun},
 	{helpMenuID, "帮助", "Help", icons.Info},
@@ -588,7 +588,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			zh:   "导出设置…",
 			en:   "Export Settings…",
 			icon: icons.Settings2,
-			run:  func(r commandRegistry) { r.state.openSettingsSection(settingsWriting) },
+			run:  func(r commandRegistry) { openSettingsClean(r.state, settingsWriting) },
 		},
 		{
 			id:        cmdIDFileManageImages,
@@ -632,19 +632,19 @@ func buildCommandSpecCatalog() []commandSpec {
 			paletteEn: "Open Settings",
 			action:    keybindings.AppSettings,
 			icon:      icons.Settings2,
-			run:       func(r commandRegistry) { r.state.openSettings() },
+			run:       func(r commandRegistry) { openSettingsClean(r.state, settingsGeneral) },
 		},
 		{
 			id:  cmdIDAppSettingsImageHost,
 			zh:  "打开图片上传设置",
 			en:  "Open Image Upload Settings",
-			run: func(r commandRegistry) { r.state.openSettingsSection(settingsImageHost) },
+			run: func(r commandRegistry) { openSettingsClean(r.state, settingsImageHost) },
 		},
 		{
 			id:  cmdIDAppSettingsSync,
 			zh:  "打开备份与同步设置",
 			en:  "Open Backup & Sync Settings",
-			run: func(r commandRegistry) { r.state.openSettingsSection(settingsSync) },
+			run: func(r commandRegistry) { openSettingsClean(r.state, settingsSync) },
 		},
 		{
 			id:        cmdIDAppLabs,
@@ -653,7 +653,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			paletteZh: "打开实验室设置",
 			paletteEn: "Open Labs Settings",
 			icon:      icons.Workflow,
-			run:       func(r commandRegistry) { r.state.openSettingsSection(settingsLabs) },
+			run:       func(r commandRegistry) { openSettingsClean(r.state, settingsLabs) },
 		},
 		{
 			id:        cmdIDAppCheckUpdates,
@@ -662,7 +662,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			paletteZh: "关于与更新",
 			paletteEn: "Open About & Updates",
 			icon:      icons.RefreshCw,
-			run:       func(r commandRegistry) { r.state.openSettingsSection(settingsAbout) },
+			run:       func(r commandRegistry) { openSettingsClean(r.state, settingsAbout) },
 		},
 		{
 			id:        cmdIDHelpFeedback,
@@ -1222,11 +1222,35 @@ func (r commandRegistry) menuChord(action keybindings.Action) keymap.Chord {
 	return c
 }
 
-func (r commandRegistry) runWrapped(action func()) func() gfx.EventResult {
-	state := r.state
+func openSettingsClean(state *model, section settingsSection) {
+	if state.panels.presentation.open {
+		state.closePresentation()
+	}
+	if state.panels.vaultHealth.open {
+		state.closeVaultHealthModal()
+	}
+	if state.panels.changeset.open {
+		state.rejectAllChangeset()
+	}
+	if state.panels.vaultGraph.open {
+		state.closeVaultGraphModal()
+	}
+	if state.panels.manuscriptBinder.open {
+		state.closeManuscriptBinderModal()
+	}
+	state.openSettingsSection(section)
+}
+
+func (r commandRegistry) runNativeAction(action func(commandRegistry)) func() gfx.EventResult {
+	base := r.state
 	return func() gfx.EventResult {
-		defer state.runtime.enterUI()()
-		action()
+		target := activeWindowModel(base)
+		if target == nil {
+			target = base
+		}
+		defer target.runtime.enterUI()()
+		action(commandRegistry{state: target})
+		target.invalidator.Invalidate()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 }
@@ -1243,7 +1267,7 @@ func (r commandRegistry) nativeItemDisabled(id commandID, disabled bool) app.Men
 		Shortcut: r.menuChord(spec.action),
 		Disabled: disabled,
 		Checked:  spec.checked != nil && spec.checked(r),
-		OnSelect: r.runWrapped(func() { r.executeFromMenu(id) }),
+		OnSelect: r.runNativeAction(func(ar commandRegistry) { ar.executeFromMenu(id) }),
 	}
 }
 
@@ -1349,7 +1373,7 @@ func (r commandRegistry) setViewMode(mode viewMode) {
 		state.aux.diag.IncModeSwitch()
 	}
 	state.mode = mode
-	if current := state.session.Current(); current != nil && current.Kind == workspace.MarkdownKind && !current.ReadOnly() {
+	if current := state.session.Current(); current != nil && (current.Kind == workspace.MarkdownKind || current.Kind == workspace.RichHTMLKind) && !current.ReadOnly() {
 		state.chrome.preferredMarkdownMode = mode
 		state.chrome.hasPreferredMarkdownMode = true
 		state.chrome.forcedSourceMode = false

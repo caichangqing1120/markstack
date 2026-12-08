@@ -57,7 +57,8 @@ func hasBlockingOverlay(state *model) bool {
 		state.tree.fileAction == fileActionTrashConfirm || state.media.imageInspector.open ||
 		state.media.manager.open || state.persistence.diskWatch.confirm != nil ||
 		state.quickCapture.open || state.ai.switcher.open || state.ai.mention.open ||
-		state.mcpCoord().visiblePicker() != nil || state.updates.prompt
+		state.mcpCoord().visiblePicker() != nil || state.updates.prompt ||
+		state.renderedContext.open || state.aux.crashModalOpen
 }
 
 func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
@@ -82,6 +83,11 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.chrome.paneViewport = size.Width
 	state.chrome.dropHeight = size.Height
 	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind && state.mode == splitMode {
+		if !state.chrome.hasPreferredMarkdownMode {
+			state.chrome.preferredMarkdownMode = splitMode
+			state.chrome.hasPreferredMarkdownMode = true
+		}
+		state.chrome.forcedSourceMode = true
 		state.mode = renderedMode
 	}
 	if current := state.session.Current(); current != nil && (current.ReadOnly() || current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind) {
@@ -549,7 +555,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			state.settingsOpen = false
 			state.settings.reset = false
 		} else {
-			state.openSettings()
+			openSettingsClean(state, settingsGeneral)
 		}
 	})
 	iconButton(canvas, outlineToggleID, icons.PanelRight, "", state.keybindingHint(local("大纲与反向链接", "Outline & backlinks"), keybindings.ViewOutline), next(controlWidth), state.outline && !state.aiChat.selected, false, palette, state.aiCtrl().toggleOutlinePane)

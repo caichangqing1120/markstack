@@ -543,6 +543,10 @@ func newConfig(state *model) app.Config {
 			(state.tree.itemMenu.open && state.pendingCompositionFocus().IsZero()) ||
 			(state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero()) && state.pendingFormatCompositionFocus().IsZero()
 	}
+	config.OnActivate = func() {
+		defer state.runtime.enterUI()()
+		activateWindowModel(state)
+	}
 	config.OnDeactivate = func() gfx.EventResult {
 		defer state.runtime.enterUI()()
 		var res gfx.EventResult
@@ -578,6 +582,39 @@ func (state *model) requestClose(allow func()) {
 	state.chrome.fileMenuOpen = false
 	state.persistence.recentOpen = false
 	state.palette = commandPalette{}
+	if state.panels.presentation.open {
+		state.panels.presentation.open = false
+		state.panels.presentation.slides = nil
+	}
+	if state.panels.vaultHealth.open {
+		state.closeVaultHealthModal()
+	}
+	if state.panels.changeset.open {
+		state.rejectAllChangeset()
+	}
+	if state.panels.vaultGraph.open {
+		state.closeVaultGraphModal()
+	}
+	if state.panels.manuscriptBinder.open {
+		state.closeManuscriptBinderModal()
+	}
+	if state.quickCapture.open {
+		state.quickCapture.open = false
+		state.quickCapture.rect = ui.Rect{}
+	}
+	if state.sync.conflictModal.open {
+		state.syncCoord().closeConflicts()
+	}
+	if state.panels.localHistory.open {
+		state.closeLocalHistory()
+	}
+	state.tree.tabRename = tabRenameModalState{}
+	if state.tree.fileAction != fileActionNone {
+		state.cancelFileAction()
+	}
+	dismissFileContextMenu(state)
+	state.updates.dismissUpdatePrompt()
+	state.aux.crashModalOpen = false
 	if state.session.Pending() != nil {
 		return
 	}
@@ -781,14 +818,12 @@ func handlePlainSourceTextEvent(state *model, event app.TextEvent) (app.TextStat
 	if current == nil {
 		return app.TextState{}, nil
 	}
-	if !current.Composing() {
-		if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
-			current.Editor.Insert(current.Newline())
-			return app.TextStateOf(current.Editor), nil
-		}
-		if (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.ContainsAny(event.Text, "\r\n") {
-			event.Text = normalizeMarkdownNewlines(event.Text, current.Newline())
-		}
+	if !current.Composing() && event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+		current.Editor.Insert(current.Newline())
+		return app.TextStateOf(current.Editor), nil
+	}
+	if (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.ContainsAny(event.Text, "\r\n") {
+		event.Text = normalizeMarkdownNewlines(event.Text, current.Newline())
 	}
 	event.Apply(current.Editor)
 	return app.TextStateOf(current.Editor), nil

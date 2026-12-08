@@ -337,7 +337,21 @@ func (state *model) resetDocumentView() {
 				state.mode = state.chrome.preferredMarkdownMode
 			}
 		} else if current.Kind == workspace.RichHTMLKind {
-			state.chrome.forcedSourceMode = false
+			if state.mode == splitMode {
+				if !state.chrome.hasPreferredMarkdownMode {
+					state.chrome.preferredMarkdownMode = splitMode
+					state.chrome.hasPreferredMarkdownMode = true
+				}
+				state.chrome.forcedSourceMode = true
+				state.mode = renderedMode
+			} else if state.chrome.forcedSourceMode {
+				if state.chrome.hasPreferredMarkdownMode && state.chrome.preferredMarkdownMode == readMode {
+					state.mode = readMode
+					state.chrome.forcedSourceMode = false
+				} else {
+					state.mode = renderedMode
+				}
+			}
 		}
 	}
 	state.restoreDocumentView()

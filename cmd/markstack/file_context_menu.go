@@ -271,25 +271,29 @@ func handleFileContextKey(state *model, event gfx.KeyEvent) gfx.EventResult {
 				return gfx.EventResult{}
 			}
 		}
-		switch event.Key {
-		case gfx.KeyEnter:
-			applyTabRename(state)
-			return gfx.EventResult{Handled: true, Repaint: true}
-		case gfx.KeyEscape:
-			closeTabRenameModal(state)
-			return gfx.EventResult{Handled: true, Repaint: true}
+		if !event.Release {
+			switch event.Key {
+			case gfx.KeyEnter:
+				if event.Target == fileRenameInputID {
+					applyTabRename(state)
+					return gfx.EventResult{Handled: true, Repaint: true}
+				}
+			case gfx.KeyEscape:
+				closeTabRenameModal(state)
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 		}
 		return gfx.EventResult{}
 	}
 	if !state.tree.itemMenu.open {
 		return gfx.EventResult{}
 	}
-	if event.Key == gfx.KeyEscape {
+	if !event.Release && event.Key == gfx.KeyEscape {
 		ret := state.tree.itemMenu.returnFocus
 		dismissFileContextMenu(state)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: ret}
 	}
-	if event.Modifiers&^gfx.ModifierShift == 0 {
+	if !event.Release && event.Modifiers&^gfx.ModifierShift == 0 {
 		if target, handled := state.tree.itemMenu.scroll.Navigate(event.Key, event.Target, true); handled {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
 		}
@@ -385,7 +389,27 @@ func openTabRenameModal(state *model, tabIndex int) {
 
 func closeTabRenameModal(state *model) {
 	state.tree.tabRename = tabRenameModalState{}
-	state.deferEditingFocus()
+	switch state.mode {
+	case renderedMode:
+		switch {
+		case state.rich.active && state.rich.rect.Width > 0:
+			state.focusRequest, state.focusReset = richInputID, true
+		case state.codeBlock.active:
+			state.focusRequest, state.focusReset = codeInputID, true
+		case state.table.active:
+			state.focusRequest, state.focusReset = tableInputID, true
+		case (state.html.active || state.html.atomic) && state.html.inputRect.Width > 0:
+			state.focusRequest, state.focusReset = htmlInputID, true
+		case state.selection.active:
+			state.focusRequest, state.focusReset = renderedSelectionID, true
+		default:
+			state.focusRequest, state.focusReset = renderedModeID, true
+		}
+	case readMode:
+		state.focusRequest, state.focusReset = readModeID, true
+	default:
+		state.deferEditingFocus()
+	}
 	state.invalidator.Invalidate()
 }
 
@@ -801,7 +825,7 @@ func paintTabRenameModal(state *model, canvas *gfx.Canvas, theme ui.Theme, palet
 		Placeholder:     local("输入新文件名…", "Enter new file name…"),
 		Invalid:         modal.errMsg != "",
 		Focused:         focused,
-		PlatformEditing: focused,
+		PlatformEditing: focused && val != "",
 		ShowCaret:       false,
 	})
 	btnY := box.Y + 104

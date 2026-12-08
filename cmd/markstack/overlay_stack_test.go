@@ -44,6 +44,7 @@ func TestOverlayLayerOrdering(t *testing.T) {
 		{"layerVaultGraph", layerVaultGraph, 31},
 		{"layerManuscriptBinder", layerManuscriptBinder, 32},
 		{"layerQuickCapture", layerQuickCapture, 34},
+		{"layerConfirmModal", layerConfirmModal, 36},
 		{"layerToast", layerToast, 40},
 	}
 
@@ -115,31 +116,39 @@ func TestOverlayPrecedenceTableIntegrity(t *testing.T) {
 	}
 
 	ordered := []string{
+		"pendingConfirmation",
 		"quickCapture",
+		"manuscriptBinder",
+		"vaultGraph",
+		"hoverPreview",
 		"updatePrompt",
-		"renderedContext",
 		"commandPalette",
+		"presentation",
+		"aiMention",
+		"aiGhost",
+		"changeset",
+		"vaultHealth",
+		"mcpPicker",
+		"proposal",
+		"renderedContext",
 		"mediaOrDiskWatch",
+		"imageInspector",
+		"syncConflict",
+		"fileContext",
+		"aiSwitcher",
+		"treeTrashConfirm",
+		"settings",
+		"wikiLink",
+		"localHistory",
+		"recentPanel",
+		"aiBar",
 		"appearancePopover",
 		"statsPopover",
 		"fileMenu",
 		"markdownMenu",
-		"fileContext",
-		"settings",
-		"imageInspector",
 		"slashMenu",
-		"pendingConfirmation",
-		"treeTrashConfirm",
-		"presentation",
-		"changeset",
-		"vaultHealth",
-		"vaultGraph",
-		"manuscriptBinder",
-		"hoverPreview",
-		"syncConflict",
-		"localHistory",
-		"recentPanel",
-		"wikiLink",
+		"paneResize",
+		"aiChatInput",
 	}
 	for i := 1; i < len(ordered); i++ {
 		prevIdx, okPrev := indexByName[ordered[i-1]]
@@ -242,14 +251,22 @@ func TestOverlayEscapePriorityHighTierPopovers(t *testing.T) {
 	state.panels.hoverPreview.open = true
 	state.chrome.headingMenuOpen = true
 
-	// quickCapture -> updatePrompt -> appearancePopover -> statsPopover -> fileMenu submenu -> fileMenu -> treeTrashConfirm -> hoverPreview -> headingMenu.
+	// quickCapture (34) -> hoverPreview (28) -> updatePrompt (21) -> treeTrashConfirm (11) -> appearancePopover (9) -> statsPopover (9) -> fileMenu submenu (10) -> fileMenu (9) -> headingMenu (8).
 	res := state.onKey(gfx.KeyEvent{Key: gfx.KeyEscape})
 	if !res.Handled || state.quickCapture.open || res.Focus != sourceID {
 		t.Fatalf("expected quickCapture closed with sourceID focus, res=%+v open=%v", res, state.quickCapture.open)
 	}
 	res = state.onKey(gfx.KeyEvent{Key: gfx.KeyEscape})
+	if !res.Handled || state.panels.hoverPreview.open {
+		t.Fatalf("expected hoverPreview (layer 28) closed ahead of lower overlays, res=%+v open=%v", res, state.panels.hoverPreview.open)
+	}
+	res = state.onKey(gfx.KeyEvent{Key: gfx.KeyEscape})
 	if !res.Handled || state.updates.prompt {
 		t.Fatalf("expected updatePrompt dismissed, res=%+v prompt=%v", res, state.updates.prompt)
+	}
+	res = state.onKey(gfx.KeyEvent{Key: gfx.KeyEscape})
+	if !res.Handled || state.tree.fileAction != fileActionNone {
+		t.Fatalf("expected treeTrashConfirm (layer 11) canceled ahead of layer-9 menus, res=%+v action=%v", res, state.tree.fileAction)
 	}
 	res = state.onKey(gfx.KeyEvent{Key: gfx.KeyEscape})
 	if !res.Handled || state.chrome.appearanceOpen || res.Focus != appearancePopoverID {
@@ -270,14 +287,6 @@ func TestOverlayEscapePriorityHighTierPopovers(t *testing.T) {
 		t.Fatalf("expected fileMenu closed restoring trigger focus=%v, res=%+v open=%v", wantTrigger, res, state.chrome.fileMenuOpen)
 	}
 	res = state.onKey(gfx.KeyEvent{Key: gfx.KeyEscape})
-	if !res.Handled || state.tree.fileAction != fileActionNone {
-		t.Fatalf("expected treeTrashConfirm canceled, res=%+v action=%v", res, state.tree.fileAction)
-	}
-	res = state.onKey(gfx.KeyEvent{Key: gfx.KeyEscape})
-	if !res.Handled || state.panels.hoverPreview.open {
-		t.Fatalf("expected hoverPreview closed, res=%+v open=%v", res, state.panels.hoverPreview.open)
-	}
-	res = state.onKey(gfx.KeyEvent{Key: gfx.KeyEscape})
 	if !res.Handled || state.chrome.headingMenuOpen || res.Focus != richInputID {
 		t.Fatalf("expected headingMenu closed restoring richInputID focus, res=%+v open=%v", res, state.chrome.headingMenuOpen)
 	}
@@ -294,6 +303,7 @@ func TestOverlayEscapeReleaseIgnoredAndModalBlocking(t *testing.T) {
 	if !state.persistence.recentOpen || !state.panels.hoverPreview.open {
 		t.Fatal("Escape release unexpectedly closed recent or hoverPreview")
 	}
+	state.panels.hoverPreview.open = false
 
 	// updatePrompt yields Tab/Enter/Space to Viva focus scope and swallows other keys.
 	state.updates.prompt = true

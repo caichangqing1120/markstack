@@ -35,7 +35,7 @@ func (state *model) paintWorkspaceSearch(canvas *gfx.Canvas, theme ui.Theme, pal
 	focused := canvas.Focused() == workspaceQueryID
 	components.PaintInput(canvas, inputTheme, inputRect, components.InputSnapshot{
 		ID: workspaceQueryID, Label: local("搜索工作区内容", "Search workspace content"), Value: value, Placeholder: local("搜索文件内容…", "Search in files…"), Focused: focused,
-		PlatformEditing: focused, ShowCaret: false,
+		PlatformEditing: focused && value != "", ShowCaret: false,
 	})
 
 	y := headerY + 66

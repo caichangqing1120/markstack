@@ -11,29 +11,32 @@ import (
 )
 
 type nativeMenuKey struct {
-	lang         string
-	dark         bool
-	readingTheme string
-	mode         viewMode
-	sidebar      bool
-	outline      bool
-	aiChat       bool
-	hideFormat   bool
-	hidePDFTOC   bool
-	typewriter   bool
-	focus        bool
-	zen          bool
-	canSave      bool
-	canExport    bool
-	hasWorkspace bool
-	canFormat    bool
-	canEditTable bool
-	canRendered  bool
-	canSplit     bool
-	canRead      bool
-	labs         session.LabsFlags
-	legacyGhost  bool
-	shortcuts    keybindings.Overrides
+	lang          string
+	dark          bool
+	readingTheme  string
+	richCopyTheme string
+	mode          viewMode
+	sidebar       bool
+	outline       bool
+	aiChat        bool
+	hideFormat    bool
+	hidePDFTOC    bool
+	typewriter    bool
+	focus         bool
+	zen           bool
+	canSave       bool
+	canExport     bool
+	workspaceRoot string
+	canFormat     bool
+	canEditTable  bool
+	canRendered   bool
+	canSplit      bool
+	canRead       bool
+	canNavBack    bool
+	canNavForward bool
+	labs          session.LabsFlags
+	legacyGhost   bool
+	shortcuts     keybindings.Overrides
 }
 
 var nativeTableMenuCommandIDs = [...]commandID{
@@ -63,29 +66,32 @@ func (m menuBarController) currentNativeMenuKey() nativeMenuKey {
 		_, _, canEditTable = reg.formatTableCell(state.formatContext())
 	}
 	return nativeMenuKey{
-		lang:         state.local("zh", "en"),
-		dark:         state.dark,
-		readingTheme: state.preferences.ReadingTheme,
-		mode:         state.mode,
-		sidebar:      state.sidebar,
-		outline:      state.outline,
-		aiChat:       state.outline && state.aiChat.selected,
-		hideFormat:   state.preferences.HideFormatBar,
-		hidePDFTOC:   state.preferences.HidePDFTOC,
-		typewriter:   state.preferences.TypewriterMode,
-		focus:        state.preferences.FocusMode,
-		zen:          state.zen.active,
-		canSave:      reg.canSave(),
-		canExport:    reg.canExport(),
-		hasWorkspace: state.session.Root != "",
-		canFormat:    canFormat,
-		canEditTable: canEditTable,
-		canRendered:  reg.canUseViewMode(renderedMode),
-		canSplit:     reg.canUseViewMode(splitMode),
-		canRead:      reg.canUseViewMode(readMode),
-		labs:         state.preferences.Labs,
-		legacyGhost:  state.preferences.AIGhostText,
-		shortcuts:    state.preferences.Shortcuts,
+		lang:          state.local("zh", "en"),
+		dark:          state.dark,
+		readingTheme:  state.preferences.ReadingTheme,
+		richCopyTheme: state.preferences.RichCopyTheme,
+		mode:          state.mode,
+		sidebar:       state.sidebar,
+		outline:       state.outline,
+		aiChat:        state.outline && state.aiChat.selected,
+		hideFormat:    state.preferences.HideFormatBar,
+		hidePDFTOC:    state.preferences.HidePDFTOC,
+		typewriter:    state.preferences.TypewriterMode,
+		focus:         state.preferences.FocusMode,
+		zen:           state.zen.active,
+		canSave:       reg.canSave(),
+		canExport:     reg.canExport(),
+		workspaceRoot: state.session.Root,
+		canFormat:     canFormat,
+		canEditTable:  canEditTable,
+		canRendered:   reg.canUseViewMode(renderedMode),
+		canSplit:      reg.canUseViewMode(splitMode),
+		canRead:       reg.canUseViewMode(readMode),
+		canNavBack:    state.navHistory.canNavigateBack(),
+		canNavForward: state.navHistory.canNavigateForward(),
+		labs:          state.preferences.Labs,
+		legacyGhost:   state.preferences.AIGhostText,
+		shortcuts:     state.preferences.Shortcuts,
 	}
 }
 
@@ -97,21 +103,35 @@ func (m menuBarController) installNativeMenuBar(application *app.Application) {
 	state.chrome.nativeApp = application
 	if err := application.SetMenuBar(m.buildNativeMenus()); err == nil {
 		state.chrome.nativeMenuActive = true
-		state.chrome.lastNativeMenu = m.currentNativeMenuKey()
+		for _, entry := range state.runtime.detachedWindows {
+			if entry.state != nil {
+				entry.state.chrome.nativeApp = application
+				entry.state.chrome.nativeMenuActive = true
+			}
+		}
+		recordNativeMenuSync(state, m.currentNativeMenuKey(), true)
 	}
 }
 
 func (m menuBarController) syncNativeMenuBar() {
 	state := m.state
-	if !state.chrome.nativeMenuActive || state.chrome.nativeApp == nil {
+	target := activeWindowModel(state)
+	if target == nil {
 		return
 	}
-	key := m.currentNativeMenuKey()
-	if key == state.chrome.lastNativeMenu {
+	nativeApp := target.chrome.nativeApp
+	if nativeApp == nil {
+		nativeApp = state.chrome.nativeApp
+	}
+	if (!target.chrome.nativeMenuActive && !state.chrome.nativeMenuActive) || nativeApp == nil {
 		return
 	}
-	state.chrome.lastNativeMenu = key
-	_ = state.chrome.nativeApp.SetMenuBar(m.buildNativeMenus())
+	targetCtrl := menuBarController{state: target}
+	key := targetCtrl.currentNativeMenuKey()
+	if !recordNativeMenuSync(target, key, false) {
+		return
+	}
+	_ = nativeApp.SetMenuBar(targetCtrl.buildNativeMenus())
 }
 
 func (m menuBarController) buildNativeMenus() []app.Menu {
@@ -133,7 +153,7 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 			tCopy := tpl
 			templateItems = append(templateItems, app.MenuBarItem{
 				Title:    local("工作区模板："+tCopy.Name, "Workspace Template: "+tCopy.Name),
-				OnSelect: reg.runWrapped(func() { state.newFromWorkspaceTemplate(tCopy) }),
+				OnSelect: reg.runNativeAction(func(ar commandRegistry) { ar.state.newFromWorkspaceTemplate(tCopy) }),
 			})
 		}
 	}
@@ -172,7 +192,7 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 			{Title: local("从模板新建", "New from Template"), Submenu: templateItems},
 			sep,
 			reg.nativeItem(cmdIDFileOpenFolder),
-			reg.nativeItemDisabled(cmdIDFileCloseWorkspace, !key.hasWorkspace),
+			reg.nativeItemDisabled(cmdIDFileCloseWorkspace, key.workspaceRoot == ""),
 			reg.nativeItem(cmdIDFileOpen),
 			reg.nativeItem(cmdIDFileOpenRecent),
 			reg.nativeItem(cmdIDFileLocalHistory),
@@ -334,7 +354,7 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 		themeItems = append(themeItems, app.MenuBarItem{
 			Title:    ctCopy.Name,
 			Checked:  key.readingTheme == ctCopy.Key,
-			OnSelect: reg.runWrapped(func() { reg.setReadingTheme(ctCopy.Key) }),
+			OnSelect: reg.runNativeAction(func(ar commandRegistry) { ar.setReadingTheme(ctCopy.Key) }),
 		})
 	}
 	themeMenu := app.Menu{Title: local(topMenuSpecs[4].zh, topMenuSpecs[4].en), Items: themeItems}

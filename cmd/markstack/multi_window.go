@@ -3,9 +3,12 @@ package main
 import (
 	"os"
 	"os/exec"
+	"sync"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/session"
 )
 
 var defaultWindowProcessLauncher = func(exe string, args []string) error {
@@ -21,17 +24,163 @@ type detachedWindowEntry struct {
 	window *app.ContentWindow
 }
 
+type nativeMenuWindowGroup struct {
+	primary    *model
+	focused    *model
+	hasLastKey bool
+	lastKey    nativeMenuKey
+}
+
+var (
+	windowGroupMu sync.Mutex
+	windowGroups  = make(map[*model]*nativeMenuWindowGroup)
+)
+
+func ensureWindowGroupLocked(state *model) *nativeMenuWindowGroup {
+	if g, ok := windowGroups[state]; ok {
+		return g
+	}
+	g := &nativeMenuWindowGroup{primary: state, focused: state}
+	windowGroups[state] = g
+	registerWindowGroupCleanup(state)
+	return g
+}
+
+func registerWindowGroupCleanup(state *model) {
+	if state == nil {
+		return
+	}
+	state.runtime.shutdownHooks = append(state.runtime.shutdownHooks, func() {
+		var fallback *model
+		windowGroupMu.Lock()
+		g := windowGroups[state]
+		delete(windowGroups, state)
+		if g != nil {
+			if g.primary == state {
+				g.primary = nil
+			}
+			if g.focused == state {
+				g.focused = nil
+			}
+			if g.primary != nil && !modelIsClosed(g.primary) {
+				g.focused = g.primary
+				fallback = g.primary
+			} else {
+				for candidate, cg := range windowGroups {
+					if cg == g && candidate != nil && !modelIsClosed(candidate) {
+						g.focused = candidate
+						fallback = candidate
+						break
+					}
+				}
+			}
+		}
+		windowGroupMu.Unlock()
+		if fallback != nil {
+			menuBarController{state: fallback}.syncNativeMenuBar()
+		}
+	})
+}
+
+func linkDetachedWindowGroup(parent, child *model) {
+	if parent == nil || child == nil {
+		return
+	}
+	windowGroupMu.Lock()
+	g := ensureWindowGroupLocked(parent)
+	windowGroups[child] = g
+	windowGroupMu.Unlock()
+	registerWindowGroupCleanup(child)
+}
+
+func activateWindowModel(state *model) {
+	if state == nil || modelIsClosed(state) {
+		return
+	}
+	windowGroupMu.Lock()
+	g := ensureWindowGroupLocked(state)
+	g.focused = state
+	windowGroupMu.Unlock()
+	menuBarController{state: state}.syncNativeMenuBar()
+}
+
+func activeWindowModel(state *model) *model {
+	if state == nil {
+		return nil
+	}
+	windowGroupMu.Lock()
+	defer windowGroupMu.Unlock()
+	g := windowGroups[state]
+	if g == nil {
+		return state
+	}
+	if g.focused != nil && !modelIsClosed(g.focused) {
+		return g.focused
+	}
+	if g.primary != nil && !modelIsClosed(g.primary) {
+		g.focused = g.primary
+		return g.primary
+	}
+	for candidate, cg := range windowGroups {
+		if cg == g && candidate != nil && !modelIsClosed(candidate) {
+			g.focused = candidate
+			return candidate
+		}
+	}
+	return state
+}
+
+func recordNativeMenuSync(state *model, key nativeMenuKey, force bool) bool {
+	if state == nil {
+		return false
+	}
+	windowGroupMu.Lock()
+	g := ensureWindowGroupLocked(state)
+	if !force && g.hasLastKey && g.lastKey == key && state.chrome.lastNativeMenu == key {
+		windowGroupMu.Unlock()
+		return false
+	}
+	g.hasLastKey = true
+	g.lastKey = key
+	windowGroupMu.Unlock()
+	state.chrome.lastNativeMenu = key
+	return true
+}
+
 // buildDetachedWindowModel constructs an isolated secondary window state sharing the current
 // workspace VaultDaemon and visual preferences, without touching primary session.json or recovery.json.
 func (state *model) buildDetachedWindowModel(targetPath string) *model {
 	child := newModel()
 	child.runtime.isDetachedWindow = true
+	child.systemEnglish = state.systemEnglish
 	child.dark = state.dark
 	child.preferences = state.preferences
+	child.settingsStore = state.settingsStore
+	child.persistence.recentStore = state.persistence.recentStore
+	child.persistence.recents = session.RecentState{
+		Workspaces: append([]string(nil), state.persistence.recents.Workspaces...),
+		Files:      append([]string(nil), state.persistence.recents.Files...),
+		LastKind:   state.persistence.recents.LastKind,
+	}
+	child.persistence.snapshots = state.persistence.snapshots
+	child.persistence.autoSave = autoSaveState{
+		clock: state.persistence.autoSave.clock,
+		delay: state.persistence.autoSave.delay,
+	}
+	child.runtime.shutdownHooks = append(child.runtime.shutdownHooks, child.persistence.stopAutoSave)
+	child.imageHost.cfg = state.imageHost.cfg
+	child.imageHost.store = state.imageHost.store
+	child.sync.syncStateData.Baseline = make(map[string]string, len(state.sync.syncStateData.Baseline))
+	for k, v := range state.sync.syncStateData.Baseline {
+		child.sync.syncStateData.Baseline[k] = v
+	}
 	child.ai.config = state.ai.config
+	child.chrome.nativeApp = state.chrome.nativeApp
+	child.chrome.nativeMenuActive = state.chrome.nativeMenuActive
 	child.mode = renderedMode
 	child.sidebar = false
 	child.outline = false
+	linkDetachedWindowGroup(state, child)
 	if state.session.Root != "" {
 		if changed, err := child.session.RequestWorkspace(state.session.Root); err == nil && changed {
 			resetTreeForWorkspace(child)
@@ -136,6 +285,7 @@ func (state *model) openActiveTabInNewWindow() {
 		}
 		cw.Show()
 		state.runtime.detachedWindows = append(state.runtime.detachedWindows, detachedWindowEntry{state: childState, window: cw})
+		activateWindowModel(childState)
 		msg := state.local("已在原生独立窗口打开当前文档", "Opened active note in a native window")
 		state.message = msg
 		state.showToast(msg, msg)

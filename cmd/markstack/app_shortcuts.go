@@ -55,8 +55,86 @@ func (state *model) topMenuShortcut(event gfx.KeyEvent, target gfx.ID) gfx.Event
 	return result
 }
 
+func allowsTextInputEditingEvent(event gfx.KeyEvent) bool {
+	primary := primaryModifier()
+	if event.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl) == 0 {
+		if event.Key == gfx.KeySpace && event.Modifiers == (gfx.ModifierAlt|gfx.ModifierShift) {
+			return false
+		}
+		return true
+	}
+	key := strings.ToLower(event.Text)
+	if event.Modifiers == primary {
+		switch key {
+		case "a", "c", "v", "x", "y", "z":
+			return true
+		}
+	}
+	if event.Modifiers == (primary|gfx.ModifierShift) && key == "z" {
+		return true
+	}
+	return false
+}
+
+func isFocusedSettingsTextInput(state *model, target gfx.ID) bool {
+	if !state.settingsOpen {
+		return false
+	}
+	if state.settings.section == settingsShortcuts && state.settings.capturing != keybindings.None {
+		return false
+	}
+	if target == settingsSearchID {
+		return true
+	}
+	if state.settings.section == settingsImageHost && state.imageHost.form != nil && state.imageHost.form.fields[target] != nil {
+		return true
+	}
+	if state.settings.section == settingsSync && state.sync.form != nil && state.sync.form.fields[target] != nil {
+		return true
+	}
+	if (state.settings.section == settingsAI || state.settings.section == settingsMCP) && state.ai.form != nil && state.ai.form.fields[target] != nil {
+		return true
+	}
+	return false
+}
+
+func isFocusedOverlayTextInput(state *model, target gfx.ID) bool {
+	switch target {
+	case quickCaptureInputID:
+		return state.quickCapture.open
+	case fileRenameInputID:
+		return state.tree.tabRename.open
+	case vaultGraphFilterID:
+		return state.panels.vaultGraph.open
+	case manuscriptBinderTitleID:
+		return state.panels.manuscriptBinder.open
+	case imageNameID:
+		return state.media.imageInspector.open && state.media.imageInspector.rename != nil
+	}
+	return false
+}
+
 func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
+	if state.session.Pending() != nil {
+		return gfx.EventResult{Handled: true}
+	}
+	if state.quickCapture.open {
+		if event.Key == gfx.KeySpace && event.Modifiers == (gfx.ModifierAlt|gfx.ModifierShift) {
+			state.toggleQuickCapture()
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if event.Key == gfx.KeyEnter && event.Modifiers == primaryModifier() {
+			return state.onQuickCaptureKey(event)
+		}
+		if isFocusedOverlayTextInput(state, event.Target) && allowsTextInputEditingEvent(event) {
+			return gfx.EventResult{}
+		}
+		if event.Modifiers == 0 {
+			return gfx.EventResult{}
+		}
+		return gfx.EventResult{Handled: true}
+	}
 	if state.updates.prompt {
 		return gfx.EventResult{Handled: true}
 	}
@@ -65,20 +143,14 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	} else {
 		event = retargeted
 	}
-	if state.media.manager.open || state.persistence.diskWatch.confirm != nil {
+	if state.media.manager.open || state.persistence.diskWatch.confirm != nil || state.aux.crashModalOpen {
 		if event.Modifiers == 0 {
 			return gfx.EventResult{}
 		}
 		return gfx.EventResult{Handled: true}
 	}
-	if state.settingsOpen {
-		if event.Target == settingsSearchID && event.Modifiers == 0 {
-			return gfx.EventResult{}
-		}
-		return state.onSettingsShortcut(event)
-	}
 	if state.media.imageInspector.open {
-		if event.Target == imageNameID {
+		if isFocusedOverlayTextInput(state, event.Target) && allowsTextInputEditingEvent(event) {
 			return gfx.EventResult{}
 		}
 		if event.Text == " " && event.Modifiers == 0 {
@@ -86,18 +158,30 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 		return gfx.EventResult{Handled: true}
 	}
-	if state.session.Pending() != nil || state.persistence.recentOpen {
+	if (overlayDispatcher{state: state}).shortcutsBlockedByOverlay() && !state.chrome.fileMenuOpen {
+		if isFocusedOverlayTextInput(state, event.Target) && allowsTextInputEditingEvent(event) {
+			return gfx.EventResult{}
+		}
+		if event.Modifiers == 0 && !state.persistence.recentOpen && state.tree.fileAction != fileActionTrashConfirm && !state.tree.itemMenu.open {
+			return gfx.EventResult{}
+		}
 		return gfx.EventResult{Handled: true}
 	}
-	if state.tree.fileAction == fileActionTrashConfirm || state.tree.itemMenu.open {
-		return gfx.EventResult{Handled: true}
+	if state.settingsOpen {
+		if isFocusedSettingsTextInput(state, event.Target) && allowsTextInputEditingEvent(event) {
+			return gfx.EventResult{}
+		}
+		return state.onSettingsShortcut(event)
 	}
 	if event.Key == gfx.KeySpace && event.Modifiers == (gfx.ModifierAlt|gfx.ModifierShift) {
 		state.toggleQuickCapture()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
-	if (event.Target == treeNameID && state.tree.fileAction != fileActionNone) || (event.Target == fileRenameInputID && state.tree.tabRename.open) {
-		return gfx.EventResult{}
+	if event.Target == treeNameID && state.tree.fileAction != fileActionNone {
+		if allowsTextInputEditingEvent(event) {
+			return gfx.EventResult{}
+		}
+		return gfx.EventResult{Handled: true}
 	}
 	if state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event) || state.preferences.Shortcuts.Matches(keybindings.PaletteCommands, event) {
 		if state.palette.query != nil {
@@ -108,7 +192,10 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		return state.paletteCtrl().open(state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event), event.Target)
 	}
 	if state.palette.query != nil {
-		return gfx.EventResult{}
+		if allowsTextInputEditingEvent(event) {
+			return gfx.EventResult{}
+		}
+		return gfx.EventResult{Handled: true}
 	}
 	if result := state.onRenderedDocumentHistoryShortcut(event); result.Handled {
 		return result
@@ -334,7 +421,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
 			return gfx.EventResult{Handled: true, Focus: focus}
 		}
-		state.openSettings()
+		openSettingsClean(state, settingsGeneral)
 	case keybindings.FileSave:
 		if fromFileMenu {
 			state.saveFromFileMenu(false)
@@ -343,6 +430,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 	case keybindings.SearchFilename:
 		state.find.open = false
+		state.workspaceSearch.cancelWorkspaceSearch()
 		state.workspaceSearch.open = false
 		state.workspaceSearch.rect = ui.Rect{}
 		state.workspaceSearch.resultsRect = ui.Rect{}

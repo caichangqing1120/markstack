@@ -173,7 +173,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 			focused := canvas.Focused() == searchID
 			components.PaintInput(canvas, searchTheme, searchBounds, components.InputSnapshot{
 				ID: searchID, Label: local("筛选文件名", "Filter files"), Hint: searchHint, Value: query, Placeholder: local("筛选文件…", "Filter files…"), Focused: focused,
-				PlatformEditing: focused, ShowCaret: false,
+				PlatformEditing: focused && query != "", ShowCaret: false,
 			})
 			if query != "" {
 				iconButton(canvas, clearSearchID, icons.X, "", local("清空文件筛选", "Clear file filter"), ui.Rect{X: searchBounds.X + searchBounds.Width + 2, Y: searchBounds.Y, Width: 24, Height: 28}, false, false, palette, func() {
@@ -209,7 +209,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	focusedSearch := canvas.Focused() == searchID
 	components.PaintInput(canvas, searchTheme, searchBounds, components.InputSnapshot{
 		ID: searchID, Label: local("筛选文件名", "Filter files"), Hint: searchHint, Value: query, Placeholder: local("筛选文件…", "Filter files…"), Focused: focusedSearch,
-		PlatformEditing: focusedSearch, ShowCaret: false,
+		PlatformEditing: focusedSearch && query != "", ShowCaret: false,
 	})
 	fullBtnX := searchBounds.X + searchBounds.Width + 4
 	if query != "" {
@@ -869,7 +869,7 @@ func (state *model) paintConfirmation(canvas *gfx.Canvas, palette colors, viewpo
 		return
 	}
 	compositionFocus := state.confirmationCompositionFocus()
-	canvas.PushLayer(layerOverlayPanel)
+	canvas.PushLayer(layerConfirmModal)
 	canvas.PushFocusScope(confirmScope)
 	backdropID := gfx.ID{}
 	if compositionFocus != (gfx.ID{}) {

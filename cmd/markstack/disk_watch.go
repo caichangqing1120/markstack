@@ -134,8 +134,14 @@ func (state *model) syncDiskWatch() {
 	if len(watch.entries) == 0 && state.session.Root == "" {
 		state.persistence.stopDiskWatch()
 	} else if watch.timer == nil {
-		watch.due = time.Now().Add(diskPollInterval)
-		watch.timer = time.AfterFunc(diskPollInterval, state.invalidator.Invalidate)
+		now := time.Now()
+		due := now.Add(diskPollInterval)
+		if !watch.reloadPendingAt.IsZero() && watch.reloadPendingAt.Before(due) {
+			due = watch.reloadPendingAt
+		}
+		wait := max(time.Millisecond, due.Sub(now))
+		watch.due = due
+		watch.timer = time.AfterFunc(wait, state.invalidator.Invalidate)
 	}
 }
 
@@ -366,6 +372,15 @@ func (state *model) drainDiskWatch() {
 			}
 		}
 	}
+	if res, ready := watch.treeScan.receive(); ready && res.err == nil && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
+		if !watch.treeSeeded {
+			watch.treeDigest = res.data
+			watch.treeSeeded = true
+		} else if res.data != watch.treeDigest && state.tree.fileAction == fileActionNone {
+			watch.treeDigest = res.data
+			scheduleReload(0)
+		}
+	}
 	if !watch.reloadPendingAt.IsZero() && !now.Before(watch.reloadPendingAt) && watch.reloadScan.ready == nil &&
 		state.tree.fileAction == fileActionNone && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
 		root := state.session.Root
@@ -390,15 +405,6 @@ func (state *model) drainDiskWatch() {
 			state.media.markdownPath = ""
 			state.media.markdownBlocks = nil
 			state.media.markdownInlineBlocks = nil
-		}
-	}
-	if res, ready := watch.treeScan.receive(); ready && res.err == nil && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
-		if !watch.treeSeeded {
-			watch.treeDigest = res.data
-			watch.treeSeeded = true
-		} else if res.data != watch.treeDigest && state.tree.fileAction == fileActionNone {
-			watch.treeDigest = res.data
-			scheduleReload(0)
 		}
 	}
 	if watch.timer == nil || now.Before(watch.due) {

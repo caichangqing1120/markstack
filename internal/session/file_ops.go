@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 
 	"markstack/internal/workspace"
@@ -94,7 +96,7 @@ func (session *Session) renameDocument(tabIndex int, newName string, afterRename
 	if session.Root != "" {
 		if root, rootErr := filepath.EvalSymlinks(session.Root); rootErr == nil {
 			if rel, within := relativePath(root, oldLocation); within && rel != "." {
-				target := filepath.Join(filepath.Dir(oldLocation), newName)
+				target := filepath.Join(root, filepath.Dir(rel), newName)
 				renamed, err := session.renameNode(oldLocation, newName, afterRename)
 				if err != nil {
 					if renamed {
@@ -136,7 +138,7 @@ func (session *Session) renameDocument(tabIndex int, newName string, afterRename
 		if locErr != nil {
 			return "", "", locErr
 		}
-		if loc != oldLocation {
+		if !sameDocumentLocation(loc, oldLocation) {
 			continue
 		}
 		if err := workspace.Verify(candidate.snapshot); err != nil {
@@ -274,8 +276,73 @@ func resolveTabLocation(document *Document) (string, error) {
 }
 
 func relativePath(root, path string) (string, bool) {
-	relative, err := filepath.Rel(root, path)
-	return relative, err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+	if root == "" || path == "" {
+		return "", false
+	}
+	cleanRoot := filepath.Clean(root)
+	cleanPath := filepath.Clean(path)
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		relative, err := filepath.Rel(cleanRoot, cleanPath)
+		return relative, err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+	}
+	rVol, rRooted, rParts := splitCleanedPath(cleanRoot)
+	pVol, pRooted, pParts := splitCleanedPath(cleanPath)
+	if rRooted != pRooted || !strings.EqualFold(rVol, pVol) {
+		return "", false
+	}
+	if !rRooted && (slices.Contains(rParts, "..") || slices.Contains(pParts, "..")) {
+		relative, err := filepath.Rel(cleanRoot, cleanPath)
+		return relative, err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+	}
+	if len(pParts) < len(rParts) {
+		return "", false
+	}
+	exactMatch := rVol == pVol
+	for i := range rParts {
+		if !strings.EqualFold(rParts[i], pParts[i]) {
+			return "", false
+		}
+		if rParts[i] != pParts[i] {
+			exactMatch = false
+		}
+	}
+	if !exactMatch {
+		matchedAnchor := joinSplitPath(pVol, pRooted, pParts[:len(rParts)])
+		if !samePathAnchor(cleanRoot, matchedAnchor) {
+			return "", false
+		}
+	}
+	if len(pParts) == len(rParts) {
+		return ".", true
+	}
+	return strings.Join(pParts[len(rParts):], string(filepath.Separator)), true
+}
+
+func splitCleanedPath(clean string) (vol string, rooted bool, parts []string) {
+	vol = filepath.VolumeName(clean)
+	rest := clean[len(vol):]
+	if len(rest) > 0 && os.IsPathSeparator(rest[0]) {
+		rooted = true
+		rest = rest[1:]
+	}
+	if rest == "" || rest == "." {
+		return vol, rooted, nil
+	}
+	return vol, rooted, strings.Split(rest, string(filepath.Separator))
+}
+
+func joinSplitPath(vol string, rooted bool, parts []string) string {
+	prefix := vol
+	if rooted {
+		prefix += string(filepath.Separator)
+	}
+	if len(parts) == 0 {
+		if prefix == "" {
+			return "."
+		}
+		return prefix
+	}
+	return prefix + strings.Join(parts, string(filepath.Separator))
 }
 
 func (session *Session) TrashNode(path string) (workspace.TrashResult, error) {

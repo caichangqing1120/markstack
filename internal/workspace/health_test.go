@@ -46,3 +46,20 @@ func TestAuditVaultHealthAndRichHTMLPortability(t *testing.T) {
 		t.Fatalf("unexpected converted Markdown:\n%s", string(mdBytes))
 	}
 }
+
+func TestAuditVaultHealthRecognizesUnquotedSpaceImagesInRichHTML(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "my banner.webp"), []byte("webp-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "page.mh"), []byte(`<div style="background:url(my banner.webp)"><p>Hero</p></div>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := AuditVaultHealth(context.Background(), root)
+	if err != nil {
+		t.Fatalf("AuditVaultHealth: %v", err)
+	}
+	if report.OrphanImages != 0 {
+		t.Fatalf("expected unquoted url(my banner.webp) not to be orphan, got OrphanImages=%d issues=%+v", report.OrphanImages, report.Issues)
+	}
+}

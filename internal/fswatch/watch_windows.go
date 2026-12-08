@@ -4,7 +4,6 @@ package fswatch
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -84,11 +83,9 @@ func (w *Watcher) runRDCW(ctx context.Context, handle, eventHandle windows.Handl
 				break
 			}
 			if ctx.Err() != nil {
-				cancelErr := windows.CancelIoEx(handle, ov)
-				if cancelErr == nil || !errors.Is(cancelErr, windows.ERROR_NOT_FOUND) {
-					// Wait for the kernel to finish canceling the IRP before unpinning ov/buf.
-					_ = windows.GetOverlappedResult(handle, ov, returned, true)
-				}
+				_ = windows.CancelIoEx(handle, ov)
+				// Wait unconditionally for the kernel to finish or cancel the IRP before unpinning ov/buf.
+				_ = windows.GetOverlappedResult(handle, ov, returned, true)
 				return
 			}
 		}

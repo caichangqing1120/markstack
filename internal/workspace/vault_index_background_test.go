@@ -149,6 +149,78 @@ func TestVaultIndexConcurrentReadWriteRace(t *testing.T) {
 	wg.Wait()
 }
 
+func TestVaultDaemonDrainDirtyEvictsBinaryOverwriteAndClosePreservesNewerDaemon(t *testing.T) {
+	root := t.TempDir()
+	notePath := filepath.Join(root, "note.md")
+	if err := os.WriteFile(notePath, []byte("# Secret\n\nalpha_secret_token\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := OpenVaultIndex(context.Background(), root, VaultIndexOptions{DisableWatcher: true})
+	defer d.Close()
+	if err := d.WaitReady(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if snap := d.Snapshot(); snap.Notes["note.md"] == nil || snap.DocFreq["alpha_secret_token"] != 1 {
+		t.Fatalf("initial note/docFreq missing: notes=%v df=%d", snap.NoteRelatives(), snap.DocFreq["alpha_secret_token"])
+	}
+
+	// Overwrite with NUL-containing binary bytes + different size/mtime and trigger drainDirty.
+	if err := os.WriteFile(notePath, []byte("binary\x00content-overwritten-with-nul"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(notePath, future, future)
+	d.MarkDirty("note.md")
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		snap := d.Snapshot()
+		if snap.Notes["note.md"] == nil && snap.DocFreq["alpha_secret_token"] == 0 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if snap := d.Snapshot(); snap.Notes["note.md"] != nil || snap.DocFreq["alpha_secret_token"] != 0 {
+		t.Fatalf("stale note/DocFreq retained after NUL binary overwrite: note=%v df=%d", snap.Notes["note.md"], snap.DocFreq["alpha_secret_token"])
+	}
+
+	// Verify an older daemon's late Close() does not evict vaultIdxMem after a newer daemon registers for the same root.
+	root2 := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root2, "doc.md"), []byte("# Doc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d1, err := AcquireVaultDaemon(root2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Unregister d1 without finishing d1.Close() yet, then register d2 and seed vaultIdxMem.
+	detached := releaseVaultDaemonEntry(root2, false)
+	if detached != d1 {
+		t.Fatalf("detached = %v, want d1", detached)
+	}
+	d2, err := AcquireVaultDaemon(root2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ReleaseVaultDaemon(root2)
+	if d2 == d1 {
+		t.Fatal("expected distinct newly registered daemon d2")
+	}
+	vaultIdxMu.Lock()
+	vaultIdxMem[d2.root] = &vaultIndexDisk{}
+	vaultIdxMu.Unlock()
+
+	if err := d1.Close(); err != nil {
+		t.Fatal(err)
+	}
+	vaultIdxMu.Lock()
+	_, preserved := vaultIdxMem[d2.root]
+	vaultIdxMu.Unlock()
+	if !preserved {
+		t.Fatal("stale d1.Close() evicted vaultIdxMem while newer daemon d2 was active")
+	}
+}
+
 func BenchmarkVaultMatch5k(b *testing.B) {
 	snap := &VaultSnapshot{
 		Notes:      make(map[string]*VaultNoteEntry, 5000),

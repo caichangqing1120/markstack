@@ -86,12 +86,13 @@ func (idx *WikiLinkIndex) Resolve(fromRel, target string) (string, bool) {
 		return "", false
 	}
 
-	candidates := [3]string{target}
+	candidates := [4]string{target}
 	candCount := 1
 	if path.Ext(target) == "" {
 		candidates[1] = target + ".md"
 		candidates[2] = target + ".markdown"
-		candCount = 3
+		candidates[3] = target + ".mdown"
+		candCount = 4
 	}
 	fromDir := "."
 	if fromRel != "" {
@@ -391,7 +392,7 @@ func ResolveWikiLinkTarget(root, fromRel, target string) (string, bool) {
 
 	candidates := []string{target}
 	if path.Ext(target) == "" {
-		candidates = append(candidates, target+".md", target+".markdown")
+		candidates = append(candidates, target+".md", target+".markdown", target+".mdown")
 	}
 	fromDir := "."
 	if fromRel != "" {

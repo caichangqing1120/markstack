@@ -10,14 +10,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: package-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   macos:
     name: Unsigned macOS development package
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    concurrency:
+      group: package-macos-${{ github.ref }}-${{ github.event.workflow_run.event || github.event_name }}
+      cancel-in-progress: true
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -54,6 +53,9 @@ jobs:
   linux:
     name: Unsigned Linux development package
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    concurrency:
+      group: package-linux-${{ github.ref }}-${{ github.event.workflow_run.event || github.event_name }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -86,6 +88,9 @@ jobs:
   windows:
     name: Unsigned Windows development packages
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    concurrency:
+      group: package-windows-${{ github.ref }}-${{ github.event.workflow_run.event || github.event_name }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

@@ -3,6 +3,7 @@ package workspace
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
@@ -520,7 +521,9 @@ func (d *VaultDaemon) Close() error {
 		clear(d.notifySubs)
 		d.notifyMu.Unlock()
 		d.markReady()
-		EvictVaultIndex(d.root)
+		if active := PeekVaultDaemon(d.root); active == nil || active == d {
+			EvictVaultIndex(d.root)
+		}
 	})
 	return nil
 }
@@ -849,7 +852,15 @@ func (d *VaultDaemon) drainDirty(ctx context.Context) {
 		}
 		d.fsReads.Add(1)
 		rawBytes, readErr := rootHandle.ReadFile(relOS)
-		if readErr != nil || bytes.IndexByte(rawBytes, 0) >= 0 {
+		hasNUL := readErr == nil && bytes.IndexByte(rawBytes, 0) >= 0
+		if readErr != nil || hasNUL {
+			if existed && (hasNUL || errors.Is(readErr, os.ErrNotExist)) {
+				curBytes = max(0, curBytes-prev.size)
+				curTokens = max(0, curTokens-prev.tokens)
+				curNotes = max(0, curNotes-1)
+				delete(prevMeta, relSlash)
+				removedExact = append(removedExact, relSlash)
+			}
 			continue
 		}
 		clean := bytes.TrimPrefix(rawBytes, utf8BOM)

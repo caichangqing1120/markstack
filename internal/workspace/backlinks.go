@@ -305,7 +305,7 @@ func wikiTargetMayMatchBase(rawTarget, targetBaseLower string) bool {
 		return true
 	}
 	if path.Ext(base) == "" {
-		return base+".md" == targetBaseLower || base+".markdown" == targetBaseLower
+		return base+".md" == targetBaseLower || base+".markdown" == targetBaseLower || base+".mdown" == targetBaseLower
 	}
 	return false
 }

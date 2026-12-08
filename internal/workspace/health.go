@@ -449,9 +449,11 @@ func resolveRelativeTarget(sourceRelSlash, target string, fileSet map[string]boo
 		return joined, true
 	}
 	if filepath.Ext(joined) == "" {
-		mdJoined := joined + ".md"
-		if fileSet[mdJoined] || fileSet[strings.ToLower(mdJoined)] {
-			return mdJoined, true
+		for _, ext := range []string{".md", ".markdown", ".mdown"} {
+			cand := joined + ext
+			if fileSet[cand] || fileSet[strings.ToLower(cand)] {
+				return cand, true
+			}
 		}
 	}
 	return "", false
@@ -497,7 +499,7 @@ func markRichHTMLImageRefs(lowerBody string, imgByBase map[string][]string, pres
 			// to handle percent-encoding while preventing O(bodyLen^2) on delimiter-free blobs).
 			minStart := 0
 			if maxBaseLen > 0 {
-				minStart = max(0, end-maxBaseLen*3)
+				minStart = max(0, end-max(64, maxBaseLen*3))
 			}
 			hardStart := extIdx
 			for hardStart > minStart {
@@ -509,9 +511,12 @@ func markRichHTMLImageRefs(lowerBody string, imgByBase map[string][]string, pres
 			}
 			fullTok := lowerBody[hardStart:end]
 			markToken(fullTok)
-			// Also check suffix after softer delimiters (e.g. url(pic.png), unquoted text, attr=pic.png).
-			if soft := strings.LastIndexAny(fullTok, " \t(=?#,;`"); soft >= 0 && soft+1 < len(fullTok) {
-				markToken(fullTok[soft+1:])
+			// Check every suffix after softer delimiters (e.g. url(my banner.webp), unquoted text, attr=pic.png).
+			for i := 0; i < len(fullTok)-1; i++ {
+				switch fullTok[i] {
+				case ' ', '\t', '(', '=', '?', '#', ',', ';', ':', '`':
+					markToken(fullTok[i+1:])
+				}
 			}
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -122,5 +123,41 @@ func TestRenameCaseOnlyDarwinRejectsHardlinkAndRollsBackOnFailure(t *testing.T) 
 	}
 	if got, err := os.ReadFile(src); err != nil || string(got) != "shared" {
 		t.Fatalf("content after rollback = %q, err = %v", got, err)
+	}
+
+	// Double-failure (both tmp->new and rollback tmp->old fail with EEXIST) must preserve .markstack-rename-<hex> filename.
+	prevHook := renameCaseOnly
+	t.Cleanup(func() { renameCaseOnly = prevHook })
+	renameCaseOnly = func(d *os.File, oldName, newName string, srcInfo, dstInfo os.FileInfo) error {
+		stepCalls := 0
+		return renameCaseOnlyDarwinWith(d, oldName, newName, srcInfo, dstInfo, func(oldDir *os.File, oName string, newDir *os.File, nName string) error {
+			stepCalls++
+			if stepCalls >= 2 {
+				return os.ErrExist
+			}
+			return renameNoReplace(oldDir, oName, newDir, nName)
+		})
+	}
+	dblErr := Rename(root, "note.md", "Note.md")
+	if dblErr == nil {
+		t.Fatal("expected error on double-failure case-only rename")
+	}
+	if errors.Is(dblErr, ErrRenameTargetExists) {
+		t.Fatalf("Rename swallowed recovery filename into ErrRenameTargetExists: %v", dblErr)
+	}
+	if !strings.Contains(dblErr.Error(), ".markstack-rename-") {
+		t.Fatalf("double-failure error missing recovery dotfile name: %v", dblErr)
+	}
+	foundTmp := false
+	for _, name := range dirEntryNames(t, root) {
+		if strings.HasPrefix(name, ".markstack-rename-") {
+			foundTmp = true
+			if !strings.Contains(dblErr.Error(), name) {
+				t.Fatalf("error %q did not report exact recovery filename %q", dblErr.Error(), name)
+			}
+		}
+	}
+	if !foundTmp {
+		t.Fatalf("expected .markstack-rename-* file in %q", dirEntryNames(t, root))
 	}
 }

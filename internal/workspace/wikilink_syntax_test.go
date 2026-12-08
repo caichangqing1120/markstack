@@ -42,4 +42,24 @@ func TestParseAndResolveWikiLinks(t *testing.T) {
 	if err != nil || inc || len(links) != 1 || links[0].Relative != "index.md" {
 		t.Fatalf("expected Backlinks to include [[architecture]] from index.md, got links=%+v inc=%v err=%v", links, inc, err)
 	}
+
+	// Extensionless WikiLink resolution and Backlinks also support .mdown notes.
+	mdownFile := filepath.Join(root, "notes", "legacy-topic.mdown")
+	if err := os.WriteFile(mdownFile, []byte("# Legacy Topic\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(refFile, []byte("Read [[architecture#overview|架构]] and [[legacy-topic]] for details.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if gotMdown, ok := ResolveWikiLinkTarget(root, "index.md", "legacy-topic"); !ok || gotMdown != "notes/legacy-topic.mdown" {
+		t.Fatalf("ResolveWikiLinkTarget(.mdown) = (%q, %v), want notes/legacy-topic.mdown", gotMdown, ok)
+	}
+	idx := NewWikiLinkIndex([]string{"index.md", "notes/legacy-topic.mdown"})
+	if gotIdx, ok := idx.Resolve("index.md", "legacy-topic"); !ok || gotIdx != "notes/legacy-topic.mdown" {
+		t.Fatalf("WikiLinkIndex.Resolve(.mdown) = (%q, %v), want notes/legacy-topic.mdown", gotIdx, ok)
+	}
+	mdownLinks, inc, err := Backlinks(context.Background(), root, mdownFile)
+	if err != nil || inc || len(mdownLinks) != 1 || mdownLinks[0].Relative != "index.md" {
+		t.Fatalf("expected Backlinks to include [[legacy-topic]] for .mdown file, got links=%+v inc=%v err=%v", mdownLinks, inc, err)
+	}
 }

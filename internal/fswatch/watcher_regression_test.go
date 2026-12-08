@@ -130,3 +130,52 @@ func TestDropWatchMappingHandlesINIgnoredAndReplacement(t *testing.T) {
 		t.Fatalf("stale IN_IGNORED clobbered newer watch descriptor: got %d, want 3", cur)
 	}
 }
+
+func TestWatcherDetectsFileCreatedInNewSubdirDuringSyncGap(t *testing.T) {
+	root := t.TempDir()
+	w, err := New(root, Options{
+		Debounce:     40 * time.Millisecond,
+		PollInterval: 10 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := w.WaitReady(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create newsub/ within minKqueueSyncGap (500ms) of initial syncDirs(), let the initial
+	// debounce scan observe newsub/ while still empty, then create newsub/inside.md before
+	// syncGap expires. Without waking on added > 0 in syncDirs(), inside.md would wait for PollInterval (10s).
+	time.Sleep(20 * time.Millisecond)
+	subDir := filepath.Join(root, "newsub")
+	if err := os.Mkdir(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(180 * time.Millisecond)
+	inside := filepath.Join(subDir, "inside.md")
+	if err := os.WriteFile(inside, []byte("# Inside\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case batch, ok := <-w.Events():
+			if !ok {
+				t.Fatal("watcher events channel closed unexpectedly")
+			}
+			for _, ev := range batch {
+				if ev.RelSlash == "newsub/inside.md" || ev.Overflow {
+					return
+				}
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for newsub/inside.md before PollInterval (backend=%s, scans=%d)", w.Backend(), w.ScanCount())
+		}
+	}
+}

@@ -102,3 +102,61 @@ func TestGuardedDialBlocksThisNetworkAndNAT64(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamingHTTPClientBoundsDNSAndMultiIPDialByDialTimeout(t *testing.T) {
+	const budget = 50 * time.Millisecond
+
+	// 1. Slow DNS lookup with clientTimeout == 0 must still time out within dialTimeout.
+	slowLookupClient, err := newSafeHTTPClientWith(0, budget, "https://example.com/v1/chat", false,
+		func(ctx context.Context, _ string) ([]net.IPAddr, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+		func(context.Context, string, string) (net.Conn, error) {
+			t.Fatal("dial should not run after DNS timeout")
+			return nil, nil
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	et := slowLookupClient.Transport.(*endpointTransport)
+	t0 := time.Now()
+	if _, err := et.Transport.DialContext(context.Background(), "tcp", "example.com:443"); err == nil {
+		t.Fatal("expected DNS timeout error")
+	}
+	if elapsed := time.Since(t0); elapsed > 500*time.Millisecond {
+		t.Fatalf("DNS lookup was not bounded by dialTimeout: took %v", elapsed)
+	}
+
+	// 2. Multiple blackholed public IPs must share a single dialTimeout budget rather than K * dialTimeout.
+	multiIPClient, err := newSafeHTTPClientWith(0, budget, "https://example.com/v1/chat", false,
+		func(context.Context, string) ([]net.IPAddr, error) {
+			return []net.IPAddr{
+				{IP: net.ParseIP("8.8.8.8")},
+				{IP: net.ParseIP("8.8.4.4")},
+				{IP: net.ParseIP("1.1.1.1")},
+				{IP: net.ParseIP("1.0.0.1")},
+			}, nil
+		},
+		func(ctx context.Context, _, _ string) (net.Conn, error) {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(35 * time.Millisecond):
+				return nil, errors.New("simulated blackhole")
+			}
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	etMulti := multiIPClient.Transport.(*endpointTransport)
+	t1 := time.Now()
+	if _, err := etMulti.Transport.DialContext(context.Background(), "tcp", "example.com:443"); err == nil {
+		t.Fatal("expected multi-IP dial timeout error")
+	}
+	if elapsed := time.Since(t1); elapsed > 500*time.Millisecond {
+		t.Fatalf("multi-IP dial multiplied dialTimeout: took %v", elapsed)
+	}
+}

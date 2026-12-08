@@ -507,3 +507,112 @@ func TestReconcileRenamedTabsPreservesModeAndSetsNewRecoveryLocationOnConflict(t
 		}
 	}
 }
+
+func TestCaseFoldedTabBlocksDirtyTrashAndReconcilesRename(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("case-insensitive file operations apply to darwin and windows")
+	}
+	wsDir := filepath.Join(t.TempDir(), "WorkspaceCase")
+	if err := os.MkdirAll(wsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	draftLower := filepath.Join(wsDir, "draft.md")
+	draftUpper := filepath.Join(wsDir, "Draft.md")
+	if err := os.WriteFile(draftLower, []byte("saved baseline\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	infoL, errL := os.Stat(draftLower)
+	infoU, errU := os.Stat(draftUpper)
+	if errL != nil || errU != nil || !os.SameFile(infoL, infoU) {
+		t.Skip("filesystem is case-sensitive")
+	}
+	if !SameDocumentLocation(draftLower, draftUpper) {
+		t.Fatalf("SameDocumentLocation(%q, %q) = false, want true", draftLower, draftUpper)
+	}
+	if SameDocumentLocation(draftLower, filepath.Join(wsDir, "nonexistent.md")) {
+		t.Fatal("SameDocumentLocation matched unrelated nonexistent file")
+	}
+
+	s := New()
+	if _, err := s.RequestWorkspace(wsDir); err != nil {
+		t.Fatal(err)
+	}
+	// Open via uppercase filename variant ("Draft.md"), mark dirty, then call TrashNode with lowercase ("draft.md").
+	draftDoc, err := s.Open(filepath.Join(s.Root, "Draft.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	draftDoc.Replace("UNSAVED DRAFT\n")
+	res, err := s.TrashNode(filepath.Join(s.Root, "draft.md"))
+	t.Cleanup(func() {
+		if res.Trashed != "" {
+			_ = os.Rename(res.Trashed, filepath.Join(s.Root, "draft.md"))
+		}
+	})
+	if !errors.Is(err, ErrDirtyDocument) {
+		t.Fatalf("TrashNode on case-folded dirty tab err = %v, want ErrDirtyDocument", err)
+	}
+	if got, readErr := os.ReadFile(filepath.Join(s.Root, "draft.md")); readErr != nil || string(got) != "saved baseline\n" {
+		t.Fatalf("file on disk after blocked TrashNode = %q, err = %v", got, readErr)
+	}
+
+	// Open via uppercase ("Note.md"), then RenameNode via lowercase ("note.md" -> "moved.md").
+	noteLower := filepath.Join(s.Root, "note.md")
+	noteUpper := filepath.Join(s.Root, "Note.md")
+	if err := os.WriteFile(noteLower, []byte("# Note\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	noteDoc, err := s.Open(noteUpper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenameNode(noteLower, "moved.md"); err != nil {
+		t.Fatalf("RenameNode on case-folded open tab failed: %v", err)
+	}
+	wantMoved := filepath.Join(s.Root, "moved.md")
+	if noteDoc.Path != wantMoved || noteDoc.Title != "moved.md" {
+		t.Fatalf("tab not reconciled after RenameNode: path=%q title=%q, want %q", noteDoc.Path, noteDoc.Title, wantMoved)
+	}
+
+	// RenameDocument when doc.Path has ancestor directory case variant vs session.Root.
+	wsAltCase := filepath.Join(filepath.Dir(s.Root), "workspacecase")
+	subNote := filepath.Join(wsAltCase, "ancestor.md")
+	if err := os.WriteFile(filepath.Join(s.Root, "ancestor.md"), []byte("ancestor\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ancDoc, err := s.Open(subNote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, newAncPath, err := s.RenameDocument(s.Active, "ancestor_renamed.md")
+	if err != nil {
+		t.Fatalf("RenameDocument with ancestor case difference failed: %v", err)
+	}
+	wantAnc := filepath.Join(s.Root, "ancestor_renamed.md")
+	if newAncPath != wantAnc || ancDoc.Path != wantAnc {
+		t.Fatalf("RenameDocument ancestor case: new=%q doc.Path=%q, want %q", newAncPath, ancDoc.Path, wantAnc)
+	}
+
+	// Standalone RenameDocument reconciles case-variant open tab path.
+	soloDir := t.TempDir()
+	soloLower := filepath.Join(soloDir, "solo.md")
+	soloUpper := filepath.Join(soloDir, "Solo.md")
+	if err := os.WriteFile(soloLower, []byte("solo\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	soloDoc, err := s.Open(soloUpper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Force a second reference or case difference between candidate location and oldLocation.
+	soloAlias := *soloDoc
+	soloAlias.Path = soloLower
+	s.Tabs = append(s.Tabs, &soloAlias)
+	_, newSolo, err := s.RenameDocument(s.Active, "solo_renamed.md")
+	if err != nil {
+		t.Fatalf("standalone RenameDocument failed: %v", err)
+	}
+	if !SameDocumentLocation(soloAlias.Path, newSolo) || filepath.Base(soloAlias.Path) != "solo_renamed.md" {
+		t.Fatalf("standalone case-variant tab not reconciled: alias.Path=%q want=%q", soloAlias.Path, newSolo)
+	}
+}

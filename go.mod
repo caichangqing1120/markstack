@@ -6,7 +6,7 @@ require (
 	github.com/alecthomas/chroma/v2 v2.27.0
 	github.com/ebitengine/purego v0.11.1
 	github.com/go-pdf/fpdf v0.9.0
-	github.com/vivaui/viva v0.6.11-0.20261130044453-df223f971192
+	github.com/vivaui/viva v0.6.13-0.20261208121013-2b0ea6571b45
 	github.com/yuin/goldmark v1.8.7
 	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.50.0
@@ -21,5 +21,3 @@ require (
 )
 
 tool github.com/vivaui/viva/cmd/viva
-
-replace github.com/vivaui/viva => github.com/caichangqing1120/viva v0.6.1-0.20261201041602-19070f756aca

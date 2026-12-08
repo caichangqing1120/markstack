@@ -51,13 +51,13 @@ func (w *Watcher) runKqueueDirs(ctx context.Context, kq int, wake chan<- struct{
 		}
 	}
 
-	addDir := func(dir string) {
+	addDir := func(dir string) bool {
 		if _, ok := watched[dir]; ok || len(watched) >= maxKqueueDirWatches {
-			return
+			return false
 		}
 		fd, err := unix.Open(dir, unix.O_EVTONLY|unix.O_CLOEXEC, 0)
 		if err != nil {
-			return
+			return false
 		}
 		ev := unix.Kevent_t{
 			Ident:  uint64(fd),
@@ -67,16 +67,18 @@ func (w *Watcher) runKqueueDirs(ctx context.Context, kq int, wake chan<- struct{
 		}
 		if _, err := unix.Kevent(kq, []unix.Kevent_t{ev}, nil, nil); err != nil {
 			_ = unix.Close(fd)
-			return
+			return false
 		}
 		watched[dir] = fd
 		fdToDir[fd] = dir
+		return true
 	}
 
 	var lastSyncDur time.Duration
 	var lastSyncEnd time.Time
-	syncDirs := func() {
+	syncDirs := func() int {
 		t0 := time.Now()
+		added := 0
 		_ = filepath.WalkDir(w.root, func(p string, d fs.DirEntry, err error) error {
 			if ctx.Err() != nil || len(watched) >= maxKqueueDirWatches {
 				return fs.SkipAll
@@ -87,13 +89,16 @@ func (w *Watcher) runKqueueDirs(ctx context.Context, kq int, wake chan<- struct{
 			if p != w.root && (ShouldSkipDir(d.Name()) || strings.HasPrefix(d.Name(), ".")) {
 				return filepath.SkipDir
 			}
-			addDir(p)
+			if addDir(p) {
+				added++
+			}
 			return nil
 		})
 		lastSyncDur = time.Since(t0)
 		lastSyncEnd = time.Now()
+		return added
 	}
-	syncDirs()
+	_ = syncDirs()
 
 	events := make([]unix.Kevent_t, 64)
 	timeout := unix.NsecToTimespec(int64(150 * time.Millisecond))
@@ -127,8 +132,14 @@ func (w *Watcher) runKqueueDirs(ctx context.Context, kq int, wake chan<- struct{
 		if pendingSync {
 			syncGap := min(max(minKqueueSyncGap, 20*lastSyncDur), maxKqueueSyncGap)
 			if time.Since(lastSyncEnd) >= syncGap {
-				syncDirs()
+				added := syncDirs()
 				pendingSync = false
+				if added > 0 {
+					select {
+					case wake <- struct{}{}:
+					default:
+					}
+				}
 			}
 		}
 	}

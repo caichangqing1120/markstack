@@ -108,6 +108,16 @@ func CreateFolder(root, relative string) error {
 
 var renameCaseOnly func(dir *os.File, oldName, newName string, info, dstInfo os.FileInfo) error
 
+type renameRollbackError struct {
+	tmpName     string
+	err         error
+	rollbackErr error
+}
+
+func (e *renameRollbackError) Error() string {
+	return fmt.Sprintf("rename failed (%v); rollback from %s failed: %v", e.err, e.tmpName, e.rollbackErr)
+}
+
 func Rename(root, oldRelative, newRelative string) error {
 	if oldRelative == newRelative {
 		return nil
@@ -150,6 +160,10 @@ func Rename(root, oldRelative, newRelative string) error {
 	defer oldDir.Close()
 	if caseOnlyDst != nil {
 		if err := renameCaseOnly(oldDir, oldName, newName, info, caseOnlyDst); err != nil {
+			var rbErr *renameRollbackError
+			if errors.As(err, &rbErr) {
+				return err
+			}
 			if errors.Is(err, os.ErrExist) {
 				return ErrRenameTargetExists
 			}

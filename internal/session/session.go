@@ -187,25 +187,68 @@ func foldedLocationKey(path string) string {
 	return path
 }
 
+// SameDocumentLocation reports whether a and b refer to the same document path,
+// accounting for case-insensitive filesystems on macOS and Windows while keeping
+// distinct files on case-sensitive volumes separate via os.SameFile.
+func SameDocumentLocation(a, b string) bool {
+	return sameDocumentLocation(a, b)
+}
+
 func sameDocumentLocation(a, b string) bool {
 	if a == "" || b == "" {
 		return false
 	}
-	if a == b {
+	cleanA := filepath.Clean(a)
+	cleanB := filepath.Clean(b)
+	if cleanA == cleanB {
 		return true
 	}
 	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		return false
 	}
-	if !strings.EqualFold(a, b) {
+	if !strings.EqualFold(cleanA, cleanB) {
 		return false
 	}
-	infoA, errA := os.Stat(a)
-	infoB, errB := os.Stat(b)
-	if errA == nil && errB == nil {
-		return os.SameFile(infoA, infoB)
+	return samePathAnchor(cleanA, cleanB)
+}
+
+func samePathAnchor(a, b string) bool {
+	if a == b {
+		return true
 	}
-	return runtime.GOOS == "windows"
+	curA, curB := a, b
+	for {
+		infoA, errA := os.Stat(curA)
+		infoB, errB := os.Stat(curB)
+		if errA == nil && errB == nil {
+			if !os.SameFile(infoA, infoB) {
+				return false
+			}
+			dirA, dirB := filepath.Dir(curA), filepath.Dir(curB)
+			if dirA != curA && dirB != curB && dirA != dirB {
+				dInfoA, dErrA := os.Stat(dirA)
+				dInfoB, dErrB := os.Stat(dirB)
+				if dErrA != nil || dErrB != nil || !os.SameFile(dInfoA, dInfoB) {
+					return false
+				}
+			}
+			return true
+		}
+		if errA == nil || errB == nil {
+			return false
+		}
+		if filepath.Base(curA) != filepath.Base(curB) {
+			return runtime.GOOS == "windows"
+		}
+		parentA, parentB := filepath.Dir(curA), filepath.Dir(curB)
+		if parentA == curA || parentB == curB {
+			return runtime.GOOS == "windows"
+		}
+		curA, curB = parentA, parentB
+		if curA == curB {
+			return true
+		}
+	}
 }
 
 func nextUntitledTitleFor(tabs []*Document, nodes []workspace.Node, ext string) string {

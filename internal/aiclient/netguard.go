@@ -61,6 +61,16 @@ func NewSafeStreamingHTTPClient(headerTimeout time.Duration, rawURL string, allo
 }
 
 func newSafeHTTPClient(clientTimeout, headerTimeout time.Duration, rawURL string, allowLoopbackHTTP bool) (*http.Client, error) {
+	return newSafeHTTPClientWith(clientTimeout, headerTimeout, rawURL, allowLoopbackHTTP, nil, nil)
+}
+
+func newSafeHTTPClientWith(
+	clientTimeout, headerTimeout time.Duration,
+	rawURL string,
+	allowLoopbackHTTP bool,
+	lookup func(context.Context, string) ([]net.IPAddr, error),
+	dial func(context.Context, string, string) (net.Conn, error),
+) (*http.Client, error) {
 	initial, _, err := ValidateEndpointURL(rawURL, allowLoopbackHTTP)
 	if err != nil {
 		return nil, err
@@ -84,9 +94,17 @@ func newSafeHTTPClient(clientTimeout, headerTimeout time.Duration, rawURL string
 		tlsTimeout = headerTimeout
 	}
 	dialer := &net.Dialer{Timeout: dialTimeout}
+	if lookup == nil {
+		lookup = net.DefaultResolver.LookupIPAddr
+	}
+	if dial == nil {
+		dial = dialer.DialContext
+	}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return guardedDial(ctx, network, address, net.DefaultResolver.LookupIPAddr, dialer.DialContext)
+			ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+			defer cancel()
+			return guardedDial(ctx, network, address, lookup, dial)
 		},
 		TLSClientConfig:        &tls.Config{ServerName: initial.Hostname(), MinVersion: tls.VersionTLS12},
 		ForceAttemptHTTP2:      true,

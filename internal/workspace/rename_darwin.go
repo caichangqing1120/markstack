@@ -5,7 +5,6 @@ package workspace
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
 	"os"
 	"syscall"
 
@@ -45,7 +44,7 @@ func renameCaseOnlyDarwinWith(dir *os.File, oldName, newName string, info, dstIn
 	}
 	if err := step(dir, tmpName, dir, newName); err != nil {
 		if rbErr := step(dir, tmpName, dir, oldName); rbErr != nil {
-			return fmt.Errorf("%w (rollback from %s failed: %v)", err, tmpName, rbErr)
+			return &renameRollbackError{tmpName: tmpName, err: err, rollbackErr: rbErr}
 		}
 		return err
 	}

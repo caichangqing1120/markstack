@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.4
+
+### 核心升级亮点（中文）
+- **大目录卡死与内存暴涨修复（文件树虚拟滚动 + 扫描上限 + 自动折叠）**：侧边栏文件树改为视口虚拟滚动（`visibleTreeRowRange`，含 1 行 overscan），避免视口外矢量图标每帧重复三角化导致内存飙升与界面无响应；`workspace.Scan` 新增 `MaxScanNodes = 25000` 上限（`ScanWithLimit` 始终保留顶层目录项），自动跳过 `node_modules`、`vendor`、`dist`、`build`、`target`、`coverage`、`out`、`__pycache__` 及嵌套无权限目录；打开或恢复节点数超过 `200` 的大工作区时默认折叠全部文件夹并给出友好状态提示；同步修正文件树滚轮行高为 `palette.scaled(29)`。
+- **测试与无头模式快照目录隔离**：未显式设置 `MARKSTACK_SNAPSHOTS_DIR` 时，`session.DefaultSnapshotDir()` 在 `testing.Testing()` 与 `VIVA_HEADLESS=1` 下返回空路径，防止自动化测试向用户真实配置目录写入大量残留快照桶。
+- **文件名右键菜单与跨入口重命名**：为侧边栏文件/文件夹行（含展开箭头）、顶部标签栏与单文档标题栏（不拦截左键拖拽窗口）新增右键菜单；新增 `Session.RenameDocument`，支持工作区文件（自动重写工作区 Markdown 链接并同步折叠状态与最近记录）、独立已保存文件（无覆盖原子 `workspace.Rename`，拒绝符号链接与跨格式改后缀）及未保存文档标题重命名，弹窗默认预选扩展名前主干名并支持 IME 组合态与省略后缀自动补全；同步提供新建文件/文件夹、复制路径、在访达/资源管理器/文件管理器中显示、移到回收站、保存为、关闭标签与关闭其他未修改标签（保留脏标签）。
+
+### Highlights (English)
+- **Prevent Hang & Memory Spike on Large Directories (Tree Virtualization, Scan Bounds & Auto-Collapse)**: Virtualizes the sidebar file tree (`visibleTreeRowRange` with 1-row overscan) so off-screen vector icons are no longer tessellated every frame; caps `workspace.Scan` at `MaxScanNodes = 25000` (`ScanWithLimit` always retains top-level entries) while skipping `node_modules`, `vendor`, `dist`, `build`, `target`, `coverage`, `out`, `__pycache__`, and nested unreadable directories; auto-collapses folders via `resetTreeForWorkspace` when opening or restoring roots with `> 200` nodes with a localized status hint; aligns tree wheel scroll step to `palette.scaled(29)`.
+- **Test & Headless Snapshot Directory Isolation**: `session.DefaultSnapshotDir()` now returns `""` during `testing.Testing()` or when `VIVA_HEADLESS=1` (unless `MARKSTACK_SNAPSHOTS_DIR` is explicitly set), preventing test runs from accumulating stale snapshot buckets in the user's real application data directory.
+- **Filename Right-Click Context Menus & Rename**: Adds right-click context menus to sidebar file/folder rows (including collapse chevrons), top tab bar items, and the single-document topbar title (preserving left-drag window movement). Adds `Session.RenameDocument` for workspace files (rewriting workspace Markdown links and rebasing collapsed nodes and recents), standalone saved files (atomic no-replace `workspace.Rename`, rejecting symlinks and format changes), and unsaved untitled tabs, with stem pre-selection, automatic extension preservation, and IME-safe editing; also offers New File/Folder, Copy Path, Reveal in Finder/Explorer/File Manager, Move to Trash, Save As, Close Tab, and Close Other Clean Tabs (leaving dirty tabs intact).
+
+---
+
 ## v1.2.3
 
 ### 核心升级亮点（中文）

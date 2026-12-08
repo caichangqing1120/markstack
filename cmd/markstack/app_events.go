@@ -983,7 +983,9 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		state.outlinePanel.followPreview = true
 		state.syncSplitScrollFromPreview()
 	case contains(state.tree.rect, point):
-		state.tree.scroll = max(0, min(state.tree.scroll+event.DeltaY, max(0, float32(len(state.visible))*27-state.tree.rect.Height)))
+		_, palette := state.look()
+		rowH := palette.scaled(29)
+		state.tree.scroll = max(0, min(state.tree.scroll+event.DeltaY, max(0, float32(len(state.visible))*rowH-state.tree.rect.Height)))
 	default:
 		return gfx.EventResult{}
 	}

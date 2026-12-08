@@ -31,8 +31,8 @@ func (state *model) openFolder() {
 	} else if changed {
 		state.sidebar = true
 		state.workspaceSearch.cancelWorkspaceSearch()
-		state.tree.collapsed = make(map[string]bool)
 		state.resetDocumentView()
+		resetTreeForWorkspace(state)
 		state.recordRecentWorkspace(state.session.Root)
 	}
 }
@@ -228,8 +228,8 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 	}
 	if confirmation.Action == session.SwitchWorkspace {
 		state.workspaceSearch.cancelWorkspaceSearch()
-		state.tree.collapsed = make(map[string]bool)
 		state.resetDocumentView()
+		resetTreeForWorkspace(state)
 		state.recordRecentWorkspace(state.session.Root)
 	}
 	if confirmation.Action == session.Quit {

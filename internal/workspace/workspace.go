@@ -10,7 +10,20 @@ import (
 	"unicode/utf8"
 )
 
-const MaxDocumentSize = 16 << 20
+const (
+	MaxDocumentSize = 16 << 20
+	// MaxScanNodes bounds recursive workspace scanning so opening broad folders
+	// like ~/Documents or a home directory cannot exhaust memory.
+	MaxScanNodes = 25000
+)
+
+func shouldSkipScanDir(name string) bool {
+	switch strings.ToLower(name) {
+	case "node_modules", "vendor", "dist", "build", "target", "coverage", "out", "__pycache__":
+		return true
+	}
+	return false
+}
 
 type Node struct {
 	Path  string
@@ -24,26 +37,35 @@ func IsMarkdown(path string) bool {
 }
 
 func Scan(root string) ([]Node, error) {
+	nodes, _, err := ScanWithLimit(root, MaxScanNodes)
+	return nodes, err
+}
+
+func ScanWithLimit(root string, limit int) ([]Node, bool, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	root, err = filepath.EvalSymlinks(root)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	info, err := os.Stat(root)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("not a directory: %s", root)
+		return nil, false, fmt.Errorf("not a directory: %s", root)
 	}
 	var nodes []Node
+	truncated := false
 	var walk func(string, int) error
 	walk = func(dir string, depth int) error {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
+			if depth > 1 && (errors.Is(err, os.ErrPermission) || errors.Is(err, os.ErrNotExist)) {
+				return nil
+			}
 			return err
 		}
 		slices.SortFunc(entries, func(left, right os.DirEntry) int {
@@ -56,15 +78,25 @@ func Scan(root string) ([]Node, error) {
 			return strings.Compare(strings.ToLower(left.Name()), strings.ToLower(right.Name()))
 		})
 		for _, entry := range entries {
-			if strings.HasPrefix(entry.Name(), ".") || entry.Type()&os.ModeSymlink != 0 {
+			if limit > 0 && len(nodes) >= limit {
+				truncated = true
+				if depth > 1 {
+					return nil
+				}
+			}
+			name := entry.Name()
+			if strings.HasPrefix(name, ".") || entry.Type()&os.ModeSymlink != 0 {
 				continue
 			}
-			path := filepath.Join(dir, entry.Name())
+			if entry.IsDir() && shouldSkipScanDir(name) {
+				continue
+			}
+			path := filepath.Join(dir, name)
 			if !entry.IsDir() && KindOf(path) == UnsupportedKind {
 				continue
 			}
-			nodes = append(nodes, Node{Path: path, Name: entry.Name(), Depth: depth, Dir: entry.IsDir()})
-			if entry.IsDir() {
+			nodes = append(nodes, Node{Path: path, Name: name, Depth: depth, Dir: entry.IsDir()})
+			if entry.IsDir() && !truncated {
 				if err := walk(path, depth+1); err != nil {
 					return err
 				}
@@ -73,9 +105,9 @@ func Scan(root string) ([]Node, error) {
 		return nil
 	}
 	if err := walk(root, 1); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return nodes, nil
+	return nodes, truncated, nil
 }
 
 func Read(path string) (string, error) {

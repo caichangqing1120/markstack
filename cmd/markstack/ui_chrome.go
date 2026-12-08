@@ -9,10 +9,52 @@ import (
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
 )
+
+const autoCollapseWorkspaceThreshold = 200
+
+func resetTreeForWorkspace(state *model) {
+	state.tree.collapsed = make(map[string]bool)
+	state.tree.scroll = 0
+	if len(state.session.Nodes) > autoCollapseWorkspaceThreshold {
+		for _, node := range state.session.Nodes {
+			if node.Dir {
+				state.tree.collapsed[node.Path] = true
+			}
+		}
+	}
+	if len(state.session.Nodes) >= workspace.MaxScanNodes {
+		state.message = state.local(
+			fmt.Sprintf("工作区文件较多，已跳过依赖/构建目录并仅加载前 %d 项（建议打开具体子目录）", workspace.MaxScanNodes),
+			fmt.Sprintf("Large workspace: skipped dependency/build folders and loaded first %d items (consider opening a subfolder)", workspace.MaxScanNodes),
+		)
+	}
+}
+
+func visibleTreeRowRange(count int, scroll, viewportH, rowH float32) (int, int) {
+	if count <= 0 || viewportH <= 0 || rowH <= 0 {
+		return 0, 0
+	}
+	first := int(math.Floor(float64(scroll/rowH))) - 1
+	if first < 0 {
+		first = 0
+	}
+	if first >= count {
+		return count, count
+	}
+	last := int(math.Ceil(float64((scroll+viewportH)/rowH))) + 1
+	if last > count {
+		last = count
+	}
+	if last < first {
+		last = first
+	}
+	return first, last
+}
 
 func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
 	if state.workspaceSearch.open {
@@ -97,7 +139,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	state.tree.rect = ui.Rect{X: 6, Y: treeTop, Width: bounds.Width - 12, Height: max(0, footerTop-treeTop-6)}
 	state.visible = state.visibleNodes(query)
 	rowH := palette.scaled(29)
-	state.tree.scroll = min(state.tree.scroll, max(0, float32(len(state.visible))*rowH-state.tree.rect.Height))
+	state.tree.scroll = max(0, min(state.tree.scroll, max(0, float32(len(state.visible))*rowH-state.tree.rect.Height)))
 
 	// Determine which single row (if any) displays inline rename/trash hover actions without ID collision
 	hovered := canvas.Hovered()
@@ -134,13 +176,22 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	state.tree.actionNode = actionPath
 
 	canvas.Clip(state.tree.rect)
-	tree := components.BeginTree(canvas, theme, ui.Rect{
-		X: state.tree.rect.X, Y: state.tree.rect.Y - state.tree.scroll,
-		Width: state.tree.rect.Width, Height: max(state.tree.rect.Height, float32(len(state.visible))*rowH),
-	}).RowHeight(rowH).Indent(13)
+	firstRow, lastRow := visibleTreeRowRange(len(state.visible), state.tree.scroll, state.tree.rect.Height, rowH)
 	fileIndex, folderIndex := 0, 0
+	for i := 0; i < firstRow; i++ {
+		if state.visible[i].Dir {
+			folderIndex++
+		} else {
+			fileIndex++
+		}
+	}
+	tree := components.BeginTree(canvas, theme, ui.Rect{
+		X: state.tree.rect.X, Y: state.tree.rect.Y - state.tree.scroll + float32(firstRow)*rowH,
+		Width: state.tree.rect.Width, Height: max(0, float32(lastRow-firstRow)*rowH),
+	}).RowHeight(rowH).Indent(13)
 	textSize := palette.textSize(12.5)
-	for _, node := range state.visible {
+	for i := firstRow; i < lastRow; i++ {
+		node := state.visible[i]
 		showActions := node.Path != "" && node.Path == actionPath
 		rightReserve := float32(8)
 		if showActions {

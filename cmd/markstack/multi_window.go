@@ -33,7 +33,9 @@ func (state *model) buildDetachedWindowModel(targetPath string) *model {
 	child.sidebar = false
 	child.outline = false
 	if state.session.Root != "" {
-		_, _ = child.session.RequestWorkspace(state.session.Root)
+		if changed, err := child.session.RequestWorkspace(state.session.Root); err == nil && changed {
+			resetTreeForWorkspace(child)
+		}
 	}
 	if targetPath != "" {
 		child.openFile(targetPath)

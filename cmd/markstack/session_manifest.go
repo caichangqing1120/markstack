@@ -31,10 +31,13 @@ func (state *model) enableSessionManifest(store session.SessionStore, restore bo
 		}
 		message := state.message
 		state.resetDocumentView()
+		state.message = message
+		if state.session.Root != "" {
+			resetTreeForWorkspace(state)
+		}
 		if state.session.Current().Kind == workspace.RichHTMLKind {
 			state.mode = renderedMode
 		}
-		state.message = message
 		if len(warnings) > 0 {
 			state.message = fmt.Sprintf("会话恢复跳过 %d 个不可用标签", len(warnings))
 		}

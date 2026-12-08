@@ -34,8 +34,8 @@ func (state *model) openRecentWorkspace(path string) {
 	state.persistence.recentOpen = false
 	if changed {
 		state.workspaceSearch.cancelWorkspaceSearch()
-		state.tree.collapsed = make(map[string]bool)
 		state.resetDocumentView()
+		resetTreeForWorkspace(state)
 		state.recordRecentWorkspace(state.session.Root)
 	} else {
 		state.message = ""

@@ -585,6 +585,7 @@ func runApp(state *model) error {
 				if info, statErr := os.Stat(path); statErr == nil {
 					if info.IsDir() {
 						if changed, wErr := state.session.RequestWorkspace(path); wErr == nil && changed {
+							resetTreeForWorkspace(state)
 							state.recordRecentWorkspace(state.session.Root)
 						}
 					} else {
@@ -647,6 +648,7 @@ func runMain() error {
 				if info, statErr := os.Stat(target); statErr == nil {
 					if info.IsDir() {
 						if changed, wErr := state.session.RequestWorkspace(target); wErr == nil && changed {
+							resetTreeForWorkspace(state)
 							state.recordRecentWorkspace(state.session.Root)
 						}
 					} else {
@@ -754,6 +756,7 @@ func runMain() error {
 				var changed bool
 				changed, err = state.session.RequestWorkspace(target)
 				if changed {
+					resetTreeForWorkspace(state)
 					state.recordRecentWorkspace(state.session.Root)
 				}
 			}

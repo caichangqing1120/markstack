@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"testing"
 	"time"
 )
 
@@ -40,6 +41,9 @@ type SnapshotStore struct {
 func DefaultSnapshotDir() string {
 	if override := strings.TrimSpace(os.Getenv("MARKSTACK_SNAPSHOTS_DIR")); override != "" {
 		return override
+	}
+	if os.Getenv("VIVA_HEADLESS") == "1" || testing.Testing() {
+		return ""
 	}
 	base, err := os.UserConfigDir()
 	if err != nil || base == "" {

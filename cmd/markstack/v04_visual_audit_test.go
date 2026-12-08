@@ -91,6 +91,9 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 	}
 
 	// 1. Local History Diff Modal (Light + Dark)
+	if state.persistence.snapshots.Dir == "" {
+		state.persistence.snapshots.Dir = filepath.Join(t.TempDir(), "snapshots")
+	}
 	cur := state.session.Current()
 	state.persistence.recordLocalSnapshotWithReason(cur, session.SnapshotReasonManual)
 	time.Sleep(5 * time.Millisecond)

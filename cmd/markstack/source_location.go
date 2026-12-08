@@ -272,7 +272,7 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 	height := editorH + 78
 	panel := ui.Rect{X: bounds.X + 14, Y: max(bounds.Y+42, bounds.Y+bounds.Height-height-14), Width: max(0, bounds.Width-28), Height: height}
 	location.rect = panel
-	canvas.PushLayer(15)
+	canvas.PushLayer(layerSourceDrawer)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, panel)
 	title := state.local("原位局部源码抽屉 · ", "In-Place Block Source · ") + location.reason

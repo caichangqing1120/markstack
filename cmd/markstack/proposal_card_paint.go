@@ -88,7 +88,7 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 	if focus := canvas.Focused(); focus == sourceID || focus == richInputID || focus == codeInputID || focus == tableInputID {
 		review.returnTo = focus
 	}
-	canvas.PushLayer(8)
+	canvas.PushLayer(layerInlinePopover)
 	defer canvas.PopLayer()
 	canvas.Block(card)
 	canvas.Elevate(card, radiusLG, gfx.ShadowMD)

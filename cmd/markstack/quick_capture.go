@@ -267,7 +267,7 @@ func (state *model) paintQuickCaptureModal(canvas *gfx.Canvas, theme ui.Theme, p
 	}
 	state.quickCapture.rect = box
 
-	canvas.PushLayer(34)
+	canvas.PushLayer(layerQuickCapture)
 	defer canvas.PopLayer()
 	canvas.PushFocusScope(quickCaptureScope)
 	defer canvas.PopFocusScope()

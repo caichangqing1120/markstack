@@ -291,7 +291,7 @@ func (state *model) paintImageInspector(canvas *gfx.Canvas, theme ui.Theme, pale
 		inspector.bounds.Width *= scale
 		inspector.bounds.Height *= scale
 	}
-	canvas.PushLayer(12)
+	canvas.PushLayer(layerModal)
 	canvas.PushFocusScope(imageScope)
 	canvas.Fill(viewport, palette.sidebar)
 	canvas.Fill(ui.Rect{X: 0, Y: topBarHeight, Width: size.Width, Height: hudHeight}, palette.elevated)

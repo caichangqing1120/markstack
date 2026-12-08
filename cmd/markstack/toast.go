@@ -33,7 +33,7 @@ func (state *model) paintToast(canvas *gfx.Canvas, palette colors, viewport ui.R
 		return
 	}
 	canvas.RequestFrameIn(toast.expires - now)
-	canvas.PushLayer(40)
+	canvas.PushLayer(layerToast)
 	defer canvas.PopLayer()
 	font := palette.textSize(12)
 	width := min(viewport.Width-32, canvas.TextWidthWeight(toast.label, font, gfx.WeightMedium)+44)

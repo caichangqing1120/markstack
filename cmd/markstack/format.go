@@ -157,7 +157,7 @@ func (state *model) paintHeadingToolbar(canvas *gfx.Canvas, theme ui.Theme, pale
 	if !state.chrome.headingMenuOpen {
 		return
 	}
-	canvas.PushLayer(8)
+	canvas.PushLayer(layerInlinePopover)
 	box := ui.Rect{X: trigger.X - 84, Y: trigger.Y + 29, Width: 110, Height: 373}
 	canvas.RoundedBorder(box, 5, 1, palette.border, palette.background)
 	for level := 0; level <= 6; level++ {
@@ -233,7 +233,7 @@ func (state *model) paintLinkInput(canvas *gfx.Canvas, theme ui.Theme, palette c
 	width := min(float32(328), bounds.Width-16)
 	box := ui.Rect{X: bounds.X + bounds.Width - width - 12, Y: bounds.Y + 6, Width: width, Height: 44}
 	state.chrome.linkRect = box
-	canvas.PushLayer(8)
+	canvas.PushLayer(layerInlinePopover)
 	paintPopoverSurface(canvas, palette, box)
 	field := ui.Rect{X: box.X + 8, Y: box.Y + 8, Width: width - 78, Height: 28}
 	inputTheme := theme

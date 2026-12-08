@@ -716,7 +716,7 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 	state.tree.itemMenu.menuRect = box
 	options := components.DropdownMenuOptions{
 		ID:        fileCtxScope,
-		Layer:     11,
+		Layer:     layerContextMenu,
 		Scope:     fileCtxScope,
 		DismissID: fileCtxBackdropID,
 		Viewport:  viewport,
@@ -766,7 +766,7 @@ func paintTabRenameModal(state *model, canvas *gfx.Canvas, theme ui.Theme, palet
 		return
 	}
 	local := state.local
-	canvas.PushLayer(12)
+	canvas.PushLayer(layerModal)
 	defer canvas.PopLayer()
 	canvas.PushFocusScope(fileRenameScope)
 	defer canvas.PopFocusScope()

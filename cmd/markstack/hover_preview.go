@@ -273,7 +273,7 @@ func (state *model) paintHoverPagePreview(canvas *gfx.Canvas, theme ui.Theme, pa
 		return
 	}
 	local := state.local
-	canvas.PushLayer(28)
+	canvas.PushLayer(layerHoverPreview)
 	defer canvas.PopLayer()
 
 	w := min(float32(390), max(float32(250), viewport.Width-28))

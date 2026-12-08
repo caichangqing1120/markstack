@@ -68,7 +68,7 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	}
 	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
 
-	canvas.PushLayer(9)
+	canvas.PushLayer(layerDropdownMenu)
 	defer canvas.PopLayer()
 	canvas.PushFocusScope(appearanceScope)
 	defer canvas.PopFocusScope()
@@ -267,7 +267,7 @@ func (state *model) paintStatsPopover(canvas *gfx.Canvas, palette colors, viewpo
 	y := max(8, viewport.Height-statusHeight-height-8)
 	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
 
-	canvas.PushLayer(9)
+	canvas.PushLayer(layerDropdownMenu)
 	defer canvas.PopLayer()
 	canvas.HitWithOptions(statusStatsBackdropID, viewport, local("关闭统计浮层", "Close statistics"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, PassSecondary: true, SkipFocus: true})
 	if canvas.Clicked(statusStatsBackdropID) {

@@ -4,10 +4,8 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/editing"
-	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/richedit"
 	"markstack/internal/workspace"
@@ -15,591 +13,381 @@ import (
 	"unicode/utf8"
 )
 
-func isFileSubmenuTarget(target gfx.ID) bool {
-	if _, ok := target.In(menuWorkspaceTemplates); ok {
-		return true
-	}
-	switch target {
-	case menuDailyTemplateID, menuWelcomeID,
-		menuManuscriptBinderID, menuImportCSVID,
-		menuExportPNGID, menuExportShareCardID,
-		menuCopyWeChatID, menuCopyZhihuID, menuCopyRichGenericID, menuCopyRichHTMLID,
-		menuRichStyleClassicID, menuRichStyleBlueID, menuRichStyleEditorialID, menuRichStyleDarkID,
-		menuPDFTOCID:
-		return true
-	}
-	return false
+// eventRouter organizes non-overlay document control and editor keyboard
+// routing without expanding the *model method surface.
+type eventRouter struct {
+	state *model
 }
 
 func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
-	if state.quickCapture.open {
-		if result := state.onQuickCaptureKey(event); result.Handled {
-			return result
-		}
-	}
-	if result := state.onAIMentionKey(event); result.Handled {
+	overlays := overlayDispatcher{state: state}
+	if result, handled := overlays.dispatchKey(event); handled {
 		return result
 	}
-	if result := state.onMCPPickerKey(event); result.Handled {
+	if result, handled := overlays.dispatchGlobalShortcut(event); handled {
 		return result
 	}
-	if result := state.onAISwitcherKey(event); result.Handled {
+	if result, handled := overlays.dispatchInlineControlKey(event); handled {
 		return result
 	}
-	if result := state.onAIBarKey(event); result.Handled {
+	router := eventRouter{state: state}
+	if result, handled := router.dispatchDocumentControlKey(event); handled {
 		return result
 	}
-	if event.Target == aiChatInputID && state.aiChatVisible() {
-		return state.onAIChatKey(event)
+	return router.dispatchEditorKey(event)
+}
+
+func (r eventRouter) activeEditorFocus() gfx.ID {
+	s := r.state
+	switch {
+	case s.mode == editMode:
+		return sourceID
+	case s.rich.active:
+		return richInputID
+	case s.codeBlock.active:
+		return codeInputID
+	case s.table.active:
+		return tableInputID
+	default:
+		return gfx.ID{}
 	}
-	if state.updates.prompt {
-		if event.Key == gfx.KeyEscape {
-			state.updates.dismissUpdatePrompt()
-			return gfx.EventResult{Handled: true, Repaint: true}
-		}
-		if event.Key == gfx.KeyTab || event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace {
-			return gfx.EventResult{}
-		}
-		return gfx.EventResult{Handled: true}
+}
+
+func (r eventRouter) dispatchDocumentControlKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := r.state
+	activate := event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace
+	if _, ok := event.Target.In(codeCopyButtons); ok && activate {
+		return s.onCodeControl(event.Target), true
 	}
-	if result := state.onProposalKey(event); result.Handled {
-		return result
+	if event.Target == newFileID && activate {
+		return s.newDocument(), true
 	}
-	if result := state.onRenderedContextKey(event); result.Handled {
-		return result
+	if index, ok := event.Target.In(outlineRows); ok && activate && s.navigateOutline(index) {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: r.activeEditorFocus()}, true
 	}
-	if state.palette.query != nil {
-		if event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
-			(state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event) || state.preferences.Shortcuts.Matches(keybindings.PaletteCommands, event)) {
-			return state.onShortcut(event)
-		}
-		return state.onPaletteKey(event)
-	}
-	if state.media.manager.open || state.persistence.diskWatch.confirm != nil {
-		return gfx.EventResult{}
-	}
-	if state.chrome.appearanceOpen {
-		if event.Key == gfx.KeyEscape {
-			state.chrome.appearanceOpen = false
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: appearancePopoverID}
-		}
-	}
-	if state.chrome.statsOpen {
-		if event.Key == gfx.KeyEscape {
-			state.chrome.statsOpen = false
-			return gfx.EventResult{Handled: true, Repaint: true}
-		}
-	}
-	if state.chrome.fileMenuOpen {
-		compositionFocus := state.pendingCompositionFocus()
-		if compositionFocus.IsZero() {
-			if result := state.topMenuShortcut(event, state.formatFocus()); result.Handled {
-				return result
-			}
-		}
-		// Marked text owns the keyboard. Moving menu focus or dismissing the
-		// menu here would deactivate the native input before its IME can finish.
-		if event.Key == gfx.KeyEscape && compositionFocus == (gfx.ID{}) {
-			if !state.chrome.topExportOpen && state.chrome.fileMenuSub.IsAnyOpen() {
-				trigger := state.chrome.fileMenuSub.Trigger()
-				state.chrome.fileMenuSub = components.SubmenuState{}
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: trigger}
-			}
-			state.chrome.fileMenuOpen = false
-			state.chrome.fileMenuSub = components.SubmenuState{}
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.chrome.fileMenuTrigger()}
-		}
-		if compositionFocus == (gfx.ID{}) && event.Modifiers&^gfx.ModifierShift == 0 {
-			if !state.chrome.topExportOpen {
-				if cmd, ok := components.SubmenuCommandForKey(event.Key); ok {
-					switch cmd {
-					case components.SubmenuCommandOpen:
-						if event.Target == menuTemplatesSubID || event.Target == menuMoreExportSubID {
-							state.chrome.fileMenuSub = state.chrome.fileMenuSub.Open(event.Target)
-							state.chrome.fileMenuSubScroll = components.MenuScroll{}
-							return gfx.EventResult{Handled: true, Repaint: true}
-						}
-					case components.SubmenuCommandClose:
-						if state.chrome.fileMenuSub.IsAnyOpen() {
-							trigger := state.chrome.fileMenuSub.Trigger()
-							state.chrome.fileMenuSub = components.SubmenuState{}
-							return gfx.EventResult{Handled: true, Repaint: true, Focus: trigger}
-						}
-					}
-				}
-			}
-			scroll := &state.chrome.fileMenuScroll
-			if !state.chrome.topExportOpen && state.chrome.fileMenuSub.IsAnyOpen() && isFileSubmenuTarget(event.Target) {
-				scroll = &state.chrome.fileMenuSubScroll
-			}
-			if target, handled := scroll.Navigate(event.Key, event.Target, true); handled {
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: target}
-			}
-		}
-		if compositionFocus.IsZero() && event.Modifiers&^gfx.ModifierShift != 0 {
-			return gfx.EventResult{Handled: true}
-		}
-	}
-	if result := state.onMarkdownMenuKey(event); result.Handled {
-		return result
-	}
-	if result := handleFileContextKey(state, event); result.Handled {
-		return result
-	}
-	if state.settingsOpen {
-		if result := state.onSettingsKey(event); result.Handled {
-			return result
-		}
-		if event.Key == gfx.KeyEscape {
-			if event.Target == settingsSearchID && state.settings.search != nil && state.settings.search.String() != "" {
-				state.settings.search = text.NewEditor("")
-				state.settings.searchInput.Editor = state.settings.search
-				return gfx.EventResult{Handled: true, Repaint: true}
-			}
-			state.dismissSettings()
-			return gfx.EventResult{Handled: true, Repaint: true}
-		}
-		if event.Target == settingsSearchID {
-			return gfx.EventResult{}
-		}
-		if event.Modifiers == 0 && !state.settings.reset && state.session.Pending() == nil {
-			step := max(0, state.settings.scrollbar.Viewport.Height-settingsRowHeight)
-			switch event.Key {
-			case gfx.KeyPageUp:
-				return state.settings.scrollTo(state.settings.scroll - step)
-			case gfx.KeyPageDown:
-				return state.settings.scrollTo(state.settings.scroll + step)
-			}
-		}
-		return gfx.EventResult{}
-	}
-	if state.media.imageInspector.open {
-		return state.onImageInspectorKey(event)
-	}
-	if state.slash.documentID != 0 {
-		if result := state.onSlashKey(event); result.Handled {
-			return result
-		}
-	}
-	if result := state.onAIGhostKey(event); result.Handled {
-		return result
-	}
-	if state.session.Pending() != nil {
-		if focus := state.confirmationCompositionFocus(); focus != (gfx.ID{}) && event.Key == gfx.KeyTab {
-			return gfx.EventResult{Handled: true, Focus: focus}
-		}
-		return gfx.EventResult{}
-	}
-	if result := state.onPaneKey(event); result.Handled {
-		return result
-	}
-	if state.tree.fileAction == fileActionTrashConfirm && event.Key == gfx.KeyEscape {
-		state.cancelFileAction()
-		return gfx.EventResult{Handled: true, Repaint: true}
-	}
-	if result, handled := state.onPresentationKey(event); handled {
-		return result
-	}
-	if result, handled := state.onChangesetKey(event); handled {
-		return result
-	}
-	if result, handled := state.onVaultHealthKey(event); handled {
-		return result
-	}
-	if result, handled := state.onVaultGraphKey(event); handled {
-		return result
-	}
-	if result, handled := state.onManuscriptBinderKey(event); handled {
-		return result
-	}
-	if state.panels.hoverPreview.open && !event.Release && event.Key == gfx.KeyEscape {
-		state.closeHoverPreview()
-		return gfx.EventResult{Handled: true, Repaint: true}
-	}
-	if result, handled := state.onSyncConflictKey(event); handled {
-		return result
-	}
-	if result, handled := state.onLocalHistoryKey(event); handled {
-		return result
-	}
-	if result, ok := state.onWikiLinkKey(event); ok {
-		return result
-	}
-	if !event.Release && event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
-		!state.chrome.fileMenuOpen && !state.tree.itemMenu.open && !state.persistence.recentOpen && !state.panels.localHistory.open && !state.sync.conflictModal.open && !state.panels.presentation.open && !state.panels.vaultHealth.open && !state.panels.vaultGraph.open && !state.panels.manuscriptBinder.open && !state.panels.changeset.open && state.tree.fileAction != fileActionTrashConfirm && state.pendingFormatCompositionFocus().IsZero() {
-		if result := state.onShortcut(event); result.Handled {
-			return result
-		}
-		if result, ok := state.handleNavShortcut(event); ok {
-			return result
-		}
-	}
-	if event.Target == tagsRenameInputID && state.tags.renaming {
-		switch event.Key {
-		case gfx.KeyEnter:
-			state.applyTagRenameToChangeset(state.tags.activeTag, state.tags.ensureRenameEditor().String())
-			return gfx.EventResult{Handled: true, Repaint: true}
-		case gfx.KeyEscape:
-			state.tags.renaming = false
-			return gfx.EventResult{Handled: true, Repaint: true}
-		}
-	}
-	if event.Target == searchID && event.Key == gfx.KeyEscape && !event.Release && state.search != nil {
-		if _, composing := state.search.Composition(); composing {
-			return gfx.EventResult{}
-		}
-		if state.search.String() != "" {
-			state.search = text.NewEditor("")
-			state.searchInput.Editor = state.search
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}
-		}
-	}
-	if !event.Release && event.Key == gfx.KeyF2 && event.Modifiers == 0 && !modalBlockingFileContext(state) && !state.tree.itemMenu.open && state.session.Root != "" && state.tree.fileAction == fileActionNone && !state.tree.tabRename.open {
-		if node, ok := resolveVisibleTreeNode(state.visible, event.Target); ok && workspace.RenameAvailable() {
-			state.tree.selection = node.Path
-			state.beginFileAction(fileActionRename)
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: treeNameID}
-		}
-	}
-	if event.Target == treeNameID && state.tree.fileAction != fileActionNone {
-		if state.tree.name != nil {
-			if _, composing := state.tree.name.Composition(); composing {
-				return gfx.EventResult{}
-			}
-		}
-		switch event.Key {
-		case gfx.KeyEnter:
-			state.applyFileAction()
-			return gfx.EventResult{Handled: true, Repaint: true}
-		case gfx.KeyEscape:
-			state.cancelFileAction()
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}
-		}
-	}
-	if state.chrome.headingMenuOpen && event.Key == gfx.KeyEscape {
-		state.chrome.headingMenuOpen = false
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
-	}
-	if event.Target == findInputID {
-		switch event.Key {
-		case gfx.KeyEnter:
-			direction := 1
-			if event.Modifiers&gfx.ModifierShift != 0 {
-				direction = -1
-			}
-			state.stepDocumentFind(direction)
-			return gfx.EventResult{Handled: true, Repaint: true}
-		case gfx.KeyEscape:
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.closeDocumentFind()}
-		}
-	}
-	if event.Target == replaceInputID {
-		switch event.Key {
-		case gfx.KeyEnter:
-			state.replaceDocumentMatches(false)
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: replaceInputID}
-		case gfx.KeyEscape:
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.closeDocumentFind()}
-		}
-	}
-	if event.Target == workspaceQueryID && state.workspaceSearch.open {
-		switch event.Key {
-		case gfx.KeyEnter:
-			state.runWorkspaceSearch()
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: workspaceQueryID}
-		case gfx.KeyEscape:
-			state.closeWorkspaceSearch()
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}
-		}
-	}
-	if event.Target == linkInputID && state.chrome.linkOpen {
-		focus := state.linkReturnFocus()
-		switch event.Key {
-		case gfx.KeyEnter:
-			state.applyLinkBlock()
-			if state.chrome.linkOpen {
-				focus = linkInputID
-			}
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
-		case gfx.KeyEscape:
-			state.dismissLinkEditor()
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
-		}
-	}
-	if _, ok := event.Target.In(codeCopyButtons); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
-		return state.onCodeControl(event.Target)
-	}
-	if event.Target == newFileID && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
-		return state.newDocument()
-	}
-	if index, ok := event.Target.In(outlineRows); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) && state.navigateOutline(index) {
-		focus := gfx.ID{}
-		switch {
-		case state.mode == editMode:
-			focus = sourceID
-		case state.rich.active:
-			focus = richInputID
-		case state.codeBlock.active:
-			focus = codeInputID
-		case state.table.active:
-			focus = tableInputID
-		}
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
-	}
-	if index, ok := event.Target.In(renderedRows); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
+	if index, ok := event.Target.In(renderedRows); ok && activate {
 		if event.Key == gfx.KeySpace {
-			if result, selected := state.selectRenderedCard(index); selected {
-				return result
+			if result, selected := s.selectRenderedCard(index); selected {
+				return result, true
 			}
 		}
-		return state.activateRendered(index)
+		return s.activateRendered(index), true
 	}
-	if index, ok := event.Target.In(technicalPreviewRows); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
+	if index, ok := event.Target.In(technicalPreviewRows); ok && activate {
 		if event.Key == gfx.KeySpace {
-			if result, selected := state.selectRenderedCard(index); selected {
-				return result
+			if result, selected := s.selectRenderedCard(index); selected {
+				return result, true
 			}
 		}
-		return state.activateTechnicalPreview(index)
+		return s.activateTechnicalPreview(index), true
 	}
-	if result := state.onTableControlKey(event); result.Handled {
-		return result
+	if result := s.onTableControlKey(event); result.Handled {
+		return result, true
 	}
-	if index, ok := event.Target.In(taskChecks); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
-		return state.toggleTaskAt(index)
+	if index, ok := event.Target.In(taskChecks); ok && activate {
+		return s.toggleTaskAt(index), true
 	}
-	if result := state.onCodeLanguageKey(event); result.Handled {
-		return result
+	if result := s.onCodeLanguageKey(event); result.Handled {
+		return result, true
 	}
-	if event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace {
-		if result := state.onCodeControl(event.Target); result.Handled {
-			return result
+	if activate {
+		if result := s.onCodeControl(event.Target); result.Handled {
+			return result, true
 		}
 	}
-	if flat, ok := event.Target.In(htmlImages); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
-		for _, b := range state.html.parsed.Blocks {
+	if flat, ok := event.Target.In(htmlImages); ok && activate {
+		for _, b := range s.html.parsed.Blocks {
 			if flat < len(b.Leaves) {
 				l := b.Leaves[flat]
-				state.html.selectHTMLCard(l.Start, l.End)
-				return state.openHTMLAtomicInterior()
+				s.html.selectHTMLCard(l.Start, l.End)
+				return s.openHTMLAtomicInterior(), true
 			}
 			flat -= len(b.Leaves)
 		}
 	}
-	if index, ok := event.Target.In(htmlLeafRows); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
-		return state.activateHTMLLeaf(index)
+	if index, ok := event.Target.In(htmlLeafRows); ok && activate {
+		return s.activateHTMLLeaf(index), true
 	}
-	if index, ok := event.Target.In(htmlBlocks); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
-		return state.html.selectHTMLBlock(index)
+	if index, ok := event.Target.In(htmlBlocks); ok && activate {
+		return s.html.selectHTMLBlock(index), true
 	}
-	if event.Target == renderedSelectionID && state.selection.active && !event.Release {
+	return gfx.EventResult{}, false
+}
+
+func (r eventRouter) dispatchEditorKey(event gfx.KeyEvent) gfx.EventResult {
+	if result, handled := r.dispatchRenderedSelectionKey(event); handled {
+		return result
+	}
+	if result, handled := r.dispatchCodeBlockKey(event); handled {
+		return result
+	}
+	if result, handled := r.dispatchBlockDrawerKey(event); handled {
+		return result
+	}
+	if result, handled := r.dispatchSourceComposingTab(event); handled {
+		return result
+	}
+	if result, handled := r.dispatchRichInputKey(event); handled {
+		return result
+	}
+	if result, handled := r.dispatchTableInputKey(event); handled {
+		return result
+	}
+	if result, handled := r.dispatchHTMLInputKey(event); handled {
+		return result
+	}
+	return r.dispatchSourceInputKey(event)
+}
+
+func (r eventRouter) dispatchRenderedSelectionKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := r.state
+	if event.Target == renderedSelectionID && s.selection.active && !event.Release {
 		if (event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete) && (event.Modifiers == 0 || event.Modifiers == primaryModifier()) {
-			return state.applyRenderedSelectionCommand("", false)
+			return s.applyRenderedSelectionCommand("", false), true
 		}
 		if event.Key == gfx.KeyEnter && event.Modifiers == 0 {
-			return state.applyRenderedSelectionCommand("", true)
+			return s.applyRenderedSelectionCommand("", true), true
 		}
 	}
-	if event.Target == renderedSelectionID && state.selection.active && !event.Release &&
+	if event.Target == renderedSelectionID && s.selection.active && !event.Release &&
 		((event.Modifiers == primaryModifier() && (event.Text == "z" || event.Text == "y")) ||
 			(event.Modifiers == primaryModifier()|gfx.ModifierShift && strings.EqualFold(event.Text, "z"))) {
 		command := app.TextUndo
 		if event.Text == "y" || event.Modifiers&gfx.ModifierShift != 0 {
 			command = app.TextRedo
 		}
-		state.stepSourceHistory(command, false)
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+		s.stepSourceHistory(command, false)
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: s.focusRequest}, true
 	}
-	if result := state.moveAtomicSelectionBoundary(event); result.Handled {
-		return result
+	if result := s.moveAtomicSelectionBoundary(event); result.Handled {
+		return result, true
 	}
-	if event.Target == renderedSelectionID && event.Key == gfx.KeyEscape && state.selection.active {
-		return state.collapseRenderedSelection()
+	if event.Target == renderedSelectionID && event.Key == gfx.KeyEscape && s.selection.active {
+		return s.collapseRenderedSelection(), true
 	}
-	if event.Target == renderedSelectionID && state.selection.active && event.Modifiers&gfx.ModifierShift != 0 {
-		index := state.selection.extentIndex
+	if event.Target == renderedSelectionID && s.selection.active && event.Modifiers&gfx.ModifierShift != 0 {
+		index := s.selection.extentIndex
 		switch event.Key {
 		case gfx.KeyUp:
-			if state.selection.anchorVirtual != nil && index == state.selection.anchorIndex {
-				return state.collapseRenderedSelection()
+			if s.selection.anchorVirtual != nil && index == s.selection.anchorIndex {
+				return s.collapseRenderedSelection(), true
 			}
-			return state.extendRenderedSelection(index - 1)
+			return s.extendRenderedSelection(index - 1), true
 		case gfx.KeyDown:
-			if state.selection.anchorVirtual != nil && index == state.selection.anchorIndex-1 {
-				return state.collapseRenderedSelection()
+			if s.selection.anchorVirtual != nil && index == s.selection.anchorIndex-1 {
+				return s.collapseRenderedSelection(), true
 			}
-			return state.extendRenderedSelection(index + 1)
+			return s.extendRenderedSelection(index + 1), true
 		}
 	}
-	if event.Target == codeInputID && state.codeBlock.active && event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.codeBlock.codeBlockComposing() {
-		return gfx.EventResult{Handled: true, Focus: codeInputID}
-	}
-	if event.Target == codeInputID && state.codeBlock.active && state.codeBlock.input != nil && !state.codeBlock.codeBlockComposing() && !event.Release {
-		input := state.codeBlock.input
-		value := input.String()
-		if event.Key == gfx.KeyEscape && state.hasCardDraft() {
-			state.discardCardDraft()
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}
-		}
-		caret := byteOffsetOfRune(value, input.Caret())
-		if (event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete) && (event.Modifiers == 0 || event.Modifiers == primaryModifier()) {
-			if result := state.deleteCodeBlockOnDelete(); result.Handled {
-				return result
-			}
-		}
-		if result := state.moveCodeBlockBoundary(event); result.Handled {
-			return result
-		}
-		movement, extend := components.TextareaMovementForKey(event.Key, event.Modifiers)
-		if movement != components.TextareaMoveNone {
-			offset := state.codeBlock.view.Move(value, caret, movement)
-			input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}
-		}
-	}
-	if event.Target == blockDrawerInputID && state.sourceLocation != nil {
-		if event.Key == gfx.KeyEscape && !event.Release {
-			state.sourceLocation = nil
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
-		}
-		if event.Key == gfx.KeyEnter && event.Modifiers&primaryModifier() != 0 && !event.Release {
-			if state.applyBlockSourceDrawer() {
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
-			}
-		}
-	}
-	if event.Target == sourceID && event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.canFormatMarkdown() && (state.mode == editMode || state.mode == splitMode) && state.pendingFormatCompositionFocus() == sourceID {
-		current := state.session.Current()
-		source := current.Text()
-		caret := byteOffsetOfRune(source, current.Editor.Caret())
-		_, prefix, _ := splitFormatPrefix(source[formatLineStart(source, caret):formatLineEnd(source, caret)])
-		if prefix != "" && formatHeadingLevel(prefix) == 0 && prefix[0] != '>' {
-			if state.refuseComposingFormat() {
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
-			}
-		}
-	}
-	if event.Target == richInputID && state.mode == renderedMode {
-		if event.Key == gfx.KeyEscape && !state.rich.richComposing() && state.hasCardDraft() {
-			state.discardCardDraft()
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
-		}
-		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.rich.richComposing() {
-			if result := state.indentRenderedList(event.Modifiers&gfx.ModifierShift != 0); result.Handled {
-				return result
-			}
-		}
-		if event.Key == gfx.KeyEnter {
-			if result := state.enterM2Marker(); result.Handled {
-				return result
-			}
-			return state.insertRenderedNewline()
-		}
-		if state.rich.moveVisualEdge(event) {
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
-		}
-		if state.rich.moveVisualRow(event.Key, event.Modifiers&gfx.ModifierShift != 0) {
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
-		}
-		if !event.Release && event.Modifiers == 0 {
-			if result, handled := state.moveRichHorizontalBoundary(event.Key); handled {
-				return result
-			}
-		}
-		index := state.rich.index
-		switch event.Key {
-		case gfx.KeyUp:
-			index--
-		case gfx.KeyDown:
-			if !state.virtualParagraphNeedsPlaceholder() {
-				index++
-			}
-		default:
-			return gfx.EventResult{}
-		}
-		if event.Modifiers&gfx.ModifierShift != 0 {
-			return state.selectRendered(index)
-		}
-		if !event.Release {
-			return state.enterRenderedBlockVertical(index, event.Key == gfx.KeyUp)
-		}
-		return gfx.EventResult{}
-	}
-	if event.Target == tableInputID && state.table.active {
-		if event.Key == gfx.KeyEscape && !state.table.tableComposing() && state.hasCardDraft() {
-			state.discardCardDraft()
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
-		}
-		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.table.tableComposing() {
-			return state.navigateTableCell(event.Modifiers&gfx.ModifierShift != 0)
-		}
-		if event.Key == gfx.KeyEnter {
-			if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
-			}
-			state.onTableCellTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextInsertNewline})
-			state.syncTableCell(state.session.Current())
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
-		}
-		if result := state.moveTableBoundary(event); result.Handled {
-			return result
-		}
-		if !state.table.tableComposing() {
-			movement, extend := components.TextareaMovementForKey(event.Key, event.Modifiers)
-			switch movement {
-			case components.TextareaMoveLineStart, components.TextareaMoveTextStart:
-				state.table.input.MoveTo(0, extend)
-				return gfx.EventResult{Handled: true, Repaint: true}
-			case components.TextareaMoveLineEnd, components.TextareaMoveTextEnd:
-				state.table.input.MoveTo(state.table.input.RuneCount(), extend)
-				return gfx.EventResult{Handled: true, Repaint: true}
-			}
-		}
-	}
-	if event.Target == htmlInputID && state.mode == renderedMode {
-		if state.html.atomic {
-			switch event.Key {
-			case gfx.KeyUp:
-				return state.html.htmlAtomicGap(editing.GapBeforeBlock)
-			case gfx.KeyDown:
-				return state.html.htmlAtomicGap(editing.GapAfterBlock)
-			case gfx.KeyBackspace, gfx.KeyDelete:
-				state.onHTMLAtomicText(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteBackward})
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
-			}
-		}
+	return gfx.EventResult{}, false
+}
 
-		if event.Key == gfx.KeyEnter {
-			return state.insertHTMLParagraph()
-		}
-		if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.html.htmlComposing() {
-			if result := state.navigateHTMLTable(event.Modifiers&gfx.ModifierShift != 0); result.Handled {
-				return result
-			}
-		}
-		if state.html.moveKey(event) {
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
+func (r eventRouter) dispatchCodeBlockKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := r.state
+	if event.Target == codeInputID && s.codeBlock.active && event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && s.codeBlock.codeBlockComposing() {
+		return gfx.EventResult{Handled: true, Focus: codeInputID}, true
+	}
+	if event.Target != codeInputID || !s.codeBlock.active || s.codeBlock.input == nil || s.codeBlock.codeBlockComposing() || event.Release {
+		return gfx.EventResult{}, false
+	}
+	input := s.codeBlock.input
+	value := input.String()
+	if event.Key == gfx.KeyEscape && s.hasCardDraft() {
+		s.discardCardDraft()
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}, true
+	}
+	caret := byteOffsetOfRune(value, input.Caret())
+	if (event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete) && (event.Modifiers == 0 || event.Modifiers == primaryModifier()) {
+		if result := s.deleteCodeBlockOnDelete(); result.Handled {
+			return result, true
 		}
 	}
-	if event.Target != sourceID || state.mode == readMode {
+	if result := s.moveCodeBlockBoundary(event); result.Handled {
+		return result, true
+	}
+	movement, extend := components.TextareaMovementForKey(event.Key, event.Modifiers)
+	if movement != components.TextareaMoveNone {
+		offset := s.codeBlock.view.Move(value, caret, movement)
+		input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (r eventRouter) dispatchBlockDrawerKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := r.state
+	if event.Target != blockDrawerInputID || s.sourceLocation == nil {
+		return gfx.EventResult{}, false
+	}
+	if event.Key == gfx.KeyEscape && !event.Release {
+		s.sourceLocation = nil
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}, true
+	}
+	if event.Key == gfx.KeyEnter && event.Modifiers&primaryModifier() != 0 && !event.Release {
+		if s.applyBlockSourceDrawer() {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}, true
+		}
+	}
+	return gfx.EventResult{}, false
+}
+
+func (r eventRouter) dispatchSourceComposingTab(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := r.state
+	if event.Target != sourceID || event.Key != gfx.KeyTab || event.Modifiers&^gfx.ModifierShift != 0 || !s.canFormatMarkdown() || (s.mode != editMode && s.mode != splitMode) || s.pendingFormatCompositionFocus() != sourceID {
+		return gfx.EventResult{}, false
+	}
+	current := s.session.Current()
+	source := current.Text()
+	caret := byteOffsetOfRune(source, current.Editor.Caret())
+	_, prefix, _ := splitFormatPrefix(source[formatLineStart(source, caret):formatLineEnd(source, caret)])
+	if prefix != "" && formatHeadingLevel(prefix) == 0 && prefix[0] != '>' {
+		if s.refuseComposingFormat() {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: s.focusRequest}, true
+		}
+	}
+	return gfx.EventResult{}, false
+}
+
+func (r eventRouter) dispatchRichInputKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := r.state
+	if event.Target != richInputID || s.mode != renderedMode {
+		return gfx.EventResult{}, false
+	}
+	if event.Key == gfx.KeyEscape && !s.rich.richComposing() && s.hasCardDraft() {
+		s.discardCardDraft()
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+	}
+	if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && s.rich.richComposing() {
+		if result := s.indentRenderedList(event.Modifiers&gfx.ModifierShift != 0); result.Handled {
+			return result, true
+		}
+	}
+	if event.Key == gfx.KeyEnter {
+		if result := s.enterM2Marker(); result.Handled {
+			return result, true
+		}
+		return s.insertRenderedNewline(), true
+	}
+	if s.rich.moveVisualEdge(event) {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+	}
+	if s.rich.moveVisualRow(event.Key, event.Modifiers&gfx.ModifierShift != 0) {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+	}
+	if !event.Release && event.Modifiers == 0 {
+		if result, handled := s.moveRichHorizontalBoundary(event.Key); handled {
+			return result, true
+		}
+	}
+	index := s.rich.index
+	switch event.Key {
+	case gfx.KeyUp:
+		index--
+	case gfx.KeyDown:
+		if !s.virtualParagraphNeedsPlaceholder() {
+			index++
+		}
+	default:
+		return gfx.EventResult{}, true
+	}
+	if event.Modifiers&gfx.ModifierShift != 0 {
+		return s.selectRendered(index), true
+	}
+	if !event.Release {
+		return s.enterRenderedBlockVertical(index, event.Key == gfx.KeyUp), true
+	}
+	return gfx.EventResult{}, true
+}
+
+func (r eventRouter) dispatchTableInputKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := r.state
+	if event.Target != tableInputID || !s.table.active {
+		return gfx.EventResult{}, false
+	}
+	if event.Key == gfx.KeyEscape && !s.table.tableComposing() && s.hasCardDraft() {
+		s.discardCardDraft()
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}, true
+	}
+	if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && s.table.tableComposing() {
+		return s.navigateTableCell(event.Modifiers&gfx.ModifierShift != 0), true
+	}
+	if event.Key == gfx.KeyEnter {
+		if focus := s.pendingCompositionFocus(); focus != (gfx.ID{}) {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}, true
+		}
+		s.onTableCellTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextInsertNewline})
+		s.syncTableCell(s.session.Current())
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}, true
+	}
+	if result := s.moveTableBoundary(event); result.Handled {
+		return result, true
+	}
+	if !s.table.tableComposing() {
+		movement, extend := components.TextareaMovementForKey(event.Key, event.Modifiers)
+		switch movement {
+		case components.TextareaMoveLineStart, components.TextareaMoveTextStart:
+			s.table.input.MoveTo(0, extend)
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		case components.TextareaMoveLineEnd, components.TextareaMoveTextEnd:
+			s.table.input.MoveTo(s.table.input.RuneCount(), extend)
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		}
+	}
+	return gfx.EventResult{}, false
+}
+
+func (r eventRouter) dispatchHTMLInputKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := r.state
+	if event.Target != htmlInputID || s.mode != renderedMode {
+		return gfx.EventResult{}, false
+	}
+	if s.html.atomic {
+		switch event.Key {
+		case gfx.KeyUp:
+			return s.html.htmlAtomicGap(editing.GapBeforeBlock), true
+		case gfx.KeyDown:
+			return s.html.htmlAtomicGap(editing.GapAfterBlock), true
+		case gfx.KeyBackspace, gfx.KeyDelete:
+			s.onHTMLAtomicText(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteBackward})
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}, true
+		}
+	}
+	if event.Key == gfx.KeyEnter {
+		return s.insertHTMLParagraph(), true
+	}
+	if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && s.html.htmlComposing() {
+		if result := s.navigateHTMLTable(event.Modifiers&gfx.ModifierShift != 0); result.Handled {
+			return result, true
+		}
+	}
+	if s.html.moveKey(event) {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (r eventRouter) dispatchSourceInputKey(event gfx.KeyEvent) gfx.EventResult {
+	s := r.state
+	if event.Target != sourceID || s.mode == readMode {
 		return gfx.EventResult{}
 	}
-	if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && state.sourceIndentAvailable() {
-		selection := state.session.Current().Editor.Selection()
-		if (selection.Start != selection.End || event.Modifiers&gfx.ModifierShift != 0) && state.pendingFormatCompositionFocus().IsZero() {
+	if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && s.sourceIndentAvailable() {
+		selection := s.session.Current().Editor.Selection()
+		if (selection.Start != selection.End || event.Modifiers&gfx.ModifierShift != 0) && s.pendingFormatCompositionFocus().IsZero() {
 			return gfx.EventResult{}
 		}
-		state.indentSource(event.Modifiers&gfx.ModifierShift != 0)
+		s.indentSource(event.Modifiers&gfx.ModifierShift != 0)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
 	}
 	movement, extend := components.TextareaMovementForKey(event.Key, event.Modifiers)
 	if movement == components.TextareaMoveNone {
 		return gfx.EventResult{}
 	}
-	current := state.session.Current()
+	current := s.session.Current()
 	value := current.Text()
-	to := state.source.Move(value, byteOffsetOfRune(value, current.Editor.Caret()), movement)
+	to := s.source.Move(value, byteOffsetOfRune(value, current.Editor.Caret()), movement)
 	current.Editor.MoveTo(utf8.RuneCountInString(value[:to]), extend)
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
@@ -703,7 +491,7 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if result := state.onCodeLanguagePointer(event); result.Handled {
 		return result
 	}
-	if focus := state.fileMenuCompositionFocus(event.Target); focus != (gfx.ID{}) {
+	if focus := (overlayDispatcher{state: state}).fileMenuCompositionFocus(event.Target); focus != (gfx.ID{}) {
 		return gfx.EventResult{Focus: focus}
 	}
 	if focus := state.formatControlCompositionFocus(event.Target); focus != (gfx.ID{}) {
@@ -778,8 +566,7 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if event.Target == renderedTrailingID {
-		if state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero() || state.persistence.recentOpen || state.tree.fileAction == fileActionTrashConfirm ||
-			state.chrome.headingMenuOpen || state.chrome.linkOpen || state.codeBlock.languageInput != nil || state.slash.documentID != 0 || state.selection.active {
+		if (overlayDispatcher{state: state}).inlineOverlayActive() {
 			return gfx.EventResult{}
 		}
 		return state.activateDocumentEnd()
@@ -794,18 +581,7 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		return state.newDocument()
 	}
 	if index, ok := event.Target.In(outlineRows); ok && state.navigateOutline(index) {
-		focus := gfx.ID{}
-		switch {
-		case state.mode == editMode:
-			focus = sourceID
-		case state.rich.active:
-			focus = richInputID
-		case state.codeBlock.active:
-			focus = codeInputID
-		case state.table.active:
-			focus = tableInputID
-		}
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: (eventRouter{state: state}).activeEditorFocus()}
 	}
 	if index, ok := event.Target.In(renderedRows); ok {
 		if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
@@ -825,23 +601,10 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	}
 	if event.Target.IsZero() && state.mode == renderedMode && state.codeBlock.active && !state.codeBlock.codeBlockComposing() &&
 		contains(state.previewRect, ui.Point{X: event.X, Y: event.Y}) && !contains(state.codeBlock.cardRect, ui.Point{X: event.X, Y: event.Y}) &&
-		!state.chrome.fileMenuOpen && state.chrome.formatMenu.trigger.IsZero() && !state.persistence.recentOpen && state.tree.fileAction != fileActionTrashConfirm &&
-		!state.chrome.headingMenuOpen && !state.chrome.linkOpen && state.codeBlock.languageInput == nil && state.slash.documentID == 0 && !state.selection.active && !closedHeadingMenu {
+		!(overlayDispatcher{state: state}).inlineOverlayActive() && !closedHeadingMenu {
 		return state.exitCodeBlockToParagraph()
 	}
 	return gfx.EventResult{Repaint: closedHeadingMenu}
-}
-
-// fileMenuCompositionFocus keeps popup pointer focus on the composing input.
-func (state *model) fileMenuCompositionFocus(target gfx.ID) gfx.ID {
-	focus := state.pendingCompositionFocus()
-	if focus == (gfx.ID{}) {
-		return gfx.ID{}
-	}
-	if state.chrome.fileMenuOpen || keepsEditingFocus(target) || target == statusModeID {
-		return focus
-	}
-	return gfx.ID{}
 }
 
 func (state *model) navigateOutline(index int) bool {

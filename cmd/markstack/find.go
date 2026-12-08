@@ -660,7 +660,7 @@ func (state *model) paintDocumentFind(canvas *gfx.Canvas, theme ui.Theme, palett
 	}
 	bar := ui.Rect{X: bounds.X + bounds.Width - width - 14, Y: bounds.Y + 8, Width: width, Height: height}
 	state.find.rect = bar
-	canvas.PushLayer(7)
+	canvas.PushLayer(layerFindBar)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, bar)
 	controlsWidth := float32(132)

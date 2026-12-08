@@ -198,7 +198,7 @@ func (state *model) paintVaultHealthModal(canvas *gfx.Canvas, palette colors, vi
 		return
 	}
 	local := state.local
-	canvas.PushLayer(13)
+	canvas.PushLayer(layerVaultHealthModal)
 	canvas.PushFocusScope(vaultHealthScope)
 	defer func() {
 		canvas.SetEscapeTarget(vaultHealthCloseID)

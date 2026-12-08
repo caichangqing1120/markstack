@@ -67,7 +67,7 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 		return
 	}
 	local := state.local
-	canvas.PushLayer(21)
+	canvas.PushLayer(layerUpdatePrompt)
 	canvas.PushFocusScope(updatePromptScope)
 	defer func() {
 		canvas.SetInitialFocus(updateLaterID)

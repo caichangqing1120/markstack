@@ -64,7 +64,7 @@ func (state *model) clearRecents() {
 }
 
 func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	canvas.PushLayer(10)
+	canvas.PushLayer(layerOverlayPanel)
 	canvas.PushFocusScope(recentScope)
 	local := state.local
 	width := min(float32(540), viewport.Width-32)

@@ -327,7 +327,7 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 		y = max(bounds.Y, state.rich.rect.Y-height-6)
 	}
 	box := ui.Rect{X: min(state.rich.rect.X, bounds.X+bounds.Width-width-8), Y: y, Width: width, Height: height}
-	canvas.PushLayer(8)
+	canvas.PushLayer(layerInlinePopover)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, box)
 	if len(matches) == 0 {

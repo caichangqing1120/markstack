@@ -307,7 +307,7 @@ func (state *model) paintPresentationOverlay(canvas *gfx.Canvas, theme ui.Theme,
 	slideSrc := p.slides[p.index]
 	local := state.local
 
-	canvas.PushLayer(18)
+	canvas.PushLayer(layerPresentation)
 	canvas.PushFocusScope(presentationScope)
 	defer func() {
 		canvas.PopFocusScope()

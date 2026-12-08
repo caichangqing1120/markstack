@@ -291,7 +291,7 @@ func (state *model) detectActiveFormats() activeFormatState {
 
 func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
 	state.chrome.formatBarRect = bounds
-	canvas.PushLayer(1)
+	canvas.PushLayer(layerChromeSurface)
 	defer canvas.PopLayer()
 	// Blend toolbar seamlessly with the document paper surface + subtle bottom hairline
 	barFill := palette.background

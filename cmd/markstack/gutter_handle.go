@@ -257,7 +257,7 @@ func (state *model) paintGutterBlockMenu(canvas *gfx.Canvas, palette colors, vie
 	y := max(viewport.Y+topBarHeight+6, min(state.gutter.menuAnchor.Y, viewport.Bottom()-boxH-12))
 	box := ui.Rect{X: x, Y: y, Width: boxW, Height: boxH}
 
-	canvas.PushLayer(22)
+	canvas.PushLayer(layerGutterMenu)
 	canvas.PushFocusScope(gutterMenuScope)
 	defer func() {
 		canvas.PopFocusScope()

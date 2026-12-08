@@ -683,7 +683,7 @@ func paintCrashReportModal(state *model, canvas *gfx.Canvas, palette colors, vie
 		return
 	}
 	local := state.local
-	canvas.PushLayer(12)
+	canvas.PushLayer(layerModal)
 	defer canvas.PopLayer()
 	w := min(float32(620), viewport.Width-40)
 	h := min(float32(420), viewport.Height-60)

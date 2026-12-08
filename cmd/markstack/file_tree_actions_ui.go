@@ -55,7 +55,7 @@ func (state *model) paintTreeRowActions(canvas *gfx.Canvas, palette colors, row 
 }
 
 func (state *model) paintTreeTrashConfirmation(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	canvas.PushLayer(11)
+	canvas.PushLayer(layerTreeConfirm)
 	canvas.PushFocusScope(treeTrashScope)
 	width := min(float32(420), viewport.Width-40)
 	box, dismissed := paintModalSurface(canvas, palette, viewport, treeTrashBackdropID, state.local("取消回收站操作", "Cancel"), true, width, 162, palette.elevated)

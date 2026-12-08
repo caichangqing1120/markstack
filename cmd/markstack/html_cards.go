@@ -57,7 +57,7 @@ func paintCardEditSourceButton(canvas *gfx.Canvas, view *previewView, blockIdx i
 		return
 	}
 	editID := cardSourceEditButtons.At(blockIdx)
-	canvas.PushLayer(2)
+	canvas.PushLayer(layerCardAction)
 	if canvas.Hovered() == editID {
 		canvas.RoundedBorder(btnRect, radiusSM, 1, appearance.palette.borderControl, appearance.palette.hover)
 	} else {
@@ -322,7 +322,7 @@ func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewV
 		}
 
 		curX := box.X + 10
-		canvas.PushLayer(1)
+		canvas.PushLayer(layerChromeSurface)
 		for ti, tab := range card.codeTabs {
 			if ti >= maxCodeGroupTabIDs {
 				break
@@ -370,7 +370,7 @@ func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewV
 		}
 		headerRect := ui.Rect{X: box.X, Y: box.Y, Width: toggleW, Height: markdownCardHeader}
 		toggleID := detailsCardToggles.At(card.blockIndex)
-		canvas.PushLayer(1)
+		canvas.PushLayer(layerChromeSurface)
 		if canvas.Hovered() == toggleID {
 			canvas.Rounded(headerRect.Inset(gfx.All(2)), 6, appearance.palette.hover)
 		}
@@ -446,7 +446,7 @@ func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewV
 		openID := transcludeCardOpens.At(card.blockIndex)
 		btnW := float32(68)
 		openRect := ui.Rect{X: box.Right() - btnW - 8, Y: box.Y + 5, Width: btnW, Height: 22}
-		canvas.PushLayer(1)
+		canvas.PushLayer(layerChromeSurface)
 		if canvas.Hovered() == openID {
 			canvas.Rounded(openRect, radiusSM, appearance.palette.hover)
 		}

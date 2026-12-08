@@ -138,7 +138,7 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewV
 					}
 					bw := canvas.TextWidthStyle(label, pillStyle) + 16
 					bRect := ui.Rect{X: valX, Y: pillY, Width: bw, Height: pillH}
-					canvas.PushLayer(1)
+					canvas.PushLayer(layerChromeSurface)
 					canvas.Rounded(bRect, pillH/2, bg)
 					canvas.LabelCenter(label, bRect, gfx.TextStyle{Size: pillStyle.Size, Weight: gfx.WeightSemibold, Color: fg})
 					canvas.HitWithOptions(boolID, bRect, "切换属性 "+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal, SkipFocus: true})

@@ -333,7 +333,7 @@ func (state *model) paintWikiLinkPopup(canvas *gfx.Canvas, palette colors, viewp
 	}
 	box := ui.Rect{X: x, Y: y, Width: boxW, Height: boxH}
 
-	canvas.PushLayer(11)
+	canvas.PushLayer(layerWikiLinkPopup)
 	canvas.PushFocusScope(wikiLinkPopupScope)
 	defer func() {
 		canvas.PopFocusScope()

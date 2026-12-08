@@ -563,7 +563,7 @@ func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme,
 		box.Y, box.Height = clip.Y+gap, min(wanted, clip.Height-2*gap)
 	}
 	code.languagePopover = box
-	canvas.PushLayer(8)
+	canvas.PushLayer(layerInlinePopover)
 	defer canvas.PopLayer()
 	canvas.HitWithOptions(codeLanguageBackdropID, clip, "", gfx.HitOptions{SkipFocus: true})
 	paintPopoverSurface(canvas, palette, box)

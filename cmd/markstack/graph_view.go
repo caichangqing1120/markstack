@@ -491,7 +491,7 @@ func (state *model) paintVaultGraphModal(canvas *gfx.Canvas, theme ui.Theme, pal
 		vg.zoom = 1.0
 	}
 
-	canvas.PushLayer(31)
+	canvas.PushLayer(layerVaultGraph)
 	defer canvas.PopLayer()
 	canvas.PushFocusScope(vaultGraphScope)
 	defer func() {

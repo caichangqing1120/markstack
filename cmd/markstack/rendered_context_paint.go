@@ -151,7 +151,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	menu := components.BeginContextMenu(canvas, theme, ui.Rect{
 		X: context.point.X, Y: context.point.Y, Width: width, Height: height,
 	}, components.ContextMenuOptions{
-		Layer: 12, Scope: renderedContextScope, DismissID: renderedContextDismissID,
+		Layer: layerRenderedContext, Scope: renderedContextScope, DismissID: renderedContextDismissID,
 		Viewport: viewport, RowHeight: rowHeight, Scroll: &state.renderedContext.rootScroll,
 	})
 	state.renderedContext.rootRect = menu.Bounds()
@@ -253,7 +253,7 @@ func (state *model) paintContextAISubmenu(canvas *gfx.Canvas, theme ui.Theme, vi
 	}
 	context.aiRect = components.SubmenuPlacement(context.aiTrigger, gfx.Size{Width: width, Height: height}, viewport)
 	menu := components.BeginContextMenu(canvas, theme, context.aiRect, components.ContextMenuOptions{
-		Layer: 13, Scope: renderedContextScope, Viewport: viewport, Scroll: &context.aiScroll, Submenu: true, RowHeight: rowHeight,
+		Layer: layerContextSubmenu, Scope: renderedContextScope, Viewport: viewport, Scroll: &context.aiScroll, Submenu: true, RowHeight: rowHeight,
 	})
 	context.aiRect = menu.Bounds()
 	for _, item := range items {
@@ -299,7 +299,7 @@ func (state *model) paintRenderedInsertSubmenu(canvas *gfx.Canvas, theme ui.Them
 	}
 	menu.insertRect = components.SubmenuPlacement(menu.insertTrigger, gfx.Size{Width: width, Height: height}, viewport)
 	child := components.BeginContextMenu(canvas, theme, menu.insertRect, components.ContextMenuOptions{
-		Layer: 13, Scope: renderedContextScope, Viewport: viewport, Scroll: &menu.insertScroll,
+		Layer: layerContextSubmenu, Scope: renderedContextScope, Viewport: viewport, Scroll: &menu.insertScroll,
 		Submenu: true, RowHeight: rowHeight,
 	})
 	menu.insertRect = child.Bounds()
@@ -371,7 +371,7 @@ func (state *model) paintRenderedTableSubmenu(canvas *gfx.Canvas, theme ui.Theme
 	}
 	menu.tableRect = components.SubmenuPlacement(menu.tableTrigger, gfx.Size{Width: width, Height: height}, viewport)
 	child := components.BeginContextMenu(canvas, theme, menu.tableRect, components.ContextMenuOptions{
-		Layer: 13, Scope: renderedContextScope, Viewport: viewport, Scroll: &menu.tableScroll,
+		Layer: layerContextSubmenu, Scope: renderedContextScope, Viewport: viewport, Scroll: &menu.tableScroll,
 		Submenu: true, RowHeight: rowHeight,
 	})
 	menu.tableRect = child.Bounds()
@@ -420,7 +420,7 @@ func (state *model) paintRenderedParagraphSubmenu(canvas *gfx.Canvas, theme ui.T
 	}
 	menu.paragraphRect = components.SubmenuPlacement(menu.paragraphTrigger, gfx.Size{Width: width, Height: height}, viewport)
 	child := components.BeginContextMenu(canvas, theme, menu.paragraphRect, components.ContextMenuOptions{
-		Layer: 13, Scope: renderedContextScope, Viewport: viewport, Scroll: &menu.paragraphScroll,
+		Layer: layerContextSubmenu, Scope: renderedContextScope, Viewport: viewport, Scroll: &menu.paragraphScroll,
 		Submenu: true, RowHeight: rowHeight,
 	})
 	menu.paragraphRect = child.Bounds()

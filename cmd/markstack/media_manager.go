@@ -147,7 +147,7 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 	if !panel.open {
 		return
 	}
-	canvas.PushLayer(12)
+	canvas.PushLayer(layerModal)
 	defer canvas.PopLayer()
 	canvas.PushFocusScope(mediaScope)
 	defer canvas.PopFocusScope()

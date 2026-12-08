@@ -231,7 +231,7 @@ func (state *model) paintManuscriptBinderModal(canvas *gfx.Canvas, theme ui.Them
 	local := state.local
 	titleEd := state.ensureManuscriptTitle()
 
-	canvas.PushLayer(32)
+	canvas.PushLayer(layerManuscriptBinder)
 	defer canvas.PopLayer()
 	canvas.PushFocusScope(manuscriptBinderScope)
 	defer func() {

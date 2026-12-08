@@ -100,7 +100,7 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 	state.syncLocalHistoryPreview()
 	zh := state.local("zh", "en") == "zh"
 
-	canvas.PushLayer(10)
+	canvas.PushLayer(layerOverlayPanel)
 	canvas.PushFocusScope(localHistoryScope)
 	defer func() {
 		canvas.SetEscapeTarget(localHistoryCloseID)

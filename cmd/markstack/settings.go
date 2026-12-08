@@ -337,7 +337,7 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	if !state.settingsOpen {
 		return
 	}
-	canvas.PushLayer(11)
+	canvas.PushLayer(layerSettingsModal)
 	canvas.PushFocusScope(settingsScope)
 	defer canvas.PopLayer()
 	defer canvas.PopFocusScope()
@@ -508,7 +508,7 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 			view.paintFeedbackBanner(bannerRect, feedback)
 		} else {
 			defer func(rect ui.Rect, msg string) {
-				canvas.PushLayer(16)
+				canvas.PushLayer(layerSettingsBanner)
 				canvas.Elevate(rect, radiusMD, gfx.ShadowMD)
 				view.paintFeedbackBanner(rect, msg)
 				canvas.PopLayer()

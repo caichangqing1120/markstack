@@ -579,7 +579,7 @@ func (state *model) paintDiskReloadConfirmation(canvas *gfx.Canvas, palette colo
 	if request == nil {
 		return
 	}
-	canvas.PushLayer(12)
+	canvas.PushLayer(layerModal)
 	defer canvas.PopLayer()
 	canvas.PushFocusScope(diskReloadScope)
 	defer canvas.PopFocusScope()

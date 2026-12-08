@@ -192,7 +192,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		}
 	}
 	box := ui.Rect{X: x, Y: y, Width: width + aiWidth, Height: height}
-	canvas.PushLayer(7)
+	canvas.PushLayer(layerSelectionToolbar)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, box)
 	buttonWidth := (width - 10) / float32(len(selectionFormatOptions))
@@ -243,7 +243,7 @@ func (state *model) paintFloatingAIOnly(canvas *gfx.Canvas, palette colors, clip
 		return
 	}
 	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.PushLayer(7)
+	canvas.PushLayer(layerSelectionToolbar)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, box)
 	state.paintAISelectionMenu(canvas, palette, clip, ui.Rect{X: x + 4, Y: y + 4, Width: width - 8, Height: 26}, focus)
@@ -269,7 +269,7 @@ func (state *model) paintAISelectionMenu(canvas *gfx.Canvas, palette colors, cli
 		y = max(clip.Y, trigger.Y-height-6)
 	}
 	box := ui.Rect{X: max(clip.X+4, min(trigger.X+trigger.Width-width, clip.X+clip.Width-width-4)), Y: y, Width: width, Height: height}
-	canvas.PushLayer(8)
+	canvas.PushLayer(layerInlinePopover)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, box)
 	for index, item := range aiSelectionActions {

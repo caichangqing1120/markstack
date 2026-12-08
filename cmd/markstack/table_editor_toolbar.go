@@ -130,7 +130,7 @@ func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, 
 	menuX := max(clip.X+4, min(moreControl.X+moreControl.Width-menuWidth, clip.X+clip.Width-menuWidth-4))
 	menuY := moreControl.Y + moreControl.Height + 3
 	menu := components.BeginDropdownMenu(canvas, theme, ui.Rect{X: menuX, Y: menuY, Width: menuWidth, Height: menuHeight}, components.DropdownMenuOptions{
-		Layer: 9, Scope: tableMenuScope, DismissID: tableMenuDismissID, Viewport: clip, Scroll: &table.moreScroll, RowHeight: 25,
+		Layer: layerDropdownMenu, Scope: tableMenuScope, DismissID: tableMenuDismissID, Viewport: clip, Scroll: &table.moreScroll, RowHeight: 25,
 	})
 	table.moreBounds = menu.Bounds()
 	defer menu.End()

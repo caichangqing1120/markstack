@@ -357,7 +357,7 @@ func (state *model) paintChangesetModal(canvas *gfx.Canvas, palette colors, view
 		return
 	}
 	local := state.local
-	canvas.PushLayer(14)
+	canvas.PushLayer(layerChangesetModal)
 	canvas.PushFocusScope(changesetScope)
 	defer func() {
 		canvas.SetEscapeTarget(changesetCloseID)

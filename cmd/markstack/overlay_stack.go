@@ -1,0 +1,526 @@
+package main
+
+import (
+	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
+	"markstack/internal/keybindings"
+	"markstack/internal/workspace"
+)
+
+// overlayDispatcher centralizes ordered keyboard dispatch, Escape dismissal
+// precedence, focus restoration, and active-overlay guards across modals,
+// menus, and inline popovers.
+type overlayDispatcher struct {
+	state *model
+}
+
+type overlayKeyEntry struct {
+	name   string
+	handle func(overlayDispatcher, gfx.KeyEvent) (gfx.EventResult, bool)
+}
+
+// overlayKeyPrecedence defines the exact top-to-bottom keyboard dispatch order
+// for overlays, modals, and floating menus. Entries return stop=true either
+// when they consumed the key (Handled=true) or when a modal intentionally
+// yields the key directly to Viva's focus scope without falling through.
+// Initialized in init to break the static reference cycle through newConfig.
+var overlayKeyPrecedence []overlayKeyEntry
+
+func init() {
+	overlayKeyPrecedence = []overlayKeyEntry{
+		{name: "quickCapture", handle: overlayDispatcher.handleQuickCaptureKey},
+		{name: "aiMention", handle: overlayDispatcher.handleAIMentionKey},
+		{name: "mcpPicker", handle: overlayDispatcher.handleMCPPickerKey},
+		{name: "aiSwitcher", handle: overlayDispatcher.handleAISwitcherKey},
+		{name: "aiBar", handle: overlayDispatcher.handleAIBarKey},
+		{name: "aiChatInput", handle: overlayDispatcher.handleAIChatInputKey},
+		{name: "updatePrompt", handle: overlayDispatcher.handleUpdatePromptKey},
+		{name: "proposal", handle: overlayDispatcher.handleProposalKey},
+		{name: "renderedContext", handle: overlayDispatcher.handleRenderedContextKey},
+		{name: "commandPalette", handle: overlayDispatcher.handleCommandPaletteKey},
+		{name: "mediaOrDiskWatch", handle: overlayDispatcher.handleBlockingMediaOrDiskWatch},
+		{name: "appearancePopover", handle: overlayDispatcher.handleAppearancePopoverKey},
+		{name: "statsPopover", handle: overlayDispatcher.handleStatsPopoverKey},
+		{name: "fileMenu", handle: overlayDispatcher.handleFileMenuKey},
+		{name: "markdownMenu", handle: overlayDispatcher.handleMarkdownMenuKey},
+		{name: "fileContext", handle: overlayDispatcher.handleFileContextMenuKey},
+		{name: "settings", handle: overlayDispatcher.handleSettingsKey},
+		{name: "imageInspector", handle: overlayDispatcher.handleImageInspectorKey},
+		{name: "slashMenu", handle: overlayDispatcher.handleSlashMenuKey},
+		{name: "aiGhost", handle: overlayDispatcher.handleAIGhostKey},
+		{name: "pendingConfirmation", handle: overlayDispatcher.handlePendingConfirmationKey},
+		{name: "paneResize", handle: overlayDispatcher.handlePaneResizeKey},
+		{name: "treeTrashConfirm", handle: overlayDispatcher.handleTreeTrashConfirmKey},
+		{name: "presentation", handle: overlayDispatcher.handlePresentationKey},
+		{name: "changeset", handle: overlayDispatcher.handleChangesetKey},
+		{name: "vaultHealth", handle: overlayDispatcher.handleVaultHealthKey},
+		{name: "vaultGraph", handle: overlayDispatcher.handleVaultGraphKey},
+		{name: "manuscriptBinder", handle: overlayDispatcher.handleManuscriptBinderKey},
+		{name: "hoverPreview", handle: overlayDispatcher.handleHoverPreviewKey},
+		{name: "syncConflict", handle: overlayDispatcher.handleSyncConflictKey},
+		{name: "localHistory", handle: overlayDispatcher.handleLocalHistoryKey},
+		{name: "recentPanel", handle: overlayDispatcher.handleRecentPanelKey},
+		{name: "wikiLink", handle: overlayDispatcher.handleWikiLinkKey},
+	}
+}
+
+func (d overlayDispatcher) dispatchKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	for _, entry := range overlayKeyPrecedence {
+		if result, stop := entry.handle(d, event); stop {
+			return result, true
+		}
+	}
+	return gfx.EventResult{}, false
+}
+
+func (d overlayDispatcher) handleQuickCaptureKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if !d.state.quickCapture.open {
+		return gfx.EventResult{}, false
+	}
+	result := d.state.onQuickCaptureKey(event)
+	return result, result.Handled
+}
+
+func (d overlayDispatcher) handleAIMentionKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	result := d.state.onAIMentionKey(event)
+	return result, result.Handled
+}
+
+func (d overlayDispatcher) handleMCPPickerKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	result := d.state.onMCPPickerKey(event)
+	return result, result.Handled
+}
+
+func (d overlayDispatcher) handleAISwitcherKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	result := d.state.onAISwitcherKey(event)
+	return result, result.Handled
+}
+
+func (d overlayDispatcher) handleAIBarKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	result := d.state.onAIBarKey(event)
+	return result, result.Handled
+}
+
+func (d overlayDispatcher) handleAIChatInputKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if event.Target == aiChatInputID && d.state.aiChatVisible() {
+		return d.state.onAIChatKey(event), true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (d overlayDispatcher) handleUpdatePromptKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if !d.state.updates.prompt {
+		return gfx.EventResult{}, false
+	}
+	if event.Key == gfx.KeyEscape {
+		d.state.updates.dismissUpdatePrompt()
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	}
+	if event.Key == gfx.KeyTab || event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace {
+		return gfx.EventResult{}, true
+	}
+	return gfx.EventResult{Handled: true}, true
+}
+
+func (d overlayDispatcher) handleProposalKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	result := d.state.onProposalKey(event)
+	return result, result.Handled
+}
+
+func (d overlayDispatcher) handleRenderedContextKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	result := d.state.onRenderedContextKey(event)
+	return result, result.Handled
+}
+
+func (d overlayDispatcher) handleCommandPaletteKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := d.state
+	if s.palette.query == nil {
+		return gfx.EventResult{}, false
+	}
+	if event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
+		(s.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event) || s.preferences.Shortcuts.Matches(keybindings.PaletteCommands, event)) {
+		return s.onShortcut(event), true
+	}
+	return s.onPaletteKey(event), true
+}
+
+func (d overlayDispatcher) handleBlockingMediaOrDiskWatch(_ gfx.KeyEvent) (gfx.EventResult, bool) {
+	if d.state.media.manager.open || d.state.persistence.diskWatch.confirm != nil {
+		return gfx.EventResult{}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (d overlayDispatcher) handleAppearancePopoverKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if d.state.chrome.appearanceOpen && event.Key == gfx.KeyEscape {
+		d.state.chrome.appearanceOpen = false
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: appearancePopoverID}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (d overlayDispatcher) handleStatsPopoverKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if d.state.chrome.statsOpen && event.Key == gfx.KeyEscape {
+		d.state.chrome.statsOpen = false
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (d overlayDispatcher) handleFileMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := d.state
+	if !s.chrome.fileMenuOpen {
+		return gfx.EventResult{}, false
+	}
+	compositionFocus := s.pendingCompositionFocus()
+	if compositionFocus.IsZero() {
+		if result := s.topMenuShortcut(event, s.formatFocus()); result.Handled {
+			return result, true
+		}
+	}
+	// Marked text owns the keyboard. Moving menu focus or dismissing the
+	// menu here would deactivate the native input before its IME can finish.
+	if event.Key == gfx.KeyEscape && compositionFocus == (gfx.ID{}) {
+		if !s.chrome.topExportOpen && s.chrome.fileMenuSub.IsAnyOpen() {
+			trigger := s.chrome.fileMenuSub.Trigger()
+			s.chrome.fileMenuSub = components.SubmenuState{}
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: trigger}, true
+		}
+		s.chrome.fileMenuOpen = false
+		s.chrome.fileMenuSub = components.SubmenuState{}
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: s.chrome.fileMenuTrigger()}, true
+	}
+	if compositionFocus == (gfx.ID{}) && event.Modifiers&^gfx.ModifierShift == 0 {
+		if !s.chrome.topExportOpen {
+			if cmd, ok := components.SubmenuCommandForKey(event.Key); ok {
+				switch cmd {
+				case components.SubmenuCommandOpen:
+					if event.Target == menuTemplatesSubID || event.Target == menuMoreExportSubID {
+						s.chrome.fileMenuSub = s.chrome.fileMenuSub.Open(event.Target)
+						s.chrome.fileMenuSubScroll = components.MenuScroll{}
+						return gfx.EventResult{Handled: true, Repaint: true}, true
+					}
+				case components.SubmenuCommandClose:
+					if s.chrome.fileMenuSub.IsAnyOpen() {
+						trigger := s.chrome.fileMenuSub.Trigger()
+						s.chrome.fileMenuSub = components.SubmenuState{}
+						return gfx.EventResult{Handled: true, Repaint: true, Focus: trigger}, true
+					}
+				}
+			}
+		}
+		scroll := &s.chrome.fileMenuScroll
+		if !s.chrome.topExportOpen && s.chrome.fileMenuSub.IsAnyOpen() && isFileSubmenuTarget(event.Target) {
+			scroll = &s.chrome.fileMenuSubScroll
+		}
+		if target, handled := scroll.Navigate(event.Key, event.Target, true); handled {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: target}, true
+		}
+	}
+	if compositionFocus.IsZero() && event.Modifiers&^gfx.ModifierShift != 0 {
+		return gfx.EventResult{Handled: true}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (d overlayDispatcher) handleMarkdownMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	result := d.state.onMarkdownMenuKey(event)
+	return result, result.Handled
+}
+
+func (d overlayDispatcher) handleFileContextMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	result := handleFileContextKey(d.state, event)
+	return result, result.Handled
+}
+
+func (d overlayDispatcher) handleSettingsKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := d.state
+	if !s.settingsOpen {
+		return gfx.EventResult{}, false
+	}
+	if result := s.onSettingsKey(event); result.Handled {
+		return result, true
+	}
+	if event.Key == gfx.KeyEscape {
+		if event.Target == settingsSearchID && s.settings.search != nil && s.settings.search.String() != "" {
+			s.settings.search = text.NewEditor("")
+			s.settings.searchInput.Editor = s.settings.search
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		}
+		s.dismissSettings()
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	}
+	if event.Target == settingsSearchID {
+		return gfx.EventResult{}, true
+	}
+	if event.Modifiers == 0 && !s.settings.reset && s.session.Pending() == nil {
+		step := max(0, s.settings.scrollbar.Viewport.Height-settingsRowHeight)
+		switch event.Key {
+		case gfx.KeyPageUp:
+			return s.settings.scrollTo(s.settings.scroll - step), true
+		case gfx.KeyPageDown:
+			return s.settings.scrollTo(s.settings.scroll + step), true
+		}
+	}
+	return gfx.EventResult{}, true
+}
+
+func (d overlayDispatcher) handleImageInspectorKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if !d.state.media.imageInspector.open {
+		return gfx.EventResult{}, false
+	}
+	return d.state.onImageInspectorKey(event), true
+}
+
+func (d overlayDispatcher) handleSlashMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if d.state.slash.documentID == 0 {
+		return gfx.EventResult{}, false
+	}
+	result := d.state.onSlashKey(event)
+	return result, result.Handled
+}
+
+func (d overlayDispatcher) handleAIGhostKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	result := d.state.onAIGhostKey(event)
+	return result, result.Handled
+}
+
+func (d overlayDispatcher) handlePendingConfirmationKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if d.state.session.Pending() == nil {
+		return gfx.EventResult{}, false
+	}
+	if focus := d.state.confirmationCompositionFocus(); focus != (gfx.ID{}) && event.Key == gfx.KeyTab {
+		return gfx.EventResult{Handled: true, Focus: focus}, true
+	}
+	return gfx.EventResult{}, true
+}
+
+func (d overlayDispatcher) handlePaneResizeKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	result := d.state.onPaneKey(event)
+	return result, result.Handled
+}
+
+func (d overlayDispatcher) handleTreeTrashConfirmKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if d.state.tree.fileAction == fileActionTrashConfirm && event.Key == gfx.KeyEscape {
+		d.state.cancelFileAction()
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (d overlayDispatcher) handlePresentationKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	return d.state.onPresentationKey(event)
+}
+
+func (d overlayDispatcher) handleChangesetKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	return d.state.onChangesetKey(event)
+}
+
+func (d overlayDispatcher) handleVaultHealthKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	return d.state.onVaultHealthKey(event)
+}
+
+func (d overlayDispatcher) handleVaultGraphKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	return d.state.onVaultGraphKey(event)
+}
+
+func (d overlayDispatcher) handleManuscriptBinderKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	return d.state.onManuscriptBinderKey(event)
+}
+
+func (d overlayDispatcher) handleHoverPreviewKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if d.state.panels.hoverPreview.open && !event.Release && event.Key == gfx.KeyEscape {
+		d.state.closeHoverPreview()
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (d overlayDispatcher) handleSyncConflictKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	return d.state.onSyncConflictKey(event)
+}
+
+func (d overlayDispatcher) handleLocalHistoryKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	return d.state.onLocalHistoryKey(event)
+}
+
+func (d overlayDispatcher) handleRecentPanelKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if d.state.persistence.recentOpen && !event.Release && event.Key == gfx.KeyEscape {
+		d.state.persistence.recentOpen = false
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (d overlayDispatcher) handleWikiLinkKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	return d.state.onWikiLinkKey(event)
+}
+
+func (d overlayDispatcher) shortcutsBlockedByOverlay() bool {
+	s := d.state
+	return s.chrome.fileMenuOpen ||
+		s.tree.itemMenu.open ||
+		s.persistence.recentOpen ||
+		s.panels.localHistory.open ||
+		s.sync.conflictModal.open ||
+		s.panels.presentation.open ||
+		s.panels.vaultHealth.open ||
+		s.panels.vaultGraph.open ||
+		s.panels.manuscriptBinder.open ||
+		s.panels.changeset.open ||
+		s.tree.fileAction == fileActionTrashConfirm
+}
+
+func (d overlayDispatcher) inlineOverlayActive() bool {
+	s := d.state
+	return s.chrome.fileMenuOpen ||
+		!s.chrome.formatMenu.trigger.IsZero() ||
+		s.persistence.recentOpen ||
+		s.tree.fileAction == fileActionTrashConfirm ||
+		s.chrome.headingMenuOpen ||
+		s.chrome.linkOpen ||
+		s.codeBlock.languageInput != nil ||
+		s.slash.documentID != 0 ||
+		s.selection.active
+}
+
+// fileMenuCompositionFocus keeps popup pointer focus on the composing input.
+func (d overlayDispatcher) fileMenuCompositionFocus(target gfx.ID) gfx.ID {
+	focus := d.state.pendingCompositionFocus()
+	if focus == (gfx.ID{}) {
+		return gfx.ID{}
+	}
+	if d.state.chrome.fileMenuOpen || keepsEditingFocus(target) || target == statusModeID {
+		return focus
+	}
+	return gfx.ID{}
+}
+
+func (d overlayDispatcher) dispatchGlobalShortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := d.state
+	if event.Release || event.Key == gfx.KeyUnknown || event.Key == gfx.KeySpace ||
+		d.shortcutsBlockedByOverlay() || !s.pendingFormatCompositionFocus().IsZero() {
+		return gfx.EventResult{}, false
+	}
+	if result := s.onShortcut(event); result.Handled {
+		return result, true
+	}
+	if result, ok := s.handleNavShortcut(event); ok {
+		return result, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (d overlayDispatcher) dispatchInlineControlKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := d.state
+	if event.Target == tagsRenameInputID && s.tags.renaming {
+		switch event.Key {
+		case gfx.KeyEnter:
+			s.applyTagRenameToChangeset(s.tags.activeTag, s.tags.ensureRenameEditor().String())
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		case gfx.KeyEscape:
+			s.tags.renaming = false
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		}
+	}
+	if event.Target == searchID && event.Key == gfx.KeyEscape && !event.Release && s.search != nil {
+		if _, composing := s.search.Composition(); composing {
+			return gfx.EventResult{}, true
+		}
+		if s.search.String() != "" {
+			s.search = text.NewEditor("")
+			s.searchInput.Editor = s.search
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}, true
+		}
+	}
+	if !event.Release && event.Key == gfx.KeyF2 && event.Modifiers == 0 && !modalBlockingFileContext(s) && !s.tree.itemMenu.open && s.session.Root != "" && s.tree.fileAction == fileActionNone && !s.tree.tabRename.open {
+		if node, ok := resolveVisibleTreeNode(s.visible, event.Target); ok && workspace.RenameAvailable() {
+			s.tree.selection = node.Path
+			s.beginFileAction(fileActionRename)
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: treeNameID}, true
+		}
+	}
+	if event.Target == treeNameID && s.tree.fileAction != fileActionNone {
+		if s.tree.name != nil {
+			if _, composing := s.tree.name.Composition(); composing {
+				return gfx.EventResult{}, true
+			}
+		}
+		switch event.Key {
+		case gfx.KeyEnter:
+			s.applyFileAction()
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		case gfx.KeyEscape:
+			s.cancelFileAction()
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}, true
+		}
+	}
+	if s.chrome.headingMenuOpen && event.Key == gfx.KeyEscape {
+		s.chrome.headingMenuOpen = false
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+	}
+	if event.Target == findInputID {
+		switch event.Key {
+		case gfx.KeyEnter:
+			direction := 1
+			if event.Modifiers&gfx.ModifierShift != 0 {
+				direction = -1
+			}
+			s.stepDocumentFind(direction)
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		case gfx.KeyEscape:
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: s.closeDocumentFind()}, true
+		}
+	}
+	if event.Target == replaceInputID {
+		switch event.Key {
+		case gfx.KeyEnter:
+			s.replaceDocumentMatches(false)
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: replaceInputID}, true
+		case gfx.KeyEscape:
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: s.closeDocumentFind()}, true
+		}
+	}
+	if event.Target == workspaceQueryID && s.workspaceSearch.open {
+		switch event.Key {
+		case gfx.KeyEnter:
+			s.runWorkspaceSearch()
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: workspaceQueryID}, true
+		case gfx.KeyEscape:
+			s.closeWorkspaceSearch()
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}, true
+		}
+	}
+	if event.Target == linkInputID && s.chrome.linkOpen {
+		focus := s.linkReturnFocus()
+		switch event.Key {
+		case gfx.KeyEnter:
+			s.applyLinkBlock()
+			if s.chrome.linkOpen {
+				focus = linkInputID
+			}
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}, true
+		case gfx.KeyEscape:
+			s.dismissLinkEditor()
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}, true
+		}
+	}
+	return gfx.EventResult{}, false
+}
+
+func isFileSubmenuTarget(target gfx.ID) bool {
+	if _, ok := target.In(menuWorkspaceTemplates); ok {
+		return true
+	}
+	switch target {
+	case menuDailyTemplateID, menuWelcomeID,
+		menuManuscriptBinderID, menuImportCSVID,
+		menuExportPNGID, menuExportShareCardID,
+		menuCopyWeChatID, menuCopyZhihuID, menuCopyRichGenericID, menuCopyRichHTMLID,
+		menuRichStyleClassicID, menuRichStyleBlueID, menuRichStyleEditorialID, menuRichStyleDarkID,
+		menuPDFTOCID:
+		return true
+	}
+	return false
+}

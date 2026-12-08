@@ -486,7 +486,7 @@ func (state *model) visibleNodes(query string) []workspace.Node {
 }
 
 func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) {
-	canvas.PushLayer(1)
+	canvas.PushLayer(layerChromeSurface)
 	defer canvas.PopLayer()
 	changeDocument := func(action func()) {
 		if !state.prepareDocumentNavigation() {
@@ -628,7 +628,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 }
 
 func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size, height float32) {
-	canvas.PushLayer(2)
+	canvas.PushLayer(layerStatusBar)
 	defer canvas.PopLayer()
 	bar := ui.Rect{Y: size.Height - height, Width: size.Width, Height: height}
 	canvas.Clip(bar)
@@ -847,7 +847,7 @@ func (state *model) recoveryStatusWarning() string {
 }
 
 func (state *model) paintRecoveryStatusWarning(canvas *gfx.Canvas, palette colors, size ui.Size, warning string) {
-	canvas.PushLayer(2)
+	canvas.PushLayer(layerStatusBar)
 	defer canvas.PopLayer()
 	statusH := palette.scaled(statusBarHeight)
 	bounds := ui.Rect{Y: size.Height - statusH - 22, Width: size.Width, Height: 22}
@@ -869,7 +869,7 @@ func (state *model) paintConfirmation(canvas *gfx.Canvas, palette colors, viewpo
 		return
 	}
 	compositionFocus := state.confirmationCompositionFocus()
-	canvas.PushLayer(10)
+	canvas.PushLayer(layerOverlayPanel)
 	canvas.PushFocusScope(confirmScope)
 	backdropID := gfx.ID{}
 	if compositionFocus != (gfx.ID{}) {

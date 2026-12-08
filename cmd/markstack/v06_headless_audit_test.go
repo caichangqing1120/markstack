@@ -200,13 +200,13 @@ func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 		t.Fatalf("CSV smart paste did not produce GFM table, got:\n%s", cur.Text())
 	}
 
-	// 6. Verify WeChat Official Account Rich Copy (2x PNG vector rasterization + reference links)
+	// 6. Verify WeChat Official Account Rich Copy (inline SVG vectors + reference links)
 	wechatSrc := []byte("# 深度技术专栏\n\n公式推导 $\\nabla \\cdot E = \\frac{\\rho}{\\varepsilon_0}$ 与外部参考 [MarkStack GitHub](https://github.com/caichangqing1120/markstack)。\n\n```mermaid\nflowchart LR\n  subgraph Core[核心引擎]\n    subgraph AST[增量语法树]\n      Parser --> Patch\n    end\n  end\n  Core --> GPU[原生渲染]\n```\n")
 	wechatHTML, _, err := exporthtml.RenderClipboardHTMLWithTheme(wechatSrc, exporthtml.ClipboardThemeWechatBlue, nil)
 	if err != nil {
 		t.Fatalf("RenderClipboardHTMLWithTheme(wechat-blue): %v", err)
 	}
-	if strings.Contains(wechatHTML, "<svg") || strings.Count(wechatHTML, "data:image/png;base64,") < 2 || !strings.Contains(wechatHTML, "参考链接") {
+	if strings.Count(wechatHTML, "<svg") < 2 || strings.Contains(wechatHTML, "data:image/png;base64,") || !strings.Contains(wechatHTML, "参考链接") {
 		t.Fatalf("unexpected WeChat rich HTML output:\n%s", wechatHTML)
 	}
 

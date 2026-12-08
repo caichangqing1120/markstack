@@ -65,15 +65,19 @@ func detachWorkspaceWatcher(state *model, previousRoot string) {
 	if previousRoot == "" || previousRoot == state.session.Root {
 		return
 	}
+	watch := &state.persistence.diskWatch
+	if watch.daemonRoot == previousRoot {
+		watch.releaseDaemon(true)
+		return
+	}
 	if state.runtime.isDetachedWindow {
 		return
 	}
 	if anyDetachedWindowUsesRoot(state.runtime.detachedWindows, previousRoot, map[*model]bool{state: true}) {
 		return
 	}
-	if daemon := workspace.PeekVaultDaemon(previousRoot); daemon != nil {
-		daemon.SetNotify(nil)
-		workspace.CloseVaultDaemon(previousRoot)
+	if workspace.PeekVaultDaemon(previousRoot) != nil {
+		watch.releaseUnownedDaemonAsync(previousRoot)
 	}
 }
 

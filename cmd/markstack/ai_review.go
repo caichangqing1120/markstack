@@ -114,6 +114,7 @@ func (state *model) runAIEditorialReview() {
 	req := aiclient.ChatRequest{
 		SystemPrompt: systemPrompt,
 		Prompt:       userPrompt,
+		MaxTokens:    16384,
 	}
 	cfg := state.ai.config
 	stream, cancel := context.WithCancel(context.Background())

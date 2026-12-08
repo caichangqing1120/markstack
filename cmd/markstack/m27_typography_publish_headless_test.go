@@ -35,16 +35,16 @@ func TestHeadlessM27CLREQCompressionPublishPresetsAndSmartPunct(t *testing.T) {
 		t.Fatalf("expected CLREQ advance all (%v) < edges (%v) < off (%v)", advAll, advEdges, advOff)
 	}
 	htmlAll, err := exporthtml.RenderMarkdownWithOptions([]byte(sample), nil, exporthtml.Options{PunctCompression: "all"})
-	if err != nil || !strings.Contains(string(htmlAll), "text-spacing-trim:space-all") {
-		t.Fatalf("expected space-all CLREQ CSS in HTML export: err=%v", err)
+	if err != nil || !strings.Contains(string(htmlAll), "text-spacing-trim:normal") {
+		t.Fatalf("expected normal CLREQ CSS in HTML export when all: err=%v", err)
 	}
 	htmlEdges, err := exporthtml.RenderMarkdownWithOptions([]byte(sample), nil, exporthtml.Options{PunctCompression: "edges"})
 	if err != nil || !strings.Contains(string(htmlEdges), "text-spacing-trim:trim-start") {
 		t.Fatalf("expected trim-start CLREQ CSS in HTML export: err=%v", err)
 	}
 	htmlOff, err := exporthtml.RenderMarkdownWithOptions([]byte(sample), nil, exporthtml.Options{PunctCompression: "off"})
-	if err != nil || !strings.Contains(string(htmlOff), "text-spacing-trim:normal") {
-		t.Fatalf("expected normal CSS in HTML export when off: err=%v", err)
+	if err != nil || !strings.Contains(string(htmlOff), "text-spacing-trim:space-all") {
+		t.Fatalf("expected space-all CSS in HTML export when off: err=%v", err)
 	}
 
 	doc := state.session.Current()

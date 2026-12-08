@@ -66,6 +66,7 @@ type aiRunParams struct {
 	Instruction string
 	Template    string
 	WholeDoc    bool
+	MaxTokens   int
 	Resources   []mcpResourceRef
 	VaultRefs   []aiVaultCapsule
 }
@@ -519,10 +520,13 @@ func (state *model) runAIDocumentAction(index int) {
 		return
 	}
 	target.end = len(committed)
-	if index != 2 {
+	maxTokens := 0
+	if index == 2 {
+		maxTokens = 16384
+	} else {
 		target.start = target.end
 	}
-	state.runAI(aiRunParams{Target: target, WholeDoc: true, Instruction: aiDocumentActions[index].instruction})
+	state.runAI(aiRunParams{Target: target, WholeDoc: true, MaxTokens: maxTokens, Instruction: aiDocumentActions[index].instruction})
 }
 
 func runAIGraphLinksAction(state *model) {

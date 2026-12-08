@@ -318,12 +318,10 @@ func AcquireVaultDaemon(root string) (*VaultDaemon, error) {
 	return getOrCreateVaultDaemon(root, true)
 }
 
-// ReleaseVaultDaemon decrements the reference count for root's registered daemon, closing
-// and unregistering it once the reference count reaches zero.
-func ReleaseVaultDaemon(root string) {
+func releaseVaultDaemonEntry(root string, onlyIfUnreferenced bool) *VaultDaemon {
 	trimmed := strings.TrimSpace(root)
 	if trimmed == "" {
-		return
+		return nil
 	}
 	rawKey := filepath.Clean(trimmed)
 	vaultDaemonRegistryMu.Lock()
@@ -331,33 +329,72 @@ func ReleaseVaultDaemon(root string) {
 	if entry == nil {
 		if len(vaultDaemonRegistry) == 0 {
 			vaultDaemonRegistryMu.Unlock()
-			return
+			return nil
 		}
 		vaultDaemonRegistryMu.Unlock()
 		_, _, canonical, err := resolveVaultRootKeys(root)
 		if err != nil {
-			return
+			return nil
 		}
 		vaultDaemonRegistryMu.Lock()
 		entry = vaultDaemonRegistry[canonical]
 	}
 	if entry == nil {
 		vaultDaemonRegistryMu.Unlock()
-		return
+		return nil
 	}
-	if entry.refs > 0 {
+	if onlyIfUnreferenced {
+		if entry.refs > 0 {
+			vaultDaemonRegistryMu.Unlock()
+			return nil
+		}
+	} else if entry.refs > 0 {
 		entry.refs--
 	}
 	if entry.refs > 0 {
 		vaultDaemonRegistryMu.Unlock()
-		return
+		return nil
 	}
 	unregisterDaemonEntryLocked(entry)
 	d := entry.daemon
 	vaultDaemonRegistryMu.Unlock()
-	if d != nil {
+	return d
+}
+
+// ReleaseVaultDaemon decrements the reference count for root's registered daemon, closing
+// and unregistering it once the reference count reaches zero.
+func ReleaseVaultDaemon(root string) {
+	if d := releaseVaultDaemonEntry(root, false); d != nil {
 		_ = d.Close()
 	}
+}
+
+// ReleaseVaultDaemonAsync decrements the reference count synchronously (and unregisters
+// immediately when it hits zero so PeekVaultDaemon returns nil right away), then closes
+// the daemon on a background goroutine so UI callers do not block on watcher shutdown.
+// It returns a channel closed once Close finishes, or nil if no daemon was closed.
+func ReleaseVaultDaemonAsync(root string) <-chan struct{} {
+	return closeDaemonAsync(releaseVaultDaemonEntry(root, false))
+}
+
+// ReleaseVaultDaemonIfUnreferencedAsync unregisters and asynchronously closes root's
+// daemon only if it currently has zero AcquireVaultDaemon owners (e.g. started via
+// GetVaultDaemon). Active refcounted owners are never disturbed.
+func ReleaseVaultDaemonIfUnreferencedAsync(root string) <-chan struct{} {
+	return closeDaemonAsync(releaseVaultDaemonEntry(root, true))
+}
+
+func closeDaemonAsync(d *VaultDaemon) <-chan struct{} {
+	if d == nil {
+		return nil
+	}
+	EvictVaultIndex(d.root)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = d.Close()
+	}()
+	return done
 }
 
 // PeekVaultDaemon returns an already-registered VaultDaemon for root without starting one.

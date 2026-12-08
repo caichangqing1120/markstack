@@ -16,6 +16,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -408,8 +409,10 @@ func applyTabRename(state *model) {
 		closeTabRenameModal(state)
 		return
 	}
+	beforeDocPath := state.session.Tabs[modal.tabIndex].Path
 	oldPath, newPath, err := state.session.RenameDocument(modal.tabIndex, name)
-	if err != nil {
+	postRenameConflict := err != nil && oldPath != "" && newPath != "" && oldPath != newPath && errors.Is(err, workspace.ErrConflict)
+	if err != nil && !postRenameConflict {
 		msg := err.Error()
 		if errors.Is(err, workspace.ErrRenameTargetExists) {
 			msg = state.local("目标文件名已存在", "A file with that name already exists")
@@ -429,19 +432,38 @@ func applyTabRename(state *model) {
 			if rel, relErr := filepath.Rel(root, oldPath); relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				state.rewriteWorkspaceMarkdownLinks(oldPath, newPath)
 				state.tree.rebaseCollapsedNodes(oldPath, newPath)
-				if state.tree.selection == oldPath {
+				if state.tree.selection == oldPath || state.tree.selection == beforeDocPath {
 					state.tree.selection = newPath
 				}
 			}
 		}
 		recentErr = state.persistence.rebaseRecents(oldPath, newPath)
+		_ = state.persistence.snapshots.MigrateBucket(oldPath, newPath)
+		if beforeDocPath != "" && beforeDocPath != oldPath && beforeDocPath != newPath {
+			_ = state.persistence.snapshots.MigrateBucket(beforeDocPath, newPath)
+		}
+		if state.panels.localHistory.open && (state.panels.localHistory.filePath == oldPath || state.panels.localHistory.filePath == beforeDocPath) {
+			state.panels.localHistory.filePath = newPath
+		}
 	}
 	state.resetDocumentView()
 	renamedTitle := name
+	var renamedDoc *session.Document
 	if modal.tabIndex < len(state.session.Tabs) {
-		renamedTitle = state.session.Tabs[modal.tabIndex].Title
+		renamedDoc = state.session.Tabs[modal.tabIndex]
+		renamedTitle = renamedDoc.Title
 	}
 	closeTabRenameModal(state)
+	if postRenameConflict {
+		for _, tab := range state.session.Tabs {
+			if tab != nil && (tab == renamedDoc || tab.Path == newPath) {
+				state.observeDisk(tab, true)
+			}
+		}
+		state.message = state.local("已重命名为 "+renamedTitle+"，但磁盘文件已更改", "Renamed to "+renamedTitle+", but file changed on disk")
+		state.invalidator.Invalidate()
+		return
+	}
 	if recentErr != nil {
 		state.message = state.local("已重命名，但最近记录未保存：", "Renamed, but failed to update recents: ") + recentErr.Error()
 		return

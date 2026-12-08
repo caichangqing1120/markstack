@@ -231,9 +231,16 @@ func (state *model) shutdownBackground() {
 	}
 	state.runtime.shutdownHooks = nil
 	state.updates.close()
-	if state.session.Root != "" {
-		workspace.CloseVaultDaemon(state.session.Root)
+	watch := &state.persistence.diskWatch
+	releasedRoot := watch.releaseDaemon(false)
+	if state.session.Root != "" && state.session.Root != releasedRoot &&
+		!state.runtime.isDetachedWindow &&
+		!anyDetachedWindowUsesRoot(state.runtime.detachedWindows, state.session.Root, map[*model]bool{state: true}) {
+		if done := workspace.ReleaseVaultDaemonIfUnreferencedAsync(state.session.Root); done != nil {
+			<-done
+		}
 	}
+	watch.waitClosingDaemons()
 	shutdownRuntimeServices(state)
 	state.persistence.stopDiskWatch()
 	state.panels.backlinks.scan.stop()

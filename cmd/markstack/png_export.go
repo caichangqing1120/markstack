@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -28,8 +29,11 @@ func (state *model) exportPNGWithPicker(pick func(app.SaveFileOptions) (string, 
 		toastZH:        "已导出长图 PNG",
 		toastEN:        "Exported PNG",
 		render: func(_ *session.Document, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
-			data, err := exportpng.RenderMarkdown(source, loadImage)
-			return data, "", err
+			res, err := exportpng.RenderMarkdownResult(source, loadImage)
+			if err != nil {
+				return nil, "", err
+			}
+			return res.PNG, pngTruncationNotice(state.local, res), nil
 		},
 		write: workspace.WriteExportPNG,
 	})
@@ -63,13 +67,26 @@ func (state *model) exportShareCardWithPicker(pick func(app.SaveFileOptions) (st
 		toastEN:        "Exported Share Card PNG",
 		render: func(current *session.Document, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
 			baseTitle := strings.TrimSuffix(current.Title, filepath.Ext(current.Title))
-			data, err := exportpng.RenderShareCard(source, loadImage, exportpng.ShareCardOptions{
+			res, err := exportpng.RenderShareCardResult(source, loadImage, exportpng.ShareCardOptions{
 				Theme:      state.activeShareCardTheme(),
 				Title:      baseTitle,
 				ShowFooter: true,
 			})
-			return data, "", err
+			if err != nil {
+				return nil, "", err
+			}
+			return res.PNG, pngTruncationNotice(state.local, res), nil
 		},
 		write: workspace.WriteExportPNG,
 	})
+}
+
+func pngTruncationNotice(local func(string, string) string, res exportpng.RenderResult) string {
+	if !res.Truncated {
+		return ""
+	}
+	return local(
+		fmt.Sprintf("（内容过长，已截断至最大高度 %d px）", int(exportpng.MaxLogicalHeight)),
+		fmt.Sprintf(" (content truncated to max height %d px)", int(exportpng.MaxLogicalHeight)),
+	)
 }

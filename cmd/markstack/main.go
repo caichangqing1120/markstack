@@ -776,14 +776,6 @@ func runMain() error {
 	return err
 }
 
-func normalizeSourceNewlines(value, newline string) string {
-	normalized := strings.ReplaceAll(strings.ReplaceAll(value, "\r\n", "\n"), "\r", "\n")
-	if newline == "\r\n" {
-		return strings.ReplaceAll(normalized, "\n", "\r\n")
-	}
-	return normalized
-}
-
 func handlePlainSourceTextEvent(state *model, event app.TextEvent) (app.TextState, error) {
 	current := state.session.Current()
 	if current == nil {
@@ -795,7 +787,7 @@ func handlePlainSourceTextEvent(state *model, event app.TextEvent) (app.TextStat
 			return app.TextStateOf(current.Editor), nil
 		}
 		if (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.ContainsAny(event.Text, "\r\n") {
-			event.Text = normalizeSourceNewlines(event.Text, current.Newline())
+			event.Text = normalizeMarkdownNewlines(event.Text, current.Newline())
 		}
 	}
 	event.Apply(current.Editor)

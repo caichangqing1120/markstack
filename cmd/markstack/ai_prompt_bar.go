@@ -56,6 +56,7 @@ func (state *model) runAI(params aiRunParams) bool {
 	req := aiclient.ChatRequest{
 		SystemPrompt: "You are a Markdown writing assistant. Return only the Markdown to insert or replace, with no commentary.",
 		Prompt:       strings.TrimSpace(params.Template + "\n" + params.Instruction),
+		MaxTokens:    params.MaxTokens,
 	}
 	if vaultBlock, _ := resolveVaultCapsulesForPrompt(state.session.Root, params.VaultRefs, params.Instruction); vaultBlock != "" {
 		mentionMarker := "MS_MENTION_REF_" + newMCPRequestID()

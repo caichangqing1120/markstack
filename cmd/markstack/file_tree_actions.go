@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -107,6 +108,8 @@ func (state *model) applyFileAction() {
 	root := state.session.Root
 	var resultPath string
 	var recentErr error
+	var postRenameConflict bool
+	var conflictDocs []*session.Document
 	switch state.tree.fileAction {
 	case fileActionCreateFile:
 		if filepath.Ext(name) == "" {
@@ -137,17 +140,41 @@ func (state *model) applyFileAction() {
 			return
 		}
 	case fileActionRename:
-		if err := state.session.RenameNode(state.tree.fileActionTarget, name); err != nil {
-			state.message = err.Error()
-			if errors.Is(err, workspace.ErrRenameTargetExists) {
-				state.message = state.local("目标名称已存在", "A file or folder with that name already exists")
+		oldPath := state.tree.fileActionTarget
+		resultPath = filepath.Join(filepath.Dir(oldPath), name)
+		beforeNodes := state.session.Nodes
+		beforePaths := make(map[*session.Document]string, len(state.session.Tabs))
+		for _, tab := range state.session.Tabs {
+			if tab != nil && tab.Path != "" {
+				beforePaths[tab] = tab.Path
 			}
-			return
 		}
-		resultPath = filepath.Join(filepath.Dir(state.tree.fileActionTarget), name)
-		state.rewriteWorkspaceMarkdownLinks(state.tree.fileActionTarget, resultPath)
-		state.tree.rebaseCollapsedNodes(state.tree.fileActionTarget, resultPath)
-		recentErr = state.persistence.rebaseRecents(state.tree.fileActionTarget, resultPath)
+		if err := state.session.RenameNode(oldPath, name); err != nil {
+			if oldPath != "" && resultPath != "" && oldPath != resultPath && errors.Is(err, workspace.ErrConflict) {
+				for _, tab := range state.session.Tabs {
+					if tab != nil && tab.Path != "" && beforePaths[tab] != "" && tab.Path != beforePaths[tab] {
+						conflictDocs = append(conflictDocs, tab)
+					}
+				}
+			}
+			if len(conflictDocs) == 0 {
+				state.message = err.Error()
+				if errors.Is(err, workspace.ErrRenameTargetExists) {
+					state.message = state.local("目标名称已存在", "A file or folder with that name already exists")
+				}
+				return
+			}
+			postRenameConflict = true
+		}
+		if oldPath != "" && resultPath != "" && oldPath != resultPath {
+			state.rewriteWorkspaceMarkdownLinks(oldPath, resultPath)
+			state.tree.rebaseCollapsedNodes(oldPath, resultPath)
+			recentErr = state.persistence.rebaseRecents(oldPath, resultPath)
+			migrateSnapshotBuckets(state.persistence.snapshots, oldPath, resultPath, beforeNodes)
+			if state.panels.localHistory.open && hasPathPrefix(state.panels.localHistory.filePath, oldPath) {
+				state.panels.localHistory.filePath = rebasePrefixedPath(state.panels.localHistory.filePath, oldPath, resultPath)
+			}
+		}
 		state.resetDocumentView()
 	}
 	if nodes, err := workspace.Scan(root); err == nil {
@@ -158,9 +185,33 @@ func (state *model) applyFileAction() {
 	if state.session.Current().Path == resultPath {
 		state.deferEditingFocus()
 	}
+	if postRenameConflict {
+		for _, doc := range conflictDocs {
+			state.observeDisk(doc, true)
+		}
+		state.message = state.local("已重命名，但磁盘文件已更改", "Renamed, but file changed on disk")
+		state.invalidator.Invalidate()
+		return
+	}
 	state.message = state.local("已完成文件操作", "File operation completed")
 	if recentErr != nil {
 		state.message = state.local("最近记录未保存：", "Failed to save recent items: ") + recentErr.Error()
+	}
+}
+
+func migrateSnapshotBuckets(store session.SnapshotStore, oldPath, newPath string, nodes []workspace.Node) {
+	if store.Dir == "" || oldPath == "" || newPath == "" || oldPath == newPath {
+		return
+	}
+	if _, err := os.Stat(store.Dir); err != nil {
+		return
+	}
+	_ = store.MigrateBucket(oldPath, newPath)
+	for _, node := range nodes {
+		if node.Dir || node.Path == oldPath || !hasPathPrefix(node.Path, oldPath) {
+			continue
+		}
+		_ = store.MigrateBucket(node.Path, rebasePrefixedPath(node.Path, oldPath, newPath))
 	}
 }
 

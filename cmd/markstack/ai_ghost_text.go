@@ -146,6 +146,7 @@ func (state *model) requestAIGhostCompletion() bool {
 	req := aiclient.ChatRequest{
 		SystemPrompt: "You are an inline Markdown autocomplete engine. Continue the user's unfinished sentence naturally in the same language and style. Output ONLY the short continuation text (at most 16 words, single line, no surrounding quotes, do not repeat existing text).",
 		Prompt:       prefix,
+		MaxTokens:    64,
 	}
 	return state.startAIMCPWork(func(lifetime context.Context) {
 		defer cancel()

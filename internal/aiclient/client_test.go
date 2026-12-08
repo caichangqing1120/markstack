@@ -440,3 +440,25 @@ func TestChatRequestMaxTokensOverrideAcrossProtocols(t *testing.T) {
 		})
 	}
 }
+
+type eofAfterIdleReader struct {
+	wait <-chan struct{}
+}
+
+func (r eofAfterIdleReader) Read(p []byte) (int, error) {
+	<-r.wait
+	n := copy(p, "end")
+	return n, io.EOF
+}
+
+func TestIdleTimeoutReaderPreservesEOFOnTimerRace(t *testing.T) {
+	fired := make(chan struct{})
+	r := newIdleTimeoutReader(eofAfterIdleReader{wait: fired}, 5*time.Millisecond, func() {
+		close(fired)
+	})
+	buf := make([]byte, 8)
+	n, err := r.Read(buf)
+	if !errors.Is(err, io.EOF) || string(buf[:n]) != "end" {
+		t.Fatalf("Read() = (%d %q, %v), want (3 %q, io.EOF)", n, string(buf[:n]), err, "end")
+	}
+}

@@ -304,7 +304,7 @@ func (r *idleTimeoutReader) Read(p []byte) (int, error) {
 	})
 	n, err := r.reader.Read(p)
 	timer.Stop()
-	if r.timedOut.Load() && err != nil {
+	if r.timedOut.Load() && err != nil && !errors.Is(err, io.EOF) {
 		return n, fmt.Errorf("AI stream idle timeout: %w", context.DeadlineExceeded)
 	}
 	return n, err

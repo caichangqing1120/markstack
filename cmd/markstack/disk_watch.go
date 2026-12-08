@@ -62,6 +62,9 @@ type diskWatch struct {
 	reloadPendingAt time.Time
 	reloadRoot      string
 	lastDaemonSeq   uint64
+	daemonRoot      string
+	daemonUnsub     func()
+	daemonClosing   []<-chan struct{}
 	csvValid        bool
 	csvDocID        int
 	csvSavedRev     workspace.DiskRevision
@@ -125,11 +128,7 @@ func (state *model) syncDiskWatch() {
 		watch.lastDaemonSeq = 0
 		detachWorkspaceWatcher(state, prevRoot)
 		if state.session.Root != "" {
-			if daemon, err := workspace.GetVaultDaemon(state.session.Root); err == nil && daemon != nil {
-				watch.lastDaemonSeq = daemon.FSEventSeq()
-				watch.treeSeeded = daemon.WatcherReady()
-				daemon.SetNotify(state.invalidator.Invalidate)
-			}
+			watch.attachDaemon(state.session.Root, state.invalidator.Invalidate)
 		}
 	}
 	if len(watch.entries) == 0 && state.session.Root == "" {
@@ -140,6 +139,80 @@ func (state *model) syncDiskWatch() {
 	}
 }
 
+func (watch *diskWatch) attachDaemon(root string, notify func()) {
+	if root == "" {
+		return
+	}
+	if watch.daemonRoot == root && watch.daemonUnsub != nil {
+		return
+	}
+	if watch.daemonRoot != "" {
+		watch.releaseDaemon(true)
+	}
+	if daemon, err := workspace.AcquireVaultDaemon(root); err == nil && daemon != nil {
+		watch.daemonRoot = root
+		watch.daemonUnsub = daemon.SubscribeNotify(notify)
+		watch.lastDaemonSeq = daemon.FSEventSeq()
+		watch.treeSeeded = daemon.WatcherReady()
+	}
+}
+
+func (watch *diskWatch) pruneClosingDaemons() {
+	if len(watch.daemonClosing) == 0 {
+		return
+	}
+	kept := watch.daemonClosing[:0]
+	for _, ch := range watch.daemonClosing {
+		select {
+		case <-ch:
+		default:
+			kept = append(kept, ch)
+		}
+	}
+	clear(watch.daemonClosing[len(kept):])
+	watch.daemonClosing = kept
+}
+
+func (watch *diskWatch) releaseDaemon(async bool) string {
+	unsub := watch.daemonUnsub
+	watch.daemonUnsub = nil
+	if unsub != nil {
+		unsub()
+	}
+	root := watch.daemonRoot
+	watch.daemonRoot = ""
+	if root == "" {
+		return ""
+	}
+	watch.pruneClosingDaemons()
+	if async {
+		if done := workspace.ReleaseVaultDaemonAsync(root); done != nil {
+			watch.daemonClosing = append(watch.daemonClosing, done)
+		}
+	} else {
+		workspace.ReleaseVaultDaemon(root)
+	}
+	return root
+}
+
+func (watch *diskWatch) releaseUnownedDaemonAsync(root string) {
+	if root == "" {
+		return
+	}
+	watch.pruneClosingDaemons()
+	if done := workspace.ReleaseVaultDaemonIfUnreferencedAsync(root); done != nil {
+		watch.daemonClosing = append(watch.daemonClosing, done)
+	}
+}
+
+func (watch *diskWatch) waitClosingDaemons() {
+	closing := watch.daemonClosing
+	watch.daemonClosing = nil
+	for _, ch := range closing {
+		<-ch
+	}
+}
+
 func (state *persistenceState) stopDiskWatch() {
 	watch := &state.diskWatch
 	if watch.timer != nil {
@@ -147,7 +220,10 @@ func (state *persistenceState) stopDiskWatch() {
 	}
 	watch.treeScan.stop()
 	watch.reloadScan.stop()
-	*watch = diskWatch{}
+	watch.releaseDaemon(true)
+	watch.pruneClosingDaemons()
+	closing := watch.daemonClosing
+	*watch = diskWatch{daemonClosing: closing}
 }
 
 func computeWorkspaceTreeDigest(ctx context.Context, root string) (uint64, error) {

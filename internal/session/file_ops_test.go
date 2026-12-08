@@ -529,6 +529,18 @@ func TestCaseFoldedTabBlocksDirtyTrashAndReconcilesRename(t *testing.T) {
 	if !SameDocumentLocation(draftLower, draftUpper) {
 		t.Fatalf("SameDocumentLocation(%q, %q) = false, want true", draftLower, draftUpper)
 	}
+	if !SameDocumentLocation(filepath.Join(wsDir, "MissingCase.md"), filepath.Join(wsDir, "missingcase.md")) {
+		t.Fatal("SameDocumentLocation failed to match case-folded nonexistent target in existing directory")
+	}
+	symParent := filepath.Join(t.TempDir(), "ws-link")
+	if err := os.Symlink(wsDir, symParent); err == nil {
+		if !SameDocumentLocation(filepath.Join(symParent, "Draft.md"), draftLower) {
+			t.Fatal("SameDocumentLocation failed across symlinked parent directory")
+		}
+		if !SameDocumentLocation(filepath.Join(symParent, "MissingCase.md"), filepath.Join(wsDir, "missingcase.md")) {
+			t.Fatal("SameDocumentLocation failed across symlinked parent directory for nonexistent target")
+		}
+	}
 	if SameDocumentLocation(draftLower, filepath.Join(wsDir, "nonexistent.md")) {
 		t.Fatal("SameDocumentLocation matched unrelated nonexistent file")
 	}

@@ -137,9 +137,8 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 
 	// Validate open tab state BEFORE touching disk or creating directories.
 	openIdx := -1
-	destCanon := evalPathClean(fullDest)
 	for idx, tab := range state.session.Tabs {
-		if tab.Path != "" && evalPathClean(tab.Path) == destCanon {
+		if tab.Path != "" && session.SameDocumentLocation(tab.Path, fullDest) {
 			openIdx = idx
 			break
 		}

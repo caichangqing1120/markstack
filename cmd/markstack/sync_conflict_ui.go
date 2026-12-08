@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/vivaui/viva/gfx"
@@ -52,30 +51,7 @@ func sha256HexLocal(data []byte) string {
 }
 
 func sameSyncDocumentLocation(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	ca, cb := evalPathClean(a), evalPathClean(b)
-	if ca == cb {
-		return true
-	}
-	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
-		return false
-	}
-	if !strings.EqualFold(ca, cb) {
-		return false
-	}
-	pA, errPA := os.Stat(filepath.Dir(ca))
-	pB, errPB := os.Stat(filepath.Dir(cb))
-	if errPA != nil || errPB != nil || !os.SameFile(pA, pB) {
-		return false
-	}
-	infoA, errA := os.Stat(ca)
-	infoB, errB := os.Stat(cb)
-	if errA == nil && errB == nil {
-		return os.SameFile(infoA, infoB)
-	}
-	return errors.Is(errA, os.ErrNotExist) && errors.Is(errB, os.ErrNotExist)
+	return session.SameDocumentLocation(a, b)
 }
 
 func writeAtomicSyncConflictFile(root *os.Root, relDest string, data []byte) error {
@@ -206,10 +182,12 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 				return
 			}
 			fullDest := filepath.Join(state.session.Root, wsClean)
+			diskSnap, diskSnapErr := workspace.LoadView(fullDest)
 			openTabIdx := -1
 			for tabIdx, tab := range state.session.Tabs {
 				if tab != nil && tab.Path != "" && sameSyncDocumentLocation(tab.Path, fullDest) {
-					if tab.Dirty() || state.documentComposing(tab) || tab.ReadOnly() {
+					sameAsDisk := diskSnapErr == nil && !diskSnap.Preview && tab.Editor.CommittedString() == diskSnap.Text
+					if (tab.Dirty() && !sameAsDisk) || state.documentComposing(tab) || tab.ReadOnly() {
 						_ = root.Close()
 						failResolve(state.local(
 							"该冲突文档在标签页中有未保存修改或处于只读/输入法组合状态，请先保存后再采用远端版本",
@@ -227,6 +205,9 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 			}
 			if openTabIdx >= 0 {
 				tab := state.session.Tabs[openTabIdx]
+				if diskSnapErr == nil && !diskSnap.Preview && tab.Editor.CommittedString() == diskSnap.Text && (tab.Dirty() || !tab.MatchesSavedRevision(diskSnap)) {
+					_ = state.session.Reload(tab, diskSnap.Revision(), true)
+				}
 				remoteText := strings.TrimPrefix(string(conflict.RemoteBytes), "\xef\xbb\xbf")
 				remoteText = normalizeMarkdownNewlines(remoteText, tab.Newline())
 				before := tab.Editor.CommittedString()

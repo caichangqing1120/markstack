@@ -272,16 +272,20 @@ func lookupOrScheduleSpell(state *model, checker spell.Checker, text string) ([]
 
 	safeGo(state, "spell.check", func() {
 		misses := checker.Check(context.Background(), text, "en")
+		shouldInvalidate := false
 		state.aux.spellMu.Lock()
 		if state.aux.spellSeq == seq {
 			if len(state.aux.spellResults) >= 512 {
 				clear(state.aux.spellResults)
 			}
 			state.aux.spellResults[key] = misses
+			shouldInvalidate = len(misses) > 0
 		}
 		delete(state.aux.spellPending, key)
 		state.aux.spellMu.Unlock()
-		state.invalidator.Invalidate()
+		if shouldInvalidate {
+			state.invalidator.Invalidate()
+		}
 	})
 	return nil, false
 }

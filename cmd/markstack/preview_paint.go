@@ -365,6 +365,9 @@ func (view *previewView) PaintFindMatch(canvas *gfx.Canvas, match renderedMatch,
 	if block.kind == markdown.Table {
 		block.table.paintFindMatch(&view.reuse.markedCanvas, paint, match, view.appearance)
 	} else if len(block.technical) > 0 {
+		block.view.Paint(&view.reuse.markedCanvas, paint)
+		view.reuse.markedCanvas.Reset()
+		view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
 		paint.X = x + block.centerX
 		paintTechnicalInline(&view.reuse.markedCanvas, block.technical, paint, view.appearance, 0, true)
 	} else {

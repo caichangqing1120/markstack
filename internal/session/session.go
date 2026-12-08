@@ -203,6 +203,11 @@ func sameDocumentLocation(a, b string) bool {
 	if cleanA == cleanB {
 		return true
 	}
+	cleanA = canonicalizeParentPath(cleanA)
+	cleanB = canonicalizeParentPath(cleanB)
+	if cleanA == cleanB {
+		return true
+	}
 	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		return false
 	}
@@ -210,6 +215,37 @@ func sameDocumentLocation(a, b string) bool {
 		return false
 	}
 	return samePathAnchor(cleanA, cleanB)
+}
+
+func canonicalizeParentPath(clean string) string {
+	if abs, err := filepath.Abs(clean); err == nil {
+		clean = filepath.Clean(abs)
+	}
+	dir := filepath.Dir(clean)
+	if dir == clean {
+		if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+			return filepath.Clean(resolved)
+		}
+		return clean
+	}
+	tail := filepath.Base(clean)
+	cur := dir
+	var parts []string
+	for {
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			out := filepath.Clean(resolved)
+			for i := len(parts) - 1; i >= 0; i-- {
+				out = filepath.Join(out, parts[i])
+			}
+			return filepath.Join(out, tail)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return clean
+		}
+		parts = append(parts, filepath.Base(cur))
+		cur = parent
+	}
 }
 
 func samePathAnchor(a, b string) bool {
@@ -234,20 +270,14 @@ func samePathAnchor(a, b string) bool {
 			}
 			return true
 		}
-		if errA == nil || errB == nil {
+		if !errors.Is(errA, os.ErrNotExist) || !errors.Is(errB, os.ErrNotExist) {
 			return false
-		}
-		if filepath.Base(curA) != filepath.Base(curB) {
-			return runtime.GOOS == "windows"
 		}
 		parentA, parentB := filepath.Dir(curA), filepath.Dir(curB)
 		if parentA == curA || parentB == curB {
-			return runtime.GOOS == "windows"
+			return false
 		}
 		curA, curB = parentA, parentB
-		if curA == curB {
-			return true
-		}
 	}
 }
 

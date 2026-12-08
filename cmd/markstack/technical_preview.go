@@ -151,13 +151,18 @@ func hasSetextUnderline(source string) bool {
 	return false
 }
 
+func parseFreshMarkdown(document *markdown.Document, src string) {
+	document.Parse("")
+	document.Parse(src)
+}
+
 func parseTechnicalProjection(document *markdown.Document, source string, trackFormulas, allowMetadata bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {
 	hasMetadata := false
 	if allowMetadata {
 		_, hasMetadata = markdownsyntax.Metadata(source)
 	}
 	if !hasMetadata && !hasTechnicalSyntax(source) {
-		document.Parse(source)
+		parseFreshMarkdown(document, source)
 		return nil, nil
 	}
 	spans := markdownedit.ParseTechnicalSpans([]byte(source), allowMetadata)
@@ -202,7 +207,7 @@ func (state *model) parseMarkdownProjectionWithBlocks(source string) []markdowne
 	_, hasMetadata := markdownsyntax.Metadata(source)
 	if !hasMetadata && !hasTechnicalSyntax(source) {
 		state.preview.inlineSource, state.preview.sourceInlines = "", nil
-		state.parsed.Parse(source)
+		parseFreshMarkdown(&state.parsed, source)
 		state.preview.formulas, state.preview.displayMath = nil, nil
 		state.refreshHeadingPreview(source)
 		return markdownedit.Parse([]byte(source))
@@ -223,7 +228,7 @@ func (state *model) parseMarkdownInlines(source string) []markdownedit.InlineSpa
 
 func applyTechnicalProjection(document *markdown.Document, source string, trackFormulas bool, ranges []technicalProjection) (map[*markdown.Span][]inlineFormula, map[int]bool) {
 	if len(ranges) == 0 {
-		document.Parse(source)
+		parseFreshMarkdown(document, source)
 		return nil, nil
 	}
 	sort.Slice(ranges, func(a, b int) bool { return ranges[a].start < ranges[b].start })
@@ -249,7 +254,7 @@ func applyTechnicalProjection(document *markdown.Document, source string, trackF
 		position = item.end
 	}
 	projected.WriteString(source[position:])
-	document.Parse(projected.String())
+	parseFreshMarkdown(document, projected.String())
 	var formulaSpans map[*markdown.Span][]inlineFormula
 	var displayBlocks map[int]bool
 	if trackFormulas {

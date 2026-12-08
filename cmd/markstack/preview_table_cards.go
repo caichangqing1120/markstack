@@ -356,7 +356,7 @@ func setInlineDocument(document *markdown.Document, spans []markdown.Span, heade
 			seed.WriteString("**x**")
 		}
 	}
-	document.Parse(seed.String())
+	parseFreshMarkdown(document, seed.String())
 	if len(document.Blocks) == 0 {
 		return
 	}

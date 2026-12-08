@@ -108,14 +108,19 @@ func (state *model) mcpProposeWorkspaceChangeset(args mcpArguments) mcpSnapshot 
 		fullDest := filepath.Join(state.session.Root, clean)
 		var currentBody string
 		exists := false
+		fromOpenTab := false
 
 		for _, tab := range state.session.Tabs {
 			if tab.Path != "" && evalPathClean(tab.Path) == evalPathClean(fullDest) {
 				if state.mcpDocumentComposing(tab) {
 					return mcpSnapshot{failure: "document_composing"}
 				}
+				if tab.ReadOnly() {
+					return mcpSnapshot{failure: "read_only_document"}
+				}
 				currentBody = tab.Editor.CommittedString()
 				exists = true
+				fromOpenTab = true
 				break
 			}
 		}
@@ -156,8 +161,9 @@ func (state *model) mcpProposeWorkspaceChangeset(args mcpArguments) mcpSnapshot 
 			RelSlash:        relSlash,
 			AbsPath:         fullDest,
 			OriginalText:    currentBody,
-			ProposedText:    entry.ProposedText,
+			ProposedText:    strings.TrimPrefix(entry.ProposedText, "\xef\xbb\xbf"),
 			CreateIfMissing: entry.CreateIfMissing,
+			fromOpenTab:     fromOpenTab,
 		})
 	}
 

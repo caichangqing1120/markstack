@@ -309,17 +309,29 @@ func (view settingsView) paintAIMCPPopover(viewport ui.Rect) {
 	optionIndex := 0
 	for index, opt := range form.selectOptions {
 		if opt.header {
-			if index > 0 {
-				canvas.Fill(ui.Rect{X: inner.X + 8, Y: curY + 2, Width: listW - 16, Height: 1}, view.palette.border)
+			if curY > inner.Bottom() {
+				break
 			}
-			headRect := ui.Rect{X: inner.X + 10, Y: curY + 3, Width: listW - 16, Height: headerH - 3}
-			view.label(opt.label, headRect, 11, gfx.WeightSemibold, view.palette.muted)
+			if curY+headerH >= inner.Y {
+				if index > 0 {
+					canvas.Fill(ui.Rect{X: inner.X + 8, Y: curY + 2, Width: listW - 16, Height: 1}, view.palette.border)
+				}
+				headRect := ui.Rect{X: inner.X + 10, Y: curY + 3, Width: listW - 16, Height: headerH - 3}
+				view.label(opt.label, headRect, 11, gfx.WeightSemibold, view.palette.muted)
+			}
 			curY += headerH
 			continue
 		}
-		itemRect := ui.Rect{X: inner.X, Y: curY, Width: listW, Height: itemH}
 		id := aiSelectOptionIDs.At(optionIndex)
 		optionIndex++
+		if curY > inner.Bottom() {
+			break
+		}
+		if curY+itemH < inner.Y {
+			curY += itemH
+			continue
+		}
+		itemRect := ui.Rect{X: inner.X, Y: curY, Width: listW, Height: itemH}
 		selected := opt.value == form.selectCurrent
 		color, weight := view.palette.ink, float32(gfx.WeightRegular)
 		if selected {

@@ -128,7 +128,13 @@ func (state *model) completeAIProposalAttempt(proposal editproposal.Proposal, pa
 						"\n\nFix the Mermaid syntax error and return only the corrected Markdown."
 					retryCtx, retryCancel := context.WithCancel(context.Background())
 					state.resetProposalDelta(proposal.ID)
-					review.cancel = retryCancel
+					prevCancel := review.cancel
+					review.cancel = func() {
+						retryCancel()
+						if prevCancel != nil {
+							prevCancel()
+						}
+					}
 					review.stage = aiclient.StageConnecting
 					review.customStageText = state.local("校验未通过，正在自动修正 Mermaid…", "Validation failed, auto-retrying Mermaid…")
 					if !state.dispatchAIProposalStream(proposal, params, cfg, manager, review, retryCtx, retryCancel, retryReq, true, 1) {
@@ -145,6 +151,9 @@ func (state *model) completeAIProposalAttempt(proposal editproposal.Proposal, pa
 	review.customStageText = ""
 	if err != nil {
 		state.aiFeedback(err)
+		if review.hasDelta {
+			review.validationWarning = state.local("流式生成中断，内容可能不完整：", "Stream interrupted; output may be incomplete: ") + err.Error()
+		}
 	}
 	if review.hasDelta {
 		state.finishProposalStream(proposal.ID)

@@ -24,13 +24,17 @@ var (
 )
 
 type vaultHealthState struct {
-	open       bool
-	filter     string // "", "links", "orphans", "meta"
-	report     workspace.VaultHealthReport
-	scroll     float32
-	extent     float32
-	rowsRect   ui.Rect
-	statusText string
+	open         bool
+	filter       string // "", "links", "orphans", "meta"
+	report       workspace.VaultHealthReport
+	scroll       float32
+	extent       float32
+	rowsRect     ui.Rect
+	statusText   string
+	cachedFilter string
+	cachedTotal  int
+	cachedIssues []workspace.VaultHealthIssue
+	cachedValid  bool
 }
 
 func (state *model) openVaultHealthModal() {
@@ -58,6 +62,8 @@ func (state *model) rescanVaultHealth() {
 		return
 	}
 	state.panels.vaultHealth.report = report
+	state.panels.vaultHealth.cachedValid = false
+	state.panels.vaultHealth.cachedIssues = nil
 	state.panels.vaultHealth.statusText = ""
 	state.invalidator.Invalidate()
 }
@@ -87,10 +93,14 @@ func (state *model) exportVaultRichHTMLToMarkdown() {
 }
 
 func (state *studioPanelsState) filteredVaultHealthIssues() []workspace.VaultHealthIssue {
-	all := state.vaultHealth.report.Issues
-	f := state.vaultHealth.filter
+	vh := &state.vaultHealth
+	all := vh.report.Issues
+	f := vh.filter
 	if f == "" {
 		return all
+	}
+	if vh.cachedValid && vh.cachedFilter == f && vh.cachedTotal == len(all) {
+		return vh.cachedIssues
 	}
 	out := make([]workspace.VaultHealthIssue, 0, len(all))
 	for _, item := range all {
@@ -109,6 +119,10 @@ func (state *studioPanelsState) filteredVaultHealthIssues() []workspace.VaultHea
 			}
 		}
 	}
+	vh.cachedFilter = f
+	vh.cachedTotal = len(all)
+	vh.cachedIssues = out
+	vh.cachedValid = true
 	return out
 }
 
@@ -266,10 +280,15 @@ func (state *model) paintVaultHealthModal(canvas *gfx.Canvas, palette colors, vi
 		okLabel := local("当前筛选下无异常问题，知识库链接与资源完整健康", "No issues found — all links and assets look healthy")
 		canvas.LabelCenter(okLabel, vh.rowsRect, gfx.TextStyle{Size: palette.textSize(12.5), Color: palette.muted})
 	} else {
-		for idx, issue := range issues {
+		startIdx := max(0, int(vh.scroll/rowH))
+		for idx := startIdx; idx < len(issues); idx++ {
+			issue := issues[idx]
 			ry := vh.rowsRect.Y + float32(idx)*rowH - vh.scroll
-			if ry+rowH < vh.rowsRect.Y || ry > vh.rowsRect.Bottom() {
+			if ry+rowH < vh.rowsRect.Y {
 				continue
+			}
+			if ry > vh.rowsRect.Bottom() {
+				break
 			}
 			row := ui.Rect{X: vh.rowsRect.X + 4, Y: ry + 2, Width: vh.rowsRect.Width - 8, Height: rowH - 4}
 			id := vaultHealthRowIDs.At(idx)

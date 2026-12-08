@@ -288,8 +288,8 @@ func (state *model) applyTagRenameToChangeset(oldTag, newTag string) {
 		items[i] = changesetFileItem{
 			RelSlash:     p.RelSlash,
 			AbsPath:      p.AbsPath,
-			OriginalText: p.Original,
-			ProposedText: p.Proposed,
+			OriginalText: strings.TrimPrefix(p.Original, "\xef\xbb\xbf"),
+			ProposedText: strings.TrimPrefix(p.Proposed, "\xef\xbb\xbf"),
 		}
 	}
 	cleanNew := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(newTag), "#"))

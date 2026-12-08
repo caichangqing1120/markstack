@@ -21,6 +21,7 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 	runDocumentExport(state, pick, documentExportSpec{
 		allowRichHTML:  true,
 		expandBibTeX:   true,
+		useVaultAssets: true,
 		unsupportedMsg: state.local("当前文档不支持 PDF 导出", "Active document cannot be exported as PDF"),
 		composingMsg:   state.local("请先完成输入法组合，再导出 PDF", "Finish IME composition before exporting PDF"),
 		dialogTitle:    state.local("导出 PDF", "Export PDF"),

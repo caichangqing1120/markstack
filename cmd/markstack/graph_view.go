@@ -61,6 +61,7 @@ type vaultGraphState struct {
 	localRoot         string
 	localTarget       string
 	localTags         bool
+	localAttempted    bool
 }
 
 func (state *studioPanelsState) ensureVaultGraphFilter() *text.Editor {
@@ -107,6 +108,7 @@ func (state *model) rebuildGlobalGraph() {
 		return
 	}
 	state.panels.vaultGraph.rebuildCount++
+	state.panels.vaultGraph.localAttempted = false
 	focusPath := ""
 	if cur := state.session.Current(); cur != nil && cur.Kind == workspace.MarkdownKind {
 		focusPath = cur.SavedLocation()
@@ -121,6 +123,7 @@ func (state *model) syncLocalGraph() {
 	vg := &state.panels.vaultGraph
 	if !state.labEnabled(labGraph) {
 		vg.localGraph = workspace.VaultGraph{}
+		vg.localAttempted = false
 		return
 	}
 	cur := state.session.Current()
@@ -128,18 +131,21 @@ func (state *model) syncLocalGraph() {
 	if state.session.Root != "" && cur != nil && cur.Kind == workspace.MarkdownKind && cur.Path != "" {
 		focus = cur.SavedLocation()
 	}
-	if vg.localRoot == state.session.Root && vg.localTarget == focus && vg.localTags == vg.includeTags && len(vg.localGraph.Nodes) > 0 {
+	if vg.localAttempted && vg.localRoot == state.session.Root && vg.localTarget == focus && vg.localTags == vg.includeTags {
 		return
 	}
 	vg.localRoot = state.session.Root
 	vg.localTarget = focus
 	vg.localTags = vg.includeTags
+	vg.localAttempted = true
 	if state.session.Root == "" || focus == "" {
 		vg.localGraph = workspace.VaultGraph{}
 		return
 	}
 	if g, err := workspace.BuildVaultGraph(state.session.Root, focus, 2, true); err == nil {
 		vg.localGraph = g
+	} else {
+		vg.localGraph = workspace.VaultGraph{}
 	}
 }
 
@@ -271,8 +277,17 @@ func (state *model) paintGraphSurface(
 		edgeColor = ui.RGBA(100, 116, 139, 86)
 	}
 	dimEdge := edgeColor.WithAlpha(0.14)
+	const maxPaintedGraphEdges = 2500
+	drawnEdges := 0
 	for _, e := range graph.Edges {
+		if drawnEdges >= maxPaintedGraphEdges {
+			break
+		}
 		if e.Source < 0 || e.Source >= len(pts) || e.Target < 0 || e.Target >= len(pts) {
+			continue
+		}
+		isPriorityEdge := (focusNode >= 0 && (e.Source == focusNode || e.Target == focusNode)) || (q != "" && matched[e.Source] && matched[e.Target])
+		if len(graph.Edges) > maxPaintedGraphEdges && !isPriorityEdge && drawnEdges >= maxPaintedGraphEdges/2 {
 			continue
 		}
 		p1, p2 := pts[e.Source], pts[e.Target]
@@ -305,11 +320,14 @@ func (state *model) paintGraphSurface(
 			StrokeWidth: strokeW,
 			Dashed:      e.Kind == "tag",
 		})
+		drawnEdges++
 	}
 
-	placedLabels := make([]ui.Rect, 0, len(graph.Nodes))
-	placedHits := make([]ui.Rect, 0, len(graph.Nodes))
+	const maxPaintedGraphLabels = 240
+	var placedLabels graphRectGrid
+	var placedHits graphRectGrid
 	fontSize := float32(11)
+	labelsDrawn := 0
 
 	for i, n := range graph.Nodes {
 		pt := pts[i]
@@ -347,16 +365,10 @@ func (state *model) paintGraphSurface(
 		// Clamp hit inside stage and prevent hit overlap for strict layout checker cleanliness
 		hitRect.X = max(stage.X+2, min(hitRect.X, stage.Right()-hitRect.Width-2))
 		hitRect.Y = max(stage.Y+2, min(hitRect.Y, stage.Bottom()-hitRect.Height-2))
-		hitOverlap := false
-		for _, prevHit := range placedHits {
-			if graphRectsOverlap(hitRect, prevHit) {
-				hitOverlap = true
-				break
-			}
-		}
+		hitOverlap := placedHits.overlaps(hitRect)
 		id := nodeID(i)
 		if !hitOverlap && hitRect.Width >= 8 && hitRect.Height >= 8 {
-			placedHits = append(placedHits, hitRect)
+			placedHits.add(hitRect)
 			nCopy := n
 			hint := n.Label
 			if n.RelSlash != "" {
@@ -376,6 +388,9 @@ func (state *model) paintGraphSurface(
 		if (q != "" && !matched[i]) || (focusNode >= 0 && !neighbor[i]) {
 			continue
 		}
+		if labelsDrawn >= maxPaintedGraphLabels && !n.Active && i != focusNode {
+			continue
+		}
 		maxLblW := min(float32(132), stage.Width-16)
 		txt := ellipsize(canvas, n.Label, maxLblW, fontSize)
 		tw := min(maxLblW, canvas.TextWidth(txt, fontSize)+6)
@@ -391,22 +406,10 @@ func (state *model) paintGraphSurface(
 		if lblRect.Y < stage.Y+3 || lblRect.Bottom() > stage.Bottom()-3 {
 			continue
 		}
-		overlaps := false
 		padded := lblRect.Inset(gfx.All(-2))
-		for _, prev := range placedLabels {
-			if graphRectsOverlap(padded, prev) {
-				overlaps = true
-				break
-			}
-		}
-		for _, prevHit := range placedHits {
-			if graphRectsOverlap(lblRect, prevHit) {
-				overlaps = true
-				break
-			}
-		}
-		if !overlaps {
-			placedLabels = append(placedLabels, lblRect)
+		if !placedLabels.overlaps(padded) && !placedHits.overlaps(lblRect) {
+			placedLabels.add(lblRect)
+			labelsDrawn++
 			ink := palette.ink
 			weight := gfx.WeightRegular
 			if n.Active {
@@ -416,6 +419,54 @@ func (state *model) paintGraphSurface(
 				ink = palette.muted
 			}
 			canvas.LabelCenter(txt, lblRect, gfx.TextStyle{Size: fontSize, Weight: weight, Color: ink})
+		}
+	}
+}
+
+const graphGridCellSize = float32(48)
+
+type graphRectGrid struct {
+	cells map[int64][]ui.Rect
+}
+
+func graphGridKey(cx, cy int) int64 {
+	return int64(cx)<<32 | int64(uint32(cy))
+}
+
+func (g *graphRectGrid) bounds(r ui.Rect) (x0, y0, x1, y1 int) {
+	x0 = int(math.Floor(float64(r.X / graphGridCellSize)))
+	y0 = int(math.Floor(float64(r.Y / graphGridCellSize)))
+	x1 = int(math.Floor(float64(r.Right() / graphGridCellSize)))
+	y1 = int(math.Floor(float64(r.Bottom() / graphGridCellSize)))
+	return x0, y0, x1, y1
+}
+
+func (g *graphRectGrid) overlaps(r ui.Rect) bool {
+	if len(g.cells) == 0 {
+		return false
+	}
+	x0, y0, x1, y1 := g.bounds(r)
+	for cy := y0; cy <= y1; cy++ {
+		for cx := x0; cx <= x1; cx++ {
+			for _, prev := range g.cells[graphGridKey(cx, cy)] {
+				if graphRectsOverlap(r, prev) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (g *graphRectGrid) add(r ui.Rect) {
+	if g.cells == nil {
+		g.cells = make(map[int64][]ui.Rect, 64)
+	}
+	x0, y0, x1, y1 := g.bounds(r)
+	for cy := y0; cy <= y1; cy++ {
+		for cx := x0; cx <= x1; cx++ {
+			k := graphGridKey(cx, cy)
+			g.cells[k] = append(g.cells[k], r)
 		}
 	}
 }

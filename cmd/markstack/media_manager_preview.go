@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -17,15 +18,21 @@ import (
 
 const (
 	maxMediaThumbCache     = 96
+	maxMediaThumbBytes     = 32 << 20
+	maxMediaThumbDim       = 384
 	maxMediaPreviewReadLen = 16 << 20
 )
 
+var mediaThumbClock atomic.Uint64
+
 type mediaThumbEntry struct {
-	loaded bool
-	ok     bool
-	bitmap gfx.Bitmap
-	width  int
-	height int
+	loaded   bool
+	ok       bool
+	bitmap   gfx.Bitmap
+	width    int
+	height   int
+	lastUsed uint64
+	byteCost int
 }
 
 func (state *mediaCacheState) mediaThumb(root, relative string) mediaThumbEntry {
@@ -37,14 +44,66 @@ func (state *mediaCacheState) mediaThumb(root, relative string) mediaThumbEntry 
 		panel.thumbs = make(map[string]mediaThumbEntry)
 	}
 	if cached, ok := panel.thumbs[relative]; ok {
+		cached.lastUsed = mediaThumbClock.Add(1)
+		panel.thumbs[relative] = cached
 		return cached
 	}
-	if len(panel.thumbs) >= maxMediaThumbCache {
-		clear(panel.thumbs)
-	}
 	entry := loadMediaThumbEntry(root, relative)
+	entry.lastUsed = mediaThumbClock.Add(1)
+	entry.byteCost = len(entry.bitmap.Pix)
+	evictMediaThumbLRU(panel.thumbs, entry.byteCost)
 	panel.thumbs[relative] = entry
 	return entry
+}
+
+func evictMediaThumbLRU(thumbs map[string]mediaThumbEntry, incomingBytes int) {
+	totalBytes := incomingBytes
+	for _, e := range thumbs {
+		totalBytes += e.byteCost
+	}
+	for len(thumbs) > 0 && (len(thumbs) >= maxMediaThumbCache || totalBytes > maxMediaThumbBytes) {
+		var oldestKey string
+		var oldestTick uint64
+		first := true
+		for k, e := range thumbs {
+			if first || e.lastUsed < oldestTick {
+				first = false
+				oldestKey = k
+				oldestTick = e.lastUsed
+			}
+		}
+		if first {
+			break
+		}
+		totalBytes -= thumbs[oldestKey].byteCost
+		delete(thumbs, oldestKey)
+	}
+}
+
+func downsampleMediaThumb(src gfx.Bitmap, maxDim int) gfx.Bitmap {
+	if src.Width <= maxDim && src.Height <= maxDim || src.Width <= 0 || src.Height <= 0 || len(src.Pix) < src.Height*src.Stride {
+		return src
+	}
+	var dstW, dstH int
+	if src.Width >= src.Height {
+		dstW = maxDim
+		dstH = max(1, src.Height*maxDim/src.Width)
+	} else {
+		dstH = maxDim
+		dstW = max(1, src.Width*maxDim/src.Height)
+	}
+	dst := make([]byte, dstW*dstH*4)
+	for y := range dstH {
+		sy := y * src.Height / dstH
+		rowOff := sy * src.Stride
+		for x := range dstW {
+			sx := x * src.Width / dstW
+			so := rowOff + sx*4
+			do := (y*dstW + x) * 4
+			copy(dst[do:do+4], src.Pix[so:so+4])
+		}
+	}
+	return gfx.Bitmap{Pix: dst, Width: dstW, Height: dstH, Stride: dstW * 4, ID: src.ID}
 }
 
 func loadMediaThumbEntry(root, relative string) mediaThumbEntry {
@@ -72,9 +131,10 @@ func loadMediaThumbEntry(root, relative string) mediaThumbEntry {
 		return entry
 	}
 	entry.ok = true
-	entry.bitmap = bitmap
 	entry.width = bitmap.Width
 	entry.height = bitmap.Height
+	entry.bitmap = downsampleMediaThumb(bitmap, maxMediaThumbDim)
+	entry.byteCost = len(entry.bitmap.Pix)
 	return entry
 }
 

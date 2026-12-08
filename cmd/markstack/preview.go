@@ -10,7 +10,7 @@ import (
 	"markstack/internal/markdownedit"
 	"markstack/internal/vectorrender"
 	"math"
-	"strings"
+	"unicode"
 )
 
 var markdownCodeFace = gfx.MonoStack(gfx.MonoFamily("Courier"), "Courier New", "Liberation Mono")
@@ -206,6 +206,7 @@ type previewView struct {
 	layoutKey          previewLayoutKey
 	documentID         int
 	readingTheme       string
+	bodyFont           string
 	mode               viewMode
 	source             string
 	reuse              previewReuseCache
@@ -244,6 +245,9 @@ type previewLayoutKey struct {
 	punctCompression                       string
 	mode                                   viewMode
 	editingInline                          int
+	composing                              bool
+	composingText                          string
+	composingStart, composingEnd           int
 	codeBlockActive                        bool
 	codeBlockIndex, codeBlockLines         int
 	codeBlockWrap, codeBlockLineNums       bool
@@ -452,7 +456,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 	view.layoutKey = previewLayoutKey{}
 	styleKey := previewStyleKey{
 		documentID: view.documentID, width: width, size: style.Size, lineHeight: style.LineHeight,
-		scale: canvas.PixelScale(), readingTheme: view.readingTheme, night: view.night, cjkSpacing: view.cjkVisualSpacing, punctCompression: view.punctCompression, mode: view.mode, monoFace: style.MonoFace,
+		scale: canvas.PixelScale(), readingTheme: view.readingTheme, bodyFont: view.bodyFont, night: view.night, cjkSpacing: view.cjkVisualSpacing, punctCompression: view.punctCompression, mode: view.mode, monoFace: style.MonoFace,
 	}
 	oldBlocks := view.blocks
 	canReuseAny := styleKey == view.reuse.prevStyleKey && len(oldBlocks) > 0 && view.source != ""
@@ -653,11 +657,31 @@ func estimatePreviewBlockHeight(document *markdown.Document, block *markdown.Blo
 		rows := max(2, len(document.Cells(block))/max(1, block.Columns))
 		return float32(rows) * max(28, lineH+10)
 	}
-	lines := strings.Count(block.Text, "\n") + 1
-	charsPerLine := max(20, int(max(120, width)/max(1, style.Size*0.65)))
-	if len(block.Text) > charsPerLine {
-		lines = max(lines, (len(block.Text)+charsPerLine-1)/charsPerLine)
+	avail := max(120, width)
+	if block.Kind == markdown.Item {
+		avail -= 24 + float32(block.Level)*20
 	}
+	avail = max(80, avail-float32(block.Quote*14))
+	size := max(1, style.Size)
+	lines := 0
+	curW := float32(0)
+	for _, r := range block.Text {
+		if r == '\n' {
+			lines += max(1, int(math.Ceil(float64(curW/avail))))
+			curW = 0
+			continue
+		}
+		if r == '\r' {
+			continue
+		}
+		if r >= 0x1100 && (unicode.In(r, unicode.Han, unicode.Hangul, unicode.Hiragana, unicode.Katakana) ||
+			(r >= 0x3000 && r <= 0x303f) || (r >= 0xff00 && r <= 0xffef)) {
+			curW += size
+		} else {
+			curW += size * 0.55
+		}
+	}
+	lines += max(1, int(math.Ceil(float64(curW/avail))))
 	h := float32(lines) * lineH
 	if block.Kind == markdown.Code {
 		h += codeHeaderHeight + 16

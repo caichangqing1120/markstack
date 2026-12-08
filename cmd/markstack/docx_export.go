@@ -16,6 +16,7 @@ func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string,
 	runDocumentExport(state, pick, documentExportSpec{
 		allowRichHTML:  true,
 		expandBibTeX:   true,
+		useVaultAssets: true,
 		unsupportedMsg: state.local("当前文档不支持 DOCX 导出", "Active document cannot be exported as DOCX"),
 		composingMsg:   state.local("请先完成输入法组合，再导出 DOCX", "Finish IME composition before exporting DOCX"),
 		dialogTitle:    state.local("导出 DOCX", "Export DOCX"),

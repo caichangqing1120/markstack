@@ -1,7 +1,10 @@
 package main
 
 import (
+	"fmt"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -396,18 +399,47 @@ func (state *model) rewriteWorkspaceMarkdownLinks(oldAbsPath, newAbsPath string)
 		}
 	}
 
+	oldRelToRoot, oldRelErr := filepath.Rel(root, oldClean)
+	newRelToRoot, newRelErr := filepath.Rel(root, newClean)
+	haveWikiRel := oldRelErr == nil && newRelErr == nil
+	var (
+		oldRelSlash string
+		newRelSlash string
+		newBase     string
+		newNoExt    string
+		preIndex    wikiLinkRewriteIndex
+		postIndex   wikiLinkRewriteIndex
+	)
+	if haveWikiRel {
+		oldRelSlash = path.Clean(filepath.ToSlash(oldRelToRoot))
+		newRelSlash = path.Clean(filepath.ToSlash(newRelToRoot))
+		newBase = strings.TrimSuffix(path.Base(newRelSlash), path.Ext(newRelSlash))
+		newNoExt = strings.TrimSuffix(newRelSlash, path.Ext(newRelSlash))
+		preIndex = buildWikiLinkRewriteIndex(files, oldRelSlash, newRelSlash, true)
+		postIndex = buildWikiLinkRewriteIndex(files, oldRelSlash, newRelSlash, false)
+	}
+
+	failedWrites := 0
 	for _, rel := range files {
 		docAbs := filepath.Clean(filepath.Join(root, filepath.FromSlash(rel)))
-		var content string
+		var (
+			content string
+			snap    workspace.Snapshot
+		)
 		openIdx, isOpen := openByPath[docAbs]
 		if isOpen {
 			content = state.session.Tabs[openIdx].Text()
 		} else {
-			raw, err := os.ReadFile(docAbs)
-			if err != nil || len(raw) > 2<<20 || !utf8.Valid(raw) {
+			info, statErr := os.Lstat(docAbs)
+			if statErr != nil || !info.Mode().IsRegular() || info.Size() > 2<<20 {
 				continue
 			}
-			content = string(raw)
+			loaded, loadErr := workspace.Load(docAbs)
+			if loadErr != nil || !utf8.ValidString(loaded.Text) {
+				continue
+			}
+			snap = loaded
+			content = snap.Text
 		}
 		if !hasLocalMarkdownLinkCandidate(content) {
 			continue
@@ -429,7 +461,7 @@ func (state *model) rewriteWorkspaceMarkdownLinks(oldAbsPath, newAbsPath string)
 			if err != nil {
 				continue
 			}
-			nextDest := filepath.ToSlash(nextRel)
+			nextDest := escapeMarkdownRelPath(filepath.ToSlash(nextRel))
 			if parsed.Fragment != "" {
 				nextDest += "#" + parsed.Fragment
 			}
@@ -452,36 +484,24 @@ func (state *model) rewriteWorkspaceMarkdownLinks(oldAbsPath, newAbsPath string)
 				Text:  nextDest,
 			})
 		}
-		// Also rewrite literal [[WikiLink]] tokens referencing oldClean!
-		oldRelToRoot, oldRelErr := filepath.Rel(root, oldClean)
-		newRelToRoot, newRelErr := filepath.Rel(root, newClean)
-		if oldRelErr == nil && newRelErr == nil {
-			oldRelSlash := filepath.ToSlash(oldRelToRoot)
-			newRelSlash := filepath.ToSlash(newRelToRoot)
-			oldBase := strings.TrimSuffix(filepath.Base(oldRelSlash), filepath.Ext(oldRelSlash))
-			newBase := strings.TrimSuffix(filepath.Base(newRelSlash), filepath.Ext(newRelSlash))
-			newNoExt := strings.TrimSuffix(newRelSlash, filepath.Ext(newRelSlash))
+		// Also rewrite literal [[WikiLink]] tokens strictly referencing oldRelSlash.
+		if haveWikiRel {
+			relSlash := path.Clean(filepath.ToSlash(rel))
 			for _, wl := range workspace.ParseWikiLinks([]byte(content)) {
 				if wl.Target == "" || wl.TargetStart >= wl.TargetEnd {
 					continue
 				}
-				matchesOld := false
-				if resolved, ok := workspace.ResolveWikiLinkTarget(root, rel, wl.Target); ok && resolved == oldRelSlash {
-					matchesOld = true
-				} else if !strings.ContainsRune(wl.Target, '/') && strings.EqualFold(strings.TrimSuffix(wl.Target, filepath.Ext(wl.Target)), oldBase) {
-					matchesOld = true
-				} else if strings.EqualFold(strings.TrimSuffix(wl.Target, filepath.Ext(wl.Target)), strings.TrimSuffix(oldRelSlash, filepath.Ext(oldRelSlash))) {
-					matchesOld = true
-				}
-				if !matchesOld {
+				if !wikiLinkMatchesRenamedTarget(preIndex, relSlash, wl.Target, oldRelSlash) {
 					continue
 				}
 				replacementTarget := newNoExt
-				if !strings.ContainsRune(wl.Target, '/') && filepath.Dir(oldRelSlash) == filepath.Dir(newRelSlash) {
-					replacementTarget = newBase
+				if !strings.ContainsRune(wl.Target, '/') && path.Dir(oldRelSlash) == path.Dir(newRelSlash) {
+					if path.Dir(relSlash) == path.Dir(newRelSlash) || postIndex.uniqueBase(newRelSlash) {
+						replacementTarget = newBase
+					}
 				}
-				if filepath.Ext(wl.Target) != "" {
-					replacementTarget += filepath.Ext(newRelSlash)
+				if path.Ext(wl.Target) != "" {
+					replacementTarget += path.Ext(newRelSlash)
 				}
 				if replacementTarget != wl.Target {
 					patches = append(patches, session.Patch{
@@ -501,9 +521,12 @@ func (state *model) rewriteWorkspaceMarkdownLinks(oldAbsPath, newAbsPath string)
 				sort.Slice(patches, func(i, j int) bool { return patches[i].Start < patches[j].Start })
 				wasClean := !doc.Dirty()
 				beforeSel := doc.Editor.Selection()
-				_ = doc.ApplyPatches(patches, beforeSel, text.Range{})
-				if wasClean {
-					_ = state.session.Save(openIdx, "")
+				if err := doc.ApplyPatches(patches, beforeSel, text.Range{}); err != nil {
+					failedWrites++
+				} else if wasClean {
+					if err := state.session.Save(openIdx, ""); err != nil {
+						failedWrites++
+					}
 				}
 			}
 			continue
@@ -515,6 +538,128 @@ func (state *model) rewriteWorkspaceMarkdownLinks(oldAbsPath, newAbsPath string)
 				updated = updated[:p.Start] + p.Text + updated[p.End:]
 			}
 		}
-		_ = os.WriteFile(docAbs, []byte(updated), 0600)
+		if _, wErr := workspace.Write(snap, snap.Encode(updated)); wErr != nil {
+			failedWrites++
+		}
 	}
+	if failedWrites > 0 {
+		msg := fmt.Sprintf(state.local("已更新链接，但 %d 个文件写入失败", "Updated links, but %d file(s) failed to save"), failedWrites)
+		state.message = msg
+		state.showToast(msg, msg)
+	}
+}
+
+type wikiLinkRewriteIndex struct {
+	exactLower  map[string]string
+	byBaseLower map[string][]string
+}
+
+func buildWikiLinkRewriteIndex(files []string, oldRelSlash, newRelSlash string, preRename bool) wikiLinkRewriteIndex {
+	idx := wikiLinkRewriteIndex{
+		exactLower:  make(map[string]string, len(files)+1),
+		byBaseLower: make(map[string][]string, len(files)+1),
+	}
+	add := func(rel string) {
+		clean := path.Clean(filepath.ToSlash(rel))
+		if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+			return
+		}
+		lower := strings.ToLower(clean)
+		if _, exists := idx.exactLower[lower]; exists {
+			return
+		}
+		idx.exactLower[lower] = clean
+		base := strings.ToLower(path.Base(clean))
+		idx.byBaseLower[base] = append(idx.byBaseLower[base], clean)
+	}
+	sameIgnoreCase := strings.EqualFold(oldRelSlash, newRelSlash)
+	for _, rel := range files {
+		clean := path.Clean(filepath.ToSlash(rel))
+		if preRename {
+			if strings.EqualFold(clean, newRelSlash) && !sameIgnoreCase {
+				continue
+			}
+			if sameIgnoreCase && strings.EqualFold(clean, newRelSlash) {
+				add(oldRelSlash)
+				continue
+			}
+		} else {
+			if strings.EqualFold(clean, oldRelSlash) && !sameIgnoreCase {
+				continue
+			}
+			if sameIgnoreCase && strings.EqualFold(clean, oldRelSlash) {
+				add(newRelSlash)
+				continue
+			}
+		}
+		add(clean)
+	}
+	if preRename {
+		add(oldRelSlash)
+	} else {
+		add(newRelSlash)
+	}
+	return idx
+}
+
+func (idx wikiLinkRewriteIndex) uniqueBase(relSlash string) bool {
+	base := strings.ToLower(path.Base(relSlash))
+	return len(idx.byBaseLower[base]) <= 1
+}
+
+func wikiLinkMatchesRenamedTarget(preIndex wikiLinkRewriteIndex, fromRel, rawTarget, oldRelSlash string) bool {
+	target := strings.TrimSpace(filepath.ToSlash(rawTarget))
+	if target == "" || strings.Contains(target, "://") || strings.HasPrefix(target, "/") || strings.ContainsRune(target, '\x00') {
+		return false
+	}
+	candidates := []string{target}
+	if path.Ext(target) == "" {
+		candidates = append(candidates, target+".md", target+".markdown")
+	}
+	fromDir := "."
+	if fromRel != "" {
+		fromDir = path.Dir(fromRel)
+	}
+	// 1. Relative to current document directory.
+	for _, cand := range candidates {
+		cleaned := path.Clean(path.Join(fromDir, cand))
+		if got, ok := preIndex.exactLower[strings.ToLower(cleaned)]; ok {
+			return strings.EqualFold(got, oldRelSlash)
+		}
+	}
+	// 2. Relative to workspace root.
+	for _, cand := range candidates {
+		cleaned := path.Clean(cand)
+		if got, ok := preIndex.exactLower[strings.ToLower(cleaned)]; ok {
+			return strings.EqualFold(got, oldRelSlash)
+		}
+	}
+	// 3. Unique basename across vault when target has no '/'.
+	if strings.ContainsRune(target, '/') {
+		return false
+	}
+	var matched []string
+	seen := make(map[string]struct{}, 2)
+	for _, cand := range candidates {
+		for _, hit := range preIndex.byBaseLower[strings.ToLower(cand)] {
+			if _, ok := seen[hit]; !ok {
+				seen[hit] = struct{}{}
+				matched = append(matched, hit)
+			}
+		}
+	}
+	return len(matched) == 1 && strings.EqualFold(matched[0], oldRelSlash)
+}
+
+func escapeMarkdownRelPath(relSlash string) string {
+	parts := strings.Split(relSlash, "/")
+	for i, seg := range parts {
+		if seg == "." || seg == ".." {
+			continue
+		}
+		if strings.ContainsRune(seg, ' ') {
+			parts[i] = url.PathEscape(seg)
+		}
+	}
+	return strings.Join(parts, "/")
 }

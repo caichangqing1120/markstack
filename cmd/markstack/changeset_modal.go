@@ -1,11 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/editproposal"
@@ -31,6 +34,7 @@ type changesetFileItem struct {
 	OriginalText    string
 	ProposedText    string
 	CreateIfMissing bool
+	fromOpenTab     bool
 }
 
 type changesetModalState struct {
@@ -127,7 +131,50 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 	}
 	defer root.Close()
 
+	cleanOriginal := strings.TrimPrefix(item.OriginalText, "\xef\xbb\xbf")
+	cleanProposed := strings.TrimPrefix(item.ProposedText, "\xef\xbb\xbf")
 	fullDest := filepath.Join(state.session.Root, clean)
+
+	// Validate open tab state BEFORE touching disk or creating directories.
+	openIdx := -1
+	destCanon := evalPathClean(fullDest)
+	for idx, tab := range state.session.Tabs {
+		if tab.Path != "" && evalPathClean(tab.Path) == destCanon {
+			openIdx = idx
+			break
+		}
+	}
+	if openIdx >= 0 {
+		tab := state.session.Tabs[openIdx]
+		if state.documentComposing(tab) {
+			return session.ErrCompositionPending
+		}
+		if tab.ReadOnly() {
+			return errors.New(state.local("无法修改只读标签页", "Cannot apply changeset to read-only tab"))
+		}
+		if tab.Dirty() && !item.fromOpenTab {
+			return errors.New(state.local("请先保存已修改的标签页后再采纳变更集", "Save modified tab before applying changeset"))
+		}
+		before := tab.Editor.CommittedString()
+		if before != cleanOriginal {
+			return workspace.ErrConflict
+		}
+		if prevBytes, readErr := os.ReadFile(fullDest); readErr == nil {
+			_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
+		}
+		beforeSel := tab.Editor.Selection()
+		if err := tab.ApplyPatches([]session.Patch{{Start: 0, End: len(before), Text: cleanProposed}}, beforeSel, text.Range{}); err != nil {
+			return err
+		}
+		if saveErr := state.session.Save(openIdx, ""); saveErr != nil {
+			return saveErr
+		}
+		if openIdx == state.session.Active {
+			state.resetDocumentView()
+		}
+		return nil
+	}
+
 	if prevBytes, readErr := os.ReadFile(fullDest); readErr == nil {
 		_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
 	}
@@ -137,41 +184,64 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 		}
 	}
 
-	// Update open tab cleanly if already loaded, otherwise write directly via root.
-	updatedOpenTab := false
-	for idx, tab := range state.session.Tabs {
-		if tab.Path != "" && evalPathClean(tab.Path) == evalPathClean(fullDest) {
-			tab.Replace(item.ProposedText)
-			if saveErr := state.session.Save(idx, ""); saveErr != nil {
-				return saveErr
-			}
-			updatedOpenTab = true
-			if idx == state.session.Active {
-				state.resetDocumentView()
-			}
-			break
+	if _, statErr := root.Lstat(clean); statErr != nil {
+		if !errors.Is(statErr, os.ErrNotExist) {
+			return statErr
 		}
-	}
-	if !updatedOpenTab {
-		if _, statErr := root.Lstat(clean); statErr != nil && workspace.IsMarkdown(clean) {
+		if !item.CreateIfMissing {
+			return os.ErrNotExist
+		}
+		if workspace.IsMarkdown(clean) {
 			if _, cErr := workspace.CreateMarkdown(state.session.Root, clean, []byte(item.ProposedText)); cErr != nil {
 				return cErr
 			}
-		} else {
-			f, openErr := root.OpenFile(clean, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-			if openErr != nil {
-				return openErr
-			}
-			_, wErr := f.Write([]byte(item.ProposedText))
-			cErr := f.Close()
-			if wErr != nil {
-				return wErr
-			}
-			if cErr != nil {
-				return cErr
-			}
+			return nil
 		}
+		return writeAtomicChangesetNewFile(fullDest, []byte(item.ProposedText))
 	}
+	snap, loadErr := workspace.Load(fullDest)
+	if loadErr != nil {
+		return loadErr
+	}
+	if snap.Text != cleanOriginal {
+		return workspace.ErrConflict
+	}
+	if _, wErr := workspace.Write(snap, snap.Encode(cleanProposed)); wErr != nil {
+		return wErr
+	}
+	return nil
+}
+
+func writeAtomicChangesetNewFile(dest string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(dest), ".markstack-cs-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpName, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, dest); err != nil {
+		return err
+	}
+	cleanup = false
 	return nil
 }
 
@@ -210,8 +280,15 @@ func (state *model) acceptAllChangeset() {
 	applied := 0
 	for _, item := range cs.items {
 		if err := state.applySingleChangesetFile(item); err != nil {
+			if applied > 0 {
+				cs.items = cs.items[applied:]
+				cs.selected = min(cs.selected, len(cs.items)-1)
+				cs.cachedIdx = -1
+				state.refresh()
+			}
 			state.message = err.Error()
 			state.showToast(err.Error(), err.Error())
+			state.invalidator.Invalidate()
 			return
 		}
 		applied++
@@ -318,8 +395,16 @@ func (state *model) paintChangesetModal(canvas *gfx.Canvas, palette colors, view
 	cs.listExtent = max(0, totalListH-cs.listRect.Height)
 	cs.listScroll = min(cs.listScroll, cs.listExtent)
 	canvas.Clip(cs.listRect)
-	for i, item := range cs.items {
+	startRow := max(0, int(cs.listScroll/rowH))
+	for i := startRow; i < len(cs.items); i++ {
+		item := cs.items[i]
 		ry := cs.listRect.Y + float32(i)*rowH - cs.listScroll
+		if ry+rowH < cs.listRect.Y {
+			continue
+		}
+		if ry > cs.listRect.Bottom() {
+			break
+		}
 		row := ui.Rect{X: cs.listRect.X, Y: ry, Width: cs.listRect.Width, Height: rowH - 2}
 		id := changesetRowIDs.At(i)
 		if i == cs.selected {
@@ -350,7 +435,10 @@ func (state *model) paintChangesetModal(canvas *gfx.Canvas, palette colors, view
 	cs.selected = min(cs.selected, len(cs.items)-1)
 	active := cs.items[cs.selected]
 	if cs.cachedIdx != cs.selected {
-		cs.cachedDiff = historydiff.DiffLines(active.OriginalText, active.ProposedText)
+		cs.cachedDiff = historydiff.DiffLines(
+			strings.TrimPrefix(active.OriginalText, "\xef\xbb\xbf"),
+			strings.TrimPrefix(active.ProposedText, "\xef\xbb\xbf"),
+		)
 		cs.cachedIdx = cs.selected
 	}
 	diffHeader := ui.Rect{X: panel.X + listW + 16, Y: bodyTop + 8, Width: max(0, panel.Width-listW-32), Height: 22}
@@ -366,10 +454,15 @@ func (state *model) paintChangesetModal(canvas *gfx.Canvas, palette colors, view
 	cs.diffScroll = min(cs.diffScroll, cs.diffExtent)
 	canvas.Rounded(cs.diffRect, radiusMD, palette.bar)
 	canvas.Clip(cs.diffRect)
-	for idx, dl := range cs.cachedDiff.Lines {
+	startLine := max(0, int(cs.diffScroll/lineH))
+	for idx := startLine; idx < len(cs.cachedDiff.Lines); idx++ {
+		dl := cs.cachedDiff.Lines[idx]
 		ly := cs.diffRect.Y + float32(idx)*lineH - cs.diffScroll
-		if ly+lineH < cs.diffRect.Y || ly > cs.diffRect.Bottom() {
+		if ly+lineH < cs.diffRect.Y {
 			continue
+		}
+		if ly > cs.diffRect.Bottom() {
+			break
 		}
 		lRect := ui.Rect{X: cs.diffRect.X + 4, Y: ly, Width: cs.diffRect.Width - 8, Height: lineH}
 		prefix := "  "

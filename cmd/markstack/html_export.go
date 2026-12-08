@@ -16,6 +16,7 @@ func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string,
 	runDocumentExport(state, pick, documentExportSpec{
 		allowRichHTML:  true,
 		expandBibTeX:   true,
+		useVaultAssets: true,
 		unsupportedMsg: state.local("当前文档不支持 HTML 导出", "Active document cannot be exported as HTML"),
 		composingMsg:   state.local("请先完成输入法组合，再导出 HTML", "Finish IME composition before exporting HTML"),
 		dialogTitle:    state.local("导出 HTML", "Export HTML"),

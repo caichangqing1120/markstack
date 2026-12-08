@@ -529,15 +529,20 @@ func runAIGraphLinksAction(state *model) {
 	if !state.ai.aiEnabled() || !state.labEnabled(labGraph) {
 		return
 	}
-	target, _, err := state.prepareAITarget()
+	target, committed, err := state.prepareAITarget()
 	if err != nil {
 		state.aiFeedback(err)
 		return
 	}
+	target.end = len(committed)
 	target.start = target.end
 	instruction := "Analyze the entire Markdown note and output a concise Markdown section titled '## 关联与标签' (or '## Related & Tags' for English notes) containing relevant #tags and [[note]] wikilinks for the Knowledge Graph. Return only that Markdown section."
 	if state.session.Root != "" {
-		if nodes, scanErr := workspace.Scan(state.session.Root); scanErr == nil && len(nodes) > 0 {
+		nodes := state.session.Nodes
+		if len(nodes) == 0 {
+			nodes, _ = workspace.Scan(state.session.Root)
+		}
+		if len(nodes) > 0 {
 			var names []string
 			for _, n := range nodes {
 				if len(names) >= 40 {

@@ -1,13 +1,19 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/vivaui/viva/app"
 
 	"markstack/internal/exporthtml"
+	"markstack/internal/imagehost"
+	"markstack/internal/markdownedit"
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -21,11 +27,7 @@ func (state *model) copyActiveAsRichHTML() {
 		state.message = state.local("请先完成输入法组合，再复制为富文本 HTML", "Finish composing text before copying as Rich Text HTML")
 		return
 	}
-	source := current.Editor.CommittedString()
-	if state.selection.active && state.mode == renderedMode && current.ID == state.selection.documentID &&
-		source == state.selection.source && state.selection.start >= 0 && state.selection.start < state.selection.end && state.selection.end <= len(source) {
-		source = source[state.selection.start:state.selection.end]
-	}
+	source := selectedMarkdownForCopy(state, current)
 	state.copyMarkdownAsRichHTML(source)
 }
 
@@ -39,7 +41,7 @@ func (state *model) copyMarkdownAsRichHTML(markdown string) bool {
 		if current.Path == "" {
 			return nil, os.ErrNotExist
 		}
-		return workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), relative)
+		return state.readDocumentOrVaultAsset(current, relative)
 	}
 	expanded := state.expandDocumentBytesForExport(current, []byte(markdown))
 	richHTML, plainAlt, err := exporthtml.RenderClipboardHTMLWithTheme(expanded, exporthtml.ClipboardTheme(state.preferences.RichCopyTheme), loadImage)
@@ -76,16 +78,35 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 		state.message = state.local("请先完成输入法组合再复制", "Finish IME composition before copying")
 		return false
 	}
-	source := current.Editor.CommittedString()
-	if state.selection.active && state.mode == renderedMode && current.ID == state.selection.documentID &&
-		source == state.selection.source && state.selection.start >= 0 && state.selection.start < state.selection.end && state.selection.end <= len(source) {
-		source = source[state.selection.start:state.selection.end]
-	}
+	source := selectedMarkdownForCopy(state, current)
 	loadImage := func(relative string) ([]byte, error) {
 		if current.Path == "" {
 			return nil, os.ErrNotExist
 		}
-		return workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), relative)
+		return state.readDocumentOrVaultAsset(current, relative)
+	}
+	var uploadImage func(relative string, data []byte) (string, error)
+	if cfg := state.imageHost.cfg; cfg.Mode == imagehost.ModeHTTP || cfg.Mode == imagehost.ModeS3 {
+		upload := state.imageHost.upload
+		if upload == nil {
+			upload = imagehost.Upload
+		}
+		uploadImage = func(relative string, data []byte) (string, error) {
+			name := filepath.Base(filepath.FromSlash(relative))
+			if name == "" || name == "." || name == "/" {
+				name = "image.png"
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			remoteURL, err := upload(ctx, cfg, name, data, imageMimeForExt(filepath.Ext(name)))
+			if err != nil {
+				return "", err
+			}
+			if err := imagehost.ValidateURL(remoteURL); err != nil {
+				return "", err
+			}
+			return remoteURL, nil
+		}
 	}
 	expanded := state.expandDocumentBytesForExport(current, []byte(source))
 	theme := exporthtml.ClipboardTheme(state.preferences.RichCopyTheme)
@@ -98,6 +119,7 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 		CJKVisualSpacing: state.preferences.CJKVisualSpacing,
 		CodeLineNumbers:  !state.preferences.HideCodeLineNumbers,
 		LoadImage:        loadImage,
+		UploadImage:      uploadImage,
 	})
 	if err != nil {
 		state.message = err.Error()
@@ -115,8 +137,12 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 	var msg string
 	switch preset {
 	case exporthtml.PublishWeChat:
-		if len(res.LocalImagesPending) > 0 {
+		if len(res.LocalImagesPending) > 0 && res.UploadedCount > 0 {
+			msg = fmt.Sprintf(state.local("已复制到公众号（已上传 %d 张，另有 %d 张本地图片待上传）", "Copied for WeChat (%d uploaded, %d local image(s) pending)"), res.UploadedCount, len(res.LocalImagesPending))
+		} else if len(res.LocalImagesPending) > 0 {
 			msg = fmt.Sprintf(state.local("已复制到公众号（含 %d 张本地图片，请先上传图床）", "Copied for WeChat (%d local image(s) need image host upload)"), len(res.LocalImagesPending))
+		} else if res.UploadedCount > 0 {
+			msg = fmt.Sprintf(state.local("已复制到公众号（已自动上传 %d 张图片）", "Copied for WeChat (%d image(s) uploaded)"), res.UploadedCount)
 		} else {
 			msg = state.local("已复制到公众号（内联样式就绪）", "Copied for WeChat Official Account")
 		}
@@ -128,4 +154,59 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 	state.message = msg
 	state.showToast(msg, msg)
 	return true
+}
+
+func selectedMarkdownForCopy(state *model, current *session.Document) string {
+	source := current.Editor.CommittedString()
+	// 1. Cross-block canvas selection.
+	if state.selection.active && state.mode == renderedMode && current.ID == state.selection.documentID &&
+		source == state.selection.source && state.selection.start >= 0 && state.selection.start < state.selection.end && state.selection.end <= len(source) {
+		return source[state.selection.start:state.selection.end]
+	}
+	// 2. Single-block canvas selection.
+	if state.mode == renderedMode && state.rich.active && state.rich.documentID == current.ID && state.rich.input != nil && state.rich.source == source {
+		sel := state.rich.input.Selection()
+		if sel.Start != sel.End {
+			val := state.rich.input.CommittedString()
+			fromByte := byteOffsetOfRune(val, min(sel.Start, sel.End))
+			toByte := byteOffsetOfRune(val, max(sel.Start, sel.End))
+			if fromByte >= 0 && fromByte < toByte && toByte <= len(val) {
+				if state.rich.virtual || state.rich.block.IsCard() {
+					return val[fromByte:toByte]
+				}
+				loc := markdownedit.NewLocator([]byte(source))
+				if bi := loc.BlockAt(state.rich.block.Start); bi >= 0 && bi < len(loc.Blocks) && loc.Blocks[bi].Visible == val {
+					if fromByte == 0 && toByte == len(val) {
+						bs, be := loc.Spans[bi].Start, state.rich.block.End
+						if bs >= 0 && bs < be && be <= len(source) {
+							return source[bs:be]
+						}
+					}
+					s := loc.VisibleToSource(bi, fromByte)
+					e := loc.VisibleToSourceUpstream(bi, toByte)
+					for _, inl := range loc.Blocks[bi].Inlines {
+						if inl.Kind != "block-marker" && s == inl.Content.Start && e == inl.Content.End {
+							s, e = inl.Span.Start, inl.Span.End
+						}
+					}
+					if s >= 0 && s < e && e <= len(source) {
+						return source[s:e]
+					}
+				}
+				return val[fromByte:toByte]
+			}
+		}
+	}
+	// 3. Source or split mode selection.
+	if state.mode == editMode || state.mode == splitMode {
+		sel := current.Editor.Selection()
+		if sel.Start != sel.End {
+			from := current.Editor.ByteOffset(min(sel.Start, sel.End))
+			to := current.Editor.ByteOffset(max(sel.Start, sel.End))
+			if from >= 0 && from < to && to <= len(source) {
+				return source[from:to]
+			}
+		}
+	}
+	return source
 }

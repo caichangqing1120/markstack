@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -156,29 +157,25 @@ func (state *model) extractCurrentSectionToNote() {
 
 	dir := filepath.Dir(cur.Path)
 	baseStem := sanitizeNoteFileStem(sec.title)
-	stem := baseStem
-	destPath := filepath.Join(dir, stem+".md")
-	for suffix := 2; suffix < 100; suffix++ {
-		if _, err := os.Stat(destPath); os.IsNotExist(err) {
-			break
+	newline := cur.Newline()
+	noteBody := normalizeSourceNewlines(strings.TrimSpace(sec.body)+"\n", newline)
+	var noteBytes []byte
+	if cur.HasBOM() {
+		noteBytes = make([]byte, 0, 3+len(noteBody))
+		noteBytes = append(noteBytes, 0xef, 0xbb, 0xbf)
+		noteBytes = append(noteBytes, noteBody...)
+	} else {
+		noteBytes = []byte(noteBody)
+	}
+	stem, err := createUniqueExtractedNote(state.session.Root, dir, baseStem, noteBytes)
+	if err != nil {
+		msg := err.Error()
+		if errors.Is(err, workspace.ErrConflict) {
+			msg = state.local("同名拆分文件过多，请先整理目标目录或修改标题", "Too many duplicate extracted note names; rename heading or clean target folder")
 		}
-		stem = fmt.Sprintf("%s-%d", baseStem, suffix)
-		destPath = filepath.Join(dir, stem+".md")
-	}
-
-	noteBody := strings.TrimSpace(sec.body) + "\n"
-	if strings.Contains(src, "\r\n") {
-		noteBody = strings.ReplaceAll(strings.ReplaceAll(noteBody, "\r\n", "\n"), "\n", "\r\n")
-	}
-	if err := os.WriteFile(destPath, []byte(noteBody), 0o644); err != nil {
-		state.message = err.Error()
-		state.showToast(err.Error(), err.Error())
+		state.message = msg
+		state.showToast(msg, msg)
 		return
-	}
-
-	newline := "\n"
-	if strings.Contains(src, "\r\n") {
-		newline = "\r\n"
 	}
 	var linkMarkup string
 	if state.preferences.WikiLinkStyle == "wikilink" {
@@ -208,4 +205,66 @@ func (state *model) extractCurrentSectionToNote() {
 	state.message = msg
 	state.showToast(msg, msg)
 	state.invalidator.Invalidate()
+}
+
+const maxExtractedNoteSuffix = 9999
+
+func createUniqueExtractedNote(root, dir, baseStem string, data []byte) (string, error) {
+	relDir := ""
+	useWorkspace := false
+	if root != "" {
+		if r, err := filepath.Rel(evalPathClean(root), evalPathClean(dir)); err == nil && (r == "." || filepath.IsLocal(r)) {
+			relDir = r
+			useWorkspace = true
+		}
+	}
+	for suffix := 1; suffix <= maxExtractedNoteSuffix; suffix++ {
+		stem := baseStem
+		if suffix > 1 {
+			stem = fmt.Sprintf("%s-%d", baseStem, suffix)
+		}
+		destPath := filepath.Join(dir, stem+".md")
+		if _, err := os.Lstat(destPath); err == nil {
+			continue
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		if useWorkspace {
+			relPath := stem + ".md"
+			if relDir != "." && relDir != "" {
+				relPath = filepath.ToSlash(filepath.Join(relDir, relPath))
+			}
+			_, err := workspace.CreateMarkdown(root, relPath, data)
+			if errors.Is(err, workspace.ErrConflict) || errors.Is(err, os.ErrExist) {
+				continue
+			}
+			if err != nil {
+				return "", err
+			}
+			return stem, nil
+		}
+		f, err := os.OpenFile(destPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if _, wErr := f.Write(data); wErr != nil {
+			_ = f.Close()
+			_ = os.Remove(destPath)
+			return "", wErr
+		}
+		if sErr := f.Sync(); sErr != nil {
+			_ = f.Close()
+			_ = os.Remove(destPath)
+			return "", sErr
+		}
+		if cErr := f.Close(); cErr != nil {
+			_ = os.Remove(destPath)
+			return "", cErr
+		}
+		return stem, nil
+	}
+	return "", workspace.ErrConflict
 }

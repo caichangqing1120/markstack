@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/editing"
+	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 )
@@ -357,6 +358,32 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		}
 		return state.stepSourceHistory(event.Command, false), nil
 	}
+	if event.Kind == app.TextInsert && len(event.Text) == 1 && !event.HasReplacement && !composing &&
+		state.preferences.SmartPunctuation && !rich.block.IsCard() && !rich.virtualBlock.literal && state.slash.documentID == 0 {
+		sel := rich.input.Selection()
+		if sel.Start == sel.End {
+			curVal := rich.input.String()
+			caretByte := byteOffsetOfRune(curVal, sel.Start)
+			lineStart := caretByte
+			for lineStart > 0 && curVal[lineStart-1] != '\n' && curVal[lineStart-1] != '\r' {
+				lineStart--
+			}
+			lineBefore := curVal[lineStart:caretByte]
+			trimmed := strings.TrimLeft(lineBefore, " \t")
+			hrPending := event.Text == "-" && (trimmed == "-" || trimmed == "--")
+			if !hrPending && !smartPunctBlockedInLine(lineBefore) && !richBlockInsideCode(rich, caretByte) {
+				res := editorcore.TransformSmartPunct(lineBefore, event.Text, !state.systemEnglish && state.preferences.Language != "en")
+				if res.Matched {
+					delRunes := utf8.RuneCountInString(lineBefore[len(lineBefore)-res.DeleteBeforeBytes:])
+					if delRunes > 0 {
+						event.HasReplacement = true
+						event.Replacement = app.TextRange{Start: sel.Start - delRunes, End: sel.Start}
+					}
+					event.Text = res.Insert
+				}
+			}
+		}
+	}
 	if !rich.virtual && !composing && (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextSetMarked || event.Kind == app.TextCommandEvent && (event.Command == app.TextDeleteBackward || event.Command == app.TextDeleteForward)) {
 		selection := rich.input.Selection()
 		start, end := selection.Start, selection.End
@@ -447,8 +474,12 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		}
 	}
 	if event.Kind != app.TextCommandEvent || event.Command != app.TextUndo && event.Command != app.TextRedo {
-		if event.Kind == app.TextInsert && !composing && (rich.input.String() == "/" || strings.HasSuffix(rich.input.String(), " /")) {
-			state.startSlashMenu(false)
+		if event.Kind == app.TextInsert && !composing {
+			val := rich.input.String()
+			sel := rich.input.Selection()
+			if sel.Start == sel.End && sel.End == rich.input.RuneCount() && (val == "/" || strings.HasSuffix(val, " /")) {
+				state.startSlashMenu(false)
+			}
 		}
 		state.checkWikiLinkTrigger()
 		state.onEditorTypingForGhost()
@@ -522,4 +553,26 @@ func (state *model) deleteRenderedHeading(event app.TextEvent) bool {
 		state.rich.typed = true
 	}
 	return true
+}
+
+func richBlockInsideCode(rich *renderedEditor, caretByte int) bool {
+	if rich == nil || rich.virtual || rich.block.Start < 0 || rich.block.End > len(rich.source) {
+		return false
+	}
+	if rich.source[rich.block.Start:rich.block.End] == rich.block.Visible {
+		return false
+	}
+	locator := markdownedit.NewLocator([]byte(rich.source))
+	bi := locator.BlockAt(rich.block.Start)
+	if bi < 0 || bi >= len(locator.Blocks) {
+		return false
+	}
+	srcPos := locator.VisibleToSourceUpstream(bi, min(caretByte, len(locator.Blocks[bi].Visible)))
+	for _, inl := range locator.Blocks[bi].Inlines {
+		if (inl.Kind == "code" || inl.Kind == "code_span" || inl.Kind == "math" || inl.Kind == "html") &&
+			srcPos >= inl.Content.Start && srcPos <= inl.Content.End {
+			return true
+		}
+	}
+	return false
 }

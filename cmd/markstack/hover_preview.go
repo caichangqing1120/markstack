@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/components"
@@ -25,21 +26,25 @@ var (
 )
 
 type hoverPreviewState struct {
-	open        bool
-	destination string
-	absPath     string
-	title       string
-	excerpt     string
-	anchorRect  ui.Rect
-	cardRect    ui.Rect
-	scroll      float32
-	extent      float32
-	parsed      markdown.Document
-	preview     previewView
-	layoutHash  string
-	layoutW     float32
-	layoutSize  float32
-	layoutDark  bool
+	open           bool
+	destination    string
+	absPath        string
+	title          string
+	excerpt        string
+	anchorRect     ui.Rect
+	cardRect       ui.Rect
+	scroll         float32
+	extent         float32
+	parsed         markdown.Document
+	preview        previewView
+	layoutHash     string
+	layoutW        float32
+	layoutSize     float32
+	layoutDark     bool
+	lastFailedDest string
+	lastFailedRoot string
+	lastFailedDoc  string
+	lastFailedAt   time.Time
 }
 
 func (state *model) closeHoverPreview() {
@@ -56,14 +61,30 @@ func (state *model) showHoverPreviewForLink(destination string, anchor ui.Rect) 
 	if strings.TrimSpace(destination) == "" {
 		return false
 	}
-	if state.panels.hoverPreview.open && state.panels.hoverPreview.destination == destination && state.panels.hoverPreview.anchorRect == anchor {
+	hp := &state.panels.hoverPreview
+	if hp.open && hp.destination == destination && hp.anchorRect == anchor {
 		return true
+	}
+	curPath := ""
+	if cur := state.session.Current(); cur != nil {
+		curPath = cur.Path
+	}
+	isSameDocFragment := strings.HasPrefix(destination, "#")
+	if !isSameDocFragment && hp.lastFailedDest == destination && hp.lastFailedRoot == state.session.Root &&
+		hp.lastFailedDoc == curPath && time.Since(hp.lastFailedAt) < 2*time.Second {
+		return false
 	}
 	title, excerpt, absPath, ok := state.resolveLinkPreviewContent(destination)
 	if !ok || strings.TrimSpace(excerpt) == "" {
+		if !isSameDocFragment {
+			hp.lastFailedDest = destination
+			hp.lastFailedRoot = state.session.Root
+			hp.lastFailedDoc = curPath
+			hp.lastFailedAt = time.Now()
+		}
 		return false
 	}
-	hp := &state.panels.hoverPreview
+	hp.lastFailedDest = ""
 	hp.open = true
 	hp.destination = destination
 	hp.absPath = absPath
@@ -131,6 +152,10 @@ func (state *model) resolveLinkPreviewContent(destination string) (title, excerp
 		}
 	}
 	if body == "" {
+		info, statErr := os.Stat(fullPath)
+		if statErr != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
+			return "", "", "", false
+		}
 		raw, err := os.ReadFile(fullPath)
 		if err != nil || len(raw) > 1<<20 || !utf8.Valid(raw) {
 			return "", "", "", false

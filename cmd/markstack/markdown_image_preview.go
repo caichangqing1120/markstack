@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
@@ -21,7 +23,79 @@ type cachedDecodedImage struct {
 	size   int
 }
 
-const maxCachedDecodedImages = 64
+const (
+	maxCachedDecodedImages = 64
+	maxCachedImageTargets  = 256
+	imageNegativeCacheTTL  = 3 * time.Second
+)
+
+type previewImageTargetKey struct {
+	owner   *mediaCacheState
+	root    string
+	docPath string
+	dest    string
+}
+
+type previewImageTargetEntry struct {
+	ok          bool
+	bitmap      gfx.Bitmap
+	resolvedAbs string
+	size        int64
+	modTimeNano int64
+	checkedAt   time.Time
+}
+
+var previewImageTargetCache struct {
+	mu      sync.Mutex
+	entries map[previewImageTargetKey]previewImageTargetEntry
+}
+
+func clearPreviewImageTargetCache(owner *mediaCacheState) {
+	previewImageTargetCache.mu.Lock()
+	defer previewImageTargetCache.mu.Unlock()
+	for k := range previewImageTargetCache.entries {
+		if k.owner == owner {
+			delete(previewImageTargetCache.entries, k)
+		}
+	}
+}
+
+func containsASCIIFold(s, lowerNeedle string) bool {
+	n := len(lowerNeedle)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	first := lowerNeedle[0]
+	firstUpper := first
+	if first >= 'a' && first <= 'z' {
+		firstUpper = first - ('a' - 'A')
+	}
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		b := s[i]
+		if b != first && b != firstUpper {
+			continue
+		}
+		matched := true
+		for j := 1; j < n; j++ {
+			c := s[i+j]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != lowerNeedle[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
 
 type markdownPreviewImage struct {
 	bitmap   gfx.Bitmap
@@ -45,8 +119,10 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 	if state.media.markdownID == current.ID && state.media.markdownPath == current.Path && state.media.markdownSource == source && state.media.markdownBlocks != nil {
 		return state.media.markdownBlocks
 	}
-	if state.media.markdownID == current.ID && state.media.markdownPath == current.Path && state.media.markdownBlocks != nil &&
-		len(state.media.markdownBlocks) == 0 && len(state.media.markdownInlineBlocks) == 0 && !strings.Contains(source, "![") && !strings.Contains(strings.ToLower(source), "<img") {
+	wasInvalidated := state.media.markdownBlocks == nil
+	hasImageSyntax := strings.Contains(source, "![") || containsASCIIFold(source, "<img")
+	if !wasInvalidated && state.media.markdownID == current.ID && state.media.markdownPath == current.Path &&
+		len(state.media.markdownBlocks) == 0 && len(state.media.markdownInlineBlocks) == 0 && !hasImageSyntax {
 		state.media.markdownSource = source
 		return state.media.markdownBlocks
 	}
@@ -55,10 +131,18 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 	state.media.markdownSource = source
 	state.media.markdownBlocks = make(map[int]markdownPreviewImage)
 	state.media.markdownInlineBlocks = make(map[int][]inlinePreviewPart)
-	if !strings.Contains(source, "![") && !strings.Contains(strings.ToLower(source), "<img") {
+	if !hasImageSyntax {
+		if wasInvalidated {
+			clearPreviewImageTargetCache(&state.media)
+		}
 		return state.media.markdownBlocks
 	}
+	if wasInvalidated {
+		clearPreviewImageTargetCache(&state.media)
+	}
 	loaded := make(map[string]gfx.Bitmap)
+	failed := make(map[string]bool)
+	now := time.Now()
 	references := markdownmedia.ImageReferences([]byte(source))
 	load := func(destination string) (gfx.Bitmap, bool) {
 		if current.Path == "" {
@@ -67,19 +151,62 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 		if bitmap, ok := loaded[destination]; ok {
 			return bitmap, true
 		}
-		data, err := state.readDocumentOrVaultAsset(current, destination)
-		if err != nil {
+		if failed[destination] {
 			return gfx.Bitmap{}, false
+		}
+		cacheKey := previewImageTargetKey{
+			owner:   &state.media,
+			root:    state.session.Root,
+			docPath: current.Path,
+			dest:    destination,
+		}
+		if !wasInvalidated {
+			previewImageTargetCache.mu.Lock()
+			cached, hit := previewImageTargetCache.entries[cacheKey]
+			previewImageTargetCache.mu.Unlock()
+			if hit {
+				if !cached.ok {
+					if now.Sub(cached.checkedAt) < imageNegativeCacheTTL {
+						failed[destination] = true
+						return gfx.Bitmap{}, false
+					}
+				} else if cached.resolvedAbs != "" {
+					if info, statErr := os.Stat(cached.resolvedAbs); statErr == nil && info.Mode().IsRegular() &&
+						info.Size() == cached.size && info.ModTime().UnixNano() == cached.modTimeNano {
+						loaded[destination] = cached.bitmap
+						return cached.bitmap, true
+					}
+				}
+			}
+		}
+		data, resolvedAbs, err := readDocumentOrVaultAssetWithPath(state, current, destination)
+		if err != nil {
+			storePreviewImageTarget(cacheKey, previewImageTargetEntry{ok: false, checkedAt: now})
+			failed[destination] = true
+			return gfx.Bitmap{}, false
+		}
+		var fileSize, modNano int64
+		if resolvedAbs != "" {
+			if info, statErr := os.Stat(resolvedAbs); statErr == nil && info.Mode().IsRegular() {
+				fileSize = info.Size()
+				modNano = info.ModTime().UnixNano()
+			}
 		}
 		digest := sha256.Sum256(data)
 		if state.media.decodedImages != nil {
 			if cached, ok := state.media.decodedImages[digest]; ok && cached.size == len(data) {
+				storePreviewImageTarget(cacheKey, previewImageTargetEntry{
+					ok: true, bitmap: cached.bitmap, resolvedAbs: resolvedAbs,
+					size: fileSize, modTimeNano: modNano, checkedAt: now,
+				})
 				loaded[destination] = cached.bitmap
 				return cached.bitmap, true
 			}
 		}
 		bitmap, err := decodeRichImage(data)
 		if err != nil {
+			storePreviewImageTarget(cacheKey, previewImageTargetEntry{ok: false, checkedAt: now})
+			failed[destination] = true
 			return gfx.Bitmap{}, false
 		}
 		if state.media.decodedImages == nil {
@@ -88,6 +215,10 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 			clear(state.media.decodedImages)
 		}
 		state.media.decodedImages[digest] = cachedDecodedImage{bitmap: bitmap, size: len(data)}
+		storePreviewImageTarget(cacheKey, previewImageTargetEntry{
+			ok: true, bitmap: bitmap, resolvedAbs: resolvedAbs,
+			size: fileSize, modTimeNano: modNano, checkedAt: now,
+		})
 		loaded[destination] = bitmap
 		return bitmap, true
 	}
@@ -167,13 +298,28 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 	return state.media.markdownBlocks
 }
 
-func (state *model) readDocumentOrVaultAsset(current *session.Document, destination string) ([]byte, error) {
+func storePreviewImageTarget(key previewImageTargetKey, entry previewImageTargetEntry) {
+	previewImageTargetCache.mu.Lock()
+	defer previewImageTargetCache.mu.Unlock()
+	if previewImageTargetCache.entries == nil {
+		previewImageTargetCache.entries = make(map[previewImageTargetKey]previewImageTargetEntry)
+	} else if len(previewImageTargetCache.entries) >= maxCachedImageTargets {
+		clear(previewImageTargetCache.entries)
+	}
+	previewImageTargetCache.entries[key] = entry
+}
+
+func readDocumentOrVaultAssetWithPath(state *model, current *session.Document, destination string) ([]byte, string, error) {
 	if current == nil || current.Path == "" {
-		return nil, os.ErrNotExist
+		return nil, "", os.ErrNotExist
 	}
 	data, err := workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), destination)
-	if err == nil || state.session.Root == "" {
-		return data, err
+	if err == nil {
+		abs := filepath.Join(filepath.Dir(current.SavedLocation()), filepath.FromSlash(destination))
+		return data, abs, nil
+	}
+	if state.session.Root == "" {
+		return nil, "", err
 	}
 	fromRel, relErr := filepath.Rel(state.session.Root, current.Path)
 	if relErr != nil {
@@ -181,12 +327,21 @@ func (state *model) readDocumentOrVaultAsset(current *session.Document, destinat
 	}
 	resolvedRel, ok := workspace.ResolveWikiLinkTarget(state.session.Root, filepath.ToSlash(fromRel), destination)
 	if !ok || resolvedRel == "" {
-		return nil, err
+		return nil, "", err
 	}
 	absTarget := filepath.Join(state.session.Root, filepath.FromSlash(resolvedRel))
 	relFromDoc, relTargetErr := filepath.Rel(filepath.Dir(current.Path), absTarget)
 	if relTargetErr != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), filepath.ToSlash(relFromDoc))
+	data, readErr := workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), filepath.ToSlash(relFromDoc))
+	if readErr != nil {
+		return nil, "", readErr
+	}
+	return data, absTarget, nil
+}
+
+func (state *model) readDocumentOrVaultAsset(current *session.Document, destination string) ([]byte, error) {
+	data, _, err := readDocumentOrVaultAssetWithPath(state, current, destination)
+	return data, err
 }

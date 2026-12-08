@@ -102,7 +102,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		}
 		spans := document.Spans(block)
 		edited := index == view.editingInline
-		layout.technicalEditable = (!edited || !view.composingInline) && view.editableTechnical(spans)
+		layout.technicalEditable = (!edited || !view.composingInline) && view.editableTechnicalBlock(block.Kind, spans)
 		if !edited || layout.technicalEditable {
 			nativeInset, extra := markdownListInset(block, style.Size, width)
 			inset := float32(block.Quote*14) + nativeInset + extra

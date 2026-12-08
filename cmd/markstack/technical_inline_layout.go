@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -50,6 +51,23 @@ func (view *previewView) editableTechnical(spans []markdown.Span) bool {
 	return styled
 }
 
+func (view *previewView) editableTechnicalBlock(kind markdown.Kind, spans []markdown.Span) bool {
+	if view.editableTechnical(spans) {
+		return true
+	}
+	if kind != markdown.Paragraph || !view.cjkVisualSpacing || !hasAdjacentCJKLatinSpans(spans) {
+		return false
+	}
+	for index := range spans {
+		for _, run := range view.formulas[&spans[index]] {
+			if run.style == 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func hasAdjacentCJKLatinSpans(spans []markdown.Span) bool {
 	var prev rune
 	for i := range spans {
@@ -80,6 +98,31 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 	var prevLastRune rune
 	baseline, descent := style.LineHeight*.69, style.LineHeight*.31
 	flush := func() {
+		// Merge adjacent same-style text runs on the same row when there is no
+		// inter-run gap (e.g. consecutive CJK hanzi), keeping exact measured advance.
+		// Skip when plain != nil (rendered_marker_view tracks per-span marker boundaries).
+		if len(plain) == 0 && len(runs)-start > 1 {
+			out := start
+			for index := start + 1; index < len(runs); index++ {
+				prev := &runs[out]
+				cur := runs[index]
+				if canMergeTechnicalRuns(prev, &cur) {
+					combined := prev.text + cur.text
+					sumW := prev.bounds.Width + cur.bounds.Width
+					measured := canvas.TextWidthStyle(combined, prev.style)
+					if math.Abs(float64(measured-sumW)) <= 0.1 {
+						prev.text = combined
+						prev.bounds.Width = measured
+						continue
+					}
+				}
+				out++
+				if out != index {
+					runs[out] = cur
+				}
+			}
+			runs = runs[:out+1]
+		}
 		for index := start; index < len(runs); index++ {
 			runs[index].bounds.Y += y + baseline
 			runs[index].rowTop, runs[index].rowHeight = y, baseline+descent
@@ -336,4 +379,26 @@ func (state *model) activateTechnicalPreview(index int) gfx.EventResult {
 	}
 	state.mode = renderedMode
 	return state.activateCodeBlock(index)
+}
+
+func canMergeTechnicalRuns(prev, cur *technicalRun) bool {
+	if prev.scene.Width > 0 || cur.scene.Width > 0 || prev.text == "" || cur.text == "" {
+		return false
+	}
+	if prev.start+len(prev.text) != cur.start {
+		return false
+	}
+	if math.Abs(float64((prev.bounds.X+prev.bounds.Width)-cur.bounds.X)) > 0.01 {
+		return false
+	}
+	return prev.style == cur.style &&
+		prev.link == cur.link &&
+		prev.strike == cur.strike &&
+		prev.mono == cur.mono &&
+		prev.fallback == cur.fallback &&
+		prev.extended == cur.extended &&
+		prev.colorHex == cur.colorHex &&
+		prev.bgHex == cur.bgHex &&
+		prev.bounds.Y == cur.bounds.Y &&
+		prev.bounds.Height == cur.bounds.Height
 }

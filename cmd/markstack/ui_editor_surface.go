@@ -5,6 +5,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
@@ -119,10 +120,12 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 	value := current.Text()
 	focused := canvas.Focused() == sourceID
 	selection := current.Editor.Selection()
-	byteAt := func(offset int) int { return byteOffsetOfRune(value, offset) }
+	byteAt := current.Editor.ByteOffset
 	if current.Kind == workspace.MarkdownKind && !current.ReadOnly() && !current.Composing() {
 		state.stats.updateSummary(value)
-		byteAt = state.stats.byteAt
+		if state.stats.offsetsValid {
+			byteAt = state.stats.byteAt
+		}
 	}
 	label := "Markdown 源码编辑器"
 	switch current.Kind {
@@ -136,7 +139,7 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 	snapshot := components.CodeEditorSnapshot{
 		ID: sourceID, Label: label, Value: value,
 		ScrollbarID: sourceScrollbarID,
-		Placeholder: "开始写作…", Focused: focused, ShowCaret: focused,
+		Placeholder: state.local("开始写作…", "Start writing…"), Focused: focused, ShowCaret: focused,
 		SelectionStart: byteAt(selection.Start),
 		SelectionEnd:   byteAt(selection.End),
 		Caret:          byteAt(current.Editor.Caret()),
@@ -284,19 +287,30 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	if state.table.active && state.table.documentID == current.ID {
 		activeTable = &state.table
 	}
+	var marked text.Range
 	composing := state.rich.input != nil && state.rich.richComposing()
+	if composing {
+		marked, _ = state.rich.input.Composition()
+	}
 	editingInline := -1
 	if state.mode == renderedMode && state.rich.active && state.rich.documentID == current.ID {
 		editingInline = state.rich.index
 	}
-	cacheable := !composing && !state.virtualParagraphNeedsPlaceholder() && state.selection.anchorVirtual == nil
+	cacheable := !state.virtualParagraphNeedsPlaceholder() && state.selection.anchorVirtual == nil
 	formatted := state.mode == renderedMode && state.chrome.formatBarRect.Height > 0
+	state.preview.bodyFont = state.preferences.BodyFont
 	state.preview.cjkVisualSpacing = state.preferences.CJKVisualSpacing
 	state.preview.punctCompression = state.preferences.EffectivePunctCompression()
 	key := previewLayoutKey{
 		documentID: current.ID, path: current.Path, source: source,
 		width: width, size: readingSize, scale: canvas.PixelScale(), readingTheme: state.preferences.ReadingTheme, night: state.dark, mode: state.mode, editingInline: editingInline,
 		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, formatted: formatted, cjkSpacing: state.preferences.CJKVisualSpacing, punctCompression: state.preferences.EffectivePunctCompression(),
+	}
+	if composing {
+		key.composing = true
+		key.composingText = state.rich.input.String()
+		key.composingStart = marked.Start
+		key.composingEnd = marked.End
 	}
 	if activeTable != nil {
 		key.tableActive = true
@@ -317,7 +331,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		key.codeBlockLines = activeCodeBlockVisualLines(canvas, theme, codeVal, width, readingSize-1, wrap, lineNumbers)
 	}
 	if !cacheable || state.preview.layoutKey != key || state.media.markdownBlocks == nil {
-		if state.tryApplyLocalPreviewPatch(canvas, current, source, width, readingSize, bodyLineHeight, key) {
+		if !composing && state.tryApplyLocalPreviewPatch(canvas, current, source, width, readingSize, bodyLineHeight, key) {
 			state.preview.layoutKey = key
 		} else {
 			tProj := perfTraceStart()

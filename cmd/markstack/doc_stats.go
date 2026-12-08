@@ -256,7 +256,7 @@ func (state *model) statusCaret(target gfx.ID) (line, column int) {
 			}
 		}
 	} else {
-		offset = state.stats.byteAt(committedCaret(current.Editor))
+		offset = min(len(source), current.Editor.ByteOffset(committedCaret(current.Editor)))
 	}
 	return state.stats.caretLocation(offset)
 }
@@ -285,8 +285,13 @@ func (state *model) statusDocumentStats(showSelection bool) string {
 	current := state.session.Current()
 	stats := &state.stats
 	stats.updateSummary(current.Editor.CommittedString())
-	if showSelection && state.local("zh", "en") == "zh" && current.Kind == workspace.MarkdownKind && state.selectedWordCount(stats) >= 0 {
-		return state.statisticsLabel()
+	if showSelection {
+		if selected := state.selectedWordCount(stats); selected >= 0 {
+			if state.local("zh", "en") == "zh" && current.Kind == workspace.MarkdownKind && !current.ReadOnly() {
+				return state.statisticsLabel()
+			}
+			return fmt.Sprintf(state.local("选中 %d / %d 字  |  行 %d", "Sel %d / %d words  |  Ln %d"), selected, stats.wordCount, stats.lines)
+		}
 	}
 	return fmt.Sprintf(state.local("字数 %d  |  行 %d", "Words %d  |  Ln %d"), stats.wordCount, stats.lines)
 }
@@ -375,7 +380,9 @@ func (state *model) selectedWordCount(stats *documentStats) int {
 	} else if state.mode != readMode && !current.Composing() {
 		selection := current.Editor.Selection()
 		if selection.Start < selection.End {
-			selected = stats.selected(stats.byteAt(selection.Start), stats.byteAt(selection.End))
+			startByte := current.Editor.ByteOffset(selection.Start)
+			endByte := current.Editor.ByteOffset(selection.End)
+			selected = stats.selected(startByte, endByte)
 		}
 	}
 	return selected

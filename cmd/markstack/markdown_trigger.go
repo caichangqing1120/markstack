@@ -20,8 +20,8 @@ const m2FencePrefix = "(```|···|、、、|｀｀｀)"
 const m2FenceLanguage = "[a-zA-Z0-9_+.#-]*"
 
 var m2Marker = regexp.MustCompile("^(#{1,6}|[-*]|1\\.|>|--[-]?|`{1,2}|·{1,2}|、{1,2}|｀{1,2}|" + m2FencePrefix + m2FenceLanguage + "[ \t]*)$")
-var m2Inline = regexp.MustCompile("\\*\\*([^*\\r\\n]+)\\*\\*|`([^`\\r\\n]+)`")
-var m2HalfBold = regexp.MustCompile("\\*\\*[^*\\r\\n]+\\*$")
+var m2Inline = regexp.MustCompile("\\*\\*([^*\\r\\n]+)\\*\\*|`([^`\\r\\n]+)`|~~([^~\\r\\n]+)~~|==([^=\\r\\n]+)==|\\$([^$\\r\\n]+)\\$|\\*([^*\\r\\n]+)\\*")
+var m2HalfBold = regexp.MustCompile("(\\*\\*[^*\\r\\n]+\\*|~~[^~\\r\\n]+~|==[^=\\r\\n]+=)$")
 
 func normalizeFenceTrigger(value string) (string, bool) { return command.FenceTrigger(value) }
 
@@ -156,7 +156,7 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 		marker, paragraph = "- [ ] ", true
 	}
 	if !paragraph {
-		return false
+		return tryFormattedM2Inline(state, beforeCaret, value, caretByte)
 	}
 	if kind := m2SpaceKind(marker); kind != "" {
 		if !state.stageM2Literal(start, end, marker+suffix, beforeCaret, markdownedit.Paragraph) {
@@ -170,23 +170,27 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 	if caretByte == len(value) && (m2Marker.MatchString(value) || m2HalfBold.MatchString(value)) {
 		return state.stageM2Literal(start, end, value, beforeCaret, markdownedit.Paragraph)
 	}
-	pair := m2Inline.FindAllStringIndex(value[:caretByte], -1)
-	if len(pair) == 0 || pair[len(pair)-1][1] != caretByte {
+	_, _, mathMatch, matched := findM2InlineMatch(value, caretByte)
+	if !matched {
 		return false
 	}
 	next := rich.source[:start] + value + rich.source[end:]
 	var parsed markdown.Document
-	parsed.Parse(next)
+	formulas, _ := parseTechnicalMarkdown(&parsed, next, true)
 	if rich.index >= len(parsed.Blocks) || parsed.Blocks[rich.index].Kind != markdown.Paragraph || parsed.Blocks[rich.index].Start != start || parsed.Blocks[rich.index].End != start+len(value) {
 		return false
 	}
 	blocks := markdownedit.Parse([]byte(next))
+	normalizeRenderedTasks(&parsed, blocks)
 	mapping := renderedMapping(&parsed, blocks)
 	if mapping[rich.index] < 0 {
 		return false
 	}
 	visible := blocks[mapping[rich.index]].Visible
-	if visible == value || !strings.HasSuffix(visible, suffix) {
+	if !strings.HasSuffix(visible, suffix) {
+		return false
+	}
+	if visible == value && !(mathMatch && blockHasInlineFormula(&parsed, formulas, rich.index)) && !blockHasInlineSyntax(next, start) {
 		return false
 	}
 	return state.applyM2Patch(start, end, value, rich.index, utf8.RuneCountInString(visible[:len(visible)-len(suffix)]), beforeCaret, nil)
@@ -276,4 +280,162 @@ func (state *renderedEditor) m2TextResult() app.TextState {
 	result := renderedInputState(state.input)
 	result.Redraw = true
 	return result
+}
+
+func findM2InlineMatch(value string, caretByte int) (start, end int, isMath, ok bool) {
+	if caretByte <= 0 || caretByte > len(value) {
+		return 0, 0, false, false
+	}
+	prefix := value[:caretByte]
+	matches := m2Inline.FindAllStringSubmatchIndex(prefix, -1)
+	if len(matches) == 0 {
+		return 0, 0, false, false
+	}
+	m := matches[len(matches)-1]
+	if m[1] != caretByte {
+		return 0, 0, false, false
+	}
+	ms, me := m[0], m[1]
+	// Groups: 1=**bold**, 2=`code`, 3=~~strike~~, 4===highlight==, 5=$math$, 6=*italic*
+	switch {
+	case m[10] >= 0: // $math$
+		if ms > 0 && prefix[ms-1] == '$' {
+			return 0, 0, false, false
+		}
+		inner := prefix[m[10]:m[11]]
+		if inner == "" || inner[0] == ' ' || inner[0] == '\t' || inner[len(inner)-1] == ' ' || inner[len(inner)-1] == '\t' {
+			return 0, 0, false, false
+		}
+		return ms, me, true, true
+	case m[12] >= 0: // *italic*
+		if ms > 0 && prefix[ms-1] == '*' {
+			return 0, 0, false, false
+		}
+		inner := prefix[m[12]:m[13]]
+		if inner == "" || inner[0] == ' ' || inner[0] == '\t' || inner[len(inner)-1] == ' ' || inner[len(inner)-1] == '\t' {
+			return 0, 0, false, false
+		}
+		return ms, me, false, true
+	case m[6] >= 0: // ~~strike~~
+		if ms > 0 && prefix[ms-1] == '~' {
+			return 0, 0, false, false
+		}
+		inner := prefix[m[6]:m[7]]
+		if inner == "" || inner[0] == ' ' || inner[0] == '\t' || inner[len(inner)-1] == ' ' || inner[len(inner)-1] == '\t' {
+			return 0, 0, false, false
+		}
+		return ms, me, false, true
+	case m[8] >= 0: // ==highlight==
+		if ms > 0 && prefix[ms-1] == '=' {
+			return 0, 0, false, false
+		}
+		inner := prefix[m[8]:m[9]]
+		if inner == "" || inner[0] == ' ' || inner[0] == '\t' || inner[len(inner)-1] == ' ' || inner[len(inner)-1] == '\t' {
+			return 0, 0, false, false
+		}
+		return ms, me, false, true
+	default: // **bold** or `code`
+		return ms, me, false, true
+	}
+}
+
+func blockHasInlineFormula(parsed *markdown.Document, formulas map[*markdown.Span][]inlineFormula, index int) bool {
+	if parsed == nil || len(formulas) == 0 || index < 0 || index >= len(parsed.Blocks) {
+		return false
+	}
+	spans := parsed.Spans(&parsed.Blocks[index])
+	for i := range spans {
+		if len(formulas[&spans[i]]) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func blockHasInlineSyntax(source string, blockStart int) bool {
+	loc := markdownedit.NewLocator([]byte(source))
+	bi := loc.BlockAt(blockStart)
+	if bi < 0 || bi >= len(loc.Blocks) {
+		return false
+	}
+	for _, inl := range loc.Blocks[bi].Inlines {
+		if inl.Kind != "block-marker" {
+			return true
+		}
+	}
+	return false
+}
+
+func tryFormattedM2Inline(state *model, beforeCaret int, value string, caretByte int) bool {
+	rich, current := &state.rich, state.session.Current()
+	if current == nil || state.mode != renderedMode || !rich.active || rich.virtual || rich.input == nil ||
+		rich.source != current.Text() || rich.documentID != current.ID || rich.block.IsCard() {
+		return false
+	}
+	switch rich.block.Kind {
+	case markdownedit.Paragraph, markdownedit.ListItem, markdownedit.Quote, markdownedit.Heading:
+	default:
+		return false
+	}
+	matchStart, matchEnd, mathMatch, matched := findM2InlineMatch(value, caretByte)
+	if !matched {
+		return false
+	}
+	oldVisible := rich.block.Visible
+	if beforeCaret < 0 || beforeCaret > utf8.RuneCountInString(oldVisible) {
+		return false
+	}
+	beforeByte := byteOffsetOfRune(oldVisible, beforeCaret)
+	suffix := value[caretByte:]
+	if matchStart > beforeByte || !strings.HasPrefix(value, oldVisible[:beforeByte]) || !strings.HasSuffix(oldVisible, suffix) || len(oldVisible)-len(suffix) != beforeByte {
+		return false
+	}
+	locator := markdownedit.NewLocator([]byte(rich.source))
+	bi := locator.BlockAt(rich.block.Start)
+	if bi < 0 || bi >= len(locator.Blocks) || locator.Blocks[bi].Visible != oldVisible {
+		return false
+	}
+	srcStart := locator.VisibleToSource(bi, matchStart)
+	srcEnd := locator.VisibleToSourceUpstream(bi, beforeByte)
+	if srcStart < rich.block.Start || srcEnd < srcStart || srcEnd > rich.block.End {
+		return false
+	}
+	for _, inl := range locator.Blocks[bi].Inlines {
+		if inl.Kind == "block-marker" {
+			continue
+		}
+		if srcEnd > inl.Span.Start && srcStart < inl.Span.End {
+			return false
+		}
+	}
+	if visibleLiteralMarkdown(rich.source[srcStart:srcEnd]) != oldVisible[matchStart:beforeByte] {
+		return false
+	}
+	token := value[matchStart:matchEnd]
+	next := rich.source[:srcStart] + token + rich.source[srcEnd:]
+	var parsed markdown.Document
+	formulas, _ := parseTechnicalMarkdown(&parsed, next, true)
+	if rich.index >= len(parsed.Blocks) {
+		return false
+	}
+	blocks := markdownedit.Parse([]byte(next))
+	normalizeRenderedTasks(&parsed, blocks)
+	mapping := renderedMapping(&parsed, blocks)
+	if mapping[rich.index] < 0 {
+		return false
+	}
+	visible := blocks[mapping[rich.index]].Visible
+	if !strings.HasSuffix(visible, suffix) {
+		return false
+	}
+	if visible == value {
+		if !mathMatch || !blockHasInlineFormula(&parsed, formulas, rich.index) {
+			afterLoc := markdownedit.NewLocator([]byte(next))
+			abi := afterLoc.BlockAt(rich.block.Start)
+			if abi < 0 || abi >= len(afterLoc.Blocks) || len(afterLoc.Blocks[abi].Inlines) <= len(locator.Blocks[bi].Inlines) {
+				return false
+			}
+		}
+	}
+	return state.applyM2Patch(srcStart, srcEnd, token, rich.index, utf8.RuneCountInString(visible[:len(visible)-len(suffix)]), beforeCaret, nil)
 }

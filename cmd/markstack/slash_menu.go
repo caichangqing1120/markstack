@@ -35,7 +35,7 @@ func (state *model) slashTargetRange() (int, int, bool) {
 	if current == nil || state.mode != renderedMode || !rich.active || rich.input == nil || rich.source != current.Text() || rich.documentID != current.ID || rich.block.IsCard() {
 		return 0, 0, false
 	}
-	if rich.block.Kind != markdownedit.ListItem && rich.block.Kind != markdownedit.Quote {
+	if rich.block.Kind != markdownedit.Paragraph && rich.block.Kind != markdownedit.ListItem && rich.block.Kind != markdownedit.Quote {
 		return 0, 0, false
 	}
 	start, end := rich.block.Start, rich.block.End
@@ -44,6 +44,15 @@ func (state *model) slashTargetRange() (int, int, bool) {
 	}
 	if start < 0 || end < start || end > len(rich.source) {
 		return 0, 0, false
+	}
+	if !rich.virtual && rich.block.Kind == markdownedit.Paragraph {
+		if start != 0 && rich.source[start-1] != '\n' {
+			return 0, 0, false
+		}
+		end += len(rich.source[end:]) - len(strings.TrimLeft(rich.source[end:], " \t"))
+		if end != len(rich.source) && rich.source[end] != '\r' && rich.source[end] != '\n' {
+			return 0, 0, false
+		}
 	}
 	return start, end, true
 }
@@ -70,9 +79,13 @@ func (state *model) startSlashMenu(shortcut bool) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	value := state.rich.input.String()
+	sel := state.rich.input.Selection()
 	_, _, typedSlash := extractSlashTypedQuery(value)
-	if !shortcut && !typedSlash {
+	if !shortcut && (!typedSlash || sel.Start != sel.End || sel.End != state.rich.input.RuneCount()) {
 		return gfx.EventResult{}
+	}
+	if shortcut && (sel.Start != sel.End || sel.End != state.rich.input.RuneCount()) {
+		typedSlash = false
 	}
 	state.slash = slashMenu{documentID: state.rich.documentID, index: state.rich.index, start: start, rows: 2, columns: 2, typed: typedSlash}
 	state.chrome.headingMenuOpen = false
@@ -180,6 +193,13 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 		return state.openAISlash()
 	}
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+	if current := state.session.Current(); current != nil && state.rich.active && !state.rich.virtual &&
+		state.rich.documentID == current.ID && state.rich.source == current.Text() &&
+		!state.rich.imeState.pendingCross && state.rich.input != nil && state.rich.input.CommittedString() != state.rich.block.Visible {
+		if _, composing := state.rich.input.Composition(); !composing {
+			state.syncRendered(current)
+		}
+	}
 	start, end, ok := state.slashTargetRange()
 	if !ok || state.pendingCompositionFocus() != (gfx.ID{}) {
 		return result
@@ -189,8 +209,14 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 	prefix := ""
 	index := state.rich.index
 	if menu.typed {
-		if beforeText, _, found := extractSlashTypedQuery(state.rich.input.CommittedString()); found && strings.TrimSpace(beforeText) != "" {
-			prefix = beforeText + newline + newline
+		committed := state.rich.input.CommittedString()
+		if beforeText, _, found := extractSlashTypedQuery(committed); found && strings.TrimSpace(beforeText) != "" {
+			rawPrefix, prefixOK := slashRawPrefix(current.Text(), &state.rich, start, committed, beforeText)
+			if !prefixOK {
+				state.slash = slashMenu{}
+				return result
+			}
+			prefix = rawPrefix + newline + newline
 			index++
 		} else if state.rich.block.Kind == markdownedit.ListItem || state.rich.block.Kind == markdownedit.Quote {
 			lineStart := formatLineStart(current.Text(), start)
@@ -247,7 +273,8 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 	case "callout":
 		replacement = "> [!NOTE]" + newline + "> "
 	case "footnote":
-		replacement = "[^1]" + newline + newline + "[^1]: "
+		ref := "[^" + strconv.Itoa(nextFootnoteNumber(current.Text())) + "]"
+		replacement = ref + newline + newline + ref + ": "
 	case "frontmatter":
 		replacement = "---" + newline + "title: " + newline + "tags: []" + newline + "---" + newline + newline
 	case "bullet", "ordered":
@@ -366,4 +393,47 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 			})
 		}
 	}
+}
+
+func slashRawPrefix(source string, rich *renderedEditor, start int, committed, beforeText string) (string, bool) {
+	if rich.virtual || (rich.block.Start >= 0 && rich.block.End <= len(source) && source[rich.block.Start:rich.block.End] == rich.block.Visible) {
+		return beforeText, true
+	}
+	if rich.block.Visible != committed || start < 0 || rich.block.End < start || rich.block.End > len(source) {
+		return "", false
+	}
+	locator := markdownedit.NewLocator([]byte(source))
+	bi := locator.BlockAt(rich.block.Start)
+	if bi < 0 || bi >= len(locator.Blocks) || locator.Blocks[bi].Visible != committed {
+		return "", false
+	}
+	slashStart := locator.VisibleToSource(bi, len(beforeText))
+	slashEnd := locator.VisibleToSourceUpstream(bi, len(committed))
+	if slashStart < start || slashEnd < slashStart || slashEnd > rich.block.End {
+		return "", false
+	}
+	return source[start:slashStart] + source[slashEnd:rich.block.End], true
+}
+
+func nextFootnoteNumber(source string) int {
+	maxNum := 0
+	for i := 0; i+3 < len(source); i++ {
+		if source[i] != '[' || source[i+1] != '^' {
+			continue
+		}
+		j := i + 2
+		if j >= len(source) || source[j] < '1' || source[j] > '9' {
+			continue
+		}
+		for j < len(source) && source[j] >= '0' && source[j] <= '9' {
+			j++
+		}
+		if j < len(source) && source[j] == ']' {
+			if n, err := strconv.Atoi(source[i+2 : j]); err == nil && n > maxNum {
+				maxNum = n
+			}
+			i = j
+		}
+	}
+	return maxNum + 1
 }

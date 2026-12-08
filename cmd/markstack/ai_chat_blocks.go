@@ -203,20 +203,22 @@ func (state *model) paintAIChatReasoning(canvas *gfx.Canvas, palette colors, vie
 	expanded := aiReasonExpanded(message)
 	toggleLabel := state.local("思考过程", "Reasoning")
 	toggleRect := ui.Rect{X: line.X, Y: line.Y, Width: line.Width, Height: 22}
-	id := aiChatReasonToggleIDs.At(index)
-	if canvas.Hovered() == id || canvas.FocusVisible() == id {
-		canvas.Rounded(toggleRect, radiusSM, palette.hover)
-	}
-	chevron := icons.ChevronRight
-	if expanded {
-		chevron = icons.ChevronDown
-	}
-	canvas.DrawIcon(chevron, ui.Rect{X: toggleRect.X + 4, Y: toggleRect.Y + 4, Width: 13, Height: 13}, palette.muted)
-	canvas.Label(toggleLabel, ui.Rect{X: toggleRect.X + 20, Y: toggleRect.Y, Width: toggleRect.Width - 24, Height: 22}, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightMedium, Color: palette.muted})
-	canvas.HitWithOptions(id, toggleRect, toggleLabel, gfx.HitOptions{Role: gfx.RoleButton, Expanded: expanded})
-	if canvas.Clicked(id) {
-		message.reasoningExpanded = !expanded
-		state.invalidator.Invalidate()
+	if toggleRect.Bottom() >= viewport.Y && toggleRect.Y <= viewport.Bottom() {
+		id := aiChatReasonToggleIDs.At(index)
+		if canvas.Hovered() == id || canvas.FocusVisible() == id {
+			canvas.Rounded(toggleRect, radiusSM, palette.hover)
+		}
+		chevron := icons.ChevronRight
+		if expanded {
+			chevron = icons.ChevronDown
+		}
+		canvas.DrawIcon(chevron, ui.Rect{X: toggleRect.X + 4, Y: toggleRect.Y + 4, Width: 13, Height: 13}, palette.muted)
+		canvas.Label(toggleLabel, ui.Rect{X: toggleRect.X + 20, Y: toggleRect.Y, Width: toggleRect.Width - 24, Height: 22}, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightMedium, Color: palette.muted})
+		canvas.HitWithOptions(id, toggleRect, toggleLabel, gfx.HitOptions{Role: gfx.RoleButton, Expanded: expanded})
+		if canvas.Clicked(id) {
+			message.reasoningExpanded = !expanded
+			state.invalidator.Invalidate()
+		}
 	}
 	used := float32(24)
 	if !expanded {

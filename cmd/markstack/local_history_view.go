@@ -221,15 +221,23 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 		const lineH = float32(20)
 		var lineCount int
 		if h.showFull {
-			lines := strings.Split(strings.ReplaceAll(h.previewText, "\r\n", "\n"), "\n")
+			if h.previewLines == nil {
+				h.previewLines = strings.Split(strings.ReplaceAll(h.previewText, "\r\n", "\n"), "\n")
+			}
+			lines := h.previewLines
 			lineCount = len(lines)
 			h.diffExtent = max(0, float32(lineCount)*lineH+12-h.diffRect.Height)
 			h.diffScroll = max(0, min(h.diffScroll, h.diffExtent))
 			canvas.Clip(h.diffRect)
-			for i, line := range lines {
+			startLine := max(0, int((h.diffScroll-6)/lineH))
+			for i := startLine; i < len(lines); i++ {
+				line := lines[i]
 				y := h.diffRect.Y + 6 + float32(i)*lineH - h.diffScroll
-				if y+lineH < h.diffRect.Y || y > h.diffRect.Y+h.diffRect.Height {
+				if y+lineH < h.diffRect.Y {
 					continue
+				}
+				if y > h.diffRect.Y+h.diffRect.Height {
+					break
 				}
 				if line != "" && !utf8.ValidString(line) {
 					continue
@@ -244,10 +252,15 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 			h.diffExtent = max(0, float32(lineCount)*lineH+12-h.diffRect.Height)
 			h.diffScroll = max(0, min(h.diffScroll, h.diffExtent))
 			canvas.Clip(h.diffRect)
-			for i, dl := range h.diff.Lines {
+			startDiff := max(0, int((h.diffScroll-6)/lineH))
+			for i := startDiff; i < len(h.diff.Lines); i++ {
+				dl := h.diff.Lines[i]
 				y := h.diffRect.Y + 6 + float32(i)*lineH - h.diffScroll
-				if y+lineH < h.diffRect.Y || y > h.diffRect.Y+h.diffRect.Height {
+				if y+lineH < h.diffRect.Y {
 					continue
+				}
+				if y > h.diffRect.Y+h.diffRect.Height {
+					break
 				}
 				rowRect := ui.Rect{X: h.diffRect.X + 1, Y: y, Width: h.diffRect.Width - 2, Height: lineH}
 				sign := " "

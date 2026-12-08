@@ -25,6 +25,8 @@ type aiGhostState struct {
 	seq        uint64
 	cancel     context.CancelFunc
 	debounce   *time.Timer
+	failures   int
+	nextAfter  time.Time
 }
 
 func (state *model) clearAIGhost() {
@@ -68,6 +70,10 @@ func (state *model) currentGhostCaretByte() (int, bool) {
 		if sel.Start != sel.End || sel.End != state.rich.input.RuneCount() {
 			return 0, false
 		}
+		if state.rich.virtual {
+			pos := state.rich.virtualBlock.end - len(state.rich.virtualBlock.suffix)
+			return max(0, min(len(committed), pos)), true
+		}
 		return state.rich.block.End, true
 	}
 	return 0, false
@@ -91,6 +97,9 @@ func (state *model) onEditorTypingForGhost() {
 		return
 	}
 	if _, ok := state.currentGhostCaretByte(); !ok {
+		return
+	}
+	if !state.ai.ghost.nextAfter.IsZero() && time.Now().Before(state.ai.ghost.nextAfter) {
 		return
 	}
 	state.ai.ghost.seq++
@@ -143,18 +152,46 @@ func (state *model) requestAIGhostCompletion() bool {
 		stop := context.AfterFunc(lifetime, cancel)
 		defer stop()
 		var out strings.Builder
+		stoppedEarly := false
+		runeCount := 0
 		err := aiclient.StreamChat(ctx, cfg, req, func(delta string) {
+			if stoppedEarly {
+				return
+			}
+			if nl := strings.IndexAny(delta, "\r\n"); nl >= 0 {
+				out.WriteString(delta[:nl])
+				stoppedEarly = true
+				cancel()
+				return
+			}
 			out.WriteString(delta)
+			runeCount += utf8.RuneCountInString(delta)
+			if runeCount >= 96 {
+				stoppedEarly = true
+				cancel()
+			}
 		})
-		if err != nil || ctx.Err() != nil {
+		if !stoppedEarly && (err != nil || ctx.Err() != nil) {
+			if err != nil && lifetime.Err() == nil && ctx.Err() == nil {
+				_ = state.dispatchUIAsync(context.Background(), func() {
+					if state.ai.ghost.seq != seq {
+						return
+					}
+					state.ai.ghost.failures = min(state.ai.ghost.failures+1, 6)
+					backoff := min(60*time.Second, time.Second<<state.ai.ghost.failures)
+					state.ai.ghost.nextAfter = time.Now().Add(backoff)
+				})
+			}
 			return
 		}
 		suggestion := cleanGhostSuggestion(out.String())
-		if suggestion == "" {
-			return
-		}
 		_ = state.dispatchUIAsync(context.Background(), func() {
-			if state.ai.ghost.seq != seq || !state.labEnabled(labGhostText) || !state.ai.aiEnabled() {
+			if state.ai.ghost.seq != seq {
+				return
+			}
+			state.ai.ghost.failures = 0
+			state.ai.ghost.nextAfter = time.Time{}
+			if suggestion == "" || !state.labEnabled(labGhostText) || !state.ai.aiEnabled() {
 				return
 			}
 			cur := state.session.Current()
@@ -280,6 +317,8 @@ func (state *model) onAIGhostKey(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	if (event.Text == "\\" || event.Key == gfx.KeySpace) && event.Modifiers == gfx.ModifierAlt && state.labEnabled(labGhostText) && state.ai.aiEnabled() {
+		state.ai.ghost.failures = 0
+		state.ai.ghost.nextAfter = time.Time{}
 		if state.requestAIGhostCompletion() {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}

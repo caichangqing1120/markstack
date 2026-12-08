@@ -94,7 +94,11 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		anchor, ok = state.source.CaretBounds()
 	case richInputID:
 		rich := &state.rich
-		if state.mode != renderedMode || !rich.active || rich.input == nil || state.selection.active || rich.block.Kind != markdownedit.Paragraph || rich.virtualBlock.literal {
+		allowedKind := rich.block.Kind == markdownedit.Paragraph ||
+			rich.block.Kind == markdownedit.ListItem ||
+			rich.block.Kind == markdownedit.Quote ||
+			rich.block.Kind == markdownedit.Heading
+		if state.mode != renderedMode || !rich.active || rich.input == nil || state.selection.active || !allowedKind || rich.virtualBlock.literal {
 			return
 		}
 		selection = rich.input.Selection()

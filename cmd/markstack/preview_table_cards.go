@@ -404,7 +404,7 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 		(nb.Kind == markdownedit.ListItem && rb.Kind == markdown.Item)) {
 		return false
 	}
-	if (ri < len(state.preview.displayMath) && state.preview.displayMath[ri]) || markdownCard(rb) || state.preview.blocks[ri].lazyPending {
+	if state.preview.displayMath[ri] || markdownCard(rb) || state.preview.blocks[ri].lazyPending {
 		return false
 	}
 	spans := state.parsed.Spans(rb)

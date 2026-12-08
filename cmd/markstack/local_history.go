@@ -20,21 +20,22 @@ var (
 )
 
 type localHistoryModal struct {
-	open        bool
-	filePath    string
-	entries     []session.SnapshotEntry
-	selected    int
-	scroll      float32
-	listExtent  float32
-	listRect    ui.Rect
-	diffRect    ui.Rect
-	diffScroll  float32
-	diffExtent  float32
-	showFull    bool
-	previewID   string
-	previewDoc  string
-	previewText string
-	diff        historydiff.DiffResult
+	open         bool
+	filePath     string
+	entries      []session.SnapshotEntry
+	selected     int
+	scroll       float32
+	listExtent   float32
+	listRect     ui.Rect
+	diffRect     ui.Rect
+	diffScroll   float32
+	diffExtent   float32
+	showFull     bool
+	previewID    string
+	previewDoc   string
+	previewText  string
+	previewLines []string
+	diff         historydiff.DiffResult
 }
 
 func (state *persistenceState) recordLocalSnapshot(doc *session.Document) {
@@ -101,7 +102,7 @@ func (state *model) deleteLocalSnapshot(index int) {
 func (state *model) syncLocalHistoryPreview() {
 	h := &state.panels.localHistory
 	if !h.open || len(h.entries) == 0 || h.selected < 0 || h.selected >= len(h.entries) {
-		h.previewID, h.previewText, h.diff = "", "", historydiff.DiffResult{}
+		h.previewID, h.previewText, h.previewLines, h.diff = "", "", nil, historydiff.DiffResult{}
 		return
 	}
 	entry := h.entries[h.selected]
@@ -114,12 +115,13 @@ func (state *model) syncLocalHistoryPreview() {
 	}
 	raw, err := state.persistence.snapshots.Load(h.filePath, entry.ID)
 	if err != nil {
-		h.previewID, h.previewText, h.previewDoc, h.diff = entry.ID, "", curText, historydiff.DiffResult{}
+		h.previewID, h.previewText, h.previewLines, h.previewDoc, h.diff = entry.ID, "", nil, curText, historydiff.DiffResult{}
 		return
 	}
 	snapText := strings.TrimPrefix(string(raw), "\ufeff")
 	h.previewID = entry.ID
 	h.previewText = snapText
+	h.previewLines = nil
 	h.previewDoc = curText
 	h.diff = historydiff.DiffLines(snapText, curText)
 }
@@ -147,7 +149,7 @@ func (state *model) restoreLocalSnapshot(index int) bool {
 	if strings.HasPrefix(before, "\ufeff") {
 		start = len("\ufeff")
 	}
-	textValue := rawText
+	textValue := normalizeSourceNewlines(rawText, cur.Newline())
 	beforeRune := utf8.RuneCountInString(before[:start])
 	beforeRange := text.Range{Start: beforeRune, End: beforeRune}
 	if err := cur.ApplyPatches([]session.Patch{{Start: start, End: len(before), Text: textValue}}, beforeRange, beforeRange); err != nil {

@@ -569,7 +569,17 @@ func (state *model) updateErrorSummary() (title, detail string) {
 	case errors.Is(panel.err, updater.ErrNoRelease):
 		return local("当前更新通道暂无发布版本", "No releases in this channel yet"), ""
 	case errors.Is(panel.err, updater.ErrAllSourcesFailed):
-		return local("CNB 与 GitHub 双源均连接失败，请检查网络后重试", "Both CNB and GitHub update sources failed"), local("请检查网络连接或代理配置后重试", "Check your internet connection or proxy and retry")
+		lower := strings.ToLower(panel.err.Error())
+		switch {
+		case strings.Contains(lower, "proxyconnect") || strings.Contains(lower, "socks"):
+			return local("代理连接更新源失败，请检查系统代理状态", "Update failed through proxy"), local("CNB 与 GitHub 双源均未通过代理连通，请检查代理软件是否正常运行", "Both CNB and GitHub failed via the configured proxy")
+		case strings.Contains(lower, "lookup ") || strings.Contains(lower, "no such host"):
+			return local("更新源域名解析失败，请检查网络或代理", "Couldn't resolve update hosts"), local("CNB 与 GitHub 双源均无法解析域名，请检查 DNS 或系统代理设置", "DNS lookup failed for both CNB and GitHub; check network or system proxy")
+		case strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded"):
+			return local("连接 CNB 与 GitHub 更新源均超时", "Both CNB and GitHub update sources timed out"), local("请检查网络连接或系统代理配置后重试", "Check your internet connection or system proxy and retry")
+		default:
+			return local("CNB 与 GitHub 双源均连接失败，请检查网络后重试", "Both CNB and GitHub update sources failed"), local("请检查网络连接或系统代理配置后重试", "Check your internet connection or system proxy and retry")
+		}
 	case panel.err != nil:
 		raw := panel.err.Error()
 		lower := strings.ToLower(raw)

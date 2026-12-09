@@ -16,6 +16,7 @@ import (
 
 	"github.com/vivaui/viva/update"
 	"markstack/internal/buildinfo"
+	"markstack/internal/sysproxy"
 )
 
 const (
@@ -132,10 +133,14 @@ func New(config Config) (*Client, error) {
 	if !allowDelta {
 		current = "0.0.0"
 	}
+	httpClient := config.HTTP
+	if httpClient == nil {
+		httpClient = sysproxy.NewHTTPClient(0)
+	}
 	newVivaClient := func(targetFeedURL string) (*update.Client, error) {
 		return update.New(update.Config{
 			Current: current, App: buildinfo.AppID, Channel: config.Channel,
-			FeedURL: targetFeedURL, PublicKeys: []ed25519.PublicKey{key}, HTTP: config.HTTP,
+			FeedURL: targetFeedURL, PublicKeys: []ed25519.PublicKey{key}, HTTP: httpClient,
 		})
 	}
 	primaryViva, err := newVivaClient(feedURL)
@@ -201,7 +206,7 @@ func New(config Config) (*Client, error) {
 	return &Client{
 		source:         preferredSource,
 		endpoints:      endpoints,
-		httpClient:     config.HTTP,
+		httpClient:     httpClient,
 		version:        config.Version,
 		channel:        config.Channel,
 		directory:      directory,

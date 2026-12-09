@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"markstack/internal/sysproxy"
 )
 
 const maxReleaseNotesBytes = 64 << 10
@@ -24,7 +26,7 @@ func (client *Client) fetchReleaseNotes(ctx context.Context, version, notesURL, 
 		notesTimeout = client.attemptTimeout
 	}
 	if httpCli == nil {
-		httpCli = &http.Client{Timeout: notesTimeout}
+		httpCli = sysproxy.NewHTTPClient(notesTimeout)
 	}
 
 	// 1. Primary + Mirror: try rewritten NotesURL on active source first, then secondary mirror, then raw NotesURL.

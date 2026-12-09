@@ -368,10 +368,11 @@ func (m menuBarController) themeMenuOptions() []markdownMenuItem {
 	}
 	if custom := state.workspaceCustomThemes(); len(custom) > 0 {
 		items = append(items, markdownMenuItem{})
+		baseOffset := 2 + len(readingThemeSpecs)
 		for index, ct := range custom {
 			ctKey := ct.Key
 			items = append(items, (markdownMenuItem{
-				option: components.DropdownMenuItem{ID: themeMenuItems.At(index + 8), Label: ct.Name},
+				option: components.DropdownMenuItem{ID: themeMenuItems.At(index + baseOffset), Label: ct.Name},
 				action: func() { reg.setReadingTheme(ctKey) },
 			}).checked(state.preferences.ReadingTheme == ctKey))
 		}

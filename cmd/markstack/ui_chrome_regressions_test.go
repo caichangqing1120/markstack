@@ -844,14 +844,6 @@ func TestP2FormatMenuIconBlockingOverlaySearchCancelAndPlainIMECommitCRLF(t *tes
 
 func TestFileMenuSubmenuHitTestingBackdropDismissAndEscapeRelease(t *testing.T) {
 	ws := t.TempDir()
-	tplDir := filepath.Join(ws, ".markstack", "templates")
-	if err := os.MkdirAll(tplDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tplDir, "sprint.md"), []byte("# Sprint\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
 	state.chrome.nativeMenuActive = false
@@ -862,171 +854,52 @@ func TestFileMenuSubmenuHitTestingBackdropDismissAndEscapeRelease(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	// (a) Open File menu -> More Templates & Daily submenu, then click a sibling parent-menu item below (menuSettingsID).
-	// Previously deadlocked by TrapFocus(fileSubmenuScope).
+	// (a) Single-level File menu exposes core items + inline template pills with zero flyout submenus,
+	// and clicking menuSettingsID opens Settings cleanly.
 	clickID(t, driver, fileMenuID)
-	clickID(t, driver, menuTemplatesSubID)
-	if !state.chrome.fileMenuOpen || !state.chrome.fileMenuSub.IsOpen(menuTemplatesSubID) {
-		t.Fatalf("expected templates submenu open, open=%v sub=%v", state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
+	if !state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() {
+		t.Fatalf("expected single-level file menu open without submenus, open=%v sub=%v", state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
 	}
-	if _, ok := findHitBounds(driver, menuDailyTemplateID); !ok {
-		t.Fatal("expected menuDailyTemplateID in templates submenu")
+	for _, id := range []gfx.ID{menuNewID, menuDailyNoteID, noteTemplateID, proposalTemplateID, openFileID, openFolderID, recentMenuID, saveID, saveAsID, menuHistoryID, splitModeID, mediaMenuID, menuVaultHealthID, menuSettingsID} {
+		if _, ok := findHitBounds(driver, id); !ok {
+			t.Fatalf("expected %v in single-level File menu", id)
+		}
+	}
+	for _, obsolete := range []gfx.ID{menuTemplatesSubID, menuMoreExportSubID} {
+		if _, ok := findHitBounds(driver, obsolete); ok {
+			t.Fatalf("unexpected legacy submenu trigger %v in slimmed File menu", obsolete)
+		}
 	}
 	clickID(t, driver, menuSettingsID)
-	if !state.settingsOpen || state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() {
-		t.Fatalf("clicking sibling parent item while submenu open failed: settings=%v menuOpen=%v sub=%v",
-			state.settingsOpen, state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
+	if !state.settingsOpen || state.chrome.fileMenuOpen {
+		t.Fatalf("clicking menuSettingsID failed: settings=%v menuOpen=%v", state.settingsOpen, state.chrome.fileMenuOpen)
 	}
 	state.dismissSettings()
 
-	// (b) Open File menu -> More Export & Publish submenu, then click outside on fileMenuBackdropID.
-	clickID(t, driver, fileMenuID)
-	clickID(t, driver, menuMoreExportSubID)
-	if !state.chrome.fileMenuOpen || !state.chrome.fileMenuSub.IsOpen(menuMoreExportSubID) {
-		t.Fatalf("expected export submenu open, open=%v sub=%v", state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
-	}
-	if err := driver.Click(1190, 770); err != nil {
-		t.Fatal(err)
-	}
-	if state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() {
-		t.Fatalf("outside click did not dismiss submenu and File menu: menuOpen=%v sub=%v",
-			state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
-	}
-
-	// (c) Real OS Escape press+release (KeyDown + KeyUp) closes ONLY the open submenu first,
-	// leaving fileMenuOpen == true; second Escape (KeyDown + KeyUp) closes fileMenuOpen.
-	clickID(t, driver, fileMenuID)
-	clickID(t, driver, menuTemplatesSubID)
-	if !state.chrome.fileMenuSub.IsOpen(menuTemplatesSubID) {
-		t.Fatal("expected templates submenu open before Escape")
-	}
-	if err := driver.KeyDown(gfx.KeyEscape, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := driver.KeyUp(gfx.KeyEscape, ""); err != nil {
-		t.Fatal(err)
-	}
-	if !state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() || driver.Snapshot().Focused != menuTemplatesSubID {
-		t.Fatalf("first Escape KeyDown+KeyUp should close only submenu: menuOpen=%v sub=%v focus=%v",
-			state.chrome.fileMenuOpen, state.chrome.fileMenuSub, driver.Snapshot().Focused)
-	}
-	// ArrowRight (KeyDown+KeyUp) opens submenu and focuses its first item; ArrowLeft (KeyDown+KeyUp) closes submenu without double-firing.
-	if err := driver.KeyDown(gfx.KeyRight, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := driver.KeyUp(gfx.KeyRight, ""); err != nil {
-		t.Fatal(err)
-	}
-	if !state.chrome.fileMenuSub.IsOpen(menuTemplatesSubID) || driver.Snapshot().Focused != menuDailyTemplateID {
-		t.Fatalf("ArrowRight KeyDown+KeyUp did not focus menuDailyTemplateID: sub=%v focus=%v",
-			state.chrome.fileMenuSub, driver.Snapshot().Focused)
-	}
-	if err := driver.KeyDown(gfx.KeyLeft, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := driver.KeyUp(gfx.KeyLeft, ""); err != nil {
-		t.Fatal(err)
-	}
-	if !state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() || driver.Snapshot().Focused != menuTemplatesSubID {
-		t.Fatalf("ArrowLeft KeyDown+KeyUp failed: menuOpen=%v sub=%v focus=%v",
-			state.chrome.fileMenuOpen, state.chrome.fileMenuSub, driver.Snapshot().Focused)
-	}
-	if err := driver.KeyDown(gfx.KeyEscape, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := driver.KeyUp(gfx.KeyEscape, ""); err != nil {
-		t.Fatal(err)
-	}
-	if state.chrome.fileMenuOpen {
-		t.Fatal("second Escape KeyDown+KeyUp did not close File menu")
-	}
-
-	// (d) Hovering vertically onto a sibling parent row or outside onto backdrop closes the open submenu,
-	// while diagonal motion into the 28px trailing aim strip keeps it open until horizontal exit onto the row body.
-	clickID(t, driver, fileMenuID)
-	clickID(t, driver, menuTemplatesSubID)
-	openFolderHit, ok := findHitBounds(driver, openFolderID)
-	if !ok {
-		t.Fatal("missing openFolderID hit")
-	}
-	aimX := state.chrome.fileMenuRect.X + state.chrome.fileMenuRect.Width - 12
-	aimY := openFolderHit.Bounds.Y + openFolderHit.Bounds.Height/2
-	if err := driver.Move(aimX, aimY); err != nil {
-		t.Fatal(err)
-	}
-	if !state.chrome.fileMenuSub.IsOpen(menuTemplatesSubID) {
-		t.Fatal("diagonal move into 28px trailing aim strip of openFolderID prematurely closed submenu")
-	}
-	if err := driver.Move(openFolderHit.Bounds.X+24, aimY); err != nil {
-		t.Fatal(err)
-	}
-	if state.chrome.fileMenuSub.IsAnyOpen() || !state.chrome.fileMenuOpen {
-		t.Fatalf("horizontal move left out of aim strip onto openFolderID body did not close submenu: menuOpen=%v sub=%v",
-			state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
-	}
-
-	// Stationary pointer resting on openFolderID must NOT kill a keyboard-opened submenu!
-	if err := driver.KeyDown(gfx.KeyUp, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := driver.KeyUp(gfx.KeyUp, ""); err != nil {
-		t.Fatal(err)
-	}
-	// Navigate up to menuTemplatesSubID while pointer remains stationary over openFolderID.
-	for range 8 {
-		if driver.Snapshot().Focused == menuTemplatesSubID {
-			break
-		}
-		if err := driver.KeyDown(gfx.KeyUp, ""); err != nil {
-			t.Fatal(err)
-		}
-		if err := driver.KeyUp(gfx.KeyUp, ""); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if driver.Snapshot().Focused != menuTemplatesSubID {
-		t.Fatalf("expected keyboard navigation to reach menuTemplatesSubID, focused=%v", driver.Snapshot().Focused)
-	}
-	if err := driver.KeyDown(gfx.KeyRight, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := driver.KeyUp(gfx.KeyRight, ""); err != nil {
-		t.Fatal(err)
-	}
-	if !state.chrome.fileMenuSub.IsOpen(menuTemplatesSubID) || driver.Snapshot().Focused != menuDailyTemplateID {
-		t.Fatalf("stationary pointer on openFolderID killed keyboard-opened submenu: sub=%v focus=%v",
-			state.chrome.fileMenuSub, driver.Snapshot().Focused)
-	}
-	if _, ok := findHitBounds(driver, menuDailyTemplateID); !ok {
-		t.Fatal("expected menuDailyTemplateID hit while stationary pointer rests on openFolderID")
-	}
-
-	// Clicking topbar fileMenuID anchor bounds while submenu is open dismisses both submenu and File menu cleanly.
-	fileAnchor := state.chrome.fileMenuAnchor
-	if err := driver.Click(fileAnchor.X+fileAnchor.Width/2, fileAnchor.Y+fileAnchor.Height/2); err != nil {
-		t.Fatal(err)
-	}
-	if state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() {
-		t.Fatalf("clicking topbar fileMenuID anchor while submenu open did not dismiss cleanly: menuOpen=%v sub=%v",
-			state.chrome.fileMenuOpen, state.chrome.fileMenuSub)
-	}
-
-	// (e) Every topbar menu trigger dismisses cleanly via outside click and Escape KeyDown+KeyUp.
-	for _, trigger := range []gfx.ID{paragraphMenuID, formatMenuID, viewMenuID, themeMenuID, helpMenuID, topExportMenuID} {
+	// (b) Both unified topbar popover triggers (fileMenuID and topExportMenuID) dismiss cleanly
+	// via outside backdrop click, anchor re-click, and real OS Escape KeyDown+KeyUp.
+	for _, trigger := range []gfx.ID{fileMenuID, topExportMenuID} {
 		clickID(t, driver, trigger)
-		if trigger == topExportMenuID {
-			if !state.chrome.fileMenuOpen || !state.chrome.topExportOpen {
-				t.Fatal("topExportMenuID did not open")
-			}
-		} else if state.chrome.formatMenu.trigger != trigger {
-			t.Fatalf("trigger %v did not open markdown menu", trigger)
+		wantExport := trigger == topExportMenuID
+		if !state.chrome.fileMenuOpen || state.chrome.topExportOpen != wantExport {
+			t.Fatalf("trigger %v did not open expected popover: open=%v export=%v", trigger, state.chrome.fileMenuOpen, state.chrome.topExportOpen)
 		}
 		if err := driver.Click(1190, 770); err != nil {
 			t.Fatal(err)
 		}
-		if state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero() {
-			t.Fatalf("outside click did not close menu %v", trigger)
+		if state.chrome.fileMenuOpen {
+			t.Fatalf("outside click did not dismiss popover for %v", trigger)
 		}
+
+		clickID(t, driver, trigger)
+		anchor := state.chrome.fileMenuAnchor
+		if err := driver.Click(anchor.X+anchor.Width/2, anchor.Y+anchor.Height/2); err != nil {
+			t.Fatal(err)
+		}
+		if state.chrome.fileMenuOpen {
+			t.Fatalf("clicking anchor did not dismiss popover for %v", trigger)
+		}
+
 		clickID(t, driver, trigger)
 		if err := driver.KeyDown(gfx.KeyEscape, ""); err != nil {
 			t.Fatal(err)
@@ -1034,8 +907,8 @@ func TestFileMenuSubmenuHitTestingBackdropDismissAndEscapeRelease(t *testing.T) 
 		if err := driver.KeyUp(gfx.KeyEscape, ""); err != nil {
 			t.Fatal(err)
 		}
-		if state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero() {
-			t.Fatalf("Escape KeyDown+KeyUp did not close menu %v", trigger)
+		if state.chrome.fileMenuOpen || driver.Snapshot().Focused != trigger {
+			t.Fatalf("Escape KeyDown+KeyUp did not close popover %v and restore focus: open=%v focus=%v", trigger, state.chrome.fileMenuOpen, driver.Snapshot().Focused)
 		}
 	}
 }
@@ -1049,9 +922,12 @@ func TestEmptyDisplayMathAndMermaidPlaceholdersVsUnsupportedFallback(t *testing.
 	}
 	clickID(t, driver, renderedModeID)
 
-	// 1. Insert empty math block via Paragraph menu -> 公式块 ("$$\n\n$$").
-	clickID(t, driver, paragraphMenuID)
-	clickID(t, driver, paragraphItems.At(10))
+	// 1. Insert empty math block via command registry -> 公式块 ("$$\n\n$$").
+	state.cmdReg().execute(cmdIDFormatMathBlock)
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
 	if !state.codeBlock.active {
 		t.Fatal("expected newly inserted math block to be active")
 	}
@@ -1205,12 +1081,20 @@ func TestMenuIconsUniquenessAcrossAllMenus(t *testing.T) {
 	}
 	assertUniqueFileMenuEntries(t, "FileMenu", fileEntries)
 
-	// 3. File submenus
-	assertUniqueFileMenuEntries(t, "FileSubmenu(Templates)", ctrl.buildFileSubmenuEntries(menuTemplatesSubID))
-	assertUniqueFileMenuEntries(t, "FileSubmenu(MoreExport)", ctrl.buildFileSubmenuEntries(menuMoreExportSubID))
+	// 3. Slimmed single-level File menu has zero flyout submenus
+	if got := ctrl.buildFileSubmenuEntries(menuTemplatesSubID); len(got) != 0 {
+		t.Fatalf("expected zero template submenu entries, got %d", len(got))
+	}
+	if got := ctrl.buildFileSubmenuEntries(menuMoreExportSubID); len(got) != 0 {
+		t.Fatalf("expected zero export submenu entries, got %d", len(got))
+	}
 
-	// 4. Top-Right Export menu (12 icon items)
-	topExportEntries := ctrl.buildTopExportMenuEntries()
+	// 4. Visual Export Card (3 top tactile format tiles + list rows)
+	topExportEntries := append([]fileMenuEntry{
+		reg.fileEntry(topExportPDFID, cmdIDFileExportPDF),
+		reg.fileEntry(topExportDOCXID, cmdIDFileExportDOCX),
+		reg.fileEntry(topExportHTMLID, cmdIDFileExportHTML),
+	}, ctrl.buildTopExportMenuEntries()...)
 	assertUniqueFileMenuEntries(t, "TopExportMenu", topExportEntries)
 
 	// 5. Help menu

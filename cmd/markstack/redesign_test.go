@@ -46,7 +46,7 @@ func TestRedesignAppearancePopoverControls(t *testing.T) {
 
 	if !state.dark || state.preferences.ReadingTheme != "parchment" || state.readingSize() != 18 ||
 		state.preferences.LineSpacing != "relaxed" || state.preferences.EditorWidth != "wide" ||
-		!state.preferences.TypewriterMode || !state.preferences.FocusMode || !state.preferences.HideFormatBar {
+		!state.preferences.TypewriterMode || !state.preferences.FocusMode || state.preferences.HideFormatBar {
 		t.Fatalf("appearance popover preferences did not apply: dark=%v prefs=%+v", state.dark, state.preferences)
 	}
 
@@ -123,14 +123,24 @@ func TestRedesignStatusBarStatsPopoverAndActiveModeChips(t *testing.T) {
 		t.Fatal("Escape did not dismiss stats popover")
 	}
 
-	// Collapse toolbar via collapse button and restore via status bar chip
-	clickID(t, driver, formatCollapseID)
+	// v1.2.7 default HideFormatBar == true starts collapsed with quiet restore chip in footer.
 	if !state.preferences.HideFormatBar || !m3HasHit(driver, statusFormatRestoreID) {
-		t.Fatal("toolbar collapse did not surface restore chip in status bar")
+		t.Fatal("default hidden toolbar should surface restore chip in status bar")
 	}
 	clickID(t, driver, statusFormatRestoreID)
 	if state.preferences.HideFormatBar || state.chrome.formatBarRect.Height == 0 {
 		t.Fatal("status restore chip did not restore formatting toolbar")
+	}
+	// Collapse toolbar via collapse button and toggle via Primary+Shift+M (ViewFormatBar).
+	clickID(t, driver, formatCollapseID)
+	if !state.preferences.HideFormatBar || !m3HasHit(driver, statusFormatRestoreID) {
+		t.Fatal("toolbar collapse did not surface restore chip in status bar")
+	}
+	if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'm'); err != nil || !handled || state.preferences.HideFormatBar {
+		t.Fatalf("ViewFormatBar shortcut did not show toolbar: handled=%v err=%v hidden=%v", handled, err, state.preferences.HideFormatBar)
+	}
+	if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'm'); err != nil || !handled || !state.preferences.HideFormatBar {
+		t.Fatalf("ViewFormatBar shortcut did not hide toolbar: handled=%v err=%v hidden=%v", handled, err, state.preferences.HideFormatBar)
 	}
 
 	// Active Focus / Typewriter mode chips appear only when enabled and toggle off on click
@@ -494,4 +504,62 @@ func TestRedesignExpandedSlashCommands(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRedesignInPaperTOCAndNarrowFloatingPopover(t *testing.T) {
+	state, driver := testDriver(t)
+	t.Cleanup(state.shutdownBackground)
+	state.session.Current().Replace("# 第一章\n\n导语内容。\n\n## 第二节\n\n细节内容。\n\n## 第三节\n\n总结。\n")
+	state.outline = false
+	if err := driver.Resize(1400, 820); err != nil {
+		t.Fatal(err)
+	}
+	// Wide editor viewport (>= 1040px) with >= 2 headings displays the borderless left TOC rail.
+	row0, ok0 := findHitBounds(driver, inPaperTOCRows.At(0))
+	row2, ok2 := findHitBounds(driver, inPaperTOCRows.At(2))
+	if !ok0 || !ok2 || row0.Bounds.Width < 167 || row0.Bounds.Width > 169 {
+		t.Fatalf("expected 168px in-paper TOC rail on 1400x820: ok0=%v ok2=%v row0=%+v", ok0, ok2, row0.Bounds)
+	}
+	if row0.Bounds.X+row0.Bounds.Width >= state.sourceRect.X {
+		t.Fatalf("in-paper TOC rail overlaps source editor: railRight=%v sourceX=%v", row0.Bounds.X+row0.Bounds.Width, state.sourceRect.X)
+	}
+	// Clicking a TOC row jumps caret to that heading.
+	clickID(t, driver, inPaperTOCRows.At(2))
+	if state.session.Current().Editor.Caret() <= 10 {
+		t.Fatalf("clicking in-paper TOC row 2 did not navigate caret: caret=%d", state.session.Current().Editor.Caret())
+	}
+	// Clicking hide chevron collapses rail; footer [目录] restores it.
+	clickID(t, driver, inPaperTOCHideID)
+	if !state.chrome.inPaperTOCHidden || m3HasHit(driver, inPaperTOCRows.At(0)) {
+		t.Fatal("inPaperTOCHideID did not hide in-paper TOC rail")
+	}
+	clickID(t, driver, statusTOCToggleID)
+	if state.chrome.inPaperTOCHidden || !m3HasHit(driver, inPaperTOCRows.At(0)) {
+		t.Fatal("footer statusTOCToggleID did not restore in-paper TOC rail")
+	}
+
+	// Narrow window (< 1040px editor width): rail hides automatically, footer [目录] opens floating TOC card.
+	if err := driver.Resize(900, 700); err != nil {
+		t.Fatal(err)
+	}
+	if m3HasHit(driver, inPaperTOCRows.At(0)) {
+		t.Fatal("in-paper TOC rail should auto-hide when editorBounds.Width < 1040")
+	}
+	clickID(t, driver, statusTOCToggleID)
+	if !state.chrome.inPaperTOCPopover || !m3HasHit(driver, inPaperTOCPopRows.At(1)) {
+		t.Fatal("narrow footer statusTOCToggleID did not open floating TOC popover")
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if state.chrome.inPaperTOCPopover || driver.Snapshot().Focused != statusTOCToggleID {
+		t.Fatalf("Escape did not dismiss floating TOC popover and return focus: open=%v focus=%v", state.chrome.inPaperTOCPopover, driver.Snapshot().Focused)
+	}
+	// Clicking a floating TOC row navigates and closes the popover.
+	clickID(t, driver, statusTOCToggleID)
+	clickID(t, driver, inPaperTOCPopRows.At(0))
+	if state.chrome.inPaperTOCPopover || state.session.Current().Editor.Caret() != 0 {
+		t.Fatalf("floating TOC row click failed: open=%v caret=%d", state.chrome.inPaperTOCPopover, state.session.Current().Editor.Caret())
+	}
+	_ = row2
 }

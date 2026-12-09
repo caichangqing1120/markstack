@@ -11,32 +11,33 @@ import (
 )
 
 type nativeMenuKey struct {
-	lang          string
-	dark          bool
-	readingTheme  string
-	richCopyTheme string
-	mode          viewMode
-	sidebar       bool
-	outline       bool
-	aiChat        bool
-	hideFormat    bool
-	hidePDFTOC    bool
-	typewriter    bool
-	focus         bool
-	zen           bool
-	canSave       bool
-	canExport     bool
-	workspaceRoot string
-	canFormat     bool
-	canEditTable  bool
-	canRendered   bool
-	canSplit      bool
-	canRead       bool
-	canNavBack    bool
-	canNavForward bool
-	labs          session.LabsFlags
-	legacyGhost   bool
-	shortcuts     keybindings.Overrides
+	lang           string
+	dark           bool
+	appearanceMode string
+	readingTheme   string
+	richCopyTheme  string
+	mode           viewMode
+	sidebar        bool
+	outline        bool
+	aiChat         bool
+	hideFormat     bool
+	hidePDFTOC     bool
+	typewriter     bool
+	focus          bool
+	zen            bool
+	canSave        bool
+	canExport      bool
+	workspaceRoot  string
+	canFormat      bool
+	canEditTable   bool
+	canRendered    bool
+	canSplit       bool
+	canRead        bool
+	canNavBack     bool
+	canNavForward  bool
+	labs           session.LabsFlags
+	legacyGhost    bool
+	shortcuts      keybindings.Overrides
 }
 
 var nativeTableMenuCommandIDs = [...]commandID{
@@ -66,32 +67,33 @@ func (m menuBarController) currentNativeMenuKey() nativeMenuKey {
 		_, _, canEditTable = reg.formatTableCell(state.formatContext())
 	}
 	return nativeMenuKey{
-		lang:          state.local("zh", "en"),
-		dark:          state.dark,
-		readingTheme:  state.preferences.ReadingTheme,
-		richCopyTheme: state.preferences.RichCopyTheme,
-		mode:          state.mode,
-		sidebar:       state.sidebar,
-		outline:       state.outline,
-		aiChat:        state.outline && state.aiChat.selected,
-		hideFormat:    state.preferences.HideFormatBar,
-		hidePDFTOC:    state.preferences.HidePDFTOC,
-		typewriter:    state.preferences.TypewriterMode,
-		focus:         state.preferences.FocusMode,
-		zen:           state.zen.active,
-		canSave:       reg.canSave(),
-		canExport:     reg.canExport(),
-		workspaceRoot: state.session.Root,
-		canFormat:     canFormat,
-		canEditTable:  canEditTable,
-		canRendered:   reg.canUseViewMode(renderedMode),
-		canSplit:      reg.canUseViewMode(splitMode),
-		canRead:       reg.canUseViewMode(readMode),
-		canNavBack:    state.navHistory.canNavigateBack(),
-		canNavForward: state.navHistory.canNavigateForward(),
-		labs:          state.preferences.Labs,
-		legacyGhost:   state.preferences.AIGhostText,
-		shortcuts:     state.preferences.Shortcuts,
+		lang:           state.local("zh", "en"),
+		dark:           effectiveDarkMode(state),
+		appearanceMode: state.preferences.AppearanceMode,
+		readingTheme:   canonicalThemeKey(state.preferences.ReadingTheme),
+		richCopyTheme:  state.preferences.RichCopyTheme,
+		mode:           state.mode,
+		sidebar:        state.sidebar,
+		outline:        state.outline,
+		aiChat:         state.outline && state.aiChat.selected,
+		hideFormat:     state.preferences.HideFormatBar,
+		hidePDFTOC:     state.preferences.HidePDFTOC,
+		typewriter:     state.preferences.TypewriterMode,
+		focus:          state.preferences.FocusMode,
+		zen:            state.zen.active,
+		canSave:        reg.canSave(),
+		canExport:      reg.canExport(),
+		workspaceRoot:  state.session.Root,
+		canFormat:      canFormat,
+		canEditTable:   canEditTable,
+		canRendered:    reg.canUseViewMode(renderedMode),
+		canSplit:       reg.canUseViewMode(splitMode),
+		canRead:        reg.canUseViewMode(readMode),
+		canNavBack:     state.navHistory.canNavigateBack(),
+		canNavForward:  state.navHistory.canNavigateForward(),
+		labs:           state.preferences.Labs,
+		legacyGhost:    state.preferences.AIGhostText,
+		shortcuts:      state.preferences.Shortcuts,
 	}
 }
 

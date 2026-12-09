@@ -74,18 +74,40 @@ func TestM11StatusShowsCursorAndDirtyStateAlongsideMessage(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	for _, label := range []string{"Unsaved", "Document warning", "Ln 3", "L2:C3", "UTF-8"} {
+	// Quiet 26px footer shows dirty badge, transient message, tabular word count, and cursor position
+	// while raw encoding/line-ending live inside the elevated DocInfoCard.
+	for _, label := range []string{"Unsaved", "Document warning", "4 words", "Ln 2", "L2:C3"} {
 		if !hasText(driver, label) {
 			t.Errorf("status missing %q", label)
 		}
 	}
+	if hasText(driver, "UTF-8") {
+		t.Error("quiet footer should not clutter permanent bar with raw UTF-8 label")
+	}
 	clickID(t, driver, statusStatsID)
 	if !state.chrome.statsOpen {
-		t.Fatal("status stats click did not open statistics popover")
+		t.Fatal("status stats click did not open DocInfoCard")
 	}
+	for _, label := range []string{"Document Info", "UTF-8", "LF", "Reading time", "500", "1000", "2000", "5000"} {
+		if !hasText(driver, label) {
+			t.Errorf("DocInfoCard missing %q", label)
+		}
+	}
+	// Verify writing-goal preset chips stay untruncated at 125% ("large") UI text scale too.
+	state.preferences.UITextSize = "large"
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range []string{"2000", "5000"} {
+		if !hasText(driver, label) {
+			t.Errorf("DocInfoCard truncated %q at large UI scale", label)
+		}
+	}
+	state.preferences.UITextSize = "medium"
 	clickID(t, driver, statusStatsBackdropID)
 	if state.chrome.statsOpen {
-		t.Fatal("backdrop click did not close statistics popover")
+		t.Fatal("backdrop click did not close DocInfoCard")
 	}
 }
 

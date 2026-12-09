@@ -146,9 +146,9 @@ func TestCommandRegistryLabsGatingConsistency(t *testing.T) {
 			t.Fatalf("in-window View menu leaked Labs item %v while off", item.option.ID)
 		}
 	}
-	for _, entry := range menuCtrl.buildFileSubmenuEntries(menuMoreExportSubID) {
-		if entry.option.ID == menuImportCSVID {
-			t.Fatal("File export submenu leaked CSV import while Labs.CSVGrid is off")
+	for _, entry := range menuCtrl.buildTopExportMenuEntries() {
+		if entry.option.ID == topExportImportCSVID {
+			t.Fatal("Export card leaked CSV import while Labs.CSVGrid is off")
 		}
 	}
 	cmdsOff := palCtrl.commands()
@@ -194,13 +194,13 @@ func TestCommandRegistryLabsGatingConsistency(t *testing.T) {
 	if !sawGraph || !sawGhost {
 		t.Fatalf("in-window View menu missing Labs items: graph=%v ghost=%v", sawGraph, sawGhost)
 	}
-	for _, entry := range menuCtrl.buildFileSubmenuEntries(menuMoreExportSubID) {
-		if entry.option.ID == menuImportCSVID {
+	for _, entry := range menuCtrl.buildTopExportMenuEntries() {
+		if entry.option.ID == topExportImportCSVID {
 			sawCSV = true
 		}
 	}
 	if !sawCSV {
-		t.Fatal("File export submenu missing CSV import when Labs.CSVGrid is enabled")
+		t.Fatal("Export card missing CSV import when Labs.CSVGrid is enabled")
 	}
 	cmdsOn := palCtrl.commands()
 	for _, id := range []commandID{cmdIDViewVaultGraph, cmdIDAIGraphLinks, cmdIDFileImportCSV, cmdIDMCPInsertResource} {
@@ -242,12 +242,12 @@ func TestCommandRegistryLabelAndShortcutParityAcrossSurfaces(t *testing.T) {
 		state.preferences.Language = lang
 		menus := menuCtrl.buildNativeMenus()
 
-		// Previously drifted labels now share canonical bilingual commandSpec values.
+		// Canonical bilingual commandSpec values across surfaces (including 8 paired themes).
 		for _, check := range []struct {
 			id   commandID
 			want string
 		}{
-			{cmdIDThemeAcademic, state.local("典雅", "Classic")},
+			{cmdIDThemeAmber, state.local("琥珀", "Amber")},
 			{cmdIDFormatImage, state.local("插入本地图片…", "Insert Image…")},
 			{cmdIDFileRegisterAssociations, state.local("关联 .md / .csv 打开方式", "Register .md / .csv File Associations")},
 		} {
@@ -257,14 +257,34 @@ func TestCommandRegistryLabelAndShortcutParityAcrossSurfaces(t *testing.T) {
 			}
 		}
 
-		// Theme menu label parity with native Themes menu (including academic -> Classic).
+		// Theme menu label parity with native Themes menu across all 8 paired workbench themes.
 		themeOpts := menuCtrl.themeMenuOptions()
-		academicLabel := state.local("典雅", "Classic")
-		if got := themeOpts[7].option.Label; got != academicLabel {
-			t.Fatalf("lang=%s themeMenuOptions academic label=%q want %q", lang, got, academicLabel)
+		amberLabel := state.local("琥珀", "Amber")
+		var sawAmber bool
+		for _, opt := range themeOpts {
+			if opt.option.Label == amberLabel {
+				sawAmber = true
+				break
+			}
 		}
-		if _, ok := findRegistryNativeItem(menus, academicLabel); !ok {
-			t.Fatalf("lang=%s native menu missing theme label %q", lang, academicLabel)
+		if !sawAmber {
+			t.Fatalf("lang=%s themeMenuOptions missing %q", lang, amberLabel)
+		}
+		if _, ok := findRegistryNativeItem(menus, amberLabel); !ok {
+			t.Fatalf("lang=%s native menu missing theme label %q", lang, amberLabel)
+		}
+		if len(readingThemeSpecs) != 8 {
+			t.Fatalf("readingThemeSpecs len = %d, want 8", len(readingThemeSpecs))
+		}
+		for _, ts := range readingThemeSpecs {
+			wantLbl := state.local(ts.zh, ts.en)
+			if _, ok := findRegistryNativeItem(menus, wantLbl); !ok {
+				t.Fatalf("lang=%s native menu missing theme %q", lang, wantLbl)
+			}
+		}
+		// ViewFormatBar shortcut parity (Primary+Shift+M).
+		if spec := reg.mustSpec(cmdIDViewFormatBar); spec.action != keybindings.ViewFormatBar {
+			t.Fatalf("cmdIDViewFormatBar action = %v, want ViewFormatBar", spec.action)
 		}
 
 		// Inline format menu Insert Image label parity with native Format menu.
@@ -338,10 +358,10 @@ func TestCommandRegistryBasePaletteAndWorkspaceExportGating(t *testing.T) {
 	palCtrl := paletteController{state: state}
 	menuCtrl := menuBarController{state: state}
 
-	// Base palette count matches TestAIVirtualSlashAndDisabledPalette contract (56).
+	// Base palette count reflects 8 paired workbench themes (+2 over previous 6).
 	base := palCtrl.commands()
-	if len(base) != 56 {
-		t.Fatalf("base palette count = %d, want 56", len(base))
+	if len(base) != 58 {
+		t.Fatalf("base palette count = %d, want 58", len(base))
 	}
 
 	// Close Workspace omitted from palette & disabled in menus when no root is open.

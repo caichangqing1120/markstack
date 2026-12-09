@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/app"
@@ -94,7 +95,7 @@ func TestTitlebarPressRoutesMovementWithoutStealingCommands(t *testing.T) {
 		var menu ui.Rect
 		for _, hit := range driver.Snapshot().Hits {
 			switch hit.ID {
-			case helpMenuID:
+			case newFileID:
 				left = hit.Bounds.X + hit.Bounds.Width
 			case renderedModeID:
 				right = hit.Bounds.X
@@ -205,7 +206,7 @@ func TestDarkThemeUsesCobaltSemanticPalette(t *testing.T) {
 	state := newModel()
 	state.dark = true
 	theme, palette := state.look()
-	if palette.background != ui.RGB(32, 33, 37) || palette.sidebar != ui.RGB(25, 26, 30) || palette.bar != ui.RGB(29, 30, 34) {
+	if palette.background != hexRGB(0x1e2025) || palette.sidebar != hexRGB(0x17191d) || palette.bar != hexRGB(0x1a1c21) {
 		t.Fatalf("dark surfaces = %+v", palette)
 	}
 	if theme.Foreground != palette.ink || theme.PopoverForeground != palette.ink || theme.Popover != palette.elevated || theme.AccentForeground != palette.accent {
@@ -285,9 +286,9 @@ func TestChromeKeyboardTabOrderSkipsDisabledControlsAndNamesEveryControl(t *test
 		}
 	}
 	if visited[splitModeID] {
-		t.Error("split mode should live in View menu rather than primary titlebar")
+		t.Error("split mode should live in File menu rather than primary titlebar")
 	}
-	titlebarOrder := []gfx.ID{sidebarToggleID, fileMenuID, paragraphMenuID, formatMenuID, viewMenuID, themeMenuID, helpMenuID, newFileID, renderedModeID, editModeID, readModeID, findDocumentID, appearancePopoverID, topExportMenuID, settingsToggleID, outlineToggleID}
+	titlebarOrder := []gfx.ID{sidebarToggleID, fileMenuID, newFileID, renderedModeID, editModeID, readModeID, findDocumentID, appearancePopoverID, topExportMenuID, settingsToggleID, outlineToggleID, aiChatToggleID}
 	next := 0
 	for _, id := range order {
 		if next < len(titlebarOrder) && id == titlebarOrder[next] {
@@ -378,16 +379,8 @@ func TestChromeKeyboardOnlyWalkReachesFindSettingsFileTreeAndConfirmation(t *tes
 	if err := driver.Key(gfx.KeyEnd, 0); err != nil {
 		t.Fatal(err)
 	}
-	if driver.Snapshot().Focused != menuCheckUpdatesID {
-		t.Fatalf("menu End focus=%v, want check updates", driver.Snapshot().Focused)
-	}
-	for range 2 {
-		if err := driver.Key(gfx.KeyUp, 0); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if driver.Snapshot().Focused != menuSettingsID {
-		t.Fatalf("menu Settings focus=%v", driver.Snapshot().Focused)
+		t.Fatalf("menu End focus=%v, want settings", driver.Snapshot().Focused)
 	}
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
@@ -508,5 +501,137 @@ func TestChromeKeyboardOnlyWalkReachesFindSettingsFileTreeAndConfirmation(t *tes
 	}
 	if driver.Snapshot().Focused != tabClose.At(tabIndex) {
 		t.Fatalf("confirmation Escape focus=%v want tab close", driver.Snapshot().Focused)
+	}
+}
+
+func TestChromePaperTopbarScrollHairlineTitleMenuAndQuietTyping(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "essay.md")
+	var body strings.Builder
+	body.WriteString("# Chapter One\n\n")
+	for range 80 {
+		body.WriteString("Long paragraph text for testing borderless paper topbar scrolling.\n\n")
+	}
+	if err := os.WriteFile(path, []byte(body.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state, driver := testDriver(t)
+	t.Cleanup(state.shutdownBackground)
+	state.openFile(path)
+	if len(state.session.Tabs) > 1 {
+		state.session.RequestClose(0)
+		state.resetDocumentView()
+	}
+	if err := driver.Resize(1200, 780); err != nil {
+		t.Fatal(err)
+	}
+	_, pal := state.look()
+	hasTopbarHairline := func(snap app.Snapshot) bool {
+		for _, p := range snap.Primitives {
+			if p.Kind == app.RectanglePrimitive && p.Bounds.Y == topBarHeight-1 && p.Bounds.Height == 1 && p.Bounds.Width > 400 && p.Color == pal.border {
+				return true
+			}
+		}
+		return false
+	}
+	// Single-tab near top: seamless paper fill, zero bottom border, stripped .md extension.
+	snap := driver.Snapshot()
+	if got := markdownPaintedColorAt(snap, ui.Point{X: state.tree.singleDocTitleRect.X, Y: 4}); got != pal.background {
+		t.Fatalf("single-tab topbar fill = %v, want paper %v", got, pal.background)
+	}
+	if hasTopbarHairline(snap) {
+		t.Fatal("single-tab topbar drew bottom hairline while scrollTopY <= 8")
+	}
+	if !hasText(driver, "essay") || hasText(driver, "essay.md") {
+		// Note: sidebar has no workspace open, so only topbar title displays the filename.
+		t.Fatalf("expected stripped title 'essay' when ShowTitleExt=false")
+	}
+	state.preferences.ShowTitleExt = true
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if !hasText(driver, "essay.md") {
+		t.Fatal("expected 'essay.md' when ShowTitleExt=true")
+	}
+
+	// Scrolling past 8px reveals the subtle 1px bottom hairline.
+	if err := driver.Scroll(gfx.ScrollEvent{X: state.sourceRect.X + 20, Y: state.sourceRect.Y + 20, DeltaY: 200}); err != nil {
+		t.Fatal(err)
+	}
+	if state.chrome.scrollTopY <= 8 || !hasTopbarHairline(driver.Snapshot()) {
+		t.Fatalf("scrolled topbar should reveal 1px hairline: scrollTopY=%v", state.chrome.scrollTopY)
+	}
+
+	// Read mode scrolled renders a 1.5px reading progress hairline.
+	clickID(t, driver, readModeID)
+	if err := driver.Scroll(gfx.ScrollEvent{X: state.previewRect.X + 40, Y: state.previewRect.Y + 80, DeltaY: 320}); err != nil {
+		t.Fatal(err)
+	}
+	sawProgress := false
+	for _, p := range driver.Snapshot().Primitives {
+		if p.Kind == app.RectanglePrimitive && p.Bounds.Height == 1.5 && p.Bounds.Width > 0 && p.Bounds.Y == topBarHeight-1.5 {
+			sawProgress = true
+			break
+		}
+	}
+	if !sawProgress {
+		t.Fatal("read mode missing 1.5px reading progress hairline when scrolled")
+	}
+	clickID(t, driver, editModeID)
+
+	// Right-clicking optically centered single-doc title opens Document Action Popover.
+	titleRect := state.tree.singleDocTitleRect
+	if got := driver.PressAt(titleRect.X+titleRect.Width/2, titleRect.Y+titleRect.Height/2); got != app.PressMove {
+		t.Fatalf("left-pressing singleDocTitleRect = %v, want PressMove", got)
+	}
+	rightClickRect(t, driver, titleRect)
+	if !state.chrome.docTitleMenuOpen {
+		t.Fatal("right-clicking singleDocTitleRect did not open Document Action Popover")
+	}
+	for _, id := range []gfx.ID{fileCtxRenameID, fileCtxCopyPathID, fileCtxRevealID, docTitleSaveID, docTitleReloadID, fileCtxCloseTabID} {
+		if _, ok := findHitBounds(driver, id); !ok {
+			t.Fatalf("Document Action Popover missing %v", id)
+		}
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if state.chrome.docTitleMenuOpen {
+		t.Fatal("Escape did not close Document Action Popover")
+	}
+
+	// Auto-quiet typing chrome: plain typing softens chrome while keeping hit targets active; pointer move & shortcuts wake it.
+	clickID(t, driver, sourceID)
+	if err := driver.Type("quiet typing"); err != nil {
+		t.Fatal(err)
+	}
+	if !state.chrome.quietChrome {
+		t.Fatal("plain typing into source editor did not enable quietChrome")
+	}
+	quietPal := quietChromePalette(state, pal)
+	if quietPal.inkSecondary == pal.inkSecondary {
+		t.Fatal("quietChromePalette did not soften chrome foreground while quiet")
+	}
+	if _, ok := findHitBounds(driver, fileMenuID); !ok {
+		t.Fatal("quietChrome disabled fileMenuID hit target")
+	}
+	if err := driver.Move(400, 200); err != nil {
+		t.Fatal(err)
+	}
+	if state.chrome.quietChrome {
+		t.Fatal("pointer move did not wake quietChrome")
+	}
+	// Typing again re-enters quietChrome; modifier shortcut wakes it cleanly.
+	if err := driver.Type("!"); err != nil {
+		t.Fatal(err)
+	}
+	if !state.chrome.quietChrome {
+		t.Fatal("second plain typing edit did not re-enable quietChrome")
+	}
+	if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'm'); err != nil || !handled {
+		t.Fatalf("ViewFormatBar shortcut failed: handled=%v err=%v", handled, err)
+	}
+	if state.chrome.quietChrome {
+		t.Fatal("modifier shortcut did not wake quietChrome")
 	}
 }

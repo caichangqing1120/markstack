@@ -1,8 +1,6 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"runtime"
 	"testing"
 
@@ -58,22 +56,22 @@ func TestWindowsFileMenuFlushLeftTightHeightAndBrandMark(t *testing.T) {
 		if !ok {
 			t.Fatalf("vp=%dx%d: menuNewID missing", vp.w, vp.h)
 		}
-		lastHit, ok := findHitBounds(driver, menuCheckUpdatesID)
+		lastHit, ok := findHitBounds(driver, menuSettingsID)
 		if !ok {
-			t.Fatalf("vp=%dx%d: menuCheckUpdatesID missing", vp.w, vp.h)
+			t.Fatalf("vp=%dx%d: menuSettingsID missing", vp.w, vp.h)
 		}
 		if firstHit.Bounds.X < fileBtn.Bounds.X {
 			t.Fatalf("vp=%dx%d: file menu juts left past trigger button: item.X=%v trigger.X=%v", vp.w, vp.h, firstHit.Bounds.X, fileBtn.Bounds.X)
 		}
 		// Ensure dynamic height hugs its last item (no huge ~200px blank bottom area).
 		menuSpan := (lastHit.Bounds.Y + lastHit.Bounds.Height) - (topBarHeight + 4)
-		theme, _ := state.look()
-		theme.Metrics.FontSizeM = state.uiSize(13)
-		_, measuredH, _ := measureFileMenu(&canvas, theme, state.menuCtrl().buildFileMenuEntries(), 240, 340, 26, 17, float32(vp.h-topBarHeight-12))
+		theme, pal := state.look()
+		theme.Metrics.FontSizeM = state.uiSize(12.5)
+		_, measuredH, _ := measureFileMenuWithExtra(&canvas, theme, state.menuCtrl().buildFileMenuEntries(), pal, 248, 336, 26, 18, float32(vp.h-topBarHeight-12), 28, true)
 		if gap := measuredH - menuSpan; gap < 0 || gap > 16 {
 			t.Fatalf("vp=%dx%d: unexpected bottom gap in File menu: measuredH=%v span=%v gap=%v", vp.w, vp.h, measuredH, menuSpan, gap)
 		}
-		for _, id := range []gfx.ID{menuDailyNoteID, menuTemplatesSubID, recentMenuID, menuMoreExportSubID, menuVaultHealthID, menuSettingsID, menuLabsID, menuCheckUpdatesID} {
+		for _, id := range []gfx.ID{menuDailyNoteID, noteTemplateID, proposalTemplateID, openFileID, openFolderID, recentMenuID, saveID, saveAsID, menuHistoryID, splitModeID, mediaMenuID, menuVaultHealthID, menuSettingsID} {
 			if _, ok := findHitBounds(driver, id); !ok {
 				t.Fatalf("vp=%dx%d: expected File menu entry %v", vp.w, vp.h, id)
 			}
@@ -99,7 +97,7 @@ func TestWindowsFileMenuFlushLeftTightHeightAndBrandMark(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, fileMenuID)
-	for _, id := range []gfx.ID{menuNewID, openFolderID, recentMenuID, saveID, menuExportPDFID, menuSettingsID} {
+	for _, id := range []gfx.ID{menuNewID, openFileID, openFolderID, recentMenuID, saveID, splitModeID, menuSettingsID} {
 		hit, ok := findHitBounds(driver, id)
 		if !ok {
 			t.Fatalf("740x500: expected File menu entry %v to remain visible", id)
@@ -112,14 +110,6 @@ func TestWindowsFileMenuFlushLeftTightHeightAndBrandMark(t *testing.T) {
 
 func TestWindowsFileMenuSubmenusAndLabsGating(t *testing.T) {
 	ws := t.TempDir()
-	tplDir := filepath.Join(ws, ".markstack", "templates")
-	if err := os.MkdirAll(tplDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tplDir, "weekly.md"), []byte("# Weekly"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
 	state, driver := testDriver(t)
 	if changed, err := state.session.RequestWorkspace(ws); err != nil || !changed {
 		t.Fatalf("RequestWorkspace: changed=%v err=%v", changed, err)
@@ -128,62 +118,63 @@ func TestWindowsFileMenuSubmenusAndLabsGating(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Templates & Daily submenu
+	// Single-level File menu exposes inline quick templates without flyout submenus.
 	clickID(t, driver, fileMenuID)
-	clickID(t, driver, menuTemplatesSubID)
-	for _, id := range []gfx.ID{menuDailyTemplateID, menuWelcomeID, menuWorkspaceTemplates.At(0)} {
+	for _, id := range []gfx.ID{menuNewID, menuDailyNoteID, noteTemplateID, proposalTemplateID, splitModeID, menuSettingsID} {
 		if _, ok := findHitBounds(driver, id); !ok {
-			t.Fatalf("expected templates submenu entry %v", id)
+			t.Fatalf("expected File menu entry %v", id)
 		}
 	}
-	// Escape closes only the submenu first.
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if !state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() || driver.Snapshot().Focused != menuTemplatesSubID {
-		t.Fatalf("Escape should dismiss only submenu: open=%v sub=%v focus=%v", state.chrome.fileMenuOpen, state.chrome.fileMenuSub, driver.Snapshot().Focused)
+	if state.chrome.fileMenuOpen || driver.Snapshot().Focused != fileMenuID {
+		t.Fatalf("Escape should dismiss File menu and return focus: open=%v focus=%v", state.chrome.fileMenuOpen, driver.Snapshot().Focused)
 	}
 
-	// More Export & Publish submenu (CSV Grid lab OFF)
-	clickID(t, driver, menuMoreExportSubID)
+	// 288px Visual Export & Publish Card: 3 top side-by-side tiles + single-level publish rows + 3 rich-copy chips.
+	clickID(t, driver, topExportMenuID)
+	if w := state.chrome.fileMenuRect.Width; w < 280 || w > 320 {
+		t.Fatalf("Visual Export Card width = %v, want ~288", w)
+	}
+	pdfTile, okPDF := findHitBounds(driver, topExportPDFID)
+	docxTile, okDOCX := findHitBounds(driver, topExportDOCXID)
+	htmlTile, okHTML := findHitBounds(driver, topExportHTMLID)
+	if !okPDF || !okDOCX || !okHTML {
+		t.Fatalf("missing top export tiles: pdf=%v docx=%v html=%v", okPDF, okDOCX, okHTML)
+	}
+	if pdfTile.Bounds.Y != docxTile.Bounds.Y || docxTile.Bounds.Y != htmlTile.Bounds.Y ||
+		pdfTile.Bounds.X+pdfTile.Bounds.Width > docxTile.Bounds.X || docxTile.Bounds.X+docxTile.Bounds.Width > htmlTile.Bounds.X {
+		t.Fatalf("export tiles should sit side-by-side without overlap: pdf=%+v docx=%+v html=%+v", pdfTile.Bounds, docxTile.Bounds, htmlTile.Bounds)
+	}
 	for _, id := range []gfx.ID{
-		menuManuscriptBinderID, menuExportPNGID, menuExportShareCardID,
-		menuCopyWeChatID, menuCopyZhihuID, menuCopyRichGenericID, menuCopyRichHTMLID,
-		menuRichStyleClassicID, menuRichStyleBlueID, menuRichStyleEditorialID, menuRichStyleDarkID,
-		menuPDFTOCID,
+		topExportPNGID, topExportShareCardID, topExportBinderID,
+		topExportWeChatID, topExportZhihuID, topExportRichGenericID, topExportRichHTMLID,
+		menuRichStyleClassicID, menuRichStyleBlueID, menuRichStyleEditorialID,
+		topExportTOCID, topExportSettingsID,
 	} {
 		if _, ok := findHitBounds(driver, id); !ok {
-			t.Fatalf("expected export submenu entry %v", id)
+			t.Fatalf("expected export card entry %v", id)
 		}
 	}
-	if _, ok := findHitBounds(driver, menuImportCSVID); ok {
-		t.Fatal("menuImportCSVID should stay hidden when CSVGrid lab is disabled")
+	if _, ok := findHitBounds(driver, topExportImportCSVID); ok {
+		t.Fatal("topExportImportCSVID should stay hidden when CSVGrid lab is disabled")
 	}
 
-	// Selecting a rich copy style updates preference and keeps submenu open.
+	// Selecting a rich copy style chip updates preference and keeps Export Card open.
 	clickID(t, driver, menuRichStyleBlueID)
-	if state.preferences.RichCopyTheme != "wechat-blue" || !state.chrome.fileMenuOpen {
-		t.Fatalf("rich copy style click failed: theme=%q open=%v", state.preferences.RichCopyTheme, state.chrome.fileMenuOpen)
+	if state.preferences.RichCopyTheme != "wechat-blue" || !state.chrome.fileMenuOpen || !state.chrome.topExportOpen {
+		t.Fatalf("rich copy style click failed: theme=%q open=%v export=%v", state.preferences.RichCopyTheme, state.chrome.fileMenuOpen, state.chrome.topExportOpen)
 	}
 
-	// ArrowLeft dismisses submenu back to its trigger row.
-	if err := driver.Key(gfx.KeyLeft, 0); err != nil {
-		t.Fatal(err)
-	}
-	if !state.chrome.fileMenuOpen || state.chrome.fileMenuSub.IsAnyOpen() || driver.Snapshot().Focused != menuMoreExportSubID {
-		t.Fatalf("Left arrow should dismiss submenu: open=%v sub=%v focus=%v", state.chrome.fileMenuOpen, state.chrome.fileMenuSub, driver.Snapshot().Focused)
-	}
-
-	// ArrowRight re-opens submenu; enabling CSVGrid lab reveals CSV import.
+	// Enabling CSVGrid lab reveals CSV import inside Export Card.
 	state.preferences.Labs.CSVGrid = true
-	if err := driver.Key(gfx.KeyRight, 0); err != nil {
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if !state.chrome.fileMenuSub.IsOpen(menuMoreExportSubID) {
-		t.Fatal("Right arrow did not reopen export submenu")
-	}
-	if _, ok := findHitBounds(driver, menuImportCSVID); !ok {
-		t.Fatal("menuImportCSVID missing when CSVGrid lab is enabled")
+	if _, ok := findHitBounds(driver, topExportImportCSVID); !ok {
+		t.Fatal("topExportImportCSVID missing when CSVGrid lab is enabled")
 	}
 
 	// Windows-only file association entry must be wired into in-window File menu.
@@ -220,26 +211,34 @@ func TestInWindowSixMenusParityAndNoOverlap(t *testing.T) {
 	}
 	t.Cleanup(driver.Close)
 
-	menuIDs := []gfx.ID{fileMenuID, paragraphMenuID, formatMenuID, viewMenuID, themeMenuID, helpMenuID}
+	// Unified clean cross-platform topbar omits legacy 5 text menu buttons even when nativeMenuActive == false.
+	topbarIDs := []gfx.ID{fileMenuID, newFileID, tabClose.At(0), renderedModeID, editModeID, readModeID, findDocumentID, appearancePopoverID, topExportMenuID, settingsToggleID, outlineToggleID, aiChatToggleID}
 	for _, width := range []int{740, 900, 1200} {
 		if err := driver.Resize(width, 720); err != nil {
 			t.Fatal(err)
 		}
+		for _, removed := range []gfx.ID{paragraphMenuID, formatMenuID, viewMenuID, themeMenuID, helpMenuID} {
+			if _, ok := findHitBounds(driver, removed); ok {
+				t.Fatalf("width %d: legacy text menu button %v should not clutter unified topbar", width, removed)
+			}
+		}
 		var prev ui.Rect
-		for i, id := range menuIDs {
+		for i, id := range topbarIDs {
 			hit, ok := findHitBounds(driver, id)
 			if !ok {
-				t.Fatalf("width %d: menu %v missing", width, id)
+				t.Fatalf("width %d: topbar control %v missing", width, id)
+			}
+			if hit.Bounds.X+hit.Bounds.Width > float32(width)-138 {
+				t.Fatalf("width %d: topbar control %v collides with Windows caption inset: %+v", width, id, hit.Bounds)
 			}
 			if i > 0 && prev.X+prev.Width > hit.Bounds.X {
-				t.Fatalf("width %d: menu %d overlaps %d: %+v vs %+v", width, i-1, i, prev, hit.Bounds)
+				t.Fatalf("width %d: control %d overlaps %d: %+v vs %+v", width, i-1, i, prev, hit.Bounds)
 			}
 			prev = hit.Bounds
 		}
 	}
 
-	// Paragraph additions: Mermaid Flowchart, Mermaid Sequence, Quick Insert
-	clickID(t, driver, paragraphMenuID)
+	// Paragraph, Format, View, Theme (8 paired), and Help option lists remain synced with commandRegistry.
 	for _, idx := range []int{31, 32} {
 		found := false
 		for _, item := range state.menuCtrl().paragraphMenuItems() {
@@ -252,20 +251,17 @@ func TestInWindowSixMenusParityAndNoOverlap(t *testing.T) {
 			t.Fatalf("paragraph menu missing index %d", idx)
 		}
 	}
-	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
-		t.Fatal(err)
+	sawPasteMD := false
+	for _, item := range state.menuCtrl().inlineFormatMenuItems() {
+		if item.option.ID == inlineFormatItems.At(13) {
+			sawPasteMD = true
+			break
+		}
 	}
-
-	// Format addition: Paste as Markdown
-	clickID(t, driver, formatMenuID)
-	if _, ok := findHitBounds(driver, inlineFormatItems.At(13)); !ok {
+	if !sawPasteMD {
 		t.Fatal("format menu missing Paste as Markdown")
 	}
-	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
-		t.Fatal(err)
-	}
 
-	// View Labs gating: Graph (15) & GhostText (16) hidden off, shown on
 	hasViewIdx := func(idx int) bool {
 		for _, item := range state.menuCtrl().viewMenuOptions() {
 			if item.option.ID == viewMenuItems.At(idx) {
@@ -288,22 +284,15 @@ func TestInWindowSixMenusParityAndNoOverlap(t *testing.T) {
 		t.Fatal("View menu missing Graph / GhostText items when Labs enabled")
 	}
 
-	// Help menu items
-	clickID(t, driver, helpMenuID)
-	for idx := range 4 {
-		if _, ok := findHitBounds(driver, helpMenuItems.At(idx)); !ok {
-			t.Fatalf("Help menu missing item %d", idx)
-		}
-	}
-	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
-		t.Fatal(err)
+	if got := len(state.menuCtrl().helpMenuOptions()); got < 4 {
+		t.Fatalf("helpMenuOptions len = %d, want >= 4", got)
 	}
 
-	// Top Export menu includes publish presets & binder
+	// Top Export card includes format tiles, publish presets & binder
 	clickID(t, driver, topExportMenuID)
-	for _, id := range []gfx.ID{topExportPDFID, topExportDOCXID, topExportBinderID, topExportWeChatID, topExportZhihuID, topExportRichGenericID, topExportRichHTMLID, topExportTOCID, topExportSettingsID} {
+	for _, id := range []gfx.ID{topExportPDFID, topExportDOCXID, topExportHTMLID, topExportBinderID, topExportWeChatID, topExportZhihuID, topExportRichGenericID, topExportRichHTMLID, topExportTOCID, topExportSettingsID} {
 		if _, ok := findHitBounds(driver, id); !ok {
-			t.Fatalf("top export menu missing entry %v", id)
+			t.Fatalf("top export card missing entry %v", id)
 		}
 	}
 }

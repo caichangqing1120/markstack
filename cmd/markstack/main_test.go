@@ -39,10 +39,9 @@ func clickID(t *testing.T, driver *app.Driver, id gfx.ID) {
 		return
 	}
 	if id == splitModeID {
-		clickID(t, driver, viewMenuID)
-		target := viewMenuItems.At(1)
+		clickID(t, driver, fileMenuID)
 		for _, hit := range driver.Snapshot().Hits {
-			if hit.ID == target {
+			if hit.ID == splitModeID {
 				if hit.Disabled {
 					_ = driver.Key(gfx.KeyEscape, 0)
 					return
@@ -50,6 +49,32 @@ func clickID(t *testing.T, driver *app.Driver, id gfx.ID) {
 				if err := driver.Click(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {
 					t.Fatal(err)
 				}
+				return
+			}
+		}
+	}
+	if mapped, ok := map[gfx.ID]gfx.ID{
+		menuExportPDFID:  topExportPDFID,
+		menuExportDOCXID: topExportDOCXID,
+		menuExportHTMLID: topExportHTMLID,
+	}[id]; ok {
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.ID == fileMenuBackdropID {
+				if err := driver.Click(hit.Bounds.X+hit.Bounds.Width-4, hit.Bounds.Y+hit.Bounds.Height-4); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+		}
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.ID == topExportMenuID {
+				if hit.Disabled {
+					return
+				}
+				if err := driver.Click(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {
+					t.Fatal(err)
+				}
+				clickID(t, driver, mapped)
 				return
 			}
 		}

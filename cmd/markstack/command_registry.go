@@ -97,14 +97,16 @@ const (
 	cmdIDViewTypographyLint commandID = "view.typography_lint"
 	cmdIDViewToggleTheme    commandID = "view.toggle_theme"
 
-	cmdIDThemeLight     commandID = "theme.light"
-	cmdIDThemeDark      commandID = "theme.dark"
-	cmdIDThemeStandard  commandID = "theme.standard"
-	cmdIDThemeSoft      commandID = "theme.soft"
-	cmdIDThemeGitHub    commandID = "theme.github"
-	cmdIDThemeParchment commandID = "theme.parchment"
-	cmdIDThemeAcademic  commandID = "theme.academic"
-	cmdIDThemeNord      commandID = "theme.nord"
+	cmdIDThemeLight    commandID = "theme.light"
+	cmdIDThemeDark     commandID = "theme.dark"
+	cmdIDThemePaper    commandID = "theme.paper"
+	cmdIDThemeWarm     commandID = "theme.warm"
+	cmdIDThemeMist     commandID = "theme.mist"
+	cmdIDThemePine     commandID = "theme.pine"
+	cmdIDThemeGraphite commandID = "theme.graphite"
+	cmdIDThemeSakura   commandID = "theme.sakura"
+	cmdIDThemeAmber    commandID = "theme.amber"
+	cmdIDThemeNord     commandID = "theme.nord"
 
 	cmdIDPaletteCommands commandID = "palette.commands"
 	cmdIDPaletteFiles    commandID = "palette.files"
@@ -215,13 +217,15 @@ type readingThemeSpec struct {
 	zh, en string
 }
 
-var readingThemeSpecs = [6]readingThemeSpec{
-	{cmdIDThemeStandard, "standard", "标准", "Standard"},
-	{cmdIDThemeSoft, "soft", "柔和", "Soft"},
-	{cmdIDThemeGitHub, "github", "GitHub", "GitHub"},
-	{cmdIDThemeParchment, "parchment", "羊皮纸", "Parchment"},
-	{cmdIDThemeAcademic, "academic", "典雅", "Classic"},
-	{cmdIDThemeNord, "nord", "Nord", "Nord"},
+var readingThemeSpecs = [8]readingThemeSpec{
+	{cmdIDThemePaper, "paper", "素纸", "Paper"},
+	{cmdIDThemeWarm, "warm", "宣暖", "Warm"},
+	{cmdIDThemeMist, "mist", "云雾", "Mist"},
+	{cmdIDThemePine, "pine", "松烟", "Pine"},
+	{cmdIDThemeGraphite, "graphite", "石墨", "Graphite"},
+	{cmdIDThemeSakura, "sakura", "樱染", "Sakura"},
+	{cmdIDThemeAmber, "amber", "琥珀", "Amber"},
+	{cmdIDThemeNord, "nord", "北境", "Nord"},
 }
 
 type richCopyStyleSpec struct {
@@ -338,7 +342,7 @@ func tableActionSpec(id commandID, zh, en, paletteZh, paletteEn string, act mark
 	}
 }
 
-func viewModeSpec(id commandID, zh, en, paletteZh, paletteEn string, mode viewMode, kb keybindings.Action) commandSpec {
+func viewModeSpec(id commandID, zh, en, paletteZh, paletteEn string, mode viewMode, kb keybindings.Action, icon gfx.Icon) commandSpec {
 	return commandSpec{
 		id:        id,
 		zh:        zh,
@@ -346,6 +350,7 @@ func viewModeSpec(id commandID, zh, en, paletteZh, paletteEn string, mode viewMo
 		paletteZh: paletteZh,
 		paletteEn: paletteEn,
 		action:    kb,
+		icon:      icon,
 		enabled:   func(r commandRegistry) bool { return r.canUseViewMode(mode) },
 		checked:   func(r commandRegistry) bool { return r.state.mode == mode },
 		run:       func(r commandRegistry) { r.setViewMode(mode) },
@@ -684,10 +689,10 @@ func buildCommandSpecCatalog() []commandSpec {
 		},
 
 		// View & Writing
-		viewModeSpec(cmdIDViewRendered, "排版模式", "Edit Mode", "视图：排版", "View: Edit", renderedMode, keybindings.ViewRendered),
-		viewModeSpec(cmdIDViewSplit, "分栏模式", "Split Mode", "视图：分栏", "View: Split", splitMode, keybindings.ViewSplit),
-		viewModeSpec(cmdIDViewSource, "源码模式", "Source Mode", "视图：源码", "View: Source", editMode, keybindings.ViewSource),
-		viewModeSpec(cmdIDViewRead, "阅读模式", "Reading Mode", "视图：阅读", "View: Read", readMode, keybindings.ViewRead),
+		viewModeSpec(cmdIDViewRendered, "排版模式", "Edit Mode", "视图：排版", "View: Edit", renderedMode, keybindings.ViewRendered, icons.PenLine),
+		viewModeSpec(cmdIDViewSplit, "分栏对照模式", "Split Mode", "视图：分栏", "View: Split", splitMode, keybindings.ViewSplit, icons.Columns2),
+		viewModeSpec(cmdIDViewSource, "源码模式", "Source Mode", "视图：源码", "View: Source", editMode, keybindings.ViewSource, icons.CodeXml),
+		viewModeSpec(cmdIDViewRead, "阅读模式", "Reading Mode", "视图：阅读", "View: Read", readMode, keybindings.ViewRead, icons.BookOpen),
 		{
 			id:        cmdIDViewSidebar,
 			zh:        "显示侧边栏",
@@ -699,10 +704,14 @@ func buildCommandSpecCatalog() []commandSpec {
 			run:       func(r commandRegistry) { r.state.sidebar = !r.state.sidebar },
 		},
 		{
-			id:      cmdIDViewFormatBar,
-			zh:      "显示格式工具栏",
-			en:      "Show Formatting Toolbar",
-			checked: func(r commandRegistry) bool { return !r.state.preferences.HideFormatBar },
+			id:        cmdIDViewFormatBar,
+			zh:        "显示格式工具栏",
+			en:        "Show Formatting Toolbar",
+			paletteZh: "切换格式工具栏",
+			paletteEn: "Toggle Formatting Toolbar",
+			action:    keybindings.ViewFormatBar,
+			icon:      icons.PanelsTopLeft,
+			checked:   func(r commandRegistry) bool { return !r.state.preferences.HideFormatBar },
 			run: func(r commandRegistry) {
 				r.changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = !next.HideFormatBar })
 			},
@@ -829,18 +838,28 @@ func buildCommandSpecCatalog() []commandSpec {
 			id:      cmdIDThemeLight,
 			zh:      "浅色外观",
 			en:      "Light Appearance",
-			checked: func(r commandRegistry) bool { return !r.state.dark },
+			checked: func(r commandRegistry) bool { return !effectiveDarkMode(r.state) },
 			run: func(r commandRegistry) {
-				r.changeFormatPreference(func(next *session.Preferences) { next.Dark = false })
+				r.changeFormatPreference(func(next *session.Preferences) {
+					next.Dark = false
+					if next.AppearanceMode != "" {
+						next.AppearanceMode = "light"
+					}
+				})
 			},
 		},
 		{
 			id:      cmdIDThemeDark,
 			zh:      "深色外观",
 			en:      "Dark Appearance",
-			checked: func(r commandRegistry) bool { return r.state.dark },
+			checked: func(r commandRegistry) bool { return effectiveDarkMode(r.state) },
 			run: func(r commandRegistry) {
-				r.changeFormatPreference(func(next *session.Preferences) { next.Dark = true })
+				r.changeFormatPreference(func(next *session.Preferences) {
+					next.Dark = true
+					if next.AppearanceMode != "" {
+						next.AppearanceMode = "dark"
+					}
+				})
 			},
 		},
 		{
@@ -1070,7 +1089,7 @@ func buildCommandSpecCatalog() []commandSpec {
 		specs = append(specs, formatSpec(id, calloutZH[i]+" [!"+name+"]", "Callout [!"+name+"]", cmdNote+formatCommand(i)))
 	}
 
-	// Built-in reading themes
+	// Built-in workbench themes
 	for _, t := range readingThemeSpecs {
 		themeKey := t.key
 		specs = append(specs, commandSpec{
@@ -1079,7 +1098,8 @@ func buildCommandSpecCatalog() []commandSpec {
 			en:        t.en,
 			paletteZh: "阅读主题：" + t.zh,
 			paletteEn: "Reading Theme: " + t.en,
-			checked:   func(r commandRegistry) bool { return r.state.preferences.ReadingTheme == themeKey },
+			icon:      icons.Appearance,
+			checked:   func(r commandRegistry) bool { return canonicalThemeKey(r.state.preferences.ReadingTheme) == themeKey },
 			run:       func(r commandRegistry) { r.setReadingTheme(themeKey) },
 		})
 	}

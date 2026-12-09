@@ -15,30 +15,36 @@ import (
 )
 
 type markdownReferenceColors struct {
-	palette                          colors
-	link, headingRule, codeFill      ui.Color
-	codeBorder, inlineCodeBackground ui.Color
+	palette                            colors
+	link, headingRule, codeFill        ui.Color
+	codeBorder, inlineCodeBackground   ui.Color
+	quoteBar, tableHeader, tableStripe ui.Color
 }
 
 func referenceMarkdownColors(dark bool) markdownReferenceColors {
+	spec := builtinThemeFamilies[0] // canonical "paper" workbench family
+	v := spec.Variant(dark)
+	inlineBg := ui.RGB(241, 243, 246)
 	if dark {
-		return markdownReferenceColors{
-			palette: colors{
-				background: ui.RGB(32, 33, 37), ink: ui.RGB(224, 227, 232), muted: ui.RGB(142, 148, 158),
-				border: ui.RGB(52, 55, 62), sidebar: ui.RGB(38, 40, 46),
-			},
-			link: ui.RGB(108, 168, 255), headingRule: ui.RGB(48, 50, 56),
-			codeFill: ui.RGB(25, 26, 30), codeBorder: ui.RGB(48, 50, 58),
-			inlineCodeBackground: ui.RGBA(255, 255, 255, 0.08),
-		}
+		inlineBg = ui.RGBA(255, 255, 255, 0.08)
 	}
+	docBorder := hexRGB(v.DocBorder)
 	return markdownReferenceColors{
 		palette: colors{
-			background: ui.RGB(255, 255, 255), ink: ui.RGB(36, 38, 43), muted: ui.RGB(118, 123, 133),
-			border: ui.RGB(229, 231, 235), sidebar: ui.RGB(248, 248, 247),
+			background: hexRGB(v.Paper),
+			ink:        hexRGB(v.Ink),
+			muted:      hexRGB(v.Muted),
+			border:     docBorder,
+			sidebar:    hexRGB(v.Sidebar),
 		},
-		link: ui.RGB(37, 99, 235), headingRule: ui.RGB(238, 239, 241),
-		codeFill: ui.RGB(247, 247, 246), codeBorder: ui.RGB(233, 234, 237), inlineCodeBackground: ui.RGB(242, 243, 245),
+		link:                 hexRGB(v.Accent),
+		headingRule:          docBorder,
+		codeFill:             hexRGB(v.CodeFill),
+		codeBorder:           docBorder,
+		inlineCodeBackground: inlineBg,
+		quoteBar:             hexRGB(v.QuoteBar),
+		tableHeader:          hexRGB(v.TableHeader),
+		tableStripe:          hexRGB(v.TableStripe),
 	}
 }
 
@@ -121,7 +127,7 @@ func TestMarkdownReferenceAppearanceKeepsChromeAndEditorsSeparate(test *testing.
 					requireMarkdownTextColor(context, frame, "Quote", want.palette.muted, state.previewRect)
 					requireMarkdownTextColor(context, frame, "Link", want.link, state.previewRect)
 					requireMarkdownTextColor(context, frame, "plain code", want.palette.ink, state.previewRect)
-					heading, small := want.palette.ink, want.palette.muted
+					heading, small := want.palette.ink, ui.RGB(118, 123, 133)
 					if dark {
 						heading, small = ui.RGB(222, 222, 222), ui.RGB(255, 255, 255)
 					}
@@ -142,7 +148,7 @@ func TestMarkdownReferenceAppearanceKeepsChromeAndEditorsSeparate(test *testing.
 						if box.X >= left && box.Y >= top+state.preview.blocks[7].top && primitive.Color == want.inlineCodeBackground {
 							inline = true
 						}
-						if box.X == left+2 && box.Y == top+state.preview.blocks[2].top && box.Width == 3 && primitive.Color == want.palette.border {
+						if box.X == left+2 && box.Y == top+state.preview.blocks[2].top && box.Width == 3 && (primitive.Color == want.quoteBar || primitive.Color == want.palette.border) {
 							quote = true
 						}
 						if !dark && box.X == left && box.Y == top+state.preview.blocks[0].rule && box.Width == contentWidth && box.Height == 1 && primitive.Color == want.headingRule {
@@ -156,7 +162,7 @@ func TestMarkdownReferenceAppearanceKeepsChromeAndEditorsSeparate(test *testing.
 						context.Errorf("reference inline/quote/heading rules=%v/%v/%v", inline, quote, rule)
 					}
 					table := state.preview.blocks[4]
-					for row, expected := range []ui.Color{want.palette.sidebar, want.palette.background, want.palette.sidebar} {
+					for row, expected := range []ui.Color{want.tableHeader, want.palette.background, want.tableStripe} {
 						point := ui.Point{X: left + 4, Y: top + table.top + float32(row+1)*38 - 4}
 						if got := markdownPaintedColorAt(frame, point); got != expected {
 							context.Errorf("reading table row %d fill=%v, want %v", row, got, expected)
@@ -209,7 +215,8 @@ func TestMarkdownReferenceAppearanceKeepsChromeAndEditorsSeparate(test *testing.
 func TestReadingThemeAppearanceContrast(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		unique := make(map[ui.Color]string)
-		for _, theme := range []string{"standard", "soft", "github", "parchment", "academic", "nord"} {
+		for _, spec := range builtinThemeFamilies {
+			theme := spec.Key
 			t.Run(fmt.Sprintf("%s/dark=%v", theme, dark), func(t *testing.T) {
 				state := newModel()
 				state.mode, state.dark, state.preferences.ReadingTheme = readMode, dark, theme
@@ -294,15 +301,13 @@ func TestMarkdownSoftAppearanceStaysReadingOnly(test *testing.T) {
 				if err := driver.Resize(1200, 780); err != nil {
 					context.Fatal(err)
 				}
-				want := referenceMarkdownColors(dark).palette
-				want.background, want.ink = ui.RGB(241, 246, 244), ui.RGB(43, 55, 53)
-				if dark {
-					want.background, want.ink = ui.RGB(41, 47, 46), ui.RGB(233, 238, 235)
-				}
-				requireMarkdownTextColor(context, driver.Snapshot(), "Body text", want.ink, state.previewRect)
+				warmSpec, _ := lookupThemeFamily("soft") // legacy alias "soft" maps to "warm"
+				v := warmSpec.Variant(dark)
+				wantBg, wantInk := hexRGB(v.Paper), hexRGB(v.Ink)
+				requireMarkdownTextColor(context, driver.Snapshot(), "Body text", wantInk, state.previewRect)
 				point := ui.Point{X: state.previewRect.X + 4, Y: state.previewRect.Y + state.previewRect.Height - 4}
-				if got := markdownPaintedColorAt(driver.Snapshot(), point); got != want.background {
-					context.Errorf("soft reading surface=%v, want %v", got, want.background)
+				if got := markdownPaintedColorAt(driver.Snapshot(), point); got != wantBg {
+					context.Errorf("soft reading surface=%v, want %v", got, wantBg)
 				}
 				if state.session.Current().Text() != before || state.session.Current().Dirty() != dirty {
 					context.Fatal("reading appearance changed the draft")

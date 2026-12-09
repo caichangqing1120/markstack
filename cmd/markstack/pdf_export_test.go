@@ -310,18 +310,23 @@ func TestPDFExportUnsupportedKindsAndMissingFontAreDisabledOrRejected(t *testing
 			}
 			state, driver := testDriver(t)
 			state.openFile(path)
-			clickID(t, driver, fileMenuID)
+			if err := driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
 			found := false
 			for _, hit := range driver.Snapshot().Hits {
-				if hit.ID == menuExportPDFID {
+				if hit.ID == topExportMenuID {
 					found = true
 					if !hit.Disabled {
-						t.Fatalf("PDF export enabled for %s", extension)
+						t.Fatalf("export card trigger enabled for %s", extension)
 					}
 				}
 			}
 			if !found {
-				t.Fatal("PDF menu item missing")
+				t.Fatal("export card trigger missing")
+			}
+			if entry := state.cmdReg().fileEntry(topExportPDFID, cmdIDFileExportPDF); !entry.option.Disabled {
+				t.Fatalf("PDF export command enabled for %s", extension)
 			}
 		})
 	}

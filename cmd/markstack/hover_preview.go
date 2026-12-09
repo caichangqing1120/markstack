@@ -321,11 +321,12 @@ func (state *model) paintHoverPagePreview(canvas *gfx.Canvas, theme ui.Theme, pa
 	body := ui.Rect{X: card.X + 12, Y: header.Bottom() + 6, Width: card.Width - 24, Height: max(20, card.Height-headerH-12)}
 	readSize := float32(13.5)
 	lineH := float32(21)
-	if hp.layoutHash != hp.excerpt || hp.layoutW != body.Width || hp.layoutSize != readSize || hp.layoutDark != state.dark {
+	dark := effectiveDarkMode(state)
+	if hp.layoutHash != hp.excerpt || hp.layoutW != body.Width || hp.layoutSize != readSize || hp.layoutDark != dark {
 		appearance := state.markdownAppearance(palette)
 		hp.preview.appearance = appearance
 		hp.preview.formulas, hp.preview.displayMath = parseTechnicalMarkdown(&hp.parsed, hp.excerpt, true)
-		hp.preview.night = state.dark
+		hp.preview.night = dark
 		hp.preview.readingTheme = state.preferences.ReadingTheme
 		hp.preview.mode = readMode
 		hp.preview.source = hp.excerpt
@@ -336,7 +337,7 @@ func (state *model) paintHoverPagePreview(canvas *gfx.Canvas, theme ui.Theme, pa
 		hp.layoutHash = hp.excerpt
 		hp.layoutW = body.Width
 		hp.layoutSize = readSize
-		hp.layoutDark = state.dark
+		hp.layoutDark = dark
 	}
 	hp.extent = max(0, hp.preview.Height()+8-body.Height)
 	hp.scroll = min(hp.scroll, hp.extent)
@@ -352,7 +353,7 @@ func (state *model) paintHoverPagePreview(canvas *gfx.Canvas, theme ui.Theme, pa
 	look.CodeFill = appearance.codeFill
 	look.InlineCodeFill = appearance.inlineCodeBackground
 	look.Line = palette.border
-	appearance.applyCodeLook(&look, state.dark)
+	appearance.applyCodeLook(&look, dark)
 	hp.preview.Paint(canvas, components.MarkdownPaint{
 		X: body.X, Y: body.Y - hp.scroll, Clip: body, Look: look, Links: hoverPreviewLinks,
 	})

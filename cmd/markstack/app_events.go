@@ -10,8 +10,29 @@ import (
 	"markstack/internal/richedit"
 	"markstack/internal/workspace"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
+
+func isDocumentEditorTarget(target gfx.ID) bool {
+	return target == sourceID || target == richInputID || target == codeInputID || target == tableInputID || target == htmlInputID
+}
+
+func isPlainTypingKeyEvent(event gfx.KeyEvent) bool {
+	if event.Release || event.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt) != 0 {
+		return false
+	}
+	switch event.Key {
+	case gfx.KeyEscape, gfx.KeyTab, gfx.KeyUp, gfx.KeyDown, gfx.KeyLeft, gfx.KeyRight,
+		gfx.KeyHome, gfx.KeyEnd, gfx.KeyPageUp, gfx.KeyPageDown:
+		return false
+	}
+	if event.Key >= gfx.KeyF1 && event.Key <= gfx.KeyF12 {
+		return false
+	}
+	return event.Text != "" || event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete ||
+		event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace
+}
 
 // eventRouter organizes non-overlay document control and editor keyboard
 // routing without expanding the *model method surface.
@@ -21,6 +42,34 @@ type eventRouter struct {
 
 func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
+	if !modalBlockingFileContext(state) {
+		if state.chrome.docTitleMenuOpen {
+			if event.Release {
+				return gfx.EventResult{Handled: true}
+			}
+			if event.Key == gfx.KeyEscape {
+				state.chrome.docTitleMenuOpen = false
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+		}
+		if state.chrome.inPaperTOCPopover {
+			if event.Release {
+				return gfx.EventResult{Handled: true}
+			}
+			if event.Key == gfx.KeyEscape {
+				state.chrome.inPaperTOCPopover = false
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: statusTOCToggleID}
+			}
+		}
+	}
+	if hasBlockingOverlay(state) {
+		state.chrome.quietChrome = false
+	} else if !event.Release && event.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt) != 0 {
+		state.chrome.quietChrome = false
+		state.chrome.lastChromeWake = time.Now()
+	} else if state.mode != readMode && isDocumentEditorTarget(event.Target) && isPlainTypingKeyEvent(event) {
+		state.chrome.quietChrome = true
+	}
 	overlays := overlayDispatcher{state: state}
 	if result, handled := overlays.dispatchKey(event); handled {
 		return result
@@ -64,6 +113,13 @@ func (r eventRouter) dispatchDocumentControlKey(event gfx.KeyEvent) (gfx.EventRe
 		return s.newDocument(), true
 	}
 	if index, ok := event.Target.In(outlineRows); ok && activate && s.navigateOutline(index) {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: r.activeEditorFocus()}, true
+	}
+	if index, ok := event.Target.In(inPaperTOCRows); ok && activate && s.navigateOutline(index) {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: r.activeEditorFocus()}, true
+	}
+	if index, ok := event.Target.In(inPaperTOCPopRows); ok && activate && s.navigateOutline(index) {
+		s.chrome.inPaperTOCPopover = false
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: r.activeEditorFocus()}, true
 	}
 	if index, ok := event.Target.In(renderedRows); ok && activate {
@@ -392,10 +448,52 @@ func (r eventRouter) dispatchSourceInputKey(event gfx.KeyEvent) gfx.EventResult 
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
+func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	defer state.runtime.enterUI()()
+	wokeQuiet := false
+	if event.Kind == gfx.PointerMove || event.Kind == gfx.PointerDown {
+		state.chrome.lastChromeWake = time.Now()
+		if state.chrome.quietChrome {
+			state.chrome.quietChrome = false
+			state.invalidator.Invalidate()
+			wokeQuiet = true
+		}
+	}
+	defer func() {
+		if wokeQuiet && !res.Repaint {
+			res.Repaint = true
+		}
+	}()
 	if event.Kind == gfx.PointerDown {
 		state.lastPointerModifiers = event.Modifiers
+	}
+	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary && !modalBlockingFileContext(state) {
+		pt := ui.Point{X: event.X, Y: event.Y}
+		if !state.showTabBar() && len(state.session.Tabs) > 0 &&
+			!state.chrome.fileMenuOpen && state.chrome.formatMenu.trigger.IsZero() &&
+			!state.chrome.appearanceOpen && !state.chrome.statsOpen &&
+			contains(state.tree.singleDocTitleRect, pt) {
+			if focus := state.pendingCompositionFocus(); !focus.IsZero() {
+				return gfx.EventResult{Handled: true, Focus: focus}
+			}
+			dismissOtherPopoversForFileContext(state)
+			dismissFileContextMenu(state)
+			state.chrome.inPaperTOCPopover = false
+			state.chrome.docTitleMenuOpen = true
+			if state.chrome.docTitleMenuAnchor.Width <= 0 {
+				state.chrome.docTitleMenuAnchor = state.tree.singleDocTitleRect
+			}
+			state.invalidator.Invalidate()
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if state.chrome.docTitleMenuOpen {
+			state.chrome.docTitleMenuOpen = false
+			state.invalidator.Invalidate()
+		}
+		if state.chrome.inPaperTOCPopover {
+			state.chrome.inPaperTOCPopover = false
+			state.invalidator.Invalidate()
+		}
 	}
 	if result, handled := state.panels.onVaultGraphPointer(event); handled {
 		return result
@@ -586,6 +684,13 @@ func (state *model) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if index, ok := event.Target.In(outlineRows); ok && state.navigateOutline(index) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: (eventRouter{state: state}).activeEditorFocus()}
 	}
+	if index, ok := event.Target.In(inPaperTOCRows); ok && state.navigateOutline(index) {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: (eventRouter{state: state}).activeEditorFocus()}
+	}
+	if index, ok := event.Target.In(inPaperTOCPopRows); ok && state.navigateOutline(index) {
+		state.chrome.inPaperTOCPopover = false
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: (eventRouter{state: state}).activeEditorFocus()}
+	}
 	if index, ok := event.Target.In(renderedRows); ok {
 		if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
@@ -704,7 +809,7 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if state.persistence.diskWatch.confirm != nil {
 		return gfx.EventResult{Handled: true}
 	}
-	if state.chrome.appearanceOpen || state.chrome.statsOpen {
+	if state.chrome.appearanceOpen || state.chrome.statsOpen || state.chrome.docTitleMenuOpen || state.chrome.inPaperTOCPopover {
 		return gfx.EventResult{Handled: true}
 	}
 	if state.tree.itemMenu.open {

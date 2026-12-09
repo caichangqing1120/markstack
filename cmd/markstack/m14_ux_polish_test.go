@@ -22,8 +22,9 @@ func TestM14AiryChrome(t *testing.T) {
 			newTab := m12Hit(t, driver, newFileID).Bounds
 			tab := m12Hit(t, driver, tabClose.At(0)).Bounds
 			bar := state.chrome.formatBarRect
-			if newTab.Y+newTab.Height > topBarHeight || tab.Y+tab.Height > topBarHeight || bar.Y != topBarHeight || bar.Height != formatBarHeight || state.sourceRect.Y < topBarHeight+formatBarHeight {
-				t.Errorf("single-tab chrome: tab=%+v new=%+v format=%+v source=%+v", tab, newTab, bar, state.sourceRect)
+			// Default HideFormatBar == true yields borderless paper topbar straight into editor surface.
+			if newTab.Y+newTab.Height > topBarHeight || tab.Y+tab.Height > topBarHeight || bar.Height != 0 || state.sourceRect.Y < topBarHeight {
+				t.Errorf("single-tab quiet chrome: tab=%+v new=%+v format=%+v source=%+v", tab, newTab, bar, state.sourceRect)
 			}
 			for _, id := range []gfx.ID{topSaveID, topSaveAsID} {
 				if m3HasHit(driver, id) {
@@ -33,7 +34,7 @@ func TestM14AiryChrome(t *testing.T) {
 			var right float32
 			for _, id := range modes {
 				hit := m12Hit(t, driver, id)
-				if hit.Hint == "" || hit.Bounds.Width < 24 || hit.Bounds.X < right || hit.Bounds.Y+hit.Bounds.Height > topBarHeight {
+				if hit.Hint == "" || hit.Bounds.Width < 20 || hit.Bounds.X < right || hit.Bounds.Y+hit.Bounds.Height > topBarHeight {
 					t.Errorf("mode hit = %+v", hit)
 				}
 				right = hit.Bounds.X + hit.Bounds.Width

@@ -4,21 +4,33 @@ import (
 	"fmt"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
+	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 	"math"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 )
 
-var statusMessageID = controlTree.ID(page, "status-message")
+var (
+	statusMessageID       = controlTree.ID(page, "status-message")
+	statusTOCToggleID     = controlTree.ID(page, "status-toc-toggle")
+	inPaperTOCHideID      = controlTree.ID(page, "inpaper-toc-hide")
+	inPaperTOCRows        = controlTree.Sub(page, controlTree.Name("inpaper-toc-rows"))
+	inPaperTOCBackdropID  = controlTree.ID(page, "inpaper-toc-backdrop")
+	inPaperTOCDockRightID = controlTree.ID(page, "inpaper-toc-dock-right")
+	inPaperTOCPopRows     = controlTree.Sub(page, controlTree.Name("inpaper-toc-pop-rows"))
+)
 
 func paintSidebarBrand(canvas *gfx.Canvas, palette colors, bounds ui.Rect, local func(string, string) string, reserveRight float32) {
 	leading, _ := canvas.TitlebarInsets()
@@ -294,32 +306,69 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	headerY := float32(topBarHeight + 6)
 	paintSidebarWorkspaceHeader(state, canvas, palette, bounds, headerY)
 
-	// Unified search bar: Filename filter input + optional clear button + trailing [全文] switch
+	// Unified search bar: single rounded filter container with leading search icon, optional clear button, and embedded [全文] pill
 	searchY := headerY + 32
-	const fullSearchW = float32(38)
 	query := state.search.String()
+	focusedSearch := canvas.Focused() == searchID
+	filterShell := ui.Rect{X: 10, Y: searchY, Width: max(76, bounds.Width-20), Height: 28}
+	shellFill := palette.elevated.Mix(palette.sidebar, 0.25)
+	shellBorder, shellStroke := palette.borderControl, float32(1)
+	if focusedSearch {
+		shellBorder, shellStroke = palette.accent, 1.5
+		shellFill = palette.elevated
+	}
+	canvas.RoundedBorder(filterShell, radiusMD, shellStroke, shellBorder, shellFill)
+	canvas.DrawIcon(icons.Search, ui.Rect{X: filterShell.X + 8, Y: searchY + 7.5, Width: 13, Height: 13}, palette.muted)
+
+	fullLabel := local("全文", "All")
+	fullFont := palette.textSize(11)
+	fullPillW := max(32, canvas.TextWidthWeight(fullLabel, fullFont, gfx.WeightMedium)+12)
+	fullPillRect := ui.Rect{X: filterShell.X + filterShell.Width - fullPillW - 4, Y: searchY + 4, Width: fullPillW, Height: 20}
+
 	clearReserve := float32(0)
 	if query != "" {
-		clearReserve = 26
+		clearReserve = 22
 	}
-	searchBounds := ui.Rect{X: 10, Y: searchY, Width: max(40, bounds.Width-20-fullSearchW-4-clearReserve), Height: 28}
+	inputX := filterShell.X + 24
+	inputW := max(28, fullPillRect.X-inputX-clearReserve-4)
+	searchBounds := ui.Rect{X: inputX, Y: searchY + 1, Width: inputW, Height: 26}
 	searchTheme := theme
 	searchTheme.Metrics.FontSizeM = palette.textSize(12)
-	focusedSearch := canvas.Focused() == searchID
+	searchTheme.Background = ui.Color{}
+	searchTheme.Card = ui.Color{}
+	searchTheme.Border = ui.Color{}
+	searchTheme.Input = ui.Color{}
+	searchTheme.Ring = ui.Color{}
 	components.PaintInput(canvas, searchTheme, searchBounds, components.InputSnapshot{
 		ID: searchID, Label: local("筛选文件名", "Filter files"), Hint: searchHint, Value: query, Placeholder: local("筛选文件…", "Filter files…"), Focused: focusedSearch,
 		PlatformEditing: focusedSearch && query != "", ShowCaret: false,
 	})
-	fullBtnX := searchBounds.X + searchBounds.Width + 4
 	if query != "" {
-		iconButton(canvas, clearSearchID, icons.X, "", local("清空文件筛选", "Clear file filter"), ui.Rect{X: searchBounds.X + searchBounds.Width + 2, Y: searchY, Width: 24, Height: 28}, false, false, palette, func() {
+		iconButton(canvas, clearSearchID, icons.X, "", local("清空文件筛选", "Clear file filter"), ui.Rect{X: fullPillRect.X - 23, Y: searchY + 3, Width: 21, Height: 22}, false, false, palette, func() {
 			state.search = text.NewEditor("")
 			state.searchInput.Editor = state.search
 			state.focusRequest = searchID
 		})
-		fullBtnX = searchBounds.X + searchBounds.Width + clearReserve + 4
 	}
-	paintStyledButton(canvas, workspaceOpenID, local("全文", "All"), local("工作区全文搜索", "Search workspace content"), gfx.Icon{}, ui.Rect{X: fullBtnX, Y: searchY, Width: fullSearchW, Height: 28}, btnSecondary, false, false, palette, state.openWorkspaceSearch)
+	pillFill := palette.well
+	pillInk := palette.inkSecondary
+	if canvas.Pressed() == workspaceOpenID {
+		pillFill, pillInk = palette.pressed, palette.ink
+	} else if canvas.Hovered() == workspaceOpenID {
+		pillFill, pillInk = palette.hover, palette.ink
+	}
+	canvas.Rounded(fullPillRect, 5, pillFill)
+	canvas.LabelCenter(fullLabel, fullPillRect, gfx.TextStyle{Size: fullFont, Weight: gfx.WeightMedium, Color: pillInk})
+	if canvas.FocusVisible() == workspaceOpenID {
+		canvas.RoundedBorder(fullPillRect, 5, 1.5, palette.accent, ui.Color{})
+	}
+	canvas.HitWithOptions(workspaceOpenID, fullPillRect, local("工作区全文搜索", "Search workspace content"), gfx.HitOptions{
+		Role: gfx.RoleButton,
+		Hint: local("工作区全文搜索", "Search workspace content"),
+	})
+	if canvas.Clicked(workspaceOpenID) {
+		state.openWorkspaceSearch()
+	}
 
 	treeTop := state.paintTreeInlineInput(canvas, theme, palette, bounds.Width, searchY+34)
 	state.tree.rect = ui.Rect{X: 6, Y: treeTop, Width: bounds.Width - 12, Height: max(0, footerTop-treeTop-6)}
@@ -356,7 +405,9 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 			fileIndex++
 		}
 	}
-	tree := components.BeginTree(canvas, theme, ui.Rect{
+	treeTheme := theme
+	treeTheme.MutedForeground = ui.Color{}
+	tree := components.BeginTree(canvas, treeTheme, ui.Rect{
 		X: state.tree.rect.X, Y: state.tree.rect.Y - state.tree.scroll + float32(firstRow)*rowH,
 		Width: state.tree.rect.Width, Height: max(0, float32(lastRow-firstRow)*rowH),
 	}).RowHeight(rowH).Indent(13)
@@ -381,6 +432,22 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 				ID: folderRows.At(index), DisclosureID: folderRows.At(index + 100000), Label: node.Name,
 				Depth: uint8(max(node.Depth-1, 0)), Branch: true, Expanded: expanded, Selected: selected,
 			})
+			targetAngle := float32(0)
+			if expanded {
+				targetAngle = float32(math.Pi / 2)
+			}
+			angle := state.motion.step(canvas, "tree-chev:"+node.Path, targetAngle, 140*time.Millisecond)
+			chevColor := palette.muted
+			if selected {
+				chevColor = palette.accent
+			}
+			chevBox := ui.Rect{
+				X:      row.Disclosure.X + (row.Disclosure.Width-13)/2,
+				Y:      row.Disclosure.Y + (row.Disclosure.Height-13)/2,
+				Width:  13,
+				Height: 13,
+			}
+			canvas.DrawIconTransformed(icons.ChevronRight, chevBox, chevColor, gfx.IconTransform{Rotate: angle})
 			icon := icons.Folder
 			if expanded {
 				icon = icons.FolderOpen
@@ -661,20 +728,24 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 		document := state.session.Tabs[index]
 		x := bar.X + 8 + float32(index-state.tabStart)*width
 		isActive := index == state.session.Active
-		tab := ui.Rect{X: x, Y: bar.Y + 4, Width: max(0, width-4), Height: bar.Height - 4}
+		tab := ui.Rect{X: x, Y: bar.Y + 3, Width: max(0, width-4), Height: bar.Height - 3}
 		closeID := tabClose.At(index)
 		tabHovered := canvas.Hovered() == tabRows.At(index) || canvas.Hovered() == closeID
 		if isActive {
-			// Seamless paper-merged active tab without harsh cobalt top stripe
+			// Seamless paper-merged active tab with crisp 2px accent indicator
 			tabBox := ui.Rect{X: tab.X, Y: tab.Y, Width: tab.Width, Height: tab.Height + 6}
 			canvas.RoundedBorder(tabBox, radiusMD, 1, palette.border, activeBg)
 			canvas.Fill(ui.Rect{X: tab.X + 1, Y: bar.Y + bar.Height - 1, Width: max(0, tab.Width-2), Height: 2}, activeBg)
+			accentBarW := max(0, tab.Width-16)
+			if accentBarW > 0 {
+				canvas.Rounded(ui.Rect{X: tab.X + 8, Y: tab.Y + 0.5, Width: accentBarW, Height: 2}, 1, palette.accent)
+			}
 		} else {
 			if tabHovered {
-				canvas.Rounded(ui.Rect{X: tab.X, Y: tab.Y + 1, Width: tab.Width, Height: tab.Height - 5}, radiusSM, palette.hover)
+				canvas.Rounded(ui.Rect{X: tab.X, Y: tab.Y + 1, Width: tab.Width, Height: tab.Height - 4}, radiusSM, palette.hover)
 			}
 			if index+1 < visibleEnd && index+1 != state.session.Active {
-				canvas.Fill(ui.Rect{X: tab.X + tab.Width + 1, Y: bar.Y + 10, Width: 1, Height: 14}, palette.border)
+				canvas.Fill(ui.Rect{X: tab.X + tab.Width + 1, Y: bar.Y + 9, Width: 1, Height: 14}, palette.border)
 			}
 		}
 		caption := displayLabels[index]
@@ -686,13 +757,9 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 		if isActive {
 			textColor, textWeight = palette.ink, gfx.WeightMedium
 		}
-		showCloseHit := isActive || tabHovered || document.Dirty() || canvas.Focused() == closeID
-		labelRightPad := float32(36)
+		// Always reserve a constant dirty/close slot so tab titles never jitter on hover.
+		const labelRightPad = float32(34)
 		rowHitW := max(0, tab.Width-24)
-		if !showCloseHit {
-			labelRightPad = 14
-			rowHitW = tab.Width
-		}
 		canvas.Label(ellipsizeWeight(canvas, caption, max(0, tab.Width-labelRightPad-2), textSize, textWeight), ui.Rect{X: tab.X + 11, Y: tab.Y, Width: max(0, tab.Width-labelRightPad), Height: tab.Height - 1}, gfx.TextStyle{Size: textSize, Weight: textWeight, Color: textColor})
 		canvas.HitWithOptions(tabRows.At(index), ui.Rect{X: tab.X, Y: tab.Y, Width: rowHitW, Height: tab.Height}, caption, gfx.HitOptions{
 			Role:     gfx.RoleTab,
@@ -702,30 +769,324 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 		if canvas.Clicked(tabRows.At(index)) {
 			changeDocument(func() { state.session.Active = index })
 		}
-		if showCloseHit {
-			closeRect := ui.Rect{X: tab.X + tab.Width - 23, Y: tab.Y + (tab.Height-20)/2 - 1, Width: 19, Height: 19}
-			showClose := tabHovered || (isActive && !document.Dirty())
-			if document.Dirty() && !tabHovered {
-				canvas.Rounded(ui.Rect{X: closeRect.X + 6.5, Y: closeRect.Y + 6.5, Width: 6, Height: 6}, 3, palette.warning)
-			} else if showClose {
-				if canvas.Hovered() == closeID {
-					canvas.Rounded(closeRect, radiusSM, palette.hover)
-				}
-				closeInk := palette.muted
-				if canvas.Hovered() == closeID {
-					closeInk = palette.ink
-				}
-				canvas.DrawIcon(icons.X, closeRect.Inset(gfx.All(3.5)), closeInk)
+		closeRect := ui.Rect{X: tab.X + tab.Width - 23, Y: tab.Y + (tab.Height-19)/2, Width: 19, Height: 19}
+		showClose := tabHovered || (isActive && !document.Dirty()) || canvas.FocusVisible() == closeID
+		if document.Dirty() && !tabHovered {
+			canvas.Rounded(ui.Rect{X: closeRect.X + 6.5, Y: closeRect.Y + 6.5, Width: 6, Height: 6}, 3, palette.accent)
+		} else if showClose {
+			if canvas.Hovered() == closeID {
+				canvas.Rounded(closeRect, radiusSM, palette.hover)
 			}
-			canvas.HitWithOptions(closeID, closeRect, state.local("关闭 ", "Close ")+document.Title, gfx.HitOptions{Role: gfx.RoleButton, Hint: state.local("关闭 ", "Close ") + document.Title})
-			if canvas.Clicked(closeID) {
-				changeDocument(func() { state.session.RequestClose(index) })
+			closeInk := palette.muted
+			if canvas.Hovered() == closeID {
+				closeInk = palette.ink
+			}
+			canvas.DrawIcon(icons.X, closeRect.Inset(gfx.All(3.5)), closeInk)
+		}
+		if canvas.FocusVisible() == closeID {
+			canvas.RoundedBorder(closeRect, radiusSM, 1.5, palette.accent, ui.Color{})
+		}
+		canvas.HitWithOptions(closeID, closeRect, state.local("关闭 ", "Close ")+document.Title, gfx.HitOptions{Role: gfx.RoleButton, Hint: state.local("关闭 ", "Close ") + document.Title})
+		if canvas.Clicked(closeID) {
+			changeDocument(func() { state.session.RequestClose(index) })
+		}
+	}
+	newTab := ui.Rect{X: bar.X + 10 + float32(visibleEnd-state.tabStart)*width, Y: bar.Y + (bar.Height-25)/2, Width: 25, Height: 25}
+	iconButton(canvas, newFileID, icons.Plus, "", state.keybindingHint(state.local("新建文档", "New document"), keybindings.FileNew), newTab, false, false, palette, state.newDocumentFromControl)
+	canvas.Unclip()
+}
+
+func syncDocumentOutlines(state *model) ([]outlineEntry, int) {
+	current := state.session.Current()
+	if current == nil || current.ReadOnly() {
+		return nil, -1
+	}
+	switch current.Kind {
+	case workspace.MarkdownKind:
+		committed := current.Editor.CommittedString()
+		// Avoid O(N) full-document re-indexing on every keystroke for huge (>=256 KiB) documents
+		// while actively typing in a non-heading block or quiet chrome; refresh once typing settles.
+		if len(committed) >= largeDocumentStatsThreshold && state.outlinePanel.documentID == current.ID && len(state.outlinePanel.entries) > 0 && state.outlinePanel.source != committed {
+			if state.chrome.quietChrome || (state.mode == renderedMode && state.rich.active && state.rich.block.Kind != markdownedit.Heading) {
+				entries := state.outlinePanel.entries
+				if !state.outline {
+					state.outlines = entries
+				}
+				pos := state.outlinePosition()
+				active := sort.Search(len(entries), func(i int) bool { return entries[i].start > pos }) - 1
+				return entries, active
+			}
+		}
+		var parsed *markdown.Document
+		if state.mode != editMode && state.preview.layoutKey.source == committed && len(state.parsed.Blocks) > 0 {
+			parsed = &state.parsed
+		}
+		state.outlinePanel.indexParsed(current.ID, committed, parsed)
+		if !state.outline {
+			state.outlines = state.outlinePanel.entries
+		}
+		entries := state.outlinePanel.entries
+		pos := state.outlinePosition()
+		active := sort.Search(len(entries), func(i int) bool { return entries[i].start > pos }) - 1
+		return entries, active
+	case workspace.RichHTMLKind:
+		entries := state.html.richHTMLHeadingEntries()
+		if !state.outline {
+			state.outlines = entries
+		}
+		return entries, -1
+	default:
+		return nil, -1
+	}
+}
+
+func canShowInlinePaperTOC(state *model, editorWidth float32, headingCount int) bool {
+	current := state.session.Current()
+	return current != nil && current.Kind == workspace.MarkdownKind && !current.ReadOnly() &&
+		!state.outline && !state.chrome.inPaperTOCHidden &&
+		state.mode != splitMode && !state.panels.refPane.open &&
+		state.preferences.EditorWidth != "full" &&
+		editorWidth >= 1040 && headingCount >= 2
+}
+
+func reserveInlinePaperTOC(state *model, editorBounds ui.Rect) (railBounds, docBounds ui.Rect, entries []outlineEntry, active int, showRail bool) {
+	current := state.session.Current()
+	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() ||
+		state.outline || state.chrome.inPaperTOCHidden ||
+		state.mode == splitMode || state.panels.refPane.open ||
+		state.preferences.EditorWidth == "full" || editorBounds.Width < 1040 {
+		return ui.Rect{}, editorBounds, nil, -1, false
+	}
+	entries, active = syncDocumentOutlines(state)
+	if len(entries) < 2 {
+		return ui.Rect{}, editorBounds, nil, -1, false
+	}
+	railBounds = ui.Rect{
+		X:      editorBounds.X + 12,
+		Y:      editorBounds.Y,
+		Width:  168,
+		Height: editorBounds.Height,
+	}
+	docLeft := railBounds.X + railBounds.Width + 16
+	docBounds = ui.Rect{
+		X:      docLeft,
+		Y:      editorBounds.Y,
+		Width:  max(200, editorBounds.X+editorBounds.Width-docLeft),
+		Height: editorBounds.Height,
+	}
+	return railBounds, docBounds, entries, active, true
+}
+
+func paintInPaperTOC(state *model, canvas *gfx.Canvas, palette colors, railBounds ui.Rect, entries []outlineEntry, active int) {
+	if railBounds.Width <= 0 || railBounds.Height < 64 || len(entries) < 2 {
+		return
+	}
+	local := state.local
+	headerY := railBounds.Y + 22
+	headerRect := ui.Rect{X: railBounds.X + 8, Y: headerY, Width: railBounds.Width - 32, Height: 20}
+	canvas.Label(local("目录", "Contents"), headerRect, gfx.TextStyle{
+		Size:   palette.textSize(10.5),
+		Weight: gfx.WeightMedium,
+		Color:  palette.muted.WithAlpha(0.75),
+	})
+	hideRect := ui.Rect{X: railBounds.X + railBounds.Width - 22, Y: headerY, Width: 20, Height: 20}
+	hideInk := palette.muted.WithAlpha(0.65)
+	if canvas.Hovered() == inPaperTOCHideID {
+		canvas.Rounded(hideRect, radiusSM, palette.hover)
+		hideInk = palette.ink
+	}
+	if canvas.FocusVisible() == inPaperTOCHideID {
+		canvas.RoundedBorder(hideRect, radiusSM, 1.5, palette.accent, ui.Color{})
+	}
+	canvas.DrawIcon(icons.ChevronLeft, hideRect.Inset(gfx.All(3.5)), hideInk)
+	canvas.HitWithOptions(inPaperTOCHideID, hideRect, local("收起页内目录", "Hide in-paper TOC"), gfx.HitOptions{
+		Role: gfx.RoleButton,
+		Hint: local("收起页内目录", "Hide in-paper TOC"),
+	})
+	if canvas.Clicked(inPaperTOCHideID) {
+		state.chrome.inPaperTOCHidden = true
+		state.invalidator.Invalidate()
+	}
+
+	rowsTop := headerY + 24
+	rowsClip := ui.Rect{X: railBounds.X, Y: rowsTop, Width: railBounds.Width, Height: max(0, railBounds.Y+railBounds.Height-rowsTop-12)}
+	if rowsClip.Height < 24 {
+		return
+	}
+	const rowH = float32(25)
+	maxVisible := max(1, int(rowsClip.Height/rowH))
+	startIdx := 0
+	if len(entries) > maxVisible && active > maxVisible/2 {
+		startIdx = min(len(entries)-maxVisible, active-maxVisible/2)
+	}
+	canvas.Clip(rowsClip)
+	defer canvas.Unclip()
+	fontSize := palette.textSize(11.5)
+	for i := startIdx; i < len(entries); i++ {
+		ry := rowsTop + float32(i-startIdx)*rowH
+		if ry+rowH > rowsClip.Y+rowsClip.Height+2 {
+			break
+		}
+		entry := entries[i]
+		id := inPaperTOCRows.At(i)
+		row := ui.Rect{X: railBounds.X, Y: ry, Width: railBounds.Width, Height: rowH - 1}
+		isActive := i == active
+		hovered := canvas.Hovered() == id
+		if hovered {
+			canvas.Rounded(row, radiusSM, palette.hover)
+		}
+		if isActive {
+			canvas.Rounded(ui.Rect{X: row.X + 2, Y: row.Y + 4.5, Width: 2, Height: row.Height - 9}, 1, palette.accent)
+		}
+		if canvas.FocusVisible() == id {
+			canvas.RoundedBorder(row, radiusSM, 1.5, palette.accent, ui.Color{})
+		}
+		indent := float32(min(max(entry.Level-1, 0), 4)) * 9
+		textX := row.X + 9 + indent
+		textW := max(0, row.X+row.Width-textX-4)
+		ink := palette.muted
+		weight := float32(gfx.WeightRegular)
+		if entry.Level == 1 {
+			ink = palette.inkSecondary
+			weight = gfx.WeightMedium
+		}
+		if hovered {
+			ink = palette.ink
+		}
+		if isActive {
+			ink = palette.accent
+			weight = gfx.WeightMedium
+		}
+		canvas.Label(ellipsizeWeight(canvas, entry.Title, textW, fontSize, weight), ui.Rect{
+			X: textX, Y: row.Y, Width: textW, Height: row.Height,
+		}, gfx.TextStyle{Size: fontSize, Weight: weight, Color: ink})
+		canvas.HitWithOptions(id, row, entry.Title, gfx.HitOptions{
+			Role:     gfx.RoleButton,
+			Hint:     entry.Title,
+			Selected: isActive,
+		})
+		if canvas.Clicked(id) {
+			state.navigateOutline(i)
+			if state.mode == editMode {
+				state.deferEditingFocus()
 			}
 		}
 	}
-	newTab := ui.Rect{X: bar.X + 10 + float32(visibleEnd-state.tabStart)*width, Y: bar.Y + 4, Width: 26, Height: 26}
-	iconButton(canvas, newFileID, icons.Plus, "", state.keybindingHint(state.local("新建文档", "New document"), keybindings.FileNew), newTab, false, false, palette, state.newDocumentFromControl)
-	canvas.Unclip()
+}
+
+func paintInPaperTOCPopover(state *model, canvas *gfx.Canvas, palette colors, viewport ui.Rect, statusHeight float32) {
+	if !state.chrome.inPaperTOCPopover {
+		return
+	}
+	current := state.session.Current()
+	if current == nil || current.ReadOnly() {
+		state.chrome.inPaperTOCPopover = false
+		return
+	}
+	entries, active := syncDocumentOutlines(state)
+	local := state.local
+	const width = float32(248)
+	const pad = float32(10)
+	const rowH = float32(27)
+	maxRows := min(max(len(entries), 1), 10)
+	height := 38 + float32(maxRows)*rowH + 10
+	footerTop := viewport.Height - statusHeight
+	x := float32(12)
+	if state.sidebar {
+		sidebarW, _ := state.paneWidths(viewport.Width)
+		x = max(12, min(sidebarW+12, viewport.Width-width-12))
+	}
+	x = min(x, max(8, viewport.Width-width-12))
+	y := max(topBarHeight+6, footerTop-height-8)
+	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
+
+	canvas.PushLayer(layerDropdownMenu)
+	defer canvas.PopLayer()
+	canvas.HitWithOptions(inPaperTOCBackdropID, viewport, local("关闭目录卡片", "Close TOC popover"), gfx.HitOptions{
+		Role:          gfx.RoleButton,
+		Backdrop:      true,
+		PassSecondary: true,
+		SkipFocus:     true,
+	})
+	if canvas.Clicked(inPaperTOCBackdropID) {
+		state.chrome.inPaperTOCPopover = false
+		return
+	}
+	paintPopoverSurface(canvas, palette, box)
+
+	// Header + Dock Right action
+	dockLabel := local("固定侧栏", "Pin right")
+	dockFont := palette.textSize(10.5)
+	dockW := canvas.TextWidthWeight(dockLabel, dockFont, gfx.WeightMedium) + 12
+	dockRect := ui.Rect{X: box.X + width - pad - dockW, Y: box.Y + 8, Width: dockW, Height: 20}
+	dockInk := palette.muted
+	if canvas.Hovered() == inPaperTOCDockRightID {
+		canvas.Rounded(dockRect, radiusSM, palette.hover)
+		dockInk = palette.ink
+	}
+	canvas.LabelCenter(dockLabel, dockRect, gfx.TextStyle{Size: dockFont, Weight: gfx.WeightMedium, Color: dockInk})
+	canvas.HitWithOptions(inPaperTOCDockRightID, dockRect, dockLabel, gfx.HitOptions{Role: gfx.RoleButton})
+	if canvas.Clicked(inPaperTOCDockRightID) {
+		state.chrome.inPaperTOCPopover = false
+		state.outline = true
+		state.aiChat.selected = false
+		state.invalidator.Invalidate()
+		return
+	}
+
+	canvas.Label(local("文档目录", "Contents"), ui.Rect{X: box.X + pad + 2, Y: box.Y + 8, Width: max(40, dockRect.X-(box.X+pad)-6), Height: 20}, gfx.TextStyle{
+		Size:   palette.textSize(11.5),
+		Weight: gfx.WeightSemibold,
+		Color:  palette.ink,
+	})
+	canvas.Fill(ui.Rect{X: box.X + pad, Y: box.Y + 33, Width: width - 2*pad, Height: 1}, palette.border)
+
+	rowsTop := box.Y + 38
+	if len(entries) == 0 {
+		canvas.LabelCenter(local("输入 # 标题 自动生成目录", "Add # Heading to build TOC"), ui.Rect{
+			X: box.X + pad, Y: rowsTop, Width: width - 2*pad, Height: rowH,
+		}, gfx.TextStyle{Size: palette.textSize(11.5), Color: palette.muted})
+		return
+	}
+	startIdx := 0
+	if len(entries) > maxRows && active > maxRows/2 {
+		startIdx = min(len(entries)-maxRows, active-maxRows/2)
+	}
+	fontSize := palette.textSize(12)
+	for i := startIdx; i < len(entries) && i-startIdx < maxRows; i++ {
+		entry := entries[i]
+		id := inPaperTOCPopRows.At(i)
+		row := ui.Rect{X: box.X + 6, Y: rowsTop + float32(i-startIdx)*rowH, Width: width - 12, Height: rowH - 1}
+		isActive := i == active
+		hovered := canvas.Hovered() == id
+		if isActive {
+			canvas.Rounded(row, radiusSM, palette.selected)
+			canvas.Rounded(ui.Rect{X: row.X + 2, Y: row.Y + 5, Width: 2, Height: row.Height - 10}, 1, palette.accent)
+		} else if hovered {
+			canvas.Rounded(row, radiusSM, palette.hover)
+		}
+		indent := float32(min(max(entry.Level-1, 0), 4)) * 9
+		tx := row.X + 10 + indent
+		tw := max(0, row.X+row.Width-tx-6)
+		ink, weight := palette.inkSecondary, float32(gfx.WeightRegular)
+		if entry.Level <= 2 {
+			ink, weight = palette.ink, gfx.WeightMedium
+		}
+		if isActive {
+			ink, weight = palette.accent, gfx.WeightMedium
+		}
+		canvas.Label(ellipsizeWeight(canvas, entry.Title, tw, fontSize, weight), ui.Rect{X: tx, Y: row.Y, Width: tw, Height: row.Height}, gfx.TextStyle{
+			Size: fontSize, Weight: weight, Color: ink,
+		})
+		canvas.HitWithOptions(id, row, entry.Title, gfx.HitOptions{Role: gfx.RoleButton, Selected: isActive})
+		if canvas.Clicked(id) {
+			state.navigateOutline(i)
+			state.chrome.inPaperTOCPopover = false
+			if state.mode == editMode {
+				state.deferEditingFocus()
+			}
+		}
+	}
 }
 
 func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size, height float32) {
@@ -734,16 +1095,17 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 	bar := ui.Rect{Y: size.Height - height, Width: size.Width, Height: height}
 	canvas.Clip(bar)
 	defer canvas.Unclip()
-	canvas.Fill(bar, palette.sidebar)
+	footerBg := palette.background.Mix(palette.sidebar, 0.32)
+	canvas.Fill(bar, footerBg)
 	canvas.Fill(ui.Rect{Y: bar.Y, Width: size.Width, Height: 1}, palette.border)
 	current := state.session.Current()
 	if current == nil {
 		return
 	}
-	fontSize := state.uiSize(11.5)
+	fontSize := state.uiSize(11)
 	style := gfx.TextStyle{Size: fontSize, Color: palette.muted}
 	local := state.local
-	left, right := float32(14), size.Width-14
+	left, right := float32(12), size.Width-12
 	row := func(x, width float32) ui.Rect { return ui.Rect{X: x, Y: bar.Y + 1, Width: width, Height: height - 2} }
 	textWidth := func(label string) float32 { return canvas.TextWidth(label, fontSize) + 2 }
 	labelRight := func(label string) {
@@ -752,41 +1114,39 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		canvas.Label(label, row(right, width), style)
 	}
 	separator := func() {
-		right -= 8
-		canvas.Fill(ui.Rect{X: right, Y: bar.Y + (height-11)/2, Width: 1, Height: 11}, palette.border)
-		right -= 8
+		right -= 7
+		canvas.Fill(ui.Rect{X: right, Y: bar.Y + (height-10)/2, Width: 1, Height: 10}, palette.border)
+		right -= 7
 	}
 
-	// Right side: Line ending & encoding | Caret L:C | Clickable stats | Optional active mode chips | Restore toolbar
 	message := state.message
 	if current.Dirty() && (strings.HasPrefix(message, "已保存 ") || strings.HasPrefix(message, "Saved ")) {
 		message = ""
 	}
-	encoding := "UTF-8"
-	if current.HasBOM() {
-		encoding = "UTF-8 BOM"
-	}
 	if current.ReadOnly() {
+		encoding := "UTF-8"
+		if current.HasBOM() {
+			encoding = "UTF-8 BOM"
+		}
 		labelRight(local("局部预览 · ", "Partial preview · ") + encoding)
 		if message == "" {
 			message = largePreviewText
 		}
 	} else {
-		eol := "LF"
-		if current.Newline() == "\r\n" {
-			eol = "CRLF"
-		}
-		labelRight(eol + " · " + encoding)
-		separator()
+		// Right side: Cursor line (第 X 行 · L1:C1) | Tabular word count | Quiet clickable mode pills
 		tStats := perfTraceStart()
 		line, column := state.statusCaret(canvas.Focused())
-		labelRight(fmt.Sprintf("L%d:C%d", line, column))
+		caretLabel := fmt.Sprintf("L%d:C%d", line, column)
+		if size.Width >= 820 {
+			caretLabel = fmt.Sprintf(local("第 %d 行 · L%d:C%d", "Ln %d · L%d:C%d"), line, line, column)
+		}
+		labelRight(caretLabel)
 		separator()
 
-		// Clickable word stats pill
+		// Clickable tabular word stats pill
 		statsText := state.statusDocumentStats(message == "")
 		perfTracePhase("stats", tStats, "")
-		statsW := min(size.Width*.32, textWidth(statsText)+12)
+		statsW := min(size.Width*0.28, canvas.TextWidthWeight(statsText, fontSize, gfx.WeightMedium)+12)
 		right -= statsW
 		statsRect := ui.Rect{X: right, Y: bar.Y + 3, Width: statsW, Height: height - 6}
 		state.chrome.statsAnchor = statsRect
@@ -798,48 +1158,92 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 			canvas.Rounded(statsRect, radiusSM, palette.hover)
 			statsColor = palette.ink
 		}
-		canvas.LabelCenter(ellipsize(canvas, statsText, statsRect.Width-8, fontSize), statsRect, gfx.TextStyle{Size: fontSize, Color: statsColor})
-		canvas.HitWithOptions(statusStatsID, statsRect, local("查看文档统计详情", "View document statistics"), gfx.HitOptions{Role: gfx.RoleButton, Hint: local("点击查看详细字数与阅读时长", "Click for detailed word count and reading time"), Selected: state.chrome.statsOpen})
+		if canvas.FocusVisible() == statusStatsID {
+			canvas.RoundedBorder(statsRect, radiusSM, 1.5, palette.accent, ui.Color{})
+		}
+		canvas.LabelCenter(ellipsizeWeight(canvas, statsText, statsRect.Width-8, fontSize, gfx.WeightMedium), statsRect, gfx.TextStyle{
+			Size:   fontSize,
+			Weight: gfx.WeightMedium,
+			Color:  statsColor,
+		})
+		canvas.HitWithOptions(statusStatsID, statsRect, local("查看文档统计详情", "View document statistics"), gfx.HitOptions{
+			Role:     gfx.RoleButton,
+			Hint:     local("点击查看字数、段落、编码与阅读时长", "Click for words, paragraphs, encoding, and reading time"),
+			Selected: state.chrome.statsOpen,
+		})
 		if canvas.Clicked(statusStatsID) {
 			state.chrome.appearanceOpen = false
 			state.chrome.fileMenuOpen = false
+			state.chrome.docTitleMenuOpen = false
+			state.chrome.inPaperTOCPopover = false
 			state.chrome.statsOpen = !state.chrome.statsOpen
 		}
 
-		// Optional active writing-mode chips (only when enabled)
-		paintChip := func(id gfx.ID, caption string, toggle func()) {
-			chipW := canvas.TextWidthWeight(caption, fontSize, gfx.WeightMedium) + 12
-			if right-chipW-8 <= left+180 {
+		// Quiet clickable writing-mode pills (Focus / Typewriter / Toolbar restore)
+		paintModePill := func(id gfx.ID, icon gfx.Icon, caption string, active, showAlways bool, toggle func()) {
+			if !active && !showAlways {
 				return
 			}
-			right -= chipW + 6
+			hasIcon := len(icon.Commands) > 0
+			iconSpace := float32(0)
+			if hasIcon {
+				iconSpace = 15
+			}
+			chipW := iconSpace + canvas.TextWidthWeight(caption, fontSize, gfx.WeightMedium) + 12
+			if right-chipW-8 <= left+196 {
+				return
+			}
+			right -= chipW + 4
 			rect := ui.Rect{X: right, Y: bar.Y + 3, Width: chipW, Height: height - 6}
-			canvas.Rounded(rect, radiusSM, palette.selected)
-			canvas.LabelCenter(caption, rect, gfx.TextStyle{Size: fontSize, Weight: gfx.WeightMedium, Color: palette.accent})
-			canvas.HitWithOptions(id, rect, caption, gfx.HitOptions{Role: gfx.RoleButton, Selected: true})
+			fg := palette.muted
+			if active {
+				canvas.Rounded(rect, radiusSM, palette.selected)
+				fg = palette.accent
+			} else if canvas.Hovered() == id {
+				canvas.Rounded(rect, radiusSM, palette.hover)
+				fg = palette.ink
+			}
+			if canvas.FocusVisible() == id {
+				canvas.RoundedBorder(rect, radiusSM, 1.5, palette.accent, ui.Color{})
+			}
+			tx := rect.X + 6
+			if hasIcon {
+				canvas.DrawIcon(icon, ui.Rect{X: tx, Y: rect.Y + (rect.Height-11.5)/2, Width: 11.5, Height: 11.5}, fg)
+				tx += 14.5
+			}
+			canvas.Label(caption, ui.Rect{X: tx, Y: rect.Y, Width: max(0, rect.Right()-tx-4), Height: rect.Height}, gfx.TextStyle{
+				Size:   fontSize,
+				Weight: gfx.WeightMedium,
+				Color:  fg,
+			})
+			canvas.HitWithOptions(id, rect, caption, gfx.HitOptions{Role: gfx.RoleButton, Selected: active})
 			if canvas.Clicked(id) {
 				toggle()
 			}
 		}
-		if state.preferences.FocusMode {
-			paintChip(statusFocusChipID, local("专注", "Focus"), func() { state.toggleWritingMode(false) })
-		}
-		if state.preferences.TypewriterMode {
-			paintChip(statusTypewriterChipID, local("打字机", "Typewriter"), func() { state.toggleWritingMode(true) })
-		}
+		canShowOptionalModes := size.Width >= 960 && message == ""
+		paintModePill(statusFocusChipID, icons.ParagraphFocus, local("专注", "Focus"), state.preferences.FocusMode, canShowOptionalModes, func() {
+			state.toggleWritingMode(false)
+		})
+		paintModePill(statusTypewriterChipID, icons.Typewriter, local("打字机", "Typewriter"), state.preferences.TypewriterMode, canShowOptionalModes && size.Width >= 1060, func() {
+			state.toggleWritingMode(true)
+		})
 		if state.preferences.HideFormatBar && (state.canFormatMarkdown() || state.htmlFormatBarVisible()) {
-			restoreLabel := local("显示格式栏", "Show toolbar")
+			restoreLabel := local("格式栏", "Toolbar")
 			rw := textWidth(restoreLabel) + 10
-			if right-rw-8 > left+180 {
-				right -= rw + 6
+			if right-rw-8 > left+186 {
+				right -= rw + 4
 				rect := ui.Rect{X: right, Y: bar.Y + 3, Width: rw, Height: height - 6}
 				rInk := palette.muted
 				if canvas.Hovered() == statusFormatRestoreID {
 					canvas.Rounded(rect, radiusSM, palette.hover)
 					rInk = palette.ink
 				}
+				if canvas.FocusVisible() == statusFormatRestoreID {
+					canvas.RoundedBorder(rect, radiusSM, 1.5, palette.accent, ui.Color{})
+				}
 				canvas.LabelCenter(restoreLabel, rect, gfx.TextStyle{Size: fontSize, Color: rInk})
-				canvas.HitWithOptions(statusFormatRestoreID, rect, restoreLabel, gfx.HitOptions{Role: gfx.RoleButton})
+				canvas.HitWithOptions(statusFormatRestoreID, rect, local("显示格式工具栏", "Show formatting toolbar"), gfx.HitOptions{Role: gfx.RoleButton})
 				if canvas.Clicked(statusFormatRestoreID) {
 					state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = false })
 				}
@@ -847,32 +1251,104 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		}
 	}
 
-	// Left side: Stable Auto-save switch | Save dot/status | Transient message
-	autoSaveWidth := state.autoSavePillWidth(canvas, palette)
-	state.paintAutoSavePill(canvas, palette, left, bar.Y, autoSaveWidth)
-	left += autoSaveWidth + 8
+	// Left side: Quiet [目录] toggle + Whisper-quiet Save / Auto-save status + Transient message
+	if !current.ReadOnly() && (current.Kind == workspace.MarkdownKind || current.Kind == workspace.RichHTMLKind) {
+		headingCount := 0
+		if current.Kind == workspace.MarkdownKind && state.outlinePanel.documentID == current.ID {
+			headingCount = len(state.outlinePanel.entries)
+		}
+		sidebarW, outlineW := state.paneWidths(size.Width)
+		edW := max(0, size.Width-sidebarW-outlineW)
+		inlineEligible := canShowInlinePaperTOC(state, edW, headingCount)
+		tocActive := inlineEligible || state.chrome.inPaperTOCPopover
+		tocCaption := local("目录", "TOC")
+		tocW := float32(22)
+		showTOCLabel := size.Width >= 780
+		if showTOCLabel {
+			tocW = 16 + canvas.TextWidthWeight(tocCaption, fontSize, gfx.WeightMedium) + 10
+		}
+		tocRect := ui.Rect{X: left, Y: bar.Y + 3, Width: tocW, Height: height - 6}
+		tocFg := palette.muted
+		if tocActive {
+			canvas.Rounded(tocRect, radiusSM, palette.selected)
+			tocFg = palette.accent
+		} else if canvas.Hovered() == statusTOCToggleID {
+			canvas.Rounded(tocRect, radiusSM, palette.hover)
+			tocFg = palette.ink
+		}
+		if canvas.FocusVisible() == statusTOCToggleID {
+			canvas.RoundedBorder(tocRect, radiusSM, 1.5, palette.accent, ui.Color{})
+		}
+		if showTOCLabel {
+			canvas.DrawIcon(icons.OutlineList, ui.Rect{X: tocRect.X + 5, Y: tocRect.Y + (tocRect.Height-12)/2, Width: 12, Height: 12}, tocFg)
+			canvas.Label(tocCaption, ui.Rect{X: tocRect.X + 20, Y: tocRect.Y, Width: max(0, tocRect.Width-24), Height: tocRect.Height}, gfx.TextStyle{
+				Size:   fontSize,
+				Weight: gfx.WeightMedium,
+				Color:  tocFg,
+			})
+		} else {
+			canvas.DrawIcon(icons.OutlineList, ui.Rect{X: tocRect.X + (tocRect.Width-12.5)/2, Y: tocRect.Y + (tocRect.Height-12.5)/2, Width: 12.5, Height: 12.5}, tocFg)
+		}
+		canvas.HitWithOptions(statusTOCToggleID, tocRect, local("目录导航", "Table of Contents"), gfx.HitOptions{
+			Role:     gfx.RoleButton,
+			Hint:     local("切换页内目录或打开目录浮层", "Toggle in-paper TOC or floating outline"),
+			Selected: tocActive,
+		})
+		if canvas.Clicked(statusTOCToggleID) {
+			state.chrome.appearanceOpen = false
+			state.chrome.fileMenuOpen = false
+			state.chrome.statsOpen = false
+			state.chrome.docTitleMenuOpen = false
+			entries, _ := syncDocumentOutlines(state)
+			canInlineNow := current.Kind == workspace.MarkdownKind && !state.outline &&
+				state.mode != splitMode && !state.panels.refPane.open &&
+				state.preferences.EditorWidth != "full" && edW >= 1040 && len(entries) >= 2
+			if canInlineNow {
+				state.chrome.inPaperTOCHidden = !state.chrome.inPaperTOCHidden
+				state.chrome.inPaperTOCPopover = false
+			} else {
+				state.chrome.inPaperTOCPopover = !state.chrome.inPaperTOCPopover
+			}
+			state.invalidator.Invalidate()
+		}
+		left += tocW + 6
+		canvas.Fill(ui.Rect{X: left, Y: bar.Y + (height-10)/2, Width: 1, Height: 10}, palette.border)
+		left += 7
+	}
 
 	if current.Dirty() {
 		badge := local("未保存", "Unsaved")
-		bw := textWidth(badge) + 18
+		bw := canvas.TextWidthWeight(badge, fontSize, gfx.WeightMedium) + 18
 		rect := ui.Rect{X: left, Y: bar.Y + 3, Width: bw, Height: height - 6}
 		if canvas.Hovered() == statusSaveID {
 			canvas.Rounded(rect, radiusSM, palette.hover)
 		}
-		canvas.Rounded(ui.Rect{X: rect.X + 4, Y: rect.Y + (rect.Height-6)/2, Width: 6, Height: 6}, 3, palette.warning)
-		canvas.Label(badge, ui.Rect{X: rect.X + 14, Y: rect.Y, Width: rect.Width - 16, Height: rect.Height}, gfx.TextStyle{Size: fontSize, Weight: gfx.WeightMedium, Color: palette.warning})
-		canvas.HitWithOptions(statusSaveID, rect, local("保存当前文档", "Save document"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(local("立即保存", "Save now"), keybindings.FileSave)})
+		if canvas.FocusVisible() == statusSaveID {
+			canvas.RoundedBorder(rect, radiusSM, 1.5, palette.accent, ui.Color{})
+		}
+		canvas.Rounded(ui.Rect{X: rect.X + 4, Y: rect.Y + (rect.Height-5.5)/2, Width: 5.5, Height: 5.5}, 2.75, palette.accent)
+		saveInk := palette.inkSecondary
+		if canvas.Hovered() == statusSaveID {
+			saveInk = palette.ink
+		}
+		canvas.Label(badge, ui.Rect{X: rect.X + 13, Y: rect.Y, Width: rect.Width - 15, Height: rect.Height}, gfx.TextStyle{
+			Size:   fontSize,
+			Weight: gfx.WeightMedium,
+			Color:  saveInk,
+		})
+		canvas.HitWithOptions(statusSaveID, rect, local("保存当前文档", "Save document"), gfx.HitOptions{
+			Role: gfx.RoleButton,
+			Hint: state.keybindingHint(local("立即保存", "Save now"), keybindings.FileSave),
+		})
 		if canvas.Clicked(statusSaveID) {
 			state.saveFromFileMenu(false)
 		}
-		left += bw + 8
-	} else if current.Path != "" && !current.ReadOnly() {
-		badge := local("已保存", "Saved")
-		bw := textWidth(badge) + 14
-		canvas.Rounded(ui.Rect{X: left + 2, Y: bar.Y + (height-6)/2, Width: 6, Height: 6}, 3, palette.success.WithAlpha(0.8))
-		canvas.Label(badge, row(left+12, bw-12), style)
-		left += bw + 8
+		left += bw + 4
 	}
+
+	autoSaveWidth := state.autoSavePillWidth(canvas, palette)
+	state.paintAutoSavePill(canvas, palette, left, bar.Y, autoSaveWidth)
+	left += autoSaveWidth + 8
 
 	if daemon := workspace.PeekVaultDaemon(state.session.Root); daemon != nil && daemon.Indexing() {
 		indexed, total := daemon.Progress()
@@ -887,7 +1363,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 	}
 
 	if message != "" && right-left > 40 {
-		canvas.Fill(ui.Rect{X: left - 4, Y: bar.Y + (height-11)/2, Width: 1, Height: 11}, palette.border)
+		canvas.Fill(ui.Rect{X: left - 4, Y: bar.Y + (height-10)/2, Width: 1, Height: 10}, palette.border)
 		width := max(0, right-left-8)
 		msgRect := row(left+4, width)
 		shown := ellipsize(canvas, message, width, fontSize)
@@ -903,31 +1379,58 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 	}
 }
 
+func autoSaveStatusDisplay(state *model) (label string, showSavedDot bool) {
+	current := state.session.Current()
+	hasSavedFile := current != nil && !current.Dirty() && current.Path != "" && !current.ReadOnly()
+	if state.preferences.AutoSave {
+		if hasSavedFile {
+			return state.local("已保存", "Saved"), true
+		}
+		return state.local("自动保存", "Auto-save"), false
+	}
+	if hasSavedFile {
+		return state.local("已保存 · 自动保存已关", "Saved · Auto-save off"), true
+	}
+	return state.local("自动保存已关", "Auto-save off"), false
+}
+
 func (state *model) autoSavePillWidth(canvas *gfx.Canvas, palette colors) float32 {
-	size := state.uiSize(11.5)
-	return canvas.TextWidthWeight(state.local("自动保存: 关", "Auto-save: Off"), size, gfx.WeightMedium) + 16
+	size := state.uiSize(11)
+	label, showDot := autoSaveStatusDisplay(state)
+	extra := float32(12)
+	if showDot {
+		extra = 21
+	}
+	return canvas.TextWidth(label, size) + extra
 }
 
 func (state *model) paintAutoSavePill(canvas *gfx.Canvas, palette colors, x, y, width float32) {
-	label := state.local("自动保存: 关", "Auto-save: Off")
-	if state.preferences.AutoSave {
-		label = state.local("自动保存: 开", "Auto-save: On")
-	}
+	label, showDot := autoSaveStatusDisplay(state)
 	height := palette.scaled(statusBarHeight)
 	bounds := ui.Rect{X: x, Y: y + 3, Width: width, Height: max(18, height-6)}
 	ink := palette.muted
 	if canvas.Hovered() == topAutoSaveID {
 		canvas.Rounded(bounds, radiusSM, palette.hover)
 		ink = palette.ink
-	} else if state.preferences.AutoSave {
-		canvas.Rounded(bounds, radiusSM, palette.selected)
-		ink = palette.accent
 	}
 	if canvas.FocusVisible() == topAutoSaveID {
 		canvas.RoundedBorder(bounds, radiusSM, 1.5, palette.accent, ui.Color{})
 	}
-	canvas.LabelCenter(label, bounds, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightMedium, Color: ink})
-	canvas.HitWithOptions(topAutoSaveID, bounds, label, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: state.preferences.AutoSave})
+	tx := bounds.X + 6
+	if showDot {
+		dotCol := palette.success.WithAlpha(0.75)
+		canvas.Rounded(ui.Rect{X: tx, Y: bounds.Y + (bounds.Height-5.5)/2, Width: 5.5, Height: 5.5}, 2.75, dotCol)
+		tx += 9.5
+	}
+	canvas.Label(label, ui.Rect{X: tx, Y: bounds.Y, Width: max(0, bounds.Right()-tx-4), Height: bounds.Height}, gfx.TextStyle{
+		Size:  state.uiSize(11),
+		Color: ink,
+	})
+	canvas.HitWithOptions(topAutoSaveID, bounds, label, gfx.HitOptions{
+		Role:    gfx.RoleSwitch,
+		Checked: state.preferences.AutoSave,
+		Hint:    state.local("点击切换自动保存", "Click to toggle auto-save"),
+	})
 	if canvas.Clicked(topAutoSaveID) {
 		state.runFileMenuEditingAction(func() {
 			next := state.preferences

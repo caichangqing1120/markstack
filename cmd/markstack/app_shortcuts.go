@@ -6,8 +6,10 @@ import (
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 	"strings"
+	"time"
 )
 
 func (state *model) shortcutContext(target gfx.ID) keybindings.Context {
@@ -116,6 +118,10 @@ func isFocusedOverlayTextInput(state *model, target gfx.ID) bool {
 
 func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
+	if !event.Release && event.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt) != 0 {
+		state.chrome.quietChrome = false
+		state.chrome.lastChromeWake = time.Now()
+	}
 	if state.session.Pending() != nil {
 		return gfx.EventResult{Handled: true}
 	}
@@ -314,6 +320,16 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 		state.chrome.fileMenuOpen = false
 		state.sidebar = !state.sidebar
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
+	if action == keybindings.ViewFormatBar {
+		if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
+		}
+		state.chrome.fileMenuOpen = false
+		state.cmdReg().changeFormatPreference(func(next *session.Preferences) {
+			next.HideFormatBar = !next.HideFormatBar
+		})
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if action == keybindings.ViewOutline {

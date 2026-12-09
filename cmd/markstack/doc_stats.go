@@ -5,12 +5,14 @@ import (
 	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/workspace"
 )
@@ -287,13 +289,10 @@ func (state *model) statusDocumentStats(showSelection bool) string {
 	stats.updateSummary(current.Editor.CommittedString())
 	if showSelection {
 		if selected := state.selectedWordCount(stats); selected >= 0 {
-			if state.local("zh", "en") == "zh" && current.Kind == workspace.MarkdownKind && !current.ReadOnly() {
-				return state.statisticsLabel()
-			}
-			return fmt.Sprintf(state.local("选中 %d / %d 字  |  行 %d", "Sel %d / %d words  |  Ln %d"), selected, stats.wordCount, stats.lines)
+			return fmt.Sprintf(state.local("选中 %d / %d 字", "Sel %d / %d words"), selected, stats.wordCount)
 		}
 	}
-	return fmt.Sprintf(state.local("字数 %d  |  行 %d", "Words %d  |  Ln %d"), stats.wordCount, stats.lines)
+	return fmt.Sprintf(state.local("%d 字", "%d words"), stats.wordCount)
 }
 
 func wordLetter(character rune) bool {
@@ -386,4 +385,137 @@ func (state *model) selectedWordCount(stats *documentStats) int {
 		}
 	}
 	return selected
+}
+
+// paintDocInfoCard renders the elevated Document Info & Statistics card
+// lifted 8px above the footer so it never covers the footer trigger.
+func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport ui.Rect, statusHeight float32) {
+	if !state.chrome.statsOpen {
+		return
+	}
+	current := state.session.Current()
+	if current == nil {
+		state.chrome.statsOpen = false
+		return
+	}
+	source := current.Editor.CommittedString()
+	state.stats.update(source)
+	stats := &state.stats
+	local := state.local
+
+	nonSpaceChars := 0
+	for _, r := range source {
+		if !unicode.IsSpace(r) {
+			nonSpaceChars++
+		}
+	}
+	paragraphs := 0
+	for _, block := range strings.Split(strings.ReplaceAll(source, "\r\n", "\n"), "\n\n") {
+		if strings.TrimSpace(block) != "" {
+			paragraphs++
+		}
+	}
+	reading := local("0 分钟", "0 min")
+	if stats.wordCount > 0 {
+		units := stats.cjk*5 + (stats.wordCount-stats.cjk)*8
+		if units < 2000 {
+			reading = local("< 1 分钟", "< 1 min")
+		} else {
+			mins := (units + 1000) / 2000
+			reading = fmt.Sprintf(local("约 %d 分钟", "~%d min"), mins)
+		}
+	}
+	encoding := "UTF-8"
+	if current.HasBOM() {
+		encoding = "UTF-8 BOM"
+	}
+	eol := "LF"
+	if current.Newline() == "\r\n" {
+		eol = "CRLF"
+	}
+	selected := state.selectedWordCount(stats)
+
+	type infoRow struct{ label, value string }
+	rows := []infoRow{
+		{local("总字数", "Words"), strconv.Itoa(stats.wordCount)},
+		{local("字符数", "Characters"), strconv.Itoa(stats.characters)},
+		{local("不含空白", "No spaces"), strconv.Itoa(nonSpaceChars)},
+		{local("段落 / 行", "Paragraphs / Lines"), fmt.Sprintf("%d / %d", paragraphs, stats.lines)},
+		{local("预计阅读", "Reading time"), reading},
+		{local("编码", "Encoding"), encoding},
+		{local("换行符", "Line ending"), eol},
+	}
+	if selected >= 0 {
+		rows = append([]infoRow{{local("已选中字数", "Selected words"), strconv.Itoa(selected)}}, rows...)
+	}
+
+	width := min(palette.scaled(268), max(220, viewport.Width-16))
+	const pad = float32(13)
+	const rowH = float32(23)
+	goalSectionH := float32(64)
+	if state.labEnabled(labFocusTimer) {
+		goalSectionH = 94
+	}
+	height := float32(len(rows))*rowH + 44 + goalSectionH
+	anchor := state.chrome.statsAnchor
+	footerTop := viewport.Height - statusHeight
+	if statusHeight <= 0 && anchor.Y > 0 {
+		footerTop = anchor.Y
+	}
+	x := max(8, min(anchor.X+anchor.Width-width, viewport.Width-width-12))
+	y := max(8, footerTop-height-8)
+	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
+
+	canvas.PushLayer(layerDropdownMenu)
+	defer canvas.PopLayer()
+	canvas.HitWithOptions(statusStatsBackdropID, viewport, local("关闭统计浮层", "Close document info"), gfx.HitOptions{
+		Role:          gfx.RoleButton,
+		Backdrop:      true,
+		PassSecondary: true,
+		SkipFocus:     true,
+	})
+	if canvas.Clicked(statusStatsBackdropID) {
+		state.chrome.statsOpen = false
+		return
+	}
+	paintPopoverSurface(canvas, palette, box)
+
+	// Header with title and subtle EOL · Encoding badge
+	badgeText := eol + " · " + encoding
+	badgeFont := palette.textSize(10)
+	badgeW := canvas.TextWidthWeight(badgeText, badgeFont, gfx.WeightMedium) + 12
+	badgeRect := ui.Rect{X: box.X + width - pad - badgeW, Y: box.Y + 10, Width: badgeW, Height: 18}
+	canvas.RoundedBorder(badgeRect, 4.5, 1, palette.border, palette.well.WithAlpha(0.65))
+	canvas.LabelCenter(badgeText, badgeRect, gfx.TextStyle{Size: badgeFont, Weight: gfx.WeightMedium, Color: palette.inkSecondary})
+
+	titleW := max(40, badgeRect.X-(box.X+pad)-6)
+	canvas.Label(ellipsizeWeight(canvas, local("文档统计", "Document Info"), titleW, palette.textSize(12), gfx.WeightSemibold), ui.Rect{X: box.X + pad, Y: box.Y + 9, Width: titleW, Height: 20}, gfx.TextStyle{
+		Size:   palette.textSize(12),
+		Weight: gfx.WeightSemibold,
+		Color:  palette.ink,
+	})
+	canvas.Fill(ui.Rect{X: box.X + pad, Y: box.Y + 34, Width: width - 2*pad, Height: 1}, palette.border)
+
+	rowFont := palette.textSize(11.5)
+	for i, item := range rows {
+		ry := box.Y + 39 + float32(i)*rowH
+		vw := canvas.TextWidthWeight(item.value, rowFont, gfx.WeightMedium)
+		valX := box.X + width - pad - vw - 1
+		lblW := max(40, valX-(box.X+pad)-8)
+		canvas.Label(ellipsize(canvas, item.label, lblW, rowFont), ui.Rect{X: box.X + pad, Y: ry, Width: lblW, Height: rowH}, gfx.TextStyle{
+			Size:  rowFont,
+			Color: palette.muted,
+		})
+		canvas.Label(item.value, ui.Rect{X: valX, Y: ry, Width: vw + 2, Height: rowH}, gfx.TextStyle{
+			Size:   rowFont,
+			Weight: gfx.WeightMedium,
+			Color:  palette.ink,
+		})
+	}
+	state.paintWritingGoalSection(canvas, palette, ui.Rect{
+		X:      box.X + pad,
+		Y:      box.Y + 43 + float32(len(rows))*rowH,
+		Width:  width - 2*pad,
+		Height: goalSectionH - 8,
+	}, stats.wordCount)
 }

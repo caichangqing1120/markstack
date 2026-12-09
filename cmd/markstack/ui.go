@@ -13,7 +13,7 @@ import (
 
 const (
 	topBarHeight    = 40
-	tabBarHeight    = 34
+	tabBarHeight    = 32
 	documentTop     = topBarHeight + tabBarHeight
 	statusBarHeight = 26
 	previewTopInset = 46
@@ -21,11 +21,15 @@ const (
 )
 
 var (
-	emptyRecentRows      = controlTree.Sub(page, controlTree.Name("empty-sidebar-recents"))
-	emptyRecentRemoveIDs = controlTree.Sub(page, controlTree.Name("empty-sidebar-recent-remove"))
-	emptyNewDocID        = controlTree.ID(page, "empty-sidebar-new-doc")
-	sidebarRecentID      = controlTree.ID(page, "sidebar-recent")
-	sidebarMediaID       = controlTree.ID(page, "sidebar-media")
+	emptyRecentRows        = controlTree.Sub(page, controlTree.Name("empty-sidebar-recents"))
+	emptyRecentRemoveIDs   = controlTree.Sub(page, controlTree.Name("empty-sidebar-recent-remove"))
+	emptyNewDocID          = controlTree.ID(page, "empty-sidebar-new-doc")
+	sidebarRecentID        = controlTree.ID(page, "sidebar-recent")
+	sidebarMediaID         = controlTree.ID(page, "sidebar-media")
+	docTitleMenuScope      = controlTree.ID(page, "doc-title-menu-scope")
+	docTitleMenuBackdropID = controlTree.ID(page, "doc-title-menu-backdrop")
+	docTitleSaveID         = controlTree.ID(page, "doc-title-save")
+	docTitleReloadID       = controlTree.ID(page, "doc-title-reload")
 )
 
 func (state *model) showTabBar() bool {
@@ -48,7 +52,8 @@ var chromeTooltipOptions = components.TooltipOptions{
 
 func hasBlockingOverlay(state *model) bool {
 	return state.palette.query != nil || state.chrome.fileMenuOpen || state.chrome.appearanceOpen ||
-		state.chrome.statsOpen || state.gutter.menuOpen || state.tree.itemMenu.open ||
+		state.chrome.statsOpen || state.chrome.docTitleMenuOpen || state.chrome.inPaperTOCPopover ||
+		state.gutter.menuOpen || state.tree.itemMenu.open ||
 		state.tree.tabRename.open || !state.chrome.formatMenu.trigger.IsZero() ||
 		state.settingsOpen || state.persistence.recentOpen || state.panels.localHistory.open ||
 		state.sync.conflictModal.open || state.panels.presentation.open || state.panels.vaultHealth.open ||
@@ -59,6 +64,93 @@ func hasBlockingOverlay(state *model) bool {
 		state.quickCapture.open || state.ai.switcher.open || state.ai.mention.open ||
 		state.mcpCoord().visiblePicker() != nil || state.updates.prompt ||
 		state.renderedContext.open || state.aux.crashModalOpen
+}
+
+func syncQuietChromeForTyping(state *model, canvas *gfx.Canvas) {
+	if _, clickPass := canvas.ClickTarget(); clickPass {
+		return
+	}
+	if hasBlockingOverlay(state) || state.mode == readMode {
+		state.chrome.quietChrome = false
+		state.chrome.lastChromeWake = time.Time{}
+		return
+	}
+	wokeThisFrame := !state.chrome.lastChromeWake.IsZero()
+	state.chrome.lastChromeWake = time.Time{}
+	if wokeThisFrame {
+		return
+	}
+	current := state.session.Current()
+	if current == nil || current.ReadOnly() || !isDocumentEditorTarget(canvas.Focused()) {
+		return
+	}
+	if current.Dirty() && state.stats.lines > 0 && state.chrome.tabLastActive == state.session.Active {
+		if committed := current.Editor.CommittedString(); committed != state.stats.source {
+			state.chrome.quietChrome = true
+		}
+	}
+}
+
+func quietChromePalette(state *model, palette colors) colors {
+	if !state.chrome.quietChrome || hasBlockingOverlay(state) || state.mode == readMode {
+		return palette
+	}
+	bg := palette.background
+	soft := palette
+	soft.ink = bg.Mix(palette.ink, 0.38)
+	soft.inkSecondary = bg.Mix(palette.inkSecondary, 0.38)
+	soft.muted = bg.Mix(palette.muted, 0.38)
+	soft.inkDisabled = bg.Mix(palette.inkDisabled, 0.38)
+	soft.accent = bg.Mix(palette.accent, 0.42)
+	soft.success = bg.Mix(palette.success, 0.42)
+	soft.warning = bg.Mix(palette.warning, 0.42)
+	soft.border = bg.Mix(palette.border, 0.55)
+	soft.selected = bg.Mix(palette.selected, 0.45)
+	return soft
+}
+
+func currentDocumentScrollTop(state *model) float32 {
+	current := state.session.Current()
+	if current == nil {
+		return 0
+	}
+	if current.Kind == workspace.RichHTMLKind && state.mode != editMode {
+		return max(0, state.html.scroll)
+	}
+	switch state.mode {
+	case editMode:
+		return max(0, state.source.ScrollY())
+	case splitMode:
+		return max(0, max(state.source.ScrollY(), state.previewScroll))
+	default:
+		return max(0, state.previewScroll)
+	}
+}
+
+func currentReadingProgress(state *model) float32 {
+	current := state.session.Current()
+	if current == nil {
+		return 0
+	}
+	if current.Kind == workspace.RichHTMLKind && state.mode != editMode {
+		maxScroll := max(0, state.html.height-state.html.rect.Height)
+		if maxScroll <= 1 {
+			return 0
+		}
+		return min(1, max(0, state.html.scroll/maxScroll))
+	}
+	if state.mode == editMode {
+		maxScroll := state.source.MaxScrollY()
+		if maxScroll <= 1 {
+			return 0
+		}
+		return min(1, max(0, state.source.ScrollY()/maxScroll))
+	}
+	_, maximum := state.previewLimits(state.previewRect)
+	if maximum <= 1 {
+		return 0
+	}
+	return min(1, max(0, state.previewScroll/maximum))
 }
 
 func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
@@ -139,7 +231,10 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}
 	main := ui.Rect{X: sidebarWidth, Y: 0, Width: size.Width - sidebarWidth, Height: size.Height - statusHeight}
 	showTabs := state.showTabBar()
-	menuCtrl.paintTopBar(canvas, size, palette, sidebarWidth, sidebarOpen, showTabs)
+	state.chrome.scrollTopY = currentDocumentScrollTop(state)
+	syncQuietChromeForTyping(state, canvas)
+	chromePalette := quietChromePalette(state, palette)
+	menuCtrl.paintTopBar(canvas, size, chromePalette, sidebarWidth, sidebarOpen, showTabs)
 	contentY := float32(topBarHeight)
 	if showTabs {
 		state.paintTabs(canvas, palette, ui.Rect{X: main.X, Y: topBarHeight, Width: main.Width, Height: tabBarHeight})
@@ -161,7 +256,11 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}
 	editorBounds := state.paintImagePasteBanner(canvas, theme, palette, content)
 	editorBounds = state.paintDocumentBanners(canvas, palette, editorBounds)
-	state.paintDocument(canvas, theme, palette, editorBounds)
+	tocRailBounds, docBounds, tocEntries, tocActive, showTOCRail := reserveInlinePaperTOC(state, editorBounds)
+	state.paintDocument(canvas, theme, palette, docBounds)
+	if showTOCRail {
+		paintInPaperTOC(state, canvas, chromePalette, tocRailBounds, tocEntries, tocActive)
+	}
 	state.outlinePanel.filterRect, state.outlinePanel.rowsRect = ui.Rect{}, ui.Rect{}
 	state.panels.backlinks.rows = ui.Rect{}
 	state.tags.rows, state.tags.renameRect = ui.Rect{}, ui.Rect{}
@@ -169,16 +268,16 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	if outlineWidth > 0 {
 		state.paintRightPane(canvas, theme, palette, ui.Rect{X: content.X + content.Width, Y: content.Y, Width: outlineWidth, Height: content.Height})
 	}
-	state.paintSlashMenu(canvas, palette, editorBounds)
+	state.paintSlashMenu(canvas, palette, docBounds)
 	state.paintWikiLinkPopup(canvas, palette, viewport)
-	state.paintHeadingToolbar(canvas, theme, palette, editorBounds)
+	state.paintHeadingToolbar(canvas, theme, palette, docBounds)
 	state.paintSelectionFormat(canvas, palette)
-	state.paintSourceLocation(canvas, palette, editorBounds)
-	state.paintDocumentFind(canvas, theme, palette, editorBounds)
-	state.paintProposalCard(canvas, palette, editorBounds)
-	state.aiCtrl().paintAIGhostOverlay(canvas, palette, editorBounds)
-	state.aiCtrl().paintAIBar(canvas, theme, palette, editorBounds)
-	state.mcpCoord().paintPicker(canvas, palette, editorBounds)
+	state.paintSourceLocation(canvas, palette, docBounds)
+	state.paintDocumentFind(canvas, theme, palette, docBounds)
+	state.paintProposalCard(canvas, palette, docBounds)
+	state.aiCtrl().paintAIGhostOverlay(canvas, palette, docBounds)
+	state.aiCtrl().paintAIBar(canvas, theme, palette, docBounds)
+	state.mcpCoord().paintPicker(canvas, palette, docBounds)
 	state.aiCtrl().paintAIMentionPopup(canvas, palette, viewport)
 	state.aiCtrl().paintAISwitcher(canvas, palette, viewport)
 	state.paintPaneResize(canvas, size, sidebarWidth, outlineWidth, statusHeight, topBarHeight)
@@ -198,20 +297,20 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		}
 	}
 	if statusHeight > 0 {
-		state.paintStatus(canvas, palette, size, palette.scaled(statusBarHeight))
+		state.paintStatus(canvas, chromePalette, size, palette.scaled(statusBarHeight))
 		if recoveryWarning != "" {
 			state.paintRecoveryStatusWarning(canvas, palette, size, recoveryWarning)
 		}
 	} else if state.session.Current() != nil {
 		canvas.PushLayer(layerStatusBar)
 		statusH := palette.scaled(statusBarHeight)
-		pillW := state.autoSavePillWidth(canvas, palette)
+		pillW := state.autoSavePillWidth(canvas, chromePalette)
 		pillX := sidebarWidth + 14
 		pillY := size.Height - statusH - 6
 		card := ui.Rect{X: pillX - 2, Y: pillY + 1, Width: pillW + 4, Height: max(22, statusH-2)}
 		canvas.Elevate(card, radiusSM, gfx.ShadowXS)
-		canvas.RoundedBorder(card, radiusSM, 1, palette.border, palette.elevated)
-		state.paintAutoSavePill(canvas, palette, pillX, pillY, pillW)
+		canvas.RoundedBorder(card, radiusSM, 1, chromePalette.border, palette.elevated)
+		state.paintAutoSavePill(canvas, chromePalette, pillX, pillY, pillW)
 		canvas.PopLayer()
 	}
 	if state.chrome.fileMenuOpen {
@@ -223,7 +322,9 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}
 	menuCtrl.paintMarkdownMenu(canvas, theme, palette, viewport)
 	state.paintAppearancePopover(canvas, theme, palette, viewport)
-	state.paintStatsPopover(canvas, palette, viewport, statusHeight)
+	paintDocInfoCard(state, canvas, palette, viewport, statusHeight)
+	paintInPaperTOCPopover(state, canvas, palette, viewport, statusHeight)
+	paintDocTitleActionMenu(state, canvas, theme, palette, viewport)
 	if state.persistence.recentOpen {
 		state.paintRecentPanel(canvas, palette, viewport)
 	}
@@ -296,8 +397,21 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 	local := state.local
 	leading, trailing := canvas.TitlebarInsets()
 	bar := ui.Rect{X: sidebarWidth, Y: 0, Width: size.Width - sidebarWidth, Height: topBarHeight}
-	canvas.Fill(bar, palette.bar)
-	canvas.Fill(ui.Rect{X: bar.X, Y: topBarHeight - 1, Width: bar.Width, Height: 1}, palette.border)
+	if showTabs {
+		canvas.Fill(bar, palette.bar)
+		canvas.Fill(ui.Rect{X: bar.X, Y: topBarHeight - 1, Width: bar.Width, Height: 1}, palette.border)
+	} else {
+		// Paper-first seamless single-tab topbar: merge directly into document paper when near top.
+		canvas.Fill(bar, palette.background)
+		if state.chrome.scrollTopY > 8 || state.formatBarVisible() {
+			canvas.Fill(ui.Rect{X: bar.X, Y: topBarHeight - 1, Width: bar.Width, Height: 1}, palette.border)
+		}
+	}
+	if state.mode == readMode {
+		if progress := currentReadingProgress(state); progress > 0 {
+			canvas.Fill(ui.Rect{X: bar.X, Y: bar.Y + bar.Height - 1.5, Width: bar.Width * progress, Height: 1.5}, palette.accent.WithAlpha(0.55))
+		}
+	}
 
 	left := bar.X + 8
 	if !sidebarOpen {
@@ -333,7 +447,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 	const modeInset = float32(2)
 	minModePillW := 3*iconSegW + 2*modeInset
 
-	// Left cluster: Sidebar toggle (when collapsed) + Menu(s) + New tab / Single-doc close
+	// Unified clean cross-platform left icon cluster (macOS, Windows, and Linux).
 	if !sidebarOpen {
 		iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.keybindingHint(local("展开侧边栏", "Show sidebar"), keybindings.ViewSidebar), next(controlWidth), false, false, palette, func() { state.sidebar = true })
 	}
@@ -346,69 +460,18 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 		closeSingleW = 18
 	}
 
-	if state.chrome.nativeMenuActive {
-		fileBtn := next(controlWidth)
-		if !state.chrome.topExportOpen {
-			state.chrome.fileMenuAnchor = fileBtn
-		}
-		iconButton(canvas, fileMenuID, icons.Menu, "", local("文件与文档菜单", "File menu"), fileBtn, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, false, palette, func() { state.chrome.toggleFilePopover(false, fileBtn) })
-		if !showTabs {
-			iconButton(canvas, newFileID, icons.Plus, "", state.keybindingHint(local("新建文档", "New document"), keybindings.FileNew), next(controlWidth), false, false, palette, state.newDocumentFromControl)
-		}
-	} else {
-		menuSize := state.uiSize(12)
-		extraLeft := float32(0)
-		if !showTabs {
-			extraLeft += controlWidth + gap
-			if singleDoc {
-				extraLeft += closeSingleW + gap
-			}
-		}
-		maxMenusArea := max(0, rightStart-minModePillW-2*clusterGap-left-extraLeft)
-		var menuLabels [6]string
-		for i, spec := range topMenuSpecs {
-			menuLabels[i] = local(spec.zh, spec.en)
-		}
-		var menuWidths [6]float32
-		sumW := float32(0)
-		for i, lbl := range menuLabels {
-			menuWidths[i] = max(32, canvas.TextWidthWeight(lbl, menuSize, gfx.WeightMedium)+12)
-			sumW += menuWidths[i]
-		}
-		if sumW+5*gap > maxMenusArea {
-			avail := max(0, maxMenusArea-5*gap)
-			minMenuW := float32(18)
-			if availW < 380 {
-				minMenuW = 14
-			}
-			for i := range menuWidths {
-				menuWidths[i] = max(minMenuW, menuWidths[i]*avail/max(1, sumW))
-			}
-		}
-		file := next(menuWidths[0])
-		if !state.chrome.topExportOpen {
-			state.chrome.fileMenuAnchor = file
-		}
-		fileLabel := menuLabels[0]
-		if file.Width < canvas.TextWidthWeight(fileLabel, menuSize, gfx.WeightMedium)+4 {
-			iconButton(canvas, fileMenuID, icons.Menu, "", fileLabel, file, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, false, palette, func() { state.chrome.toggleFilePopover(false, file) })
-		} else {
-			button(canvas, fileMenuID, fileLabel, file, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, palette, func() { state.chrome.toggleFilePopover(false, file) })
-		}
-		m.paintTopMenuTriggers(canvas, palette, next, [5]float32{menuWidths[1], menuWidths[2], menuWidths[3], menuWidths[4], menuWidths[5]})
-		if !showTabs {
-			iconButton(canvas, newFileID, icons.Plus, "", state.keybindingHint(local("新建文档", "New document"), keybindings.FileNew), next(controlWidth), false, false, palette, state.newDocumentFromControl)
-		}
+	fileBtn := next(controlWidth)
+	if !state.chrome.topExportOpen {
+		state.chrome.fileMenuAnchor = fileBtn
+	}
+	iconButton(canvas, fileMenuID, icons.Menu, "", local("文件与文档菜单", "File menu"), fileBtn, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, false, palette, func() { state.chrome.toggleFilePopover(false, fileBtn) })
+	if !showTabs {
+		iconButton(canvas, newFileID, icons.Plus, "", state.keybindingHint(local("新建文档", "New document"), keybindings.FileNew), next(controlWidth), false, false, palette, state.newDocumentFromControl)
 	}
 
-	// Reserve room for single-doc close button when tab bar is auto-collapsed
 	leftUsed := left - gap
-	closeReserve := float32(0)
-	if singleDoc {
-		closeReserve = gap + closeSingleW
-	}
 
-	// Center cluster: restrained Single-Canvas switcher (Live Canvas / Source / Read Lock)
+	// Restrained Single-Canvas mode switcher (Live Canvas / Source / Read Lock).
 	type modeSpec struct {
 		id          gfx.ID
 		mode        viewMode
@@ -427,19 +490,28 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			labeledSegW = max(labeledSegW, need)
 		}
 	}
-	showActiveLabel := availW >= 520 && rightStart-(leftUsed+closeReserve)-2*clusterGap >= 2*iconSegW+labeledSegW+2*modeInset+26
+	expandedPillW := 2*iconSegW + labeledSegW + 2*modeInset
+	// Keep the mode switcher pill anchored at a stable X position across 1-tab and
+	// multi-tab transitions so clicking modes never shifts when tabs open/close.
+	const minCenterReserve = float32(156)
+	showActiveLabel := availW >= 540 && rightStart-leftUsed-2*clusterGap-expandedPillW >= minCenterReserve
 	modePillW := minModePillW
 	if showActiveLabel {
-		modePillW = 2*iconSegW + labeledSegW + 2*modeInset
+		modePillW = expandedPillW
 	}
-	idealCenter := bar.X + (bar.Width-modePillW)/2
-	modeStart := max(leftUsed+closeReserve+clusterGap, min(idealCenter, rightStart-modePillW-clusterGap))
+	minModeStart := leftUsed + clusterGap
+	if singleDoc {
+		minModeStart = leftUsed + gap + closeSingleW + clusterGap
+	}
+	modeStart := max(minModeStart, rightStart-modePillW-clusterGap)
 
-	// In single-document mode (auto-collapsed tab bar), render quiet document title + dirty/close control
+	// Single-document optically centered quiet title + leading dirty/lock indicator + non-shifting close slot.
 	state.tree.singleDocTitleRect = ui.Rect{}
 	if singleDoc {
 		current := state.session.Tabs[0]
-		titleAvail := modeStart - left - clusterGap
+		zoneLeft := leftUsed + clusterGap
+		zoneRight := modeStart - clusterGap
+		titleAvail := max(0, zoneRight-zoneLeft)
 		closeID := tabClose.At(0)
 		closeDocument := func() {
 			if !state.prepareDocumentNavigation() {
@@ -448,24 +520,49 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			state.session.RequestClose(0)
 			state.resetDocumentView()
 		}
-		if titleAvail >= 88 {
-			titleSize := palette.textSize(12)
-			titleW := min(titleAvail, canvas.TextWidthWeight(current.Title, titleSize, gfx.WeightMedium)+closeSingleW+24)
-			titleRect := ui.Rect{X: left + 2, Y: controlY, Width: titleW, Height: controlHeight}
-			tx := titleRect.X + 4
+		if titleAvail >= 72 {
+			docTitle := displayDocumentTitle(current.Title, state.preferences.ShowTitleExt)
+			titleSize := palette.textSize(12.5)
+			leadW := float32(0)
 			if current.Dirty() {
-				canvas.Rounded(ui.Rect{X: tx, Y: titleRect.Y + (controlHeight-6)/2, Width: 6, Height: 6}, 3, palette.warning)
-				tx += 11
+				leadW = 11
+			} else if current.ReadOnly() {
+				leadW = 16
 			}
-			closeRect := ui.Rect{X: titleRect.X + titleRect.Width - closeSingleW, Y: titleRect.Y + (controlHeight-closeSingleW)/2, Width: closeSingleW, Height: closeSingleW}
+			textW := canvas.TextWidthWeight(docTitle, titleSize, gfx.WeightMedium)
+			groupW := min(titleAvail, leadW+textW+closeSingleW+14)
+			opticalX := bar.X + (bar.Width-groupW)/2
+			groupX := max(zoneLeft, min(opticalX, zoneRight-groupW))
+			groupRect := ui.Rect{X: groupX, Y: controlY, Width: groupW, Height: controlHeight}
+			tx := groupRect.X + 4
+			if current.Dirty() {
+				canvas.Rounded(ui.Rect{X: tx, Y: groupRect.Y + (controlHeight-6)/2, Width: 6, Height: 6}, 3, palette.accent)
+				tx += 11
+			} else if current.ReadOnly() {
+				canvas.DrawIcon(icons.BookOpen, ui.Rect{X: tx, Y: groupRect.Y + (controlHeight-11.5)/2, Width: 11.5, Height: 11.5}, palette.muted)
+				tx += 16
+			}
+			closeRect := ui.Rect{X: groupRect.X + groupRect.Width - closeSingleW, Y: groupRect.Y + (controlHeight-closeSingleW)/2, Width: closeSingleW, Height: closeSingleW}
 			labelW := max(0, closeRect.X-tx-4)
-			state.tree.singleDocTitleRect = ui.Rect{X: tx, Y: titleRect.Y, Width: labelW, Height: controlHeight}
-			canvas.Label(ellipsizeWeight(canvas, current.Title, labelW, titleSize, gfx.WeightMedium), state.tree.singleDocTitleRect, gfx.TextStyle{Size: titleSize, Weight: gfx.WeightMedium, Color: palette.inkSecondary})
-			if canvas.Hovered() == closeID {
+			// Leave singleDocTitleRect without a primary Hit so dragging the window works (app.PressMove);
+			// secondary-button clicks open the Document Action Popover (docTitleMenuOpen).
+			state.tree.singleDocTitleRect = ui.Rect{X: tx, Y: groupRect.Y, Width: labelW, Height: controlHeight}
+			state.chrome.docTitleMenuAnchor = groupRect
+			canvas.Label(ellipsizeWeight(canvas, docTitle, labelW, titleSize, gfx.WeightMedium), state.tree.singleDocTitleRect, gfx.TextStyle{
+				Size:   titleSize,
+				Weight: gfx.WeightMedium,
+				Color:  palette.inkSecondary,
+			})
+			closeHovered := canvas.Hovered() == closeID
+			closeFocused := canvas.FocusVisible() == closeID
+			if closeHovered {
 				canvas.Rounded(closeRect, radiusSM, palette.hover)
 			}
-			closeInk := palette.muted
-			if canvas.Hovered() == closeID {
+			if closeFocused {
+				canvas.RoundedBorder(closeRect, radiusSM, 1.5, palette.accent, ui.Color{})
+			}
+			closeInk := palette.muted.WithAlpha(0.32)
+			if closeHovered || closeFocused {
 				closeInk = palette.ink
 			}
 			canvas.DrawIcon(icons.X, closeRect.Inset(gfx.All(4)), closeInk)
@@ -475,14 +572,15 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			}
 		} else {
 			closeRect := ui.Rect{X: left, Y: controlY + (controlHeight-closeSingleW)/2, Width: closeSingleW, Height: closeSingleW}
-			if canvas.Hovered() == closeID {
+			closeHovered := canvas.Hovered() == closeID
+			if closeHovered {
 				canvas.Rounded(closeRect, radiusSM, palette.hover)
 			}
-			if current.Dirty() && canvas.Hovered() != closeID {
-				canvas.Rounded(ui.Rect{X: closeRect.X + (closeRect.Width-6)/2, Y: closeRect.Y + (closeRect.Height-6)/2, Width: 6, Height: 6}, 3, palette.warning)
+			if current.Dirty() && !closeHovered {
+				canvas.Rounded(ui.Rect{X: closeRect.X + (closeRect.Width-6)/2, Y: closeRect.Y + (closeRect.Height-6)/2, Width: 6, Height: 6}, 3, palette.accent)
 			} else {
-				closeInk := palette.muted
-				if canvas.Hovered() == closeID {
+				closeInk := palette.muted.WithAlpha(0.45)
+				if closeHovered {
 					closeInk = palette.ink
 				}
 				canvas.DrawIcon(icons.X, closeRect.Inset(gfx.All(4)), closeInk)
@@ -494,8 +592,9 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 		}
 	}
 
-	pillRect := ui.Rect{X: modeStart, Y: (topBarHeight - 30) / 2, Width: modePillW, Height: 30}
-	canvas.Rounded(pillRect, radiusMD, palette.well)
+	pillRect := ui.Rect{X: modeStart, Y: (topBarHeight - 28) / 2, Width: modePillW, Height: 28}
+	pillBg := palette.background.Mix(palette.well, 0.55)
+	canvas.RoundedBorder(pillRect, radiusMD, 1, palette.border.WithAlpha(0.85), pillBg)
 	segX := modeStart + modeInset
 	for _, control := range modes {
 		active := state.mode == control.mode || (control.mode == editMode && state.mode == splitMode)
@@ -541,7 +640,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 	iconButton(canvas, findDocumentID, icons.Search, "", state.keybindingHint(local("文内查找", "Find in document"), keybindings.SearchDocument), next(controlWidth), state.find.open, false, palette, state.openDocumentFind)
 
 	aaBounds := next(controlWidth)
-	iconButton(canvas, appearancePopoverID, icons.Type, "", local("外观、主题与字号排版", "Appearance, theme & typography"), aaBounds, state.chrome.appearanceOpen, false, palette, func() {
+	iconButton(canvas, appearancePopoverID, icons.Appearance, "", local("外观、主题与字号排版", "Appearance, theme & typography"), aaBounds, state.chrome.appearanceOpen, false, palette, func() {
 		state.toggleAppearancePopover(aaBounds)
 	})
 
@@ -549,7 +648,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 	if state.chrome.topExportOpen {
 		state.chrome.fileMenuAnchor = exportBounds
 	}
-	iconButton(canvas, topExportMenuID, icons.FileDown, "", local("导出 PDF / DOCX / HTML", "Export PDF / DOCX / HTML"), exportBounds, state.chrome.fileMenuOpen && state.chrome.topExportOpen, !reg.canUseViewMode(renderedMode), palette, func() { state.chrome.toggleFilePopover(true, exportBounds) })
+	iconButton(canvas, topExportMenuID, icons.FileDown, "", local("导出与发布 PDF / DOCX / HTML", "Export & publish PDF / DOCX / HTML"), exportBounds, state.chrome.fileMenuOpen && state.chrome.topExportOpen, !reg.canUseViewMode(renderedMode), palette, func() { state.chrome.toggleFilePopover(true, exportBounds) })
 	iconButton(canvas, settingsToggleID, icons.Settings2, "", state.keybindingHint(local("设置", "Settings"), keybindings.AppSettings), next(controlWidth), state.settingsOpen, false, palette, func() {
 		if state.settingsOpen {
 			state.settingsOpen = false
@@ -577,6 +676,8 @@ func (state *chromePopoverState) toggleFilePopover(export bool, anchor ui.Rect) 
 	state.formatMenu = markdownMenu{}
 	state.appearanceOpen = false
 	state.statsOpen = false
+	state.docTitleMenuOpen = false
+	state.inPaperTOCPopover = false
 	state.fileMenuOpen = !state.fileMenuOpen || state.topExportOpen != export
 	state.topExportOpen = export
 	state.fileMenuAnchor = anchor
@@ -636,10 +737,52 @@ type fileMenuEntry struct {
 	action    func()
 }
 
+type menuKbdSlot struct {
+	rect     ui.Rect
+	label    string
+	disabled bool
+	active   bool
+}
+
+func addMenuEntryWithKbd(menu *components.DropdownMenu, canvas *gfx.Canvas, entry fileMenuEntry, palette colors, slots *[]menuKbdSlot) ui.Rect {
+	shortcut := entry.option.Shortcut
+	if shortcut == "" {
+		return menu.AddItem(entry.option)
+	}
+	opt := entry.option
+	opt.Shortcut = ""
+	opt.TrailingWidth = kbdWidth(canvas, shortcut, true, palette) + 2
+	row, slot := menu.AddItemSlot(opt)
+	if slot.Width > 0 && slot.Height > 0 {
+		*slots = append(*slots, menuKbdSlot{
+			rect:     slot,
+			label:    shortcut,
+			disabled: opt.Disabled,
+			active:   canvas.FocusVisible() == opt.ID,
+		})
+	}
+	return row
+}
+
+func paintMenuKbdSlots(canvas *gfx.Canvas, slots []menuKbdSlot, palette colors) {
+	for _, s := range slots {
+		p := palette
+		if s.disabled {
+			p.inkSecondary = palette.inkDisabled
+			p.borderControl = palette.border
+		}
+		paintKbdRight(canvas, s.label, s.rect.X+s.rect.Width, s.rect.Y+s.rect.Height/2, true, s.active, p)
+	}
+}
+
 func measureFileMenu(canvas *gfx.Canvas, theme ui.Theme, entries []fileMenuEntry, minW, maxW, prefRowH, minRowH, maxH float32) (width, height, rowH float32) {
+	return measureFileMenuWithExtra(canvas, theme, entries, colors{}, minW, maxW, prefRowH, minRowH, maxH, 0, false)
+}
+
+func measureFileMenuWithExtra(canvas *gfx.Canvas, theme ui.Theme, entries []fileMenuEntry, palette colors, minW, maxW, prefRowH, minRowH, maxH, extraH float32, useKbd bool) (width, height, rowH float32) {
 	width = minW
 	rows := 0
-	fixed := 2 * float32(components.DropdownMenuPadding)
+	fixed := 2*float32(components.DropdownMenuPadding) + extraH
 	for _, entry := range entries {
 		switch {
 		case entry.separator:
@@ -649,7 +792,12 @@ func measureFileMenu(canvas *gfx.Canvas, theme ui.Theme, entries []fileMenuEntry
 			width = max(width, canvas.TextWidth(entry.group, theme.Metrics.FontSizeS)+40+2*float32(components.DropdownMenuPadding))
 		default:
 			rows++
-			width = max(width, components.DropdownMenuItemWidth(canvas, theme, entry.option))
+			opt := entry.option
+			if useKbd && opt.Shortcut != "" {
+				opt.TrailingWidth = kbdWidth(canvas, opt.Shortcut, true, palette) + 2
+				opt.Shortcut = ""
+			}
+			width = max(width, components.DropdownMenuItemWidth(canvas, theme, opt))
 		}
 	}
 	if maxW > 0 {
@@ -669,21 +817,140 @@ func measureFileMenu(canvas *gfx.Canvas, theme ui.Theme, entries []fileMenuEntry
 	return width, height, rowH
 }
 
+// paintDocTitleActionMenu paints the compact Document Action Popover opened by
+// right-clicking the optically centered single-document title in the topbar.
+func paintDocTitleActionMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
+	if !state.chrome.docTitleMenuOpen {
+		return
+	}
+	if state.showTabBar() || len(state.session.Tabs) == 0 {
+		state.chrome.docTitleMenuOpen = false
+		return
+	}
+	doc := state.session.Tabs[0]
+	local := state.local
+	reg := state.cmdReg()
+	renameDisabled := doc.Path != "" && !workspace.RenameAvailable()
+	entries := []fileMenuEntry{
+		{
+			option: components.DropdownMenuItem{
+				ID:       fileCtxRenameID,
+				Label:    local("重命名…", "Rename…"),
+				Icon:     icons.Pencil,
+				Disabled: renameDisabled,
+			},
+			action: func() { openTabRenameModal(state, 0) },
+		},
+	}
+	if doc.Path != "" {
+		docPath := doc.Path
+		entries = append(entries,
+			fileMenuEntry{
+				option: components.DropdownMenuItem{ID: fileCtxCopyPathID, Label: local("复制完整路径", "Copy Full Path"), Icon: icons.Copy},
+				action: func() { copyPathWithToast(state, docPath) },
+			},
+			fileMenuEntry{
+				option: components.DropdownMenuItem{ID: fileCtxRevealID, Label: revealInFileManagerLabel(state), Icon: icons.ExternalLink},
+				action: func() { revealPathWithToast(state, docPath) },
+			},
+		)
+	}
+	entries = append(entries,
+		fileMenuEntry{separator: true},
+		reg.fileEntry(docTitleSaveID, cmdIDFileSave),
+		fileMenuEntry{
+			option: components.DropdownMenuItem{
+				ID:       docTitleReloadID,
+				Label:    local("重新载入", "Reload from Disk"),
+				Icon:     icons.RefreshCw,
+				Disabled: doc.Path == "",
+			},
+			action: func() {
+				entry := state.observeDisk(doc, false)
+				state.openDiskReload(doc, entry.observed)
+			},
+		},
+		fileMenuEntry{separator: true},
+		fileMenuEntry{
+			option: components.DropdownMenuItem{
+				ID:    fileCtxCloseTabID,
+				Label: local("关闭文档", "Close Document"),
+				Icon:  icons.X,
+			},
+			action: func() {
+				if state.prepareDocumentNavigation() {
+					state.session.RequestClose(0)
+					state.resetDocumentView()
+				}
+			},
+		},
+	)
+	theme.Metrics.FontSizeM = state.uiSize(12.5)
+	availH := max(100, viewport.Height-topBarHeight-12)
+	width, height, rowH := measureFileMenuWithExtra(canvas, theme, entries, palette, 208, max(208, min(280, viewport.Width-8)), 26, 22, availH, 0, true)
+	anchor := state.chrome.docTitleMenuAnchor
+	if anchor.Width <= 0 {
+		anchor = state.tree.singleDocTitleRect
+	}
+	x := max(4, min(anchor.X+(anchor.Width-width)/2, viewport.Width-width-4))
+	box := ui.Rect{X: x, Y: topBarHeight + 4, Width: width, Height: height}
+	options := components.DropdownMenuOptions{
+		ID:        docTitleMenuScope,
+		Layer:     layerContextMenu,
+		Scope:     docTitleMenuScope,
+		DismissID: docTitleMenuBackdropID,
+		Viewport:  viewport,
+		RowHeight: rowH,
+	}
+	menu := components.BeginDropdownMenu(canvas, theme, box, options)
+	defer menu.End()
+	if canvas.Clicked(docTitleMenuBackdropID) {
+		state.chrome.docTitleMenuOpen = false
+		return
+	}
+	var first gfx.ID
+	var kbdSlots []menuKbdSlot
+	for _, entry := range entries {
+		if entry.separator {
+			menu.AddSeparator()
+			continue
+		}
+		if first.IsZero() && !entry.option.Disabled {
+			first = entry.option.ID
+		}
+		addMenuEntryWithKbd(&menu, canvas, entry, palette, &kbdSlots)
+		if !entry.option.Disabled && canvas.Clicked(entry.option.ID) && entry.action != nil {
+			act := entry.action
+			state.chrome.docTitleMenuOpen = false
+			act()
+		}
+	}
+	if len(kbdSlots) > 0 {
+		menu.BeginContent()
+		paintMenuKbdSlots(canvas, kbdSlots, palette)
+		menu.EndContent()
+	}
+	if !first.IsZero() {
+		canvas.PushFocusScope(docTitleMenuScope)
+		canvas.SetInitialFocus(first)
+		canvas.PopFocusScope()
+	}
+}
+
 func (m menuBarController) buildTopExportMenuEntries() []fileMenuEntry {
 	reg := m.registry()
+	local := m.state.local
 	entries := []fileMenuEntry{
-		reg.fileEntry(topExportPDFID, cmdIDFileExportPDF),
-		reg.fileEntry(topExportDOCXID, cmdIDFileExportDOCX),
+		reg.fileEntry(topExportPNGID, cmdIDFileExportPNG),
+		reg.fileEntry(topExportShareCardID, cmdIDFileExportShareCard),
 		reg.fileEntry(topExportBinderID, cmdIDFileManuscriptBinder),
 	}
 	if reg.visible(cmdIDFileImportCSV) {
 		entries = append(entries, reg.fileEntry(topExportImportCSVID, cmdIDFileImportCSV))
 	}
 	return append(entries,
-		reg.fileEntry(topExportHTMLID, cmdIDFileExportHTML),
-		reg.fileEntry(topExportPNGID, cmdIDFileExportPNG),
-		reg.fileEntry(topExportShareCardID, cmdIDFileExportShareCard),
 		fileMenuEntry{separator: true},
+		fileMenuEntry{group: local("发布与富文本复制", "Publish & Rich Copy")},
 		reg.fileEntry(topExportWeChatID, cmdIDFileCopyWeChat),
 		reg.fileEntry(topExportZhihuID, cmdIDFileCopyZhihu),
 		reg.fileEntry(topExportRichGenericID, cmdIDFileCopyRichGeneric),
@@ -696,19 +963,34 @@ func (m menuBarController) buildTopExportMenuEntries() []fileMenuEntry {
 
 func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Rect) {
 	state := m.state
-	theme, _ := state.look()
-	theme.Metrics.FontSizeM = state.uiSize(13)
+	reg := m.registry()
+	local := state.local
+	theme, palette := state.look()
+	theme.Metrics.FontSizeM = state.uiSize(12.5)
 	entries := m.buildTopExportMenuEntries()
-	availH := max(120, viewport.Height-topBarHeight-12)
-	width, height, rowH := measureFileMenu(canvas, theme, entries, 224, max(224, viewport.Width-8), 26, 21, availH)
+	const (
+		tileSectionH = float32(76)
+		chipSectionH = float32(32)
+	)
+	availH := max(140, viewport.Height-topBarHeight-12)
+	cardMinW := min(float32(288), max(224, viewport.Width-8))
+	width, height, rowH := measureFileMenuWithExtra(canvas, theme, entries, palette, cardMinW, max(cardMinW, min(320, viewport.Width-8)), 25, 20, availH, tileSectionH+chipSectionH, true)
 	anchor := state.chrome.fileMenuAnchor
 	box := ui.Rect{X: max(4, min(anchor.X+anchor.Width-width, viewport.Width-width-4)), Y: topBarHeight + 4, Width: width, Height: height}
 	compositionFocus := state.pendingCompositionFocus()
-	options := components.DropdownMenuOptions{Layer: layerDropdownMenu, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.chrome.fileMenuScroll, RowHeight: rowH}
+	options := components.DropdownMenuOptions{
+		ID:        topExportMenuID,
+		Layer:     layerDropdownMenu,
+		DismissID: fileMenuBackdropID,
+		Viewport:  viewport,
+		Scroll:    &state.chrome.fileMenuScroll,
+		RowHeight: rowH,
+	}
 	if compositionFocus.IsZero() {
 		options.Scope = fileMenuScope
 	}
 	menu := components.BeginDropdownMenu(canvas, theme, box, options)
+	state.chrome.fileMenuRect = menu.Bounds()
 	defer menu.End()
 	if canvas.Clicked(fileMenuBackdropID) {
 		state.chrome.fileMenuOpen = false
@@ -718,25 +1000,189 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 			state.focusRequest = compositionFocus
 		}
 	}
+
+	tilesRect := menu.AddContent(tileSectionH)
+	var chipsRect ui.Rect
 	var first gfx.ID
+	var kbdSlots []menuKbdSlot
 	for _, entry := range entries {
-		if entry.separator {
+		switch {
+		case entry.separator:
 			menu.AddSeparator()
-			continue
-		}
-		if first.IsZero() && !entry.option.Disabled {
-			first = entry.option.ID
-		}
-		menu.AddItem(entry.option)
-		if !entry.option.Disabled && canvas.Clicked(entry.option.ID) && entry.action != nil {
-			if !entry.keepOpen {
-				state.chrome.fileMenuOpen = false
-				state.chrome.clearFileSubmenu()
+		case entry.group != "":
+			menu.AddLabel(entry.group, false)
+		default:
+			if first.IsZero() && !entry.option.Disabled {
+				first = entry.option.ID
 			}
-			entry.action()
+			addMenuEntryWithKbd(&menu, canvas, entry, palette, &kbdSlots)
+			if !entry.option.Disabled && canvas.Clicked(entry.option.ID) && entry.action != nil {
+				if !entry.keepOpen {
+					state.chrome.fileMenuOpen = false
+					state.chrome.clearFileSubmenu()
+				}
+				entry.action()
+			}
+			if entry.option.ID == topExportRichHTMLID {
+				chipsRect = menu.AddContent(chipSectionH)
+			}
 		}
 	}
-	if compositionFocus.IsZero() && !first.IsZero() {
+
+	// Custom card regions: top 3 tactile format tiles + 3-chip rich-copy style bar + kbd badges.
+	type exportTileSpec struct {
+		id     gfx.ID
+		cmd    commandID
+		icon   gfx.Icon
+		title  string
+		subZh  string
+		subEn  string
+		active bool
+	}
+	tiles := [3]exportTileSpec{
+		{id: topExportPDFID, cmd: cmdIDFileExportPDF, icon: icons.FileDown, title: "PDF", subZh: "排版文档", subEn: "Print"},
+		{id: topExportDOCXID, cmd: cmdIDFileExportDOCX, icon: icons.FileType2, title: "DOCX", subZh: "Word 文档", subEn: "Word"},
+		{id: topExportHTMLID, cmd: cmdIDFileExportHTML, icon: icons.FileCode2, title: "HTML", subZh: "网页文件", subEn: "Web"},
+	}
+	type richChipSpec struct {
+		id    gfx.ID
+		cmd   commandID
+		zh    string
+		en    string
+		color ui.Color
+	}
+	richChips := [3]richChipSpec{
+		{id: menuRichStyleClassicID, cmd: cmdIDRichStyleClassic, zh: "经典", en: "Classic", color: palette.inkSecondary},
+		{id: menuRichStyleBlueID, cmd: cmdIDRichStyleWeChatBlue, zh: "科技蓝", en: "Blue", color: hexRGB(0x2563EB)},
+		{id: menuRichStyleEditorialID, cmd: cmdIDRichStyleEditorial, zh: "社论红", en: "Editorial", color: hexRGB(0xB91C1C)},
+	}
+
+	menu.BeginContent()
+	if tilesRect.Height > 0 && tilesRect.Width > 0 {
+		padX := float32(6)
+		canvas.Label(local("导出与发布", "Export & Publish"), ui.Rect{X: tilesRect.X + padX + 2, Y: tilesRect.Y + 2, Width: max(0, tilesRect.Width-2*padX-4), Height: 16}, gfx.TextStyle{
+			Size:   palette.textSize(10.5),
+			Weight: gfx.WeightSemibold,
+			Color:  palette.muted,
+		})
+		const tileGap = float32(6)
+		tileW := max(48, (tilesRect.Width-2*padX-2*tileGap)/3)
+		tileY := tilesRect.Y + 21
+		tileH := max(40, tilesRect.Height-25)
+		for i, t := range tiles {
+			entry := reg.fileEntry(t.id, t.cmd)
+			disabled := entry.option.Disabled
+			if first.IsZero() && !disabled {
+				first = t.id
+			}
+			tr := ui.Rect{X: tilesRect.X + padX + float32(i)*(tileW+tileGap), Y: tileY, Width: tileW, Height: tileH}
+			hovered := !disabled && canvas.Hovered() == t.id
+			pressed := !disabled && canvas.Pressed() == t.id
+			bg := palette.background.Mix(palette.well, 0.5)
+			border := palette.border
+			iconCol := palette.accent
+			titleCol := palette.ink
+			subCol := palette.muted
+			switch {
+			case disabled:
+				bg = palette.well.WithAlpha(0.35)
+				iconCol, titleCol, subCol = palette.inkDisabled, palette.inkDisabled, palette.inkDisabled
+			case pressed:
+				bg = palette.pressed
+				border = palette.accent.WithAlpha(0.45)
+			case hovered:
+				bg = palette.hover
+				border = palette.borderControl
+			}
+			canvas.RoundedBorder(tr, radiusMD, 1, border, bg)
+			if canvas.FocusVisible() == t.id {
+				canvas.RoundedBorder(tr, radiusMD, 1.5, palette.accent, ui.Color{})
+			}
+			canvas.DrawIcon(t.icon, ui.Rect{X: tr.X + (tr.Width-16)/2, Y: tr.Y + 7, Width: 16, Height: 16}, iconCol)
+			canvas.LabelCenter(t.title, ui.Rect{X: tr.X + 2, Y: tr.Y + 25, Width: tr.Width - 4, Height: 13}, gfx.TextStyle{
+				Size:   palette.textSize(11),
+				Weight: gfx.WeightSemibold,
+				Color:  titleCol,
+			})
+			canvas.LabelCenter(local(t.subZh, t.subEn), ui.Rect{X: tr.X + 2, Y: tr.Y + 37, Width: tr.Width - 4, Height: 11}, gfx.TextStyle{
+				Size:  palette.textSize(9.5),
+				Color: subCol,
+			})
+			hint := entry.option.Label
+			if entry.option.Shortcut != "" {
+				hint += " (" + entry.option.Shortcut + ")"
+			}
+			canvas.HitWithOptions(t.id, tr, entry.option.Label, gfx.HitOptions{
+				Role:     gfx.RoleMenuItem,
+				Disabled: disabled,
+				Hint:     hint,
+			})
+			if !disabled && canvas.Clicked(t.id) && entry.action != nil {
+				state.chrome.fileMenuOpen = false
+				state.chrome.clearFileSubmenu()
+				entry.action()
+			}
+		}
+	}
+
+	if chipsRect.Height > 0 && chipsRect.Width > 0 {
+		padX := float32(8)
+		const chipGap = float32(5)
+		chipW := max(44, (chipsRect.Width-2*padX-2*chipGap)/3)
+		chipY := chipsRect.Y + 4
+		chipH := max(20, chipsRect.Height-8)
+		chipFont := palette.textSize(10.5)
+		for i, chip := range richChips {
+			active := reg.checked(chip.cmd)
+			cr := ui.Rect{X: chipsRect.X + padX + float32(i)*(chipW+chipGap), Y: chipY, Width: chipW, Height: chipH}
+			hovered := canvas.Hovered() == chip.id
+			bg := palette.well.WithAlpha(0.55)
+			border := palette.border
+			fg := palette.inkSecondary
+			if active {
+				bg = palette.selected
+				border = palette.accent.WithAlpha(0.42)
+				fg = palette.accent
+			} else if hovered {
+				bg = palette.hover
+				fg = palette.ink
+			}
+			canvas.RoundedBorder(cr, radiusSM, 1, border, bg)
+			if canvas.FocusVisible() == chip.id {
+				canvas.RoundedBorder(cr, radiusSM, 1.5, palette.accent, ui.Color{})
+			}
+			label := local(chip.zh, chip.en)
+			tw := canvas.TextWidthWeight(label, chipFont, gfx.WeightMedium)
+			totalW := 10 + tw
+			sx := cr.X + max(4, (cr.Width-totalW)/2)
+			canvas.Rounded(ui.Rect{X: sx, Y: cr.Y + (cr.Height-6)/2, Width: 6, Height: 6}, 3, chip.color)
+			canvas.Label(ellipsizeWeight(canvas, label, max(0, cr.Right()-sx-12), chipFont, gfx.WeightMedium), ui.Rect{X: sx + 10, Y: cr.Y, Width: max(0, cr.Right()-sx-12), Height: cr.Height}, gfx.TextStyle{
+				Size:   chipFont,
+				Weight: gfx.WeightMedium,
+				Color:  fg,
+			})
+			canvas.HitWithOptions(chip.id, cr, local("富文本风格：", "Rich copy style: ")+label, gfx.HitOptions{
+				Role:     gfx.RoleMenuItem,
+				Selected: active,
+				Checked:  active,
+			})
+			if canvas.Clicked(chip.id) {
+				reg.executeFromMenu(chip.cmd)
+			}
+		}
+	}
+
+	paintMenuKbdSlots(canvas, kbdSlots, palette)
+	menu.EndContent()
+
+	if !compositionFocus.IsZero() {
+		canvas.RequestFocus(compositionFocus)
+		if !state.chrome.fileMenuOpen && state.focusRequest == compositionFocus {
+			state.focusRequest = gfx.ID{}
+		}
+		return
+	}
+	if !first.IsZero() {
 		canvas.PushFocusScope(fileMenuScope)
 		canvas.SetInitialFocus(first)
 		canvas.PopFocusScope()
@@ -744,41 +1190,21 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 }
 
 func (m menuBarController) buildFileMenuEntries() []fileMenuEntry {
-	state := m.state
 	reg := m.registry()
-	local := state.local
-	submenu := func(id gfx.ID, label string, icon gfx.Icon) fileMenuEntry {
-		return fileMenuEntry{
-			option: components.DropdownMenuItem{
-				ID:       id,
-				Label:    label,
-				Icon:     icon,
-				Kind:     components.DropdownMenuSubmenu,
-				Expanded: state.chrome.fileMenuSub.IsOpen(id),
-			},
-		}
-	}
 	entries := []fileMenuEntry{
 		reg.fileEntry(menuNewID, cmdIDFileNew),
-		reg.fileEntry(noteTemplateID, cmdIDFileTemplateNote),
-		reg.fileEntry(proposalTemplateID, cmdIDFileTemplateProposal),
 		reg.fileEntry(menuDailyNoteID, cmdIDFileDailyNote),
-		submenu(menuTemplatesSubID, local("更多模板与日记", "More Templates & Daily"), icons.LayoutTemplate),
 		{separator: true},
+		reg.fileEntry(openFileID, cmdIDFileOpen),
 		reg.fileEntry(openFolderID, cmdIDFileOpenFolder),
 		reg.fileEntry(menuCloseWorkspaceID, cmdIDFileCloseWorkspace),
-		reg.fileEntry(openFileID, cmdIDFileOpen),
 		reg.fileEntry(recentMenuID, cmdIDFileOpenRecent),
-		reg.fileEntry(menuHistoryID, cmdIDFileLocalHistory),
 		{separator: true},
 		reg.fileEntry(saveID, cmdIDFileSave),
 		reg.fileEntry(saveAsID, cmdIDFileSaveAs),
+		reg.fileEntry(menuHistoryID, cmdIDFileLocalHistory),
 		{separator: true},
-		reg.fileEntry(menuExportPDFID, cmdIDFileExportPDF),
-		reg.fileEntry(menuExportDOCXID, cmdIDFileExportDOCX),
-		reg.fileEntry(menuExportHTMLID, cmdIDFileExportHTML),
-		submenu(menuMoreExportSubID, local("更多导出与发布", "More Export & Publish"), icons.Share2),
-		{separator: true},
+		reg.fileEntry(splitModeID, cmdIDViewSplit),
 		reg.fileEntry(mediaMenuID, cmdIDFileManageImages),
 		reg.fileEntry(menuVaultHealthID, cmdIDFileVaultHealth),
 	}
@@ -788,194 +1214,51 @@ func (m menuBarController) buildFileMenuEntries() []fileMenuEntry {
 	entries = append(entries,
 		fileMenuEntry{separator: true},
 		reg.fileEntry(menuSettingsID, cmdIDAppSettings),
-		reg.fileEntry(menuLabsID, cmdIDAppLabs),
-		reg.fileEntry(menuCheckUpdatesID, cmdIDAppCheckUpdates),
 	)
 	return entries
 }
 
+// buildFileSubmenuEntries is retained as a stub for overlay_stack.go after
+// slimming the File menu into a clean single-level popover.
 func (m menuBarController) buildFileSubmenuEntries(trigger gfx.ID) []fileMenuEntry {
-	state := m.state
-	reg := m.registry()
-	local := state.local
-	switch trigger {
-	case menuTemplatesSubID:
-		entries := []fileMenuEntry{
-			reg.fileEntry(menuDailyTemplateID, cmdIDFileDailyTemplate),
-		}
-		if customTemplates := state.workspaceCustomTemplates(); len(customTemplates) > 0 {
-			entries = append(entries, fileMenuEntry{separator: true}, fileMenuEntry{group: local("工作区模板", "Workspace Templates")})
-			for i, tpl := range customTemplates {
-				tCopy := tpl
-				entries = append(entries, fileMenuEntry{
-					option: components.DropdownMenuItem{ID: menuWorkspaceTemplates.At(i), Label: tCopy.Name, Icon: icons.FileText},
-					action: func() { state.newFromWorkspaceTemplate(tCopy) },
-				})
-			}
-		}
-		entries = append(entries,
-			fileMenuEntry{separator: true},
-			reg.fileEntry(menuWelcomeID, cmdIDFileOpenWelcome),
-		)
-		return entries
-	case menuMoreExportSubID:
-		entries := []fileMenuEntry{
-			reg.fileEntry(menuManuscriptBinderID, cmdIDFileManuscriptBinder),
-		}
-		if reg.visible(cmdIDFileImportCSV) {
-			entries = append(entries, reg.fileEntry(menuImportCSVID, cmdIDFileImportCSV))
-		}
-		entries = append(entries,
-			fileMenuEntry{separator: true},
-			reg.fileEntry(menuExportPNGID, cmdIDFileExportPNG),
-			reg.fileEntry(menuExportShareCardID, cmdIDFileExportShareCard),
-			fileMenuEntry{separator: true},
-			reg.fileEntry(menuCopyWeChatID, cmdIDFileCopyWeChat),
-			reg.fileEntry(menuCopyZhihuID, cmdIDFileCopyZhihu),
-			reg.fileEntry(menuCopyRichGenericID, cmdIDFileCopyRichGeneric),
-			reg.fileEntry(menuCopyRichHTMLID, cmdIDFileCopyRichHTML),
-			fileMenuEntry{separator: true},
-			fileMenuEntry{group: local("富文本复制风格", "Rich Copy Style")},
-		)
-		for _, s := range richCopyStyleSpecs {
-			entries = append(entries, reg.fileEntry(s.controlID, s.id))
-		}
-		entries = append(entries,
-			fileMenuEntry{separator: true},
-			reg.fileEntry(menuPDFTOCID, cmdIDFileTogglePDFTOC),
-		)
-		return entries
-	default:
-		return nil
-	}
+	return nil
 }
 
 func (m menuBarController) firstFileSubmenuItemID(trigger gfx.ID) gfx.ID {
-	for _, entry := range m.buildFileSubmenuEntries(trigger) {
-		if !entry.separator && entry.group == "" && !entry.option.Disabled && !entry.option.ID.IsZero() {
-			return entry.option.ID
-		}
-	}
 	return gfx.ID{}
 }
 
-func fileSubmenuPointerInAimStrip(parentBox, triggerRect, subRect ui.Rect, pt gfx.Point, hasPt bool) bool {
-	if !hasPt || triggerRect.Width <= 0 || subRect.Width <= 0 {
-		return false
-	}
-	if !components.SubmenuSafe(triggerRect, subRect, pt) {
-		return false
-	}
-	// Only the 28px trailing edge facing the open submenu acts as a diagonal aim zone;
-	// hovering vertically onto the main body of a sibling parent row dismisses immediately.
-	if subRect.X < parentBox.X {
-		return pt.X <= parentBox.X+28
-	}
-	return pt.X >= parentBox.X+parentBox.Width-28
-}
-
 func onFileMenuPointer(state *model, event gfx.PointerEvent) gfx.EventResult {
-	if !state.chrome.fileMenuOpen || state.chrome.topExportOpen {
-		return gfx.EventResult{}
-	}
-	if event.Kind == gfx.PointerMove {
-		pt := gfx.Point{X: event.X, Y: event.Y}
-		state.chrome.fileMenuPointer = pt
-		state.chrome.hasFileMenuPointer = true
-		if state.chrome.fileMenuSub.IsAnyOpen() && state.chrome.fileMenuSubRect.Width > 0 {
-			if event.Target == fileMenuBackdropID &&
-				!components.SubmenuSafe(state.chrome.fileMenuSubTriggerRect, state.chrome.fileMenuSubRect, pt) {
-				state.chrome.clearFileSubmenu()
-				return gfx.EventResult{Repaint: true}
-			}
-			if !contains(state.chrome.fileMenuSubRect, pt) &&
-				contains(state.chrome.fileMenuRect, pt) &&
-				!contains(state.chrome.fileMenuSubTriggerRect, pt) &&
-				event.Target != menuTemplatesSubID &&
-				event.Target != menuMoreExportSubID &&
-				!fileSubmenuPointerInAimStrip(state.chrome.fileMenuRect, state.chrome.fileMenuSubTriggerRect, state.chrome.fileMenuSubRect, pt, true) {
-				state.chrome.clearFileSubmenu()
-				return gfx.EventResult{Repaint: true}
-			}
-		}
-	}
 	return gfx.EventResult{}
-}
-
-func (m menuBarController) paintFileSubmenu(canvas *gfx.Canvas, theme ui.Theme, parentBox, viewport ui.Rect, compositionFocus gfx.ID) {
-	state := m.state
-	trigger := state.chrome.fileMenuSub.Trigger()
-	entries := m.buildFileSubmenuEntries(trigger)
-	if len(entries) == 0 {
-		state.chrome.clearFileSubmenu()
-		return
-	}
-	availH := max(120, viewport.Height-topBarHeight-12)
-	width, height, rowH := measureFileMenu(canvas, theme, entries, 212, max(212, min(320, viewport.Width-8)), 25, 20, availH)
-	x := parentBox.X + parentBox.Width + 2
-	if x+width > viewport.Width-4 {
-		x = max(4, parentBox.X-width-2)
-	}
-	y := state.chrome.fileMenuSubY - float32(components.DropdownMenuPadding)
-	if y < topBarHeight+4 {
-		y = topBarHeight + 4
-	}
-	if y+height > viewport.Height-6 {
-		y = max(topBarHeight+4, viewport.Height-height-6)
-	}
-	subBox := ui.Rect{X: x, Y: y, Width: width, Height: height}
-	options := components.DropdownMenuOptions{
-		ID:        trigger,
-		Layer:     layerDropdownSubmenu,
-		Viewport:  viewport,
-		Scroll:    &state.chrome.fileMenuSubScroll,
-		Submenu:   true,
-		RowHeight: rowH,
-	}
-	if compositionFocus == (gfx.ID{}) {
-		// Share fileMenuScope with the parent File menu so TrapFocus never locks out
-		// sibling parent rows or fileMenuBackdropID outside-click dismissal.
-		options.Scope = fileMenuScope
-	}
-	sub := components.BeginDropdownMenu(canvas, theme, subBox, options)
-	state.chrome.fileMenuSubRect = sub.Bounds()
-	defer sub.End()
-	for _, entry := range entries {
-		switch {
-		case entry.separator:
-			sub.AddSeparator()
-		case entry.group != "":
-			sub.AddLabel(entry.group, true)
-		default:
-			sub.AddItem(entry.option)
-			if !entry.option.Disabled && canvas.Clicked(entry.option.ID) && entry.action != nil {
-				if !entry.keepOpen {
-					state.chrome.fileMenuOpen = false
-					state.chrome.clearFileSubmenu()
-				}
-				entry.action()
-			}
-		}
-	}
 }
 
 func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
 	state := m.state
+	reg := m.registry()
+	local := state.local
 	theme, _ := state.look()
-	theme.Metrics.FontSizeM = state.uiSize(13)
+	theme.Metrics.FontSizeM = state.uiSize(12.5)
 	entries := m.buildFileMenuEntries()
+	const templateStripH = float32(28)
 	availH := max(120, viewport.Height-topBarHeight-12)
-	width, height, rowH := measureFileMenu(canvas, theme, entries, 240, max(240, min(340, viewport.Width-8)), 26, 17, availH)
+	width, height, rowH := measureFileMenuWithExtra(canvas, theme, entries, palette, 248, max(248, min(336, viewport.Width-8)), 26, 18, availH, templateStripH, true)
 	anchor := state.chrome.fileMenuAnchor
 	box := ui.Rect{X: max(4, min(anchor.X, viewport.Width-width-4)), Y: topBarHeight + 4, Width: width, Height: height}
 	compositionFocus := state.pendingCompositionFocus()
-	options := components.DropdownMenuOptions{Layer: layerDropdownMenu, DismissID: fileMenuBackdropID, Viewport: viewport, Scroll: &state.chrome.fileMenuScroll, RowHeight: rowH}
+	options := components.DropdownMenuOptions{
+		ID:        fileMenuID,
+		Layer:     layerDropdownMenu,
+		DismissID: fileMenuBackdropID,
+		Viewport:  viewport,
+		Scroll:    &state.chrome.fileMenuScroll,
+		RowHeight: rowH,
+	}
 	if compositionFocus == (gfx.ID{}) {
 		options.Scope = fileMenuScope
 	}
 	menu := components.BeginDropdownMenu(canvas, theme, box, options)
-	menuBounds := menu.Bounds()
-	state.chrome.fileMenuRect = menuBounds
+	state.chrome.fileMenuRect = menu.Bounds()
+	state.chrome.clearFileSubmenu()
 	defer menu.End()
 	if canvas.Clicked(fileMenuBackdropID) {
 		state.chrome.fileMenuOpen = false
@@ -985,72 +1268,81 @@ func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, vie
 			state.focusRequest = compositionFocus
 		}
 	}
-	prevTriggerRect := state.chrome.fileMenuSubTriggerRect
-	prevSubRect := state.chrome.fileMenuSubRect
-	var activeTriggerRect ui.Rect
-	hovered := canvas.Hovered()
-	hoverCrossed := canvas.HoverCrossed()
+	var templateStripRect ui.Rect
+	var kbdSlots []menuKbdSlot
+	var first gfx.ID
 	for _, entry := range entries {
 		if entry.separator {
 			menu.AddSeparator()
 			continue
 		}
-		row := menu.AddItem(entry.option)
+		if first.IsZero() && !entry.option.Disabled {
+			first = entry.option.ID
+		}
+		addMenuEntryWithKbd(&menu, canvas, entry, palette, &kbdSlots)
 		id := entry.option.ID
-		if entry.option.Kind == components.DropdownMenuSubmenu {
-			if state.chrome.fileMenuSub.IsOpen(id) && row.Height > 0 {
-				state.chrome.fileMenuSubY = row.Y
-				activeTriggerRect = row
-			}
-			if hoverCrossed && hovered == id && row.Height > 0 {
-				if !state.chrome.fileMenuSub.IsOpen(id) {
-					state.chrome.fileMenuSub = state.chrome.fileMenuSub.Open(id)
-					state.chrome.fileMenuSubScroll = components.MenuScroll{}
-					state.chrome.fileMenuSubRect = ui.Rect{}
-					canvas.RequestFrame()
-				}
-				state.chrome.fileMenuSubY = row.Y
-				activeTriggerRect = row
-			}
-			if canvas.Clicked(id) {
-				if !state.chrome.fileMenuSub.IsOpen(id) {
-					state.chrome.fileMenuSub = state.chrome.fileMenuSub.Open(id)
-					state.chrome.fileMenuSubScroll = components.MenuScroll{}
-					state.chrome.fileMenuSubRect = ui.Rect{}
-				}
-				if row.Height > 0 {
-					state.chrome.fileMenuSubY = row.Y
-					activeTriggerRect = row
-				}
-				if canvas.FocusVisible() == id {
-					if first := m.firstFileSubmenuItemID(id); !first.IsZero() {
-						canvas.RequestFocusOnce(first)
-					}
-				}
-			}
-			continue
-		}
-		if hoverCrossed && hovered == id && state.chrome.fileMenuSub.IsAnyOpen() &&
-			(!state.chrome.hasFileMenuPointer ||
-				!fileSubmenuPointerInAimStrip(menuBounds, prevTriggerRect, prevSubRect, state.chrome.fileMenuPointer, state.chrome.hasFileMenuPointer)) {
-			state.chrome.clearFileSubmenu()
-			activeTriggerRect = ui.Rect{}
-			canvas.RequestFrame()
-		}
 		if !entry.option.Disabled && canvas.Clicked(id) && entry.action != nil {
 			state.chrome.fileMenuOpen = false
 			state.chrome.clearFileSubmenu()
-			activeTriggerRect = ui.Rect{}
 			entry.action()
 		}
+		if id == menuDailyNoteID {
+			templateStripRect = menu.AddContent(templateStripH)
+		}
 	}
-	if state.chrome.fileMenuOpen && state.chrome.fileMenuSub.IsAnyOpen() {
-		state.chrome.fileMenuSubTriggerRect = activeTriggerRect
-		m.paintFileSubmenu(canvas, theme, menuBounds, viewport, compositionFocus)
-	} else {
-		state.chrome.fileMenuSubTriggerRect = ui.Rect{}
-		state.chrome.fileMenuSubRect = ui.Rect{}
+
+	menu.BeginContent()
+	if templateStripRect.Height > 0 && templateStripRect.Width > 0 {
+		padX := float32(8)
+		const pillGap = float32(6)
+		pillW := max(60, (templateStripRect.Width-2*padX-pillGap)/2)
+		pillY := templateStripRect.Y + 3
+		pillH := max(20, templateStripRect.Height-6)
+		tplFont := palette.textSize(11)
+		type tplPill struct {
+			id   gfx.ID
+			cmd  commandID
+			icon gfx.Icon
+			zh   string
+			en   string
+		}
+		pills := [2]tplPill{
+			{id: noteTemplateID, cmd: cmdIDFileTemplateNote, icon: icons.NotebookPen, zh: "笔记模板", en: "Note"},
+			{id: proposalTemplateID, cmd: cmdIDFileTemplateProposal, icon: icons.PanelsTopLeft, zh: "方案模板", en: "Proposal"},
+		}
+		for i, p := range pills {
+			pr := ui.Rect{X: templateStripRect.X + padX + float32(i)*(pillW+pillGap), Y: pillY, Width: pillW, Height: pillH}
+			hovered := canvas.Hovered() == p.id
+			bg := palette.well.WithAlpha(0.48)
+			fg := palette.inkSecondary
+			if hovered {
+				bg = palette.hover
+				fg = palette.ink
+			}
+			canvas.RoundedBorder(pr, radiusSM, 1, palette.border, bg)
+			if canvas.FocusVisible() == p.id {
+				canvas.RoundedBorder(pr, radiusSM, 1.5, palette.accent, ui.Color{})
+			}
+			label := local(p.zh, p.en)
+			tw := canvas.TextWidthWeight(label, tplFont, gfx.WeightMedium)
+			sx := pr.X + max(6, (pr.Width-(15+tw))/2)
+			canvas.DrawIcon(p.icon, ui.Rect{X: sx, Y: pr.Y + (pr.Height-11.5)/2, Width: 11.5, Height: 11.5}, fg)
+			canvas.Label(ellipsizeWeight(canvas, label, max(0, pr.Right()-sx-18), tplFont, gfx.WeightMedium), ui.Rect{X: sx + 15, Y: pr.Y, Width: max(0, pr.Right()-sx-18), Height: pr.Height}, gfx.TextStyle{
+				Size:   tplFont,
+				Weight: gfx.WeightMedium,
+				Color:  fg,
+			})
+			canvas.HitWithOptions(p.id, pr, reg.fileEntry(p.id, p.cmd).option.Label, gfx.HitOptions{Role: gfx.RoleMenuItem})
+			if canvas.Clicked(p.id) {
+				state.chrome.fileMenuOpen = false
+				state.chrome.clearFileSubmenu()
+				reg.executeFromMenu(p.cmd)
+			}
+		}
 	}
+	paintMenuKbdSlots(canvas, kbdSlots, palette)
+	menu.EndContent()
+
 	if compositionFocus != (gfx.ID{}) {
 		canvas.RequestFocus(compositionFocus)
 		if !state.chrome.fileMenuOpen && state.focusRequest == compositionFocus {
@@ -1058,8 +1350,11 @@ func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, vie
 		}
 		return
 	}
+	if first.IsZero() {
+		first = menuNewID
+	}
 	canvas.PushFocusScope(fileMenuScope)
-	canvas.SetInitialFocus(openFolderID)
+	canvas.SetInitialFocus(first)
 	canvas.PopFocusScope()
 }
 

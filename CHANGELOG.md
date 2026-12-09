@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.8
+
+### 核心升级亮点（中文）
+- **三端操作系统代理自动识别（零 CGO）与清晰更新错误提示**：新增跨平台 `internal/sysproxy`，在未设置 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` 环境变量时（如直接从桌面/启动台打开应用）自动读取 **macOS (`scutil --proxy`)**、**Windows 注册表 (`Internet Settings`)** 与 **Linux (`gsettings`)** 系统代理及绕过规则（带 5 秒缓存、未开启或探测失败时静默直连零副作用），接入 CNB / GitHub 双源更新检查、增量补丁/整包下载与更新说明全链路，并将双源失败按代理不通、域名解析失败与连接超时细分为清晰的中英文提示。
+- **CNB 发布镜像极速同步**：将发布脚本对象存储上传切换为 `node:https` + IPv4 + 整块 Buffer 直传与 120s 空闲无流量超时，消除跨洋链路下 Undici `300s` `headersTimeout` 中断，实现 40+ 发布资产秒级同步至 CNB。
+
+### Highlights (English)
+- **Cross-Platform OS System Proxy Auto-Detection (Zero-CGO) & Actionable Update Diagnostics**: Adds `internal/sysproxy` so desktop-launched MarkStack automatically inherits **macOS (`scutil --proxy`)**, **Windows registry (`Internet Settings`)**, and **Linux (`gsettings`)** system proxy and bypass rules whenever standard proxy environment variables are unset (with 5s caching and silent direct fallback when unconfigured); wires it across dual-source CNB/GitHub update checks, delta/full downloads, and release notes, and classifies dual-source failures into clear proxy, DNS, and timeout diagnostics.
+- **High-Speed CNB Release Mirroring**: Switches CNB object uploads in `scripts/sync-cnb-release.mjs` to `node:https` over IPv4 with buffered payloads and a 120s idle-socket timeout, eliminating Undici's 300s `headersTimeout` failures and mirroring 40+ release assets in seconds.
+
+---
+
 ## v1.2.7
 
 ### 核心升级亮点（中文）

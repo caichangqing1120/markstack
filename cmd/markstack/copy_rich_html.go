@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 
 	"markstack/internal/exporthtml"
 	"markstack/internal/imagehost"
@@ -158,12 +159,33 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 
 func selectedMarkdownForCopy(state *model, current *session.Document) string {
 	source := current.Editor.CommittedString()
-	// 1. Cross-block canvas selection.
+	// Cross-block canvas selection.
 	if state.selection.active && state.mode == renderedMode && current.ID == state.selection.documentID &&
 		source == state.selection.source && state.selection.start >= 0 && state.selection.start < state.selection.end && state.selection.end <= len(source) {
 		return source[state.selection.start:state.selection.end]
 	}
-	// 2. Single-block canvas selection.
+	// The code editor and table cell own selections separately from the prose editor.
+	if state.mode == renderedMode {
+		var target gfx.ID
+		switch {
+		case state.codeBlock.active && state.codeBlock.source == source:
+			target = codeInputID
+		case state.table.active && state.table.source == source:
+			target = tableInputID
+		}
+		if input := state.fileMenuEditor(target); input != nil {
+			selection := input.Selection()
+			if selection.Start != selection.End {
+				value := input.CommittedString()
+				if fragment, ok := state.specialEditorSelectionMarkdown(target, []byte(source), value, selection); ok {
+					return fragment
+				}
+				start, end := byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
+				return markdownedit.CellText(value[start:end])
+			}
+		}
+	}
+	// Single-block prose selection.
 	if state.mode == renderedMode && state.rich.active && state.rich.documentID == current.ID && state.rich.input != nil && state.rich.source == source {
 		sel := state.rich.input.Selection()
 		if sel.Start != sel.End {
@@ -197,7 +219,7 @@ func selectedMarkdownForCopy(state *model, current *session.Document) string {
 			}
 		}
 	}
-	// 3. Source or split mode selection.
+	// Source or split mode selection.
 	if state.mode == editMode || state.mode == splitMode {
 		sel := current.Editor.Selection()
 		if sel.Start != sel.End {

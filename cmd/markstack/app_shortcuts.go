@@ -18,12 +18,12 @@ func (state *model) shortcutContext(target gfx.ID) keybindings.Context {
 		context = keybindings.ContextSource
 	} else if state.mode == renderedMode && target == htmlInputID && (state.html.active || state.html.atomic) {
 		context = keybindings.ContextHTML
+	} else if state.mode == renderedMode && target == tableInputID && state.table.active {
+		context = keybindings.ContextTable
 	} else if state.canFormatMarkdown() {
 		context = keybindings.ContextMarkdown
 		if target == richInputID && state.rich.active {
 			context = keybindings.ContextRich
-		} else if target == tableInputID && state.table.active {
-			context = keybindings.ContextTable
 		} else if target == codeInputID && state.codeBlock.active {
 			context = keybindings.ContextCode
 		}
@@ -501,7 +501,7 @@ func (state *model) onContextTabShortcut(event gfx.KeyEvent, action keybindings.
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}
 		}
 	case keybindings.TableCellNext, keybindings.TableCellPrevious:
-		if event.Target == tableInputID && state.mode == renderedMode && state.table.active && state.canFormatMarkdown() {
+		if event.Target == tableInputID && state.mode == renderedMode && state.table.active {
 			return state.navigateTableCell(action == keybindings.TableCellPrevious)
 		}
 	case keybindings.HTMLTableCellNext, keybindings.HTMLTableCellPrevious:

@@ -159,6 +159,14 @@ func (writer *snapshotWriter[Snapshot]) run() {
 }
 
 func (state *model) enableRecovery(store session.RecoveryStore) error {
+	if !state.runtime.isDetachedWindow && store.Path != "" {
+		path, err := filepath.Abs(store.Path)
+		if err != nil {
+			return err
+		}
+		state.persistence.recoveryBasePath = path
+		store.Path = path
+	}
 	snapshot, err := store.Load()
 	if err != nil {
 		return err
@@ -288,9 +296,6 @@ func (state *model) hasLargeDirtyRecoveryDocument() bool {
 }
 
 func (state *model) scheduleRecovery() {
-	if state.runtime.isDetachedWindow {
-		return
-	}
 	if state.persistence.recoveryWriter == nil {
 		return
 	}

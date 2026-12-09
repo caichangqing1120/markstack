@@ -228,8 +228,9 @@ func (state *model) renderedContextValid() bool {
 
 func (state *model) renderedContextMatches(menu renderedContextMenu) bool {
 	current := state.session.Current()
+	_, grid := state.csvBinding(current)
 	if !menu.open || !state.renderedContext.open || menu.generation != state.renderedContext.generation ||
-		current == nil || current.Kind != workspace.MarkdownKind || state.mode != renderedMode && menu.target != sourceID ||
+		current == nil || current.Kind != workspace.MarkdownKind && !(grid && menu.target == tableInputID) || state.mode != renderedMode && menu.target != sourceID ||
 		current.ID != menu.documentID || current.Text() != menu.source || state.settingsOpen || state.session.Pending() != nil ||
 		state.chrome.fileMenuOpen || state.find.open || state.chrome.linkOpen || state.chrome.headingMenuOpen || !state.chrome.formatMenu.trigger.IsZero() ||
 		state.slash.documentID != 0 || state.table.moreOpen || state.palette.query != nil || state.persistence.recentOpen ||
@@ -410,7 +411,9 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		return gfx.EventResult{}
 	}
 	current := state.session.Current()
-	if current == nil || current.Kind != workspace.MarkdownKind || !state.pendingCompositionFocus().IsZero() {
+	_, grid := state.csvBinding(current)
+	_, csvCell := event.Target.In(renderedTableCells)
+	if current == nil || current.Kind != workspace.MarkdownKind && !(grid && (csvCell || event.Target == tableInputID)) || !state.pendingCompositionFocus().IsZero() {
 		return gfx.EventResult{}
 	}
 	if event.Target == sourceID {
@@ -595,6 +598,9 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		menu.owner, menu.value, menu.selection = state.rich.input, state.rich.input.String(), state.rich.input.Selection()
 	}
 	menu.open, menu.point, menu.documentID, menu.source = true, ui.Point{X: event.X, Y: event.Y}, current.ID, current.Text()
+	if grid {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: menu.target}
+	}
 	state.aux.spellMenuTarget = resolveSpellMenuTarget(state, *menu)
 	menu.markdown = ""
 	if markdown, ok := state.renderedContextMarkdown(*menu); ok {

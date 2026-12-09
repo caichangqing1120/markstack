@@ -187,7 +187,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		state.mode = renderedMode
 	}
 	if current := state.session.Current(); current != nil && (current.ReadOnly() || current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind) {
-		if state.mode != editMode {
+		if _, grid := state.csvBinding(current); !grid && state.mode != editMode {
 			if !state.chrome.forcedSourceMode {
 				state.chrome.preferredMarkdownMode = state.mode
 				state.chrome.hasPreferredMarkdownMode = true

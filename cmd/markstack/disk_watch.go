@@ -503,7 +503,7 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 		label := fmt.Sprintf("%s · 前 %d KiB / %.1f MiB", largePreviewText, workspace.LargePreviewSize>>10, float64(document.DiskSize())/(1<<20))
 		canvas.DrawIcon(icons.Info, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.muted)
 		canvas.Label(ellipsize(canvas, label, bar.Width-22, palette.textSize(12)), ui.Rect{X: bar.X + 20, Y: bar.Y, Width: max(0, bar.Width-20), Height: bar.Height}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
-	} else if state.labEnabled(labCSVGrid) && document.Kind == workspace.PlainKind && isTabularDataFile(document.Path) && documentHasCSVDelimiter(&state.persistence.diskWatch, document) {
+	} else if _, bound := state.csvBinding(document); !bound && state.labEnabled(labCSVGrid) && document.Kind == workspace.PlainKind && isTabularDataFile(document.Path) && documentHasCSVDelimiter(&state.persistence.diskWatch, document) {
 		bar := reserve(34, palette.bar, palette.border).Inset(gfx.Insets{Left: 14, Right: 14})
 		btnW := float32(142)
 		btnRect := ui.Rect{X: bar.Right() - btnW, Y: bar.Y + 5, Width: btnW, Height: 24}
@@ -516,20 +516,18 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 		canvas.Label(ellipsize(canvas, hint, max(40, btnRect.X-(bar.X+22)-8), palette.textSize(12)), ui.Rect{
 			X: bar.X + 22, Y: bar.Y, Width: max(40, btnRect.X-(bar.X+22)-8), Height: bar.Height,
 		}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
-	} else if state.cards.csvGridTabs != nil {
-		if _, isCSVGrid := state.cards.csvGridTabs[document.ID]; isCSVGrid {
-			bar := reserve(34, palette.bar, palette.border).Inset(gfx.Insets{Left: 14, Right: 14})
-			btnW := float32(126)
-			btnRect := ui.Rect{X: bar.Right() - btnW, Y: bar.Y + 5, Width: btnW, Height: 24}
-			button(canvas, csvSwitchRawBtnID, state.local("切回原始 CSV", "Raw CSV Text"), btnRect, false, palette, func() {
-				state.switchCSVTableBackToRaw()
-			})
-			hint := state.local("CSV 原位网格视图：按 Cmd/Ctrl+S 将无损序列化写回原 .csv/.tsv 文件", "In-place CSV grid view: Cmd/Ctrl+S writes RFC-4180 CSV/TSV directly back to disk")
-			canvas.DrawIcon(icons.Table, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.accent)
-			canvas.Label(ellipsize(canvas, hint, max(40, btnRect.X-(bar.X+22)-8), palette.textSize(12)), ui.Rect{
-				X: bar.X + 22, Y: bar.Y, Width: max(40, btnRect.X-(bar.X+22)-8), Height: bar.Height,
-			}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
-		}
+	} else if _, isCSVGrid := state.csvBinding(document); isCSVGrid {
+		bar := reserve(34, palette.bar, palette.border).Inset(gfx.Insets{Left: 14, Right: 14})
+		btnW := float32(126)
+		btnRect := ui.Rect{X: bar.Right() - btnW, Y: bar.Y + 5, Width: btnW, Height: 24}
+		button(canvas, csvSwitchRawBtnID, state.local("切回原始 CSV", "Raw CSV Text"), btnRect, false, palette, func() {
+			state.switchCSVTableBackToRaw()
+		})
+		hint := state.local("CSV 原位网格视图：按 Cmd/Ctrl+S 将无损序列化写回原 .csv/.tsv 文件", "In-place CSV grid view: Cmd/Ctrl+S writes RFC-4180 CSV/TSV directly back to disk")
+		canvas.DrawIcon(icons.Table, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.accent)
+		canvas.Label(ellipsize(canvas, hint, max(40, btnRect.X-(bar.X+22)-8), palette.textSize(12)), ui.Rect{
+			X: bar.X + 22, Y: bar.Y, Width: max(40, btnRect.X-(bar.X+22)-8), Height: bar.Height,
+		}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
 	}
 	entry, watched := state.persistence.diskWatch.entries[document]
 	dirty := document.Dirty() || state.documentComposing(document)

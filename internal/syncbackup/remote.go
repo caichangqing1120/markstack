@@ -344,8 +344,29 @@ func prepareGitRepo(ctx context.Context, repoURL, branch string, secrets Secrets
 		}
 		return nil
 	}
-	if _, err := runGit(ctx, workDir, secrets, "fetch", "origin", branch); err == nil {
-		_, _ = runGit(ctx, workDir, secrets, "merge", "--ff-only", "origin/"+branch)
+	origin, err := runGit(ctx, workDir, Secrets{}, "remote", "get-url", "origin")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(origin) != repoURL {
+		return errors.New("Git sync cache origin does not match the configured repository")
+	}
+	pushOrigin, err := runGit(ctx, workDir, Secrets{}, "remote", "get-url", "--push", "origin")
+	if err != nil || strings.TrimSpace(pushOrigin) != repoURL {
+		return errors.New("Git sync cache push origin does not match the configured repository")
+	}
+	currentBranch, err := runGit(ctx, workDir, Secrets{}, "symbolic-ref", "--short", "HEAD")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(currentBranch) != branch {
+		return errors.New("Git sync cache branch does not match the configured branch")
+	}
+	if _, err := runGit(ctx, workDir, secrets, "fetch", "origin", branch); err != nil {
+		return err
+	}
+	if _, err := runGit(ctx, workDir, secrets, "merge", "--ff-only", "origin/"+branch); err != nil {
+		return err
 	}
 	return nil
 }

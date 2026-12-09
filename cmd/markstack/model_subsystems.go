@@ -142,6 +142,7 @@ type mediaCacheState struct {
 type persistenceState struct {
 	diskWatch              diskWatch
 	recoveryWriter         *recoveryWriter
+	recoveryBasePath       string
 	recoveryLoadErr        error
 	recoveryWriteErr       error
 	sessionWriter          *sessionWriter

@@ -154,7 +154,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	state.applyTableAction(markdownedit.ColumnSortDesc, false)
 	state.applyTableAction(markdownedit.TableAppendSumRow, false)
 	tableText := state.session.Current().Text()
-	if !strings.Contains(tableText, "| **合计** | 223 | 768 |") {
+	if !strings.Contains(tableText, "合计,223,768") {
 		t.Fatalf("expected sorted table with SUM row, got:\n%s", tableText)
 	}
 	// Verify MarkStack (120) sorted above WebView (58) and Legacy (45)
@@ -164,7 +164,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	if !(posMS > 0 && posWV > posMS && posLG > posWV) {
 		t.Fatalf("expected descending numeric sort order MarkStack -> WebView -> Legacy, got:\n%s", tableText)
 	}
-	if err := state.session.Save(state.session.Active, filepath.Join(wsRoot, "benchmarks-imported.md")); err != nil {
+	if err := state.session.Save(state.session.Active, ""); err != nil {
 		t.Fatal(err)
 	}
 

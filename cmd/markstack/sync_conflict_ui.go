@@ -57,7 +57,7 @@ func sameSyncDocumentLocation(a, b string) bool {
 func writeAtomicSyncConflictFile(root *os.Root, relDest string, data []byte) error {
 	perm := os.FileMode(0o640)
 	if info, err := root.Lstat(relDest); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 {
+		if !info.Mode().IsRegular() {
 			return workspace.ErrOutsideWorkspace
 		}
 		if p := info.Mode().Perm(); p != 0 {
@@ -67,7 +67,9 @@ func writeAtomicSyncConflictFile(root *os.Root, relDest string, data []byte) err
 		return err
 	}
 	var rnd [8]byte
-	_, _ = rand.Read(rnd[:])
+	if _, err := rand.Read(rnd[:]); err != nil {
+		return err
+	}
 	tmpName := ".markstack-sync-" + hex.EncodeToString(rnd[:])
 	tmpRel := tmpName
 	if dir := filepath.Dir(relDest); dir != "." {

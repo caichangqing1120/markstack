@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -56,6 +57,71 @@ func TestPublishWeChatZeroClassZeroStyleAndImageUpload(t *testing.T) {
 	}
 	if !strings.Contains(resUp.HTML, "https://cdn.example.com/assets/pic.png") {
 		t.Fatalf("expected uploaded remote URL in HTML")
+	}
+}
+
+func TestPublishWeChatResolvesRenderedImageNodes(t *testing.T) {
+	const source = "\xef\xbb\xbf" +
+		"![Reference][photo] ![Repeat][photo] ![Spaced](<assets/space name.png>) ![Encoded](assets/space%20name.png)\r\n\r\n" +
+		"[photo]: assets/reference.png \"Caption\"\r\n\r\n" +
+		"<img src=\"assets/raw image.png\" alt=\"Raw block\">\r\n\r\n" +
+		"Text <img src='assets/raw-inline.png' alt='Raw inline'>.\r\n\r\n" +
+		"![Remote](https://example.com/remote.png) ![Missing](assets/missing.png) ![Failed](assets/failed.png) ![Bad URL](assets/bad-url.png)\r\n\r\n" +
+		"\\![Escaped](assets/escaped.png) `![Inline example](assets/inline-example.png)`\r\n\r\n" +
+		"    ![Indented example](assets/indented-example.png)\r\n\r\n" +
+		"```md\r\n<img src='assets/fenced-example.png'>\r\n```\r\n"
+	md := []byte(source)
+	withoutUpload, err := RenderPublishHTML(md, PublishOptions{Preset: PublishWeChat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPending := []string{"assets/reference.png", "assets/space name.png", "assets/raw image.png", "assets/raw-inline.png", "assets/missing.png", "assets/failed.png", "assets/bad-url.png"}
+	if !slices.Equal(withoutUpload.LocalImagesPending, wantPending) {
+		t.Errorf("pending without uploader = %v, want %v", withoutUpload.LocalImagesPending, wantPending)
+	}
+	var uploads []string
+	withUpload, err := RenderPublishHTML(md, PublishOptions{
+		Preset: PublishWeChat,
+		LoadImage: func(path string) ([]byte, error) {
+			if path == "assets/missing.png" {
+				return nil, os.ErrNotExist
+			}
+			return []byte("fixture"), nil
+		},
+		UploadImage: func(path string, _ []byte) (string, error) {
+			uploads = append(uploads, path)
+			switch path {
+			case "assets/failed.png":
+				return "", fmt.Errorf("fixture upload failed")
+			case "assets/bad-url.png":
+				return "https:///missing-host.png", nil
+			}
+			return "https://cdn.example.com/" + strings.ReplaceAll(path, " ", "%20"), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantUploads := []string{"assets/reference.png", "assets/space name.png", "assets/raw image.png", "assets/raw-inline.png", "assets/failed.png", "assets/bad-url.png"}
+	if !slices.Equal(uploads, wantUploads) || withUpload.UploadedCount != 4 {
+		t.Errorf("uploads = %v, uploaded count = %d, want %v and 4 successes", uploads, withUpload.UploadedCount, wantUploads)
+	}
+	wantPending = []string{"assets/missing.png", "assets/failed.png", "assets/bad-url.png"}
+	if !slices.Equal(withUpload.LocalImagesPending, wantPending) {
+		t.Errorf("pending after upload = %v, want %v", withUpload.LocalImagesPending, wantPending)
+	}
+	for _, attr := range []string{`src="https://cdn.example.com/assets/reference.png"`, `src="https://cdn.example.com/assets/space%20name.png"`, `src="https://cdn.example.com/assets/raw%20image.png"`, `src="https://cdn.example.com/assets/raw-inline.png"`, `src="https://example.com/remote.png"`, `alt="Repeat"`} {
+		if !strings.Contains(withUpload.HTML, attr) {
+			t.Errorf("missing %s in published HTML", attr)
+		}
+	}
+	for _, example := range []string{"!Escaped", "assets/inline-example.png", "assets/indented-example.png", "assets/fenced-example.png"} {
+		if !strings.Contains(withUpload.PlainText, example) {
+			t.Errorf("clipboard text lost literal image example %s", example)
+		}
+	}
+	if string(md) != source {
+		t.Fatal("publishing changed source bytes")
 	}
 }
 

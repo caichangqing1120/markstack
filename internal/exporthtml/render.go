@@ -85,6 +85,7 @@ type imageValue struct {
 
 type sanitizer struct {
 	load              func(string) ([]byte, error)
+	resolveImage      func(string) string
 	cache             map[string]imageValue
 	unsupported       []string
 	limit             int
@@ -308,6 +309,9 @@ func (filter *sanitizer) append(parent, source *htmlnode.Node) error {
 	}
 	if tag == "img" {
 		alt, destination := attribute(source, "alt"), attribute(source, "src")
+		if filter.resolveImage != nil {
+			destination = filter.resolveImage(destination)
+		}
 		image := filter.image(destination)
 		if !image.ok {
 			fallback := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Span, Data: "span", Attr: []htmlnode.Attribute{{Key: "class", Val: "missing-image"}}}
@@ -449,7 +453,7 @@ func (filter *sanitizer) recordUnsupported(node *htmlnode.Node) {
 
 func (filter *sanitizer) image(destination string) imageValue {
 	trimmed := strings.TrimSpace(destination)
-	if filter.allowRemoteImages && (strings.HasPrefix(trimmed, "https://") || strings.HasPrefix(trimmed, "http://")) && safeLink(trimmed) {
+	if filter.allowRemoteImages && isRemoteImageURL(trimmed) {
 		return imageValue{uri: trimmed, ok: true}
 	}
 	if !safeImagePath(destination) || filter.load == nil {
@@ -478,6 +482,11 @@ func (filter *sanitizer) image(destination string) imageValue {
 	value := imageValue{uri: fmt.Sprintf("data:image/%s;base64,%s", format, base64.StdEncoding.EncodeToString(data)), ok: true}
 	filter.cache[destination] = value
 	return value
+}
+
+func isRemoteImageURL(destination string) bool {
+	scheme, _, ok := strings.Cut(destination, "://")
+	return ok && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")) && safeLink(destination)
 }
 
 func safeImagePath(destination string) bool {

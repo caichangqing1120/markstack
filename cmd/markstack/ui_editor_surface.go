@@ -28,7 +28,8 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 		state.chrome.headingMenuOpen = false
 	}
 	current := state.session.Current()
-	if state.mode == editMode || current == nil || current.Kind != workspace.MarkdownKind {
+	_, csvBound := state.csvBinding(current)
+	if state.mode == editMode || current == nil || current.Kind != workspace.MarkdownKind && !csvBound {
 		state.preview.layoutKey = previewLayoutKey{}
 		state.preview.reuse.prevStyleKey = previewStyleKey{}
 	}
@@ -58,6 +59,10 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 			canvas.Fill(bounds, palette.background)
 		}
 		state.paintRichHTML(canvas, theme, palette, bounds)
+		return
+	}
+	if grid, ok := state.csvGridFor(current); ok && state.mode == renderedMode {
+		paintCSVGrid(state, canvas, theme, palette, bounds, grid)
 		return
 	}
 	if current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind {

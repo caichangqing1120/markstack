@@ -394,7 +394,7 @@ func syncViaObjectTransport(
 		return MergeResult{}, err
 	}
 
-	merged := MergeTrees(baseline, localFiles, remoteFiles, remoteExists, remoteMeta, cfg.DeviceID, cfg.DeviceName, now)
+	merged := mergeEnabledScopes(cfg, baseline, localFiles, remoteFiles, remoteExists, remoteMeta, now)
 	if !merged.NeedPush && remoteHashes != nil {
 		return merged, nil
 	}
@@ -566,7 +566,7 @@ func syncSingleBundleWebDAV(
 		return MergeResult{}, pullErr
 	}
 
-	merged := MergeTrees(baseline, localFiles, remoteFiles, remoteExists, remoteMeta, cfg.DeviceID, cfg.DeviceName, now)
+	merged := mergeEnabledScopes(cfg, baseline, localFiles, remoteFiles, remoteExists, remoteMeta, now)
 
 	payload := make(map[string][]byte, len(merged.MergedRemote)+1)
 	for k, v := range merged.MergedRemote {

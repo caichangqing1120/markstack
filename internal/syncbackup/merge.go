@@ -29,9 +29,11 @@ type DeviceRecord struct {
 }
 
 type SyncState struct {
-	Version  int               `json:"version"`
-	Baseline map[string]string `json:"baseline,omitempty"`
-	Devices  []DeviceRecord    `json:"devices,omitempty"`
+	Version   int                          `json:"version"`
+	Target    string                       `json:"target,omitempty"`
+	Baseline  map[string]string            `json:"baseline,omitempty"`
+	Devices   []DeviceRecord               `json:"devices,omitempty"`
+	Baselines map[string]map[string]string `json:"baselines,omitempty"`
 }
 
 type ConflictRecord struct {

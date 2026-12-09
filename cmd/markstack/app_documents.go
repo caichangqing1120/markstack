@@ -10,6 +10,7 @@ import (
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -117,20 +118,6 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 		}
 		if err != nil {
 			state.message = err.Error()
-			return
-		}
-	}
-	if !choosePath {
-		if handledCSV, csvErr := state.saveBoundCSVGridDocument(current); handledCSV {
-			if csvErr != nil {
-				state.message = csvErr.Error()
-				return
-			}
-			state.persistence.recordLocalSnapshot(current)
-			state.syncCoord().scheduleAutoSync()
-			state.message = state.local("已保存 ", "Saved ") + current.Title
-			state.showToast("已保存", "Saved")
-			state.recordRecentFile(current.Path)
 			return
 		}
 	}
@@ -277,6 +264,11 @@ func (state *model) prepareDocumentNavigation() bool {
 
 func (state *model) resetDocumentView() {
 	state.syncDocumentGenerations()
+	for id, binding := range state.cards.csvGridTabs {
+		if !slices.ContainsFunc(state.session.Tabs, func(doc *session.Document) bool { return doc.ID == id && doc.Path == binding.path }) {
+			delete(state.cards.csvGridTabs, id)
+		}
+	}
 	state.storeDocumentView()
 	if current := state.session.Current(); current == nil || state.viewDocument == nil || current.Editor != state.viewDocument.Editor {
 		state.preview = previewView{}
@@ -327,7 +319,9 @@ func (state *model) resetDocumentView() {
 	state.historyReveal = false
 	state.message = ""
 	if current := state.session.Current(); current != nil {
-		if current.ReadOnly() || current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind {
+		if _, grid := state.csvBinding(current); grid {
+			state.mode = renderedMode
+		} else if current.ReadOnly() || current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind {
 			if state.mode != editMode {
 				if !state.chrome.forcedSourceMode {
 					state.chrome.preferredMarkdownMode = state.mode

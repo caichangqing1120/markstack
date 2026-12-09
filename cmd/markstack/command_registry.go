@@ -1390,6 +1390,9 @@ func (r commandRegistry) canFormat() bool {
 }
 
 func (r commandRegistry) canEditTable() bool {
+	if _, ok := r.state.csvBinding(r.state.session.Current()); ok {
+		return r.state.table.active && r.state.mode == renderedMode
+	}
 	if !r.state.canFormatMarkdown() {
 		return false
 	}
@@ -1425,6 +1428,12 @@ func (r commandRegistry) setViewMode(mode viewMode) {
 	}
 	if state.mode != mode && state.aux.diag != nil {
 		state.aux.diag.IncModeSwitch()
+	}
+	if mode == editMode {
+		if _, ok := state.csvBinding(state.session.Current()); ok {
+			state.switchCSVTableBackToRaw()
+			return
+		}
 	}
 	state.mode = mode
 	if current := state.session.Current(); current != nil && (current.Kind == workspace.MarkdownKind || current.Kind == workspace.RichHTMLKind) && !current.ReadOnly() {
@@ -1502,6 +1511,10 @@ func (r commandRegistry) formatTableCell(context formatContext) (row, column int
 
 func (r commandRegistry) runFormatTableAction(action markdownedit.TableAction) {
 	state := r.state
+	if _, ok := state.csvBinding(state.session.Current()); ok {
+		state.focusRequest = state.applyTableAction(action, false).Focus
+		return
+	}
 	if !state.canFormatMarkdown() || state.refuseComposingFormat() {
 		return
 	}

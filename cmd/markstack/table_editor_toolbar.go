@@ -233,6 +233,9 @@ func (state *model) rejectTableCellEdit() {
 }
 
 func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, error) {
+	if grid, ok := state.csvGridFor(state.session.Current()); ok && state.table.active {
+		return editCSVCell(state, grid, event), nil
+	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll && state.expandSelectAllRendered(state.table.input) {
 		return app.TextState{Redraw: true}, nil
 	}
@@ -312,6 +315,10 @@ func (state *model) syncTableCellChange(current *session.Document, composition *
 	}
 	if current == nil || cell.documentID != current.ID || cell.source != current.Text() || cell.input == nil {
 		state.table = tableEditor{}
+		return
+	}
+	if grid, ok := state.csvGridFor(current); ok {
+		syncCSVCell(state, current, grid)
 		return
 	}
 	defer state.rich.syncInactiveViewSource(current, current.Text())

@@ -234,6 +234,16 @@ func (state *model) navigateTableCell(backward bool) gfx.EventResult {
 	if current == nil || !state.table.active || state.table.input == nil || state.table.tableComposing() {
 		return gfx.EventResult{Handled: true}
 	}
+	if grid, ok := state.csvGridFor(current); ok {
+		index := state.table.row*grid.columns + state.table.column + 1
+		if backward {
+			index -= 2
+		}
+		if index == len(grid.rows)*grid.columns {
+			return state.applyTableAction(markdownedit.RowBelow, true)
+		}
+		return state.activateTableCell(index)
+	}
 	index := -1
 	for position, cell := range state.table.block.Cells {
 		if cell.Row == state.table.row && cell.Column == state.table.column {
@@ -271,6 +281,9 @@ func (state *model) activateTableCell(hitIndex int) gfx.EventResult {
 	}
 	if !state.flushCardDraft() {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
+	if grid, ok := state.csvGridFor(current); ok {
+		return activateCSVCell(state, current, grid, hitIndex)
 	}
 	cellBase, renderedIndex, cellIndex := 0, -1, -1
 	for index := range state.parsed.Blocks {
@@ -355,6 +368,9 @@ func (state *model) applyTableAction(action markdownedit.TableAction, firstColum
 	column := table.column
 	if firstColumn {
 		column = 0
+	}
+	if grid, ok := state.csvGridFor(current); ok {
+		return applyCSVAction(state, current, grid, action, column)
 	}
 	patch, err := markdownedit.PatchTable([]byte(table.source), table.block, table.row, column, action)
 	if err != nil {

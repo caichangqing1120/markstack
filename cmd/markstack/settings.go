@@ -184,6 +184,11 @@ func (state *model) applyPreferences(next session.Preferences) error {
 	if !next.Valid() {
 		return session.ErrCorruptPreferences
 	}
+	if state.preferences.Labs.CSVGrid && !next.Labs.CSVGrid {
+		if !state.pendingCompositionFocus().IsZero() || !state.flushCardDraft() {
+			return session.ErrCompositionPending
+		}
+	}
 	if state.preferences.AppearanceMode != "" && next.AppearanceMode == state.preferences.AppearanceMode && next.Dark != state.preferences.Dark {
 		if next.Dark {
 			next.AppearanceMode = "dark"

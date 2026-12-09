@@ -54,7 +54,7 @@ func applyTableRowOp(action TableAction, rows []tableLine, row, column int) ([]t
 		desc := action == ColumnSortDesc
 		body := rows[1:endIdx]
 		slices.SortStableFunc(body, func(a, b tableLine) int {
-			cmp := compareTableCellValues(a.cells[column], b.cells[column])
+			cmp := CompareTableCellValues(a.cells[column], b.cells[column])
 			if desc {
 				return -cmp
 			}
@@ -79,56 +79,16 @@ func applyTableRowOp(action TableAction, rows []tableLine, row, column int) ([]t
 			return rows, row, false
 		}
 		dataRows := rows[1:dataEnd]
-		summaryCells := make([]string, cols)
-		for c := 0; c < cols; c++ {
-			sum := 0.0
-			count := 0
-			nonEmpty := 0
-			hasDecimal := false
-			allPercent := true
-			for _, r := range dataRows {
-				raw := cleanTableCellMetricText(r.cells[c])
-				if raw == "" || raw == "-" || raw == "—" {
-					continue
-				}
-				nonEmpty++
-				val, isPct, hasDec, ok := parseTableNumber(raw)
-				if ok {
-					sum += val
-					count++
-					if hasDec {
-						hasDecimal = true
-					}
-					if !isPct {
-						allPercent = false
-					}
-				} else {
-					allPercent = false
-				}
+		values := make([][]string, len(dataRows))
+		for i, r := range dataRows {
+			values[i] = r.cells
+		}
+		summaryCells := SummarizeTableColumns(values, cols, action)
+		for i, value := range summaryCells {
+			if i == 0 && (value == "平均" || value == "合计") {
+				value = "**" + value + "**"
 			}
-			useNumeric := count > 0 && (c > 0 || count == nonEmpty)
-			if useNumeric {
-				result := sum
-				if action == TableAppendAvgRow {
-					result = sum / float64(count)
-					if math.Abs(result-math.Round(result)) >= 1e-9 {
-						hasDecimal = true
-					}
-				}
-				formatted := formatTableStatNumber(result, hasDecimal)
-				if allPercent && count > 0 {
-					formatted += "%"
-				}
-				summaryCells[c] = " " + formatted + " "
-			} else if c == 0 {
-				if action == TableAppendAvgRow {
-					summaryCells[c] = " **平均** "
-				} else {
-					summaryCells[c] = " **合计** "
-				}
-			} else {
-				summaryCells[c] = " — "
-			}
+			summaryCells[i] = " " + value + " "
 		}
 		summaryLine := tableLine{
 			prefix: rows[0].prefix,
@@ -145,6 +105,65 @@ func applyTableRowOp(action TableAction, rows []tableLine, row, column int) ([]t
 	default:
 		return rows, row, false
 	}
+}
+
+// SummarizeTableColumns returns literal cell values for Markdown and CSV displays.
+func SummarizeTableColumns(dataRows [][]string, cols int, action TableAction) []string {
+	summaryCells := make([]string, cols)
+	for c := 0; c < cols; c++ {
+		sum := 0.0
+		count := 0
+		nonEmpty := 0
+		hasDecimal := false
+		allPercent := true
+		for _, cells := range dataRows {
+			if c >= len(cells) {
+				continue
+			}
+			raw := cleanTableCellMetricText(cells[c])
+			if raw == "" || raw == "-" || raw == "—" {
+				continue
+			}
+			nonEmpty++
+			val, isPct, hasDec, ok := parseTableNumber(raw)
+			if ok {
+				sum += val
+				count++
+				if hasDec {
+					hasDecimal = true
+				}
+				if !isPct {
+					allPercent = false
+				}
+			} else {
+				allPercent = false
+			}
+		}
+		useNumeric := count > 0 && (c > 0 || count == nonEmpty)
+		if useNumeric {
+			result := sum
+			if action == TableAppendAvgRow {
+				result = sum / float64(count)
+				if math.Abs(result-math.Round(result)) >= 1e-9 {
+					hasDecimal = true
+				}
+			}
+			formatted := formatTableStatNumber(result, hasDecimal)
+			if allPercent && count > 0 {
+				formatted += "%"
+			}
+			summaryCells[c] = formatted
+		} else if c == 0 {
+			if action == TableAppendAvgRow {
+				summaryCells[c] = "平均"
+			} else {
+				summaryCells[c] = "合计"
+			}
+		} else {
+			summaryCells[c] = "—"
+		}
+	}
+	return summaryCells
 }
 
 func isTableSummaryRow(line tableLine) bool {
@@ -215,7 +234,7 @@ func parseTableDate(raw string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func compareTableCellValues(a, b string) int {
+func CompareTableCellValues(a, b string) int {
 	ca := cleanTableCellMetricText(a)
 	cb := cleanTableCellMetricText(b)
 	if na, _, _, okA := parseTableNumber(ca); okA {

@@ -73,6 +73,13 @@ func (state *model) syncLabsLifecycle(prev session.LabsFlags, prevGhost bool) {
 	if !state.labEnabled(labFocusTimer) {
 		state.panels.focusTimer.running = false
 	}
+	if prev.CSVGrid && !state.labEnabled(labCSVGrid) {
+		if _, bound := state.cards.csvGridTabs[state.session.Current().ID]; bound {
+			state.resetDocumentView()
+			state.mode = editMode
+		}
+		state.cards.csvGridTabs = nil
+	}
 }
 
 func (view settingsView) labsSectionContentHeight() float32 {
@@ -131,7 +138,7 @@ func (view settingsView) paintLabs(bounds ui.Rect) {
 		{
 			id:      labCSVGridToggleID,
 			title:   local("CSV / TSV 网格编辑", "CSV / TSV Table Grid"),
-			sub:     local("将 .csv/.tsv 转为原位表格编辑并写回；关闭时按纯文本打开", "Edit .csv/.tsv files as Markdown tables; opens as plain text when off"),
+			sub:     local("用网格编辑 .csv/.tsv 并保留原文；关闭时按纯文本打开", "Edit .csv/.tsv in a grid while preserving source text; opens as plain text when off"),
 			checked: prefs.Labs.CSVGrid,
 			toggle:  func(next *session.Preferences) { next.Labs.CSVGrid = !next.Labs.CSVGrid },
 		},

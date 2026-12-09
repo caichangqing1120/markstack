@@ -181,6 +181,31 @@ func (state *model) moveTableBoundary(event gfx.KeyEvent) gfx.EventResult {
 	if selection.Start != selection.End {
 		return gfx.EventResult{}
 	}
+	if grid, ok := state.csvGridFor(state.session.Current()); ok {
+		value := table.input.String()
+		caret := byteOffsetOfRune(value, table.input.Caret())
+		index := table.row*grid.columns + table.column
+		switch {
+		case event.Key == gfx.KeyLeft && caret == 0:
+			index--
+		case event.Key == gfx.KeyRight && caret == len(value):
+			index++
+		case event.Key == gfx.KeyUp && !strings.Contains(value[:caret], "\n"):
+			index -= grid.columns
+		case event.Key == gfx.KeyDown && !strings.Contains(value[caret:], "\n"):
+			index += grid.columns
+		default:
+			return gfx.EventResult{}
+		}
+		if index < 0 || index >= len(grid.rows)*grid.columns {
+			return gfx.EventResult{Handled: true, Focus: tableInputID}
+		}
+		result := state.activateTableCell(index)
+		if event.Key == gfx.KeyRight || event.Key == gfx.KeyDown {
+			state.table.input.MoveTo(0, false)
+		}
+		return result
+	}
 	cells := table.block.Cells
 	if len(cells) == 0 {
 		return gfx.EventResult{}

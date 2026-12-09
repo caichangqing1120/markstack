@@ -83,6 +83,9 @@ func (state *model) canCutTableSelection() bool {
 	if selection.Start >= selection.End {
 		return false
 	}
+	if _, grid := state.csvBinding(current); grid {
+		return true
+	}
 	value := cell.input.String()
 	start, end := byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
 	replacement := value[:start] + value[end:]

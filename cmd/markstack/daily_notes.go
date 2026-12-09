@@ -175,7 +175,9 @@ func (state *model) openDailyNote() {
 		for index, tab := range state.session.Tabs {
 			if tab.Path == "" && tab.Title == dateName {
 				state.session.Active = index
-				state.cmdReg().setViewMode(renderedMode)
+				if state.mode != splitMode {
+					state.cmdReg().setViewMode(renderedMode)
+				}
 				state.resetDocumentView()
 				state.invalidator.Invalidate()
 				return
@@ -188,7 +190,9 @@ func (state *model) openDailyNote() {
 			return
 		}
 		doc.Title = dateName
-		state.cmdReg().setViewMode(renderedMode)
+		if state.mode != splitMode {
+			state.cmdReg().setViewMode(renderedMode)
+		}
 		state.resetDocumentView()
 		msg := state.local("已打开今日日记（未绑定工作区）", "Opened today's daily note")
 		state.message = msg
@@ -218,7 +222,7 @@ func (state *model) openDailyNote() {
 		state.refresh()
 	}
 	if state.openFile(fullPath) {
-		if current := state.session.Current(); current != nil && current.Kind == workspace.MarkdownKind {
+		if current := state.session.Current(); current != nil && current.Kind == workspace.MarkdownKind && state.mode != splitMode {
 			state.cmdReg().setViewMode(renderedMode)
 		}
 		msg := state.local("已打开今日日记 ", "Opened daily note ") + now.Format("2006-01-02")
@@ -256,7 +260,9 @@ func (state *model) newFromWorkspaceTemplate(tpl session.WorkspaceTemplate) {
 		state.message = err.Error()
 		return
 	}
-	state.cmdReg().setViewMode(renderedMode)
+	if state.mode != splitMode {
+		state.cmdReg().setViewMode(renderedMode)
+	}
 	state.resetDocumentView()
 	state.chrome.fileMenuOpen = false
 	state.invalidator.Invalidate()

@@ -181,7 +181,6 @@ func (view settingsView) contentHeight() float32 {
 	switch view.state.settings.section {
 	case settingsWriting:
 		return view.groupHeight(6, 2) + view.groupGap() +
-			view.headingH() + view.swatchesH() + view.groupGap() +
 			view.typographyPreviewH() + view.groupGap() +
 			view.groupHeight(4, 0) + view.groupGap() +
 			view.groupHeight(6, 0) + view.groupGap() +

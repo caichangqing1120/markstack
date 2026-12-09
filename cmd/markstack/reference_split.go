@@ -45,15 +45,28 @@ func (state *model) pinCurrentToReferencePane() {
 		return
 	}
 	rp := &state.panels.refPane
+	title := cur.Title
+	if title == "" && cur.Path != "" {
+		title = filepath.Base(cur.Path)
+	}
+	if title == "" {
+		title = state.local("未命名参考", "Untitled Reference")
+	}
+	samePinned := rp.open && ((cur.Path != "" && rp.path == cur.Path) || (cur.Path == "" && rp.path == "" && rp.title == title))
+	if samePinned {
+		rp.open = false
+		rp.path = ""
+		rp.title = ""
+		rp.source = ""
+		msg := state.local("已关闭左侧对照栏", "Closed Reference Split")
+		state.message = msg
+		state.showToast(msg, msg)
+		state.invalidator.Invalidate()
+		return
+	}
 	rp.open = true
 	rp.path = cur.Path
-	rp.title = cur.Title
-	if rp.title == "" && cur.Path != "" {
-		rp.title = filepath.Base(cur.Path)
-	}
-	if rp.title == "" {
-		rp.title = state.local("未命名参考", "Untitled Reference")
-	}
+	rp.title = title
 	rp.source = cur.Text()
 	rp.scroll = 0
 	rp.layoutHash = ""

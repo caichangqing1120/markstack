@@ -678,3 +678,88 @@ func TestV127SystemAppearanceCustomThemeSecurityAndPaletteParity(t *testing.T) {
 		t.Fatalf("expected System Appearance (%q / %q) in native Themes menu", sysSpec.zh, sysSpec.en)
 	}
 }
+
+func TestV127SplitModeToggleAndPersistenceAcrossDocs(t *testing.T) {
+	state, driver := testDriver(t)
+	dir := t.TempDir()
+	mdA := filepath.Join(dir, "a.md")
+	mdB := filepath.Join(dir, "b.md")
+	txtFile := filepath.Join(dir, "plain.txt")
+	if err := os.WriteFile(mdA, []byte("# Doc A\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mdB, []byte("# Doc B\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(txtFile, []byte("plain text\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !state.openFile(mdA) || !state.openFile(mdB) {
+		t.Fatal("failed to open markdown tabs")
+	}
+
+	// 1. Entering Split Mode via file menu sets splitMode and shows active split indicator.
+	clickID(t, driver, splitModeID)
+	if state.mode != splitMode {
+		t.Fatalf("expected splitMode after first click, got %v", state.mode)
+	}
+
+	// 2. Switching to another .md tab, creating a new .md tab, and visiting a .txt tab and returning all preserve splitMode.
+	if !state.openFile(mdA) {
+		t.Fatal("failed to switch back to mdA")
+	}
+	if state.mode != splitMode {
+		t.Fatalf("switching to another .md lost splitMode: got %v", state.mode)
+	}
+	state.newDocument()
+	if state.mode != splitMode {
+		t.Fatalf("newDocument() lost splitMode: got %v", state.mode)
+	}
+	if !state.openFile(txtFile) {
+		t.Fatal("failed to open plain.txt")
+	}
+	if state.mode != editMode {
+		t.Fatalf("expected plain.txt to force editMode, got %v", state.mode)
+	}
+	if !state.openFile(mdB) {
+		t.Fatal("failed to return to mdB")
+	}
+	if state.mode != splitMode {
+		t.Fatalf("returning from plain.txt to .md lost splitMode: got %v", state.mode)
+	}
+
+	// 3. Clicking splitModeID a second time toggles Split Mode OFF back to renderedMode.
+	clickID(t, driver, splitModeID)
+	if state.mode != renderedMode {
+		t.Fatalf("second click on splitModeID did not close splitMode: got %v", state.mode)
+	}
+
+	// 4. Topbar Find button, Reference Split pin, and Slide Presentation act as bidirectional toggles.
+	clickID(t, driver, findDocumentID)
+	if !state.find.open {
+		t.Fatal("expected find bar open after first findDocumentID click")
+	}
+	clickID(t, driver, findDocumentID)
+	if state.find.open {
+		t.Fatal("expected find bar closed after second findDocumentID click")
+	}
+
+	state.pinCurrentToReferencePane()
+	if !state.panels.refPane.open {
+		t.Fatal("expected reference split open after first pin")
+	}
+	state.pinCurrentToReferencePane()
+	if state.panels.refPane.open {
+		t.Fatal("expected reference split closed after second pin on same document")
+	}
+
+	reg := state.cmdReg()
+	reg.execute(cmdIDViewPresentation)
+	if !state.panels.presentation.open {
+		t.Fatal("expected presentation open after first execute")
+	}
+	reg.execute(cmdIDViewPresentation)
+	if state.panels.presentation.open {
+		t.Fatal("expected presentation closed after second execute")
+	}
+}

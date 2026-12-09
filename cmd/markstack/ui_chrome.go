@@ -501,8 +501,20 @@ func (state *model) paintSidebarFooter(canvas *gfx.Canvas, palette colors, bound
 	canvas.Fill(ui.Rect{X: bounds.X + 10, Y: bounds.Y, Width: max(0, bounds.Width-20), Height: 1}, palette.border)
 	half := (bounds.Width - 20) / 2
 	btnY := bounds.Y + (bounds.Height-26)/2
-	paintStyledButton(canvas, sidebarRecentID, local("最近", "Recent"), local("最近打开", "Open recent"), icons.History, ui.Rect{X: bounds.X + 8, Y: btnY, Width: half - 2, Height: 26}, btnGhost, state.persistence.recentOpen, false, palette, state.openRecentPanel)
-	paintStyledButton(canvas, sidebarMediaID, local("图片", "Media"), local("图片资源管理", "Manage workspace images"), icons.Image, ui.Rect{X: bounds.X + 12 + half, Y: btnY, Width: half - 2, Height: 26}, btnGhost, state.media.manager.open, false, palette, state.openMediaManager)
+	paintStyledButton(canvas, sidebarRecentID, local("最近", "Recent"), local("最近打开", "Open recent"), icons.History, ui.Rect{X: bounds.X + 8, Y: btnY, Width: half - 2, Height: 26}, btnGhost, state.persistence.recentOpen, false, palette, func() {
+		if state.persistence.recentOpen {
+			state.persistence.recentOpen = false
+		} else {
+			state.openRecentPanel()
+		}
+	})
+	paintStyledButton(canvas, sidebarMediaID, local("图片", "Media"), local("图片资源管理", "Manage workspace images"), icons.Image, ui.Rect{X: bounds.X + 12 + half, Y: btnY, Width: half - 2, Height: 26}, btnGhost, state.media.manager.open, false, palette, func() {
+		if state.media.manager.open {
+			state.media.manager.open = false
+		} else {
+			state.openMediaManager()
+		}
+	})
 }
 
 var emptySidebarOpenID = controlTree.ID(page, "empty-sidebar-open-folder")

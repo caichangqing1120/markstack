@@ -35,8 +35,8 @@ func TestSettingsPersistAppearanceAndSeparateSourceReadingSizes(t *testing.T) {
 	clickID(t, driver, sourceSizeIncreaseID)
 	clickID(t, driver, sourceSizeIncreaseID)
 	clickID(t, driver, readingSizeIncreaseID)
-	clickID(t, driver, readingSoftID)
 	clickID(t, driver, settingsGeneralID)
+	clickID(t, driver, readingSoftID)
 	clickID(t, driver, appearanceDarkID)
 	if state.preferences.SourceSize != 20 || state.preferences.ReadingSize != 18 || state.preferences.ReadingTheme != "warm" || state.preferences.AppearanceMode != "dark" || !state.dark || driver.NativeAppearance() != app.AppearanceDark {
 		t.Fatalf("settings not applied: %+v dark=%v native=%v", state.preferences, state.dark, driver.NativeAppearance())
@@ -72,14 +72,12 @@ func TestSettingsReadingThemesAreLocalizedAndPreviewImmediately(t *testing.T) {
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuSettingsID)
 	for _, language := range []string{"zh-CN", "en"} {
+		clickID(t, driver, settingsGeneralID)
 		if language == "en" {
-			clickID(t, driver, settingsGeneralID)
 			clickID(t, driver, languageEnglishID)
 		} else {
 			clickID(t, driver, languageChineseID)
 		}
-		clickID(t, driver, settingsWritingID)
-		scrollSettings(t, driver, 220)
 		ids := builtinThemeControlIDs()
 		for idx, spec := range builtinThemeFamilies {
 			optionID := ids[idx]
@@ -95,21 +93,29 @@ func TestSettingsReadingThemesAreLocalizedAndPreviewImmediately(t *testing.T) {
 					selected = hit.Selected && strings.HasPrefix(hit.Label, label)
 				}
 			}
-			_, palette := state.look()
-			appearance := state.markdownAppearance(palette)
 			if !state.settingsOpen || !selected {
 				t.Fatalf("missing selected %s option %q", language, label)
 			}
-			specimenTitle := state.local("墨栈 · 排版预览", "MarkStack · Specimen")
-			found := false
-			for _, drawn := range frame.Texts {
-				if strings.HasPrefix(drawn.Value, specimenTitle[:6]) && drawn.Style.Color == appearance.palette.ink {
-					found = true
-				}
+		}
+		// Writing section displays live specimen without duplicating the theme grid.
+		clickID(t, driver, settingsWritingID)
+		scrollSettings(t, driver, 220)
+		_, palette := state.look()
+		appearance := state.markdownAppearance(palette)
+		specimenTitle := state.local("墨栈 · 排版预览", "MarkStack · Specimen")
+		found := false
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.ID == readingStandardID {
+				t.Fatalf("writing section should not duplicate theme card grid")
 			}
-			if !found {
-				t.Fatalf("theme %s did not refresh the settings sample", spec.Key)
+		}
+		for _, drawn := range driver.Snapshot().Texts {
+			if strings.HasPrefix(drawn.Value, specimenTitle[:6]) && drawn.Style.Color == appearance.palette.ink {
+				found = true
 			}
+		}
+		if !found {
+			t.Fatalf("writing section did not render refreshed settings sample")
 		}
 	}
 	if state.session.Current().Text() != "Preview body\n" {

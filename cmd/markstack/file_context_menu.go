@@ -734,9 +734,10 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 		dismissFileContextMenu(state)
 		return
 	}
+	_, palette := state.look()
 	theme.Metrics.FontSizeM = state.uiSize(13)
 	availH := max(100, viewport.Height-12)
-	width, height, rowH := measureFileMenu(canvas, theme, entries, 188, max(188, min(280, viewport.Width-8)), 26, 22, availH)
+	width, height, rowH := measureFileMenuWithExtra(canvas, theme, entries, palette, 188, max(188, min(280, viewport.Width-8)), 26, 22, availH, 4, true)
 	x := max(4, min(state.tree.itemMenu.x, viewport.Width-width-4))
 	y := max(4, min(state.tree.itemMenu.y, viewport.Height-height-4))
 	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
@@ -761,6 +762,7 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 		return
 	}
 	var first gfx.ID
+	var kbdSlots []menuKbdSlot
 	for _, entry := range entries {
 		if entry.separator {
 			menu.AddSeparator()
@@ -769,13 +771,17 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 		if first.IsZero() && !entry.option.Disabled {
 			first = entry.option.ID
 		}
-		menu.AddItem(entry.option)
+		addMenuEntryWithKbd(&menu, canvas, entry, palette, &kbdSlots)
 		if !entry.option.Disabled && canvas.Clicked(entry.option.ID) && entry.action != nil {
 			act := entry.action
 			dismissFileContextMenu(state)
 			act()
 		}
 	}
+	menu.AddContent(4)
+	menu.BeginContent()
+	paintMenuKbdSlots(canvas, kbdSlots, palette)
+	menu.EndContent()
 	if !first.IsZero() {
 		canvas.PushFocusScope(fileCtxScope)
 		canvas.SetInitialFocus(first)

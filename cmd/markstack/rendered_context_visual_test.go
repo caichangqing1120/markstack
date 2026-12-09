@@ -71,7 +71,7 @@ func TestRenderedContextMenuAlignsActionsWithFileMenu(t *testing.T) {
 		if _, wanted := labels[label.Value]; !wanted || label.Layer != 12 {
 			continue
 		}
-		if label.FontSize != state.uiSize(14) || label.Bounds.X < state.renderedContext.rootRect.X+28 {
+		if label.FontSize != state.uiSize(13) || label.Bounds.X < state.renderedContext.rootRect.X+28 {
 			t.Fatalf("context action %q is unlike the file menu: size=%v x=%v menu=%+v", label.Value, label.FontSize, label.Bounds.X, state.renderedContext.rootRect)
 		}
 		labels[label.Value] = true

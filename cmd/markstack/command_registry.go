@@ -691,7 +691,18 @@ func buildCommandSpecCatalog() []commandSpec {
 
 		// View & Writing
 		viewModeSpec(cmdIDViewRendered, "排版模式", "Edit Mode", "视图：排版", "View: Edit", renderedMode, keybindings.ViewRendered, icons.PenLine),
-		viewModeSpec(cmdIDViewSplit, "分栏对照模式", "Split Mode", "视图：分栏", "View: Split", splitMode, keybindings.ViewSplit, icons.Columns2),
+		{
+			id:        cmdIDViewSplit,
+			zh:        "分栏对照模式",
+			en:        "Split Mode",
+			paletteZh: "视图：分栏",
+			paletteEn: "View: Split",
+			action:    keybindings.ViewSplit,
+			icon:      icons.Columns2,
+			enabled:   func(r commandRegistry) bool { return r.canUseViewMode(splitMode) },
+			checked:   func(r commandRegistry) bool { return r.state.mode == splitMode },
+			run:       func(r commandRegistry) { r.toggleSplitMode() },
+		},
 		viewModeSpec(cmdIDViewSource, "源码模式", "Source Mode", "视图：源码", "View: Source", editMode, keybindings.ViewSource, icons.CodeXml),
 		viewModeSpec(cmdIDViewRead, "阅读模式", "Reading Mode", "视图：阅读", "View: Read", readMode, keybindings.ViewRead, icons.BookOpen),
 		{
@@ -796,17 +807,25 @@ func buildCommandSpecCatalog() []commandSpec {
 			id:        cmdIDViewPresentation,
 			zh:        "演示放映模式",
 			en:        "Slide Presentation Mode",
-			paletteZh: "进入演示放映模式",
-			paletteEn: "Start Slide Presentation",
+			paletteZh: "切换演示放映模式",
+			paletteEn: "Toggle Slide Presentation",
 			enabled:   func(r commandRegistry) bool { return r.canUseViewMode(readMode) },
-			run:       func(r commandRegistry) { r.state.startPresentation() },
+			checked:   func(r commandRegistry) bool { return r.state.panels.presentation.open },
+			run: func(r commandRegistry) {
+				if r.state.panels.presentation.open {
+					r.state.closePresentation()
+				} else {
+					r.state.startPresentation()
+				}
+			},
 		},
 		{
 			id:        cmdIDViewPinReference,
 			zh:        "固定当前文档到对照栏",
 			en:        "Pin Document to Reference Split",
-			paletteZh: "固定到左侧对照栏",
-			paletteEn: "Pin to Reference Split",
+			paletteZh: "固定/取消固定到左侧对照栏",
+			paletteEn: "Toggle Pin to Reference Split",
+			checked:   func(r commandRegistry) bool { return r.state.panels.refPane.open },
 			run:       func(r commandRegistry) { r.state.pinCurrentToReferencePane() },
 		},
 		{
@@ -1381,6 +1400,18 @@ func (r commandRegistry) canEditTable() bool {
 func (r commandRegistry) canUseViewMode(mode viewMode) bool {
 	current := r.state.session.Current()
 	return mode == editMode || current != nil && !current.ReadOnly() && (current.Kind == workspace.MarkdownKind || current.Kind == workspace.RichHTMLKind && mode != splitMode)
+}
+
+func (r commandRegistry) toggleSplitMode() {
+	if r.state.mode == splitMode {
+		if r.canUseViewMode(renderedMode) {
+			r.setViewMode(renderedMode)
+		} else {
+			r.setViewMode(editMode)
+		}
+		return
+	}
+	r.setViewMode(splitMode)
 }
 
 func (r commandRegistry) setViewMode(mode viewMode) {

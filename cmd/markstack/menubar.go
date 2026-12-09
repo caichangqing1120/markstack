@@ -444,13 +444,13 @@ func (m menuBarController) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme,
 	}
 	const rowHeight = 25
 	theme.Metrics.FontSizeM = state.uiSize(13)
-	width, height := float32(172), 2*float32(components.DropdownMenuPadding)
+	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+4
 	for _, item := range items {
 		if item.action == nil {
 			height += components.DropdownMenuSeparatorHeight
 		} else {
 			height += rowHeight
-			width = max(width, components.DropdownMenuItemWidth(canvas, theme, item.option))
+			width = max(width, components.DropdownMenuItemWidth(canvas, theme, prepareDropdownItemKbd(canvas, item.option, palette)))
 		}
 	}
 	anchor := popup.anchor
@@ -511,12 +511,13 @@ func (m menuBarController) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme,
 		canvas.AfterPaint(func() { m.dismissMarkdownMenu() })
 	}
 	var first gfx.ID
+	var kbdSlots []menuKbdSlot
 	for _, item := range items {
 		if item.action == nil {
 			menu.AddSeparator()
 			continue
 		}
-		menu.AddItem(item.option)
+		addDropdownItemWithKbd(&menu, canvas, item.option, palette, &kbdSlots)
 		if first.IsZero() && !item.option.Disabled {
 			first = item.option.ID
 		}
@@ -530,6 +531,10 @@ func (m menuBarController) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme,
 			})
 		}
 	}
+	menu.AddContent(4)
+	menu.BeginContent()
+	paintMenuKbdSlots(canvas, kbdSlots, palette)
+	menu.EndContent()
 	if !options.Scope.IsZero() && !first.IsZero() {
 		canvas.PushFocusScope(options.Scope)
 		canvas.SetInitialFocus(first)

@@ -32,7 +32,8 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		state.closeRenderedContextMenu()
 		return
 	}
-	theme.Metrics.FontSizeM = state.uiSize(14)
+	_, palette := state.look()
+	theme.Metrics.FontSizeM = state.uiSize(13)
 	const rowHeight = float32(26)
 	context := state.renderedContext
 	aiCandidate := state.renderedContextCanAI(context)
@@ -98,9 +99,9 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 			Icon: formatIcons[index], Shortcut: state.keybindingLabel(formatCommandAction(command)),
 		})
 	}
-	width, height := float32(172), 2*float32(components.DropdownMenuPadding)
+	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+4
 	measure := func(item components.ContextMenuItem) {
-		width = max(width, components.ContextMenuItemWidth(canvas, theme, item))
+		width = max(width, components.ContextMenuItemWidth(canvas, theme, prepareContextMenuItemKbd(canvas, item, palette)))
 		height += components.ContextMenuItemHeight(theme, item, rowHeight)
 	}
 	var spellItems []components.ContextMenuItem
@@ -161,40 +162,45 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	state.renderedContext.tableRect = ui.Rect{}
 	state.renderedContext.insertTrigger = ui.Rect{}
 	state.renderedContext.insertRect = ui.Rect{}
+	var slots []menuKbdSlot
 	if len(spellItems) > 0 {
 		for _, item := range spellItems {
-			menu.AddItem(item)
+			addContextMenuItemWithKbd(&menu, canvas, item, palette, &slots)
 		}
 		menu.AddSeparator()
 	}
 	for _, item := range items {
-		menu.AddItem(item)
+		addContextMenuItemWithKbd(&menu, canvas, item, palette, &slots)
 	}
 	if insertCandidate {
 		menu.AddSeparator()
-		state.renderedContext.insertTrigger = menu.AddItem(insertItem)
+		state.renderedContext.insertTrigger = addContextMenuItemWithKbd(&menu, canvas, insertItem, palette, &slots)
 	}
 	if paragraphCandidate {
 		if !insertCandidate {
 			menu.AddSeparator()
 		}
-		state.renderedContext.paragraphTrigger = menu.AddItem(paragraphItem)
+		state.renderedContext.paragraphTrigger = addContextMenuItemWithKbd(&menu, canvas, paragraphItem, palette, &slots)
 	}
 	if tableCandidate {
 		menu.AddSeparator()
-		state.renderedContext.tableTrigger = menu.AddItem(tableItem)
+		state.renderedContext.tableTrigger = addContextMenuItemWithKbd(&menu, canvas, tableItem, palette, &slots)
 	}
 	if len(formatItems) > 0 {
 		menu.AddSeparator()
 		for _, item := range formatItems {
-			menu.AddItem(item)
+			addContextMenuItemWithKbd(&menu, canvas, item, palette, &slots)
 		}
 	}
 	state.renderedContext.aiTrigger, state.renderedContext.aiRect = ui.Rect{}, ui.Rect{}
 	if aiCandidate {
 		menu.AddSeparator()
-		state.renderedContext.aiTrigger = menu.AddItem(aiItem)
+		state.renderedContext.aiTrigger = addContextMenuItemWithKbd(&menu, canvas, aiItem, palette, &slots)
 	}
+	menu.AddContent(4)
+	menu.BeginContent()
+	paintMenuKbdSlots(canvas, slots, palette)
+	menu.EndContent()
 	menu.End()
 	if context.submenu.IsOpen(renderedContextItems.At(renderedContextParagraph)) && (!paragraph || state.renderedContext.paragraphTrigger.Width <= 0) ||
 		context.submenu.IsOpen(renderedContextItems.At(renderedContextTable)) && (!tableEnabled || state.renderedContext.tableTrigger.Width <= 0) ||
@@ -282,9 +288,10 @@ func (state *model) performRenderedContextInsert(context renderedContextMenu, in
 }
 
 func (state *model) paintRenderedInsertSubmenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
+	_, palette := state.look()
 	menu := &state.renderedContext
 	const rowHeight = float32(26)
-	width, height := float32(196), 2*float32(components.DropdownMenuPadding)+2*float32(components.DropdownMenuSeparatorHeight)
+	width, height := float32(196), 2*float32(components.DropdownMenuPadding)+2*float32(components.DropdownMenuSeparatorHeight)+4
 	var items [len(renderedContextInsertEntries)]components.ContextMenuItem
 	for index, entry := range renderedContextInsertEntries {
 		item := components.ContextMenuItem{
@@ -294,7 +301,7 @@ func (state *model) paintRenderedInsertSubmenu(canvas *gfx.Canvas, theme ui.Them
 			Shortcut: state.keybindingLabel(formatCommandAction(entry.command)),
 		}
 		items[index] = item
-		width = max(width, components.ContextMenuItemWidth(canvas, theme, item))
+		width = max(width, components.ContextMenuItemWidth(canvas, theme, prepareContextMenuItemKbd(canvas, item, palette)))
 		height += components.ContextMenuItemHeight(theme, item, rowHeight)
 	}
 	menu.insertRect = components.SubmenuPlacement(menu.insertTrigger, gfx.Size{Width: width, Height: height}, viewport)
@@ -303,12 +310,17 @@ func (state *model) paintRenderedInsertSubmenu(canvas *gfx.Canvas, theme ui.Them
 		Submenu: true, RowHeight: rowHeight,
 	})
 	menu.insertRect = child.Bounds()
+	var slots []menuKbdSlot
 	for index, item := range items {
 		if index == 4 || index == 7 {
 			child.AddSeparator()
 		}
-		child.AddItem(item)
+		addContextMenuItemWithKbd(&child, canvas, item, palette, &slots)
 	}
+	child.AddContent(4)
+	child.BeginContent()
+	paintMenuKbdSlots(canvas, slots, palette)
+	child.EndContent()
 	child.End()
 }
 
@@ -340,9 +352,10 @@ func (state *model) performRenderedContextTable(menu renderedContextMenu, index 
 }
 
 func (state *model) paintRenderedTableSubmenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
+	_, palette := state.look()
 	menu := &state.renderedContext
 	const rowHeight = float32(26)
-	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+4*float32(components.DropdownMenuSeparatorHeight)
+	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+4*float32(components.DropdownMenuSeparatorHeight)+4
 	tableSubActions := []markdownedit.TableAction{
 		markdownedit.RowAbove, markdownedit.RowBelow, markdownedit.RowDelete,
 		markdownedit.ColumnLeft, markdownedit.ColumnRight, markdownedit.ColumnDelete,
@@ -366,7 +379,7 @@ func (state *model) paintRenderedTableSubmenu(canvas *gfx.Canvas, theme ui.Theme
 			item.Variant = components.ContextMenuItemDestructive
 		}
 		items = append(items, item)
-		width = max(width, components.ContextMenuItemWidth(canvas, theme, item))
+		width = max(width, components.ContextMenuItemWidth(canvas, theme, prepareContextMenuItemKbd(canvas, item, palette)))
 		height += components.ContextMenuItemHeight(theme, item, rowHeight)
 	}
 	menu.tableRect = components.SubmenuPlacement(menu.tableTrigger, gfx.Size{Width: width, Height: height}, viewport)
@@ -375,16 +388,22 @@ func (state *model) paintRenderedTableSubmenu(canvas *gfx.Canvas, theme ui.Theme
 		Submenu: true, RowHeight: rowHeight,
 	})
 	menu.tableRect = child.Bounds()
+	var slots []menuKbdSlot
 	for index, item := range items {
 		if index == 3 || index == 6 || index == 9 || index == 10 {
 			child.AddSeparator()
 		}
-		child.AddItem(item)
+		addContextMenuItemWithKbd(&child, canvas, item, palette, &slots)
 	}
+	child.AddContent(4)
+	child.BeginContent()
+	paintMenuKbdSlots(canvas, slots, palette)
+	child.EndContent()
 	child.End()
 }
 
 func (state *model) paintRenderedParagraphSubmenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
+	_, palette := state.look()
 	menu := &state.renderedContext
 	const rowHeight = float32(26)
 	labels := [...]string{
@@ -396,7 +415,7 @@ func (state *model) paintRenderedParagraphSubmenu(canvas *gfx.Canvas, theme ui.T
 		state.local("标题居中", "Center heading"),
 	}
 	current := state.renderedContextParagraphCurrent()
-	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+components.DropdownMenuSeparatorHeight
+	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+components.DropdownMenuSeparatorHeight+4
 	var items [len(renderedContextParagraphFormats)]components.ContextMenuItem
 	for index, label := range labels {
 		if index >= 1 && index <= 6 {
@@ -415,7 +434,7 @@ func (state *model) paintRenderedParagraphSubmenu(canvas *gfx.Canvas, theme ui.T
 				_, _, items[index].Selected = markdownsyntax.CenterHeadingMarkerRange([]byte(context.source), context.start, context.end)
 			}
 		}
-		width = max(width, components.ContextMenuItemWidth(canvas, theme, items[index]))
+		width = max(width, components.ContextMenuItemWidth(canvas, theme, prepareContextMenuItemKbd(canvas, items[index], palette)))
 		height += components.ContextMenuItemHeight(theme, items[index], rowHeight)
 	}
 	menu.paragraphRect = components.SubmenuPlacement(menu.paragraphTrigger, gfx.Size{Width: width, Height: height}, viewport)
@@ -424,12 +443,17 @@ func (state *model) paintRenderedParagraphSubmenu(canvas *gfx.Canvas, theme ui.T
 		Submenu: true, RowHeight: rowHeight,
 	})
 	menu.paragraphRect = child.Bounds()
+	var slots []menuKbdSlot
 	for index, item := range items {
 		if index == 7 || index == 11 {
 			child.AddSeparator()
 		}
-		child.AddItem(item)
+		addContextMenuItemWithKbd(&child, canvas, item, palette, &slots)
 	}
+	child.AddContent(4)
+	child.BeginContent()
+	paintMenuKbdSlots(canvas, slots, palette)
+	child.EndContent()
 	child.End()
 }
 

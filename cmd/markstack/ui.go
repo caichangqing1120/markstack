@@ -179,7 +179,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.chrome.paneViewport = size.Width
 	state.chrome.dropHeight = size.Height
 	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind && state.mode == splitMode {
-		if !state.chrome.hasPreferredMarkdownMode {
+		if !state.chrome.forcedSourceMode {
 			state.chrome.preferredMarkdownMode = splitMode
 			state.chrome.hasPreferredMarkdownMode = true
 		}
@@ -188,7 +188,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}
 	if current := state.session.Current(); current != nil && (current.ReadOnly() || current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind) {
 		if state.mode != editMode {
-			if !state.chrome.hasPreferredMarkdownMode {
+			if !state.chrome.forcedSourceMode {
 				state.chrome.preferredMarkdownMode = state.mode
 				state.chrome.hasPreferredMarkdownMode = true
 			}
@@ -630,13 +630,20 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 	for _, control := range modes {
 		active := state.mode == control.mode || (control.mode == editMode && state.mode == splitMode)
 		segW := iconSegW
+		icon := control.icon
+		label := control.label
 		caption := ""
+		hint := control.hint
+		if control.mode == editMode && state.mode == splitMode {
+			icon = icons.Columns2
+			label = local("分栏", "Split")
+			hint = local("分栏对照模式（点击切回纯源码模式）", "Split Mode (click to switch to Source)")
+		}
 		if showActiveLabel && active {
 			segW = labeledSegW
-			caption = control.label
+			caption = label
 		}
 		disabled := !reg.canUseViewMode(control.mode)
-		hint := control.hint
 		if disabled {
 			if currentDoc != nil && currentDoc.ReadOnly() {
 				hint += local("（超大文件只读预览仅支持源码模式）", " (Large read-only preview supports Source mode only)")
@@ -645,13 +652,19 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			}
 		}
 		bounds := ui.Rect{X: segX, Y: pillRect.Y + modeInset, Width: segW, Height: pillRect.Height - 2*modeInset}
-		segmentButtonLabeled(canvas, control.id, control.icon, caption, control.label, hint, bounds, active, disabled, palette, func() { reg.setViewMode(control.mode) })
+		segmentButtonLabeled(canvas, control.id, icon, caption, label, hint, bounds, active, disabled, palette, func() { reg.setViewMode(control.mode) })
 		segX += segW
 	}
 
 	// Paint Right Cluster
 	left = rightStart
-	iconButton(canvas, findDocumentID, icons.Search, "", state.keybindingHint(local("文内查找", "Find in document"), keybindings.SearchDocument), next(controlWidth), state.find.open, false, palette, state.openDocumentFind)
+	iconButton(canvas, findDocumentID, icons.Search, "", state.keybindingHint(local("文内查找", "Find in document"), keybindings.SearchDocument), next(controlWidth), state.find.open, false, palette, func() {
+		if state.find.open {
+			state.focusRequest = state.closeDocumentFind()
+		} else {
+			state.openDocumentFind()
+		}
+	})
 
 	aaBounds := next(controlWidth)
 	iconButton(canvas, appearancePopoverID, icons.Appearance, "", local("外观、主题与字号排版", "Appearance, theme & typography"), aaBounds, state.chrome.appearanceOpen, false, palette, func() {
@@ -750,17 +763,33 @@ type fileMenuEntry struct {
 }
 
 type menuKbdSlot struct {
-	rowRect  ui.Rect
-	icon     gfx.Icon
-	rect     ui.Rect
-	label    string
-	disabled bool
-	active   bool
-	hovered  bool
+	rowRect     ui.Rect
+	icon        gfx.Icon
+	rect        ui.Rect
+	label       string
+	disabled    bool
+	destructive bool
+	active      bool
+	hovered     bool
 }
 
 func addMenuEntryWithKbd(menu *components.DropdownMenu, canvas *gfx.Canvas, entry fileMenuEntry, palette colors, slots *[]menuKbdSlot) ui.Rect {
-	opt := entry.option
+	return addDropdownItemWithKbd(menu, canvas, entry.option, palette, slots)
+}
+
+func prepareDropdownItemKbd(canvas *gfx.Canvas, opt components.DropdownMenuItem, palette colors) components.DropdownMenuItem {
+	if len(opt.Icon.Commands) > 0 {
+		opt.Icon = gfx.Icon{}
+		opt.Inset = true
+	}
+	if opt.Shortcut != "" {
+		opt.TrailingWidth = kbdWidth(canvas, opt.Shortcut, true, palette) + 2
+		opt.Shortcut = ""
+	}
+	return opt
+}
+
+func addDropdownItemWithKbd(menu *components.DropdownMenu, canvas *gfx.Canvas, opt components.DropdownMenuItem, palette colors, slots *[]menuKbdSlot) ui.Rect {
 	icon := opt.Icon
 	hasIcon := len(icon.Commands) > 0
 	if hasIcon {
@@ -778,13 +807,57 @@ func addMenuEntryWithKbd(menu *components.DropdownMenu, canvas *gfx.Canvas, entr
 	}
 	if hasIcon || (slot.Width > 0 && slot.Height > 0) {
 		*slots = append(*slots, menuKbdSlot{
-			rowRect:  row,
-			icon:     icon,
-			rect:     slot,
-			label:    shortcut,
-			disabled: opt.Disabled,
-			active:   canvas.FocusVisible() == opt.ID,
-			hovered:  canvas.Hovered() == opt.ID,
+			rowRect:     row,
+			icon:        icon,
+			rect:        slot,
+			label:       shortcut,
+			disabled:    opt.Disabled,
+			destructive: opt.Variant == components.DropdownMenuItemDestructive,
+			active:      canvas.FocusVisible() == opt.ID,
+			hovered:     canvas.Hovered() == opt.ID,
+		})
+	}
+	return row
+}
+
+func prepareContextMenuItemKbd(canvas *gfx.Canvas, item components.ContextMenuItem, palette colors) components.ContextMenuItem {
+	if len(item.Icon.Commands) > 0 {
+		item.Icon = gfx.Icon{}
+		item.Inset = true
+	}
+	if item.Shortcut != "" {
+		item.TrailingWidth = kbdWidth(canvas, item.Shortcut, true, palette) + 2
+		item.Shortcut = ""
+	}
+	return item
+}
+
+func addContextMenuItemWithKbd(menu *components.ContextMenu, canvas *gfx.Canvas, item components.ContextMenuItem, palette colors, slots *[]menuKbdSlot) ui.Rect {
+	icon := item.Icon
+	hasIcon := len(icon.Commands) > 0
+	if hasIcon {
+		item.Icon = gfx.Icon{}
+		item.Inset = true
+	}
+	shortcut := item.Shortcut
+	var row, slot ui.Rect
+	if shortcut == "" {
+		row = menu.AddItem(item)
+	} else {
+		item.Shortcut = ""
+		item.TrailingWidth = kbdWidth(canvas, shortcut, true, palette) + 2
+		row, slot = menu.AddItemSlot(item)
+	}
+	if hasIcon || (slot.Width > 0 && slot.Height > 0) {
+		*slots = append(*slots, menuKbdSlot{
+			rowRect:     row,
+			icon:        icon,
+			rect:        slot,
+			label:       shortcut,
+			disabled:    item.Disabled,
+			destructive: item.Variant == components.ContextMenuItemDestructive,
+			active:      canvas.FocusVisible() == item.ID,
+			hovered:     canvas.Hovered() == item.ID,
 		})
 	}
 	return row
@@ -798,6 +871,8 @@ func paintMenuKbdSlots(canvas *gfx.Canvas, slots []menuKbdSlot, palette colors) 
 			switch {
 			case s.disabled:
 				iconCol = palette.inkDisabled
+			case s.destructive:
+				iconCol = palette.danger
 			case s.active:
 				iconCol = palette.accent
 			case s.hovered:

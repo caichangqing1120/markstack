@@ -186,8 +186,9 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 	card = view.group(bounds, local("数据与系统集成", "Data & System Integration"), 2)
 	openLabel := local("打开配置目录", "Open settings folder")
 	cliLabel := local("安装 markstack 命令", "Install 'markstack' CLI")
-	view.buttonVariant(configDirectoryID, openLabel, icons.ExternalLink, view.row(card, 0, local("配置文件", "Configuration files"), settingsShortControl), btnSecondary, true, state.openConfigDirectory)
-	view.buttonVariant(installCLICommandID, cliLabel, icons.Code, view.row(card, 1, local("终端命令行启动", "Terminal CLI launcher"), settingsShortControl), btnSecondary, true, state.installCLICommand)
+	actionW := max(settingsShortControl, view.palette.scaled(182))
+	view.buttonVariant(configDirectoryID, openLabel, icons.ExternalLink, view.row(card, 0, local("配置文件", "Configuration files"), actionW), btnSecondary, true, state.openConfigDirectory)
+	view.buttonVariant(installCLICommandID, cliLabel, icons.Code, view.row(card, 1, local("终端命令行启动", "Terminal CLI launcher"), actionW), btnSecondary, true, state.installCLICommand)
 }
 
 func (view settingsView) paintWriting(bounds ui.Rect) {
@@ -260,8 +261,6 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	})
 	bounds.Y += view.groupHeight(6, 2) + view.groupGap()
 
-	view.paintReadingThemes(bounds)
-	bounds.Y += view.headingH() + view.swatchesH() + view.groupGap()
 	view.paintTypographyPreview(bounds)
 	bounds.Y += view.typographyPreviewH() + view.groupGap()
 
@@ -727,16 +726,6 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 			state.selectSettingsSection(targetSection)
 		})
 	}
-}
-
-func (view settingsView) paintReadingThemes(bounds ui.Rect) {
-	local := view.state.local
-	view.heading(bounds, local("工作台与纸面主题", "Workbench & Paper Themes"))
-	view.paintThemeCardsGrid(ui.Rect{
-		X:     bounds.X,
-		Y:     bounds.Y + view.headingH(),
-		Width: bounds.Width,
-	})
 }
 
 func (view settingsView) paintPDFExport(bounds ui.Rect) {

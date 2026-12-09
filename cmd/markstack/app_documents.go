@@ -329,7 +329,7 @@ func (state *model) resetDocumentView() {
 	if current := state.session.Current(); current != nil {
 		if current.ReadOnly() || current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind {
 			if state.mode != editMode {
-				if !state.chrome.hasPreferredMarkdownMode {
+				if !state.chrome.forcedSourceMode {
 					state.chrome.preferredMarkdownMode = state.mode
 					state.chrome.hasPreferredMarkdownMode = true
 				}
@@ -343,7 +343,7 @@ func (state *model) resetDocumentView() {
 			}
 		} else if current.Kind == workspace.RichHTMLKind {
 			if state.mode == splitMode {
-				if !state.chrome.hasPreferredMarkdownMode {
+				if !state.chrome.forcedSourceMode {
 					state.chrome.preferredMarkdownMode = splitMode
 					state.chrome.hasPreferredMarkdownMode = true
 				}
@@ -368,7 +368,7 @@ func (state *model) newDocument() gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	state.session.NewDocument()
-	if state.mode != renderedMode {
+	if state.mode == readMode {
 		state.mode = editMode
 	}
 	state.resetDocumentView()
@@ -390,7 +390,7 @@ func (state *model) newFromTemplate(kind session.Template) {
 		state.message = err.Error()
 		return
 	}
-	if state.mode != renderedMode {
+	if state.mode == readMode {
 		state.mode = editMode
 	}
 	state.resetDocumentView()

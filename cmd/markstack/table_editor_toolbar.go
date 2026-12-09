@@ -128,9 +128,10 @@ func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, 
 		for _, action := range group {
 			count++
 			icon := tableActionIcon(action)
-			menuWidth = max(menuWidth, components.DropdownMenuItemWidth(canvas, theme, components.DropdownMenuItem{
+			item := components.DropdownMenuItem{
 				Label: state.tableActionLabel(action), Shortcut: state.tableActionShortcut(action), Icon: icon, Inset: len(icon.Commands) == 0,
-			}))
+			}
+			menuWidth = max(menuWidth, components.DropdownMenuItemWidth(canvas, theme, prepareDropdownItemKbd(canvas, item, palette)))
 		}
 	}
 	menuHeight := 2*float32(components.DropdownMenuPadding) + float32(count*25) + 3*float32(components.DropdownMenuSeparatorHeight)
@@ -141,22 +142,30 @@ func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, 
 	})
 	table.moreBounds = menu.Bounds()
 	defer menu.End()
+	var kbdSlots []menuKbdSlot
 	for index, group := range groups {
 		if index > 0 {
 			menu.AddSeparator()
 		}
 		for _, action := range group {
 			icon := tableActionIcon(action)
-			menu.AddItem(components.DropdownMenuItem{
+			opt := components.DropdownMenuItem{
 				ID:       tableActions.At(int(action)),
 				Label:    state.tableActionLabel(action),
 				Hint:     state.tableActionHint(action),
 				Shortcut: state.tableActionShortcut(action),
 				Icon:     icon,
 				Inset:    len(icon.Commands) == 0,
-			})
+			}
+			if action == markdownedit.RowDelete || action == markdownedit.ColumnDelete || action == markdownedit.TableDelete {
+				opt.Variant = components.DropdownMenuItemDestructive
+			}
+			addDropdownItemWithKbd(&menu, canvas, opt, palette, &kbdSlots)
 		}
 	}
+	menu.BeginContent()
+	paintMenuKbdSlots(canvas, kbdSlots, palette)
+	menu.EndContent()
 }
 
 func tableActionIcon(action markdownedit.TableAction) gfx.Icon {

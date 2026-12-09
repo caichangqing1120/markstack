@@ -22,7 +22,8 @@
 //   CNB_TOKEN               Required CNB access token with release write permissions
 //   CNB_REPOSITORY          Optional repository override (default: "caichangqing1120/markstack")
 //   CNB_API_BASE            Optional API host override (default: "https://api.cnb.cool")
-//   CNB_UPLOAD_CONCURRENCY  Optional upload concurrency (default: "3")
+//   CNB_UPLOAD_CONCURRENCY  Optional upload concurrency (default: "6")
+//   CNB_UPLOAD_TIMEOUT_MS   Optional per-asset PUT timeout in ms (default: "600000")
 //   CNB_RETRY_DELAY_MS      Optional base retry backoff in ms (default: "5000")
 
 import { createReadStream, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -31,7 +32,10 @@ import { pathToFileURL } from "node:url";
 
 export const DEFAULT_API_BASE = "https://api.cnb.cool";
 export const DEFAULT_REPOSITORY = "caichangqing1120/markstack";
-export const DEFAULT_CONCURRENCY = 3;
+export const DEFAULT_CONCURRENCY = 6;
+export const DEFAULT_UPLOAD_TIMEOUT_MS = 600_000;
+export const DEFAULT_API_TIMEOUT_MS = 60_000;
+export const MAX_BUFFER_UPLOAD_BYTES = 64 * 1024 * 1024;
 export const MAX_ATTEMPTS = 4;
 export const DEFAULT_RETRY_DELAY_MS = 5000;
 
@@ -69,6 +73,7 @@ export function parseArgs(argv, env = process.env) {
 		apiBase: env.CNB_API_BASE || DEFAULT_API_BASE,
 		repository: env.CNB_REPOSITORY || DEFAULT_REPOSITORY,
 		concurrency: Number.parseInt(env.CNB_UPLOAD_CONCURRENCY || `${DEFAULT_CONCURRENCY}`, 10),
+		uploadTimeoutMs: Number.parseInt(env.CNB_UPLOAD_TIMEOUT_MS || `${DEFAULT_UPLOAD_TIMEOUT_MS}`, 10),
 		retryDelayMs: Number.parseInt(env.CNB_RETRY_DELAY_MS || `${DEFAULT_RETRY_DELAY_MS}`, 10),
 		githubRelease: "",
 		assetsDir: "",
@@ -94,6 +99,9 @@ export function parseArgs(argv, env = process.env) {
 	if (!Number.isInteger(args.concurrency) || args.concurrency < 1) {
 		throw new Error("CNB_UPLOAD_CONCURRENCY must be a positive integer");
 	}
+	if (!Number.isInteger(args.uploadTimeoutMs) || args.uploadTimeoutMs < 1000) {
+		throw new Error("CNB_UPLOAD_TIMEOUT_MS must be an integer >= 1000");
+	}
 	if (!Number.isInteger(args.retryDelayMs) || args.retryDelayMs < 0) {
 		throw new Error("CNB_RETRY_DELAY_MS must be a non-negative integer");
 	}
@@ -101,7 +109,14 @@ export function parseArgs(argv, env = process.env) {
 }
 
 export class CnbClient {
-	constructor({ apiBase = DEFAULT_API_BASE, repository = DEFAULT_REPOSITORY, token, fetchImpl = globalThis.fetch }) {
+	constructor({
+		apiBase = DEFAULT_API_BASE,
+		repository = DEFAULT_REPOSITORY,
+		token,
+		uploadTimeoutMs = DEFAULT_UPLOAD_TIMEOUT_MS,
+		apiTimeoutMs = DEFAULT_API_TIMEOUT_MS,
+		fetchImpl = globalThis.fetch,
+	}) {
 		if (!token) throw new Error("CNB_TOKEN is required");
 		validateRepositorySlug(repository);
 		const parsedBase = new URL(apiBase);
@@ -113,6 +128,8 @@ export class CnbClient {
 		this.apiProtocol = parsedBase.protocol;
 		this.repository = repository;
 		this.token = token;
+		this.uploadTimeoutMs = uploadTimeoutMs;
+		this.apiTimeoutMs = apiTimeoutMs;
 		this.fetchImpl = fetchImpl;
 	}
 
@@ -174,15 +191,22 @@ export class CnbClient {
 		if (uploadUrl.protocol !== "https:" && uploadUrl.protocol !== this.apiProtocol) {
 			throw new Error(`refusing non-HTTPS CNB upload_url protocol: ${uploadUrl.protocol}`);
 		}
-		const upload = await this.fetchImpl(uploadUrl.href, {
+		const startedAt = Date.now();
+		const putInit = {
 			method: "PUT",
 			headers: {
 				"Content-Type": "application/octet-stream",
 				"Content-Length": `${size}`,
 			},
-			body: createReadStream(filePath),
-			duplex: "half",
-		});
+			signal: AbortSignal.timeout(this.uploadTimeoutMs),
+		};
+		if (size <= MAX_BUFFER_UPLOAD_BYTES) {
+			putInit.body = readFileSync(filePath);
+		} else {
+			putInit.body = createReadStream(filePath, { highWaterMark: 4 * 1024 * 1024 });
+			putInit.duplex = "half";
+		}
+		const upload = await this.fetchImpl(uploadUrl.href, putInit);
 		if (!upload.ok) {
 			throw new Error(`CNB object upload failed with ${upload.status}: ${await upload.text()}`);
 		}
@@ -195,10 +219,12 @@ export class CnbClient {
 		const verify = await this.fetchImpl(verifyUrl.href, {
 			method: "POST",
 			headers: this.headers(),
+			signal: AbortSignal.timeout(this.apiTimeoutMs),
 		});
 		if (!verify.ok) {
 			throw new Error(`CNB upload confirmation failed with ${verify.status}: ${await verify.text()}`);
 		}
+		return { size, elapsedMs: Math.max(1, Date.now() - startedAt) };
 	}
 
 	async request(method, path, body = null, allow404 = false) {
@@ -206,6 +232,7 @@ export class CnbClient {
 			method,
 			headers: this.headers(body !== null),
 			body: body === null ? undefined : JSON.stringify(body),
+			signal: AbortSignal.timeout(this.apiTimeoutMs),
 		});
 		if (allow404 && response.status === 404) return null;
 		if (!response.ok) {
@@ -236,8 +263,15 @@ export async function uploadWithRetry(
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 		try {
 			logger.log(`${name}: uploading (attempt ${attempt}/${maxAttempts})`);
-			await client.uploadAsset(releaseId, filePath, overwrite);
-			logger.log(`${name}: uploaded`);
+			const stats = await client.uploadAsset(releaseId, filePath, overwrite);
+			if (stats && Number.isFinite(stats.size) && Number.isFinite(stats.elapsedMs)) {
+				const mb = stats.size / (1024 * 1024);
+				const sec = stats.elapsedMs / 1000;
+				const rate = sec > 0 ? mb / sec : 0;
+				logger.log(`${name}: uploaded ${mb.toFixed(2)} MiB in ${sec.toFixed(1)}s (${rate.toFixed(2)} MiB/s)`);
+			} else {
+				logger.log(`${name}: uploaded`);
+			}
 			return;
 		} catch (error) {
 			if (attempt === maxAttempts) throw error;
@@ -280,6 +314,7 @@ export async function syncCnbRelease({
 	apiBase = DEFAULT_API_BASE,
 	repository = DEFAULT_REPOSITORY,
 	concurrency = DEFAULT_CONCURRENCY,
+	uploadTimeoutMs = DEFAULT_UPLOAD_TIMEOUT_MS,
 	overwrite = false,
 	makeLatest = false,
 	retryDelayMs = DEFAULT_RETRY_DELAY_MS,
@@ -287,16 +322,20 @@ export async function syncCnbRelease({
 	logger = console,
 }) {
 	const tag = validateTagName(githubRelease?.tagName);
-	const client = new CnbClient({ apiBase, repository, token, fetchImpl });
+	const client = new CnbClient({ apiBase, repository, token, uploadTimeoutMs, fetchImpl });
 	const release = await client.ensureRelease(tag, githubRelease, { makeLatest });
 	const mirrored = new Set((release?.assets || []).map((asset) => asset.name));
 	const local = localAssets(assetsDir);
 	const pending = overwrite ? local : local.filter((filePath) => !mirrored.has(basename(filePath)));
+	const syncStartedAt = Date.now();
 	logger.log(
-		`CNB release ${tag}: ${mirrored.size} asset(s) already on mirror, ${pending.length} to upload${overwrite ? " (overwrite enabled)" : ""}.`,
+		`CNB release ${tag} (node ${process.version}, concurrency=${concurrency}): ${mirrored.size} asset(s) already on mirror, ${pending.length} to upload${overwrite ? " (overwrite enabled)" : ""}.`,
 	);
 	await mapWithConcurrency(pending, concurrency, (filePath) =>
 		uploadWithRetry(client, release.id, filePath, overwrite, { retryDelayMs, logger }),
+	);
+	logger.log(
+		`CNB release ${tag}: finished ${pending.length} upload(s) in ${((Date.now() - syncStartedAt) / 1000).toFixed(1)}s.`,
 	);
 	return {
 		releaseId: release.id,
@@ -315,6 +354,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
 		apiBase: args.apiBase,
 		repository: args.repository,
 		concurrency: args.concurrency,
+		uploadTimeoutMs: args.uploadTimeoutMs,
 		overwrite: args.overwrite,
 		makeLatest: args.makeLatest,
 		retryDelayMs: args.retryDelayMs,

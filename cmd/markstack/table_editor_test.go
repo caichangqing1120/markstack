@@ -33,10 +33,13 @@ func TestRenderedTableCellFocusPreservesRowShading(t *testing.T) {
 							t.Fatal(err)
 						}
 						clickID(t, driver, renderedModeID)
-						palette := referenceMarkdownColors(dark).palette
-						want := palette.background
-						if row%2 == 0 {
-							want = palette.sidebar
+						_, pal := state.look()
+						appearance := state.markdownAppearance(pal)
+						want := appearance.palette.background
+						if row == 0 {
+							want = appearance.tableHeader
+						} else if row%2 == 0 {
+							want = appearance.tableStripe
 						}
 						clickID(t, driver, renderedTableCells.At(row*3+column))
 						frame := driver.Snapshot()
@@ -933,6 +936,7 @@ func TestRenderedTableInsertionThenCellTypingKeepsNeighborsAndHistory(t *testing
 		t.Fatal(err)
 	}
 	state, driver := testDriver(t)
+	state.preferences.HideFormatBar = false
 	state.openFile(path)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(1))

@@ -93,6 +93,101 @@ func (state *model) startSlashMenu(shortcut bool) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 }
 
+type slashSection uint8
+
+const (
+	slashSectionBasic slashSection = iota
+	slashSectionLists
+	slashSectionMedia
+	slashSectionTechnical
+)
+
+var slashOrderedIDs = [...]string{
+	// 基础排版 (Basic Blocks)
+	"h1", "h2", "h3", "code", "rule", "toc", "frontmatter",
+	// 列表与引用 (Lists & Quotes)
+	"bullet", "ordered", "task", "quote", "callout", "footnote",
+	// 表格与媒体 (Tables & Media)
+	"table", "image",
+	// 公式与图表 (Math & Diagrams)
+	"math", "mermaid-flowchart", "mermaid-sequence", "mermaid-state", "mermaid-class", "mermaid-er", "mermaid-pie",
+}
+
+func slashSectionOfCommand(command int) slashSection {
+	if command == slashCommandAI || command < 0 || command >= len(slashCommands) {
+		return slashSectionTechnical
+	}
+	switch slashCommands[command].id {
+	case "h1", "h2", "h3", "code", "rule", "toc", "frontmatter":
+		return slashSectionBasic
+	case "bullet", "ordered", "task", "quote", "callout", "footnote":
+		return slashSectionLists
+	case "table", "image":
+		return slashSectionMedia
+	default:
+		return slashSectionTechnical
+	}
+}
+
+func slashSectionTitle(state *model, sec slashSection) string {
+	switch sec {
+	case slashSectionBasic:
+		return state.local("基础排版", "Basic Blocks")
+	case slashSectionLists:
+		return state.local("列表与引用", "Lists & Quotes")
+	case slashSectionMedia:
+		return state.local("表格与媒体", "Tables & Media")
+	default:
+		return state.local("公式与图表", "Math & Diagrams")
+	}
+}
+
+func slashIconForCommand(command int) gfx.Icon {
+	if command == slashCommandAI {
+		return icons.Sparkles
+	}
+	if command < 0 || command >= len(slashCommands) {
+		return icons.Pilcrow
+	}
+	cmd := slashCommands[command]
+	switch cmd.id {
+	case "h1":
+		return icons.Heading1
+	case "h2":
+		return icons.Heading2
+	case "h3":
+		return icons.Heading3
+	case "toc":
+		return icons.OutlineList
+	default:
+		return cmd.icon
+	}
+}
+
+func isTableSlashCommand(command int) bool {
+	return command >= 0 && command < len(slashCommands) && slashCommands[command].id == "table"
+}
+
+func groupedSlashIndices() []int {
+	seen := make([]bool, len(slashCommands))
+	order := make([]int, 0, len(slashCommands))
+	for _, wantID := range slashOrderedIDs {
+		for idx, spec := range slashCommands {
+			if !seen[idx] && spec.id == wantID {
+				seen[idx] = true
+				order = append(order, idx)
+				break
+			}
+		}
+	}
+	for idx := range slashCommands {
+		if !seen[idx] {
+			order = append(order, idx)
+		}
+	}
+	return order
+}
+
 func (state *model) slashMatches() []int {
 	menu := &state.slash
 	start, _, ok := state.slashTargetRange()
@@ -115,7 +210,8 @@ func (state *model) slashMatches() []int {
 		menu.selected, menu.query = 0, query
 	}
 	var matches []int
-	for index, command := range slashCommands {
+	for _, index := range groupedSlashIndices() {
+		command := slashCommands[index]
 		if query == "" || strings.Contains(command.label, query) || strings.Contains(strings.ToLower(command.en), query) || strings.Contains(command.keywords, query) || strings.Contains(strings.ToLower(command.syntax), query) {
 			matches = append(matches, index)
 		}
@@ -154,9 +250,9 @@ func (state *model) onSlashKey(event gfx.KeyEvent) gfx.EventResult {
 		if event.Key == gfx.KeyUp || event.Key == gfx.KeyLeft {
 			delta = -1
 		}
-		if matches[menu.selected] == 0 && (event.Key == gfx.KeyLeft || event.Key == gfx.KeyRight) {
+		if isTableSlashCommand(matches[menu.selected]) && (event.Key == gfx.KeyLeft || event.Key == gfx.KeyRight) {
 			menu.columns = min(12, max(1, menu.columns+delta))
-		} else if matches[menu.selected] == 0 && event.Modifiers == gfx.ModifierShift {
+		} else if isTableSlashCommand(matches[menu.selected]) && event.Modifiers == gfx.ModifierShift {
 			menu.rows = min(20, max(1, menu.rows+delta))
 		} else if event.Key == gfx.KeyUp || event.Key == gfx.KeyDown {
 			menu.selected = (menu.selected + delta + len(matches)) % len(matches)
@@ -314,13 +410,42 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 		return
 	}
 	menu := &state.slash
-	const rowH = float32(32)
+	effectiveQuery := strings.TrimSpace(menu.query)
+	if menu.typed {
+		if _, parsedQ, found := extractSlashTypedQuery(state.rich.input.CommittedString()); found {
+			effectiveQuery = strings.TrimSpace(parsedQ)
+		}
+	}
+	showSections := effectiveQuery == "" && len(matches) > 0
+
+	const pad = float32(8)
+	const rowH = float32(36)
+	const sectionH = float32(22)
 	const maxVisibleRows = 8
-	visibleCount := min(max(1, len(matches)), maxVisibleRows)
-	width, height := min(float32(268), bounds.Width-12), float32(visibleCount)*rowH+12
-	tableSelected := len(matches) > 0 && matches[menu.selected] == 0
+	const stepperH = float32(42)
+
+	windowStart := 0
+	if len(matches) > maxVisibleRows {
+		windowStart = min(max(0, menu.selected-maxVisibleRows/2), len(matches)-maxVisibleRows)
+	}
+	windowEnd := min(len(matches), windowStart+maxVisibleRows)
+
+	visibleCount := max(1, windowEnd-windowStart)
+	sectionHeaders := 0
+	if showSections {
+		for slot := range windowEnd - windowStart {
+			row := windowStart + slot
+			if slot == 0 || slashSectionOfCommand(matches[row]) != slashSectionOfCommand(matches[row-1]) {
+				sectionHeaders++
+			}
+		}
+	}
+
+	width := min(float32(296), bounds.Width-12)
+	height := 2*pad + float32(visibleCount)*rowH + float32(sectionHeaders)*sectionH
+	tableSelected := len(matches) > 0 && isTableSlashCommand(matches[menu.selected])
 	if tableSelected {
-		height += 36
+		height += stepperH
 	}
 	y := state.rich.rect.Y + state.rich.rect.Height + 6
 	if y+height > bounds.Y+bounds.Height {
@@ -330,64 +455,107 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 	canvas.PushLayer(layerInlinePopover)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, box)
+
 	if len(matches) == 0 {
-		canvas.Label(state.local("无匹配块类型", "No matching blocks"), ui.Rect{X: box.X + 12, Y: box.Y + 6, Width: width - 24, Height: rowH}, gfx.TextStyle{Size: palette.textSize(12.5), Color: palette.muted})
+		canvas.Label(
+			state.local("无匹配块类型", "No matching blocks"),
+			ui.Rect{X: box.X + pad + 6, Y: box.Y + pad, Width: width - 2*(pad+6), Height: rowH},
+			gfx.TextStyle{Size: palette.textSize(12.5), Color: palette.muted},
+		)
+		return
 	}
-	windowStart := 0
-	if len(matches) > maxVisibleRows {
-		windowStart = min(max(0, menu.selected-maxVisibleRows/2), len(matches)-maxVisibleRows)
-	}
-	windowEnd := min(len(matches), windowStart+maxVisibleRows)
+
+	curY := box.Y + pad
 	for slot, command := range matches[windowStart:windowEnd] {
 		row := windowStart + slot
-		label, syntax, icon := state.local("AI 助手", "AI assistant"), "/ai", icons.Workflow
+		if showSections && (slot == 0 || slashSectionOfCommand(command) != slashSectionOfCommand(matches[row-1])) {
+			secTitle := slashSectionTitle(state, slashSectionOfCommand(command))
+			secRect := ui.Rect{X: box.X + pad + 6, Y: curY + 2, Width: width - 2*(pad+6), Height: sectionH - 2}
+			canvas.Label(secTitle, secRect, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightMedium, Color: palette.muted})
+			curY += sectionH
+		}
+
+		label, syntax := state.local("AI 助手", "AI assistant"), "/ai"
 		if command != slashCommandAI {
 			cmd := slashCommands[command]
-			label, syntax, icon = state.local(cmd.label, cmd.en), cmd.syntax, cmd.icon
+			label, syntax = state.local(cmd.label, cmd.en), cmd.syntax
 		}
+		icon := slashIconForCommand(command)
 		idIdx := command
 		if command == slashCommandAI {
 			idIdx = len(slashCommands)
 		}
 		id := slashItems.At(idIdx)
-		rect := ui.Rect{X: box.X + 6, Y: box.Y + 6 + float32(slot)*rowH, Width: width - 12, Height: rowH - 2}
+		rect := ui.Rect{X: box.X + pad, Y: curY, Width: width - 2*pad, Height: rowH - 2}
+		curY += rowH
+
 		selected := row == menu.selected
+		hovered := canvas.Hovered() == id
 		ink := palette.ink
 		iconColor := palette.inkSecondary
+		tileFill := palette.well
 		if selected {
-			canvas.Rounded(rect, radiusSM, palette.selected)
-			ink, iconColor = palette.accent, palette.accent
-		} else if canvas.Hovered() == id {
-			canvas.Rounded(rect, radiusSM, palette.hover)
+			canvas.Rounded(rect, radiusMD, palette.selected)
+			tileFill = palette.selected
+			ink, iconColor = palette.ink, palette.accent
+		} else if hovered {
+			canvas.Rounded(rect, radiusMD, palette.hover)
+			tileFill = palette.well.Mix(palette.ink, 0.05)
 			iconColor = palette.ink
 		}
-		canvas.DrawIcon(icon, ui.Rect{X: rect.X + 9, Y: rect.Y + (rect.Height-14)/2, Width: 14, Height: 14}, iconColor)
-		syntaxW := canvas.TextWidth(syntax, palette.textSize(11)) + 8
-		canvas.Label(label, ui.Rect{X: rect.X + 30, Y: rect.Y, Width: max(0, rect.Width-38-syntaxW), Height: rect.Height}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightMedium, Color: ink})
-		canvas.Label(syntax, ui.Rect{X: rect.X + rect.Width - syntaxW - 4, Y: rect.Y, Width: syntaxW, Height: rect.Height}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
+
+		const tileSize = float32(26)
+		const iconSize = float32(14.5)
+		tile := ui.Rect{X: rect.X + 5, Y: rect.Y + (rect.Height-tileSize)/2, Width: tileSize, Height: tileSize}
+		canvas.Rounded(tile, 6, tileFill)
+		if selected {
+			canvas.RoundedBorder(tile, 6, 1, palette.accent.WithAlpha(0.24), ui.Color{})
+		}
+		canvas.DrawIcon(icon, ui.Rect{X: tile.X + (tileSize-iconSize)/2, Y: tile.Y + (tileSize-iconSize)/2, Width: iconSize, Height: iconSize}, iconColor)
+
+		badgeLabel := syntax
+		if badgeLabel != "" && !strings.HasPrefix(badgeLabel, "/") && !strings.HasPrefix(badgeLabel, "[") && !strings.HasPrefix(badgeLabel, "!") && !strings.HasPrefix(badgeLabel, "`") && !strings.HasPrefix(badgeLabel, "$") && !strings.HasPrefix(badgeLabel, "|") && !strings.HasPrefix(badgeLabel, "#") && !strings.HasPrefix(badgeLabel, "-") && !strings.HasPrefix(badgeLabel, ">") && !strings.HasPrefix(badgeLabel, "1") {
+			badgeLabel = "/" + badgeLabel
+		}
+		badgeW := paintKbdRight(canvas, badgeLabel, rect.X+rect.Width-6, rect.Y+rect.Height/2, true, selected, palette)
+		labelX := tile.X + tileSize + 9
+		labelW := max(0, rect.X+rect.Width-10-badgeW-labelX)
+		canvas.Label(
+			ellipsizeWeight(canvas, label, labelW, palette.textSize(13), gfx.WeightRegular),
+			ui.Rect{X: labelX, Y: rect.Y, Width: labelW, Height: rect.Height},
+			gfx.TextStyle{Size: palette.textSize(13), Weight: gfx.WeightRegular, Color: ink},
+		)
 		canvas.HitWithOptions(id, rect, label, gfx.HitOptions{Role: gfx.RoleButton, Selected: selected, SkipFocus: true})
 		if canvas.Clicked(id) {
 			chosen := command
 			canvas.AfterPaint(func() { state.insertSlashCommand(chosen) })
 		}
 	}
+
 	if tableSelected {
-		divY := box.Y + height - 38
-		canvas.Fill(ui.Rect{X: box.X + 10, Y: divY, Width: width - 20, Height: 1}, palette.border)
-		line := divY + 6
+		divY := box.Y + height - stepperH
+		canvas.Fill(ui.Rect{X: box.X + pad + 4, Y: divY + 2, Width: width - 2*(pad+4), Height: 1}, palette.border)
+		line := divY + 9
+		slotGap := float32(8)
+		slotW := (width - 2*pad - slotGap) / 2
 		for axis, field := range []*int{&menu.rows, &menu.columns} {
-			left := box.X + 8 + float32(axis)*(width-16)/2
-			slotW := (width - 16) / 2
-			label, limit := state.local("行", " Rows"), 20
+			left := box.X + pad + float32(axis)*(slotW+slotGap)
+			track := ui.Rect{X: left, Y: line, Width: slotW, Height: 26}
+			canvas.Rounded(track, radiusSM, palette.well.WithAlpha(0.65))
+			label, limit := state.local(" 行", " Rows"), 20
 			if axis == 1 {
-				label, limit = state.local("列", " Cols"), 12
+				label, limit = state.local(" 列", " Cols"), 12
 			}
-			canvas.LabelCenter(strconv.Itoa(*field)+label, ui.Rect{X: left + 26, Y: line, Width: slotW - 56, Height: 26}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
-			iconButton(canvas, slashSize.At(2*axis), icons.Minus, "", state.local("减少", "Decrease ")+strings.TrimSpace(label), ui.Rect{X: left, Y: line, Width: 24, Height: 26}, false, *field <= 1, palette, func() {
+			canvas.LabelCenter(
+				strconv.Itoa(*field)+label,
+				ui.Rect{X: left + 24, Y: line, Width: max(0, slotW-48), Height: 26},
+				gfx.TextStyle{Size: palette.textSize(11.5), Weight: gfx.WeightMedium, Color: palette.ink},
+			)
+			iconButton(canvas, slashSize.At(2*axis), icons.Minus, "", state.local("减少", "Decrease ")+strings.TrimSpace(label), ui.Rect{X: left + 1, Y: line + 1, Width: 24, Height: 24}, false, *field <= 1, palette, func() {
 				*field = max(1, *field-1)
 				state.focusRequest = richInputID
 			})
-			iconButton(canvas, slashSize.At(2*axis+1), icons.Plus, "", state.local("增加", "Increase ")+strings.TrimSpace(label), ui.Rect{X: left + slotW - 28, Y: line, Width: 24, Height: 26}, false, *field >= limit, palette, func() {
+			iconButton(canvas, slashSize.At(2*axis+1), icons.Plus, "", state.local("增加", "Increase ")+strings.TrimSpace(label), ui.Rect{X: left + slotW - 25, Y: line + 1, Width: 24, Height: 24}, false, *field >= limit, palette, func() {
 				*field = min(limit, *field+1)
 				state.focusRequest = richInputID
 			})

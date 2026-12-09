@@ -2,6 +2,7 @@ package main
 
 import (
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -17,7 +18,25 @@ import (
 	"markstack/internal/workspace"
 )
 
-var selectionFormatButtons = controlTree.Sub(page, controlTree.Name("selection-format"))
+const (
+	selectionBubbleHeight = float32(38)
+	selectionBubbleRadius = float32(10)
+)
+
+var (
+	selectionFormatButtons  = controlTree.Sub(page, controlTree.Name("selection-format"))
+	selectionHeadingButtons = controlTree.Sub(page, controlTree.Name("selection-heading"))
+)
+
+var selectionHeadingOptions = [...]struct {
+	level  int
+	zh, en string
+	icon   gfx.Icon
+}{
+	{1, "一级标题", "Heading 1", icons.Heading1},
+	{2, "二级标题", "Heading 2", icons.Heading2},
+	{3, "三级标题", "Heading 3", icons.Heading3},
+}
 
 var selectionFormatOptions = [...]struct {
 	zh, en  string
@@ -28,8 +47,8 @@ var selectionFormatOptions = [...]struct {
 	{"斜体", "Italic", icons.Italic, cmdItalic},
 	{"下划线", "Underline", icons.Underline, cmdUnderline},
 	{"删除线", "Strikethrough", icons.Strikethrough, cmdStrike},
-	{"高亮", "Highlight", icons.Highlighter, cmdHighlight},
 	{"行内代码", "Inline Code", icons.Code, cmdInlineCode},
+	{"高亮", "Highlight", icons.Highlighter, cmdHighlight},
 	{"链接", "Link", icons.Link2, cmdLink},
 	{"清除格式", "Clear formatting", icons.Eraser, cmdClear},
 }
@@ -44,7 +63,76 @@ type sourceLinkSelection struct {
 	safeContext *safeRenderedInlineLinkContext
 }
 
+func selectionCommandActive(cmd formatCommand, active activeFormatState, linkActive bool) bool {
+	switch cmd {
+	case cmdBold:
+		return active.bold
+	case cmdItalic:
+		return active.italic
+	case cmdUnderline:
+		return active.underline
+	case cmdStrike:
+		return active.strike
+	case cmdInlineCode:
+		return active.inlineCode
+	case cmdHighlight:
+		return active.highlight
+	case cmdLink:
+		return linkActive
+	default:
+		return false
+	}
+}
+
+func selectionHasActiveLink(state *model, focus gfx.ID) bool {
+	if state.chrome.linkOpen {
+		return true
+	}
+	current := state.session.Current()
+	if current == nil {
+		return false
+	}
+	source := current.Text()
+	var probe int
+	switch focus {
+	case richInputID:
+		if !state.rich.active || state.rich.virtual || state.rich.input == nil {
+			return false
+		}
+		sel := state.rich.input.Selection()
+		if mapped, ok := inlineSourceSelection(source, state.rich.block, sel); ok {
+			probe = (mapped.Anchor + mapped.Head) / 2
+		} else {
+			return false
+		}
+	case sourceID:
+		sel := current.Editor.Selection()
+		probe = (byteOffsetOfRune(source, sel.Start) + byteOffsetOfRune(source, sel.End)) / 2
+	default:
+		return false
+	}
+	for _, in := range state.parseMarkdownInlines(source) {
+		if in.Kind == "link" && probe >= in.Span.Start && probe <= in.Span.End {
+			return true
+		}
+	}
+	return false
+}
+
+func paintSelectionCapsuleSurface(canvas *gfx.Canvas, palette colors, box ui.Rect) {
+	canvas.Elevate(box, selectionBubbleRadius, gfx.ShadowMD)
+	canvas.RoundedBorder(box, selectionBubbleRadius, 1, palette.borderControl, palette.elevated)
+	canvas.Block(box)
+}
+
 func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
+	bubbleShown := false
+	defer func() {
+		if !bubbleShown {
+			state.motion.pulseAlpha(canvas, "selection-bubble", false, 0, 0)
+		}
+	}()
+
 	focus := canvas.Focused()
 	state.previewRichFocused = focus == richInputID
 	if !focus.IsZero() && focus != richInputID {
@@ -75,6 +163,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 	}
 	var selection text.Range
 	var anchor, clip ui.Rect
+	var selTop, selBottom float32
 	var ok bool
 	switch focus {
 	case sourceID:
@@ -92,6 +181,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		}
 		clip = state.sourceRect
 		anchor, ok = state.source.CaretBounds()
+		selTop, selBottom = anchor.Y, anchor.Y+anchor.Height
 	case richInputID:
 		rich := &state.rich
 		allowedKind := rich.block.Kind == markdownedit.Paragraph ||
@@ -107,13 +197,35 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		}
 		clip = state.previewRect
 		value := rich.input.String()
-		anchor, ok = rich.caretBoundsAt(byteOffsetOfRune(value, selection.Start), false)
-		if end, exists := rich.CaretBounds(); exists && (!contains(clip, ui.Point{X: anchor.X, Y: anchor.Y}) || end.Y == anchor.Y) {
-			if end.Y == anchor.Y {
-				anchor.X = (anchor.X + end.X) / 2
+		loRune, hiRune := min(selection.Start, selection.End), max(selection.Start, selection.End)
+		startCaret, startOK := rich.caretBoundsAt(byteOffsetOfRune(value, loRune), false)
+		endCaret, endOK := rich.caretBoundsAt(byteOffsetOfRune(value, hiRune), true)
+		if !endOK {
+			endCaret, endOK = rich.CaretBounds()
+		}
+		switch {
+		case startOK && endOK:
+			ok = true
+			selTop = min(startCaret.Y, endCaret.Y)
+			selBottom = max(startCaret.Y+startCaret.Height, endCaret.Y+endCaret.Height)
+			startVisible := contains(clip, ui.Point{X: startCaret.X, Y: startCaret.Y})
+			if !startVisible {
+				anchor = endCaret
+			} else if startCaret.Y == endCaret.Y {
+				anchor = startCaret
+				anchor.X = (startCaret.X + endCaret.X) / 2
 			} else {
-				anchor, ok = end, true
+				anchor = startCaret
+				leftX := max(clip.X, min(startCaret.X, endCaret.X))
+				rightX := min(clip.X+clip.Width, max(startCaret.X, endCaret.X))
+				anchor.X = (leftX + rightX) / 2
 			}
+		case startOK:
+			anchor, ok = startCaret, true
+			selTop, selBottom = anchor.Y, anchor.Y+anchor.Height
+		case endOK:
+			anchor, ok = endCaret, true
+			selTop, selBottom = anchor.Y, anchor.Y+anchor.Height
 		}
 	case tableInputID:
 		if state.mode != renderedMode || !state.table.active || state.table.input == nil || !state.ai.aiEnabled() {
@@ -132,7 +244,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 			return
 		}
 		anchor.X += anchor.Width / 2
-		state.paintFloatingAIOnly(canvas, palette, clip, anchor, focus)
+		bubbleShown = state.paintFloatingAIOnly(canvas, palette, clip, anchor, focus)
 		return
 	case codeInputID:
 		if state.mode != renderedMode || !state.codeBlock.active || state.codeBlock.input == nil || !state.ai.aiEnabled() {
@@ -150,57 +262,156 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		if !ok || !contains(clip, ui.Point{X: caret.X, Y: caret.Y}) {
 			return
 		}
-		state.paintFloatingAIOnly(canvas, palette, clip, caret, focus)
+		bubbleShown = state.paintFloatingAIOnly(canvas, palette, clip, caret, focus)
 		return
 	default:
 		return
 	}
-	const height = float32(34)
-	width := min(float32(268), clip.Width-8)
-	aiWidth := float32(0)
+
+	const height = selectionBubbleHeight
+	const padX = float32(5)
+	const btnH = float32(28)
+	const idealBtnW = float32(28)
+	const btnGap = float32(2)
+	const dividerW = float32(9)
+
+	showHeadings := focus == richInputID && !state.rich.block.IsCard() &&
+		(state.rich.block.Kind == markdownedit.Paragraph || state.rich.block.Kind == markdownedit.Heading) &&
+		clip.Width >= 292
+	showAI := false
 	if state.ai.aiEnabled() {
 		if _, _, selected := state.aiCtrl().aiSelectionRange(focus); selected {
-			aiWidth = min(43, max(0, clip.Width-8-width))
-			if aiWidth < 32 {
-				aiWidth = 38
-				width = min(width, clip.Width-8-aiWidth)
-			}
+			showAI = true
 		}
 	}
-	if !ok || width < 180 || !contains(clip, ui.Point{X: anchor.X, Y: anchor.Y}) {
+
+	inlineCount := len(selectionFormatOptions)
+	headingCount := 0
+	if showHeadings {
+		headingCount = len(selectionHeadingOptions)
+	}
+	idealInlineW := float32(inlineCount)*idealBtnW + float32(inlineCount-1)*btnGap
+	idealHeadingW := float32(0)
+	if showHeadings {
+		idealHeadingW = float32(headingCount)*idealBtnW + float32(headingCount-1)*btnGap + dividerW
+	}
+	idealAIW := float32(0)
+	if showAI {
+		idealAIW = dividerW + 52
+	}
+	idealTotalW := 2*padX + idealHeadingW + idealInlineW + idealAIW
+	maxW := clip.Width - 8
+	if !ok || maxW < 180 || !contains(clip, ui.Point{X: anchor.X, Y: anchor.Y}) {
 		return
 	}
-	x := max(clip.X+4, min(anchor.X-(width+aiWidth)/2, clip.X+clip.Width-width-aiWidth-4))
-	y := anchor.Y - height - 8
+	scale := float32(1)
+	if idealTotalW > maxW && idealTotalW > 0 {
+		scale = maxW / idealTotalW
+	}
+	totalW := min(idealTotalW, maxW)
+
+	x := max(clip.X+4, min(anchor.X-totalW/2, clip.X+clip.Width-totalW-4))
+	baseY := selTop - height - 6
 	coveringEditor := false
 	if focus == richInputID && state.rich.index > 0 && state.rich.index < len(state.preview.blocks) {
 		previous := &state.preview.blocks[state.rich.index-1]
 		bottom := clip.Y + previewTopInset - state.previewScroll + previous.top + previous.height
-		coveringEditor = y < bottom && (previous.kind == markdown.Code || previous.kind == markdown.Table || previous.card.label != "")
+		coveringEditor = baseY < bottom && (previous.kind == markdown.Code || previous.kind == markdown.Table || previous.card.label != "")
 	}
-	if y < clip.Y+2 || coveringEditor {
-		y = anchor.Y + anchor.Height + 8
+	flippedBelow := baseY < clip.Y+2 || coveringEditor
+	if flippedBelow {
+		baseY = selBottom + 6
 	}
-	if y+height > clip.Y+clip.Height {
+	if baseY+height > clip.Y+clip.Height {
 		return
 	}
 	if focus == richInputID && state.rich.index+1 < len(state.preview.blocks) {
 		next := &state.preview.blocks[state.rich.index+1]
 		nextTop := clip.Y + previewTopInset - state.previewScroll + next.top
-		if y+height > nextTop {
+		if baseY+height > nextTop && (next.kind == markdown.Code || next.kind == markdown.Table || next.card.label != "") {
 			return
 		}
 	}
-	box := ui.Rect{X: x, Y: y, Width: width + aiWidth, Height: height}
+
+	bubbleShown = true
+	progress := state.motion.pulseAlpha(canvas, "selection-bubble", true, 0, 115*time.Millisecond)
+	entryOffset := (1 - progress) * 4
+	y := baseY + min(3, entryOffset)
+	if flippedBelow {
+		y = baseY - min(2, entryOffset*0.5)
+	}
+
+	box := ui.Rect{X: x, Y: y, Width: totalW, Height: height}
 	canvas.PushLayer(layerSelectionToolbar)
 	defer canvas.PopLayer()
-	paintPopoverSurface(canvas, palette, box)
-	buttonWidth := (width - 10) / float32(len(selectionFormatOptions))
+	paintSelectionCapsuleSurface(canvas, palette, box)
+
+	headingLevel, activeFmt := state.cachedToolbarFormatState()
+	linkActive := selectionHasActiveLink(state, focus)
+
+	cursorX := x + padX*scale
+	btnY := y + (height-btnH)/2
+	btnW := idealBtnW * scale
+	gapW := btnGap * scale
+	divW := dividerW * scale
+
+	if showHeadings {
+		for idx, opt := range selectionHeadingOptions {
+			if idx > 0 {
+				cursorX += gapW
+			}
+			bounds := ui.Rect{X: cursorX, Y: btnY, Width: btnW, Height: btnH}
+			cursorX += btnW
+			id := selectionHeadingButtons.At(idx)
+			active := headingLevel == opt.level
+			ink := palette.inkSecondary
+			if active {
+				canvas.Rounded(bounds, radiusSM, palette.selected)
+				ink = palette.accent
+			} else if canvas.Pressed() == id {
+				canvas.Rounded(bounds, radiusSM, palette.pressed)
+				ink = palette.ink
+			} else if canvas.Hovered() == id {
+				canvas.Rounded(bounds, radiusSM, palette.hover)
+				ink = palette.ink
+			}
+			name := state.local(opt.zh, opt.en)
+			hint := name
+			if action := formatCommandAction(cmdParagraph + formatCommand(opt.level)); action != 0 {
+				hint = state.keybindingHint(name, action)
+			}
+			const iconSize = float32(15)
+			canvas.DrawIcon(opt.icon, ui.Rect{X: bounds.X + (bounds.Width-iconSize)/2, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, ink)
+			canvas.HitWithOptions(id, bounds, name, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, SkipFocus: true, Selected: active})
+			if canvas.Clicked(id) {
+				lvl := opt.level
+				toggleOff := active
+				canvas.AfterPaint(func() {
+					if toggleOff {
+						state.runFormat(cmdParagraph)
+					} else {
+						state.runFormat(cmdParagraph + formatCommand(lvl))
+					}
+				})
+			}
+		}
+		canvas.Fill(ui.Rect{X: cursorX + (divW-1)/2, Y: y + 10, Width: 1, Height: 18}, palette.border)
+		cursorX += divW
+	}
+
 	for index, option := range selectionFormatOptions {
-		bounds := ui.Rect{X: x + 5 + float32(index)*buttonWidth, Y: y + 4, Width: buttonWidth, Height: 26}
+		if index > 0 {
+			cursorX += gapW
+		}
+		bounds := ui.Rect{X: cursorX, Y: btnY, Width: btnW, Height: btnH}
+		cursorX += btnW
 		id := selectionFormatButtons.At(index)
+		active := selectionCommandActive(option.command, activeFmt, linkActive)
 		ink := palette.inkSecondary
-		if canvas.Pressed() == id {
+		if active {
+			canvas.Rounded(bounds, radiusSM, palette.selected)
+			ink = palette.accent
+		} else if canvas.Pressed() == id {
 			canvas.Rounded(bounds, radiusSM, palette.pressed)
 			ink = palette.ink
 		} else if canvas.Hovered() == id {
@@ -216,57 +427,89 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		} else if action := formatCommandAction(option.command); action != 0 {
 			hint = state.keybindingHint(name, action)
 		}
-		const iconSize = float32(14)
+		const iconSize = float32(14.5)
 		canvas.DrawIcon(option.icon, ui.Rect{X: bounds.X + (bounds.Width-iconSize)/2, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, ink)
-		canvas.HitWithOptions(id, bounds, name, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, SkipFocus: true})
+		canvas.HitWithOptions(id, bounds, name, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, SkipFocus: true, Selected: active})
 		if canvas.Clicked(id) {
 			cmd := option.command
 			canvas.AfterPaint(func() { state.runFormat(cmd) })
 		}
 	}
-	if aiWidth > 0 {
-		state.paintAISelectionMenu(canvas, palette, clip, ui.Rect{X: x + width - 2, Y: y + 4, Width: aiWidth - 2, Height: 26}, focus)
+
+	if showAI {
+		canvas.Fill(ui.Rect{X: cursorX + (divW-1)/2, Y: y + 10, Width: 1, Height: 18}, palette.border)
+		cursorX += divW
+		aiTriggerW := max(28, x+totalW-padX*scale-cursorX)
+		state.paintAISelectionMenu(canvas, palette, clip, ui.Rect{X: cursorX, Y: btnY, Width: aiTriggerW, Height: btnH}, focus)
 	}
 }
 
-func (state *model) paintFloatingAIOnly(canvas *gfx.Canvas, palette colors, clip, anchor ui.Rect, focus gfx.ID) {
-	const width, height = float32(52), float32(34)
+func (state *model) paintFloatingAIOnly(canvas *gfx.Canvas, palette colors, clip, anchor ui.Rect, focus gfx.ID) bool {
+	const width, height = float32(58), selectionBubbleHeight
 	if clip.Width < width+8 || clip.Height < height+4 {
-		return
+		return false
 	}
 	x := max(clip.X+4, min(anchor.X-width/2, clip.X+clip.Width-width-4))
-	y := anchor.Y - height - 8
-	if y < clip.Y+2 {
-		y = anchor.Y + anchor.Height + 8
+	baseY := anchor.Y - height - 10
+	flippedBelow := baseY < clip.Y+2
+	if flippedBelow {
+		baseY = anchor.Y + anchor.Height + 8
 	}
-	if y+height > clip.Y+clip.Height {
-		return
+	if baseY+height > clip.Y+clip.Height {
+		return false
+	}
+	progress := state.motion.pulseAlpha(canvas, "selection-bubble", true, 0, 115*time.Millisecond)
+	y := baseY + (1-progress)*4
+	if flippedBelow {
+		y = baseY - (1-progress)*2
 	}
 	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
 	canvas.PushLayer(layerSelectionToolbar)
 	defer canvas.PopLayer()
-	paintPopoverSurface(canvas, palette, box)
-	state.paintAISelectionMenu(canvas, palette, clip, ui.Rect{X: x + 4, Y: y + 4, Width: width - 8, Height: 26}, focus)
+	paintSelectionCapsuleSurface(canvas, palette, box)
+	state.paintAISelectionMenu(canvas, palette, clip, ui.Rect{X: x + 5, Y: y + 5, Width: width - 10, Height: 28}, focus)
+	return true
 }
 
 func (state *model) paintAISelectionMenu(canvas *gfx.Canvas, palette colors, clip, trigger ui.Rect, focus gfx.ID) {
 	button := selectionFormatButtons.At(len(selectionFormatOptions))
-	if canvas.Hovered() == button || state.ai.selectionMenu {
+	ink := palette.inkSecondary
+	if state.ai.selectionMenu {
+		canvas.Rounded(trigger, radiusSM, palette.selected)
+		ink = palette.accent
+	} else if canvas.Pressed() == button {
+		canvas.Rounded(trigger, radiusSM, palette.pressed)
+		ink = palette.ink
+	} else if canvas.Hovered() == button {
 		canvas.Rounded(trigger, radiusSM, palette.hover)
+		ink = palette.ink
+	} else {
+		ink = palette.accent
 	}
-	canvas.LabelCenter("AI ▸", trigger, gfx.TextStyle{Size: palette.textSize(12), Color: palette.ink})
-	canvas.HitWithOptions(button, trigger, state.local("AI 助手", "AI assistant"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	const iconSize = float32(13.5)
+	if trigger.Width >= 42 {
+		textSize := palette.textSize(11.5)
+		label := "AI"
+		textW := canvas.TextWidthWeight(label, textSize, gfx.WeightSemibold)
+		total := iconSize + 3.5 + textW
+		startX := trigger.X + (trigger.Width-total)/2
+		canvas.DrawIcon(icons.Sparkles, ui.Rect{X: startX, Y: trigger.Y + (trigger.Height-iconSize)/2, Width: iconSize, Height: iconSize}, ink)
+		canvas.Label(label, ui.Rect{X: startX + iconSize + 3.5, Y: trigger.Y, Width: textW + 4, Height: trigger.Height}, gfx.TextStyle{Size: textSize, Weight: gfx.WeightSemibold, Color: ink})
+	} else {
+		canvas.DrawIcon(icons.Sparkles, ui.Rect{X: trigger.X + (trigger.Width-iconSize)/2, Y: trigger.Y + (trigger.Height-iconSize)/2, Width: iconSize, Height: iconSize}, ink)
+	}
+	canvas.HitWithOptions(button, trigger, state.local("AI 助手", "AI assistant"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Selected: state.ai.selectionMenu})
 	if canvas.Clicked(button) {
 		canvas.AfterPaint(func() { state.ai.selectionMenu = !state.ai.selectionMenu })
 	}
 	if !state.ai.selectionMenu {
 		return
 	}
-	const rowHeight = 26
-	width, height := float32(184), float32(rowHeight*len(aiSelectionActions)+8)
-	y := trigger.Y + trigger.Height + 6
+	const rowHeight = 28
+	width, height := float32(188), float32(rowHeight*len(aiSelectionActions)+8)
+	y := trigger.Y + trigger.Height + 8
 	if y+height > clip.Y+clip.Height {
-		y = max(clip.Y, trigger.Y-height-6)
+		y = max(clip.Y, trigger.Y-height-8)
 	}
 	box := ui.Rect{X: max(clip.X+4, min(trigger.X+trigger.Width-width, clip.X+clip.Width-width-4)), Y: y, Width: width, Height: height}
 	canvas.PushLayer(layerInlinePopover)

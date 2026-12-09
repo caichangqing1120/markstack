@@ -103,7 +103,13 @@ func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, 
 		if canvas.FocusVisible() == tableAIActionID {
 			canvas.RoundedBorder(aiControl, radiusSM, 1.5, palette.accent, ui.Color{})
 		}
-		canvas.LabelCenter("AI", aiControl, gfx.TextStyle{Size: palette.textSize(10.5), Weight: gfx.WeightMedium, Color: aiInk})
+		const aiIconSize = float32(14.5)
+		canvas.DrawIcon(icons.Sparkles, ui.Rect{
+			X:      aiControl.X + (aiControl.Width-aiIconSize)/2,
+			Y:      aiControl.Y + (aiControl.Height-aiIconSize)/2,
+			Width:  aiIconSize,
+			Height: aiIconSize,
+		}, aiInk)
 		canvas.HitWithOptions(tableAIActionID, aiControl, state.local("AI 助手", "AI Assistant"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(state.local("用 AI 改写或分析当前表格", "Ask AI to edit or explain this table"), keybindings.AIQuickPrompt)})
 	}
 	if !table.moreOpen {
@@ -117,12 +123,13 @@ func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, 
 		{markdownedit.AlignLeft, markdownedit.AlignCenter, markdownedit.AlignRight},
 		{markdownedit.TableDelete},
 	}
-	menuWidth, count := float32(172), 0
+	menuWidth, count := float32(188), 0
 	for _, group := range groups {
 		for _, action := range group {
 			count++
+			icon := tableActionIcon(action)
 			menuWidth = max(menuWidth, components.DropdownMenuItemWidth(canvas, theme, components.DropdownMenuItem{
-				Label: state.tableActionLabel(action), Shortcut: state.tableActionShortcut(action),
+				Label: state.tableActionLabel(action), Shortcut: state.tableActionShortcut(action), Icon: icon, Inset: len(icon.Commands) == 0,
 			}))
 		}
 	}
@@ -139,8 +146,37 @@ func (state *model) paintTableToolbar(canvas *gfx.Canvas, palette colors, clip, 
 			menu.AddSeparator()
 		}
 		for _, action := range group {
-			menu.AddItem(components.DropdownMenuItem{ID: tableActions.At(int(action)), Label: state.tableActionLabel(action), Hint: state.tableActionHint(action), Shortcut: state.tableActionShortcut(action)})
+			icon := tableActionIcon(action)
+			menu.AddItem(components.DropdownMenuItem{
+				ID:       tableActions.At(int(action)),
+				Label:    state.tableActionLabel(action),
+				Hint:     state.tableActionHint(action),
+				Shortcut: state.tableActionShortcut(action),
+				Icon:     icon,
+				Inset:    len(icon.Commands) == 0,
+			})
 		}
+	}
+}
+
+func tableActionIcon(action markdownedit.TableAction) gfx.Icon {
+	switch action {
+	case markdownedit.RowAbove:
+		return icons.RowAbove
+	case markdownedit.RowBelow:
+		return icons.RowBelow
+	case markdownedit.RowDelete:
+		return icons.RowDelete
+	case markdownedit.ColumnLeft:
+		return icons.ColBefore
+	case markdownedit.ColumnRight:
+		return icons.ColAfter
+	case markdownedit.ColumnDelete:
+		return icons.ColDelete
+	case markdownedit.TableDelete:
+		return icons.Trash2
+	default:
+		return gfx.Icon{}
 	}
 }
 
@@ -152,8 +188,18 @@ func (state *model) paintTableEdgeButton(canvas *gfx.Canvas, palette colors, id 
 	} else {
 		canvas.RoundedBorder(bounds, radiusSM, 1, palette.border, palette.elevated)
 	}
-	iconBounds := ui.Rect{X: bounds.X + 4, Y: bounds.Y + 4, Width: 16, Height: 16}
-	canvas.DrawIcon(icons.Plus, iconBounds, iconInk)
+	edgeIcon := tableActionIcon(action)
+	if len(edgeIcon.Commands) == 0 {
+		edgeIcon = icons.Plus
+	}
+	const edgeIconSize = float32(15)
+	iconBounds := ui.Rect{
+		X:      bounds.X + (bounds.Width-edgeIconSize)/2,
+		Y:      bounds.Y + (bounds.Height-edgeIconSize)/2,
+		Width:  edgeIconSize,
+		Height: edgeIconSize,
+	}
+	canvas.DrawIcon(edgeIcon, iconBounds, iconInk)
 	if canvas.FocusVisible() == id {
 		canvas.RoundedBorder(bounds, radiusSM, 1.5, palette.accent, ui.Color{})
 	}
@@ -345,9 +391,12 @@ func (state *model) paintTableCellHits(canvas *gfx.Canvas, palette colors, block
 			bounds := ui.Rect{X: x + offsetX, Y: y + layout.top + offsetY, Width: width, Height: height}
 			if state.table.active && state.table.renderedIndex == blockIndex && state.table.row == row && state.table.column == column {
 				active := &state.table
-				color := palette.background
-				if row%2 == 0 {
-					color = palette.sidebar
+				appearance := state.markdownAppearance(palette)
+				color := appearance.palette.background
+				if row == 0 {
+					color = appearance.tableHeader
+				} else if row%2 == 0 {
+					color = appearance.tableStripe
 				}
 				active.textCanvas = canvas
 				active.textBounds = ui.Rect{X: bounds.X + 13, Y: bounds.Y + 6, Width: max(10, bounds.Width-26), Height: max(20, bounds.Height-12)}

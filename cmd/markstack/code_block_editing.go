@@ -382,8 +382,9 @@ func (state *model) paintCodeBlock(canvas *gfx.Canvas, theme ui.Theme, palette c
 		snapshot.CompositionEnd = byteOffsetOfRune(value, marked.End)
 	}
 	var look components.MarkdownLook
-	appearance.applyCodeLook(&look, state.dark)
-	code.highlights.prepare(code.renderedIndex, snapshot.Language, value, state.dark)
+	dark := effectiveDarkMode(state)
+	appearance.applyCodeLook(&look, dark)
+	code.highlights.prepare(code.renderedIndex, snapshot.Language, value, dark)
 	snapshot.Highlight = func(_ string, line string, dst []components.CodeEditorRun) []components.CodeEditorRun {
 		dst = dst[:0]
 		for _, run := range code.highlights.runs(line) {

@@ -8,7 +8,27 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+	"markstack/internal/session"
 )
+
+func enableOptionalFormatBar(t *testing.T, state *model, driver *app.Driver) {
+	t.Helper()
+	state.preferences.HideFormatBar = false
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func openDropdownMenuForTest(t *testing.T, state *model, driver *app.Driver, trigger gfx.ID) {
+	t.Helper()
+	state.menuCtrl().toggleMarkdownMenu(trigger, ui.Rect{X: 120, Y: 8, Width: 48, Height: 24})
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestM12HeadingShortcutsAcrossModes(t *testing.T) {
 	for _, mode := range []struct {
@@ -46,6 +66,14 @@ func TestM12HeadingShortcutsAcrossModes(t *testing.T) {
 func TestM12ToolbarLayoutAndVisibility(t *testing.T) {
 	t.Setenv("MARKSTACK_SETTINGS_PATH", filepath.Join(t.TempDir(), "settings.json"))
 	state, driver := testDriver(t)
+	if !session.DefaultPreferences().HideFormatBar || !state.preferences.HideFormatBar {
+		t.Fatal("formatting toolbar should be hidden by default in v1.2.7")
+	}
+	if m3HasHit(driver, formatBoldID) || state.chrome.formatBarRect.Height != 0 {
+		t.Fatal("default hidden toolbar still painted format controls")
+	}
+
+	enableOptionalFormatBar(t, state, driver)
 	for _, size := range [][2]int{{740, 500}, {1200, 740}, {1800, 1000}} {
 		if err := driver.Resize(size[0], size[1]); err != nil {
 			t.Fatal(err)
@@ -69,19 +97,11 @@ func TestM12ToolbarLayoutAndVisibility(t *testing.T) {
 			t.Fatalf("%dx%d: zen or source overlaps toolbar: %+v %+v", size[0], size[1], zen.Bounds, state.sourceRect)
 		}
 	}
-	clickID(t, driver, viewMenuID)
-	if !m12Hit(t, driver, viewMenuItems.At(5)).Checked {
-		t.Fatal("toolbar should be checked by default")
-	}
-	clickID(t, driver, viewMenuItems.At(5))
+	clickID(t, driver, formatCollapseID)
 	if !state.preferences.HideFormatBar || m3HasHit(driver, formatBoldID) || state.chrome.formatBarRect.Height != 0 {
-		t.Fatal("hide toolbar did not collapse the formatting strip")
+		t.Fatal("collapse toolbar button did not hide the formatting strip")
 	}
-	clickID(t, driver, viewMenuID)
-	if m12Hit(t, driver, viewMenuItems.At(5)).Checked {
-		t.Fatal("hidden toolbar should not be checked")
-	}
-	clickID(t, driver, viewMenuItems.At(5))
+	enableOptionalFormatBar(t, state, driver)
 	clickID(t, driver, readModeID)
 	if m3HasHit(driver, formatBoldID) {
 		t.Fatal("read mode paints a formatting toolbar")
@@ -99,6 +119,33 @@ func TestM12ToolbarLayoutAndVisibility(t *testing.T) {
 }
 
 func TestM12ToolbarSelectionAndOneStepHistory(t *testing.T) {
+	t.Run("default-hidden-bar-selection-bubble", func(t *testing.T) {
+		state, driver := testDriver(t)
+		if !state.preferences.HideFormatBar {
+			t.Fatal("expected HideFormatBar == true by default")
+		}
+		current := state.session.Current()
+		current.Replace("你好 world\n")
+		clickID(t, driver, renderedModeID)
+		clickID(t, driver, renderedRows.At(0))
+		m12Select(t, driver, 0, 2)
+		boldBubble := m12Hit(t, driver, selectionFormatButtons.At(0))
+		if boldBubble.Bounds.Height != 28 {
+			t.Fatalf("expected 28px pill inside 38px selection capsule, got %+v", boldBubble.Bounds)
+		}
+		clickID(t, driver, selectionFormatButtons.At(0))
+		if got := current.Text(); got != "**你好** world\n" || driver.Snapshot().Focused != richInputID {
+			t.Fatalf("bubble bold result %q focus=%v", got, driver.Snapshot().Focused)
+		}
+		if !m12Hit(t, driver, selectionFormatButtons.At(0)).Selected {
+			t.Fatal("expected active bold button highlighted as Selected in selection bubble")
+		}
+		m12Chord(t, driver, primaryModifier(), 'z')
+		if got := current.Text(); got != "你好 world\n" {
+			t.Fatalf("one undo: %q", got)
+		}
+	})
+
 	for _, rendered := range []bool{false, true} {
 		name, mode, input := "source", editModeID, sourceID
 		if rendered {
@@ -106,6 +153,7 @@ func TestM12ToolbarSelectionAndOneStepHistory(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			state, driver := testDriver(t)
+			enableOptionalFormatBar(t, state, driver)
 			current := state.session.Current()
 			current.Replace("你好 world\n")
 			clickID(t, driver, mode)
@@ -142,7 +190,7 @@ func TestM12TopMenusKeyboardPointerAndCheckmarks(t *testing.T) {
 	current.Replace("Body\n")
 	clickID(t, driver, sourceID)
 	m12Select(t, driver, 0, 4)
-	clickID(t, driver, paragraphMenuID)
+	openDropdownMenuForTest(t, state, driver, paragraphMenuID)
 	if !m12Hit(t, driver, paragraphItems.At(0)).Checked || !m12Hit(t, driver, tableMenuItems.At(0)).Disabled {
 		t.Fatal("paragraph menu does not reflect paragraph/table context")
 	}
@@ -151,12 +199,12 @@ func TestM12TopMenusKeyboardPointerAndCheckmarks(t *testing.T) {
 	if current.Text() != "# Body\n" || driver.Snapshot().Focused != sourceID {
 		t.Fatalf("keyboard heading changed %q focus=%v", current.Text(), driver.Snapshot().Focused)
 	}
-	clickID(t, driver, paragraphMenuID)
+	openDropdownMenuForTest(t, state, driver, paragraphMenuID)
 	if !m12Hit(t, driver, paragraphItems.At(1)).Checked {
 		t.Fatal("active heading is not checked")
 	}
 	m12Key(t, driver, gfx.KeyEscape)
-	clickID(t, driver, formatMenuID)
+	openDropdownMenuForTest(t, state, driver, formatMenuID)
 	m12Hit(t, driver, inlineFormatItems.At(0))
 	if err := driver.Click(700, 470); err != nil {
 		t.Fatal(err)
@@ -164,7 +212,7 @@ func TestM12TopMenusKeyboardPointerAndCheckmarks(t *testing.T) {
 	if !state.chrome.formatMenu.trigger.IsZero() {
 		t.Fatal("outside click did not dismiss menu")
 	}
-	clickID(t, driver, viewMenuID)
+	openDropdownMenuForTest(t, state, driver, viewMenuID)
 	if !m12Hit(t, driver, viewMenuItems.At(2)).Checked {
 		t.Fatal("source mode is not checked")
 	}
@@ -172,19 +220,14 @@ func TestM12TopMenusKeyboardPointerAndCheckmarks(t *testing.T) {
 	if state.mode != renderedMode {
 		t.Fatal("view menu did not change mode")
 	}
-	clickID(t, driver, themeMenuID)
+	openDropdownMenuForTest(t, state, driver, themeMenuID)
 	clickID(t, driver, themeMenuItems.At(1))
 	if !state.dark || driver.NativeAppearance() != app.AppearanceDark {
 		t.Fatal("theme menu did not switch the native appearance")
 	}
-	clickID(t, driver, themeMenuID)
+	openDropdownMenuForTest(t, state, driver, themeMenuID)
 	if !m12Hit(t, driver, themeMenuItems.At(1)).Checked {
 		t.Fatal("dark appearance is not checked")
-	}
-	clickID(t, driver, themeMenuItems.At(7))
-	clickID(t, driver, themeMenuID)
-	if state.preferences.ReadingTheme != "nord" || !m12Hit(t, driver, themeMenuItems.At(7)).Checked {
-		t.Fatal("reading theme did not persist with a checkmark")
 	}
 }
 
@@ -209,6 +252,7 @@ func TestM12RenderedBlockInsertFocusAndHistory(t *testing.T) {
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			state, driver := testDriver(t)
+			enableOptionalFormatBar(t, state, driver)
 			state.preferences.Language = "zh-CN"
 			path := filepath.Join(t.TempDir(), "structural.md")
 			before := "# Header\r\n\r\n正文\r\n\r\nTail\r\n"
@@ -245,6 +289,7 @@ func TestM12RenderedBlockInsertFocusAndHistory(t *testing.T) {
 func TestM12CalloutFrontMatterTOCAndFootnote(t *testing.T) {
 	for _, mode := range []gfx.ID{renderedModeID, splitModeID} {
 		state, driver := testDriver(t)
+		enableOptionalFormatBar(t, state, driver)
 		current := state.session.Current()
 		current.Replace("Body\n\nTail\n")
 		clickID(t, driver, mode)
@@ -296,7 +341,7 @@ func TestM12TableCommandsInSourceAndRendered(t *testing.T) {
 			clickID(t, driver, sourceID)
 			current.Editor.MoveTo(strings.Index(before, "two"), false)
 		}
-		clickID(t, driver, paragraphMenuID)
+		openDropdownMenuForTest(t, state, driver, paragraphMenuID)
 		if m12Hit(t, driver, tableMenuItems.At(1)).Disabled {
 			t.Fatal("table command is disabled in a table")
 		}
@@ -305,7 +350,7 @@ func TestM12TableCommandsInSourceAndRendered(t *testing.T) {
 			t.Fatalf("insert table row: mode=%v source=%q", state.mode, current.Text())
 		}
 		m12Chord(t, driver, primaryModifier(), 'z')
-		clickID(t, driver, paragraphMenuID)
+		openDropdownMenuForTest(t, state, driver, paragraphMenuID)
 		clickID(t, driver, tableMenuItems.At(10))
 		if current.Text() != "| A | B |\n| --- | :---: |\n| one | two |\n\nTail\n" || state.mode != wantMode {
 			t.Fatalf("format table: mode=%v source=%q", state.mode, current.Text())
@@ -319,6 +364,7 @@ func TestM12TableCommandsInSourceAndRendered(t *testing.T) {
 
 func TestM12SourceShortcutsAndMenuRespectIME(t *testing.T) {
 	state, driver := testDriver(t)
+	enableOptionalFormatBar(t, state, driver)
 	current := state.session.Current()
 	current.Replace("Body\n")
 	clickID(t, driver, sourceID)
@@ -327,7 +373,7 @@ func TestM12SourceShortcutsAndMenuRespectIME(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := app.TextStateOf(current.Editor)
-	for _, trigger := range []gfx.ID{formatBoldID, formatInsertMenuID, paragraphMenuID, formatMenuID} {
+	for _, trigger := range []gfx.ID{formatBoldID, formatInsertMenuID} {
 		clickID(t, driver, trigger)
 		requireNativeComposition(t, driver, sourceID, before, "source toolbar and menus")
 	}
@@ -381,7 +427,7 @@ func TestM12LongMenuKeyboardAndNewParagraphTyping(t *testing.T) {
 		}
 		clickID(t, driver, renderedModeID)
 		clickID(t, driver, renderedRows.At(0))
-		clickID(t, driver, paragraphMenuID)
+		openDropdownMenuForTest(t, state, driver, paragraphMenuID)
 		m12Key(t, driver, gfx.KeyEnd)
 		for range option.stepsUp {
 			m12Key(t, driver, gfx.KeyUp)

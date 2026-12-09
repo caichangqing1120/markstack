@@ -145,6 +145,9 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 	if rich.input == nil {
 		return app.TextState{}, nil
 	}
+	if result, handled := tryRenderedSelectionSmartWrap(state, event); handled {
+		return result, nil
+	}
 	// Visible-text typing keeps the upstream non-breaking leading spaces.
 	// Explicit source-prefix reveal still edits literal source spaces.
 	if !rich.virtual && (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.HasPrefix(event.Text, " ") {

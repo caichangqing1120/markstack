@@ -9,12 +9,14 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/editing"
+	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/workspace"
 )
 
 var (
+	gutterAddHandleIDs  = controlTree.Sub(page, controlTree.Name("gutter-add-handles"))
 	gutterHandleIDs     = controlTree.Sub(page, controlTree.Name("gutter-block-handles"))
 	gutterMenuScope     = controlTree.ID(page, "gutter-block-menu-scope")
 	gutterMenuBackdrop  = controlTree.ID(page, "gutter-block-menu-backdrop")
@@ -152,13 +154,42 @@ func (state *model) deleteRenderedBlockAt(blockIdx int) {
 	state.invalidator.Invalidate()
 }
 
+func insertBlockFromGutterPlus(state *model, blockIdx int) {
+	cur := state.session.Current()
+	if cur == nil || cur.ReadOnly() || cur.Kind != workspace.MarkdownKind || blockIdx < 0 || blockIdx >= len(state.parsed.Blocks) {
+		return
+	}
+	if state.refuseComposingFormat() || !state.flushCardDraft() {
+		return
+	}
+	src := cur.Text()
+	blk := state.parsed.Blocks[blockIdx]
+	if blk.Start < 0 || blk.End < blk.Start || blk.End > len(src) {
+		return
+	}
+	end := formatLineEnd(src, blk.End)
+	state.deactivateRenderedView(cur)
+	ctx := state.formatContext()
+	ctx.document = cur
+	ctx.source = src
+	ctx.start = formatLineStart(src, blk.Start)
+	ctx.end = end
+	ctx.caret = end
+	res := state.openParagraphAfter(ctx, end, blockIdx+1)
+	if res.Focus == richInputID && state.rich.active {
+		_ = state.startSlashMenu(true)
+	}
+	state.invalidator.Invalidate()
+}
+
 func (state *model) paintGutterBlockHandle(canvas *gfx.Canvas, palette colors, clip ui.Rect, colX, colWidth, originY float32) {
 	cur := state.session.Current()
 	if state.mode != renderedMode || cur == nil || cur.ReadOnly() || cur.Kind != workspace.MarkdownKind {
 		state.gutter.hoverBlock = -1
 		return
 	}
-	if colX-clip.X < 26 || len(state.preview.blocks) == 0 {
+	marginAvail := colX - clip.X
+	if marginAvail < 26 || len(state.preview.blocks) == 0 {
 		return
 	}
 	targetIdx := state.gutter.hoverBlock
@@ -177,39 +208,82 @@ func (state *model) paintGutterBlockHandle(canvas *gfx.Canvas, palette colors, c
 	if top+block.height < clip.Y || top > clip.Bottom() {
 		return
 	}
-	handleRect := ui.Rect{
-		X:      colX - 24,
-		Y:      top + min(4, max(0, (block.height-22)*0.5)),
-		Width:  18,
-		Height: 22,
+	const handleSize = float32(22)
+	handleY := top + min(4, max(0, (block.height-handleSize)*0.5))
+	gripRect := ui.Rect{
+		X:      colX - 26,
+		Y:      handleY,
+		Width:  handleSize,
+		Height: handleSize,
 	}
-	if handleRect.Y < clip.Y+2 || handleRect.Bottom() > clip.Bottom()-2 {
+	if gripRect.Y < clip.Y+2 || gripRect.Bottom() > clip.Bottom()-2 {
 		return
 	}
 
 	alpha := state.motion.pulseAlpha(canvas, "gutter-handle", true, 0.35, 110*time.Millisecond)
+
+	if marginAvail >= 52 && !state.gutter.dragging {
+		plusRect := ui.Rect{
+			X:      gripRect.X - handleSize - 2,
+			Y:      handleY,
+			Width:  handleSize,
+			Height: handleSize,
+		}
+		plusID := gutterAddHandleIDs.At(targetIdx)
+		plusHovered := canvas.Hovered() == plusID
+		plusPressed := canvas.Pressed() == plusID
+		plusInk := palette.muted.WithAlpha(0.75 * alpha)
+		if plusPressed {
+			canvas.Rounded(plusRect, radiusSM, palette.pressed)
+			plusInk = palette.ink
+		} else if plusHovered {
+			canvas.Rounded(plusRect, radiusSM, palette.hover)
+			plusInk = palette.ink
+		}
+		const plusIconSize = float32(13.5)
+		canvas.DrawIcon(icons.Plus, ui.Rect{
+			X:      plusRect.X + (handleSize-plusIconSize)/2,
+			Y:      plusRect.Y + (handleSize-plusIconSize)/2,
+			Width:  plusIconSize,
+			Height: plusIconSize,
+		}, plusInk)
+		canvas.HitWithOptions(plusID, plusRect, state.local("在下方插入块", "Insert block below"), gfx.HitOptions{
+			Role:      gfx.RoleButton,
+			SkipFocus: true,
+		})
+		if canvas.Clicked(plusID) {
+			idx := targetIdx
+			canvas.AfterPaint(func() { insertBlockFromGutterPlus(state, idx) })
+		}
+	}
+
 	id := gutterHandleIDs.At(targetIdx)
 	hovered := canvas.Hovered() == id || (state.gutter.menuOpen && state.gutter.menuBlock == targetIdx)
-	if hovered {
-		canvas.Rounded(handleRect, radiusSM, palette.hover)
+	pressed := canvas.Pressed() == id
+	gripInk := palette.muted.WithAlpha(0.75 * alpha)
+	if pressed {
+		canvas.Rounded(gripRect, radiusSM, palette.pressed)
+		gripInk = palette.ink
+	} else if hovered {
+		canvas.Rounded(gripRect, radiusSM, palette.hover)
+		gripInk = palette.ink
 	}
-	dotCol := palette.muted.WithAlpha(0.65 * alpha)
-	if hovered {
-		dotCol = palette.ink
-	}
-	for r := range 3 {
-		dy := handleRect.Y + 5 + float32(r)*5
-		canvas.Rounded(ui.Rect{X: handleRect.X + 5, Y: dy, Width: 2.2, Height: 2.2}, 1.1, dotCol)
-		canvas.Rounded(ui.Rect{X: handleRect.X + 10.5, Y: dy, Width: 2.2, Height: 2.2}, 1.1, dotCol)
-	}
-	canvas.HitWithOptions(id, handleRect, state.local("块操作与拖拽排序", "Block actions & drag to reorder"), gfx.HitOptions{
+	const gripIconSize = float32(15)
+	canvas.DrawIcon(icons.GripVertical, ui.Rect{
+		X:      gripRect.X + (handleSize-gripIconSize)/2,
+		Y:      gripRect.Y + (handleSize-gripIconSize)/2,
+		Width:  gripIconSize,
+		Height: gripIconSize,
+	}, gripInk)
+	canvas.HitWithOptions(id, gripRect, state.local("块操作与拖拽排序", "Block actions & drag to reorder"), gfx.HitOptions{
 		Role:      gfx.RoleButton,
 		SkipFocus: true,
+		Selected:  state.gutter.menuOpen && state.gutter.menuBlock == targetIdx,
 	})
 	if canvas.Clicked(id) && !state.gutter.dragMoved {
 		state.gutter.menuOpen = !state.gutter.menuOpen || state.gutter.menuBlock != targetIdx
 		state.gutter.menuBlock = targetIdx
-		state.gutter.menuAnchor = handleRect
+		state.gutter.menuAnchor = gripRect
 	}
 
 	if state.gutter.dragging && state.gutter.dragMoved && state.gutter.dragTarget >= 0 && state.gutter.dragTarget < len(state.preview.blocks) {
@@ -219,7 +293,7 @@ func (state *model) paintGutterBlockHandle(canvas *gfx.Canvas, palette colors, c
 			dropY = originY + dropBlk.top + dropBlk.height + 3
 		}
 		if dropY >= clip.Y && dropY <= clip.Bottom() {
-			canvas.Rounded(ui.Rect{X: colX, Y: dropY, Width: colWidth, Height: 2.5}, 1.25, palette.accent)
+			canvas.Rounded(ui.Rect{X: colX, Y: dropY, Width: colWidth, Height: 2}, 1, palette.accent)
 		}
 	}
 }
@@ -231,28 +305,38 @@ func (state *model) paintGutterBlockMenu(canvas *gfx.Canvas, palette colors, vie
 	idx := state.gutter.menuBlock
 	local := state.local
 	actions := []struct {
-		zh, en string
-		run    func()
+		zh, en     string
+		icon       gfx.Icon
+		dividerTop bool
+		danger     bool
+		run        func()
 	}{
-		{"↑ 上移此块", "Move Block Up", func() { state.moveRenderedBlockBy(idx, -1) }},
-		{"↓ 下移此块", "Move Block Down", func() { state.moveRenderedBlockBy(idx, 1) }},
-		{"H1 一级标题", "Turn into Heading 1", func() { state.convertRenderedBlockKind(idx, markdownedit.Heading, 1) }},
-		{"H2 二级标题", "Turn into Heading 2", func() { state.convertRenderedBlockKind(idx, markdownedit.Heading, 2) }},
-		{"¶ 普通段落", "Turn into Paragraph", func() { state.convertRenderedBlockKind(idx, markdownedit.Paragraph, 0) }},
-		{"❝ 引用块", "Turn into Quote", func() { state.convertRenderedBlockKind(idx, markdownedit.Quote, 0) }},
-		{"☑ 待办事项", "Turn into Task Item", func() { state.convertRenderedBlockKind(idx, markdownedit.ListItem, 2) }},
-		{"{ } 原位局部源码", "Edit Block Source In-Place", func() {
+		{"上移此块", "Move Block Up", icons.ArrowUp, false, false, func() { state.moveRenderedBlockBy(idx, -1) }},
+		{"下移此块", "Move Block Down", icons.ArrowDown, false, false, func() { state.moveRenderedBlockBy(idx, 1) }},
+		{"转为一级标题", "Turn into Heading 1", icons.Heading1, true, false, func() { state.convertRenderedBlockKind(idx, markdownedit.Heading, 1) }},
+		{"转为二级标题", "Turn into Heading 2", icons.Heading2, false, false, func() { state.convertRenderedBlockKind(idx, markdownedit.Heading, 2) }},
+		{"转为普通段落", "Turn into Paragraph", icons.Pilcrow, false, false, func() { state.convertRenderedBlockKind(idx, markdownedit.Paragraph, 0) }},
+		{"转为引用块", "Turn into Quote", icons.Quote, false, false, func() { state.convertRenderedBlockKind(idx, markdownedit.Quote, 0) }},
+		{"转为任务列表", "Turn into Task Item", icons.ListTodo, false, false, func() { state.convertRenderedBlockKind(idx, markdownedit.ListItem, 2) }},
+		{"局部源码编辑", "Edit Block Source", icons.CodeXml, true, false, func() {
 			blk := state.parsed.Blocks[idx]
 			state.revealSourceLocation(blk.Start, blk.End, local("块级局部源码编辑", "Block source editor"))
 			state.focusRequest = blockDrawerInputID
 		}},
-		{"⌫ 删除此块", "Delete Block", func() { state.deleteRenderedBlockAt(idx) }},
+		{"删除此块", "Delete Block", icons.Trash2, false, true, func() { state.deleteRenderedBlockAt(idx) }},
 	}
 
-	const rowH = float32(28)
+	const rowH = float32(30)
+	const sepH = float32(7)
 	const pad = float32(6)
-	boxW := float32(176)
-	boxH := float32(len(actions))*rowH + 2*pad
+	divCount := 0
+	for _, act := range actions {
+		if act.dividerTop {
+			divCount++
+		}
+	}
+	boxW := float32(196)
+	boxH := float32(len(actions))*rowH + float32(divCount)*sepH + 2*pad
 	x := max(viewport.X+8, min(state.gutter.menuAnchor.Right()+6, viewport.Right()-boxW-8))
 	y := max(viewport.Y+topBarHeight+6, min(state.gutter.menuAnchor.Y, viewport.Bottom()-boxH-12))
 	box := ui.Rect{X: x, Y: y, Width: boxW, Height: boxH}
@@ -269,18 +353,43 @@ func (state *model) paintGutterBlockMenu(canvas *gfx.Canvas, palette colors, vie
 		return
 	}
 	paintPopoverSurface(canvas, palette, box)
+	curY := box.Y + pad
 	for i, act := range actions {
-		row := ui.Rect{X: box.X + pad, Y: box.Y + pad + float32(i)*rowH, Width: box.Width - 2*pad, Height: rowH - 2}
+		if act.dividerTop {
+			canvas.Fill(ui.Rect{X: box.X + pad + 4, Y: curY + 3, Width: box.Width - 2*(pad+4), Height: 1}, palette.border)
+			curY += sepH
+		}
+		row := ui.Rect{X: box.X + pad, Y: curY, Width: box.Width - 2*pad, Height: rowH - 2}
+		curY += rowH
 		id := gutterMenuActionIDs.At(i)
+		hovered := canvas.Hovered() == id
 		fg := palette.ink
-		if i == len(actions)-1 {
-			fg = palette.danger
+		iconCol := palette.inkSecondary
+		if act.danger {
+			fg, iconCol = palette.danger, palette.danger
 		}
-		if canvas.Hovered() == id {
-			canvas.Rounded(row, radiusSM, palette.hover)
+		if hovered {
+			hoverFill := palette.hover
+			if act.danger {
+				hoverFill = palette.dangerBg
+			}
+			canvas.Rounded(row, radiusSM, hoverFill)
+			if !act.danger {
+				iconCol = palette.ink
+			}
 		}
+		const iconSize = float32(14.5)
+		canvas.DrawIcon(act.icon, ui.Rect{
+			X:      row.X + 8,
+			Y:      row.Y + (row.Height-iconSize)/2,
+			Width:  iconSize,
+			Height: iconSize,
+		}, iconCol)
 		lbl := local(act.zh, act.en)
-		canvas.Label(ellipsize(canvas, lbl, row.Width-16, 12), ui.Rect{X: row.X + 8, Y: row.Y, Width: row.Width - 16, Height: row.Height}, gfx.TextStyle{Size: 12, Color: fg})
+		textX := row.X + 30
+		textW := max(0, row.Right()-8-textX)
+		fontSize := palette.textSize(12.5)
+		canvas.Label(ellipsize(canvas, lbl, textW, fontSize), ui.Rect{X: textX, Y: row.Y, Width: textW, Height: row.Height}, gfx.TextStyle{Size: fontSize, Weight: gfx.WeightRegular, Color: fg})
 		canvas.HitWithOptions(id, row, lbl, gfx.HitOptions{Role: gfx.RoleButton})
 		if canvas.Clicked(id) {
 			fn := act.run

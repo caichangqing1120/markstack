@@ -193,6 +193,7 @@ func TestRenderedFormatHistoryKeepsItsOwnVisibleSelection(test *testing.T) {
 					test.Run(fmt.Sprintf("%s/backward-%v/dark-%v/width-%d", scenario.name, backward, dark, width), func(context *testing.T) {
 						source := "<!-- untouched -->\n\n" + body + "\n\nTail **keep** &amp; <!-- opaque -->\n"
 						state, driver, filename, original := renderedSourceCollisionFixture(context, source, dark, width)
+						enableOptionalFormatBar(context, state, driver)
 						clickID(context, driver, renderedRows.At(1))
 						target := text.Range{Start: 1, End: 3}
 						if scenario.whole {
@@ -246,6 +247,7 @@ func TestRenderedFormatHistoryRetainsRepeatedTransactionsAndEarlierTyping(test *
 				test.Run(fmt.Sprintf("backward-%v/dark-%v/width-%d", backward, dark, width), func(context *testing.T) {
 					source := "<!-- untouched -->\n\n" + body + "\n\nTail **keep** &amp; <!-- opaque -->\n"
 					state, driver, filename, original := renderedSourceCollisionFixture(context, source, dark, width)
+					enableOptionalFormatBar(context, state, driver)
 					clickID(context, driver, renderedRows.At(1))
 					if err := driver.Type("P"); err != nil {
 						context.Fatal(err)
@@ -342,6 +344,7 @@ func TestRenderedFormatHistoryOrdersRepeatedStatesAndLaterTyping(test *testing.T
 						const body = "abcd"
 						source := "<!-- untouched -->\n\n" + body + "\n\nTail **keep** &amp; <!-- opaque -->\n"
 						state, driver, filename, original := renderedSourceCollisionFixture(context, source, dark, width)
+						enableOptionalFormatBar(context, state, driver)
 						clickID(context, driver, renderedRows.At(1))
 						if err := driver.Type("P"); err != nil {
 							context.Fatal(err)

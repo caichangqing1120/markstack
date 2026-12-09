@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/icons"
 	"markstack/internal/markdownsyntax"
 )
 
@@ -121,19 +122,41 @@ func (card *markdownCardLayout) readingText() string {
 	return strings.Join(parts, "\n")
 }
 
+func calloutSemanticIcon(card *markdownCardLayout) gfx.Icon {
+	if card.metadata {
+		return icons.FileText
+	}
+	switch card.glyph {
+	case "✦":
+		return icons.Sparkles
+	case "◆":
+		return icons.BookMarked
+	case "⚠", "!":
+		return icons.TriangleAlert
+	default:
+		return icons.Info
+	}
+}
+
 func (card *markdownCardLayout) paint(canvas *gfx.Canvas, view *previewView, block *previewBlock, paint components.MarkdownPaint, editing bool, appearance markdownAppearance, selection *base.TextRange) {
 	if card.paintExtended(canvas, view, block, paint, editing, appearance) {
 		return
 	}
 	box := ui.Rect{X: paint.X, Y: paint.Y, Width: block.width, Height: block.height}
-	fill := appearance.palette.background.Mix(card.accent, .09)
-	canvas.RoundedBorder(box, 8, 1, fill.Mix(card.accent, .21), fill)
-	canvas.Clip(ui.Rect{X: box.X, Y: box.Y, Width: 4, Height: box.Height})
-	canvas.Rounded(box, 8, card.accent)
-	canvas.Unclip()
-	badge := ui.Rect{X: box.X + markdownCardInset, Y: box.Y + 8, Width: 19, Height: 19}
-	canvas.Rounded(badge, 5, fill.Mix(card.accent, .16))
-	canvas.LabelCenter(card.glyph, badge, gfx.TextStyle{Size: 12, Weight: gfx.WeightBold, Color: card.accent})
+	tintMix := float32(0.065)
+	borderMix := float32(0.19)
+	if view != nil && view.night {
+		tintMix = 0.11
+		borderMix = 0.25
+	}
+	fill := appearance.palette.background.Mix(card.accent, tintMix)
+	border := appearance.palette.background.Mix(card.accent, borderMix)
+	canvas.RoundedBorder(box, 10, 1, border, fill)
+
+	const iconSize = float32(15)
+	iconRect := ui.Rect{X: box.X + markdownCardInset, Y: box.Y + 9.5, Width: iconSize, Height: iconSize}
+	canvas.DrawIcon(calloutSemanticIcon(card), iconRect, card.accent)
+
 	rightReserve := float32(32)
 	if !card.metadata && view != nil && view.mode == renderedMode && view.hooks.onEditCardSource != nil && !editing {
 		// Dialect callouts (::: tip / !!! warning) are non-mapped read-only blocks; offer one-click local source editing.
@@ -143,9 +166,9 @@ func (card *markdownCardLayout) paint(canvas *gfx.Canvas, view *previewView, blo
 			paintCardEditSourceButton(canvas, view, card.blockIndex, ui.Rect{X: box.Right() - 56, Y: box.Y + 6, Width: 46, Height: 22}, card.label, card.blockStart, card.blockEnd, appearance, view.hooks.onEditCardSource)
 		}
 	}
-	label := ui.Rect{X: badge.X + 25, Y: box.Y + 7, Width: max(0, box.Width-markdownCardInset-rightReserve), Height: 22}
+	label := ui.Rect{X: iconRect.X + iconSize + 8, Y: box.Y + 6, Width: max(0, box.Width-(markdownCardInset+iconSize+8)-rightReserve), Height: 22}
 	canvas.Clip(label)
-	canvas.Label(card.label, label, gfx.TextStyle{Size: 13, Weight: gfx.WeightBold, Color: card.accent})
+	canvas.Label(card.label, label, gfx.TextStyle{Size: 13, Weight: gfx.WeightSemibold, Color: card.accent})
 	canvas.Unclip()
 	if editing {
 		return

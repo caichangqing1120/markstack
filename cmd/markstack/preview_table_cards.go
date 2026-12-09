@@ -226,23 +226,61 @@ func (table *previewTable) paintFindMatch(canvas *gfx.Canvas, paint components.M
 }
 
 func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPaint, skip int, appearance markdownAppearance, linkOffset int, selected bool) {
+	var totalHeight float32
+	for _, h := range table.rows {
+		totalHeight += h
+	}
+	if table.width <= 0 || totalHeight <= 0 {
+		return
+	}
 	fullSelection := false
 	if selected {
 		visibleLength := table.visibleLength()
 		fullSelection = paint.Selection.Anchor == 0 && paint.Selection.Focus >= visibleLength && visibleLength > 0
 	}
+	outerBox := ui.Rect{X: paint.X, Y: paint.Y, Width: table.width, Height: totalHeight}
+	canvas.RoundedBorder(outerBox, 8, 1, paint.Look.Line, appearance.palette.background)
+	innerBox := outerBox.Inset(gfx.All(1))
+	if innerBox.Width <= 0 || innerBox.Height <= 0 {
+		return
+	}
+
 	var offsetY float32
 	visibleOffset := 0
 	for row, height := range table.rows {
-		if row%2 == 0 {
-			fill := appearance.tableStripe
-			if row == 0 {
-				fill = appearance.tableHeader
+		if row == 0 {
+			rowH := max(0, height-1)
+			if len(table.rows) == 1 {
+				rowH = max(0, height-2)
 			}
-			canvas.Fill(ui.Rect{X: paint.X, Y: paint.Y + offsetY, Width: table.width, Height: height}, fill)
+			canvas.Rounded(ui.Rect{X: paint.X + 1, Y: paint.Y + 1, Width: innerBox.Width, Height: rowH}, 7, appearance.tableHeader)
+			if len(table.rows) > 1 && rowH > 7 {
+				canvas.Fill(ui.Rect{X: paint.X + 1, Y: paint.Y + 1 + rowH - 7, Width: innerBox.Width, Height: 7}, appearance.tableHeader)
+			}
+		} else if row%2 == 0 {
+			if row == len(table.rows)-1 {
+				rowH := max(0, height-1)
+				canvas.Rounded(ui.Rect{X: paint.X + 1, Y: paint.Y + offsetY, Width: innerBox.Width, Height: rowH}, 7, appearance.tableStripe)
+				if rowH > 7 {
+					canvas.Fill(ui.Rect{X: paint.X + 1, Y: paint.Y + offsetY, Width: innerBox.Width, Height: 7}, appearance.tableStripe)
+				}
+			} else {
+				canvas.Fill(ui.Rect{X: paint.X + 1, Y: paint.Y + offsetY, Width: innerBox.Width, Height: height}, appearance.tableStripe)
+			}
 		}
 		if fullSelection {
-			canvas.Fill(ui.Rect{X: paint.X, Y: paint.Y + offsetY, Width: table.width, Height: height}, paint.Look.Selection)
+			selY, selH := paint.Y+offsetY, height
+			if row == 0 {
+				selY, selH = paint.Y+1, max(0, height-1)
+			}
+			if row == len(table.rows)-1 {
+				selH = max(0, selH-1)
+			}
+			if row == 0 || row == len(table.rows)-1 {
+				canvas.Rounded(ui.Rect{X: paint.X + 1, Y: selY, Width: innerBox.Width, Height: selH}, 7, paint.Look.Selection)
+			} else {
+				canvas.Fill(ui.Rect{X: paint.X + 1, Y: selY, Width: innerBox.Width, Height: selH}, paint.Look.Selection)
+			}
 		}
 		var offsetX float32
 		for column, width := range table.columns {
@@ -292,14 +330,16 @@ func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPa
 			offsetX += width
 		}
 		offsetY += height
-		canvas.Fill(ui.Rect{X: paint.X, Y: paint.Y + offsetY - 1, Width: table.width, Height: 1}, paint.Look.Line)
+		if row+1 < len(table.rows) {
+			canvas.Fill(ui.Rect{X: paint.X + 1, Y: paint.Y + offsetY - 1, Width: innerBox.Width, Height: 1}, paint.Look.Line)
+		}
 	}
-	canvas.Fill(ui.Rect{X: paint.X, Y: paint.Y, Width: table.width, Height: 1}, paint.Look.Line)
-	canvas.Fill(ui.Rect{X: paint.X, Y: paint.Y, Width: 1, Height: offsetY}, paint.Look.Line)
 	var right float32
-	for _, column := range table.columns {
+	for colIdx, column := range table.columns {
 		right += column
-		canvas.Fill(ui.Rect{X: paint.X + right - 1, Y: paint.Y, Width: 1, Height: offsetY}, paint.Look.Line)
+		if colIdx+1 < len(table.columns) {
+			canvas.Fill(ui.Rect{X: paint.X + right - 1, Y: paint.Y + 1, Width: 1, Height: innerBox.Height}, paint.Look.Line)
+		}
 	}
 }
 

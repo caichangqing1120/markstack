@@ -45,6 +45,7 @@ func TestRenderedFormattingKeepsPendingComposition(test *testing.T) {
 			for _, preedit := range []string{"ni", ""} {
 				test.Run(fmt.Sprintf("%s/dirty-%v/preedit-%q", command.name, dirty, preedit), func(context *testing.T) {
 					state, driver, filename, original := renderedSourceCollisionFixture(context, "# Title\n\nabc\n\nTail\n", false, 1200)
+					enableOptionalFormatBar(context, state, driver)
 					clickID(context, driver, renderedRows.At(1))
 					if dirty {
 						if err := driver.Type("Q"); err != nil {
@@ -163,6 +164,7 @@ func TestRenderedLinkFormatKeepsURLComposition(test *testing.T) {
 	} {
 		test.Run(target.name, func(context *testing.T) {
 			state, driver, filename, original := renderedSourceCollisionFixture(context, "# Title\n\nabc\n\nTail\n", false, 1200)
+			enableOptionalFormatBar(context, state, driver)
 			clickID(context, driver, renderedRows.At(1))
 			clickID(context, driver, linkBlockID)
 			if err := driver.Type("https://example."); err != nil {

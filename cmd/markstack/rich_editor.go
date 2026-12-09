@@ -614,3 +614,124 @@ func (state *model) virtualListRow() bool {
 	rich := &state.rich
 	return rich.active && rich.virtual && rich.block.Kind == markdownedit.ListItem && rich.input.String() == "" && rich.index < len(state.parsed.Blocks) && state.parsed.Blocks[rich.index].Kind == markdown.Item && renderedPlain(&state.parsed, rich.index) == ""
 }
+
+func syncPendingRenderedForSelection(state *model) {
+	current := state.session.Current()
+	rich := &state.rich
+	if current == nil || !rich.active || rich.input == nil {
+		return
+	}
+	if rich.documentID == current.ID && rich.source == current.Text() && !rich.imeState.pendingCross && rich.input.String() != rich.block.Visible {
+		if _, composing := rich.input.Composition(); !composing {
+			var err error
+			if rich.virtual {
+				_, err = virtualBlockSource(rich, rich.input.String())
+			} else {
+				_, err = rich.replaceVisible(rich.input.String())
+			}
+			if err == nil {
+				sel := rich.input.Selection()
+				backward := rich.input.Caret() == sel.Start
+				state.syncRendered(current)
+				if state.rich.active && state.rich.input != nil {
+					restoreRenderedInputSelection(state.rich.input, sel, backward)
+				}
+			}
+		}
+	}
+	state.prepareInlineShortcut()
+}
+
+func tryRenderedSelectionSmartWrap(state *model, event app.TextEvent) (app.TextState, bool) {
+	current := state.session.Current()
+	rich := &state.rich
+	if current == nil || current.ReadOnly() || current.Kind != workspace.MarkdownKind ||
+		state.mode != renderedMode || !rich.active || rich.input == nil ||
+		rich.block.IsCard() || rich.virtualBlock.literal || rich.revealState.active != nil || state.slash.documentID != 0 {
+		return app.TextState{}, false
+	}
+	if _, composing := rich.input.Composition(); composing || !state.pendingFormatCompositionFocus().IsZero() {
+		return app.TextState{}, false
+	}
+	if event.Kind != app.TextInsert && event.Kind != app.TextPaste {
+		return app.TextState{}, false
+	}
+	sel := rich.input.Selection()
+	if event.HasReplacement && (event.Replacement.Start != sel.Start || event.Replacement.End != sel.End) {
+		return app.TextState{}, false
+	}
+	if sel.Start == sel.End {
+		return app.TextState{}, false
+	}
+	lo, hi := min(sel.Start, sel.End), max(sel.Start, sel.End)
+	val := rich.input.String()
+	loByte, hiByte := byteOffsetOfRune(val, lo), byteOffsetOfRune(val, hi)
+	if loByte < 0 || hiByte > len(val) || loByte >= hiByte {
+		return app.TextState{}, false
+	}
+	selected := val[loByte:hiByte]
+	if strings.TrimSpace(selected) == "" || strings.ContainsAny(selected, "\r\n") {
+		return app.TextState{}, false
+	}
+
+	switch event.Kind {
+	case app.TextInsert:
+		var wrapCmd formatCommand
+		switch event.Text {
+		case "*":
+			wrapCmd = cmdItalic
+		case "`":
+			wrapCmd = cmdInlineCode
+		case "~":
+			wrapCmd = cmdStrike
+		case "=":
+			wrapCmd = cmdHighlight
+		default:
+			return app.TextState{}, false
+		}
+		syncPendingRenderedForSelection(state)
+		if !state.rich.active || state.rich.input == nil || state.rich.input.Selection().Start == state.rich.input.Selection().End {
+			return app.TextState{}, false
+		}
+		beforeSource := current.Text()
+		prevMessage := state.message
+		if !state.runRenderedInline(wrapCmd) || current.Text() == beforeSource {
+			state.message = prevMessage
+			return app.TextState{}, false
+		}
+		next := renderedInputState(state.rich.input)
+		next.Redraw = true
+		return next, true
+
+	case app.TextPaste:
+		clip := strings.TrimSpace(event.Text)
+		lower := strings.ToLower(clip)
+		if !(strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) ||
+			strings.ContainsAny(clip, " \t\r\n") || !markdownedit.SafeLinkURL(clip) {
+			return app.TextState{}, false
+		}
+		syncPendingRenderedForSelection(state)
+		if !state.rich.active || state.rich.input == nil || state.rich.input.Selection().Start == state.rich.input.Selection().End {
+			return app.TextState{}, false
+		}
+		srcSel, ok := state.renderedInlineSelection(false)
+		if !ok || srcSel.Anchor == srcSel.Head {
+			return app.TextState{}, false
+		}
+		beforeSource := current.Text()
+		res := command.SetLink([]byte(beforeSource), srcSel, clip, current.Newline())
+		if res.Err != nil || len(res.Patches) == 0 {
+			return app.TextState{}, false
+		}
+		prevMessage := state.message
+		state.commitRenderedInline(srcSel, res, true)
+		if current.Text() == beforeSource {
+			state.message = prevMessage
+			return app.TextState{}, false
+		}
+		next := renderedInputState(state.rich.input)
+		next.Redraw = true
+		return next, true
+	}
+	return app.TextState{}, false
+}

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/vivaui/viva/app"
@@ -58,7 +57,9 @@ func (state *model) formatControlCompositionFocus(target gfx.ID) gfx.ID {
 	_, codeExit := target.In(codeExitButtons)
 	_, codeLines := target.In(codeLineNumberButtons)
 	_, codeWrap := target.In(codeWrapButtons)
-	if heading || structure || table || task || codeLanguage || codeSuggestion || codeCopy || codeExit || codeLines || codeWrap {
+	_, selFormat := target.In(selectionFormatButtons)
+	_, selHeading := target.In(selectionHeadingButtons)
+	if heading || structure || table || task || codeLanguage || codeSuggestion || codeCopy || codeExit || codeLines || codeWrap || selFormat || selHeading {
 		return state.pendingFormatCompositionFocus()
 	}
 	return gfx.ID{}
@@ -80,103 +81,63 @@ func (state *model) paintHeadingToolbar(canvas *gfx.Canvas, theme ui.Theme, pale
 		return
 	}
 	if state.chrome.linkOpen && state.sourceLink.context != nil {
-		bounds.Y += 36
-		state.paintLinkInput(canvas, theme, palette, bounds)
+		state.paintLinkInput(canvas, theme, palette, floatingLinkAnchorBounds(state, bounds))
 		return
 	}
 	if state.chrome.linkOpen && state.sourceLink.document != nil {
 		if state.sourceLink.document == state.session.Current() && state.sourceRect.Width > 0 {
-			source := state.sourceRect
-			source.Y += 36
-			state.paintLinkInput(canvas, theme, palette, source)
+			state.paintLinkInput(canvas, theme, palette, floatingLinkAnchorBounds(state, state.sourceRect))
 		} else {
 			state.chrome.linkOpen, state.sourceLink = false, sourceLinkSelection{}
 		}
 		return
 	}
-	if state.mode != renderedMode || !state.rich.active || state.rich.virtual || state.find.open || state.rich.block.Kind != markdownedit.Heading && state.rich.block.Kind != markdownedit.Paragraph && state.rich.block.Kind != markdownedit.Quote && state.rich.block.Kind != markdownedit.ListItem {
+	if state.mode != renderedMode || !state.rich.active || state.rich.virtual && state.rich.input.String() != "" || state.find.open || state.rich.block.Kind != markdownedit.Heading && state.rich.block.Kind != markdownedit.Paragraph && state.rich.block.Kind != markdownedit.Quote && state.rich.block.Kind != markdownedit.ListItem {
 		state.chrome.headingMenuOpen = false
 		state.chrome.linkOpen = false
 		return
 	}
-	if source := state.session.Current().Text(); state.rich.block.Kind == markdownedit.Paragraph {
-		block := state.rich.block
-		value := source[block.Start:block.End]
-		selection := state.rich.input.Selection()
-		selected := selection.Start != selection.End
-		if selected || value == block.Visible || value == "**"+block.Visible+"**" {
-			label := "加粗整段"
-			if selected {
-				label = "加粗选区"
-			}
-			labeledButton(canvas, boldBlockID, "B", label, ui.Rect{X: bounds.X + bounds.Width - 72, Y: bounds.Y + 6, Width: 25, Height: 25}, !selected && value != block.Visible, palette, state.applyBoldBlock)
-		}
-		if selected || value == block.Visible || value == "*"+block.Visible+"*" || value == "_"+block.Visible+"_" {
-			label := "斜体整段"
-			if selected {
-				label = "斜体选区"
-			}
-			labeledButton(canvas, italicBlockID, "I", label, ui.Rect{X: bounds.X + bounds.Width - 102, Y: bounds.Y + 6, Width: 25, Height: 25}, !selected && value != block.Visible, palette, state.applyItalicBlock)
-		}
-		if selected || value == block.Visible || value == "~~"+block.Visible+"~~" {
-			label := "删除线整段"
-			if selected {
-				label = "删除线选区"
-			}
-			labeledButton(canvas, strikeBlockID, "S", label, ui.Rect{X: bounds.X + bounds.Width - 132, Y: bounds.Y + 6, Width: 25, Height: 25}, !selected && value != block.Visible, palette, state.applyStrikeBlock)
-		}
-		if selected || value == block.Visible {
-			label := "链接整段"
-			if selected {
-				label = "链接选区"
-			}
-			labeledButton(canvas, linkBlockID, "链接", label, ui.Rect{X: bounds.X + bounds.Width - 190, Y: bounds.Y + 6, Width: 53, Height: 25}, state.chrome.linkOpen, palette, func() {
-				if state.refuseComposingFormat() {
-					return
-				}
-				if state.chrome.linkOpen {
-					state.chrome.linkOpen = false
-				} else {
-					state.openLinkEditor()
-				}
-			})
-		}
-	}
-	trigger := ui.Rect{X: bounds.X + bounds.Width - 28, Y: bounds.Y + 6, Width: 24, Height: 25}
-	labeledButton(canvas, headingMenuID, "H", "标题级别", trigger, state.chrome.headingMenuOpen, palette, func() {
-		if state.refuseComposingFormat() {
-			return
-		}
-		state.chrome.headingMenuOpen = !state.chrome.headingMenuOpen
-		state.chrome.linkOpen = false
-	})
+	state.chrome.headingMenuOpen = false
 	if state.chrome.linkOpen {
-		bounds.Y += 36
-		state.paintLinkInput(canvas, theme, palette, bounds)
+		state.paintLinkInput(canvas, theme, palette, floatingLinkAnchorBounds(state, bounds))
 	}
-	if !state.chrome.headingMenuOpen {
-		return
+}
+
+func floatingLinkAnchorBounds(state *model, bounds ui.Rect) ui.Rect {
+	width := min(float32(328), bounds.Width-16)
+	if width <= 0 {
+		return bounds
 	}
-	canvas.PushLayer(layerInlinePopover)
-	box := ui.Rect{X: trigger.X - 84, Y: trigger.Y + 29, Width: 110, Height: 373}
-	canvas.RoundedBorder(box, 5, 1, palette.border, palette.background)
-	for level := 0; level <= 6; level++ {
-		caption := "正文"
-		if level > 0 {
-			caption = "H" + strconv.Itoa(level)
+	var caret ui.Rect
+	var hasCaret bool
+	if state.mode == renderedMode && state.rich.active {
+		if c, ok := state.rich.CaretBounds(); ok && contains(bounds, ui.Point{X: c.X, Y: c.Y}) {
+			caret, hasCaret = c, true
+		} else if state.rich.rect.Width > 0 {
+			caret = ui.Rect{
+				X:      state.rich.rect.X + min(120, state.rich.rect.Width/2),
+				Y:      state.rich.rect.Y,
+				Width:  1,
+				Height: min(28, state.rich.rect.Height),
+			}
+			hasCaret = true
 		}
-		chosen := level
-		button(canvas, headingLevels.At(level), caption, ui.Rect{X: box.X + 5, Y: box.Y + 5 + float32(level)*28, Width: box.Width - 10, Height: 27}, false, palette, func() {
-			state.applyHeadingLevel(chosen)
-		})
+	} else if (state.mode == editMode || state.mode == splitMode) && state.sourceRect.Width > 0 {
+		if c, ok := state.source.CaretBounds(); ok && contains(state.sourceRect, ui.Point{X: c.X, Y: c.Y}) {
+			caret, hasCaret = c, true
+		}
 	}
-	for index, caption := range []string{"引用", "无序列表", "有序列表", "任务列表", "代码块", "插入表格"} {
-		chosen := index
-		button(canvas, blockFormats.At(index), caption, ui.Rect{X: box.X + 5, Y: box.Y + 201 + float32(index)*28, Width: box.Width - 10, Height: 27}, false, palette, func() {
-			state.applyBlockFormat(chosen)
-		})
+	if !hasCaret {
+		out := bounds
+		out.Y += 12
+		return out
 	}
-	canvas.PopLayer()
+	boxX := max(bounds.X+8, min(caret.X-width/2, bounds.X+bounds.Width-width-12))
+	boxY := caret.Y + caret.Height + 8
+	if boxY+44 > bounds.Y+bounds.Height-6 {
+		boxY = max(bounds.Y+6, caret.Y-44-8)
+	}
+	return ui.Rect{X: boxX + 12 - 16, Y: boxY - 6, Width: width + 16, Height: 50}
 }
 
 func (state *model) applyBlockFormat(option int) {

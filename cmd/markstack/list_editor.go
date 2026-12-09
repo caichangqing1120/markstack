@@ -52,7 +52,11 @@ func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui
 		}
 		layout := state.preview.blocks[task.index]
 		indent := float32(state.parsed.Blocks[task.index].Level) * 20
-		marker := ui.Rect{X: x + indent, Y: y + layout.top, Width: 24, Height: 26}
+		lineH := layout.lineHeight
+		if lineH <= 0 {
+			lineH = 26
+		}
+		marker := ui.Rect{X: x + indent, Y: y + layout.top, Width: 24, Height: max(24, lineH)}
 		if marker.Y+marker.Height <= clip.Y || marker.Y >= clip.Y+clip.Height {
 			continue
 		}
@@ -61,12 +65,19 @@ func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui
 			fillBg = state.preview.appearance.palette.background
 		}
 		canvas.Fill(marker, fillBg)
-		glyph := "☐"
-		if task.checked {
-			glyph = "☑"
+		id := taskChecks.At(task.index)
+		const boxSize = float32(16)
+		box := ui.Rect{
+			X:      marker.X + (marker.Width-boxSize)/2,
+			Y:      marker.Y + (lineH-boxSize)/2,
+			Width:  boxSize,
+			Height: boxSize,
 		}
-		canvas.LabelCenter(glyph, marker, gfx.TextStyle{Size: 17, Color: palette.ink})
-		canvas.HitWithOptions(taskChecks.At(task.index), marker, task.label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: task.checked})
+		paintTaskCheckboxBadge(canvas, box, task.checked, canvas.Hovered() == id, palette)
+		if canvas.FocusVisible() == id {
+			canvas.RoundedBorder(box.Inset(gfx.All(-2)), 6.5, 1.5, palette.accent, ui.Color{})
+		}
+		canvas.HitWithOptions(id, marker, task.label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: task.checked})
 	}
 }
 

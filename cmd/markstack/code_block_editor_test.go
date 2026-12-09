@@ -673,7 +673,8 @@ func TestRenderedFencedCodeActiveSurfaceKeepsReadingPalette(t *testing.T) {
 	bounds := state.previewRect
 	left, width := state.markdownColumn(bounds)
 	top := bounds.Y + 46 - state.previewScroll + state.preview.blocks[0].top
-	appearance := referenceMarkdownColors(state.dark)
+	_, pal := state.look()
+	appearance := state.markdownAppearance(pal)
 	border, fill := false, false
 	for _, primitive := range driver.Snapshot().Primitives {
 		if primitive.Kind != app.RectanglePrimitive || primitive.Bounds.X < left-1 || primitive.Bounds.X > left+1 || primitive.Bounds.Y < top-1 || primitive.Bounds.Y > top+1 || primitive.Bounds.Width < width-2 || primitive.Bounds.Height < state.preview.blocks[0].height-2 {
@@ -694,6 +695,7 @@ func TestRenderedFencedCodeInsertionThenBodyTypingStaysRendered(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, driver := testDriver(t)
+	state.preferences.HideFormatBar = false
 	state.openFile(path)
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(1))

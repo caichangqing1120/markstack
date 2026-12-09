@@ -6,9 +6,36 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
+
+func formatToolbarTestDriver(t *testing.T) (*model, *app.Driver) {
+	t.Helper()
+	state, driver := testDriver(t)
+	state.preferences.HideFormatBar = false
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	return state, driver
+}
+
+func TestRenderedHiddenFormatBarOmitsParagraphCornerClutter(t *testing.T) {
+	state, driver := testDriver(t)
+	if !state.preferences.HideFormatBar {
+		t.Fatal("expected HideFormatBar == true by default in v1.2.7")
+	}
+	state.session.Current().Replace("# Title\n\nBody\n")
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(1))
+	for _, id := range []gfx.ID{boldBlockID, italicBlockID, strikeBlockID, linkBlockID, headingMenuID} {
+		if m3HasHit(driver, id) {
+			t.Fatalf("unexpected static/corner format button %v visible while HideFormatBar == true", id)
+		}
+	}
+}
 
 func TestRenderedHeadingMenuChangesOnlySelectedBlock(t *testing.T) {
 	for level := 1; level <= 6; level++ {
@@ -18,7 +45,7 @@ func TestRenderedHeadingMenuChangesOnlySelectedBlock(t *testing.T) {
 			if err := os.WriteFile(path, source, 0644); err != nil {
 				t.Fatal(err)
 			}
-			state, driver := testDriver(t)
+			state, driver := formatToolbarTestDriver(t)
 			state.openFile(path)
 			if err := driver.Resize(1201, 780); err != nil {
 				t.Fatal(err)
@@ -47,7 +74,7 @@ func TestRenderedHeadingMenuCanReturnToParagraphAndUndo(t *testing.T) {
 	if err := os.WriteFile(path, []byte("# Title\n\n## Body\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.openFile(path)
 	if err := driver.Resize(1201, 780); err != nil {
 		t.Fatal(err)
@@ -70,7 +97,7 @@ func TestRenderedHeadingMenuCanReturnToParagraphAndUndo(t *testing.T) {
 
 func TestRenderedHeadingMenuDoesNotCoverActiveHeading(t *testing.T) {
 	for _, width := range []int{740, 1200} {
-		state, driver := testDriver(t)
+		state, driver := formatToolbarTestDriver(t)
 		state.session.Current().Replace("# 墨栈\n\n正文\n")
 		if err := driver.Resize(width, 780); err != nil {
 			t.Fatal(err)
@@ -98,7 +125,7 @@ func TestRenderedHeadingMenuDoesNotCoverActiveHeading(t *testing.T) {
 }
 
 func TestRenderedHeadingMenuEscapeReturnsToEditor(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.session.Current().Replace("# Title\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -115,7 +142,7 @@ func TestRenderedHeadingMenuEscapeReturnsToEditor(t *testing.T) {
 }
 
 func TestRenderedHeadingMenuClosesOnAnotherBlock(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.session.Current().Replace("# Title\n\nBody\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -127,7 +154,7 @@ func TestRenderedHeadingMenuClosesOnAnotherBlock(t *testing.T) {
 }
 
 func TestRenderedHeadingMenuClosesOnBlankClick(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.session.Current().Replace("# Title\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -145,7 +172,7 @@ func TestRenderedWholeParagraphBoldTogglesWithoutRewritingOtherBytes(t *testing.
 	if err := os.WriteFile(path, []byte("\xef\xbb\xbf# Title\r\n\r\nBody\r\n\r\nTail\r\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.openFile(path)
 	if err := driver.Resize(1201, 780); err != nil {
 		t.Fatal(err)
@@ -180,7 +207,7 @@ func TestRenderedWholeParagraphBoldTogglesWithoutRewritingOtherBytes(t *testing.
 }
 
 func TestRenderedWholeParagraphItalicTogglesAndRemainsEditable(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.session.Current().Replace("# Title\n\nBody\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(1))
@@ -205,7 +232,7 @@ func TestRenderedWholeParagraphLinkAppliesSafeURL(t *testing.T) {
 	if err := os.WriteFile(path, []byte("\xef\xbb\xbf# Title\r\n\r\nBody\r\n\r\nTail\r\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.openFile(path)
 	if err := driver.Resize(1201, 780); err != nil {
 		t.Fatal(err)
@@ -236,7 +263,7 @@ func TestRenderedWholeParagraphLinkAppliesSafeURL(t *testing.T) {
 }
 
 func TestRenderedLinkRejectsUnsafeAddressAndCanCancel(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.session.Current().Replace("Body\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -296,7 +323,7 @@ func TestRenderedWholeBlockFormattingShortcuts(t *testing.T) {
 }
 
 func TestNewParagraphSupportsFormattingShortcut(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.session.Current().Replace("Body\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -326,7 +353,7 @@ func TestNewParagraphSupportsFormattingShortcut(t *testing.T) {
 }
 
 func TestRenderedSelectedBoldKeepsMixedParagraphEditable(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.session.Current().Replace("before after\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -346,7 +373,7 @@ func TestRenderedSelectedBoldKeepsMixedParagraphEditable(t *testing.T) {
 }
 
 func TestRenderedTypingThenBoldUndoKeepsDocumentHistory(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.session.Current().Replace("Body\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -406,7 +433,7 @@ func TestRenderedFormatCrossStyleSelectionMergesSourceMarkers(t *testing.T) {
 }
 
 func TestRenderedSelectedBoldUndoRedoKeepsRenderedView(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.session.Current().Replace("before after\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -431,7 +458,7 @@ func TestRenderedSelectedBoldUndoRedoKeepsRenderedView(t *testing.T) {
 }
 
 func TestRenderedLinkSelectionPreservesBoldAndDestination(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.session.Current().Replace("before **bold** after\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -453,7 +480,7 @@ func TestRenderedLinkSelectionPreservesBoldAndDestination(t *testing.T) {
 }
 
 func TestRenderedSelectedStrikethroughRemainsRendered(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.session.Current().Replace("before after\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -479,7 +506,7 @@ func TestRenderedBlockMenuSwitchesQuoteAndListMarkers(t *testing.T) {
 	if err := os.WriteFile(path, []byte("\xef\xbb\xbf# Title\r\n\r\nBody\r\n\r\nTail\r\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.openFile(path)
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
@@ -519,7 +546,7 @@ func TestRenderedBlockMenuCreatesTaskAndTogglesCheckbox(t *testing.T) {
 	if err := os.WriteFile(path, []byte("\xef\xbb\xbf# Title\r\n\r\nBody\r\n\r\nTail\r\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.openFile(path)
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
@@ -546,7 +573,7 @@ func TestRenderedBlockMenuCreatesTaskAndTogglesCheckbox(t *testing.T) {
 }
 
 func TestRenderedCodeBlockCommandKeepsOtherSourceAndUndo(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	source := "# Title\n\nBody\n\nTail\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
@@ -569,7 +596,7 @@ func TestRenderedTableCommandInsertsAfterParagraphWithoutRewritingIt(t *testing.
 	if err := os.WriteFile(path, []byte("# Title\r\n\r\nBody\r\n\r\nTail\r\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.openFile(path)
 	if err := driver.Resize(1201, 780); err != nil {
 		t.Fatal(err)
@@ -585,7 +612,7 @@ func TestRenderedTableCommandInsertsAfterParagraphWithoutRewritingIt(t *testing.
 }
 
 func TestRenderedWholeStrikethroughToggles(t *testing.T) {
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.session.Current().Replace("Body\n")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -652,7 +679,7 @@ func TestRenderedOrdinaryMarkdownSupportMatrix(t *testing.T) {
 			if err := os.WriteFile(path, []byte(test.source), 0644); err != nil {
 				t.Fatal(err)
 			}
-			state, driver := testDriver(t)
+			state, driver := formatToolbarTestDriver(t)
 			state.openFile(path)
 			if err := driver.Resize(1201, 780); err != nil {
 				t.Fatal(err)
@@ -698,7 +725,7 @@ func TestRenderedModeRoundTripKeepsOneDirtyDocumentThenSavesAndReopens(t *testin
 	if err := os.WriteFile(path, original, 0644); err != nil {
 		t.Fatal(err)
 	}
-	state, driver := testDriver(t)
+	state, driver := formatToolbarTestDriver(t)
 	state.openFile(path)
 	documentID := state.session.Current().ID
 	tabs := len(state.session.Tabs)

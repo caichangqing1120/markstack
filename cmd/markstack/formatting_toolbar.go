@@ -229,7 +229,11 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 		}
 	} else {
 		state.stats.updateSummary(source)
-		caretByte = state.stats.byteAt(current.Editor.Caret())
+		probeRune := current.Editor.Caret()
+		if edSel.Start != edSel.End {
+			probeRune = (edSel.Start + edSel.End) / 2
+		}
+		caretByte = state.stats.byteAt(probeRune)
 		start, end := formatLineStart(source, caretByte), formatLineEnd(source, caretByte)
 		if start <= end && end <= len(source) {
 			_, prefix, _ := splitFormatPrefix(source[start:end])

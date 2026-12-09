@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/icons"
 	"markstack/internal/vectorrender"
 	"sort"
 	"strconv"
@@ -304,21 +305,52 @@ func (view *previewView) Paint(canvas *gfx.Canvas, paint components.MarkdownPain
 }
 
 func paintCodeCard(canvas *gfx.Canvas, bounds ui.Rect, appearance markdownAppearance, active bool) {
+	const codeRadius = float32(10)
 	if active {
-		ring := ui.Rect{X: bounds.X - 2, Y: bounds.Y - 2, Width: bounds.Width + 4, Height: bounds.Height + 4}
-		canvas.Elevate(ring, 10, gfx.ShadowSM)
-		canvas.Rounded(ring, 10, appearance.palette.accent)
+		ring := ui.Rect{X: bounds.X - 1.5, Y: bounds.Y - 1.5, Width: bounds.Width + 3, Height: bounds.Height + 3}
+		canvas.Elevate(ring, codeRadius+1.5, gfx.ShadowXS)
+		canvas.Rounded(ring, codeRadius+1.5, appearance.palette.accent.WithAlpha(0.55))
 	}
-	canvas.RoundedBorder(bounds, 8, 1, appearance.codeBorder, appearance.codeFill)
-	strip := ui.Rect{X: bounds.X + 1, Y: bounds.Y + 1, Width: bounds.Width - 2, Height: codeHeaderHeight - 2}
-	canvas.Clip(strip)
-	canvas.Rounded(bounds.Inset(gfx.All(1)), 7, appearance.codeFill.Mix(appearance.palette.border, 0.23))
-	canvas.Unclip()
-	divider := appearance.codeBorder
-	if divider == appearance.codeFill {
-		divider = appearance.palette.border
+	canvas.RoundedBorder(bounds, codeRadius, 1, appearance.codeBorder, appearance.codeFill)
+	if active {
+		divider := appearance.codeBorder
+		if divider == appearance.codeFill {
+			divider = appearance.palette.border
+		}
+		canvas.Fill(ui.Rect{X: bounds.X + 1, Y: bounds.Y + codeHeaderHeight - 1, Width: max(0, bounds.Width-2), Height: 1}, divider.WithAlpha(0.55))
 	}
-	canvas.Fill(ui.Rect{X: bounds.X + 1, Y: bounds.Y + codeHeaderHeight - 1, Width: bounds.Width - 2, Height: 1}, divider)
+}
+
+func paintTaskCheckboxBadge(canvas *gfx.Canvas, box ui.Rect, checked, hovered bool, palette colors) {
+	const radius = float32(4.5)
+	if checked {
+		fill := palette.accent
+		if hovered {
+			fill = palette.accent.Mix(ui.RGB(255, 255, 255), 0.12)
+		}
+		canvas.Rounded(box, radius, fill)
+		canvas.DrawIcon(icons.Check, box.Inset(gfx.All(2.5)), ui.RGB(255, 255, 255))
+		return
+	}
+	borderCol := palette.borderControl
+	boxFill := palette.elevated
+	if hovered {
+		borderCol = palette.accent.WithAlpha(0.65)
+		boxFill = palette.elevated.Mix(palette.accent, 0.06)
+	}
+	canvas.RoundedBorder(box, radius, 1.35, borderCol, boxFill)
+}
+
+func (view *previewView) taskStatusAt(index int) (isTask, checked bool) {
+	for _, tm := range view.taskMarkers {
+		if tm.index == index {
+			return true, tm.checked
+		}
+		if tm.index > index {
+			break
+		}
+	}
+	return false, false
 }
 
 func (view *previewView) PaintExcept(canvas *gfx.Canvas, paint components.MarkdownPaint, excluded int) {
@@ -457,8 +489,13 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 		if block.quoted {
 			part.Look.Line = appearance.quoteBar
 		}
+		isTask, taskChecked := view.taskStatusAt(index)
 		if block.kind == markdown.Item && !block.quoted {
 			part.Look.Muted = paint.Look.Text
+		}
+		if isTask && taskChecked {
+			part.Look.Text = appearance.palette.muted
+			part.Look.Muted = appearance.palette.muted
 		}
 		if index == selected {
 			part.Selection = selection
@@ -567,6 +604,23 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 				}
 			}
 			block.view.Paint(canvas, part)
+			if isTask && view.mode == splitMode {
+				lineH := block.lineHeight
+				if lineH <= 0 {
+					lineH = 26
+				}
+				indent := max(float32(0), block.inset)
+				marker := ui.Rect{X: paint.X + indent, Y: top, Width: 24, Height: max(24, lineH)}
+				canvas.Fill(marker, appearance.palette.background)
+				const boxSize = float32(16)
+				box := ui.Rect{
+					X:      marker.X + (marker.Width-boxSize)/2,
+					Y:      marker.Y + (lineH-boxSize)/2,
+					Width:  boxSize,
+					Height: boxSize,
+				}
+				paintTaskCheckboxBadge(canvas, box, taskChecked, false, appearance.palette)
+			}
 		}
 	}
 }

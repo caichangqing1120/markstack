@@ -441,10 +441,16 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 		if !active && (layout.vector.Width > 0 || layout.mathFallback || layout.emptyMath) {
 			continue
 		}
-		right := x + layout.width - 6
-		control := func(id gfx.ID, controlWidth float32, value, label string, toggled, highlighted bool) {
+		copyID := codeCopyButtons.At(index)
+		langID := codeLanguageButtons.At(index)
+		blockHovered := active || state.gutter.hoverBlock == index ||
+			canvas.Hovered() == copyID || canvas.Hovered() == langID ||
+			canvas.Focused() == copyID || canvas.Focused() == langID
+
+		right := x + layout.width - 8
+		control := func(id gfx.ID, controlWidth float32, value, label string, icon gfx.Icon, toggled, highlighted, quiet bool) {
 			right -= controlWidth
-			paintCodeControl(canvas, palette, id, ui.Rect{X: right, Y: top + 4, Width: controlWidth, Height: 24}, value, label, toggled, highlighted)
+			paintCodeHeaderButton(canvas, palette, id, ui.Rect{X: right, Y: top + 4, Width: controlWidth, Height: 24}, value, label, icon, toggled, highlighted, quiet)
 			right -= 3
 		}
 		copied := state.codeWasCopied(canvas, index, source)
@@ -452,60 +458,87 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 		if copied {
 			caption = state.local("✓ 已复制", "✓ Copied")
 		}
-		copyWidth := float32(64)
+		copyWidth := float32(60)
+		if copied {
+			copyWidth = 68
+		}
 		if layout.width < 160 {
-			copyWidth = 32
+			copyWidth = 30
 			if copied {
 				caption = "✓"
 			}
 		}
-		control(codeCopyButtons.At(index), copyWidth, caption, state.local("复制代码", "Copy code"), false, copied)
+		control(copyID, copyWidth, caption, state.local("复制代码", "Copy code"), gfx.Icon{}, false, copied, !blockHovered && !copied)
 		editable := state.mode == renderedMode && !state.preview.displayMath[index] && specialSourceBlockIndex(source, &state.parsed, index, blocks) >= 0
 		if editable && active && layout.width >= 260 {
-			control(codeAIButtons.At(index), 32, "AI", state.keybindingHint(state.local("唤醒 AI 助手", "Open AI Assistant"), keybindings.AIQuickPrompt), true, state.aiCtrl().visibleAIBar() != nil)
+			control(codeAIButtons.At(index), 28, "", state.keybindingHint(state.local("唤醒 AI 助手", "Open AI Assistant"), keybindings.AIQuickPrompt), icons.Sparkles, true, state.aiCtrl().visibleAIBar() != nil, false)
 		}
 		if active {
 			if layout.width >= 380 {
-				control(codeDeleteButtons.At(index), 44, state.local("删除", "Delete"), state.local("删除代码块", "Delete code block"), false, false)
+				control(codeDeleteButtons.At(index), 44, state.local("删除", "Delete"), state.local("删除代码块", "Delete code block"), gfx.Icon{}, false, false, false)
 			}
 			exitCaption, exitWidth := state.local("↓ 新段落", "↓ Paragraph"), float32(82)
 			if layout.width < 320 {
 				exitCaption, exitWidth = "↓", 26
 			}
-			control(codeExitButtons.At(index), exitWidth, exitCaption, state.local("下方新段落", "Paragraph below"), false, false)
-		}
-		if layout.width >= 280 && (editable || active) {
-			control(codeWrapButtons.At(index), 40, state.local("换行", "Wrap"), state.local("自动换行", "Word wrap"), true, !state.preferences.DisableCodeWrap)
-			lineCaption, lineWidth := "#", float32(28)
-			if layout.width >= 360 {
-				lineCaption, lineWidth = state.local("行号", "Lines"), 40
+			control(codeExitButtons.At(index), exitWidth, exitCaption, state.local("下方新段落", "Paragraph below"), gfx.Icon{}, false, false, false)
+			if layout.width >= 280 {
+				control(codeWrapButtons.At(index), 40, state.local("换行", "Wrap"), state.local("自动换行", "Word wrap"), gfx.Icon{}, true, !state.preferences.DisableCodeWrap, false)
+				lineCaption, lineWidth := "#", float32(28)
+				if layout.width >= 360 {
+					lineCaption, lineWidth = state.local("行号", "Lines"), 40
+				}
+				control(codeLineNumberButtons.At(index), lineWidth, lineCaption, state.local("行号", "Line numbers"), gfx.Icon{}, true, !state.preferences.HideCodeLineNumbers, false)
 			}
-			control(codeLineNumberButtons.At(index), lineWidth, lineCaption, state.local("行号", "Line numbers"), true, !state.preferences.HideCodeLineNumbers)
 		}
+
 		tag := markdownedit.FenceLanguage(state.parsed.Blocks[index].Info)
 		language := state.codeLanguageName(tag)
 		if editable {
-			if tag == "" {
+			if active && tag == "" {
 				language = state.local("选择语言…", "Choose language…")
 			}
-			language += " ▾"
+			if active || blockHovered {
+				language += " ▾"
+			}
 		}
 		font := palette.textSize(11)
-		field := ui.Rect{X: x + 7, Y: top + 5, Width: min(right-x-7, canvas.TextWidthWeight(language, font, gfx.WeightSemibold)+16), Height: 22}
-		if field.Width <= 0 {
+		weight := float32(gfx.WeightMedium)
+		if active {
+			weight = gfx.WeightSemibold
+		}
+		pillW := min(max(0, right-x-10), canvas.TextWidthWeight(language, font, weight)+16)
+		if pillW <= 0 {
 			continue
 		}
-		id, fill, border, ink := codeLanguageButtons.At(index), palette.sidebar, palette.border, palette.ink
+		pillX := right - pillW
+		if active {
+			pillX = x + 8
+		}
+		field := ui.Rect{X: pillX, Y: top + 5, Width: pillW, Height: 22}
+		var fill, border, ink ui.Color
+		ink = palette.muted
 		if editable && active && state.codeBlock.languageInput != nil {
 			fill, border, ink = palette.accentFill, palette.accentFill, palette.accentInk
-		} else if editable && (tag == "" || canvas.Hovered() == id || canvas.Focused() == id) {
-			fill, border, ink = palette.selected, palette.accent, palette.accent
+		} else if editable && (canvas.Hovered() == langID || canvas.Focused() == langID) {
+			fill, border, ink = palette.hover, palette.borderControl, palette.ink
+		} else if active {
+			fill, border, ink = palette.well.WithAlpha(0.75), palette.border, palette.inkSecondary
+			if editable && tag == "" {
+				fill, border, ink = palette.selected, palette.accent.WithAlpha(0.35), palette.accent
+			}
+		} else if blockHovered {
+			fill, ink = palette.well.WithAlpha(0.55), palette.inkSecondary
 		}
-		canvas.Rounded(field, field.Height/2, fill)
-		canvas.RoundedBorder(field, field.Height/2, 1, border, ui.Color{})
-		canvas.LabelCenter(ellipsizeWeight(canvas, language, field.Width-8, font, gfx.WeightSemibold), field, gfx.TextStyle{Size: font, Weight: gfx.WeightSemibold, Color: ink})
+		if fill.Alpha > 0 {
+			canvas.Rounded(field, radiusSM, fill)
+		}
+		if border.Alpha > 0 {
+			canvas.RoundedBorder(field, radiusSM, 1, border, ui.Color{})
+		}
+		canvas.LabelCenter(ellipsizeWeight(canvas, language, field.Width-8, font, weight), field, gfx.TextStyle{Size: font, Weight: weight, Color: ink})
 		if editable {
-			canvas.HitWithOptions(id, field, state.local("代码语言：", "Code language: ")+language, gfx.HitOptions{Role: gfx.RoleButton, Expandable: true, Expanded: active && state.codeBlock.languageInput != nil})
+			canvas.HitWithOptions(langID, field, state.local("代码语言：", "Code language: ")+language, gfx.HitOptions{Role: gfx.RoleButton, Expandable: true, Expanded: active && state.codeBlock.languageInput != nil})
 		}
 		if active {
 			anchor = field
@@ -614,8 +647,11 @@ func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme,
 	}
 }
 
-func paintCodeControl(canvas *gfx.Canvas, palette colors, id gfx.ID, bounds ui.Rect, value, label string, toggle, highlighted bool) {
+func paintCodeHeaderButton(canvas *gfx.Canvas, palette colors, id gfx.ID, bounds ui.Rect, value, label string, icon gfx.Icon, toggle, highlighted, quiet bool) {
 	ink, role := palette.inkSecondary, gfx.RoleButton
+	if quiet {
+		ink = palette.muted
+	}
 	if toggle {
 		role = gfx.RoleCheckbox
 	}
@@ -628,7 +664,17 @@ func paintCodeControl(canvas *gfx.Canvas, palette colors, id gfx.ID, bounds ui.R
 		canvas.Rounded(bounds, radiusSM, palette.hover)
 		ink = palette.ink
 	}
-	canvas.LabelCenter(value, bounds, gfx.TextStyle{Size: palette.textSize(11.5), Weight: gfx.WeightMedium, Color: ink})
+	if len(icon.Commands) > 0 && value == "" {
+		const iconSize = float32(14)
+		canvas.DrawIcon(icon, ui.Rect{
+			X:      bounds.X + (bounds.Width-iconSize)/2,
+			Y:      bounds.Y + (bounds.Height-iconSize)/2,
+			Width:  iconSize,
+			Height: iconSize,
+		}, ink)
+	} else {
+		canvas.LabelCenter(value, bounds, gfx.TextStyle{Size: palette.textSize(11.5), Weight: gfx.WeightMedium, Color: ink})
+	}
 	canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: role, Checked: toggle && highlighted, Hint: label})
 }
 

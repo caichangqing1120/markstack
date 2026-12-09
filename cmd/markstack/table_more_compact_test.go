@@ -48,7 +48,7 @@ func TestTableMoreUsesContentHeightAndFitsNarrowViewport(t *testing.T) {
 func TestTableMoreScrollsAtShortViewportAfterCompacting(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("| A | B |\n| --- | --- |\n| one | two |\n")
-	if err := driver.Resize(900, 360); err != nil {
+	if err := driver.Resize(900, 320); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, renderedModeID)

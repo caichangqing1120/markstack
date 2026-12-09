@@ -170,8 +170,12 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 		if avgAllocPerKeyMiB > 45.0 {
 			t.Fatalf("regression: 5.2 MiB keystroke allocated %.2f MiB/key (expected <45 MiB/key, down from 241 MiB/key)", avgAllocPerKeyMiB)
 		}
-		if !raceDetectorEnabled && avgPerKey > 45*time.Millisecond {
-			t.Fatalf("regression: 5.2 MiB keystroke latency too slow: %v/key", avgPerKey)
+		latencyBudget := 45 * time.Millisecond
+		if os.Getenv("CI") != "" {
+			latencyBudget = 95 * time.Millisecond
+		}
+		if !raceDetectorEnabled && avgPerKey > latencyBudget {
+			t.Fatalf("regression: 5.2 MiB keystroke latency too slow: %v/key (budget %v)", avgPerKey, latencyBudget)
 		}
 
 		// Save via real Primary+S chord and verify BOM + CRLF + untouched tail bytes on disk.

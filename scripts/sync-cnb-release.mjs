@@ -22,22 +22,80 @@
 //   CNB_TOKEN               Required CNB access token with release write permissions
 //   CNB_REPOSITORY          Optional repository override (default: "caichangqing1120/markstack")
 //   CNB_API_BASE            Optional API host override (default: "https://api.cnb.cool")
-//   CNB_UPLOAD_CONCURRENCY  Optional upload concurrency (default: "6")
-//   CNB_UPLOAD_TIMEOUT_MS   Optional per-asset PUT timeout in ms (default: "600000")
+//   CNB_UPLOAD_CONCURRENCY  Optional upload concurrency (default: "4")
+//   CNB_UPLOAD_TIMEOUT_MS   Optional per-asset PUT total timeout in ms (default: "900000")
 //   CNB_RETRY_DELAY_MS      Optional base retry backoff in ms (default: "5000")
 
 import { createReadStream, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const DEFAULT_API_BASE = "https://api.cnb.cool";
 export const DEFAULT_REPOSITORY = "caichangqing1120/markstack";
-export const DEFAULT_CONCURRENCY = 6;
-export const DEFAULT_UPLOAD_TIMEOUT_MS = 600_000;
+export const DEFAULT_CONCURRENCY = 4;
+export const DEFAULT_UPLOAD_TIMEOUT_MS = 900_000;
+export const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
 export const DEFAULT_API_TIMEOUT_MS = 60_000;
 export const MAX_BUFFER_UPLOAD_BYTES = 64 * 1024 * 1024;
 export const MAX_ATTEMPTS = 4;
 export const DEFAULT_RETRY_DELAY_MS = 5000;
+
+function formatError(error) {
+	if (!error) return "unknown error";
+	const parts = [error.message || String(error)];
+	const cause = error.cause;
+	if (cause && typeof cause === "object") {
+		const detail = [cause.code, cause.message].filter(Boolean).join(": ");
+		if (detail) parts.push(`(${detail})`);
+	} else if (error.code) {
+		parts.push(`(${error.code})`);
+	}
+	return parts.join(" ");
+}
+
+function putAssetViaNodeHttp(uploadUrl, filePath, size, { idleTimeoutMs, uploadTimeoutMs }) {
+	return new Promise((resolve, reject) => {
+		const isHttps = uploadUrl.protocol === "https:";
+		const requester = isHttps ? httpsRequest : httpRequest;
+		const options = {
+			method: "PUT",
+			headers: {
+				"Content-Type": "application/octet-stream",
+				"Content-Length": `${size}`,
+			},
+			signal: AbortSignal.timeout(uploadTimeoutMs),
+		};
+		if (!uploadUrl.hostname.includes(":")) {
+			options.family = 4;
+		}
+		const req = requester(uploadUrl, options, (res) => {
+			const chunks = [];
+			res.on("data", (chunk) => chunks.push(chunk));
+			res.on("end", () => {
+				const bodyText = Buffer.concat(chunks).toString("utf8");
+				resolve({
+					ok: res.statusCode >= 200 && res.statusCode < 300,
+					status: res.statusCode || 0,
+					text: async () => bodyText,
+				});
+			});
+			res.on("error", reject);
+		});
+		req.setTimeout(idleTimeoutMs, () => {
+			req.destroy(new Error(`CNB upload socket idle timeout after ${Math.round(idleTimeoutMs / 1000)}s`));
+		});
+		req.on("error", reject);
+		if (size <= MAX_BUFFER_UPLOAD_BYTES) {
+			req.end(readFileSync(filePath));
+		} else {
+			const stream = createReadStream(filePath, { highWaterMark: 1024 * 1024 });
+			stream.on("error", (err) => req.destroy(err));
+			stream.pipe(req);
+		}
+	});
+}
 
 const REPO_SEGMENT_RE = /^[A-Za-z0-9_.-]+$/;
 
@@ -192,21 +250,29 @@ export class CnbClient {
 			throw new Error(`refusing non-HTTPS CNB upload_url protocol: ${uploadUrl.protocol}`);
 		}
 		const startedAt = Date.now();
-		const putInit = {
-			method: "PUT",
-			headers: {
-				"Content-Type": "application/octet-stream",
-				"Content-Length": `${size}`,
-			},
-			signal: AbortSignal.timeout(this.uploadTimeoutMs),
-		};
-		if (size <= MAX_BUFFER_UPLOAD_BYTES) {
-			putInit.body = readFileSync(filePath);
+		let upload;
+		if (this.fetchImpl === globalThis.fetch) {
+			upload = await putAssetViaNodeHttp(uploadUrl, filePath, size, {
+				idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
+				uploadTimeoutMs: this.uploadTimeoutMs,
+			});
 		} else {
-			putInit.body = createReadStream(filePath, { highWaterMark: 4 * 1024 * 1024 });
-			putInit.duplex = "half";
+			const putInit = {
+				method: "PUT",
+				headers: {
+					"Content-Type": "application/octet-stream",
+					"Content-Length": `${size}`,
+				},
+				signal: AbortSignal.timeout(this.uploadTimeoutMs),
+			};
+			if (size <= MAX_BUFFER_UPLOAD_BYTES) {
+				putInit.body = readFileSync(filePath);
+			} else {
+				putInit.body = createReadStream(filePath, { highWaterMark: 4 * 1024 * 1024 });
+				putInit.duplex = "half";
+			}
+			upload = await this.fetchImpl(uploadUrl.href, putInit);
 		}
-		const upload = await this.fetchImpl(uploadUrl.href, putInit);
 		if (!upload.ok) {
 			throw new Error(`CNB object upload failed with ${upload.status}: ${await upload.text()}`);
 		}
@@ -276,7 +342,7 @@ export async function uploadWithRetry(
 		} catch (error) {
 			if (attempt === maxAttempts) throw error;
 			const delay = 2 ** (attempt - 1) * retryDelayMs;
-			logger.warn(`${name}: ${error.message}; retrying in ${delay / 1000}s`);
+			logger.warn(`${name}: ${formatError(error)}; retrying in ${delay / 1000}s`);
 			await new Promise((resolve) => setTimeout(resolve, delay));
 		}
 	}

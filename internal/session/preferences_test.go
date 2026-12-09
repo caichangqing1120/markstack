@@ -20,7 +20,7 @@ func TestPreferencesStoreDefaultsAndPrivateRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "private", "settings.json")
 	store := PreferencesStore{Path: path}
 	defaultState, err := store.Load()
-	if err != nil || defaultState != (Preferences{Version: CurrentPreferencesVersion, SourceSize: 16, ReadingSize: 16, LineSpacing: "standard", EditorWidth: "standard", ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"}) {
+	if err != nil || defaultState != (Preferences{Version: CurrentPreferencesVersion, HideFormatBar: true, SourceSize: 16, ReadingSize: 16, LineSpacing: "standard", EditorWidth: "standard", ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"}) {
 		t.Fatalf("missing preferences=%+v, %v", defaultState, err)
 	}
 	next := Preferences{Version: CurrentPreferencesVersion, Dark: true, SourceSize: 20, ReadingSize: 18, LineSpacing: "relaxed", EditorWidth: "wide", ReadingTheme: "soft", Language: "en", UITextSize: "large", ShowTabNumbers: true, AutoCheckUpdates: true, AutoUpdate: true, UpdateChannel: "beta", PDFHeader: true, PDFFooter: true, PDFPreset: "compact"}
@@ -43,7 +43,10 @@ func TestPreferencesStoreDefaultsAndPrivateRoundTrip(t *testing.T) {
 }
 
 func TestPreferencesReadingThemesRoundTrip(t *testing.T) {
-	for _, theme := range []string{"standard", "soft", "github", "parchment", "academic", "nord"} {
+	for _, theme := range []string{
+		"paper", "warm", "mist", "pine", "graphite", "sakura", "amber", "nord",
+		"standard", "soft", "github", "parchment", "academic", "custom:my_theme-1",
+	} {
 		t.Run(theme, func(t *testing.T) {
 			store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
 			want := DefaultPreferences()
@@ -127,28 +130,86 @@ func TestPreferencesUpdateSourceRoundTripAndValidation(t *testing.T) {
 	}
 }
 
-func TestPreferencesFormattingToolbarDefaultsVisibleAndPersistsOptOut(t *testing.T) {
-	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+func TestPreferencesFormattingToolbarDefaultsCollapsedMigratesV2AndPreservesV3OptIn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "private", "settings.json")
+	store := PreferencesStore{Path: path}
 	defaults, err := store.Load()
-	if err != nil || defaults.HideFormatBar {
-		t.Fatalf("default toolbar preference: %+v, %v", defaults, err)
+	if err != nil || !defaults.HideFormatBar || defaults.Version != CurrentPreferencesVersion {
+		t.Fatalf("default v3 toolbar preference: %+v, %v", defaults, err)
 	}
 	if err := store.Save(defaults); err != nil {
 		t.Fatal(err)
 	}
-	if saved, err := os.ReadFile(store.Path); err != nil || bytes.Contains(saved, []byte("hideFormatBar")) {
-		t.Fatalf("default preference should be omitted: %s, %v", saved, err)
+	if reloaded, err := store.Load(); err != nil || !reloaded.HideFormatBar || reloaded.Version != CurrentPreferencesVersion {
+		t.Fatalf("reloaded default v3 toolbar preference: %+v, %v", reloaded, err)
 	}
-	legacy, err := store.Load()
-	if err != nil || legacy.HideFormatBar {
-		t.Fatalf("settings without the field should show the toolbar: %+v, %v", legacy, err)
-	}
-	legacy.HideFormatBar = true
-	if err := store.Save(legacy); err != nil {
+
+	// Explicit v3 opt-in (HideFormatBar: false) must survive save & reload even when omitted by omitempty.
+	optIn := defaults
+	optIn.HideFormatBar = false
+	if err := store.Save(optIn); err != nil {
 		t.Fatal(err)
 	}
-	if hidden, err := store.Load(); err != nil || !hidden.HideFormatBar {
-		t.Fatalf("opt-out was not saved: %+v, %v", hidden, err)
+	if saved, err := os.ReadFile(path); err != nil || bytes.Contains(saved, []byte("hideFormatBar")) {
+		t.Fatalf("false hideFormatBar should be omitted in JSON: %s, %v", saved, err)
+	}
+	if loadedOptIn, err := store.Load(); err != nil || loadedOptIn.HideFormatBar || loadedOptIn.Version != CurrentPreferencesVersion {
+		t.Fatalf("v3 explicit opt-in was lost on reload: %+v, %v", loadedOptIn, err)
+	}
+
+	// Upgrading from persisted v1 or v2 files must auto-collapse HideFormatBar once to true and bump Version to 3.
+	for _, raw := range []string{
+		`{"version":1,"dark":false,"sourceSize":16,"readingSize":16,"readingTheme":"standard"}`,
+		`{"version":2,"dark":true,"sourceSize":16,"readingSize":18,"readingTheme":"soft","language":"zh-CN","uiTextSize":"medium","pdf_preset":"standard"}`,
+		`{"version":2,"dark":false,"hideFormatBar":false,"sourceSize":16,"readingSize":16,"readingTheme":"github","language":"en","uiTextSize":"medium","pdf_preset":"standard"}`,
+	} {
+		if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		migrated, err := store.Load()
+		if err != nil || !migrated.HideFormatBar || migrated.Version != CurrentPreferencesVersion {
+			t.Fatalf("legacy payload %s did not migrate to v3 collapsed toolbar: %+v, %v", raw, migrated, err)
+		}
+	}
+}
+
+func TestPreferencesAppearanceModeAndShowTitleExtValidation(t *testing.T) {
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	for _, mode := range []string{"", "light", "dark", "system"} {
+		for _, showExt := range []bool{false, true} {
+			want := DefaultPreferences()
+			want.AppearanceMode = mode
+			want.ShowTitleExt = showExt
+			if !want.Valid() {
+				t.Fatalf("valid preferences rejected: mode=%q showExt=%v", mode, showExt)
+			}
+			if err := store.Save(want); err != nil {
+				t.Fatalf("save mode=%q showExt=%v: %v", mode, showExt, err)
+			}
+			raw, err := os.ReadFile(store.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "" && bytes.Contains(raw, []byte("appearanceMode")) {
+				t.Fatalf("empty AppearanceMode should be omitted: %s", raw)
+			}
+			if !showExt && bytes.Contains(raw, []byte("showTitleExt")) {
+				t.Fatalf("false ShowTitleExt should be omitted: %s", raw)
+			}
+			if got, err := store.Load(); err != nil || got != want {
+				t.Fatalf("roundtrip mode=%q showExt=%v: got=%+v, err=%v", mode, showExt, got, err)
+			}
+		}
+	}
+	for _, badMode := range []string{"auto", "Light", "DARK", "System", "sepia"} {
+		bad := DefaultPreferences()
+		bad.AppearanceMode = badMode
+		if bad.Valid() {
+			t.Fatalf("accepted invalid AppearanceMode=%q", badMode)
+		}
+		if err := store.Save(bad); !errors.Is(err, ErrCorruptPreferences) {
+			t.Fatalf("saved invalid AppearanceMode=%q: %v", badMode, err)
+		}
 	}
 }
 
@@ -367,7 +428,8 @@ func TestPreferencesStoreRejectsCorruptValuesAndExistingBytes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "private", "settings.json")
 	store := PreferencesStore{Path: path}
 	for _, state := range []Preferences{
-		{Version: 3, SourceSize: 16, ReadingSize: 16, ReadingTheme: "standard"},
+		{Version: 4, SourceSize: 16, ReadingSize: 16, ReadingTheme: "standard"},
+		{Version: 0, SourceSize: 16, ReadingSize: 16, ReadingTheme: "standard"},
 		{Version: 1, SourceSize: 11, ReadingSize: 16, ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"},
 		{Version: 1, SourceSize: 16, ReadingSize: 33, ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"},
 		{Version: 1, SourceSize: 16, ReadingSize: 16, ReadingTheme: "unknown"},
@@ -409,6 +471,8 @@ func TestPreferencesAllActionsCustomShortcutsExceedLegacy4KiBLimit(t *testing.T)
 	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
 	state := DefaultPreferences()
 	state.Dark = true
+	state.AppearanceMode = "system"
+	state.ShowTitleExt = true
 	state.AutoSave = true
 	state.TypewriterMode = true
 	state.FocusMode = true

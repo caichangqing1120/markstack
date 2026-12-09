@@ -94,6 +94,7 @@ const (
 	AIQuickPrompt
 	ViewAIChat
 	FileDailyNote
+	ViewFormatBar
 	actionCount
 )
 
@@ -230,6 +231,7 @@ var definitions = [...]definition{
 	AIQuickPrompt:         {"ai.quick_prompt", "AI 快捷写作", "AI Quick Prompt", "ai", scopeGlobal, [3]keymap.Chord{char(keymap.Primary, 'j')}},
 	ViewAIChat:            {"view.ai_chat", "切换 AI 助手面板", "Toggle AI Assistant Panel", "ai", scopeGlobal, [3]keymap.Chord{char(keymap.Primary, 'l')}},
 	FileDailyNote:         {"file.daily_note", "打开今日日记", "Open Today's Daily Note", "file", scopeGlobal, [3]keymap.Chord{char(keymap.Primary|gfx.ModifierAlt, 'y')}},
+	ViewFormatBar:         {"view.format_bar", "切换格式工具栏", "Toggle Formatting Toolbar", "view", scopeGlobal, [3]keymap.Chord{char(keymap.Primary|gfx.ModifierShift, 'm')}},
 }
 
 func Actions() []Action {

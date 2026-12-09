@@ -8,11 +8,12 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-func TestMenuIconsGeometryAndDistinctness(t *testing.T) {
-	named := []struct {
+func TestMenuAndEditorIconsGeometryAndCalibration(t *testing.T) {
+	custom := []struct {
 		name string
 		icon gfx.Icon
 	}{
+		// menu_icons.go
 		{"Activity", Activity},
 		{"ArrowLeftRight", ArrowLeftRight},
 		{"BookMarked", BookMarked},
@@ -29,6 +30,21 @@ func TestMenuIconsGeometryAndDistinctness(t *testing.T) {
 		{"Share2", Share2},
 		{"ShareCard", ShareCard},
 		{"Sparkles", Sparkles},
+		// editor_icons.go
+		{"Heading1", Heading1},
+		{"Heading2", Heading2},
+		{"Heading3", Heading3},
+		{"Appearance", Appearance},
+		{"GripVertical", GripVertical},
+		{"RowAbove", RowAbove},
+		{"RowBelow", RowBelow},
+		{"RowDelete", RowDelete},
+		{"ColBefore", ColBefore},
+		{"ColAfter", ColAfter},
+		{"ColDelete", ColDelete},
+		{"ParagraphFocus", ParagraphFocus},
+		{"Typewriter", Typewriter},
+		{"OutlineList", OutlineList},
 	}
 
 	existing := []struct {
@@ -54,6 +70,7 @@ func TestMenuIconsGeometryAndDistinctness(t *testing.T) {
 		{"Folder", Folder},
 		{"FolderOpen", FolderOpen},
 		{"FolderPlus", FolderPlus},
+		{"Heading", Heading},
 		{"History", History},
 		{"Image", Image},
 		{"Info", Info},
@@ -72,13 +89,16 @@ func TestMenuIconsGeometryAndDistinctness(t *testing.T) {
 		{"X", X},
 	}
 
-	for i, entry := range named {
+	for i, entry := range custom {
 		ic := entry.icon
-		if ic.ViewBox != 24.0 || ic.Stroke != 2.0 {
+		if ic.ViewBox != 24.0 || ic.Stroke != 1.65 {
 			t.Fatalf("%s: unexpected ViewBox=%v Stroke=%v", entry.name, ic.ViewBox, ic.Stroke)
 		}
 		if len(ic.Commands) < 2 {
-			t.Fatalf("%s: expected vector commands, got %d", entry.name, len(ic.Commands))
+			t.Fatalf("%s: expected non-empty vector commands, got %d", entry.name, len(ic.Commands))
+		}
+		if len(ic.Layers) != 0 {
+			t.Fatalf("%s: expected single-color Commands without multi-color Layers, got %d layers", entry.name, len(ic.Layers))
 		}
 		for ci, cmd := range ic.Commands {
 			for _, v := range []float32{cmd.Point.X, cmd.Point.Y, cmd.Control1.X, cmd.Control1.Y, cmd.Control2.X, cmd.Control2.Y} {
@@ -89,14 +109,37 @@ func TestMenuIconsGeometryAndDistinctness(t *testing.T) {
 		}
 		var canvas gfx.Canvas
 		canvas.DrawIcon(ic, gfx.Rect{X: 0, Y: 0, Width: 24, Height: 24}, gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1})
-		for j := i + 1; j < len(named); j++ {
-			if reflect.DeepEqual(ic, named[j].icon) {
-				t.Fatalf("duplicate icon geometry between %s and %s", entry.name, named[j].name)
+		for j := i + 1; j < len(custom); j++ {
+			if reflect.DeepEqual(ic, custom[j].icon) {
+				t.Fatalf("duplicate icon geometry between %s and %s", entry.name, custom[j].name)
 			}
 		}
 		for _, ex := range existing {
+			if ex.icon.ViewBox != 24.0 || ex.icon.Stroke != 1.65 {
+				t.Fatalf("existing icon %s not calibrated to 1.65: ViewBox=%v Stroke=%v", ex.name, ex.icon.ViewBox, ex.icon.Stroke)
+			}
 			if reflect.DeepEqual(ic, ex.icon) {
-				t.Fatalf("new icon %s duplicates existing icon %s", entry.name, ex.name)
+				t.Fatalf("custom icon %s duplicates existing icon %s", entry.name, ex.name)
+			}
+		}
+	}
+
+	// Verify MarkstackMark multi-layer Inkstone Stacked Sheets geometry
+	if MarkstackMark.ViewBox != 24.0 || MarkstackMark.Stroke != 1.65 {
+		t.Fatalf("MarkstackMark: unexpected ViewBox=%v Stroke=%v", MarkstackMark.ViewBox, MarkstackMark.Stroke)
+	}
+	if len(MarkstackMark.Layers) != 5 {
+		t.Fatalf("MarkstackMark: expected 5 Inkstone Stack layers, got %d", len(MarkstackMark.Layers))
+	}
+	for li, layer := range MarkstackMark.Layers {
+		if len(layer.Commands) < 4 {
+			t.Fatalf("MarkstackMark layer[%d]: expected closed shape commands, got %d", li, len(layer.Commands))
+		}
+		for ci, cmd := range layer.Commands {
+			for _, v := range []float32{cmd.Point.X, cmd.Point.Y, cmd.Control1.X, cmd.Control1.Y, cmd.Control2.X, cmd.Control2.Y} {
+				if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) || v < 0 || v > 24 {
+					t.Fatalf("MarkstackMark layer[%d] command[%d] coordinate %v out of [0,24]", li, ci, v)
+				}
 			}
 		}
 	}

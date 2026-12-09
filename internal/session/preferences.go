@@ -22,7 +22,7 @@ const (
 	MinFontSize               = 12
 	DefaultFontSize           = 16
 	MaxFontSize               = 32
-	CurrentPreferencesVersion = 2
+	CurrentPreferencesVersion = 3
 )
 
 // LabsFlags gates experimental or non-core features behind opt-in toggles.
@@ -43,10 +43,12 @@ var (
 type Preferences struct {
 	Version               int                   `json:"version"`
 	Dark                  bool                  `json:"dark"`
+	AppearanceMode        string                `json:"appearanceMode,omitempty"`
 	AutoSave              bool                  `json:"autoSave"`
 	TypewriterMode        bool                  `json:"typewriterMode,omitempty"`
 	FocusMode             bool                  `json:"focusMode,omitempty"`
 	HideFormatBar         bool                  `json:"hideFormatBar,omitempty"`
+	ShowTitleExt          bool                  `json:"showTitleExt,omitempty"`
 	HideCodeLineNumbers   bool                  `json:"hideCodeLineNumbers,omitempty"`
 	DisableCodeWrap       bool                  `json:"disableCodeWrap,omitempty"`
 	SourceSize            int                   `json:"sourceSize"`
@@ -83,15 +85,16 @@ type Preferences struct {
 
 func DefaultPreferences() Preferences {
 	return Preferences{
-		Version:      CurrentPreferencesVersion,
-		SourceSize:   DefaultFontSize,
-		ReadingSize:  DefaultFontSize,
-		LineSpacing:  "standard",
-		EditorWidth:  "standard",
-		ReadingTheme: "standard",
-		Language:     "system",
-		UITextSize:   "medium",
-		PDFPreset:    "standard",
+		Version:       CurrentPreferencesVersion,
+		HideFormatBar: true,
+		SourceSize:    DefaultFontSize,
+		ReadingSize:   DefaultFontSize,
+		LineSpacing:   "standard",
+		EditorWidth:   "standard",
+		ReadingTheme:  "standard",
+		Language:      "system",
+		UITextSize:    "medium",
+		PDFPreset:     "standard",
 	}
 }
 
@@ -113,7 +116,8 @@ func normalizePreferences(state Preferences) Preferences {
 		state.Labs.GhostText = true
 		state.AIGhostText = false
 	}
-	if state.Version == 1 {
+	if state.Version < CurrentPreferencesVersion {
+		state.HideFormatBar = true
 		state.Version = CurrentPreferencesVersion
 	}
 	if state.PunctCompression == "all" {
@@ -124,7 +128,8 @@ func normalizePreferences(state Preferences) Preferences {
 
 func validReadingTheme(theme string) bool {
 	switch theme {
-	case "standard", "soft", "github", "parchment", "academic", "nord":
+	case "paper", "warm", "mist", "pine", "graphite", "sakura", "amber", "nord",
+		"standard", "soft", "github", "parchment", "academic":
 		return true
 	}
 	if slug, ok := strings.CutPrefix(theme, "custom:"); ok && len(slug) >= 1 && len(slug) <= 64 {
@@ -316,7 +321,8 @@ func readPreferences(root *os.Root, name string) (Preferences, error) {
 }
 
 func validPreferences(state Preferences) bool {
-	return (state.Version == 1 || state.Version == CurrentPreferencesVersion) && validFontSize(state.SourceSize) && validFontSize(state.ReadingSize) &&
+	return (state.Version == 1 || state.Version == 2 || state.Version == CurrentPreferencesVersion) && validFontSize(state.SourceSize) && validFontSize(state.ReadingSize) &&
+		(state.AppearanceMode == "" || state.AppearanceMode == "light" || state.AppearanceMode == "dark" || state.AppearanceMode == "system") &&
 		validReadingTheme(state.ReadingTheme) &&
 		(state.LineSpacing == "standard" || state.LineSpacing == "compact" || state.LineSpacing == "relaxed") &&
 		(state.EditorWidth == "standard" || state.EditorWidth == "wide" || state.EditorWidth == "full") &&

@@ -208,6 +208,13 @@ type chromePopoverState struct {
 	tabBarRect               ui.Rect
 	tabVisibleCap            int
 	tabLastActive            int
+	quietChrome              bool
+	lastChromeWake           time.Time
+	scrollTopY               float32
+	inPaperTOCHidden         bool
+	inPaperTOCPopover        bool
+	docTitleMenuOpen         bool
+	docTitleMenuAnchor       ui.Rect
 }
 
 // cardViewState owns interactive view-only card states (collapsible details, code-group tabs, CSV grids).

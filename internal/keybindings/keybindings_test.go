@@ -40,6 +40,7 @@ func TestDefaultActionsResolveInTheirContext(t *testing.T) {
 		{gfx.KeyEvent{Key: gfx.KeyTab, Modifiers: gfx.ModifierControl}, ContextGlobal, TabNext},
 		{gfx.KeyEvent{Key: gfx.KeyTab, Modifiers: gfx.ModifierControl | gfx.ModifierShift}, ContextGlobal, TabPrevious},
 		{shortcut("1", primary|gfx.ModifierAlt), ContextGlobal, ViewSource},
+		{shortcut("M", primary|gfx.ModifierShift), ContextGlobal, ViewFormatBar},
 		{shortcut("1", primary), ContextMarkdown, FormatHeading1},
 		{shortcut("+", primary|gfx.ModifierShift), ContextGlobal, FontIncrease},
 		{shortcut("H", primary|gfx.ModifierShift), ContextMarkdown, FormatHighlight},
@@ -245,7 +246,7 @@ func TestActionIDsAreStableAndUnique(t *testing.T) {
 			t.Fatalf("incomplete action %s metadata", action.ID())
 		}
 	}
-	for _, id := range []string{"palette.files", "file.save", "format.bold", "table.column_left", "code.exit"} {
+	for _, id := range []string{"palette.files", "file.save", "format.bold", "table.column_left", "code.exit", "view.format_bar"} {
 		if !seen[id] {
 			t.Errorf("missing stable ID %s", id)
 		}

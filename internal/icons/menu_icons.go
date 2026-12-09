@@ -5,7 +5,7 @@ import "github.com/vivaui/viva/gfx"
 // Activity is a 24x24 diagnostic pulse waveform icon.
 var Activity = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -21,7 +21,7 @@ var Activity = gfx.Icon{
 // ArrowLeftRight is a 24x24 bidirectional exchange icon for sequence diagrams.
 var ArrowLeftRight = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -41,7 +41,7 @@ var ArrowLeftRight = gfx.Icon{
 // BookMarked is a 24x24 closed book with a ribbon bookmark.
 var BookMarked = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -67,7 +67,7 @@ var BookMarked = gfx.Icon{
 // CalendarDays is a 24x24 calendar icon with top rings, header bar, and day grid.
 var CalendarDays = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -86,25 +86,17 @@ var CalendarDays = gfx.Icon{
 		gfx.ClosePath(),
 		gfx.MoveTo(3.0, 10.0),
 		gfx.LineTo(21.0, 10.0),
-		gfx.MoveTo(8.0, 14.0),
-		gfx.LineTo(8.01, 14.0),
-		gfx.MoveTo(12.0, 14.0),
-		gfx.LineTo(12.01, 14.0),
-		gfx.MoveTo(16.0, 14.0),
-		gfx.LineTo(16.01, 14.0),
-		gfx.MoveTo(8.0, 18.0),
-		gfx.LineTo(8.01, 18.0),
-		gfx.MoveTo(12.0, 18.0),
-		gfx.LineTo(12.01, 18.0),
-		gfx.MoveTo(16.0, 18.0),
-		gfx.LineTo(16.01, 18.0),
+		gfx.MoveTo(7.5, 14.0),
+		gfx.LineTo(16.5, 14.0),
+		gfx.MoveTo(7.5, 17.5),
+		gfx.LineTo(13.5, 17.5),
 	},
 }
 
 // CircleHelp is a 24x24 circle with a question mark curve and dot.
 var CircleHelp = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -126,7 +118,7 @@ var CircleHelp = gfx.Icon{
 // Clock is a 24x24 clock face icon with 12-to-4 hands.
 var Clock = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -145,7 +137,7 @@ var Clock = gfx.Icon{
 // Compass is a 24x24 compass circle with a diamond needle.
 var Compass = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -166,7 +158,7 @@ var Compass = gfx.Icon{
 // FlaskConical is a 24x24 Erlenmeyer laboratory flask with liquid line.
 var FlaskConical = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -190,7 +182,7 @@ var FlaskConical = gfx.Icon{
 // FolderInput is a 24x24 folder outline with a right-pointing entry arrow.
 var FolderInput = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -219,7 +211,7 @@ var FolderInput = gfx.Icon{
 // FolderX is a 24x24 folder outline with an inner close mark.
 var FolderX = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -246,7 +238,7 @@ var FolderX = gfx.Icon{
 // ImageDown is a 24x24 image frame with sun, mountain ridge, and downward export arrow.
 var ImageDown = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -278,7 +270,7 @@ var ImageDown = gfx.Icon{
 // LayoutTemplate is a 24x24 3-panel page template layout icon.
 var LayoutTemplate = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -315,7 +307,7 @@ var LayoutTemplate = gfx.Icon{
 // MessageCircle is a 24x24 clean speech bubble icon.
 var MessageCircle = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -334,7 +326,7 @@ var MessageCircle = gfx.Icon{
 // Share2 is a 24x24 three-node connected share graph icon.
 var Share2 = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -366,7 +358,7 @@ var Share2 = gfx.Icon{
 // ShareCard is a 24x24 vertical rounded card frame with quote and title lines.
 var ShareCard = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{
@@ -393,7 +385,7 @@ var ShareCard = gfx.Icon{
 // Sparkles is a 24x24 4-point star with accent sparkles for AI actions.
 var Sparkles = gfx.Icon{
 	ViewBox: 24.0,
-	Stroke:  2.0,
+	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: []gfx.PathCommand{

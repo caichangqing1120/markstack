@@ -138,17 +138,26 @@ func captionIcon(caption string) (gfx.Icon, bool) {
 }
 
 func iconButton(canvas *gfx.Canvas, id gfx.ID, icon gfx.Icon, caption, label string, bounds ui.Rect, active, disabled bool, palette colors, action func()) {
-	foreground := palette.inkSecondary
+	const btnRadius = float32(7)
+	foreground := palette.muted
+	if caption != "" {
+		foreground = palette.inkSecondary
+	}
+	pressed := !disabled && canvas.Pressed() == id
 	if disabled {
 		foreground = palette.inkDisabled
 	} else if active {
-		canvas.Rounded(bounds, radiusSM, palette.selected)
+		activeAlpha := float32(0.13)
+		if palette.background.Red < 0.3 {
+			activeAlpha = 0.22
+		}
+		canvas.Rounded(bounds, btnRadius, palette.accent.WithAlpha(activeAlpha))
 		foreground = palette.accent
-	} else if canvas.Pressed() == id {
-		canvas.Rounded(bounds, radiusSM, palette.pressed)
+	} else if pressed {
+		canvas.Rounded(bounds, btnRadius, palette.pressed)
 		foreground = palette.ink
 	} else if canvas.Hovered() == id {
-		canvas.Rounded(bounds, radiusSM, palette.hover)
+		canvas.Rounded(bounds, btnRadius, palette.hover)
 		foreground = palette.ink
 	}
 	const iconSize = float32(15)
@@ -158,9 +167,12 @@ func iconButton(canvas *gfx.Canvas, id gfx.ID, icon gfx.Icon, caption, label str
 		size := palette.textSize(12)
 		canvas.Label(ellipsizeWeight(canvas, caption, bounds.Width-30, size, gfx.WeightMedium), ui.Rect{X: bounds.X + 26, Y: bounds.Y, Width: bounds.Width - 30, Height: bounds.Height}, gfx.TextStyle{Size: size, Weight: gfx.WeightMedium, Color: foreground})
 	}
+	if pressed {
+		iconBounds = iconBounds.Inset(gfx.All(0.45))
+	}
 	canvas.DrawIcon(icon, iconBounds, foreground)
 	if canvas.FocusVisible() == id && !disabled {
-		canvas.RoundedBorder(bounds, radiusSM, 1.5, palette.accent, ui.Color{})
+		canvas.RoundedBorder(bounds, btnRadius, 1.5, palette.accent, ui.Color{})
 	}
 	canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: label, Disabled: disabled, Selected: active})
 	if !disabled && canvas.Clicked(id) && action != nil {

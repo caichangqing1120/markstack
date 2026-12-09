@@ -623,7 +623,7 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 		{settingsSync, "加密备份与多端同步（WebDAV / S3 / Git）", "Encrypted Backup & Sync (WebDAV / S3 / Git)", "sync backup webdav s3 git aes 备份 同步 加密"},
 		{settingsAI, "AI 助手与模型服务商", "AI Assistant & Providers", "ai openai anthropic claude codex model 模型"},
 		{settingsLabs, "实验室（实验性功能开关）", "Labs (Experimental Features)", "labs graph ghost csv timer pomodoro mcp 实验 图谱 幽灵 计时"},
-		{settingsAbout, "版本信息、诊断与软件更新", "About, Diagnostics & Updates", "about version update channel diagnostics 关于 更新 版本"},
+		{settingsAbout, "版本信息、诊断与软件更新", "About, Diagnostics & Updates", "about version update channel diagnostics 下载源 cnb 镜像 download source mirror github 关于 更新 版本"},
 	}
 	if state.labEnabled(labMCPServer) {
 		catalog = append(catalog, settingsSearchItem{settingsMCP, "本地 MCP 服务与外部源", "Local MCP Server & Sources", "mcp server token stdio claude cursor 工具"})

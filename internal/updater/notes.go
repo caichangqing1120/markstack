@@ -13,56 +13,102 @@ import (
 
 const maxReleaseNotesBytes = 64 << 10
 
-func (client *Client) fetchReleaseNotes(ctx context.Context, version, notesURL string) (notes, resolvedURL string) {
+func (client *Client) fetchReleaseNotes(ctx context.Context, version, notesURL, primaryReleaseBase, secondaryReleaseBase string) (notes, resolvedURL string) {
 	resolvedURL = strings.TrimSpace(notesURL)
+	if ctx.Err() != nil {
+		return "", resolvedURL
+	}
 	httpCli := client.httpClient
+	notesTimeout := 3500 * time.Millisecond
+	if client.attemptTimeout > 0 && client.attemptTimeout < notesTimeout {
+		notesTimeout = client.attemptTimeout
+	}
 	if httpCli == nil {
-		httpCli = &http.Client{Timeout: 3500 * time.Millisecond}
+		httpCli = &http.Client{Timeout: notesTimeout}
 	}
 
-	subCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
-	defer cancel()
-
-	// 1. Primary: fetch explicit HTTPS NotesURL from signed latest.json when it points to Markdown/text.
+	// 1. Primary + Mirror: try rewritten NotesURL on active source first, then secondary mirror, then raw NotesURL.
 	if resolvedURL != "" {
-		if body, ok := fetchTextDocument(subCtx, httpCli, resolvedURL); ok {
-			return body, resolvedURL
+		var candidates []string
+		addCandidate := func(u string) {
+			if u == "" {
+				return
+			}
+			for _, existing := range candidates {
+				if existing == u {
+					return
+				}
+			}
+			candidates = append(candidates, u)
+		}
+		if rewritten, ok := rewriteReleaseDownloadURL(resolvedURL, primaryReleaseBase); ok {
+			addCandidate(rewritten)
+		}
+		if rewritten, ok := rewriteReleaseDownloadURL(resolvedURL, secondaryReleaseBase); ok {
+			addCandidate(rewritten)
+		}
+		addCandidate(resolvedURL)
+
+		for _, candidate := range candidates {
+			if ctx.Err() != nil {
+				return "", resolvedURL
+			}
+			subCtx, cancel := context.WithTimeout(ctx, notesTimeout)
+			body, ok := fetchTextDocument(subCtx, httpCli, candidate)
+			cancel()
+			if ok {
+				return body, candidate
+			}
 		}
 	}
 
-	// 2. Fallback: fetch public GitHub Release body when feedURL is hosted on github.com/<owner>/<repo>/releases/...
-	if owner, repo, ok := parseGitHubRepoFromFeedURL(client.feedURL); ok {
-		tag := "v" + strings.TrimPrefix(strings.TrimSpace(version), "v")
-		if client.channel == "beta" && !strings.HasPrefix(version, "beta-") {
-			tag = "beta-" + tag
-		}
-		apiURL := "https://api.github.com/repos/" + owner + "/" + repo + "/releases/tags/" + url.PathEscape(tag)
-		req, err := http.NewRequestWithContext(subCtx, http.MethodGet, apiURL, nil)
-		if err == nil {
-			req.Header.Set("Accept", "application/vnd.github+json")
-			req.Header.Set("User-Agent", "MarkStack-Updater")
-			resp, doErr := httpCli.Do(req)
-			if doErr == nil {
-				raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxReleaseNotesBytes))
-				_ = resp.Body.Close()
-				if resp.StatusCode == http.StatusOK && len(raw) > 0 {
-					var ghRel struct {
-						Body    string `json:"body"`
-						HTMLURL string `json:"html_url"`
-					}
-					if json.Unmarshal(raw, &ghRel) == nil {
-						if resolvedURL == "" && ghRel.HTMLURL != "" {
-							resolvedURL = ghRel.HTMLURL
+	// 2. Fallback: fetch public GitHub Release body when an endpoint is hosted on github.com/<owner>/<repo>/releases/...
+	if ctx.Err() == nil {
+		if owner, repo, ok := client.githubRepo(); ok {
+			tag := "v" + strings.TrimPrefix(strings.TrimSpace(version), "v")
+			if client.channel == "beta" && !strings.HasPrefix(version, "beta-") {
+				tag = "beta-" + tag
+			}
+			apiURL := "https://api.github.com/repos/" + owner + "/" + repo + "/releases/tags/" + url.PathEscape(tag)
+			subCtx, cancel := context.WithTimeout(ctx, notesTimeout)
+			req, err := http.NewRequestWithContext(subCtx, http.MethodGet, apiURL, nil)
+			if err == nil {
+				req.Header.Set("Accept", "application/vnd.github+json")
+				req.Header.Set("User-Agent", "MarkStack-Updater")
+				resp, doErr := httpCli.Do(req)
+				if doErr == nil {
+					raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxReleaseNotesBytes))
+					_ = resp.Body.Close()
+					if resp.StatusCode == http.StatusOK && len(raw) > 0 {
+						var ghRel struct {
+							Body    string `json:"body"`
+							HTMLURL string `json:"html_url"`
 						}
-						if trimmed := strings.TrimSpace(ghRel.Body); trimmed != "" {
-							return trimmed, resolvedURL
+						if json.Unmarshal(raw, &ghRel) == nil {
+							if resolvedURL == "" && ghRel.HTMLURL != "" {
+								resolvedURL = ghRel.HTMLURL
+							}
+							if trimmed := strings.TrimSpace(ghRel.Body); trimmed != "" {
+								cancel()
+								return trimmed, resolvedURL
+							}
 						}
 					}
 				}
 			}
+			cancel()
 		}
 	}
 	return "", resolvedURL
+}
+
+func (client *Client) githubRepo() (owner, repo string, ok bool) {
+	for _, ep := range client.endpoints {
+		if owner, repo, ok := parseGitHubRepoFromFeedURL(ep.feedURL); ok {
+			return owner, repo, true
+		}
+	}
+	return "", "", false
 }
 
 func fetchTextDocument(ctx context.Context, httpCli *http.Client, targetURL string) (string, bool) {

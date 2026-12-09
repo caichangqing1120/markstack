@@ -61,6 +61,7 @@ type Preferences struct {
 	AutoCheckUpdates      bool                  `json:"autoCheckUpdates"`
 	AutoUpdate            bool                  `json:"autoUpdate,omitempty"`
 	UpdateChannel         string                `json:"updateChannel,omitempty"`
+	UpdateSource          string                `json:"updateSource,omitempty"`
 	PDFHeader             bool                  `json:"pdf_header"`
 	PDFFooter             bool                  `json:"pdf_footer"`
 	HidePDFTOC            bool                  `json:"hidePdfToc,omitempty"`
@@ -322,6 +323,7 @@ func validPreferences(state Preferences) bool {
 		(state.Language == "system" || state.Language == "zh-CN" || state.Language == "en") &&
 		(state.UITextSize == "small" || state.UITextSize == "medium" || state.UITextSize == "large") &&
 		(state.UpdateChannel == "" || state.UpdateChannel == "beta" || state.UpdateChannel == "stable") &&
+		(state.UpdateSource == "" || state.UpdateSource == "cnb" || state.UpdateSource == "github") &&
 		(state.PDFPreset == "standard" || state.PDFPreset == "compact" || state.PDFPreset == "academic" || state.PDFPreset == "tech" || state.PDFPreset == "official") &&
 		(state.RichCopyTheme == "" || state.RichCopyTheme == "classic" || state.RichCopyTheme == "wechat-blue" || state.RichCopyTheme == "editorial" || state.RichCopyTheme == "dark-code" || state.RichCopyTheme == "zhihu" || state.RichCopyTheme == "generic") &&
 		(state.PunctCompression == "" || state.PunctCompression == "all" || state.PunctCompression == "edges" || state.PunctCompression == "off") &&

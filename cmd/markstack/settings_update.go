@@ -18,24 +18,26 @@ import (
 )
 
 var (
-	menuCheckUpdatesID = controlTree.ID(page, "menu-check-updates")
-	autoCheckUpdatesID = controlTree.ID(page, "auto-check-updates")
-	autoUpdateID       = controlTree.ID(page, "auto-update")
-	updateStableID     = controlTree.ID(page, "update-channel-stable")
-	updateBetaID       = controlTree.ID(page, "update-channel-beta")
-	checkUpdatesID     = controlTree.ID(page, "check-updates")
-	downloadUpdateID   = controlTree.ID(page, "download-update")
-	cancelUpdateID     = controlTree.ID(page, "cancel-update")
-	installUpdateID    = controlTree.ID(page, "install-update")
-	copyDiagnosticsID  = controlTree.ID(page, "copy-diagnostics")
-	projectRepoID      = controlTree.ID(page, "project-repository")
-	projectIssuesID    = controlTree.ID(page, "project-issues")
-	projectVivaID      = controlTree.ID(page, "project-viva")
-	updatePromptScope  = controlTree.ID(page, "update-prompt")
-	updatePromptBackID = controlTree.ID(page, "update-prompt-backdrop")
-	updateLaterID      = controlTree.ID(page, "update-later")
-	updateConfirmID    = controlTree.ID(page, "update-confirm")
-	updateNotesLinkID  = controlTree.ID(page, "update-notes-link")
+	menuCheckUpdatesID   = controlTree.ID(page, "menu-check-updates")
+	autoCheckUpdatesID   = controlTree.ID(page, "auto-check-updates")
+	autoUpdateID         = controlTree.ID(page, "auto-update")
+	updateStableID       = controlTree.ID(page, "update-channel-stable")
+	updateBetaID         = controlTree.ID(page, "update-channel-beta")
+	updateSourceCNBID    = controlTree.ID(page, "update-source-cnb")
+	updateSourceGitHubID = controlTree.ID(page, "update-source-github")
+	checkUpdatesID       = controlTree.ID(page, "check-updates")
+	downloadUpdateID     = controlTree.ID(page, "download-update")
+	cancelUpdateID       = controlTree.ID(page, "cancel-update")
+	installUpdateID      = controlTree.ID(page, "install-update")
+	copyDiagnosticsID    = controlTree.ID(page, "copy-diagnostics")
+	projectRepoID        = controlTree.ID(page, "project-repository")
+	projectIssuesID      = controlTree.ID(page, "project-issues")
+	projectVivaID        = controlTree.ID(page, "project-viva")
+	updatePromptScope    = controlTree.ID(page, "update-prompt")
+	updatePromptBackID   = controlTree.ID(page, "update-prompt-backdrop")
+	updateLaterID        = controlTree.ID(page, "update-later")
+	updateConfirmID      = controlTree.ID(page, "update-confirm")
+	updateNotesLinkID    = controlTree.ID(page, "update-notes-link")
 )
 
 const projectURL = "https://github.com/caichangqing1120/markstack"
@@ -46,6 +48,10 @@ type updateService interface {
 	Check(context.Context) (*updater.Offer, error)
 	Prepare(context.Context, *updater.Offer, func(updater.Progress)) (*updater.Prepared, error)
 	Install(*updater.Prepared, func()) error
+}
+
+type updateSourceSetter interface {
+	SetSource(string)
 }
 
 type updatePhase uint8
@@ -239,6 +245,7 @@ func (state *model) configureUpdates() {
 		state.updates.service, err = updater.New(updater.Config{
 			Version: buildinfo.Version, Channel: channel, InstalledChannel: buildinfo.Channel,
 			FeedURL: updateFeedURL(channel, buildinfo.Channel, buildinfo.FeedURL, buildinfo.BetaFeedURL, buildinfo.StableFeedURL), PublicKey: buildinfo.PublicKey,
+			Source:    effectiveUpdateSource(state),
 			Directory: filepath.Join(filepath.Dir(store.Path), "updates"),
 		})
 	}
@@ -256,6 +263,39 @@ func selectedUpdateChannel(preferred, installed string) string {
 		return "beta"
 	}
 	return "stable"
+}
+
+func selectedUpdateSource(preferred string, englishUI bool) string {
+	if preferred == updater.SourceCNB || preferred == updater.SourceGitHub {
+		return preferred
+	}
+	if englishUI {
+		return updater.SourceGitHub
+	}
+	return updater.SourceCNB
+}
+
+func effectiveUpdateSource(state *model) string {
+	return selectedUpdateSource(state.preferences.UpdateSource, state.local("zh", "en") == "en")
+}
+
+func updateSourceLabels(source string, local func(string, string) string) (fullLabel, shortLabel string) {
+	if updater.NormalizeSource(source) == updater.SourceCNB {
+		return local("CNB 国内源", "CNB"), local("CNB 国内源", "CNB")
+	}
+	return local("GitHub 官方源", "GitHub"), local("GitHub 官方", "GitHub")
+}
+
+func syncUpdateServiceSource(state *model) {
+	panel := &state.updates
+	target := effectiveUpdateSource(state)
+	if setter, ok := panel.service.(updateSourceSetter); ok {
+		setter.SetSource(target)
+		return
+	}
+	if !panel.busy() && panel.refreshCancel == nil && panel.offer == nil && panel.prepared == nil {
+		state.configureUpdates()
+	}
 }
 
 func updateFeedURL(channel, installed, own, beta, stable string) string {
@@ -344,6 +384,9 @@ func (state *model) startUpdateDownload() {
 	ctx, cancel := context.WithCancel(context.Background())
 	panel.cancel = cancel
 	service, offer := panel.service, panel.offer
+	if setter, ok := service.(updateSourceSetter); ok {
+		setter.SetSource(effectiveUpdateSource(state))
+	}
 	download := &updateDownload{done: make(chan struct{})}
 	panel.download = download
 	go func() {
@@ -351,7 +394,7 @@ func (state *model) startUpdateDownload() {
 		var last time.Time
 		var previous updater.Progress
 		prepared, err := service.Prepare(ctx, offer, func(progress updater.Progress) {
-			if progress.Delta != previous.Delta || progress.Applying || progress.Done == progress.Total || time.Since(last) >= 70*time.Millisecond {
+			if progress.Delta != previous.Delta || progress.Source != previous.Source || progress.Fallback != previous.Fallback || progress.Applying || progress.Done == progress.Total || time.Since(last) >= 70*time.Millisecond {
 				last, previous = time.Now(), progress
 				state.invalidator.Post(func() { panel.progress = progress })
 			}
@@ -442,8 +485,12 @@ func (state *model) updateStatusText() string {
 		return local("应用目录不可写；请手动安装新版。", "The app location is not writable. Install the new version manually.")
 	case errors.Is(panel.err, update.ErrSignature):
 		return local("更新签名无法验证，已拒绝。", "Couldn't verify the update signature. Update rejected.")
+	case errors.Is(panel.err, update.ErrChecksum):
+		return local("更新包校验和不一致，已拒绝。", "Update checksum verification failed. Update rejected.")
 	case errors.Is(panel.err, updater.ErrNoRelease):
 		return local("所选通道尚未发布版本。", "No releases in this update channel yet.")
+	case errors.Is(panel.err, updater.ErrAllSourcesFailed):
+		return local("CNB 与 GitHub 双源均连接失败，请检查网络后重试", "Both CNB and GitHub update sources failed")
 	case panel.service == nil && (panel.err == nil || errors.Is(panel.err, updater.ErrNotConfigured)):
 		return local("此构建未配置自动升级。", "Updates are not configured for this build.")
 	case panel.err != nil:
@@ -458,16 +505,46 @@ func (state *model) updateStatusText() string {
 		}
 		return local("已是最新版本", "You're up to date")
 	case updateAvailable:
-		return local("发现新版本 ", "Update available: ") + panel.offer.Version
+		verTag := "v" + strings.TrimPrefix(panel.offer.Version, "v")
+		_, shortSrc := updateSourceLabels(effectiveUpdateSource(state), local)
+		return local("发现新版本 ", "Update available: ") + verTag + " · " + shortSrc
 	case updateDownloading:
 		if panel.progress.Applying {
 			return local("正在应用增量补丁…", "Applying delta patch…")
 		}
-		if panel.progress.Delta {
-			return local("正在下载增量补丁…", "Downloading delta patch…")
+		verTag := ""
+		if panel.offer != nil && panel.offer.Version != "" {
+			verTag = "v" + strings.TrimPrefix(panel.offer.Version, "v")
 		}
-		return local("正在下载更新包…", "Downloading update…")
+		activeSrc := panel.progress.Source
+		if activeSrc == "" {
+			activeSrc = effectiveUpdateSource(state)
+		}
+		fullSrc, shortSrc := updateSourceLabels(activeSrc, local)
+		if panel.progress.Fallback {
+			if verTag != "" {
+				return local("主源不可用，已自动切换至 "+fullSrc+"下载 "+verTag+"…", "Primary unreachable; downloading "+verTag+" via fallback ("+shortSrc+")…")
+			}
+			return local("主源不可用，已自动切换至 "+fullSrc+"下载…", "Primary unreachable; downloading via fallback ("+shortSrc+")…")
+		}
+		if verTag != "" {
+			if panel.progress.Delta {
+				return local("正在从 "+fullSrc+"下载 "+verTag+" 增量补丁…", "Downloading "+verTag+" delta via "+shortSrc+"…")
+			}
+			return local("正在从 "+fullSrc+"下载 "+verTag+"…", "Downloading "+verTag+" via "+shortSrc+"…")
+		}
+		if panel.progress.Delta {
+			return local("正在从 "+fullSrc+"下载增量补丁…", "Downloading delta patch via "+shortSrc+"…")
+		}
+		return local("正在从 "+fullSrc+"下载更新包…", "Downloading update via "+shortSrc+"…")
 	case updateReady:
+		if panel.prepared != nil && panel.prepared.SourceUsed != "" {
+			_, shortSrc := updateSourceLabels(panel.prepared.SourceUsed, local)
+			if panel.prepared.FallbackUsed {
+				return local("已通过备用源（"+shortSrc+"）下载并校验完成，可以安装", "Verified via fallback ("+shortSrc+"), ready to install")
+			}
+			return local("已从 "+shortSrc+" 下载并校验完成，可以安装", "Verified via "+shortSrc+" and ready to install")
+		}
 		return local("下载并校验完成，可以安装", "Verified and ready to install")
 	case updateCanceled:
 		return local("已取消更新", "Update canceled")
@@ -486,8 +563,12 @@ func (state *model) updateErrorSummary() (title, detail string) {
 		return local("应用安装目录不可写", "App location is not writable"), local("请下载新版手动替换安装", "Please install the new version manually")
 	case errors.Is(panel.err, update.ErrSignature):
 		return local("更新签名校验未通过，已拒绝安装", "Update signature verification failed"), local("可能存在网络劫持或签名不匹配", "Rejected for security")
+	case errors.Is(panel.err, update.ErrChecksum):
+		return local("更新包完整性校验未通过，已拒绝安装", "Update checksum verification failed"), local("下载内容与官方签名清单不一致", "Rejected for security")
 	case errors.Is(panel.err, updater.ErrNoRelease):
 		return local("当前更新通道暂无发布版本", "No releases in this channel yet"), ""
+	case errors.Is(panel.err, updater.ErrAllSourcesFailed):
+		return local("CNB 与 GitHub 双源均连接失败，请检查网络后重试", "Both CNB and GitHub update sources failed"), local("请检查网络连接或代理配置后重试", "Check your internet connection or proxy and retry")
 	case panel.err != nil:
 		raw := panel.err.Error()
 		lower := strings.ToLower(raw)
@@ -517,6 +598,7 @@ func (state *model) copyDiagnostics() {
 	value := strings.Join([]string{
 		"MarkStack: " + buildinfo.Version, "Channel: " + buildinfo.Channel, "Commit: " + buildinfo.Commit,
 		"Update channel: " + selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel),
+		"Update source: " + effectiveUpdateSource(state),
 		"Platform: " + runtime.GOOS + "/" + runtime.GOARCH, "Go: " + runtime.Version(), "Viva: " + buildinfo.VivaVersion(),
 	}, "\n")
 	if err := app.SetClipboardText(value); err != nil {

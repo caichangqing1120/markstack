@@ -95,6 +95,38 @@ func TestPreferencesRejectsUnknownUpdateChannel(t *testing.T) {
 	}
 }
 
+func TestPreferencesUpdateSourceRoundTripAndValidation(t *testing.T) {
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	for _, source := range []string{"", "cnb", "github"} {
+		want := DefaultPreferences()
+		want.UpdateSource = source
+		if !want.Valid() {
+			t.Fatalf("valid UpdateSource=%q rejected", source)
+		}
+		if err := store.Save(want); err != nil {
+			t.Fatalf("save UpdateSource=%q: %v", source, err)
+		}
+		if source == "" {
+			if raw, err := os.ReadFile(store.Path); err != nil || bytes.Contains(raw, []byte("updateSource")) {
+				t.Fatalf("empty UpdateSource should be omitted: %s, %v", raw, err)
+			}
+		}
+		if got, err := store.Load(); err != nil || got != want {
+			t.Fatalf("load UpdateSource=%q: got=%+v, err=%v", source, got, err)
+		}
+	}
+	for _, invalid := range []string{"unknown", "CNB", "GitHub", "mirror"} {
+		bad := DefaultPreferences()
+		bad.UpdateSource = invalid
+		if bad.Valid() {
+			t.Fatalf("accepted invalid UpdateSource=%q", invalid)
+		}
+		if err := store.Save(bad); !errors.Is(err, ErrCorruptPreferences) {
+			t.Fatalf("saved invalid UpdateSource=%q: %v", invalid, err)
+		}
+	}
+}
+
 func TestPreferencesFormattingToolbarDefaultsVisibleAndPersistsOptOut(t *testing.T) {
 	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
 	defaults, err := store.Load()

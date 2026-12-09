@@ -187,6 +187,8 @@ func (state *model) applyPreferences(next session.Preferences) error {
 		state.captureTableLayoutAnchor()
 	}
 	autoUpdateChanged := next.AutoUpdate != state.preferences.AutoUpdate
+	prevRawUpdateSource := state.preferences.UpdateSource
+	prevEffectiveSource := effectiveUpdateSource(state)
 	prevLabs := state.preferences.Labs
 	prevGhost := state.preferences.AIGhostText
 	state.preferences = next
@@ -194,15 +196,20 @@ func (state *model) applyPreferences(next session.Preferences) error {
 	syncNativeLocale(next.Language)
 	if channelChanged {
 		state.switchUpdateChannel()
-	} else if autoUpdateChanged {
-		if next.AutoUpdate {
-			state.armAutomaticUpdate(state.updates.firstDelay())
-			if state.updates.offer != nil && state.updates.prepared == nil && !state.updates.busy() {
-				state.updates.automatic = true
-				state.startUpdateDownload()
+	} else {
+		if next.UpdateSource != prevRawUpdateSource || effectiveUpdateSource(state) != prevEffectiveSource {
+			syncUpdateServiceSource(state)
+		}
+		if autoUpdateChanged {
+			if next.AutoUpdate {
+				state.armAutomaticUpdate(state.updates.firstDelay())
+				if state.updates.offer != nil && state.updates.prepared == nil && !state.updates.busy() {
+					state.updates.automatic = true
+					state.startUpdateDownload()
+				}
+			} else {
+				state.updates.stopAutomaticUpdates()
 			}
-		} else {
-			state.updates.stopAutomaticUpdates()
 		}
 	}
 	if !next.TypewriterMode {

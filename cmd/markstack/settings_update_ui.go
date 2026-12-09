@@ -94,7 +94,20 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 		X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 26,
 	}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
 
-	verLine := local("版本 ", "Version ") + panel.offer.Version + " · " + selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel)
+	promptSrc := effectiveUpdateSource(state)
+	promptFallback := false
+	if panel.prepared != nil && panel.prepared.SourceUsed != "" {
+		promptSrc = panel.prepared.SourceUsed
+		promptFallback = panel.prepared.FallbackUsed
+	} else if panel.offer.SourceUsed != "" {
+		promptSrc = panel.offer.SourceUsed
+		promptFallback = panel.offer.FallbackUsed
+	}
+	_, shortPromptSrc := updateSourceLabels(promptSrc, local)
+	if promptFallback {
+		shortPromptSrc += local("（自动回退）", " (fallback)")
+	}
+	verLine := local("版本 ", "Version ") + panel.offer.Version + " · " + selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel) + " · " + shortPromptSrc
 	verW := canvas.TextWidthWeight(verLine, state.uiSize(12), gfx.WeightMedium)
 	canvas.Label(verLine, ui.Rect{
 		X: box.X + 24, Y: box.Y + 50, Width: min(width-48, verW+8), Height: 22,
@@ -282,7 +295,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	// 2. Software Updates Card (with inline release notes preview & delta-only badge)
 	rowH, subRowH, statusH := view.rowH(), view.subRowH(), view.aboutUpdateStatusH()
 	notesPreviewH := view.aboutUpdateNotesPreviewH()
-	card := view.groupSized(bounds, local("增量更新", "Software updates"), 2*rowH+subRowH+statusH+notesPreviewH)
+	card := view.groupSized(bounds, local("增量更新", "Software updates"), 3*rowH+subRowH+statusH+notesPreviewH)
 	y := card.Y
 	autoCheck := local("启动时检查更新", "Check on startup")
 	if view.switchControl(autoCheckUpdatesID, view.rowAt(card, y, rowH, false, autoCheck, "", 48), autoCheck, state.preferences.AutoCheckUpdates, !panel.installing) {
@@ -299,6 +312,13 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		{updateBetaID, "beta", "Beta", local("使用 Beta 更新", "Use beta updates")},
 	}, !panel.busy() && panel.refreshCancel == nil, func(value string) {
 		view.change(func(next *session.Preferences) { next.UpdateChannel = value })
+	})
+	y += rowH
+	view.segments(view.rowAt(card, y, rowH, true, local("下载源", "Download source"), "", 216), effectiveUpdateSource(state), []settingOption{
+		{updateSourceCNBID, updater.SourceCNB, local("CNB 国内源", "CNB Mirror"), local("优先走 CNB 国内镜像，失败自动回退 GitHub", "Prefer CNB mirror; auto-fallback to GitHub")},
+		{updateSourceGitHubID, updater.SourceGitHub, local("GitHub 官方", "GitHub"), local("优先走 GitHub 官方源，失败自动回退 CNB", "Prefer GitHub; auto-fallback to CNB")},
+	}, !panel.busy(), func(value string) {
+		view.change(func(next *session.Preferences) { next.UpdateSource = value })
 	})
 	y += rowH
 
@@ -325,6 +345,8 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		retryRect := ui.Rect{X: bannerRect.X + bannerRect.Width - retryW - 10, Y: bannerRect.Y + (bannerRect.Height-view.btnH())/2, Width: retryW, Height: view.btnH()}
 		if panel.prepared != nil {
 			view.buttonVariant(installUpdateID, local("重试安装", "Retry install"), icons.RefreshCw, retryRect, btnPrimary, !panel.busy() && panel.quit != nil, state.requestUpdateInstall)
+		} else if panel.offer != nil {
+			view.buttonVariant(downloadUpdateID, local("重试", "Retry"), icons.RefreshCw, retryRect, btnSecondary, !panel.busy() && panel.service != nil, state.startUpdateDownload)
 		} else {
 			view.buttonVariant(checkUpdatesID, local("重试", "Retry"), icons.RefreshCw, retryRect, btnSecondary, !panel.busy() && panel.service != nil, state.startUpdateCheck)
 		}
@@ -418,7 +440,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		}
 	}
 
-	bounds.Y += view.headingH() + 2*rowH + subRowH + statusH + notesPreviewH + view.groupGap()
+	bounds.Y += view.headingH() + 3*rowH + subRowH + statusH + notesPreviewH + view.groupGap()
 
 	// 3. Open Source & Feedback Two-Column Brand Icon Card Grid
 	linksCard := view.groupSized(bounds, local("开源与反馈", "Open Source & Feedback"), view.aboutLinksH())

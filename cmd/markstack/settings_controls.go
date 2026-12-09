@@ -178,7 +178,7 @@ func (view settingsView) contentHeight() float32 {
 	case settingsLabs:
 		return view.labsSectionContentHeight() + bottomPad
 	case settingsAbout:
-		updatesH := view.headingH() + 2*view.rowH() + view.subRowH() + view.aboutUpdateStatusH() + view.aboutUpdateNotesPreviewH()
+		updatesH := view.headingH() + 3*view.rowH() + view.subRowH() + view.aboutUpdateStatusH() + view.aboutUpdateNotesPreviewH()
 		return view.aboutColophonH() + view.groupGap() +
 			updatesH + view.groupGap() +
 			view.headingH() + view.aboutLinksH() + bottomPad

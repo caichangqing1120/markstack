@@ -199,15 +199,28 @@ func TestPDFSettingsPersistAndApplyAtExport(t *testing.T) {
 }
 
 type driverUpdateService struct {
-	checked         chan struct{}
-	started         chan struct{}
-	waitForCancel   bool
-	checkWait       bool
-	noUpdate        bool
-	installErr      error
-	installed       int
-	failPrepareOnce atomic.Bool
-	prepareAttempts atomic.Int32
+	checked           chan struct{}
+	started           chan struct{}
+	waitForCancel     bool
+	checkWait         bool
+	noUpdate          bool
+	installErr        error
+	installed         int
+	failPrepareOnce   atomic.Bool
+	prepareAttempts   atomic.Int32
+	source            atomic.Value
+	lastPrepareSource atomic.Value
+}
+
+func (service *driverUpdateService) SetSource(source string) {
+	service.source.Store(source)
+}
+
+func (service *driverUpdateService) currentSource() string {
+	if v, ok := service.source.Load().(string); ok && v != "" {
+		return v
+	}
+	return updater.SourceGitHub
 }
 
 func (service *driverUpdateService) Check(ctx context.Context) (*updater.Offer, error) {
@@ -511,16 +524,18 @@ func TestM6DriverAutomaticInstallWaitsForSavedDocuments(t *testing.T) {
 
 func (service *driverUpdateService) Prepare(ctx context.Context, _ *updater.Offer, progress func(updater.Progress)) (*updater.Prepared, error) {
 	service.prepareAttempts.Add(1)
+	src := service.currentSource()
+	service.lastPrepareSource.Store(src)
 	if service.failPrepareOnce.Swap(false) {
 		return nil, errors.New("temporary download failure")
 	}
-	progress(updater.Progress{Done: 50, Total: 100, Delta: true})
+	progress(updater.Progress{Done: 50, Total: 100, Delta: true, Source: src})
 	if service.waitForCancel {
 		close(service.started)
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	return &updater.Prepared{}, nil
+	return &updater.Prepared{SourceUsed: src}, nil
 }
 
 func (service *driverUpdateService) Install(_ *updater.Prepared, quit func()) error {
@@ -599,5 +614,136 @@ func TestM6DriverUpdateFlowAndQuitGate(t *testing.T) {
 	advanceUntil(func() bool { return quit })
 	if service.installed != 2 || !state.persistence.recoveryDiscarded {
 		t.Fatal("approved install did not finish shutdown")
+	}
+}
+
+func TestM6DriverUpdateSourceSelectionAndFallbackStatus(t *testing.T) {
+	if got := selectedUpdateSource("", false); got != updater.SourceCNB {
+		t.Fatalf("Chinese auto source = %q, want cnb", got)
+	}
+	if got := selectedUpdateSource("", true); got != updater.SourceGitHub {
+		t.Fatalf("English auto source = %q, want github", got)
+	}
+	if got := selectedUpdateSource(updater.SourceCNB, true); got != updater.SourceCNB {
+		t.Fatalf("explicit CNB source = %q", got)
+	}
+	if got := selectedUpdateSource(updater.SourceGitHub, false); got != updater.SourceGitHub {
+		t.Fatalf("explicit GitHub source = %q", got)
+	}
+
+	state, driver := testDriver(t)
+	store := session.PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	if err := state.enablePreferences(store); err != nil {
+		t.Fatal(err)
+	}
+	state.preferences.Language = "zh-CN"
+	service := &driverUpdateService{checked: make(chan struct{}, 8)}
+	state.updates.service = service
+	if err := driver.Resize(1200, 800); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Searching "CNB" in Settings Search navigates directly to About & Updates.
+	state.openSettings()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, settingsSearchID)
+	if err := driver.Type("CNB"); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, settingsSearchHits.At(0))
+	if state.settings.section != settingsAbout {
+		t.Fatalf("CNB search navigated to %v, want settingsAbout", state.settings.section)
+	}
+
+	advanceUntil := func(condition func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for !condition() && time.Now().Before(deadline) {
+			if err := driver.Advance(time.Millisecond); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if !condition() {
+			t.Fatal("update UI did not reach expected state")
+		}
+	}
+
+	// 2. Discover an offer, then toggle CNB <-> GitHub WITHOUT discarding panel.offer before clicking Download.
+	clickID(t, driver, checkUpdatesID)
+	advanceUntil(func() bool { return state.updates.phase == updateAvailable && state.updates.offer != nil })
+	discoveredOffer := state.updates.offer
+	if !hasText(driver, "CNB 国内源") {
+		t.Fatalf("expected default CNB source label in zh-CN About view, status=%q", state.updateStatusText())
+	}
+
+	clickID(t, driver, updateSourceGitHubID)
+	if stored, err := store.Load(); err != nil || stored.UpdateSource != updater.SourceGitHub {
+		t.Fatalf("persisted UpdateSource = %q, err=%v", stored.UpdateSource, err)
+	}
+	if state.updates.offer != discoveredOffer || state.updates.phase != updateAvailable {
+		t.Fatalf("toggling download source discarded offer: phase=%v offer=%+v", state.updates.phase, state.updates.offer)
+	}
+	if service.currentSource() != updater.SourceGitHub || !strings.Contains(state.updateStatusText(), "GitHub 官方") {
+		t.Fatalf("source not updated in-place: service=%q status=%q", service.currentSource(), state.updateStatusText())
+	}
+
+	// Simulate failed Prepare on GitHub, then toggle to CNB and click Retry (downloadUpdateID) without re-checking.
+	checksBefore := len(service.checked)
+	service.failPrepareOnce.Store(true)
+	clickID(t, driver, downloadUpdateID)
+	advanceUntil(func() bool { return state.updates.phase == updateFailed })
+	if state.updates.offer != discoveredOffer {
+		t.Fatal("failed Prepare lost offer")
+	}
+	clickID(t, driver, updateSourceCNBID)
+	if stored, err := store.Load(); err != nil || stored.UpdateSource != updater.SourceCNB {
+		t.Fatalf("persisted UpdateSource = %q, err=%v", stored.UpdateSource, err)
+	}
+	if state.updates.offer != discoveredOffer || service.currentSource() != updater.SourceCNB {
+		t.Fatalf("toggling source in updateFailed lost offer or did not set CNB: offer=%+v src=%q", state.updates.offer, service.currentSource())
+	}
+	clickID(t, driver, downloadUpdateID)
+	advanceUntil(func() bool { return state.updates.phase == updateReady && state.updates.prepared != nil })
+	if len(service.checked) != checksBefore {
+		t.Fatalf("Retry after Prepare failure re-ran Check (%d -> %d) instead of downloading existing offer", checksBefore, len(service.checked))
+	}
+	if got, _ := service.lastPrepareSource.Load().(string); got != updater.SourceCNB {
+		t.Fatalf("Prepare used source %q, want cnb", got)
+	}
+
+	// 3. Verify localized downloading, fallback, and dual-source failure status texts (zh-CN & en).
+	state.updates.err = nil
+	state.updates.phase = updateDownloading
+	state.updates.progress = updater.Progress{Done: 20, Total: 100, Source: updater.SourceCNB, Fallback: false}
+	if got := state.updateStatusText(); got != "正在从 CNB 国内源下载 v0.2.0…" {
+		t.Fatalf("zh normal download status = %q", got)
+	}
+	state.updates.progress = updater.Progress{Done: 40, Total: 100, Source: updater.SourceGitHub, Fallback: true}
+	if got := state.updateStatusText(); got != "主源不可用，已自动切换至 GitHub 官方源下载 v0.2.0…" {
+		t.Fatalf("zh fallback download status = %q", got)
+	}
+	state.preferences.Language = "en"
+	if got := state.updateStatusText(); got != "Primary unreachable; downloading v0.2.0 via fallback (GitHub)…" {
+		t.Fatalf("en fallback download status = %q", got)
+	}
+	state.updates.progress = updater.Progress{Done: 40, Total: 100, Source: updater.SourceCNB, Fallback: false}
+	if got := state.updateStatusText(); got != "Downloading v0.2.0 via CNB…" {
+		t.Fatalf("en normal download status = %q", got)
+	}
+
+	state.updates.phase = updateFailed
+	state.updates.err = fmt.Errorf("%w (cnb: 502; github: 503)", updater.ErrAllSourcesFailed)
+	if title, _ := state.updateErrorSummary(); title != "Both CNB and GitHub update sources failed" {
+		t.Fatalf("en dual-source failure summary = %q", title)
+	}
+	state.preferences.Language = "zh-CN"
+	if title, _ := state.updateErrorSummary(); title != "CNB 与 GitHub 双源均连接失败，请检查网络后重试" {
+		t.Fatalf("zh dual-source failure summary = %q", title)
 	}
 }

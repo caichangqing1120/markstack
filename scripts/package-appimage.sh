@@ -45,7 +45,7 @@ appdir="${stage}/MarkStack.AppDir"
 install -d -m 0755 \
     "${appdir}/usr/bin" \
     "${appdir}/usr/share/applications" \
-    "${appdir}/usr/share/icons/hicolor/512x512/apps" \
+    "${appdir}/usr/share/icons/hicolor/1024x1024/apps" \
     "${appdir}/usr/share/doc/markstack"
 
 commit="$(git rev-parse HEAD 2>/dev/null || printf 'unknown')"
@@ -76,7 +76,7 @@ StartupWMClass=markstack
 EOF
 install -m 0644 "${appdir}/markstack.desktop" "${appdir}/usr/share/applications/markstack.desktop"
 install -m 0644 "${root}/assets/markstack-icon.png" "${appdir}/markstack.png"
-install -m 0644 "${root}/assets/markstack-icon.png" "${appdir}/usr/share/icons/hicolor/512x512/apps/markstack.png"
+install -m 0644 "${root}/assets/markstack-icon.png" "${appdir}/usr/share/icons/hicolor/1024x1024/apps/markstack.png"
 install -m 0644 "${root}/internal/exportpdf/font/OFL.txt" "${appdir}/usr/share/doc/markstack/PDF-Font-OFL.txt"
 install -m 0644 "${root}/assets/lucide/LICENSE" "${appdir}/usr/share/doc/markstack/Lucide-LICENSE.txt"
 

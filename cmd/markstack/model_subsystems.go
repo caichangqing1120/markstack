@@ -215,6 +215,11 @@ type chromePopoverState struct {
 	inPaperTOCPopover        bool
 	docTitleMenuOpen         bool
 	docTitleMenuAnchor       ui.Rect
+	customThemesRoot         string
+	customThemesDirExists    bool
+	customThemesMtimeNano    int64
+	customThemesLoaded       bool
+	customThemesCache        []CustomThemePack
 }
 
 // cardViewState owns interactive view-only card states (collapsible details, code-group tabs, CSV grids).

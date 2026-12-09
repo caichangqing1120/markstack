@@ -458,11 +458,15 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		id              gfx.ID
 		label, sub, url string
 		badgeKind       string
+		run             func()
 	}
 	tiles := []aboutTile{
-		{projectRepoID, local("开源仓库", "GitHub Repository"), local("源码、路线图与贡献指南", "Source code, roadmap & contributions"), projectURL, "github"},
-		{projectIssuesID, local("问题反馈", "Issues & Ideas"), local("报告问题或提交功能建议", "Report issues or share feature ideas"), projectURL + "/issues", "feedback"},
-		{projectVivaID, "Viva", local("跨平台原生 GPU 界面引擎", "Cross-platform native GPU UI engine"), "https://github.com/vivaui/viva", "viva"},
+		{projectRepoID, local("开源仓库", "GitHub Repository"), local("源码、路线图与贡献指南", "Source code, roadmap & contributions"), projectURL, "github", nil},
+		{projectIssuesID, local("问题反馈", "Issues & Ideas"), local("报告问题或提交功能建议", "Report issues or share feature ideas"), projectURL + "/issues", "feedback", nil},
+		{projectVivaID, "Viva", local("跨平台原生 GPU 界面引擎", "Cross-platform native GPU UI engine"), "https://github.com/vivaui/viva", "viva", nil},
+		{exportDiagnosticsAboutID, local("导出诊断报告", "Export Diagnostic Report"), local("生成纯本地脱敏诊断文件", "Save redacted local diagnostic report"), "", "diag", func() {
+			state.cmdReg().execute(cmdIDHelpDiagnostics)
+		}},
 	}
 	for index, link := range tiles {
 		col, row := index%2, index/2
@@ -486,6 +490,8 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 			view.canvas.DrawIcon(icons.FeedbackMark, badgeRect.Inset(gfx.All(5.5)), ui.RGB(37, 99, 235))
 		case "viva":
 			view.canvas.DrawIcon(icons.VivaMark, badgeRect.Inset(gfx.All(6)), ui.RGB(220, 42, 62))
+		case "diag":
+			view.canvas.DrawIcon(icons.FileText, badgeRect.Inset(gfx.All(7)), ui.RGB(20, 118, 92))
 		}
 
 		txtX := badgeRect.Right() + 12
@@ -494,9 +500,18 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		view.label(link.label, ui.Rect{X: txtX, Y: txtTop, Width: txtW, Height: view.palette.scaled(18)}, 13, gfx.WeightSemibold, view.palette.ink)
 		view.label(link.sub, ui.Rect{X: txtX, Y: txtTop + view.palette.scaled(19), Width: txtW, Height: view.palette.scaled(16)}, 11, gfx.WeightRegular, view.palette.muted)
 
-		view.canvas.DrawIcon(icons.Link2, ui.Rect{X: cardRect.Right() - 26, Y: cardRect.Y + (cardRect.Height-15)/2, Width: 15, Height: 15}, view.palette.muted)
-		view.control(link.id, link.label, cardRect, radiusLG, false, !panel.installing, func() {
-			if err := app.OpenURL(link.url); err != nil {
+		trailIcon := icons.Link2
+		if link.run != nil {
+			trailIcon = icons.FileDown
+		}
+		view.canvas.DrawIcon(trailIcon, ui.Rect{X: cardRect.Right() - 26, Y: cardRect.Y + (cardRect.Height-15)/2, Width: 15, Height: 15}, view.palette.muted)
+		linkCopy := link
+		view.control(linkCopy.id, linkCopy.label, cardRect, radiusLG, false, !panel.installing, func() {
+			if linkCopy.run != nil {
+				linkCopy.run()
+				return
+			}
+			if err := app.OpenURL(linkCopy.url); err != nil {
 				state.settings.feedback = local("无法打开链接：", "Couldn't open link: ") + err.Error()
 			}
 		})

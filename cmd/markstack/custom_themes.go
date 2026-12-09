@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -35,31 +36,70 @@ type CustomThemePack struct {
 	Dark  CustomThemePalette `json:"dark"`
 }
 
+const (
+	maxCustomThemeBytes = 128 << 10
+	maxCustomThemeCount = 32
+)
+
 func loadWorkspaceCustomThemes(root string) []CustomThemePack {
-	if strings.TrimSpace(root) == "" {
+	root = strings.TrimSpace(root)
+	if root == "" {
 		return nil
 	}
-	dir := filepath.Join(root, ".markstack", "themes")
-	entries, err := os.ReadDir(dir)
+	rootHandle, err := os.OpenRoot(root)
 	if err != nil {
 		return nil
 	}
+	defer rootHandle.Close()
+
+	dotInfo, err := rootHandle.Lstat(".markstack")
+	if err != nil || !dotInfo.IsDir() {
+		return nil
+	}
+	themesRel := filepath.Join(".markstack", "themes")
+	dirInfo, err := rootHandle.Lstat(themesRel)
+	if err != nil || !dirInfo.IsDir() {
+		return nil
+	}
+	dirFile, err := rootHandle.Open(themesRel)
+	if err != nil {
+		return nil
+	}
+	entries, readDirErr := dirFile.ReadDir(-1)
+	_ = dirFile.Close()
+	if readDirErr != nil {
+		return nil
+	}
+	slices.SortFunc(entries, func(a, b os.DirEntry) int {
+		return strings.Compare(a.Name(), b.Name())
+	})
+
+	seenSlug := make(map[string]bool)
 	var out []CustomThemePack
 	for _, entry := range entries {
-		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || !strings.EqualFold(filepath.Ext(entry.Name()), ".json") {
+		if len(out) >= maxCustomThemeCount {
+			break
+		}
+		name := entry.Name()
+		if entry.IsDir() || strings.HasPrefix(name, ".") || !strings.EqualFold(filepath.Ext(name), ".json") {
 			continue
 		}
-		slug := sanitizeThemeSlug(strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name())))
-		if slug == "" {
+		slug := sanitizeThemeSlug(strings.TrimSuffix(name, filepath.Ext(name)))
+		if slug == "" || seenSlug[slug] {
 			continue
 		}
-		full := filepath.Join(dir, entry.Name())
-		info, statErr := os.Stat(full)
-		if statErr != nil || !info.Mode().IsRegular() || info.Size() > 128<<10 {
+		relPath := filepath.Join(themesRel, name)
+		info, statErr := rootHandle.Lstat(relPath)
+		if statErr != nil || !info.Mode().IsRegular() || info.Size() > maxCustomThemeBytes {
 			continue
 		}
-		raw, readErr := os.ReadFile(full)
-		if readErr != nil {
+		f, openErr := rootHandle.Open(relPath)
+		if openErr != nil {
+			continue
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(f, maxCustomThemeBytes+1))
+		_ = f.Close()
+		if readErr != nil || len(raw) > maxCustomThemeBytes {
 			continue
 		}
 		var pack CustomThemePack
@@ -71,6 +111,7 @@ func loadWorkspaceCustomThemes(root string) []CustomThemePack {
 		}
 		pack.Slug = slug
 		pack.Key = "custom:" + slug
+		seenSlug[slug] = true
 		out = append(out, pack)
 	}
 	slices.SortFunc(out, func(a, b CustomThemePack) int {
@@ -140,8 +181,45 @@ func ensureWCAGContrast(fg, bg, fallback ui.Color, minRatio float64) ui.Color {
 	return target
 }
 
+func customThemesDirStamp(root string) (exists bool, mtimeNano int64) {
+	dotInfo, err := os.Lstat(filepath.Join(root, ".markstack"))
+	if err != nil || !dotInfo.IsDir() {
+		return false, 0
+	}
+	info, err := os.Lstat(filepath.Join(root, ".markstack", "themes"))
+	if err != nil || !info.IsDir() {
+		return false, 0
+	}
+	return true, info.ModTime().UnixNano()
+}
+
 func (state *model) workspaceCustomThemes() []CustomThemePack {
-	return loadWorkspaceCustomThemes(state.session.Root)
+	root := strings.TrimSpace(state.session.Root)
+	if root == "" {
+		state.chrome.customThemesRoot = ""
+		state.chrome.customThemesDirExists = false
+		state.chrome.customThemesMtimeNano = 0
+		state.chrome.customThemesLoaded = true
+		state.chrome.customThemesCache = nil
+		return nil
+	}
+	exists, mtime := customThemesDirStamp(root)
+	if state.chrome.customThemesLoaded &&
+		state.chrome.customThemesRoot == root &&
+		state.chrome.customThemesDirExists == exists &&
+		state.chrome.customThemesMtimeNano == mtime {
+		return state.chrome.customThemesCache
+	}
+	var packs []CustomThemePack
+	if exists {
+		packs = loadWorkspaceCustomThemes(root)
+	}
+	state.chrome.customThemesRoot = root
+	state.chrome.customThemesDirExists = exists
+	state.chrome.customThemesMtimeNano = mtime
+	state.chrome.customThemesLoaded = true
+	state.chrome.customThemesCache = packs
+	return packs
 }
 
 func findWorkspaceCustomTheme(state *model, themeKey string) (CustomThemePack, bool) {
@@ -156,11 +234,7 @@ func findWorkspaceCustomTheme(state *model, themeKey string) (CustomThemePack, b
 	return CustomThemePack{}, false
 }
 
-func applyCustomWorkbenchPalette(state *model, themeKey string, dark bool, base colors) (colors, bool) {
-	pack, ok := findWorkspaceCustomTheme(state, themeKey)
-	if !ok {
-		return base, false
-	}
+func applyCustomWorkbenchPaletteForPack(pack CustomThemePack, dark bool, base colors) colors {
 	pal := pack.Light
 	if dark && (pack.Dark.Paper != "" || pack.Dark.Ink != "") {
 		pal = pack.Dark
@@ -210,10 +284,18 @@ func applyCustomWorkbenchPalette(state *model, themeKey string, dark bool, base 
 	}
 	out.accentHover = out.accentFill.Mix(out.ink, 0.12)
 	out.switchOn = out.accentFill
-	return out, true
+	return out
 }
 
-func (state *model) applyCustomThemeAppearance(themeKey string, dark bool, base markdownAppearance) (markdownAppearance, bool) {
+func applyCustomWorkbenchPalette(state *model, themeKey string, dark bool, base colors) (colors, bool) {
+	pack, ok := findWorkspaceCustomTheme(state, themeKey)
+	if !ok {
+		return base, false
+	}
+	return applyCustomWorkbenchPaletteForPack(pack, dark, base), true
+}
+
+func applyCustomThemeAppearance(state *model, themeKey string, dark bool, base markdownAppearance) (markdownAppearance, bool) {
 	pack, ok := findWorkspaceCustomTheme(state, themeKey)
 	if !ok {
 		return base, false
@@ -224,9 +306,7 @@ func (state *model) applyCustomThemeAppearance(themeKey string, dark bool, base 
 	}
 	out := base
 	out.curated = true
-	if wb, wbOK := applyCustomWorkbenchPalette(state, themeKey, dark, out.palette); wbOK {
-		out.palette = wb
-	}
+	out.palette = applyCustomWorkbenchPaletteForPack(pack, dark, out.palette)
 	if pal.Border != "" {
 		out.palette.border = parseHexUIColor(pal.Border, out.palette.border)
 	}

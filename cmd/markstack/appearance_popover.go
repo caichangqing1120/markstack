@@ -1,10 +1,7 @@
 package main
 
 import (
-	"fmt"
 	"strconv"
-	"strings"
-	"unicode"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
@@ -92,9 +89,8 @@ func (state *model) toggleAppearancePopover(anchor ui.Rect) {
 		state.chrome.appearanceOpen = false
 		return
 	}
-	state.chrome.fileMenuOpen = false
-	state.chrome.formatMenu = markdownMenu{}
-	state.chrome.statsOpen = false
+	dismissOtherPopoversForFileContext(state)
+	dismissFileContextMenu(state)
 	state.chrome.appearanceOpen = true
 	state.chrome.appearanceAnchor = anchor
 	appearancePopoverScroll = 0
@@ -120,16 +116,8 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	)
 
 	x := max(8, min(state.chrome.appearanceAnchor.X+state.chrome.appearanceAnchor.Width-width, viewport.Width-width-8))
-	y := state.chrome.appearanceAnchor.Y + state.chrome.appearanceAnchor.Height + 6
-	height := naturalH
-	if y+height > viewport.Height-8 {
-		if viewport.Height-16 >= naturalH {
-			y = max(8, viewport.Height-naturalH-8)
-		} else {
-			y = max(8, min(y, 44))
-			height = max(160, viewport.Height-y-8)
-		}
-	}
+	y := float32(topBarHeight + 4)
+	height := min(naturalH, max(160, viewport.Height-y-8))
 	box := ui.Rect{X: x, Y: y, Width: min(width, max(220, viewport.Width-16)), Height: height}
 
 	canvas.PushLayer(layerDropdownMenu)
@@ -236,8 +224,9 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	iconButton(canvas, topFontIncreaseID, icons.Plus, "", plusHint, ui.Rect{X: stepper.X + stepper.Width - 28, Y: stepper.Y + 2, Width: 26, Height: 24}, false, size >= session.MaxFontSize, palette, step(2))
 	curY += 34
 
-	segW := min(float32(186), max(140, innerW-76))
-	canvas.Label(local("行距", "Line spacing"), ui.Rect{X: curX, Y: curY, Width: max(40, innerW-segW-8), Height: 28}, gfx.TextStyle{
+	segW := min(float32(170), max(136, innerW-88))
+	lineLblW := max(40, innerW-segW-8)
+	canvas.Label(ellipsize(canvas, local("行距", "Line spacing"), lineLblW, palette.textSize(12)), ui.Rect{X: curX, Y: curY, Width: lineLblW, Height: 28}, gfx.TextStyle{
 		Size:   palette.textSize(12),
 		Weight: gfx.WeightRegular,
 		Color:  palette.ink,
@@ -251,7 +240,8 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	})
 	curY += 34
 
-	canvas.Label(local("栏宽", "Column width"), ui.Rect{X: curX, Y: curY, Width: max(40, innerW-segW-8), Height: 28}, gfx.TextStyle{
+	colLblW := max(40, innerW-segW-8)
+	canvas.Label(ellipsize(canvas, local("栏宽", "Column width"), colLblW, palette.textSize(12)), ui.Rect{X: curX, Y: curY, Width: colLblW, Height: 28}, gfx.TextStyle{
 		Size:   palette.textSize(12),
 		Weight: gfx.WeightRegular,
 		Color:  palette.ink,
@@ -298,85 +288,4 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	if endScroll != nil {
 		endScroll()
 	}
-}
-
-func (state *model) paintStatsPopover(canvas *gfx.Canvas, palette colors, viewport ui.Rect, statusHeight float32) {
-	if !state.chrome.statsOpen {
-		return
-	}
-	current := state.session.Current()
-	if current == nil {
-		state.chrome.statsOpen = false
-		return
-	}
-	source := current.Editor.CommittedString()
-	state.stats.update(source)
-	stats := &state.stats
-	local := state.local
-
-	nonSpaceChars := 0
-	for _, r := range source {
-		if !unicode.IsSpace(r) {
-			nonSpaceChars++
-		}
-	}
-	paragraphs := 0
-	for _, block := range strings.Split(strings.ReplaceAll(source, "\r\n", "\n"), "\n\n") {
-		if strings.TrimSpace(block) != "" {
-			paragraphs++
-		}
-	}
-	reading := local("0 分钟", "0 min")
-	if stats.wordCount > 0 {
-		units := stats.cjk*5 + (stats.wordCount-stats.cjk)*8
-		if units < 2000 {
-			reading = local("< 1 分钟", "< 1 min")
-		} else {
-			mins := (units + 1000) / 2000
-			reading = fmt.Sprintf(local("约 %d 分钟", "~%d min"), mins)
-		}
-	}
-	selected := state.selectedWordCount(stats)
-
-	rows := []struct{ label, value string }{
-		{local("总字数", "Words"), strconv.Itoa(stats.wordCount)},
-		{local("中文字数", "CJK characters"), strconv.Itoa(stats.cjk)},
-		{local("字符数（含空白）", "Characters"), strconv.Itoa(stats.characters)},
-		{local("字符数（不含空白）", "Chars (no spaces)"), strconv.Itoa(nonSpaceChars)},
-		{local("行数 / 段落", "Lines / Paragraphs"), fmt.Sprintf("%d / %d", stats.lines, paragraphs)},
-		{local("预计阅读时长", "Reading time"), reading},
-	}
-	if selected >= 0 {
-		rows = append([]struct{ label, value string }{{local("已选中字数", "Selected words"), strconv.Itoa(selected)}}, rows...)
-	}
-
-	const width = float32(276)
-	const rowH = float32(26)
-	goalSectionH := float32(66)
-	if state.labEnabled(labFocusTimer) {
-		goalSectionH = 98
-	}
-	height := float32(len(rows))*rowH + 44 + goalSectionH
-	anchor := state.chrome.statsAnchor
-	x := max(8, min(anchor.X+anchor.Width-width, viewport.Width-width-12))
-	y := max(8, viewport.Height-statusHeight-height-8)
-	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
-
-	canvas.PushLayer(layerDropdownMenu)
-	defer canvas.PopLayer()
-	canvas.HitWithOptions(statusStatsBackdropID, viewport, local("关闭统计浮层", "Close statistics"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, PassSecondary: true, SkipFocus: true})
-	if canvas.Clicked(statusStatsBackdropID) {
-		state.chrome.statsOpen = false
-		return
-	}
-	paintPopoverSurface(canvas, palette, box)
-	canvas.Label(local("文档统计", "Document Statistics"), ui.Rect{X: box.X + 14, Y: box.Y + 10, Width: width - 28, Height: 20}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightSemibold, Color: palette.ink})
-	canvas.Fill(ui.Rect{X: box.X + 14, Y: box.Y + 34, Width: width - 28, Height: 1}, palette.border)
-	for i, item := range rows {
-		ry := box.Y + 40 + float32(i)*rowH
-		canvas.Label(item.label, ui.Rect{X: box.X + 14, Y: ry, Width: width - 92, Height: rowH}, gfx.TextStyle{Size: palette.textSize(11.5), Color: palette.inkSecondary})
-		vw := canvas.TextWidthWeight(item.value, palette.textSize(11.5), gfx.WeightSemibold)
-		canvas.Label(item.value, ui.Rect{X: box.X + width - 14 - vw - 1, Y: ry, Width: vw + 1, Height: rowH}, gfx.TextStyle{Size: palette.textSize(11.5), Weight: gfx.WeightSemibold, Color: palette.ink})
-	}
-	state.paintWritingGoalSection(canvas, palette, ui.Rect{X: box.X + 14, Y: box.Y + 44 + float32(len(rows))*rowH, Width: width - 28, Height: goalSectionH - 8}, stats.wordCount)
 }

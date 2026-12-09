@@ -245,6 +245,10 @@ func (state *model) applyPreferences(next session.Preferences) error {
 }
 
 func (state *model) applyNativeAppearance() {
+	if state.preferences.AppearanceMode == "system" {
+		app.SetNativeAppearance(app.AppearanceUnknown)
+		return
+	}
 	appearance := app.AppearanceLight
 	if effectiveDarkMode(state) {
 		appearance = app.AppearanceDark
@@ -298,7 +302,8 @@ func (state *model) openSettings() {
 
 func (state *model) openSettingsSection(section settingsSection) {
 	state.aiCtrl().closeAISwitcher(false)
-	state.chrome.fileMenuOpen = false
+	dismissOtherPopoversForFileContext(state)
+	dismissFileContextMenu(state)
 	state.persistence.recentOpen = false
 	state.selectSettingsSection(section)
 	state.settingsOpen = true

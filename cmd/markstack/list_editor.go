@@ -51,7 +51,7 @@ func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui
 			}
 		}
 		layout := state.preview.blocks[task.index]
-		indent := float32(state.parsed.Blocks[task.index].Level) * 20
+		indent := max(float32(0), layout.inset) + float32(state.parsed.Blocks[task.index].Level)*20
 		lineH := layout.lineHeight
 		if lineH <= 0 {
 			lineH = 26

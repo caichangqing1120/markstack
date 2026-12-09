@@ -99,6 +99,7 @@ const (
 
 	cmdIDThemeLight    commandID = "theme.light"
 	cmdIDThemeDark     commandID = "theme.dark"
+	cmdIDThemeSystem   commandID = "theme.system"
 	cmdIDThemePaper    commandID = "theme.paper"
 	cmdIDThemeWarm     commandID = "theme.warm"
 	cmdIDThemeMist     commandID = "theme.mist"
@@ -838,13 +839,10 @@ func buildCommandSpecCatalog() []commandSpec {
 			id:      cmdIDThemeLight,
 			zh:      "浅色外观",
 			en:      "Light Appearance",
-			checked: func(r commandRegistry) bool { return !effectiveDarkMode(r.state) },
+			checked: func(r commandRegistry) bool { return currentAppearanceMode(r.state) == "light" },
 			run: func(r commandRegistry) {
 				r.changeFormatPreference(func(next *session.Preferences) {
-					next.Dark = false
-					if next.AppearanceMode != "" {
-						next.AppearanceMode = "light"
-					}
+					applyAppearanceMode(r.state, next, "light")
 				})
 			},
 		},
@@ -852,13 +850,21 @@ func buildCommandSpecCatalog() []commandSpec {
 			id:      cmdIDThemeDark,
 			zh:      "深色外观",
 			en:      "Dark Appearance",
-			checked: func(r commandRegistry) bool { return effectiveDarkMode(r.state) },
+			checked: func(r commandRegistry) bool { return currentAppearanceMode(r.state) == "dark" },
 			run: func(r commandRegistry) {
 				r.changeFormatPreference(func(next *session.Preferences) {
-					next.Dark = true
-					if next.AppearanceMode != "" {
-						next.AppearanceMode = "dark"
-					}
+					applyAppearanceMode(r.state, next, "dark")
+				})
+			},
+		},
+		{
+			id:      cmdIDThemeSystem,
+			zh:      "跟随系统外观",
+			en:      "System Appearance",
+			checked: func(r commandRegistry) bool { return currentAppearanceMode(r.state) == "system" },
+			run: func(r commandRegistry) {
+				r.changeFormatPreference(func(next *session.Preferences) {
+					applyAppearanceMode(r.state, next, "system")
 				})
 			},
 		},

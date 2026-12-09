@@ -92,15 +92,16 @@ func classifyPaletteCommand(id commandID) (paletteCategory, gfx.Icon) {
 		cmdIDFileCopyWeChat, cmdIDFileCopyZhihu, cmdIDFileCopyRichGeneric,
 		cmdIDFileCopyRichHTML, cmdIDFileImportCSV:
 		return paletteCatExport, icons.FileDown
-	case cmdIDViewToggleTheme, cmdIDThemeLight, cmdIDThemeDark,
+	case cmdIDViewToggleTheme, cmdIDThemeLight, cmdIDThemeDark, cmdIDThemeSystem,
 		cmdIDThemePaper, cmdIDThemeWarm, cmdIDThemeMist, cmdIDThemePine,
 		cmdIDThemeGraphite, cmdIDThemeSakura, cmdIDThemeAmber, cmdIDThemeNord:
 		return paletteCatTheme, icons.Appearance
 	case cmdIDViewSidebar, cmdIDViewFormatBar, cmdIDViewOutline,
-		cmdIDViewTypewriter, cmdIDViewFocus, cmdIDViewRendered,
-		cmdIDViewSource, cmdIDViewSplit, cmdIDViewRead,
+		cmdIDViewTypewriter, cmdIDViewFocus, cmdIDViewZen, cmdIDViewQuickCapture,
+		cmdIDViewRendered, cmdIDViewSource, cmdIDViewSplit, cmdIDViewRead,
 		cmdIDViewPresentation, cmdIDViewPinReference,
-		cmdIDViewTypographyLint, cmdIDViewNewWindow:
+		cmdIDViewTypographyLint, cmdIDViewNewWindow,
+		cmdIDNavBack, cmdIDNavForward:
 		return paletteCatView, icons.Compass
 	case cmdIDFileOpenFolder, cmdIDFileCloseWorkspace, cmdIDSearchWorkspace,
 		cmdIDFileDailyNote, cmdIDFileDailyTemplate, cmdIDFileLocalHistory,
@@ -168,6 +169,14 @@ var basePaletteCommandIDs = [...]commandID{
 	cmdIDViewExtractSection,
 	cmdIDViewTypographyLint,
 	cmdIDViewNewWindow,
+	cmdIDViewZen,
+	cmdIDViewQuickCapture,
+	cmdIDNavBack,
+	cmdIDNavForward,
+	cmdIDFormatPasteAsMarkdown,
+	cmdIDThemeLight,
+	cmdIDThemeDark,
+	cmdIDThemeSystem,
 }
 
 type paletteEntry struct {
@@ -456,9 +465,9 @@ func (p paletteController) open(files bool, focus gfx.ID) gfx.EventResult {
 	if state.palette.query != nil {
 		focus = state.palette.returnFocus
 	}
-	state.chrome.fileMenuOpen, state.chrome.headingMenuOpen = false, false
+	state.chrome.headingMenuOpen = false
+	dismissOtherPopoversForFileContext(state)
 	dismissFileContextMenu(state)
-	state.slash = slashMenu{}
 	panel := commandPalette{query: text.NewEditor(""), files: files, returnFocus: focus}
 	if files {
 		panel.mode = paletteModeFiles

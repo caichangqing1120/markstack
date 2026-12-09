@@ -438,6 +438,7 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 	type infoRow struct{ label, value string }
 	rows := []infoRow{
 		{local("总字数", "Words"), strconv.Itoa(stats.wordCount)},
+		{local("中文字数", "CJK characters"), strconv.Itoa(stats.cjk)},
 		{local("字符数", "Characters"), strconv.Itoa(stats.characters)},
 		{local("不含空白", "No spaces"), strconv.Itoa(nonSpaceChars)},
 		{local("段落 / 行", "Paragraphs / Lines"), fmt.Sprintf("%d / %d", paragraphs, stats.lines)},
@@ -476,6 +477,7 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 	})
 	if canvas.Clicked(statusStatsBackdropID) {
 		state.chrome.statsOpen = false
+		state.focusRequest = statusStatsID
 		return
 	}
 	paintPopoverSurface(canvas, palette, box)

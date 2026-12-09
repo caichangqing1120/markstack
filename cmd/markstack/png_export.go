@@ -40,10 +40,10 @@ func (state *model) exportPNGWithPicker(pick func(app.SaveFileOptions) (string, 
 }
 
 func (state *model) activeShareCardTheme() string {
-	if state.dark {
+	if effectiveDarkMode(state) {
 		return exportpng.ShareThemeDark
 	}
-	if state.preferences.ReadingTheme == "parchment" {
+	if canonicalThemeKey(state.preferences.ReadingTheme) == "amber" {
 		return exportpng.ShareThemeParchment
 	}
 	return exportpng.ShareThemePaper

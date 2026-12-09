@@ -30,6 +30,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		layout.centerX = max(0, (width-canvas.TextWidthWeight(renderedPlain(document, index), size, weight))/2)
 	}
 	_, layout.inset = markdownListInset(block, style.Size, width)
+	layout.level = block.Level
 	layout.number = block.Number
 	layout.heading = 0
 	if block.Kind == markdown.Heading {
@@ -534,7 +535,11 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 				canvas.Fill(ui.Rect{X: paint.X + 2, Y: top, Width: 3, Height: block.height}, part.Look.Line)
 			}
 			if block.kind == markdown.Item {
-				paintMarkdownListMarker(canvas, block.number, part.X+block.technical[0].bounds.X, part.Y, block.inlineSize, block.lineHeight, part.Look.Muted)
+				if isTask && view.mode == splitMode {
+					paintSplitTaskCheckbox(canvas, paint.X, top, block.inset, block.level, block.lineHeight, taskChecked, appearance)
+				} else {
+					paintMarkdownListMarker(canvas, block.number, part.X+block.technical[0].bounds.X, part.Y, block.inlineSize, block.lineHeight, part.Look.Muted)
+				}
 			}
 			paintTechnicalInline(canvas, block.technical, part, appearance, paint.Base, block.technicalEditable || selectionRange != nil)
 		} else if block.image.Width > 0 {
@@ -605,24 +610,27 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 			}
 			block.view.Paint(canvas, part)
 			if isTask && view.mode == splitMode {
-				lineH := block.lineHeight
-				if lineH <= 0 {
-					lineH = 26
-				}
-				indent := max(float32(0), block.inset)
-				marker := ui.Rect{X: paint.X + indent, Y: top, Width: 24, Height: max(24, lineH)}
-				canvas.Fill(marker, appearance.palette.background)
-				const boxSize = float32(16)
-				box := ui.Rect{
-					X:      marker.X + (marker.Width-boxSize)/2,
-					Y:      marker.Y + (lineH-boxSize)/2,
-					Width:  boxSize,
-					Height: boxSize,
-				}
-				paintTaskCheckboxBadge(canvas, box, taskChecked, false, appearance.palette)
+				paintSplitTaskCheckbox(canvas, paint.X, top, block.inset, block.level, block.lineHeight, taskChecked, appearance)
 			}
 		}
 	}
+}
+
+func paintSplitTaskCheckbox(canvas *gfx.Canvas, baseX, top, inset float32, level int, lineH float32, checked bool, appearance markdownAppearance) {
+	if lineH <= 0 {
+		lineH = 26
+	}
+	indent := max(float32(0), inset) + float32(level)*20
+	marker := ui.Rect{X: baseX + indent, Y: top, Width: 24, Height: max(24, lineH)}
+	canvas.Fill(marker, appearance.palette.background)
+	const boxSize = float32(16)
+	box := ui.Rect{
+		X:      marker.X + (marker.Width-boxSize)/2,
+		Y:      marker.Y + (lineH-boxSize)/2,
+		Width:  boxSize,
+		Height: boxSize,
+	}
+	paintTaskCheckboxBadge(canvas, box, checked, false, appearance.palette)
 }
 
 func paintMarkdownListMarker(canvas *gfx.Canvas, number int, textX, y, size, lineHeight float32, color gfx.Color) {

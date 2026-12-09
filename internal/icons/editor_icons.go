@@ -81,22 +81,25 @@ var Heading3 = gfx.Icon{
 	},
 }
 
-// Appearance is a 24x24 split light/dark contrast circle icon.
+// Appearance is a 24x24 crisp 1.65px Aa typography & appearance icon.
 var Appearance = gfx.Icon{
 	ViewBox: 24.0,
 	Stroke:  1.65,
 	Cap:     gfx.CapRound,
 	Join:    gfx.JoinRound,
 	Commands: append(
-		circleCommands(12.0, 12.0, 8.0),
-		gfx.MoveTo(12.0, 4.0),
-		gfx.LineTo(12.0, 20.0),
-		gfx.MoveTo(12.0, 9.2),
-		gfx.LineTo(16.8, 6.2),
-		gfx.MoveTo(12.0, 13.8),
-		gfx.LineTo(19.3, 9.3),
-		gfx.MoveTo(12.0, 18.2),
-		gfx.LineTo(18.8, 14.0),
+		[]gfx.PathCommand{
+			gfx.MoveTo(2.5, 17.5),
+			gfx.LineTo(7.25, 6.5),
+			gfx.LineTo(12.0, 17.5),
+			gfx.MoveTo(4.25, 14.0),
+			gfx.LineTo(10.25, 14.0),
+		},
+		append(
+			circleCommands(17.8, 14.3, 3.0),
+			gfx.MoveTo(20.8, 11.3),
+			gfx.LineTo(20.8, 17.5),
+		)...,
 	),
 }
 

@@ -42,26 +42,6 @@ type eventRouter struct {
 
 func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
-	if !modalBlockingFileContext(state) {
-		if state.chrome.docTitleMenuOpen {
-			if event.Release {
-				return gfx.EventResult{Handled: true}
-			}
-			if event.Key == gfx.KeyEscape {
-				state.chrome.docTitleMenuOpen = false
-				return gfx.EventResult{Handled: true, Repaint: true}
-			}
-		}
-		if state.chrome.inPaperTOCPopover {
-			if event.Release {
-				return gfx.EventResult{Handled: true}
-			}
-			if event.Key == gfx.KeyEscape {
-				state.chrome.inPaperTOCPopover = false
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: statusTOCToggleID}
-			}
-		}
-	}
 	if hasBlockingOverlay(state) {
 		state.chrome.quietChrome = false
 	} else if !event.Release && event.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt) != 0 {
@@ -470,15 +450,13 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary && !modalBlockingFileContext(state) {
 		pt := ui.Point{X: event.X, Y: event.Y}
 		if !state.showTabBar() && len(state.session.Tabs) > 0 &&
-			!state.chrome.fileMenuOpen && state.chrome.formatMenu.trigger.IsZero() &&
-			!state.chrome.appearanceOpen && !state.chrome.statsOpen &&
 			contains(state.tree.singleDocTitleRect, pt) {
 			if focus := state.pendingCompositionFocus(); !focus.IsZero() {
 				return gfx.EventResult{Handled: true, Focus: focus}
 			}
 			dismissOtherPopoversForFileContext(state)
 			dismissFileContextMenu(state)
-			state.chrome.inPaperTOCPopover = false
+			state.chrome.fileMenuScroll = components.MenuScroll{}
 			state.chrome.docTitleMenuOpen = true
 			if state.chrome.docTitleMenuAnchor.Width <= 0 {
 				state.chrome.docTitleMenuAnchor = state.tree.singleDocTitleRect
@@ -809,8 +787,14 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if state.persistence.diskWatch.confirm != nil {
 		return gfx.EventResult{Handled: true}
 	}
-	if state.chrome.appearanceOpen || state.chrome.statsOpen || state.chrome.docTitleMenuOpen || state.chrome.inPaperTOCPopover {
+	if state.gutter.menuOpen || state.chrome.appearanceOpen || state.chrome.statsOpen || state.chrome.inPaperTOCPopover {
 		return gfx.EventResult{Handled: true}
+	}
+	if state.chrome.docTitleMenuOpen {
+		return gfx.EventResult{Handled: true, Repaint: state.chrome.fileMenuScroll.Wheel(event)}
+	}
+	if res, ok := slashMenuWheel(state, event); ok {
+		return res
 	}
 	if state.tree.itemMenu.open {
 		return gfx.EventResult{Handled: true, Repaint: state.tree.itemMenu.scroll.Wheel(event)}

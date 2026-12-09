@@ -134,7 +134,10 @@ func dismissOtherPopoversForFileContext(state *model) {
 	state.chrome.formatMenu = markdownMenu{}
 	state.chrome.appearanceOpen = false
 	state.chrome.statsOpen = false
-	state.gutter.menuOpen = false
+	state.chrome.docTitleMenuOpen = false
+	state.chrome.inPaperTOCPopover = false
+	state.slash = slashMenu{}
+	state.gutter.closeGutterMenu()
 	state.renderedContext.open = false
 }
 

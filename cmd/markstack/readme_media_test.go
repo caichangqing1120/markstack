@@ -174,5 +174,6 @@ func TestGenerateReadmeHeroMedia(t *testing.T) {
 	state.resetDocumentView()
 	state.cmdReg().setViewMode(renderedMode)
 	state.previewScroll = 0
+	_ = driver.Move(700, 18)
 	renderAndSave("preview-editor-en.png")
 }

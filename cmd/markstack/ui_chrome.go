@@ -789,6 +789,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 		canvas.HitWithOptions(closeID, closeRect, state.local("关闭 ", "Close ")+document.Title, gfx.HitOptions{Role: gfx.RoleButton, Hint: state.local("关闭 ", "Close ") + document.Title})
 		if canvas.Clicked(closeID) {
 			changeDocument(func() { state.session.RequestClose(index) })
+			break
 		}
 	}
 	newTab := ui.Rect{X: bar.X + 10 + float32(visibleEnd-state.tabStart)*width, Y: bar.Y + (bar.Height-25)/2, Width: 25, Height: 25}
@@ -957,12 +958,17 @@ func paintInPaperTOC(state *model, canvas *gfx.Canvas, palette colors, railBound
 			ink = palette.accent
 			weight = gfx.WeightMedium
 		}
-		canvas.Label(ellipsizeWeight(canvas, entry.Title, textW, fontSize, weight), ui.Rect{
+		shown := ellipsizeWeight(canvas, entry.Title, textW, fontSize, weight)
+		canvas.Label(shown, ui.Rect{
 			X: textX, Y: row.Y, Width: textW, Height: row.Height,
 		}, gfx.TextStyle{Size: fontSize, Weight: weight, Color: ink})
+		hint := ""
+		if shown != entry.Title {
+			hint = entry.Title
+		}
 		canvas.HitWithOptions(id, row, entry.Title, gfx.HitOptions{
 			Role:     gfx.RoleButton,
-			Hint:     entry.Title,
+			Hint:     hint,
 			Selected: isActive,
 		})
 		if canvas.Clicked(id) {
@@ -1010,6 +1016,7 @@ func paintInPaperTOCPopover(state *model, canvas *gfx.Canvas, palette colors, vi
 	})
 	if canvas.Clicked(inPaperTOCBackdropID) {
 		state.chrome.inPaperTOCPopover = false
+		state.focusRequest = statusTOCToggleID
 		return
 	}
 	paintPopoverSurface(canvas, palette, box)
@@ -1172,11 +1179,10 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 			Selected: state.chrome.statsOpen,
 		})
 		if canvas.Clicked(statusStatsID) {
-			state.chrome.appearanceOpen = false
-			state.chrome.fileMenuOpen = false
-			state.chrome.docTitleMenuOpen = false
-			state.chrome.inPaperTOCPopover = false
-			state.chrome.statsOpen = !state.chrome.statsOpen
+			wasOpen := state.chrome.statsOpen
+			dismissOtherPopoversForFileContext(state)
+			dismissFileContextMenu(state)
+			state.chrome.statsOpen = !wasOpen
 		}
 
 		// Quiet clickable writing-mode pills (Focus / Typewriter / Toolbar restore)
@@ -1295,10 +1301,9 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 			Selected: tocActive,
 		})
 		if canvas.Clicked(statusTOCToggleID) {
-			state.chrome.appearanceOpen = false
-			state.chrome.fileMenuOpen = false
-			state.chrome.statsOpen = false
-			state.chrome.docTitleMenuOpen = false
+			wasPopOpen := state.chrome.inPaperTOCPopover
+			dismissOtherPopoversForFileContext(state)
+			dismissFileContextMenu(state)
 			entries, _ := syncDocumentOutlines(state)
 			canInlineNow := current.Kind == workspace.MarkdownKind && !state.outline &&
 				state.mode != splitMode && !state.panels.refPane.open &&
@@ -1307,7 +1312,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 				state.chrome.inPaperTOCHidden = !state.chrome.inPaperTOCHidden
 				state.chrome.inPaperTOCPopover = false
 			} else {
-				state.chrome.inPaperTOCPopover = !state.chrome.inPaperTOCPopover
+				state.chrome.inPaperTOCPopover = !wasPopOpen
 			}
 			state.invalidator.Invalidate()
 		}

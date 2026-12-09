@@ -113,6 +113,7 @@ type previewBlock struct {
 	mathFallback              bool
 	emptyMath                 bool
 	kind                      markdown.Kind
+	level                     int
 	number                    int
 	heading                   int
 	quoted                    bool
@@ -609,6 +610,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 			layout.sourceText = block.Text
 			layout.cacheValid = false
 			layout.lazyPending = true
+			layout.level = block.Level
 			layout.number = block.Number
 			layout.heading = 0
 			if block.Kind == markdown.Heading {

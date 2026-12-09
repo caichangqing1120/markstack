@@ -742,8 +742,8 @@ func (d *VaultDaemon) backgroundLoop(ctx context.Context) {
 	if d.watcher != nil {
 		_ = d.watcher.WaitReady(ctx)
 	}
-	d.markReady()
 	d.emitNotify()
+	d.markReady()
 
 	var watchCh <-chan []fswatch.Event
 	if d.watcher != nil {

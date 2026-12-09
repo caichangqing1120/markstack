@@ -7,10 +7,13 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownsyntax"
+	"markstack/internal/session"
 )
 
 var (
@@ -21,6 +24,8 @@ var (
 type slashMenu struct {
 	documentID, index, start int
 	selected, rows, columns  int
+	scroll, maxRows          int
+	rect                     ui.Rect
 	query                    string
 	typed                    bool
 }
@@ -207,7 +212,7 @@ func (state *model) slashMatches() []int {
 	query = strings.ToLower(strings.TrimSpace(query))
 	queryChanged := query != menu.query && menu.typed
 	if queryChanged {
-		menu.selected, menu.query = 0, query
+		menu.selected, menu.scroll, menu.query = 0, 0, query
 	}
 	var matches []int
 	for _, index := range groupedSlashIndices() {
@@ -256,6 +261,15 @@ func (state *model) onSlashKey(event gfx.KeyEvent) gfx.EventResult {
 			menu.rows = min(20, max(1, menu.rows+delta))
 		} else if event.Key == gfx.KeyUp || event.Key == gfx.KeyDown {
 			menu.selected = (menu.selected + delta + len(matches)) % len(matches)
+			visRows := menu.maxRows
+			if visRows <= 0 {
+				visRows = 8
+			}
+			if menu.selected < menu.scroll {
+				menu.scroll = menu.selected
+			} else if menu.selected >= menu.scroll+visRows {
+				menu.scroll = menu.selected - visRows + 1
+			}
 		}
 	default:
 		return gfx.EventResult{}
@@ -271,14 +285,14 @@ func (state *model) slashTextEvent(event app.TextEvent) bool {
 	if event.Kind == app.TextInsert && !event.HasReplacement {
 		if !strings.ContainsAny(event.Text, "\r\n") && len(menu.query)+len(event.Text) <= 120 {
 			menu.query += event.Text
-			menu.selected = 0
+			menu.selected, menu.scroll = 0, 0
 		}
 		return true
 	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteBackward {
 		_, size := utf8.DecodeLastRuneInString(menu.query)
 		menu.query = menu.query[:len(menu.query)-size]
-		menu.selected = 0
+		menu.selected, menu.scroll = 0, 0
 		return true
 	}
 	return false
@@ -371,8 +385,23 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 	case "footnote":
 		ref := "[^" + strconv.Itoa(nextFootnoteNumber(current.Text())) + "]"
 		replacement = ref + newline + newline + ref + ": "
+		previewAfter := current.Text()[:start] + prefix + replacement + current.Text()[end:]
+		previewBlocks := markdownedit.Parse([]byte(previewAfter))
+		defOffset := start + len(prefix) + len(ref+newline+newline)
+		placedInDef := false
+		for _, b := range previewBlocks {
+			if b.Start == defOffset && b.Editable {
+				index++
+				caret = utf8.RuneCountInString(b.Visible)
+				placedInDef = true
+				break
+			}
+		}
+		if !placedInDef {
+			caret = utf8.RuneCountInString(ref)
+		}
 	case "frontmatter":
-		replacement = "---" + newline + "title: " + newline + "tags: []" + newline + "---" + newline + newline
+		return insertSlashFrontmatter(state, current, menu, start, end, newline)
 	case "bullet", "ordered":
 		replacement = "- "
 		if slashCommands[command].id == "ordered" {
@@ -400,6 +429,118 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 	return result
 }
 
+func insertSlashFrontmatter(state *model, current *session.Document, menu slashMenu, start, end int, newline string) gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+	src := current.Text()
+	cleaned := ""
+	if menu.typed && state.rich.input != nil {
+		committed := state.rich.input.CommittedString()
+		if beforeText, _, found := extractSlashTypedQuery(committed); found && strings.TrimSpace(beforeText) != "" {
+			rawPrefix, ok := slashRawPrefix(src, &state.rich, start, committed, beforeText)
+			if !ok {
+				state.slash = slashMenu{}
+				return result
+			}
+			cleaned = rawPrefix
+		}
+	} else if state.rich.input != nil && state.rich.input.String() != "" && start < end {
+		cleaned = src[start:end]
+	}
+
+	state.slash = slashMenu{}
+	minStart := 0
+	bom := ""
+	if strings.HasPrefix(src, "\ufeff") {
+		minStart = 3
+		bom = "\ufeff"
+	}
+	repStart, repEnd := start, end
+	if cleaned == "" {
+		if repEnd == len(src) && repStart > minStart {
+			hadTrailingNL := false
+			for repStart > minStart && (src[repStart-1] == '\n' || src[repStart-1] == '\r') {
+				hadTrailingNL = true
+				repStart--
+			}
+			if repStart > minStart && hadTrailingNL {
+				cleaned = newline
+			}
+		} else if repStart > minStart {
+			for repEnd < len(src) && (src[repEnd] == '\r' || src[repEnd] == '\n') {
+				repEnd++
+			}
+		}
+	}
+
+	if _, exists := markdownsyntax.Metadata(src); exists {
+		if repStart != repEnd || src[repStart:repEnd] != cleaned {
+			state.deactivateRenderedView(current)
+			pos := utf8.RuneCountInString(src[:repStart])
+			afterPos := pos + utf8.RuneCountInString(cleaned)
+			_ = current.EditRange(repStart, repEnd, cleaned, session.RangeEditSelection{
+				Before: text.Range{Start: pos, End: pos},
+				After:  text.Range{Start: afterPos, End: afterPos},
+			})
+			state.parseEditableMarkdown(current.Text())
+		}
+		state.message = state.local("文档已包含 YAML 属性头", "Document already has YAML Front Matter")
+		state.focusRequest = renderedModeID
+		result.Focus = renderedModeID
+		state.invalidator.Invalidate()
+		return result
+	}
+
+	body := src[:repStart] + cleaned + src[repEnd:]
+	if bom != "" {
+		body = strings.TrimPrefix(body, bom)
+	}
+	body = strings.TrimLeft(body, "\r\n")
+	fm := "---" + newline + "title: " + newline + "tags: []" + newline + "---" + newline + newline
+	nextSrc := bom + fm + body
+	if body == "" {
+		nextSrc = bom + fm
+	}
+	beforeSel := current.Editor.Selection()
+	caretPos := utf8.RuneCountInString(bom + "---" + newline + "title: ")
+	state.deactivateRenderedView(current)
+	if err := current.EditRange(0, len(src), nextSrc, session.RangeEditSelection{
+		Before: beforeSel,
+		After:  text.Range{Start: caretPos, End: caretPos},
+	}); err != nil {
+		state.message = err.Error()
+		return result
+	}
+	state.parseEditableMarkdown(current.Text())
+	state.focusRequest = renderedModeID
+	result.Focus = renderedModeID
+	state.invalidator.Invalidate()
+	return result
+}
+
+func slashMenuWheel(state *model, event gfx.ScrollEvent) (gfx.EventResult, bool) {
+	if state.slash.documentID == 0 {
+		return gfx.EventResult{}, false
+	}
+	matches := state.slashMatches()
+	visRows := state.slash.maxRows
+	if visRows <= 0 {
+		visRows = 8
+	}
+	maxStart := max(0, len(matches)-visRows)
+	step := int(event.StepY(36) / 18)
+	if step == 0 {
+		if event.DeltaY > 0 {
+			step = 1
+		} else if event.DeltaY < 0 {
+			step = -1
+		}
+	}
+	next := min(max(0, state.slash.scroll+step), maxStart)
+	changed := next != state.slash.scroll
+	state.slash.scroll = next
+	return gfx.EventResult{Handled: true, Repaint: changed}, true
+}
+
 func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
 	if state.slash.documentID == 0 {
 		return
@@ -424,11 +565,25 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 	const maxVisibleRows = 8
 	const stepperH = float32(42)
 
-	windowStart := 0
-	if len(matches) > maxVisibleRows {
-		windowStart = min(max(0, menu.selected-maxVisibleRows/2), len(matches)-maxVisibleRows)
+	tableSelected := len(matches) > 0 && isTableSlashCommand(matches[menu.selected])
+	extraStepperH := float32(0)
+	if tableSelected {
+		extraStepperH = stepperH
 	}
-	windowEnd := min(len(matches), windowStart+maxVisibleRows)
+	secBudget := float32(0)
+	if showSections {
+		secBudget = 3 * sectionH
+	}
+	maxRows := min(maxVisibleRows, max(3, int((bounds.Height-2*pad-secBudget-extraStepperH-12)/rowH)))
+	menu.maxRows = maxRows
+
+	maxStart := max(0, len(matches)-maxRows)
+	windowStart := min(max(0, menu.scroll), maxStart)
+	if menu.scroll == 0 && menu.selected >= maxRows {
+		windowStart = min(max(0, menu.selected-maxRows/2), maxStart)
+	}
+	menu.scroll = windowStart
+	windowEnd := min(len(matches), windowStart+maxRows)
 
 	visibleCount := max(1, windowEnd-windowStart)
 	sectionHeaders := 0
@@ -442,16 +597,13 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 	}
 
 	width := min(float32(296), bounds.Width-12)
-	height := 2*pad + float32(visibleCount)*rowH + float32(sectionHeaders)*sectionH
-	tableSelected := len(matches) > 0 && isTableSlashCommand(matches[menu.selected])
-	if tableSelected {
-		height += stepperH
-	}
+	height := 2*pad + float32(visibleCount)*rowH + float32(sectionHeaders)*sectionH + extraStepperH
 	y := state.rich.rect.Y + state.rich.rect.Height + 6
 	if y+height > bounds.Y+bounds.Height {
 		y = max(bounds.Y, state.rich.rect.Y-height-6)
 	}
-	box := ui.Rect{X: min(state.rich.rect.X, bounds.X+bounds.Width-width-8), Y: y, Width: width, Height: height}
+	box := ui.Rect{X: max(bounds.X+4, min(state.rich.rect.X, bounds.X+bounds.Width-width-8)), Y: y, Width: width, Height: height}
+	menu.rect = box
 	canvas.PushLayer(layerInlinePopover)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, box)

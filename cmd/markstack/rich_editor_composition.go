@@ -138,15 +138,17 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			event.Replacement = app.TextRange{Start: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Anchor)]), End: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Head)])}
 		}
 	}
+	if rich.input != nil {
+		if result, handled := tryRenderedSelectionSmartWrap(state, event); handled {
+			return result, nil
+		}
+	}
 	if rich.revealState.active != nil {
 		result, _ := state.onInlineRevealText(event)
 		return result, nil
 	}
 	if rich.input == nil {
 		return app.TextState{}, nil
-	}
-	if result, handled := tryRenderedSelectionSmartWrap(state, event); handled {
-		return result, nil
 	}
 	// Visible-text typing keeps the upstream non-breaking leading spaces.
 	// Explicit source-prefix reveal still edits literal source spaces.

@@ -660,6 +660,20 @@ func runApp(state *model) error {
 		var canvas gfx.Canvas
 		_, err := application.OpenWindow(newConfig(state), &canvas)
 		if err == nil {
+			stopAppearanceWatch := app.WatchSystemAppearance(func() {
+				_ = state.dispatchUIAsync(context.Background(), func() {
+					state.dark = effectiveDarkMode(state)
+					state.applyNativeAppearance()
+					state.invalidator.Invalidate()
+					for _, w := range state.runtime.detachedWindows {
+						if w.state != nil {
+							w.state.dark = effectiveDarkMode(w.state)
+							w.state.invalidator.Invalidate()
+						}
+					}
+				})
+			})
+			state.runtime.shutdownHooks = append(state.runtime.shutdownHooks, stopAppearanceWatch)
 			state.menuCtrl().installNativeMenuBar(application)
 			state.installGlobalQuickCapture()
 			state.startUpdateCheckOnLaunch()

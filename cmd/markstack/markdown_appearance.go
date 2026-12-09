@@ -19,7 +19,7 @@ func markdownAppearanceFor(dark bool, palette colors) markdownAppearance {
 func (state *model) markdownAppearance(palette colors) markdownAppearance {
 	dark := effectiveDarkMode(state)
 	base := readingAppearance(state.preferences.ReadingTheme, dark, palette)
-	if custom, ok := state.applyCustomThemeAppearance(state.preferences.ReadingTheme, dark, base); ok {
+	if custom, ok := applyCustomThemeAppearance(state, state.preferences.ReadingTheme, dark, base); ok {
 		return custom
 	}
 	return base

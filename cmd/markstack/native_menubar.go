@@ -346,6 +346,7 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 	themeItems := []app.MenuBarItem{
 		reg.nativeItem(cmdIDThemeLight),
 		reg.nativeItem(cmdIDThemeDark),
+		reg.nativeItem(cmdIDThemeSystem),
 		sep,
 	}
 	for _, t := range readingThemeSpecs {

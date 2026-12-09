@@ -621,7 +621,7 @@ func syncPendingRenderedForSelection(state *model) {
 	if current == nil || !rich.active || rich.input == nil {
 		return
 	}
-	if rich.documentID == current.ID && rich.source == current.Text() && !rich.imeState.pendingCross && rich.input.String() != rich.block.Visible {
+	if rich.revealState.active == nil && rich.documentID == current.ID && rich.source == current.Text() && !rich.imeState.pendingCross && rich.input.String() != rich.block.Visible {
 		if _, composing := rich.input.Composition(); !composing {
 			var err error
 			if rich.virtual {
@@ -647,7 +647,7 @@ func tryRenderedSelectionSmartWrap(state *model, event app.TextEvent) (app.TextS
 	rich := &state.rich
 	if current == nil || current.ReadOnly() || current.Kind != workspace.MarkdownKind ||
 		state.mode != renderedMode || !rich.active || rich.input == nil ||
-		rich.block.IsCard() || rich.virtualBlock.literal || rich.revealState.active != nil || state.slash.documentID != 0 {
+		rich.block.IsCard() || rich.virtualBlock.literal || state.slash.documentID != 0 {
 		return app.TextState{}, false
 	}
 	if _, composing := rich.input.Composition(); composing || !state.pendingFormatCompositionFocus().IsZero() {
@@ -662,6 +662,15 @@ func tryRenderedSelectionSmartWrap(state *model, event app.TextEvent) (app.TextS
 	}
 	if sel.Start == sel.End {
 		return app.TextState{}, false
+	}
+	if rich.revealState.active != nil {
+		if rich.input.String() != rich.revealState.active.value {
+			return app.TextState{}, false
+		}
+		mapped := rich.revealState.active.selection(rich.input)
+		if min(mapped.Anchor, mapped.Head) < rich.block.Start || max(mapped.Anchor, mapped.Head) > rich.block.End {
+			return app.TextState{}, false
+		}
 	}
 	lo, hi := min(sel.Start, sel.End), max(sel.Start, sel.End)
 	val := rich.input.String()
@@ -699,6 +708,7 @@ func tryRenderedSelectionSmartWrap(state *model, event app.TextEvent) (app.TextS
 			state.message = prevMessage
 			return app.TextState{}, false
 		}
+		state.refreshInlineReveal()
 		next := renderedInputState(state.rich.input)
 		next.Redraw = true
 		return next, true
@@ -707,7 +717,11 @@ func tryRenderedSelectionSmartWrap(state *model, event app.TextEvent) (app.TextS
 		clip := strings.TrimSpace(event.Text)
 		lower := strings.ToLower(clip)
 		if !(strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) ||
-			strings.ContainsAny(clip, " \t\r\n") || !markdownedit.SafeLinkURL(clip) {
+			strings.ContainsAny(clip, " \t\r\n") {
+			return app.TextState{}, false
+		}
+		normalizedURL := strings.NewReplacer("(", "%28", ")", "%29", "[", "%5B", "]", "%5D").Replace(clip)
+		if !markdownedit.SafeLinkURL(normalizedURL) {
 			return app.TextState{}, false
 		}
 		syncPendingRenderedForSelection(state)
@@ -719,9 +733,14 @@ func tryRenderedSelectionSmartWrap(state *model, event app.TextEvent) (app.TextS
 			return app.TextState{}, false
 		}
 		beforeSource := current.Text()
-		res := command.SetLink([]byte(beforeSource), srcSel, clip, current.Newline())
-		if res.Err != nil || len(res.Patches) == 0 {
+		res := command.SetLink([]byte(beforeSource), srcSel, normalizedURL, current.Newline())
+		if res.Err != nil {
 			return app.TextState{}, false
+		}
+		if len(res.Patches) == 0 {
+			next := renderedInputState(state.rich.input)
+			next.Redraw = true
+			return next, true
 		}
 		prevMessage := state.message
 		state.commitRenderedInline(srcSel, res, true)
@@ -729,6 +748,7 @@ func tryRenderedSelectionSmartWrap(state *model, event app.TextEvent) (app.TextS
 			state.message = prevMessage
 			return app.TextState{}, false
 		}
+		state.refreshInlineReveal()
 		next := renderedInputState(state.rich.input)
 		next.Redraw = true
 		return next, true

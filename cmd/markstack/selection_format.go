@@ -99,11 +99,19 @@ func selectionHasActiveLink(state *model, focus gfx.ID) bool {
 		if !state.rich.active || state.rich.virtual || state.rich.input == nil {
 			return false
 		}
-		sel := state.rich.input.Selection()
-		if mapped, ok := inlineSourceSelection(source, state.rich.block, sel); ok {
+		if state.rich.revealState.active != nil {
+			mapped := state.rich.revealState.active.selection(state.rich.input)
+			if mapped.Validate(source) != nil {
+				return false
+			}
 			probe = (mapped.Anchor + mapped.Head) / 2
 		} else {
-			return false
+			sel := state.rich.input.Selection()
+			if mapped, ok := inlineSourceSelection(source, state.rich.block, sel); ok {
+				probe = (mapped.Anchor + mapped.Head) / 2
+			} else {
+				return false
+			}
 		}
 	case sourceID:
 		sel := current.Editor.Selection()
@@ -139,10 +147,9 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		state.richScrollFocus = nil
 	}
 	current := state.session.Current()
-	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() ||
-		state.palette.query != nil || state.chrome.fileMenuOpen || !state.chrome.formatMenu.trigger.IsZero() || state.persistence.recentOpen || state.settingsOpen || state.session.Pending() != nil ||
-		state.find.open || state.chrome.headingMenuOpen || state.chrome.linkOpen || state.slash.documentID != 0 || state.media.imageInspector.open ||
-		state.tree.fileAction != fileActionNone || state.media.manager.open || state.persistence.diskWatch.confirm != nil || !state.pendingFormatCompositionFocus().IsZero() {
+	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() || hasBlockingOverlay(state) ||
+		state.find.open || state.chrome.headingMenuOpen || state.chrome.linkOpen || state.slash.documentID != 0 ||
+		state.tree.fileAction != fileActionNone || !state.pendingFormatCompositionFocus().IsZero() {
 		state.richScrollFocus = nil
 		return
 	}

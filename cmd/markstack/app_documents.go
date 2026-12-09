@@ -302,6 +302,11 @@ func (state *model) resetDocumentView() {
 	state.chrome.headingMenuOpen = false
 	state.chrome.formatMenu = markdownMenu{}
 	state.chrome.linkOpen, state.sourceLink = false, sourceLinkSelection{}
+	state.chrome.quietChrome = false
+	state.chrome.docTitleMenuOpen = false
+	state.chrome.inPaperTOCPopover = false
+	state.slash = slashMenu{}
+	state.gutter = gutterState{hoverBlock: -1, menuBlock: -1, dragBlock: -1}
 	state.find.open = false
 	state.find.matches = nil
 	state.find.ends = nil
@@ -405,8 +410,12 @@ func (state *model) newRichHTML() {
 }
 
 func (state *model) toggleTheme() {
+	mode := "dark"
+	if effectiveDarkMode(state) {
+		mode = "light"
+	}
 	next := state.preferences
-	next.Dark = !state.dark
+	applyAppearanceMode(state, &next, mode)
 	state.changeSettings(next)
 }
 
@@ -415,6 +424,7 @@ func (state *model) deferEditingFocus() {
 }
 
 func (state *model) refresh() {
+	state.chrome.customThemesLoaded = false
 	if state.session.Root == "" {
 		return
 	}

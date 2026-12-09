@@ -297,7 +297,11 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 			out.WriteString(r.styles[n].open)
 		}
 		r.outStart = lo + out.Len()
-		out.Write(src[r.start:r.end])
+		if target.kind == "link" && runHasLinkOutsideLiteral(r.styles) {
+			out.WriteString(escapeLinkLabelBytes(src[r.start:r.end]))
+		} else {
+			out.Write(src[r.start:r.end])
+		}
 		r.outEnd = lo + out.Len()
 		if r.selected {
 			if selectedStart < 0 {
@@ -362,6 +366,39 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 	}
 	return finish(markdownedit.ParseSnapshot(src), sel, next, resultSel, false)
 }
+func runHasLinkOutsideLiteral(styles []inlineStyle) bool {
+	hasLink := false
+	for _, s := range styles {
+		switch s.kind {
+		case "code", "math":
+			return false
+		case "link":
+			hasLink = true
+		}
+	}
+	return hasLink
+}
+
+func escapeLinkLabelBytes(raw []byte) string {
+	var b strings.Builder
+	b.Grow(len(raw) + 4)
+	backslashes := 0
+	for i := range len(raw) {
+		ch := raw[i]
+		if ch == '\\' {
+			backslashes++
+			b.WriteByte(ch)
+			continue
+		}
+		if (ch == '[' || ch == ']') && backslashes%2 == 0 {
+			b.WriteByte('\\')
+		}
+		backslashes = 0
+		b.WriteByte(ch)
+	}
+	return b.String()
+}
+
 func inlinePriority(kind string) int {
 	switch kind {
 	case "link":

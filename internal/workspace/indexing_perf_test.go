@@ -292,6 +292,12 @@ func TestVaultDaemonRefcountAndMultiSubscriberNotify(t *testing.T) {
 		t.Fatalf("GetVaultDaemon mismatch: %v", err)
 	}
 
+	readyCtx, readyCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer readyCancel()
+	if err := d1.WaitReady(readyCtx); err != nil {
+		t.Fatal(err)
+	}
+
 	var legacyHits, sub1Hits, sub2Hits atomic.Int32
 	d1.SetNotify(func() { legacyHits.Add(1) })
 	unsub1 := d1.SubscribeNotify(func() { sub1Hits.Add(1) })

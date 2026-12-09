@@ -30,11 +30,11 @@ func colorToHex24(c ui.Color) uint32 {
 	return (clampByte(c.Red) << 16) | (clampByte(c.Green) << 8) | clampByte(c.Blue)
 }
 
-func customThemePreviewSpec(state *model, pack CustomThemePack) ThemeFamilySpec {
+func customThemePreviewSpec(pack CustomThemePack) ThemeFamilySpec {
 	lightBase := workbenchPaletteForSpec(builtinThemeFamilies[0], false)
 	darkBase := workbenchPaletteForSpec(builtinThemeFamilies[0], true)
-	lightPal, _ := applyCustomWorkbenchPalette(state, pack.Key, false, lightBase)
-	darkPal, _ := applyCustomWorkbenchPalette(state, pack.Key, true, darkBase)
+	lightPal := applyCustomWorkbenchPaletteForPack(pack, false, lightBase)
+	darkPal := applyCustomWorkbenchPaletteForPack(pack, true, darkBase)
 	toVariant := func(p colors) ThemeVariantSpec {
 		return ThemeVariantSpec{
 			Paper:        colorToHex24(p.background),
@@ -114,7 +114,7 @@ func (view settingsView) paintThemeCardsGrid(topLeft ui.Rect) {
 		}
 		themeKey := pack.Key
 		active := prefs.ReadingTheme == themeKey
-		spec := customThemePreviewSpec(state, pack)
+		spec := customThemePreviewSpec(pack)
 		paintThemePreviewCard(view.canvas, readingCustomThemes.At(cIdx), box, spec, dark, active, true, pack.Name, view.palette, func() {
 			view.change(func(next *session.Preferences) { next.ReadingTheme = themeKey })
 		})

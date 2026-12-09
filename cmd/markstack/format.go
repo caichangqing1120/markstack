@@ -44,7 +44,7 @@ func (state *model) formatControlCompositionFocus(target gfx.ID) gfx.ID {
 		return state.pendingFormatCompositionFocus()
 	}
 	switch target {
-	case boldBlockID, italicBlockID, strikeBlockID, linkBlockID, headingMenuID, linkApplyID:
+	case boldBlockID, italicBlockID, strikeBlockID, linkBlockID, headingMenuID, linkApplyID, gutterMenuBackdrop:
 		return state.pendingFormatCompositionFocus()
 	}
 	_, heading := target.In(headingLevels)
@@ -59,7 +59,10 @@ func (state *model) formatControlCompositionFocus(target gfx.ID) gfx.ID {
 	_, codeWrap := target.In(codeWrapButtons)
 	_, selFormat := target.In(selectionFormatButtons)
 	_, selHeading := target.In(selectionHeadingButtons)
-	if heading || structure || table || task || codeLanguage || codeSuggestion || codeCopy || codeExit || codeLines || codeWrap || selFormat || selHeading {
+	_, gutterAdd := target.In(gutterAddHandleIDs)
+	_, gutterHandle := target.In(gutterHandleIDs)
+	_, gutterAction := target.In(gutterMenuActionIDs)
+	if heading || structure || table || task || codeLanguage || codeSuggestion || codeCopy || codeExit || codeLines || codeWrap || selFormat || selHeading || gutterAdd || gutterHandle || gutterAction {
 		return state.pendingFormatCompositionFocus()
 	}
 	return gfx.ID{}

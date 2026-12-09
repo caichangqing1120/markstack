@@ -109,7 +109,7 @@ Enable any of the following in **Settings → Labs** (`settings.json` v3 migrate
 - **Zero telemetry, zero automatic network upload.** MarkStack never phones home unless you explicitly check for updates or use a provider you configured (AI, sync, or image host).
 - Lightweight anonymous usage counters (session count, mode switches, export counts, crash count) are stored locally in `0600` JSON.
 - Crash reports redact local usernames/home paths and record **only** the panic type, stack trace, and last 20 action IDs — never document contents.
-- Export or review diagnostics voluntarily from **Help → Export Diagnostic Report** or **Help → Send Feedback**.
+- Export or review diagnostics voluntarily from **Settings → About & Updates**, the Command Palette (`Primary + Shift + P`), or the macOS **Help** menu (**Export Diagnostic Report** / **Send Feedback**).
 
 ## Installation & First Launch
 

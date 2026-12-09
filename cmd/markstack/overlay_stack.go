@@ -37,6 +37,7 @@ func init() {
 		{name: "manuscriptBinder", handle: overlayDispatcher.handleManuscriptBinderKey},       // layerManuscriptBinder (32)
 		{name: "vaultGraph", handle: overlayDispatcher.handleVaultGraphKey},                   // layerVaultGraph (31)
 		{name: "hoverPreview", handle: overlayDispatcher.handleHoverPreviewKey},               // layerHoverPreview (28)
+		{name: "gutterMenu", handle: overlayDispatcher.handleGutterMenuKey},                   // layerGutterMenu (22)
 		{name: "updatePrompt", handle: overlayDispatcher.handleUpdatePromptKey},               // layerUpdatePrompt (21)
 		{name: "commandPalette", handle: overlayDispatcher.handleCommandPaletteKey},           // layerCommandPalette (21)
 		{name: "presentation", handle: overlayDispatcher.handlePresentationKey},               // layerPresentation (18)
@@ -51,6 +52,7 @@ func init() {
 		{name: "imageInspector", handle: overlayDispatcher.handleImageInspectorKey},           // layerModal (12)
 		{name: "syncConflict", handle: overlayDispatcher.handleSyncConflictKey},               // layerModal (12)
 		{name: "fileContext", handle: overlayDispatcher.handleFileContextMenuKey},             // tabRename (12) / itemMenu (11)
+		{name: "docTitleMenu", handle: overlayDispatcher.handleDocTitleMenuKey},               // layerContextMenu (11)
 		{name: "aiSwitcher", handle: overlayDispatcher.handleAISwitcherKey},                   // layerAISwitcher (11)
 		{name: "treeTrashConfirm", handle: overlayDispatcher.handleTreeTrashConfirmKey},       // layerTreeConfirm (11)
 		{name: "settings", handle: overlayDispatcher.handleSettingsKey},                       // layerSettingsModal (11/12)
@@ -60,6 +62,7 @@ func init() {
 		{name: "aiBar", handle: overlayDispatcher.handleAIBarKey},                             // layerAIPromptBar (10)
 		{name: "appearancePopover", handle: overlayDispatcher.handleAppearancePopoverKey},     // layerDropdownMenu (9)
 		{name: "statsPopover", handle: overlayDispatcher.handleStatsPopoverKey},               // layerDropdownMenu (9)
+		{name: "inPaperTOCPopover", handle: overlayDispatcher.handleInPaperTOCPopoverKey},     // layerDropdownMenu (9)
 		{name: "fileMenu", handle: overlayDispatcher.handleFileMenuKey},                       // layerDropdownMenu (9/10)
 		{name: "markdownMenu", handle: overlayDispatcher.handleMarkdownMenuKey},               // layerDropdownMenu (9)
 		{name: "slashMenu", handle: overlayDispatcher.handleSlashMenuKey},                     // layerInlinePopover (8)
@@ -168,20 +171,113 @@ func (d overlayDispatcher) handleBlockingMediaOrDiskWatch(event gfx.KeyEvent) (g
 	return gfx.EventResult{}, false
 }
 
+func (d overlayDispatcher) handleGutterMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := d.state
+	if !s.gutter.menuOpen {
+		return gfx.EventResult{}, false
+	}
+	if event.Release {
+		return gfx.EventResult{Handled: true}, true
+	}
+	if event.Key == gfx.KeyEscape {
+		s.gutter.closeGutterMenu()
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: (eventRouter{state: s}).activeEditorFocus()}, true
+	}
+	if event.Key == gfx.KeyTab || event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace {
+		return gfx.EventResult{}, true
+	}
+	return gfx.EventResult{Handled: true}, true
+}
+
+func (d overlayDispatcher) handleDocTitleMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := d.state
+	if !s.chrome.docTitleMenuOpen {
+		return gfx.EventResult{}, false
+	}
+	compositionFocus := s.pendingCompositionFocus()
+	if event.Release {
+		if compositionFocus.IsZero() {
+			return gfx.EventResult{Handled: true}, true
+		}
+		return gfx.EventResult{}, false
+	}
+	if compositionFocus.IsZero() {
+		if result := s.topMenuShortcut(event, s.formatFocus()); result.Handled {
+			s.chrome.docTitleMenuOpen = false
+			return result, true
+		}
+	}
+	if event.Key == gfx.KeyEscape && compositionFocus.IsZero() {
+		s.chrome.docTitleMenuOpen = false
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: (eventRouter{state: s}).activeEditorFocus()}, true
+	}
+	if compositionFocus.IsZero() && event.Modifiers&^gfx.ModifierShift == 0 {
+		if target, handled := s.chrome.fileMenuScroll.Navigate(event.Key, event.Target, true); handled {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: target}, true
+		}
+		if event.Key == gfx.KeyTab || event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace {
+			return gfx.EventResult{}, true
+		}
+	}
+	return gfx.EventResult{Handled: true}, true
+}
+
+func (d overlayDispatcher) handleInPaperTOCPopoverKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	s := d.state
+	if !s.chrome.inPaperTOCPopover {
+		return gfx.EventResult{}, false
+	}
+	if event.Release {
+		return gfx.EventResult{Handled: true}, true
+	}
+	if event.Key == gfx.KeyEscape {
+		s.chrome.inPaperTOCPopover = false
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: statusTOCToggleID}, true
+	}
+	if index, ok := event.Target.In(inPaperTOCPopRows); ok && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
+		if s.navigateOutline(index) {
+			s.chrome.inPaperTOCPopover = false
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: (eventRouter{state: s}).activeEditorFocus()}, true
+		}
+	}
+	if event.Key == gfx.KeyTab || event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace {
+		return gfx.EventResult{}, true
+	}
+	return gfx.EventResult{Handled: true}, true
+}
+
 func (d overlayDispatcher) handleAppearancePopoverKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	if d.state.chrome.appearanceOpen && !event.Release && event.Key == gfx.KeyEscape {
+	if !d.state.chrome.appearanceOpen {
+		return gfx.EventResult{}, false
+	}
+	if event.Release {
+		return gfx.EventResult{Handled: true}, true
+	}
+	if event.Key == gfx.KeyEscape {
 		d.state.chrome.appearanceOpen = false
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: appearancePopoverID}, true
 	}
-	return gfx.EventResult{}, false
+	if event.Key == gfx.KeyTab || event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace {
+		return gfx.EventResult{}, true
+	}
+	return gfx.EventResult{Handled: true}, true
 }
 
 func (d overlayDispatcher) handleStatsPopoverKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	if d.state.chrome.statsOpen && !event.Release && event.Key == gfx.KeyEscape {
-		d.state.chrome.statsOpen = false
-		return gfx.EventResult{Handled: true, Repaint: true}, true
+	if !d.state.chrome.statsOpen {
+		return gfx.EventResult{}, false
 	}
-	return gfx.EventResult{}, false
+	if event.Release {
+		return gfx.EventResult{Handled: true}, true
+	}
+	if event.Key == gfx.KeyEscape {
+		d.state.chrome.statsOpen = false
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: statusStatsID}, true
+	}
+	if event.Key == gfx.KeyTab || event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace {
+		return gfx.EventResult{}, true
+	}
+	return gfx.EventResult{Handled: true}, true
 }
 
 func (d overlayDispatcher) handleFileMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {

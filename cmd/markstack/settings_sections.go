@@ -2,147 +2,202 @@ package main
 
 import (
 	"errors"
-	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/keymap"
-	"github.com/vivaui/viva/ui"
-	"markstack/internal/icons"
-	"markstack/internal/keybindings"
-	"markstack/internal/session"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/keymap"
+	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/icons"
+	"markstack/internal/keybindings"
+	"markstack/internal/session"
 )
+
+func colorToHex24(c ui.Color) uint32 {
+	clampByte := func(v float32) uint32 {
+		if v <= 0 {
+			return 0
+		}
+		if v >= 1 {
+			return 255
+		}
+		return uint32(v*255 + 0.5)
+	}
+	return (clampByte(c.Red) << 16) | (clampByte(c.Green) << 8) | clampByte(c.Blue)
+}
+
+func customThemePreviewSpec(state *model, pack CustomThemePack) ThemeFamilySpec {
+	lightBase := workbenchPaletteForSpec(builtinThemeFamilies[0], false)
+	darkBase := workbenchPaletteForSpec(builtinThemeFamilies[0], true)
+	lightPal, _ := applyCustomWorkbenchPalette(state, pack.Key, false, lightBase)
+	darkPal, _ := applyCustomWorkbenchPalette(state, pack.Key, true, darkBase)
+	toVariant := func(p colors) ThemeVariantSpec {
+		return ThemeVariantSpec{
+			Paper:        colorToHex24(p.background),
+			Sidebar:      colorToHex24(p.sidebar),
+			Bar:          colorToHex24(p.bar),
+			Elevated:     colorToHex24(p.elevated),
+			Well:         colorToHex24(p.well),
+			Ink:          colorToHex24(p.ink),
+			InkSecondary: colorToHex24(p.inkSecondary),
+			Muted:        colorToHex24(p.muted),
+			Accent:       colorToHex24(p.accent),
+			AccentFill:   colorToHex24(p.accentFill),
+		}
+	}
+	return ThemeFamilySpec{
+		Key:   pack.Key,
+		Zh:    pack.Name,
+		En:    pack.Name,
+		Light: toVariant(lightPal),
+		Dark:  toVariant(darkPal),
+	}
+}
+
+func builtinThemeControlIDs() [8]gfx.ID {
+	return [8]gfx.ID{
+		readingStandardID,  // paper
+		readingSoftID,      // warm
+		readingGitHubID,    // mist
+		readingPineID,      // pine
+		readingGraphiteID,  // graphite
+		readingSakuraID,    // sakura
+		readingParchmentID, // amber
+		readingNordID,      // nord
+	}
+}
+
+func (view settingsView) paintThemeCardsGrid(topLeft ui.Rect) {
+	state := view.state
+	local := state.local
+	prefs := state.preferences
+	dark := effectiveDarkMode(state)
+	activeKey := canonicalThemeKey(prefs.ReadingTheme)
+
+	const cols = 4
+	const gap = float32(8)
+	cardH := view.themeCardH()
+	cardW := max(48, (topLeft.Width-float32(cols-1)*gap)/float32(cols))
+
+	ids := builtinThemeControlIDs()
+	for index, spec := range builtinThemeFamilies {
+		col := index % cols
+		row := index / cols
+		box := ui.Rect{
+			X:      topLeft.X + float32(col)*(cardW+gap),
+			Y:      topLeft.Y + float32(row)*(cardH+gap),
+			Width:  cardW,
+			Height: cardH,
+		}
+		themeKey := spec.Key
+		active := activeKey == themeKey
+		title := local(spec.Zh, spec.En)
+		paintThemePreviewCard(view.canvas, ids[index], box, spec, dark, active, true, title, view.palette, func() {
+			view.change(func(next *session.Preferences) { next.ReadingTheme = themeKey })
+		})
+	}
+
+	customs := state.workspaceCustomThemes()
+	for cIdx, pack := range customs {
+		slot := len(builtinThemeFamilies) + cIdx
+		col := slot % cols
+		row := slot / cols
+		box := ui.Rect{
+			X:      topLeft.X + float32(col)*(cardW+gap),
+			Y:      topLeft.Y + float32(row)*(cardH+gap),
+			Width:  cardW,
+			Height: cardH,
+		}
+		themeKey := pack.Key
+		active := prefs.ReadingTheme == themeKey
+		spec := customThemePreviewSpec(state, pack)
+		paintThemePreviewCard(view.canvas, readingCustomThemes.At(cIdx), box, spec, dark, active, true, pack.Name, view.palette, func() {
+			view.change(func(next *session.Preferences) { next.ReadingTheme = themeKey })
+		})
+	}
+}
 
 func (view settingsView) paintGeneral(bounds ui.Rect) {
 	state := view.state
 	local := state.local
 	prefs := state.preferences
-
-	// 1. Visual Desk Appearance Dual Cards
-	view.heading(bounds, local("外观与书案氛围", "Studio Appearance"))
-	const cardGap = float32(12)
-	cardW := max(120, (bounds.Width-cardGap)/2)
-	cardH := view.appearanceCardsH()
-	cardsY := bounds.Y + view.headingH()
-	modes := [...]struct {
-		id         gfx.ID
-		dark       bool
-		title, sub string
-		label      string
-		icon       gfx.Icon
-	}{
-		{appearanceLightID, false, local("晴日素纸", "Paper Light"), local("纯净瓷白", "Crisp porcelain"), local("使用浅色外观", "Use light appearance"), icons.Sun},
-		{appearanceDarkID, true, local("深色夜景", "Studio Dark"), local("低眩暗灰", "Low-glare night"), local("使用深色外观", "Use dark appearance"), icons.Moon},
-	}
-	for idx, mode := range modes {
-		box := ui.Rect{X: bounds.X + float32(idx)*(cardW+cardGap), Y: cardsY, Width: cardW, Height: cardH}
-		active := prefs.Dark == mode.dark
-		border, stroke := view.palette.border, float32(1)
-		if active {
-			border, stroke = view.palette.accent, 1.5
-		}
-		fill := view.palette.elevated
-		if !active && view.canvas.Hovered() == mode.id {
-			fill = view.palette.elevated.Mix(view.palette.ink, 0.025)
-			border = view.palette.borderControl
-		}
-		view.canvas.RoundedBorder(box, radiusCard, stroke, border, fill)
-
-		// Miniature studio mockup inside card
-		mini := ui.Rect{X: box.X + 10, Y: box.Y + 10, Width: box.Width - 20, Height: cardH - view.palette.scaled(46)}
-		var winBg, sideBg, lineAccent, lineInk, lineMuted, miniBorder ui.Color
-		if mode.dark {
-			winBg, sideBg = ui.RGB(32, 33, 37), ui.RGB(25, 26, 30)
-			lineAccent = ui.RGB(108, 168, 255)
-			lineInk = ui.RGBA(232, 234, 240, 0.65)
-			lineMuted = ui.RGBA(168, 174, 188, 0.30)
-			miniBorder = ui.RGBA(255, 255, 255, 0.11)
-		} else {
-			winBg, sideBg = ui.RGB(255, 255, 255), ui.RGB(243, 244, 246)
-			lineAccent = ui.RGB(47, 107, 235)
-			lineInk = ui.RGBA(24, 25, 28, 0.58)
-			lineMuted = ui.RGBA(130, 134, 144, 0.30)
-			miniBorder = ui.RGBA(17, 24, 39, 0.10)
-		}
-		view.canvas.RoundedBorder(mini, radiusSM, 1, miniBorder, winBg)
-		sideW := min(float32(50), mini.Width*0.26)
-		view.canvas.Rounded(ui.Rect{X: mini.X + 1, Y: mini.Y + 1, Width: sideW, Height: mini.Height - 2}, radiusSM-1, sideBg)
-		view.canvas.Fill(ui.Rect{X: mini.X + sideW, Y: mini.Y + 1, Width: 1, Height: mini.Height - 2}, miniBorder)
-		for d := range 3 {
-			view.canvas.Rounded(ui.Rect{X: mini.X + 7 + float32(d)*5.5, Y: mini.Y + 7, Width: 3, Height: 3}, 1.5, lineMuted)
-		}
-		view.canvas.Rounded(ui.Rect{X: mini.X + 7, Y: mini.Y + 17, Width: sideW - 14, Height: 3.5}, 1.5, lineAccent.WithAlpha(0.65))
-		view.canvas.Rounded(ui.Rect{X: mini.X + 7, Y: mini.Y + 24, Width: sideW - 20, Height: 3}, 1.5, lineMuted)
-		view.canvas.Rounded(ui.Rect{X: mini.X + 7, Y: mini.Y + 31, Width: sideW - 16, Height: 3}, 1.5, lineMuted)
-		edX := mini.X + sideW + 14
-		edW := max(30, mini.Width-sideW-28)
-		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 12, Width: edW * 0.45, Height: 4}, 2, lineAccent)
-		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 22, Width: edW * 0.90, Height: 3}, 1.5, lineInk)
-		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 29, Width: edW * 0.76, Height: 3}, 1.5, lineMuted)
-		view.canvas.Rounded(ui.Rect{X: edX, Y: mini.Y + 36, Width: edW * 0.84, Height: 3}, 1.5, lineMuted)
-
-		// Footer strip inside card
-		footY := mini.Y + mini.Height + 6
-		view.canvas.DrawIcon(mode.icon, ui.Rect{X: box.X + 12, Y: footY + 3, Width: 14, Height: 14}, func() ui.Color {
-			if active {
-				return view.palette.accent
-			}
-			return view.palette.inkSecondary
-		}())
-		checkSpace := float32(12)
-		if active {
-			view.canvas.DrawIcon(icons.Check, ui.Rect{X: box.X + box.Width - 26, Y: footY + 3, Width: 14, Height: 14}, view.palette.accent)
-			checkSpace = 32
-		}
-		textX := box.X + 31
-		textW := max(40, box.X+box.Width-checkSpace-textX)
-		titleW := min(textW, view.canvas.TextWidthWeight(mode.title, state.uiSize(12.5), gfx.WeightSemibold)+4)
-		view.label(mode.title, ui.Rect{X: textX, Y: footY, Width: titleW, Height: 19}, 12.5, gfx.WeightSemibold, view.palette.ink)
-		if subAvail := textW - titleW - 8; subAvail > 36 {
-			view.label("· "+mode.sub, ui.Rect{X: textX + titleW + 4, Y: footY + 1, Width: subAvail, Height: 18}, 11, gfx.WeightRegular, view.palette.muted)
-		}
-		targetDark := mode.dark
-		view.control(mode.id, mode.label, box, radiusCard, active, true, func() {
-			view.change(func(next *session.Preferences) { next.Dark = targetDark })
-		})
-	}
-	bounds.Y += view.headingH() + view.appearanceCardsH() + view.groupGap()
-
-	// 2. Language & Workspace Card
 	rowH, subRowH := view.rowH(), view.subRowH()
-	card := view.groupSized(bounds, local("语言与工作台", "Language & Workspace"), 2*rowH+2*subRowH)
+
+	// 1. 3-way Appearance Mode & 2x4 Whole-Workbench Theme Preview Cards
+	appCard := view.group(bounds, local("外观与配色", "Appearance & Theme"), 1)
+	view.segments(view.rowAt(appCard, appCard.Y, rowH, false, local("外观模式", "Appearance"), "", settingsLongControl), currentAppearanceMode(state), []settingOption{
+		{appearanceLightID, "light", local("浅色", "Light"), local("使用浅色外观", "Use light appearance")},
+		{appearanceDarkID, "dark", local("深色", "Dark"), local("使用深色外观", "Use dark appearance")},
+		{appearanceSystemID, "system", local("跟随系统", "System"), local("跟随系统外观", "Follow system appearance")},
+	}, true, func(value string) {
+		view.change(func(next *session.Preferences) {
+			applyAppearanceMode(state, next, value)
+		})
+	})
+	gridTop := ui.Rect{
+		X:     bounds.X,
+		Y:     bounds.Y + view.groupHeight(1, 0) + 10,
+		Width: bounds.Width,
+	}
+	view.paintThemeCardsGrid(gridTop)
+	bounds.Y = gridTop.Y + view.swatchesH() + view.groupGap()
+
+	// 2. Language & Workspace Card (including user-requested titlebar .md extension toggle)
+	card := view.groupSized(bounds, local("语言与工作台", "Language & Workspace"), 2*rowH+3*subRowH)
 	y := card.Y
 	view.options(view.rowAt(card, y, rowH, false, local("界面语言", "Language"), "", settingsLongControl), prefs.Language, []settingOption{
-		{languageSystemID, "system", local("跟随系统", "System"), ""}, {languageChineseID, "zh-CN", "简体中文", ""}, {languageEnglishID, "en", "English", ""},
+		{languageSystemID, "system", local("跟随系统", "System"), ""},
+		{languageChineseID, "zh-CN", "简体中文", ""},
+		{languageEnglishID, "en", "English", ""},
 	}, func(next *session.Preferences, value string) { next.Language = value })
 	y += rowH
+
 	view.options(view.rowAt(card, y, rowH, true, local("界面字号", "UI text size"), "", settingsLongControl), prefs.UITextSize, []settingOption{
-		{textSmallID, "small", local("小", "Small"), ""}, {textMediumID, "medium", local("中", "Medium"), ""}, {textLargeID, "large", local("大", "Large"), ""},
+		{textSmallID, "small", local("小", "Small"), ""},
+		{textMediumID, "medium", local("中", "Medium"), ""},
+		{textLargeID, "large", local("大", "Large"), ""},
 	}, func(next *session.Preferences, value string) { next.UITextSize = value })
 	y += rowH
-	alwaysTabsLabel := local("始终显示标签栏", "Always show tab bar")
-	view.toggle(alwaysShowTabsID, view.rowAt(card, y, subRowH, true, alwaysTabsLabel, local("仅打开 1 篇文档时也保持标签栏常驻", "Keep the tab bar visible even for a single open document"), 48), alwaysTabsLabel, prefs.AlwaysShowTabs, func(next *session.Preferences) { next.AlwaysShowTabs = !next.AlwaysShowTabs })
-	y += subRowH
-	tabNumLabel := local("显示标签编号", "Show tab numbers")
-	view.toggle(tabNumbersID, view.rowAt(card, y, subRowH, true, tabNumLabel, local("在标签标题前显示序号，配合 Alt+1..9 快捷切换", "Display 1–9 tab indices for Alt+1..9 switching"), 48), tabNumLabel, prefs.ShowTabNumbers, func(next *session.Preferences) { next.ShowTabNumbers = !next.ShowTabNumbers })
 
-	bounds.Y += view.groupHeight(2, 2) + view.groupGap()
-	card = view.group(bounds, local("数据与系统集成", "Data & System Integration"), 3)
-	openLabel, cliLabel, resetLabel := local("打开配置目录", "Open settings folder"), local("安装 markstack 命令", "Install 'markstack' CLI"), local("恢复默认设置", "Restore defaults")
+	hideExtLabel := local("单文档顶栏隐藏 .md 后缀", "Hide .md extension in titlebar")
+	hideExtDesc := local("仅打开 1 篇文档时在顶栏隐藏 .md 后缀，文件树仍显示完整文件名", "Hide .md suffix in single-document titlebar while keeping full names in file tree")
+	view.toggle(hideTitleExtID, view.rowAt(card, y, subRowH, true, hideExtLabel, hideExtDesc, 48), hideExtLabel, !prefs.ShowTitleExt, func(next *session.Preferences) {
+		next.ShowTitleExt = !next.ShowTitleExt
+	})
+	y += subRowH
+
+	alwaysTabsLabel := local("始终显示标签栏", "Always show tab bar")
+	view.toggle(alwaysShowTabsID, view.rowAt(card, y, subRowH, true, alwaysTabsLabel, local("仅打开 1 篇文档时也保持标签栏常驻", "Keep the tab bar visible even for a single open document"), 48), alwaysTabsLabel, prefs.AlwaysShowTabs, func(next *session.Preferences) {
+		next.AlwaysShowTabs = !next.AlwaysShowTabs
+	})
+	y += subRowH
+
+	tabNumLabel := local("显示标签编号", "Show tab numbers")
+	view.toggle(tabNumbersID, view.rowAt(card, y, subRowH, true, tabNumLabel, local("在标签标题前显示序号，配合 Alt+1..9 快捷切换", "Display 1–9 tab indices for Alt+1..9 switching"), 48), tabNumLabel, prefs.ShowTabNumbers, func(next *session.Preferences) {
+		next.ShowTabNumbers = !next.ShowTabNumbers
+	})
+
+	// 3. Data & System Integration Card (Restore defaults lives quietly at the bottom-left of the navigation rail)
+	bounds.Y += view.groupHeight(2, 3) + view.groupGap()
+	card = view.group(bounds, local("数据与系统集成", "Data & System Integration"), 2)
+	openLabel := local("打开配置目录", "Open settings folder")
+	cliLabel := local("安装 markstack 命令", "Install 'markstack' CLI")
 	view.buttonVariant(configDirectoryID, openLabel, icons.ExternalLink, view.row(card, 0, local("配置文件", "Configuration files"), settingsShortControl), btnSecondary, true, state.openConfigDirectory)
 	view.buttonVariant(installCLICommandID, cliLabel, icons.Code, view.row(card, 1, local("终端命令行启动", "Terminal CLI launcher"), settingsShortControl), btnSecondary, true, state.installCLICommand)
-	view.buttonVariant(resetPreferencesID, resetLabel, gfx.Icon{}, view.row(card, 2, local("重置偏好设置", "Reset preferences"), settingsShortControl), btnDangerSubtle, true, func() { state.settings.reset = true })
 }
 
 func (view settingsView) paintWriting(bounds ui.Rect) {
-	local := view.state.local
-	prefs := view.state.preferences
+	state := view.state
+	local := state.local
+	prefs := state.preferences
 	rowH, subRowH := view.rowH(), view.subRowH()
-	card := view.groupSized(bounds, local("写作与编辑", "Writing & Editing"), 6*rowH+subRowH)
-	stepper := func(index int, size int, label, minus, plus string, decrease, increase gfx.ID, apply func(*session.Preferences, int)) {
-		row := view.row(card, index, label, 116)
+	card := view.groupSized(bounds, local("写作与编辑", "Writing & Editing"), 6*rowH+2*subRowH)
+	stepperAt := func(y float32, divider bool, size int, label, minus, plus string, decrease, increase gfx.ID, apply func(*session.Preferences, int)) {
+		row := view.rowAt(card, y, rowH, divider, label, "", 116)
 		view.canvas.Rounded(row, radiusMD, view.palette.well)
 		button := ui.Rect{X: row.X + 2, Y: row.Y + 2, Width: 28, Height: row.Height - 4}
 		iconButton(view.canvas, decrease, icons.Minus, "", minus, button, false, size <= session.MinFontSize, view.palette, func() {
@@ -155,32 +210,61 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 			view.change(func(next *session.Preferences) { apply(next, min(session.MaxFontSize, size+2)) })
 		})
 	}
-	stepper(0, prefs.SourceSize, local("源码字号", "Source text size"), local("减小源码字号", "Decrease source text size"), local("增大源码字号", "Increase source text size"), sourceSizeDecreaseID, sourceSizeIncreaseID, func(next *session.Preferences, size int) { next.SourceSize = size })
-	stepper(1, prefs.ReadingSize, local("正文字号", "Editor & reading size"), local("减小正文字号", "Decrease editor & reading size"), local("增大正文字号", "Increase editor & reading size"), readingSizeDecreaseID, readingSizeIncreaseID, func(next *session.Preferences, size int) { next.ReadingSize = size })
-	label := local("自动保存", "Auto-save")
-	view.toggle(autoSaveToggleID, view.row(card, 2, label, 48), label, prefs.AutoSave, func(next *session.Preferences) { next.AutoSave = !next.AutoSave })
-	label = local("打字机模式", "Typewriter mode")
-	view.toggle(typewriterToggleID, view.row(card, 3, label, 48), label, prefs.TypewriterMode, func(next *session.Preferences) { next.TypewriterMode = !next.TypewriterMode })
-	label = local("专注模式", "Focus mode")
-	view.toggle(focusModeToggleID, view.row(card, 4, label, 48), label, prefs.FocusMode, func(next *session.Preferences) { next.FocusMode = !next.FocusMode })
+	y := card.Y
+	stepperAt(y, false, prefs.SourceSize, local("源码字号", "Source text size"), local("减小源码字号", "Decrease source text size"), local("增大源码字号", "Increase source text size"), sourceSizeDecreaseID, sourceSizeIncreaseID, func(next *session.Preferences, size int) { next.SourceSize = size })
+	y += rowH
+	stepperAt(y, true, prefs.ReadingSize, local("正文字号", "Editor & reading size"), local("减小正文字号", "Decrease editor & reading size"), local("增大正文字号", "Increase editor & reading size"), readingSizeDecreaseID, readingSizeIncreaseID, func(next *session.Preferences, size int) { next.ReadingSize = size })
+	y += rowH
+
+	formatBarLabel := local("显示顶部格式工具栏", "Show formatting toolbar")
+	formatBarDesc := state.keybindingHint(
+		local("常驻显示顶部格式栏（关闭时使用选中文字悬浮胶囊与 / 菜单）", "Pin the top formatting bar (use selection bubble & / menu when hidden)"),
+		keybindings.ViewFormatBar,
+	)
+	view.toggle(showFormatBarToggleID, view.rowAt(card, y, subRowH, true, formatBarLabel, formatBarDesc, 48), formatBarLabel, !prefs.HideFormatBar, func(next *session.Preferences) {
+		next.HideFormatBar = !next.HideFormatBar
+	})
+	y += subRowH
+
+	autoSaveLabel := local("自动保存", "Auto-save")
+	view.toggle(autoSaveToggleID, view.rowAt(card, y, rowH, true, autoSaveLabel, "", 48), autoSaveLabel, prefs.AutoSave, func(next *session.Preferences) {
+		next.AutoSave = !next.AutoSave
+	})
+	y += rowH
+
+	typewriterLabel := local("打字机模式", "Typewriter mode")
+	view.toggle(typewriterToggleID, view.rowAt(card, y, rowH, true, typewriterLabel, "", 48), typewriterLabel, prefs.TypewriterMode, func(next *session.Preferences) {
+		next.TypewriterMode = !next.TypewriterMode
+	})
+	y += rowH
+
+	focusLabel := local("专注模式", "Focus mode")
+	view.toggle(focusModeToggleID, view.rowAt(card, y, rowH, true, focusLabel, "", 48), focusLabel, prefs.FocusMode, func(next *session.Preferences) {
+		next.FocusMode = !next.FocusMode
+	})
+	y += rowH
+
 	spellSub := local("检查英文/西文拼写，自动跳过中文、代码、公式与链接", "Check Latin words; skips CJK, code, math, and links")
-	if view.state.aux.spellChecker != nil && !view.state.aux.spellChecker.Available() {
-		spellSub = local("当前系统不可用：", "Unavailable on this system: ") + view.state.aux.spellChecker.Backend()
+	if state.aux.spellChecker != nil && !state.aux.spellChecker.Available() {
+		spellSub = local("当前系统不可用：", "Unavailable on this system: ") + state.aux.spellChecker.Backend()
 	}
 	spellLabel := local("拼写检查", "Spell check")
-	view.toggle(spellCheckToggleID, view.rowAt(card, card.Y+5*rowH, subRowH, true, spellLabel, spellSub, 48), spellLabel, prefs.SpellCheckEnabled(), func(next *session.Preferences) {
+	view.toggle(spellCheckToggleID, view.rowAt(card, y, subRowH, true, spellLabel, spellSub, 48), spellLabel, prefs.SpellCheckEnabled(), func(next *session.Preferences) {
 		next.DisableSpellCheck = !next.DisableSpellCheck
 	})
+	y += subRowH
+
 	smartLabel := local("智能标点（输入时转换引号/省略号/破折号）", "Smart punctuation (quotes, ellipsis, dashes)")
-	view.toggle(smartPunctToggleID, view.rowAt(card, card.Y+5*rowH+subRowH, rowH, true, smartLabel, "", 48), smartLabel, prefs.SmartPunctuation, func(next *session.Preferences) {
+	view.toggle(smartPunctToggleID, view.rowAt(card, y, rowH, true, smartLabel, "", 48), smartLabel, prefs.SmartPunctuation, func(next *session.Preferences) {
 		next.SmartPunctuation = !next.SmartPunctuation
 	})
-	bounds.Y += view.groupHeight(6, 1) + view.groupGap()
+	bounds.Y += view.groupHeight(6, 2) + view.groupGap()
 
 	view.paintReadingThemes(bounds)
 	bounds.Y += view.headingH() + view.swatchesH() + view.groupGap()
 	view.paintTypographyPreview(bounds)
 	bounds.Y += view.typographyPreviewH() + view.groupGap()
+
 	card = view.group(bounds, local("Markdown 排版", "Markdown layout"), 4)
 	bodyFont := prefs.BodyFont
 	if bodyFont == "" {
@@ -426,32 +510,25 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	state := view.state
 	local := state.local
 	prefs := state.preferences
-	appearance := readingAppearance(prefs.ReadingTheme, state.dark, view.palette)
+	appearance := state.markdownAppearance(view.palette)
 	card := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.typographyPreviewH()}
-	view.canvas.RoundedBorder(card, radiusCard, 1, appearance.tableBorder, appearance.palette.background)
+	view.canvas.RoundedBorder(card, radiusCard, 1, softCardBorder(appearance.palette), appearance.palette.background)
 
-	themeName := local("标准", "Standard")
-	switch prefs.ReadingTheme {
-	case "soft":
-		themeName = local("柔和", "Soft Sage")
-	case "github":
-		themeName = "GitHub"
-	case "parchment":
-		themeName = local("羊皮纸", "Parchment")
-	case "academic":
-		themeName = local("典雅", "Classic")
-	case "nord":
-		themeName = "Nord"
+	spec, _ := lookupThemeFamily(prefs.ReadingTheme)
+	themeName := local(spec.Zh, spec.En)
+	if customPack, ok := findWorkspaceCustomTheme(state, prefs.ReadingTheme); ok {
+		themeName = customPack.Name
 	}
+
 	lineLabel := local("标准行距", "Standard")
-	lineStep := float32(19)
+	lineStep := float32(18)
 	switch prefs.LineSpacing {
 	case "compact":
 		lineLabel = local("紧凑行距", "Compact")
-		lineStep = 16
+		lineStep = 15
 	case "relaxed":
 		lineLabel = local("宽松行距", "Relaxed")
-		lineStep = 22
+		lineStep = 20
 	}
 	widthLabel := local("标准栏宽", "Standard")
 	switch prefs.EditorWidth {
@@ -469,25 +546,24 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	}
 	meta := themeName + " · " + strconv.Itoa(prefs.ReadingSize) + "px · " + lineLabel + " · " + widthLabel + fontTag
 
-	// Quiet paper specimen: clean top caption without busy pill/ruler clutter
 	padX := float32(20)
 	mono := prefs.BodyFont == "mono"
 	serif := prefs.BodyFont == "serif"
 	innerW := max(120, card.Width-2*padX)
-	view.canvas.Label(ellipsize(view.canvas, meta, innerW, state.uiSize(10.5)), ui.Rect{X: card.X + padX, Y: card.Y + 10, Width: innerW, Height: 14}, gfx.TextStyle{
+	view.canvas.Label(ellipsize(view.canvas, meta, innerW, state.uiSize(10.5)), ui.Rect{X: card.X + padX, Y: card.Y + 8, Width: innerW, Height: 14}, gfx.TextStyle{
 		Size: state.uiSize(10.5), Weight: gfx.WeightMedium, Color: appearance.palette.muted,
 	})
 
-	titleRect := ui.Rect{X: card.X + padX, Y: card.Y + 29, Width: innerW, Height: view.palette.scaled(19)}
+	titleRect := ui.Rect{X: card.X + padX, Y: card.Y + 25, Width: innerW, Height: view.palette.scaled(19)}
 	view.canvas.Label(ellipsizeWeight(view.canvas, local("墨栈 · 排版预览", "MarkStack · Specimen"), titleRect.Width, state.uiSize(14), gfx.WeightSemibold), titleRect, gfx.TextStyle{
 		Size: state.uiSize(14), Weight: gfx.WeightSemibold, Italic: serif, Color: appearance.palette.ink, Mono: mono,
 	})
-	bodyY := titleRect.Y + titleRect.Height + 2
+	bodyY := titleRect.Y + titleRect.Height + 1
 	bodyRect := ui.Rect{X: card.X + padX, Y: bodyY, Width: innerW, Height: view.palette.scaled(16)}
 	view.canvas.Label(ellipsize(view.canvas, local("纯文本之上见字如面，标题、脚注[^1]与引文皆遵循出版级排印韵律。", "Plain text calibrated for long-form focus — headings, footnotes[^1], and quiet rhythm."), bodyRect.Width, state.uiSize(11.5)), bodyRect, gfx.TextStyle{
 		Size: state.uiSize(11.5), Weight: gfx.WeightRegular, Color: appearance.palette.inkSecondary, Mono: mono,
 	})
-	quoteY := min(card.Y+card.Height-19, bodyY+lineStep)
+	quoteY := min(card.Y+card.Height-17, bodyY+lineStep)
 	view.canvas.Rounded(ui.Rect{X: card.X + padX, Y: quoteY + 2, Width: 2.5, Height: 11}, 1.25, appearance.link)
 	view.canvas.Label(ellipsize(view.canvas, local("“写作是在安静的纸面上梳理思想。”", "“Writing belongs on a calm sheet of paper.”"), innerW-12, state.uiSize(10.5)), ui.Rect{X: card.X + padX + 9, Y: quoteY, Width: innerW - 12, Height: 15}, gfx.TextStyle{
 		Size: state.uiSize(10.5), Italic: true, Color: appearance.palette.muted, Mono: mono,
@@ -496,6 +572,7 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 
 func (view settingsView) paintFeedbackBanner(bounds ui.Rect, feedback string) {
 	state := view.state
+	dark := effectiveDarkMode(state)
 	toneCol := view.palette.success
 	icon := icons.Check
 	isRecording := state.settings.section == settingsShortcuts &&
@@ -529,7 +606,7 @@ func (view settingsView) paintFeedbackBanner(bounds ui.Rect, feedback string) {
 	}
 	fill := view.palette.elevated.Mix(toneCol, 0.09)
 	border := view.palette.elevated.Mix(toneCol, 0.36)
-	if state.dark {
+	if dark {
 		fill = view.palette.elevated.Mix(toneCol, 0.16)
 		border = view.palette.elevated.Mix(toneCol, 0.44)
 	}
@@ -540,9 +617,10 @@ func (view settingsView) paintFeedbackBanner(bounds ui.Rect, feedback string) {
 }
 
 func (view settingsView) paintKeycapButton(id gfx.ID, caption, label string, bounds ui.Rect, capturing bool, action func()) {
+	dark := effectiveDarkMode(view.state)
 	if capturing {
 		fill := view.palette.elevated.Mix(view.palette.accent, 0.12)
-		if view.state.dark {
+		if dark {
 			fill = view.palette.elevated.Mix(view.palette.accent, 0.22)
 		}
 		view.canvas.RoundedBorder(bounds, radiusMD, 1.5, view.palette.accent, fill)
@@ -577,7 +655,6 @@ func (view settingsView) paintKeycapButton(id gfx.ID, caption, label string, bou
 			totalW += gap
 		}
 	}
-	// Fallback single cap if tokens exceed bounds width
 	if totalW > bounds.Width-4 {
 		view.canvas.RoundedBorder(bounds, radiusSM, 1, view.palette.borderControl, view.palette.bar)
 		view.canvas.LabelCenter(ellipsizeStyle(view.canvas, caption, bounds.Width-10, keyStyle), bounds, keyStyle)
@@ -588,7 +665,7 @@ func (view settingsView) paintKeycapButton(id gfx.ID, caption, label string, bou
 	capH := min(bounds.Height-2, float32(24))
 	capY := bounds.Y + (bounds.Height-capH)/2
 	keyFill := view.palette.bar
-	if view.state.dark {
+	if dark {
 		keyFill = view.palette.elevated
 	}
 	for i, tok := range tokens {
@@ -610,11 +687,12 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 	local := state.local
 	q := strings.ToLower(strings.TrimSpace(query))
 	catalog := []settingsSearchItem{
-		{settingsGeneral, "外观（浅色/深色）", "Appearance (Light / Dark)", "theme dark light skin 外观 浅色 深色"},
+		{settingsGeneral, "外观与配色主题（浅色 / 深色 / 跟随系统）", "Appearance & Themes (Light / Dark / System)", "theme dark light system skin 外观 浅色 深色 跟随系统 主题 素纸 宣暖 暖陶 云雾 松烟 青松 石墨 樱染 樱雾 琥珀 北境 paper warm mist pine graphite sakura amber nord"},
 		{settingsGeneral, "界面语言与字号", "Language & UI Text Size", "language chinese english font size 语言 中文 英文 缩放"},
-		{settingsGeneral, "标签栏与编号", "Tabs & Tab Numbers", "tab numbers always show 标签 序号"},
-		{settingsWriting, "正文字号与字体", "Editor Size & Body Font", "font mono reading source size 字体 字号 等宽"},
-		{settingsWriting, "阅读主题风格", "Reading Themes", "theme standard soft github parchment nord 主题 羊皮纸"},
+		{settingsGeneral, "顶栏隐藏 .md 后缀与标签栏", "Hide .md Extension in Titlebar & Tabs", "tab numbers always show后缀 extension .md markdown titlebar 顶栏 文件名 标签 序号"},
+		{settingsWriting, "顶部格式工具栏开关", "Show Formatting Toolbar", "格式栏 格式工具栏 toolbar formatting bar 悬浮胶囊"},
+		{settingsWriting, "正文字号与字体", "Editor Size & Body Font", "font mono serif reading source size 字体 字号 衬线 等宽"},
+		{settingsWriting, "工作台与纸面阅读主题", "Workbench & Paper Themes", "theme standard soft github parchment nord paper warm mist pine graphite sakura amber 主题 素纸 宣暖 暖陶 云雾 松烟 青松 石墨 樱染 樱雾 琥珀 北境 羊皮纸"},
 		{settingsWriting, "自动保存 / 打字机 / 专注模式", "Auto-save / Typewriter / Focus Mode", "autosave typewriter focus 保存 打字机 专注"},
 		{settingsWriting, "PDF 导出与目录", "PDF Export & TOC", "pdf header footer toc academic emoji 页眉 页脚 目录 表情"},
 		{settingsWriting, "今日日记模板（自定义变量）", "Daily Note Template (Custom Variables)", "daily note template 日记 模板 date weekday 变量"},
@@ -637,7 +715,7 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 	}
 	if len(matches) == 0 {
 		card := view.group(bounds, local("未找到匹配设置", "No matching settings"), 1)
-		view.label(local("请尝试其他关键词，如“主题”“字体”“AI”“PDF”。", "Try another keyword such as theme, font, AI, or PDF."), view.cardRow(card, 0), 12, gfx.WeightRegular, view.palette.muted)
+		view.label(local("请尝试其他关键词，如“主题”“格式栏”“后缀”“字体”“AI”“PDF”。", "Try another keyword such as theme, toolbar, extension, font, AI, or PDF."), view.cardRow(card, 0), 12, gfx.WeightRegular, view.palette.muted)
 		return
 	}
 	card := view.group(bounds, local("匹配结果", "Matches"), len(matches))
@@ -653,56 +731,12 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 
 func (view settingsView) paintReadingThemes(bounds ui.Rect) {
 	local := view.state.local
-	view.heading(bounds, local("纸面阅读主题", "Reading Specimens"))
-	const gap = float32(8)
-	height := (view.swatchesH() - gap) / 2
-	width := (bounds.Width - 2*gap) / 3
-	for index, spec := range []struct {
-		opt   settingOption
-		zhSub string
-		enSub string
-	}{
-		{settingOption{readingStandardID, "standard", local("标准", "Standard"), local("标准阅读主题", "Standard reading theme")}, "纯净素白", "Crisp white"},
-		{settingOption{readingSoftID, "soft", local("柔和", "Soft"), local("柔和阅读主题", "Soft reading theme")}, "护眼淡青", "Quiet sage"},
-		{settingOption{readingGitHubID, "github", "GitHub", local("GitHub 阅读主题", "GitHub reading theme")}, "技术文档", "Clean docs"},
-		{settingOption{readingParchmentID, "parchment", local("羊皮纸", "Parchment"), local("羊皮纸阅读主题", "Parchment reading theme")}, "暖黄旧书", "Warm book"},
-		{settingOption{readingAcademicID, "academic", local("典雅", "Classic"), local("典雅阅读主题", "Classic reading theme")}, "长文刊物", "Editorial"},
-		{settingOption{readingNordID, "nord", "Nord", local("Nord 阅读主题", "Nord reading theme")}, "极地冷蓝", "Arctic frost"},
-	} {
-		option := spec.opt
-		box := ui.Rect{X: bounds.X + float32(index%3)*(width+gap), Y: bounds.Y + view.headingH() + float32(index/3)*(height+gap), Width: width, Height: height}
-		appearance := readingAppearance(option.value, view.state.dark, view.palette)
-		active := view.state.preferences.ReadingTheme == option.value
-		border, stroke, fill := view.palette.border, float32(1), view.palette.elevated
-		if active {
-			border, stroke = view.palette.accent, 1.5
-		} else if view.canvas.Hovered() == option.id {
-			border = view.palette.borderControl
-			fill = view.palette.elevated.Mix(view.palette.ink, 0.025)
-		}
-		view.canvas.RoundedBorder(box, radiusMD, stroke, border, fill)
-		miniPage := ui.Rect{X: box.X + 8, Y: box.Y + (box.Height-30)/2, Width: 34, Height: 30}
-		view.canvas.RoundedBorder(miniPage, radiusSM, 1, appearance.tableBorder, appearance.palette.background)
-		view.canvas.Label("Aa", ui.Rect{X: miniPage.X + 6, Y: miniPage.Y + 3, Width: 22, Height: 14}, gfx.TextStyle{
-			Size: 11, Weight: gfx.WeightSemibold, Color: appearance.palette.ink,
-		})
-		view.canvas.Rounded(ui.Rect{X: miniPage.X + 6, Y: miniPage.Y + 19, Width: 20, Height: 2}, 1, appearance.palette.muted.WithAlpha(0.45))
-		view.canvas.Rounded(ui.Rect{X: miniPage.X + 6, Y: miniPage.Y + 23, Width: 14, Height: 2}, 1, appearance.palette.muted.WithAlpha(0.28))
-
-		rightInset := float32(8)
-		if active {
-			view.canvas.DrawIcon(icons.Check, ui.Rect{X: box.X + box.Width - 21, Y: box.Y + (box.Height-13)/2, Width: 13, Height: 13}, view.palette.accent)
-			rightInset = 25
-		}
-		textX := miniPage.X + miniPage.Width + 8
-		textW := max(20, box.X+box.Width-rightInset-textX)
-		topY := box.Y + (box.Height-view.palette.scaled(30))/2
-		view.label(option.caption, ui.Rect{X: textX, Y: topY, Width: textW, Height: 16}, 12, gfx.WeightSemibold, view.palette.ink)
-		view.label(local(spec.zhSub, spec.enSub), ui.Rect{X: textX, Y: topY + 16, Width: textW, Height: 14}, 10, gfx.WeightRegular, view.palette.muted)
-		view.control(option.id, option.label, box, radiusMD, active, true, func() {
-			view.change(func(next *session.Preferences) { next.ReadingTheme = option.value })
-		})
-	}
+	view.heading(bounds, local("工作台与纸面主题", "Workbench & Paper Themes"))
+	view.paintThemeCardsGrid(ui.Rect{
+		X:     bounds.X,
+		Y:     bounds.Y + view.headingH(),
+		Width: bounds.Width,
+	})
 }
 
 func (view settingsView) paintPDFExport(bounds ui.Rect) {

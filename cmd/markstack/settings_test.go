@@ -16,6 +16,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/keybindings"
 	"markstack/internal/session"
 )
 
@@ -37,7 +38,7 @@ func TestSettingsPersistAppearanceAndSeparateSourceReadingSizes(t *testing.T) {
 	clickID(t, driver, readingSoftID)
 	clickID(t, driver, settingsGeneralID)
 	clickID(t, driver, appearanceDarkID)
-	if state.preferences.SourceSize != 20 || state.preferences.ReadingSize != 18 || state.preferences.ReadingTheme != "soft" || !state.dark || driver.NativeAppearance() != app.AppearanceDark {
+	if state.preferences.SourceSize != 20 || state.preferences.ReadingSize != 18 || state.preferences.ReadingTheme != "warm" || state.preferences.AppearanceMode != "dark" || !state.dark || driver.NativeAppearance() != app.AppearanceDark {
 		t.Fatalf("settings not applied: %+v dark=%v native=%v", state.preferences, state.dark, driver.NativeAppearance())
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.settingsOpen {
@@ -78,26 +79,19 @@ func TestSettingsReadingThemesAreLocalizedAndPreviewImmediately(t *testing.T) {
 			clickID(t, driver, languageChineseID)
 		}
 		clickID(t, driver, settingsWritingID)
-		for _, option := range []struct {
-			id            gfx.ID
-			value, zh, en string
-		}{
-			{readingSoftID, "soft", "柔和", "Soft"},
-			{readingGitHubID, "github", "GitHub", "GitHub"},
-			{readingParchmentID, "parchment", "羊皮纸", "Parchment"},
-			{readingAcademicID, "academic", "典雅", "Classic"},
-			{readingNordID, "nord", "Nord", "Nord"},
-			{readingStandardID, "standard", "标准", "Standard"},
-		} {
-			clickID(t, driver, option.id)
-			if persisted, err := store.Load(); err != nil || persisted.ReadingTheme != option.value {
-				t.Fatalf("theme %q not persisted: %+v, %v", option.value, persisted, err)
+		scrollSettings(t, driver, 220)
+		ids := builtinThemeControlIDs()
+		for idx, spec := range builtinThemeFamilies {
+			optionID := ids[idx]
+			clickID(t, driver, optionID)
+			if persisted, err := store.Load(); err != nil || persisted.ReadingTheme != spec.Key {
+				t.Fatalf("theme %q not persisted: %+v, %v", spec.Key, persisted, err)
 			}
-			label := state.local(option.zh, option.en)
+			label := state.local(spec.Zh, spec.En)
 			selected := false
 			frame := driver.Snapshot()
 			for _, hit := range frame.Hits {
-				if hit.ID == option.id {
+				if hit.ID == optionID {
 					selected = hit.Selected && strings.HasPrefix(hit.Label, label)
 				}
 			}
@@ -106,14 +100,15 @@ func TestSettingsReadingThemesAreLocalizedAndPreviewImmediately(t *testing.T) {
 			if !state.settingsOpen || !selected {
 				t.Fatalf("missing selected %s option %q", language, label)
 			}
+			specimenTitle := state.local("墨栈 · 排版预览", "MarkStack · Specimen")
 			found := false
 			for _, drawn := range frame.Texts {
-				if drawn.Value == "Aa" && drawn.Style.Color == appearance.palette.ink {
+				if strings.HasPrefix(drawn.Value, specimenTitle[:6]) && drawn.Style.Color == appearance.palette.ink {
 					found = true
 				}
 			}
 			if !found {
-				t.Fatalf("theme %s did not refresh the settings sample", option.value)
+				t.Fatalf("theme %s did not refresh the settings sample", spec.Key)
 			}
 		}
 	}
@@ -248,6 +243,7 @@ func TestSettingsSuccessfulRetryClearsOnlyItsOwnWarning(t *testing.T) {
 			}
 			expected := original
 			expected.Dark = false
+			expected.AppearanceMode = "light"
 			if stored, err := store.Load(); err != nil || stored != expected || state.dark {
 				t.Fatalf("retry did not persist and apply the theme: %+v, dark=%v, err=%v", stored, state.dark, err)
 			}
@@ -337,9 +333,10 @@ func assertReadingSizeAndSoftTheme(t *testing.T, size int) {
 		t.Fatalf("reading body size=%v", readingSize)
 	}
 	_, base := state.look()
+	paperDefault := workbenchPaletteForSpec(builtinThemeFamilies[0], state.dark).background
 	soft := false
 	for _, primitive := range driver.Snapshot().Primitives {
-		if primitive.Bounds == state.previewRect && primitive.Color != base.background {
+		if primitive.Bounds == state.previewRect && primitive.Color == base.background && primitive.Color != paperDefault {
 			soft = true
 		}
 	}
@@ -854,5 +851,215 @@ func TestSettingsStayIndependentOfReadingAndRenderedTypographicScale(t *testing.
 	}
 	if current.Text() != wantBytes || current.Dirty() {
 		t.Fatalf("mode switch changed document bytes: dirty=%v", current.Dirty())
+	}
+}
+
+func TestSettingsV127AppearancePopover312AndThemes(t *testing.T) {
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	var canvas gfx.Canvas
+	hs, err := headless.Open(newConfig(state), &canvas, headless.Options{Scale: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(hs.Close)
+	driver := hs.Driver()
+	store := session.PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	if err := state.enablePreferences(store); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify 312px popover layout & zero clipping/overlap at 960x640 and 740x500 in Light & Dark
+	for _, vp := range []struct{ w, h int }{{960, 640}, {740, 500}} {
+		if err := hs.Resize(vp.w, vp.h); err != nil {
+			t.Fatal(err)
+		}
+		clickID(t, driver, appearancePopoverID)
+		if !state.chrome.appearanceOpen {
+			t.Fatalf("%dx%d: appearance popover did not open", vp.w, vp.h)
+		}
+		for _, modeID := range []gfx.ID{popLightID, popDarkID, popSystemID} {
+			clickID(t, driver, modeID)
+			snap := hs.Snapshot()
+			for _, problem := range headless.CheckLayout(snap) {
+				if problem.Kind == headless.LayoutOverlap || problem.Kind == headless.LayoutSpill {
+					t.Fatalf("%dx%d mode=%v popover layout problem: %+v", vp.w, vp.h, modeID, problem)
+				}
+			}
+			for _, hit := range snap.Hits {
+				if hit.Scope == appearanceScope && !hit.Backdrop {
+					if hit.Bounds.X < 0 || hit.Bounds.Right() > float32(vp.w) || hit.Bounds.Y < 0 || hit.Bounds.Bottom() > float32(vp.h) {
+						t.Fatalf("%dx%d control %s spilled outside viewport: %+v", vp.w, vp.h, hit.Label, hit.Bounds)
+					}
+				}
+			}
+		}
+		if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.chrome.appearanceOpen {
+			t.Fatalf("%dx%d Escape did not close appearance popover: %v", vp.w, vp.h, err)
+		}
+	}
+
+	// Verify 3-way AppearanceMode persistence, all 8 builtinThemeFamilies cards, and quick toggles
+	if err := hs.Resize(960, 640); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, appearancePopoverID)
+	clickID(t, driver, popDarkID)
+	if state.preferences.AppearanceMode != "dark" || !state.preferences.Dark || !state.dark {
+		t.Fatalf("popDarkID failed: %+v dark=%v", state.preferences, state.dark)
+	}
+	clickID(t, driver, popSystemID)
+	if state.preferences.AppearanceMode != "system" {
+		t.Fatalf("popSystemID failed: %+v", state.preferences)
+	}
+	clickID(t, driver, popLightID)
+	if state.preferences.AppearanceMode != "light" || state.preferences.Dark || state.dark {
+		t.Fatalf("popLightID failed: %+v dark=%v", state.preferences, state.dark)
+	}
+
+	for idx, spec := range builtinThemeFamilies {
+		clickID(t, driver, popThemeSwatches.At(idx))
+		if state.preferences.ReadingTheme != spec.Key {
+			t.Fatalf("swatch %d set ReadingTheme=%q, want %q", idx, state.preferences.ReadingTheme, spec.Key)
+		}
+	}
+
+	// Legacy alias ("parchment" -> "amber", index 6) must highlight swatch 6 as active
+	next := state.preferences
+	next.ReadingTheme = "parchment"
+	state.changeSettings(next)
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	amberSelected := false
+	for _, hit := range hs.Snapshot().Hits {
+		if hit.ID == popThemeSwatches.At(6) {
+			amberSelected = hit.Selected
+		}
+	}
+	if !amberSelected {
+		t.Fatal("legacy 'parchment' ReadingTheme did not mark 'amber' preview card as active")
+	}
+
+	// Quick toggles: Formatting toolbar (default HideFormatBar=true), Typewriter, Focus, CJK micro-spacing
+	if !state.preferences.HideFormatBar {
+		t.Fatal("expected default HideFormatBar == true")
+	}
+	clickID(t, driver, popFormatBarToggleID)
+	clickID(t, driver, popTypewriterToggleID)
+	clickID(t, driver, popFocusToggleID)
+	clickID(t, driver, popCJKSpacingToggleID)
+	if state.preferences.HideFormatBar || !state.preferences.TypewriterMode || !state.preferences.FocusMode || !state.preferences.CJKVisualSpacing {
+		t.Fatalf("popover quick toggles failed: %+v", state.preferences)
+	}
+}
+
+func TestSettingsV127TwoColumnControlsAndSearchKeywords(t *testing.T) {
+	wsRoot := evalPathClean(t.TempDir())
+	themeDir := filepath.Join(wsRoot, ".markstack", "themes")
+	if err := os.MkdirAll(themeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	customJSON := `{"name":"Atelier","light":{"paper":"#FAF7F2","ink":"#221F1D","muted":"#6A625B","accent":"#9A3B26"},"dark":{"paper":"#1D1B19","ink":"#EFEAE2","muted":"#A39A8F","accent":"#F29B82"}}`
+	if err := os.WriteFile(filepath.Join(themeDir, "atelier.json"), []byte(customJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	state, driver := testDriver(t)
+	store := session.PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	if err := state.enablePreferences(store); err != nil {
+		t.Fatal(err)
+	}
+	m5OpenWorkspace(t, driver, wsRoot)
+	if err := driver.Resize(1200, 800); err != nil {
+		t.Fatal(err)
+	}
+
+	state.openSettings()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if !hasText(driver, "Esc") {
+		t.Fatal("expected [Esc] keycap badge beside settings close button")
+	}
+
+	// 1. General: 3-way AppearanceMode + 8 builtin themes + custom:<slug> theme + Hide .md extension toggle
+	clickID(t, driver, appearanceSystemID)
+	if state.preferences.AppearanceMode != "system" {
+		t.Fatalf("appearanceSystemID = %q, want system", state.preferences.AppearanceMode)
+	}
+	clickID(t, driver, appearanceDarkID)
+	if state.preferences.AppearanceMode != "dark" || !state.dark {
+		t.Fatalf("appearanceDarkID = %q dark=%v", state.preferences.AppearanceMode, state.dark)
+	}
+	clickID(t, driver, appearanceLightID)
+	if state.preferences.AppearanceMode != "light" || state.dark {
+		t.Fatalf("appearanceLightID = %q dark=%v", state.preferences.AppearanceMode, state.dark)
+	}
+
+	clickID(t, driver, readingSakuraID)
+	if state.preferences.ReadingTheme != "sakura" {
+		t.Fatalf("readingSakuraID set %q, want sakura", state.preferences.ReadingTheme)
+	}
+	clickID(t, driver, readingCustomThemes.At(0))
+	if state.preferences.ReadingTheme != "custom:atelier" {
+		t.Fatalf("custom theme card set %q, want custom:atelier", state.preferences.ReadingTheme)
+	}
+
+	if state.preferences.ShowTitleExt {
+		t.Fatal("expected default ShowTitleExt == false (hide .md in titlebar)")
+	}
+	clickID(t, driver, hideTitleExtID)
+	if !state.preferences.ShowTitleExt {
+		t.Fatal("clicking hideTitleExtID did not toggle ShowTitleExt to true")
+	}
+	clickID(t, driver, hideTitleExtID)
+	if state.preferences.ShowTitleExt {
+		t.Fatal("clicking hideTitleExtID second time did not restore ShowTitleExt to false")
+	}
+
+	// 2. Writing: Show formatting toolbar toggle + shortcut hint
+	clickID(t, driver, settingsWritingID)
+	wantShortcut := state.keybindingLabel(keybindings.ViewFormatBar)
+	if wantShortcut == "" || !hasText(driver, wantShortcut) {
+		t.Fatalf("expected ViewFormatBar shortcut %q in Show formatting toolbar description", wantShortcut)
+	}
+	if !state.preferences.HideFormatBar {
+		t.Fatal("expected default HideFormatBar == true")
+	}
+	clickID(t, driver, showFormatBarToggleID)
+	if state.preferences.HideFormatBar {
+		t.Fatal("clicking showFormatBarToggleID did not show formatting toolbar")
+	}
+	loaded, err := store.Load()
+	if err != nil || loaded.HideFormatBar {
+		t.Fatalf("persisted HideFormatBar = %v, err=%v", loaded.HideFormatBar, err)
+	}
+
+	// 3. Settings Search keywords
+	for _, kw := range []struct {
+		query   string
+		section settingsSection
+	}{
+		{"格式栏", settingsWriting},
+		{"toolbar", settingsWriting},
+		{"后缀", settingsGeneral},
+		{"extension", settingsGeneral},
+		{"主题", settingsGeneral},
+		{"樱雾", settingsGeneral},
+		{"暖陶", settingsGeneral},
+		{"石墨", settingsGeneral},
+		{"青松", settingsGeneral},
+	} {
+		state.settings.ensureSearch()
+		state.settings.search = text.NewEditor(kw.query)
+		state.invalidator.Invalidate()
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		clickID(t, driver, settingsSearchHits.At(0))
+		if state.settings.section != kw.section {
+			t.Fatalf("search keyword %q navigated to %v, want %v", kw.query, state.settings.section, kw.section)
+		}
 	}
 }

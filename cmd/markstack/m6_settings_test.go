@@ -172,7 +172,7 @@ func TestPDFSettingsPersistAndApplyAtExport(t *testing.T) {
 	clickID(t, driver, menuSettingsID)
 	clickID(t, driver, languageEnglishID)
 	clickID(t, driver, settingsWritingID)
-	scrollSettings(t, driver, 620)
+	scrollSettings(t, driver, 690)
 	if !hasText(driver, "PDF Export") || !hasText(driver, "Running header") || !hasText(driver, "Page numbers") || !hasText(driver, "Layout preset") {
 		t.Fatal("English PDF settings labels are missing")
 	}

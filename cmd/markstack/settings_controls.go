@@ -4,6 +4,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/session"
 )
@@ -15,18 +16,40 @@ type settingsView struct {
 	palette colors
 }
 
+func softCardBorder(p colors) ui.Color {
+	if p.border.Alpha >= 0.99 {
+		return p.elevated.Mix(p.border, 0.45)
+	}
+	return p.border.WithAlpha(p.border.Alpha * 0.55)
+}
+
+func softRowDivider(p colors) ui.Color {
+	if p.border.Alpha >= 0.99 {
+		return p.elevated.Mix(p.border, 0.40)
+	}
+	return p.border.WithAlpha(p.border.Alpha * 0.48)
+}
+
 func (view settingsView) label(text string, bounds ui.Rect, size, weight float32, color ui.Color) {
 	size = view.state.uiSize(size)
 	view.canvas.Label(ellipsizeWeight(view.canvas, text, bounds.Width, size, weight), bounds, gfx.TextStyle{Size: size, Weight: weight, Color: color})
 }
 
 func (view settingsView) navigation(id gfx.ID, icon gfx.Icon, title string, bounds ui.Rect, active, enabled bool) {
-	color, weight := view.palette.inkSecondary, float32(gfx.WeightMedium)
+	color, weight := view.palette.inkSecondary, float32(gfx.WeightRegular)
 	iconColor := view.palette.muted
 	if active {
-		view.canvas.Rounded(bounds, radiusMD, view.palette.navSelected)
-		color, weight = view.palette.ink, gfx.WeightSemibold
-		iconColor = view.palette.ink
+		pillFill := view.palette.selected.Mix(view.palette.navSelected, 0.28)
+		view.canvas.Rounded(bounds, radiusMD, pillFill)
+		barH := min(bounds.Height-10, float32(14))
+		view.canvas.Rounded(ui.Rect{
+			X:      bounds.X + 2.5,
+			Y:      bounds.Y + (bounds.Height-barH)/2,
+			Width:  2.5,
+			Height: max(8, barH),
+		}, 1.25, view.palette.accent)
+		color, weight = view.palette.ink, gfx.WeightMedium
+		iconColor = view.palette.accent
 	} else if enabled && view.canvas.Hovered() == id {
 		view.canvas.Rounded(bounds, radiusMD, view.palette.hover)
 		color = view.palette.ink
@@ -83,21 +106,21 @@ func (view settingsView) buttonVariant(id gfx.ID, caption string, icon gfx.Icon,
 }
 
 const (
-	settingsRowHeight    = float32(42)
+	settingsRowHeight    = float32(43)
 	settingsInset        = float32(18)
 	settingsShortControl = float32(156)
-	settingsLongControl  = float32(240)
+	settingsLongControl  = float32(244)
 )
 
 func (view settingsView) rowH() float32 { return view.palette.scaled(settingsRowHeight) }
 
-func (view settingsView) subRowH() float32 { return view.palette.scaled(56) }
+func (view settingsView) subRowH() float32 { return view.palette.scaled(55) }
 
 func (view settingsView) btnH() float32 { return view.palette.scaled(30) }
 
 func (view settingsView) headingH() float32 { return view.palette.scaled(22) }
 
-func (view settingsView) groupGap() float32 { return view.palette.scaled(11) }
+func (view settingsView) groupGap() float32 { return view.palette.scaled(12) }
 
 func (view settingsView) paintSearchInput(bounds ui.Rect, id gfx.ID, label, placeholder, value string) {
 	focused := view.canvas.Focused() == id
@@ -131,11 +154,17 @@ func (view settingsView) paintSearchInput(bounds ui.Rect, id gfx.ID, label, plac
 	})
 }
 
-func (view settingsView) appearanceCardsH() float32 { return view.palette.scaled(114) }
+func (view settingsView) themeCardH() float32 { return view.palette.scaled(50) }
 
-func (view settingsView) typographyPreviewH() float32 { return view.palette.scaled(92) }
+func (view settingsView) swatchesH() float32 {
+	customCount := len(view.state.workspaceCustomThemes())
+	totalCards := len(builtinThemeFamilies) + customCount
+	rows := (totalCards + 3) / 4
+	const gap = float32(8)
+	return float32(rows)*view.themeCardH() + float32(max(0, rows-1))*gap
+}
 
-func (view settingsView) swatchesH() float32 { return view.palette.scaled(96) }
+func (view settingsView) typographyPreviewH() float32 { return view.palette.scaled(84) }
 
 func (view settingsView) aboutColophonH() float32 { return view.palette.scaled(148) }
 
@@ -148,10 +177,10 @@ func (view settingsView) groupHeight(rows, subRows int) float32 {
 }
 
 func (view settingsView) contentHeight() float32 {
-	const bottomPad = float32(16)
+	const bottomPad = float32(20)
 	switch view.state.settings.section {
 	case settingsWriting:
-		return view.groupHeight(6, 1) + view.groupGap() +
+		return view.groupHeight(6, 2) + view.groupGap() +
 			view.headingH() + view.swatchesH() + view.groupGap() +
 			view.typographyPreviewH() + view.groupGap() +
 			view.groupHeight(4, 0) + view.groupGap() +
@@ -183,14 +212,14 @@ func (view settingsView) contentHeight() float32 {
 			updatesH + view.groupGap() +
 			view.headingH() + view.aboutLinksH() + bottomPad
 	default:
-		return view.headingH() + view.appearanceCardsH() + view.groupGap() +
-			view.groupHeight(2, 2) + view.groupGap() +
-			view.groupHeight(3, 0) + bottomPad
+		return view.groupHeight(1, 0) + 10 + view.swatchesH() + view.groupGap() +
+			view.groupHeight(2, 3) + view.groupGap() +
+			view.groupHeight(2, 0) + bottomPad
 	}
 }
 
 func (view settingsView) heading(bounds ui.Rect, title string) {
-	view.label(title, ui.Rect{X: bounds.X + 4, Y: bounds.Y, Width: bounds.Width - 8, Height: view.headingH() - 4}, 12, gfx.WeightSemibold, view.palette.inkSecondary)
+	view.label(title, ui.Rect{X: bounds.X + 4, Y: bounds.Y, Width: bounds.Width - 8, Height: view.headingH() - 4}, 11.5, gfx.WeightSemibold, view.palette.inkSecondary)
 }
 
 func (view settingsView) groupSized(bounds ui.Rect, title string, bodyHeight float32) ui.Rect {
@@ -198,7 +227,7 @@ func (view settingsView) groupSized(bounds ui.Rect, title string, bodyHeight flo
 	bounds.Y += view.headingH()
 	bounds.Height = bodyHeight
 	view.canvas.Elevate(bounds, radiusCard, gfx.ShadowXS)
-	view.canvas.RoundedBorder(bounds, radiusCard, 1, view.palette.border, view.palette.elevated)
+	view.canvas.RoundedBorder(bounds, radiusCard, 1, softCardBorder(view.palette), view.palette.elevated)
 	return bounds
 }
 
@@ -209,7 +238,7 @@ func (view settingsView) group(bounds ui.Rect, title string, rows int) ui.Rect {
 func (view settingsView) cardRowAt(card ui.Rect, y, height float32, divider bool) ui.Rect {
 	row := ui.Rect{X: card.X + settingsInset, Y: y, Width: card.Width - 2*settingsInset, Height: height}
 	if divider {
-		view.canvas.Fill(ui.Rect{X: row.X, Y: row.Y, Width: row.Width, Height: 1}, view.palette.border)
+		view.canvas.Fill(ui.Rect{X: row.X, Y: row.Y, Width: row.Width, Height: 1}, softRowDivider(view.palette))
 	}
 	return row
 }
@@ -221,14 +250,14 @@ func (view settingsView) cardRow(card ui.Rect, index int) ui.Rect {
 func (view settingsView) rowAt(card ui.Rect, y, height float32, divider bool, label, subtitle string, controlWidth float32) ui.Rect {
 	row := view.cardRowAt(card, y, height, divider)
 	controlWidth = min(controlWidth, row.Width)
-	textW := max(0, row.Width-controlWidth-14)
+	textW := max(0, row.Width-controlWidth-16)
 	if label != "" {
 		if subtitle == "" {
-			view.label(label, ui.Rect{X: row.X, Y: row.Y, Width: textW, Height: row.Height}, 13, gfx.WeightMedium, view.palette.ink)
+			view.label(label, ui.Rect{X: row.X, Y: row.Y, Width: textW, Height: row.Height}, 13, gfx.WeightRegular, view.palette.ink)
 		} else {
 			top := row.Y + (row.Height-view.palette.scaled(36))/2
-			view.label(label, ui.Rect{X: row.X, Y: top, Width: textW, Height: view.palette.scaled(20)}, 13, gfx.WeightMedium, view.palette.ink)
-			view.label(subtitle, ui.Rect{X: row.X, Y: top + view.palette.scaled(20), Width: textW, Height: view.palette.scaled(16)}, 11, gfx.WeightRegular, view.palette.muted)
+			view.label(label, ui.Rect{X: row.X, Y: top, Width: textW, Height: view.palette.scaled(19)}, 13, gfx.WeightRegular, view.palette.ink)
+			view.label(subtitle, ui.Rect{X: row.X, Y: top + view.palette.scaled(19), Width: textW, Height: view.palette.scaled(17)}, 11, gfx.WeightRegular, view.palette.muted)
 		}
 	}
 	btnH := view.btnH()

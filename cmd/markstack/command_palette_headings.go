@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/icons"
 	"markstack/internal/workspace"
 )
 
@@ -28,6 +31,19 @@ func parsePaletteQuery(raw string) (paletteMode, string) {
 	}
 }
 
+func paletteHeadingIcon(level int) gfx.Icon {
+	switch level {
+	case 1:
+		return icons.Heading1
+	case 2:
+		return icons.Heading2
+	case 3:
+		return icons.Heading3
+	default:
+		return icons.Heading
+	}
+}
+
 func (state *model) paletteHeadingEntries() []paletteEntry {
 	cur := state.session.Current()
 	if cur == nil {
@@ -48,6 +64,8 @@ func (state *model) paletteHeadingEntries() []paletteEntry {
 			badge:    fmt.Sprintf("H%d", entry.Level),
 			indent:   max(0, entry.Level-1),
 			shortcut: fmt.Sprintf("L%d", lineNo),
+			category: paletteCatOutline,
+			icon:     paletteHeadingIcon(entry.Level),
 			run: func() {
 				state.navigateOutline(idx)
 			},

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
@@ -20,6 +22,8 @@ var (
 	appearanceBackdropID   = controlTree.ID(page, "appearance-popover-backdrop")
 	popLightID             = controlTree.ID(page, "pop-appearance-light")
 	popDarkID              = controlTree.ID(page, "pop-appearance-dark")
+	popSystemID            = controlTree.ID(page, "pop-appearance-system")
+	popScrollbarID         = controlTree.ID(page, "pop-appearance-scrollbar")
 	popThemeSwatches       = controlTree.Sub(page, controlTree.Name("pop-reading-themes"))
 	popLineCompactID       = controlTree.ID(page, "pop-line-compact")
 	popLineStandardID      = controlTree.ID(page, "pop-line-standard")
@@ -37,7 +41,51 @@ var (
 	statusFormatRestoreID  = controlTree.ID(page, "status-format-restore")
 	statusTypewriterChipID = controlTree.ID(page, "status-typewriter-chip")
 	statusFocusChipID      = controlTree.ID(page, "status-focus-chip")
+
+	appearancePopoverScroll float32
 )
+
+func currentAppearanceMode(state *model) string {
+	if state != nil {
+		switch state.preferences.AppearanceMode {
+		case "light", "dark", "system":
+			return state.preferences.AppearanceMode
+		}
+		if effectiveDarkMode(state) {
+			return "dark"
+		}
+	}
+	return "light"
+}
+
+func resolveSystemDark(fallback bool) bool {
+	switch app.SystemAppearance() {
+	case app.AppearanceDark:
+		return true
+	case app.AppearanceLight:
+		return false
+	default:
+		return fallback
+	}
+}
+
+func applyAppearanceMode(state *model, next *session.Preferences, mode string) {
+	switch mode {
+	case "dark":
+		next.AppearanceMode = "dark"
+		next.Dark = true
+	case "system":
+		next.AppearanceMode = "system"
+		fallback := next.Dark
+		if state != nil {
+			fallback = state.dark
+		}
+		next.Dark = resolveSystemDark(fallback)
+	default:
+		next.AppearanceMode = "light"
+		next.Dark = false
+	}
+}
 
 func (state *model) toggleAppearancePopover(anchor ui.Rect) {
 	if state.chrome.appearanceOpen {
@@ -49,6 +97,7 @@ func (state *model) toggleAppearancePopover(anchor ui.Rect) {
 	state.chrome.statsOpen = false
 	state.chrome.appearanceOpen = true
 	state.chrome.appearanceAnchor = anchor
+	appearancePopoverScroll = 0
 	state.invalidator.Invalidate()
 }
 
@@ -58,15 +107,30 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	}
 	local := state.local
 	prefs := state.preferences
-	const width = float32(288)
-	const pad = float32(14)
-	const height = float32(428)
+	dark := effectiveDarkMode(state)
+
+	const (
+		width        = float32(312)
+		pad          = float32(12)
+		themeCols    = 4
+		themeGap     = float32(6)
+		themeCardH   = float32(48)
+		innerNatural = float32(418)
+		naturalH     = innerNatural + 2*pad // 442px
+	)
+
 	x := max(8, min(state.chrome.appearanceAnchor.X+state.chrome.appearanceAnchor.Width-width, viewport.Width-width-8))
 	y := state.chrome.appearanceAnchor.Y + state.chrome.appearanceAnchor.Height + 6
+	height := naturalH
 	if y+height > viewport.Height-8 {
-		y = max(8, viewport.Height-height-8)
+		if viewport.Height-16 >= naturalH {
+			y = max(8, viewport.Height-naturalH-8)
+		} else {
+			y = max(8, min(y, 44))
+			height = max(160, viewport.Height-y-8)
+		}
 	}
-	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
+	box := ui.Rect{X: x, Y: y, Width: min(width, max(220, viewport.Width-16)), Height: height}
 
 	canvas.PushLayer(layerDropdownMenu)
 	defer canvas.PopLayer()
@@ -82,67 +146,82 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	paintPopoverSurface(canvas, palette, box)
 	canvas.SetEscapeTarget(appearanceBackdropID)
 
-	innerW := width - 2*pad
-	curX, curY := box.X+pad, box.Y+pad
+	needsScroll := box.Height < naturalH
+	bodyRect := ui.Rect{X: box.X + pad, Y: box.Y + pad, Width: max(120, box.Width-2*pad), Height: max(80, box.Height-2*pad)}
+	innerW := bodyRect.Width
+	var endScroll func()
+	curX, curY := bodyRect.X, bodyRect.Y
+	if needsScroll {
+		const gutter = float32(5)
+		innerW = max(100, bodyRect.Width-gutter-4)
+		scrollTheme := theme
+		scrollTheme.Border = palette.scrollbar
+		area := components.BeginScrollArea(canvas, scrollTheme, bodyRect, ui.Size{Width: innerW, Height: innerNatural}).
+			Offset(0, appearancePopoverScroll).ScrollbarSize(gutter).ReserveScrollbars().
+			VerticalScrollbar(popScrollbarID, local("滚动外观设置", "Scroll appearance"), "")
+		geom := area.BeginContent()
+		appearancePopoverScroll = geom.OffsetY
+		curY = bodyRect.Y - appearancePopoverScroll
+		endScroll = func() { area.EndContent() }
+	} else {
+		appearancePopoverScroll = 0
+	}
+
 	sectionLabel := func(title string) {
-		canvas.Label(title, ui.Rect{X: curX, Y: curY, Width: innerW, Height: 16}, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightSemibold, Color: palette.muted})
-		curY += 20
+		canvas.Label(title, ui.Rect{X: curX, Y: curY, Width: innerW, Height: 15}, gfx.TextStyle{
+			Size:   palette.textSize(11),
+			Weight: gfx.WeightSemibold,
+			Color:  palette.muted,
+		})
+		curY += 19
 	}
 
-	// 1. Light / Dark Appearance
+	// 1. 3-way Appearance Mode (Light / Dark / System)
 	sectionLabel(local("外观模式", "Appearance"))
-	paintSegmentedControl(canvas, ui.Rect{X: curX, Y: curY, Width: innerW, Height: 30}, strconv.FormatBool(state.dark), []settingOption{
-		{popLightID, "false", local("浅色", "Light"), local("浅色模式", "Light appearance")},
-		{popDarkID, "true", local("深色", "Dark"), local("深色模式", "Dark appearance")},
+	paintSegmentedControl(canvas, ui.Rect{X: curX, Y: curY, Width: innerW, Height: 28}, currentAppearanceMode(state), []settingOption{
+		{popLightID, "light", local("浅色", "Light"), local("浅色模式", "Light appearance")},
+		{popDarkID, "dark", local("深色", "Dark"), local("深色模式", "Dark appearance")},
+		{popSystemID, "system", local("跟随系统", "System"), local("跟随系统外观", "Follow system appearance")},
 	}, true, palette, func(value string) {
-		state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.Dark = value == "true" })
+		state.cmdReg().changeFormatPreference(func(next *session.Preferences) {
+			applyAppearanceMode(state, next, value)
+		})
 	})
-	curY += 40
+	curY += 36
 
-	// 2. Reading Themes (2x3 swatches)
-	sectionLabel(local("阅读与写作主题", "Theme"))
-	themes := [...]struct{ key, zh, en string }{
-		{"standard", "标准", "Standard"}, {"soft", "柔和", "Soft"}, {"github", "GitHub", "GitHub"},
-		{"parchment", "羊皮纸", "Parchment"}, {"academic", "典雅", "Classic"}, {"nord", "Nord", "Nord"},
-	}
-	const gap = float32(6)
-	cardW := (innerW - 2*gap) / 3
-	const cardH = float32(30)
-	for index, item := range themes {
-		cell := ui.Rect{X: curX + float32(index%3)*(cardW+gap), Y: curY + float32(index/3)*(cardH+gap), Width: cardW, Height: cardH}
-		appStyle := readingAppearance(item.key, state.dark, palette)
-		active := prefs.ReadingTheme == item.key
-		id := popThemeSwatches.At(index)
-		border, stroke := palette.border, float32(1)
-		if active {
-			border, stroke = palette.accent, 1.5
-		} else if canvas.Hovered() == id {
-			border = palette.borderControl
+	// 2. 2x4 Miniature Workbench Theme Preview Cards across all 8 builtinThemeFamilies
+	sectionLabel(local("配色主题", "Theme"))
+	activeTheme := canonicalThemeKey(prefs.ReadingTheme)
+	cardW := (innerW - float32(themeCols-1)*themeGap) / float32(themeCols)
+	for index, spec := range builtinThemeFamilies {
+		col := index % themeCols
+		row := index / themeCols
+		cell := ui.Rect{
+			X:      curX + float32(col)*(cardW+themeGap),
+			Y:      curY + float32(row)*(themeCardH+themeGap),
+			Width:  cardW,
+			Height: themeCardH,
 		}
-		canvas.RoundedBorder(cell, radiusSM, stroke, border, appStyle.palette.background)
-		dot := ui.Rect{X: cell.X + 7, Y: cell.Y + (cardH-10)/2, Width: 10, Height: 10}
-		canvas.Rounded(dot, 5, appStyle.palette.accent)
-		textRect := ui.Rect{X: cell.X + 21, Y: cell.Y, Width: cell.Width - 25, Height: cardH}
-		weight := float32(gfx.WeightMedium)
-		if active {
-			weight = gfx.WeightSemibold
-		}
-		canvas.Label(ellipsizeWeight(canvas, local(item.zh, item.en), textRect.Width, palette.textSize(11), weight), textRect, gfx.TextStyle{Size: palette.textSize(11), Weight: weight, Color: appStyle.palette.ink})
-		canvas.HitWithOptions(id, cell, local(item.zh, item.en), gfx.HitOptions{Role: gfx.RoleButton, Selected: active})
-		if canvas.Clicked(id) {
-			key := item.key
+		key := spec.Key
+		active := activeTheme == key
+		title := local(spec.Zh, spec.En)
+		paintThemePreviewCard(canvas, popThemeSwatches.At(index), cell, spec, dark, active, true, title, palette, func() {
 			state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.ReadingTheme = key })
-		}
+		})
 	}
-	curY += 2*cardH + gap + 12
+	curY += 2*themeCardH + themeGap + 11
 
-	// 3. Font Size Stepper
-	fontTitle := local("正文字号", "Editor font size")
+	// 3. Typography, Line Spacing & Column Width
+	fontTitle := local("正文字号", "Font size")
 	if state.usesSourceFont() {
-		fontTitle = local("源码字号", "Source font size")
+		fontTitle = local("源码字号", "Source size")
 	}
 	size := state.activeFontSize()
-	canvas.Label(fontTitle, ui.Rect{X: curX, Y: curY, Width: innerW - 126, Height: 28}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
+	canvas.Label(fontTitle, ui.Rect{X: curX, Y: curY, Width: max(40, innerW-126), Height: 28}, gfx.TextStyle{
+		Size:   palette.textSize(12),
+		Weight: gfx.WeightRegular,
+		Color:  palette.ink,
+	})
 	stepper := ui.Rect{X: curX + innerW - 122, Y: curY, Width: 122, Height: 28}
 	canvas.Rounded(stepper, radiusMD, palette.well)
 	step := func(delta int) func() {
@@ -155,41 +234,53 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	center := ui.Rect{X: stepper.X + 28, Y: stepper.Y + 2, Width: stepper.Width - 56, Height: 24}
 	paintStyledButton(canvas, topFontResetID, strconv.Itoa(size)+" px", resetHint, gfx.Icon{}, center, btnGhost, false, false, palette, step(0))
 	iconButton(canvas, topFontIncreaseID, icons.Plus, "", plusHint, ui.Rect{X: stepper.X + stepper.Width - 28, Y: stepper.Y + 2, Width: 26, Height: 24}, false, size >= session.MaxFontSize, palette, step(2))
-	curY += 38
+	curY += 34
 
-	// 4. Line Spacing & Page Width
-	canvas.Label(local("行距", "Line height"), ui.Rect{X: curX, Y: curY, Width: 64, Height: 28}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
-	paintSegmentedControl(canvas, ui.Rect{X: curX + innerW - 186, Y: curY, Width: 186, Height: 28}, prefs.LineSpacing, []settingOption{
+	segW := min(float32(186), max(140, innerW-76))
+	canvas.Label(local("行距", "Line spacing"), ui.Rect{X: curX, Y: curY, Width: max(40, innerW-segW-8), Height: 28}, gfx.TextStyle{
+		Size:   palette.textSize(12),
+		Weight: gfx.WeightRegular,
+		Color:  palette.ink,
+	})
+	paintSegmentedControl(canvas, ui.Rect{X: curX + innerW - segW, Y: curY, Width: segW, Height: 28}, prefs.LineSpacing, []settingOption{
 		{popLineCompactID, "compact", local("紧凑", "Tight"), ""},
 		{popLineStandardID, "standard", local("标准", "Normal"), ""},
 		{popLineRelaxedID, "relaxed", local("宽松", "Loose"), ""},
 	}, true, palette, func(value string) {
 		state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.LineSpacing = value })
 	})
-	curY += 36
+	curY += 34
 
-	canvas.Label(local("页宽", "Page width"), ui.Rect{X: curX, Y: curY, Width: 64, Height: 28}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
-	paintSegmentedControl(canvas, ui.Rect{X: curX + innerW - 186, Y: curY, Width: 186, Height: 28}, prefs.EditorWidth, []settingOption{
+	canvas.Label(local("栏宽", "Column width"), ui.Rect{X: curX, Y: curY, Width: max(40, innerW-segW-8), Height: 28}, gfx.TextStyle{
+		Size:   palette.textSize(12),
+		Weight: gfx.WeightRegular,
+		Color:  palette.ink,
+	})
+	paintSegmentedControl(canvas, ui.Rect{X: curX + innerW - segW, Y: curY, Width: segW, Height: 28}, prefs.EditorWidth, []settingOption{
 		{popWidthStandardID, "standard", local("标准", "Standard"), ""},
 		{popWidthWideID, "wide", local("宽屏", "Wide"), ""},
 		{popWidthFullID, "full", local("全宽", "Full"), ""},
 	}, true, palette, func(value string) {
 		state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.EditorWidth = value })
 	})
-	curY += 38
+	curY += 36
 
 	// Divider
 	canvas.Fill(ui.Rect{X: curX, Y: curY, Width: innerW, Height: 1}, palette.border)
-	curY += 10
+	curY += 8
 
-	// 5. Quick Writing Toggles
+	// 4. Quick Writing Toggles
 	quickToggle := func(id gfx.ID, label string, checked bool, toggle func()) {
-		row := ui.Rect{X: curX, Y: curY, Width: innerW, Height: 30}
-		canvas.Label(label, ui.Rect{X: row.X, Y: row.Y, Width: row.Width - 46, Height: row.Height}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
+		row := ui.Rect{X: curX, Y: curY, Width: innerW, Height: 29}
+		canvas.Label(label, ui.Rect{X: row.X, Y: row.Y, Width: max(40, row.Width-48), Height: row.Height}, gfx.TextStyle{
+			Size:   palette.textSize(12),
+			Weight: gfx.WeightRegular,
+			Color:  palette.ink,
+		})
 		if paintSwitchControl(canvas, theme, id, row, label, checked, true, palette) {
 			toggle()
 		}
-		curY += 32
+		curY += 30
 	}
 	quickToggle(popFormatBarToggleID, local("格式工具栏", "Formatting toolbar"), !prefs.HideFormatBar, func() {
 		state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.HideFormatBar = !next.HideFormatBar })
@@ -200,9 +291,13 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	quickToggle(popFocusToggleID, local("专注模式", "Focus mode"), prefs.FocusMode, func() {
 		state.toggleWritingMode(false)
 	})
-	quickToggle(popCJKSpacingToggleID, local("中英微字距", "CJK micro-spacing"), prefs.CJKVisualSpacing, func() {
+	quickToggle(popCJKSpacingToggleID, local("中西文微间距", "CJK micro-spacing"), prefs.CJKVisualSpacing, func() {
 		state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.CJKVisualSpacing = !next.CJKVisualSpacing })
 	})
+
+	if endScroll != nil {
+		endScroll()
+	}
 }
 
 func (state *model) paintStatsPopover(canvas *gfx.Canvas, palette colors, viewport ui.Rect, statusHeight float32) {

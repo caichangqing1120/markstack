@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/rand"
+	"log"
 	"os"
 	"os/exec"
 	"sync"
@@ -21,7 +23,7 @@ var defaultWindowProcessLauncher = func(exe string, args []string) error {
 
 type detachedWindowEntry struct {
 	state  *model
-	window *app.ContentWindow
+	window *app.Window
 }
 
 type nativeMenuWindowGroup struct {
@@ -147,11 +149,10 @@ func recordNativeMenuSync(state *model, key nativeMenuKey, force bool) bool {
 	return true
 }
 
-// buildDetachedWindowModel constructs an isolated secondary window state sharing the current
-// workspace VaultDaemon and visual preferences, without touching primary session.json or recovery.json.
-func (state *model) buildDetachedWindowModel(targetPath string) *model {
+func newDetachedWindowModel(state *model) *model {
 	child := newModel()
 	child.runtime.isDetachedWindow = true
+	child.persistence.recoveryBasePath = state.persistence.recoveryBasePath
 	child.systemEnglish = state.systemEnglish
 	child.dark = state.dark
 	child.preferences = state.preferences
@@ -167,7 +168,11 @@ func (state *model) buildDetachedWindowModel(targetPath string) *model {
 		clock: state.persistence.autoSave.clock,
 		delay: state.persistence.autoSave.delay,
 	}
-	child.runtime.shutdownHooks = append(child.runtime.shutdownHooks, child.persistence.stopAutoSave)
+	child.runtime.shutdownHooks = append(child.runtime.shutdownHooks, child.persistence.stopAutoSave, func() {
+		if err := child.stopRecovery(); err != nil {
+			log.Printf("detached recovery journal: %v", err)
+		}
+	})
 	child.imageHost.cfg = state.imageHost.cfg
 	child.imageHost.store = state.imageHost.store
 	child.sync.syncStateData.Baseline = make(map[string]string, len(state.sync.syncStateData.Baseline))
@@ -181,6 +186,15 @@ func (state *model) buildDetachedWindowModel(targetPath string) *model {
 	child.sidebar = false
 	child.outline = false
 	linkDetachedWindowGroup(state, child)
+	return child
+}
+
+func (state *model) buildDetachedWindowModel(targetPath string) *model {
+	child := newDetachedWindowModel(state)
+	if path := child.persistence.recoveryBasePath; path != "" {
+		store := session.RecoveryStore{Path: path + detachedRecoverySuffix + rand.Text() + ".json"}
+		child.persistence.recoveryLoadErr = child.enableRecovery(store)
+	}
 	if state.session.Root != "" {
 		if changed, err := child.session.RequestWorkspace(state.session.Root); err == nil && changed {
 			resetTreeForWorkspace(child)
@@ -263,39 +277,47 @@ func (state *model) openActiveTabInNewWindow() {
 		return
 	}
 
-	// Prefer Viva's native in-process ContentWindow so multiple windows never fight over session/recovery files!
-	state.runtime.uiHandleMu.Lock()
-	application := state.runtime.appHandle
-	state.runtime.uiHandleMu.Unlock()
-	if application != nil {
-		childState := state.buildDetachedWindowModel(targetPath)
-		childState.runtime.uiHandleMu.Lock()
-		childState.runtime.appHandle = application
-		childState.runtime.uiHandleMu.Unlock()
-		var childCanvas gfx.Canvas
-		cfg := newConfig(childState)
-		if cur != nil && cur.Title != "" {
-			cfg.Title = cur.Title + " — 墨栈 MarkStack"
-		}
-		cw, err := application.OpenContentWindow(cfg, &childCanvas)
-		if err != nil {
-			state.message = err.Error()
-			state.showToast(err.Error(), err.Error())
-			return
-		}
-		cw.Show()
-		state.runtime.detachedWindows = append(state.runtime.detachedWindows, detachedWindowEntry{state: childState, window: cw})
-		activateWindowModel(childState)
-		msg := state.local("已在原生独立窗口打开当前文档", "Opened active note in a native window")
-		state.message = msg
-		state.showToast(msg, msg)
+	title := ""
+	if cur != nil {
+		title = cur.Title
+	}
+	child := state.buildDetachedWindowModel(targetPath)
+	if err := attachDetachedWindow(state, child, title); err != nil {
+		state.message = err.Error()
+		state.showToast(err.Error(), err.Error())
 		return
 	}
-
-	// Headless / non-Application fallback: construct in-process detached model cleanly without OS process fork
-	childState := state.buildDetachedWindowModel(targetPath)
-	state.runtime.detachedWindows = append(state.runtime.detachedWindows, detachedWindowEntry{state: childState})
 	msg := state.local("已在原生独立窗口打开当前文档", "Opened active note in a native window")
 	state.message = msg
 	state.showToast(msg, msg)
+}
+
+func attachDetachedWindow(state, child *model, title string) error {
+	state.runtime.uiHandleMu.Lock()
+	application := state.runtime.appHandle
+	state.runtime.uiHandleMu.Unlock()
+	var window *app.Window
+	if application != nil {
+		child.runtime.uiHandleMu.Lock()
+		child.runtime.appHandle = application
+		child.runtime.uiHandleMu.Unlock()
+		var canvas gfx.Canvas
+		cfg := newConfig(child)
+		if title != "" {
+			cfg.Title = title + " — 墨栈 MarkStack"
+		}
+		var err error
+		// Keep the model invalidator attached so recovery write failures wake this window.
+		window, err = application.OpenWindow(cfg, &canvas)
+		if err != nil {
+			child.shutdownBackground()
+			return err
+		}
+	}
+	state.runtime.detachedWindows = append(state.runtime.detachedWindows, detachedWindowEntry{state: child, window: window})
+	if window != nil {
+		window.Show()
+		activateWindowModel(child)
+	}
+	return nil
 }

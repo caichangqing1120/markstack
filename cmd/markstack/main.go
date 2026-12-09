@@ -675,6 +675,7 @@ func runApp(state *model) error {
 			})
 			state.runtime.shutdownHooks = append(state.runtime.shutdownHooks, stopAppearanceWatch)
 			state.menuCtrl().installNativeMenuBar(application)
+			restoreDetachedWindows(state)
 			state.installGlobalQuickCapture()
 			state.startUpdateCheckOnLaunch()
 			application.Post(state.mcpCoord().startConfiguredServer)

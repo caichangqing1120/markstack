@@ -1,0 +1,90 @@
+# Re-copies an existing GitHub Release and all of its assets to CNB Releases
+# (https://cnb.cool/caichangqing1120/markstack/-/releases). Used both to backfill
+# historical releases onto a newly created CNB mirror and to repair any partial
+# copy. Assets already on CNB are skipped automatically (except the rolling
+# `beta` feed pointer, which uses --overwrite-existing).
+#
+# Needs CNB_TOKEN, an access token with write access to
+# caichangqing1120/markstack, stored as a repository secret.
+name: Mirror release to CNB
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to mirror, e.g. v1.2.5'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cnb-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  mirror:
+    name: Copy the release to CNB
+    if: github.repository == 'caichangqing1120/markstack'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Copy the release to CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          CNB_UPLOAD_CONCURRENCY: '3'
+        run: |
+          set -euo pipefail
+          if [[ -z "${CNB_TOKEN}" ]]; then
+            echo "::error::CNB_TOKEN is not set: add a CNB access token with write access to caichangqing1120/markstack as a repository secret"
+            exit 1
+          fi
+          if [[ ! "${TAG}" =~ ^(beta|(beta-)?v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?)$ ]] || [[ "${TAG}" == *..* ]]; then
+            echo "::error::invalid release tag format: ${TAG}"
+            exit 1
+          fi
+
+          git remote add cnb "https://cnb:${CNB_TOKEN}@cnb.cool/caichangqing1120/markstack.git"
+          trap 'git remote remove cnb >/dev/null 2>&1 || true' EXIT
+
+          if [[ -n "${GH_TOKEN:-}" ]]; then
+            auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
+            git -c "http.https://github.com/.extraheader=${auth_header}" fetch --force --tags origin '+refs/heads/main:refs/remotes/origin/main' "refs/tags/${TAG}:refs/tags/${TAG}"
+          else
+            git fetch --force --tags origin '+refs/heads/main:refs/remotes/origin/main' "refs/tags/${TAG}:refs/tags/${TAG}"
+          fi
+          git push cnb "refs/remotes/origin/main:refs/heads/main" || git push cnb "HEAD:refs/heads/main" || true
+          git push cnb --force "refs/tags/${TAG}:refs/tags/${TAG}"
+
+          dir="$RUNNER_TEMP/cnb"
+          mkdir -p "$dir/assets"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json tagName,name,body,targetCommitish,isPrerelease > "$dir/release.json"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir/assets"
+
+          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          extra=()
+          if [[ -n "$latest_tag" && "$TAG" == "$latest_tag" ]]; then
+            extra+=(--make-latest)
+          fi
+          if [[ "$TAG" == "beta" ]]; then
+            extra+=(--overwrite-existing)
+          fi
+          node scripts/sync-cnb-release.mjs \
+            --github-release "$dir/release.json" \
+            --assets-dir "$dir/assets" \
+            ${extra[@]+"${extra[@]}"}

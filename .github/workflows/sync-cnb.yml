@@ -1,0 +1,76 @@
+# Mirrors this repository's branches and tags to CNB
+# (https://cnb.cool/caichangqing1120/markstack), serving code and tags from
+# inside mainland China. GitHub stays the source of record, so every ref is
+# force-pushed and deleted refs are removed explicitly on the mirror.
+#
+# Needs CNB_TOKEN, an access token with write access to
+# caichangqing1120/markstack, stored as a repository secret.
+name: Sync CNB
+
+on:
+  push:
+    branches: [main]
+    tags: ['**']
+  delete:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-cnb
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  mirror:
+    name: Push refs to CNB
+    if: github.repository == 'caichangqing1120/markstack'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Push to CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          DELETED_REF: ${{ github.event.ref }}
+          DELETED_REF_TYPE: ${{ github.event.ref_type }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CNB_TOKEN}" ]; then
+            echo "::error::CNB_TOKEN is not set: add a CNB access token with write access to caichangqing1120/markstack as a repository secret"
+            exit 1
+          fi
+          git remote add cnb "https://cnb:${CNB_TOKEN}@cnb.cool/caichangqing1120/markstack.git"
+          trap 'git remote remove cnb >/dev/null 2>&1 || true' EXIT
+
+          if [ "${GITHUB_EVENT_NAME}" = "delete" ]; then
+            target_ref="${DELETED_REF:-${GITHUB_REF_NAME}}"
+            target_type="${DELETED_REF_TYPE:-${GITHUB_REF_TYPE}}"
+            if [ -n "${target_ref}" ]; then
+              case "${target_type}" in
+                tag) git push cnb ":refs/tags/${target_ref}" || true ;;
+                branch) git push cnb ":refs/heads/${target_ref}" || true ;;
+              esac
+            fi
+          fi
+
+          if [ -n "${GH_TOKEN:-}" ]; then
+            auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
+            git -c "http.https://github.com/.extraheader=${auth_header}" fetch --prune --tags origin '+refs/heads/*:refs/heads/mirror/*'
+          else
+            git fetch --prune --tags origin '+refs/heads/*:refs/heads/mirror/*'
+          fi
+          git push cnb --force 'refs/heads/mirror/*:refs/heads/*'
+          git push cnb --force --tags

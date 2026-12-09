@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.6
+
+### 核心升级亮点（中文）
+- **CNB 国内高速下载源与双源自动互备同步**：GitHub 代码/标签与 Release 全量安装包、多基线 `.patch` 增量补丁及签名 `latest.json` 自动同步至 `https://cnb.cool/caichangqing1120/markstack`；应用内「设置 → 关于与更新」及 `scripts/install-macos.sh` 支持切换 **CNB 国内源 / GitHub 官方源**，检查更新与下载（含增量补丁与完整包）均支持单源失败自动无感回退至另一源（仅双源均失败时报错），全程复用同一 Ed25519 公钥与 SHA-256 校验。
+- **大目录广度优先分层扫描、按需增量展开与一键文件夹下钻**：`workspace.ScanWithLimit` 升级为按深度层级广度优先分配配额并保持前序树序输出（解决返回 `~` 等超大父目录时前序深层目录耗尽配额导致 `Documents`/`Desktop` 展开为空的问题），支持深层截断目录点击按需补扫与文件夹行悬浮一键「设为工作区根目录」下钻按钮。
+- **文件子菜单焦点域修复、空白公式卡片引导与全菜单图标去重**：修复「文件」下拉子菜单 `TrapFocus` 导致父菜单选项无法点击及外部点击/`Esc` 无法取消的问题；空白 `$$` LaTeX 公式与空白 Mermaid 代码块改为展示友好输入引导占位（不再误报“不支持的公式”）；新增 16 枚 24×24 矢量图标，彻底消除全菜单重复图标。
+
+### Highlights (English)
+- **CNB High-Speed Mainland China Mirror & Automatic Bidirectional Update Fallback**: Automatically mirrors Git branches/tags and full GitHub Releases (installers, multi-base `.patch` delta files, and signed `latest.json` feeds, including the rolling `beta` feed) byte-for-byte to `https://cnb.cool/caichangqing1120/markstack`; adds **CNB / GitHub** download source selection in **Settings → About & Updates** and `scripts/install-macos.sh` (`--source auto|cnb|github`), with transparent bidirectional fallback across update checks, release notes, delta patches, and full package downloads (failing only if both sources fail) while verifying every payload against the same embedded Ed25519 public key and SHA-256 digests.
+- **Breadth-First Stratified Directory Scanning, On-Demand Expansion & One-Click Folder Drill-Down**: Upgrades `workspace.ScanWithLimit` to allocate node quotas breadth-first by depth level while preserving pre-order tree output (preventing early deep subdirectories from exhausting the scan budget and leaving sibling folders such as `Documents` or `Desktop` empty when navigating up to `~`), with on-demand incremental rescanning for truncated deep folders and a hover one-click **Open Folder as Workspace Root** drill-down action on folder rows.
+- **File Submenu Focus-Trap Fix, Empty Math/Mermaid Placeholders & Menu-Wide Icon Deduplication**: Fixes `TrapFocus` on **File** flyout submenus blocking clicks on parent menu items and preventing outside-click / `Esc` dismissal; replaces false "unsupported formula" errors on empty `$$` LaTeX math blocks and empty Mermaid fences with friendly input guidance placeholders; adds 16 new 24×24 vector icons to eliminate duplicate icons across all menus.
+
+---
+
 ## v1.2.5
 
 ### 核心升级亮点（中文）

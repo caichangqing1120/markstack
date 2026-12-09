@@ -112,6 +112,8 @@
 
 ## 安装与首次打开
 
+- **下载地址（双源同步，共享同一 Ed25519 签名与 `SHA256SUMS`）**：[**CNB 国内高速镜像**](https://cnb.cool/caichangqing1120/markstack/-/releases) ｜ [**GitHub Releases 官方源**](https://github.com/caichangqing1120/markstack/releases/latest)（应用内 **设置 → 关于与更新** 支持切换 **CNB 国内源 / GitHub 官方源**，检查更新与增量/全量下载均支持单源失败自动无感回退至另一源）。
+
 当前预编译安装包暂未购买 Apple Developer ID 或 Windows 商业代码签名证书（macOS 采用 **ad-hoc 本地自签**）。每个 Release 均附带可核验的 `SHA256SUMS`，完整说明见 [packaging/FIRST_LAUNCH.md](packaging/FIRST_LAUNCH.md)。
 
 - **macOS（含 macOS 15 Sequoia 及以上）**：
@@ -123,14 +125,15 @@
      xattr -dr com.apple.quarantine /Applications/MarkStack.app
      open -a /Applications/MarkStack.app
      ```
-  4. 或审阅后运行可审计安装脚本（自动校验 SHA-256）：
+  4. 或审阅后运行可审计安装脚本（自动校验 SHA-256，支持 `CNB / GitHub` 双向失败自动回退）：
      ```sh
-     curl -fsSLO https://raw.githubusercontent.com/caichangqing1120/markstack/main/scripts/install-macos.sh
+     # 国内推荐 CNB 镜像（也可使用 https://raw.githubusercontent.com/caichangqing1120/markstack/main/scripts/install-macos.sh）
+     curl -fsSLO https://cnb.cool/caichangqing1120/markstack/-/git/raw/main/scripts/install-macos.sh
      less install-macos.sh
-     bash install-macos.sh
+     bash install-macos.sh --source cnb
      ```
 - **Windows**：先用 `Get-FileHash` 核验 `SHA256SUMS`，如 SmartScreen 提示保护，点击 **更多信息 → 仍要运行**（亦提供绿色便携 `.zip`）。
-- **Linux**：GitHub Releases 提供 `.deb`（`sudo apt install ./markstack_*.deb`）与 `.tar.gz` 安装包；如需 AppImage，可通过 `scripts/package-appimage.sh` 在本地打包后运行（`chmod +x MarkStack-*.AppImage && ./MarkStack-*.AppImage`）。
+- **Linux**：GitHub Releases 与 CNB 镜像均提供 `.deb`（`sudo apt install ./markstack_*.deb`）与 `.tar.gz` 安装包；如需 AppImage，可通过 `scripts/package-appimage.sh` 在本地打包后运行（`chmod +x MarkStack-*.AppImage && ./MarkStack-*.AppImage`）。
 - **包管理器模板**：自建源模板位于 [packaging/homebrew/markstack.rb](packaging/homebrew/markstack.rb)、[packaging/scoop/markstack.json](packaging/scoop/markstack.json) 与 [packaging/winget/caichangqing1120.MarkStack.yaml](packaging/winget/caichangqing1120.MarkStack.yaml)。
 
 ## 源码构建与验证
@@ -152,7 +155,7 @@ go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMa
 # 本地无签名打包
 bash scripts/package.sh --no-sign
 bash scripts/package-linux.sh --no-sign amd64
-bash scripts/package-appimage.sh amd64 1.2.5 build
+bash scripts/package-appimage.sh amd64 1.2.6 build
 bash scripts/package-windows.sh --no-sign amd64
 ```
 

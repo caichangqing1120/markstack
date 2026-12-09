@@ -113,7 +113,7 @@ jobs:
         run: |
           go vet -tags vivahead ./...
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet -tags vivahead ./...
-      - name: Test issue commands, PR policy and preview validator
+      - name: Test issue commands, PR policy, CNB mirror and preview validator
         run: node --test .github/scripts/*.test.cjs scripts/generate-preview-report.test.cjs
       - name: Test release tag routing and macOS installer verification
         run: |

@@ -112,6 +112,8 @@ Enable any of the following in **Settings → Labs** (`settings.json` v2 migrate
 
 ## Installation & First Launch
 
+- **Downloads (mirrored byte-for-byte with shared Ed25519 feed signatures & `SHA256SUMS`)**: [**GitHub Releases**](https://github.com/caichangqing1120/markstack/releases/latest) | [**CNB Mainland China High-Speed Mirror**](https://cnb.cool/caichangqing1120/markstack/-/releases) (switch between **CNB** and **GitHub** anytime in **Settings → About & Updates**, with automatic bidirectional fallback across update checks, delta patches, and full installers).
+
 Pre-built releases are currently **unsigned** (macOS bundles are **ad-hoc signed**; we do not yet hold paid Apple Developer ID or Windows EV certificates). Every release includes a verifiable `SHA256SUMS` file. See [packaging/FIRST_LAUNCH.md](packaging/FIRST_LAUNCH.md) for the full guide.
 
 - **macOS (including macOS 15 Sequoia & newer)**:
@@ -123,14 +125,15 @@ Pre-built releases are currently **unsigned** (macOS bundles are **ad-hoc signed
      xattr -dr com.apple.quarantine /Applications/MarkStack.app
      open -a /Applications/MarkStack.app
      ```
-  4. Or inspect and run the auditable installer script:
+  4. Or inspect and run the auditable installer script (supports `--source auto|cnb|github` with automatic bidirectional fallback):
      ```sh
      curl -fsSLO https://raw.githubusercontent.com/caichangqing1120/markstack/main/scripts/install-macos.sh
      less install-macos.sh
-     bash install-macos.sh
+     bash install-macos.sh               # auto-selects source by locale, or:
+     bash install-macos.sh --source cnb  # prefer CNB mainland China mirror first
      ```
 - **Windows**: Verify `SHA256SUMS` with `Get-FileHash`, then click **More info → Run anyway** if SmartScreen prompts (portable `.zip` also available).
-- **Linux**: GitHub Releases publish `.deb` (`sudo apt install ./markstack_*.deb`) and `.tar.gz` archives. If you prefer an AppImage, build it locally via `scripts/package-appimage.sh` (`chmod +x MarkStack-*.AppImage && ./MarkStack-*.AppImage`).
+- **Linux**: Both GitHub Releases and CNB publish `.deb` (`sudo apt install ./markstack_*.deb`) and `.tar.gz` archives. If you prefer an AppImage, build it locally via `scripts/package-appimage.sh` (`chmod +x MarkStack-*.AppImage && ./MarkStack-*.AppImage`).
 - **Package manager templates**: Self-hosted templates live in [packaging/homebrew/markstack.rb](packaging/homebrew/markstack.rb), [packaging/scoop/markstack.json](packaging/scoop/markstack.json), and [packaging/winget/caichangqing1120.MarkStack.yaml](packaging/winget/caichangqing1120.MarkStack.yaml).
 
 ## Build & Verification
@@ -152,7 +155,7 @@ go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMa
 # Package unsigned local builds
 bash scripts/package.sh --no-sign
 bash scripts/package-linux.sh --no-sign amd64
-bash scripts/package-appimage.sh amd64 1.2.5 build
+bash scripts/package-appimage.sh amd64 1.2.6 build
 bash scripts/package-windows.sh --no-sign amd64
 ```
 

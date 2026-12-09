@@ -244,3 +244,69 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest --generate-notes
           fi
+
+  cnb:
+    name: Copy the release to CNB
+    if: github.repository == 'caichangqing1120/markstack'
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Mirror published release to CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          CNB_UPLOAD_CONCURRENCY: '3'
+        run: |
+          set -euo pipefail
+          if [[ -z "${CNB_TOKEN}" ]]; then
+            echo "::notice::CNB_TOKEN is not set; skipping CNB release mirror"
+            exit 0
+          fi
+
+          git remote add cnb "https://cnb:${CNB_TOKEN}@cnb.cool/caichangqing1120/markstack.git"
+          trap 'git remote remove cnb >/dev/null 2>&1 || true' EXIT
+
+          if [[ -n "${GH_TOKEN:-}" ]]; then
+            auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
+            git -c "http.https://github.com/.extraheader=${auth_header}" fetch --force --tags origin '+refs/heads/main:refs/remotes/origin/main'
+          else
+            git fetch --force --tags origin '+refs/heads/main:refs/remotes/origin/main'
+          fi
+          git push cnb "refs/remotes/origin/main:refs/heads/main" || git push cnb "HEAD:refs/heads/main" || true
+          git push cnb --force "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+
+          dir="$RUNNER_TEMP/cnb"
+          mkdir -p "$dir/assets"
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --json tagName,name,body,targetCommitish,isPrerelease > "$dir/release.json"
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir "$dir/assets"
+
+          if [[ "$GITHUB_REF_NAME" == beta-v* ]]; then
+            node scripts/sync-cnb-release.mjs \
+              --github-release "$dir/release.json" \
+              --assets-dir "$dir/assets"
+
+            git push cnb --force "refs/tags/beta:refs/tags/beta" || git push cnb "HEAD:refs/tags/beta" || true
+            beta_dir="$RUNNER_TEMP/cnb-beta"
+            mkdir -p "$beta_dir/assets"
+            gh release view beta --repo "$GITHUB_REPOSITORY" \
+              --json tagName,name,body,targetCommitish,isPrerelease > "$beta_dir/release.json"
+            gh release download beta --repo "$GITHUB_REPOSITORY" --dir "$beta_dir/assets"
+            node scripts/sync-cnb-release.mjs \
+              --github-release "$beta_dir/release.json" \
+              --assets-dir "$beta_dir/assets" \
+              --overwrite-existing
+          else
+            node scripts/sync-cnb-release.mjs \
+              --github-release "$dir/release.json" \
+              --assets-dir "$dir/assets" \
+              --make-latest
+          fi

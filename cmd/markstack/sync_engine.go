@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,6 +43,8 @@ type syncState struct {
 }
 
 type syncOpResult struct {
+	key      string
+	local    map[string][]byte
 	status   string
 	restored map[string][]byte
 	merged   *syncbackup.MergeResult
@@ -157,25 +160,36 @@ func (c syncCoordinator) collectBackupFiles(cfg syncbackup.Config) (map[string][
 	}
 	if cfg.SyncAIConfig {
 		if state.ai.store != nil {
-			if raw, err := os.ReadFile(state.ai.store.Path); err == nil {
-				files["config/ai.json"] = raw
+			raw, err := os.ReadFile(state.ai.store.Path)
+			if errors.Is(err, os.ErrNotExist) {
+				raw, err = json.MarshalIndent(state.ai.config, "", "  ")
 			}
+			if err != nil {
+				return nil, err
+			}
+			files["config/ai.json"] = raw
 		}
 		if state.imageHost.store != nil {
-			if raw, err := os.ReadFile(state.imageHost.store.Path); err == nil {
-				files["config/imagehost.json"] = raw
+			raw, err := os.ReadFile(state.imageHost.store.Path)
+			if errors.Is(err, os.ErrNotExist) {
+				raw, err = json.MarshalIndent(state.imageHost.cfg, "", "  ")
 			}
+			if err != nil {
+				return nil, err
+			}
+			files["config/imagehost.json"] = raw
 		}
 	}
 	if cfg.SyncWorkspace && state.session.Root != "" {
-		_, err := workspace.ScanReferenceFiles(context.Background(), state.session.Root, false, func(file workspace.ReferenceFile) error {
-			if len(file.Source) > 0 {
-				files["workspace/"+file.Relative] = file.Source
-			}
+		incomplete, err := workspace.ScanReferenceFiles(context.Background(), state.session.Root, false, func(file workspace.ReferenceFile) error {
+			files["workspace/"+file.Relative] = file.Source
 			return nil
 		})
 		if err != nil {
 			return nil, err
+		}
+		if incomplete {
+			return nil, errors.New("workspace scan is incomplete; synchronization was not started")
 		}
 	}
 	if cfg.SyncMediaAndRich && state.session.Root != "" {
@@ -189,22 +203,55 @@ func (c syncCoordinator) collectBackupFiles(cfg syncbackup.Config) (map[string][
 			}
 		}
 	}
+	for name := range state.sync.syncStateData.Baseline {
+		if !cfg.IncludesPath(name) {
+			continue
+		}
+		if _, collected := files[name]; collected {
+			continue
+		}
+		rel, isWorkspace := strings.CutPrefix(name, "workspace/")
+		if !isWorkspace {
+			return nil, fmt.Errorf("sync input unavailable: %s", name)
+		}
+		if state.session.Root == "" {
+			continue
+		}
+		root, err := os.OpenRoot(state.session.Root)
+		if err != nil {
+			return nil, err
+		}
+		_, err = root.Lstat(filepath.FromSlash(rel))
+		_ = root.Close()
+		if err == nil {
+			return nil, fmt.Errorf("sync input was skipped: %s", name)
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
 	return files, nil
 }
 
 func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 	state := c.state
+	if err := c.checkWorkspaceRestore(files); err != nil {
+		return err
+	}
 	if raw, ok := files["preferences/settings.json"]; ok {
 		var prefs session.Preferences
-		if err := json.Unmarshal(raw, &prefs); err == nil && prefs.Valid() {
-			if err := state.applyPreferences(prefs); err != nil {
-				return err
-			}
+		if err := json.Unmarshal(raw, &prefs); err != nil {
+			return err
+		}
+		if err := state.applyPreferences(prefs); err != nil {
+			return err
 		}
 	}
 	if raw, ok := files["config/ai.json"]; ok {
 		var aiCfg aiclient.Config
-		if err := json.Unmarshal(raw, &aiCfg); err == nil {
+		if err := json.Unmarshal(raw, &aiCfg); err != nil {
+			return err
+		} else {
 			store := state.ai.store
 			if store == nil {
 				if path, err := aiclient.DefaultPath(); err == nil && path != "" {
@@ -238,47 +285,17 @@ func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 				if err := store.Save(hostCfg); err != nil {
 					return err
 				}
-				_ = state.imageHost.enableImageHost(*store)
+				if err := state.imageHost.enableImageHost(*store); err != nil {
+					return err
+				}
 			} else {
 				state.imageHost.cfg = hostCfg
 			}
+		} else {
+			return err
 		}
 	}
-	workspaceRestored := false
-	if state.session.Root != "" {
-		root, err := os.OpenRoot(state.session.Root)
-		if err == nil {
-			defer root.Close()
-			for name, data := range files {
-				rel, ok := strings.CutPrefix(name, "workspace/")
-				if !ok || rel == "" {
-					continue
-				}
-				clean := filepath.Clean(filepath.FromSlash(rel))
-				if !filepath.IsLocal(clean) {
-					continue
-				}
-				if dir := filepath.Dir(clean); dir != "." {
-					_ = os.MkdirAll(filepath.Join(state.session.Root, dir), 0750)
-				}
-				fullDest := filepath.Join(state.session.Root, clean)
-				if strings.EqualFold(filepath.Ext(clean), ".md") {
-					if prevBytes, readErr := os.ReadFile(fullDest); readErr == nil && string(prevBytes) != string(data) {
-						_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
-					}
-				}
-				if f, createErr := root.OpenFile(clean, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0640); createErr == nil {
-					_, _ = f.Write(data)
-					_ = f.Close()
-					workspaceRestored = true
-				}
-			}
-		}
-	}
-	if workspaceRestored {
-		state.refresh()
-	}
-	return nil
+	return c.applyWorkspaceRestore(files)
 }
 
 func (c syncCoordinator) exportEncryptedBackup() {
@@ -389,7 +406,7 @@ func (c syncCoordinator) runSyncPush(silent bool) {
 	if state.sync.busy() {
 		return
 	}
-	cfg, sec := state.sync.cfg, state.sync.secrets
+	cfg, sec := scopedSyncConfig(state), state.sync.secrets
 	if cfg.Provider == syncbackup.ProviderNone {
 		if !silent {
 			state.sync.setSyncFeedback(state.local("请先选择一种云同步服务（WebDAV / S3 / Git）", "Select a sync provider (WebDAV, S3, or Git) first"))
@@ -402,6 +419,7 @@ func (c syncCoordinator) runSyncPush(silent bool) {
 		}
 		return
 	}
+	baseline := syncBaseline(state)
 	files, err := c.collectBackupFiles(cfg)
 	if err != nil {
 		state.sync.setSyncFeedback(state.local("打包同步内容失败：", "Could not package sync data: ") + err.Error())
@@ -409,14 +427,15 @@ func (c syncCoordinator) runSyncPush(silent bool) {
 	}
 	cfg, idChanged := syncbackup.EnsureDeviceIdentity(cfg)
 	if idChanged {
-		state.sync.cfg = cfg
+		state.sync.cfg.DeviceID, state.sync.cfg.DeviceName = cfg.DeviceID, cfg.DeviceName
 	}
-	baseCopy := make(map[string]string, len(state.sync.syncStateData.Baseline))
-	for k, v := range state.sync.syncStateData.Baseline {
+	baseCopy := make(map[string]string, len(baseline))
+	for k, v := range baseline {
 		baseCopy[k] = v
 	}
 	now := state.sync.syncNow()
-	cacheDir := state.sync.syncCacheDir()
+	cacheDir := syncGitCacheDir(state)
+	key := syncOperationKey(state)
 	state.sync.setSyncFeedback(state.local("正在增量比对与端到端加密同步…", "Syncing encrypted delta…"))
 	state.sync.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (syncOpResult, error) {
 		merged, syncErr := syncbackup.SyncBidirectional(ctx, cfg, sec, cacheDir, baseCopy, files, now)
@@ -424,6 +443,8 @@ func (c syncCoordinator) runSyncPush(silent bool) {
 			return syncOpResult{}, syncbackup.RedactError(syncErr, sec)
 		}
 		return syncOpResult{
+			key:    key,
+			local:  files,
 			status: "synced " + now.Format("15:04:05"),
 			merged: &merged,
 			silent: silent,
@@ -439,7 +460,7 @@ func (c syncCoordinator) startSyncRestore() {
 	if state.sync.busy() {
 		return
 	}
-	cfg, sec := state.sync.cfg, state.sync.secrets
+	cfg, sec := scopedSyncConfig(state), state.sync.secrets
 	if cfg.Provider == syncbackup.ProviderNone {
 		state.sync.setSyncFeedback(state.local("请先选择一种云同步服务（WebDAV / S3 / Git）", "Select a sync provider first"))
 		return
@@ -448,49 +469,36 @@ func (c syncCoordinator) startSyncRestore() {
 		state.sync.setSyncFeedback(state.local("请先输入加密口令以解密远端备份", "Enter encryption passphrase first"))
 		return
 	}
-	cacheDir := state.sync.syncCacheDir()
+	syncBaseline(state)
+	cacheDir := syncGitCacheDir(state)
+	key := syncOperationKey(state)
+	local, err := c.collectBackupFiles(cfg)
+	if err != nil {
+		state.sync.setSyncFeedback(err.Error())
+		return
+	}
 	state.sync.setSyncFeedback(state.local("正在从远端拉取并解密…", "Fetching and decrypting remote backup…"))
 	state.sync.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (syncOpResult, error) {
 		files, meta, err := syncbackup.PullRemoteTree(ctx, cfg, sec, cacheDir)
 		if err != nil {
 			return syncOpResult{}, syncbackup.RedactError(err, sec)
 		}
-		return syncOpResult{status: "restored " + time.Now().Format("15:04:05"), restored: files, meta: meta}, nil
-	})
-}
-
-func (c syncCoordinator) applySyncDeletions(relPaths []string) bool {
-	state := c.state
-	if len(relPaths) == 0 || state.session.Root == "" {
-		return false
-	}
-	root, err := os.OpenRoot(state.session.Root)
-	if err != nil {
-		return false
-	}
-	defer root.Close()
-	removed := false
-	for _, rel := range relPaths {
-		clean := filepath.Clean(filepath.FromSlash(rel))
-		if !filepath.IsLocal(clean) {
-			continue
-		}
-		fullPath := filepath.Join(state.session.Root, clean)
-		if strings.EqualFold(filepath.Ext(clean), ".md") {
-			if prevBytes, readErr := os.ReadFile(fullPath); readErr == nil {
-				_, _ = state.persistence.snapshots.RecordWithReason(fullPath, prevBytes, session.SnapshotReasonBeforeRestore)
+		for name := range files {
+			if !cfg.IncludesPath(name) {
+				delete(files, name)
 			}
 		}
-		if root.Remove(clean) == nil {
-			removed = true
-		}
-	}
-	return removed
+		return syncOpResult{key: key, local: local, status: "restored " + time.Now().Format("15:04:05"), restored: files, meta: meta}, nil
+	})
 }
 
 func (c syncCoordinator) drainSync() {
 	state := c.state
 	if result, ready := state.sync.scan.receive(); ready {
+		if result.data.key != "" && result.data.key != syncOperationKey(state) {
+			state.sync.setSyncFeedback(state.local("同步目标已变化，已忽略旧任务结果", "Sync target changed; previous result was ignored"))
+			return
+		}
 		if result.err != nil {
 			msg := state.local("同步失败：", "Sync failed: ") + result.err.Error()
 			state.sync.setSyncFeedback(msg)
@@ -498,23 +506,35 @@ func (c syncCoordinator) drainSync() {
 		} else {
 			if result.data.merged != nil {
 				m := result.data.merged
+				if result.data.key != "" {
+					if err := verifySyncInputs(state.session.Root, result.data.local, m.ToWriteLocal, m.ToDeleteRel); err != nil {
+						state.sync.setSyncFeedback(err.Error())
+						return
+					}
+				}
 				if len(m.ToWriteLocal) > 0 {
 					if err := c.applyRestoredFiles(m.ToWriteLocal); err != nil {
 						state.sync.setSyncFeedback(state.local("应用远端增量失败：", "Apply remote delta failed: ") + err.Error())
 						return
 					}
 				}
-				if c.applySyncDeletions(m.ToDeleteRel) {
-					state.refresh()
+				if err := c.applySyncDeletions(m.ToDeleteRel); err != nil {
+					state.sync.setSyncFeedback(state.local("应用远端删除失败：", "Apply remote deletion failed: ") + err.Error())
+					return
 				}
 				if len(m.Conflicts) > 0 {
 					state.sync.appendSyncConflicts(m.Conflicts)
 				}
-				state.sync.syncStateData.Baseline = m.NextBaseline
-				state.sync.syncStateData.Devices = m.Devices
+				nextState := state.sync.syncStateData
+				nextState.Baseline = m.NextBaseline
+				nextState.Devices = m.Devices
 				if state.sync.store != nil {
-					_ = state.sync.store.SaveSyncState(state.sync.syncStateData)
+					if err := state.sync.store.SaveSyncState(nextState); err != nil {
+						state.sync.setSyncFeedback(err.Error())
+						return
+					}
 				}
+				state.sync.syncStateData = nextState
 				if len(m.Conflicts) > 0 {
 					msg := state.local("同步完成 · 检测到双端冲突（已安全保留两份）", "Synced · Conflicts preserved safely")
 					state.sync.setSyncFeedback(msg)
@@ -527,6 +547,12 @@ func (c syncCoordinator) drainSync() {
 					}
 				}
 			} else if len(result.data.restored) > 0 {
+				if result.data.key != "" {
+					if err := verifySyncInputs(state.session.Root, result.data.local, result.data.restored, nil); err != nil {
+						state.sync.setSyncFeedback(err.Error())
+						return
+					}
+				}
 				if err := c.applyRestoredFiles(result.data.restored); err != nil {
 					state.sync.setSyncFeedback(state.local("应用恢复数据失败：", "Apply restore failed: ") + err.Error())
 					return
@@ -535,13 +561,24 @@ func (c syncCoordinator) drainSync() {
 				for k, v := range result.data.restored {
 					newBase[k] = sha256HexLocal(v)
 				}
-				state.sync.syncStateData.Baseline = newBase
+				for name, hash := range state.sync.syncStateData.Baseline {
+					if !scopedSyncConfig(state).IncludesPath(name) {
+						newBase[name] = hash
+					}
+				}
+				nextState := state.sync.syncStateData
+				nextState.Target = syncTargetKey(state.session.Root, state.sync.cfg)
+				nextState.Baseline = newBase
 				if len(result.data.meta.Devices) > 0 {
-					state.sync.syncStateData.Devices = result.data.meta.Devices
+					nextState.Devices = result.data.meta.Devices
 				}
 				if state.sync.store != nil {
-					_ = state.sync.store.SaveSyncState(state.sync.syncStateData)
+					if err := state.sync.store.SaveSyncState(nextState); err != nil {
+						state.sync.setSyncFeedback(err.Error())
+						return
+					}
 				}
+				state.sync.syncStateData = nextState
 				msg := state.local("已从远端解密恢复", "Restored encrypted backup from remote")
 				state.sync.setSyncFeedback(msg)
 				state.showToast(msg, msg)

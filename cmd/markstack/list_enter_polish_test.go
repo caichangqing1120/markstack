@@ -102,6 +102,7 @@ func TestRenderedListEnterInMiddleSplitsItemAndIncrementsNumber(t *testing.T) {
 
 func TestRenderedEmptyToolbarListEnterExitsCleanly(t *testing.T) {
 	state, driver := testDriver(t)
+	state.preferences.HideFormatBar = false
 	state.session.Current().Replace("")
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, formatOrderedListID)

@@ -24,9 +24,13 @@ func TestM3StatisticsAndSourceSelection(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	for _, label := range []string{"选中 3 / 7 字", "26 字符", "2 行", "<1 分钟"} {
+	if !hasText(driver, "选中 3 / 7 字") {
+		t.Error("missing footer selection stats \"选中 3 / 7 字\"")
+	}
+	clickID(t, driver, statusStatsID)
+	for _, label := range []string{"26", "1 / 2", "< 1 分钟", "UTF-8"} {
 		if !hasText(driver, label) {
-			t.Errorf("missing status %q", label)
+			t.Errorf("missing DocInfoCard statistic %q", label)
 		}
 	}
 	if current.Text() != source {

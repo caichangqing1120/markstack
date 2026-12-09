@@ -143,6 +143,7 @@ func TestTyporaSectionAnchorsAtMatchingViewport(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := newModel()
+	state.preferences.HideFormatBar = false
 	state.session.Current().Replace(string(source))
 	state.mode = renderedMode
 	canvas := &gfx.Canvas{}
@@ -155,6 +156,7 @@ func TestTyporaSectionAnchorsAtMatchingViewport(t *testing.T) {
 	if err := driver.Resize(1605, 729); err != nil {
 		t.Fatal(err)
 	}
+	left, content := state.markdownColumn(state.previewRect)
 	topOffset := float32(formatBarHeight)
 	if !state.showTabBar() {
 		topOffset -= tabBarHeight
@@ -163,12 +165,15 @@ func TestTyporaSectionAnchorsAtMatchingViewport(t *testing.T) {
 		text     string
 		min, max float32
 	}{
-		{"从这里开始", 212, 222},
-		{"写作与整理", 306, 320},
-		{"Markdown 示例", 529, 545},
+		{"从这里开始", 212, 226},
+		{"写作与整理", 306, 326},
+		{"Markdown 示例", 529, 554},
 	} {
 		found := false
 		for _, label := range driver.Snapshot().Texts {
+			if label.Bounds.X < left || label.Bounds.X >= left+content {
+				continue
+			}
 			if label.Value == expected.text {
 				found = true
 				if label.Bounds.Y < expected.min+topOffset || label.Bounds.Y > expected.max+topOffset {
@@ -244,21 +249,26 @@ func TestRenderedTableGridHasOuterAndColumnRules(t *testing.T) {
 		left, _ := state.markdownColumn(bounds)
 		top := bounds.Y + 46 - state.previewScroll + state.preview.blocks[0].top
 		height := table.rows[0] + table.rows[1]
+		outerBorder := false
 		vertical, horizontal := 0, 0
 		for _, shape := range driver.Snapshot().Primitives {
 			line := shape.Bounds
+			if line.X == left && line.Y == top && line.Width == table.width && line.Height == height && shape.Radius == 8 {
+				outerBorder = true
+				continue
+			}
 			if line.X < left-1 || line.X > left+table.width+1 || line.Y < top-1 || line.Y > top+height+1 {
 				continue
 			}
-			if line.Width == 1 && line.Height == height {
+			if line.Width == 1 && line.Height == height-2 {
 				vertical++
 			}
-			if line.Width == table.width && line.Height == 1 {
+			if line.Width == table.width-2 && line.Height == 1 {
 				horizontal++
 			}
 		}
-		if vertical != 3 || horizontal != 3 {
-			t.Errorf("%dpx table grid has %d vertical and %d horizontal rules, want 3 and 3", size.width, vertical, horizontal)
+		if !outerBorder || vertical != 1 || horizontal != 1 {
+			t.Errorf("%dpx table grid outer=%v vertical=%d horizontal=%d, want true, 1, 1", size.width, outerBorder, vertical, horizontal)
 		}
 	}
 }
@@ -278,13 +288,19 @@ func TestRenderedTableAlternatesBodyRowFill(t *testing.T) {
 		table := state.preview.blocks[0].table
 		left, _ := state.markdownColumn(bounds)
 		top := bounds.Y + 46 - state.previewScroll + state.preview.blocks[0].top
-		palette := referenceMarkdownColors(dark).palette
+		ref := referenceMarkdownColors(dark)
 		snapshot := driver.Snapshot()
-		for row, want := range []bool{true, false, true, false} {
+		rowTop := top
+		for row, wantColor := range []ui.Color{ref.tableHeader, {}, ref.tableStripe, {}} {
+			want := wantColor != (ui.Color{})
 			found := false
+			wantY, wantH := rowTop, table.rows[row]
+			if row == 0 {
+				wantY, wantH = rowTop+1, table.rows[0]-1
+			}
 			for _, shape := range snapshot.Primitives {
 				box := shape.Bounds
-				if box.X == left && box.Y == top && box.Width == table.width && box.Height == table.rows[row] && shape.Color == palette.sidebar {
+				if box.X == left+1 && box.Y == wantY && box.Width == table.width-2 && box.Height == wantH && shape.Color == wantColor {
 					found = true
 					break
 				}
@@ -292,7 +308,7 @@ func TestRenderedTableAlternatesBodyRowFill(t *testing.T) {
 			if found != want {
 				t.Errorf("dark=%v table row %d shaded=%v, want %v", dark, row, found, want)
 			}
-			top += table.rows[row]
+			rowTop += table.rows[row]
 		}
 	}
 }
@@ -414,37 +430,52 @@ func TestRenderedTableBordersAndFillsUseThemePalette(t *testing.T) {
 			}
 			left, content := state.markdownColumn(state.previewRect)
 			top := state.previewRect.Y + 46 - state.previewScroll + state.preview.blocks[0].top
-			palette := referenceMarkdownColors(dark).palette
+			ref := referenceMarkdownColors(dark)
+			palette := ref.palette
 			if table.width != content || len(table.rows) != 4 {
 				t.Fatalf("%dpx %v table width/rows=%v/%v want %v/4", size.width, dark, table.width, table.rows, content)
 			}
+			outerBorder := false
 			horizontal, vertical := 0, 0
 			for _, primitive := range driver.Snapshot().Primitives {
 				line := primitive.Bounds
+				if line.X == left && line.Y == top && line.Width == table.width && line.Height == tableHeight && primitive.Radius == 8 {
+					outerBorder = true
+					if primitive.Color != palette.border {
+						t.Errorf("%dpx dark=%v outer table border=%v want %v", size.width, dark, primitive.Color, palette.border)
+					}
+					continue
+				}
 				if line.X < left-1 || line.X > left+table.width+1 || line.Y < top-1 || line.Y > top+tableHeight+1 {
 					continue
 				}
-				if line.Width == table.width && line.Height == 1 {
+				if line.Width == table.width-2 && line.Height == 1 {
 					horizontal++
 					if primitive.Color != palette.border {
 						t.Errorf("%dpx dark=%v horizontal rule=%v want border %v", size.width, dark, primitive.Color, palette.border)
 					}
 				}
-				if line.Width == 1 && line.Height == tableHeight {
+				if line.Width == 1 && line.Height == tableHeight-2 {
 					vertical++
 					if primitive.Color != palette.border {
 						t.Errorf("%dpx dark=%v vertical rule=%v want border %v", size.width, dark, primitive.Color, palette.border)
 					}
 				}
 			}
-			if horizontal != 5 || vertical != 3 {
-				t.Errorf("%dpx dark=%v table rules=%d/%d want 5/3", size.width, dark, horizontal, vertical)
+			if !outerBorder || horizontal != 3 || vertical != 1 {
+				t.Errorf("%dpx dark=%v table outer=%v rules=%d/%d want true, 3/1", size.width, dark, outerBorder, horizontal, vertical)
 			}
-			for row, want := range []bool{true, false, true, false} {
+			rowTop := top
+			for row, wantColor := range []ui.Color{ref.tableHeader, {}, ref.tableStripe, {}} {
+				want := wantColor != (ui.Color{})
 				found := false
+				wantY, wantH := rowTop, table.rows[row]
+				if row == 0 {
+					wantY, wantH = rowTop+1, table.rows[0]-1
+				}
 				for _, primitive := range driver.Snapshot().Primitives {
 					box := primitive.Bounds
-					if box.X == left && box.Y == top+float32(row)*table.rows[row] && box.Width == table.width && box.Height == table.rows[row] && primitive.Color == palette.sidebar {
+					if box.X == left+1 && box.Y == wantY && box.Width == table.width-2 && box.Height == wantH && primitive.Color == wantColor {
 						found = true
 						break
 					}
@@ -452,6 +483,7 @@ func TestRenderedTableBordersAndFillsUseThemePalette(t *testing.T) {
 				if found != want {
 					t.Errorf("%dpx dark=%v row %d shaded=%v want %v", size.width, dark, row, found, want)
 				}
+				rowTop += table.rows[row]
 			}
 			for value, want := range map[string]ui.Color{"A": palette.ink, "one": palette.ink} {
 				found := false

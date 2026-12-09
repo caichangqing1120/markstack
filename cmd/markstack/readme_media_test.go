@@ -67,7 +67,7 @@ func TestGenerateReadmeHeroMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer hs.Close()
-	if err := hs.Resize(1240, 820); err != nil {
+	if err := hs.Resize(1320, 840); err != nil {
 		t.Fatal(err)
 	}
 	if err := state.enablePreferences(session.PreferencesStore{Path: filepath.Join(privDir, "settings.json")}); err != nil {
@@ -75,20 +75,24 @@ func TestGenerateReadmeHeroMedia(t *testing.T) {
 	}
 	applyFirstLaunchDefaults(&state.preferences)
 	state.preferences.Language = "zh-CN"
-	state.preferences.ReadingTheme = "standard"
+	state.preferences.ReadingTheme = "paper"
+	state.preferences.AppearanceMode = "light"
 
 	driver := hs.Driver()
 	m5OpenWorkspace(t, driver, wsRoot)
-	m5OpenFile(t, driver, guideDoc)
 	m5OpenFile(t, driver, heroDoc)
-	if len(state.session.Tabs) > 2 && state.session.Tabs[0].Path == "" {
-		state.session.RequestClose(0)
-		state.session.Active = len(state.session.Tabs) - 1
-		state.resetDocumentView()
+	for len(state.session.Tabs) > 1 {
+		if state.session.Tabs[0].Path != heroDoc {
+			state.session.RequestClose(0)
+		} else {
+			state.session.RequestClose(len(state.session.Tabs) - 1)
+		}
 	}
+	state.session.Active = 0
+	state.resetDocumentView()
 	state.cmdReg().setViewMode(renderedMode)
-	state.outline = true
-	state.aiCtrl().selectRightPane("outline")
+	state.outline = false
+	_ = driver.Move(8, 8)
 
 	renderAndSave := func(fileName string) {
 		t.Helper()
@@ -115,33 +119,59 @@ func TestGenerateReadmeHeroMedia(t *testing.T) {
 		}
 	}
 
-	// 1. Chinese Light Rendered Mode
-	state.dark = false
-	state.preferences.Dark = false
+	setThemeMode := func(themeKey, mode string, dark bool) {
+		state.preferences.ReadingTheme = themeKey
+		state.preferences.AppearanceMode = mode
+		state.preferences.Dark = dark
+		state.dark = dark
+	}
+
+	// 1. Paper Light Rendered Mode (Paper-First borderless topbar, centered .md-hidden title, In-Paper TOC, quiet 26px footer)
+	setThemeMode("paper", "light", false)
 	renderAndSave("preview-editor.png")
+	renderAndSave("01-v127-editor-paper-light.png")
 
-	// 2. Chinese Dark Rendered Mode
-	state.dark = true
-	state.preferences.Dark = true
+	// 2. Warm Light Rendered Mode (Warm rice paper & cinnabar whole-workbench theme)
+	setThemeMode("warm", "light", false)
+	renderAndSave("02-v127-editor-warm-light.png")
+
+	// 3. Graphite Dark Rendered Mode (Monochrome architectural stone dark whole-workbench theme)
+	setThemeMode("graphite", "dark", true)
 	renderAndSave("preview-editor-dark.png")
-	state.dark = false
-	state.preferences.Dark = false
+	renderAndSave("03-v127-editor-graphite-dark.png")
+	setThemeMode("paper", "light", false)
 
-	// 3. Settings Workbench (Writing & Typography + Labs tab visible)
-	state.openSettingsSection(settingsWriting)
+	// 4. Settings General Workbench (3-way Light/Dark/System mode + 2x4 miniature workbench theme preview cards)
+	state.openSettingsSection(settingsGeneral)
 	renderAndSave("preview-settings.png")
+	renderAndSave("04-v127-settings-general-themes.png")
 	state.dismissSettings()
 
-	// 4. Command Palette (# Heading Navigation over rendered canvas)
-	state.paletteCtrl().open(true, gfx.ID{})
-	state.palette.query = text.NewEditor("#")
+	// 5. 540px Command Palette (Category pills, active theme state, UiKbd keycaps & navigation footer)
+	state.paletteCtrl().open(false, gfx.ID{})
+	state.palette.query = text.NewEditor("")
 	state.paletteCtrl().filter()
 	renderAndSave("preview-palette.png")
+	renderAndSave("05-v127-command-palette-540px.png")
 	state.paletteCtrl().finish(-1)
 
-	// 5. English Light Rendered Mode
+	// 6. Visual Export Card ([PDF] / [DOCX] / [HTML] format tiles & rich-copy style chips)
+	clickID(t, driver, topExportMenuID)
+	renderAndSave("06-v127-export-card.png")
+	_ = driver.Key(gfx.KeyEscape, 0)
+
+	// 7. English Light Rendered Mode
 	state.preferences.Language = "en"
 	m5OpenFile(t, driver, enDoc)
+	for len(state.session.Tabs) > 1 {
+		if state.session.Tabs[0].Path != enDoc {
+			state.session.RequestClose(0)
+		} else {
+			state.session.RequestClose(len(state.session.Tabs) - 1)
+		}
+	}
+	state.session.Active = 0
+	state.resetDocumentView()
 	state.cmdReg().setViewMode(renderedMode)
 	state.previewScroll = 0
 	renderAndSave("preview-editor-en.png")

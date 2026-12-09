@@ -284,12 +284,14 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	if state.focusRequest == rootSelectID && (!sidebarOpen || state.session.Root == "" || state.workspaceSearch.open) {
 		state.focusRequest = gfx.ID{}
 	}
+	var appliedFocus gfx.ID
 	if !state.focusRequest.IsZero() && state.focusRequest != aiChatInputID && (state.focusRequest == renderedModeID || state.focusRequest == renderedSelectionID || state.focusRequest == readModeID || state.focusRequest == rootSelectID || state.sourceRect.Width > 0 || state.rich.rect.Width > 0 || state.html.inputRect.Width > 0 || state.find.rect.Width > 0 || state.chrome.linkRect.Width > 0 || state.workspaceSearch.rect.Width > 0 || state.tree.nameRect.Width > 0 || state.tree.tabRename.open || state.outlinePanel.filterRect.Width > 0 || state.panels.vaultGraph.filterRect.Width > 0 || state.panels.manuscriptBinder.titleRect.Width > 0 || state.tags.renameRect.Width > 0 || state.codeBlock.active || state.table.active || state.media.imageInspector.open) {
 		_, eventPass := canvas.ClickTarget()
 		if !eventPass {
 			if state.focusReset {
 				state.focusReset = false
 			} else {
+				appliedFocus = state.focusRequest
 				canvas.RequestFocus(state.focusRequest)
 				state.focusRequest = gfx.ID{}
 			}
@@ -358,7 +360,11 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	paletteController{state: state}.paint(canvas, theme, palette, viewport)
 	state.paintToast(canvas, palette, viewport, statusHeight)
 	state.paintUpdatePrompt(canvas, palette, viewport)
-	state.rememberFileMenuEditingFocus(canvas.Focused())
+	focusedForFileMenu := canvas.Focused()
+	if !appliedFocus.IsZero() {
+		focusedForFileMenu = appliedFocus
+	}
+	state.rememberFileMenuEditingFocus(focusedForFileMenu)
 }
 
 func button(canvas *gfx.Canvas, id gfx.ID, label string, bounds ui.Rect, active bool, palette colors, action func()) {
@@ -1182,7 +1188,7 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 		}
 		return
 	}
-	if !first.IsZero() {
+	if state.chrome.fileMenuOpen && !first.IsZero() {
 		canvas.PushFocusScope(fileMenuScope)
 		canvas.SetInitialFocus(first)
 		canvas.PopFocusScope()
@@ -1350,12 +1356,14 @@ func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, vie
 		}
 		return
 	}
-	if first.IsZero() {
-		first = menuNewID
+	if state.chrome.fileMenuOpen {
+		if first.IsZero() {
+			first = menuNewID
+		}
+		canvas.PushFocusScope(fileMenuScope)
+		canvas.SetInitialFocus(first)
+		canvas.PopFocusScope()
 	}
-	canvas.PushFocusScope(fileMenuScope)
-	canvas.SetInitialFocus(first)
-	canvas.PopFocusScope()
 }
 
 func ellipsize(canvas *gfx.Canvas, value string, width, size float32) string {

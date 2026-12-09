@@ -21,6 +21,7 @@ func TestNightMarkdownUsesIndependentHeadingScaleAndNoGithubRules(t *testing.T) 
 	if err := driver.Resize(1605, 955); err != nil {
 		t.Fatal(err)
 	}
+	left, content := state.markdownColumn(state.previewRect)
 	for _, expected := range []struct {
 		text       string
 		size, line float32
@@ -30,6 +31,9 @@ func TestNightMarkdownUsesIndependentHeadingScaleAndNoGithubRules(t *testing.T) 
 	} {
 		found := false
 		for _, label := range driver.Snapshot().Texts {
+			if label.Bounds.X < left || label.Bounds.X >= left+content {
+				continue
+			}
 			if label.Value != expected.text {
 				continue
 			}
@@ -333,8 +337,8 @@ func TestNightMarkdownDetailsMatchMeasuredGeometryAndPalette(t *testing.T) {
 			for _, primitive := range snapshot.Primitives {
 				if primitive.Bounds.Width == 3 && primitive.Bounds.Height == 26 && primitive.Bounds.X == left+2 {
 					bars++
-					if primitive.Color != palette.border {
-						t.Errorf("quote bar color=%v want border %v", primitive.Color, palette.border)
+					if primitive.Color != appearance.quoteBar {
+						t.Errorf("quote bar color=%v want quoteBar %v", primitive.Color, appearance.quoteBar)
 					}
 				}
 			}
@@ -373,33 +377,46 @@ func TestNightMarkdownDetailsMatchMeasuredGeometryAndPalette(t *testing.T) {
 			if table.columns[0] <= 0 || table.columns[1] <= 0 || table.columns[0]+table.columns[1] != table.width {
 				t.Errorf("table columns=%v width=%v", table.columns, table.width)
 			}
+			outerBorder := false
 			horizontal, vertical := 0, 0
 			for _, primitive := range snapshot.Primitives {
 				line := primitive.Bounds
+				if line.X == left && line.Y == tableTop && line.Width == table.width && line.Height == 152 && primitive.Radius == 8 {
+					outerBorder = true
+					if primitive.Color != palette.border {
+						t.Errorf("table outer border color=%v want border", primitive.Color)
+					}
+					continue
+				}
 				if line.X < left-1 || line.X > left+table.width+1 || line.Y < tableTop-1 || line.Y > tableTop+152+1 {
 					continue
 				}
-				if line.Width == table.width && line.Height == 1 {
+				if line.Width == table.width-2 && line.Height == 1 {
 					horizontal++
 					if primitive.Color != palette.border {
 						t.Errorf("table horizontal rule color=%v want border", primitive.Color)
 					}
 				}
-				if line.Width == 1 && line.Height == 152 {
+				if line.Width == 1 && line.Height == 150 {
 					vertical++
 					if primitive.Color != palette.border {
 						t.Errorf("table vertical rule color=%v want border", primitive.Color)
 					}
 				}
 			}
-			if horizontal != 5 || vertical != 3 {
-				t.Errorf("table rules horizontal/vertical=%d/%d want 5/3", horizontal, vertical)
+			if !outerBorder || horizontal != 3 || vertical != 1 {
+				t.Errorf("table outer=%v rules horizontal/vertical=%d/%d want true, 3/1", outerBorder, horizontal, vertical)
 			}
-			for row, want := range []bool{true, false, true, false} {
+			for row, wantColor := range []ui.Color{appearance.tableHeader, {}, appearance.tableStripe, {}} {
+				want := wantColor != (ui.Color{})
 				found := false
+				wantY, wantH := tableTop+float32(row)*38, float32(38)
+				if row == 0 {
+					wantY, wantH = tableTop+1, 37
+				}
 				for _, primitive := range snapshot.Primitives {
 					box := primitive.Bounds
-					if box.X == left && box.Y == tableTop+float32(row)*38 && box.Width == table.width && box.Height == 38 && primitive.Color == palette.sidebar {
+					if box.X == left+1 && box.Y == wantY && box.Width == table.width-2 && box.Height == wantH && primitive.Color == wantColor {
 						found = true
 						break
 					}
@@ -415,7 +432,7 @@ func TestNightMarkdownDetailsMatchMeasuredGeometryAndPalette(t *testing.T) {
 			border, fill := false, false
 			for _, primitive := range snapshot.Primitives {
 				box := primitive.Bounds
-				if box.X == left && box.Y == codeTop && box.Width == content && box.Height == 52+codeHeaderHeight && primitive.Radius == 8 && primitive.Color == appearance.codeBorder {
+				if box.X == left && box.Y == codeTop && box.Width == content && box.Height == 52+codeHeaderHeight && primitive.Radius == 10 && primitive.Color == appearance.codeBorder {
 					border = true
 				}
 				if box.X == left+1 && box.Y == codeTop+1 && box.Width == content-2 && box.Height == 50+codeHeaderHeight && primitive.Color == appearance.codeFill {

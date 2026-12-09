@@ -25,7 +25,12 @@ import (
 func TestAIAssistantQuickPrompt(t *testing.T) {
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
+	state.preferences.HideFormatBar = false
 	state.ai.config = aiclient.DefaultConfig()
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
 	clickID(t, driver, formatAIID)
 	if !state.settingsOpen || state.settings.section != settingsAI {
 		t.Fatal("the formatting toolbar AI button did not open AI settings")
@@ -402,6 +407,7 @@ func TestAIAssistantQuickPromptClipboardDoesNotMutateSelection(t *testing.T) {
 func TestAIAssistantNarrowToolbarNoOverlap(t *testing.T) {
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
+	state.preferences.HideFormatBar = false
 	state.mode = renderedMode
 	state.sidebar = true
 	state.chrome.sidebarWidth = 210

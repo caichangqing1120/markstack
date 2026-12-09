@@ -196,22 +196,26 @@ func TestCodeAndPlainCannotExportHTMLThroughFileMenu(t *testing.T) {
 			if err := driver.Resize(740, 520); err != nil {
 				t.Fatal(err)
 			}
-			clickID(t, driver, fileMenuID)
+			if state.cmdReg().enabled(cmdIDFileExportHTML) {
+				t.Fatal("HTML export command should be disabled for non-Markdown documents")
+			}
 			found := false
 			for _, hit := range driver.Snapshot().Hits {
-				if hit.ID == menuExportHTMLID {
+				if hit.ID == topExportMenuID {
 					found = true
 					if !hit.Disabled || !strings.Contains(hit.Label, "导出") {
-						t.Fatalf("unavailable export is actionable: %+v", hit)
+						t.Fatalf("unavailable export trigger is actionable: %+v", hit)
+					}
+					if err := driver.Click(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {
+						t.Fatal(err)
 					}
 				}
 			}
 			if !found {
 				t.Fatal("export unavailable state is hidden")
 			}
-			clickID(t, driver, menuExportHTMLID)
-			if state.session.Current().Dirty() {
-				t.Fatal("disabled export changed document")
+			if state.chrome.fileMenuOpen || state.session.Current().Dirty() {
+				t.Fatal("disabled export opened menu or changed document")
 			}
 		})
 	}

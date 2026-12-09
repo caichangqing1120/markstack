@@ -4,16 +4,35 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
 )
 
+func runParagraphMenuItemForTest(t *testing.T, state *model, driver *app.Driver, itemID gfx.ID) {
+	t.Helper()
+	for _, item := range state.menuCtrl().paragraphMenuItems() {
+		if item.option.ID == itemID {
+			if item.option.Disabled || item.action == nil {
+				t.Fatalf("paragraph menu item %v disabled=%v action=%v", itemID, item.option.Disabled, item.action != nil)
+			}
+			item.action()
+			state.invalidator.Invalidate()
+			if err := driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatalf("paragraph menu item %v not found", itemID)
+}
+
 func TestRenderedHeadingCenterPersistsWithoutChangingMarkdownStructure(test *testing.T) {
 	state, driver, filename, _ := renderedSourceCollisionFixture(test, "# 本周任务\n\n正文段落\n", false, 1200)
 	clickID(test, driver, renderedRows.At(0))
-	clickID(test, driver, paragraphMenuID)
-	clickID(test, driver, paragraphItems.At(30))
+	runParagraphMenuItemForTest(test, state, driver, paragraphItems.At(30))
 	want := "# 本周任务" + markdownsyntax.CenterHeadingMarker + "\r\n\r\n正文段落\r\n"
 	if state.mode != renderedMode || state.session.Current().Text() != want || !state.rich.active || state.rich.block.Kind != markdownedit.Heading {
 		test.Fatalf("center action changed mode or heading: mode=%v source=%q", state.mode, state.session.Current().Text())
@@ -57,8 +76,7 @@ func TestRenderedHeadingCenterPersistsWithoutChangingMarkdownStructure(test *tes
 	if reopened.preview.blocks[0].centerX < 100 {
 		test.Fatalf("reopen lost centered layout: %v", reopened.preview.blocks[0].centerX)
 	}
-	clickID(test, reopenedDriver, paragraphMenuID)
-	clickID(test, reopenedDriver, paragraphItems.At(30))
+	runParagraphMenuItemForTest(test, reopened, reopenedDriver, paragraphItems.At(30))
 	if strings.Contains(reopened.session.Current().Text(), markdownsyntax.CenterHeadingMarker) || reopened.mode != renderedMode || reopened.preview.blocks[0].centerX != 0 {
 		test.Fatalf("left alignment did not remove only marker: %q", reopened.session.Current().Text())
 	}
@@ -80,8 +98,7 @@ func TestRenderedHeadingCenterFromRightClick(test *testing.T) {
 func TestRenderedCenteredHeadingLeadingSpacesSurviveReopen(test *testing.T) {
 	state, driver, filename, _ := renderedSourceCollisionFixture(test, "# 文件标题\n\n段落样式\n", false, 1200)
 	clickID(test, driver, renderedRows.At(0))
-	clickID(test, driver, paragraphMenuID)
-	clickID(test, driver, paragraphItems.At(30))
+	runParagraphMenuItemForTest(test, state, driver, paragraphItems.At(30))
 	state.rich.input.MoveTo(0, false)
 	for range 4 {
 		if err := driver.Type(" "); err != nil {

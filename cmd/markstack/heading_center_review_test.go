@@ -298,8 +298,7 @@ func TestCenterHeadingAfterLeadingSpacesKeepsActiveCaret(t *testing.T) {
 		}
 	}
 	beforeCaret := state.rich.input.Caret()
-	clickID(t, driver, paragraphMenuID)
-	clickID(t, driver, paragraphItems.At(30))
+	runParagraphMenuItemForTest(t, state, driver, paragraphItems.At(30))
 	want := "# \u00a0\u00a0标题" + markdownsyntax.CenterHeadingMarker + "\n\n正文\n"
 	if state.mode != renderedMode || state.session.Current().Text() != want || !state.rich.active || state.rich.input == nil ||
 		state.rich.input.Caret() != beforeCaret || state.rich.input.String() != "\u00a0\u00a0标题" {

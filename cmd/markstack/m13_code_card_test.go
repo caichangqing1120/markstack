@@ -20,11 +20,15 @@ func TestM13CodeInsertMouseAndSlashEntrypoints(t *testing.T) {
 			state, driver, _, _ := renderedSourceCollisionFixture(t, "", false, 1200)
 			switch entry {
 			case "toolbar":
+				state.preferences.HideFormatBar = false
+				state.invalidator.Invalidate()
+				if err := driver.Pump(); err != nil {
+					t.Fatal(err)
+				}
 				clickID(t, driver, formatInsertMenuID)
 				clickID(t, driver, formatCodeBlockID)
 			case "paragraph menu":
-				clickID(t, driver, paragraphMenuID)
-				clickID(t, driver, paragraphItems.At(11))
+				runParagraphMenuItemForTest(t, state, driver, paragraphItems.At(11))
 			case "slash":
 				m13Type(t, driver, "/")
 				m13Type(t, driver, "code")
@@ -257,9 +261,11 @@ func TestM13FenceTriggerFocusesEmphasizedCodeCard(t *testing.T) {
 		t.Fatal("empty-language pill is missing")
 	}
 	_, palette := state.look()
+	appearance := state.markdownAppearance(palette)
+	wantRing := appearance.palette.accent.WithAlpha(0.55)
 	left, width := state.markdownColumn(state.previewRect)
 	for _, primitive := range frame.Primitives {
-		if primitive.Color == palette.accent && primitive.Bounds.X == left-2 && primitive.Bounds.Width == width+4 && primitive.Bounds.Height > codeHeaderHeight {
+		if primitive.Color == wantRing && primitive.Bounds.X == left-1.5 && primitive.Bounds.Width == width+3 && primitive.Bounds.Height > codeHeaderHeight {
 			return
 		}
 	}

@@ -358,10 +358,10 @@ func TestCommandRegistryBasePaletteAndWorkspaceExportGating(t *testing.T) {
 	palCtrl := paletteController{state: state}
 	menuCtrl := menuBarController{state: state}
 
-	// Base palette count reflects 8 paired workbench themes (+2 over previous 6).
+	// Base palette count reflects 8 paired workbench themes (+2 over previous 6) + Toggle Formatting Toolbar.
 	base := palCtrl.commands()
-	if len(base) != 58 {
-		t.Fatalf("base palette count = %d, want 58", len(base))
+	if len(base) != 59 {
+		t.Fatalf("base palette count = %d, want 59", len(base))
 	}
 
 	// Close Workspace omitted from palette & disabled in menus when no root is open.

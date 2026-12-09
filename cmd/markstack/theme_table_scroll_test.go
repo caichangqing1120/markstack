@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 )
 
 func firstVisibleTableRow(state *model) (int, float32) {
@@ -75,16 +76,22 @@ func TestThemeToggleKeepsFirstVisibleTableRowAndScreenPosition(t *testing.T) {
 
 func TestThemeMenuKeepsFirstVisibleTableRowAndScreenPosition(t *testing.T) {
 	state, driver, source, beforeRow, beforeY := themeTableScrollFixture(t)
-	clickID(t, driver, themeMenuID)
-	clickID(t, driver, themeMenuItems.At(1))
+	clickID(t, driver, appearancePopoverID)
+	clickID(t, driver, popDarkID)
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
 	if !state.dark {
-		t.Fatal("theme menu did not choose dark appearance")
+		t.Fatal("appearance popover did not choose dark appearance")
 	}
 	assertTableScrollAnchor(t, state, source, beforeRow, beforeY)
-	clickID(t, driver, themeMenuID)
-	clickID(t, driver, themeMenuItems.At(0))
+	clickID(t, driver, appearancePopoverID)
+	clickID(t, driver, popLightID)
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
 	if state.dark {
-		t.Fatal("theme menu did not choose light appearance")
+		t.Fatal("appearance popover did not choose light appearance")
 	}
 	assertTableScrollAnchor(t, state, source, beforeRow, beforeY)
 }

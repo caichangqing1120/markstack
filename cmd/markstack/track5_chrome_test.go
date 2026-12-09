@@ -422,12 +422,14 @@ func TestStatusBarBOMTruncationHintAndVisibleNodesCache(t *testing.T) {
 	if err := driver.Resize(800, 600); err != nil {
 		t.Fatal(err)
 	}
-	if !hasText(driver, "CRLF · UTF-8 BOM") {
-		t.Fatal("status bar missing UTF-8 BOM label")
-	}
 	if hit, ok := findHitBounds(driver, statusMessageID); !ok || !hit.ReadOnly || hit.Hint != longMsg {
 		t.Fatalf("truncated status message hit missing or wrong hint: ok=%v readOnly=%v", ok, hit.ReadOnly)
 	}
+	clickID(t, driver, statusStatsID)
+	if !hasText(driver, "CRLF · UTF-8 BOM") {
+		t.Fatal("DocInfoCard missing UTF-8 BOM label")
+	}
+	clickID(t, driver, statusStatsBackdropID)
 
 	// visibleNodes caches backing slice across identical queries.
 	first := state.visibleNodes("")

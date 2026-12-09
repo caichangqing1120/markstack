@@ -185,8 +185,8 @@ func TestMarkdownReferenceAppearanceKeepsChromeAndEditorsSeparate(test *testing.
 					for _, hit := range driver.Snapshot().Hits {
 						if hit.ID == tableInputID {
 							point := ui.Point{X: hit.Bounds.X + 4, Y: hit.Bounds.Y + hit.Bounds.Height - 4}
-							if got := markdownPaintedColorAt(driver.Snapshot(), point); got != want.palette.sidebar {
-								context.Errorf("active table fill=%v, want %v", got, want.palette.sidebar)
+							if got := markdownPaintedColorAt(driver.Snapshot(), point); got != want.tableStripe {
+								context.Errorf("active table fill=%v, want %v", got, want.tableStripe)
 							}
 						}
 					}

@@ -522,6 +522,11 @@ func TestRenderedTrailingBlankEnterKeepsWritableParagraph(test *testing.T) {
 func TestRenderedReadOnlyBlockClickKeepsViewAndSource(test *testing.T) {
 	const source = "# Title\n\n<div>opaque</div>\n\nTail\n"
 	state, driver, filename, original := renderedSourceCollisionFixture(test, source, false, 1200)
+	state.preferences.HideFormatBar = false
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		test.Fatal(err)
+	}
 	current := state.session.Current()
 	current.Editor.SetSelection(text.Range{Start: 2, End: 2})
 	beforeSelection := current.Editor.Selection()
@@ -539,6 +544,11 @@ func TestRenderedReadOnlyBlockClickKeepsViewAndSource(test *testing.T) {
 func TestRenderedLeadingSpaceKeepsPriorEditHistory(test *testing.T) {
 	const source = "## Task\n"
 	state, driver, filename, original := renderedSourceCollisionFixture(test, source, false, 1200)
+	state.preferences.HideFormatBar = false
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		test.Fatal(err)
+	}
 	current := state.session.Current()
 	clickID(test, driver, renderedRows.At(0))
 	if err := driver.Type("A"); err != nil {

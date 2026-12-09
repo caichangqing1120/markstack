@@ -389,7 +389,7 @@ func TestChromeKeyboardOnlyWalkReachesFindSettingsFileTreeAndConfirmation(t *tes
 		t.Fatalf("keyboard settings open=%v focus=%v", state.settingsOpen, driver.Snapshot().Focused)
 	}
 	var labels []string
-	for range 32 {
+	for range 48 {
 		hit, ok := focusedControl(t, driver)
 		if !ok {
 			break
@@ -414,20 +414,20 @@ func TestChromeKeyboardOnlyWalkReachesFindSettingsFileTreeAndConfirmation(t *tes
 			t.Fatalf("settings Tab order=%v does not reach %v", labels, wanted)
 		}
 	}
-	assertSettingsOrder(labels, []string{"外观与通用", "写作与导出", "使用浅色外观", "使用深色外观", "打开配置目录"})
+	assertSettingsOrder(labels, []string{"外观与通用", "写作与导出", "使用浅色外观", "使用深色外观", "素纸", "宣暖", "打开配置目录"})
 	for step := 0; step < 2; step++ {
 		if err := driver.Key(gfx.KeyTab, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if driver.Snapshot().Focused != settingsWritingID {
-		t.Fatal("Tab did not reach Writing & Export")
+		t.Fatalf("Tab did not reach Writing & Export: got %v", driver.Snapshot().Focused)
 	}
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil || state.settings.section != settingsWriting {
 		t.Fatalf("keyboard did not open Writing & Export: %v", err)
 	}
 	labels = labels[:0]
-	for range 32 {
+	for range 48 {
 		hit, ok := focusedControl(t, driver)
 		if !ok || hit.ID == settingsCloseID {
 			break
@@ -437,7 +437,7 @@ func TestChromeKeyboardOnlyWalkReachesFindSettingsFileTreeAndConfirmation(t *tes
 			t.Fatal(err)
 		}
 	}
-	assertSettingsOrder(labels, []string{"减小源码字号", "增大源码字号", "减小正文字号", "增大正文字号", "自动保存", "标准阅读主题", "柔和阅读主题"})
+	assertSettingsOrder(labels, []string{"减小源码字号", "增大源码字号", "减小正文字号", "增大正文字号", "显示顶部格式工具栏", "自动保存"})
 	assertAccessibleControlNames(t, driver, "settings")
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)

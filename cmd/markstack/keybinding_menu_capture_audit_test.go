@@ -22,10 +22,15 @@ func TestCustomModifiedArrowRunsWhileTopMenuIsOpen(t *testing.T) {
 			id   gfx.ID
 		}{
 			{name: "file", id: fileMenuID},
-			{name: "paragraph", id: paragraphMenuID},
+			{name: "format", id: formatHeadingTriggerID},
 		} {
 			t.Run(binding.name+"/"+menu.name, func(t *testing.T) {
 				state, driver := testDriver(t)
+				state.preferences.HideFormatBar = false
+				state.invalidator.Invalidate()
+				if err := driver.Pump(); err != nil {
+					t.Fatal(err)
+				}
 				bindings, err := state.preferences.Shortcuts.Bind(keybindings.FileNew, binding.chord)
 				if err != nil {
 					t.Fatal(err)
@@ -45,11 +50,16 @@ func TestCustomModifiedArrowRunsWhileTopMenuIsOpen(t *testing.T) {
 
 func TestTopMenuCapturesKeyboardOnlyWhileOpen(t *testing.T) {
 	state, driver := testDriver(t)
+	state.preferences.HideFormatBar = false
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
 	capture := newConfig(state).CaptureMenuKeys
 	if capture == nil || capture() {
 		t.Fatalf("top-menu capture must start disabled: callback=%v", capture != nil)
 	}
-	for _, menu := range []gfx.ID{fileMenuID, paragraphMenuID} {
+	for _, menu := range []gfx.ID{fileMenuID, topExportMenuID, formatHeadingTriggerID} {
 		clickID(t, driver, menu)
 		if !capture() {
 			t.Fatalf("open top menu %v did not capture keyboard", menu)
@@ -73,11 +83,16 @@ func TestCustomModifiedSpaceRunsFromTopMenus(t *testing.T) {
 		id   gfx.ID
 	}{
 		{name: "file", id: fileMenuID},
-		{name: "paragraph", id: paragraphMenuID},
+		{name: "format", id: formatHeadingTriggerID},
 	} {
 		for _, shape := range []string{"named", "text"} {
 			t.Run(menu.name+"/"+shape, func(t *testing.T) {
 				state, driver := testDriver(t)
+				state.preferences.HideFormatBar = false
+				state.invalidator.Invalidate()
+				if err := driver.Pump(); err != nil {
+					t.Fatal(err)
+				}
 				bindings, err := state.preferences.Shortcuts.Bind(keybindings.FileNew, chord)
 				if err != nil {
 					t.Fatal(err)

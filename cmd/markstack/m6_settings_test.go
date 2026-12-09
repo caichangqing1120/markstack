@@ -569,10 +569,10 @@ func TestM6DriverUpdateFlowAndQuitGate(t *testing.T) {
 	}
 	draft := state.session.Current()
 	draft.Editor.Insert("unsaved draft")
-	clickID(t, driver, fileMenuID)
-	clickID(t, driver, menuCheckUpdatesID)
+	clickID(t, driver, settingsToggleID)
+	clickID(t, driver, settingsAboutID)
 	if !hasText(driver, "About & Updates") {
-		t.Fatal("file menu did not open About")
+		t.Fatal("settings did not open About & Updates")
 	}
 	clickID(t, driver, checkUpdatesID)
 	advanceUntil(func() bool { return state.updates.offer != nil })

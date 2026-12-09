@@ -34,9 +34,9 @@ func TestRedesignAppearancePopoverControls(t *testing.T) {
 		t.Fatal("appearance popover did not open")
 	}
 
-	// Switch to dark mode & Parchment reading theme
+	// Switch to dark mode & Pine workbench theme (4th slot in 2x4 builtinThemeFamilies grid)
 	clickID(t, driver, popDarkID)
-	clickID(t, driver, popThemeSwatches.At(3)) // parchment
+	clickID(t, driver, popThemeSwatches.At(3)) // pine
 	clickID(t, driver, topFontIncreaseID)
 	clickID(t, driver, popLineRelaxedID)
 	clickID(t, driver, popWidthWideID)
@@ -44,15 +44,15 @@ func TestRedesignAppearancePopoverControls(t *testing.T) {
 	clickID(t, driver, popFocusToggleID)
 	clickID(t, driver, popFormatBarToggleID)
 
-	if !state.dark || state.preferences.ReadingTheme != "parchment" || state.readingSize() != 18 ||
+	if !state.dark || state.preferences.ReadingTheme != "pine" || state.readingSize() != 18 ||
 		state.preferences.LineSpacing != "relaxed" || state.preferences.EditorWidth != "wide" ||
 		!state.preferences.TypewriterMode || !state.preferences.FocusMode || state.preferences.HideFormatBar {
 		t.Fatalf("appearance popover preferences did not apply: dark=%v prefs=%+v", state.dark, state.preferences)
 	}
 
-	// Verify subtle chrome harmonization tints sidebar toward parchment without losing contrast
+	// Verify whole-workbench theme tints sidebar differently from default paper theme
 	_, basePalette := state.look()
-	state.preferences.ReadingTheme = "standard"
+	state.preferences.ReadingTheme = "paper"
 	_, stdPalette := state.look()
 	if basePalette.sidebar == stdPalette.sidebar {
 		t.Fatal("curated reading theme did not subtly harmonize sidebar chrome")

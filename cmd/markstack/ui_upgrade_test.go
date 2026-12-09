@@ -246,7 +246,7 @@ func TestSaveToastExpiresWithoutChangingStatus(t *testing.T) {
 	if err := driver.Advance(2500 * time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
-	if state.toast.label != "" || !upgradeExactLabel(driver, caption) || state.message != status {
+	if state.toast.label != "" || upgradeExactLabel(driver, caption) || state.message != status || !hasText(driver, status) {
 		t.Fatal("toast did not expire independently of status")
 	}
 }

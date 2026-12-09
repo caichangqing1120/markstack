@@ -22,6 +22,7 @@ func setShortcutForLabelTest(t *testing.T, state *model, action keybindings.Acti
 
 func TestShortcutLabelsFollowOverridesAcrossSurfaces(t *testing.T) {
 	state, driver := testDriver(t)
+	state.preferences.HideFormatBar = false
 	setShortcutForLabelTest(t, state, keybindings.FileSave, keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierAlt, Char: 'j'})
 	setShortcutForLabelTest(t, state, keybindings.FormatBold, keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierAlt, Char: 'k'})
 	setShortcutForLabelTest(t, state, keybindings.FontIncrease, keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierAlt, Char: '9'})
@@ -85,6 +86,7 @@ func TestShortcutLabelsFollowOverridesAcrossSurfaces(t *testing.T) {
 
 func TestDisabledShortcutsDisappearWithoutHidingActions(t *testing.T) {
 	state, driver := testDriver(t)
+	state.preferences.HideFormatBar = false
 	for _, action := range []keybindings.Action{keybindings.FileSave, keybindings.FormatBold, keybindings.FontIncrease, keybindings.WritingFocus, keybindings.ViewSource} {
 		var err error
 		state.preferences.Shortcuts, err = state.preferences.Shortcuts.Disable(action)
@@ -140,6 +142,7 @@ func TestFormatCommandActionIncludesSaveAndExcludesNativeHistory(t *testing.T) {
 
 func TestSelectionClearHintFollowsBindingAndNativeHistoryStaysFixed(t *testing.T) {
 	state, driver := testDriver(t)
+	state.preferences.HideFormatBar = false
 	state.session.Current().Replace("Body")
 	clickID(t, driver, sourceID)
 	if err := driver.SelectText(0, 4); err != nil {

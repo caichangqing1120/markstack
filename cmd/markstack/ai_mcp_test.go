@@ -44,7 +44,7 @@ func TestAIVirtualSlashAndDisabledPalette(t *testing.T) {
 	}
 	disabledCommands := state.paletteCtrl().commands()
 	basePalette := len(disabledCommands)
-	if len(slashCommands) != 22 || len(state.slashMatches()) != 22 || basePalette != 56 {
+	if len(slashCommands) != 22 || len(state.slashMatches()) != 22 || basePalette != 59 {
 		t.Fatalf("disabled AI/MCP changed command lists: slash=%d matches=%d palette=%d", len(slashCommands), len(state.slashMatches()), basePalette)
 	}
 	for _, cmd := range disabledCommands {

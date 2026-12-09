@@ -93,8 +93,8 @@ func classifyPaletteCommand(id commandID) (paletteCategory, gfx.Icon) {
 		cmdIDFileCopyRichHTML, cmdIDFileImportCSV:
 		return paletteCatExport, icons.FileDown
 	case cmdIDViewToggleTheme, cmdIDThemeLight, cmdIDThemeDark,
-		cmdIDThemeStandard, cmdIDThemeSoft, cmdIDThemeGitHub,
-		cmdIDThemeParchment, cmdIDThemeAcademic, cmdIDThemeNord:
+		cmdIDThemePaper, cmdIDThemeWarm, cmdIDThemeMist, cmdIDThemePine,
+		cmdIDThemeGraphite, cmdIDThemeSakura, cmdIDThemeAmber, cmdIDThemeNord:
 		return paletteCatTheme, icons.Appearance
 	case cmdIDViewSidebar, cmdIDViewFormatBar, cmdIDViewOutline,
 		cmdIDViewTypewriter, cmdIDViewFocus, cmdIDViewRendered,

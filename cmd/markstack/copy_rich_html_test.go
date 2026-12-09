@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"markstack/internal/markdownedit"
 )
@@ -70,5 +71,57 @@ func TestCopyRichHTMLFromDocumentAndSelection(t *testing.T) {
 	}
 	if plainOut := driver.Clipboard(); !strings.Contains(plainOut, "Selected") {
 		t.Fatalf("context copy Clipboard plain text unexpected: %q", plainOut)
+	}
+}
+
+func TestPublishAndRichCopyUseSpecialEditorSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, fragment, wantTag string
+		target                          gfx.ID
+	}{
+		{"fenced code", "```go\nleft pick right\n```\n\noutside\n", "```go\npick\n```", "<pre", renderedRows.At(0)},
+		{"table cell", "| A |\n| --- |\n| left **pick** right |\n\noutside\n", "**pick**", "<strong", renderedTableCells.At(1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state, driver := testDriver(t)
+			doc := state.session.Current()
+			doc.Replace(tc.source)
+			clickID(t, driver, renderedModeID)
+			clickID(t, driver, tc.target)
+			if err := driver.SelectText(5, 9); err != nil {
+				t.Fatal(err)
+			}
+			if got := selectedMarkdownForCopy(state, doc); got != tc.fragment {
+				t.Errorf("selected Markdown = %q, want %q", got, tc.fragment)
+			}
+			verifyClipboard := func(t *testing.T) {
+				t.Helper()
+				if plain := driver.Clipboard(); !strings.Contains(plain, "pick") || strings.Contains(plain, "left") || strings.Contains(plain, "right") || strings.Contains(plain, "outside") {
+					t.Errorf("expected only selected content on the clipboard, got %q", plain)
+				}
+				if html := driver.ClipboardHTML(); !strings.Contains(html, tc.wantTag) {
+					t.Errorf("clipboard HTML lacks %q: %s", tc.wantTag, html)
+				}
+			}
+			for _, action := range []struct {
+				name string
+				id   gfx.ID
+			}{
+				{"rich HTML", topExportRichHTMLID},
+				{"WeChat", topExportWeChatID},
+				{"Zhihu", topExportZhihuID},
+				{"generic", topExportRichGenericID},
+			} {
+				t.Run(action.name, func(t *testing.T) {
+					driver.SetClipboard("")
+					clickID(t, driver, topExportMenuID)
+					clickID(t, driver, action.id)
+					verifyClipboard(t)
+				})
+			}
+			if doc.Text() != tc.source {
+				t.Fatal("copy changed the document")
+			}
+		})
 	}
 }

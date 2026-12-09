@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"html"
 	"net/url"
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/yuin/goldmark/ast"
 	htmlnode "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
@@ -51,8 +52,6 @@ type PublishResult struct {
 // clean inline <svg> elements with inline attributes.
 const wechatRasterizeVectors = false
 
-var mdImageRe = regexp.MustCompile(`!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
-
 // zhihuAllowedTags matches the HTML subset accepted cleanly by Zhihu's rich-text editor.
 var zhihuAllowedTags = map[atom.Atom]bool{
 	atom.Div: true, atom.P: true, atom.H2: true, atom.H3: true,
@@ -75,43 +74,6 @@ func RenderPublishHTML(source []byte, opts PublishOptions) (PublishResult, error
 	res := PublishResult{PresetVersion: string(preset) + "-2026-12"}
 	working := source
 
-	// Track / upload local images for WeChat (WeChat strips data: & file: relative paths).
-	// Expand ![[...]] wiki embeds first and skip fenced/inline code blocks so example
-	// Markdown inside code is never reported as a pending local image.
-	if preset == PublishWeChat {
-		working = normalizeWikiSyntaxForExport(working)
-		var pending []string
-		seenPending := map[string]bool{}
-		replaced := transformMarkdownOutsideCode(string(working), func(prose string) string {
-			return mdImageRe.ReplaceAllStringFunc(prose, func(m string) string {
-				parts := mdImageRe.FindStringSubmatch(m)
-				if len(parts) < 3 {
-					return m
-				}
-				alt, target := parts[1], parts[2]
-				low := strings.ToLower(strings.TrimSpace(target))
-				if strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "data:") {
-					return m
-				}
-				if opts.UploadImage != nil && opts.LoadImage != nil {
-					if raw, err := opts.LoadImage(target); err == nil && len(raw) > 0 {
-						if remote, upErr := opts.UploadImage(target, raw); upErr == nil && (strings.HasPrefix(remote, "https://") || strings.HasPrefix(remote, "http://")) {
-							res.UploadedCount++
-							return fmt.Sprintf("![%s](%s)", alt, remote)
-						}
-					}
-				}
-				if !seenPending[target] {
-					seenPending[target] = true
-					pending = append(pending, target)
-				}
-				return m
-			})
-		})
-		working = []byte(replaced)
-		res.LocalImagesPending = pending
-	}
-
 	// For Zhihu, preserve LaTeX formulas so Zhihu's equation engine renders them natively.
 	var zhihuTokens map[string]zhihuEquation
 	if preset == PublishZhihu {
@@ -128,7 +90,7 @@ func RenderPublishHTML(source []byte, opts PublishOptions) (PublishResult, error
 		}
 	}
 
-	fragment, vectors, err := MarkdownFragmentWithVectors(working)
+	fragment, vectors, err := markdownFragmentWithVectors(working, preset == PublishWeChat)
 	if err != nil {
 		return PublishResult{}, err
 	}
@@ -164,6 +126,9 @@ func RenderPublishHTML(source []byte, opts PublishOptions) (PublishResult, error
 		// on paste while preserving inline <svg> elements with inline attributes.
 		rasterizeVectors:  wechatRasterizeVectors,
 		allowRemoteImages: true,
+	}
+	if preset == PublishWeChat {
+		filter.resolveImage = publishImageResolver(opts, &res)
 	}
 	for _, node := range nodes {
 		if err := filter.append(clean, node); err != nil {
@@ -215,6 +180,87 @@ func RenderPublishHTML(source []byte, opts PublishOptions) (PublishResult, error
 	res.HTML = htmlStr
 	res.PlainText = plain
 	return res, nil
+}
+
+func publishImageResolver(opts PublishOptions, result *PublishResult) func(string) string {
+	resolved := make(map[string]string)
+	return func(destination string) string {
+		if isRemoteImageURL(destination) {
+			return destination
+		}
+		local, err := url.PathUnescape(destination)
+		if err != nil {
+			return destination
+		}
+		local = strings.TrimPrefix(local, "./")
+		if !safeImagePath(local) {
+			return destination
+		}
+		if image, ok := resolved[local]; ok {
+			return image
+		}
+		if opts.UploadImage != nil && opts.LoadImage != nil {
+			if data, err := opts.LoadImage(local); err == nil && len(data) > 0 {
+				if remote, err := opts.UploadImage(local, data); err == nil && isRemoteImageURL(remote) {
+					result.UploadedCount++
+					resolved[local] = remote
+					return remote
+				}
+			}
+		}
+		result.LocalImagesPending = append(result.LocalImagesPending, local)
+		resolved[local] = local
+		return local
+	}
+}
+
+// Promote only complete image tags from parsed raw HTML. The normal image renderer
+// and sanitizer still handle the destination and drop all other HTML attributes.
+func promotePublishHTMLImages(parent ast.Node, source []byte) {
+	for node := parent.FirstChild(); node != nil; {
+		next := node.NextSibling()
+		var raw string
+		switch typed := node.(type) {
+		case *ast.RawHTML:
+			raw = string(typed.Segments.Value(source))
+		case *ast.HTMLBlock:
+			raw, _, _ = htmlBlockSourceAndSpan(typed, source)
+		}
+		if image := parsePublishHTMLImage(raw); image != nil {
+			var replacement ast.Node = image
+			if node.Type() == ast.TypeBlock {
+				paragraph := ast.NewParagraph()
+				paragraph.AppendChild(paragraph, image)
+				replacement = paragraph
+			}
+			parent.ReplaceChild(parent, node, replacement)
+		} else {
+			promotePublishHTMLImages(node, source)
+		}
+		node = next
+	}
+}
+
+func parsePublishHTMLImage(raw string) *ast.Image {
+	raw = strings.TrimSpace(raw)
+	if len(raw) < 4 || !strings.EqualFold(raw[:4], "<img") {
+		return nil
+	}
+	parseCtx := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
+	nodes, err := htmlnode.ParseFragment(strings.NewReader(raw), parseCtx)
+	if err != nil || len(nodes) != 1 || nodes[0].DataAtom != atom.Img {
+		return nil
+	}
+	destination := strings.TrimSpace(attribute(nodes[0], "src"))
+	if destination == "" {
+		return nil
+	}
+	link := ast.NewLink()
+	link.Destination = []byte(html.EscapeString(destination))
+	alt := ast.NewString([]byte(attribute(nodes[0], "alt")))
+	alt.SetRaw(true)
+	link.AppendChild(link, alt)
+	return ast.NewImage(link)
 }
 
 // stripClassesAndStyleTags guarantees zero `class` attributes and zero `<style>` elements

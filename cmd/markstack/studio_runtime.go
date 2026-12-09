@@ -25,6 +25,7 @@ import (
 	"markstack/internal/crashlog"
 	"markstack/internal/diagnostics"
 	"markstack/internal/icons"
+	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/spell"
 	"markstack/internal/workspace"
@@ -564,7 +565,7 @@ func resolveSourceSpellTarget(state *model, source string, byteOffset int) spell
 // resolveSpellMenuTarget inspects the word under the caret inside menu.value and maps it
 // back to exact document byte offsets for atomic ApplyPatches replacement.
 func resolveSpellMenuTarget(state *model, menu renderedContextMenu) spellContextTarget {
-	if state == nil || !state.preferences.SpellCheckEnabled() || menu.target != richInputID {
+	if state == nil || !state.preferences.SpellCheckEnabled() || menu.target != richInputID || !state.renderedContextMatches(menu) {
 		return spellContextTarget{}
 	}
 	checker := state.aux.spellChecker
@@ -582,13 +583,18 @@ func resolveSpellMenuTarget(state *model, menu renderedContextMenu) spellContext
 	misses := checker.Check(context.Background(), menu.value, "en")
 	for _, m := range misses {
 		if caretByte >= m.Start && caretByte <= m.End {
-			doc := state.session.Current()
-			if doc == nil || menu.blockStart < 0 || menu.blockEnd > len(doc.Text()) {
+			locator := markdownedit.NewLocator([]byte(menu.source))
+			index := locator.BlockAt(menu.blockStart)
+			if index < 0 {
 				return spellContextTarget{}
 			}
-			rawBlock := doc.Text()[menu.blockStart:menu.blockEnd]
-			relIdx := strings.Index(rawBlock, m.Word)
-			if relIdx < 0 {
+			block := locator.Blocks[index]
+			if !block.Editable || block.Start != menu.blockStart || block.End != menu.blockEnd || block.Visible != menu.value {
+				return spellContextTarget{}
+			}
+			start := locator.VisibleToSource(index, m.Start)
+			end := locator.VisibleToSourceUpstream(index, m.End)
+			if start < block.Start || end > block.End || start >= end || menu.source[start:end] != m.Word {
 				return spellContextTarget{}
 			}
 			suggs := checker.Suggest(m.Word, "en")
@@ -598,8 +604,8 @@ func resolveSpellMenuTarget(state *model, menu renderedContextMenu) spellContext
 			return spellContextTarget{
 				active:      true,
 				word:        m.Word,
-				sourceStart: menu.blockStart + relIdx,
-				sourceEnd:   menu.blockStart + relIdx + len(m.Word),
+				sourceStart: start,
+				sourceEnd:   end,
 				suggestions: suggs,
 			}
 		}

@@ -94,38 +94,8 @@ func (state *model) renderedContextMarkdown(menu renderedContextMenu) (string, b
 		return fragment, true
 	}
 	switch menu.target {
-	case codeInputID:
-		code := state.codeBlock.block.Code
-		if menu.owner == nil || !code.Editable || code.Math || menu.value != code.Visible ||
-			menu.selection.Start < 0 || menu.selection.Start >= menu.selection.End ||
-			menu.selection.End > utf8.RuneCountInString(menu.value) || code.Start < 2 || code.End > len(source) {
-			return "", false
-		}
-		start := byteOffsetOfRune(menu.value, menu.selection.Start)
-		end := byteOffsetOfRune(menu.value, menu.selection.End)
-		return copyFencedCodeMarkdown(source, code, menu.value[start:end])
-	case tableInputID:
-		cell := state.table.cell
-		if menu.owner == nil || !cell.Editable || menu.selection.Start < 0 || menu.selection.Start >= menu.selection.End || menu.selection.End > utf8.RuneCountInString(menu.value) || menu.value != cell.Visible {
-			return "", false
-		}
-		a, b := byteOffsetOfRune(menu.value, menu.selection.Start), byteOffsetOfRune(menu.value, menu.selection.End)
-		raw := string(source[cell.Start:cell.End])
-		if a == 0 && b == len(menu.value) {
-			parsed := markdownedit.Parse([]byte(raw + "\n"))
-			if len(parsed) == 1 && parsed[0].Kind == markdownedit.Paragraph && parsed[0].Editable && parsed[0].Visible == menu.value {
-				return raw, true
-			}
-			return "", false
-		}
-		local := []byte(raw + "\n")
-		if blocks := markdownedit.Parse(local); len(blocks) == 1 && blocks[0].Editable && blocks[0].Visible == menu.value {
-			returnValue, err := markdownedit.CopyMarkdownRange(local, blocks[0], a, b)
-			if err == nil {
-				return returnValue, true
-			}
-		}
-		return markdownedit.CellText(menu.value[a:b]), true
+	case codeInputID, tableInputID:
+		return state.specialEditorSelectionMarkdown(menu.target, source, menu.value, menu.selection)
 	case richInputID:
 		if menu.owner == nil || menu.selection.Start >= menu.selection.End ||
 			menu.value != state.rich.block.Visible || menu.selection.Start < 0 ||
@@ -203,6 +173,40 @@ func (state *model) renderedContextMarkdown(menu renderedContextMenu) (string, b
 		return string(source[markdownStart:end.Offset]), true
 	}
 	return "", false
+}
+
+func (state *model) specialEditorSelectionMarkdown(target gfx.ID, source []byte, value string, selection text.Range) (string, bool) {
+	if selection.Start < 0 || selection.Start >= selection.End || selection.End > utf8.RuneCountInString(value) {
+		return "", false
+	}
+	start, end := byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
+	if target == codeInputID {
+		code := state.codeBlock.block.Code
+		if !code.Editable || code.Math || value != code.Visible || code.Start < 2 || code.End > len(source) {
+			return "", false
+		}
+		return copyFencedCodeMarkdown(source, code, value[start:end])
+	}
+	cell := state.table.cell
+	if !cell.Editable || value != cell.Visible {
+		return "", false
+	}
+	raw := string(source[cell.Start:cell.End])
+	local := []byte(raw + "\n")
+	blocks := markdownedit.Parse(local)
+	if start == 0 && end == len(value) {
+		if len(blocks) == 1 && blocks[0].Kind == markdownedit.Paragraph && blocks[0].Editable && blocks[0].Visible == value {
+			return raw, true
+		}
+		return "", false
+	}
+	if len(blocks) == 1 && blocks[0].Editable && blocks[0].Visible == value {
+		fragment, err := markdownedit.CopyMarkdownRange(local, blocks[0], start, end)
+		if err == nil {
+			return fragment, true
+		}
+	}
+	return markdownedit.CellText(value[start:end]), true
 }
 
 func copyFencedCodeMarkdown(source []byte, code markdownedit.CodeBody, selected string) (string, bool) {
@@ -490,6 +494,10 @@ func (state *model) specialContextReplacement(context renderedContextMenu, inser
 		table := &state.table
 		if !table.cell.Editable {
 			return "", false
+		}
+		if grid, ok := state.csvGridFor(state.session.Current()); ok {
+			field := grid.fieldText(table.cell, value, state.session.Current().Newline())
+			return grid.source[:table.cell.Start] + field + grid.source[table.cell.End:], true
 		}
 		r := command.ReplaceTableCell([]byte(context.source), table.block, table.row, table.column, value, state.session.Current().Newline())
 		next, err = command.Apply([]byte(context.source), r.Patches), r.Err

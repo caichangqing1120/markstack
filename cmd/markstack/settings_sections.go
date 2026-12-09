@@ -262,7 +262,7 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	bounds.Y += view.groupHeight(6, 2) + view.groupGap()
 
 	view.paintTypographyPreview(bounds)
-	bounds.Y += view.typographyPreviewH() + view.groupGap()
+	bounds.Y += view.headingH() + view.typographyPreviewH() + view.groupGap()
 
 	card = view.group(bounds, local("Markdown 排版", "Markdown layout"), 4)
 	bodyFont := prefs.BodyFont
@@ -505,13 +505,15 @@ func (view settingsView) paintResetShortcuts(bounds ui.Rect) {
 	view.canvas.SetEscapeTarget(cancelResetShortcutsID)
 }
 
+var settingsPreviewThemeDots = controlTree.Sub(page, controlTree.Name("settings-preview-theme-dots"))
+
 func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	state := view.state
 	local := state.local
 	prefs := state.preferences
 	appearance := state.markdownAppearance(view.palette)
-	card := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.typographyPreviewH()}
-	view.canvas.RoundedBorder(card, radiusCard, 1, softCardBorder(appearance.palette), appearance.palette.background)
+	titleSize, bodySize, codeSize, quoteSize, lineGap, bodyH := typographyPreviewMetrics(prefs)
+	card := view.groupSized(bounds, local("排版实时预览", "Live Typography Preview"), bodyH)
 
 	spec, _ := lookupThemeFamily(prefs.ReadingTheme)
 	themeName := local(spec.Zh, spec.En)
@@ -520,14 +522,11 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	}
 
 	lineLabel := local("标准行距", "Standard")
-	lineStep := float32(18)
 	switch prefs.LineSpacing {
 	case "compact":
 		lineLabel = local("紧凑行距", "Compact")
-		lineStep = 15
 	case "relaxed":
 		lineLabel = local("宽松行距", "Relaxed")
-		lineStep = 20
 	}
 	widthLabel := local("标准栏宽", "Standard")
 	switch prefs.EditorWidth {
@@ -543,30 +542,133 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	case "mono":
 		fontTag = local(" · 等宽", " · Mono")
 	}
-	meta := themeName + " · " + strconv.Itoa(prefs.ReadingSize) + "px · " + lineLabel + " · " + widthLabel + fontTag
+	meta := themeName + " · " + local("正文 ", "Body ") + strconv.Itoa(prefs.ReadingSize) + "px · " +
+		local("源码 ", "Source ") + strconv.Itoa(prefs.SourceSize) + "px · " +
+		lineLabel + " · " + widthLabel + fontTag
 
-	padX := float32(20)
+	// Unified header bar inside the settings card with in-place 8-theme quick swatch dots.
+	headerH := float32(34)
+	headerRect := ui.Rect{X: card.X + settingsInset, Y: card.Y, Width: max(0, card.Width-2*settingsInset), Height: headerH}
+	const dotSize = float32(14)
+	const dotGap = float32(5)
+	dotsW := float32(len(builtinThemeFamilies))*dotSize + float32(len(builtinThemeFamilies)-1)*dotGap
+	dotsStartX := headerRect.Right() - dotsW
+	metaRect := ui.Rect{X: headerRect.X, Y: headerRect.Y, Width: max(60, dotsStartX-headerRect.X-10), Height: headerH}
+	view.canvas.Label(ellipsize(view.canvas, meta, metaRect.Width, state.uiSize(11)), metaRect, gfx.TextStyle{
+		Size: state.uiSize(11), Weight: gfx.WeightMedium, Color: view.palette.muted,
+	})
+
+	dark := effectiveDarkMode(state)
+	activeKey := canonicalThemeKey(prefs.ReadingTheme)
+	hoveredDotIdx := -1
+	var hoveredDotRect ui.Rect
+	for i, fam := range builtinThemeFamilies {
+		dotID := settingsPreviewThemeDots.At(i)
+		dotRect := ui.Rect{
+			X:      dotsStartX + float32(i)*(dotSize+dotGap),
+			Y:      headerRect.Y + (headerH-dotSize)/2,
+			Width:  dotSize,
+			Height: dotSize,
+		}
+		v := fam.Variant(dark)
+		paperCol := hexRGB(v.Paper)
+		accentCol := hexRGB(v.Accent)
+		isActive := activeKey == fam.Key
+		isHover := view.canvas.Hovered() == dotID || view.canvas.FocusVisible() == dotID
+		if isHover {
+			hoveredDotIdx = i
+			hoveredDotRect = dotRect
+		}
+		borderCol := softCardBorder(view.palette)
+		borderW := float32(1)
+		if isActive {
+			borderCol = accentCol
+			borderW = 1.8
+		} else if isHover {
+			borderCol = accentCol.WithAlpha(0.7)
+			borderW = 1.4
+		}
+		view.canvas.RoundedBorder(dotRect, dotSize/2, borderW, borderCol, paperCol)
+		innerSize := float32(5.5)
+		if isActive {
+			innerSize = 6.5
+		}
+		view.canvas.Rounded(ui.Rect{
+			X:      dotRect.X + (dotRect.Width-innerSize)/2,
+			Y:      dotRect.Y + (dotRect.Height-innerSize)/2,
+			Width:  innerSize,
+			Height: innerSize,
+		}, innerSize/2, accentCol)
+		themeKey := fam.Key
+		title := local(fam.Zh, fam.En)
+		view.control(dotID, title, dotRect, dotSize/2, isActive, true, func() {
+			view.change(func(next *session.Preferences) { next.ReadingTheme = themeKey })
+		})
+	}
+	if hoveredDotIdx >= 0 && hoveredDotIdx < len(builtinThemeFamilies) {
+		fam := builtinThemeFamilies[hoveredDotIdx]
+		tipLabel := local(fam.Zh, fam.En)
+		tipFont := state.uiSize(11.5)
+		tipW := view.canvas.TextWidthWeight(tipLabel, tipFont, gfx.WeightMedium) + 28
+		tipH := float32(24)
+		tipX := hoveredDotRect.X + (hoveredDotRect.Width-tipW)/2
+		tipX = max(card.X+8, min(tipX, card.Right()-tipW-8))
+		tipY := hoveredDotRect.Y - tipH - 6
+		tipRect := ui.Rect{X: tipX, Y: tipY, Width: tipW, Height: tipH}
+		v := fam.Variant(dark)
+		view.canvas.Elevate(tipRect, radiusSM, gfx.ShadowSM)
+		view.canvas.RoundedBorder(tipRect, radiusSM, 1, softCardBorder(view.palette), view.palette.elevated)
+		swatchRect := ui.Rect{X: tipRect.X + 8, Y: tipRect.Y + (tipH-9)/2, Width: 9, Height: 9}
+		view.canvas.RoundedBorder(swatchRect, 4.5, 1, hexRGB(v.Accent), hexRGB(v.Paper))
+		view.canvas.Rounded(swatchRect.Inset(gfx.All(2.5)), 2, hexRGB(v.Accent))
+		view.canvas.Label(tipLabel, ui.Rect{
+			X: tipRect.X + 21, Y: tipRect.Y, Width: max(0, tipRect.Width-27), Height: tipRect.Height,
+		}, gfx.TextStyle{Size: tipFont, Weight: gfx.WeightMedium, Color: view.palette.ink})
+	}
+
+	// Subtle theme-matched paper specimen inset inside the elevated card.
+	paperRect := ui.Rect{
+		X:      card.X + settingsInset,
+		Y:      card.Y + headerH,
+		Width:  max(0, card.Width-2*settingsInset),
+		Height: max(40, card.Height-headerH-12),
+	}
+	view.canvas.RoundedBorder(paperRect, radiusMD, 1, softRowDivider(view.palette), appearance.palette.background)
+
+	padX := float32(16)
 	mono := prefs.BodyFont == "mono"
 	serif := prefs.BodyFont == "serif"
-	innerW := max(120, card.Width-2*padX)
-	view.canvas.Label(ellipsize(view.canvas, meta, innerW, state.uiSize(10.5)), ui.Rect{X: card.X + padX, Y: card.Y + 8, Width: innerW, Height: 14}, gfx.TextStyle{
-		Size: state.uiSize(10.5), Weight: gfx.WeightMedium, Color: appearance.palette.muted,
-	})
+	innerW := max(100, paperRect.Width-2*padX)
+	y := paperRect.Y + 10
 
-	titleRect := ui.Rect{X: card.X + padX, Y: card.Y + 25, Width: innerW, Height: view.palette.scaled(19)}
-	view.canvas.Label(ellipsizeWeight(view.canvas, local("墨栈 · 排版预览", "MarkStack · Specimen"), titleRect.Width, state.uiSize(14), gfx.WeightSemibold), titleRect, gfx.TextStyle{
-		Size: state.uiSize(14), Weight: gfx.WeightSemibold, Italic: serif, Color: appearance.palette.ink, Mono: mono,
+	titleH := titleSize * 1.32
+	titleRect := ui.Rect{X: paperRect.X + padX, Y: y, Width: innerW, Height: titleH}
+	view.canvas.Label(ellipsizeWeight(view.canvas, local("墨栈 · 排版预览", "MarkStack · Specimen"), titleRect.Width, titleSize, gfx.WeightSemibold), titleRect, gfx.TextStyle{
+		Size: titleSize, Weight: gfx.WeightSemibold, Italic: serif, Color: appearance.palette.ink, Mono: mono,
 	})
-	bodyY := titleRect.Y + titleRect.Height + 1
-	bodyRect := ui.Rect{X: card.X + padX, Y: bodyY, Width: innerW, Height: view.palette.scaled(16)}
-	view.canvas.Label(ellipsize(view.canvas, local("纯文本之上见字如面，标题、脚注[^1]与引文皆遵循出版级排印韵律。", "Plain text calibrated for long-form focus — headings, footnotes[^1], and quiet rhythm."), bodyRect.Width, state.uiSize(11.5)), bodyRect, gfx.TextStyle{
-		Size: state.uiSize(11.5), Weight: gfx.WeightRegular, Color: appearance.palette.inkSecondary, Mono: mono,
+	y += titleH + lineGap
+
+	textH := bodySize * 1.38
+	bodyRect := ui.Rect{X: paperRect.X + padX, Y: y, Width: innerW, Height: textH}
+	view.canvas.Label(ellipsize(view.canvas, local("纯文本之上见字如面，标题、脚注[^1]与引文皆遵循出版级排印韵律。", "Plain text calibrated for long-form focus — headings, footnotes[^1], and quiet rhythm."), bodyRect.Width, bodySize), bodyRect, gfx.TextStyle{
+		Size: bodySize, Weight: gfx.WeightRegular, Color: appearance.palette.inkSecondary, Mono: mono,
 	})
-	quoteY := min(card.Y+card.Height-17, bodyY+lineStep)
-	view.canvas.Rounded(ui.Rect{X: card.X + padX, Y: quoteY + 2, Width: 2.5, Height: 11}, 1.25, appearance.link)
-	view.canvas.Label(ellipsize(view.canvas, local("“写作是在安静的纸面上梳理思想。”", "“Writing belongs on a calm sheet of paper.”"), innerW-12, state.uiSize(10.5)), ui.Rect{X: card.X + padX + 9, Y: quoteY, Width: innerW - 12, Height: 15}, gfx.TextStyle{
-		Size: state.uiSize(10.5), Italic: true, Color: appearance.palette.muted, Mono: mono,
-	})
+	y += textH + lineGap
+
+	codeH := codeSize*1.35 + 8
+	codeSample := local("# 源码预览  `const mode = \"lossless\"`", "# Source sample  `const mode = \"lossless\"`")
+	codeRect := ui.Rect{X: paperRect.X + padX, Y: y, Width: innerW, Height: codeH}
+	view.canvas.RoundedBorder(codeRect, radiusSM, 1, appearance.codeBorder, appearance.codeFill)
+	view.canvas.Label(ellipsize(view.canvas, codeSample, max(40, codeRect.Width-16), codeSize), ui.Rect{
+		X: codeRect.X + 8, Y: codeRect.Y, Width: max(40, codeRect.Width-16), Height: codeRect.Height,
+	}, gfx.TextStyle{Size: codeSize, Weight: gfx.WeightRegular, Color: appearance.palette.inkSecondary, Mono: true})
+	y += codeH + lineGap
+
+	quoteH := quoteSize * 1.35
+	view.canvas.Rounded(ui.Rect{X: paperRect.X + padX, Y: y + max(2, (quoteH-quoteSize)/2), Width: 2.5, Height: max(10, quoteSize)}, 1.25, appearance.quoteBar)
+	view.canvas.Label(ellipsize(view.canvas, local("“写作是在安静的纸面上梳理思想。”", "“Writing belongs on a calm sheet of paper.”"), innerW-12, quoteSize), ui.Rect{
+		X: paperRect.X + padX + 10, Y: y, Width: innerW - 12, Height: quoteH,
+	}, gfx.TextStyle{Size: quoteSize, Italic: true, Color: appearance.palette.muted, Mono: mono})
 }
 
 func (view settingsView) paintFeedbackBanner(bounds ui.Rect, feedback string) {

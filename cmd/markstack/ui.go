@@ -361,7 +361,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintRenderedContextMenu(canvas, theme, viewport)
 	paintFileContextMenu(state, canvas, theme, viewport)
 	paintTabRenameModal(state, canvas, theme, palette, viewport)
-	if !hasBlockingOverlay(state) {
+	if !hasBlockingOverlay(state) || (state.settingsOpen && state.palette.query == nil && !state.chrome.fileMenuOpen && !state.renderedContext.open && !state.tree.itemMenu.open && !state.updates.prompt) {
 		state.chrome.tooltip.ShowOnFocus()
 		state.chrome.tooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
 	}

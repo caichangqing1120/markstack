@@ -164,7 +164,39 @@ func (view settingsView) swatchesH() float32 {
 	return float32(rows)*view.themeCardH() + float32(max(0, rows-1))*gap
 }
 
-func (view settingsView) typographyPreviewH() float32 { return view.palette.scaled(84) }
+func typographyPreviewMetrics(prefs session.Preferences) (titleSize, bodySize, codeSize, quoteSize, lineGap, bodyH float32) {
+	bodySize = float32(prefs.ReadingSize)
+	if bodySize <= 0 {
+		bodySize = 16
+	}
+	bodySize = max(12, min(22, bodySize))
+	titleSize = max(14, min(25, bodySize*1.16))
+	codeSize = float32(prefs.SourceSize)
+	if codeSize <= 0 {
+		codeSize = 14
+	}
+	codeSize = max(11, min(20, codeSize))
+	quoteSize = max(11, min(18, bodySize*0.88))
+	switch prefs.LineSpacing {
+	case "compact":
+		lineGap = 4
+	case "relaxed":
+		lineGap = 13
+	default:
+		lineGap = 8
+	}
+	titleH := titleSize * 1.32
+	textH := bodySize * 1.38
+	codeH := codeSize*1.35 + 8
+	quoteH := quoteSize * 1.35
+	bodyH = 34 + 18 + titleH + lineGap + textH + lineGap + codeH + lineGap + quoteH + 14
+	return titleSize, bodySize, codeSize, quoteSize, lineGap, bodyH
+}
+
+func (view settingsView) typographyPreviewH() float32 {
+	_, _, _, _, _, bodyH := typographyPreviewMetrics(view.state.preferences)
+	return bodyH
+}
 
 func (view settingsView) aboutColophonH() float32 { return view.palette.scaled(148) }
 
@@ -181,7 +213,7 @@ func (view settingsView) contentHeight() float32 {
 	switch view.state.settings.section {
 	case settingsWriting:
 		return view.groupHeight(6, 2) + view.groupGap() +
-			view.typographyPreviewH() + view.groupGap() +
+			view.headingH() + view.typographyPreviewH() + view.groupGap() +
 			view.groupHeight(4, 0) + view.groupGap() +
 			view.groupHeight(6, 0) + view.groupGap() +
 			view.groupHeight(2, 0) + view.groupGap() +

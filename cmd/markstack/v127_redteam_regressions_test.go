@@ -763,3 +763,69 @@ func TestV127SplitModeToggleAndPersistenceAcrossDocs(t *testing.T) {
 		t.Fatal("expected presentation closed after second execute")
 	}
 }
+
+func TestV127LiveTypographyPreviewScalesFontsAndLinksToThemes(t *testing.T) {
+	state, driver := testDriver(t)
+	if err := driver.Resize(1200, 900); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, settingsToggleID)
+	clickID(t, driver, settingsWritingID)
+	findTextSize := func(prefix string) float32 {
+		for _, drawn := range driver.Snapshot().Texts {
+			if strings.HasPrefix(drawn.Value, prefix) {
+				return drawn.Style.Size
+			}
+		}
+		return 0
+	}
+	scrollSettings(t, driver, 160)
+	bodyPrefix := state.local("纯文本之上见字如面", "Plain text calibrated")
+	codePrefix := state.local("# 源码预览", "# Source sample")
+	beforeBody := findTextSize(bodyPrefix)
+	beforeCode := findTextSize(codePrefix)
+	if beforeBody <= 0 || beforeCode <= 0 {
+		t.Fatalf("expected specimen body/code text visible, got body=%v code=%v", beforeBody, beforeCode)
+	}
+
+	next := state.preferences
+	next.ReadingSize = 22
+	next.SourceSize = 20
+	state.changeSettings(next)
+	_ = driver.Move(10, 10)
+	afterBody := findTextSize(bodyPrefix)
+	afterCode := findTextSize(codePrefix)
+	if afterBody <= beforeBody {
+		t.Fatalf("expected specimen body font size to grow with ReadingSize: before=%v after=%v", beforeBody, afterBody)
+	}
+	if afterCode <= beforeCode {
+		t.Fatalf("expected specimen code font size to grow with SourceSize: before=%v after=%v", beforeCode, afterCode)
+	}
+
+	// Hovering over the pine swatch dot renders an instant floating theme name tooltip.
+	pineDotID := settingsPreviewThemeDots.At(3)
+	if hit, ok := findHitBounds(driver, pineDotID); !ok {
+		t.Fatal("missing pine preview theme dot")
+	} else if err := driver.Move(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	pineName := state.local(builtinThemeFamilies[3].Zh, builtinThemeFamilies[3].En)
+	foundTip := false
+	for _, drawn := range driver.Snapshot().Texts {
+		if drawn.Value == pineName {
+			foundTip = true
+			break
+		}
+	}
+	if !foundTip {
+		t.Fatalf("expected instant hover tooltip %q over theme swatch dot", pineName)
+	}
+
+	clickID(t, driver, pineDotID) // pine
+	if state.settings.section != settingsWriting {
+		t.Fatalf("expected inline theme dot to keep user in settingsWriting, got %v", state.settings.section)
+	}
+	if canonicalThemeKey(state.preferences.ReadingTheme) != "pine" {
+		t.Fatalf("expected inline theme dot to switch ReadingTheme to pine, got %q", state.preferences.ReadingTheme)
+	}
+}

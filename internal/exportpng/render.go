@@ -544,6 +544,7 @@ func (r *pngRenderer) drawVector(vec exporthtml.Vector, x, w float64) {
 	drawW := vec.Scene.Width * fit
 	drawH := vec.Scene.Height * fit
 	drawX := x + max(0, (w-drawW)/2)
+	// DrawOn scales its origin too; remove fit from the page translation.
 	if r.pal.dark {
 		if r.img != nil {
 			plateX := max(x, drawX-12)
@@ -551,13 +552,13 @@ func (r *pngRenderer) drawVector(vec exporthtml.Vector, x, w float64) {
 			vectorrender.FillRoundedRect(r.img, plateX*pngScale, r.y*pngScale, plateW*pngScale, (drawH+16)*pngScale, 8*pngScale, color.NRGBA{R: 0xf8, G: 0xfa, B: 0xfc, A: 0xff})
 		}
 		if r.img != nil {
-			vec.Scene.DrawOn(r.img, drawX, r.y+8, pngScale*fit)
+			vec.Scene.DrawOn(r.img, drawX/fit, (r.y+8)/fit, pngScale*fit)
 		}
 		r.y += drawH + 28
 		return
 	}
 	if r.img != nil {
-		vec.Scene.DrawOn(r.img, drawX, r.y, pngScale*fit)
+		vec.Scene.DrawOn(r.img, drawX/fit, r.y/fit, pngScale*fit)
 	}
 	r.y += drawH + 12
 }

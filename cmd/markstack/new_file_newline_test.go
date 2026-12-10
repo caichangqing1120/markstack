@@ -12,7 +12,7 @@ import (
 )
 
 func TestNewFileNewlinePreferenceReachesCreationPaths(t *testing.T) {
-	state := newModel()
+	state, _ := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
 	store := session.PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
 	if err := store.Save(session.DefaultPreferences()); err != nil {
@@ -105,7 +105,7 @@ func TestNewFileNewlinePreferenceReachesCreationPaths(t *testing.T) {
 func TestNewFileNewlinePreferenceReachesWorkspaceFiles(t *testing.T) {
 	for _, creation := range []string{"tree", "daily", "capture"} {
 		t.Run(creation, func(t *testing.T) {
-			state := newModel()
+			state, _ := testDriver(t)
 			t.Cleanup(state.shutdownBackground)
 			data, _ := json.Marshal(state.preferences)
 			var settings map[string]any

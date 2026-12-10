@@ -48,6 +48,7 @@ type imageHostState struct {
 	upload  func(context.Context, imagehost.Config, string, []byte, string) (string, error)
 	test    func(context.Context, imagehost.Config) error
 	paste   *pendingImagePaste
+	publish panelScan[publishCopyResult]
 }
 
 type imageHostForm struct {
@@ -191,6 +192,7 @@ func (state *model) drainImageHost() {
 		}
 	}
 	state.drainImagePaste()
+	drainPublishCopy(state)
 }
 
 func (state *model) imageHostErrorText(err error) string {

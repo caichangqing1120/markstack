@@ -249,6 +249,7 @@ func (state *model) shutdownBackground() {
 	state.sync.shutdown()
 	state.ai.form = nil
 	state.imageHost.clearImagePaste()
+	state.imageHost.publish.stop()
 	state.workspaceSearch.cancelWorkspaceSearch()
 	state.drainUIQueue()
 }

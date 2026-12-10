@@ -295,11 +295,10 @@ func PushGit(ctx context.Context, cfg Config, secrets Secrets, workDir string, b
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(status) == "" {
-		return nil
-	}
-	if _, err := runGit(ctx, workDir, secrets, "commit", "-m", "chore: update encrypted markstack backup"); err != nil {
-		return err
+	if strings.TrimSpace(status) != "" {
+		if _, err := runGit(ctx, workDir, secrets, "commit", "-m", "chore: update encrypted markstack backup"); err != nil {
+			return err
+		}
 	}
 	_, err = runGit(ctx, workDir, secrets, "push", "-u", "origin", "HEAD:"+branch)
 	return err
@@ -334,15 +333,16 @@ func prepareGitRepo(ctx context.Context, repoURL, branch string, secrets Secrets
 			return err
 		}
 		if _, cloneErr := runGit(ctx, "", secrets, "clone", "--branch", branch, "--single-branch", repoURL, workDir); cloneErr != nil {
-			// Fresh empty remote repo: initialize local repo & bind origin.
+			// Initialize a cache; the remote check below distinguishes empty repos from failures.
 			if _, initErr := runGit(ctx, workDir, secrets, "init", "-b", branch); initErr != nil {
 				return cloneErr
 			}
 			if _, remoteErr := runGit(ctx, workDir, secrets, "remote", "add", "origin", repoURL); remoteErr != nil {
 				return remoteErr
 			}
+		} else {
+			return nil
 		}
-		return nil
 	}
 	origin, err := runGit(ctx, workDir, Secrets{}, "remote", "get-url", "origin")
 	if err != nil {
@@ -361,6 +361,13 @@ func prepareGitRepo(ctx context.Context, repoURL, branch string, secrets Secrets
 	}
 	if strings.TrimSpace(currentBranch) != branch {
 		return errors.New("Git sync cache branch does not match the configured branch")
+	}
+	remoteBranch, err := runGit(ctx, workDir, secrets, "ls-remote", "--heads", "origin", "refs/heads/"+branch)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(remoteBranch) == "" {
+		return nil
 	}
 	if _, err := runGit(ctx, workDir, secrets, "fetch", "origin", branch); err != nil {
 		return err

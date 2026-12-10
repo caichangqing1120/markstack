@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -125,6 +126,43 @@ func TestIncrementalS3DeduplicatesUnchangedChunksAndDetectsConflicts(t *testing.
 	}
 	if len(resBConflict.Devices) != 2 {
 		t.Fatalf("expected 2 tracked devices, got %+v", resBConflict.Devices)
+	}
+}
+
+func TestIncrementalGitRetriesRejectedPushWithoutNewChanges(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary unavailable")
+	}
+	ctx := context.Background()
+	dir := t.TempDir()
+	bare := filepath.Join(dir, "remote.git")
+	if _, err := runGit(ctx, "", Secrets{}, "init", "--bare", "-b", "main", bare); err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	cfg.Provider = ProviderGit
+	cfg.GitRepoURL = bare
+	cfg.DeviceID, cfg.DeviceName = "git-retry", "RetryDevice"
+	sec := Secrets{Passphrase: "incremental-retry-pass"}
+	cache := filepath.Join(dir, "cache")
+	files := map[string][]byte{"workspace/note.md": []byte("# Retried sync\n")}
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	lock := filepath.Join(bare, "refs", "heads", "main.lock")
+	if err := os.WriteFile(lock, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SyncBidirectional(ctx, cfg, sec, cache, nil, files, now); err == nil || !strings.Contains(err.Error(), "git push:") {
+		t.Fatalf("first sync should fail at the locked remote: %v", err)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SyncBidirectional(ctx, cfg, sec, cache, nil, files, now.Add(time.Minute)); err != nil {
+		t.Fatalf("retry unchanged sync: %v", err)
+	}
+	pulled, _, err := PullRemoteTree(ctx, cfg, sec, filepath.Join(dir, "pull-cache"))
+	if err != nil || len(pulled) != 1 || string(pulled["workspace/note.md"]) != "# Retried sync\n" {
+		t.Fatalf("remote tree after retry: files=%q err=%v", pulled, err)
 	}
 }
 

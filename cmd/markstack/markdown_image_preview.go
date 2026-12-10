@@ -310,31 +310,38 @@ func storePreviewImageTarget(key previewImageTargetKey, entry previewImageTarget
 }
 
 func readDocumentOrVaultAssetWithPath(state *model, current *session.Document, destination string) ([]byte, string, error) {
-	if current == nil || current.Path == "" {
+	if current == nil {
 		return nil, "", os.ErrNotExist
 	}
-	data, err := workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), destination)
+	return readDocumentOrVaultAssetAt(state.session.Root, current.Path, current.SavedLocation(), destination)
+}
+
+func readDocumentOrVaultAssetAt(root, documentPath, savedLocation, destination string) ([]byte, string, error) {
+	if documentPath == "" {
+		return nil, "", os.ErrNotExist
+	}
+	data, err := workspace.ReadAsset(root, documentPath, savedLocation, destination)
 	if err == nil {
-		abs := filepath.Join(filepath.Dir(current.SavedLocation()), filepath.FromSlash(destination))
+		abs := filepath.Join(filepath.Dir(savedLocation), filepath.FromSlash(destination))
 		return data, abs, nil
 	}
-	if state.session.Root == "" {
+	if root == "" {
 		return nil, "", err
 	}
-	fromRel, relErr := filepath.Rel(state.session.Root, current.Path)
+	fromRel, relErr := filepath.Rel(root, documentPath)
 	if relErr != nil {
 		fromRel = ""
 	}
-	resolvedRel, ok := workspace.ResolveWikiLinkTarget(state.session.Root, filepath.ToSlash(fromRel), destination)
+	resolvedRel, ok := workspace.ResolveWikiLinkTarget(root, filepath.ToSlash(fromRel), destination)
 	if !ok || resolvedRel == "" {
 		return nil, "", err
 	}
-	absTarget := filepath.Join(state.session.Root, filepath.FromSlash(resolvedRel))
-	relFromDoc, relTargetErr := filepath.Rel(filepath.Dir(current.Path), absTarget)
+	absTarget := filepath.Join(root, filepath.FromSlash(resolvedRel))
+	relFromDoc, relTargetErr := filepath.Rel(filepath.Dir(documentPath), absTarget)
 	if relTargetErr != nil {
 		return nil, "", err
 	}
-	data, readErr := workspace.ReadAsset(state.session.Root, current.Path, current.SavedLocation(), filepath.ToSlash(relFromDoc))
+	data, readErr := workspace.ReadAsset(root, documentPath, savedLocation, filepath.ToSlash(relFromDoc))
 	if readErr != nil {
 		return nil, "", readErr
 	}

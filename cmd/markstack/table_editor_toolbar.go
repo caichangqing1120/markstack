@@ -227,6 +227,8 @@ func (state *model) tableCellEditUnavailable(start, end int) gfx.EventResult {
 }
 
 func (state *model) rejectTableCellEdit() {
+	state.table.rejectedValue = state.table.input.String()
+	state.table.rejected = true
 	state.message = "此单元格输入无法校验；原文未改，字面输入已保留，按 Esc 放弃本次草稿"
 	state.focusRequest = tableInputID
 	state.invalidator.Invalidate()
@@ -322,10 +324,18 @@ func (state *model) syncTableCellChange(current *session.Document, composition *
 		return
 	}
 	defer state.rich.syncInactiveViewSource(current, current.Text())
-	if _, composing := cell.input.Composition(); composing || cell.input.String() == cell.cell.Visible {
+	if _, composing := cell.input.Composition(); composing {
 		return
 	}
 	replacement := cell.input.String()
+	if replacement == cell.cell.Visible {
+		cell.rejected = false
+		return
+	}
+	if cell.rejected && cell.rejectedValue == replacement {
+		return
+	}
+	cell.rejected = false
 	candidate := command.ReplaceTableCell([]byte(cell.source), cell.block, cell.row, cell.column, replacement, current.Newline())
 	next, err := command.Apply([]byte(cell.source), candidate.Patches), candidate.Err
 	if err != nil {

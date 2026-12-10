@@ -40,11 +40,11 @@ func (state *model) requestSessionQuit() bool {
 			break
 		}
 	}
-	if len(projected) == 0 && !hasSourceComposition {
+	if len(projected) == 0 && !hasSourceComposition && !state.hasCardDraft() {
 		return state.session.RequestQuit()
 	}
 	return state.session.RequestQuitWithPending(func(document *session.Document) bool {
-		if document.Composing() {
+		if document.Composing() || state.hasCardDraftFor(document) {
 			return true
 		}
 		for _, input := range projected[document] {

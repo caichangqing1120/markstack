@@ -155,6 +155,9 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 		state.message = session.ErrCompositionPending.Error()
 		return
 	}
+	if decision == session.Save && confirmation.Document == state.session.Current() && !state.flushCardDraft() {
+		return
+	}
 	path := ""
 	if decision == session.Save && confirmation.Document.Path == "" {
 		var err error

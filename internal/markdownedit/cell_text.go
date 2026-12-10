@@ -99,6 +99,23 @@ func CellSourceOffset(source string, cell Cell, visible int) int {
 	}
 	return cell.Start + offset
 }
+
+// CellEditRange keeps caret affinity, but a replacement starts inside its first
+// selected unit rather than before the preceding unit's closing inline marker.
+func CellEditRange(source string, cell Cell, start, end int) (from, to int, code bool) {
+	from, to = CellSourceOffset(source, cell, start), CellSourceOffset(source, cell, end)
+	code = CellCodeAt(cell, start)
+	if cell.inline != nil && start < end {
+		for _, unit := range cell.inline.units {
+			if start >= unit.visibleStart && start < unit.visibleEnd {
+				from, code = unit.start, unit.code
+				break
+			}
+		}
+	}
+	return
+}
+
 func CellVisibleOffset(source string, cell Cell, at int) int {
 	if cell.inline != nil {
 		units := cell.inline.units

@@ -1398,7 +1398,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 
 func autoSaveStatusDisplay(state *model) (label string, showSavedDot bool) {
 	current := state.session.Current()
-	hasSavedFile := current != nil && !current.Dirty() && current.Path != "" && !current.ReadOnly()
+	hasSavedFile := current != nil && !current.Dirty() && current.Path != "" && !current.ReadOnly() && !state.hasCardDraft()
 	if state.preferences.AutoSave {
 		if hasSavedFile {
 			return state.local("已保存", "Saved"), true

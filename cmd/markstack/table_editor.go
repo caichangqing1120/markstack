@@ -61,6 +61,8 @@ type tableEditor struct {
 
 	compositionBackward bool
 	pendingBefore       *text.Range
+	rejectedValue       string
+	rejected            bool
 	structured          bool
 	moreOpen            bool
 	moreScroll          components.MenuScroll

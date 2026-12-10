@@ -34,9 +34,9 @@ func ReplaceTableCell(src []byte, table markdownedit.Block, row, column int, val
 		return Result{}
 	}
 	p := changes[0]
-	a, b := markdownedit.CellSourceOffset(string(src), cell, p.Start), markdownedit.CellSourceOffset(string(src), cell, p.End)
+	a, b, code := markdownedit.CellEditRange(string(src), cell, p.Start, p.End)
 	inserted := markdownedit.CellText(p.Text)
-	if markdownedit.CellCodeAt(cell, p.Start) && !strings.ContainsAny(p.Text, "\r\n") {
+	if code && !strings.ContainsAny(p.Text, "\r\n") {
 		inserted = strings.ReplaceAll(p.Text, "|", "\\|")
 	}
 	r := InsertText(src, editing.TextSelection(a, b), inserted, newline)

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,6 +39,7 @@ func (state *model) copyMarkdownAsRichHTML(markdown string) bool {
 		state.message = state.local("当前文档不支持复制为富文本 HTML", "Current document does not support Copy as Rich Text HTML")
 		return false
 	}
+	state.imageHost.publish.stop()
 	loadImage := func(relative string) ([]byte, error) {
 		if current.Path == "" {
 			return nil, os.ErrNotExist
@@ -67,8 +69,12 @@ func (state *model) copyMarkdownAsRichHTML(markdown string) bool {
 	return true
 }
 
-// copyActiveForPublish copies the active Markdown document (or selection) formatted
-// for a specific publishing target preset: WeChat (公众号), Zhihu (知乎), or Generic.
+type publishCopyResult struct {
+	preset exporthtml.PublishPreset
+	render exporthtml.PublishResult
+}
+
+// copyActiveForPublish starts a copy of the active Markdown document or selection.
 func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind {
@@ -79,27 +85,47 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 		state.message = state.local("请先完成输入法组合再复制", "Finish IME composition before copying")
 		return false
 	}
+	state.imageHost.publish.stop()
 	source := selectedMarkdownForCopy(state, current)
+	root, path, savedLocation := state.session.Root, current.Path, current.SavedLocation()
 	loadImage := func(relative string) ([]byte, error) {
-		if current.Path == "" {
-			return nil, os.ErrNotExist
-		}
-		return state.readDocumentOrVaultAsset(current, relative)
+		data, _, err := readDocumentOrVaultAssetAt(root, path, savedLocation, relative)
+		return data, err
 	}
-	var uploadImage func(relative string, data []byte) (string, error)
-	if cfg := state.imageHost.cfg; cfg.Mode == imagehost.ModeHTTP || cfg.Mode == imagehost.ModeS3 {
-		upload := state.imageHost.upload
-		if upload == nil {
-			upload = imagehost.Upload
-		}
-		uploadImage = func(relative string, data []byte) (string, error) {
+	expanded := state.expandDocumentBytesForExport(current, []byte(source))
+	theme := exporthtml.ClipboardTheme(state.preferences.RichCopyTheme)
+	if preset == exporthtml.PublishWeChat && (theme == "" || theme == exporthtml.ClipboardThemeClassic) {
+		theme = exporthtml.ClipboardThemeWechatBlue
+	}
+	opts := exporthtml.PublishOptions{
+		Preset:           preset,
+		Theme:            theme,
+		CJKVisualSpacing: state.preferences.CJKVisualSpacing,
+		CodeLineNumbers:  !state.preferences.HideCodeLineNumbers,
+		LoadImage:        loadImage,
+	}
+	cfg := state.imageHost.cfg
+	if preset != exporthtml.PublishWeChat || cfg.Mode != imagehost.ModeHTTP && cfg.Mode != imagehost.ModeS3 {
+		res, err := exporthtml.RenderPublishHTML(expanded, opts)
+		return finishPublishCopy(state, preset, res, err)
+	}
+	cfg.HTTP.Headers = maps.Clone(cfg.HTTP.Headers)
+	upload := state.imageHost.upload
+	if upload == nil {
+		upload = imagehost.Upload
+	}
+	state.imageHost.publish.start(state.invalidator.Invalidate, func(ctx context.Context) (publishCopyResult, error) {
+		opts.UploadImage = func(relative string, data []byte) (string, error) {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
 			name := filepath.Base(filepath.FromSlash(relative))
 			if name == "" || name == "." || name == "/" {
 				name = "image.png"
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			uploadCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
-			remoteURL, err := upload(ctx, cfg, name, data, imageMimeForExt(filepath.Ext(name)))
+			remoteURL, err := upload(uploadCtx, cfg, name, data, imageMimeForExt(filepath.Ext(name)))
 			if err != nil {
 				return "", err
 			}
@@ -108,20 +134,20 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 			}
 			return remoteURL, nil
 		}
-	}
-	expanded := state.expandDocumentBytesForExport(current, []byte(source))
-	theme := exporthtml.ClipboardTheme(state.preferences.RichCopyTheme)
-	if preset == exporthtml.PublishWeChat && (theme == "" || theme == exporthtml.ClipboardThemeClassic) {
-		theme = exporthtml.ClipboardThemeWechatBlue
-	}
-	res, err := exporthtml.RenderPublishHTML(expanded, exporthtml.PublishOptions{
-		Preset:           preset,
-		Theme:            theme,
-		CJKVisualSpacing: state.preferences.CJKVisualSpacing,
-		CodeLineNumbers:  !state.preferences.HideCodeLineNumbers,
-		LoadImage:        loadImage,
-		UploadImage:      uploadImage,
+		res, err := exporthtml.RenderPublishHTML(expanded, opts)
+		return publishCopyResult{preset: preset, render: res}, err
 	})
+	state.message = state.local("正在准备发布复制，图片在后台上传…", "Preparing publish copy; uploading images in the background…")
+	return true
+}
+
+func drainPublishCopy(state *model) {
+	if result, ready := state.imageHost.publish.receive(); ready {
+		finishPublishCopy(state, result.data.preset, result.data.render, result.err)
+	}
+}
+
+func finishPublishCopy(state *model, preset exporthtml.PublishPreset, res exporthtml.PublishResult, err error) bool {
 	if err != nil {
 		state.message = err.Error()
 		state.showToast(err.Error(), err.Error())
@@ -168,20 +194,32 @@ func selectedMarkdownForCopy(state *model, current *session.Document) string {
 	if state.mode == renderedMode {
 		var target gfx.ID
 		switch {
-		case state.codeBlock.active && state.codeBlock.source == source:
+		case state.codeBlock.active && state.codeBlock.documentID == current.ID && state.codeBlock.source == source:
 			target = codeInputID
-		case state.table.active && state.table.source == source:
+		case state.table.active && state.table.documentID == current.ID && state.table.source == source:
 			target = tableInputID
 		}
 		if input := state.fileMenuEditor(target); input != nil {
 			selection := input.Selection()
+			selection.Start, selection.End = min(selection.Start, selection.End), max(selection.Start, selection.End)
 			if selection.Start != selection.End {
 				value := input.CommittedString()
-				if fragment, ok := state.specialEditorSelectionMarkdown(target, []byte(source), value, selection); ok {
-					return fragment
-				}
 				start, end := byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
-				return markdownedit.CellText(value[start:end])
+				if start >= 0 && start < end && end <= len(value) {
+					block := state.codeBlock.block
+					if target == codeInputID && block.Code.Math && block.Code.Editable && value == block.Code.Visible &&
+						block.Start >= 0 && block.Start < block.End && block.End <= len(source) {
+						// Keep a partial LaTeX selection inside its complete formula.
+						return source[block.Start:block.End]
+					}
+					if fragment, ok := state.specialEditorSelectionMarkdown(target, []byte(source), value, selection); ok {
+						return fragment
+					}
+					if target == tableInputID {
+						return markdownedit.CellText(value[start:end])
+					}
+					return source
+				}
 			}
 		}
 	}

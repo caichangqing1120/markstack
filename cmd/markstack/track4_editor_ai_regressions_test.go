@@ -408,6 +408,7 @@ func TestTrack4TypographyHeightEstimateAndPublishBridge(t *testing.T) {
 	if !copyActiveForPublish(state, exporthtml.PublishWeChat) {
 		t.Fatalf("copyActiveForPublish failed: %q", state.message)
 	}
+	pumpAIUntil(t, driver, func() bool { return strings.Contains(driver.ClipboardHTML(), "https://cdn.example.com/pic.png") })
 	if uploaded != 1 || !strings.Contains(driver.ClipboardHTML(), "https://cdn.example.com/pic.png") {
 		t.Fatalf("expected UploadImage invoked once, uploaded=%d html=%s", uploaded, driver.ClipboardHTML())
 	}

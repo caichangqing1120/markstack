@@ -514,29 +514,28 @@ func syncIncrementalGit(
 	if err != nil {
 		return MergeResult{}, err
 	}
-	if len(stagedPaths) == 0 {
-		return merged, nil
+	if len(stagedPaths) != 0 {
+		if _, err := runGit(ctx, workDir, secrets, "config", "user.name", "MarkStack Sync"); err != nil {
+			return MergeResult{}, err
+		}
+		if _, err := runGit(ctx, workDir, secrets, "config", "user.email", "sync@markstack.local"); err != nil {
+			return MergeResult{}, err
+		}
+		addArgs := append([]string{"add", "--"}, stagedPaths...)
+		if _, err := runGit(ctx, workDir, secrets, addArgs...); err != nil {
+			return MergeResult{}, err
+		}
+		status, err := runGit(ctx, workDir, secrets, "status", "--porcelain")
+		if err != nil {
+			return MergeResult{}, err
+		}
+		if strings.TrimSpace(status) != "" {
+			if _, err := runGit(ctx, workDir, secrets, "commit", "-m", "chore: incremental encrypted markstack sync"); err != nil {
+				return MergeResult{}, err
+			}
+		}
 	}
-	if _, err := runGit(ctx, workDir, secrets, "config", "user.name", "MarkStack Sync"); err != nil {
-		return MergeResult{}, err
-	}
-	if _, err := runGit(ctx, workDir, secrets, "config", "user.email", "sync@markstack.local"); err != nil {
-		return MergeResult{}, err
-	}
-	addArgs := append([]string{"add", "--"}, stagedPaths...)
-	if _, err := runGit(ctx, workDir, secrets, addArgs...); err != nil {
-		return MergeResult{}, err
-	}
-	status, err := runGit(ctx, workDir, secrets, "status", "--porcelain")
-	if err != nil {
-		return MergeResult{}, err
-	}
-	if strings.TrimSpace(status) == "" {
-		return merged, nil
-	}
-	if _, err := runGit(ctx, workDir, secrets, "commit", "-m", "chore: incremental encrypted markstack sync"); err != nil {
-		return MergeResult{}, err
-	}
+	// A failed push can leave unpublished commits in an otherwise unchanged cache.
 	if _, err := runGit(ctx, workDir, secrets, "push", "-u", "origin", "HEAD:"+branch); err != nil {
 		return MergeResult{}, err
 	}

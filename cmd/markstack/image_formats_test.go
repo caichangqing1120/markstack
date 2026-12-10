@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,7 +12,11 @@ import (
 )
 
 func TestImageFormatsPreviewAndImportUseVerifiedCodec(t *testing.T) {
-	webp, err := os.ReadFile(filepath.Join("..", "..", "internal", "imagecodec", "testdata", "alpha.webp"))
+	encoded, err := os.ReadFile(filepath.Join("..", "..", "internal", "imagecodec", "testdata", "alpha-webp.base64"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	webp, err := base64.StdEncoding.DecodeString(string(encoded))
 	if err != nil {
 		t.Fatal(err)
 	}

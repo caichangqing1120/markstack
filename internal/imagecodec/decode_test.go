@@ -2,6 +2,7 @@ package imagecodec
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
@@ -59,7 +60,11 @@ func TestDecodePixelsUsesPremultipliedBGRA(t *testing.T) {
 }
 
 func TestDecodeWebPAlphaAndExportAsPNG(t *testing.T) {
-	raw, err := os.ReadFile("testdata/alpha.webp")
+	encoded, err := os.ReadFile("testdata/alpha-webp.base64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := base64.StdEncoding.DecodeString(string(encoded))
 	if err != nil {
 		t.Fatal(err)
 	}

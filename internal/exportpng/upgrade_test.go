@@ -2,6 +2,7 @@ package exportpng
 
 import (
 	"bytes"
+	"encoding/base64"
 	"image"
 	"image/color"
 	"image/png"
@@ -66,7 +67,11 @@ func imageElementForTest(t *testing.T, source string) *htmlnode.Node {
 }
 
 func TestImageFormatsAndAttributesPNGUseVerifiedPixels(t *testing.T) {
-	webp, err := os.ReadFile(filepath.Join("..", "imagecodec", "testdata", "alpha.webp"))
+	encoded, err := os.ReadFile(filepath.Join("..", "imagecodec", "testdata", "alpha-webp.base64"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	webp, err := base64.StdEncoding.DecodeString(string(encoded))
 	if err != nil {
 		t.Fatal(err)
 	}

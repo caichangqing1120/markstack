@@ -1,5 +1,5 @@
-alpha.webp is gopher-doc.with-alpha.lossless.webp from golang.org/x/image
-v0.48.0, copied without changes for the WebP transparency regression.
+alpha-webp.base64 contains the unchanged bytes of gopher-doc.with-alpha.lossless.webp from golang.org/x/image
+v0.48.0, stored as source text for the WebP transparency regression.
 Source: https://cs.opensource.google/go/x/image/+/refs/tags/v0.48.0:testdata/gopher-doc.with-alpha.lossless.webp
 The module's BSD-3-Clause license is preserved in assets/third-party/LICENSE.x-image.
 

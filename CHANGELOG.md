@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.10
+
+### 核心升级亮点（中文）
+- **表格编辑卡死修复**：修复行内代码与普通文字交界处的标点替换错误，避免将关闭反引号误选入修改范围；保留原有行内格式、撤销记录、UTF-8 BOM、CRLF 及未触及原文字节。
+- **失败草稿与退出保护**：相同的失败单元格输入不再反复校验、抢焦点和重绘，修改后可重新提交；退出时提供“保存／不保存／取消”确认，无法提交的草稿不会被误报保存成功，独立窗口中的草稿也会阻止主窗口直接退出。
+- **准确保存状态**：仍有未提交的编辑草稿时，状态栏不再显示“已保存”。
+
+### Highlights (English)
+- **Table Editing Hang Fix**: Corrects punctuation replacements at inline-code and plain-text boundaries so edits do not consume closing backticks. Preserves inline formatting, undo history, UTF-8 BOM, CRLF, and untouched source bytes.
+- **Rejected Draft and Quit Protection**: Stops repeated validation, focus requests, and repaints for unchanged rejected cell input, retrying after edits. Quit offers Save / Discard / Cancel; uncommitted drafts cannot be falsely reported as saved, and drafts in detached windows prevent the main window from quitting directly.
+- **Accurate Save Status**: The status bar no longer reports Saved while an editing draft remains uncommitted.
+
+---
+
 ## v1.2.9
 
 ### 核心升级亮点（中文）

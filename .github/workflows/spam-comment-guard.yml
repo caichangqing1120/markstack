@@ -1,0 +1,27 @@
+name: Spam comment guard
+
+on:
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  moderate:
+    if: ${{ github.event.comment.user.type != 'Bot' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # issue_comment runs at the default branch commit, including comments on fork PRs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Remove unsafe comments
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            const { guardComment } = require('./.github/scripts/spam-comment-guard.cjs');
+            const reason = await guardComment({ github, context });
+            if (reason) core.notice('Deleted comment #' + context.payload.comment.id + ' (' + reason + ')');

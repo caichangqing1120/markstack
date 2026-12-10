@@ -67,7 +67,7 @@ jobs:
           else
             git fetch --force --tags origin '+refs/heads/main:refs/remotes/origin/main' "refs/tags/${TAG}:refs/tags/${TAG}"
           fi
-          git push cnb "refs/remotes/origin/main:refs/heads/main" || git push cnb "HEAD:refs/heads/main" || true
+          git push cnb "refs/remotes/origin/main:refs/heads/main" || true
           git push cnb --force "refs/tags/${TAG}:refs/tags/${TAG}"
 
           dir="$RUNNER_TEMP/cnb"

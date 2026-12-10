@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/i18n"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
@@ -51,11 +52,24 @@ var (
 	hideTitleExtID                = controlTree.ID(page, "hide-title-ext")
 	tabNumbersID                  = controlTree.ID(page, "tab-numbers")
 	alwaysShowTabsID              = controlTree.ID(page, "always-show-tabs")
+	startupRestoreID              = controlTree.ID(page, "startup-restore")
+	startupBlankID                = controlTree.ID(page, "startup-blank")
+	externalPromptID              = controlTree.ID(page, "external-change-prompt")
+	externalReloadID              = controlTree.ID(page, "external-change-reload")
+	singleDocumentModeID          = controlTree.ID(page, "single-document-mode")
+	saveOnBlurID                  = controlTree.ID(page, "save-on-blur")
+	externalReadModeID            = controlTree.ID(page, "external-read-mode")
+	outlineAutoOpenID             = controlTree.ID(page, "outline-auto-open")
+	disableQuietChromeID          = controlTree.ID(page, "disable-quiet-chrome")
+	hideNavigationExtID           = controlTree.ID(page, "hide-navigation-ext")
 	pdfHeaderID                   = controlTree.ID(page, "pdf-header")
 	pdfFooterID                   = controlTree.ID(page, "pdf-footer")
 	pdfTOCID                      = controlTree.ID(page, "pdf-toc")
 	pdfEmojiFallbackID            = controlTree.ID(page, "pdf-emoji-fallback")
 	pdfSystemSerifID              = controlTree.ID(page, "pdf-system-serif")
+	exportThemePublicationID      = controlTree.ID(page, "export-theme-publication")
+	exportThemeReadingID          = controlTree.ID(page, "export-theme-reading")
+	htmlExportFollowFontsID       = controlTree.ID(page, "html-export-follow-fonts")
 	dailyGlobalTemplateEditID     = controlTree.ID(page, "daily-global-template-edit")
 	dailyGlobalTemplateResetID    = controlTree.ID(page, "daily-global-template-reset")
 	dailyWorkspaceTemplateEditID  = controlTree.ID(page, "daily-workspace-template-edit")
@@ -104,6 +118,8 @@ const (
 )
 
 type settingsPanel struct {
+	localePreview     languagePreview
+	fontPicker        fontPickerState
 	section           settingsSection
 	reset             bool
 	capturing         keybindings.Action
@@ -125,23 +141,7 @@ func (panel *settingsPanel) ensureSearch() {
 }
 
 func (state *model) local(zh, english string) string {
-	if state.preferences.Language == "en" || state.preferences.Language == "system" && state.systemEnglish {
-		return english
-	}
-	return zh
-}
-
-func prefersEnglish(languages []string) bool {
-	for _, language := range languages {
-		base, _, _ := strings.Cut(strings.ToLower(language), "-")
-		switch base {
-		case "en":
-			return true
-		case "zh":
-			return false
-		}
-	}
-	return len(languages) != 0
+	return i18n.Legacy(state.effectiveLocale(), zh, english)
 }
 
 func (state *model) uiSize(size float32) float32 {
@@ -172,6 +172,7 @@ func (state *model) enablePreferences(store session.PreferencesStore) error {
 		return err
 	}
 	state.preferences = loaded
+	state.chrome.sidebarWidth = float32(loaded.SidebarWidth)
 	state.dark = loaded.Dark
 	state.dark = effectiveDarkMode(state)
 	state.applyNativeAppearance()
@@ -183,6 +184,11 @@ func (state *model) enablePreferences(store session.PreferencesStore) error {
 func (state *model) applyPreferences(next session.Preferences) error {
 	if !next.Valid() {
 		return session.ErrCorruptPreferences
+	}
+	if next.SingleDocumentMode && !state.preferences.SingleDocumentMode {
+		if err := state.canEnableSingleDocumentMode(); err != nil {
+			return err
+		}
 	}
 	if state.preferences.Labs.CSVGrid && !next.Labs.CSVGrid {
 		if !state.pendingCompositionFocus().IsZero() || !state.flushCardDraft() {
@@ -205,15 +211,19 @@ func (state *model) applyPreferences(next session.Preferences) error {
 			return err
 		}
 	}
-	if next.Dark != state.dark || next.AppearanceMode != state.preferences.AppearanceMode || next.ReadingSize != state.preferences.ReadingSize || next.LineSpacing != state.preferences.LineSpacing || next.EditorWidth != state.preferences.EditorWidth || next.ReadingTheme != state.preferences.ReadingTheme || next.HideFormatBar != state.preferences.HideFormatBar || next.BodyFont != state.preferences.BodyFont {
-		state.captureTableLayoutAnchor()
+	if next.Dark != state.dark || next.AppearanceMode != state.preferences.AppearanceMode || next.ReadingSize != state.preferences.ReadingSize || next.LineSpacing != state.preferences.LineSpacing || next.EditorWidth != state.preferences.EditorWidth || next.ReadingTheme != state.preferences.ReadingTheme || next.HideFormatBar != state.preferences.HideFormatBar || next.BodyFont != state.preferences.BodyFont || next.BodyFontFamily != state.preferences.BodyFontFamily || next.CodeFontFamily != state.preferences.CodeFontFamily || next.CodeSize != state.preferences.CodeSize || next.TableAutoWidth != state.preferences.TableAutoWidth || next.CodeTabSize != state.preferences.CodeTabSize {
+		captureTableLayoutAnchor(state)
 	}
 	autoUpdateChanged := next.AutoUpdate != state.preferences.AutoUpdate
 	prevRawUpdateSource := state.preferences.UpdateSource
 	prevEffectiveSource := effectiveUpdateSource(state)
 	prevLabs := state.preferences.Labs
 	prevGhost := state.preferences.AIGhostText
+	if next.SidebarWidth != state.preferences.SidebarWidth {
+		state.chrome.sidebarWidth = float32(next.SidebarWidth)
+	}
 	state.preferences = next
+	state.retainSingleDocumentTabs()
 	state.syncLabsLifecycle(prevLabs, prevGhost)
 	syncNativeLocale(next.Language)
 	if channelChanged {
@@ -322,6 +332,11 @@ func (state *model) selectSettingsSection(section settingsSection) {
 	state.imageHost.closeForm()
 	state.sync.closeForm()
 	state.ai.closeAIMCPForm()
+	fontPickerOpen := state.settings.fontPicker.open
+	state.closeFontPicker()
+	if fontPickerOpen {
+		state.focusRequest = gfx.ID{}
+	}
 	state.settings = settingsPanel{section: section}
 	if section == settingsImageHost {
 		state.initImageHostForm()
@@ -406,7 +421,7 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}
 	canvas.HitWithOptions(settingsBackdropID, viewport, closeLabel, gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
 
-	sidebarWidth := min(float32(196), max(float32(182), viewport.Width*0.22))
+	sidebarWidth := min(float32(224), max(float32(198), viewport.Width*0.20))
 	canvas.Fill(ui.Rect{X: viewport.X, Y: viewport.Y, Width: sidebarWidth, Height: viewport.Height}, palette.sidebar)
 	canvas.Fill(ui.Rect{X: viewport.X + sidebarWidth, Y: viewport.Y, Width: 1, Height: viewport.Height}, softCardBorder(palette))
 
@@ -415,8 +430,8 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	local := state.local
 
 	// Quiet sidebar header clear of macOS traffic lights + subtle return button
-	view.canvas.DrawIcon(icons.MarkstackMark, ui.Rect{X: viewport.X + 14, Y: viewport.Y + topSafe + 7, Width: 15.5, Height: 15.5}, palette.inkSecondary)
-	view.label(local("墨栈设置", "Settings"), ui.Rect{X: viewport.X + 35, Y: viewport.Y + topSafe + 2, Width: sidebarWidth - 72, Height: 26}, 14.5, gfx.WeightSemibold, palette.ink)
+	view.canvas.DrawIcon(icons.MarkstackMark, ui.Rect{X: viewport.X + 16, Y: viewport.Y + topSafe + 6, Width: iconSizeMD, Height: iconSizeMD}, palette.inkSecondary)
+	view.label(local("墨栈设置", "Settings"), ui.Rect{X: viewport.X + 42, Y: viewport.Y + topSafe + 2, Width: sidebarWidth - 80, Height: 26}, 14.5, gfx.WeightSemibold, palette.ink)
 	backBtn := ui.Rect{X: viewport.X + sidebarWidth - 34, Y: viewport.Y + topSafe + 3, Width: 24, Height: 24}
 	if canDismiss && canvas.Hovered() == settingsBackID {
 		canvas.Rounded(backBtn, radiusSM, palette.hover)
@@ -500,9 +515,10 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		local("智能与版本", "SYSTEM"),
 	}
 	microH := palette.scaled(15)
-	navHeight := palette.scaled(26)
-	navStep := palette.scaled(27.5)
 	groupGap := palette.scaled(5)
+	navSpace := viewport.Height - 44 - (navY - viewport.Y) - 3*microH - 2*groupGap
+	navStep := min(palette.scaled(34), navSpace/float32(len(tabs)))
+	navHeight := min(palette.scaled(30), navStep-2)
 	searching := strings.TrimSpace(panel.search.String()) != ""
 	activeTab := tabs[0]
 	var prevGroup uint8 = 255
@@ -630,6 +646,7 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		view.paintLabs(content)
 	}
 	area.EndContent()
+	view.paintFontPicker(viewport)
 	if (panel.section == settingsAI || panel.section == settingsMCP) && state.ai.form != nil {
 		view.paintAIMCPPopover(viewport)
 	} else if panel.section == settingsSync && state.sync.form != nil {
@@ -669,6 +686,11 @@ func (panel *settingsPanel) scrollPointer(event gfx.PointerEvent) gfx.EventResul
 
 func (state *model) dismissSettings() {
 	if state.updates.installing {
+		return
+	}
+	state.cancelLanguagePreview()
+	if state.settings.fontPicker.open {
+		state.closeFontPicker()
 		return
 	}
 	if state.ai.form != nil && state.ai.form.openSelect != "" {

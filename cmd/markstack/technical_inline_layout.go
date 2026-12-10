@@ -32,7 +32,7 @@ type technicalRun struct {
 }
 
 func (run technicalRun) visibleLength() int {
-	if run.scene.Width > 0 {
+	if run.length > 0 {
 		return run.length
 	}
 	return len(run.text)
@@ -163,15 +163,19 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 	spanOffset := 0
 	for index := range spans {
 		span := &spans[index]
-		font := renderedSpanStyle(*span, style.Size)
+		font := renderedSpanStyle(*span, style.Size, style.Face)
 		if len(plain) > 0 {
 			font.Weight = max(font.Weight, plain[0].Weight)
 		}
 		if span.Style&markdown.Mono != 0 {
 			font = gfx.TextStyle{Size: style.Size, Mono: true, MonoFace: style.MonoFace}
+			if style.CodeSize > 0 {
+				font.Size = style.CodeSize
+			}
 		}
 		base := technicalRun{style: font, link: span.Link, strike: span.Style&markdown.Strike != 0, mono: span.Style&markdown.Mono != 0}
-		addText := func(value string, offset int, fallback bool, extended uint8, fgHex, bgHex string) {
+		addText := func(value string, offset int, fallback bool, extended uint8, fgHex, bgHex string, objectLength ...int) {
+			objectStart := offset
 			for value != "" {
 				character, length := utf8.DecodeRuneInString(value)
 				if character == '\n' {
@@ -210,11 +214,17 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 				}
 				if fallback {
 					run.style = gfx.TextStyle{Size: style.Size, Mono: true, MonoFace: style.MonoFace}
+					if style.CodeSize > 0 {
+						run.style.Size = style.CodeSize
+					}
 					run.mono = true
 				}
-				for _, row := range canvas.WrapRows(nil, piece, run.style.Size, run.style.Weight, max(1, lineLimit-inset)) {
+				for _, row := range canvas.WrapRowsStyle(nil, piece, run.style, max(1, lineLimit-inset)) {
 					run.text = piece[row.Start:row.End]
 					run.start = spanOffset + offset + row.Start
+					if len(objectLength) > 0 {
+						run.start, run.length = spanOffset+objectStart, objectLength[0]
+					}
 					run.bounds = ui.Rect{Width: canvas.TextWidthStyle(run.text, run.style), Height: height}
 					push(run, up, down)
 				}
@@ -240,9 +250,9 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 				}
 				continue
 			}
-			scene, err := mathrender.Layout(formula.body, float64(style.Size), nativeMeasure(canvas))
+			scene, err := mathrender.Layout(formula.body, float64(style.Size), nativeMeasure(canvas, style.Face))
 			if err != nil {
-				addText(span.Text[from:position]+" [不支持的公式]", from, true, 0, "", "")
+				addText(span.Text[from:position]+" [不支持的公式]", from, true, 0, "", "", formula.length)
 				continue
 			}
 			scale := vectorFit(scene, width-inset)
@@ -328,7 +338,9 @@ func paintTechnicalInline(canvas *gfx.Canvas, runs []technicalRun, paint compone
 		if selectText && paint.Look.Selection.Alpha > 0 {
 			from := max(0, min(paint.Selection.Anchor, paint.Selection.Focus)-run.start)
 			to := min(len(run.text), max(paint.Selection.Anchor, paint.Selection.Focus)-run.start)
-			if from < to {
+			if run.length > 0 && min(paint.Selection.Anchor, paint.Selection.Focus) < run.start+run.length && max(paint.Selection.Anchor, paint.Selection.Focus) > run.start {
+				canvas.Fill(bounds, paint.Look.Selection)
+			} else if run.length == 0 && from < to {
 				for _, span := range canvas.TextSelectionStyle(nil, run.text, run.style, from, to) {
 					canvas.Fill(ui.Rect{X: bounds.X + span.X, Y: paint.Y + run.rowTop, Width: span.Width, Height: run.rowHeight}, paint.Look.Selection)
 				}
@@ -365,7 +377,7 @@ func (state *model) activateTechnicalPreview(index int) gfx.EventResult {
 }
 
 func canMergeTechnicalRuns(prev, cur *technicalRun) bool {
-	if prev.scene.Width > 0 || cur.scene.Width > 0 || prev.text == "" || cur.text == "" {
+	if prev.length > 0 || cur.length > 0 || prev.text == "" || cur.text == "" {
 		return false
 	}
 	if prev.start+len(prev.text) != cur.start {

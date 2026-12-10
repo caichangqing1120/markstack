@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -137,10 +136,14 @@ func AuditVaultHealth(ctx context.Context, root string) (VaultHealthReport, erro
 			continue
 		}
 		rawBytes, readErr := rootHandle.ReadFile(rel)
-		if readErr != nil || bytes.IndexByte(rawBytes, 0) >= 0 {
+		if readErr != nil {
 			continue
 		}
-		src := string(bytes.TrimPrefix(rawBytes, utf8BOM))
+		decoded, decodeErr := DecodeText(rawBytes)
+		if decodeErr != nil {
+			continue
+		}
+		src := decoded.Text
 		relSlash := filepath.ToSlash(rel)
 
 		if fmLine, fmMsg, bad := checkFrontmatterAnomaly(src); bad {
@@ -220,7 +223,9 @@ func AuditVaultHealth(ctx context.Context, root string) (VaultHealthReport, erro
 				continue
 			}
 			if raw, err := rootHandle.ReadFile(mhRel); err == nil {
-				markRichHTMLImageRefs(strings.ToLower(string(raw)), imgByBase, presentExts, maxBaseLen, referencedImages)
+				if decoded, decodeErr := DecodeText(raw); decodeErr == nil {
+					markRichHTMLImageRefs(strings.ToLower(decoded.Text), imgByBase, presentExts, maxBaseLen, referencedImages)
+				}
 			}
 		}
 	}
@@ -302,7 +307,11 @@ func ConvertWorkspaceRichHTMLToMarkdown(root string) ([]string, error) {
 		if readErr != nil {
 			continue
 		}
-		htmlStr := string(bytes.TrimPrefix(raw, utf8BOM))
+		decoded, decodeErr := DecodeText(raw)
+		if decodeErr != nil {
+			continue
+		}
+		htmlStr := decoded.Text
 		mdText, ok := htmltomd.Convert(htmlStr)
 		if !ok {
 			mdText = strings.TrimSpace(stripTagsFallback(htmlStr))

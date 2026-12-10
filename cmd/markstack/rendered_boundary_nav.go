@@ -35,7 +35,7 @@ func (state *model) enterRenderedBlock(index int, atEnd bool) gfx.EventResult {
 			state.historyReveal = true
 			return result
 		}
-		if cardResult, selected := state.selectRenderedCard(index); selected {
+		if cardResult, selected := selectRenderedCard(state, index); selected {
 			return cardResult
 		}
 		return result
@@ -45,7 +45,7 @@ func (state *model) enterRenderedBlock(index int, atEnd bool) gfx.EventResult {
 			if atEnd {
 				offset = cellCount - 1
 			}
-			result := state.activateTableCell(cellBase + offset)
+			result := activateTableCell(state, cellBase+offset)
 			if state.table.active && state.table.input != nil {
 				pos := 0
 				if atEnd {
@@ -55,13 +55,13 @@ func (state *model) enterRenderedBlock(index int, atEnd bool) gfx.EventResult {
 				return result
 			}
 		}
-		if cardResult, selected := state.selectRenderedCard(index); selected {
+		if cardResult, selected := selectRenderedCard(state, index); selected {
 			return cardResult
 		}
 		return gfx.EventResult{}
 	}
-	if _, atomic := state.renderedAtomicRange(index); atomic {
-		if cardResult, selected := state.selectRenderedCard(index); selected {
+	if _, atomic := renderedAtomicRange(state, index); atomic {
+		if cardResult, selected := selectRenderedCard(state, index); selected {
 			return cardResult
 		}
 	}
@@ -200,7 +200,7 @@ func (state *model) moveTableBoundary(event gfx.KeyEvent) gfx.EventResult {
 		if index < 0 || index >= len(grid.rows)*grid.columns {
 			return gfx.EventResult{Handled: true, Focus: tableInputID}
 		}
-		result := state.activateTableCell(index)
+		result := activateTableCell(state, index)
 		if event.Key == gfx.KeyRight || event.Key == gfx.KeyDown {
 			state.table.input.MoveTo(0, false)
 		}
@@ -224,7 +224,7 @@ func (state *model) moveTableBoundary(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	activateCellAt := func(cellIdx int, atEnd bool) gfx.EventResult {
-		res := state.activateTableCell(cellBase + cellIdx)
+		res := activateTableCell(state, cellBase+cellIdx)
 		if state.table.active && state.table.input != nil {
 			p := 0
 			if atEnd {

@@ -31,6 +31,7 @@ const (
 
 const (
 	cmdIDFileNew                  commandID = "file.new"
+	cmdIDFileNewWindow            commandID = "file.new_window"
 	cmdIDFileDailyNote            commandID = "file.daily_note"
 	cmdIDFileTemplateNote         commandID = "file.template_note"
 	cmdIDFileTemplateProposal     commandID = "file.template_proposal"
@@ -41,9 +42,12 @@ const (
 	cmdIDFileOpen                 commandID = "file.open"
 	cmdIDFileOpenRecent           commandID = "file.open_recent"
 	cmdIDFileLocalHistory         commandID = "file.local_history"
+	cmdIDFileEncoding             commandID = "file.encoding"
+	cmdIDFileRetryBackup          commandID = "file.retry_backup"
 	cmdIDFileSave                 commandID = "file.save"
 	cmdIDFileSaveAs               commandID = "file.save_as"
 	cmdIDFileExportPDF            commandID = "file.export_pdf"
+	cmdIDFilePrintPreview         commandID = "file.print_preview"
 	cmdIDFileExportDOCX           commandID = "file.export_docx"
 	cmdIDFileManuscriptBinder     commandID = "file.manuscript_binder"
 	cmdIDFileImportCSV            commandID = "file.import_csv"
@@ -170,11 +174,15 @@ const (
 	cmdIDFormatInlineCode       commandID = "format.inline_code"
 	cmdIDFormatInlineMath       commandID = "format.inline_math"
 	cmdIDFormatHighlight        commandID = "format.highlight"
+	cmdIDFormatForegroundColor  commandID = "format.foreground_color"
+	cmdIDFormatBackgroundColor  commandID = "format.background_color"
+	cmdIDFormatClearColors      commandID = "format.clear_colors"
 	cmdIDFormatSuperscript      commandID = "format.superscript"
 	cmdIDFormatSubscript        commandID = "format.subscript"
 	cmdIDFormatLink             commandID = "format.link"
 	cmdIDFormatImage            commandID = "format.image"
 	cmdIDFormatPasteAsMarkdown  commandID = "format.paste_as_markdown"
+	cmdIDFormatPastePlain       commandID = "format.paste_plain"
 	cmdIDFormatClear            commandID = "format.clear"
 
 	cmdIDTableRowAbove     commandID = "table.row_above"
@@ -438,6 +446,17 @@ func buildCommandSpecCatalog() []commandSpec {
 			run:  func(r commandRegistry) { r.state.openRecentPanel() },
 		},
 		{
+			id:   cmdIDFileNewWindow,
+			zh:   "新窗口",
+			en:   "New Window",
+			icon: icons.FileText,
+			run: func(r commandRegistry) {
+				if err := r.state.openNewEmptyWindow(); err != nil {
+					r.state.message = err.Error()
+				}
+			},
+		},
+		{
 			id:        cmdIDFileLocalHistory,
 			zh:        "本地历史版本…",
 			en:        "Local Version History…",
@@ -457,6 +476,23 @@ func buildCommandSpecCatalog() []commandSpec {
 			runMenu: func(r commandRegistry) { r.state.saveFromFileMenu(false) },
 		},
 		{
+			id:   cmdIDFileEncoding,
+			zh:   "文档编码与换行…",
+			en:   "Document Encoding and Line Endings…",
+			icon: icons.Pilcrow,
+			run:  func(r commandRegistry) { r.state.openDocumentEncoding() },
+		},
+		{
+			id:   cmdIDFileRetryBackup,
+			zh:   "重试草稿备份",
+			en:   "Retry Draft Backup",
+			icon: icons.RefreshCw,
+			enabled: func(r commandRegistry) bool {
+				return r.state.persistence.recoveryWriter != nil && !r.state.persistence.recoveryWriter.Pending()
+			},
+			run: func(r commandRegistry) { r.state.retryBackupFromUI() },
+		},
+		{
 			id:      cmdIDFileSaveAs,
 			zh:      "另存为…",
 			en:      "Save As…",
@@ -468,6 +504,14 @@ func buildCommandSpecCatalog() []commandSpec {
 		},
 
 		// Export & Publish
+		{
+			id: cmdIDFilePrintPreview,
+			zh: "打印预览…", en: "Print Preview…",
+			icon:    icons.Printer,
+			enabled: commandRegistry.canExport,
+			run:     func(r commandRegistry) { startPrintPreview(r.state) },
+			runMenu: func(r commandRegistry) { r.state.runFileMenuEditingAction(func() { startPrintPreview(r.state) }) },
+		},
 		{
 			id:        cmdIDFileExportPDF,
 			zh:        "导出 PDF…",
@@ -906,7 +950,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			zh:     "文内查找…",
 			en:     "Find in Document…",
 			action: keybindings.SearchDocument,
-			run:    func(r commandRegistry) { r.state.openDocumentFind() },
+			run:    func(r commandRegistry) { openDocumentFind(r.state) },
 		},
 		{
 			id:        cmdIDSearchWorkspace,
@@ -1030,6 +1074,9 @@ func buildCommandSpecCatalog() []commandSpec {
 		formatSpec(cmdIDFormatInlineCode, "行内代码", "Inline Code", cmdInlineCode),
 		formatSpec(cmdIDFormatInlineMath, "行内公式 ($…$)", "Inline Math ($…$)", cmdInlineMath),
 		formatSpec(cmdIDFormatHighlight, "高亮 (==…==)", "Highlight (==…==)", cmdHighlight),
+		{id: cmdIDFormatForegroundColor, zh: "文字颜色", en: "Text color", icon: icons.Type, enabled: commandRegistry.canColorSelection, run: func(r commandRegistry) { openForegroundColor(r.state) }},
+		{id: cmdIDFormatBackgroundColor, zh: "背景颜色", en: "Background color", icon: icons.Highlighter, enabled: commandRegistry.canColorSelection, run: func(r commandRegistry) { openBackgroundColor(r.state) }},
+		{id: cmdIDFormatClearColors, zh: "清除颜色", en: "Clear colors", icon: icons.Eraser, enabled: commandRegistry.canColorSelection, run: func(r commandRegistry) { clearSelectionColors(r.state) }},
 		formatSpec(cmdIDFormatSuperscript, "上标", "Superscript", cmdSuperscript),
 		formatSpec(cmdIDFormatSubscript, "下标", "Subscript", cmdSubscript),
 		formatSpec(cmdIDFormatLink, "超链接", "Link", cmdLink),
@@ -1040,6 +1087,15 @@ func buildCommandSpecCatalog() []commandSpec {
 			en:      "Paste as Markdown",
 			enabled: commandRegistry.canFormat,
 			run:     func(r commandRegistry) { _ = r.state.pasteClipboardAsMarkdown() },
+		},
+		{
+			id:      cmdIDFormatPastePlain,
+			zh:      "粘贴纯文本",
+			en:      "Paste as Plain Text",
+			action:  keybindings.PastePlain,
+			icon:    icons.FileInput,
+			enabled: commandRegistry.canPastePlain,
+			run:     func(r commandRegistry) { _ = pasteClipboardPlain(r.state) },
 		},
 		formatSpec(cmdIDFormatClear, "清除格式", "Clear Formatting", cmdClear),
 
@@ -1061,7 +1117,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			paletteZh: "表格：格式化",
 			paletteEn: "Table: Format",
 			enabled:   commandRegistry.canEditTable,
-			run:       func(r commandRegistry) { r.state.applyTableAction(markdownedit.TableFormat, false) },
+			run:       func(r commandRegistry) { applyTableAction(r.state, markdownedit.TableFormat, false) },
 			runMenu:   func(r commandRegistry) { r.runFormatTableAction(markdownedit.TableFormat) },
 		},
 		{
@@ -1071,7 +1127,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			paletteZh: "表格：复制当前行",
 			paletteEn: "Table: Duplicate Row",
 			enabled:   commandRegistry.canEditTable,
-			run:       func(r commandRegistry) { r.state.applyTableAction(markdownedit.RowDuplicate, false) },
+			run:       func(r commandRegistry) { applyTableAction(r.state, markdownedit.RowDuplicate, false) },
 		},
 		{
 			id:        cmdIDTableRowMoveUp,
@@ -1080,7 +1136,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			paletteZh: "表格：上移当前行",
 			paletteEn: "Table: Move Row Up",
 			enabled:   commandRegistry.canEditTable,
-			run:       func(r commandRegistry) { r.state.applyTableAction(markdownedit.RowMoveUp, false) },
+			run:       func(r commandRegistry) { applyTableAction(r.state, markdownedit.RowMoveUp, false) },
 		},
 		{
 			id:        cmdIDTableRowMoveDown,
@@ -1089,7 +1145,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			paletteZh: "表格：下移当前行",
 			paletteEn: "Table: Move Row Down",
 			enabled:   commandRegistry.canEditTable,
-			run:       func(r commandRegistry) { r.state.applyTableAction(markdownedit.RowMoveDown, false) },
+			run:       func(r commandRegistry) { applyTableAction(r.state, markdownedit.RowMoveDown, false) },
 		},
 		tableActionSpec(cmdIDTableSortAsc, "按当前列升序排序", "Sort Column Ascending", "表格：按当前列升序排序", "Table: Sort Column Ascending", markdownedit.ColumnSortAsc),
 		tableActionSpec(cmdIDTableSortDesc, "按当前列降序排序", "Sort Column Descending", "表格：按当前列降序排序", "Table: Sort Column Descending", markdownedit.ColumnSortDesc),
@@ -1389,6 +1445,11 @@ func (r commandRegistry) canFormat() bool {
 	return r.state.canFormatMarkdown()
 }
 
+func (r commandRegistry) canColorSelection() bool {
+	_, _, ok := selectionColorSourceSelection(r.state)
+	return ok
+}
+
 func (r commandRegistry) canEditTable() bool {
 	if _, ok := r.state.csvBinding(r.state.session.Current()); ok {
 		return r.state.table.active && r.state.mode == renderedMode
@@ -1479,7 +1540,8 @@ func (r commandRegistry) disableGhostText() {
 
 func (r commandRegistry) registerFileAssociations() {
 	if err := registerOSFileAssociations(); err != nil {
-		r.state.showToast("文件关联失败："+err.Error(), "Association failed: "+err.Error())
+		message := r.state.local("文件关联失败：", "Association failed: ") + err.Error()
+		r.state.showToast(message, message)
 		return
 	}
 	r.state.showToast("已注册当前用户 .md / .csv 打开方式", "Registered .md / .csv file associations")
@@ -1512,14 +1574,14 @@ func (r commandRegistry) formatTableCell(context formatContext) (row, column int
 func (r commandRegistry) runFormatTableAction(action markdownedit.TableAction) {
 	state := r.state
 	if _, ok := state.csvBinding(state.session.Current()); ok {
-		state.focusRequest = state.applyTableAction(action, false).Focus
+		state.focusRequest = applyTableAction(state, action, false).Focus
 		return
 	}
 	if !state.canFormatMarkdown() || state.refuseComposingFormat() {
 		return
 	}
 	if state.mode == renderedMode && state.table.active {
-		state.focusRequest = state.applyTableAction(action, false).Focus
+		state.focusRequest = applyTableAction(state, action, false).Focus
 		return
 	}
 	context := state.formatContext()

@@ -156,10 +156,11 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 		if err != nil {
 			return err
 		}
-		if !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+		decoded, decodeErr := DecodeText(raw)
+		if decodeErr != nil {
 			return nil
 		}
-		content := bytes.TrimPrefix(raw, utf8BOM)
+		content := []byte(decoded.Text)
 		if structured.HasFilters() && !MatchesMetadataFilters(relative, name, content, structured) {
 			return nil
 		}

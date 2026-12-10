@@ -116,10 +116,14 @@ func BuildVaultGraph(root, focusAbsPath string, maxHops int, includeTags bool) (
 			return nil
 		}
 		rawBytes, readErr := rootHandle.ReadFile(rel)
-		if readErr != nil || bytes.IndexByte(rawBytes, 0) >= 0 {
+		if readErr != nil {
 			return nil
 		}
-		cleanBytes := bytes.TrimPrefix(rawBytes, utf8BOM)
+		decoded, decodeErr := DecodeText(rawBytes)
+		if decodeErr != nil {
+			return nil
+		}
+		cleanBytes := []byte(decoded.Text)
 		title, tagSet := extractNoteMetadata(name, cleanBytes)
 		if strings.TrimSpace(title) == "" {
 			title = strings.TrimSuffix(name, filepath.Ext(name))

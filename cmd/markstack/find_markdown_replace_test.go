@@ -187,17 +187,17 @@ func TestMarkdownRenderedReplaceHandlesMarkerCrossingAndCompositionGuard(t *test
 		t.Fatal(err)
 	}
 	// Replace while IME composition is active must be rejected cleanly.
-	state.openDocumentFind()
+	openDocumentFind(state)
 	state.find.editor.Insert("bold")
 	state.find.replaceEditor.Insert("plain")
-	state.syncDocumentFind()
-	state.replaceDocumentMatches(false)
+	syncDocumentFind(state)
+	replaceDocumentMatches(state, false)
 	if state.session.Current().Text() != source {
 		t.Fatalf("composition guard failed during rendered replace: %q", state.session.Current().Text())
 	}
 	state.rich.input.CancelComposition()
 	state.rich = renderedEditor{}
-	state.syncDocumentFind()
+	syncDocumentFind(state)
 	if len(state.find.matches) != 1 {
 		t.Fatalf("marker-crossing match missing: %v", state.find.matches)
 	}
@@ -211,7 +211,7 @@ func TestMarkdownRenderedReplaceHandlesMarkerCrossingAndCompositionGuard(t *test
 		t.Fatalf("marker-crossing rendered replace = %q, want %q", got, want)
 	}
 	// Verify source Tab indentation helper remains unaffected on Markdown vs CodeKind.
-	if state.sourceIndentAvailable() {
+	if sourceIndentAvailable(state) {
 		t.Fatal("rendered markdown reported sourceIndentAvailable() == true")
 	}
 	// Selection-only scope works in renderedMode.
@@ -231,7 +231,7 @@ func TestMarkdownRenderedReplaceHandlesMarkerCrossingAndCompositionGuard(t *test
 	}
 	state.rich = renderedEditor{}
 	clickID(t, driver, findDocumentID)
-	if !state.documentReplaceAvailable() || state.find.scope.Start != 0 || state.find.scope.End != len("Alpha one") {
+	if !documentReplaceAvailable(state) || state.find.scope.Start != 0 || state.find.scope.End != len("Alpha one") {
 		t.Fatalf("rendered selection scope = %+v", state.find.scope)
 	}
 	if err := driver.Type("Alpha"); err != nil {

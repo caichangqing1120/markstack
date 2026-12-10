@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
+	"markstack/internal/editing"
 	"markstack/internal/workspace"
 )
 
@@ -17,7 +18,51 @@ type Patch struct {
 	Text       string
 }
 
-var ErrNewlineMismatch = errors.New("replacement must use the document's newline")
+var ErrNewlineMismatch = editing.ErrNewlineMismatch
+
+// ApplySourceSliceEdits preserves proven raw source bytes (including mixed line
+// endings) while keeping new text under the ordinary newline contract. The
+// in-memory baseline is checked before changing native selection or history;
+// Save continues to own the existing on-disk revision/conflict gate.
+func (document *Document) ApplySourceSliceEdits(expectedSource string, edits []editing.SourceSliceEdit, before, after text.Range) error {
+	if document.ReadOnly() {
+		return workspace.ErrReadOnlyPreview
+	}
+	if document.Kind != workspace.MarkdownKind {
+		return errors.New("source-slice edits require a Markdown document")
+	}
+	if document.Composing() {
+		return ErrCompositionPending
+	}
+	value := document.Text()
+	if expectedSource != value {
+		return errors.New("source changed since the edit was prepared")
+	}
+	next, err := editing.MaterializeSourceSliceEdits(value, edits, document.Newline(), workspace.MaxDocumentSize)
+	if errors.Is(err, editing.ErrSourceTooLarge) {
+		return workspace.ErrDocumentTooLarge
+	}
+	if err != nil {
+		return err
+	}
+	if !document.FitsSavedSize(len(next)) {
+		return workspace.ErrDocumentTooLarge
+	}
+	patches := make([]Patch, 0, len(edits))
+	delta := 0
+	for _, edit := range edits {
+		size := 0
+		for _, fragment := range edit.Fragments {
+			size += fragment.End - fragment.Start + len(fragment.Suffix)
+		}
+		start := edit.Start + delta
+		patches = append(patches, Patch{Start: edit.Start, End: edit.End, Text: next[start : start+size]})
+		delta += size - (edit.End - edit.Start)
+	}
+	return document.applyEncodedSourceSliceEdits(value, edits, func() error {
+		return document.applyNativeBytePatches(value, patches, before, after)
+	})
+}
 
 func normalizedNewlines(value, newline string) string {
 	value = strings.ReplaceAll(strings.ReplaceAll(value, "\r\n", "\n"), "\r", "\n")
@@ -48,24 +93,30 @@ func (document *Document) ApplyPatches(patches []Patch, before, after text.Range
 	if !utf8.ValidString(value) {
 		return errors.New("invalid UTF-8 source")
 	}
+	for _, patch := range patches {
+		if patch.Text != normalizedNewlines(patch.Text, document.Newline()) {
+			return ErrNewlineMismatch
+		}
+	}
+	return document.applyNativeBytePatches(value, patches, before, after)
+}
+
+// Both entry points have established their replacement provenance/newline
+// policy. Native range validation, no-op handling and the single Undo commit
+// stay identical to ordinary source patches.
+func (document *Document) applyNativeBytePatches(value string, patches []Patch, before, after text.Range) error {
 	count := document.Editor.RuneCount()
 	if min(before.Start, before.End) < 0 || max(before.Start, before.End) > count {
 		return errors.New("invalid source selection")
 	}
 	edits := make([]text.Replacement, 0, len(patches))
-	previousStart, previousEnd, position, runes := -1, -1, 0, 0
+	previousStart, previousEnd := -1, -1
 	for index, patch := range patches {
 		if patch.End < patch.Start || !sourceBoundary(value, patch.Start) || !sourceBoundary(value, patch.End) ||
 			!utf8.ValidString(patch.Text) || patch.Start <= previousStart || patch.Start < previousEnd {
 			return fmt.Errorf("invalid UTF-8 or overlapping patch at index %d", index)
 		}
-		if patch.Text != normalizedNewlines(patch.Text, document.Newline()) {
-			return ErrNewlineMismatch
-		}
-		runes += utf8.RuneCountInString(value[position:patch.Start])
-		end := runes + utf8.RuneCountInString(value[patch.Start:patch.End])
-		edits = append(edits, text.Replacement{Range: text.Range{Start: runes, End: end}, Text: patch.Text})
-		position, runes = patch.End, end
+		edits = append(edits, text.Replacement{Range: text.Range{Start: document.Editor.RuneIndex(patch.Start), End: document.Editor.RuneIndex(patch.End)}, Text: patch.Text})
 		previousStart, previousEnd = patch.Start, patch.End
 	}
 	options := text.ReplaceRangesOptions{AfterSelection: &after}
@@ -113,7 +164,7 @@ func (document *Document) ApplyTypingPatch(patch Patch, command ...TypingOperati
 	if source[patch.Start:patch.End] == patch.Text {
 		return nil
 	}
-	before := text.Range{Start: utf8.RuneCountInString(source[:patch.Start]), End: utf8.RuneCountInString(source[:patch.End])}
+	before := text.Range{Start: document.Editor.RuneIndex(patch.Start), End: document.Editor.RuneIndex(patch.End)}
 	deletion := TypingInsert
 	if len(command) > 0 && patch.Text == "" {
 		deletion = command[0]

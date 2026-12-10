@@ -167,7 +167,7 @@ func TestOverlayEscapePriorityCoreStack(t *testing.T) {
 	state.mode = editMode
 
 	// Open tabRename, itemMenu, settings (with active search query), recent, and find together.
-	state.openDocumentFind()
+	openDocumentFind(state)
 	if !state.find.open {
 		t.Fatal("expected document find bar to be open")
 	}

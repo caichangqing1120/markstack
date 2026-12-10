@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -10,63 +11,75 @@ import (
 	"maps"
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
+	"markstack/internal/secrets"
 	"slices"
 	"strconv"
 	"strings"
 )
 
 var (
-	mcpServerEnabledID   = controlTree.ID(page, "mcp-server-enabled")
-	mcpAllowWriteID      = controlTree.ID(page, "mcp-allow-write")
-	mcpServerPortID      = controlTree.ID(page, "mcp-server-port")
-	mcpSaveID            = controlTree.ID(page, "mcp-save")
-	mcpCopyID            = controlTree.ID(page, "mcp-copy-stdio")
-	mcpCopyHTTPID        = controlTree.ID(page, "mcp-copy-http")
-	mcpClientSelectID    = controlTree.ID(page, "mcp-client-select")
-	mcpResetTokenID      = controlTree.ID(page, "mcp-reset-token")
-	aiDisableID          = controlTree.ID(page, "ai-disable")
-	aiProviderSelectID   = controlTree.ID(page, "ai-provider-select")
-	aiProtocolSelectID   = controlTree.ID(page, "ai-protocol-select")
-	aiAdvancedToggleID   = controlTree.ID(page, "ai-advanced-toggle")
-	aiSelectScrollbarID  = controlTree.ID(page, "ai-select-scrollbar")
-	aiProviderNameID     = controlTree.ID(page, "ai-provider-name")
-	aiBaseURLID          = controlTree.ID(page, "ai-base-url")
-	aiModelID            = controlTree.ID(page, "ai-model")
-	aiModelApplyID       = controlTree.ID(page, "ai-model-apply")
-	aiAPIKeyID           = controlTree.ID(page, "ai-api-key")
-	aiCLIPathID          = controlTree.ID(page, "ai-cli-path")
-	aiCLIEnvID           = controlTree.ID(page, "ai-cli-env")
-	aiHeadersID          = controlTree.ID(page, "ai-headers")
-	aiSaveID             = controlTree.ID(page, "ai-save")
-	aiTestID             = controlTree.ID(page, "ai-test")
-	aiSubviewBackID      = controlTree.ID(page, "ai-subview-back")
-	aiFormCancelID       = controlTree.ID(page, "ai-form-cancel")
-	aiModelFetchID       = controlTree.ID(page, "ai-model-fetch")
-	aiModelSearchID      = controlTree.ID(page, "ai-model-search")
-	aiModelPrevID        = controlTree.ID(page, "ai-model-prev")
-	aiModelNextID        = controlTree.ID(page, "ai-model-next")
-	aiProfileAddID       = controlTree.ID(page, "ai-profile-add")
-	aiProfileUseIDs      = controlTree.Sub(page, controlTree.Name("ai-profile-use"))
-	aiProfileEditIDs     = controlTree.Sub(page, controlTree.Name("ai-profile-edit"))
-	aiProfileDeleteIDs   = controlTree.Sub(page, controlTree.Name("ai-profile-delete"))
-	aiModelRowIDs        = controlTree.Sub(page, controlTree.Name("ai-model-choice"))
-	aiAuthIDs            = controlTree.Sub(page, controlTree.Name("ai-auth"))
-	aiSelectBackdropID   = controlTree.ID(page, "ai-select-backdrop")
-	aiSelectOptionIDs    = controlTree.Sub(page, controlTree.Name("ai-select-option"))
-	mcpExternalOpenAddID = controlTree.ID(page, "mcp-external-open-add")
-	mcpExternalAdvID     = controlTree.ID(page, "mcp-external-advanced")
-	mcpExternalStdioID   = controlTree.ID(page, "mcp-external-stdio")
-	mcpExternalHTTPID    = controlTree.ID(page, "mcp-external-http")
-	mcpExternalNameID    = controlTree.ID(page, "mcp-external-name")
-	mcpExternalTargetID  = controlTree.ID(page, "mcp-external-target")
-	mcpExternalArgsID    = controlTree.ID(page, "mcp-external-args")
-	mcpExternalTokenID   = controlTree.ID(page, "mcp-external-token")
-	mcpExternalEnvID     = controlTree.ID(page, "mcp-external-env")
-	mcpExternalHeadersID = controlTree.ID(page, "mcp-external-headers")
-	mcpExternalAddID     = controlTree.ID(page, "mcp-external-add")
-	mcpExternalSwitch    = controlTree.Sub(page, controlTree.Name("mcp-external-switch"))
-	mcpExternalDelete    = controlTree.Sub(page, controlTree.Name("mcp-external-delete"))
-	mcpExternalTest      = controlTree.Sub(page, controlTree.Name("mcp-external-test"))
+	mcpServerEnabledID      = controlTree.ID(page, "mcp-server-enabled")
+	mcpAllowWriteID         = controlTree.ID(page, "mcp-allow-write")
+	mcpServerPortID         = controlTree.ID(page, "mcp-server-port")
+	mcpSaveID               = controlTree.ID(page, "mcp-save")
+	mcpCopyID               = controlTree.ID(page, "mcp-copy-stdio")
+	mcpCopyHTTPID           = controlTree.ID(page, "mcp-copy-http")
+	mcpClientSelectID       = controlTree.ID(page, "mcp-client-select")
+	mcpResetTokenID         = controlTree.ID(page, "mcp-reset-token")
+	aiDisableID             = controlTree.ID(page, "ai-disable")
+	aiProviderSelectID      = controlTree.ID(page, "ai-provider-select")
+	aiProtocolSelectID      = controlTree.ID(page, "ai-protocol-select")
+	aiAdvancedToggleID      = controlTree.ID(page, "ai-advanced-toggle")
+	aiSelectScrollbarID     = controlTree.ID(page, "ai-select-scrollbar")
+	aiProviderNameID        = controlTree.ID(page, "ai-provider-name")
+	aiBaseURLID             = controlTree.ID(page, "ai-base-url")
+	aiModelID               = controlTree.ID(page, "ai-model")
+	aiModelApplyID          = controlTree.ID(page, "ai-model-apply")
+	aiFastModelID           = controlTree.ID(page, "ai-fast-model")
+	aiFastModelApplyID      = controlTree.ID(page, "ai-fast-model-apply")
+	aiSystemPromptID        = controlTree.ID(page, "ai-system-prompt")
+	aiGenerationSaveID      = controlTree.ID(page, "ai-generation-save")
+	aiGenerationCancelID    = controlTree.ID(page, "ai-generation-cancel")
+	aiGenerationDefaultsID  = controlTree.ID(page, "ai-generation-defaults")
+	aiTemperaturePreciseID  = controlTree.ID(page, "ai-temperature-precise")
+	aiTemperatureBalancedID = controlTree.ID(page, "ai-temperature-balanced")
+	aiTemperatureCreativeID = controlTree.ID(page, "ai-temperature-creative")
+	aiSendEnterID           = controlTree.ID(page, "ai-send-enter")
+	aiSendPrimaryEnterID    = controlTree.ID(page, "ai-send-primary-enter")
+	aiAPIKeyID              = controlTree.ID(page, "ai-api-key")
+	aiCLIPathID             = controlTree.ID(page, "ai-cli-path")
+	aiCLIEnvID              = controlTree.ID(page, "ai-cli-env")
+	aiHeadersID             = controlTree.ID(page, "ai-headers")
+	aiSaveID                = controlTree.ID(page, "ai-save")
+	aiTestID                = controlTree.ID(page, "ai-test")
+	aiSubviewBackID         = controlTree.ID(page, "ai-subview-back")
+	aiFormCancelID          = controlTree.ID(page, "ai-form-cancel")
+	aiModelFetchID          = controlTree.ID(page, "ai-model-fetch")
+	aiModelSearchID         = controlTree.ID(page, "ai-model-search")
+	aiModelPrevID           = controlTree.ID(page, "ai-model-prev")
+	aiModelNextID           = controlTree.ID(page, "ai-model-next")
+	aiProfileAddID          = controlTree.ID(page, "ai-profile-add")
+	aiProfileUseIDs         = controlTree.Sub(page, controlTree.Name("ai-profile-use"))
+	aiProfileEditIDs        = controlTree.Sub(page, controlTree.Name("ai-profile-edit"))
+	aiProfileDeleteIDs      = controlTree.Sub(page, controlTree.Name("ai-profile-delete"))
+	aiModelRowIDs           = controlTree.Sub(page, controlTree.Name("ai-model-choice"))
+	aiAuthIDs               = controlTree.Sub(page, controlTree.Name("ai-auth"))
+	aiSelectBackdropID      = controlTree.ID(page, "ai-select-backdrop")
+	aiSelectOptionIDs       = controlTree.Sub(page, controlTree.Name("ai-select-option"))
+	mcpExternalOpenAddID    = controlTree.ID(page, "mcp-external-open-add")
+	mcpExternalAdvID        = controlTree.ID(page, "mcp-external-advanced")
+	mcpExternalStdioID      = controlTree.ID(page, "mcp-external-stdio")
+	mcpExternalHTTPID       = controlTree.ID(page, "mcp-external-http")
+	mcpExternalNameID       = controlTree.ID(page, "mcp-external-name")
+	mcpExternalTargetID     = controlTree.ID(page, "mcp-external-target")
+	mcpExternalArgsID       = controlTree.ID(page, "mcp-external-args")
+	mcpExternalTokenID      = controlTree.ID(page, "mcp-external-token")
+	mcpExternalEnvID        = controlTree.ID(page, "mcp-external-env")
+	mcpExternalHeadersID    = controlTree.ID(page, "mcp-external-headers")
+	mcpExternalAddID        = controlTree.ID(page, "mcp-external-add")
+	mcpExternalSwitch       = controlTree.Sub(page, controlTree.Name("mcp-external-switch"))
+	mcpExternalDelete       = controlTree.Sub(page, controlTree.Name("mcp-external-delete"))
+	mcpExternalTest         = controlTree.Sub(page, controlTree.Name("mcp-external-test"))
 )
 
 const (
@@ -111,6 +124,7 @@ type aiMCPForm struct {
 
 	// Provider editor draft state
 	provider        string
+	temperature     float64
 	preset          string
 	protocol        string
 	auth            string
@@ -149,6 +163,7 @@ func (ctrl aiController) initAIMCPForm() {
 		serverEnabled: cfg.ServerEnabled,
 		allowWrite:    cfg.ServerAllowWrite,
 		clientTarget:  clientTarget,
+		temperature:   cfg.Temperature,
 		transport:     "stdio",
 		fields:        make(map[gfx.ID]*app.TextInput),
 	}
@@ -162,6 +177,8 @@ func (ctrl aiController) initAIMCPForm() {
 		mcpExternalHeadersID: "",
 		aiModelSearchID:      "",
 		aiModelID:            cfg.Model,
+		aiFastModelID:        cfg.FastModel,
+		aiSystemPromptID:     cfg.SystemPrompt,
 		aiProviderNameID:     "",
 		aiBaseURLID:          "",
 		aiAPIKeyID:           "",
@@ -172,7 +189,10 @@ func (ctrl aiController) initAIMCPForm() {
 		form.setField(id, value)
 	}
 	if ctrl.state.ai.loadErr != nil {
-		form.feedback = aiclient.RedactError(ctrl.state.ai.loadErr)
+		form.feedback = credentialFailureText(ctrl.state.local, ctrl.state.ai.loadErr)
+		if form.feedback == "" {
+			form.feedback = aiclient.RedactError(ctrl.state.ai.loadErr)
+		}
 	}
 	ctrl.state.ai.form = form
 	if ctrl.state.settings.section == settingsAI && aiclient.IsCLIProvider(cfg.Provider) {
@@ -205,6 +225,7 @@ func (ctrl aiController) closeAIMCPSubview() {
 	ctrl.state.settings.scroll = 0
 	ctrl.resetAITestOnly()
 	form.setField(aiModelID, ctrl.state.ai.config.Model)
+	form.setField(aiFastModelID, ctrl.state.ai.config.FastModel)
 	ctrl.state.invalidator.Invalidate()
 }
 
@@ -355,6 +376,9 @@ func (form *aiMCPForm) composing() bool {
 
 func (ctrl aiController) aiMCPFeedback(message string) {
 	if ctrl.state.ai.form != nil {
+		if errors.Is(ctrl.state.ai.loadErr, secrets.ErrCleanup) {
+			message += " · " + ctrl.state.local("配置已保存，但旧凭据清理失败", "Configuration saved; obsolete credential cleanup failed")
+		}
 		ctrl.state.ai.form.feedback = message
 	}
 	ctrl.state.invalidator.Invalidate()
@@ -370,11 +394,30 @@ func (ctrl aiController) saveAIConfig(cfg aiclient.Config) bool {
 		return false
 	}
 	cfg = cfg.Normalize()
-	if err := ctrl.state.ai.store.Save(cfg); err != nil {
-		ctrl.aiMCPFeedback(aiclient.RedactError(err, aiSecrets(cfg)...))
+	saveErr := ctrl.state.ai.store.Save(cfg)
+	if saveErr != nil && !errors.Is(saveErr, secrets.ErrCleanup) {
+		message := credentialFailureText(ctrl.state.local, saveErr)
+		if message == "" {
+			message = aiclient.RedactError(saveErr, aiSecrets(cfg)...)
+		}
+		ctrl.aiMCPFeedback(message)
 		return false
 	}
-	ctrl.state.ai.config, ctrl.state.ai.loadErr = cfg, nil
+	if cfg.CredentialMode == secrets.ModeSession {
+		cfg.CredentialRefs = nil
+	} else {
+		committed, err := ctrl.state.ai.store.Load()
+		if err != nil {
+			ctrl.aiMCPFeedback(aiclient.RedactError(err, aiSecrets(cfg)...))
+			return false
+		}
+		cfg = committed
+	}
+	warning := ctrl.state.ai.loadErr
+	if !errors.Is(warning, secrets.ErrCleanup) || saveErr != nil {
+		warning = saveErr
+	}
+	ctrl.state.ai.config, ctrl.state.ai.loadErr = cfg, warning
 	ctrl.state.mcpCoord().syncResources()
 	if !ctrl.state.ai.aiEnabled() {
 		ctrl.state.ai.bar, ctrl.state.ai.selectionMenu = nil, false
@@ -433,25 +476,28 @@ func (ctrl aiController) setMCPClientTarget(target string) {
 // aiProviderEditorDraft builds a Config representing the provider currently being edited in aiSubviewProvider.
 func (ctrl aiController) aiProviderEditorDraft() (aiclient.AIProviderProfile, aiclient.Config, error) {
 	form, cfg := ctrl.state.ai.form, ctrl.state.ai.config
-	var existingModel string
+	var existingModel, existingFastModel string
 	switch form.editingProfileID {
 	case "":
 		existingModel = ""
 	case aiLegacyProfile:
 		existingModel = cfg.Model
+		existingFastModel = cfg.FastModel
 	default:
 		for _, saved := range cfg.Providers {
 			if saved.ID == form.editingProfileID {
 				existingModel = saved.Model
+				existingFastModel = saved.FastModel
 				break
 			}
 		}
 	}
 	profile := aiclient.AIProviderProfile{
-		ID:       form.editingProfileID,
-		Provider: form.provider,
-		Name:     form.value(aiProviderNameID),
-		Model:    existingModel,
+		ID:        form.editingProfileID,
+		Provider:  form.provider,
+		Name:      form.value(aiProviderNameID),
+		Model:     existingModel,
+		FastModel: existingFastModel,
 	}
 	if profile.ID == "" || profile.ID == aiLegacyProfile {
 		profile.ID = newMCPRequestID()
@@ -529,6 +575,7 @@ func (ctrl aiController) saveProviderForm() {
 		form.openSelect = ""
 		ctrl.state.settings.scroll = 0
 		form.setField(aiModelID, ctrl.state.ai.config.Model)
+		form.setField(aiFastModelID, ctrl.state.ai.config.FastModel)
 		if aiclient.IsCLIProvider(ctrl.state.ai.config.Provider) {
 			ctrl.autoFetchCLIModelsForActive()
 		}
@@ -556,9 +603,52 @@ func (ctrl aiController) applyActiveModel(modelID string) {
 		if modelID == "" {
 			ctrl.aiMCPFeedback(ctrl.state.local("已切换为默认模型", "Switched to default model"))
 		} else {
-			ctrl.aiMCPFeedback(ctrl.state.local("已切换模型：", "Active model: ") + modelID)
+			ctrl.aiMCPFeedback(fmt.Sprintf(ctrl.state.local("已切换模型：%s", "Active model: %s"), modelID))
 		}
 	}
+}
+
+func (ctrl aiController) applyActiveFastModel(modelID string) {
+	if !ctrl.state.ai.aiEnabled() {
+		return
+	}
+	cfg := ctrl.state.ai.config
+	cfg.FastModel = strings.TrimSpace(modelID)
+	cfg.Providers = slices.Clone(cfg.Providers)
+	for index, saved := range cfg.Providers {
+		if saved.ID == cfg.ActiveProviderID {
+			cfg.Providers[index].FastModel = cfg.FastModel
+			break
+		}
+	}
+	if ctrl.saveAIConfig(cfg) {
+		ctrl.state.aiCtrl().clearAIGhost()
+		if ctrl.state.ai.form != nil {
+			ctrl.state.ai.form.setField(aiFastModelID, ctrl.state.ai.config.FastModel)
+		}
+		ctrl.aiMCPFeedback(ctrl.state.local("快速模型已更新，留空时跟随主模型", "Fast model saved; an empty value follows the main model"))
+	}
+}
+
+func (ctrl aiController) saveAIGenerationPreferences() {
+	form := ctrl.state.ai.form
+	cfg := ctrl.state.ai.config
+	cfg.Temperature, cfg.SystemPrompt = form.temperature, form.value(aiSystemPromptID)
+	ctrl.saveAIConfig(cfg)
+}
+
+func (ctrl aiController) resetAIGenerationDraft(defaults bool) {
+	form := ctrl.state.ai.form
+	if form.composing() {
+		ctrl.aiMCPFeedback(ctrl.state.local("请先完成输入法组合", "Finish composing text first"))
+		return
+	}
+	cfg := ctrl.state.ai.config
+	if defaults {
+		cfg = aiclient.DefaultConfig()
+	}
+	form.temperature = cfg.Temperature
+	form.setField(aiSystemPromptID, cfg.SystemPrompt)
 }
 
 func (ctrl aiController) disableAIProvider() {

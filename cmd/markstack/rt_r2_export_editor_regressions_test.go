@@ -634,6 +634,7 @@ func TestR2P1_13a_AIGhostTextWordByWordAcceptanceSurvivesCanvasPaintFrame(t *tes
 	state.ai.ghost.docID = cur.ID
 	state.ai.ghost.generation = state.documentGeneration(cur)
 	state.ai.ghost.caretByte = cb
+	state.ai.ghost.source = cur.Editor.CommittedString()
 	state.ai.ghost.suggestion = "world and universe"
 	state.ai.ghost.active = true
 

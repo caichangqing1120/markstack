@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -16,6 +17,9 @@ import (
 func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, index int, style components.MarkdownStyle, document *markdown.Document, width float32, images map[int]markdownPreviewImage, mixed map[int][]inlinePreviewPart, activeTable *tableEditor, canStoreCache bool, blockKey previewBlockCacheKey, rawSource string) {
 	block := &document.Blocks[index]
 	isCard := markdownCard(block)
+	if _, image := images[index]; image {
+		isCard = false
+	}
 	layout.kind, layout.rule, layout.width = block.Kind, 0, width
 	layout.sourceText = block.Text
 	layout.cacheValid = false
@@ -27,7 +31,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		if block.Level == 1 {
 			weight = gfx.WeightBold
 		}
-		layout.centerX = max(0, (width-canvas.TextWidthWeight(renderedPlain(document, index), size, weight))/2)
+		layout.centerX = max(0, (width-canvas.TextWidthStyle(renderedPlain(document, index), gfx.TextStyle{Size: size, Weight: weight, Face: style.Face}))/2)
 	}
 	_, layout.inset = markdownListInset(block, style.Size, width)
 	layout.level = block.Level
@@ -38,6 +42,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 	}
 	layout.quoted = block.Quote > 0
 	layout.image, layout.imageAlt, layout.imageAlign, layout.imageWidth, layout.imageHeight = gfx.Bitmap{}, "", "", 0, 0
+	layout.imageRemoteLabel = ""
 	layout.inline = nil
 	layout.inlineText = ""
 	layout.technical = nil
@@ -60,10 +65,22 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		layout.height = view.layoutCard(canvas, index, layout, style, document, block, width)
 	} else if layout.vector.Width > 0 {
 		layout.vectorScale = vectorFit(layout.vector, width-20)
+		if view.technicalInteractive {
+			layout.vectorScale, _ = fitTechnicalScene(layout.vector, width-20)
+			layout.technicalViewport = view.technicalViewportFor(block)
+			layout.technicalViewport.offsetX = min(layout.technicalViewport.offsetX, layout.technicalMaxOffset())
+		}
 		layout.height = float32(layout.vector.Height)*layout.vectorScale + 16
+		if layout.technicalViewport != nil && layout.technicalMaxOffset() > 0 {
+			layout.height += technicalBarHeight
+		}
 	} else if parts, ok := mixed[index]; ok && len(parts) > 0 {
 		layout.inline, layout.height = layoutInlineMedia(canvas, parts, style, width)
 		layout.inlineText = inlinePreviewText(parts)
+	} else if image, ok := images[index]; ok && image.remoteLabel != "" {
+		layout.imageRemoteLabel = image.remoteLabel
+		layout.imageWidth, layout.imageHeight = width, 52
+		layout.height = 64
 	} else if image, ok := images[index]; ok && image.bitmap.Width > 0 && image.bitmap.Height > 0 {
 		bitmap := image.bitmap
 		layout.image, layout.imageAlt, layout.imageAlign = bitmap, image.alt, image.align
@@ -85,7 +102,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		layout.height = layout.imageHeight + 12
 	} else if block.Kind == markdown.Table {
 		var pinned []float32
-		if activeTable != nil && activeTable.renderedIndex == index && activeTable.layoutWidth == width {
+		if activeTable != nil && activeTable.renderedIndex == index && activeTable.layoutWidth == width && activeTable.equalColumns == view.equalTableColumns {
 			pinned = activeTable.columns
 		}
 		layout.height = layout.table.layout(view, canvas, style, document, block, width, pinned)
@@ -432,6 +449,7 @@ func (view *previewView) PaintExceptTableCell(canvas *gfx.Canvas, paint componen
 func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPaint, excluded, selected int, selection base.TextRange, selectionRange *renderedSelection, tableIndex, cellIndex int) {
 	view.clickedImage = -1
 	view.clickedInlineValid = false
+	view.imageActions = view.imageActions[:0]
 	appearance := view.appearance
 	canvas.Clip(paint.Clip)
 	defer canvas.Unclip()
@@ -524,11 +542,11 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 		}
 
 		if block.vector.Width > 0 {
-			left := paint.X + (block.width-float32(block.vector.Width)*block.vectorScale)/2
-			paintVector(canvas, block.vector, left, top+8, block.vectorScale, paint.Clip, appearance, part.Look.Text)
+			selectionColor := ui.Color{}
 			if part.Look.Selection.Alpha > 0 && part.Selection.Anchor != part.Selection.Focus {
-				canvas.Fill(ui.Rect{X: left, Y: top + 8, Width: float32(block.vector.Width) * block.vectorScale, Height: float32(block.vector.Height) * block.vectorScale}, part.Look.Selection)
+				selectionColor = part.Look.Selection
 			}
+			paintTechnicalVector(canvas, block, paint.X, top+8, paint.Clip, appearance, part.Look.Text, selectionColor)
 		} else if len(block.technical) > 0 {
 			block.technicalOrigin = ui.Point{X: part.X, Y: part.Y}
 			if block.quoted {
@@ -538,10 +556,21 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 				if isTask && view.mode == splitMode {
 					paintSplitTaskCheckbox(canvas, paint.X, top, block.inset, block.level, block.lineHeight, taskChecked, appearance)
 				} else {
-					paintMarkdownListMarker(canvas, block.number, part.X+block.technical[0].bounds.X, part.Y, block.inlineSize, block.lineHeight, part.Look.Muted)
+					paintMarkdownListMarker(canvas, block.number, part.X+block.technical[0].bounds.X, part.Y, block.inlineSize, block.lineHeight, part.Look.Muted, view.fontFace)
 				}
 			}
 			paintTechnicalInline(canvas, block.technical, part, appearance, paint.Base, block.technicalEditable || selectionRange != nil)
+		} else if block.imageRemoteLabel != "" {
+			bounds := ui.Rect{X: paint.X, Y: top, Width: block.imageWidth, Height: block.imageHeight}
+			canvas.RoundedBorder(bounds, 6, 1, part.Look.Line.WithAlpha(.45), part.Look.Line.WithAlpha(.08))
+			canvas.Label(ellipsize(canvas, block.imageRemoteLabel, max(0, bounds.Width-24), 12), ui.Rect{X: bounds.X + 12, Y: bounds.Y, Width: max(0, bounds.Width-24), Height: bounds.Height}, gfx.TextStyle{Size: 12, Color: part.Look.Text, Face: view.fontFace})
+			if !view.passiveImages {
+				view.imageActions = append(view.imageActions, previewImageAction{id: previewImages.At(index), index: index, part: -1, bounds: bounds})
+				canvas.HitWithOptions(previewImages.At(index), bounds, block.imageRemoteLabel, gfx.HitOptions{Role: gfx.RoleButton, Hint: view.localText("只为这张图片发起网络请求", "Make a network request for this image")})
+				if canvas.Clicked(previewImages.At(index)) {
+					view.clickedImage = index
+				}
+			}
 		} else if block.image.Width > 0 {
 			imgX := paint.X
 			if block.imageAlign == "center" {
@@ -551,19 +580,34 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 			}
 			imageBounds := ui.Rect{X: imgX, Y: top, Width: block.imageWidth, Height: block.imageHeight}
 			canvas.DrawBitmap(block.image, imageBounds)
-			canvas.HitWithOptions(previewImages.At(index), imageBounds, "查看图片 "+block.imageAlt, gfx.HitOptions{Role: gfx.RoleButton, Hint: "查看本地图片"})
-			if canvas.Clicked(previewImages.At(index)) {
-				view.clickedImage = index
+			if !view.passiveImages {
+				view.imageActions = append(view.imageActions, previewImageAction{id: previewImages.At(index), index: index, part: -1, bounds: imageBounds})
+				canvas.HitWithOptions(previewImages.At(index), imageBounds, fmt.Sprintf(view.localText("查看图片 %s", "View image %s"), block.imageAlt), gfx.HitOptions{Role: gfx.RoleButton, Hint: view.localText("查看本地图片", "View local image")})
+				if canvas.Clicked(previewImages.At(index)) {
+					view.clickedImage = index
+				}
 			}
 		} else if len(block.inline) > 0 {
 			for _, run := range block.inline {
 				bounds := run.bounds
 				bounds.X += paint.X
 				bounds.Y += top
-				if run.bitmap.Width > 0 {
+				if run.remoteLabel != "" {
+					canvas.RoundedBorder(bounds, 6, 1, part.Look.Line.WithAlpha(.45), part.Look.Line.WithAlpha(.08))
+					canvas.Label(ellipsize(canvas, run.remoteLabel, max(0, bounds.Width-16), 12), bounds.Inset(gfx.Insets{Left: 8, Right: 8}), gfx.TextStyle{Size: 12, Color: part.Look.Text, Face: view.fontFace})
+					if !view.passiveImages {
+						id := previewInlineImages.At(index*64 + run.partIndex)
+						canvas.HitWithOptions(id, bounds, run.remoteLabel, gfx.HitOptions{Role: gfx.RoleButton})
+						if canvas.Clicked(id) {
+							view.clickedInline = run.markdownPreviewImage
+							view.clickedInlineValid = true
+						}
+					}
+				} else if run.bitmap.Width > 0 {
 					canvas.DrawBitmap(run.bitmap, bounds)
 					id := previewInlineImages.At(index*64 + run.partIndex)
-					canvas.HitWithOptions(id, bounds, "查看图片 "+run.alt, gfx.HitOptions{Role: gfx.RoleButton, Hint: "查看本地图片"})
+					view.imageActions = append(view.imageActions, previewImageAction{id: id, index: index, part: run.partIndex, bounds: bounds})
+					canvas.HitWithOptions(id, bounds, fmt.Sprintf(view.localText("查看图片 %s", "View image %s"), run.alt), gfx.HitOptions{Role: gfx.RoleButton, Hint: view.localText("查看本地图片", "View local image")})
 					if canvas.Clicked(id) {
 						view.clickedInline = run.markdownPreviewImage
 						view.clickedInlineValid = true
@@ -573,13 +617,13 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 						from := max(0, min(part.Selection.Anchor, part.Selection.Focus)-run.textStart)
 						to := min(len(run.text), max(part.Selection.Anchor, part.Selection.Focus)-run.textStart)
 						if from < to {
-							style := gfx.TextStyle{Size: block.inlineSize}
+							style := gfx.TextStyle{Size: block.inlineSize, Face: view.fontFace}
 							for _, span := range canvas.TextSelectionStyle(nil, run.text, style, from, to) {
 								canvas.Fill(ui.Rect{X: bounds.X + span.X, Y: bounds.Y, Width: span.Width, Height: bounds.Height}, paint.Look.Selection)
 							}
 						}
 					}
-					canvas.Label(run.text, bounds, gfx.TextStyle{Size: block.inlineSize, Color: paint.Look.Text})
+					canvas.Label(run.text, bounds, gfx.TextStyle{Size: block.inlineSize, Color: paint.Look.Text, Face: view.fontFace})
 				}
 			}
 		} else if block.kind == markdown.Table {
@@ -592,7 +636,7 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 			if selectionRange != nil {
 				_, _, selectedTable = selectionRange.projectedRange(index, block.table.visibleLength())
 			}
-			block.table.paint(canvas, part, skip, appearance, paint.Base, selectedTable)
+			block.table.paint(canvas, part, skip, appearance, paint.Base, selectedTable, selectionRange != nil && selectionRange.tableText != nil)
 		} else {
 			part.X += block.inset
 			if block.kind == markdown.Code {
@@ -633,11 +677,12 @@ func paintSplitTaskCheckbox(canvas *gfx.Canvas, baseX, top, inset float32, level
 	paintTaskCheckboxBadge(canvas, box, checked, false, appearance.palette)
 }
 
-func paintMarkdownListMarker(canvas *gfx.Canvas, number int, textX, y, size, lineHeight float32, color gfx.Color) {
+func paintMarkdownListMarker(canvas *gfx.Canvas, number int, textX, y, size, lineHeight float32, color gfx.Color, face gfx.FontFace) {
 	marker := "•"
 	if number > 0 {
 		marker = strconv.Itoa(number) + "."
 	}
-	width := canvas.TextWidthWeight(marker, size, gfx.WeightRegular)
-	canvas.Label(marker, ui.Rect{X: textX - 6 - width, Y: y, Width: width + 2, Height: lineHeight}, gfx.TextStyle{Size: size, Color: color})
+	style := gfx.TextStyle{Size: size, Color: color, Face: face}
+	width := canvas.TextWidthStyle(marker, style)
+	canvas.Label(marker, ui.Rect{X: textX - 6 - width, Y: y, Width: width + 2, Height: lineHeight}, style)
 }

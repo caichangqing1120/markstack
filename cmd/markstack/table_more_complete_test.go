@@ -26,13 +26,13 @@ func TestTableMoreListsActionsEvenWhenEdgeShortcutsAreVisible(t *testing.T) {
 		for _, hit := range driver.Snapshot().Hits {
 			if hit.ID == tableActions.At(int(action)) {
 				if hit.Role != gfx.RoleMenuItem || hit.Scope != tableMenuScope {
-					t.Fatalf("table action %s has a conflicting hit: %+v", state.tableActionLabel(action), hit)
+					t.Fatalf("table action %s has a conflicting hit: %+v", tableActionLabel(state, action), hit)
 				}
 				count++
 			}
 		}
 		if count != 1 {
-			t.Errorf("table menu exposes %d hits for %s while edge shortcuts are visible", count, state.tableActionLabel(action))
+			t.Errorf("table menu exposes %d hits for %s while edge shortcuts are visible", count, tableActionLabel(state, action))
 		}
 	}
 	clickID(t, driver, tableActions.At(int(markdownedit.RowBelow)))

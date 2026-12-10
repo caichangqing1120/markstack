@@ -50,6 +50,7 @@ type tableEditor struct {
 	textInput     app.TextInput
 	columns       []float32
 	layoutWidth   float32
+	equalColumns  bool
 
 	textCanvas     *gfx.Canvas
 	textBounds     ui.Rect
@@ -70,6 +71,7 @@ type tableEditor struct {
 	rowPlusVisible      bool
 	columnPlusVisible   bool
 	layoutAnchor        *tableLayoutAnchor
+	selectionDrag       *tableSelectionDrag
 }
 
 type tableLayoutAnchor struct {
@@ -79,7 +81,7 @@ type tableLayoutAnchor struct {
 	screenY    float32
 }
 
-func (state *model) captureTableLayoutAnchor() {
+func captureTableLayoutAnchor(state *model) {
 	table := &state.table
 	if !table.active || table.renderedIndex < 0 || table.renderedIndex >= len(state.preview.blocks) || state.previewRect.Height <= 0 {
 		return
@@ -95,7 +97,7 @@ func (state *model) captureTableLayoutAnchor() {
 	}
 }
 
-func (state *model) restoreTableLayoutAnchor(bounds ui.Rect, current *session.Document) {
+func restoreTableLayoutAnchor(state *model, bounds ui.Rect, current *session.Document) {
 	table := &state.table
 	anchor := table.layoutAnchor
 	table.layoutAnchor = nil
@@ -148,7 +150,17 @@ func (table *tableEditor) OffsetAt(point ui.Point) (int, bool) {
 	for _, line := range lines[:row] {
 		start += len(line) + 1
 	}
-	return start + table.textCanvas.TextOffsetAtStyle(lines[row], table.textStyle, point.X-table.textOrigin(lines[row])), true
+	offset := start + table.textCanvas.TextOffsetAtStyle(lines[row], table.textStyle, point.X-table.textOrigin(lines[row]))
+	if !table.tableComposing() && table.input.String() == table.cell.Visible {
+		left := markdownedit.CellSnapTextOffset(table.cell, offset, false)
+		right := markdownedit.CellSnapTextOffset(table.cell, offset, true)
+		if offset-left < right-offset {
+			offset = left
+		} else {
+			offset = right
+		}
+	}
+	return offset, true
 }
 
 func (table *tableEditor) CaretBounds() (ui.Rect, bool) {
@@ -231,7 +243,7 @@ func (table *tableEditor) paintText(canvas *gfx.Canvas, selectionColor gfx.Color
 	}
 }
 
-func (state *model) navigateTableCell(backward bool) gfx.EventResult {
+func navigateTableCell(state *model, backward bool) gfx.EventResult {
 	current := state.session.Current()
 	if current == nil || !state.table.active || state.table.input == nil || state.table.tableComposing() {
 		return gfx.EventResult{Handled: true}
@@ -242,9 +254,9 @@ func (state *model) navigateTableCell(backward bool) gfx.EventResult {
 			index -= 2
 		}
 		if index == len(grid.rows)*grid.columns {
-			return state.applyTableAction(markdownedit.RowBelow, true)
+			return applyTableAction(state, markdownedit.RowBelow, true)
 		}
-		return state.activateTableCell(index)
+		return activateTableCell(state, index)
 	}
 	index := -1
 	for position, cell := range state.table.block.Cells {
@@ -259,7 +271,7 @@ func (state *model) navigateTableCell(backward bool) gfx.EventResult {
 		index++
 	}
 	if !backward && index == len(state.table.block.Cells) && state.table.structured {
-		return state.applyTableAction(markdownedit.RowBelow, true)
+		return applyTableAction(state, markdownedit.RowBelow, true)
 	}
 	if index < 0 || index >= len(state.table.block.Cells) {
 		return gfx.EventResult{Handled: true, Focus: tableInputID}
@@ -270,10 +282,10 @@ func (state *model) navigateTableCell(backward bool) gfx.EventResult {
 			cellBase += len(state.parsed.Cells(&state.parsed.Blocks[blockIndex]))
 		}
 	}
-	return state.activateTableCell(cellBase + index)
+	return activateTableCell(state, cellBase+index)
 }
 
-func (state *model) activateTableCell(hitIndex int) gfx.EventResult {
+func activateTableCell(state *model, hitIndex int) gfx.EventResult {
 	current := state.session.Current()
 	if current == nil || state.mode != renderedMode {
 		return gfx.EventResult{}
@@ -308,16 +320,16 @@ func (state *model) activateTableCell(hitIndex int) gfx.EventResult {
 	sourceIndex := specialSourceBlockIndex(current.Text(), &state.parsed, renderedIndex, blocks)
 	if sourceIndex < 0 {
 		start, end := tableRawRowRange(current.Text(), rendered.Start, cellIndex/max(1, rendered.Columns))
-		return state.tableCellEditUnavailable(start, end)
+		return tableCellEditUnavailable(state, start, end)
 	}
 	block := blocks[sourceIndex]
 	cell := block.Cells[cellIndex]
 	if (cell.Start != 0 || cell.End != 0 || cell.Editable) && !renderedTableCellSourceMatches(current.Text(), rendered, cell) {
 		if cell.End <= cell.Start {
 			start, end := tableRawRowRange(current.Text(), rendered.Start, cellIndex/max(1, rendered.Columns))
-			return state.tableCellEditUnavailable(start, end)
+			return tableCellEditUnavailable(state, start, end)
 		}
-		return state.tableCellEditUnavailable(cell.Start, cell.End)
+		return tableCellEditUnavailable(state, cell.Start, cell.End)
 	}
 	var visible string
 	for _, span := range state.parsed.CellSpans(state.parsed.Cells(rendered)[cellIndex]) {
@@ -326,9 +338,9 @@ func (state *model) activateTableCell(hitIndex int) gfx.EventResult {
 	if !cell.Editable || cell.Row != cellIndex/rendered.Columns || cell.Column != cellIndex%rendered.Columns || cell.Visible != visible && current.Text()[cell.Start:cell.End] == cell.Visible {
 		if cell.End <= cell.Start {
 			start, end := tableRawRowRange(current.Text(), rendered.Start, cellIndex/max(1, rendered.Columns))
-			return state.tableCellEditUnavailable(start, end)
+			return tableCellEditUnavailable(state, start, end)
 		}
-		return state.tableCellEditUnavailable(cell.Start, cell.End)
+		return tableCellEditUnavailable(state, cell.Start, cell.End)
 	}
 	state.deactivateRenderedView(current)
 	state.codeBlock = codeBlockEditor{}
@@ -336,8 +348,9 @@ func (state *model) activateTableCell(hitIndex int) gfx.EventResult {
 	state.table = tableEditor{
 		active: true, documentID: current.ID, renderedIndex: renderedIndex, sourceIndex: sourceIndex,
 		row: cell.Row, column: cell.Column, source: current.Text(), block: block, cell: cell,
-		input:      text.NewEditor(cell.Visible),
-		structured: markdownedit.CanEditTable([]byte(current.Text()), block),
+		input:        text.NewEditor(cell.Visible),
+		structured:   markdownedit.CanEditTable([]byte(current.Text()), block),
+		equalColumns: !state.preferences.TableAutoWidth,
 	}
 	if renderedIndex < len(state.preview.blocks) {
 		layout := &state.preview.blocks[renderedIndex]
@@ -350,7 +363,7 @@ func (state *model) activateTableCell(hitIndex int) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
 }
 
-func (state *model) applyTableAction(action markdownedit.TableAction, firstColumn bool) gfx.EventResult {
+func applyTableAction(state *model, action markdownedit.TableAction, firstColumn bool) gfx.EventResult {
 	if !state.flushCardDraft() {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
@@ -363,7 +376,7 @@ func (state *model) applyTableAction(action markdownedit.TableAction, firstColum
 	if current == nil || state.mode != renderedMode || !table.active || !table.structured || table.documentID != current.ID || table.source != current.Text() {
 		return gfx.EventResult{}
 	}
-	if !state.activeTableRowVisible() {
+	if !activeTableRowVisible(state) {
 		state.message = state.local("当前表格行已滚出视口，请滚回该行后再操作", "Current table row scrolled out of view; scroll back to edit")
 		return result
 	}
@@ -404,10 +417,10 @@ func (state *model) applyTableAction(action markdownedit.TableAction, firstColum
 		return result
 	}
 	state.rich.syncInactiveViewSource(current, source)
-	return state.focusMarkdownGap(current, position)
+	return focusMarkdownGap(state, current, position)
 }
 
-func (state *model) focusMarkdownGap(current *session.Document, position int) gfx.EventResult {
+func focusMarkdownGap(state *model, current *session.Document, position int) gfx.EventResult {
 	state.table = tableEditor{}
 	state.parseEditableMarkdown(current.Text())
 	blocks := markdownedit.Parse([]byte(current.Text()))
@@ -443,7 +456,7 @@ func (state *model) focusMarkdownGap(current *session.Document, position int) gf
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 }
 
-func (state *model) tableActionShortcut(action markdownedit.TableAction) string {
+func tableActionShortcut(state *model, action markdownedit.TableAction) string {
 	switch action {
 	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
 		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow:
@@ -452,7 +465,7 @@ func (state *model) tableActionShortcut(action markdownedit.TableAction) string 
 	return state.keybindingLabel(keybindings.TableRowAbove + keybindings.Action(action))
 }
 
-func (state *model) tableActionLabel(action markdownedit.TableAction) string {
+func tableActionLabel(state *model, action markdownedit.TableAction) string {
 	switch action {
 	case markdownedit.TableFormat:
 		return state.local("格式化表格", "Format table")
@@ -475,20 +488,20 @@ func (state *model) tableActionLabel(action markdownedit.TableAction) string {
 	return state.local(zh, en)
 }
 
-func (state *model) tableActionHint(action markdownedit.TableAction) string {
+func tableActionHint(state *model, action markdownedit.TableAction) string {
 	switch action {
 	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
 		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow:
-		return state.tableActionLabel(action)
+		return tableActionLabel(state, action)
 	}
-	return state.keybindingHint(state.tableActionLabel(action), keybindings.TableRowAbove+keybindings.Action(action))
+	return state.keybindingHint(tableActionLabel(state, action), keybindings.TableRowAbove+keybindings.Action(action))
 }
 
 func (table *tableEditor) actionVisible(action markdownedit.TableAction) bool {
 	return table.moreOpen || action == markdownedit.RowBelow && table.rowPlusVisible || action == markdownedit.ColumnRight && table.columnPlusVisible
 }
 
-func (state *model) activeTableRowVisible() bool {
+func activeTableRowVisible(state *model) bool {
 	table := &state.table
 	if !table.active || table.renderedIndex < 0 || table.renderedIndex >= len(state.preview.blocks) || state.previewRect.Height <= 0 {
 		return false
@@ -504,7 +517,7 @@ func (state *model) activeTableRowVisible() bool {
 	return top < state.previewRect.Y+state.previewRect.Height && top+layout.rows[table.row] > state.previewRect.Y
 }
 
-func (state *model) toggleTableMore() gfx.EventResult {
+func toggleTableMore(state *model) gfx.EventResult {
 	if !state.table.active || !state.table.structured {
 		return gfx.EventResult{}
 	}
@@ -513,7 +526,7 @@ func (state *model) toggleTableMore() gfx.EventResult {
 		result.Focus = focus
 		return result
 	}
-	if !state.activeTableRowVisible() {
+	if !activeTableRowVisible(state) {
 		state.table.moreOpen = false
 		state.message = state.local("当前表格行已滚出视口，请滚回该行后再操作", "Current table row scrolled out of view; scroll back to edit")
 		return result
@@ -528,7 +541,7 @@ func (state *model) toggleTableMore() gfx.EventResult {
 	return result
 }
 
-func (state *model) onTableControlKey(event gfx.KeyEvent) gfx.EventResult {
+func onTableControlKey(state *model, event gfx.KeyEvent) gfx.EventResult {
 	if event.Release || !state.table.active || state.mode != renderedMode {
 		return gfx.EventResult{}
 	}
@@ -536,10 +549,10 @@ func (state *model) onTableControlKey(event gfx.KeyEvent) gfx.EventResult {
 		if state.table.moreOpen {
 			return gfx.EventResult{Handled: true, Focus: tableActions.At(int(markdownedit.RowAbove))}
 		}
-		return state.toggleTableMore()
+		return toggleTableMore(state)
 	}
 	if event.Target == tableMoreID && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace || event.Key == gfx.KeyDown) {
-		return state.toggleTableMore()
+		return toggleTableMore(state)
 	}
 	index, actionTarget := event.Target.In(tableActions)
 	if state.table.moreOpen {
@@ -564,12 +577,12 @@ func (state *model) onTableControlKey(event gfx.KeyEvent) gfx.EventResult {
 	}
 	if actionTarget && index < len(tableActionButtons) && state.table.actionVisible(markdownedit.TableAction(index)) && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
 		state.table.moreOpen = false
-		return state.applyTableAction(markdownedit.TableAction(index), false)
+		return applyTableAction(state, markdownedit.TableAction(index), false)
 	}
 	return gfx.EventResult{}
 }
 
-func (state *model) onTableControlPointer(event gfx.PointerEvent) gfx.EventResult {
+func onTableControlPointer(state *model, event gfx.PointerEvent) gfx.EventResult {
 	index, ok := event.Target.In(tableActions)
 	if !ok || !state.table.active {
 		return gfx.EventResult{}
@@ -581,7 +594,7 @@ func (state *model) onTableControlPointer(event gfx.PointerEvent) gfx.EventResul
 		return gfx.EventResult{}
 	}
 	if event.Target == tableMoreID {
-		return state.toggleTableMore()
+		return toggleTableMore(state)
 	}
 	if event.Target == tableMenuDismissID {
 		state.table.moreOpen = false
@@ -594,7 +607,7 @@ func (state *model) onTableControlPointer(event gfx.PointerEvent) gfx.EventResul
 	}
 	if index < len(tableActionButtons) && state.table.actionVisible(markdownedit.TableAction(index)) {
 		state.table.moreOpen = false
-		return state.applyTableAction(markdownedit.TableAction(index), false)
+		return applyTableAction(state, markdownedit.TableAction(index), false)
 	}
 	return gfx.EventResult{}
 }

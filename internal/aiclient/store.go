@@ -10,9 +10,14 @@ import (
 	"unicode/utf8"
 
 	"markstack/internal/privatefile"
+	"markstack/internal/secrets"
 )
 
 const maxConfigBytes = 128 << 10
+
+// References add metadata for each original credential slot without relaxing
+// the original limit on the user's configuration and secret values.
+const maxStoredConfigBytes = 1 << 20
 
 var (
 	ErrUnsafeStore  = errors.New("AI configuration path or permissions are unsafe")
@@ -21,7 +26,10 @@ var (
 	ErrWriteStore   = errors.New("could not write the private AI configuration")
 )
 
-type Store struct{ Path string }
+type Store struct {
+	Path    string
+	Secrets secrets.Store
+}
 
 func DefaultPath() (string, error) {
 	if path := os.Getenv("MARKSTACK_AI_CONFIG_PATH"); path != "" {
@@ -38,27 +46,33 @@ func Enabled() bool {
 	return os.Getenv("VIVA_HEADLESS") != "1" || os.Getenv("MARKSTACK_AI_CONFIG_PATH") != ""
 }
 
-func (store Store) Load() (Config, error) {
+func (store Store) loadRaw() (Config, bool, error) {
 	fallback := DefaultConfig()
 	directory, name, err := privatefile.SplitPath(store.Path)
 	if err != nil {
-		return fallback, ErrUnsafeStore
+		return fallback, false, ErrUnsafeStore
 	}
 	root, err := privatefile.OpenRoot(directory, false)
 	if os.IsNotExist(err) {
-		return fallback, nil
+		return fallback, false, nil
 	}
 	if err != nil {
-		return fallback, storeError(err, ErrReadStore)
+		return fallback, false, storeError(err, ErrReadStore)
 	}
 	defer root.Close()
-	data, err := privatefile.Read(root, name, maxConfigBytes)
+	data, err := privatefile.Read(root, name, maxStoredConfigBytes)
 	if os.IsNotExist(err) {
-		return fallback, nil
+		return fallback, false, nil
 	}
 	if err != nil {
-		return fallback, storeError(err, ErrReadStore)
+		return fallback, false, storeError(err, ErrReadStore)
 	}
+	cfg, err := decodeConfig(data)
+	return cfg, true, err
+}
+
+func decodeConfig(data []byte) (Config, error) {
+	fallback := DefaultConfig()
 	data = bytes.TrimSpace(data)
 	if !utf8.Valid(data) || len(data) == 0 || data[0] != '{' {
 		return fallback, ErrCorruptStore
@@ -69,6 +83,11 @@ func (store Store) Load() (Config, error) {
 	if decoder.Decode(&cfg) != nil || decoder.Decode(new(any)) != io.EOF || cfg.ServerPort == 0 {
 		return fallback, ErrCorruptStore
 	}
+	sizeCheck := cfg
+	sizeCheck.CredentialRefs = nil
+	if raw, err := json.MarshalIndent(configJSON(sizeCheck), "", "  "); err != nil || len(raw) > maxConfigBytes {
+		return fallback, ErrCorruptStore
+	}
 	cfg = cfg.Normalize()
 	if err := cfg.Validate(); err != nil {
 		return fallback, ErrCorruptStore
@@ -76,16 +95,8 @@ func (store Store) Load() (Config, error) {
 	return cfg, nil
 }
 
-func (store Store) Save(cfg Config) error {
-	if cfg.ServerPort == 0 {
-		return errors.New("MCP server port must be between 1024 and 65535")
-	}
-	cfg = cfg.Normalize()
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil || len(data) > maxConfigBytes {
+func (store Store) saveBytes(data []byte) error {
+	if len(data) > maxStoredConfigBytes {
 		return ErrCorruptStore
 	}
 	directory, name, err := privatefile.SplitPath(store.Path)

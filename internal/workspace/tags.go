@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"bytes"
 	"context"
 	"sort"
 	"strings"
@@ -25,7 +24,7 @@ func ScanTags(ctx context.Context, root string) ([]TagSummary, bool, error) {
 		if !IsMarkdown(file.Relative) {
 			return nil
 		}
-		raw := bytes.TrimPrefix(file.Source, utf8BOM)
+		raw := file.Text
 		tags := extractMarkdownTags(string(raw))
 		for _, tag := range tags {
 			key := strings.ToLower(tag)

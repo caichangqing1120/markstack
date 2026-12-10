@@ -98,7 +98,7 @@ func TestSourceLargeIndentRetainsOrientedUndo(test *testing.T) {
 			}
 			current := state.session.Current()
 			current.Editor.SetSelection(text.Range{Start: len(before)})
-			state.indentSource(outdent)
+			indentSource(state, outdent)
 			if current.Text() != after || current.Editor.Selection() != (text.Range{End: len(after)}) || current.Editor.Caret() != 0 {
 				test.Fatal("large line operation changed the expected text or oriented selection")
 			}
@@ -394,7 +394,7 @@ func TestSourceIndentPrefixReplacements(test *testing.T) {
 						caret = selected.Start
 						mapped.Start, mapped.End = mapped.End, mapped.Start
 					}
-					edits, after := sourceIndentReplacements(before, selected, caret, fixture.outdent)
+					edits, after := sourceIndentReplacements(before, selected, caret, fixture.outdent, 4)
 					if after != mapped {
 						test.Fatalf("oriented mapping = %v, want %v", after, mapped)
 					}

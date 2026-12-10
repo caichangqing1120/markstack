@@ -25,8 +25,7 @@ func readCLIEventsWithProgress(reader io.Reader, provider string, onDelta func(s
 		codexAgent:     make(map[string]string),
 		codexReasoning: make(map[string]string),
 	}
-	var total int
-	var sentGenerating bool
+	text := streamText{onDelta: onDelta, onProgress: onProgress}
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
 		if len(line) == 0 {
@@ -36,24 +35,8 @@ func readCLIEventsWithProgress(reader io.Reader, provider string, onDelta func(s
 		if err != nil {
 			return err
 		}
-		if progress.Stage != "" {
-			reportProgress(onProgress, progress)
-		}
-		if len(delta) > maxResponseBytes-total {
-			return ErrResponseTooLarge
-		}
-		if strings.ContainsRune(delta, 0) {
-			return errCLIIncompatible
-		}
-		if delta != "" {
-			total += len(delta)
-			if !sentGenerating {
-				sentGenerating = true
-				reportProgress(onProgress, StreamProgress{Stage: StageGenerating})
-			}
-			if onDelta != nil {
-				onDelta(delta)
-			}
+		if err := text.write(delta, progress); err != nil {
+			return err
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -65,7 +48,7 @@ func readCLIEventsWithProgress(reader io.Reader, provider string, onDelta func(s
 	if !parser.done {
 		return io.ErrUnexpectedEOF
 	}
-	return nil
+	return text.finish()
 }
 
 type cliEventParser struct {

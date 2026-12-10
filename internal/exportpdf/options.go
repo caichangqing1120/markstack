@@ -19,9 +19,10 @@ type Options struct {
 	FallbackEmoji     bool
 	Preset            string // "standard", "compact", "tech", "academic", "official"
 	CJKVisualSpacing  bool
-	PunctCompression  string // "", "all", "edges", "off"
-	Language          string // "", "zh", "en" (auto-detected when empty)
-	SerifFont         []byte // optional TrueType serif body font for "academic" / "official" presets
+	PunctCompression  string                    // "", "all", "edges", "off"
+	Language          string                    // "", "zh", "en" (auto-detected when empty)
+	SerifFont         []byte                    // optional TrueType serif body font for "academic" / "official" presets
+	Theme             *exporthtml.ThemeSnapshot // reading colors and metrics; publication fonts remain unchanged
 }
 
 type pdfLayout struct {
@@ -74,25 +75,25 @@ func (layout pdfLayout) inlineMetrics(size float64) (up, down float64) {
 
 func (printer *pageRenderer) runningText(options Options, source []byte, main *htmlnode.Node, vectors []exporthtml.Vector) {
 	pdf := printer.pdf
-	if options.Header {
-		title := strings.Join(strings.Fields(strings.Map(func(value rune) rune {
-			if value > 0xFFFF {
-				return '\uFFFD'
-			}
-			return value
-		}, options.Title)), " ")
-		if title != "" {
-			pdf.SetHeaderFunc(func() {
-				if pdf.PageNo() == 1 {
-					return
-				}
-				pdf.SetFont("Unicode", "", 9)
-				printer.activeFont = ""
-				pdf.SetTextColor(99, 110, 117)
-				pdf.Text(printer.margin, printer.margin/2, printer.fitHeader(title))
-			})
+	title := strings.Join(strings.Fields(strings.Map(func(value rune) rune {
+		if value > 0xFFFF {
+			return '\uFFFD'
 		}
-	}
+		return value
+	}, options.Title)), " ")
+	pdf.SetHeaderFunc(func() {
+		if printer.theme != nil {
+			pdf.SetFillColor(rgb(printer.theme.Paper))
+			pdf.Rect(0, 0, pageWidth, pageHeight, "F")
+		}
+		if !options.Header || title == "" || pdf.PageNo() == 1 {
+			return
+		}
+		pdf.SetFont("Unicode", "", 9)
+		printer.activeFont = ""
+		pdf.SetTextColor(printer.outputColor("muted", 0x636e75))
+		pdf.Text(printer.margin, printer.margin/2, printer.fitHeader(title))
+	})
 	if options.FooterPageNumbers {
 		alias := "{nb}"
 		// fpdf replaces aliases throughout every page stream, not just in the footer.
@@ -110,7 +111,7 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 		pdf.SetFooterFunc(func() {
 			pdf.SetFont("Unicode", "", 9)
 			printer.activeFont = ""
-			pdf.SetTextColor(99, 110, 117)
+			pdf.SetTextColor(printer.outputColor("muted", 0x636e75))
 			prefix := fmt.Sprintf("%d / ", pdf.PageNo())
 			x := (pageWidth - pdf.GetStringWidth(prefix+"99")) / 2
 			pdf.Text(x, pageHeight-printer.margin/2, prefix+alias)

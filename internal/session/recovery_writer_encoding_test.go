@@ -150,7 +150,7 @@ func TestRecoveryStoreRetainsPriorJournalOnWireOverflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	control := strings.Repeat("\x01", 6<<20)
+	control := strings.Repeat("\x01", maxRecoveryBytes/12+1)
 	over := RecoverySnapshot{Version: 1, ActiveID: 2, Drafts: append(prior.Drafts, RecoveryDraft{
 		ID: 2, Title: "controls.txt", Body: "X" + control[1:], Saved: control, Newline: "\n",
 	})}

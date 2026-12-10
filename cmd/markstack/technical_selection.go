@@ -18,7 +18,7 @@ func technicalRunsOffsetAt(canvas *gfx.Canvas, runs []technicalRun, origin, poin
 	for index := row; index < len(runs) && runs[index].rowTop == runs[row].rowTop; index++ {
 		run := runs[index]
 		if x <= run.bounds.X+run.bounds.Width {
-			if run.scene.Width > 0 {
+			if run.length > 0 {
 				if x > run.bounds.X+run.bounds.Width/2 {
 					return run.start + run.visibleLength()
 				}
@@ -35,6 +35,23 @@ func technicalRunsOffsetAt(canvas *gfx.Canvas, runs []technicalRun, origin, poin
 
 func (block *previewBlock) technicalCaret(canvas *gfx.Canvas, offset int, upstream bool) ui.Rect {
 	runs := block.technical
+	for index, run := range runs {
+		if run.length <= 0 || offset < run.start || offset > run.start+run.length {
+			continue
+		}
+		last := index
+		for last+1 < len(runs) && runs[last+1].start == run.start && runs[last+1].length == run.length {
+			last++
+		}
+		if !upstream && offset == run.start+run.length && last+1 < len(runs) && runs[last+1].start == offset {
+			continue
+		}
+		if offset > run.start {
+			run = runs[last]
+			return ui.Rect{X: block.technicalOrigin.X + run.bounds.X + run.bounds.Width, Y: block.technicalOrigin.Y + run.rowTop, Width: 1, Height: run.rowHeight}
+		}
+		return ui.Rect{X: block.technicalOrigin.X + run.bounds.X, Y: block.technicalOrigin.Y + run.rowTop, Width: 1, Height: run.rowHeight}
+	}
 	index := 0
 	for index+1 < len(runs) && (offset > runs[index].start+runs[index].visibleLength() || !upstream && offset == runs[index+1].start) {
 		index++

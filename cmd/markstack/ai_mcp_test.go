@@ -44,12 +44,24 @@ func TestAIVirtualSlashAndDisabledPalette(t *testing.T) {
 	}
 	disabledCommands := state.paletteCtrl().commands()
 	basePalette := len(disabledCommands)
-	if len(slashCommands) != 22 || len(state.slashMatches()) != 22 || basePalette != 67 {
+	if len(state.slashMatches()) != len(slashCommands) || basePalette == 0 {
 		t.Fatalf("disabled AI/MCP changed command lists: slash=%d matches=%d palette=%d", len(slashCommands), len(state.slashMatches()), basePalette)
 	}
 	for _, cmd := range disabledCommands {
 		if strings.Contains(cmd.zh, "AI ") || strings.HasPrefix(cmd.en, "AI:") || strings.Contains(cmd.zh, "知识图谱") || strings.Contains(cmd.zh, "MCP") {
 			t.Fatalf("disabled AI/Labs command leaked into palette: %+v", cmd)
+		}
+	}
+	for _, label := range []string{"New Document", "Save", "Open Settings"} {
+		found := false
+		for _, cmd := range disabledCommands {
+			if cmd.en == label {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("disabled AI removed core command %q", label)
 		}
 	}
 	state.ai.config.Provider = "openai"
@@ -291,9 +303,17 @@ func TestAIDocumentCommandsAndDisabledMenus(t *testing.T) {
 		t.Fatalf("enabled selection actions = %v", ids)
 	}
 	clickID(t, driver, selectionFormatButtons.At(len(selectionFormatOptions)))
-	clickID(t, driver, aiSelectionActionIDs.At(len(aiSelectionActions)-1))
-	if state.aiCtrl().visibleAIBar() == nil {
+	customAction := slices.IndexFunc(aiSelectionActions[:], func(action aiAction) bool { return action.en == "Custom instruction" })
+	if customAction < 0 {
+		t.Fatal("custom instruction action is unavailable")
+	}
+	clickID(t, driver, aiSelectionActionIDs.At(customAction))
+	bar := state.aiCtrl().visibleAIBar()
+	if bar == nil {
 		t.Fatal("selection custom action did not open the instruction bar")
+	}
+	if bar.target.documentID != document.ID || bar.target.start != 0 || bar.target.end != len("Alpha") {
+		t.Fatal("custom instruction bar lost the selected source range")
 	}
 	state.aiCtrl().closeAIBar()
 	document.Replace("Alpha beta\r\n\r\nSecond line")

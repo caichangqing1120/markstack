@@ -425,10 +425,7 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 			reading = fmt.Sprintf(local("约 %d 分钟", "~%d min"), mins)
 		}
 	}
-	encoding := "UTF-8"
-	if current.HasBOM() {
-		encoding = "UTF-8 BOM"
-	}
+	encoding := documentEncodingLabel(current)
 	eol := "LF"
 	if current.Newline() == "\r\n" {
 		eol = "CRLF"
@@ -457,7 +454,7 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 	if state.labEnabled(labFocusTimer) {
 		goalSectionH = 94
 	}
-	height := float32(len(rows))*rowH + 44 + goalSectionH
+	height := float32(len(rows))*rowH + 44 + goalSectionH + documentEncodingControlsHeight
 	anchor := state.chrome.statsAnchor
 	footerTop := viewport.Height - statusHeight
 	if statusHeight <= 0 && anchor.Y > 0 {
@@ -520,4 +517,5 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 		Width:  width - 2*pad,
 		Height: goalSectionH - 8,
 	}, stats.wordCount)
+	state.paintDocumentEncodingControls(canvas, palette, ui.Rect{X: box.X + pad, Y: box.Bottom() - documentEncodingControlsHeight, Width: width - 2*pad, Height: documentEncodingControlsHeight})
 }

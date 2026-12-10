@@ -24,6 +24,19 @@ func (state *model) enableSessionManifest(store session.SessionStore, restore bo
 	if err != nil {
 		return err
 	}
+	blank := state.preferences.StartupBehavior == "blank"
+	if blank {
+		manifest.Root = ""
+		kept := make([]session.SessionTab, 0, len(manifest.Tabs))
+		for _, tab := range manifest.Tabs {
+			if tab.Dirty || tab.Path == "" {
+				kept = append(kept, tab)
+			} else if manifest.ActiveID == tab.ID {
+				manifest.ActiveID = 0
+			}
+		}
+		manifest.Tabs = kept
+	}
 	if restore && (manifest.Root != "" || len(manifest.Tabs) > 0) {
 		warnings, err := state.session.RestoreManifest(manifest)
 		if err != nil {
@@ -39,13 +52,13 @@ func (state *model) enableSessionManifest(store session.SessionStore, restore bo
 			state.mode = renderedMode
 		}
 		if len(warnings) > 0 {
-			state.message = fmt.Sprintf("会话恢复跳过 %d 个不可用标签", len(warnings))
+			state.message = fmt.Sprintf(state.local("会话恢复跳过 %d 个不可用标签", "Session restore skipped %d unavailable tabs"), len(warnings))
 		}
 	}
 	state.persistence.sessionLast = state.session.Manifest()
 	state.persistence.sessionWriter = newSessionWriter(store.Save, &state.invalidator)
 	populated := state.persistence.sessionLast.Root != "" || len(state.persistence.sessionLast.Tabs) > 0
-	if !restore && populated && !reflect.DeepEqual(manifest, state.persistence.sessionLast) {
+	if blank || !restore && populated && !reflect.DeepEqual(manifest, state.persistence.sessionLast) {
 		state.persistence.sessionWriter.Schedule(state.persistence.sessionLast)
 	}
 	return nil
@@ -111,8 +124,8 @@ func (state *model) drainSessionManifestErrors() {
 		select {
 		case err := <-state.persistence.sessionWriter.errors:
 			if err != nil {
-				state.message = "会话快照失败：" + err.Error()
-			} else if strings.HasPrefix(state.message, "会话快照失败：") {
+				state.message = state.local("会话快照失败：", "Session snapshot failed: ") + err.Error()
+			} else if strings.HasPrefix(state.message, state.local("会话快照失败：", "Session snapshot failed: ")) {
 				state.message = ""
 			}
 		default:

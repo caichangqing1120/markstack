@@ -43,7 +43,7 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 			left, _ := state.markdownColumn(state.previewRect)
 			value := card.metadataRows[row]
 			if state.preview.reuse.readingCanvas != nil {
-				offset += state.preview.reuse.readingCanvas.TextOffsetAtStyle(value, metadataCardStyle(block.inlineSize), point.X-left-markdownCardInset)
+				offset += state.preview.reuse.readingCanvas.TextOffsetAtStyle(value, metadataCardStyle(block.inlineSize, state.preview.codeFace), point.X-left-markdownCardInset)
 			}
 			return base.TextPoint{Surface: best, Offset: offset}, true
 		}
@@ -129,7 +129,7 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 		}
 		if bestRun >= 0 {
 			run := &block.inline[bestRun]
-			offset := state.preview.reuse.readingCanvas.TextOffsetAtStyle(run.text, gfx.TextStyle{Size: block.inlineSize}, point.X-left-run.bounds.X)
+			offset := state.preview.reuse.readingCanvas.TextOffsetAtStyle(run.text, gfx.TextStyle{Size: block.inlineSize, Face: state.preview.fontFace}, point.X-left-run.bounds.X)
 			return base.TextPoint{Surface: best, Offset: run.textStart + offset}, true
 		}
 	}
@@ -171,9 +171,28 @@ func (table *previewTable) readingOffsetAt(canvas *gfx.Canvas, point gfx.Point, 
 	}
 	offset := 0
 	for index := range cellIndex {
-		offset += table.cells[index].view.TextLen() + 1
+		offset += table.cells[index].textLen() + 1
 	}
 	cell := &table.cells[cellIndex]
+	if cell.literalLines != nil && canvas != nil {
+		style := gfx.TextStyle{Size: table.size, Face: table.face}
+		if row == 0 {
+			style.Weight = gfx.WeightSemibold
+		}
+		line := min(max(int((point.Y-top-6)/cell.lineHeight), 0), len(cell.literalLines)-1)
+		value := cell.literalLines[line]
+		alignment := gfx.AlignLeft
+		if cell.align == markdown.AlignCenter {
+			alignment = gfx.AlignCenter
+		} else if cell.align == markdown.AlignRight {
+			alignment = gfx.AlignRight
+		}
+		origin := canvas.LabelOrigin(value, ui.Rect{X: left + 13, Width: table.columns[column] - 26}, style, alignment)
+		for _, before := range cell.literalLines[:line] {
+			offset += len(before) + 1
+		}
+		return offset + canvas.TextOffsetAtStyle(value, style, point.X-origin)
+	}
 	if len(cell.technical) > 0 && canvas != nil {
 		origin := ui.Point{X: left + 13 + tableTextInset(cell.align, table.columns[column], cell.technicalWidth), Y: top + 6}
 		return offset + technicalRunsOffsetAt(canvas, cell.technical, origin, ui.Point{X: point.X, Y: point.Y})

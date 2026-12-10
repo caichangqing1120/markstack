@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	MaxDocumentSize = 16 << 20
+	MaxDocumentSize = 32 << 20
 	// MaxScanNodes bounds recursive workspace scanning so opening broad folders
 	// like ~/Documents or a home directory cannot exhaust memory.
 	MaxScanNodes = 25000
@@ -33,6 +33,8 @@ type Node struct {
 	Name  string
 	Depth int
 	Dir   bool
+	// ChildrenComplete is false for lazy or truncated directory snapshots.
+	ChildrenComplete bool
 }
 
 func IsMarkdown(path string) bool {
@@ -186,6 +188,7 @@ func scanTreeBFS(root string, startDepth, limit int, preserveFirstLevel bool) ([
 				queue = append(queue, child)
 			}
 		}
+		parent.node.ChildrenComplete = len(parent.children) == len(entries)
 	}
 	nodes := make([]Node, 0, count)
 	var flatten func([]*scanTreeNode)

@@ -22,7 +22,7 @@ const (
 	MinFontSize               = 12
 	DefaultFontSize           = 16
 	MaxFontSize               = 32
-	CurrentPreferencesVersion = 3
+	CurrentPreferencesVersion = 4
 )
 
 // LabsFlags gates experimental or non-core features behind opt-in toggles.
@@ -41,60 +41,85 @@ var (
 )
 
 type Preferences struct {
-	Version               int                   `json:"version"`
-	Dark                  bool                  `json:"dark"`
-	AppearanceMode        string                `json:"appearanceMode,omitempty"`
-	AutoSave              bool                  `json:"autoSave"`
-	TypewriterMode        bool                  `json:"typewriterMode,omitempty"`
-	FocusMode             bool                  `json:"focusMode,omitempty"`
-	HideFormatBar         bool                  `json:"hideFormatBar,omitempty"`
-	ShowTitleExt          bool                  `json:"showTitleExt,omitempty"`
-	HideCodeLineNumbers   bool                  `json:"hideCodeLineNumbers,omitempty"`
-	DisableCodeWrap       bool                  `json:"disableCodeWrap,omitempty"`
-	SourceSize            int                   `json:"sourceSize"`
-	ReadingSize           int                   `json:"readingSize"`
-	LineSpacing           string                `json:"lineSpacing,omitempty"`
-	EditorWidth           string                `json:"editorWidth,omitempty"`
-	ReadingTheme          string                `json:"readingTheme"`
-	Language              string                `json:"language"`
-	UITextSize            string                `json:"uiTextSize"`
-	ShowTabNumbers        bool                  `json:"showTabNumbers"`
-	AlwaysShowTabs        bool                  `json:"alwaysShowTabs,omitempty"`
-	AutoCheckUpdates      bool                  `json:"autoCheckUpdates"`
-	AutoUpdate            bool                  `json:"autoUpdate,omitempty"`
-	UpdateChannel         string                `json:"updateChannel,omitempty"`
-	UpdateSource          string                `json:"updateSource,omitempty"`
-	PDFHeader             bool                  `json:"pdf_header"`
-	PDFFooter             bool                  `json:"pdf_footer"`
-	HidePDFTOC            bool                  `json:"hidePdfToc,omitempty"`
-	PDFEmojiFallback      bool                  `json:"pdfEmojiFallback,omitempty"`
-	PDFDisableSystemSerif bool                  `json:"pdfDisableSystemSerif,omitempty"`
-	PDFPreset             string                `json:"pdf_preset"`
-	RichCopyTheme         string                `json:"richCopyTheme,omitempty"`
-	BodyFont              string                `json:"bodyFont,omitempty"`
-	WikiLinkStyle         string                `json:"wikiLinkStyle,omitempty"`
-	CJKVisualSpacing      bool                  `json:"cjkVisualSpacing,omitempty"`
-	PunctCompression      string                `json:"punctCompression,omitempty"`
-	SmartPunctuation      bool                  `json:"smartPunctuation,omitempty"`
-	DisableSpellCheck     bool                  `json:"disableSpellCheck,omitempty"`
-	AIGhostText           bool                  `json:"aiGhostText,omitempty"`
-	Labs                  LabsFlags             `json:"labs,omitzero"`
-	WritingGoalWords      int                   `json:"writingGoalWords,omitempty"`
-	Shortcuts             keybindings.Overrides `json:"shortcuts,omitzero"`
+	Version                  int                   `json:"version"`
+	Dark                     bool                  `json:"dark"`
+	AppearanceMode           string                `json:"appearanceMode,omitempty"`
+	AutoSave                 bool                  `json:"autoSave"`
+	TypewriterMode           bool                  `json:"typewriterMode,omitempty"`
+	FocusMode                bool                  `json:"focusMode,omitempty"`
+	HideFormatBar            bool                  `json:"hideFormatBar,omitempty"`
+	ShowTitleExt             bool                  `json:"showTitleExt,omitempty"`
+	HideCodeLineNumbers      bool                  `json:"hideCodeLineNumbers,omitempty"`
+	DisableCodeWrap          bool                  `json:"disableCodeWrap,omitempty"`
+	SourceSize               int                   `json:"sourceSize"`
+	ReadingSize              int                   `json:"readingSize"`
+	LineSpacing              string                `json:"lineSpacing,omitempty"`
+	EditorWidth              string                `json:"editorWidth,omitempty"`
+	ReadingTheme             string                `json:"readingTheme"`
+	Language                 string                `json:"language"`
+	UITextSize               string                `json:"uiTextSize"`
+	ShowTabNumbers           bool                  `json:"showTabNumbers"`
+	AlwaysShowTabs           bool                  `json:"alwaysShowTabs,omitempty"`
+	StartupBehavior          string                `json:"startupBehavior,omitempty"`
+	AutoSaveOnBlur           bool                  `json:"autoSaveOnBlur,omitempty"`
+	ExternalChangePolicy     string                `json:"externalChangePolicy,omitempty"`
+	SingleDocumentMode       bool                  `json:"singleDocumentMode,omitempty"`
+	SidebarWidth             int                   `json:"sidebarWidth,omitempty"`
+	OutlineAutoOpen          bool                  `json:"outlineAutoOpen,omitempty"`
+	OpenExternalInReadMode   bool                  `json:"openExternalInReadMode,omitempty"`
+	DisableQuietChrome       bool                  `json:"disableQuietChrome,omitempty"`
+	HideNavigationExtensions bool                  `json:"hideNavigationExtensions,omitempty"`
+	PruneEmptyFolders        bool                  `json:"pruneEmptyFolders,omitempty"`
+	TableAutoWidth           bool                  `json:"tableAutoWidth"`
+	CodeTabSize              int                   `json:"codeTabSize"`
+	DisableSelectionWrap     bool                  `json:"disableSelectionWrap,omitempty"`
+	CloseBehavior            string                `json:"closeBehavior,omitempty"`
+	AllowRemoteImages        bool                  `json:"allowRemoteImages,omitempty"`
+	ExportCachedRemoteImages bool                  `json:"exportCachedRemoteImages,omitempty"`
+	AutoCheckUpdates         bool                  `json:"autoCheckUpdates"`
+	AutoUpdate               bool                  `json:"autoUpdate,omitempty"`
+	UpdateChannel            string                `json:"updateChannel,omitempty"`
+	UpdateSource             string                `json:"updateSource,omitempty"`
+	PDFHeader                bool                  `json:"pdf_header"`
+	PDFFooter                bool                  `json:"pdf_footer"`
+	HidePDFTOC               bool                  `json:"hidePdfToc,omitempty"`
+	PDFEmojiFallback         bool                  `json:"pdfEmojiFallback,omitempty"`
+	PDFDisableSystemSerif    bool                  `json:"pdfDisableSystemSerif,omitempty"`
+	PDFPreset                string                `json:"pdf_preset"`
+	RichCopyTheme            string                `json:"richCopyTheme,omitempty"`
+	ExportTheme              string                `json:"exportTheme,omitempty"`
+	HTMLExportFollowFonts    bool                  `json:"htmlExportFollowFonts,omitempty"`
+	BodyFont                 string                `json:"bodyFont,omitempty"`
+	UIFontFamily             string                `json:"uiFontFamily,omitempty"`
+	BodyFontFamily           string                `json:"bodyFontFamily,omitempty"`
+	CodeFontFamily           string                `json:"codeFontFamily,omitempty"`
+	CodeSize                 int                   `json:"codeSize,omitempty"`
+	WikiLinkStyle            string                `json:"wikiLinkStyle,omitempty"`
+	CJKVisualSpacing         bool                  `json:"cjkVisualSpacing,omitempty"`
+	PunctCompression         string                `json:"punctCompression,omitempty"`
+	SmartPunctuation         bool                  `json:"smartPunctuation,omitempty"`
+	DisableSpellCheck        bool                  `json:"disableSpellCheck,omitempty"`
+	AIGhostText              bool                  `json:"aiGhostText,omitempty"`
+	AISendKey                string                `json:"aiSendKey,omitempty"`
+	Labs                     LabsFlags             `json:"labs,omitzero"`
+	WritingGoalWords         int                   `json:"writingGoalWords,omitempty"`
+	Shortcuts                keybindings.Overrides `json:"shortcuts,omitzero"`
 }
 
 func DefaultPreferences() Preferences {
 	return Preferences{
-		Version:       CurrentPreferencesVersion,
-		HideFormatBar: true,
-		SourceSize:    DefaultFontSize,
-		ReadingSize:   DefaultFontSize,
-		LineSpacing:   "standard",
-		EditorWidth:   "standard",
-		ReadingTheme:  "standard",
-		Language:      "system",
-		UITextSize:    "medium",
-		PDFPreset:     "standard",
+		Version:        CurrentPreferencesVersion,
+		HideFormatBar:  true,
+		SourceSize:     DefaultFontSize,
+		ReadingSize:    DefaultFontSize,
+		LineSpacing:    "standard",
+		EditorWidth:    "standard",
+		ReadingTheme:   "standard",
+		Language:       "system",
+		UITextSize:     "medium",
+		PDFPreset:      "standard",
+		TableAutoWidth: true,
+		CodeTabSize:    4,
 	}
 }
 
@@ -116,8 +141,10 @@ func normalizePreferences(state Preferences) Preferences {
 		state.Labs.GhostText = true
 		state.AIGhostText = false
 	}
-	if state.Version < CurrentPreferencesVersion {
+	if state.Version < 3 {
 		state.HideFormatBar = true
+	}
+	if state.Version < CurrentPreferencesVersion {
 		state.Version = CurrentPreferencesVersion
 	}
 	if state.PunctCompression == "all" {
@@ -304,7 +331,7 @@ func readPreferences(root *os.Root, name string) (Preferences, error) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	state := Preferences{Language: fallback.Language, UITextSize: fallback.UITextSize, PDFPreset: fallback.PDFPreset}
+	state := Preferences{Language: fallback.Language, UITextSize: fallback.UITextSize, PDFPreset: fallback.PDFPreset, TableAutoWidth: fallback.TableAutoWidth, CodeTabSize: fallback.CodeTabSize}
 	if err := decoder.Decode(&state); err != nil || decoder.Decode(new(any)) != io.EOF {
 		return fallback, ErrCorruptPreferences
 	}
@@ -321,19 +348,28 @@ func readPreferences(root *os.Root, name string) (Preferences, error) {
 }
 
 func validPreferences(state Preferences) bool {
-	return (state.Version == 1 || state.Version == 2 || state.Version == CurrentPreferencesVersion) && validFontSize(state.SourceSize) && validFontSize(state.ReadingSize) &&
+	return (state.Version >= 1 && state.Version <= CurrentPreferencesVersion) && validFontSize(state.SourceSize) && validFontSize(state.ReadingSize) &&
 		(state.AppearanceMode == "" || state.AppearanceMode == "light" || state.AppearanceMode == "dark" || state.AppearanceMode == "system") &&
 		validReadingTheme(state.ReadingTheme) &&
 		(state.LineSpacing == "standard" || state.LineSpacing == "compact" || state.LineSpacing == "relaxed") &&
 		(state.EditorWidth == "standard" || state.EditorWidth == "wide" || state.EditorWidth == "full") &&
-		(state.Language == "system" || state.Language == "zh-CN" || state.Language == "en") &&
+		(state.Language == "system" || state.Language == "zh-CN" || state.Language == "zh-TW" || state.Language == "en" || state.Language == "ja" || state.Language == "ko") &&
 		(state.UITextSize == "small" || state.UITextSize == "medium" || state.UITextSize == "large") &&
+		(state.StartupBehavior == "" || state.StartupBehavior == "restore" || state.StartupBehavior == "blank") &&
+		(state.ExternalChangePolicy == "" || state.ExternalChangePolicy == "prompt" || state.ExternalChangePolicy == "auto_reload") &&
+		(state.CodeTabSize == 0 || state.CodeTabSize == 2 || state.CodeTabSize == 4) &&
+		(state.CloseBehavior == "" || state.CloseBehavior == "quit" || state.CloseBehavior == "minimize") &&
+		(state.SidebarWidth == 0 || state.SidebarWidth >= 190 && state.SidebarWidth <= 420) &&
 		(state.UpdateChannel == "" || state.UpdateChannel == "beta" || state.UpdateChannel == "stable") &&
 		(state.UpdateSource == "" || state.UpdateSource == "cnb" || state.UpdateSource == "github") &&
 		(state.PDFPreset == "standard" || state.PDFPreset == "compact" || state.PDFPreset == "academic" || state.PDFPreset == "tech" || state.PDFPreset == "official") &&
 		(state.RichCopyTheme == "" || state.RichCopyTheme == "classic" || state.RichCopyTheme == "wechat-blue" || state.RichCopyTheme == "editorial" || state.RichCopyTheme == "dark-code" || state.RichCopyTheme == "zhihu" || state.RichCopyTheme == "generic") &&
 		(state.PunctCompression == "" || state.PunctCompression == "all" || state.PunctCompression == "edges" || state.PunctCompression == "off") &&
 		(state.BodyFont == "" || state.BodyFont == "system" || state.BodyFont == "serif" || state.BodyFont == "mono") &&
+		validFontFamily(state.UIFontFamily) && validFontFamily(state.BodyFontFamily) && validFontFamily(state.CodeFontFamily) &&
+		(state.CodeSize == 0 || validFontSize(state.CodeSize)) &&
+		(state.AISendKey == "" || state.AISendKey == "enter" || state.AISendKey == "primary-enter") &&
+		(state.ExportTheme == "" || state.ExportTheme == "publication" || state.ExportTheme == "reading") &&
 		(state.WikiLinkStyle == "" || state.WikiLinkStyle == "markdown" || state.WikiLinkStyle == "wikilink") &&
 		(state.WritingGoalWords >= 0 && state.WritingGoalWords <= 1000000) &&
 		state.Shortcuts.Validate() == nil
@@ -346,3 +382,15 @@ func privateSessionMode(mode os.FileMode) bool {
 func (state Preferences) Valid() bool { return validPreferences(state) }
 
 func validFontSize(size int) bool { return size >= MinFontSize && size <= MaxFontSize }
+
+func validFontFamily(family string) bool {
+	if len(family) > 96 || family != strings.TrimSpace(family) || !utf8.ValidString(family) {
+		return false
+	}
+	for _, char := range family {
+		if char < 0x20 || char == 0x7f {
+			return false
+		}
+	}
+	return true
+}

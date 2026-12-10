@@ -29,7 +29,7 @@ func (state *model) indentRenderedList(outdent bool) gfx.EventResult {
 	if outdent {
 		dir = -1
 	}
-	return state.applyMarkdownCommand(sel, command.Indent([]byte(state.rich.source), sel, dir, state.session.Current().Newline()))
+	return applyMarkdownCommandWithSelection(state, sel, command.Indent([]byte(state.rich.source), sel, dir, state.session.Current().Newline()), false)
 }
 
 func shiftedSelection(selection text.Range, offset int) text.Range {

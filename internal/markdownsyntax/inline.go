@@ -137,16 +137,32 @@ func (inlinePairs) Transform(root *ast.Document, reader text.Reader, _ parser.Co
 			return ast.WalkContinue, nil
 		}
 		var pending [10]*token
+		var colors []*token
+		colorOverflow := 0
 		for child := parent.FirstChild(); child != nil; {
 			next := child.NextSibling()
 			if mark, ok := child.(*token); ok {
 				key := int(mark.style)
 				if mark.shorthand && mark.style != Highlight {
 					key = 6 + int(mark.style)
-				} else if mark.style == ColorSpan && mark.tagKind == "font" {
-					key = 6
 				}
-				if open := pending[key]; open != nil && (mark.closing || mark.shorthand) && validPair(source, open, mark) {
+				open := pending[key]
+				if mark.style == ColorSpan {
+					open = nil
+					if !mark.closing {
+						if len(colors) < 64 && colorOverflow == 0 {
+							colors = append(colors, mark)
+						} else {
+							colorOverflow++
+						}
+					} else if colorOverflow > 0 {
+						colorOverflow--
+					} else if len(colors) > 0 && colors[len(colors)-1].tagKind == mark.tagKind {
+						open = colors[len(colors)-1]
+						colors = colors[:len(colors)-1]
+					}
+				}
+				if open != nil && (mark.closing || mark.shorthand) && validPair(source, open, mark) {
 					span := &Inline{Style: mark.style, Open: open.segment, Close: mark.segment, ColorHex: open.colorHex, BgHex: open.bgHex}
 					parent.InsertBefore(parent, open, span)
 					for inner := open.NextSibling(); inner != mark; {
@@ -166,7 +182,12 @@ func (inlinePairs) Transform(root *ast.Document, reader text.Reader, _ parser.Co
 							pending[index] = nil
 						}
 					}
-				} else if !mark.closing {
+					// An enclosing non-color style may consume an unmatched color
+					// opener. Detached tokens can never pair with a later sibling.
+					for len(colors) > 0 && colors[len(colors)-1].Parent() != parent {
+						colors = colors[:len(colors)-1]
+					}
+				} else if !mark.closing && mark.style != ColorSpan {
 					pending[key] = mark
 				}
 			}

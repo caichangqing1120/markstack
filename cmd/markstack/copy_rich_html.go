@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -40,13 +39,12 @@ func (state *model) copyMarkdownAsRichHTML(markdown string) bool {
 		return false
 	}
 	state.imageHost.publish.stop()
-	loadImage := func(relative string) ([]byte, error) {
-		if current.Path == "" {
-			return nil, os.ErrNotExist
-		}
-		return state.readDocumentOrVaultAsset(current, relative)
-	}
 	expanded := state.expandDocumentBytesForExport(current, []byte(markdown))
+	expanded, loadImage, err := prepareExportMedia(state, current, expanded)
+	if err != nil {
+		showFeedback(state, feedbackError, err.Error(), err.Error())
+		return false
+	}
 	richHTML, plainAlt, err := exporthtml.RenderClipboardHTMLWithTheme(expanded, exporthtml.ClipboardTheme(state.preferences.RichCopyTheme), loadImage)
 	if err != nil {
 		state.message = err.Error()
@@ -87,12 +85,12 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 	}
 	state.imageHost.publish.stop()
 	source := selectedMarkdownForCopy(state, current)
-	root, path, savedLocation := state.session.Root, current.Path, current.SavedLocation()
-	loadImage := func(relative string) ([]byte, error) {
-		data, _, err := readDocumentOrVaultAssetAt(root, path, savedLocation, relative)
-		return data, err
-	}
 	expanded := state.expandDocumentBytesForExport(current, []byte(source))
+	expanded, loadImage, err := prepareExportMedia(state, current, expanded)
+	if err != nil {
+		showFeedback(state, feedbackError, err.Error(), err.Error())
+		return false
+	}
 	theme := exporthtml.ClipboardTheme(state.preferences.RichCopyTheme)
 	if preset == exporthtml.PublishWeChat && (theme == "" || theme == exporthtml.ClipboardThemeClassic) {
 		theme = exporthtml.ClipboardThemeWechatBlue
@@ -212,7 +210,7 @@ func selectedMarkdownForCopy(state *model, current *session.Document) string {
 						// Keep a partial LaTeX selection inside its complete formula.
 						return source[block.Start:block.End]
 					}
-					if fragment, ok := state.specialEditorSelectionMarkdown(target, []byte(source), value, selection); ok {
+					if fragment, ok := specialEditorSelectionMarkdown(state, target, []byte(source), value, selection); ok {
 						return fragment
 					}
 					if target == tableInputID {

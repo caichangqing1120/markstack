@@ -72,6 +72,12 @@ func init() {
 }
 
 func (d overlayDispatcher) dispatchKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if result, handled := onSelectionColorKey(d.state, event); handled {
+		return result, true
+	}
+	if result, handled := onReadingBubbleKey(d.state, event); handled {
+		return result, true
+	}
 	for _, entry := range overlayKeyPrecedence {
 		if result, stop := entry.handle(d, event); stop {
 			return result, true
@@ -173,6 +179,13 @@ func (d overlayDispatcher) handleBlockingMediaOrDiskWatch(event gfx.KeyEvent) (g
 
 func (d overlayDispatcher) handleGutterMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	s := d.state
+	if s.gutter.dragging {
+		if !event.Release && event.Key == gfx.KeyEscape {
+			s.gutter.cancelGutterDrag()
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: (eventRouter{state: s}).activeEditorFocus()}, true
+		}
+		return gfx.EventResult{Handled: true}, true
+	}
 	if !s.gutter.menuOpen {
 		return gfx.EventResult{}, false
 	}
@@ -499,6 +512,9 @@ func (d overlayDispatcher) handleLocalHistoryKey(event gfx.KeyEvent) (gfx.EventR
 }
 
 func (d overlayDispatcher) handleRecentPanelKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if d.state.persistence.recentOpen && d.state.persistence.recentFilter != nil && d.state.persistence.recentFilter.CompositionActive() {
+		return gfx.EventResult{}, true
+	}
 	if d.state.persistence.recentOpen && !event.Release && event.Key == gfx.KeyEscape {
 		d.state.persistence.recentOpen = false
 		return gfx.EventResult{Handled: true, Repaint: true}, true
@@ -576,6 +592,9 @@ func (d overlayDispatcher) dispatchInlineControlKey(event gfx.KeyEvent) (gfx.Eve
 		return gfx.EventResult{}, false
 	}
 	s := d.state
+	if result, handled := onImageToolbarKey(s, event); handled {
+		return result, true
+	}
 	if event.Target == tagsRenameInputID && s.tags.renaming {
 		switch event.Key {
 		case gfx.KeyEnter:
@@ -623,25 +642,31 @@ func (d overlayDispatcher) dispatchInlineControlKey(event gfx.KeyEvent) (gfx.Eve
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
 	}
 	if event.Target == findInputID {
+		if _, composing := s.find.editor.Composition(); composing {
+			return gfx.EventResult{}, true
+		}
 		switch event.Key {
 		case gfx.KeyEnter:
 			direction := 1
 			if event.Modifiers&gfx.ModifierShift != 0 {
 				direction = -1
 			}
-			s.stepDocumentFind(direction)
+			stepDocumentFind(s, direction)
 			return gfx.EventResult{Handled: true, Repaint: true}, true
 		case gfx.KeyEscape:
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: s.closeDocumentFind()}, true
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: closeDocumentFind(s)}, true
 		}
 	}
 	if event.Target == replaceInputID {
+		if _, composing := s.find.replaceEditor.Composition(); composing {
+			return gfx.EventResult{}, true
+		}
 		switch event.Key {
 		case gfx.KeyEnter:
-			s.replaceDocumentMatches(false)
+			replaceDocumentMatches(s, false)
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: replaceInputID}, true
 		case gfx.KeyEscape:
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: s.closeDocumentFind()}, true
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: closeDocumentFind(s)}, true
 		}
 	}
 	if event.Target == workspaceQueryID && s.workspaceSearch.open {

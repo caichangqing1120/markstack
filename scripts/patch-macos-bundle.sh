@@ -19,7 +19,10 @@ fi
 /usr/libexec/PlistBuddy -c "Delete :CFBundleLocalizations" "$plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" "$plist"
 /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:0 string zh-Hans" "$plist"
-/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:1 string en" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:1 string zh-Hant" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:2 string en" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:3 string ja" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:4 string ko" "$plist"
 /usr/libexec/PlistBuddy -c "Delete :CFBundleAllowMixedLocalizations" "$plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :CFBundleAllowMixedLocalizations bool true" "$plist"
 
@@ -54,7 +57,9 @@ fi
 
 plutil -lint "$plist" >/dev/null
 
-mkdir -p "$app/Contents/Resources/zh-Hans.lproj" "$app/Contents/Resources/en.lproj"
+for language in zh-Hans zh-Hant en ja ko; do
+    mkdir -p "$app/Contents/Resources/$language.lproj"
+done
 
 font_license="$root/internal/exportpdf/font/OFL.txt"
 install -m 0644 "$font_license" "$app/Contents/Resources/PDF-Font-OFL.txt"
@@ -65,6 +70,14 @@ icon_license="$root/assets/lucide/LICENSE"
 install -m 0644 "$icon_license" "$app/Contents/Resources/Lucide-LICENSE.txt"
 cmp -s "$icon_license" "$app/Contents/Resources/Lucide-LICENSE.txt"
 printf 'icon license  %s\n' "$app/Contents/Resources/Lucide-LICENSE.txt"
+
+editorial_license="$root/assets/markverse-icons/LICENSE"
+install -m 0644 "$editorial_license" "$app/Contents/Resources/Markverse-Icons-MIT.txt"
+cmp -s "$editorial_license" "$app/Contents/Resources/Markverse-Icons-MIT.txt"
+for media_notice in LICENSE.oksvg LICENSE.rasterx LICENSE.x-image NOTICE; do
+    install -m 0644 "$root/assets/third-party/$media_notice" "$app/Contents/Resources/Media-$media_notice.txt"
+    cmp -s "$root/assets/third-party/$media_notice" "$app/Contents/Resources/Media-$media_notice.txt"
+done
 
 if [[ "${MARKSTACK_SKIP_ADHOC_SIGN:-0}" != "1" ]] && command -v codesign >/dev/null 2>&1; then
     codesign --force --deep --timestamp=none --sign - "$app"

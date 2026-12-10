@@ -286,10 +286,12 @@ func (state *model) applyTagRenameToChangeset(oldTag, newTag string) {
 	items := make([]changesetFileItem, len(planned))
 	for i, p := range planned {
 		items[i] = changesetFileItem{
-			RelSlash:     p.RelSlash,
-			AbsPath:      p.AbsPath,
-			OriginalText: strings.TrimPrefix(p.Original, "\xef\xbb\xbf"),
-			ProposedText: strings.TrimPrefix(p.Proposed, "\xef\xbb\xbf"),
+			RelSlash:          p.RelSlash,
+			AbsPath:           p.AbsPath,
+			OriginalText:      strings.TrimPrefix(p.Original, "\xef\xbb\xbf"),
+			ProposedText:      strings.TrimPrefix(p.Proposed, "\xef\xbb\xbf"),
+			sourcePatches:     p.Patches,
+			sourceFingerprint: p.Fingerprint,
 		}
 	}
 	cleanNew := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(newTag), "#"))

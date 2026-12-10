@@ -29,7 +29,7 @@ func (state *model) exportPNGWithPicker(pick func(app.SaveFileOptions) (string, 
 		toastZH:        "已导出长图 PNG",
 		toastEN:        "Exported PNG",
 		render: func(_ *session.Document, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
-			res, err := exportpng.RenderMarkdownResult(source, loadImage)
+			res, err := exportpng.RenderMarkdownResultWithOptions(source, loadImage, exportpng.Options{Theme: exportThemeSnapshot(state)})
 			if err != nil {
 				return nil, "", err
 			}
@@ -71,6 +71,7 @@ func (state *model) exportShareCardWithPicker(pick func(app.SaveFileOptions) (st
 				Theme:      state.activeShareCardTheme(),
 				Title:      baseTitle,
 				ShowFooter: true,
+				Snapshot:   exportThemeSnapshot(state),
 			})
 			if err != nil {
 				return nil, "", err
@@ -85,8 +86,5 @@ func pngTruncationNotice(local func(string, string) string, res exportpng.Render
 	if !res.Truncated {
 		return ""
 	}
-	return local(
-		fmt.Sprintf("（内容过长，已截断至最大高度 %d px）", int(exportpng.MaxLogicalHeight)),
-		fmt.Sprintf(" (content truncated to max height %d px)", int(exportpng.MaxLogicalHeight)),
-	)
+	return fmt.Sprintf(local("（内容过长，已截断至最大高度 %d px）", " (content truncated to max height %d px)"), int(exportpng.MaxLogicalHeight))
 }

@@ -9,14 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"unicode/utf8"
+	"strings"
 )
 
 var (
 	ErrConflict         = errors.New("document changed on disk")
 	ErrDocumentTooLarge = fmt.Errorf("document exceeds the %d MiB size limit", MaxDocumentSize>>20)
 	ErrReadOnlyPreview  = errors.New("oversized document preview cannot be saved")
-	ErrReadOnlyEncoding = errors.New("document encoding is not editable UTF-8")
+	ErrReadOnlyEncoding = errors.New("document encoding is unsupported or malformed")
 )
 
 const LargePreviewSize = 64 << 10
@@ -24,13 +24,16 @@ const LargePreviewSize = 64 << 10
 var utf8BOM = []byte{0xef, 0xbb, 0xbf}
 
 type Snapshot struct {
-	Path    string
-	Bytes   []byte
-	Text    string
-	BOM     bool
-	Newline string
-	Mode    os.FileMode
-	Preview bool
+	Path             string
+	Bytes            []byte
+	Text             string
+	BOM              bool
+	Newline          string
+	Mode             os.FileMode
+	Preview          bool
+	Encoding         TextEncoding
+	EncodingExplicit bool
+	decoded          DecodedText
 
 	exists      bool
 	fingerprint [sha256.Size]byte
@@ -103,8 +106,17 @@ func Load(path string) (Snapshot, error) {
 func LoadView(path string) (Snapshot, error) {
 	return load(path, KindOf(path) != RichHTMLKind && KindOf(path) != UnsupportedKind)
 }
+func LoadAs(path string, encoding TextEncoding) (Snapshot, error) {
+	return loadEncoded(path, false, &encoding, true)
+}
+func LoadViewAs(path string, encoding TextEncoding) (Snapshot, error) {
+	return loadEncoded(path, KindOf(path) != RichHTMLKind && KindOf(path) != UnsupportedKind, &encoding, true)
+}
 
 func load(path string, allowPreview bool) (Snapshot, error) {
+	return loadEncoded(path, allowPreview, nil, false)
+}
+func loadEncoded(path string, allowPreview bool, forced *TextEncoding, explicit bool) (Snapshot, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return Snapshot{}, err
@@ -128,7 +140,7 @@ func load(path string, allowPreview bool) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	defer file.Close()
-	return loadOpened(file, info, path, location, allowPreview)
+	return loadOpenedEncoded(file, info, path, location, allowPreview, forced, explicit)
 }
 
 func LoadWorkspaceMarkdown(directory, relative string) (Snapshot, error) {
@@ -189,6 +201,9 @@ func loadWorkspaceMarkdown(directory, relative string, allowPreview bool) (Snaps
 }
 
 func loadOpened(file *os.File, expected os.FileInfo, path, location string, allowPreview bool) (Snapshot, error) {
+	return loadOpenedEncoded(file, expected, path, location, allowPreview, nil, false)
+}
+func loadOpenedEncoded(file *os.File, expected os.FileInfo, path, location string, allowPreview bool, forced *TextEncoding, explicit bool) (Snapshot, error) {
 	opened, err := file.Stat()
 	if err != nil || !SameFileRevision(expected, opened) {
 		return Snapshot{}, ErrConflict
@@ -207,15 +222,20 @@ func loadOpened(file *os.File, expected os.FileInfo, path, location string, allo
 		return Snapshot{}, ErrConflict
 	}
 	if overLimit && allowPreview {
-		start := len(data) - 1
-		for start > 0 && len(data)-start < utf8.UTFMax && !utf8.RuneStart(data[start]) {
-			start--
-		}
-		if !utf8.FullRune(data[start:]) {
-			data = data[:start]
+		data, err = previewEncodedPrefix(data, forced)
+		if err != nil {
+			return Snapshot{}, err
 		}
 	}
-	snapshot, err := decodeSnapshot(path, location, expected, data)
+	snapshot, err := decodeSnapshotAs(path, location, expected, data, forced, explicit)
+	if errors.Is(err, ErrDocumentTooLarge) && allowPreview {
+		data, err = previewEncodedPrefix(data[:min(len(data), LargePreviewSize)], forced)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		snapshot, err = decodeSnapshotAs(path, location, expected, data, forced, explicit)
+		overLimit = true
+	}
 	if err == nil && overLimit {
 		snapshot.Preview = true
 	}
@@ -223,34 +243,40 @@ func loadOpened(file *os.File, expected os.FileInfo, path, location string, allo
 }
 
 func decodeSnapshot(path, location string, info os.FileInfo, data []byte) (Snapshot, error) {
+	return decodeSnapshotAs(path, location, info, data, nil, false)
+}
+func decodeSnapshotAs(path, location string, info os.FileInfo, data []byte, forced *TextEncoding, explicit bool) (Snapshot, error) {
 	if len(data) > MaxDocumentSize {
 		return Snapshot{}, fmt.Errorf("%w: %s", ErrDocumentTooLarge, path)
 	}
-	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return Snapshot{}, fmt.Errorf("%w: %s", ErrReadOnlyEncoding, path)
+	var decoded DecodedText
+	var err error
+	if forced != nil {
+		decoded, err = DecodeTextAs(data, *forced)
+	} else {
+		decoded, err = DecodeText(data)
 	}
-	value := data
-	bom := bytes.HasPrefix(data, utf8BOM)
-	if bom {
-		value = data[len(utf8BOM):]
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("%w: %s", err, path)
 	}
 	newline := "\n"
-	if bytes.Contains(value, []byte("\r\n")) {
+	if strings.Contains(decoded.Text, "\r\n") {
 		newline = "\r\n"
 	}
 	return Snapshot{
-		Path: path, Bytes: data, Text: string(value), BOM: bom, Newline: newline,
+		Path: path, Bytes: data, Text: decoded.Text, BOM: decoded.BOM, Newline: newline, Encoding: decoded.Encoding, EncodingExplicit: explicit, decoded: decoded,
 		Mode: info.Mode().Perm(), exists: true, fingerprint: sha256.Sum256(data), info: info, location: location,
 	}, nil
 }
 
-func (snapshot Snapshot) Encode(text string) []byte {
-	if snapshot.BOM {
-		data := make([]byte, 0, len(utf8BOM)+len(text))
-		data = append(data, utf8BOM...)
-		return append(data, text...)
+func (snapshot Snapshot) Encode(text string) ([]byte, error) {
+	if snapshot.Encoding == EncodingUTF8 {
+		return EncodeText(text, EncodingUTF8, snapshot.BOM)
 	}
-	return []byte(text)
+	if text == snapshot.Text {
+		return append([]byte(nil), snapshot.Bytes...), nil
+	}
+	return nil, ErrSourceProvenance
 }
 
 func Write(snapshot Snapshot, next []byte) (Snapshot, error) {
@@ -263,8 +289,8 @@ func Write(snapshot Snapshot, next []byte) (Snapshot, error) {
 	if len(next) > MaxDocumentSize {
 		return Snapshot{}, ErrDocumentTooLarge
 	}
-	if !utf8.Valid(next) || bytes.IndexByte(next, 0) >= 0 {
-		return Snapshot{}, ErrReadOnlyEncoding
+	if _, err := DecodeTextAs(next, snapshot.Encoding); err != nil {
+		return Snapshot{}, err
 	}
 	if snapshot.exists {
 		if err := Verify(snapshot); err != nil {
@@ -291,7 +317,7 @@ func Write(snapshot Snapshot, next []byte) (Snapshot, error) {
 	if writeErr != nil {
 		return Snapshot{}, writeErr
 	}
-	return Load(snapshot.Path)
+	return loadEncoded(snapshot.Path, false, &snapshot.Encoding, snapshot.EncodingExplicit)
 }
 
 func Verify(snapshot Snapshot) error {

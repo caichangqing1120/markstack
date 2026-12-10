@@ -65,7 +65,7 @@ func TestRenderedTableContextKeyboardRunsModifiedArrowShortcut(t *testing.T) {
 	if err := driver.Key(gfx.KeyRight, 0); err != nil {
 		t.Fatal(err)
 	}
-	if label := state.tableActionShortcut(markdownedit.RowBelow); label == "" {
+	if label := tableActionShortcut(state, markdownedit.RowBelow); label == "" {
 		t.Fatal("table submenu did not advertise the modified Down shortcut")
 	}
 	if err := driver.Key(gfx.KeyDown, chord.Modifiers); err != nil {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -269,7 +270,7 @@ func (ctrl aiController) paintAISwitcherTrigger(canvas *gfx.Canvas, palette colo
 		rotate = 3.14159265
 	}
 	canvas.DrawIconTransformed(icons.ChevronDown, chevRect, palette.muted, gfx.IconTransform{Rotate: rotate})
-	hint := ctrl.state.local("切换服务商或可用模型：", "Switch provider or model: ") + label
+	hint := fmt.Sprintf(ctrl.state.local("切换服务商或可用模型：%s", "Switch provider or model: %s"), label)
 	canvas.HitWithOptions(id, pill, hint, gfx.HitOptions{
 		Role:       gfx.RoleButton,
 		Hint:       hint,

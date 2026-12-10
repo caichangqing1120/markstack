@@ -218,7 +218,7 @@ func TestReadCodeHeaderCopiesAndShowsToast(t *testing.T) {
 		t.Fatal("reading view did not paint the code header")
 	}
 	clickID(t, driver, codeCopyButtons.At(0))
-	if driver.Clipboard() != "SELECT 1;" || state.message != "已复制代码" || !upgradeExactLabel(driver, "Copied code block") {
+	if driver.Clipboard() != "SELECT 1;" || state.message != "Code copied" || !upgradeExactLabel(driver, "Copied code block") {
 		t.Fatalf("copy result: clipboard=%q status=%q", driver.Clipboard(), state.message)
 	}
 }

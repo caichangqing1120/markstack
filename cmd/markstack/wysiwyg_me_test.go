@@ -39,10 +39,10 @@ func TestMECellMultilineLiteralHistory(t *testing.T) {
 	if !strings.Contains(d.Text(), "Two\\|三续") {
 		t.Fatal(d.Text())
 	}
-	if _, err := state.onTableCellTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextInsertNewline}); err != nil {
+	if _, err := state.onTableCellTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextInsertLineBreak}); err != nil {
 		t.Fatal(err)
 	}
-	state.syncTableCell(d)
+	syncTableCell(state, d)
 	if !strings.Contains(d.Text(), "三续<br>") {
 		t.Fatal(d.Text())
 	}
@@ -53,7 +53,7 @@ func TestMETableCardDeletionUsesNativeHistory(t *testing.T) {
 	source := "Lead\n\n| A |\n| --- |\n| old |\n\nTail\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
-	result, ok := state.selectRenderedCard(1)
+	result, ok := selectRenderedCard(state, 1)
 	if !ok {
 		t.Fatal("table is not selectable as a source card")
 	}
@@ -271,9 +271,9 @@ func TestMERejectedDraftSurvivesHistoryAndCardActions(t *testing.T) {
 				state.deleteCodeBlock(false)
 				state.exitCodeBlockToParagraph()
 			} else {
-				state.applyTableAction(markdownedit.RowBelow, true)
+				applyTableAction(state, markdownedit.RowBelow, true)
 			}
-			state.selectRenderedCard(0)
+			selectRenderedCard(state, 0)
 			if !state.hasCardDraft() || d.Text() != input {
 				t.Fatal("card action discarded candidate")
 			}

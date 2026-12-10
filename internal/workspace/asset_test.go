@@ -258,7 +258,7 @@ func TestReadAssetRejectsSymlinkEscapesAndOversizedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := file.Truncate(9 << 20); err != nil {
+	if err := file.Truncate(maxAssetBytes + 1); err != nil {
 		file.Close()
 		t.Fatal(err)
 	}

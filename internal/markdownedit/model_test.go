@@ -1014,11 +1014,11 @@ func TestTaskPlainUnicodeLabelRemainsEditable(test *testing.T) {
 }
 
 func TestTaskStyledLabelProjectionAndOpaqueLiteralBoundary(test *testing.T) {
-	for _, label := range []string{"before **bold**", "[link](https://example.invalid)", "before `code`", "a &amp; b", "a \\ b"} {
+	for _, label := range []string{"before **bold**", "[link](https://example.invalid)", "before `code`", "a &amp; b", "a \\ b", "a <unknown>opaque</unknown>", "![image](p.png)"} {
 		test.Run(label, func(context *testing.T) {
 			source := []byte("- [ ] " + label + "\n")
 			blocks := Parse(source)
-			wantEditable := strings.Contains(label, "**") || strings.Contains(label, "[link]") || strings.Contains(label, "`code`")
+			wantEditable := strings.Contains(label, "**") || strings.Contains(label, "[link]") || strings.Contains(label, "`code`") || strings.ContainsAny(label, "&\\")
 			if len(blocks) != 1 || blocks[0].Editable != wantEditable || !blocks[0].Task {
 				context.Fatalf("unsafe task label became editable: %+v", blocks)
 			}

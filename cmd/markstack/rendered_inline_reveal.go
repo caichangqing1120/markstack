@@ -281,7 +281,7 @@ func (state *model) onInlineRevealText(event app.TextEvent) (app.TextState, bool
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextInsertNewline {
 		if _, composing := rich.input.Composition(); !composing {
 			sel := p.selection(rich.input)
-			state.applyMarkdownCommand(sel, command.Split([]byte(rich.source), sel, state.session.Current().Newline()), true)
+			applyMarkdownCommandWithSelection(state, sel, command.Split([]byte(rich.source), sel, state.session.Current().Newline()), false)
 			state.refreshInlineReveal()
 			return renderedInputState(state.rich.input), true
 		}
@@ -319,7 +319,7 @@ func (state *model) onInlineRevealText(event app.TextEvent) (app.TextState, bool
 			r := command.InsertText([]byte(rich.source), selected, d.Text, state.session.Current().Newline())
 			// Commit selection is the original native selection, including IME's replaced range.
 			expected := command.Apply([]byte(rich.source), r.Patches)
-			state.applyMarkdownCommand(before, r, true)
+			applyMarkdownCommandWithSelection(state, before, r, false)
 			if r.Err != nil || state.session.Current().Text() != string(expected) {
 				rich = &state.rich
 				rich.input = text.NewEditor(p.value)
@@ -413,8 +413,8 @@ func (rich *renderedEditor) paintRevealRow(canvas *gfx.Canvas, row gfx.TextRow, 
 		if marker {
 			color = muted
 		}
-		x := canvas.TextWidthStyle(value[row.Start:at], gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapCache.weight})
-		canvas.Label(value[at:end], ui.Rect{X: bounds.X + x, Y: bounds.Y, Width: bounds.Width - x, Height: bounds.Height}, gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapCache.weight, Color: color})
+		x := canvas.TextWidthStyle(value[row.Start:at], rich.wrapTextStyle())
+		canvas.Label(value[at:end], ui.Rect{X: bounds.X + x, Y: bounds.Y, Width: bounds.Width - x, Height: bounds.Height}, gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapCache.weight, Color: color, Face: rich.face})
 		at = end
 	}
 	if alpha < 1 {

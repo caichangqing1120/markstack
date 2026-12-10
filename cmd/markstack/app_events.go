@@ -51,6 +51,9 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 		state.chrome.quietChrome = true
 	}
 	overlays := overlayDispatcher{state: state}
+	if result := state.aiCtrl().onAIChatTextKey(event); result.Handled {
+		return result
+	}
 	if result, handled := overlays.dispatchKey(event); handled {
 		return result
 	}
@@ -104,7 +107,7 @@ func (r eventRouter) dispatchDocumentControlKey(event gfx.KeyEvent) (gfx.EventRe
 	}
 	if index, ok := event.Target.In(renderedRows); ok && activate {
 		if event.Key == gfx.KeySpace {
-			if result, selected := s.selectRenderedCard(index); selected {
+			if result, selected := selectRenderedCard(s, index); selected {
 				return result, true
 			}
 		}
@@ -112,13 +115,13 @@ func (r eventRouter) dispatchDocumentControlKey(event gfx.KeyEvent) (gfx.EventRe
 	}
 	if index, ok := event.Target.In(technicalPreviewRows); ok && activate {
 		if event.Key == gfx.KeySpace {
-			if result, selected := s.selectRenderedCard(index); selected {
+			if result, selected := selectRenderedCard(s, index); selected {
 				return result, true
 			}
 		}
 		return s.activateTechnicalPreview(index), true
 	}
-	if result := s.onTableControlKey(event); result.Handled {
+	if result := onTableControlKey(s, event); result.Handled {
 		return result, true
 	}
 	if index, ok := event.Target.In(taskChecks); ok && activate {
@@ -178,6 +181,9 @@ func (r eventRouter) dispatchEditorKey(event gfx.KeyEvent) gfx.EventResult {
 
 func (r eventRouter) dispatchRenderedSelectionKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	s := r.state
+	if result := onTableTextSelectionKey(s, event); result.Handled {
+		return result, true
+	}
 	if event.Target == renderedSelectionID && s.selection.active && !event.Release {
 		if (event.Key == gfx.KeyBackspace || event.Key == gfx.KeyDelete) && (event.Modifiers == 0 || event.Modifiers == primaryModifier()) {
 			return s.applyRenderedSelectionCommand("", false), true
@@ -342,19 +348,25 @@ func (r eventRouter) dispatchTableInputKey(event gfx.KeyEvent) (gfx.EventResult,
 	if event.Target != tableInputID || !s.table.active {
 		return gfx.EventResult{}, false
 	}
+	if result := onTableTextSelectionKey(s, event); result.Handled {
+		return result, true
+	}
 	if event.Key == gfx.KeyEscape && !s.table.tableComposing() && s.hasCardDraft() {
 		s.discardCardDraft()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}, true
 	}
 	if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && s.table.tableComposing() {
-		return s.navigateTableCell(event.Modifiers&gfx.ModifierShift != 0), true
+		return navigateTableCell(s, event.Modifiers&gfx.ModifierShift != 0), true
 	}
 	if event.Key == gfx.KeyEnter {
 		if focus := s.pendingCompositionFocus(); focus != (gfx.ID{}) {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}, true
 		}
-		s.onTableCellTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextInsertNewline})
-		s.syncTableCell(s.session.Current())
+		if event.Modifiers == 0 {
+			return applyTableAction(s, markdownedit.RowBelow, true), true
+		}
+		s.onTableCellTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextInsertLineBreak})
+		syncTableCell(s, s.session.Current())
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}, true
 	}
 	if result := s.moveTableBoundary(event); result.Handled {
@@ -409,12 +421,12 @@ func (r eventRouter) dispatchSourceInputKey(event gfx.KeyEvent) gfx.EventResult 
 	if event.Target != sourceID || s.mode == readMode {
 		return gfx.EventResult{}
 	}
-	if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && s.sourceIndentAvailable() {
+	if event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 && sourceIndentAvailable(s) {
 		selection := s.session.Current().Editor.Selection()
 		if (selection.Start != selection.End || event.Modifiers&gfx.ModifierShift != 0) && s.pendingFormatCompositionFocus().IsZero() {
 			return gfx.EventResult{}
 		}
-		s.indentSource(event.Modifiers&gfx.ModifierShift != 0)
+		indentSource(s, event.Modifiers&gfx.ModifierShift != 0)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
 	}
 	movement, extend := components.TextareaMovementForKey(event.Key, event.Modifiers)
@@ -446,6 +458,15 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	}()
 	if event.Kind == gfx.PointerDown {
 		state.lastPointerModifiers = event.Modifiers
+	}
+	if result, handled := onSelectionColorPointer(state, event); handled {
+		return result
+	}
+	if onImageToolbarPointer(state, event) {
+		defer func() { res.Repaint = true }()
+	}
+	if _, toolbar := event.Target.In(imageToolbarButtons); toolbar {
+		return gfx.EventResult{}
 	}
 	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary && !modalBlockingFileContext(state) {
 		pt := ui.Point{X: event.X, Y: event.Y}
@@ -483,6 +504,9 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		return result
 	}
 	if result := state.aiCtrl().onAISwitcherPointer(event); result.Handled {
+		return result
+	}
+	if result := state.aiCtrl().onAIChatTextPointer(event); result.Handled {
 		return result
 	}
 	if state.ai.selectionMenu && event.Kind == gfx.PointerDown && event.Target != selectionFormatButtons.At(len(selectionFormatOptions)) {
@@ -554,6 +578,9 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	if state.media.imageInspector.open {
 		return state.onImageInspectorPointer(event)
 	}
+	if result := onSlashGridPointer(state, event); result.Handled {
+		return result
+	}
 	if state.slash.documentID != 0 && event.Kind == gfx.PointerDown {
 		_, item := event.Target.In(slashItems)
 		_, size := event.Target.In(slashSize)
@@ -585,6 +612,15 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	if result := state.onPanePointer(event); result.Handled {
 		return result
 	}
+	if result := state.onTechnicalViewportPointer(event); result.Handled {
+		return result
+	}
+	if result := onEditorBlankChromePointer(state, event); result.Handled {
+		return result
+	}
+	if result := onTableSelectionPointer(state, event); result.Handled {
+		return result
+	}
 	if event.Target == sourceScrollbarID || event.Target == sourceHorizontalScrollbarID || state.sourceScrollbarDrag {
 		result := state.source.Pointer(event)
 		if event.Kind == gfx.PointerDown && result.Handled {
@@ -605,7 +641,7 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 			return result
 		}
 	}
-	if result := state.onTableControlPointer(event); result.Handled || !result.Focus.IsZero() {
+	if result := onTableControlPointer(state, event); result.Handled || !result.Focus.IsZero() {
 		return result
 	}
 	if event.Kind == gfx.PointerDown && event.Target == richInputID && state.rich.active {
@@ -683,7 +719,7 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		return result
 	}
 	if index, ok := event.Target.In(renderedTableCells); ok {
-		return state.activateTableCell(index)
+		return activateTableCell(state, index)
 	}
 	if event.Target.IsZero() && state.mode == renderedMode && state.codeBlock.active && !state.codeBlock.codeBlockComposing() &&
 		contains(state.previewRect, ui.Point{X: event.X, Y: event.Y}) && !contains(state.codeBlock.cardRect, ui.Point{X: event.X, Y: event.Y}) &&
@@ -812,6 +848,9 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		return result
 	}
 	if state.settingsOpen {
+		if state.settings.fontPicker.open {
+			return state.scrollFontPicker(event)
+		}
 		if state.ai.form != nil && state.ai.form.openSelect != "" {
 			if contains(state.ai.form.selectMenuRect, ui.Point{X: event.X, Y: event.Y}) {
 				next := max(0, min(state.ai.form.selectScroll+event.StepY(28), state.ai.form.selectMaxScroll))
@@ -829,7 +868,14 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if state.media.imageInspector.open {
 		return state.onImageInspectorScroll(event)
 	}
-	if state.session.Pending() != nil || state.persistence.recentOpen {
+	if state.persistence.recentOpen && state.session.Pending() == nil {
+		if contains(state.persistence.recentList, ui.Point{X: event.X, Y: event.Y}) {
+			state.persistence.recentScroll = max(0, state.persistence.recentScroll+event.StepY(40))
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		return gfx.EventResult{Handled: true}
+	}
+	if state.session.Pending() != nil {
 		return gfx.EventResult{Handled: true}
 	}
 	if result := state.aiCtrl().onProposalScroll(event); result.Handled {
@@ -846,6 +892,9 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		return state.scrollFontZoom(event)
 	}
 	state.chrome.fontWheelDelta = 0
+	if result := state.onTechnicalViewportScroll(event); result.Handled {
+		return result
+	}
 	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind && state.mode != editMode && contains(state.html.rect, point) {
 		state.html.scroll = max(0, min(state.html.scroll+event.DeltaY, max(0, state.html.height-state.html.rect.Height)))
 		return gfx.EventResult{Handled: true, Repaint: true}
@@ -902,7 +951,7 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		state.syncSplitScrollFromPreview()
 	case contains(state.tree.rect, point):
 		_, palette := state.look()
-		rowH := palette.scaled(29)
+		rowH := palette.scaled(sidebarRowHeight)
 		state.tree.scroll = max(0, min(state.tree.scroll+event.DeltaY, max(0, float32(len(state.visible))*rowH-state.tree.rect.Height)))
 	default:
 		return gfx.EventResult{}

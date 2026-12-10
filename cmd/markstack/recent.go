@@ -7,13 +7,24 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
+
+var recentSearchID = controlTree.ID(page, "recent-search")
+
+func (state *model) ensureRecentFilter() *text.Editor {
+	if state.persistence.recentFilter == nil {
+		state.persistence.recentFilter = text.NewEditor("")
+	}
+	return state.persistence.recentFilter
+}
 
 func (state *model) openRecentPanel() {
 	state.chrome.fileMenuOpen = false
@@ -56,7 +67,7 @@ func (state *model) clearRecents() {
 	next.Clear()
 	if state.persistence.recentStore != nil {
 		if err := state.persistence.recentStore.Save(next); err != nil {
-			state.message = "最近记录未清空：" + err.Error()
+			state.message = state.local("最近记录未清空：", "Could not clear recent history: ") + err.Error()
 			return
 		}
 	}
@@ -69,7 +80,7 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 	local := state.local
 	width := min(float32(540), viewport.Width-32)
 	rows := max(len(state.persistence.recents.Workspaces), len(state.persistence.recents.Files))
-	height := min(float32(456), max(float32(194), float32(rows)*40+138))
+	height := min(float32(456), max(float32(232), float32(rows)*40+176))
 	box, dismissed := paintModalSurface(canvas, palette, viewport, recentBackdropID, local("关闭最近打开", "Close recent"), true, width, height, palette.elevated)
 	if dismissed {
 		state.persistence.recentOpen = false
@@ -84,15 +95,41 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 		{recentWorkspacesID, "workspaces", local("工作区", "Workspaces"), local("最近工作区", "Recent workspaces")},
 		{recentFilesID, "files", local("文件", "Files"), local("最近文件", "Recent files")},
 	}, true, palette, func(value string) { state.persistence.recentShowFiles = value == "files" })
-	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + 84, Width: width - 2, Height: 1}, palette.border)
+	filter := state.ensureRecentFilter()
+	query := strings.ToLower(strings.TrimSpace(filter.CommittedString()))
+	if query != state.persistence.recentLastFilter {
+		state.persistence.recentLastFilter = query
+		state.persistence.recentScroll = 0
+	}
+	searchRect := ui.Rect{X: box.X + 22, Y: box.Y + 83, Width: width - 44, Height: 28}
+	theme, _ := state.look()
+	focused := canvas.Focused() == recentSearchID
+	components.PaintInput(canvas, theme, searchRect, components.InputSnapshot{ID: recentSearchID, Label: local("筛选最近记录", "Filter recent items"), Placeholder: local("搜索名称或路径…", "Search names or paths…"), Value: filter.String(), Focused: focused, PlatformEditing: focused, ShowCaret: focused})
+	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + 122, Width: width - 2, Height: 1}, palette.border)
 	paths := state.persistence.recents.Workspaces
 	if state.persistence.recentShowFiles {
 		paths = state.persistence.recents.Files
 	}
-	list := ui.Rect{X: box.X + 14, Y: box.Y + 90, Width: width - 28, Height: max(0, height-136)}
+	list := ui.Rect{X: box.X + 14, Y: box.Y + 128, Width: width - 28, Height: max(0, height-174)}
+	state.persistence.recentList = list
+	matches := 0
+	for _, path := range paths {
+		if strings.Contains(strings.ToLower(path), query) {
+			matches++
+		}
+	}
+	state.persistence.recentScroll = max(0, min(state.persistence.recentScroll, max(0, float32(matches)*40-list.Height)))
 	canvas.Clip(list)
+	visibleIndex := 0
 	for index, path := range paths {
-		row := ui.Rect{X: list.X + 4, Y: list.Y + float32(index)*40, Width: list.Width - 8, Height: 36}
+		if !strings.Contains(strings.ToLower(path), query) {
+			continue
+		}
+		row := ui.Rect{X: list.X + 4, Y: list.Y + float32(visibleIndex)*40 - state.persistence.recentScroll, Width: list.Width - 8, Height: 36}
+		visibleIndex++
+		if row.Bottom() <= list.Y || row.Y >= list.Bottom() {
+			continue
+		}
 		removeSize := float32(26)
 		removeRect := ui.Rect{X: row.X + row.Width - removeSize - 6, Y: row.Y + (row.Height-removeSize)/2, Width: removeSize, Height: removeSize}
 		openRect := ui.Rect{X: row.X, Y: row.Y, Width: max(0, removeRect.X-row.X), Height: row.Height}
@@ -107,13 +144,16 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 			rowIcon = icons.FileText
 		}
 		base := recentPathBase(path)
+		if isFile {
+			base = state.navigationDocumentTitle(base)
+		}
 		textW := max(0, removeRect.X-(row.X+34)-8)
 		canvas.DrawIcon(rowIcon, ui.Rect{X: row.X + 10, Y: row.Y + (row.Height-15)/2, Width: 15, Height: 15}, palette.muted)
 		canvas.Label(ellipsizeWeight(canvas, base, textW, palette.textSize(12.5), gfx.WeightMedium), ui.Rect{X: row.X + 34, Y: row.Y + 3, Width: textW, Height: 17}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightMedium, Color: palette.ink})
 		canvas.Label(ellipsize(canvas, filepath.Dir(path), textW, palette.textSize(10.5)), ui.Rect{X: row.X + 34, Y: row.Y + 20, Width: textW, Height: 15}, gfx.TextStyle{Size: palette.textSize(10.5), Color: palette.muted})
-		label := "打开最近工作区 " + path
+		label := fmt.Sprintf(local("打开最近工作区 %s", "Open recent workspace %s"), path)
 		if isFile {
-			label = "打开最近文件 " + path
+			label = fmt.Sprintf(local("打开最近文件 %s", "Open recent file %s"), path)
 		}
 		if canvas.FocusVisible() == id {
 			canvas.RoundedBorder(openRect, radiusSM, 1.5, palette.accent, ui.Color{})
@@ -138,8 +178,12 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 		}
 	}
 	canvas.Unclip()
-	if len(paths) == 0 {
-		canvas.LabelCenter(local("暂无最近记录", "No recent items"), list, gfx.TextStyle{Size: palette.textSize(12.5), Color: palette.muted})
+	if matches == 0 {
+		caption := local("暂无最近记录", "No recent items")
+		if query != "" {
+			caption = local("没有匹配的最近记录", "No matching recent items")
+		}
+		canvas.LabelCenter(caption, list, gfx.TextStyle{Size: palette.textSize(12.5), Color: palette.muted})
 	}
 	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + height - 42, Width: width - 2, Height: 1}, palette.border)
 	noRecents := len(state.persistence.recents.Workspaces) == 0 && len(state.persistence.recents.Files) == 0
@@ -169,13 +213,18 @@ func (state *model) recordRecentFile(path string) {
 }
 
 func (state *model) recordRecentFiles(paths []string) {
-	if state.persistence.recentStore == nil {
-		return
-	}
-	for _, path := range paths {
+	normalized := make([]string, len(paths))
+	for index, path := range paths {
 		if location, err := workspace.CanonicalLocation(path); err == nil {
 			path = location
 		}
+		normalized[index] = path
+	}
+	state.recordOSRecentDocuments(normalized)
+	if state.persistence.recentStore == nil {
+		return
+	}
+	for _, path := range normalized {
 		state.persistence.recents.AddFile(path)
 	}
 	if len(state.persistence.recents.Files) > 0 {
@@ -198,7 +247,7 @@ func (state *model) recordRecentWorkspace(path string) {
 func (state *model) saveRecents() {
 	if state.persistence.recentStore != nil {
 		if err := state.persistence.recentStore.Save(state.persistence.recents); err != nil {
-			state.message = "最近记录未保存：" + err.Error()
+			state.message = state.local("最近记录未保存：", "Could not save recent history: ") + err.Error()
 		}
 	}
 }

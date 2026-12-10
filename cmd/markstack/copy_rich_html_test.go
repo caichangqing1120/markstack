@@ -52,14 +52,14 @@ func TestCopyRichHTMLFromDocumentAndSelection(t *testing.T) {
 		selection:  text.Range{Start: sel.start, End: sel.end},
 	}
 	state.renderedContext = menu
-	fragment, ok := state.renderedContextMarkdown(menu)
+	fragment, ok := renderedContextMarkdown(state, menu)
 	if !ok || fragment == "" {
 		t.Fatalf("renderedContextMarkdown failed: ok=%v fragment=%q", ok, fragment)
 	}
 	menu.markdown = fragment
 	state.renderedContext = menu
 
-	res := state.performRenderedContextAction(menu, renderedContextCopyRichHTML)
+	res := performRenderedContextAction(state, menu, renderedContextCopyRichHTML)
 	if !res.Handled {
 		t.Fatal("performRenderedContextAction did not handle renderedContextCopyRichHTML")
 	}

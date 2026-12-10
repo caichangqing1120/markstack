@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
@@ -28,6 +29,11 @@ type slashMenu struct {
 	rect                     ui.Rect
 	query                    string
 	typed                    bool
+	preview                  previewView
+	previewDoc               markdown.Document
+	previewSource            string
+	previewRect              ui.Rect
+	gridDragging             bool
 }
 
 const slashCommandAI = -1
@@ -115,7 +121,7 @@ var slashOrderedIDs = [...]string{
 	// 表格与媒体 (Tables & Media)
 	"table", "image",
 	// 公式与图表 (Math & Diagrams)
-	"math", "mermaid-flowchart", "mermaid-sequence", "mermaid-state", "mermaid-class", "mermaid-er", "mermaid-pie",
+	"math", "mermaid-flowchart", "mermaid-sequence", "mermaid-state", "mermaid-class", "mermaid-er", "mermaid-pie", "mermaid-mindmap", "mermaid-gantt", "mermaid-gitgraph", "mermaid-timeline", "mermaid-journey", "mermaid-xychart", "mermaid-quadrant",
 }
 
 func slashSectionOfCommand(command int) slashSection {
@@ -354,15 +360,18 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 	case "rule", "image":
 		replacement = "---"
 		if slashCommands[command].id == "image" {
-			path, err := pickMarkdownImage(current)
+			markup, err := pickMarkdownImageMarkup(state, current, start, end, prefix, newline+newline, true)
 			if err != nil {
 				state.message = err.Error()
 				return result
 			}
-			if path == "" {
+			if markup == "" {
+				if state.imageHost.batch != nil {
+					state.slash = slashMenu{}
+				}
 				return result
 			}
-			replacement = "![" + state.local("图片", "image") + "](" + path + ")"
+			replacement = markup
 		}
 		replacement += newline + newline
 		position := start + len(prefix) + len(replacement)
@@ -415,8 +424,7 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 		target = &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: position, insert: newline + newline}
 		index++
 	default:
-		if diagCmd, ok := mermaidCommandForSlashID(slashCommands[command].id); ok {
-			body, _ := mermaidTemplateBody(diagCmd, newline)
+		if body, ok := mermaidTemplateForSlashID(slashCommands[command].id, newline); ok {
 			replacement = "```mermaid" + newline + body + newline + "```"
 		} else {
 			return result
@@ -566,6 +574,16 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 	const stepperH = float32(42)
 
 	tableSelected := len(matches) > 0 && isTableSlashCommand(matches[menu.selected])
+	sidePreview := bounds.Width >= 580
+	previewH := float32(170)
+	if tableSelected {
+		previewH = 194
+	}
+	previewH = min(previewH, max(float32(112), bounds.Height*0.48))
+	previewReserve := float32(0)
+	if !sidePreview && len(matches) > 0 {
+		previewReserve = previewH + 8
+	}
 	extraStepperH := float32(0)
 	if tableSelected {
 		extraStepperH = stepperH
@@ -574,7 +592,7 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 	if showSections {
 		secBudget = 3 * sectionH
 	}
-	maxRows := min(maxVisibleRows, max(3, int((bounds.Height-2*pad-secBudget-extraStepperH-12)/rowH)))
+	maxRows := min(maxVisibleRows, max(1, int((bounds.Height-2*pad-secBudget-extraStepperH-previewReserve-12)/rowH)))
 	menu.maxRows = maxRows
 
 	maxStart := max(0, len(matches)-maxRows)
@@ -598,12 +616,29 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 
 	width := min(float32(296), bounds.Width-12)
 	height := 2*pad + float32(visibleCount)*rowH + float32(sectionHeaders)*sectionH + extraStepperH
-	y := state.rich.rect.Y + state.rich.rect.Height + 6
-	if y+height > bounds.Y+bounds.Height {
-		y = max(bounds.Y, state.rich.rect.Y-height-6)
+	previewW := width
+	totalW, totalH := width, height
+	if len(matches) > 0 {
+		if sidePreview {
+			previewW = min(float32(264), bounds.Width-width-20)
+			totalW += previewW + 8
+			totalH = max(height, previewH)
+		} else {
+			totalH += previewH + 8
+		}
 	}
-	box := ui.Rect{X: max(bounds.X+4, min(state.rich.rect.X, bounds.X+bounds.Width-width-8)), Y: y, Width: width, Height: height}
+	anchorTop, anchorBottom := state.rich.rect.Y, state.rich.rect.Y+state.rich.rect.Height
+	if caret, ok := state.rich.CaretBounds(); ok && contains(bounds, gfx.Point{X: caret.X, Y: caret.Y}) {
+		anchorTop, anchorBottom = caret.Y, caret.Y+caret.Height
+	}
+	y := anchorBottom + 6
+	if y+totalH > bounds.Y+bounds.Height {
+		y = max(bounds.Y+4, anchorTop-totalH-6)
+	}
+	y = max(bounds.Y+4, min(y, bounds.Y+bounds.Height-totalH-4))
+	box := ui.Rect{X: max(bounds.X+4, min(state.rich.rect.X, bounds.X+bounds.Width-totalW-8)), Y: y, Width: width, Height: height}
 	menu.rect = box
+	menu.previewRect = ui.Rect{}
 	canvas.PushLayer(layerInlinePopover)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, box)
@@ -616,6 +651,12 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 		)
 		return
 	}
+	previewBox := ui.Rect{X: box.X, Y: box.Y + box.Height + 8, Width: previewW, Height: previewH}
+	if sidePreview {
+		previewBox.X, previewBox.Y = box.X+box.Width+8, box.Y
+	}
+	menu.previewRect = previewBox
+	paintSlashPreview(state, canvas, palette, previewBox, matches[menu.selected])
 
 	curY := box.Y + pad
 	for slot, command := range matches[windowStart:windowEnd] {

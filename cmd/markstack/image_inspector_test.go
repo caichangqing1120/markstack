@@ -276,6 +276,7 @@ func TestMarkdownImageInspectorZoomPanAndEscapeKeepSource(t *testing.T) {
 }
 
 func TestMarkdownImageInspectorDoesNotOpenUnsafeOrMissingImages(t *testing.T) {
+	t.Setenv("MARKSTACK_REMOTE_IMAGE_CACHE", privateRemoteCacheDir(t))
 	root := t.TempDir()
 	path := filepath.Join(root, "unsafe.md")
 	if err := os.WriteFile(path, []byte("![Remote](https://example.org/x.png)\n\n![Missing](missing.png)\n"), 0644); err != nil {
@@ -287,10 +288,17 @@ func TestMarkdownImageInspectorDoesNotOpenUnsafeOrMissingImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, readModeID)
+	foundRemoteLoad := false
 	for _, hit := range driver.Snapshot().Hits {
-		if hit.ID == previewImages.At(0) || hit.ID == previewImages.At(1) || hit.Label == "查看图片 Remote" || hit.Label == "查看图片 Missing" {
-			t.Fatalf("unsafe image became actionable: %+v", hit)
+		if hit.ID == previewImages.At(1) || hit.Label == "查看图片 Remote" || hit.Label == "查看图片 Missing" {
+			t.Fatalf("unloaded or missing image exposed a viewer: %+v", hit)
 		}
+		if hit.ID == previewImages.At(0) {
+			foundRemoteLoad = true
+		}
+	}
+	if !foundRemoteLoad || state.preferences.AllowRemoteImages {
+		t.Fatal("remote image has no explicit load action, or networking was enabled by default")
 	}
 	if state.media.imageInspector.open {
 		t.Fatal("unsafe image opened inspector")

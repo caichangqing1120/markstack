@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"hash/fnv"
 	"io"
 	"math"
 	"os"
@@ -10,8 +12,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
 )
+
+var themeDirectoryID = controlTree.ID(page, "theme-directory")
 
 // CustomThemePalette defines light or dark hex colors inside .markstack/themes/<slug>.json.
 type CustomThemePalette struct {
@@ -42,6 +47,13 @@ const (
 )
 
 func loadWorkspaceCustomThemes(root string) []CustomThemePack {
+	if info, err := os.Lstat(filepath.Join(root, ".markstack")); err != nil || !info.IsDir() {
+		return nil
+	}
+	return loadCustomThemeDirectory(root, filepath.Join(".markstack", "themes"))
+}
+
+func loadCustomThemeDirectory(root, themesRel string) []CustomThemePack {
 	root = strings.TrimSpace(root)
 	if root == "" {
 		return nil
@@ -52,11 +64,6 @@ func loadWorkspaceCustomThemes(root string) []CustomThemePack {
 	}
 	defer rootHandle.Close()
 
-	dotInfo, err := rootHandle.Lstat(".markstack")
-	if err != nil || !dotInfo.IsDir() {
-		return nil
-	}
-	themesRel := filepath.Join(".markstack", "themes")
 	dirInfo, err := rootHandle.Lstat(themesRel)
 	if err != nil || !dirInfo.IsDir() {
 		return nil
@@ -182,44 +189,114 @@ func ensureWCAGContrast(fg, bg, fallback ui.Color, minRatio float64) ui.Color {
 }
 
 func customThemesDirStamp(root string) (exists bool, mtimeNano int64) {
+	if root == "" {
+		return false, 0
+	}
 	dotInfo, err := os.Lstat(filepath.Join(root, ".markstack"))
 	if err != nil || !dotInfo.IsDir() {
 		return false, 0
 	}
-	info, err := os.Lstat(filepath.Join(root, ".markstack", "themes"))
+	return customThemeDirectoryStamp(filepath.Join(root, ".markstack", "themes"))
+}
+
+func customThemeDirectoryStamp(directory string) (exists bool, stamp int64) {
+	info, err := os.Lstat(directory)
 	if err != nil || !info.IsDir() {
 		return false, 0
 	}
-	return true, info.ModTime().UnixNano()
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return true, info.ModTime().UnixNano()
+	}
+	hash := fnv.New64a()
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".") || !strings.EqualFold(filepath.Ext(entry.Name()), ".json") {
+			continue
+		}
+		if file, err := entry.Info(); err == nil {
+			fmt.Fprintf(hash, "%s\x00%d\x00%d\x00%d\n", entry.Name(), file.Size(), file.ModTime().UnixNano(), file.Mode())
+		}
+	}
+	return true, int64(hash.Sum64())
 }
 
 func (state *model) workspaceCustomThemes() []CustomThemePack {
 	root := strings.TrimSpace(state.session.Root)
-	if root == "" {
-		state.chrome.customThemesRoot = ""
-		state.chrome.customThemesDirExists = false
-		state.chrome.customThemesMtimeNano = 0
-		state.chrome.customThemesLoaded = true
-		state.chrome.customThemesCache = nil
-		return nil
+	globalRoot := ""
+	if state.settingsStore != nil {
+		globalRoot, _ = state.settingsStore.Directory()
 	}
 	exists, mtime := customThemesDirStamp(root)
+	globalExists, globalStamp := false, int64(0)
+	if globalRoot != "" {
+		globalExists, globalStamp = customThemeDirectoryStamp(filepath.Join(globalRoot, "themes"))
+	}
+	stamp := int64(uint64(mtime) ^ (uint64(globalStamp)<<1 | uint64(globalStamp)>>63))
+	key := root + "\x00" + globalRoot
 	if state.chrome.customThemesLoaded &&
-		state.chrome.customThemesRoot == root &&
-		state.chrome.customThemesDirExists == exists &&
-		state.chrome.customThemesMtimeNano == mtime {
+		state.chrome.customThemesRoot == key &&
+		state.chrome.customThemesDirExists == (exists || globalExists) &&
+		state.chrome.customThemesMtimeNano == stamp {
 		return state.chrome.customThemesCache
 	}
-	var packs []CustomThemePack
-	if exists {
-		packs = loadWorkspaceCustomThemes(root)
+	bySlug := make(map[string]CustomThemePack)
+	if globalExists {
+		for _, pack := range loadCustomThemeDirectory(globalRoot, "themes") {
+			bySlug[pack.Slug] = pack
+		}
 	}
-	state.chrome.customThemesRoot = root
-	state.chrome.customThemesDirExists = exists
-	state.chrome.customThemesMtimeNano = mtime
+	if exists {
+		for _, pack := range loadWorkspaceCustomThemes(root) {
+			bySlug[pack.Slug] = pack
+		}
+	}
+	packs := make([]CustomThemePack, 0, len(bySlug))
+	for _, pack := range bySlug {
+		packs = append(packs, pack)
+	}
+	slices.SortFunc(packs, func(first, second CustomThemePack) int {
+		if order := strings.Compare(strings.ToLower(first.Name), strings.ToLower(second.Name)); order != 0 {
+			return order
+		}
+		return strings.Compare(first.Slug, second.Slug)
+	})
+	state.chrome.customThemesRoot = key
+	state.chrome.customThemesDirExists = exists || globalExists
+	state.chrome.customThemesMtimeNano = stamp
 	state.chrome.customThemesLoaded = true
 	state.chrome.customThemesCache = packs
 	return packs
+}
+
+func (state *model) openThemeDirectory() {
+	if state.settingsStore == nil {
+		state.settings.feedback = state.local("请先保存设置后打开主题目录", "Save settings before opening the theme directory")
+		return
+	}
+	directory, err := state.settingsStore.Directory()
+	if err == nil {
+		root, openErr := os.OpenRoot(directory)
+		if openErr != nil {
+			err = openErr
+		} else {
+			err = root.Mkdir("themes", 0700)
+			if os.IsExist(err) {
+				info, statErr := root.Lstat("themes")
+				err = statErr
+				if err == nil && !info.IsDir() {
+					err = fmt.Errorf("theme path is not a directory")
+				}
+			}
+			_ = root.Close()
+		}
+		if err == nil {
+			err = app.RevealPath(filepath.Join(directory, "themes"))
+		}
+	}
+	state.settings.feedback = ""
+	if err != nil {
+		state.settings.feedback = state.local("无法打开主题目录：", "Couldn't open theme directory: ") + err.Error()
+	}
 }
 
 func findWorkspaceCustomTheme(state *model, themeKey string) (CustomThemePack, bool) {

@@ -29,13 +29,20 @@ func (state *model) insertCodeNewline() {
 	if prefix != "" && strings.ContainsRune("{[(:", rune(prefix[len(prefix)-1])) {
 		unit := "\t"
 		if strings.HasPrefix(indent, " ") && !strings.ContainsRune(indent, '\t') {
-			unit = strings.Repeat(" ", min(len(indent), 4))
+			unit = strings.Repeat(" ", state.codeTabSize())
 		}
 		indent += unit
 	}
 	before := directedCodeSelection(input)
 	input.Insert("\n" + indent)
 	state.syncCodeBlockEdit(current, &before)
+}
+
+func (state *model) codeTabSize() int {
+	if state.preferences.CodeTabSize == 2 {
+		return 2
+	}
+	return 4
 }
 
 func (state *model) exitCodeBlockToParagraph() gfx.EventResult {
@@ -153,9 +160,9 @@ func (state *model) indentFencedCode(outdent bool) {
 	}
 	before := directedCodeSelection(code.input)
 	if before.Start != before.End {
-		state.codeBlock.indentSelectedCodeLines(outdent)
+		state.codeBlock.indentSelectedCodeLines(outdent, state.codeTabSize())
 	} else if outdent {
-		state.codeBlock.unindentCodeLine()
+		state.codeBlock.unindentCodeLine(state.codeTabSize())
 	} else {
 		code.input.Insert("\t")
 	}
@@ -170,7 +177,7 @@ func directedCodeSelection(input *text.Editor) text.Range {
 	return selection
 }
 
-func (state *codeBlockEditor) unindentCodeLine() {
+func (state *codeBlockEditor) unindentCodeLine(tabSize int) {
 	input := state.input
 	if input == nil || input.Selection().Start != input.Selection().End {
 		return
@@ -179,7 +186,7 @@ func (state *codeBlockEditor) unindentCodeLine() {
 	caret := input.Caret()
 	position := byteOffsetOfRune(value, caret)
 	start := strings.LastIndexByte(value[:position], '\n') + 1
-	indent := codeLineIndent(value, start)
+	indent := codeLineIndent(value, start, tabSize)
 	if indent == 0 {
 		return
 	}
@@ -189,18 +196,18 @@ func (state *codeBlockEditor) unindentCodeLine() {
 	input.MoveTo(max(startRune, caret-indent), false)
 }
 
-func codeLineIndent(value string, start int) int {
+func codeLineIndent(value string, start, tabSize int) int {
 	if start < len(value) && value[start] == '\t' {
 		return 1
 	}
 	indent := 0
-	for start+indent < len(value) && indent < 4 && value[start+indent] == ' ' {
+	for start+indent < len(value) && indent < tabSize && value[start+indent] == ' ' {
 		indent++
 	}
 	return indent
 }
 
-func (state *codeBlockEditor) indentSelectedCodeLines(backward bool) {
+func (state *codeBlockEditor) indentSelectedCodeLines(backward bool, tabSize int) {
 	input := state.input
 	selection := input.Selection()
 	if selection.Start == selection.End {
@@ -228,7 +235,7 @@ func (state *codeBlockEditor) indentSelectedCodeLines(backward bool) {
 	for _, position := range lines {
 		next.WriteString(value[cursor:position])
 		if backward {
-			removed := codeLineIndent(value, position)
+			removed := codeLineIndent(value, position, tabSize)
 			startRemoved += max(0, min(start-position, removed))
 			endRemoved += max(0, min(end-position, removed))
 			cursor = position + removed
@@ -368,11 +375,12 @@ func (state *model) paintCodeBlock(canvas *gfx.Canvas, theme ui.Theme, palette c
 	selection := code.input.Selection()
 	focused := canvas.Focused() == codeInputID
 	snapshot := components.CodeEditorSnapshot{
-		ID: codeInputID, Label: "围栏代码编辑器", Value: value,
-		Focused: focused, ShowCaret: focused, Wrap: !state.preferences.DisableCodeWrap,
+		ID: codeInputID, Label: state.local("围栏代码编辑器", "Fenced code editor"), Value: value,
+		TabWidth: state.codeTabSize(),
+		Focused:  focused, ShowCaret: focused, Wrap: !state.preferences.DisableCodeWrap,
 		LineNumbers: !state.preferences.HideCodeLineNumbers, CurrentLine: true, MatchBrackets: true,
 		Placeholder: state.codePlaceholder(),
-		FontSize:    state.readingSize() - 1, MonoFace: markdownCodeFace, Language: code.block.Code.Info,
+		FontSize:    state.codeSize(), MonoFace: state.codeFace(), Language: code.block.Code.Info,
 		Caret:          byteOffsetOfRune(value, code.input.Caret()),
 		SelectionStart: byteOffsetOfRune(value, selection.Start),
 		SelectionEnd:   byteOffsetOfRune(value, selection.End),

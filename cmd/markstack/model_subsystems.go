@@ -36,6 +36,8 @@ type uiRuntimeState struct {
 	isDetachedWindow   bool
 	detachedWindows    []detachedWindowEntry
 	spawnWindowProcess func(exe string, args []string) error
+	windowGroup        *nativeMenuWindowGroup
+	desktop            desktopWindowState
 }
 
 // aiWorkspaceState encapsulates AI provider configuration, prompt bar, switcher, ghost text, and background workers.
@@ -43,6 +45,7 @@ type aiWorkspaceState struct {
 	config           aiclient.Config
 	store            *aiclient.Store
 	loadErr          error
+	recovery         aiErrorRecovery
 	form             *aiMCPForm
 	bar              *aiPromptBar
 	switcher         aiModelSwitcher
@@ -87,10 +90,14 @@ type findController struct {
 	regex            bool
 	caseSensitive    bool
 	selectedOnly     bool
+	wholeWord        bool
 	appliedRegex     bool
 	appliedCase      bool
 	appliedScope     bool
+	appliedWord      bool
 	scope            text.Span
+	scopeValid       bool
+	scopeDocument    int
 	err              string
 	replaceEditor    *text.Editor
 	replaceInput     app.TextInput
@@ -115,6 +122,8 @@ type fileTreeController struct {
 	tabRename          tabRenameModalState
 	cachedVisible      []workspace.Node
 	cacheValid         bool
+	cachePruneEmpty    bool
+	documentCounts     map[string]treeDocumentCount
 	cacheRoot          string
 	cacheQuery         string
 	cacheNodesPtr      *workspace.Node
@@ -125,7 +134,9 @@ type fileTreeController struct {
 
 // mediaCacheState owns decoded bitmap caches, Markdown image rename tracking, and image inspector state.
 type mediaCacheState struct {
+	remote                 *remoteImageState
 	imageInspector         imageInspectorState
+	toolbar                imageToolbarState
 	manager                mediaManager
 	markdownSource         string
 	markdownPath           string
@@ -157,6 +168,11 @@ type persistenceState struct {
 	recents                session.RecentState
 	recentOpen             bool
 	recentShowFiles        bool
+	recentFilter           *text.Editor
+	recentFilterInput      app.TextInput
+	recentLastFilter       string
+	recentScroll           float32
+	recentList             ui.Rect
 	snapshots              session.SnapshotStore
 }
 
@@ -174,10 +190,12 @@ type chromePopoverState struct {
 	formatBarRect            ui.Rect
 	formatLinkAnchor         ui.Rect
 	formatMenu               markdownMenu
+	selectionColor           selectionColorPopup
 	appearanceOpen           bool
 	appearanceAnchor         ui.Rect
 	statsOpen                bool
 	statsAnchor              ui.Rect
+	encodingFailureID        int
 	nativeApp                *app.Application
 	nativeMenuActive         bool
 	lastNativeMenu           nativeMenuKey

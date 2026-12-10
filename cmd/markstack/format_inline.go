@@ -147,7 +147,7 @@ func (state *model) restoreFormatTarget(target formatViewTarget) {
 				hit += len(state.parsed.Cells(block))
 			}
 		}
-		state.focusRequest = state.activateTableCell(hit).Focus
+		state.focusRequest = activateTableCell(state, hit).Focus
 	} else {
 		state.restoreRenderedStructureView(target.index, 0, target.virtual)
 	}
@@ -179,6 +179,9 @@ func (state *model) formatHistory(undo bool) {
 
 func (state *model) formatInline(command formatCommand) {
 	if state.runRenderedInline(command) {
+		return
+	}
+	if runSourceInlineCommand(state, command) {
 		return
 	}
 	if state.mode == renderedMode && state.rich.active && state.rich.block.IsCard() {
@@ -221,15 +224,14 @@ func (state *model) formatInline(command formatCommand) {
 		}
 	}
 	if command == cmdImage {
-		path, err := pickMarkdownImage(context.document)
+		if state.mode == renderedMode && state.rich.active {
+			start, end = context.caret, context.caret
+		}
+		value, err := pickMarkdownImageMarkup(state, context.document, start, end, "", "", state.mode == renderedMode)
 		if err != nil && !errors.Is(err, app.ErrCanceled) {
 			state.message = err.Error()
 		}
-		if err == nil && path != "" {
-			if state.mode == renderedMode && state.rich.active {
-				start, end = context.caret, context.caret
-			}
-			value := "![" + state.local("图片", "Image") + "](" + path + ")"
+		if err == nil && value != "" {
 			state.commitFormat(context, start, end, value, start+len(value), context.start, "", -1)
 		}
 		return

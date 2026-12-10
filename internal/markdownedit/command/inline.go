@@ -8,6 +8,7 @@ import (
 
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownsyntax"
 )
 
 // InlineKind names parser-proven inline syntax. Newline is explicit even for
@@ -32,7 +33,7 @@ var inlineDelimiters = map[InlineKind][2]string{
 }
 var ErrInlineBoundary = errors.New("此语法边界暂不支持此格式操作，原文未改")
 
-type inlineStyle struct{ kind, open, close string }
+type inlineStyle struct{ kind, open, close, fg, bg string }
 type inlineRun struct {
 	start, end       int
 	styles           []inlineStyle
@@ -45,7 +46,44 @@ func ToggleInline(src []byte, sel Selection, kind InlineKind, newline string) Re
 	if !ok {
 		return failure(sel, ErrInlineBoundary)
 	}
-	return changeInline(src, sel, inlineStyle{string(kind), pair[0], pair[1]}, false, newline)
+	return changeInline(src, sel, inlineStyle{kind: string(kind), open: pair[0], close: pair[1]}, false, nil, newline)
+}
+
+type ColorProperty uint8
+
+const (
+	ForegroundColor ColorProperty = iota
+	BackgroundColor
+)
+
+type inlineColorChange struct {
+	property  ColorProperty
+	value     string
+	clearBoth bool
+}
+
+// SetInlineColor changes one effective color property while retaining the
+// other property, links and inline styles. An empty value removes this property.
+func SetInlineColor(src []byte, sel Selection, property ColorProperty, value, newline string) Result {
+	if property != ForegroundColor && property != BackgroundColor {
+		return failure(sel, ErrInlineBoundary)
+	}
+	if value != "" {
+		var ok bool
+		value, ok = markdownsyntax.NormalizeSafeCSSColor(value)
+		if !ok {
+			return failure(sel, errors.New("颜色值无效，原文未改"))
+		}
+	}
+	return changeInline(src, sel, inlineStyle{kind: "colorspan"}, true, &inlineColorChange{property: property, value: value}, newline)
+}
+
+func ClearInlineColors(src []byte, sel Selection, newline string) Result {
+	return changeInline(src, sel, inlineStyle{kind: "colorspan"}, true, &inlineColorChange{clearBoth: true}, newline)
+}
+
+func ClearInlineFormatting(src []byte, sel Selection, newline string) Result {
+	return changeInline(src, sel, inlineStyle{kind: "clear"}, true, nil, newline)
 }
 
 // SetLink replaces the link over the selection, splitting an old link at either
@@ -70,10 +108,10 @@ func SetLink(src []byte, sel Selection, destination, newline string) Result {
 			return Result{Sel: sel}
 		}
 	}
-	return changeInline(src, sel, inlineStyle{"link", "[", "](" + destination + ")"}, true, newline)
+	return changeInline(src, sel, inlineStyle{kind: "link", open: "[", close: "](" + destination + ")"}, true, nil, newline)
 }
 
-func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl string) Result {
+func changeInlineSingle(src []byte, sel Selection, target inlineStyle, set bool, color *inlineColorChange, nl string) Result {
 	if err := valid(src, sel, nl); err != nil {
 		return failure(sel, err)
 	}
@@ -94,6 +132,9 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 	}
 	block := locator.Blocks[bi]
 	if block.Kind != markdownedit.Paragraph && block.Kind != markdownedit.Heading && block.Kind != markdownedit.ListItem && block.Kind != markdownedit.Quote || block.IsCard() || a < block.Start || b > block.End || strings.ContainsAny(string(src[a:b]), "\r\n") {
+		return failure(sel, ErrInlineBoundary)
+	}
+	if block.HasRawInlineHTML {
 		return failure(sel, ErrInlineBoundary)
 	}
 	inlines := markdownedit.ParseInlines(src)
@@ -120,7 +161,7 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 		}
 		// Image contents are atomic; formatting them as label text would silently
 		// drop the object. Leave that editor surface on its established path.
-		if in.Kind == "image" {
+		if in.Kind == "image" || color != nil && (in.Kind == "code" || in.Kind == "math") && in.Content.Start < b && in.Content.End > a {
 			return failure(sel, ErrInlineBoundary)
 		}
 		spans = append(spans, in)
@@ -142,7 +183,7 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 				break
 			}
 			if x >= in.Content.Start && y <= in.Content.End {
-				run.styles = append(run.styles, inlineStyle{in.Kind, string(src[in.MarkerOpen.Start:in.MarkerOpen.End]), string(src[in.MarkerClose.Start:in.MarkerClose.End])})
+				run.styles = append(run.styles, inlineStyle{kind: in.Kind, open: string(src[in.MarkerOpen.Start:in.MarkerOpen.End]), close: string(src[in.MarkerClose.Start:in.MarkerClose.End]), fg: in.ColorHex, bg: in.BgHex})
 			}
 		}
 		if marker {
@@ -156,6 +197,19 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 			allStyled = false
 		}
 		runs = append(runs, run)
+	}
+	if color != nil {
+		unchanged := true
+		for _, r := range runs {
+			if r.selected {
+				fg, bg := effectiveInlineColors(r.styles)
+				nextFG, nextBG := changedInlineColors(fg, bg, color)
+				unchanged = unchanged && fg == nextFG && bg == nextBG
+			}
+		}
+		if unchanged {
+			return Result{Sel: sel}
+		}
 	}
 	// Trim whitespace at selected outer edges: Markdown emphasis delimiters must
 	// be flanking. Preserve these bytes and the original source selection.
@@ -171,11 +225,11 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 	if first < 0 {
 		return failure(sel, ErrInlineBoundary)
 	}
-	for first <= last && strings.TrimSpace(string(src[runs[first].start:runs[first].end])) == "" {
+	for color == nil && first <= last && strings.TrimSpace(string(src[runs[first].start:runs[first].end])) == "" {
 		runs[first].selected = false
 		first++
 	}
-	for last >= first && strings.TrimSpace(string(src[runs[last].start:runs[last].end])) == "" {
+	for color == nil && last >= first && strings.TrimSpace(string(src[runs[last].start:runs[last].end])) == "" {
 		runs[last].selected = false
 		last--
 	}
@@ -183,7 +237,7 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 		return Result{Sel: sel}
 	}
 	// Split edge text runs rather than swallowing user whitespace into markers.
-	if s := string(src[runs[first].start:runs[first].end]); strings.TrimLeftFunc(s, unicode.IsSpace) != s {
+	if s := string(src[runs[first].start:runs[first].end]); color == nil && strings.TrimLeftFunc(s, unicode.IsSpace) != s {
 		r := runs[first]
 		n := len(s) - len(strings.TrimLeftFunc(s, unicode.IsSpace))
 		left := r
@@ -194,7 +248,7 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 		first++
 		last++
 	}
-	if s := string(src[runs[last].start:runs[last].end]); strings.TrimRightFunc(s, unicode.IsSpace) != s {
+	if s := string(src[runs[last].start:runs[last].end]); color == nil && strings.TrimRightFunc(s, unicode.IsSpace) != s {
 		r := runs[last]
 		n := len(strings.TrimRightFunc(s, unicode.IsSpace))
 		right := r
@@ -241,7 +295,7 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 	}
 	for i := range runs {
 		r := &runs[i]
-		if target.kind != "link" {
+		if target.kind != "link" && color == nil {
 			for j := range r.styles {
 				if r.styles[j].kind == target.kind {
 					r.styles[j] = target
@@ -257,14 +311,20 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 			}
 		}
 		if r.selected {
+			fg, bg := effectiveInlineColors(r.styles)
 			filtered := r.styles[:0]
 			for _, s := range r.styles {
-				if s.kind != target.kind {
+				if target.kind != "clear" && s.kind != target.kind {
 					filtered = append(filtered, s)
 				}
 			}
 			r.styles = filtered
-			if set || !allStyled {
+			if color != nil {
+				fg, bg = changedInlineColors(fg, bg, color)
+				if fg != "" || bg != "" {
+					r.styles = append(r.styles, colorInlineStyle(fg, bg))
+				}
+			} else if target.kind != "clear" && (set || !allStyled) {
 				r.styles = append(r.styles, target)
 			}
 		}
@@ -320,6 +380,21 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 	// before the document or its Undo stack is touched.
 	parsed := markdownedit.ParseInlines(next)
 	for _, r := range runs {
+		fg, bg := effectiveInlineColors(r.styles)
+		actualFG, actualBG := "", ""
+		for _, in := range parsed {
+			if in.Kind == "colorspan" && in.Content.Start <= r.outStart && in.Content.End >= r.outEnd {
+				if in.ColorHex != "" {
+					actualFG = in.ColorHex
+				}
+				if in.BgHex != "" {
+					actualBG = in.BgHex
+				}
+			}
+		}
+		if fg != actualFG || bg != actualBG {
+			return failure(sel, ErrInlineBoundary)
+		}
 		expectedTarget := false
 		for _, s := range r.styles {
 			expectedTarget = expectedTarget || s.kind == target.kind
@@ -365,6 +440,43 @@ func changeInline(src []byte, sel Selection, target inlineStyle, set bool, nl st
 		resultSel.Anchor, resultSel.Head = resultSel.Head, resultSel.Anchor
 	}
 	return finish(markdownedit.ParseSnapshot(src), sel, next, resultSel, false)
+}
+
+func effectiveInlineColors(styles []inlineStyle) (fg, bg string) {
+	for _, style := range styles {
+		if style.kind == "colorspan" {
+			if style.fg != "" {
+				fg = style.fg
+			}
+			if style.bg != "" {
+				bg = style.bg
+			}
+		}
+	}
+	return
+}
+
+func changedInlineColors(fg, bg string, change *inlineColorChange) (string, string) {
+	if change.clearBoth {
+		return "", ""
+	}
+	if change.property == ForegroundColor {
+		fg = change.value
+	} else {
+		bg = change.value
+	}
+	return fg, bg
+}
+
+func colorInlineStyle(fg, bg string) inlineStyle {
+	var declarations []string
+	if fg != "" {
+		declarations = append(declarations, "color:"+fg)
+	}
+	if bg != "" {
+		declarations = append(declarations, "background-color:"+bg)
+	}
+	return inlineStyle{kind: "colorspan", open: `<span style="` + strings.Join(declarations, ";") + `">`, close: "</span>", fg: fg, bg: bg}
 }
 func runHasLinkOutsideLiteral(styles []inlineStyle) bool {
 	hasLink := false

@@ -50,6 +50,7 @@ type ChatRequest struct {
 	Prompt       string
 	Messages     []ChatMessage
 	MaxTokens    int
+	Fast         bool
 	OnProgress   func(StreamProgress)
 }
 
@@ -81,6 +82,8 @@ func apiEndpoint(cfg Config, models bool) (string, error) {
 		fallback, suffix = "https://api.anthropic.com", "/v1/messages"
 	case "ollama-chat":
 		fallback, suffix = "http://127.0.0.1:11434", "/api/chat"
+	case "gemini-generate":
+		fallback = "https://generativelanguage.googleapis.com/v1beta"
 	default:
 		return "", errors.New("select an AI provider first")
 	}
@@ -120,6 +123,8 @@ func apiEndpoint(cfg Config, models bool) (string, error) {
 		if models {
 			suffix = "/api/tags"
 		}
+	case "gemini-generate":
+		return geminiEndpoint(endpoint, cfg.Model, models)
 	}
 	endpoint.RawPath, endpoint.Fragment = path+suffix, ""
 	endpoint.Path, err = url.PathUnescape(endpoint.RawPath)
@@ -141,7 +146,7 @@ func chatPayload(cfg Config, req ChatRequest, maxTokens int) ([]byte, error) {
 	temperature := min(max(0, cfg.Temperature), upper)
 	system := strings.TrimSpace(cfg.SystemPrompt + "\n\n" + req.SystemPrompt)
 	messages := make([]chatMessage, 0, len(req.Messages)+2)
-	if system != "" && protocol != "anthropic-messages" && protocol != "openai-responses" {
+	if system != "" && protocol != "anthropic-messages" && protocol != "openai-responses" && protocol != "gemini-generate" {
 		messages = append(messages, chatMessage{Role: "system", Content: system})
 	}
 	for _, msg := range req.Messages {
@@ -187,6 +192,8 @@ func chatPayload(cfg Config, req ChatRequest, maxTokens int) ([]byte, error) {
 		}
 		payload["input"] = messages
 		payload["max_output_tokens"], payload["store"] = max(16, maxTokens), false
+	case "gemini-generate":
+		return geminiPayload(messages, system, temperature, maxTokens)
 	}
 	return json.Marshal(payload)
 }
@@ -215,6 +222,7 @@ func TestConnection(ctx context.Context, cfg Config) error {
 func streamChat(ctx context.Context, cfg Config, req ChatRequest, maxTokens int, onDelta func(string)) (err error) {
 	secrets := cfg.Secrets()
 	cfg = cfg.Normalize()
+	cfg.Model = cfg.EffectiveModel(req.Fast)
 	defer func() { err = safeAIError(ctx, err, append(secrets, cfg.Secrets()...)) }()
 	validation := cfg
 	if !math.IsNaN(validation.Temperature) {
@@ -268,7 +276,7 @@ func streamChat(ctx context.Context, cfg Config, req ChatRequest, maxTokens int,
 	stop := context.AfterFunc(ctx, func() { response.Body.Close() })
 	defer stop()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("AI endpoint returned HTTP %d", response.StatusCode)
+		return readHTTPError(response)
 	}
 	reportProgress(req.OnProgress, StreamProgress{Stage: StageThinking})
 	body := newIdleTimeoutReader(response.Body, timeout, func() {
@@ -317,6 +325,13 @@ func safeAIError(ctx context.Context, err error, secrets []string) error {
 	if err == nil {
 		return nil
 	}
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) {
+		redacted := *httpErr
+		redacted.detail = RedactError(errors.New(httpErr.detail), secrets...)
+		redacted.Code = RedactError(errors.New(httpErr.Code), secrets...)
+		return &redacted
+	}
 	message := RedactError(err, secrets...)
 	for _, kind := range []error{ErrResponseTooLarge, context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, kind) {
@@ -334,9 +349,10 @@ func setAPIHeaders(request *http.Request, cfg Config) {
 		request.Header.Set("anthropic-version", "2023-06-01")
 	}
 	if cfg.APIKey != "" {
-		if cfg.EffectiveAuthStyle() == "x-api-key" {
-			request.Header.Set("x-api-key", cfg.APIKey)
-		} else {
+		switch cfg.EffectiveAuthStyle() {
+		case "x-api-key", "x-goog-api-key":
+			request.Header.Set(cfg.EffectiveAuthStyle(), cfg.APIKey)
+		default:
 			request.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 		}
 	}
@@ -398,6 +414,9 @@ func DiscoverModels(ctx context.Context, cfg Config) (_ ModelCatalog, err error)
 	}
 	defer client.CloseIdleConnections()
 	limitSecretRedirects(client, cfg)
+	if cfg.EffectiveAPIProtocol() == "gemini-generate" {
+		return discoverGeminiModels(ctx, client, endpoint, cfg)
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return ModelCatalog{}, err
@@ -409,7 +428,7 @@ func DiscoverModels(ctx context.Context, cfg Config) (_ ModelCatalog, err error)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return ModelCatalog{}, fmt.Errorf("AI model endpoint returned HTTP %d", response.StatusCode)
+		return ModelCatalog{}, readHTTPError(response)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, (4<<20)+1))
 	if err != nil {
@@ -487,9 +506,8 @@ func readStreamWithProgress(body io.Reader, provider string, onDelta func(string
 	scanner.Buffer(make([]byte, 64<<10), maxStreamLine)
 	var event string
 	var data bytes.Buffer
-	var total int
 	var finishedCleanly bool
-	var sentGenerating bool
+	text := streamText{onDelta: onDelta, onProgress: onProgress}
 	consume := func(payload []byte) (bool, error) {
 		delta, reasoning, done, finished, err := decodeStreamChunk(provider, event, payload)
 		if err != nil {
@@ -498,24 +516,12 @@ func readStreamWithProgress(body io.Reader, provider string, onDelta func(string
 		if finished {
 			finishedCleanly = true
 		}
-		if reasoning != "" && !strings.ContainsRune(reasoning, 0) {
-			reportProgress(onProgress, StreamProgress{Stage: StageThinking, Reasoning: reasoning})
+		var progress StreamProgress
+		if reasoning != "" {
+			progress = StreamProgress{Stage: StageThinking, Reasoning: reasoning}
 		}
-		if len(delta) > maxResponseBytes-total {
-			return false, ErrResponseTooLarge
-		}
-		if strings.ContainsRune(delta, 0) {
-			return false, errors.New("AI stream contains invalid text")
-		}
-		total += len(delta)
-		if delta != "" {
-			if !sentGenerating {
-				sentGenerating = true
-				reportProgress(onProgress, StreamProgress{Stage: StageGenerating})
-			}
-			if onDelta != nil {
-				onDelta(delta)
-			}
+		if err := text.write(delta, progress); err != nil {
+			return false, err
 		}
 		return done, nil
 	}
@@ -523,7 +529,10 @@ func readStreamWithProgress(body io.Reader, provider string, onDelta func(string
 		line := scanner.Bytes()
 		if (provider == "ollama" || provider == "ollama-chat") && len(bytes.TrimSpace(line)) != 0 {
 			if done, err := consume(line); done || err != nil {
-				return err
+				if err != nil {
+					return err
+				}
+				return text.finish()
 			}
 			continue
 		}
@@ -531,7 +540,10 @@ func readStreamWithProgress(body io.Reader, provider string, onDelta func(string
 		case len(line) == 0:
 			if data.Len() != 0 {
 				if done, err := consume(data.Bytes()); done || err != nil {
-					return err
+					if err != nil {
+						return err
+					}
+					return text.finish()
 				}
 				data.Reset()
 			}
@@ -542,7 +554,10 @@ func readStreamWithProgress(body io.Reader, provider string, onDelta func(string
 			payload := bytes.TrimSpace(line[len("data:"):])
 			if data.Len() == 0 && (json.Valid(payload) || bytes.Equal(payload, []byte("[DONE]"))) {
 				if done, err := consume(payload); done || err != nil {
-					return err
+					if err != nil {
+						return err
+					}
+					return text.finish()
 				}
 				event = ""
 				continue
@@ -559,11 +574,14 @@ func readStreamWithProgress(body io.Reader, provider string, onDelta func(string
 	}
 	if data.Len() != 0 {
 		if done, err := consume(data.Bytes()); done || err != nil {
-			return err
+			if err != nil {
+				return err
+			}
+			return text.finish()
 		}
 	}
 	if finishedCleanly {
-		return nil
+		return text.finish()
 	}
 	return io.ErrUnexpectedEOF
 }
@@ -593,22 +611,11 @@ func decodeStreamChunk(provider, event string, data []byte) (string, string, boo
 		return "", "", false, false, errors.New("invalid AI stream message")
 	}
 	if len(chunk.Error) != 0 && !bytes.Equal(chunk.Error, []byte("null")) || event == "error" || chunk.Type == "error" {
-		var message string
-		if json.Unmarshal(chunk.Error, &message) != nil {
-			var detail struct{ Message string }
-			if json.Unmarshal(chunk.Error, &detail) == nil {
-				message = detail.Message
-			}
-		}
-		if message == "" {
-			json.Unmarshal(chunk.Message, &message)
-			if message == "" {
-				message = "unknown error"
-			}
-		}
-		return "", "", false, false, fmt.Errorf("AI provider error: %s", message)
+		return "", "", false, false, providerHTTPError(0, data)
 	}
 	switch provider {
+	case "gemini-generate":
+		return decodeGeminiChunk(data)
 	case "openai-responses":
 		kind := chunk.Type
 		if kind == "" {

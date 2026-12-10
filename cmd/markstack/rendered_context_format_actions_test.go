@@ -74,7 +74,7 @@ func TestRenderedSelectedTextContextRejectsStaleSelection(t *testing.T) {
 	openRenderedContextForTest(t, state, driver, richInputID)
 	context := state.renderedContext
 	state.rich.input.SetSelection(text.Range{Start: 0, End: 5})
-	state.performRenderedContextAction(context, 4)
+	performRenderedContextAction(state, context, 4)
 	if state.session.Current().Text() != source || state.mode != renderedMode {
 		t.Fatalf("stale context menu formatted a different selection: %q", state.session.Current().Text())
 	}
@@ -98,7 +98,7 @@ func TestRenderedSelectedTextContextRejectsOwnerChangeAndPreedit(t *testing.T) {
 			} else {
 				state.rich.input.SetMarkedText("pin", text.Range{Start: 0, End: 0})
 			}
-			state.performRenderedContextAction(context, renderedContextBold)
+			performRenderedContextAction(state, context, renderedContextBold)
 			if state.session.Current().Text() != source || state.mode != renderedMode {
 				t.Fatalf("stale context menu formatted a new owner or preedit: %q", state.session.Current().Text())
 			}
@@ -123,7 +123,7 @@ func TestRenderedContextShortcutDismissesBeforeOpeningLink(t *testing.T) {
 	if !state.chrome.linkOpen || state.renderedContext.open || state.mode != renderedMode || state.session.Current().Text() != source {
 		t.Fatalf("Cmd+K failed to replace context menu with link editor: link=%v context=%v source=%q", state.chrome.linkOpen, state.renderedContext.open, state.session.Current().Text())
 	}
-	state.performRenderedContextAction(old, renderedContextBold)
+	performRenderedContextAction(state, old, renderedContextBold)
 	if !state.chrome.linkOpen || state.session.Current().Text() != source {
 		t.Fatalf("stale context action dismissed link editor or formatted source: link=%v source=%q", state.chrome.linkOpen, state.session.Current().Text())
 	}
@@ -184,7 +184,7 @@ func TestRenderedContextInvalidatesForOtherOverlays(t *testing.T) {
 			if state.renderedContextMatches(old) {
 				t.Fatal("context menu remained valid after another overlay opened")
 			}
-			state.performRenderedContextAction(old, renderedContextBold)
+			performRenderedContextAction(state, old, renderedContextBold)
 			if state.session.Current().Text() != source {
 				t.Fatalf("stale context action formatted source under %s: %q", overlay, state.session.Current().Text())
 			}
@@ -229,7 +229,7 @@ func TestRenderedCrossBlockContextRejectsChangedSelection(t *testing.T) {
 	openRenderedContextForTest(t, state, driver, renderedSelectionID)
 	context := state.renderedContext
 	state.selection.visible = "other selection"
-	state.performRenderedContextAction(context, renderedContextCut)
+	performRenderedContextAction(state, context, renderedContextCut)
 	if state.session.Current().Text() != source || state.mode != renderedMode {
 		t.Fatalf("stale cross-block menu cut changed source: %q", state.session.Current().Text())
 	}

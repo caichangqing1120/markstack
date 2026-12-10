@@ -1,7 +1,7 @@
 package workspace
 
 import (
-	"bytes"
+	"crypto/sha256"
 	"errors"
 	"io/fs"
 	"os"
@@ -14,15 +14,17 @@ import (
 
 // TagRefactorFile describes a lossless file rewrite proposed for renaming or merging a #tag.
 type TagRefactorFile struct {
-	RelSlash string `json:"relSlash"`
-	AbsPath  string `json:"absPath"`
-	Original string `json:"original"`
-	Proposed string `json:"proposed"`
+	RelSlash    string            `json:"relSlash"`
+	AbsPath     string            `json:"absPath"`
+	Original    string            `json:"original"`
+	Proposed    string            `json:"proposed"`
+	Patches     []TextPatch       `json:"patches,omitempty"`
+	Fingerprint [sha256.Size]byte `json:"fingerprint"`
 }
 
 // PlanTagRename scans all workspace Markdown notes and produces lossless diffs renaming
 // oldTag -> newTag across both YAML Frontmatter tags and inline #tag occurrences,
-// preserving UTF-8 BOM and CRLF/LF line endings. Empty newTag removes the tag.
+// preserving source encoding, BOM and CRLF/LF line endings. Empty newTag removes the tag.
 func PlanTagRename(root, oldTag, newTag string) ([]TagRefactorFile, error) {
 	oldClean := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(oldTag), "#"))
 	newClean := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(newTag), "#"))
@@ -87,16 +89,22 @@ func PlanTagRename(root, oldTag, newTag string) ([]TagRefactorFile, error) {
 			return nil
 		}
 		rawBytes, readErr := rootHandle.ReadFile(rel)
-		if readErr != nil || bytes.IndexByte(rawBytes, 0) >= 0 || !utf8.Valid(rawBytes) {
+		if readErr != nil {
 			return nil
 		}
-		rewritten, changed := rewriteDocumentTag(string(rawBytes), oldClean, newClean)
-		if changed && rewritten != string(rawBytes) {
+		decoded, decodeErr := DecodeText(rawBytes)
+		if decodeErr != nil {
+			return nil
+		}
+		patches := documentTagPatches(decoded.Text, oldClean, newClean)
+		rewritten := materializeTagPatches(decoded.Text, patches)
+		if len(patches) > 0 && rewritten != decoded.Text {
 			changes = append(changes, TagRefactorFile{
 				RelSlash: filepath.ToSlash(rel),
 				AbsPath:  filepath.Join(absRoot, rel),
-				Original: string(rawBytes),
+				Original: decoded.Text,
 				Proposed: rewritten,
+				Patches:  patches, Fingerprint: sha256.Sum256(rawBytes),
 			})
 		}
 		return nil
@@ -109,101 +117,112 @@ func PlanTagRename(root, oldTag, newTag string) ([]TagRefactorFile, error) {
 }
 
 func rewriteDocumentTag(raw, oldTag, newTag string) (string, bool) {
-	hasBOM := strings.HasPrefix(raw, "\xef\xbb\xbf")
-	body := strings.TrimPrefix(raw, "\xef\xbb\xbf")
-	crlf := strings.Contains(body, "\r\n")
-	norm := strings.ReplaceAll(body, "\r\n", "\n")
-	lines := strings.Split(norm, "\n")
+	patches := documentTagPatches(raw, oldTag, newTag)
+	return materializeTagPatches(raw, patches), len(patches) > 0
+}
 
-	changed := false
-	inFrontmatter := false
-	frontmatterDone := false
-	inTagsList := false
-	inFence := false
+func materializeTagPatches(source string, patches []TextPatch) string {
+	if len(patches) == 0 {
+		return source
+	}
+	var out strings.Builder
+	position := 0
+	for _, patch := range patches {
+		out.WriteString(source[position:patch.Start])
+		out.WriteString(patch.Text)
+		position = patch.End
+	}
+	out.WriteString(source[position:])
+	return out.String()
+}
 
-	outLines := make([]string, 0, len(lines))
-	for i, line := range lines {
+func documentTagPatches(source, oldTag, newTag string) []TextPatch {
+	at := 0
+	if strings.HasPrefix(source, "\ufeff") {
+		at = len("\ufeff")
+	}
+	first := true
+	inFrontmatter, frontmatterDone, inTagsList, inFence := false, false, false, false
+	var patches []TextPatch
+	for at < len(source) {
+		end := len(source)
+		if relative := strings.IndexByte(source[at:], '\n'); relative >= 0 {
+			end = at + relative + 1
+		}
+		bodyEnd := end
+		if bodyEnd > at && source[bodyEnd-1] == '\n' {
+			bodyEnd--
+			if bodyEnd > at && source[bodyEnd-1] == '\r' {
+				bodyEnd--
+			}
+		}
+		line := source[at:bodyEnd]
 		trimmed := strings.TrimSpace(line)
-		if i == 0 && trimmed == "---" {
+		if first && trimmed == "---" {
 			inFrontmatter = true
-			outLines = append(outLines, line)
+			first = false
+			at = end
 			continue
 		}
+		first = false
 		if inFrontmatter && !frontmatterDone {
 			if trimmed == "---" || trimmed == "..." {
 				inFrontmatter = false
 				frontmatterDone = true
 				inTagsList = false
-				outLines = append(outLines, line)
+				at = end
 				continue
 			}
 			lower := strings.ToLower(trimmed)
 			if strings.HasPrefix(lower, "tags:") {
-				rest := strings.TrimSpace(trimmed[len("tags:"):])
-				if rest == "" {
+				if strings.TrimSpace(trimmed[len("tags:"):]) == "" {
 					inTagsList = true
-					outLines = append(outLines, line)
+					at = end
 					continue
 				}
 				inTagsList = false
-				if nextLine, ok := rewriteInlineFrontmatterTags(line, oldTag, newTag); ok {
-					changed = true
-					outLines = append(outLines, nextLine)
-					continue
+				if next, changed := rewriteInlineFrontmatterTags(line, oldTag, newTag); changed {
+					patches = append(patches, TextPatch{at, bodyEnd, next})
 				}
-				outLines = append(outLines, line)
+				at = end
 				continue
 			}
 			if inTagsList {
 				if strings.HasPrefix(trimmed, "- ") {
-					val := strings.Trim(strings.TrimSpace(trimmed[2:]), `"'#`)
-					if strings.EqualFold(val, oldTag) {
-						changed = true
+					value := strings.Trim(strings.TrimSpace(trimmed[2:]), `"'#`)
+					if strings.EqualFold(value, oldTag) {
 						if newTag == "" {
-							continue // drop removed tag item
+							patches = append(patches, TextPatch{at, end, ""})
+						} else {
+							indent := line[:strings.IndexByte(line, '-')]
+							patches = append(patches, TextPatch{at, bodyEnd, indent + "- " + newTag})
 						}
-						indent := line[:strings.IndexByte(line, '-')]
-						outLines = append(outLines, indent+"- "+newTag)
-						continue
 					}
-					outLines = append(outLines, line)
+					at = end
 					continue
 				}
 				if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
 					inTagsList = false
 				}
 			}
-			outLines = append(outLines, line)
+			at = end
 			continue
 		}
-
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			inFence = !inFence
-			outLines = append(outLines, line)
+			at = end
 			continue
 		}
-		if !inFence && strings.ContainsRune(line, '#') {
-			if nextLine, ok := rewriteInlineHashtags(line, oldTag, newTag); ok {
-				changed = true
-				outLines = append(outLines, nextLine)
-				continue
+		if !inFence {
+			for _, patch := range inlineTagPatches(line, oldTag, newTag) {
+				patch.Start += at
+				patch.End += at
+				patches = append(patches, patch)
 			}
 		}
-		outLines = append(outLines, line)
+		at = end
 	}
-
-	if !changed {
-		return raw, false
-	}
-	sep := "\n"
-	if crlf {
-		sep = "\r\n"
-	}
-	res := strings.Join(outLines, sep)
-	if hasBOM {
-		res = "\xef\xbb\xbf" + res
-	}
-	return res, true
+	return patches
 }
 
 func rewriteInlineFrontmatterTags(line, oldTag, newTag string) (string, bool) {
@@ -250,52 +269,46 @@ func rewriteInlineFrontmatterTags(line, oldTag, newTag string) (string, bool) {
 }
 
 func rewriteInlineHashtags(line, oldTag, newTag string) (string, bool) {
-	// Skip ATX heading prefix
-	trimmedLeft := strings.TrimLeft(line, " \t")
-	if strings.HasPrefix(trimmedLeft, "# ") || strings.HasPrefix(trimmedLeft, "## ") || strings.HasPrefix(trimmedLeft, "### ") ||
-		strings.HasPrefix(trimmedLeft, "#### ") || strings.HasPrefix(trimmedLeft, "##### ") || strings.HasPrefix(trimmedLeft, "###### ") {
-		// Allow hashtags later in the heading text after the ATX marker
-	}
-	var b strings.Builder
+	patches := inlineTagPatches(line, oldTag, newTag)
+	return materializeTagPatches(line, patches), len(patches) > 0
+}
+func inlineTagPatches(line, oldTag, newTag string) []TextPatch {
 	inCode := false
-	changed := false
+	var patches []TextPatch
 	for i := 0; i < len(line); {
 		if line[i] == '`' {
 			inCode = !inCode
-			b.WriteByte(line[i])
 			i++
 			continue
 		}
 		if !inCode && line[i] == '#' {
-			prevOK := i == 0
-			if !prevOK {
-				prevRune, _ := utf8.DecodeLastRuneInString(line[:i])
-				prevOK = unicode.IsSpace(prevRune) || strings.ContainsRune("([,;:，；：（【", prevRune)
+			previousOK := i == 0
+			if !previousOK {
+				previous, _ := utf8.DecodeLastRuneInString(line[:i])
+				previousOK = unicode.IsSpace(previous) || strings.ContainsRune("([,;:，；：（【", previous)
 			}
-			if prevOK {
-				j := i + 1
-				for j < len(line) {
-					r, w := utf8.DecodeRuneInString(line[j:])
+			if previousOK {
+				end := i + 1
+				for end < len(line) {
+					r, width := utf8.DecodeRuneInString(line[end:])
 					if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '/' {
-						j += w
+						end += width
 					} else {
 						break
 					}
 				}
-				tagTok := line[i+1 : j]
-				if tagTok != "" && strings.EqualFold(tagTok, oldTag) {
-					changed = true
+				if token := line[i+1 : end]; token != "" && strings.EqualFold(token, oldTag) {
+					replacement := ""
 					if newTag != "" {
-						b.WriteByte('#')
-						b.WriteString(newTag)
+						replacement = "#" + newTag
 					}
-					i = j
+					patches = append(patches, TextPatch{i, end, replacement})
+					i = end
 					continue
 				}
 			}
 		}
-		b.WriteByte(line[i])
 		i++
 	}
-	return b.String(), changed
+	return patches
 }

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"markstack/internal/workspace"
 )
 
 const (
@@ -64,6 +66,10 @@ func (s SnapshotStore) RecordWithReason(filePath string, content []byte, reason 
 	if s.Dir == "" || filePath == "" || len(content) == 0 || len(content) > maxSnapshotBytes {
 		return SnapshotEntry{}, errors.New("snapshot skipped")
 	}
+	decoded, err := workspace.DecodeText(content)
+	if err != nil {
+		return SnapshotEntry{}, err
+	}
 	bucket := s.bucketDir(filePath)
 	if err := os.MkdirAll(bucket, 0700); err != nil {
 		return SnapshotEntry{}, err
@@ -82,7 +88,7 @@ func (s SnapshotStore) RecordWithReason(filePath string, content []byte, reason 
 		Timestamp: now,
 		SHA256:    digest,
 		Size:      len(content),
-		Lines:     strings.Count(string(content), "\n") + 1,
+		Lines:     strings.Count(decoded.Text, "\n") + 1,
 		Reason:    reason,
 	}
 	dataName := id + ".snap"

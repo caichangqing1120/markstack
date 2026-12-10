@@ -11,6 +11,11 @@ import (
 	"path"
 	"strings"
 	"unicode"
+
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
+	"markstack/internal/imagecodec"
+	"markstack/internal/markdownmedia"
 )
 
 const (
@@ -39,7 +44,11 @@ func (doc *document) image(source string) (result picture) {
 	}
 	defer func() { doc.images[source] = result }()
 	data, err := doc.loadImage(source)
-	if err != nil || len(data) > 8<<20 {
+	if err != nil || len(data) > imagecodec.MaxBytes {
+		return result
+	}
+	data, _, err = imagecodec.ForExport(data)
+	if err != nil {
 		return result
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
@@ -72,10 +81,15 @@ func safeImagePath(source string) bool {
 }
 
 func (doc *document) draw(image picture, maxWidth int, alt string) {
+	doc.drawImage(image, maxWidth, alt, markdownmedia.ImageAttrs{})
+}
+
+func (doc *document) drawImage(image picture, maxWidth int, alt string, attrs markdownmedia.ImageAttrs) {
 	width, height := int64(image.width)*emuPerPixel, int64(image.height)*emuPerPixel
-	if limit := int64(maxWidth) * emuPerTwip; width > limit {
-		width, height = limit, max(1, height*limit/width)
-	}
+	target := attrs.DisplayWidth(float64(image.width), float64(maxWidth)*float64(emuPerTwip)/float64(emuPerPixel))
+	limited := max(int64(1), int64(target*float64(emuPerPixel)))
+	height = max(1, height*limited/width)
+	width = limited
 	if limit := int64(pageHeight) * emuPerTwip; height > limit {
 		width, height = max(1, width*limit/height), limit
 	}
@@ -93,4 +107,25 @@ func (doc *document) draw(image picture, maxWidth int, alt string) {
 	}
 	fmt.Fprintf(out, `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="%d" cy="%d"/></a:xfrm>`, width, height)
 	out.write(`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`)
+}
+
+func singleImageNode(parent *html.Node) *html.Node {
+	if parent.Type == html.ElementNode && parent.DataAtom == atom.Img {
+		return parent
+	}
+	var image *html.Node
+	for child := parent.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.TextNode && strings.TrimSpace(child.Data) == "" {
+			continue
+		}
+		if image != nil || child.Type != html.ElementNode || child.DataAtom != atom.Img {
+			return nil
+		}
+		image = child
+	}
+	return image
+}
+
+func docxImageAttrs(node *html.Node) markdownmedia.ImageAttrs {
+	return markdownmedia.ReadAttributes(attribute(node, "title"), attribute(node, "width"), attribute(node, "align"))
 }

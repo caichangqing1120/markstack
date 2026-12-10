@@ -121,7 +121,7 @@ func TestCSVGridCellEditPreservesLiteralFieldsAndUndo(t *testing.T) {
 	if !state.openCSVFileAsMarkdownTable(doc.Path) {
 		t.Fatal(state.message)
 	}
-	state.activateTableCell(3)
+	activateTableCell(state, 3)
 	if state.table.input == nil || state.table.input.String() != "  row1\nrow2  " {
 		t.Fatalf("multiline field lost: %+v", state.table.cell)
 	}
@@ -130,7 +130,7 @@ func TestCSVGridCellEditPreservesLiteralFieldsAndUndo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.syncTableCell(doc)
+	syncTableCell(state, doc)
 	want := strings.Replace(original, "\"  row1\r\nrow2  \"", "\" next, \"\"cell\"\" \"", 1)
 	if doc.Text() != want {
 		t.Fatalf("cell edit = %q, want %q", doc.Text(), want)
@@ -152,7 +152,7 @@ func TestCSVGridSummaryUpdatesWithoutCountingItself(t *testing.T) {
 	if !state.openCSVFileAsMarkdownTable(doc.Path) {
 		t.Fatal(state.message)
 	}
-	state.activateTableCell(3)
+	activateTableCell(state, 3)
 	grid, _ := state.csvGridFor(doc)
 	applyCSVAction(state, doc, grid, markdownedit.TableAppendSumRow, 1)
 	if want := "item,val\n\"b\",2\nsum,4\n合计,6"; doc.Text() != want {
@@ -232,7 +232,7 @@ func TestCSVGridLabToggleKeepsCommittedDataAndPendingIME(t *testing.T) {
 	if !state.openCSVFileAsMarkdownTable(doc.Path) {
 		t.Fatal(state.message)
 	}
-	state.activateTableCell(3)
+	activateTableCell(state, 3)
 	if _, err := state.onTableCellTextEvent(app.TextEvent{Kind: app.TextSetMarked, Text: "pin"}); err != nil {
 		t.Fatal(err)
 	}

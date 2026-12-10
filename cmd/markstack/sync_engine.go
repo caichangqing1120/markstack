@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"markstack/internal/aiclient"
 	"markstack/internal/imagehost"
+	"markstack/internal/secrets"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
 	"markstack/internal/workspace"
@@ -160,20 +161,14 @@ func (c syncCoordinator) collectBackupFiles(cfg syncbackup.Config) (map[string][
 	}
 	if cfg.SyncAIConfig {
 		if state.ai.store != nil {
-			raw, err := os.ReadFile(state.ai.store.Path)
-			if errors.Is(err, os.ErrNotExist) {
-				raw, err = json.MarshalIndent(state.ai.config, "", "  ")
-			}
+			raw, err := state.ai.store.ExportPortable(state.ai.config)
 			if err != nil {
 				return nil, err
 			}
 			files["config/ai.json"] = raw
 		}
 		if state.imageHost.store != nil {
-			raw, err := os.ReadFile(state.imageHost.store.Path)
-			if errors.Is(err, os.ErrNotExist) {
-				raw, err = json.MarshalIndent(state.imageHost.cfg, "", "  ")
-			}
+			raw, err := state.imageHost.store.ExportPortable(state.imageHost.cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -201,6 +196,9 @@ func (c syncCoordinator) collectBackupFiles(cfg syncbackup.Config) (map[string][
 			if _, exists := files[name]; !exists {
 				files[name] = data
 			}
+		}
+		if err := collectAuthorizedImageAssets(state, files); err != nil {
+			return nil, err
 		}
 	}
 	for name := range state.sync.syncStateData.Baseline {
@@ -248,51 +246,55 @@ func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 		}
 	}
 	if raw, ok := files["config/ai.json"]; ok {
-		var aiCfg aiclient.Config
-		if err := json.Unmarshal(raw, &aiCfg); err != nil {
+		store := state.ai.store
+		if store == nil {
+			path, err := aiclient.DefaultPath()
+			if err != nil {
+				return err
+			}
+			store = &aiclient.Store{Path: path, Secrets: applicationSecretStore()}
+		}
+		aiCfg, err := store.ImportPortable(raw)
+		if err != nil && !errors.Is(err, secrets.ErrCleanup) {
 			return err
-		} else {
-			store := state.ai.store
-			if store == nil {
-				if path, err := aiclient.DefaultPath(); err == nil && path != "" {
-					store = &aiclient.Store{Path: path}
-				}
+		}
+		warning := err
+		if warning != nil {
+			aiCfg, err = store.Load()
+			if err != nil {
+				return err
 			}
-			if store != nil {
-				if err := store.Save(aiCfg); err != nil {
-					return err
-				}
-				state.ai.store = store
-			}
-			state.ai.config = aiCfg.Normalize()
-			state.ai.loadErr = nil
-			mcpCoordinator{state: state}.syncResources()
-			if state.ai.form != nil {
-				state.aiCtrl().initAIMCPForm()
-			}
+		}
+		state.ai.store, state.ai.config, state.ai.loadErr = store, aiCfg, warning
+		mcpCoordinator{state: state}.syncResources()
+		if state.ai.form != nil {
+			state.aiCtrl().initAIMCPForm()
 		}
 	}
 	if raw, ok := files["config/imagehost.json"]; ok {
-		var hostCfg imagehost.Config
-		if err := json.Unmarshal(raw, &hostCfg); err == nil {
-			store := state.imageHost.store
-			if store == nil {
-				if def, err := imagehost.DefaultStore(); err == nil {
-					store = &def
-				}
+		store := state.imageHost.store
+		if store == nil {
+			def, err := imagehost.DefaultStore()
+			if err != nil {
+				return err
 			}
-			if store != nil {
-				if err := store.Save(hostCfg); err != nil {
-					return err
-				}
-				if err := state.imageHost.enableImageHost(*store); err != nil {
-					return err
-				}
-			} else {
-				state.imageHost.cfg = hostCfg
-			}
-		} else {
+			def.Secrets = applicationSecretStore()
+			store = &def
+		}
+		hostCfg, err := store.ImportPortable(raw)
+		if err != nil && !errors.Is(err, secrets.ErrCleanup) {
 			return err
+		}
+		warning := err
+		if warning != nil {
+			hostCfg, err = store.Load()
+			if err != nil {
+				return err
+			}
+		}
+		state.imageHost.store, state.imageHost.cfg, state.imageHost.loadErr = store, hostCfg, warning
+		if state.imageHost.form != nil {
+			state.initImageHostForm()
 		}
 	}
 	return c.applyWorkspaceRestore(files)

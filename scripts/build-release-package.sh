@@ -156,6 +156,9 @@ case $target in
         archive="$out/markstack-$version-darwin-$arch.zip"
         rm -f -- "$archive"
         go run ./scripts/zip-macos-app.go "$out/MarkStack.app" "$archive"
+        if [[ ${MARKSTACK_BUILD_DMG:-0} == 1 ]]; then
+            bash "$root/scripts/build-macos-dmg.sh" "$out/MarkStack.app" "$out/markstack-$version-darwin-$arch.dmg"
+        fi
         ;;
     windows)
         windows_signing=()
@@ -163,9 +166,15 @@ case $target in
         go tool viva sign --target windows --program "$program" "${windows_signing[@]}"
         "${package[@]}" --format nsis,zip --out "$out" \
             --file "$root/internal/exportpdf/font/OFL.txt=PDF-Font-OFL.txt" \
-            --file "$root/assets/lucide/LICENSE=Lucide-LICENSE.txt" "${windows_signing[@]}"
+            --file "$root/assets/lucide/LICENSE=Lucide-LICENSE.txt" \
+            --file "$root/assets/markverse-icons/LICENSE=Markverse-Icons-MIT.txt" \
+            --file "$root/assets/third-party/LICENSE.oksvg=Media-LICENSE.oksvg.txt" \
+            --file "$root/assets/third-party/LICENSE.rasterx=Media-LICENSE.rasterx.txt" \
+            --file "$root/assets/third-party/LICENSE.x-image=Media-LICENSE.x-image.txt" \
+            --file "$root/assets/third-party/NOTICE=Media-NOTICE.txt" "${windows_signing[@]}"
         ;;
     linux)
-        "${package[@]}" --format tar.gz,deb --out "$out" --no-sign
+        "${package[@]}" --format tar.gz,deb --out "$scratch/linux" --no-sign
+        go run ./scripts/patch-linux-package.go "$root" "$arch" "$out" "$scratch/linux/"*.tar.gz "$scratch/linux/"*.deb
         ;;
 esac

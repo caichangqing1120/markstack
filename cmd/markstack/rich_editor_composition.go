@@ -18,6 +18,11 @@ import (
 // composition text, so a block or mode switch can keep the marked text and its
 // focus instead of clearing the editor that holds it.
 func (state *model) pendingCompositionFocus() gfx.ID {
+	if table := state.selection.tableText; state.selection.active && table != nil && table.input != nil {
+		if _, composing := table.input.Composition(); composing {
+			return renderedSelectionID
+		}
+	}
 	if state.rich.active && state.rich.input != nil && state.rich.richComposing() {
 		return richInputID
 	}
@@ -122,7 +127,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			return state.rich.m2TextResult(), nil
 		}
 	}
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll && state.expandSelectAllRendered(state.rich.input) {
+	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll && expandSelectAllRendered(state, state.rich.input) {
 		return app.TextState{Redraw: true}, nil
 	}
 	rich := &state.rich
@@ -378,7 +383,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			trimmed := strings.TrimLeft(lineBefore, " \t")
 			hrPending := event.Text == "-" && (trimmed == "-" || trimmed == "--")
 			if !hrPending && !smartPunctBlockedInLine(lineBefore) && !richBlockInsideCode(rich, caretByte) {
-				res := editorcore.TransformSmartPunct(lineBefore, event.Text, !state.systemEnglish && state.preferences.Language != "en")
+				res := editorcore.TransformSmartPunct(lineBefore, event.Text, state.chineseUI())
 				if res.Matched {
 					delRunes := utf8.RuneCountInString(lineBefore[len(lineBefore)-res.DeleteBeforeBytes:])
 					if delRunes > 0 {
@@ -432,7 +437,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 					r := command.InsertText([]byte(rich.source), sel, replacement, state.session.Current().Newline())
 					expected := rich.block.Visible[:startByte] + replacement + rich.block.Visible[endByte:]
 					r = state.rich.validateRenderedReplacement(r, expected)
-					state.applyMarkdownCommand(sel, r, true)
+					applyMarkdownCommandWithSelection(state, sel, r, false)
 					return renderedInputState(state.rich.input), nil
 				}
 				return app.TextStateOf(rich.input), nil
@@ -477,7 +482,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 					state.message = r.Err.Error()
 					return app.TextStateOf(state.rich.input), nil
 				}
-				state.applyMarkdownCommand(sel, r, true)
+				applyMarkdownCommandWithSelection(state, sel, r, false)
 				return renderedInputState(state.rich.input), nil
 			}
 		}
@@ -563,7 +568,7 @@ func (state *model) deleteRenderedHeading(event app.TextEvent) bool {
 	if r.Err != nil {
 		return false
 	}
-	state.applyMarkdownCommand(sel, r, true)
+	applyMarkdownCommandWithSelection(state, sel, r, false)
 	if state.rich.active && state.rich.virtual && state.rich.input != nil && state.rich.input.String() == "" {
 		state.rich.typed = true
 	}

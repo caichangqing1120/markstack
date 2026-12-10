@@ -7,7 +7,10 @@ func (state *model) renderedSelectionEditSafe(selection renderedSelection, inser
 	if current == nil || current.ReadOnly() || current.ID != selection.documentID || current.Text() != selection.source {
 		return false
 	}
-	sel, deletable := state.renderedDeletionSelection(selection)
+	if table := selection.tableText; table != nil {
+		return command.ReplaceTableTextRange([]byte(selection.source), table.block, table.anchor, table.head, inserted, current.Newline()).Err == nil
+	}
+	sel, deletable := renderedDeletionSelection(state, selection)
 	if !selection.editable && (inserted != "" || !deletable) {
 		return false
 	}

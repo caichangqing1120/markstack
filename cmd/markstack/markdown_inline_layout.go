@@ -35,9 +35,19 @@ func layoutInlineMedia(canvas *gfx.Canvas, parts []inlinePreviewPart, style comp
 		rowHeights = append(rowHeights, lineHeight)
 		x = 0
 	}
-	textStyle := gfx.TextStyle{Size: style.Size, Weight: gfx.WeightRegular}
+	textStyle := gfx.TextStyle{Size: style.Size, Weight: gfx.WeightRegular, Face: style.Face}
 	textOffset := 0
 	for partIndex, part := range parts {
+		if part.remoteLabel != "" {
+			imageWidth := min(width, float32(280))
+			if x > 0 && x+imageWidth > width {
+				nextRow()
+			}
+			runs = append(runs, inlineDrawRun{partIndex: partIndex, row: row, markdownPreviewImage: part.markdownPreviewImage, bounds: ui.Rect{X: x, Width: imageWidth, Height: 36}})
+			rowHeights[row] = max(rowHeights[row], 44)
+			x += imageWidth + 8
+			continue
+		}
 		if part.bitmap.Width > 0 && part.bitmap.Height > 0 {
 			scale := min(float32(1), width/float32(part.bitmap.Width), 260/float32(part.bitmap.Height)) * markdownImageScale(part.ref.Title)
 			imageWidth, imageHeight := float32(part.bitmap.Width)*scale, float32(part.bitmap.Height)*scale
@@ -50,30 +60,35 @@ func layoutInlineMedia(canvas *gfx.Canvas, parts []inlinePreviewPart, style comp
 			x += imageWidth + 8
 			continue
 		}
-		for from := 0; from < len(part.text); {
-			segment, next := canvas.WrapRow(part.text, from, style.Size, gfx.WeightRegular, max(1, width-x))
-			if segment.End == segment.Start {
-				if next < 0 {
-					break
-				}
-				from = next
-				nextRow()
-				continue
-			}
-			value := part.text[segment.Start:segment.End]
+		remaining, base := part.text, 0
+		firstWidth := max(1, width-x)
+		rows := canvas.WrapRowsStyle(nil, remaining, textStyle, firstWidth)
+		for index := 0; index < len(rows); index++ {
+			segment := rows[index]
+			value := remaining[segment.Start:segment.End]
 			measured := htmlTextAdvance(canvas, value, textStyle)
-			if measured > width-x+0.5 && x > 0 {
+			if measured > width-x+.5 && x > 0 {
 				nextRow()
+				rows = canvas.WrapRowsStyle(rows[:0], remaining, textStyle, width)
+				firstWidth, index = width, -1
 				continue
 			}
-			runs = append(runs, inlineDrawRun{partIndex: partIndex, row: row, text: value, textStart: textOffset + segment.Start,
-				bounds: ui.Rect{X: x, Width: min(max(1, width-x), measured+2), Height: lineHeight}})
-			x += measured + 2
-			if next < 0 {
-				break
+			if value != "" {
+				runs = append(runs, inlineDrawRun{partIndex: partIndex, row: row, text: value, textStart: textOffset + base + segment.Start,
+					bounds: ui.Rect{X: x, Width: min(max(1, width-x), measured+2), Height: lineHeight}})
+				x += measured + 2
 			}
-			from = next
-			nextRow()
+			if index+1 < len(rows) {
+				nextRow()
+				// Only the first row shares space with an image/earlier part.
+				// Rewrap its remainder once at full width, preserving byte ranges.
+				if index == 0 && firstWidth != width {
+					shift := rows[index+1].Start
+					remaining, base = remaining[shift:], base+shift
+					rows = canvas.WrapRowsStyle(rows[:0], remaining, textStyle, width)
+					firstWidth, index = width, -1
+				}
+			}
 		}
 		textOffset += len(part.text)
 	}

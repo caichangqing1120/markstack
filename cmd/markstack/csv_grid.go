@@ -320,8 +320,8 @@ func paintCSVGrid(state *model, canvas *gfx.Canvas, theme ui.Theme, palette colo
 		skip = state.table.row*grid.columns + state.table.column
 	}
 	layout.table.paint(canvas, paint, skip, appearance, 0, false)
-	state.paintTableCellHits(canvas, palette, 0, 0, x, y, layout)
+	paintTableCellHits(state, canvas, palette, 0, 0, x, y, layout)
 	if state.table.active {
-		state.paintTableToolbar(canvas, palette, bounds, ui.Rect{X: x, Y: y, Width: width, Height: layout.height})
+		paintTableToolbar(state, canvas, palette, bounds, ui.Rect{X: x, Y: y, Width: width, Height: layout.height})
 	}
 }

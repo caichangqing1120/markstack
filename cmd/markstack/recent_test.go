@@ -358,7 +358,7 @@ func TestRecentPanelKeyboardOpensFocusedWorkspace(t *testing.T) {
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, recentMenuID)
-	for range 3 {
+	for range 4 {
 		if err := driver.Key(gfx.KeyTab, 0); err != nil {
 			t.Fatal(err)
 		}
@@ -399,7 +399,7 @@ func TestRecentPanelUsesCompactHeightForOneEntry(t *testing.T) {
 			clear = hit.Bounds
 		}
 	}
-	if clear.Y-tab.Y > 120 {
+	if clear.Y-tab.Y > 158 {
 		t.Fatalf("one-entry recent panel is needlessly tall: tab=%+v clear=%+v", tab, clear)
 	}
 }

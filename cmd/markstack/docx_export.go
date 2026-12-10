@@ -26,11 +26,11 @@ func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string,
 		toastZH:        "已导出 DOCX",
 		toastEN:        "Exported DOCX",
 		render: func(current *session.Document, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
-			render := exportdocx.RenderMarkdown
+			render := exportdocx.RenderMarkdownWithOptions
 			if current.Kind == workspace.RichHTMLKind {
-				render = exportdocx.RenderRichHTML
+				render = exportdocx.RenderRichHTMLWithOptions
 			}
-			data, err := render(source, loadImage)
+			data, err := render(source, loadImage, exportdocx.Options{Theme: exportThemeSnapshot(state)})
 			return data, "", err
 		},
 		write: workspace.WriteExportDOCX,

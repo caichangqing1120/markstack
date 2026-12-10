@@ -162,7 +162,7 @@ func (state *model) openCSVFileAsMarkdownTable(path string) bool {
 	}
 	if doc.ReadOnly() {
 		state.resetDocumentView()
-		state.message = largePreviewText
+		state.message = largeFilePreviewLabel(state.local)
 		return false
 	}
 	comma := byte(',')

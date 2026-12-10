@@ -32,7 +32,7 @@ func htmlFormatSupported(command formatCommand) bool {
 }
 func (state *model) runHTMLFormat(command formatCommand) {
 	if state.html.htmlComposing() {
-		state.message = "请先完成输入法组合，再修改格式"
+		state.message = state.local("请先完成输入法组合，再修改格式", "Finish IME composition before changing formatting")
 		return
 	}
 	if command == cmdUndo || command == cmdRedo {
@@ -45,12 +45,12 @@ func (state *model) runHTMLFormat(command formatCommand) {
 	}
 	v := &state.html
 	if v.atomic {
-		state.message = "请先选择可编辑的 HTML 文字，再修改行内格式"
+		state.message = state.local("请先选择可编辑的 HTML 文字，再修改行内格式", "Select editable HTML text before changing inline formatting")
 		return
 	}
 	a, x, b, y := state.html.htmlRange()
 	if a != b || x == y {
-		state.message = "请在同一 HTML 块内选择要修改格式的文字"
+		state.message = state.local("请在同一 HTML 块内选择要修改格式的文字", "Select text within the same HTML block to change formatting")
 		return
 	}
 	if command == cmdLink {

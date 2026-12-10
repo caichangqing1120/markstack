@@ -485,15 +485,24 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 	state.ai.config.Model = "gpt-4o-mini"
 	state.ai.chatWidth = 340
 	state.aiCtrl().runAIEditorialReview()
-
-	deadline := time.Now().Add(4 * time.Second)
-	for time.Now().Before(deadline) {
-		_ = driver.Pump()
-		if len(state.aiChat.messages) >= 2 && !state.aiChat.messages[len(state.aiChat.messages)-1].streaming {
-			break
+	pumpAIUntil(t, driver, func() bool {
+		preview := state.aiChat.context
+		return preview != nil && !preview.loading && preview.presented
+	})
+	preview := state.aiChat.context
+	hasDocument := false
+	for _, item := range preview.items {
+		if item.kind == "document" && item.documentID == state.session.Current().ID && !item.excluded && item.text != "" {
+			hasDocument = true
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
+	if preview.errText != "" || !hasDocument {
+		t.Fatalf("editorial review references are unavailable: error=%q current-document=%v", preview.errText, hasDocument)
+	}
+	clickID(t, driver, aiChatSendID)
+	pumpAIUntil(t, driver, func() bool {
+		return len(state.aiChat.messages) >= 2 && state.aiChat.cancel == nil && !state.aiChat.messages[len(state.aiChat.messages)-1].streaming
+	})
 	lastMsg := state.aiChat.messages[len(state.aiChat.messages)-1]
 	if len(lastMsg.reviews) != 2 {
 		t.Fatalf("expected 2 structured AI editorial review cards, got %+v (text=%q err=%q)", lastMsg.reviews, lastMsg.text, lastMsg.errText)

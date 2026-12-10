@@ -91,7 +91,11 @@ func TestMenuAndEditorIconsGeometryAndCalibration(t *testing.T) {
 
 	for i, entry := range custom {
 		ic := entry.icon
-		if ic.ViewBox != 24.0 || ic.Stroke != 1.65 {
+		stroke := float32(1.65)
+		if entry.name == "GripVertical" {
+			stroke = 0 // Solid drag dots retain their silhouette at small sizes.
+		}
+		if ic.ViewBox != 24.0 || ic.Stroke != stroke {
 			t.Fatalf("%s: unexpected ViewBox=%v Stroke=%v", entry.name, ic.ViewBox, ic.Stroke)
 		}
 		if len(ic.Commands) < 2 {

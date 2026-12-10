@@ -381,31 +381,3 @@ var ShareCard = gfx.Icon{
 		gfx.LineTo(16.0, 18.0),
 	},
 }
-
-// Sparkles is a 24x24 4-point star with accent sparkles for AI actions.
-var Sparkles = gfx.Icon{
-	ViewBox: 24.0,
-	Stroke:  1.65,
-	Cap:     gfx.CapRound,
-	Join:    gfx.JoinRound,
-	Commands: []gfx.PathCommand{
-		gfx.MoveTo(10.0, 5.0),
-		gfx.QuadTo(10.5, 9.5, 12.0, 10.0),
-		gfx.QuadTo(12.5, 10.5, 17.0, 12.0),
-		gfx.QuadTo(12.5, 13.5, 12.0, 14.0),
-		gfx.QuadTo(10.5, 14.5, 10.0, 19.0),
-		gfx.QuadTo(9.5, 14.5, 8.0, 14.0),
-		gfx.QuadTo(7.5, 13.5, 3.0, 12.0),
-		gfx.QuadTo(7.5, 10.5, 8.0, 10.0),
-		gfx.QuadTo(9.5, 9.5, 10.0, 5.0),
-		gfx.ClosePath(),
-		gfx.MoveTo(19.0, 3.0),
-		gfx.LineTo(19.0, 7.0),
-		gfx.MoveTo(21.0, 5.0),
-		gfx.LineTo(17.0, 5.0),
-		gfx.MoveTo(18.5, 17.0),
-		gfx.LineTo(18.5, 20.0),
-		gfx.MoveTo(20.0, 18.5),
-		gfx.LineTo(17.0, 18.5),
-	},
-}

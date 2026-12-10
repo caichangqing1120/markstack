@@ -314,6 +314,9 @@ func (state *model) runFormat(command formatCommand) {
 		state.formatHistory(command == cmdUndo)
 		return
 	}
+	if state.mode == renderedMode && state.selection.active && state.runRenderedInline(command) {
+		return
+	}
 	if state.mode == renderedMode && !state.rich.active && !state.table.active && !state.codeBlock.active && !(state.selection.active && state.selection.editable) {
 		if !state.ensureMarkdownCommandTarget() {
 			state.runNativeMarkdownFormat(command)

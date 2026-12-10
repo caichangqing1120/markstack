@@ -183,10 +183,19 @@ func (state *model) copyInspectorImagePath() {
 func (state *model) paintImageEditing(canvas *gfx.Canvas, theme ui.Theme, palette colors, size ui.Size) {
 	inspector := &state.media.imageInspector
 	const left, top = float32(20), float32(topBarHeight + 48)
-	currentWidth := strconv.Itoa(markdownmedia.WidthPercent(inspector.ref.Title))
+	current := state.session.Current()
+	if current == nil || current.ReadOnly() {
+		paintStyledButton(canvas, imageCopyPathID, state.local("复制路径", "Copy Path"), "", icons.Copy, ui.Rect{X: left, Y: top, Width: 96, Height: 28}, btnSecondary, false, false, palette, state.copyInspectorImagePath)
+		return
+	}
+	attrs := inspector.ref.Attributes(current.Text())
+	currentWidth := strconv.Itoa(attrs.WidthPercent)
+	if attrs.WidthPx == 0 && attrs.WidthPercent == 0 {
+		currentWidth = "100"
+	}
 	opts := make([]settingOption, len(imageWidthPresets))
 	for i, percent := range imageWidthPresets {
-		opts[i] = settingOption{id: imageWidths.At(i), value: strconv.Itoa(percent), caption: imageWidthLabels[i], label: "设置显示宽度 " + imageWidthLabels[i]}
+		opts[i] = settingOption{id: imageWidths.At(i), value: strconv.Itoa(percent), caption: imageWidthLabels[i], label: state.local("设置显示宽度 ", "Set display width ") + imageWidthLabels[i]}
 	}
 	paintSegmentedControl(canvas, ui.Rect{X: left, Y: top, Width: 156, Height: 28}, currentWidth, opts, true, palette, func(val string) {
 		for _, percent := range imageWidthPresets {
@@ -216,9 +225,9 @@ func (state *model) paintImageEditing(canvas *gfx.Canvas, theme ui.Theme, palett
 	field := ui.Rect{X: left, Y: top + 34, Width: min(float32(276), max(60, size.Width-112)), Height: 28}
 	inputTheme := theme
 	inputTheme.Metrics.FontSizeM = palette.textSize(12)
-	components.PaintInput(canvas, inputTheme, field, components.InputSnapshot{ID: imageNameID, Label: "图片文件名", Value: inspector.rename.String(), Placeholder: name, Focused: canvas.Focused() == imageNameID, PlatformEditing: canvas.Focused() == imageNameID})
-	iconButton(canvas, imageRenameApplyID, icons.Check, "", "确认重命名", ui.Rect{X: field.X + field.Width + 6, Y: field.Y + 1, Width: 26, Height: 26}, false, false, palette, state.applyInspectorRename)
-	iconButton(canvas, imageRenameCancelID, icons.X, "", "取消重命名", ui.Rect{X: field.X + field.Width + 36, Y: field.Y + 1, Width: 26, Height: 26}, false, false, palette, state.cancelInspectorRename)
+	components.PaintInput(canvas, inputTheme, field, components.InputSnapshot{ID: imageNameID, Label: state.local("图片文件名", "Image filename"), Value: inspector.rename.String(), Placeholder: name, Focused: canvas.Focused() == imageNameID, PlatformEditing: canvas.Focused() == imageNameID})
+	iconButton(canvas, imageRenameApplyID, icons.Check, "", state.local("确认重命名", "Confirm rename"), ui.Rect{X: field.X + field.Width + 6, Y: field.Y + 1, Width: 26, Height: 26}, false, false, palette, state.applyInspectorRename)
+	iconButton(canvas, imageRenameCancelID, icons.X, "", state.local("取消重命名", "Cancel rename"), ui.Rect{X: field.X + field.Width + 36, Y: field.Y + 1, Width: 26, Height: 26}, false, false, palette, state.cancelInspectorRename)
 }
 
 func (state *model) onImageInspectorPointer(event gfx.PointerEvent) gfx.EventResult {
@@ -296,7 +305,7 @@ func (state *model) paintImageInspector(canvas *gfx.Canvas, theme ui.Theme, pale
 	canvas.Fill(viewport, palette.sidebar)
 	canvas.Fill(ui.Rect{X: 0, Y: topBarHeight, Width: size.Width, Height: hudHeight}, palette.elevated)
 	canvas.Fill(ui.Rect{X: 0, Y: topBarHeight + hudHeight - 1, Width: size.Width, Height: 1}, palette.border)
-	canvas.HitWithOptions(imageBackdropID, ui.Rect{Width: size.Width, Height: size.Height}, "关闭图片查看", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(imageBackdropID, ui.Rect{Width: size.Width, Height: size.Height}, state.local("关闭图片查看", "Close image viewer"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	if canvas.Clicked(imageBackdropID) {
 		state.closeImageInspector()
 	}
@@ -307,7 +316,7 @@ func (state *model) paintImageInspector(canvas *gfx.Canvas, theme ui.Theme, pale
 	if inspector.zoom == 0 {
 		inspector.fitZoom = inspector.geometry.Scale * inspector.deviceScale
 	}
-	canvas.HitWithOptions(imageCanvasID, inspector.bounds, "拖动图片", gfx.HitOptions{Role: gfx.RoleButton, Hint: "拖动以平移图片", SkipFocus: true})
+	canvas.HitWithOptions(imageCanvasID, inspector.bounds, state.local("拖动图片", "Drag image"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.local("拖动以平移图片", "Drag to pan the image"), SkipFocus: true})
 	left := size.Width - 182
 	rowY := float32(topBarHeight + 8)
 	title := inspector.alt
@@ -315,13 +324,13 @@ func (state *model) paintImageInspector(canvas *gfx.Canvas, theme ui.Theme, pale
 		title = path.Base(inspector.ref.Destination)
 	}
 	canvas.Label(ellipsizeWeight(canvas, title, max(80, left-40), palette.textSize(13), gfx.WeightSemibold), ui.Rect{X: 20, Y: rowY, Width: max(80, left-40), Height: 28}, gfx.TextStyle{Size: palette.textSize(13), Weight: gfx.WeightSemibold, Color: palette.ink})
-	findCommand(canvas, imageZoomOutID, "−", "缩小图片", ui.Rect{X: left, Y: rowY, Width: 28, Height: 28}, false, inspector.zoom > 0, palette, func() { state.changeImageZoom(-1) })
-	findCommand(canvas, imageFitID, "适应", "适应窗口", ui.Rect{X: left + 32, Y: rowY, Width: 50, Height: 28}, false, inspector.zoom > 0, palette, func() {
+	findCommand(canvas, imageZoomOutID, "−", state.local("缩小图片", "Zoom image out"), ui.Rect{X: left, Y: rowY, Width: 28, Height: 28}, false, inspector.zoom > 0, palette, func() { state.changeImageZoom(-1) })
+	findCommand(canvas, imageFitID, state.local("适应", "Fit"), state.local("适应窗口", "Fit to window"), ui.Rect{X: left + 32, Y: rowY, Width: 50, Height: 28}, false, inspector.zoom > 0, palette, func() {
 		inspector.zoom = 0
 		inspector.pan = ui.Point{}
 	})
-	labeledButton(canvas, imageZoomInID, "+", "放大图片", ui.Rect{X: left + 86, Y: rowY, Width: 28, Height: 28}, false, palette, func() { state.changeImageZoom(1) })
-	iconButton(canvas, imageCloseID, icons.X, "", "关闭图片", ui.Rect{X: left + 128, Y: rowY, Width: 28, Height: 28}, false, false, palette, state.closeImageInspector)
+	labeledButton(canvas, imageZoomInID, "+", state.local("放大图片", "Zoom image in"), ui.Rect{X: left + 86, Y: rowY, Width: 28, Height: 28}, false, palette, func() { state.changeImageZoom(1) })
+	iconButton(canvas, imageCloseID, icons.X, "", state.local("关闭图片", "Close image"), ui.Rect{X: left + 128, Y: rowY, Width: 28, Height: 28}, false, false, palette, state.closeImageInspector)
 	if inspector.ref.Destination != "" {
 		state.paintImageEditing(canvas, theme, palette, size)
 		if inspector.errorText != "" {

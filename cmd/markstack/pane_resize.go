@@ -9,7 +9,7 @@ func (state *model) paneWidths(viewport float32) (sidebar, outline float32) {
 	if state.sidebar {
 		preferred := state.chrome.sidebarWidth
 		if preferred == 0 {
-			preferred = min(280, max(190, viewport*0.168))
+			preferred = min(280, max(224, viewport*0.18))
 		}
 		sidebar = min(max(190, preferred), min(420, max(190, viewport-500)))
 	}
@@ -48,6 +48,18 @@ func (state *model) onPanePointer(event gfx.PointerEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && (event.Target == sidebarResizeID || event.Target == outlineResizeID) {
+		if event.DoubleClick() {
+			state.chrome.paneDragging = gfx.ID{}
+			if event.Target == sidebarResizeID {
+				state.chrome.sidebarWidth = 0
+				state.saveSidebarWidth()
+			} else if state.aiChat.selected {
+				state.ai.chatWidth = 0
+			} else {
+				state.chrome.outlineWidth = 0
+			}
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		state.chrome.paneDragging = event.Target
 		return gfx.EventResult{Handled: true}
 	}
@@ -55,6 +67,9 @@ func (state *model) onPanePointer(event gfx.PointerEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	if event.Kind == gfx.PointerUp {
+		if state.chrome.paneDragging == sidebarResizeID {
+			state.saveSidebarWidth()
+		}
 		state.chrome.paneDragging = gfx.ID{}
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -89,6 +104,7 @@ func (state *model) onPaneKey(event gfx.KeyEvent) gfx.EventResult {
 	sidebar, outline := state.paneWidths(state.chrome.paneViewport)
 	if event.Target == sidebarResizeID && sidebar > 0 {
 		state.chrome.sidebarWidth = min(max(190, sidebar+direction), min(420, max(190, state.chrome.paneViewport-500)))
+		state.saveSidebarWidth()
 	} else if event.Target == outlineResizeID && outline > 0 {
 		state.resizeRightPane(state.chrome.paneViewport-sidebar, outline-direction)
 	} else {

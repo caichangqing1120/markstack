@@ -117,7 +117,7 @@ func TestM2SlashDriver(test *testing.T) {
 	for _, entry := range []struct {
 		query, prefix string
 		focus         gfx.ID
-	}{{"tabl", "| 列 1 | 列 2 | 列 3 |", tableInputID}, {"code", "```\n\n```", codeInputID}, {"quote", "> ", richInputID}, {"todo", "- [ ] ", richInputID}, {"rule", "---\n\n", richInputID}, {"image", "![图片](assets/", richInputID}} {
+	}{{"tabl", "| 列 1 | 列 2 | 列 3 |", tableInputID}, {"code", "```\n\n```", codeInputID}, {"quote", "> ", richInputID}, {"todo", "- [ ] ", richInputID}, {"rule", "---\n\n", richInputID}, {"image", "![selected](assets/", richInputID}} {
 		test.Run(entry.query, func(test *testing.T) {
 			state, driver, path, _ := renderedSourceCollisionFixture(test, "", false, 1200)
 			if entry.query == "image" {
@@ -160,7 +160,7 @@ func TestM2SlashDriver(test *testing.T) {
 			}
 			inserted := state.session.Current().Text()
 			if !strings.HasPrefix(inserted, entry.prefix) || state.slash.documentID != 0 || driver.Snapshot().Focused != entry.focus {
-				test.Fatalf("slash insertion source=%q menu=%+v focus=%v", inserted, state.slash, driver.Snapshot().Focused)
+				test.Fatalf("slash insertion source=%q menuOpen=%v focus=%v", inserted, state.slash.documentID != 0, driver.Snapshot().Focused)
 			}
 			if entry.query == "image" && strings.Contains(inserted, `\`) {
 				test.Fatalf("image reference is not portable: %q", inserted)

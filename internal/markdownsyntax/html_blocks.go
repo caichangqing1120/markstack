@@ -2,6 +2,7 @@ package markdownsyntax
 
 import (
 	"bytes"
+	"math"
 	"net/url"
 	"path"
 	"strconv"
@@ -202,11 +203,23 @@ func IsSafeHTMLTableBlock(raw string) bool {
 // ParseAlignedHTMLBlock parses <center>...</center>, <div/p/h1..h6 align="center|right">,
 // or safe GitHub-style presentational HTML blocks (<picture>, <img>, badge <a><img></a>, <br>).
 func ParseAlignedHTMLBlock(raw string) (align, body string, ok bool) {
+	return ParseAlignedHTMLBlockForTheme(raw, false)
+}
+
+func ParseAlignedHTMLBlockForTheme(raw string, dark bool) (align, body string, ok bool) {
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || strings.HasPrefix(trimmed, "<!--") || containsUnsafeHTML(trimmed) {
+	if trimmed == "" || strings.HasPrefix(trimmed, "<!--") {
 		return "", "", false
 	}
 	lower := strings.ToLower(trimmed)
+	if containsUnsafeHTML(trimmed) {
+		// Frames are projected only as inert text below. Other consumers keep
+		// the existing strict containsUnsafeHTML contract.
+		if strings.Contains(lower, "<iframe") && !strings.Contains(lower, "<script") && !strings.Contains(lower, "javascript:") {
+			return projectPresentationalHTMLBlock(trimmed, dark)
+		}
+		return "", "", false
+	}
 	if strings.HasPrefix(lower, "<center>") && strings.HasSuffix(lower, "</center>") {
 		inner := strings.TrimSpace(trimmed[len("<center>") : len(trimmed)-len("</center>")])
 		if inner != "" && !strings.Contains(inner, "<") {
@@ -246,10 +259,10 @@ func ParseAlignedHTMLBlock(raw string) (align, body string, ok bool) {
 			}
 		}
 	}
-	return projectPresentationalHTMLBlock(trimmed)
+	return projectPresentationalHTMLBlock(trimmed, dark)
 }
 
-func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool) {
+func projectPresentationalHTMLBlock(trimmed string, dark bool) (align, body string, ok bool) {
 	tok := html.NewTokenizer(strings.NewReader(trimmed))
 	detectedAlign := ""
 	hasPresentationalTrigger := false
@@ -261,6 +274,10 @@ func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool
 	lastWasBadge := false
 	headingLevel := 0
 	inBold, inItalic, inCode := 0, 0, 0
+	var tags []string
+	picture, pictureImage := false, false
+	pictureURL := ""
+	media := ""
 
 	flushBlock := func() {
 		s := strings.TrimSpace(cur.String())
@@ -311,6 +328,11 @@ func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool
 			if (key == "href" || key == "src") && !isSafePresentationalURL(val) {
 				return nil, false
 			}
+			if key == "srcset" {
+				if _, ok := presentationalSrcset(val); !ok {
+					return nil, false
+				}
+			}
 			if key != "" {
 				out = append(out, [2]string{key, val})
 			}
@@ -334,6 +356,9 @@ func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool
 		tt := tok.Next()
 		switch tt {
 		case html.ErrorToken:
+			if len(tags) > 0 || picture || media != "" {
+				return "", "", false
+			}
 			if inLink && linkHref != "" {
 				lbl := strings.TrimSpace(linkLabel)
 				if lbl == "" {
@@ -354,6 +379,9 @@ func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool
 			return "", "", false
 
 		case html.TextToken:
+			if media != "" {
+				continue
+			}
 			txt := collapseInlineWhitespace(string(tok.Text()))
 			if txt == "" {
 				continue
@@ -399,13 +427,22 @@ func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool
 					return "", "", false
 				}
 			}
+			if tag != "br" && tag != "img" && tag != "source" && tt != html.SelfClosingTagToken {
+				if len(tags) >= 64 {
+					return "", "", false
+				}
+				tags = append(tags, tag)
+			}
 			switch tag {
 			case "center":
 				flushBlock()
 				detectedAlign = "center"
 				hasPresentationalTrigger = true
-			case "div", "p":
+			case "div", "p", "section", "article", "main", "header", "footer", "aside", "nav":
 				flushBlock()
+				if tag != "div" && tag != "p" {
+					hasPresentationalTrigger = true
+				}
 				if a := extractAlign(attrs); a != "" {
 					if detectedAlign == "" || a == "center" {
 						detectedAlign = a
@@ -426,9 +463,52 @@ func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool
 				if !inLink {
 					flushBlock()
 				}
-			case "picture", "source", "span":
-				if tag == "picture" {
-					hasPresentationalTrigger = true
+			case "figure", "figcaption", "dl", "dt", "dd":
+				flushBlock()
+				hasPresentationalTrigger = true
+				if tag == "dt" {
+					inBold++
+				}
+				if tag == "figcaption" {
+					inItalic++
+				}
+			case "picture":
+				if picture {
+					return "", "", false
+				}
+				picture, pictureImage, pictureURL = true, false, ""
+				hasPresentationalTrigger = true
+			case "source":
+				if picture && !pictureImage && pictureURL == "" {
+					condition := strings.Join(strings.Fields(strings.ToLower(attrVal(attrs, "media"))), "")
+					matches := condition == "" || dark && condition == "(prefers-color-scheme:dark)" || !dark && condition == "(prefers-color-scheme:light)"
+					if matches {
+						pictureURL, _ = presentationalSrcset(attrVal(attrs, "srcset"))
+					}
+				}
+			case "span":
+			case "video", "audio", "iframe":
+				if media != "" {
+					return "", "", false
+				}
+				flushBlock()
+				hasPresentationalTrigger = true
+				label := attrVal(attrs, "title")
+				if label == "" {
+					if parsed, err := url.Parse(attrVal(attrs, "src")); err == nil {
+						label = path.Base(parsed.Path)
+					}
+				}
+				if label == "." || label == "/" {
+					label = ""
+				}
+				kind := map[string]string{"video": "Video", "audio": "Audio", "iframe": "Frame"}[tag]
+				if label != "" {
+					kind += ": " + escapeMDLinkText(label)
+				}
+				blocks = append(blocks, "["+kind+"]")
+				if tt != html.SelfClosingTagToken {
+					media = tag
 				}
 			case "a":
 				href := attrVal(attrs, "href")
@@ -443,6 +523,15 @@ func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool
 			case "img":
 				hasPresentationalTrigger = true
 				src := attrVal(attrs, "src")
+				if picture {
+					if pictureImage {
+						return "", "", false
+					}
+					pictureImage = true
+					if pictureURL != "" {
+						src = pictureURL
+					}
+				}
 				alt := strings.TrimSpace(attrVal(attrs, "alt"))
 				if inLink {
 					linkHasImg = true
@@ -456,6 +545,11 @@ func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool
 							flushBlock()
 						}
 						blocks = append(blocks, "!["+escapeMDLinkText(alt)+"]("+src+")")
+					} else if picture && pictureURL != "" {
+						if alt == "" {
+							alt = "Image"
+						}
+						cur.WriteString("[" + escapeMDLinkText(alt) + "](" + src + ")")
 					} else if alt != "" {
 						if cur.Len() > 0 {
 							cur.WriteString(" · ")
@@ -479,15 +573,36 @@ func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool
 					headingLevel = 0
 				case "a":
 					inLink = false
+				case "dt":
+					inBold--
+				case "figcaption":
+					inItalic--
+				case "picture":
+					return "", "", false
 				}
 			}
 
 		case html.EndTagToken:
 			rawName, _ := tok.TagName()
 			tag := strings.ToLower(string(rawName))
+			if len(tags) == 0 || tags[len(tags)-1] != tag {
+				return "", "", false
+			}
+			tags = tags[:len(tags)-1]
 			switch tag {
-			case "center", "div", "p":
+			case "center", "div", "p", "section", "article", "main", "header", "footer", "aside", "nav", "figure", "dl", "dd":
 				flushBlock()
+			case "dt":
+				flushBlock()
+				inBold = max(0, inBold-1)
+			case "figcaption":
+				flushBlock()
+				inItalic = max(0, inItalic-1)
+			case "video", "audio", "iframe":
+				if media != tag {
+					return "", "", false
+				}
+				media = ""
 			case "h1", "h2", "h3", "h4", "h5", "h6":
 				flushBlock()
 				headingLevel = 0
@@ -515,7 +630,12 @@ func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool
 				inItalic = max(0, inItalic-1)
 			case "code", "kbd":
 				inCode = max(0, inCode-1)
-			case "picture", "source", "span":
+			case "picture":
+				if !pictureImage {
+					return "", "", false
+				}
+				picture, pictureURL = false, ""
+			case "span":
 			default:
 				return "", "", false
 			}
@@ -523,12 +643,42 @@ func projectPresentationalHTMLBlock(trimmed string) (align, body string, ok bool
 	}
 }
 
+func presentationalSrcset(value string) (string, bool) {
+	first := ""
+	for candidate := range strings.SplitSeq(value, ",") {
+		fields := strings.Fields(candidate)
+		if len(fields) == 0 || len(fields) > 2 || strings.HasPrefix(strings.ToLower(fields[0]), "data:") || !isSafePresentationalURL(fields[0]) {
+			return "", false
+		}
+		if len(fields) == 2 {
+			descriptor := fields[1]
+			if len(descriptor) < 2 || !strings.ContainsRune("wx", rune(descriptor[len(descriptor)-1])) {
+				return "", false
+			}
+			if size, err := strconv.ParseFloat(descriptor[:len(descriptor)-1], 64); err != nil || size <= 0 || math.IsNaN(size) || math.IsInf(size, 0) {
+				return "", false
+			}
+		}
+		if first == "" {
+			first = fields[0]
+		}
+	}
+	return first, first != ""
+}
+
 func isSafePresentationalURL(raw string) bool {
 	if raw == "" {
 		return true
 	}
-	lower := strings.ToLower(strings.TrimSpace(raw))
-	return !strings.HasPrefix(lower, "javascript:") && !strings.HasPrefix(lower, "vbscript:") && !strings.HasPrefix(lower, "data:text/html")
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "", "http", "https", "mailto":
+		return true
+	}
+	return false
 }
 
 func collapseInlineWhitespace(s string) string {
@@ -691,6 +841,7 @@ func ParseHTMLImgBlock(raw string) (src, alt string, widthPx, widthPct int, alig
 				body = rest[sp+1:]
 			}
 		}
+		val = html.UnescapeString(val)
 		switch key {
 		case "src":
 			src = strings.TrimSpace(val)

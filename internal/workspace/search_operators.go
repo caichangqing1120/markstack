@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"bytes"
 	"context"
 	"math"
 	"os"
@@ -329,10 +328,14 @@ func RetrieveRelevantNotes(ctx context.Context, root, query, excludeAbsPath stri
 		rawText := d.raw
 		if rawText == "" {
 			rawBytes, readErr := rootHandle.ReadFile(d.relOS)
-			if readErr != nil || bytes.IndexByte(rawBytes, 0) >= 0 {
+			if readErr != nil {
 				continue
 			}
-			rawText = string(bytes.TrimPrefix(rawBytes, utf8BOM))
+			decoded, decodeErr := DecodeText(rawBytes)
+			if decodeErr != nil {
+				continue
+			}
+			rawText = decoded.Text
 		}
 		heading, snippet := bestSectionExcerpt(rawText, seenQ, 900)
 		ranked = append(ranked, NoteSnippet{

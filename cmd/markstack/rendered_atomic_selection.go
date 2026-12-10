@@ -8,7 +8,7 @@ import (
 
 // Atomic ranges come from the source parser, never from visible card text.
 // A projected row may show only part of a raw block; all such rows are selected.
-func (state *model) renderedAtomicRange(row int) (markdownedit.Span, bool) {
+func renderedAtomicRange(state *model, row int) (markdownedit.Span, bool) {
 	if row < 0 || row >= len(state.parsed.Blocks) {
 		return markdownedit.Span{}, false
 	}
@@ -33,8 +33,8 @@ func (state *model) renderedAtomicRange(row int) (markdownedit.Span, bool) {
 	return s, true
 }
 
-func (state *model) selectRenderedCard(row int) (gfx.EventResult, bool) {
-	s, ok := state.renderedAtomicRange(row)
+func selectRenderedCard(state *model, row int) (gfx.EventResult, bool) {
+	s, ok := renderedAtomicRange(state, row)
 	current := state.session.Current()
 	if !ok || !state.pendingCompositionFocus().IsZero() {
 		return gfx.EventResult{}, false
@@ -54,16 +54,22 @@ func (state *model) selectRenderedCard(row int) (gfx.EventResult, bool) {
 		sourceSelection: editing.Selection{Anchor: s.Start, Head: s.End, Card: s.Start}}
 	state.rich, state.table, state.codeBlock = renderedEditor{}, tableEditor{}, codeBlockEditor{}
 	state.selection = sel
-	state.prepareAtomicSelectionProjection()
+	prepareAtomicSelectionProjection(state)
 	state.rich = renderedEditor{documentID: current.ID, source: current.Text()}
 	state.sourceLocation = nil
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}, true
 }
 
-func (state *model) restoreRenderedAtomicSelection(sel editing.Selection, anchorIndex, anchorCaret int) bool {
+func restoreRenderedAtomicSelection(state *model, sel editing.Selection, anchorIndex, anchorCaret int) bool {
 	current := state.session.Current()
 	if current == nil || sel.Validate(current.Text()) != nil {
 		return false
+	}
+	if sel.Card < 0 && restoreTableTextSourceSelection(state, sel) {
+		return true
+	}
+	if sel.Card < 0 && restoreRenderedTextSelection(state, sel) {
+		return true
 	}
 	a, b := sel.Range()
 	first, last := -1, -1
@@ -85,12 +91,12 @@ func (state *model) restoreRenderedAtomicSelection(sel editing.Selection, anchor
 		state.selection.anchorIndex = anchorIndex
 		state.selection.anchorOffset = byteOffsetOfRune(renderedPlain(&state.parsed, anchorIndex), anchorCaret)
 	}
-	state.prepareAtomicSelectionProjection()
+	prepareAtomicSelectionProjection(state)
 	state.focusRequest = renderedSelectionID
 	return true
 }
 
-func (state *model) prepareAtomicSelectionProjection() {
+func prepareAtomicSelectionProjection(state *model) {
 	state.selection.locator = markdownedit.NewLocator([]byte(state.selection.source))
 	state.selection.projection = make([]markdownedit.Span, len(state.parsed.Blocks))
 	for i, row := range state.parsed.Blocks {
@@ -98,7 +104,7 @@ func (state *model) prepareAtomicSelectionProjection() {
 	}
 }
 
-func (state *model) renderedDeletionSelection(selection renderedSelection) (editing.Selection, bool) {
+func renderedDeletionSelection(state *model, selection renderedSelection) (editing.Selection, bool) {
 	if selection.editable {
 		return editing.TextSelection(selection.start, selection.end), true
 	}
@@ -114,7 +120,7 @@ func (state *model) renderedDeletionSelection(selection renderedSelection) (edit
 		row, offset int
 		start       bool
 	}{{selection.first, selection.firstOffset, true}, {selection.last, selection.lastOffset, false}} {
-		span, atomic := state.renderedAtomicRange(edge.row)
+		span, atomic := renderedAtomicRange(state, edge.row)
 		if !atomic {
 			if edge.row >= 0 && edge.row < len(state.parsed.Blocks) && (edge.start && edge.offset == 0 || !edge.start && edge.offset == len(renderedPlain(&state.parsed, edge.row))) {
 				l := markdownedit.NewLocator([]byte(selection.source))

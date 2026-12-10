@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vivaui/viva/app"
@@ -15,7 +17,7 @@ import (
 type snapshotWriter[Snapshot any] struct {
 	save     func(Snapshot) error
 	wake     *app.Invalidator
-	queue    chan Snapshot
+	queue    chan snapshotRequest[Snapshot]
 	flush    chan chan error
 	stop     chan chan error
 	errors   chan error
@@ -23,6 +25,18 @@ type snapshotWriter[Snapshot any] struct {
 	mutex    sync.Mutex
 	closed   bool
 	closeErr error
+	revision atomic.Uint64
+	result   atomic.Pointer[snapshotResult]
+}
+
+type snapshotRequest[Snapshot any] struct {
+	value    Snapshot
+	revision uint64
+}
+
+type snapshotResult struct {
+	revision uint64
+	err      error
 }
 
 type recoveryWriter = snapshotWriter[session.RecoverySnapshot]
@@ -34,28 +48,46 @@ func newRecoveryWriter(save func(session.RecoverySnapshot) error, wake *app.Inva
 func newSnapshotWriter[Snapshot any](save func(Snapshot) error, wake *app.Invalidator) *snapshotWriter[Snapshot] {
 	writer := &snapshotWriter[Snapshot]{
 		save: save, wake: wake,
-		queue: make(chan Snapshot, 1), flush: make(chan chan error), stop: make(chan chan error),
+		queue: make(chan snapshotRequest[Snapshot], 1), flush: make(chan chan error), stop: make(chan chan error),
 		errors: make(chan error, 1), done: make(chan struct{}),
 	}
 	go writer.run()
 	return writer
 }
 
-func (writer *snapshotWriter[Snapshot]) Schedule(snapshot Snapshot) {
+func (writer *snapshotWriter[Snapshot]) Schedule(snapshot Snapshot) uint64 {
 	writer.mutex.Lock()
 	defer writer.mutex.Unlock()
 	if writer.closed {
-		return
+		return 0
 	}
+	request := snapshotRequest[Snapshot]{value: snapshot, revision: writer.revision.Add(1)}
 	select {
-	case writer.queue <- snapshot:
+	case writer.queue <- request:
 	default:
 		select {
 		case <-writer.queue:
 		default:
 		}
-		writer.queue <- snapshot
+		writer.queue <- request
 	}
+	return request.revision
+}
+
+// CurrentResult distinguishes a completed latest request from an older result
+// that arrived while a newer snapshot was queued. Callers must check at consume
+// time as well as write time; an already queued success can become stale.
+func (writer *snapshotWriter[Snapshot]) CurrentResult() (error, bool) {
+	result := writer.result.Load()
+	if result == nil || result.revision != writer.revision.Load() {
+		return nil, false
+	}
+	return result.err, true
+}
+
+func (writer *snapshotWriter[Snapshot]) Pending() bool {
+	_, completed := writer.CurrentResult()
+	return writer.revision.Load() != 0 && !completed
 }
 
 func (writer *snapshotWriter[Snapshot]) Flush() error {
@@ -91,7 +123,7 @@ func (writer *snapshotWriter[Snapshot]) Close() error {
 }
 
 func (writer *snapshotWriter[Snapshot]) run() {
-	var latest Snapshot
+	var latest snapshotRequest[Snapshot]
 	var pending bool
 	var timer *time.Timer
 	var tick <-chan time.Time
@@ -110,23 +142,31 @@ func (writer *snapshotWriter[Snapshot]) run() {
 		if !pending {
 			return nil
 		}
-		err := writer.save(latest)
-		if err == nil {
-			pending = false
-		}
-		select {
-		case writer.errors <- err:
-		default:
+		for {
+			attempt := latest
+			err := writer.save(attempt.value)
+			pending = err != nil
+			writer.result.Store(&snapshotResult{revision: attempt.revision, err: err})
 			select {
-			case <-writer.errors:
+			case writer.errors <- err:
 			default:
+				select {
+				case <-writer.errors:
+				default:
+				}
+				select {
+				case writer.errors <- err:
+				default:
+				}
 			}
-			writer.errors <- err
+			if writer.wake != nil {
+				writer.wake.Invalidate()
+			}
+			drain()
+			if latest.revision == attempt.revision {
+				return err
+			}
 		}
-		if writer.wake != nil {
-			writer.wake.Invalidate()
-		}
-		return err
 	}
 	stopTimer := func() {
 		if timer != nil {
@@ -175,7 +215,7 @@ func (state *model) enableRecovery(store session.RecoveryStore) error {
 		if err := state.session.RestoreRecovery(snapshot); err != nil {
 			return err
 		}
-		state.message = "已恢复未保存草稿"
+		state.message = state.local("已恢复未保存草稿", "Unsaved drafts restored")
 	}
 	state.persistence.autoSave.recovered = make(map[int]string, len(snapshot.Drafts))
 	if len(snapshot.Drafts) > 0 {
@@ -331,6 +371,32 @@ func (state *model) flushRecovery() error {
 	return state.persistence.recoveryWriter.Flush()
 }
 
+// retryDraftBackup queues the current committed drafts even if their text did
+// not change since a failed attempt. It never flushes on the UI thread, commits
+// IME, reloads a journal over current edits, or bypasses the store's protection.
+// A nil result means queued; durable completion arrives through the writer.
+func (state *model) retryDraftBackup() error {
+	writer := state.persistence.recoveryWriter
+	if writer == nil {
+		if state.persistence.recoveryLoadErr != nil {
+			return state.persistence.recoveryLoadErr
+		}
+		return errors.New("draft backup is unavailable")
+	}
+	snapshot := state.session.RecoverySnapshot()
+	if state.persistence.recoveryDiscarded {
+		snapshot = session.RecoverySnapshot{Version: 1}
+	}
+	if writer.Schedule(snapshot) == 0 {
+		return errors.New("draft backup writer is closed")
+	}
+	state.persistence.recoveryLast = snapshot
+	state.persistence.recoveryCheck.update(state.session, state.persistence.recoveryDiscarded)
+	state.persistence.recoveryThrottledUntil = time.Time{}
+	state.invalidator.Invalidate()
+	return nil
+}
+
 func (state *model) stopRecovery() error {
 	if state.persistence.recoveryWriter == nil {
 		return nil
@@ -348,8 +414,10 @@ func (state *persistenceState) drainRecoveryErrors() {
 	}
 	for {
 		select {
-		case err := <-state.recoveryWriter.errors:
-			state.recoveryWriteErr = err
+		case <-state.recoveryWriter.errors:
+			if err, current := state.recoveryWriter.CurrentResult(); current {
+				state.recoveryWriteErr = err
+			}
 		default:
 			return
 		}

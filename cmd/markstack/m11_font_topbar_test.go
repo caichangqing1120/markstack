@@ -127,8 +127,9 @@ func TestM11LayoutPreferencesApplyToPreviewAndActiveEditor(t *testing.T) {
 	standard := state.preview.layoutKey.width
 	clickID(t, driver, settingsToggleID)
 	clickID(t, driver, settingsWritingID)
+	scrollToAIMCPControl(t, driver, lineSpacingRelaxedID, 72)
 	clickID(t, driver, lineSpacingRelaxedID)
-	scrollSettings(t, driver, 100)
+	scrollToAIMCPControl(t, driver, editorWidthWideID, 72)
 	clickID(t, driver, editorWidthWideID)
 	clickID(t, driver, settingsCloseID)
 	if got, err := store.Load(); err != nil || got.LineSpacing != "relaxed" || got.EditorWidth != "wide" {

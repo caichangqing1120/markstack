@@ -23,10 +23,10 @@ import (
 const (
 	diskPollInterval   = 2 * time.Second
 	treeReloadDebounce = time.Second
-	largePreviewText   = "超大文件只读视图（>16 MiB）"
 )
 
 var (
+	largePreviewText    = largeFilePreviewLabel(nil)
 	diskReloadID        = controlTree.ID(page, "disk-reload")
 	diskIgnoreID        = controlTree.ID(page, "disk-ignore")
 	diskSaveAsID        = controlTree.ID(page, "disk-save-as")
@@ -35,6 +35,15 @@ var (
 	diskReloadScope     = controlTree.ID(page, "disk-reload-scope")
 	diskReloadBackdrop  = controlTree.ID(page, "disk-reload-backdrop")
 )
+
+func largeFilePreviewLabel(local func(zh, en string) string) string {
+	zh, en := "超大文件只读视图（>%d MiB）", "Large file read-only view (>%d MiB)"
+	label := zh
+	if local != nil {
+		label = local(zh, en)
+	}
+	return fmt.Sprintf(label, workspace.MaxDocumentSize>>20)
+}
 
 type diskWatchEntry struct {
 	path                  string
@@ -445,6 +454,22 @@ func (state *model) observeDisk(document *session.Document, showAgain bool) disk
 	}
 	entry.observed = observed
 	state.persistence.diskWatch.entries[document] = entry
+	if state.preferences.ExternalChangePolicy == "auto_reload" && !showAgain && observed.Available() && !observed.Same(entry.baseline) &&
+		entry.baseline.Same(document.SavedRevision()) && !document.Dirty() && !state.hasCommittedProjectionFor(document) && !state.documentComposing(document) && state.session.Pending() == nil {
+		selection := document.Editor.Selection()
+		if document.Editor.Caret() == selection.Start {
+			selection.Start, selection.End = selection.End, selection.Start
+		}
+		if err := state.session.Reload(document, observed, false); err == nil {
+			count := document.Editor.RuneCount()
+			document.Editor.SetSelection(text.Range{Start: min(selection.Start, count), End: min(selection.End, count)})
+			if state.session.Current() == document {
+				state.resetDocumentView()
+			}
+			state.syncDiskWatch()
+			return state.persistence.diskWatch.entries[document]
+		}
+	}
 	return entry
 }
 
@@ -500,7 +525,7 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 	bounds = paintCrashRecoveryBanner(state, canvas, palette, bounds, reserve)
 	if document.ReadOnly() {
 		bar := reserve(34, palette.bar, palette.border).Inset(gfx.Insets{Left: 14, Right: 14})
-		label := fmt.Sprintf("%s · 前 %d KiB / %.1f MiB", largePreviewText, workspace.LargePreviewSize>>10, float64(document.DiskSize())/(1<<20))
+		label := fmt.Sprintf(state.local("%s · 前 %d KiB / %.1f MiB", "%s · First %d KiB of %.1f MiB"), largeFilePreviewLabel(state.local), workspace.LargePreviewSize>>10, float64(document.DiskSize())/(1<<20))
 		canvas.DrawIcon(icons.Info, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.muted)
 		canvas.Label(ellipsize(canvas, label, bar.Width-22, palette.textSize(12)), ui.Rect{X: bar.X + 20, Y: bar.Y, Width: max(0, bar.Width-20), Height: bar.Height}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
 	} else if _, bound := state.csvBinding(document); !bound && state.labEnabled(labCSVGrid) && document.Kind == workspace.PlainKind && isTabularDataFile(document.Path) && documentHasCSVDelimiter(&state.persistence.diskWatch, document) {
@@ -534,12 +559,12 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 	if !watched || entry.path != document.Path || !entry.baseline.Same(document.SavedRevision()) || entry.observed.Same(entry.baseline) || entry.ignored && entry.ignoredDirty == dirty {
 		return bounds
 	}
-	message := "文件已在磁盘上更改"
+	message := state.local("文件已在磁盘上更改", "The file changed on disk")
 	if !entry.observed.Available() {
-		message = "磁盘文件已移除或不可访问"
+		message = state.local("磁盘文件已移除或不可访问", "The disk file was removed or is unavailable")
 	}
 	if dirty {
-		message += "，当前草稿仍保留"
+		message += state.local("，当前草稿仍保留", "; your current draft is preserved")
 	}
 	buttonWidth := float32(180)
 	if dirty {
@@ -565,16 +590,16 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 	if dirty {
 		x := bar.X + max(0, bar.Width-buttonWidth-10)
 		if entry.observed.Available() {
-			paintStyledButton(canvas, diskReloadID, "加载磁盘版本", "", gfx.Icon{}, ui.Rect{X: x, Y: actionsY, Width: 112, Height: 28}, btnSecondary, false, false, palette, func() { state.openDiskReload(document, entry.observed) })
+			paintStyledButton(canvas, diskReloadID, state.local("加载磁盘版本", "Load disk version"), "", gfx.Icon{}, ui.Rect{X: x, Y: actionsY, Width: 112, Height: 28}, btnSecondary, false, false, palette, func() { state.openDiskReload(document, entry.observed) })
 		}
-		paintStyledButton(canvas, diskIgnoreID, "保留当前草稿", "", gfx.Icon{}, ui.Rect{X: x + 118, Y: actionsY, Width: 110, Height: 28}, btnSecondary, false, false, palette, ignore)
-		paintStyledButton(canvas, diskSaveAsID, "另存为", "", gfx.Icon{}, ui.Rect{X: x + 234, Y: actionsY, Width: 74, Height: 28}, btnPrimary, false, false, palette, func() { state.saveActive(true) })
+		paintStyledButton(canvas, diskIgnoreID, state.local("保留当前草稿", "Keep current draft"), "", gfx.Icon{}, ui.Rect{X: x + 118, Y: actionsY, Width: 110, Height: 28}, btnSecondary, false, false, palette, ignore)
+		paintStyledButton(canvas, diskSaveAsID, state.local("另存为", "Save As"), "", gfx.Icon{}, ui.Rect{X: x + 234, Y: actionsY, Width: 74, Height: 28}, btnPrimary, false, false, palette, func() { state.saveActive(true) })
 	} else {
 		x := bar.X + max(0, bar.Width-buttonWidth-10)
 		if entry.observed.Available() {
-			paintStyledButton(canvas, diskReloadID, "重新加载", "", gfx.Icon{}, ui.Rect{X: x, Y: actionsY, Width: 88, Height: 28}, btnPrimary, false, false, palette, func() { state.openDiskReload(document, entry.observed) })
+			paintStyledButton(canvas, diskReloadID, state.local("重新加载", "Reload"), "", gfx.Icon{}, ui.Rect{X: x, Y: actionsY, Width: 88, Height: 28}, btnPrimary, false, false, palette, func() { state.openDiskReload(document, entry.observed) })
 		}
-		paintStyledButton(canvas, diskIgnoreID, "忽略", "", gfx.Icon{}, ui.Rect{X: x + 96, Y: actionsY, Width: 76, Height: 28}, btnSecondary, false, false, palette, ignore)
+		paintStyledButton(canvas, diskIgnoreID, state.local("忽略", "Ignore"), "", gfx.Icon{}, ui.Rect{X: x + 96, Y: actionsY, Width: 76, Height: 28}, btnSecondary, false, false, palette, ignore)
 	}
 	return bounds
 }
@@ -590,15 +615,15 @@ func (state *model) paintDiskReloadConfirmation(canvas *gfx.Canvas, palette colo
 	defer canvas.PopFocusScope()
 	canvas.TrapFocus(diskReloadScope)
 	width := min(float32(440), viewport.Width-40)
-	box, _ := paintModalSurface(canvas, palette, viewport, diskReloadBackdrop, "重载磁盘版本确认", false, width, 174, palette.elevated)
-	canvas.Label("放弃草稿并加载磁盘版本？", ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
+	box, _ := paintModalSurface(canvas, palette, viewport, diskReloadBackdrop, state.local("重载磁盘版本确认", "Confirm reloading from disk"), false, width, 174, palette.elevated)
+	canvas.Label(state.local("放弃草稿并加载磁盘版本？", "Discard the draft and load the disk version?"), ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
 	canvas.Label(ellipsize(canvas, request.document.Title, width-48, state.uiSize(13)), ui.Rect{X: box.X + 24, Y: box.Y + 54, Width: width - 48, Height: 24}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.muted})
-	paintStyledButton(canvas, diskReloadCancelID, "取消", "", gfx.Icon{}, ui.Rect{X: box.X + width - 242, Y: box.Y + 118, Width: 78, Height: 32}, btnSecondary, false, false, palette, func() { state.persistence.diskWatch.confirm = nil })
-	paintStyledButton(canvas, diskReloadConfirmID, "放弃草稿并加载", "", gfx.Icon{}, ui.Rect{X: box.X + width - 156, Y: box.Y + 118, Width: 132, Height: 32}, btnDanger, false, false, palette, func() {
+	paintStyledButton(canvas, diskReloadCancelID, state.local("取消", "Cancel"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 242, Y: box.Y + 118, Width: 78, Height: 32}, btnSecondary, false, false, palette, func() { state.persistence.diskWatch.confirm = nil })
+	paintStyledButton(canvas, diskReloadConfirmID, state.local("放弃草稿并加载", "Discard draft and load"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 156, Y: box.Y + 118, Width: 132, Height: 32}, btnDanger, false, false, palette, func() {
 		state.persistence.diskWatch.confirm = nil
 		document := state.session.Current()
 		if document != request.document || document.Editor != request.editor || document.Editor.CommittedString() != request.draft {
-			state.message = "当前草稿已变化，请重新确认"
+			state.message = state.local("当前草稿已变化，请重新确认", "The current draft changed; please confirm again")
 			return
 		}
 		state.reloadDisk(document, request.revision, true)

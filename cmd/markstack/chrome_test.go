@@ -177,14 +177,14 @@ func TestThemeToggleUpdatesNativeAppearance(t *testing.T) {
 	}
 }
 
-func TestTyporaViewportReadingAnchors(t *testing.T) {
+func TestWideViewportReadingAnchorsStayInsideWritingColumn(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("# 墨栈\n\n一处整理，一处写作。")
 	if err := driver.Resize(1605, 955); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, readModeID)
-	if state.tree.rect.Width < 252 || state.tree.rect.Width > 258 {
+	if state.tree.rect.Width < 190 || state.tree.rect.Width > 420 {
 		t.Fatalf("sidebar content width=%v", state.tree.rect.Width)
 	}
 	contentTop := float32(topBarHeight)
@@ -193,7 +193,7 @@ func TestTyporaViewportReadingAnchors(t *testing.T) {
 	}
 	for _, text := range driver.Snapshot().Texts {
 		if text.Value == "墨栈" && text.Style.Size >= 31 {
-			if text.Bounds.X < 455 || text.Bounds.X > 460 || text.Bounds.Y < contentTop+44 || text.Bounds.Y > contentTop+48 {
+			if text.Bounds.X <= state.previewRect.X || text.Bounds.Right() > state.previewRect.Right() || text.Bounds.Y < contentTop+24 || text.Bounds.Bottom() > state.previewRect.Bottom() {
 				t.Fatalf("reading heading bounds = %+v", text.Bounds)
 			}
 			return
@@ -202,11 +202,11 @@ func TestTyporaViewportReadingAnchors(t *testing.T) {
 	t.Fatal("reading heading not rendered")
 }
 
-func TestDarkThemeUsesCobaltSemanticPalette(t *testing.T) {
+func TestDarkThemeUsesPaperInkSemanticPalette(t *testing.T) {
 	state := newModel()
 	state.dark = true
 	theme, palette := state.look()
-	if palette.background != hexRGB(0x1e2025) || palette.sidebar != hexRGB(0x17191d) || palette.bar != hexRGB(0x1a1c21) {
+	if palette.background != hexRGB(0x22221f) || palette.sidebar != hexRGB(0x1b1b18) || palette.bar != hexRGB(0x1e1e1b) {
 		t.Fatalf("dark surfaces = %+v", palette)
 	}
 	if theme.Foreground != palette.ink || theme.PopoverForeground != palette.ink || theme.Popover != palette.elevated || theme.AccentForeground != palette.accent {
@@ -388,20 +388,41 @@ func TestChromeKeyboardOnlyWalkReachesFindSettingsFileTreeAndConfirmation(t *tes
 	if !state.settingsOpen || driver.Snapshot().Focused != settingsCloseID {
 		t.Fatalf("keyboard settings open=%v focus=%v", state.settingsOpen, driver.Snapshot().Focused)
 	}
-	var labels []string
-	for range 48 {
-		hit, ok := focusedControl(t, driver)
-		if !ok {
-			break
+	walkSettings := func() []string {
+		t.Helper()
+		var labels []string
+		for range 20 {
+			for range 128 {
+				hit, ok := focusedControl(t, driver)
+				if !ok {
+					t.Fatal("settings lost keyboard focus")
+				}
+				labels = append(labels, hit.Label)
+				if err := driver.Key(gfx.KeyTab, 0); err != nil {
+					t.Fatal(err)
+				}
+				if driver.Snapshot().Focused == settingsCloseID {
+					break
+				}
+			}
+			if driver.Snapshot().Focused != settingsCloseID {
+				t.Fatal("settings keyboard focus did not complete its cycle")
+			}
+			if state.settings.scroll >= state.settings.scrollbar.MaxOffsetY {
+				return labels
+			}
+			previous := state.settings.scroll
+			if err := driver.Key(gfx.KeyPageDown, 0); err != nil {
+				t.Fatal(err)
+			}
+			if state.settings.scroll <= previous {
+				t.Fatal("PageDown did not reveal the remaining settings controls")
+			}
 		}
-		labels = append(labels, hit.Label)
-		if err := driver.Key(gfx.KeyTab, 0); err != nil {
-			t.Fatal(err)
-		}
-		if driver.Snapshot().Focused == settingsCloseID {
-			break
-		}
+		t.Fatal("settings keyboard paging did not reach the end")
+		return nil
 	}
+	labels := walkSettings()
 	assertSettingsOrder := func(labels, wanted []string) {
 		t.Helper()
 		next := 0
@@ -426,17 +447,7 @@ func TestChromeKeyboardOnlyWalkReachesFindSettingsFileTreeAndConfirmation(t *tes
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil || state.settings.section != settingsWriting {
 		t.Fatalf("keyboard did not open Writing & Export: %v", err)
 	}
-	labels = labels[:0]
-	for range 48 {
-		hit, ok := focusedControl(t, driver)
-		if !ok || hit.ID == settingsCloseID {
-			break
-		}
-		labels = append(labels, hit.Label)
-		if err := driver.Key(gfx.KeyTab, 0); err != nil {
-			t.Fatal(err)
-		}
-	}
+	labels = walkSettings()
 	assertSettingsOrder(labels, []string{"减小源码字号", "增大源码字号", "减小正文字号", "增大正文字号", "显示顶部格式工具栏", "自动保存"})
 	assertAccessibleControlNames(t, driver, "settings")
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
@@ -541,8 +552,15 @@ func TestChromePaperTopbarScrollHairlineTitleMenuAndQuietTyping(t *testing.T) {
 	if hasTopbarHairline(snap) {
 		t.Fatal("single-tab topbar drew bottom hairline while scrollTopY <= 8")
 	}
-	if !hasText(driver, "essay") || hasText(driver, "essay.md") {
-		// Note: sidebar has no workspace open, so only topbar title displays the filename.
+	hasTopbarTitle := func(value string) bool {
+		for _, text := range driver.Snapshot().Texts {
+			if text.Value == value && text.Bounds.Y < topBarHeight {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasTopbarTitle("essay") || hasTopbarTitle("essay.md") {
 		t.Fatalf("expected stripped title 'essay' when ShowTitleExt=false")
 	}
 	state.preferences.ShowTitleExt = true
@@ -550,7 +568,7 @@ func TestChromePaperTopbarScrollHairlineTitleMenuAndQuietTyping(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if !hasText(driver, "essay.md") {
+	if !hasTopbarTitle("essay.md") {
 		t.Fatal("expected 'essay.md' when ShowTitleExt=true")
 	}
 

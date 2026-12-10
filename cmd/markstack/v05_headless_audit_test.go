@@ -796,6 +796,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	// 3. BodyFont Switching (Sans -> Serif -> Mono) via Real Settings Clicks + HTML Export Font Check
 	clickID(t, driver, settingsToggleID)
 	clickID(t, driver, settingsWritingID)
+	scrollToAIMCPControl(t, driver, bodyFontSerifID, 72)
 	clickID(t, driver, bodyFontSerifID)
 	if state.preferences.BodyFont != "serif" {
 		t.Fatalf("expected BodyFont=serif, got %q", state.preferences.BodyFont)
@@ -805,6 +806,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	if htmlOut, err := exporthtml.RenderMarkdownWithOptions([]byte("Hello"), nil, exporthtml.Options{BodyFont: state.preferences.BodyFont}); err != nil || !strings.Contains(string(htmlOut), "Songti SC") {
 		t.Fatalf("HTML export did not apply serif font stack: err=%v", err)
 	}
+	scrollToAIMCPControl(t, driver, bodyFontMonoID, 72)
 	clickID(t, driver, bodyFontMonoID)
 	if state.preferences.BodyFont != "mono" {
 		t.Fatalf("expected BodyFont=mono, got %q", state.preferences.BodyFont)
@@ -941,13 +943,28 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	}
 	clickID(t, driver, aiChatSendID)
 	pumpAIUntil(t, driver, func() bool {
+		preview := state.aiChat.context
+		return preview != nil && !preview.loading && preview.presented
+	})
+	preview := state.aiChat.context
+	hasGrounding := false
+	for _, item := range preview.items {
+		if item.kind == "automatic" && item.relative == "notes/encryption-guide.md" && !item.excluded && item.text != "" {
+			hasGrounding = true
+		}
+	}
+	if preview.errText != "" || !hasGrounding {
+		t.Fatalf("BM25 grounding was not ready in the visible reference snapshot: error=%q encryption-guide=%v", preview.errText, hasGrounding)
+	}
+	clickID(t, driver, aiChatSendID)
+	pumpAIUntil(t, driver, func() bool {
 		return state.aiChat.cancel == nil && len(state.aiChat.messages) >= 2 && !state.aiChat.messages[len(state.aiChat.messages)-1].streaming
 	})
 	promptMu.Lock()
 	capturedPayload := lastPromptPayload
 	promptMu.Unlock()
-	if !strings.Contains(capturedPayload, "MS_VAULT_REF_") || !strings.Contains(capturedPayload, "encryption-guide.md") {
-		t.Fatalf("AI HTTP request did not include BM25 retrieved encryption-guide.md inside MS_VAULT_REF_ markers; payload=%q msgs=%+v", capturedPayload, state.aiChat.messages)
+	if !strings.Contains(capturedPayload, "MS_CHAT_REF_") || !strings.Contains(capturedPayload, "encryption-guide.md") {
+		t.Fatalf("AI HTTP request did not include BM25 retrieved encryption-guide.md inside MS_CHAT_REF_ markers; payload=%q msgs=%+v", capturedPayload, state.aiChat.messages)
 	}
 
 	capture("15-ai-chat-vault-citations-light", 1280, 820, false)

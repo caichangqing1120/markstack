@@ -7,6 +7,7 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	extast "github.com/yuin/goldmark/extension/ast"
+	gmparser "github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/mathrender"
@@ -46,6 +47,7 @@ type Block struct {
 	Visible                                   string
 	Editable                                  bool
 	Comment                                   bool
+	HasRawInlineHTML                          bool
 	Code                                      CodeBody
 	Cells                                     []Cell
 	Task                                      bool
@@ -59,6 +61,8 @@ type Block struct {
 	textFrom                                  int
 	textTo                                    int
 	parts                                     []inlinePart
+	literalInline                             *cellInlineProjection
+	literalStyled                             bool
 	cardBodyStart, cardBodyEnd, cardHeaderEnd int
 }
 
@@ -106,14 +110,23 @@ func parseBlocks(source []byte, projection func(ast.Node)) []Block {
 		return []Block{{Kind: Raw, Start: 0, End: len(source), source: fingerprint}}
 	}
 	_, metadata, hasMetadata := projectionReader(source)
-	root := parseHeadingSource(source, func(reader text.Reader) ast.Node { return parser.Parser().Parse(reader) })
+	var captured map[ast.Node]InlineSpan
+	root := parseHeadingSource(source, func(reader text.Reader) ast.Node {
+		if !bytes.Contains(source, []byte("![")) {
+			return parser.Parser().Parse(reader)
+		}
+		context := &inlineRangeContext{Context: gmparser.NewContext(), captured: make(map[ast.Node]InlineSpan)}
+		root := inlineRangesParser().Parse(reader, gmparser.WithContext(context))
+		captured = context.captured
+		return root
+	})
 	if projection != nil {
 		projection(root)
 	}
-	return blocksFromAST(source, root, fingerprint, metadata, hasMetadata)
+	return blocksFromAST(source, root, fingerprint, metadata, hasMetadata, captured)
 }
 
-func blocksFromAST(source []byte, root ast.Node, fingerprint [32]byte, metadata markdownsyntax.FrontMatter, hasMetadata bool) []Block {
+func blocksFromAST(source []byte, root ast.Node, fingerprint [32]byte, metadata markdownsyntax.FrontMatter, hasMetadata bool, captured map[ast.Node]InlineSpan) []Block {
 	count := root.ChildCount()
 	for node := root.FirstChild(); node != nil; node = node.NextSibling() {
 		if list, ok := node.(*ast.List); ok {
@@ -181,7 +194,7 @@ func blocksFromAST(source []byte, root ast.Node, fingerprint [32]byte, metadata 
 			blocks = append(blocks, Block{Kind: FencedCode, Start: typed.Start, End: typed.End, source: fingerprint, Code: displayMathBody(source, typed)})
 		case *extast.Table:
 			block := tableBlock(source, typed, fingerprint)
-			block.Cells = tableCells(source, typed)
+			block.Cells = tableCells(source, typed, captured)
 			blocks = append(blocks, block)
 		case *ast.HTMLBlock:
 			block := readOnly(source, typed, Raw, fingerprint)
@@ -332,7 +345,7 @@ func tableBlock(source []byte, table *extast.Table, fingerprint [32]byte) Block 
 	return block
 }
 
-func tableCells(source []byte, table *extast.Table) []Cell {
+func tableCells(source []byte, table *extast.Table, captured map[ast.Node]InlineSpan) []Cell {
 	var cells []Cell
 	row := 0
 	for rowNode := table.FirstChild(); rowNode != nil; rowNode = rowNode.NextSibling() {
@@ -369,7 +382,7 @@ func tableCells(source []byte, table *extast.Table) []Cell {
 				}
 			}
 			if !cell.Editable {
-				cell.Editable = projectInlineCell(source, node, &cell)
+				cell.Editable = projectInlineCell(source, node, &cell, captured, false)
 			}
 			cells = append(cells, cell)
 		}
@@ -391,6 +404,7 @@ func taskBlock(source []byte, node ast.Node, fingerprint [32]byte) (block Block)
 		candidate := block
 		candidate.Start = start
 		candidate = mixedInline(source, node, candidate)
+		candidate = literalInlineBlock(source, node, candidate)
 		if candidate.Editable {
 			block = candidate
 		}
@@ -484,8 +498,9 @@ func isTextBlock(node ast.Node) bool {
 	}
 }
 
-func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block {
-	block := readOnly(source, node, kind, fingerprint)
+func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) (block Block) {
+	block = readOnly(source, node, kind, fingerprint)
+	defer func() { block = literalInlineBlock(source, node, block) }()
 	if kind == Heading {
 		lineEnd := block.Start
 		for lineEnd < len(source) && source[lineEnd] != '\n' {
@@ -504,6 +519,9 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block
 	}
 	if kind == Heading {
 		lineStart := bytes.LastIndexByte(source[:block.Start], '\n') + 1
+		if lineStart == 0 && bytes.HasPrefix(source, []byte("\xef\xbb\xbf")) {
+			lineStart = 3
+		}
 		prefix := bytes.TrimSpace(source[lineStart:block.Start])
 		if len(prefix) == 0 || len(prefix) > 6 || len(bytes.Trim(prefix, "#")) != 0 {
 			return block
@@ -600,6 +618,31 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block
 	block.Start, block.End = start, end
 	block.Visible, block.Editable = string(visible), true
 	return withTrailingInlineSpaces(source, block)
+}
+
+func literalInlineBlock(source []byte, node ast.Node, block Block) Block {
+	if block.Editable || block.Start < 0 || block.End > len(source) || !bytes.ContainsAny(source[block.Start:block.End], "\\&") {
+		return block
+	}
+	cell := Cell{Start: block.Start, End: block.End}
+	if !projectInlineCell(source, node, &cell, nil, true) {
+		return block
+	}
+	for _, unit := range cell.inline.units {
+		if !unit.atomic && utf8.RuneCountInString(cell.Visible[unit.visibleStart:unit.visibleEnd]) > 1 {
+			return block
+		}
+	}
+	block.End -= len(lineEndingBefore(source, block.End))
+	block.Visible, block.Editable, block.literalInline = cell.Visible, true, cell.inline
+	for child := node.FirstChild(); child != nil; child = child.NextSibling() {
+		switch child.(type) {
+		case *ast.Text, *extast.TaskCheckBox:
+		default:
+			block.literalStyled = true
+		}
+	}
+	return block
 }
 
 func mixedInline(source []byte, node ast.Node, block Block) Block {
@@ -719,8 +762,12 @@ func markInlineGroup(source []byte, block Block, node ast.Node, part *inlinePart
 
 func readOnly(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Block {
 	start, end := len(source), 0
+	hasRawInlineHTML := false
 	var visit func(ast.Node)
 	visit = func(current ast.Node) {
+		if _, raw := current.(*ast.RawHTML); raw {
+			hasRawInlineHTML = true
+		}
 		if current.Type() == ast.TypeBlock {
 			for index := 0; index < current.Lines().Len(); index++ {
 				segment := current.Lines().At(index)
@@ -737,5 +784,5 @@ func readOnly(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) Blo
 		start = max(0, min(node.Pos(), len(source)-1))
 		end = min(len(source), start+1)
 	}
-	return Block{Kind: kind, Start: start, End: end, source: fingerprint}
+	return Block{Kind: kind, Start: start, End: end, HasRawInlineHTML: hasRawInlineHTML, source: fingerprint}
 }

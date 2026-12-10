@@ -104,7 +104,7 @@ func (state *model) onHTMLAtomicText(event app.TextEvent) (app.TextState, error)
 	v := &state.html
 	switch event.Kind {
 	case app.TextSetMarked:
-		state.message = "请先按 Enter 插入段落再使用输入法；行内图片旁可先直接输入文字"
+		state.message = state.local("请先按 Enter 插入段落再使用输入法；行内图片旁可先直接输入文字", "Press Enter to insert a paragraph before using IME; next to an inline image, you can type text directly")
 
 	case app.TextInsert, app.TextPaste:
 		if e := state.insertHTMLAtomic(event.Text); e != nil {

@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor ui.Rect) {
+func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor, viewport ui.Rect) {
 	state.proposals.rect = ui.Rect{}
 	state.proposals.maxScroll = 0
 	if editor.Width < 120 || editor.Height < 108 || !state.aiCtrl().proposalCardVisible() {
@@ -42,7 +42,7 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 		summary = proposal.Summary
 		waiting := state.proposals.queue.Waiting(proposal.DocumentID)
 		if waiting > 0 {
-			detail = state.local(fmt.Sprintf("排队 %d 条", waiting), fmt.Sprintf("%d queued", waiting))
+			detail = fmt.Sprintf(state.local("排队 %d 条", "%d queued"), waiting)
 		}
 		if review.conflict {
 			summary = state.local("文档已变更，无法安全应用这条提案", "The document changed. This proposal cannot be applied safely.")
@@ -63,7 +63,10 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 			if len(lines) == 0 {
 				streamText = strings.TrimSpace(review.reasoning)
 				if streamText == "" {
-					streamText = state.aiCtrl().aiStreamPhase(review.stage) + strings.Repeat(".", 1+int(elapsed/(250*time.Millisecond))%3)
+					streamText = state.aiCtrl().aiStreamPhase(review.stage)
+					if !canvas.ReduceMotion() {
+						streamText += strings.Repeat(".", 1+int(elapsed/(250*time.Millisecond))%3)
+					}
 				}
 				review.followDelta = true
 			}
@@ -82,6 +85,14 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 		}
 	}
 	width := min(palette.scaled(590), editor.Width-16)
+	if proposal.ID != "" {
+		height += palette.scaled(30)
+		if review.expanded {
+			editor = ui.Rect{X: 12, Y: editor.Y, Width: max(0, viewport.Width-24), Height: max(0, viewport.Height-editor.Y-32)}
+			width = min(palette.scaled(980), editor.Width-16)
+			height = palette.scaled(540)
+		}
+	}
 	height = min(height, editor.Height-12)
 	card := ui.Rect{X: editor.X + (editor.Width-width)/2, Y: editor.Y + editor.Height - height - 8, Width: width, Height: height}
 	state.proposals.rect = card
@@ -128,14 +139,25 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 	if proposal.ID == "" {
 		proposalLabel(canvas, palette, ui.Rect{X: inner.X, Y: inner.Y + row + 2, Width: inner.Width, Height: row}, detail, palette.inkSecondary, 12)
 	} else {
-		preview := ui.Rect{X: inner.X, Y: inner.Y + row + 6, Width: inner.Width, Height: max(0, buttonY-inner.Y-row-12)}
+		controls := state.aiCtrl().proposalReviewControls(proposal, review)
+		controlY := inner.Y + row + 4
+		controlWidth := (inner.Width - float32(len(controls)-1)*4) / float32(len(controls))
+		for index, control := range controls {
+			bounds := ui.Rect{X: inner.X + float32(index)*(controlWidth+4), Y: controlY, Width: controlWidth, Height: palette.scaled(24)}
+			paintStyledButton(canvas, review.buttonID(control.action), control.label, control.label, gfx.Icon{}, bounds, control.variant, false, control.disabled, palette, func() { state.aiCtrl().runProposalAction(control.action, proposal, nil) })
+		}
+		preview := ui.Rect{X: inner.X, Y: controlY + palette.scaled(30), Width: inner.Width, Height: max(0, buttonY-controlY-palette.scaled(36))}
 		if streamText != "" && preview.Width > 18 {
 			rows := canvas.WrapRows(nil, streamText, palette.textSize(11), gfx.WeightRegular, preview.Width-18)
 			for _, row := range rows {
 				lines = append(lines, editproposal.DiffLine{Kind: editproposal.DiffContext, Text: streamText[row.Start:row.End]})
 			}
 		}
-		state.paintProposalDiff(canvas, palette, preview, review, proposal, lines)
+		if review.showPreview && proposal.ProposedText != "" {
+			state.aiCtrl().paintProposalPreview(canvas, palette, preview, review, proposal)
+		} else {
+			state.paintProposalDiff(canvas, palette, preview, review, proposal, lines)
+		}
 	}
 	gap := palette.scaled(6)
 	available := max(0, inner.Width-gap*float32(len(buttons)-1))
@@ -291,9 +313,9 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 			h := &review.hunks[entry.hunkIndex]
 			headerRect := ui.Rect{X: preview.X, Y: y, Width: preview.Width, Height: lineHeight}
 			canvas.Fill(headerRect, palette.hover)
-			title := state.local(fmt.Sprintf("变更 #%d", h.ID), fmt.Sprintf("Change #%d", h.ID))
+			title := fmt.Sprintf(state.local("变更 #%d", "Change #%d"), h.ID)
 			if h.SentenceMode {
-				title = state.local(fmt.Sprintf("句段 #%d", h.ID), fmt.Sprintf("Clause #%d", h.ID))
+				title = fmt.Sprintf(state.local("句段 #%d", "Clause #%d"), h.ID)
 			}
 			titleInk := palette.inkSecondary
 			if entry.dimmed {

@@ -7,8 +7,8 @@ import (
 )
 
 // resolvePortableDataDir checks MARKSTACK_PORTABLE_DIR first, then checks whether a
-// "portable-data" directory exists next to execPath. When present, MarkStack operates
-// in self-contained green/portable mode without writing to the OS user profile directory.
+// "portable-data" directory exists next to execPath. Document state and configuration
+// files stay there; system-vault credentials still belong to the current machine.
 func resolvePortableDataDir(execPath string) (string, bool) {
 	if explicit := strings.TrimSpace(os.Getenv("MARKSTACK_PORTABLE_DIR")); explicit != "" {
 		abs, err := filepath.Abs(explicit)
@@ -46,5 +46,7 @@ func applyPortableEnvironmentIfPresent(execPath string) (string, bool) {
 	setDefaultEnv("MARKSTACK_RECOVERY_PATH", "recovery.json")
 	setDefaultEnv("MARKSTACK_RECENT_PATH", "recent.json")
 	setDefaultEnv("MARKSTACK_SNAPSHOTS_DIR", "snapshots")
+	setDefaultEnv("MARKSTACK_AI_CONFIG_PATH", "ai.json")
+	setDefaultEnv("MARKSTACK_IMAGEHOST_PATH", "imagehost.json")
 	return dir, true
 }

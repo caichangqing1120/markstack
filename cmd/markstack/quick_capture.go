@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,7 +139,7 @@ func (state *model) commitQuickCapture(openAfter bool) bool {
 				Before: openDoc.Editor.Selection(),
 				After:  text.Range{Start: afterRunes, End: afterRunes},
 			}); err != nil {
-				state.showToast(err.Error(), err.Error())
+				showFeedback(state, feedbackError, err.Error(), err.Error())
 				return false
 			}
 			state.deactivateRenderedView(openDoc)
@@ -147,7 +148,7 @@ func (state *model) commitQuickCapture(openAfter bool) bool {
 			}
 		} else {
 			created := false
-			existingBytes, readErr := os.ReadFile(fullPath)
+			snapshot, readErr := workspace.Load(fullPath)
 			if errors.Is(readErr, os.ErrNotExist) {
 				if wsRoot, rootErr := os.OpenRoot(state.session.Root); rootErr == nil {
 					_ = wsRoot.Mkdir(session.DailyNotesDir, 0755)
@@ -159,26 +160,28 @@ func (state *model) commitQuickCapture(openAfter bool) bool {
 				}
 				initial += entryLine + "\n"
 				if _, createErr := workspace.CreateMarkdown(state.session.Root, rel, []byte(initial)); createErr != nil {
-					state.showToast(createErr.Error(), createErr.Error())
+					showFeedback(state, feedbackError, createErr.Error(), createErr.Error())
 					return false
 				}
 				created = true
 			} else if readErr == nil {
-				content := string(existingBytes)
-				nl := "\n"
-				if strings.Contains(content, "\r\n") {
-					nl = "\r\n"
-				}
+				content, nl := snapshot.Text, snapshot.Newline
+				appendText := ""
 				if len(content) > 0 && !strings.HasSuffix(content, "\n") {
-					content += nl
+					appendText = nl
 				}
-				content += entryLine + nl
-				if saveErr := workspace.Save(fullPath, content); saveErr != nil {
-					state.showToast(saveErr.Error(), saveErr.Error())
+				appendText += entryLine + nl
+				encoded, encodeErr := snapshot.EncodePatches([]workspace.TextPatch{{Start: len(content), End: len(content), Text: appendText}})
+				if encodeErr != nil {
+					showFeedback(state, feedbackError, encodeErr.Error(), encodeErr.Error())
+					return false
+				}
+				if _, saveErr := workspace.Write(snapshot, encoded); saveErr != nil {
+					showFeedback(state, feedbackError, saveErr.Error(), saveErr.Error())
 					return false
 				}
 			} else {
-				state.showToast(readErr.Error(), readErr.Error())
+				showFeedback(state, feedbackError, readErr.Error(), readErr.Error())
 				return false
 			}
 			if daemon := workspace.PeekVaultDaemon(state.session.Root); daemon != nil {
@@ -213,10 +216,9 @@ func (state *model) commitQuickCapture(openAfter bool) bool {
 	if openAfter && state.session.Root != "" {
 		state.openDailyNote()
 	}
-	msgZH := "已记入今日笔记 · " + stamp
-	msgEN := "Captured to Daily Note · " + stamp
-	state.message = state.local(msgZH, msgEN)
-	state.showToast(msgZH, msgEN)
+	message := fmt.Sprintf(state.local("已记入今日笔记 · %s", "Captured to Daily Note · %s"), stamp)
+	state.message = message
+	state.showToast(message, message)
 	return true
 }
 

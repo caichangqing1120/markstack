@@ -218,7 +218,7 @@ func (state *model) focusMarkdownSource(start, end int, activate bool) bool {
 			}
 			for c, cell := range block.Cells {
 				if start >= cell.Start && end <= cell.End && cell.Editable {
-					result := state.activateTableCell(cellBase + c)
+					result := activateTableCell(state, cellBase+c)
 					if state.table.active {
 						state.table.input.SetSelection(text.Range{Start: utf8.RuneCountInString(cell.Visible[:markdownedit.CellVisibleOffset(source, cell, start)]), End: utf8.RuneCountInString(cell.Visible[:markdownedit.CellVisibleOffset(source, cell, end)])})
 						state.focusRequest = result.Focus
@@ -318,16 +318,19 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 		paintStyledButton(canvas, sourceLocationApplyID, state.local("应用修改", "Apply"), state.local("将局部源码修改写回当前块", "Apply block source edit"), gfx.Icon{}, ui.Rect{X: panel.X + 14, Y: footerY, Width: 88, Height: 26}, btnPrimary, false, !changed, palette, func() {
 			state.applyBlockSourceDrawer()
 		})
-		paintStyledButton(canvas, sourceLocationOpenID, "在源码模式中打开此位置", "", gfx.Icon{}, ui.Rect{X: panel.X + 110, Y: footerY, Width: 184, Height: 26}, btnSecondary, false, false, palette, state.openSourceLocation)
+		paintStyledButton(canvas, sourceLocationOpenID, state.local("在源码模式中打开此位置", "Open this location in source mode"), "", gfx.Icon{}, ui.Rect{X: panel.X + 110, Y: footerY, Width: 184, Height: 26}, btnSecondary, false, false, palette, state.openSourceLocation)
 	} else {
-		paintStyledButton(canvas, sourceLocationOpenID, "在源码模式中打开此位置", "", gfx.Icon{}, ui.Rect{X: panel.X + 14, Y: footerY, Width: 184, Height: 26}, btnSecondary, false, false, palette, state.openSourceLocation)
+		paintStyledButton(canvas, sourceLocationOpenID, state.local("在源码模式中打开此位置", "Open this location in source mode"), "", gfx.Icon{}, ui.Rect{X: panel.X + 14, Y: footerY, Width: 184, Height: 26}, btnSecondary, false, false, palette, state.openSourceLocation)
 	}
-	paintStyledButton(canvas, sourceLocationCloseID, "关闭", "", gfx.Icon{}, ui.Rect{X: panel.X + panel.Width - 68, Y: footerY, Width: 54, Height: 26}, btnGhost, false, false, palette, func() { state.sourceLocation = nil })
+	paintStyledButton(canvas, sourceLocationCloseID, state.local("关闭", "Close"), "", gfx.Icon{}, ui.Rect{X: panel.X + panel.Width - 68, Y: footerY, Width: 54, Height: 26}, btnGhost, false, false, palette, func() { state.sourceLocation = nil })
 }
 
 // projectedRange derives highlighting from source overlap, including read-only
 // blocks and cards. first/last offsets remain pointer hit-test caches only.
 func (selection *renderedSelection) projectedRange(index, length int) (int, int, bool) {
+	if selection.tableText != nil && index == selection.first && selection.first == selection.last {
+		return min(selection.firstOffset, length), min(selection.lastOffset, length), true
+	}
 	if selection.locator == nil || index < 0 || index >= len(selection.projection) {
 		return 0, 0, false
 	}

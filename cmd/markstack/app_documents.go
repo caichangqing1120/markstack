@@ -47,15 +47,7 @@ func (state *model) openFiles() {
 		state.message = err.Error()
 		return
 	}
-	if err := state.session.OpenMany(paths); err != nil {
-		state.message = err.Error()
-		return
-	}
-	state.resetDocumentView()
-	if state.session.Current().Kind == workspace.RichHTMLKind {
-		state.mode = renderedMode
-	}
-	state.recordRecentFiles(paths)
+	state.openDocumentsFrom(paths, openFromApplication)
 }
 
 func (state *model) openFile(path string) bool {
@@ -64,19 +56,7 @@ func (state *model) openFile(path string) bool {
 }
 
 func openFileResult(state *model, path string) (bool, error) {
-	if !state.prepareDocumentNavigation() {
-		return false, nil
-	}
-	if _, err := state.session.Open(path); err != nil {
-		state.message = err.Error()
-		return false, err
-	}
-	state.resetDocumentView()
-	if state.session.Current().Kind == workspace.RichHTMLKind {
-		state.mode = renderedMode
-	}
-	state.recordRecentFile(state.session.Current().Path)
-	return true, nil
+	return state.openDocumentsFrom([]string{path}, openFromApplication)
 }
 
 func (state *model) saveActive(choosePath bool) {
@@ -89,7 +69,7 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 		return
 	}
 	if current.ReadOnly() {
-		state.message = largePreviewText
+		state.message = largeFilePreviewLabel(state.local)
 		return
 	}
 	if state.documentComposing(current) {
@@ -123,10 +103,14 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 	}
 	if err := state.session.Save(state.session.Active, path); err != nil {
 		state.message = err.Error()
+		state.noteEncodingSaveFailure(current, err)
 		if current.Path != "" && errors.Is(err, workspace.ErrConflict) {
 			state.observeDisk(current, true)
 		}
 	} else {
+		if state.chrome.encodingFailureID == current.ID {
+			state.chrome.encodingFailureID = 0
+		}
 		state.media.commitPendingImageRenames(state.session.Current().ID)
 		state.persistence.recordLocalSnapshot(state.session.Current())
 		state.syncCoord().scheduleAutoSync()
@@ -260,7 +244,7 @@ func (state *model) prepareDocumentNavigation() bool {
 	if current := state.session.Current(); current != nil {
 		state.syncRendered(current)
 		state.syncCodeBlock(current)
-		state.syncTableCell(current)
+		syncTableCell(state, current)
 	}
 	return true
 }
@@ -365,6 +349,7 @@ func (state *model) newDocument() gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	state.session.NewDocument()
+	state.retainSingleDocumentTabs()
 	if state.mode == readMode {
 		state.mode = editMode
 	}
@@ -387,6 +372,7 @@ func (state *model) newFromTemplate(kind session.Template) {
 		state.message = err.Error()
 		return
 	}
+	state.retainSingleDocumentTabs()
 	if state.mode == readMode {
 		state.mode = editMode
 	}
@@ -399,6 +385,7 @@ func (state *model) newFromTemplate(kind session.Template) {
 func (state *model) newRichHTML() {
 	state.chrome.fileMenuOpen = false
 	document := state.session.NewRichHTML()
+	state.retainSingleDocumentTabs()
 	state.mode = renderedMode
 	state.resetDocumentView()
 	state.html.sync(document)

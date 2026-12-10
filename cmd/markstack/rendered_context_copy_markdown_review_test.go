@@ -39,7 +39,7 @@ func TestCopyMarkdownCrossBlockDoesNotIncludeUnselectedHeadingMarker(t *testing.
 	if !strings.HasSuffix(source[:state.selection.end], "## ") || state.selection.visible != "efore\n" {
 		t.Fatalf("fixture did not end before the heading label: %+v", state.selection)
 	}
-	if fragment, ok := state.renderedContextMarkdown(menu); ok || fragment != "" {
+	if fragment, ok := renderedContextMarkdown(state, menu); ok || fragment != "" {
 		t.Fatalf("unselected heading marker copied as Markdown: %q (ok=%v)", fragment, ok)
 	}
 }
@@ -50,7 +50,7 @@ func TestCopyMarkdownCrossBlockPreservesSelectedHeadingMarker(t *testing.T) {
 	if state.selection.visible != "Heading\nA" {
 		t.Fatalf("fixture did not select full heading and next prefix: %+v", state.selection)
 	}
-	fragment, ok := state.renderedContextMarkdown(menu)
+	fragment, ok := renderedContextMarkdown(state, menu)
 	if ok && !strings.HasPrefix(fragment, "## Heading\n") {
 		t.Fatalf("copied full heading without its Markdown marker: %q", fragment)
 	}
@@ -70,7 +70,7 @@ func TestCopyMarkdownCrossBlockDoesNotIncludeUnselectedStructureMarkers(t *testi
 			if state.selection.visible != "efore\n" || state.selection.end <= strings.Index(source, scenario.line) {
 				t.Fatalf("fixture did not end before second block's label: %+v", state.selection)
 			}
-			if fragment, ok := state.renderedContextMarkdown(menu); ok || fragment != "" {
+			if fragment, ok := renderedContextMarkdown(state, menu); ok || fragment != "" {
 				t.Fatalf("unselected %s marker copied as Markdown: %q (ok=%v)", scenario.name, fragment, ok)
 			}
 		})
@@ -102,7 +102,7 @@ func TestCopyMarkdownCrossBlockRejectsInterveningReferenceDefinition(t *testing.
 		selection: text.Range{Start: selection.start, End: selection.end},
 	}
 	state.renderedContext = menu
-	if fragment, ok := state.renderedContextMarkdown(menu); ok || fragment != "" {
+	if fragment, ok := renderedContextMarkdown(state, menu); ok || fragment != "" {
 		t.Fatalf("hidden reference definition copied: %q (ok=%v)", fragment, ok)
 	}
 }
@@ -113,7 +113,7 @@ func TestCopyMarkdownCrossBlockDoesNotFlattenNestedListStart(t *testing.T) {
 	if state.selection.visible != "Child\nA" {
 		t.Fatalf("fixture did not select child item then next prefix: %+v", state.selection)
 	}
-	fragment, ok := state.renderedContextMarkdown(menu)
+	fragment, ok := renderedContextMarkdown(state, menu)
 	if !ok || fragment != "- Child\n\nA" {
 		t.Fatalf("selected nested list item = %q (ok=%v); want standalone list", fragment, ok)
 	}
@@ -129,7 +129,7 @@ func TestCopyMarkdownCrossBlockPreservesNestedTaskCRLF(t *testing.T) {
 	if state.selection.visible != "Child\nA" {
 		t.Fatalf("fixture did not select task and next prefix: %+v", state.selection)
 	}
-	fragment, ok := state.renderedContextMarkdown(menu)
+	fragment, ok := renderedContextMarkdown(state, menu)
 	if !ok || fragment != "- [x] Child\r\n\r\nA" {
 		t.Fatalf("nested task = %q (ok=%v); want standalone list with CRLF", fragment, ok)
 	}
@@ -145,7 +145,7 @@ func TestCopyMarkdownCrossBlockPreservesNestedRelativeIndent(t *testing.T) {
 	if state.selection.visible != "Child\nGrandchild\nSibling" {
 		t.Fatalf("fixture did not select nested branch: %+v", state.selection)
 	}
-	fragment, ok := state.renderedContextMarkdown(menu)
+	fragment, ok := renderedContextMarkdown(state, menu)
 	const want = "- Child\n    - Grandchild\n- Sibling"
 	if !ok || fragment != want {
 		t.Fatalf("nested branch = %q (ok=%v); want %q", fragment, ok, want)
@@ -163,7 +163,7 @@ func TestCopyMarkdownCrossBlockPartialParentDoesNotTurnChildIntoCode(t *testing.
 	if state.selection.visible != "hild\nGrandchild" {
 		t.Fatalf("fixture did not select child suffix and nested item: %+v", state.selection)
 	}
-	fragment, ok := state.renderedContextMarkdown(menu)
+	fragment, ok := renderedContextMarkdown(state, menu)
 	if !ok {
 		return
 	}

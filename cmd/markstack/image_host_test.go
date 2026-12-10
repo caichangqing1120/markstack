@@ -107,7 +107,7 @@ func TestImageHostPasteDoesNotOverwriteTypingDuringUpload(t *testing.T) {
 func TestImageHostSettingsSaveTestAndMask(t *testing.T) {
 	state, driver := testDriver(t)
 	state.preferences.Language = "en"
-	store := imagehost.ConfigStore{Path: filepath.Join(t.TempDir(), "private", "imagehost.json")}
+	store := imagehost.ConfigStore{Path: filepath.Join(t.TempDir(), "private", "imagehost.json"), Secrets: applicationSecretStore()}
 	if err := state.imageHost.enableImageHost(store); err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +139,7 @@ func TestImageHostSettingsSaveTestAndMask(t *testing.T) {
 		}
 		return errors.New("wrong test configuration")
 	}
+	scrollSettings(t, driver, 1200)
 	clickID(t, driver, imageHostTestID)
 	waitImageHost(t, driver, func() bool { return hasText(driver, "Test upload succeeded") })
 	if cfg, err := store.Load(); err != nil || cfg.Mode != imagehost.ModeLocal {
@@ -147,6 +148,48 @@ func TestImageHostSettingsSaveTestAndMask(t *testing.T) {
 	clickID(t, driver, imageHostSaveID)
 	if cfg, err := store.Load(); err != nil || cfg.Mode != imagehost.ModeHTTP || cfg.HTTP.Headers["Authorization"] != "Bearer private-value" || state.imageHost.cfg.Mode != cfg.Mode {
 		t.Fatal("settings did not save to private image host store")
+	}
+}
+
+func TestImageHostLocalSettingsAuthorizationAndMediaPermissions(t *testing.T) {
+	t.Setenv("MARKSTACK_SETTINGS_PATH", filepath.Join(t.TempDir(), "settings.json"))
+	state, driver := testDriver(t)
+	state.preferences.Language = "en"
+	store := imagehost.ConfigStore{Path: filepath.Join(t.TempDir(), "private", "images.json"), Secrets: applicationSecretStore()}
+	if err := state.imageHost.enableImageHost(store); err != nil {
+		t.Fatal(err)
+	}
+	state.openSettingsSection(settingsImageHost)
+	if err := driver.Resize(1200, 1100); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, imageHostLayouts.At(3))
+	chosen := t.TempDir()
+	canonicalChosen, err := filepath.EvalSymlinks(chosen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.QueueOpenDirectory(chosen, nil); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, imageHostAuthorizeID)
+	clickID(t, driver, imageHostNaming.At(3))
+	clickID(t, driver, imageHostRemoteID)
+	clickID(t, driver, imageHostExportCacheID)
+	clickID(t, driver, imageHostFallbackID)
+	clickID(t, driver, imageHostSaveID)
+	cfg, err := store.Load()
+	if err != nil || cfg.Local.Layout != imagehost.LayoutCustom || cfg.Local.Naming != imagehost.NamingOriginal || cfg.Local.CustomDirectory != canonicalChosen || len(cfg.Local.AuthorizedRoots) != 1 || cfg.Local.AuthorizedRoots[0] != canonicalChosen || !cfg.AutoLocalFallback {
+		t.Fatalf("settings lost the selected image capability: %+v %v", cfg.Local, err)
+	}
+	if !state.preferences.AllowRemoteImages || !state.preferences.ExportCachedRemoteImages {
+		t.Fatal("media permission switches did not update preferences")
+	}
+	clickID(t, driver, imageHostS3ID)
+	clickID(t, driver, imageHostPresets.At(1))
+	form := state.imageHost.form
+	if form.fields[imageHostS3Region].Editor.CommittedString() != "auto" || !form.pathStyle {
+		t.Fatal("R2 preset was not applied to the real form")
 	}
 }
 

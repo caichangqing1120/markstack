@@ -17,6 +17,8 @@ type expression struct {
 	kind                  string
 	value, accent         string
 	italic, bold, upright bool
+	mono                  bool
+	columnSpec            string
 	limits                bool
 	children              []expression
 	upper, lower          *expression
@@ -38,6 +40,8 @@ var commands = map[string]string{
 	"Iota": "Ι", "Kappa": "Κ", "Lambda": "Λ", "Mu": "Μ", "Nu": "Ν", "Xi": "Ξ", "Omicron": "Ο", "Pi": "Π",
 	"Rho": "Ρ", "Sigma": "Σ", "Tau": "Τ", "Upsilon": "Υ", "Phi": "Φ", "Chi": "Χ", "Psi": "Ψ", "Omega": "Ω",
 	"sum": "∑", "int": "∫", "prod": "∏", "oint": "∮",
+	"coprod": "∐", "bigcup": "⋃", "bigcap": "⋂", "bigoplus": "⨁", "bigotimes": "⨂", "bigvee": "⋁", "bigwedge": "⋀", "iint": "∬", "iiint": "∭",
+	"limsup": "lim sup", "liminf": "lim inf",
 	"le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "ne": "≠", "neq": "≠",
 	"approx": "≈", "equiv": "≡", "sim": "∼", "simeq": "≃", "cong": "≅", "propto": "∝",
 	"infty": "∞", "to": "→", "rightarrow": "→", "leftarrow": "←", "gets": "←", "leftrightarrow": "↔",
@@ -58,6 +62,7 @@ var commands = map[string]string{
 	"dagger": "†", "ddagger": "‡", "ll": "≪", "gg": "≫", "prec": "≺", "succ": "≻", "preceq": "≼", "succeq": "≽", "leqslant": "≤", "geqslant": "≥",
 	"mid": "∣", "nmid": "∤", "vdash": "⊢", "dashv": "⊣", "models": "⊨", "argmin": "argmin", "argmax": "argmax", "colon": ":",
 	"langle": "⟨", "rangle": "⟩", "lfloor": "⌊", "rfloor": "⌋", "lceil": "⌈", "rceil": "⌉",
+	"vert": "|", "Vert": "‖", "lbrace": "{", "rbrace": "}", "ast": "∗", "odot": "⊙", "setminus": "∖", "longrightarrow": "⟶", "Longrightarrow": "⟹", "degree": "°", "therefore": "∴", "because": "∵",
 	"{": "{", "}": "}", "$": "$", "_": "_", "%": "%", "#": "#", "&": "&", "|": "‖",
 	",": " ", ":": " ", ";": "  ", "!": "", " ": " ", "quad": "   ", "qquad": "     ",
 }
@@ -68,6 +73,7 @@ var uprightOperatorCommands = map[string]bool{
 	"log": true, "lim": true, "ln": true, "exp": true, "max": true, "min": true, "sup": true, "inf": true,
 	"arg": true, "det": true, "dim": true, "ker": true, "deg": true, "gcd": true, "lcm": true, "Pr": true, "hom": true, "argmin": true, "argmax": true,
 	"bmod": true, "mod": true, "sgn": true, "rank": true, "tr": true, "diag": true,
+	"limsup": true, "liminf": true,
 }
 
 var blackboardMap = map[rune]string{
@@ -254,7 +260,7 @@ func (parse *parser) rawTextGroup() expression {
 	return expression{}
 }
 
-func applyMathStyle(expr expression, italic, bold, upright bool, table map[rune]string) expression {
+func applyMathStyle(expr expression, italic, bold, upright, mono bool, table map[rune]string) expression {
 	if table != nil && expr.value != "" {
 		var mapped strings.Builder
 		for _, r := range expr.value {
@@ -269,15 +275,21 @@ func applyMathStyle(expr expression, italic, bold, upright bool, table map[rune]
 	expr.italic = italic
 	expr.bold = bold
 	expr.upright = upright
+	expr.mono = mono
 	for i := range expr.children {
-		expr.children[i] = applyMathStyle(expr.children[i], italic, bold, upright, table)
+		expr.children[i] = applyMathStyle(expr.children[i], italic, bold, upright, mono, table)
+	}
+	for i := range expr.rows {
+		for j := range expr.rows[i] {
+			expr.rows[i][j] = applyMathStyle(expr.rows[i][j], italic, bold, upright, mono, table)
+		}
 	}
 	if expr.upper != nil {
-		u := applyMathStyle(*expr.upper, italic, bold, upright, table)
+		u := applyMathStyle(*expr.upper, italic, bold, upright, mono, table)
 		expr.upper = &u
 	}
 	if expr.lower != nil {
-		l := applyMathStyle(*expr.lower, italic, bold, upright, table)
+		l := applyMathStyle(*expr.lower, italic, bold, upright, mono, table)
 		expr.lower = &l
 	}
 	return expr
@@ -326,9 +338,9 @@ func (parse *parser) atom(depth int) expression {
 	if parse.take("\\") {
 		command := parse.command()
 		switch command {
-		case "frac", "dfrac", "tfrac":
+		case "frac", "dfrac", "tfrac", "cfrac":
 			return expression{kind: "frac", children: []expression{parse.group(depth + 1), parse.group(depth + 1)}}
-		case "binom":
+		case "binom", "dbinom", "tbinom":
 			inner := expression{kind: "binom", children: []expression{parse.group(depth + 1), parse.group(depth + 1)}}
 			return expression{kind: "delimiters", children: []expression{{value: "("}, inner, {value: ")"}}}
 		case "sqrt":
@@ -367,21 +379,29 @@ func (parse *parser) atom(depth int) expression {
 			return expression{kind: "accent", accent: accentGlyphs[command], children: []expression{arg}}
 		case "text", "textrm", "mbox":
 			return parse.rawTextGroup()
+		case "textbf":
+			return applyMathStyle(parse.rawTextGroup(), false, true, true, false, nil)
+		case "textit":
+			return applyMathStyle(parse.rawTextGroup(), true, false, false, false, nil)
+		case "texttt":
+			return applyMathStyle(parse.rawTextGroup(), false, false, true, true, nil)
+		case "mathtt":
+			return applyMathStyle(parse.group(depth+1), false, false, true, true, nil)
 		case "mathrm":
-			return applyMathStyle(parse.group(depth+1), false, false, true, nil)
+			return applyMathStyle(parse.group(depth+1), false, false, true, false, nil)
 		case "operatorname":
 			starred := parse.take("*")
-			op := applyMathStyle(parse.group(depth+1), false, false, true, nil)
+			op := applyMathStyle(parse.group(depth+1), false, false, true, false, nil)
 			op.limits = starred
 			return op
 		case "mathbf", "boldsymbol", "bm":
-			return applyMathStyle(parse.group(depth+1), false, true, true, nil)
+			return applyMathStyle(parse.group(depth+1), false, true, true, false, nil)
 		case "mathit":
-			return applyMathStyle(parse.group(depth+1), true, false, false, nil)
+			return applyMathStyle(parse.group(depth+1), true, false, false, false, nil)
 		case "mathbb":
-			return applyMathStyle(parse.group(depth+1), false, false, true, blackboardMap)
-		case "mathcal":
-			return applyMathStyle(parse.group(depth+1), true, false, false, calligraphicMap)
+			return applyMathStyle(parse.group(depth+1), false, false, true, false, blackboardMap)
+		case "mathcal", "mathscr":
+			return applyMathStyle(parse.group(depth+1), true, false, false, false, calligraphicMap)
 		case "left":
 			left := parse.delimiter()
 			body := parse.row(depth+1, `\right`)
@@ -434,21 +454,42 @@ func (parse *parser) atom(depth int) expression {
 
 func (parse *parser) matrix(depth int) expression {
 	var environment string
-	for _, name := range []string{"matrix", "pmatrix", "bmatrix", "vmatrix", "Vmatrix", "aligned", "align*", "align", "split", "cases", "equation*", "equation", "gather*", "gather"} {
+	for _, name := range []string{"matrix", "pmatrix", "bmatrix", "Bmatrix", "vmatrix", "Vmatrix", "aligned", "align*", "align", "split", "cases", "dcases", "array", "equation*", "equation", "gather*", "gather"} {
 		if parse.take("{" + name + "}") {
 			environment = name
 			break
 		}
 	}
-	flexible := environment == "aligned" || environment == "align" || environment == "align*" || environment == "split" || environment == "cases" ||
+	flexible := environment == "aligned" || environment == "align" || environment == "align*" || environment == "split" || environment == "cases" || environment == "dcases" ||
 		environment == "equation" || environment == "equation*" || environment == "gather" || environment == "gather*"
 	kind := "matrix"
-	if environment == "cases" {
+	if environment == "cases" || environment == "dcases" {
 		kind = "cases"
 	} else if flexible {
 		kind = "aligned"
 	}
 	result := expression{kind: kind}
+	arrayColumns := 0
+	if environment == "array" {
+		spec := parse.rawTextGroup()
+		for _, r := range spec.value {
+			if unicode.IsSpace(r) {
+				continue
+			}
+			if r != 'l' && r != 'c' && r != 'r' && r != '|' {
+				parse.failed = true
+				return expression{}
+			}
+			if r != '|' {
+				arrayColumns++
+			}
+			result.columnSpec += string(r)
+		}
+		if arrayColumns == 0 || arrayColumns > 16 || len(result.columnSpec) > 48 {
+			parse.failed = true
+			return expression{}
+		}
+	}
 	maxCols := 0
 	for environment != "" && !parse.failed && len(result.rows) < 24 {
 		var row []expression
@@ -456,6 +497,14 @@ func (parse *parser) matrix(depth int) expression {
 			row = append(row, parse.row(depth, "matrix"))
 			if !parse.take("&") {
 				break
+			}
+		}
+		if environment == "array" {
+			if len(row) > arrayColumns {
+				break
+			}
+			for len(row) < arrayColumns {
+				row = append(row, expression{kind: "row"})
 			}
 		}
 		if !flexible && len(result.rows) > 0 && len(row) != len(result.rows[0]) {
@@ -476,11 +525,13 @@ func (parse *parser) matrix(depth int) expression {
 				return expression{kind: "delimiters", children: []expression{{value: "("}, result, {value: ")"}}}
 			case "bmatrix":
 				return expression{kind: "delimiters", children: []expression{{value: "["}, result, {value: "]"}}}
+			case "Bmatrix":
+				return expression{kind: "delimiters", children: []expression{{value: "{"}, result, {value: "}"}}}
 			case "vmatrix":
 				return expression{kind: "delimiters", children: []expression{{value: "|"}, result, {value: "|"}}}
 			case "Vmatrix":
 				return expression{kind: "delimiters", children: []expression{{value: "‖"}, result, {value: "‖"}}}
-			case "cases":
+			case "cases", "dcases":
 				return expression{kind: "delimiters", children: []expression{{value: "{"}, result, {}}}
 			default:
 				return result
@@ -830,7 +881,7 @@ func placeBase(expr expression, size float64, measure vectorrender.Measure) box 
 			line(ops, max(.6, size*.065), vectorrender.Point{X: rx, Y: y - size*.18}, vectorrender.Point{X: rx + lead*.28, Y: y - size*.28}, vectorrender.Point{X: rx + lead*.55, Y: y + body.down}, vectorrender.Point{X: rx + lead*.92, Y: y + top}, vectorrender.Point{X: rx + lead + body.width + size*.1, Y: y + top})
 		}}
 	case "matrix", "aligned", "cases", "substack":
-		return placeGrid(expr.rows, expr.kind, size, measure)
+		return placeGrid(expr.rows, expr.kind, expr.columnSpec, size, measure)
 	case "delimiters":
 		body := place(expr.children[1], size, measure)
 		fontSize := max(size, (body.up+body.down)*.88)
@@ -843,7 +894,7 @@ func placeBase(expr expression, size float64, measure vectorrender.Measure) box 
 			right.position(ops, x+left.width+body.width, y+shiftR)
 		}}
 	default:
-		if strings.Contains("∑∫∏∮", expr.value) && expr.value != "" {
+		if strings.Contains("∑∫∏∮∐⋃⋂⨁⨂⋁⋀∬∭", expr.value) && expr.value != "" {
 			size *= 1.25
 		}
 		width := measure(expr.value, size)
@@ -857,13 +908,14 @@ func placeBase(expr expression, size float64, measure vectorrender.Measure) box 
 					Text:   expr.value,
 					Italic: expr.italic,
 					Bold:   expr.bold,
+					Mono:   expr.mono,
 				})
 			}
 		}}
 	}
 }
 
-func placeGrid(rows [][]expression, kind string, size float64, measure vectorrender.Measure) box {
+func placeGrid(rows [][]expression, kind, columnSpec string, size float64, measure vectorrender.Measure) box {
 	columnWidths := make([]float64, len(rows[0]))
 	type matrixRow struct {
 		cells    []box
@@ -904,11 +956,20 @@ func placeGrid(rows [][]expression, kind string, size float64, measure vectorren
 			width -= colGap
 		}
 	}
+	alignments := strings.ReplaceAll(columnSpec, "|", "")
+	leading, trailing := 0.0, 0.0
+	if strings.HasPrefix(columnSpec, "|") {
+		leading = gap
+	}
+	if strings.HasSuffix(columnSpec, "|") {
+		trailing = gap
+	}
+	width += leading + trailing
 	up := (height-gap)/2 + size*.25
 	return box{max(0, width), up, height - gap - up, func(ops *[]vectorrender.Op, x, y float64) {
 		rowTop := y - up
 		for _, row := range layout {
-			left := x
+			left := x + leading
 			for column, cell := range row.cells {
 				offsetX := (columnWidths[column] - cell.width) / 2
 				if kind == "cases" {
@@ -920,6 +981,14 @@ func placeGrid(rows [][]expression, kind string, size float64, measure vectorren
 						offsetX = 0
 					}
 				}
+				if alignments != "" {
+					switch alignments[column] {
+					case 'l':
+						offsetX = 0
+					case 'r':
+						offsetX = columnWidths[column] - cell.width
+					}
+				}
 				cell.position(ops, left+offsetX, rowTop+row.up)
 				colGap := gap
 				if kind == "aligned" && column%2 == 0 && column+1 < len(columnWidths) {
@@ -928,6 +997,33 @@ func placeGrid(rows [][]expression, kind string, size float64, measure vectorren
 				left += columnWidths[column] + colGap
 			}
 			rowTop += row.up + row.down + gap
+		}
+		column := 0
+		for index := 0; index < len(columnSpec); {
+			if columnSpec[index] != '|' {
+				column++
+				index++
+				continue
+			}
+			rules := 1
+			for index+rules < len(columnSpec) && columnSpec[index+rules] == '|' {
+				rules++
+			}
+			ruleX := x + leading/2
+			if column == len(columnWidths) {
+				ruleX = x + width - trailing/2
+			} else if column > 0 {
+				ruleX = x + leading + gap*(float64(column)-.5)
+				for _, w := range columnWidths[:column] {
+					ruleX += w
+				}
+			}
+			separation := min(size*.1, gap/float64(rules+1))
+			for rule := range rules {
+				x := ruleX + (float64(rule)-float64(rules-1)/2)*separation
+				line(ops, max(.6, size*.045), vectorrender.Point{X: x, Y: y - up}, vectorrender.Point{X: x, Y: y + height - gap - up})
+			}
+			index += rules
 		}
 	}}
 }

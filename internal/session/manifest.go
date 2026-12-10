@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	manifestVersion  = 1
+	manifestVersion  = 2
 	maxManifestBytes = 64 << 10
 	maxManifestTabs  = 64
 )
@@ -26,10 +26,12 @@ var (
 
 // SessionTab names one tab without storing its document body.
 type SessionTab struct {
-	ID    int    `json:"id"`
-	Path  string `json:"path,omitempty"`
-	Caret int    `json:"caret"`
-	Dirty bool   `json:"dirty,omitempty"`
+	ID               int                    `json:"id"`
+	Path             string                 `json:"path,omitempty"`
+	Caret            int                    `json:"caret"`
+	Dirty            bool                   `json:"dirty,omitempty"`
+	Encoding         workspace.TextEncoding `json:"encoding,omitempty"`
+	EncodingExplicit bool                   `json:"encodingExplicit,omitempty"`
 }
 
 // SessionManifest keeps tab order and focus separately from dirty recovery content.
@@ -163,14 +165,14 @@ func readManifest(root *os.Root, name string) (SessionManifest, error) {
 }
 
 func validateManifest(manifest SessionManifest) error {
-	if manifest.Version != manifestVersion || len(manifest.Tabs) > maxManifestTabs || manifest.Root != "" && !validRecentPath(manifest.Root) {
+	if (manifest.Version != 1 && manifest.Version != manifestVersion) || len(manifest.Tabs) > maxManifestTabs || manifest.Root != "" && !validRecentPath(manifest.Root) {
 		return ErrCorruptManifest
 	}
 	seenIDs := make(map[int]bool, len(manifest.Tabs))
 	seenPaths := make(map[string]bool, len(manifest.Tabs))
 	active := manifest.ActiveID == 0
 	for _, tab := range manifest.Tabs {
-		if tab.ID <= 0 || tab.Caret < 0 || seenIDs[tab.ID] || tab.Path == "" && !tab.Dirty {
+		if tab.ID <= 0 || tab.Caret < 0 || seenIDs[tab.ID] || tab.Path == "" && !tab.Dirty || !tab.Encoding.Valid() {
 			return ErrCorruptManifest
 		}
 		seenIDs[tab.ID] = true

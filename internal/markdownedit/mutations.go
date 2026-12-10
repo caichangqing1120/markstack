@@ -9,6 +9,9 @@ import (
 )
 
 func Replace(source []byte, block Block, visibleText string) ([]byte, error) {
+	if block.literalInline != nil {
+		return replaceLiteralInline(source, block, visibleText)
+	}
 	if block.IsCard() {
 		return replaceCard(source, block, visibleText)
 	}
@@ -270,6 +273,9 @@ func ToggleTask(source []byte, block Block) ([]byte, error) {
 }
 
 func PatchRaw(source []byte, block Block, visibleText string) ([]byte, error) {
+	if block.literalInline != nil {
+		return replaceLiteralInline(source, block, visibleText)
+	}
 	if block.IsCard() {
 		return replaceCard(source, block, visibleText)
 	}
@@ -321,6 +327,11 @@ func EditableRange(block Block, start, end int) bool {
 	if !block.Editable || start < 0 || end < start || end > len(block.Visible) || !utf8.ValidString(block.Visible[:start]) || !utf8.ValidString(block.Visible[:end]) {
 		return false
 	}
+	// Encoded text uses the locator's exact source boundaries. The native
+	// adapter routes it through the same source-patch command as mixed styles.
+	if block.literalInline != nil {
+		return false
+	}
 	if !block.styled || len(block.parts) == 0 {
 		return true
 	}
@@ -333,6 +344,9 @@ func EditableRange(block Block, start, end int) bool {
 }
 
 func ToggleInline(source []byte, block Block, start, end int, marker string) ([]byte, error) {
+	if block.literalInline != nil {
+		return nil, ErrReadOnlyBlock
+	}
 	if sourceFingerprint(source) != block.source || block.Start < 0 || block.End > len(source) {
 		return nil, ErrStaleBlock
 	}
@@ -392,6 +406,9 @@ func LinkSelection(source []byte, block Block, start, end int, destination strin
 }
 
 func LinkSelectionWithPatch(source []byte, block Block, start, end int, destination string) ([]byte, SourcePatch, error) {
+	if block.literalInline != nil {
+		return nil, SourcePatch{}, ErrReadOnlyBlock
+	}
 	if sourceFingerprint(source) != block.source || block.Start < 0 || block.End > len(source) {
 		return nil, SourcePatch{}, ErrStaleBlock
 	}

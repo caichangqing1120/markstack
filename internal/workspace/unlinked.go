@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -48,19 +47,13 @@ func UnlinkedMentions(ctx context.Context, root, target string) ([]UnlinkedMenti
 		if !IsMarkdown(file.Relative) || sameReferencePath(root, relative, file.Relative) {
 			return nil
 		}
-		bomLen := 0
-		if bytes.HasPrefix(file.Source, utf8BOM) {
-			bomLen = len(utf8BOM)
-		}
-		src := string(file.Source[bomLen:])
+		src := string(file.Text)
 		fp := sha256.Sum256(file.Source)
 		for _, match := range findProseMentions(src, terms) {
 			if len(mentions) >= referenceResultLimit {
 				return errReferenceLimit
 			}
 			match.Relative = file.Relative
-			match.Start += bomLen
-			match.End += bomLen
 			match.Fingerprint = fp
 			mentions = append(mentions, match)
 		}
@@ -83,7 +76,7 @@ func ConvertMentionToLink(root, targetPath string, mention UnlinkedMention) (Sna
 	if sha256.Sum256(snapshot.Bytes) != mention.Fingerprint {
 		return Snapshot{}, errors.New("mention target changed externally")
 	}
-	if mention.Start < 0 || mention.End > len(snapshot.Bytes) || mention.Start >= mention.End || string(snapshot.Bytes[mention.Start:mention.End]) != mention.Matched {
+	if mention.Start < 0 || mention.End > len(snapshot.Text) || mention.Start >= mention.End || snapshot.Text[mention.Start:mention.End] != mention.Matched {
 		return Snapshot{}, errors.New("mention offset changed")
 	}
 	relLink, err := filepath.Rel(filepath.Dir(filepath.FromSlash(mention.Relative)), targetRel)
@@ -92,10 +85,10 @@ func ConvertMentionToLink(root, targetPath string, mention UnlinkedMention) (Sna
 	}
 	linkTarget := filepath.ToSlash(relLink)
 	replacement := "[" + mention.Matched + "](" + linkTarget + ")"
-	updated := make([]byte, 0, len(snapshot.Bytes)-len(mention.Matched)+len(replacement))
-	updated = append(updated, snapshot.Bytes[:mention.Start]...)
-	updated = append(updated, replacement...)
-	updated = append(updated, snapshot.Bytes[mention.End:]...)
+	updated, err := snapshot.EncodePatches([]TextPatch{{mention.Start, mention.End, replacement}})
+	if err != nil {
+		return Snapshot{}, err
+	}
 	return Write(snapshot, updated)
 }
 

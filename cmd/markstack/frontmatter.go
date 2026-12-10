@@ -29,13 +29,22 @@ func (state *model) hasCardDraftFor(current *session.Document) bool {
 	return current != nil && rich.active && rich.input != nil && rich.documentID == current.ID && rich.block.IsCard() && rich.input.CommittedString() != rich.block.Visible
 }
 
+func (state *model) hasCommittedProjectionFor(current *session.Document) bool {
+	if state.hasCardDraftFor(current) {
+		return true
+	}
+	rich := &state.rich
+	return current != nil && rich.active && rich.input != nil && rich.documentID == current.ID &&
+		rich.source == current.Text() && rich.input.CommittedString() != rich.block.Visible
+}
+
 func (state *model) flushCardDraft() bool {
 	if !state.hasCardDraft() {
 		return true
 	}
 	state.syncRendered(state.session.Current())
 	state.syncCodeBlock(state.session.Current())
-	state.syncTableCell(state.session.Current())
+	syncTableCell(state, state.session.Current())
 	if !state.hasCardDraft() {
 		return true
 	}
@@ -79,14 +88,18 @@ func (state *model) discardCardDraft() {
 	state.message = ""
 }
 
-func metadataCardStyle(size float32) gfx.TextStyle {
-	return gfx.TextStyle{Size: size * .9, Mono: true, MonoFace: markdownCodeFace}
+func metadataCardStyle(size float32, face ...gfx.MonoFace) gfx.TextStyle {
+	style := gfx.TextStyle{Size: size * .9, Mono: true, MonoFace: markdownCodeFace}
+	if len(face) != 0 {
+		style.MonoFace = face[0]
+	}
+	return style
 }
 
 func (card *markdownCardLayout) layoutMetadata(canvas *gfx.Canvas, style components.MarkdownStyle, body string, width float32) float32 {
-	card.label, card.glyph = "Properties · 文档属性", "≡"
+	card.glyph = "≡"
 	card.metadataText = body
-	card.metadataRows = canvas.WrapLinesStyle(card.metadataRows[:0], body, metadataCardStyle(style.Size), max(1, width-2*markdownCardInset), len(body)+1, nil)
+	card.metadataRows = canvas.WrapLinesStyle(card.metadataRows[:0], body, metadataCardStyle(style.Size, style.MonoFace), max(1, width-2*markdownCardInset), len(body)+1, nil)
 	card.metadataOffsets = card.metadataOffsets[:0]
 	cursor := 0
 	for _, row := range card.metadataRows {
@@ -103,7 +116,7 @@ func (card *markdownCardLayout) layoutMetadata(canvas *gfx.Canvas, style compone
 }
 
 func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewView, block *previewBlock, paint components.MarkdownPaint, selection *base.TextRange) {
-	style := metadataCardStyle(block.inlineSize)
+	style := metadataCardStyle(block.inlineSize, view.codeFace)
 	style.Color = paint.Look.Text
 	start, end := 0, 0
 	if selection != nil {
@@ -147,7 +160,7 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewV
 					canvas.PushLayer(layerChromeSurface)
 					canvas.Rounded(bRect, pillH/2, bg)
 					canvas.LabelCenter(label, bRect, gfx.TextStyle{Size: pillStyle.Size, Weight: gfx.WeightSemibold, Color: fg})
-					canvas.HitWithOptions(boolID, bRect, "切换属性 "+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal, SkipFocus: true})
+					canvas.HitWithOptions(boolID, bRect, view.localText("切换属性 ", "Toggle property ")+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal, SkipFocus: true})
 					if canvas.Clicked(boolID) && view != nil && view.hooks.onToggleFrontBool != nil {
 						li, k, next := index, prop.key, !prop.boolVal
 						canvas.AfterPaint(func() { view.hooks.onToggleFrontBool(li, k, next) })

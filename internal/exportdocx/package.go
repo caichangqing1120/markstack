@@ -72,7 +72,7 @@ func (doc *document) pack() ([]byte, error) {
 		{"[Content_Types].xml", []byte(contentTypes)},
 		{"_rels/.rels", []byte(packageRelationships)},
 		{"word/document.xml", doc.body.data.Bytes()},
-		{"word/styles.xml", []byte(renderStyles())},
+		{"word/styles.xml", []byte(renderStyles(doc.theme))},
 		{"word/numbering.xml", numbering.data.Bytes()},
 		{"word/_rels/document.xml.rels", doc.rels.data.Bytes()},
 	}

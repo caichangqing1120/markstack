@@ -1,0 +1,12 @@
+alpha.webp is gopher-doc.with-alpha.lossless.webp from golang.org/x/image
+v0.48.0, copied without changes for the WebP transparency regression.
+Source: https://cs.opensource.google/go/x/image/+/refs/tags/v0.48.0:testdata/gopher-doc.with-alpha.lossless.webp
+The module's BSD-3-Clause license is preserved in assets/third-party/LICENSE.x-image.
+
+The Go gopher artwork was created by Renee French and is licensed under
+Creative Commons Attribution 4.0 International (CC BY 4.0).
+Creator: https://reneefrench.blogspot.com/
+Artwork and attribution: https://go.dev/blog/gopher
+License: https://creativecommons.org/licenses/by/4.0/
+This regression fixture is unchanged from the upstream WebP file and is not
+embedded in the MarkStack application or used as its brand artwork.

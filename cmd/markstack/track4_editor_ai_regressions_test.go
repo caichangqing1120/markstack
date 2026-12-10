@@ -201,15 +201,15 @@ func TestTrack4ImageAssetFormatsPreserveRawBytes(t *testing.T) {
 		t.Fatalf("GIF not preserved raw: ext=%q err=%v", extGIF, err)
 	}
 
-	// Option A: .svg and .webp are cleanly rejected in drop/picker allowlists,
-	// while 5K Retina (5120px) PNGs succeed end-to-end.
+	// Static SVG now uses the verified native codec. Truncated WebP remains
+	// rejected by content validation; 5K Retina PNGs remain supported.
 	svgPath := filepath.Join(dir, "icon.svg")
 	svgRaw := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>`)
 	if err := os.WriteFile(svgPath, svgRaw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := readMarkdownImageAsset(svgPath); err == nil {
-		t.Fatal("expected .svg asset to be rejected")
+	if data, _, ext, err := readMarkdownImageAsset(svgPath); err != nil || ext != ".svg" || !bytes.Equal(data, svgRaw) {
+		t.Fatalf("safe static SVG changed or rejected: %v", err)
 	}
 	webpPath := filepath.Join(dir, "photo.webp")
 	if err := os.WriteFile(webpPath, []byte("RIFF\x16\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00\xbf\x0f\x00\xcf\x0b\x00"), 0o600); err != nil {
@@ -218,8 +218,8 @@ func TestTrack4ImageAssetFormatsPreserveRawBytes(t *testing.T) {
 	if _, _, _, err := readMarkdownImageAsset(webpPath); err == nil {
 		t.Fatal("expected .webp asset to be rejected")
 	}
-	if isSupportedDropImage("a.webp") || isSupportedDropImage("a.svg") {
-		t.Fatal("expected .webp and .svg to be rejected by isSupportedDropImage")
+	if !isSupportedDropImage("a.webp") || !isSupportedDropImage("a.svg") {
+		t.Fatal("verified .webp and .svg must be available to drop/picker")
 	}
 	if !isSupportedDropImage("a.png") || !isSupportedDropImage("a.jpg") || !isSupportedDropImage("a.jpeg") || !isSupportedDropImage("a.gif") {
 		t.Fatal("expected .png/.jpg/.jpeg/.gif to remain supported drop images")

@@ -42,7 +42,7 @@ func (state *model) activeOfferHighlights(maxItems int) []string {
 	if state.updates.offer == nil || state.updates.offer.Notes == "" {
 		return nil
 	}
-	preferEn := state.local("zh", "en") == "en"
+	preferEn := !state.chineseUI()
 	return updater.ExtractReleaseHighlights(state.updates.offer.Notes, preferEn, maxItems)
 }
 
@@ -441,6 +441,8 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	}
 
 	bounds.Y += view.headingH() + 3*rowH + subRowH + statusH + notesPreviewH + view.groupGap()
+	paintReleaseHistory(view, bounds)
+	bounds.Y += releaseHistoryHeight(view) + view.groupGap()
 
 	// 3. Open Source & Feedback Two-Column Brand Icon Card Grid
 	linksCard := view.groupSized(bounds, local("开源与反馈", "Open Source & Feedback"), view.aboutLinksH())

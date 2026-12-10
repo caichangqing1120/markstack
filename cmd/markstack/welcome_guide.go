@@ -48,7 +48,7 @@ func initFirstLaunchStarterWorkspace(state *model, docsDir string) (wsRoot, welc
 	if state == nil || docsDir == "" {
 		return "", "", false
 	}
-	zh := state.local("zh", "en") == "zh"
+	zh := state.chineseUI()
 	wsRoot, welcomePath = starterWorkspacePaths(docsDir, zh)
 	if err := os.MkdirAll(wsRoot, 0o755); err != nil {
 		return wsRoot, welcomePath, false
@@ -77,7 +77,7 @@ func (state *model) openWelcomeGuide() {
 	if !state.prepareDocumentNavigation() {
 		return
 	}
-	zh := state.local("zh", "en") == "zh"
+	zh := state.chineseUI()
 	wantTitle := state.local("欢迎使用 MarkStack.md", "Welcome to MarkStack.md")
 	body := welcomeGuideMarkdown(zh)
 	var cur *session.Document

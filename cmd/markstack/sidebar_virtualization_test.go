@@ -68,7 +68,7 @@ func TestSidebarTreeVirtualizesLargeFileList(t *testing.T) {
 	}
 
 	_, palette := state.look()
-	rowH := palette.scaled(29)
+	rowH := palette.scaled(sidebarRowHeight)
 	state.tree.scroll = rowH * 2000
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {

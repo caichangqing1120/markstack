@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,10 +22,10 @@ import (
 )
 
 const (
-	recoveryVersion  = 1
-	maxRecoveryBytes = 64 << 20
+	recoveryVersion  = 2
+	maxRecoveryBytes = 128 << 20
 	maxRecoveryDraft = 128
-	maxDraftBytes    = 16 << 20
+	maxDraftBytes    = workspace.MaxDocumentSize
 )
 
 var (
@@ -33,16 +34,21 @@ var (
 )
 
 type RecoveryDraft struct {
-	ID           int               `json:"id"`
-	Path         string            `json:"path,omitempty"`
-	Title        string            `json:"title"`
-	Body         string            `json:"body"`
-	Saved        string            `json:"saved"`
-	BOM          bool              `json:"bom,omitempty"`
-	Newline      string            `json:"newline"`
-	DiskExists   bool              `json:"diskExists,omitempty"`
-	DiskSHA256   [sha256.Size]byte `json:"diskSha256"`
-	DiskLocation string            `json:"diskLocation,omitempty"`
+	ID                int                    `json:"id"`
+	Path              string                 `json:"path,omitempty"`
+	Title             string                 `json:"title"`
+	Body              string                 `json:"body"`
+	Saved             string                 `json:"saved"`
+	BOM               bool                   `json:"bom,omitempty"`
+	Newline           string                 `json:"newline"`
+	SavedNewline      string                 `json:"savedNewline,omitempty"`
+	DiskExists        bool                   `json:"diskExists,omitempty"`
+	DiskSHA256        [sha256.Size]byte      `json:"diskSha256"`
+	DiskLocation      string                 `json:"diskLocation,omitempty"`
+	Encoding          workspace.TextEncoding `json:"encoding,omitempty"`
+	EncodingExplicit  bool                   `json:"encodingExplicit,omitempty"`
+	Source            *workspace.SourceState `json:"source,omitempty"`
+	SourceUnavailable bool                   `json:"sourceUnavailable,omitempty"`
 }
 
 type RecoverySnapshot struct {
@@ -85,7 +91,8 @@ func (store RecoveryStore) Save(snapshot RecoverySnapshot) error {
 		}
 		return syncRecoveryDirectory(root)
 	}
-	if recoveryTextExceedsWireLimit(snapshot.Drafts, maxRecoveryBytes) {
+	encodingBytes := recoveryEncodingWireBytes(snapshot.Drafts)
+	if encodingBytes > maxRecoveryBytes || recoveryTextExceedsWireLimit(snapshot.Drafts, maxRecoveryBytes-encodingBytes) {
 		return fmt.Errorf("%w: journal exceeds size limit", ErrCorruptRecovery)
 	}
 	var journal bytes.Buffer
@@ -170,6 +177,18 @@ func recoveryTextExceedsWireLimit(drafts []RecoveryDraft, limit int) bool {
 		}
 	}
 	return false
+}
+func recoveryEncodingWireBytes(drafts []RecoveryDraft) int {
+	total := 0
+	for _, draft := range drafts {
+		if draft.Source != nil {
+			total += base64.StdEncoding.EncodedLen(len(draft.Source.Raw)) + 96*len(draft.Source.Spans) + 64
+			for _, raw := range draft.Source.Origins {
+				total += base64.StdEncoding.EncodedLen(len(raw)) + 4
+			}
+		}
+	}
+	return total
 }
 
 func recoveryTextHasLongEscapes(drafts []RecoveryDraft) bool {
@@ -283,7 +302,7 @@ func readRecoveryBytes(file io.Reader, size int64) ([]byte, error) {
 }
 
 func validateRecovery(snapshot RecoverySnapshot) error {
-	if snapshot.Version != recoveryVersion || len(snapshot.Drafts) > maxRecoveryDraft || snapshot.Root != "" && !filepath.IsAbs(snapshot.Root) {
+	if (snapshot.Version != 1 && snapshot.Version != recoveryVersion) || len(snapshot.Drafts) > maxRecoveryDraft || snapshot.Root != "" && !filepath.IsAbs(snapshot.Root) {
 		return ErrCorruptRecovery
 	}
 	seen := make(map[int]bool, len(snapshot.Drafts))
@@ -292,6 +311,12 @@ func validateRecovery(snapshot RecoverySnapshot) error {
 	total := 0
 	for _, draft := range snapshot.Drafts {
 		total += len(draft.Body) + len(draft.Saved)
+		if draft.Source != nil {
+			total += len(draft.Source.Raw)
+			for _, raw := range draft.Source.Origins {
+				total += len(raw)
+			}
+		}
 		if !validRecoveryDraft(draft) || seen[draft.ID] || total > maxRecoveryBytes {
 			return ErrCorruptRecovery
 		}
@@ -311,10 +336,43 @@ func validateRecovery(snapshot RecoverySnapshot) error {
 }
 
 func validRecoveryDraft(draft RecoveryDraft) bool {
-	if draft.ID <= 0 || draft.Title == "" || draft.Body == draft.Saved || len(draft.Body) > maxDraftBytes || len(draft.Saved) > maxDraftBytes || !utf8.ValidString(draft.Body) || !utf8.ValidString(draft.Saved) || strings.IndexByte(draft.Body, 0) >= 0 || strings.IndexByte(draft.Saved, 0) >= 0 {
+	if draft.ID <= 0 || draft.Title == "" || len(draft.Body) > maxDraftBytes || len(draft.Saved) > maxDraftBytes || !utf8.ValidString(draft.Body) || !utf8.ValidString(draft.Saved) || strings.IndexByte(draft.Body, 0) >= 0 || strings.IndexByte(draft.Saved, 0) >= 0 {
+		return false
+	}
+	if !draft.Encoding.Valid() {
+		return false
+	}
+	if draft.Source != nil {
+		if len(draft.Source.Raw) > workspace.MaxDocumentSize || len(draft.Source.Spans) > len(draft.Body)+1 || len(draft.Source.Origins) > len(draft.Source.Spans) {
+			return false
+		}
+		for _, raw := range draft.Source.Origins {
+			if len(raw) > workspace.MaxDocumentSize {
+				return false
+			}
+		}
+	}
+	rawOnlyChange := false
+	if draft.Encoding != workspace.EncodingUTF8 && !draft.SourceUnavailable {
+		if draft.Source == nil {
+			return false
+		}
+		provenance, err := workspace.RestoreSourceMap(*draft.Source, draft.Body, draft.Encoding)
+		if err != nil {
+			return false
+		}
+		if draft.Body == draft.Saved {
+			raw, err := provenance.Encode(draft.Body)
+			rawOnlyChange = err == nil && draft.DiskExists && sha256.Sum256(raw) != draft.DiskSHA256
+		}
+	}
+	if draft.Body == draft.Saved && !rawOnlyChange {
 		return false
 	}
 	if draft.Newline != "\n" && draft.Newline != "\r\n" {
+		return false
+	}
+	if draft.SavedNewline != "" && draft.SavedNewline != "\n" && draft.SavedNewline != "\r\n" {
 		return false
 	}
 	if draft.Path == "" {
@@ -343,7 +401,16 @@ func (session *Session) RecoverySnapshot() RecoverySnapshot {
 		}
 		draft := RecoveryDraft{
 			ID: document.ID, Path: document.Path, Title: document.Title,
-			Body: document.Editor.CommittedString(), Saved: document.saved, BOM: document.snapshot.BOM, Newline: document.Newline(),
+			Body: document.Editor.CommittedString(), Saved: document.saved, BOM: document.snapshot.BOM, Newline: document.Newline(), SavedNewline: document.savedNewline(),
+		}
+		draft.Encoding, draft.EncodingExplicit = document.Encoding(), document.EncodingExplicit()
+		if draft.Encoding != workspace.EncodingUTF8 {
+			if document.SyncEncoding() == nil && document.encoding.source != nil && document.encoding.committed == draft.Body {
+				source := document.encoding.source.State()
+				draft.Source = &source
+			} else {
+				draft.SourceUnavailable = true
+			}
 		}
 		if document.Path != "" {
 			if document.recoveryConflict {
@@ -373,6 +440,10 @@ func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
 	tabs := make([]*Document, 0, len(snapshot.Drafts))
 	active, nextID := 0, 0
 	for index, draft := range snapshot.Drafts {
+		savedNewline := draft.SavedNewline
+		if savedNewline == "" {
+			savedNewline = draft.Newline
+		}
 		editor := text.NewEditor(draft.Body)
 		editor.MoveTo(0, false)
 		kind := workspace.KindOf(draft.Path)
@@ -386,7 +457,7 @@ func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
 		}
 		document := &Document{
 			ID: draft.ID, Path: draft.Path, Title: draft.Title, Kind: kind, Editor: editor, saved: draft.Saved,
-			snapshot:       workspace.Snapshot{Path: draft.Path, BOM: draft.BOM, Newline: draft.Newline},
+			snapshot:       workspace.Snapshot{Path: draft.Path, BOM: draft.BOM, Newline: savedNewline, Encoding: draft.Encoding, EncodingExplicit: draft.EncodingExplicit},
 			recoveryExists: draft.DiskExists, recoveryBaseline: draft.DiskSHA256, recoveryLocation: draft.DiskLocation,
 		}
 		document.initViewHistory()
@@ -394,16 +465,20 @@ func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
 			location, locationErr := workspace.CanonicalLocation(draft.Path)
 			if locationErr == nil && draft.DiskExists && location == draft.DiskLocation {
 				current, err := workspace.Load(draft.Path)
+				if draft.Encoding != workspace.EncodingUTF8 || draft.EncodingExplicit {
+					current, err = workspace.LoadAs(draft.Path, draft.Encoding)
+					current.EncodingExplicit = draft.EncodingExplicit
+				}
 				if err == nil && sha256.Sum256(current.Bytes) == draft.DiskSHA256 && current.Location() == draft.DiskLocation {
 					if current.Text != draft.Saved || current.BOM != draft.BOM {
 						return ErrCorruptRecovery
 					}
-					if current.Newline != draft.Newline {
+					if current.Newline != savedNewline {
 						if strings.ContainsAny(current.Text, "\r\n") {
 							return ErrCorruptRecovery
 						}
 						// Line-free baseline bytes cannot reveal the newline; keep the saved preference.
-						current.Newline = draft.Newline
+						current.Newline = savedNewline
 					}
 					document.snapshot = current
 					document.snapshotSHA256Done = false
@@ -413,6 +488,20 @@ func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
 			} else {
 				document.recoveryConflict = true
 			}
+		}
+		if draft.Encoding != workspace.EncodingUTF8 {
+			if draft.SourceUnavailable {
+				document.encoding = encodingJournal{editor: document.Editor, err: workspace.ErrSourceProvenance}
+			} else {
+				provenance, err := workspace.RestoreSourceMap(*draft.Source, draft.Body, draft.Encoding)
+				if err != nil {
+					return ErrCorruptRecovery
+				}
+				document.initializeEncoding(provenance)
+			}
+		}
+		if draft.SavedNewline != "" && draft.Newline != savedNewline {
+			document.initLineEndingHistory(draft.Newline)
 		}
 		tabs = append(tabs, document)
 		if draft.ID == snapshot.ActiveID {

@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"bytes"
 	"io/fs"
 	"os"
 	"path"
@@ -76,8 +75,12 @@ func DiscoverBinderChapters(root string) ([]BinderChapter, error) {
 		if readErr != nil {
 			return nil
 		}
+		decoded, decodeErr := DecodeText(raw)
+		if decodeErr != nil {
+			return nil
+		}
 		relSlash := filepath.ToSlash(rel)
-		title, _ := extractNoteMetadata(name, bytes.TrimPrefix(raw, utf8BOM))
+		title, _ := extractNoteMetadata(name, []byte(decoded.Text))
 		if strings.TrimSpace(title) == "" {
 			title = strings.TrimSuffix(name, filepath.Ext(name))
 		}
@@ -98,8 +101,12 @@ func DiscoverBinderChapters(root string) ([]BinderChapter, error) {
 		if readErr != nil {
 			continue
 		}
+		decoded, decodeErr := DecodeText(raw)
+		if decodeErr != nil {
+			continue
+		}
 		seen[manifest] = true
-		for _, linkTarget := range extractManifestLinks(string(bytes.TrimPrefix(raw, utf8BOM))) {
+		for _, linkTarget := range extractManifestLinks(decoded.Text) {
 			resolved, ok := wikiIdx.Resolve("", linkTarget)
 			if !ok {
 				cleanRel := path.Clean(strings.TrimPrefix(linkTarget, "./"))
@@ -210,7 +217,11 @@ func CompileManuscript(root string, chapters []BinderChapter, bookTitle, refHead
 		if readErr != nil {
 			continue
 		}
-		clean := markdownsyntax.StripMetadata(bytes.TrimPrefix(raw, utf8BOM))
+		decoded, decodeErr := DecodeText(raw)
+		if decodeErr != nil {
+			continue
+		}
+		clean := markdownsyntax.StripMetadata([]byte(decoded.Text))
 		expanded := ExpandTransclusions(absRoot, ch.RelSlash, clean, 3)
 		rebased := rebaseChapterImages(string(expanded), path.Dir(ch.RelSlash))
 		body := strings.TrimSpace(rebased)

@@ -21,9 +21,13 @@ const (
 )
 
 type Config struct {
-	Mode Mode       `json:"mode"`
-	HTTP HTTPConfig `json:"http"`
-	S3   S3Config   `json:"s3"`
+	Mode              Mode              `json:"mode"`
+	HTTP              HTTPConfig        `json:"http"`
+	S3                S3Config          `json:"s3"`
+	Local             LocalConfig       `json:"local,omitempty"`
+	AutoLocalFallback bool              `json:"autoLocalFallback,omitempty"`
+	CredentialMode    string            `json:"credentialMode,omitempty"`
+	CredentialRefs    map[string]string `json:"credentialRefs,omitempty"`
 }
 
 type HTTPConfig struct {
@@ -75,6 +79,12 @@ func (cfg Config) normalized() Config {
 }
 
 func (cfg Config) Validate() error {
+	if err := cfg.Local.validate(); err != nil {
+		return err
+	}
+	if cfg.CredentialMode != "" && cfg.CredentialMode != "vault" && cfg.CredentialMode != "private" && cfg.CredentialMode != "session" {
+		return configError("invalid credential storage mode")
+	}
 	cfg = cfg.normalized()
 	switch cfg.Mode {
 	case ModeLocal:

@@ -300,7 +300,7 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 			t.Fatalf("ending the composition changed the source: %q", got)
 		}
 		clickID(t, driver, findDocumentID)
-		state.syncDocumentFind()
+		syncDocumentFind(state)
 		driver.Snapshot()
 		if state.find.deferred {
 			t.Fatal("the deferred flag survived a finished composition")

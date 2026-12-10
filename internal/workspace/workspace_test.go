@@ -3,6 +3,7 @@ package workspace
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -79,7 +80,7 @@ func TestSnapshotWriteDistinguishesSizeAndEncoding(test *testing.T) {
 	}
 	target := filepath.Join(root, "copy.md")
 	for _, destination := range []Snapshot{snapshot, {Path: target}} {
-		if _, err := Write(destination, encoded); !errors.Is(err, ErrDocumentTooLarge) || !strings.Contains(err.Error(), "16 MiB") {
+		if _, err := Write(destination, encoded); !errors.Is(err, ErrDocumentTooLarge) || !strings.Contains(err.Error(), fmt.Sprintf("%d MiB", MaxDocumentSize>>20)) {
 			test.Errorf("oversized write to %s did not report the size limit: %v", filepath.Base(destination.Path), err)
 		}
 		for _, invalid := range [][]byte{{0xff}, {'a', 0}} {

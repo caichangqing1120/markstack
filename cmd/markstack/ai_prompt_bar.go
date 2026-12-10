@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -53,6 +54,12 @@ func (ctrl aiController) runAI(params aiRunParams) bool {
 	review.providerLabel, review.startedAt, review.stage = ctrl.activeAIStatusLabel(), time.Now(), aiclient.StageConnecting
 	cfg := ctrl.state.ai.config
 	manager := ctrl.state.mcp.clientManager
+	req := ctrl.aiProposalRequest(params, proposal, committed)
+	isMermaid := isMermaidAIRequest(params, proposal.OriginalText)
+	return ctrl.dispatchAIProposalStream(proposal, params, cfg, manager, review, stream, cancel, req, isMermaid, 0)
+}
+
+func (ctrl aiController) aiProposalRequest(params aiRunParams, proposal editproposal.Proposal, committed string) aiclient.ChatRequest {
 	req := aiclient.ChatRequest{
 		SystemPrompt: "You are a Markdown writing assistant. Return only the Markdown to insert or replace, with no commentary.",
 		Prompt:       strings.TrimSpace(params.Template + "\n" + params.Instruction),
@@ -83,13 +90,19 @@ func (ctrl aiController) runAI(params aiRunParams) bool {
 		}
 		req.Prompt += "\n\nPreceding Markdown:\n" + committed[start:proposal.Start]
 	}
-	isMermaid := isMermaidAIRequest(params, proposal.OriginalText)
-	return ctrl.dispatchAIProposalStream(proposal, params, cfg, manager, review, stream, cancel, req, isMermaid, 0)
+
+	if params.Refinement != "" {
+		req.SystemPrompt += " The previous draft has not been accepted. Refine that draft against the same original source range; return the complete replacement for this range only."
+		req.Prompt += "\n\nPrevious instruction:\n" + params.PriorInstruction + "\n\nPrevious unaccepted draft:\n" + params.PriorDraft + "\n\nRefinement:\n" + params.Refinement
+	}
+	return req
 }
 
 func (ctrl aiController) dispatchAIProposalStream(proposal editproposal.Proposal, params aiRunParams, cfg aiclient.Config, manager *mcpclient.Manager, review *proposalReview, stream context.Context, cancel context.CancelFunc, req aiclient.ChatRequest, isMermaid bool, attempt int) bool {
+	review.streamSeq++
+	seq := review.streamSeq
 	if !ctrl.startAIStream(stream, cancel, cfg, manager, params.Resources, req, func(update aiStreamUpdate) {
-		if ctrl.proposalStatus(proposal.ID) != editproposal.StatusStreaming {
+		if review.streamSeq != seq || ctrl.proposalStatus(proposal.ID) != editproposal.StatusStreaming {
 			return
 		}
 		if update.stage != "" {
@@ -104,7 +117,9 @@ func (ctrl aiController) dispatchAIProposalStream(proposal editproposal.Proposal
 			ctrl.completeAIProposalAttempt(proposal, params, cfg, manager, review, req, update.err, isMermaid, attempt)
 		}
 	}) {
-		ctrl.finishEditProposal(proposal, editproposal.StatusCancelled)
+		if !ctrl.restoreRefineParent(proposal.ID, review) {
+			ctrl.finishEditProposal(proposal, editproposal.StatusCancelled)
+		}
 		return false
 	}
 	return true
@@ -143,7 +158,7 @@ func (ctrl aiController) completeAIProposalAttempt(proposal editproposal.Proposa
 					}
 					return
 				}
-				review.validationWarning = ctrl.state.local("Mermaid 语法校验未通过：", "Mermaid validation failed: ") + valErr.Error()
+				review.validationWarning = fmt.Sprintf(ctrl.state.local("Mermaid 语法校验未通过：%s", "Mermaid validation failed: %s"), valErr.Error())
 			} else {
 				review.validationWarning = ""
 			}
@@ -152,17 +167,27 @@ func (ctrl aiController) completeAIProposalAttempt(proposal editproposal.Proposa
 	review.customStageText = ""
 	if err != nil {
 		ctrl.aiFeedback(err)
+		if ctrl.restoreRefineParent(proposal.ID, review) {
+			review.validationWarning = fmt.Sprintf(ctrl.state.local("微调未完成，已保留上一版草稿：%s", "Refinement failed; kept the previous draft: %s"), aiRecoveryForError(err, aiSecrets(cfg)...).detail)
+			return
+		}
 		if review.hasDelta {
-			review.validationWarning = ctrl.state.local("流式生成中断，内容可能不完整：", "Stream interrupted; output may be incomplete: ") + err.Error()
+			review.validationWarning = fmt.Sprintf(ctrl.state.local("流式生成中断，内容可能不完整：%s", "Stream interrupted; output may be incomplete: %s"), aiRecoveryForError(err, aiSecrets(cfg)...).detail)
 		}
 	}
 	if review.hasDelta {
+		review.refineParent = nil
+		if err == nil {
+			clearAIErrorRecovery(ctrl.state)
+		}
 		ctrl.finishProposalStream(proposal.ID)
 	} else {
 		if err == nil {
 			ctrl.aiFeedback(errors.New("AI returned no text"))
 		}
-		ctrl.finishEditProposal(proposal, editproposal.StatusError)
+		if !ctrl.restoreRefineParent(proposal.ID, review) {
+			ctrl.finishEditProposal(proposal, editproposal.StatusError)
+		}
 	}
 }
 
@@ -290,7 +315,8 @@ func (ctrl aiController) openAISlash() gfx.EventResult {
 }
 
 func (ctrl aiController) openAIBar(target aiTarget, focus gfx.ID) {
-	bar := &aiPromptBar{target: target, template: -1, returnFocus: focus, editor: text.NewEditor("")}
+	bar := &aiPromptBar{target: target, template: -1, selectionAction: -1, returnFocus: focus, editor: text.NewEditor("")}
+	bar.targetHint, bar.actionOptions = ctrl.aiPromptContext(target)
 	bar.input.OnEvent = ctrl.state.runtime.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
 		if ctrl.visibleAIBar() != bar {
 			return app.TextStateOf(bar.editor), nil
@@ -353,6 +379,12 @@ func (ctrl aiController) sendAIBar() {
 	if _, composing := bar.editor.Composition(); composing {
 		return
 	}
+	if bar.refineID != "" {
+		if ctrl.refineAIProposal(bar.refineID, bar.editor.CommittedString()) {
+			ctrl.closeAIBar()
+		}
+		return
+	}
 	params := aiRunParams{
 		Target:      bar.target,
 		Instruction: strings.TrimSpace(bar.editor.CommittedString()),
@@ -361,6 +393,9 @@ func (ctrl aiController) sendAIBar() {
 	}
 	if bar.template >= 0 {
 		params.Template = aiTemplates[bar.template].instruction
+	}
+	if bar.selectionAction >= 0 {
+		params.Template = aiSelectionActions[bar.selectionAction].instruction
 	}
 	if params.Instruction == "" && params.Template == "" {
 		return
@@ -422,7 +457,18 @@ func (ctrl aiController) paintAIBar(canvas *gfx.Canvas, theme ui.Theme, palette 
 	canvas.Block(box)
 	paintPopoverSurface(canvas, palette, box)
 	inner := box.Inset(gfx.Insets{Top: 8, Right: 8, Bottom: 8, Left: 8})
-	ctrl.paintAISwitcherTrigger(canvas, palette, aiBarSwitcherID, aiInputID, ui.Rect{X: inner.X, Y: inner.Y, Width: min(inner.Width, 260), Height: 22})
+	switcherWidth := min(inner.Width, 260)
+	hint := bar.targetHint
+	if bar.refineID != "" {
+		hint = ctrl.state.local("微调未接受草稿", "Refine unaccepted draft")
+	}
+	if hint != "" {
+		switcherWidth = min(inner.Width*.5, 260)
+	}
+	ctrl.paintAISwitcherTrigger(canvas, palette, aiBarSwitcherID, aiInputID, ui.Rect{X: inner.X, Y: inner.Y, Width: switcherWidth, Height: 22})
+	if hint != "" {
+		proposalLabel(canvas, palette, ui.Rect{X: inner.X + switcherWidth + 8, Y: inner.Y, Width: max(0, inner.Width-switcherWidth-8), Height: 22}, hint, palette.muted, 11)
+	}
 	field := ui.Rect{X: inner.X, Y: inner.Y + 26, Width: inner.Width, Height: 30}
 	focused := canvas.Focused() == aiInputID
 	components.PaintInput(canvas, theme, field, components.InputSnapshot{
@@ -435,17 +481,35 @@ func (ctrl aiController) paintAIBar(canvas *gfx.Canvas, theme ui.Theme, palette 
 			ctrl.state.focusRequest = gfx.ID{}
 		}
 	}
-	paintAIChipRow(canvas, palette, inner.X, field.Y+34, inner.Width, len(aiTemplates), func(index int) (gfx.ID, string, bool, func()) {
-		item := aiTemplates[index]
-		return aiTemplateIDs.At(index), ctrl.state.local(item.zh, item.en), bar.template == index, func() {
-			if bar.template == index {
-				bar.template = -1
-			} else {
-				bar.template = index
+	if bar.refineID != "" {
+		proposalLabel(canvas, palette, ui.Rect{X: inner.X, Y: field.Y + 34, Width: inner.Width, Height: 24}, ctrl.state.local("原始范围和上下文保持不变，接受前不会修改原文", "The original range and context are retained; source changes only after acceptance"), palette.muted, 11)
+	} else if len(bar.actionOptions) > 0 {
+		paintAIChipRow(canvas, palette, inner.X, field.Y+34, inner.Width, len(bar.actionOptions), func(position int) (gfx.ID, string, bool, func()) {
+			index := bar.actionOptions[position]
+			item := aiSelectionActions[index]
+			return aiSelectionActionIDs.At(index), ctrl.state.local(item.zh, item.en), bar.selectionAction == index, func() {
+				if bar.selectionAction == index {
+					bar.selectionAction = -1
+				} else {
+					bar.selectionAction = index
+					bar.template = -1
+				}
+				ctrl.state.focusRequest = aiInputID
 			}
-			ctrl.state.focusRequest = aiInputID
-		}
-	})
+		})
+	} else {
+		paintAIChipRow(canvas, palette, inner.X, field.Y+34, inner.Width, len(aiTemplates), func(index int) (gfx.ID, string, bool, func()) {
+			item := aiTemplates[index]
+			return aiTemplateIDs.At(index), ctrl.state.local(item.zh, item.en), bar.template == index, func() {
+				if bar.template == index {
+					bar.template = -1
+				} else {
+					bar.template = index
+				}
+				ctrl.state.focusRequest = aiInputID
+			}
+		})
+	}
 	chipRowY := field.Y + 64
 	if len(bar.vaultRefs) > 0 {
 		paintAIChipRow(canvas, palette, inner.X, chipRowY, inner.Width, len(bar.vaultRefs), func(index int) (gfx.ID, string, bool, func()) {
@@ -471,7 +535,7 @@ func (ctrl aiController) paintAIBar(canvas *gfx.Canvas, theme ui.Theme, palette 
 	x := inner.X + inner.Width - actionWidth
 	paintAIButton(canvas, palette, aiSendID, ctrl.state.local("发送", "Send"), ui.Rect{X: x, Y: buttonY, Width: actionWidth, Height: 24}, true, ctrl.sendAIBar)
 	paintAIButton(canvas, palette, aiCancelID, ctrl.state.local("取消", "Cancel"), ui.Rect{X: x - actionWidth - 3, Y: buttonY, Width: actionWidth, Height: 24}, false, func() { ctrl.closeAIBar() })
-	if ctrl.state.mcpCoord().resourcesEnabled() {
+	if bar.refineID == "" && ctrl.state.mcpCoord().resourcesEnabled() {
 		paintAIButton(canvas, palette, aiReferencesID, ctrl.state.local("@ 引用资源", "@ Resources"), ui.Rect{X: inner.X, Y: buttonY, Width: max(1, min(120, inner.Width-2*actionWidth-8)), Height: 24}, false, func() { ctrl.state.mcpCoord().openReferencePicker(bar) })
 	}
 }

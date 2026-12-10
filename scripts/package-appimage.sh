@@ -79,6 +79,7 @@ install -m 0644 "${root}/assets/markstack-icon.png" "${appdir}/markstack.png"
 install -m 0644 "${root}/assets/markstack-icon.png" "${appdir}/usr/share/icons/hicolor/1024x1024/apps/markstack.png"
 install -m 0644 "${root}/internal/exportpdf/font/OFL.txt" "${appdir}/usr/share/doc/markstack/PDF-Font-OFL.txt"
 install -m 0644 "${root}/assets/lucide/LICENSE" "${appdir}/usr/share/doc/markstack/Lucide-LICENSE.txt"
+install -m 0644 "${root}/assets/markverse-icons/LICENSE" "${appdir}/usr/share/doc/markstack/Markverse-Icons-MIT.txt"
 
 if [[ "$STAGE_ONLY" == 1 ]]; then
     target_dir="${out_abs}/MarkStack-${version}-linux-${arch}.AppDir"

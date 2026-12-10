@@ -270,7 +270,8 @@ func (rich *renderedEditor) layoutMarkerView(canvas *gfx.Canvas, width, size, he
 			layout.formulas[&v.spans[i]] = []inlineFormula{{tail: len(v.spans[i].Text), length: len(v.spans[i].Text), style: extended}}
 		}
 	}
-	v.layout.technical, v.layout.height = layout.layoutTechnicalInline(canvas, v.spans, components.MarkdownStyle{Size: size, LineHeight: height, MonoFace: markdownCodeFace}, width, 0, gfx.TextStyle{Weight: weight})
+	layout.fontFace, layout.codeFace, layout.codeSize = rich.face, rich.codeFace, rich.codeFontSize
+	v.layout.technical, v.layout.height = layout.layoutTechnicalInline(canvas, v.spans, components.MarkdownStyle{Size: size, LineHeight: height, Face: rich.face, MonoFace: rich.codeFace, CodeSize: rich.codeFontSize}, width, 0, gfx.TextStyle{Weight: weight, Face: rich.face})
 	// Shaping and wrapping choose the pieces; adjacent runs on one line can be
 	// painted together without turning each CJK character into a separate label.
 	runs := v.layout.technical

@@ -69,6 +69,7 @@ type spellContextTarget struct {
 type studioAux struct {
 	dailyNoteClock  time.Time
 	appliedBodyFont string
+	fontFamilies    []string
 
 	spellChecker    spell.Checker
 	spellDictPath   string
@@ -644,7 +645,7 @@ func applySpellReplacement(state *model, target spellContextTarget, replacement 
 		state.rich.active = false
 		state.rich.input = nil
 	}
-	state.syncDocumentFind()
+	syncDocumentFind(state)
 	state.invalidator.Invalidate()
 	return true
 }

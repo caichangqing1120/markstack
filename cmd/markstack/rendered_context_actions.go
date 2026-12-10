@@ -13,19 +13,20 @@ import (
 	"unicode/utf8"
 )
 
-func (state *model) renderedContextActions(target gfx.ID) (canCopy, canCut, canPaste bool) {
+func renderedContextActions(state *model, target gfx.ID) (canCopy, canCut, canPaste bool) {
 	current := state.session.Current()
 	if current == nil || !state.pendingCompositionFocus().IsZero() {
 		return false, false, false
 	}
 	if target == sourceID {
-		_, _, selected := state.aiCtrl().aiSelectionRange(sourceID)
+		selection := current.Editor.Selection()
+		selected := selection.Start != selection.End
 		return selected, selected, true
 	}
 	if row, ok := target.In(renderedRows); ok {
-		_, atomic := state.renderedAtomicRange(row)
+		_, atomic := renderedAtomicRange(state, row)
 		known := false
-		if sel, ok := state.contextBlockCommandSelection(state.renderedContext); ok {
+		if sel, ok := contextBlockCommandSelection(state, state.renderedContext); ok {
 			known = command.DeleteRange([]byte(current.Text()), sel, current.Newline()).Err == nil
 		}
 		return state.renderedContext.value != "", (atomic || known) && !current.ReadOnly(), false
@@ -42,7 +43,7 @@ func (state *model) renderedContextActions(target gfx.ID) (canCopy, canCut, canP
 	if target == tableInputID || target == codeInputID {
 		menu := state.renderedContext
 		selected := menu.selection.Start != menu.selection.End
-		candidate, safe := state.specialContextReplacement(menu, "")
+		candidate, safe := specialContextReplacement(state, menu, "")
 		return selected, selected && safe && candidate != menu.source, true
 	}
 	if target == richInputID && state.rich.input != nil {
@@ -50,12 +51,12 @@ func (state *model) renderedContextActions(target gfx.ID) (canCopy, canCut, canP
 			return false, false, false
 		}
 		selection := state.rich.input.Selection()
-		return selection.Start != selection.End, state.renderedContextCanCut(state.renderedContext), state.rich.block.Editable || state.rich.virtual
+		return selection.Start != selection.End, renderedContextCanCut(state, state.renderedContext), state.rich.block.Editable || state.rich.virtual
 	}
 	return false, false, false
 }
 
-func (state *model) renderedContextCanCut(menu renderedContextMenu) bool {
+func renderedContextCanCut(state *model, menu renderedContextMenu) bool {
 	if !state.renderedContextMatches(menu) || menu.target != richInputID || menu.owner == nil || menu.selection.Start == menu.selection.End {
 		return false
 	}
@@ -67,7 +68,7 @@ func (state *model) renderedContextCanCut(menu renderedContextMenu) bool {
 	return r.Err == nil
 }
 
-func (state *model) renderedContextMarkdown(menu renderedContextMenu) (string, bool) {
+func renderedContextMarkdown(state *model, menu renderedContextMenu) (string, bool) {
 	if !state.renderedContextMatches(menu) || !state.pendingCompositionFocus().IsZero() {
 		return "", false
 	}
@@ -95,7 +96,7 @@ func (state *model) renderedContextMarkdown(menu renderedContextMenu) (string, b
 	}
 	switch menu.target {
 	case codeInputID, tableInputID:
-		return state.specialEditorSelectionMarkdown(menu.target, source, menu.value, menu.selection)
+		return specialEditorSelectionMarkdown(state, menu.target, source, menu.value, menu.selection)
 	case richInputID:
 		if menu.owner == nil || menu.selection.Start >= menu.selection.End ||
 			menu.value != state.rich.block.Visible || menu.selection.Start < 0 ||
@@ -175,7 +176,7 @@ func (state *model) renderedContextMarkdown(menu renderedContextMenu) (string, b
 	return "", false
 }
 
-func (state *model) specialEditorSelectionMarkdown(target gfx.ID, source []byte, value string, selection text.Range) (string, bool) {
+func specialEditorSelectionMarkdown(state *model, target gfx.ID, source []byte, value string, selection text.Range) (string, bool) {
 	if selection.Start < 0 || selection.Start >= selection.End || selection.End > utf8.RuneCountInString(value) {
 		return "", false
 	}
@@ -291,19 +292,22 @@ func nestedListMarkdownSelection(source []byte, blocks []markdownedit.Block, map
 	return fragment, true
 }
 
-func (state *model) performRenderedContextAction(context renderedContextMenu, action int) gfx.EventResult {
+func performRenderedContextAction(state *model, context renderedContextMenu, action int) gfx.EventResult {
 	if !state.renderedContextMatches(context) {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if context.target == sourceID {
-		return state.performSourceContextAction(context, action)
+		return performSourceContextAction(state, context, action)
+	}
+	if action == renderedContextPastePlain {
+		return pasteClipboardPlain(state)
 	}
 	if action == renderedContextCopyMarkdown {
 		result := gfx.EventResult{Handled: true, Repaint: true, Focus: context.target}
 		if !state.pendingCompositionFocus().IsZero() {
 			return result
 		}
-		fragment, ok := state.renderedContextMarkdown(context)
+		fragment, ok := renderedContextMarkdown(state, context)
 		if ok && fragment == context.markdown {
 			result.ClipboardText = fragment
 		}
@@ -314,7 +318,7 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 		if !state.pendingCompositionFocus().IsZero() {
 			return result
 		}
-		fragment, ok := state.renderedContextMarkdown(context)
+		fragment, ok := renderedContextMarkdown(state, context)
 		if ok && fragment == context.markdown {
 			state.copyMarkdownAsRichHTML(fragment)
 		}
@@ -332,12 +336,12 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 		switch action {
 		case renderedContextCut:
 			if row && !state.session.Current().ReadOnly() {
-				if _, selected := state.selectRenderedCard(rowIndex); selected {
-					return state.renderedSelectionClipboard("x")
+				if _, selected := selectRenderedCard(state, rowIndex); selected {
+					return renderedSelectionClipboard(state, "x")
 				}
-				if sel, ok := state.contextBlockCommandSelection(context); ok {
+				if sel, ok := contextBlockCommandSelection(state, context); ok {
 					before := state.session.Current().Text()
-					result := state.applyMarkdownCommand(sel, command.DeleteRange([]byte(before), sel, state.session.Current().Newline()), true)
+					result := applyMarkdownCommandWithSelection(state, sel, command.DeleteRange([]byte(before), sel, state.session.Current().Newline()), false)
 					if state.session.Current().Text() != before {
 						result.ClipboardText = context.value
 					}
@@ -348,7 +352,7 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 			return gfx.EventResult{Handled: true, ClipboardText: context.value, Focus: state.formatFocus()}
 		case renderedContextSelectAll:
 			state.deactivateRenderedView(state.session.Current())
-			result := state.selectAllRenderedFromContext()
+			result := selectAllRenderedFromContext(state)
 
 			return result
 		}
@@ -356,16 +360,16 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 	}
 	if context.target == renderedSelectionID {
 		if action == renderedContextSelectAll {
-			return state.selectAllRenderedFromContext()
+			return selectAllRenderedFromContext(state)
 		}
 		key := [...]string{"c", "x", "v"}
 		if action >= renderedContextCopy && action <= renderedContextPaste {
-			return state.renderedSelectionClipboard(key[action])
+			return renderedSelectionClipboard(state, key[action])
 		}
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
 	}
 	if context.target == tableInputID || context.target == codeInputID {
-		return state.performSpecialContextAction(context, action)
+		return performSpecialContextAction(state, context, action)
 	}
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 	if context.target != richInputID || state.rich.input == nil || state.mode != renderedMode {
@@ -396,7 +400,7 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 		return result
 	}
 	if action == renderedContextSelectAll {
-		if !state.selectAllRenderedDocument() {
+		if !selectAllRenderedDocument(state) {
 			_, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextSelectAll})
 			if err != nil {
 				state.message = err.Error()
@@ -442,7 +446,7 @@ func (state *model) performRenderedContextAction(context renderedContextMenu, ac
 	return result
 }
 
-func (state *model) performSourceContextAction(menu renderedContextMenu, action int) gfx.EventResult {
+func performSourceContextAction(state *model, menu renderedContextMenu, action int) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
 	var event app.TextEvent
 	switch action {
@@ -454,6 +458,8 @@ func (state *model) performSourceContextAction(menu renderedContextMenu, action 
 		return result
 	case renderedContextPasteMarkdown:
 		return state.pasteClipboardAsMarkdown()
+	case renderedContextPastePlain:
+		return pasteClipboardPlain(state)
 	case renderedContextCut:
 		result.ClipboardText = menu.markdown
 		event = app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteBackward}
@@ -472,13 +478,19 @@ func (state *model) performSourceContextAction(menu renderedContextMenu, action 
 	default:
 		return result
 	}
-	if _, err := state.onMarkdownSourceTextEvent(event); err != nil {
+	var err error
+	if current := state.session.Current(); current != nil && current.Kind == workspace.MarkdownKind {
+		_, err = state.onMarkdownSourceTextEvent(event)
+	} else {
+		_, err = handlePlainSourceTextEvent(state, event)
+	}
+	if err != nil {
 		state.message = err.Error()
 	}
 	return result
 }
 
-func (state *model) specialContextReplacement(context renderedContextMenu, inserted string) (string, bool) {
+func specialContextReplacement(state *model, context renderedContextMenu, inserted string) (string, bool) {
 	if !state.renderedContextMatches(context) || context.owner == nil {
 		return "", false
 	}
@@ -499,7 +511,7 @@ func (state *model) specialContextReplacement(context renderedContextMenu, inser
 			field := grid.fieldText(table.cell, value, state.session.Current().Newline())
 			return grid.source[:table.cell.Start] + field + grid.source[table.cell.End:], true
 		}
-		r := command.ReplaceTableCell([]byte(context.source), table.block, table.row, table.column, value, state.session.Current().Newline())
+		r := command.ReplaceTableTextRange([]byte(context.source), table.block, markdownedit.TablePoint{Row: table.row, Column: table.column, Offset: start}, markdownedit.TablePoint{Row: table.row, Column: table.column, Offset: end}, inserted, state.session.Current().Newline())
 		next, err = command.Apply([]byte(context.source), r.Patches), r.Err
 	case codeInputID:
 		code := &state.codeBlock
@@ -513,7 +525,7 @@ func (state *model) specialContextReplacement(context renderedContextMenu, inser
 	return string(next), err == nil
 }
 
-func (state *model) performSpecialContextAction(context renderedContextMenu, action int) gfx.EventResult {
+func performSpecialContextAction(state *model, context renderedContextMenu, action int) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: context.target}
 	if !state.renderedContextMatches(context) || context.owner == nil {
 		return result
@@ -521,7 +533,7 @@ func (state *model) performSpecialContextAction(context renderedContextMenu, act
 	if action == renderedContextSelectAll {
 		command := app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextSelectAll}
 		if context.target == tableInputID {
-			if !state.selectAllRenderedDocument() {
+			if !selectAllRenderedDocument(state) {
 				_, _ = state.onTableCellTextEvent(command)
 			}
 			if state.selection.active {
@@ -567,7 +579,7 @@ func (state *model) performSpecialContextAction(context renderedContextMenu, act
 	before := current.Text()
 	if context.target == tableInputID {
 		_, _ = state.onTableCellTextEvent(app.TextEvent{Kind: app.TextPaste, Text: inserted})
-		state.syncTableCell(current)
+		syncTableCell(state, current)
 	} else {
 		_, _ = state.onCodeBlockTextEvent(app.TextEvent{Kind: app.TextPaste, Text: inserted})
 		state.syncCodeBlock(current)
@@ -581,23 +593,23 @@ func (state *model) performSpecialContextAction(context renderedContextMenu, act
 // selectAllRenderedDocument turns a native "select all" from a single block
 // editor into a whole-document rendered selection. It reports false when the
 // command must stay with the block editor, such as during IME composition.
-func (state *model) selectAllRenderedDocument() bool {
-	return state.selectAllRenderedDocumentIf(true)
+func selectAllRenderedDocument(state *model) bool {
+	return selectAllRenderedDocumentIf(state, true)
 }
 
 // expandSelectAllRendered is the keyboard path: the first Select All selects
 // the current block through the native editor, and the next one, issued while
 // that block is already fully selected, widens to the whole document.
-func (state *model) expandSelectAllRendered(input *text.Editor) bool {
+func expandSelectAllRendered(state *model, input *text.Editor) bool {
 	if input == nil {
 		return false
 	}
 	count := input.RuneCount()
 	whole := input.Selection() == (text.Range{End: count})
-	return state.selectAllRenderedDocumentIf(whole && (count > 0 || len(state.parsed.Blocks) > 1))
+	return selectAllRenderedDocumentIf(state, whole && (count > 0 || len(state.parsed.Blocks) > 1))
 }
 
-func (state *model) selectAllRenderedDocumentIf(expand bool) bool {
+func selectAllRenderedDocumentIf(state *model, expand bool) bool {
 	if !expand {
 		return false
 	}
@@ -610,13 +622,13 @@ func (state *model) selectAllRenderedDocumentIf(expand bool) bool {
 	}
 	state.deactivateRenderedView(current)
 	state.table = tableEditor{}
-	state.selectAllRenderedFromContext()
+	selectAllRenderedFromContext(state)
 	state.focusRequest = renderedSelectionID
 	state.invalidator.Invalidate()
 	return true
 }
 
-func (state *model) selectAllRenderedFromContext() gfx.EventResult {
+func selectAllRenderedFromContext(state *model) gfx.EventResult {
 	if !state.flushCardDraft() {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
@@ -631,7 +643,7 @@ func (state *model) selectAllRenderedFromContext() gfx.EventResult {
 	}
 	last := len(state.parsed.Blocks) - 1
 	selection := renderedSelection{
-		active: true, documentID: current.ID, source: current.Text(),
+		active: true, wholeDocument: true, documentID: current.ID, source: current.Text(),
 		first: 0, last: last, firstOffset: 0, lastOffset: len(renderedPlain(&state.parsed, last)),
 		anchorIndex: 0, anchorOffset: 0, extentIndex: last,
 	}
@@ -641,7 +653,7 @@ func (state *model) selectAllRenderedFromContext() gfx.EventResult {
 	return result
 }
 
-func (state *model) renderedSelectionClipboard(key string) gfx.EventResult {
+func renderedSelectionClipboard(state *model, key string) gfx.EventResult {
 	selection := state.selection
 	current := state.session.Current()
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
@@ -682,7 +694,7 @@ func (state *model) renderedSelectionClipboard(key string) gfx.EventResult {
 
 // Read-only text projections can still run structural commands using their
 // parser-proven source range. Raw/unknown payloads stay atomic.
-func (state *model) contextBlockCommandSelection(menu renderedContextMenu) (editing.Selection, bool) {
+func contextBlockCommandSelection(state *model, menu renderedContextMenu) (editing.Selection, bool) {
 	if menu.target == richInputID {
 		return state.markdownCommandSelection(app.TextEvent{})
 	}

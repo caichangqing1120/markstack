@@ -25,9 +25,12 @@ func reconcileRenamedTabs(affected []renamedTab) error {
 	for _, tab := range affected {
 		original := tab.document.snapshot
 		next, err := workspace.LoadView(tab.path)
+		if original.EncodingExplicit {
+			next, err = workspace.LoadViewAs(tab.path, original.Encoding)
+		}
 		tab.document.Path, tab.document.Title = tab.path, filepath.Base(tab.path)
 		if err != nil || next.Preview != original.Preview || !bytes.Equal(next.Bytes, original.Bytes) || original.Preview && !original.Revision().SameFile(next.Revision()) {
-			tab.document.snapshot = workspace.Snapshot{Path: tab.path, BOM: original.BOM, Newline: original.Newline, Mode: original.Mode, Preview: original.Preview}
+			tab.document.snapshot = workspace.Snapshot{Path: tab.path, BOM: original.BOM, Newline: original.Newline, Mode: original.Mode, Preview: original.Preview, Encoding: original.Encoding, EncodingExplicit: original.EncodingExplicit}
 			tab.document.snapshotSHA256Done = false
 			tab.document.recoveryConflict = true
 			tab.document.recoveryExists = true

@@ -46,6 +46,9 @@ func (state *model) documentComposing(document *session.Document) bool {
 	if document.Kind == 0 {
 		return false
 	}
+	if part := state.selection.tableText; state.selection.active && state.selection.documentID == document.ID && part != nil && part.input != nil && part.input.CompositionActive() {
+		return true
+	}
 	if state.rich.active && state.rich.input != nil && state.rich.richComposing() {
 		return true
 	}
@@ -185,23 +188,62 @@ func (state *model) drainAutoSave() {
 			if document.Path != pending.path || !document.Dirty() || state.documentComposing(document) || document.Editor.CommittedString() != pending.source {
 				break
 			}
-			if err := state.session.Save(index, ""); err != nil {
-				writer.blocked[id] = pending.source
-				state.message = state.local("自动保存失败：", "Auto-save failed: ") + err.Error()
-			} else {
-				delete(writer.blocked, id)
-				state.media.commitPendingImageRenames(document.ID)
-				state.persistence.recordLocalSnapshotWithReason(document, session.SnapshotReasonAutoSave)
-				state.syncCoord().scheduleAutoSync()
-				if document == state.session.Current() {
-					state.message = state.local("已自动保存 ", "Auto-saved ") + document.Title
-				}
-			}
-			state.invalidator.Invalidate()
+			state.saveAutoDocument(index, document)
 			break
 		}
 	}
 	state.scheduleAutoSave()
+}
+
+func (state *model) autosaveOnBlur() {
+	if !state.preferences.AutoSaveOnBlur || state.session.Pending() != nil {
+		return
+	}
+	for index, document := range state.session.Tabs {
+		if document.Path == "" || document.ReadOnly() || state.documentComposing(document) {
+			continue
+		}
+		if document == state.session.Current() {
+			state.syncRendered(document)
+			state.syncCodeBlock(document)
+			syncTableCell(state, document)
+			if state.hasCommittedProjectionFor(document) {
+				state.message = state.local("编辑内容尚未写回原文，本次未保存", "The current edit could not be applied to source; it was not saved")
+				state.invalidator.Invalidate()
+				continue
+			}
+		}
+		if !document.Dirty() {
+			continue
+		}
+		source := document.Editor.CommittedString()
+		if recovered, ok := state.persistence.autoSave.recovered[document.ID]; ok && recovered == source {
+			continue
+		}
+		state.saveAutoDocument(index, document)
+	}
+}
+
+func (state *model) saveAutoDocument(index int, document *session.Document) {
+	writer := &state.persistence.autoSave
+	if err := state.session.Save(index, ""); err != nil {
+		if writer.blocked == nil {
+			writer.blocked = make(map[int]string)
+		}
+		writer.blocked[document.ID] = document.Editor.CommittedString()
+		state.message = state.local("自动保存失败：", "Auto-save failed: ") + err.Error()
+		state.noteEncodingSaveFailure(document, err)
+	} else {
+		delete(writer.pending, document.ID)
+		delete(writer.blocked, document.ID)
+		state.media.commitPendingImageRenames(document.ID)
+		state.persistence.recordLocalSnapshotWithReason(document, session.SnapshotReasonAutoSave)
+		state.syncCoord().scheduleAutoSync()
+		if document == state.session.Current() {
+			state.message = state.local("已自动保存 ", "Auto-saved ") + document.Title
+		}
+	}
+	state.invalidator.Invalidate()
 }
 
 func (state *persistenceState) cancelAutoSavePending() {

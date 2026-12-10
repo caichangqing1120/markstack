@@ -297,11 +297,17 @@ func (m menuBarController) inlineFormatMenuItems() []markdownMenuItem {
 		if cmdID == "" {
 			items = append(items,
 				reg.dropdownItemDisabled(inlineFormatItems.At(13), cmdIDFormatPasteAsMarkdown, disabled),
+				reg.dropdownItemDisabled(inlineFormatItems.At(14), cmdIDFormatPastePlain, !reg.canPastePlain()),
 				markdownMenuItem{},
 			)
 			continue
 		}
 		items = append(items, reg.dropdownItemDisabled(inlineFormatItems.At(index), cmdID, disabled))
+		if cmdID == cmdIDFormatHighlight {
+			for offset, color := range []commandID{cmdIDFormatForegroundColor, cmdIDFormatBackgroundColor, cmdIDFormatClearColors} {
+				items = append(items, reg.dropdownItemDisabled(inlineFormatItems.At(15+offset), color, !reg.canColorSelection()))
+			}
+		}
 	}
 	return items
 }
@@ -572,12 +578,12 @@ func (m menuBarController) paintInsertPopover(canvas *gfx.Canvas, palette colors
 		command formatCommand
 	}
 	entries := []insertEntry{
-		{formatTableTriggerID, icons.Table, "表格", "Table", "6×6 网格 ▸", formatTableTriggerID, 0},
+		{formatTableTriggerID, icons.Table, "表格", "Table", local("6×6 网格 ▸", "6×6 grid ▸"), formatTableTriggerID, 0},
 		{formatCodeBlockID, icons.SquareCode, "代码块", "Code block", "```", gfx.ID{}, cmdCodeBlock},
 		{formatImageID, icons.Image, "本地图片", "Local image", "PNG/JPG", gfx.ID{}, cmdImage},
 		{formatCalloutTriggerID, icons.Info, "警告框", "Callout", "[!NOTE] ▸", formatCalloutTriggerID, 0},
 		{formatMathBlockID, icons.Sigma, "数学公式", "Math block", "$$…$$", gfx.ID{}, cmdMathBlock},
-		{formatDiagramTriggerID, icons.Workflow, "Mermaid 图表", "Diagram", "6 种图表 ▸", formatDiagramTriggerID, 0},
+		{formatDiagramTriggerID, icons.Workflow, "Mermaid 图表", "Diagram", local("6 种图表 ▸", "6 chart types ▸"), formatDiagramTriggerID, 0},
 		{formatRuleID, icons.SeparatorHorizontal, "水平分割线", "Divider", "---", gfx.ID{}, cmdRule},
 		{formatTOCID, icons.ListTree, "内容目录", "TOC", "[TOC]", gfx.ID{}, cmdTOC},
 		{insertGridItems.At(0), icons.FileText, "YAML 属性", "Front Matter", "---", gfx.ID{}, cmdFrontMatter},

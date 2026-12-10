@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	topBarHeight    = 40
-	tabBarHeight    = 32
+	topBarHeight    = 44
+	tabBarHeight    = 36
 	documentTop     = topBarHeight + tabBarHeight
 	statusBarHeight = 26
 	previewTopInset = 46
@@ -53,7 +53,7 @@ var chromeTooltipOptions = components.TooltipOptions{
 func hasBlockingOverlay(state *model) bool {
 	return state.palette.query != nil || state.chrome.fileMenuOpen || state.chrome.appearanceOpen ||
 		state.chrome.statsOpen || state.chrome.docTitleMenuOpen || state.chrome.inPaperTOCPopover ||
-		state.gutter.menuOpen || state.tree.itemMenu.open ||
+		state.gutter.menuOpen || state.tree.itemMenu.open || state.chrome.selectionColor.open ||
 		state.tree.tabRename.open || !state.chrome.formatMenu.trigger.IsZero() ||
 		state.settingsOpen || state.persistence.recentOpen || state.panels.localHistory.open ||
 		state.sync.conflictModal.open || state.panels.presentation.open || state.panels.vaultHealth.open ||
@@ -70,7 +70,7 @@ func syncQuietChromeForTyping(state *model, canvas *gfx.Canvas) {
 	if _, clickPass := canvas.ClickTarget(); clickPass {
 		return
 	}
-	if hasBlockingOverlay(state) || state.mode == readMode {
+	if state.preferences.DisableQuietChrome || hasBlockingOverlay(state) || state.mode == readMode {
 		state.chrome.quietChrome = false
 		state.chrome.lastChromeWake = time.Time{}
 		return
@@ -96,7 +96,7 @@ func syncQuietChromeForTyping(state *model, canvas *gfx.Canvas) {
 }
 
 func quietChromePalette(state *model, palette colors) colors {
-	if !state.chrome.quietChrome || hasBlockingOverlay(state) || state.mode == readMode {
+	if state.preferences.DisableQuietChrome || !state.chrome.quietChrome || hasBlockingOverlay(state) || state.mode == readMode {
 		return palette
 	}
 	bg := palette.background
@@ -204,14 +204,14 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 			tSync := perfTraceStart()
 			state.syncRendered(current)
 			state.syncCodeBlock(current)
-			state.syncTableCell(current)
+			syncTableCell(state, current)
 			perfTracePhase("syncRendered", tSync, "")
 		}
 	} else {
 		state.codeBlock = codeBlockEditor{}
 		state.table = tableEditor{}
 	}
-	state.syncDocumentFind()
+	syncDocumentFind(state)
 	if eff := effectiveDarkMode(state); state.dark != eff {
 		state.dark = eff
 		state.applyNativeAppearance()
@@ -279,10 +279,10 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintSlashMenu(canvas, palette, docBounds)
 	state.paintWikiLinkPopup(canvas, palette, viewport)
 	state.paintHeadingToolbar(canvas, theme, palette, docBounds)
-	state.paintSelectionFormat(canvas, palette)
+	paintSelectionFormat(state, canvas, palette)
 	state.paintSourceLocation(canvas, palette, docBounds)
-	state.paintDocumentFind(canvas, theme, palette, docBounds)
-	state.paintProposalCard(canvas, palette, docBounds)
+	paintDocumentFind(state, canvas, theme, palette, docBounds)
+	state.paintProposalCard(canvas, palette, docBounds, viewport)
 	state.aiCtrl().paintAIGhostOverlay(canvas, palette, docBounds)
 	state.aiCtrl().paintAIBar(canvas, theme, palette, docBounds)
 	state.mcpCoord().paintPicker(canvas, palette, docBounds)
@@ -434,7 +434,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 	right := size.Width - trailing - 8
 	availW := right - left
 
-	controlWidth, controlHeight := float32(28), float32(26)
+	controlWidth, controlHeight := float32(30), float32(30)
 	gap, clusterGap := float32(4), float32(10)
 	iconSegW, labeledSegW := float32(30), float32(66)
 	if availW < 560 {
@@ -606,8 +606,8 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 		}
 	}
 
-	pillRect := ui.Rect{X: modeStart, Y: (topBarHeight - 28) / 2, Width: modePillW, Height: 28}
-	pillBg := palette.background.Mix(palette.well, 0.55)
+	pillRect := ui.Rect{X: modeStart, Y: (topBarHeight - 30) / 2, Width: modePillW, Height: 30}
+	pillBg := palette.background.Mix(palette.well, 0.35)
 	canvas.RoundedBorder(pillRect, radiusMD, 1, palette.border, pillBg)
 	segX := modeStart + modeInset
 	for _, control := range modes {
@@ -660,9 +660,9 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 	left = rightStart
 	iconButton(canvas, findDocumentID, icons.Search, "", state.keybindingHint(local("文内查找", "Find in document"), keybindings.SearchDocument), next(controlWidth), state.find.open, false, palette, func() {
 		if state.find.open {
-			state.focusRequest = state.closeDocumentFind()
+			state.focusRequest = closeDocumentFind(state)
 		} else {
-			state.openDocumentFind()
+			openDocumentFind(state)
 		}
 	})
 
@@ -723,6 +723,7 @@ var (
 	topExportBinderID        = controlTree.ID(page, "top-export-binder")
 	topExportImportCSVID     = controlTree.ID(page, "top-export-import-csv")
 	topExportPNGID           = controlTree.ID(page, "top-export-png")
+	topPrintPreviewID        = controlTree.ID(page, "top-print-preview")
 	topExportShareCardID     = controlTree.ID(page, "top-export-share-card")
 	topExportWeChatID        = controlTree.ID(page, "top-export-wechat")
 	topExportZhihuID         = controlTree.ID(page, "top-export-zhihu")
@@ -1070,6 +1071,7 @@ func (m menuBarController) buildTopExportMenuEntries() []fileMenuEntry {
 	reg := m.registry()
 	local := m.state.local
 	entries := []fileMenuEntry{
+		reg.fileEntry(topPrintPreviewID, cmdIDFilePrintPreview),
 		reg.fileEntry(topExportPNGID, cmdIDFileExportPNG),
 		reg.fileEntry(topExportShareCardID, cmdIDFileExportShareCard),
 		reg.fileEntry(topExportBinderID, cmdIDFileManuscriptBinder),
@@ -1332,6 +1334,7 @@ func (m menuBarController) buildFileMenuEntries() []fileMenuEntry {
 	reg := m.registry()
 	entries := []fileMenuEntry{
 		reg.fileEntry(menuNewID, cmdIDFileNew),
+		reg.fileEntry(controlTree.ID(page, "menu-new-window"), cmdIDFileNewWindow),
 		reg.fileEntry(menuDailyNoteID, cmdIDFileDailyNote),
 		{separator: true},
 		reg.fileEntry(openFileID, cmdIDFileOpen),
@@ -1342,6 +1345,8 @@ func (m menuBarController) buildFileMenuEntries() []fileMenuEntry {
 		reg.fileEntry(saveID, cmdIDFileSave),
 		reg.fileEntry(saveAsID, cmdIDFileSaveAs),
 		reg.fileEntry(menuHistoryID, cmdIDFileLocalHistory),
+		reg.fileEntry(controlTree.ID(page, "menu-document-encoding"), cmdIDFileEncoding),
+		reg.fileEntry(controlTree.ID(page, "menu-retry-backup"), cmdIDFileRetryBackup),
 		{separator: true},
 		reg.fileEntry(splitModeID, cmdIDViewSplit),
 		reg.fileEntry(mediaMenuID, cmdIDFileManageImages),

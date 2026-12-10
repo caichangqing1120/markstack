@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -892,9 +891,13 @@ func (d *VaultDaemon) drainDirty(ctx context.Context) {
 		}
 		d.fsReads.Add(1)
 		rawBytes, readErr := rootHandle.ReadFile(relOS)
-		hasNUL := readErr == nil && bytes.IndexByte(rawBytes, 0) >= 0
-		if readErr != nil || hasNUL {
-			if existed && (hasNUL || errors.Is(readErr, os.ErrNotExist)) {
+		var decoded DecodedText
+		decodeErr := readErr
+		if readErr == nil {
+			decoded, decodeErr = DecodeText(rawBytes)
+		}
+		if decodeErr != nil {
+			if existed && (readErr == nil || errors.Is(readErr, os.ErrNotExist)) {
 				curBytes = max(0, curBytes-prev.size)
 				curTokens = max(0, curTokens-prev.tokens)
 				curNotes = max(0, curNotes-1)
@@ -903,7 +906,7 @@ func (d *VaultDaemon) drainDirty(ctx context.Context) {
 			}
 			continue
 		}
-		clean := bytes.TrimPrefix(rawBytes, utf8BOM)
+		clean := []byte(decoded.Text)
 		includeTokens := max(0, curBytes-prev.size) < maxTokBytes && max(0, curTokens-prev.tokens) < maxTokEntries
 		entry := buildVaultNoteEntryWithOptions(d.root, relSlash, name, info.Size(), mtime, clean, includeTokens)
 		entryToks := entryTokenCount(entry)
@@ -1124,7 +1127,12 @@ func (d *VaultDaemon) syncBatchedLocked(ctx context.Context, batchSize int) erro
 		}
 		d.fsReads.Add(1)
 		rawBytes, readErr := rootHandle.ReadFile(cand.rel)
-		if readErr != nil || bytes.IndexByte(rawBytes, 0) >= 0 {
+		var decoded DecodedText
+		decodeErr := readErr
+		if readErr == nil {
+			decoded, decodeErr = DecodeText(rawBytes)
+		}
+		if decodeErr != nil {
 			if existed {
 				curBytes = max(0, curBytes-prev.size)
 				curTokens = max(0, curTokens-prev.tokens)
@@ -1133,7 +1141,7 @@ func (d *VaultDaemon) syncBatchedLocked(ctx context.Context, batchSize int) erro
 			continue
 		}
 		seen[cand.relSlash] = true
-		clean := bytes.TrimPrefix(rawBytes, utf8BOM)
+		clean := []byte(decoded.Text)
 		includeTokens := max(0, curBytes-prev.size) < maxTokBytes && max(0, curTokens-prev.tokens) < maxTokEntries
 		entry := buildVaultNoteEntryWithOptions(d.root, cand.relSlash, cand.name, info.Size(), mtime, clean, includeTokens)
 		entryToks := entryTokenCount(entry)

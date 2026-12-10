@@ -133,7 +133,14 @@ func paintSelectionCapsuleSurface(canvas *gfx.Canvas, palette colors, box ui.Rec
 	canvas.Block(box)
 }
 
-func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
+func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
+	if state.mode == readMode {
+		paintReadingSelectionBubble(state, canvas, palette)
+		return
+	}
+	if paintSelectionColor(state, canvas, palette) {
+		return
+	}
 	bubbleShown := false
 	defer func() {
 		if !bubbleShown {
@@ -171,6 +178,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 	var selection text.Range
 	var anchor, clip ui.Rect
 	var selTop, selBottom float32
+	firstRow, lastRow := -1, -1
 	var ok bool
 	switch focus {
 	case sourceID:
@@ -183,7 +191,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		}
 		value := current.Text()
 		selected := strings.TrimSpace(value[byteOffsetOfRune(value, selection.Start):byteOffsetOfRune(value, selection.End)])
-		if selected == "" || strings.ContainsAny(selected, "\r\n") {
+		if selected == "" {
 			return
 		}
 		clip = state.sourceRect
@@ -203,6 +211,7 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 			return
 		}
 		clip = state.previewRect
+		firstRow, lastRow = rich.index, rich.index
 		value := rich.input.String()
 		loRune, hiRune := min(selection.Start, selection.End), max(selection.Start, selection.End)
 		startCaret, startOK := rich.caretBoundsAt(byteOffsetOfRune(value, loRune), false)
@@ -233,6 +242,22 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		case endOK:
 			anchor, ok = endCaret, true
 			selTop, selBottom = anchor.Y, anchor.Y+anchor.Height
+		}
+	case renderedSelectionID:
+		if state.mode != renderedMode || !state.selection.active || state.selection.tableText != nil {
+			return
+		}
+		if _, _, supported := selectionColorSourceSelection(state); !supported {
+			return
+		}
+		clip = state.previewRect
+		anchor, ok = renderedFormatSelectionAnchor(state, canvas)
+		selTop, selBottom = anchor.Y, anchor.Y+anchor.Height
+		firstRow, lastRow = state.selection.first, state.selection.last
+		if lastRow >= 0 && lastRow < len(state.preview.blocks) {
+			if caret, valid := state.preview.blocks[lastRow].view.CaretAt(state.selection.lastOffset); valid {
+				selBottom = max(selBottom, caret.Y+caret.Height)
+			}
 		}
 	case tableInputID:
 		if state.mode != renderedMode || !state.table.active || state.table.input == nil || !state.ai.aiEnabled() {
@@ -292,7 +317,12 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 		}
 	}
 
-	inlineCount := len(selectionFormatOptions)
+	_, _, colorsSupported := selectionColorSourceSelection(state)
+	colorCount := 0
+	if colorsSupported {
+		colorCount = 2
+	}
+	inlineCount := len(selectionFormatOptions) + colorCount
 	headingCount := 0
 	if showHeadings {
 		headingCount = len(selectionHeadingOptions)
@@ -320,8 +350,8 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 	x := max(clip.X+4, min(anchor.X-totalW/2, clip.X+clip.Width-totalW-4))
 	baseY := selTop - height - 6
 	coveringEditor := false
-	if focus == richInputID && state.rich.index > 0 && state.rich.index < len(state.preview.blocks) {
-		previous := &state.preview.blocks[state.rich.index-1]
+	if firstRow > 0 && firstRow < len(state.preview.blocks) {
+		previous := &state.preview.blocks[firstRow-1]
 		bottom := clip.Y + previewTopInset - state.previewScroll + previous.top + previous.height
 		coveringEditor = baseY < bottom && (previous.kind == markdown.Code || previous.kind == markdown.Table || previous.card.label != "")
 	}
@@ -332,8 +362,8 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 	if baseY+height > clip.Y+clip.Height {
 		return
 	}
-	if focus == richInputID && state.rich.index+1 < len(state.preview.blocks) {
-		next := &state.preview.blocks[state.rich.index+1]
+	if lastRow >= 0 && lastRow+1 < len(state.preview.blocks) {
+		next := &state.preview.blocks[lastRow+1]
 		nextTop := clip.Y + previewTopInset - state.previewScroll + next.top
 		if baseY+height > nextTop && (next.kind == markdown.Code || next.kind == markdown.Table || next.card.label != "") {
 			return
@@ -442,6 +472,32 @@ func (state *model) paintSelectionFormat(canvas *gfx.Canvas, palette colors) {
 			canvas.AfterPaint(func() { state.runFormat(cmd) })
 		}
 	}
+	for index := 0; index < colorCount; index++ {
+		cursorX += gapW
+		bounds := ui.Rect{X: cursorX, Y: btnY, Width: btnW, Height: btnH}
+		cursorX += btnW
+		label, icon := state.local("文字颜色", "Text color"), icons.Type
+		if index == 1 {
+			label, icon = state.local("背景颜色", "Background color"), icons.Highlighter
+		}
+		id := selectionColorButtons.At(index)
+		if canvas.Hovered() == id {
+			canvas.Rounded(bounds, radiusSM, palette.hover)
+		}
+		canvas.DrawIcon(icon, ui.Rect{X: bounds.X + (bounds.Width-15)/2, Y: bounds.Y + (bounds.Height-15)/2, Width: 15, Height: 15}, palette.inkSecondary)
+		canvas.Fill(ui.Rect{X: bounds.X + 6, Y: bounds.Y + bounds.Height - 3, Width: max(1, bounds.Width-12), Height: 2}, palette.accent)
+		canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+		if canvas.Clicked(id) {
+			background := index == 1
+			canvas.AfterPaint(func() {
+				if background {
+					openBackgroundColor(state)
+				} else {
+					openForegroundColor(state)
+				}
+			})
+		}
+	}
 
 	if showAI {
 		canvas.Fill(ui.Rect{X: cursorX + (divW-1)/2, Y: y + 10, Width: 1, Height: 18}, palette.border)
@@ -536,7 +592,7 @@ func (state *model) paintAISelectionMenu(canvas *gfx.Canvas, palette colors, cli
 	}
 }
 
-func (state *model) wrapSourceSelection(current *session.Document, selection text.Range, marker, destination string) bool {
+func wrapSourceSelection(state *model, current *session.Document, selection text.Range, marker, destination string) bool {
 	source := current.Text()
 	start, end := byteOffsetOfRune(source, selection.Start), byteOffsetOfRune(source, selection.End)
 	selected := source[start:end]

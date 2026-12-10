@@ -26,11 +26,7 @@ func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string,
 		toastZH:        "已导出 HTML",
 		toastEN:        "Exported HTML",
 		render: func(current *session.Document, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
-			opts := exporthtml.Options{
-				BodyFont:         state.preferences.BodyFont,
-				CJKVisualSpacing: state.preferences.CJKVisualSpacing,
-				PunctCompression: state.preferences.EffectivePunctCompression(),
-			}
+			opts := htmlOutputOptions(state)
 			var (
 				data []byte
 				err  error

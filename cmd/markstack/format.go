@@ -205,13 +205,13 @@ func (state *model) paintLinkInput(canvas *gfx.Canvas, theme ui.Theme, palette c
 	value := state.chrome.linkEditor.String()
 	focused := canvas.Focused() == linkInputID
 	components.PaintInput(canvas, inputTheme, field, components.InputSnapshot{
-		ID: linkInputID, Label: "链接地址", Value: value, Placeholder: "https://",
+		ID: linkInputID, Label: state.local("链接地址", "Link address"), Value: value, Placeholder: "https://",
 		Focused: focused, PlatformEditing: focused && value != "", ShowCaret: focused && value == "",
 	})
-	labeledButton(canvas, linkCancelID, "×", "取消链接", ui.Rect{X: field.X + field.Width + 6, Y: field.Y + 1, Width: 26, Height: 26}, false, palette, func() {
+	labeledButton(canvas, linkCancelID, "×", state.local("取消链接", "Cancel link"), ui.Rect{X: field.X + field.Width + 6, Y: field.Y + 1, Width: 26, Height: 26}, false, palette, func() {
 		state.dismissLinkEditor()
 	})
-	paintStyledButton(canvas, linkApplyID, "", "应用链接", icons.Check, ui.Rect{X: field.X + field.Width + 36, Y: field.Y + 1, Width: 26, Height: 26}, btnPrimary, false, false, palette, state.applyLinkBlock)
+	paintStyledButton(canvas, linkApplyID, "", state.local("应用链接", "Apply link"), icons.Check, ui.Rect{X: field.X + field.Width + 36, Y: field.Y + 1, Width: 26, Height: 26}, btnPrimary, false, false, palette, state.applyLinkBlock)
 	canvas.PopLayer()
 }
 
@@ -241,13 +241,13 @@ func (state *model) applyLinkBlock() {
 	current := state.session.Current()
 	destination := strings.TrimSpace(state.chrome.linkEditor.String())
 	if !markdownedit.SafeLinkURL(destination) {
-		state.message = "仅支持安全的 http(s) 或 mailto 链接"
+		state.message = state.local("仅支持安全的 http(s) 或 mailto 链接", "Only safe http(s) or mailto links are supported")
 		return
 	}
 	if link := state.sourceLink; link.document != nil {
 		if link.html {
 			if link.document != current || link.source != current.Text() {
-				state.message = "HTML 原文已变化；请重新选择链接"
+				state.message = state.local("HTML 原文已变化；请重新选择链接", "The HTML source changed; select the link again")
 				return
 			}
 			if e := state.applyHTMLCommand(htmlcommand.SetHTMLLink([]byte(link.source), link.htmlBlock, link.selection.Start, link.selection.End, destination, current.Newline())); e != nil {
@@ -269,6 +269,13 @@ func (state *model) applyLinkBlock() {
 				state.dismissLinkEditor()
 				return
 			}
+			if (state.mode == editMode || state.mode == splitMode) && link.selection.Start != link.selection.End {
+				sel := editing.TextSelection(byteOffsetOfRune(link.source, link.selection.Start), byteOffsetOfRune(link.source, link.selection.End))
+				result := command.SetLink([]byte(link.source), sel, destination, current.Newline())
+				state.dismissLinkEditor()
+				commitInlineSelectionResult(state, sel, sourceID, result)
+				return
+			}
 			if link.context != nil {
 				start, end := byteOffsetOfRune(link.source, link.selection.Start), byteOffsetOfRune(link.source, link.selection.End)
 				value := link.source[start:end]
@@ -285,7 +292,7 @@ func (state *model) applyLinkBlock() {
 				state.commitFormat(context, start, end, value, start+len(value), context.start, context.block.Kind, -1)
 				return
 			}
-			state.wrapSourceSelection(current, link.selection, "", destination)
+			wrapSourceSelection(state, current, link.selection, "", destination)
 		}
 		state.dismissLinkEditor()
 		return

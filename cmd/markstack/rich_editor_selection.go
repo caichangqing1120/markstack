@@ -42,7 +42,7 @@ func (rich *renderedEditor) outsideStandaloneLink(point ui.Point, offset int) bo
 		return false
 	}
 	caret, ok := rich.caretBoundsAt(offset, false)
-	textEnd := rich.wrapCache.x + rich.wrapCanvas.TextWidthStyle(rich.wrapCache.inlineSpans[0].Text, renderedSpanStyle(rich.wrapCache.inlineSpans[0], rich.wrapSize))
+	textEnd := rich.wrapCache.x + rich.wrapCanvas.TextWidthStyle(rich.wrapCache.inlineSpans[0].Text, renderedSpanStyle(rich.wrapCache.inlineSpans[0], rich.wrapSize, rich.face))
 	return ok && point.Y >= caret.Y && point.Y < caret.Y+caret.Height &&
 		point.X > max(caret.X, textEnd)+2 && point.X <= caret.X+rich.wrapSize*2
 }
@@ -78,7 +78,7 @@ func (rich *renderedEditor) SelectionContains(point gfx.Point, startByte, endByt
 		if endByte <= row.Start || startByte >= row.End {
 			continue
 		}
-		for _, span := range rich.wrapCanvas.TextSelection(nil, value[row.Start:row.End], rich.wrapSize, rich.wrapCache.weight,
+		for _, span := range rich.wrapCanvas.TextSelectionStyle(nil, value[row.Start:row.End], rich.wrapTextStyle(),
 			max(startByte, row.Start)-row.Start, min(endByte, row.End)-row.Start) {
 			bounds := gfx.Rect{
 				X: rich.wrapCache.x + rich.rowOffset(rowIndex) + span.X, Y: rich.wrapCache.y + float32(rowIndex)*rich.wrapCache.lineHeight,
@@ -158,7 +158,7 @@ func (rich *renderedEditor) offsetAt(point ui.Point) (int, bool) {
 		position := point.X - rich.wrapCache.x
 		offset := 0
 		for _, span := range rich.wrapCache.inlineSpans {
-			style := renderedSpanStyle(span, rich.wrapSize)
+			style := renderedSpanStyle(span, rich.wrapSize, rich.face)
 			width := rich.wrapCanvas.TextWidthStyle(span.Text, style)
 			if position <= width {
 				return offset + rich.wrapCanvas.TextOffsetAtStyle(span.Text, style, position), true
@@ -174,7 +174,7 @@ func (rich *renderedEditor) offsetAt(point ui.Point) (int, bool) {
 	rowIndex := max(0, min(int((point.Y-rich.wrapCache.y)/rich.wrapCache.lineHeight), len(rich.wrapCache.rows)-1))
 	row := rich.wrapCache.rows[rowIndex]
 	value := rich.input.String()
-	return row.Start + rich.wrapCanvas.TextOffsetAt(value[row.Start:row.End], rich.wrapSize, rich.wrapCache.weight, point.X-rich.wrapCache.x-rich.rowOffset(rowIndex)), true
+	return row.Start + rich.wrapCanvas.TextOffsetAtStyle(value[row.Start:row.End], rich.wrapTextStyle(), point.X-rich.wrapCache.x-rich.rowOffset(rowIndex)), true
 }
 
 func (rich *renderedEditor) CaretBounds() (ui.Rect, bool) {
@@ -212,7 +212,7 @@ func (rich *renderedEditor) caretBoundsAt(offset int, upstream bool) (ui.Rect, b
 		x := rich.wrapCache.x
 		for _, span := range rich.wrapCache.inlineSpans {
 			end := min(caret, len(span.Text))
-			x += rich.wrapCanvas.TextWidthStyle(span.Text[:end], renderedSpanStyle(span, rich.wrapSize))
+			x += rich.wrapCanvas.TextWidthStyle(span.Text[:end], renderedSpanStyle(span, rich.wrapSize, rich.face))
 			caret -= end
 		}
 		return ui.Rect{X: x, Y: rich.wrapCache.y, Width: 1, Height: height}, true
@@ -230,7 +230,7 @@ func (rich *renderedEditor) caretBoundsAt(offset int, upstream bool) (ui.Rect, b
 		return ui.Rect{}, false
 	}
 	position := min(offset, row.End)
-	x := rich.wrapCache.x + rich.rowOffset(index) + rich.wrapCanvas.TextCaret(value[row.Start:row.End], rich.wrapSize, rich.wrapCache.weight, position-row.Start)
+	x := rich.wrapCache.x + rich.rowOffset(index) + rich.wrapCanvas.TextCaretStyle(value[row.Start:row.End], rich.wrapTextStyle(), position-row.Start)
 	return ui.Rect{X: x, Y: rich.wrapCache.y + float32(index)*rich.wrapCache.lineHeight, Width: 1, Height: height}, true
 }
 
@@ -256,6 +256,9 @@ func (rich *renderedEditor) upstreamAt(point ui.Point, offset int) bool {
 }
 
 type renderedSelection struct {
+	tableText       *tableTextSelection
+	tableDrag       *tableSelectionDrag
+	wholeDocument   bool
 	sourceSelection markdownedit.Selection
 	locator         *markdownedit.Locator
 	projection      []markdownedit.Span
@@ -409,6 +412,10 @@ func (selection *renderedSelection) refresh(document *markdown.Document, blocks 
 	for i, r := range document.Blocks {
 		selection.projection[i] = markdownedit.Span{Start: r.Start, End: r.End}
 	}
+	if selection.refreshTableText(document, blocks, mapping) {
+		return
+	}
+	selection.tableText = nil
 
 	point := func(index, offset int, upstream bool) int {
 		if index < 0 || index >= len(document.Blocks) {

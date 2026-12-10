@@ -13,6 +13,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	htmlnode "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -20,6 +21,8 @@ import (
 	"markstack/internal/codehighlight"
 	"markstack/internal/exporthtml"
 	"markstack/internal/exportpdf"
+	"markstack/internal/imagecodec"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/vectorrender"
 )
@@ -82,7 +85,7 @@ const (
 	cardPad       = 36.0
 	contentWidth  = logicalWidth - 2*outerPad - 2*cardPad
 	maxPNGHeight  = 16384
-	maxImageInput = 8 << 20
+	maxImageInput = imagecodec.MaxBytes
 	maxOutput     = 32 << 20
 
 	// MaxLogicalHeight is the maximum logical-pixel height (8192px, or 16384px at 2x scale)
@@ -103,7 +106,11 @@ type RenderResult struct {
 // formatted text, CJK/ASCII glyphs, syntax-highlighted code blocks, tables,
 // Mermaid/math vectors, and local raster images.
 func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
-	res, err := RenderMarkdownResult(source, loadImage)
+	return RenderMarkdownWithOptions(source, loadImage, Options{})
+}
+
+func RenderMarkdownWithOptions(source []byte, loadImage func(string) ([]byte, error), options Options) ([]byte, error) {
+	res, err := RenderMarkdownResultWithOptions(source, loadImage, options)
 	if err != nil {
 		return nil, err
 	}
@@ -113,10 +120,46 @@ func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]by
 // RenderMarkdownResult behaves like RenderMarkdown and additionally reports
 // unclamped/rendered logical heights and whether output was clamped at MaxLogicalHeight.
 func RenderMarkdownResult(source []byte, loadImage func(string) ([]byte, error)) (RenderResult, error) {
+	return RenderMarkdownResultWithOptions(source, loadImage, Options{})
+}
+
+func RenderMarkdownResultWithOptions(source []byte, loadImage func(string) ([]byte, error), options Options) (RenderResult, error) {
 	fragment, vectors, err := exporthtml.MarkdownFragmentWithVectors(source)
 	if err != nil {
 		return RenderResult{}, err
 	}
+	return renderPNGFragment(fragment, vectors, loadImage, options, true)
+}
+
+func RenderRichHTML(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
+	return RenderRichHTMLWithOptions(source, loadImage, Options{})
+}
+
+func RenderRichHTMLWithOptions(source []byte, loadImage func(string) ([]byte, error), options Options) ([]byte, error) {
+	result, err := RenderRichHTMLResultWithOptions(source, loadImage, options)
+	return result.PNG, err
+}
+
+func RenderRichHTMLResult(source []byte, loadImage func(string) ([]byte, error)) (RenderResult, error) {
+	return RenderRichHTMLResultWithOptions(source, loadImage, Options{})
+}
+
+func RenderRichHTMLResultWithOptions(source []byte, loadImage func(string) ([]byte, error), options Options) (RenderResult, error) {
+	if len(source) > 16<<20 {
+		return RenderResult{}, ErrTooLarge
+	}
+	if !utf8.Valid(source) {
+		return RenderResult{}, errors.New("PNG export requires UTF-8")
+	}
+	return renderPNGFragment(source, nil, loadImage, options, false)
+}
+
+func renderPNGFragment(fragment []byte, vectors []exporthtml.Vector, loadImage func(string) ([]byte, error), options Options, markdown bool) (RenderResult, error) {
+	column, bodySize, lineHeight, err := snapshotGeometry(options.Theme, contentWidth)
+	if err != nil {
+		return RenderResult{}, err
+	}
+	width := column + 2*outerPad + 2*cardPad
 	parseCtx := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
 	nodes, err := htmlnode.ParseFragment(bytes.NewReader(fragment), parseCtx)
 	if err != nil {
@@ -126,37 +169,41 @@ func RenderMarkdownResult(source []byte, loadImage func(string) ([]byte, error))
 	for _, n := range nodes {
 		root.AppendChild(n)
 	}
+	if markdown {
+		exporthtml.NormalizePublicationFootnoteBacklinks(root)
+	}
 
 	r := &pngRenderer{
 		vectors:   vectors,
 		loadImage: loadImage,
 		images:    make(map[string]image.Image),
-		pal:       defaultCardPalette(),
-		y:         outerPad + cardPad,
+		pal:       snapshotPalette(options.Theme, defaultCardPalette()),
+		bodySize:  bodySize, bodyLineHeight: lineHeight,
+		y: outerPad + cardPad,
 	}
 	// Pass 1: measure height
-	r.renderBlocks(root, outerPad+cardPad, contentWidth, "", color.NRGBA{}, 0)
+	r.renderBlocks(root, outerPad+cardPad, column, "", color.NRGBA{}, 0)
 	cardBottom := max(r.y+cardPad, outerPad+cardPad*2+40)
 	unclampedLogicalH := cardBottom + outerPad
 	truncated := unclampedLogicalH > MaxLogicalHeight
 	totalLogicalH := min(unclampedLogicalH, MaxLogicalHeight)
 
-	pxW := int(math.Ceil(logicalWidth * pngScale))
+	pxW := int(math.Ceil(width * pngScale))
 	pxH := min(maxPNGHeight, max(120, int(math.Ceil(totalLogicalH*pngScale))))
 	img := image.NewNRGBA(image.Rect(0, 0, pxW, pxH))
-	fillSolid(img, colBackdrop)
+	fillSolid(img, r.pal.backdrop)
 
 	cardX := outerPad * pngScale
 	cardY := outerPad * pngScale
-	cardW := (logicalWidth - 2*outerPad) * pngScale
+	cardW := (width - 2*outerPad) * pngScale
 	cardH := float64(pxH) - 2*outerPad*pngScale
-	vectorrender.FillRoundedRect(img, cardX-1, cardY-1, cardW+2, cardH+2, 15*pngScale, colCardBorder)
-	vectorrender.FillRoundedRect(img, cardX, cardY, cardW, cardH, 14*pngScale, colCardBg)
+	vectorrender.FillRoundedRect(img, cardX-1, cardY-1, cardW+2, cardH+2, 15*pngScale, r.pal.cardBorder)
+	vectorrender.FillRoundedRect(img, cardX, cardY, cardW, cardH, 14*pngScale, r.pal.cardBg)
 
 	// Pass 2: draw onto img
 	r.img = img
 	r.y = outerPad + cardPad
-	r.renderBlocks(root, outerPad+cardPad, contentWidth, "", color.NRGBA{}, 0)
+	r.renderBlocks(root, outerPad+cardPad, column, "", color.NRGBA{}, 0)
 
 	var out bytes.Buffer
 	if err := png.Encode(&out, img); err != nil {
@@ -174,23 +221,31 @@ func RenderMarkdownResult(source []byte, loadImage func(string) ([]byte, error))
 }
 
 type pngRenderer struct {
-	img       *image.NRGBA
-	vectors   []exporthtml.Vector
-	loadImage func(string) ([]byte, error)
-	images    map[string]image.Image
-	pal       cardPalette
-	y         float64
+	bodySize, bodyLineHeight float64
+	img                      *image.NRGBA
+	vectors                  []exporthtml.Vector
+	loadImage                func(string) ([]byte, error)
+	images                   map[string]image.Image
+	pal                      cardPalette
+	y                        float64
 }
 
 func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPrefix string, barColor color.NRGBA, depth int) {
 	if parent == nil {
 		return
 	}
+	bodySize, lineHeight := r.bodySize, r.bodyLineHeight
+	if bodySize == 0 {
+		bodySize = 14.5
+	}
+	if lineHeight == 0 {
+		lineHeight = 23
+	}
 	for n := parent.FirstChild; n != nil; n = n.NextSibling {
 		if n.Type == htmlnode.TextNode {
 			text := strings.TrimSpace(n.Data)
 			if text != "" {
-				r.drawWrappedParagraph(x, w, 14.5, 23, r.pal.ink, text)
+				r.drawWrappedParagraph(x, w, bodySize, lineHeight, r.pal.ink, text)
 				r.y += 10
 			}
 			continue
@@ -206,7 +261,7 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 		}
 		switch n.DataAtom {
 		case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
-			size := headingFontSize(n.DataAtom)
+			size := headingFontSize(n.DataAtom) * bodySize / 14.5
 			text := r.inlineText(n)
 			if listPrefix == "\x00task" && n == firstElementChild(parent) {
 				text = trimLeadingTaskCheckboxText(text)
@@ -234,6 +289,9 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 				r.drawImageNode(imgNode, x, w)
 				continue
 			}
+			if r.drawMixedMedia(n, x, w, bodySize, lineHeight, r.pal.ink) {
+				continue
+			}
 			text := r.inlineText(n)
 			if listPrefix == "\x00task" && n == firstElementChild(parent) {
 				text = trimLeadingTaskCheckboxText(text)
@@ -243,7 +301,7 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 				if barColor.A > 0 && attrVal(n, "class") == "callout-title" {
 					titleColor = barColor
 				}
-				r.drawWrappedParagraph(x, w, 14.5, 23, titleColor, text)
+				r.drawWrappedParagraph(x, w, bodySize, lineHeight, titleColor, text)
 				r.y += 10
 			}
 		case atom.Blockquote:
@@ -289,15 +347,18 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 					itemStart := r.y
 					r.drawText(x+2, itemStart+15, 14, r.pal.muted, bullet)
 					if isSimpleInlineListItem(item) {
+						if r.drawMixedMedia(item, x+bulletIndent, max(80, w-bulletIndent), bodySize, lineHeight, r.pal.ink) {
+							continue
+						}
 						text := r.inlineText(item)
 						if isTask {
 							text = trimLeadingTaskCheckboxText(text)
 						}
 						if text != "" {
-							r.drawWrappedParagraph(x+bulletIndent, max(80, w-bulletIndent), 14.5, 23, r.pal.ink, text)
+							r.drawWrappedParagraph(x+bulletIndent, max(80, w-bulletIndent), bodySize, lineHeight, r.pal.ink, text)
 							r.y += 6
 						} else {
-							r.y += 23
+							r.y += lineHeight
 						}
 					} else {
 						nextPrefix := bullet
@@ -329,7 +390,7 @@ func (r *pngRenderer) renderBlocks(parent *htmlnode.Node, x, w float64, listPref
 						}
 					}
 				}
-				r.drawWrappedParagraph(x, w, 14.5, 23, r.pal.ink, marker+text)
+				r.drawWrappedParagraph(x, w, bodySize, lineHeight, r.pal.ink, marker+text)
 				r.y += 6
 			}
 		case atom.Img:
@@ -516,10 +577,8 @@ func (r *pngRenderer) drawImageNode(node *htmlnode.Node, x, w float64) {
 		data, err := r.loadImage(src)
 		if err != nil || len(data) == 0 || len(data) > maxImageInput {
 			r.images[src] = nil
-		} else if cfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(data)); cfgErr != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 8192 || cfg.Height > 8192 || cfg.Width > (24<<20)/cfg.Height {
-			r.images[src] = nil
 		} else {
-			img, _, err := image.Decode(bytes.NewReader(data))
+			img, _, err := imagecodec.Decode(data)
 			if err == nil {
 				r.images[src] = img
 				decoded = img
@@ -536,10 +595,15 @@ func (r *pngRenderer) drawImageNode(node *htmlnode.Node, x, w float64) {
 		return
 	}
 	sw, sh := float64(decoded.Bounds().Dx()), float64(decoded.Bounds().Dy())
-	fit := min(1.0, w/sw)
-	drawW := sw * fit
-	drawH := sh * fit
+	attrs := markdownmedia.ReadAttributes(attrVal(node, "title"), attrVal(node, "width"), attrVal(node, "align"))
+	drawW := attrs.DisplayWidth(sw, w)
+	drawH := sh * drawW / sw
 	drawX := x + max(0, (w-drawW)/2)
+	if attrs.Align == "left" {
+		drawX = x
+	} else if attrs.Align == "right" {
+		drawX = x + max(0, w-drawW)
+	}
 	if r.img != nil {
 		dstX0 := int(math.Round(drawX * pngScale))
 		dstY0 := int(math.Round(r.y * pngScale))
@@ -558,7 +622,15 @@ func (r *pngRenderer) drawImageNode(node *htmlnode.Node, x, w float64) {
 				if px < 0 || px >= r.img.Bounds().Dx() {
 					continue
 				}
-				r.img.Set(px, py, decoded.At(sx, sy))
+				pixel := decoded.At(sx, sy)
+				red, green, blue, alpha := pixel.RGBA()
+				if alpha == 0xffff {
+					r.img.Set(px, py, pixel)
+				} else if alpha > 0 {
+					background := r.img.NRGBAAt(px, py)
+					remain := uint32(0xffff) - alpha
+					r.img.SetNRGBA(px, py, color.NRGBA{R: uint8((red + uint32(background.R)*257*remain/0xffff) >> 8), G: uint8((green + uint32(background.G)*257*remain/0xffff) >> 8), B: uint8((blue + uint32(background.B)*257*remain/0xffff) >> 8), A: 255})
+				}
 			}
 		}
 	}

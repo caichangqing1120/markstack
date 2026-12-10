@@ -14,7 +14,6 @@ import (
 	"sort"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -31,6 +30,8 @@ type ReferenceFile struct {
 	Relative string
 	Info     os.FileInfo
 	Source   []byte
+	Text     []byte
+	Encoding TextEncoding
 }
 
 func ScanReferenceFiles(ctx context.Context, directory string, audit bool, visit func(ReferenceFile) error) (incomplete bool, err error) {
@@ -111,11 +112,14 @@ func ScanReferenceFiles(ctx context.Context, directory string, audit bool, visit
 						return err
 					}
 					bytesLeft -= int64(len(raw))
-					if !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+					decoded, decodeErr := DecodeText(raw)
+					if decodeErr != nil {
 						incomplete = true
 						continue
 					}
 					file.Source = raw
+					file.Text = []byte(decoded.Text)
+					file.Encoding = decoded.Encoding
 				}
 				if err := visit(file); err != nil {
 					return err
@@ -220,7 +224,7 @@ func Backlinks(ctx context.Context, root, target string) ([]Backlink, bool, erro
 	var links []Backlink
 	incomplete, err := ScanReferenceFiles(ctx, root, false, func(file ReferenceFile) error {
 		wikiIdx.Add(file.Relative)
-		source := bytes.TrimPrefix(file.Source, utf8BOM)
+		source := file.Text
 		var fingerprint [sha256.Size]byte
 		hasFingerprint := false
 		fileFingerprint := func() [sha256.Size]byte {

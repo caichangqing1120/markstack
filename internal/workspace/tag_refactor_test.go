@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,8 +23,13 @@ func TestPlanTagRenamePreservesBOMAndCRLF(t *testing.T) {
 	if err != nil || len(changes) != 2 {
 		t.Fatalf("PlanTagRename got %d changes, err=%v", len(changes), err)
 	}
-	if !strings.HasPrefix(changes[0].Proposed, "\xef\xbb\xbf") || !strings.Contains(changes[0].Proposed, "\r\n") {
-		t.Fatalf("BOM or CRLF lost in a.md: %q", changes[0].Proposed)
+	snapshot, err := Load(filepath.Join(root, "a.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := snapshot.EncodePatches(changes[0].Patches)
+	if err != nil || !bytes.HasPrefix(raw, utf8BOM) || !strings.Contains(changes[0].Proposed, "\r\n") || strings.HasPrefix(changes[0].Proposed, "\ufeff") {
+		t.Fatalf("BOM or CRLF lost in a.md: %q encoded=%x err=%v", changes[0].Proposed, raw, err)
 	}
 	if !strings.Contains(changes[0].Proposed, "tags: [published, golang]") ||
 		!strings.Contains(changes[0].Proposed, "正文包含 #published 与 `#draft` 代码。") {

@@ -16,8 +16,15 @@ require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/dlclark/regexp2/v2 v2.2.1 // indirect
 	github.com/dsnet/compress v0.0.0-20171208185109-cc9eb1d7ad76 // indirect
+	github.com/fyne-io/oksvg v0.2.0
 	github.com/gabstv/go-bsdiff v1.0.5 // indirect
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
+	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef
+	golang.org/x/image v0.48.0
+	golang.org/x/text v0.44.0
 )
 
 tool github.com/vivaui/viva/cmd/viva
+
+replace github.com/vivaui/viva => github.com/caichangqing1120/viva v0.6.1-0.20261210172450-f6bb12843c83

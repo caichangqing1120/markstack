@@ -9,6 +9,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"markstack/internal/workspace"
 )
 
 func TestRenderedPasteInlineMarkdownIntoEmptyDocument(t *testing.T) {
@@ -217,9 +218,12 @@ func TestRenderedPasteRejectsCRLFExpansionBeyondDocumentLimit(t *testing.T) {
 	if current.Newline() != "\r\n" || !state.rich.active || !state.rich.virtual {
 		t.Fatal("fixture did not retain empty CRLF rendered editor")
 	}
-	fragment := "# Heading\n" + strings.Repeat("A\n", 7<<20)
+	fragment := "# Heading\n" + strings.Repeat("A\n", workspace.MaxDocumentSize/3+1)
 	if !current.FitsSavedSize(len(fragment)) {
 		t.Fatal("fixture exceeds the limit before CRLF expansion")
+	}
+	if current.FitsSavedSize(len(strings.ReplaceAll(fragment, "\n", "\r\n"))) {
+		t.Fatal("fixture does not exceed the limit after CRLF expansion")
 	}
 	if _, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextPaste, Text: fragment}); err != nil {
 		t.Fatal(err)

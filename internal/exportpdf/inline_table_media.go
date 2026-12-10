@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"markstack/internal/cjktype"
 	"markstack/internal/editorcore"
+	"markstack/internal/markdownmedia"
 	"net/url"
 	"strings"
 	"unicode"
@@ -423,11 +424,17 @@ func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inl
 		printer.pdf.Rect(printer.pdf.GetX(), printer.pdf.GetY(), width, height, "F")
 	} else if style.code {
 		r, g, b = 80, 90, 97
-		printer.pdf.SetFillColor(243, 245, 246)
+		if printer.theme != nil {
+			r, g, b = rgb(printer.theme.Text)
+		}
+		printer.pdf.SetFillColor(printer.outputColor("code", 0xf3f5f6))
 		printer.pdf.Rect(printer.pdf.GetX(), printer.pdf.GetY(), width, height, "F")
 	}
 	if style.link != "" {
-		r, g, b = 32, 119, 154
+		r, g, b = printer.outputColor("accent", 0x20779a)
+	}
+	if style.highlight && printer.theme != nil {
+		r, g, b = 41, 50, 56
 	}
 	if style.hasColor || style.color != ([3]uint8{}) {
 		r, g, b = int(style.color[0]), int(style.color[1]), int(style.color[2])
@@ -669,7 +676,7 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 				}
 				imageY := y + 2 + entry.textHeight
 				for _, image := range entry.images {
-					printer.pdf.ImageOptions(image.name, x+2, imageY, image.width, image.height, false, image.options, 0, "")
+					printer.pdf.ImageOptions(image.name, image.alignedX(x+2, width-4), imageY, image.width, image.height, false, image.options, 0, "")
 					imageY += image.height + 2
 				}
 			}
@@ -686,10 +693,10 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 }
 
 func (printer *pageRenderer) drawTableCellFrame(x, y, width, height float64, header bool) {
-	printer.pdf.SetDrawColor(220, 226, 230)
+	printer.pdf.SetDrawColor(printer.outputColor("rule", 0xdce2e6))
 	printer.pdf.SetLineWidth(0.2)
 	if header {
-		printer.pdf.SetFillColor(243, 245, 246)
+		printer.pdf.SetFillColor(printer.outputColor("tableHead", 0xf3f5f6))
 		printer.pdf.Rect(x, y, width, height, "FD")
 		return
 	}
@@ -779,7 +786,7 @@ func (printer *pageRenderer) drawSplitTableRow(cells []tableCell, width float64,
 			}
 			for i := imgIdx[c]; i < nextImg[c]; i++ {
 				img := entry.images[i]
-				printer.pdf.ImageOptions(img.name, x+2, curY, img.width, img.height, false, img.options, 0, "")
+				printer.pdf.ImageOptions(img.name, img.alignedX(x+2, width-4), curY, img.width, img.height, false, img.options, 0, "")
 				curY += img.height + 2
 			}
 			lineIdx[c] = nextLine[c]
@@ -809,14 +816,25 @@ func (printer *pageRenderer) prepareImage(node *htmlnode.Node, maxWidth, maxHeig
 	if maxWidth <= 0 || maxHeight <= 0 {
 		return preparedImage{}, ErrLayout
 	}
-	var source string
+	var source, title, width, align string
 	for _, attribute := range node.Attr {
-		if attribute.Key == "src" {
+		switch attribute.Key {
+		case "src":
 			source = attribute.Val
+		case "title":
+			title = attribute.Val
+		case "width":
+			width = attribute.Val
+		case "align":
+			align = attribute.Val
 		}
 	}
+	var attrs markdownmedia.ImageAttrs
+	if title != "" || width != "" || align != "" {
+		attrs = markdownmedia.ReadAttributes(title, width, align)
+	}
 	if registered, ok := printer.adam7Images[source]; ok {
-		return registered.fit(maxWidth, maxHeight), nil
+		return registered.fitAttrs(maxWidth, maxHeight, attrs), nil
 	}
 	parts := strings.SplitN(source, ",", 2)
 	if len(parts) != 2 || !strings.HasPrefix(parts[0], "data:image/") || !strings.HasSuffix(parts[0], ";base64") || len(parts[1]) > 12<<20 {
@@ -863,17 +881,21 @@ func (printer *pageRenderer) prepareImage(node *htmlnode.Node, maxWidth, maxHeig
 		}
 		printer.adam7Images[source] = registered
 	}
-	return registered.fit(maxWidth, maxHeight), nil
+	return registered.fitAttrs(maxWidth, maxHeight, attrs), nil
 }
 
 func (registered registeredImage) fit(maxWidth, maxHeight float64) preparedImage {
-	width := min(maxWidth, float64(registered.size.X)*0.2646)
+	return registered.fitAttrs(maxWidth, maxHeight, markdownmedia.ImageAttrs{})
+}
+
+func (registered registeredImage) fitAttrs(maxWidth, maxHeight float64, attrs markdownmedia.ImageAttrs) preparedImage {
+	width := attrs.DisplayWidth(float64(registered.size.X), maxWidth/.2646) * .2646
 	height := width * float64(registered.size.Y) / float64(registered.size.X)
 	if height > maxHeight {
 		height = maxHeight
 		width = height * float64(registered.size.X) / float64(registered.size.Y)
 	}
-	return preparedImage{name: registered.name, width: width, height: height, options: registered.options}
+	return preparedImage{name: registered.name, width: width, height: height, options: registered.options, align: attrs.Align}
 }
 
 func prepareAdam7Pixels(decoded image.Image) (image.Image, error) {
@@ -908,7 +930,7 @@ func (printer *pageRenderer) image(node *htmlnode.Node) error {
 	if printer.pdf.GetY()+prepared.height+4 > printer.bottom() {
 		printer.pdf.AddPage()
 	}
-	printer.pdf.ImageOptions(prepared.name, printer.contentX(), printer.pdf.GetY(), prepared.width, prepared.height, false, prepared.options, 0, "")
+	printer.pdf.ImageOptions(prepared.name, prepared.alignedX(printer.contentX(), printer.contentWidth()), printer.pdf.GetY(), prepared.width, prepared.height, false, prepared.options, 0, "")
 	printer.pdf.SetY(printer.pdf.GetY() + prepared.height + 4)
 	return printer.pdf.Error()
 }

@@ -14,7 +14,7 @@ import (
 
 func (state *model) shortcutContext(target gfx.ID) keybindings.Context {
 	context := keybindings.ContextGlobal
-	if target == sourceID && state.sourceIndentAvailable() {
+	if target == sourceID && sourceIndentAvailable(state) {
 		context = keybindings.ContextSource
 	} else if state.mode == renderedMode && target == htmlInputID && (state.html.active || state.html.atomic) {
 		context = keybindings.ContextHTML
@@ -85,7 +85,7 @@ func isFocusedSettingsTextInput(state *model, target gfx.ID) bool {
 	if state.settings.section == settingsShortcuts && state.settings.capturing != keybindings.None {
 		return false
 	}
-	if target == settingsSearchID {
+	if target == settingsSearchID || target == fontPickerSearchID && state.settings.fontPicker.open {
 		return true
 	}
 	if state.settings.section == settingsImageHost && state.imageHost.form != nil && state.imageHost.form.fields[target] != nil {
@@ -174,6 +174,9 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true}
 	}
 	if state.settingsOpen {
+		if result := state.onFontPickerKey(event); result.Handled {
+			return result
+		}
 		if isFocusedSettingsTextInput(state, event.Target) && allowsTextInputEditingEvent(event) {
 			return gfx.EventResult{}
 		}
@@ -257,6 +260,11 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 	}
 	switch action {
+	case keybindings.PastePlain:
+		if !isDocumentEditorTarget(event.Target) && event.Target != renderedSelectionID {
+			return gfx.EventResult{}
+		}
+		return pasteClipboardPlain(state)
 	case keybindings.SourceIndentSelection, keybindings.SourceOutdent,
 		keybindings.ListIndent, keybindings.ListOutdent,
 		keybindings.CodeIndent, keybindings.CodeOutdent,
@@ -348,10 +356,10 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		return state.selectFencedCode()
 	}
 	if event.Target == tableInputID && action == keybindings.TableMore {
-		return state.toggleTableMore()
+		return toggleTableMore(state)
 	}
 	if event.Target == tableInputID && action >= keybindings.TableRowAbove && action <= keybindings.TableDelete {
-		return state.applyTableAction(markdownedit.TableAction(action-keybindings.TableRowAbove), false)
+		return applyTableAction(state, markdownedit.TableAction(action-keybindings.TableRowAbove), false)
 	}
 	if result := state.onFormatShortcut(event, action); result.Handled {
 		return result
@@ -394,7 +402,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 	}
 	if action == keybindings.SearchDocument {
-		state.openDocumentFind()
+		openDocumentFind(state)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: findInputID}
 	}
 	if action == keybindings.SearchWorkspace {
@@ -402,7 +410,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: workspaceQueryID}
 	}
 	if state.mode == renderedMode && state.selection.active && event.Target != aiInputID && event.Target != aiChatInputID && modifiers == primary && (key == "c" || key == "x" || key == "v") {
-		return state.renderedSelectionClipboard(key)
+		return renderedSelectionClipboard(state, key)
 	}
 	if event.Target == richInputID && state.mode == renderedMode && state.rich.active && !state.chrome.linkOpen && !state.find.open && !state.selection.active && action == keybindings.SlashOpen {
 		if state.refuseComposingFormat() {
@@ -467,10 +475,10 @@ func (state *model) onContextTabShortcut(event gfx.KeyEvent, action keybindings.
 	}
 	switch action {
 	case keybindings.SourceIndentSelection, keybindings.SourceOutdent:
-		if event.Target == sourceID && state.sourceIndentAvailable() {
+		if event.Target == sourceID && sourceIndentAvailable(state) {
 			selection := state.session.Current().Editor.Selection()
 			if selection.Start != selection.End || action == keybindings.SourceOutdent {
-				state.indentSource(action == keybindings.SourceOutdent)
+				indentSource(state, action == keybindings.SourceOutdent)
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
 			}
 		}
@@ -502,7 +510,7 @@ func (state *model) onContextTabShortcut(event gfx.KeyEvent, action keybindings.
 		}
 	case keybindings.TableCellNext, keybindings.TableCellPrevious:
 		if event.Target == tableInputID && state.mode == renderedMode && state.table.active {
-			return state.navigateTableCell(action == keybindings.TableCellPrevious)
+			return navigateTableCell(state, action == keybindings.TableCellPrevious)
 		}
 	case keybindings.HTMLTableCellNext, keybindings.HTMLTableCellPrevious:
 		if event.Target == htmlInputID && state.mode == renderedMode && state.html.active {

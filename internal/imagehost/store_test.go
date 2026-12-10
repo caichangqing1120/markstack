@@ -8,12 +8,15 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"markstack/internal/secrets"
 )
 
 func TestConfigStorePrivateRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "private", "imagehost.json")
 	t.Setenv("MARKSTACK_IMAGEHOST_PATH", path)
 	store, err := DefaultStore()
+	store.Secrets = secrets.NewMemory()
 	if err != nil || store.Path != path {
 		t.Fatalf("override: %v, %v", store, err)
 	}
@@ -21,6 +24,7 @@ func TestConfigStorePrivateRoundTrip(t *testing.T) {
 		t.Fatalf("missing file should use defaults: %v", err)
 	}
 	cfg := DefaultConfig()
+	cfg.CredentialMode = secrets.ModePrivate
 	cfg.Mode = ModeHTTP
 	cfg.HTTP.Endpoint = "https://upload.example"
 	cfg.HTTP.Headers = map[string]string{"Authorization": "Bearer example-header"}
@@ -49,7 +53,7 @@ func TestConfigStoreRejectsUnsafeOrCorruptFile(t *testing.T) {
 	if err := os.Chmod(directory, 0700); err != nil {
 		t.Fatal(err)
 	}
-	store := ConfigStore{Path: filepath.Join(directory, "imagehost.json")}
+	store := ConfigStore{Path: filepath.Join(directory, "imagehost.json"), Secrets: secrets.NewMemory()}
 	target := filepath.Join(directory, "original")
 	const original = "private JSON data"
 	if err := os.WriteFile(target, []byte(original), 0600); err != nil {
@@ -91,7 +95,7 @@ func TestConfigStoreDefaultsPathStyleWhenOmitted(t *testing.T) {
 	if err := os.Mkdir(directory, 0700); err != nil {
 		t.Fatal(err)
 	}
-	store := ConfigStore{Path: filepath.Join(directory, "imagehost.json")}
+	store := ConfigStore{Path: filepath.Join(directory, "imagehost.json"), Secrets: secrets.NewMemory()}
 	data := []byte(`{"mode":"s3","s3":{"endpoint":"http://localhost:9000","bucket":"bucket","accessKeyID":"test-id","secretAccessKey":"test-key"}}`)
 	if err := os.WriteFile(store.Path, data, 0600); err != nil {
 		t.Fatal(err)

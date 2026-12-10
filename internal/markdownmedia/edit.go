@@ -3,6 +3,7 @@ package markdownmedia
 import (
 	"bytes"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -11,13 +12,16 @@ import (
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
+	"golang.org/x/net/html"
 )
 
 const widthTitle = "markstack-width="
 
 type ImageReference struct {
 	Start, End, LabelEnd, DestinationStart, DestinationEnd int
-	Destination, Title                                     string
+	Destination, Title, Alt                                string
+	HTML                                                   bool
+	RawHTML                                                string
 }
 
 type Patch struct {
@@ -57,7 +61,20 @@ func newOffsetImageParser() goldmark.Markdown {
 func ImageReferences(source []byte) []ImageReference {
 	root := offsetImageParser.Parser().Parse(text.NewReader(source))
 	var references []ImageReference
+	var inertHTML []string
 	_ = ast.Walk(root, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if entering {
+			switch raw := node.(type) {
+			case *ast.RawHTML:
+				if raw.Segments.Len() > 0 {
+					references = appendHTMLImageReferences(references, source, raw.Segments.At(0).Start, raw.Segments.At(raw.Segments.Len()-1).Stop, &inertHTML)
+				}
+			case *ast.HTMLBlock:
+				if raw.Lines().Len() > 0 {
+					references = appendHTMLImageReferences(references, source, raw.Lines().At(0).Start, raw.Lines().At(raw.Lines().Len()-1).Stop, &inertHTML)
+				}
+			}
+		}
 		image, imageOK := node.(*ast.Image)
 		if !entering || !imageOK {
 			return ast.WalkContinue, nil
@@ -68,7 +85,7 @@ func ImageReferences(source []byte) []ImageReference {
 		if !ok || start < 0 || start >= labelEnd || labelEnd > end || end > len(source) {
 			return ast.WalkContinue, nil
 		}
-		ref := ImageReference{Start: start, End: end, LabelEnd: labelEnd, Destination: string(image.Destination), Title: string(image.Title)}
+		ref := ImageReference{Start: start, End: end, LabelEnd: labelEnd, Destination: string(image.Destination), Title: string(image.Title), Alt: html.UnescapeString(string(image.Text(source)))}
 		if image.Reference == nil && labelEnd < end && source[labelEnd] == '(' {
 			remaining := source[labelEnd+1 : end]
 			trimmed := bytes.TrimLeft(remaining, " \t\r\n")
@@ -83,10 +100,22 @@ func ImageReferences(source []byte) []ImageReference {
 		references = append(references, ref)
 		return ast.WalkContinue, nil
 	})
+	sort.Slice(references, func(i, j int) bool { return references[i].Start < references[j].Start })
 	return references
 }
 
 func (ref ImageReference) Rename(destination string) Patch {
+	if ref.HTML {
+		reader := html.NewTokenizer(strings.NewReader(ref.RawHTML))
+		reader.Next()
+		token := reader.Token()
+		for index := range token.Attr {
+			if token.Attr[index].Key == "src" {
+				token.Attr[index].Val = destination
+			}
+		}
+		return Patch{Start: ref.Start, End: ref.End, Text: token.String()}
+	}
 	if ref.DestinationEnd > ref.DestinationStart {
 		return Patch{Start: ref.DestinationStart, End: ref.DestinationEnd, Text: destination}
 	}
@@ -104,6 +133,12 @@ func WidthPercent(title string) int {
 }
 
 func (ref ImageReference) SetWidth(source string, percent int) Patch {
+	if ref.HTML {
+		attrs := ref.Attributes(source)
+		attrs.WidthPx, attrs.WidthPercent = 0, percent
+		patch, _ := ref.SetAttributes(source, attrs)
+		return patch
+	}
 	title := ref.Title
 	marker := ""
 	for _, value := range []int{50, 75, 100} {

@@ -21,22 +21,23 @@ var (
 )
 
 type referencePaneState struct {
-	open       bool
-	path       string
-	title      string
-	source     string
-	scroll     float32
-	extent     float32
-	rect       ui.Rect
-	bodyRect   ui.Rect
-	parsed     markdown.Document
-	preview    previewView
-	layoutHash string
-	layoutW    float32
-	layoutSize float32
-	layoutDark bool
-	layoutFont string
-	layoutThm  string
+	open        bool
+	path        string
+	title       string
+	source      string
+	scroll      float32
+	extent      float32
+	rect        ui.Rect
+	bodyRect    ui.Rect
+	parsed      markdown.Document
+	preview     previewView
+	layoutHash  string
+	layoutW     float32
+	layoutSize  float32
+	layoutDark  bool
+	layoutFont  string
+	layoutThm   string
+	layoutFonts fontLayoutIdentity
 }
 
 func (state *model) pinCurrentToReferencePane() {
@@ -196,22 +197,23 @@ func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palet
 	readSize := state.readingSize()
 	lineH := state.markdownBodyLineHeight(readSize)
 	expandedSrc := state.expandPathTransclusions(rp.path, rp.source)
-	if rp.layoutHash != expandedSrc || rp.layoutW != colW || rp.layoutSize != readSize || rp.layoutDark != state.dark || rp.layoutFont != state.preferences.BodyFont || rp.layoutThm != state.preferences.ReadingTheme {
+	fonts := state.fontLayoutIdentity(canvas)
+	if rp.layoutHash != expandedSrc || rp.layoutW != colW || rp.layoutSize != readSize || rp.layoutDark != state.dark || rp.layoutFont != state.preferences.BodyFont || rp.layoutThm != state.preferences.ReadingTheme || rp.layoutFonts != fonts || rp.preview.hooks.locale != string(state.effectiveLocale()) {
 		rp.preview.formulas, rp.preview.displayMath = parseTechnicalMarkdown(&rp.parsed, expandedSrc, true)
 		rp.preview.night = state.dark
 		rp.preview.readingTheme = state.preferences.ReadingTheme
 		rp.preview.mode = readMode
 		rp.preview.source = expandedSrc
 		rp.preview.topOffset = 0
-		rp.preview.Layout(canvas, components.MarkdownStyle{
-			Size: readSize, LineHeight: lineH, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns,
-		}, &rp.parsed, colW, nil, nil, nil)
+		rp.preview.hooks.local, rp.preview.hooks.locale = state.local, string(state.effectiveLocale())
+		rp.preview.Layout(canvas, state.markdownStyle(readSize, lineH), &rp.parsed, colW, nil, nil, nil)
 		rp.layoutHash = expandedSrc
 		rp.layoutW = colW
 		rp.layoutSize = readSize
 		rp.layoutDark = state.dark
 		rp.layoutFont = state.preferences.BodyFont
 		rp.layoutThm = state.preferences.ReadingTheme
+		rp.layoutFonts = fonts
 	}
 
 	totalH := rp.preview.Height() + 36

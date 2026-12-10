@@ -20,7 +20,7 @@ func TestPreferencesStoreDefaultsAndPrivateRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "private", "settings.json")
 	store := PreferencesStore{Path: path}
 	defaultState, err := store.Load()
-	if err != nil || defaultState != (Preferences{Version: CurrentPreferencesVersion, HideFormatBar: true, SourceSize: 16, ReadingSize: 16, LineSpacing: "standard", EditorWidth: "standard", ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"}) {
+	if err != nil || defaultState != (Preferences{Version: CurrentPreferencesVersion, HideFormatBar: true, SourceSize: 16, ReadingSize: 16, LineSpacing: "standard", EditorWidth: "standard", ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard", TableAutoWidth: true, CodeTabSize: 4}) {
 		t.Fatalf("missing preferences=%+v, %v", defaultState, err)
 	}
 	next := Preferences{Version: CurrentPreferencesVersion, Dark: true, SourceSize: 20, ReadingSize: 18, LineSpacing: "relaxed", EditorWidth: "wide", ReadingTheme: "soft", Language: "en", UITextSize: "large", ShowTabNumbers: true, AutoCheckUpdates: true, AutoUpdate: true, UpdateChannel: "beta", PDFHeader: true, PDFFooter: true, PDFPreset: "compact"}

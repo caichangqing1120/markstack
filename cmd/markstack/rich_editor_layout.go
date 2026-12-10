@@ -24,17 +24,17 @@ func (rich *renderedEditor) paintTextRows(canvas *gfx.Canvas, bounds ui.Rect, in
 		shift := rich.rowOffset(rowIndex)
 		lineBounds := ui.Rect{X: bounds.X + shift, Y: bounds.Y + float32(rowIndex)*rich.wrapCache.lineHeight, Width: bounds.Width - shift, Height: rich.wrapCache.lineHeight}
 		if end > line.Start && start < line.End {
-			for _, span := range canvas.TextSelection(nil, value[line.Start:line.End], rich.wrapSize, rich.wrapCache.weight, max(start, line.Start)-line.Start, min(end, line.End)-line.Start) {
+			for _, span := range canvas.TextSelectionStyle(nil, value[line.Start:line.End], rich.wrapTextStyle(), max(start, line.Start)-line.Start, min(end, line.End)-line.Start) {
 				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y, Width: span.Width, Height: min(rich.wrapCache.lineHeight, rich.wrapSize*1.4)}, selectionColor)
 			}
 		}
 		if rich.revealState.active != nil {
 			rich.paintRevealRow(canvas, line, lineBounds, ink, rich.revealState.muted)
 		} else {
-			canvas.Label(value[line.Start:line.End], lineBounds, gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapCache.weight, Color: ink})
+			canvas.Label(value[line.Start:line.End], lineBounds, gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapCache.weight, Color: ink, Face: rich.face})
 		}
 		if markedStart < line.End && markedEnd > line.Start {
-			for _, span := range canvas.TextSelection(nil, value[line.Start:line.End], rich.wrapSize, rich.wrapCache.weight, max(markedStart, line.Start)-line.Start, min(markedEnd, line.End)-line.Start) {
+			for _, span := range canvas.TextSelectionStyle(nil, value[line.Start:line.End], rich.wrapTextStyle(), max(markedStart, line.Start)-line.Start, min(markedEnd, line.End)-line.Start) {
 				canvas.Fill(ui.Rect{X: lineBounds.X + span.X, Y: lineBounds.Y + rich.wrapCache.lineHeight - 2, Width: span.Width, Height: 1}, ink)
 			}
 		}
@@ -46,12 +46,19 @@ func (rich *renderedEditor) paintTextRows(canvas *gfx.Canvas, bounds ui.Rect, in
 	}
 }
 
-func renderedSpanStyle(span markdown.Span, size float32) gfx.TextStyle {
+func renderedSpanStyle(span markdown.Span, size float32, face ...gfx.FontFace) gfx.TextStyle {
 	style := gfx.TextStyle{Size: size, Weight: gfx.WeightRegular, Italic: span.Style&markdown.Italic != 0}
+	if len(face) != 0 {
+		style.Face = face[0]
+	}
 	if span.Style&markdown.Bold != 0 {
 		style.Weight = gfx.WeightSemibold
 	}
 	return style
+}
+
+func (rich *renderedEditor) wrapTextStyle() gfx.TextStyle {
+	return gfx.TextStyle{Size: rich.wrapSize, Weight: rich.wrapCache.weight, Face: rich.face}
 }
 
 func (rich *renderedEditor) moveVisualEdge(event gfx.KeyEvent) bool {
@@ -168,7 +175,7 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 		goal = rich.wrapCache.goalX
 	}
 	next := rich.wrapCache.rows[target]
-	offset := next.Start + rich.wrapCanvas.TextOffsetAt(value[next.Start:next.End], rich.wrapSize, rich.wrapCache.weight, goal-rich.rowOffset(target))
+	offset := next.Start + rich.wrapCanvas.TextOffsetAtStyle(value[next.Start:next.End], rich.wrapTextStyle(), goal-rich.rowOffset(target))
 	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
 	upstream := target+1 < len(rich.wrapCache.rows) && rich.wrapCache.rows[target+1].Start == offset && offset == next.End
 	rich.caretByte, rich.caretState.upstream, rich.caretState.fromPointer = offset, upstream, false
@@ -220,6 +227,7 @@ func (state *model) virtualParagraphTop() float32 {
 }
 
 func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
+	state.rich.face, state.rich.codeFace, state.rich.codeFontSize = state.bodyFace(), state.codeFace(), float32(state.preferences.CodeSize)
 	if state.rich.revealState.active != nil {
 		state.refreshInlineReveal()
 	}
@@ -272,7 +280,14 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	defer canvas.Unclip()
 	if state.selection.active {
 		selectionBounds := ui.Rect{X: bounds.X + 5, Y: bounds.Y, Width: max(0, bounds.Width-10), Height: bounds.Height}
-		canvas.HitWithOptions(renderedSelectionID, selectionBounds, "渲染选区", gfx.HitOptions{Role: gfx.RoleButton, Selected: true})
+		options := gfx.HitOptions{Role: gfx.RoleButton, Selected: true}
+		if state.selection.tableText != nil {
+			paintTableSelectionDraft(state, canvas, palette)
+			options.Role, options.Cursor, options.Multiline, options.HideNativeOverlays = gfx.RoleTextField, gfx.PointerCursorText, true, true
+			options.Value = state.selection.visible
+			options.TextBounds = state.selection.tableText.native.Bounds
+		}
+		canvas.HitWithOptions(renderedSelectionID, selectionBounds, state.local("渲染选区", "Rendered selection"), options)
 	}
 	findCursor := 0
 	first := state.preview.firstVisible(bounds.Y - y)
@@ -287,10 +302,18 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			_, lineHeight = markdownHeadingGeometry(state.parsed.Blocks[index].Level, state.dark, baseSize)
 		}
 		if state.selection.placeExtent && index == state.selection.extentIndex {
-			if mapping[index] >= 0 {
+			if layout.kind == markdown.Table {
+				offset := layout.table.readingOffsetAt(canvas, ui.Point{X: state.selection.clickX, Y: state.selection.clickY}, x, row.Y)
+				if state.selection.anchorIndex == state.selection.first {
+					state.selection.lastOffset = offset
+				} else {
+					state.selection.firstOffset = offset
+				}
+				state.selection.refresh(&state.parsed, blocks, mapping)
+			} else if mapping[index] >= 0 {
 				value := blocks[mapping[index]].Visible
 				textX, fontSize, weight := renderedTextGeometry(&state.parsed, index, row, state.dark, baseSize)
-				offset := canvas.TextOffsetAt(value, fontSize, weight, state.selection.clickX-textX)
+				offset := canvas.TextOffsetAtStyle(value, gfx.TextStyle{Size: fontSize, Weight: weight, Face: state.bodyFace()}, state.selection.clickX-textX)
 				if placed, ok := layout.view.OffsetAt(ui.Point{X: state.selection.clickX, Y: state.selection.clickY}); ok {
 					offset = placed
 				}
@@ -315,8 +338,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				editor.Height = layout.editorHeight
 				previewY := row.Y + editor.Height + 8
 				if layout.vector.Width > 0 {
-					left := row.X + (row.Width-float32(layout.vector.Width)*layout.vectorScale)/2
-					paintVector(canvas, layout.vector, left, previewY, layout.vectorScale, bounds, appearance, palette.ink)
+					paintTechnicalVector(canvas, layout, row.X, previewY, bounds, appearance, palette.ink, ui.Color{})
 				} else {
 					body := state.parsed.Blocks[index].Text
 					if state.codeBlock.input != nil {
@@ -361,7 +383,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			}
 		}
 		if layout.kind == markdown.Table {
-			state.paintTableCellHits(canvas, palette, index, layout.tableCellBase, x, y, layout)
+			paintTableCellHits(state, canvas, palette, index, layout.tableCellBase, x, y, layout)
 			continue
 		}
 		_, _, sourceSelected := state.selection.projectedRange(index, len(renderedPlain(&state.parsed, index)))
@@ -403,7 +425,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				if layout.quoted {
 					markerColor = palette.muted
 				}
-				paintMarkdownListMarker(canvas, state.parsed.Blocks[index].Number, textX, row.Y, baseSize, lineHeight, markerColor)
+				paintMarkdownListMarker(canvas, state.parsed.Blocks[index].Number, textX, row.Y, baseSize, lineHeight, markerColor, state.bodyFace())
 			}
 			if block.Kind == markdownedit.Quote && !state.activeMixedSpan() {
 				canvas.Fill(ui.Rect{X: row.X + 2, Y: row.Y, Width: 3, Height: inputBounds.Height}, appearance.quoteBar)
@@ -427,11 +449,11 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.rich.wrapped = false
 			state.rich.wrapCache.offsets = state.rich.wrapCache.offsets[:0]
 			if !state.rich.wrapCache.mixed {
-				state.rich.wrapCache.rows = canvas.WrapRows(state.rich.wrapCache.rows[:0], value, fontSize, weight, inputBounds.Width)
+				state.rich.wrapCache.rows = canvas.WrapRowsStyle(state.rich.wrapCache.rows[:0], value, gfx.TextStyle{Size: fontSize, Weight: weight, Face: state.rich.face}, inputBounds.Width)
 				state.rich.wrapped = len(state.rich.wrapCache.rows) > 1
 				if layout.kind == markdown.Heading && index < len(state.preview.centeredHeadings) && state.preview.centeredHeadings[index] && layout.centerX == 0 {
 					for _, wrapped := range state.rich.wrapCache.rows {
-						width := canvas.TextWidthWeight(value[wrapped.Start:wrapped.End], fontSize, weight)
+						width := canvas.TextWidthStyle(value[wrapped.Start:wrapped.End], gfx.TextStyle{Size: fontSize, Weight: weight, Face: state.rich.face})
 						state.rich.wrapCache.offsets = append(state.rich.wrapCache.offsets, max(0, (inputBounds.Width-width)/2))
 					}
 				}
@@ -451,7 +473,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				state.rich.markers.layout.technicalOrigin = ui.Point{X: inputBounds.X, Y: inputBounds.Y}
 			}
 			if state.rich.caretState.placeDragAnchor {
-				offset := canvas.TextOffsetAt(value, fontSize, weight, state.rich.caretState.dragAnchorX-inputBounds.X)
+				offset := canvas.TextOffsetAtStyle(value, gfx.TextStyle{Size: fontSize, Weight: weight, Face: state.rich.face}, state.rich.caretState.dragAnchorX-inputBounds.X)
 				if state.rich.wrapped || state.rich.wrapCache.mixed {
 					offset, _ = state.rich.OffsetAt(ui.Point{X: state.rich.caretState.dragAnchorX, Y: state.rich.caretState.dragAnchorY})
 				}
@@ -459,7 +481,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				state.rich.caretState.placeDragAnchor = false
 			}
 			if state.rich.placeCaret {
-				offset := canvas.TextOffsetAt(value, fontSize, weight, state.rich.clickX-inputBounds.X)
+				offset := canvas.TextOffsetAtStyle(value, gfx.TextStyle{Size: fontSize, Weight: weight, Face: state.rich.face}, state.rich.clickX-inputBounds.X)
 				if state.rich.wrapped || state.rich.wrapCache.mixed {
 					offset, _ = state.rich.OffsetAt(ui.Point{X: state.rich.clickX, Y: state.rich.clickY})
 				}
@@ -482,9 +504,9 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			if composingConfirmation {
 				canvas.PushFocusScope(confirmScope)
 			}
-			canvas.HitWithOptions(richInputID, inputBounds, "渲染块编辑器", gfx.HitOptions{
+			canvas.HitWithOptions(richInputID, inputBounds, state.local("渲染块编辑器", "Rendered block editor"), gfx.HitOptions{
 				Role: gfx.RoleTextField, Value: value, TextBounds: bounds,
-				TextSize: fontSize, TextWeight: weight, TextColor: ui.Color{}, NavigationKeys: true,
+				TextSize: fontSize, TextWeight: weight, TextFace: state.rich.face, TextColor: ui.Color{}, NavigationKeys: true,
 				Multiline: true, HideNativeOverlays: true, Placement: &state.rich,
 			})
 			if composingConfirmation {
@@ -493,9 +515,9 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.rich.rect = inputBounds
 			continue
 		}
-		label := "源码编辑 Markdown 块"
+		label := state.local("源码编辑 Markdown 块", "Edit Markdown block source")
 		if mapping[index] >= 0 {
-			label = "编辑 " + blocks[mapping[index]].Visible
+			label = state.local("编辑 ", "Edit ") + blocks[mapping[index]].Visible
 		}
 		id := renderedRows.At(index)
 		if layout.kind == markdown.Code && layout.vector.Width == 0 && !layout.mathFallback && !layout.emptyMath && row.Height > codeHeaderHeight {
@@ -530,15 +552,15 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.rich.paintTextRows(canvas, row, palette.ink, palette.accent)
 			if value == "" && !state.rich.richComposing() && state.rich.block.Kind == markdownedit.Paragraph && len(state.preview.blocks) == 0 {
 				hint := state.local("开始写作，输入 / 插入块，或右键打开快捷菜单…", "Start writing, type / to insert, or right-click for more…")
-				canvas.Label(hint, ui.Rect{X: row.X + 2, Y: row.Y, Width: max(0, row.Width-4), Height: bodyLineHeight}, gfx.TextStyle{Size: baseSize, Color: palette.muted})
+				canvas.Label(hint, ui.Rect{X: row.X + 2, Y: row.Y, Width: max(0, row.Width-4), Height: bodyLineHeight}, gfx.TextStyle{Size: baseSize, Color: palette.muted, Face: state.rich.face})
 			}
 			composingConfirmation := state.confirmationCompositionFocus() == richInputID
 			if composingConfirmation {
 				canvas.PushFocusScope(confirmScope)
 			}
-			canvas.HitWithOptions(richInputID, row, "新段落", gfx.HitOptions{
+			canvas.HitWithOptions(richInputID, row, state.local("新段落", "New paragraph"), gfx.HitOptions{
 				Role: gfx.RoleTextField, Value: value, TextBounds: bounds,
-				TextSize: baseSize, TextWeight: gfx.WeightRegular, TextColor: ui.Color{}, NavigationKeys: true,
+				TextSize: baseSize, TextWeight: gfx.WeightRegular, TextFace: state.rich.face, TextColor: ui.Color{}, NavigationKeys: true,
 				Multiline: true, HideNativeOverlays: true, Placement: &state.rich,
 			})
 			if composingConfirmation {
@@ -584,7 +606,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 		layout := &state.preview.blocks[state.table.renderedIndex]
 		top := y + layout.top
 		if layout.kind == markdown.Table && top+layout.height >= bounds.Y && top < bounds.Y+bounds.Height {
-			state.paintTableToolbar(canvas, palette, bounds, ui.Rect{X: x, Y: top, Width: width, Height: layout.height})
+			paintTableToolbar(state, canvas, palette, bounds, ui.Rect{X: x, Y: top, Width: width, Height: layout.height})
 		}
 	}
 	state.paintRenderedWritingModes(canvas, palette, bounds, y)

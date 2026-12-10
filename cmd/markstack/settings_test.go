@@ -548,7 +548,7 @@ func TestSettingsSectionsScrollWithoutOverlappingControls(t *testing.T) {
 				check(pdfAcademicID, sourceSizeIncreaseID)
 				scrollTo(sourceSizeIncreaseID, gfx.KeyPageUp)
 				check(sourceSizeIncreaseID, pdfAcademicID)
-				scrollSettings(t, driver, 820)
+				scrollTo(pdfAcademicID, gfx.KeyPageDown)
 				check(pdfAcademicID, sourceSizeIncreaseID)
 				clickID(t, driver, pdfAcademicID)
 				if state.preferences.PDFPreset != "academic" {
@@ -1063,7 +1063,20 @@ func TestSettingsV127TwoColumnControlsAndSearchKeywords(t *testing.T) {
 		if err := driver.Pump(); err != nil {
 			t.Fatal(err)
 		}
-		clickID(t, driver, settingsSearchHits.At(0))
+		result := settingsSearchHits.At(0)
+		if kw.section == settingsWriting {
+			result = gfx.ID{}
+			for _, hit := range driver.Snapshot().Hits {
+				if hit.Label == state.local("顶部格式工具栏开关", "Show Formatting Toolbar") {
+					result = hit.ID
+					break
+				}
+			}
+			if result == (gfx.ID{}) {
+				t.Fatalf("search keyword %q did not offer the formatting toolbar setting", kw.query)
+			}
+		}
+		clickID(t, driver, result)
 		if state.settings.section != kw.section {
 			t.Fatalf("search keyword %q navigated to %v, want %v", kw.query, state.settings.section, kw.section)
 		}

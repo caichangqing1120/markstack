@@ -33,7 +33,7 @@ func TestAIMCPPortPersistenceAndSecretFreeClipboard(t *testing.T) {
 	t.Setenv("VIVA_HEADLESS", "1")
 	t.Setenv("MARKSTACK_AI_CONFIG_PATH", path)
 	t.Setenv("MARKSTACK_MCP_RUNTIME_PATH", runtimePath)
-	store := aiclient.Store{Path: path}
+	store := aiclient.Store{Path: path, Secrets: applicationSecretStore()}
 	cfg := aiclient.DefaultConfig()
 	cfg.ServerEnabled, cfg.ServerPort, cfg.APIKey = true, preferred, "clipboard-api-key-fixture"
 	cfg.CustomHeaders = map[string]string{"X-Private": "clipboard-header-fixture"}

@@ -33,7 +33,7 @@ import (
 	"unsafe"
 )
 
-func syncNativeLocale(language string) {
+func setNativeLocale(language string) {
 	if os.Getenv("VIVA_HEADLESS") != "" || testing.Testing() {
 		return
 	}
@@ -41,8 +41,12 @@ func syncNativeLocale(language string) {
 	switch language {
 	case "zh-CN":
 		code = "zh-Hans"
+	case "zh-TW":
+		code = "zh-Hant"
 	case "en":
 		code = "en"
+	case "ja", "ko":
+		code = language
 	default:
 		code = ""
 	}

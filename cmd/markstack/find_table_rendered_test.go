@@ -162,7 +162,7 @@ func TestRenderedFindCapsLargeTableAndHiddenSourceQueries(t *testing.T) {
 			state.session.Current().Replace(scenario.source)
 			state.mode, state.find.open = renderedMode, true
 			state.find.editor.Insert("x")
-			state.syncDocumentFind()
+			syncDocumentFind(state)
 			if state.find.err != "匹配过多，请缩小搜索范围" || len(state.find.matches) != 0 || len(state.find.visual) != 0 || state.mode != renderedMode {
 				t.Fatalf("unbounded rendered find: error=%q matches=%d visual=%d mode=%v", state.find.err, len(state.find.matches), len(state.find.visual), state.mode)
 			}

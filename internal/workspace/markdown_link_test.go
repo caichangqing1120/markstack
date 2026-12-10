@@ -14,7 +14,7 @@ func TestLoadWorkspaceMarkdownPreservesSourceAndRejectsSymlinkEscape(t *testing.
 		t.Fatal(err)
 	}
 	snapshot, err := LoadWorkspaceMarkdown(root, "inside.md")
-	if err != nil || !snapshot.BOM || snapshot.Newline != "\r\n" || string(snapshot.Encode(snapshot.Text)) != source {
+	if err != nil || !snapshot.BOM || snapshot.Newline != "\r\n" || string(mustSnapshotEncode(t, snapshot, snapshot.Text)) != source {
 		t.Fatalf("rooted load lost source metadata: %+v (%v)", snapshot, err)
 	}
 	if err := Verify(snapshot); err != nil {

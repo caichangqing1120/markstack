@@ -14,11 +14,14 @@ import (
 )
 
 const (
-	radiusSM   = float32(6)
-	radiusMD   = float32(8)
-	radiusCard = float32(12)
-	radiusLG   = float32(12)
-	radiusPill = float32(999)
+	radiusSM         = float32(6)
+	radiusMD         = float32(8)
+	radiusCard       = float32(12)
+	radiusLG         = float32(12)
+	radiusPill       = float32(999)
+	iconSizeSM       = float32(14)
+	iconSizeMD       = float32(18)
+	sidebarRowHeight = float32(30)
 )
 
 type colors struct {
@@ -106,16 +109,16 @@ func hexRGB(hex uint32) ui.Color {
 
 var builtinThemeFamilies = [8]ThemeFamilySpec{
 	{
-		Key: "paper", Zh: "素纸", En: "Paper", SubZh: "纯净白纸 · 现代隽永", SubEn: "Crisp archival white",
+		Key: "paper", Zh: "素纸", En: "Paper", SubZh: "素纸墨色 · 安静写作", SubEn: "Quiet paper & ink",
 		Light: ThemeVariantSpec{
-			Paper: 0xffffff, Sidebar: 0xf3f4f7, Bar: 0xf7f8fa, Elevated: 0xffffff, Well: 0xe8eaef,
-			Ink: 0x181a1f, InkSecondary: 0x484d58, Muted: 0x5f6573, Accent: 0x1e56d0, AccentFill: 0x1e56d0,
-			QuoteFill: 0xf4f6f9, QuoteBar: 0x6e7687, TableHeader: 0xf2f4f7, TableStripe: 0xf7f8fb, DocBorder: 0x767e8f, CodeFill: 0xf5f6f8,
+			Paper: 0xfdfcf9, Sidebar: 0xf0efeb, Bar: 0xf6f5f1, Elevated: 0xffffff, Well: 0xe7e5de,
+			Ink: 0x262521, InkSecondary: 0x53514b, Muted: 0x69665e, Accent: 0x99472e, AccentFill: 0xa84e32,
+			QuoteFill: 0xf3f1eb, QuoteBar: 0x8b8171, TableHeader: 0xeeece5, TableStripe: 0xf7f5f0, DocBorder: 0x817b6e, CodeFill: 0xf3f1eb,
 		},
 		Dark: ThemeVariantSpec{
-			Paper: 0x1e2025, Sidebar: 0x17191d, Bar: 0x1a1c21, Elevated: 0x262930, Well: 0x131519,
-			Ink: 0xe8eaf0, InkSecondary: 0xb5bac7, Muted: 0x979ead, Accent: 0x7ab2ff, AccentFill: 0x2563eb,
-			QuoteFill: 0x252830, QuoteBar: 0x868f9f, TableHeader: 0x262931, TableStripe: 0x22252b, DocBorder: 0x848c9c, CodeFill: 0x17191e,
+			Paper: 0x22221f, Sidebar: 0x1b1b18, Bar: 0x1e1e1b, Elevated: 0x2c2c27, Well: 0x161613,
+			Ink: 0xeeeae1, InkSecondary: 0xc2bdb2, Muted: 0xa09b90, Accent: 0xedab8c, AccentFill: 0xa84e32,
+			QuoteFill: 0x2a2924, QuoteBar: 0x9a9081, TableHeader: 0x2c2b25, TableStripe: 0x26251f, DocBorder: 0x969080, CodeFill: 0x1c1c18,
 		},
 	},
 	{

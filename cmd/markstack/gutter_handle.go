@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
@@ -15,7 +14,6 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
-	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -29,15 +27,22 @@ var (
 )
 
 type gutterState struct {
-	hoverBlock int
-	menuOpen   bool
-	menuBlock  int
-	menuAnchor ui.Rect
-	dragging   bool
-	dragMoved  bool
-	dragBlock  int
-	dragTarget int
-	dragStartY float32
+	hoverBlock     int
+	menuOpen       bool
+	menuBlock      int
+	menuAnchor     ui.Rect
+	dragging       bool
+	dragMoved      bool
+	dragBlock      int
+	dragTarget     int
+	dragStartY     float32
+	dragAfter      bool
+	dragPoint      ui.Point
+	dragLabel      string
+	dragSource     string
+	dragDocumentID int
+	dragFromByte   int
+	dragSnapshot   *markdownedit.Snapshot
 }
 
 func (state *gutterState) closeGutterMenu() {
@@ -78,101 +83,12 @@ func syncActiveRenderedEditorsForGutter(state *model, cur *session.Document) {
 		state.syncCodeBlock(cur)
 	}
 	if state.table.active && state.table.documentID == cur.ID {
-		state.syncTableCell(cur)
+		syncTableCell(state, cur)
 	}
 	src := cur.Text()
 	if len(state.parsed.Blocks) == 0 && strings.TrimSpace(src) != "" {
 		state.parseEditableMarkdown(src)
 	}
-}
-
-func gutterBlockSeparator(leftBlk, rightBlk markdown.Block, origSep string, origBetweenItems bool, nl string) string {
-	if leftBlk.Kind == markdown.Item && rightBlk.Kind == markdown.Item && leftBlk.Quote == rightBlk.Quote {
-		if origBetweenItems && origSep != "" {
-			return origSep
-		}
-		return nl
-	}
-	if leftBlk.Quote > 0 && leftBlk.Quote == rightBlk.Quote {
-		return nl + strings.Repeat(">", leftBlk.Quote) + nl
-	}
-	return nl + nl
-}
-
-func moveRenderedBlockBy(state *model, blockIdx, delta int) bool {
-	return reorderRenderedBlockTo(state, blockIdx, blockIdx+delta)
-}
-
-func reorderRenderedBlockTo(state *model, fromIdx, toIdx int) bool {
-	cur := state.session.Current()
-	if cur == nil || cur.ReadOnly() || cur.Kind != workspace.MarkdownKind || state.refuseComposingFormat() || !state.flushCardDraft() {
-		return false
-	}
-	syncActiveRenderedEditorsForGutter(state, cur)
-	src := cur.Text()
-	state.parseEditableMarkdown(src)
-	count := len(state.parsed.Blocks)
-	if fromIdx < 0 || fromIdx >= count || toIdx < 0 || toIdx >= count || fromIdx == toIdx {
-		return false
-	}
-	_, hasFM := markdownsyntax.Metadata(src)
-	if (fromIdx == 0 || toIdx == 0) && (hasFM || state.parsed.Blocks[0].Info == metadataCardInfo) {
-		return false
-	}
-	lo, hi := min(fromIdx, toIdx), max(fromIdx, toIdx)
-	cStarts := make([]int, hi-lo+1)
-	cEnds := make([]int, hi-lo+1)
-	for i := lo; i <= hi; i++ {
-		s, e, ok := contentLineBlockBounds(state, src, i)
-		if !ok || (i > lo && s <= cEnds[i-1-lo]) {
-			return false
-		}
-		cStarts[i-lo] = s
-		cEnds[i-lo] = e
-	}
-	nl := cur.Newline()
-	spanStart := cStarts[0]
-	spanEnd := cEnds[hi-lo]
-	movedRaw := src[cStarts[fromIdx-lo]:cEnds[fromIdx-lo]]
-	movedBlk := state.parsed.Blocks[fromIdx]
-
-	var replacement string
-	if toIdx < fromIdx {
-		// Moving up: toIdx == lo, fromIdx == hi. Keep [lo .. fromIdx-1] and all its internal separators untouched.
-		prevBlk := state.parsed.Blocks[fromIdx-1]
-		origSep := src[cEnds[fromIdx-1-lo]:cStarts[fromIdx-lo]]
-		origItems := prevBlk.Kind == markdown.Item && movedBlk.Kind == markdown.Item && prevBlk.Quote == movedBlk.Quote
-		sep := gutterBlockSeparator(movedBlk, state.parsed.Blocks[lo], origSep, origItems, nl)
-		replacement = movedRaw + sep + src[cStarts[0]:cEnds[fromIdx-1-lo]]
-	} else {
-		// Moving down: fromIdx == lo, toIdx == hi. Keep [fromIdx+1 .. hi] and all its internal separators untouched.
-		nextBlk := state.parsed.Blocks[fromIdx+1]
-		origSep := src[cEnds[0]:cStarts[1]]
-		origItems := movedBlk.Kind == markdown.Item && nextBlk.Kind == markdown.Item && movedBlk.Quote == nextBlk.Quote
-		sep := gutterBlockSeparator(state.parsed.Blocks[hi], movedBlk, origSep, origItems, nl)
-		replacement = src[cStarts[1]:cEnds[hi-lo]] + sep + movedRaw
-	}
-
-	beforePos := utf8.RuneCountInString(src[:spanStart])
-	afterPos := beforePos
-	if toIdx > fromIdx {
-		afterPos = beforePos + utf8.RuneCountInString(replacement) - utf8.RuneCountInString(movedRaw)
-	}
-	state.deactivateRenderedView(cur)
-	state.codeBlock = codeBlockEditor{}
-	state.table = tableEditor{}
-	if err := cur.EditRange(spanStart, spanEnd, replacement, session.RangeEditSelection{
-		Before: text.Range{Start: beforePos, End: beforePos},
-		After:  text.Range{Start: afterPos, End: afterPos},
-	}); err != nil {
-		state.message = err.Error()
-		return false
-	}
-	state.parseEditableMarkdown(cur.Text())
-	state.focusRequest = renderedModeID
-	state.preview.layoutKey = previewLayoutKey{}
-	state.invalidator.Invalidate()
-	return true
 }
 
 func convertRenderedBlockKind(state *model, blockIdx int, kind markdownedit.Kind, level int) {
@@ -192,7 +108,7 @@ func convertRenderedBlockKind(state *model, blockIdx int, kind markdownedit.Kind
 	state.codeBlock = codeBlockEditor{}
 	state.table = tableEditor{}
 	res := command.SetBlockKind([]byte(src), sel, kind, level, cur.Newline())
-	state.applyMarkdownCommand(sel, res, true)
+	applyMarkdownCommandWithSelection(state, sel, res, false)
 	state.preview.layoutKey = previewLayoutKey{}
 	state.invalidator.Invalidate()
 }
@@ -287,6 +203,7 @@ func (state *model) paintGutterBlockHandle(canvas *gfx.Canvas, palette colors, c
 	if marginAvail < 26 || len(state.preview.blocks) == 0 {
 		return
 	}
+	paintGutterDragFeedback(state, canvas, palette, clip, colX, colWidth, originY)
 	targetIdx := state.gutter.hoverBlock
 	if state.gutter.menuOpen && state.gutter.menuBlock >= 0 {
 		targetIdx = state.gutter.menuBlock
@@ -388,16 +305,6 @@ func (state *model) paintGutterBlockHandle(canvas *gfx.Canvas, palette colors, c
 		}
 	}
 
-	if state.gutter.dragging && state.gutter.dragMoved && state.gutter.dragTarget >= 0 && state.gutter.dragTarget < len(state.preview.blocks) {
-		dropBlk := &state.preview.blocks[state.gutter.dragTarget]
-		dropY := originY + dropBlk.top - 4
-		if state.gutter.dragTarget > state.gutter.dragBlock {
-			dropY = originY + dropBlk.top + dropBlk.height + 3
-		}
-		if dropY >= clip.Y && dropY <= clip.Bottom() {
-			canvas.Rounded(ui.Rect{X: colX, Y: dropY, Width: colWidth, Height: 2}, 1, palette.accent)
-		}
-	}
 }
 
 func (state *model) paintGutterBlockMenu(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
@@ -519,18 +426,36 @@ func (state *model) onGutterPointer(event gfx.PointerEvent) (gfx.EventResult, bo
 	switch event.Kind {
 	case gfx.PointerDown:
 		if idx, ok := event.Target.In(gutterHandleIDs); ok && event.Button == gfx.PointerButtonPrimary {
-			if state.refuseComposingFormat() {
+			current, snapshot, ready := prepareGutterMove(state)
+			if !ready || idx < 0 || idx >= len(state.parsed.Blocks) {
 				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
+			from := state.parsed.Blocks[idx].Start
+			if _, valid := gutterUnitAt(snapshot, from); !valid {
+				return gfx.EventResult{Handled: true}, true
 			}
 			state.gutter.dragging = true
 			state.gutter.dragMoved = false
 			state.gutter.dragBlock = idx
 			state.gutter.dragTarget = idx
 			state.gutter.dragStartY = event.Y
+			state.gutter.dragAfter = false
+			state.gutter.dragPoint = pt
+			state.gutter.dragDocumentID = current.ID
+			state.gutter.dragFromByte = from
+			state.gutter.dragSnapshot = snapshot
+			state.gutter.dragSource = current.Text()
+			state.gutter.dragLabel = renderedPlain(&state.parsed, idx)
 			return gfx.EventResult{}, false
 		}
 	case gfx.PointerMove:
 		if state.gutter.dragging {
+			current := state.session.Current()
+			if current == nil || current.ID != state.gutter.dragDocumentID || current.Text() != state.gutter.dragSource {
+				state.gutter.cancelGutterDrag()
+				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
+			state.gutter.dragPoint = pt
 			if math.Abs(float64(event.Y-state.gutter.dragStartY)) > 5 {
 				state.gutter.dragMoved = true
 				state.gutter.menuOpen = false
@@ -547,6 +472,13 @@ func (state *model) onGutterPointer(event gfx.PointerEvent) (gfx.EventResult, bo
 					}
 				}
 				state.gutter.dragTarget = best
+				midY := originY + state.preview.blocks[best].top + state.preview.blocks[best].height*0.5
+				state.gutter.dragAfter = event.Y >= midY
+				source, sourceOK := gutterUnitAt(state.gutter.dragSnapshot, state.gutter.dragFromByte)
+				target, targetOK := gutterUnitAt(state.gutter.dragSnapshot, state.parsed.Blocks[best].Start)
+				if !sourceOK || !targetOK || target.node.Span.Start > source.node.Span.Start && target.node.Span.End <= source.node.Span.End {
+					state.gutter.dragTarget = -1
+				}
 				return gfx.EventResult{Handled: true, Repaint: true}, true
 			}
 		}
@@ -572,14 +504,33 @@ func (state *model) onGutterPointer(event gfx.PointerEvent) (gfx.EventResult, bo
 	case gfx.PointerUp:
 		if state.gutter.dragging {
 			wasMoved := state.gutter.dragMoved
-			fromIdx, toIdx := state.gutter.dragBlock, state.gutter.dragTarget
+			toIdx := state.gutter.dragTarget
+			from, source, documentID := state.gutter.dragFromByte, state.gutter.dragSource, state.gutter.dragDocumentID
+			snapshot, after := state.gutter.dragSnapshot, state.gutter.dragAfter
 			state.gutter.dragging = false
 			state.gutter.dragBlock = -1
 			if wasMoved {
-				reorderRenderedBlockTo(state, fromIdx, toIdx)
-				state.gutter.dragMoved = false
-				return gfx.EventResult{Handled: true, Repaint: true}, true
+				state.gutter.cancelGutterDrag()
+				current := state.session.Current()
+				if current != nil && current.ID == documentID && current.Text() == source && toIdx >= 0 && toIdx < len(state.parsed.Blocks) {
+					unit, unitOK := gutterUnitAt(snapshot, from)
+					target, targetOK := gutterUnitAt(snapshot, state.parsed.Blocks[toIdx].Start)
+					if unitOK && targetOK {
+						drop, valid := gutterDropTarget(snapshot, unit, target, after)
+						if valid {
+							// A code/table draft can be committed after pointer-down
+							// without changing Document.Text yet. Flush it first, then
+							// reject the stale drag baseline instead of losing that text.
+							readyCurrent, _, ready := prepareGutterMove(state)
+							if ready && readyCurrent.ID == documentID && readyCurrent.Text() == source {
+								applyGutterMove(state, readyCurrent, source, from, drop)
+							}
+						}
+					}
+				}
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
 			}
+			state.gutter.dragSource, state.gutter.dragSnapshot = "", nil
 		}
 	}
 	return gfx.EventResult{}, false

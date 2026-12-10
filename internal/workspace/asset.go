@@ -14,7 +14,7 @@ import (
 	"unicode"
 )
 
-const maxAssetBytes = 8 << 20
+const maxAssetBytes = 20 << 20
 
 var (
 	ErrAssetTooLarge        = errors.New("local image is too large")

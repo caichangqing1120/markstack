@@ -267,12 +267,12 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	}
 	m5OpenFile(t, driver, regexScratchPath)
 	state.cmdReg().setViewMode(editMode)
-	state.openDocumentFind()
+	openDocumentFind(state)
 	state.find.regex = true
 	setEditorAllText(state.find.editor, `v([0-9]+)`)
 	setEditorAllText(state.find.replaceEditor, `milestone-$1`)
-	state.syncDocumentFind()
-	state.replaceDocumentMatches(true)
+	syncDocumentFind(state)
+	replaceDocumentMatches(state, true)
 	if got := state.session.Current().Text(); !strings.Contains(got, "milestone-10") || !strings.Contains(got, "milestone-20") {
 		t.Fatalf("regex $1 capture-group replace failed, got %q", got)
 	}
@@ -368,7 +368,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 
 	clickID(t, driver, renderedTableCells.At(4)) // row 1, col 1 (延迟ms)
 	tActive := state.table.active
-	state.applyTableAction(markdownedit.ColumnSortAsc, false)
+	applyTableAction(state, markdownedit.ColumnSortAsc, false)
 	sortedMD := csvDoc.Text()
 	assertV05LayoutClean(t, hs, driver, state, "battle2-csv-sorted")
 	state.saveActive(false)
@@ -694,7 +694,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 		t.Fatalf("Quick Capture must not hijack active document tab, got %s", state.session.Current().Path)
 	}
 
-	// Verify OS File Association Bundle Metadata (macOS Info.plist + Linux .desktop script)
+	// Verify OS association metadata and the Linux wrapper's actual Go patcher.
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -703,8 +703,15 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(linuxScript, []byte("MimeType=text/markdown;text/x-markdown;text/csv;text/tab-separated-values;text/plain;")) {
-		t.Fatal("scripts/package-linux.sh missing Markdown & CSV/TSV MimeType association")
+	if !bytes.Contains(linuxScript, []byte("go run ./scripts/patch-linux-package.go")) {
+		t.Fatal("scripts/package-linux.sh does not invoke the Linux metadata patcher")
+	}
+	linuxPatcher, err := os.ReadFile(filepath.Join(repoRoot, "scripts", "patch-linux-package.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(linuxPatcher, []byte("MimeType=text/markdown;text/x-markdown;text/csv;text/tab-separated-values;text/plain;")) {
+		t.Fatal("scripts/patch-linux-package.go missing Markdown & CSV/TSV MimeType association")
 	}
 	if runtime.GOOS == "darwin" {
 		fakeApp := filepath.Join(t.TempDir(), "MarkStack.app")
@@ -774,6 +781,7 @@ func TestLinuxCrossPlatformTopbarAndWordGhostAccept(t *testing.T) {
 	state.ai.ghost.docID = doc.ID
 	state.ai.ghost.generation = state.documentGeneration(doc)
 	state.ai.ghost.caretByte = len(doc.Text())
+	state.ai.ghost.source = doc.Editor.CommittedString()
 	state.ai.ghost.suggestion = "Alpha Beta."
 	state.ai.ghost.active = true
 	if _, err := state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextMoveWordRight}); err != nil {

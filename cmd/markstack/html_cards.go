@@ -238,15 +238,24 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 
 	case strings.HasPrefix(block.Info, alignedCardInfo):
 		align := strings.TrimPrefix(block.Info, alignedCardInfo)
+		bodyText := block.Text
+		if block.Start >= 0 && block.End <= len(view.source) && block.End > block.Start {
+			raw := view.source[block.Start:block.End]
+			if strings.Contains(strings.ToLower(raw), "<picture") {
+				if selectedAlign, selectedBody, ok := markdownsyntax.ParseAlignedHTMLBlockForTheme(raw, view.night); ok {
+					align, bodyText = selectedAlign, selectedBody
+				}
+			}
+		}
 		card.kind = "align"
 		card.alignMode = align
 		card.label = align
 		card.glyph = "≡"
-		if strings.TrimSpace(block.Text) == "" {
+		if strings.TrimSpace(bodyText) == "" {
 			card.content = nil
 			return max(8, style.LineHeight*0.5), true
 		}
-		body, contentH := card.layoutNestedMarkdown(view, canvas, style, block.Text, width)
+		body, contentH := card.layoutNestedMarkdown(view, canvas, style, bodyText, width)
 		for i := range card.content.blocks {
 			cb := &card.content.blocks[i]
 			plain := renderedPlain(body, i)

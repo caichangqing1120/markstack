@@ -17,6 +17,7 @@ type Span struct{ Start, End int }
 type InlineSpan struct {
 	Kind                                   string
 	Span, MarkerOpen, Content, MarkerClose Span
+	ColorHex, BgHex                        string
 }
 type locatorPart struct{ source, visible Span }
 

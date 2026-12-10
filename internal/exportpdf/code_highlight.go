@@ -104,7 +104,7 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 		chunk := wrapped[index:end]
 
 		boxH := float64(len(chunk))*lineH + padY*2
-		printer.pdf.SetFillColor(243, 245, 246)
+		printer.pdf.SetFillColor(printer.outputColor("code", 0xf3f5f6))
 		printer.pdf.Rect(printer.contentX(), startY, printer.contentWidth(), boxH, "F")
 
 		curY := startY + padY
@@ -114,7 +114,13 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 				if seg.text == "" {
 					continue
 				}
-				printer.pdf.SetTextColor(int(seg.color[0]), int(seg.color[1]), int(seg.color[2]))
+				if printer.theme != nil && printer.theme.Paper < 0x808080 {
+					// Highlight spans use a light-paper palette. Preserve readable code
+					// ink on an explicitly captured dark reading surface.
+					printer.pdf.SetTextColor(printer.baseTextColor())
+				} else {
+					printer.pdf.SetTextColor(int(seg.color[0]), int(seg.color[1]), int(seg.color[2]))
+				}
 				w := printer.pdf.GetStringWidth(seg.text)
 				printer.pdf.SetXY(curX, curY)
 				printer.pdf.CellFormat(w, lineH, seg.text, "", 0, "L", false, 0, "")
@@ -126,7 +132,7 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 		index = end
 	}
 
-	printer.pdf.SetTextColor(41, 50, 56)
+	printer.pdf.SetTextColor(printer.baseTextColor())
 	printer.pdf.Ln(3)
 	return true, printer.pdf.Error()
 }

@@ -19,12 +19,13 @@ type Selection = editing.Selection
 type Kind = markdownedit.Kind
 
 type Result struct {
-	Patches  []Patch
-	Sel      Selection
-	Err      error
-	Snapshot *markdownedit.Snapshot
-	Slot     *Slot
-	UndoSlot bool
+	Patches     []Patch
+	SourceEdits []editing.SourceSliceEdit
+	Sel         Selection
+	Err         error
+	Snapshot    *markdownedit.Snapshot
+	Slot        *Slot
+	UndoSlot    bool
 }
 
 func normalize(s, nl string) string {

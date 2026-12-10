@@ -39,15 +39,7 @@ func (view settingsView) navigation(id gfx.ID, icon gfx.Icon, title string, boun
 	color, weight := view.palette.inkSecondary, float32(gfx.WeightRegular)
 	iconColor := view.palette.muted
 	if active {
-		pillFill := view.palette.selected.Mix(view.palette.navSelected, 0.28)
-		view.canvas.Rounded(bounds, radiusMD, pillFill)
-		barH := min(bounds.Height-10, float32(14))
-		view.canvas.Rounded(ui.Rect{
-			X:      bounds.X + 2.5,
-			Y:      bounds.Y + (bounds.Height-barH)/2,
-			Width:  2.5,
-			Height: max(8, barH),
-		}, 1.25, view.palette.accent)
+		view.canvas.Rounded(bounds, radiusMD, view.palette.elevated)
 		color, weight = view.palette.ink, gfx.WeightMedium
 		iconColor = view.palette.accent
 	} else if enabled && view.canvas.Hovered() == id {
@@ -59,9 +51,9 @@ func (view settingsView) navigation(id gfx.ID, icon gfx.Icon, title string, boun
 		color = view.palette.inkDisabled
 		iconColor = view.palette.inkDisabled
 	}
-	const iconSize = float32(14.5)
+	const iconSize = iconSizeMD
 	view.canvas.DrawIcon(icon, ui.Rect{X: bounds.X + 11, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, iconColor)
-	view.label(title, bounds.Inset(gfx.Insets{Left: 33, Right: 8}), 12.5, weight, color)
+	view.label(title, bounds.Inset(gfx.Insets{Left: 38, Right: 8}), 12.5, weight, color)
 	view.control(id, title, bounds, radiusMD, active, enabled, nil)
 }
 
@@ -120,7 +112,7 @@ func (view settingsView) btnH() float32 { return view.palette.scaled(30) }
 
 func (view settingsView) headingH() float32 { return view.palette.scaled(22) }
 
-func (view settingsView) groupGap() float32 { return view.palette.scaled(12) }
+func (view settingsView) groupGap() float32 { return view.palette.scaled(18) }
 
 func (view settingsView) paintSearchInput(bounds ui.Rect, id gfx.ID, label, placeholder, value string) {
 	focused := view.canvas.Focused() == id
@@ -151,10 +143,11 @@ func (view settingsView) paintSearchInput(bounds ui.Rect, id gfx.ID, label, plac
 		Focused:         focused,
 		PlatformEditing: focused && value != "",
 		ShowCaret:       focused && value == "",
+		NavigationKeys:  id == fontPickerSearchID,
 	})
 }
 
-func (view settingsView) themeCardH() float32 { return view.palette.scaled(50) }
+func (view settingsView) themeCardH() float32 { return view.palette.scaled(58) }
 
 func (view settingsView) swatchesH() float32 {
 	customCount := len(view.state.workspaceCustomThemes())
@@ -172,6 +165,9 @@ func typographyPreviewMetrics(prefs session.Preferences) (titleSize, bodySize, c
 	bodySize = max(12, min(22, bodySize))
 	titleSize = max(14, min(25, bodySize*1.16))
 	codeSize = float32(prefs.SourceSize)
+	if prefs.CodeSize != 0 {
+		codeSize = float32(prefs.CodeSize)
+	}
 	if codeSize <= 0 {
 		codeSize = 14
 	}
@@ -212,10 +208,12 @@ func (view settingsView) contentHeight() float32 {
 	const bottomPad = float32(20)
 	switch view.state.settings.section {
 	case settingsWriting:
-		return view.groupHeight(6, 2) + view.groupGap() +
+		return view.groupHeight(7, 2) + view.groupGap() +
 			view.headingH() + view.typographyPreviewH() + view.groupGap() +
+			view.groupHeight(3, 0) + view.groupGap() +
 			view.groupHeight(4, 0) + view.groupGap() +
 			view.groupHeight(6, 0) + view.groupGap() +
+			view.groupHeight(0, 2) + view.groupGap() +
 			view.groupHeight(2, 0) + view.groupGap() +
 			view.groupHeight(0, 3) + bottomPad
 	case settingsShortcuts:
@@ -225,7 +223,7 @@ func (view settingsView) contentHeight() float32 {
 		}
 		return height
 	case settingsImageHost:
-		return view.groupHeight(view.imageHostRows(), 0) + bottomPad
+		return view.credentialStorageHeight() + view.groupGap() + view.groupHeight(view.imageHostRows(), 0) + bottomPad
 	case settingsSync:
 		return view.syncSectionContentHeight() + bottomPad
 	case settingsAI:
@@ -241,10 +239,13 @@ func (view settingsView) contentHeight() float32 {
 		updatesH := view.headingH() + 3*view.rowH() + view.subRowH() + view.aboutUpdateStatusH() + view.aboutUpdateNotesPreviewH()
 		return view.aboutColophonH() + view.groupGap() +
 			updatesH + view.groupGap() +
+			releaseHistoryHeight(view) + view.groupGap() +
 			view.headingH() + view.aboutLinksH() + bottomPad
 	default:
 		return view.groupHeight(1, 0) + 10 + view.swatchesH() + view.groupGap() +
-			view.groupHeight(2, 3) + view.groupGap() +
+			view.groupHeight(3, 3) + view.groupGap() +
+			view.groupHeight(3, 3) + view.groupGap() + view.groupHeight(0, 4) + view.groupGap() +
+			view.groupHeight(1, 2) + view.groupGap() +
 			view.groupHeight(2, 0) + bottomPad
 	}
 }
@@ -257,7 +258,6 @@ func (view settingsView) groupSized(bounds ui.Rect, title string, bodyHeight flo
 	view.heading(bounds, title)
 	bounds.Y += view.headingH()
 	bounds.Height = bodyHeight
-	view.canvas.Elevate(bounds, radiusCard, gfx.ShadowXS)
 	view.canvas.RoundedBorder(bounds, radiusCard, 1, softCardBorder(view.palette), view.palette.elevated)
 	return bounds
 }

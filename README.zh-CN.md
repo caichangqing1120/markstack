@@ -167,4 +167,5 @@ bash scripts/package-windows.sh --no-sign amd64
 内置资源与第三方开源依赖均遵循各自许可协议：
 - **Noto Sans SC Regular**（PDF 导出内置中文字体）：[SIL Open Font License 1.1](internal/exportpdf/font/OFL.txt)
 - **Lucide Icons**：[ISC License](assets/lucide/LICENSE)
+- **Markverse 功能图标**（改编）：[MIT License](assets/markverse-icons/LICENSE)
 - **Viva**、**Chroma**、**Goldmark**、**go-pdf/fpdf**、**purego** 及 [go.mod](go.mod) 中声明的其他 Go 开源依赖。

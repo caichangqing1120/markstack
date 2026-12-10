@@ -123,7 +123,7 @@ func (state *model) restoreRenderedStructureView(index, caret int, virtual *rend
 					cellBase += len(state.parsed.Cells(&state.parsed.Blocks[previous]))
 				}
 			}
-			result = state.activateTableCell(cellBase)
+			result = activateTableCell(state, cellBase)
 		} else {
 			result = state.activateRendered(index)
 		}

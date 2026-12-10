@@ -50,7 +50,7 @@ func TestRenderedContextInlineHidesUnsafeHeadingCode(t *testing.T) {
 			t.Fatal("heading offered an inline code action that would make it read-only")
 		}
 	}
-	if result := state.performRenderedContextAction(state.renderedContext, renderedContextInlineCode); !result.Handled || state.session.Current().Text() != "# Alpha beta\n" {
+	if result := performRenderedContextAction(state, state.renderedContext, renderedContextInlineCode); !result.Handled || state.session.Current().Text() != "# Alpha beta\n" {
 		t.Fatalf("unsafe code action changed source or was not handled: %+v", result)
 	}
 	if state.mode != renderedMode {
@@ -106,7 +106,7 @@ func TestRenderedContextInlineHidesCrossStyleParagraphCommands(t *testing.T) {
 					t.Fatalf("cross-style selection offered an action that cannot safely apply: %d", test.action)
 				}
 			}
-			state.performRenderedContextAction(state.renderedContext, test.action)
+			performRenderedContextAction(state, state.renderedContext, test.action)
 			if state.session.Current().Text() != source || state.mode != renderedMode || state.chrome.linkOpen || state.rich.input.Selection() != selection {
 				t.Fatalf("unsafe action %d changed document, mode or selection: source=%q mode=%v selection=%+v", test.action, state.session.Current().Text(), state.mode, state.rich.input.Selection())
 			}
@@ -146,7 +146,7 @@ func TestRenderedContextCutSupportsMixedLinkedSelection(t *testing.T) {
 	if !cut || !copy {
 		t.Fatal("expected Cut and Copy menu entries")
 	}
-	result := state.performRenderedContextAction(state.renderedContext, renderedContextCut)
+	result := performRenderedContextAction(state, state.renderedContext, renderedContextCut)
 	if result.ClipboardText != "bold link" || state.session.Current().Text() != "before  tail\n" || state.mode != renderedMode {
 		t.Fatalf("mixed Cut: source=%q clipboard=%q", state.session.Current().Text(), result.ClipboardText)
 	}

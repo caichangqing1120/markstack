@@ -481,7 +481,7 @@ func TestAIAssistantSwitcherChangesProviderAndModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.ai.store = &aiclient.Store{Path: filepath.Join(aiDir, "private", "ai.json")}
+	state.ai.store = &aiclient.Store{Path: filepath.Join(aiDir, "private", "ai.json"), Secrets: applicationSecretStore()}
 	cfg := aiclient.DefaultConfig()
 	cfg.Providers = []aiclient.AIProviderProfile{
 		{ID: "p-alpha", Name: "Alpha API", Provider: "openai", BaseURL: srvA.URL, Model: "alpha-fast"},

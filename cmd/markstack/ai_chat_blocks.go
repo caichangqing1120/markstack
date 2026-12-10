@@ -1,7 +1,6 @@
 package main
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
@@ -132,9 +131,10 @@ func measureAIChatBodyHeight(canvas *gfx.Canvas, message *aiChatMessage, width, 
 		}
 	}
 	ensureAIChatMessageBlocks(message)
-	if !aiMessageHasCodeBlocks(message) {
-		if message.wrappedText != message.text || message.wrapWidth != width || message.wrapSize != size {
+	if !aiMessageHasCodeBlocks(message) && message.role != "assistant" {
+		if message.wrappedText != message.text || message.wrapWidth != width || message.wrapSize != size || message.wrapFontGeneration != canvas.FontGeneration() {
 			message.wrappedText, message.wrapWidth, message.wrapSize = message.text, width, size
+			message.wrapFontGeneration = canvas.FontGeneration()
 			message.wrapped = message.wrapped[:0]
 			if message.text != "" {
 				message.wrapped = canvas.WrapRows(message.wrapped, message.text, size, gfx.WeightRegular, width)
@@ -146,14 +146,17 @@ func measureAIChatBodyHeight(canvas *gfx.Canvas, message *aiChatMessage, width, 
 
 	codeSize := max(11, size-0.5)
 	codeLineH := max(16, size+3)
+	if message.codeSize != 0 {
+		codeSize, codeLineH = message.codeSize, max(16, message.codeSize+3)
+	}
 	codeMaxW := max(60, width-16)
+	message.wrapWidth = width
 	for i, b := range message.blocks {
 		if b.Kind == aiclient.BlockCode {
-			wrappedLines := wrapAICodeLines(canvas, splitHighlightLines(strings.ReplaceAll(b.Text, "\t", "  "), b.Language), codeMaxW, codeSize)
+			wrappedLines := wrapAICodeLines(canvas, splitHighlightLines(strings.ReplaceAll(b.Text, "\t", "  "), b.Language), codeMaxW, codeSize, message.codeFace)
 			bodyH += 26 + float32(len(wrappedLines))*codeLineH + 10
 		} else {
-			rows := canvas.WrapRows(nil, b.Text, size, gfx.WeightRegular, width)
-			bodyH += float32(len(rows)) * lineHeight
+			bodyH += layoutAIChatProse(canvas, message, i, b.Text, width, size, lineHeight).view.Height()
 		}
 		if i < len(message.blocks)-1 {
 			bodyH += 6
@@ -162,11 +165,14 @@ func measureAIChatBodyHeight(canvas *gfx.Canvas, message *aiChatMessage, width, 
 	return bodyH
 }
 
-func wrapAICodeLines(canvas *gfx.Canvas, lines [][]aiCodeSpan, maxW, codeSize float32) [][]aiCodeSpan {
+func wrapAICodeLines(canvas *gfx.Canvas, lines [][]aiCodeSpan, maxW, codeSize float32, face ...gfx.MonoFace) [][]aiCodeSpan {
 	if maxW <= 0 {
 		return lines
 	}
 	style := gfx.TextStyle{Size: codeSize, Mono: true}
+	if len(face) != 0 {
+		style.MonoFace = face[0]
+	}
 	measure := func(s string) float32 {
 		return canvas.TextWidthStyle(s, style)
 	}
@@ -240,7 +246,7 @@ func (ctrl aiController) paintAIChatReasoning(canvas *gfx.Canvas, palette colors
 
 func (ctrl aiController) paintAIChatBody(canvas *gfx.Canvas, palette colors, viewport ui.Rect, index int, message *aiChatMessage, line ui.Rect, size, lineHeight float32, canInsert bool) float32 {
 	ensureAIChatMessageBlocks(message)
-	if !aiMessageHasCodeBlocks(message) {
+	if !aiMessageHasCodeBlocks(message) && message.role != "assistant" {
 		ink := palette.ink
 		if message.text == "" {
 			ink = palette.muted
@@ -252,15 +258,16 @@ func (ctrl aiController) paintAIChatBody(canvas *gfx.Canvas, palette colors, vie
 	var total float32
 	codeSize := max(11, size-0.5)
 	codeLineH := max(16, size+3)
+	if message.codeSize != 0 {
+		codeSize, codeLineH = message.codeSize, max(16, message.codeSize+3)
+	}
 	for bIdx, b := range message.blocks {
 		curLine := ui.Rect{X: line.X, Y: line.Y + total, Width: line.Width, Height: lineHeight}
 		if b.Kind != aiclient.BlockCode {
-			rows := canvas.WrapRows(nil, b.Text, size, gfx.WeightRegular, line.Width)
-			paintAIChatRows(canvas, curLine, b.Text, rows, size, lineHeight, palette.ink, viewport)
-			total += float32(len(rows)) * lineHeight
+			total += ctrl.paintAIChatProse(canvas, palette, viewport, index, bIdx, message, curLine, size, lineHeight)
 		} else {
 			codeText := strings.ReplaceAll(b.Text, "\t", "  ")
-			codeLines := wrapAICodeLines(canvas, splitHighlightLines(codeText, b.Language), max(60, line.Width-16), codeSize)
+			codeLines := wrapAICodeLines(canvas, splitHighlightLines(codeText, b.Language), max(60, line.Width-16), codeSize, message.codeFace)
 			cardH := 26 + float32(len(codeLines))*codeLineH + 10
 			card := ui.Rect{X: line.X, Y: line.Y + total, Width: line.Width, Height: cardH}
 			if card.Y+card.Height > viewport.Y && card.Y < viewport.Y+viewport.Height {
@@ -271,7 +278,7 @@ func (ctrl aiController) paintAIChatBody(canvas *gfx.Canvas, palette colors, vie
 				if langLabel == "" {
 					langLabel = "code"
 				}
-				canvas.Label(langLabel, ui.Rect{X: headerRect.X + 8, Y: headerRect.Y, Width: max(40, headerRect.Width-104), Height: 24}, gfx.TextStyle{Size: palette.textSize(10.5), Weight: gfx.WeightSemibold, Color: palette.muted, Mono: true})
+				canvas.Label(langLabel, ui.Rect{X: headerRect.X + 8, Y: headerRect.Y, Width: max(40, headerRect.Width-104), Height: 24}, gfx.TextStyle{Size: palette.textSize(10.5), Weight: gfx.WeightSemibold, Color: palette.muted, Mono: true, MonoFace: message.codeFace})
 				rawBlock := b.Text
 				copyRect := ui.Rect{X: card.X + card.Width - 46, Y: card.Y + 3, Width: 42, Height: 18}
 				paintAIButton(canvas, palette, aiChatCodeCopyIDs.At(index*32+bIdx), ctrl.state.local("复制", "Copy"), copyRect, false, func() {
@@ -295,7 +302,7 @@ func (ctrl aiController) paintAIChatBody(canvas *gfx.Canvas, palette colors, vie
 								continue
 							}
 							col := aiDarkCodeColor(seg.hex, ctrl.state.dark, palette.ink)
-							style := gfx.TextStyle{Size: codeSize, Color: col, Mono: true}
+							style := gfx.TextStyle{Size: codeSize, Color: col, Mono: true, MonoFace: message.codeFace}
 							w := canvas.TextWidthStyle(seg.text, style)
 							canvas.Label(seg.text, ui.Rect{X: cx, Y: cy, Width: w + 2, Height: codeLineH}, style)
 							cx += w
@@ -323,11 +330,8 @@ func (ctrl aiController) retryAIChatMessage(index int) bool {
 		return false
 	}
 	prompt := panel.messages[index-1].text
-	panel.messages = slices.Delete(panel.messages, index-1, index+1)
-	if !ctrl.sendAIChat(prompt) {
-		return false
-	}
-	return true
+	panel.retryMessage = index
+	return ctrl.sendAIChat(prompt)
 }
 
 func (ctrl aiController) selectedTextForAI() (string, bool) {

@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -263,10 +262,14 @@ func walkVaultWithIndex(absRoot string, rootHandle *os.Root, excludeAbsPath stri
 			hits++
 		} else {
 			rawBytes, readErr := rootHandle.ReadFile(rel)
-			if readErr != nil || bytes.IndexByte(rawBytes, 0) >= 0 {
+			if readErr != nil {
 				return nil
 			}
-			cleanBytes := bytes.TrimPrefix(rawBytes, utf8BOM)
+			decoded, decodeErr := DecodeText(rawBytes)
+			if decodeErr != nil {
+				return nil
+			}
+			cleanBytes := []byte(decoded.Text)
 			rawLoaded = string(cleanBytes)
 			docEntry = buildVaultIndexDoc(name, cleanBytes, size, mtime)
 			updates[relSlash] = docEntry

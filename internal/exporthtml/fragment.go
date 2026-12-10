@@ -57,6 +57,7 @@ func MarkdownFragment(source []byte) ([]byte, error) {
 	source, root := parseCenteredHeadings(source, gfmFragment.Parser())
 	markPDFContents(root, source)
 	promoteSafeDetailsBlocks(root, source)
+	promotePublishHTMLImages(root, source)
 	var fragment fragmentBuffer
 	if err := gfmFragment.Renderer().Render(&fragment, source, root); err != nil {
 		return nil, err
@@ -71,10 +72,10 @@ func MarkdownFragment(source []byte) ([]byte, error) {
 // preserving <markstack-vector data-index="N"></markstack-vector> placeholders
 // for Mermaid diagrams and LaTeX math, returning the collected Vector scenes.
 func MarkdownFragmentWithVectors(source []byte) ([]byte, []Vector, error) {
-	return markdownFragmentWithVectors(source, false)
+	return markdownFragmentWithVectors(source)
 }
 
-func markdownFragmentWithVectors(source []byte, publishImages bool) ([]byte, []Vector, error) {
+func markdownFragmentWithVectors(source []byte) ([]byte, []Vector, error) {
 	if !utf8.Valid(source) {
 		return nil, nil, errors.New("Markdown export requires UTF-8")
 	}
@@ -87,9 +88,7 @@ func markdownFragmentWithVectors(source []byte, publishImages bool) ([]byte, []V
 	source, root := parseCenteredHeadings(source, markdownParser.Parser())
 	markPDFContents(root, source)
 	promoteSafeDetailsBlocks(root, source)
-	if publishImages {
-		promotePublishHTMLImages(root, source)
-	}
+	promotePublishHTMLImages(root, source)
 	vectors, err := collectVectors(root, source, 32<<20)
 	if err != nil {
 		return nil, nil, err

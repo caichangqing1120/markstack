@@ -101,12 +101,13 @@ func TestFileTreeCreatesFolderAndRefusesExistingName(t *testing.T) {
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
+	sidebarWidth, _ := state.paneWidths(740)
 	for _, id := range []gfx.ID{fileNewID, folderNewID} {
 		visible := false
 		for _, hit := range driver.Snapshot().Hits {
 			if hit.ID == id {
 				visible = true
-				if hit.Bounds.X < 0 || hit.Bounds.X+hit.Bounds.Width > 190 || hit.Bounds.Y+hit.Bounds.Height > 520 {
+				if hit.Bounds.X < 0 || hit.Bounds.X+hit.Bounds.Width > sidebarWidth || hit.Bounds.Y+hit.Bounds.Height > 520 {
 					t.Errorf("narrow tree control outside sidebar: %+v", hit.Bounds)
 				}
 			}
@@ -131,7 +132,7 @@ func TestFileTreeCreatesFolderAndRefusesExistingName(t *testing.T) {
 		for _, hit := range driver.Snapshot().Hits {
 			if hit.ID == id {
 				visible = true
-				if hit.Bounds.X < 0 || hit.Bounds.X+hit.Bounds.Width > 190 || hit.Bounds.Y+hit.Bounds.Height > 520 {
+				if hit.Bounds.X < 0 || hit.Bounds.X+hit.Bounds.Width > sidebarWidth || hit.Bounds.Y+hit.Bounds.Height > 520 {
 					t.Errorf("narrow row control outside sidebar: %+v", hit.Bounds)
 				}
 			}

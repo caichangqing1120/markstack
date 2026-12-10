@@ -22,7 +22,7 @@ func publishSelectionModel(t *testing.T, source string, target gfx.ID) *model {
 	if target == codeInputID {
 		state.activateCodeBlock(0)
 	} else {
-		state.activateTableCell(1)
+		activateTableCell(state, 1)
 	}
 	if state.fileMenuEditor(target) == nil {
 		t.Fatalf("fixture did not activate special editor %v", target)

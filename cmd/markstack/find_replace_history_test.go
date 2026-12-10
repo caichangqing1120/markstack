@@ -249,7 +249,7 @@ func TestSourceReplaceAllGuardsDoNotMutateHistory(test *testing.T) {
 				fixture := openFindHistoryFixture(context, suffix, "bom-crlf")
 				state, driver := fixture.state, fixture.driver
 				input := state.session.Current().Editor
-				state.openDocumentFind()
+				openDocumentFind(state)
 				state.find.editor.Insert("\u540d\u79f0")
 				state.find.replaceEditor.Insert("\u9879\u76ee")
 				if scenario == "no-op" {
@@ -260,13 +260,13 @@ func TestSourceReplaceAllGuardsDoNotMutateHistory(test *testing.T) {
 					state.find.regex = true
 					state.find.editor = text.NewEditor("[")
 				}
-				state.syncDocumentFind()
+				syncDocumentFind(state)
 				input.SetSelection(text.Range{Start: 12, End: 8})
 				if scenario == "pending" {
 					input.SetMarkedText("ni", text.Range{Start: 2, End: 2})
 				}
 				before, selected, caret := input.String(), input.Selection(), input.Caret()
-				state.replaceDocumentMatches(true)
+				replaceDocumentMatches(state, true)
 				if scenario == "external-change" {
 					if err := os.WriteFile(fixture.filename, []byte("external\r\n"), 0640); err != nil {
 						context.Fatal(err)

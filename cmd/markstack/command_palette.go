@@ -87,7 +87,7 @@ func paletteCategoryDefaultIcon(cat paletteCategory) gfx.Icon {
 
 func classifyPaletteCommand(id commandID) (paletteCategory, gfx.Icon) {
 	switch id {
-	case cmdIDFileExportPDF, cmdIDFileExportDOCX, cmdIDFileManuscriptBinder,
+	case cmdIDFilePrintPreview, cmdIDFileExportPDF, cmdIDFileExportDOCX, cmdIDFileManuscriptBinder,
 		cmdIDFileExportHTML, cmdIDFileExportPNG, cmdIDFileExportShareCard,
 		cmdIDFileCopyWeChat, cmdIDFileCopyZhihu, cmdIDFileCopyRichGeneric,
 		cmdIDFileCopyRichHTML, cmdIDFileImportCSV:
@@ -120,11 +120,13 @@ func classifyPaletteCommand(id commandID) (paletteCategory, gfx.Icon) {
 
 var basePaletteCommandIDs = [...]commandID{
 	cmdIDFileNew,
+	cmdIDFileNewWindow,
 	cmdIDFileDailyNote,
 	cmdIDFileDailyTemplate,
 	cmdIDFileOpenFolder,
 	cmdIDFileSave,
 	cmdIDFileExportPDF,
+	cmdIDFilePrintPreview,
 	cmdIDFileExportDOCX,
 	cmdIDFileManuscriptBinder,
 	cmdIDFileExportHTML,
@@ -135,6 +137,8 @@ var basePaletteCommandIDs = [...]commandID{
 	cmdIDFileCopyRichGeneric,
 	cmdIDFileCopyRichHTML,
 	cmdIDFileLocalHistory,
+	cmdIDFileEncoding,
+	cmdIDFileRetryBackup,
 	cmdIDFileOpenWelcome,
 	cmdIDSearchWorkspace,
 	cmdIDFileManageImages,
@@ -174,6 +178,10 @@ var basePaletteCommandIDs = [...]commandID{
 	cmdIDNavBack,
 	cmdIDNavForward,
 	cmdIDFormatPasteAsMarkdown,
+	cmdIDFormatPastePlain,
+	cmdIDFormatForegroundColor,
+	cmdIDFormatBackgroundColor,
+	cmdIDFormatClearColors,
 	cmdIDThemeLight,
 	cmdIDThemeDark,
 	cmdIDThemeSystem,
@@ -354,6 +362,7 @@ func (p paletteController) files() []paletteEntry {
 			continue
 		}
 		nodePath := node.Path
+		seen[nodePath] = true
 		entries = append(entries, paletteEntry{
 			zh:       node.Name,
 			en:       node.Name,
@@ -362,6 +371,22 @@ func (p paletteController) files() []paletteEntry {
 			icon:     icons.FileText,
 			run: func() {
 				if state.openFile(nodePath) {
+					state.deferEditingFocus()
+				}
+			},
+		})
+	}
+	for _, recent := range state.persistence.recents.Files {
+		path, err := workspace.CanonicalLocation(recent)
+		if err != nil || seen[path] || workspace.KindOf(path) == workspace.UnsupportedKind {
+			continue
+		}
+		seen[path] = true
+		title := filepath.Base(path)
+		entries = append(entries, paletteEntry{
+			zh: title, en: title, detail: pathLabel(path), badge: state.local("最近", "Recent"), category: paletteCatFile, icon: icons.History,
+			run: func() {
+				if state.openFile(path) {
 					state.deferEditingFocus()
 				}
 			},
@@ -444,8 +469,6 @@ func (p paletteController) filter() {
 	if mode == paletteModeDefault {
 		if panel.files {
 			mode = paletteModeFiles
-		} else {
-			mode = paletteModeCommands
 		}
 	}
 	if panel.mode != mode {
@@ -473,8 +496,8 @@ func (p paletteController) open(files bool, focus gfx.ID) gfx.EventResult {
 		panel.mode = paletteModeFiles
 		panel.entries = p.files()
 	} else {
-		panel.mode = paletteModeCommands
-		panel.entries = p.commands()
+		panel.mode = paletteModeDefault
+		panel.entries = state.paletteEntriesForMode(paletteModeDefault)
 	}
 	state.palette = panel
 	state.focusRequest = gfx.ID{}
@@ -751,6 +774,9 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 			}
 		}
 		label := local(entry.zh, entry.en)
+		if entry.category == paletteCatFile {
+			label = state.navigationDocumentTitle(label)
+		}
 		availW := max(24, rightX-curX)
 		titleFont := palette.textSize(13)
 		titleWeight := float32(gfx.WeightRegular)

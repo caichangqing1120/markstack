@@ -263,7 +263,7 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 		endR := utf8.RuneCountInString(val[:caretByte])
 		ed.SetSelection(text.Range{Start: startR, End: endR})
 		ed.Insert(mdLink)
-		state.syncTableCell(cur)
+		syncTableCell(state, cur)
 		state.closeWikiLink()
 		return true
 	}
@@ -279,7 +279,7 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 	}
 	replaceSel := editing.TextSelection(startOffset, srcSel.Head)
 	r := command.InsertText([]byte(cur.Text()), replaceSel, mdLink, cur.Newline())
-	state.applyMarkdownCommand(replaceSel, r, true)
+	applyMarkdownCommandWithSelection(state, replaceSel, r, false)
 	state.closeWikiLink()
 	return true
 }
@@ -565,14 +565,17 @@ func (state *model) rewriteWorkspaceMarkdownLinks(oldAbsPath, newAbsPath string)
 			}
 			continue
 		}
-		sort.Slice(patches, func(i, j int) bool { return patches[i].Start > patches[j].Start })
-		updated := content
-		for _, p := range patches {
-			if p.Start >= 0 && p.End <= len(updated) && p.Start <= p.End {
-				updated = updated[:p.Start] + p.Text + updated[p.End:]
-			}
+		sort.Slice(patches, func(i, j int) bool { return patches[i].Start < patches[j].Start })
+		sourcePatches := make([]workspace.TextPatch, len(patches))
+		for i, patch := range patches {
+			sourcePatches[i] = workspace.TextPatch{Start: patch.Start, End: patch.End, Text: patch.Text}
 		}
-		if _, wErr := workspace.Write(snap, snap.Encode(updated)); wErr != nil {
+		encoded, encodeErr := snap.EncodePatches(sourcePatches)
+		if encodeErr != nil {
+			failedWrites++
+			continue
+		}
+		if _, wErr := workspace.Write(snap, encoded); wErr != nil {
 			failedWrites++
 		}
 	}

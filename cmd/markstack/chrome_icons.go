@@ -1,8 +1,8 @@
 package main
 
 import (
+	"fmt"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -55,17 +55,17 @@ func (state *model) zoomFont(delta int) {
 		return
 	}
 	next := state.preferences
-	zh, english := "正文字号 ", "Editor & reading size "
+	message := state.local("正文字号 %dpx", "Editor & reading size %dpx")
 	if state.usesSourceFont() {
 		next.SourceSize = size
-		zh, english = "源码字号 ", "Source text size "
+		message = state.local("源码字号 %dpx", "Source text size %dpx")
 	} else {
 		next.ReadingSize = size
 	}
 	state.changeSettings(next)
 	if state.preferences == next {
-		value := strconv.Itoa(size) + "px"
-		state.showToast(zh+value, english+value)
+		message = fmt.Sprintf(message, size)
+		state.showToast(message, message)
 	}
 }
 
@@ -139,7 +139,7 @@ func captionIcon(caption string) (gfx.Icon, bool) {
 
 func iconButton(canvas *gfx.Canvas, id gfx.ID, icon gfx.Icon, caption, label string, bounds ui.Rect, active, disabled bool, palette colors, action func()) {
 	const btnRadius = float32(7)
-	foreground := palette.muted
+	foreground := palette.inkSecondary
 	if caption != "" {
 		foreground = palette.inkSecondary
 	}
@@ -147,12 +147,8 @@ func iconButton(canvas *gfx.Canvas, id gfx.ID, icon gfx.Icon, caption, label str
 	if disabled {
 		foreground = palette.inkDisabled
 	} else if active {
-		activeAlpha := float32(0.13)
-		if palette.background.Red < 0.3 {
-			activeAlpha = 0.22
-		}
-		canvas.Rounded(bounds, btnRadius, palette.accent.WithAlpha(activeAlpha))
-		foreground = palette.accent
+		canvas.Rounded(bounds, btnRadius, palette.navSelected)
+		foreground = palette.ink
 	} else if pressed {
 		canvas.Rounded(bounds, btnRadius, palette.pressed)
 		foreground = palette.ink
@@ -160,12 +156,12 @@ func iconButton(canvas *gfx.Canvas, id gfx.ID, icon gfx.Icon, caption, label str
 		canvas.Rounded(bounds, btnRadius, palette.hover)
 		foreground = palette.ink
 	}
-	const iconSize = float32(15)
+	const iconSize = iconSizeMD
 	iconBounds := ui.Rect{X: bounds.X + (bounds.Width-iconSize)/2, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}
 	if caption != "" {
 		iconBounds.X = bounds.X + 8
 		size := palette.textSize(12)
-		canvas.Label(ellipsizeWeight(canvas, caption, bounds.Width-30, size, gfx.WeightMedium), ui.Rect{X: bounds.X + 26, Y: bounds.Y, Width: bounds.Width - 30, Height: bounds.Height}, gfx.TextStyle{Size: size, Weight: gfx.WeightMedium, Color: foreground})
+		canvas.Label(ellipsizeWeight(canvas, caption, bounds.Width-34, size, gfx.WeightMedium), ui.Rect{X: bounds.X + 30, Y: bounds.Y, Width: bounds.Width - 34, Height: bounds.Height}, gfx.TextStyle{Size: size, Weight: gfx.WeightMedium, Color: foreground})
 	}
 	if pressed {
 		iconBounds = iconBounds.Inset(gfx.All(0.45))
@@ -197,7 +193,7 @@ func segmentButtonLabeled(canvas *gfx.Canvas, id gfx.ID, icon gfx.Icon, caption,
 		canvas.Rounded(bounds, radiusSM, palette.hover)
 		foreground = palette.ink
 	}
-	const iconSize = float32(14)
+	const iconSize = iconSizeMD
 	if caption != "" {
 		textSize := palette.textSize(11.5)
 		textW := canvas.TextWidthWeight(caption, textSize, gfx.WeightMedium)

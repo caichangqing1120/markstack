@@ -37,7 +37,7 @@ func (state *model) insertHTMLParagraph() gfx.EventResult {
 		return state.exitHTMLListItem()
 	}
 	if e := state.applyHTMLCommand(htmlcommand.Split([]byte(v.source), a, x, b, y, d.Newline())); e != nil {
-		state.message = "此 HTML 结构无法安全拆段；原文未改：" + e.Error()
+		state.message = state.local("此 HTML 结构无法安全拆段；原文未改：", "This HTML structure cannot be split safely; the source is unchanged: ") + e.Error()
 	}
 	return result
 }
@@ -67,7 +67,7 @@ func (state *model) exitHTMLListItem() gfx.EventResult {
 		}
 	}
 	if e != nil {
-		state.message = "空列表项无法安全退出；原文未改：" + e.Error()
+		state.message = state.local("空列表项无法安全退出；原文未改：", "Could not exit the empty list item safely; the source is unchanged: ") + e.Error()
 	}
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
 }
@@ -83,7 +83,7 @@ func (state *model) mergeHTMLParagraph() bool {
 		return false
 	}
 	if e := state.applyHTMLCommand(htmlcommand.MergeBackward([]byte(v.source), v.blockIndex, state.session.Current().Newline())); e != nil {
-		state.message = "无法安全合并 HTML 段落；原文未改：" + e.Error()
+		state.message = state.local("无法安全合并 HTML 段落；原文未改：", "Could not merge HTML paragraphs safely; the source is unchanged: ") + e.Error()
 	}
 	return true
 }

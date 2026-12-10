@@ -28,7 +28,21 @@ func normalizeFenceTrigger(value string) (string, bool) { return command.FenceTr
 func literalMarkdown(value string) string {
 	var result strings.Builder
 	for _, character := range value {
-		if strings.ContainsRune("\\`*_{}[]()#+-.!<>|~&", character) {
+		switch character {
+		case '(':
+			result.WriteString("&#40;")
+			continue
+		case ')':
+			result.WriteString("&#41;")
+			continue
+		case '[':
+			result.WriteString("&#91;")
+			continue
+		case ']':
+			result.WriteString("&#93;")
+			continue
+		}
+		if strings.ContainsRune("\\`*_{}#+-.!<>|~&$^=:", character) {
 			result.WriteByte('\\')
 		}
 		result.WriteRune(character)
@@ -41,6 +55,23 @@ func visibleLiteralMarkdown(value string) string {
 	for index := 0; index < len(value); index++ {
 		if value[index] == '\\' && index+1 < len(value) {
 			index++
+		} else if index+5 <= len(value) {
+			var literal byte
+			switch value[index : index+5] {
+			case "&#40;":
+				literal = '('
+			case "&#41;":
+				literal = ')'
+			case "&#91;":
+				literal = '['
+			case "&#93;":
+				literal = ']'
+			}
+			if literal != 0 {
+				result.WriteByte(literal)
+				index += 4
+				continue
+			}
 		}
 		result.WriteByte(value[index])
 	}
@@ -261,7 +292,7 @@ func (state *model) enterM2Marker() gfx.EventResult {
 	newline := state.session.Current().Newline()
 	if fenced {
 		sel := markdownedit.TextSelection(start, end)
-		return state.applyMarkdownCommand(sel, command.CompleteFence([]byte(rich.source), sel, start, end, value, newline))
+		return applyMarkdownCommandWithSelection(state, sel, command.CompleteFence([]byte(rich.source), sel, start, end, value, newline), false)
 	}
 
 	if !rich.virtualBlock.literal && !state.stageM2Literal(start, end, value, rich.input.Caret(), markdownedit.Paragraph) {

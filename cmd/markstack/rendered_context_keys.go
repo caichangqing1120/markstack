@@ -140,7 +140,7 @@ func (state *model) onRenderedContextKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedContextInsertItems.At(0), FocusVisible: true}
 		}
 		context := state.renderedContext
-		result := state.performRenderedContextAction(context, index)
+		result := performRenderedContextAction(state, context, index)
 		state.closeRenderedContextMenu()
 		return result
 	}
@@ -233,7 +233,7 @@ func (state *model) shortcutFromRenderedContext(event gfx.KeyEvent) (gfx.KeyEven
 			action = -1
 		}
 		if action >= 0 {
-			result := state.performRenderedContextAction(context, action)
+			result := performRenderedContextAction(state, context, action)
 			state.closeRenderedContextMenu()
 			state.invalidator.Invalidate()
 			return event, result, true

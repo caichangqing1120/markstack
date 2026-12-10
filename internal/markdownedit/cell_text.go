@@ -23,7 +23,15 @@ func CellText(value string) string {
 			b.WriteString("&#92;")
 		case r == '&':
 			b.WriteString("&amp;")
-		case r >= 33 && r <= 126 && strings.ContainsRune("\\|`*_{}[]<>()#+-.!~=$^", r):
+		case r == '(':
+			b.WriteString("&#40;")
+		case r == ')':
+			b.WriteString("&#41;")
+		case r == '[':
+			b.WriteString("&#91;")
+		case r == ']':
+			b.WriteString("&#93;")
+		case r >= 33 && r <= 126 && strings.ContainsRune("\\|`*_{}<>#+-.!~=$^:", r):
 			b.WriteByte('\\')
 			b.WriteRune(r)
 		default:

@@ -52,7 +52,7 @@ func (doc *document) table(table *html.Node, ctx blockContext) {
 	}
 	out.write(`<w:tblBorders>`)
 	for _, edge := range []string{"top", "left", "bottom", "right", "insideH", "insideV"} {
-		fmt.Fprintf(out, `<w:%s w:val="single" w:sz="4" w:color="DCE2E6"/>`, edge)
+		fmt.Fprintf(out, `<w:%s w:val="single" w:sz="4" w:color="%s"/>`, edge, doc.ruleColor("DCE2E6"))
 	}
 	out.write(`</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar>`)
 	for _, edge := range []string{"top", "left", "bottom", "right"} {
@@ -76,7 +76,11 @@ func (doc *document) table(table *html.Node, ctx blockContext) {
 			cellWidth := columnWidth(column)
 			fmt.Fprintf(out, `<w:tc><w:tcPr><w:tcW w:w="%d" w:type="dxa"/>`, cellWidth)
 			if item.header || column < len(item.cells) && item.cells[column].DataAtom == atom.Th {
-				out.write(`<w:shd w:val="clear" w:color="auto" w:fill="EDF2F5"/>`)
+				if doc.theme != nil {
+					out.write(shadeXML(doc.theme.TableHead))
+				} else {
+					out.write(`<w:shd w:val="clear" w:color="auto" w:fill="EDF2F5"/>`)
+				}
 			}
 			out.write(`</w:tcPr>`)
 			if column < len(item.cells) {

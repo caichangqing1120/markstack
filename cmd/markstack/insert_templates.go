@@ -36,9 +36,42 @@ var slashCommands = []slashCommandSpec{
 	{id: "mermaid-class", label: "Mermaid 类图", en: "Mermaid Class Diagram", keywords: "mermaid class diagram uml", syntax: "class", icon: icons.Workflow},
 	{id: "mermaid-er", label: "Mermaid ER 图", en: "Mermaid ER Diagram", keywords: "mermaid er entity database", syntax: "erDiagram", icon: icons.Workflow},
 	{id: "mermaid-pie", label: "Mermaid 饼图", en: "Mermaid Pie Chart", keywords: "mermaid pie chart ratio", syntax: "pie", icon: icons.Workflow},
+	{id: "mermaid-mindmap", label: "Mermaid 思维导图", en: "Mermaid Mindmap", keywords: "mermaid mindmap mind map", syntax: "mindmap", icon: icons.Workflow},
+	{id: "mermaid-gantt", label: "Mermaid 甘特图", en: "Mermaid Gantt Chart", keywords: "mermaid gantt schedule", syntax: "gantt", icon: icons.Workflow},
+	{id: "mermaid-gitgraph", label: "Mermaid Git 分支图", en: "Mermaid Git Graph", keywords: "mermaid gitgraph branch commit merge", syntax: "gitGraph", icon: icons.Workflow},
+	{id: "mermaid-timeline", label: "Mermaid 时间线", en: "Mermaid Timeline", keywords: "mermaid timeline history", syntax: "timeline", icon: icons.Workflow},
+	{id: "mermaid-journey", label: "Mermaid 旅程图", en: "Mermaid User Journey", keywords: "mermaid journey score actors", syntax: "journey", icon: icons.Workflow},
+	{id: "mermaid-xychart", label: "Mermaid XY 图", en: "Mermaid XY Chart", keywords: "mermaid xychart bar line chart", syntax: "xychart-beta", icon: icons.Workflow},
+	{id: "mermaid-quadrant", label: "Mermaid 象限图", en: "Mermaid Quadrant Chart", keywords: "mermaid quadrant quadrantchart matrix", syntax: "quadrantChart", icon: icons.Workflow},
 	{id: "bullet", label: "无序列表", en: "Bullet List", keywords: "bullet list ul", syntax: "- ", icon: icons.List},
 	{id: "ordered", label: "有序列表", en: "Ordered List", keywords: "ordered list ol 1.", syntax: "1.", icon: icons.ListOrdered},
 	{id: "toc", label: "内容目录", en: "Contents [TOC]", keywords: "toc contents outline directory", syntax: "[TOC]", icon: icons.ListTree},
+}
+
+func mermaidTemplateForSlashID(id, newline string) (string, bool) {
+	if command, ok := mermaidCommandForSlashID(id); ok {
+		return mermaidTemplateBody(command, newline)
+	}
+	var body string
+	switch id {
+	case "mermaid-mindmap":
+		body = "mindmap\n  root((写作计划))\n    初稿\n      结构\n      内容\n    审阅"
+	case "mermaid-gantt":
+		body = "gantt\n  title 写作排期\n  dateFormat YYYY-MM-DD\n  section 初稿\n  写作 :a1, 2026-01-01, 5d\n  审阅 :a2, after a1, 2d"
+	case "mermaid-gitgraph":
+		body = "gitGraph\n  commit id:\"开始\"\n  branch draft\n  checkout draft\n  commit id:\"初稿\"\n  checkout main\n  merge draft"
+	case "mermaid-timeline":
+		body = "timeline\n  title 写作历程\n  section 初稿\n  2026 : 计划 : 写作\n  2027 : 审阅"
+	case "mermaid-journey":
+		body = "journey\n  title 写作旅程\n  section 初稿\n  计划: 4: 作者\n  审阅: 3: 作者, 编辑"
+	case "mermaid-xychart":
+		body = "xychart-beta\n  title \"写作进度\"\n  x-axis [周一, 周二, 周三]\n  y-axis \"字数\" 0 --> 1200\n  bar [300, 600, 1000]\n  line [300, 700, 1100]"
+	case "mermaid-quadrant":
+		body = "quadrantChart\n  title 优先级\n  x-axis 低投入 --> 高投入\n  y-axis 低影响 --> 高影响\n  quadrant-1 计划\n  quadrant-2 优先\n  quadrant-3 暂缓\n  quadrant-4 分工\n  初稿: [0.35, 0.75]"
+	default:
+		return "", false
+	}
+	return strings.ReplaceAll(body, "\n", newline), true
 }
 
 func mermaidTemplateBody(command formatCommand, newline string) (string, bool) {

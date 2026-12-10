@@ -2,4 +2,4 @@
 
 package main
 
-func syncNativeLocale(string) {}
+func setNativeLocale(string) {}

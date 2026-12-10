@@ -167,4 +167,5 @@ MarkStack is licensed under the **[Apache License 2.0](LICENSE)**.
 Third-party bundled assets and dependencies remain under their respective licenses:
 - **Noto Sans SC Regular** (bundled PDF CJK font): [SIL Open Font License 1.1](internal/exportpdf/font/OFL.txt)
 - **Lucide Icons**: [ISC License](assets/lucide/LICENSE)
+- **Markverse functional icons** (adapted): [MIT License](assets/markverse-icons/LICENSE)
 - **Viva**, **Chroma**, **Goldmark**, **go-pdf/fpdf**, **purego**, and other Go dependencies declared in [go.mod](go.mod).

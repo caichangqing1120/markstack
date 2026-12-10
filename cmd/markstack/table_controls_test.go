@@ -344,7 +344,7 @@ func TestTableControlsDoNotOperateOnAnOffscreenActiveRow(t *testing.T) {
 		}
 	}
 	dirty := current.Dirty()
-	result := state.applyTableAction(markdownedit.RowDelete, false)
+	result := applyTableAction(state, markdownedit.RowDelete, false)
 	if !result.Handled || current.Text() != source || current.Dirty() != dirty || !strings.Contains(state.message, "滚") {
 		t.Fatalf("offscreen row operation changed source or gave no guidance: result=%+v dirty=%v message=%q", result, current.Dirty(), state.message)
 	}

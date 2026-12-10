@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"markstack/internal/aiclient"
@@ -39,7 +40,7 @@ func (ctrl aiController) testAIProvider() {
 				}
 				return strconv.Itoa(len(catalog.Models)), nil
 			}, func(count string) string {
-				return ctrl.state.local("连接成功 · 探测到 ", "Connection successful · ") + count + ctrl.state.local(" 个模型", " models")
+				return fmt.Sprintf(ctrl.state.local("连接成功 · 探测到 %s 个模型", "Connection successful · %s models discovered"), count)
 			}, cfg.Secrets()...)
 			return
 		}
@@ -73,7 +74,7 @@ func (ctrl aiController) testAIMCPConnection(test func(context.Context) (string,
 	ctrl.runAIMCPCheck(ctrl.state.local("正在测试连接…", "Testing connection…"), test, func(count string) string {
 		message := ctrl.state.local("连接成功", "Connection successful")
 		if count != "" {
-			message += ctrl.state.local(" · 可用资源 ", " · Available resources: ") + count
+			message = fmt.Sprintf(ctrl.state.local("连接成功 · 可用资源 %s", "Connection successful · %s resources available"), count)
 		}
 		return message
 	}, secrets...)
@@ -141,7 +142,7 @@ func (ctrl aiController) detectCLI() {
 				ctrl.state.invalidator.Invalidate()
 				return
 			}
-			form.cliDetection = ctrl.state.local("已找到：", "Found: ") + path
+			form.cliDetection = fmt.Sprintf(ctrl.state.local("已找到：%s", "Found: %s"), path)
 			ctrl.state.invalidator.Invalidate()
 		})
 	}) {
@@ -260,12 +261,12 @@ func (ctrl aiController) fetchAIModels(auto bool) {
 					}
 				}
 				if extra > 0 {
-					form.modelFetchStatus = ctrl.state.local("已探测 ", "Discovered ") + strconv.Itoa(extra) + ctrl.state.local(" 个模型", " models")
+					form.modelFetchStatus = fmt.Sprintf(ctrl.state.local("已探测 %d 个模型", "Discovered %d models"), extra)
 				} else {
 					form.modelFetchStatus = ctrl.state.local("使用默认模型", "Using CLI default")
 				}
 			default:
-				form.modelFetchStatus = ctrl.state.local("已探测 ", "Discovered ") + strconv.Itoa(len(catalog.Models)) + ctrl.state.local(" 个模型", " models")
+				form.modelFetchStatus = fmt.Sprintf(ctrl.state.local("已探测 %d 个模型", "Discovered %d models"), len(catalog.Models))
 			}
 			if !auto {
 				ctrl.aiMCPFeedback(form.modelFetchStatus)
@@ -340,6 +341,7 @@ func (ctrl aiController) useAIProfile(id string) {
 		ctrl.resetAIProbe()
 		if ctrl.state.ai.form != nil {
 			ctrl.state.ai.form.setField(aiModelID, ctrl.state.ai.config.Model)
+			ctrl.state.ai.form.setField(aiFastModelID, ctrl.state.ai.config.FastModel)
 		}
 		if aiclient.IsCLIProvider(ctrl.state.ai.config.Provider) {
 			ctrl.autoFetchCLIModelsForActive()
@@ -362,6 +364,7 @@ func (ctrl aiController) deleteAIProfile(index int) {
 		ctrl.resetAIProbe()
 		if ctrl.state.ai.form != nil {
 			ctrl.state.ai.form.setField(aiModelID, "")
+			ctrl.state.ai.form.setField(aiFastModelID, "")
 		}
 	}
 }
@@ -420,7 +423,7 @@ func (ctrl aiController) copyMCPStdioConfig() {
 		ctrl.aiMCPFeedback(ctrl.state.local("无法复制 MCP 配置", "Could not copy MCP configuration"))
 		return
 	}
-	ctrl.aiMCPFeedback(ctrl.state.local("已复制 ", "Copied ") + mcpClientLabel(ctrl.state.ai.form.clientTarget) + ctrl.state.local(" 配置", " config"))
+	ctrl.aiMCPFeedback(fmt.Sprintf(ctrl.state.local("已复制 %s 配置", "Copied %s configuration"), mcpClientLabel(ctrl.state.ai.form.clientTarget)))
 }
 
 func mcpStdioConfig(target string) (string, error) {
@@ -504,7 +507,9 @@ var apiPresets = []struct{ id, label, provider, baseURL string }{
 	{"openai", "OpenAI", "openai", "https://api.openai.com/v1"},
 	{"anthropic", "Claude", "anthropic", ""},
 	{"deepseek", "DeepSeek", "custom", "https://api.deepseek.com/v1"},
-	{"gemini", "Gemini", "custom", "https://generativelanguage.googleapis.com/v1beta/openai"},
+	{"openrouter", "OpenRouter", "custom", "https://openrouter.ai/api/v1"},
+	{"gemini-native", "Gemini", "custom", "https://generativelanguage.googleapis.com/v1beta"},
+	{"gemini", "Gemini (OpenAI)", "custom", "https://generativelanguage.googleapis.com/v1beta/openai"},
 	{"kimi", "Kimi", "custom", "https://api.moonshot.cn/v1"},
 	{"qwen", "Qwen", "custom", "https://dashscope.aliyuncs.com/compatible-mode/v1"},
 	{"zhipu", "Zhipu", "custom", "https://open.bigmodel.cn/api/paas/v4"},
@@ -529,6 +534,9 @@ func (ctrl aiController) pickAPIPreset(value string) {
 		}
 		ctrl.resetAITestOnly()
 		form.provider, form.preset, form.protocol, form.auth = preset.provider, value, "", ""
+		if value == "gemini-native" {
+			form.protocol, form.auth = "gemini-generate", "x-goog-api-key"
+		}
 		name := preset.label
 		if value == "custom" {
 			name = ""
@@ -663,6 +671,8 @@ func aiProtocolShortLabel(protocol string) string {
 		return "Responses"
 	case "anthropic-messages":
 		return "Anthropic"
+	case "gemini-generate":
+		return "Gemini"
 	case "ollama-chat":
 		return "Ollama"
 	default:

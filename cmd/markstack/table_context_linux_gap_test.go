@@ -242,7 +242,7 @@ func TestRenderedLinuxSpecialContextRejectsStaleSelection(t *testing.T) {
 	openSpecialEditorContext(t, state, driver, specialEditorSelectedPoint(t, state, driver))
 	context := state.renderedContext
 	state.table.input.MoveTo(0, false)
-	result := state.performRenderedContextAction(context, renderedContextCut)
+	result := performRenderedContextAction(state, context, renderedContextCut)
 	if result.ClipboardText != "" || state.session.Current().Text() != source || state.mode != renderedMode {
 		t.Fatalf("stale menu cut old selection: clipboard=%q source=%q", result.ClipboardText, state.session.Current().Text())
 	}

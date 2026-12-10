@@ -80,7 +80,7 @@ func TestRenderedTableContextSubmenuGroupsActionsAndFollowsBinding(t *testing.T)
 	trigger := tableContextItem(t, driver, state.local("表格操作", "Table operations"))
 	for _, action := range []markdownedit.TableAction{markdownedit.RowAbove, markdownedit.ColumnLeft, markdownedit.AlignLeft, markdownedit.TableDelete} {
 		for _, hit := range driver.Snapshot().Hits {
-			if hit.Scope == renderedContextScope && hit.Label == state.tableActionLabel(action) {
+			if hit.Scope == renderedContextScope && hit.Label == tableActionLabel(state, action) {
 				t.Fatalf("table action %q leaked into root context menu", hit.Label)
 			}
 		}
@@ -118,7 +118,7 @@ func TestRenderedTableContextInsertRowKeepsSourceBytesAndOneUndo(t *testing.T) {
 	openTableContext(t, driver)
 	trigger := tableContextItem(t, driver, state.local("表格操作", "Table operations"))
 	clickID(t, driver, trigger.ID)
-	clickID(t, driver, tableContextItem(t, driver, state.tableActionLabel(markdownedit.RowBelow)).ID)
+	clickID(t, driver, tableContextItem(t, driver, tableActionLabel(state, markdownedit.RowBelow)).ID)
 	if got := state.session.Current().Text(); state.mode != renderedMode || !strings.Contains(got, "| beta | value |\r\n|   |   |\r\n") ||
 		!strings.HasPrefix(got, "# Notes\r\n\r\n") || !strings.HasSuffix(got, "\r\nTail **untouched**.\r\n") {
 		t.Fatalf("table Row Below rewrote unrelated source or changed mode: %q, %v", got, state.mode)
@@ -212,7 +212,7 @@ func assertTableContextGroups(t *testing.T, state *model, driver *app.Driver) {
 	}
 	var previous gfx.Hit
 	for index, action := range actions {
-		hit := tableContextItem(t, driver, state.tableActionLabel(action))
+		hit := tableContextItem(t, driver, tableActionLabel(state, action))
 		if index > 0 {
 			gap := hit.Bounds.Y - (previous.Bounds.Y + previous.Bounds.Height)
 			if gap < 0 || (index == 3 || index == 6 || index == 9) && gap < 2 {

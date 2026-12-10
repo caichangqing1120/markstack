@@ -103,7 +103,11 @@ func LoadWorkspaceBibTeX(root string) ([]BibEntry, error) {
 
 // ParseBibTeX parses standard @article{key, field={value}, ...} entries.
 func ParseBibTeX(raw []byte) []BibEntry {
-	src := string(bytes.TrimPrefix(raw, utf8BOM))
+	decoded, err := DecodeText(raw)
+	if err != nil {
+		return nil
+	}
+	src := decoded.Text
 	var out []BibEntry
 	i := 0
 	for i < len(src) {

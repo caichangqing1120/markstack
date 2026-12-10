@@ -21,7 +21,7 @@ func (state *model) captureViewTarget(current *session.Document) session.ViewTar
 	}
 	if state.selection.active && state.selection.documentID == current.ID && state.selection.source == current.Text() {
 		t.Selection = state.selection.sourceSelection
-		t.CrossBlock = !state.selection.editable
+		t.CrossBlock = state.selection.tableText != nil || !state.selection.editable
 		t.Index = state.selection.anchorIndex
 		at := utf8.RuneCountInString(renderedPlain(&state.parsed, t.Index)[:min(state.selection.anchorOffset, len(renderedPlain(&state.parsed, t.Index)))])
 		t.InputSelection = text.Range{Start: at, End: at}
@@ -97,7 +97,7 @@ func (state *model) restoreViewTarget(t session.ViewTarget) bool {
 		return false
 	}
 	if t.Selection.Card >= 0 || t.CrossBlock {
-		return state.restoreRenderedAtomicSelection(t.Selection, t.Index, t.InputSelection.End)
+		return restoreRenderedAtomicSelection(state, t.Selection, t.Index, t.InputSelection.End)
 	}
 	if t.Index < 0 {
 		return false
@@ -203,7 +203,7 @@ func (state *model) restoreNativeViewSelection(current *session.Document) bool {
 							hit += len(state.parsed.Cells(&state.parsed.Blocks[r]))
 						}
 					}
-					state.activateTableCell(hit)
+					activateTableCell(state, hit)
 					if state.table.input != nil {
 						state.table.input.SetSelection(text.Range{Start: utf8.RuneCountInString(cell.Visible[:markdownedit.CellVisibleOffset(src, cell, sel.Anchor)]), End: utf8.RuneCountInString(cell.Visible[:markdownedit.CellVisibleOffset(src, cell, sel.Head)])})
 						state.focusRequest = tableInputID
@@ -214,6 +214,9 @@ func (state *model) restoreNativeViewSelection(current *session.Document) bool {
 		}
 	}
 	// Do not turn a source selection of hidden syntax into a visible selection.
+	if restoreRenderedTextSelection(state, sel) {
+		return true
+	}
 	for _, block := range blocks {
 		if a < block.Start || b > block.End || !block.Editable || block.IsCard() {
 			continue

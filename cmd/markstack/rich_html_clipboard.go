@@ -19,19 +19,19 @@ func (state *model) pasteHTMLClipboardImage() (app.TextState, error) {
 	}
 	result := func() (app.TextState, error) { return app.TextStateOf(view.input), nil }
 	if !view.active || current.ID != view.documentID || current.Text() != view.source || view.crossSelection != nil || view.blockedSelection {
-		state.message = "当前 HTML 选区无法安全插入图片；原文未改"
+		state.message = state.local("当前 HTML 选区无法安全插入图片；原文未改", "An image cannot be inserted safely in this HTML selection; the source is unchanged")
 		return result()
 	}
 	selection := view.input.Selection()
 	if selection.Start != selection.End {
-		state.message = "请先将光标定位到单个文字位置再粘贴图片"
+		state.message = state.local("请先将光标定位到单个文字位置再粘贴图片", "Place the caret at a single text position before pasting an image")
 		return result()
 	}
 	if _, composing := view.input.Composition(); composing {
 		return result()
 	}
 	if current.Path == "" {
-		state.message = "请先保存富文本文件，再粘贴图片"
+		state.message = state.local("请先保存富文本文件，再粘贴图片", "Save the rich text file before pasting an image")
 		return result()
 	}
 	if err := current.VerifyDisk(); err != nil {
@@ -55,7 +55,7 @@ func (state *model) pasteHTMLClipboardImage() (app.TextState, error) {
 	leaf := block.Leaves[leafIndex]
 	next, err := richedit.InsertImage([]byte(before), leaf, byteOffsetOfRune(leaf.Visible, localCaret), relative)
 	if err != nil || !current.FitsSavedSize(len(next)) {
-		state.message = "无法安全插入图片；原文未改"
+		state.message = state.local("无法安全插入图片；原文未改", "Could not insert the image safely; the source is unchanged")
 		return result()
 	}
 	if err := writeClipboardPNGAsset(current, image); err != nil {

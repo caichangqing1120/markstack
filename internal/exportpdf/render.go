@@ -71,6 +71,7 @@ type pageRenderer struct {
 	toc              *tableOfContents
 	leftInset        float64
 	baseColor        [3]uint8
+	theme            *exporthtml.ThemeSnapshot
 	hasBaseColor     bool
 	cjkVisualSpacing bool
 	punctOpts        cjktype.Options
@@ -111,6 +112,30 @@ func (printer *pageRenderer) baseTextColor() (int, int, int) {
 	return 41, 50, 56
 }
 
+func rgb(value uint32) (int, int, int) {
+	return int(value >> 16 & 255), int(value >> 8 & 255), int(value & 255)
+}
+
+func (printer *pageRenderer) outputColor(role string, fallback uint32) (int, int, int) {
+	if theme := printer.theme; theme != nil {
+		switch role {
+		case "code":
+			fallback = theme.Code
+		case "rule":
+			fallback = theme.Rule
+		case "muted":
+			fallback = theme.Muted
+		case "accent":
+			fallback = theme.Accent
+		case "quoteBar":
+			fallback = theme.QuoteBar
+		case "tableHead":
+			fallback = theme.TableHead
+		}
+	}
+	return rgb(fallback)
+}
+
 type registeredImage struct {
 	name    string
 	size    image.Point
@@ -121,6 +146,17 @@ type preparedImage struct {
 	name          string
 	width, height float64
 	options       fpdf.ImageOptions
+	align         string
+}
+
+func (prepared preparedImage) alignedX(left, available float64) float64 {
+	switch prepared.align {
+	case "center":
+		return left + max(0, (available-prepared.width)/2)
+	case "right":
+		return left + max(0, available-prepared.width)
+	}
+	return left
 }
 
 type tableCell struct {
@@ -213,6 +249,21 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		cjkVisualSpacing: options.CJKVisualSpacing,
 		punctOpts:        cjktype.OptionsForMode(options.PunctCompression),
 		docLang:          docLang,
+	}
+	if options.Theme != nil {
+		theme := *options.Theme
+		printer.theme = &theme
+		printer.baseColor = [3]uint8{uint8(theme.Text >> 16), uint8(theme.Text >> 8), uint8(theme.Text)}
+		printer.hasBaseColor = true
+		if theme.BodySize > 0 {
+			printer.bodySize = theme.BodySize * .75
+		}
+		if theme.LineHeight > 0 && theme.BodySize > 0 {
+			printer.lineScale = theme.BodySize * .2646 * theme.LineHeight / 6
+		}
+		if theme.ColumnWidth > 0 {
+			printer.margin = max(printer.margin, (pageWidth-theme.ColumnWidth*.2646)/2)
+		}
 	}
 	pdf.SetMargins(printer.margin, printer.effectiveTop(), printer.margin)
 	pdf.SetAutoPageBreak(true, printer.effectiveBottom())
@@ -591,7 +642,7 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 			return err
 		}
 		printer.ensureFont("Unicode", printer.bodySize-2)
-		printer.pdf.SetFillColor(243, 245, 246)
+		printer.pdf.SetFillColor(printer.outputColor("code", 0xf3f5f6))
 		printer.pdf.SetX(printer.contentX())
 		if err := printer.multiCell(printer.contentWidth(), 5*printer.lineScale, strings.TrimRight(visible(node), "\n"), true); err != nil {
 			return err
@@ -612,7 +663,7 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 		}
 		printer.pdf.Ln(3)
 		y := printer.pdf.GetY()
-		printer.pdf.SetDrawColor(220, 226, 230)
+		printer.pdf.SetDrawColor(printer.outputColor("rule", 0xdce2e6))
 		printer.pdf.SetLineWidth(0.2)
 		printer.pdf.Line(printer.contentX(), y, pageWidth-printer.margin, y)
 		printer.pdf.Ln(5)
@@ -831,6 +882,10 @@ func (printer *pageRenderer) blockquote(node *htmlnode.Node, depth int) error {
 	prevColor, prevHasColor := printer.baseColor, printer.hasBaseColor
 	printer.leftInset = min(prevInset+7, printer.width()/2)
 	printer.baseColor, printer.hasBaseColor = [3]uint8{88, 100, 106}, true
+	if printer.theme != nil {
+		value := printer.theme.Muted
+		printer.baseColor = [3]uint8{uint8(value >> 16), uint8(value >> 8), uint8(value)}
+	}
 	defer func() {
 		printer.leftInset = prevInset
 		printer.baseColor, printer.hasBaseColor = prevColor, prevHasColor
@@ -873,7 +928,7 @@ func (printer *pageRenderer) blockquote(node *htmlnode.Node, depth int) error {
 			barBottom = max(printer.effectiveTop(), lastY-3)
 		}
 	}
-	pdf.SetDrawColor(118, 162, 182)
+	pdf.SetDrawColor(printer.outputColor("quoteBar", 0x76a2b6))
 	pdf.SetLineWidth(0.7)
 	for page := firstPage; page <= lastPage; page++ {
 		pdf.SetPage(page)

@@ -201,20 +201,20 @@ func TestRenderedTableFillsReadingColumnAtWideAndNarrowWidths(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("| A | B |\n| --- | --- |\n| one | two |\n")
 	clickID(t, driver, renderedModeID)
-	for _, size := range []struct{ width, height int }{{1200, 780}, {740, 520}} {
-		if err := driver.Resize(size.width, size.height); err != nil {
-			t.Fatal(err)
-		}
-		if len(state.preview.blocks) != 1 {
-			t.Fatalf("viewport %d table blocks=%d", size.width, len(state.preview.blocks))
-		}
-		available := float32(800)
-		if size.width == 740 {
-			available = 490
-		}
-		table := state.preview.blocks[0].table
-		if table.width < available-1 || table.width > available+1 || len(table.columns) != 2 || table.columns[0] < 64 || table.columns[1] < 64 {
-			t.Errorf("viewport %d table width=%v columns=%v available=%v", size.width, table.width, table.columns, available)
+	for _, sidebar := range []float32{0, 300} {
+		state.chrome.sidebarWidth = sidebar
+		for _, size := range []struct{ width, height int }{{1200, 780}, {740, 520}} {
+			if err := driver.Resize(size.width, size.height); err != nil {
+				t.Fatal(err)
+			}
+			if len(state.preview.blocks) != 1 {
+				t.Fatalf("viewport %d table blocks=%d", size.width, len(state.preview.blocks))
+			}
+			_, available := state.markdownColumn(state.previewRect)
+			table := state.preview.blocks[0].table
+			if table.width < available-1 || table.width > available+1 || len(table.columns) != 2 || table.columns[0] < 64 || table.columns[1] < 64 {
+				t.Errorf("viewport %d sidebar=%v table width=%v columns=%v available=%v", size.width, sidebar, table.width, table.columns, available)
+			}
 		}
 	}
 }

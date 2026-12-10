@@ -30,6 +30,11 @@ const (
 	proposalStop
 	proposalConfirmExport
 	proposalCancelExport
+	proposalTogglePreview
+	proposalExpand
+	proposalRefine
+	proposalAppend
+	proposalNewDraft
 	proposalActionCount
 )
 
@@ -59,6 +64,12 @@ type proposalReview struct {
 	validationWarning string
 	hunks             []editproposal.Hunk
 	hunkSourceText    string
+	expanded          bool
+	showPreview       bool
+	preview           proposalMarkdownPreview
+	refineParent      *editproposal.Proposal
+	refineParams      aiRunParams
+	streamSeq         uint64
 }
 
 func (review *proposalReview) ensureHunks(proposal editproposal.Proposal) {
@@ -294,7 +305,7 @@ func (ctrl aiController) applyEditProposal(mode editproposal.ApplyMode) bool {
 		return false
 	}
 	if err := ctrl.proposalDocumentError(proposal.DocumentID, proposal.Generation, proposal.Path); err != nil {
-		ctrl.state.showToast(err.Error(), err.Error())
+		showFeedback(ctrl.state, feedbackError, err.Error(), err.Error())
 		return false
 	}
 	current := ctrl.state.session.Current()
@@ -324,7 +335,7 @@ func (ctrl aiController) applyEditProposal(mode editproposal.ApplyMode) bool {
 	}
 	start, end, normalizedReplacement, err := editproposal.TargetRange(committed, proposal, mode, current.Newline())
 	if err != nil {
-		ctrl.state.showToast(err.Error(), err.Error())
+		showFeedback(ctrl.state, feedbackError, err.Error(), err.Error())
 		return false
 	}
 	if normalizedReplacement == committed[start:end] {
@@ -334,12 +345,12 @@ func (ctrl aiController) applyEditProposal(mode editproposal.ApplyMode) bool {
 	}
 	if !utf8.ValidString(normalizedReplacement) || strings.IndexByte(normalizedReplacement, 0) >= 0 ||
 		!current.HasBOM() && start == 0 && (strings.HasPrefix(normalizedReplacement, "\ufeff") || normalizedReplacement == "" && strings.HasPrefix(committed[end:], "\ufeff")) {
-		ctrl.state.showToast("更改包含无法无损保存的字符", "The change contains characters that cannot be saved losslessly")
+		showFeedback(ctrl.state, feedbackError, "更改包含无法无损保存的字符", "The change contains characters that cannot be saved losslessly")
 		return false
 	}
 	nextLen := len(committed) - (end - start) + len(normalizedReplacement)
 	if !current.FitsSavedSize(nextLen) {
-		ctrl.state.showToast("更改超出文档大小限制", "Change exceeds the document size limit")
+		showFeedback(ctrl.state, feedbackError, "更改超出文档大小限制", "Change exceeds the document size limit")
 		return false
 	}
 	beforeSel := current.Editor.Selection()
@@ -349,7 +360,7 @@ func (ctrl aiController) applyEditProposal(mode editproposal.ApplyMode) bool {
 	afterRune := utf8.RuneCountInString(committed[:start]) + utf8.RuneCountInString(normalizedReplacement)
 	afterSel := text.Range{Start: afterRune, End: afterRune}
 	if err := current.EditRange(start, end, normalizedReplacement, session.RangeEditSelection{Before: beforeSel, After: afterSel}); err != nil {
-		ctrl.state.showToast(err.Error(), err.Error())
+		showFeedback(ctrl.state, feedbackError, err.Error(), err.Error())
 		return false
 	}
 	ctrl.state.deactivateRenderedView(current)
@@ -406,7 +417,7 @@ func (ctrl aiController) stageProposalHunkImmediate(hunkIndex int, accept bool) 
 		return false
 	}
 	if err := ctrl.proposalDocumentError(proposal.DocumentID, proposal.Generation, proposal.Path); err != nil {
-		ctrl.state.showToast(err.Error(), err.Error())
+		showFeedback(ctrl.state, feedbackError, err.Error(), err.Error())
 		return false
 	}
 	current := ctrl.state.session.Current()
@@ -427,7 +438,7 @@ func (ctrl aiController) stageProposalHunkImmediate(hunkIndex int, accept bool) 
 		afterRune := utf8.RuneCountInString(committed[:proposal.Start]) + utf8.RuneCountInString(newBefore)
 		afterSel := text.Range{Start: afterRune, End: afterRune}
 		if err := current.EditRange(proposal.Start, proposal.End, newBefore, session.RangeEditSelection{Before: beforeSel, After: afterSel}); err != nil {
-			ctrl.state.showToast(err.Error(), err.Error())
+			showFeedback(ctrl.state, feedbackError, err.Error(), err.Error())
 			return false
 		}
 		ctrl.state.deactivateRenderedView(current)
@@ -465,6 +476,9 @@ func (ctrl aiController) stageProposalHunkImmediate(hunkIndex int, accept bool) 
 }
 
 func (ctrl aiController) proposalCardVisible() bool {
+	if bar := ctrl.visibleAIBar(); bar != nil && bar.refineID != "" {
+		return false
+	}
 	if ctrl.state.settingsOpen || ctrl.state.palette.query != nil || ctrl.state.session.Pending() != nil || ctrl.state.updates.prompt ||
 		ctrl.state.media.manager.open || ctrl.state.persistence.diskWatch.confirm != nil || ctrl.state.media.imageInspector.open || ctrl.state.tree.fileAction == fileActionTrashConfirm || ctrl.state.quickCapture.open {
 		return false
@@ -509,7 +523,7 @@ func (ctrl aiController) editProposalButtons(proposal editproposal.Proposal, rev
 		replaceDisabled := false
 		review.ensureHunks(proposal)
 		if accepted, total := review.hunkCounts(); total > 1 {
-			replaceLabel = ctrl.state.local(fmt.Sprintf("应用已选 (%d/%d)", accepted, total), fmt.Sprintf("Apply Selected (%d/%d)", accepted, total))
+			replaceLabel = fmt.Sprintf(ctrl.state.local("应用已选 (%d/%d)", "Apply Selected (%d/%d)"), accepted, total)
 			replaceDisabled = accepted == 0
 		}
 		return append(buttons, proposalButton{proposalReplace, replaceLabel, btnPrimary, replaceDisabled})
@@ -525,6 +539,28 @@ func (ctrl aiController) exportProposalButtons() []proposalButton {
 
 func (ctrl aiController) runProposalAction(action proposalAction, proposal editproposal.Proposal, export *exportReview) bool {
 	switch action {
+	case proposalTogglePreview:
+		if review := ctrl.state.proposals.reviews[proposal.ID]; review != nil {
+			review.showPreview = !review.showPreview
+			review.scroll = 0
+			ctrl.state.invalidator.Invalidate()
+		}
+		return false
+	case proposalExpand:
+		if review := ctrl.state.proposals.reviews[proposal.ID]; review != nil {
+			review.expanded = !review.expanded
+			ctrl.state.invalidator.Invalidate()
+		}
+		return false
+	case proposalRefine:
+		if review := ctrl.state.proposals.reviews[proposal.ID]; review != nil {
+			ctrl.openAIRefine(proposal, review)
+		}
+		return false
+	case proposalAppend:
+		return ctrl.appendEditProposal(proposal)
+	case proposalNewDraft:
+		return ctrl.newDraftFromProposal(proposal)
 	case proposalReplace:
 		return ctrl.applyEditProposal(editproposal.ModeReplace)
 	case proposalInsert:
@@ -536,6 +572,9 @@ func (ctrl aiController) runProposalAction(action proposalAction, proposal editp
 	case proposalDiscard:
 		ctrl.finishEditProposal(proposal, editproposal.StatusExpired)
 	case proposalStop:
+		if review := ctrl.state.proposals.reviews[proposal.ID]; review != nil && !review.hasDelta && ctrl.restoreRefineParent(proposal.ID, review) {
+			return true
+		}
 		if review := ctrl.state.proposals.reviews[proposal.ID]; proposal.Source == editproposal.SourceAI && review != nil && !review.hasDelta {
 			ctrl.finishEditProposal(proposal, editproposal.StatusCancelled)
 			return true
@@ -544,14 +583,14 @@ func (ctrl aiController) runProposalAction(action proposalAction, proposal editp
 	case proposalConfirmExport:
 		request := export.request
 		if err := ctrl.proposalDocumentError(request.DocumentID, request.Generation, request.Path); err != nil {
-			ctrl.state.showToast(err.Error(), err.Error())
+			showFeedback(ctrl.state, feedbackError, err.Error(), err.Error())
 			return false
 		}
 		if export.confirm == nil || !ctrl.state.prepareDocumentNavigation() {
 			return false
 		}
 		if err := export.confirm(request); err != nil {
-			ctrl.state.showToast(err.Error(), err.Error())
+			showFeedback(ctrl.state, feedbackError, err.Error(), err.Error())
 			export.request.ErrText = err.Error()
 			ctrl.state.proposals.finishExport(request.DocumentID, editproposal.StatusError)
 		} else {
@@ -589,7 +628,7 @@ func (ctrl aiController) onProposalKey(event gfx.KeyEvent) gfx.EventResult {
 	export := ctrl.currentExportReview()
 	var buttons []proposalButton
 	if review != nil {
-		buttons = ctrl.editProposalButtons(proposal, review)
+		buttons = append(ctrl.editProposalButtons(proposal, review), ctrl.proposalReviewControls(proposal, review)...)
 	} else {
 		review = &export.proposalReview
 		buttons = ctrl.exportProposalButtons()
@@ -606,6 +645,9 @@ func (ctrl aiController) onProposalKey(event gfx.KeyEvent) gfx.EventResult {
 			case review.conflict:
 				action = proposalDiscard
 			case proposal.Status == editproposal.StatusStreaming:
+				if ctrl.restoreRefineParent(proposal.ID, review) {
+					return gfx.EventResult{Handled: true, Repaint: true, Focus: ctrl.proposalReturnFocus(review)}
+				}
 				ctrl.finishEditProposal(proposal, editproposal.StatusCancelled)
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: ctrl.proposalReturnFocus(review)}
 			default:

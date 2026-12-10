@@ -92,6 +92,7 @@ type updatePanel struct {
 	generation             uint64
 	closed                 bool
 	initialDelay, interval time.Duration
+	history                releaseHistoryState
 }
 
 type updateDownload struct {
@@ -105,6 +106,7 @@ func (panel *updatePanel) busy() bool {
 
 func (panel *updatePanel) close() {
 	panel.closed = true
+	resetUpdateHistory(panel)
 	panel.stopAutomaticTimer()
 	if panel.cancel != nil {
 		panel.cancel()
@@ -277,7 +279,7 @@ func selectedUpdateSource(preferred string, englishUI bool) string {
 }
 
 func effectiveUpdateSource(state *model) string {
-	return selectedUpdateSource(state.preferences.UpdateSource, state.local("zh", "en") == "en")
+	return selectedUpdateSource(state.preferences.UpdateSource, !state.chineseUI())
 }
 
 func updateSourceLabels(source string, local func(string, string) string) (fullLabel, shortLabel string) {
@@ -289,6 +291,7 @@ func updateSourceLabels(source string, local func(string, string) string) (fullL
 
 func syncUpdateServiceSource(state *model) {
 	panel := &state.updates
+	resetUpdateHistory(panel)
 	target := effectiveUpdateSource(state)
 	if setter, ok := panel.service.(updateSourceSetter); ok {
 		setter.SetSource(target)
@@ -318,6 +321,7 @@ func updateFeedURL(channel, installed, own, beta, stable string) string {
 
 func (state *model) switchUpdateChannel() {
 	panel := &state.updates
+	resetUpdateHistory(panel)
 	panel.stopAutomaticTimer()
 	panel.prepared.Close()
 	panel.prepared, panel.offer, panel.err = nil, nil, nil
@@ -521,30 +525,30 @@ func (state *model) updateStatusText() string {
 		if activeSrc == "" {
 			activeSrc = effectiveUpdateSource(state)
 		}
-		fullSrc, shortSrc := updateSourceLabels(activeSrc, local)
+		fullSrc, _ := updateSourceLabels(activeSrc, local)
 		if panel.progress.Fallback {
 			if verTag != "" {
-				return local("主源不可用，已自动切换至 "+fullSrc+"下载 "+verTag+"…", "Primary unreachable; downloading "+verTag+" via fallback ("+shortSrc+")…")
+				return fmt.Sprintf(local("主源不可用，已自动切换至 %[1]s下载 %[2]s…", "Primary unreachable; downloading %[2]s via fallback (%[1]s)…"), fullSrc, verTag)
 			}
-			return local("主源不可用，已自动切换至 "+fullSrc+"下载…", "Primary unreachable; downloading via fallback ("+shortSrc+")…")
+			return fmt.Sprintf(local("主源不可用，已自动切换至 %s下载…", "Primary unreachable; downloading via fallback (%s)…"), fullSrc)
 		}
 		if verTag != "" {
 			if panel.progress.Delta {
-				return local("正在从 "+fullSrc+"下载 "+verTag+" 增量补丁…", "Downloading "+verTag+" delta via "+shortSrc+"…")
+				return fmt.Sprintf(local("正在从 %[1]s下载 %[2]s 增量补丁…", "Downloading %[2]s delta via %[1]s…"), fullSrc, verTag)
 			}
-			return local("正在从 "+fullSrc+"下载 "+verTag+"…", "Downloading "+verTag+" via "+shortSrc+"…")
+			return fmt.Sprintf(local("正在从 %[1]s下载 %[2]s…", "Downloading %[2]s via %[1]s…"), fullSrc, verTag)
 		}
 		if panel.progress.Delta {
-			return local("正在从 "+fullSrc+"下载增量补丁…", "Downloading delta patch via "+shortSrc+"…")
+			return fmt.Sprintf(local("正在从 %s下载增量补丁…", "Downloading delta patch via %s…"), fullSrc)
 		}
-		return local("正在从 "+fullSrc+"下载更新包…", "Downloading update via "+shortSrc+"…")
+		return fmt.Sprintf(local("正在从 %s下载更新包…", "Downloading update via %s…"), fullSrc)
 	case updateReady:
 		if panel.prepared != nil && panel.prepared.SourceUsed != "" {
 			_, shortSrc := updateSourceLabels(panel.prepared.SourceUsed, local)
 			if panel.prepared.FallbackUsed {
-				return local("已通过备用源（"+shortSrc+"）下载并校验完成，可以安装", "Verified via fallback ("+shortSrc+"), ready to install")
+				return fmt.Sprintf(local("已通过备用源（%s）下载并校验完成，可以安装", "Verified via fallback (%s), ready to install"), shortSrc)
 			}
-			return local("已从 "+shortSrc+" 下载并校验完成，可以安装", "Verified via "+shortSrc+" and ready to install")
+			return fmt.Sprintf(local("已从 %s 下载并校验完成，可以安装", "Verified via %s and ready to install"), shortSrc)
 		}
 		return local("下载并校验完成，可以安装", "Verified and ready to install")
 	case updateCanceled:

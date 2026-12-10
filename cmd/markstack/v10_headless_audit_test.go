@@ -151,8 +151,8 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	clickID(t, driver, csvOpenTableViewBtnID)
 	assertV05LayoutClean(t, hs, driver, state, "csv-opened-as-table")
 	clickID(t, driver, renderedTableCells.At(4)) // row 1, col 1 (帧率)
-	state.applyTableAction(markdownedit.ColumnSortDesc, false)
-	state.applyTableAction(markdownedit.TableAppendSumRow, false)
+	applyTableAction(state, markdownedit.ColumnSortDesc, false)
+	applyTableAction(state, markdownedit.TableAppendSumRow, false)
 	tableText := state.session.Current().Text()
 	if !strings.Contains(tableText, "合计,223,768") {
 		t.Fatalf("expected sorted table with SUM row, got:\n%s", tableText)

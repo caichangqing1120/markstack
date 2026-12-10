@@ -487,7 +487,7 @@ func applyTabRename(state *model) {
 				state.observeDisk(tab, true)
 			}
 		}
-		state.message = state.local("已重命名为 "+renamedTitle+"，但磁盘文件已更改", "Renamed to "+renamedTitle+", but file changed on disk")
+		state.message = fmt.Sprintf(state.local("已重命名为 %s，但磁盘文件已更改", "Renamed to %s, but file changed on disk"), renamedTitle)
 		state.invalidator.Invalidate()
 		return
 	}

@@ -33,9 +33,9 @@ func (view settingsView) aiSectionContentHeight() float32 {
 		listH = float32(len(providers)) * view.subRowH()
 	}
 	// Providers card: list + footer row
-	height := view.headingH() + listH + view.rowH()
+	height := view.credentialStorageHeight() + view.groupGap() + view.headingH() + listH + view.rowH()
 	if view.state.ai.aiEnabled() {
-		height += view.groupGap() + view.aiModelsCardHeight()
+		height += view.groupGap() + view.aiModelsCardHeight() + view.groupGap() + view.headingH() + 5*view.rowH()
 	}
 	return height
 }
@@ -43,7 +43,7 @@ func (view settingsView) aiSectionContentHeight() float32 {
 func (view settingsView) aiModelsCardHeight() float32 {
 	form := view.state.ai.form
 	// Header subRow + manual model row
-	body := view.subRowH() + view.rowH()
+	body := 2*view.subRowH() + view.rowH()
 	if form != nil && len(form.models) > 0 {
 		if len(form.models) > aiModelPageSize {
 			body += view.rowH() // search bar

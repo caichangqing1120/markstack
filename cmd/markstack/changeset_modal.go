@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -29,12 +30,14 @@ var (
 )
 
 type changesetFileItem struct {
-	RelSlash        string
-	AbsPath         string
-	OriginalText    string
-	ProposedText    string
-	CreateIfMissing bool
-	fromOpenTab     bool
+	RelSlash          string
+	AbsPath           string
+	OriginalText      string
+	ProposedText      string
+	CreateIfMissing   bool
+	fromOpenTab       bool
+	sourcePatches     []workspace.TextPatch
+	sourceFingerprint [sha256.Size]byte
 }
 
 type changesetModalState struct {
@@ -158,12 +161,27 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 		if before != cleanOriginal {
 			return workspace.ErrConflict
 		}
+		if len(item.sourcePatches) != 0 {
+			if tab.SnapshotSHA256() != item.sourceFingerprint {
+				return workspace.ErrConflict
+			}
+			if err := tab.VerifyDisk(); err != nil {
+				return err
+			}
+		}
 		if prevBytes, readErr := os.ReadFile(fullDest); readErr == nil {
 			_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
 		}
 		normalizedProposed := normalizeMarkdownNewlines(cleanProposed, tab.Newline())
 		beforeSel := tab.Editor.Selection()
-		if err := tab.ApplyPatches([]session.Patch{{Start: 0, End: len(before), Text: normalizedProposed}}, beforeSel, text.Range{}); err != nil {
+		patches := []session.Patch{{Start: 0, End: len(before), Text: normalizedProposed}}
+		if len(item.sourcePatches) != 0 {
+			patches = make([]session.Patch, len(item.sourcePatches))
+			for i, patch := range item.sourcePatches {
+				patches[i] = session.Patch{Start: patch.Start, End: patch.End, Text: patch.Text}
+			}
+		}
+		if err := tab.ApplyPatches(patches, beforeSel, text.Range{}); err != nil {
 			return err
 		}
 		if saveErr := state.session.Save(openIdx, ""); saveErr != nil {
@@ -206,8 +224,19 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 	if snap.Text != cleanOriginal {
 		return workspace.ErrConflict
 	}
+	if len(item.sourcePatches) != 0 && sha256.Sum256(snap.Bytes) != item.sourceFingerprint {
+		return workspace.ErrConflict
+	}
 	normalizedProposed := normalizeMarkdownNewlines(cleanProposed, snap.Newline)
-	if _, wErr := workspace.Write(snap, snap.Encode(normalizedProposed)); wErr != nil {
+	patches := item.sourcePatches
+	if len(patches) == 0 {
+		patches = []workspace.TextPatch{{Start: 0, End: len(snap.Text), Text: normalizedProposed}}
+	}
+	encoded, err := snap.EncodePatches(patches)
+	if err != nil {
+		return err
+	}
+	if _, wErr := workspace.Write(snap, encoded); wErr != nil {
 		return wErr
 	}
 	return nil

@@ -21,6 +21,8 @@ import (
 	mdtext "github.com/yuin/goldmark/text"
 	htmlnode "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+	"markstack/internal/imagecodec"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/markdownsyntax"
 )
 
@@ -79,8 +81,9 @@ var allowedTags = map[string]atom.Atom{
 }
 
 type imageValue struct {
-	uri string
-	ok  bool
+	uri   string
+	ok    bool
+	width int
 }
 
 type sanitizer struct {
@@ -101,6 +104,9 @@ type Options struct {
 	CJKVisualSpacing bool
 	PunctCompression string // "", "all", "edges", "off"
 	Language         string // "", "zh", "en"
+	Theme            *ThemeSnapshot
+	BodyFontFamily   string // explicit opt-in; never the application's UI font
+	CodeFontFamily   string
 }
 
 func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
@@ -147,6 +153,7 @@ func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error
 	source, root := parseCenteredHeadings(source, markdownParser.Parser())
 	markPDFContents(root, source)
 	promoteSafeDetailsBlocks(root, source)
+	promotePublishHTMLImages(root, source)
 	raw := rawHTML(root, source)
 	vectors, err := collectVectors(root, source, limit)
 	if err != nil {
@@ -214,6 +221,9 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 			return nil, err
 		}
 	}
+	if pdf && markdown {
+		NormalizePublicationFootnoteBacklinks(clean)
+	}
 	raw = append(raw, filter.unsupported...)
 	var headings []htmlHeading
 	if !pdf {
@@ -234,14 +244,20 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 	output.WriteString(html.EscapeString(title))
 	output.WriteString(`</title><style>`)
 	output.WriteString(documentStyle)
-	output.WriteString(darkDocumentStyle)
-	output.WriteString(darkTokenCSSVars())
+	if len(opts) == 0 || opts[0].Theme == nil {
+		output.WriteString(darkDocumentStyle)
+		output.WriteString(darkTokenCSSVars())
+	} else {
+		output.WriteString(opts[0].Theme.css())
+	}
 	if len(opts) > 0 {
 		output.WriteString(bodyFontCSSOverride(opts[0].BodyFont))
+		output.WriteString(explicitFontCSS(opts[0].BodyFontFamily, opts[0].CodeFontFamily))
 		output.WriteString(cjkTypographyCSS(opts[0].PunctCompression))
 	} else {
 		output.WriteString(cjkTypographyCSS("all"))
 	}
+	output.WriteString(printPaperCSS)
 	if !pdf && len(headings) > 0 {
 		output.WriteString(`</style></head><body class="has-outline">`)
 		writeHTMLOutlineSidebar(&output, headings)
@@ -319,7 +335,9 @@ func (filter *sanitizer) append(parent, source *htmlnode.Node) error {
 			parent.AppendChild(fallback)
 			return nil
 		}
-		parent.AppendChild(&htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Img, Data: "img", Attr: []htmlnode.Attribute{{Key: "src", Val: image.uri}, {Key: "alt", Val: alt}}})
+		clean := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Img, Data: "img", Attr: []htmlnode.Attribute{{Key: "src", Val: image.uri}, {Key: "alt", Val: alt}}}
+		appendImageAttributes(clean, source, image.width)
+		parent.AppendChild(clean)
 		return nil
 	}
 	if tag == "input" && attribute(source, "type") == "checkbox" {
@@ -467,11 +485,12 @@ func (filter *sanitizer) image(destination string) imageValue {
 	if err != nil || len(data) > maxImageBytes {
 		return imageValue{}
 	}
-	configuration, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || format != "png" && format != "jpeg" && format != "gif" || configuration.Width <= 0 || configuration.Height <= 0 || configuration.Width > 8192 || configuration.Height > 8192 || configuration.Width > (24<<20)/configuration.Height {
+	data, format, err := imagecodec.ForExport(data)
+	if err != nil || len(data) > maxImageBytes {
 		return imageValue{}
 	}
-	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+	configuration, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
 		return imageValue{}
 	}
 	encoded := base64.StdEncoding.EncodedLen(len(data))
@@ -479,9 +498,46 @@ func (filter *sanitizer) image(destination string) imageValue {
 		return imageValue{}
 	}
 	filter.used += encoded
-	value := imageValue{uri: fmt.Sprintf("data:image/%s;base64,%s", format, base64.StdEncoding.EncodeToString(data)), ok: true}
+	value := imageValue{uri: fmt.Sprintf("data:image/%s;base64,%s", format, base64.StdEncoding.EncodeToString(data)), ok: true, width: configuration.Width}
 	filter.cache[destination] = value
 	return value
+}
+
+func appendImageAttributes(clean, source *htmlnode.Node, naturalWidth int) {
+	title := attribute(source, "title")
+	if title != "" {
+		clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "title", Val: title})
+	}
+	attrs := markdownmedia.ReadAttributes(title, attribute(source, "width"), attribute(source, "align"))
+	var styles []string
+	if attrs.WidthPx > 0 {
+		width := attrs.WidthPx
+		clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "width", Val: strconv.Itoa(width)})
+		styles = append(styles, fmt.Sprintf("width:%dpx", width))
+	} else if attrs.WidthPercent > 0 {
+		if attrs.LegacyWidth && naturalWidth > 0 {
+			width := int(attrs.DisplayWidth(float64(naturalWidth), float64(naturalWidth)))
+			styles = append(styles, fmt.Sprintf("width:%dpx;max-width:%d%%", width, attrs.WidthPercent))
+		} else {
+			width := strconv.Itoa(attrs.WidthPercent) + "%"
+			clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "width", Val: width})
+			styles = append(styles, "width:"+width)
+		}
+	}
+	if attrs.Align != "" {
+		clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "align", Val: attrs.Align})
+		switch attrs.Align {
+		case "left":
+			styles = append(styles, "margin-left:0;margin-right:auto")
+		case "center":
+			styles = append(styles, "margin-left:auto;margin-right:auto")
+		case "right":
+			styles = append(styles, "margin-left:auto;margin-right:0")
+		}
+	}
+	if len(styles) > 0 {
+		clean.Attr = append(clean.Attr, htmlnode.Attribute{Key: "style", Val: strings.Join(styles, ";")})
+	}
 }
 
 func isRemoteImageURL(destination string) bool {

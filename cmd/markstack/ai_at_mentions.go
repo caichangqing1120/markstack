@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,18 +16,18 @@ import (
 const maxAIVaultCapsules = 5
 
 var (
-	aiMentionRowIDs    = controlTree.Sub(page, controlTree.Name("ai-mention-rows"))
-	aiBarVaultChipIDs  = controlTree.Sub(page, controlTree.Name("ai-bar-vault-chips"))
-	aiChatVaultChipIDs = controlTree.Sub(page, controlTree.Name("ai-chat-vault-chips"))
+	aiMentionRowIDs   = controlTree.Sub(page, controlTree.Name("ai-mention-rows"))
+	aiBarVaultChipIDs = controlTree.Sub(page, controlTree.Name("ai-bar-vault-chips"))
 )
 
 var inlineAtMentionPattern = regexp.MustCompile(`@\[\[([^\]\r\n]+)\]\]`)
 
 type aiVaultCapsule struct {
-	Path     string
-	Relative string
-	Heading  string
-	Label    string
+	DocumentID int
+	Path       string
+	Relative   string
+	Heading    string
+	Label      string
 }
 
 type aiMentionCandidate struct {
@@ -54,11 +53,12 @@ func (state *aiWorkspaceState) closeAIMention() {
 }
 
 func (ctrl aiController) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar, editor *text.Editor) {
-	if ctrl.state.session.Root == "" || editor == nil {
+	if ctrl.state.session.Root == "" && target != aiChatInputID || editor == nil {
 		ctrl.state.ai.closeAIMention()
 		return
 	}
 	if _, composing := editor.Composition(); composing {
+		ctrl.state.ai.closeAIMention()
 		return
 	}
 	value := editor.CommittedString()
@@ -90,14 +90,48 @@ func (ctrl aiController) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar
 		ctrl.state.ai.closeAIMention()
 		return
 	}
-	daemon, err := workspace.GetVaultDaemon(ctrl.state.session.Root)
-	if err != nil || daemon == nil {
+	items := ctrl.aiMentionCandidates(rawQuery, target)
+	if len(items) == 0 {
 		ctrl.state.ai.closeAIMention()
 		return
 	}
+	sel := ctrl.state.ai.mention.selected
+	if !ctrl.state.ai.mention.open || ctrl.state.ai.mention.query != rawQuery {
+		sel = 0
+	}
+	sel = max(0, min(sel, len(items)-1))
+	ctrl.state.ai.mention = aiMentionState{
+		open: true, target: target, bar: bar, startRune: utf8.RuneCountInString(value[:atByte]), endRune: caret, query: rawQuery, items: items, selected: sel,
+	}
+}
+
+func (ctrl aiController) aiMentionCandidates(query string, target gfx.ID) []aiMentionCandidate {
 	var items []aiMentionCandidate
-	matches := daemon.MatchWikilinks(rawQuery, 8)
+	if target == aiChatInputID {
+		for _, document := range ctrl.state.session.Tabs {
+			if !strings.Contains(strings.ToLower(document.Title), strings.ToLower(query)) {
+				continue
+			}
+			subtitle := ctrl.state.local("已开标签", "Open tab")
+			if document.Path == "" {
+				subtitle = ctrl.state.local("未保存标签", "Unsaved tab")
+			}
+			items = append(items, aiMentionCandidate{Capsule: aiVaultCapsule{DocumentID: document.ID, Label: "@" + document.Title}, SubLabel: subtitle})
+			if len(items) >= 7 {
+				break
+			}
+		}
+	}
+	var matches []workspace.WikilinkCandidate
+	if ctrl.state.session.Root != "" {
+		if daemon, err := workspace.GetVaultDaemon(ctrl.state.session.Root); err == nil && daemon != nil {
+			matches = daemon.MatchWikilinks(query, 8)
+		}
+	}
 	for _, cand := range matches {
+		if len(items) >= 7 {
+			break
+		}
 		if cand.CreateNew || cand.RelPath == "" {
 			continue
 		}
@@ -120,32 +154,32 @@ func (ctrl aiController) syncAIMentionFromEditor(target gfx.ID, bar *aiPromptBar
 			break
 		}
 	}
-	if rawQuery == "" && ctrl.state.mcpCoord().resourcesEnabled() {
+	if query == "" && ctrl.state.mcpCoord().resourcesEnabled() {
 		items = append(items, aiMentionCandidate{
 			Capsule:  aiVaultCapsule{Label: ctrl.state.local("外部 MCP 资源…", "External MCP resources…")},
 			SubLabel: "MCP",
 			IsMCP:    true,
 		})
 	}
-	if len(items) == 0 {
-		ctrl.state.ai.closeAIMention()
+	return items
+}
+
+func (ctrl aiController) openAIChatAttachmentPicker() {
+	if ctrl.state.aiChat.aiChatComposing() {
 		return
 	}
-	sel := ctrl.state.ai.mention.selected
-	if !ctrl.state.ai.mention.open || ctrl.state.ai.mention.query != rawQuery {
-		sel = 0
+	editor := ctrl.state.aiChat.editor
+	if editor.Caret() > 0 {
+		value := editor.CommittedString()
+		offset := byteOffsetOfRune(value, editor.Caret())
+		if offset > 0 && !strings.ContainsAny(value[offset-1:offset], " \t\r\n") {
+			editor.Insert(" ")
+		}
 	}
-	sel = max(0, min(sel, len(items)-1))
-	ctrl.state.ai.mention = aiMentionState{
-		open:      true,
-		target:    target,
-		bar:       bar,
-		startRune: utf8.RuneCountInString(value[:atByte]),
-		endRune:   caret,
-		query:     rawQuery,
-		items:     items,
-		selected:  sel,
-	}
+	editor.Insert("@")
+	ctrl.syncAIMentionFromEditor(aiChatInputID, nil, editor)
+	ctrl.state.focusRequest = aiChatInputID
+	ctrl.state.invalidator.Invalidate()
 }
 
 func (ctrl aiController) acceptAIMention(index int) bool {
@@ -172,6 +206,10 @@ func (ctrl aiController) acceptAIMention(index int) bool {
 		ctrl.state.ai.closeAIMention()
 		return false
 	}
+	if _, composing := editor.Composition(); composing {
+		ctrl.state.ai.closeAIMention()
+		return false
+	}
 	totalRunes := editor.RuneCount()
 	start := max(0, min(m.startRune, totalRunes))
 	end := max(start, min(m.endRune, totalRunes))
@@ -190,10 +228,25 @@ func (ctrl aiController) acceptAIMention(index int) bool {
 
 	if targetRefs != nil {
 		exists := slices.ContainsFunc(*targetRefs, func(c aiVaultCapsule) bool {
+			if cand.Capsule.DocumentID != 0 {
+				return c.DocumentID == cand.Capsule.DocumentID
+			}
 			return c.Path == cand.Capsule.Path && c.Heading == cand.Capsule.Heading
 		})
 		if !exists {
-			if len(*targetRefs) >= maxAIVaultCapsules {
+			limit := maxAIVaultCapsules
+			if m.target == aiChatInputID {
+				limit = maxAIChatAttachments - len(ctrl.state.aiChat.resources)
+				if ctrl.state.aiChat.includeDoc {
+					limit--
+				}
+				if ctrl.state.aiChat.includeSelection {
+					limit--
+				}
+			}
+			if len(*targetRefs) >= limit && m.target == aiChatInputID {
+				ctrl.state.showToast("最多附加 16 项引用", "Attach up to 16 references")
+			} else if len(*targetRefs) >= limit {
 				ctrl.state.showToast("最多附加 5 个笔记上下文胶囊", "Up to 5 context capsules can be attached")
 			} else {
 				*targetRefs = append(*targetRefs, cand.Capsule)
@@ -207,6 +260,22 @@ func (ctrl aiController) acceptAIMention(index int) bool {
 
 func (ctrl aiController) onAIMentionKey(event gfx.KeyEvent) gfx.EventResult {
 	if !ctrl.state.ai.mention.open || event.Release || event.Modifiers != 0 {
+		return gfx.EventResult{}
+	}
+	editor := ctrl.state.aiChat.editor
+	if mention := ctrl.state.ai.mention; mention.target == aiInputID {
+		editor = nil
+		if mention.bar != nil {
+			editor = mention.bar.editor
+		}
+	}
+	if editor != nil {
+		if _, composing := editor.Composition(); composing {
+			ctrl.state.ai.closeAIMention()
+			return gfx.EventResult{}
+		}
+	}
+	if event.Target != ctrl.state.ai.mention.target {
 		return gfx.EventResult{}
 	}
 	switch event.Key {
@@ -311,14 +380,14 @@ func (ctrl aiController) aiMentionAnchorRect(viewport ui.Rect, width, height flo
 	return ui.Rect{X: x, Y: y, Width: width, Height: height}
 }
 
-func resolveVaultCapsulesForPrompt(root string, capsules []aiVaultCapsule, rawPrompt string) (string, []workspace.NoteSnippet) {
-	if root == "" {
-		return "", nil
-	}
+func vaultCapsulesForPrompt(root string, capsules []aiVaultCapsule, rawPrompt string, limit int) []aiVaultCapsule {
 	merged := slices.Clone(capsules)
+	if root == "" {
+		return merged
+	}
 	daemon, err := workspace.GetVaultDaemon(root)
 	if err == nil && daemon != nil {
-		for _, m := range inlineAtMentionPattern.FindAllStringSubmatch(rawPrompt, 5) {
+		for _, m := range inlineAtMentionPattern.FindAllStringSubmatch(rawPrompt, limit) {
 			if len(m) < 2 {
 				continue
 			}
@@ -345,17 +414,25 @@ func resolveVaultCapsulesForPrompt(root string, capsules []aiVaultCapsule, rawPr
 			}
 		}
 	}
+	return merged
+}
+
+func resolveVaultCapsulesForPrompt(root string, capsules []aiVaultCapsule, rawPrompt string) (string, []workspace.NoteSnippet) {
+	if root == "" {
+		return "", nil
+	}
+	merged := vaultCapsulesForPrompt(root, capsules, rawPrompt, maxAIVaultCapsules)
 	if len(merged) == 0 {
 		return "", nil
 	}
 	var buf strings.Builder
 	var snippets []workspace.NoteSnippet
 	for _, cap := range merged[:min(len(merged), maxAIVaultCapsules)] {
-		raw, err := os.ReadFile(cap.Path)
+		snapshot, err := workspace.LoadWorkspaceMarkdown(root, filepath.FromSlash(cap.Relative))
 		if err != nil {
 			continue
 		}
-		textBody := strings.ReplaceAll(string(raw), "\r\n", "\n")
+		textBody := strings.ReplaceAll(snapshot.Text, "\r\n", "\n")
 		if cap.Heading != "" {
 			if sec := extractMarkdownSectionByHeading(textBody, cap.Heading); sec != "" {
 				textBody = sec

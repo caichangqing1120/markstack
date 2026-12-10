@@ -20,6 +20,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"markstack/internal/sysproxy"
 )
 
 const (
@@ -90,7 +92,13 @@ func (sender uploader) upload(ctx context.Context, cfg Config, filename string, 
 	if err != nil {
 		return "", err
 	}
-	client := http.Client{Transport: sender.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	transport := sender.transport
+	if transport == nil {
+		owned := sysproxy.NewTransport()
+		defer owned.CloseIdleConnections()
+		transport = owned
+	}
+	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
 		return "", networkError(err)

@@ -40,6 +40,7 @@ type hoverPreviewState struct {
 	layoutHash     string
 	layoutW        float32
 	layoutSize     float32
+	layoutFonts    fontLayoutIdentity
 	layoutDark     bool
 	lastFailedDest string
 	lastFailedRoot string
@@ -322,7 +323,8 @@ func (state *model) paintHoverPagePreview(canvas *gfx.Canvas, theme ui.Theme, pa
 	readSize := float32(13.5)
 	lineH := float32(21)
 	dark := effectiveDarkMode(state)
-	if hp.layoutHash != hp.excerpt || hp.layoutW != body.Width || hp.layoutSize != readSize || hp.layoutDark != dark {
+	fonts := state.fontLayoutIdentity(canvas)
+	if hp.layoutHash != hp.excerpt || hp.layoutW != body.Width || hp.layoutSize != readSize || hp.layoutDark != dark || hp.layoutFonts != fonts || hp.preview.hooks.locale != string(state.effectiveLocale()) {
 		appearance := state.markdownAppearance(palette)
 		hp.preview.appearance = appearance
 		hp.preview.formulas, hp.preview.displayMath = parseTechnicalMarkdown(&hp.parsed, hp.excerpt, true)
@@ -331,13 +333,13 @@ func (state *model) paintHoverPagePreview(canvas *gfx.Canvas, theme ui.Theme, pa
 		hp.preview.mode = readMode
 		hp.preview.source = hp.excerpt
 		hp.preview.topOffset = 0
-		hp.preview.Layout(canvas, components.MarkdownStyle{
-			Size: readSize, LineHeight: lineH, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns,
-		}, &hp.parsed, body.Width, nil, nil, nil)
+		hp.preview.hooks.local, hp.preview.hooks.locale = state.local, string(state.effectiveLocale())
+		hp.preview.Layout(canvas, state.markdownStyle(readSize, lineH), &hp.parsed, body.Width, nil, nil, nil)
 		hp.layoutHash = hp.excerpt
 		hp.layoutW = body.Width
 		hp.layoutSize = readSize
 		hp.layoutDark = dark
+		hp.layoutFonts = fonts
 	}
 	hp.extent = max(0, hp.preview.Height()+8-body.Height)
 	hp.scroll = min(hp.scroll, hp.extent)

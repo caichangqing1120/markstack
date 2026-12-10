@@ -144,8 +144,15 @@ func TestWorkspaceTreeWatcherAutoRefreshesAndAIChatCitesVaultNotes(t *testing.T)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if !state.aiCtrl().sendAIChat("请问离线密文使用什么 AES-256-GCM 方案？") {
-		t.Fatal("sendAIChat returned false")
+	prompt := "请问离线密文使用什么 AES-256-GCM 方案？"
+	if state.aiCtrl().sendAIChat(prompt) || receivedBody != "" {
+		t.Fatal("automatic recall was sent before displaying the reference review")
+	}
+	pumpAIUntil(t, driver, func() bool {
+		return state.aiChat.context != nil && !state.aiChat.context.loading && state.aiChat.context.presented
+	})
+	if !state.aiCtrl().sendAIChat(prompt) {
+		t.Fatal("reviewed reference snapshot was not sent")
 	}
 	pumpAIUntil(t, driver, func() bool { return state.aiChat.cancel == nil })
 

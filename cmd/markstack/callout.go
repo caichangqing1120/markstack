@@ -57,7 +57,9 @@ func (view *previewView) layoutCard(canvas *gfx.Canvas, index int, layout *previ
 	card.metadata = block.Info == metadataCardInfo
 	card.accent = view.appearance.palette.muted
 	if card.metadata {
-		return card.layoutMetadata(canvas, style, block.Text, width)
+		height := card.layoutMetadata(canvas, style, block.Text, width)
+		card.label = view.localText("Properties · 文档属性", "Properties")
+		return height
 	}
 	kind, title, _ := strings.Cut(strings.TrimPrefix(block.Info, calloutCardInfo), ":")
 	alert, _ := markdownsyntax.AlertType(kind)
@@ -81,7 +83,29 @@ func (card *markdownCardLayout) layoutNestedMarkdown(view *previewView, canvas *
 	var body markdown.Document
 	card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, bodyMarkdown, true, false)
 	card.content.appearance, card.content.night, card.content.editingInline = view.appearance, view.night, -1
-	contentH := card.content.Layout(canvas, style, &body, max(1, maxWidth), nil, nil, nil)
+	card.content.documentID = view.documentID
+	card.content.technicalInteractive = view.technicalInteractive
+	card.content.equalTableColumns, card.content.codeTabSize = view.equalTableColumns, view.codeTabSize
+	card.content.passiveImages = true
+	card.content.hooks.resolveLocalImage = view.hooks.resolveLocalImage
+	card.content.hooks.local, card.content.hooks.locale = view.hooks.local, view.hooks.locale
+	var images map[int]markdownPreviewImage
+	if view.hooks.resolveLocalImage != nil {
+		for index := range body.Blocks {
+			block := &body.Blocks[index]
+			spans := body.Spans(block)
+			if block.Kind != markdown.Paragraph || len(spans) != 1 || spans[0].Image == "" {
+				continue
+			}
+			if bitmap, ok := view.hooks.resolveLocalImage(spans[0].Image); ok {
+				if images == nil {
+					images = make(map[int]markdownPreviewImage)
+				}
+				images[index] = markdownPreviewImage{bitmap: bitmap, alt: spans[0].Text}
+			}
+		}
+	}
+	contentH := card.content.Layout(canvas, style, &body, max(1, maxWidth), images, nil, nil)
 	view.links = append(view.links, card.content.links...)
 	return &body, contentH
 }

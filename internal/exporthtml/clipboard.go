@@ -314,7 +314,10 @@ func clipboardNodeStyle(node *htmlnode.Node, theme ClipboardTheme, insidePre boo
 		if hasClass("markstack-vector-inline-raster") || hasClass("markstack-vector-raster") {
 			return ""
 		}
-		return "max-width:100%;height:auto;border-radius:4px;"
+		if strings.Contains(attribute(node, "style"), "max-width:") {
+			return "display:block;height:auto;border-radius:4px;"
+		}
+		return "display:block;max-width:100%;height:auto;border-radius:4px;"
 	case atom.Mark:
 		return "background:#fff3a3;color:#1f2329;padding:0 2px;border-radius:2px;"
 	case atom.Kbd:

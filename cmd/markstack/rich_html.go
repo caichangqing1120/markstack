@@ -148,7 +148,7 @@ func (state *model) paintRichHTML(canvas *gfx.Canvas, theme ui.Theme, palette co
 		} else {
 			canvas.Fill(ui.Rect{X: left, Y: top, Width: 1, Height: 22}, palette.accent)
 		}
-		canvas.HitWithOptions(htmlInputID, r, "HTML 块选区", gfx.HitOptions{Role: gfx.RoleTextField, Value: "", TextBounds: r, TextSize: 16, TextColor: ui.Color{}, HideNativeOverlays: true, NavigationKeys: true, Multiline: true})
+		canvas.HitWithOptions(htmlInputID, r, state.local("HTML 块选区", "HTML block selection"), gfx.HitOptions{Role: gfx.RoleTextField, Value: "", TextBounds: r, TextSize: 16, TextColor: ui.Color{}, HideNativeOverlays: true, NavigationKeys: true, Multiline: true})
 	}
 	state.html.height = max(0, y-(bounds.Y-state.html.scroll)+36)
 	if state.html.scrollPending && state.html.scrollBlock >= 0 && state.html.scrollBlock < len(state.html.blockY) {
@@ -184,7 +184,7 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 			marker = strconv.Itoa(block.Number) + "."
 			indent = 36
 		}
-		markerStyle := gfx.TextStyle{Size: 16 * scale, Color: palette.muted}
+		markerStyle := gfx.TextStyle{Size: 16 * scale, Color: palette.muted, Face: state.bodyFace()}
 		markerWidth := canvas.TextWidthStyle(marker, markerStyle)
 		indent = max(indent, markerWidth+8)
 		canvas.Label(marker, ui.Rect{X: left + indent - markerWidth - 6, Y: top, Width: markerWidth + 3, Height: lineHeight}, markerStyle)
@@ -196,7 +196,7 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 	}
 	textLeft := left + indent
 	if block.Kind == richedit.Unknown || block.ReadOnly {
-		height := paintRichHTMLText(canvas, block.Visible, gfx.TextStyle{Size: size, Color: palette.muted}, textLeft, top, width-indent, lineHeight)
+		height := paintRichHTMLText(canvas, block.Visible, gfx.TextStyle{Size: size, Color: palette.muted, Face: state.bodyFace()}, textLeft, top, width-indent, lineHeight)
 		state.paintHTMLSourceHit(canvas, blockIndex, ui.Rect{X: left, Y: top, Width: width, Height: height})
 		return height
 	}
@@ -212,7 +212,10 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 	x, y := textLeft, top
 	visibleOffset := 0
 	for leafIndex, leaf := range block.Leaves {
-		style := gfx.TextStyle{Size: size, Weight: gfx.WeightRegular, Color: palette.ink, Italic: leaf.Italic, Mono: leaf.Mono}
+		style := gfx.TextStyle{Size: size, Weight: gfx.WeightRegular, Color: palette.ink, Italic: leaf.Italic, Mono: leaf.Mono, Face: state.bodyFace(), MonoFace: state.codeFace(gfx.MonoSystem)}
+		if leaf.Mono && state.preferences.CodeSize != 0 {
+			style.Size = state.codeSize()
+		}
 		if block.Kind == richedit.Heading || leaf.Bold {
 			style.Weight = gfx.WeightSemibold
 		}
@@ -242,7 +245,7 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 							ring := ui.Rect{X: imageBounds.X - 2, Y: imageBounds.Y - 2, Width: imageBounds.Width + 4, Height: imageBounds.Height + 4}
 							canvas.RoundedOutline(ring, 2, 2, palette.accent)
 						}
-						canvas.HitWithOptions(imageID, imageBounds, "查看图片 "+leaf.Visible, gfx.HitOptions{Role: gfx.RoleButton, Hint: "查看本地图片"})
+						canvas.HitWithOptions(imageID, imageBounds, state.local("查看图片 ", "View image ")+leaf.Visible, gfx.HitOptions{Role: gfx.RoleButton, Hint: state.local("查看本地图片", "View local image")})
 						if canvas.Clicked(imageID) && state.mode == readMode {
 							state.openImageInspectorBitmap(current, markdownPreviewImage{bitmap: bitmap, alt: leaf.Visible})
 						}
@@ -343,7 +346,7 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 			id := htmlLinks.At(len(state.html.links))
 			state.html.links = append(state.html.links, leaf.Link)
 			for _, segment := range segments {
-				canvas.HitWithOptions(id, segment.bounds, "打开 HTML 链接 "+leaf.Link, gfx.HitOptions{Role: gfx.RoleLink, Hint: leaf.Link})
+				canvas.HitWithOptions(id, segment.bounds, state.local("打开 HTML 链接 ", "Open HTML link ")+leaf.Link, gfx.HitOptions{Role: gfx.RoleLink, Hint: leaf.Link})
 			}
 			if canvas.Clicked(id) {
 				if err := app.OpenURL(leaf.Link); err != nil {
@@ -356,13 +359,13 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 		}
 		if missingImage {
 			for _, segment := range segments {
-				canvas.HitWithOptions(htmlImages.At(leafBase+leafIndex), segment.bounds, "选择 HTML 图片", gfx.HitOptions{Role: gfx.RoleButton})
+				canvas.HitWithOptions(htmlImages.At(leafBase+leafIndex), segment.bounds, state.local("选择 HTML 图片", "Select HTML image"), gfx.HitOptions{Role: gfx.RoleButton})
 			}
 		}
 		if leaf.Editable {
 			id := htmlLeafRows.At(leafBase + leafIndex)
 			for _, segment := range segments {
-				canvas.HitWithOptions(id, segment.bounds, "编辑 HTML 文本 "+leaf.Visible, gfx.HitOptions{Role: gfx.RoleButton, Hint: "编辑文字"})
+				canvas.HitWithOptions(id, segment.bounds, state.local("编辑 HTML 文本 ", "Edit HTML text ")+leaf.Visible, gfx.HitOptions{Role: gfx.RoleButton, Hint: state.local("编辑文字", "Edit text")})
 			}
 			if canvas.Clicked(id) {
 				state.focusRequest = state.activateHTMLLeafAt(blockIndex, leafIndex).Focus
@@ -383,7 +386,7 @@ func (state *model) paintHTMLSourceHit(canvas *gfx.Canvas, blockIndex int, bound
 		return
 	}
 	id := htmlBlocks.At(blockIndex)
-	canvas.HitWithOptions(id, bounds, "查看只读 HTML 原文", gfx.HitOptions{Role: gfx.RoleButton, Hint: "查看原始 HTML"})
+	canvas.HitWithOptions(id, bounds, state.local("查看只读 HTML 原文", "View read-only HTML source"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.local("查看原始 HTML", "View original HTML")})
 	if canvas.Clicked(id) {
 		state.focusRequest = state.html.htmlBlockClick(blockIndex).Focus
 		state.invalidator.Invalidate()
@@ -425,7 +428,7 @@ func (state *model) onHTMLPointer(event gfx.PointerEvent) gfx.EventResult {
 			}
 			view.crossSelection = nil
 			view.blockedSelection = true
-			state.message = "此选区包含受保护的 HTML 内容，原文未改"
+			state.message = state.local("此选区包含受保护的 HTML 内容，原文未改", "This selection contains protected HTML content; the source is unchanged")
 			if event.Kind == gfx.PointerUp {
 				view.dragging = false
 			}
@@ -506,7 +509,7 @@ func (state *model) onHTMLTextEvent(event app.TextEvent) (app.TextState, error) 
 	}
 	if view.crossSelection != nil {
 		if event.Kind == app.TextSetMarked {
-			state.message = "请先完成跨段选区替换，再开始输入法组合"
+			state.message = state.local("请先完成跨段选区替换，再开始输入法组合", "Finish replacing the cross-paragraph selection before starting IME composition")
 			return view.nativeTextState(), nil
 		}
 		if event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextCommandEvent && (event.Command == app.TextDeleteBackward || event.Command == app.TextDeleteForward) {
@@ -521,7 +524,7 @@ func (state *model) onHTMLTextEvent(event app.TextEvent) (app.TextState, error) 
 		}
 	}
 	if view.blockedSelection && htmlMutation(event) {
-		state.message = "此选区包含受保护的 HTML 内容，原文未改"
+		state.message = state.local("此选区包含受保护的 HTML 内容，原文未改", "This selection contains protected HTML content; the source is unchanged")
 		return view.nativeTextState(), nil
 	}
 	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteBackward && (state.reverseHTMLListExit() || state.mergeHTMLParagraph()) {

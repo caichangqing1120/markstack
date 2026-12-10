@@ -195,6 +195,10 @@ func TestAIMaxTokensWiredForGhostTextAndFullDocReview(t *testing.T) {
 	state.ai.config.APIProtocol = "openai-chat"
 	state.ai.config.BaseURL = server.URL
 	state.ai.config.Model = "mock-model"
+	state.ai.config.FastModel = "instant-model"
+	profile := state.ai.config.Profile("writer")
+	state.ai.config.Providers = []aiclient.AIProviderProfile{profile}
+	state.ai.config.ActiveProviderID = profile.ID
 	state.preferences.Labs.GhostText = true
 	state.mode = editMode
 	doc := state.session.Current()
@@ -224,15 +228,15 @@ func TestAIMaxTokensWiredForGhostTextAndFullDocReview(t *testing.T) {
 	if !state.aiCtrl().requestAIGhostCompletion() {
 		t.Fatal("requestAIGhostCompletion returned false")
 	}
-	if p := waitPayload("ghost-text"); p["max_tokens"] != float64(64) {
-		t.Fatalf("ghost-text max_tokens = %v, want 64", p["max_tokens"])
+	if p := waitPayload("ghost-text"); p["max_tokens"] != float64(64) || p["model"] != "instant-model" {
+		t.Fatalf("ghost-text model=%v max_tokens=%v, want instant-model/64", p["model"], p["max_tokens"])
 	}
 	state.aiCtrl().clearAIGhost()
 
 	// 2) Full-doc proofread (index 2) passes MaxTokens: 16384.
 	state.aiCtrl().runAIDocumentAction(2)
-	if p := waitPayload("proofread"); p["max_tokens"] != float64(16384) {
-		t.Fatalf("full-doc proofread max_tokens = %v, want 16384", p["max_tokens"])
+	if p := waitPayload("proofread"); p["max_tokens"] != float64(16384) || p["model"] != "mock-model" {
+		t.Fatalf("full-doc proofread model=%v max_tokens=%v, want mock-model/16384", p["model"], p["max_tokens"])
 	}
 	state.proposals.shutdown()
 

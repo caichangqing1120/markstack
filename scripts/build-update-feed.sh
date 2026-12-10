@@ -47,8 +47,16 @@ go run ./scripts/verify-update-feed.go "$dist/latest.json" "$dist/latest.json.si
     cat internal/exportpdf/font/OFL.txt
     printf '\nLucide icons\n\n'
     cat assets/lucide/LICENSE
+    printf '\nMarkverse functional icons\n\n'
+    cat assets/markverse-icons/LICENSE
+    printf '\nMedia dependency versions\n\n'
+    cat assets/third-party/NOTICE
+    for media_license in LICENSE.oksvg LICENSE.rasterx LICENSE.x-image; do
+        printf '\n%s\n\n' "$media_license"
+        cat "assets/third-party/$media_license"
+    done
 } > "$dist/THIRD-PARTY-NOTICES.txt"
 
 cd -- "$dist"
-shasum -a 256 ./*.zip ./*.exe ./*.tar.gz ./*.deb ./*.patch latest.json latest.json.sig release-notes.md THIRD-PARTY-NOTICES.txt > SHA256SUMS
+shasum -a 256 ./*.zip ./*.dmg ./*.exe ./*.tar.gz ./*.deb ./*.patch latest.json latest.json.sig release-notes.md THIRD-PARTY-NOTICES.txt > SHA256SUMS
 shasum -a 256 -c SHA256SUMS

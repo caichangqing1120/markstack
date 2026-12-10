@@ -51,7 +51,7 @@ func TestRenderedStyledTableCellFirstRightClickOffersCopy(t *testing.T) {
 	}
 	stale := state.renderedContext
 	state.session.Current().Replace(source + "tail\n")
-	result := state.performRenderedContextAction(stale, renderedContextCopy)
+	result := performRenderedContextAction(state, stale, renderedContextCopy)
 	if result.ClipboardText != "" || state.session.Current().Text() != source+"tail\n" || state.mode != renderedMode {
 		t.Fatalf("stale cell Copy escaped identity check: clipboard=%q source=%q mode=%v", result.ClipboardText, state.session.Current().Text(), state.mode)
 	}

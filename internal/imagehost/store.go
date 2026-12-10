@@ -11,9 +11,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"unicode/utf8"
+
+	"markstack/internal/secrets"
 )
 
 const maxConfigBytes = 32 << 10
+const maxStoredConfigBytes = 1 << 20
 
 var (
 	ErrUnsafeStore  = errors.New("image host configuration path or permissions are unsafe")
@@ -22,7 +25,10 @@ var (
 	ErrWriteStore   = errors.New("could not write the private image host configuration")
 )
 
-type ConfigStore struct{ Path string }
+type ConfigStore struct {
+	Path    string
+	Secrets secrets.Store
+}
 
 func DefaultStore() (ConfigStore, error) {
 	if path := os.Getenv("MARKSTACK_IMAGEHOST_PATH"); path != "" {
@@ -35,22 +41,21 @@ func DefaultStore() (ConfigStore, error) {
 	return ConfigStore{Path: filepath.Join(base, "MarkStack", "imagehost.json")}, nil
 }
 
-func (store ConfigStore) Load() (Config, error) {
+func (store ConfigStore) loadRaw() (Config, bool, error) {
 	root, name, err := store.openRoot(false)
 	if err != nil || root == nil {
-		return DefaultConfig(), err
+		return DefaultConfig(), false, err
 	}
 	defer root.Close()
-	return readConfig(root, name)
+	if _, err := root.Lstat(name); errors.Is(err, os.ErrNotExist) {
+		return DefaultConfig(), false, nil
+	}
+	cfg, err := readConfig(root, name)
+	return cfg, true, err
 }
 
-func (store ConfigStore) Save(cfg Config) error {
-	cfg = cfg.normalized()
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil || len(data) > maxConfigBytes || !utf8.Valid(data) {
+func (store ConfigStore) saveBytes(data []byte) error {
+	if len(data) > maxStoredConfigBytes || !utf8.Valid(data) {
 		return ErrCorruptStore
 	}
 	root, name, err := store.openRoot(true)
@@ -161,7 +166,7 @@ func readConfig(root *os.Root, name string) (Config, error) {
 	if !info.Mode().IsRegular() || !privateMode(info.Mode()) {
 		return fallback, ErrUnsafeStore
 	}
-	if info.Size() > maxConfigBytes {
+	if info.Size() > maxStoredConfigBytes {
 		return fallback, ErrCorruptStore
 	}
 	file, err := root.Open(name)
@@ -173,17 +178,27 @@ func readConfig(root *os.Root, name string) (Config, error) {
 	if err != nil || !os.SameFile(info, opened) || !privateMode(opened.Mode()) {
 		return fallback, ErrUnsafeStore
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxConfigBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, maxStoredConfigBytes+1))
 	if err != nil {
 		return fallback, ErrReadStore
 	}
-	if len(data) > maxConfigBytes || !utf8.Valid(data) || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+	if len(data) > maxStoredConfigBytes || !utf8.Valid(data) || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
 		return fallback, ErrCorruptStore
 	}
-	cfg := DefaultConfig()
+	return decodeConfig(data)
+}
+
+func decodeConfig(data []byte) (Config, error) {
+	fallback := DefaultConfig()
+	cfg := fallback
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&cfg); err != nil || decoder.Decode(new(any)) != io.EOF || cfg.Validate() != nil {
+	if err := decoder.Decode(&cfg); err != nil || decoder.Decode(new(any)) != io.EOF || cfg.validateStored() != nil {
+		return fallback, ErrCorruptStore
+	}
+	sizeCheck := cfg
+	sizeCheck.CredentialRefs = nil
+	if raw, err := json.MarshalIndent(configJSON(sizeCheck), "", "  "); err != nil || len(raw) > maxConfigBytes {
 		return fallback, ErrCorruptStore
 	}
 	return cfg.normalized(), nil

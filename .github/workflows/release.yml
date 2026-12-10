@@ -101,7 +101,7 @@ jobs:
           fi
           for arch in "${target_arches[@]}"; do
             rm -rf -- dist/MarkStack.app
-            bash scripts/build-release-package.sh "$TARGET" "$arch" "$GITHUB_REF_NAME" dist
+            MARKSTACK_BUILD_DMG=1 bash scripts/build-release-package.sh "$TARGET" "$arch" "$GITHUB_REF_NAME" dist
           done
           rm -rf -- dist/MarkStack.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -118,13 +118,17 @@ jobs:
         if: matrix.target == 'darwin'
         with:
           name: release-darwin-amd64
-          path: dist/*-darwin-amd64.zip
+          path: |
+            dist/*-darwin-amd64.zip
+            dist/*-darwin-amd64.dmg
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: matrix.target == 'darwin'
         with:
           name: release-darwin-arm64
-          path: dist/*-darwin-arm64.zip
+          path: |
+            dist/*-darwin-arm64.zip
+            dist/*-darwin-arm64.dmg
           if-no-files-found: error
 
   publish:

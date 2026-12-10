@@ -26,6 +26,8 @@ func parsePaletteQuery(raw string) (paletteMode, string) {
 		return paletteModeCommands, strings.TrimSpace(strings.TrimPrefix(trimmed, ">"))
 	case strings.HasPrefix(trimmed, "#"):
 		return paletteModeHeadings, strings.TrimSpace(strings.TrimPrefix(trimmed, "#"))
+	case strings.HasPrefix(trimmed, "@"):
+		return paletteModeFiles, strings.TrimSpace(strings.TrimPrefix(trimmed, "@"))
 	default:
 		return paletteModeDefault, raw
 	}
@@ -80,7 +82,11 @@ func (state *model) paletteEntriesForMode(mode paletteMode) []paletteEntry {
 		return state.paletteCtrl().files()
 	case paletteModeHeadings:
 		return state.paletteHeadingEntries()
-	default:
+	case paletteModeCommands:
 		return state.paletteCtrl().commands()
+	default:
+		entries := state.paletteCtrl().files()
+		entries = append(entries, state.paletteHeadingEntries()...)
+		return append(entries, state.paletteCtrl().commands()...)
 	}
 }

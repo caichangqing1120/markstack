@@ -21,15 +21,15 @@ func TestCodeFindReplaceAllUnicodeRegexUndoesAsOneEdit(t *testing.T) {
 	}
 	state, driver := testDriver(t)
 	state.openFile(path)
-	state.openDocumentFind()
+	openDocumentFind(state)
 	state.find.editor.Insert(`名称[0-9]`)
 	state.find.regex = true
-	state.syncDocumentFind()
+	syncDocumentFind(state)
 	if len(state.find.matches) != 2 {
 		t.Fatalf("regex matches = %v", state.find.matches)
 	}
 	state.find.replaceEditor.Insert("项目")
-	state.replaceDocumentMatches(true)
+	replaceDocumentMatches(state, true)
 	want := "// 项目\r\n// 项目\r\n// NAME3\r\n"
 	if got := state.session.Current().Text(); got != want {
 		t.Fatalf("replacement = %q, want %q", got, want)
@@ -60,21 +60,21 @@ func TestPlainFindCaseAndSelectedScopeDoNotReplaceOutsideSelection(t *testing.T)
 	state, _ := testDriver(t)
 	state.openFile(path)
 	state.session.Current().Editor.SetSelection(text.Range{Start: 6, End: 11})
-	state.openDocumentFind()
+	openDocumentFind(state)
 	state.find.editor.Insert("alpha")
 	state.find.caseSensitive = false
 	state.find.selectedOnly = true
-	state.syncDocumentFind()
+	syncDocumentFind(state)
 	if len(state.find.matches) != 1 || state.find.matches[0] != 6 {
 		t.Fatalf("selected scope matches = %v", state.find.matches)
 	}
 	state.find.replaceEditor.Insert("beta")
-	state.replaceDocumentMatches(true)
+	replaceDocumentMatches(state, true)
 	if got := state.session.Current().Text(); got != "Alpha beta ALPHA\n" {
 		t.Fatalf("selected replacement = %q", got)
 	}
 	state.find.selectedOnly = false
-	state.syncDocumentFind()
+	syncDocumentFind(state)
 	if len(state.find.matches) != 2 {
 		t.Fatalf("case-insensitive matches = %v", state.find.matches)
 	}
@@ -87,18 +87,18 @@ func TestCanceledFindAndExternalConflictPreserveCodeSource(t *testing.T) {
 	}
 	state, _ := testDriver(t)
 	state.openFile(path)
-	state.openDocumentFind()
+	openDocumentFind(state)
 	state.find.editor.Insert("one")
-	state.syncDocumentFind()
+	syncDocumentFind(state)
 	state.find.open = false
 	state.find.replaceEditor.Insert("two")
-	state.replaceDocumentMatches(false)
+	replaceDocumentMatches(state, false)
 	if state.session.Current().Dirty() {
 		t.Fatal("canceled find changed source")
 	}
-	state.openDocumentFind()
-	state.syncDocumentFind()
-	state.replaceDocumentMatches(false)
+	openDocumentFind(state)
+	syncDocumentFind(state)
+	replaceDocumentMatches(state, false)
 	if err := os.WriteFile(path, []byte("external\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -221,15 +221,15 @@ func TestInvalidSourceRegexDoesNotChangeDocument(t *testing.T) {
 	}
 	state, driver := testDriver(t)
 	state.openFile(path)
-	state.openDocumentFind()
+	openDocumentFind(state)
 	state.find.editor.Insert("[")
 	state.find.regex = true
-	state.syncDocumentFind()
+	syncDocumentFind(state)
 	if state.find.err == "" || len(state.find.matches) != 0 {
 		t.Fatalf("invalid regex error=%q matches=%v", state.find.err, state.find.matches)
 	}
 	state.find.replaceEditor.Insert("replaced")
-	state.replaceDocumentMatches(true)
+	replaceDocumentMatches(state, true)
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestInvalidSourceRegexDoesNotChangeDocument(t *testing.T) {
 	}
 	state.find.editor.SetSelection(text.Range{Start: 0, End: state.find.editor.RuneCount()})
 	state.find.editor.Insert("alpha")
-	state.syncDocumentFind()
+	syncDocumentFind(state)
 	if state.find.err != "" || state.message != "" || len(state.find.matches) != 1 {
 		t.Fatalf("corrected regex retains error=%q message=%q matches=%v", state.find.err, state.message, state.find.matches)
 	}
@@ -252,12 +252,18 @@ func TestReplaceAllRefusesOversizedResultWithoutEditing(t *testing.T) {
 	}
 	state, _ := testDriver(t)
 	state.openFile(path)
-	state.openDocumentFind()
+	openDocumentFind(state)
 	state.find.editor.Insert("x")
-	state.find.replaceEditor.Insert(strings.Repeat("y", 2000))
-	state.syncDocumentFind()
-	state.replaceDocumentMatches(true)
+	state.find.replaceEditor.Insert(strings.Repeat("y", workspace.MaxDocumentSize/len(source)+1))
+	syncDocumentFind(state)
+	replaceDocumentMatches(state, true)
 	if state.session.Current().Text() != source || state.session.Current().Dirty() || state.message == "" {
 		t.Fatalf("oversized replace changed source: dirty=%v message=%q", state.session.Current().Dirty(), state.message)
+	}
+	if state.session.Current().Editor.CanUndo() || state.session.Current().Editor.CanRedo() {
+		t.Fatal("rejected replacement changed history")
+	}
+	if disk, err := os.ReadFile(path); err != nil || string(disk) != source {
+		t.Fatalf("rejected replacement changed disk source: %v", err)
 	}
 }

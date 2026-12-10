@@ -19,11 +19,11 @@ func (state *model) navigateHTMLTable(reverse bool) gfx.EventResult {
 	}
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
 	if _, composing := view.input.Composition(); composing {
-		state.message = "请先完成输入法组合，再切换表格单元格"
+		state.message = state.local("请先完成输入法组合，再切换表格单元格", "Finish IME composition before switching table cells")
 		return result
 	}
 	if view.crossSelection != nil || view.blockedSelection || current.Text() != view.source {
-		state.message = "当前 HTML 选区无法安全切换表格单元格"
+		state.message = state.local("当前 HTML 选区无法安全切换表格单元格", "Table cells cannot be switched safely from the current HTML selection")
 		return result
 	}
 	direction := 1
@@ -47,11 +47,11 @@ func (state *model) navigateHTMLTable(reverse bool) gfx.EventResult {
 		}
 	}
 	if reverse {
-		state.message = "已到表格起始单元格"
+		state.message = state.local("已到表格起始单元格", "Already at the first table cell")
 		return result
 	}
 	if err := state.applyHTMLCommand(htmlcommand.InsertTableRow([]byte(view.source), view.blockIndex, current.Newline())); err != nil {
-		state.message = "此表格无法安全新增行；原文未改：" + err.Error()
+		state.message = state.local("此表格无法安全新增行；原文未改：", "A row cannot be added safely to this table; the source is unchanged: ") + err.Error()
 	}
 	return result
 }

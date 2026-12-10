@@ -74,7 +74,7 @@ func TestRenderedCodeKeyboardCutRejectsClosingFenceCollision(t *testing.T) {
 	}
 }
 
-func TestRenderedTableKeyboardCutRejectsUneditableWhitespace(t *testing.T) {
+func TestRenderedTableKeyboardCutEncodesRetainedBoundaryWhitespace(t *testing.T) {
 	state, driver := testDriver(t)
 	const source = "| A |\n| --- |\n| a b |\n"
 	state.session.Current().Replace(source)
@@ -92,17 +92,24 @@ func TestRenderedTableKeyboardCutRejectsUneditableWhitespace(t *testing.T) {
 	}
 	if handled, err := driver.ShortcutChord(primaryModifier(), 'c'); !handled || err != nil || driver.Clipboard() != "a" ||
 		state.table.input.Selection() != selection || state.session.Current().Text() != source {
-		t.Fatalf("Copy of unsafe-to-cut table selection: handled=%v err=%v clipboard=%q", handled, err, driver.Clipboard())
+		t.Fatalf("Copy of table selection: handled=%v err=%v clipboard=%q", handled, err, driver.Clipboard())
 	}
 	driver.SetClipboard("sentinel")
 	if handled, err := driver.ShortcutChord(primaryModifier(), 'x'); !handled || err != nil {
 		t.Fatalf("Cut: handled=%v err=%v", handled, err)
 	}
-	if got := state.session.Current().Text(); got != source || state.mode != renderedMode ||
-		!state.table.active || state.table.input.String() != "a b" ||
-		state.table.input.Selection() != selection || driver.Clipboard() != "sentinel" {
-		t.Fatalf("table unsafe Cut: source=%q mode=%v input=%q selection=%+v want=%+v clipboard=%q",
-			got, state.mode, state.table.input.String(), state.table.input.Selection(), selection, driver.Clipboard())
+	const cut = "| A |\n| --- |\n| &#32;b |\n"
+	if got := state.session.Current().Text(); got != cut || state.mode != renderedMode ||
+		!state.table.active || state.table.input.String() != " b" ||
+		state.table.input.Selection() != (text.Range{}) || driver.Clipboard() != "a" {
+		t.Fatalf("table boundary Cut: source=%q mode=%v input=%q selection=%+v clipboard=%q",
+			got, state.mode, state.table.input.String(), state.table.input.Selection(), driver.Clipboard())
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
+		t.Fatal(err)
+	}
+	if state.session.Current().Text() != source || !state.table.active || state.table.input.Selection() != selection {
+		t.Fatal("boundary Cut Undo lost the original bytes or selection")
 	}
 }
 

@@ -489,13 +489,14 @@ func TestWorkspaceSearchOptionsAndNarrowSidebar(t *testing.T) {
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
+	sidebarWidth, _ := state.paneWidths(740)
 	clickID(t, driver, workspaceOpenID)
 	for _, id := range []gfx.ID{workspaceQueryID, workspaceCaseID, workspaceRegexID, workspaceOnlyID, workspaceRunID, workspaceStopID, workspaceBackID} {
 		found := false
 		for _, hit := range driver.Snapshot().Hits {
 			if hit.ID == id {
 				found = true
-				if hit.Bounds.X < 0 || hit.Bounds.X+hit.Bounds.Width > 190 || hit.Bounds.Y+hit.Bounds.Height > 520 {
+				if hit.Bounds.X < 0 || hit.Bounds.X+hit.Bounds.Width > sidebarWidth || hit.Bounds.Y+hit.Bounds.Height > 520 {
 					t.Errorf("narrow control %v out of sidebar: %+v", id, hit.Bounds)
 				}
 			}

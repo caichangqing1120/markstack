@@ -67,6 +67,12 @@ func TestCobaltFileMenuArrowNavigationAndActivation(t *testing.T) {
 	if err := driver.Key(gfx.KeyDown, 0); err != nil {
 		t.Fatal(err)
 	}
+	if driver.Snapshot().Focused != controlTree.ID(page, "menu-new-window") {
+		t.Fatalf("Down focus=%v, want new window", driver.Snapshot().Focused)
+	}
+	if err := driver.Key(gfx.KeyDown, 0); err != nil {
+		t.Fatal(err)
+	}
 	if driver.Snapshot().Focused != menuDailyNoteID {
 		t.Fatalf("Down focus=%v, want daily note", driver.Snapshot().Focused)
 	}

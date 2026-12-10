@@ -12,15 +12,22 @@ import (
 	"markstack/internal/vectorrender"
 )
 
-func nativeMeasure(canvas *gfx.Canvas) vectorrender.Measure {
-	return func(value string, size float64) float64 { return float64(canvas.TextWidth(value, float32(size))) }
+func nativeMeasure(canvas *gfx.Canvas, face ...gfx.FontFace) vectorrender.Measure {
+	style := gfx.TextStyle{}
+	if len(face) != 0 {
+		style.Face = face[0]
+	}
+	return func(value string, size float64) float64 {
+		style.Size = float32(size)
+		return float64(canvas.TextWidthStyle(value, style))
+	}
 }
 
-func technicalScene(canvas *gfx.Canvas, value string, math bool, size float32) (vectorrender.Scene, error) {
+func technicalScene(canvas *gfx.Canvas, value string, math bool, size float32, face ...gfx.FontFace) (vectorrender.Scene, error) {
 	if math {
-		return mathrender.Layout(value, float64(size)*1.3, nativeMeasure(canvas))
+		return mathrender.Layout(value, float64(size)*1.3, nativeMeasure(canvas, face...))
 	}
-	return diagramrender.Layout(value, nativeMeasure(canvas))
+	return diagramrender.Layout(value, nativeMeasure(canvas, face...))
 }
 
 func technicalBlock(block *markdown.Block, math bool) bool {
@@ -130,7 +137,7 @@ func paintAxisAlignedLine(canvas *gfx.Canvas, x, y, scale float32, stroke ui.Col
 	return true
 }
 
-func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float32, clip ui.Rect, appearance markdownAppearance, textColor ui.Color) {
+func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float32, clip ui.Rect, appearance markdownAppearance, textColor ui.Color, selection ...ui.Color) {
 	palette := appearance.palette
 	connectorStroke := palette.muted.Mix(palette.ink, 0.16)
 	nodeStroke := palette.border.Mix(appearance.link, 0.38)
@@ -149,7 +156,7 @@ func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float
 			if op.Bold {
 				weight = gfx.WeightSemibold
 			}
-			style := gfx.TextStyle{Size: size, Weight: weight, Italic: op.Italic, Mono: op.Mono, Color: textColor}
+			style := gfx.TextStyle{Size: size, Weight: weight, Italic: op.Italic, Mono: op.Mono, Color: textColor, Face: appearance.fontFace, MonoFace: appearance.codeFace}
 			actualW := canvas.TextWidthStyle(op.Text, style)
 			drawW := max(bounds.Width, actualW) + 4
 			drawX := left
@@ -165,6 +172,13 @@ func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float
 			}
 			textBounds := ui.Rect{X: drawX, Y: baseline - size*.89, Width: drawW, Height: max(size*1.2, size*1.15)}
 			if vectorVisible(textBounds, clip) && textBounds.Y+textBounds.Height*0.5 < clip.Bottom() {
+				if len(selection) > 0 && selection[0].Alpha > 0 {
+					// Highlight measured glyph runs, preserving connectors, axes and
+					// node fills. Copy still returns the complete technical source.
+					highlight := textBounds
+					highlight.Width = actualW
+					canvas.Rounded(highlight, 2*scale, selection[0])
+				}
 				canvas.Label(op.Text, textBounds, style)
 			}
 		case vectorrender.Rect:

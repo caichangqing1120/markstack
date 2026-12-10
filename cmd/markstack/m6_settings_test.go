@@ -34,6 +34,7 @@ func TestM6DriverSettingsAndAbout(t *testing.T) {
 	}
 	clickID(t, driver, textLargeID)
 	clickID(t, driver, tabNumbersID)
+	scrollSettings(t, driver, 1000)
 	clickID(t, driver, configDirectoryID)
 	if opened, ok := driver.LastRevealedPath(); !ok || opened != store.Path {
 		t.Fatalf("config directory: %q, %t", opened, ok)
@@ -70,6 +71,7 @@ func TestM6DriverSettingsAndAbout(t *testing.T) {
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuSettingsID)
+	scrollSettings(t, driver, 1000)
 	clickID(t, driver, resetPreferencesID)
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil || !state.settingsOpen || state.preferences != stored {
 		t.Fatal("reset confirmation did not cancel safely")
@@ -172,7 +174,12 @@ func TestPDFSettingsPersistAndApplyAtExport(t *testing.T) {
 	clickID(t, driver, menuSettingsID)
 	clickID(t, driver, languageEnglishID)
 	clickID(t, driver, settingsWritingID)
-	scrollSettings(t, driver, 690)
+	for range 50 {
+		if hasText(driver, "PDF Export") && hasText(driver, "Running header") && hasText(driver, "Page numbers") && hasText(driver, "Layout preset") {
+			break
+		}
+		scrollSettings(t, driver, 72)
+	}
 	if !hasText(driver, "PDF Export") || !hasText(driver, "Running header") || !hasText(driver, "Page numbers") || !hasText(driver, "Layout preset") {
 		t.Fatal("English PDF settings labels are missing")
 	}

@@ -26,7 +26,7 @@ func TestRecoveryStartupWarningSurvivesRefreshAndSave(t *testing.T) {
 		cause         error
 	}{
 		{"malformed", "{invalid", 0600, false, session.ErrCorruptRecovery},
-		{"future-version", `{"version":2,"drafts":[]}`, 0600, false, session.ErrCorruptRecovery},
+		{"future-version", `{"version":99,"drafts":[]}`, 0600, false, session.ErrCorruptRecovery},
 		{"loose-permissions", `{"version":1,"drafts":[]}`, 0644, false, session.ErrUnsafeRecoveryPath},
 		{"symlink", `{"version":1,"drafts":[]}`, 0600, true, session.ErrUnsafeRecoveryPath},
 		{"healthy", "", 0600, false, nil},

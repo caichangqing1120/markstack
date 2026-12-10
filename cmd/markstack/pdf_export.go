@@ -43,6 +43,7 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 				state.preferences.PDFFooter,
 				state.preferences.PDFPreset,
 			)
+			options.Theme = exportThemeSnapshot(state)
 			var data []byte
 			if current.Kind == workspace.RichHTMLKind {
 				data, err = exportpdf.RenderRichHTMLWithOptions(source, loadImage, font, options)
@@ -59,7 +60,7 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 			fontNote := ""
 			if state.preferences.PDFPreset == "academic" || state.preferences.PDFPreset == "official" {
 				if serifName != "" {
-					fontNote = state.local("（正文："+serifName+"）", " (body: "+serifName+")")
+					fontNote = fmt.Sprintf(state.local("（正文：%s）", " (body: %s)"), serifName)
 				} else {
 					fontNote = state.local("（正文：内置开源黑体）", " (body: bundled sans)")
 				}

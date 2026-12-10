@@ -27,10 +27,12 @@ type detachedWindowEntry struct {
 }
 
 type nativeMenuWindowGroup struct {
-	primary    *model
-	focused    *model
-	hasLastKey bool
-	lastKey    nativeMenuKey
+	primary          *model
+	focused          *model
+	hasLastKey       bool
+	lastKey          nativeMenuKey
+	desktopLocale    string
+	hasDesktopLocale bool
 }
 
 var (
@@ -39,10 +41,11 @@ var (
 )
 
 func ensureWindowGroupLocked(state *model) *nativeMenuWindowGroup {
-	if g, ok := windowGroups[state]; ok {
+	if g := state.runtime.windowGroup; g != nil {
 		return g
 	}
 	g := &nativeMenuWindowGroup{primary: state, focused: state}
+	state.runtime.windowGroup = g
 	windowGroups[state] = g
 	registerWindowGroupCleanup(state)
 	return g
@@ -91,6 +94,7 @@ func linkDetachedWindowGroup(parent, child *model) {
 	windowGroupMu.Lock()
 	g := ensureWindowGroupLocked(parent)
 	windowGroups[child] = g
+	child.runtime.windowGroup = g
 	windowGroupMu.Unlock()
 	registerWindowGroupCleanup(child)
 }
@@ -112,7 +116,7 @@ func activeWindowModel(state *model) *model {
 	}
 	windowGroupMu.Lock()
 	defer windowGroupMu.Unlock()
-	g := windowGroups[state]
+	g := state.runtime.windowGroup
 	if g == nil {
 		return state
 	}
@@ -154,6 +158,7 @@ func newDetachedWindowModel(state *model) *model {
 	child.runtime.isDetachedWindow = true
 	child.persistence.recoveryBasePath = state.persistence.recoveryBasePath
 	child.systemEnglish = state.systemEnglish
+	child.systemLocale = state.systemLocale
 	child.dark = state.dark
 	child.preferences = state.preferences
 	child.settingsStore = state.settingsStore
@@ -268,7 +273,7 @@ func (state *model) openActiveTabInNewWindow() {
 		}
 		if err := state.runtime.spawnWindowProcess(exe, args); err != nil {
 			state.message = err.Error()
-			state.showToast(err.Error(), err.Error())
+			showFeedback(state, feedbackError, err.Error(), err.Error())
 			return
 		}
 		msg := state.local("已在独立新窗口打开当前文档", "Opened active note in a new window")
@@ -284,12 +289,23 @@ func (state *model) openActiveTabInNewWindow() {
 	child := state.buildDetachedWindowModel(targetPath)
 	if err := attachDetachedWindow(state, child, title); err != nil {
 		state.message = err.Error()
-		state.showToast(err.Error(), err.Error())
+		showFeedback(state, feedbackError, err.Error(), err.Error())
 		return
 	}
 	msg := state.local("已在原生独立窗口打开当前文档", "Opened active note in a native window")
 	state.message = msg
 	state.showToast(msg, msg)
+}
+
+func (state *model) openNewEmptyWindow() error {
+	if state.runtime.spawnWindowProcess != nil {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		return state.runtime.spawnWindowProcess(exe, []string{"--new-window"})
+	}
+	return attachDetachedWindow(state, state.buildDetachedWindowModel(""), "")
 }
 
 func attachDetachedWindow(state, child *model, title string) error {
@@ -303,9 +319,6 @@ func attachDetachedWindow(state, child *model, title string) error {
 		child.runtime.uiHandleMu.Unlock()
 		var canvas gfx.Canvas
 		cfg := newConfig(child)
-		if title != "" {
-			cfg.Title = title + " — 墨栈 MarkStack"
-		}
 		var err error
 		// Keep the model invalidator attached so recovery write failures wake this window.
 		window, err = application.OpenWindow(cfg, &canvas)
@@ -313,6 +326,7 @@ func attachDetachedWindow(state, child *model, title string) error {
 			child.shutdownBackground()
 			return err
 		}
+		bindNativeWindow(child, window)
 	}
 	state.runtime.detachedWindows = append(state.runtime.detachedWindows, detachedWindowEntry{state: child, window: window})
 	if window != nil {

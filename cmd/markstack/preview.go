@@ -98,6 +98,7 @@ type previewBlock struct {
 	table                     previewTable
 	image                     gfx.Bitmap
 	imageAlt                  string
+	imageRemoteLabel          string
 	imageAlign                string
 	imageWidth, imageHeight   float32
 	inline                    []inlineDrawRun
@@ -110,6 +111,7 @@ type previewBlock struct {
 	technicalOrigin           ui.Point
 	vector                    vectorrender.Scene
 	vectorScale, editorHeight float32
+	technicalViewport         *technicalViewport
 	mathFallback              bool
 	emptyMath                 bool
 	kind                      markdown.Kind
@@ -153,12 +155,21 @@ type previewStyleKey struct {
 	punctCompression               string
 	mode                           viewMode
 	monoFace                       gfx.MonoFace
+	fontFace                       gfx.FontFace
+	codeSize                       float32
+	fontGeneration                 uint32
+	technicalInteractive           bool
+	equalTableColumns              bool
+	codeTabSize                    int
+	uiLocale                       string
 }
 
 type vectorCacheKey struct {
-	math  bool
-	size  float32
-	value string
+	math           bool
+	size           float32
+	value          string
+	face           gfx.FontFace
+	fontGeneration uint32
 }
 
 type vectorCacheEntry struct {
@@ -186,6 +197,7 @@ type previewLazyState struct {
 }
 
 type previewCardHooks struct {
+	resolveLocalImage   func(destination string) (gfx.Bitmap, bool)
 	resolveTransclusion func(target, section string) (title, body string, ok bool)
 	isDetailsOpen       func(blockStart int, defaultOpen bool) bool
 	onToggleDetails     func(blockStart int, nextOpen bool)
@@ -195,6 +207,7 @@ type previewCardHooks struct {
 	onSelectCodeGroup   func(groupKey string, tabIdx int)
 	onEditCardSource    func(blockStart, blockEnd int, label string)
 	local               func(zh, en string) string
+	locale              string
 }
 
 func (view *previewView) localText(zh, en string) string {
@@ -205,36 +218,45 @@ func (view *previewView) localText(zh, en string) string {
 }
 
 type previewView struct {
-	layoutKey          previewLayoutKey
-	documentID         int
-	readingTheme       string
-	bodyFont           string
-	mode               viewMode
-	source             string
-	reuse              previewReuseCache
-	sourceBlocks       []markdownedit.Block
-	mapping            []int
-	taskMarkers        []previewTaskMarker
-	appearance         markdownAppearance
-	night              bool
-	blocks             []previewBlock
-	centeredHeadings   []bool
-	links              []string
-	height             float32
-	topOffset          float32
-	clickedImage       int
-	clickedInline      markdownPreviewImage
-	clickedInlineValid bool
-	inlineSource       string
-	sourceInlines      []markdownedit.InlineSpan
-	formulas           map[*markdown.Span][]inlineFormula
-	displayMath        map[int]bool
-	editingInline      int
-	composingInline    bool
-	lazy               previewLazyState
-	cjkVisualSpacing   bool
-	punctCompression   string
-	hooks              previewCardHooks
+	layoutKey            previewLayoutKey
+	documentID           int
+	readingTheme         string
+	bodyFont             string
+	fontFace             gfx.FontFace
+	codeFace             gfx.MonoFace
+	codeSize             float32
+	mode                 viewMode
+	source               string
+	reuse                previewReuseCache
+	sourceBlocks         []markdownedit.Block
+	mapping              []int
+	taskMarkers          []previewTaskMarker
+	appearance           markdownAppearance
+	night                bool
+	blocks               []previewBlock
+	centeredHeadings     []bool
+	links                []string
+	height               float32
+	topOffset            float32
+	clickedImage         int
+	clickedInline        markdownPreviewImage
+	clickedInlineValid   bool
+	imageActions         []previewImageAction
+	inlineSource         string
+	sourceInlines        []markdownedit.InlineSpan
+	formulas             map[*markdown.Span][]inlineFormula
+	displayMath          map[int]bool
+	technicalViewports   map[technicalViewportKey]*technicalViewport
+	technicalInteractive bool
+	equalTableColumns    bool
+	codeTabSize          int
+	passiveImages        bool
+	editingInline        int
+	composingInline      bool
+	lazy                 previewLazyState
+	cjkVisualSpacing     bool
+	punctCompression     string
+	hooks                previewCardHooks
 }
 
 type previewLayoutKey struct {
@@ -243,6 +265,10 @@ type previewLayoutKey struct {
 	width, size, scale                     float32
 	readingTheme, lineSpacing, editorWidth string
 	bodyFont                               string
+	fontFace                               gfx.FontFace
+	codeFace                               gfx.MonoFace
+	codeSize                               float32
+	fontGeneration                         uint32
 	night, formatted, cjkSpacing           bool
 	punctCompression                       string
 	mode                                   viewMode
@@ -256,6 +282,9 @@ type previewLayoutKey struct {
 	tableActive                            bool
 	tableIndex, tableRow, tableCol         int
 	tableValue                             string
+	equalTableColumns                      bool
+	codeTabSize                            int
+	uiLocale                               string
 }
 
 type previewTaskMarker struct {
@@ -303,6 +332,22 @@ func (measure *previewMeasurements) SelectionStyle(dst []gfx.TextSpan, value str
 
 func (measure *previewMeasurements) OffsetAtStyle(value string, size, weight float32, italic bool, position float32) int {
 	return measure.canvas.TextOffsetAtStyle(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, position)
+}
+
+func (measure *previewMeasurements) WidthFace(value string, style gfx.TextStyle) float32 {
+	return measure.canvas.TextWidthStyle(value, style)
+}
+
+func (measure *previewMeasurements) CaretFace(value string, style gfx.TextStyle, offset int) float32 {
+	return measure.canvas.TextCaretStyle(value, style, offset)
+}
+
+func (measure *previewMeasurements) SelectionFace(dst []gfx.TextSpan, value string, style gfx.TextStyle, start, end int) []gfx.TextSpan {
+	return measure.canvas.TextSelectionStyle(dst, value, style, start, end)
+}
+
+func (measure *previewMeasurements) HitFace(value string, style gfx.TextStyle, position float32) gfx.TextHit {
+	return measure.canvas.TextHitAtStyle(value, style, position)
 }
 
 func (view *previewView) Height() float32 { return view.height }
@@ -375,13 +420,13 @@ func (view *previewView) shiftBlocks(index int, offset float32) {
 }
 
 func (view *previewView) cachedTechnicalScene(canvas *gfx.Canvas, value string, math bool, size float32) (vectorrender.Scene, bool) {
-	key := vectorCacheKey{math: math, size: size, value: value}
+	key := vectorCacheKey{math: math, size: size, value: value, face: view.fontFace, fontGeneration: canvas.FontGeneration()}
 	if view.reuse.vectorCache != nil {
 		if entry, exists := view.reuse.vectorCache[key]; exists {
 			return entry.scene, entry.ok
 		}
 	}
-	scene, err := technicalScene(canvas, value, math, size)
+	scene, err := technicalScene(canvas, value, math, size, view.fontFace)
 	entry := vectorCacheEntry{scene: scene, ok: err == nil && scene.Width > 0}
 	if view.reuse.vectorCache == nil {
 		view.reuse.vectorCache = make(map[vectorCacheKey]vectorCacheEntry)
@@ -455,10 +500,18 @@ func (view *previewView) blockCacheKey(document *markdown.Document, block *markd
 }
 
 func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownStyle, document *markdown.Document, width float32, images map[int]markdownPreviewImage, mixed map[int][]inlinePreviewPart, activeTable *tableEditor) float32 {
+	view.fontFace, view.codeFace, view.codeSize = style.Face, style.MonoFace, style.CodeSize
 	view.layoutKey = previewLayoutKey{}
+	if view.codeTabSize != 0 {
+		style.TabWidth = view.codeTabSize
+	}
 	styleKey := previewStyleKey{
 		documentID: view.documentID, width: width, size: style.Size, lineHeight: style.LineHeight,
 		scale: canvas.PixelScale(), readingTheme: view.readingTheme, bodyFont: view.bodyFont, night: view.night, cjkSpacing: view.cjkVisualSpacing, punctCompression: view.punctCompression, mode: view.mode, monoFace: style.MonoFace,
+		fontFace: view.fontFace, codeSize: view.codeSize, fontGeneration: canvas.FontGeneration(),
+		technicalInteractive: view.technicalInteractive,
+		equalTableColumns:    view.equalTableColumns, codeTabSize: style.TabWidth,
+		uiLocale: view.hooks.locale,
 	}
 	oldBlocks := view.blocks
 	canReuseAny := styleKey == view.reuse.prevStyleKey && len(oldBlocks) > 0 && view.source != ""
@@ -587,6 +640,9 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 			if match >= 0 {
 				used[match] = true
 				*layout = oldBlocks[match]
+				if layout.vector.Width > 0 && view.technicalInteractive {
+					layout.technicalViewport = view.technicalViewportFor(block)
+				}
 				oldBlocks[match] = previewBlock{}
 				layout.lazyPending = false
 				layout.top = view.height

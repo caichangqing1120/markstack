@@ -273,21 +273,29 @@ func TestDropImageUploadToImageHostAndRejections(t *testing.T) {
 		}
 		return "https://cdn.example/shot.png", nil
 	}
-	// Multi-image drop rejected cleanly in ImageHost mode.
-	if accepted, err := dropAt(driver, 500, 200, imgFile, imgFile); err != nil || accepted {
-		t.Fatalf("multi-image drop in ImageHost mode should fail: accepted=%v", accepted)
+	// Multiple images now upload as one captured, atomic batch.
+	before := state.session.Current().Text()
+	if accepted, err := dropAt(driver, 500, 200, imgFile, imgFile); err != nil || !accepted {
+		t.Fatalf("multi-image drop in ImageHost mode failed: accepted=%v", accepted)
+	}
+	waitImageHost(t, driver, func() bool { return state.imageHost.batch == nil })
+	if strings.Count(state.session.Current().Text(), "https://cdn.example/shot.png") != 2 {
+		t.Fatalf("batch lost images: %q", state.session.Current().Text())
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || state.session.Current().Text() != before {
+		t.Fatalf("drop batch not one Undo: %v", err)
 	}
 	if accepted, err := dropAt(driver, 500, 200, imgFile); err != nil || !accepted {
 		t.Fatalf("single image drop in ImageHost mode failed: accepted=%v err=%v msg=%q", accepted, err, state.message)
 	}
 	deadline := time.Now().Add(2 * time.Second)
-	for state.imageHost.paste != nil && time.Now().Before(deadline) {
+	for state.imageHost.batch != nil && time.Now().Before(deadline) {
 		if err := driver.Pump(); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if !strings.Contains(state.session.Current().Text(), "![image](<https://cdn.example/shot.png>)") {
+	if state.imageHost.batch != nil || !strings.Contains(state.session.Current().Text(), "![shot](https://cdn.example/shot.png)") {
 		t.Fatalf("dropped imagehost URL missing: %q", state.session.Current().Text())
 	}
 }

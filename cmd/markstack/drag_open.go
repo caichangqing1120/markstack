@@ -87,13 +87,6 @@ func (state *model) handleDroppedPaths(paths []string, x, y float32) error {
 		}
 		return nil
 	}
-	if err := state.session.OpenMany(paths); err != nil {
-		return err
-	}
-	state.resetDocumentView()
-	if state.session.Current().Kind == workspace.RichHTMLKind {
-		state.mode = renderedMode
-	}
-	state.recordRecentFiles(paths)
-	return nil
+	_, err := state.openDocumentsFrom(paths, openFromExternal)
+	return err
 }

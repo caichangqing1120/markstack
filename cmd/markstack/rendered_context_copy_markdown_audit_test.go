@@ -200,7 +200,7 @@ func TestRenderedContextCopyMarkdownRejectsStaleAndComposingSelection(t *testing
 			} else {
 				state.session.Current().Replace(source + "Changed\n")
 			}
-			if result := state.performRenderedContextAction(context, renderedContextCopyMarkdown); result.ClipboardText != "" || state.mode != renderedMode {
+			if result := performRenderedContextAction(state, context, renderedContextCopyMarkdown); result.ClipboardText != "" || state.mode != renderedMode {
 				t.Fatalf("refused Copy Markdown = %+v, mode=%v", result, state.mode)
 			}
 		})

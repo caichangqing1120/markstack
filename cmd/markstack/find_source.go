@@ -11,8 +11,7 @@ import (
 
 // Rendered and hidden matches share the same source positions. A visible
 // phrase crossing markers is retained even when it is not a source substring.
-func (state *model) syncMarkdownSourceFind(source, query string) {
-	state.parseEditableMarkdown(source)
+func documentFindRanges(state *model, query string) (func(string) ([][2]int, bool), bool) {
 	var matcher *regexp.Regexp
 	if state.find.regex || !state.find.caseSensitive {
 		pattern := query
@@ -27,20 +26,20 @@ func (state *model) syncMarkdownSourceFind(source, query string) {
 			state.find.err = "正则表达式无效: " + err.Error()
 			state.message = state.find.err
 			state.find.mode = state.mode
-			return
+			return nil, false
 		}
 		matcher = compiled
 	}
-	findRanges := func(haystack string) ([][2]int, bool) {
+	return func(haystack string) ([][2]int, bool) {
 		if matcher != nil {
 			indices := matcher.FindAllStringIndex(haystack, maxDocumentMatches+1)
 			if len(indices) > maxDocumentMatches {
-				state.rejectExcessiveFindMatches()
+				rejectExcessiveFindMatches(state)
 				return nil, false
 			}
 			ranges := make([][2]int, 0, len(indices))
 			for _, pair := range indices {
-				if pair[0] < pair[1] {
+				if pair[0] < pair[1] && (!state.find.wholeWord || wholeWordFindRange(haystack, pair[0], pair[1])) {
 					ranges = append(ranges, [2]int{pair[0], pair[1]})
 				}
 			}
@@ -53,11 +52,21 @@ func (state *model) syncMarkdownSourceFind(source, query string) {
 				break
 			}
 			offset += n
-			ranges = append(ranges, [2]int{offset, offset + len(query)})
+			if !state.find.wholeWord || wholeWordFindRange(haystack, offset, offset+len(query)) {
+				if len(ranges) >= maxDocumentMatches {
+					rejectExcessiveFindMatches(state)
+					return nil, false
+				}
+				ranges = append(ranges, [2]int{offset, offset + len(query)})
+			}
 			offset += len(query)
 		}
 		return ranges, true
-	}
+	}, true
+}
+
+func syncMarkdownSourceFind(state *model, source string, findRanges func(string) ([][2]int, bool)) {
+	state.parseEditableMarkdown(source)
 	locator := markdownedit.NewLocator([]byte(source))
 	type hit struct {
 		start, end int
@@ -73,7 +82,7 @@ func (state *model) syncMarkdownSourceFind(source, query string) {
 			return true
 		}
 		if len(hits) >= maxDocumentMatches {
-			state.rejectExcessiveFindMatches()
+			rejectExcessiveFindMatches(state)
 			return false
 		}
 		covered[start] = true

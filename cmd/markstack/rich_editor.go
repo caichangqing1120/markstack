@@ -42,6 +42,9 @@ type renderedEditor struct {
 	wrapCanvas       *gfx.Canvas
 	wrapSize         float32
 	wrapWidth        float32
+	face             gfx.FontFace
+	codeFace         gfx.MonoFace
+	codeFontSize     float32
 	wrapCache        renderedWrapCache
 	caretByte        int
 	linkTail         renderedLinkTail
@@ -298,7 +301,7 @@ func (state *model) syncRendered(current *session.Document) {
 	}
 	if rich.virtual && rich.block.Kind == markdownedit.Quote {
 		sel := editing.TextSelection(rich.virtualBlock.start, rich.virtualBlock.end-len(rich.virtualBlock.suffix))
-		state.applyMarkdownCommand(sel, command.InsertText([]byte(rich.source), sel, replacement, current.Newline()), true)
+		applyMarkdownCommandWithSelection(state, sel, command.InsertText([]byte(rich.source), sel, replacement, current.Newline()), false)
 		return
 	}
 	if rich.virtual {
@@ -313,7 +316,7 @@ func (state *model) syncRendered(current *session.Document) {
 			return
 		}
 		if current.Text() != string(next) {
-			state.message = "无法同步新段落；原文未改变"
+			state.message = state.local("无法同步新段落；原文未改变", "Could not sync the new paragraph; the source is unchanged")
 			return
 		}
 		if before == current.Text() {
@@ -420,7 +423,7 @@ func (state *model) refuseRenderedInput(previous, replacement string) {
 			r := command.InsertText([]byte(rich.source), sel, string(newRunes[start:newEnd]), state.session.Current().Newline())
 			r = state.rich.validateRenderedReplacement(r, replacement)
 			if r.Err == nil {
-				state.applyMarkdownCommand(sel, r, true)
+				applyMarkdownCommandWithSelection(state, sel, r, false)
 				return
 			}
 			state.message = r.Err.Error()
@@ -485,7 +488,7 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 	}
 	if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
-		return state.applyMarkdownCommand(sel, command.Split([]byte(current.Text()), sel, current.Newline()))
+		return applyMarkdownCommandWithSelection(state, sel, command.Split([]byte(current.Text()), sel, current.Newline()), false)
 	}
 	state.explainMarkdownRawBlock(state.rich.block.Start, state.rich.block.End)
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
@@ -647,7 +650,7 @@ func tryRenderedSelectionSmartWrap(state *model, event app.TextEvent) (app.TextS
 	rich := &state.rich
 	if current == nil || current.ReadOnly() || current.Kind != workspace.MarkdownKind ||
 		state.mode != renderedMode || !rich.active || rich.input == nil ||
-		rich.block.IsCard() || rich.virtualBlock.literal || state.slash.documentID != 0 {
+		rich.block.IsCard() || rich.virtualBlock.literal || state.slash.documentID != 0 || event.Kind == app.TextInsert && state.preferences.DisableSelectionWrap {
 		return app.TextState{}, false
 	}
 	if _, composing := rich.input.Composition(); composing || !state.pendingFormatCompositionFocus().IsZero() {

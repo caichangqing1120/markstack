@@ -6,6 +6,7 @@ import (
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/workspace"
 	"strings"
 )
 
@@ -35,8 +36,8 @@ func (state *model) renderedInlineSelection(wholeWhenCollapsed bool) (editing.Se
 	if current == nil || state.mode != renderedMode {
 		return editing.Selection{}, false
 	}
-	if state.selection.active && state.selection.editable {
-		return state.selection.sourceSelection, true
+	if state.selection.active && state.selection.documentID == current.ID && state.selection.source == current.Text() && state.selection.tableText == nil && state.selection.sourceSelection.Card < 0 {
+		return state.selection.sourceSelection, state.selection.sourceSelection.Validate(current.Text()) == nil
 	}
 	sel, ok := state.markdownCommandSelection(app.TextEvent{})
 	if ok && wholeWhenCollapsed && sel.Anchor == sel.Head && !state.rich.virtual {
@@ -68,7 +69,7 @@ func (state *model) commitRenderedInline(sel editing.Selection, r command.Result
 		}
 	}
 	r = validateRenderedInlineResult(r)
-	result := state.applyMarkdownCommand(sel, r, true)
+	result := applyMarkdownCommandWithSelection(state, sel, r, true)
 	state.focusRequest = result.Focus
 	if r.Err == nil && len(r.Patches) > 0 && link && state.rich.active && state.rich.input != nil {
 		state.rich.linkTail.continuePending = true
@@ -84,7 +85,7 @@ func (state *model) commitRenderedInline(sel editing.Selection, r command.Result
 
 func (state *model) runRenderedInline(cmd formatCommand) bool {
 	kind, supported := renderedInlineKinds[cmd]
-	if state.mode != renderedMode || !supported && cmd != cmdLink {
+	if state.mode != renderedMode || !supported && cmd != cmdLink && cmd != cmdClear {
 		return false
 	}
 	sel, ok := state.renderedInlineSelection(true)
@@ -105,7 +106,35 @@ func (state *model) runRenderedInline(cmd formatCommand) bool {
 		}
 		return true
 	}
+	if cmd == cmdClear {
+		state.commitRenderedInline(sel, command.ClearInlineFormatting([]byte(state.session.Current().Text()), sel, state.session.Current().Newline()), false)
+		return true
+	}
 	state.commitRenderedInline(sel, command.ToggleInline([]byte(state.session.Current().Text()), sel, kind, state.session.Current().Newline()), false)
+	return true
+}
+
+func runSourceInlineCommand(state *model, cmd formatCommand) bool {
+	current := state.session.Current()
+	if current == nil || state.mode != editMode && state.mode != splitMode || current.Kind != workspace.MarkdownKind || current.ReadOnly() {
+		return false
+	}
+	kind, supported := renderedInlineKinds[cmd]
+	if !supported && cmd != cmdClear {
+		return false
+	}
+	native := directedCodeSelection(current.Editor)
+	if native.Start == native.End {
+		return false
+	}
+	sel := editing.TextSelection(current.Editor.ByteOffset(native.Start), current.Editor.ByteOffset(native.End))
+	var result command.Result
+	if cmd == cmdClear {
+		result = command.ClearInlineFormatting([]byte(current.Text()), sel, current.Newline())
+	} else {
+		result = command.ToggleInline([]byte(current.Text()), sel, kind, current.Newline())
+	}
+	commitInlineSelectionResult(state, sel, sourceID, result)
 	return true
 }
 

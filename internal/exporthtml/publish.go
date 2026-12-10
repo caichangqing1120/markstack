@@ -15,6 +15,8 @@ import (
 	"golang.org/x/net/html/atom"
 
 	"markstack/internal/editorcore"
+	"markstack/internal/markdownmedia"
+	"markstack/internal/markdownsyntax"
 )
 
 // PublishPreset identifies a target publishing platform preset (plan M27-C).
@@ -90,7 +92,7 @@ func RenderPublishHTML(source []byte, opts PublishOptions) (PublishResult, error
 		}
 	}
 
-	fragment, vectors, err := markdownFragmentWithVectors(working, preset == PublishWeChat)
+	fragment, vectors, err := markdownFragmentWithVectors(working)
 	if err != nil {
 		return PublishResult{}, err
 	}
@@ -217,16 +219,33 @@ func publishImageResolver(opts PublishOptions, result *PublishResult) func(strin
 // Promote only complete image tags from parsed raw HTML. The normal image renderer
 // and sanitizer still handle the destination and drop all other HTML attributes.
 func promotePublishHTMLImages(parent ast.Node, source []byte) {
+	safeImages := make(map[int]bool)
+	for _, reference := range markdownmedia.ImageReferences(source) {
+		if reference.HTML {
+			safeImages[reference.Start] = true
+		}
+	}
+	promoteHTMLImageNodes(parent, source, safeImages)
+}
+
+func promoteHTMLImageNodes(parent ast.Node, source []byte, safeImages map[int]bool) {
 	for node := parent.FirstChild(); node != nil; {
 		next := node.NextSibling()
 		var raw string
+		start := -1
 		switch typed := node.(type) {
 		case *ast.RawHTML:
 			raw = string(typed.Segments.Value(source))
+			if typed.Segments.Len() > 0 {
+				start = typed.Segments.At(0).Start
+			}
 		case *ast.HTMLBlock:
-			raw, _, _ = htmlBlockSourceAndSpan(typed, source)
+			raw, start, _ = htmlBlockSourceAndSpan(typed, source)
 		}
-		if image := parsePublishHTMLImage(raw); image != nil {
+		if prefix := strings.IndexByte(raw, '<'); prefix > 0 {
+			start += prefix
+		}
+		if image := parsePublishHTMLImage(raw); safeImages[start] && image != nil {
 			var replacement ast.Node = image
 			if node.Type() == ast.TypeBlock {
 				paragraph := ast.NewParagraph()
@@ -235,7 +254,7 @@ func promotePublishHTMLImages(parent ast.Node, source []byte) {
 			}
 			parent.ReplaceChild(parent, node, replacement)
 		} else {
-			promotePublishHTMLImages(node, source)
+			promoteHTMLImageNodes(node, source, safeImages)
 		}
 		node = next
 	}
@@ -244,6 +263,10 @@ func promotePublishHTMLImages(parent ast.Node, source []byte) {
 func parsePublishHTMLImage(raw string) *ast.Image {
 	raw = strings.TrimSpace(raw)
 	if len(raw) < 4 || !strings.EqualFold(raw[:4], "<img") {
+		return nil
+	}
+	_, _, widthPx, widthPercent, align, safe := markdownsyntax.ParseHTMLImgBlock(raw)
+	if !safe {
 		return nil
 	}
 	parseCtx := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Div, Data: "div"}
@@ -257,10 +280,20 @@ func parsePublishHTMLImage(raw string) *ast.Image {
 	}
 	link := ast.NewLink()
 	link.Destination = []byte(html.EscapeString(destination))
+	link.Title = []byte(attribute(nodes[0], "title"))
 	alt := ast.NewString([]byte(attribute(nodes[0], "alt")))
 	alt.SetRaw(true)
 	link.AppendChild(link, alt)
-	return ast.NewImage(link)
+	image := ast.NewImage(link)
+	if widthPx > 0 {
+		image.SetAttributeString("width", []byte(fmt.Sprint(widthPx)))
+	} else if widthPercent > 0 {
+		image.SetAttributeString("width", []byte(fmt.Sprintf("%d%%", widthPercent)))
+	}
+	if align != "" {
+		image.SetAttributeString("align", []byte(align))
+	}
+	return image
 }
 
 // stripClassesAndStyleTags guarantees zero `class` attributes and zero `<style>` elements

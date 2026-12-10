@@ -98,7 +98,7 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 		return
 	}
 	state.syncLocalHistoryPreview()
-	zh := state.local("zh", "en") == "zh"
+	zh := state.chineseUI()
 
 	canvas.PushLayer(layerOverlayPanel)
 	canvas.PushFocusScope(localHistoryScope)

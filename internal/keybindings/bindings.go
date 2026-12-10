@@ -72,7 +72,7 @@ func (bindings Overrides) Chords(action Action) []keymap.Chord {
 	}
 	var result []keymap.Chord
 	for _, chord := range definitions[action].defaults {
-		if chord != (keymap.Chord{}) {
+		if chord != (keymap.Chord{}) && !bindings.plainPasteDefaultShadowed(action, Normalize(chord)) {
 			result = append(result, chord)
 		}
 	}
@@ -87,7 +87,21 @@ func (bindings Overrides) matchesChord(action Action, chord keymap.Chord) bool {
 		return entry.chord != (keymap.Chord{}) && entry.chord == chord
 	}
 	for _, defaultChord := range definitions[action].defaults {
-		if defaultChord != (keymap.Chord{}) && Normalize(defaultChord) == chord {
+		if defaultChord != (keymap.Chord{}) && Normalize(defaultChord) == chord && !bindings.plainPasteDefaultShadowed(action, chord) {
+			return true
+		}
+	}
+	return false
+}
+
+// This newly added default must not invalidate an existing saved shortcut.
+// Explicitly configuring PastePlain restores the ordinary conflict rules.
+func (bindings Overrides) plainPasteDefaultShadowed(action Action, chord keymap.Chord) bool {
+	if action != PastePlain || bindings.entries[PastePlain].set {
+		return false
+	}
+	for other := Action(1); other < actionCount; other++ {
+		if entry := bindings.entries[other]; other != PastePlain && entry.set && entry.chord == chord {
 			return true
 		}
 	}
@@ -223,7 +237,7 @@ func (bindings Overrides) Validate() error {
 			if entry.chord != Normalize(entry.chord) {
 				return ErrInvalidChord
 			}
-			if err := allowed(entry.chord); err != nil && !defaultMatches(action, entry.chord) {
+			if err := allowed(entry.chord); err != nil && !defaultMatches(action, entry.chord) && !defaultMatches(PastePlain, entry.chord) {
 				return err
 			}
 		}
@@ -246,11 +260,14 @@ func (bindings Overrides) Bind(action Action, chord keymap.Chord) (Overrides, er
 		return bindings, ErrUnknownAction
 	}
 	chord = Normalize(chord)
-	if err := allowed(chord); err != nil && !defaultMatches(action, chord) {
+	if err := allowed(chord); err != nil && !defaultMatches(action, chord) && !defaultMatches(PastePlain, chord) {
 		return bindings, err
 	}
 	for other := Action(1); other < actionCount; other++ {
 		if other != action && bindings.matchesChord(other, chord) {
+			if other == PastePlain && !bindings.entries[PastePlain].set {
+				continue
+			}
 			if !defaultMatches(action, chord) || !defaultMatches(other, chord) {
 				return bindings, &ConflictError{With: other}
 			}

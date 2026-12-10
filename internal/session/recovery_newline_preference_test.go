@@ -93,7 +93,7 @@ func TestRecoveryRejectsNewlineMetadataAgainstExplicitDiskLineEnding(test *testi
 			}
 			document.Replace("draft")
 			journal := opened.RecoverySnapshot()
-			journal.Drafts[0].Newline = baseline.claimed
+			journal.Drafts[0].SavedNewline = baseline.claimed
 			if err := New().RestoreRecovery(journal); !errors.Is(err, ErrCorruptRecovery) {
 				context.Fatalf("inconsistent explicit line ending returned %v", err)
 			}

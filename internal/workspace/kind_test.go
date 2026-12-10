@@ -77,12 +77,12 @@ func TestRichHTMLSnapshotPreservesRawBytesAndConflict(t *testing.T) {
 	if !snapshot.BOM || snapshot.Newline != "\r\n" || !bytes.Equal(snapshot.Bytes, original) {
 		t.Fatalf("rich snapshot=%+v", snapshot)
 	}
-	next, err := Write(snapshot, snapshot.Encode(snapshot.Text))
+	next, err := Write(snapshot, mustSnapshotEncode(t, snapshot, snapshot.Text))
 	if err != nil || !bytes.Equal(next.Bytes, original) {
 		t.Fatalf("no-op save changed bytes: %q, %v", next.Bytes, err)
 	}
 	changed := strings.Replace(snapshot.Text, "A &amp; B", "A &amp; C", 1)
-	updated, err := Write(next, next.Encode(changed))
+	updated, err := Write(next, mustSnapshotEncode(t, next, changed))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestRichHTMLSnapshotPreservesRawBytesAndConflict(t *testing.T) {
 	if err := os.WriteFile(path, []byte("external"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Write(updated, updated.Encode(updated.Text+"local")); !errors.Is(err, ErrConflict) {
+	if _, err := Write(updated, mustSnapshotEncode(t, updated, updated.Text+"local")); !errors.Is(err, ErrConflict) {
 		t.Fatalf("external change was overwritten: %v", err)
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "external" {

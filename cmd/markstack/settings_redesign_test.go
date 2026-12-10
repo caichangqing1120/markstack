@@ -46,6 +46,7 @@ func TestSettingsRedesignSearchBodyFontAndFullCanvasLayout(t *testing.T) {
 	}
 
 	// 2. BodyFont toggle persists & clears cleanly across sans/serif/mono.
+	scrollSettings(t, driver, 400)
 	clickID(t, driver, bodyFontSerifID)
 	loaded, err := store.Load()
 	if err != nil || loaded.BodyFont != "serif" {

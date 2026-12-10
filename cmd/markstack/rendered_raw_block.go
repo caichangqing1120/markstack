@@ -71,7 +71,7 @@ func (state *model) explainMarkdownRawBlock(start, end int, unprovenTable ...boo
 	}
 	state.parseEditableMarkdown(source)
 	state.sourceLocation = nil
-	state.message = "视图位置已更新，可对所选块使用结构命令"
+	state.message = state.local("视图位置已更新，可对所选块使用结构命令", "View position updated; structure commands are available for the selected block")
 }
 
 // A known text block can receive a structural/inline command even when its
@@ -116,7 +116,7 @@ func (state *model) runNativeMarkdownFormat(cmd formatCommand) bool {
 	default:
 		if _, ok := renderedInlineKinds[cmd]; ok || cmd == cmdClear {
 			r := contextInlineResult(current.Text(), sel, cmd, "", current.Newline())
-			state.applyMarkdownCommand(sel, r, true)
+			applyMarkdownCommandWithSelection(state, sel, r, false)
 			return true
 		}
 		return false
@@ -124,6 +124,6 @@ func (state *model) runNativeMarkdownFormat(cmd formatCommand) bool {
 	if sel.Anchor == sel.Head {
 		sel = editing.TextSelection(b.Start, b.End)
 	}
-	state.applyMarkdownCommand(sel, command.SetBlockKind([]byte(current.Text()), sel, kind, level, current.Newline()), true)
+	applyMarkdownCommandWithSelection(state, sel, command.SetBlockKind([]byte(current.Text()), sel, kind, level, current.Newline()), false)
 	return true
 }

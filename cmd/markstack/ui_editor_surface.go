@@ -53,6 +53,14 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 		state.paintSource(canvas, theme, palette, ui.Rect{X: bounds.X + 14, Y: bounds.Y + top, Width: bounds.Width - 28, Height: bounds.Height - top - 12})
 		return
 	}
+	if state.find.open && (state.mode == renderedMode || state.mode == readMode) {
+		inset := float32(60)
+		if documentReplaceAvailable(state) {
+			inset = 96
+		}
+		bounds.Y += inset
+		bounds.Height = max(0, bounds.Height-inset)
+	}
 	if current.Kind == workspace.RichHTMLKind {
 		if state.mode == readMode && state.preferences.ReadingTheme == "soft" {
 			palette = state.readingPalette(palette)
@@ -122,6 +130,9 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 	sourceTheme.Input = ui.Color{}
 	sourceTheme.Metrics.FontSizeM = state.sourceSize()
 	current := state.session.Current()
+	if current.Kind == workspace.CodeKind && state.preferences.CodeSize != 0 {
+		sourceTheme.Metrics.FontSizeM = state.codeSize()
+	}
 	value := current.Text()
 	focused := canvas.Focused() == sourceID
 	selection := current.Editor.Selection()
@@ -132,29 +143,31 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 			byteAt = state.stats.byteAt
 		}
 	}
-	label := "Markdown 源码编辑器"
+	label := state.local("Markdown 源码编辑器", "Markdown source editor")
 	switch current.Kind {
 	case workspace.RichHTMLKind:
-		label = "HTML 原文编辑器"
+		label = state.local("HTML 原文编辑器", "HTML source editor")
 	case workspace.CodeKind:
-		label = "代码编辑器"
+		label = state.local("代码编辑器", "Code editor")
 	case workspace.PlainKind:
-		label = "纯文本编辑器"
+		label = state.local("纯文本编辑器", "Plain text editor")
 	}
 	snapshot := components.CodeEditorSnapshot{
 		ID: sourceID, Label: label, Value: value,
+		TabWidth:    state.codeTabSize(),
 		ScrollbarID: sourceScrollbarID,
 		Placeholder: state.local("开始写作…", "Start writing…"), Focused: focused, ShowCaret: focused,
 		SelectionStart: byteAt(selection.Start),
 		SelectionEnd:   byteAt(selection.End),
 		Caret:          byteAt(current.Editor.Caret()),
 	}
+	snapshot.MonoFace = state.codeFace(gfx.MonoSystem)
 	if current.ReadOnly() {
-		snapshot.Label = largePreviewText
+		snapshot.Label = largeFilePreviewLabel(state.local)
 		snapshot.ReadOnly = true
 		snapshot.ShowCaret = false
 		snapshot.Wrap = true
-		snapshot.FontSize = state.sourceSize()
+		snapshot.FontSize = sourceTheme.Metrics.FontSizeM
 		state.source.Paint(canvas, sourceTheme, bounds, snapshot)
 		return
 	}
@@ -232,7 +245,11 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 }
 
 func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) (string, []markdownedit.Block) {
+	syncRemoteImageResults(state)
 	state.previewRect = bounds
+	// The document has native viewport input routing. Auxiliary hover/reference/
+	// presentation previews keep their existing full-scene fit.
+	state.preview.technicalInteractive = true
 	appearance := state.markdownAppearance(palette)
 	state.preview.appearance = appearance
 	palette = appearance.palette
@@ -243,6 +260,9 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		source = state.expandDocumentTransclusions(current, source)
 	}
 	docID, docPath := current.ID, current.Path
+	state.preview.hooks.resolveLocalImage = func(destination string) (gfx.Bitmap, bool) {
+		return previewImageBitmap(state, current, destination)
+	}
 	state.preview.hooks.resolveTransclusion = func(target, section string) (string, string, bool) {
 		return state.resolveTransclusionCard(nil, docPath, target, section)
 	}
@@ -255,6 +275,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		state.invalidator.Invalidate()
 	}
 	state.preview.hooks.local = state.local
+	state.preview.hooks.locale = string(state.effectiveLocale())
 	state.preview.hooks.activeCodeGroupTab = func(groupKey string) int {
 		return state.cards.activeCodeGroupTab(docID, groupKey)
 	}
@@ -286,7 +307,8 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		if state.mode == renderedMode && state.chrome.formatBarRect.Height > 0 {
 			hintY = bounds.Y + formatBodyInset
 		}
-		canvas.Label(ellipsize(canvas, hint, width, readingSize), ui.Rect{X: x, Y: hintY, Width: width, Height: max(28, bodyLineHeight)}, gfx.TextStyle{Size: readingSize, Color: palette.muted.WithAlpha(0.75)})
+		style := gfx.TextStyle{Size: readingSize, Color: palette.muted.WithAlpha(0.75), Face: state.bodyFace()}
+		canvas.Label(ellipsizeStyle(canvas, hint, width, style), ui.Rect{X: x, Y: hintY, Width: width, Height: max(28, bodyLineHeight)}, style)
 	}
 	var activeTable *tableEditor
 	if state.table.active && state.table.documentID == current.ID {
@@ -304,12 +326,18 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	cacheable := !state.virtualParagraphNeedsPlaceholder() && state.selection.anchorVirtual == nil
 	formatted := state.mode == renderedMode && state.chrome.formatBarRect.Height > 0
 	state.preview.bodyFont = state.preferences.BodyFont
+	state.preview.equalTableColumns = !state.preferences.TableAutoWidth
+	state.preview.codeTabSize = state.codeTabSize()
+	state.preview.fontFace, state.preview.codeFace, state.preview.codeSize = state.bodyFace(), state.codeFace(), state.codeSize()
 	state.preview.cjkVisualSpacing = state.preferences.CJKVisualSpacing
 	state.preview.punctCompression = state.preferences.EffectivePunctCompression()
 	key := previewLayoutKey{
 		documentID: current.ID, path: current.Path, source: source,
 		width: width, size: readingSize, scale: canvas.PixelScale(), readingTheme: state.preferences.ReadingTheme, night: state.dark, mode: state.mode, editingInline: editingInline,
 		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, formatted: formatted, cjkSpacing: state.preferences.CJKVisualSpacing, punctCompression: state.preferences.EffectivePunctCompression(),
+		fontFace: state.bodyFace(), codeFace: state.codeFace(), codeSize: state.codeSize(), fontGeneration: canvas.FontGeneration(),
+		equalTableColumns: !state.preferences.TableAutoWidth, codeTabSize: state.codeTabSize(),
+		uiLocale: string(state.effectiveLocale()),
 	}
 	if composing {
 		key.composing = true
@@ -333,7 +361,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		lineNumbers := !state.preferences.HideCodeLineNumbers
 		key.codeBlockActive, key.codeBlockIndex = true, code.renderedIndex
 		key.codeBlockWrap, key.codeBlockLineNums = wrap, lineNumbers
-		key.codeBlockLines = activeCodeBlockVisualLines(canvas, theme, codeVal, width, readingSize-1, wrap, lineNumbers)
+		key.codeBlockLines = activeCodeBlockVisualLines(canvas, theme, codeVal, width, state.codeSize(), state.codeFace(), state.codeTabSize(), wrap, lineNumbers)
 	}
 	if !cacheable || state.preview.layoutKey != key || state.media.markdownBlocks == nil {
 		if !composing && state.tryApplyLocalPreviewPatch(canvas, current, source, width, readingSize, bodyLineHeight, key) {
@@ -365,7 +393,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 				state.preview.topOffset = formatBodyInset - previewTopInset
 			}
 			tLayout := perfTraceStart()
-			state.preview.Layout(canvas, components.MarkdownStyle{Size: readingSize, LineHeight: bodyLineHeight, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns}, &state.parsed, width, images, state.media.markdownInlineBlocks, activeTable)
+			state.preview.Layout(canvas, state.markdownStyle(readingSize, bodyLineHeight), &state.parsed, width, images, state.media.markdownInlineBlocks, activeTable)
 			state.cards.pruneCodeGroupTabs(current.ID, &state.parsed, state.session.Tabs)
 			perfTracePhase("previewLayout", tLayout, "")
 			if state.mode == renderedMode {
@@ -373,7 +401,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			}
 			state.preview.taskMarkers = state.preview.taskMarkers[:0]
 			renderedTasks(&state.parsed, sourceBlocks, func(index int, block markdownedit.Block) {
-				state.preview.taskMarkers = append(state.preview.taskMarkers, previewTaskMarker{index: index, checked: block.Checked, label: "任务 " + renderedPlain(&state.parsed, index)})
+				state.preview.taskMarkers = append(state.preview.taskMarkers, previewTaskMarker{index: index, checked: block.Checked, label: state.local("任务 ", "Task ") + renderedPlain(&state.parsed, index)})
 			})
 			if cacheable {
 				state.preview.layoutKey = key
@@ -396,11 +424,12 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		layout := &state.preview.blocks[activeTable.renderedIndex]
 		activeTable.columns = append(activeTable.columns[:0], layout.table.columns...)
 		activeTable.layoutWidth = width
+		activeTable.equalColumns = !state.preferences.TableAutoWidth
 	}
 	if key.codeBlockActive && key.codeBlockIndex < len(state.preview.blocks) {
 		index := key.codeBlockIndex
-		fontSize := state.readingSize() - 1
-		_, cellHeight := canvas.MonoCellSize(fontSize, markdownCodeFace)
+		fontSize := state.codeSize()
+		_, cellHeight := canvas.MonoCellSize(fontSize, state.codeFace())
 		lineHeight := max(cellHeight, float32(int(fontSize*1.5+0.5)))
 		minimum := max(float32(64), float32(key.codeBlockLines)*lineHeight+26)
 		layout := &state.preview.blocks[index]
@@ -408,7 +437,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		if technicalBlock(&state.parsed.Blocks[index], state.preview.displayMath[index]) {
 			minimum = layout.editorHeight + 30
 			if layout.vector.Width > 0 {
-				minimum = layout.editorHeight + float32(layout.vector.Height)*layout.vectorScale + 16
+				minimum = layout.editorHeight + layout.baseHeight
 			}
 			state.preview.reserveBlockHeight(index, minimum)
 		} else {
@@ -463,7 +492,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		state.preview.shiftBlocks(virtualIndex, gap)
 	}
 	state.anchorInlineReveal(canvas, bounds)
-	state.restoreTableLayoutAnchor(bounds, current)
+	restoreTableLayoutAnchor(state, bounds, current)
 	state.revealRenderedHistoryTarget(canvas, theme, bounds)
 	minimum, maximum := state.previewLimits(bounds)
 	state.previewScroll = max(minimum, min(state.previewScroll, maximum))
@@ -506,6 +535,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			canvas.HitWithOptions(readingRows.At(index), ui.Rect{X: x, Y: top, Width: width, Height: block.height}, label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorText})
 		}
 	}
+	resetTechnicalViewportFrames(&state.preview)
 	firstHit := len(canvas.Hits())
 	if state.mode == renderedMode && state.codeBlock.active && state.codeBlock.documentID == current.ID {
 		state.preview.PaintExcept(canvas, paint, state.codeBlock.renderedIndex)
@@ -559,11 +589,26 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		canvas.Unclip()
 	}
 	state.captureMarkdownLinkHits(canvas, firstHit)
+	paintDocumentImageToolbar(state, canvas, palette, current, bounds)
 	if state.preview.clickedImage >= 0 {
-		state.openImageInspector(current, state.preview.clickedImage)
+		image := state.media.markdownBlocks[state.preview.clickedImage]
+		if image.remoteLabel != "" {
+			if err := requestRemoteImage(state, current, image.ref.Destination); err != nil {
+				state.message = err.Error()
+			}
+		} else {
+			state.openImageInspector(current, state.preview.clickedImage)
+		}
 	}
 	if state.preview.clickedInlineValid {
-		state.openImageInspectorBitmap(current, state.preview.clickedInline)
+		image := state.preview.clickedInline
+		if image.remoteLabel != "" {
+			if err := requestRemoteImage(state, current, image.ref.Destination); err != nil {
+				state.message = err.Error()
+			}
+		} else {
+			state.openImageInspectorBitmap(current, image)
+		}
 	}
 	if state.mode == readMode {
 		canvas.Clip(paint.Clip)
@@ -577,7 +622,6 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	if state.mode != renderedMode {
 		canvas.Clip(paint.Clip)
-		state.paintCodeControls(canvas, theme, palette, paint.Clip, x, paint.Y, sourceBlocks)
 		for index := state.preview.firstVisible(bounds.Y - paint.Y); index < len(state.preview.blocks); index++ {
 			block := state.preview.blocks[index]
 			top := paint.Y + block.top
@@ -585,9 +629,10 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 				break
 			}
 			if block.vector.Width > 0 || block.mathFallback || block.emptyMath {
-				canvas.HitWithOptions(technicalPreviewRows.At(index), ui.Rect{X: x, Y: top, Width: width, Height: block.height}, "编辑公式或图表源码", gfx.HitOptions{Role: gfx.RoleButton})
+				canvas.HitWithOptions(technicalPreviewRows.At(index), ui.Rect{X: x, Y: top, Width: width, Height: block.height}, state.local("编辑公式或图表源码", "Edit math or diagram source"), gfx.HitOptions{Role: gfx.RoleButton})
 			}
 		}
+		state.paintCodeControls(canvas, theme, palette, paint.Clip, x, paint.Y, sourceBlocks)
 		canvas.Unclip()
 	}
 	return source, sourceBlocks
@@ -602,12 +647,12 @@ func codeDecimalDigits(value int) int {
 	return digits
 }
 
-func activeCodeBlockVisualLines(canvas *gfx.Canvas, theme ui.Theme, value string, blockWidth, fontSize float32, wrap, lineNumbers bool) int {
+func activeCodeBlockVisualLines(canvas *gfx.Canvas, theme ui.Theme, value string, blockWidth, fontSize float32, face gfx.MonoFace, tabSize int, wrap, lineNumbers bool) int {
 	logical := strings.Count(value, "\n") + 1
 	if !wrap {
 		return logical
 	}
-	cellWidth, _ := canvas.MonoCellSize(fontSize, markdownCodeFace)
+	cellWidth, _ := canvas.MonoCellSize(fontSize, face)
 	if cellWidth <= 0 {
 		return logical
 	}
@@ -625,7 +670,7 @@ func activeCodeBlockVisualLines(canvas *gfx.Canvas, theme ui.Theme, value string
 		for _, r := range line {
 			switch {
 			case r == '\t':
-				cells += 4 - (cells % 4)
+				cells += tabSize - (cells % tabSize)
 			case r >= 0x1100 && (unicode.In(r, unicode.Han, unicode.Hangul, unicode.Hiragana, unicode.Katakana) ||
 				r >= 0x3000 && r <= 0x303f || r >= 0xff00 && r <= 0xffef || r >= 0x1f300):
 				cells += 2

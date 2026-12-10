@@ -1,0 +1,229 @@
+package imagehost
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"maps"
+	"strings"
+
+	"markstack/internal/secrets"
+)
+
+type configJSON Config
+
+func (cfg Config) MarshalJSON() ([]byte, error) {
+	return json.Marshal(configJSON(withoutCredentials(cfg)))
+}
+func withoutCredentials(cfg Config) Config {
+	cfg.HTTP.Headers = nil
+	cfg.S3.SecretAccessKey = ""
+	return cfg
+}
+func credentialValues(cfg Config) map[string]string {
+	values := make(map[string]string)
+	if cfg.S3.SecretAccessKey != "" {
+		values["s3/secretAccessKey"] = cfg.S3.SecretAccessKey
+	}
+	for name, value := range cfg.HTTP.Headers {
+		values["http/header/"+base64.RawURLEncoding.EncodeToString([]byte(name))] = value
+	}
+	return values
+}
+func (cfg Config) validateStored() error {
+	// A portable/session config may deliberately have no saved credentials. The
+	// upload boundary still uses Validate and reports missing S3 credentials.
+	if cfg.S3.SecretAccessKey == "" {
+		cfg.S3.SecretAccessKey = "credential-not-saved"
+	}
+	return cfg.Validate()
+}
+func applyCredentialValues(cfg Config, values map[string]string) (Config, error) {
+	cfg.HTTP.Headers = maps.Clone(cfg.HTTP.Headers)
+	for slot, value := range values {
+		if slot == "s3/secretAccessKey" {
+			cfg.S3.SecretAccessKey = value
+			continue
+		}
+		name, ok := strings.CutPrefix(slot, "http/header/")
+		if !ok {
+			return cfg, ErrCorruptStore
+		}
+		decoded, err := base64.RawURLEncoding.DecodeString(name)
+		if err != nil || len(decoded) == 0 {
+			return cfg, ErrCorruptStore
+		}
+		if cfg.HTTP.Headers == nil {
+			cfg.HTTP.Headers = make(map[string]string)
+		}
+		cfg.HTTP.Headers[string(decoded)] = value
+	}
+	if cfg.validateStored() != nil {
+		return cfg, ErrCorruptStore
+	}
+	return cfg, nil
+}
+func (store ConfigStore) credentialStore() secrets.Store {
+	if store.Secrets != nil {
+		return store.Secrets
+	}
+	return secrets.New(secrets.Namespace)
+}
+func (store ConfigStore) resolveCredentials(cfg Config) (Config, error) {
+	values, err := secrets.ReadReferences(store.credentialStore(), "imagehost", cfg.CredentialRefs)
+	resolved, applyErr := applyCredentialValues(cfg, values)
+	if err != nil {
+		return resolved, err
+	}
+	return resolved, applyErr
+}
+func (store ConfigStore) Load() (Config, error) {
+	cfg, exists, err := store.loadRaw()
+	if err != nil || !exists {
+		return cfg, err
+	}
+	switch cfg.CredentialMode {
+	case secrets.ModePrivate:
+		return cfg, nil
+	case secrets.ModeSession:
+		return withoutCredentials(cfg), nil
+	}
+	if len(credentialValues(cfg)) != 0 {
+		if err := store.Save(cfg); err != nil {
+			return cfg, err
+		}
+		return store.Load()
+	}
+	if len(cfg.CredentialRefs) != 0 {
+		return store.resolveCredentials(cfg)
+	}
+	return cfg, nil
+}
+func (store ConfigStore) Save(cfg Config) error {
+	cfg = cfg.normalized()
+	if err := cfg.validateStored(); err != nil {
+		return err
+	}
+	sizeCheck := cfg
+	sizeCheck.CredentialRefs = nil
+	if raw, err := json.MarshalIndent(configJSON(sizeCheck), "", "  "); err != nil || len(raw) > maxConfigBytes {
+		return ErrCorruptStore
+	}
+	previous, _, err := store.loadRaw()
+	if err != nil {
+		return err
+	}
+	if cfg.CredentialMode == secrets.ModePrivate {
+		cfg.CredentialRefs = nil
+		data, err := json.MarshalIndent(configJSON(cfg), "", "  ")
+		if err != nil {
+			return ErrCorruptStore
+		}
+		return store.saveBytes(data)
+	}
+	values := credentialValues(cfg)
+	previousRefs := previous.CredentialRefs
+	if cfg.CredentialMode == secrets.ModeSession {
+		values = nil
+		previousRefs = nil
+	} else {
+		cfg.CredentialMode = secrets.ModeVault
+	}
+	cfg = withoutCredentials(cfg)
+	return secrets.WriteReferences(store.credentialStore(), "imagehost", values, previousRefs, func(refs map[string]string) error {
+		cfg.CredentialRefs = refs
+		data, err := json.MarshalIndent(cfg, "", "  ")
+		if err != nil {
+			return ErrCorruptStore
+		}
+		if err := store.saveBytes(data); err != nil {
+			return err
+		}
+		verified, _, err := store.loadRaw()
+		if err != nil {
+			return err
+		}
+		if verified.CredentialMode != cfg.CredentialMode || !maps.Equal(verified.CredentialRefs, refs) {
+			return ErrWriteStore
+		}
+		return nil
+	})
+}
+
+type portableCredentials struct {
+	Version int               `json:"version"`
+	Kind    string            `json:"kind"`
+	Config  json.RawMessage   `json:"config"`
+	Secrets map[string]string `json:"secrets,omitempty"`
+}
+
+func (store ConfigStore) ExportPortable(fallback Config) ([]byte, error) {
+	cfg, exists, err := store.loadRaw()
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		cfg = fallback.normalized()
+	}
+	if cfg.CredentialMode == secrets.ModeSession {
+		cfg = withoutCredentials(cfg)
+	} else if len(cfg.CredentialRefs) != 0 {
+		cfg, err = store.resolveCredentials(cfg)
+		if err != nil {
+			return nil, err
+		}
+	}
+	values := credentialValues(cfg)
+	cfg = withoutCredentials(cfg)
+	cfg.CredentialRefs = nil
+	config, err := json.Marshal(cfg)
+	if err != nil {
+		return nil, ErrCorruptStore
+	}
+	return json.Marshal(portableCredentials{Version: 1, Kind: "imagehost", Config: config, Secrets: values})
+}
+func (store ConfigStore) ImportPortable(raw []byte) (Config, error) {
+	if len(raw) > 2*maxConfigBytes {
+		return DefaultConfig(), ErrCorruptStore
+	}
+	var marker struct {
+		Version int `json:"version"`
+	}
+	if json.Unmarshal(raw, &marker) != nil {
+		return DefaultConfig(), ErrCorruptStore
+	}
+	data := raw
+	var values map[string]string
+	if marker.Version != 0 {
+		var bundle portableCredentials
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&bundle) != nil || decoder.Decode(new(any)) != io.EOF || bundle.Version != 1 || bundle.Kind != "imagehost" || len(bundle.Config) == 0 {
+			return DefaultConfig(), ErrCorruptStore
+		}
+		data, values = bundle.Config, bundle.Secrets
+	}
+	cfg, err := decodeConfig(data)
+	if err != nil {
+		return cfg, err
+	}
+	// A portable settings import must not grant filesystem access on a new
+	// machine. Existing assets in the backup use portable workspace references.
+	cfg.Local.AuthorizedRoots = nil
+	if len(cfg.CredentialRefs) != 0 {
+		return cfg, secrets.ErrMissing
+	}
+	if values != nil {
+		cfg, err = applyCredentialValues(cfg, values)
+		if err != nil {
+			return cfg, err
+		}
+	}
+	cfg.CredentialMode = secrets.ModeVault
+	cfg.CredentialRefs = nil
+	if err := store.Save(cfg); err != nil {
+		return cfg, err
+	}
+	return store.Load()
+}

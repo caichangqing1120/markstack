@@ -23,6 +23,13 @@ func (view settingsView) paintAISection(bounds ui.Rect) {
 		view.paintAIProviderForm(bounds)
 		return
 	}
+	state := view.state
+	view.paintCredentialStorage(bounds, aiCredentialIDs, state.ai.config.CredentialMode, len(state.ai.config.CredentialRefs) != 0, state.ai.loadErr, true, func(mode string) {
+		cfg := state.ai.config
+		cfg.CredentialMode = mode
+		state.aiCtrl().saveAIConfig(cfg)
+	})
+	bounds.Y += view.credentialStorageHeight() + view.groupGap()
 	view.paintAIProvidersCard(bounds)
 	providers := view.state.aiCtrl().aiDisplayProviders()
 	var listH float32
@@ -34,7 +41,38 @@ func (view settingsView) paintAISection(bounds ui.Rect) {
 	bounds.Y += view.headingH() + listH + view.rowH() + view.groupGap()
 	if view.state.ai.aiEnabled() {
 		view.paintAIModelsCard(bounds)
+		bounds.Y += view.aiModelsCardHeight() + view.groupGap()
+		view.paintAIGenerationPreferences(bounds)
 	}
+}
+
+func (view settingsView) paintAIGenerationPreferences(bounds ui.Rect) {
+	state := view.state
+	local, form := state.local, state.ai.form
+	card := view.groupSized(bounds, local("生成偏好", "Generation preferences"), 5*view.rowH())
+	y := card.Y
+	view.segments(view.rowAt(card, y, view.rowH(), false, local("生成风格", "Writing style"), "", min(float32(310), card.Width*0.58)), strconv.FormatFloat(form.temperature, 'f', -1, 64), []settingOption{
+		{aiTemperaturePreciseID, "0.3", local("严谨", "Precise"), "Temperature 0.3"},
+		{aiTemperatureBalancedID, "0.7", local("均衡", "Balanced"), "Temperature 0.7"},
+		{aiTemperatureCreativeID, "1", local("创意", "Creative"), "Temperature 1.0"},
+	}, true, func(value string) { form.temperature, _ = strconv.ParseFloat(value, 64) })
+	y += view.rowH()
+	sendKey := state.preferences.AISendKey
+	if sendKey == "" {
+		sendKey = "enter"
+	}
+	view.segments(view.rowAt(card, y, view.rowH(), true, local("聊天发送按键", "Chat send key"), local("Shift+Enter 始终换行", "Shift+Enter always inserts a newline"), min(float32(310), card.Width*.58)), sendKey, []settingOption{
+		{aiSendEnterID, "enter", "Enter", local("Enter 发送", "Enter sends")},
+		{aiSendPrimaryEnterID, "primary-enter", shortcutLabel("Enter"), local("Cmd/Ctrl+Enter 发送", "Cmd/Ctrl+Enter sends")},
+	}, true, func(value string) { next := state.preferences; next.AISendKey = value; state.changeSettings(next) })
+	y += view.rowH()
+	view.paintFieldRowAt(card, y, 2*view.rowH(), true, aiSystemPromptID, local("系统提示词", "System prompt"), "", local("例如：保留作者语气，回答简洁。", "e.g. Preserve the author's voice; be concise."), false, true)
+	y += 2 * view.rowH()
+	row := view.cardRowAt(card, y, view.rowH(), true)
+	buttonY := row.Y + (row.Height-view.btnH())/2
+	view.button(aiGenerationDefaultsID, local("恢复默认", "Defaults"), ui.Rect{X: row.X, Y: buttonY, Width: 92, Height: view.btnH()}, false, true, func() { state.aiCtrl().resetAIGenerationDraft(true) })
+	view.button(aiGenerationCancelID, local("取消修改", "Cancel"), ui.Rect{X: row.X + row.Width - 172, Y: buttonY, Width: 80, Height: view.btnH()}, false, true, func() { state.aiCtrl().resetAIGenerationDraft(false) })
+	view.button(aiGenerationSaveID, local("保存偏好", "Save"), ui.Rect{X: row.X + row.Width - 84, Y: buttonY, Width: 84, Height: view.btnH()}, true, true, state.aiCtrl().saveAIGenerationPreferences)
 }
 
 func (view settingsView) paintAIProvidersCard(bounds ui.Rect) {
@@ -221,6 +259,14 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 	view.button(aiModelApplyID, local("应用", "Apply"), applyRect, false, true, func() {
 		state.aiCtrl().applyActiveModel(form.value(aiModelID))
 	})
+	y += view.rowH()
+	fastArea := view.rowAt(card, y, view.subRowH(), true, local("快速模型", "Fast model"), local("行内续写使用；留空跟随主模型", "Inline completion; empty follows main"), min(float32(340), card.Width*0.68))
+	fastInput := ui.Rect{X: fastArea.X, Y: fastArea.Y, Width: max(40, fastArea.Width-applyW-8), Height: fastArea.Height}
+	fastApply := ui.Rect{X: fastArea.X + fastArea.Width - applyW, Y: fastArea.Y, Width: applyW, Height: fastArea.Height}
+	view.paintInputAt(fastInput, aiFastModelID, local("快速模型", "Fast model"), local("跟随主模型", "Follow main model"), false, false)
+	view.button(aiFastModelApplyID, local("应用", "Apply"), fastApply, false, true, func() {
+		state.aiCtrl().applyActiveFastModel(form.value(aiFastModelID))
+	})
 }
 
 func (view settingsView) paintAIProviderForm(bounds ui.Rect) {
@@ -319,6 +365,7 @@ func (view settingsView) paintAIProviderForm(bounds ui.Rect) {
 				{value: "openai-chat", label: "OpenAI Chat"},
 				{value: "openai-responses", label: "OpenAI Responses"},
 				{value: "anthropic-messages", label: "Anthropic Messages"},
+				{value: "gemini-generate", label: "Gemini Generate"},
 				{value: "ollama-chat", label: "Ollama Chat"},
 			}
 			protoRect := view.rowAt(card, cy, view.rowH(), true, local("API 协议", "Protocol"), "", min(float32(310), card.Width*0.58))
@@ -329,6 +376,7 @@ func (view settingsView) paintAIProviderForm(bounds ui.Rect) {
 				{aiAuthIDs.At(0), "", local("自动", "Auto"), ""},
 				{aiAuthIDs.At(1), "bearer", "Bearer", ""},
 				{aiAuthIDs.At(2), "x-api-key", "x-api-key", ""},
+				{aiAuthIDs.At(3), "x-goog-api-key", "Google", "x-goog-api-key"},
 			}, true, func(value string) { form.auth = value })
 			cy += view.rowH()
 

@@ -9,6 +9,7 @@ import (
 
 	"markstack/internal/historydiff"
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 var (
@@ -46,7 +47,11 @@ func (state *persistenceState) recordLocalSnapshotWithReason(doc *session.Docume
 	if doc == nil || doc.Path == "" || state.snapshots.Dir == "" || doc.ReadOnly() {
 		return
 	}
-	_, _ = state.snapshots.RecordWithReason(doc.Path, []byte(doc.Editor.CommittedString()), reason)
+	raw, err := doc.EncodeCurrent()
+	if err != nil {
+		return
+	}
+	_, _ = state.snapshots.RecordWithReason(doc.Path, raw, reason)
 }
 
 func (state *model) openLocalHistory() {
@@ -118,7 +123,16 @@ func (state *model) syncLocalHistoryPreview() {
 		h.previewID, h.previewText, h.previewLines, h.previewDoc, h.diff = entry.ID, "", nil, curText, historydiff.DiffResult{}
 		return
 	}
-	snapText := strings.TrimPrefix(string(raw), "\ufeff")
+	decoded, err := workspace.DecodeText(raw)
+	if cur := state.session.Current(); cur != nil && cur.Path == h.filePath {
+		decoded, err = workspace.DecodeTextAs(raw, cur.Encoding())
+	}
+	if err != nil {
+		h.previewID, h.previewText, h.previewLines, h.previewDoc, h.diff = entry.ID, "", nil, curText, historydiff.DiffResult{}
+		state.message = err.Error()
+		return
+	}
+	snapText := decoded.Text
 	h.previewID = entry.ID
 	h.previewText = snapText
 	h.previewLines = nil
@@ -143,18 +157,26 @@ func (state *model) restoreLocalSnapshot(index int) bool {
 	}
 	// Preserve current state before restoring an older snapshot.
 	state.persistence.recordLocalSnapshotWithReason(cur, session.SnapshotReasonBeforeRestore)
-	rawText := strings.TrimPrefix(string(raw), "\ufeff")
-	before := cur.Text()
-	start := 0
-	if strings.HasPrefix(before, "\ufeff") {
-		start = len("\ufeff")
-	}
-	textValue := normalizeMarkdownNewlines(rawText, cur.Newline())
-	beforeRune := utf8.RuneCountInString(before[:start])
-	beforeRange := text.Range{Start: beforeRune, End: beforeRune}
-	if err := cur.ApplyPatches([]session.Patch{{Start: start, End: len(before), Text: textValue}}, beforeRange, beforeRange); err != nil {
-		state.message = err.Error()
-		return false
+	if cur.Encoding() != workspace.EncodingUTF8 {
+		if err := cur.RestoreEncodedSnapshot(raw); err != nil {
+			state.message = err.Error()
+			return false
+		}
+	} else {
+		// Old UTF-8 history omitted BOM metadata; retain its existing document policy.
+		rawText := strings.TrimPrefix(string(raw), "\ufeff")
+		before := cur.Text()
+		start := 0
+		if strings.HasPrefix(before, "\ufeff") {
+			start = len("\ufeff")
+		}
+		textValue := normalizeMarkdownNewlines(rawText, cur.Newline())
+		beforeRune := utf8.RuneCountInString(before[:start])
+		beforeRange := text.Range{Start: beforeRune, End: beforeRune}
+		if err := cur.ApplyPatches([]session.Patch{{Start: start, End: len(before), Text: textValue}}, beforeRange, beforeRange); err != nil {
+			state.message = err.Error()
+			return false
+		}
 	}
 	state.resetDocumentView()
 	state.closeLocalHistory()

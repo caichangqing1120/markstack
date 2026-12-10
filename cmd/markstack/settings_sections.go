@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -129,6 +130,7 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 
 	// 1. 3-way Appearance Mode & 2x4 Whole-Workbench Theme Preview Cards
 	appCard := view.group(bounds, local("外观与配色", "Appearance & Theme"), 1)
+	iconButton(view.canvas, themeDirectoryID, icons.Folder, "", local("打开用户主题目录", "Open user theme directory"), ui.Rect{X: bounds.X + bounds.Width - 26, Y: bounds.Y - 3, Width: 24, Height: 22}, false, false, view.palette, state.openThemeDirectory)
 	view.segments(view.rowAt(appCard, appCard.Y, rowH, false, local("外观模式", "Appearance"), "", settingsLongControl), currentAppearanceMode(state), []settingOption{
 		{appearanceLightID, "light", local("浅色", "Light"), local("使用浅色外观", "Use light appearance")},
 		{appearanceDarkID, "dark", local("深色", "Dark"), local("使用深色外观", "Use dark appearance")},
@@ -147,14 +149,10 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 	bounds.Y = gridTop.Y + view.swatchesH() + view.groupGap()
 
 	// 2. Language & Workspace Card (including user-requested titlebar .md extension toggle)
-	card := view.groupSized(bounds, local("语言与工作台", "Language & Workspace"), 2*rowH+3*subRowH)
+	card := view.groupSized(bounds, local("语言与工作台", "Language & Workspace"), 3*rowH+3*subRowH)
 	y := card.Y
-	view.options(view.rowAt(card, y, rowH, false, local("界面语言", "Language"), "", settingsLongControl), prefs.Language, []settingOption{
-		{languageSystemID, "system", local("跟随系统", "System"), ""},
-		{languageChineseID, "zh-CN", "简体中文", ""},
-		{languageEnglishID, "en", "English", ""},
-	}, func(next *session.Preferences, value string) { next.Language = value })
-	y += rowH
+	view.languageOptions(view.rowAt(card, y, rowH, false, local("界面语言", "Language"), "", settingsLongControl))
+	y += 2 * rowH
 
 	view.options(view.rowAt(card, y, rowH, true, local("界面字号", "UI text size"), "", settingsLongControl), prefs.UITextSize, []settingOption{
 		{textSmallID, "small", local("小", "Small"), ""},
@@ -182,7 +180,8 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 	})
 
 	// 3. Data & System Integration Card (Restore defaults lives quietly at the bottom-left of the navigation rail)
-	bounds.Y += view.groupHeight(2, 3) + view.groupGap()
+	bounds.Y += view.groupHeight(3, 3) + view.groupGap()
+	bounds.Y = view.paintWorkbenchPreferences(bounds)
 	card = view.group(bounds, local("数据与系统集成", "Data & System Integration"), 2)
 	openLabel := local("打开配置目录", "Open settings folder")
 	cliLabel := local("安装 markstack 命令", "Install 'markstack' CLI")
@@ -191,12 +190,69 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 	view.buttonVariant(installCLICommandID, cliLabel, icons.Code, view.row(card, 1, local("终端命令行启动", "Terminal CLI launcher"), actionW), btnSecondary, true, state.installCLICommand)
 }
 
+func (view settingsView) paintWorkbenchPreferences(bounds ui.Rect) float32 {
+	prefs, local := view.state.preferences, view.state.local
+	card := view.groupSized(bounds, local("启动与文件", "Startup & Files"), 3*view.rowH()+3*view.subRowH())
+	y := card.Y
+	startup := prefs.StartupBehavior
+	if startup == "restore" {
+		startup = ""
+	}
+	view.options(view.rowAt(card, y, view.rowH(), false, local("启动时", "On startup"), "", settingsLongControl), startup, []settingOption{
+		{startupRestoreID, "", local("恢复会话", "Restore session"), ""},
+		{startupBlankID, "blank", local("空白文档", "Blank document"), local("未保存草稿始终恢复", "Unsaved drafts always recover")},
+	}, func(next *session.Preferences, value string) { next.StartupBehavior = value })
+	y += view.rowH()
+	policy := prefs.ExternalChangePolicy
+	if policy == "prompt" {
+		policy = ""
+	}
+	view.options(view.rowAt(card, y, view.rowH(), true, local("磁盘文件变化", "External changes"), "", settingsLongControl), policy, []settingOption{
+		{externalPromptID, "", local("先询问", "Ask first"), ""},
+		{externalReloadID, "auto_reload", local("自动重载", "Auto-reload"), local("只重载没有编辑的文档", "Reload only unedited documents")},
+	}, func(next *session.Preferences, value string) { next.ExternalChangePolicy = value })
+	y += view.rowH()
+	label := local("单文档模式", "Single document mode")
+	view.toggle(singleDocumentModeID, view.rowAt(card, y, view.subRowH(), true, label, local("替换干净标签；未保存草稿始终保留", "Replace clean tabs; keep all unsaved drafts"), 48), label, prefs.SingleDocumentMode, func(next *session.Preferences) { next.SingleDocumentMode = !next.SingleDocumentMode })
+	y += view.subRowH()
+	label = local("切换应用时保存", "Save when leaving the app")
+	view.toggle(saveOnBlurID, view.rowAt(card, y, view.subRowH(), true, label, local("只保存已命名稿，不提交输入法组合", "Save named files; leave IME composition untouched"), 48), label, prefs.AutoSaveOnBlur, func(next *session.Preferences) { next.AutoSaveOnBlur = !next.AutoSaveOnBlur })
+	y += view.subRowH()
+	label = local("外部文档以阅读模式打开", "Open external files for reading")
+	view.toggle(externalReadModeID, view.rowAt(card, y, view.subRowH(), true, label, local("仅新开的系统、命令行及拖入文档", "Only new files from the OS, CLI, or drag and drop"), 48), label, prefs.OpenExternalInReadMode, func(next *session.Preferences) { next.OpenExternalInReadMode = !next.OpenExternalInReadMode })
+	y += view.subRowH()
+	closeBehavior := prefs.CloseBehavior
+	if closeBehavior == "quit" {
+		closeBehavior = ""
+	}
+	view.options(view.rowAt(card, y, view.rowH(), true, local("关闭窗口时", "When closing a window"), "", settingsLongControl), closeBehavior, []settingOption{
+		{controlTree.ID(page, "close-quit"), "", local("正常关闭", "Close normally"), local("未保存内容继续按原流程确认", "Keep the existing unsaved-change confirmation")},
+		{controlTree.ID(page, "close-minimize"), "minimize", local("最小化", "Minimize"), local("窗口和草稿继续保留；退出命令仍退出", "Keep the window and drafts; Quit still exits")},
+	}, func(next *session.Preferences, value string) { next.CloseBehavior = value })
+	bounds.Y = card.Y + card.Height + view.groupGap()
+	card = view.groupSized(bounds, local("导航与专注", "Navigation & Focus"), 4*view.subRowH())
+	y = card.Y
+	label = local("打开文档时显示大纲", "Show outline when opening a file")
+	view.toggle(outlineAutoOpenID, view.rowAt(card, y, view.subRowH(), false, label, local("文档包含标题时自动展开大纲", "Open the outline for documents with headings"), 48), label, prefs.OutlineAutoOpen, func(next *session.Preferences) { next.OutlineAutoOpen = !next.OutlineAutoOpen })
+	y += view.subRowH()
+	label = local("保持工具栏清晰", "Keep toolbar controls visible")
+	view.toggle(disableQuietChromeID, view.rowAt(card, y, view.subRowH(), true, label, local("输入时不淡化顶部工具与状态信息", "Keep controls at full contrast while typing"), 48), label, prefs.DisableQuietChrome, func(next *session.Preferences) { next.DisableQuietChrome = !next.DisableQuietChrome })
+	y += view.subRowH()
+	label = local("导航列表隐藏 .md 后缀", "Hide .md suffix in navigation")
+	view.toggle(hideNavigationExtID, view.rowAt(card, y, view.subRowH(), true, label, local("标签、文件树、最近与命令面板；真实路径不变", "Tabs, files, recents, and palette; real paths stay intact"), 48), label, prefs.HideNavigationExtensions, func(next *session.Preferences) { next.HideNavigationExtensions = !next.HideNavigationExtensions })
+	y += view.subRowH()
+	label = local("隐藏空文件夹", "Hide empty folders")
+	view.toggle(controlTree.ID(page, "prune-empty-folders"), view.rowAt(card, y, view.subRowH(), true, label, local("保留含代码、HTML 文档和尚未加载的目录", "Keep folders containing code, HTML documents, or unloaded content"), 48), label, prefs.PruneEmptyFolders, func(next *session.Preferences) { next.PruneEmptyFolders = !next.PruneEmptyFolders })
+	bounds.Y = card.Y + card.Height + view.groupGap()
+	return view.paintEditorBehavior(bounds)
+}
+
 func (view settingsView) paintWriting(bounds ui.Rect) {
 	state := view.state
 	local := state.local
 	prefs := state.preferences
 	rowH, subRowH := view.rowH(), view.subRowH()
-	card := view.groupSized(bounds, local("写作与编辑", "Writing & Editing"), 6*rowH+2*subRowH)
+	card := view.groupSized(bounds, local("写作与编辑", "Writing & Editing"), 7*rowH+2*subRowH)
 	stepperAt := func(y float32, divider bool, size int, label, minus, plus string, decrease, increase gfx.ID, apply func(*session.Preferences, int)) {
 		row := view.rowAt(card, y, rowH, divider, label, "", 116)
 		view.canvas.Rounded(row, radiusMD, view.palette.well)
@@ -215,6 +271,8 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	stepperAt(y, false, prefs.SourceSize, local("源码字号", "Source text size"), local("减小源码字号", "Decrease source text size"), local("增大源码字号", "Increase source text size"), sourceSizeDecreaseID, sourceSizeIncreaseID, func(next *session.Preferences, size int) { next.SourceSize = size })
 	y += rowH
 	stepperAt(y, true, prefs.ReadingSize, local("正文字号", "Editor & reading size"), local("减小正文字号", "Decrease editor & reading size"), local("增大正文字号", "Increase editor & reading size"), readingSizeDecreaseID, readingSizeIncreaseID, func(next *session.Preferences, size int) { next.ReadingSize = size })
+	y += rowH
+	stepperAt(y, true, int(state.codeSize()), local("代码字号", "Code text size"), local("减小代码字号", "Decrease code text size"), local("增大代码字号", "Increase code text size"), codeSizeDecreaseID, codeSizeIncreaseID, func(next *session.Preferences, size int) { next.CodeSize = size })
 	y += rowH
 
 	formatBarLabel := local("显示顶部格式工具栏", "Show formatting toolbar")
@@ -259,10 +317,12 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	view.toggle(smartPunctToggleID, view.rowAt(card, y, rowH, true, smartLabel, "", 48), smartLabel, prefs.SmartPunctuation, func(next *session.Preferences) {
 		next.SmartPunctuation = !next.SmartPunctuation
 	})
-	bounds.Y += view.groupHeight(6, 2) + view.groupGap()
+	bounds.Y += view.groupHeight(7, 2) + view.groupGap()
 
 	view.paintTypographyPreview(bounds)
 	bounds.Y += view.headingH() + view.typographyPreviewH() + view.groupGap()
+	view.paintFontSlots(bounds)
+	bounds.Y += view.groupHeight(3, 0) + view.groupGap()
 
 	card = view.group(bounds, local("Markdown 排版", "Markdown layout"), 4)
 	bodyFont := prefs.BodyFont
@@ -278,6 +338,7 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 			value = ""
 		}
 		next.BodyFont = value
+		next.BodyFontFamily = ""
 	})
 	view.options(view.row(card, 1, local("行距", "Line spacing"), settingsLongControl), prefs.LineSpacing, []settingOption{
 		{lineSpacingCompactID, "compact", local("紧凑", "Compact"), ""},
@@ -382,7 +443,7 @@ func (view settingsView) paintShortcuts(bounds ui.Rect) {
 					return
 				}
 				state.settings.capturing = action
-				state.settings.feedback = local("正在录制「"+zh+"」快捷键：请按下组合键，按 Esc 取消", "Recording "+en+": press a shortcut, Esc to cancel")
+				state.settings.feedback = fmt.Sprintf(local("正在录制「%s」快捷键：请按下组合键，按 Esc 取消", "Recording %s: press a shortcut, Esc to cancel"), local(zh, en))
 			})
 			changed := state.preferences.Shortcuts != state.preferences.Shortcuts.Reset(action)
 			resetLabel := local("重置", "Reset")
@@ -398,7 +459,7 @@ func (view settingsView) paintShortcuts(bounds ui.Rect) {
 						var conflict *keybindings.ConflictError
 						if errors.As(bindErr, &conflict) {
 							ownerZH, ownerEN, _ := conflict.With.Labels()
-							state.settings.feedback = local("与“"+ownerZH+"”冲突，未修改", "Conflicts with "+ownerEN+"; unchanged")
+							state.settings.feedback = fmt.Sprintf(local("与“%s”冲突，未修改", "Conflicts with %s; unchanged"), local(ownerZH, ownerEN))
 							return
 						}
 					}
@@ -436,6 +497,12 @@ func (state *model) onSettingsShortcut(event gfx.KeyEvent) gfx.EventResult {
 }
 
 func (state *model) onSettingsKey(event gfx.KeyEvent) gfx.EventResult {
+	if result := state.onFontPickerKey(event); result.Handled {
+		return result
+	}
+	if result := state.onLanguagePreviewKey(event); result.Handled {
+		return result
+	}
 	if !state.settingsOpen || state.settings.section != settingsShortcuts || state.settings.capturing == keybindings.None {
 		return gfx.EventResult{}
 	}
@@ -470,7 +537,7 @@ func (state *model) captureSettingsShortcut(event gfx.KeyEvent) gfx.EventResult 
 		switch {
 		case errors.As(err, &conflict):
 			zh, en, _ := conflict.With.Labels()
-			state.settings.feedback = state.local("与“"+zh+"”冲突，未修改", "Conflicts with "+en+"; unchanged")
+			state.settings.feedback = fmt.Sprintf(state.local("与“%s”冲突，未修改", "Conflicts with %s; unchanged"), state.local(zh, en))
 		case errors.Is(err, keybindings.ErrReservedChord):
 			state.settings.feedback = state.local("该组合键为系统或文本编辑保留快捷键（如复制/粘贴/关闭窗口），不可占用", "Reserved by system or text editing; choose another")
 		default:
@@ -636,39 +703,39 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	view.canvas.RoundedBorder(paperRect, radiusMD, 1, softRowDivider(view.palette), appearance.palette.background)
 
 	padX := float32(16)
-	mono := prefs.BodyFont == "mono"
-	serif := prefs.BodyFont == "serif"
+	mono := prefs.BodyFont == "mono" && prefs.BodyFontFamily == ""
+	serif := prefs.BodyFont == "serif" && prefs.BodyFontFamily == ""
 	innerW := max(100, paperRect.Width-2*padX)
 	y := paperRect.Y + 10
 
 	titleH := titleSize * 1.32
 	titleRect := ui.Rect{X: paperRect.X + padX, Y: y, Width: innerW, Height: titleH}
-	view.canvas.Label(ellipsizeWeight(view.canvas, local("墨栈 · 排版预览", "MarkStack · Specimen"), titleRect.Width, titleSize, gfx.WeightSemibold), titleRect, gfx.TextStyle{
-		Size: titleSize, Weight: gfx.WeightSemibold, Italic: serif, Color: appearance.palette.ink, Mono: mono,
-	})
+	titleStyle := gfx.TextStyle{Size: titleSize, Weight: gfx.WeightSemibold, Italic: serif, Color: appearance.palette.ink, Mono: mono, Face: state.bodyFace(), MonoFace: gfx.MonoFace(state.bodyFace())}
+	view.canvas.Label(ellipsizeStyle(view.canvas, local("墨栈 · 排版预览", "MarkStack · Specimen"), titleRect.Width, titleStyle), titleRect, titleStyle)
 	y += titleH + lineGap
 
 	textH := bodySize * 1.38
 	bodyRect := ui.Rect{X: paperRect.X + padX, Y: y, Width: innerW, Height: textH}
-	view.canvas.Label(ellipsize(view.canvas, local("纯文本之上见字如面，标题、脚注[^1]与引文皆遵循出版级排印韵律。", "Plain text calibrated for long-form focus — headings, footnotes[^1], and quiet rhythm."), bodyRect.Width, bodySize), bodyRect, gfx.TextStyle{
-		Size: bodySize, Weight: gfx.WeightRegular, Color: appearance.palette.inkSecondary, Mono: mono,
-	})
+	bodyStyle := gfx.TextStyle{Size: bodySize, Weight: gfx.WeightRegular, Color: appearance.palette.inkSecondary, Mono: mono, Face: state.bodyFace(), MonoFace: gfx.MonoFace(state.bodyFace())}
+	view.canvas.Label(ellipsizeStyle(view.canvas, local("纯文本之上见字如面，标题、脚注[^1]与引文皆遵循出版级排印韵律。", "Plain text calibrated for long-form focus — headings, footnotes[^1], and quiet rhythm."), bodyRect.Width, bodyStyle), bodyRect, bodyStyle)
 	y += textH + lineGap
 
 	codeH := codeSize*1.35 + 8
 	codeSample := local("# 源码预览  `const mode = \"lossless\"`", "# Source sample  `const mode = \"lossless\"`")
 	codeRect := ui.Rect{X: paperRect.X + padX, Y: y, Width: innerW, Height: codeH}
 	view.canvas.RoundedBorder(codeRect, radiusSM, 1, appearance.codeBorder, appearance.codeFill)
-	view.canvas.Label(ellipsize(view.canvas, codeSample, max(40, codeRect.Width-16), codeSize), ui.Rect{
+	codeStyle := gfx.TextStyle{Size: codeSize, Weight: gfx.WeightRegular, Color: appearance.palette.inkSecondary, Mono: true, MonoFace: state.codeFace(gfx.MonoSystem)}
+	view.canvas.Label(ellipsizeStyle(view.canvas, codeSample, max(40, codeRect.Width-16), codeStyle), ui.Rect{
 		X: codeRect.X + 8, Y: codeRect.Y, Width: max(40, codeRect.Width-16), Height: codeRect.Height,
-	}, gfx.TextStyle{Size: codeSize, Weight: gfx.WeightRegular, Color: appearance.palette.inkSecondary, Mono: true})
+	}, codeStyle)
 	y += codeH + lineGap
 
 	quoteH := quoteSize * 1.35
 	view.canvas.Rounded(ui.Rect{X: paperRect.X + padX, Y: y + max(2, (quoteH-quoteSize)/2), Width: 2.5, Height: max(10, quoteSize)}, 1.25, appearance.quoteBar)
-	view.canvas.Label(ellipsize(view.canvas, local("“写作是在安静的纸面上梳理思想。”", "“Writing belongs on a calm sheet of paper.”"), innerW-12, quoteSize), ui.Rect{
+	quoteStyle := gfx.TextStyle{Size: quoteSize, Italic: true, Color: appearance.palette.muted, Mono: mono, Face: state.bodyFace(), MonoFace: gfx.MonoFace(state.bodyFace())}
+	view.canvas.Label(ellipsizeStyle(view.canvas, local("“写作是在安静的纸面上梳理思想。”", "“Writing belongs on a calm sheet of paper.”"), innerW-12, quoteStyle), ui.Rect{
 		X: paperRect.X + padX + 10, Y: y, Width: innerW - 12, Height: quoteH,
-	}, gfx.TextStyle{Size: quoteSize, Italic: true, Color: appearance.palette.muted, Mono: mono})
+	}, quoteStyle)
 }
 
 func (view settingsView) paintFeedbackBanner(bounds ui.Rect, feedback string) {
@@ -791,16 +858,19 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 		{settingsGeneral, "外观与配色主题（浅色 / 深色 / 跟随系统）", "Appearance & Themes (Light / Dark / System)", "theme dark light system skin 外观 浅色 深色 跟随系统 主题 素纸 宣暖 暖陶 云雾 松烟 青松 石墨 樱染 樱雾 琥珀 北境 paper warm mist pine graphite sakura amber nord"},
 		{settingsGeneral, "界面语言与字号", "Language & UI Text Size", "language chinese english font size 语言 中文 英文 缩放"},
 		{settingsGeneral, "顶栏隐藏 .md 后缀与标签栏", "Hide .md Extension in Titlebar & Tabs", "tab numbers always show后缀 extension .md markdown titlebar 顶栏 文件名 标签 序号"},
+		{settingsGeneral, "启动、单文档与外部文件策略", "Startup, Single Document & External Files", "startup blank restore session single document disk reload blur save 启动 空白 恢复 会话 单文档 磁盘 重载 失焦 保存 阅读"},
+		{settingsGeneral, "导航后缀、大纲与工具栏清晰度", "Navigation Suffixes, Outline & Toolbar Contrast", "navigation suffix outline toolbar quiet focus 导航 后缀 大纲 工具栏 淡化 专注"},
 		{settingsWriting, "顶部格式工具栏开关", "Show Formatting Toolbar", "格式栏 格式工具栏 toolbar formatting bar 悬浮胶囊"},
 		{settingsWriting, "正文字号与字体", "Editor Size & Body Font", "font mono serif reading source size 字体 字号 衬线 等宽"},
 		{settingsWriting, "工作台与纸面阅读主题", "Workbench & Paper Themes", "theme standard soft github parchment nord paper warm mist pine graphite sakura amber 主题 素纸 宣暖 暖陶 云雾 松烟 青松 石墨 樱染 樱雾 琥珀 北境 羊皮纸"},
 		{settingsWriting, "自动保存 / 打字机 / 专注模式", "Auto-save / Typewriter / Focus Mode", "autosave typewriter focus 保存 打字机 专注"},
 		{settingsWriting, "PDF 导出与目录", "PDF Export & TOC", "pdf header footer toc academic emoji 页眉 页脚 目录 表情"},
+		{settingsWriting, "导出外观与字体", "Export Appearance & Fonts", "export theme print html pdf docx png font 导出 主题 打印 字体"},
 		{settingsWriting, "今日日记模板（自定义变量）", "Daily Note Template (Custom Variables)", "daily note template 日记 模板 date weekday 变量"},
 		{settingsShortcuts, "自定义键盘快捷键", "Customize Keyboard Shortcuts", "shortcut keybinding keymap 快捷键 键位"},
 		{settingsImageHost, "图片上传（本地 / 自定义 HTTP / S3）", "Image Upload (Local / HTTP / S3)", "image s3 http oss r2 minio 图床 上传"},
 		{settingsSync, "加密备份与多端同步（WebDAV / S3 / Git）", "Encrypted Backup & Sync (WebDAV / S3 / Git)", "sync backup webdav s3 git aes 备份 同步 加密"},
-		{settingsAI, "AI 助手与模型服务商", "AI Assistant & Providers", "ai openai anthropic claude codex model 模型"},
+		{settingsAI, "AI 助手、快速模型与生成偏好", "AI Assistant, Fast Model & Generation Preferences", "ai openai anthropic claude codex gemini openrouter model fast temperature system prompt 模型 快速 温度 风格 系统 提示词"},
 		{settingsLabs, "实验室（实验性功能开关）", "Labs (Experimental Features)", "labs graph ghost csv timer pomodoro mcp 实验 图谱 幽灵 计时"},
 		{settingsAbout, "版本信息、诊断与软件更新", "About, Diagnostics & Updates", "about version update channel diagnostics 下载源 cnb 镜像 download source mirror github 关于 更新 版本"},
 	}
@@ -856,6 +926,21 @@ func (view settingsView) paintPDFExport(bounds ui.Rect) {
 	})
 
 	bounds.Y += view.groupHeight(6, 0) + view.groupGap()
+	outputCard := view.groupSized(bounds, local("导出外观", "Export Appearance"), 2*view.subRowH())
+	outputTheme := prefs.ExportTheme
+	if outputTheme == "" {
+		outputTheme = "publication"
+	}
+	view.options(view.rowAt(outputCard, outputCard.Y, view.subRowH(), false,
+		local("页面样式", "Page style"), local("HTML / PDF / DOCX / PNG；打印始终使用白纸", "HTML / PDF / DOCX / PNG; print always uses white paper"), settingsLongControl), outputTheme, []settingOption{
+		{exportThemePublicationID, "publication", local("出版默认", "Publication"), ""},
+		{exportThemeReadingID, "reading", local("跟随阅读", "Reading theme"), ""},
+	}, func(next *session.Preferences, value string) { next.ExportTheme = value })
+	fontLabel := local("HTML 使用正文与代码字体", "Use body and code fonts in HTML")
+	view.toggle(htmlExportFollowFontsID, view.rowAt(outputCard, outputCard.Y+view.subRowH(), view.subRowH(), true,
+		fontLabel, local("需收件设备已安装；PDF / DOCX 保留出版字体", "Requires fonts on the receiving device; PDF / DOCX keep publication fonts"), 48),
+		fontLabel, prefs.HTMLExportFollowFonts, func(next *session.Preferences) { next.HTMLExportFollowFonts = !next.HTMLExportFollowFonts })
+	bounds.Y += view.groupHeight(0, 2) + view.groupGap()
 	richTheme := prefs.RichCopyTheme
 	if richTheme == "" {
 		richTheme = "classic"

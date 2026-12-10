@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6,68 +7,168 @@ const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 
 const repository = path.resolve(__dirname, '../..');
-const available = ['dpkg-deb', 'mv', 'md5sum'].every(tool => spawnSync(tool, ['--version']).status === 0);
+const noticeFiles = ['internal/exportpdf/font/OFL.txt', 'assets/lucide/LICENSE', 'assets/markverse-icons/LICENSE',
+  'assets/third-party/LICENSE.oksvg', 'assets/third-party/LICENSE.rasterx', 'assets/third-party/LICENSE.x-image', 'assets/third-party/NOTICE'];
+const packageName = 'markstack_0.1.0_arm64.deb';
+const archiveName = 'markstack-0.1.0-linux-arm64.tar.gz';
+const program = Buffer.from('test program\n');
+const control = 'Package: markstack\nVersion: 0.1.0\nArchitecture: arm64\nMaintainer: MarkStack\nInstalled-Size: 1\nDepends: libxcb1\nDescription: test fixture\n';
+const checksum = bytes => crypto.createHash('md5').update(bytes).digest('hex');
 
-test('Linux developer package preserves its payload and includes both asset notices', { skip: !available }, context => {
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'markstack-deb-'));
+function writeDeb(directory) {
+  const members = ['debian-binary', 'control.tar.gz', 'data.tar.gz'].flatMap(name => {
+    const data = fs.readFileSync(path.join(directory, name));
+    const fields = [[name, 16], ['1700000000', 12], ['0', 6], ['0', 6], ['100644', 8], [String(data.length), 10]];
+    return [Buffer.from(fields.map(([value, width]) => value.padEnd(width)).join('') + '`\n'), data,
+      ...(data.length % 2 ? [Buffer.from('\n')] : [])];
+  });
+  fs.writeFileSync(path.join(directory, packageName), Buffer.concat([Buffer.from('!<arch>\n'), ...members]));
+}
+
+function command(tool, args, options = {}) {
+  const result = spawnSync(tool, args, { encoding: 'utf8', ...options });
+  assert.equal(result.status, 0, `${tool} ${args.join(' ')}\n${result.stderr}`);
+  return result;
+}
+
+function fixture(context) {
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'markstack-linux-package-'));
   context.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
   const root = path.join(temporary, 'source with spaces');
   const stock = path.join(temporary, 'stock');
   const bin = path.join(temporary, 'bin');
-  const font = 'internal/exportpdf/font/OFL.txt';
-  const icon = 'assets/lucide/LICENSE';
-  for (const directory of ['scripts', path.dirname(font), path.dirname(icon)]) {
-    fs.mkdirSync(path.join(root, directory), { recursive: true });
-  }
-  for (const file of [font, icon, 'scripts/package-linux.sh']) {
+  for (const directory of [root, stock, bin]) fs.mkdirSync(directory, { recursive: true });
+  for (const file of [...noticeFiles, 'viva.toml', 'assets/markstack-icon.png', 'scripts/package-linux.sh',
+    'scripts/build-release-package.sh', 'scripts/release-tag.sh', 'scripts/patch-linux-package.go']) {
+    if (!fs.existsSync(path.join(repository, file))) continue;
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.copyFileSync(path.join(repository, file), path.join(root, file));
   }
-  fs.mkdirSync(bin);
-  for (const directory of ['DEBIAN', 'usr/bin']) fs.mkdirSync(path.join(stock, directory), { recursive: true });
-  fs.writeFileSync(path.join(stock, 'DEBIAN/control'), [
-    'Package: markstack', 'Version: 0.1.0', 'Architecture: arm64', 'Maintainer: MarkStack',
-    'Installed-Size: 1', 'Depends: libxcb1', 'Description: test fixture', '',
-  ].join('\n'));
-  fs.writeFileSync(path.join(stock, 'usr/bin/markstack'), 'test program\n', { mode: 0o755 });
-  const sum = spawnSync('md5sum', ['usr/bin/markstack'], { cwd: stock });
-  assert.equal(sum.status, 0);
-  fs.writeFileSync(path.join(stock, 'DEBIAN/md5sums'), sum.stdout);
-  const packageName = 'markstack_0.1.0_arm64.deb';
-  const stockPackage = path.join(temporary, packageName);
-  const epoch = { ...process.env, SOURCE_DATE_EPOCH: '1700000000' };
-  assert.equal(spawnSync('dpkg-deb', ['--root-owner-group', '--build', stock, stockPackage], { env: epoch }).status, 0);
+  const desktop = '[Desktop Entry]\nName=MarkStack\nExec=markstack\nType=Application\n';
+  const data = path.join(temporary, 'payload');
+  const metadata = path.join(temporary, 'metadata');
+  for (const directory of ['usr/bin', 'usr/share/applications']) fs.mkdirSync(path.join(data, directory), { recursive: true });
+  fs.mkdirSync(metadata);
+  fs.writeFileSync(path.join(data, 'usr/bin/markstack'), program, { mode: 0o755 });
+  fs.symlinkSync('markstack', path.join(data, 'usr/bin/editor-link'));
+  fs.writeFileSync(path.join(data, 'usr/share/applications/app.markstack.desktop'), desktop);
+  fs.writeFileSync(path.join(metadata, 'control'), control);
+  fs.writeFileSync(path.join(metadata, 'md5sums'), `${checksum(program)}  usr/bin/markstack\n${checksum(desktop)}  usr/share/applications/app.markstack.desktop\n`);
+  fs.writeFileSync(path.join(stock, 'debian-binary'), '2.0\n');
+  command('tar', ['--format=ustar', '-czf', path.join(stock, 'control.tar.gz'), '-C', metadata, '.']);
+  command('tar', ['--format=ustar', '-czf', path.join(stock, 'data.tar.gz'), '-C', data, '.']);
+  writeDeb(stock);
+  const archiveRoot = path.join(temporary, 'tarball', archiveName.slice(0, -7));
+  fs.mkdirSync(archiveRoot, { recursive: true });
+  fs.writeFileSync(path.join(archiveRoot, 'markstack'), program, { mode: 0o755 });
+  fs.writeFileSync(path.join(archiveRoot, 'install.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(archiveRoot, 'markstack.desktop'), desktop);
+  command('tar', ['--format=ustar', '-czf', path.join(stock, archiveName), '-C', path.dirname(archiveRoot), path.basename(archiveRoot)]);
+  const realGo = command('which', ['go']).stdout.trim();
+  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nprintf "%040d\\n" 1\n', { mode: 0o700 });
   fs.writeFileSync(path.join(bin, 'go'), `#!/bin/bash
 set -euo pipefail
-[[ "$*" == 'tool viva package --target linux --arch arm64 --format deb --no-sign --out '* ]]
-[[ \${FAIL_PACKAGE:-} != 1 ]] || exit 27
-mkdir -p -- "\${@: -1}"
-cp -- "$STOCK_PACKAGE" "\${@: -1}/"
+if [[ $1 == run ]]; then exec "$REAL_GO" "$@"; fi
+if [[ $1 == build ]]; then
+  shift
+  while [[ $# -gt 0 ]]; do
+    if [[ $1 == -o ]]; then cp "$STOCK_PROGRAM" "$2"; exit 0; fi
+    shift
+  done
+fi
+[[ "$1 $2 $3" == 'tool viva package' ]] || exit 81
+[[ "$FAIL_PACKAGE" != 1 ]] || exit 27
+output= formats=
+while [[ $# -gt 0 ]]; do
+  case $1 in --out) output=$2; shift;; --format) formats=$2; shift;; esac
+  shift
+done
+mkdir -p "$output"
+[[ $formats == *deb* ]] && cp "$STOCK_DIRECTORY/${packageName}" "$output/"
+if [[ $formats == *tar.gz* ]]; then cp "$STOCK_DIRECTORY/${archiveName}" "$output/"; fi
 `, { mode: 0o700 });
-  const env = { ...epoch, PATH: `${bin}${path.delimiter}${process.env.PATH}`, STOCK_PACKAGE: stockPackage };
-  const run = (options = {}) => spawnSync('/bin/bash', [path.join(root, 'scripts/package-linux.sh'), '--no-sign', 'arm64'],
-    { encoding: 'utf8', env: { ...env, ...options } });
-  const first = run();
+  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, REAL_GO: realGo,
+    STOCK_DIRECTORY: stock, STOCK_PROGRAM: path.join(data, 'usr/bin/markstack'), SOURCE_DATE_EPOCH: '1700000000', FAIL_PACKAGE: '0',
+    MARKSTACK_UPDATE_PUBLIC_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+    MARKSTACK_UPDATE_FEED_URL: 'https://github.com/owner/markstack/releases/latest/download/latest.json' };
+  const run = (kind, extra = {}) => spawnSync('/bin/bash', kind === 'release'
+    ? [path.join(root, 'scripts/build-release-package.sh'), 'linux', 'arm64', 'v0.1.0', path.join(root, 'release')]
+    : [path.join(root, 'scripts/package-linux.sh'), '--no-sign', 'arm64'],
+  { encoding: 'utf8', env: { ...env, ...extra }, cwd: repository });
+  return { temporary, root, stock, env, run };
+}
+
+function verifyDeb(file, fixture) {
+  const extracted = fs.mkdtempSync(path.join(fixture.temporary, 'read-deb-'));
+  for (const member of ['control', 'data']) {
+    const bytes = command('ar', ['p', file, `${member}.tar.gz`], { encoding: null }).stdout;
+    const target = path.join(extracted, member);
+    fs.mkdirSync(target);
+    command('tar', ['-xzf', '-', '-C', target], { input: bytes });
+  }
+  const read = file => fs.readFileSync(path.join(extracted, 'data', file));
+  assert.deepEqual(read('usr/bin/markstack'), program);
+  assert.equal(fs.statSync(path.join(extracted, 'data/usr/bin/markstack')).mode & 0o777, 0o755);
+  assert.equal(fs.readlinkSync(path.join(extracted, 'data/usr/bin/editor-link')), 'markstack');
+  const notice = read('usr/share/doc/markstack/copyright');
+  for (const source of noticeFiles) assert.ok(notice.includes(fs.readFileSync(path.join(fixture.root, source))), source);
+  assert.equal(fs.readFileSync(path.join(extracted, 'control/control'), 'utf8'), control.replace('Installed-Size: 1', `Installed-Size: ${1 + Math.ceil(notice.length / 1024)}`));
+  const sums = fs.readFileSync(path.join(extracted, 'control/md5sums'), 'utf8').trim().split('\n');
+  for (const line of sums) {
+    const [sum, name] = line.split('  ');
+    assert.equal(checksum(read(name)), sum, name);
+  }
+  assert.equal(sums.length, 3);
+  const desktop = read('usr/share/applications/app.markstack.desktop').toString();
+  assert.match(desktop, /^Exec=markstack %U$/m);
+  assert.match(desktop, /^MimeType=text\/markdown;/m);
+  if (spawnSync('dpkg-deb', ['--version']).status === 0) assert.equal(command('dpkg-deb', ['-f', file, 'Package']).stdout.trim(), 'markstack');
+}
+
+test('Linux formal tar.gz and deb each carry all licenses without changing executable metadata', context => {
+  const f = fixture(context);
+  const result = f.run('release');
+  assert.equal(result.status, 0, result.stderr);
+  const output = path.join(f.root, 'release');
+  verifyDeb(path.join(output, packageName), f);
+  const extracted = path.join(f.temporary, 'read-tar');
+  fs.mkdirSync(extracted);
+  command('tar', ['-xzf', path.join(output, archiveName), '-C', extracted]);
+  const root = path.join(extracted, archiveName.slice(0, -7));
+  const notice = fs.readFileSync(path.join(root, 'THIRD-PARTY-NOTICES.txt'));
+  for (const source of noticeFiles) assert.ok(notice.includes(fs.readFileSync(path.join(f.root, source))), source);
+  assert.deepEqual(fs.readFileSync(path.join(root, 'markstack')), program);
+  assert.equal(fs.statSync(path.join(root, 'markstack')).mode & 0o777, 0o755);
+  assert.equal(fs.statSync(path.join(root, 'install.sh')).mode & 0o777, 0o755);
+});
+
+test('Linux developer deb is deterministic and a packaging failure preserves the previous output', context => {
+  const f = fixture(context);
+  const first = f.run('development');
   assert.equal(first.status, 0, first.stderr);
-  const output = path.join(root, 'build', packageName);
+  const output = path.join(f.root, 'build', packageName);
   const previous = fs.readFileSync(output);
-  const second = run();
-  assert.equal(second.status, 0, second.stderr);
+  assert.equal(f.run('development').status, 0);
   assert.deepEqual(fs.readFileSync(output), previous);
-  const failed = run({ FAIL_PACKAGE: '1' });
+  const failed = f.run('development', { FAIL_PACKAGE: '1' });
   assert.equal(failed.status, 27, failed.stderr);
   assert.deepEqual(fs.readFileSync(output), previous);
   assert.deepEqual(fs.readdirSync(path.dirname(output)), [packageName]);
+  verifyDeb(output, f);
+});
 
-  const extracted = path.join(temporary, 'extracted');
-  assert.equal(spawnSync('dpkg-deb', ['-R', output, extracted]).status, 0);
-  const read = file => fs.readFileSync(path.join(extracted, file));
-  assert.deepEqual(read('usr/bin/markstack'), fs.readFileSync(path.join(stock, 'usr/bin/markstack')));
-  assert.equal(fs.statSync(path.join(extracted, 'usr/bin/markstack')).mode & 0o777, 0o755);
-  const notice = read('usr/share/doc/markstack/copyright');
-  for (const file of [font, icon]) assert.ok(notice.includes(fs.readFileSync(path.join(root, file))));
-  const control = read('DEBIAN/control').toString();
-  assert.equal(control, fs.readFileSync(path.join(stock, 'DEBIAN/control'), 'utf8')
-    .replace('Installed-Size: 1', `Installed-Size: ${1 + Math.ceil(notice.length / 1024)}`));
-  assert.equal(spawnSync('md5sum', ['-c', 'DEBIAN/md5sums'], { cwd: extracted }).status, 0);
-  assert.match(read('DEBIAN/md5sums').toString(), /  usr\/share\/doc\/markstack\/copyright\n/);
+test('a corrupt stock checksum fails before replacing any existing Linux output', context => {
+  const f = fixture(context);
+  assert.equal(f.run('release').status, 0);
+  const output = path.join(f.root, 'release');
+  const previous = [packageName, archiveName].map(name => fs.readFileSync(path.join(output, name)));
+  const metadata = path.join(f.temporary, 'metadata');
+  fs.writeFileSync(path.join(metadata, 'md5sums'), '00000000000000000000000000000000  usr/bin/markstack\n');
+  command('tar', ['--format=ustar', '-czf', path.join(f.stock, 'control.tar.gz'), '-C', metadata, '.']);
+  writeDeb(f.stock);
+  const failed = f.run('release');
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /checksum/i);
+  [packageName, archiveName].forEach((name, index) => assert.deepEqual(fs.readFileSync(path.join(output, name)), previous[index]));
+  assert.deepEqual(fs.readdirSync(output).sort(), [packageName, archiveName].sort());
 });

@@ -105,10 +105,9 @@ func (state *model) installCLICommand() {
 		state.showToast(msg, msg)
 		return
 	}
-	zh := fmt.Sprintf("已安装终端命令：%s", installed)
-	en := fmt.Sprintf("Installed CLI command: %s", installed)
-	state.settings.feedback = state.local(zh, en)
-	state.message = state.local(zh, en)
-	state.showToast(zh, en)
+	msg := fmt.Sprintf(state.local("已安装终端命令：%s", "Installed CLI command: %s"), installed)
+	state.settings.feedback = msg
+	state.message = msg
+	state.showToast(msg, msg)
 	state.invalidator.Invalidate()
 }

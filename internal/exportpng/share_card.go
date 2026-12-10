@@ -25,6 +25,7 @@ const (
 
 // ShareCardOptions configures multi-theme social long-image card rendering.
 type ShareCardOptions struct {
+	Snapshot   *exporthtml.ThemeSnapshot
 	Theme      string
 	Title      string
 	ShowFooter bool
@@ -123,21 +124,26 @@ func RenderShareCardResult(source []byte, loadImage func(string) ([]byte, error)
 	for _, n := range nodes {
 		root.AppendChild(n)
 	}
+	exporthtml.NormalizePublicationFootnoteBacklinks(root)
 
-	pal := shareCardPalette(opts.Theme)
+	pal := snapshotPalette(opts.Snapshot, shareCardPalette(opts.Theme))
 	const (
-		shareWidth    = 820.0
 		shareOuterPad = 36.0
 		shareCardPad  = 44.0
-		shareContentW = shareWidth - 2*shareOuterPad - 2*shareCardPad
 	)
+	shareContentW, bodySize, lineHeight, err := snapshotGeometry(opts.Snapshot, 660)
+	if err != nil {
+		return RenderResult{}, err
+	}
+	shareWidth := shareContentW + 2*shareOuterPad + 2*shareCardPad
 
 	r := &pngRenderer{
 		vectors:   vectors,
 		loadImage: loadImage,
 		images:    make(map[string]image.Image),
 		pal:       pal,
-		y:         shareOuterPad + shareCardPad,
+		bodySize:  bodySize, bodyLineHeight: lineHeight,
+		y: shareOuterPad + shareCardPad,
 	}
 
 	r.renderBlocks(root, shareOuterPad+shareCardPad, shareContentW, "", color.NRGBA{}, 0)

@@ -68,7 +68,7 @@ func activeDailyTemplateState(state *model) (hasWorkspace, hasGlobal bool) {
 }
 
 func openDailyTemplateForEdit(state *model, global bool) {
-	zh := state.local("zh", "en") == "zh"
+	zh := state.chineseUI()
 	seed := session.DefaultDailyNoteTemplate(zh)
 	var (
 		path    string
@@ -148,7 +148,7 @@ func resetDailyTemplate(state *model, global bool) {
 }
 
 func (state *model) renderDailyNoteInitialBody(now time.Time) string {
-	zh := state.local("zh", "en") == "zh"
+	zh := state.chineseUI()
 	vars := session.TemplateVars{
 		Title: now.Format("2006-01-02"),
 		Now:   now,
@@ -250,7 +250,7 @@ func (state *model) newFromWorkspaceTemplate(tpl session.WorkspaceTemplate) {
 		return
 	}
 	now := state.aux.currentDailyClock()
-	zh := state.local("zh", "en") == "zh"
+	zh := state.chineseUI()
 	expanded := session.ExpandTemplateVariables(tpl.Body, session.TemplateVars{
 		Title: tpl.Name,
 		Now:   now,

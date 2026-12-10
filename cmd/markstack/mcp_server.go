@@ -42,7 +42,7 @@ func (c mcpCoordinator) loadAIConfig() {
 		state.ai.loadErr = err
 		return
 	}
-	state.ai.store = &aiclient.Store{Path: path}
+	state.ai.store = &aiclient.Store{Path: path, Secrets: applicationSecretStore()}
 	state.ai.config, state.ai.loadErr = state.ai.store.Load()
 	c.syncResources()
 	syncWorkspaceEmbeddingProvider(state.ai.config)

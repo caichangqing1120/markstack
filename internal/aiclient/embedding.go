@@ -23,7 +23,8 @@ type EmbeddingConfig struct {
 }
 
 // EmbedTexts calls the configured neural embedding endpoint and returns L2-normalized vectors.
-func EmbedTexts(ctx context.Context, cfg EmbeddingConfig, texts []string) ([][]float32, error) {
+func EmbedTexts(ctx context.Context, cfg EmbeddingConfig, texts []string) (_ [][]float32, err error) {
+	defer func(caller context.Context) { err = safeAIError(caller, err, []string{cfg.APIKey}) }(ctx)
 	if len(texts) == 0 {
 		return nil, nil
 	}
@@ -76,17 +77,9 @@ func callOpenAIEmbed(ctx context.Context, endpoint, model, apiKey string, texts 
 	if strings.TrimSpace(apiKey) != "" {
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 	}
-	resp, err := http.DefaultClient.Do(req)
+	raw, err := readEmbeddingResponse(req, 16<<20)
 	if err != nil {
 		return nil, err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("embedding HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 	var parsed struct {
 		Data []struct {
@@ -127,17 +120,9 @@ func callOllamaEmbed(ctx context.Context, endpoint, model, apiKey string, texts 
 	if strings.TrimSpace(apiKey) != "" {
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 	}
-	resp, err := http.DefaultClient.Do(req)
+	raw, err := readEmbeddingResponse(req, 16<<20)
 	if err != nil {
 		return nil, err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("ollama embed HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 	var parsed struct {
 		Embeddings [][]float32 `json:"embeddings"`
@@ -179,17 +164,9 @@ func callGeminiEmbed(ctx context.Context, endpoint, model, apiKey string, texts 
 		if strings.TrimSpace(apiKey) != "" {
 			req.Header.Set("x-goog-api-key", strings.TrimSpace(apiKey))
 		}
-		resp, err := http.DefaultClient.Do(req)
+		raw, err := readEmbeddingResponse(req, 8<<20)
 		if err != nil {
 			return nil, err
-		}
-		raw, rErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-		resp.Body.Close()
-		if rErr != nil {
-			return nil, rErr
-		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, fmt.Errorf("gemini embed HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 		}
 		var parsed struct {
 			Embedding struct {
@@ -202,6 +179,30 @@ func callGeminiEmbed(ctx context.Context, endpoint, model, apiKey string, texts 
 		out[i] = normalizeFloat32Vec(parsed.Embedding.Values)
 	}
 	return out, nil
+}
+
+func readEmbeddingResponse(request *http.Request, limit int64) ([]byte, error) {
+	client, err := NewSafeHTTPClient(20*time.Second, request.URL.String(), true)
+	if err != nil {
+		return nil, err
+	}
+	defer client.CloseIdleConnections()
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return nil, readHTTPError(response)
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > limit {
+		return nil, errors.New("embedding response exceeds the size limit")
+	}
+	return raw, nil
 }
 
 func normalizeFloat32Vec(v []float32) []float32 {

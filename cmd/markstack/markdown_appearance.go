@@ -1,6 +1,9 @@
 package main
 
-import "github.com/vivaui/viva/ui"
+import (
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+)
 
 type markdownAppearance struct {
 	palette                          colors
@@ -10,6 +13,8 @@ type markdownAppearance struct {
 	tableHeader, tableStripe         ui.Color
 	tableBorder                      ui.Color
 	curated                          bool
+	fontFace                         gfx.FontFace
+	codeFace                         gfx.MonoFace
 }
 
 func markdownAppearanceFor(dark bool, palette colors) markdownAppearance {
@@ -19,6 +24,7 @@ func markdownAppearanceFor(dark bool, palette colors) markdownAppearance {
 func (state *model) markdownAppearance(palette colors) markdownAppearance {
 	dark := effectiveDarkMode(state)
 	base := readingAppearance(state.preferences.ReadingTheme, dark, palette)
+	base.fontFace, base.codeFace = state.bodyFace(), state.codeFace(gfx.MonoSystem)
 	if custom, ok := applyCustomThemeAppearance(state, state.preferences.ReadingTheme, dark, base); ok {
 		return custom
 	}
@@ -47,6 +53,8 @@ func readingAppearance(theme string, dark bool, palette colors) markdownAppearan
 		tableStripe:          hexRGB(v.TableStripe),
 		tableBorder:          docBorder,
 		curated:              spec.Key != "paper",
+		fontFace:             gfx.FontFamily(defaultBodyFontFamily()),
+		codeFace:             gfx.MonoSystem,
 	}
 	if spec.Key == "paper" {
 		if dark {

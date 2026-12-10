@@ -7,8 +7,8 @@ import (
 	"github.com/vivaui/viva/text"
 )
 
-func (state *model) indentSource(outdent bool) {
-	if !state.sourceIndentAvailable() {
+func indentSource(state *model, outdent bool) {
+	if !sourceIndentAvailable(state) {
 		return
 	}
 	current := state.session.Current()
@@ -21,7 +21,7 @@ func (state *model) indentSource(outdent bool) {
 		return
 	}
 	source := current.Text()
-	edits, after := sourceIndentReplacements(source, selection, current.Editor.Caret(), outdent)
+	edits, after := sourceIndentReplacements(source, selection, current.Editor.Caret(), outdent, state.codeTabSize())
 	if len(edits) == 0 {
 		return
 	}
@@ -49,7 +49,7 @@ func compactSourceIndent(source string, edits []text.Replacement) text.Replaceme
 	return text.Replacement{Range: text.Range{Start: start, End: end}, Text: replacement.String()}
 }
 
-func sourceIndentReplacements(source string, selection text.Range, caret int, outdent bool) ([]text.Replacement, text.Range) {
+func sourceIndentReplacements(source string, selection text.Range, caret int, outdent bool, tabSize int) ([]text.Replacement, text.Range) {
 	start := byteOffsetOfRune(source, selection.Start)
 	end := byteOffsetOfRune(source, selection.End)
 	lineStart := strings.LastIndexByte(source[:start], '\n') + 1
@@ -70,7 +70,7 @@ func sourceIndentReplacements(source string, selection text.Range, caret int, ou
 			if strings.HasPrefix(line, "\t") {
 				remove = 1
 			} else {
-				for remove < 4 && remove < len(line) && line[remove] == ' ' {
+				for remove < tabSize && remove < len(line) && line[remove] == ' ' {
 					remove++
 				}
 			}

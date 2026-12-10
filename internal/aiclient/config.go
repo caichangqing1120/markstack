@@ -13,6 +13,7 @@ type Config struct {
 	Provider         string              `json:"provider"`
 	BaseURL          string              `json:"baseURL"`
 	Model            string              `json:"model"`
+	FastModel        string              `json:"fastModel,omitempty"`
 	APIKey           string              `json:"apiKey"`
 	Temperature      float64             `json:"temperature"`
 	TimeoutSeconds   int                 `json:"timeoutSeconds"`
@@ -30,6 +31,8 @@ type Config struct {
 	Providers        []AIProviderProfile `json:"providers,omitempty"`
 	ActiveProviderID string              `json:"activeProviderId,omitempty"`
 	MCPClientTarget  string              `json:"mcpClientTarget,omitempty"`
+	CredentialMode   string              `json:"credentialMode,omitempty"`
+	CredentialRefs   map[string]string   `json:"credentialRefs,omitempty"`
 }
 
 type AIProviderProfile struct {
@@ -39,6 +42,7 @@ type AIProviderProfile struct {
 	APIProtocol   string            `json:"apiProtocol,omitempty"`
 	BaseURL       string            `json:"baseURL,omitempty"`
 	Model         string            `json:"model,omitempty"`
+	FastModel     string            `json:"fastModel,omitempty"`
 	APIKey        string            `json:"apiKey,omitempty"`
 	AuthStyle     string            `json:"authStyle,omitempty"`
 	CustomHeaders map[string]string `json:"customHeaders,omitempty"`
@@ -115,6 +119,9 @@ func (cfg Config) Normalize() Config {
 }
 
 func (cfg Config) Validate() error {
+	if cfg.CredentialMode != "" && cfg.CredentialMode != "vault" && cfg.CredentialMode != "private" && cfg.CredentialMode != "session" {
+		return errors.New("invalid credential storage mode")
+	}
 	if err := cfg.Profile("").validate(); err != nil {
 		return err
 	}
@@ -172,13 +179,14 @@ func (cfg Config) Validate() error {
 
 func (cfg Config) Profile(id string) AIProviderProfile {
 	return AIProviderProfile{ID: id, Name: cfg.ProviderName, Provider: cfg.Provider, APIProtocol: cfg.APIProtocol,
-		BaseURL: cfg.BaseURL, Model: cfg.Model, APIKey: cfg.APIKey, AuthStyle: cfg.AuthStyle,
+		BaseURL: cfg.BaseURL, Model: cfg.Model, FastModel: cfg.FastModel, APIKey: cfg.APIKey, AuthStyle: cfg.AuthStyle,
 		CustomHeaders: cfg.CustomHeaders, CLIPath: cfg.CLIPath, CLIEnv: cfg.CLIEnv}
 }
 
 func (cfg Config) WithProfile(profile AIProviderProfile) Config {
 	cfg.Provider, cfg.ProviderName = profile.Provider, profile.Name
 	cfg.BaseURL, cfg.Model, cfg.APIKey = profile.BaseURL, profile.Model, profile.APIKey
+	cfg.FastModel = profile.FastModel
 	cfg.APIProtocol, cfg.AuthStyle = profile.APIProtocol, profile.AuthStyle
 	cfg.CustomHeaders, cfg.CLIEnv = maps.Clone(profile.CustomHeaders), maps.Clone(profile.CLIEnv)
 	cfg.CLIPath = profile.CLIPath
@@ -192,6 +200,7 @@ func (profile AIProviderProfile) normalize() AIProviderProfile {
 		profile.Provider = "disabled"
 	}
 	profile.BaseURL, profile.Model, profile.APIKey = strings.TrimSpace(profile.BaseURL), strings.TrimSpace(profile.Model), strings.TrimSpace(profile.APIKey)
+	profile.FastModel = strings.TrimSpace(profile.FastModel)
 	profile.APIProtocol = strings.ToLower(strings.TrimSpace(profile.APIProtocol))
 	profile.AuthStyle = strings.ToLower(strings.TrimSpace(profile.AuthStyle))
 	profile.CustomHeaders, profile.CLIEnv = maps.Clone(profile.CustomHeaders), maps.Clone(profile.CLIEnv)
@@ -234,7 +243,17 @@ func (cfg Config) EffectiveAuthStyle() string {
 	if cfg.EffectiveAPIProtocol() == "anthropic-messages" {
 		return "x-api-key"
 	}
+	if cfg.EffectiveAPIProtocol() == "gemini-generate" {
+		return "x-goog-api-key"
+	}
 	return "bearer"
+}
+
+func (cfg Config) EffectiveModel(fast bool) string {
+	if fast && cfg.FastModel != "" {
+		return cfg.FastModel
+	}
+	return cfg.Model
 }
 
 func (profile AIProviderProfile) validate() error {
@@ -246,11 +265,11 @@ func (profile AIProviderProfile) validate() error {
 		}
 	}
 	switch profile.APIProtocol {
-	case "", "openai-chat", "openai-responses", "anthropic-messages", "ollama-chat":
+	case "", "openai-chat", "openai-responses", "anthropic-messages", "ollama-chat", "gemini-generate":
 	default:
 		return errors.New("invalid AI API protocol")
 	}
-	if len(profile.Name) > 128 || (profile.AuthStyle != "" && profile.AuthStyle != "bearer" && profile.AuthStyle != "x-api-key") {
+	if len(profile.Name) > 128 || (profile.AuthStyle != "" && profile.AuthStyle != "bearer" && profile.AuthStyle != "x-api-key" && profile.AuthStyle != "x-goog-api-key") {
 		return errors.New("invalid AI provider name or authentication style")
 	}
 	if profile.BaseURL != "" {
@@ -304,7 +323,7 @@ func validOverrides(values map[string]string, maxEntries, maxValue int, validNam
 func validateHeaders(values map[string]string) error {
 	if !validOverrides(values, 32, 4096, func(name string) bool {
 		switch strings.ToUpper(name) {
-		case "HOST", "CONTENT-LENGTH", "TRANSFER-ENCODING", "CONNECTION", "AUTHORIZATION", "X-API-KEY", "PROXY-AUTHORIZATION", "ANTHROPIC-VERSION":
+		case "HOST", "CONTENT-LENGTH", "TRANSFER-ENCODING", "CONNECTION", "AUTHORIZATION", "X-API-KEY", "X-GOOG-API-KEY", "PROXY-AUTHORIZATION", "ANTHROPIC-VERSION":
 			return false
 		}
 		return headerName.MatchString(name)

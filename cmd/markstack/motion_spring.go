@@ -74,7 +74,7 @@ func (m *uiMotionEngine) pulseAlpha(canvas *gfx.Canvas, key string, open bool, s
 		return 0
 	}
 	if canvas == nil || canvas.ReduceMotion() || duration <= 0 {
-		return 1
+		return m.step(canvas, key, 1, 0)
 	}
 	if m.slots == nil {
 		m.slots = make(map[string]*springSlot, 16)

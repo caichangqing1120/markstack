@@ -8,11 +8,13 @@ import (
 	"reflect"
 	"runtime"
 	"testing"
+
+	"markstack/internal/secrets"
 )
 
 func TestPrivateConfigStore(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "private")
-	store := Store{Path: filepath.Join(dir, "ai.json")}
+	store := Store{Path: filepath.Join(dir, "ai.json"), Secrets: secrets.NewMemory()}
 	defaults, err := store.Load()
 	if err != nil || !reflect.DeepEqual(defaults, DefaultConfig()) || defaults.Provider != "disabled" || defaults.Temperature != 0.3 || defaults.TimeoutSeconds != 45 || defaults.ServerPort != 27182 || defaults.ServerEnabled || defaults.ServerAllowWrite {
 		t.Fatalf("unexpected defaults: %+v (%v)", defaults, err)
@@ -21,6 +23,7 @@ func TestPrivateConfigStore(t *testing.T) {
 		t.Fatalf("load created a directory: %v", err)
 	}
 	config := defaults
+	config.CredentialMode = secrets.ModePrivate
 	config.Provider = "ollama"
 	config.BaseURL = "http://localhost:11434"
 	config.APIKey = "private-ai-key"

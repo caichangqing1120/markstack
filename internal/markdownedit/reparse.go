@@ -169,6 +169,9 @@ func shiftSkeleton(s *Skeleton, d int) {
 	}
 }
 func cloneBlock(b Block) Block {
+	if p := b.literalInline; p != nil {
+		b.literalInline = &cellInlineProjection{units: append([]cellInlineUnit(nil), p.units...)}
+	}
 	if len(b.parts) > 0 {
 		b.parts = append([]inlinePart(nil), b.parts...)
 	} else {
@@ -204,6 +207,12 @@ func cloneBlock(b Block) Block {
 func shiftBlock(b *Block, d int) {
 	b.Start += d
 	b.End += d
+	if p := b.literalInline; p != nil {
+		for i := range p.units {
+			p.units[i].start += d
+			p.units[i].end += d
+		}
+	}
 	b.textFrom += d
 	b.textTo += d
 	if b.Task {
@@ -436,6 +445,10 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapsho
 		totalParts += len(b.parts)
 		totalInlines += len(b.Inlines)
 		totalCells += len(b.Cells)
+		if p := b.literalInline; p != nil {
+			totalInlinePtrs++
+			totalUnits += len(p.units)
+		}
 		for ci := range b.Cells {
 			if p := b.Cells[ci].inline; p != nil {
 				totalInlinePtrs++
@@ -473,6 +486,19 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapsho
 	var partPos, inlinePos, cellPos, cellInlinePos, unitPos, listPos int
 	for k := afterStart; k < len(s.Blocks); k++ {
 		b := s.Blocks[k]
+		if p := b.literalInline; p != nil {
+			slot := &cellInlineArena[cellInlinePos]
+			cellInlinePos++
+			units := unitsArena[unitPos : unitPos+len(p.units) : unitPos+len(p.units)]
+			copy(units, p.units)
+			for i := range units {
+				units[i].start += delta
+				units[i].end += delta
+			}
+			slot.units = units
+			unitPos += len(p.units)
+			b.literalInline = slot
+		}
 		if n := len(b.parts); n > 0 {
 			dst := partsArena[partPos : partPos+n : partPos+n]
 			copy(dst, b.parts)

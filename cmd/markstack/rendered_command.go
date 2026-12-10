@@ -12,6 +12,7 @@ import (
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 // Command-sized rollout gates. A gate has no legacy counterpart once its
@@ -75,15 +76,16 @@ func runeSelection(src []byte, s editing.Selection) text.Range {
 	return text.Range{Start: utf8.RuneCount(src[:s.Anchor]), End: utf8.RuneCount(src[:s.Head])}
 }
 
-// applyMarkdownCommand validates before touching source, selection or Undo. The
-// existing view-history metadata remains until M-E; source history is native.
-func (state *model) applyMarkdownCommand(before editing.Selection, r command.Result, sourceHistory ...bool) gfx.EventResult {
+// applyMarkdownCommandWithSelection validates source and native history before
+// committing. Formatting can retain a multi-block selection through Undo;
+// ordinary replacement retains its established anchor-caret restoration.
+func applyMarkdownCommandWithSelection(state *model, before editing.Selection, r command.Result, preserveFormattingSelection bool) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 	if state.selection.active {
 		result.Focus = renderedSelectionID
 	}
 	current := state.session.Current()
-	if current == nil || !state.pendingCompositionFocus().IsZero() {
+	if current == nil || current.ReadOnly() || !state.pendingCompositionFocus().IsZero() {
 		return result
 	}
 	if r.Err != nil {
@@ -91,13 +93,34 @@ func (state *model) applyMarkdownCommand(before editing.Selection, r command.Res
 		state.invalidator.Invalidate()
 		return result
 	}
-	if len(r.Patches) == 0 {
+	if len(r.Patches) > 0 && len(r.SourceEdits) > 0 {
+		state.message = state.local("编辑事务含有冲突的补丁，原文未改", "Conflicting edit channels; source unchanged")
+		return result
+	}
+	if len(r.Patches) == 0 && len(r.SourceEdits) == 0 {
 		return result
 	}
 	source := current.Text()
-	next := command.Apply([]byte(source), r.Patches)
+	var next []byte
+	if len(r.SourceEdits) > 0 {
+		if r.Snapshot == nil || string(r.Snapshot.Source) != source {
+			state.message = state.local("原文已变化，请重新移动", "Source changed; repeat the move")
+			return result
+		}
+		materialized, err := editing.MaterializeSourceSliceEdits(source, r.SourceEdits, current.Newline(), workspace.MaxDocumentSize)
+		if err != nil {
+			state.message = err.Error()
+			return result
+		}
+		next = []byte(materialized)
+	} else {
+		next = command.Apply([]byte(source), r.Patches)
+	}
+	if string(next) == source {
+		return result
+	}
 	if !current.FitsSavedSize(len(next)) {
-		state.message = "内容超过文档大小限制，原文未改"
+		state.message = state.local("内容超过文档大小限制，原文未改", "Content exceeds the document size limit; the source is unchanged")
 		return result
 	}
 	if before.Validate(source) != nil || r.Sel.Validate(string(next)) != nil {
@@ -105,6 +128,9 @@ func (state *model) applyMarkdownCommand(before editing.Selection, r command.Res
 	}
 	prior := state.rich
 	targetBefore := state.captureViewTarget(current)
+	if preserveFormattingSelection && state.selection.active && state.selection.first != state.selection.last {
+		targetBefore.CrossBlock = true
+	}
 	if prior.imeState.pendingView != nil {
 		targetBefore = *prior.imeState.pendingView
 	}
@@ -115,7 +141,13 @@ func (state *model) applyMarkdownCommand(before editing.Selection, r command.Res
 		patches[i] = session.Patch{Start: p.Start, End: p.End, Text: p.Text}
 	}
 	current.RememberViewSelection(before)
-	if err := current.ApplyPatches(patches, runeSelection([]byte(source), before), runeSelection(next, r.Sel)); err != nil {
+	var err error
+	if len(r.SourceEdits) > 0 {
+		err = current.ApplySourceSliceEdits(source, r.SourceEdits, runeSelection([]byte(source), before), runeSelection(next, r.Sel))
+	} else {
+		err = current.ApplyPatches(patches, runeSelection([]byte(source), before), runeSelection(next, r.Sel))
+	}
+	if err != nil {
 		state.message = err.Error()
 		return result
 	}
@@ -140,10 +172,13 @@ func (state *model) applyMarkdownCommand(before editing.Selection, r command.Res
 		v := &renderedVirtualState{kind: s.Kind, start: s.Start, end: s.End, suffix: s.Suffix, insert: s.Insert, depth: s.Depth}
 		restored = state.restoreRenderedStructureView(index, 0, v)
 	} else {
-		restored = state.restoreMarkdownCommandCaret(r.Sel)
+		restored = restoreRenderedTextSelection(state, r.Sel) || state.restoreMarkdownCommandCaret(r.Sel)
 	}
 	if restored {
 		targetAfter := state.captureViewTarget(current)
+		if preserveFormattingSelection && state.selection.active && state.selection.first != state.selection.last {
+			targetAfter.CrossBlock = true
+		}
 		targetAfter.Selection = r.Sel
 		targetAfter.BackspaceUndo = !(state.rich.virtual && state.rich.input != nil && state.rich.input.String() == "" && len(r.Patches) == 1 && r.Patches[0].Text == "" && prior.block.Kind != markdownedit.ListItem)
 		current.RememberViewTarget(targetAfter, false)
@@ -168,6 +203,14 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 	blocks := markdownedit.Parse([]byte(src))
 	normalizeRenderedTasks(&state.parsed, blocks)
 	mapping := renderedMapping(&state.parsed, blocks)
+	for row, rendered := range state.parsed.Blocks {
+		if rendered.Kind == markdown.Table {
+			index := specialSourceBlockIndex(src, &state.parsed, row, blocks)
+			if index >= 0 && restoreTableCellSourceSelection(state, row, blocks[index], sel) {
+				return true
+			}
+		}
+	}
 	for row, mapped := range mapping {
 		if mapped < 0 {
 			continue
@@ -302,7 +345,7 @@ func (state *model) pasteRenderedCommand(event app.TextEvent) (app.TextState, bo
 		}
 	}
 
-	result := state.applyMarkdownCommand(sel, r)
+	result := applyMarkdownCommandWithSelection(state, sel, r, false)
 	state.focusRequest = result.Focus
 	input := state.rich.input
 	if state.codeBlock.active {
@@ -329,7 +372,7 @@ func (state *model) splitRenderedCommand() (gfx.EventResult, bool) {
 		r = command.Split([]byte(state.rich.source), sel, state.session.Current().Newline())
 	}
 
-	return state.applyMarkdownCommand(sel, r), true
+	return applyMarkdownCommandWithSelection(state, sel, r, false), true
 }
 
 func (state *renderedEditor) markdownCommandSlot() *command.Slot {
@@ -357,7 +400,7 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 			if r.Err == nil && len(r.Patches) == 0 {
 				return gfx.EventResult{}, false
 			}
-			return state.applyMarkdownCommand(sel, r), true
+			return applyMarkdownCommandWithSelection(state, sel, r, false), true
 		}
 		if state.rich.typed {
 			switch slot.Kind {
@@ -366,7 +409,7 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 				if r.Err == nil && len(r.Patches) == 0 {
 					return gfx.EventResult{}, false
 				}
-				return state.applyMarkdownCommand(sel, r), true
+				return applyMarkdownCommandWithSelection(state, sel, r, false), true
 			case markdownedit.Paragraph:
 				if state.rich.index == 0 && slot.Depth == 0 {
 					return gfx.EventResult{}, false
@@ -377,13 +420,13 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 				}
 				if len(r.Patches) == 0 {
 					if state.rich.index > 0 {
-						if cardRes, selected := state.selectRenderedCard(state.rich.index - 1); selected {
+						if cardRes, selected := selectRenderedCard(state, state.rich.index-1); selected {
 							return cardRes, true
 						}
 					}
 					return gfx.EventResult{}, false
 				}
-				res := state.applyMarkdownCommand(sel, r)
+				res := applyMarkdownCommandWithSelection(state, sel, r, false)
 				if r.Slot != nil && state.rich.active && state.rich.virtual {
 					state.rich.typed = true
 				}
@@ -403,16 +446,16 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 			state.stepSourceHistory(app.TextUndo, false)
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
 		}
-		return state.applyMarkdownCommand(sel, r), true
+		return applyMarkdownCommandWithSelection(state, sel, r, false), true
 	}
 	if state.rich.block.Kind == markdownedit.Paragraph && state.rich.revealState.active == nil && state.rich.index > 0 {
-		if _, atomic := state.renderedAtomicRange(state.rich.index - 1); atomic {
-			if cardRes, selected := state.selectRenderedCard(state.rich.index - 1); selected {
+		if _, atomic := renderedAtomicRange(state, state.rich.index-1); atomic {
+			if cardRes, selected := selectRenderedCard(state, state.rich.index-1); selected {
 				return cardRes, true
 			}
 		}
 	}
-	return state.applyMarkdownCommand(sel, command.MergeBackward([]byte(state.rich.source), sel, state.session.Current().Newline())), true
+	return applyMarkdownCommandWithSelection(state, sel, command.MergeBackward([]byte(state.rich.source), sel, state.session.Current().Newline()), false), true
 }
 
 func (state *model) mergeRenderedForward() (gfx.EventResult, bool) {
@@ -439,14 +482,14 @@ func (state *model) mergeRenderedForward() (gfx.EventResult, bool) {
 		if state.rich.input.String() == "" {
 			r := command.CollapseEmptySlotForward([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())
 			if r.Err == nil && len(r.Patches) > 0 {
-				res := state.applyMarkdownCommand(sel, r)
+				res := applyMarkdownCommandWithSelection(state, sel, r, false)
 				if r.Slot != nil && state.rich.active && state.rich.virtual {
 					state.rich.typed = true
 				}
 				return res, true
 			}
 			if nextRow >= 0 && nextRow < len(state.parsed.Blocks) {
-				if cardRes, selected := state.selectRenderedCard(nextRow); selected {
+				if cardRes, selected := selectRenderedCard(state, nextRow); selected {
 					return cardRes, true
 				}
 			}
@@ -454,10 +497,10 @@ func (state *model) mergeRenderedForward() (gfx.EventResult, bool) {
 		}
 		r := command.MergeForward([]byte(state.rich.source), sel, state.session.Current().Newline())
 		if r.Err == nil && len(r.Patches) > 0 {
-			return state.applyMarkdownCommand(sel, r), true
+			return applyMarkdownCommandWithSelection(state, sel, r, false), true
 		}
 		if nextRow >= 0 && nextRow < len(state.parsed.Blocks) {
-			if cardRes, selected := state.selectRenderedCard(nextRow); selected {
+			if cardRes, selected := selectRenderedCard(state, nextRow); selected {
 				return cardRes, true
 			}
 		}
@@ -465,10 +508,10 @@ func (state *model) mergeRenderedForward() (gfx.EventResult, bool) {
 	}
 	r := command.MergeForward([]byte(state.rich.source), sel, state.session.Current().Newline())
 	if r.Err == nil && len(r.Patches) > 0 {
-		return state.applyMarkdownCommand(sel, r), true
+		return applyMarkdownCommandWithSelection(state, sel, r, false), true
 	}
 	if nextRow >= 0 && nextRow < len(state.parsed.Blocks) {
-		if cardRes, selected := state.selectRenderedCard(nextRow); selected {
+		if cardRes, selected := selectRenderedCard(state, nextRow); selected {
 			return cardRes, true
 		}
 	}
@@ -481,9 +524,15 @@ func (state *model) applyRenderedSelectionCommand(inserted string, split bool) g
 	if current == nil || !selection.active || selection.documentID != current.ID || selection.source != current.Text() || !state.pendingCompositionFocus().IsZero() {
 		return gfx.EventResult{Handled: true, Focus: renderedSelectionID}
 	}
-	sel, deletable := state.renderedDeletionSelection(selection)
+	if table := selection.tableText; table != nil {
+		if split {
+			return addRowAfterTableSelection(state)
+		}
+		return applyTableSelectionReplacement(state, inserted, nil)
+	}
+	sel, deletable := renderedDeletionSelection(state, selection)
 	if !selection.editable && (inserted != "" || split || !deletable) {
-		state.message = "请完整选择只读块后删除或剪切"
+		state.message = state.local("请完整选择只读块后删除或剪切", "Select the entire read-only block before deleting or cutting")
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
 	}
 	if err := sel.Validate(current.Text()); err != nil {
@@ -498,7 +547,7 @@ func (state *model) applyRenderedSelectionCommand(inserted string, split bool) g
 	} else {
 		r = command.InsertMarkdown([]byte(current.Text()), sel, inserted, current.Newline())
 	}
-	return state.applyMarkdownCommand(sel, r)
+	return applyMarkdownCommandWithSelection(state, sel, r, false)
 }
 
 // commandOrdinaryReplacement is used only by the established literal block

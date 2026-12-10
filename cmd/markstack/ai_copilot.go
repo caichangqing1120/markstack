@@ -37,6 +37,9 @@ var aiSelectionActions = [...]aiAction{
 	{"中英互译", "Translate Chinese ↔ English", "Translate the selected Chinese text into English or English into Simplified Chinese. Preserve Markdown syntax."},
 	{"纠错", "Correct", "Correct spelling, grammar and punctuation in the selected Markdown. Preserve meaning and structure."},
 	{"自定义指令", "Custom instruction", ""},
+	{"智能优化", "Improve", "Improve clarity, organization and flow in the selected Markdown. Preserve meaning, factual details, source boundaries and Markdown structure."},
+	{"扩写", "Expand", "Develop the selected Markdown with clearer explanations and useful detail. Preserve the author's intent, avoid inventing facts, and return only the selected range's replacement."},
+	{"排版", "Format", "Improve the selected Markdown's formatting, spacing and structure without changing its meaning or code behavior. Preserve unknown HTML and source content."},
 }
 
 var aiTemplates = [...]aiAction{
@@ -62,23 +65,30 @@ type aiTarget struct {
 }
 
 type aiRunParams struct {
-	Target      aiTarget
-	Instruction string
-	Template    string
-	WholeDoc    bool
-	MaxTokens   int
-	Resources   []mcpResourceRef
-	VaultRefs   []aiVaultCapsule
+	Target           aiTarget
+	Instruction      string
+	Template         string
+	WholeDoc         bool
+	MaxTokens        int
+	Resources        []mcpResourceRef
+	VaultRefs        []aiVaultCapsule
+	PriorInstruction string
+	PriorDraft       string
+	Refinement       string
 }
 
 type aiPromptBar struct {
-	target      aiTarget
-	editor      *text.Editor
-	input       app.TextInput
-	returnFocus gfx.ID
-	resources   []mcpResourceRef
-	vaultRefs   []aiVaultCapsule
-	template    int
+	refineID        string
+	targetHint      string
+	selectionAction int
+	actionOptions   []int
+	target          aiTarget
+	editor          *text.Editor
+	input           app.TextInput
+	returnFocus     gfx.ID
+	resources       []mcpResourceRef
+	vaultRefs       []aiVaultCapsule
+	template        int
 }
 
 type aiStreamTicker struct {
@@ -247,7 +257,7 @@ func (ctrl aiController) aiStreamStatus(stage aiclient.StreamStage, provider, va
 	}
 	if stage == aiclient.StageGenerating {
 		count := utf8.RuneCountInString(value)
-		status += ctrl.state.local(fmt.Sprintf(" · 已输出 %d 字", count), fmt.Sprintf(" · %d characters", count))
+		status += fmt.Sprintf(ctrl.state.local(" · 已输出 %d 字", " · %d characters"), count)
 	}
 	return fmt.Sprintf("%s · %.1fs", status, elapsed.Seconds())
 }
@@ -372,8 +382,7 @@ func aiSecrets(cfg aiclient.Config) []string {
 }
 
 func (ctrl aiController) aiFeedback(err error) {
-	message := boundedProposalLabel(aiclient.RedactError(err, aiSecrets(ctrl.state.ai.config)...))
-	ctrl.state.showToast(message, message)
+	showAIErrorFeedback(ctrl.state, err)
 }
 
 func (ctrl aiController) prepareAITarget() (aiTarget, string, error) {

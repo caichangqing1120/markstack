@@ -329,11 +329,11 @@ func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 		if err != nil {
 			switch {
 			case errors.Is(err, os.ErrNotExist):
-				state.message = "找不到 Markdown 文件：" + parsed.Path
+				state.message = state.local("找不到 Markdown 文件：", "Markdown file not found: ") + parsed.Path
 			case errors.Is(err, workspace.ErrOutsideWorkspace):
-				state.message = "链接指向工作区外或不安全的路径：" + parsed.Path
+				state.message = state.local("链接指向工作区外或不安全的路径：", "The link points outside the workspace or to an unsafe path: ") + parsed.Path
 			default:
-				state.message = "无法打开链接：" + err.Error()
+				state.message = state.local("无法打开链接：", "Could not open link: ") + err.Error()
 			}
 			return result
 		}
@@ -363,7 +363,7 @@ func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 			index, found = panel.anchors[headingSlug(parsed.Fragment)]
 		}
 		if !found {
-			state.message = "找不到标题：" + parsed.Fragment
+			state.message = state.local("找不到标题：", "Heading not found: ") + parsed.Fragment
 			return result
 		}
 		entry := panel.entries[index]

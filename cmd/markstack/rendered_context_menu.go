@@ -36,6 +36,7 @@ const (
 	renderedContextAI
 	renderedContextCopyRichHTML
 	renderedContextPasteMarkdown
+	renderedContextPastePlain
 )
 
 var (
@@ -230,7 +231,7 @@ func (state *model) renderedContextMatches(menu renderedContextMenu) bool {
 	current := state.session.Current()
 	_, grid := state.csvBinding(current)
 	if !menu.open || !state.renderedContext.open || menu.generation != state.renderedContext.generation ||
-		current == nil || current.Kind != workspace.MarkdownKind && !(grid && menu.target == tableInputID) || state.mode != renderedMode && menu.target != sourceID ||
+		current == nil || current.Kind != workspace.MarkdownKind && menu.target != sourceID && !(grid && menu.target == tableInputID) || state.mode != renderedMode && menu.target != sourceID ||
 		current.ID != menu.documentID || current.Text() != menu.source || state.settingsOpen || state.session.Pending() != nil ||
 		state.chrome.fileMenuOpen || state.find.open || state.chrome.linkOpen || state.chrome.headingMenuOpen || !state.chrome.formatMenu.trigger.IsZero() ||
 		state.slash.documentID != 0 || state.table.moreOpen || state.palette.query != nil || state.persistence.recentOpen ||
@@ -239,7 +240,7 @@ func (state *model) renderedContextMatches(menu renderedContextMenu) bool {
 	}
 	switch menu.target {
 	case sourceID:
-		return (state.ai.aiEnabled() || state.aux.spellMenuTarget.active) && (state.mode == editMode || state.mode == splitMode) && !current.ReadOnly() && !current.Composing() && current.Editor.Selection() == menu.selection
+		return (state.mode == editMode || state.mode == splitMode) && !current.ReadOnly() && !current.Composing() && current.Editor.Selection() == menu.selection
 	case richInputID:
 		return state.rich.active && state.rich.documentID == current.ID && state.rich.input == menu.owner &&
 			menu.owner != nil && menu.owner.String() == menu.value && menu.owner.Selection() == menu.selection &&
@@ -397,13 +398,13 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		}
 		if index, ok := event.Target.In(renderedContextItems); ok && event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary {
 			context := *menu
-			result := state.performRenderedContextAction(context, index)
+			result := performRenderedContextAction(state, context, index)
 			state.closeRenderedContextMenu()
 			return result
 		}
 		return gfx.EventResult{}
 	}
-	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonSecondary || state.mode != renderedMode && !(event.Target == sourceID && (state.ai.aiEnabled() || state.preferences.SpellCheckEnabled())) ||
+	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonSecondary || state.mode != renderedMode && !(event.Target == sourceID && (state.mode == editMode || state.mode == splitMode)) ||
 		state.session.Pending() != nil || state.settingsOpen || state.chrome.fileMenuOpen || state.find.open || state.chrome.linkOpen ||
 		state.chrome.headingMenuOpen || !state.chrome.formatMenu.trigger.IsZero() || state.slash.documentID != 0 || state.table.moreOpen ||
 		state.palette.query != nil || state.persistence.recentOpen || state.tree.fileAction != fileActionNone ||
@@ -413,29 +414,30 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 	current := state.session.Current()
 	_, grid := state.csvBinding(current)
 	_, csvCell := event.Target.In(renderedTableCells)
-	if current == nil || current.Kind != workspace.MarkdownKind && !(grid && (csvCell || event.Target == tableInputID)) || !state.pendingCompositionFocus().IsZero() {
+	if current == nil || current.Kind != workspace.MarkdownKind && event.Target != sourceID && !(grid && (csvCell || event.Target == tableInputID)) || !state.pendingCompositionFocus().IsZero() {
 		return gfx.EventResult{}
 	}
 	if event.Target == sourceID {
-		start, end, selected := state.aiCtrl().aiSelectionRange(sourceID)
+		if current.ReadOnly() {
+			return gfx.EventResult{}
+		}
+		value := current.Text()
+		selection := current.Editor.Selection()
+		start, end := byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
 		point := ui.Point{X: event.X, Y: event.Y}
 		offset, ok := state.source.OffsetAt(point)
-		if selected && ok && offset >= start && offset <= end && state.ai.aiEnabled() {
-			menu.open, menu.point, menu.documentID, menu.source = true, point, current.ID, current.Text()
-			menu.target, menu.owner, menu.value, menu.selection = sourceID, current.Editor, current.Text(), current.Editor.Selection()
-			menu.markdown = menu.value[start:end]
-			state.aux.spellMenuTarget = resolveSourceSpellTarget(state, current.Text(), offset)
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+		if !ok {
+			return gfx.EventResult{}
 		}
-		if ok && state.preferences.SpellCheckEnabled() && !current.ReadOnly() && !current.Composing() {
-			if target := resolveSourceSpellTarget(state, current.Text(), offset); target.active {
-				menu.open, menu.point, menu.documentID, menu.source = true, point, current.ID, current.Text()
-				menu.target, menu.owner, menu.value, menu.selection = sourceID, current.Editor, current.Text(), current.Editor.Selection()
-				state.aux.spellMenuTarget = target
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
-			}
+		if offset < start || offset > end {
+			current.Editor.MoveTo(utf8.RuneCountInString(value[:offset]), false)
+			start, end = offset, offset
 		}
-		return gfx.EventResult{}
+		menu.open, menu.point, menu.documentID, menu.source = true, point, current.ID, value
+		menu.target, menu.owner, menu.value, menu.selection = sourceID, current.Editor, value, current.Editor.Selection()
+		menu.markdown = value[start:end]
+		state.aux.spellMenuTarget = resolveSourceSpellTarget(state, value, offset)
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
 	}
 	rowIndex, renderedRow := event.Target.In(renderedRows)
 	if !renderedRow {
@@ -536,7 +538,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		menu.blockStart, menu.blockEnd, menu.blockKind = state.rich.block.Start, state.rich.block.End, state.rich.block.Kind
 		menu.target, menu.owner, menu.value, menu.selection = richInputID, state.rich.input, state.rich.input.String(), state.rich.input.Selection()
 	case renderedCell:
-		result := state.activateTableCell(cellIndex)
+		result := activateTableCell(state, cellIndex)
 		if !state.table.active || state.table.documentID != current.ID || state.table.source != current.Text() || state.table.input == nil {
 			if result.Focus == renderedModeID {
 				return state.openRenderedReadOnlyTableCellContext(cellIndex, event)
@@ -603,7 +605,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 	}
 	state.aux.spellMenuTarget = resolveSpellMenuTarget(state, *menu)
 	menu.markdown = ""
-	if markdown, ok := state.renderedContextMarkdown(*menu); ok {
+	if markdown, ok := renderedContextMarkdown(state, *menu); ok {
 		menu.markdown = markdown
 	}
 	if menu.target == richInputID && menu.selection.Start != menu.selection.End && !state.renderedContextCanFormat(*menu) {
@@ -665,7 +667,7 @@ func (state *model) openRenderedReadOnlyTableCellContext(index int, event gfx.Po
 	menu.blockStart, menu.blockEnd = block.Start, block.End
 	menu.tableRow, menu.tableColumn = localIndex/block.Columns, localIndex%block.Columns
 	menu.markdown = ""
-	if markdown, ok := state.renderedContextMarkdown(*menu); ok {
+	if markdown, ok := renderedContextMarkdown(state, *menu); ok {
 		menu.markdown = markdown
 	}
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: state.formatFocus()}

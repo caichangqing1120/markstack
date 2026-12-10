@@ -29,7 +29,7 @@ func TestFormattedDocumentFindKeepsRenderedNavigation(t *testing.T) {
 		t.Fatalf("formatted find lost visible results: mode=%v matches=%v visual=%+v message=%q", state.mode, state.find.matches, state.find.visual, state.message)
 	}
 	state.find.index = 1
-	state.syncDocumentFind()
+	syncDocumentFind(state)
 	if state.find.index != 1 || len(state.find.matches) != 2 || state.session.Current().Text() != source {
 		t.Fatalf("cached complex results reset during navigation: index=%d matches=%v", state.find.index, state.find.matches)
 	}
@@ -293,7 +293,7 @@ func TestSourceOnlySyntaxFindDefersDuringComposition(t *testing.T) {
 		t.Fatal("search discarded the composing code editor")
 	}
 	state.codeBlock = codeBlockEditor{}
-	state.syncDocumentFind()
+	syncDocumentFind(state)
 	if state.find.deferred || state.mode != renderedMode || len(state.find.matches) != 2 || state.sourceLocation == nil || state.message != "" || state.session.Current().Editor.Selection() != before {
 		t.Fatalf("source-only result was not resumed: deferred=%v mode=%v matches=%v message=%q", state.find.deferred, state.mode, state.find.matches, state.message)
 	}
@@ -320,7 +320,7 @@ func TestOpeningFindPreservesSplitAndReadViews(t *testing.T) {
 	for _, mode := range []viewMode{splitMode, readMode} {
 		state := newModel()
 		state.mode = mode
-		state.openDocumentFind()
+		openDocumentFind(state)
 		if state.mode != mode || !state.find.open || state.focusRequest != findInputID {
 			t.Fatalf("opening find changed view %v to %v", mode, state.mode)
 		}
@@ -336,7 +336,7 @@ func TestReadModeFindDoesNotMoveHiddenSourceSelection(t *testing.T) {
 	if err := driver.Type("Needle"); err != nil {
 		t.Fatal(err)
 	}
-	if state.mode != readMode || len(state.find.matches) != 1 || state.sourceLocation == nil || state.message != "" {
+	if state.mode != readMode || len(state.find.matches) != 1 || state.sourceLocation != nil || state.message != "" {
 		t.Fatalf("read find lost view, result, or hint: mode=%v matches=%v message=%q", state.mode, state.find.matches, state.message)
 	}
 	if selection := state.session.Current().Editor.Selection(); selection != before {

@@ -26,6 +26,9 @@ func (block Block) CaretSourceOffset(offset int) int {
 		return block.Start
 	}
 	offset = max(0, min(offset, len(block.Visible)))
+	if block.literalInline != nil {
+		return CellSourceOffset("", Cell{Visible: block.Visible, inline: block.literalInline}, offset)
+	}
 	if !block.styled {
 		return block.Start + offset
 	}
@@ -45,6 +48,14 @@ func VisibleRangeAtSource(source []byte, block Block, start, end int) (int, int,
 		return 0, 0, ErrStaleBlock
 	}
 	if !block.Editable || start < block.Start || end > block.End || start > end || !utf8.Valid(source[block.Start:start]) || !utf8.Valid(source[start:end]) {
+		return 0, 0, ErrReadOnlyBlock
+	}
+	if block.literalInline != nil {
+		cell := Cell{Start: block.Start, End: block.End, Visible: block.Visible, inline: block.literalInline}
+		a, b := CellVisibleOffset(string(source), cell, start), CellVisibleOffset(string(source), cell, end)
+		if CellSourceOffset(string(source), cell, a) == start && CellSourceOffset(string(source), cell, b) == end {
+			return a, b, nil
+		}
 		return 0, 0, ErrReadOnlyBlock
 	}
 	if !block.styled {
@@ -288,6 +299,19 @@ func CrossBlockEdgeAt(source []byte, block Block, visibleOffset int, selectedEnd
 	if visibleOffset == len(block.Visible) {
 		return CrossBlockEdge{Offset: block.End}, nil
 	}
+	if block.literalInline != nil {
+		// Encoded plain text has exact atom boundaries. Partial styled ranges
+		// still need the command layer's marker repair and cannot be raw slices.
+		if block.literalStyled {
+			return CrossBlockEdge{}, ErrReadOnlyBlock
+		}
+		cell := Cell{Start: block.Start, End: block.End, Visible: block.Visible, inline: block.literalInline}
+		at := CellSourceOffset(string(source), cell, visibleOffset)
+		if CellVisibleOffset(string(source), cell, at) == visibleOffset {
+			return CrossBlockEdge{Offset: at}, nil
+		}
+		return CrossBlockEdge{}, ErrReadOnlyBlock
+	}
 	if !block.styled {
 		if string(source[block.Start:block.End]) != block.Visible {
 			return CrossBlockEdge{}, ErrReadOnlyBlock
@@ -342,6 +366,9 @@ func CrossBlockEdgeAt(source []byte, block Block, visibleOffset int, selectedEnd
 // It keeps source outside those groups byte-identical and rejects a candidate
 // whose reparsed visible text or block position differs from the requested edit.
 func ReplaceSelection(source []byte, block Block, start, end int, replacement string) ([]byte, error) {
+	if block.literalInline != nil {
+		return nil, ErrReadOnlyBlock
+	}
 	if block.IsCard() {
 		return replaceCardRange(source, block, start, end, replacement)
 	}
@@ -402,6 +429,9 @@ func ReplaceSelection(source []byte, block Block, start, end int, replacement st
 }
 
 func RemoveInlineToken(source []byte, block Block, start, end int) ([]byte, error) {
+	if block.literalInline != nil {
+		return nil, ErrReadOnlyBlock
+	}
 	if sourceFingerprint(source) != block.source || block.Start < 0 || block.End > len(source) {
 		return nil, ErrStaleBlock
 	}

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"sort"
 	"strings"
@@ -43,6 +42,7 @@ type presentationState struct {
 	layoutSize  float32
 	layoutDark  bool
 	layoutThm   string
+	layoutFonts fontLayoutIdentity
 }
 
 // splitMarkdownSlides splits Markdown source into presentation slides by top-level
@@ -268,37 +268,38 @@ func (state *studioPanelsState) onPresentationScroll(event gfx.ScrollEvent) gfx.
 	return gfx.EventResult{Handled: true, Repaint: changed}
 }
 
-func (state *model) loadSlidePreviewImages(cur *session.Document, doc *markdown.Document, slideSrc string) map[int]markdownPreviewImage {
-	if cur == nil || cur.Path == "" || !strings.Contains(slideSrc, "![") {
+func loadSlidePreviewImages(state *model, cur *session.Document, doc *markdown.Document, slideSrc string) map[int]markdownPreviewImage {
+	if cur == nil || (!strings.Contains(slideSrc, "![") && !containsASCIIFold(slideSrc, "<img")) {
 		return nil
 	}
 	out := make(map[int]markdownPreviewImage)
-	for _, candidate := range markdownmedia.StandaloneImages([]byte(slideSrc)) {
-		pos := sort.Search(len(doc.Blocks), func(i int) bool { return doc.Blocks[i].Start >= candidate.Start })
-		for i := pos; i < len(doc.Blocks) && doc.Blocks[i].Start == candidate.Start; i++ {
-			if doc.Blocks[i].Kind == markdown.Paragraph && doc.Blocks[i].End == candidate.End {
-				data, err := state.readDocumentOrVaultAsset(cur, candidate.Destination)
-				if err != nil {
-					break
-				}
-				digest := sha256.Sum256(data)
-				if state.media.decodedImages != nil {
-					if cached, ok := state.media.decodedImages[digest]; ok && cached.size == len(data) {
-						out[i] = markdownPreviewImage{bitmap: cached.bitmap, alt: candidate.Alt}
-						break
-					}
-				}
-				if bitmap, decErr := decodeRichImage(data); decErr == nil {
-					out[i] = markdownPreviewImage{bitmap: bitmap, alt: candidate.Alt}
-				}
-				break
+	for _, reference := range markdownmedia.ImageReferences([]byte(slideSrc)) {
+		pos := sort.Search(len(doc.Blocks), func(i int) bool { return doc.Blocks[i].End >= reference.End })
+		for index := pos; index < len(doc.Blocks) && doc.Blocks[index].Start <= reference.Start; index++ {
+			block := doc.Blocks[index]
+			if block.Kind != markdown.Paragraph || block.Start > reference.Start || block.End < reference.End || block.Start < 0 || block.End > len(slideSrc) || strings.TrimSpace(slideSrc[block.Start:reference.Start]) != "" || strings.TrimSpace(slideSrc[reference.End:block.End]) != "" {
+				continue
 			}
+			bitmap, ok := previewImageBitmap(state, cur, reference.Destination)
+			if ok {
+				attrs := reference.Attributes(slideSrc)
+				image := markdownPreviewImage{bitmap: bitmap, alt: reference.Alt, ref: reference, align: attrs.Align}
+				if reference.HTML {
+					image.widthPx, image.widthPct = attrs.WidthPx, attrs.WidthPercent
+				}
+				out[index] = image
+			}
+			break
 		}
 	}
 	return out
 }
 
 func (state *model) paintPresentationOverlay(canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
+	if owner := state.media.remote; owner != nil && owner.seen != owner.version.Load() {
+		state.panels.presentation.layoutSlide = "\x00"
+		syncRemoteImageResults(state)
+	}
 	p := &state.panels.presentation
 	if !p.open || len(p.slides) == 0 {
 		return
@@ -360,22 +361,23 @@ func (state *model) paintPresentationOverlay(canvas *gfx.Canvas, theme ui.Theme,
 
 	slideSize := min(float32(22), max(float32(18), state.readingSize()*1.28))
 	lineH := slideSize * 1.62
-	if p.layoutSlide != slideSrc || p.layoutW != body.Width || p.layoutSize != slideSize || p.layoutDark != state.dark || p.layoutThm != state.preferences.ReadingTheme {
+	fonts := state.fontLayoutIdentity(canvas)
+	if p.layoutSlide != slideSrc || p.layoutW != body.Width || p.layoutSize != slideSize || p.layoutDark != state.dark || p.layoutThm != state.preferences.ReadingTheme || p.layoutFonts != fonts || p.preview.hooks.locale != string(state.effectiveLocale()) {
 		p.preview.formulas, p.preview.displayMath = parseTechnicalMarkdown(&p.parsed, slideSrc, true)
-		p.images = state.loadSlidePreviewImages(state.session.Current(), &p.parsed, slideSrc)
+		p.images = loadSlidePreviewImages(state, state.session.Current(), &p.parsed, slideSrc)
 		p.preview.night = state.dark
 		p.preview.readingTheme = state.preferences.ReadingTheme
 		p.preview.mode = readMode
 		p.preview.source = slideSrc
 		p.preview.topOffset = 0
-		p.preview.Layout(canvas, components.MarkdownStyle{
-			Size: slideSize, LineHeight: lineH, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns,
-		}, &p.parsed, body.Width, p.images, nil, nil)
+		p.preview.hooks.local, p.preview.hooks.locale = state.local, string(state.effectiveLocale())
+		p.preview.Layout(canvas, state.markdownStyle(slideSize, lineH), &p.parsed, body.Width, p.images, nil, nil)
 		p.layoutSlide = slideSrc
 		p.layoutW = body.Width
 		p.layoutSize = slideSize
 		p.layoutDark = state.dark
 		p.layoutThm = state.preferences.ReadingTheme
+		p.layoutFonts = fonts
 	}
 
 	contentH := p.preview.Height()

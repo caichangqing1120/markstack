@@ -70,8 +70,16 @@ func expandTransclusionsRec(absRoot string, rootHandle *os.Root, fromRel string,
 					key := strings.ToLower(resolved)
 					if !visited[key] {
 						if targetRaw, readErr := rootHandle.ReadFile(filepath.FromSlash(resolved)); readErr == nil && len(targetRaw) <= 512<<10 {
+							decoded, decodeErr := DecodeText(targetRaw)
+							if decodeErr != nil {
+								out.WriteString(line)
+								if idx+1 < len(lines) {
+									out.WriteByte('\n')
+								}
+								continue
+							}
 							visited[key] = true
-							clean := markdownsyntax.StripMetadata(bytes.TrimPrefix(targetRaw, utf8BOM))
+							clean := markdownsyntax.StripMetadata([]byte(decoded.Text))
 							excerpt := string(clean)
 							if spans[0].Fragment != "" {
 								if sec, foundSec := extractMarkdownHeadingSection(excerpt, spans[0].Fragment); foundSec {

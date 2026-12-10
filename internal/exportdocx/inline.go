@@ -93,7 +93,7 @@ func (line *inlineWriter) node(node *html.Node, format runFormat) {
 			line.text(alt, format)
 		} else {
 			line.flushSpace(format)
-			line.doc.draw(picture, line.width, alt)
+			line.doc.drawImage(picture, line.width, alt, docxImageAttrs(node))
 			line.started = true
 		}
 		return
@@ -174,6 +174,9 @@ func (line *inlineWriter) text(value string, format runFormat) {
 }
 
 func (line *inlineWriter) run(value string, format runFormat) {
+	if format.highlight && line.doc.theme != nil && format.color == "" {
+		format.color = "293238"
+	}
 	out := &line.doc.body
 	out.write(`<w:r>`)
 	if format.bold || format.italic || format.strike || format.code || format.link || format.underline || format.highlight || format.vertical != "" || format.color != "" {
@@ -205,7 +208,7 @@ func (line *inlineWriter) run(value string, format runFormat) {
 			out.write(`<w:u w:val="single"/>`)
 		}
 		if format.link && format.code {
-			out.write(codeShade)
+			out.write(line.doc.inlineCodeShade())
 		}
 		if format.vertical != "" {
 			fmt.Fprintf(out, `<w:vertAlign w:val="%s"/>`, format.vertical)

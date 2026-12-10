@@ -14,6 +14,8 @@ import (
 	"log"
 	"markstack/assets"
 	"markstack/internal/aiclient"
+	"markstack/internal/buildinfo"
+	"markstack/internal/i18n"
 	"markstack/internal/mcpserver"
 	"markstack/internal/session"
 	"markstack/internal/updater"
@@ -215,6 +217,7 @@ type model struct {
 	mcp                  mcpWorkspaceState
 	tags                 tagsPanel
 	systemEnglish        bool
+	systemLocale         i18n.Locale
 	updates              updatePanel
 	sidebar              bool
 	outline              bool
@@ -343,7 +346,7 @@ func newConfig(state *model) app.Config {
 		Paste: state.local("粘贴", "Paste"), SelectAll: state.local("全选", "Select All"),
 	}
 	config := app.Config{
-		Tree: &controlTree, Title: "墨栈 MarkStack", Width: 1200, Height: 780,
+		Tree: &controlTree, Title: currentWindowDocumentIdentity(state).Title, Class: buildinfo.AppID, Width: 1200, Height: 780,
 		MinWidth: 740, MinHeight: 500, Invalidator: &state.invalidator,
 		WindowMode: app.WindowCustomTitlebar, TitlebarHeight: topBarHeight,
 		Icon:     assets.WindowIcon(),
@@ -357,7 +360,11 @@ func newConfig(state *model) app.Config {
 			return app.Color{Red: float64(palette.bar.Red), Green: float64(palette.bar.Green), Blue: float64(palette.bar.Blue), Alpha: float64(palette.bar.Alpha)}
 		},
 	}
-	config.Paint = state.paint
+	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+		defer state.runtime.enterUI()()
+		state.paint(canvas, size)
+		syncNativeWindowIdentity(state)
+	}
 	config.OnWake = state.drainAsync
 	onReadOnlyText := state.runtime.uiTextHandler(state.onReadOnlyTextEvent)
 	onMarkdownText := state.runtime.uiTextHandler(state.onMarkdownSourceTextEvent)
@@ -370,6 +377,9 @@ func newConfig(state *model) app.Config {
 	onHTMLText := state.runtime.uiTextHandler(state.onHTMLTextEvent)
 	config.TextInput = func(context app.TextInputContext) *app.TextInput {
 		if state.settingsOpen {
+			if context.ID == fontPickerSearchID && state.settings.fontPicker.open {
+				return &state.settings.fontPicker.input
+			}
 			if context.ID == settingsSearchID {
 				state.settings.ensureSearch()
 				state.settings.searchInput.Editor = state.settings.search
@@ -386,6 +396,11 @@ func newConfig(state *model) app.Config {
 			}
 		}
 		switch context.ID {
+		case recentSearchID:
+			if state.persistence.recentOpen {
+				state.persistence.recentFilterInput.Editor = state.ensureRecentFilter()
+				return &state.persistence.recentFilterInput
+			}
 		case aiChatInputID:
 			if state.aiCtrl().aiChatVisible() && state.ai.aiEnabled() {
 				return state.aiCtrl().aiChatTextInput()
@@ -424,6 +439,8 @@ func newConfig(state *model) app.Config {
 				}
 				return &state.sourceInput
 			}
+		case renderedSelectionID:
+			return tableSelectionTextInput(state)
 		case searchID:
 			state.searchInput.Editor = state.search
 			return &state.searchInput
@@ -468,7 +485,7 @@ func newConfig(state *model) app.Config {
 				return &state.find.input
 			}
 		case replaceInputID:
-			if state.find.open && state.documentReplaceAvailable() {
+			if state.find.open && documentReplaceAvailable(state) {
 				state.find.replaceInput.Editor = state.find.replaceEditor
 				return &state.find.replaceInput
 			}
@@ -482,6 +499,8 @@ func newConfig(state *model) app.Config {
 				state.chrome.linkInput.Editor = state.chrome.linkEditor
 				return &state.chrome.linkInput
 			}
+		case selectionColorInputID:
+			return selectionColorTextInput(state)
 		case imageNameID:
 			if state.media.imageInspector.open && state.media.imageInspector.rename != nil {
 				state.media.imageInspector.nameInput.Editor = state.media.imageInspector.rename
@@ -550,6 +569,7 @@ func newConfig(state *model) app.Config {
 	}
 	config.OnDeactivate = func() gfx.EventResult {
 		defer state.runtime.enterUI()()
+		state.autosaveOnBlur()
 		var res gfx.EventResult
 		if state.tree.itemMenu.open {
 			ret := state.tree.itemMenu.returnFocus
@@ -564,7 +584,7 @@ func newConfig(state *model) app.Config {
 		}
 		return res
 	}
-	config.OnCloseRequest = state.requestClose
+	config.OnCloseRequest = state.requestWindowClose
 	config.OnClosed = state.shutdownBackground
 	return config
 }
@@ -580,6 +600,7 @@ func (state *model) requestClose(allow func()) {
 	state.media.imageInspector = imageInspectorState{}
 	state.imageHost.closeForm()
 	state.sync.closeForm()
+	state.closeFontPicker()
 	state.settingsOpen = false
 	state.chrome.fileMenuOpen = false
 	state.persistence.recentOpen = false
@@ -644,23 +665,23 @@ func runApp(state *model) error {
 		state.runtime.uiHandleMu.Lock()
 		state.runtime.appHandle = application
 		state.runtime.uiHandleMu.Unlock()
-		application.OnQuitRequest(state.requestClose)
+		application.OnQuitRequest(func(allow func()) { requestApplicationQuit(state, allow) })
 		application.OnOpenFile(func(path string) {
-			_ = state.dispatchUIAsync(context.Background(), func() {
-				if info, statErr := os.Stat(path); statErr == nil {
-					if info.IsDir() {
-						switchWorkspaceRoot(state, path)
-					} else {
-						state.openFile(path)
-					}
-					state.invalidator.Invalidate()
-				}
+			target := activeWindowModel(state)
+			_ = target.dispatchUIAsync(context.Background(), func() {
+				openForwardedCLIArgs(target, []string{path})
+				target.invalidator.Invalidate()
 			})
+		})
+		application.OnReopen(func() {
+			target := activeWindowModel(state)
+			_ = target.dispatchUIAsync(context.Background(), func() { reopenNativeWindow(target) })
 		})
 		state.updates.quit = application.Quit
 		var canvas gfx.Canvas
-		_, err := application.OpenWindow(newConfig(state), &canvas)
+		window, err := application.OpenWindow(newConfig(state), &canvas)
 		if err == nil {
+			bindNativeWindow(state, window)
 			stopAppearanceWatch := app.WatchSystemAppearance(func() {
 				_ = state.dispatchUIAsync(context.Background(), func() {
 					state.dark = effectiveDarkMode(state)
@@ -709,21 +730,20 @@ func runMain() error {
 	if exe, err := os.Executable(); err == nil {
 		applyPortableEnvironmentIfPresent(exe)
 	}
+	cleanupPrintPreviews()
 	state := newModel()
 	state.aux.measureStartup = measureStartup
 	state.aux.startupBegin = processStartupBegin
 	if os.Getenv("VIVA_HEADLESS") != "1" && os.Getenv("MARKSTACK_MULTI_INSTANCE") != "1" {
 		absCLIArgs := resolveAbsoluteCLIArgs(cliArgs)
-		claim, primary, siErr := singleinstance.SingleInstance("cn.markstack.desktop", absCLIArgs, func(args []string) {
-			if len(args) == 0 {
-				return
-			}
+		claim, primary, siErr := singleinstance.SingleInstanceWithOptions("cn.markstack.desktop", absCLIArgs, func(args []string) {
 			forwarded := append([]string(nil), args...)
-			_ = state.dispatchUIAsync(context.Background(), func() {
-				openForwardedCLIArgs(state, forwarded)
-				state.invalidator.Invalidate()
+			target := activeWindowModel(state)
+			_ = target.dispatchUIAsync(context.Background(), func() {
+				openForwardedCLIArgs(target, forwarded)
+				target.invalidator.Invalidate()
 			})
-		})
+		}, singleinstance.Options{AllowForeground: true})
 		if siErr == nil && !primary {
 			return nil
 		}
@@ -735,7 +755,8 @@ func runMain() error {
 		state.mode = renderedMode
 		state.focusRequest = richInputID
 	}
-	state.systemEnglish = prefersEnglish(app.PreferredLanguages())
+	state.systemLocale = i18n.Resolve(i18n.System, app.PreferredLanguages())
+	state.systemEnglish = state.systemLocale == i18n.English
 	defer func() {
 		if err := state.stopSessionManifest(); err != nil {
 			log.Printf("session manifest: %v", err)
@@ -835,6 +856,12 @@ func handlePlainSourceTextEvent(state *model, event app.TextEvent) (app.TextStat
 	if current == nil {
 		return app.TextState{}, nil
 	}
+	defer func() {
+		if err := current.SyncEncoding(); err != nil {
+			state.noteEncodingSaveFailure(current, err)
+			state.message = err.Error()
+		}
+	}()
 	if !current.Composing() && event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
 		current.Editor.Insert(current.Newline())
 		return app.TextStateOf(current.Editor), nil
@@ -847,19 +874,42 @@ func handlePlainSourceTextEvent(state *model, event app.TextEvent) (app.TextStat
 }
 
 func resolveAbsoluteCLIArgs(args []string) []string {
-	resolved := make([]string, len(args))
-	for i, arg := range args {
+	paths, newWindow := windowCLIArgs(args)
+	resolved := make([]string, 0, len(paths)+1)
+	if newWindow {
+		resolved = append(resolved, "--new-window")
+	}
+	for _, arg := range paths {
 		if abs, err := filepath.Abs(arg); err == nil {
-			resolved[i] = abs
+			resolved = append(resolved, abs)
 		} else {
-			resolved[i] = arg
+			resolved = append(resolved, arg)
 		}
 	}
 	return resolved
 }
 
-func cliArgsHasDirectory(args []string) bool {
+func windowCLIArgs(args []string) (paths []string, newWindow bool) {
+	pathsOnly := false
 	for _, arg := range args {
+		if !pathsOnly {
+			switch arg {
+			case "--":
+				pathsOnly = true
+				continue
+			case "--new-window":
+				newWindow = true
+				continue
+			}
+		}
+		paths = append(paths, arg)
+	}
+	return paths, newWindow
+}
+
+func cliArgsHasDirectory(args []string) bool {
+	paths, _ := windowCLIArgs(args)
+	for _, arg := range paths {
 		target, err := filepath.Abs(arg)
 		if err != nil {
 			continue
@@ -872,9 +922,10 @@ func cliArgsHasDirectory(args []string) bool {
 }
 
 func openStartupCLIArgs(state *model, args []string) error {
+	paths, newWindow := windowCLIArgs(args)
 	var files []string
 	var workspaceDir string
-	for _, arg := range args {
+	for _, arg := range paths {
 		target, err := filepath.Abs(arg)
 		if err != nil {
 			return err
@@ -891,7 +942,7 @@ func openStartupCLIArgs(state *model, args []string) error {
 			continue
 		}
 		// Preserve historical RequestWorkspace error for missing single target.
-		if len(args) == 1 {
+		if len(paths) == 1 {
 			workspaceDir = target
 		} else {
 			return statErr
@@ -908,21 +959,24 @@ func openStartupCLIArgs(state *model, args []string) error {
 		}
 	}
 	if len(files) > 0 {
-		if err := state.session.OpenMany(files); err != nil {
+		if _, err := state.openDocumentsFrom(files, openFromExternal); err != nil {
 			return err
 		}
-		state.resetDocumentView()
-		if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind {
-			state.mode = renderedMode
+	}
+	if newWindow {
+		if current := state.session.Current(); current.Path != "" || current.Dirty() || current.Text() != "" {
+			state.session.NewDocument()
+			state.resetDocumentView()
 		}
-		state.recordRecentFiles(files)
 	}
 	return nil
 }
 
 func openForwardedCLIArgs(state *model, args []string) {
+	state = activeWindowModel(state)
+	paths, newWindow := windowCLIArgs(args)
 	var files []string
-	for _, arg := range args {
+	for _, arg := range paths {
 		target, err := filepath.Abs(arg)
 		if err != nil {
 			continue
@@ -937,16 +991,14 @@ func openForwardedCLIArgs(state *model, args []string) {
 			files = append(files, target)
 		}
 	}
-	if len(files) == 0 || !state.prepareDocumentNavigation() {
-		return
+	if len(files) > 0 {
+		state.openDocumentsFrom(files, openFromExternal)
 	}
-	if err := state.session.OpenMany(files); err != nil {
-		state.message = err.Error()
-		return
+	if newWindow {
+		if err := state.openNewEmptyWindow(); err != nil {
+			state.message = err.Error()
+		}
+	} else {
+		reopenNativeWindow(state)
 	}
-	state.resetDocumentView()
-	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind {
-		state.mode = renderedMode
-	}
-	state.recordRecentFiles(files)
 }

@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"image"
 	"image/png"
 	"io"
 	"os"
@@ -22,6 +21,7 @@ import (
 
 	"markstack/internal/editing"
 	"markstack/internal/editorcore"
+	"markstack/internal/imagecodec"
 	"markstack/internal/imagehost"
 	mdcommand "markstack/internal/markdownedit/command"
 	"markstack/internal/session"
@@ -34,20 +34,22 @@ var (
 )
 
 type pendingImagePaste struct {
-	rendered    bool
-	document    *session.Document
-	editor      *text.Editor
-	path        string
-	source      string
-	start, end  int
-	prefix      string
-	suffix      string
-	image       []byte
-	ext         string
-	contentType string
-	remoteURL   string
-	feedback    string
-	scan        panelScan[string]
+	localCfg          imagehost.LocalConfig
+	autoLocalFallback bool
+	rendered          bool
+	document          *session.Document
+	editor            *text.Editor
+	path              string
+	source            string
+	start, end        int
+	prefix            string
+	suffix            string
+	image             []byte
+	ext               string
+	contentType       string
+	remoteURL         string
+	feedback          string
+	scan              panelScan[string]
 }
 
 func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextState, error) {
@@ -58,6 +60,10 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 	before := current.Editor.CommittedString()
 	historyTraversal := event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo)
 	defer func() {
+		if err := current.SyncEncoding(); err != nil {
+			state.noteEncodingSaveFailure(current, err)
+			state.message = err.Error()
+		}
 		if !historyTraversal && current.Editor.CommittedString() != before {
 			state.rich = renderedEditor{}
 			state.selection = renderedSelection{}
@@ -96,7 +102,7 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 				lineStart--
 			}
 			if !smartPunctBlockedInSource(before, lineStart, caretByte) {
-				res := editorcore.TransformSmartPunct(before[lineStart:caretByte], event.Text, !state.systemEnglish && state.preferences.Language != "en")
+				res := editorcore.TransformSmartPunct(before[lineStart:caretByte], event.Text, state.chineseUI())
 				if res.Matched {
 					delRunes := utf8.RuneCountInString(before[caretByte-res.DeleteBeforeBytes : caretByte])
 					if delRunes > 0 {
@@ -126,14 +132,14 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 }
 
 const (
-	maxDropImageBytes  = 8 << 20
+	maxDropImageBytes  = imagecodec.MaxBytes
 	maxDropImageDim    = 8192
 	maxDropImagePixels = 24 << 20
 )
 
 func isSupportedDropImage(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".png", ".jpg", ".jpeg", ".gif":
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg":
 		return true
 	default:
 		return false
@@ -178,6 +184,10 @@ func readMarkdownImageAsset(path string) ([]byte, string, string, error) {
 		return nil, "", "", err
 	}
 	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return nil, "", "", workspace.ErrOutsideWorkspace
+	}
 	data, err := io.ReadAll(io.LimitReader(file, maxDropImageBytes+1))
 	if err != nil {
 		return nil, "", "", err
@@ -186,15 +196,9 @@ func readMarkdownImageAsset(path string) ([]byte, string, string, error) {
 		return nil, "", "", workspace.ErrAssetTooLarge
 	}
 	alt := sanitizeMarkdownImageAlt(path)
-	if ext := strings.ToLower(filepath.Ext(path)); ext == ".webp" || ext == ".svg" {
-		return nil, "", "", image.ErrFormat
-	}
-	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	_, format, err := imagecodec.Decode(data)
 	if err != nil {
 		return nil, "", "", err
-	}
-	if !validImageDimensions(config.Width, config.Height) {
-		return nil, "", "", workspace.ErrAssetTooLarge
 	}
 	switch format {
 	case "png":
@@ -203,21 +207,10 @@ func readMarkdownImageAsset(path string) ([]byte, string, string, error) {
 		return data, alt, ".jpg", nil
 	case "gif":
 		return data, alt, ".gif", nil
-	default:
-		bitmap, _, err := image.Decode(bytes.NewReader(data))
-		if err != nil {
-			return nil, "", "", err
-		}
-		var output bytes.Buffer
-		if err := png.Encode(&output, bitmap); err != nil {
-			return nil, "", "", err
-		}
-		encoded := output.Bytes()
-		if len(encoded) > maxDropImageBytes {
-			return nil, "", "", workspace.ErrAssetTooLarge
-		}
-		return encoded, alt, ".png", nil
+	case "webp", "svg":
+		return data, alt, "." + format, nil
 	}
+	return nil, "", "", errors.New("unsupported image format")
 }
 
 func validImageDimensions(w, h int) bool {
@@ -230,6 +223,10 @@ func imageMimeForExt(ext string) string {
 		return "image/jpeg"
 	case ".gif":
 		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".svg":
+		return "image/svg+xml"
 	default:
 		return "image/png"
 	}
@@ -461,24 +458,6 @@ func smartPunctBlockedInLine(lineBefore string) bool {
 	return editorcore.IsSmartPunctBlockedInLine(lineBefore)
 }
 
-func pickMarkdownImage(document *session.Document) (string, error) {
-	if document.Path == "" {
-		return "", errors.New("请先保存 Markdown 文件，再插入图片")
-	}
-	if err := document.VerifyDisk(); err != nil {
-		return "", err
-	}
-	paths, err := app.OpenFiles(app.OpenFileOptions{Title: "插入本地图片", Filters: []app.FileFilter{{Name: "图片", Pattern: "*.png;*.jpg;*.jpeg;*.gif"}}})
-	if err != nil || len(paths) == 0 {
-		return "", err
-	}
-	data, _, ext, err := readMarkdownImageAsset(paths[0])
-	if err != nil {
-		return "", err
-	}
-	return writeLocalImageAsset(document.Path, document.SavedLocation(), data, ext)
-}
-
 func (state *model) insertDroppedMarkdownImages(paths []string, x, y float32) error {
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind {
@@ -490,7 +469,7 @@ func (state *model) insertDroppedMarkdownImages(paths []string, x, y float32) er
 	if current.Path == "" {
 		return errors.New("请先保存 Markdown 文件，再插入图片")
 	}
-	if state.imageHost.paste != nil {
+	if state.imageHost.paste != nil || state.imageHost.batch != nil {
 		return errors.New(state.local("请先处理上一次粘贴的图片", "Resolve the previous image paste first"))
 	}
 	if !state.flushCardDraft() {
@@ -503,23 +482,9 @@ func (state *model) insertDroppedMarkdownImages(paths []string, x, y float32) er
 		return err
 	}
 
-	type decodedImage struct {
-		data []byte
-		alt  string
-		name string
-		ext  string
-	}
-	decoded := make([]decodedImage, 0, len(paths))
-	for _, path := range paths {
-		data, alt, ext, err := readMarkdownImageAsset(path)
-		if err != nil {
-			return err
-		}
-		name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + ext
-		decoded = append(decoded, decodedImage{data: data, alt: alt, name: name, ext: ext})
-	}
-	if len(decoded) == 0 {
-		return errors.New("没有可插入的图片")
+	decoded, err := readImageImportItems(paths)
+	if err != nil {
+		return err
 	}
 
 	source := current.Text()
@@ -550,57 +515,7 @@ func (state *model) insertDroppedMarkdownImages(paths []string, x, y float32) er
 	if !renderedInline {
 		prefix, suffix = droppedImageBlockPadding(source, start, end, newline)
 	}
-	if cfg := state.imageHost.cfg; cfg.Mode == imagehost.ModeHTTP || cfg.Mode == imagehost.ModeS3 {
-		if len(decoded) > 1 {
-			return errors.New("云端图片上传模式下每次仅支持拖入单张图片")
-		}
-		if err := state.startImagePasteWithName(cfg, current, start, end, decoded[0].name, decoded[0].data, state.local("正在上传拖入的图片…", "Uploading dropped image…"), prefix, suffix, renderedInline); err != nil {
-			return err
-		}
-		state.message = ""
-		return nil
-	}
-
-	parts := make([]string, len(decoded))
-	for i, img := range decoded {
-		parts[i] = "![" + img.alt + "](" + localImageAssetPath(img.data, img.ext) + ")"
-	}
-	markup := prefix + strings.Join(parts, newline+newline) + suffix
-	candidate := markdownImageCommand(current, start, end, markup, renderedInline)
-	if candidate.Err != nil {
-		return candidate.Err
-	}
-	if !current.FitsSavedSize(len(source) - (end - start) + len(markup)) {
-		return errors.New("插入图片后文档超过 16 MiB")
-	}
-	for _, img := range decoded {
-		if err := writeClipboardImageAsset(current, img.data, img.ext); err != nil {
-			return err
-		}
-	}
-	if err := current.VerifyDisk(); err != nil {
-		return err
-	}
-	if err := applyMarkdownImageCommand(current, start, end, candidate); err != nil {
-		return err
-	}
-	state.rich = renderedEditor{}
-	state.table = tableEditor{}
-	state.codeBlock = codeBlockEditor{}
-	state.selection = renderedSelection{}
-	state.message = ""
-	if state.mode == renderedMode {
-		state.parseEditableMarkdown(current.Text())
-		state.focusRequest = renderedModeID
-	} else {
-		state.focusRequest = sourceID
-	}
-	if len(decoded) == 1 {
-		state.showToast("已插入图片到 assets/", "Inserted image into assets/")
-	} else {
-		state.showToast(fmt.Sprintf("已插入 %d 张图片到 assets/", len(decoded)), fmt.Sprintf("Inserted %d images into assets/", len(decoded)))
-	}
-	return nil
+	return startImageImport(state, current, start, end, decoded, prefix, suffix, renderedInline)
 }
 
 func (state *model) droppedRenderedImageOffset(source string, y float32) (int, int) {
@@ -648,7 +563,7 @@ func droppedImageBlockPadding(source string, start, end int, newline string) (st
 }
 
 func (state *model) pasteMarkdownClipboardImage(document *session.Document, start, end int, rendered ...bool) error {
-	if state.imageHost.paste != nil {
+	if state.imageHost.paste != nil || state.imageHost.batch != nil {
 		return errors.New(state.local("请先处理上一次粘贴的图片", "Resolve the previous image paste first"))
 	}
 	if err := state.verifyMarkdownImagePaste(document, start, end); err != nil {
@@ -664,6 +579,9 @@ func (state *model) pasteMarkdownClipboardImage(document *session.Document, star
 	if cfg := state.imageHost.cfg; cfg.Mode == imagehost.ModeHTTP || cfg.Mode == imagehost.ModeS3 {
 		state.startImagePaste(cfg, document, start, end, image, rendered...)
 		return nil
+	}
+	if !defaultLocalImageConfig(state.imageHost.cfg.Local) {
+		return pasteConfiguredMarkdownImage(state, document, start, end, image, ".png", len(rendered) > 0 && rendered[0], state.imageHost.cfg.Local)
 	}
 	return pasteLocalMarkdownImage(document, start, end, image, rendered...)
 }
@@ -693,7 +611,7 @@ func pasteLocalMarkdownImage(document *session.Document, start, end int, image [
 		return candidate.Err
 	}
 	if !document.FitsSavedSize(len(source) - (end - start) + len(markup)) {
-		return errors.New("插入图片后文档超过 16 MiB")
+		return fmt.Errorf("插入图片后文档超过 %d MiB", workspace.MaxDocumentSize>>20)
 	}
 	if err := writeClipboardPNGAsset(document, image); err != nil {
 		return err
@@ -719,6 +637,7 @@ func (state *model) startImagePasteWithName(cfg imagehost.Config, document *sess
 	contentType := imageMimeForExt(ext)
 	bitmap := bytes.Clone(image)
 	pending := &pendingImagePaste{
+		localCfg: cfg.Local, autoLocalFallback: cfg.AutoLocalFallback,
 		document: document, editor: document.Editor, path: document.Path,
 		rendered: len(rendered) > 0 && rendered[0],
 		source:   document.Text(), start: start, end: end, prefix: prefix, suffix: suffix, image: bitmap,
@@ -750,6 +669,9 @@ func (state *model) drainImagePaste() {
 	}
 	if result.err != nil {
 		pending.feedback = state.imageHostErrorText(result.err)
+		if pending.autoLocalFallback && pending.originalPosition(state.session.Current()) && state.mode != readMode && state.pendingCompositionFocus().IsZero() {
+			state.applyImagePaste()
+		}
 		return
 	}
 	pending.remoteURL = result.data
@@ -783,14 +705,14 @@ func (state *model) applyImagePaste() {
 		return
 	}
 	if pending.remoteURL == "" {
-		if err := pasteLocalMarkdownImageWithExt(document, start, end, pending.image, pending.ext, pending.rendered && pending.originalPosition(document)); err != nil {
+		if err := pasteConfiguredMarkdownImage(state, document, start, end, pending.image, pending.ext, pending.rendered && pending.originalPosition(document), pending.localCfg); err != nil {
 			pending.feedback = state.local("无法保存本地图片：", "Couldn't save local image: ") + err.Error()
 			return
 		}
 	} else {
 		markup := pending.prefix + "![image](<" + pending.remoteURL + ">)" + pending.suffix
 		if !document.FitsSavedSize(len(document.Text()) - (end - start) + len(markup)) {
-			pending.feedback = state.local("插入图片后文档超过 16 MiB", "Inserting the image would exceed the 16 MiB document limit")
+			pending.feedback = fmt.Sprintf(state.local("插入图片后文档超过 %d MiB", "Inserting the image would exceed the %d MiB document limit"), workspace.MaxDocumentSize>>20)
 			return
 		}
 		candidate := markdownImageCommand(document, start, end, markup, pending.rendered && pending.originalPosition(document))
@@ -817,6 +739,10 @@ func (state *model) applyImagePaste() {
 }
 
 func (state *imageHostState) clearImagePaste() {
+	if state.batch != nil {
+		state.batch.stop()
+		state.batch = nil
+	}
 	if pending := state.paste; pending != nil {
 		pending.scan.stop()
 		state.paste = nil
@@ -824,6 +750,9 @@ func (state *imageHostState) clearImagePaste() {
 }
 
 func (state *model) paintImagePasteBanner(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) ui.Rect {
+	if state.imageHost.batch != nil {
+		return paintImageImportBanner(state, canvas, theme, palette, bounds)
+	}
 	pending := state.imageHost.paste
 	if pending == nil {
 		return bounds
@@ -887,7 +816,7 @@ func pasteLocalMarkdownImageWithExt(document *session.Document, start, end int, 
 		return candidate.Err
 	}
 	if !document.FitsSavedSize(len(source) - (end - start) + len(markup)) {
-		return errors.New("插入图片后文档超过 16 MiB")
+		return fmt.Errorf("插入图片后文档超过 %d MiB", workspace.MaxDocumentSize>>20)
 	}
 	if err := writeClipboardImageAsset(document, image, ext); err != nil {
 		return err
@@ -926,7 +855,7 @@ func applyMarkdownImageCommand(d *session.Document, start, end int, r mdcommand.
 	source := d.Text()
 	next := mdcommand.Apply([]byte(source), r.Patches)
 	if !d.FitsSavedSize(len(next)) {
-		return errors.New("插入图片后文档超过 16 MiB")
+		return fmt.Errorf("插入图片后文档超过 %d MiB", workspace.MaxDocumentSize>>20)
 	}
 	patches := make([]session.Patch, len(r.Patches))
 	for i, p := range r.Patches {

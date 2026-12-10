@@ -13,6 +13,7 @@ import (
 )
 
 type previewCell struct {
+	sourceCell     markdownedit.Cell
 	document       markdown.Document
 	view           components.MarkdownView
 	align          markdown.Align
@@ -28,10 +29,14 @@ type previewTable struct {
 	columns     []float32
 	rows        []float32
 	width, size float32
+	face        gfx.FontFace
+	codeFace    gfx.MonoFace
+	codeSize    float32
 }
 
 func (table *previewTable) layout(view *previewView, canvas *gfx.Canvas, style components.MarkdownStyle, document *markdown.Document, block *markdown.Block, width float32, pinned []float32) float32 {
 	table.size = style.Size
+	table.face, table.codeFace, table.codeSize = style.Face, style.MonoFace, style.CodeSize
 	cells := document.Cells(block)
 	var literal []markdownedit.Cell
 	startIdx := sort.Search(len(view.sourceBlocks), func(i int) bool { return view.sourceBlocks[i].Start >= block.Start })
@@ -51,6 +56,15 @@ func (table *previewTable) layout(view *previewView, canvas *gfx.Canvas, style c
 	for index, source := range cells {
 		cell := &table.cells[index]
 		spans := document.CellSpans(source)
+		cell.sourceCell = markdownedit.Cell{}
+		if index < len(literal) && literal[index].Editable {
+			cell.sourceCell = literal[index]
+			for i := range spans {
+				if spans[i].Image != "" && spans[i].Text == "" {
+					spans[i].Text = "\ufffc"
+				}
+			}
+		}
 		cell.literalLines = nil
 		cell.lineHeight = style.LineHeight
 		if index < len(literal) && literal[index].Editable && strings.Contains(literal[index].Visible, "\n") {
@@ -74,11 +88,11 @@ func (table *previewTable) layout(view *previewView, canvas *gfx.Canvas, style c
 			weight = gfx.WeightSemibold
 		}
 		column := index % block.Columns
-		measure := canvas.TextWidthWeight(plain.String(), style.Size, weight)
+		measure := canvas.TextWidthStyle(plain.String(), gfx.TextStyle{Size: style.Size, Weight: weight, Face: style.Face})
 		if cell.literalLines != nil {
 			measure = 0
 			for _, line := range cell.literalLines {
-				measure = max(measure, canvas.TextWidthWeight(line, style.Size, weight))
+				measure = max(measure, canvas.TextWidthStyle(line, gfx.TextStyle{Size: style.Size, Weight: weight, Face: style.Face}))
 			}
 		}
 		table.columns[column] = max(table.columns[column], max(64, measure+30))
@@ -89,6 +103,10 @@ func (table *previewTable) layout(view *previewView, canvas *gfx.Canvas, style c
 	}
 	if len(pinned) == len(table.columns) && len(pinned) > 0 {
 		copy(table.columns, pinned)
+	} else if view.equalTableColumns {
+		for index := range table.columns {
+			table.columns[index] = max(66, width/float32(block.Columns))
+		}
 	} else if total > width {
 		remaining, free := width, block.Columns
 		fixed := make([]bool, block.Columns)
@@ -123,7 +141,7 @@ func (table *previewTable) layout(view *previewView, canvas *gfx.Canvas, style c
 	for index := range table.cells {
 		cell := &table.cells[index]
 		cellWidth := max(40, table.columns[index%block.Columns]-26)
-		height := cell.view.Layout(canvas, components.MarkdownStyle{Size: style.Size, LineHeight: style.LineHeight, MonoFace: style.MonoFace}, &cell.document, cellWidth)
+		height := cell.view.Layout(canvas, components.MarkdownStyle{Size: style.Size, LineHeight: style.LineHeight, Face: style.Face, CodeSize: style.CodeSize, MonoFace: style.MonoFace, TabWidth: style.TabWidth}, &cell.document, cellWidth)
 		spans := document.CellSpans(cells[index])
 		var technicalHeight float32
 		if cell.literalLines != nil {
@@ -170,8 +188,12 @@ func (table *previewTable) readingText() string {
 				value.WriteByte('\t')
 			}
 		}
-		cell := &table.cells[index].view
-		value.WriteString(cell.SelectedText(base.TextRange{Focus: cell.TextLen()}))
+		cell := &table.cells[index]
+		if cell.sourceCell.Editable {
+			value.WriteString(cell.sourceCell.Visible)
+		} else {
+			value.WriteString(cell.view.SelectedText(base.TextRange{Focus: cell.view.TextLen()}))
+		}
 	}
 	return value.String()
 }
@@ -201,7 +223,7 @@ func (table *previewTable) paintFindMatch(canvas *gfx.Canvas, paint components.M
 	paint.Base += cell.base
 	paint.Selection = base.TextRange{Anchor: match.cellStart, Focus: end}
 	if cell.literalLines != nil {
-		cell.paintLiteral(canvas, paint, table.size, row == 0, width-26)
+		cell.paintLiteral(canvas, paint, table.size, table.face, row == 0, width-26)
 		return
 	}
 	if len(cell.technical) > 0 {
@@ -217,7 +239,7 @@ func (table *previewTable) paintFindMatch(canvas *gfx.Canvas, paint components.M
 		}
 		for _, block := range cell.document.Blocks {
 			for _, span := range cell.document.Spans(&block) {
-				textWidth += canvas.TextWidthWeight(span.Text, table.size, weight)
+				textWidth += canvas.TextWidthStyle(span.Text, table.spanStyle(span, weight))
 			}
 		}
 		paint.X += tableTextInset(cell.align, width, textWidth)
@@ -225,7 +247,7 @@ func (table *previewTable) paintFindMatch(canvas *gfx.Canvas, paint components.M
 	cell.view.Paint(canvas, paint)
 }
 
-func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPaint, skip int, appearance markdownAppearance, linkOffset int, selected bool) {
+func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPaint, skip int, appearance markdownAppearance, linkOffset int, selected bool, charactersOnly ...bool) {
 	var totalHeight float32
 	for _, h := range table.rows {
 		totalHeight += h
@@ -234,7 +256,7 @@ func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPa
 		return
 	}
 	fullSelection := false
-	if selected {
+	if selected && !(len(charactersOnly) > 0 && charactersOnly[0]) {
 		visibleLength := table.visibleLength()
 		fullSelection = paint.Selection.Anchor == 0 && paint.Selection.Focus >= visibleLength && visibleLength > 0
 	}
@@ -303,7 +325,7 @@ func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPa
 				part.Selection = base.TextRange{Anchor: max(0, paint.Selection.Anchor-cellStart), Focus: min(cellLength, paint.Selection.Focus-cellStart)}
 			}
 			if cell.literalLines != nil {
-				cell.paintLiteral(canvas, part, table.size, row == 0, width-26)
+				cell.paintLiteral(canvas, part, table.size, table.face, row == 0, width-26)
 				offsetX += width
 				continue
 			}
@@ -321,7 +343,7 @@ func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPa
 				}
 				for _, block := range cell.document.Blocks {
 					for _, span := range cell.document.Spans(&block) {
-						cellWidth += canvas.TextWidthWeight(span.Text, table.size, weight)
+						cellWidth += canvas.TextWidthStyle(span.Text, table.spanStyle(span, weight))
 					}
 				}
 				part.X += tableTextInset(cell.align, width, cellWidth)
@@ -344,14 +366,17 @@ func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPa
 }
 
 func (cell *previewCell) textLen() int {
+	if cell.sourceCell.Editable {
+		return len(cell.sourceCell.Visible)
+	}
 	if cell.literalLines != nil {
 		return len(strings.Join(cell.literalLines, "\n"))
 	}
 	return cell.view.TextLen()
 }
 
-func (cell *previewCell) paintLiteral(canvas *gfx.Canvas, paint components.MarkdownPaint, size float32, header bool, width float32) {
-	style := gfx.TextStyle{Size: size, Color: paint.Look.Text}
+func (cell *previewCell) paintLiteral(canvas *gfx.Canvas, paint components.MarkdownPaint, size float32, face gfx.FontFace, header bool, width float32) {
+	style := gfx.TextStyle{Size: size, Color: paint.Look.Text, Face: face}
 	if header {
 		style.Weight = gfx.WeightSemibold
 	}
@@ -374,6 +399,19 @@ func (cell *previewCell) paintLiteral(canvas *gfx.Canvas, paint components.Markd
 		canvas.LabelAligned(line, band, style, alignment)
 		start += len(line) + 1
 	}
+}
+
+func (table *previewTable) spanStyle(span markdown.Span, weight float32) gfx.TextStyle {
+	style := renderedSpanStyle(span, table.size, table.face)
+	style.Weight = max(style.Weight, weight)
+	if span.Style&markdown.Mono != 0 {
+		style.Mono, style.MonoFace = true, table.codeFace
+		style.Size = max(table.size-1, 9)
+		if table.codeSize != 0 {
+			style.Size = table.codeSize
+		}
+	}
+	return style
 }
 
 func tableTextInset(align markdown.Align, width, textWidth float32) float32 {
@@ -483,6 +521,6 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 		state.preview.inlineSource = ""
 		state.preview.sourceInlines = nil
 	}
-	state.preview.updateLocalBlockLayout(canvas, components.MarkdownStyle{Size: readingSize, LineHeight: bodyLineHeight, MonoFace: markdownCodeFace, Highlight: markdownCodeRuns}, &state.parsed, ri, width, state.media.markdownBlocks, state.media.markdownInlineBlocks, source)
+	state.preview.updateLocalBlockLayout(canvas, state.markdownStyle(readingSize, bodyLineHeight), &state.parsed, ri, width, state.media.markdownBlocks, state.media.markdownInlineBlocks, source)
 	return true
 }

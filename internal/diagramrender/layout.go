@@ -134,6 +134,16 @@ func Layout(source string, measure vectorrender.Measure) (vectorrender.Scene, er
 		return layoutMindmapDiagram(source, measure)
 	case firstLine == "gantt":
 		return layoutGanttDiagram(lines, measure)
+	case firstLine == "timeline":
+		return layoutTimelineDiagram(lines, measure)
+	case firstLine == "journey":
+		return layoutJourneyDiagram(lines, measure)
+	case firstLine == "quadrantChart":
+		return layoutQuadrantDiagram(lines, measure)
+	case firstLine == "gitGraph" || strings.HasPrefix(firstLine, "gitGraph "):
+		return layoutGitGraph(lines, measure)
+	case firstLine == "xychart-beta" || firstLine == "xychart" || strings.HasPrefix(firstLine, "xychart-beta ") || strings.HasPrefix(firstLine, "xychart "):
+		return layoutXYChart(lines, measure)
 	}
 	header := strings.Fields(firstLine)
 	if len(header) != 2 || (header[0] != "flowchart" && header[0] != "graph") {

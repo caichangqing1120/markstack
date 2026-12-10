@@ -58,7 +58,7 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 	state.chrome.fileMenuOpen = false
 	state.syncRendered(current)
 	state.syncCodeBlock(current)
-	state.syncTableCell(current)
+	syncTableCell(state, current)
 	eventCommand := app.TextEvent{Kind: app.TextCommandEvent, Command: command}
 	var err error
 	switch {
@@ -162,7 +162,7 @@ func (state *model) revealRenderedHistoryTarget(canvas *gfx.Canvas, theme ui.The
 		var view components.CodeEditor
 		view.Paint(&measure, theme, ui.Rect{Y: codeHeaderHeight, Width: width, Height: state.preview.blocks[index].height - codeHeaderHeight}, components.CodeEditorSnapshot{
 			Value: state.codeBlock.input.String(), Caret: byteOffsetOfRune(state.codeBlock.input.String(), state.codeBlock.input.Caret()),
-			Focused: true, ShowCaret: true, Wrap: true, FontSize: state.readingSize() - 1, MonoFace: markdownCodeFace,
+			Focused: true, ShowCaret: true, Wrap: true, FontSize: state.codeSize(), MonoFace: state.codeFace(),
 		})
 		if caret, ok := view.CaretBounds(); ok {
 			top, height = top+caret.Y, caret.Height

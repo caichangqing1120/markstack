@@ -49,7 +49,7 @@ func TestRenderedContextCutHintOnlyForUnsafeSelection(t *testing.T) {
 			}
 			if test.wantHint != "" {
 				driver.SetClipboard("sentinel")
-				if result := state.performRenderedContextAction(state.renderedContext, renderedContextCut); result.ClipboardText != "" {
+				if result := performRenderedContextAction(state, state.renderedContext, renderedContextCut); result.ClipboardText != "" {
 					t.Fatalf("unsafe Cut copied %q", result.ClipboardText)
 				}
 				if state.session.Current().Text() != test.source || state.mode != renderedMode || driver.Clipboard() != "sentinel" {

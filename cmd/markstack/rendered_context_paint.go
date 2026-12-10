@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/icons"
+	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/markdownsyntax"
@@ -48,7 +49,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	} else if _, cell := context.target.In(renderedTableCells); cell {
 		copyLabel = state.local("复制单元格", "Copy cell")
 	}
-	canCopy, canCut, canPaste := state.renderedContextActions(context.target)
+	canCopy, canCut, canPaste := renderedContextActions(state, context.target)
 	items := make([]components.ContextMenuItem, 0, 4)
 	if canCopy || canCut || context.selection.Start != context.selection.End {
 		cutItem := components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCut), Label: state.local("剪切", "Cut"), Icon: icons.Scissors, Shortcut: shortcutLabel("X"), Disabled: !canCut}
@@ -63,6 +64,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	items = append(items,
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPaste), Label: state.local("粘贴", "Paste"), Icon: icons.ClipboardPaste, Shortcut: shortcutLabel("V"), Disabled: !canPaste},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMarkdown), Label: state.local("粘贴为 Markdown", "Paste as Markdown"), Icon: icons.FileInput, Disabled: !canPaste},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPastePlain), Label: state.local("粘贴纯文本", "Paste as Plain Text"), Icon: icons.ClipboardPaste, Shortcut: state.keybindingLabel(keybindings.PastePlain), Disabled: !canPaste || !canPasteClipboardPlain(state)},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextSelectAll), Label: state.local("全选", "Select All"), Icon: icons.TextSelect, Shortcut: shortcutLabel("A")},
 	)
 	paragraphItem := components.ContextMenuItem{
@@ -333,14 +335,14 @@ func (state *model) renderedContextParagraphCandidate(menu renderedContextMenu) 
 		state.rich.virtual && !state.rich.virtualBlock.literal && state.rich.input != nil {
 		return true
 	}
-	_, ok := state.contextBlockCommandSelection(menu)
+	_, ok := contextBlockCommandSelection(state, menu)
 	return ok
 }
 
 func (state *model) renderedContextCanTable(menu renderedContextMenu) bool {
 	current := state.session.Current()
 	return menu.target == tableInputID && state.renderedContextMatches(menu) && current != nil && !current.ReadOnly() &&
-		state.table.structured && state.activeTableRowVisible() && state.pendingFormatCompositionFocus().IsZero()
+		state.table.structured && activeTableRowVisible(state) && state.pendingFormatCompositionFocus().IsZero()
 }
 
 func (state *model) performRenderedContextTable(menu renderedContextMenu, index int) gfx.EventResult {
@@ -348,7 +350,7 @@ func (state *model) performRenderedContextTable(menu renderedContextMenu, index 
 	if index < 0 || index > int(markdownedit.TableAppendAvgRow) || !state.renderedContextCanTable(menu) {
 		return result
 	}
-	return state.applyTableAction(markdownedit.TableAction(index), false)
+	return applyTableAction(state, markdownedit.TableAction(index), false)
 }
 
 func (state *model) paintRenderedTableSubmenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
@@ -368,8 +370,8 @@ func (state *model) paintRenderedTableSubmenu(canvas *gfx.Canvas, theme ui.Theme
 	items := make([]components.ContextMenuItem, 0, len(tableSubActions))
 	for _, action := range tableSubActions {
 		item := components.ContextMenuItem{
-			ID: renderedContextTableItems.At(int(action)), Label: state.tableActionLabel(action),
-			Hint: state.tableActionHint(action), Shortcut: state.tableActionShortcut(action),
+			ID: renderedContextTableItems.At(int(action)), Label: tableActionLabel(state, action),
+			Hint: tableActionHint(state, action), Shortcut: tableActionShortcut(state, action),
 		}
 		switch action {
 		case markdownedit.AlignLeft, markdownedit.AlignCenter, markdownedit.AlignRight:
@@ -486,7 +488,7 @@ func (state *model) renderedContextCanParagraph(menu renderedContextMenu) bool {
 	if menu.target == richInputID && state.rich.active && state.rich.virtual && !state.rich.virtualBlock.literal {
 		return true
 	}
-	sel, ok := state.contextBlockCommandSelection(menu)
+	sel, ok := contextBlockCommandSelection(state, menu)
 	if !ok {
 		return false
 	}
@@ -518,7 +520,7 @@ func (state *model) performRenderedContextParagraph(context renderedContextMenu,
 		return result
 	}
 	if renderedCommandBlockKind {
-		sel, ok := state.contextBlockCommandSelection(context)
+		sel, ok := contextBlockCommandSelection(state, context)
 		if !ok {
 			return result
 		}
@@ -535,7 +537,7 @@ func (state *model) performRenderedContextParagraph(context renderedContextMenu,
 		case action == cmdTask:
 			kind, level = markdownedit.ListItem, 2
 		}
-		return state.applyMarkdownCommand(sel, command.SetBlockKind([]byte(state.session.Current().Text()), sel, kind, level, state.session.Current().Newline()))
+		return applyMarkdownCommandWithSelection(state, sel, command.SetBlockKind([]byte(state.session.Current().Text()), sel, kind, level, state.session.Current().Newline()), false)
 	}
 
 	return result

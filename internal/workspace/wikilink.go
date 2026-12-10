@@ -126,7 +126,11 @@ func MatchWikilinkCandidates(relPaths []string, query string, readFile func(relP
 			if err != nil {
 				continue
 			}
-			for _, heading := range ExtractHeadings(string(raw)) {
+			decoded, err := DecodeText(raw)
+			if err != nil {
+				continue
+			}
+			for _, heading := range ExtractHeadings(decoded.Text) {
 				if headQ != "" && wikiScore(headQ, heading) < 0 {
 					continue
 				}

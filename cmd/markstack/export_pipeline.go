@@ -64,12 +64,29 @@ func runDocumentExport(state *model, pick func(app.SaveFileOptions) (string, err
 	if spec.expandBibTeX {
 		source = state.expandWorkspaceBibTeXForExport(current, source)
 	}
+	projected, mediaLoad, err := prepareExportMedia(state, current, source)
+	if err != nil {
+		showFeedback(state, feedbackError, err.Error(), err.Error())
+		return
+	}
+	source = projected
+	if spec.useVaultAssets {
+		loadImage = mediaLoad
+	} else {
+		originalLoad := loadImage
+		loadImage = func(relative string) ([]byte, error) {
+			if strings.HasPrefix(relative, "__markstack_media__/") {
+				return mediaLoad(relative)
+			}
+			return originalLoad(relative)
+		}
+	}
 	data, msgSuffix, err := spec.render(current, source, loadImage)
 	if err != nil {
 		msg := err.Error()
 		state.message = msg
 		if spec.toastRenderErr {
-			state.showToast(msg, msg)
+			showFeedback(state, feedbackError, msg, msg)
 		}
 		return
 	}
@@ -98,12 +115,12 @@ func runDocumentExport(state *model, pick func(app.SaveFileOptions) (string, err
 			errText = state.local("无法覆盖该导出目标（目标不是普通文件或为符号链接）", "Cannot overwrite export target (not a regular file or is a symlink)")
 		}
 		state.message = errText
-		state.showToast(errText, errText)
+		showFeedback(state, feedbackError, errText, errText)
 		return
 	}
 	if spec.onSuccess != nil {
 		spec.onSuccess()
 	}
 	state.message = spec.successPrefix + filepath.Base(path) + msgSuffix
-	state.showToast(spec.toastZH, spec.toastEN)
+	showFeedback(state, feedbackSuccess, spec.toastZH, spec.toastEN)
 }

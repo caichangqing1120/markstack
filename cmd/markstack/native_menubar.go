@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"runtime"
 
 	"github.com/vivaui/viva/app"
@@ -26,9 +27,12 @@ type nativeMenuKey struct {
 	focus          bool
 	zen            bool
 	canSave        bool
+	canRetryBackup bool
+	canPastePlain  bool
 	canExport      bool
 	workspaceRoot  string
 	canFormat      bool
+	canColor       bool
 	canEditTable   bool
 	canRendered    bool
 	canSplit       bool
@@ -67,7 +71,7 @@ func (m menuBarController) currentNativeMenuKey() nativeMenuKey {
 		_, _, canEditTable = reg.formatTableCell(state.formatContext())
 	}
 	return nativeMenuKey{
-		lang:           state.local("zh", "en"),
+		lang:           string(state.effectiveLocale()),
 		dark:           effectiveDarkMode(state),
 		appearanceMode: state.preferences.AppearanceMode,
 		readingTheme:   canonicalThemeKey(state.preferences.ReadingTheme),
@@ -82,9 +86,12 @@ func (m menuBarController) currentNativeMenuKey() nativeMenuKey {
 		focus:          state.preferences.FocusMode,
 		zen:            state.zen.active,
 		canSave:        reg.canSave(),
+		canRetryBackup: reg.enabled(cmdIDFileRetryBackup),
+		canPastePlain:  reg.canPastePlain(),
 		canExport:      reg.canExport(),
 		workspaceRoot:  state.session.Root,
 		canFormat:      canFormat,
+		canColor:       reg.canColorSelection(),
 		canEditTable:   canEditTable,
 		canRendered:    reg.canUseViewMode(renderedMode),
 		canSplit:       reg.canUseViewMode(splitMode),
@@ -121,6 +128,7 @@ func (m menuBarController) syncNativeMenuBar() {
 	if target == nil {
 		return
 	}
+	syncDesktopActions(target)
 	nativeApp := target.chrome.nativeApp
 	if nativeApp == nil {
 		nativeApp = state.chrome.nativeApp
@@ -154,7 +162,7 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 		for _, tpl := range customTemplates {
 			tCopy := tpl
 			templateItems = append(templateItems, app.MenuBarItem{
-				Title:    local("工作区模板："+tCopy.Name, "Workspace Template: "+tCopy.Name),
+				Title:    fmt.Sprintf(local("工作区模板：%s", "Workspace Template: %s"), tCopy.Name),
 				OnSelect: reg.runNativeAction(func(ar commandRegistry) { ar.state.newFromWorkspaceTemplate(tCopy) }),
 			})
 		}
@@ -166,6 +174,7 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 		richStyleSub = append(richStyleSub, reg.nativeItem(s.id))
 	}
 	exportSub := []app.MenuBarItem{
+		reg.nativeItemDisabled(cmdIDFilePrintPreview, !key.canExport),
 		reg.nativeItemDisabled(cmdIDFileExportPDF, !key.canExport),
 		reg.nativeItemDisabled(cmdIDFileExportDOCX, !key.canExport),
 		reg.nativeItem(cmdIDFileManuscriptBinder),
@@ -190,6 +199,7 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 		Title: local(topMenuSpecs[0].zh, topMenuSpecs[0].en),
 		Items: []app.MenuBarItem{
 			reg.nativeItem(cmdIDFileNew),
+			reg.nativeItem(cmdIDFileNewWindow),
 			reg.nativeItem(cmdIDFileDailyNote),
 			{Title: local("从模板新建", "New from Template"), Submenu: templateItems},
 			sep,
@@ -198,6 +208,8 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 			reg.nativeItem(cmdIDFileOpen),
 			reg.nativeItem(cmdIDFileOpenRecent),
 			reg.nativeItem(cmdIDFileLocalHistory),
+			reg.nativeItem(cmdIDFileEncoding),
+			reg.nativeItem(cmdIDFileRetryBackup),
 			sep,
 			reg.nativeItemDisabled(cmdIDFileSave, !key.canSave),
 			reg.nativeItemDisabled(cmdIDFileSaveAs, !key.canSave),
@@ -283,12 +295,16 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 			fmtItem(cmdIDFormatInlineCode),
 			fmtItem(cmdIDFormatInlineMath),
 			fmtItem(cmdIDFormatHighlight),
+			reg.nativeItemDisabled(cmdIDFormatForegroundColor, !key.canColor),
+			reg.nativeItemDisabled(cmdIDFormatBackgroundColor, !key.canColor),
+			reg.nativeItemDisabled(cmdIDFormatClearColors, !key.canColor),
 			fmtItem(cmdIDFormatSuperscript),
 			fmtItem(cmdIDFormatSubscript),
 			sep,
 			fmtItem(cmdIDFormatLink),
 			fmtItem(cmdIDFormatImage),
 			fmtItem(cmdIDFormatPasteAsMarkdown),
+			reg.nativeItemDisabled(cmdIDFormatPastePlain, !key.canPastePlain),
 			sep,
 			fmtItem(cmdIDFormatClear),
 		},

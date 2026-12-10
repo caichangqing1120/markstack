@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"markstack/internal/sysproxy"
 )
 
 func ValidateEndpointURL(raw string, allowLoopbackHTTP bool) (*url.URL, bool, error) {
@@ -71,12 +73,23 @@ func newSafeHTTPClientWith(
 	lookup func(context.Context, string) ([]net.IPAddr, error),
 	dial func(context.Context, string, string) (net.Conn, error),
 ) (*http.Client, error) {
-	initial, _, err := ValidateEndpointURL(rawURL, allowLoopbackHTTP)
+	return newSafeHTTPClientWithPolicy(clientTimeout, headerTimeout, rawURL, allowLoopbackHTTP, lookup, dial, ValidateEndpointURL)
+}
+
+func newSafeHTTPClientWithPolicy(
+	clientTimeout, headerTimeout time.Duration,
+	rawURL string,
+	allowLoopbackHTTP bool,
+	lookup func(context.Context, string) ([]net.IPAddr, error),
+	dial func(context.Context, string, string) (net.Conn, error),
+	validateURL func(string, bool) (*url.URL, bool, error),
+) (*http.Client, error) {
+	initial, _, err := validateURL(rawURL, allowLoopbackHTTP)
 	if err != nil {
 		return nil, err
 	}
 	checkURL := func(target *url.URL) error {
-		parsed, _, err := ValidateEndpointURL(target.String(), allowLoopbackHTTP)
+		parsed, _, err := validateURL(target.String(), allowLoopbackHTTP)
 		if err != nil {
 			return err
 		}
@@ -104,7 +117,20 @@ func newSafeHTTPClientWith(
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			ctx, cancel := context.WithTimeout(ctx, dialTimeout)
 			defer cancel()
-			return guardedDial(ctx, network, address, lookup, dial)
+			if explicitLoopback(initial.Hostname()) {
+				return guardedDial(ctx, network, address, lookup, dial)
+			}
+			proxyURL, err := sysproxy.FromEnvironmentOrSystem(&http.Request{URL: initial})
+			if err != nil {
+				return nil, err
+			}
+			if proxyURL == nil {
+				return guardedDial(ctx, network, address, lookup, dial)
+			}
+			// Validate the target first, then tunnel its pinned IP; the proxy never resolves it.
+			return guardedDial(ctx, network, address, lookup, func(ctx context.Context, _, target string) (net.Conn, error) {
+				return dialProxy(ctx, proxyURL, target, dial)
+			})
 		},
 		TLSClientConfig:        &tls.Config{ServerName: initial.Hostname(), MinVersion: tls.VersionTLS12},
 		ForceAttemptHTTP2:      true,
@@ -184,7 +210,7 @@ func guardedDial(ctx context.Context, network, address string, lookup func(conte
 }
 
 var (
-	credentialHeader = regexp.MustCompile(`(?i)\b(?:x-api-key|api[-_ ]?key|(?:proxy-)?authorization)\b["']?[\t ]*[:=][\t ]*(?:"(?:\\.|[^"\\])*"|'[^'\r\n]*'|(?:bearer|basic)[\t ]+[^\s,;\]}"]+|[^\s,;\]}"]+)`)
+	credentialHeader = regexp.MustCompile(`(?i)\b(?:x-api-key|x-goog-api-key|api[-_ ]?key|(?:proxy-)?authorization)\b["']?[\t ]*[:=][\t ]*(?:"(?:\\.|[^"\\])*"|'[^'\r\n]*'|(?:bearer|basic)[\t ]+[^\s,;\]}"]+|[^\s,;\]}"]+)`)
 	bearerFragment   = regexp.MustCompile(`(?i)\bbearer[\t ]+[^\s,;\]}"]+`)
 )
 

@@ -133,7 +133,7 @@ func (state *model) activateCodeBlock(index int) gfx.EventResult {
 func (state *model) refuseCodeBlockInput(beforeSelection *text.Range) {
 	// Rejected candidate never enters the source history. Keep its literal text
 	// in the card until the user fixes or explicitly discards the draft.
-	state.message = "此输入会改变卡片边界；原文未改，输入已保留在卡片中，按 Esc 放弃本次草稿"
+	state.message = state.local("此输入会改变卡片边界；原文未改，输入已保留在卡片中，按 Esc 放弃本次草稿", "This input would change the card boundary. The source is unchanged and the input stays in the card; press Esc to discard this draft")
 	state.focusRequest = codeInputID
 	state.invalidator.Invalidate()
 }
@@ -290,7 +290,7 @@ func (state *model) applyCodeLanguage(apply bool, language string) gfx.EventResu
 	}
 	patch, err := markdownedit.PatchFenceLanguage([]byte(code.source), code.block, language)
 	if err != nil {
-		state.message = "无效的代码语言标识"
+		state.message = state.local("无效的代码语言标识", "Invalid code language identifier")
 		result.Focus = codeLanguageInputID
 		return result
 	}
@@ -338,7 +338,7 @@ func (state *model) copyCode(index int) gfx.EventResult {
 	if err := app.SetClipboardText(value); err != nil {
 		state.message = err.Error()
 	} else {
-		state.message = "已复制代码"
+		state.message = state.local("已复制代码", "Code copied")
 		current := state.session.Current()
 		state.codeCopy = codeCopyFeedback{documentID: current.ID, copiedBlockIndex: index, source: current.Text()}
 		state.showToast("已复制代码块", "Copied code block")
@@ -544,6 +544,7 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 			anchor = field
 		}
 	}
+	state.paintTechnicalViewportControls(canvas, theme, palette, clip)
 	state.paintCodeLanguagePopover(canvas, theme, palette, anchor, clip)
 }
 

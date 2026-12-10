@@ -215,24 +215,37 @@ func TestMarkdownRawHTMLStaysInert(t *testing.T) {
 }
 
 func TestM14MarkdownCalloutsInlineAndMetadata(t *testing.T) {
+	var imageData bytes.Buffer
+	if err := png.Encode(&imageData, image.NewNRGBA(image.Rect(0, 0, 8, 4))); err != nil {
+		t.Fatal(err)
+	}
 	source := []byte("\ufeff---\r\ntitle: HiddenMetadata\r\n---\r\n# Visible\r\n\r\n" +
 		"> [!NOTE] Custom <b>\n> ==Highlight== <u>Underline</u> ~Sub~ ^Super^ <sub>TagSub</sub> <sup>TagSuper</sup> ~~Strike~~\n\n" +
 		"> [!TIP]\n> Tip body\n\n> [!IMPORTANT]\n> Important body\n\n> [!WARNING]\n> Warning body\n\n> [!CAUTION]\n> Caution body\n\n" +
-		`<u onclick="example()">Raw</u><img src="local.png"><script>example()</script>`)
+		`<u onclick="example()">Raw</u><img src="local.png" alt="Safe"><img src="unsafe.png" onclick="example()"><script>example()<img src="script.png"></script>` +
+		"\n\n```html\n<img src=\"fenced.png\">\n```\n")
+	loads := map[string]int{}
 	data, err := RenderMarkdown(source, func(path string) ([]byte, error) {
-		t.Fatalf("raw image accessed: %s", path)
-		return nil, nil
+		loads[path]++
+		if path != "local.png" {
+			t.Fatalf("unsafe or fenced image accessed: %s", path)
+		}
+		return imageData.Bytes(), nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	part := readParts(t, data)["word/document.xml"]
+	parts := readParts(t, data)
+	part := parts["word/document.xml"]
 	requireXML(t, part, `NOTE 提示 · Custom &lt;b&gt;`, `TIP 技巧`, `IMPORTANT 重要`, `WARNING 警告`, `CAUTION 注意`,
 		`<w:left w:val="single"`, `<w:color w:val="1E5FA6"/>`, `<w:color w:val="1A7344"/>`, `<w:color w:val="7142A4"/>`,
 		`<w:color w:val="8E580A"/>`, `<w:color w:val="AE3037"/>`, `<w:ind w:left="360"/>`,
 		`<w:u w:val="single"/>`, `<w:highlight w:val="yellow"/>`, `<w:vertAlign w:val="subscript"/>`,
 		`<w:vertAlign w:val="superscript"/>`, `<w:strike/>`, `TagSub`, `TagSuper`, `Visible`, `Raw`, `&lt;script&gt;`)
-	if bytes.Contains(part, []byte("HiddenMetadata")) || bytes.Contains(part, []byte("<w:drawing>")) || bytes.Count(part, []byte(`<w:u w:val="single"/>`)) != 1 {
+	if !reflect.DeepEqual(loads, map[string]int{"local.png": 1}) || bytes.Count(part, []byte("<w:drawing>")) != 1 || !bytes.Equal(parts["word/media/image1.png"], imageData.Bytes()) {
+		t.Fatalf("safe image was not embedded exactly once: loads=%v document=%s", loads, part)
+	}
+	if bytes.Contains(part, []byte("HiddenMetadata")) || bytes.Count(part, []byte(`<w:u w:val="single"/>`)) != 1 {
 		t.Fatalf("unsafe or unexpected markup: %s", part)
 	}
 }

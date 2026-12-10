@@ -80,7 +80,10 @@ func (state *model) paintHTMLActiveBlock(canvas *gfx.Canvas, palette colors, blo
 	v.wrapCanvas = canvas
 	for _, run := range htmlStyleRuns(*block, value) {
 		l := run.leaf
-		style := gfx.TextStyle{Size: size, Color: palette.ink, Italic: l.Italic, Mono: l.Mono}
+		style := gfx.TextStyle{Size: size, Color: palette.ink, Italic: l.Italic, Mono: l.Mono, Face: state.bodyFace(), MonoFace: state.codeFace(gfx.MonoSystem)}
+		if l.Mono && state.preferences.CodeSize != 0 {
+			style.Size = state.codeSize()
+		}
 		if l.Bold || block.Kind == richedit.Heading {
 			style.Weight = gfx.WeightSemibold
 		}
@@ -107,7 +110,7 @@ func (state *model) paintHTMLActiveBlock(canvas *gfx.Canvas, palette colors, blo
 			} else {
 				canvas.Label("▧", r, style)
 			}
-			canvas.HitWithOptions(htmlImages.At(flat), r, "选择 HTML 图片", gfx.HitOptions{Role: gfx.RoleButton})
+			canvas.HitWithOptions(htmlImages.At(flat), r, state.local("选择 HTML 图片", "Select HTML image"), gfx.HitOptions{Role: gfx.RoleButton})
 			v.segments = append(v.segments, htmlTextSegment{start: run.start, end: run.end, bounds: r, style: style})
 			x, y = left, y+r.Height+8
 			continue
@@ -180,7 +183,7 @@ func (state *model) paintHTMLActiveBlock(canvas *gfx.Canvas, palette colors, blo
 					canvas.Fill(ui.Rect{X: bounds.X + x0, Y: bounds.Y + style.Size*1.4, Width: w, Height: 1}, palette.ink)
 				}
 			}
-			canvas.HitWithOptions(htmlInputID, bounds, "编辑 HTML 文本", gfx.HitOptions{Role: gfx.RoleTextField, Value: value, TextBounds: ui.Rect{X: left, Y: top, Width: width, Height: lineHeight}, TextSize: size, TextColor: ui.Color{}, Multiline: true, HideNativeOverlays: true, NavigationKeys: true, Placement: v})
+			canvas.HitWithOptions(htmlInputID, bounds, state.local("编辑 HTML 文本", "Edit HTML text"), gfx.HitOptions{Role: gfx.RoleTextField, Value: value, TextBounds: ui.Rect{X: left, Y: top, Width: width, Height: lineHeight}, TextSize: size, TextFace: state.bodyFace(), TextColor: ui.Color{}, Multiline: true, HideNativeOverlays: true, NavigationKeys: true, Placement: v})
 		})
 	}
 	if len(v.segments) > 0 {

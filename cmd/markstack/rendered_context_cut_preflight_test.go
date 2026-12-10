@@ -43,7 +43,7 @@ func TestRenderedContextLinkLabelCutIsAtomic(t *testing.T) {
 					t.Fatal("shortcut lost clipboard")
 				}
 			} else {
-				r := state.performRenderedContextAction(state.renderedContext, renderedContextCut)
+				r := performRenderedContextAction(state, state.renderedContext, renderedContextCut)
 				if r.ClipboardText != "beta" {
 					t.Fatal("menu Cut lost clipboard")
 				}

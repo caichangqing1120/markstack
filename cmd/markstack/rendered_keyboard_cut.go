@@ -4,6 +4,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownedit/command"
 )
 
 func (state *model) bindRenderedCutPreflight(target gfx.ID) {
@@ -14,6 +15,17 @@ func (state *model) bindRenderedCutPreflight(target gfx.ID) {
 		state.codeBlock.textInput.CanCut = state.canCutCodeSelection
 	case tableInputID:
 		state.table.textInput.CanCut = state.canCutTableSelection
+		_, csv := state.csvBinding(state.session.Current())
+		state.table.textInput.CopyOverride = !csv
+		state.table.textInput.CopyText = func() string {
+			cell := &state.table
+			if cell.input == nil || cell.input.String() != cell.cell.Visible || !state.pendingCompositionFocus().IsZero() {
+				return ""
+			}
+			selection := cell.input.Selection()
+			value, _ := markdownedit.CopyTableTextRange([]byte(cell.source), cell.block, markdownedit.TablePoint{Row: cell.row, Column: cell.column, Offset: byteOffsetOfRune(cell.cell.Visible, selection.Start)}, markdownedit.TablePoint{Row: cell.row, Column: cell.column, Offset: byteOffsetOfRune(cell.cell.Visible, selection.End)})
+			return value
+		}
 	}
 }
 
@@ -88,36 +100,6 @@ func (state *model) canCutTableSelection() bool {
 	}
 	value := cell.input.String()
 	start, end := byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
-	replacement := value[:start] + value[end:]
-	next, err := markdownedit.ReplaceCell([]byte(cell.source), cell.block, cell.row, cell.column, replacement)
-	if err != nil {
-		return false
-	}
-	maxStart := cell.cell.Start
-	if replacement == "" {
-		for offset := cell.cell.End; offset < len(cell.source) && (cell.source[offset] == ' ' || cell.source[offset] == '\t'); offset++ {
-			maxStart++
-		}
-	}
-	found := false
-	for _, block := range markdownedit.Parse(next) {
-		if block.Kind != markdownedit.Table {
-			continue
-		}
-		for _, updated := range block.Cells {
-			if updated.Row == cell.row && updated.Column == cell.column &&
-				updated.Start >= cell.cell.Start && updated.Start <= maxStart && updated.Visible == replacement {
-				found = true
-				break
-			}
-		}
-		if found {
-			break
-		}
-	}
-	if !found {
-		return false
-	}
-	patchStart, patchEnd, inserted := renderedInputSourceEdit(cell.cell.Visible, replacement, start)
-	return cell.source[:cell.cell.Start+patchStart]+inserted+cell.source[cell.cell.Start+patchEnd:] == string(next)
+	r := command.ReplaceTableTextRange([]byte(cell.source), cell.block, markdownedit.TablePoint{Row: cell.row, Column: cell.column, Offset: start}, markdownedit.TablePoint{Row: cell.row, Column: cell.column, Offset: end}, "", current.Newline())
+	return r.Err == nil && len(r.Patches) > 0
 }

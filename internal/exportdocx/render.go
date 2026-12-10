@@ -37,9 +37,18 @@ type document struct {
 	mediaSize             int
 	drawingID, relationID int
 	markdown              bool
+	theme                 *exporthtml.ThemeSnapshot
+}
+
+type Options struct {
+	Theme *exporthtml.ThemeSnapshot
 }
 
 func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
+	return RenderMarkdownWithOptions(source, loadImage, Options{})
+}
+
+func RenderMarkdownWithOptions(source []byte, loadImage func(string) ([]byte, error), opts Options) ([]byte, error) {
 	fragment, vectors, err := exporthtml.MarkdownFragmentWithVectors(source)
 	if errors.Is(err, exporthtml.ErrTooLarge) {
 		return nil, ErrTooLarge
@@ -47,24 +56,24 @@ func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]by
 	if err != nil {
 		return nil, err
 	}
-	return renderWithVectors(fragment, loadImage, vectors, true)
+	return renderWithVectors(fragment, loadImage, vectors, true, opts)
 }
 
 func RenderRichHTML(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
+	return RenderRichHTMLWithOptions(source, loadImage, Options{})
+}
+
+func RenderRichHTMLWithOptions(source []byte, loadImage func(string) ([]byte, error), opts Options) ([]byte, error) {
 	if len(source) > 16<<20 {
 		return nil, ErrTooLarge
 	}
 	if !utf8.Valid(source) {
 		return nil, errors.New("DOCX export requires UTF-8")
 	}
-	return render(bytes.TrimPrefix(source, []byte{0xef, 0xbb, 0xbf}), loadImage, false)
+	return renderWithVectors(bytes.TrimPrefix(source, []byte{0xef, 0xbb, 0xbf}), loadImage, nil, false, opts)
 }
 
-func render(source []byte, loadImage func(string) ([]byte, error), markdown bool) ([]byte, error) {
-	return renderWithVectors(source, loadImage, nil, markdown)
-}
-
-func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), vectors []exporthtml.Vector, markdown bool) ([]byte, error) {
+func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), vectors []exporthtml.Vector, markdown bool, opts Options) ([]byte, error) {
 	root := &html.Node{Type: html.ElementNode, DataAtom: atom.Div, Data: "div"}
 	nodes, err := html.ParseFragment(bytes.NewReader(source), root)
 	if err != nil {
@@ -73,24 +82,31 @@ func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), ve
 	for _, node := range nodes {
 		root.AppendChild(node)
 	}
-	doc := document{loadImage: loadImage, images: make(map[string]picture), vectors: vectors, vectorPics: make(map[int]picture), links: make(map[string]int), headingByNode: make(map[*html.Node]*docxHeading), markdown: markdown}
+	doc := document{loadImage: loadImage, images: make(map[string]picture), vectors: vectors, vectorPics: make(map[int]picture), links: make(map[string]int), headingByNode: make(map[*html.Node]*docxHeading), markdown: markdown, theme: copyTheme(opts.Theme)}
 	doc.indexHeadings(root)
-	doc.body.write(xml.Header + `<w:document xmlns:w="` + wordNS + `" xmlns:r="` + relsNS + `" xmlns:wp="` + drawingNS + `wordprocessingDrawing" xmlns:a="` + drawingNS + `main" xmlns:pic="` + drawingNS + `picture"><w:body>`)
+	doc.body.write(xml.Header + `<w:document xmlns:w="` + wordNS + `" xmlns:r="` + relsNS + `" xmlns:wp="` + drawingNS + `wordprocessingDrawing" xmlns:a="` + drawingNS + `main" xmlns:pic="` + drawingNS + `picture">`)
+	if doc.theme != nil {
+		fmt.Fprintf(&doc.body, `<w:background w:color="%06X"/>`, doc.theme.Paper&0xffffff)
+	}
+	doc.body.write(`<w:body>`)
 	doc.rels.write(xml.Header + `<Relationships xmlns="` + packageNS + `relationships">`)
 	doc.relationship("styles", "styles.xml", false)
 	doc.relationship("numbering", "numbering.xml", false)
-	doc.blocks(root, blockContext{width: pageWidth})
-	doc.body.write(`<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`)
+	width := themedColumnWidth(doc.theme)
+	doc.blocks(root, blockContext{width: width})
+	margin := (11906 - width) / 2
+	fmt.Fprintf(&doc.body, `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="%d" w:bottom="1440" w:left="%d" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`, margin, margin)
 	doc.rels.write(`</Relationships>`)
 	return doc.pack()
 }
 
 type blockContext struct {
-	width    int
-	quote    bool
-	list     *listItem
-	alert    string
-	centered bool
+	width      int
+	quote      bool
+	list       *listItem
+	alert      string
+	centered   bool
+	imageAlign string
 }
 
 type listItem struct {
@@ -113,12 +129,14 @@ func (doc *document) startParagraph(ctx blockContext, style string, rule bool) *
 		style = "Quote"
 	}
 	indent := 0
-	if style != "" || ctx.list != nil || rule || ctx.alert != "" || ctx.centered {
+	if style != "" || ctx.list != nil || rule || ctx.alert != "" || ctx.centered || ctx.imageAlign != "" {
 		doc.body.write(`<w:p><w:pPr>`)
 		if style != "" {
 			fmt.Fprintf(&doc.body, `<w:pStyle w:val="%s"/>`, style)
 		}
-		if ctx.centered {
+		if ctx.imageAlign != "" {
+			fmt.Fprintf(&doc.body, `<w:jc w:val="%s"/>`, ctx.imageAlign)
+		} else if ctx.centered {
 			doc.body.write(`<w:jc w:val="center"/>`)
 		}
 		if ctx.list != nil {
@@ -133,7 +151,7 @@ func (doc *document) startParagraph(ctx blockContext, style string, rule bool) *
 			fmt.Fprintf(&doc.body, `<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="%s"/></w:pBdr>`, ctx.alert)
 			indent = max(indent, 360)
 		} else if rule {
-			doc.body.write(`<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="B5BEC5"/></w:pBdr>`)
+			fmt.Fprintf(&doc.body, `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="%s"/></w:pBdr>`, doc.ruleColor("B5BEC5"))
 		}
 		if indent != 0 {
 			fmt.Fprintf(&doc.body, `<w:ind w:left="%d"/>`, indent)
@@ -186,6 +204,9 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 					style = "CodeBlock"
 				}
 				paragraph := ctx
+				if image := singleImageNode(node); image != nil {
+					paragraph.imageAlign = docxImageAttrs(image).Align
+				}
 				if style != "" {
 					for _, class := range strings.Fields(attribute(node, "class")) {
 						if class == "markstack-centered-heading" {
@@ -245,7 +266,11 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 			if node.Type == html.TextNode && strings.Trim(node.Data, " \t\n\r\f") == "" {
 				continue
 			}
-			paragraph = doc.startParagraph(ctx, "", false)
+			paragraphContext := ctx
+			if image := singleImageNode(node); image != nil {
+				paragraphContext.imageAlign = docxImageAttrs(image).Align
+			}
+			paragraph = doc.startParagraph(paragraphContext, "", false)
 		}
 		paragraph.node(node, runFormat{})
 	}
@@ -331,7 +356,7 @@ func docxVisibleText(node *html.Node) string {
 }
 
 func (doc *document) renderTOC() {
-	doc.body.write(`<w:p><w:pPr><w:spacing w:before="120" w:after="100"/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="DCE2E6"/></w:pBdr></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="26"/></w:rPr><w:t>目录 / Table of Contents</w:t></w:r></w:p>`)
+	fmt.Fprintf(&doc.body, `<w:p><w:pPr><w:spacing w:before="120" w:after="100"/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="%s"/></w:pBdr></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="26"/></w:rPr><w:t>目录 / Table of Contents</w:t></w:r></w:p>`, doc.ruleColor("DCE2E6"))
 	if len(doc.headings) == 0 {
 		doc.body.write(`<w:p><w:r><w:t>无标题 / No headings</w:t></w:r></w:p>`)
 		return

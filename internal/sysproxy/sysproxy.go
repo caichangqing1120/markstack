@@ -1,13 +1,17 @@
 package sysproxy
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/http/httpproxy"
 )
 
 // Config represents OS-level proxy settings when environment variables are absent.
@@ -58,9 +62,35 @@ func FromEnvironmentOrSystem(req *http.Request) (*url.URL, error) {
 		return nil, nil
 	}
 	if hasEnvProxy() {
-		return http.ProxyFromEnvironment(req)
+		all := firstNonEmpty(os.Getenv("ALL_PROXY"), os.Getenv("all_proxy"))
+		cfg := httpproxy.Config{
+			HTTPProxy:  firstNonEmpty(os.Getenv("HTTP_PROXY"), os.Getenv("http_proxy"), all),
+			HTTPSProxy: firstNonEmpty(os.Getenv("HTTPS_PROXY"), os.Getenv("https_proxy"), all),
+			NoProxy:    firstNonEmpty(os.Getenv("NO_PROXY"), os.Getenv("no_proxy")),
+			CGI:        os.Getenv("REQUEST_METHOD") != "",
+		}
+		selected := &cfg.HTTPSProxy
+		if req.URL.Scheme == "http" {
+			selected = &cfg.HTTPProxy
+		}
+		if *selected != "" {
+			parsed, err := parseProxyURL(*selected, false)
+			if err != nil {
+				return nil, err
+			}
+			*selected = parsed.String()
+		}
+		proxyURL, err := cfg.ProxyFunc()(req.URL)
+		if err != nil || proxyURL == nil {
+			return proxyURL, err
+		}
+		return parseProxyURL(proxyURL.String(), false)
 	}
-	return resolveFromConfig(cachedSystemProxy(), req.URL)
+	cfg := cachedSystemProxy()
+	if bypass := firstNonEmpty(os.Getenv("NO_PROXY"), os.Getenv("no_proxy")); bypass != "" {
+		cfg.Bypass = append(append([]string(nil), cfg.Bypass...), strings.Split(bypass, ",")...)
+	}
+	return resolveFromConfig(cfg, req.URL)
 }
 
 func hasEnvProxy() bool {
@@ -147,12 +177,20 @@ func parseProxyURL(raw string, defaultSOCKS bool) (*url.URL, error) {
 		}
 	}
 	parsed, err := url.Parse(trimmed)
-	if err != nil || parsed.Host == "" {
-		return nil, nil
+	if err != nil || parsed.Hostname() == "" || parsed.Opaque != "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Path != "" && parsed.Path != "/" {
+		return nil, errors.New("invalid proxy URL")
 	}
 	switch strings.ToLower(parsed.Scheme) {
 	case "socks", "socks5h":
 		parsed.Scheme = "socks5"
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" && parsed.Scheme != "socks5" {
+		return nil, errors.New("unsupported proxy scheme")
+	}
+	if port := parsed.Port(); port != "" {
+		if number, err := strconv.ParseUint(port, 10, 16); err != nil || number == 0 {
+			return nil, errors.New("invalid proxy port")
+		}
 	}
 	return parsed, nil
 }

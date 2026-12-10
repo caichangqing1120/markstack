@@ -375,7 +375,7 @@ func TestRenderedParagraphContextCommandsAndStaleSelection(t *testing.T) {
 	openRenderedContextForTest(t, state, driver, richInputID)
 	context := state.renderedContext
 	state.rich.input.SetSelection(text.Range{Start: 0, End: 5})
-	state.performRenderedContextAction(context, renderedContextParagraph)
+	performRenderedContextAction(state, context, renderedContextParagraph)
 	if got := state.session.Current().Text(); got != source || strings.Contains(got, "# ") {
 		t.Fatalf("stale context formatted source: %q", got)
 	}

@@ -46,7 +46,7 @@ func markdownImageScale(title string) float32 {
 
 func (state *model) activeImageDocument() *session.Document {
 	current, inspector := state.session.Current(), &state.media.imageInspector
-	if current == nil || current.Kind != workspace.MarkdownKind || !inspector.open || inspector.ref.Destination == "" || inspector.documentID != current.ID || inspector.path != current.Path || inspector.source != current.Text() || current.Composing() {
+	if current == nil || current.ReadOnly() || current.Kind != workspace.MarkdownKind || !inspector.open || inspector.ref.Destination == "" || inspector.documentID != current.ID || inspector.path != current.Path || inspector.source != current.Text() || state.documentComposing(current) {
 		return nil
 	}
 	return current
@@ -58,11 +58,12 @@ func (state *model) setMarkdownImageWidth(percent int) error {
 		return errors.New("图片引用已变化")
 	}
 	inspector := &state.media.imageInspector
-	if markdownmedia.WidthPercent(inspector.ref.Title) == percent {
+	attrs := inspector.ref.Attributes(current.Text())
+	if attrs.WidthPx == 0 && (attrs.WidthPercent == percent || attrs.WidthPercent == 0 && percent == 100) {
 		return nil
 	}
 	patch := inspector.ref.SetWidth(current.Text(), percent)
-	return state.changeImageSource(current, []markdownmedia.Patch{patch}, inspector.ref.Destination, nil)
+	return changeImageSource(state, current, inspector.ref, []markdownmedia.Patch{patch}, inspector.ref.Destination, nil)
 }
 
 func (state *model) renameMarkdownImage(name string) error {
@@ -111,16 +112,19 @@ func (state *model) renameMarkdownImage(name string) error {
 		return errors.New("未找到可更新的图片引用")
 	}
 	edit := imageRenameEdit{documentPath: current.Path, from: from, to: to}
-	return state.changeImageSource(current, patches, to, &edit)
+	return changeImageSource(state, current, state.media.imageInspector.ref, patches, to, &edit)
 }
 
-func (state *model) changeImageSource(current *session.Document, patches []markdownmedia.Patch, destination string, rename *imageRenameEdit) error {
+func changeImageSource(state *model, current *session.Document, target markdownmedia.ImageReference, patches []markdownmedia.Patch, destination string, rename *imageRenameEdit) error {
+	if err := validateImageReference(current, target); err != nil {
+		return err
+	}
 	before := current.Text()
 	sort.Slice(patches, func(first, second int) bool { return patches[first].Start < patches[second].Start })
 	start, end := patches[0].Start, patches[len(patches)-1].End
 	var replacement strings.Builder
 	position := start
-	imageStart := state.media.imageInspector.ref.Start
+	imageStart := target.Start
 	for _, patch := range patches {
 		if patch.Start < position || patch.End < patch.Start || patch.End > len(before) {
 			return errors.New("无效的图片引用区间")
@@ -128,13 +132,13 @@ func (state *model) changeImageSource(current *session.Document, patches []markd
 		replacement.WriteString(before[position:patch.Start])
 		replacement.WriteString(patch.Text)
 		position = patch.End
-		if patch.End <= state.media.imageInspector.ref.Start {
+		if patch.End <= target.Start {
 			imageStart += len(patch.Text) - (patch.End - patch.Start)
 		}
 	}
 	after := before[:start] + replacement.String() + before[end:]
 	if !current.FitsSavedSize(len(after)) {
-		return errors.New("更新图片后文档超过 16 MiB")
+		return fmt.Errorf("更新图片后文档超过 %d MiB", workspace.MaxDocumentSize>>20)
 	}
 	var updated markdownmedia.ImageReference
 	for _, ref := range markdownmedia.ImageReferences([]byte(after)) {
@@ -175,7 +179,12 @@ func (state *model) changeImageSource(current *session.Document, patches []markd
 		state.media.recordPendingImageRename(current.ID, *rename)
 	}
 	state.rich.syncInactiveViewSource(current, before)
-	state.media.imageInspector.source, state.media.imageInspector.ref = current.Text(), updated
+	if state.media.imageInspector.open && state.media.imageInspector.documentID == current.ID {
+		state.media.imageInspector.source, state.media.imageInspector.ref = current.Text(), updated
+	}
+	if state.media.toolbar.document == current {
+		state.media.toolbar.source, state.media.toolbar.image.ref = current.Text(), updated
+	}
 	state.invalidator.Invalidate()
 	return nil
 }

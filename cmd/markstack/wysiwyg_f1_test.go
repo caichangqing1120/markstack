@@ -166,7 +166,7 @@ func TestF1ContextCodePasteNormalizesCRLF(t *testing.T) {
 	state.codeBlock.input.MoveTo(0, false)
 	state.renderedContext.selection = state.codeBlock.input.Selection()
 	driver.SetClipboard("one\r\ntwo\r\n")
-	state.performSpecialContextAction(state.renderedContext, renderedContextPaste)
+	performSpecialContextAction(state, state.renderedContext, renderedContextPaste)
 	if !strings.Contains(state.session.Current().Text(), "one\r\ntwo\r\nbody") {
 		t.Fatalf("context paste used old raw preflight: %q (%s)", state.session.Current().Text(), state.message)
 	}

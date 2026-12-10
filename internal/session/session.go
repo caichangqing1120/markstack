@@ -50,10 +50,15 @@ type Document struct {
 	recoveryBaseline   [32]byte
 	recoveryLocation   string
 	viewHistory        viewSelectionJournal
+	encoding           encodingJournal
+	lineEndings        lineEndingJournal
 }
 
-func (document *Document) Text() string { return document.Editor.String() }
-func (document *Document) Dirty() bool  { return document.Editor.CommittedString() != document.saved }
+func (document *Document) Text() string { _ = document.SyncEncoding(); return document.Editor.String() }
+func (document *Document) Dirty() bool {
+	_ = document.SyncEncoding()
+	return document.Editor.CommittedString() != document.saved || document.encoding.rawChanged
+}
 func (document *Document) Composing() bool {
 	_, composing := document.Editor.Composition()
 	return composing
@@ -91,10 +96,11 @@ func (document *Document) MatchesSavedRevision(snapshot workspace.Snapshot) bool
 }
 
 func (document *Document) Newline() string {
-	if document.snapshot.Newline == "\r\n" {
-		return "\r\n"
+	if document.lineEndings.editor != nil {
+		document.syncLineEndingHistory()
+		return document.lineEndings.current
 	}
-	return "\n"
+	return document.savedNewline()
 }
 
 func (document *Document) FitsSavedSize(size int) bool {
@@ -108,8 +114,10 @@ func (document *Document) Replace(body string) {
 	if document.ReadOnly() {
 		return
 	}
+	_ = document.SyncEncoding()
 	document.Editor.SetSelection(text.Range{Start: 0, End: document.Editor.RuneCount()})
 	document.Editor.Insert(body)
+	_ = document.SyncEncoding()
 }
 
 type RangeEditSelection struct {
@@ -121,7 +129,7 @@ func (document *Document) EditRange(start, end int, replacement string, exact ..
 		return workspace.ErrReadOnlyPreview
 	}
 	value := document.Text()
-	if start < 0 || end < start || end > len(value) || !utf8.ValidString(value[:start]) || !utf8.ValidString(value[:end]) || !utf8.ValidString(replacement) {
+	if start < 0 || end < start || end > len(value) || start < len(value) && !utf8.RuneStart(value[start]) || end < len(value) && !utf8.RuneStart(value[end]) || !utf8.ValidString(replacement) {
 		return errors.New("invalid UTF-8 edit range")
 	}
 	if len(exact) != 0 {
@@ -132,7 +140,7 @@ func (document *Document) EditRange(start, end int, replacement string, exact ..
 	}
 	replacement = normalizedNewlines(replacement, document.Newline())
 	document.Editor.SetSelection(text.Range{
-		Start: utf8.RuneCountInString(value[:start]), End: utf8.RuneCountInString(value[:end]),
+		Start: document.Editor.RuneIndex(start), End: document.Editor.RuneIndex(end),
 	})
 	document.Editor.Insert(replacement)
 	return nil
@@ -364,6 +372,7 @@ func newDiskDocument(snapshot workspace.Snapshot, kind workspace.DocumentKind) *
 	editor.MoveTo(0, false)
 	document := &Document{Path: snapshot.Path, Title: filepath.Base(snapshot.Path), Kind: kind, Editor: editor, saved: snapshot.Text, snapshot: snapshot}
 	document.initViewHistory()
+	document.initializeEncoding(nil)
 	return document
 }
 
@@ -453,7 +462,7 @@ func (session *Session) Manifest() SessionManifest {
 			continue
 		}
 		caret := max(0, min(document.Editor.Caret(), utf8.RuneCountInString(document.Editor.CommittedString())))
-		manifest.Tabs = append(manifest.Tabs, SessionTab{ID: document.ID, Path: document.Path, Caret: caret, Dirty: document.Dirty()})
+		manifest.Tabs = append(manifest.Tabs, SessionTab{ID: document.ID, Path: document.Path, Caret: caret, Dirty: document.Dirty(), Encoding: document.Encoding(), EncodingExplicit: document.EncodingExplicit()})
 		if session.Current() == document {
 			manifest.ActiveID = document.ID
 		}
@@ -530,14 +539,15 @@ func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, err
 		}
 		if document == nil {
 			loaded, err := workspace.LoadView(entry.Path)
+			if entry.EncodingExplicit {
+				loaded, err = workspace.LoadViewAs(entry.Path, entry.Encoding)
+			}
 			if err != nil {
 				warnings = append(warnings, entry.Path)
 				continue
 			}
-			document = &Document{
-				ID: entry.ID, Path: entry.Path, Title: filepath.Base(entry.Path), Kind: workspace.KindOf(entry.Path),
-				Editor: text.NewEditor(loaded.Text), saved: loaded.Text, snapshot: loaded,
-			}
+			document = newDiskDocument(loaded, workspace.KindOf(entry.Path))
+			document.ID = entry.ID
 			location = loaded.Location()
 			if location != "" && hasLocation(location) {
 				warnings = append(warnings, entry.Path)
@@ -649,19 +659,23 @@ func (session *Session) Save(index int, path string) error {
 	}
 	snapshot := document.snapshot
 	if !snapshot.SameLocation(path) {
-		snapshot = workspace.Snapshot{Path: path, BOM: document.snapshot.BOM, Newline: document.snapshot.Newline}
+		snapshot = workspace.Snapshot{Path: path, BOM: document.snapshot.BOM, Newline: document.snapshot.Newline, Encoding: document.snapshot.Encoding, EncodingExplicit: document.snapshot.EncodingExplicit}
 		if _, err := os.Lstat(path); err == nil {
 			return workspace.ErrConflict
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
-	next, err := workspace.Write(snapshot, snapshot.Encode(document.Text()))
+	encoded, err := document.EncodeCurrent()
 	if err != nil {
 		return err
 	}
-	if snapshot.Newline == "\r\n" && !strings.ContainsAny(next.Text, "\r\n") {
-		next.Newline = snapshot.Newline
+	next, err := workspace.Write(snapshot, encoded)
+	if err != nil {
+		return err
+	}
+	if !strings.ContainsAny(next.Text, "\r\n") {
+		next.Newline = document.Newline()
 	}
 	document.snapshot = next
 	document.snapshotSHA256Done = false
@@ -673,6 +687,7 @@ func (session *Session) Save(index int, path string) error {
 	document.Title = filepath.Base(path)
 	document.Kind = workspace.KindOf(path)
 	document.saved = document.Text()
+	document.encoding.rawChanged = false
 	if session.Root != "" {
 		if nodes, err := workspace.Scan(session.Root); err == nil {
 			session.Nodes = nodes
@@ -696,6 +711,9 @@ func (session *Session) Reload(document *Document, observed workspace.DiskRevisi
 		return ErrDirtyDocument
 	}
 	snapshot, err := workspace.LoadView(document.Path)
+	if document.EncodingExplicit() {
+		snapshot, err = workspace.LoadViewAs(document.Path, document.Encoding())
+	}
 	if err != nil {
 		return err
 	}

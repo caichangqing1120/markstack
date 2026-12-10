@@ -6,3 +6,23 @@ The image codec uses the following pure Go libraries:
 - golang.org/x/image v0.48.0 (BSD-3-Clause; LICENSE.x-image)
 
 Their original license notices are reproduced alongside this file.
+
+MarkStack Mathematical Outlines
+------------------------------
+The mathematical outline data in internal/vectorrender/math_outlines_data.go is a derived subset of STIX Two Math, Version 2.13 b171.
+Copyright 2001-2021 The STIX Fonts Project Authors (https://github.com/stipub/stixfonts).
+Licensed under the SIL Open Font License, Version 1.1; the full license is in LICENSE.math-outlines. The derived subset is named MarkStack Mathematical Outlines and is not distributed as a font.
+Source font: STIXTwoMath.otf, SHA-256 3a5f3f26f40d5698b3c62dd085d48d6663696a3f80825aab8b553d5097518e8c.
+The source font was read locally; no font binary or runtime font dependency is included. The 37 supported glyph outlines retain original contour order and winding. Curves are adaptively flattened to at most 1/8192 em deviation, with a 12-subdivision hard bound; generated coordinates are rounded to 0.000001 em. Original Unicode/source semantics and advance widths are retained.
+
+Go Font Family text styles
+--------------------------
+PNG styled text reuses the Go font family data from the existing golang.org/x/image v0.48.0 dependency.
+Copyright (c) 2016 Bigelow & Holmes Inc. All rights reserved. The complete font license is reproduced in LICENSE.x-image. No modified font binary or system font is distributed.
+Go-Bold.ttf SHA-256 c18494baa7ea35b8dbfac3861787d360b9c0ab91232562371a09e6fbf09aaa40
+Go-Italic.ttf SHA-256 6efef00d080c8fe68bbe2bf08526294c83d52d7b90b16f938953025c0868cc57
+Go-Bold-Italic.ttf SHA-256 d6c33857c7ea7d740a8e1d81d37261782f698e9c17a2c9bf3bb0abbaf99e3c90
+Go-Mono.ttf SHA-256 8bc66a0154bbf69cd24e5bde41a12ec9495c8a242c5def2255e4a164900f1ed7
+Go-Mono-Bold.ttf SHA-256 b165f1a142dc88d3c388de2c89d3ab62dd04620ef21ad07f43fb51f77857edc3
+Go-Mono-Italic.ttf SHA-256 10d5f73519ea32b4882897a9bec6c42ba2ca27d6c06ba9a0e55ae38a383cf7e6
+Go-Mono-Bold-Italic.ttf SHA-256 cb43aca5ab36631c0b4679831017cf249c33db4f721daad7379e04bba383ef1f

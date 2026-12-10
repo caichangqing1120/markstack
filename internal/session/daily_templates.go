@@ -330,7 +330,7 @@ func (session *Session) NewFromExpandedTemplate(titleStem, body string) (*Docume
 		titleStem = "笔记"
 	}
 	document.Title = fmt.Sprintf("%s-%d.md", titleStem, document.ID)
-	document.Editor = text.NewEditor(body)
+	document.Editor = text.NewEditor(normalizedNewlines(body, document.Newline()))
 	document.initViewHistory()
 	document.Editor.MoveTo(document.Editor.RuneCount(), false)
 	return document, nil

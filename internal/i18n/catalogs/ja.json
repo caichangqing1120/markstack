@@ -25,6 +25,8 @@
   "settings.export.publication": "出版用",
   "settings.export.reading": "閲覧テーマ",
   "settings.language": "表示言語",
+  "settings.new_file_newline": "新規ファイルの改行",
+  "settings.new_file_newline_hint": "新規ファイルのみに適用し、既存のファイルは変更しません",
   "status.print.opened": "システムのビューアーで PDF プレビューを開きました",
   "status.selected": "%d件選択",
   "ui.0.min": "0分",

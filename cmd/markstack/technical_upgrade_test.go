@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"markstack/internal/diagramrender"
+	"markstack/internal/mathrender"
 	"markstack/internal/vectorrender"
 )
 
@@ -307,5 +309,30 @@ func TestMathLiveUpgradeRendersNewSyntaxAndCancelsIMEWithoutSourceHistory(t *tes
 				t.Fatal("IME cancellation changed math source/history or removed preview")
 			}
 		})
+	}
+}
+
+func TestTechnicalMathOutlinesRetainCountersInNativePathMesh(t *testing.T) {
+	for _, source := range []string{`\mathscr{B}`, `\bigoplus`, `\bigotimes`} {
+		scene, err := mathrender.Layout(source, 64, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var canvas gfx.Canvas
+		paintVector(&canvas, scene, 0, 0, 1, gfx.Rect{Width: 300, Height: 300}, markdownAppearance{}, gfx.Color{Alpha: 1})
+		var contourArea, meshArea float64
+		points := scene.Ops[0].Points
+		for i, point := range points {
+			next := points[(i+1)%len(points)]
+			contourArea += point.X*next.Y - next.X*point.Y
+		}
+		contourArea = math.Abs(contourArea) / 2
+		for _, triangle := range canvas.Triangles() {
+			a, b, c := triangle.Points[0], triangle.Points[1], triangle.Points[2]
+			meshArea += math.Abs(float64(a.X)*(float64(b.Y)-float64(c.Y))+float64(b.X)*(float64(c.Y)-float64(a.Y))+float64(c.X)*(float64(a.Y)-float64(b.Y))) / 2
+		}
+		if contourArea < 1 || math.Abs(meshArea-contourArea) > contourArea*.001 {
+			t.Fatalf("%s filled its holes, lost ink or overlapped native triangles: contour=%v mesh=%v", source, contourArea, meshArea)
+		}
 	}
 }

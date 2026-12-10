@@ -103,6 +103,15 @@ func (document *Document) Newline() string {
 	return document.savedNewline()
 }
 
+// InitializeEmptyNewline sets the insertion policy for a newly created empty file
+// or startup draft without creating content or changing existing editing history.
+func (document *Document) InitializeEmptyNewline(newline string) {
+	if document.Composing() || document.saved != "" || document.Editor.CommittedString() != "" || document.Editor.CanUndo() || document.Editor.CanRedo() {
+		return
+	}
+	document.snapshot.Newline = newline
+}
+
 func (document *Document) FitsSavedSize(size int) bool {
 	if document.snapshot.BOM {
 		size += 3
@@ -167,12 +176,13 @@ type transition struct {
 }
 
 type Session struct {
-	Root    string
-	Nodes   []workspace.Node
-	Tabs    []*Document
-	Active  int
-	nextID  int
-	pending *transition
+	Root               string
+	Nodes              []workspace.Node
+	Tabs               []*Document
+	Active             int
+	NewDocumentNewline string
+	nextID             int
+	pending            *transition
 }
 
 func New() *Session {
@@ -315,7 +325,7 @@ func (session *Session) nextUntitledTitle(ext string) string {
 
 func (session *Session) NewDocument() *Document {
 	session.nextID++
-	document := &Document{ID: session.nextID, Title: session.nextUntitledTitle(".md"), Kind: workspace.MarkdownKind, Editor: text.NewEditor("")}
+	document := &Document{ID: session.nextID, Title: session.nextUntitledTitle(".md"), Kind: workspace.MarkdownKind, Editor: text.NewEditor(""), snapshot: workspace.Snapshot{Newline: session.NewDocumentNewline}}
 	document.initViewHistory()
 	session.Tabs = append(session.Tabs, document)
 	session.Active = len(session.Tabs) - 1

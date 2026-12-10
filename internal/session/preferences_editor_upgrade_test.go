@@ -18,7 +18,7 @@ func TestEditorUpgradePreferencesKeepLegacyDefaultsAndRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(raw, &old); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"tableAutoWidth", "codeTabSize", "disableSelectionWrap", "pruneEmptyFolders", "closeBehavior"} {
+	for _, key := range []string{"tableAutoWidth", "codeTabSize", "newFileNewline", "disableSelectionWrap", "pruneEmptyFolders", "closeBehavior"} {
 		delete(old, key)
 	}
 	raw, _ = json.Marshal(old)
@@ -26,10 +26,11 @@ func TestEditorUpgradePreferencesKeepLegacyDefaultsAndRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	prefs, err := store.Load()
-	if err != nil || !prefs.TableAutoWidth || prefs.CodeTabSize != 4 || prefs.DisableSelectionWrap || prefs.PruneEmptyFolders || prefs.CloseBehavior != "" {
+	if err != nil || !prefs.TableAutoWidth || prefs.CodeTabSize != 4 || prefs.NewlineForNewFiles() != "\n" || prefs.DisableSelectionWrap || prefs.PruneEmptyFolders || prefs.CloseBehavior != "" {
 		t.Fatalf("legacy defaults changed: %+v, %v", prefs, err)
 	}
 	prefs.TableAutoWidth, prefs.CodeTabSize, prefs.DisableSelectionWrap, prefs.PruneEmptyFolders, prefs.CloseBehavior = false, 2, true, true, "minimize"
+	prefs.NewFileNewline = "\r\n"
 	if err := store.Save(prefs); err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +42,13 @@ func TestEditorUpgradePreferencesKeepLegacyDefaultsAndRoundTrip(t *testing.T) {
 		broken.CodeTabSize = invalid
 		if err := store.Save(broken); !errors.Is(err, ErrCorruptPreferences) {
 			t.Fatalf("unsupported tab size %d accepted: %v", invalid, err)
+		}
+	}
+	for _, invalid := range []string{"\r", "CRLF", "\n\n"} {
+		broken := prefs
+		broken.NewFileNewline = invalid
+		if err := store.Save(broken); !errors.Is(err, ErrCorruptPreferences) {
+			t.Fatalf("unsupported new-file newline %q accepted: %v", invalid, err)
 		}
 	}
 }

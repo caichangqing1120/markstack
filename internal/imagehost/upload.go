@@ -20,8 +20,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"markstack/internal/sysproxy"
 )
 
 const (
@@ -94,7 +92,7 @@ func (sender uploader) upload(ctx context.Context, cfg Config, filename string, 
 	}
 	transport := sender.transport
 	if transport == nil {
-		owned := sysproxy.NewTransport()
+		owned := imageHostTransport(request.URL)
 		defer owned.CloseIdleConnections()
 		transport = owned
 	}

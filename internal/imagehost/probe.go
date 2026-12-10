@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"time"
-
-	"markstack/internal/sysproxy"
 )
 
 // ProbeConnection performs a signed HeadBucket. It creates no object and only
@@ -47,7 +45,7 @@ func (sender uploader) probeConnection(ctx context.Context, cfg Config) error {
 	signS3(request, cfg.S3, sha256Hex(nil), time.Now())
 	transport := sender.transport
 	if transport == nil {
-		owned := sysproxy.NewTransport()
+		owned := imageHostTransport(request.URL)
 		defer owned.CloseIdleConnections()
 		transport = owned
 	}

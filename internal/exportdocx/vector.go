@@ -106,6 +106,9 @@ func (doc *document) vectorByNode(node *html.Node) (picture, exporthtml.Vector, 
 }
 
 func (doc *document) embedVector(index int, vec exporthtml.Vector) picture {
+	if doc.theme != nil && doc.theme.DarkPaper() {
+		vec.Scene = vec.Scene.WithBackground("#f8fafc")
+	}
 	pngBytes, pixW, pixH, err := vec.Scene.PNG(2)
 	if err != nil || len(pngBytes) == 0 || pixW < 1 || pixH < 1 {
 		return picture{}

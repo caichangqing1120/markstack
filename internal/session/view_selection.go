@@ -31,6 +31,7 @@ type viewSelectionJournal struct {
 }
 
 func (document *Document) initViewHistory() {
+	document.trackLineEndingHistory()
 	document.viewHistory = viewSelectionJournal{editor: document.Editor}
 	cursor, _, ok := document.Editor.TrackHistory()
 	if ok {

@@ -51,7 +51,7 @@ go run ./scripts/verify-update-feed.go "$dist/latest.json" "$dist/latest.json.si
     cat assets/markverse-icons/LICENSE
     printf '\nMedia dependency versions\n\n'
     cat assets/third-party/NOTICE
-    for media_license in LICENSE.oksvg LICENSE.rasterx LICENSE.x-image; do
+    for media_license in LICENSE.oksvg LICENSE.rasterx LICENSE.x-image LICENSE.math-outlines; do
         printf '\n%s\n\n' "$media_license"
         cat "assets/third-party/$media_license"
     done

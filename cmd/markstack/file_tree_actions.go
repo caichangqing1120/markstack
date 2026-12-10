@@ -126,7 +126,9 @@ func (state *model) applyFileAction() {
 			state.message = err.Error()
 			return
 		}
-		state.openFile(snapshot.Path)
+		if state.openFile(snapshot.Path) {
+			state.session.Current().InitializeEmptyNewline(state.preferences.NewlineForNewFiles())
+		}
 		resultPath = snapshot.Path
 	case fileActionCreateFolder:
 		resultPath = filepath.Join(state.tree.fileActionTarget, name)

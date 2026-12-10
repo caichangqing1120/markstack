@@ -72,6 +72,7 @@ type Preferences struct {
 	PruneEmptyFolders        bool                  `json:"pruneEmptyFolders,omitempty"`
 	TableAutoWidth           bool                  `json:"tableAutoWidth"`
 	CodeTabSize              int                   `json:"codeTabSize"`
+	NewFileNewline           string                `json:"newFileNewline,omitempty"`
 	DisableSelectionWrap     bool                  `json:"disableSelectionWrap,omitempty"`
 	CloseBehavior            string                `json:"closeBehavior,omitempty"`
 	AllowRemoteImages        bool                  `json:"allowRemoteImages,omitempty"`
@@ -134,6 +135,13 @@ func (state Preferences) EffectivePunctCompression() string {
 // SpellCheckEnabled reports whether Latin spell checking is active (default true).
 func (state Preferences) SpellCheckEnabled() bool {
 	return !state.DisableSpellCheck
+}
+
+func (state Preferences) NewlineForNewFiles() string {
+	if state.NewFileNewline == "\r\n" {
+		return "\r\n"
+	}
+	return "\n"
 }
 
 func normalizePreferences(state Preferences) Preferences {
@@ -358,6 +366,7 @@ func validPreferences(state Preferences) bool {
 		(state.StartupBehavior == "" || state.StartupBehavior == "restore" || state.StartupBehavior == "blank") &&
 		(state.ExternalChangePolicy == "" || state.ExternalChangePolicy == "prompt" || state.ExternalChangePolicy == "auto_reload") &&
 		(state.CodeTabSize == 0 || state.CodeTabSize == 2 || state.CodeTabSize == 4) &&
+		(state.NewFileNewline == "" || state.NewFileNewline == "\n" || state.NewFileNewline == "\r\n") &&
 		(state.CloseBehavior == "" || state.CloseBehavior == "quit" || state.CloseBehavior == "minimize") &&
 		(state.SidebarWidth == 0 || state.SidebarWidth >= 190 && state.SidebarWidth <= 420) &&
 		(state.UpdateChannel == "" || state.UpdateChannel == "beta" || state.UpdateChannel == "stable") &&

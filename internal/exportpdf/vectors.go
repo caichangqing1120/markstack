@@ -1,8 +1,10 @@
 package exportpdf
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/go-pdf/fpdf"
 	htmlnode "golang.org/x/net/html"
@@ -102,7 +104,7 @@ func (printer *pageRenderer) prepareVectors(vectors []exporthtml.Vector) error {
 			ops := make([]vectorrender.Op, len(scene.Ops))
 			copy(ops, scene.Ops)
 			for i := range ops {
-				if ops[i].Text != "" {
+				if ops[i].Text != "" && len(ops[i].Points) == 0 {
 					ops[i].Text = normalizePDFMathAlnum(ops[i].Text)
 					if err := validatePDFText(ops[i].Text); err != nil {
 						return err
@@ -110,6 +112,9 @@ func (printer *pageRenderer) prepareVectors(vectors []exporthtml.Vector) error {
 				}
 			}
 			scene.Ops = ops
+		}
+		if printer.theme != nil && printer.theme.DarkPaper() {
+			scene = scene.WithBackground("#f8fafc")
 		}
 		printer.vectors[index] = pdfVector{scene, vector.Inline, vector.Body}
 	}
@@ -202,9 +207,63 @@ func (printer *pageRenderer) drawVector(scene vectorrender.Scene, x, y, scale fl
 				pdf.SetFillColor(255, 255, 255)
 				pdf.RoundedRect(left-3*scale, top-op.Size*scale, width+6*scale, (op.Size+4)*scale, 2*scale, "1234", "F")
 			}
-			pdf.SetTextColor(36, 41, 47)
-			printer.ensureFont("Unicode", op.Size*scale*72/25.4)
+			inkR, inkG, inkB := 36, 41, 47
+			pdf.SetTextColor(inkR, inkG, inkB)
+			family := "Unicode"
+			// Core Courier covers ASCII; other scripts retain the embedded
+			// Unicode face rather than losing glyphs to an 8-bit font.
+			if len(op.Points) == 0 && op.Mono && strings.IndexFunc(op.Text, func(r rune) bool { return r > 0x7f }) < 0 {
+				family = "Courier"
+			}
+			// Set font state outside q/Q so the renderer's font cache remains
+			// consistent after an italic transform restores graphics state.
+			printer.ensureFont(family, op.Size*scale*72/25.4)
+			if op.Italic {
+				pdf.TransformBegin()
+				pdf.TransformSkewX(10, left, top)
+			}
+			if len(op.Points) > 0 {
+				var encoded strings.Builder
+				for _, unit := range utf16.Encode([]rune(op.Text)) {
+					fmt.Fprintf(&encoded, "%04X", unit)
+				}
+				pdf.RawWriteStr("/Span << /ActualText <FEFF" + encoded.String() + "> >> BDC")
+				pdf.SetTextRenderingMode(3)
+				// fpdf's text encoder only handles BMP UTF-8. The existing
+				// Identity-H font accepts UTF-16, including script-letter pairs.
+				_, pageHeight := pdf.GetPageSize()
+				pdf.RawWriteStr(fmt.Sprintf("BT %.4f %.4f Td <%s> Tj ET", left*72/25.4, (pageHeight-top)*72/25.4, encoded.String()))
+				pdf.SetTextRenderingMode(0)
+				points := make([]fpdf.PointType, len(op.Points))
+				for i, point := range op.Points {
+					points[i] = fpdf.PointType{X: x + point.X*scale, Y: y + point.Y*scale}
+				}
+				pdf.SetFillColor(inkR, inkG, inkB)
+				style := "F"
+				if op.Bold {
+					pdf.SetDrawColor(inkR, inkG, inkB)
+					pdf.SetLineWidth(0.1)
+					style = "DF"
+				}
+				pdf.Polygon(points, style)
+				pdf.RawWriteStr("EMC")
+				if op.Italic {
+					pdf.TransformEnd()
+				}
+				continue
+			}
+			if op.Bold {
+				pdf.SetDrawColor(inkR, inkG, inkB)
+				pdf.SetLineWidth(0.1)
+				pdf.SetTextRenderingMode(2)
+			}
 			pdf.Text(left, top, op.Text)
+			if op.Bold {
+				pdf.SetTextRenderingMode(0)
+			}
+			if op.Italic {
+				pdf.TransformEnd()
+			}
 		case vectorrender.Rect:
 			if r, g, b, ok := vectorFillRGB(op.Fill); ok {
 				pdf.SetFillColor(r, g, b)

@@ -22,4 +22,5 @@ go tool viva package --target windows --arch "$2" --format "$formats" --no-sign 
     --file assets/third-party/LICENSE.oksvg=Media-LICENSE.oksvg.txt \
     --file assets/third-party/LICENSE.rasterx=Media-LICENSE.rasterx.txt \
     --file assets/third-party/LICENSE.x-image=Media-LICENSE.x-image.txt \
+    --file assets/third-party/LICENSE.math-outlines=Math-Outlines-OFL.txt \
     --file assets/third-party/NOTICE=Media-NOTICE.txt

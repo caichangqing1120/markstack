@@ -25,6 +25,8 @@
   "settings.export.publication": "出版默认",
   "settings.export.reading": "跟随阅读",
   "settings.language": "界面语言",
+  "settings.new_file_newline": "新建文件换行",
+  "settings.new_file_newline_hint": "仅用于新文件；已有文件保持原样",
   "status.print.opened": "已打开系统 PDF 打印预览",
   "status.selected": "已勾选 %d 项",
   "ui.0.min": "0 分钟",

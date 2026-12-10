@@ -172,6 +172,12 @@ func (state *model) enablePreferences(store session.PreferencesStore) error {
 		return err
 	}
 	state.preferences = loaded
+	state.session.NewDocumentNewline = loaded.NewlineForNewFiles()
+	if len(state.session.Tabs) == 1 {
+		if initial := state.session.Current(); initial.ID == 1 && initial.Path == "" {
+			initial.InitializeEmptyNewline(state.session.NewDocumentNewline)
+		}
+	}
 	state.chrome.sidebarWidth = float32(loaded.SidebarWidth)
 	state.dark = loaded.Dark
 	state.dark = effectiveDarkMode(state)
@@ -223,6 +229,7 @@ func (state *model) applyPreferences(next session.Preferences) error {
 		state.chrome.sidebarWidth = float32(next.SidebarWidth)
 	}
 	state.preferences = next
+	state.session.NewDocumentNewline = next.NewlineForNewFiles()
 	state.retainSingleDocumentTabs()
 	state.syncLabsLifecycle(prevLabs, prevGhost)
 	syncNativeLocale(next.Language)

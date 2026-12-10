@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
@@ -73,6 +74,87 @@ func TestM14CardsPaintAndEditInPlace(t *testing.T) {
 	m12Chord(t, driver, primaryModifier(), 's')
 	if saved, err := os.ReadFile(path); err != nil || string(saved) != "\ufeff"+after {
 		t.Fatalf("BOM/CRLF changed on save: %q (%v)", saved, err)
+	}
+}
+
+func TestM14FrontMatterQuotedBooleansRemainStrings(t *testing.T) {
+	state, driver := testDriver(t)
+	const source = "---\nquoted_double: \"false\"\nquoted_single: 'true'\nactual_bool: false\n---\n\nTail\n"
+	state.session.Current().Replace(source)
+	clickID(t, driver, readModeID)
+	actual := false
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.Label == state.local("切换属性 quoted_double", "Toggle property quoted_double") || hit.Label == state.local("切换属性 quoted_single", "Toggle property quoted_single") {
+			t.Errorf("quoted YAML string was exposed as a boolean toggle: %s", hit.Label)
+		}
+		if hit.Label == state.local("切换属性 actual_bool", "Toggle property actual_bool") {
+			actual = true
+		}
+	}
+	if !actual || state.session.Current().Text() != source {
+		t.Fatal("actual boolean lost its toggle or rendering changed source")
+	}
+}
+
+func TestM14FrontMatterBooleanToggleUsesSourceLineAndPreservesBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name, title, value, want string
+		wrapped                  bool
+	}{
+		{"wrapped source line", strings.Repeat("很长的中文属性 ", 18), "\tfalse  \t", "\ttrue  \t", true},
+		{"inline comment", "原文", "\tfalse  # keep this comment", "\ttrue  # keep this comment", false},
+		{"existing spacing", "原文", "   FALSE \t", "   true \t", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state, driver := testDriver(t)
+			source := "---\r\ntitle: " + tc.title + "\r\n# keep property order\r\npublished:" + tc.value + "\r\nquoted: \"false\"\r\n---\r\n\r\nTail **unchanged**\r\n"
+			path := filepath.Join(t.TempDir(), "properties.md")
+			if err := os.WriteFile(path, []byte("\ufeff"+source), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if !state.openFile(path) {
+				t.Fatal(state.message)
+			}
+			if err := driver.Resize(740, 500); err != nil {
+				t.Fatal(err)
+			}
+			clickID(t, driver, readModeID)
+			card := state.preview.blocks[0].card
+			if tc.wrapped && len(card.metadataRows) <= strings.Count(card.metadataText, "\n")+1 {
+				t.Fatal("long property fixture did not wrap in the minimum window")
+			}
+			label := state.local("切换属性 published", "Toggle property published")
+			var target gfx.ID
+			for _, hit := range driver.Snapshot().Hits {
+				if hit.Label == label {
+					target = hit.ID
+					break
+				}
+			}
+			if target.IsZero() {
+				t.Fatal("boolean property has no toggle")
+			}
+			clickID(t, driver, target)
+			want := strings.Replace(source, "published:"+tc.value, "published:"+tc.want, 1)
+			current := state.session.Current()
+			if got := current.Text(); got != want {
+				t.Fatalf("toggle changed the wrong source bytes: got=%q want=%q", got, want)
+			}
+			if err := state.session.Save(state.session.Active, ""); err != nil {
+				t.Fatal(err)
+			}
+			if saved, err := os.ReadFile(path); err != nil || string(saved) != "\ufeff"+want {
+				t.Fatalf("toggle lost original BOM/CRLF or untouched bytes: %q (%v)", saved, err)
+			}
+			state.stepSourceHistory(app.TextUndo, false)
+			if current.Text() != source || current.Editor.CanUndo() {
+				t.Fatal("boolean toggle did not undo as exactly one source transaction")
+			}
+			state.stepSourceHistory(app.TextRedo, false)
+			if current.Text() != want {
+				t.Fatal("boolean toggle Redo lost the source patch")
+			}
+		})
 	}
 }
 

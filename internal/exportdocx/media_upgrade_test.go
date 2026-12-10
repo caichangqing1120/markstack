@@ -2,6 +2,7 @@ package exportdocx
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/xml"
 	"image"
 	"image/png"
@@ -14,7 +15,11 @@ import (
 )
 
 func TestImageFormatsDOCXEmbedsVerifiedWebPAndStaticSVGAsPNG(t *testing.T) {
-	webp, err := os.ReadFile(filepath.Join("..", "imagecodec", "testdata", "alpha.webp"))
+	encoded, err := os.ReadFile(filepath.Join("..", "imagecodec", "testdata", "alpha-webp.base64"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	webp, err := base64.StdEncoding.DecodeString(string(encoded))
 	if err != nil {
 		t.Fatal(err)
 	}

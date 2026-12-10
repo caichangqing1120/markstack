@@ -25,6 +25,8 @@
   "settings.export.publication": "Publication",
   "settings.export.reading": "Reading theme",
   "settings.language": "Language",
+  "settings.new_file_newline": "Line endings for new files",
+  "settings.new_file_newline_hint": "Only new files; keep existing files unchanged",
   "status.print.opened": "Opened PDF preview in the system viewer",
   "status.selected": "%d selected",
   "ui.0.min": "0 min",

@@ -858,7 +858,7 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 		{settingsGeneral, "外观与配色主题（浅色 / 深色 / 跟随系统）", "Appearance & Themes (Light / Dark / System)", "theme dark light system skin 外观 浅色 深色 跟随系统 主题 素纸 宣暖 暖陶 云雾 松烟 青松 石墨 樱染 樱雾 琥珀 北境 paper warm mist pine graphite sakura amber nord"},
 		{settingsGeneral, "界面语言与字号", "Language & UI Text Size", "language chinese english font size 语言 中文 英文 缩放"},
 		{settingsGeneral, "顶栏隐藏 .md 后缀与标签栏", "Hide .md Extension in Titlebar & Tabs", "tab numbers always show后缀 extension .md markdown titlebar 顶栏 文件名 标签 序号"},
-		{settingsGeneral, "启动、单文档与外部文件策略", "Startup, Single Document & External Files", "startup blank restore session single document disk reload blur save 启动 空白 恢复 会话 单文档 磁盘 重载 失焦 保存 阅读"},
+		{settingsGeneral, "启动、单文档与外部文件策略", "Startup, Single Document & External Files", "startup blank restore session single document disk reload blur save newline line endings new file LF CRLF 启动 空白 恢复 会话 单文档 磁盘 重载 失焦 保存 阅读 新建文件 换行"},
 		{settingsGeneral, "导航后缀、大纲与工具栏清晰度", "Navigation Suffixes, Outline & Toolbar Contrast", "navigation suffix outline toolbar quiet focus 导航 后缀 大纲 工具栏 淡化 专注"},
 		{settingsWriting, "顶部格式工具栏开关", "Show Formatting Toolbar", "格式栏 格式工具栏 toolbar formatting bar 悬浮胶囊"},
 		{settingsWriting, "正文字号与字体", "Editor Size & Body Font", "font mono serif reading source size 字体 字号 衬线 等宽"},

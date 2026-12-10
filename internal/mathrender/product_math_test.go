@@ -2,6 +2,7 @@ package mathrender
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -134,6 +135,45 @@ func TestProductMathStyleReachesMatrixCells(t *testing.T) {
 	}
 }
 
+func TestProductMathMonospaceUsesFixedASCIICells(t *testing.T) {
+	for _, size := range []float64{12, 16, 32} {
+		for _, command := range []string{"mathtt", "texttt"} {
+			t.Run(fmt.Sprintf("%s-%.0f", command, size), func(t *testing.T) {
+				value := "WiMW0123"
+				if command == "texttt" {
+					value = "Wi M 0123"
+				}
+				scene, err := Layout(`\`+command+`{`+value+`}`, size, vectorrender.Approximate)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var end float64
+				for _, op := range scene.Ops {
+					want := float64(len(op.Text)) * size * .6
+					if !op.Mono || math.Abs(op.Width-want) > .001 {
+						t.Errorf("monospace %q advance = %v, want fixed cells %v", op.Text, op.Width, want)
+					}
+					if end > 0 && math.Abs(op.At.X-end) > .001 {
+						t.Errorf("monospace glyph origin = %v, previous cell ends at %v", op.At.X, end)
+					}
+					end = op.At.X + op.Width
+				}
+				if math.Abs(scene.Width-(float64(len(value))*size*.6+4.4)) > .001 {
+					t.Errorf("inline formula width = %v, want complete monospace run", scene.Width)
+				}
+			})
+		}
+	}
+	for _, source := range []string{`\mathrm{WiM}`, `\mathtt{中文}`, `\texttt{a中b}`} {
+		scene := productMath(t, source)
+		for _, op := range scene.Ops {
+			if want := vectorrender.Approximate(op.Text, op.Size); math.Abs(op.Width-want) > .001 {
+				t.Errorf("proportional/non-ASCII metrics changed for %q: %v, want %v", op.Text, op.Width, want)
+			}
+		}
+	}
+}
+
 func TestProductMathDoubleArrayRulesAreDistinct(t *testing.T) {
 	scene := productMath(t, `\begin{array}{c||c}a&b\end{array}`)
 	var positions []float64
@@ -153,5 +193,30 @@ func TestProductMathAdditionalSymbolAliases(t *testing.T) {
 	} {
 		scene := productMath(t, `\`+tc.command)
 		mathText(t, scene, tc.glyph)
+	}
+}
+
+func TestProductMathExportOutlinesPreserveScriptAndNewSymbols(t *testing.T) {
+	for _, command := range []string{"mathscr", "mathcal"} {
+		scene := productMath(t, `\`+command+`{ABCDEFGHIJKLMNOPQRSTUVWXYZ}`)
+		var glyphs strings.Builder
+		for _, op := range scene.Ops {
+			if op.Kind != vectorrender.Text || len(op.Points) < 4 || op.Width <= 0 {
+				t.Fatalf("%s lost an exportable glyph outline: %+v", command, op)
+			}
+			glyphs.WriteString(op.Text)
+		}
+		if glyphs.String() != "𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵" {
+			t.Fatalf("%s changed mathematical alphabet semantics: %s", command, glyphs.String())
+		}
+	}
+	for _, tc := range []struct{ command, glyph string }{
+		{"coprod", "∐"}, {"bigcup", "⋃"}, {"bigcap", "⋂"}, {"bigoplus", "⨁"}, {"bigotimes", "⨂"}, {"bigvee", "⋁"}, {"bigwedge", "⋀"},
+		{"ast", "∗"}, {"setminus", "∖"}, {"longrightarrow", "⟶"}, {"Longrightarrow", "⟹"},
+	} {
+		op := mathText(t, productMath(t, `\`+tc.command), tc.glyph)
+		if len(op.Points) < 4 {
+			t.Errorf("%s has only a font-dependent text glyph", tc.command)
+		}
 	}
 }

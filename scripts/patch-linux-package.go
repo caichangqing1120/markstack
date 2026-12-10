@@ -41,6 +41,7 @@ func patchLinuxPackages(root, arch, output string, inputs []string) error {
 		{"SVG decoder (oksvg)", "assets/third-party/LICENSE.oksvg"},
 		{"SVG rasterizer (rasterx)", "assets/third-party/LICENSE.rasterx"},
 		{"Extended image codecs (golang.org/x/image)", "assets/third-party/LICENSE.x-image"},
+		{"Derived mathematical glyph outlines", "assets/third-party/LICENSE.math-outlines"},
 		{"Media dependency versions", "assets/third-party/NOTICE"},
 	} {
 		data, err := os.ReadFile(filepath.Join(root, item.file))

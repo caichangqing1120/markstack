@@ -51,7 +51,7 @@ func (document *Document) ConvertLineEndings(newline string) (bool, error) {
 	}
 	beforeChoice := document.Newline()
 	if document.lineEndings.editor == nil {
-		if !document.initLineEndingHistory(beforeChoice) {
+		if !document.trackLineEndingHistory() {
 			return false, ErrLineEndingHistoryUnavailable
 		}
 	} else if !document.syncLineEndingHistory() {
@@ -59,7 +59,8 @@ func (document *Document) ConvertLineEndings(newline string) (bool, error) {
 	}
 	before := directedNativeSelection(document.Editor)
 	after := text.Range{Start: convertedLineEndingPosition(before.Start, edits), End: convertedLineEndingPosition(before.End, edits)}
-	options := text.ReplaceRangesOptions{AfterSelection: &after, RequireUndo: true}
+	afterChoice := lineEndingUndoValue(newline)
+	options := text.ReplaceRangesOptions{AfterSelection: &after, AfterUndoValue: &afterChoice, RequireUndo: true}
 	if err := document.Editor.ValidateReplaceRanges(edits, options); err != nil {
 		return false, err
 	}
@@ -90,10 +91,13 @@ func (document *Document) ConvertLineEndings(newline string) (bool, error) {
 		return false, err
 	}
 	document.Editor.BreakUndoGroup()
+	if document.lineEndings.baseline == "" {
+		document.lineEndings.baseline = beforeChoice
+	}
 	if err := document.SyncEncoding(); err != nil {
 		return true, err
 	}
-	if !document.rememberLineEndingConversion(beforeChoice, newline) {
+	if !document.syncLineEndingHistory() {
 		return true, ErrLineEndingHistoryUnavailable
 	}
 	document.rememberNativeSelection(after, false)
@@ -114,16 +118,13 @@ func convertedLineEndingPosition(position int, edits []text.Replacement) int {
 	return position + shift
 }
 
-type lineEndingChange struct{ before, after string }
-
-// Only the insertion choice is retained here. Text, source bytes and Undo
-// continue to belong to the document and its one native editor.
+// Zero keeps the ordinary saved-document policy until the first explicit
+// conversion. Its frozen baseline then gives that first native Undo a stable
+// choice even after Save updates the disk snapshot.
 type lineEndingJournal struct {
 	editor   *text.Editor
-	cursor   text.HistoryCursor
-	boundary int
 	current  string
-	changes  map[int]lineEndingChange
+	baseline string
 }
 
 func (document *Document) savedNewline() string {
@@ -133,10 +134,34 @@ func (document *Document) savedNewline() string {
 	return "\n"
 }
 
+func lineEndingUndoValue(newline string) uint64 {
+	if newline == "\r\n" {
+		return 2
+	}
+	return 1
+}
+
+// trackLineEndingHistory runs before the first edit and leaves the saved policy
+// live until an explicit conversion. Reusing it after ClearHistory preserves
+// the native current value instead of rebasing it onto the saved snapshot.
+func (document *Document) trackLineEndingHistory() bool {
+	if document.lineEndings.editor == document.Editor {
+		return document.syncLineEndingHistory()
+	}
+	if _, enabled := document.Editor.UndoValue(); !enabled && !document.Editor.TrackUndoValue(0) {
+		return false
+	}
+	document.lineEndings = lineEndingJournal{editor: document.Editor, current: document.savedNewline()}
+	return document.syncLineEndingHistory()
+}
+
+// initLineEndingHistory restores an explicit recovery choice before editing.
 func (document *Document) initLineEndingHistory(newline string) bool {
-	cursor, _, ok := document.Editor.TrackHistory()
-	document.lineEndings = lineEndingJournal{editor: document.Editor, cursor: cursor, current: newline}
-	return ok && document.syncLineEndingHistory()
+	if !document.Editor.TrackUndoValue(lineEndingUndoValue(newline)) {
+		return false
+	}
+	document.lineEndings = lineEndingJournal{editor: document.Editor, current: newline, baseline: document.savedNewline()}
+	return document.syncLineEndingHistory()
 }
 
 func (document *Document) syncLineEndingHistory() bool {
@@ -145,56 +170,24 @@ func (document *Document) syncLineEndingHistory() bool {
 		return false
 	}
 	if j.editor != document.Editor {
-		return document.initLineEndingHistory(document.savedNewline())
+		return document.trackLineEndingHistory()
 	}
-	frames, cursor, ok := document.Editor.HistorySince(j.cursor)
+	choice, ok := document.Editor.UndoValue()
 	if !ok {
-		if fresh, _, available := document.Editor.TrackHistory(); available && fresh != j.cursor {
-			choice := j.current
-			return document.initLineEndingHistory(choice)
-		}
-		// As with view-selection metadata, an expired native producer cannot
-		// prove replay. Keep the last choice, and refuse another conversion.
 		return false
 	}
-	for _, frame := range frames {
-		for _, step := range frame.Steps {
-			switch step.Operation {
-			case text.HistoryForward:
-				j.boundary = step.Context.Current
-				for boundary := range j.changes {
-					if boundary >= j.boundary {
-						delete(j.changes, boundary)
-					}
-				}
-			case text.HistoryUndo:
-				if change, exists := j.changes[step.Context.Current]; exists {
-					j.current = change.before
-				}
-				j.boundary = step.Context.Current - 1
-			case text.HistoryRedo:
-				j.boundary = step.Context.Current + 1
-				if change, exists := j.changes[j.boundary]; exists {
-					j.current = change.after
-				}
-			case text.HistorySave:
-				j.boundary = step.Context.Current
-			}
+	switch choice {
+	case 0:
+		j.current = j.baseline
+		if j.current == "" {
+			j.current = document.savedNewline()
 		}
-	}
-	j.cursor = cursor
-	return true
-}
-
-func (document *Document) rememberLineEndingConversion(before, after string) bool {
-	if !document.syncLineEndingHistory() {
+	case 1:
+		j.current = "\n"
+	case 2:
+		j.current = "\r\n"
+	default:
 		return false
 	}
-	j := &document.lineEndings
-	if j.changes == nil {
-		j.changes = make(map[int]lineEndingChange)
-	}
-	j.changes[j.boundary] = lineEndingChange{before: before, after: after}
-	j.current = after
 	return true
 }

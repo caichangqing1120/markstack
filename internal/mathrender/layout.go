@@ -898,14 +898,33 @@ func placeBase(expr expression, size float64, measure vectorrender.Measure) box 
 			size *= 1.25
 		}
 		width := measure(expr.value, size)
-		return box{width, size * .8, size * .23, func(ops *[]vectorrender.Op, x, y float64) {
+		if expr.mono && strings.IndexFunc(expr.value, func(r rune) bool { return r >= utf8.RuneSelf }) < 0 {
+			// Courier, Go Mono and Viva's reference monospace cell use .6 em.
+			// Proportional advances put a wide glyph over the cell after an i.
+			const asciiMonoAdvance = .6
+			width = float64(len(expr.value)) * size * asciiMonoAdvance
+		}
+		up, down := size*.8, size*.23
+		outlineWidth, outlineUp, outlineDown, outline := vectorrender.OutlineMathText(expr.value, size)
+		if len(outline) > 0 {
+			width, up, down = outlineWidth, max(up, outlineUp), max(down, outlineDown)
+		}
+		return box{width, up, down, func(ops *[]vectorrender.Op, x, y float64) {
 			if expr.value != "" {
+				var points []vectorrender.Point
+				if len(outline) > 0 {
+					points = make([]vectorrender.Point, len(outline))
+					for i, point := range outline {
+						points[i] = vectorrender.Point{X: x + point.X, Y: y + point.Y}
+					}
+				}
 				*ops = append(*ops, vectorrender.Op{
 					Kind:   vectorrender.Text,
 					At:     vectorrender.Point{X: x, Y: y},
 					Width:  width,
 					Size:   size,
 					Text:   expr.value,
+					Points: points,
 					Italic: expr.italic,
 					Bold:   expr.bold,
 					Mono:   expr.mono,

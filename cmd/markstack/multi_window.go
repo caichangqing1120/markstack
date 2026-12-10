@@ -161,6 +161,8 @@ func newDetachedWindowModel(state *model) *model {
 	child.systemLocale = state.systemLocale
 	child.dark = state.dark
 	child.preferences = state.preferences
+	child.session.NewDocumentNewline = state.preferences.NewlineForNewFiles()
+	child.session.Current().InitializeEmptyNewline(child.session.NewDocumentNewline)
 	child.settingsStore = state.settingsStore
 	child.persistence.recentStore = state.persistence.recentStore
 	child.persistence.recents = session.RecentState{

@@ -171,6 +171,7 @@ case $target in
             --file "$root/assets/third-party/LICENSE.oksvg=Media-LICENSE.oksvg.txt" \
             --file "$root/assets/third-party/LICENSE.rasterx=Media-LICENSE.rasterx.txt" \
             --file "$root/assets/third-party/LICENSE.x-image=Media-LICENSE.x-image.txt" \
+            --file "$root/assets/third-party/LICENSE.math-outlines=Math-Outlines-OFL.txt" \
             --file "$root/assets/third-party/NOTICE=Media-NOTICE.txt" "${windows_signing[@]}"
         ;;
     linux)

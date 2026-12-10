@@ -14,12 +14,17 @@ type ThemeSnapshot struct {
 	BodySize, LineHeight, ColumnWidth                                  float64
 }
 
+func (theme ThemeSnapshot) DarkPaper() bool {
+	r, g, b := theme.Paper>>16&255, theme.Paper>>8&255, theme.Paper&255
+	return 299*r+587*g+114*b < 128000
+}
+
 const printPaperCSS = `
 @media print{html,body,main,main *{background:#fff!important;color:#000!important}a{color:#000!important}pre,code,kbd,th,td,blockquote{border-color:#777!important}}
 `
 
 func (theme ThemeSnapshot) css() string {
-	return fmt.Sprintf(`
+	css := fmt.Sprintf(`
 html{background:#%06x;color:#%06x;font-size:%gpx;line-height:%g}
 body,body.has-outline{max-width:%gpx}
 a{color:#%06x}pre,p code,li code,kbd,th{background:#%06x}
@@ -34,6 +39,10 @@ span[style^="color:"] mark{color:inherit}
 		theme.ColumnWidth, theme.Accent&0xffffff, theme.Code&0xffffff, theme.Rule&0xffffff,
 		theme.Muted&0xffffff, theme.Quote&0xffffff, theme.QuoteBar&0xffffff,
 		theme.TableHead&0xffffff, theme.Muted&0xffffff, theme.Paper&0xffffff, theme.Text&0xffffff)
+	if theme.DarkPaper() {
+		css += "\n.markstack-vector-block,.markstack-vector-inline{background:#f8fafc;border-radius:8px}\n"
+	}
+	return css
 }
 
 func explicitFontCSS(body, code string) string {

@@ -135,10 +135,10 @@ func (printer *pageRenderer) drawTOC() error {
 		pdf.AddPage()
 	}
 	printer.ensureFont("Unicode", printer.bodySize+3)
-	pdf.SetTextColor(41, 50, 56)
+	pdf.SetTextColor(printer.baseTextColor())
 	const title = "目录 / Table of Contents"
 	pdf.Text(printer.margin, pdf.GetY()+titleHeight-3, title)
-	pdf.SetDrawColor(214, 220, 224)
+	pdf.SetDrawColor(printer.outputColor("rule", 0xd6dce0))
 	pdf.SetLineWidth(.25)
 	pdf.Line(printer.margin, pdf.GetY()+titleHeight-1.2, pageWidth-printer.margin, pdf.GetY()+titleHeight-1.2)
 	pdf.Ln(titleHeight + 1.5)
@@ -148,7 +148,7 @@ func (printer *pageRenderer) drawTOC() error {
 	size := printer.bodySize - 1
 	bodyFont := printer.bodyFontName()
 	printer.ensureFont(bodyFont, size)
-	pdf.SetDrawColor(163, 174, 180)
+	pdf.SetDrawColor(printer.outputColor("rule", 0xa3aeb4))
 	pdf.SetLineWidth(.18)
 	right := pageWidth - printer.margin
 	const numberWidth = 18.0
@@ -171,7 +171,7 @@ func (printer *pageRenderer) drawTOC() error {
 			}
 			value := label.String()
 			printer.ensureFont(bodyFont, size)
-			pdf.SetTextColor(41, 68, 83)
+			pdf.SetTextColor(printer.outputColor("accent", 0x294453))
 			pdf.Text(x, y, value)
 			if index == len(flow.lines)-1 {
 				pdf.SetDashPattern([]float64{.35, 1}, 0)
@@ -183,7 +183,7 @@ func (printer *pageRenderer) drawTOC() error {
 			pdf.Ln(rowHeight)
 		}
 	}
-	pdf.SetDrawColor(220, 226, 230)
+	pdf.SetDrawColor(printer.outputColor("rule", 0xdce2e6))
 	pdf.SetLineWidth(.2)
 	pdf.Line(printer.margin, pdf.GetY()+1.5, pageWidth-printer.margin, pdf.GetY()+1.5)
 	pdf.Ln(5)
@@ -209,7 +209,7 @@ func (printer *pageRenderer) finishTOC() error {
 			printer.activeFont = ""
 			printer.ensureFont(printer.bodyFontName(), size)
 		}
-		pdf.SetTextColor(99, 110, 117)
+		pdf.SetTextColor(printer.outputColor("muted", 0x636e75))
 		value := strconv.Itoa(number.heading.page)
 		pdf.Text(right-pdf.GetStringWidth(value), number.y, value)
 	}

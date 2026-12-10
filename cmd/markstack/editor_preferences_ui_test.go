@@ -22,7 +22,7 @@ func TestEditorBehaviorControlsPersistWithoutChangingTheDraft(t *testing.T) {
 	if err := driver.Resize(740, 500); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"prune-empty-folders", "table-auto-width", "code-tab-2", "selection-wrap"} {
+	for _, name := range []string{"prune-empty-folders", "table-auto-width", "code-tab-2", "selection-wrap", "new-file-crlf"} {
 		id := controlTree.ID(page, name)
 		found := false
 		for range 24 {
@@ -38,7 +38,7 @@ func TestEditorBehaviorControlsPersistWithoutChangingTheDraft(t *testing.T) {
 		clickID(t, driver, id)
 	}
 	saved, err := store.Load()
-	if err != nil || !saved.PruneEmptyFolders || saved.TableAutoWidth || saved.CodeTabSize != 2 || !saved.DisableSelectionWrap {
+	if err != nil || !saved.PruneEmptyFolders || saved.TableAutoWidth || saved.CodeTabSize != 2 || !saved.DisableSelectionWrap || saved.NewFileNewline != "\r\n" {
 		t.Fatalf("settings did not persist: prune=%v auto=%v tab=%d wrap=%v err=%v", saved.PruneEmptyFolders, saved.TableAutoWidth, saved.CodeTabSize, saved.DisableSelectionWrap, err)
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil || doc.Text() != before || !doc.Dirty() || !doc.Editor.CanUndo() {

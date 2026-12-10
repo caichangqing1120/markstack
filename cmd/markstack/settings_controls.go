@@ -245,7 +245,7 @@ func (view settingsView) contentHeight() float32 {
 		return view.groupHeight(1, 0) + 10 + view.swatchesH() + view.groupGap() +
 			view.groupHeight(3, 3) + view.groupGap() +
 			view.groupHeight(3, 3) + view.groupGap() + view.groupHeight(0, 4) + view.groupGap() +
-			view.groupHeight(1, 2) + view.groupGap() +
+			view.groupHeight(2, 2) + view.groupGap() +
 			view.groupHeight(2, 0) + bottomPad
 	}
 }

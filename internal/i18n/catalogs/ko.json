@@ -25,6 +25,8 @@
   "settings.export.publication": "출판 기본값",
   "settings.export.reading": "읽기 테마",
   "settings.language": "표시 언어",
+  "settings.new_file_newline": "새 파일 줄바꿈",
+  "settings.new_file_newline_hint": "새 파일에만 적용하며 기존 파일은 그대로 유지합니다",
   "status.print.opened": "시스템 뷰어에서 PDF 미리보기를 열었습니다",
   "status.selected": "%d개 선택됨",
   "ui.0.min": "0분",

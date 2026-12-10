@@ -72,7 +72,7 @@ func TestLineEndingChoicePrunesDiscardedRedoAndSurvivesClearHistory(t *testing.T
 	}
 }
 
-func TestLineEndingChoiceKeepsLastPolicyAfterNativeProducerExpires(t *testing.T) {
+func TestLineEndingChoiceFollowsNativeUndoAfterProducerExpires(t *testing.T) {
 	_, d, path := legacyDocument(t, []byte("a\r\nb"))
 	if err := d.EditRange(0, 0, "p"); err != nil {
 		t.Fatal(err)
@@ -101,20 +101,105 @@ func TestLineEndingChoiceKeepsLastPolicyAfterNativeProducerExpires(t *testing.T)
 			t.Fatal("native text Undo was lost with the optional producer")
 		}
 	}
-	if d.Text() != converted || !d.Editor.Undo() || d.Text() != "pa\r\nb" || d.Newline() != "\n" {
-		t.Fatal("producer loss must preserve native text Undo and the last policy without guessing replay")
+	if d.Text() != converted || !d.Editor.Undo() || d.Text() != "pa\r\nb" || d.Newline() != "\r\n" {
+		t.Fatal("producer loss must preserve native text Undo and restore the insertion policy in the same unit")
 	}
 	raw, err := d.EncodeCurrent()
 	if err != nil || string(raw) != "pa\r\nb" {
 		t.Fatalf("UTF-8 text encoding inferred or rewrote line endings: %q, %v", raw, err)
 	}
-	before, selection, undo, redo := d.Text(), d.Editor.Selection(), d.Editor.CanUndo(), d.Editor.CanRedo()
-	if changed, err := d.ConvertLineEndings("\n"); changed || !errors.Is(err, ErrLineEndingHistoryUnavailable) || d.Text() != before || d.Editor.Selection() != selection || d.Editor.CanUndo() != undo || d.Editor.CanRedo() != redo {
-		t.Fatalf("unproven conversion changed native source/history: changed=%v err=%v", changed, err)
-	}
 	assertDiskBytes(t, path, []byte("a\r\nb"))
 	if !d.Editor.Redo() || d.Text() != converted || d.Newline() != "\n" {
-		t.Fatal("refused conversion destroyed native text Redo")
+		t.Fatal("producer expiry lost native conversion Redo or its insertion policy")
+	}
+	if changed, err := d.ConvertLineEndings("\r\n"); err != nil || !changed || d.Text() != "pa\r\nb" || d.Newline() != "\r\n" || d.Editor.CanRedo() {
+		t.Fatalf("post-expiry conversion did not create one retained branch: changed=%v err=%v", changed, err)
+	}
+	if !d.Editor.Undo() || d.Text() != converted || d.Newline() != "\n" || !d.Editor.Redo() || d.Text() != "pa\r\nb" || d.Newline() != "\r\n" {
+		t.Fatal("post-expiry conversion lost native source or policy Undo/Redo")
+	}
+	assertDiskBytes(t, path, []byte("a\r\nb"))
+}
+
+func TestLineEndingChoiceUsesSavedPolicyUntilFirstConversionAndKeepsItsBaseline(t *testing.T) {
+	s, d, path := legacyDocument(t, []byte("old\r\nline"))
+	d.Replace("new\nline")
+	if err := s.Save(s.Active, ""); err != nil || d.Newline() != "\n" {
+		t.Fatalf("ordinary explicit text Save did not update the unconverted policy: %v", err)
+	}
+	convertLineEndingsForMetadataTest(t, d, "\n", "\r\n")
+	if err := s.Save(s.Active, ""); err != nil {
+		t.Fatal(err)
+	}
+	assertDiskBytes(t, path, []byte("new\r\nline"))
+	if !d.Editor.Undo() || d.Text() != "new\nline" || d.Newline() != "\n" || !d.Dirty() {
+		t.Fatal("Undo to the pre-conversion state used the later saved snapshot's policy")
+	}
+	if err := s.Save(s.Active, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Editor.Redo() || d.Text() != "new\r\nline" || d.Newline() != "\r\n" {
+		t.Fatal("Save changed native conversion Redo")
+	}
+	recovery := s.RecoverySnapshot()
+	if recovery.Drafts[0].Newline != "\r\n" || recovery.Drafts[0].SavedNewline != "\n" {
+		t.Fatal("recovery conflated the restored policy and saved baseline")
+	}
+	restored := New()
+	if err := restored.RestoreRecovery(recovery); err != nil || restored.Current().Newline() != "\r\n" || restored.Current().savedNewline() != "\n" {
+		t.Fatalf("recovery lost the current conversion policy: %v", err)
+	}
+}
+
+func TestLineEndingChoiceBranchesFromTheUnconvertedBaseline(t *testing.T) {
+	_, d, _ := legacyDocument(t, []byte("a\nb"))
+	convertLineEndingsForMetadataTest(t, d, "\n", "\r\n")
+	if !d.Editor.Undo() {
+		t.Fatal("conversion Undo refused")
+	}
+	d.Editor.MoveTo(d.Editor.RuneCount(), false)
+	d.Editor.Insert("x")
+	if d.Editor.CanRedo() || d.Newline() != "\n" {
+		t.Fatal("ordinary branch reused the discarded conversion choice")
+	}
+	convertLineEndingsForMetadataTest(t, d, "\n", "\r\n")
+	if !d.Editor.Undo() || d.Text() != "a\nbx" || d.Newline() != "\n" || !d.Editor.Redo() || d.Newline() != "\r\n" {
+		t.Fatal("reconversion lost the branch's baseline")
+	}
+	d.Editor.ClearHistory()
+	d.initViewHistory()
+	if d.Newline() != "\r\n" || d.Editor.CanUndo() || d.Editor.CanRedo() {
+		t.Fatal("history bootstrap after Clear rebased an explicit choice onto the saved snapshot")
+	}
+}
+
+func TestLineEndingChoiceSurvivesInvalidationWithoutBypassingRawProvenance(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(map[bool]string{false: "utf8", true: "legacy"}[legacy], func(t *testing.T) {
+			raw := []byte("a\r\nb")
+			if legacy {
+				raw = []byte{0x80, '\r', '\n', 0xa2, 0xe3}
+			}
+			_, d, path := legacyDocument(t, raw)
+			original := d.Text()
+			convertLineEndingsForMetadataTest(t, d, "\r\n", "\n")
+			converted := d.Text()
+			d.Editor.MoveTo(d.Editor.RuneCount(), false)
+			d.Editor.SetMarkedText("preedit", text.Range{})
+			if !d.Editor.CancelComposition() || d.Text() != converted || d.Newline() != "\n" || !d.Editor.Undo() || d.Text() != original || d.Newline() != "\r\n" {
+				t.Fatal("legacy composition history invalidation lost native source or policy Undo")
+			}
+			before, selection, undo, redo := d.Text(), d.Editor.Selection(), d.Editor.CanUndo(), d.Editor.CanRedo()
+			changed, err := d.ConvertLineEndings("\n")
+			if legacy {
+				if changed || !errors.Is(err, workspace.ErrSourceProvenance) || d.Text() != before || d.Editor.Selection() != selection || d.Editor.CanUndo() != undo || d.Editor.CanRedo() != redo {
+					t.Fatalf("invalid raw provenance was bypassed: changed=%v err=%v", changed, err)
+				}
+			} else if err != nil || !changed || d.Text() != converted || d.Newline() != "\n" || !d.Editor.Undo() || d.Newline() != "\r\n" {
+				t.Fatalf("a retained UTF-8 conversion was permanently refused: changed=%v err=%v", changed, err)
+			}
+			assertDiskBytes(t, path, raw)
+		})
 	}
 }
 

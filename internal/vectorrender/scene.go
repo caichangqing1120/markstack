@@ -38,6 +38,15 @@ type Scene struct {
 
 type Measure func(string, float64) float64
 
+// WithBackground gives transparent technical drawings a readable paper plate.
+// Geometry and source text stay unchanged, including all glyph contour winding.
+func (scene Scene) WithBackground(fill string) Scene {
+	ops := make([]Op, 1, len(scene.Ops)+1)
+	ops[0] = Op{Kind: Rect, Width: scene.Width, Height: scene.Height, Fill: fill}
+	scene.Ops = append(ops, scene.Ops...)
+	return scene
+}
+
 func Approximate(value string, size float64) float64 {
 	var units float64
 	for _, character := range value {
@@ -81,6 +90,14 @@ func (scene Scene) SVG(label string, inline bool) string {
 		case Text:
 			if op.Label {
 				fmt.Fprintf(&output, `<rect x="%.3f" y="%.3f" width="%.3f" height="%.3f" rx="3" fill="#fff"/>`, op.At.X-3, op.At.Y-op.Size, op.Width+6, op.Size+4)
+			}
+			if len(op.Points) > 0 {
+				fmt.Fprintf(&output, `<polygon aria-label="%s" fill="#24292f" points="`, html.EscapeString(op.Text))
+				for _, point := range op.Points {
+					fmt.Fprintf(&output, "%.5f,%.5f ", point.X, point.Y)
+				}
+				output.WriteString(`"/>`)
+				continue
 			}
 			family := "sans-serif"
 			if op.Mono {

@@ -159,6 +159,7 @@ func (state *model) commitQuickCapture(openAfter bool) bool {
 					initial += "\n"
 				}
 				initial += entryLine + "\n"
+				initial = normalizeMarkdownNewlines(initial, state.preferences.NewlineForNewFiles())
 				if _, createErr := workspace.CreateMarkdown(state.session.Root, rel, []byte(initial)); createErr != nil {
 					showFeedback(state, feedbackError, createErr.Error(), createErr.Error())
 					return false

@@ -138,7 +138,8 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewV
 			canvas.Fill(selBounds, paint.Look.Selection)
 		}
 		if selection == nil {
-			if prop, ok := parseFrontmatterRow(row); ok && prop.key != "" {
+			lineStart := strings.LastIndexByte(card.metadataText[:offset], '\n') + 1
+			if prop, ok := parseFrontmatterRow(row); offset == lineStart && ok && prop.key != "" {
 				keyStyle := gfx.TextStyle{Size: block.inlineSize * 0.84, Weight: gfx.WeightMedium, Color: paint.Look.Muted}
 				canvas.Label(ellipsizeWeight(canvas, prop.key, keyColW-8, keyStyle.Size, keyStyle.Weight), ui.Rect{X: paint.X, Y: bounds.Y, Width: keyColW - 8, Height: bounds.Height}, keyStyle)
 				valX := paint.X + keyColW
@@ -162,7 +163,7 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewV
 					canvas.LabelCenter(label, bRect, gfx.TextStyle{Size: pillStyle.Size, Weight: gfx.WeightSemibold, Color: fg})
 					canvas.HitWithOptions(boolID, bRect, view.localText("切换属性 ", "Toggle property ")+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal, SkipFocus: true})
 					if canvas.Clicked(boolID) && view != nil && view.hooks.onToggleFrontBool != nil {
-						li, k, next := index, prop.key, !prop.boolVal
+						li, k, next := strings.Count(card.metadataText[:offset], "\n"), prop.key, !prop.boolVal
 						canvas.AfterPaint(func() { view.hooks.onToggleFrontBool(li, k, next) })
 					}
 					canvas.PopLayer()
@@ -254,11 +255,27 @@ func parseFrontmatterRow(line string) (frontmatterRowProp, bool) {
 			return frontmatterRowProp{key: key, pills: pills}, true
 		}
 	}
-	lowerVal := strings.ToLower(strings.Trim(val, `"'`))
-	if lowerVal == "true" || lowerVal == "false" {
-		return frontmatterRowProp{key: key, scalar: val, isBool: true, boolVal: lowerVal == "true"}, true
+	if _, value, ok := frontmatterBoolLiteral(val); ok {
+		return frontmatterRowProp{key: key, scalar: val, isBool: true, boolVal: value}, true
 	}
 	return frontmatterRowProp{key: key, scalar: strings.Trim(val, `"'`)}, true
+}
+
+func frontmatterBoolLiteral(raw string) (end int, value, ok bool) {
+	end = strings.IndexAny(raw, " \t\r\n")
+	if end < 0 {
+		end = len(raw)
+	}
+	if tail := strings.TrimSpace(raw[end:]); tail != "" && !strings.HasPrefix(tail, "#") {
+		return 0, false, false
+	}
+	switch strings.ToLower(raw[:end]) {
+	case "true":
+		return end, true, true
+	case "false":
+		return end, false, true
+	}
+	return 0, false, false
 }
 
 func (state *model) toggleFrontMatterBool(lineIdx int, key string, nextVal bool) {
@@ -273,26 +290,25 @@ func (state *model) toggleFrontMatterBool(lineIdx int, key string, nextVal bool)
 		return
 	}
 	line := lines[fmLine]
-	hasCR := strings.HasSuffix(line, "\r")
-	cleanLine := strings.TrimSuffix(line, "\r")
-	colon := strings.IndexByte(cleanLine, ':')
-	if colon <= 0 || !strings.EqualFold(strings.TrimSpace(cleanLine[:colon]), key) {
+	colon := strings.IndexByte(line, ':')
+	if colon <= 0 || !strings.EqualFold(strings.TrimSpace(line[:colon]), key) {
+		return
+	}
+	value := strings.TrimLeft(line[colon+1:], " \t")
+	literalEnd, _, ok := frontmatterBoolLiteral(value)
+	if !ok {
 		return
 	}
 	valStr := "false"
 	if nextVal {
 		valStr = "true"
 	}
-	updatedLine := cleanLine[:colon+1] + " " + valStr
-	if hasCR {
-		updatedLine += "\r"
-	}
 	byteStart := 0
 	for i := 0; i < fmLine; i++ {
 		byteStart += len(lines[i]) + 1
 	}
-	byteEnd := byteStart + len(line)
-	_ = cur.EditRange(byteStart, byteEnd, updatedLine)
+	byteStart += len(line) - len(value)
+	_ = cur.EditRange(byteStart, byteStart+literalEnd, valStr)
 	state.preview.layoutKey = previewLayoutKey{}
 	state.invalidator.Invalidate()
 }

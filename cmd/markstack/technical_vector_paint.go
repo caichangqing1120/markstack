@@ -158,6 +158,9 @@ func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float
 			}
 			style := gfx.TextStyle{Size: size, Weight: weight, Italic: op.Italic, Mono: op.Mono, Color: textColor, Face: appearance.fontFace, MonoFace: appearance.codeFace}
 			actualW := canvas.TextWidthStyle(op.Text, style)
+			if len(op.Points) > 0 {
+				actualW = bounds.Width
+			}
 			drawW := max(bounds.Width, actualW) + 4
 			drawX := left
 			if !op.AlignLeft {
@@ -179,7 +182,13 @@ func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float
 					highlight.Width = actualW
 					canvas.Rounded(highlight, 2*scale, selection[0])
 				}
-				canvas.Label(op.Text, textBounds, style)
+				if len(op.Points) > 0 {
+					outline := op
+					outline.Kind, outline.Size = vectorrender.Polygon, 0
+					paintVector(canvas, vectorrender.Scene{Ops: []vectorrender.Op{outline}}, x, y, scale, clip, appearance, textColor)
+				} else {
+					canvas.Label(op.Text, textBounds, style)
+				}
 			}
 		case vectorrender.Rect:
 			if vectorVisible(bounds, clip) {
@@ -227,17 +236,35 @@ func paintVector(canvas *gfx.Canvas, scene vectorrender.Scene, x, y, scale float
 			}
 			builder := canvas.PathBuilder()
 			builder.MoveTo(float32(first.X-localX), float32(first.Y-localY))
+			contourStart, closedContour := first, false
 			for _, point := range op.Points[1:] {
+				if op.Text != "" && closedContour {
+					if point == first {
+						continue // Skip the zero-area bridge back to the first contour.
+					}
+					builder.MoveTo(float32(point.X-localX), float32(point.Y-localY))
+					contourStart, closedContour = point, false
+					continue
+				}
 				builder.LineTo(float32(point.X-localX), float32(point.Y-localY))
+				if op.Text != "" && point == contourStart {
+					builder.Close()
+					closedContour = true
+				}
 			}
 			style := gfx.PathStyle{Stroke: connectorStroke, StrokeWidth: float32(op.Size), Dashed: op.Dashed}
 			if op.Kind == vectorrender.Polygon {
-				builder.Close()
+				if !closedContour {
+					builder.Close()
+				}
 				style.Fill = nodeFill
 				style.Stroke = nodeStroke
 				if op.Size == 0 {
 					style.Fill = connectorStroke
 					style.Stroke = ui.Color{}
+					if op.Text != "" {
+						style.Fill = textColor
+					}
 				}
 				if custom, ok := vectorFillUIColor(op.Fill); ok {
 					style.Fill = custom

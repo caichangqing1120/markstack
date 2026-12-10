@@ -116,7 +116,15 @@ func (scene Scene) DrawOn(img *image.NRGBA, offsetX, offsetY, scale float64) {
 				h := (op.Size + 4) * scale
 				fillRoundedRect(img, x0, y0, w, h, 2*scale, colWhite)
 			}
-			drawSceneText(img, op.Text, (offsetX+op.At.X)*scale, (offsetY+op.At.Y)*scale, op.Size*scale, op.Width*scale, colInk)
+			if len(op.Points) > 0 {
+				points := make([]Point, len(op.Points))
+				for i, point := range op.Points {
+					points[i] = Point{X: offsetX + point.X, Y: offsetY + point.Y}
+				}
+				fillPolygon(img, points, scale, colInk)
+				continue
+			}
+			drawStyledSceneText(img, op, offsetX, offsetY, scale)
 		}
 	}
 }
@@ -316,6 +324,18 @@ func fillPolygon(img *image.NRGBA, pts []Point, scale float64, c color.NRGBA) {
 				}
 			}
 		}
+		// Retraced contour bridges contribute two equal crossings, not a filled
+		// one-pixel span. Cancel the pair before rounding coverage to pixels.
+		count := 0
+		for _, x := range xs {
+			if count > 0 && math.Abs(xs[count-1]-x) < 1e-7 {
+				count--
+			} else {
+				xs[count] = x
+				count++
+			}
+		}
+		xs = xs[:count]
 		for k := 0; k+1 < len(xs); k += 2 {
 			x0 := max(0, int(math.Floor(xs[k])))
 			x1 := min(img.Bounds().Dx()-1, int(math.Ceil(xs[k+1])))

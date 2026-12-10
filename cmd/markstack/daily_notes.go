@@ -69,7 +69,7 @@ func activeDailyTemplateState(state *model) (hasWorkspace, hasGlobal bool) {
 
 func openDailyTemplateForEdit(state *model, global bool) {
 	zh := state.chineseUI()
-	seed := session.DefaultDailyNoteTemplate(zh)
+	seed := normalizeMarkdownNewlines(session.DefaultDailyNoteTemplate(zh), state.preferences.NewlineForNewFiles())
 	var (
 		path    string
 		created bool
@@ -209,7 +209,7 @@ func (state *model) openDailyNote() {
 			_ = wsRoot.Mkdir(session.DailyNotesDir, 0755)
 			_ = wsRoot.Close()
 		}
-		body := state.renderDailyNoteInitialBody(now)
+		body := normalizeMarkdownNewlines(state.renderDailyNoteInitialBody(now), state.preferences.NewlineForNewFiles())
 		snapshot, createErr := workspace.CreateMarkdown(state.session.Root, rel, []byte(body))
 		if createErr != nil {
 			state.message = createErr.Error()

@@ -8,7 +8,7 @@ const test = require('node:test');
 
 const repository = path.resolve(__dirname, '../..');
 const noticeFiles = ['internal/exportpdf/font/OFL.txt', 'assets/lucide/LICENSE', 'assets/markverse-icons/LICENSE',
-  'assets/third-party/LICENSE.oksvg', 'assets/third-party/LICENSE.rasterx', 'assets/third-party/LICENSE.x-image', 'assets/third-party/NOTICE'];
+  'assets/third-party/LICENSE.oksvg', 'assets/third-party/LICENSE.rasterx', 'assets/third-party/LICENSE.x-image', 'assets/third-party/LICENSE.math-outlines', 'assets/third-party/NOTICE'];
 const packageName = 'markstack_0.1.0_arm64.deb';
 const archiveName = 'markstack-0.1.0-linux-arm64.tar.gz';
 const program = Buffer.from('test program\n');

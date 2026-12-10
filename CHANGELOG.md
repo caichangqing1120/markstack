@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.2.9
+
+### 核心升级亮点（中文）
+- **云同步数据与凭据隔离**：按工作区和远端隔离同步基线，按远端隔离 Git 缓存并校验凭据使用目标，拒绝切换工作区后的过期结果；关闭工作区、图片或偏好设置同步时，不再将未参与同步的文件误判为删除。恢复文件采用原子替换并检查错误，成功后同步刷新已打开文档，同时保留本地草稿和输入法组合内容。
+- **空 Git 仓库与失败推送重试**：修复新仓库先执行恢复、或首次推送失败后无法再次同步的问题；普通备份与增量同步均会重试尚未推送成功的提交，认证和网络失败仍正常报错。
+- **独立窗口草稿恢复**：独立窗口及其嵌套窗口中的已命名、未命名草稿均纳入崩溃恢复，关闭某个窗口只清理该窗口自己的恢复记录。
+- **CSV/TSV 网格数据保护（Labs）**：网格编辑以原始源文档为准，补齐切换视图、撤销、保存、自动保存、崩溃恢复及外部修改检查；无法安全投影的输入保留源码模式，避免丢失字段内容和未保存修改。CSV/TSV 网格仍默认关闭。
+- **拼写定位与发布复制修复**：纠正重复单词的拼写替换位置；代码块、表格单元格与公式选区按各自上下文复制，公式保留完整公式块，补齐反向选区和文档归属检查；完善引用式图片、带空格路径及 HTML 图片的发布处理与待上传提示。
+- **公众号图片后台上传**：配置图床后，发布复制的渲染和图片上传在后台完成，上传期间可继续编辑；任务固定使用发起时的文章、图片路径和配置，再次执行发布复制、富文本复制或关闭窗口会取消旧任务，完成后统一更新剪贴板与提示。
+
+### Highlights (English)
+- **Sync Data and Credential Isolation**: Scopes sync baselines to the workspace and remote, isolates Git caches by remote, and validates credential targets, rejecting stale results after workspace changes. Disabled workspace, media, or preference scopes no longer turn excluded files into deletions. Restores use checked atomic replacement and refresh open documents while preserving local drafts and IME composition.
+- **Empty Git Remote and Failed Push Recovery**: Fixes retries after restoring from a new empty repository or failing the first push. Both bundle backups and incremental sync retry unpublished commits while retaining authentication and network errors.
+- **Detached-Window Draft Recovery**: Persists named and untitled drafts from detached and nested windows for crash recovery; closing one window clears only its own recovery records.
+- **CSV/TSV Grid Data Protection (Labs)**: Keeps the raw source authoritative across view changes, undo, save, autosave, crash recovery, and external-change checks. Inputs that cannot be safely projected remain in source mode to preserve field contents and unsaved edits. The grid remains disabled by default.
+- **Spelling Targets and Publish Selections**: Replaces the intended occurrence of repeated misspelled words. Code, table-cell, and math selections retain their respective context, with complete formula blocks for math, normalized reversed selections, and document ownership checks. Improves publishing of reference images, paths containing spaces, and HTML images with pending-upload feedback.
+- **Background WeChat Image Uploads**: With an image host configured, publish rendering and uploads run in the background so editing stays responsive. Each request captures its article, image paths, and configuration; a new publish copy, rich-text copy, or window shutdown cancels the old request. Completion updates the clipboard and feedback together.
+
+---
+
 ## v1.2.8
 
 ### 核心升级亮点（中文）

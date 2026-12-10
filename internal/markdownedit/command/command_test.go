@@ -271,12 +271,21 @@ func BenchmarkCommandPaste10000Lines(b *testing.B) {
 }
 
 func TestF1StyledCellReplacementPreservesRawNeighbors(t *testing.T) {
-	for _, change := range []struct{ raw, visible string }{
-		{"**bold**", "boXld"},
-		{"**bold**", "bo\nld"},
-		{"**bo&amp;ld**", "bo&Xld"},
-		{"[link](https://example.com)", "liXnk"},
-		{"`code`", "co*de"},
+	for _, change := range []struct{ raw, visible, wantRaw string }{
+		{"**bold**", "boXld", "**boXld**"},
+		{"**bold**", "bo\nld", "**bo<br>ld**"},
+		{"**bo&amp;ld**", "bo&Xld", "**bo&amp;Xld**"},
+		{"[link](https://example.com)", "liXnk", "[liXnk](https://example.com)"},
+		{"`code`", "co*de", "`co*de`"},
+		{"`/enterprise/vin/auth`、`/enterprise/vin/pay`", "/enterprise/vin/auth,/enterprise/vin/pay", "`/enterprise/vin/auth`,`/enterprise/vin/pay`"},
+		{"`left`、right", "left,right", "`left`,right"},
+		{"left、`right`", "left,right", "left,`right`"},
+		{"`left`、right", "leftright", "`left`right"},
+		{"left、`right`", "leftright", "left`right`"},
+		{"`left`right", "left,right", "`left,`right"},
+		{"left`right`", "left,right", "left,`right`"},
+		{"plain`ab`", "plain*b", "plain`*b`"},
+		{"`ab`tail", "ab*ail", "`ab`\\*ail"},
 	} {
 		t.Run(change.raw+change.visible, func(t *testing.T) {
 			source := []byte("| A | B |\r\n| --- | --- |\r\n| " + change.raw + " | keep &amp; raw |\r\n\r\nTail **untouched**\r\n")
@@ -286,8 +295,9 @@ func TestF1StyledCellReplacementPreservesRawNeighbors(t *testing.T) {
 				t.Fatal(r.Err)
 			}
 			next := command.Apply(source, r.Patches)
-			if !bytes.HasSuffix(next, []byte(" | keep &amp; raw |\r\n\r\nTail **untouched**\r\n")) {
-				t.Fatalf("rewrote neighbor: %q", next)
+			want := "| A | B |\r\n| --- | --- |\r\n| " + change.wantRaw + " | keep &amp; raw |\r\n\r\nTail **untouched**\r\n"
+			if string(next) != want {
+				t.Fatalf("source=%q want=%q", next, want)
 			}
 			if markdownedit.Parse(next)[0].Cells[2].Visible != change.visible {
 				t.Fatalf("cell=%q", next)

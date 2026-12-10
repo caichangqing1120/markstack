@@ -571,9 +571,10 @@ func newConfig(state *model) app.Config {
 
 func (state *model) requestClose(allow func()) {
 	defer state.runtime.enterUI()()
-	if state.updates.installing || !state.flushCardDraft() {
+	if state.updates.installing {
 		return
 	}
+	state.flushCardDraft()
 	state.media.closeMediaManager()
 	state.persistence.diskWatch.confirm = nil
 	state.media.imageInspector = imageInspectorState{}

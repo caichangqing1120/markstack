@@ -227,7 +227,7 @@ func detachedWindowHasUnsaved(entries []detachedWindowEntry, seen map[*model]boo
 		}
 		seen[child] = true
 		if !modelIsClosed(child) {
-			if child.session.Pending() != nil {
+			if child.session.Pending() != nil || child.hasCardDraft() {
 				return child
 			}
 			for _, tab := range child.session.Tabs {

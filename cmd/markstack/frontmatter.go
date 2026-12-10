@@ -8,13 +8,18 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/session"
 )
 
 const metadataCardInfo = "markstack:frontmatter"
 
 func (state *model) hasCardDraft() bool {
+	return state.hasCardDraftFor(state.session.Current())
+}
+
+func (state *model) hasCardDraftFor(current *session.Document) bool {
 	rich := &state.rich
-	current := state.session.Current()
 	if code := &state.codeBlock; current != nil && code.active && code.input != nil && code.documentID == current.ID && code.source == current.Text() && code.input.CommittedString() != code.block.Code.Visible {
 		return true
 	}
@@ -63,6 +68,7 @@ func (state *model) discardCardDraft() {
 			cell.input.SetSelection(*selection)
 		}
 		cell.pendingBefore = nil
+		cell.rejected = false
 		state.message = ""
 		return
 	}

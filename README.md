@@ -21,6 +21,15 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
+## What's New in v1.2.11
+
+- **A more flexible writing workspace**: Five interface languages (Simplified Chinese, Traditional Chinese, English, Japanese, and Korean), separate text and code font choices, and refined block, table, and find/replace interactions.
+- **Images you can act on**: Double-click a referencing document in Image Manager to open it, or insert a referenced or unused image at the current Markdown caret. Image previews and exports handle Chinese names, spaces, and paths relative to a parent directory.
+- **Safer editing and sync**: Encoding and line-ending changes preserve original bytes and Undo; recovery and multi-device image sync protect drafts and linked assets. Credential storage, portable mode, and MCP workspace access have tighter boundaries.
+- **More consistent publishing**: Improved PDF, DOCX, HTML, PNG, WeChat, and Zhihu output, plus print preview, safer SVG rendering, and complete third-party notices in desktop packages.
+
+See the bilingual [release notes](CHANGELOG.md#v1211) for details. The screenshots below were regenerated from this version's UI.
+
 ## Screenshots
 
 <p align="center">
@@ -78,7 +87,7 @@ To keep the main writing workspace focused without removing working code, capabi
 
 ### Opt-In Labs (Off by Default)
 
-Enable any of the following in **Settings → Labs** (`settings.json` v3 migrates legacy preferences and `aiGhostText` automatically):
+Enable any of the following in **Settings → Labs** (`settings.json` v4 migrates legacy preferences and `aiGhostText` automatically):
 
 - **Knowledge Graph** — Local and global interactive note graph with zero background graph rebuilds while off.
 - **Inline AI Ghost Text** — Quiet continuation suggestions (`Primary + Right` word / `Tab` accept).

@@ -479,6 +479,10 @@ func TestV127OverlayPrecedenceMutualExclusionAndFocusRestoration(t *testing.T) {
 	state.sidebar = false
 	state.outline = true
 	state.session.Current().Replace("# Heading One\n\nParagraph with selectable words.\n\n## Heading Two\n")
+	// Refresh the platform-specific titlebar layout after changing the sidebar directly.
+	if err := driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(1))
 	if err := driver.SelectText(0, 9); err != nil {

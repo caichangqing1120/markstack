@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -61,7 +62,8 @@ func TestPrintPreviewCreatesPrivateWhitePDFAndCleansFailedOpen(t *testing.T) {
 			t.Fatal("print viewer did not receive a completed PDF")
 		}
 		info, err := os.Stat(path)
-		if err != nil || info.Mode().Perm() != 0600 {
+		// Windows reports read-only flags here, not the inherited user ACL.
+		if err != nil || !info.Mode().IsRegular() || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 			t.Fatal("temporary print file is not private")
 		}
 		return nil

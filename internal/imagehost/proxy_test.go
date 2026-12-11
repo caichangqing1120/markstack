@@ -14,11 +14,14 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"markstack/internal/sysproxy"
 )
 
 func imageProxyEnvironment(t *testing.T) {
@@ -88,7 +91,10 @@ func imageProxyPipe(client net.Conn, reader io.Reader, target string) {
 
 func imageConnectProxy(t *testing.T, target string, requests *atomic.Int32, stalled chan struct{}) string {
 	t.Helper()
+	var handlers sync.WaitGroup
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlers.Add(1)
+		defer handlers.Done()
 		requests.Add(1)
 		if r.Method != http.MethodConnect || r.Host != "10.20.30.40:443" {
 			t.Errorf("CONNECT delegated target DNS: %s %s", r.Method, r.Host)
@@ -117,7 +123,11 @@ func imageConnectProxy(t *testing.T, target string, requests *atomic.Int32, stal
 		_ = buffered.Flush()
 		imageProxyPipe(conn, buffered, target)
 	}))
-	t.Cleanup(server.Close)
+	t.Cleanup(func() {
+		server.Close()
+		// Server.Close does not wait for hijacked connections.
+		handlers.Wait()
+	})
 	parsed, _ := url.Parse(server.URL)
 	parsed.User = url.UserPassword("proxy-user", "proxy-fixture-key")
 	return parsed.String()
@@ -129,8 +139,10 @@ func imageSOCKSProxy(t *testing.T, target string, requests *atomic.Int32) string
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { listener.Close() })
+	done := make(chan struct{})
+	t.Cleanup(func() { listener.Close(); <-done })
 	go func() {
+		defer close(done)
 		conn, err := listener.Accept()
 		if err != nil {
 			return
@@ -296,5 +308,32 @@ func TestImageHostLoopbackHTTPKeepsDirectBehavior(t *testing.T) {
 	cfg := Config{Mode: ModeHTTP, HTTP: HTTPConfig{Endpoint: server.URL}}
 	if got, err := Upload(t.Context(), cfg, "local.png", []byte("fixture"), "image/png"); err != nil || got != "https://cdn.example/local.png" {
 		t.Fatalf("loopback upload=%q err=%v", got, err)
+	}
+}
+
+func TestImageProxyCleanupJoinsConnection(t *testing.T) {
+	for _, mode := range []string{"connect", "socks"} {
+		t.Run(mode, func(t *testing.T) {
+			imageProxyDNS(t)
+			target := httptest.NewServer(http.NotFoundHandler())
+			t.Cleanup(target.Close)
+			var requests atomic.Int32
+			var address string
+			if mode == "connect" {
+				address = imageConnectProxy(t, target.Listener.Addr().String(), &requests, nil)
+			} else {
+				address = imageSOCKSProxy(t, target.Listener.Addr().String(), &requests)
+			}
+			proxyURL, err := url.Parse(address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			connection, err := sysproxy.DialProxy(t.Context(), proxyURL, "10.20.30.40:443", (&net.Dialer{}).DialContext)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Teardown must join the tunnel even when no request follows the handshake.
+			connection.Close()
+		})
 	}
 }

@@ -178,6 +178,9 @@ func (state *model) onFontPickerKey(event gfx.KeyEvent) gfx.EventResult {
 	if _, composing := picker.query.Composition(); composing {
 		return gfx.EventResult{}
 	}
+	if event.Key == gfx.KeyEnter && event.Target == fontPickerCloseID {
+		return gfx.EventResult{}
+	}
 	state.filterFontPicker()
 	switch event.Key {
 	case gfx.KeyEscape:

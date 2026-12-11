@@ -63,12 +63,27 @@ func pastePlainText(state *model, value string) (result gfx.EventResult) {
 		before := directedCodeSelection(current.Editor)
 		a, b := current.Editor.ByteOffset(min(before.Start, before.End)), current.Editor.ByteOffset(max(before.Start, before.End))
 		value = normalizeDocumentNewlines(value, current.Newline())
+		if !current.FitsSavedSize(len(current.Text()) - (b - a) + len(value)) {
+			state.message = state.local("内容超过文档大小限制，原文未改", "Content exceeds the document size limit; source unchanged")
+			return result
+		}
+		if current.Encoding() != workspace.EncodingUTF8 {
+			size, err := current.EncodedReplacementSize(a, b, value)
+			if err != nil {
+				state.message = err.Error()
+				return result
+			}
+			if size > workspace.MaxDocumentSize {
+				state.message = state.local("内容超过文档大小限制，原文未改", "Content exceeds the document size limit; source unchanged")
+				return result
+			}
+		}
 		caret := current.Editor.RuneIndex(a) + utf8.RuneCountInString(value)
 		if err := current.EditRange(a, b, value, session.RangeEditSelection{Before: before, After: text.Range{Start: caret, End: caret}}); err != nil {
 			state.message = err.Error()
 			return result
 		}
-		state.resetDocumentView()
+		state.rich, state.selection = renderedEditor{}, renderedSelection{}
 		result.Focus = sourceID
 		return result
 	}

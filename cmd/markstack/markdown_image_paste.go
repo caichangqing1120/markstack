@@ -588,17 +588,17 @@ func (state *model) pasteMarkdownClipboardImage(document *session.Document, star
 
 func (state *model) verifyMarkdownImagePaste(document *session.Document, start, end int) error {
 	if document == nil || document != state.session.Current() || document.Kind != workspace.MarkdownKind {
-		return errors.New("当前文档不是 Markdown")
+		return errors.New(state.local("当前文档不是 Markdown", "The current document is not Markdown"))
 	}
 	if document.Path == "" {
-		return errors.New("请先保存 Markdown 文件，再粘贴图片")
+		return errors.New(state.local("请先保存 Markdown 文件，再粘贴图片", "Save the Markdown file before pasting an image"))
 	}
 	source := document.Text()
 	if start < 0 || end < start || end > len(source) || !utf8.ValidString(source[:start]) || !utf8.ValidString(source[:end]) {
-		return errors.New("图片插入位置无效")
+		return errors.New(state.local("图片插入位置无效", "Invalid image insertion position"))
 	}
 	if _, composing := document.Editor.Composition(); composing {
-		return errors.New("请先完成输入法组合，再粘贴图片")
+		return errors.New(state.local("请先完成输入法组合，再粘贴图片", "Finish IME composition before pasting an image"))
 	}
 	return document.VerifyDisk()
 }

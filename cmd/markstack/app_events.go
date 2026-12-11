@@ -442,6 +442,9 @@ func (r eventRouter) dispatchSourceInputKey(event gfx.KeyEvent) gfx.EventResult 
 
 func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	defer state.runtime.enterUI()()
+	if event.Kind == gfx.PointerUp {
+		defer func() { state.table.selectionDrag, state.selection.tableDrag = nil, nil }()
+	}
 	wokeQuiet := false
 	if event.Kind == gfx.PointerMove || event.Kind == gfx.PointerDown {
 		state.chrome.lastChromeWake = time.Now()

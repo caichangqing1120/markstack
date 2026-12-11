@@ -479,7 +479,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 				r := state.rich.validateRenderedReplacement(command.InsertText([]byte(rich.source), sel, value[from:end], state.session.Current().Newline()), value)
 				if r.Err != nil {
 					state.refuseRenderedInput(before, value)
-					state.message = r.Err.Error()
+					state.message = state.commandErrorText(r.Err)
 					return app.TextStateOf(state.rich.input), nil
 				}
 				applyMarkdownCommandWithSelection(state, sel, r, false)

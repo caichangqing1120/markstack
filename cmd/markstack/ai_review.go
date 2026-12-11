@@ -108,12 +108,14 @@ func (ctrl aiController) runAIEditorialReview() {
 	var limitedDoc string
 	var citations []workspace.NoteSnippet
 	var references strings.Builder
+	var referenceInstructions strings.Builder
 	for _, item := range attachments {
+		references.WriteString(aiChatReference(item, item.text))
+		referenceInstructions.WriteString(aiChatReferenceInstruction(item.marker))
 		if item.kind == "document" && item.documentID == cur.ID {
 			limitedDoc = item.text
 			continue
 		}
-		references.WriteString("[[" + boundedProposalLabel(item.title) + "]]\n" + item.text + "\n\n")
 		if item.relative != "" {
 			citations = append(citations, workspace.NoteSnippet{Path: filepath.Join(ctrl.state.session.Root, filepath.FromSlash(item.relative)), Relative: item.relative, Heading: item.heading, Snippet: boundedUTF8Slice(item.text, 360)})
 		}
@@ -122,13 +124,9 @@ func (ctrl aiController) runAIEditorialReview() {
 		ctrl.state.showToast("请恢复当前文档引用后再审校", "Restore the current document reference before reviewing")
 		return
 	}
-	vaultSection := ""
-	if references.Len() > 0 {
-		vaultSection = "\n\n参考工作区关联笔记（用于核对术语一致性）：\n" + references.String()
-	}
-
 	systemPrompt := "You are MarkStack's calm editorial margin reviewer. Review the user's Markdown document for terminology consistency, logical transitions, clarity, and conciseness. Output ONLY a valid JSON array (1 to 6 items) where each object has exact keys: \"quote\" (exact verbatim substring from the document, <= 120 chars), \"category\" (one of \"术语一致\", \"逻辑衔接\", \"精炼表达\", \"结构建议\"), \"comment\" (concise constructive note in the document's language), and \"replacement\" (suggested revised text for that exact quote, or empty string if comment-only)."
-	userPrompt := "请审校以下文档并返回结构化批注 JSON 数组：\n\n<document>\n" + limitedDoc + "\n</document>" + vaultSection
+	systemPrompt += referenceInstructions.String()
+	userPrompt := "请审校以下文档并返回结构化批注 JSON 数组：" + references.String()
 
 	req := aiclient.ChatRequest{
 		SystemPrompt: systemPrompt,
@@ -215,14 +213,19 @@ func (ctrl aiController) locateAIReviewNote(note aiReviewNote) {
 		return
 	}
 	committed := cur.Editor.CommittedString()
-	byteIdx := strings.Index(committed, note.Quote)
+	quote := note.Quote
+	byteIdx := strings.Index(committed, quote)
+	if byteIdx < 0 {
+		quote = editproposal.NormalizeNewlines(quote, cur.Newline())
+		byteIdx = strings.Index(committed, quote)
+	}
 	if byteIdx < 0 {
 		msg := ctrl.state.local("原文中未找到该片段（可能已被修改）", "Quote no longer matches current document")
 		ctrl.state.showToast(msg, msg)
 		return
 	}
 	startRune := utf8.RuneCountInString(committed[:byteIdx])
-	endRune := startRune + utf8.RuneCountInString(note.Quote)
+	endRune := startRune + utf8.RuneCountInString(quote)
 	cur.Editor.SetSelection(text.Range{Start: startRune, End: endRune})
 	ctrl.state.resetDocumentView()
 	ctrl.state.deferEditingFocus()
@@ -239,7 +242,12 @@ func (ctrl aiController) proposeAIReviewFix(note aiReviewNote) {
 		return
 	}
 	committed := cur.Editor.CommittedString()
-	byteIdx := strings.Index(committed, note.Quote)
+	quote := note.Quote
+	byteIdx := strings.Index(committed, quote)
+	if byteIdx < 0 {
+		quote = editproposal.NormalizeNewlines(quote, cur.Newline())
+		byteIdx = strings.Index(committed, quote)
+	}
 	if byteIdx < 0 {
 		msg := ctrl.state.local("原文已变更，无法定位该审校片段", "Quote not found in current document text")
 		ctrl.state.showToast(msg, msg)
@@ -252,9 +260,9 @@ func (ctrl aiController) proposeAIReviewFix(note aiReviewNote) {
 		Generation:   note.baseline.Generation,
 		Path:         note.baseline.Path,
 		Start:        byteIdx,
-		End:          byteIdx + len(note.Quote),
+		End:          byteIdx + len(quote),
 		BaseHash:     note.baseline.BaseHash,
-		OriginalText: note.Quote,
+		OriginalText: quote,
 		ProposedText: note.Replacement,
 		Summary:      aiReviewCategory(ctrl.state.local, note.Category) + " · " + note.Comment,
 		Mode:         editproposal.ModeReplace,

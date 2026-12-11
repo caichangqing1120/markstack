@@ -275,9 +275,6 @@ func onTableSelectionPointer(state *model, event gfx.PointerEvent) gfx.EventResu
 	block := blocks[si]
 	head, inside := tablePointAtPointer(state, drag.index, block, ui.Point{X: event.X, Y: event.Y})
 	if !drag.active && inside && head.Row == drag.anchor.Row && head.Column == drag.anchor.Column {
-		if event.Kind == gfx.PointerUp {
-			state.table.selectionDrag = nil
-		}
 		return gfx.EventResult{}
 	}
 	if !drag.active && (event.X-drag.x)*(event.X-drag.x)+(event.Y-drag.y)*(event.Y-drag.y) < 16 {
@@ -298,9 +295,6 @@ func onTableSelectionPointer(state *model, event gfx.PointerEvent) gfx.EventResu
 		state.selection = selection
 	}
 	state.selection.tableDrag = drag
-	if event.Kind == gfx.PointerUp {
-		state.selection.tableDrag = nil
-	}
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
 }
 
@@ -466,7 +460,15 @@ func paintTableSelectionDraft(state *model, canvas *gfx.Canvas, palette colors) 
 		return
 	}
 	layout := &state.preview.blocks[selection.first]
-	if point.Row >= len(layout.table.rows) || point.Column >= len(layout.table.columns) {
+	if point.Row < 0 || point.Column < 0 || point.Row >= len(layout.table.rows) || point.Column >= len(layout.table.columns) {
+		return
+	}
+	cellIndex := point.Row*len(layout.table.columns) + point.Column
+	if cellIndex >= len(part.block.Cells) {
+		return
+	}
+	cell := part.block.Cells[cellIndex]
+	if point.Offset < 0 || point.Offset > len(cell.Visible) {
 		return
 	}
 	left, _ := state.markdownColumn(state.previewRect)
@@ -481,8 +483,6 @@ func paintTableSelectionDraft(state *model, canvas *gfx.Canvas, palette colors) 
 	if point.Row == 0 {
 		style.Weight = gfx.WeightSemibold
 	}
-	cellIndex := point.Row*len(layout.table.columns) + point.Column
-	cell := part.block.Cells[cellIndex]
 	x := left + 13 + canvas.TextWidthStyle(cell.Visible[:point.Offset], style)
 	band := ui.Rect{X: min(x, left+layout.table.columns[point.Column]-15), Y: top + 6, Width: max(10, left+layout.table.columns[point.Column]-13-x), Height: layout.lineHeight}
 	part.native.Bounds = band
@@ -511,6 +511,7 @@ func (state *model) onTableSelectionTextEvent(event app.TextEvent) (app.TextStat
 	}
 	input := part.input
 	_, composing := input.Composition()
+	wasComposing := composing
 	if event.Kind == app.TextCommandEvent && !composing {
 		switch event.Command {
 		case app.TextSelectAll:
@@ -546,7 +547,7 @@ func (state *model) onTableSelectionTextEvent(event app.TextEvent) (app.TextStat
 	}
 	event.Apply(input)
 	_, composing = input.Composition()
-	if !composing && event.Kind != app.TextCancelComposition && (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextUnmark) {
+	if !composing && event.Kind != app.TextCancelComposition && (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextUnmark && wasComposing) {
 		value := input.String()
 		nativeSelection := directedCodeSelection(input)
 		part.input = nil

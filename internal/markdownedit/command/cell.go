@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 )
 
+var ErrCellStructure = errors.New("单元格输入改变了表格结构，原文未改")
+
 // ReplaceTableCell preserves inline syntax and delegates deletion/paired-marker
 // repairs to the shared command layer. Literal cells keep the lossless codec.
 func ReplaceTableCell(src []byte, table markdownedit.Block, row, column int, value, newline string) Result {
@@ -72,7 +74,7 @@ func replaceTableCellRange(src []byte, table markdownedit.Block, cell markdowned
 			}
 		}
 	}
-	return failure(editing.TextSelection(a, b), errors.New("单元格输入改变了表格结构，原文未改"))
+	return failure(editing.TextSelection(a, b), ErrCellStructure)
 }
 
 // ReplaceTableTextRange returns disjoint per-cell patches. It never removes a

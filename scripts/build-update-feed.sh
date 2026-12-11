@@ -43,6 +43,9 @@ go tool viva feed --version "$version" --channel "$channel" --dir "$dist" --base
 go run ./scripts/verify-update-feed.go "$dist/latest.json" "$dist/latest.json.sig"
 
 {
+	cat THIRD-PARTY-NOTICES.txt
+	printf '\nMarkverse translation references\n\n'
+	cat internal/i18n/LICENSE.markverse
     printf 'Noto Sans SC Regular (PDF export)\n\n'
     cat internal/exportpdf/font/OFL.txt
     printf '\nLucide icons\n\n'

@@ -82,7 +82,10 @@ func collectVectors(root ast.Node, source []byte, limit int) ([]Vector, error) {
 				}
 			}
 			if vector.Label != "" {
-				remaining -= len(vector.Scene.Ops)*80 + len(vector.Label) + len(vector.Body) + 128
+				remaining -= len(vector.Scene.Ops)*128 + len(vector.Label) + len(vector.Body) + 128
+				for _, op := range vector.Scene.Ops {
+					remaining -= len(op.Points)*16 + len(op.Text) + len(op.Fill)
+				}
 				if remaining < 0 {
 					return ErrTooLarge
 				}

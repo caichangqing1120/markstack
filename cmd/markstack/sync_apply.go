@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"unicode/utf8"
 
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -78,7 +77,7 @@ func syncDocumentsAt(state *model, path string) []syncOpenDocument {
 
 func checkSyncOpenDocuments(state *model, path string) error {
 	for _, opened := range syncDocumentsAt(state, path) {
-		if opened.doc.Dirty() || opened.doc.ReadOnly() || opened.state.documentComposing(opened.doc) {
+		if opened.state.session.Pending() != nil || opened.doc.Dirty() || opened.doc.ReadOnly() || opened.state.documentComposing(opened.doc) || opened.state.hasCommittedProjectionFor(opened.doc) {
 			return fmt.Errorf("%w: open document has unsaved changes or pending composition: %s", workspace.ErrConflict, filepath.Base(path))
 		}
 		if err := opened.doc.VerifyDisk(); err != nil {
@@ -137,7 +136,7 @@ func (c syncCoordinator) applyWorkspaceRestore(files map[string][]byte) error {
 		}
 		revision := workspace.ReadDiskRevision(path)
 		for _, opened := range syncDocumentsAt(state, path) {
-			if err := opened.state.session.Reload(opened.doc, revision, false); err != nil {
+			if err := opened.state.session.ReloadSynced(opened.doc, revision, false); err != nil {
 				return err
 			}
 			delete(opened.state.persistence.autoSave.pending, opened.doc.ID)
@@ -176,8 +175,8 @@ func (c syncCoordinator) checkWorkspaceRestore(files map[string][]byte) error {
 		}
 		if workspace.IsMarkdown(rel) || workspace.KindOf(rel) == workspace.RichHTMLKind {
 			data := files[name]
-			if len(data) > workspace.MaxDocumentSize || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-				return workspace.ErrReadOnlyEncoding
+			if _, err := workspace.DecodeText(data); err != nil {
+				return err
 			}
 		}
 		if info, err := root.Lstat(rel); err == nil {

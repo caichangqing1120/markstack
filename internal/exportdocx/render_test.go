@@ -164,7 +164,7 @@ func TestRichHTMLImagesAndSafeLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (map[string]int{"wide.png": 1, "photo.jpg": 1, "missing.png": 1, "corrupt.png": 1, "icon.gif": 1}); !reflect.DeepEqual(loads, want) {
+	if want := (map[string]int{"wide.png": 1, "photo.jpg": 1, "missing.png": 1, "corrupt.png": 1, "icon.gif": 1, "%2e%2e%2fsecret.png": 1}); !reflect.DeepEqual(loads, want) {
 		t.Errorf("loaded paths %v; want %v", loads, want)
 	}
 	parts := readParts(t, data)
@@ -183,6 +183,34 @@ func TestRichHTMLImagesAndSafeLinks(t *testing.T) {
 		if !bytes.Equal(parts["word/media/"+name], fixtures[fixture]) {
 			t.Errorf("embedded %s does not match %s", name, fixture)
 		}
+	}
+}
+
+func TestImageLiteralPercentAndEscapedPaths(t *testing.T) {
+	var fixture bytes.Buffer
+	if err := png.Encode(&fixture, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range []struct{ source, file string }{
+		{"a%20b.png", "a%20b.png"},
+		{"a%20b.png", "a b.png"},
+		{"%2e%2fa%20b.png", "a b.png"},
+		{"a%.png", "a%.png"},
+	} {
+		t.Run(sample.source+"/"+sample.file, func(t *testing.T) {
+			output, err := RenderMarkdown([]byte("![picture]("+sample.source+")"), func(name string) ([]byte, error) {
+				if name == sample.file {
+					return fixture.Bytes(), nil
+				}
+				return nil, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := readParts(t, output)["word/media/image1.png"]; !bytes.Equal(got, fixture.Bytes()) {
+				t.Fatalf("image %q not embedded from %q", sample.source, sample.file)
+			}
+		})
 	}
 }
 

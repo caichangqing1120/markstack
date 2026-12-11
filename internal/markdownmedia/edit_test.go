@@ -29,3 +29,25 @@ func TestM2ImageReferencePatchUsesExactImageRanges(test *testing.T) {
 		}
 	}
 }
+
+func TestRenameDestinationKeepsMarkdownImageParseable(t *testing.T) {
+	for _, source := range []string{`![图](assets/old.png "keep")`, `![图](<assets/old.png> 'keep')`, `![图][ref]` + "\n\n" + `[ref]: assets/old.png "keep"`} {
+		for _, destination := range []string{"assets/new file.png", "assets/new(unbalanced.png", "assets/new)file.png"} {
+			ref := ImageReferences([]byte(source))[0]
+			patch := ref.Rename(destination)
+			result := source[:patch.Start] + patch.Text + source[patch.End:]
+			refs := ImageReferences([]byte(result))
+			if len(refs) != 1 || refs[0].Destination != destination || refs[0].Title != "keep" {
+				t.Fatalf("rename %q produced %q: %+v", destination, result, refs)
+			}
+		}
+	}
+}
+
+func TestWidth100DoesNotAddEmptyTitle(t *testing.T) {
+	source := `![图](assets/old.png)`
+	patch := ImageReferences([]byte(source))[0].SetWidth(source, 100)
+	if got := source[:patch.Start] + patch.Text + source[patch.End:]; got != source {
+		t.Fatalf("100%% changed source: %q", got)
+	}
+}

@@ -152,6 +152,28 @@ func (state *syncState) syncCacheDir() string {
 }
 
 func (c syncCoordinator) collectBackupFiles(cfg syncbackup.Config) (map[string][]byte, error) {
+	files, _, err := c.collectSyncInputs(cfg)
+	return files, err
+}
+
+func (c syncCoordinator) collectSyncInputs(cfg syncbackup.Config) (map[string][]byte, map[string][]byte, error) {
+	files, err := c.collectRawBackupFiles(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	before := make(map[string][]byte, len(files))
+	for name, data := range files {
+		before[name] = data
+	}
+	if cfg.SyncMediaAndRich {
+		if err := collectAuthorizedImageAssets(c.state, files); err != nil {
+			return nil, nil, err
+		}
+	}
+	return files, before, nil
+}
+
+func (c syncCoordinator) collectRawBackupFiles(cfg syncbackup.Config) (map[string][]byte, error) {
 	state := c.state
 	files := make(map[string][]byte)
 	if cfg.SyncPreferences {
@@ -196,9 +218,6 @@ func (c syncCoordinator) collectBackupFiles(cfg syncbackup.Config) (map[string][
 			if _, exists := files[name]; !exists {
 				files[name] = data
 			}
-		}
-		if err := collectAuthorizedImageAssets(state, files); err != nil {
-			return nil, err
 		}
 	}
 	for name := range state.sync.syncStateData.Baseline {
@@ -422,7 +441,7 @@ func (c syncCoordinator) runSyncPush(silent bool) {
 		return
 	}
 	baseline := syncBaseline(state)
-	files, err := c.collectBackupFiles(cfg)
+	files, before, err := c.collectSyncInputs(cfg)
 	if err != nil {
 		state.sync.setSyncFeedback(state.local("打包同步内容失败：", "Could not package sync data: ") + err.Error())
 		return
@@ -446,7 +465,7 @@ func (c syncCoordinator) runSyncPush(silent bool) {
 		}
 		return syncOpResult{
 			key:    key,
-			local:  files,
+			local:  before,
 			status: "synced " + now.Format("15:04:05"),
 			merged: &merged,
 			silent: silent,
@@ -474,7 +493,7 @@ func (c syncCoordinator) startSyncRestore() {
 	syncBaseline(state)
 	cacheDir := syncGitCacheDir(state)
 	key := syncOperationKey(state)
-	local, err := c.collectBackupFiles(cfg)
+	_, local, err := c.collectSyncInputs(cfg)
 	if err != nil {
 		state.sync.setSyncFeedback(err.Error())
 		return
@@ -508,6 +527,16 @@ func (c syncCoordinator) drainSync() {
 		} else {
 			if result.data.merged != nil {
 				m := result.data.merged
+				// Projected authorized images may compare equal remotely while
+				// existing only in memory here. Materialize them before the
+				// adopted document or baseline can refer to missing files.
+				for name, data := range m.MergedRemote {
+					if strings.HasPrefix(name, "workspace/assets/imported/") {
+						if _, onDisk := result.data.local[name]; !onDisk {
+							m.ToWriteLocal[name] = data
+						}
+					}
+				}
 				if result.data.key != "" {
 					if err := verifySyncInputs(state.session.Root, result.data.local, m.ToWriteLocal, m.ToDeleteRel); err != nil {
 						state.sync.setSyncFeedback(err.Error())

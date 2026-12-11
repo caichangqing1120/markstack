@@ -201,9 +201,7 @@ func (state *model) saveImageHost() {
 		host.cfg = cfg
 		state.media.markdownBlocks = nil
 		clearPreviewImageTargetCache(&state.media)
-		if warning != nil || !errors.Is(host.loadErr, secrets.ErrCleanup) {
-			host.loadErr = warning
-		}
+		host.loadErr = warning
 		form.feedback = state.local("图片上传设置已保存", "Image upload settings saved")
 		if errors.Is(host.loadErr, secrets.ErrCleanup) {
 			form.feedback = state.local("配置已保存，但旧凭据清理失败", "Configuration saved; obsolete credential cleanup failed")

@@ -2,7 +2,9 @@ package main
 
 import (
 	"crypto/sha256"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -336,16 +338,40 @@ func readDocumentOrVaultAssetWithPath(state *model, current *session.Document, d
 	if current == nil {
 		return nil, "", os.ErrNotExist
 	}
-	data, resolved, err := readDocumentOrVaultAssetAt(state.session.Root, current.Path, current.SavedLocation(), destination)
+	return readDocumentImageAt(state.session.Root, current.Path, current.SavedLocation(), destination, state.imageHost.cfg.Local.AuthorizedRoots)
+}
+
+// URI decoding happens before the root-bounded reader, never instead of its
+// containment checks. An encoded parent traversal cannot gain new authority.
+func readDocumentImageAt(root, documentPath, savedLocation, destination string, roots []string) ([]byte, string, error) {
+	for strings.HasPrefix(destination, "./") {
+		destination = strings.TrimPrefix(destination, "./")
+	}
+	read := func(candidate string) ([]byte, string, error) {
+		data, resolved, err := readDocumentOrVaultAssetAt(root, documentPath, savedLocation, candidate)
+		if err != nil && len(roots) > 0 {
+			return workspace.ReadAuthorizedAsset(documentPath, savedLocation, candidate, roots)
+		}
+		return data, resolved, err
+	}
+	data, resolved, err := read(destination)
 	if err == nil {
 		return data, resolved, nil
 	}
-	if len(state.imageHost.cfg.Local.AuthorizedRoots) > 0 {
-		if data, resolved, authorizedErr := workspace.ReadAuthorizedAsset(current.Path, current.SavedLocation(), destination, state.imageHost.cfg.Local.AuthorizedRoots); authorizedErr == nil {
-			return data, resolved, nil
-		}
+	decoded, decodeErr := url.PathUnescape(destination)
+	for strings.HasPrefix(decoded, "./") {
+		decoded = strings.TrimPrefix(decoded, "./")
 	}
-	return nil, "", err
+	rawParents := destination
+	decodedParents := decoded
+	for strings.HasPrefix(rawParents, "../") && strings.HasPrefix(decodedParents, "../") {
+		rawParents = strings.TrimPrefix(rawParents, "../")
+		decodedParents = strings.TrimPrefix(decodedParents, "../")
+	}
+	if decodeErr == nil && decoded != destination && path.Clean(decoded) == decoded && !strings.HasPrefix(decodedParents, "../") {
+		return read(decoded)
+	}
+	return data, resolved, err
 }
 
 func readDocumentOrVaultAssetAt(root, documentPath, savedLocation, destination string) ([]byte, string, error) {

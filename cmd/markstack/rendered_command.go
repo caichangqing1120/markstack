@@ -89,7 +89,7 @@ func applyMarkdownCommandWithSelection(state *model, before editing.Selection, r
 		return result
 	}
 	if r.Err != nil {
-		state.message = r.Err.Error()
+		state.message = state.commandErrorText(r.Err)
 		state.invalidator.Invalidate()
 		return result
 	}

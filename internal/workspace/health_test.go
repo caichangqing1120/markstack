@@ -63,3 +63,22 @@ func TestAuditVaultHealthRecognizesUnquotedSpaceImagesInRichHTML(t *testing.T) {
 		t.Fatalf("expected unquoted url(my banner.webp) not to be orphan, got OrphanImages=%d issues=%+v", report.OrphanImages, report.Issues)
 	}
 }
+
+func TestRichHTMLConversionNeverOverwritesExportedMarkdown(t *testing.T) {
+	root := t.TempDir()
+	for _, path := range []string{"note.mh", "note.md", "note.exported.md"} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte("existing"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := ConvertWorkspaceRichHTMLToMarkdown(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"note.md", "note.exported.md"} {
+		got, err := os.ReadFile(filepath.Join(root, path))
+		if err != nil || string(got) != "existing" {
+			t.Fatalf("%s overwritten: %q %v", path, got, err)
+		}
+	}
+}

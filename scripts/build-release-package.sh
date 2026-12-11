@@ -25,6 +25,8 @@ commit=$(git rev-parse HEAD)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/markstack-package.XXXXXX")
 sign_keychain=""
 prior_keychains=()
+macos_signing_identity=""
+macos_signing_keychain_args=()
 cleanup() {
     if [[ -n "$sign_keychain" ]]; then
         if [[ ${#prior_keychains[@]} -gt 0 ]]; then
@@ -85,6 +87,13 @@ sign_and_notarize_macos_app() {
 
     codesign --force --timestamp --options runtime ${keychain_arg[@]+"${keychain_arg[@]}"} --sign "$identity" "$app_path"
     codesign --verify --strict --deep "$app_path"
+    macos_signing_identity=$identity
+    macos_signing_keychain_args=(${keychain_arg[@]+"${keychain_arg[@]}"})
+    notarize_macos_artifact "$app_path"
+}
+
+notarize_macos_artifact() {
+    local artifact_path=$1 submit_path=$1
 
     local notary_args=()
     if [[ -n ${APPLE_NOTARY_PROFILE:-} ]]; then
@@ -98,24 +107,26 @@ sign_and_notarize_macos_app() {
         return 1
     fi
 
-    local notary_zip="$scratch/notary-submit.zip"
-    rm -f -- "$notary_zip"
-    go run ./scripts/zip-macos-app.go "$app_path" "$notary_zip"
+    if [[ -d $artifact_path ]]; then
+        submit_path="$scratch/notary-submit.zip"
+        rm -f -- "$submit_path"
+        go run ./scripts/zip-macos-app.go "$artifact_path" "$submit_path"
+    fi
     local submit_out
-    submit_out=$(xcrun notarytool submit "$notary_zip" --wait --output-format json "${notary_args[@]}")
-    rm -f -- "$notary_zip"
+    submit_out=$(xcrun notarytool submit "$submit_path" --wait --output-format json "${notary_args[@]}")
+    rm -f -- "$scratch/notary-submit.zip"
     local status
     status=$(printf '%s' "$submit_out" | sed -nE 's/.*"status"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n1)
     if [[ $status != Accepted ]]; then
-        printf 'Apple notarization did not accept bundle: %s\n' "$submit_out" >&2
+        printf 'Apple notarization did not accept artifact %s: %s\n' "$artifact_path" "$submit_out" >&2
         return 1
     fi
 
-    local attempt
+    local attempt action
     for action in staple validate; do
         for attempt in 1 2 3 4 5; do
             local stapler_out
-            if stapler_out=$(xcrun stapler "$action" "$app_path" 2>&1); then
+            if stapler_out=$(xcrun stapler "$action" "$artifact_path" 2>&1); then
                 break
             fi
             if [[ $stapler_out != *NSURLErrorDomain* || $attempt == 5 ]]; then
@@ -157,7 +168,16 @@ case $target in
         rm -f -- "$archive"
         go run ./scripts/zip-macos-app.go "$out/MarkStack.app" "$archive"
         if [[ ${MARKSTACK_BUILD_DMG:-0} == 1 ]]; then
-            bash "$root/scripts/build-macos-dmg.sh" "$out/MarkStack.app" "$out/markstack-$version-darwin-$arch.dmg"
+            image_name="markstack-$version-darwin-$arch.dmg"
+            image="$scratch/$image_name"
+            rm -f -- "$out/$image_name"
+            bash "$root/scripts/build-macos-dmg.sh" "$out/MarkStack.app" "$image"
+            if [[ -n $macos_signing_identity ]]; then
+                codesign --force --timestamp ${macos_signing_keychain_args[@]+"${macos_signing_keychain_args[@]}"} --sign "$macos_signing_identity" "$image"
+                codesign --verify --strict "$image"
+                notarize_macos_artifact "$image"
+            fi
+            mv -- "$image" "$out/$image_name"
         fi
         ;;
     windows)
@@ -168,6 +188,8 @@ case $target in
             --file "$root/internal/exportpdf/font/OFL.txt=PDF-Font-OFL.txt" \
             --file "$root/assets/lucide/LICENSE=Lucide-LICENSE.txt" \
             --file "$root/assets/markverse-icons/LICENSE=Markverse-Icons-MIT.txt" \
+            --file "$root/internal/i18n/LICENSE.markverse=Markverse-I18n-MIT.txt" \
+            --file "$root/THIRD-PARTY-NOTICES.txt=THIRD-PARTY-NOTICES.txt" \
             --file "$root/assets/third-party/LICENSE.oksvg=Media-LICENSE.oksvg.txt" \
             --file "$root/assets/third-party/LICENSE.rasterx=Media-LICENSE.rasterx.txt" \
             --file "$root/assets/third-party/LICENSE.x-image=Media-LICENSE.x-image.txt" \

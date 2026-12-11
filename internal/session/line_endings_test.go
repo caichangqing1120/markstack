@@ -365,7 +365,7 @@ func TestExplicitLineEndingConversionRefusesUnretainedUndo(t *testing.T) {
 	for _, scenario := range []struct {
 		size  int
 		prior bool
-	}{{3 << 20, false}, {1 << 20, true}} {
+	}{{3 << 20, false}} {
 		_, d, path := legacyDocument(t, []byte("a\n"+strings.Repeat("x", scenario.size)+"\n"))
 		if scenario.prior {
 			d.Editor.MoveTo(0, false)
@@ -381,5 +381,19 @@ func TestExplicitLineEndingConversionRefusesUnretainedUndo(t *testing.T) {
 		if err != nil || string(got) != "a\n"+strings.Repeat("x", scenario.size)+"\n" {
 			t.Fatal("refused conversion wrote the file")
 		}
+	}
+}
+
+func TestExplicitLineEndingConversionRetiresPriorUndoWithoutLosingDelivery(t *testing.T) {
+	_, d, _ := legacyDocument(t, []byte("a\n"+strings.Repeat("x", 1<<20)+"\n"))
+	d.Editor.MoveTo(0, false)
+	d.Editor.Insert("b")
+	d.Editor.BreakUndoGroup()
+	before := d.Text()
+	if changed, err := d.ConvertLineEndings("\r\n"); err != nil || !changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	if !d.Editor.Undo() || d.Text() != before || d.Editor.CanUndo() || d.Newline() != "\n" {
+		t.Fatal("conversion failed to retain its Undo or retire the older native unit")
 	}
 }

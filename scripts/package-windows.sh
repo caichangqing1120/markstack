@@ -19,6 +19,8 @@ go tool viva package --target windows --arch "$2" --format "$formats" --no-sign 
     --file internal/exportpdf/font/OFL.txt=PDF-Font-OFL.txt \
     --file assets/lucide/LICENSE=Lucide-LICENSE.txt \
     --file assets/markverse-icons/LICENSE=Markverse-Icons-MIT.txt \
+    --file internal/i18n/LICENSE.markverse=Markverse-I18n-MIT.txt \
+    --file THIRD-PARTY-NOTICES.txt=THIRD-PARTY-NOTICES.txt \
     --file assets/third-party/LICENSE.oksvg=Media-LICENSE.oksvg.txt \
     --file assets/third-party/LICENSE.rasterx=Media-LICENSE.rasterx.txt \
     --file assets/third-party/LICENSE.x-image=Media-LICENSE.x-image.txt \

@@ -76,7 +76,22 @@ func DecodeText(raw []byte) (DecodedText, error) {
 func DecodeTextAs(raw []byte, encoding TextEncoding) (DecodedText, error) {
 	return decodeTextLimit(raw, encoding, MaxDocumentSize)
 }
+
+// DecodeTextWithBOMPolicy uses an existing document's explicit BOM ownership;
+// leading U+FEFF content in a BOM-less document must remain text.
+func DecodeTextWithBOMPolicy(raw []byte, kind TextEncoding, bom bool) (DecodedText, error) {
+	decoded, err := decodeTextWithBOMPolicy(raw, kind, MaxDocumentSize, !bom)
+	if err == nil && bom && !decoded.BOM {
+		return DecodedText{}, ErrSourceProvenance
+	}
+	return decoded, err
+}
+
 func decodeTextLimit(raw []byte, kind TextEncoding, limit int) (DecodedText, error) {
+	return decodeTextWithBOMPolicy(raw, kind, limit, false)
+}
+
+func decodeTextWithBOMPolicy(raw []byte, kind TextEncoding, limit int, contentOnly bool) (DecodedText, error) {
 	if len(raw) > MaxDocumentSize {
 		return DecodedText{}, ErrDocumentTooLarge
 	}
@@ -88,7 +103,7 @@ func decodeTextLimit(raw []byte, kind TextEncoding, limit int) (DecodedText, err
 		if !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
 			return DecodedText{}, ErrReadOnlyEncoding
 		}
-		if bytes.HasPrefix(raw, utf8BOM) {
+		if !contentOnly && bytes.HasPrefix(raw, utf8BOM) {
 			o.bom = len(utf8BOM)
 		}
 		if len(raw)-o.bom > limit {
@@ -97,7 +112,7 @@ func decodeTextLimit(raw []byte, kind TextEncoding, limit int) (DecodedText, err
 		o.length = len(raw) - o.bom
 		return DecodedText{Text: string(raw[o.bom:]), Encoding: kind, BOM: o.bom != 0, Raw: raw, origin: o}, nil
 	}
-	if kind == EncodingUTF16LE || kind == EncodingUTF16BE {
+	if !contentOnly && (kind == EncodingUTF16LE || kind == EncodingUTF16BE) {
 		if bytes.HasPrefix(raw, []byte{0xff, 0xfe}) {
 			if kind != EncodingUTF16LE {
 				return DecodedText{}, ErrReadOnlyEncoding

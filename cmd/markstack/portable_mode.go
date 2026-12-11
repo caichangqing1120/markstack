@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -30,12 +32,19 @@ func resolvePortableDataDir(execPath string) (string, bool) {
 // applyPortableEnvironmentIfPresent redirects default settings, session, recovery,
 // recent, and snapshot locations into <portableDir> whenever portable mode is active
 // and explicit per-file MARKSTACK_*_PATH environment variables were not already set.
-func applyPortableEnvironmentIfPresent(execPath string) (string, bool) {
+func applyPortableEnvironmentIfPresent(execPath string) (string, bool, error) {
 	dir, ok := resolvePortableDataDir(execPath)
 	if !ok {
-		return "", false
+		return "", false, nil
 	}
-	_ = os.MkdirAll(dir, 0o700)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return dir, true, fmt.Errorf("portable data directory: %w", err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return dir, true, fmt.Errorf("portable data directory permissions: %w", err)
+		}
+	}
 	setDefaultEnv := func(key, file string) {
 		if os.Getenv(key) == "" {
 			_ = os.Setenv(key, filepath.Join(dir, file))
@@ -48,5 +57,8 @@ func applyPortableEnvironmentIfPresent(execPath string) (string, bool) {
 	setDefaultEnv("MARKSTACK_SNAPSHOTS_DIR", "snapshots")
 	setDefaultEnv("MARKSTACK_AI_CONFIG_PATH", "ai.json")
 	setDefaultEnv("MARKSTACK_IMAGEHOST_PATH", "imagehost.json")
-	return dir, true
+	setDefaultEnv("MARKSTACK_SYNC_CONFIG_PATH", "sync.json")
+	setDefaultEnv("MARKSTACK_MCP_RUNTIME_PATH", "mcp-runtime.json")
+	setDefaultEnv("MARKSTACK_REMOTE_IMAGE_CACHE", "remote-images")
+	return dir, true, nil
 }

@@ -426,7 +426,7 @@ func (state *model) refuseRenderedInput(previous, replacement string) {
 				applyMarkdownCommandWithSelection(state, sel, r, false)
 				return
 			}
-			state.message = r.Err.Error()
+			state.message = state.commandErrorText(r.Err)
 		}
 	}
 	state.focusRequest = richInputID

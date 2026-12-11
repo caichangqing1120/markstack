@@ -25,6 +25,8 @@ var (
 	mediaScope              = controlTree.ID(page, "media-scope")
 	mediaBackdropID         = controlTree.ID(page, "media-backdrop")
 	mediaRows               = controlTree.Sub(page, controlTree.Name("media-rows"))
+	mediaReferenceRows      = controlTree.Sub(page, controlTree.Name("media-reference-rows"))
+	mediaInsertID           = controlTree.ID(page, "media-insert")
 )
 
 type mediaManager struct {
@@ -178,7 +180,18 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 		paintStyledButton(canvas, mediaRefreshID, state.local("重新扫描", "Rescan"), "", icons.RefreshCw, ui.Rect{X: box.X + width - 144, Y: box.Y + 14, Width: 92, Height: 28}, btnSecondary, false, false, palette, func() { state.scanMedia(false) })
 	}
 	label(fmt.Sprintf(state.local("工作区图片总占用：%s（%d 张已引用，%d 张未引用）", "Workspace total: %s (%d referenced, %d unreferenced)"), formatByteSize(panel.result.TotalBytes), len(panel.result.Referenced), len(panel.result.Orphans)), box.X+22, box.Y+42, width-44, 22, state.uiSize(12), palette.muted)
+	bodyOffset := float32(0)
 	if detail := panel.detail; detail == nil {
+		selectCaption := state.local("全选未引用", "Select all")
+		allSelected := state.media.allTrashableOrphansSelected()
+		if allSelected {
+			selectCaption = state.local("取消全选", "Deselect all")
+		}
+		selectWidth := max(float32(112), canvas.TextWidthWeight(selectCaption, palette.textSize(12), gfx.WeightMedium)+46)
+		showSelect := panel.orphans && len(panel.result.Orphans) > 0 && panel.scan.ready == nil
+		if showSelect && 288+12+selectWidth > width-44 {
+			bodyOffset = 34
+		}
 		activeCat := "ref"
 		if panel.orphans {
 			activeCat = "orphans"
@@ -189,20 +202,15 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 		}, true, palette, func(v string) {
 			panel.orphans, panel.scroll, panel.previewRel = v == "orphans", 0, ""
 		})
-		if panel.orphans && len(panel.result.Orphans) > 0 && panel.scan.ready == nil {
-			allSelected := state.media.allTrashableOrphansSelected()
-			selectCaption := state.local("全选未引用", "Select all")
-			if allSelected {
-				selectCaption = state.local("取消全选", "Deselect all")
-			}
-			paintStyledButton(canvas, mediaSelectAllOrphansID, selectCaption, "", icons.Check, ui.Rect{X: box.X + width - 134, Y: box.Y + 71, Width: 112, Height: 28}, btnSecondary, allSelected, false, palette, state.media.toggleSelectAllOrphans)
+		if showSelect {
+			paintStyledButton(canvas, mediaSelectAllOrphansID, selectCaption, "", icons.Check, ui.Rect{X: box.X + width - selectWidth - 22, Y: box.Y + 71 + bodyOffset, Width: selectWidth, Height: 28}, btnSecondary, allSelected, false, palette, state.media.toggleSelectAllOrphans)
 		}
 	} else {
 		paintStyledButton(canvas, mediaBackID, state.local("返回", "Back"), "", icons.ArrowLeft, ui.Rect{X: box.X + 22, Y: box.Y + 70, Width: 72, Height: 30}, btnSecondary, false, false, palette, func() { panel.detail, panel.scroll = nil, 0 })
 		canvas.Label(ellipsizeWeight(canvas, detail.Relative, width-124, state.uiSize(13), gfx.WeightMedium), ui.Rect{X: box.X + 104, Y: box.Y + 70, Width: width - 124, Height: 30}, gfx.TextStyle{Size: state.uiSize(13), Weight: gfx.WeightMedium, Color: palette.ink})
 	}
-	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + 108, Width: width - 2, Height: 1}, palette.border)
-	bodyRect := ui.Rect{X: box.X + 18, Y: box.Y + 114, Width: width - 36, Height: height - 170}
+	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + 108 + bodyOffset, Width: width - 2, Height: 1}, palette.border)
+	bodyRect := ui.Rect{X: box.X + 18, Y: box.Y + 114 + bodyOffset, Width: width - 36, Height: height - 170 - bodyOffset}
 	showSplitPreview := panel.detail == nil && bodyRect.Width >= 560
 	if showSplitPreview {
 		previewW := min(float32(280), max(210, bodyRect.Width*0.38))
@@ -238,9 +246,33 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 			status = fmt.Sprintf(state.local("已勾选 %d 项", "%d selected"), len(panel.selected))
 		}
 	}
-	label(status, box.X+22, box.Y+height-40, width-176, 26, state.uiSize(12), palette.muted)
-	if panel.orphans && panel.detail == nil && panel.scan.ready == nil && !panel.result.Incomplete && len(panel.selected) > 0 && !state.mediaDraftsPending() && workspace.TrashAvailable() {
-		paintStyledButton(canvas, mediaTrashID, state.local("移入回收站", "Move to Trash"), "", icons.Trash2, ui.Rect{X: box.X + width - 142, Y: box.Y + height - 42, Width: 120, Height: 32}, btnDanger, false, false, palette, func() { panel.confirming = true })
+	showTrash := panel.orphans && panel.detail == nil && panel.scan.ready == nil && !panel.result.Incomplete && len(panel.selected) > 0 && !state.mediaDraftsPending() && workspace.TrashAvailable()
+	insertCaption := state.local("插入当前文档", "Insert into document")
+	trashCaption := state.local("移入回收站", "Move to Trash")
+	insertWidth := max(float32(120), canvas.TextWidthWeight(insertCaption, palette.textSize(12), gfx.WeightMedium)+46)
+	trashWidth := max(float32(120), canvas.TextWidthWeight(trashCaption, palette.textSize(12), gfx.WeightMedium)+46)
+	actionX := box.X + width - insertWidth - 22
+	if showTrash {
+		actionX -= trashWidth + 12
+	}
+	image := panel.detail
+	if image == nil {
+		rows := panel.result.Referenced
+		if panel.orphans {
+			rows = panel.result.Orphans
+		}
+		image = state.media.activeMediaPreview(rows)
+	}
+	if image != nil {
+		paintStyledButton(canvas, mediaInsertID, insertCaption, "", icons.Image, ui.Rect{X: actionX, Y: box.Y + height - 42, Width: insertWidth, Height: 32}, btnPrimary, false, !state.canInsertMediaImage(), palette, func() {
+			if err := state.insertMediaImage(image.Relative); err != nil {
+				panel.status = err.Error()
+			}
+		})
+	}
+	label(status, box.X+22, box.Y+height-40, max(0, actionX-box.X-34), 26, state.uiSize(12), palette.muted)
+	if showTrash {
+		paintStyledButton(canvas, mediaTrashID, trashCaption, "", icons.Trash2, ui.Rect{X: box.X + width - trashWidth - 22, Y: box.Y + height - 42, Width: trashWidth, Height: 32}, btnDanger, false, false, palette, func() { panel.confirming = true })
 	}
 }
 
@@ -268,7 +300,10 @@ func (state *model) paintMediaRows(canvas *gfx.Canvas, palette colors) {
 			break
 		}
 		if panel.detail != nil {
-			canvas.Label(ellipsize(canvas, panel.detail.Documents[index], row.Width-16, 12), row.Inset(gfx.Insets{Left: 8, Right: 8}), gfx.TextStyle{Size: 12, Color: palette.ink})
+			state.paintMediaReferenceRow(canvas, palette, index, panel.detail.Documents[index], row, 12)
+			if !panel.open {
+				return
+			}
 			continue
 		}
 		image, id := rows[index], mediaRows.At(index)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
@@ -86,7 +87,7 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 	state.imageHost.publish.stop()
 	source := selectedMarkdownForCopy(state, current)
 	expanded := state.expandDocumentBytesForExport(current, []byte(source))
-	expanded, loadImage, err := prepareExportMedia(state, current, expanded)
+	expanded, loadImage, err := prepareDocumentMedia(state, current, expanded, false)
 	if err != nil {
 		showFeedback(state, feedbackError, err.Error(), err.Error())
 		return false
@@ -123,7 +124,11 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 			}
 			uploadCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
-			remoteURL, err := upload(uploadCtx, cfg, name, data, imageMimeForExt(filepath.Ext(name)))
+			mime := imageMimeForExt(filepath.Ext(name))
+			if detected := http.DetectContentType(data); strings.HasPrefix(detected, "image/") {
+				mime = detected
+			}
+			remoteURL, err := upload(uploadCtx, cfg, name, data, mime)
 			if err != nil {
 				return "", err
 			}

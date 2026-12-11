@@ -492,10 +492,19 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 		icon        gfx.Icon
 		label, hint string
 	}
+	lockLabel, lockHint := local("锁定", "Lock"), local("只读锁定模式", "Read-only lock mode")
+	if state.mode == readMode {
+		lockLabel, lockHint = local("解锁", "Unlock"), local("解除锁定，返回编辑", "Unlock and return to editing")
+	}
 	modes := [...]modeSpec{
 		{renderedModeID, renderedMode, icons.PenLine, local("画布", "Canvas"), local("实时排版画布", "Live seamless canvas")},
 		{editModeID, editMode, icons.CodeXml, local("源码", "Source"), local("源码模式", "Source mode")},
-		{readModeID, readMode, icons.BookOpen, local("锁定", "Lock"), local("只读锁定模式", "Read-only lock mode")},
+		{readModeID, readMode, icons.BookOpen, lockLabel, lockHint},
+	}
+	if state.mode == splitMode {
+		modes[1].icon = icons.Columns2
+		modes[1].label = local("分栏", "Split")
+		modes[1].hint = local("分栏对照模式（点击切回纯源码模式）", "Split Mode (click to switch to Source)")
 	}
 	for _, control := range modes {
 		active := state.mode == control.mode || (control.mode == editMode && state.mode == splitMode)
@@ -634,11 +643,6 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 		label := control.label
 		caption := ""
 		hint := control.hint
-		if control.mode == editMode && state.mode == splitMode {
-			icon = icons.Columns2
-			label = local("分栏", "Split")
-			hint = local("分栏对照模式（点击切回纯源码模式）", "Split Mode (click to switch to Source)")
-		}
 		if showActiveLabel && active {
 			segW = labeledSegW
 			caption = label
@@ -652,7 +656,13 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			}
 		}
 		bounds := ui.Rect{X: segX, Y: pillRect.Y + modeInset, Width: segW, Height: pillRect.Height - 2*modeInset}
-		segmentButtonLabeled(canvas, control.id, icon, caption, label, hint, bounds, active, disabled, palette, func() { reg.setViewMode(control.mode) })
+		segmentButtonLabeled(canvas, control.id, icon, caption, label, hint, bounds, active, disabled, palette, func() {
+			if control.mode == readMode {
+				reg.toggleReadMode()
+			} else {
+				reg.setViewMode(control.mode)
+			}
+		})
 		segX += segW
 	}
 

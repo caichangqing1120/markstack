@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 
 const repository = path.resolve(__dirname, '../..');
-const noticeFiles = ['internal/exportpdf/font/OFL.txt', 'assets/lucide/LICENSE', 'assets/markverse-icons/LICENSE',
+const noticeFiles = ['internal/exportpdf/font/OFL.txt', 'assets/lucide/LICENSE', 'assets/markverse-icons/LICENSE', 'internal/i18n/LICENSE.markverse',
   'assets/third-party/LICENSE.oksvg', 'assets/third-party/LICENSE.rasterx', 'assets/third-party/LICENSE.x-image', 'assets/third-party/LICENSE.math-outlines', 'assets/third-party/NOTICE'];
 const packageName = 'markstack_0.1.0_arm64.deb';
 const archiveName = 'markstack-0.1.0-linux-arm64.tar.gz';
@@ -38,7 +38,7 @@ function fixture(context) {
   const stock = path.join(temporary, 'stock');
   const bin = path.join(temporary, 'bin');
   for (const directory of [root, stock, bin]) fs.mkdirSync(directory, { recursive: true });
-  for (const file of [...noticeFiles, 'viva.toml', 'assets/markstack-icon.png', 'scripts/package-linux.sh',
+  for (const file of [...noticeFiles, 'THIRD-PARTY-NOTICES.txt', 'viva.toml', 'assets/markstack-icon.png', 'scripts/package-linux.sh', 'scripts/package-appimage.sh',
     'scripts/build-release-package.sh', 'scripts/release-tag.sh', 'scripts/patch-linux-package.go']) {
     if (!fs.existsSync(path.join(repository, file))) continue;
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -111,6 +111,7 @@ function verifyDeb(file, fixture) {
   assert.equal(fs.statSync(path.join(extracted, 'data/usr/bin/markstack')).mode & 0o777, 0o755);
   assert.equal(fs.readlinkSync(path.join(extracted, 'data/usr/bin/editor-link')), 'markstack');
   const notice = read('usr/share/doc/markstack/copyright');
+  assert.ok(notice.includes(fs.readFileSync(path.join(fixture.root, 'THIRD-PARTY-NOTICES.txt'))));
   for (const source of noticeFiles) assert.ok(notice.includes(fs.readFileSync(path.join(fixture.root, source))), source);
   assert.equal(fs.readFileSync(path.join(extracted, 'control/control'), 'utf8'), control.replace('Installed-Size: 1', `Installed-Size: ${1 + Math.ceil(notice.length / 1024)}`));
   const sums = fs.readFileSync(path.join(extracted, 'control/md5sums'), 'utf8').trim().split('\n');
@@ -136,6 +137,7 @@ test('Linux formal tar.gz and deb each carry all licenses without changing execu
   command('tar', ['-xzf', path.join(output, archiveName), '-C', extracted]);
   const root = path.join(extracted, archiveName.slice(0, -7));
   const notice = fs.readFileSync(path.join(root, 'THIRD-PARTY-NOTICES.txt'));
+  assert.ok(notice.includes(fs.readFileSync(path.join(f.root, 'THIRD-PARTY-NOTICES.txt'))));
   for (const source of noticeFiles) assert.ok(notice.includes(fs.readFileSync(path.join(f.root, source))), source);
   assert.deepEqual(fs.readFileSync(path.join(root, 'markstack')), program);
   assert.equal(fs.statSync(path.join(root, 'markstack')).mode & 0o777, 0o755);
@@ -171,4 +173,20 @@ test('a corrupt stock checksum fails before replacing any existing Linux output'
   assert.match(failed.stderr, /checksum/i);
   [packageName, archiveName].forEach((name, index) => assert.deepEqual(fs.readFileSync(path.join(output, name)), previous[index]));
   assert.deepEqual(fs.readdirSync(output).sort(), [packageName, archiveName].sort());
+});
+
+test('AppImage staging includes every bundled license and the MarkVerse provenance notice', context => {
+  const f = fixture(context);
+  const output = path.join(f.root, 'appimage');
+  command('/bin/bash', [path.join(f.root, 'scripts/package-appimage.sh'), '--stage-only', 'arm64', '0.1.0', output], { env: f.env });
+  const docs = path.join(output, 'MarkStack-0.1.0-linux-arm64.AppDir/usr/share/doc/markstack');
+  for (const [source, destination] of [
+    ['assets/third-party/LICENSE.oksvg', 'Media-LICENSE.oksvg.txt'],
+    ['assets/third-party/LICENSE.rasterx', 'Media-LICENSE.rasterx.txt'],
+    ['assets/third-party/LICENSE.x-image', 'Media-LICENSE.x-image.txt'],
+    ['assets/third-party/LICENSE.math-outlines', 'Media-LICENSE.math-outlines.txt'],
+    ['assets/third-party/NOTICE', 'Media-NOTICE.txt'],
+    ['internal/i18n/LICENSE.markverse', 'Markverse-I18n-MIT.txt'],
+    ['THIRD-PARTY-NOTICES.txt', 'THIRD-PARTY-NOTICES.txt'],
+  ]) assert.deepEqual(fs.readFileSync(path.join(docs, destination)), fs.readFileSync(path.join(f.root, source)), source);
 });

@@ -23,7 +23,12 @@ func resolveTargetCLIBinDir() (string, error) {
 		if localApp := os.Getenv("LOCALAPPDATA"); localApp != "" {
 			winApps := filepath.Join(localApp, "Microsoft", "WindowsApps")
 			if info, statErr := os.Stat(winApps); statErr == nil && info.IsDir() {
-				return winApps, nil
+				if f, err := os.CreateTemp(winApps, ".markstack-probe-*"); err == nil {
+					name := f.Name()
+					_ = f.Close()
+					_ = os.Remove(name)
+					return winApps, nil
+				}
 			}
 		}
 		return filepath.Join(home, ".local", "bin"), nil
@@ -54,7 +59,7 @@ func installCLICommandTo(execPath, binDir string) (string, error) {
 	}
 	if runtime.GOOS == "windows" {
 		launcher := filepath.Join(binDir, "markstack.cmd")
-		script := fmt.Sprintf("@echo off\r\nstart \"\" \"%s\" %%*\r\n", absExec)
+		script := windowsCLILauncher(absExec)
 		if err := os.WriteFile(launcher, []byte(script), 0o755); err != nil {
 			return "", err
 		}
@@ -62,22 +67,29 @@ func installCLICommandTo(execPath, binDir string) (string, error) {
 	}
 	launcher := filepath.Join(binDir, "markstack")
 	escaped := strings.ReplaceAll(absExec, `'`, `'\''`)
-	var script string
-	if runtime.GOOS == "darwin" {
-		script = fmt.Sprintf("#!/usr/bin/env sh\nnohup '%s' \"$@\" >/dev/null 2>&1 &\n", escaped)
-	} else {
-		script = fmt.Sprintf("#!/usr/bin/env sh\nnohup '%s' \"$@\" >/dev/null 2>&1 &\n", escaped)
-	}
-	tmp := launcher + ".tmp"
-	if err := os.WriteFile(tmp, []byte(script), 0o755); err != nil {
+	script := fmt.Sprintf("#!/usr/bin/env sh\nnohup '%s' \"$@\" >/dev/null 2>&1 &\n", escaped)
+	file, err := os.CreateTemp(binDir, ".markstack-cli-*")
+	if err != nil {
 		return "", err
 	}
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		_ = os.Remove(tmp)
+	tmp := file.Name()
+	defer os.Remove(tmp)
+	if _, err := file.WriteString(script); err != nil {
+		file.Close()
+		return "", err
+	}
+	if err := file.Chmod(0o755); err != nil {
+		file.Close()
+		return "", err
+	}
+	if err := file.Sync(); err != nil {
+		file.Close()
+		return "", err
+	}
+	if err := file.Close(); err != nil {
 		return "", err
 	}
 	if err := os.Rename(tmp, launcher); err != nil {
-		_ = os.Remove(tmp)
 		return "", err
 	}
 	return launcher, nil
@@ -110,4 +122,8 @@ func (state *model) installCLICommand() {
 	state.message = msg
 	state.showToast(msg, msg)
 	state.invalidator.Invalidate()
+}
+
+func windowsCLILauncher(execPath string) string {
+	return fmt.Sprintf("@echo off\r\nsetlocal DisableDelayedExpansion\r\nstart \"\" \"%s\" %%*\r\n", strings.ReplaceAll(execPath, "%", "%%"))
 }

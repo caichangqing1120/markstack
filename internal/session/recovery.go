@@ -357,7 +357,7 @@ func validRecoveryDraft(draft RecoveryDraft) bool {
 		if draft.Source == nil {
 			return false
 		}
-		provenance, err := workspace.RestoreSourceMap(*draft.Source, draft.Body, draft.Encoding)
+		provenance, err := workspace.RestoreSourceMapWithBOMPolicy(*draft.Source, draft.Body, draft.Encoding, draft.BOM)
 		if err != nil {
 			return false
 		}
@@ -470,6 +470,10 @@ func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
 					current.EncodingExplicit = draft.EncodingExplicit
 				}
 				if err == nil && sha256.Sum256(current.Bytes) == draft.DiskSHA256 && current.Location() == draft.DiskLocation {
+					// Bytes alone cannot distinguish a BOM from an inserted U+FEFF.
+					if (draft.Encoding == workspace.EncodingUTF8 || draft.Encoding == workspace.EncodingUTF16LE || draft.Encoding == workspace.EncodingUTF16BE) && !draft.BOM && current.BOM && "\ufeff"+current.Text == draft.Saved {
+						current.Text, current.BOM = draft.Saved, false
+					}
 					if current.Text != draft.Saved || current.BOM != draft.BOM {
 						return ErrCorruptRecovery
 					}
@@ -493,7 +497,7 @@ func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
 			if draft.SourceUnavailable {
 				document.encoding = encodingJournal{editor: document.Editor, err: workspace.ErrSourceProvenance}
 			} else {
-				provenance, err := workspace.RestoreSourceMap(*draft.Source, draft.Body, draft.Encoding)
+				provenance, err := workspace.RestoreSourceMapWithBOMPolicy(*draft.Source, draft.Body, draft.Encoding, draft.BOM)
 				if err != nil {
 					return ErrCorruptRecovery
 				}

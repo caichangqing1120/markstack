@@ -108,7 +108,7 @@ func openSelectionColor(state *model, property command.ColorProperty) {
 	}
 	current := state.session.Current()
 	if probe := command.SetInlineColor([]byte(current.Text()), sel, property, "#2563eb", current.Newline()); probe.Err != nil {
-		state.message = probe.Err.Error()
+		state.message = state.commandErrorText(probe.Err)
 		return
 	}
 	state.ai.selectionMenu = false
@@ -155,9 +155,14 @@ func onSelectionColorKey(state *model, event gfx.KeyEvent) (gfx.EventResult, boo
 	if event.Key == gfx.KeyEscape {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: closeSelectionColor(state)}, true
 	}
-	if event.Key == gfx.KeyEnter {
+	if event.Key == gfx.KeyEnter && event.Target == selectionColorInputID {
 		applySelectionColor(state, strings.TrimSpace(popup.editor.CommittedString()), false)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
+	}
+	if event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace {
+		if event.Target == selectionColorApplyID || event.Target == selectionColorResetID || event.Target == selectionColorClearID {
+			return gfx.EventResult{}, true
+		}
 	}
 	if event.Target != selectionColorInputID && event.Key != gfx.KeyTab {
 		return gfx.EventResult{Handled: true}, true
@@ -167,7 +172,7 @@ func onSelectionColorKey(state *model, event gfx.KeyEvent) (gfx.EventResult, boo
 
 func onSelectionColorPointer(state *model, event gfx.PointerEvent) (gfx.EventResult, bool) {
 	popup := &state.chrome.selectionColor
-	if !popup.open {
+	if !popup.open || modalBlockingFileContext(state) {
 		return gfx.EventResult{}, false
 	}
 	if selectionColorComposing(popup) && event.Target != selectionColorInputID {
@@ -192,7 +197,7 @@ func applySelectionColor(state *model, value string, clearBoth bool) {
 		result = command.SetInlineColor([]byte(popup.source), popup.selection, popup.property, value, current.Newline())
 	}
 	if result.Err != nil {
-		state.message = result.Err.Error()
+		state.message = state.commandErrorText(result.Err)
 		state.focusRequest = selectionColorInputID
 		return
 	}
@@ -219,7 +224,7 @@ func commitInlineSelectionResult(state *model, sel editing.Selection, focus gfx.
 	}
 	current := state.session.Current()
 	if result.Err != nil {
-		state.message = result.Err.Error()
+		state.message = state.commandErrorText(result.Err)
 		return
 	}
 	if len(result.Patches) > 0 {
@@ -255,9 +260,16 @@ func paintSelectionColor(state *model, canvas *gfx.Canvas, palette colors) bool 
 	if popup.returnFocus == sourceID {
 		clip = state.sourceRect
 	}
-	width, height := min(float32(280), clip.Width-16), float32(196)
-	if width < 230 || clip.Height < height+12 {
-		return true
+	resetCaption, clearCaption := state.local("重置此颜色", "Reset color"), state.local("清除全部颜色", "Clear colors")
+	actionWidth := max(canvas.TextWidthWeight(resetCaption, palette.textSize(12), gfx.WeightMedium), canvas.TextWidthWeight(clearCaption, palette.textSize(12), gfx.WeightMedium)) + 46
+	width, height := min(max(float32(280), actionWidth*2+30), clip.Width-16), float32(196)
+	stackActions := (width-30)/2 < actionWidth
+	if stackActions {
+		height += 34
+	}
+	if width < max(230, actionWidth+24) || clip.Height < height+12 {
+		closeSelectionColor(state)
+		return false
 	}
 	anchor := floatingLinkAnchorBounds(state, clip)
 	x := max(clip.X+8, min(anchor.X, clip.X+clip.Width-width-8))
@@ -292,7 +304,13 @@ func paintSelectionColor(state *model, canvas *gfx.Canvas, palette colors) bool 
 	paintStyledButton(canvas, selectionColorApplyID, "", state.local("应用颜色", "Apply color"), icons.Check, ui.Rect{X: x + width - 48, Y: y + 110, Width: 36, Height: 28}, btnPrimary, false, !validColor || selectionColorComposing(popup), palette, func() {
 		applySelectionColor(state, strings.TrimSpace(state.chrome.selectionColor.editor.CommittedString()), false)
 	})
-	paintStyledButton(canvas, selectionColorResetID, state.local("重置此颜色", "Reset color"), "", icons.Undo2, ui.Rect{X: x + 12, Y: y + 151, Width: (width - 30) / 2, Height: 28}, btnGhost, false, false, palette, func() { applySelectionColor(state, "", false) })
-	paintStyledButton(canvas, selectionColorClearID, state.local("清除全部颜色", "Clear colors"), "", icons.Eraser, ui.Rect{X: x + 18 + (width-30)/2, Y: y + 151, Width: (width - 30) / 2, Height: 28}, btnGhost, false, false, palette, func() { applySelectionColor(state, "", true) })
+	resetBounds := ui.Rect{X: x + 12, Y: y + 151, Width: (width - 30) / 2, Height: 28}
+	clearBounds := ui.Rect{X: x + 18 + (width-30)/2, Y: y + 151, Width: (width - 30) / 2, Height: 28}
+	if stackActions {
+		resetBounds.Width = width - 24
+		clearBounds = ui.Rect{X: x + 12, Y: y + 185, Width: width - 24, Height: 28}
+	}
+	paintStyledButton(canvas, selectionColorResetID, resetCaption, "", icons.Undo2, resetBounds, btnGhost, false, false, palette, func() { applySelectionColor(state, "", false) })
+	paintStyledButton(canvas, selectionColorClearID, clearCaption, "", icons.Eraser, clearBounds, btnGhost, false, false, palette, func() { applySelectionColor(state, "", true) })
 	return true
 }

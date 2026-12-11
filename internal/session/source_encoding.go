@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
@@ -22,18 +23,27 @@ type encodingInsertion struct {
 	fragments workspace.SourceFragments
 }
 type encodingJournal struct {
-	editor     *text.Editor
-	cursor     text.HistoryCursor
-	source     *workspace.SourceMap
-	ops        map[int]encodingOperation
-	committed  string
-	err        error
-	insertions []encodingInsertion
-	rawChanged bool
+	editor      *text.Editor
+	cursor      text.HistoryCursor
+	source      *workspace.SourceMap
+	ops         map[int]encodingOperation
+	first, last int
+	committed   string
+	err         error
+	insertions  []encodingInsertion
+	rawChanged  bool
 }
 
 func (document *Document) Encoding() workspace.TextEncoding { return document.snapshot.Encoding }
 func (document *Document) EncodingExplicit() bool           { return document.snapshot.EncodingExplicit }
+
+// EncodingHistory distinguishes equal text backed by different original bytes
+// without encoding the whole document during recovery's unchanged-state check.
+func (document *Document) EncodingHistory() (text.HistoryCursor, bool) {
+	err := document.SyncEncoding()
+	return document.encoding.cursor, err == nil
+}
+
 func (document *Document) initializeEncoding(source *workspace.SourceMap) {
 	if document.Encoding() == workspace.EncodingUTF8 {
 		document.encoding = encodingJournal{}
@@ -116,6 +126,7 @@ func (document *Document) SyncEncoding() error {
 			if fresh, size, valid := document.Editor.TrackHistory(); valid && fresh != j.cursor && size == j.source.Len() {
 				j.cursor = fresh
 				j.ops = make(map[int]encodingOperation)
+				j.first, j.last = 0, 0
 				return nil
 			}
 		}
@@ -139,11 +150,13 @@ func (document *Document) SyncEncoding() error {
 			switch step.Operation {
 			case text.HistoryForward:
 				key := step.Context.Current
-				for boundary := range j.ops {
-					if boundary >= key {
-						delete(j.ops, boundary)
-					}
+				for boundary := max(key, j.first); boundary <= j.last; boundary++ {
+					delete(j.ops, boundary)
 				}
+				if j.first == 0 || key < j.first {
+					j.first = key
+				}
+				j.last = key
 				op := encodingOperation{position: step.Position}
 				if step.Primitive == text.HistoryDelete {
 					op.removed, err = j.source.Splice(step.Position, step.Position+step.Length, workspace.SourceFragments{})
@@ -189,10 +202,13 @@ func (document *Document) SyncEncoding() error {
 				j.err = workspace.ErrSourceProvenance
 				return j.err
 			}
-			for boundary := range j.ops {
-				if boundary <= step.Context.RetainedFrom || boundary > step.Context.RetainedTo {
-					delete(j.ops, boundary)
-				}
+			for j.first <= j.last && j.first <= step.Context.RetainedFrom {
+				delete(j.ops, j.first)
+				j.first++
+			}
+			for j.last >= j.first && j.last > step.Context.RetainedTo {
+				delete(j.ops, j.last)
+				j.last--
 			}
 		}
 	}
@@ -220,6 +236,9 @@ func (document *Document) RestoreEncodedSnapshot(raw []byte) error {
 		return ErrCompositionPending
 	}
 	decoded, err := workspace.DecodeTextAs(raw, document.Encoding())
+	if err == nil && decoded.BOM && !document.HasBOM() && (document.Encoding() == workspace.EncodingUTF16LE || document.Encoding() == workspace.EncodingUTF16BE) {
+		decoded, err = workspace.DecodeTextWithBOMPolicy(raw, document.Encoding(), false)
+	}
 	if err != nil {
 		return err
 	}
@@ -235,7 +254,18 @@ func (document *Document) RestoreEncodedSnapshot(raw []byte) error {
 	before := directedNativeSelection(document.Editor)
 	after := text.Range{Start: min(before.Start, utf8.RuneCountInString(decoded.Text)), End: min(before.End, utf8.RuneCountInString(decoded.Text))}
 	edits := []text.Replacement{{Range: text.Range{End: document.Editor.RuneCount()}, Text: decoded.Text}}
-	options := text.ReplaceRangesOptions{AfterSelection: &after}
+	if !document.trackLineEndingHistory() {
+		return ErrLineEndingHistoryUnavailable
+	}
+	newline := document.Newline()
+	if strings.Contains(decoded.Text, "\r\n") {
+		newline = "\r\n"
+	} else if strings.ContainsAny(decoded.Text, "\r\n") {
+		newline = "\n"
+	}
+	beforeChoice := document.Newline()
+	afterChoice := lineEndingUndoValue(newline)
+	options := text.ReplaceRangesOptions{AfterSelection: &after, AfterUndoValue: &afterChoice}
 	if err := document.Editor.ValidateReplaceRanges(edits, options); err != nil {
 		return err
 	}
@@ -253,6 +283,9 @@ func (document *Document) RestoreEncodedSnapshot(raw []byte) error {
 		return err
 	}
 	document.Editor.BreakUndoGroup()
+	if document.lineEndings.baseline == "" {
+		document.lineEndings.baseline = beforeChoice
+	}
 	document.rememberNativeSelection(after, false)
 	return document.SyncEncoding()
 }

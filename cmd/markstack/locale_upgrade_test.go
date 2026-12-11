@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -105,6 +106,56 @@ func moveToLocale(t *testing.T, driver *app.Driver, id gfx.ID) {
 	t.Fatalf("language option %v is not reachable", id)
 }
 
+func TestLocaleHoverWaitsOneSecondAndRestartsForEachOption(t *testing.T) {
+	state, driver, _ := localeSettingsFixture(t)
+	moveToLocale(t, driver, languageKoreanID)
+	if state.effectiveLocale() != i18n.ZhCN {
+		t.Fatal("passing over a language immediately changed the interface")
+	}
+	if err := driver.Advance(999 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if state.effectiveLocale() != i18n.ZhCN {
+		t.Fatal("hover preview started before one second")
+	}
+	moveToLocale(t, driver, languageJapaneseID)
+	if err := driver.Advance(999 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if state.effectiveLocale() != i18n.ZhCN {
+		t.Fatal("moving to another option reused the previous hover time")
+	}
+	if err := driver.Advance(time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if state.effectiveLocale() != i18n.Japanese || state.preferences.Language != "zh-CN" {
+		t.Fatal("one-second hover did not preview without saving")
+	}
+}
+
+func TestLocaleEscapeCancelsPendingHoverWithoutClosingSettings(t *testing.T) {
+	state, driver, _ := localeSettingsFixture(t)
+	moveToLocale(t, driver, languageKoreanID)
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !state.settingsOpen {
+		t.Fatal("Escape on a language option closed settings instead of cancelling its preview")
+	}
+	if err := driver.Advance(2 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if state.effectiveLocale() != i18n.ZhCN {
+		t.Fatal("cancelled hover activated later")
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if state.settingsOpen {
+		t.Fatal("a second Escape did not keep the normal settings dismissal")
+	}
+}
+
 func TestLocaleFiveLanguagesAreReachableAndPersist(t *testing.T) {
 	state, driver, store := localeSettingsFixture(t)
 	for _, test := range []struct {
@@ -158,6 +209,9 @@ func TestLocalePersistenceAndPreviewCancel(t *testing.T) {
 		}
 	}
 	moveToLocale(t, driver, languageKoreanID)
+	if err := driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
 	if state.effectiveLocale() != i18n.Korean || state.local("保存", "Save") != "저장" {
 		t.Fatal("hover did not preview the real Korean catalog")
 	}
@@ -195,12 +249,18 @@ func TestLocalePersistenceAndPreviewCancel(t *testing.T) {
 func TestLocalePreviewClosesAndChangesSectionWithoutPersisting(t *testing.T) {
 	state, driver, store := localeSettingsFixture(t)
 	moveToLocale(t, driver, languageJapaneseID)
+	if err := driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
 	clickID(t, driver, settingsWritingID)
 	if state.effectiveLocale() != i18n.ZhCN {
 		t.Fatal("leaving General kept a language preview")
 	}
 	clickID(t, driver, settingsGeneralID)
 	moveToLocale(t, driver, languageKoreanID)
+	if err := driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
 	state.dismissSettings()
 	if state.effectiveLocale() != i18n.ZhCN {
 		t.Fatal("closing settings kept a language preview")
@@ -236,5 +296,16 @@ func TestLocaleDetachedWindowsAndSmartPunctuationUseTheActualLanguage(t *testing
 		if !result.Matched || result.Insert != want {
 			t.Fatalf("locale %s used punctuation %q, want %q", locale, result.Insert, want)
 		}
+	}
+}
+
+func TestLocaleEscapeOnSavedLanguageClosesSettings(t *testing.T) {
+	state, driver, _ := localeSettingsFixture(t)
+	moveToLocale(t, driver, languageChineseID)
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if state.settingsOpen {
+		t.Fatal("saved language hover swallowed Escape without a preview")
 	}
 }

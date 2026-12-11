@@ -1,0 +1,20 @@
+Third-party resources in MarkStack
+
+MarkVerse contributors (MIT License)
+- Functional icons adapted from MarkVerse: assets/markverse-icons/LICENSE
+  Distribution license: Markverse-Icons-MIT.txt
+- Multilingual message catalog references: internal/i18n/LICENSE.markverse
+  Distribution license: Markverse-I18n-MIT.txt
+Both the icon adaptations and multilingual message references retain the
+MarkVerse MIT copyright and permission notice.
+
+Other bundled resources retain their respective notices:
+- Noto Sans SC Regular: internal/exportpdf/font/OFL.txt
+- Lucide icons: assets/lucide/LICENSE
+- SVG decoding and rasterization: assets/third-party/LICENSE.oksvg and LICENSE.rasterx
+- Extended image codecs: assets/third-party/LICENSE.x-image
+- Mathematical glyph outlines: assets/third-party/LICENSE.math-outlines
+- Media dependency provenance and versions: assets/third-party/NOTICE
+
+Full license texts accompany the application. Linux tar.gz and Debian packages
+also include the full texts in their consolidated notices.

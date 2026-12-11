@@ -279,6 +279,8 @@ jobs:
           node-version: '22'
       - name: Vet macOS headless build
         run: go vet -tags vivahead ./...
+      - name: Test macOS release packaging and notarization failures
+        run: node --test .github/scripts/package-release.test.cjs
       - name: Run macOS-only tests with race detector
         run: go test -race ./cmd/markstack -count=1 -timeout=10m -run "^(${MACOS_ONLY_TESTS})$"
       - name: Run native technical driver tests

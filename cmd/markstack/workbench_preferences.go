@@ -33,6 +33,7 @@ func (state *model) openDocumentsFrom(paths []string, origin documentOpenOrigin)
 	}
 	if newlyOpened && state.preferences.OpenExternalInReadMode && !current.ReadOnly() && state.cmdReg().canUseViewMode(readMode) {
 		if origin == openFromExternal {
+			state.chrome.modeBeforeLock, state.chrome.hasModeBeforeLock = renderedMode, true
 			state.mode = readMode
 		} else if state.mode == readMode {
 			state.mode = renderedMode

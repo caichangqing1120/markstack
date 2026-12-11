@@ -190,28 +190,28 @@ func publishImageResolver(opts PublishOptions, result *PublishResult) func(strin
 		if isRemoteImageURL(destination) {
 			return destination
 		}
-		local, err := url.PathUnescape(destination)
-		if err != nil {
-			return destination
+		if image, ok := resolved[destination]; ok {
+			return image
 		}
-		local = strings.TrimPrefix(local, "./")
+		data, local, err := markdownmedia.ReadLocalImage(destination, opts.LoadImage)
+		if opts.LoadImage == nil {
+			local = strings.TrimPrefix(destination, "./")
+			if decoded, decodeErr := url.PathUnescape(local); decodeErr == nil {
+				local = strings.TrimPrefix(decoded, "./")
+			}
+		}
 		if !safeImagePath(local) {
 			return destination
 		}
-		if image, ok := resolved[local]; ok {
-			return image
-		}
-		if opts.UploadImage != nil && opts.LoadImage != nil {
-			if data, err := opts.LoadImage(local); err == nil && len(data) > 0 {
-				if remote, err := opts.UploadImage(local, data); err == nil && isRemoteImageURL(remote) {
-					result.UploadedCount++
-					resolved[local] = remote
-					return remote
-				}
+		if opts.UploadImage != nil && err == nil && len(data) > 0 {
+			if remote, err := opts.UploadImage(local, data); err == nil && isRemoteImageURL(remote) {
+				result.UploadedCount++
+				resolved[destination] = remote
+				return remote
 			}
 		}
 		result.LocalImagesPending = append(result.LocalImagesPending, local)
-		resolved[local] = local
+		resolved[destination] = local
 		return local
 	}
 }
@@ -381,7 +381,8 @@ func sanitizeForZhihu(node *htmlnode.Node) {
 				child.Data = "strong"
 			}
 			if !zhihuAllowedTags[child.DataAtom] {
-				// Unwrap unsupported element while preserving its child text/nodes.
+				// Sanitize descendants before promoting them out of this wrapper.
+				sanitizeForZhihu(child)
 				for gc := child.FirstChild; gc != nil; {
 					gcNext := gc.NextSibling
 					child.RemoveChild(gc)

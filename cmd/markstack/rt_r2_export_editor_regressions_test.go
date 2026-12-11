@@ -385,8 +385,11 @@ func TestR2P0_6_SyncConflictAcceptRemoteProtectsOtherDirtyTabsAndNilBaseline(t *
 		t.Fatal("a.md tab was left dirty/conflicted after accept-remote")
 	}
 	diskA, err := os.ReadFile(aPath)
-	if err != nil || string(diskA) != "\xef\xbb\xbfRemote A\r\nline2\r\n" {
+	if err != nil || string(diskA) != "Remote A\nline2\n" {
 		t.Fatalf("a.md disk bytes = %q, err=%v", string(diskA), err)
+	}
+	if tab := state.session.Tabs[tabAIdx]; tab.HasBOM() || tab.Newline() != "\n" || tab.Text() != string(diskA) {
+		t.Fatalf("a.md tab did not adopt remote BOM/newlines: BOM=%v newline=%q text=%q", tab.HasBOM(), tab.Newline(), tab.Text())
 	}
 	// b.md unsaved draft MUST NOT have been flushed to disk!
 	diskB, err := os.ReadFile(bPath)

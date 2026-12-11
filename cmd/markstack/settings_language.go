@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
@@ -18,6 +20,7 @@ var (
 type languagePreview struct {
 	value            string
 	hovered, blocked gfx.ID
+	hoverDue         time.Duration
 }
 
 func (state *model) effectiveLocale() i18n.Locale {
@@ -98,11 +101,16 @@ func (view settingsView) languageOptions(bounds ui.Rect) {
 	hovered := view.canvas.Hovered()
 	if preview.hovered != hovered {
 		preview.hovered, preview.blocked = hovered, gfx.ID{}
+		preview.hoverDue = view.canvas.Now() + time.Second
 	}
 	if hovered != preview.blocked {
 		for _, choice := range choices {
 			if choice.id == hovered {
-				state.previewLanguage(choice.value)
+				if remaining := preview.hoverDue - view.canvas.Now(); remaining > 0 {
+					view.canvas.RequestFrameIn(remaining)
+				} else {
+					state.previewLanguage(choice.value)
+				}
 				break
 			}
 		}
@@ -121,19 +129,23 @@ func (state *model) onLanguagePreviewKey(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	preview := &state.settings.localePreview
-	if event.Key == gfx.KeyEscape && preview.value != "" {
-		if !event.Release {
-			state.cancelLanguagePreview()
-		}
-		return gfx.EventResult{Handled: true, Repaint: true}
-	}
 	choices := state.languageChoices()
 	index := -1
+	hovering := false
 	for candidate, choice := range choices {
 		if choice.id == event.Target {
 			index = candidate
-			break
 		}
+		if choice.id == preview.hovered && choice.value != state.preferences.Language {
+			hovering = true
+		}
+	}
+	if event.Key == gfx.KeyEscape && (preview.value != "" || hovering && preview.hovered != preview.blocked) {
+		if !event.Release {
+			state.cancelLanguagePreview()
+			preview.blocked = preview.hovered
+		}
+		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if index < 0 || event.Modifiers != 0 {
 		return gfx.EventResult{}

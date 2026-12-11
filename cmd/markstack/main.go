@@ -20,6 +20,7 @@ import (
 	"markstack/internal/session"
 	"markstack/internal/updater"
 	"markstack/internal/workspace"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -720,15 +721,17 @@ func runMain() error {
 	if handled, err := updater.RunPatchHelper(cliArgs); handled {
 		return err
 	}
+	if exe, err := os.Executable(); err == nil {
+		if _, _, err := applyPortableEnvironmentIfPresent(exe); err != nil {
+			return err
+		}
+	}
 	if len(cliArgs) > 0 && cliArgs[0] == "--mcp-stdio" {
 		var path string
 		if mcpserver.RuntimeEnabled() {
 			path, _ = mcpserver.DefaultRuntimePath()
 		}
 		return mcpserver.RunStdioBridge(context.Background(), os.Stdin, os.Stdout, os.Stderr, path)
-	}
-	if exe, err := os.Executable(); err == nil {
-		applyPortableEnvironmentIfPresent(exe)
 	}
 	cleanupPrintPreviews()
 	state := newModel()
@@ -900,6 +903,15 @@ func windowCLIArgs(args []string) (paths []string, newWindow bool) {
 			case "--new-window":
 				newWindow = true
 				continue
+			}
+		}
+		if strings.HasPrefix(strings.ToLower(arg), "file:") {
+			hostname, _ := os.Hostname()
+			if uri, err := url.Parse(arg); err == nil && strings.EqualFold(uri.Scheme, "file") && uri.Opaque == "" && uri.User == nil && strings.HasPrefix(uri.Path, "/") && (uri.Host == "" || strings.EqualFold(uri.Host, "localhost") || hostname != "" && strings.EqualFold(uri.Host, hostname)) && uri.RawQuery == "" && uri.Fragment == "" && !strings.Contains(strings.ToLower(uri.EscapedPath()), "%2f") && !strings.Contains(strings.ToLower(uri.EscapedPath()), "%5c") {
+				arg = filepath.FromSlash(uri.Path)
+				if runtime.GOOS == "windows" && len(arg) > 2 && arg[0] == '\\' && arg[2] == ':' {
+					arg = arg[1:]
+				}
 			}
 		}
 		paths = append(paths, arg)

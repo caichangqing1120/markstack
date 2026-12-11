@@ -23,10 +23,18 @@ func (cfg Config) MarshalJSON() ([]byte, error) {
 func withoutCredentials(cfg Config) Config {
 	cfg.APIKey = ""
 	cfg.CustomHeaders = nil
+	cfg.CLIEnv = nil
 	cfg.Providers = append([]AIProviderProfile(nil), cfg.Providers...)
 	for i := range cfg.Providers {
 		cfg.Providers[i].APIKey = ""
 		cfg.Providers[i].CustomHeaders = nil
+		cfg.Providers[i].CLIEnv = nil
+	}
+	cfg.MCPServers = append([]MCPServerConfig(nil), cfg.MCPServers...)
+	for i := range cfg.MCPServers {
+		cfg.MCPServers[i].BearerToken = ""
+		cfg.MCPServers[i].Headers = nil
+		cfg.MCPServers[i].Env = nil
 	}
 	return cfg
 }
@@ -42,45 +50,65 @@ func mainSlot(cfg Config) string {
 }
 func credentialValues(cfg Config) map[string]string {
 	values := make(map[string]string)
+	collectMap := func(prefix string, entries map[string]string) {
+		for name, value := range entries {
+			values[prefix+base64.RawURLEncoding.EncodeToString([]byte(name))] = value
+		}
+	}
 	collect := func(prefix string, p AIProviderProfile) {
 		if p.APIKey != "" {
 			values[prefix+"/apiKey"] = p.APIKey
 		}
-		for name, value := range p.CustomHeaders {
-			values[prefix+"/header/"+base64.RawURLEncoding.EncodeToString([]byte(name))] = value
-		}
+		collectMap(prefix+"/header/", p.CustomHeaders)
+		collectMap(prefix+"/cliEnv/", p.CLIEnv)
 	}
 	collect(mainSlot(cfg), cfg.Profile(""))
 	for _, p := range cfg.Providers {
 		collect(profileSlot(p.ID), p)
 	}
+	for _, server := range cfg.MCPServers {
+		prefix := "mcp/" + profileSlot(server.ID)
+		if server.BearerToken != "" {
+			values[prefix+"/bearerToken"] = server.BearerToken
+		}
+		collectMap(prefix+"/header/", server.Headers)
+		collectMap(prefix+"/env/", server.Env)
+	}
 	return values
 }
 func applyCredentialValues(cfg Config, values map[string]string) (Config, error) {
 	remaining := maps.Clone(values)
-	apply := func(prefix string, p AIProviderProfile) (AIProviderProfile, error) {
-		if value, ok := values[prefix+"/apiKey"]; ok {
-			p.APIKey = value
-			delete(remaining, prefix+"/apiKey")
-		}
-		headers := maps.Clone(p.CustomHeaders)
+	applyMap := func(prefix string, entries map[string]string) (map[string]string, error) {
+		entries = maps.Clone(entries)
 		for slot, value := range values {
-			name, ok := strings.CutPrefix(slot, prefix+"/header/")
+			name, ok := strings.CutPrefix(slot, prefix)
 			if !ok {
 				continue
 			}
 			decoded, err := base64.RawURLEncoding.DecodeString(name)
 			if err != nil || len(decoded) == 0 {
-				return p, ErrCorruptStore
+				return nil, ErrCorruptStore
 			}
-			if headers == nil {
-				headers = make(map[string]string)
+			if entries == nil {
+				entries = make(map[string]string)
 			}
-			headers[string(decoded)] = value
+			entries[string(decoded)] = value
 			delete(remaining, slot)
 		}
-		p.CustomHeaders = headers
-		return p, nil
+		return entries, nil
+	}
+	apply := func(prefix string, p AIProviderProfile) (AIProviderProfile, error) {
+		if value, ok := values[prefix+"/apiKey"]; ok {
+			p.APIKey = value
+			delete(remaining, prefix+"/apiKey")
+		}
+		var err error
+		p.CustomHeaders, err = applyMap(prefix+"/header/", p.CustomHeaders)
+		if err != nil {
+			return p, err
+		}
+		p.CLIEnv, err = applyMap(prefix+"/cliEnv/", p.CLIEnv)
+		return p, err
 	}
 	var err error
 	cfg.Providers = append([]AIProviderProfile(nil), cfg.Providers...)
@@ -95,6 +123,23 @@ func applyCredentialValues(cfg Config, values map[string]string) (Config, error)
 		return cfg, err
 	}
 	cfg = cfg.WithProfile(profile).Normalize()
+	cfg.MCPServers = append([]MCPServerConfig(nil), cfg.MCPServers...)
+	for i := range cfg.MCPServers {
+		server := &cfg.MCPServers[i]
+		prefix := "mcp/" + profileSlot(server.ID)
+		if value, ok := values[prefix+"/bearerToken"]; ok {
+			server.BearerToken = value
+			delete(remaining, prefix+"/bearerToken")
+		}
+		server.Headers, err = applyMap(prefix+"/header/", server.Headers)
+		if err != nil {
+			return cfg, err
+		}
+		server.Env, err = applyMap(prefix+"/env/", server.Env)
+		if err != nil {
+			return cfg, err
+		}
+	}
 	if len(remaining) != 0 || cfg.Validate() != nil {
 		return cfg, ErrCorruptStore
 	}
@@ -123,7 +168,13 @@ func (store Store) Load() (Config, error) {
 	case secrets.ModePrivate:
 		return cfg, nil
 	case secrets.ModeSession:
-		return withoutCredentials(cfg), nil
+		clean := withoutCredentials(cfg)
+		if len(credentialValues(cfg)) != 0 {
+			if err := store.saveCredentialConfig(clean); err != nil {
+				return clean, err
+			}
+		}
+		return clean, nil
 	}
 	if len(credentialValues(cfg)) != 0 {
 		if err := store.Save(cfg); err != nil {
@@ -146,6 +197,7 @@ func (store Store) Save(cfg Config) error {
 	}
 	sizeCheck := cfg
 	sizeCheck.CredentialRefs = nil
+	sizeCheck.CredentialCleanupRefs = nil
 	if raw, err := json.MarshalIndent(configJSON(sizeCheck), "", "  "); err != nil || len(raw) > maxConfigBytes {
 		return ErrCorruptStore
 	}
@@ -153,41 +205,42 @@ func (store Store) Save(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if cfg.CredentialMode == secrets.ModePrivate {
+	cfg.CredentialCleanupRefs = maps.Clone(previous.CredentialCleanupRefs)
+	if cfg.CredentialMode == secrets.ModePrivate || cfg.CredentialMode == secrets.ModeSession {
 		cfg.CredentialRefs = nil
-		data, err := json.MarshalIndent(configJSON(cfg), "", "  ")
-		if err != nil {
-			return ErrCorruptStore
+		if cfg.CredentialMode == secrets.ModeSession {
+			cfg = withoutCredentials(cfg)
 		}
-		return store.saveBytes(data)
+		return secrets.CleanupReferences(store.credentialStore(), "ai", previous.CredentialRefs, cfg.CredentialCleanupRefs, func(pending map[string]string) error {
+			cfg.CredentialCleanupRefs = pending
+			return store.saveCredentialConfig(cfg)
+		})
 	}
 	values := credentialValues(cfg)
-	previousRefs := previous.CredentialRefs
-	if cfg.CredentialMode == secrets.ModeSession {
-		values = nil
-		previousRefs = nil
-	} else {
-		cfg.CredentialMode = secrets.ModeVault
-	}
+	cfg.CredentialMode = secrets.ModeVault
 	cfg = withoutCredentials(cfg)
-	return secrets.WriteReferences(store.credentialStore(), "ai", values, previousRefs, func(refs map[string]string) error {
-		cfg.CredentialRefs = refs
-		data, err := json.MarshalIndent(cfg, "", "  ")
-		if err != nil {
-			return ErrCorruptStore
-		}
-		if err := store.saveBytes(data); err != nil {
-			return err
-		}
-		verified, _, err := store.loadRaw()
-		if err != nil {
-			return err
-		}
-		if verified.CredentialMode != cfg.CredentialMode || !maps.Equal(verified.CredentialRefs, refs) {
-			return ErrWriteStore
-		}
-		return nil
+	return secrets.WriteReferences(store.credentialStore(), "ai", values, previous.CredentialRefs, cfg.CredentialCleanupRefs, func(refs, pending map[string]string) error {
+		cfg.CredentialRefs, cfg.CredentialCleanupRefs = refs, pending
+		return store.saveCredentialConfig(cfg)
 	})
+}
+
+func (store Store) saveCredentialConfig(cfg Config) error {
+	data, err := json.MarshalIndent(configJSON(cfg), "", "  ")
+	if err != nil {
+		return ErrCorruptStore
+	}
+	if err := store.saveBytes(data); err != nil {
+		return err
+	}
+	verified, _, err := store.loadRaw()
+	if err != nil {
+		return err
+	}
+	if verified.CredentialMode != cfg.CredentialMode || !maps.Equal(verified.CredentialRefs, cfg.CredentialRefs) || !maps.Equal(verified.CredentialCleanupRefs, cfg.CredentialCleanupRefs) {
+		return ErrWriteStore
+	}
+	return nil
 }
 
 type portableCredentials struct {
@@ -228,6 +281,7 @@ func (store Store) ExportPortable(fallback Config) ([]byte, error) {
 	values := credentialValues(cfg)
 	cfg = withoutCredentials(cfg)
 	cfg.CredentialRefs = nil
+	cfg.CredentialCleanupRefs = nil
 	config, err := json.Marshal(cfg)
 	if err != nil {
 		return nil, ErrCorruptStore
@@ -261,7 +315,7 @@ func (store Store) ImportPortable(raw []byte) (Config, error) {
 	if err != nil {
 		return cfg, err
 	}
-	if len(cfg.CredentialRefs) != 0 {
+	if len(cfg.CredentialRefs) != 0 || len(cfg.CredentialCleanupRefs) != 0 {
 		return cfg, secrets.ErrMissing
 	}
 	if values != nil {
@@ -272,6 +326,7 @@ func (store Store) ImportPortable(raw []byte) (Config, error) {
 	}
 	cfg.CredentialMode = secrets.ModeVault
 	cfg.CredentialRefs = nil
+	cfg.CredentialCleanupRefs = nil
 	if err := store.Save(cfg); err != nil {
 		return cfg, err
 	}

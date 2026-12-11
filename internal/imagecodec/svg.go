@@ -30,7 +30,14 @@ type svgNode struct {
 	text     string
 }
 
-func decodeSVG(data []byte) (image.Image, error) {
+func decodeSVG(data []byte) (result image.Image, err error) {
+	// Both parsing and rasterx drawing consume untrusted SVG geometry.
+	defer func() {
+		if failure := recover(); failure != nil {
+			result, err = nil, fmt.Errorf("%w: %v", ErrUnsupportedSVG, failure)
+		}
+	}()
+
 	root, err := parseStaticSVG(data)
 	if err != nil {
 		return nil, err
@@ -47,6 +54,7 @@ func decodeSVG(data []byte) (image.Image, error) {
 		sx, sy = min(sx, sy), min(sx, sy)
 	}
 	base := rasterx.Matrix2D{A: sx, D: sy, E: (float64(width)-box[2]*sx)/2 - box[0]*sx, F: (float64(height)-box[3]*sy)/2 - box[1]*sy}
+	dashBudget := float64(maxSVGDashWork)
 	var paint func(*svgNode, []*svgNode) error
 	paint = func(node *svgNode, ancestors []*svgNode) error {
 		switch node.name {
@@ -64,8 +72,16 @@ func decodeSVG(data []byte) (image.Image, error) {
 		default:
 			icon, err := staticSVGShape(node, ancestors, box, width, height)
 			if err != nil {
-				return fmt.Errorf("%w: %v", ErrUnsupportedSVG, err)
+				return fmt.Errorf("%w: %w", ErrUnsupportedSVG, err)
 			}
+			work, err := svgDashWork(icon, node, ancestors, base)
+			if err != nil {
+				return err
+			}
+			if work > dashBudget {
+				return ErrTooLarge
+			}
+			dashBudget -= work
 			for index := range icon.SVGPaths {
 				icon.SVGPaths[index].DrawTransformed(dasher, 1, base)
 			}
@@ -295,7 +311,13 @@ func svgViewport(root *svgNode) ([4]float64, int, int, error) {
 	return box, int(math.Ceil(width)), int(math.Ceil(height)), nil
 }
 
-func staticSVGShape(node *svgNode, ancestors []*svgNode, box [4]float64, width, height int) (*oksvg.SvgIcon, error) {
+func staticSVGShape(node *svgNode, ancestors []*svgNode, box [4]float64, width, height int) (icon *oksvg.SvgIcon, err error) {
+	// oksvg can panic on malformed paint values; keep untrusted input at this boundary.
+	defer func() {
+		if failure := recover(); failure != nil {
+			icon, err = nil, fmt.Errorf("%w: %v", ErrUnsupportedSVG, failure)
+		}
+	}()
 	var source bytes.Buffer
 	encoder := xml.NewEncoder(&source)
 	var starts []xml.StartElement
@@ -322,7 +344,12 @@ func staticSVGShape(node *svgNode, ancestors []*svgNode, box [4]float64, width, 
 	if err := encoder.Flush(); err != nil {
 		return nil, err
 	}
-	return oksvg.ReadIconStream(bytes.NewReader(source.Bytes()), oksvg.StrictErrorMode)
+	icon, err = oksvg.ReadIconStream(bytes.NewReader(source.Bytes()), oksvg.StrictErrorMode)
+	if err != nil {
+		return nil, err
+	}
+
+	return icon, nil
 }
 
 func paintSVGText(bitmap *image.NRGBA, node *svgNode, ancestors []*svgNode, base rasterx.Matrix2D) error {

@@ -145,3 +145,93 @@ func TestSecretReferencesAccommodatePreviouslyLegalHeaderMetadata(t *testing.T) 
 		t.Fatalf("expanded metadata portable roundtrip: %v", err)
 	}
 }
+
+func TestStorageModeChangeRemovesVaultEntries(t *testing.T) {
+	for _, mode := range []string{secrets.ModePrivate, secrets.ModeSession} {
+		store := testCredentialStore(t)
+		if err := store.Save(credentialConfig()); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := store.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs := cfg.CredentialRefs
+		cfg.CredentialMode = mode
+		if err := store.Save(cfg); err != nil {
+			t.Fatal(err)
+		}
+		for _, ref := range refs {
+			if _, ok, err := store.Secrets.Get(ref); err != nil || ok {
+				t.Fatalf("old Vault entry remains in %s", mode)
+			}
+		}
+	}
+}
+
+type cleanupRetryVault struct {
+	*secrets.Memory
+	deleteErr error
+}
+
+func (store *cleanupRetryVault) Delete(key string) error {
+	if store.deleteErr != nil {
+		return store.deleteErr
+	}
+	return store.Memory.Delete(key)
+}
+func TestModeCleanupSurvivesRestartAndRetry(t *testing.T) {
+	for _, mode := range []string{secrets.ModePrivate, secrets.ModeSession} {
+		t.Run(mode, func(t *testing.T) {
+			store := testCredentialStore(t)
+			vault := &cleanupRetryVault{Memory: secrets.NewMemory()}
+			store.Secrets = vault
+			if err := store.Save(credentialConfig()); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := store.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			refs := cfg.CredentialRefs
+			cfg.CredentialMode = mode
+			vault.deleteErr = secrets.ErrUnavailable
+			if err := store.Save(cfg); !errors.Is(err, secrets.ErrCleanup) {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(store.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, ref := range refs {
+				if !bytes.Contains(raw, []byte(ref)) {
+					t.Error("failed cleanup discarded retry reference")
+				}
+			}
+			if _, err := testCredentialStore(t).ImportPortable(raw); !errors.Is(err, secrets.ErrMissing) {
+				t.Fatalf("import accepted local cleanup references: %v", err)
+			}
+			restarted := ConfigStore{Path: store.Path, Secrets: vault}
+			retryCfg, err := restarted.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := restarted.Save(retryCfg); !errors.Is(err, secrets.ErrCleanup) {
+				t.Fatalf("successive save hid cleanup failure: %v", err)
+			}
+			vault.deleteErr = nil
+			cfg, err = restarted.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := restarted.Save(cfg); err != nil {
+				t.Fatal(err)
+			}
+			for _, ref := range refs {
+				if _, exists, err := vault.Get(ref); err != nil || exists {
+					t.Error("old credential survived cleanup retry")
+				}
+			}
+		})
+	}
+}

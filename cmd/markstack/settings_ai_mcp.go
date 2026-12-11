@@ -413,11 +413,7 @@ func (ctrl aiController) saveAIConfig(cfg aiclient.Config) bool {
 		}
 		cfg = committed
 	}
-	warning := ctrl.state.ai.loadErr
-	if !errors.Is(warning, secrets.ErrCleanup) || saveErr != nil {
-		warning = saveErr
-	}
-	ctrl.state.ai.config, ctrl.state.ai.loadErr = cfg, warning
+	ctrl.state.ai.config, ctrl.state.ai.loadErr = cfg, saveErr
 	ctrl.state.mcpCoord().syncResources()
 	if !ctrl.state.ai.aiEnabled() {
 		ctrl.state.ai.bar, ctrl.state.ai.selectionMenu = nil, false

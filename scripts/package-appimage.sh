@@ -80,6 +80,11 @@ install -m 0644 "${root}/assets/markstack-icon.png" "${appdir}/usr/share/icons/h
 install -m 0644 "${root}/internal/exportpdf/font/OFL.txt" "${appdir}/usr/share/doc/markstack/PDF-Font-OFL.txt"
 install -m 0644 "${root}/assets/lucide/LICENSE" "${appdir}/usr/share/doc/markstack/Lucide-LICENSE.txt"
 install -m 0644 "${root}/assets/markverse-icons/LICENSE" "${appdir}/usr/share/doc/markstack/Markverse-Icons-MIT.txt"
+install -m 0644 "${root}/internal/i18n/LICENSE.markverse" "${appdir}/usr/share/doc/markstack/Markverse-I18n-MIT.txt"
+install -m 0644 "${root}/THIRD-PARTY-NOTICES.txt" "${appdir}/usr/share/doc/markstack/THIRD-PARTY-NOTICES.txt"
+for media_notice in LICENSE.oksvg LICENSE.rasterx LICENSE.x-image LICENSE.math-outlines NOTICE; do
+    install -m 0644 "${root}/assets/third-party/$media_notice" "${appdir}/usr/share/doc/markstack/Media-$media_notice.txt"
+done
 
 if [[ "$STAGE_ONLY" == 1 ]]; then
     target_dir="${out_abs}/MarkStack-${version}-linux-${arch}.AppDir"

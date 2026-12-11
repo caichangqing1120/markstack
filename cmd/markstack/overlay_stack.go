@@ -65,6 +65,7 @@ func init() {
 		{name: "inPaperTOCPopover", handle: overlayDispatcher.handleInPaperTOCPopoverKey},     // layerDropdownMenu (9)
 		{name: "fileMenu", handle: overlayDispatcher.handleFileMenuKey},                       // layerDropdownMenu (9/10)
 		{name: "markdownMenu", handle: overlayDispatcher.handleMarkdownMenuKey},               // layerDropdownMenu (9)
+		{name: "selectionColor", handle: overlayDispatcher.handleSelectionColorKey},           // layerInlinePopover (8)
 		{name: "slashMenu", handle: overlayDispatcher.handleSlashMenuKey},                     // layerInlinePopover (8)
 		{name: "paneResize", handle: overlayDispatcher.handlePaneResizeKey},                   // split divider drag
 		{name: "aiChatInput", handle: overlayDispatcher.handleAIChatInputKey},                 // right-pane AI chat
@@ -72,9 +73,6 @@ func init() {
 }
 
 func (d overlayDispatcher) dispatchKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	if result, handled := onSelectionColorKey(d.state, event); handled {
-		return result, true
-	}
 	if result, handled := onReadingBubbleKey(d.state, event); handled {
 		return result, true
 	}
@@ -84,6 +82,10 @@ func (d overlayDispatcher) dispatchKey(event gfx.KeyEvent) (gfx.EventResult, boo
 		}
 	}
 	return gfx.EventResult{}, false
+}
+
+func (d overlayDispatcher) handleSelectionColorKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	return onSelectionColorKey(d.state, event)
 }
 
 func (d overlayDispatcher) handleQuickCaptureKey(event gfx.KeyEvent) (gfx.EventResult, bool) {

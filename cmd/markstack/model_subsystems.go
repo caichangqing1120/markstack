@@ -222,6 +222,8 @@ type chromePopoverState struct {
 	fontWheelClock           func() time.Time
 	tooltip                  components.HoverTooltip
 	preferredMarkdownMode    viewMode
+	modeBeforeLock           viewMode
+	hasModeBeforeLock        bool
 	hasPreferredMarkdownMode bool
 	forcedSourceMode         bool
 	tabBarRect               ui.Rect

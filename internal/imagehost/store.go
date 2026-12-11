@@ -198,6 +198,7 @@ func decodeConfig(data []byte) (Config, error) {
 	}
 	sizeCheck := cfg
 	sizeCheck.CredentialRefs = nil
+	sizeCheck.CredentialCleanupRefs = nil
 	if raw, err := json.MarshalIndent(configJSON(sizeCheck), "", "  "); err != nil || len(raw) > maxConfigBytes {
 		return fallback, ErrCorruptStore
 	}

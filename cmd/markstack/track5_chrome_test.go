@@ -573,12 +573,15 @@ func TestMultiWindowQuitGuardCLIStartupCSVDelimiterAndPlainNewlines(t *testing.T
 func TestCrossOSHelpersPortablePathPrefixAndBlockingOverlay(t *testing.T) {
 	pDir := t.TempDir()
 	t.Setenv("MARKSTACK_PORTABLE_DIR", pDir)
+	for _, key := range []string{"MARKSTACK_SYNC_CONFIG_PATH", "MARKSTACK_MCP_RUNTIME_PATH", "MARKSTACK_REMOTE_IMAGE_CACHE"} {
+		t.Setenv(key, "")
+	}
 	t.Setenv("MARKSTACK_SETTINGS_PATH", "")
 	t.Setenv("MARKSTACK_SESSION_PATH", "")
 	t.Setenv("MARKSTACK_RECOVERY_PATH", "")
 	t.Setenv("MARKSTACK_RECENT_PATH", "")
 	t.Setenv("MARKSTACK_SNAPSHOTS_DIR", "")
-	if got, ok := applyPortableEnvironmentIfPresent(""); !ok || got != pDir {
+	if got, ok, err := applyPortableEnvironmentIfPresent(""); !ok || got != pDir || err != nil {
 		t.Fatalf("applyPortableEnvironmentIfPresent = (%q, %v)", got, ok)
 	}
 	if got := os.Getenv("MARKSTACK_SNAPSHOTS_DIR"); got != filepath.Join(pDir, "snapshots") {

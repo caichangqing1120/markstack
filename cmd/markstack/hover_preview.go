@@ -298,15 +298,18 @@ func (state *model) paintHoverPagePreview(canvas *gfx.Canvas, theme ui.Theme, pa
 
 	rightEdge := closeRect.X - 4
 	if hp.absPath != "" {
-		openRect := ui.Rect{X: rightEdge - 44, Y: header.Y + 5, Width: 44, Height: 22}
-		splitRect := ui.Rect{X: openRect.X - 48, Y: header.Y + 5, Width: 44, Height: 22}
+		openCaption, splitCaption := local("打开", "Open"), local("对照", "Split")
+		openWidth := max(float32(44), canvas.TextWidthWeight(openCaption, palette.textSize(12), gfx.WeightMedium)+20)
+		splitWidth := max(float32(44), canvas.TextWidthWeight(splitCaption, palette.textSize(12), gfx.WeightMedium)+20)
+		openRect := ui.Rect{X: rightEdge - openWidth, Y: header.Y + 5, Width: openWidth, Height: 22}
+		splitRect := ui.Rect{X: openRect.X - splitWidth - 4, Y: header.Y + 5, Width: splitWidth, Height: 22}
 		dest := hp.destination
 		absTarget := hp.absPath
-		button(canvas, hoverPreviewOpenID, local("打开", "Open"), openRect, false, palette, func() {
+		button(canvas, hoverPreviewOpenID, openCaption, openRect, false, palette, func() {
 			state.closeHoverPreview()
 			state.followMarkdownLink(dest)
 		})
-		button(canvas, hoverPreviewSplitID, local("对照", "Split"), splitRect, false, palette, func() {
+		button(canvas, hoverPreviewSplitID, splitCaption, splitRect, false, palette, func() {
 			state.closeHoverPreview()
 			state.openPathInReferencePane(absTarget)
 		})

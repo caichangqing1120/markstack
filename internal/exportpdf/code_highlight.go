@@ -114,7 +114,7 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 				if seg.text == "" {
 					continue
 				}
-				if printer.theme != nil && printer.theme.Paper < 0x808080 {
+				if printer.theme != nil && printer.theme.DarkPaper() {
 					// Highlight spans use a light-paper palette. Preserve readable code
 					// ink on an explicitly captured dark reading surface.
 					printer.pdf.SetTextColor(printer.baseTextColor())

@@ -46,8 +46,9 @@ func validReference(kind, slot, ref string) bool {
 // and only then calls write to replace the config atomically. Prepared versions
 // remain on failure: a filesystem error can occur after rename, so deleting them
 // could invalidate a config which already became visible. Old references stay
-// valid until write has also verified the committed file.
-func WriteReferences(store Store, kind string, values, previous map[string]string, write func(map[string]string) error) error {
+// valid until write has also verified the committed file and pending cleanup refs.
+// One reduced-journal write follows successful cleanup; failures remain retryable.
+func WriteReferences(store Store, kind string, values, previous, pending map[string]string, write func(map[string]string, map[string]string) error) error {
 	refs := make(map[string]string, len(values))
 	// An inaccessible credential is different from an explicit empty input. Do
 	// not silently drop its reference while a locked vault prevents deletion.
@@ -97,17 +98,49 @@ func WriteReferences(store Store, kind string, values, previous map[string]strin
 		}
 		refs[slot] = ref
 	}
-	if err := write(refs); err != nil {
+	obsolete := make(map[string]string)
+	for slot, old := range previous {
+		if old != refs[slot] {
+			obsolete[slot] = old
+		}
+	}
+	return CleanupReferences(store, kind, obsolete, pending, func(cleanup map[string]string) error { return write(refs, cleanup) })
+}
+
+// CleanupReferences journals obsolete refs before attempting deletion. Successful
+// deletions may be retried safely if saving the reduced journal fails.
+func CleanupReferences(store Store, kind string, previous, pending map[string]string, write func(map[string]string) error) error {
+	pending = maps.Clone(pending)
+	if pending == nil {
+		pending = make(map[string]string)
+	}
+	for slot, ref := range previous {
+		pending[ref] = slot
+	}
+	for ref, slot := range pending {
+		if !validReference(kind, slot, ref) {
+			return ErrCorrupt
+		}
+	}
+	if err := write(pending); err != nil {
 		return err
 	}
-	for slot, old := range previous {
-		if old != refs[slot] && validReference(kind, slot, old) {
-			if err := store.Delete(old); err != nil {
-				// The new config is valid; report failed removal explicitly rather
-				// than claiming that the old native credential was deleted.
-				return errors.Join(ErrCleanup, err)
-			}
+	remaining := maps.Clone(pending)
+	var failure error
+	for _, ref := range slices.Sorted(maps.Keys(pending)) {
+		if err := store.Delete(ref); err != nil {
+			failure = errors.Join(failure, err)
+		} else {
+			delete(remaining, ref)
 		}
+	}
+	if !maps.Equal(pending, remaining) {
+		if err := write(remaining); err != nil {
+			failure = errors.Join(failure, err)
+		}
+	}
+	if failure != nil {
+		return errors.Join(ErrCleanup, failure)
 	}
 	return nil
 }

@@ -63,7 +63,7 @@ func loadKeychain() (*keychainAPI, error) {
 			}
 			purego.RegisterFunc(f.target, pointer)
 		}
-		for _, name := range []string{"kSecClass", "kSecClassGenericPassword", "kSecAttrService", "kSecAttrAccount", "kSecValueData", "kSecReturnData", "kSecMatchLimit", "kSecMatchLimitOne", "kSecUseAuthenticationUI", "kSecUseAuthenticationUIFail"} {
+		for _, name := range []string{"kSecClass", "kSecClassGenericPassword", "kSecAttrService", "kSecAttrAccount", "kSecValueData", "kSecReturnData", "kSecMatchLimit", "kSecMatchLimitOne"} {
 			pointer, err := purego.Dlsym(security, name)
 			if err != nil {
 				keychainInitError = ErrUnavailable
@@ -100,6 +100,11 @@ func loadKeychain() (*keychainAPI, error) {
 func (api *keychainAPI) dictionary() uintptr {
 	return api.dictionaryCreate(0, 0, api.keyCallbacks, api.valueCallbacks)
 }
+func (api *keychainAPI) releaseValue(value uintptr) {
+	if value != 0 {
+		api.release(value)
+	}
+}
 func (api *keychainAPI) set(dict uintptr, key string, value uintptr) {
 	api.dictionarySet(dict, api.keys[key], value)
 }
@@ -115,13 +120,22 @@ func (api *keychainAPI) stringValue(value string) uintptr {
 }
 func (store keychainStore) query(api *keychainAPI, key string) uintptr {
 	query := api.dictionary()
+	if query == 0 {
+		return 0
+	}
 	api.set(query, "kSecClass", api.keys["kSecClassGenericPassword"])
 	service, account := api.stringValue("MarkStack/"+store.namespace), api.stringValue(digest(key))
+	if service == 0 || account == 0 {
+		api.releaseValue(service)
+		api.releaseValue(account)
+		api.releaseValue(query)
+		return 0
+	}
 	api.set(query, "kSecAttrService", service)
 	api.set(query, "kSecAttrAccount", account)
-	api.release(service)
-	api.release(account)
-	api.set(query, "kSecUseAuthenticationUI", api.keys["kSecUseAuthenticationUIFail"])
+	api.releaseValue(service)
+	api.releaseValue(account)
+	// Use the system default so a changed signing identity can request authorization.
 	return query
 }
 func keychainError(status int32) error {
@@ -140,7 +154,10 @@ func (store keychainStore) Get(key string) (string, bool, error) {
 		return "", false, err
 	}
 	query := store.query(api, key)
-	defer api.release(query)
+	if query == 0 {
+		return "", false, ErrUnavailable
+	}
+	defer api.releaseValue(query)
 	api.set(query, "kSecReturnData", api.keys["kCFBooleanTrue"])
 	api.set(query, "kSecMatchLimit", api.keys["kSecMatchLimitOne"])
 	var data uintptr
@@ -154,7 +171,7 @@ func (store keychainStore) Get(key string) (string, bool, error) {
 	if data == 0 {
 		return "", false, ErrCorrupt
 	}
-	defer api.release(data)
+	defer api.releaseValue(data)
 	size := api.dataLength(data)
 	if size < 0 || size > MaxValueBytes {
 		return "", false, ErrCorrupt
@@ -174,7 +191,10 @@ func (store keychainStore) Set(key, value string) error {
 		return err
 	}
 	query := store.query(api, key)
-	defer api.release(query)
+	if query == 0 {
+		return ErrUnavailable
+	}
+	defer api.releaseValue(query)
 	data := []byte(value)
 	var first *byte
 	if len(data) > 0 {
@@ -185,9 +205,12 @@ func (store keychainStore) Set(key, value string) error {
 	if secret == 0 {
 		return ErrUnavailable
 	}
-	defer api.release(secret)
+	defer api.releaseValue(secret)
 	update := api.dictionary()
-	defer api.release(update)
+	if update == 0 {
+		return ErrUnavailable
+	}
+	defer api.releaseValue(update)
 	api.set(update, "kSecValueData", secret)
 	status := api.update(query, update)
 	if status == -25300 {
@@ -202,7 +225,10 @@ func (store keychainStore) Delete(key string) error {
 		return err
 	}
 	query := store.query(api, key)
-	defer api.release(query)
+	if query == 0 {
+		return ErrUnavailable
+	}
+	defer api.releaseValue(query)
 	status := api.delete(query)
 	if status == -25300 {
 		return nil

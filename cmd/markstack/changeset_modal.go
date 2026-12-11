@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -128,16 +129,34 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 	if !filepath.IsLocal(clean) {
 		return os.ErrPermission
 	}
-	root, err := os.OpenRoot(state.session.Root)
+	root, _, err := openMCPExportRoot(state.session.Root)
 	if err != nil {
-		return err
+		return workspace.ErrOutsideWorkspace
 	}
 	defer root.Close()
+	if err := changesetSafePath(root, clean); err != nil {
+		return err
+	}
 
 	cleanOriginal := strings.TrimPrefix(item.OriginalText, "\xef\xbb\xbf")
 	cleanProposed := strings.TrimPrefix(item.ProposedText, "\xef\xbb\xbf")
 	fullDest := filepath.Join(state.session.Root, clean)
 
+	windowGroupMu.Lock()
+	var otherWindows []*model
+	for candidate := range windowGroups {
+		if candidate != state && !modelIsClosed(candidate) {
+			otherWindows = append(otherWindows, candidate)
+		}
+	}
+	windowGroupMu.Unlock()
+	for _, candidate := range otherWindows {
+		for _, tab := range candidate.session.Tabs {
+			if tab.Path != "" && session.SameDocumentLocation(tab.Path, fullDest) {
+				return workspace.ErrConflict
+			}
+		}
+	}
 	// Validate open tab state BEFORE touching disk or creating directories.
 	openIdx := -1
 	for idx, tab := range state.session.Tabs {
@@ -169,8 +188,10 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 				return err
 			}
 		}
-		if prevBytes, readErr := os.ReadFile(fullDest); readErr == nil {
-			_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
+		if info, statErr := root.Lstat(clean); statErr == nil {
+			if prevBytes, readErr := readWorkspaceFileVersion(root, clean, info); readErr == nil {
+				_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
+			}
 		}
 		normalizedProposed := normalizeMarkdownNewlines(cleanProposed, tab.Newline())
 		beforeSel := tab.Editor.Selection()
@@ -181,25 +202,13 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 				patches[i] = session.Patch{Start: patch.Start, End: patch.End, Text: patch.Text}
 			}
 		}
-		if err := tab.ApplyPatches(patches, beforeSel, text.Range{}); err != nil {
-			return err
-		}
-		if saveErr := state.session.Save(openIdx, ""); saveErr != nil {
+		if saveErr := state.session.ApplyPatchesAndSave(openIdx, patches, beforeSel, text.Range{}); saveErr != nil {
 			return saveErr
 		}
 		if openIdx == state.session.Active {
 			state.resetDocumentView()
 		}
 		return nil
-	}
-
-	if prevBytes, readErr := os.ReadFile(fullDest); readErr == nil {
-		_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
-	}
-	if dir := filepath.Dir(clean); dir != "." {
-		if mkErr := root.MkdirAll(dir, 0o755); mkErr != nil {
-			return mkErr
-		}
 	}
 
 	if _, statErr := root.Lstat(clean); statErr != nil {
@@ -210,14 +219,22 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 			return os.ErrNotExist
 		}
 		if workspace.IsMarkdown(clean) {
-			if _, cErr := workspace.CreateMarkdown(state.session.Root, clean, []byte(item.ProposedText)); cErr != nil {
-				return cErr
+			if !workspace.ValidTrashPath(clean) {
+				return workspace.ErrOutsideWorkspace
 			}
-			return nil
+			if len(item.ProposedText) > workspace.MaxDocumentSize || !utf8.ValidString(item.ProposedText) || strings.ContainsRune(item.ProposedText, '\x00') {
+				return workspace.ErrReadOnlyEncoding
+			}
 		}
-		return writeAtomicChangesetNewFile(fullDest, []byte(item.ProposedText))
+		if dir := filepath.Dir(clean); dir != "." {
+			if err := root.MkdirAll(dir, 0o755); err != nil {
+				return err
+			}
+		}
+
+		return writeAtomicChangesetNewFile(root, clean, []byte(item.ProposedText))
 	}
-	snap, loadErr := workspace.Load(fullDest)
+	snap, loadErr := workspace.LoadWorkspaceDocument(state.session.Root, clean)
 	if loadErr != nil {
 		return loadErr
 	}
@@ -227,6 +244,7 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 	if len(item.sourcePatches) != 0 && sha256.Sum256(snap.Bytes) != item.sourceFingerprint {
 		return workspace.ErrConflict
 	}
+	_, _ = state.persistence.snapshots.RecordWithReason(fullDest, snap.Bytes, session.SnapshotReasonBeforeRestore)
 	normalizedProposed := normalizeMarkdownNewlines(cleanProposed, snap.Newline)
 	patches := item.sourcePatches
 	if len(patches) == 0 {
@@ -242,37 +260,25 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 	return nil
 }
 
-func writeAtomicChangesetNewFile(dest string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".markstack-cs-*")
+func writeAtomicChangesetNewFile(root *os.Root, relative string, data []byte) error {
+	temporary := filepath.Join(filepath.Dir(relative), ".markstack-cs-"+newMCPRequestID())
+	file, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
+	defer root.Remove(temporary)
+	if _, err := file.Write(data); err != nil {
+		file.Close()
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
+	if err := file.Sync(); err != nil {
+		file.Close()
 		return err
 	}
-	if err := tmp.Close(); err != nil {
+	if err := file.Close(); err != nil {
 		return err
 	}
-	if err := os.Chmod(tmpName, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, dest); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
+	return root.Link(temporary, relative)
 }
 
 func (state *model) acceptSelectedChangesetItem() {
@@ -527,4 +533,26 @@ func (state *model) paintChangesetModal(canvas *gfx.Canvas, palette colors, view
 	paintStyledButton(canvas, changesetAcceptAllID, acceptAllLabel, local("采纳整批文件变更并自动创建历史快照", "Accept all files with automatic history snapshot"), gfx.Icon{}, ui.Rect{
 		X: panel.Right() - 132, Y: btnY, Width: 112, Height: 32,
 	}, btnPrimary, false, false, palette, state.acceptAllChangeset)
+}
+
+// Reject symlink components before reading open buffers or creating parents.
+func changesetSafePath(root *os.Root, relative string) error {
+	if !filepath.IsLocal(relative) {
+		return os.ErrPermission
+	}
+	path := "."
+	for _, component := range strings.Split(filepath.ToSlash(relative), "/") {
+		path = filepath.Join(path, component)
+		info, err := root.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return os.ErrPermission
+		}
+	}
+	return nil
 }

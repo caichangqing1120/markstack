@@ -86,7 +86,7 @@ func (state *model) onPanePointer(event gfx.PointerEvent) gfx.EventResult {
 }
 
 func (state *model) onPaneKey(event gfx.KeyEvent) gfx.EventResult {
-	if state.session.Pending() != nil || state.tree.fileAction == fileActionTrashConfirm || event.Modifiers != 0 {
+	if event.Release || state.session.Pending() != nil || state.tree.fileAction == fileActionTrashConfirm || event.Modifiers != 0 {
 		return gfx.EventResult{}
 	}
 	if event.Target != sidebarResizeID && event.Target != outlineResizeID {

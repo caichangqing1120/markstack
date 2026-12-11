@@ -152,7 +152,19 @@ func LoadWorkspaceMarkdownView(directory, relative string) (Snapshot, error) {
 }
 
 func loadWorkspaceMarkdown(directory, relative string, allowPreview bool) (Snapshot, error) {
-	if !filepath.IsLocal(relative) || filepath.Clean(relative) != relative || !IsMarkdown(relative) {
+	if !IsMarkdown(relative) {
+		return Snapshot{}, ErrOutsideWorkspace
+	}
+	return loadWorkspaceDocument(directory, relative, allowPreview)
+}
+
+// LoadWorkspaceDocument reads a supported document through the workspace root.
+func LoadWorkspaceDocument(directory, relative string) (Snapshot, error) {
+	return loadWorkspaceDocument(directory, relative, false)
+}
+
+func loadWorkspaceDocument(directory, relative string, allowPreview bool) (Snapshot, error) {
+	if !filepath.IsLocal(relative) || filepath.Clean(relative) != relative || KindOf(relative) == UnsupportedKind {
 		return Snapshot{}, ErrOutsideWorkspace
 	}
 	location := filepath.Join(directory, relative)

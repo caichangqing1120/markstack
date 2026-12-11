@@ -273,7 +273,10 @@ func (state *model) paintMediaPreviewPane(canvas *gfx.Canvas, palette colors, bo
 			canvas.Label(more, ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 16}, gfx.TextStyle{Size: state.uiSize(11), Color: palette.muted})
 			break
 		}
-		canvas.Label(ellipsize(canvas, "• "+doc, bounds.Width, state.uiSize(11.5)), ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 18}, gfx.TextStyle{Size: state.uiSize(11.5), Color: palette.inkSecondary})
+		state.paintMediaReferenceRow(canvas, palette, i, doc, ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 18}, state.uiSize(11.5))
+		if !state.media.manager.open {
+			return
+		}
 		y += 18
 	}
 }

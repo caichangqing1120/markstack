@@ -31,18 +31,15 @@ func SetFallbackFontLoader(loader func() ([]byte, error)) {
 
 func ensureFallbackFont() *ttfFont {
 	fallbackFontMu.Lock()
+	defer fallbackFontMu.Unlock()
 	if fallbackFontTried {
-		f := fallbackFont
-		fallbackFontMu.Unlock()
-		return f
+		return fallbackFont
 	}
-	loader := fallbackFontLoader
 	fallbackFontTried = true
-	fallbackFontMu.Unlock()
-	if loader == nil {
+	if fallbackFontLoader == nil {
 		return nil
 	}
-	data, err := loader()
+	data, err := fallbackFontLoader()
 	if err != nil || len(data) == 0 {
 		return nil
 	}
@@ -50,9 +47,7 @@ func ensureFallbackFont() *ttfFont {
 	if err != nil {
 		return nil
 	}
-	fallbackFontMu.Lock()
 	fallbackFont = parsed
-	fallbackFontMu.Unlock()
 	return parsed
 }
 

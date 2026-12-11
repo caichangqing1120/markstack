@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -664,7 +665,7 @@ func (handler mcpHandler) readWorkspaceFileTool(ctx context.Context, args mcpArg
 		return mcpSnapshot{failure: "invalid_arguments"}, nil
 	}
 	clean := filepath.Clean(filepath.FromSlash(relPath))
-	if !filepath.IsLocal(clean) {
+	if !mcpVisiblePath(clean) {
 		return mcpSnapshot{failure: "invalid_target"}, nil
 	}
 	type uiState struct {
@@ -681,7 +682,7 @@ func (handler mcpHandler) readWorkspaceFileTool(ctx context.Context, args mcpArg
 		}
 		targetAbs := filepath.Join(res.root, clean)
 		for _, tab := range coord.state.session.Tabs {
-			if tab.Path == targetAbs {
+			if session.SameDocumentLocation(tab.Path, targetAbs) {
 				if coord.documentComposing(tab) {
 					res.composing = true
 					return res
@@ -699,6 +700,15 @@ func (handler mcpHandler) readWorkspaceFileTool(ctx context.Context, args mcpArg
 	if st.root == "" {
 		return mcpSnapshot{failure: "no_workspace"}, nil
 	}
+	rootHandle, _, err := openMCPExportRoot(st.root)
+	if err != nil {
+		return mcpSnapshot{failure: "workspace_unavailable"}, nil
+	}
+	defer rootHandle.Close()
+	err = changesetSafePath(rootHandle, clean)
+	if err != nil {
+		return mcpSnapshot{failure: "invalid_target"}, nil
+	}
 	if st.composing {
 		return mcpSnapshot{failure: "document_composing"}, nil
 	}
@@ -706,11 +716,6 @@ func (handler mcpHandler) readWorkspaceFileTool(ctx context.Context, args mcpArg
 	if st.hasOpenText {
 		textBody = st.openText
 	} else {
-		rootHandle, err := os.OpenRoot(st.root)
-		if err != nil {
-			return mcpSnapshot{failure: "workspace_unavailable"}, nil
-		}
-		defer rootHandle.Close()
 		info, statErr := rootHandle.Lstat(clean)
 		if statErr != nil {
 			if errors.Is(statErr, os.ErrNotExist) {
@@ -721,7 +726,7 @@ func (handler mcpHandler) readWorkspaceFileTool(ctx context.Context, args mcpArg
 		if !info.Mode().IsRegular() || info.Size() > workspace.MaxDocumentSize {
 			return mcpSnapshot{failure: "read_only_document"}, nil
 		}
-		raw, readErr := rootHandle.ReadFile(clean)
+		raw, readErr := readWorkspaceFileVersion(rootHandle, clean, info)
 		if readErr != nil || !utf8.Valid(raw) {
 			return mcpSnapshot{failure: "read_failed"}, nil
 		}
@@ -766,28 +771,63 @@ func (c mcpCoordinator) proposeWorkspaceEdit(args mcpArguments) mcpSnapshot {
 	if !filepath.IsLocal(clean) || !workspace.IsMarkdown(clean) {
 		return mcpSnapshot{failure: "markdown_required"}
 	}
+	if !mcpVisiblePath(clean) {
+		return mcpSnapshot{failure: "invalid_target"}
+	}
 	targetAbs := filepath.Join(state.session.Root, clean)
-	if _, statErr := os.Stat(targetAbs); errors.Is(statErr, os.ErrNotExist) {
+	snap, loadErr := workspace.LoadWorkspaceMarkdown(state.session.Root, clean)
+	if errors.Is(loadErr, os.ErrNotExist) {
 		if !createIfMissing {
 			return mcpSnapshot{failure: "not_found"}
 		}
-		if dir := filepath.Dir(clean); dir != "." {
-			_ = os.MkdirAll(filepath.Join(state.session.Root, dir), 0755)
+		root, _, err := openMCPExportRoot(state.session.Root)
+		if err != nil {
+			return mcpSnapshot{failure: "workspace_unavailable"}
 		}
-		snap, cErr := workspace.CreateMarkdown(state.session.Root, clean, []byte(""))
-		if cErr != nil {
+		err = changesetSafePath(root, clean)
+		root.Close()
+		if err != nil {
+			return mcpSnapshot{failure: "invalid_target"}
+		}
+		proposal := editproposal.Proposal{Start: start, End: end, BaseHash: baseHash, OriginalText: original, ProposedText: proposed}
+		_, _, replacement, err := editproposal.TargetRange("", proposal, editproposal.ModeReplace, "\n")
+		if err != nil {
+			return mcpSnapshot{failure: mcpProposalError(err)}
+		}
+		if !utf8.ValidString(replacement) || strings.ContainsRune(replacement, '\x00') || len(replacement) > workspace.MaxDocumentSize {
 			return mcpSnapshot{failure: "invalid_proposal"}
 		}
-		targetAbs = snap.Path
-		state.refresh()
+		id := newMCPRequestID()
+		if err := state.enqueueWorkspaceChangeset(id, "", []changesetFileItem{{RelSlash: filepath.ToSlash(clean), AbsPath: targetAbs, ProposedText: replacement, CreateIfMissing: true}}); err != nil {
+			return mcpSnapshot{failure: mcpProposalError(err)}
+		}
+		return mcpSnapshot{value: mcpObject{"proposalId": id, "status": editproposal.StatusPending, "path": filepath.ToSlash(clean)}}
 	}
-	if !state.prepareDocumentNavigation() || !state.openFile(targetAbs) {
+	if loadErr != nil {
+		return mcpSnapshot{failure: "invalid_target"}
+	}
+	body := snap.Text
+	for _, tab := range state.session.Tabs {
+		if session.SameDocumentLocation(tab.Path, targetAbs) {
+			if c.documentComposing(tab) {
+				return mcpSnapshot{failure: "document_composing"}
+			}
+			body = tab.Editor.CommittedString()
+			break
+		}
+	}
+	check := editproposal.Proposal{Start: start, End: end, BaseHash: baseHash, OriginalText: original, ProposedText: proposed}
+	if _, _, _, err := editproposal.TargetRange(body, check, editproposal.ModeReplace, snap.Newline); err != nil {
+		return mcpSnapshot{failure: mcpProposalError(err)}
+	}
+	if !state.prepareDocumentNavigation() {
 		return mcpSnapshot{failure: "document_composing"}
 	}
-	current := state.session.Current()
-	if current == nil || current.Path != targetAbs {
-		return mcpSnapshot{failure: "not_found"}
+	current, err := state.session.OpenWorkspaceMarkdown(clean)
+	if err != nil {
+		return mcpSnapshot{failure: "invalid_target"}
 	}
+	state.resetDocumentView()
 	if c.documentComposing(current) {
 		return mcpSnapshot{failure: "document_composing"}
 	}
@@ -862,4 +902,50 @@ func mcpTextLimit(value string, limit int) (string, bool) {
 		limit--
 	}
 	return value[:limit], true
+}
+
+func mcpVisiblePath(clean string) bool {
+	if !filepath.IsLocal(clean) {
+		return false
+	}
+	for _, part := range strings.Split(filepath.ToSlash(clean), "/") {
+		if strings.HasPrefix(part, ".") {
+			return false
+		}
+	}
+	return true
+}
+
+// readWorkspaceFileVersion keeps the prior stat check attached to the read.
+func readWorkspaceFileVersion(root *os.Root, relative string, expected os.FileInfo) ([]byte, error) {
+	if !expected.Mode().IsRegular() || expected.Size() > workspace.MaxDocumentSize {
+		return nil, workspace.ErrDocumentTooLarge
+	}
+	file, err := root.Open(relative)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !workspace.SameFileRevision(expected, opened) {
+		return nil, workspace.ErrConflict
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, workspace.MaxDocumentSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > workspace.MaxDocumentSize {
+		return nil, workspace.ErrDocumentTooLarge
+	}
+	after, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !workspace.SameFileRevision(expected, after) || int64(len(raw)) != expected.Size() {
+		return nil, workspace.ErrConflict
+	}
+	return raw, nil
 }

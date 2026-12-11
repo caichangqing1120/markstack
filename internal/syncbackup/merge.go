@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"markstack/internal/privatefile"
+	"markstack/internal/workspace"
 )
 
 const (
@@ -179,8 +180,7 @@ func isWorkspaceDocument(archivePath string) bool {
 	if !strings.HasPrefix(archivePath, "workspace/") {
 		return false
 	}
-	ext := strings.ToLower(path.Ext(archivePath))
-	return ext == ".md" || ext == ".mh"
+	return workspace.IsMarkdown(archivePath) || workspace.KindOf(archivePath) == workspace.RichHTMLKind
 }
 
 func MergeTrees(

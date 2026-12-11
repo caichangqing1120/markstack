@@ -325,7 +325,7 @@ func ConvertWorkspaceRichHTMLToMarkdown(root string) ([]string, error) {
 		if _, statErr := rootHandle.Lstat(destRel); statErr == nil {
 			destRel = baseRel + ".exported.md"
 		}
-		f, openErr := rootHandle.OpenFile(destRel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		f, openErr := rootHandle.OpenFile(destRel, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o644)
 		if openErr != nil {
 			continue
 		}

@@ -89,10 +89,13 @@ func TestPortableCredentialBackupRestoresIntoDestinationVault(t *testing.T) {
 func TestPortableModeRoutesCredentialConfigurationAndPreservesOverrides(t *testing.T) {
 	dir := canonicalTestDir(t)
 	t.Setenv("MARKSTACK_PORTABLE_DIR", dir)
+	for _, key := range []string{"MARKSTACK_SYNC_CONFIG_PATH", "MARKSTACK_MCP_RUNTIME_PATH", "MARKSTACK_REMOTE_IMAGE_CACHE"} {
+		t.Setenv(key, "")
+	}
 	for _, name := range []string{"MARKSTACK_SETTINGS_PATH", "MARKSTACK_SESSION_PATH", "MARKSTACK_RECOVERY_PATH", "MARKSTACK_RECENT_PATH", "MARKSTACK_SNAPSHOTS_DIR", "MARKSTACK_AI_CONFIG_PATH", "MARKSTACK_IMAGEHOST_PATH"} {
 		t.Setenv(name, "")
 	}
-	if _, active := applyPortableEnvironmentIfPresent(""); !active {
+	if _, active, err := applyPortableEnvironmentIfPresent(""); !active || err != nil {
 		t.Fatal("explicit portable directory was not activated")
 	}
 	for name, file := range map[string]string{"MARKSTACK_AI_CONFIG_PATH": "ai.json", "MARKSTACK_IMAGEHOST_PATH": "imagehost.json"} {
@@ -218,5 +221,64 @@ func TestCredentialCleanupWarningSurvivesModelSuccessFeedback(t *testing.T) {
 	}
 	if feedback := state.ai.form.feedback; !strings.Contains(feedback, "旧凭据") && !strings.Contains(feedback, "obsolete credential") {
 		t.Fatal("success feedback hid the credential cleanup warning")
+	}
+}
+
+type retryUICredentials struct {
+	*secrets.Memory
+	deletionErr error
+}
+
+func (vault *retryUICredentials) Delete(key string) error {
+	if vault.deletionErr != nil {
+		return vault.deletionErr
+	}
+	return vault.Memory.Delete(key)
+}
+func TestCleanupWarningClearsAfterSuccessfulRetry(t *testing.T) {
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	vault := &retryUICredentials{Memory: secrets.NewMemory()}
+	state.ai.store = &aiclient.Store{Path: filepath.Join(canonicalTestDir(t), "private", "ai.json"), Secrets: vault}
+	cfg := aiclient.DefaultConfig()
+	cfg.Provider = "openai"
+	cfg.APIKey = "ui-credential-fixture"
+	if err := state.ai.store.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	state.ai.config, _ = state.ai.store.Load()
+	state.aiCtrl().initAIMCPForm()
+	cfg = state.ai.config
+	cfg.CredentialMode = secrets.ModeSession
+	vault.deletionErr = secrets.ErrUnavailable
+	if !state.aiCtrl().saveAIConfig(cfg) || !errors.Is(state.ai.loadErr, secrets.ErrCleanup) {
+		t.Fatal("missing initial cleanup warning")
+	}
+	vault.deletionErr = nil
+	if !state.aiCtrl().saveAIConfig(state.ai.config) {
+		t.Fatal("retry save failed")
+	}
+	if state.ai.loadErr != nil || strings.Contains(state.ai.form.feedback, "旧凭据") || strings.Contains(state.ai.form.feedback, "obsolete credential") {
+		t.Fatal("successful AI cleanup warning remains")
+	}
+	hostVault := &retryUICredentials{Memory: secrets.NewMemory()}
+	state.imageHost.store = &imagehost.ConfigStore{Path: filepath.Join(canonicalTestDir(t), "private", "imagehost.json"), Secrets: hostVault}
+	host := imagehost.DefaultConfig()
+	host.HTTP.Headers = map[string]string{"Authorization": "host-ui-fixture"}
+	if err := state.imageHost.store.Save(host); err != nil {
+		t.Fatal(err)
+	}
+	state.imageHost.cfg, _ = state.imageHost.store.Load()
+	state.initImageHostForm()
+	state.imageHost.form.credentialMode = secrets.ModeSession
+	hostVault.deletionErr = secrets.ErrDenied
+	state.saveImageHost()
+	if !errors.Is(state.imageHost.loadErr, secrets.ErrCleanup) {
+		t.Fatal("missing initial host cleanup warning")
+	}
+	hostVault.deletionErr = nil
+	state.saveImageHost()
+	if state.imageHost.loadErr != nil || strings.Contains(state.imageHost.form.feedback, "旧凭据") || strings.Contains(state.imageHost.form.feedback, "obsolete credential") {
+		t.Fatal("successful imagehost cleanup warning remains")
 	}
 }

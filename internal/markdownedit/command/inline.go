@@ -32,6 +32,8 @@ var inlineDelimiters = map[InlineKind][2]string{
 	Code: {"`", "`"}, Math: {"$", "$"}, Subscript: {"<sub>", "</sub>"}, Superscript: {"<sup>", "</sup>"}, Underline: {"<u>", "</u>"},
 }
 var ErrInlineBoundary = errors.New("此语法边界暂不支持此格式操作，原文未改")
+var ErrInvalidInlineColor = errors.New("颜色值无效，原文未改")
+var ErrUnsafeLink = errors.New("链接地址不安全，原文未改")
 
 type inlineStyle struct{ kind, open, close, fg, bg string }
 type inlineRun struct {
@@ -72,7 +74,7 @@ func SetInlineColor(src []byte, sel Selection, property ColorProperty, value, ne
 		var ok bool
 		value, ok = markdownsyntax.NormalizeSafeCSSColor(value)
 		if !ok {
-			return failure(sel, errors.New("颜色值无效，原文未改"))
+			return failure(sel, ErrInvalidInlineColor)
 		}
 	}
 	return changeInline(src, sel, inlineStyle{kind: "colorspan"}, true, &inlineColorChange{property: property, value: value}, newline)
@@ -91,7 +93,7 @@ func ClearInlineFormatting(src []byte, sel Selection, newline string) Result {
 // URL to the returned selection is a byte-for-byte no-op.
 func SetLink(src []byte, sel Selection, destination, newline string) Result {
 	if !markdownedit.SafeLinkURL(destination) {
-		return failure(sel, errors.New("链接地址不安全，原文未改"))
+		return failure(sel, ErrUnsafeLink)
 	}
 	if err := valid(src, sel, newline); err != nil {
 		return failure(sel, err)

@@ -124,7 +124,7 @@ func (state *model) syncLocalHistoryPreview() {
 		return
 	}
 	decoded, err := workspace.DecodeText(raw)
-	if cur := state.session.Current(); cur != nil && cur.Path == h.filePath {
+	if cur := state.session.Current(); cur != nil && cur.Path == h.filePath && cur.Encoding() != workspace.EncodingUTF8 {
 		decoded, err = workspace.DecodeTextAs(raw, cur.Encoding())
 	}
 	if err != nil {
@@ -164,7 +164,12 @@ func (state *model) restoreLocalSnapshot(index int) bool {
 		}
 	} else {
 		// Old UTF-8 history omitted BOM metadata; retain its existing document policy.
-		rawText := strings.TrimPrefix(string(raw), "\ufeff")
+		decoded, err := workspace.DecodeText(raw)
+		if err != nil {
+			state.message = err.Error()
+			return false
+		}
+		rawText := decoded.Text
 		before := cur.Text()
 		start := 0
 		if strings.HasPrefix(before, "\ufeff") {

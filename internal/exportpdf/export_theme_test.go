@@ -3,6 +3,8 @@ package exportpdf
 import (
 	"image"
 	"math"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -93,5 +95,54 @@ func TestFootnoteBacklinkPDFRetainsAuthorArrow(t *testing.T) {
 	}
 	if !strings.Contains(text.String(), "[back]") || !strings.Contains(text.String(), "Author arrow ↩︎ stays.") {
 		t.Fatalf("automatic backlink stayed as missing glyphs or author text was replaced: %q", text.String())
+	}
+}
+
+func TestPDFClampsCapturedGeometry(t *testing.T) {
+	for _, theme := range []exporthtml.ThemeSnapshot{
+		{BodySize: .01, ColumnWidth: 1, LineHeight: .001},
+		{BodySize: 1e8, ColumnWidth: 1e8, LineHeight: 1e8},
+		{BodySize: math.Inf(1), ColumnWidth: math.Inf(-1), LineHeight: math.NaN()},
+	} {
+		data, err := RenderMarkdownWithOptions([]byte("Readable body"), nil, testFont(t), Options{Theme: &theme})
+		if err != nil {
+			t.Fatalf("captured geometry %+v: %v", theme, err)
+		}
+		content := string(inspectPDF(t, data).pages[0])
+		matches := regexp.MustCompile(`/F\w+ ([0-9.]+) Tf`).FindAllStringSubmatch(content, -1)
+		if len(matches) == 0 {
+			t.Fatalf("missing text font: %s", content)
+		}
+		for _, match := range matches {
+			size, err := strconv.ParseFloat(match[1], 64)
+			if err != nil || size < 6 || size > 54 {
+				t.Fatalf("unbounded font size: %s", match[0])
+			}
+		}
+	}
+}
+
+func TestPDFCodeHighlightUsesPaperLuminance(t *testing.T) {
+	for _, entry := range []struct {
+		name  string
+		paper uint32
+		dark  bool
+	}{
+		{"dark red", 0xee1010, true},
+		{"light green", 0x20ee20, false},
+	} {
+		t.Run(entry.name, func(t *testing.T) {
+			theme := &exporthtml.ThemeSnapshot{Paper: entry.paper, Text: 0xf0f0f0, Code: 0x301010, BodySize: 16, ColumnWidth: 600, LineHeight: 1.6}
+			data, err := RenderMarkdownWithOptions([]byte("```go\nvar word = 123\n```"), nil, testFont(t), Options{Theme: theme})
+			if err != nil {
+				t.Fatal(err)
+			}
+			content := string(inspectPDF(t, data).pages[0])
+			readableInk := strings.Count(content, "0.941 g") >= 2
+			keywordInk := strings.Contains(content, "0.812 0.133 0.180 rg")
+			if readableInk != entry.dark || keywordInk == entry.dark {
+				t.Fatalf("code palette does not match perceived paper luminance: %s", content)
+			}
+		})
 	}
 }

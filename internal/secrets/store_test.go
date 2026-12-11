@@ -105,3 +105,68 @@ func TestSecretChunkRecordsRoundTripNativeLimitAndReadbackFailure(t *testing.T) 
 		t.Fatalf("delete=%v,%v", ok, err)
 	}
 }
+
+func TestChunkDamagedManifestCanBeReplacedOrDeleted(t *testing.T) {
+	for _, value := range []string{"not-json", `{"v":1,"revision":"../bad","count":9999999}`} {
+		raw := NewMemory()
+		_ = raw.Set("key", value)
+		store := chunkStore{raw: raw}
+		if _, _, err := store.Get("key"); !errors.Is(err, ErrCorrupt) {
+			t.Fatal("bad fixture")
+		}
+		if err := store.Set("key", "repaired"); err != nil {
+			t.Errorf("Set cannot repair corrupt manifest: %v", err)
+		}
+		_ = raw.Set("key", value)
+		if err := store.Delete("key"); err != nil {
+			t.Errorf("Delete cannot repair corrupt manifest: %v", err)
+		}
+		if _, ok, _ := raw.Get("key"); ok {
+			t.Error("damaged manifest remains")
+		}
+	}
+}
+
+type deleteFaultStore struct {
+	*Memory
+	failKey  string
+	attempts map[string]int
+}
+
+func (store *deleteFaultStore) Delete(key string) error {
+	store.attempts[key]++
+	if key == store.failKey || store.failKey == "*" {
+		return ErrDenied
+	}
+	return store.Memory.Delete(key)
+}
+func TestChunkDeleteRetriesRemainingRecordsAfterFailure(t *testing.T) {
+	raw := &deleteFaultStore{Memory: NewMemory(), attempts: make(map[string]int)}
+	store := chunkStore{raw: raw}
+	if err := store.Set("key", strings.Repeat("secret", 1000)); err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := store.manifest("key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.failKey = chunkKey("key", m, 1)
+	if err := store.Delete("key"); !errors.Is(err, ErrDenied) {
+		t.Fatal(err)
+	}
+	if _, ok, _ := raw.Get("key"); !ok {
+		t.Error("failed deletion discarded retry manifest")
+	}
+	raw.failKey = ""
+	if err := store.Delete("key"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range m.Count {
+		if _, ok, _ := raw.Get(chunkKey("key", m, i)); ok {
+			t.Errorf("chunk %d leaked after retry", i)
+		}
+	}
+	if _, ok, _ := raw.Get("key"); ok {
+		t.Error("successful deletion kept manifest")
+	}
+}

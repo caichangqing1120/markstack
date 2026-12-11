@@ -10,7 +10,6 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"math"
-	"path"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -566,7 +565,7 @@ func (r *pngRenderer) drawVector(vec exporthtml.Vector, x, w float64) {
 func (r *pngRenderer) drawImageNode(node *htmlnode.Node, x, w float64) {
 	src := attrVal(node, "src")
 	alt := attrVal(node, "alt")
-	if r.loadImage == nil || src == "" || strings.HasPrefix(src, "/") || strings.ContainsAny(src, "\\:\x00\r\n\t") || path.Clean(src) != src {
+	if r.loadImage == nil {
 		if alt != "" {
 			r.drawWrappedParagraph(x, w, 13.5, 21, r.pal.muted, "[图片: "+alt+"]")
 			r.y += 8
@@ -575,7 +574,7 @@ func (r *pngRenderer) drawImageNode(node *htmlnode.Node, x, w float64) {
 	}
 	decoded, ok := r.images[src]
 	if !ok {
-		data, err := r.loadImage(src)
+		data, _, err := markdownmedia.ReadLocalImage(src, r.loadImage)
 		if err != nil || len(data) == 0 || len(data) > maxImageInput {
 			r.images[src] = nil
 		} else {

@@ -362,7 +362,13 @@ func viewModeSpec(id commandID, zh, en, paletteZh, paletteEn string, mode viewMo
 		icon:      icon,
 		enabled:   func(r commandRegistry) bool { return r.canUseViewMode(mode) },
 		checked:   func(r commandRegistry) bool { return r.state.mode == mode },
-		run:       func(r commandRegistry) { r.setViewMode(mode) },
+		run: func(r commandRegistry) {
+			if mode == readMode {
+				r.toggleReadMode()
+			} else {
+				r.setViewMode(mode)
+			}
+		},
 	}
 }
 
@@ -1496,6 +1502,10 @@ func (r commandRegistry) setViewMode(mode viewMode) {
 			return
 		}
 	}
+	if mode == readMode && state.mode != readMode {
+		state.chrome.modeBeforeLock = state.mode
+		state.chrome.hasModeBeforeLock = true
+	}
 	state.mode = mode
 	if current := state.session.Current(); current != nil && (current.Kind == workspace.MarkdownKind || current.Kind == workspace.RichHTMLKind) && !current.ReadOnly() {
 		state.chrome.preferredMarkdownMode = mode
@@ -1510,6 +1520,17 @@ func (r commandRegistry) setViewMode(mode viewMode) {
 	if mode == editMode || mode == splitMode {
 		state.deferEditingFocus()
 	}
+}
+
+func (r commandRegistry) toggleReadMode() {
+	mode := readMode
+	if r.state.mode == readMode {
+		mode = renderedMode
+		if r.state.chrome.hasModeBeforeLock && r.canUseViewMode(r.state.chrome.modeBeforeLock) {
+			mode = r.state.chrome.modeBeforeLock
+		}
+	}
+	r.setViewMode(mode)
 }
 
 func (r commandRegistry) changeFormatPreference(update func(*session.Preferences)) {

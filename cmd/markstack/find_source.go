@@ -23,7 +23,7 @@ func documentFindRanges(state *model, query string) (func(string) ([][2]int, boo
 		}
 		compiled, err := regexp.Compile(pattern)
 		if err != nil {
-			state.find.err = "正则表达式无效: " + err.Error()
+			state.find.err = state.local("正则表达式无效: ", "Invalid regular expression: ") + err.Error()
 			state.message = state.find.err
 			state.find.mode = state.mode
 			return nil, false

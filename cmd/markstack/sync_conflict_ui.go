@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/historydiff"
@@ -52,6 +52,13 @@ func sha256HexLocal(data []byte) string {
 
 func sameSyncDocumentLocation(a, b string) bool {
 	return session.SameDocumentLocation(a, b)
+}
+
+func syncConflictText(raw []byte) string {
+	if decoded, err := workspace.DecodeText(raw); err == nil {
+		return decoded.Text
+	}
+	return strings.ToValidUTF8(string(raw), "\uFFFD")
 }
 
 func writeAtomicSyncConflictFile(root *os.Root, relDest string, data []byte) error {
@@ -173,6 +180,12 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 				delete(state.sync.syncStateData.Baseline, "workspace/"+conflict.ConflictRel)
 			}
 		case "accept-remote":
+			decoded, decodeErr := workspace.DecodeText(conflict.RemoteBytes)
+			if decodeErr != nil {
+				_ = root.Close()
+				failResolve(decodeErr.Error())
+				return
+			}
 			if !filepath.IsLocal(wsClean) {
 				_ = root.Close()
 				failResolve(workspace.ErrOutsideWorkspace.Error())
@@ -185,21 +198,29 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 			}
 			fullDest := filepath.Join(state.session.Root, wsClean)
 			diskSnap, diskSnapErr := workspace.LoadView(fullDest)
+			openedDocuments := syncDocumentsAt(state, fullDest)
+			for _, opened := range openedDocuments {
+				raw, encodeErr := opened.doc.EncodeCurrent()
+				sameAsDisk := diskSnapErr == nil && encodeErr == nil && bytes.Equal(raw, diskSnap.Bytes)
+				if opened.state.session.Pending() != nil || opened.doc.Dirty() && !sameAsDisk || opened.state.documentComposing(opened.doc) || opened.doc.ReadOnly() || opened.state.hasCommittedProjectionFor(opened.doc) {
+					_ = root.Close()
+					failResolve(state.local(
+						"该冲突文档在标签页中有未保存修改或处于只读/输入法组合状态，请先保存后再采用远端版本",
+						"Save or finish editing the open tab before accepting the remote version",
+					))
+					return
+				}
+				if err := opened.doc.VerifyDisk(); err != nil && !sameAsDisk {
+					_ = root.Close()
+					failResolve(err.Error())
+					return
+				}
+			}
 			openTabIdx := -1
 			for tabIdx, tab := range state.session.Tabs {
 				if tab != nil && tab.Path != "" && sameSyncDocumentLocation(tab.Path, fullDest) {
-					sameAsDisk := diskSnapErr == nil && !diskSnap.Preview && tab.Editor.CommittedString() == diskSnap.Text
-					if (tab.Dirty() && !sameAsDisk) || state.documentComposing(tab) || tab.ReadOnly() {
-						_ = root.Close()
-						failResolve(state.local(
-							"该冲突文档在标签页中有未保存修改或处于只读/输入法组合状态，请先保存后再采用远端版本",
-							"Save or finish editing the open tab before accepting the remote version",
-						))
-						return
-					}
-					if openTabIdx < 0 {
-						openTabIdx = tabIdx
-					}
+					openTabIdx = tabIdx
+					break
 				}
 			}
 			if prev, readErr := root.ReadFile(wsClean); readErr == nil {
@@ -210,18 +231,21 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 				if diskSnapErr == nil && !diskSnap.Preview && tab.Editor.CommittedString() == diskSnap.Text && (tab.Dirty() || !tab.MatchesSavedRevision(diskSnap)) {
 					_ = state.session.Reload(tab, diskSnap.Revision(), true)
 				}
-				remoteText := strings.TrimPrefix(string(conflict.RemoteBytes), "\xef\xbb\xbf")
-				remoteText = normalizeMarkdownNewlines(remoteText, tab.Newline())
-				before := tab.Editor.CommittedString()
-				beforeSel := tab.Editor.Selection()
-				if applyErr := tab.ApplyPatches([]session.Patch{{Start: 0, End: len(before), Text: remoteText}}, beforeSel, text.Range{}); applyErr != nil {
+				var applyErr error
+				if tab.Encoding() == decoded.Encoding && tab.HasBOM() == decoded.BOM {
+					applyErr = tab.RestoreEncodedSnapshot(conflict.RemoteBytes)
+					if applyErr == nil {
+						applyErr = state.session.Save(openTabIdx, "")
+					}
+				} else {
+					applyErr = writeAtomicSyncConflictFile(root, wsClean, conflict.RemoteBytes)
+					if applyErr == nil {
+						applyErr = state.session.ReloadSynced(tab, workspace.ReadDiskRevision(fullDest), true)
+					}
+				}
+				if applyErr != nil {
 					_ = root.Close()
 					failResolve(applyErr.Error())
-					return
-				}
-				if saveErr := state.session.Save(openTabIdx, ""); saveErr != nil {
-					_ = root.Close()
-					failResolve(saveErr.Error())
 					return
 				}
 				if openTabIdx == state.session.Active {
@@ -240,6 +264,23 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 					failResolve(wErr.Error())
 					return
 				}
+			}
+			revision := workspace.ReadDiskRevision(fullDest)
+			for _, opened := range openedDocuments {
+				if opened.state == state && openTabIdx >= 0 && opened.doc == state.session.Tabs[openTabIdx] {
+					continue
+				}
+				if err := opened.state.session.ReloadSynced(opened.doc, revision, true); err != nil {
+					_ = root.Close()
+					failResolve(err.Error())
+					return
+				}
+				delete(opened.state.persistence.autoSave.pending, opened.doc.ID)
+				if opened.state.session.Current() == opened.doc {
+					opened.state.resetDocumentView()
+				}
+				opened.state.syncDiskWatch()
+				opened.state.invalidator.Invalidate()
 			}
 			if diskBytes, readErr := root.ReadFile(wsClean); readErr == nil {
 				state.sync.syncStateData.Baseline[conflict.ArchivePath] = sha256HexLocal(diskBytes)
@@ -400,7 +441,7 @@ func (c syncCoordinator) paintConflictModal(canvas *gfx.Canvas, palette colors, 
 	m.selected = min(m.selected, len(state.sync.conflicts)-1)
 	active := state.sync.conflicts[m.selected]
 	if m.cachedIdx != m.selected {
-		m.cachedDiff = historydiff.DiffLines(string(active.LocalBytes), string(active.RemoteBytes))
+		m.cachedDiff = historydiff.DiffLines(syncConflictText(active.LocalBytes), syncConflictText(active.RemoteBytes))
 		m.cachedIdx = m.selected
 	}
 	diffHeader := ui.Rect{X: panel.X + listW + 16, Y: bodyTop + 8, Width: max(0, panel.Width-listW-32), Height: 22}

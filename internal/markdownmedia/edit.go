@@ -117,6 +117,10 @@ func (ref ImageReference) Rename(destination string) Patch {
 		return Patch{Start: ref.Start, End: ref.End, Text: token.String()}
 	}
 	if ref.DestinationEnd > ref.DestinationStart {
+		if strings.ContainsAny(destination, " \t()") {
+			// Replace the whole suffix so an already bracketed destination stays valid.
+			return Patch{Start: ref.LabelEnd, End: ref.End, Text: imageSuffix(destination, ref.Title)}
+		}
 		return Patch{Start: ref.DestinationStart, End: ref.DestinationEnd, Text: destination}
 	}
 	return Patch{Start: ref.LabelEnd, End: ref.End, Text: imageSuffix(destination, ref.Title)}
@@ -165,6 +169,9 @@ func (ref ImageReference) SetWidth(source string, percent int) Patch {
 			end++
 		}
 		if ref.Title == "" {
+			if annotation == "" {
+				return Patch{Start: end, End: end}
+			}
 			return Patch{Start: end, End: end, Text: ` "` + annotation + `"`}
 		}
 		beforeClosing := end + len(strings.TrimRight(source[end:ref.End-1], " \t\r\n")) - 1

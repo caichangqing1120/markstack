@@ -262,7 +262,7 @@ func rejectExcessiveFindMatches(state *model) {
 	state.find.matches = state.find.matches[:0]
 	state.find.ends = state.find.ends[:0]
 	state.find.visual = state.find.visual[:0]
-	state.find.err = "匹配过多，请缩小搜索范围"
+	state.find.err = state.local("匹配过多，请缩小搜索范围", "Too many matches; narrow the search scope")
 	state.message = state.find.err
 	state.find.mode = state.mode
 }
@@ -478,19 +478,19 @@ func normalizeDocumentNewlines(value, newline string) string {
 
 func replaceRenderedMarkdownMatch(state *model, buf []byte, start, end int, visual renderedMatch, replacement, newline string) ([]byte, bool, string) {
 	if start < 0 || end < start || end > len(buf) {
-		return nil, false, "替换区间无效"
+		return nil, false, state.local("替换区间无效", "Invalid replacement range")
 	}
 	if visual.block >= 0 && visual.block < len(state.parsed.Blocks) {
 		block := state.parsed.Blocks[visual.block]
 		switch block.Kind {
 		case markdown.Table:
 			if strings.ContainsAny(replacement, "\r\n|") {
-				return nil, false, "表格单元格替换不能包含换行或未转义的 |"
+				return nil, false, state.local("表格单元格替换不能包含换行或未转义的 |", "Table cell replacements cannot contain line breaks or unescaped |")
 			}
 		case markdown.Code:
 		default:
 			if strings.ContainsAny(replacement, "\r\n") {
-				return nil, false, "排版态替换暂不支持插入换行"
+				return nil, false, state.local("排版态替换暂不支持插入换行", "Rendered replacements do not support inserting line breaks")
 			}
 			r := command.InsertText(buf, editing.TextSelection(start, end), replacement, newline)
 			if r.Err == nil {
@@ -499,7 +499,7 @@ func replaceRenderedMarkdownMatch(state *model, buf []byte, start, end int, visu
 				}
 				return command.Apply(buf, r.Patches), true, ""
 			}
-			return nil, false, r.Err.Error()
+			return nil, false, state.commandErrorText(r.Err)
 		}
 	}
 	out := make([]byte, 0, len(buf)-(end-start)+len(replacement))
@@ -635,7 +635,7 @@ func selectDocumentMatch(state *model) {
 	if (state.find.mode == renderedMode || state.find.mode == readMode) && state.mode == state.find.mode && len(state.find.visual) > 0 {
 		match := state.find.visual[state.find.index]
 		if match.block < 0 {
-			state.revealSourceLocation(state.find.matches[state.find.index], state.find.ends[state.find.index], "已展开匹配位置的原文")
+			state.revealSourceLocation(state.find.matches[state.find.index], state.find.ends[state.find.index], state.local("已展开匹配位置的原文", "Expanded source at the match"))
 		} else {
 			state.sourceLocation = nil
 		}
@@ -706,8 +706,12 @@ func paintDocumentFind(state *model, canvas *gfx.Canvas, theme ui.Theme, palette
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, bar)
 	controlsWidth := float32(236)
+	wordCaption, scopeCaption := state.local("词", "W"), state.local("选区", "Sel")
+	wordWidth := max(float32(24), canvas.TextWidthWeight(wordCaption, palette.textSize(12), gfx.WeightMedium)+12)
+	scopeWidth := max(float32(24), canvas.TextWidthWeight(scopeCaption, palette.textSize(12), gfx.WeightMedium)+12)
+	controlsWidth += wordWidth - 24 + scopeWidth - 24
 	if replaceable {
-		controlsWidth = 212
+		controlsWidth = 212 + wordWidth - 24
 	}
 	field := ui.Rect{X: bar.X + 8, Y: bar.Y + 8, Width: bar.Width - controlsWidth, Height: 28}
 	findTheme := theme
@@ -733,26 +737,27 @@ func paintDocumentFind(state *model, canvas *gfx.Canvas, theme ui.Theme, palette
 	flagsEnabled := state.pendingCompositionFocus().IsZero() && fieldsReady
 	findCommand(canvas, findCaseID, "Aa", state.local("区分大小写", "Match case"), ui.Rect{X: x + 52, Y: bar.Y + 9, Width: 24, Height: 26}, state.find.caseSensitive, flagsEnabled, palette, func() { state.find.caseSensitive = !state.find.caseSensitive })
 	findCommand(canvas, findRegexID, ".*", state.local("正则表达式", "Regular expression"), ui.Rect{X: x + 78, Y: bar.Y + 9, Width: 24, Height: 26}, state.find.regex, flagsEnabled, palette, func() { state.find.regex = !state.find.regex })
-	findCommand(canvas, findWholeWordID, state.local("词", "W"), state.local("整词匹配", "Match whole words"), ui.Rect{X: x + 104, Y: bar.Y + 9, Width: 24, Height: 26}, state.find.wholeWord, flagsEnabled, palette, func() { state.find.wholeWord = !state.find.wholeWord })
+	findCommand(canvas, findWholeWordID, wordCaption, state.local("整词匹配", "Match whole words"), ui.Rect{X: x + 104, Y: bar.Y + 9, Width: wordWidth, Height: 26}, state.find.wholeWord, flagsEnabled, palette, func() { state.find.wholeWord = !state.find.wholeWord })
 	if replaceable {
-		findCommand(canvas, findCloseID, "×", state.local("关闭查找", "Close find"), ui.Rect{X: x + 130, Y: bar.Y + 9, Width: 24, Height: 26}, false, fieldsReady, palette, func() {
+		findCommand(canvas, findCloseID, "×", state.local("关闭查找", "Close find"), ui.Rect{X: x + 106 + wordWidth, Y: bar.Y + 9, Width: 24, Height: 26}, false, fieldsReady, palette, func() {
 			state.focusRequest = closeDocumentFind(state)
 		})
-		replaceField := ui.Rect{X: bar.X + 8, Y: bar.Y + 44, Width: bar.Width - 166, Height: 28}
+		scopeWidth = max(36, scopeWidth)
+		replaceField := ui.Rect{X: bar.X + 8, Y: bar.Y + 44, Width: bar.Width - 166 - (scopeWidth - 36), Height: 28}
 		focused := canvas.Focused() == replaceInputID
 		components.PaintInput(canvas, findTheme, replaceField, components.InputSnapshot{
 			ID: replaceInputID, Label: state.local("替换文本", "Replacement text"), Value: state.find.replaceEditor.String(), Placeholder: state.local("替换为…", "Replace with…"),
 			Focused: focused, PlatformEditing: focused && state.find.replaceEditor.String() != "", ShowCaret: focused && state.find.replaceEditor.String() == "",
 		})
 		left := replaceField.X + replaceField.Width + 6
-		findCommand(canvas, findScopeID, state.local("选区", "Sel"), state.local("仅在选区中查找", "Find in selection only"), ui.Rect{X: left, Y: bar.Y + 45, Width: 36, Height: 26}, state.find.selectedOnly, flagsEnabled && (state.find.scopeValid || state.find.selectedOnly), palette, func() {
+		findCommand(canvas, findScopeID, scopeCaption, state.local("仅在选区中查找", "Find in selection only"), ui.Rect{X: left, Y: bar.Y + 45, Width: scopeWidth, Height: 26}, state.find.selectedOnly, flagsEnabled && (state.find.scopeValid || state.find.selectedOnly), palette, func() {
 			state.find.selectedOnly = !state.find.selectedOnly
 		})
-		findCommand(canvas, replaceOneID, state.local("替换", "Replace"), state.local("替换当前匹配", "Replace current match"), ui.Rect{X: left + 38, Y: bar.Y + 45, Width: 52, Height: 26}, false, flagsEnabled && len(state.find.matches) > 0 && state.find.err == "", palette, func() { replaceDocumentMatches(state, false) })
-		findCommand(canvas, replaceAllID, state.local("全部", "All"), state.local("替换所有匹配", "Replace all matches"), ui.Rect{X: left + 92, Y: bar.Y + 45, Width: 52, Height: 26}, false, flagsEnabled && len(state.find.matches) > 0 && state.find.err == "", palette, func() { replaceDocumentMatches(state, true) })
+		findCommand(canvas, replaceOneID, state.local("替换", "Replace"), state.local("替换当前匹配", "Replace current match"), ui.Rect{X: left + scopeWidth + 2, Y: bar.Y + 45, Width: 52, Height: 26}, false, flagsEnabled && len(state.find.matches) > 0 && state.find.err == "", palette, func() { replaceDocumentMatches(state, false) })
+		findCommand(canvas, replaceAllID, state.local("全部", "All"), state.local("替换所有匹配", "Replace all matches"), ui.Rect{X: left + scopeWidth + 56, Y: bar.Y + 45, Width: 52, Height: 26}, false, flagsEnabled && len(state.find.matches) > 0 && state.find.err == "", palette, func() { replaceDocumentMatches(state, true) })
 	} else {
-		findCommand(canvas, findScopeID, state.local("选区", "Sel"), state.local("仅在选区中查找", "Find in selection only"), ui.Rect{X: x + 130, Y: bar.Y + 9, Width: 24, Height: 26}, state.find.selectedOnly, flagsEnabled && (state.find.scopeValid || state.find.selectedOnly), palette, func() { state.find.selectedOnly = !state.find.selectedOnly })
-		findCommand(canvas, findCloseID, "×", state.local("关闭查找", "Close find"), ui.Rect{X: x + 156, Y: bar.Y + 9, Width: 24, Height: 26}, false, fieldsReady, palette, func() {
+		findCommand(canvas, findScopeID, scopeCaption, state.local("仅在选区中查找", "Find in selection only"), ui.Rect{X: x + 106 + wordWidth, Y: bar.Y + 9, Width: scopeWidth, Height: 26}, state.find.selectedOnly, flagsEnabled && (state.find.scopeValid || state.find.selectedOnly), palette, func() { state.find.selectedOnly = !state.find.selectedOnly })
+		findCommand(canvas, findCloseID, "×", state.local("关闭查找", "Close find"), ui.Rect{X: x + 108 + wordWidth + scopeWidth, Y: bar.Y + 9, Width: 24, Height: 26}, false, fieldsReady, palette, func() {
 			state.focusRequest = closeDocumentFind(state)
 		})
 	}

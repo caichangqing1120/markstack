@@ -15,6 +15,7 @@ import (
 	"markstack/internal/editorcore"
 	"markstack/internal/exporthtml"
 	"markstack/internal/vectorrender"
+	"math"
 	"runtime"
 	"strconv"
 	"strings"
@@ -255,14 +256,16 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		printer.theme = &theme
 		printer.baseColor = [3]uint8{uint8(theme.Text >> 16), uint8(theme.Text >> 8), uint8(theme.Text)}
 		printer.hasBaseColor = true
-		if theme.BodySize > 0 {
+		if !math.IsNaN(theme.BodySize) && !math.IsInf(theme.BodySize, 0) && theme.BodySize > 0 {
+			theme.BodySize = max(8, min(72, theme.BodySize))
 			printer.bodySize = theme.BodySize * .75
 		}
-		if theme.LineHeight > 0 && theme.BodySize > 0 {
-			printer.lineScale = theme.BodySize * .2646 * theme.LineHeight / 6
+		if !math.IsNaN(theme.LineHeight) && !math.IsInf(theme.LineHeight, 0) && theme.LineHeight > 0 {
+			printer.lineScale = printer.bodySize / .75 * .2646 * max(1, min(3, theme.LineHeight)) / 6
 		}
-		if theme.ColumnWidth > 0 {
-			printer.margin = max(printer.margin, (pageWidth-theme.ColumnWidth*.2646)/2)
+		if !math.IsNaN(theme.ColumnWidth) && !math.IsInf(theme.ColumnWidth, 0) && theme.ColumnWidth > 0 {
+			column := max(160, min(1920, theme.ColumnWidth))
+			printer.margin = max(printer.margin, (pageWidth-column*.2646)/2)
 		}
 	}
 	pdf.SetMargins(printer.margin, printer.effectiveTop(), printer.margin)

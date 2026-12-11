@@ -83,7 +83,7 @@ func (c mcpCoordinator) proposeWorkspaceChangeset(args mcpArguments) mcpSnapshot
 	if state.session.Root == "" {
 		return mcpSnapshot{failure: "no_workspace"}
 	}
-	rootHandle, err := os.OpenRoot(state.session.Root)
+	rootHandle, _, err := openMCPExportRoot(state.session.Root)
 	if err != nil {
 		return mcpSnapshot{failure: "workspace_unavailable"}
 	}
@@ -94,8 +94,11 @@ func (c mcpCoordinator) proposeWorkspaceChangeset(args mcpArguments) mcpSnapshot
 
 	for _, entry := range parsed {
 		clean := filepath.Clean(filepath.FromSlash(entry.Path))
-		if !filepath.IsLocal(clean) || !workspace.IsMarkdown(clean) {
+		if !mcpVisiblePath(clean) || !workspace.IsMarkdown(clean) {
 			return mcpSnapshot{failure: "markdown_required"}
+		}
+		if err := changesetSafePath(rootHandle, clean); err != nil {
+			return mcpSnapshot{failure: "invalid_target"}
 		}
 		relSlash := filepath.ToSlash(clean)
 		if seenPaths[strings.ToLower(relSlash)] {
@@ -138,7 +141,7 @@ func (c mcpCoordinator) proposeWorkspaceChangeset(args mcpArguments) mcpSnapshot
 				if !info.Mode().IsRegular() || info.Size() > workspace.MaxDocumentSize {
 					return mcpSnapshot{failure: "read_only_document"}
 				}
-				raw, readErr := rootHandle.ReadFile(clean)
+				raw, readErr := readWorkspaceFileVersion(rootHandle, clean, info)
 				if readErr != nil || !utf8.Valid(raw) {
 					return mcpSnapshot{failure: "read_failed"}
 				}

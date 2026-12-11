@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/text"
 
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 type snapshotWriter[Snapshot any] struct {
@@ -236,6 +238,10 @@ type recoveryDraftKey struct {
 	body, saved       string
 	newline, location string
 	bom, conflict     bool
+	encoding          workspace.TextEncoding
+	encodingExplicit  bool
+	encodingHistory   text.HistoryCursor
+	sourceAvailable   bool
 }
 
 type recoveryCheckState struct {
@@ -268,6 +274,7 @@ func (check *recoveryCheckState) matches(s *session.Session, discarded bool) boo
 		}
 		prev := check.drafts[dirtyIndex]
 		dirtyIndex++
+		history, available := document.EncodingHistory()
 		if prev.id != document.ID ||
 			prev.path != document.Path ||
 			prev.title != document.Title ||
@@ -276,7 +283,9 @@ func (check *recoveryCheckState) matches(s *session.Session, discarded bool) boo
 			prev.newline != document.Newline() ||
 			prev.bom != document.HasBOM() ||
 			prev.conflict != document.RecoveryConflict() ||
-			prev.location != document.SavedLocation() {
+			prev.location != document.SavedLocation() ||
+			prev.encoding != document.Encoding() || prev.encodingExplicit != document.EncodingExplicit() ||
+			prev.encodingHistory != history || prev.sourceAvailable != available {
 			return false
 		}
 		if current == document {
@@ -306,6 +315,7 @@ func (check *recoveryCheckState) update(s *session.Session, discarded bool) {
 		if !document.Dirty() {
 			continue
 		}
+		history, available := document.EncodingHistory()
 		check.drafts = append(check.drafts, recoveryDraftKey{
 			id:       document.ID,
 			path:     document.Path,
@@ -316,6 +326,8 @@ func (check *recoveryCheckState) update(s *session.Session, discarded bool) {
 			location: document.SavedLocation(),
 			bom:      document.HasBOM(),
 			conflict: document.RecoveryConflict(),
+			encoding: document.Encoding(), encodingExplicit: document.EncodingExplicit(),
+			encodingHistory: history, sourceAvailable: available,
 		})
 		if current == document {
 			check.activeID = document.ID

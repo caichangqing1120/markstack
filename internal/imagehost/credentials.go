@@ -87,7 +87,13 @@ func (store ConfigStore) Load() (Config, error) {
 	case secrets.ModePrivate:
 		return cfg, nil
 	case secrets.ModeSession:
-		return withoutCredentials(cfg), nil
+		clean := withoutCredentials(cfg)
+		if len(credentialValues(cfg)) != 0 {
+			if err := store.saveCredentialConfig(clean); err != nil {
+				return clean, err
+			}
+		}
+		return clean, nil
 	}
 	if len(credentialValues(cfg)) != 0 {
 		if err := store.Save(cfg); err != nil {
@@ -107,6 +113,7 @@ func (store ConfigStore) Save(cfg Config) error {
 	}
 	sizeCheck := cfg
 	sizeCheck.CredentialRefs = nil
+	sizeCheck.CredentialCleanupRefs = nil
 	if raw, err := json.MarshalIndent(configJSON(sizeCheck), "", "  "); err != nil || len(raw) > maxConfigBytes {
 		return ErrCorruptStore
 	}
@@ -114,41 +121,42 @@ func (store ConfigStore) Save(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if cfg.CredentialMode == secrets.ModePrivate {
+	cfg.CredentialCleanupRefs = maps.Clone(previous.CredentialCleanupRefs)
+	if cfg.CredentialMode == secrets.ModePrivate || cfg.CredentialMode == secrets.ModeSession {
 		cfg.CredentialRefs = nil
-		data, err := json.MarshalIndent(configJSON(cfg), "", "  ")
-		if err != nil {
-			return ErrCorruptStore
+		if cfg.CredentialMode == secrets.ModeSession {
+			cfg = withoutCredentials(cfg)
 		}
-		return store.saveBytes(data)
+		return secrets.CleanupReferences(store.credentialStore(), "imagehost", previous.CredentialRefs, cfg.CredentialCleanupRefs, func(pending map[string]string) error {
+			cfg.CredentialCleanupRefs = pending
+			return store.saveCredentialConfig(cfg)
+		})
 	}
 	values := credentialValues(cfg)
-	previousRefs := previous.CredentialRefs
-	if cfg.CredentialMode == secrets.ModeSession {
-		values = nil
-		previousRefs = nil
-	} else {
-		cfg.CredentialMode = secrets.ModeVault
-	}
+	cfg.CredentialMode = secrets.ModeVault
 	cfg = withoutCredentials(cfg)
-	return secrets.WriteReferences(store.credentialStore(), "imagehost", values, previousRefs, func(refs map[string]string) error {
-		cfg.CredentialRefs = refs
-		data, err := json.MarshalIndent(cfg, "", "  ")
-		if err != nil {
-			return ErrCorruptStore
-		}
-		if err := store.saveBytes(data); err != nil {
-			return err
-		}
-		verified, _, err := store.loadRaw()
-		if err != nil {
-			return err
-		}
-		if verified.CredentialMode != cfg.CredentialMode || !maps.Equal(verified.CredentialRefs, refs) {
-			return ErrWriteStore
-		}
-		return nil
+	return secrets.WriteReferences(store.credentialStore(), "imagehost", values, previous.CredentialRefs, cfg.CredentialCleanupRefs, func(refs, pending map[string]string) error {
+		cfg.CredentialRefs, cfg.CredentialCleanupRefs = refs, pending
+		return store.saveCredentialConfig(cfg)
 	})
+}
+
+func (store ConfigStore) saveCredentialConfig(cfg Config) error {
+	data, err := json.MarshalIndent(configJSON(cfg), "", "  ")
+	if err != nil {
+		return ErrCorruptStore
+	}
+	if err := store.saveBytes(data); err != nil {
+		return err
+	}
+	verified, _, err := store.loadRaw()
+	if err != nil {
+		return err
+	}
+	if verified.CredentialMode != cfg.CredentialMode || !maps.Equal(verified.CredentialRefs, cfg.CredentialRefs) || !maps.Equal(verified.CredentialCleanupRefs, cfg.CredentialCleanupRefs) {
+		return ErrWriteStore
+	}
+	return nil
 }
 
 type portableCredentials struct {
@@ -177,6 +185,7 @@ func (store ConfigStore) ExportPortable(fallback Config) ([]byte, error) {
 	values := credentialValues(cfg)
 	cfg = withoutCredentials(cfg)
 	cfg.CredentialRefs = nil
+	cfg.CredentialCleanupRefs = nil
 	config, err := json.Marshal(cfg)
 	if err != nil {
 		return nil, ErrCorruptStore
@@ -211,7 +220,7 @@ func (store ConfigStore) ImportPortable(raw []byte) (Config, error) {
 	// A portable settings import must not grant filesystem access on a new
 	// machine. Existing assets in the backup use portable workspace references.
 	cfg.Local.AuthorizedRoots = nil
-	if len(cfg.CredentialRefs) != 0 {
+	if len(cfg.CredentialRefs) != 0 || len(cfg.CredentialCleanupRefs) != 0 {
 		return cfg, secrets.ErrMissing
 	}
 	if values != nil {
@@ -222,6 +231,7 @@ func (store ConfigStore) ImportPortable(raw []byte) (Config, error) {
 	}
 	cfg.CredentialMode = secrets.ModeVault
 	cfg.CredentialRefs = nil
+	cfg.CredentialCleanupRefs = nil
 	if err := store.Save(cfg); err != nil {
 		return cfg, err
 	}

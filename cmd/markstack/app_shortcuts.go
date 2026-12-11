@@ -318,7 +318,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		case keybindings.ViewSplit:
 			state.cmdReg().toggleSplitMode()
 		case keybindings.ViewRead:
-			state.cmdReg().setViewMode(readMode)
+			state.cmdReg().toggleReadMode()
 		}
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}

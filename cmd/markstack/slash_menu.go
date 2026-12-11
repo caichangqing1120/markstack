@@ -238,6 +238,9 @@ func (state *model) slashMatches() []int {
 }
 
 func (state *model) onSlashKey(event gfx.KeyEvent) gfx.EventResult {
+	if event.Release {
+		return gfx.EventResult{}
+	}
 	matches := state.slashMatches()
 	menu := &state.slash
 	if menu.documentID == 0 || event.Target != richInputID || state.pendingCompositionFocus() != (gfx.ID{}) {

@@ -74,6 +74,8 @@ printf 'icon license  %s\n' "$app/Contents/Resources/Lucide-LICENSE.txt"
 editorial_license="$root/assets/markverse-icons/LICENSE"
 install -m 0644 "$editorial_license" "$app/Contents/Resources/Markverse-Icons-MIT.txt"
 cmp -s "$editorial_license" "$app/Contents/Resources/Markverse-Icons-MIT.txt"
+install -m 0644 "$root/internal/i18n/LICENSE.markverse" "$app/Contents/Resources/Markverse-I18n-MIT.txt"
+install -m 0644 "$root/THIRD-PARTY-NOTICES.txt" "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 for media_notice in LICENSE.oksvg LICENSE.rasterx LICENSE.x-image LICENSE.math-outlines NOTICE; do
     install -m 0644 "$root/assets/third-party/$media_notice" "$app/Contents/Resources/Media-$media_notice.txt"
     cmp -s "$root/assets/third-party/$media_notice" "$app/Contents/Resources/Media-$media_notice.txt"

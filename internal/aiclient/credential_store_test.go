@@ -182,10 +182,10 @@ func TestSecretUnavailableVaultCannotEraseReferencesOnSettingsSave(t *testing.T)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("settings save erased inaccessible credential references")
 	}
-	// The explicitly selected session mode can still save non-secret settings.
+	// Explicit session mode saves settings, but must report failed vault cleanup.
 	cfg.CredentialMode = secrets.ModeSession
-	if err := store.Save(cfg); err != nil {
-		t.Fatal(err)
+	if err := store.Save(cfg); !errors.Is(err, secrets.ErrCleanup) {
+		t.Fatalf("missing cleanup failure: %v", err)
 	}
 }
 

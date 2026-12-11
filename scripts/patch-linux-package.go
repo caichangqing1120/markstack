@@ -33,11 +33,17 @@ func main() {
 
 func patchLinuxPackages(root, arch, output string, inputs []string) error {
 	var notice bytes.Buffer
-	notice.WriteString("Third-party notices for bundled MarkStack assets\n\n")
+	provenance, err := os.ReadFile(filepath.Join(root, "THIRD-PARTY-NOTICES.txt"))
+	if err != nil {
+		return err
+	}
+	notice.Write(provenance)
+	notice.WriteString("\nFull license texts\n\n")
 	for _, item := range []struct{ title, file string }{
 		{"Noto Sans SC Regular (PDF export)", "internal/exportpdf/font/OFL.txt"},
 		{"Lucide icons", "assets/lucide/LICENSE"},
 		{"Markverse functional icons", "assets/markverse-icons/LICENSE"},
+		{"MarkVerse multilingual message references", "internal/i18n/LICENSE.markverse"},
 		{"SVG decoder (oksvg)", "assets/third-party/LICENSE.oksvg"},
 		{"SVG rasterizer (rasterx)", "assets/third-party/LICENSE.rasterx"},
 		{"Extended image codecs (golang.org/x/image)", "assets/third-party/LICENSE.x-image"},

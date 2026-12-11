@@ -7,10 +7,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
-	"net/url"
-	"path"
 	"strings"
-	"unicode"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -30,20 +27,11 @@ type picture struct {
 }
 
 func (doc *document) image(source string) (result picture) {
-	if decoded, err := url.PathUnescape(source); err == nil {
-		source = decoded
-	}
-	for strings.HasPrefix(source, "./") {
-		source = strings.TrimPrefix(source, "./")
-	}
-	if doc.loadImage == nil || !safeImagePath(source) {
-		return result
-	}
 	if cached, exists := doc.images[source]; exists {
 		return cached
 	}
 	defer func() { doc.images[source] = result }()
-	data, err := doc.loadImage(source)
+	data, _, err := markdownmedia.ReadLocalImage(source, doc.loadImage)
 	if err != nil || len(data) > imagecodec.MaxBytes {
 		return result
 	}
@@ -73,11 +61,6 @@ func (doc *document) image(source string) (result picture) {
 	doc.media = append(doc.media, part{"word/" + name, bytes.Clone(data)})
 	doc.mediaSize += len(data)
 	return picture{id: doc.relationship("image", name, false), width: config.Width, height: config.Height}
-}
-
-func safeImagePath(source string) bool {
-	return source != "" && source != "." && source != ".." && !strings.HasPrefix(source, "../") && !path.IsAbs(source) &&
-		path.Clean(source) == source && !strings.ContainsAny(source, `\:`) && strings.IndexFunc(source, unicode.IsControl) < 0
 }
 
 func (doc *document) draw(image picture, maxWidth int, alt string) {

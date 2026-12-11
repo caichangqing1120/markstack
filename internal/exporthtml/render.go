@@ -474,14 +474,14 @@ func (filter *sanitizer) image(destination string) imageValue {
 	if filter.allowRemoteImages && isRemoteImageURL(trimmed) {
 		return imageValue{uri: trimmed, ok: true}
 	}
-	if !safeImagePath(destination) || filter.load == nil {
+	if filter.load == nil {
 		return imageValue{}
 	}
 	if cached, ok := filter.cache[destination]; ok {
 		return cached
 	}
 	filter.cache[destination] = imageValue{}
-	data, err := filter.load(destination)
+	data, _, err := markdownmedia.ReadLocalImage(destination, filter.load)
 	if err != nil || len(data) > maxImageBytes {
 		return imageValue{}
 	}

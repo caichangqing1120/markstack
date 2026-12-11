@@ -66,9 +66,8 @@ func TestViewSelectionBoundedAndDocumentLocal(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, ok := d.ViewSelection()
-		// The fixed Viva version invalidates its optional history producer at
-		// native Undo trimming (256 units). View metadata must fail closed too.
-		if i < 256 && (!ok || got.Head != i+1) || i >= 256 && ok || len(d.viewHistory.entries) > viewSelectionLimit {
+		// A retained consumer keeps metadata through native prefix retirement.
+		if !ok || got.Head != i+1 || len(d.viewHistory.entries) > viewSelectionLimit {
 			t.Fatalf("selection journal lost the current boundary or exceeded its bound: step=%d got=%+v ok=%v entries=%d", i, got, ok, len(d.viewHistory.entries))
 		}
 	}

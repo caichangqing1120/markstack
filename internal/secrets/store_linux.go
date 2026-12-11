@@ -132,7 +132,8 @@ func (store linuxStore) Set(key, value string) error {
 		return ErrUnavailable
 	}
 	var locked bool
-	property, err := conn.Object(secretService, collection).GetProperty(collectionInterface + ".Locked")
+	var property dbus.Variant
+	err = conn.Object(secretService, collection).CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, collectionInterface, "Locked").Store(&property)
 	if err != nil || dbus.Store([]any{property.Value()}, &locked) != nil {
 		return ErrUnavailable
 	}

@@ -83,7 +83,7 @@ func TestPublishWeChatResolvesRenderedImageNodes(t *testing.T) {
 	withUpload, err := RenderPublishHTML(md, PublishOptions{
 		Preset: PublishWeChat,
 		LoadImage: func(path string) ([]byte, error) {
-			if path == "assets/missing.png" {
+			if path == "assets/missing.png" || strings.Contains(path, "%20") {
 				return nil, os.ErrNotExist
 			}
 			return []byte("fixture"), nil
@@ -234,5 +234,23 @@ func TestPublish30SampleStructuralConsistency(t *testing.T) {
 				t.Fatalf("sample %d preset %s missing 0.12em CJK gap", i, preset)
 			}
 		}
+	}
+}
+
+func TestPublishLiteralPercentNamePrecedesDecodedFilename(t *testing.T) {
+	var uploaded string
+	result, err := RenderPublishHTML([]byte(`![photo](assets/a%20b.gif)`), PublishOptions{
+		Preset:    PublishWeChat,
+		LoadImage: func(name string) ([]byte, error) { return []byte(name), nil },
+		UploadImage: func(name string, data []byte) (string, error) {
+			uploaded = name
+			if string(data) != "assets/a%20b.gif" {
+				t.Errorf("wrong local filename read: %q", data)
+			}
+			return "https://cdn.example/picture.gif", nil
+		},
+	})
+	if err != nil || result.UploadedCount != 1 || uploaded != "assets/a%20b.gif" {
+		t.Fatalf("percent filename lost: uploaded=%q result=%+v err=%v", uploaded, result, err)
 	}
 }

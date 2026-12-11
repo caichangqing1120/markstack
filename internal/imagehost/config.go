@@ -28,6 +28,8 @@ type Config struct {
 	AutoLocalFallback bool              `json:"autoLocalFallback,omitempty"`
 	CredentialMode    string            `json:"credentialMode,omitempty"`
 	CredentialRefs    map[string]string `json:"credentialRefs,omitempty"`
+	// CredentialCleanupRefs maps obsolete local refs to slots until deletion succeeds.
+	CredentialCleanupRefs map[string]string `json:"credentialCleanupRefs,omitempty"`
 }
 
 type HTTPConfig struct {

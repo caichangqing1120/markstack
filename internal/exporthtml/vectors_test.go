@@ -1,6 +1,8 @@
 package exporthtml
 
 import (
+	"errors"
+	"github.com/yuin/goldmark/text"
 	"strings"
 	"testing"
 )
@@ -23,5 +25,19 @@ func TestMarkdownExportsOnlyGeneratedStaticSVG(t *testing.T) {
 		if !strings.Contains(output, expected) {
 			t.Errorf("missing %q in %s", expected, output)
 		}
+	}
+}
+
+func TestMathContourBudgetIncludesGlyphPoints(t *testing.T) {
+	source := []byte("$$\\mathscr{" + strings.Repeat("B", 128) + "}$$\n")
+	root := markdownParser.Parser().Parse(text.NewReader(source))
+	if _, err := collectVectors(root, source, 16<<10); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("contour-rich math exceeded 16KiB budget without rejection: %v", err)
+	}
+	if _, _, err := MarkdownFragmentWithVectors([]byte(strings.Repeat(string(source)+"\n", 64))); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("many contours exceeded export budget without rejection: %v", err)
+	}
+	if _, _, err := MarkdownFragmentWithVectors([]byte("$\\mathscr{B}$\n")); err != nil {
+		t.Fatalf("ordinary math failed: %v", err)
 	}
 }

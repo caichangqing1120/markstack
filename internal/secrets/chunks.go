@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 )
@@ -87,8 +88,11 @@ func (store *chunkStore) Set(key, value string) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	old, exists, err := store.manifest(key)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrCorrupt) {
 		return err
+	}
+	if err != nil {
+		exists = false
 	}
 	var nonce [16]byte
 	if _, err = rand.Read(nonce[:]); err != nil {
@@ -139,19 +143,24 @@ func (store *chunkStore) Delete(key string) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	m, exists, err := store.manifest(key)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrCorrupt) {
 		return err
+	}
+	if err != nil {
+		m = chunkManifest{}
 	}
 	if !exists {
 		return nil
 	}
-	if err := store.raw.Delete(key); err != nil {
-		return err
-	}
+	var failure error
 	for i := range m.Count {
 		if err := store.raw.Delete(chunkKey(key, m, i)); err != nil {
-			return err
+			failure = errors.Join(failure, err)
 		}
 	}
-	return nil
+	// Keep the manifest until every chunk has gone so a failed delete can retry.
+	if failure != nil {
+		return failure
+	}
+	return store.raw.Delete(key)
 }

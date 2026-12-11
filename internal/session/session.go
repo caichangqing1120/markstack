@@ -684,8 +684,18 @@ func (session *Session) Save(index int, path string) error {
 	if err != nil {
 		return err
 	}
+	session.finishSave(document, next, path)
+	return nil
+}
+
+func (session *Session) finishSave(document *Document, next workspace.Snapshot, path string) {
 	if !strings.ContainsAny(next.Text, "\r\n") {
 		next.Newline = document.Newline()
+	}
+	// A leading U+FEFF inserted as text must not become an implicit metadata BOM.
+	if document.Encoding() == workspace.EncodingUTF8 || document.Encoding() == workspace.EncodingUTF16LE || document.Encoding() == workspace.EncodingUTF16BE {
+		next.BOM = document.HasBOM()
+		next.Text = document.Editor.CommittedString()
 	}
 	document.snapshot = next
 	document.snapshotSHA256Done = false
@@ -703,7 +713,6 @@ func (session *Session) Save(index int, path string) error {
 			session.Nodes = nodes
 		}
 	}
-	return nil
 }
 
 func (session *Session) hasPendingComposition(document *Document) bool {
@@ -711,6 +720,16 @@ func (session *Session) hasPendingComposition(document *Document) bool {
 }
 
 func (session *Session) Reload(document *Document, observed workspace.DiskRevision, discardDraft bool) error {
+	return session.reload(document, observed, discardDraft, false)
+}
+
+// ReloadSynced detects the encoding of a replaced remote file rather than
+// carrying the previous file's explicit decoding choice onto different bytes.
+func (session *Session) ReloadSynced(document *Document, observed workspace.DiskRevision, discardDraft bool) error {
+	return session.reload(document, observed, discardDraft, true)
+}
+
+func (session *Session) reload(document *Document, observed workspace.DiskRevision, discardDraft, detectEncoding bool) error {
 	if document == nil || session.pending != nil || session.indexOf(document) < 0 || document.Path == "" || !observed.Available() {
 		return workspace.ErrConflict
 	}
@@ -721,7 +740,7 @@ func (session *Session) Reload(document *Document, observed workspace.DiskRevisi
 		return ErrDirtyDocument
 	}
 	snapshot, err := workspace.LoadView(document.Path)
-	if document.EncodingExplicit() {
+	if document.EncodingExplicit() && !detectEncoding {
 		snapshot, err = workspace.LoadViewAs(document.Path, document.Encoding())
 	}
 	if err != nil {

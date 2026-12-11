@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -24,13 +25,13 @@ func collectAuthorizedImageAssets(state *model, files map[string][]byte) error {
 	}
 	var total int64
 	for name, data := range files {
-		if strings.HasPrefix(name, "workspace/") && filepath.Ext(name) != ".md" {
+		if strings.HasPrefix(name, "workspace/") && !workspace.IsMarkdown(name) {
 			total += int64(len(data))
 		}
 	}
 	var documents []string
 	for name := range files {
-		if strings.HasPrefix(name, "workspace/") && (filepath.Ext(name) == ".md" || filepath.Ext(name) == ".mh") {
+		if strings.HasPrefix(name, "workspace/") && (workspace.IsMarkdown(name) || workspace.KindOf(name) == workspace.RichHTMLKind) {
 			documents = append(documents, name)
 		}
 	}
@@ -42,28 +43,32 @@ func collectAuthorizedImageAssets(state *model, files map[string][]byte) error {
 		if err != nil {
 			return err
 		}
-		source := files[name]
-		var patches []markdownmedia.Patch
+		decoded, err := workspace.DecodeText(files[name])
+		if err != nil {
+			return err
+		}
+		source := []byte(decoded.Text)
+		var patches []workspace.TextPatch
 		for _, reference := range markdownmedia.ImageReferences(source) {
 			if isRemoteImage(reference.Destination) {
 				continue
 			}
-			if _, err := workspace.ReadAsset(state.session.Root, documentPath, location, reference.Destination); err == nil {
+			if _, _, err := readDocumentImageAt(state.session.Root, documentPath, location, reference.Destination, nil); err == nil {
 				continue
 			}
-			data, _, err := workspace.ReadAuthorizedAsset(documentPath, location, reference.Destination, roots)
-			if errors.Is(err, workspace.ErrOutsideWorkspace) {
+			data, _, err := readDocumentImageAt(state.session.Root, documentPath, location, reference.Destination, roots)
+			if errors.Is(err, workspace.ErrOutsideWorkspace) || errors.Is(err, os.ErrNotExist) || errors.Is(err, workspace.ErrAssetTooLarge) {
 				continue
 			}
 			if err != nil {
 				return err
 			}
 			if int64(len(data)) > syncbackup.MaxSyncAssetFileBytes {
-				return errors.New("an authorized image exceeds the backup image size limit")
+				continue
 			}
 			_, format, err := imagecodec.Decode(data)
 			if err != nil {
-				return err
+				continue
 			}
 			ext := "." + format
 			if format == "jpeg" {
@@ -82,14 +87,25 @@ func collectAuthorizedImageAssets(state *model, files map[string][]byte) error {
 			if err != nil {
 				return err
 			}
-			patches = append(patches, reference.Rename(filepath.ToSlash(link)))
+			patch := reference.Rename(filepath.ToSlash(link))
+			patches = append(patches, workspace.TextPatch{Start: patch.Start, End: patch.End, Text: patch.Text})
 		}
-		sort.Slice(patches, func(i, j int) bool { return patches[i].Start > patches[j].Start })
-		projection := string(source)
-		for _, patch := range patches {
-			projection = projection[:patch.Start] + patch.Text + projection[patch.End:]
+		if len(patches) == 0 {
+			continue
 		}
-		files[name] = []byte(projection)
+		sort.Slice(patches, func(i, j int) bool { return patches[i].Start < patches[j].Start })
+		snapshot := workspace.Snapshot{Bytes: files[name], Text: decoded.Text, Encoding: decoded.Encoding, BOM: decoded.BOM}
+		projection, err := snapshot.EncodePatches(patches)
+		if err != nil {
+			return err
+		}
+		if workspace.KindOf(name) == workspace.RichHTMLKind {
+			total += int64(len(projection) - len(files[name]))
+			if total > syncbackup.MaxSyncAssetsTotalBytes {
+				return errors.New("authorized images exceed the backup media size limit")
+			}
+		}
+		files[name] = projection
 	}
 	return nil
 }

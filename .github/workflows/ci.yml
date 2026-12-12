@@ -91,11 +91,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/go/pkg/mod
           key: go-mod-Linux-${{ hashFiles('go.sum') }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
       - name: Check Go formatting
@@ -140,11 +140,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/go/pkg/mod
           key: go-mod-Linux-${{ hashFiles('go.sum') }}
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/go-build
           key: go-race-internal-Linux-${{ hashFiles('go.sum') }}-${{ github.run_id }}
@@ -195,11 +195,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/go/pkg/mod
           key: go-mod-Linux-${{ hashFiles('go.sum') }}
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/go-build
           key: go-race-cmd-Linux-${{ hashFiles('go.sum') }}-shard${{ matrix.shard }}-${{ github.run_id }}
@@ -265,18 +265,18 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/go/pkg/mod
           key: go-mod-macOS-${{ hashFiles('go.sum') }}
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/Library/Caches/go-build
           key: go-macos-verify-${{ hashFiles('go.sum') }}-${{ github.run_id }}
           restore-keys: |
             go-macos-verify-${{ hashFiles('go.sum') }}-
             go-macos-verify-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
       - name: Vet macOS headless build
@@ -352,7 +352,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/go/pkg/mod
           key: go-mod-Windows-${{ hashFiles('go.sum') }}
@@ -360,7 +360,7 @@ jobs:
         id: go-cache
         shell: bash
         run: printf 'dir=%s\n' "$(go env GOCACHE | tr -d '\r')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ steps.go-cache.outputs.dir }}
           key: go-win-verify-${{ hashFiles('go.sum') }}-shard${{ matrix.shard }}-${{ github.run_id }}

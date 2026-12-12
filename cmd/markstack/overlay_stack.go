@@ -395,7 +395,7 @@ func (d overlayDispatcher) handleSettingsKey(event gfx.KeyEvent) (gfx.EventResul
 	if event.Target == settingsSearchID {
 		return gfx.EventResult{}, true
 	}
-	if event.Modifiers == 0 && !s.settings.reset && s.session.Pending() == nil {
+	if event.Modifiers == 0 && !s.settings.reset && s.session.Pending() == nil && (s.sync.form == nil || s.sync.form.generatedPassphrase == "") {
 		step := max(0, s.settings.scrollbar.Viewport.Height-settingsRowHeight)
 		switch event.Key {
 		case gfx.KeyPageUp:

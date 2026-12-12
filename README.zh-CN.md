@@ -21,14 +21,13 @@
 
 可直接打开仓库自带的双语长文示例体验：[examples/中文长文示例.md](examples/中文长文示例.md) ｜ [examples/long-form-sample.md](examples/long-form-sample.md)。
 
-## v1.2.11 更新
+## v1.2.12 更新
 
-- **更顺手的写作工作台**：提供简体中文、繁体中文、英语、日语、韩语五种界面语言，支持分别选择正文与代码字体，并完善块操作、表格和查找替换交互。
-- **图片资源可直接操作**：在图片管理器中双击引用文档即可打开；已引用、未引用图片均可插入当前 Markdown 光标处。预览与导出支持中文、空格文件名及父目录相对路径。
-- **编辑与同步更可靠**：编码、换行转换保留原始字节与撤销能力；恢复和跨设备图片同步保护草稿及引用资源，同时完善凭据存储、便携模式和 MCP 工作区访问边界。
-- **发布输出更一致**：完善 PDF、DOCX、HTML、PNG、公众号和知乎输出，加入打印预览、SVG 安全渲染，并在桌面安装包中补齐第三方声明。
+- **备份与同步状态更清楚**：未配置时显示“尚未配置同步”，真实错误使用错误警示，设置保存等成功提示会自动消失。
+- **快捷生成备份口令**：在弹窗中展示安全随机口令，支持主动复制、确认使用，再点击保存；同时提醒妥善保管口令、保留旧备份对应的原口令。
+- **本地 CLI 登录说明更准确**：Codex 等本地 CLI 自行管理登录，应用中的凭据保存选项仅用于 API/MCP 密钥。
 
-完整内容见[双语更新记录](CHANGELOG.md#v1211)。下方截图已使用此版本界面重新生成。
+完整内容见[双语更新记录](CHANGELOG.md#v1212)。下方截图已使用此版本界面重新生成。
 
 ## 界面预览
 
@@ -47,6 +46,13 @@
   <img src="assets/media/preview-palette.png" width="48%" alt="墨栈命令面板" />
 </p>
 </details>
+
+<p align="center">
+  <img src="assets/media/preview-sync.png" width="48%" alt="尚未配置同步的备份与同步设置" />
+  <img src="assets/media/preview-passphrase.png" width="48%" alt="生成备份口令弹窗，支持复制、使用与取消" />
+</p>
+
+截图中的口令仅为一次性演示值。请妥善保管自己的口令，旧备份仍需对应的原口令。
 
 ## 核心亮点
 
@@ -178,3 +184,9 @@ bash scripts/package-windows.sh --no-sign amd64
 - **Lucide Icons**：[ISC License](assets/lucide/LICENSE)
 - **MarkVerse 功能图标**（改编）与**多语言词条参考**：分别保留[图标](assets/markverse-icons/LICENSE)和[多语言词条](internal/i18n/LICENSE.markverse)的 MIT 声明，详见[第三方声明](THIRD-PARTY-NOTICES.txt)。
 - **Viva**、**Chroma**、**Goldmark**、**go-pdf/fpdf**、**purego** 及 [go.mod](go.mod) 中声明的其他 Go 开源依赖。
+
+## 社区交流
+
+[![LINUX DO 社区](assets/badge-linuxdo.svg)](https://linux.do/)
+
+墨栈认可 LINUX DO 社区，感谢社区提供开源项目交流与分享的平台。

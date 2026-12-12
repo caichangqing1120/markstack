@@ -21,14 +21,13 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
-## What's New in v1.2.11
+## What's New in v1.2.12
 
-- **A more flexible writing workspace**: Five interface languages (Simplified Chinese, Traditional Chinese, English, Japanese, and Korean), separate text and code font choices, and refined block, table, and find/replace interactions.
-- **Images you can act on**: Double-click a referencing document in Image Manager to open it, or insert a referenced or unused image at the current Markdown caret. Image previews and exports handle Chinese names, spaces, and paths relative to a parent directory.
-- **Safer editing and sync**: Encoding and line-ending changes preserve original bytes and Undo; recovery and multi-device image sync protect drafts and linked assets. Credential storage, portable mode, and MCP workspace access have tighter boundaries.
-- **More consistent publishing**: Improved PDF, DOCX, HTML, PNG, WeChat, and Zhihu output, plus print preview, safer SVG rendering, and complete third-party notices in desktop packages.
+- **Clear backup and sync status**: A fresh installation shows “Sync is not configured”; real failures use error warnings, and settings success messages disappear automatically.
+- **Generate backup passphrases**: Generate a secure random passphrase in a dialog, copy it explicitly, then choose Use and Save. The dialog reminds you to keep it safe and retain the original passphrase for older backups.
+- **Accurate local CLI guidance**: Codex and other local CLI providers manage their own login. MarkStack explains that its credential storage options apply to API/MCP keys.
 
-See the bilingual [release notes](CHANGELOG.md#v1211) for details. The screenshots below were regenerated from this version's UI.
+See the bilingual [release notes](CHANGELOG.md#v1212) for details. The screenshots below were regenerated from this version's UI.
 
 ## Screenshots
 
@@ -47,6 +46,13 @@ See the bilingual [release notes](CHANGELOG.md#v1211) for details. The screensho
   <img src="assets/media/preview-palette.png" width="48%" alt="MarkStack Command Palette" />
 </p>
 </details>
+
+<p align="center">
+  <img src="assets/media/preview-sync.png" width="48%" alt="Backup and sync settings with no sync configured" />
+  <img src="assets/media/preview-passphrase.png" width="48%" alt="Generated backup passphrase dialog with Copy, Use and Cancel" />
+</p>
+
+The passphrase shown is a disposable demo value. Keep your own passphrase private; older backups still require their original passphrase.
 
 ## Core Highlights
 
@@ -178,3 +184,9 @@ Third-party bundled assets and dependencies remain under their respective licens
 - **Lucide Icons**: [ISC License](assets/lucide/LICENSE)
 - **MarkVerse functional icons** (adapted) and **multilingual message references**: MIT notices for [icons](assets/markverse-icons/LICENSE) and [message catalogs](internal/i18n/LICENSE.markverse). See [third-party notices](THIRD-PARTY-NOTICES.txt).
 - **Viva**, **Chroma**, **Goldmark**, **go-pdf/fpdf**, **purego**, and other Go dependencies declared in [go.mod](go.mod).
+
+## Community
+
+[![LINUX DO Community](assets/badge-linuxdo.svg)](https://linux.do/)
+
+MarkStack recognizes the LINUX DO community and thanks it for providing a place to share and discuss open-source projects.

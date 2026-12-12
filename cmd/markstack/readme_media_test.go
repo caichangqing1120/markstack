@@ -147,6 +147,14 @@ func TestGenerateReadmeHeroMedia(t *testing.T) {
 	renderAndSave("04-v127-settings-general-themes.png")
 	state.dismissSettings()
 
+	// Backup and generated passphrase use isolated, disposable configuration.
+	state.openSettingsSection(settingsSync)
+	renderAndSave("preview-sync.png")
+	clickID(t, driver, syncGeneratePassID)
+	renderAndSave("preview-passphrase.png")
+	clickID(t, driver, syncCancelPassID)
+	state.dismissSettings()
+
 	// 5. 540px Command Palette (Category pills, active theme state, UiKbd keycaps & navigation footer)
 	state.paletteCtrl().open(false, gfx.ID{})
 	state.palette.query = text.NewEditor("")

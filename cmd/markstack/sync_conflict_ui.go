@@ -160,7 +160,7 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 	}
 	failResolve := func(msg string) {
 		state.message = msg
-		state.sync.setSyncFeedback(msg)
+		state.sync.setSyncFeedback(msg, feedbackError)
 		state.showToast(msg, msg)
 		state.invalidator.Invalidate()
 	}
@@ -307,7 +307,7 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 	if len(state.sync.conflicts) == 0 {
 		m.open = false
 		msg := state.local("全部同步冲突已解决", "All sync conflicts resolved")
-		state.sync.setSyncFeedback(msg)
+		state.sync.setSyncFeedback(msg, feedbackSuccess)
 		state.showToast(msg, msg)
 	} else if m.selected >= len(state.sync.conflicts) {
 		m.selected = len(state.sync.conflicts) - 1

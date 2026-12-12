@@ -738,14 +738,7 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	}, quoteStyle)
 }
 
-func (view settingsView) paintFeedbackBanner(bounds ui.Rect, feedback string) {
-	state := view.state
-	dark := effectiveDarkMode(state)
-	toneCol := view.palette.success
-	icon := icons.Check
-	isRecording := state.settings.section == settingsShortcuts &&
-		state.settings.capturing != keybindings.None &&
-		(strings.HasPrefix(feedback, "正在录制") || strings.HasPrefix(feedback, "Recording "))
+func settingsFeedbackTone(feedback string) feedbackTone {
 	lower := strings.ToLower(feedback)
 	isError := strings.Contains(feedback, "冲突") ||
 		strings.Contains(feedback, "不可") ||
@@ -764,13 +757,36 @@ func (view settingsView) paintFeedbackBanner(bounds ui.Rect, feedback string) {
 		strings.Contains(lower, "invalid") ||
 		strings.Contains(lower, "error") ||
 		strings.Contains(lower, "unavailable")
+	if isError {
+		return feedbackError
+	}
+	if strings.HasSuffix(feedback, "…") {
+		return feedbackInfo
+	}
+	return feedbackSuccess
+}
+
+func (view settingsView) paintFeedbackBanner(bounds ui.Rect, feedback string, tone feedbackTone) {
+	state := view.state
+	dark := effectiveDarkMode(state)
+	toneCol := view.palette.success
+	icon := icons.Check
+	isRecording := state.settings.section == settingsShortcuts &&
+		state.settings.capturing != keybindings.None &&
+		(strings.HasPrefix(feedback, "正在录制") || strings.HasPrefix(feedback, "Recording "))
 	switch {
-	case isError:
+	case tone == feedbackError:
 		toneCol = view.palette.danger
+		icon = icons.TriangleAlert
+	case tone == feedbackWarning:
+		toneCol = view.palette.warning
 		icon = icons.TriangleAlert
 	case isRecording:
 		toneCol = view.palette.accent
 		icon = icons.Keyboard
+	case tone == feedbackInfo:
+		toneCol = view.palette.accent
+		icon = icons.Info
 	}
 	fill := view.palette.elevated.Mix(toneCol, 0.09)
 	border := view.palette.elevated.Mix(toneCol, 0.36)

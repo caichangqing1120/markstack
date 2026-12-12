@@ -22,6 +22,7 @@ const (
 	layerChangesetModal = 14 // changeset diff modal, AI ghost-text overlay
 	layerSourceDrawer   = 15 // in-place block source drawer
 	layerSettingsBanner = 16 // floating feedback banner above settings modal
+	layerSettingsDialog = 17 // passphrase confirmation above settings feedback
 
 	// High-priority full-canvas overlays and command surfaces.
 	layerPresentation   = 18 // presentation mode overlay, AI @-mention popup

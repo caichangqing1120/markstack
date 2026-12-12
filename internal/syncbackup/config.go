@@ -137,7 +137,7 @@ func (s Store) Load() (Config, Secrets, error) {
 	if root != nil {
 		defer root.Close()
 		raw, err := privatefile.Read(root, name, maxConfigBytes)
-		if err != nil {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return cfg, Secrets{}, err
 		}
 		if raw != nil {
@@ -169,7 +169,7 @@ func (s Store) Load() (Config, Secrets, error) {
 	if secRoot != nil {
 		defer secRoot.Close()
 		raw, err := privatefile.Read(secRoot, secName, maxConfigBytes)
-		if err != nil {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return cfg, secrets, err
 		}
 		if raw != nil {

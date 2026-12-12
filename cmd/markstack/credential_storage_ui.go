@@ -35,12 +35,16 @@ func (view settingsView) credentialStorageHeight() float32 {
 	return view.headingH() + 3*view.rowH()
 }
 
-func (view settingsView) paintCredentialStorage(bounds ui.Rect, ids [3]gfx.ID, mode string, saved bool, loadErr error, enabled bool, apply func(string)) {
+func (view settingsView) paintCredentialStorage(bounds ui.Rect, ids [3]gfx.ID, mode string, saved bool, loadErr error, enabled, cliManaged bool, apply func(string)) {
 	local := view.state.local
 	if mode == "" {
 		mode = secrets.ModeVault
 	}
-	card := view.group(bounds, local("凭据保存", "Credential storage"), 3)
+	title := local("凭据保存", "Credential storage")
+	if cliManaged {
+		title = local("API/MCP 凭据保存", "API/MCP credential storage")
+	}
+	card := view.group(bounds, title, 3)
 	view.segments(view.row(card, 0, "", card.Width-2*settingsInset), mode, []settingOption{
 		{ids[0], secrets.ModeVault, local("系统凭据库", "System vault"), local("密钥保存在当前系统用户的凭据库", "Save keys in the current user's system credential vault")},
 		{ids[1], secrets.ModeSession, local("仅本次会话", "Session only"), local("退出后需要重新输入，不保存密钥", "Keys stay in memory; enter them again after quitting")},
@@ -52,6 +56,8 @@ func (view settingsView) paintCredentialStorage(bounds ui.Rect, ids [3]gfx.ID, m
 	case secrets.ModeVault:
 		if saved {
 			status = local("已保存在本机系统凭据库", "Saved in this device's vault")
+		} else if cliManaged {
+			status = local("本地 CLI 无需应用密钥", "Local CLI needs no app API key")
 		}
 	case secrets.ModeSession:
 		status = local("仅在内存中，退出后清除", "Memory only; cleared on quit")
@@ -59,6 +65,9 @@ func (view settingsView) paintCredentialStorage(bounds ui.Rect, ids [3]gfx.ID, m
 	case secrets.ModePrivate:
 		status = local("私有配置文件 · 明文", "Private configuration file · plain text")
 		explanation = local("密钥以明文保存，文件权限仅限当前用户。", "Keys are plain text; file access is restricted to this user.")
+	}
+	if cliManaged {
+		explanation = local("CLI 登录由 CLI 自行管理；这里仅设置 API/MCP 密钥的保存方式。", "CLI login is managed by the CLI; these options only store API/MCP keys.")
 	}
 	if loadErr != nil {
 		status = credentialFailureText(local, loadErr)

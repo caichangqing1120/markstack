@@ -125,6 +125,7 @@ type settingsPanel struct {
 	capturing         keybindings.Action
 	shortcutsResetAll bool
 	feedback          string
+	feedbackNotice    toastState
 	scroll            float32
 	scrollbar         components.ScrollAreaGeometry
 	dragging          bool
@@ -560,15 +561,39 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		headerSub = local("快速跳转至匹配的写作偏好与工具配置", "Jump directly to matching settings and preferences")
 	}
 	headerW := max(80, rightControlsLeft-colX-14)
-	feedback := panel.feedback
+	feedbackValue := &panel.feedback
 	if panel.section == settingsImageHost && state.imageHost.form != nil {
-		feedback = state.imageHost.form.feedback
+		feedbackValue = &state.imageHost.form.feedback
 	} else if panel.section == settingsSync && state.sync.form != nil {
-		feedback = state.sync.form.feedback
+		feedbackValue = &state.sync.form.feedback
 	} else if (panel.section == settingsAI || panel.section == settingsMCP) && state.ai.form != nil {
-		feedback = state.ai.form.feedback
+		feedbackValue = &state.ai.form.feedback
 	} else if state.settingsError != "" {
-		feedback = state.settingsError
+		feedbackValue = &state.settingsError
+	}
+	feedback := *feedbackValue
+	tone := settingsFeedbackTone(feedback)
+	if panel.section == settingsSync && state.sync.form != nil {
+		tone = state.sync.feedbackTone
+	}
+	notice := &panel.feedbackNotice
+	if notice.label != feedback || notice.tone != tone {
+		*notice = toastState{label: feedback, tone: tone}
+	}
+	if feedback != "" && tone == feedbackSuccess && panel.capturing == keybindings.None {
+		now := canvas.Now()
+		if notice.expires == 0 {
+			notice.expires = now + toastDuration
+		}
+		if now >= notice.expires {
+			*feedbackValue, feedback = "", ""
+			*notice = toastState{}
+			if panel.section == settingsSync {
+				state.sync.setSyncFeedback("", feedbackInfo)
+			}
+		} else {
+			canvas.RequestFrameIn(notice.expires - now)
+		}
 	}
 	body := ui.Rect{X: colX, Y: viewport.Y + topSafe + 48, Width: bodyW, Height: max(80, viewport.Height-topSafe-54)}
 	inlineBanner := false
@@ -588,14 +613,14 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	view.label(headerSub, ui.Rect{X: colX, Y: viewport.Y + topSafe + 23, Width: headerW, Height: 17}, 12, gfx.WeightRegular, palette.muted)
 	if feedback != "" {
 		if inlineBanner {
-			view.paintFeedbackBanner(bannerRect, feedback)
+			view.paintFeedbackBanner(bannerRect, feedback, tone)
 		} else {
-			defer func(rect ui.Rect, msg string) {
+			defer func(rect ui.Rect, msg string, tone feedbackTone) {
 				canvas.PushLayer(layerSettingsBanner)
 				canvas.Elevate(rect, radiusMD, gfx.ShadowMD)
-				view.paintFeedbackBanner(rect, msg)
+				view.paintFeedbackBanner(rect, msg, tone)
 				canvas.PopLayer()
-			}(bannerRect, feedback)
+			}(bannerRect, feedback, tone)
 		}
 	}
 	contentWidth = max(0, body.Width-gutter-10)
@@ -658,6 +683,7 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		view.paintAIMCPPopover(viewport)
 	} else if panel.section == settingsSync && state.sync.form != nil {
 		view.paintSyncPopover(viewport)
+		view.paintSyncPassphraseDialog(viewport)
 	}
 }
 
@@ -696,6 +722,10 @@ func (state *model) dismissSettings() {
 		return
 	}
 	state.cancelLanguagePreview()
+	if state.sync.form != nil && state.sync.form.generatedPassphrase != "" {
+		state.sync.form.generatedPassphrase = ""
+		return
+	}
 	if state.settings.fontPicker.open {
 		state.closeFontPicker()
 		return

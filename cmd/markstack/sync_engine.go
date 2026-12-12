@@ -32,6 +32,7 @@ type syncState struct {
 	form           *syncForm
 	scan           panelScan[syncOpResult]
 	feedback       string
+	feedbackTone   feedbackTone
 	autoDirty      bool
 	autoDue        time.Time
 	autoTimer      *time.Timer
@@ -59,6 +60,9 @@ func (s *syncState) busy() bool {
 
 // closeForm clears form state without aborting any active background sync.
 func (s *syncState) closeForm() {
+	if s.feedbackTone == feedbackSuccess {
+		s.setSyncFeedback("", feedbackInfo)
+	}
 	s.form = nil
 }
 
@@ -131,8 +135,9 @@ func (c syncCoordinator) scheduleAutoSync() {
 	})
 }
 
-func (state *syncState) setSyncFeedback(msg string) {
+func (state *syncState) setSyncFeedback(msg string, tone feedbackTone) {
 	state.feedback = msg
+	state.feedbackTone = tone
 	if state.form != nil {
 		state.form.feedback = msg
 	}
@@ -326,17 +331,17 @@ func (c syncCoordinator) exportEncryptedBackup() {
 	}
 	cfg, sec := state.sync.cfg, state.sync.secrets
 	if sec.Passphrase == "" {
-		state.sync.setSyncFeedback(state.local("请先设定备份加密口令", "Set an encryption passphrase first"))
+		state.sync.setSyncFeedback(state.local("请先设定备份加密口令", "Set an encryption passphrase first"), feedbackWarning)
 		return
 	}
 	files, err := c.collectBackupFiles(cfg)
 	if err != nil {
-		state.sync.setSyncFeedback(state.local("收集备份文件失败：", "Could not gather files: ") + err.Error())
+		state.sync.setSyncFeedback(state.local("收集备份文件失败：", "Could not gather files: ")+err.Error(), feedbackError)
 		return
 	}
 	blob, err := syncbackup.BuildEncryptedArchive(sec.Passphrase, files)
 	if err != nil {
-		state.sync.setSyncFeedback(state.local("加密归档失败：", "Encryption failed: ") + syncbackup.RedactError(err, sec).Error())
+		state.sync.setSyncFeedback(state.local("加密归档失败：", "Encryption failed: ")+syncbackup.RedactError(err, sec).Error(), feedbackError)
 		return
 	}
 	if state.sync.exportDialog != nil {
@@ -358,11 +363,11 @@ func (c syncCoordinator) exportEncryptedBackup() {
 		}
 	}
 	if err != nil {
-		state.sync.setSyncFeedback(state.local("导出失败：", "Export failed: ") + err.Error())
+		state.sync.setSyncFeedback(state.local("导出失败：", "Export failed: ")+err.Error(), feedbackError)
 		return
 	}
 	msg := state.local("已导出加密备份文件", "Encrypted backup exported")
-	state.sync.setSyncFeedback(msg)
+	state.sync.setSyncFeedback(msg, feedbackSuccess)
 	state.showToast(msg, msg)
 }
 
@@ -373,7 +378,7 @@ func (c syncCoordinator) restoreEncryptedBackup() {
 	}
 	sec := state.sync.secrets
 	if sec.Passphrase == "" {
-		state.sync.setSyncFeedback(state.local("请先输入加密口令以解密备份", "Enter your backup passphrase first"))
+		state.sync.setSyncFeedback(state.local("请先输入加密口令以解密备份", "Enter your backup passphrase first"), feedbackWarning)
 		return
 	}
 	var blob []byte
@@ -398,20 +403,20 @@ func (c syncCoordinator) restoreEncryptedBackup() {
 		}
 	}
 	if err != nil {
-		state.sync.setSyncFeedback(state.local("读取备份失败：", "Could not read backup: ") + err.Error())
+		state.sync.setSyncFeedback(state.local("读取备份失败：", "Could not read backup: ")+err.Error(), feedbackError)
 		return
 	}
 	files, err := syncbackup.ExtractEncryptedArchive(sec.Passphrase, blob)
 	if err != nil {
-		state.sync.setSyncFeedback(state.local("解密或解包失败：", "Decryption failed: ") + err.Error())
+		state.sync.setSyncFeedback(state.local("解密或解包失败：", "Decryption failed: ")+err.Error(), feedbackError)
 		return
 	}
 	if err := c.applyRestoredFiles(files); err != nil {
-		state.sync.setSyncFeedback(state.local("恢复应用失败：", "Restore failed: ") + err.Error())
+		state.sync.setSyncFeedback(state.local("恢复应用失败：", "Restore failed: ")+err.Error(), feedbackError)
 		return
 	}
 	msg := state.local("已从加密备份恢复设置与文档", "Restored settings and documents from backup")
-	state.sync.setSyncFeedback(msg)
+	state.sync.setSyncFeedback(msg, feedbackSuccess)
 	state.showToast(msg, msg)
 }
 
@@ -430,20 +435,20 @@ func (c syncCoordinator) runSyncPush(silent bool) {
 	cfg, sec := scopedSyncConfig(state), state.sync.secrets
 	if cfg.Provider == syncbackup.ProviderNone {
 		if !silent {
-			state.sync.setSyncFeedback(state.local("请先选择一种云同步服务（WebDAV / S3 / Git）", "Select a sync provider (WebDAV, S3, or Git) first"))
+			state.sync.setSyncFeedback(state.local("请先选择一种云同步服务（WebDAV / S3 / Git）", "Select a sync provider (WebDAV, S3, or Git) first"), feedbackWarning)
 		}
 		return
 	}
 	if sec.Passphrase == "" {
 		if !silent {
-			state.sync.setSyncFeedback(state.local("请先设定端到端加密口令", "Set an end-to-end encryption passphrase first"))
+			state.sync.setSyncFeedback(state.local("请先设定端到端加密口令", "Set an end-to-end encryption passphrase first"), feedbackWarning)
 		}
 		return
 	}
 	baseline := syncBaseline(state)
 	files, before, err := c.collectSyncInputs(cfg)
 	if err != nil {
-		state.sync.setSyncFeedback(state.local("打包同步内容失败：", "Could not package sync data: ") + err.Error())
+		state.sync.setSyncFeedback(state.local("打包同步内容失败：", "Could not package sync data: ")+err.Error(), feedbackError)
 		return
 	}
 	cfg, idChanged := syncbackup.EnsureDeviceIdentity(cfg)
@@ -457,7 +462,7 @@ func (c syncCoordinator) runSyncPush(silent bool) {
 	now := state.sync.syncNow()
 	cacheDir := syncGitCacheDir(state)
 	key := syncOperationKey(state)
-	state.sync.setSyncFeedback(state.local("正在增量比对与端到端加密同步…", "Syncing encrypted delta…"))
+	state.sync.setSyncFeedback(state.local("正在增量比对与端到端加密同步…", "Syncing encrypted delta…"), feedbackInfo)
 	state.sync.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (syncOpResult, error) {
 		merged, syncErr := syncbackup.SyncBidirectional(ctx, cfg, sec, cacheDir, baseCopy, files, now)
 		if syncErr != nil {
@@ -483,11 +488,11 @@ func (c syncCoordinator) startSyncRestore() {
 	}
 	cfg, sec := scopedSyncConfig(state), state.sync.secrets
 	if cfg.Provider == syncbackup.ProviderNone {
-		state.sync.setSyncFeedback(state.local("请先选择一种云同步服务（WebDAV / S3 / Git）", "Select a sync provider first"))
+		state.sync.setSyncFeedback(state.local("请先选择一种云同步服务（WebDAV / S3 / Git）", "Select a sync provider first"), feedbackWarning)
 		return
 	}
 	if sec.Passphrase == "" {
-		state.sync.setSyncFeedback(state.local("请先输入加密口令以解密远端备份", "Enter encryption passphrase first"))
+		state.sync.setSyncFeedback(state.local("请先输入加密口令以解密远端备份", "Enter encryption passphrase first"), feedbackWarning)
 		return
 	}
 	syncBaseline(state)
@@ -495,10 +500,10 @@ func (c syncCoordinator) startSyncRestore() {
 	key := syncOperationKey(state)
 	_, local, err := c.collectSyncInputs(cfg)
 	if err != nil {
-		state.sync.setSyncFeedback(err.Error())
+		state.sync.setSyncFeedback(err.Error(), feedbackError)
 		return
 	}
-	state.sync.setSyncFeedback(state.local("正在从远端拉取并解密…", "Fetching and decrypting remote backup…"))
+	state.sync.setSyncFeedback(state.local("正在从远端拉取并解密…", "Fetching and decrypting remote backup…"), feedbackInfo)
 	state.sync.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (syncOpResult, error) {
 		files, meta, err := syncbackup.PullRemoteTree(ctx, cfg, sec, cacheDir)
 		if err != nil {
@@ -517,12 +522,12 @@ func (c syncCoordinator) drainSync() {
 	state := c.state
 	if result, ready := state.sync.scan.receive(); ready {
 		if result.data.key != "" && result.data.key != syncOperationKey(state) {
-			state.sync.setSyncFeedback(state.local("同步目标已变化，已忽略旧任务结果", "Sync target changed; previous result was ignored"))
+			state.sync.setSyncFeedback(state.local("同步目标已变化，已忽略旧任务结果", "Sync target changed; previous result was ignored"), feedbackWarning)
 			return
 		}
 		if result.err != nil {
 			msg := state.local("同步失败：", "Sync failed: ") + result.err.Error()
-			state.sync.setSyncFeedback(msg)
+			state.sync.setSyncFeedback(msg, feedbackError)
 			state.sync.cfg.LastSyncStatus = msg
 		} else {
 			if result.data.merged != nil {
@@ -539,18 +544,18 @@ func (c syncCoordinator) drainSync() {
 				}
 				if result.data.key != "" {
 					if err := verifySyncInputs(state.session.Root, result.data.local, m.ToWriteLocal, m.ToDeleteRel); err != nil {
-						state.sync.setSyncFeedback(err.Error())
+						state.sync.setSyncFeedback(err.Error(), feedbackError)
 						return
 					}
 				}
 				if len(m.ToWriteLocal) > 0 {
 					if err := c.applyRestoredFiles(m.ToWriteLocal); err != nil {
-						state.sync.setSyncFeedback(state.local("应用远端增量失败：", "Apply remote delta failed: ") + err.Error())
+						state.sync.setSyncFeedback(state.local("应用远端增量失败：", "Apply remote delta failed: ")+err.Error(), feedbackError)
 						return
 					}
 				}
 				if err := c.applySyncDeletions(m.ToDeleteRel); err != nil {
-					state.sync.setSyncFeedback(state.local("应用远端删除失败：", "Apply remote deletion failed: ") + err.Error())
+					state.sync.setSyncFeedback(state.local("应用远端删除失败：", "Apply remote deletion failed: ")+err.Error(), feedbackError)
 					return
 				}
 				if len(m.Conflicts) > 0 {
@@ -561,18 +566,18 @@ func (c syncCoordinator) drainSync() {
 				nextState.Devices = m.Devices
 				if state.sync.store != nil {
 					if err := state.sync.store.SaveSyncState(nextState); err != nil {
-						state.sync.setSyncFeedback(err.Error())
+						state.sync.setSyncFeedback(err.Error(), feedbackError)
 						return
 					}
 				}
 				state.sync.syncStateData = nextState
 				if len(m.Conflicts) > 0 {
 					msg := state.local("同步完成 · 检测到双端冲突（已安全保留两份）", "Synced · Conflicts preserved safely")
-					state.sync.setSyncFeedback(msg)
+					state.sync.setSyncFeedback(msg, feedbackWarning)
 					state.showToast(msg, msg)
 				} else {
 					msg := state.local("云端加密同步已完成", "Encrypted sync completed")
-					state.sync.setSyncFeedback(msg + " · " + result.data.status)
+					state.sync.setSyncFeedback(msg+" · "+result.data.status, feedbackSuccess)
 					if !result.data.silent {
 						state.showToast(msg, msg)
 					}
@@ -580,12 +585,12 @@ func (c syncCoordinator) drainSync() {
 			} else if len(result.data.restored) > 0 {
 				if result.data.key != "" {
 					if err := verifySyncInputs(state.session.Root, result.data.local, result.data.restored, nil); err != nil {
-						state.sync.setSyncFeedback(err.Error())
+						state.sync.setSyncFeedback(err.Error(), feedbackError)
 						return
 					}
 				}
 				if err := c.applyRestoredFiles(result.data.restored); err != nil {
-					state.sync.setSyncFeedback(state.local("应用恢复数据失败：", "Apply restore failed: ") + err.Error())
+					state.sync.setSyncFeedback(state.local("应用恢复数据失败：", "Apply restore failed: ")+err.Error(), feedbackError)
 					return
 				}
 				newBase := make(map[string]string, len(result.data.restored))
@@ -605,17 +610,17 @@ func (c syncCoordinator) drainSync() {
 				}
 				if state.sync.store != nil {
 					if err := state.sync.store.SaveSyncState(nextState); err != nil {
-						state.sync.setSyncFeedback(err.Error())
+						state.sync.setSyncFeedback(err.Error(), feedbackError)
 						return
 					}
 				}
 				state.sync.syncStateData = nextState
 				msg := state.local("已从远端解密恢复", "Restored encrypted backup from remote")
-				state.sync.setSyncFeedback(msg)
+				state.sync.setSyncFeedback(msg, feedbackSuccess)
 				state.showToast(msg, msg)
 			} else {
 				msg := state.local("云端加密同步已完成", "Encrypted sync completed")
-				state.sync.setSyncFeedback(msg + " · " + result.data.status)
+				state.sync.setSyncFeedback(msg+" · "+result.data.status, feedbackSuccess)
 				if !result.data.silent {
 					state.showToast(msg, msg)
 				}

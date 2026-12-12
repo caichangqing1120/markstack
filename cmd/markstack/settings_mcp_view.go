@@ -24,7 +24,7 @@ func (view settingsView) paintAISection(bounds ui.Rect) {
 		return
 	}
 	state := view.state
-	view.paintCredentialStorage(bounds, aiCredentialIDs, state.ai.config.CredentialMode, len(state.ai.config.CredentialRefs) != 0, state.ai.loadErr, true, func(mode string) {
+	view.paintCredentialStorage(bounds, aiCredentialIDs, state.ai.config.CredentialMode, len(state.ai.config.CredentialRefs) != 0, state.ai.loadErr, true, aiclient.IsCLIProvider(state.ai.config.Provider), func(mode string) {
 		cfg := state.ai.config
 		cfg.CredentialMode = mode
 		state.aiCtrl().saveAIConfig(cfg)
@@ -293,7 +293,11 @@ func (view settingsView) paintAIProviderForm(bounds ui.Rect) {
 	}
 	cardBounds := ui.Rect{X: bounds.X, Y: y, Width: bounds.Width}
 	noteH := view.palette.scaled(18)
-	view.label(local("密钥与凭证仅保存在本机私密配置文件中，绝不会写入工作区文档。", "API keys and credentials stay private on this device and are never written to notes."), ui.Rect{X: bounds.X + 4, Y: y, Width: bounds.Width - 8, Height: noteH}, 11, gfx.WeightRegular, view.palette.muted)
+	note := local("API 密钥按所选凭据保存方式保存在本机，不写入工作区文档。", "API keys use the selected credential storage and are never written to notes.")
+	if isCLI {
+		note = local("登录与授权由本地 CLI 自行管理，无需在此填写 API Key。", "Login is managed by the local CLI; no API key is needed here.")
+	}
+	view.label(note, ui.Rect{X: bounds.X + 4, Y: y, Width: bounds.Width - 8, Height: noteH}, 11, gfx.WeightRegular, view.palette.muted)
 	cardBounds.Y += noteH + 4
 	card := view.groupSized(cardBounds, local("连接配置", "Connection"), bodyH)
 	cy := card.Y

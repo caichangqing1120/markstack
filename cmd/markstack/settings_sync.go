@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"strings"
 
 	"github.com/vivaui/viva/app"
@@ -16,6 +17,7 @@ import (
 var (
 	settingsSyncID         = controlTree.ID(page, "settings-sync")
 	syncPassphraseID       = controlTree.ID(page, "sync-passphrase")
+	syncGeneratePassID     = controlTree.ID(page, "sync-passphrase-generate")
 	syncExportLocalID      = controlTree.ID(page, "sync-export-local")
 	syncRestoreLocalID     = controlTree.ID(page, "sync-restore-local")
 	syncProviderSelectID   = controlTree.ID(page, "sync-provider-select")
@@ -51,16 +53,18 @@ var (
 )
 
 type syncForm struct {
-	provider         string
-	providerOpen     bool
-	providerAnchor   ui.Rect
-	autoSync         bool
-	syncPreferences  bool
-	syncAIConfig     bool
-	syncWorkspace    bool
-	syncMediaAndRich bool
-	fields           map[gfx.ID]*app.TextInput
-	feedback         string
+	provider            string
+	providerOpen        bool
+	providerAnchor      ui.Rect
+	autoSync            bool
+	syncPreferences     bool
+	syncAIConfig        bool
+	syncWorkspace       bool
+	syncMediaAndRich    bool
+	fields              map[gfx.ID]*app.TextInput
+	feedback            string
+	generatedPassphrase string
+	generatedFeedback   toastState
 }
 
 func (state *syncState) initSyncForm() {
@@ -99,6 +103,7 @@ func (state *syncState) initSyncForm() {
 	}
 	if state.loadErr != nil {
 		form.feedback = state.loadErr.Error()
+		state.feedbackTone = feedbackError
 	}
 	state.form = form
 }
@@ -158,18 +163,18 @@ func (c syncCoordinator) saveConfig() bool {
 		return false
 	}
 	if form.composing() {
-		form.feedback = state.local("请先完成文字输入", "Finish composing text first")
+		state.sync.setSyncFeedback(state.local("请先完成文字输入", "Finish composing text first"), feedbackWarning)
 		return false
 	}
 	cfg, sec := form.build(state.sync.cfg)
 	if state.sync.store != nil {
 		if err := state.sync.store.Save(cfg, sec); err != nil {
-			form.feedback = state.local("保存同步配置失败：", "Couldn't save sync config: ") + syncbackup.RedactError(err, sec).Error()
+			state.sync.setSyncFeedback(state.local("保存同步配置失败：", "Couldn't save sync config: ")+syncbackup.RedactError(err, sec).Error(), feedbackError)
 			return false
 		}
 	}
 	state.sync.cfg, state.sync.secrets, state.sync.loadErr = cfg, sec, nil
-	state.sync.setSyncFeedback(state.local("同步与加密配置已保存（密钥以 0600 仅存本地）", "Sync configuration saved (credentials stored locally with 0600 permissions)"))
+	state.sync.setSyncFeedback(state.local("同步与加密配置已保存（密钥以 0600 仅存本地）", "Sync configuration saved (credentials stored locally with 0600 permissions)"), feedbackSuccess)
 	return true
 }
 
@@ -235,6 +240,20 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 		input := form.fields[id]
 		if input == nil || input.Editor == nil {
 			return
+		}
+		if id == syncPassphraseID {
+			generateWidth := float32(88)
+			generateArea := ui.Rect{X: area.X + area.Width - generateWidth, Y: area.Y, Width: generateWidth, Height: area.Height}
+			area.Width -= generateWidth + 8
+			view.button(syncGeneratePassID, local("生成口令", "Generate"), generateArea, false, !busy, func() {
+				if form.composing() {
+					state.sync.setSyncFeedback(local("请先完成文字输入", "Finish composing text first"), feedbackWarning)
+					return
+				}
+				form.generatedPassphrase = rand.Text()
+				form.generatedFeedback = toastState{}
+				state.sync.setSyncFeedback("", feedbackInfo)
+			})
 		}
 		focused := view.canvas.Focused() == id
 		val := input.Editor.String()
@@ -341,7 +360,9 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 	}
 	y += subRowH
 	syncSub := local("尚未同步，远端仅存储 AES-256-GCM 密文包", "Never synced; only AES-256-GCM encrypted bundles leave this device")
-	if state.sync.cfg.LastSyncStatus != "" {
+	if form.provider == syncbackup.ProviderNone {
+		syncSub = local("尚未配置同步", "Sync is not configured")
+	} else if state.sync.cfg.LastSyncStatus != "" {
 		syncSub = state.sync.cfg.LastSyncStatus
 	}
 	if devCount := len(state.sync.syncStateData.Devices); devCount > 0 && state.sync.cfg.DeviceName != "" {

@@ -314,7 +314,7 @@ func (view settingsView) paintImageHost(bounds ui.Rect) {
 	}
 	local := state.local
 	busy := form.scan.ready != nil
-	view.paintCredentialStorage(bounds, imageCredentialIDs, form.credentialMode, len(state.imageHost.cfg.CredentialRefs) != 0, state.imageHost.loadErr, !busy, func(mode string) { form.credentialMode = mode })
+	view.paintCredentialStorage(bounds, imageCredentialIDs, form.credentialMode, len(state.imageHost.cfg.CredentialRefs) != 0, state.imageHost.loadErr, !busy, false, func(mode string) { form.credentialMode = mode })
 	bounds.Y += view.credentialStorageHeight() + view.groupGap()
 	rows := view.imageHostRows()
 	mode := form.mode

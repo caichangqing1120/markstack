@@ -8,7 +8,7 @@
 - **排版与发布输出**：新增打印预览，完善 PDF、DOCX、HTML、PNG 长图、分享卡和公众号／知乎复制的主题、公式、图表、图片及布局一致性，修复 PNG 图表缩放时的页面位置。
 - **编码、换行与撤销保护**：保留 GBK、GB18030、UTF-16 等编码的原始字节及 BOM 约定；修复历史淘汰、超大批量修改、换行转换、选区恢复及无 BOM UTF-16 文首字符边界，确保失败操作保留草稿。优化大量不连续修改的源字节映射性能。
 - **恢复、同步与安全边界**：跨设备多轮同步会落盘保存授权外部图片的可移植副本，避免引用断链与级联删除；完善跨窗口草稿、编码冲突与恢复保护。旧凭据清理可重试，修复便携模式初始化和目录权限，限制 MCP／变更集文件读写，拦截异常 SVG 几何与绘制崩溃。
-- **桌面与分发完善**：完善原生文件身份、多窗口和命令行路径处理，修复窄窗口、多语言、表格选区与颜色弹窗边界；补齐三端第三方许可证、更新包声明和 macOS DMG 校验流程。同步更新中英文 README 与界面截图。
+- **桌面与分发完善**：完善原生文件身份、多窗口和命令行路径处理，修复窄窗口、多语言、表格选区与颜色弹窗边界；补齐三端第三方许可证、更新包声明和 macOS DMG 校验流程。移除临时 Viva fork 替换，接入已合入上游的历史与桌面接口并适配最新 Delivery 派发；同步更新中英文 README 与界面截图。
 
 ### Highlights (English)
 - **Native Writing Workspace**: Adds Traditional Chinese, Japanese, and Korean with five-language layout and translation improvements. Provides separate body, interface, and code font settings, and improves block movement, tables, navigation, find/replace, and AI context. Language hover previews wait one second and can be canceled with Escape; read-only locking returns to the previous editing mode.
@@ -16,7 +16,7 @@
 - **Publishing Fidelity**: Adds print preview and improves themes, math, diagrams, images, and layout in PDF, DOCX, HTML, long PNGs, share cards, and WeChat/Zhihu copies. Fixes page positioning when PNG diagrams are scaled to fit.
 - **Encoding, Line Endings, and Undo**: Preserves original GBK, GB18030, and UTF-16 bytes and BOM policy. Fixes history eviction, large batch edits, line-ending conversion, selection restoration, and leading characters in BOM-less UTF-16 while retaining drafts on failure. Makes source-byte mapping for many disjoint edits scale close to linearly.
 - **Recovery, Sync, and Security**: Persists portable copies of authorized external images through multi-device sync, preventing broken references and cascading deletion. Strengthens cross-window drafts, encoding conflicts, recovery, retryable credential cleanup, portable startup and permissions, MCP/changeset file access, and SVG geometry and drawing safeguards.
-- **Desktop and Distribution**: Improves native file identity, multi-window behavior, and CLI paths; fixes narrow and translated layouts, table selections, and color dialogs. Completes bundled licenses, update-package notices, and macOS DMG verification. Refreshes both READMEs and UI screenshots.
+- **Desktop and Distribution**: Improves native file identity, multi-window behavior, and CLI paths; fixes narrow and translated layouts, table selections, and color dialogs. Completes bundled licenses, update-package notices, and macOS DMG verification. Removes the temporary Viva fork replacement, adopts the upstream history and desktop fixes, and migrates UI callbacks to Delivery. Refreshes both READMEs and UI screenshots.
 
 ---
 

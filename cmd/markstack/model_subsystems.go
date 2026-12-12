@@ -25,6 +25,7 @@ import (
 // uiRuntimeState encapsulates UI thread dispatch, document generation tracking, and multi-window process hooks.
 type uiRuntimeState struct {
 	appHandle          *app.Application
+	delivery           app.Delivery
 	uiHandleMu         sync.Mutex
 	uiCallbacks        sync.Mutex
 	uiThreadID         atomic.Uint64

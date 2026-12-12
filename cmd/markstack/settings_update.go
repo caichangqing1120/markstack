@@ -176,7 +176,8 @@ func (state *model) armAutomaticUpdate(delay time.Duration) {
 	}
 	generation := panel.generation
 	panel.timer = time.AfterFunc(delay, func() {
-		state.invalidator.Post(func() {
+		state.runtime.delivery.Post(func() {
+			defer state.invalidator.Invalidate()
 			if panel.generation != generation || !state.preferences.AutoUpdate || panel.closed {
 				return
 			}
@@ -204,7 +205,8 @@ func (state *model) refreshPendingUpdate() {
 	service := panel.service
 	go func() {
 		offer, err := service.Check(ctx)
-		state.invalidator.Post(func() {
+		state.runtime.delivery.Post(func() {
+			defer state.invalidator.Invalidate()
 			canceled := ctx.Err() != nil
 			if !canceled {
 				panel.refreshCancel = nil
@@ -359,7 +361,8 @@ func (state *model) startUpdateCheckWithMode(automatic bool) {
 	service := panel.service
 	go func() {
 		offer, err := service.Check(ctx)
-		state.invalidator.Post(func() {
+		state.runtime.delivery.Post(func() {
+			defer state.invalidator.Invalidate()
 			panel.cancel = nil
 			switch {
 			case ctx.Err() != nil:
@@ -401,11 +404,15 @@ func (state *model) startUpdateDownload() {
 		prepared, err := service.Prepare(ctx, offer, func(progress updater.Progress) {
 			if progress.Delta != previous.Delta || progress.Source != previous.Source || progress.Fallback != previous.Fallback || progress.Applying || progress.Done == progress.Total || time.Since(last) >= 70*time.Millisecond {
 				last, previous = time.Now(), progress
-				state.invalidator.Post(func() { panel.progress = progress })
+				state.runtime.delivery.Post(func() {
+					panel.progress = progress
+					state.invalidator.Invalidate()
+				})
 			}
 		})
 		download.prepared = prepared
-		if !state.invalidator.Post(func() {
+		if !state.runtime.delivery.Post(func() {
+			defer state.invalidator.Invalidate()
 			panel.cancel, panel.download = nil, nil
 			switch {
 			case ctx.Err() != nil:
@@ -439,7 +446,8 @@ func (state *model) requestUpdateInstall() {
 		go func() {
 			approved := false
 			err := service.Install(prepared, func() { approved = true })
-			state.invalidator.Post(func() {
+			state.runtime.delivery.Post(func() {
+				defer state.invalidator.Invalidate()
 				panel.installing = false
 				panel.autoInstall = false
 				if approved {

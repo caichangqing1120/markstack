@@ -348,7 +348,7 @@ func newConfig(state *model) app.Config {
 	}
 	config := app.Config{
 		Tree: &controlTree, Title: currentWindowDocumentIdentity(state).Title, Class: buildinfo.AppID, Width: 1200, Height: 780,
-		MinWidth: 740, MinHeight: 500, Invalidator: &state.invalidator,
+		MinWidth: 740, MinHeight: 500, Invalidator: &state.invalidator, Delivery: &state.runtime.delivery,
 		WindowMode: app.WindowCustomTitlebar, TitlebarHeight: topBarHeight,
 		Icon:     assets.WindowIcon(),
 		TextMenu: &state.textMenuLabels,
@@ -701,7 +701,7 @@ func runApp(state *model) error {
 			restoreDetachedWindows(state)
 			state.installGlobalQuickCapture()
 			state.startUpdateCheckOnLaunch()
-			application.Post(state.mcpCoord().startConfiguredServer)
+			err = state.dispatchUIAsync(context.Background(), state.mcpCoord().startConfiguredServer)
 		} else {
 			state.shutdownBackground()
 		}

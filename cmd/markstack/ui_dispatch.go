@@ -104,9 +104,10 @@ func (state *model) dispatchUIAsync(ctx context.Context, task func()) error {
 	state.runtime.uiHandleMu.Lock()
 	application := state.runtime.appHandle
 	state.runtime.uiHandleMu.Unlock()
-	if application != nil {
-		application.Post(state.drainUIQueue)
-	} else {
+	if application == nil || !application.Delivery().Post(func() {
+		state.drainUIQueue()
+		state.invalidator.Invalidate()
+	}) {
 		state.invalidator.Invalidate()
 	}
 	return nil

@@ -50,7 +50,8 @@ func startUpdateHistory(state *model) {
 	history.cancel, history.err = cancel, nil
 	go func() {
 		items, err := service.History(ctx, 12)
-		state.invalidator.Post(func() {
+		state.runtime.delivery.Post(func() {
+			defer state.invalidator.Invalidate()
 			defer cancel()
 			if panel.closed || history.generation != generation || ctx.Err() != nil {
 				return

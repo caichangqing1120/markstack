@@ -178,3 +178,9 @@ Third-party bundled assets and dependencies remain under their respective licens
 - **Lucide Icons**: [ISC License](assets/lucide/LICENSE)
 - **MarkVerse functional icons** (adapted) and **multilingual message references**: MIT notices for [icons](assets/markverse-icons/LICENSE) and [message catalogs](internal/i18n/LICENSE.markverse). See [third-party notices](THIRD-PARTY-NOTICES.txt).
 - **Viva**, **Chroma**, **Goldmark**, **go-pdf/fpdf**, **purego**, and other Go dependencies declared in [go.mod](go.mod).
+
+## Community
+
+[![LINUX DO Community](assets/badge-linuxdo.svg)](https://linux.do/)
+
+MarkStack recognizes the LINUX DO community and thanks it for providing a place to share and discuss open-source projects.

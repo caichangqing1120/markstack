@@ -178,3 +178,9 @@ bash scripts/package-windows.sh --no-sign amd64
 - **Lucide Icons**：[ISC License](assets/lucide/LICENSE)
 - **MarkVerse 功能图标**（改编）与**多语言词条参考**：分别保留[图标](assets/markverse-icons/LICENSE)和[多语言词条](internal/i18n/LICENSE.markverse)的 MIT 声明，详见[第三方声明](THIRD-PARTY-NOTICES.txt)。
 - **Viva**、**Chroma**、**Goldmark**、**go-pdf/fpdf**、**purego** 及 [go.mod](go.mod) 中声明的其他 Go 开源依赖。
+
+## 社区交流
+
+[![LINUX DO 社区](assets/badge-linuxdo.svg)](https://linux.do/)
+
+墨栈认可 LINUX DO 社区，感谢社区提供开源项目交流与分享的平台。

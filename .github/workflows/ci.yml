@@ -181,6 +181,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      GOMEMLIMIT: 2GiB
     strategy:
       fail-fast: false
       matrix:
@@ -213,7 +215,7 @@ jobs:
           printf 'run_regex=^(%s)$\n' "$PATTERN" >> "$GITHUB_OUTPUT"
       - name: Run vivahead shard with race detector
         run: |
-          if ! go test -tags vivahead -race ./cmd/markstack -count=1 -timeout=15m -run "${{ steps.shard.outputs.run_regex }}" -json | tee "linux-race-shard-${{ matrix.shard }}.json"; then
+          if ! /usr/bin/time -v go test -tags vivahead -race ./cmd/markstack -count=1 -timeout=15m -run "${{ steps.shard.outputs.run_regex }}" -json | tee "linux-race-shard-${{ matrix.shard }}.json"; then
             python3 - <<'PY' "linux-race-shard-${{ matrix.shard }}.json"
           import json, sys
           failed = set()

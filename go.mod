@@ -22,7 +22,7 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef
 	golang.org/x/image v0.48.0
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 )
 
 tool github.com/vivaui/viva/cmd/viva

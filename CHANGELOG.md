@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.2.13
+
+### 核心升级亮点（中文）
+
+- Windows 和 Linux 内置 **JetBrains Mono** 常规与粗体，修复代码字符间距过宽的问题。阅读和编辑共用同一套字符宽度，中文按等宽网格对齐。
+- **有序列表**按层级连续计数，切换 `.` 和 `)` 标记时重新起算。选中条目内的文字后按 Tab 也能正确缩进，保留选区和子项层级，支持撤销。
+- 阅读模式和所见即所得模式支持鼠标滚轮**平滑滚动**。滚回原段落可继续输入，打字、移动光标和切换模式会及时停止滚动。缩放窗口时光标保持可见，长文在高刷新率屏幕上能正常停止重绘。
+- **Windows 便携版**的 `markstack.exe` 内嵌版本信息和 14 种尺寸的应用图标，在资源管理器中更容易辨认。
+
+### Highlights (English)
+
+- **Code typography.** Windows and Linux now include JetBrains Mono Regular and Bold to fix excessive character spacing. Reading and editing use the same grid for code with Latin and CJK characters.
+- **Ordered lists.** Each nesting level counts from its first marker. Switching between `.` and `)` starts a new sequence. Pressing Tab with text selected in an item keeps the selection and moves its children with it. Undo restores the original Markdown.
+- **Smooth scrolling.** Mouse wheels scroll smoothly in reading and rendered editing modes. Return to a paragraph and keep typing. Editing, moving the caret or switching modes stops the glide. Resizing keeps the caret in view, and long documents stop repainting once the glide settles on high-refresh displays.
+- **Windows portable edition.** The executable now includes version information and 14 icon sizes so you can identify MarkStack in File Explorer.
+
+---
+
 ## v1.2.12
 
 ### 核心升级亮点（中文）

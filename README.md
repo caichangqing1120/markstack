@@ -21,13 +21,14 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
-## What's New in v1.2.12
+## What's New in v1.2.13
 
-- **Clear backup and sync status**: A fresh installation shows “Sync is not configured”; real failures use error warnings, and settings success messages disappear automatically.
-- **Generate backup passphrases**: Generate a secure random passphrase in a dialog, copy it explicitly, then choose Use and Save. The dialog reminds you to keep it safe and retain the original passphrase for older backups.
-- **Accurate local CLI guidance**: Codex and other local CLI providers manage their own login. MarkStack explains that its credential storage options apply to API/MCP keys.
+- **Code typography** uses bundled JetBrains Mono on Windows and Linux for consistent spacing in code blocks.
+- **Ordered lists** count independently at each level. Press Tab with text selected to indent an item and its children together.
+- **Smooth scrolling** keeps your editing position when you scroll away and back. Typing stops the glide.
+- **Windows portable builds** include a multi-size MarkStack icon and version information in the executable.
 
-See the bilingual [release notes](CHANGELOG.md#v1212) for details. The screenshots below were regenerated from this version's UI.
+See the bilingual [release notes](CHANGELOG.md#v1213) for details.
 
 ## Screenshots
 

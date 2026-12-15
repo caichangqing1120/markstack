@@ -41,6 +41,7 @@ func patchLinuxPackages(root, arch, output string, inputs []string) error {
 	notice.WriteString("\nFull license texts\n\n")
 	for _, item := range []struct{ title, file string }{
 		{"Noto Sans SC Regular (PDF export)", "internal/exportpdf/font/OFL.txt"},
+		{"JetBrains Mono (code font)", "assets/fonts/OFL.txt"},
 		{"Lucide icons", "assets/lucide/LICENSE"},
 		{"Markverse functional icons", "assets/markverse-icons/LICENSE"},
 		{"MarkVerse multilingual message references", "internal/i18n/LICENSE.markverse"},

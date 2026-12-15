@@ -61,7 +61,7 @@ func TestMarkdownInlineCodeKeepsItsReferenceFontInsideTable(t *testing.T) {
 				continue
 			}
 			found = true
-			if family := gfx.MonoFamilyName(label.Style.MonoFace); !label.Style.Mono || family != "Courier" {
+			if family := gfx.MonoFamilyName(label.Style.MonoFace); !label.Style.Mono || family != gfx.MonoFamilyName(markdownCodeFace) {
 				t.Errorf("inline code for %q: mono=%v family=%q", source, label.Style.Mono, family)
 			}
 		}

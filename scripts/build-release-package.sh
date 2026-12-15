@@ -186,6 +186,7 @@ case $target in
         go tool viva sign --target windows --program "$program" "${windows_signing[@]}"
         "${package[@]}" --format nsis,zip --out "$out" \
             --file "$root/internal/exportpdf/font/OFL.txt=PDF-Font-OFL.txt" \
+            --file "$root/assets/fonts/OFL.txt=Code-Font-OFL.txt" \
             --file "$root/assets/lucide/LICENSE=Lucide-LICENSE.txt" \
             --file "$root/assets/markverse-icons/LICENSE=Markverse-Icons-MIT.txt" \
             --file "$root/internal/i18n/LICENSE.markverse=Markverse-I18n-MIT.txt" \

@@ -13,7 +13,11 @@ import (
 	"unicode"
 )
 
-var markdownCodeFace = gfx.MonoStack(gfx.MonoFamily("Courier"), "Courier New", "Liberation Mono")
+// markdownCodeFace is the default face for code. Its base family sets the cell
+// every code character is laid out on, so it must be a real monospace font on
+// each platform (see code_font_*.go). Windows replaces it at startup once the
+// bundled JetBrains Mono is registered.
+var markdownCodeFace = defaultCodeFace()
 
 func markdownHeadingMetrics(level int, night bool) (size, lineHeight, readerScale float32) {
 	if night {

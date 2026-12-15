@@ -31,14 +31,14 @@ func TestMarkdownCodeFontRemainsStableAcrossEditingModes(t *testing.T) {
 	}
 	clickID(t, driver, readModeID)
 	reading := line()
-	if family := gfx.MonoFamilyName(reading.Style.MonoFace); family != "Courier" {
-		t.Errorf("reading code family = %q, want Courier", family)
+	if family := gfx.MonoFamilyName(reading.Style.MonoFace); family != gfx.MonoFamilyName(markdownCodeFace) {
+		t.Errorf("reading code family = %q, want %q", family, gfx.MonoFamilyName(markdownCodeFace))
 	}
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
 	editing := line()
-	if family := gfx.MonoFamilyName(editing.Style.MonoFace); family != "Courier" {
-		t.Errorf("active code family = %q, want Courier", family)
+	if family := gfx.MonoFamilyName(editing.Style.MonoFace); family != gfx.MonoFamilyName(markdownCodeFace) {
+		t.Errorf("active code family = %q, want %q", family, gfx.MonoFamilyName(markdownCodeFace))
 	}
 	if reading.Style.Size != editing.Style.Size || reading.CellWidth != editing.CellWidth {
 		t.Errorf("focus changed code metrics: reading=%+v editing=%+v", reading, editing)

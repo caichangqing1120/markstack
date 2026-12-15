@@ -1,0 +1,31 @@
+//go:build linux
+
+package main
+
+import "github.com/vivaui/viva/gfx"
+
+// Linux resolves "Courier" through fontconfig. Without Liberation Mono or
+// Nimbus Mono installed it can land on a proportional face, which spreads the
+// code cell the same way Windows did.
+
+// codeFallbacks draw the characters the base face lacks (CJK above all) on the
+// base face's grid.
+var codeFallbacks = []string{
+	"DejaVu Sans Mono",
+	"Noto Sans Mono CJK SC",
+	"Noto Sans CJK SC",
+	"Source Han Sans SC",
+	"WenQuanYi Micro Hei Mono",
+	"WenQuanYi Micro Hei",
+}
+
+// installedCodeFamilies are tried, in order, when the bundled font cannot be
+// registered (no fontconfig/Pango at run time).
+var installedCodeFamilies = []string{"Fira Code", "Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono", "Ubuntu Mono"}
+
+// defaultCodeFace is the face before the bundled font is registered, and the
+// face kept if nothing better is found. It is the previous Linux default, so
+// headless tests and machines without a usable font registry see no change.
+func defaultCodeFace() gfx.MonoFace {
+	return gfx.MonoStack(gfx.MonoFamily("Courier"), "Courier New", "Liberation Mono")
+}

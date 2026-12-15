@@ -270,8 +270,8 @@ func TestMarkdownTypographyCodeRoleSharesCellMetrics(t *testing.T) {
 		if !text.Style.Mono || !typographyNear(text.Style.Size, size) || text.CellWidth != cellWidth || text.Style.MonoFace != markdownCodeFace {
 			t.Fatalf("reading code run %q style=%+v cell=%v, want mono size=%v cell=%v face=%v", text.Value, text.Style, text.CellWidth, size, cellWidth, markdownCodeFace)
 		}
-		if family := gfx.MonoFamilyName(text.Style.MonoFace); family != "Courier" {
-			t.Fatalf("reading code family=%q, want Courier", family)
+		if family := gfx.MonoFamilyName(text.Style.MonoFace); family != gfx.MonoFamilyName(markdownCodeFace) {
+			t.Fatalf("reading code family=%q, want %q", family, gfx.MonoFamilyName(markdownCodeFace))
 		}
 		cells := int(math.Round(float64(text.Bounds.Width / cellWidth)))
 		want := typographyMonoCells(text.Value)

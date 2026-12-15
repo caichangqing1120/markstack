@@ -755,6 +755,7 @@ func runMain() error {
 		}
 	}
 	if os.Getenv("VIVA_HEADLESS") != "1" {
+		registerBundledCodeFonts()
 		state.mode = renderedMode
 		state.focusRequest = richInputID
 	}

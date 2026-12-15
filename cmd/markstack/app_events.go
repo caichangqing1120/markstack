@@ -42,6 +42,9 @@ type eventRouter struct {
 
 func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
+	if !event.Release {
+		state.stopPreviewGlide()
+	}
 	if hasBlockingOverlay(state) {
 		state.chrome.quietChrome = false
 	} else if !event.Release && event.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt) != 0 {
@@ -460,6 +463,7 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		}
 	}()
 	if event.Kind == gfx.PointerDown {
+		state.stopPreviewGlide()
 		state.lastPointerModifiers = event.Modifiers
 	}
 	if result, handled := onSelectionColorPointer(state, event); handled {
@@ -946,7 +950,12 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 			state.richScrollDocument = state.rich.documentID
 		}
 		minimum, maximum := state.previewLimits(state.previewRect)
-		state.previewScroll = max(minimum, min(state.previewScroll+event.DeltaY, maximum))
+		if state.wheelGlides(event) {
+			state.glidePreviewBy(event.DeltaY, minimum, maximum)
+		} else {
+			state.stopPreviewGlide()
+			state.previewScroll = max(minimum, min(state.previewScroll+event.DeltaY, maximum))
+		}
 		state.writing.tracking = false
 		state.anchor.active = false
 		state.outlinePanel.followViewport = true

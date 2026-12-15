@@ -1493,8 +1493,11 @@ func (r commandRegistry) setViewMode(mode viewMode) {
 	if !r.canUseViewMode(mode) || !state.flushCardDraft() {
 		return
 	}
-	if state.mode != mode && state.aux.diag != nil {
-		state.aux.diag.IncModeSwitch()
+	if state.mode != mode {
+		state.stopPreviewGlide()
+		if state.aux.diag != nil {
+			state.aux.diag.IncModeSwitch()
+		}
 	}
 	if mode == editMode {
 		if _, ok := state.csvBinding(state.session.Current()); ok {

@@ -22,24 +22,33 @@ func codeFace(base string) gfx.MonoFace {
 
 // registerBundledCodeFonts registers JetBrains Mono for this process only (it
 // is not installed system-wide) and makes it the default code face. It runs
-// once, before the first window. When registration fails it picks the first
-// installed family of installedCodeFamilies, else keeps defaultCodeFace.
-func registerBundledCodeFonts() {
-	registered := false
+// once, before the first window. The regular face sets the cell width, so a
+// bold face alone cannot replace the installed fallback.
+func registerBundledCodeFonts() func() {
+	previous := markdownCodeFace
+	var releases []func()
 	for _, data := range assets.BundledCodeFonts() {
-		family, _, err := app.RegisterFont(data)
+		family, release, err := app.RegisterFont(data)
 		if err != nil {
 			log.Printf("bundled code font: %v", err)
-			continue
+			break
 		}
-		registered = registered || strings.EqualFold(family, bundledCodeFamily)
+		if !strings.EqualFold(family, bundledCodeFamily) {
+			release()
+			break
+		}
+		releases = append(releases, release)
 	}
-	if registered {
+	if len(releases) > 0 {
 		markdownCodeFace = codeFace(bundledCodeFamily)
-		return
-	}
-	if family := firstInstalledFamily(app.FontFamilies(), installedCodeFamilies...); family != "" {
+	} else if family := firstInstalledFamily(app.FontFamilies(), installedCodeFamilies...); family != "" {
 		markdownCodeFace = codeFace(family)
+	}
+	return func() {
+		markdownCodeFace = previous
+		for _, release := range slices.Backward(releases) {
+			release()
+		}
 	}
 }
 

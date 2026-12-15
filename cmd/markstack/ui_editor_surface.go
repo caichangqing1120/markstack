@@ -247,6 +247,7 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) (string, []markdownedit.Block) {
 	syncRemoteImageResults(state)
 	state.previewRect = bounds
+	state.stepPreviewGlide(canvas)
 	// The document has native viewport input routing. Auxiliary hover/reference/
 	// presentation previews keep their existing full-scene fit.
 	state.preview.technicalInteractive = true

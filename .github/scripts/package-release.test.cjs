@@ -15,10 +15,10 @@ function fixture(t) {
   const output = path.join(temporary, 'output with spaces');
   for (const directory of [root, bin, output]) fs.mkdirSync(directory, { recursive: true });
   for (const file of ['viva.toml', 'assets/markstack-icon.png', 'THIRD-PARTY-NOTICES.txt',
-    'internal/exportpdf/font/OFL.txt', 'assets/lucide/LICENSE', 'assets/markverse-icons/LICENSE', 'internal/i18n/LICENSE.markverse',
+    'internal/exportpdf/font/OFL.txt', 'assets/fonts/OFL.txt', 'assets/lucide/LICENSE', 'assets/markverse-icons/LICENSE', 'internal/i18n/LICENSE.markverse',
     ...fs.readdirSync(path.join(repository, 'assets/third-party')).map(name => `assets/third-party/${name}`),
     'scripts/build-release-package.sh', 'scripts/release-tag.sh', 'scripts/patch-macos-bundle.sh',
-    'scripts/build-macos-dmg.sh', 'scripts/package-windows.sh', 'scripts/build-update-feed.sh']) {
+    'scripts/build-macos-dmg.sh', 'scripts/package-windows.sh', 'scripts/patch-windows-program.go', 'scripts/build-update-feed.sh']) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.copyFileSync(path.join(repository, file), path.join(root, file));
   }
@@ -45,7 +45,7 @@ if (tool === 'go' && args[0] === 'tool' && args[2] === 'package') {
     fs.copyFileSync(source, path.join(output, destination));
   });
 }
-if (tool === 'go' && args[0] === 'run') { fs.writeFileSync(args.at(-1), 'zip fixture'); }
+if (tool === 'go' && args[1] === './scripts/zip-macos-app.go') { fs.writeFileSync(args.at(-1), 'zip fixture'); }
 if (tool === 'go' && args[0] === 'tool' && args[2] === 'feed') {
   fs.writeFileSync(path.join(option('--dir'), 'latest.json'), '{}');
   fs.writeFileSync(path.join(option('--dir'), 'latest.json.sig'), 'signature');
@@ -107,13 +107,26 @@ test('unsigned macOS packaging does not send an app or DMG for notarization', { 
   assert.ok(!f.commands().some(command => command[0] === 'xcrun'));
 });
 
-test('Windows release and developer packages include the i18n license and provenance notice', t => {
+test('Windows releases embed the icon before signing and both packages include all required notices', t => {
   const f = fixture(t);
-  assert.equal(f.run('windows').status, 0);
+  const release = f.run('windows');
+  assert.equal(release.status, 0, release.stderr);
+  const commands = f.commands();
+  const build = commands.findIndex(cmd => cmd[1] === 'build');
+  const resources = commands.findIndex(cmd => cmd[1] === 'run' && cmd[2] === './scripts/patch-windows-program.go');
+  const sign = commands.findIndex(cmd => cmd[3] === 'sign');
+  const bundle = commands.findIndex(cmd => cmd[3] === 'package');
+  assert.ok(build >= 0 && build < resources && resources < sign && sign < bundle);
+  const program = commands[build][commands[build].indexOf('-o') + 1];
+  for (const index of [resources, sign, bundle]) assert.ok(commands[index].includes(program));
   const developer = spawnSync('bash', [path.join(f.root, 'scripts/package-windows.sh'), '--no-sign', 'arm64', '--portable-only'], { env: f.env, encoding: 'utf8' });
   assert.equal(developer.status, 0, developer.stderr);
   for (const output of [f.output, path.join(f.root, 'build')]) {
-    for (const [source, destination] of [['internal/i18n/LICENSE.markverse', 'Markverse-I18n-MIT.txt'], ['THIRD-PARTY-NOTICES.txt', 'THIRD-PARTY-NOTICES.txt']]) {
+    for (const [source, destination] of [
+      ['assets/fonts/OFL.txt', 'Code-Font-OFL.txt'],
+      ['internal/i18n/LICENSE.markverse', 'Markverse-I18n-MIT.txt'],
+      ['THIRD-PARTY-NOTICES.txt', 'THIRD-PARTY-NOTICES.txt'],
+    ]) {
       assert.deepEqual(fs.readFileSync(path.join(output, destination)), fs.readFileSync(path.join(f.root, source)));
     }
   }
@@ -130,4 +143,5 @@ test('update feed ships provenance and the separate i18n license', t => {
   const notices = fs.readFileSync(path.join(f.output, 'THIRD-PARTY-NOTICES.txt'), 'utf8');
   assert.ok(notices.includes('provenance fixture: icons and translations'));
   assert.ok(notices.includes('i18n license fixture'));
+  assert.ok(notices.includes(fs.readFileSync(path.join(f.root, 'assets/fonts/OFL.txt'), 'utf8')));
 });

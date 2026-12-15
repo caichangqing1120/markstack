@@ -154,6 +154,51 @@ func hasSetextUnderline(source string) bool {
 func parseFreshMarkdown(document *markdown.Document, src string) {
 	document.Parse("")
 	document.Parse(src)
+	renumberOrderedItems(document, src)
+}
+
+// renumberOrderedItems numbers ordered items the way they are read: a list
+// counts up from its first marker, whatever the later markers say, and each
+// nested level keeps its own count. Viva reports the literal marker, so
+// "1. 2. 3. 3." would otherwise show two 3s. Only Block.Number changes; the
+// source keeps its markers.
+func renumberOrderedItems(document *markdown.Document, src string) {
+	type counter struct {
+		delimiter byte
+		next      int
+	}
+	var levels []counter
+	quote := -1
+	for index := range document.Blocks {
+		block := &document.Blocks[index]
+		if block.Quote != quote {
+			levels, quote = levels[:0], block.Quote
+		}
+		switch {
+		case block.Kind == markdown.Item:
+			level := block.Level
+			for len(levels) <= level {
+				levels = append(levels, counter{})
+			}
+			levels = levels[:level+1]
+			// Viva reports zero for both bullets and "0.". The source also
+			// distinguishes adjacent lists introduced by '.' and ')'.
+			marker := strings.TrimLeft(src[block.Start:block.End], " \t>0123456789")
+			if len(marker) == 0 || marker[0] != '.' && marker[0] != ')' {
+				levels[level] = counter{}
+				continue
+			}
+			if levels[level].delimiter == marker[0] {
+				block.Number = levels[level].next
+			}
+			levels[level] = counter{delimiter: marker[0], next: block.Number + 1}
+		case block.Kind == markdown.Paragraph && block.Level > 0:
+			// Text indented under an item belongs to it; deeper lists end.
+			levels = levels[:min(len(levels), block.Level)]
+		default:
+			levels = levels[:0]
+		}
+	}
 }
 
 func parseTechnicalProjection(document *markdown.Document, source string, trackFormulas, allowMetadata bool) (map[*markdown.Span][]inlineFormula, map[int]bool) {

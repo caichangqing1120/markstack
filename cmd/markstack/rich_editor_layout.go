@@ -588,8 +588,14 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}
 	state.paintTaskMarkers(canvas, palette, bounds, x, y)
 	state.paintCodeControls(canvas, theme, palette, bounds, x, y, blocks)
-	if !state.preferences.TypewriterMode && state.rich.active && (state.rich.wrapped || state.rich.wrapCache.mixed) && canvas.Focused() == richInputID {
-		if caret, ok := state.rich.CaretBounds(); ok {
+	rich := &state.rich
+	if !state.preferences.TypewriterMode && rich.active && rich.rect.Width > 0 && (rich.wrapped || rich.wrapCache.mixed) && canvas.Focused() == richInputID {
+		follow := renderedCaretFollowKey{
+			selection: directedCodeSelection(rich.input), content: rich.input.String(), upstream: rich.caretState.upstream,
+			viewport: bounds, width: rich.wrapWidth, size: rich.wrapSize, lineHeight: rich.wrapCache.lineHeight, face: rich.face,
+		}
+		if caret, ok := rich.CaretBounds(); ok && follow != rich.followKey {
+			rich.followKey = follow
 			previous := state.previewScroll
 			limit := max(0, state.preview.Height()-bounds.Height+60)
 			if caret.Y+caret.Height > bounds.Y+bounds.Height-12 {

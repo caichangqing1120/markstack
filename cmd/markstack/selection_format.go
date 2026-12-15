@@ -164,11 +164,11 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 		rich := &state.rich
 		if state.mode == renderedMode && !state.selection.active && rich.active && rich.input == state.richScrollFocus &&
 			rich.documentID == current.ID && rich.documentID == state.richScrollDocument && rich.rect.Width > 0 && focus.IsZero() {
-			state.richScrollFocus = nil
 			canvas.RequestFocus(richInputID)
 			return
 		}
-		if (focus == richInputID && rich.rect.Width > 0) || state.mode != renderedMode || state.selection.active || !rich.active || rich.input != state.richScrollFocus || rich.documentID != current.ID || rich.documentID != state.richScrollDocument {
+		// A glide can carry the editor offscreen several frames after the notch.
+		if (focus == richInputID && rich.rect.Width > 0 && !state.wheel.active) || state.mode != renderedMode || state.selection.active || !rich.active || rich.input != state.richScrollFocus || rich.documentID != current.ID || rich.documentID != state.richScrollDocument {
 			state.richScrollFocus = nil
 		}
 	}

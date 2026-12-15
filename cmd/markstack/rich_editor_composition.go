@@ -122,6 +122,7 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 }
 
 func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, error) {
+	state.stopPreviewGlide()
 	if event.Kind == app.TextCommandEvent && (event.Command == app.TextMoveWordRight || event.Command == app.TextMoveLineEnd) && state.aiCtrl().ghostSuggestionValid() {
 		if state.aiCtrl().acceptAIGhost(true) {
 			return state.rich.m2TextResult(), nil

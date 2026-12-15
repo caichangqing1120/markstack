@@ -257,6 +257,7 @@ type model struct {
 	parsed               markdown.Document
 	compositionPreview   markdown.Document
 	previewScroll        float32
+	wheel                previewWheel
 	historyReveal        bool
 	sourceRect           ui.Rect
 	previewRect          ui.Rect
@@ -755,7 +756,9 @@ func runMain() error {
 		}
 	}
 	if os.Getenv("VIVA_HEADLESS") != "1" {
-		registerBundledCodeFonts()
+		unregisterFonts := registerBundledCodeFonts()
+		defer unregisterFonts()
+		state.wheel.enabled = true
 		state.mode = renderedMode
 		state.focusRequest = richInputID
 	}

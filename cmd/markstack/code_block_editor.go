@@ -139,6 +139,7 @@ func (state *model) refuseCodeBlockInput(beforeSelection *text.Range) {
 }
 
 func (state *model) onCodeBlockTextEvent(event app.TextEvent) (app.TextState, error) {
+	state.stopPreviewGlide()
 	if event.Kind == app.TextPaste {
 		event.Text = normalizeRenderedClipboard(event.Text)
 	}

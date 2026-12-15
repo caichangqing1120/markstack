@@ -294,6 +294,7 @@ func (state *model) resetDocumentView() {
 	state.find.deferred = false
 	state.find.positionDeferred = false
 	state.previewScroll = 0
+	state.stopPreviewGlide()
 	state.writing = writingMotion{}
 	state.sourceShift = 0
 	state.anchor = scrollMotion{}

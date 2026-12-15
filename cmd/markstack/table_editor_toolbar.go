@@ -235,6 +235,7 @@ func rejectTableCellEdit(state *model) {
 }
 
 func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, error) {
+	state.stopPreviewGlide()
 	if grid, ok := state.csvGridFor(state.session.Current()); ok && state.table.active {
 		return editCSVCell(state, grid, event), nil
 	}

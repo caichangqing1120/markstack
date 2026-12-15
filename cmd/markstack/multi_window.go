@@ -155,6 +155,7 @@ func recordNativeMenuSync(state *model, key nativeMenuKey, force bool) bool {
 
 func newDetachedWindowModel(state *model) *model {
 	child := newModel()
+	child.wheel.enabled = state.wheel.enabled
 	child.runtime.isDetachedWindow = true
 	child.persistence.recoveryBasePath = state.persistence.recoveryBasePath
 	child.systemEnglish = state.systemEnglish

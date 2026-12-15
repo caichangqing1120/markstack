@@ -10,4 +10,4 @@ func defaultCodeFace() gfx.MonoFace {
 }
 
 // registerBundledCodeFonts is a no-op where no code font is bundled.
-func registerBundledCodeFonts() {}
+func registerBundledCodeFonts() func() { return func() {} }

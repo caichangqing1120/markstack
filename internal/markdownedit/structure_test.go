@@ -85,7 +85,7 @@ func TestM1ListIndentAndPromotion(test *testing.T) {
 		outdent       bool
 	}{
 		{"- A\n- B\n- C\n", "- A\n  - B\n- C\n", 1, false},
-		{"9. A\n10. B\n11. C\n", "9. A\n\n   10. B\n11. C\n", 1, false},
+		{"9. A\n10. B\n11. C\n", "9. A\n   1. B\n11. C\n", 1, false},
 		{"- [ ] A\n- [x] B\n  - C\n", "- [ ] A\n  - [x] B\n    - C\n", 1, false},
 		{"- A\n  - B\n  - C\n- D", "- A\n  - C\n- B\n- D", 1, true},
 		{"- A\n  - B\n  - C", "- A\n  - C\n- B", 1, true},

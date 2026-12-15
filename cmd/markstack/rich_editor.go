@@ -51,6 +51,17 @@ type renderedEditor struct {
 	preview          *previewView
 	compositionStart text.Range
 	imeState         renderedIMEState
+	followKey        renderedCaretFollowKey
+}
+
+// Scroll offset is deliberately excluded: only editing or reflow should reveal the caret.
+type renderedCaretFollowKey struct {
+	selection               text.Range
+	content                 string
+	upstream                bool
+	viewport                ui.Rect
+	width, size, lineHeight float32
+	face                    gfx.FontFace
 }
 
 func (rich *renderedEditor) replaceVisible(value string) ([]byte, error) {

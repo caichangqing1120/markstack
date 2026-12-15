@@ -204,6 +204,21 @@ func PatchListIndent(source []byte, block Block, outdent bool) (SourcePatch, int
 			}
 			positions[cursor] = marker.Line + replacement.Len()
 			replacement.WriteString(strings.Repeat(" ", indent))
+			if !outdent && cursor == marker.Line {
+				// An indented ordered item counts within its new level, which
+				// starts at 1, not from the number it had one level up.
+				digits := content
+				for digits < lineEnd && source[digits] >= '0' && source[digits] <= '9' {
+					digits++
+				}
+				if digits > content && digits < lineEnd && (source[digits] == '.' || source[digits] == ')') {
+					replacement.WriteByte('1')
+					// Children are indented relative to the body, so account for
+					// any digits removed from the parent's marker as well.
+					change += 1 - (digits - content)
+					content = digits
+				}
+			}
 			replacement.Write(source[content:lineEnd])
 		}
 		cursor = lineEnd

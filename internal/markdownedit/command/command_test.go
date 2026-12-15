@@ -17,6 +17,21 @@ import (
 )
 
 func caret(at int) editing.Selection { return editing.TextSelection(at, at) }
+
+func TestIndentPreservesBackwardsListSelection(t *testing.T) {
+	const source = "9) A\r\n10) 文章\r\n11) C\r\n"
+	const want = "9) A\r\n   1) 文章\r\n11) C\r\n"
+	start := strings.Index(source, "文章")
+	sel := editing.TextSelection(start+len("文章"), start)
+	result := command.Indent([]byte(source), sel, 1, "\r\n")
+	if got := command.Apply([]byte(source), result.Patches); result.Err != nil || string(got) != want {
+		t.Fatalf("indent = %q, err=%v", got, result.Err)
+	}
+	if want[result.Sel.Head:result.Sel.Anchor] != "文章" {
+		t.Fatalf("shifted selection = %+v", result.Sel)
+	}
+}
+
 func TestCommands(t *testing.T) {
 	for _, nl := range []string{"\n", "\r\n"} {
 		t.Run(strings.ReplaceAll(nl, "\r", "CR"), func(t *testing.T) {

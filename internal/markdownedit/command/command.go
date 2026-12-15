@@ -683,15 +683,17 @@ func Indent(src []byte, sel Selection, dir int, newline string) Result {
 		return Result{Sel: sel}
 	}
 	block := l.Blocks[i]
-	if block.List != nil && sel.Anchor == sel.Head {
+	a, b := sel.Range()
+	if block.List != nil && (a == b || a >= block.Start && b <= block.End) {
 		p, target, err := markdownedit.PatchListIndent(src, block, dir < 0)
 		if err != nil {
 			return failure(sel, err)
 		}
-		caret := target + (sel.Head - block.Start)
-		return finish(markdownedit.ParseSnapshot(src), sel, replacement(src, p.Start, p.End, p.Text), editing.TextSelection(caret, caret), false)
+		// The marker can change width. Anchor both ends to the relocated body.
+		anchor := target + max(0, sel.Anchor-block.Start)
+		head := target + max(0, sel.Head-block.Start)
+		return finish(markdownedit.ParseSnapshot(src), sel, replacement(src, p.Start, p.End, p.Text), editing.TextSelection(anchor, head), false)
 	}
-	a, b := sel.Range()
 	start := lineStart(src, a)
 	end := lineEnd(src, b)
 	var value strings.Builder

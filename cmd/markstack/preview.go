@@ -13,10 +13,8 @@ import (
 	"unicode"
 )
 
-// markdownCodeFace is the default face for code. Its base family sets the cell
-// every code character is laid out on, so it must be a real monospace font on
-// each platform (see code_font_*.go). Windows replaces it at startup once the
-// bundled JetBrains Mono is registered.
+// The desktop startup replaces the platform fallback with JetBrains Mono.
+// All code views use the base face's cell width, including CJK fallback runs.
 var markdownCodeFace = defaultCodeFace()
 
 func markdownHeadingMetrics(level int, night bool) (size, lineHeight, readerScale float32) {

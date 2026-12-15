@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.2.14
+
+### 核心升级亮点（中文）
+
+- macOS、Windows 和 Linux 统一使用 **JetBrains Mono** 作为代码块、行内代码、源码模式和代码文件的默认字体。自己选过的代码字体优先。
+- **中英文混排**时，代码中的中文由本机字体补齐，保持等宽对齐。macOS 优先使用苹方，Windows 可用微软雅黑等字体，Linux 可用 Noto 或思源黑体等字体。
+- 在「设置 → 写作与导出」中可为界面或正文选择内置的 **Open Sans**，包含常规、粗体、斜体与粗斜体。已安装 Sarasa Mono SC 的电脑也会在代码字体中看到这款推荐字体。
+
+### Highlights (English)
+
+- **Consistent code typography.** macOS, Windows and Linux now bundle JetBrains Mono for code blocks, inline code, source mode and code files. Your selected code font still takes priority.
+- **Mixed Chinese and Latin text.** Code uses available system fonts for Chinese glyphs while preserving the code font’s column grid. These include PingFang SC on macOS, Microsoft YaHei on Windows and Noto or Source Han Sans on Linux.
+- **Open Sans.** Select Open Sans for the interface or body text under Settings → Typography & Export. Regular, bold, italic and bold italic are bundled. The code font picker also recommends Sarasa Mono SC when installed on your computer.
+
+---
+
 ## v1.2.13
 
 ### 核心升级亮点（中文）

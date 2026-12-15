@@ -80,7 +80,7 @@ func (state *model) paintHTMLActiveBlock(canvas *gfx.Canvas, palette colors, blo
 	v.wrapCanvas = canvas
 	for _, run := range htmlStyleRuns(*block, value) {
 		l := run.leaf
-		style := gfx.TextStyle{Size: size, Color: palette.ink, Italic: l.Italic, Mono: l.Mono, Face: state.bodyFace(), MonoFace: state.codeFace(gfx.MonoSystem)}
+		style := gfx.TextStyle{Size: size, Color: palette.ink, Italic: l.Italic, Mono: l.Mono, Face: state.bodyFace(), MonoFace: state.codeFace()}
 		if l.Mono && state.preferences.CodeSize != 0 {
 			style.Size = state.codeSize()
 		}

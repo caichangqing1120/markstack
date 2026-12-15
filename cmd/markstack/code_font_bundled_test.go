@@ -1,9 +1,11 @@
-//go:build windows || linux
+//go:build darwin || windows || linux
 
 package main
 
 import (
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 
 	"markstack/assets"
@@ -25,9 +27,31 @@ func TestBundledCodeFaceUsesJetBrainsMono(t *testing.T) {
 	if engine == nil && runtime.GOOS == "linux" {
 		t.Skip("Pango text engine unavailable")
 	}
-	t.Cleanup(registerBundledCodeFonts())
+	if engine == nil {
+		t.Fatal("missing native text engine")
+	}
+	t.Cleanup(registerBundledFonts())
 	if family := gfx.MonoFamilyName(markdownCodeFace); family != bundledCodeFamily {
 		t.Fatalf("registered code family = %q, want %q", family, bundledCodeFamily)
+	}
+	state := newModel()
+	if !strings.Contains(state.defaultFontLabel(fontCode), bundledCodeFamily) || state.codeFace() != markdownCodeFace {
+		t.Fatal("default code font and settings disagree")
+	}
+	state.aux.fontFamilies = enumerateFontFamilies()
+	if !state.fontAvailable(openSansFamily) || !state.fontAvailable(bundledCodeFamily) {
+		t.Fatal("bundled families are missing from the native font list")
+	}
+	state.preferences.BodyFontFamily = openSansFamily
+	if face := state.bodyFace(); gfx.FontFamilyName(face) != openSansFamily || !slices.Equal(gfx.FontFallbacks(face), cjkFallbacks) {
+		t.Fatalf("Open Sans body font or CJK fallback missing: %v", face)
+	}
+	if !slices.Equal(gfx.MonoFallbacks(state.codeFace()), codeFallbacks) {
+		t.Fatal("default code font lost its CJK fallback")
+	}
+	state.preferences.CodeFontFamily = bundledCodeFamily
+	if state.codeFace() != markdownCodeFace {
+		t.Fatal("explicit JetBrains Mono differs from the default code font")
 	}
 	// Measure the actual glyphs without the editor's fixed grid, which would
 	// otherwise hide a proportional substitute behind identical cell widths.

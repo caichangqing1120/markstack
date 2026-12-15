@@ -24,7 +24,7 @@ func markdownAppearanceFor(dark bool, palette colors) markdownAppearance {
 func (state *model) markdownAppearance(palette colors) markdownAppearance {
 	dark := effectiveDarkMode(state)
 	base := readingAppearance(state.preferences.ReadingTheme, dark, palette)
-	base.fontFace, base.codeFace = state.bodyFace(), state.codeFace(gfx.MonoSystem)
+	base.fontFace, base.codeFace = state.bodyFace(), state.codeFace()
 	if custom, ok := applyCustomThemeAppearance(state, state.preferences.ReadingTheme, dark, base); ok {
 		return custom
 	}
@@ -54,7 +54,7 @@ func readingAppearance(theme string, dark bool, palette colors) markdownAppearan
 		tableBorder:          docBorder,
 		curated:              spec.Key != "paper",
 		fontFace:             gfx.FontFamily(defaultBodyFontFamily()),
-		codeFace:             gfx.MonoSystem,
+		codeFace:             markdownCodeFace,
 	}
 	if spec.Key == "paper" {
 		if dark {

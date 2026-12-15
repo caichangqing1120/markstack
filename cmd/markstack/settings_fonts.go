@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -63,14 +64,32 @@ func installedFontChoices(installed []string, query string) []fontChoice {
 	return choices
 }
 
-func recommendedFont(slot fontSlot, family string) bool {
+// Show the bundled family first, then other recommended installed fonts.
+func fontChoiceRank(slot fontSlot, family string) int {
+	primary := openSansFamily
+	if slot == fontCode {
+		primary = bundledCodeFamily
+	}
+	if strings.EqualFold(family, primary) {
+		return 0
+	}
 	candidates := editorialSerifFamilies
 	if slot == fontCode {
+		if strings.EqualFold(family, "Sarasa Mono SC") || strings.EqualFold(family, "等距更纱黑体 SC") {
+			return 1
+		}
 		candidates = editorialMonoFamilies
 	} else if slot == fontUI {
 		candidates = []string{"Inter", "SF Pro Text", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "Noto Sans"}
 	}
-	return slices.ContainsFunc(candidates, func(candidate string) bool { return strings.EqualFold(candidate, family) })
+	if slices.ContainsFunc(candidates, func(candidate string) bool { return strings.EqualFold(candidate, family) }) {
+		return 1
+	}
+	return 2
+}
+
+func recommendedFont(slot fontSlot, family string) bool {
+	return fontChoiceRank(slot, family) < 2
 }
 
 func (state *model) openFontPicker(slot fontSlot) {
@@ -101,13 +120,7 @@ func (state *model) filterFontPicker() {
 	picker.choices = installedFontChoices(picker.installed, query)
 	if query == "" {
 		slices.SortStableFunc(picker.choices, func(first, second fontChoice) int {
-			if recommendedFont(picker.slot, first.Family) == recommendedFont(picker.slot, second.Family) {
-				return 0
-			}
-			if recommendedFont(picker.slot, first.Family) {
-				return -1
-			}
-			return 1
+			return cmp.Compare(fontChoiceRank(picker.slot, first.Family), fontChoiceRank(picker.slot, second.Family))
 		})
 		picker.choices = append([]fontChoice{{Available: true}}, picker.choices...)
 	}
@@ -270,7 +283,10 @@ func (view settingsView) paintFontPicker(viewport ui.Rect) {
 			canvas.Rounded(row, radiusMD, palette.selected)
 		}
 		name := choice.Family
-		if name == "" {
+		if name == "" && picker.slot == fontCode {
+			// The next row lets the user pin a family independently of the default.
+			name = state.local("默认代码字体", "Default code font")
+		} else if name == "" {
 			name = state.defaultFontLabel(picker.slot)
 		}
 		description := ""
@@ -318,6 +334,9 @@ func (state *model) defaultFontLabel(slot fontSlot) string {
 	case fontBody:
 		return state.local("跟随正文预设", "Follow body preset")
 	case fontCode:
+		if family := gfx.MonoFamilyName(markdownCodeFace); family != "" {
+			return state.local("默认", "Default") + " · " + family
+		}
 		return state.local("默认代码字体", "Default code font")
 	default:
 		return state.local("系统默认", "System Default")

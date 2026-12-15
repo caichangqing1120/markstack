@@ -161,7 +161,7 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 		SelectionEnd:   byteAt(selection.End),
 		Caret:          byteAt(current.Editor.Caret()),
 	}
-	snapshot.MonoFace = state.codeFace(gfx.MonoSystem)
+	snapshot.MonoFace = state.codeFace()
 	if current.ReadOnly() {
 		snapshot.Label = largeFilePreviewLabel(state.local)
 		snapshot.ReadOnly = true

@@ -11,6 +11,11 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+const (
+	bundledCodeFamily = "JetBrains Mono"
+	openSansFamily    = "Open Sans"
+)
+
 var editorialSerifFamilies = []string{
 	"Songti SC",
 	"STSong",
@@ -29,8 +34,8 @@ var editorialSerifFamilies = []string{
 }
 
 var editorialMonoFamilies = []string{
+	bundledCodeFamily,
 	"SF Mono",
-	"JetBrains Mono",
 	"Menlo",
 	"Cascadia Mono",
 	"Consolas",
@@ -175,15 +180,15 @@ func (state *model) bodyFace() gfx.FontFace {
 	if family == "" {
 		family = defaultBodyFontFamily()
 	}
+	if strings.EqualFold(family, openSansFamily) {
+		return gfx.FontStack(gfx.FontFamily(openSansFamily), cjkFallbacks...)
+	}
 	return gfx.FontFamily(family)
 }
 
-func (state *model) codeFace(legacyDefault ...gfx.MonoFace) gfx.MonoFace {
+func (state *model) codeFace() gfx.MonoFace {
 	if family := state.fontFamily(fontCode); family != "" && state.fontAvailable(family) {
-		return gfx.MonoFamily(family)
-	}
-	if len(legacyDefault) != 0 {
-		return legacyDefault[0]
+		return platformCodeFace(family)
 	}
 	return markdownCodeFace
 }

@@ -764,7 +764,7 @@ func (ctrl aiController) paintAIChatMessages(canvas *gfx.Canvas, palette colors,
 	heights := make([]float32, len(panel.messages))
 	for index := range panel.messages {
 		message := &panel.messages[index]
-		message.codeFace, message.codeSize = ctrl.state.codeFace(gfx.MonoSystem), float32(ctrl.state.preferences.CodeSize)
+		message.codeFace, message.codeSize = ctrl.state.codeFace(), float32(ctrl.state.preferences.CodeSize)
 		bodyH := measureAIChatBodyHeight(canvas, message, width, size, lineHeight)
 		height := lineHeight + bodyH + 20
 		if message.streaming {

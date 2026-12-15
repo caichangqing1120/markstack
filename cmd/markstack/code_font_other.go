@@ -1,13 +1,15 @@
-//go:build !windows && !linux
+//go:build !darwin && !windows && !linux
 
 package main
 
 import "github.com/vivaui/viva/gfx"
 
-// macOS ships a TrueType Courier, so code keeps it.
+var cjkFallbacks []string
+
+func platformCodeFace(base string) gfx.MonoFace { return gfx.MonoFamily(base) }
+
 func defaultCodeFace() gfx.MonoFace {
 	return gfx.MonoStack(gfx.MonoFamily("Courier"), "Courier New", "Liberation Mono")
 }
 
-// registerBundledCodeFonts is a no-op where no code font is bundled.
-func registerBundledCodeFonts() func() { return func() {} }
+func registerBundledFonts() func() { return func() {} }

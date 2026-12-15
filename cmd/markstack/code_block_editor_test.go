@@ -17,6 +17,7 @@ import (
 )
 
 func TestMarkdownCodeFontRemainsStableAcrossEditingModes(t *testing.T) {
+	t.Cleanup(registerBundledFonts())
 	state, driver := testDriver(t)
 	state.session.Current().Replace("```go\nfirst\nsecond\n```\n\nTail\n")
 	line := func() gfx.Text {
@@ -57,8 +58,8 @@ func TestMarkdownCodeFontRemainsStableAcrossEditingModes(t *testing.T) {
 	for _, label := range driver.Snapshot().Texts {
 		if label.Value == "fiXrst" {
 			foundSource = true
-			if label.Style.MonoFace != gfx.MonoSystem {
-				t.Errorf("Markdown font leaked into Source editor: %+v", label.Style)
+			if label.Style.MonoFace != reading.Style.MonoFace {
+				t.Errorf("source and reading use different code faces: %v vs %v", label.Style.MonoFace, reading.Style.MonoFace)
 			}
 		}
 	}

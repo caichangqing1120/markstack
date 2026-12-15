@@ -756,7 +756,7 @@ func runMain() error {
 		}
 	}
 	if os.Getenv("VIVA_HEADLESS") != "1" {
-		unregisterFonts := registerBundledCodeFonts()
+		unregisterFonts := registerBundledFonts()
 		defer unregisterFonts()
 		state.wheel.enabled = true
 		state.mode = renderedMode

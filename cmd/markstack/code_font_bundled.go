@@ -1,4 +1,4 @@
-//go:build windows || linux
+//go:build darwin || windows || linux
 
 package main
 
@@ -13,43 +13,48 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-// bundledCodeFamily is the family the files in assets/fonts name.
-const bundledCodeFamily = "JetBrains Mono"
-
-func codeFace(base string) gfx.MonoFace {
+func platformCodeFace(base string) gfx.MonoFace {
 	return gfx.MonoStack(gfx.MonoFamily(base), codeFallbacks...)
 }
 
-// registerBundledCodeFonts registers JetBrains Mono for this process only (it
-// is not installed system-wide) and makes it the default code face. It runs
-// once, before the first window. The regular face sets the cell width, so a
-// bold face alone cannot replace the installed fallback.
-func registerBundledCodeFonts() func() {
+// Register both families for this process before resolving saved preferences.
+// Each family's first file is regular. A missing style must not disable the
+// other family or promote a bold face to the default.
+func registerBundledFonts() func() {
 	previous := markdownCodeFace
-	var releases []func()
-	for _, data := range assets.BundledCodeFonts() {
-		family, release, err := app.RegisterFont(data)
-		if err != nil {
-			log.Printf("bundled code font: %v", err)
-			break
-		}
-		if !strings.EqualFold(family, bundledCodeFamily) {
-			release()
-			break
-		}
-		releases = append(releases, release)
-	}
+	releases := registerFontFamily(bundledCodeFamily, assets.BundledCodeFonts())
 	if len(releases) > 0 {
-		markdownCodeFace = codeFace(bundledCodeFamily)
+		markdownCodeFace = platformCodeFace(bundledCodeFamily)
 	} else if family := firstInstalledFamily(app.FontFamilies(), installedCodeFamilies...); family != "" {
-		markdownCodeFace = codeFace(family)
+		markdownCodeFace = platformCodeFace(family)
 	}
+	releases = append(releases, registerFontFamily(openSansFamily, assets.BundledOpenSansFonts())...)
 	return func() {
 		markdownCodeFace = previous
 		for _, release := range slices.Backward(releases) {
 			release()
 		}
 	}
+}
+
+func registerFontFamily(name string, files [][]byte) []func() {
+	var releases []func()
+	for i, data := range files {
+		family, release, err := app.RegisterFont(data)
+		if err != nil {
+			log.Printf("register %s: %v", name, err)
+		} else if !strings.EqualFold(family, name) {
+			release()
+			log.Printf("expected %s, got %s", name, family)
+		} else {
+			releases = append(releases, release)
+			continue
+		}
+		if i == 0 {
+			break
+		}
+	}
+	return releases
 }
 
 func firstInstalledFamily(installed []string, candidates ...string) string {

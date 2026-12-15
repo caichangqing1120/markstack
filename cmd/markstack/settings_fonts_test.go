@@ -167,3 +167,33 @@ func TestFontPickerKeepsCaseVariantAndRestoresPointerFocus(t *testing.T) {
 		})
 	}
 }
+
+func TestRecommendedFontsRespectSlotsAndInstalledFamilies(t *testing.T) {
+	previous := enumerateFontFamilies
+	t.Cleanup(func() { enumerateFontFamilies = previous })
+	installed := []string{"Arial", "Georgia", "Consolas", "Open Sans", "JetBrains Mono", "SF Mono"}
+	enumerateFontFamilies = func() []string { return installed }
+	state := newModel()
+	state.settingsOpen = true
+	state.preferences.BodyFontFamily = "Georgia"
+	state.preferences.CodeFontFamily = "Consolas"
+	for _, tc := range []struct {
+		slot  fontSlot
+		first string
+	}{{fontBody, "Open Sans"}, {fontUI, "Open Sans"}, {fontCode, "JetBrains Mono"}} {
+		state.openFontPicker(tc.slot)
+		choices := state.settings.fontPicker.choices
+		if len(choices) != len(installed)+1 || choices[0].Family != "" || choices[1].Family != tc.first || !recommendedFont(tc.slot, tc.first) {
+			t.Errorf("slot %d recommendations = %+v", tc.slot, choices)
+		}
+		state.closeFontPicker()
+	}
+	if gfx.FontFamilyName(state.bodyFace()) != "Georgia" || gfx.MonoFamilyName(state.codeFace()) != "Consolas" {
+		t.Fatal("recommendations overrode the user's font choices")
+	}
+	installed = append(installed, "Sarasa Mono SC")
+	state.openFontPicker(fontCode)
+	if !recommendedFont(fontCode, "Sarasa Mono SC") || recommendedFont(fontCode, "Open Sans") {
+		t.Fatal("expected installed Sarasa Mono SC among the recommended code fonts")
+	}
+}

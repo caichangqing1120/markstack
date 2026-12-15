@@ -724,7 +724,7 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	codeSample := local("# 源码预览  `const mode = \"lossless\"`", "# Source sample  `const mode = \"lossless\"`")
 	codeRect := ui.Rect{X: paperRect.X + padX, Y: y, Width: innerW, Height: codeH}
 	view.canvas.RoundedBorder(codeRect, radiusSM, 1, appearance.codeBorder, appearance.codeFill)
-	codeStyle := gfx.TextStyle{Size: codeSize, Weight: gfx.WeightRegular, Color: appearance.palette.inkSecondary, Mono: true, MonoFace: state.codeFace(gfx.MonoSystem)}
+	codeStyle := gfx.TextStyle{Size: codeSize, Weight: gfx.WeightRegular, Color: appearance.palette.inkSecondary, Mono: true, MonoFace: state.codeFace()}
 	view.canvas.Label(ellipsizeStyle(view.canvas, codeSample, max(40, codeRect.Width-16), codeStyle), ui.Rect{
 		X: codeRect.X + 8, Y: codeRect.Y, Width: max(40, codeRect.Width-16), Height: codeRect.Height,
 	}, codeStyle)

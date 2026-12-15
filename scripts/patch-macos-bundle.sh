@@ -66,6 +66,11 @@ install -m 0644 "$font_license" "$app/Contents/Resources/PDF-Font-OFL.txt"
 cmp -s "$font_license" "$app/Contents/Resources/PDF-Font-OFL.txt"
 printf 'font license  %s\n' "$app/Contents/Resources/PDF-Font-OFL.txt"
 
+install -m 0644 "$root/assets/fonts/OFL.txt" "$app/Contents/Resources/Code-Font-OFL.txt"
+install -m 0644 "$root/assets/fonts/OpenSans-OFL.txt" "$app/Contents/Resources/OpenSans-OFL.txt"
+cmp -s "$root/assets/fonts/OFL.txt" "$app/Contents/Resources/Code-Font-OFL.txt"
+cmp -s "$root/assets/fonts/OpenSans-OFL.txt" "$app/Contents/Resources/OpenSans-OFL.txt"
+
 icon_license="$root/assets/lucide/LICENSE"
 install -m 0644 "$icon_license" "$app/Contents/Resources/Lucide-LICENSE.txt"
 cmp -s "$icon_license" "$app/Contents/Resources/Lucide-LICENSE.txt"

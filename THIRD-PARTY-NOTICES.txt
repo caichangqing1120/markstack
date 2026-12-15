@@ -10,7 +10,8 @@ MarkVerse MIT copyright and permission notice.
 
 Other bundled resources retain their respective notices:
 - Noto Sans SC Regular: internal/exportpdf/font/OFL.txt
-- JetBrains Mono (Windows and Linux code font): assets/fonts/OFL.txt
+- JetBrains Mono (code font): assets/fonts/OFL.txt
+- Open Sans (optional text font): assets/fonts/OpenSans-OFL.txt
 - Lucide icons: assets/lucide/LICENSE
 - SVG decoding and rasterization: assets/third-party/LICENSE.oksvg and LICENSE.rasterx
 - Extended image codecs: assets/third-party/LICENSE.x-image

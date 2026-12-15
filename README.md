@@ -21,14 +21,13 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
-## What's New in v1.2.13
+## What's New in v1.2.14
 
-- **Code typography** uses bundled JetBrains Mono on Windows and Linux for consistent spacing in code blocks.
-- **Ordered lists** count independently at each level. Press Tab with text selected to indent an item and its children together.
-- **Smooth scrolling** keeps your editing position when you scroll away and back. Typing stops the glide.
-- **Windows portable builds** include a multi-size MarkStack icon and version information in the executable.
+- **JetBrains Mono** is now the default code font across macOS, Windows and Linux, including inline code and source mode. Existing font choices take priority.
+- **Chinese text in code** uses available system fonts on the same grid as Latin characters.
+- **Open Sans** is bundled for body text and the interface. Select it in Settings → Typography & Export. The code font picker also recommends locally installed Sarasa Mono SC.
 
-See the bilingual [release notes](CHANGELOG.md#v1213) for details.
+See the bilingual [release notes](CHANGELOG.md#v1214) for details.
 
 ## Screenshots
 
@@ -182,6 +181,7 @@ MarkStack is licensed under the **[Apache License 2.0](LICENSE)**.
 
 Third-party bundled assets and dependencies remain under their respective licenses:
 - **Noto Sans SC Regular** (bundled PDF CJK font): [SIL Open Font License 1.1](internal/exportpdf/font/OFL.txt)
+- Desktop fonts under the SIL Open Font License 1.1 include [JetBrains Mono](assets/fonts/OFL.txt) and [Open Sans](assets/fonts/OpenSans-OFL.txt).
 - **Lucide Icons**: [ISC License](assets/lucide/LICENSE)
 - **MarkVerse functional icons** (adapted) and **multilingual message references**: MIT notices for [icons](assets/markverse-icons/LICENSE) and [message catalogs](internal/i18n/LICENSE.markverse). See [third-party notices](THIRD-PARTY-NOTICES.txt).
 - **Viva**, **Chroma**, **Goldmark**, **go-pdf/fpdf**, **purego**, and other Go dependencies declared in [go.mod](go.mod).

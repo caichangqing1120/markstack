@@ -15,7 +15,7 @@ function fixture(t) {
   const output = path.join(temporary, 'output with spaces');
   for (const directory of [root, bin, output]) fs.mkdirSync(directory, { recursive: true });
   for (const file of ['viva.toml', 'assets/markstack-icon.png', 'THIRD-PARTY-NOTICES.txt',
-    'internal/exportpdf/font/OFL.txt', 'assets/fonts/OFL.txt', 'assets/lucide/LICENSE', 'assets/markverse-icons/LICENSE', 'internal/i18n/LICENSE.markverse',
+    'internal/exportpdf/font/OFL.txt', 'assets/fonts/OFL.txt', 'assets/fonts/OpenSans-OFL.txt', 'assets/lucide/LICENSE', 'assets/markverse-icons/LICENSE', 'internal/i18n/LICENSE.markverse',
     ...fs.readdirSync(path.join(repository, 'assets/third-party')).map(name => `assets/third-party/${name}`),
     'scripts/build-release-package.sh', 'scripts/release-tag.sh', 'scripts/patch-macos-bundle.sh',
     'scripts/build-macos-dmg.sh', 'scripts/package-windows.sh', 'scripts/patch-windows-program.go', 'scripts/build-update-feed.sh']) {
@@ -85,7 +85,12 @@ test('signed macOS release replaces a stale DMG and signs, notarizes and staples
   const stapled = commands.findIndex(command => command[0] === 'xcrun' && command[1] === 'stapler' && command[2] === 'staple' && sameDMG(command[3]));
   const validated = commands.findIndex(command => command[0] === 'xcrun' && command[1] === 'stapler' && command[2] === 'validate' && sameDMG(command[3]));
   assert.ok(appStapled >= 0 && created > appStapled && signed > created && submitted > signed && stapled > submitted && validated > stapled, JSON.stringify(commands));
-  for (const [source, destination] of [['internal/i18n/LICENSE.markverse', 'Markverse-I18n-MIT.txt'], ['THIRD-PARTY-NOTICES.txt', 'THIRD-PARTY-NOTICES.txt']]) {
+  for (const [source, destination] of [
+    ['assets/fonts/OFL.txt', 'Code-Font-OFL.txt'],
+    ['assets/fonts/OpenSans-OFL.txt', 'OpenSans-OFL.txt'],
+    ['internal/i18n/LICENSE.markverse', 'Markverse-I18n-MIT.txt'],
+    ['THIRD-PARTY-NOTICES.txt', 'THIRD-PARTY-NOTICES.txt'],
+  ]) {
     assert.deepEqual(fs.readFileSync(path.join(app, 'Contents/Resources', destination)), fs.readFileSync(path.join(f.root, source)));
   }
 });
@@ -124,6 +129,7 @@ test('Windows releases embed the icon before signing and both packages include a
   for (const output of [f.output, path.join(f.root, 'build')]) {
     for (const [source, destination] of [
       ['assets/fonts/OFL.txt', 'Code-Font-OFL.txt'],
+      ['assets/fonts/OpenSans-OFL.txt', 'OpenSans-OFL.txt'],
       ['internal/i18n/LICENSE.markverse', 'Markverse-I18n-MIT.txt'],
       ['THIRD-PARTY-NOTICES.txt', 'THIRD-PARTY-NOTICES.txt'],
     ]) {
@@ -144,4 +150,5 @@ test('update feed ships provenance and the separate i18n license', t => {
   assert.ok(notices.includes('provenance fixture: icons and translations'));
   assert.ok(notices.includes('i18n license fixture'));
   assert.ok(notices.includes(fs.readFileSync(path.join(f.root, 'assets/fonts/OFL.txt'), 'utf8')));
+  assert.ok(notices.includes(fs.readFileSync(path.join(f.root, 'assets/fonts/OpenSans-OFL.txt'), 'utf8')));
 });

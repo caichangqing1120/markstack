@@ -212,7 +212,7 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 	x, y := textLeft, top
 	visibleOffset := 0
 	for leafIndex, leaf := range block.Leaves {
-		style := gfx.TextStyle{Size: size, Weight: gfx.WeightRegular, Color: palette.ink, Italic: leaf.Italic, Mono: leaf.Mono, Face: state.bodyFace(), MonoFace: state.codeFace(gfx.MonoSystem)}
+		style := gfx.TextStyle{Size: size, Weight: gfx.WeightRegular, Color: palette.ink, Italic: leaf.Italic, Mono: leaf.Mono, Face: state.bodyFace(), MonoFace: state.codeFace()}
 		if leaf.Mono && state.preferences.CodeSize != 0 {
 			style.Size = state.codeSize()
 		}

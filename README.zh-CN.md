@@ -21,14 +21,13 @@
 
 可直接打开仓库自带的双语长文示例体验：[examples/中文长文示例.md](examples/中文长文示例.md) ｜ [examples/long-form-sample.md](examples/long-form-sample.md)。
 
-## v1.2.13 更新
+## v1.2.14 更新
 
-- Windows 和 Linux 内置 **JetBrains Mono**，修复代码块字符间距过宽的问题。
-- **有序列表**逐级独立编号，选中条目里的文字再按 Tab 也能带着子项一起缩进。
-- 鼠标滚轮支持**平滑滚动**，滚回原段落可以接着写，打字时立即停止滚动。
-- **Windows 便携版**的 EXE 内嵌多种尺寸的 MarkStack 图标和版本信息。
+- macOS、Windows 和 Linux 的代码块、行内代码和源码模式默认使用 **JetBrains Mono**。自己选过的代码字体优先。
+- **代码中的中文**由本机字体补齐，与英文保持等宽对齐。
+- 在「设置 → 写作与导出」中可为正文和界面选择内置的 **Open Sans**。本机已安装的 Sarasa Mono SC 也会出现在代码字体推荐中。
 
-完整内容见[双语更新记录](CHANGELOG.md#v1213)。
+完整内容见[双语更新记录](CHANGELOG.md#v1214)。
 
 ## 界面预览
 
@@ -182,6 +181,7 @@ bash scripts/package-windows.sh --no-sign amd64
 
 内置资源与第三方开源依赖均遵循各自许可协议：
 - **Noto Sans SC Regular**（PDF 导出内置中文字体）：[SIL Open Font License 1.1](internal/exportpdf/font/OFL.txt)
+- 桌面端内置的 [JetBrains Mono](assets/fonts/OFL.txt) 和 [Open Sans](assets/fonts/OpenSans-OFL.txt) 遵循 SIL Open Font License 1.1。
 - **Lucide Icons**：[ISC License](assets/lucide/LICENSE)
 - **MarkVerse 功能图标**（改编）与**多语言词条参考**：分别保留[图标](assets/markverse-icons/LICENSE)和[多语言词条](internal/i18n/LICENSE.markverse)的 MIT 声明，详见[第三方声明](THIRD-PARTY-NOTICES.txt)。
 - **Viva**、**Chroma**、**Goldmark**、**go-pdf/fpdf**、**purego** 及 [go.mod](go.mod) 中声明的其他 Go 开源依赖。

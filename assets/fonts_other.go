@@ -1,6 +1,8 @@
-//go:build !windows && !linux
+//go:build !darwin && !windows && !linux
 
 package assets
 
-// BundledCodeFonts is empty on macOS, which ships a TrueType Courier.
+// Non-desktop builds use the platform's fonts.
 func BundledCodeFonts() [][]byte { return nil }
+
+func BundledOpenSansFonts() [][]byte { return nil }

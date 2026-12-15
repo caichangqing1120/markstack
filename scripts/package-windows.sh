@@ -18,6 +18,7 @@ fi
 go tool viva package --target windows --arch "$2" --format "$formats" --no-sign --out build \
     --file internal/exportpdf/font/OFL.txt=PDF-Font-OFL.txt \
     --file assets/fonts/OFL.txt=Code-Font-OFL.txt \
+    --file assets/fonts/OpenSans-OFL.txt=OpenSans-OFL.txt \
     --file assets/lucide/LICENSE=Lucide-LICENSE.txt \
     --file assets/markverse-icons/LICENSE=Markverse-Icons-MIT.txt \
     --file internal/i18n/LICENSE.markverse=Markverse-I18n-MIT.txt \

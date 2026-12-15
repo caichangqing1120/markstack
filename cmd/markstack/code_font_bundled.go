@@ -4,6 +4,7 @@ package main
 
 import (
 	"log"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -21,6 +22,11 @@ func platformCodeFace(base string) gfx.MonoFace {
 // Each family's first file is regular. A missing style must not disable the
 // other family or promote a bold face to the default.
 func registerBundledFonts() func() {
+	// Pango's default font map belongs to the calling OS thread. Keep the
+	// engine, registration and event loop on that thread through shutdown.
+	if runtime.GOOS == "linux" {
+		runtime.LockOSThread()
+	}
 	previous := markdownCodeFace
 	releases := registerFontFamily(bundledCodeFamily, assets.BundledCodeFonts())
 	if len(releases) > 0 {
@@ -33,6 +39,9 @@ func registerBundledFonts() func() {
 		markdownCodeFace = previous
 		for _, release := range slices.Backward(releases) {
 			release()
+		}
+		if runtime.GOOS == "linux" {
+			runtime.UnlockOSThread()
 		}
 	}
 }

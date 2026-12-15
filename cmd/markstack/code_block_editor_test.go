@@ -17,7 +17,6 @@ import (
 )
 
 func TestMarkdownCodeFontRemainsStableAcrossEditingModes(t *testing.T) {
-	t.Cleanup(registerBundledFonts())
 	state, driver := testDriver(t)
 	state.session.Current().Replace("```go\nfirst\nsecond\n```\n\nTail\n")
 	line := func() gfx.Text {

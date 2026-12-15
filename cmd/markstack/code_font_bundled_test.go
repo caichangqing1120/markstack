@@ -14,6 +14,14 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+// Match the desktop lifecycle. A previous driver's Pango context may outlive
+// its test, so install the fonts once before any driver creates that context.
+func TestMain(m *testing.M) {
+	release := registerBundledFonts()
+	defer release()
+	m.Run()
+}
+
 func TestBundledCodeFaceUsesJetBrainsMono(t *testing.T) {
 	if fonts := assets.BundledCodeFonts(); len(fonts) != 2 || len(fonts[0]) == 0 || len(fonts[1]) == 0 {
 		t.Fatalf("bundled code fonts missing: %d files", len(fonts))
@@ -30,7 +38,6 @@ func TestBundledCodeFaceUsesJetBrainsMono(t *testing.T) {
 	if engine == nil {
 		t.Fatal("missing native text engine")
 	}
-	t.Cleanup(registerBundledFonts())
 	if family := gfx.MonoFamilyName(markdownCodeFace); family != bundledCodeFamily {
 		t.Fatalf("registered code family = %q, want %q", family, bundledCodeFamily)
 	}

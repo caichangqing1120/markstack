@@ -255,7 +255,6 @@ func TestMarkdownTypographyRolesShareMeasuredMetrics(t *testing.T) {
 // that has to come from a fallback family: the cell width is the base face's, so
 // a fallback glyph does not change the grid.
 func TestMarkdownTypographyCodeRoleSharesCellMetrics(t *testing.T) {
-	t.Cleanup(registerBundledFonts())
 	state, driver, canvas := typographySession(t, false, 1605)
 	size := state.readingSize() - 1
 	cellWidth, cellHeight := canvas.MonoCellSize(size, markdownCodeFace)

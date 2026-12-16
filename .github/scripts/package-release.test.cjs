@@ -45,6 +45,7 @@ if (tool === 'go' && args[0] === 'tool' && args[2] === 'package') {
     fs.copyFileSync(source, path.join(output, destination));
   });
 }
+if (tool === 'go' && args.includes('./scripts/document-icon.go')) fs.writeFileSync(args.at(-1), 'icns fixture');
 if (tool === 'go' && args[1] === './scripts/zip-macos-app.go') { fs.writeFileSync(args.at(-1), 'zip fixture'); }
 if (tool === 'go' && args[0] === 'tool' && args[2] === 'feed') {
   fs.writeFileSync(path.join(option('--dir'), 'latest.json'), '{}');
@@ -75,6 +76,8 @@ test('signed macOS release replaces a stale DMG and signs, notarizes and staples
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.readFileSync(dmg, 'utf8'), 'new dmg');
   assert.match(fs.readFileSync(path.join(app, 'Contents/Info.plist'), 'utf8'), /<string>public\.folder<\/string>/);
+  assert.match(fs.readFileSync(path.join(app, 'Contents/Info.plist'), 'utf8'), /MarkdownDocument\.icns/);
+  assert.ok(fs.existsSync(path.join(app, 'Contents/Resources/MarkdownDocument.icns')));
   const commands = f.commands();
   const appStapled = commands.findIndex(command => command[0] === 'xcrun' && command[1] === 'stapler' && command[2] === 'staple' && command[3] === app);
   const created = commands.findIndex(command => command[0] === 'hdiutil' && command[1] === 'create');

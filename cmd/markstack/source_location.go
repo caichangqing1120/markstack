@@ -250,12 +250,24 @@ func (state *model) openSourceLocation() {
 	state.deferEditingFocus()
 }
 
+func (loc *sourceLocation) hasDraft() bool {
+	if loc.editor == nil {
+		return false
+	}
+	_, composing := loc.editor.Composition()
+	return composing || strings.ReplaceAll(loc.source[loc.blockStart:loc.blockEnd], "\r\n", "\n") != loc.editor.CommittedString()
+}
+
 // paintSourceLocation renders an in-place editable Block Source Drawer right inside
 // the live canvas so users can tweak raw HTML or complex syntax without mode-switching.
 func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
 	location := state.sourceLocation
 	current := state.session.Current()
 	if location == nil {
+		return
+	}
+	if state.settingsOpen || state.panels.presentation.open || state.panels.manuscriptBinder.open || state.panels.vaultGraph.open || state.panels.vaultHealth.open {
+		location.rect = ui.Rect{}
 		return
 	}
 	if current == nil || location.documentID != current.ID || location.source != current.Text() || state.mode == editMode {

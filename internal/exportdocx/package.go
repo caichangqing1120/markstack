@@ -68,11 +68,15 @@ func (doc *document) pack() ([]byte, error) {
 	if err := errors.Join(doc.body.err, doc.rels.err, numbering.err); err != nil {
 		return nil, err
 	}
+	styles := renderStyles(doc.theme)
+	if doc.reference != nil {
+		styles = doc.reference.styles
+	}
 	parts := []part{
 		{"[Content_Types].xml", []byte(contentTypes)},
 		{"_rels/.rels", []byte(packageRelationships)},
 		{"word/document.xml", doc.body.data.Bytes()},
-		{"word/styles.xml", []byte(renderStyles(doc.theme))},
+		{"word/styles.xml", []byte(styles)},
 		{"word/numbering.xml", numbering.data.Bytes()},
 		{"word/_rels/document.xml.rels", doc.rels.data.Bytes()},
 	}

@@ -35,6 +35,9 @@ func headingLevel(node *htmlnode.Node) int {
 }
 
 func (printer *pageRenderer) headingSize(level int) float64 {
+	if size := printer.headingSizes[level-1]; size > 0 {
+		return size
+	}
 	return [...]float64{24, 19, 16, 14, 12, 11}[level-1] * printer.headingScale
 }
 
@@ -44,6 +47,14 @@ func (printer *pageRenderer) headingHeight(level int) float64 {
 
 func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 	level := headingLevel(node)
+	if level == 1 && printer.breakH1 && printer.pdf.GetY() > printer.effectiveTop()+.1 {
+		printer.pdf.AddPage()
+	}
+	if color := printer.headingColors[level-1]; color != nil {
+		old, active := printer.baseColor, printer.hasBaseColor
+		printer.baseColor, printer.hasBaseColor = *color, true
+		defer func() { printer.baseColor, printer.hasBaseColor = old, active }()
+	}
 	centered := false
 	for _, attribute := range node.Attr {
 		centered = centered || attribute.Key == "class" && attribute.Val == "markstack-centered-heading"

@@ -117,24 +117,27 @@ const (
 	settingsMCP
 	settingsSync
 	settingsLabs
+	settingsExport
 )
 
 type settingsPanel struct {
-	folderMenuEnabled bool
-	localePreview     languagePreview
-	fontPicker        fontPickerState
-	section           settingsSection
-	reset             bool
-	capturing         keybindings.Action
-	shortcutsResetAll bool
-	feedback          string
-	feedbackNotice    toastState
-	scroll            float32
-	scrollbar         components.ScrollAreaGeometry
-	dragging          bool
-	thumbGrab         float32
-	search            *text.Editor
-	searchInput       app.TextInput
+	templates          templateManager
+	folderMenuEnabled  bool
+	choosingDefaultApp bool
+	localePreview      languagePreview
+	fontPicker         fontPickerState
+	section            settingsSection
+	reset              bool
+	capturing          keybindings.Action
+	shortcutsResetAll  bool
+	feedback           string
+	feedbackNotice     toastState
+	scroll             float32
+	scrollbar          components.ScrollAreaGeometry
+	dragging           bool
+	thumbGrab          float32
+	search             *text.Editor
+	searchInput        app.TextInput
 }
 
 func (panel *settingsPanel) ensureSearch() {
@@ -330,6 +333,14 @@ func (state *model) openSettings() {
 }
 
 func (state *model) openSettingsSection(section settingsSection) {
+	if loc := state.sourceLocation; loc != nil {
+		// An unmodified drawer may close. Keep a local draft or marked
+		// text available when the user returns to this document.
+		loc.rect = ui.Rect{}
+		if !loc.hasDraft() {
+			state.sourceLocation = nil
+		}
+	}
 	state.aiCtrl().closeAISwitcher(false)
 	dismissOtherPopoversForFileContext(state)
 	dismissFileContextMenu(state)
@@ -351,7 +362,10 @@ func (state *model) selectSettingsSection(section settingsSection) {
 	if fontPickerOpen {
 		state.focusRequest = gfx.ID{}
 	}
-	state.settings = settingsPanel{section: section}
+	state.settings = settingsPanel{section: section, choosingDefaultApp: state.settings.choosingDefaultApp}
+	if section == settingsExport {
+		state.settings.templates.format = "docx"
+	}
 	if section == settingsGeneral && canConfigureFolderMenu() {
 		state.settings.folderMenuEnabled = folderMenuEnabled()
 	}
@@ -502,6 +516,7 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	tabs := []settingsTabSpec{
 		{settingsGeneral, 0, settingsGeneralID, icons.Settings2, local("外观与通用", "General"), local("全工作台日夜配色主题、界面语言与顶栏标签行为", "Whole-workbench appearance, paired themes, language, and titlebar behavior")},
 		{settingsWriting, 0, settingsWritingID, icons.Pencil, local("写作与导出", "Typography & Export"), local("正文字体与实时排版预览、格式栏开关、PDF 导出与富文本复制", "Body font, live specimen, formatting toolbar, PDF export & rich copy")},
+		{settingsExport, 0, settingsExportID, icons.FileDown, templateText(state, "title"), templateText(state, "intro")},
 		{settingsShortcuts, 0, settingsShortcutsID, icons.Keyboard, local("快捷键", "Shortcuts"), local("为写作、格式与命令面板定制高效键位", "Customize tactile keyboard shortcuts for writing and commands")},
 		{settingsImageHost, 1, settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Upload"), local("管理本地 assets/ 保存，或配置自定义 HTTP / S3 对象存储自动上传", "Save images locally in assets/ or auto-upload to HTTP / S3 storage")},
 		{settingsSync, 1, settingsSyncID, icons.RefreshCw, local("备份与同步", "Vault & Sync"), local("端到端 AES-256-GCM 本地加密保险库与多端云同步", "End-to-end encrypted vault backups and multi-device sync")},
@@ -667,6 +682,8 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		view.paintGeneral(content)
 	case settingsWriting:
 		view.paintWriting(content)
+	case settingsExport:
+		view.paintTemplates(content)
 	case settingsShortcuts:
 		view.paintShortcuts(content)
 	case settingsImageHost:
@@ -731,6 +748,17 @@ func (state *model) dismissSettings() {
 		return
 	}
 	state.cancelLanguagePreview()
+	if m := &state.settings.templates; m.fields != nil && !state.settings.reset {
+		if m.composing() {
+			return
+		}
+		state.settings.templates = templateManager{format: m.format}
+		state.settings.feedback = ""
+		state.settings.scroll = 0
+		state.focusRequest = settingsExportID
+		state.invalidator.Invalidate()
+		return
+	}
 	if state.sync.form != nil && state.sync.form.generatedPassphrase != "" {
 		state.sync.form.generatedPassphrase = ""
 		return

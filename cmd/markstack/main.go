@@ -393,6 +393,9 @@ func newConfig(state *model) app.Config {
 			if state.settings.section == settingsSync && state.sync.form != nil {
 				return state.sync.form.fields[context.ID]
 			}
+			if state.settings.section == settingsExport {
+				return state.settings.templates.fields[context.ID]
+			}
 			if (state.settings.section == settingsAI || state.settings.section == settingsMCP) && state.ai.form != nil {
 				return state.ai.form.fields[context.ID]
 			}

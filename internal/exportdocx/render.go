@@ -38,10 +38,12 @@ type document struct {
 	drawingID, relationID int
 	markdown              bool
 	theme                 *exporthtml.ThemeSnapshot
+	reference             *reference
 }
 
 type Options struct {
-	Theme *exporthtml.ThemeSnapshot
+	Theme     *exporthtml.ThemeSnapshot
+	Reference []byte
 }
 
 func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
@@ -83,6 +85,12 @@ func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), ve
 		root.AppendChild(node)
 	}
 	doc := document{loadImage: loadImage, images: make(map[string]picture), vectors: vectors, vectorPics: make(map[int]picture), links: make(map[string]int), headingByNode: make(map[*html.Node]*docxHeading), markdown: markdown, theme: copyTheme(opts.Theme)}
+	if opts.Reference != nil {
+		doc.reference, err = readReference(opts.Reference, renderStyles(doc.theme))
+		if err != nil {
+			return nil, err
+		}
+	}
 	doc.indexHeadings(root)
 	doc.body.write(xml.Header + `<w:document xmlns:w="` + wordNS + `" xmlns:r="` + relsNS + `" xmlns:wp="` + drawingNS + `wordprocessingDrawing" xmlns:a="` + drawingNS + `main" xmlns:pic="` + drawingNS + `picture">`)
 	if doc.theme != nil {
@@ -93,9 +101,17 @@ func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), ve
 	doc.relationship("styles", "styles.xml", false)
 	doc.relationship("numbering", "numbering.xml", false)
 	width := themedColumnWidth(doc.theme)
+	if ref := doc.reference; ref != nil {
+		width = ref.pageW - ref.left - ref.right - ref.gutter
+	}
 	doc.blocks(root, blockContext{width: width})
-	margin := (11906 - width) / 2
-	fmt.Fprintf(&doc.body, `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="%d" w:bottom="1440" w:left="%d" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`, margin, margin)
+	if doc.reference != nil {
+		doc.reference.writeSection(&doc.body)
+	} else {
+		margin := (11906 - width) / 2
+		fmt.Fprintf(&doc.body, `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="%d" w:bottom="1440" w:left="%d" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`, margin, margin)
+	}
+	doc.body.write("</w:body></w:document>")
 	doc.rels.write(`</Relationships>`)
 	return doc.pack()
 }
@@ -128,11 +144,22 @@ func (doc *document) startParagraph(ctx blockContext, style string, rule bool) *
 	if style == "" && ctx.quote {
 		style = "Quote"
 	}
+	if ref := doc.reference; ref != nil {
+		key := style
+		if key == "" {
+			key = "Normal"
+		}
+		if id := ref.paragraphs[key]; id != "" {
+			style = id
+		}
+	}
 	indent := 0
 	if style != "" || ctx.list != nil || rule || ctx.alert != "" || ctx.centered || ctx.imageAlign != "" {
 		doc.body.write(`<w:p><w:pPr>`)
 		if style != "" {
-			fmt.Fprintf(&doc.body, `<w:pStyle w:val="%s"/>`, style)
+			doc.body.write(`<w:pStyle w:val="`)
+			doc.body.escape(style)
+			doc.body.write(`"/>`)
 		}
 		if ctx.imageAlign != "" {
 			fmt.Fprintf(&doc.body, `<w:jc w:val="%s"/>`, ctx.imageAlign)

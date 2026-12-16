@@ -16,7 +16,9 @@ import (
 	"markstack/internal/keybindings"
 )
 
-const maxPreferencesBytes = 16 << 10
+// Template profiles can include reusable HTML fragments. Local reference
+// documents and stylesheets are stored by path, outside this limit.
+const maxPreferencesBytes = 512 << 10
 
 const (
 	MinFontSize               = 12
@@ -44,6 +46,7 @@ var (
 )
 
 type Preferences struct {
+	ExportTemplates          *ExportLibrary        `json:"exportTemplates,omitempty"`
 	Version                  int                   `json:"version"`
 	Dark                     bool                  `json:"dark"`
 	AppearanceMode           string                `json:"appearanceMode,omitempty"`
@@ -361,6 +364,9 @@ func readPreferences(root *os.Root, name string) (Preferences, error) {
 }
 
 func validPreferences(state Preferences) bool {
+	if !state.ExportTemplates.valid() {
+		return false
+	}
 	return (state.Version >= 1 && state.Version <= CurrentPreferencesVersion) && validFontSize(state.SourceSize) && validFontSize(state.ReadingSize) &&
 		(state.AppearanceMode == "" || state.AppearanceMode == "light" || state.AppearanceMode == "dark" || state.AppearanceMode == "system") &&
 		validReadingTheme(state.ReadingTheme) &&

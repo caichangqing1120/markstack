@@ -109,6 +109,11 @@ func runDocumentExport(state *model, pick func(app.SaveFileOptions) (string, err
 			return
 		}
 	}
+	if err := checkTemplateOutput(state, path); err != nil {
+		state.message = err.Error()
+		showFeedback(state, feedbackError, state.message, state.message)
+		return
+	}
 	if err := spec.write(path, data); err != nil {
 		errText := err.Error()
 		if errors.Is(err, workspace.ErrConflict) {

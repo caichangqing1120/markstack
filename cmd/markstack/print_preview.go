@@ -47,6 +47,11 @@ func printPreviewWithOpener(state *model, opener func(string) error) {
 	options, _ := buildPDFExportOptions(state.preferences, current.Title, !state.preferences.HidePDFTOC, state.preferences.PDFHeader, state.preferences.PDFFooter, state.preferences.PDFPreset)
 	// Printing always uses publication paper and fonts, independently of screen appearance.
 	options.Theme = nil
+	options.Template, err = loadPDFTemplate(state.preferences.ExportTemplates.Set("pdf").Current())
+	if err != nil {
+		showFeedback(state, feedbackError, err.Error(), err.Error())
+		return
+	}
 	render := exportpdf.RenderMarkdownWithOptions
 	if current.Kind == workspace.RichHTMLKind {
 		render = exportpdf.RenderRichHTMLWithOptions

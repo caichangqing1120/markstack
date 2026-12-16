@@ -207,6 +207,8 @@ func (view settingsView) groupHeight(rows, subRows int) float32 {
 func (view settingsView) contentHeight() float32 {
 	const bottomPad = float32(20)
 	switch view.state.settings.section {
+	case settingsExport:
+		return view.templateHeight() + bottomPad
 	case settingsWriting:
 		return view.groupHeight(8, 2) + view.groupGap() +
 			view.headingH() + view.typographyPreviewH() + view.groupGap() +

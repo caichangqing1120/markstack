@@ -38,7 +38,7 @@ function fixture(context) {
   const stock = path.join(temporary, 'stock');
   const bin = path.join(temporary, 'bin');
   for (const directory of [root, stock, bin]) fs.mkdirSync(directory, { recursive: true });
-  for (const file of [...noticeFiles, 'THIRD-PARTY-NOTICES.txt', 'viva.toml', 'assets/markstack-icon.png', 'scripts/package-linux.sh', 'scripts/package-appimage.sh',
+  for (const file of [...noticeFiles, 'THIRD-PARTY-NOTICES.txt', 'viva.toml', 'assets/markstack-icon.png', 'internal/documenticon/markdown.svg', 'scripts/package-linux.sh', 'scripts/package-appimage.sh',
     'scripts/build-release-package.sh', 'scripts/release-tag.sh', 'scripts/patch-linux-package.go']) {
     if (!fs.existsSync(path.join(repository, file))) continue;
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -102,6 +102,14 @@ function verifyDeb(file, fixture) {
   const extracted = fs.mkdtempSync(path.join(fixture.temporary, 'read-deb-'));
   for (const member of ['control', 'data']) {
     const bytes = command('ar', ['p', file, `${member}.tar.gz`], { encoding: null }).stdout;
+    if (member === 'data') {
+      const entries = command('tar', ['-tzf', '-'], { input: bytes }).stdout.split('\n').map(name => name.replace(/^\.\//, ''));
+      for (const file of ['usr/share/doc/markstack/copyright', 'usr/share/icons/hicolor/scalable/mimetypes/text-markdown.svg']) {
+        const dir = path.posix.dirname(file) + '/';
+        assert.ok(entries.includes(dir) && entries.indexOf(dir) < entries.indexOf(file), dir);
+        assert.equal(entries.filter(name => name === dir).length, 1);
+      }
+    }
     const target = path.join(extracted, member);
     fs.mkdirSync(target);
     command('tar', ['-xzf', '-', '-C', target], { input: bytes });
@@ -110,16 +118,20 @@ function verifyDeb(file, fixture) {
   assert.deepEqual(read('usr/bin/markstack'), program);
   assert.equal(fs.statSync(path.join(extracted, 'data/usr/bin/markstack')).mode & 0o777, 0o755);
   assert.equal(fs.readlinkSync(path.join(extracted, 'data/usr/bin/editor-link')), 'markstack');
+  const icon = fs.readFileSync(path.join(fixture.root, 'internal/documenticon/markdown.svg'));
+  for (const mime of ['text-markdown', 'text-x-markdown']) {
+    assert.deepEqual(read('usr/share/icons/hicolor/scalable/mimetypes/' + mime + '.svg'), icon);
+  }
   const notice = read('usr/share/doc/markstack/copyright');
   assert.ok(notice.includes(fs.readFileSync(path.join(fixture.root, 'THIRD-PARTY-NOTICES.txt'))));
   for (const source of noticeFiles) assert.ok(notice.includes(fs.readFileSync(path.join(fixture.root, source))), source);
-  assert.equal(fs.readFileSync(path.join(extracted, 'control/control'), 'utf8'), control.replace('Installed-Size: 1', `Installed-Size: ${1 + Math.ceil(notice.length / 1024)}`));
+  assert.equal(fs.readFileSync(path.join(extracted, 'control/control'), 'utf8'), control.replace('Installed-Size: 1', `Installed-Size: ${1 + Math.ceil(notice.length / 1024) + 2 * Math.ceil(icon.length / 1024)}`));
   const sums = fs.readFileSync(path.join(extracted, 'control/md5sums'), 'utf8').trim().split('\n');
   for (const line of sums) {
     const [sum, name] = line.split('  ');
     assert.equal(checksum(read(name)), sum, name);
   }
-  assert.equal(sums.length, 3);
+  assert.equal(sums.length, 5);
   const desktop = read('usr/share/applications/app.markstack.desktop').toString();
   assert.match(desktop, /^Exec=markstack %U$/m);
   assert.match(desktop, /^MimeType=text\/markdown;/m);
@@ -134,6 +146,8 @@ test('Linux formal tar.gz and deb each carry all licenses without changing execu
   const output = path.join(f.root, 'release');
   verifyDeb(path.join(output, packageName), f);
   const extracted = path.join(f.temporary, 'read-tar');
+  const entries = command('tar', ['-tzf', path.join(output, archiveName)]).stdout.split('\n');
+  assert.ok(entries.includes(archiveName.slice(0, -7) + '/share/icons/hicolor/scalable/mimetypes/'));
   fs.mkdirSync(extracted);
   command('tar', ['-xzf', path.join(output, archiveName), '-C', extracted]);
   const root = path.join(extracted, archiveName.slice(0, -7));
@@ -183,6 +197,7 @@ test('AppImage staging includes every bundled license and the MarkVerse provenan
   command('/bin/bash', [path.join(f.root, 'scripts/package-appimage.sh'), '--stage-only', 'arm64', '0.1.0', output], { env: f.env });
   const appDir = path.join(output, 'MarkStack-0.1.0-linux-arm64.AppDir');
   assert.doesNotMatch(fs.readFileSync(path.join(appDir, 'markstack.desktop'), 'utf8'), /^MimeType=.*inode\/directory;/m);
+  assert.deepEqual(fs.readFileSync(path.join(appDir, 'usr/share/icons/hicolor/scalable/mimetypes/text-markdown.svg')), fs.readFileSync(path.join(f.root, 'internal/documenticon/markdown.svg')));
   const docs = path.join(appDir, 'usr/share/doc/markstack');
   for (const [source, destination] of [
     ['assets/fonts/OFL.txt', 'Code-Font-OFL.txt'],

@@ -161,7 +161,12 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 	}
 
 	if asDOCX {
-		data, err := exportdocx.RenderMarkdown(compiled, state.loadWorkspaceRootAsset)
+		ref, err := loadWordTemplate(state.preferences.ExportTemplates.Set("docx").Current())
+		if err != nil {
+			state.panels.manuscriptBinder.status = err.Error()
+			return err
+		}
+		data, err := exportdocx.RenderMarkdownWithOptions(compiled, state.loadWorkspaceRootAsset, exportdocx.Options{Reference: ref})
 		if err != nil {
 			state.panels.manuscriptBinder.status = err.Error()
 			return err
@@ -175,6 +180,10 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		if err := checkTemplateOutput(state, outPath); err != nil {
+			state.panels.manuscriptBinder.status = err.Error()
 			return err
 		}
 		if err := workspace.WriteExportDOCX(outPath, data); err != nil {
@@ -194,6 +203,11 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 		return err
 	}
 	pdfOpts, _ := buildPDFExportOptions(state.preferences, bookTitle, true, state.preferences.PDFHeader, true, state.preferences.PDFPreset)
+	pdfOpts.Template, err = loadPDFTemplate(state.preferences.ExportTemplates.Set("pdf").Current())
+	if err != nil {
+		state.panels.manuscriptBinder.status = err.Error()
+		return err
+	}
 	data, err := exportpdf.RenderMarkdownWithOptions(compiled, state.loadWorkspaceRootAsset, font, pdfOpts)
 	if err != nil {
 		state.panels.manuscriptBinder.status = err.Error()
@@ -208,6 +222,10 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	if err := checkTemplateOutput(state, outPath); err != nil {
+		state.panels.manuscriptBinder.status = err.Error()
 		return err
 	}
 	if err := workspace.WriteExportPDF(outPath, data); err != nil {

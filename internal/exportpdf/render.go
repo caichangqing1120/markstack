@@ -61,6 +61,7 @@ func RenderRichHTMLWithOptions(source []byte, loadImage func(string) ([]byte, er
 
 type pageRenderer struct {
 	pdfLayout
+	printStyle
 	pdf              *fpdf.Fpdf
 	bodyFont         string
 	activeFont       string
@@ -219,6 +220,13 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	if main == nil {
 		return nil, errors.New("sanitized HTML has no main element")
 	}
+	if options.Template.ExtraHTML != "" {
+		extra, err := exporthtml.ExtraContent(options.Template.ExtraHTML, options.Title)
+		if err != nil {
+			return nil, err
+		}
+		main.AppendChild(extra)
+	}
 	normalizePDFBundledFontGlyphs(document)
 	if options.FallbackEmoji {
 		options.Title = replacePDFEmojis(options.Title)
@@ -268,6 +276,13 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 			printer.margin = max(printer.margin, (pageWidth-column*.2646)/2)
 		}
 	}
+	if err := printer.applyCSS(options.Template.CSS); err != nil {
+		return nil, err
+	}
+	printer.breakH1 = printer.breakH1 || options.Template.BreakH1
+	if err := options.Template.validateRunningText(options.Title); err != nil {
+		return nil, err
+	}
 	pdf.SetMargins(printer.margin, printer.effectiveTop(), printer.margin)
 	pdf.SetAutoPageBreak(true, printer.effectiveBottom())
 	pdfTitle := strings.Join(strings.Fields(strings.ToValidUTF8(options.Title, "\uFFFD")), " ")
@@ -279,6 +294,9 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	}
 	pdf.SetTitle(encodePDFUTF16BE(pdfTitle), false)
 	pdf.SetCreator("MarkStack", true)
+	if options.Template.Author != "" {
+		pdf.SetAuthor(encodePDFUTF16BE(options.Template.Author), false)
+	}
 	if err := callPDF("PDF TrueType 字体载入失败", func() error {
 		pdf.AddUTF8FontFromBytes("Unicode", "", font)
 		if useSerif {

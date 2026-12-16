@@ -21,6 +21,7 @@ func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string,
 		composingMsg:   state.local("请先完成输入法组合，再导出 DOCX", "Finish IME composition before exporting DOCX"),
 		dialogTitle:    state.local("导出 DOCX", "Export DOCX"),
 		defaultExt:     "docx",
+		toastRenderErr: true,
 		nameSuffix:     ".docx",
 		successPrefix:  state.local("已导出 DOCX: ", "Exported DOCX: "),
 		toastZH:        "已导出 DOCX",
@@ -30,7 +31,11 @@ func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string,
 			if current.Kind == workspace.RichHTMLKind {
 				render = exportdocx.RenderRichHTMLWithOptions
 			}
-			data, err := render(source, loadImage, exportdocx.Options{Theme: exportThemeSnapshot(state)})
+			ref, err := loadWordTemplate(state.preferences.ExportTemplates.Set("docx").Current())
+			if err != nil {
+				return nil, "", err
+			}
+			data, err := render(source, loadImage, exportdocx.Options{Theme: exportThemeSnapshot(state), Reference: ref})
 			return data, "", err
 		},
 		write: workspace.WriteExportDOCX,

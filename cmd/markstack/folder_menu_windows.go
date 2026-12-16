@@ -158,8 +158,12 @@ func setFolderMenu(enabled bool, label string) error {
 	if err := updateFolderMenu(registry.CURRENT_USER, explorerFolderVerbs, exe, label, enabled); err != nil {
 		return err
 	}
+	notifyWindowsFileAssociations()
+	return nil
+}
+
+func notifyWindowsFileAssociations() {
 	// SHCNE_ASSOCCHANGED makes Explorer refresh its per-user shell verbs.
 	notify := windows.NewLazySystemDLL("shell32.dll").NewProc("SHChangeNotify")
 	notify.Call(0x08000000, 0, 0, 0)
-	return nil
 }

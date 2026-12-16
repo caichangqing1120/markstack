@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -126,7 +127,10 @@ func (view settingsView) mcpExternalFormHeight() float32 {
 // =============================================================================
 
 func (view settingsView) paintInputAt(area ui.Rect, id gfx.ID, label, placeholder string, secure bool, multiline bool) {
-	input := view.state.ai.form.fields[id]
+	view.paintTextField(area, id, view.state.ai.form.fields[id], label, placeholder, secure, multiline)
+}
+
+func (view settingsView) paintTextField(area ui.Rect, id gfx.ID, input *app.TextInput, label, placeholder string, secure bool, multiline bool) {
 	if input == nil {
 		return
 	}

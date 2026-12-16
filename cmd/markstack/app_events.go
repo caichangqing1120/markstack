@@ -267,7 +267,7 @@ func (r eventRouter) dispatchCodeBlockKey(event gfx.KeyEvent) (gfx.EventResult, 
 
 func (r eventRouter) dispatchBlockDrawerKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	s := r.state
-	if event.Target != blockDrawerInputID || s.sourceLocation == nil {
+	if event.Target != blockDrawerInputID || s.sourceLocation == nil || s.sourceLocation.rect.Width == 0 {
 		return gfx.EventResult{}, false
 	}
 	if event.Key == gfx.KeyEscape && !event.Release {

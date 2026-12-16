@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -226,7 +227,39 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 				state.settings.feedback = ""
 			}
 		}
+		caption := i18n.Text(state.effectiveLocale(), "ui.default.markdown.choose")
+		if runtime.GOOS == "linux" {
+			caption = i18n.Text(state.effectiveLocale(), "ui.default.markdown.apply")
+		}
+		label = i18n.Text(state.effectiveLocale(), "ui.default.markdown.editor")
+		view.buttonVariant(controlTree.ID(page, "markdown-default-editor"), caption, icons.ExternalLink, view.row(card, 3, label, actionW), btnSecondary, !state.settings.choosingDefaultApp, state.chooseDefaultEditor)
 	}
+}
+
+func (state *model) chooseDefaultEditor() {
+	if state.settings.choosingDefaultApp {
+		return
+	}
+	state.settings.choosingDefaultApp = true
+	state.settings.feedback = ""
+	state.invalidator.Invalidate()
+	go func() {
+		err := chooseMarkdownDefault()
+		_ = state.dispatchUIAsync(context.Background(), func() {
+			state.settings.choosingDefaultApp = false
+			if !state.settingsOpen || state.settings.section != settingsGeneral {
+				return
+			}
+			locale := state.effectiveLocale()
+			if err != nil {
+				state.settings.feedback = i18n.Text(locale, "ui.association.failed") + err.Error()
+			} else if runtime.GOOS == "linux" {
+				state.settings.feedback = i18n.Text(locale, "ui.default.markdown.applied")
+			} else {
+				state.settings.feedback = i18n.Text(locale, "ui.default.markdown.settings")
+			}
+		})
+	}()
 }
 
 func canConfigureFolderMenu() bool {
@@ -235,7 +268,7 @@ func canConfigureFolderMenu() bool {
 
 func integrationRows() int {
 	if canConfigureFolderMenu() {
-		return 3
+		return 4
 	}
 	return 2
 }
@@ -937,6 +970,7 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 		{settingsWriting, "自动保存 / 打字机 / 专注模式", "Auto-save / Typewriter / Focus Mode", "autosave typewriter focus 保存 打字机 专注"},
 		{settingsWriting, "PDF 导出与目录", "PDF Export & TOC", "pdf header footer toc academic emoji 页眉 页脚 目录 表情"},
 		{settingsWriting, "导出外观与字体", "Export Appearance & Fonts", "export theme print html pdf docx png font 导出 主题 打印 字体"},
+		{settingsExport, "导出模板", "Export Templates", "docx word office html css pdf template 导出 模板 样式 页眉 页脚 分页 默认"},
 		{settingsWriting, "今日日记模板（自定义变量）", "Daily Note Template (Custom Variables)", "daily note template 日记 模板 date weekday 变量"},
 		{settingsShortcuts, "自定义键盘快捷键", "Customize Keyboard Shortcuts", "shortcut keybinding keymap 快捷键 键位"},
 		{settingsImageHost, "图片上传（本地 / 自定义 HTTP / S3）", "Image Upload (Local / HTTP / S3)", "image s3 http oss r2 minio 图床 上传"},

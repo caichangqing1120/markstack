@@ -46,19 +46,31 @@ func (doc *document) table(table *html.Node, ctx blockContext) {
 	}
 	out := &doc.body
 	width := ctx.imageWidth()
-	fmt.Fprintf(out, `<w:tbl><w:tblPr><w:tblW w:w="%d" w:type="dxa"/>`, width)
+	custom := doc.reference != nil && doc.reference.table != ""
+	out.write(`<w:tbl><w:tblPr>`)
+	if custom {
+		out.write(`<w:tblStyle w:val="`)
+		out.escape(doc.reference.table)
+		out.write(`"/>`)
+	}
+	fmt.Fprintf(out, `<w:tblW w:w="%d" w:type="dxa"/>`, width)
 	if indent := ctx.width - width; indent > 0 {
 		fmt.Fprintf(out, `<w:tblInd w:w="%d" w:type="dxa"/>`, indent)
 	}
-	out.write(`<w:tblBorders>`)
-	for _, edge := range []string{"top", "left", "bottom", "right", "insideH", "insideV"} {
-		fmt.Fprintf(out, `<w:%s w:val="single" w:sz="4" w:color="%s"/>`, edge, doc.ruleColor("DCE2E6"))
+	if custom {
+		out.write(`<w:tblLook w:val="04A0" w:firstRow="1" w:firstColumn="1" w:noVBand="1"/>`)
+	} else {
+		out.write(`<w:tblBorders>`)
+		for _, edge := range []string{"top", "left", "bottom", "right", "insideH", "insideV"} {
+			fmt.Fprintf(out, `<w:%s w:val="single" w:sz="4" w:color="%s"/>`, edge, doc.ruleColor("DCE2E6"))
+		}
+		out.write(`</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar>`)
+		for _, edge := range []string{"top", "left", "bottom", "right"} {
+			fmt.Fprintf(out, `<w:%s w:w="%d" w:type="dxa"/>`, edge, cellMargin)
+		}
+		out.write(`</w:tblCellMar>`)
 	}
-	out.write(`</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar>`)
-	for _, edge := range []string{"top", "left", "bottom", "right"} {
-		fmt.Fprintf(out, `<w:%s w:w="%d" w:type="dxa"/>`, edge, cellMargin)
-	}
-	out.write(`</w:tblCellMar></w:tblPr><w:tblGrid>`)
+	out.write(`</w:tblPr><w:tblGrid>`)
 	columnWidth := func(column int) int { return (column+1)*width/columns - column*width/columns }
 	for column := range columns {
 		fmt.Fprintf(out, `<w:gridCol w:w="%d"/>`, columnWidth(column))
@@ -75,7 +87,7 @@ func (doc *document) table(table *html.Node, ctx blockContext) {
 			}
 			cellWidth := columnWidth(column)
 			fmt.Fprintf(out, `<w:tc><w:tcPr><w:tcW w:w="%d" w:type="dxa"/>`, cellWidth)
-			if item.header || column < len(item.cells) && item.cells[column].DataAtom == atom.Th {
+			if !custom && (item.header || column < len(item.cells) && item.cells[column].DataAtom == atom.Th) {
 				if doc.theme != nil {
 					out.write(shadeXML(doc.theme.TableHead))
 				} else {

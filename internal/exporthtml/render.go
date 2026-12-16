@@ -116,6 +116,7 @@ type sanitizer struct {
 }
 
 type Options struct {
+	Template         PageTemplate
 	BodyFont         string
 	CJKVisualSpacing bool
 	PunctCompression string // "", "all", "edges", "off"
@@ -251,6 +252,13 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 		}
 	}
 	title := extractHTMLTitle(headings)
+	var templateCSS string
+	if !pdf && len(opts) > 0 && opts[0].Template != (PageTemplate{}) {
+		clean, templateCSS, err = opts[0].Template.apply(clean, title)
+		if err != nil {
+			return nil, err
+		}
+	}
 	htmlLang := "zh-CN"
 	if len(opts) > 0 && opts[0].Language == "en" {
 		htmlLang = "en"
@@ -273,6 +281,7 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 	} else {
 		output.WriteString(cjkTypographyCSS("all"))
 	}
+	output.WriteString(templateCSS)
 	output.WriteString(printPaperCSS)
 	if !pdf && len(headings) > 0 {
 		output.WriteString(`</style></head><body class="has-outline">`)

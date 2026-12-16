@@ -46,6 +46,7 @@ install -d -m 0755 \
     "${appdir}/usr/bin" \
     "${appdir}/usr/share/applications" \
     "${appdir}/usr/share/icons/hicolor/1024x1024/apps" \
+    "${appdir}/usr/share/icons/hicolor/scalable/mimetypes" \
     "${appdir}/usr/share/doc/markstack"
 
 commit="$(git rev-parse HEAD 2>/dev/null || printf 'unknown')"
@@ -75,6 +76,9 @@ MimeType=text/markdown;text/x-markdown;text/csv;text/tab-separated-values;text/p
 StartupWMClass=markstack
 EOF
 install -m 0644 "${appdir}/markstack.desktop" "${appdir}/usr/share/applications/markstack.desktop"
+for mime in text-markdown text-x-markdown; do
+    install -m 0644 "${root}/internal/documenticon/markdown.svg" "${appdir}/usr/share/icons/hicolor/scalable/mimetypes/${mime}.svg"
+done
 install -m 0644 "${root}/assets/markstack-icon.png" "${appdir}/markstack.png"
 install -m 0644 "${root}/assets/markstack-icon.png" "${appdir}/usr/share/icons/hicolor/1024x1024/apps/markstack.png"
 install -m 0644 "${root}/internal/exportpdf/font/OFL.txt" "${appdir}/usr/share/doc/markstack/PDF-Font-OFL.txt"

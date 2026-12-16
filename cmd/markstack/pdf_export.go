@@ -26,6 +26,7 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 		composingMsg:   state.local("请先完成输入法组合，再导出 PDF", "Finish IME composition before exporting PDF"),
 		dialogTitle:    state.local("导出 PDF", "Export PDF"),
 		defaultExt:     "pdf",
+		toastRenderErr: true,
 		nameSuffix:     ".pdf",
 		successPrefix:  state.local("已导出 PDF: ", "Exported PDF: "),
 		toastZH:        "已导出 PDF",
@@ -44,6 +45,10 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 				state.preferences.PDFPreset,
 			)
 			options.Theme = exportThemeSnapshot(state)
+			options.Template, err = loadPDFTemplate(state.preferences.ExportTemplates.Set("pdf").Current())
+			if err != nil {
+				return nil, "", err
+			}
 			var data []byte
 			if current.Kind == workspace.RichHTMLKind {
 				data, err = exportpdf.RenderRichHTMLWithOptions(source, loadImage, font, options)

@@ -21,12 +21,18 @@ func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string,
 		composingMsg:   state.local("请先完成输入法组合，再导出 HTML", "Finish IME composition before exporting HTML"),
 		dialogTitle:    state.local("导出 HTML", "Export HTML"),
 		defaultExt:     "html",
+		toastRenderErr: true,
 		nameSuffix:     ".html",
 		successPrefix:  state.local("已导出 HTML: ", "Exported HTML: "),
 		toastZH:        "已导出 HTML",
 		toastEN:        "Exported HTML",
 		render: func(current *session.Document, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
 			opts := htmlOutputOptions(state)
+			template, loadErr := loadHTMLTemplate(state.preferences.ExportTemplates.Set("html").Current())
+			if loadErr != nil {
+				return nil, "", loadErr
+			}
+			opts.Template = template
 			var (
 				data []byte
 				err  error

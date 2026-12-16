@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	htmlnode "golang.org/x/net/html"
 
@@ -12,6 +13,7 @@ import (
 )
 
 type Options struct {
+	Template          PageTemplate
 	Title             string
 	Header            bool
 	FooterPageNumbers bool
@@ -81,23 +83,11 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 		}
 		return value
 	}, options.Title)), " ")
-	pdf.SetHeaderFunc(func() {
-		if printer.theme != nil {
-			pdf.SetFillColor(rgb(printer.theme.Paper))
-			pdf.Rect(0, 0, pageWidth, pageHeight, "F")
-		}
-		if !options.Header || title == "" || pdf.PageNo() == 1 {
-			return
-		}
-		pdf.SetFont("Unicode", "", 9)
-		printer.activeFont = ""
-		pdf.SetTextColor(printer.outputColor("muted", 0x636e75))
-		pdf.Text(printer.margin, printer.margin/2, printer.fitHeader(title))
-	})
-	if options.FooterPageNumbers {
-		alias := "{nb}"
+	tpl := options.Template
+	alias := "{nb}"
+	if options.FooterPageNumbers || tpl.Header != "" || tpl.Footer != "" {
 		// fpdf replaces aliases throughout every page stream, not just in the footer.
-		if bytes.Contains(source, []byte(alias)) || strings.Contains(options.Title, alias) || strings.Contains(visible(main), alias) {
+		if bytes.Contains(source, []byte(alias)) || strings.Contains(options.Title+tpl.Header+tpl.Footer+tpl.Author, alias) || strings.Contains(visible(main), alias) {
 			alias = "{nb:" + rand.Text() + "}"
 		} else {
 			for _, vector := range vectors {
@@ -108,28 +98,60 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 			}
 		}
 		pdf.AliasNbPages(alias)
+	}
+	pdf.SetHeaderFunc(func() {
+		if paper := printer.paper; paper != nil {
+			pdf.SetFillColor(int(paper[0]), int(paper[1]), int(paper[2]))
+			pdf.Rect(0, 0, pageWidth, pageHeight, "F")
+		} else if printer.theme != nil {
+			pdf.SetFillColor(rgb(printer.theme.Paper))
+			pdf.Rect(0, 0, pageWidth, pageHeight, "F")
+		}
+		running := title
+		if tpl.Header != "" {
+			running = tpl.expand(tpl.Header, title, pdf.PageNo(), alias)
+		} else if !options.Header || title == "" || pdf.PageNo() == 1 {
+			return
+		}
+		pdf.SetFont("Unicode", "", 9)
+		printer.activeFont = ""
+		pdf.SetTextColor(printer.outputColor("muted", 0x636e75))
+		pdf.Text(printer.margin, printer.margin/2, printer.fitHeader(running, alias))
+	})
+	if options.FooterPageNumbers || tpl.Footer != "" {
 		pdf.SetFooterFunc(func() {
 			pdf.SetFont("Unicode", "", 9)
 			printer.activeFont = ""
 			pdf.SetTextColor(printer.outputColor("muted", 0x636e75))
-			prefix := fmt.Sprintf("%d / ", pdf.PageNo())
-			x := (pageWidth - pdf.GetStringWidth(prefix+"99")) / 2
-			pdf.Text(x, pageHeight-printer.margin/2, prefix+alias)
+			footer := fmt.Sprintf("%d / %s", pdf.PageNo(), alias)
+			if tpl.Footer != "" {
+				footer = printer.fitHeader(tpl.expand(tpl.Footer, title, pdf.PageNo(), alias), alias)
+			}
+			x := (pageWidth - pdf.GetStringWidth(strings.ReplaceAll(footer, alias, "99"))) / 2
+			pdf.Text(x, pageHeight-printer.margin/2, footer)
 		})
 	}
 }
 
-func (printer *pageRenderer) fitHeader(title string) string {
-	if printer.pdf.GetStringWidth(title) <= printer.width() {
+func (printer *pageRenderer) fitHeader(title, alias string) string {
+	// fpdf replaces the full alias at output time. Measure it as a page
+	// count and keep it atomic even when the line needs an ellipsis.
+	if printer.pdf.GetStringWidth(strings.ReplaceAll(title, alias, "99")) <= printer.width() {
 		return title
 	}
 	const ellipsis = "…"
 	remaining := printer.width() - printer.pdf.GetStringWidth(ellipsis)
-	for index, value := range title {
-		remaining -= printer.pdf.GetStringWidth(string(value))
+	for index := 0; index < len(title); {
+		value, size := utf8.DecodeRuneInString(title[index:])
+		part := string(value)
+		if strings.HasPrefix(title[index:], alias) {
+			part, size = "99", len(alias)
+		}
+		remaining -= printer.pdf.GetStringWidth(part)
 		if remaining < 0 {
 			return title[:index] + ellipsis
 		}
+		index += size
 	}
 	return title
 }

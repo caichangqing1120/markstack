@@ -32,6 +32,10 @@ func main() {
 }
 
 func patchLinuxPackages(root, arch, output string, inputs []string) error {
+	icon, err := os.ReadFile(filepath.Join(root, "internal/documenticon/markdown.svg"))
+	if err != nil {
+		return err
+	}
 	var notice bytes.Buffer
 	provenance, err := os.ReadFile(filepath.Join(root, "THIRD-PARTY-NOTICES.txt"))
 	if err != nil {
@@ -87,10 +91,10 @@ func patchLinuxPackages(root, arch, output string, inputs []string) error {
 		if err == nil {
 			switch {
 			case strings.HasSuffix(input, ".deb"):
-				err = patchDeb(source, file, arch, notice.Bytes())
+				err = patchDeb(source, file, arch, notice.Bytes(), icon)
 			case strings.HasSuffix(input, ".tar.gz"):
 				directory := strings.TrimSuffix(filepath.Base(input), ".tar.gz")
-				err = patchData(source, file, directory+"/THIRD-PARTY-NOTICES.txt", notice.Bytes(), nil)
+				err = patchData(source, file, directory+"/THIRD-PARTY-NOTICES.txt", notice.Bytes(), icon, nil)
 			default:
 				err = fmt.Errorf("unsupported Linux package: %s", input)
 			}
@@ -154,7 +158,7 @@ type tarEntry struct {
 	data   []byte
 }
 
-func patchDeb(input *os.File, output *os.File, arch string, notice []byte) error {
+func patchDeb(input *os.File, output *os.File, arch string, notice, icon []byte) error {
 	members, err := readAR(input)
 	if err != nil {
 		return err
@@ -212,7 +216,7 @@ func patchDeb(input *os.File, output *os.File, arch string, notice []byte) error
 					if err != nil {
 						return err
 					}
-					lines[j] = fmt.Sprintf("Installed-Size: %d", size+(len(notice)+1023)/1024)
+					lines[j] = fmt.Sprintf("Installed-Size: %d", size+(len(notice)+1023)/1024+2*((len(icon)+1023)/1024))
 					changed++
 				}
 			}
@@ -239,7 +243,7 @@ func patchDeb(input *os.File, output *os.File, arch string, notice []byte) error
 		return err
 	}
 	defer func() { data.Close(); os.Remove(data.Name()) }()
-	if err := patchData(members[dataIndex].data, data, "usr/share/doc/markstack/copyright", notice, checksums); err != nil {
+	if err := patchData(members[dataIndex].data, data, "usr/share/doc/markstack/copyright", notice, icon, checksums); err != nil {
 		return err
 	}
 	var names []string
@@ -308,7 +312,7 @@ func patchDeb(input *os.File, output *os.File, arch string, notice []byte) error
 	return nil
 }
 
-func patchData(input io.Reader, output io.Writer, noticeName string, notice []byte, checksums map[string]string) error {
+func patchData(input io.Reader, output io.Writer, noticeName string, notice, icon []byte, checksums map[string]string) error {
 	zr, err := gzip.NewReader(input)
 	if err != nil {
 		return err
@@ -318,7 +322,7 @@ func patchData(input io.Reader, output io.Writer, noticeName string, notice []by
 	zw.Header = zr.Header
 	tw := tar.NewWriter(zw)
 	tr := tar.NewReader(zr)
-	seen := map[string]bool{}
+	entries := map[string]byte{}
 	for {
 		header, err := tr.Next()
 		if err == io.EOF {
@@ -328,9 +332,7 @@ func patchData(input io.Reader, output io.Writer, noticeName string, notice []by
 			return err
 		}
 		name := path.Clean(header.Name)
-		if name == noticeName {
-			return fmt.Errorf("notice already present in stock package")
-		}
+		entries[name] = header.Typeflag
 		original := md5.New()
 		var source io.Reader = io.TeeReader(tr, original)
 		var changed []byte
@@ -353,15 +355,13 @@ func patchData(input io.Reader, output io.Writer, noticeName string, notice []by
 			if fmt.Sprintf("%x", original.Sum(nil)) != expected {
 				return fmt.Errorf("checksum mismatch: %s", name)
 			}
-			seen[name] = true
 		}
 		if changed != nil && checksums != nil {
 			checksums[name] = fmt.Sprintf("%x", md5.Sum(changed))
-			seen[name] = true
 		}
 	}
 	for name := range checksums {
-		if !seen[name] {
+		if _, found := entries[name]; !found {
 			return fmt.Errorf("checksum refers to a missing payload: %s", name)
 		}
 	}
@@ -372,19 +372,54 @@ func patchData(input io.Reader, output io.Writer, noticeName string, notice []by
 			return err
 		}
 	}
-	if err := tw.WriteHeader(&tar.Header{Name: noticeName, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(notice)), ModTime: time.Unix(modified, 0)}); err != nil {
-		return err
+	base := "usr/share"
+	if checksums == nil {
+		base = path.Join(path.Dir(noticeName), "share")
 	}
-	if _, err := tw.Write(notice); err != nil {
-		return err
-	}
-	if checksums != nil {
-		checksums[noticeName] = fmt.Sprintf("%x", md5.Sum(notice))
+	stamp := time.Unix(modified, 0)
+	for _, name := range []string{noticeName, path.Join(base, "icons/hicolor/scalable/mimetypes/text-markdown.svg"), path.Join(base, "icons/hicolor/scalable/mimetypes/text-x-markdown.svg")} {
+		if _, found := entries[name]; found {
+			return fmt.Errorf("file already present in stock package: %s", name)
+		}
+		if err := writeParentDirs(tw, entries, name, stamp); err != nil {
+			return err
+		}
+		payload := icon
+		if name == noticeName {
+			payload = notice
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(payload)), ModTime: stamp}); err != nil {
+			return err
+		}
+		if _, err := tw.Write(payload); err != nil {
+			return err
+		}
+		if checksums != nil {
+			checksums[name] = fmt.Sprintf("%x", md5.Sum(payload))
+		}
 	}
 	if err := tw.Close(); err != nil {
 		return err
 	}
 	return zw.Close()
+}
+
+func writeParentDirs(tw *tar.Writer, entries map[string]byte, name string, stamp time.Time) error {
+	var dir string
+	for _, part := range strings.Split(path.Dir(name), "/") {
+		dir = path.Join(dir, part)
+		if kind, found := entries[dir]; found {
+			if kind != tar.TypeDir {
+				return fmt.Errorf("package path is not a directory: %s", dir)
+			}
+			continue
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: dir + "/", Typeflag: tar.TypeDir, Mode: 0o755, ModTime: stamp}); err != nil {
+			return err
+		}
+		entries[dir] = tar.TypeDir
+	}
+	return nil
 }
 
 func patchDesktop(data []byte) []byte {

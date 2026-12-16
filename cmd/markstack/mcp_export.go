@@ -146,6 +146,9 @@ func (c mcpCoordinator) confirmExport(rootPath string, rootInfo os.FileInfo, req
 	if err := checkMCPExportDestination(root, parts, false); err != nil {
 		return err
 	}
+	if err := checkTemplateOutput(state, filepath.Join(rootPath, request.RelativePath)); err != nil {
+		return errMCPExportPath
+	}
 	loadImage := func(relative string) ([]byte, error) {
 		if current.Path == "" {
 			return nil, os.ErrNotExist
@@ -159,6 +162,7 @@ func (c mcpCoordinator) confirmExport(rootPath string, rootInfo os.FileInfo, req
 	}
 	source = expandWorkspaceBibTeXWithPreset(state, current, source, bibPreset)
 	var data []byte
+	profile := state.preferences.ExportTemplates.Set(request.Format).Current()
 	switch request.Format {
 	case "pdf":
 		font, fontErr := loadPDFFont()
@@ -166,15 +170,28 @@ func (c mcpCoordinator) confirmExport(rootPath string, rootInfo os.FileInfo, req
 			return errors.New("pdf_font_unavailable")
 		}
 		options, _ := buildPDFExportOptions(state.preferences, current.Title, request.IncludeTOC, request.ShowHeader, request.FooterPageNumbers, request.Preset)
+		options.Template, err = loadPDFTemplate(profile)
+		if err != nil {
+			return errors.New("export_template_unavailable")
+		}
 		data, err = exportpdf.RenderMarkdownWithOptions(source, loadImage, font, options)
 	case "html":
+		tpl, loadErr := loadHTMLTemplate(profile)
+		if loadErr != nil {
+			return errors.New("export_template_unavailable")
+		}
 		data, err = exporthtml.RenderMarkdownWithOptions(source, loadImage, exporthtml.Options{
+			Template:         tpl,
 			BodyFont:         state.preferences.BodyFont,
 			CJKVisualSpacing: state.preferences.CJKVisualSpacing,
 			PunctCompression: state.preferences.EffectivePunctCompression(),
 		})
 	case "docx":
-		data, err = exportdocx.RenderMarkdown(source, loadImage)
+		ref, loadErr := loadWordTemplate(profile)
+		if loadErr != nil {
+			return errors.New("export_template_unavailable")
+		}
+		data, err = exportdocx.RenderMarkdownWithOptions(source, loadImage, exportdocx.Options{Reference: ref})
 	}
 	if err != nil {
 		return errors.New("export_render_failed")

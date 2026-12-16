@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.2.15
+
+### 核心升级亮点（中文）
+
+- 在「设置 → 导出模板」中为 DOCX、PDF 和 HTML 各保存多套模板，随时切换或恢复内置默认。DOCX 可复用本地 Word 文档的正文、标题、表格样式和页边距。PDF 支持页眉页脚、作者、页码、按章分页、常用排版 CSS 和附加 HTML。HTML 支持自定义页面、离线样式表和正文前后片段。
+- 在「设置 → 外观与通用 → 数据与系统集成」中，Windows 可打开系统设置选择 Markdown 默认应用，Linux 可将墨栈设为默认编辑器。三端共用一款独立的 Markdown 文档图标。
+- 升级后，如果 Windows 仍给 CSV 或 TSV 显示 Markdown 图标，请在系统默认应用中为相应扩展名重新选择墨栈。
+- 从图片编辑切换到设置时，局部源码抽屉会收起。返回编辑器后可继续修改未应用的草稿。
+- 粘贴链接后可直接继续输入，也可编辑或移除链接、复制纯文本。新增界面缩放、可选的成对输入，以及从文件管理器打开文件夹的操作。
+- Mermaid 支持连接子图边框、定位错误行并预览修复。导出的 HTML 大纲会跟随当前章节，窄窗口中可收起。
+
+### Highlights (English)
+
+- Under **Settings → Export Templates**, save and switch between multiple templates per format. DOCX can reuse paragraph, heading and table styles and margins from a Word document. PDF supports headers, footers, author and page fields, chapter breaks, selected CSS properties and extra HTML. HTML supports custom layouts, offline stylesheets and content before or after the document.
+- Open **Settings → General → Data & System Integration** to choose MarkStack for Markdown in Windows Settings or set it as the default editor on Linux. Markdown documents have a dedicated icon across all three platforms.
+- If Windows still shows a Markdown icon for CSV or TSV after upgrading, select MarkStack again for that extension in Default apps.
+- Opening settings hides the inline image source drawer. Return to the editor to resume a pending draft.
+- Keep typing after pasting a link, edit or unlink it, and copy plain text. Adjust interface zoom, enable automatic pairing and open folders from desktop file managers.
+- Connect Mermaid edges to subgraph borders, locate errors and preview repairs. Exported HTML tracks the current heading in the outline and lets you collapse it on narrow screens.
+
+---
+
 ## v1.2.14
 
 ### 核心升级亮点（中文）

@@ -29,7 +29,7 @@ esac
 exec ` + quoted + ` "$dir"
 `
 	// Exec uses Desktop Entry escaping on top of its argument quoting.
-	escaped := strings.NewReplacer("\\", "\\\\\\\\", "\"", "\\\\\"", "$", "\\\\$", "`", "\\\\`", "%", "%%").Replace(exe)
+	escaped := escapeDesktopExec(exe)
 	service := `[Desktop Entry]
 Type=Service
 X-KDE-ServiceTypes=KonqPopupMenu/Plugin
@@ -52,21 +52,33 @@ Exec="` + escaped + `" %f
 	}, nil
 }
 
-func userFolderActions() ([]folderAction, error) {
+func escapeDesktopExec(exe string) string {
+	return strings.NewReplacer("\\", "\\\\\\\\", "\"", "\\\\\"", "$", "\\\\$", "`", "\\\\`", "%", "%%").Replace(exe)
+}
+
+func linuxDesktopPaths() (string, string, error) {
 	data := os.Getenv("XDG_DATA_HOME")
 	if !filepath.IsAbs(data) {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return nil, err
+			return "", "", err
 		}
 		data = filepath.Join(home, ".local", "share")
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		return nil, err
+		return "", "", err
 	}
 	if image, mount := os.Getenv("APPIMAGE"), os.Getenv("APPDIR"); filepath.IsAbs(image) && filepath.IsAbs(mount) && exe == filepath.Join(mount, "usr", "bin", "markstack") {
 		exe = image
+	}
+	return data, exe, nil
+}
+
+func userFolderActions() ([]folderAction, error) {
+	data, exe, err := linuxDesktopPaths()
+	if err != nil {
+		return nil, err
 	}
 	return linuxFolderActions(data, exe)
 }

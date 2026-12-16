@@ -296,6 +296,15 @@ func performRenderedContextAction(state *model, context renderedContextMenu, act
 	if !state.renderedContextMatches(context) {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
+	if action == renderedContextCopyPlain {
+		if _, row := context.target.In(renderedRows); row {
+			return copyPlain(state, context.value)
+		}
+		if _, cell := context.target.In(renderedTableCells); cell {
+			return copyPlain(state, context.value)
+		}
+		return copyPlain(state, documentPlainText(state))
+	}
 	if context.target == sourceID {
 		return performSourceContextAction(state, context, action)
 	}

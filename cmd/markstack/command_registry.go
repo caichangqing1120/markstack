@@ -184,6 +184,7 @@ const (
 	cmdIDFormatImage            commandID = "format.image"
 	cmdIDFormatPasteAsMarkdown  commandID = "format.paste_as_markdown"
 	cmdIDFormatPastePlain       commandID = "format.paste_plain"
+	cmdIDFormatCopyPlain        commandID = "format.copy_plain"
 	cmdIDFormatClear            commandID = "format.clear"
 
 	cmdIDTableRowAbove     commandID = "table.row_above"
@@ -1101,6 +1102,15 @@ func buildCommandSpecCatalog() []commandSpec {
 			en:      "Paste as Markdown",
 			enabled: commandRegistry.canFormat,
 			run:     func(r commandRegistry) { _ = r.state.pasteClipboardAsMarkdown() },
+		},
+		{
+			id:      cmdIDFormatCopyPlain,
+			zh:      "复制为纯文本",
+			en:      "Copy as Plain Text",
+			action:  keybindings.CopyPlain,
+			icon:    icons.Copy,
+			enabled: func(r commandRegistry) bool { return canCopyPlain(r.state) },
+			run:     func(r commandRegistry) { copyPlain(r.state, documentPlainText(r.state)) },
 		},
 		{
 			id:      cmdIDFormatPastePlain,

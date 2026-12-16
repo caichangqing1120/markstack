@@ -296,6 +296,7 @@ func (m menuBarController) inlineFormatMenuItems() []markdownMenuItem {
 	} {
 		if cmdID == "" {
 			items = append(items,
+				reg.dropdownItemDisabled(inlineFormatItems.At(22), cmdIDFormatCopyPlain, !canCopyPlain(reg.state)),
 				reg.dropdownItemDisabled(inlineFormatItems.At(13), cmdIDFormatPasteAsMarkdown, disabled),
 				reg.dropdownItemDisabled(inlineFormatItems.At(14), cmdIDFormatPastePlain, !reg.canPastePlain()),
 				markdownMenuItem{},

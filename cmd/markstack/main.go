@@ -245,7 +245,7 @@ type model struct {
 	viewDocument         *session.Document
 	viewEditor           *text.Editor
 	codeBlock            codeBlockEditor
-	codeCopy             codeCopyFeedback
+	clipboardFeedback    copyFeedback
 	table                tableEditor
 	html                 richHTMLView
 	sourceLocation       *sourceLocation
@@ -495,6 +495,10 @@ func newConfig(state *model) app.Config {
 			if state.sourceLocation != nil && state.sourceLocation.editor != nil && state.sourceLocation.rect.Width > 0 {
 				state.sourceLocation.input.Editor = state.sourceLocation.editor
 				return &state.sourceLocation.input
+			}
+		case linkLabelID:
+			if link := state.sourceLink.inline; state.chrome.linkOpen && link != nil {
+				return &link.input
 			}
 		case linkInputID:
 			if state.chrome.linkOpen {

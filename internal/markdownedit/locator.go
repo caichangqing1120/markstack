@@ -16,6 +16,7 @@ import (
 type Span struct{ Start, End int }
 type InlineSpan struct {
 	Kind                                   string
+	Destination                            string
 	Span, MarkerOpen, Content, MarkerClose Span
 	ColorHex, BgHex                        string
 }
@@ -49,6 +50,12 @@ func NewLocator(source []byte) *Locator {
 	_ = ast.Walk(root, func(n ast.Node, enter bool) (ast.WalkStatus, error) {
 		if !enter {
 			return ast.WalkContinue, nil
+		}
+		if link, ok := n.(*ast.AutoLink); ok {
+			if in := autoLinkSpan(source, link); in.Kind != "" {
+				leaves = append(leaves, leaf{from: in.Span.Start, to: in.Span.End, raw: true})
+			}
+			return ast.WalkSkipChildren, nil
 		}
 		if m, ok := n.(*mathrender.Inline); ok {
 			leaves = append(leaves, leaf{from: m.Range.Start, to: m.Range.Stop, raw: true})
@@ -342,6 +349,12 @@ func locatorInlines(source []byte, root ast.Node) []InlineSpan {
 	var spans []InlineSpan
 	var visit func(ast.Node) Span
 	visit = func(n ast.Node) Span {
+		if link, ok := n.(*ast.AutoLink); ok {
+			if in := autoLinkSpan(source, link); in.Kind != "" {
+				spans = append(spans, in)
+				return in.Span
+			}
+		}
 		if t, ok := n.(*ast.Text); ok {
 			return Span{t.Segment.Start, t.Segment.Stop}
 		}

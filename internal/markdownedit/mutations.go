@@ -3,6 +3,7 @@ package markdownedit
 import (
 	"bytes"
 	"errors"
+	"net/netip"
 	"net/url"
 	"strings"
 	"unicode/utf8"
@@ -445,12 +446,20 @@ func LinkSelectionWithPatch(source []byte, block Block, start, end int, destinat
 }
 
 func SafeLinkURL(destination string) bool {
-	if destination == "" || strings.TrimSpace(destination) != destination || strings.ContainsAny(destination, "()<>[] \\ \t\r\n") {
+	if destination == "" || strings.TrimSpace(destination) != destination || strings.ContainsAny(destination, "()<> \\ \t\r\n") {
 		return false
 	}
 	parsed, err := url.Parse(destination)
 	if err != nil {
 		return false
+	}
+	// Literal brackets are valid only around an IPv6 host. All other
+	// brackets must be escaped before building a Markdown destination.
+	if strings.ContainsAny(destination, "[]") {
+		ip, err := netip.ParseAddr(parsed.Hostname())
+		if err != nil || !ip.Is6() || !strings.HasPrefix(parsed.Host, "[") || strings.Count(destination, "[") != 1 || strings.Count(destination, "]") != 1 {
+			return false
+		}
 	}
 	switch strings.ToLower(parsed.Scheme) {
 	case "http", "https":

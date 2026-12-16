@@ -335,10 +335,13 @@ func exitInline(state *model, typed string) bool {
 	inside := locator.VisibleToSourceUpstream(i, byteOffsetOfRune(rich.block.Visible, caret))
 	outside := inside
 	// Inner spans follow their parents. Cross only contiguous closing markers,
-	// never a sibling's opening marker or a link destination.
+	// including the hidden destination of a link, never the next opening.
 	for j := len(spans) - 1; j >= 0; j-- {
 		in := spans[j]
-		if in.MarkerClose.Start == outside && in.MarkerClose.End <= rich.block.End && in.Kind != "link" && in.Kind != "image" {
+		if in.Kind == "link" && typed != "" {
+			continue
+		}
+		if in.MarkerClose.Start == outside && in.MarkerClose.End <= rich.block.End && in.Kind != "image" {
 			if outside == inside && typed != "" {
 				marker := rich.source[inside:in.MarkerClose.End]
 				if len(marker) == 0 || typed != marker && typed != marker[:1] {

@@ -54,6 +54,7 @@ var selectionFormatOptions = [...]struct {
 }
 
 type sourceLinkSelection struct {
+	inline      *linkEdit
 	html        bool
 	htmlBlock   int
 	document    *session.Document

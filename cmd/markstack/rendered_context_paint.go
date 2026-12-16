@@ -62,6 +62,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		)
 	}
 	items = append(items,
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyPlain), Label: state.local("复制为纯文本", "Copy as Plain Text"), Icon: icons.Copy, Shortcut: state.keybindingLabel(keybindings.CopyPlain), Disabled: !canCopy && !canCopyPlain(state)},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPaste), Label: state.local("粘贴", "Paste"), Icon: icons.ClipboardPaste, Shortcut: shortcutLabel("V"), Disabled: !canPaste},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMarkdown), Label: state.local("粘贴为 Markdown", "Paste as Markdown"), Icon: icons.FileInput, Disabled: !canPaste},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPastePlain), Label: state.local("粘贴纯文本", "Paste as Plain Text"), Icon: icons.ClipboardPaste, Shortcut: state.keybindingLabel(keybindings.PastePlain), Disabled: !canPaste || !canPasteClipboardPlain(state)},

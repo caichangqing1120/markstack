@@ -33,6 +33,7 @@ var (
 	tableMenuDismissID = tableActions.At(len(tableActionButtons) + 1)
 	tableMenuScrollID  = tableActions.At(len(tableActionButtons) + 2)
 	tableAIActionID    = tableActions.At(len(tableActionButtons) + 3)
+	tableCopyID        = tableActions.At(len(tableActionButtons) + 4)
 	tableMenuScope     = controlTree.ID(page, "markdown-table-menu-scope")
 )
 
@@ -570,6 +571,9 @@ func onTableControlKey(state *model, event gfx.KeyEvent) gfx.EventResult {
 			}
 		}
 	}
+	if event.Target == tableCopyID && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
+		return copyActiveTable(state)
+	}
 	if event.Target == tableAIActionID && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace) {
 		state.table.moreOpen = false
 		state.aiCtrl().openAIQuickPromptAt(tableInputID)
@@ -599,6 +603,9 @@ func onTableControlPointer(state *model, event gfx.PointerEvent) gfx.EventResult
 	if event.Target == tableMenuDismissID {
 		state.table.moreOpen = false
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+	}
+	if event.Target == tableCopyID {
+		return copyActiveTable(state)
 	}
 	if event.Target == tableAIActionID {
 		state.table.moreOpen = false

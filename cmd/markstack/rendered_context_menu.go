@@ -37,6 +37,7 @@ const (
 	renderedContextCopyRichHTML
 	renderedContextPasteMarkdown
 	renderedContextPastePlain
+	renderedContextCopyPlain
 )
 
 var (

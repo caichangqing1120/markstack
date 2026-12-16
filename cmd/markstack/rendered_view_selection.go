@@ -52,6 +52,9 @@ func (state *model) captureViewTarget(current *session.Document) session.ViewTar
 	rich := &state.rich
 	if rich.active && rich.input != nil && rich.documentID == current.ID && rich.source == current.Text() {
 		t.Index, t.InputSelection = rich.index, directedCodeSelection(rich.input)
+		if rich.atInlineExit() {
+			t.InlineExit = rich.caretState.inlineExit
+		}
 		t.Reveal, t.ContinueLink, t.LinkSourceEnd = rich.revealState.active != nil, rich.linkTail.continuePending || rich.linkTail.outside, rich.linkTail.continueSourceEnd
 		if rich.virtual {
 			t.Virtual = &session.VirtualSelection{Kind: string(rich.block.Kind), Start: rich.virtualBlock.start, End: rich.virtualBlock.end, Depth: rich.virtualBlock.depth, SuffixBytes: len(rich.virtualBlock.suffix), Insert: strings.Clone(rich.virtualBlock.insert), Literal: rich.virtualBlock.literal}
@@ -124,6 +127,9 @@ func (state *model) restoreViewTarget(t session.ViewTarget) bool {
 	}
 	if state.rich.active {
 		state.rich.linkTail.continueSourceEnd = t.LinkSourceEnd
+		if t.InlineExit > state.rich.block.Start && t.InlineExit <= state.rich.block.End {
+			state.rich.caretState.inlineExit, state.rich.caretState.exitCaret = t.InlineExit, input.Caret()
+		}
 	}
 	return true
 }

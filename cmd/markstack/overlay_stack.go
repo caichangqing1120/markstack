@@ -681,9 +681,21 @@ func (d overlayDispatcher) dispatchInlineControlKey(event gfx.KeyEvent) (gfx.Eve
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}, true
 		}
 	}
-	if event.Target == linkInputID && s.chrome.linkOpen {
+	if (event.Target == linkInputID || event.Target == linkLabelID) && s.chrome.linkOpen {
+		if focus := s.pendingFormatCompositionFocus(); !focus.IsZero() {
+			return gfx.EventResult{}, false
+		}
 		focus := s.linkReturnFocus()
 		switch event.Key {
+		case gfx.KeyTab:
+			if s.sourceLink.inline != nil {
+				if event.Target == linkInputID {
+					focus = linkLabelID
+				} else {
+					focus = linkInputID
+				}
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}, true
+			}
 		case gfx.KeyEnter:
 			s.applyLinkBlock()
 			if s.chrome.linkOpen {

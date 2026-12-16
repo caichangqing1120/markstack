@@ -21,6 +21,11 @@ type safeRenderedInlineLinkContext struct {
 }
 
 func (state *model) canSafeRenderedContextInline(menu renderedContextMenu, command formatCommand) bool {
+	// Heading selection formatting still uses the conservative context path.
+	// A mapped link at the caret is edited by its own range-aware controls.
+	if command == cmdLink && state.rich.block.Kind == markdownedit.Heading {
+		return false
+	}
 	current := state.session.Current()
 	if !state.renderedContextMatches(menu) || menu.target != richInputID || current == nil || current.Kind != workspace.MarkdownKind ||
 		current.ReadOnly() || !state.rich.block.Editable || state.rich.block.Task || !state.rich.active || state.rich.virtual || state.rich.virtualBlock.literal || state.rich.input != menu.owner ||
@@ -101,6 +106,9 @@ func (state *model) applySafeRenderedContextLink(link sourceLinkSelection, desti
 }
 
 func safeRenderedInlinePatch(source string, block markdownedit.Block, selection text.Range, cmd formatCommand, destination string) (markdownedit.SourcePatch, bool) {
+	if cmd == cmdLink && block.Kind == markdownedit.Heading {
+		return markdownedit.SourcePatch{}, false
+	}
 	sel, ok := inlineSourceSelection(source, block, selection)
 	if !ok || sel.Anchor == sel.Head || !block.Editable || block.Task {
 		return markdownedit.SourcePatch{}, false

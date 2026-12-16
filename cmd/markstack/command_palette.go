@@ -178,6 +178,7 @@ var basePaletteCommandIDs = [...]commandID{
 	cmdIDNavBack,
 	cmdIDNavForward,
 	cmdIDFormatPasteAsMarkdown,
+	cmdIDFormatCopyPlain,
 	cmdIDFormatPastePlain,
 	cmdIDFormatForegroundColor,
 	cmdIDFormatBackgroundColor,

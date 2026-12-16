@@ -260,6 +260,11 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 	}
 	switch action {
+	case keybindings.CopyPlain:
+		if !isDocumentEditorTarget(event.Target) && event.Target != renderedSelectionID && !(state.mode == readMode && (event.Target == readModeID || readingRow || readingLink)) {
+			return gfx.EventResult{}
+		}
+		return copyPlain(state, documentPlainText(state))
 	case keybindings.PastePlain:
 		if !isDocumentEditorTarget(event.Target) && event.Target != renderedSelectionID {
 			return gfx.EventResult{}

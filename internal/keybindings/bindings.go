@@ -96,7 +96,7 @@ func (bindings Overrides) matchesChord(action Action, chord keymap.Chord) bool {
 
 // New default chords yield to saved overrides from older versions.
 func overridableDefault(action Action) bool {
-	return action == PastePlain || action == InterfaceReset || action == FontReset
+	return action == PastePlain || action == CopyPlain || action == InterfaceReset || action == FontReset
 }
 
 func (bindings Overrides) defaultShadowed(action Action, chord keymap.Chord) bool {

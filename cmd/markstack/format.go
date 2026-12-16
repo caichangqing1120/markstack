@@ -22,6 +22,11 @@ func (state *model) pendingFormatCompositionFocus() gfx.ID {
 		return focus
 	}
 	if state.chrome.linkOpen && state.chrome.linkEditor != nil {
+		if link := state.sourceLink.inline; link != nil {
+			if _, composing := link.input.Editor.Composition(); composing {
+				return linkLabelID
+			}
+		}
 		if _, composing := state.chrome.linkEditor.Composition(); composing {
 			return linkInputID
 		}
@@ -76,6 +81,17 @@ func applyMarkdownPatch(current *session.Document, patch markdownedit.SourcePatc
 
 func (state *model) paintHeadingToolbar(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
 	state.chrome.linkRect = ui.Rect{}
+	if state.chrome.linkOpen && state.sourceLink.inline != nil {
+		if !state.rich.active || state.session.Current() != state.sourceLink.document || state.sourceLink.source != state.session.Current().Text() {
+			state.dismissLinkEditor()
+			return
+		}
+		state.paintLinkInput(canvas, theme, palette, floatingLinkAnchorBounds(state, bounds))
+		return
+	}
+	if !state.chrome.linkOpen {
+		paintInlineLinkBar(state, canvas, palette, bounds)
+	}
 	if state.formatBarVisible() {
 		if state.chrome.linkOpen {
 			anchor := state.chrome.formatLinkAnchor
@@ -139,10 +155,14 @@ func floatingLinkAnchorBounds(state *model, bounds ui.Rect) ui.Rect {
 	}
 	boxX := max(bounds.X+8, min(caret.X-width/2, bounds.X+bounds.Width-width-12))
 	boxY := caret.Y + caret.Height + 8
-	if boxY+44 > bounds.Y+bounds.Height-6 {
-		boxY = max(bounds.Y+6, caret.Y-44-8)
+	height := float32(44)
+	if state.sourceLink.inline != nil {
+		height += 34
 	}
-	return ui.Rect{X: boxX + 12 - 16, Y: boxY - 6, Width: width + 16, Height: 50}
+	if boxY+height > bounds.Y+bounds.Height-6 {
+		boxY = max(bounds.Y+6, caret.Y-height-8)
+	}
+	return ui.Rect{X: boxX + 12 - 16, Y: boxY - 6, Width: width + 16, Height: height + 6}
 }
 
 func (state *model) applyBlockFormat(option int) {
@@ -198,12 +218,24 @@ func (state *model) prepareInlineShortcut() {
 func (state *model) paintLinkInput(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
 	width := min(float32(328), bounds.Width-16)
 	box := ui.Rect{X: bounds.X + bounds.Width - width - 12, Y: bounds.Y + 6, Width: width, Height: 44}
+	if state.sourceLink.inline != nil {
+		box.Height += 34
+	}
 	state.chrome.linkRect = box
 	canvas.PushLayer(layerInlinePopover)
 	paintPopoverSurface(canvas, palette, box)
 	field := ui.Rect{X: box.X + 8, Y: box.Y + 8, Width: width - 78, Height: 28}
 	inputTheme := theme
 	inputTheme.Metrics.FontSizeM = palette.textSize(12)
+	if target := state.sourceLink.inline; target != nil {
+		label := target.input.Editor.String()
+		focus := canvas.Focused() == linkLabelID
+		components.PaintInput(canvas, inputTheme, ui.Rect{X: field.X, Y: field.Y, Width: width - 16, Height: field.Height}, components.InputSnapshot{
+			ID: linkLabelID, Label: state.local("显示文字", "Display text"), Value: label, Placeholder: state.local("显示文字", "Display text"),
+			Focused: focus, PlatformEditing: focus && label != "", ShowCaret: focus && label == "",
+		})
+		field.Y += 34
+	}
 	value := state.chrome.linkEditor.String()
 	focused := canvas.Focused() == linkInputID
 	components.PaintInput(canvas, inputTheme, field, components.InputSnapshot{
@@ -218,6 +250,9 @@ func (state *model) paintLinkInput(canvas *gfx.Canvas, theme ui.Theme, palette c
 }
 
 func (state *model) linkReturnFocus() gfx.ID {
+	if state.sourceLink.inline != nil {
+		return richInputID
+	}
 	if state.sourceLink.html {
 		return htmlInputID
 	}
@@ -242,6 +277,10 @@ func (state *model) applyLinkBlock() {
 	}
 	current := state.session.Current()
 	destination := strings.TrimSpace(state.chrome.linkEditor.String())
+	if edit := state.sourceLink.inline; edit != nil {
+		applyInlineLinkEdit(state, edit, destination)
+		return
+	}
 	if !markdownedit.SafeLinkURL(destination) {
 		state.message = state.local("仅支持安全的 http(s) 或 mailto 链接", "Only safe http(s) or mailto links are supported")
 		return

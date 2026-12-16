@@ -92,6 +92,10 @@ func (r eventRouter) activeEditorFocus() gfx.ID {
 func (r eventRouter) dispatchDocumentControlKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	s := r.state
 	activate := !event.Release && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace)
+	if isLinkAction(event.Target) && activate {
+		runInlineLinkAction(s, event.Target)
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: s.focusRequest}, true
+	}
 	if _, ok := event.Target.In(codeCopyButtons); ok && activate {
 		return s.onCodeControl(event.Target), true
 	}
@@ -660,6 +664,10 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	}
 	if index, ok := event.Target.In(taskChecks); ok {
 		return state.toggleTaskAt(index)
+	}
+	if isLinkAction(event.Target) {
+		runInlineLinkAction(state, event.Target)
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	if result := state.onCodeControl(event.Target); result.Handled {
 		return result

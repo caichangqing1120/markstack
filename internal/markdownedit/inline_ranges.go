@@ -83,6 +83,7 @@ func (p inlineRangeParser) Parse(parent ast.Node, reader text.Reader, context gm
 	switch n := node.(type) {
 	case *ast.Link:
 		in = inlineSourceSpan("link", n.Pos(), n.Pos()+1, before.Start, after.Start)
+		in.Destination = string(n.Destination)
 	case *ast.Image:
 		in = inlineSourceSpan("image", n.Pos(), n.Pos()+2, before.Start, after.Start)
 	case *ast.CodeSpan:
@@ -101,6 +102,39 @@ func (p inlineRangeParser) Parse(parent ast.Node, reader text.Reader, context gm
 
 func inlineSourceSpan(kind string, start, contentStart, contentEnd, end int) InlineSpan {
 	return InlineSpan{Kind: kind, Span: Span{start, end}, MarkerOpen: Span{start, contentStart}, Content: Span{contentStart, contentEnd}, MarkerClose: Span{contentEnd, end}}
+}
+
+// AutoLink stores its label outside the child list. GFM's linkifier can
+// report Pos before one consumed prefix character. Keep that character in
+// the preceding text and use the same verified range for editing and paint.
+func autoLinkSpan(source []byte, n *ast.AutoLink) InlineSpan {
+	start, label := n.Pos(), n.Label(source)
+	if start < 0 || start >= len(source) || len(label) == 0 {
+		return InlineSpan{}
+	}
+	body := start
+	if source[start] == '<' {
+		body++
+	} else if bytes.ContainsRune([]byte(" *_~("), rune(source[start])) {
+		start++
+		body = start
+	}
+	end := body + len(label)
+	if end > len(source) || !bytes.Equal(source[body:end], label) {
+		return InlineSpan{}
+	}
+	if body == start {
+		in := inlineSourceSpan("link", start, body, end, end)
+		in.Destination = string(n.URL(source))
+		if n.AutoLinkType == ast.AutoLinkEmail {
+			in.Destination = "mailto:" + in.Destination
+		}
+		return in
+	}
+	if end < len(source) && source[end] == '>' {
+		return inlineSourceSpan("link", start, body, end, end+1)
+	}
+	return InlineSpan{}
 }
 
 // sourceInlines visits the parsed tree once in postorder. Returning the entire
@@ -141,28 +175,7 @@ func collectSourceInlines(source []byte, root ast.Node, captured map[ast.Node]In
 					return Span{n.Segments.At(0).Start, n.Segments.At(n.Segments.Len() - 1).Stop}
 				}
 			case *ast.AutoLink:
-				// AutoLink keeps its label outside the child list. Verify the raw
-				// spelling before using Pos, including GFM's bare URL form.
-				start, label := n.Pos(), n.Label(source)
-				if start >= 0 && start < len(source) {
-					body := start
-					if source[start] == '<' {
-						body++
-					} else if bytes.ContainsRune([]byte(" *_~("), rune(source[start])) {
-						// GFM linkify consumes one prefix character but records
-						// Pos before it. The prefix remains ordinary source text.
-						start++
-						body = start
-					}
-					end := body + len(label)
-					if end <= len(source) && bytes.Equal(source[body:end], label) {
-						if body > start && end < len(source) && source[end] == '>' {
-							in = inlineSourceSpan("link", start, body, end, end+1)
-						} else if body == start {
-							in = inlineSourceSpan("link", start, start, end, end)
-						}
-					}
-				}
+				in = autoLinkSpan(source, n)
 			case *markdownsyntax.Inline:
 				kind := [...]string{"highlight", "underline", "subscript", "superscript", "keyboard", "colorspan"}[n.Style]
 				in = inlineSourceSpan(kind, n.Open.Start, n.Open.Stop, n.Close.Start, n.Close.Stop)

@@ -731,14 +731,8 @@ func tryRenderedSelectionSmartWrap(state *model, event app.TextEvent) (app.TextS
 		return next, true
 
 	case app.TextPaste:
-		clip := strings.TrimSpace(event.Text)
-		lower := strings.ToLower(clip)
-		if !(strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) ||
-			strings.ContainsAny(clip, " \t\r\n") {
-			return app.TextState{}, false
-		}
-		normalizedURL := strings.NewReplacer("(", "%28", ")", "%29", "[", "%5B", "]", "%5D").Replace(clip)
-		if !markdownedit.SafeLinkURL(normalizedURL) {
+		normalizedURL := pastedWebAddress(strings.TrimSpace(event.Text))
+		if normalizedURL == "" {
 			return app.TextState{}, false
 		}
 		syncPendingRenderedForSelection(state)

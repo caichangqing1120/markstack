@@ -570,6 +570,12 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) (bloc
 			}
 		case *mathrender.Inline:
 			segment = inline.Range
+		case *ast.AutoLink:
+			in := autoLinkSpan(source, inline)
+			if in.Kind == "" || in.Span != in.Content {
+				return block
+			}
+			segment = text.NewSegment(in.Content.Start, in.Content.End)
 		default:
 			if kind == Paragraph || kind == Heading || kind == Quote || kind == ListItem {
 				if kind == ListItem && node.NextSibling() != nil {
@@ -585,14 +591,17 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) (bloc
 							break
 						}
 					}
-					if !plain {
+					// An explicit link can be the entire body of a list item or
+					// quote. Its label offsets are checked by mixedInline below.
+					_, onlyLink := node.FirstChild().(*ast.Link)
+					if !plain && !(onlyLink && node.FirstChild().NextSibling() == nil) {
 						return block
 					}
 				}
 				mixed := mixedInline(source, node, block)
 				if kind == Heading {
 					for _, part := range mixed.parts {
-						if !part.crossSafe {
+						if !part.crossSafe && !part.link {
 							return block
 						}
 					}
@@ -675,6 +684,15 @@ func mixedInline(source []byte, node ast.Node, block Block) Block {
 			if typed.Level != 1 && typed.Level != 2 {
 				return false
 			}
+		case *ast.AutoLink:
+			in := autoLinkSpan(source, typed)
+			if in.Kind == "" || in.Span != in.Content || in.Span.Start < block.Start || in.Span.End > block.End {
+				return false
+			}
+			start := len(visible)
+			visible = append(visible, source[in.Span.Start:in.Span.End]...)
+			parts = append(parts, inlinePart{visibleStart: start, visibleEnd: len(visible), sourceStart: in.Span.Start, sourceEnd: in.Span.End})
+			return true
 		case *ast.Link:
 		case *ast.CodeSpan:
 			if !exactCodeSpan(source, block, typed) {
@@ -726,7 +744,7 @@ func exactCodeSpan(source []byte, block Block, code *ast.CodeSpan) bool {
 func markInlineGroup(source []byte, block Block, node ast.Node, part *inlinePart) {
 	part.rawStart, part.rawEnd = part.sourceStart, part.sourceEnd
 	switch typed := node.(type) {
-	case *ast.Text, *mathrender.Inline:
+	case *ast.Text, *mathrender.Inline, *ast.AutoLink:
 		part.crossSafe = true
 		return
 	case *ast.Emphasis:

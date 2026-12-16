@@ -29,6 +29,7 @@ type nativeMenuKey struct {
 	canSave        bool
 	canRetryBackup bool
 	canPastePlain  bool
+	canCopyPlain   bool
 	canExport      bool
 	workspaceRoot  string
 	canFormat      bool
@@ -88,6 +89,7 @@ func (m menuBarController) currentNativeMenuKey() nativeMenuKey {
 		canSave:        reg.canSave(),
 		canRetryBackup: reg.enabled(cmdIDFileRetryBackup),
 		canPastePlain:  reg.canPastePlain(),
+		canCopyPlain:   canCopyPlain(reg.state),
 		canExport:      reg.canExport(),
 		workspaceRoot:  state.session.Root,
 		canFormat:      canFormat,
@@ -304,6 +306,7 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 			fmtItem(cmdIDFormatLink),
 			fmtItem(cmdIDFormatImage),
 			fmtItem(cmdIDFormatPasteAsMarkdown),
+			reg.nativeItemDisabled(cmdIDFormatCopyPlain, !key.canCopyPlain),
 			reg.nativeItemDisabled(cmdIDFormatPastePlain, !key.canPastePlain),
 			sep,
 			fmtItem(cmdIDFormatClear),

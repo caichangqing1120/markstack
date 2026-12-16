@@ -13,7 +13,6 @@ import (
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -69,12 +68,6 @@ const (
 	codeLanguageMaxRows      = 9
 	codeLanguageSearchHeight = 36
 )
-
-type codeCopyFeedback struct {
-	documentID, copiedBlockIndex int
-	source                       string
-	expires                      time.Duration
-}
 
 var (
 	codeLanguageButtons     = controlTree.Sub(page, controlTree.Name("code-language-buttons"))
@@ -338,12 +331,8 @@ func (state *model) copyCode(index int) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Focus: focus}
 	}
 	value := state.parsed.Blocks[index].Text
-	if err := app.SetClipboardText(value); err != nil {
-		state.message = err.Error()
-	} else {
+	if copyWithFeedback(state, codeCopyButtons.At(index), index, value) {
 		state.message = state.local("已复制代码", "Code copied")
-		current := state.session.Current()
-		state.codeCopy = codeCopyFeedback{documentID: current.ID, copiedBlockIndex: index, source: current.Text()}
 		state.showToast("已复制代码块", "Copied code block")
 	}
 	result := gfx.EventResult{Handled: true, Repaint: true}
@@ -447,10 +436,24 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 			continue
 		}
 		active := state.codeBlock.active && state.codeBlock.renderedIndex == index
+		copyID := codeCopyButtons.At(index)
+		copied := wasCopied(state, canvas, copyID, index)
+		copyLabel := state.local("复制代码", "Copy code")
+		if state.preview.displayMath[index] {
+			copyLabel = state.local("复制公式源码", "Copy formula source")
+		} else if technicalBlock(&state.parsed.Blocks[index], false) {
+			copyLabel = state.local("复制图表源码", "Copy diagram source")
+		}
 		if !active && (layout.vector.Width > 0 || layout.mathFallback || layout.emptyMath) {
+			if !layout.emptyMath {
+				position := ui.Rect{X: x + layout.width - 32, Y: top + 4, Width: 26, Height: 24}
+				if position.Right()+32 <= clip.Right() {
+					position.X += 32
+				}
+				paintCopyIcon(canvas, palette, copyID, copyLabel, position, copied)
+			}
 			continue
 		}
-		copyID := codeCopyButtons.At(index)
 		langID := codeLanguageButtons.At(index)
 		blockHovered := active || state.gutter.hoverBlock == index ||
 			canvas.Hovered() == copyID || canvas.Hovered() == langID ||
@@ -465,7 +468,6 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 			paintCodeHeaderButton(canvas, palette, id, ui.Rect{X: right, Y: top + 4, Width: controlWidth, Height: 24}, value, label, icon, toggled, highlighted, quiet)
 			right -= 3
 		}
-		copied := state.codeWasCopied(canvas, index, source)
 		caption := state.local("复制", "Copy")
 		if copied {
 			caption = state.local("✓ 已复制", "✓ Copied")
@@ -480,7 +482,7 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 				caption = "✓"
 			}
 		}
-		control(copyID, copyWidth, caption, state.local("复制代码", "Copy code"), gfx.Icon{}, false, copied, !blockHovered && !copied)
+		control(copyID, copyWidth, caption, copyLabel, gfx.Icon{}, false, copied, !blockHovered && !copied)
 		editable := state.mode == renderedMode && !state.preview.displayMath[index] && specialSourceBlockIndex(source, &state.parsed, index, blocks) >= 0
 		if editable && active && layout.width >= 260 {
 			control(codeAIButtons.At(index), 28, "", state.keybindingHint(state.local("唤醒 AI 助手", "Open AI Assistant"), keybindings.AIQuickPrompt), icons.Sparkles, true, state.aiCtrl().visibleAIBar() != nil, false)
@@ -558,23 +560,6 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 	}
 	state.paintTechnicalViewportControls(canvas, theme, palette, clip)
 	state.paintCodeLanguagePopover(canvas, theme, palette, anchor, clip)
-}
-
-func (state *model) codeWasCopied(canvas *gfx.Canvas, index int, source string) bool {
-	feedback := &state.codeCopy
-	if feedback.documentID != state.session.Current().ID || feedback.copiedBlockIndex != index || feedback.source != source {
-		return false
-	}
-	now := canvas.Now()
-	if feedback.expires == 0 {
-		feedback.expires = now + toastDuration
-	}
-	if now >= feedback.expires {
-		*feedback = codeCopyFeedback{}
-		return false
-	}
-	canvas.RequestFrameIn(feedback.expires - now)
-	return true
 }
 
 func (state *model) codeLanguageName(tag string) string {

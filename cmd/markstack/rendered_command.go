@@ -2,6 +2,7 @@ package main
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
@@ -309,6 +310,62 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 	return false
 }
 
+func pastedWebAddress(value string) string {
+	scheme, rest, found := strings.Cut(value, "://")
+	if !found || !strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https") {
+		return ""
+	}
+	// A sentence pasted from a Chinese document often has no space between
+	// the URL and punctuation. Let the regular Markdown parser split it.
+	if strings.ContainsAny(value, "，。；！？、：」』》”）】") || strings.IndexFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return ""
+	}
+	// Preserve the authority verbatim, including brackets around IPv6.
+	address := value
+	if at := strings.IndexAny(rest, "/?#"); at >= 0 {
+		address = scheme + "://" + rest[:at] + escapeLinkTarget.Replace(rest[at:])
+	}
+	if !markdownedit.SafeLinkURL(address) {
+		return ""
+	}
+	return address
+}
+
+var escapeLinkTarget = strings.NewReplacer("(", "%28", ")", "%29", "[", "%5B", "]", "%5D", " ", "%20")
+
+// Bound the destination explicitly so adjacent letters typed afterwards
+// cannot silently change it. Selection pastes are handled by smart wrap.
+func pastedWebLink(rich *renderedEditor, sel editing.Selection, value string) (editing.Selection, string) {
+	if sel.Anchor != sel.Head || rich.revealState.active != nil {
+		return sel, value
+	}
+	destination := pastedWebAddress(value)
+	if destination == "" {
+		return sel, value
+	}
+	if !rich.virtual && (rich.block.Styled() || rich.block.HasRawInlineHTML) {
+		for _, in := range markdownedit.ParseInlines([]byte(rich.source)) {
+			if in.Kind == "link" && sel.Head == in.Content.End && in.MarkerClose.End > in.Content.End {
+				sel = editing.TextSelection(in.Span.End, in.Span.End)
+				break
+			}
+			if (in.Kind == "link" || in.Kind == "code" || in.Kind == "math" || in.Kind == "image") && sel.Head >= in.Content.Start && sel.Head <= in.Content.End {
+				return sel, value
+			}
+		}
+	}
+	// A generated '[' after an unescaped '!' starts an image. After an
+	// odd backslash it is literal. Preserve the clipboard text in both cases.
+	prefix := rich.source[:sel.Head]
+	withoutBang, bang := strings.CutSuffix(prefix, "!")
+	escaped := (len(withoutBang)-len(strings.TrimRight(withoutBang, "\\")))%2 == 1
+	if bang != escaped {
+		return sel, value
+	}
+	label := strings.NewReplacer("[", "\\[", "]", "\\]", "*", "\\*", "_", "\\_", "~", "\\~", "`", "\\`", "$", "\\$", "&", "\\&").Replace(value)
+	return sel, "[" + label + "](" + destination + ")"
+}
+
 func (state *model) pasteRenderedCommand(event app.TextEvent) (app.TextState, bool) {
 	if !renderedCommandPaste || event.Kind != app.TextPaste || state.rich.block.IsCard() || state.rich.richComposing() {
 		return app.TextState{}, false
@@ -329,6 +386,7 @@ func (state *model) pasteRenderedCommand(event app.TextEvent) (app.TextState, bo
 			sel = editing.TextSelection(rich.block.End, rich.block.End)
 		}
 	}
+	sel, event.Text = pastedWebLink(rich, sel, event.Text)
 	r := command.InsertMarkdown([]byte(state.rich.source), sel, event.Text, state.session.Current().Newline())
 
 	if !strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") && !rich.virtual {
@@ -349,9 +407,20 @@ func (state *model) pasteRenderedCommand(event app.TextEvent) (app.TextState, bo
 		}
 	}
 
+	before := rich.source
 	result := applyMarkdownCommandWithSelection(state, sel, r, false)
 	state.focusRequest = result.Focus
 	input := state.rich.input
+	if strings.HasSuffix(event.Text, ")") && rich.active && rich.source != before && input != nil && r.Sel.Head > 0 && r.Sel.Head <= rich.block.End {
+		_, _, inlines := inlineMarkerData(state)
+		for _, in := range inlines {
+			if in.Kind == "link" && in.Span.End == r.Sel.Head && in.MarkerClose.End > in.MarkerClose.Start {
+				rich.caretState.inlineExit, rich.caretState.exitCaret = in.Span.End, input.Caret()
+				state.rememberCurrentView(false)
+				break
+			}
+		}
+	}
 	if state.codeBlock.active {
 		input = state.codeBlock.input
 	}

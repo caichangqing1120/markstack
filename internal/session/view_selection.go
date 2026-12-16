@@ -186,6 +186,7 @@ type ViewTarget struct {
 	Reveal, ContinueLink bool
 	CrossBlock           bool
 	LinkSourceEnd        int
+	InlineExit           int
 	BackspaceUndo        bool
 }
 

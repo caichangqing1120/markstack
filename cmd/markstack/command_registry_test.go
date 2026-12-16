@@ -359,10 +359,13 @@ func TestCommandRegistryBasePaletteAndWorkspaceExportGating(t *testing.T) {
 	menuCtrl := menuBarController{state: state}
 
 	// Preserve existing commands alongside the new window, source encoding,
-	// backup retry, print, plain paste and selection color actions.
+	// backup retry, print, plain copy and paste, and selection color actions.
 	base := palCtrl.commands()
-	if len(base) != 75 {
-		t.Fatalf("base palette count = %d, want 75", len(base))
+	if len(base) != 76 {
+		t.Fatalf("base palette count = %d, want 76", len(base))
+	}
+	if _, ok := findRegistryNativeItem(menuCtrl.buildNativeMenus(), "Copy as Plain Text"); !ok {
+		t.Fatal("missing plain copy menu action")
 	}
 
 	// Close Workspace omitted from palette & disabled in menus when no root is open.

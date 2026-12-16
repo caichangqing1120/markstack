@@ -177,6 +177,23 @@ func TestBindRejectsCollisionsAndReservedKeysWithoutMutation(t *testing.T) {
 	}
 }
 
+func TestZoomDefaultsRespectSavedShortcuts(t *testing.T) {
+	for _, action := range []Action{FontReset, InterfaceReset} {
+		chord := (Overrides{}).Chords(action)[0]
+		event := shortcut("0", chord.Modifiers)
+		var saved Overrides
+		if err := json.Unmarshal([]byte("{\"format.bold\":\""+savedChord(chord)+"\"}"), &saved); err != nil {
+			t.Fatal(err)
+		}
+		if saved.Resolve(event, ContextRich) != FormatBold || len(saved.Chords(action)) != 0 {
+			t.Fatalf("%v shadowed custom shortcut", action)
+		}
+		if saved.Reset(FormatBold).Resolve(event, ContextRich) != action {
+			t.Fatalf("reset lost %v", action)
+		}
+	}
+}
+
 func TestOverridesJSONIsSparseValidatedAndComparable(t *testing.T) {
 	var defaults Overrides
 	data, err := json.Marshal(defaults)

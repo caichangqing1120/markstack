@@ -122,6 +122,7 @@ const (
 	cmdIDFontIncrease    commandID = "font.increase"
 	cmdIDFontDecrease    commandID = "font.decrease"
 	cmdIDFontReset       commandID = "font.reset"
+	cmdIDInterfaceReset  commandID = "interface.reset"
 
 	cmdIDSyncResolveConflicts commandID = "sync.resolve_conflicts"
 	cmdIDAIEditorialReview    commandID = "ai.editorial_review"
@@ -1002,6 +1003,13 @@ func buildCommandSpecCatalog() []commandSpec {
 			en:     "Reset Font Size",
 			action: keybindings.FontReset,
 			run:    func(r commandRegistry) { r.state.zoomFont(0) },
+		},
+		{
+			id:     cmdIDInterfaceReset,
+			zh:     "重置界面字号",
+			en:     "Reset Interface Text Size",
+			action: keybindings.InterfaceReset,
+			run:    func(r commandRegistry) { r.state.zoomInterface(0) },
 		},
 
 		// Sync / AI / MCP

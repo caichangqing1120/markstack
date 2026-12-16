@@ -26,13 +26,13 @@ var piePalette = []string{
 	"#64748b",
 }
 
-func layoutPieDiagram(lines []string, measure vectorrender.Measure) (vectorrender.Scene, error) {
+func layoutPieDiagram(lines []diagramLine, measure vectorrender.Measure) (vectorrender.Scene, error) {
 	if len(lines) < 2 {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[0].problem("header")
 	}
 	title := ""
 	showData := false
-	headerRest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(lines[0], ";"), "pie"))
+	headerRest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(lines[0].text, ";"), "pie"))
 	if strings.HasPrefix(headerRest, "showData") {
 		showData = true
 		headerRest = strings.TrimSpace(strings.TrimPrefix(headerRest, "showData"))
@@ -43,7 +43,8 @@ func layoutPieDiagram(lines []string, measure vectorrender.Measure) (vectorrende
 
 	var slices []pieSlice
 	total := 0.0
-	for _, raw := range lines[1:] {
+	for _, stmt := range lines[1:] {
+		raw := stmt.text
 		line := strings.TrimSpace(strings.TrimSuffix(raw, ";"))
 		if line == "" {
 			continue
@@ -53,20 +54,20 @@ func layoutPieDiagram(lines []string, measure vectorrender.Measure) (vectorrende
 			continue
 		}
 		if !strings.HasPrefix(line, `"`) {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 		endQ := strings.IndexByte(line[1:], '"')
 		if endQ < 0 {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 		label := line[1 : endQ+1]
 		rest := strings.TrimSpace(line[endQ+2:])
 		if !strings.HasPrefix(rest, ":") {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 		val, err := strconv.ParseFloat(strings.TrimSpace(rest[1:]), 64)
 		if err != nil || math.IsNaN(val) || math.IsInf(val, 0) || val <= 0 || !vectorrender.ValidLabel(label) {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 		slices = append(slices, pieSlice{
 			label: label,
@@ -76,7 +77,7 @@ func layoutPieDiagram(lines []string, measure vectorrender.Measure) (vectorrende
 		total += val
 	}
 	if len(slices) == 0 || total <= 0 {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[len(lines)-1].problem("statement")
 	}
 
 	const (

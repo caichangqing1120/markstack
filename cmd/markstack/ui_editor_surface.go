@@ -437,6 +437,9 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		layout.editorHeight = minimum + codeHeaderHeight
 		if technicalBlock(&state.parsed.Blocks[index], state.preview.displayMath[index]) {
 			minimum = layout.editorHeight + 30
+			if layout.diagramError != nil {
+				minimum = layout.editorHeight + mermaidNoteHeight + 8
+			}
 			if layout.vector.Width > 0 {
 				minimum = layout.editorHeight + layout.baseHeight
 			}

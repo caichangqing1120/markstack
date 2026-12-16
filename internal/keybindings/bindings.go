@@ -72,7 +72,7 @@ func (bindings Overrides) Chords(action Action) []keymap.Chord {
 	}
 	var result []keymap.Chord
 	for _, chord := range definitions[action].defaults {
-		if chord != (keymap.Chord{}) && !bindings.plainPasteDefaultShadowed(action, Normalize(chord)) {
+		if chord != (keymap.Chord{}) && !bindings.defaultShadowed(action, Normalize(chord)) {
 			result = append(result, chord)
 		}
 	}
@@ -87,21 +87,24 @@ func (bindings Overrides) matchesChord(action Action, chord keymap.Chord) bool {
 		return entry.chord != (keymap.Chord{}) && entry.chord == chord
 	}
 	for _, defaultChord := range definitions[action].defaults {
-		if defaultChord != (keymap.Chord{}) && Normalize(defaultChord) == chord && !bindings.plainPasteDefaultShadowed(action, chord) {
+		if defaultChord != (keymap.Chord{}) && Normalize(defaultChord) == chord && !bindings.defaultShadowed(action, chord) {
 			return true
 		}
 	}
 	return false
 }
 
-// This newly added default must not invalidate an existing saved shortcut.
-// Explicitly configuring PastePlain restores the ordinary conflict rules.
-func (bindings Overrides) plainPasteDefaultShadowed(action Action, chord keymap.Chord) bool {
-	if action != PastePlain || bindings.entries[PastePlain].set {
+// New default chords yield to saved overrides from older versions.
+func overridableDefault(action Action) bool {
+	return action == PastePlain || action == InterfaceReset || action == FontReset
+}
+
+func (bindings Overrides) defaultShadowed(action Action, chord keymap.Chord) bool {
+	if !overridableDefault(action) || bindings.entries[action].set {
 		return false
 	}
 	for other := Action(1); other < actionCount; other++ {
-		if entry := bindings.entries[other]; other != PastePlain && entry.set && entry.chord == chord {
+		if entry := bindings.entries[other]; other != action && entry.set && entry.chord == chord {
 			return true
 		}
 	}
@@ -265,7 +268,7 @@ func (bindings Overrides) Bind(action Action, chord keymap.Chord) (Overrides, er
 	}
 	for other := Action(1); other < actionCount; other++ {
 		if other != action && bindings.matchesChord(other, chord) {
-			if other == PastePlain && !bindings.entries[PastePlain].set {
+			if overridableDefault(other) && !bindings.entries[other].set {
 				continue
 			}
 			if !defaultMatches(action, chord) || !defaultMatches(other, chord) {

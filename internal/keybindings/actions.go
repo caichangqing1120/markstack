@@ -96,6 +96,7 @@ const (
 	FileDailyNote
 	ViewFormatBar
 	PastePlain
+	InterfaceReset
 	actionCount
 )
 
@@ -178,7 +179,8 @@ var definitions = [...]definition{
 	WritingFocus:          {"writing.focus", "专注模式", "Focus Mode", "writing", scopeGlobal, [3]keymap.Chord{char(keymap.Primary|gfx.ModifierAlt, 'd')}},
 	FontIncrease:          {"font.increase", "增大字号", "Increase Font Size", "view", scopeGlobal, [3]keymap.Chord{char(keymap.Primary, '='), char(keymap.Primary|gfx.ModifierShift, '='), char(keymap.Primary, '+')}},
 	FontDecrease:          {"font.decrease", "减小字号", "Decrease Font Size", "view", scopeGlobal, [3]keymap.Chord{char(keymap.Primary, '-')}},
-	FontReset:             {"font.reset", "重置字号", "Reset Font Size", "view", scopeGlobal, [3]keymap.Chord{char(keymap.Primary|gfx.ModifierAlt, '0')}},
+	FontReset:             {"font.reset", "重置字号", "Reset Font Size", "view", scopeGlobal, [3]keymap.Chord{char(keymap.Primary|gfx.ModifierAlt|gfx.ModifierShift, '0')}},
+	InterfaceReset:        {"interface.reset", "重置界面字号", "Reset Interface Text Size", "view", scopeGlobal, [3]keymap.Chord{char(keymap.Primary|gfx.ModifierAlt, '0')}},
 	SourceIndentSelection: {"source.indent_selection", "缩进源码选区", "Indent Source Selection", "source", scopeSource, [3]keymap.Chord{named(0, gfx.KeyTab)}},
 	SourceOutdent:         {"source.outdent", "减少源码缩进", "Outdent Source", "source", scopeSource, [3]keymap.Chord{named(gfx.ModifierShift, gfx.KeyTab)}},
 	FormatParagraph:       {"format.paragraph", "正文", "Paragraph", "format", scopeMarkdown, [3]keymap.Chord{char(keymap.Primary, '0')}},

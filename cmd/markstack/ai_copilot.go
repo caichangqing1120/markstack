@@ -68,6 +68,7 @@ type aiRunParams struct {
 	Target           aiTarget
 	Instruction      string
 	Template         string
+	MermaidRepair    bool
 	WholeDoc         bool
 	MaxTokens        int
 	Resources        []mcpResourceRef

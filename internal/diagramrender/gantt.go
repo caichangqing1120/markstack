@@ -18,9 +18,9 @@ type ganttTask struct {
 	end     time.Time
 }
 
-func layoutGanttDiagram(lines []string, measure vectorrender.Measure) (vectorrender.Scene, error) {
+func layoutGanttDiagram(lines []diagramLine, measure vectorrender.Measure) (vectorrender.Scene, error) {
 	if len(lines) < 2 {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[0].problem("header")
 	}
 	title := ""
 	currentSection := ""
@@ -29,7 +29,8 @@ func layoutGanttDiagram(lines []string, measure vectorrender.Measure) (vectorren
 	baseDate := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	lastEnd := baseDate
 
-	for _, raw := range lines[1:] {
+	for _, stmt := range lines[1:] {
+		raw := stmt.text
 		line := strings.TrimSpace(strings.TrimSuffix(raw, ";"))
 		if line == "" || strings.HasPrefix(line, "%%") {
 			continue
@@ -39,7 +40,7 @@ func layoutGanttDiagram(lines []string, measure vectorrender.Measure) (vectorren
 		case strings.HasPrefix(lower, "title "):
 			title = strings.TrimSpace(line[len("title "):])
 			if !vectorrender.ValidLabel(title) {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			continue
 		case strings.HasPrefix(lower, "dateformat "),
@@ -52,23 +53,23 @@ func layoutGanttDiagram(lines []string, measure vectorrender.Measure) (vectorren
 		case strings.HasPrefix(lower, "section "):
 			currentSection = strings.TrimSpace(line[len("section "):])
 			if !vectorrender.ValidLabel(currentSection) {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			continue
 		}
 
 		colonIdx := strings.IndexByte(line, ':')
 		if colonIdx <= 0 {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 		taskName := strings.TrimSpace(line[:colonIdx])
 		spec := strings.TrimSpace(line[colonIdx+1:])
 		if taskName == "" || !vectorrender.ValidLabel(taskName) {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 		task, ok := parseGanttTaskSpec(currentSection, taskName, spec, lastEnd, byID)
 		if !ok {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 		tasks = append(tasks, task)
 		if task.id != "" {
@@ -76,11 +77,11 @@ func layoutGanttDiagram(lines []string, measure vectorrender.Measure) (vectorren
 		}
 		lastEnd = task.end
 		if len(tasks) > maxNodes {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 	}
 	if len(tasks) == 0 {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[len(lines)-1].problem("statement")
 	}
 
 	minStart := tasks[0].start

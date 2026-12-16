@@ -13,13 +13,14 @@ type journeyTask struct {
 	actors        []string
 }
 
-func layoutJourneyDiagram(lines []string, measure vectorrender.Measure) (vectorrender.Scene, error) {
+func layoutJourneyDiagram(lines []diagramLine, measure vectorrender.Measure) (vectorrender.Scene, error) {
 	var title, section string
 	var tasks []journeyTask
 	var actors []string
 	actorSet := make(map[string]bool)
 	actorCount := 0
-	for _, line := range lines[1:] {
+	for _, stmt := range lines[1:] {
+		line := stmt.text
 		var ok bool
 		switch {
 		case strings.HasPrefix(line, "title "):
@@ -29,19 +30,19 @@ func layoutJourneyDiagram(lines []string, measure vectorrender.Measure) (vectorr
 		default:
 			parts := strings.Split(line, ":")
 			if len(parts) < 2 || len(parts) > 3 || len(tasks) >= maxNodes {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			name, valid := chartLabel(parts[0])
 			score, err := strconv.Atoi(strings.TrimSpace(parts[1]))
 			if !valid || err != nil || score < 1 || score > 5 {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			task := journeyTask{name: name, section: section, score: score}
 			if len(parts) == 3 {
 				for _, raw := range strings.Split(parts[2], ",") {
 					actor, valid := chartLabel(raw)
 					if !valid || actorCount >= maxEdges {
-						return vectorrender.Scene{}, ErrUnsupported
+						return vectorrender.Scene{}, stmt.problem("statement")
 					}
 					task.actors = append(task.actors, actor)
 					actorCount++
@@ -54,11 +55,11 @@ func layoutJourneyDiagram(lines []string, measure vectorrender.Measure) (vectorr
 			ok = true
 		}
 		if !ok {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 	}
 	if len(tasks) == 0 || len(actors) > maxNodes {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[len(lines)-1].problem("statement")
 	}
 	const margin, cardWidth, gap = 24.0, 160.0, 24.0
 	labelWidth := 0.0

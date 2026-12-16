@@ -26,7 +26,7 @@ const darkDocumentStyle = `@media(prefers-color-scheme:dark){` +
 	`.callout-warning,.callout-caution{border-left-color:#eab308}` +
 	`.callout-important{border-left-color:#a855f7}` +
 	`.callout-danger,.callout-error{border-left-color:#ef4444}` +
-	`.toc{background:#192027;border-color:#2b3238}` +
+	`.markstack-outline,.markstack-toc-inline{background:#192027;border-color:#2b3238}` +
 	`.unsupported{border-top-color:#2b3238}` +
 	`.outline a{color:#9ca7b0}.outline a:hover{background:#1c2228;color:#e6edf3}` +
 	`}`

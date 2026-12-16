@@ -123,6 +123,7 @@ function verifyDeb(file, fixture) {
   const desktop = read('usr/share/applications/app.markstack.desktop').toString();
   assert.match(desktop, /^Exec=markstack %U$/m);
   assert.match(desktop, /^MimeType=text\/markdown;/m);
+  assert.doesNotMatch(desktop, /^MimeType=.*inode\/directory;/m);
   if (spawnSync('dpkg-deb', ['--version']).status === 0) assert.equal(command('dpkg-deb', ['-f', file, 'Package']).stdout.trim(), 'markstack');
 }
 
@@ -136,6 +137,7 @@ test('Linux formal tar.gz and deb each carry all licenses without changing execu
   fs.mkdirSync(extracted);
   command('tar', ['-xzf', path.join(output, archiveName), '-C', extracted]);
   const root = path.join(extracted, archiveName.slice(0, -7));
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'markstack.desktop'), 'utf8'), /^MimeType=.*inode\/directory;/m);
   const notice = fs.readFileSync(path.join(root, 'THIRD-PARTY-NOTICES.txt'));
   assert.ok(notice.includes(fs.readFileSync(path.join(f.root, 'THIRD-PARTY-NOTICES.txt'))));
   for (const source of noticeFiles) assert.ok(notice.includes(fs.readFileSync(path.join(f.root, source))), source);
@@ -179,7 +181,9 @@ test('AppImage staging includes every bundled license and the MarkVerse provenan
   const f = fixture(context);
   const output = path.join(f.root, 'appimage');
   command('/bin/bash', [path.join(f.root, 'scripts/package-appimage.sh'), '--stage-only', 'arm64', '0.1.0', output], { env: f.env });
-  const docs = path.join(output, 'MarkStack-0.1.0-linux-arm64.AppDir/usr/share/doc/markstack');
+  const appDir = path.join(output, 'MarkStack-0.1.0-linux-arm64.AppDir');
+  assert.doesNotMatch(fs.readFileSync(path.join(appDir, 'markstack.desktop'), 'utf8'), /^MimeType=.*inode\/directory;/m);
+  const docs = path.join(appDir, 'usr/share/doc/markstack');
   for (const [source, destination] of [
     ['assets/fonts/OFL.txt', 'Code-Font-OFL.txt'],
     ['assets/fonts/OpenSans-OFL.txt', 'OpenSans-OFL.txt'],

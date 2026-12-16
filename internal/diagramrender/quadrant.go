@@ -11,12 +11,13 @@ type quadrantPoint struct {
 	x, y  float64
 }
 
-func layoutQuadrantDiagram(lines []string, measure vectorrender.Measure) (vectorrender.Scene, error) {
+func layoutQuadrantDiagram(lines []diagramLine, measure vectorrender.Measure) (vectorrender.Scene, error) {
 	var title string
 	var xLabels, yLabels [2]string
 	var quadrants [4]string
 	var points []quadrantPoint
-	for _, line := range lines[1:] {
+	for _, stmt := range lines[1:] {
+		line := stmt.text
 		var ok bool
 		switch {
 		case strings.HasPrefix(line, "title "):
@@ -29,12 +30,12 @@ func layoutQuadrantDiagram(lines []string, measure vectorrender.Measure) (vector
 			}
 			labels[0], ok = chartLabel(low)
 			if !found || !ok {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			labels[1], ok = chartLabel(high)
 		case strings.HasPrefix(line, "quadrant-"):
 			if len(line) < 12 || line[9] < '1' || line[9] > '4' || line[10] != ' ' {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			quadrants[line[9]-'1'], ok = chartLabel(line[11:])
 		default:
@@ -42,21 +43,21 @@ func layoutQuadrantDiagram(lines []string, measure vectorrender.Measure) (vector
 			name, ok = chartLabel(name)
 			coords, valid := chartList(data)
 			if !found || !ok || !valid || len(coords) != 2 || len(points) >= maxNodes {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			x, validX := chartNumber(coords[0])
 			y, validY := chartNumber(coords[1])
 			if !validX || !validY || x < 0 || x > 1 || y < 0 || y > 1 {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			points = append(points, quadrantPoint{name, x, y})
 		}
 		if !ok {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 	}
 	if len(points) == 0 {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[len(lines)-1].problem("statement")
 	}
 	const margin, gridSize = 24.0, 360.0
 	left := margin + max(measure(yLabels[0], 12), measure(yLabels[1], 12)) + 14

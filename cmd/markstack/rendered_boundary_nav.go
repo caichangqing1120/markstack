@@ -310,6 +310,56 @@ func (state *model) moveAtomicSelectionBoundary(event gfx.KeyEvent) gfx.EventRes
 	return gfx.EventResult{}
 }
 
+func (rich *renderedEditor) atInlineExit() bool {
+	if rich.caretState.inlineExit == 0 || rich.input == nil {
+		return false
+	}
+	sel := rich.input.Selection()
+	if sel.Start != sel.End || sel.End != rich.caretState.exitCaret || rich.input.String() != rich.block.Visible {
+		rich.caretState.inlineExit = 0
+		return false
+	}
+	return true
+}
+
+func exitInline(state *model, typed string) bool {
+	rich := &state.rich
+	if rich.virtual || rich.block.IsCard() || !rich.block.Styled() || rich.input.String() != rich.block.Visible || rich.atInlineExit() {
+		return false
+	}
+	locator, i, spans := inlineMarkerData(state)
+	if i < 0 || locator.Blocks[i].Visible != rich.block.Visible {
+		return false
+	}
+	caret := rich.input.Caret()
+	inside := locator.VisibleToSourceUpstream(i, byteOffsetOfRune(rich.block.Visible, caret))
+	outside := inside
+	// Inner spans follow their parents. Cross only contiguous closing markers,
+	// never a sibling's opening marker or a link destination.
+	for j := len(spans) - 1; j >= 0; j-- {
+		in := spans[j]
+		if in.MarkerClose.Start == outside && in.MarkerClose.End <= rich.block.End && in.Kind != "link" && in.Kind != "image" {
+			if outside == inside && typed != "" {
+				marker := rich.source[inside:in.MarkerClose.End]
+				if len(marker) == 0 || typed != marker && typed != marker[:1] {
+					return false
+				}
+			}
+			outside = in.MarkerClose.End
+		}
+	}
+	if outside <= inside {
+		return false
+	}
+	rich.remainingCloser = ""
+	if typed != "" {
+		rich.remainingCloser = rich.source[inside+len(typed) : outside]
+	}
+	rich.caretState.inlineExit, rich.caretState.exitCaret = outside, caret
+	rich.caretState.upstream = false
+	return true
+}
+
 func (state *model) moveRichHorizontalBoundary(key gfx.Key) (gfx.EventResult, bool) {
 	rich := &state.rich
 	if !rich.active || rich.input == nil || state.rich.richComposing() || rich.revealState.active != nil {
@@ -321,10 +371,18 @@ func (state *model) moveRichHorizontalBoundary(key gfx.Key) (gfx.EventResult, bo
 	}
 	switch key {
 	case gfx.KeyLeft:
+		if rich.atInlineExit() {
+			rich.caretState.inlineExit = 0
+			rich.caretState.upstream = true
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+		}
 		if sel.Start == 0 && rich.index > 0 {
 			return state.enterRenderedBlock(rich.index-1, true), true
 		}
 	case gfx.KeyRight:
+		if exitInline(state, "") {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+		}
 		if sel.Start == rich.input.RuneCount() {
 			nextIndex := rich.index
 			if !state.virtualParagraphNeedsPlaceholder() {

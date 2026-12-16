@@ -218,6 +218,7 @@ type chromePopoverState struct {
 	topExportOpen            bool
 	fileMenuAnchor           ui.Rect
 	fontWheelDelta           float32
+	fontWheelUI              bool
 	fontWheelLast            time.Time
 	fontWheelStep            time.Time
 	fontWheelClock           func() time.Time
@@ -312,6 +313,9 @@ type renderedWrapCache struct {
 }
 
 type renderedCaretState struct {
+	// Two source positions can share a visual caret at a closing delimiter.
+	inlineExit      int // source byte after the delimiter, or zero when inside
+	exitCaret       int // native rune offset when Right crossed the delimiter
 	dragAnchor      int
 	dragAnchorX     float32
 	dragAnchorY     float32

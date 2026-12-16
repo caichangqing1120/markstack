@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 	"hash/fnv"
+	"markstack/internal/diagramrender"
 	"markstack/internal/markdownedit"
 	"markstack/internal/vectorrender"
 	"math"
@@ -114,6 +115,7 @@ type previewBlock struct {
 	vector                    vectorrender.Scene
 	vectorScale, editorHeight float32
 	technicalViewport         *technicalViewport
+	diagramError              *diagramrender.Diagnostic
 	mathFallback              bool
 	emptyMath                 bool
 	kind                      markdown.Kind
@@ -175,8 +177,8 @@ type vectorCacheKey struct {
 }
 
 type vectorCacheEntry struct {
-	scene vectorrender.Scene
-	ok    bool
+	scene      vectorrender.Scene
+	diagnostic *diagramrender.Diagnostic
 }
 
 type previewReuseCache struct {
@@ -421,22 +423,23 @@ func (view *previewView) shiftBlocks(index int, offset float32) {
 	view.height += offset
 }
 
-func (view *previewView) cachedTechnicalScene(canvas *gfx.Canvas, value string, math bool, size float32) (vectorrender.Scene, bool) {
+func (view *previewView) cachedTechnicalScene(canvas *gfx.Canvas, value string, math bool, size float32) (vectorrender.Scene, *diagramrender.Diagnostic) {
 	key := vectorCacheKey{math: math, size: size, value: value, face: view.fontFace, fontGeneration: canvas.FontGeneration()}
 	if view.reuse.vectorCache != nil {
 		if entry, exists := view.reuse.vectorCache[key]; exists {
-			return entry.scene, entry.ok
+			return entry.scene, entry.diagnostic
 		}
 	}
 	scene, err := technicalScene(canvas, value, math, size, view.fontFace)
-	entry := vectorCacheEntry{scene: scene, ok: err == nil && scene.Width > 0}
+	diagnostic, _ := err.(*diagramrender.Diagnostic)
+	entry := vectorCacheEntry{scene: scene, diagnostic: diagnostic}
 	if view.reuse.vectorCache == nil {
 		view.reuse.vectorCache = make(map[vectorCacheKey]vectorCacheEntry)
 	} else if len(view.reuse.vectorCache) >= 128 {
 		clear(view.reuse.vectorCache)
 	}
 	view.reuse.vectorCache[key] = entry
-	return entry.scene, entry.ok
+	return entry.scene, entry.diagnostic
 }
 
 func (view *previewView) blockCacheKey(document *markdown.Document, block *markdown.Block, index int) previewBlockCacheKey {

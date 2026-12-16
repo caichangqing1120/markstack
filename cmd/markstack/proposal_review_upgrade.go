@@ -54,6 +54,9 @@ func (ctrl aiController) proposalReviewControls(proposal editproposal.Proposal, 
 	if review.expanded {
 		expandLabel = ctrl.state.local("收起", "Collapse")
 	}
+	if review.mermaidRepair {
+		return []proposalButton{{proposalExpand, expandLabel, btnGhost, false}}
+	}
 	buttons := []proposalButton{{proposalTogglePreview, previewLabel, btnGhost, false}, {proposalExpand, expandLabel, btnGhost, false}}
 	if proposal.Status != editproposal.StatusPending || review.conflict {
 		return buttons

@@ -77,17 +77,18 @@ func parseXYAxis(value string, categorical bool) (xyAxis, bool) {
 	return axis, axis.label != ""
 }
 
-func layoutXYChart(lines []string, measure vectorrender.Measure) (vectorrender.Scene, error) {
-	header := strings.Fields(lines[0])
+func layoutXYChart(lines []diagramLine, measure vectorrender.Measure) (vectorrender.Scene, error) {
+	header := strings.Fields(lines[0].text)
 	if len(header) > 2 || len(header) == 2 && header[1] != "horizontal" {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[0].problem("header")
 	}
 	horizontal := len(header) == 2
 	var title string
 	var xAxis, yAxis xyAxis
 	var series []xySeries
 	count, valuesCount := 0, 0
-	for _, line := range lines[1:] {
+	for _, stmt := range lines[1:] {
+		line := stmt.text
 		var ok bool
 		switch {
 		case strings.HasPrefix(line, "title "):
@@ -101,22 +102,22 @@ func layoutXYChart(lines []string, measure vectorrender.Measure) (vectorrender.S
 			entry := xySeries{bar: word == "bar"}
 			start := strings.IndexByte(value, '[')
 			if start < 0 {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			if label := strings.TrimSpace(value[:start]); label != "" {
 				entry.label, ok = chartLabel(label)
 				if !ok {
-					return vectorrender.Scene{}, ErrUnsupported
+					return vectorrender.Scene{}, stmt.problem("statement")
 				}
 			}
 			values, valid := chartList(value[start:])
 			if !valid || len(values) != count && count != 0 || valuesCount+len(values) > maxEdges {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			for _, raw := range values {
 				number, valid := chartNumber(raw)
 				if !valid {
-					return vectorrender.Scene{}, ErrUnsupported
+					return vectorrender.Scene{}, stmt.problem("statement")
 				}
 				entry.values = append(entry.values, number)
 			}
@@ -124,14 +125,14 @@ func layoutXYChart(lines []string, measure vectorrender.Measure) (vectorrender.S
 			series = append(series, entry)
 			ok = true
 		default:
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 		if !ok {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 	}
 	if count == 0 || len(xAxis.categories) != 0 && len(xAxis.categories) != count {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[len(lines)-1].problem("statement")
 	}
 	if !yAxis.ranged {
 		for _, entry := range series {
@@ -144,12 +145,12 @@ func layoutXYChart(lines []string, measure vectorrender.Measure) (vectorrender.S
 		}
 	}
 	if math.IsInf(yAxis.max-yAxis.min, 0) {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[len(lines)-1].problem("statement")
 	}
 	for _, entry := range series {
 		for _, value := range entry.values {
 			if value < yAxis.min || value > yAxis.max {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, lines[len(lines)-1].problem("statement")
 			}
 		}
 	}

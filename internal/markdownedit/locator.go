@@ -224,6 +224,15 @@ func NewLocator(source []byte) *Locator {
 			}
 		}
 
+		// Goldmark leaves omit final spaces. Keep the exact editable suffix
+		// added by withTrailingInlineSpaces, including after closing markers.
+		if b.Editable && visible.Len() < len(b.Visible) && strings.HasPrefix(b.Visible, visible.String()) {
+			tail := b.Visible[visible.Len():]
+			if strings.Trim(tail, " ") == "" && bytes.HasSuffix(source[b.Start:b.End], []byte(tail)) {
+				appendText(b.End-len(tail), b.End, true)
+			}
+		}
+
 		// Raw/hidden blocks still have a source projection even without inline nodes.
 		if len(l.parts[i]) == 0 && !(b.Kind == Heading && b.Editable && b.Visible == "") && !b.IsCard() && !(b.Kind == FencedCode && b.Code.Editable) {
 			appendText(b.Start, b.End, true)

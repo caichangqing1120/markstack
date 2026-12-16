@@ -74,6 +74,7 @@ test('signed macOS release replaces a stale DMG and signs, notarizes and staples
   const result = f.run();
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.readFileSync(dmg, 'utf8'), 'new dmg');
+  assert.match(fs.readFileSync(path.join(app, 'Contents/Info.plist'), 'utf8'), /<string>public\.folder<\/string>/);
   const commands = f.commands();
   const appStapled = commands.findIndex(command => command[0] === 'xcrun' && command[1] === 'stapler' && command[2] === 'staple' && command[3] === app);
   const created = commands.findIndex(command => command[0] === 'hdiutil' && command[1] === 'create');

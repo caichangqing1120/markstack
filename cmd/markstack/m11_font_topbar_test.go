@@ -57,7 +57,7 @@ func TestM11KeyboardZoomScalesRenderedMarkdown(t *testing.T) {
 	if state.readingSize() != 14 {
 		t.Fatal("shifted plus did not zoom")
 	}
-	m1Shortcut(t, driver, primaryModifier()|gfx.ModifierAlt, '0')
+	m1Shortcut(t, driver, primaryModifier()|gfx.ModifierAlt|gfx.ModifierShift, '0')
 	if state.readingSize() != 16 {
 		t.Fatal("reset did not restore default size")
 	}

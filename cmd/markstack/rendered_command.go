@@ -39,6 +39,10 @@ func (state *model) markdownCommandSelection(event app.TextEvent) (editing.Selec
 	if event.HasReplacement {
 		sel = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
 	}
+	if rich.atInlineExit() && sel == rich.input.Selection() {
+		at := rich.caretState.inlineExit
+		return editing.TextSelection(at, at), true
+	}
 	value := rich.input.String()
 	a, b := byteOffsetOfRune(value, sel.Start), byteOffsetOfRune(value, sel.End)
 	if rich.virtual {

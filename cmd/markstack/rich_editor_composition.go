@@ -405,6 +405,15 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			}
 		}
 	}
+	moveInside := false
+	if state.preferences.AutoPairs && !composing {
+		var handled bool
+		handled, moveInside = prepareAutoPair(state, &event)
+		if handled {
+			state.invalidator.Invalidate()
+			return state.rich.m2TextResult(), nil
+		}
+	}
 	if !rich.virtual && !composing && (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextSetMarked || event.Kind == app.TextCommandEvent && (event.Command == app.TextDeleteBackward || event.Command == app.TextDeleteForward)) {
 		selection := rich.input.Selection()
 		start, end := selection.Start, selection.End
@@ -419,12 +428,17 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			_, err := markdownedit.RemoveInlineToken([]byte(rich.source), rich.block, startByte, endByte)
 			crossEdit = err == nil
 		}
-		if crossEdit {
+		outside := rich.atInlineExit() && start == selection.Start && end == selection.End && event.Kind != app.TextCommandEvent
+		if crossEdit || outside {
 			replacement := event.Text
 			if event.Kind == app.TextCommandEvent {
 				replacement = ""
 			}
-			if _, err := markdownedit.ReplaceSelection([]byte(rich.source), rich.block, startByte, endByte, replacement); err != nil {
+			var patchErr error
+			if !outside {
+				_, patchErr = markdownedit.ReplaceSelection([]byte(rich.source), rich.block, startByte, endByte, replacement)
+			}
+			if outside || patchErr != nil {
 				if sel, ok := state.markdownCommandSelection(event); ok {
 					if event.Kind == app.TextSetMarked {
 						target := state.captureViewTarget(state.session.Current())
@@ -438,7 +452,15 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 					r := command.InsertText([]byte(rich.source), sel, replacement, state.session.Current().Newline())
 					expected := rich.block.Visible[:startByte] + replacement + rich.block.Visible[endByte:]
 					r = state.rich.validateRenderedReplacement(r, expected)
+					pair := rich.pair
+					if moveInside && r.Err == nil {
+						at := r.Sel.Head - len(pair.close)
+						r.Sel = editing.TextSelection(at, at)
+					}
 					applyMarkdownCommandWithSelection(state, sel, r, false)
+					if moveInside && r.Err == nil && state.rich.active {
+						state.rich.pair = pair
+					}
 					return renderedInputState(state.rich.input), nil
 				}
 				return app.TextStateOf(rich.input), nil
@@ -469,6 +491,9 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		beforeSelection = rich.compositionStart
 	}
 	event.Apply(rich.input)
+	if moveInside {
+		rich.input.MoveTo(beforeSelection.End+1, false)
+	}
 	if rich.imeState.compositionSelection != nil && composing {
 		if _, pending := rich.input.Composition(); !pending {
 			before := rich.block.Visible
@@ -477,7 +502,11 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			end := len(value) - (len(before) - to)
 			if from <= end && end <= len(value) && strings.HasPrefix(value, before[:from]) && strings.HasSuffix(value, before[to:]) {
 				sel := *rich.imeState.compositionSelection
-				r := state.rich.validateRenderedReplacement(command.InsertText([]byte(rich.source), sel, value[from:end], state.session.Current().Newline()), value)
+				inserted := value[from:end]
+				if rich.caretState.inlineExit > 0 && sel.Head == rich.caretState.inlineExit && m2Inline.MatchString(inserted) {
+					inserted = literalMarkdown(inserted)
+				}
+				r := state.rich.validateRenderedReplacement(command.InsertText([]byte(rich.source), sel, inserted, state.session.Current().Newline()), value)
 				if r.Err != nil {
 					state.refuseRenderedInput(before, value)
 					state.message = state.commandErrorText(r.Err)
@@ -505,13 +534,11 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		state.checkWikiLinkTrigger()
 		state.aiCtrl().onEditorTypingForGhost()
 		if _, pending := rich.input.Composition(); !pending && (previous != rich.input.String() || composing && rich.block.Visible != rich.input.String()) {
-			if event.Kind == app.TextInsert && !composing && state.updateM2Typing(beforeSelection.End) {
+			if !composing && event.Kind == app.TextInsert && state.updateM2Typing(beforeSelection.End) {
 				return state.rich.m2TextResult(), nil
 			}
-			if composing && rich.block.Kind == markdownedit.Paragraph && (m2Marker.MatchString(rich.input.String()) || m2SpaceKind(rich.input.String()) != "") {
-				if start, end, ok := state.m2ParagraphRange(); ok && state.stageM2Literal(start, end, rich.input.String(), beforeSelection.End, markdownedit.Paragraph) {
-					return state.rich.m2TextResult(), nil
-				}
+			if composing && commitMarkdownComposition(state, beforeSelection) {
+				return state.rich.m2TextResult(), nil
 			}
 			if state.syncM2Literal(beforeSelection.End) {
 				return state.rich.m2TextResult(), nil

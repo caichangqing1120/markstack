@@ -49,43 +49,44 @@ func gitOptions(value string) (id, tag, style string, ok bool) {
 	return id, tag, style, true
 }
 
-func layoutGitGraph(lines []string, measure vectorrender.Measure) (vectorrender.Scene, error) {
-	direction := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(strings.TrimPrefix(lines[0], "gitGraph")), ":"))
+func layoutGitGraph(lines []diagramLine, measure vectorrender.Measure) (vectorrender.Scene, error) {
+	direction := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(strings.TrimPrefix(lines[0].text, "gitGraph")), ":"))
 	if direction == "" {
 		direction = "LR"
 	}
 	if direction != "LR" && direction != "TB" && direction != "BT" {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[0].problem("header")
 	}
 	branches := []gitBranch{{name: "main", head: -1}}
 	byName := map[string]int{"main": 0}
 	ids := make(map[string]bool)
 	var commits []gitCommit
 	current, nextID := 0, 0
-	for _, raw := range lines[1:] {
+	for _, stmt := range lines[1:] {
+		raw := stmt.text
 		line := strings.TrimSpace(strings.TrimSuffix(raw, ";"))
 		command, rest, ok := chartWord(line)
 		if !ok {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 		switch command {
 		case "branch":
 			name, options, valid := chartWord(rest)
 			if !valid || len(name) > 100 || len(branches) >= maxNodes {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			if _, exists := byName[name]; exists {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			order := len(branches)
 			if options != "" {
 				if !strings.HasPrefix(options, "order:") {
-					return vectorrender.Scene{}, ErrUnsupported
+					return vectorrender.Scene{}, stmt.problem("statement")
 				}
 				var err error
 				order, err = strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(options, "order:")))
 				if err != nil || order < 0 {
-					return vectorrender.Scene{}, ErrUnsupported
+					return vectorrender.Scene{}, stmt.problem("statement")
 				}
 			}
 			branches = append(branches, gitBranch{name, branches[current].head, order})
@@ -96,13 +97,13 @@ func layoutGitGraph(lines []string, measure vectorrender.Measure) (vectorrender.
 			name, tail, valid := chartWord(rest)
 			target, exists := byName[name]
 			if !valid || tail != "" || !exists {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			current = target
 			continue
 		case "commit", "merge":
 		default:
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 		commit := gitCommit{branch: current}
 		if head := branches[current].head; head >= 0 {
@@ -112,14 +113,14 @@ func layoutGitGraph(lines []string, measure vectorrender.Measure) (vectorrender.
 			name, tail, valid := chartWord(rest)
 			branch, exists := byName[name]
 			if !valid || !exists || branch == current || branches[branch].head < 0 || branches[current].head < 0 || branches[branch].head == branches[current].head {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			commit.parents = append(commit.parents, branches[branch].head)
 			rest = tail
 		}
 		commit.id, commit.tag, commit.style, ok = gitOptions(rest)
 		if !ok || len(commits) >= maxNodes {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 		if commit.id == "" {
 			for commit.id == "" || ids[commit.id] {
@@ -128,14 +129,14 @@ func layoutGitGraph(lines []string, measure vectorrender.Measure) (vectorrender.
 			}
 		}
 		if ids[commit.id] {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 		ids[commit.id] = true
 		commits = append(commits, commit)
 		branches[current].head = len(commits) - 1
 	}
 	if len(commits) == 0 {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[len(lines)-1].problem("statement")
 	}
 	lanes := make([]int, len(branches))
 	for i := range lanes {

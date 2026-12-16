@@ -47,6 +47,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 	layout.inlineText = ""
 	layout.technical = nil
 	layout.technicalEditable = false
+	layout.diagramError = nil
 	layout.vector, layout.vectorScale, layout.editorHeight, layout.mathFallback, layout.emptyMath = vectorrender.Scene{}, 0, 0, false, false
 	layout.inlineSize = style.Size
 	layout.lineHeight = style.LineHeight
@@ -55,8 +56,11 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		if view.displayMath[index] && strings.TrimSpace(block.Text) == "" {
 			layout.emptyMath = true
 		} else {
-			layout.vector, _ = view.cachedTechnicalScene(canvas, block.Text, view.displayMath[index], style.Size)
+			layout.vector, layout.diagramError = view.cachedTechnicalScene(canvas, block.Text, view.displayMath[index], style.Size)
 			layout.mathFallback = view.displayMath[index] && layout.vector.Width == 0
+			if strings.TrimSpace(block.Text) == "" {
+				layout.diagramError = nil
+			}
 		}
 	}
 	layout.card.label = ""
@@ -154,6 +158,9 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		}
 		if block.Kind == markdown.Code {
 			layout.height += codeHeaderHeight
+			if layout.diagramError != nil {
+				layout.height += mermaidNoteHeight
+			}
 			if layout.emptyMath {
 				layout.height = max(layout.height, codeHeaderHeight+38)
 			}
@@ -647,6 +654,11 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 					bodyH := max(24, block.height-codeHeaderHeight)
 					canvas.Label(view.localText("点击输入 LaTeX 公式（如 E = mc^2）", "Click to enter LaTeX formula (e.g. E = mc^2)"), ui.Rect{X: part.X + 12, Y: top + codeHeaderHeight, Width: max(0, block.width-24), Height: bodyH}, gfx.TextStyle{Size: max(12, block.inlineSize-1), Color: part.Look.Muted})
 					continue
+				}
+				if block.diagramError != nil {
+					note := mermaidMessage(view.hooks.locale, block.diagramError)
+					label := ui.Rect{X: part.X + 10, Y: top + block.height - mermaidNoteHeight, Width: max(0, block.width-20), Height: mermaidNoteHeight}
+					canvas.Label(ellipsize(canvas, note, label.Width, 12), label, gfx.TextStyle{Size: 12, Color: part.Look.Muted})
 				}
 				if block.mathFallback {
 					canvas.Label(view.localText("不支持的公式 · LaTeX", "Unsupported formula · LaTeX"), ui.Rect{X: part.X + 10, Y: top, Width: block.width - 20, Height: codeHeaderHeight}, gfx.TextStyle{Size: 12, Color: part.Look.Muted})

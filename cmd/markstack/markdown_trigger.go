@@ -16,7 +16,7 @@ import (
 	"markstack/internal/session"
 )
 
-const m2FencePrefix = "(```|···|、、、|｀｀｀)"
+const m2FencePrefix = "(```|~~~|···|、、、|｀｀｀)"
 const m2FenceLanguage = "[a-zA-Z0-9_+.#-]*"
 
 var m2Marker = regexp.MustCompile("^(#{1,6}|[-*]|1\\.|>|--[-]?|`{1,2}|·{1,2}|、{1,2}|｀{1,2}|" + m2FencePrefix + m2FenceLanguage + "[ \t]*)$")
@@ -168,6 +168,46 @@ func validM2Target(parsed *markdown.Document, blocks []markdownedit.Block, sourc
 	return position >= 0 && caret <= utf8.RuneCountInString(blocks[position].Visible)
 }
 
+func commitMarkdownComposition(state *model, before text.Range) bool {
+	rich := &state.rich
+	value := rich.input.String()
+	caret := rich.input.Caret()
+	if p := rich.pair; state.preferences.AutoPairs && p.atCloser(value, rich.input.ByteOffset(caret)) && p.markdown() {
+		return state.updateM2Typing(before.End)
+	}
+	if rich.block.Kind != markdownedit.Paragraph || rich.imeState.pendingCross {
+		return false
+	}
+	start, end, plain := state.m2ParagraphRange()
+	if plain && (m2Marker.MatchString(value) || m2SpaceKind(value) != "") {
+		return state.stageM2Literal(start, end, value, before.End, markdownedit.Paragraph)
+	}
+	// A single IME commit can contain complete delimiters. Outside an
+	// automatic Markdown pair retain them as literal text, escaping only
+	// the newly committed bytes so the prior paragraph stays untouched.
+	old := rich.block.Visible
+	if before.Start != before.End || len(value) <= len(old) || rich.virtualBlock.literal {
+		return false
+	}
+	from := byteOffsetOfRune(old, before.End)
+	to := from + len(value) - len(old)
+	if !strings.HasPrefix(value, old[:from]) || !strings.HasSuffix(value, old[from:]) {
+		return false
+	}
+	inserted := value[from:to]
+	if !m2Inline.MatchString(inserted) || strings.ContainsAny(inserted, "\r\n") || richBlockInsideCode(rich, from) {
+		return false
+	}
+	if plain && rich.source[start:end] == old {
+		return state.applyM2Patch(start+from, start+from, literalMarkdown(inserted), rich.index, caret, before.End, nil)
+	}
+	if !rich.block.Editable || !markdownedit.EditableRange(rich.block, from, from) {
+		return false
+	}
+	at := rich.block.CaretSourceOffsetIn(rich.source, from)
+	return patchPair(state, at, at, literalMarkdown(inserted), value, caret, before.End)
+}
+
 func (state *model) updateM2Typing(beforeCaret int) bool {
 	rich := &state.rich
 	value := rich.input.String()
@@ -176,6 +216,22 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 		return false
 	}
 	caretByte := byteOffsetOfRune(value, caret)
+	triple := false
+	if p := rich.pair; p.atCloser(value, caretByte) && p.markdown() && caretByte > p.start+len(p.open) {
+		triple = p.open == "***"
+		if !rich.virtual {
+			middle := p.start + len(p.open)
+			at := p.markerAt + len(p.open)
+			if at+len(p.close) <= len(rich.source) && rich.source[p.markerAt:at+len(p.close)] == p.open+p.close &&
+				rich.block.Visible == value[:middle]+value[caretByte:] {
+				expected := value[:p.start] + value[middle:caretByte] + value[caretByte+len(p.close):]
+				if patchPair(state, at, at, value[middle:caretByte], expected, caret-len(p.open), beforeCaret) {
+					return true
+				}
+			}
+		}
+		caretByte += len(p.close)
+	}
 	start, end, paragraph := state.m2ParagraphRange()
 	marker, suffix := value[:caretByte], value[caretByte:]
 	if rich.virtual && rich.block.Kind == markdownedit.ListItem && rich.virtualBlock.insert == "- " && strings.HasPrefix("[ ] ", marker) && marker != "" {
@@ -202,7 +258,7 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 		return state.stageM2Literal(start, end, value, beforeCaret, markdownedit.Paragraph)
 	}
 	_, _, mathMatch, matched := findM2InlineMatch(value, caretByte)
-	if !matched {
+	if !matched && !triple {
 		return false
 	}
 	next := rich.source[:start] + value + rich.source[end:]

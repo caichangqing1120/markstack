@@ -25,7 +25,7 @@ type erRelation struct {
 
 var erRelationRe = regexp.MustCompile(`^([A-Za-z0-9_\p{Han}-]+)\s+([|o}][|o])\s*(--|\.\.)\s*([|o{][|o{])\s+([A-Za-z0-9_\p{Han}-]+)\s*(?::\s*(.+))?$`)
 
-func layoutERDiagram(lines []string, measure vectorrender.Measure) (vectorrender.Scene, error) {
+func layoutERDiagram(lines []diagramLine, measure vectorrender.Measure) (vectorrender.Scene, error) {
 	var entities []erEntity
 	byName := make(map[string]int)
 	var relations []erRelation
@@ -48,7 +48,8 @@ func layoutERDiagram(lines []string, measure vectorrender.Measure) (vectorrender
 	}
 
 	activeEntity := -1
-	for _, rawLine := range lines {
+	for _, stmt := range lines {
+		rawLine := stmt.text
 		line := strings.TrimSpace(strings.TrimSuffix(rawLine, ";"))
 		if line == "" {
 			continue
@@ -59,7 +60,7 @@ func layoutERDiagram(lines []string, measure vectorrender.Measure) (vectorrender
 				continue
 			}
 			if !vectorrender.ValidLabel(line) {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			entities[activeEntity].attrs = append(entities[activeEntity].attrs, line)
 			continue
@@ -68,7 +69,7 @@ func layoutERDiagram(lines []string, measure vectorrender.Measure) (vectorrender
 			name := strings.TrimSpace(strings.TrimSuffix(line, "{"))
 			idx := ensureEntity(name)
 			if idx < 0 {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			activeEntity = idx
 			continue
@@ -79,7 +80,7 @@ func layoutERDiagram(lines []string, measure vectorrender.Measure) (vectorrender
 			v := ensureEntity(m[5])
 			label := strings.Trim(strings.TrimSpace(m[6]), `"`)
 			if u < 0 || v < 0 || len(relations) >= maxEdges || !vectorrender.ValidLabel(label) {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			relations = append(relations, erRelation{
 				from:      u,
@@ -91,10 +92,10 @@ func layoutERDiagram(lines []string, measure vectorrender.Measure) (vectorrender
 			})
 			continue
 		}
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, stmt.problem("statement")
 	}
 	if activeEntity >= 0 || len(entities) == 0 {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[len(lines)-1].problem("statement")
 	}
 
 	const (

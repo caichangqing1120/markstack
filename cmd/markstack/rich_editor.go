@@ -18,6 +18,8 @@ import (
 )
 
 type renderedEditor struct {
+	pair             *pendingPair
+	remainingCloser  string
 	markers          *renderedMarkerView
 	markerCache      renderedMarkerCache
 	revealState      renderedRevealState
@@ -305,6 +307,7 @@ func (state *model) syncRendered(current *session.Document) {
 	if _, composing := rich.input.Composition(); composing || rich.revealState.active != nil || rich.input.String() == rich.block.Visible && !rich.imeState.pendingCross {
 		return
 	}
+	rich.caretState.inlineExit = 0
 	replacement := rich.input.String()
 	if rich.virtualBlock.literal {
 		state.syncM2Literal(min(rich.input.Caret(), utf8.RuneCountInString(rich.block.Visible)))

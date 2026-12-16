@@ -11,11 +11,12 @@ type timelineEntry struct {
 	events        []string
 }
 
-func layoutTimelineDiagram(lines []string, measure vectorrender.Measure) (vectorrender.Scene, error) {
+func layoutTimelineDiagram(lines []diagramLine, measure vectorrender.Measure) (vectorrender.Scene, error) {
 	var title, section string
 	var entries []timelineEntry
 	eventCount := 0
-	for _, line := range lines[1:] {
+	for _, stmt := range lines[1:] {
+		line := stmt.text
 		var ok bool
 		switch {
 		case strings.HasPrefix(line, "title "):
@@ -25,22 +26,22 @@ func layoutTimelineDiagram(lines []string, measure vectorrender.Measure) (vector
 		default:
 			time, content, found := strings.Cut(line, ":")
 			if !found {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			time = strings.TrimSpace(time)
 			if time != "" {
 				time, ok = chartLabel(time)
 				if !ok || len(entries) >= maxNodes {
-					return vectorrender.Scene{}, ErrUnsupported
+					return vectorrender.Scene{}, stmt.problem("statement")
 				}
 				entries = append(entries, timelineEntry{time: time, section: section})
 			} else if len(entries) == 0 || entries[len(entries)-1].section != section {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			for _, raw := range strings.Split(content, ":") {
 				event, valid := chartLabel(raw)
 				if !valid || eventCount >= maxNodes {
-					return vectorrender.Scene{}, ErrUnsupported
+					return vectorrender.Scene{}, stmt.problem("statement")
 				}
 				entries[len(entries)-1].events = append(entries[len(entries)-1].events, event)
 				eventCount++
@@ -48,11 +49,11 @@ func layoutTimelineDiagram(lines []string, measure vectorrender.Measure) (vector
 			ok = true
 		}
 		if !ok {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, stmt.problem("statement")
 		}
 	}
 	if len(entries) == 0 {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[len(lines)-1].problem("statement")
 	}
 	const margin, gap = 24.0, 26.0
 	axisY := margin + 62

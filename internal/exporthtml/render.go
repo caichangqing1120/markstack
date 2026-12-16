@@ -35,7 +35,8 @@ html{color:#293238;background:#fff;font-family:-apple-system,BlinkMacSystemFont,
 body{max-width:840px;margin:48px auto;padding:0 28px;overflow-wrap:anywhere}
 .markstack-anchor{display:block;position:relative;top:-20px;visibility:hidden}
 .markstack-outline{margin:0 0 28px;border:1px solid #e5e8eb;border-radius:10px;background:#faf9f6;padding:12px 16px}
-.markstack-outline summary{cursor:pointer;font-weight:600;font-size:14px;color:#293238;list-style:none;user-select:none}
+.markstack-outline summary,.markstack-outline strong{font-weight:600;font-size:14px;color:inherit;list-style:none;user-select:none}
+.markstack-outline summary{cursor:pointer}
 .markstack-outline summary::-webkit-details-marker{display:none}
 .markstack-outline summary::before{content:"▸ ";color:#76828a;font-size:12px}
 .markstack-outline details[open]>summary::before{content:"▾ "}
@@ -45,7 +46,22 @@ body{max-width:840px;margin:48px auto;padding:0 28px;overflow-wrap:anywhere}
 .markstack-toc-link{display:block;color:#4a5860;text-decoration:none;font-size:13.5px;line-height:1.45;padding:2px 6px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .markstack-toc-link:hover{color:#1f2933;background:#eef1f3}
 .markstack-toc-link.level-2{padding-left:16px}.markstack-toc-link.level-3{padding-left:28px}.markstack-toc-link.level-4{padding-left:40px}.markstack-toc-link.level-5{padding-left:52px}.markstack-toc-link.level-6{padding-left:64px}
-@media(min-width:1200px){body.has-outline{max-width:840px;padding-left:280px;padding-right:40px}.markstack-outline{position:fixed;top:40px;left:max(20px,calc(50% - 570px));width:230px;max-height:calc(100vh - 80px);overflow-y:auto;margin:0;padding:14px 12px}}
+.markstack-outline nav{scroll-target-group:auto;max-height:50vh;overflow-y:auto;overscroll-behavior:contain}
+.markstack-outline .markstack-toc-link{color:inherit;flex-shrink:0}
+.markstack-outline .markstack-toc-link:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
+.markstack-outline a:target-current{font-weight:600;background:color-mix(in srgb,currentColor 12%,transparent);box-shadow:inset 3px 0 currentColor;scroll-snap-align:center}
+.markstack-top{display:block;width:max-content;margin:24px auto 0;font-size:14px}
+@media(max-width:1199.98px){.markstack-outline strong,.markstack-outline details:not([open])+nav{display:none}}
+@media(min-width:1200px){
+body.has-outline{max-width:840px;padding-left:280px;padding-right:40px}
+.markstack-outline{position:fixed;top:40px;left:max(20px,calc(50% - 570px));width:230px;margin:0;padding:14px 12px}
+.markstack-outline details{display:none}
+.markstack-outline nav{max-height:calc(100vh - 160px)}
+.markstack-outline nav:not(:hover):not(:focus-within){scroll-snap-type:y mandatory}
+.markstack-top{position:fixed;left:max(20px,calc(50% - 570px));bottom:20px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{.markstack-top{display:none}}
 h1,h2,h3,h4,h5,h6{line-height:1.3;margin:1.3em 0 .5em}
 .markstack-centered-heading{text-align:center}
 h1{font-size:2em;border-bottom:1px solid #dce2e6;padding-bottom:.25em}h2{font-size:1.5em;border-bottom:1px solid #e5e9ec;padding-bottom:.2em}
@@ -260,7 +276,7 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 	output.WriteString(printPaperCSS)
 	if !pdf && len(headings) > 0 {
 		output.WriteString(`</style></head><body class="has-outline">`)
-		writeHTMLOutlineSidebar(&output, headings)
+		writeHTMLOutlineSidebar(&output, headings, htmlLang)
 		output.WriteString(`<main>`)
 	} else {
 		output.WriteString(`</style></head><body><main>`)
@@ -281,6 +297,13 @@ func renderFragment(fragment []byte, raw []string, loadImage func(string) ([]byt
 		output.WriteString(`<section class="unsupported"><h2>原始 HTML（未执行）</h2><pre>`)
 		output.WriteString(html.EscapeString(strings.Join(raw, "\n")))
 		output.WriteString(`</pre></section>`)
+	}
+	if !pdf && len(headings) > 0 {
+		top := "返回顶部"
+		if htmlLang == "en" {
+			top = "Back to top"
+		}
+		fmt.Fprintf(&output, `<a class="markstack-top" href="#top">%s</a>`, top)
 	}
 	output.WriteString(`</body></html>`)
 	if output.Len() > limit {

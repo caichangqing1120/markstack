@@ -7,7 +7,7 @@ import (
 	"markstack/internal/vectorrender"
 )
 
-func layoutStateDiagram(lines []string, measure vectorrender.Measure) (vectorrender.Scene, error) {
+func layoutStateDiagram(lines []diagramLine, measure vectorrender.Measure) (vectorrender.Scene, error) {
 	graph := diagram{
 		ids:         make(map[string]int),
 		subgraphIDs: make(map[string]int),
@@ -66,7 +66,8 @@ func layoutStateDiagram(lines []string, measure vectorrender.Measure) (vectorren
 		return idx
 	}
 
-	for _, rawLine := range lines {
+	for _, stmt := range lines {
+		rawLine := stmt.text
 		line := strings.TrimSpace(strings.TrimSuffix(rawLine, ";"))
 		if line == "" {
 			continue
@@ -92,13 +93,13 @@ func layoutStateDiagram(lines []string, measure vectorrender.Measure) (vectorren
 					dir = d
 				}
 			default:
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			continue
 		}
 		if line == "}" {
 			if len(graph.openSubgraphs) == 0 {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			graph.openSubgraphs = graph.openSubgraphs[:len(graph.openSubgraphs)-1]
 			continue
@@ -122,7 +123,7 @@ func layoutStateDiagram(lines []string, measure vectorrender.Measure) (vectorren
 					id = strings.TrimSpace(titlePart[idx+4:])
 				}
 				if id == "" || len(graph.subgraphs) >= maxNodes {
-					return vectorrender.Scene{}, ErrUnsupported
+					return vectorrender.Scene{}, stmt.problem("statement")
 				}
 				parent := -1
 				if len(graph.openSubgraphs) > 0 {
@@ -139,12 +140,12 @@ func layoutStateDiagram(lines []string, measure vectorrender.Measure) (vectorren
 				desc := strings.Trim(strings.TrimSpace(rest[:idx]), `"`)
 				id := strings.TrimSpace(rest[idx+4:])
 				if id == "" || !vectorrender.ValidLabel(desc) || ensureStateNode(id, desc, '(') < 0 {
-					return vectorrender.Scene{}, ErrUnsupported
+					return vectorrender.Scene{}, stmt.problem("statement")
 				}
 				continue
 			}
 			if ensureStateNode(rest, rest, '(') < 0 {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			continue
 		}
@@ -159,18 +160,18 @@ func layoutStateDiagram(lines []string, measure vectorrender.Measure) (vectorren
 				rightRaw = strings.TrimSpace(rightFull[:colon])
 				edgeLabel = strings.TrimSpace(rightFull[colon+1:])
 				if !vectorrender.ValidLabel(edgeLabel) {
-					return vectorrender.Scene{}, ErrUnsupported
+					return vectorrender.Scene{}, stmt.problem("statement")
 				}
 			}
 			fromID, fromLabel, fromShape, ok1 := resolveStateID(leftRaw, true)
 			toID, toLabel, toShape, ok2 := resolveStateID(rightRaw, false)
 			if !ok1 || !ok2 {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			u := ensureStateNode(fromID, fromLabel, fromShape)
 			v := ensureStateNode(toID, toLabel, toShape)
 			if u < 0 || v < 0 || len(graph.edges) >= maxEdges {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			graph.edges = append(graph.edges, edge{from: u, to: v, label: edgeLabel})
 			continue
@@ -182,18 +183,18 @@ func layoutStateDiagram(lines []string, measure vectorrender.Measure) (vectorren
 			desc := strings.TrimSpace(line[colon+1:])
 			cleanID, rest := flowIdentifier(id)
 			if cleanID == "" || rest != "" || !vectorrender.ValidLabel(desc) {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			if ensureStateNode(cleanID, desc, '(') < 0 {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			continue
 		}
 
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, stmt.problem("statement")
 	}
 	if len(graph.openSubgraphs) != 0 || len(graph.nodes) == 0 {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[len(lines)-1].problem("statement")
 	}
 	graph.resolveSubgraphEdges()
 	return graph.flowLayout(dir), nil

@@ -147,10 +147,14 @@ func expandInlineHTMLTOC(container *htmlnode.Node, headings []htmlHeading) {
 	}
 }
 
-func writeHTMLOutlineSidebar(output *bytes.Buffer, headings []htmlHeading) {
-	output.WriteString(`<aside class="markstack-outline" aria-label="目录"><details open><summary>目录</summary><nav class="markstack-toc-list">`)
+func writeHTMLOutlineSidebar(output *bytes.Buffer, headings []htmlHeading, language string) {
+	contents := "目录"
+	if language == "en" {
+		contents = "Contents"
+	}
+	fmt.Fprintf(output, `<aside class="markstack-outline" aria-label="%[1]s"><strong>%[1]s</strong><details><summary aria-controls="ms-outline-links">%[1]s</summary></details><nav id="ms-outline-links" class="markstack-toc-list" aria-label="%[1]s">`, contents)
 	for _, entry := range headings {
 		fmt.Fprintf(output, `<a class="markstack-toc-link level-%d" href="#%s">%s</a>`, entry.level, entry.id, html.EscapeString(entry.title))
 	}
-	output.WriteString(`</nav></details></aside>`)
+	output.WriteString(`</nav></aside>`)
 }

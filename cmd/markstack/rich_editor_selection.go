@@ -23,6 +23,7 @@ func (rich *renderedEditor) OffsetAt(point ui.Point) (int, bool) {
 			offset = len(rich.block.Visible)
 		}
 		if _, composing := rich.input.Composition(); !composing {
+			rich.caretState.inlineExit = 0
 			primaryPoint := rich.placeCaret && point.X == rich.clickX && point.Y == rich.clickY ||
 				point.X == rich.caretState.dragAnchorX && point.Y == rich.caretState.dragAnchorY && (rich.caretState.dragAnchorX != 0 || rich.caretState.dragAnchorY != 0)
 			rich.linkTail.outside = primaryPoint && rich.outsideStandaloneLink(point, offset)

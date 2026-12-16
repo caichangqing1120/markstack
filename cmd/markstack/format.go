@@ -54,6 +54,8 @@ func (state *model) formatControlCompositionFocus(target gfx.ID) gfx.ID {
 	_, codeLanguage := target.In(codeLanguageButtons)
 	_, codeSuggestion := target.In(codeLanguageSuggestions)
 	_, codeCopy := target.In(codeCopyButtons)
+	_, diagramJump := target.In(mermaidJumpButtons)
+	_, diagramRepair := target.In(mermaidRepairButtons)
 	_, codeExit := target.In(codeExitButtons)
 	_, codeLines := target.In(codeLineNumberButtons)
 	_, codeWrap := target.In(codeWrapButtons)
@@ -62,7 +64,7 @@ func (state *model) formatControlCompositionFocus(target gfx.ID) gfx.ID {
 	_, gutterAdd := target.In(gutterAddHandleIDs)
 	_, gutterHandle := target.In(gutterHandleIDs)
 	_, gutterAction := target.In(gutterMenuActionIDs)
-	if heading || structure || table || task || codeLanguage || codeSuggestion || codeCopy || codeExit || codeLines || codeWrap || selFormat || selHeading || gutterAdd || gutterHandle || gutterAction {
+	if heading || structure || table || task || codeLanguage || codeSuggestion || codeCopy || diagramJump || diagramRepair || codeExit || codeLines || codeWrap || selFormat || selHeading || gutterAdd || gutterHandle || gutterAction {
 		return state.pendingFormatCompositionFocus()
 	}
 	return gfx.ID{}

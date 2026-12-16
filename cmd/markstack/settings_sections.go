@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/i18n"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
@@ -154,11 +156,32 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 	view.languageOptions(view.rowAt(card, y, rowH, false, local("界面语言", "Language"), "", settingsLongControl))
 	y += 2 * rowH
 
-	view.options(view.rowAt(card, y, rowH, true, local("界面字号", "UI text size"), "", settingsLongControl), prefs.UITextSize, []settingOption{
+	options := []settingOption{
 		{textSmallID, "small", local("小", "Small"), ""},
 		{textMediumID, "medium", local("中", "Medium"), ""},
 		{textLargeID, "large", local("大", "Large"), ""},
-	}, func(next *session.Preferences, value string) { next.UITextSize = value })
+	}
+	presetWidth := float32(172)
+	for _, option := range options {
+		labelWidth := view.canvas.TextWidthWeight(option.caption, view.palette.textSize(12), gfx.WeightSemibold)
+		presetWidth = max(presetWidth, 3*(labelWidth+10)+4)
+	}
+	row := view.rowAt(card, y, rowH, true, local("界面字号", "UI text size"), "", presetWidth+130)
+	presets := row
+	presets.Width = max(0, row.Width-130)
+	preset := prefs.UITextSize
+	if prefs.UIZoom != 0 {
+		preset = ""
+	}
+	view.options(presets, preset, options, func(next *session.Preferences, value string) { next.UITextSize, next.UIZoom = value, 0 })
+	value := int(state.uiSize(session.DefaultUISize) + 0.5)
+	buttons := ui.Rect{X: row.Right() - 120, Y: row.Y, Width: 120, Height: row.Height}
+	view.canvas.Rounded(buttons, radiusMD, view.palette.well)
+	button := ui.Rect{X: buttons.X + 2, Y: buttons.Y + 2, Width: 28, Height: buttons.Height - 4}
+	iconButton(view.canvas, uiSizeDecreaseID, icons.Minus, "", i18n.Text(state.effectiveLocale(), "ui.zoom.interface.decrease"), button, false, value <= session.MinUISize, view.palette, func() { state.zoomInterface(-1) })
+	view.center(strconv.Itoa(value)+" px", buttons.Inset(gfx.Insets{Left: 28, Right: 28}), 12, gfx.WeightSemibold, view.palette.ink)
+	button.X = buttons.Right() - 30
+	iconButton(view.canvas, uiSizeIncreaseID, icons.Plus, "", i18n.Text(state.effectiveLocale(), "ui.zoom.interface.increase"), button, false, value >= session.MaxUISize, view.palette, func() { state.zoomInterface(1) })
 	y += rowH
 
 	hideExtLabel := local("单文档顶栏隐藏 .md 后缀", "Hide .md extension in titlebar")
@@ -182,12 +205,39 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 	// 3. Data & System Integration Card (Restore defaults lives quietly at the bottom-left of the navigation rail)
 	bounds.Y += view.groupHeight(3, 3) + view.groupGap()
 	bounds.Y = view.paintWorkbenchPreferences(bounds)
-	card = view.group(bounds, local("数据与系统集成", "Data & System Integration"), 2)
+	card = view.group(bounds, local("数据与系统集成", "Data & System Integration"), integrationRows())
 	openLabel := local("打开配置目录", "Open settings folder")
 	cliLabel := local("安装 markstack 命令", "Install 'markstack' CLI")
 	actionW := max(settingsShortControl, view.palette.scaled(182))
 	view.buttonVariant(configDirectoryID, openLabel, icons.ExternalLink, view.row(card, 0, local("配置文件", "Configuration files"), actionW), btnSecondary, true, state.openConfigDirectory)
 	view.buttonVariant(installCLICommandID, cliLabel, icons.Code, view.row(card, 1, local("终端命令行启动", "Terminal CLI launcher"), actionW), btnSecondary, true, state.installCLICommand)
+	if canConfigureFolderMenu() {
+		label := i18n.Text(state.effectiveLocale(), "ui.folder.context.menu")
+		if runtime.GOOS == "linux" {
+			label += " (GNOME / KDE)"
+		}
+		enabled := state.settings.folderMenuEnabled
+		if view.switchControl(controlTree.ID(page, "folder-context-menu"), view.row(card, 2, label, 48), label, enabled, true) {
+			err := setFolderMenu(!enabled, i18n.Text(state.effectiveLocale(), "ui.folder.open.with.markstack"))
+			state.settings.folderMenuEnabled = folderMenuEnabled()
+			if err != nil {
+				state.settings.feedback = i18n.Text(state.effectiveLocale(), "ui.folder.context.error", err)
+			} else {
+				state.settings.feedback = ""
+			}
+		}
+	}
+}
+
+func canConfigureFolderMenu() bool {
+	return runtime.GOOS == "windows" || runtime.GOOS == "linux"
+}
+
+func integrationRows() int {
+	if canConfigureFolderMenu() {
+		return 3
+	}
+	return 2
 }
 
 func (view settingsView) paintWorkbenchPreferences(bounds ui.Rect) float32 {
@@ -252,7 +302,7 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	local := state.local
 	prefs := state.preferences
 	rowH, subRowH := view.rowH(), view.subRowH()
-	card := view.groupSized(bounds, local("写作与编辑", "Writing & Editing"), 7*rowH+2*subRowH)
+	card := view.groupSized(bounds, local("写作与编辑", "Writing & Editing"), 8*rowH+2*subRowH)
 	stepperAt := func(y float32, divider bool, size int, label, minus, plus string, decrease, increase gfx.ID, apply func(*session.Preferences, int)) {
 		row := view.rowAt(card, y, rowH, divider, label, "", 116)
 		view.canvas.Rounded(row, radiusMD, view.palette.well)
@@ -317,7 +367,12 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	view.toggle(smartPunctToggleID, view.rowAt(card, y, rowH, true, smartLabel, "", 48), smartLabel, prefs.SmartPunctuation, func(next *session.Preferences) {
 		next.SmartPunctuation = !next.SmartPunctuation
 	})
-	bounds.Y += view.groupHeight(7, 2) + view.groupGap()
+	y += rowH
+	pairLabel := i18n.Text(state.effectiveLocale(), "ui.auto_pairs")
+	view.toggle(autoPairsToggleID, view.rowAt(card, y, rowH, true, pairLabel, "", 48), pairLabel, prefs.AutoPairs, func(next *session.Preferences) {
+		next.AutoPairs = !next.AutoPairs
+	})
+	bounds.Y += view.groupHeight(8, 2) + view.groupGap()
 
 	view.paintTypographyPreview(bounds)
 	bounds.Y += view.headingH() + view.typographyPreviewH() + view.groupGap()

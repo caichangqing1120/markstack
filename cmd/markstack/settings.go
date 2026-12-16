@@ -46,6 +46,8 @@ var (
 	languageSystemID              = controlTree.ID(page, "language-system")
 	languageChineseID             = controlTree.ID(page, "language-chinese")
 	languageEnglishID             = controlTree.ID(page, "language-english")
+	uiSizeDecreaseID              = controlTree.ID(page, "ui-size-decrease")
+	uiSizeIncreaseID              = controlTree.ID(page, "ui-size-increase")
 	textSmallID                   = controlTree.ID(page, "ui-text-small")
 	textMediumID                  = controlTree.ID(page, "ui-text-medium")
 	textLargeID                   = controlTree.ID(page, "ui-text-large")
@@ -118,6 +120,7 @@ const (
 )
 
 type settingsPanel struct {
+	folderMenuEnabled bool
 	localePreview     languagePreview
 	fontPicker        fontPickerState
 	section           settingsSection
@@ -146,6 +149,9 @@ func (state *model) local(zh, english string) string {
 }
 
 func (state *model) uiSize(size float32) float32 {
+	if sizePx := state.preferences.UIZoom; sizePx != 0 {
+		return size * float32(sizePx) / session.DefaultUISize
+	}
 	switch state.preferences.UITextSize {
 	case "small":
 		return size * 0.92
@@ -346,6 +352,9 @@ func (state *model) selectSettingsSection(section settingsSection) {
 		state.focusRequest = gfx.ID{}
 	}
 	state.settings = settingsPanel{section: section}
+	if section == settingsGeneral && canConfigureFolderMenu() {
+		state.settings.folderMenuEnabled = folderMenuEnabled()
+	}
 	if section == settingsImageHost {
 		state.initImageHostForm()
 	} else if section == settingsSync {

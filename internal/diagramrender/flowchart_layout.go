@@ -240,6 +240,11 @@ func (graph *diagram) flowLayout(direction string) vectorrender.Scene {
 				width += 12
 			}
 			item.box = vectorrender.Op{Kind: vectorrender.Rect, Width: width, Height: height, Size: 1.4}
+			// Leave room for a single-line title even when a group only
+			// contains a short label and has a neighbour on either side.
+			if horizontal && item.subgraph >= 0 {
+				width = max(width, graph.measure(graph.subgraphs[item.subgraph].title, subgraphTitle)+28)
+			}
 			if horizontal {
 				width, height = height, width
 			}
@@ -397,6 +402,12 @@ func (graph *diagram) flowLayout(direction string) vectorrender.Scene {
 	backLane := 0.0
 	for _, e := range graph.edges {
 		from, to := graph.nodes[e.from].box, graph.nodes[e.to].box
+		if e.fromGroup != nil {
+			from = e.fromGroup.box
+		}
+		if e.toGroup != nil {
+			to = e.toGroup.box
+		}
 		a, b := center(from), center(to)
 		var points []point
 		var at point
@@ -404,14 +415,9 @@ func (graph *diagram) flowLayout(direction string) vectorrender.Scene {
 			backLane += 17
 			lane := edgeOuter + backLane
 			if horizontal {
-				if direction == "RL" {
-					a.Y += from.Height / 2
-					b.Y += to.Height / 2
-				} else {
-					a.Y += from.Height / 2
-					b.Y += to.Height / 2
-				}
-				if e.from == e.to {
+				a.Y += from.Height / 2
+				b.Y += to.Height / 2
+				if e.from == e.to && e.fromGroup == e.toGroup {
 					a.X -= from.Width * .25
 					b.X += to.Width * .25
 					if graph.nodes[e.from].shape == '{' {
@@ -424,7 +430,7 @@ func (graph *diagram) flowLayout(direction string) vectorrender.Scene {
 			} else {
 				a.X += from.Width / 2
 				b.X += to.Width / 2
-				if e.from == e.to {
+				if e.from == e.to && e.fromGroup == e.toGroup {
 					a.Y -= from.Height * .25
 					b.Y += to.Height * .25
 					if graph.nodes[e.from].shape == '{' {

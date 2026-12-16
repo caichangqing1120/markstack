@@ -895,7 +895,8 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		return result
 	}
 	point := ui.Point{X: event.X, Y: event.Y}
-	if event.Modifiers&primaryModifier() != 0 && state.tree.fileAction != fileActionTrashConfirm && !state.chrome.linkOpen && state.slash.documentID == 0 && !state.chrome.headingMenuOpen && state.codeBlock.languageInput == nil && (contains(state.previewRect, point) || contains(state.sourceRect, point)) {
+	uiZoom := event.Modifiers == primaryModifier()|gfx.ModifierAlt
+	if event.Modifiers&primaryModifier() != 0 && state.tree.fileAction != fileActionTrashConfirm && !state.chrome.linkOpen && state.slash.documentID == 0 && !state.chrome.headingMenuOpen && state.codeBlock.languageInput == nil && (uiZoom || contains(state.previewRect, point) || contains(state.sourceRect, point)) {
 		return state.scrollFontZoom(event)
 	}
 	state.chrome.fontWheelDelta = 0

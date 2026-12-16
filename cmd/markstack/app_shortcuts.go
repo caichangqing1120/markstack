@@ -297,6 +297,9 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		case keybindings.FontReset:
 			state.zoomFont(0)
 			return gfx.EventResult{Handled: true, Repaint: true}
+		case keybindings.InterfaceReset:
+			state.zoomInterface(0)
+			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
 	if action == keybindings.ViewRendered || action == keybindings.ViewSource || action == keybindings.ViewSplit || action == keybindings.ViewRead {

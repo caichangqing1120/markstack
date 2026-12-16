@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/i18n"
 	"markstack/internal/icons"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -76,8 +77,36 @@ func (chrome *chromePopoverState) fontWheelNow() time.Time {
 	return time.Now()
 }
 
+func (state *model) zoomInterface(delta int) {
+	if !state.pendingCompositionFocus().IsZero() {
+		return
+	}
+	next := state.preferences
+	size := session.DefaultUISize
+	if delta == 0 {
+		next.UIZoom, next.UITextSize = 0, "medium"
+	} else {
+		size = min(session.MaxUISize, max(session.MinUISize, int(state.uiSize(session.DefaultUISize)+0.5)+delta))
+		next.UIZoom = size
+	}
+	if next == state.preferences {
+		return
+	}
+	state.changeSettings(next)
+	if state.preferences == next && !state.settingsOpen {
+		message := i18n.Text(state.effectiveLocale(), "ui.zoom.interface.size", size)
+		state.showToast(message, message)
+	}
+}
+
 func (state *model) scrollFontZoom(event gfx.ScrollEvent) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true}
+	uiZoom := event.Modifiers == primaryModifier()|gfx.ModifierAlt
+	if state.chrome.fontWheelUI != uiZoom {
+		state.chrome.fontWheelUI = uiZoom
+		state.chrome.fontWheelDelta = 0
+		state.chrome.fontWheelStep = time.Time{}
+	}
 	if !state.pendingCompositionFocus().IsZero() {
 		state.chrome.fontWheelDelta = 0
 		return result
@@ -103,10 +132,15 @@ func (state *model) scrollFontZoom(event gfx.ScrollEvent) gfx.EventResult {
 		state.chrome.fontWheelStep = now
 	}
 	state.chrome.fontWheelDelta = 0
-	if event.DeltaY < 0 {
-		state.zoomFont(2)
+	state.stopPreviewGlide()
+	step := 1
+	if event.DeltaY > 0 {
+		step = -1
+	}
+	if uiZoom {
+		state.zoomInterface(step)
 	} else {
-		state.zoomFont(-2)
+		state.zoomFont(2 * step)
 	}
 	return result
 }

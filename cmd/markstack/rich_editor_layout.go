@@ -339,6 +339,8 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				previewY := row.Y + editor.Height + 8
 				if layout.vector.Width > 0 {
 					paintTechnicalVector(canvas, layout, row.X, previewY, bounds, appearance, palette.ink, ui.Color{})
+				} else if layout.diagramError != nil {
+					paintMermaidDiagnostic(state, canvas, palette, ui.Rect{X: row.X, Y: previewY, Width: row.Width, Height: mermaidNoteHeight}, index, layout.diagramError)
 				} else {
 					body := state.parsed.Blocks[index].Text
 					if state.codeBlock.input != nil {

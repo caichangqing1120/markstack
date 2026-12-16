@@ -36,19 +36,22 @@ type node struct {
 }
 
 type edge struct {
-	from, to      int
-	label         string
-	dashed, thick bool
+	from, to           int
+	fromGroup, toGroup *flowSubgraph
+	label              string
+	dashed, thick      bool
 }
 
 type flowSubgraph struct {
 	id, title string
+	line      int
 	parent    int
 	children  []int
 	box       vectorrender.Op
 }
 
 type diagram struct {
+	badLabel      bool
 	ids           map[string]int
 	nodes         []node
 	edges         []edge
@@ -88,17 +91,25 @@ type sequenceDiagram struct {
 
 func Layout(source string, measure vectorrender.Measure) (vectorrender.Scene, error) {
 	if len(source) > 65536 || !utf8.ValidString(source) {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, &Diagnostic{Line: 1, Reason: "limit"}
 	}
-	var lines []string
+	var lines []diagramLine
+	number := 0
 	for line := range strings.SplitSeq(source, "\n") {
+		number++
 		line = strings.TrimSpace(line)
 		if line != "" && !strings.HasPrefix(line, "%%") {
-			lines = append(lines, line)
+			if len(lines) > maxLines {
+				return vectorrender.Scene{}, &Diagnostic{Line: number, Reason: "limit"}
+			}
+			lines = append(lines, diagramLine{number: number, text: line})
 		}
 	}
-	if len(lines) < 2 || len(lines) > maxLines+1 {
-		return vectorrender.Scene{}, ErrUnsupported
+	if len(lines) == 0 {
+		return vectorrender.Scene{}, &Diagnostic{Line: 1, Reason: "body"}
+	}
+	if len(lines) == 1 {
+		return vectorrender.Scene{}, lines[0].problem("body")
 	}
 	if measure == nil {
 		measure = vectorrender.Approximate
@@ -108,19 +119,27 @@ func Layout(source string, measure vectorrender.Measure) (vectorrender.Scene, er
 		subgraphIDs: make(map[string]int),
 		measure:     measure,
 	}
-	if lines[0] == "sequenceDiagram" {
+	if lines[0].text == "sequenceDiagram" {
 		sequence := sequenceDiagram{diagram: &graph}
+		var openings []int
 		for _, line := range lines[1:] {
-			if !sequence.parse(line) {
-				return vectorrender.Scene{}, ErrUnsupported
+			if !sequence.parse(line.text) {
+				return vectorrender.Scene{}, line.problem("sequence")
 			}
+			if len(sequence.open) > len(openings) {
+				openings = append(openings, line.number)
+			}
+			openings = openings[:len(sequence.open)]
 		}
-		if len(sequence.open) != 0 || len(graph.nodes) == 0 {
-			return vectorrender.Scene{}, ErrUnsupported
+		if len(openings) != 0 {
+			return vectorrender.Scene{}, &Diagnostic{Line: openings[len(openings)-1], Reason: "end"}
+		}
+		if len(graph.nodes) == 0 {
+			return vectorrender.Scene{}, lines[0].problem("body")
 		}
 		return sequence.sequenceLayout(), nil
 	}
-	firstLine := strings.TrimSpace(strings.TrimSuffix(lines[0], ";"))
+	firstLine := strings.TrimSpace(strings.TrimSuffix(lines[0].text, ";"))
 	switch {
 	case firstLine == "stateDiagram" || firstLine == "stateDiagram-v2":
 		return layoutStateDiagram(lines[1:], measure)
@@ -146,22 +165,36 @@ func Layout(source string, measure vectorrender.Measure) (vectorrender.Scene, er
 		return layoutXYChart(lines, measure)
 	}
 	header := strings.Fields(firstLine)
-	if len(header) != 2 || (header[0] != "flowchart" && header[0] != "graph") {
-		return vectorrender.Scene{}, ErrUnsupported
+	if len(header) == 0 || (header[0] != "flowchart" && header[0] != "graph") {
+		return vectorrender.Scene{}, lines[0].problem("header")
+	}
+	if len(header) != 2 {
+		return vectorrender.Scene{}, lines[0].problem("direction")
 	}
 	dir := strings.ToUpper(header[1])
 	switch dir {
 	case "TD", "TB", "BT", "LR", "RL":
 	default:
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[0].problem("direction")
 	}
 	for _, line := range lines[1:] {
-		if !graph.flowLine(line) {
-			return vectorrender.Scene{}, ErrUnsupported
+		before := len(graph.subgraphs)
+		if !graph.flowLine(line.text) {
+			if graph.badLabel {
+				return vectorrender.Scene{}, line.problem("bracket")
+			}
+			return vectorrender.Scene{}, line.problem("flow")
+		}
+		if before < len(graph.subgraphs) {
+			graph.subgraphs[before].line = line.number
 		}
 	}
-	if len(graph.openSubgraphs) != 0 || len(graph.nodes) == 0 {
-		return vectorrender.Scene{}, ErrUnsupported
+	if len(graph.openSubgraphs) != 0 {
+		group := graph.openSubgraphs[len(graph.openSubgraphs)-1]
+		return vectorrender.Scene{}, &Diagnostic{Line: graph.subgraphs[group].line, Reason: "end"}
+	}
+	if len(graph.nodes) == 0 {
+		return vectorrender.Scene{}, lines[0].problem("body")
 	}
 	graph.resolveSubgraphEdges()
 	return graph.flowLayout(dir), nil
@@ -319,6 +352,10 @@ func (graph *diagram) flowNode(source string) (int, string) {
 		if quoted {
 			continue
 		}
+		if rest[index] == '[' && rest[0] == '[' && start == 1 {
+			graph.badLabel = true
+			return -1, rest
+		}
 		for _, close := range closes {
 			if strings.HasPrefix(rest[index:], close) {
 				label, ok := labelValue(rest[start:index])
@@ -330,6 +367,7 @@ func (graph *diagram) flowNode(source string) (int, string) {
 			}
 		}
 	}
+	graph.badLabel = true
 	return -1, rest
 }
 
@@ -562,11 +600,15 @@ func (graph *diagram) resolveSubgraphEdges() {
 	if len(aliasToSG) == 0 {
 		return
 	}
+	// Member indices anchor the rank calculation. Keep the actual group
+	// endpoints for routing after the frames have been laid out.
 	for i := range graph.edges {
 		if sg, ok := aliasToSG[graph.edges[i].from]; ok {
+			graph.edges[i].fromGroup = &graph.subgraphs[sg]
 			graph.edges[i].from = lastMember[sg]
 		}
 		if sg, ok := aliasToSG[graph.edges[i].to]; ok {
+			graph.edges[i].toGroup = &graph.subgraphs[sg]
 			graph.edges[i].to = firstMember[sg]
 		}
 	}

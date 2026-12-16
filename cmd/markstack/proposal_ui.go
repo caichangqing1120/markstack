@@ -47,6 +47,8 @@ var (
 )
 
 type proposalReview struct {
+	mermaidRepair     bool
+	repairValidated   bool
 	providerLabel     string
 	startedAt         time.Time
 	stage             aiclient.StreamStage
@@ -73,7 +75,7 @@ type proposalReview struct {
 }
 
 func (review *proposalReview) ensureHunks(proposal editproposal.Proposal) {
-	if proposal.OriginalText == "" || review.hunkSourceText == proposal.ProposedText {
+	if review.mermaidRepair || proposal.OriginalText == "" || review.hunkSourceText == proposal.ProposedText {
 		return
 	}
 	review.hunkSourceText = proposal.ProposedText
@@ -248,6 +250,7 @@ func (ctrl aiController) resetProposalDelta(id string) bool {
 		return false
 	}
 	review.hasDelta = false
+	review.repairValidated = false
 	review.followDelta = false
 	review.validationWarning = ""
 	review.hunks = nil
@@ -336,6 +339,11 @@ func (ctrl aiController) applyEditProposal(mode editproposal.ApplyMode) bool {
 	start, end, normalizedReplacement, err := editproposal.TargetRange(committed, proposal, mode, current.Newline())
 	if err != nil {
 		showFeedback(ctrl.state, feedbackError, err.Error(), err.Error())
+		return false
+	}
+	if review != nil && review.mermaidRepair && (mode != editproposal.ModeReplace || !review.repairValidated || !validMermaidReplacement(committed, proposal, normalizedReplacement)) {
+		review.validationWarning = mermaidInvalidMessage(ctrl.state)
+		ctrl.state.invalidator.Invalidate()
 		return false
 	}
 	if normalizedReplacement == committed[start:end] {
@@ -516,11 +524,11 @@ func (ctrl aiController) editProposalButtons(proposal editproposal.Proposal, rev
 		if proposal.Mode == editproposal.ModeInsertAfter && (proposal.Source == editproposal.SourceAI || proposal.Source == editproposal.SourceMCPResource) {
 			return append(buttons, proposalButton{proposalInsert, ctrl.state.local("确认插入", "Confirm insertion"), btnPrimary, false})
 		}
-		if proposal.OriginalText != "" {
+		if proposal.OriginalText != "" && !review.mermaidRepair {
 			buttons = append(buttons, proposalButton{proposalInsert, ctrl.state.local("插入下方", "Insert below"), btnSecondary, false})
 		}
 		replaceLabel := ctrl.state.local("接受替换", "Accept replacement")
-		replaceDisabled := false
+		replaceDisabled := review.mermaidRepair && !review.repairValidated
 		review.ensureHunks(proposal)
 		if accepted, total := review.hunkCounts(); total > 1 {
 			replaceLabel = fmt.Sprintf(ctrl.state.local("应用已选 (%d/%d)", "Apply Selected (%d/%d)"), accepted, total)

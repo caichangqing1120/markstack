@@ -36,7 +36,7 @@ func layoutMindmapDiagram(rawSource string, measure vectorrender.Measure) (vecto
 	}
 	var entries []rawEntry
 	seenHeader := false
-	for _, line := range rawLines {
+	for index, line := range rawLines {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "%%") {
 			continue
@@ -44,7 +44,7 @@ func layoutMindmapDiagram(rawSource string, measure vectorrender.Measure) (vecto
 		if !seenHeader {
 			first := strings.TrimSpace(strings.TrimSuffix(trimmed, ";"))
 			if first != "mindmap" {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, &Diagnostic{Line: index + 1, Reason: "header"}
 			}
 			seenHeader = true
 			continue
@@ -64,15 +64,15 @@ func layoutMindmapDiagram(rawSource string, measure vectorrender.Measure) (vecto
 		}
 		lbl := cleanMindmapLabel(trimmed)
 		if lbl == "" || !vectorrender.ValidLabel(lbl) {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, &Diagnostic{Line: index + 1, Reason: "statement"}
 		}
 		entries = append(entries, rawEntry{indent: indent, label: lbl})
 		if len(entries) > maxNodes {
-			return vectorrender.Scene{}, ErrUnsupported
+			return vectorrender.Scene{}, &Diagnostic{Line: index + 1, Reason: "limit"}
 		}
 	}
 	if !seenHeader || len(entries) == 0 {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, &Diagnostic{Line: 1, Reason: "body"}
 	}
 
 	root := &mindmapNode{

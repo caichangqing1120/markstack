@@ -79,6 +79,8 @@ type codeCopyFeedback struct {
 var (
 	codeLanguageButtons     = controlTree.Sub(page, controlTree.Name("code-language-buttons"))
 	codeCopyButtons         = controlTree.Sub(page, controlTree.Name("code-copy-buttons"))
+	mermaidJumpButtons      = controlTree.Sub(page, controlTree.Name("mermaid-jump-buttons"))
+	mermaidRepairButtons    = controlTree.Sub(page, controlTree.Name("mermaid-repair-buttons"))
 	codeAIButtons           = controlTree.Sub(page, controlTree.Name("code-ai-buttons"))
 	codeExitButtons         = controlTree.Sub(page, controlTree.Name("code-exit-buttons"))
 	codeDeleteButtons       = controlTree.Sub(page, controlTree.Name("code-delete-buttons"))
@@ -352,6 +354,12 @@ func (state *model) copyCode(index int) gfx.EventResult {
 }
 
 func (state *model) onCodeControl(target gfx.ID) gfx.EventResult {
+	if index, ok := target.In(mermaidJumpButtons); ok {
+		return handleMermaidDiagnostic(state, index, false)
+	}
+	if index, ok := target.In(mermaidRepairButtons); ok {
+		return handleMermaidDiagnostic(state, index, true)
+	}
 	if index, ok := target.In(codeCopyButtons); ok {
 		return state.copyCode(index)
 	}
@@ -450,6 +458,9 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 
 		right := x + layout.width - 8
 		control := func(id gfx.ID, controlWidth float32, value, label string, icon gfx.Icon, toggled, highlighted, quiet bool) {
+			if value != "" {
+				controlWidth = max(controlWidth, canvas.TextWidthWeight(value, palette.textSize(11.5), gfx.WeightMedium)+10)
+			}
 			right -= controlWidth
 			paintCodeHeaderButton(canvas, palette, id, ui.Rect{X: right, Y: top + 4, Width: controlWidth, Height: 24}, value, label, icon, toggled, highlighted, quiet)
 			right -= 3
@@ -479,14 +490,14 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 				control(codeDeleteButtons.At(index), 44, state.local("删除", "Delete"), state.local("删除代码块", "Delete code block"), gfx.Icon{}, false, false, false)
 			}
 			exitCaption, exitWidth := state.local("↓ 新段落", "↓ Paragraph"), float32(82)
-			if layout.width < 320 {
+			if layout.width < max(320, palette.scaled(340)) {
 				exitCaption, exitWidth = "↓", 26
 			}
 			control(codeExitButtons.At(index), exitWidth, exitCaption, state.local("下方新段落", "Paragraph below"), gfx.Icon{}, false, false, false)
 			if layout.width >= 280 {
 				control(codeWrapButtons.At(index), 40, state.local("换行", "Wrap"), state.local("自动换行", "Word wrap"), gfx.Icon{}, true, !state.preferences.DisableCodeWrap, false)
 				lineCaption, lineWidth := "#", float32(28)
-				if layout.width >= 360 {
+				if layout.width >= max(360, palette.scaled(320)) {
 					lineCaption, lineWidth = state.local("行号", "Lines"), 40
 				}
 				control(codeLineNumberButtons.At(index), lineWidth, lineCaption, state.local("行号", "Line numbers"), gfx.Icon{}, true, !state.preferences.HideCodeLineNumbers, false)

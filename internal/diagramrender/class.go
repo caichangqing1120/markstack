@@ -26,7 +26,7 @@ var classRelationTokens = []string{
 	"<|..", "..|>", "..>", "<..", "-->", "<--", "..", "--",
 }
 
-func layoutClassDiagram(lines []string, measure vectorrender.Measure) (vectorrender.Scene, error) {
+func layoutClassDiagram(lines []diagramLine, measure vectorrender.Measure) (vectorrender.Scene, error) {
 	var classes []umlClass
 	byName := make(map[string]int)
 	var relations []umlRelation
@@ -49,7 +49,8 @@ func layoutClassDiagram(lines []string, measure vectorrender.Measure) (vectorren
 	}
 
 	activeClass := -1
-	for _, rawLine := range lines {
+	for _, stmt := range lines {
+		rawLine := stmt.text
 		line := strings.TrimSpace(strings.TrimSuffix(rawLine, ";"))
 		if line == "" {
 			continue
@@ -60,7 +61,7 @@ func layoutClassDiagram(lines []string, measure vectorrender.Measure) (vectorren
 				continue
 			}
 			if !vectorrender.ValidLabel(line) {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			if strings.Contains(line, "(") {
 				classes[activeClass].methods = append(classes[activeClass].methods, line)
@@ -79,14 +80,14 @@ func layoutClassDiagram(lines []string, measure vectorrender.Measure) (vectorren
 				name := strings.TrimSpace(strings.TrimSuffix(rest, "{"))
 				idx := ensureClass(name)
 				if idx < 0 {
-					return vectorrender.Scene{}, ErrUnsupported
+					return vectorrender.Scene{}, stmt.problem("statement")
 				}
 				activeClass = idx
 				continue
 			}
 			idx := ensureClass(rest)
 			if idx < 0 {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			continue
 		}
@@ -114,7 +115,7 @@ func layoutClassDiagram(lines []string, measure vectorrender.Measure) (vectorren
 			u := ensureClass(left)
 			v := ensureClass(right)
 			if u < 0 || v < 0 || len(relations) >= maxEdges || !vectorrender.ValidLabel(label) {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			relations = append(relations, umlRelation{
 				from:   u,
@@ -130,7 +131,7 @@ func layoutClassDiagram(lines []string, measure vectorrender.Measure) (vectorren
 			member := strings.TrimSpace(line[colon+1:])
 			idx := ensureClass(name)
 			if idx < 0 || !vectorrender.ValidLabel(member) {
-				return vectorrender.Scene{}, ErrUnsupported
+				return vectorrender.Scene{}, stmt.problem("statement")
 			}
 			if strings.Contains(member, "(") {
 				classes[idx].methods = append(classes[idx].methods, member)
@@ -139,11 +140,11 @@ func layoutClassDiagram(lines []string, measure vectorrender.Measure) (vectorren
 			}
 			continue
 		}
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, stmt.problem("statement")
 	}
 
 	if activeClass >= 0 || len(classes) == 0 {
-		return vectorrender.Scene{}, ErrUnsupported
+		return vectorrender.Scene{}, lines[len(lines)-1].problem("statement")
 	}
 
 	const (

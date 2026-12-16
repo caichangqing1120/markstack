@@ -35,6 +35,7 @@ const markstackRepoURL = "https://github.com/caichangqing1120/markstack"
 
 var (
 	spellCheckToggleID    = controlTree.ID(page, "spell-check-toggle")
+	autoPairsToggleID     = controlTree.ID(page, "auto-pairs-toggle")
 	smartPunctToggleID    = controlTree.ID(page, "smart-punct-toggle")
 	punctCompAllID        = controlTree.ID(page, "punct-comp-all")
 	punctCompEdgesID      = controlTree.ID(page, "punct-comp-edges")

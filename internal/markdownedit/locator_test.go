@@ -6,6 +6,17 @@ import (
 	"unicode/utf8"
 )
 
+func TestLocatorIncludesEditableSpacesAfterClosingMarker(t *testing.T) {
+	const text = "**重点**  "
+	l := NewLocator([]byte(text + "\r\n"))
+	if got := l.Blocks[0].Visible; got != "重点  " {
+		t.Fatalf("lost trailing spaces: %q", got)
+	}
+	if l.VisibleToSourceUpstream(0, len("重点")) != len("**重点") || l.VisibleToSource(0, len("重点")) != len("**重点**") || l.SourceToVisible(0, len(text)) != len("重点  ") {
+		t.Fatal("trailing spaces broke inline affinity")
+	}
+}
+
 func TestLocatorSourcePositions(t *testing.T) {
 	for _, tc := range []struct {
 		source, needle string

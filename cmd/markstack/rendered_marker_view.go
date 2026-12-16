@@ -85,37 +85,7 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 		rich.markers = nil
 		return
 	}
-	var l *markdownedit.Locator
-	var i int
-	var inlines []markdownedit.InlineSpan
-	localStart := formatLineStart(rich.source, rich.block.Start)
-	if localStart == 0 && strings.HasPrefix(rich.source, "\ufeff") {
-		localStart = 3
-	}
-	localEnd := min(len(rich.source), formatLineEnd(rich.source, rich.block.End)+2)
-	if !strings.Contains(rich.source[localStart:localEnd], "][") && !strings.Contains(rich.source[localStart:localEnd], "]:") {
-		fragment := []byte(rich.source[localStart:localEnd])
-		l = markdownedit.NewLocator(fragment)
-		l.Shift(localStart)
-		inlines = state.parseMarkdownInlines(string(fragment))
-		for ii := range inlines {
-			for _, r := range []*markdownedit.Span{&inlines[ii].Span, &inlines[ii].MarkerOpen, &inlines[ii].Content, &inlines[ii].MarkerClose} {
-				r.Start += localStart
-				r.End += localStart
-			}
-		}
-		i = l.BlockAt(rich.block.Start)
-	}
-	if l == nil || i < 0 || l.Blocks[i].Visible != rich.input.String() {
-		if rich.markerCache.locator == nil || rich.markerCache.source != rich.source {
-			rich.markerCache.locator = markdownedit.NewLocator([]byte(rich.source))
-			rich.markerCache.source = rich.source
-			rich.markerCache.inlines = state.parseMarkdownInlines(rich.source)
-		}
-		l = rich.markerCache.locator
-		i = l.BlockAt(rich.block.Start)
-		inlines = rich.markerCache.inlines
-	}
+	l, i, inlines := inlineMarkerData(state)
 	if i < 0 || l.Blocks[i].Visible != rich.input.String() {
 		rich.markers = nil
 		return
@@ -124,6 +94,9 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	source := l.VisibleToSource(i, caret)
 	if rich.caretState.upstream {
 		source = l.VisibleToSourceUpstream(i, caret)
+	}
+	if rich.atInlineExit() {
+		source = rich.caretState.inlineExit
 	}
 	hasInline := false
 	for _, in := range inlines {
@@ -157,6 +130,42 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	// A pointer activation is resolved against the previous frame's geometry.
 	// The next frame uses just the final native selection, without timer work.
 	canvas.RequestFrame()
+}
+
+func inlineMarkerData(state *model) (*markdownedit.Locator, int, []markdownedit.InlineSpan) {
+	rich := &state.rich
+	var l *markdownedit.Locator
+	var i int
+	var inlines []markdownedit.InlineSpan
+	localStart := formatLineStart(rich.source, rich.block.Start)
+	if localStart == 0 && strings.HasPrefix(rich.source, "\ufeff") {
+		localStart = 3
+	}
+	localEnd := min(len(rich.source), formatLineEnd(rich.source, rich.block.End)+2)
+	if !strings.Contains(rich.source[localStart:localEnd], "][") && !strings.Contains(rich.source[localStart:localEnd], "]:") {
+		fragment := []byte(rich.source[localStart:localEnd])
+		l = markdownedit.NewLocator(fragment)
+		l.Shift(localStart)
+		inlines = state.parseMarkdownInlines(string(fragment))
+		for ii := range inlines {
+			for _, r := range []*markdownedit.Span{&inlines[ii].Span, &inlines[ii].MarkerOpen, &inlines[ii].Content, &inlines[ii].MarkerClose} {
+				r.Start += localStart
+				r.End += localStart
+			}
+		}
+		i = l.BlockAt(rich.block.Start)
+	}
+	if l == nil || i < 0 || l.Blocks[i].Visible != rich.input.String() {
+		if rich.markerCache.locator == nil || rich.markerCache.source != rich.source {
+			rich.markerCache.locator = markdownedit.NewLocator([]byte(rich.source))
+			rich.markerCache.source = rich.source
+			rich.markerCache.inlines = state.parseMarkdownInlines(rich.source)
+		}
+		l = rich.markerCache.locator
+		i = l.BlockAt(rich.block.Start)
+		inlines = rich.markerCache.inlines
+	}
+	return l, i, inlines
 }
 
 func (v *renderedMarkerView) prepare(input string, inlines []markdownedit.InlineSpan, heading bool) {

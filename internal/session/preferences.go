@@ -22,6 +22,9 @@ const (
 	MinFontSize               = 12
 	DefaultFontSize           = 16
 	MaxFontSize               = 32
+	MinUISize                 = 11
+	DefaultUISize             = 13
+	MaxUISize                 = 18
 	CurrentPreferencesVersion = 4
 )
 
@@ -58,6 +61,7 @@ type Preferences struct {
 	ReadingTheme             string                `json:"readingTheme"`
 	Language                 string                `json:"language"`
 	UITextSize               string                `json:"uiTextSize"`
+	UIZoom                   int                   `json:"uiZoom,omitempty"`
 	ShowTabNumbers           bool                  `json:"showTabNumbers"`
 	AlwaysShowTabs           bool                  `json:"alwaysShowTabs,omitempty"`
 	StartupBehavior          string                `json:"startupBehavior,omitempty"`
@@ -98,6 +102,7 @@ type Preferences struct {
 	WikiLinkStyle            string                `json:"wikiLinkStyle,omitempty"`
 	CJKVisualSpacing         bool                  `json:"cjkVisualSpacing,omitempty"`
 	PunctCompression         string                `json:"punctCompression,omitempty"`
+	AutoPairs                bool                  `json:"autoPairs,omitempty"`
 	SmartPunctuation         bool                  `json:"smartPunctuation,omitempty"`
 	DisableSpellCheck        bool                  `json:"disableSpellCheck,omitempty"`
 	AIGhostText              bool                  `json:"aiGhostText,omitempty"`
@@ -363,6 +368,7 @@ func validPreferences(state Preferences) bool {
 		(state.EditorWidth == "standard" || state.EditorWidth == "wide" || state.EditorWidth == "full") &&
 		(state.Language == "system" || state.Language == "zh-CN" || state.Language == "zh-TW" || state.Language == "en" || state.Language == "ja" || state.Language == "ko") &&
 		(state.UITextSize == "small" || state.UITextSize == "medium" || state.UITextSize == "large") &&
+		(state.UIZoom == 0 || state.UIZoom >= MinUISize && state.UIZoom <= MaxUISize) &&
 		(state.StartupBehavior == "" || state.StartupBehavior == "restore" || state.StartupBehavior == "blank") &&
 		(state.ExternalChangePolicy == "" || state.ExternalChangePolicy == "prompt" || state.ExternalChangePolicy == "auto_reload") &&
 		(state.CodeTabSize == 0 || state.CodeTabSize == 2 || state.CodeTabSize == 4) &&

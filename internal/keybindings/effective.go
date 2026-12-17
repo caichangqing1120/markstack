@@ -1,6 +1,7 @@
 package keybindings
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/vivaui/viva/keymap"
@@ -39,6 +40,19 @@ type Suspension struct {
 	Saved string
 	// Chord is the binding as stored, with primary unresolved.
 	Chord keymap.Chord
+}
+
+// Recorded is the binding as a person pressed it: resolved on this platform
+// when it can be pressed here, otherwise on the other platform, where it was
+// recorded. Screens show this chord, not the stored text.
+func (suspension Suspension) Recorded() (keymap.Chord, Platform) {
+	platform := currentPlatform()
+	if chord, ok := resolve(platform, suspension.Chord); ok {
+		return Normalize(chord), platform
+	}
+	other := platform.other()
+	chord, _ := resolve(other, suspension.Chord)
+	return Normalize(chord), other
 }
 
 type effectiveTable struct {
@@ -102,7 +116,7 @@ func (bindings Overrides) compute(platform Platform) *effectiveTable {
 		}
 		suspend := func(reason SuspendReason, with Action) {
 			table.state[action] = entrySuspended
-			table.suspension[action] = Suspension{Reason: reason, With: with, Saved: savedChord(entry.chord), Chord: entry.chord}
+			table.suspension[action] = Suspension{Reason: reason, With: with, Saved: entry.saved(), Chord: entry.chord}
 		}
 		chord, ok := resolve(platform, entry.chord)
 		if !ok {
@@ -131,7 +145,7 @@ func (bindings Overrides) compute(platform Platform) *effectiveTable {
 		if mine && !ownerPrimary {
 			owners[chord] = action
 			table.state[owner] = entrySuspended
-			table.suspension[owner] = Suspension{Reason: SuspendCollision, With: action, Saved: savedChord(bindings.entries[owner].chord), Chord: bindings.entries[owner].chord}
+			table.suspension[owner] = Suspension{Reason: SuspendCollision, With: action, Saved: bindings.entries[owner].saved(), Chord: bindings.entries[owner].chord}
 			continue
 		}
 		suspend(SuspendCollision, owner)
@@ -182,13 +196,13 @@ func (bindings Overrides) Suspended(action Action) (Suspension, bool) {
 	if action == None || action >= actionCount {
 		return Suspension{}, false
 	}
-	table := bindings.table(current)
+	table := bindings.table(currentPlatform())
 	return table.suspension[action], table.state[action] == entrySuspended
 }
 
 // SuspendedCount is the number of user bindings not used here.
 func (bindings Overrides) SuspendedCount() int {
-	table := bindings.table(current)
+	table := bindings.table(currentPlatform())
 	count := 0
 	for action := Action(1); action < actionCount; action++ {
 		if table.state[action] == entrySuspended {
@@ -204,12 +218,12 @@ func (bindings Overrides) Occupied(action Action) []Occupation {
 	if action == None || action >= actionCount {
 		return nil
 	}
-	return bindings.table(current).occupied[action]
+	return slices.Clone(bindings.table(currentPlatform()).occupied[action])
 }
 
 // ConflictCount is the number of inherited keys held by user bindings.
 func (bindings Overrides) ConflictCount() int {
-	table := bindings.table(current)
+	table := bindings.table(currentPlatform())
 	count := 0
 	for action := Action(1); action < actionCount; action++ {
 		count += len(table.occupied[action])
@@ -222,7 +236,7 @@ func (bindings Overrides) Yielded(action Action) []Occupation {
 	if action == None || action >= actionCount {
 		return nil
 	}
-	return base(bindings.style, current).yielded[action]
+	return slices.Clone(base(bindings.style, currentPlatform()).yielded[action])
 }
 
 // Moved lists the default keys a rewritten action no longer uses in the
@@ -231,7 +245,7 @@ func (bindings Overrides) Moved(action Action) []Occupation {
 	if action == None || action >= actionCount {
 		return nil
 	}
-	return base(bindings.style, current).moved[action]
+	return slices.Clone(base(bindings.style, currentPlatform()).moved[action])
 }
 
 // StyleChords is what the action responds to in the current style without
@@ -240,5 +254,5 @@ func (bindings Overrides) StyleChords(action Action) []keymap.Chord {
 	if action == None || action >= actionCount {
 		return nil
 	}
-	return base(bindings.style, current).chords[action]
+	return slices.Clone(base(bindings.style, currentPlatform()).chords[action])
 }

@@ -1,6 +1,9 @@
 package keybindings
 
 import (
+	"sync/atomic"
+	"testing"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
@@ -20,23 +23,42 @@ const (
 // Control or Command until it is resolved on a platform.
 const symPrimary gfx.Modifiers = 1 << 4
 
-var current = func() Platform {
+// native is the platform the program runs on.
+var native = func() Platform {
 	if keymap.Primary == gfx.ModifierMeta {
 		return PlatformDarwin
 	}
 	return PlatformOther
 }()
 
+// testPlatform holds a platform a test asked for, plus one, or 0 for none. It is
+// atomic so a test that switches rules never races with a background reader.
+var testPlatform atomic.Uint32
+
+// currentPlatform is the platform whose rules dispatch and recording use.
+func currentPlatform() Platform {
+	if value := testPlatform.Load(); value != 0 {
+		return Platform(value - 1)
+	}
+	return native
+}
+
 // CurrentPlatform is the platform whose rules dispatch and recording use.
-func CurrentPlatform() Platform { return current }
+func CurrentPlatform() Platform { return currentPlatform() }
 
 // UsePlatform makes dispatch and recording follow another platform's rules,
 // so tests can check the Windows/Linux and macOS tables on one machine. It
-// returns a function that restores the previous platform.
+// returns a function that restores the previous platform. It is for tests
+// only: outside a test binary it panics, and so does an unknown platform.
 func UsePlatform(platform Platform) (restore func()) {
-	previous := current
-	current = platform
-	return func() { current = previous }
+	if !testing.Testing() {
+		panic("keybindings: UsePlatform is only for tests")
+	}
+	if platform != PlatformOther && platform != PlatformDarwin {
+		panic("keybindings: unknown platform")
+	}
+	previous := testPlatform.Swap(uint32(platform) + 1)
+	return func() { testPlatform.Store(previous) }
 }
 
 func primaryFor(platform Platform) gfx.Modifiers {
@@ -110,7 +132,7 @@ func permitted(platform Platform, action Action, chord keymap.Chord) bool {
 	return allowedFor(platform, chord) == nil || defaultMatches(platform, action, chord) || defaultMatches(platform, PastePlain, chord)
 }
 
-func allowed(chord keymap.Chord) error { return allowedFor(current, chord) }
+func allowed(chord keymap.Chord) error { return allowedFor(currentPlatform(), chord) }
 
 // allowedFor reports whether a resolved chord may be bound on the platform:
 // it rejects text keys, editing and window chords, and system shortcuts.

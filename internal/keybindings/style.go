@@ -52,7 +52,7 @@ func (style Style) SourceToggleChord() (keymap.Chord, bool) {
 	if style != StyleTypora {
 		return keymap.Chord{}, false
 	}
-	chord, _ := resolve(current, char(P, '/'))
+	chord, _ := resolve(currentPlatform(), char(P, '/'))
 	return chord, true
 }
 
@@ -84,7 +84,6 @@ var styleTables = [styleCount][2]map[Action][]keymap.Chord{
 			FontIncrease:         chords(char(P|gfx.ModifierShift, '='), char(P, '+')),
 			FontDecrease:         chords(char(P|gfx.ModifierShift, '-')),
 			TableRowBelow:        chords(named(P, gfx.KeyEnter), char(P|gfx.ModifierShift, 'j')),
-			TableRowDelete:       chords(named(P|gfx.ModifierShift, gfx.KeyBackspace), char(P|gfx.ModifierShift, 'd')),
 			FontReset:            chords(char(P|gfx.ModifierShift, '0'), char(P|gfx.ModifierAlt|gfx.ModifierShift, '0')),
 		},
 		PlatformDarwin: {
@@ -106,7 +105,6 @@ var styleTables = [styleCount][2]map[Action][]keymap.Chord{
 			FontIncrease:         chords(char(P|gfx.ModifierShift, '='), char(P, '+')),
 			FontDecrease:         chords(char(P|gfx.ModifierShift, '-')),
 			TableRowBelow:        chords(named(P, gfx.KeyEnter), char(P|gfx.ModifierShift, 'j')),
-			TableRowDelete:       chords(named(P|gfx.ModifierShift, gfx.KeyBackspace), char(P|gfx.ModifierShift, 'd')),
 		},
 	},
 	StyleVSCode: {

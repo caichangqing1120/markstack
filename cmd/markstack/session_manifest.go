@@ -132,7 +132,7 @@ func (state *model) enableSessionManifest(store session.SessionStore, restore bo
 		for _, doc := range state.session.Tabs {
 			for _, tab := range manifest.Tabs {
 				if tab.View != nil && doc.ID == tab.ID && doc.Path == tab.Path {
-					if view := state.navHistory.bind(doc); view != nil {
+					if view := state.navHistory.bind(doc, nil); view != nil {
 						view.restore(*tab.View, &state.navHistory)
 					}
 					break

@@ -255,7 +255,7 @@ func paintSectionDisclosure(s *model, c *gfx.Canvas, p colors, row ui.Rect, inde
 		return 0
 	}
 	span := s.outlinePanel.section(index)
-	if span.end <= span.body || strings.TrimSpace(v.source[span.body:span.end]) == "" {
+	if span.end <= span.body || strings.TrimSpace(s.outlinePanel.source[span.body:span.end]) == "" {
 		return 0
 	}
 	edge := row.Right() - 20

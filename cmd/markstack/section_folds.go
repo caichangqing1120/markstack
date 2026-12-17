@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/components"
@@ -255,6 +256,45 @@ func revealExperienceOffset(s *model, offset int) bool {
 		return true
 	}
 	return s.focusMarkdownSource(offset, offset, s.mode == renderedMode)
+}
+
+// A change inside a prose line can move all later headings without changing
+// the outline. Re-parse whenever a heading, delimiter or line break may change.
+func (panel *outlinePanel) shiftBodyText(next string, start, end, after int) {
+	before := panel.source
+	if len(panel.entries) == 0 || len(panel.headingEnds) != len(panel.entries) ||
+		start <= 0 || start > end || end > len(before) || after < start || after > len(next) || len(next)-len(before) != after-end {
+		return
+	}
+	// An accepted edit of ordinary prose leaves the surrounding line's
+	// Markdown delimiters untouched. Fall back for structural changes.
+	plain := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
+	previous, _ := utf8.DecodeLastRuneInString(before[:start])
+	line := strings.LastIndexAny(before[:start], "\r\n") + 1
+	first, _ := utf8.DecodeRuneInString(before[line:])
+	if !plain(previous) || !plain(first) {
+		return
+	}
+	for _, part := range []string{before[start:end], next[start:after]} {
+		for _, r := range part {
+			if !plain(r) && r != ' ' {
+				return
+			}
+		}
+	}
+	i := sort.Search(len(panel.entries), func(i int) bool { return panel.entries[i].start > start })
+	if i > 0 && panel.headingEnds[i-1] >= start || i < len(panel.entries) && panel.entries[i].start <= end {
+		return
+	}
+	delta := after - end
+	runes := utf8.RuneCountInString(next[start:after]) - utf8.RuneCountInString(before[start:end])
+	for ; i < len(panel.entries); i++ {
+		panel.entries[i].start += delta
+		panel.entries[i].Rune += runes
+		panel.headingEnds[i] += delta
+	}
+	panel.source = next
+	panel.peek = sectionPreview{}
 }
 
 // The editor records a local snapshot only after checking that the block

@@ -234,6 +234,7 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 	top := bounds.Y + 40
 	switch current.Kind {
 	case workspace.MarkdownKind:
+		v := syncLongDocument(state)
 		committed := current.Editor.CommittedString()
 		var parsed *markdown.Document
 		if state.mode != editMode && state.preview.layoutKey.source == committed && len(state.parsed.Blocks) > 0 {
@@ -245,7 +246,7 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 		active = sort.Search(len(panel.entries), func(index int) bool { return panel.entries[index].start > position }) - 1
 		query := panel.filter.String()
 		filterWidth := bounds.Width - 20
-		if v := syncLongDocument(state); v != nil && len(v.position.Edits) > 0 {
+		if v != nil && len(v.position.Edits) > 0 {
 			filterWidth -= 30
 			history := ui.Rect{X: bounds.Right() - 34, Y: bounds.Y + 36, Width: 24, Height: 27}
 			label, icon := state.local("最近修改", "Recent edits"), icons.History

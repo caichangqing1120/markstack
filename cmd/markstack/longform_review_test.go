@@ -231,3 +231,76 @@ func TestExperienceOutlineFoldAllowsLocalParagraphUpdate(t *testing.T) {
 		t.Fatal("visible paragraph edit rebuilt or mispositioned outline")
 	}
 }
+
+func TestExperienceOutlineFoldCommitAndPreeditInOneFrame(t *testing.T) {
+	s, driver := testDriver(t)
+	d := s.session.Current()
+	src := "# 上一节\n\n隐藏段\n\n# 输入\n\n末段"
+	d.ResetCleanContent("组合输入.md", src)
+	s.mode, s.outline = editMode, true
+	s.resetDocumentView()
+	d.Editor.MoveTo(d.Editor.RuneCount(), false)
+	if !toggleSectionFold(s, 0) {
+		t.Fatal("initial fold")
+	}
+	if err := driver.Resize(1100, 690); err != nil {
+		t.Fatal(err)
+	}
+	d.Editor.Insert("한")
+	d.Editor.SetMarkedText("글", text.Range{Start: 1, End: 1})
+	s.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	v := syncLongDocument(s)
+	if v.source != src+"한" || s.outlinePanel.source != v.source || len(v.position.Edits) != 1 || v.position.Edits[0] != len(src+"한") {
+		t.Fatalf("committed text=%q, panel=%q edits=%v", v.source, s.outlinePanel.source, v.position.Edits)
+	}
+	d.Editor.CancelComposition()
+	if syncLongDocument(s).source != src+"한" || len(v.position.Edits) != 1 || v.position.Edits[0] != len(src+"한") {
+		t.Fatalf("canceling preedit changed stops=%v", v.position.Edits)
+	}
+	d.Editor.SetMarkedText("다", text.Range{Start: 1, End: 1})
+	syncLongDocument(s)
+	d.Editor.Unmark()
+	if syncLongDocument(s).source != src+"한다" || len(v.position.Edits) != 1 || v.position.Edits[0] != len(src+"한다") {
+		t.Fatalf("unmark lost first commit=%v", v.position.Edits)
+	}
+}
+
+func TestExperienceOutlineFoldSourceReuse(t *testing.T) {
+	for _, mode := range []viewMode{editMode, splitMode} {
+		s, driver := testDriver(t)
+		d := s.session.Current()
+		src := "# 第一节\n\n起始段落\n\n# 隐藏节\n\n" + strings.Repeat("隐藏段落\n\n", 450) + "# 下一节\n\n结束"
+		d.ResetCleanContent("示例.md", src)
+		s.mode, s.outline = mode, false
+		s.resetDocumentView()
+		d.Editor.MoveTo(d.Editor.RuneIndex(strings.Index(src, "始段")), false)
+		if !toggleSectionFold(s, 1) {
+			t.Fatal("initial fold")
+		}
+		if err := driver.Resize(1100, 690); err != nil {
+			t.Fatal(err)
+		}
+		before := &s.outlinePanel.entries[1]
+		d.Editor.Insert("字")
+		s.invalidator.Invalidate()
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		captureLongDocument(s, d)
+		if &s.outlinePanel.entries[1] != before || s.outlinePanel.entries[1].start != strings.Index(d.Text(), "# 隐藏") || len(s.preview.folds) != 1 || s.preview.folds[0].end != strings.Index(d.Text(), "# 下一") {
+			t.Errorf("mode %d: rebuilt or stale outline", mode)
+		}
+		d.Editor.MoveTo(d.Editor.RuneIndex(strings.Index(d.Text(), "起字")), false)
+		d.Editor.Insert("## ")
+		s.invalidator.Invalidate()
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.outlinePanel.entries) != 4 || s.outlinePanel.entries[1].Title != "起字始段落" {
+			t.Fatalf("mode %d: stale after syntax edit %+v", mode, s.outlinePanel.entries)
+		}
+	}
+}

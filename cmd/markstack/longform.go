@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
+	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -19,6 +20,7 @@ type longDocument struct {
 	editor        *text.Editor
 	source        string
 	revision      uint64
+	marked        bool
 	changed       bool
 	position      session.DocumentView
 	restoreScroll bool
@@ -117,16 +119,19 @@ func (history *navHistoryState) uniqueHeadingOffset(source, fingerprint string) 
 
 // Rebase through accepted primitives, including Undo and Redo. A canceled
 // composition leaves the committed source identical and produces no stop.
-func (v *longDocument) trackChanges() {
+func (v *longDocument) trackChanges(panel *outlinePanel) {
 	if v.editor == nil {
 		return
 	}
-	if v.revision == v.editor.TrackEdits() {
+	_, marked := v.editor.Composition()
+	if v.revision == v.editor.TrackEdits() && marked == v.marked {
 		return
 	}
-	if _, marked := v.editor.Composition(); marked {
-		return
-	}
+	// Native input can commit one syllable and start the next preedit in the
+	// same frame. The journal also includes tentative text; Unmark itself
+	// doesn't advance it. Compare only committed bytes across these events.
+	composition := marked || v.marked
+	v.marked = marked
 	next := v.editor.CommittedString()
 	if next == v.source {
 		v.revision = v.editor.TrackEdits()
@@ -134,10 +139,21 @@ func (v *longDocument) trackChanges() {
 	}
 	edits, revision, ok := v.editor.EditsSince(v.revision, nil)
 	v.revision = revision
+	if composition {
+		edits = edits[:0]
+		for _, patch := range command.Diff([]byte(v.source), []byte(next)) {
+			edits = append(edits, text.Edit{Start: patch.Start, Removed: patch.End - patch.Start, Inserted: len(patch.Text)})
+		}
+		ok = true
+	}
 	if !ok || len(edits) == 0 {
 		v.position.Edits = nil
 		v.position.Folded = matchSectionFolds(v.source, next, v.position.Folded)
 	} else {
+		if len(edits) == 1 && panel != nil && panel.source == v.source {
+			edit := edits[0]
+			panel.shiftBodyText(next, edit.Start, edit.Start+edit.Removed, edit.Start+edit.Inserted)
+		}
 		for _, edit := range edits {
 			stops := v.position.Edits
 			kept := stops[:0]
@@ -216,7 +232,7 @@ func (h *navHistoryState) rename(oldPath, newPath string) {
 	}
 }
 
-func (h *navHistoryState) bind(d *session.Document) *longDocument {
+func (h *navHistoryState) bind(d *session.Document, panel *outlinePanel) *longDocument {
 	if d == nil || d.ReadOnly() || d.Kind != workspace.MarkdownKind {
 		return nil
 	}
@@ -224,10 +240,14 @@ func (h *navHistoryState) bind(d *session.Document) *longDocument {
 		h.views = make(map[*session.Document]*longDocument)
 	}
 	if current := h.views[d]; current != nil && current.editor == d.Editor {
-		current.trackChanges()
+		if panel != nil && panel.documentID != d.ID {
+			panel = nil
+		}
+		current.trackChanges(panel)
 		return current
 	}
 	view := &longDocument{editor: d.Editor, source: d.Editor.CommittedString(), revision: d.Editor.TrackEdits()}
+	_, view.marked = d.Editor.Composition()
 	saved := session.DocumentView{}
 	if prev := h.views[d]; prev != nil {
 		saved = prev.closedSnapshot()
@@ -266,14 +286,14 @@ func (v *longDocument) restore(saved session.DocumentView, history *navHistorySt
 }
 
 func syncLongDocument(s *model) *longDocument {
-	return s.navHistory.bind(s.session.Current())
+	return s.navHistory.bind(s.session.Current(), &s.outlinePanel)
 }
 
 func captureLongDocument(s *model, d *session.Document) {
 	if d == nil || d.Composing() || d == s.session.Current() && s.documentComposing(d) {
 		return
 	}
-	view := s.navHistory.bind(d)
+	view := s.navHistory.bind(d, &s.outlinePanel)
 	if view == nil {
 		return
 	}
@@ -288,7 +308,7 @@ func captureLongDocument(s *model, d *session.Document) {
 	if panel.documentID != d.ID || panel.source != view.source {
 		if s.preview.layoutKey.source == view.source && len(s.parsed.Blocks) > 0 {
 			panel.indexParsed(d.ID, view.source, &s.parsed)
-		} else if len(view.source) < largeDocumentStatsThreshold || len(pos.Folded) > 0 {
+		} else if len(view.source) < largeDocumentStatsThreshold {
 			panel.index(d.ID, view.source)
 		}
 	}

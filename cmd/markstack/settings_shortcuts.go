@@ -55,6 +55,11 @@ func (state *model) openShortcutConfirmation(shortcuts keybindings.Overrides) {
 	panel := &state.settings.shortcuts
 	state.settings.capturing = keybindings.None
 	state.settings.feedback = ""
+	// An error left by an earlier save is not about this confirmation.
+	if state.message == state.settingsError {
+		state.message = ""
+	}
+	state.settingsError = ""
 	panel.confirmed = shortcuts
 	panel.clearCount = shortcuts.Count()
 	panel.clearRemote = shortcuts.SuspendedCount()

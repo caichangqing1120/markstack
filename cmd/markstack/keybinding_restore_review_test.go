@@ -311,3 +311,39 @@ func TestSyncReportsSkippedPreferences(t *testing.T) {
 		t.Fatalf("feedback = %q (%v)", state.sync.feedback, state.sync.feedbackTone)
 	}
 }
+
+// A single restore that has to ask first does not show the error an earlier
+// save left behind.
+func TestSettingsRestoreConfirmationClearsOldError(t *testing.T) {
+	eachPlatform(t, func(t *testing.T, platform keybindings.Platform) {
+		paused := `"primary+ctrl+i"`
+		if platform == keybindings.PlatformDarwin {
+			paused = `"primary+shift+q"`
+		}
+		state, driver, store := openShortcutPage(t, `{"format.highlight":"f5"}`)
+		state.settingsError = "Couldn't save settings: an earlier failure"
+		state.message = state.settingsError
+		onDisk, err := store.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var changed keybindings.Overrides
+		if err := json.Unmarshal([]byte(`{"format.highlight":`+paused+`}`), &changed); err != nil {
+			t.Fatal(err)
+		}
+		onDisk.Shortcuts = changed.WithStyle(onDisk.Shortcuts.Style())
+		if err := store.Save(onDisk); err != nil {
+			t.Fatal(err)
+		}
+		clickShortcutControl(t, state, driver, shortcutResetButtons.At(int(keybindings.FormatHighlight)))
+		if state.settings.shortcuts.resetPending != keybindings.FormatHighlight {
+			t.Fatal("setup: the confirmation did not open")
+		}
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		if state.settingsError != "" || state.message != "" || hasText(driver, "an earlier failure") {
+			t.Fatalf("the confirmation shows the old error: %q", state.settingsError)
+		}
+	})
+}

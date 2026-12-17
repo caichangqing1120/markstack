@@ -198,13 +198,19 @@ func (state *model) enablePreferences(store session.PreferencesStore) error {
 	return nil
 }
 
+// applyPreferences saves an ordinary preference change. The shortcut fields
+// belong to the window group, so they are always the group's current value,
+// never this window's copy; shortcut changes go through shortcutController.
 func (state *model) applyPreferences(next session.Preferences) error {
-	// The shortcut fields belong to the window group. A change that leaves
-	// them as this window has them takes the group's value; a change that
-	// sets them (recording, restore, sync) is applied to the whole group.
+	return state.commitPreferences(next, false)
+}
+
+// commitPreferences saves preferences. restored is set for a sync, a backup
+// and "restore all preferences": their shortcut fields are applied to the
+// whole group instead of being replaced by the group's value.
+func (state *model) commitPreferences(next session.Preferences, restored bool) error {
 	next = next.WithShortcutStyle(next.ShortcutStyle)
-	explicitShortcuts := next.ShortcutStyle != state.preferences.ShortcutStyle || next.Shortcuts != state.preferences.Shortcuts
-	if !explicitShortcuts {
+	if !restored {
 		next = state.shortcutCtrl().withShared(next)
 	}
 	if !next.Valid() {
@@ -248,7 +254,7 @@ func (state *model) applyPreferences(next session.Preferences) error {
 		state.chrome.sidebarWidth = float32(next.SidebarWidth)
 	}
 	state.preferences = next
-	if explicitShortcuts {
+	if restored {
 		state.shortcutCtrl().adopt(next)
 	}
 	state.session.NewDocumentNewline = next.NewlineForNewFiles()
@@ -391,7 +397,13 @@ func (state *model) selectSettingsSection(section settingsSection) {
 }
 
 func (state *model) changeSettings(next session.Preferences) {
-	if err := state.applyPreferences(next); err != nil {
+	state.finishSettingsChange(state.applyPreferences(next))
+}
+
+// finishSettingsChange shows the result of a preference save and queues the
+// synchronization of a saved change.
+func (state *model) finishSettingsChange(err error) {
+	if err != nil {
 		state.settingsError = state.settingsErrorText(err)
 		state.message = state.settingsError
 		return

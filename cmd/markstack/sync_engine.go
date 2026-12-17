@@ -185,9 +185,11 @@ func (c syncCoordinator) collectRawBackupFiles(cfg syncbackup.Config) (map[strin
 	state := c.state
 	files := make(map[string][]byte)
 	if cfg.SyncPreferences {
-		if raw, ok := c.preferenceSnapshot(); ok {
-			files[syncPreferencesPath] = raw
+		raw, err := c.preferenceSnapshot()
+		if err != nil {
+			return nil, err
 		}
+		files[syncPreferencesPath] = raw
 	}
 	if cfg.SyncAIConfig {
 		if state.ai.store != nil {
@@ -264,24 +266,28 @@ const syncPreferencesPath = "preferences/settings.json"
 // newest stored preferences with the window group's shortcut fields, so a
 // detached window never uploads an older copy. Collection and the check
 // before applying use this one function and serialization.
-func (c syncCoordinator) preferenceSnapshot() ([]byte, bool) {
-	prefs := c.state.shortcutCtrl().latest()
+func (c syncCoordinator) preferenceSnapshot() ([]byte, error) {
+	prefs, err := c.state.shortcutCtrl().latest()
+	if err != nil {
+		return nil, err
+	}
 	raw, err := json.MarshalIndent(prefs, "", "  ")
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
-	return append(raw, '\n'), true
+	return append(raw, '\n'), nil
 }
 
 // preferencesChangedSince reports that the preferences changed after the
-// sync collected them, so remote preferences must not be applied over them.
+// sync collected them, or can no longer be read, so remote preferences must
+// not be applied over them.
 func (c syncCoordinator) preferencesChangedSince(collected map[string][]byte) bool {
 	before, had := collected[syncPreferencesPath]
-	now, ok := c.preferenceSnapshot()
 	if !had {
 		return false
 	}
-	return !ok || !bytes.Equal(before, now)
+	now, err := c.preferenceSnapshot()
+	return err != nil || !bytes.Equal(before, now)
 }
 
 // keepPreferenceBaseline puts the preference entry of the next baseline back
@@ -295,70 +301,108 @@ func keepPreferenceBaseline(next, started map[string]string) {
 	}
 }
 
+// applyRestoredFiles applies restored preferences, AI and image host
+// settings and workspace files. Every part is decoded and checked first, so
+// a part that fails leaves preferences, the window group and the stores as
+// they were.
 func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 	state := c.state
 	if err := c.checkWorkspaceRestore(files); err != nil {
 		return err
 	}
-	if raw, ok := files["preferences/settings.json"]; ok {
-		var prefs session.Preferences
-		if err := json.Unmarshal(raw, &prefs); err != nil {
+	var prefs *session.Preferences
+	if raw, ok := files[syncPreferencesPath]; ok {
+		var decoded session.Preferences
+		if err := json.Unmarshal(raw, &decoded); err != nil {
 			return err
 		}
-		prefs = prefs.Normalized()
-		if err := state.applyPreferences(prefs); err != nil {
+		checked, err := decoded.Restorable()
+		if err != nil {
 			return err
 		}
-		state.shortcutCtrl().adopt(state.preferences)
+		prefs = &checked
 	}
-	if raw, ok := files["config/ai.json"]; ok {
-		store := state.ai.store
-		if store == nil {
+	aiRaw, hasAI := files["config/ai.json"]
+	if hasAI {
+		if _, err := aiclient.PreparePortable(aiRaw); err != nil && !errors.Is(err, secrets.ErrCleanup) {
+			return err
+		}
+	}
+	hostRaw, hasHost := files["config/imagehost.json"]
+	if hasHost {
+		if _, err := imagehost.PreparePortable(hostRaw); err != nil && !errors.Is(err, secrets.ErrCleanup) {
+			return err
+		}
+	}
+	var aiStore *aiclient.Store
+	if hasAI {
+		aiStore = state.ai.store
+		if aiStore == nil {
 			path, err := aiclient.DefaultPath()
 			if err != nil {
 				return err
 			}
-			store = &aiclient.Store{Path: path, Secrets: applicationSecretStore()}
-		}
-		aiCfg, err := store.ImportPortable(raw)
-		if err != nil && !errors.Is(err, secrets.ErrCleanup) {
-			return err
-		}
-		warning := err
-		if warning != nil {
-			aiCfg, err = store.Load()
-			if err != nil {
-				return err
-			}
-		}
-		state.ai.store, state.ai.config, state.ai.loadErr = store, aiCfg, warning
-		mcpCoordinator{state: state}.syncResources()
-		if state.ai.form != nil {
-			state.aiCtrl().initAIMCPForm()
+			aiStore = &aiclient.Store{Path: path, Secrets: applicationSecretStore()}
 		}
 	}
-	if raw, ok := files["config/imagehost.json"]; ok {
-		store := state.imageHost.store
-		if store == nil {
+	var hostStore *imagehost.ConfigStore
+	if hasHost {
+		hostStore = state.imageHost.store
+		if hostStore == nil {
 			def, err := imagehost.DefaultStore()
 			if err != nil {
 				return err
 			}
 			def.Secrets = applicationSecretStore()
-			store = &def
+			hostStore = &def
 		}
-		hostCfg, err := store.ImportPortable(raw)
-		if err != nil && !errors.Is(err, secrets.ErrCleanup) {
+	}
+	// A store write that still fails after the checks puts the preferences
+	// and the group's shortcuts back.
+	rollback := func(err error) error { return err }
+	if prefs != nil {
+		previous := state.shortcutCtrl().withShared(state.preferences)
+		if err := state.commitPreferences(*prefs, true); err != nil {
 			return err
+		}
+		rollback = func(err error) error {
+			if undo := state.commitPreferences(previous, true); undo != nil {
+				return errors.Join(err, undo)
+			}
+			return err
+		}
+	}
+	if hasAI {
+		aiCfg, err := aiStore.ImportPortable(aiRaw)
+		if err != nil && !errors.Is(err, secrets.ErrCleanup) {
+			return rollback(err)
 		}
 		warning := err
 		if warning != nil {
-			hostCfg, err = store.Load()
+			aiCfg, err = aiStore.Load()
 			if err != nil {
 				return err
 			}
 		}
-		state.imageHost.store, state.imageHost.cfg, state.imageHost.loadErr = store, hostCfg, warning
+		state.ai.store, state.ai.config, state.ai.loadErr = aiStore, aiCfg, warning
+		mcpCoordinator{state: state}.syncResources()
+		if state.ai.form != nil {
+			state.aiCtrl().initAIMCPForm()
+		}
+	}
+	if hasHost {
+		hostCfg, err := hostStore.ImportPortable(hostRaw)
+		if err != nil && !errors.Is(err, secrets.ErrCleanup) {
+			return rollback(err)
+		}
+		warning := err
+		if warning != nil {
+			hostCfg, err = hostStore.Load()
+			if err != nil {
+				return err
+			}
+		}
+		state.imageHost.store, state.imageHost.cfg, state.imageHost.loadErr = hostStore, hostCfg, warning
 		if state.imageHost.form != nil {
 			state.initImageHostForm()
 		}

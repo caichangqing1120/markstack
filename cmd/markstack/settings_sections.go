@@ -813,7 +813,7 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 		{settingsWriting, "导出外观与字体", "Export Appearance & Fonts", "export theme print html pdf docx png font 导出 主题 打印 字体"},
 		{settingsExport, "导出模板", "Export Templates", "docx word office html css pdf template 导出 模板 样式 页眉 页脚 分页 默认"},
 		{settingsWriting, "今日日记模板（自定义变量）", "Daily Note Template (Custom Variables)", "daily note template 日记 模板 date weekday 变量"},
-		{settingsShortcuts, "自定义键盘快捷键", "Customize Keyboard Shortcuts", "shortcut keybinding keymap 快捷键 键位"},
+		{settingsShortcuts, "自定义键盘快捷键", "Customize Keyboard Shortcuts", "shortcut keybinding keymap style typora vscode vs code 快捷键 键位 风格 快捷键风格"},
 		{settingsImageHost, "图片上传（本地 / 自定义 HTTP / S3）", "Image Upload (Local / HTTP / S3)", "image s3 http oss r2 minio 图床 上传"},
 		{settingsSync, "加密备份与多端同步（WebDAV / S3 / Git）", "Encrypted Backup & Sync (WebDAV / S3 / Git)", "sync backup webdav s3 git aes 备份 同步 加密"},
 		{settingsAI, "AI 助手、快速模型与生成偏好", "AI Assistant, Fast Model & Generation Preferences", "ai openai anthropic claude codex gemini openrouter model fast temperature system prompt 模型 快速 温度 风格 系统 提示词"},
@@ -967,7 +967,7 @@ func (view settingsView) paintReset(bounds ui.Rect) {
 	actions.X, actions.Width = actions.X+98, 146
 	view.buttonVariant(confirmResetPreferencesID, confirm, gfx.Icon{}, actions, btnDanger, true, func() {
 		state.settings.reset = false
-		state.changeSettings(session.DefaultPreferences())
+		state.finishSettingsChange(state.commitPreferences(session.DefaultPreferences(), true))
 		if state.settingsError == "" {
 			state.showToast("已恢复默认设置", "Settings restored")
 		}

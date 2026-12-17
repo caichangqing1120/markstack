@@ -59,7 +59,7 @@ func TestDetachedWindowShortcutWritesKeepOtherWindowsPreferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !primary.changeShortcutSettings(bound) {
+	if !changeShortcutsForTest(primary, bound) {
 		t.Fatal(primary.settingsError)
 	}
 	stale := detached.preferences
@@ -154,9 +154,9 @@ func TestSyncSkipsPreferencesChangedDuringSyncAndKeepsBaseline(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				state := syncShortcutModel(t)
-				collected, ok := state.syncCoord().preferenceSnapshot()
-				if !ok {
-					t.Fatal("no preference snapshot")
+				collected, err := state.syncCoord().preferenceSnapshot()
+				if err != nil {
+					t.Fatal(err)
 				}
 				started := map[string]string{"workspace/a.md": "a"}
 				if hadBaseline {
@@ -256,4 +256,12 @@ func TestSyncSnapshotUsesGroupShortcutsWithoutWorkspace(t *testing.T) {
 	if string(same) != string(files[syncPreferencesPath]) {
 		t.Fatal("collection and comparison serialize differently")
 	}
+}
+
+// changeShortcutsForTest stores a whole set of user bindings the way the
+// settings page writes a change: over the newest stored preferences.
+func changeShortcutsForTest(state *model, keys keybindings.Overrides) bool {
+	return state.shortcutCtrl().changeBindings(func(keybindings.Overrides) (keybindings.Overrides, error) {
+		return keys, nil
+	}) == nil
 }

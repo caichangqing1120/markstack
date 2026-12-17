@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/vivaui/viva/app"
@@ -36,6 +37,45 @@ type shortcutPanel struct {
 	styleStop   gfx.ID
 	clearCount  int
 	clearRemote int
+	// confirmed is the bindings a confirmation showed when it opened. The
+	// confirmed action runs only while the stored bindings are still these.
+	confirmed keybindings.Overrides
+}
+
+// confirmingShortcuts reports an open clear-all or restore confirmation.
+func (state *model) confirmingShortcuts() bool {
+	return state.settings.shortcutsResetAll || state.settings.shortcuts.resetPending != keybindings.None
+}
+
+// openShortcutConfirmation leaves recording and remembers what the
+// confirmation shows.
+func (state *model) openShortcutConfirmation(shortcuts keybindings.Overrides) {
+	panel := &state.settings.shortcuts
+	state.settings.capturing = keybindings.None
+	state.settings.feedback = ""
+	panel.confirmed = shortcuts
+	panel.clearCount = shortcuts.Count()
+	panel.clearRemote = shortcuts.SuspendedCount()
+}
+
+// confirmedChange runs a confirmed change on the stored bindings when they
+// are still the ones the confirmation showed. When they changed, the
+// confirmation shows the new state and asks again.
+func (state *model) confirmedChange(change func(keybindings.Overrides) (keybindings.Overrides, error)) error {
+	panel := &state.settings.shortcuts
+	var changed keybindings.Overrides
+	err := state.shortcutCtrl().changeBindings(func(stored keybindings.Overrides) (keybindings.Overrides, error) {
+		if !stored.SameBindings(panel.confirmed.WithStyle(stored.Style())) {
+			changed = stored
+			return stored, errShortcutsChanged
+		}
+		return change(stored)
+	})
+	if errors.Is(err, errShortcutsChanged) {
+		state.openShortcutConfirmation(changed)
+		state.settings.feedback = state.local("快捷键已在其他窗口修改，请重新确认", "Shortcuts changed in another window; confirm again")
+	}
+	return err
 }
 
 func (panel *shortcutPanel) ensureSearch() *text.Editor {
@@ -109,6 +149,31 @@ func (view settingsView) shortcutsContentHeight() float32 {
 	return height + view.groupHeight(1, 0) + view.groupGap()
 }
 
+// suspendedKeycapLabel shows a paused binding as it was pressed: with this
+// platform's keycaps when it resolves here, otherwise with the keycaps of
+// the platform it came from (⌘ symbols for macOS, Ctrl names otherwise).
+func suspendedKeycapLabel(suspension keybindings.Suspension) string {
+	chord, platform := suspension.Recorded()
+	if platform == keybindings.CurrentPlatform() {
+		return keycapLabel(chord)
+	}
+	if platform == keybindings.PlatformDarwin {
+		var symbols strings.Builder
+		for _, item := range []struct {
+			modifier gfx.Modifiers
+			symbol   string
+		}{{gfx.ModifierControl, "⌃"}, {gfx.ModifierAlt, "⌥"}, {gfx.ModifierShift, "⇧"}, {gfx.ModifierMeta, "⌘"}} {
+			if chord.Modifiers&item.modifier != 0 {
+				symbols.WriteString(item.symbol)
+			}
+		}
+		bare := chord
+		bare.Modifiers = 0
+		return symbols.String() + bare.Label()
+	}
+	return chord.Label()
+}
+
 func keycapLabel(chord keymap.Chord) string {
 	keys := chord.Keycaps(nil)
 	if runtime.GOOS == "darwin" {
@@ -139,19 +204,22 @@ func (view settingsView) shortcutNote(action keybindings.Action) string {
 				notes = append(notes, local("这个快捷键在本系统上被系统占用", "This shortcut is reserved by this system"))
 			}
 		default:
-			notes = append(notes, fmt.Sprintf(local("你在其他电脑上设置的 %s 在这里暂停用", "%s set on another computer is paused here"), suspension.Saved))
+			notes = append(notes, fmt.Sprintf(local("你在其他电脑上设置的 %s 在这里暂停用", "%s set on another computer is paused here"), suspendedKeycapLabel(suspension)))
 		}
 	}
 	for _, occupied := range shortcuts.Occupied(action) {
 		notes = append(notes, fmt.Sprintf(local("%s 与“%s”冲突", "%s conflicts with %s"), keycapLabel(occupied.Chord), view.actionName(occupied.By)))
 	}
-	if len(shortcuts.Chords(action)) == 0 {
-		for _, yielded := range shortcuts.Yielded(action) {
-			notes = append(notes, fmt.Sprintf(local("此风格下让给“%s”", "Given to %s in this style"), view.actionName(yielded.By)))
-			break
-		}
+	for _, yielded := range shortcuts.Yielded(action) {
+		notes = append(notes, fmt.Sprintf(local("此风格下 %s 让给“%s”", "In this style %s is given to %s"), keycapLabel(yielded.Chord), view.actionName(yielded.By)))
 	}
+	own := shortcuts.Chords(action)
 	for _, moved := range shortcuts.Moved(action) {
+		// Only while the key really belongs to the other action: a user who
+		// kept it for this action, or gave it to a third one, sees no note.
+		if slices.Contains(own, moved.Chord) || !slices.Contains(shortcuts.Chords(moved.By), moved.Chord) {
+			continue
+		}
 		notes = append(notes, fmt.Sprintf(local("此风格下 %s 改为%s", "In this style %s goes to %s"), keycapLabel(moved.Chord), view.actionName(moved.By)))
 	}
 	return strings.Join(notes, local("；", "; "))
@@ -202,6 +270,26 @@ func (view settingsView) selectShortcutStyle(style keybindings.Style) {
 	}
 }
 
+// shortcutRowOffset is the top of an action's row in the unfiltered list,
+// from the top of the shortcut page content.
+func (view settingsView) shortcutRowOffset(target keybindings.Action) (float32, bool) {
+	styleRows, bannerRows := view.shortcutHeaderRows()
+	offset := view.groupHeight(styleRows, 0) + view.groupGap()
+	if bannerRows > 0 {
+		offset += view.groupHeight(bannerRows, 0) + view.groupGap()
+	}
+	offset += view.groupHeight(1, 0) + view.groupGap()
+	for _, group := range shortcutGroups() {
+		for index, action := range group.actions {
+			if action == target {
+				return offset + view.headingH() + float32(index)*view.rowH(), true
+			}
+		}
+		offset += view.groupHeight(len(group.actions), 0) + view.groupGap()
+	}
+	return 0, false
+}
+
 // firstConflictAction is the first row the conflict banner points to.
 func firstConflictAction(state *model) keybindings.Action {
 	for _, group := range shortcutGroups() {
@@ -226,7 +314,11 @@ func (view settingsView) paintShortcuts(bounds ui.Rect) {
 		view.button(shortcutConflictShowID, local("查看冲突", "Show Conflicts"), row, false, true, func() {
 			panel.search = text.NewEditor("")
 			panel.jump = firstConflictAction(state)
-			state.settings.scroll = 0
+			if offset, ok := view.shortcutRowOffset(panel.jump); ok {
+				// The row is shown a heading below the top of the viewport.
+				state.settings.scroll = max(0, offset-view.headingH())
+			}
+			state.invalidator.Invalidate()
 		})
 		bounds.Y += view.groupHeight(1, 0) + view.groupGap()
 	}
@@ -246,14 +338,13 @@ func (view settingsView) paintShortcuts(bounds ui.Rect) {
 		}
 		bounds.Y += view.groupHeight(len(group.actions), 0) + view.groupGap()
 	}
-	card := view.group(bounds, local("自定义快捷键", "Custom Shortcuts"), 1)
-	view.buttonVariant(resetShortcutsID, local("清除所有自定义快捷键", "Clear All Custom Shortcuts"), gfx.Icon{}, view.row(card, 0, local("清除你录制和禁用的快捷键，保留当前风格", "Removes keys you recorded or disabled; keeps the current style"), settingsLongControl), btnDangerSubtle, !shortcuts.IsZero(), func() {
-		state.settings.capturing = keybindings.None
+	// The explanation has its own row, so it is never cut short.
+	card := view.group(bounds, local("自定义快捷键", "Custom Shortcuts"), 2)
+	view.label(local("清除你录制和禁用的快捷键，保留当前风格", "Removes keys you recorded or disabled; keeps the current style"), view.cardRow(card, 0), 13, gfx.WeightRegular, view.palette.ink)
+	view.buttonVariant(resetShortcutsID, local("清除所有自定义快捷键", "Clear All Custom Shortcuts"), gfx.Icon{}, view.row(card, 1, "", settingsLongControl), btnDangerSubtle, !shortcuts.IsZero(), func() {
 		// The counts come from the bindings before clearing.
-		panel.clearCount = shortcuts.Count()
-		panel.clearRemote = shortcuts.SuspendedCount()
+		state.openShortcutConfirmation(shortcuts)
 		state.settings.shortcutsResetAll = true
-		state.settings.feedback = ""
 	})
 }
 
@@ -263,12 +354,15 @@ func (view settingsView) paintShortcutRow(card ui.Rect, index int, action keybin
 	shortcuts := state.preferences.Shortcuts
 	name := view.actionName(action)
 	note := view.shortcutNote(action)
-	row := view.rowAt(card, card.Y+float32(index)*view.rowH(), view.rowH(), index > 0, name, note, 210)
-	var labels []string
-	for _, chord := range shortcuts.Chords(action) {
-		labels = append(labels, chord.Label())
+	caption := strings.Join(chordLabels(shortcuts.Chords(action)), " / ")
+	// The keycap grows with its keys, up to half the row, so alternate keys
+	// stay readable.
+	keycapWidth := float32(146)
+	if caption != "" {
+		measured := view.canvas.TextWidthStyle(caption, gfx.TextStyle{Size: view.palette.textSize(11), Weight: gfx.WeightSemibold, Mono: true}) + 24
+		keycapWidth = max(keycapWidth, min(measured, (card.Width-2*settingsInset)/2))
 	}
-	caption := strings.Join(labels, " / ")
+	row := view.rowAt(card, card.Y+float32(index)*view.rowH(), view.rowH(), index > 0, name, note, keycapWidth+64)
 	if caption == "" {
 		caption = local("未设置", "Not set")
 	}
@@ -283,11 +377,18 @@ func (view settingsView) paintShortcutRow(card ui.Rect, index int, action keybin
 	if note != "" {
 		spoken += local("，", ", ") + note
 	}
-	keycapRect := ui.Rect{X: row.X, Y: row.Y + 1, Width: 146, Height: row.Height - 2}
+	keycapRect := ui.Rect{X: row.X, Y: row.Y + 1, Width: keycapWidth, Height: row.Height - 2}
 	id := shortcutBindingButtons.At(int(action))
 	if state.settings.shortcuts.jump == action {
-		view.canvas.RequestFocus(id)
-		state.settings.shortcuts.jump = keybindings.None
+		// Focus is asked for once the row is inside the viewport, and the
+		// jump ends when the row holds focus.
+		viewport := state.settings.scrollbar.Viewport
+		if view.canvas.Focused() == id {
+			state.settings.shortcuts.jump = keybindings.None
+		} else if row.Y >= viewport.Y && row.Y+row.Height <= viewport.Y+viewport.Height {
+			view.canvas.RequestFocusOnce(id)
+		}
+		view.canvas.RequestFrame()
 	}
 	view.paintKeycapButton(id, caption, spoken, keycapRect, capturing, func() {
 		if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
@@ -307,45 +408,69 @@ func (view settingsView) paintShortcutRow(card ui.Rect, index int, action keybin
 		target = local("未设置", "Not set")
 	}
 	resetSpoken := fmt.Sprintf(local("恢复“%s”为%s风格的 %s", "Restore %s to the %s style's %s"), name, state.shortcutCtrl().styleName(shortcuts.Style()), target)
-	paintStyledButton(view.canvas, shortcutResetButtons.At(int(action)), local("恢复", "Restore"), resetSpoken, gfx.Icon{}, ui.Rect{X: row.X + 154, Y: row.Y, Width: 56, Height: row.Height}, variant, false, !changed, view.palette, func() {
+	paintStyledButton(view.canvas, shortcutResetButtons.At(int(action)), local("恢复", "Restore"), resetSpoken, gfx.Icon{}, ui.Rect{X: row.X + keycapWidth + 8, Y: row.Y, Width: 56, Height: row.Height}, variant, false, !changed, view.palette, func() {
 		view.restoreShortcut(action)
 	})
 }
 
+// chordLabels are the keycap labels of chords, with this platform's symbols.
 func chordLabels(chords []keymap.Chord) []string {
 	labels := make([]string, 0, len(chords))
 	for _, chord := range chords {
-		labels = append(labels, chord.Label())
+		labels = append(labels, keycapLabel(chord))
 	}
 	return labels
 }
 
 // restoreShortcut resets one action after checking the candidate bindings:
-// every style key of the action must end up with it.
+// every style key of the action must end up with it. A binding paused here
+// asks first, since restoring deletes it.
 func (view settingsView) restoreShortcut(action keybindings.Action) {
 	state := view.state
-	local := state.local
 	shortcuts := state.preferences.Shortcuts
+	state.settings.capturing = keybindings.None
 	if with, conflict := shortcuts.ResetConflict(action); conflict {
-		state.settings.feedback = fmt.Sprintf(local("恢复会与“%s”冲突，先修改“%s”", "Restoring would conflict with %s; change %s first"), view.actionName(with), view.actionName(with))
+		view.showResetConflict(with)
 		return
 	}
 	if _, suspended := shortcuts.Suspended(action); suspended {
+		state.openShortcutConfirmation(shortcuts)
 		state.settings.shortcuts.resetPending = action
 		return
 	}
-	if state.shortcutCtrl().setBindings(shortcuts.Reset(action)) {
-		state.settings.capturing = keybindings.None
-		state.settings.feedback = local("已恢复默认快捷键", "Shortcut restored")
-	}
+	view.applyReset(action, state.shortcutCtrl().changeBindings)
 }
 
-func (state *model) changeShortcutSettings(shortcuts keybindings.Overrides) bool {
-	return state.shortcutCtrl().setBindings(shortcuts)
+// applyReset resets the action on the stored bindings through write and
+// checks the candidate again on what is stored at that moment.
+func (view settingsView) applyReset(action keybindings.Action, write func(func(keybindings.Overrides) (keybindings.Overrides, error)) error) error {
+	state := view.state
+	var with keybindings.Action
+	err := write(func(stored keybindings.Overrides) (keybindings.Overrides, error) {
+		if other, conflict := stored.ResetConflict(action); conflict {
+			with = other
+			return stored, errResetConflict
+		}
+		return stored.Reset(action), nil
+	})
+	switch {
+	case err == nil:
+		state.settings.feedback = state.local("已恢复默认快捷键", "Shortcut restored")
+	case errors.Is(err, errResetConflict):
+		view.showResetConflict(with)
+	}
+	return err
+}
+
+var errResetConflict = errors.New("restoring the shortcut would conflict")
+
+func (view settingsView) showResetConflict(with keybindings.Action) {
+	local := view.state.local
+	view.state.settings.feedback = fmt.Sprintf(local("恢复会与“%s”冲突，先修改“%s”", "Restoring would conflict with %s; change %s first"), view.actionName(with), view.actionName(with))
 }
 
 func (state *model) onSettingsShortcut(event gfx.KeyEvent) gfx.EventResult {
-	if !state.settingsOpen || state.settings.section != settingsShortcuts || state.settings.capturing == keybindings.None {
+	if !state.settingsOpen || state.settings.section != settingsShortcuts || state.settings.capturing == keybindings.None || state.confirmingShortcuts() {
 		return gfx.EventResult{Handled: state.settingsOpen}
 	}
 	return state.captureSettingsShortcut(event)
@@ -359,6 +484,11 @@ func (state *model) onSettingsKey(event gfx.KeyEvent) gfx.EventResult {
 		return result
 	}
 	if !state.settingsOpen || state.settings.section != settingsShortcuts {
+		return gfx.EventResult{}
+	}
+	if state.confirmingShortcuts() {
+		// A confirmation owns the keyboard; Escape reaches its Cancel.
+		state.settings.capturing = keybindings.None
 		return gfx.EventResult{}
 	}
 	if state.settings.capturing == keybindings.None {
@@ -379,14 +509,18 @@ func (state *model) onSettingsKey(event gfx.KeyEvent) gfx.EventResult {
 // arrow, Home and End keys, applying each at once, and clears the shortcut
 // search on Escape before Escape closes anything else.
 func shortcutSettingsNavigationKey(state *model, event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || event.Modifiers != 0 || state.settings.shortcutsResetAll {
+	if event.Release || event.Modifiers != 0 {
 		return gfx.EventResult{}
 	}
 	panel := &state.settings.shortcuts
-	if event.Key == gfx.KeyEscape && event.Target == shortcutSearchID && panel.query() != "" {
+	if event.Key == gfx.KeyEscape && event.Target == shortcutSearchID && panel.search != nil {
 		if _, composing := panel.search.Composition(); composing {
-			return gfx.EventResult{}
+			// The input method owns Escape while it composes; the page
+			// stays open.
+			return gfx.EventResult{Handled: true}
 		}
+	}
+	if event.Key == gfx.KeyEscape && event.Target == shortcutSearchID && panel.query() != "" {
 		panel.search = text.NewEditor("")
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: shortcutSearchID}
 	}
@@ -430,10 +564,12 @@ func (state *model) captureSettingsShortcut(event gfx.KeyEvent) gfx.EventResult 
 		state.settings.feedback = state.local("需搭配修饰键（Cmd/Ctrl/Alt）或使用功能键 F1–F12", "Use a modifier (Cmd/Ctrl/Alt) or F1–F12")
 		return result
 	}
-	updated, err := state.preferences.Shortcuts.Bind(state.settings.capturing, chord)
-	if err != nil {
+	// The binding is recorded over the newest stored bindings, so a key
+	// another window saved meanwhile is checked against and kept.
+	if err := state.shortcutCtrl().setBinding(state.settings.capturing, chord); err != nil {
 		var conflict *keybindings.ConflictError
 		switch {
+		case errors.Is(err, errShortcutWrite):
 		case errors.As(err, &conflict):
 			zh, en, _ := conflict.With.Labels()
 			state.settings.feedback = fmt.Sprintf(state.local("与“%s”冲突，未修改", "Conflicts with %s; unchanged"), state.local(zh, en))
@@ -444,10 +580,8 @@ func (state *model) captureSettingsShortcut(event gfx.KeyEvent) gfx.EventResult 
 		}
 		return result
 	}
-	if state.changeShortcutSettings(updated) {
-		state.settings.capturing = keybindings.None
-		state.settings.feedback = state.local("快捷键已更新", "Shortcut updated")
-	}
+	state.settings.capturing = keybindings.None
+	state.settings.feedback = state.local("快捷键已更新", "Shortcut updated")
 	return result
 }
 
@@ -459,7 +593,8 @@ func (view settingsView) paintResetShortcuts(bounds ui.Rect) {
 	if panel.clearRemote > 0 {
 		lines[0] = fmt.Sprintf(local("将清除 %d 项自定义快捷键，其中 %d 项是在其他电脑上设置的、在本机不可用。", "%d custom shortcuts will be cleared, including %d set on another computer that are not available here."), panel.clearCount, panel.clearRemote)
 	}
-	if state.sync.cfg.Provider != syncbackup.ProviderNone && state.sync.cfg.SyncPreferences {
+	// The window that runs synchronization holds its settings.
+	if sync := state.shortcutCtrl().syncWindow().sync.cfg; sync.Provider != syncbackup.ProviderNone && sync.SyncPreferences {
 		lines = append(lines, local("开启偏好同步后，其他电脑也会应用这次清除。", "With preference sync on, your other computers apply this too."))
 	}
 	lines = append(lines, fmt.Sprintf(local("当前快捷键风格：%s（不变）", "Current shortcut style: %s (unchanged)"), state.shortcutCtrl().styleName(state.preferences.Shortcuts.Style())))
@@ -474,7 +609,10 @@ func (view settingsView) paintResetShortcuts(bounds ui.Rect) {
 	actions.X, actions.Width = actions.X+98, 146
 	view.buttonVariant(confirmResetShortcutsID, local("清除全部", "Clear All"), gfx.Icon{}, actions, btnDanger, true, func() {
 		// The empty set is built only now, after the user confirmed.
-		if state.changeShortcutSettings(state.preferences.Shortcuts.Cleared()) {
+		err := state.confirmedChange(func(stored keybindings.Overrides) (keybindings.Overrides, error) {
+			return stored.Cleared(), nil
+		})
+		if err == nil {
 			state.settings.shortcutsResetAll = false
 			state.settings.feedback = local("已清除所有自定义快捷键", "Custom shortcuts cleared")
 		}
@@ -498,9 +636,17 @@ func (view settingsView) paintResetSuspendedShortcut(bounds ui.Rect) {
 	})
 	actions.X, actions.Width = actions.X+98, 146
 	view.buttonVariant(confirmResetSuspendedID, local("恢复", "Restore"), gfx.Icon{}, actions, btnDanger, true, func() {
-		if state.changeShortcutSettings(state.preferences.Shortcuts.Reset(action)) {
+		err := view.applyReset(action, state.confirmedChange)
+		switch {
+		case err == nil, errors.Is(err, errResetConflict):
+			// Done, or the conflict message shows why not.
 			panel.resetPending = keybindings.None
-			state.settings.feedback = local("已恢复默认快捷键", "Shortcut restored")
+		case errors.Is(err, errShortcutsChanged):
+			// The binding may no longer be paused; then the dialog closes
+			// and the row shows the new state.
+			if _, suspended := panel.confirmed.Suspended(action); !suspended {
+				panel.resetPending = keybindings.None
+			}
 		}
 	})
 	view.canvas.SetInitialFocus(cancelResetSuspendedID)
@@ -525,6 +671,12 @@ func shortcutMatchesQuery(state *model, action keybindings.Action, query string)
 		strings.Contains(strings.ToLower(state.local(zh, en)), lower)
 }
 
+// bareFunctionKey reports a query naming F1 to F12 alone.
+func bareFunctionKey(name string) bool {
+	chord, ok := keymap.Parse(0, name)
+	return ok && chord.Key >= gfx.KeyF1 && chord.Key <= gfx.KeyF12
+}
+
 var shortcutQueryModifiers = map[string]gfx.Modifiers{
 	"ctrl": gfx.ModifierControl, "control": gfx.ModifierControl, "⌃": gfx.ModifierControl,
 	"cmd": gfx.ModifierMeta, "command": gfx.ModifierMeta, "⌘": gfx.ModifierMeta, "meta": gfx.ModifierMeta,
@@ -538,7 +690,9 @@ func parseShortcutQuery(query string) (keymap.Chord, bool) {
 	query = strings.ToLower(strings.TrimSpace(query))
 	var modifiers gfx.Modifiers
 	var key string
-	if strings.ContainsAny(query, "⌃⌘⌥⇧") && !strings.ContainsAny(query, "+ ") {
+	// Symbol form ("⌥⇧⌘T", "⌘+") is split by character; a trailing "+"
+	// there is the plus key.
+	if strings.ContainsAny(query, "⌃⌘⌥⇧") && !strings.ContainsAny(strings.TrimSuffix(query, "+"), "+ ") {
 		for _, char := range query {
 			if modifier, ok := shortcutQueryModifiers[string(char)]; ok {
 				modifiers |= modifier
@@ -554,6 +708,11 @@ func parseShortcutQuery(query string) (keymap.Chord, bool) {
 		}
 		parts := strings.FieldsFunc(trimmed, func(char rune) bool { return char == '+' || char == ' ' })
 		if key == "" {
+			if len(parts) == 1 && bareFunctionKey(parts[0]) {
+				// A function key alone, as "F8", is a chord too.
+				chord, _ := keymap.Parse(0, parts[0])
+				return chord, true
+			}
 			if len(parts) < 2 {
 				return keymap.Chord{}, false
 			}

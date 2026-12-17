@@ -1331,12 +1331,15 @@ func (r commandRegistry) executeFromMenu(id commandID) {
 func (r commandRegistry) shortcutLabel(action keybindings.Action) string {
 	if action == keybindings.ViewSource {
 		// Menus and the palette only enter source mode, so they show the
-		// key that does the same, not the Typora round-trip key.
-		chord := sourceMenuChord(r.state.preferences.Shortcuts, r.state.preferences.Shortcuts.Chords(action))
-		if chord == (keymap.Chord{}) {
-			return ""
+		// first key that does the same, not the Typora round-trip key. A
+		// label is not replayed, so a function key is shown too.
+		toggle, hasToggle := r.state.preferences.Shortcuts.Style().SourceToggleChord()
+		for _, chord := range r.state.preferences.Shortcuts.Chords(action) {
+			if !hasToggle || chord != toggle {
+				return keycapLabel(chord)
+			}
 		}
-		return keycapLabel(chord)
+		return ""
 	}
 	return r.state.keybindingLabel(action)
 }
@@ -1405,17 +1408,18 @@ func (r commandRegistry) toggleSourceFromShortcut(event gfx.KeyEvent) (bool, gfx
 		return false, gfx.EventResult{}
 	}
 	memory := &state.chrome.sourceReturn
+	memory.keepOnly(state.session.Tabs)
 	if state.mode != editMode {
 		from := state.mode
 		r.setViewMode(editMode)
 		if state.mode == editMode {
-			memory.remember(current.ID, from)
+			memory.remember(current, from)
 			return true, gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
 		}
 		return true, gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	target := renderedMode
-	if mode, found := memory.lookup(current.ID); found && r.canUseViewMode(mode) {
+	if mode, found := memory.lookup(current); found && r.canUseViewMode(mode) {
 		target = mode
 	}
 	if !r.canUseViewMode(target) {
@@ -1423,7 +1427,7 @@ func (r commandRegistry) toggleSourceFromShortcut(event gfx.KeyEvent) (bool, gfx
 	}
 	r.setViewMode(target)
 	if state.mode == target {
-		memory.forget(current.ID)
+		memory.forget(current)
 	}
 	return true, gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 }
@@ -1603,6 +1607,10 @@ func (r commandRegistry) setViewMode(mode viewMode) {
 			state.switchCSVTableBackToRaw()
 			return
 		}
+	}
+	if state.mode == editMode && mode != editMode {
+		// Leaving source mode any other way ends the Typora round trip.
+		state.chrome.sourceReturn.forget(state.session.Current())
 	}
 	if mode == readMode && state.mode != readMode {
 		state.chrome.modeBeforeLock = state.mode

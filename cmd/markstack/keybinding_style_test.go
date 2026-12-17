@@ -268,13 +268,20 @@ func TestTyporaSourceToggleOnlyEntersForRichHTML(t *testing.T) {
 	}
 }
 
-// replayNativeMenu does what Viva's runMenuShortcut does for a menu click:
-// it offers the item's chord to the shortcut handler with the focused
-// control as target, and runs OnSelect only when nothing took the chord.
+// replayNativeMenu does what Viva's runMenuShortcut → painter.menuShortcut
+// does for a menu click (app/menu_bar.go:93, app/painter.go:737): it offers
+// the item's chord with the focused control as target, a character chord to
+// the shortcut handler and a named-key chord to the key handler, and runs
+// OnSelect only when nothing took it. Viva does not expose that path to a
+// Driver, so the test repeats it.
 func replayNativeMenu(state *model, driver *app.Driver, item app.MenuBarItem) {
-	if chord := item.Shortcut; chord.Valid() && chord.Char != 0 {
-		event := gfx.KeyEvent{Modifiers: chord.Modifiers, Text: string(chord.Char), Target: driver.Snapshot().Focused}
-		if state.onShortcut(event).Handled {
+	if chord := item.Shortcut; chord.Valid() {
+		event := gfx.KeyEvent{Key: chord.Key, Modifiers: chord.Modifiers, Target: driver.Snapshot().Focused}
+		handler := state.onKey
+		if chord.Char != 0 {
+			event.Key, event.Text, handler = gfx.KeyUnknown, strings.ToLower(string(chord.Char)), state.onShortcut
+		}
+		if handler(event).Handled {
 			return
 		}
 	}
@@ -376,7 +383,7 @@ func TestSettingsShortcutStyleSegmentsSwitchKeepBindingsAndPersist(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !state.changeShortcutSettings(bound) {
+	if !changeShortcutsForTest(state, bound) {
 		t.Fatal(state.settingsError)
 	}
 	state.openSettingsSection(settingsShortcuts)
@@ -416,41 +423,41 @@ func TestSettingsShortcutStyleSegmentsSwitchKeepBindingsAndPersist(t *testing.T)
 }
 
 func TestSettingsClearAllCountsBeforeClearingAndKeepsStyle(t *testing.T) {
-	state, driver, store := shortcutDriverWithStore(t)
-	remote := `"format.quote":"primary+ctrl+q"`
-	if keybindings.CurrentPlatform() == keybindings.PlatformDarwin {
-		remote = `"format.quote":"primary+shift+q"`
-	}
-	var shortcuts keybindings.Overrides
-	if err := json.Unmarshal([]byte(`{"format.bold":"primary+alt+k",`+remote+`,"format.italic":""}`), &shortcuts); err != nil {
-		t.Fatal(err)
-	}
-	next := state.preferences.WithShortcutStyle("typora")
-	next.Shortcuts = shortcuts.WithStyle(keybindings.StyleTypora)
-	state.changeSettings(next)
-	if state.settingsError != "" {
-		t.Fatal(state.settingsError)
-	}
-	state.openSettingsSection(settingsShortcuts)
-	state.settings.scroll = 1 << 20
-	if err := driver.Pump(); err != nil {
-		t.Fatal(err)
-	}
-	clickShortcutControl(t, state, driver, resetShortcutsID)
-	if !state.settings.shortcutsResetAll || state.settings.shortcuts.clearCount != 3 || state.settings.shortcuts.clearRemote != 1 {
-		t.Fatalf("clear counts = %d / %d", state.settings.shortcuts.clearCount, state.settings.shortcuts.clearRemote)
-	}
-	if err := driver.Pump(); err != nil {
-		t.Fatal(err)
-	}
-	if !hasText(driver, "3") || driver.Snapshot().Focused != cancelResetShortcutsID && driver.Snapshot().Focused != (gfx.ID{}) {
-		t.Fatal("confirmation does not show the count or focus Cancel")
-	}
-	clickID(t, driver, confirmResetShortcutsID)
-	loaded, err := store.Load()
-	if err != nil || !loaded.Shortcuts.IsZero() || loaded.ShortcutStyle != "typora" || state.preferences.Shortcuts.Style() != keybindings.StyleTypora {
-		t.Fatalf("clear all did not clear bindings and keep the style: %+v, %v", loaded.ShortcutStyle, err)
-	}
+	// primary+ctrl+i is usable on macOS and paused on Windows/Linux, so the
+	// sample is valid under both rule sets.
+	eachPlatform(t, func(t *testing.T, platform keybindings.Platform) {
+		state, driver, store := shortcutDriverWithStore(t)
+		var shortcuts keybindings.Overrides
+		if err := json.Unmarshal([]byte(`{"format.bold":"primary+alt+k","format.quote":"primary+ctrl+i","format.italic":""}`), &shortcuts); err != nil {
+			t.Fatal(err)
+		}
+		if !state.shortcutCtrl().setStyle(keybindings.StyleTypora) || !changeShortcutsForTest(state, shortcuts) {
+			t.Fatal(state.settingsError)
+		}
+		state.openSettingsSection(settingsShortcuts)
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		clickShortcutControl(t, state, driver, resetShortcutsID)
+		remote := 1
+		if platform == keybindings.PlatformDarwin {
+			remote = 0
+		}
+		if !state.settings.shortcutsResetAll || state.settings.shortcuts.clearCount != 3 || state.settings.shortcuts.clearRemote != remote {
+			t.Fatalf("clear counts = %d / %d", state.settings.shortcuts.clearCount, state.settings.shortcuts.clearRemote)
+		}
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		if !hasText(driver, "3") || driver.Snapshot().Focused != cancelResetShortcutsID {
+			t.Fatal("confirmation does not show the count or focus Cancel")
+		}
+		clickID(t, driver, confirmResetShortcutsID)
+		loaded, err := store.Load()
+		if err != nil || !loaded.Shortcuts.IsZero() || loaded.ShortcutStyle != "typora" || state.preferences.Shortcuts.Style() != keybindings.StyleTypora {
+			t.Fatalf("clear all did not clear bindings and keep the style: %+v, %v", loaded.ShortcutStyle, err)
+		}
+	})
 }
 
 func TestSettingsResetRejectsRevivedConflictWithoutWriting(t *testing.T) {
@@ -460,7 +467,7 @@ func TestSettingsResetRejectsRevivedConflictWithoutWriting(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"palette.commands":"primary+shift+p","format.highlight":"ctrl+shift+p"}`), &shortcuts); err != nil {
 		t.Fatal(err)
 	}
-	if !state.changeShortcutSettings(shortcuts) {
+	if !changeShortcutsForTest(state, shortcuts) {
 		t.Fatal(state.settingsError)
 	}
 	before, _ := os.ReadFile(store.Path)
@@ -575,7 +582,7 @@ func TestPaletteStyleCommandsSwitchAndToast(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"format.bold":"primary+alt+q"}`), &occupying); err != nil {
 		t.Fatal(err)
 	}
-	if !state.changeShortcutSettings(occupying) {
+	if !changeShortcutsForTest(state, occupying) {
 		t.Fatal(state.settingsError)
 	}
 	state.shortcutCtrl().switchFromPalette(keybindings.StyleDefault)

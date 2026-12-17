@@ -1,7 +1,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"slices"
+
+	"github.com/vivaui/viva/keymap"
 
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
@@ -49,6 +53,11 @@ func (c shortcutController) publish(style string, keys keybindings.Overrides) {
 	for _, member := range members {
 		member.preferences.ShortcutStyle = style
 		member.preferences.Shortcuts = keys
+		// An open command palette lists key labels and the current style.
+		if panel := &member.palette; panel.query != nil && panel.mode != paletteModeFiles {
+			panel.entries = member.paletteEntriesForMode(panel.mode)
+			panel.results, panel.lastQuery = nil, ""
+		}
 		if member != c.state {
 			member.invalidator.Invalidate()
 		}
@@ -64,37 +73,56 @@ func (c shortcutController) withShared(next session.Preferences) session.Prefere
 	return next
 }
 
-// latest is the newest stored preferences, or this window's preferences when
-// none can be read, with the group's shortcut fields.
-func (c shortcutController) latest() session.Preferences {
+// latest is the newest stored preferences with the group's shortcut fields.
+// With a store that cannot be read it fails: a write or a sync built on this
+// window's copy would replace settings it never saw.
+func (c shortcutController) latest() (session.Preferences, error) {
 	state := c.state
 	base := state.preferences
 	if state.settingsStore != nil {
-		if loaded, err := state.settingsStore.Load(); err == nil {
-			base = loaded
+		loaded, err := state.settingsStore.Load()
+		if err != nil {
+			return session.Preferences{}, err
 		}
+		base = loaded
 	}
-	return c.withShared(base)
+	return c.withShared(base), nil
 }
 
-// write saves a shortcut change. Only the shortcut fields from update are
-// taken; the rest comes from disk. On failure nothing in memory changes.
-func (c shortcutController) write(update func(*session.Preferences)) bool {
+// stored is what a shortcut write starts from: the preferences on disk,
+// including shortcut fields another process saved there, or, without a
+// store, this window's preferences with the group's shortcut fields.
+func (c shortcutController) stored() (session.Preferences, error) {
 	state := c.state
-	next := c.latest()
-	update(&next)
-	next = next.Normalized()
-	if !next.Valid() {
-		state.settingsError = state.settingsErrorText(session.ErrCorruptPreferences)
-		state.message = state.settingsError
-		return false
+	if state.settingsStore == nil {
+		return c.withShared(state.preferences), nil
 	}
-	if state.settingsStore != nil {
-		if err := state.settingsStore.Save(next); err != nil {
-			state.settingsError = state.settingsErrorText(err)
-			state.message = state.settingsError
-			return false
+	return state.settingsStore.Load()
+}
+
+// write saves a shortcut change. It reads the newest stored preferences and
+// lets update replace only the shortcut field it changes; every other field
+// stays as stored. update returns an error to stop without writing. On a
+// store error the message is shown; on any error nothing in memory changes.
+func (c shortcutController) write(update func(*session.Preferences) error) error {
+	state := c.state
+	next, err := c.stored()
+	if err == nil {
+		if err = update(&next); err != nil {
+			return err
 		}
+		next = next.Normalized()
+		if !next.Valid() {
+			err = session.ErrCorruptPreferences
+		}
+	}
+	if err == nil && state.settingsStore != nil {
+		err = state.settingsStore.Save(next)
+	}
+	if err != nil {
+		state.settingsError = state.settingsErrorText(err)
+		state.message = state.settingsError
+		return errShortcutWrite
 	}
 	if state.message == state.settingsError {
 		state.message = ""
@@ -102,22 +130,56 @@ func (c shortcutController) write(update func(*session.Preferences)) bool {
 	state.settingsError = ""
 	c.publish(next.ShortcutStyle, next.Shortcuts)
 	state.invalidator.Invalidate()
-	state.syncCoord().scheduleAutoSync()
-	return true
+	c.syncWindow().syncCoord().scheduleAutoSync()
+	return nil
 }
 
-// setBindings saves new user bindings under the current style.
-func (c shortcutController) setBindings(keys keybindings.Overrides) bool {
-	return c.write(func(next *session.Preferences) {
-		next.Shortcuts = keys.WithStyle(next.Shortcuts.Style())
+// errShortcutWrite reports that the preferences could not be read or saved;
+// the reason is already in settingsError.
+var errShortcutWrite = errors.New("shortcut write failed")
+
+// syncWindow is the window of the group that runs synchronization: the
+// primary window, or this one when it has no group.
+func (c shortcutController) syncWindow() *model {
+	windowGroupMu.Lock()
+	defer windowGroupMu.Unlock()
+	if g := c.state.runtime.windowGroup; g != nil && g.primary != nil && !modelIsClosed(g.primary) {
+		return g.primary
+	}
+	return c.state
+}
+
+// changeBindings applies change to the newest stored user bindings, so a
+// binding another window saved meanwhile is kept, and saves the result. An
+// error from change stops the write and is returned as is.
+func (c shortcutController) changeBindings(change func(keybindings.Overrides) (keybindings.Overrides, error)) error {
+	return c.write(func(next *session.Preferences) error {
+		updated, err := change(next.Shortcuts)
+		if err != nil {
+			return err
+		}
+		next.Shortcuts = updated.WithStyle(next.Shortcuts.Style())
+		return nil
 	})
 }
+
+// setBinding records one action's binding over the newest stored bindings.
+func (c shortcutController) setBinding(action keybindings.Action, chord keymap.Chord) error {
+	return c.changeBindings(func(stored keybindings.Overrides) (keybindings.Overrides, error) {
+		return stored.Bind(action, chord)
+	})
+}
+
+// errShortcutsChanged reports that the stored bindings are no longer the
+// ones a confirmation showed.
+var errShortcutsChanged = errors.New("shortcuts changed since the confirmation opened")
 
 // setStyle switches the style and keeps the user's bindings.
 func (c shortcutController) setStyle(style keybindings.Style) bool {
-	return c.write(func(next *session.Preferences) {
+	return c.write(func(next *session.Preferences) error {
 		*next = next.WithShortcutStyle(style.Name())
-	})
+		return nil
+	}) == nil
 }
 
 // adopt applies restored shortcut fields (sync, backup, restore defaults) to
@@ -161,20 +223,31 @@ func (c shortcutController) needsNewVersion() bool {
 	return prefs.ShortcutStyle != "" || prefs.Shortcuts.Customized(keybindings.FormatTable)
 }
 
-// sourceReturnModes remembers, per document, the mode the Typora source
-// toggle entered source mode from.
-type sourceReturnModes struct{ modes map[int]viewMode }
+// sourceReturnModes remembers, per open document, the mode the Typora
+// source toggle entered source mode from.
+type sourceReturnModes struct {
+	modes map[*session.Document]viewMode
+}
 
-func (memory *sourceReturnModes) remember(document int, mode viewMode) {
+func (memory *sourceReturnModes) remember(document *session.Document, mode viewMode) {
 	if memory.modes == nil {
-		memory.modes = make(map[int]viewMode)
+		memory.modes = make(map[*session.Document]viewMode)
 	}
 	memory.modes[document] = mode
 }
 
-func (memory *sourceReturnModes) lookup(document int) (viewMode, bool) {
+func (memory *sourceReturnModes) lookup(document *session.Document) (viewMode, bool) {
 	mode, ok := memory.modes[document]
 	return mode, ok
 }
 
-func (memory *sourceReturnModes) forget(document int) { delete(memory.modes, document) }
+func (memory *sourceReturnModes) forget(document *session.Document) { delete(memory.modes, document) }
+
+// keepOnly drops the records of documents that are no longer open.
+func (memory *sourceReturnModes) keepOnly(open []*session.Document) {
+	for document := range memory.modes {
+		if !slices.Contains(open, document) {
+			delete(memory.modes, document)
+		}
+	}
+}

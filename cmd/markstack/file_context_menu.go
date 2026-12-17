@@ -496,6 +496,7 @@ func applyTabRename(state *model) {
 		return
 	}
 	state.message = state.local("已重命名为 ", "Renamed to ") + renamedTitle
+	offerMovedArticleAssets(state, renamedDoc, oldPath, "")
 }
 
 func buildFileContextEntries(state *model) []fileMenuEntry {

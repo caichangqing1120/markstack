@@ -101,6 +101,7 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 			return
 		}
 	}
+	priorPath, priorLocation := current.Path, current.SavedLocation()
 	if err := state.session.Save(state.session.Active, path); err != nil {
 		state.message = err.Error()
 		state.noteEncodingSaveFailure(current, err)
@@ -116,6 +117,7 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 		state.syncCoord().scheduleAutoSync()
 		state.message = state.local("已保存 ", "Saved ") + state.session.Current().Title
 		state.showToast("已保存", "Saved")
+		offerMovedArticleAssets(state, current, priorPath, priorLocation)
 		state.recordRecentFile(state.session.Current().Path)
 		if daemon := workspace.PeekVaultDaemon(state.session.Root); daemon != nil && state.session.Current().Path != "" {
 			daemon.MarkDirty(state.session.Current().Path)

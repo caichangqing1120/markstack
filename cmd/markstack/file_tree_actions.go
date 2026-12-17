@@ -178,6 +178,11 @@ func (state *model) applyFileAction() {
 			}
 		}
 		state.resetDocumentView()
+		if !postRenameConflict {
+			if doc := state.session.Current(); doc != nil {
+				offerMovedArticleAssets(state, doc, beforePaths[doc], "")
+			}
+		}
 	}
 	if nodes, err := workspace.Scan(root); err == nil {
 		state.session.Nodes = mergeLazyExpandedSubtrees(state, nodes)

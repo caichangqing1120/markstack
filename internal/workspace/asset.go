@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"image/png"
-	"io"
+
 	"os"
 	"path"
 	"path/filepath"
@@ -185,10 +185,6 @@ func readAsset(workspaceRoot, documentPath, savedLocation, relative string, befo
 	if err != nil || confined == ".." || strings.HasPrefix(confined, ".."+string(filepath.Separator)) {
 		return nil, ErrOutsideWorkspace
 	}
-	parts, err := workspaceComponents(confined)
-	if err != nil {
-		return nil, ErrOutsideWorkspace
-	}
 	boundaryInfo, err := os.Lstat(boundary)
 	if err != nil || !boundaryInfo.IsDir() || boundaryInfo.Mode()&os.ModeSymlink != 0 {
 		return nil, ErrOutsideWorkspace
@@ -196,7 +192,7 @@ func readAsset(workspaceRoot, documentPath, savedLocation, relative string, befo
 	if beforeOpen != nil {
 		beforeOpen()
 	}
-	root, err := os.OpenRoot(boundary)
+	root, err := openAssetRoot(boundary)
 	if err != nil {
 		return nil, err
 	}
@@ -210,30 +206,34 @@ func readAsset(workspaceRoot, documentPath, savedLocation, relative string, befo
 	if err != nil || !os.SameFile(boundaryInfo, openedInfo) {
 		return nil, ErrOutsideWorkspace
 	}
-	for depth := 1; depth <= len(parts); depth++ {
-		component := filepath.Join(parts[:depth]...)
-		info, err := root.Lstat(component)
-		if err != nil {
-			return nil, err
+	return readRootAsset(root, confined, maxAssetBytes)
+}
+
+// Hidden folders are accepted only for image paths. Reject sensitive metadata,
+// credentials and platform-specific name aliases before opening any component.
+func imageComponents(relative string) ([]string, error) {
+	parts := strings.Split(relative, string(filepath.Separator))
+	for i, part := range parts {
+		if strings.HasPrefix(part, ".") && i < len(parts)-1 && IsImageExtension(parts[len(parts)-1]) {
+			if part == "." || part == ".." || sensitiveAssetComponent(part) {
+				return nil, ErrOutsideWorkspace
+			}
+			part = part[1:]
 		}
-		if info.Mode()&os.ModeSymlink != 0 || depth < len(parts) && !info.IsDir() || depth == len(parts) && !info.Mode().IsRegular() {
+		if invalidWindowsFileName(part) {
 			return nil, ErrOutsideWorkspace
 		}
-		if depth == len(parts) && info.Size() > maxAssetBytes {
-			return nil, ErrAssetTooLarge
+		if _, err := workspaceComponents(part); err != nil {
+			return nil, err
 		}
 	}
-	file, err := root.Open(confined)
-	if err != nil {
-		return nil, err
+	return parts, nil
+}
+
+func sensitiveAssetComponent(name string) bool {
+	switch strings.ToLower(name) {
+	case ".git", ".svn", ".hg", ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".config", ".local", ".docker", ".gcloud", ".secrets", ".env", ".github", ".vscode", ".idea", ".codex", ".claude", ".markstack", ".obsidian", ".password-store", ".terraform", ".npm", ".cache":
+		return true
 	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxAssetBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxAssetBytes {
-		return nil, ErrAssetTooLarge
-	}
-	return data, nil
+	return strings.HasPrefix(strings.ToLower(name), ".env.")
 }

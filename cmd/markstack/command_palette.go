@@ -127,7 +127,6 @@ var basePaletteCommandIDs = [...]commandID{
 	cmdIDFileSave,
 	cmdIDFileExportPDF,
 	cmdIDFilePrintPreview,
-	cmdIDPublication,
 	cmdIDFileExportDOCX,
 	cmdIDFileManuscriptBinder,
 	cmdIDFileExportHTML,

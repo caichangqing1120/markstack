@@ -65,6 +65,37 @@ func TestExperiencePublicationSnapshot(t *testing.T) {
 	}
 }
 
+func TestExperiencePublicationPaletteContext(t *testing.T) {
+	s, _ := testDriver(t)
+	defer s.shutdownBackground()
+	const title = "Publication Preview and Checks…"
+	s.preferences.Language = "en"
+	for _, mode := range []paletteMode{paletteModeDefault, paletteModeCommands, paletteModeFiles, paletteModeHeadings} {
+		count := 0
+		for _, item := range s.paletteEntriesForMode(mode) {
+			if item.en == title {
+				count++
+			}
+		}
+		want := 0
+		if mode == paletteModeDefault || mode == paletteModeCommands {
+			want = 1
+		}
+		if count != want {
+			t.Fatalf("mode %d: %d preview actions, want %d", mode, count, want)
+		}
+	}
+	if item, ok := findRegistryNativeItem((menuBarController{state: s}).buildNativeMenus(), title); !ok || item.Disabled {
+		t.Fatal("missing publication menu for an article")
+	}
+	s.session.Current().Kind = workspace.PlainKind
+	for _, item := range s.paletteEntriesForMode(paletteModeCommands) {
+		if item.en == title {
+			t.Fatal("plain document offers publication")
+		}
+	}
+}
+
 func TestExperiencePublicationChoices(t *testing.T) {
 	dir := canonicalTestDir(t)
 	path := filepath.Join(dir, "中文.md")

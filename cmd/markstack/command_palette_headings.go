@@ -77,16 +77,19 @@ func (state *model) paletteHeadingEntries() []paletteEntry {
 }
 
 func (state *model) paletteEntriesForMode(mode paletteMode) []paletteEntry {
+	var entries []paletteEntry
 	switch mode {
 	case paletteModeFiles:
 		return state.paletteCtrl().files()
 	case paletteModeHeadings:
 		return state.paletteHeadingEntries()
-	case paletteModeCommands:
-		return state.paletteCtrl().commands()
-	default:
-		entries := state.paletteCtrl().files()
+	case paletteModeDefault:
+		entries = state.paletteCtrl().files()
 		entries = append(entries, state.paletteHeadingEntries()...)
-		return append(entries, state.paletteCtrl().commands()...)
 	}
+	reg := state.cmdReg()
+	if reg.enabled(cmdIDPublication) {
+		entries = append(entries, decoratedPaletteEntry(reg, cmdIDPublication))
+	}
+	return append(entries, state.paletteCtrl().commands()...)
 }

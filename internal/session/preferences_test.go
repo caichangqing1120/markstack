@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -790,5 +791,51 @@ func TestPreferencesStyleSharedKeyReloadsWithFixedStorageList(t *testing.T) {
 	}
 	if _, err := store.Load(); !errors.Is(err, ErrCorruptPreferences) {
 		t.Fatalf("two stored bindings on the style-shared key loaded: %v", err)
+	}
+}
+
+// A newer version may name its style with any characters; the name is kept
+// and written back, and the shortcuts use the default style meanwhile.
+func TestPreferencesKeepAnyUnknownStyleName(t *testing.T) {
+	for _, name := range []string{"future-v2.0", "VSCode.Next", "思源", strings.Repeat("long-style-", 8)} {
+		store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+		prefs := DefaultPreferences().WithShortcutStyle(name)
+		if err := store.Save(prefs); err != nil {
+			t.Fatalf("%q: save: %v", name, err)
+		}
+		loaded, err := store.Load()
+		if err != nil || loaded.ShortcutStyle != name || loaded.Shortcuts.Style() != keybindings.StyleDefault {
+			t.Fatalf("%q: loaded %q, %v", name, loaded.ShortcutStyle, err)
+		}
+	}
+}
+
+// Restored preferences keep the version check of a stored file: a missing,
+// zero, negative or future version is refused before it is migrated.
+func TestPreferencesRestorableRejectsVersionsOutsideRange(t *testing.T) {
+	good := DefaultPreferences()
+	raw, _ := json.Marshal(good)
+	for _, version := range []string{"", "0", "-1", strconv.Itoa(CurrentPreferencesVersion + 1)} {
+		var fields map[string]any
+		_ = json.Unmarshal(raw, &fields)
+		if version == "" {
+			delete(fields, "version")
+		} else {
+			fields["version"], _ = strconv.Atoi(version)
+		}
+		data, _ := json.Marshal(fields)
+		var prefs Preferences
+		if err := json.Unmarshal(data, &prefs); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := prefs.Restorable(); !errors.Is(err, ErrCorruptPreferences) {
+			t.Errorf("version %q restored: %v", version, err)
+		}
+	}
+	old := good
+	old.Version = 1
+	restored, err := old.WithShortcutStyle("typora").Restorable()
+	if err != nil || restored.Version != CurrentPreferencesVersion || restored.Shortcuts.Style() != keybindings.StyleTypora {
+		t.Fatalf("a known older version did not migrate: %+v, %v", restored.Version, err)
 	}
 }

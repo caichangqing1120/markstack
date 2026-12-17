@@ -293,6 +293,19 @@ func (store Store) ExportPortable(fallback Config) ([]byte, error) {
 // Local refs are never imported; secrets enter the destination vault before the
 // config is replaced. A nil error includes a successful save and readback.
 func (store Store) ImportPortable(raw []byte) (Config, error) {
+	cfg, err := PreparePortable(raw)
+	if err != nil {
+		return cfg, err
+	}
+	if err := store.Save(cfg); err != nil {
+		return cfg, err
+	}
+	return store.Load()
+}
+
+// PreparePortable decodes and checks a portable bundle without saving it,
+// so a restore can check every part before it changes any.
+func PreparePortable(raw []byte) (Config, error) {
 	if len(raw) > 2*maxConfigBytes {
 		return DefaultConfig(), ErrCorruptStore
 	}
@@ -327,8 +340,5 @@ func (store Store) ImportPortable(raw []byte) (Config, error) {
 	cfg.CredentialMode = secrets.ModeVault
 	cfg.CredentialRefs = nil
 	cfg.CredentialCleanupRefs = nil
-	if err := store.Save(cfg); err != nil {
-		return cfg, err
-	}
-	return store.Load()
+	return cfg, nil
 }

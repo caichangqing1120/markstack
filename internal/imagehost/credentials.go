@@ -193,6 +193,19 @@ func (store ConfigStore) ExportPortable(fallback Config) ([]byte, error) {
 	return json.Marshal(portableCredentials{Version: 1, Kind: "imagehost", Config: config, Secrets: values})
 }
 func (store ConfigStore) ImportPortable(raw []byte) (Config, error) {
+	cfg, err := PreparePortable(raw)
+	if err != nil {
+		return cfg, err
+	}
+	if err := store.Save(cfg); err != nil {
+		return cfg, err
+	}
+	return store.Load()
+}
+
+// PreparePortable decodes and checks a portable bundle without saving it,
+// so a restore can check every part before it changes any.
+func PreparePortable(raw []byte) (Config, error) {
 	if len(raw) > 2*maxConfigBytes {
 		return DefaultConfig(), ErrCorruptStore
 	}
@@ -232,8 +245,5 @@ func (store ConfigStore) ImportPortable(raw []byte) (Config, error) {
 	cfg.CredentialMode = secrets.ModeVault
 	cfg.CredentialRefs = nil
 	cfg.CredentialCleanupRefs = nil
-	if err := store.Save(cfg); err != nil {
-		return cfg, err
-	}
-	return store.Load()
+	return cfg, nil
 }

@@ -137,6 +137,20 @@ func (state Preferences) syncShortcutStyle() Preferences {
 // Normalized applies the same in-memory normalization Load does.
 func (state Preferences) Normalized() Preferences { return normalizePreferences(state) }
 
+// Restorable checks preferences read from a backup or a sync the way Load
+// checks a file: the version as written must be one this build knows before
+// it is migrated, and the migrated result must be valid.
+func (state Preferences) Restorable() (Preferences, error) {
+	if state.Version < 1 || state.Version > CurrentPreferencesVersion {
+		return state, ErrCorruptPreferences
+	}
+	state = normalizePreferences(state)
+	if !validPreferences(state) {
+		return state, ErrCorruptPreferences
+	}
+	return state, nil
+}
+
 func DefaultPreferences() Preferences {
 	return Preferences{
 		Version:        CurrentPreferencesVersion,
@@ -416,22 +430,7 @@ func validPreferences(state Preferences) bool {
 		(state.ExportTheme == "" || state.ExportTheme == "publication" || state.ExportTheme == "reading") &&
 		(state.WikiLinkStyle == "" || state.WikiLinkStyle == "markdown" || state.WikiLinkStyle == "wikilink") &&
 		(state.WritingGoalWords >= 0 && state.WritingGoalWords <= 1000000) &&
-		validShortcutStyleName(state.ShortcutStyle) &&
 		state.Shortcuts.Validate() == nil
-}
-
-// validShortcutStyleName accepts known names and a plain name a newer
-// version may write; it rejects text that could not be a style name.
-func validShortcutStyleName(name string) bool {
-	if len(name) > 32 {
-		return false
-	}
-	for _, char := range name {
-		if !(char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '-' || char == '_') {
-			return false
-		}
-	}
-	return true
 }
 
 func privateSessionMode(mode os.FileMode) bool {

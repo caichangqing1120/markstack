@@ -1,9 +1,13 @@
 package main
 
 import (
+	"fmt"
+	"testing"
+
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"markstack/internal/markdownedit"
-	"testing"
+	"markstack/internal/session"
 )
 
 func TestExperienceInlineChinesePunctuationSelection(t *testing.T) {
@@ -26,50 +30,73 @@ func TestExperienceInlineChinesePunctuationSelection(t *testing.T) {
 }
 
 func TestExperienceInlineChineseNestedStyles(t *testing.T) {
-	for _, seq := range [][]formatCommand{{cmdUnderline, cmdBold, cmdHighlight, cmdItalic}, {cmdBold, cmdUnderline, cmdItalic, cmdHighlight}} {
-		state, d, path, original := renderedSourceCollisionFixture(t, "前中文后\n", true, 1000)
-		clickID(t, d, renderedRows.At(0))
-		if err := d.SelectText(1, 3); err != nil {
-			t.Fatal(err)
-		}
-		var previous string
-		firstScroll := state.previewScroll
-		for _, cmd := range seq {
-			previous = state.session.Current().Text()
-			if !state.runRenderedInline(cmd) || state.session.Current().Text() == previous {
-				t.Fatalf("cmd %v refused on %q: %s", cmd, previous, state.message)
+	seq := []formatCommand{cmdUnderline, cmdBold, cmdHighlight, cmdItalic}
+	var permute func(int)
+	permute = func(index int) {
+		if index < len(seq) {
+			for i := index; i < len(seq); i++ {
+				seq[i], seq[index] = seq[index], seq[i]
+				permute(index + 1)
+				seq[i], seq[index] = seq[index], seq[i]
 			}
+			return
 		}
-		src := state.session.Current().Text()
-		wrapped := []byte(src)
-		for _, kind := range []string{"strong", "emphasis", "highlight", "underline"} {
-			found := false
-			for _, span := range markdownedit.ParseInlines(wrapped) {
-				if span.Kind == kind {
-					found = true
+		t.Run(fmt.Sprint(seq), func(t *testing.T) {
+			state, d, path, original := renderedSourceCollisionFixture(t, "前中文后\n", true, 1000)
+			clickID(t, d, renderedRows.At(0))
+			if err := d.SelectText(1, 3); err != nil {
+				t.Fatal(err)
+			}
+			var history []string
+			firstScroll := state.previewScroll
+			for _, cmd := range seq {
+				previous := state.session.Current().Text()
+				history = append(history, previous)
+				if !state.runRenderedInline(cmd) || state.session.Current().Text() == previous {
+					t.Fatalf("cmd %v refused on %q: %s", cmd, previous, state.message)
+				}
+				if err := d.Pump(); err != nil {
+					t.Fatal(err)
+				}
+				if state.previewScroll != firstScroll || d.Snapshot().Focused != richInputID {
+					t.Fatalf("lost reading position or editor focus after %v", cmd)
 				}
 			}
-			if !found {
-				t.Fatalf("missing %s in %q", kind, src)
+			src := state.session.Current().Text()
+			wrapped := []byte(src)
+			for _, kind := range []string{"strong", "emphasis", "highlight", "underline"} {
+				found := false
+				for _, span := range markdownedit.ParseInlines(wrapped) {
+					if span.Kind == kind {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("missing %s in %q", kind, src)
+				}
 			}
-		}
-		if state.previewScroll != firstScroll || state.focusRequest != richInputID && d.Snapshot().Focused != richInputID {
-			t.Fatalf("lost reading position or focus")
-		}
-		expectRenderedCollisionSave(t, state, d, path, append(append([]byte{}, original[:3]...), wrapped...))
-		blocks := markdownedit.Parse(wrapped)
-		if len(blocks) != 1 || blocks[0].Visible != "前中文后" {
-			t.Fatalf("reparse %q", src)
-		}
-		m1Shortcut(t, d, primaryModifier(), 'z')
-		if state.session.Current().Text() != previous {
-			t.Fatalf("undo %q want %q", state.session.Current().Text(), previous)
-		}
+			expectRenderedCollisionSave(t, state, d, path, append(append([]byte{}, original[:3]...), wrapped...))
+			reopened, err := session.New().Open(path)
+			if err != nil || reopened.Text() != src {
+				t.Fatalf("reopen %q failed: %v", src, err)
+			}
+			blocks := markdownedit.Parse([]byte(reopened.Text()))
+			if len(blocks) != 1 || blocks[0].Visible != "前中文后" {
+				t.Fatalf("reparse %q", src)
+			}
+			for i := len(history) - 1; i >= 0; i-- {
+				m1Shortcut(t, d, primaryModifier(), 'z')
+				if state.session.Current().Text() != history[i] || d.Snapshot().Focused != richInputID || state.previewScroll != firstScroll {
+					t.Fatalf("undo step %d: %q want %q, focus=%v", i, state.session.Current().Text(), history[i], d.Snapshot().Focused)
+				}
+			}
+		})
 	}
+	permute(0)
 }
 
 func TestExperienceInlineChineseLeaveFormat(t *testing.T) {
-	for _, how := range []string{"end", "right", "mouse", "paragraph"} {
+	for _, how := range []string{"end", "right", "mouse", "far", "paragraph"} {
 		t.Run(how, func(t *testing.T) {
 			state, d, _, _ := renderedSourceCollisionFixture(t, "**正文**\n\n下一段\n", false, 1000)
 			clickID(t, d, renderedRows.At(0))
@@ -83,12 +110,16 @@ func TestExperienceInlineChineseLeaveFormat(t *testing.T) {
 				err = d.Key(gfx.KeyEnd, 0)
 			case "right":
 				err = d.Key(gfx.KeyRight, 0)
-			case "mouse":
+			case "mouse", "far":
 				r, ok := state.rich.caretBoundsAt(len("正文"), false)
 				if !ok {
 					t.Fatal("missing caret")
 				}
-				err = d.Click(r.X+6, r.Y+r.Height/2)
+				distance := float32(6)
+				if how == "far" {
+					distance = 180
+				}
+				err = d.Click(r.X+distance, r.Y+r.Height/2)
 			case "paragraph":
 				clickID(t, d, renderedRows.At(1))
 				err = d.SelectText(0, 0)
@@ -108,6 +139,70 @@ func TestExperienceInlineChineseLeaveFormat(t *testing.T) {
 			}
 			if state.session.Current().Text() != want {
 				t.Fatalf("after %s: %q", how, state.session.Current().Text())
+			}
+		})
+	}
+}
+
+func TestExperienceInlineChineseSelectionWrapBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, want string
+		start, end         int
+	}{
+		{"replacement", "前中文后", "前《中文》后", 1, 3},
+		{"ime", "前中文后", "前《中文》后", 1, 3},
+		{"disabled", "前中文后", "前《后", 1, 3},
+		{"selection-disabled", "前中文后", "前《后", 1, 3},
+		{"through-open", "前**中文**后", "《前**中》文**后", 0, 2},
+		{"through-close", "前**中文**后", "前**中《文**后》", 2, 4},
+		{"ime-through-close", "前**中文**后", "前**中《文**后》", 2, 4},
+		{"cancel", "前中文后", "前中文后", 1, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state, d, _, _ := renderedSourceCollisionFixture(t, tc.source+"\n", false, 1000)
+			state.preferences.AutoPairs = tc.name != "disabled"
+			state.preferences.DisableSelectionWrap = tc.name == "selection-disabled"
+			clickID(t, d, renderedRows.At(0))
+			if err := d.SelectText(tc.start, tc.end); err != nil {
+				t.Fatal(err)
+			}
+			event := app.TextEvent{Kind: app.TextInsert, Text: "《"}
+			switch tc.name {
+			case "replacement":
+				event.HasReplacement = true
+				event.Replacement = app.TextRange{Start: tc.start, End: tc.end}
+			case "ime", "ime-through-close", "cancel":
+				if err := d.Compose("shu"); err != nil {
+					t.Fatal(err)
+				}
+				if state.session.Current().Text() != tc.source+"\r\n" {
+					t.Fatal("marked input changed source")
+				}
+				marked, composing := state.rich.input.Composition()
+				if !composing {
+					t.Fatal("missing composition")
+				}
+				event.HasReplacement = true
+				event.Replacement = app.TextRange{Start: marked.Start, End: marked.End}
+				if tc.name == "cancel" {
+					event = app.TextEvent{Kind: app.TextCancelComposition}
+				}
+			}
+			if _, err := state.onRenderedTextEvent(event); err != nil {
+				t.Fatal(err)
+			}
+			state.syncRendered(state.session.Current())
+			if err := d.Pump(); err != nil {
+				t.Fatal(err)
+			}
+			if got := state.session.Current().Text(); got != tc.want+"\r\n" {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+			if tc.name != "cancel" {
+				m1Shortcut(t, d, primaryModifier(), 'z')
+				if state.session.Current().Text() != tc.source+"\r\n" {
+					t.Fatal("undo changed surrounding markup")
+				}
 			}
 		})
 	}

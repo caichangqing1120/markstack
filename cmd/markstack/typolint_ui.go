@@ -78,12 +78,20 @@ func lintWritingProse(src string) markdownsyntax.TypographyReport {
 	var out strings.Builder
 	var report markdownsyntax.TypographyReport
 	last, line := 0, 1
-	forEachWritingRun(src, func(start, end int) {
+	space := func() {
+		out.WriteByte(' ')
+		report.Issues = append(report.Issues, markdownsyntax.TypographyIssue{Line: line, Kind: "pangu_spacing", Summary: "中英文/数字之间补充盘古间距"})
+	}
+	forEachWritingRun(src, func(run writingRun) {
+		start, end := run.Start, run.End
 		if start < last {
 			return
 		}
 		line += strings.Count(src[last:start], "\n")
 		out.WriteString(src[last:start])
+		if run.spaceBefore {
+			space()
+		}
 		for part := range strings.SplitAfterSeq(src[start:end], "\n") {
 			body := strings.TrimSuffix(strings.TrimSuffix(part, "\n"), "\r")
 			fixed := markdownsyntax.LintTypography(body)
@@ -96,6 +104,9 @@ func lintWritingProse(src string) markdownsyntax.TypographyReport {
 			if strings.HasSuffix(part, "\n") {
 				line++
 			}
+		}
+		if run.spaceAfter {
+			space()
 		}
 		last = end
 	})

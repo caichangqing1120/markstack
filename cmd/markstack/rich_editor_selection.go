@@ -27,8 +27,10 @@ func (rich *renderedEditor) OffsetAt(point ui.Point) (int, bool) {
 			primaryPoint := rich.placeCaret && point.X == rich.clickX && point.Y == rich.clickY ||
 				point.X == rich.caretState.dragAnchorX && point.Y == rich.caretState.dragAnchorY && (rich.caretState.dragAnchorX != 0 || rich.caretState.dragAnchorY != 0)
 			rich.linkTail.outside = primaryPoint && rich.outsideStandaloneLink(point, offset)
-			if offset == len(rich.block.Visible) {
-				if caret, ok := rich.caretBoundsAt(offset, false); ok && point.X > caret.X+2 && point.X <= caret.X+rich.wrapSize*2 && point.Y >= caret.Y && point.Y < caret.Y+caret.Height {
+			// Activating a row enters its style. Once editing, clicking
+			// anywhere past the last glyph leaves that style.
+			if !rich.placeCaret && offset == len(rich.block.Visible) {
+				if caret, ok := rich.caretBoundsAt(offset, false); ok && point.X > caret.X+2 && point.Y >= caret.Y && point.Y < caret.Y+caret.Height {
 					leaveTrailingFormat(rich, offset)
 				}
 			}

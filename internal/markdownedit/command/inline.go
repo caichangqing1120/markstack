@@ -304,7 +304,10 @@ func changeInlineSingle(src []byte, sel Selection, target inlineStyle, set bool,
 				}
 			}
 		}
-		if target.kind == "strong" {
+		// A whole italic run can share a triple-star delimiter with bold.
+		// Splitting it needs distinct delimiters, but **_word_** between
+		// adjacent letters fails CommonMark's punctuation flanking rules.
+		if target.kind == "strong" && len(runs) > 1 {
 			for j := range r.styles {
 				if r.styles[j].kind == "emphasis" {
 					r.styles[j].open = "_"

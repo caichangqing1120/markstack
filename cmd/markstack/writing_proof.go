@@ -5,14 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
-	"markstack/internal/markdownedit"
 	"markstack/internal/privatefile"
 	"markstack/internal/workspace"
 )
@@ -90,7 +88,8 @@ func writingFindings(source string, terms []writingTerm) []writingFinding {
 			byInitial[term.original[0]] = append(byInitial[term.original[0]], term)
 		}
 	}
-	forEachWritingRun(source, func(start, limit int) {
+	forEachWritingRun(source, func(run writingRun) {
+		start, limit := run.Start, run.End
 		for i := start; i < limit; {
 			var best writingTerm
 			for _, term := range byInitial[source[i]] {
@@ -118,50 +117,6 @@ func writingFindings(source string, terms []writingTerm) []writingFinding {
 	return findings
 }
 
-// Only contiguous prose can be edited. Ranges always refer to the original
-// UTF-8 bytes, even when inline markup is nested.
-func forEachWritingRun(source string, visit func(start, end int)) {
-	for _, block := range markdownedit.NewLocator([]byte(source)).Blocks {
-		switch block.Kind {
-		case markdownedit.Paragraph, markdownedit.Heading, markdownedit.Quote, markdownedit.ListItem:
-		default:
-			continue
-		}
-		if block.HasRawInlineHTML || block.Comment {
-			continue
-		}
-		// Walk protected intervals once. Markup delimiters never become dictionary words.
-		var skip []markdownedit.Span
-		for _, in := range block.Inlines {
-			switch in.Kind {
-			case "code", "link", "image", "math", "autolink", "keyboard", "underline", "colorspan", "superscript", "subscript":
-				skip = append(skip, in.Span)
-			default:
-				skip = append(skip, in.MarkerOpen, in.MarkerClose)
-			}
-		}
-		sort.Slice(skip, func(i, j int) bool { return skip[i].Start < skip[j].Start })
-		position := 0
-		for i := block.Start; i < block.End; {
-			for position < len(skip) && skip[position].End <= i {
-				position++
-			}
-			limit := block.End
-			if position < len(skip) {
-				if skip[position].Start <= i {
-					i = skip[position].End
-					continue
-				}
-				limit = min(limit, skip[position].Start)
-			}
-			if limit > i {
-				visit(i, limit)
-			}
-			i = limit
-		}
-	}
-}
-
 func writingTermBoundary(source string, start, end int) bool {
 	word := func(r rune) bool { return r == '_' || unicode.Is(unicode.Latin, r) || unicode.IsDigit(r) }
 	first, _ := utf8.DecodeRuneInString(source[start:end])
@@ -182,7 +137,11 @@ func runWritingProof(state *model, replace bool) gfx.EventResult {
 	proof := &state.writing.proof
 	source := cur.Text()
 	valid := proof.id == cur.ID && proof.source == source && proof.generation == generation
-	if replace && (!valid || cur.ReadOnly() || state.mode == readMode) {
+	if replace && (cur.ReadOnly() || state.mode == readMode) {
+		return result
+	}
+	if replace && !valid {
+		clearStaleWritingProof(state)
 		return result
 	}
 	terms, err := writingDictionary(state, false)
@@ -203,9 +162,11 @@ func runWritingProof(state *model, replace bool) gfx.EventResult {
 				return result
 			}
 		}
+		clearStaleWritingProof(state)
 		return result
 	}
 	if len(findings) == 0 {
+		*proof = writingProof{}
 		state.message = state.local("未发现术语或标点问题", "No terminology or punctuation issues found")
 		return result
 	}
@@ -227,4 +188,9 @@ func runWritingProof(state *model, replace bool) gfx.EventResult {
 	*proof = writingProof{cur.ID, generation, source, f}
 	state.message = fmt.Sprintf(state.local("校对建议：%s → %s", "Proofreading suggestion: %s → %s"), source[f.start:f.end], f.replacement)
 	return result
+}
+
+func clearStaleWritingProof(state *model) {
+	state.writing.proof = writingProof{}
+	state.message = state.local("校对建议已失效，请重新定位", "This suggestion is out of date. Run proofreading again.")
 }

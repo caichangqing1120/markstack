@@ -11,13 +11,13 @@ import (
 
 var readNativeClipboardHTML = osReadClipboardHTML
 
-func (state *model) smartPasteMarkdown(plainFallback string, allowTSV bool) (string, bool) {
+func (state *model) smartPasteMarkdown(plainFallback string, allowTSV bool, convert func(string) (string, bool)) (string, bool) {
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() {
 		return "", false
 	}
 	if rawHTML := readNativeClipboardHTML(); rawHTML != "" {
-		if md, ok := htmltomd.Convert(rawHTML); ok {
+		if md, ok := convert(rawHTML); ok {
 			return md, true
 		}
 	}
@@ -47,7 +47,7 @@ func (state *model) pasteClipboardAsMarkdown() gfx.EventResult {
 		return result
 	}
 	text := plain
-	if md, ok := state.smartPasteMarkdown(plain, true); ok {
+	if md, ok := state.smartPasteMarkdown(plain, true, htmltomd.Convert); ok {
 		text = md
 	}
 	if text == "" {
@@ -58,7 +58,10 @@ func (state *model) pasteClipboardAsMarkdown() gfx.EventResult {
 	}
 	if state.mode == renderedMode {
 		if state.rich.active {
-			if _, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextPaste, Text: text}); err != nil {
+			event := app.TextEvent{Kind: app.TextPaste, Text: text}
+			// This command already converted the clipboard. A second automatic
+			// conversion could read different data or discard explicit images.
+			if _, err := applyRenderedTextEvent(state, event, false); err != nil {
 				state.message = err.Error()
 			}
 			if state.rich.active {

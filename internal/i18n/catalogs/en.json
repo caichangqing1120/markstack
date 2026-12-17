@@ -2124,6 +2124,7 @@
   "writing.dictionary.template": "# Terminology dictionary\n\n# Enter one rule per line: original => preferred\n# Example: Github => GitHub\n",
   "writing.dictionary.invalid": "Invalid dictionary rule on line %d",
   "writing.proof.none": "No terminology or punctuation issues found",
+  "writing.proof.stale": "This suggestion is out of date. Run proofreading again.",
   "writing.proof.suggest": "Proofreading suggestion: %s → %s",
   "writing.paste.safe": "Paste Keeping Safe Formatting",
   "writing.paste.match": "Paste Matching Document Style",

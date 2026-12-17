@@ -38,7 +38,11 @@ func prepareAutoPair(state *model, event *app.TextEvent) (handled, moveInside bo
 		return false, false
 	}
 	sel := rich.input.Selection()
-	if sel.Start != sel.End && !state.preferences.DisableSelectionWrap && event.Kind == app.TextInsert && !event.HasReplacement {
+	if event.HasReplacement && (event.Replacement.Start != sel.Start || event.Replacement.End != sel.End) {
+		rich.pair = nil
+		return false, false
+	}
+	if sel.Start != sel.End && !state.preferences.DisableSelectionWrap && event.Kind == app.TextInsert {
 		if close := punctuationPairs[event.Text]; close != "" {
 			rich.pair = nil
 			source, ok := state.markdownCommandSelection(*event)
@@ -52,7 +56,7 @@ func prepareAutoPair(state *model, event *app.TextEvent) (handled, moveInside bo
 			}
 		}
 	}
-	if sel.Start != sel.End || event.HasReplacement && (event.Replacement.Start != sel.Start || event.Replacement.End != sel.End) {
+	if sel.Start != sel.End {
 		rich.pair = nil
 		return false, false
 	}

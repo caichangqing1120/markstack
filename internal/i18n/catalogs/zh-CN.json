@@ -2124,6 +2124,7 @@
   "writing.dictionary.template": "# 术语词典\n\n# 每行填写：原词 => 推荐词\n# 示例：Github => GitHub\n",
   "writing.dictionary.invalid": "术语词典第 %d 行无效",
   "writing.proof.none": "未发现术语或标点问题",
+  "writing.proof.stale": "校对建议已失效，请重新定位",
   "writing.proof.suggest": "校对建议：%s → %s",
   "writing.paste.safe": "粘贴并保留安全格式",
   "writing.paste.match": "粘贴并匹配正文排版",

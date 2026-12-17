@@ -492,6 +492,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				}
 				state.rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), false)
 				state.rich.placeCaret = false
+				state.rich.caretState.fromPointer = false
 				canvas.RequestFrame()
 			}
 			if state.rich.markers != nil {

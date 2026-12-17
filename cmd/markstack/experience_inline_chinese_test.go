@@ -96,7 +96,7 @@ func TestExperienceInlineChineseNestedStyles(t *testing.T) {
 }
 
 func TestExperienceInlineChineseLeaveFormat(t *testing.T) {
-	for _, how := range []string{"end", "right", "mouse", "far", "paragraph"} {
+	for _, how := range []string{"end", "right", "mouse", "far", "inside", "paragraph"} {
 		t.Run(how, func(t *testing.T) {
 			state, d, _, _ := renderedSourceCollisionFixture(t, "**正文**\n\n下一段\n", false, 1000)
 			clickID(t, d, renderedRows.At(0))
@@ -110,7 +110,7 @@ func TestExperienceInlineChineseLeaveFormat(t *testing.T) {
 				err = d.Key(gfx.KeyEnd, 0)
 			case "right":
 				err = d.Key(gfx.KeyRight, 0)
-			case "mouse", "far":
+			case "mouse", "far", "inside":
 				r, ok := state.rich.caretBoundsAt(len("正文"), false)
 				if !ok {
 					t.Fatal("missing caret")
@@ -118,6 +118,10 @@ func TestExperienceInlineChineseLeaveFormat(t *testing.T) {
 				distance := float32(6)
 				if how == "far" {
 					distance = 180
+				}
+				if how == "inside" {
+					distance = -1
+					want = "**正文外**\r\n\r\n下一段\r\n"
 				}
 				err = d.Click(r.X+distance, r.Y+r.Height/2)
 			case "paragraph":
@@ -129,6 +133,9 @@ func TestExperienceInlineChineseLeaveFormat(t *testing.T) {
 				t.Fatal(err)
 			}
 			if how != "paragraph" {
+				if sel := state.rich.input.Selection(); sel.Start != 2 || sel.End != 2 {
+					t.Fatalf("unexpected caret before platform echo: %+v", sel)
+				}
 				// A platform can repeat the current range before IME composition.
 				if err := d.SelectText(2, 2); err != nil {
 					t.Fatal(err)

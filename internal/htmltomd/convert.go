@@ -378,7 +378,7 @@ func (c *converter) text(value string) string {
 
 var clipboardDestination = strings.NewReplacer("(", "%28", ")", "%29", " ", "%20", "\\", "%5C", "<", "%3C", ">", "%3E", "|", "%7C")
 
-var clipboardBlockMarker = regexp.MustCompile(`(?m)^ *(?:[0-9]{1,9}[.)](?: |$)|[#>+-])`)
+var clipboardBlockMarker = regexp.MustCompile(`(?m)^ *(?:[0-9]{1,9}[.)](?: |$)|[#>+-]|= *$)`)
 
 // Word and browsers may split a list marker, or a version number, across
 // multiple spans. Only the completed visible line tells them apart.

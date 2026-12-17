@@ -84,6 +84,18 @@ func TestExperiencePasteKeepsLiteralVersionAndPunctuation(t *testing.T) {
 	}
 }
 
+func TestExperiencePasteSetextMarkerAfterLineBreak(t *testing.T) {
+	for _, match := range []bool{false, true} {
+		for _, marker := range []string{"=", " = ", "<span>=</span>", " = <br>后文"} {
+			got, ok := ConvertForPaste("<p>正文<br>"+marker+"</p>", match)
+			blocks := markdownedit.Parse([]byte(got))
+			if !ok || len(blocks) != 1 || blocks[0].Kind != markdownedit.Paragraph || !strings.Contains(got, "\\=") {
+				t.Errorf("match=%v marker %q became %q", match, marker, got)
+			}
+		}
+	}
+}
+
 func TestExperiencePasteCombinesAdjacentTextNodesBeforeEscaping(t *testing.T) {
 	for _, match := range []bool{false, true} {
 		for _, tc := range []struct{ html, want string }{

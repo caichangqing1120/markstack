@@ -1883,6 +1883,7 @@
   "ui.sync.configuration.saved.credentials.stored.locally.with.0600.pe.ad82e0fce6": "同步與加密配置已儲存（金鑰以 0600 僅存本地）",
   "ui.sync.conflicts.detected": "偵測到雙端編輯衝突",
   "ui.sync.failed": "同步失敗：",
+  "ui.sync.finished.preferences.were.skipped.and.will.be.retried.next.time": "同步完成，偏好設定本輪已略過，將於下次同步重試",
   "ui.sync.now": "立即同步",
   "ui.sync.provider": "同步服務商",
   "ui.sync.scope": "同步內容",

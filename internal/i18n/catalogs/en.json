@@ -1883,6 +1883,7 @@
   "ui.sync.configuration.saved.credentials.stored.locally.with.0600.pe.ad82e0fce6": "Sync configuration saved (credentials stored locally with 0600 permissions)",
   "ui.sync.conflicts.detected": "Sync Conflicts Detected",
   "ui.sync.failed": "Sync failed: ",
+  "ui.sync.finished.preferences.were.skipped.and.will.be.retried.next.time": "Sync finished; preferences were skipped and will be retried next time",
   "ui.sync.now": "Sync Now",
   "ui.sync.provider": "Sync Provider",
   "ui.sync.scope": "Sync Scope",

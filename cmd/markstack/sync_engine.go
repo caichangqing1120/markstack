@@ -290,6 +290,18 @@ func (c syncCoordinator) preferencesChangedSince(collected map[string][]byte) bo
 	return err != nil || !bytes.Equal(before, now)
 }
 
+// reportSkippedPreferences says that a sync finished without applying the
+// remote preferences, because the local ones changed or could not be read,
+// and that the next sync compares them again.
+func (c syncCoordinator) reportSkippedPreferences(silent bool) {
+	state := c.state
+	msg := state.local("同步完成，偏好设置本轮已跳过，将在下次同步重试", "Sync finished; preferences were skipped and will be retried next time")
+	state.sync.setSyncFeedback(msg, feedbackWarning)
+	if !silent {
+		state.showToast(msg, msg)
+	}
+}
+
 // keepPreferenceBaseline puts the preference entry of the next baseline back
 // to its value when the run started, or removes it when there was none, so
 // the next sync compares local and remote preferences again.
@@ -302,9 +314,11 @@ func keepPreferenceBaseline(next, started map[string]string) {
 }
 
 // applyRestoredFiles applies restored preferences, AI and image host
-// settings and workspace files. Every part is decoded and checked first, so
-// a part that fails leaves preferences, the window group and the stores as
-// they were.
+// settings and workspace files. Every part is decoded and checked first;
+// then each store is read as it is on disk before anything is written. A
+// failure in any later step, the workspace files included, writes every
+// part already applied back to what was read from disk and restores the
+// windows' state from it.
 func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 	state := c.state
 	if err := c.checkWorkspaceRestore(files); err != nil {
@@ -334,80 +348,170 @@ func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 			return err
 		}
 	}
-	var aiStore *aiclient.Store
+	undo := restoreUndo{state: state}
+	if prefs != nil {
+		snapshot := session.PreferencesSnapshot{}
+		if state.settingsStore != nil {
+			read, err := state.settingsStore.Snapshot()
+			if err != nil {
+				return err
+			}
+			snapshot = read
+		}
+		// Without a store the windows' preferences are the state to keep.
+		previous := snapshot.Preferences()
+		if state.settingsStore == nil {
+			previous = state.shortcutCtrl().withShared(state.preferences)
+		}
+		undo.prefs = &prefsUndo{snapshot: snapshot, previous: previous}
+	}
 	if hasAI {
-		aiStore = state.ai.store
-		if aiStore == nil {
+		store := state.ai.store
+		if store == nil {
 			path, err := aiclient.DefaultPath()
 			if err != nil {
 				return err
 			}
-			aiStore = &aiclient.Store{Path: path, Secrets: applicationSecretStore()}
+			store = &aiclient.Store{Path: path, Secrets: applicationSecretStore()}
 		}
+		snapshot, err := store.Snapshot()
+		if err != nil {
+			return err
+		}
+		undo.ai = &aiUndo{store: store, snapshot: snapshot, memStore: state.ai.store, config: state.ai.config, loadErr: state.ai.loadErr}
 	}
-	var hostStore *imagehost.ConfigStore
 	if hasHost {
-		hostStore = state.imageHost.store
-		if hostStore == nil {
+		store := state.imageHost.store
+		if store == nil {
 			def, err := imagehost.DefaultStore()
 			if err != nil {
 				return err
 			}
 			def.Secrets = applicationSecretStore()
-			hostStore = &def
+			store = &def
 		}
-	}
-	// A store write that still fails after the checks puts the preferences
-	// and the group's shortcuts back.
-	rollback := func(err error) error { return err }
-	if prefs != nil {
-		previous := state.shortcutCtrl().withShared(state.preferences)
-		if err := state.commitPreferences(*prefs, true); err != nil {
+		snapshot, err := store.Snapshot()
+		if err != nil {
 			return err
 		}
-		rollback = func(err error) error {
-			if undo := state.commitPreferences(previous, true); undo != nil {
-				return errors.Join(err, undo)
-			}
-			return err
-		}
+		undo.host = &hostUndo{store: store, snapshot: snapshot, memStore: state.imageHost.store, config: state.imageHost.cfg, loadErr: state.imageHost.loadErr}
 	}
 	if hasAI {
-		aiCfg, err := aiStore.ImportPortable(aiRaw)
+		aiCfg, err := undo.ai.store.ImportPortable(aiRaw)
+		undo.ai.written = true
 		if err != nil && !errors.Is(err, secrets.ErrCleanup) {
-			return rollback(err)
+			return undo.rollback(err)
 		}
 		warning := err
 		if warning != nil {
-			aiCfg, err = aiStore.Load()
-			if err != nil {
-				return err
+			if aiCfg, err = undo.ai.store.Load(); err != nil {
+				return undo.rollback(err)
 			}
 		}
-		state.ai.store, state.ai.config, state.ai.loadErr = aiStore, aiCfg, warning
+		state.ai.store, state.ai.config, state.ai.loadErr = undo.ai.store, aiCfg, warning
 		mcpCoordinator{state: state}.syncResources()
 		if state.ai.form != nil {
 			state.aiCtrl().initAIMCPForm()
 		}
 	}
 	if hasHost {
-		hostCfg, err := hostStore.ImportPortable(hostRaw)
+		hostCfg, err := undo.host.store.ImportPortable(hostRaw)
+		undo.host.written = true
 		if err != nil && !errors.Is(err, secrets.ErrCleanup) {
-			return rollback(err)
+			return undo.rollback(err)
 		}
 		warning := err
 		if warning != nil {
-			hostCfg, err = hostStore.Load()
-			if err != nil {
-				return err
+			if hostCfg, err = undo.host.store.Load(); err != nil {
+				return undo.rollback(err)
 			}
 		}
-		state.imageHost.store, state.imageHost.cfg, state.imageHost.loadErr = hostStore, hostCfg, warning
+		state.imageHost.store, state.imageHost.cfg, state.imageHost.loadErr = undo.host.store, hostCfg, warning
 		if state.imageHost.form != nil {
 			state.initImageHostForm()
 		}
 	}
-	return c.applyWorkspaceRestore(files)
+	if prefs != nil {
+		undo.prefs.written = true
+		if err := state.commitPreferences(*prefs, true); err != nil {
+			return undo.rollback(err)
+		}
+	}
+	if err := c.applyWorkspaceRestore(files); err != nil {
+		return undo.rollback(err)
+	}
+	return nil
+}
+
+// restoreUndo holds what a restore read before writing, so a failure can
+// put each written part back.
+type restoreUndo struct {
+	state *model
+	prefs *prefsUndo
+	ai    *aiUndo
+	host  *hostUndo
+}
+
+type prefsUndo struct {
+	snapshot session.PreferencesSnapshot
+	previous session.Preferences
+	written  bool
+}
+
+type aiUndo struct {
+	store    *aiclient.Store
+	snapshot aiclient.Snapshot
+	written  bool
+	memStore *aiclient.Store
+	config   aiclient.Config
+	loadErr  error
+}
+
+type hostUndo struct {
+	store    *imagehost.ConfigStore
+	snapshot imagehost.Snapshot
+	written  bool
+	memStore *imagehost.ConfigStore
+	config   imagehost.Config
+	loadErr  error
+}
+
+// rollback puts the written stores and their in-memory state back and
+// returns cause together with any error from doing so.
+func (undo restoreUndo) rollback(cause error) error {
+	state := undo.state
+	failure := cause
+	if prefs := undo.prefs; prefs != nil && prefs.written {
+		// The preferences go back to what was on disk, for every window
+		// of the group; a file the restore created is removed again.
+		if err := state.commitPreferences(prefs.previous, true); err != nil {
+			failure = errors.Join(failure, err)
+		} else if state.settingsStore != nil {
+			if err := state.settingsStore.RemoveIfAbsent(prefs.snapshot); err != nil {
+				failure = errors.Join(failure, err)
+			}
+		}
+	}
+	if host := undo.host; host != nil && host.written {
+		if err := host.store.RestoreSnapshot(host.snapshot); err != nil && !errors.Is(err, secrets.ErrCleanup) {
+			failure = errors.Join(failure, err)
+		}
+		state.imageHost.store, state.imageHost.cfg, state.imageHost.loadErr = host.memStore, host.config, host.loadErr
+		if state.imageHost.form != nil {
+			state.initImageHostForm()
+		}
+	}
+	if ai := undo.ai; ai != nil && ai.written {
+		if err := ai.store.RestoreSnapshot(ai.snapshot); err != nil && !errors.Is(err, secrets.ErrCleanup) {
+			failure = errors.Join(failure, err)
+		}
+		state.ai.store, state.ai.config, state.ai.loadErr = ai.memStore, ai.config, ai.loadErr
+		mcpCoordinator{state: state}.syncResources()
+		if state.ai.form != nil {
+			state.aiCtrl().initAIMCPForm()
+		}
+	}
+	return failure
 }
 
 func (c syncCoordinator) exportEncryptedBackup() {
@@ -672,6 +776,8 @@ func (c syncCoordinator) drainSync() {
 					msg := state.local("同步完成 · 检测到双端冲突（已安全保留两份）", "Synced · Conflicts preserved safely")
 					state.sync.setSyncFeedback(msg, feedbackWarning)
 					state.showToast(msg, msg)
+				} else if skipPreferences {
+					c.reportSkippedPreferences(result.data.silent)
 				} else {
 					msg := state.local("云端加密同步已完成", "Encrypted sync completed")
 					state.sync.setSyncFeedback(msg+" · "+result.data.status, feedbackSuccess)
@@ -719,9 +825,13 @@ func (c syncCoordinator) drainSync() {
 					}
 				}
 				state.sync.syncStateData = nextState
-				msg := state.local("已从远端解密恢复", "Restored encrypted backup from remote")
-				state.sync.setSyncFeedback(msg, feedbackSuccess)
-				state.showToast(msg, msg)
+				if skipPreferences {
+					c.reportSkippedPreferences(false)
+				} else {
+					msg := state.local("已从远端解密恢复", "Restored encrypted backup from remote")
+					state.sync.setSyncFeedback(msg, feedbackSuccess)
+					state.showToast(msg, msg)
+				}
 			} else {
 				msg := state.local("云端加密同步已完成", "Encrypted sync completed")
 				state.sync.setSyncFeedback(msg+" · "+result.data.status, feedbackSuccess)

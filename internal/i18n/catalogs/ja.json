@@ -1883,6 +1883,7 @@
   "ui.sync.configuration.saved.credentials.stored.locally.with.0600.pe.ad82e0fce6": "同期設定が保存されました (資格情報は 0600 権限でローカルに保存されました)",
   "ui.sync.conflicts.detected": "同期の競合が検出されました",
   "ui.sync.failed": "同期に失敗しました: ",
+  "ui.sync.finished.preferences.were.skipped.and.will.be.retried.next.time": "同期は完了しましたが、環境設定は今回スキップされ、次回の同期で再試行されます",
   "ui.sync.now": "今すぐ同期",
   "ui.sync.provider": "同期プロバイダー",
   "ui.sync.scope": "同期範囲",

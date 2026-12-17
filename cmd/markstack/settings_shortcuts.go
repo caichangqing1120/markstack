@@ -40,6 +40,8 @@ type shortcutPanel struct {
 	// confirmed is the bindings a confirmation showed when it opened. The
 	// confirmed action runs only while the stored bindings are still these.
 	confirmed keybindings.Overrides
+	// refocusCancel moves focus to Cancel after a refreshed dialog.
+	refocusCancel bool
 }
 
 // confirmingShortcuts reports an open clear-all or restore confirmation.
@@ -58,6 +60,18 @@ func (state *model) openShortcutConfirmation(shortcuts keybindings.Overrides) {
 	panel.clearRemote = shortcuts.SuspendedCount()
 }
 
+// focusConfirmation gives a dialog's initial focus to Cancel, and moves it
+// there again after the dialog was refreshed.
+func (view settingsView) focusConfirmation(cancel gfx.ID) {
+	panel := &view.state.settings.shortcuts
+	view.canvas.SetInitialFocus(cancel)
+	view.canvas.SetEscapeTarget(cancel)
+	if panel.refocusCancel {
+		view.canvas.RequestFocusOnce(cancel)
+		panel.refocusCancel = false
+	}
+}
+
 // confirmedChange runs a confirmed change on the stored bindings when they
 // are still the ones the confirmation showed. When they changed, the
 // confirmation shows the new state and asks again.
@@ -74,6 +88,8 @@ func (state *model) confirmedChange(change func(keybindings.Overrides) (keybindi
 	if errors.Is(err, errShortcutsChanged) {
 		state.openShortcutConfirmation(changed)
 		state.settings.feedback = state.local("快捷键已在其他窗口修改，请重新确认", "Shortcuts changed in another window; confirm again")
+		// The refreshed dialog starts again from Cancel.
+		panel.refocusCancel = true
 	}
 	return err
 }
@@ -146,8 +162,12 @@ func (view settingsView) shortcutsContentHeight() float32 {
 	for _, group := range view.visibleShortcutGroups() {
 		height += view.groupHeight(len(group.actions), 0) + view.groupGap()
 	}
-	return height + view.groupHeight(1, 0) + view.groupGap()
+	// The custom shortcuts card: its explanation row and its button row.
+	return height + view.groupHeight(customShortcutRows, 0) + view.groupGap()
 }
+
+// customShortcutRows is the row count of the custom shortcuts card.
+const customShortcutRows = 2
 
 // suspendedKeycapLabel shows a paused binding as it was pressed: with this
 // platform's keycaps when it resolves here, otherwise with the keycaps of
@@ -339,7 +359,7 @@ func (view settingsView) paintShortcuts(bounds ui.Rect) {
 		bounds.Y += view.groupHeight(len(group.actions), 0) + view.groupGap()
 	}
 	// The explanation has its own row, so it is never cut short.
-	card := view.group(bounds, local("自定义快捷键", "Custom Shortcuts"), 2)
+	card := view.group(bounds, local("自定义快捷键", "Custom Shortcuts"), customShortcutRows)
 	view.label(local("清除你录制和禁用的快捷键，保留当前风格", "Removes keys you recorded or disabled; keeps the current style"), view.cardRow(card, 0), 13, gfx.WeightRegular, view.palette.ink)
 	view.buttonVariant(resetShortcutsID, local("清除所有自定义快捷键", "Clear All Custom Shortcuts"), gfx.Icon{}, view.row(card, 1, "", settingsLongControl), btnDangerSubtle, !shortcuts.IsZero(), func() {
 		// The counts come from the bindings before clearing.
@@ -438,29 +458,43 @@ func (view settingsView) restoreShortcut(action keybindings.Action) {
 		state.settings.shortcuts.resetPending = action
 		return
 	}
-	view.applyReset(action, state.shortcutCtrl().changeBindings)
+	view.applyReset(action, state.shortcutCtrl().changeBindings, false)
 }
 
 // applyReset resets the action on the stored bindings through write and
-// checks the candidate again on what is stored at that moment.
-func (view settingsView) applyReset(action keybindings.Action, write func(func(keybindings.Overrides) (keybindings.Overrides, error)) error) error {
+// checks the candidate again on what is stored at that moment. Unless the
+// user already confirmed, a binding that is paused here in the stored
+// bindings is not deleted: the confirmation opens with those bindings.
+func (view settingsView) applyReset(action keybindings.Action, write func(func(keybindings.Overrides) (keybindings.Overrides, error)) error, confirmed bool) error {
 	state := view.state
 	var with keybindings.Action
-	err := write(func(stored keybindings.Overrides) (keybindings.Overrides, error) {
-		if other, conflict := stored.ResetConflict(action); conflict {
+	var stored keybindings.Overrides
+	err := write(func(current keybindings.Overrides) (keybindings.Overrides, error) {
+		stored = current
+		if other, conflict := current.ResetConflict(action); conflict {
 			with = other
-			return stored, errResetConflict
+			return current, errResetConflict
 		}
-		return stored.Reset(action), nil
+		if _, suspended := current.Suspended(action); suspended && !confirmed {
+			return current, errResetNeedsConfirmation
+		}
+		return current.Reset(action), nil
 	})
 	switch {
 	case err == nil:
 		state.settings.feedback = state.local("已恢复默认快捷键", "Shortcut restored")
 	case errors.Is(err, errResetConflict):
 		view.showResetConflict(with)
+	case errors.Is(err, errResetNeedsConfirmation):
+		state.openShortcutConfirmation(stored)
+		state.settings.shortcuts.resetPending = action
 	}
 	return err
 }
+
+// errResetNeedsConfirmation stops a restore that found the stored binding
+// paused here, so the confirmation asks first.
+var errResetNeedsConfirmation = errors.New("restoring a paused shortcut needs confirmation")
 
 var errResetConflict = errors.New("restoring the shortcut would conflict")
 
@@ -617,8 +651,7 @@ func (view settingsView) paintResetShortcuts(bounds ui.Rect) {
 			state.settings.feedback = local("已清除所有自定义快捷键", "Custom shortcuts cleared")
 		}
 	})
-	view.canvas.SetInitialFocus(cancelResetShortcutsID)
-	view.canvas.SetEscapeTarget(cancelResetShortcutsID)
+	view.focusConfirmation(cancelResetShortcutsID)
 }
 
 // paintResetSuspendedShortcut confirms restoring a binding recorded on
@@ -636,7 +669,7 @@ func (view settingsView) paintResetSuspendedShortcut(bounds ui.Rect) {
 	})
 	actions.X, actions.Width = actions.X+98, 146
 	view.buttonVariant(confirmResetSuspendedID, local("恢复", "Restore"), gfx.Icon{}, actions, btnDanger, true, func() {
-		err := view.applyReset(action, state.confirmedChange)
+		err := view.applyReset(action, state.confirmedChange, true)
 		switch {
 		case err == nil, errors.Is(err, errResetConflict):
 			// Done, or the conflict message shows why not.
@@ -649,8 +682,7 @@ func (view settingsView) paintResetSuspendedShortcut(bounds ui.Rect) {
 			}
 		}
 	})
-	view.canvas.SetInitialFocus(cancelResetSuspendedID)
-	view.canvas.SetEscapeTarget(cancelResetSuspendedID)
+	view.focusConfirmation(cancelResetSuspendedID)
 }
 
 // shortcutMatchesQuery matches a search against an action. A query that

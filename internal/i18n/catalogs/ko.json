@@ -1883,6 +1883,7 @@
   "ui.sync.configuration.saved.credentials.stored.locally.with.0600.pe.ad82e0fce6": "동기화 구성이 저장됨(0600 권한으로 로컬에 저장된 자격 증명)",
   "ui.sync.conflicts.detected": "동기화 충돌이 감지되었습니다.",
   "ui.sync.failed": "동기화 실패: ",
+  "ui.sync.finished.preferences.were.skipped.and.will.be.retried.next.time": "동기화가 완료되었지만 환경설정은 이번에 건너뛰었으며 다음 동기화 때 다시 시도합니다",
   "ui.sync.now": "지금 동기화",
   "ui.sync.provider": "동기화 제공자",
   "ui.sync.scope": "동기화 범위",

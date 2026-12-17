@@ -232,6 +232,14 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	sidebarWidth, outlineWidth := state.paneWidths(size.Width)
 	if sidebarOpen {
 		state.paintSidebar(canvas, theme, palette, ui.Rect{X: 0, Y: 0, Width: sidebarWidth, Height: size.Height - statusHeight})
+		if state.tree.dropActive && !hasBlockingOverlay(state) && !state.workspaceSearch.open {
+			area := state.tree.rect
+			canvas.PushLayer(layerChromeSurface)
+			canvas.RoundedBorder(area, radiusCard, 1.5, palette.accent, palette.selected.WithAlpha(.96))
+			hint := state.local("拖入文档或文件夹", "Drop documents or a folder")
+			canvas.LabelCenter(ellipsize(canvas, hint, max(0, area.Width-12), 12), area, gfx.TextStyle{Size: 12, Color: palette.accent, Weight: gfx.WeightMedium})
+			canvas.PopLayer()
+		}
 	} else {
 		state.tree.rect = ui.Rect{}
 		state.workspaceSearch.rect = ui.Rect{}
@@ -337,6 +345,9 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	paintDocTitleActionMenu(state, canvas, theme, palette, viewport)
 	if state.persistence.recentOpen {
 		state.paintRecentPanel(canvas, palette, viewport)
+	}
+	if !state.persistence.recentOpen && state.persistence.recentPreviews != nil {
+		state.persistence.stopRecentPreviews()
 	}
 	state.paintHoverPagePreview(canvas, theme, palette, viewport)
 	state.paintGutterBlockMenu(canvas, palette, viewport)

@@ -7,21 +7,26 @@ import (
 	"path/filepath"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/workspace"
 )
 
-func (state *model) onFileDrop(event gfx.FileDropEvent) gfx.EventResult {
-	if propertySidebar(state) != nil || state.panels.publication.open {
+func (state *model) onFileDrop(event gfx.FileDropEvent) (res gfx.EventResult) {
+	previous := state.tree.dropActive
+	state.tree.dropActive = false
+	defer func() { res.Repaint = res.Repaint || previous != state.tree.dropActive }()
+	if hasBlockingOverlay(state) {
 		return gfx.EventResult{}
 	}
-	if event.Phase == gfx.FileDropLeave || state.palette.query != nil || state.settingsOpen || state.media.imageInspector.open || state.media.manager.open || state.persistence.diskWatch.confirm != nil || event.X < 0 || event.X >= state.chrome.paneViewport || event.Y < 32 || event.Y >= state.chrome.dropHeight || state.session.Pending() != nil || state.tree.fileAction != fileActionNone || state.chrome.fileMenuOpen || state.persistence.recentOpen {
+	if event.Phase == gfx.FileDropLeave || event.X < 0 || event.X >= state.chrome.paneViewport || event.Y < 32 || event.Y >= state.chrome.dropHeight || state.tree.fileAction != fileActionNone {
 		return gfx.EventResult{}
 	}
 	if state.pendingCompositionFocus() != (gfx.ID{}) {
 		return gfx.EventResult{}
 	}
 	if event.Phase == gfx.FileDropOver {
+		state.tree.dropActive = state.sidebar && !state.workspaceSearch.open && contains(state.tree.rect, ui.Point{X: event.X, Y: event.Y})
 		return gfx.EventResult{Handled: true}
 	}
 	if event.Phase != gfx.FileDropDrop {
@@ -78,13 +83,16 @@ func (state *model) handleDroppedPaths(paths []string, x, y float32) error {
 		return state.insertDroppedMarkdownImages(paths, x, y)
 	}
 	if directory {
+		if !state.prepareDocumentNavigation() {
+			return errors.New(state.local("请先完成当前输入", "Finish editing first"))
+		}
 		previousRoot := state.session.Root
 		changed, err := state.session.RequestWorkspace(paths[0])
 		if err != nil {
 			return err
 		}
 		if changed {
-			finishWorkspaceSwitch(state, previousRoot, false)
+			finishWorkspaceSwitch(state, previousRoot, true)
 		} else {
 			state.message = ""
 		}

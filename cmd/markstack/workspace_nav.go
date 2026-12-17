@@ -18,6 +18,7 @@ var (
 	wsCtxCloseID         = controlTree.ID(page, "workspace-ctx-close")
 	fileCtxOpenAsRootID  = controlTree.ID(page, "file-ctx-open-as-root")
 	menuCloseWorkspaceID = controlTree.ID(page, "menu-close-workspace")
+	rootCloseID          = controlTree.ID(page, "workspace-close")
 )
 
 func workspaceHeaderLabel(root string) string {
@@ -208,7 +209,7 @@ func paintSidebarWorkspaceHeader(state *model, canvas *gfx.Canvas, palette color
 	local := state.local
 	root := workspaceHeaderLabel(state.session.Root)
 	menuOpen := state.tree.itemMenu.open && state.tree.itemMenu.kind == fileContextWorkspaceRoot
-	rootBounds := ui.Rect{X: 8, Y: headerY, Width: max(28, bounds.Width-100), Height: 24}
+	rootBounds := ui.Rect{X: 8, Y: headerY, Width: max(28, bounds.Width-124), Height: 24}
 
 	textColor := palette.ink
 	chevColor := palette.muted
@@ -249,6 +250,15 @@ func paintSidebarWorkspaceHeader(state *model, canvas *gfx.Canvas, palette color
 	canvas.HitWithOptions(rootSelectID, rootBounds, root, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, Selected: menuOpen})
 	if canvas.Clicked(rootSelectID) {
 		openWorkspaceHeaderMenu(state, rootBounds.X, rootBounds.Y+rootBounds.Height+4, rootSelectID)
+	}
+	closeRect := ui.Rect{X: bounds.Width - 114, Y: headerY, Width: 24, Height: 24}
+	showClose := canvas.Hovered() == rootSelectID || canvas.Hovered() == rootCloseID || canvas.FocusVisible() == rootSelectID || canvas.FocusVisible() == rootCloseID
+	if paintRecentRemoveButton(canvas, rootCloseID, closeRect, 5, showClose, local("关闭工作区", "Close Workspace"), local("保留已打开的文档和草稿", "Keep open documents and drafts"), palette) {
+		if focus := state.pendingCompositionFocus(); !focus.IsZero() {
+			state.focusRequest = focus
+		} else {
+			canvas.AfterPaint(func() { closeWorkspace(state) })
+		}
 	}
 
 	iconButton(canvas, fileNewID, icons.FilePlus2, "", local("新建 Markdown 文件", "New Markdown file"), ui.Rect{X: bounds.Width - 88, Y: headerY, Width: 24, Height: 24}, false, false, palette, func() { state.beginFileAction(fileActionCreateFile) })

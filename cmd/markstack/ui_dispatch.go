@@ -213,6 +213,7 @@ func (state *model) shutdownBackground() {
 	default:
 	}
 	close(state.runtime.uiDone)
+	state.persistence.stopRecentPreviews()
 	state.ai.stopAIStreamTicker()
 	state.aiCtrl().clearAIGhost()
 	state.ai.cancelAISwitcherFetch()

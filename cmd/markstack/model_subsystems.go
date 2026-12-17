@@ -106,6 +106,7 @@ type findController struct {
 
 // fileTreeController owns workspace sidebar tree expansion, inline rename, and trash confirmation state.
 type fileTreeController struct {
+	dropActive         bool
 	collapsed          map[string]bool
 	lazyExpanded       map[string]bool
 	actionNode         string
@@ -174,6 +175,7 @@ type persistenceState struct {
 	recentLastFilter       string
 	recentScroll           float32
 	recentList             ui.Rect
+	recentPreviews         map[string]*recentPreview
 	snapshots              session.SnapshotStore
 }
 

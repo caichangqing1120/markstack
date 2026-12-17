@@ -1329,6 +1329,15 @@ func (r commandRegistry) executeFromMenu(id commandID) {
 }
 
 func (r commandRegistry) shortcutLabel(action keybindings.Action) string {
+	if action == keybindings.ViewSource {
+		// Menus and the palette only enter source mode, so they show the
+		// key that does the same, not the Typora round-trip key.
+		chord := sourceMenuChord(r.state.preferences.Shortcuts, r.state.preferences.Shortcuts.Chords(action))
+		if chord == (keymap.Chord{}) {
+			return ""
+		}
+		return keycapLabel(chord)
+	}
 	return r.state.keybindingLabel(action)
 }
 
@@ -1336,15 +1345,87 @@ func (r commandRegistry) menuChord(action keybindings.Action) keymap.Chord {
 	if action == keybindings.None {
 		return keymap.Chord{}
 	}
-	chords := r.state.preferences.Shortcuts.Chords(action)
+	shortcuts := r.state.preferences.Shortcuts
+	chords := shortcuts.Chords(action)
 	if len(chords) == 0 {
 		return keymap.Chord{}
 	}
 	c := chords[0]
+	if action == keybindings.ViewSource {
+		return sourceMenuChord(shortcuts, chords)
+	}
 	if c.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt) == 0 {
 		return keymap.Chord{}
 	}
 	return c
+}
+
+// sourceMenuChord is the chord the Source Mode menu item carries. A native
+// menu replays its chord through the shortcut handler before running the
+// item, so the item must never carry the Typora chord that toggles back out
+// of source mode. It takes the first effective chord that is not that toggle
+// and that resolves to Source Mode alone; with none, the item has no chord
+// and choosing it only enters source mode.
+func sourceMenuChord(shortcuts keybindings.Overrides, chords []keymap.Chord) keymap.Chord {
+	toggle, hasToggle := shortcuts.Style().SourceToggleChord()
+	for _, chord := range chords {
+		if hasToggle && chord == toggle {
+			continue
+		}
+		if chord.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt) == 0 {
+			continue
+		}
+		safe := true
+		for context := keybindings.ContextGlobal; context <= keybindings.ContextSource; context++ {
+			if shortcuts.ResolveChord(chord, context) != keybindings.ViewSource {
+				safe = false
+				break
+			}
+		}
+		if safe {
+			return chord
+		}
+	}
+	return keymap.Chord{}
+}
+
+// toggleSourceFromShortcut is the Typora style's source-mode round trip: the
+// style's own chord enters source mode from an editable Markdown document
+// and, pressed again, returns to the mode it came from. Other chords, other
+// styles, menus and the palette only enter source mode.
+func (r commandRegistry) toggleSourceFromShortcut(event gfx.KeyEvent) (bool, gfx.EventResult) {
+	state := r.state
+	toggle, ok := state.preferences.Shortcuts.Style().SourceToggleChord()
+	pressed, valid := keymap.FromEvent(event)
+	if !ok || !valid || keybindings.Normalize(pressed) != toggle {
+		return false, gfx.EventResult{}
+	}
+	current := state.session.Current()
+	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() {
+		return false, gfx.EventResult{}
+	}
+	memory := &state.chrome.sourceReturn
+	if state.mode != editMode {
+		from := state.mode
+		r.setViewMode(editMode)
+		if state.mode == editMode {
+			memory.remember(current.ID, from)
+			return true, gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+		}
+		return true, gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
+	target := renderedMode
+	if mode, found := memory.lookup(current.ID); found && r.canUseViewMode(mode) {
+		target = mode
+	}
+	if !r.canUseViewMode(target) {
+		return true, gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
+	}
+	r.setViewMode(target)
+	if state.mode == target {
+		memory.forget(current.ID)
+	}
+	return true, gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 }
 
 func openSettingsClean(state *model, section settingsSection) {

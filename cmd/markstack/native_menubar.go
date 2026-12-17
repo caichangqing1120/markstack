@@ -43,6 +43,7 @@ type nativeMenuKey struct {
 	labs           session.LabsFlags
 	legacyGhost    bool
 	shortcuts      keybindings.Overrides
+	shortcutStyle  string
 }
 
 var nativeTableMenuCommandIDs = [...]commandID{
@@ -103,6 +104,7 @@ func (m menuBarController) currentNativeMenuKey() nativeMenuKey {
 		labs:           state.preferences.Labs,
 		legacyGhost:    state.preferences.AIGhostText,
 		shortcuts:      state.preferences.Shortcuts,
+		shortcutStyle:  state.preferences.ShortcutStyle,
 	}
 }
 

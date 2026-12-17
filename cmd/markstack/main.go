@@ -387,6 +387,9 @@ func newConfig(state *model) app.Config {
 				state.settings.searchInput.Editor = state.settings.search
 				return &state.settings.searchInput
 			}
+			if context.ID == shortcutSearchID && state.settings.section == settingsShortcuts {
+				return state.settings.shortcuts.input()
+			}
 			if state.settings.section == settingsImageHost && state.imageHost.form != nil {
 				return state.imageHost.form.fields[context.ID]
 			}

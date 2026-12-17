@@ -130,6 +130,7 @@ type settingsPanel struct {
 	reset              bool
 	capturing          keybindings.Action
 	shortcutsResetAll  bool
+	shortcuts          shortcutPanel
 	feedback           string
 	feedbackNotice     toastState
 	scroll             float32
@@ -198,6 +199,14 @@ func (state *model) enablePreferences(store session.PreferencesStore) error {
 }
 
 func (state *model) applyPreferences(next session.Preferences) error {
+	// The shortcut fields belong to the window group. A change that leaves
+	// them as this window has them takes the group's value; a change that
+	// sets them (recording, restore, sync) is applied to the whole group.
+	next = next.WithShortcutStyle(next.ShortcutStyle)
+	explicitShortcuts := next.ShortcutStyle != state.preferences.ShortcutStyle || next.Shortcuts != state.preferences.Shortcuts
+	if !explicitShortcuts {
+		next = state.shortcutCtrl().withShared(next)
+	}
 	if !next.Valid() {
 		return session.ErrCorruptPreferences
 	}
@@ -239,6 +248,9 @@ func (state *model) applyPreferences(next session.Preferences) error {
 		state.chrome.sidebarWidth = float32(next.SidebarWidth)
 	}
 	state.preferences = next
+	if explicitShortcuts {
+		state.shortcutCtrl().adopt(next)
+	}
 	state.session.NewDocumentNewline = next.NewlineForNewFiles()
 	state.retainSingleDocumentTabs()
 	state.syncLabsLifecycle(prevLabs, prevGhost)
@@ -529,7 +541,7 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		settingsTabSpec{settingsLabs, 2, settingsLabsID, icons.FlaskConical, local("实验室", "Labs"), local("默认关闭的实验性功能开关，按需开启", "Opt-in experimental features (off by default)")},
 		settingsTabSpec{settingsAbout, 2, settingsAboutID, icons.Info, local("关于与更新", "About & Updates"), local("版本印记、运行环境诊断与静默增量更新通道", "Edition colophon, diagnostics, and delta updates")},
 	)
-	navEnabled := canDismiss && !panel.reset && !panel.shortcutsResetAll
+	navEnabled := canDismiss && !panel.reset && !panel.shortcutsResetAll && panel.shortcuts.resetPending == keybindings.None
 	if navEnabled {
 		for _, item := range tabs {
 			if item.section != panel.section && canvas.Clicked(item.id) {
@@ -660,6 +672,12 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		view.paintResetShortcuts(body)
 		return
 	}
+	if panel.shortcuts.resetPending != keybindings.None {
+		panel.scrollbar = components.ScrollAreaGeometry{}
+		body.Width = contentWidth
+		view.paintResetSuspendedShortcut(body)
+		return
+	}
 	if searching {
 		panel.scrollbar = components.ScrollAreaGeometry{}
 		body.Width = contentWidth
@@ -783,6 +801,8 @@ func (state *model) dismissSettings() {
 		state.settings.reset = false
 	} else if state.settings.shortcutsResetAll {
 		state.settings.shortcutsResetAll = false
+	} else if state.settings.shortcuts.resetPending != keybindings.None {
+		state.settings.shortcuts.resetPending = keybindings.None
 	} else {
 		state.imageHost.closeForm()
 		state.sync.closeForm()

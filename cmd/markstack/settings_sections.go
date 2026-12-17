@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,7 +10,6 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/i18n"
@@ -502,162 +499,6 @@ func (view settingsView) shortcutCategory(category string) string {
 	default:
 		return category
 	}
-}
-
-func (view settingsView) paintShortcuts(bounds ui.Rect) {
-	state := view.state
-	local := state.local
-	for _, group := range shortcutGroups() {
-		card := view.group(bounds, view.shortcutCategory(group.category), len(group.actions))
-		for index, action := range group.actions {
-			zh, en, _ := action.Labels()
-			row := view.row(card, index, local(zh, en), 210)
-			var labels []string
-			for _, chord := range state.preferences.Shortcuts.Chords(action) {
-				labels = append(labels, chord.Label())
-			}
-			caption := strings.Join(labels, " / ")
-			if caption == "" {
-				caption = local("未设置", "Not set")
-			}
-			capturing := state.settings.capturing == action
-			if capturing {
-				caption = local("按下新键…", "Press keys…")
-			}
-			keycapRect := ui.Rect{X: row.X, Y: row.Y + 1, Width: 146, Height: row.Height - 2}
-			view.paintKeycapButton(shortcutBindingButtons.At(int(action)), caption, local(zh, en)+": "+caption, keycapRect, capturing, func() {
-				if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
-					state.settings.feedback = local("请先完成文字输入", "Finish typing first")
-					return
-				}
-				state.settings.capturing = action
-				state.settings.feedback = fmt.Sprintf(local("正在录制「%s」快捷键：请按下组合键，按 Esc 取消", "Recording %s: press a shortcut, Esc to cancel"), local(zh, en))
-			})
-			changed := state.preferences.Shortcuts != state.preferences.Shortcuts.Reset(action)
-			resetLabel := local("重置", "Reset")
-			resetVariant := btnGhost
-			if changed {
-				resetVariant = btnSecondary
-			}
-			view.buttonVariant(shortcutResetButtons.At(int(action)), resetLabel, gfx.Icon{}, ui.Rect{X: row.X + 154, Y: row.Y, Width: 56, Height: row.Height}, resetVariant, changed, func() {
-				defaults := state.preferences.Shortcuts.Reset(action)
-				if err := defaults.Validate(); err != nil {
-					for _, chord := range defaults.Chords(action) {
-						_, bindErr := state.preferences.Shortcuts.Bind(action, chord)
-						var conflict *keybindings.ConflictError
-						if errors.As(bindErr, &conflict) {
-							ownerZH, ownerEN, _ := conflict.With.Labels()
-							state.settings.feedback = fmt.Sprintf(local("与“%s”冲突，未修改", "Conflicts with %s; unchanged"), local(ownerZH, ownerEN))
-							return
-						}
-					}
-					state.settings.feedback = local("无法恢复默认快捷键，未修改", "Cannot restore shortcut; unchanged")
-					return
-				}
-				if state.changeShortcutSettings(defaults) {
-					state.settings.capturing = keybindings.None
-					state.settings.feedback = local("已恢复默认快捷键", "Shortcut restored")
-				}
-			})
-		}
-		bounds.Y += view.groupHeight(len(group.actions), 0) + view.groupGap()
-	}
-	card := view.group(bounds, local("默认快捷键", "Default Shortcuts"), 1)
-	view.buttonVariant(resetShortcutsID, local("全部重置", "Reset All"), gfx.Icon{}, view.row(card, 0, local("恢复出厂快捷键", "Restore default keybindings"), settingsShortControl), btnDangerSubtle, !state.preferences.Shortcuts.IsZero(), func() {
-		state.settings.capturing = keybindings.None
-		state.settings.shortcutsResetAll = true
-		state.settings.feedback = ""
-	})
-}
-
-func (state *model) changeShortcutSettings(shortcuts keybindings.Overrides) bool {
-	next := state.preferences
-	next.Shortcuts = shortcuts
-	state.changeSettings(next)
-	return state.settingsError == ""
-}
-
-func (state *model) onSettingsShortcut(event gfx.KeyEvent) gfx.EventResult {
-	if !state.settingsOpen || state.settings.section != settingsShortcuts || state.settings.capturing == keybindings.None {
-		return gfx.EventResult{Handled: state.settingsOpen}
-	}
-	return state.captureSettingsShortcut(event)
-}
-
-func (state *model) onSettingsKey(event gfx.KeyEvent) gfx.EventResult {
-	if result := state.onFontPickerKey(event); result.Handled {
-		return result
-	}
-	if result := state.onLanguagePreviewKey(event); result.Handled {
-		return result
-	}
-	if !state.settingsOpen || state.settings.section != settingsShortcuts || state.settings.capturing == keybindings.None {
-		return gfx.EventResult{}
-	}
-	if event.Release {
-		return gfx.EventResult{Handled: true}
-	}
-	if event.Key == gfx.KeyEscape {
-		state.settings.capturing = keybindings.None
-		state.settings.feedback = ""
-		return gfx.EventResult{Handled: true, Repaint: true}
-	}
-	return state.captureSettingsShortcut(event)
-}
-
-func (state *model) captureSettingsShortcut(event gfx.KeyEvent) gfx.EventResult {
-	result := gfx.EventResult{Handled: true, Repaint: true}
-	if event.Release {
-		return result
-	}
-	if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
-		result.Focus = focus
-		return result
-	}
-	chord, ok := keymap.FromEvent(event)
-	if !ok || chord.Modifiers&(gfx.ModifierControl|gfx.ModifierMeta|gfx.ModifierAlt) == 0 && (chord.Key < gfx.KeyF1 || chord.Key > gfx.KeyF12) {
-		state.settings.feedback = state.local("需搭配修饰键（Cmd/Ctrl/Alt）或使用功能键 F1–F12", "Use a modifier (Cmd/Ctrl/Alt) or F1–F12")
-		return result
-	}
-	updated, err := state.preferences.Shortcuts.Bind(state.settings.capturing, chord)
-	if err != nil {
-		var conflict *keybindings.ConflictError
-		switch {
-		case errors.As(err, &conflict):
-			zh, en, _ := conflict.With.Labels()
-			state.settings.feedback = fmt.Sprintf(state.local("与“%s”冲突，未修改", "Conflicts with %s; unchanged"), state.local(zh, en))
-		case errors.Is(err, keybindings.ErrReservedChord):
-			state.settings.feedback = state.local("该组合键为系统或文本编辑保留快捷键（如复制/粘贴/关闭窗口），不可占用", "Reserved by system or text editing; choose another")
-		default:
-			state.settings.feedback = state.local("无法识别该快捷键组合，请重试", "Unrecognized key combination; try again")
-		}
-		return result
-	}
-	if state.changeShortcutSettings(updated) {
-		state.settings.capturing = keybindings.None
-		state.settings.feedback = state.local("快捷键已更新", "Shortcut updated")
-	}
-	return result
-}
-
-func (view settingsView) paintResetShortcuts(bounds ui.Rect) {
-	state := view.state
-	local := state.local
-	card := view.group(bounds, local("恢复默认快捷键？", "Restore default shortcuts?"), 2)
-	view.label(local("只重置快捷键，不修改其他设置或文档。", "Only shortcuts are reset; other settings and documents stay unchanged."), view.cardRow(card, 0), 12, gfx.WeightRegular, view.palette.muted)
-	actions := view.row(card, 1, "", 244)
-	view.button(cancelResetShortcutsID, local("取消", "Cancel"), ui.Rect{X: actions.X, Y: actions.Y, Width: 90, Height: actions.Height}, false, true, func() {
-		state.settings.shortcutsResetAll = false
-	})
-	actions.X, actions.Width = actions.X+98, 146
-	view.buttonVariant(confirmResetShortcutsID, local("全部重置", "Reset All"), gfx.Icon{}, actions, btnDanger, true, func() {
-		if state.changeShortcutSettings(keybindings.Overrides{}) {
-			state.settings.shortcutsResetAll = false
-			state.settings.feedback = local("已恢复默认快捷键", "Default shortcuts restored")
-		}
-	})
-	view.canvas.SetInitialFocus(cancelResetShortcutsID)
-	view.canvas.SetEscapeTarget(cancelResetShortcutsID)
 }
 
 var settingsPreviewThemeDots = controlTree.Sub(page, controlTree.Name("settings-preview-theme-dots"))

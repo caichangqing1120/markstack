@@ -33,6 +33,9 @@ type nativeMenuWindowGroup struct {
 	lastKey          nativeMenuKey
 	desktopLocale    string
 	hasDesktopLocale bool
+	// shortcuts is the style and user bindings every window of the group
+	// uses, so a window's older copy never writes them back.
+	shortcuts groupShortcuts
 }
 
 var (

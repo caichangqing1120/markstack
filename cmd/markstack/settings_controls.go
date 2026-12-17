@@ -219,11 +219,7 @@ func (view settingsView) contentHeight() float32 {
 			view.groupHeight(2, 0) + view.groupGap() +
 			view.groupHeight(0, 3) + bottomPad
 	case settingsShortcuts:
-		height := view.groupHeight(1, 0) + view.groupGap() + bottomPad
-		for _, group := range shortcutGroups() {
-			height += view.groupHeight(len(group.actions), 0) + view.groupGap()
-		}
-		return height
+		return view.shortcutsContentHeight() + bottomPad
 	case settingsImageHost:
 		return view.credentialStorageHeight() + view.groupGap() + view.groupHeight(view.imageHostRows(), 0) + bottomPad
 	case settingsSync:

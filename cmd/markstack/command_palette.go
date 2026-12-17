@@ -236,6 +236,7 @@ func (p paletteController) commands() []paletteEntry {
 			})
 		}
 	}
+	commands = append(commands, shortcutStylePaletteEntries(state)...)
 	if reg.enabled(cmdIDFileCloseWorkspace) {
 		commands = slices.Insert(commands, 4, decoratedPaletteEntry(reg, cmdIDFileCloseWorkspace))
 	}
@@ -835,4 +836,24 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 
 func (state *model) paletteCtrl() paletteController {
 	return paletteController{state: state}
+}
+
+// shortcutStylePaletteEntries switch the shortcut style from the palette.
+func shortcutStylePaletteEntries(state *model) []paletteEntry {
+	current := state.preferences.Shortcuts.Style()
+	entry := func(style keybindings.Style, zh, en string) paletteEntry {
+		return paletteEntry{
+			zh:       zh,
+			en:       en,
+			category: paletteCatCommand,
+			icon:     icons.Keyboard,
+			current:  current == style,
+			run:      func() { state.shortcutCtrl().switchFromPalette(style) },
+		}
+	}
+	return []paletteEntry{
+		entry(keybindings.StyleDefault, "快捷键风格：MarkStack 默认", "Shortcut Style: MarkStack Default"),
+		entry(keybindings.StyleTypora, "快捷键风格：Typora", "Shortcut Style: Typora"),
+		entry(keybindings.StyleVSCode, "快捷键风格：VS Code", "Shortcut Style: VS Code"),
+	}
 }

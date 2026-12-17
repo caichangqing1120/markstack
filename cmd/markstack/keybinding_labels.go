@@ -54,6 +54,8 @@ func formatCommandAction(command formatCommand) keybindings.Action {
 		return keybindings.FormatCodeBlock
 	case cmdMathBlock:
 		return keybindings.FormatMathBlock
+	case cmdTable:
+		return keybindings.FormatTable
 	case cmdRule:
 		return keybindings.FormatRule
 	case cmdBold:

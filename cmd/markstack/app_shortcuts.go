@@ -85,7 +85,7 @@ func isFocusedSettingsTextInput(state *model, target gfx.ID) bool {
 	if state.settings.section == settingsShortcuts && state.settings.capturing != keybindings.None {
 		return false
 	}
-	if target == settingsSearchID || target == fontPickerSearchID && state.settings.fontPicker.open {
+	if target == settingsSearchID || target == shortcutSearchID || target == fontPickerSearchID && state.settings.fontPicker.open {
 		return true
 	}
 	if state.settings.section == settingsImageHost && state.imageHost.form != nil && state.imageHost.form.fields[target] != nil {
@@ -319,6 +319,9 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 			}
 		case keybindings.ViewSource:
+			if toggled, result := state.cmdReg().toggleSourceFromShortcut(event); toggled {
+				return result
+			}
 			state.cmdReg().setViewMode(editMode)
 			if state.mode == editMode {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}

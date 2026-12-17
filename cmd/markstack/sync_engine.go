@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,8 +46,10 @@ type syncState struct {
 }
 
 type syncOpResult struct {
-	key      string
-	local    map[string][]byte
+	key   string
+	local map[string][]byte
+	// baseline is the synchronization baseline when the run started.
+	baseline map[string]string
 	status   string
 	restored map[string][]byte
 	merged   *syncbackup.MergeResult
@@ -182,8 +185,8 @@ func (c syncCoordinator) collectRawBackupFiles(cfg syncbackup.Config) (map[strin
 	state := c.state
 	files := make(map[string][]byte)
 	if cfg.SyncPreferences {
-		if raw, err := json.MarshalIndent(state.preferences, "", "  "); err == nil {
-			files["preferences/settings.json"] = append(raw, '\n')
+		if raw, ok := c.preferenceSnapshot(); ok {
+			files[syncPreferencesPath] = raw
 		}
 	}
 	if cfg.SyncAIConfig {
@@ -255,6 +258,43 @@ func (c syncCoordinator) collectRawBackupFiles(cfg syncbackup.Config) (map[strin
 	return files, nil
 }
 
+const syncPreferencesPath = "preferences/settings.json"
+
+// preferenceSnapshot is the preferences a sync uploads and compares: the
+// newest stored preferences with the window group's shortcut fields, so a
+// detached window never uploads an older copy. Collection and the check
+// before applying use this one function and serialization.
+func (c syncCoordinator) preferenceSnapshot() ([]byte, bool) {
+	prefs := c.state.shortcutCtrl().latest()
+	raw, err := json.MarshalIndent(prefs, "", "  ")
+	if err != nil {
+		return nil, false
+	}
+	return append(raw, '\n'), true
+}
+
+// preferencesChangedSince reports that the preferences changed after the
+// sync collected them, so remote preferences must not be applied over them.
+func (c syncCoordinator) preferencesChangedSince(collected map[string][]byte) bool {
+	before, had := collected[syncPreferencesPath]
+	now, ok := c.preferenceSnapshot()
+	if !had {
+		return false
+	}
+	return !ok || !bytes.Equal(before, now)
+}
+
+// keepPreferenceBaseline puts the preference entry of the next baseline back
+// to its value when the run started, or removes it when there was none, so
+// the next sync compares local and remote preferences again.
+func keepPreferenceBaseline(next, started map[string]string) {
+	if previous, ok := started[syncPreferencesPath]; ok {
+		next[syncPreferencesPath] = previous
+	} else {
+		delete(next, syncPreferencesPath)
+	}
+}
+
 func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 	state := c.state
 	if err := c.checkWorkspaceRestore(files); err != nil {
@@ -265,9 +305,11 @@ func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 		if err := json.Unmarshal(raw, &prefs); err != nil {
 			return err
 		}
+		prefs = prefs.Normalized()
 		if err := state.applyPreferences(prefs); err != nil {
 			return err
 		}
+		state.shortcutCtrl().adopt(state.preferences)
 	}
 	if raw, ok := files["config/ai.json"]; ok {
 		store := state.ai.store
@@ -469,11 +511,12 @@ func (c syncCoordinator) runSyncPush(silent bool) {
 			return syncOpResult{}, syncbackup.RedactError(syncErr, sec)
 		}
 		return syncOpResult{
-			key:    key,
-			local:  before,
-			status: "synced " + now.Format("15:04:05"),
-			merged: &merged,
-			silent: silent,
+			key:      key,
+			local:    before,
+			baseline: baseCopy,
+			status:   "synced " + now.Format("15:04:05"),
+			merged:   &merged,
+			silent:   silent,
 		}, nil
 	})
 }
@@ -495,7 +538,10 @@ func (c syncCoordinator) startSyncRestore() {
 		state.sync.setSyncFeedback(state.local("请先输入加密口令以解密远端备份", "Enter encryption passphrase first"), feedbackWarning)
 		return
 	}
-	syncBaseline(state)
+	startBaseline := make(map[string]string)
+	for name, hash := range syncBaseline(state) {
+		startBaseline[name] = hash
+	}
 	cacheDir := syncGitCacheDir(state)
 	key := syncOperationKey(state)
 	_, local, err := c.collectSyncInputs(cfg)
@@ -514,7 +560,7 @@ func (c syncCoordinator) startSyncRestore() {
 				delete(files, name)
 			}
 		}
-		return syncOpResult{key: key, local: local, status: "restored " + time.Now().Format("15:04:05"), restored: files, meta: meta}, nil
+		return syncOpResult{key: key, local: local, baseline: startBaseline, status: "restored " + time.Now().Format("15:04:05"), restored: files, meta: meta}, nil
 	})
 }
 
@@ -542,6 +588,10 @@ func (c syncCoordinator) drainSync() {
 						}
 					}
 				}
+				skipPreferences := c.preferencesChangedSince(result.data.local)
+				if skipPreferences {
+					delete(m.ToWriteLocal, syncPreferencesPath)
+				}
 				if result.data.key != "" {
 					if err := verifySyncInputs(state.session.Root, result.data.local, m.ToWriteLocal, m.ToDeleteRel); err != nil {
 						state.sync.setSyncFeedback(err.Error(), feedbackError)
@@ -560,6 +610,9 @@ func (c syncCoordinator) drainSync() {
 				}
 				if len(m.Conflicts) > 0 {
 					state.sync.appendSyncConflicts(m.Conflicts)
+				}
+				if skipPreferences {
+					keepPreferenceBaseline(m.NextBaseline, result.data.baseline)
 				}
 				nextState := state.sync.syncStateData
 				nextState.Baseline = m.NextBaseline
@@ -583,6 +636,10 @@ func (c syncCoordinator) drainSync() {
 					}
 				}
 			} else if len(result.data.restored) > 0 {
+				skipPreferences := c.preferencesChangedSince(result.data.local)
+				if skipPreferences {
+					delete(result.data.restored, syncPreferencesPath)
+				}
 				if result.data.key != "" {
 					if err := verifySyncInputs(state.session.Root, result.data.local, result.data.restored, nil); err != nil {
 						state.sync.setSyncFeedback(err.Error(), feedbackError)
@@ -601,6 +658,9 @@ func (c syncCoordinator) drainSync() {
 					if !scopedSyncConfig(state).IncludesPath(name) {
 						newBase[name] = hash
 					}
+				}
+				if skipPreferences {
+					keepPreferenceBaseline(newBase, result.data.baseline)
 				}
 				nextState := state.sync.syncStateData
 				nextState.Target = syncTargetKey(state.session.Root, state.sync.cfg)

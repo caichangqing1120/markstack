@@ -87,6 +87,9 @@ func Check(ctx context.Context, src []byte, opts Options) ([]Issue, error) {
 	var channelSource []byte
 	if c.channel() && bytes.Contains(src, []byte("<")) {
 		channelSource = bytes.Clone(src)
+		for _, body := range projection.CodeBodies {
+			clear(channelSource[body.Start:body.End])
+		}
 	}
 	mask := func(a, b int) {
 		for i := a; i < b; i++ {
@@ -132,6 +135,9 @@ func Check(ctx context.Context, src []byte, opts Options) ([]Issue, error) {
 				clear(channelSource[b.Start:b.End])
 			}
 		case markdownedit.FencedCode:
+			if channelSource != nil {
+				clear(channelSource[b.Start:b.End])
+			}
 			if c.Quick {
 				mask(b.Start, b.End)
 				continue

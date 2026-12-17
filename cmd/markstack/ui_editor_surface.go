@@ -320,9 +320,8 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		state.invalidator.Invalidate()
 	}
 	state.preview.hooks.onEditCardSource = func(blockStart, blockEnd int, label string) {
-		from, exactStart := state.preview.embeds.SourceOffset(blockStart)
-		to, exactEnd := state.preview.embeds.SourceOffset(blockEnd)
-		if !exactStart || !exactEnd || to-from != blockEnd-blockStart {
+		from, to, exact := state.preview.embeds.SourceRange(blockStart, blockEnd)
+		if !exact {
 			return
 		}
 		if !state.flushCardDraft() {

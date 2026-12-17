@@ -394,11 +394,8 @@ func (out *publicationResult) mapFindings(source, expanded string) {
 	last, line := 0, 1
 	for i := range out.issues {
 		issue := &out.issues[i]
-		from, direct := out.sourceOffset(issue.Start)
-		// End is exclusive and can coincide with the start of a citation or
-		// the generated bibliography. Map the last byte inside the finding.
-		lastByte, exact := out.sourceOffset(issue.End - 1)
-		to := lastByte + 1
+		from, to, direct := out.citations.SourceRange(issue.Start, issue.End)
+		from, to, exact := out.embeds.SourceRange(from, to)
 		if from < 0 || from >= len(source) {
 			issue.Start, issue.End, issue.Line = -1, -1, 0
 			issue.Generated, issue.Replacement = true, ""

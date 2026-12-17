@@ -100,3 +100,18 @@ func TestPreflightChannelIgnoresHTMLCodeExamples(t *testing.T) {
 		t.Fatalf("code treated as HTML: %+v %v", issues, err)
 	}
 }
+
+func TestPreflightChannelIgnoresFencedHTMLExamples(t *testing.T) {
+	for _, code := range []string{
+		"~~~html\n<details>example</details>\n~~~",
+		"> ~~~html\n> <details>example</details>\n> ~~~",
+		"- example\n\n  ~~~html\n  <details>example</details>\n  ~~~",
+	} {
+		for _, target := range []Target{WeChat, Zhihu} {
+			report, err := Check(context.Background(), []byte(code+"\n\n<details>正文</details>\n"), Options{Target: target})
+			if err != nil || len(report) != 1 || report[0].Kind != "channel" || report[0].Start != len(code)+2 {
+				t.Errorf("%s treated code as HTML in %q: %+v %v", target, code, report, err)
+			}
+		}
+	}
+}

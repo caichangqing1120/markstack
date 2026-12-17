@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 	"markstack/internal/exporthtml"
 	"markstack/internal/imagehost"
@@ -473,6 +474,24 @@ func TestPublicationEmbeddedPendingAfterPartialUpload(t *testing.T) {
 	}
 }
 
+func TestPublicationFindingsSortedAfterExpansion(t *testing.T) {
+	root := canonicalTestDir(t)
+	if err := os.WriteFile(filepath.Join(root, "note.md"), []byte("嵌入内容"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source := "![[note]]\r\n\r\n，，TODO\r\n\r\n未定义脚注[^1]\r\n"
+	expanded, positions := workspace.ExpandTransclusionsMapped(root, "main.md", []byte(source), 3)
+	issues, err := publication.Check(context.Background(), expanded, publication.Options{Target: publication.HTML})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := publicationResult{embeds: positions, issues: issues}
+	out.mapFindings(source, string(expanded))
+	if len(issues) != 3 || issues[0].Kind != "punctuation" || issues[1].Kind != "placeholder" || issues[2].Kind != "footnote" || issues[0].Line != 3 || issues[1].Line != 3 || issues[2].Line != 5 {
+		t.Fatalf("findings out of source order: %+v", issues)
+	}
+}
+
 func TestPublicationCitationBoundaryRepairs(t *testing.T) {
 	src := "开头，，[@ref]\r\n下一行[@ref]，正文。。"
 	raw, positions := workspace.ExpandCitationsMapped([]byte(src), []workspace.BibEntry{{Key: "ref", Title: "TODO"}}, "References", "default")
@@ -496,6 +515,32 @@ func TestPublicationCitationBoundaryRepairs(t *testing.T) {
 	}
 	if found != 2 {
 		t.Fatalf("expected two editable issues, got %+v", out.issues)
+	}
+}
+
+func TestExperienceReadSelectionCoversEmbeddedNote(t *testing.T) {
+	s, driver := testDriver(t)
+	defer s.shutdownBackground()
+	root := canonicalTestDir(t)
+	s.session.Root = root
+	const source = "# 标题\r\n\r\n![[note]]\r\n\r\n尾段"
+	for name, body := range map[string]string{"article.md": source, "note.md": "第一段\n\n第二段"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !s.openFile(filepath.Join(root, "article.md")) {
+		t.Fatal(s.message)
+	}
+	s.mode = readMode
+	if err := driver.Resize(900, 600); err != nil {
+		t.Fatal(err)
+	}
+	s.readingSource, s.readingDocumentID = source, s.session.Current().ID
+	s.readingSelection.Select(base.TextPoint{Surface: 1, Offset: 0}, base.TextPoint{Surface: 1, Offset: 3})
+	start, end := selectedLongRange(s)
+	if start < 0 || end > len(source) || end <= start || strings.TrimSpace(source[start:end]) != "![[note]]" {
+		t.Fatalf("selection does not cover the original reference: %d..%d", start, end)
 	}
 }
 

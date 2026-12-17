@@ -78,7 +78,9 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 		// Never choose a different inline from the preedit caret.
 		return
 	}
-	if rich.input.String() != rich.block.Visible || rich.placeCaret || rich.caretState.placeDragAnchor {
+	// Press and release must hit the same text geometry. Revealing a pair of
+	// delimiters while the button is held can turn a click into a selection.
+	if canvas.Pressed() == richInputID || rich.input.String() != rich.block.Visible || rich.placeCaret || rich.caretState.placeDragAnchor {
 		return
 	}
 	if rich.block.Kind != markdownedit.Heading && !rich.block.Task && !rich.block.Styled() && !strings.ContainsAny(rich.block.Visible, "*_`[~=$^<\\&") {

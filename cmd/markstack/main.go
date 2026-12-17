@@ -614,6 +614,9 @@ func (state *model) requestClose(allow func()) {
 	state.chrome.fileMenuOpen = false
 	state.persistence.recentOpen = false
 	state.palette = commandPalette{}
+	if state.panels.publication.open {
+		state.panels.publication.close(state, false)
+	}
 	if state.panels.presentation.open {
 		state.panels.presentation.open = false
 		state.panels.presentation.slides = nil

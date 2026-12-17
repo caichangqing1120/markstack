@@ -62,6 +62,9 @@ func RenderRichHTMLWithOptions(source []byte, loadImage func(string) ([]byte, er
 type pageRenderer struct {
 	pdfLayout
 	printStyle
+	proof            *Proof
+	proofBlock       int
+	proofHeading     bool
 	pdf              *fpdf.Fpdf
 	bodyFont         string
 	activeFont       string
@@ -233,8 +236,18 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		sanitizePDFEmojiDOM(document)
 		vectors = sanitizePDFEmojiVectors(vectors)
 	}
-	pdf := fpdf.New("P", "mm", "A4", "")
+	paper, err := options.paperName()
+	if err != nil {
+		return nil, err
+	}
+	pdf := fpdf.New("P", "mm", paper, "")
 	layout := layoutForPreset(options.Preset)
+	if paper != "A4" {
+		layout.paperWidth, layout.paperHeight = pdf.GetPageSize()
+	}
+	if options.Proof != nil {
+		*options.Proof = Proof{Width: layout.sheetWidth(), Height: layout.sheetHeight(), Images: make(map[string][]byte)}
+	}
 	docLang := options.Language
 	if docLang == "" {
 		docLang = editorcore.DetectDocumentLanguage(visible(main))
@@ -253,6 +266,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	}
 	printer := pageRenderer{
 		pdf:              pdf,
+		proof:            options.Proof,
 		pdfLayout:        layout,
 		bodyFont:         bodyFont,
 		cjkVisualSpacing: options.CJKVisualSpacing,
@@ -273,11 +287,21 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		}
 		if !math.IsNaN(theme.ColumnWidth) && !math.IsInf(theme.ColumnWidth, 0) && theme.ColumnWidth > 0 {
 			column := max(160, min(1920, theme.ColumnWidth))
-			printer.margin = max(printer.margin, (pageWidth-column*.2646)/2)
+			printer.margin = max(printer.margin, (printer.sheetWidth()-column*.2646)/2)
 		}
 	}
 	if err := printer.applyCSS(options.Template.CSS); err != nil {
 		return nil, err
+	}
+	if options.MarginMM > 0 {
+		printer.margin, printer.topMargin, printer.bottomMargin = options.MarginMM, options.MarginMM, options.MarginMM
+	}
+	if options.BodyPt > 0 {
+		printer.lineScale *= options.BodyPt / printer.bodySize
+		printer.bodySize = options.BodyPt
+	}
+	if printer.width() < 30 || printer.height() < 40 {
+		return nil, ErrLayout
 	}
 	printer.breakH1 = printer.breakH1 || options.Template.BreakH1
 	if err := options.Template.validateRunningText(options.Title); err != nil {
@@ -321,6 +345,10 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		}
 	}
 	for child := main.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == htmlnode.ElementNode {
+			printer.proofBlock++
+			printer.proofHeading = headingLevel(child) > 0
+		}
 		if err := printer.block(child, 0); err != nil {
 			return nil, err
 		}
@@ -342,6 +370,9 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	}
 	if output.Len() > maxPDFBytes {
 		return nil, ErrTooLarge
+	}
+	if err := printer.proof.finish(pdf.PageCount()); err != nil {
+		return nil, err
 	}
 	return output.Bytes(), nil
 }
@@ -530,6 +561,7 @@ func (printer *pageRenderer) multiCell(width, lineHeight float64, value string, 
 	if err := validatePDFText(value); err != nil {
 		return err
 	}
+	printer.recordLines(value, width, lineHeight, fill)
 	printer.pdf.MultiCell(width, lineHeight, value, "", "L", fill)
 	return printer.pdf.Error()
 }
@@ -686,7 +718,7 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 		y := printer.pdf.GetY()
 		printer.pdf.SetDrawColor(printer.outputColor("rule", 0xdce2e6))
 		printer.pdf.SetLineWidth(0.2)
-		printer.pdf.Line(printer.contentX(), y, pageWidth-printer.margin, y)
+		printer.rule(printer.contentX(), y, printer.sheetWidth()-printer.margin, y)
 		printer.pdf.Ln(5)
 	default:
 		return printer.blocks(node, depth)
@@ -961,7 +993,7 @@ func (printer *pageRenderer) blockquote(node *htmlnode.Node, depth int) error {
 			bottom = barBottom
 		}
 		if bottom > top {
-			pdf.Line(barX, top, barX, bottom)
+			printer.rule(barX, top, barX, bottom)
 		}
 	}
 	pdf.SetPage(lastPage)

@@ -1,0 +1,66 @@
+package exportpdf
+
+import (
+	"bytes"
+	"image"
+	"image/png"
+	"math"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestExperiencePublicationPDFProof(t *testing.T) {
+	font := testFont(t)
+	var asset bytes.Buffer
+	if err := png.Encode(&asset, image.NewGray(image.Rect(0, 0, 48, 24))); err != nil {
+		t.Fatal(err)
+	}
+	original := []byte("# 标题\n\n" + strings.Repeat("Body text.\n\n", 58) + "\n## 第二章\n\n**重点** $a+b$\n\n![图](a.png)\n")
+	var proof Proof
+	data, err := RenderMarkdownWithOptions(original, func(string) ([]byte, error) { return asset.Bytes(), nil }, font, Options{Paper: "Letter", MarginMM: 22, BodyPt: 12, FooterPageNumbers: true, Proof: &proof})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdf := inspectPDF(t, data)
+	if len(proof.Pages) != len(pdf.pages) || len(pdf.pages) < 2 || math.Abs(proof.Width-215.9) > .1 || math.Abs(proof.Height-279.4) > .1 {
+		t.Fatalf("pages %d/%d paper %v %v", len(proof.Pages), len(pdf.pages), proof.Width, proof.Height)
+	}
+	var caption, img, vector, emphasis bool
+	for i, page := range proof.Pages {
+		var texts []string
+		for _, op := range page {
+			switch {
+			case op.Text != "":
+				texts = append(texts, op.Text)
+				if op.Text == "Body text." && (op.X < 22 || op.X > 24 || op.Size != 12) {
+					t.Fatalf("bad margin or font %+v", op)
+				}
+				if op.Text == "标题" {
+					caption = true
+				}
+				if op.Text == "重点" && op.Bold {
+					emphasis = true
+				}
+			case op.Image != "":
+				img = len(proof.Images[op.Image]) > 0
+			case op.Scene != nil:
+				vector = true
+			}
+		}
+		if got, want := strings.Count(strings.Join(texts, ""), "Body text."), strings.Count(strings.Join(pdf.pageTexts[i], ""), "Body text."); got != want || !strings.Contains(strings.Join(texts, " "), strconv.Itoa(i+1)+" / "+strconv.Itoa(len(pdf.pages))) {
+			t.Fatalf("page=%d count=%d/%d %q", i, got, want, texts)
+		}
+	}
+	if !caption || !img || !vector || !emphasis {
+		t.Fatalf("title=%v image=%v formula=%v bold=%v", caption, img, vector, emphasis)
+	}
+}
+
+func TestExperiencePublicationInvalidPaper(t *testing.T) {
+	for _, opt := range []Options{{Paper: "custom unbounded"}, {MarginMM: -2}, {BodyPt: math.Inf(1)}} {
+		if _, err := RenderMarkdownWithOptions([]byte("Body"), nil, testFont(t), opt); err == nil {
+			t.Fatalf("accepted %+v", opt)
+		}
+	}
+}

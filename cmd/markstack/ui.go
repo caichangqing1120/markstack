@@ -51,7 +51,7 @@ var chromeTooltipOptions = components.TooltipOptions{
 }
 
 func hasBlockingOverlay(state *model) bool {
-	return state.palette.query != nil || state.chrome.fileMenuOpen || state.chrome.appearanceOpen ||
+	return state.panels.publication.open || state.palette.query != nil || state.chrome.fileMenuOpen || state.chrome.appearanceOpen ||
 		state.chrome.statsOpen || state.chrome.docTitleMenuOpen || state.chrome.inPaperTOCPopover ||
 		state.gutter.menuOpen || state.tree.itemMenu.open || state.chrome.selectionColor.open ||
 		state.tree.tabRename.open || !state.chrome.formatMenu.trigger.IsZero() ||
@@ -347,6 +347,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintVaultHealthModal(canvas, palette, viewport)
 	state.paintVaultGraphModal(canvas, theme, palette, viewport)
 	state.paintManuscriptBinderModal(canvas, theme, palette, viewport)
+	state.panels.publication.paint(state, canvas, theme, palette, viewport)
 	state.paintChangesetModal(canvas, palette, viewport)
 	state.paintQuickCaptureModal(canvas, theme, palette, viewport)
 	state.paintConfirmation(canvas, palette, viewport)
@@ -1081,6 +1082,7 @@ func (m menuBarController) buildTopExportMenuEntries() []fileMenuEntry {
 	reg := m.registry()
 	local := m.state.local
 	entries := []fileMenuEntry{
+		reg.fileEntry(publicationOpenID, cmdIDPublication),
 		reg.fileEntry(topPrintPreviewID, cmdIDFilePrintPreview),
 		reg.fileEntry(topExportPNGID, cmdIDFileExportPNG),
 		reg.fileEntry(topExportShareCardID, cmdIDFileExportShareCard),

@@ -1386,6 +1386,8 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 	autoSaveWidth := state.autoSavePillWidth(canvas, palette)
 	state.paintAutoSavePill(canvas, palette, left, bar.Y, autoSaveWidth)
 	left += autoSaveWidth + 8
+	state.panels.publication.updateStatus(state)
+	left += state.panels.publication.statusButton(state, canvas, palette, row(left, max(0, right-left-32)))
 	if state.ai.recovery.kind != "" && right-left >= 104 {
 		width := min(float32(172), right-left-8)
 		paintAIRecoveryAction(canvas, palette, state, state.ai.recovery, aiErrorRecoveryID, ui.Rect{X: left, Y: bar.Y + 2, Width: width, Height: height - 4})

@@ -87,7 +87,7 @@ func paletteCategoryDefaultIcon(cat paletteCategory) gfx.Icon {
 
 func classifyPaletteCommand(id commandID) (paletteCategory, gfx.Icon) {
 	switch id {
-	case cmdIDFilePrintPreview, cmdIDFileExportPDF, cmdIDFileExportDOCX, cmdIDFileManuscriptBinder,
+	case cmdIDPublication, cmdIDFilePrintPreview, cmdIDFileExportPDF, cmdIDFileExportDOCX, cmdIDFileManuscriptBinder,
 		cmdIDFileExportHTML, cmdIDFileExportPNG, cmdIDFileExportShareCard,
 		cmdIDFileCopyWeChat, cmdIDFileCopyZhihu, cmdIDFileCopyRichGeneric,
 		cmdIDFileCopyRichHTML, cmdIDFileImportCSV:
@@ -127,6 +127,7 @@ var basePaletteCommandIDs = [...]commandID{
 	cmdIDFileSave,
 	cmdIDFileExportPDF,
 	cmdIDFilePrintPreview,
+	cmdIDPublication,
 	cmdIDFileExportDOCX,
 	cmdIDFileManuscriptBinder,
 	cmdIDFileExportHTML,

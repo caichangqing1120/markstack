@@ -119,7 +119,7 @@ func modalBlockingFileContext(state *model) bool {
 		state.media.imageInspector.open || state.media.manager.open ||
 		state.persistence.diskWatch.confirm != nil || state.session.Pending() != nil ||
 		state.panels.localHistory.open || state.sync.conflictModal.open ||
-		state.panels.presentation.open || state.panels.vaultHealth.open ||
+		state.panels.presentation.open || state.panels.vaultHealth.open || state.panels.publication.open ||
 		state.panels.vaultGraph.open || state.panels.manuscriptBinder.open ||
 		state.panels.changeset.open || state.quickCapture.open
 }

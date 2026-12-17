@@ -449,6 +449,9 @@ func (r eventRouter) dispatchSourceInputKey(event gfx.KeyEvent) gfx.EventResult 
 
 func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	defer state.runtime.enterUI()()
+	if state.panels.publication.open {
+		return gfx.EventResult{}
+	}
 	if event.Kind == gfx.PointerUp {
 		defer func() { state.table.selectionDrag, state.selection.tableDrag = nil, nil }()
 	}
@@ -786,6 +789,9 @@ func (state *model) navigateOutline(index int) bool {
 
 func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
+	if result := state.panels.publication.scrollBy(event); result.Handled {
+		return result
+	}
 	if result := state.mcpCoord().scrollPicker(event); result.Handled {
 		return result
 	}

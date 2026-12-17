@@ -254,6 +254,7 @@ type cardViewState struct {
 
 // studioPanelsState groups secondary drawers, Labs modals, and reference panes.
 type studioPanelsState struct {
+	publication      publicationPanel
 	presentation     presentationState
 	vaultHealth      vaultHealthState
 	vaultGraph       vaultGraphState

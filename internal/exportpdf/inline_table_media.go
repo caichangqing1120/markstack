@@ -418,17 +418,17 @@ func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inl
 	height := up + down
 	if style.highlight {
 		printer.pdf.SetFillColor(255, 235, 170)
-		printer.pdf.Rect(printer.pdf.GetX(), printer.pdf.GetY(), width, height, "F")
+		printer.rectangle(printer.pdf.GetX(), printer.pdf.GetY(), width, height, "F")
 	} else if style.hasBgColor {
 		printer.pdf.SetFillColor(int(style.bgColor[0]), int(style.bgColor[1]), int(style.bgColor[2]))
-		printer.pdf.Rect(printer.pdf.GetX(), printer.pdf.GetY(), width, height, "F")
+		printer.rectangle(printer.pdf.GetX(), printer.pdf.GetY(), width, height, "F")
 	} else if style.code {
 		r, g, b = 80, 90, 97
 		if printer.theme != nil {
 			r, g, b = rgb(printer.theme.Text)
 		}
 		printer.pdf.SetFillColor(printer.outputColor("code", 0xf3f5f6))
-		printer.pdf.Rect(printer.pdf.GetX(), printer.pdf.GetY(), width, height, "F")
+		printer.rectangle(printer.pdf.GetX(), printer.pdf.GetY(), width, height, "F")
 	}
 	if style.link != "" {
 		r, g, b = printer.outputColor("accent", 0x20779a)
@@ -450,7 +450,7 @@ func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inl
 		printer.pdf.TransformBegin()
 		printer.pdf.TransformSkewX(10, x, y)
 	}
-	printer.pdf.CellFormat(width, height, value, "", 0, "", false, 0, style.link)
+	printer.cell(width, height, value, style)
 	if style.italic {
 		printer.pdf.TransformEnd()
 	}
@@ -462,11 +462,11 @@ func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inl
 		printer.pdf.SetLineWidth(.22)
 		underlineY := originalY - shift + height*.80
 		if style.underline {
-			printer.pdf.Line(originalX, underlineY, originalX+width, underlineY)
+			printer.rule(originalX, underlineY, originalX+width, underlineY)
 		}
 		if style.strike {
 			strikeY := originalY - shift + height*.57
-			printer.pdf.Line(originalX, strikeY, originalX+width, strikeY)
+			printer.rule(originalX, strikeY, originalX+width, strikeY)
 		}
 	}
 	printer.pdf.SetXY(originalX+width, originalY)
@@ -676,7 +676,7 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 				}
 				imageY := y + 2 + entry.textHeight
 				for _, image := range entry.images {
-					printer.pdf.ImageOptions(image.name, image.alignedX(x+2, width-4), imageY, image.width, image.height, false, image.options, 0, "")
+					printer.placeImage(image, image.alignedX(x+2, width-4), imageY)
 					imageY += image.height + 2
 				}
 			}
@@ -697,10 +697,10 @@ func (printer *pageRenderer) drawTableCellFrame(x, y, width, height float64, hea
 	printer.pdf.SetLineWidth(0.2)
 	if header {
 		printer.pdf.SetFillColor(printer.outputColor("tableHead", 0xf3f5f6))
-		printer.pdf.Rect(x, y, width, height, "FD")
+		printer.rectangle(x, y, width, height, "FD")
 		return
 	}
-	printer.pdf.Rect(x, y, width, height, "D")
+	printer.rectangle(x, y, width, height, "D")
 }
 
 func drawTableCellLine(entry tableCell, line []inlineGlyph, cellX, cellW, lineY, up float64) {
@@ -786,7 +786,7 @@ func (printer *pageRenderer) drawSplitTableRow(cells []tableCell, width float64,
 			}
 			for i := imgIdx[c]; i < nextImg[c]; i++ {
 				img := entry.images[i]
-				printer.pdf.ImageOptions(img.name, img.alignedX(x+2, width-4), curY, img.width, img.height, false, img.options, 0, "")
+				printer.placeImage(img, img.alignedX(x+2, width-4), curY)
 				curY += img.height + 2
 			}
 			lineIdx[c] = nextLine[c]
@@ -875,6 +875,9 @@ func (printer *pageRenderer) prepareImage(node *htmlnode.Node, maxWidth, maxHeig
 		return preparedImage{}, err
 	}
 	registered := registeredImage{name: name, size: size, options: options}
+	if printer.proof != nil {
+		printer.proof.Images[name] = data
+	}
 	if adam7 {
 		if printer.adam7Images == nil {
 			printer.adam7Images = make(map[string]registeredImage)
@@ -930,7 +933,7 @@ func (printer *pageRenderer) image(node *htmlnode.Node) error {
 	if printer.pdf.GetY()+prepared.height+4 > printer.bottom() {
 		printer.pdf.AddPage()
 	}
-	printer.pdf.ImageOptions(prepared.name, prepared.alignedX(printer.contentX(), printer.contentWidth()), printer.pdf.GetY(), prepared.width, prepared.height, false, prepared.options, 0, "")
+	printer.placeImage(prepared, prepared.alignedX(printer.contentX(), printer.contentWidth()), printer.pdf.GetY())
 	printer.pdf.SetY(printer.pdf.GetY() + prepared.height + 4)
 	return printer.pdf.Error()
 }

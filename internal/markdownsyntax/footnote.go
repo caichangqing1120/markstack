@@ -22,6 +22,18 @@ var (
 // ParseFootnotes extracts footnote definitions and references outside fenced code blocks and inline code spans,
 // assigning 1-based display numbers in order of first reference (falling back to definition order for unreferenced defs).
 func ParseFootnotes(source string) (refs []FootnoteItem, defs []FootnoteItem) {
+	return parseFootnotes(source, nil)
+}
+
+// FootnoteProblems reports unmatched references and duplicate definitions
+// without changing the numbering and first-definition policy used by readers.
+func FootnoteProblems(source string) []FootnoteItem {
+	var issues []FootnoteItem
+	parseFootnotes(source, &issues)
+	return issues
+}
+
+func parseFootnotes(source string, issues *[]FootnoteItem) (refs []FootnoteItem, defs []FootnoteItem) {
 	rawDefs := make(map[string]FootnoteItem)
 	var defOrder []string
 	var rawRefs []FootnoteItem
@@ -69,6 +81,8 @@ func ParseFootnotes(source string) (refs []FootnoteItem, defs []FootnoteItem) {
 					Definition: true,
 					Text:       text,
 				}
+			} else if issues != nil {
+				*issues = append(*issues, FootnoteItem{ID: id, Start: offset + m[0], End: offset + len(line), Definition: true})
 			}
 		} else {
 			codeSpans := inlineCodeRanges(line)
@@ -95,6 +109,9 @@ func ParseFootnotes(source string) (refs []FootnoteItem, defs []FootnoteItem) {
 	nextNum := 1
 	for _, ref := range rawRefs {
 		if _, ok := rawDefs[ref.ID]; !ok {
+			if issues != nil {
+				*issues = append(*issues, ref)
+			}
 			continue
 		}
 		num, ok := numbers[ref.ID]

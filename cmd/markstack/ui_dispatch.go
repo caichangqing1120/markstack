@@ -245,6 +245,7 @@ func (state *model) shutdownBackground() {
 	shutdownRuntimeServices(state)
 	state.persistence.stopDiskWatch()
 	state.panels.backlinks.scan.stop()
+	state.panels.publication.stop()
 	state.media.closeMediaManager()
 	state.imageHost.closeForm()
 	state.sync.shutdown()

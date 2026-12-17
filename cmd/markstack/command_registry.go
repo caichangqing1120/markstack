@@ -48,6 +48,7 @@ const (
 	cmdIDFileSaveAs               commandID = "file.save_as"
 	cmdIDFileExportPDF            commandID = "file.export_pdf"
 	cmdIDFilePrintPreview         commandID = "file.print_preview"
+	cmdIDPublication              commandID = "file.publication_preview"
 	cmdIDFileExportDOCX           commandID = "file.export_docx"
 	cmdIDFileManuscriptBinder     commandID = "file.manuscript_binder"
 	cmdIDFileImportCSV            commandID = "file.import_csv"
@@ -512,6 +513,13 @@ func buildCommandSpecCatalog() []commandSpec {
 		},
 
 		// Export & Publish
+		{
+			id: cmdIDPublication,
+			zh: "出版预览与检查…", en: "Publication Preview and Checks…",
+			icon: icons.FileDown, enabled: commandRegistry.canExport,
+			run:     func(r commandRegistry) { openPublication(r.state) },
+			runMenu: func(r commandRegistry) { r.state.runFileMenuEditingAction(func() { openPublication(r.state) }) },
+		},
 		{
 			id: cmdIDFilePrintPreview,
 			zh: "打印预览…", en: "Print Preview…",

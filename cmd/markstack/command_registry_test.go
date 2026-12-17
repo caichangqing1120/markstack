@@ -361,8 +361,11 @@ func TestCommandRegistryBasePaletteAndWorkspaceExportGating(t *testing.T) {
 	// Preserve existing commands alongside the new window, source encoding,
 	// backup retry, print, plain copy and paste, and selection color actions.
 	base := palCtrl.commands()
-	if len(base) != 76 {
-		t.Fatalf("base palette count = %d, want 76", len(base))
+	if len(base) != 77 {
+		t.Fatalf("base palette count = %d, want 77", len(base))
+	}
+	if item, ok := findRegistryNativeItem(menuCtrl.buildNativeMenus(), "Publication Preview and Checks…"); !ok || item.Disabled {
+		t.Fatal("publication preview should be available for a new article")
 	}
 	if _, ok := findRegistryNativeItem(menuCtrl.buildNativeMenus(), "Copy as Plain Text"); !ok {
 		t.Fatal("missing plain copy menu action")
@@ -388,6 +391,9 @@ func TestCommandRegistryBasePaletteAndWorkspaceExportGating(t *testing.T) {
 		t.Fatal("openFile(plain.txt) failed")
 	}
 	menus := menuCtrl.buildNativeMenus()
+	if item, ok := findRegistryNativeItem(menus, "Publication Preview and Checks…"); !ok || !item.Disabled {
+		t.Fatal("publication preview should be disabled for .txt")
+	}
 	expParent, ok := findRegistryNativeItem(menus, "Export")
 	if !ok || expParent.Disabled {
 		t.Fatalf("native Export parent menu should remain enabled for .txt: ok=%v disabled=%v", ok, expParent.Disabled)

@@ -34,6 +34,7 @@ func init() {
 	overlayKeyPrecedence = []overlayKeyEntry{
 		{name: "pendingConfirmation", handle: overlayDispatcher.handlePendingConfirmationKey}, // layerConfirmModal (36)
 		{name: "quickCapture", handle: overlayDispatcher.handleQuickCaptureKey},               // layerQuickCapture (34)
+		{name: "publication", handle: overlayDispatcher.handlePublicationKey},                 // layerManuscriptBinder (32)
 		{name: "manuscriptBinder", handle: overlayDispatcher.handleManuscriptBinderKey},       // layerManuscriptBinder (32)
 		{name: "vaultGraph", handle: overlayDispatcher.handleVaultGraphKey},                   // layerVaultGraph (31)
 		{name: "hoverPreview", handle: overlayDispatcher.handleHoverPreviewKey},               // layerHoverPreview (28)
@@ -537,7 +538,7 @@ func (d overlayDispatcher) modalBlocksGlobalShortcuts() bool {
 		s.panels.localHistory.open ||
 		s.sync.conflictModal.open ||
 		s.panels.presentation.open ||
-		s.panels.vaultHealth.open ||
+		s.panels.vaultHealth.open || s.panels.publication.open ||
 		s.panels.vaultGraph.open ||
 		s.panels.manuscriptBinder.open ||
 		s.panels.changeset.open ||

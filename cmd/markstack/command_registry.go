@@ -516,7 +516,7 @@ func buildCommandSpecCatalog() []commandSpec {
 		{
 			id: cmdIDPublication,
 			zh: "出版预览与检查…", en: "Publication Preview and Checks…",
-			icon: icons.FileDown, enabled: commandRegistry.canExport,
+			icon: icons.LayoutTemplate, enabled: commandRegistry.canExport,
 			run:     func(r commandRegistry) { openPublication(r.state) },
 			runMenu: func(r commandRegistry) { r.state.runFileMenuEditingAction(func() { openPublication(r.state) }) },
 		},

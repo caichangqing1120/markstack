@@ -249,9 +249,9 @@ func (h *navHistoryState) bind(d *session.Document, panel *outlinePanel) *longDo
 	view := &longDocument{editor: d.Editor, source: d.Editor.CommittedString(), revision: d.Editor.TrackEdits()}
 	_, view.marked = d.Editor.Composition()
 	saved := session.DocumentView{}
-	if prev := h.views[d]; prev != nil {
-		saved = prev.closedSnapshot()
-	} else if d.Path != "" {
+	// A new editor on a live tab has a new history owner. Only a closed
+	// document or the explicit session restore path can supply its caret.
+	if h.views[d] == nil && d.Path != "" {
 		for i, v := range h.closed {
 			if v.Path == d.Path {
 				saved = v.View

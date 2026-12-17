@@ -320,8 +320,9 @@ type renderedWrapCache struct {
 
 type renderedCaretState struct {
 	// Two source positions can share a visual caret at a closing delimiter.
-	inlineExit      int // source byte after the delimiter, or zero when inside
-	exitCaret       int // native rune offset when Right crossed the delimiter
+	inlineExit      int  // source byte after the delimiter, or zero when inside
+	exitCaret       int  // native rune offset when Right crossed the delimiter
+	exitByEnd       bool // Left after End still moves one visible grapheme
 	dragAnchor      int
 	dragAnchorX     float32
 	dragAnchorY     float32

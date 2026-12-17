@@ -111,11 +111,15 @@ func (rich *renderedEditor) moveVisualEdge(event gfx.KeyEvent) bool {
 			}
 		}
 	}
+	atEnd := rich.input.Caret() == rich.input.RuneCount() && rich.input.Selection().Start == rich.input.Selection().End
 	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), event.Modifiers&gfx.ModifierShift != 0)
 	rich.caretByte, rich.caretState.upstream, rich.caretState.fromPointer = offset, upstream, false
 	rich.linkTail.outside = false
-	if ending && event.Modifiers&gfx.ModifierShift == 0 {
+	// End first moves to the last glyph. At that position a second End
+	// crosses the closing delimiter, like Right at a formatting boundary.
+	if ending && atEnd && event.Modifiers&gfx.ModifierShift == 0 {
 		leaveTrailingFormat(rich, offset)
+		rich.caretState.exitByEnd = rich.atInlineExit()
 	}
 	rich.wrapCache.goalActive = false
 	return true

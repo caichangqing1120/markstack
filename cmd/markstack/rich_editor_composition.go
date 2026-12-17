@@ -480,6 +480,9 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 						r.Sel = editing.TextSelection(at, at)
 					}
 					applyMarkdownCommandWithSelection(state, sel, r, false)
+					if r.Err == nil && event.Kind == app.TextInsert && state.rich.active && state.rich.input != nil && state.rich.input.String() == expected {
+						checkTypedSlash(state)
+					}
 					if moveInside && r.Err == nil && state.rich.active {
 						state.rich.pair = pair
 					}
@@ -547,11 +550,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 	}
 	if event.Kind != app.TextCommandEvent || event.Command != app.TextUndo && event.Command != app.TextRedo {
 		if event.Kind == app.TextInsert && !composing {
-			val := rich.input.String()
-			sel := rich.input.Selection()
-			if sel.Start == sel.End && sel.End == rich.input.RuneCount() && (val == "/" || strings.HasSuffix(val, " /")) {
-				state.startSlashMenu(false)
-			}
+			checkTypedSlash(state)
 		}
 		state.checkWikiLinkTrigger()
 		state.aiCtrl().onEditorTypingForGhost()

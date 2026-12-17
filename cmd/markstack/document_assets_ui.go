@@ -105,12 +105,13 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		if err != nil || directory == "" {
 			return err
 		}
+		access := a.currentAccess(state)
 		picks := map[string]string{}
 		for _, r := range a.refs {
 			if isRemoteImage(r.Destination) {
 				continue
 			}
-			if _, _, err := readDocumentOrVaultAssetWithPath(state, a.document, r.Destination); err == nil {
+			if _, _, _, err := access.read(r.Destination); err == nil {
 				continue
 			}
 			decoded, err := url.PathUnescape(r.Destination)

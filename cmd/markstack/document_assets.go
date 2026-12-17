@@ -76,12 +76,8 @@ func (a *documentAssets) inspect(state *model) {
 		a.status = state.local("远程图片，包中保留网址", "Remote image; URL retained in package")
 		return
 	}
-	data, p, err := readDocumentOrVaultAssetWithPath(state, a.document, r.Destination)
+	_, p, _, err := a.currentAccess(state).read(r.Destination)
 	if err != nil {
-		a.status = assetErrorText(state, err)
-		return
-	}
-	if _, _, err := imagecodec.Decode(data); err != nil {
 		a.status = assetErrorText(state, err)
 		return
 	}
@@ -94,12 +90,28 @@ type assetAccess struct {
 	roots             []string
 }
 
-func (a *documentAssets) access(state *model) assetAccess {
-	path, saved := a.path, a.document.SavedLocation()
+func (a *documentAssets) currentAccess(state *model) assetAccess {
+	return assetAccess{state.session.Root, a.path, a.document.SavedLocation(), append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
+}
+
+func (a *documentAssets) repairAccess(state *model) assetAccess {
+	access := a.currentAccess(state)
 	if a.priorPath != "" {
-		path, saved = a.priorPath, a.priorLocation
+		access.path, access.saved = a.priorPath, a.priorLocation
 	}
-	return assetAccess{state.session.Root, path, saved, append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
+	return access
+}
+
+func (access assetAccess) read(destination string) (data []byte, resolved, ext string, err error) {
+	data, resolved, err = readDocumentImageAt(access.root, access.path, access.saved, destination, access.roots)
+	if err != nil {
+		return nil, "", "", err
+	}
+	_, format, err := imagecodec.Decode(data)
+	if err != nil {
+		return nil, "", "", err
+	}
+	return data, resolved, "." + format, nil
 }
 
 func (access assetAccess) load(from, picked string) ([]byte, string, error) {
@@ -109,12 +121,7 @@ func (access assetAccess) load(from, picked string) ([]byte, string, error) {
 	if picked != "" {
 		data, _, ext, err = readMarkdownImageAsset(picked)
 	} else {
-		data, _, err = readDocumentImageAt(access.root, access.path, access.saved, from, access.roots)
-		if err == nil {
-			var format string
-			_, format, err = imagecodec.Decode(data)
-			ext = "." + format
-		}
+		data, _, ext, err = access.read(from)
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("%s: %w", from, err)
@@ -137,15 +144,12 @@ func (a *documentAssets) prepare(state *model, picks map[string]string, all bool
 			continue
 		}
 		seen[from] = true
-		data, target, err := a.access(state).load(from, picked)
+		data, target, err := a.repairAccess(state).load(from, picked)
 		if err != nil {
 			return err
 		}
 		if from == target {
-			if a.priorPath == "" {
-				continue
-			}
-			existing, _, err := readDocumentOrVaultAssetWithPath(state, a.document, from)
+			existing, err := workspace.ReadAsset("", a.path, a.document.SavedLocation(), target)
 			if err == nil && bytes.Equal(existing, data) {
 				continue
 			}
@@ -183,7 +187,7 @@ func (a *documentAssets) apply(state *model) error {
 	}
 	links := map[string]string{}
 	for _, c := range a.changes {
-		data, target, err := a.access(state).load(c.from, c.picked)
+		data, target, err := a.repairAccess(state).load(c.from, c.picked)
 		if err != nil {
 			return err
 		}
@@ -223,6 +227,7 @@ func (a *documentAssets) apply(state *model) error {
 		}
 	}
 	state.rich.syncInactiveViewSource(a.document, a.source)
+	clearPreviewImageTargetCache(&state.media)
 	state.media.markdownBlocks = nil
 	openDocumentAssets(state)
 	return nil
@@ -240,7 +245,7 @@ func (a *documentAssets) bundleWork(state *model, target string) (func(context.C
 		return nil, err
 	}
 	snapshot := workspace.Snapshot{Bytes: raw, Text: a.source, BOM: a.document.HasBOM(), Encoding: a.document.Encoding()}
-	access := a.access(state)
+	access := a.currentAccess(state)
 	return func(ctx context.Context) ([]byte, error) {
 		files := map[string][]byte{}
 		links := map[string]string{}

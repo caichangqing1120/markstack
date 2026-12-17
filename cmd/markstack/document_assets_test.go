@@ -3,8 +3,10 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -257,5 +259,118 @@ func TestExperienceAssetRepairSaveAsCopiesOriginals(t *testing.T) {
 	got, err = os.ReadFile(filepath.Join(filepath.Dir(oldPath), "photo.png"))
 	if err != nil || !bytes.Equal(got, img) {
 		t.Fatal("source image changed")
+	}
+}
+
+func TestExperienceAssetRepairRestoresMissingHash(t *testing.T) {
+	state, _, path, img := imageHostPasteFixture(t)
+	doc := state.session.Current()
+	name := localImageAssetPath(img, ".png")
+	other := filepath.Join(t.TempDir(), "original.png")
+	if err := os.WriteFile(other, img, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.EditRange(0, 0, "![missing]("+name+")"); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.session.Save(state.session.Active, ""); err != nil {
+		t.Fatal(err)
+	}
+	before := doc.Text()
+	if _, ok := previewImageBitmap(state, doc, name); ok {
+		t.Fatal("expected missing preview")
+	}
+	openDocumentAssets(state)
+	a := state.media.manager.documentAssets
+	if err := a.prepare(state, map[string]string{name: other}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), name)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("wrote before confirmation")
+	}
+	if err := a.apply(state); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Dirty() || doc.Text() != before {
+		t.Fatal("restoring bytes changed document")
+	}
+	if _, ok := previewImageBitmap(state, doc, name); !ok {
+		t.Fatal("negative preview cache survived repair")
+	}
+}
+
+func TestExperienceAssetBundleSaveAsUsesCurrentImage(t *testing.T) {
+	state, _, path, oldImg := imageHostPasteFixture(t)
+	d := state.session.Current()
+	newImg := imagePNG(t, 4, 3)
+	target := filepath.Join(t.TempDir(), "new.md")
+	for name, data := range map[string][]byte{filepath.Join(filepath.Dir(path), "pic.png"): oldImg, filepath.Join(filepath.Dir(target), "pic.png"): newImg} {
+		if err := os.WriteFile(name, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.EditRange(0, 0, "![current](pic.png)"); err != nil {
+		t.Fatal(err)
+	}
+	state.saveActiveWithPicker(true, func(app.SaveFileOptions) (string, error) { return target, nil })
+	a := state.media.manager.documentAssets
+	if a == nil {
+		t.Fatal("expected image panel after Save As")
+	}
+	bitmap, ok := previewImageBitmap(state, d, "pic.png")
+	if !ok || bitmap.Width != 4 {
+		t.Fatal("preview does not show new article image")
+	}
+	work, err := a.bundleWork(state, filepath.Join(t.TempDir(), "article.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := work(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := fs.ReadFile(archive, localImageAssetPath(newImg, ".png"))
+	if err != nil || !bytes.Equal(image, newImg) {
+		t.Fatal("bundle does not match current preview", err)
+	}
+}
+
+func TestExperienceAssetRepairReconnectCorruptImage(t *testing.T) {
+	state, driver, path, img := imageHostPasteFixture(t)
+	d := state.session.Current()
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "photo.png"), []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.EditRange(0, 0, "![图](photo.png)"); err != nil {
+		t.Fatal(err)
+	}
+	before := d.Text()
+	picked := t.TempDir()
+	if err := os.WriteFile(filepath.Join(picked, "photo.png"), img, 0600); err != nil {
+		t.Fatal(err)
+	}
+	openDocumentAssets(state)
+	a := state.media.manager.documentAssets
+	if a.resolved != "" {
+		t.Fatal("corrupt image passed inspection")
+	}
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.QueueOpenDirectory(picked, nil); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, assetControls.At(10))
+	if len(a.changes) != 1 || d.Text() != before {
+		t.Fatalf("no replacement preview: %s", a.status)
+	}
+	clickID(t, driver, assetControls.At(4))
+	if !strings.Contains(d.Text(), localImageAssetPath(img, ".png")) || !d.Editor.Undo() || d.Text() != before {
+		t.Fatal("reconnect or Undo failed")
 	}
 }

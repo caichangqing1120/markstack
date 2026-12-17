@@ -26,15 +26,20 @@ func (conflict *ConflictError) Error() string {
 	return "shortcut conflicts with " + conflict.With.ID()
 }
 
+// override is one user binding. chord is the stored form: its primary
+// modifier is symPrimary, and Control or Command written literally stay
+// literal, so a file synchronized between platforms keeps what was recorded.
 type override struct {
 	set   bool
 	chord keymap.Chord
 }
 
-// Overrides is a comparable, sparse set of user bindings. Its zero value uses
-// all built-in shortcuts.
+// Overrides is a comparable, sparse set of user bindings together with the
+// style they apply on top of. Its zero value uses the default style and all
+// built-in shortcuts.
 type Overrides struct {
 	entries [actionCount]override
+	style   Style
 }
 
 func Normalize(chord keymap.Chord) keymap.Chord {
@@ -51,6 +56,7 @@ func Normalize(chord keymap.Chord) keymap.Chord {
 	return chord
 }
 
+// IsZero reports that there are no user bindings; the style is stored apart.
 func (bindings Overrides) IsZero() bool {
 	for _, entry := range bindings.entries {
 		if entry.set || entry.chord != (keymap.Chord{}) {
@@ -60,55 +66,33 @@ func (bindings Overrides) IsZero() bool {
 	return true
 }
 
+// WithStyle returns the same user bindings applied on top of another style.
+func (bindings Overrides) WithStyle(style Style) Overrides {
+	if style >= styleCount {
+		style = StyleDefault
+	}
+	bindings.style = style
+	return bindings
+}
+
+func (bindings Overrides) Style() Style { return bindings.style }
+
+// Cleared removes every user binding and keeps the style.
+func (bindings Overrides) Cleared() Overrides { return Overrides{style: bindings.style} }
+
+// Chords is what the action responds to on this platform now.
 func (bindings Overrides) Chords(action Action) []keymap.Chord {
 	if action == None || action >= actionCount {
 		return nil
 	}
-	if entry := bindings.entries[action]; entry.set {
-		if entry.chord == (keymap.Chord{}) {
-			return nil
-		}
-		return []keymap.Chord{entry.chord}
-	}
-	var result []keymap.Chord
-	for _, chord := range definitions[action].defaults {
-		if chord != (keymap.Chord{}) && !bindings.defaultShadowed(action, Normalize(chord)) {
-			result = append(result, chord)
-		}
-	}
-	return result
+	return bindings.table(current).chords[action]
 }
 
 func (bindings Overrides) matchesChord(action Action, chord keymap.Chord) bool {
 	if action == None || action >= actionCount {
 		return false
 	}
-	if entry := bindings.entries[action]; entry.set {
-		return entry.chord != (keymap.Chord{}) && entry.chord == chord
-	}
-	for _, defaultChord := range definitions[action].defaults {
-		if defaultChord != (keymap.Chord{}) && Normalize(defaultChord) == chord && !bindings.defaultShadowed(action, chord) {
-			return true
-		}
-	}
-	return false
-}
-
-// New default chords yield to saved overrides from older versions.
-func overridableDefault(action Action) bool {
-	return action == PastePlain || action == CopyPlain || action == InterfaceReset || action == FontReset
-}
-
-func (bindings Overrides) defaultShadowed(action Action, chord keymap.Chord) bool {
-	if !overridableDefault(action) || bindings.entries[action].set {
-		return false
-	}
-	for other := Action(1); other < actionCount; other++ {
-		if entry := bindings.entries[other]; other != action && entry.set && entry.chord == chord {
-			return true
-		}
-	}
-	return false
+	return containsChord(bindings.table(current).chords[action], chord)
 }
 
 func eventChord(event gfx.KeyEvent) (keymap.Chord, bool) {
@@ -151,12 +135,18 @@ func (bindings Overrides) Resolve(event gfx.KeyEvent, context Context) Action {
 	if !ok {
 		return None
 	}
+	return bindings.ResolveChord(chord, context)
+}
+
+// ResolveChord is Resolve for a chord that is already normalized.
+func (bindings Overrides) ResolveChord(chord keymap.Chord, context Context) Action {
+	effective := bindings.table(current)
 	for _, priority := range [...]scope{scopeTable, scopeCode, scopeHTML, scopeSource, scopeRich, scopeList, scopeGlobal, scopeMarkdown} {
 		if !available(priority, context) {
 			continue
 		}
 		for action := Action(1); action < actionCount; action++ {
-			if definitions[action].scope == priority && bindings.matchesChord(action, chord) {
+			if definitions[action].scope == priority && containsChord(effective.chords[action], chord) {
 				return action
 			}
 		}
@@ -164,120 +154,116 @@ func (bindings Overrides) Resolve(event gfx.KeyEvent, context Context) Action {
 	return None
 }
 
-func defaultMatches(action Action, chord keymap.Chord) bool {
-	for _, original := range definitions[action].defaults {
-		if original != (keymap.Chord{}) && Normalize(original) == chord {
+// storageShared is the fixed list of stored chords that two user bindings
+// may both hold; it is the list every earlier version accepted. The style
+// entries of sharedChords are deliberately not part of it.
+func storageShared(chord keymap.Chord, first, second Action) bool {
+	for _, entry := range sharedChords {
+		if entry.only == StyleDefault && Normalize(entry.chord) == chord && containsAction(entry.actions, first) && containsAction(entry.actions, second) {
 			return true
 		}
 	}
 	return false
 }
 
-func allowed(chord keymap.Chord) error {
-	if !chord.Valid() || chord == (keymap.Chord{}) {
-		return ErrInvalidChord
-	}
-	modifiers := chord.Modifiers
-	primary := keymap.Primary
-	if chord.Key == gfx.KeyEscape || chord.Key == gfx.KeyTab || chord.Key == gfx.KeyEnter {
-		if chord.Key == gfx.KeyEscape || modifiers&(gfx.ModifierControl|gfx.ModifierMeta|gfx.ModifierAlt) == 0 {
-			return ErrReservedChord
+// usableSomewhere reports that a stored chord can be pressed and is not
+// reserved on at least one platform, so a file is valid or invalid the same
+// way on every platform.
+func usableSomewhere(action Action, chord keymap.Chord) bool {
+	for _, platform := range [...]Platform{PlatformOther, PlatformDarwin} {
+		if resolved, ok := resolve(platform, chord); ok && permitted(platform, action, Normalize(resolved)) {
+			return true
 		}
 	}
-	if chord.Char != 0 && modifiers&(gfx.ModifierControl|gfx.ModifierMeta|gfx.ModifierAlt) == 0 {
-		return ErrReservedChord
-	}
-	if modifiers == primary || modifiers == primary|gfx.ModifierShift {
-		switch chord.Char {
-		case 'a', 'c', 'v', 'x', 'z', 'y':
-			return ErrReservedChord
-		}
-	}
-	if modifiers == primary {
-		switch chord.Char {
-		case 'q', 'w', 'h', 'm', ' ':
-			return ErrReservedChord
-		}
-	}
-	if chord.Char == ' ' && (modifiers == gfx.ModifierAlt || modifiers == gfx.ModifierControl ||
-		modifiers == gfx.ModifierControl|gfx.ModifierShift) {
-		return ErrReservedChord
-	}
-	if chord.Key == gfx.KeyTab && modifiers&(gfx.ModifierAlt|gfx.ModifierMeta) != 0 || chord.Key == gfx.KeyF4 && modifiers == gfx.ModifierAlt {
-		return ErrReservedChord
-	}
-	if chord.Key == gfx.KeyDelete && modifiers == gfx.ModifierControl|gfx.ModifierAlt {
-		return ErrReservedChord
-	}
-	if keymap.Primary != gfx.ModifierMeta && modifiers&gfx.ModifierMeta != 0 {
-		return ErrReservedChord
-	}
-	if keymap.Primary == gfx.ModifierMeta && modifiers == primary|gfx.ModifierShift {
-		switch chord.Char {
-		case '3', '4', '5', 'q':
-			return ErrReservedChord
-		}
-	}
-	if keymap.Primary == gfx.ModifierMeta {
-		if modifiers == primary|gfx.ModifierControl && (chord.Char == 'q' || chord.Char == 'f' || chord.Char == ' ') || modifiers == primary|gfx.ModifierAlt && chord.Char == ' ' {
-			return ErrReservedChord
-		}
-	}
-	return nil
+	return false
 }
 
+// Validate is the storage check. It does not depend on the platform or the
+// style: each binding is written in canonical form and usable on some
+// platform, and no two bindings store the same chord outside the fixed
+// shared list.
 func (bindings Overrides) Validate() error {
-	if bindings.entries[None] != (override{}) {
+	if bindings.entries[None] != (override{}) || bindings.style >= styleCount {
 		return ErrUnknownAction
 	}
 	seen := make(map[keymap.Chord]Action)
 	for action := Action(1); action < actionCount; action++ {
 		entry := bindings.entries[action]
-		if !entry.set && entry.chord != (keymap.Chord{}) {
-			return ErrInvalidChord
-		}
-		if entry.set && entry.chord != (keymap.Chord{}) {
-			if entry.chord != Normalize(entry.chord) {
+		if !entry.set {
+			if entry.chord != (keymap.Chord{}) {
 				return ErrInvalidChord
 			}
-			if err := allowed(entry.chord); err != nil && !defaultMatches(action, entry.chord) && !defaultMatches(PastePlain, entry.chord) {
-				return err
-			}
+			continue
 		}
-		for _, chord := range bindings.Chords(action) {
-			chord = Normalize(chord)
-			if owner, exists := seen[chord]; exists && owner != action {
-				if !defaultMatches(owner, chord) || !defaultMatches(action, chord) {
-					return &ConflictError{With: owner}
-				}
-			} else {
-				seen[chord] = action
-			}
+		if entry.chord == (keymap.Chord{}) {
+			continue
 		}
+		if entry.chord != Normalize(entry.chord) || !bare(entry.chord).Valid() || entry.chord.Modifiers&^(symPrimary|gfx.ModifierShift|gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierMeta) != 0 {
+			return ErrInvalidChord
+		}
+		if !usableSomewhere(action, entry.chord) {
+			return ErrReservedChord
+		}
+		if owner, exists := seen[entry.chord]; exists {
+			if !storageShared(entry.chord, owner, action) {
+				return &ConflictError{With: owner}
+			}
+			continue
+		}
+		seen[entry.chord] = action
 	}
 	return nil
 }
 
+// Bind records a chord pressed on this platform for the action. The chord is
+// checked against the reserved keys first, then against the other user
+// bindings and every key the other actions respond to now. Only the
+// inherited keys of the four yielding actions may be taken over.
 func (bindings Overrides) Bind(action Action, chord keymap.Chord) (Overrides, error) {
 	if action == None || action >= actionCount {
 		return bindings, ErrUnknownAction
 	}
 	chord = Normalize(chord)
-	if err := allowed(chord); err != nil && !defaultMatches(action, chord) && !defaultMatches(PastePlain, chord) {
-		return bindings, err
+	if !permitted(current, action, chord) {
+		if err := allowedFor(current, chord); err != nil {
+			return bindings, err
+		}
+		return bindings, ErrReservedChord
 	}
+	before := bindings.table(current)
 	for other := Action(1); other < actionCount; other++ {
-		if other != action && bindings.matchesChord(other, chord) {
+		if other == action {
+			continue
+		}
+		if before.state[other] == entryActive && before.chords[other][0] == chord {
+			// Two user bindings share a chord only on the fixed list that
+			// storage accepts; style-only sharing covers inherited keys.
+			if !storageShared(symbolic(current, chord), action, other) {
+				return bindings, &ConflictError{With: other}
+			}
+			continue
+		}
+		if containsChord(before.chords[other], chord) {
 			if overridableDefault(other) && !bindings.entries[other].set {
 				continue
 			}
-			if !defaultMatches(action, chord) || !defaultMatches(other, chord) {
+			if !shared(current, bindings.style, true, chord, action, other) {
 				return bindings, &ConflictError{With: other}
 			}
 		}
 	}
-	bindings.entries[action] = override{set: true, chord: chord}
-	return bindings, nil
+	next := bindings
+	next.entries[action] = override{set: true, chord: symbolic(current, chord)}
+	if err := next.Validate(); err != nil {
+		return bindings, err
+	}
+	return next, nil
+}
+
+// overridableDefault names the actions whose inherited keys a new recording
+// may take without a conflict, as earlier versions allowed.
+func overridableDefault(action Action) bool {
+	return action == PastePlain || action == CopyPlain || action == InterfaceReset || action == FontReset
 }
 
 func (bindings Overrides) Disable(action Action) (Overrides, error) {
@@ -295,12 +281,30 @@ func (bindings Overrides) Reset(action Action) Overrides {
 	return bindings
 }
 
+// ResetConflict reports the user binding that would hold one of the action's
+// style keys after the reset, counting bindings that only become usable here
+// because of the reset. ok is false when the reset is safe.
+func (bindings Overrides) ResetConflict(action Action) (with Action, ok bool) {
+	if action == None || action >= actionCount {
+		return None, false
+	}
+	candidate := bindings.Reset(action)
+	effective := candidate.table(current)
+	for _, chord := range base(candidate.style, current).chords[action] {
+		for _, occupation := range effective.occupied[action] {
+			if occupation.Chord == chord {
+				return occupation.By, true
+			}
+		}
+	}
+	return None, false
+}
+
 func savedChord(chord keymap.Chord) string {
 	modifiers := chord.Modifiers
 	parts := make([]string, 0, 5)
-	if modifiers&keymap.Primary != 0 {
+	if modifiers&symPrimary != 0 {
 		parts = append(parts, "primary")
-		modifiers &^= keymap.Primary
 	}
 	if modifiers&gfx.ModifierControl != 0 {
 		parts = append(parts, "ctrl")
@@ -314,28 +318,36 @@ func savedChord(chord keymap.Chord) string {
 	if modifiers&gfx.ModifierShift != 0 {
 		parts = append(parts, "shift")
 	}
-	name := chord.Name()
+	name := bare(chord).Name()
 	if name == "+" {
 		name = "plus"
 	}
 	return strings.Join(append(parts, name), "+")
 }
 
+// SavedChord is the stored text of a user binding, for display of a binding
+// that cannot be used on this platform.
+func SavedChord(chord keymap.Chord) string { return savedChord(chord) }
+
 func parseSavedChord(saved string) (keymap.Chord, error) {
 	parts := strings.Split(saved, "+")
 	if len(parts) == 1 {
 		chord, ok := keymap.Parse(0, saved)
-		if !ok || chord.Key < gfx.KeyF1 || chord.Key > gfx.KeyF12 || allowed(chord) != nil {
+		if !ok || chord.Key < gfx.KeyF1 || chord.Key > gfx.KeyF12 {
 			return keymap.Chord{}, ErrInvalidChord
 		}
 		return chord, nil
 	}
-	var modifiers gfx.Modifiers
+	var modifiers, symbolicPrimary gfx.Modifiers
 	for _, part := range parts[:len(parts)-1] {
 		var modifier gfx.Modifiers
 		switch part {
 		case "primary":
-			modifier = keymap.Primary
+			if symbolicPrimary != 0 {
+				return keymap.Chord{}, ErrInvalidChord
+			}
+			symbolicPrimary = symPrimary
+			continue
 		case "ctrl":
 			modifier = gfx.ModifierControl
 		case "meta":
@@ -360,7 +372,9 @@ func parseSavedChord(saved string) (keymap.Chord, error) {
 	if !ok {
 		return keymap.Chord{}, ErrInvalidChord
 	}
-	return Normalize(chord), nil
+	chord = Normalize(chord)
+	chord.Modifiers |= symbolicPrimary
+	return chord, nil
 }
 
 func (bindings Overrides) MarshalJSON() ([]byte, error) {
@@ -380,6 +394,9 @@ func (bindings Overrides) MarshalJSON() ([]byte, error) {
 	return json.Marshal(values)
 }
 
+// UnmarshalJSON reads the stored bindings and runs only the storage check.
+// It keeps the current style, so the order of the preference fields does not
+// matter.
 func (bindings *Overrides) UnmarshalJSON(data []byte) error {
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 || data[0] != '{' {
@@ -390,7 +407,7 @@ func (bindings *Overrides) UnmarshalJSON(data []byte) error {
 	if err != nil || opening != json.Delim('{') {
 		return ErrInvalidChord
 	}
-	var next Overrides
+	next := Overrides{style: bindings.style}
 	seen := make(map[string]bool)
 	for decoder.More() {
 		token, err := decoder.Token()

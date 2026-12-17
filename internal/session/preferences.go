@@ -113,7 +113,29 @@ type Preferences struct {
 	Labs                     LabsFlags             `json:"labs,omitzero"`
 	WritingGoalWords         int                   `json:"writingGoalWords,omitempty"`
 	Shortcuts                keybindings.Overrides `json:"shortcuts,omitzero"`
+	// ShortcutStyle names the shortcut style under the user's own bindings.
+	// The default style is not written. A name from a newer version is kept
+	// and written back, and the shortcuts use the default style meanwhile.
+	ShortcutStyle string `json:"shortcutStyle,omitempty"`
 }
+
+// WithShortcutStyle sets the stored style name and the style the shortcuts
+// are computed with.
+func (state Preferences) WithShortcutStyle(name string) Preferences {
+	state.ShortcutStyle = name
+	return state.syncShortcutStyle()
+}
+
+// syncShortcutStyle makes Shortcuts follow ShortcutStyle. The two fields are
+// decoded separately, so the order of the JSON fields does not matter.
+func (state Preferences) syncShortcutStyle() Preferences {
+	style, _ := keybindings.ParseStyle(state.ShortcutStyle)
+	state.Shortcuts = state.Shortcuts.WithStyle(style)
+	return state
+}
+
+// Normalized applies the same in-memory normalization Load does.
+func (state Preferences) Normalized() Preferences { return normalizePreferences(state) }
 
 func DefaultPreferences() Preferences {
 	return Preferences{
@@ -153,6 +175,7 @@ func (state Preferences) NewlineForNewFiles() string {
 }
 
 func normalizePreferences(state Preferences) Preferences {
+	state = state.syncShortcutStyle()
 	if state.AIGhostText {
 		state.Labs.GhostText = true
 		state.AIGhostText = false
@@ -393,7 +416,22 @@ func validPreferences(state Preferences) bool {
 		(state.ExportTheme == "" || state.ExportTheme == "publication" || state.ExportTheme == "reading") &&
 		(state.WikiLinkStyle == "" || state.WikiLinkStyle == "markdown" || state.WikiLinkStyle == "wikilink") &&
 		(state.WritingGoalWords >= 0 && state.WritingGoalWords <= 1000000) &&
+		validShortcutStyleName(state.ShortcutStyle) &&
 		state.Shortcuts.Validate() == nil
+}
+
+// validShortcutStyleName accepts known names and a plain name a newer
+// version may write; it rejects text that could not be a style name.
+func validShortcutStyleName(name string) bool {
+	if len(name) > 32 {
+		return false
+	}
+	for _, char := range name {
+		if !(char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '-' || char == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 func privateSessionMode(mode os.FileMode) bool {

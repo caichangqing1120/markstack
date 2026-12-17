@@ -222,7 +222,6 @@ func TestOverridesJSONIsSparseValidatedAndComparable(t *testing.T) {
 		`{"format.bold":"primary+alt+k","format.bold":""}`,
 		`{"format.bold":"b"}`,
 		`{"format.bold":"primary+c"}`,
-		`{"format.bold":"primary+i"}`,
 		`{"format.bold":"primary+alt+k","format.italic":"primary+alt+k"}`,
 		`{"format.bold":null}`,
 	} {
@@ -230,6 +229,19 @@ func TestOverridesJSONIsSparseValidatedAndComparable(t *testing.T) {
 		if err := json.Unmarshal([]byte(bad), &decoded); err == nil || decoded != before {
 			t.Errorf("invalid overrides %s changed state or were accepted: %+v, %v", bad, decoded, err)
 		}
+	}
+	// A binding that takes another action's inherited key loads: switching
+	// styles changes which keys are inherited, so the inherited key yields.
+	var occupying Overrides
+	if err := json.Unmarshal([]byte(`{"format.bold":"primary+i"}`), &occupying); err != nil {
+		t.Fatalf("binding over an inherited key was rejected: %v", err)
+	}
+	italic := shortcut("i", keymap.Primary)
+	if occupying.Resolve(italic, ContextMarkdown) != FormatBold || len(occupying.Chords(FormatItalic)) != 0 {
+		t.Fatalf("italic kept the occupied key: %v", occupying.Chords(FormatItalic))
+	}
+	if occupied := occupying.Occupied(FormatItalic); len(occupied) != 1 || occupied[0].By != FormatBold || occupying.ConflictCount() != 1 {
+		t.Fatalf("occupied italic key is not reported: %+v", occupied)
 	}
 }
 
@@ -263,7 +275,7 @@ func TestActionIDsAreStableAndUnique(t *testing.T) {
 			t.Fatalf("incomplete action %s metadata", action.ID())
 		}
 	}
-	for _, id := range []string{"palette.files", "file.save", "format.bold", "table.column_left", "code.exit", "view.format_bar"} {
+	for _, id := range []string{"palette.files", "file.save", "format.bold", "table.column_left", "code.exit", "view.format_bar", "format.table"} {
 		if !seen[id] {
 			t.Errorf("missing stable ID %s", id)
 		}

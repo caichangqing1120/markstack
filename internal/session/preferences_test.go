@@ -252,7 +252,7 @@ func TestPreferencesShortcutsAreSparseComparableAndKeepLegacySettings(t *testing
 	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatal(err)
 	}
-	raw["shortcuts"] = json.RawMessage(`{"format.bold":"primary+i"}`)
+	raw["shortcuts"] = json.RawMessage(`{"format.bold":"primary+alt+k","format.italic":"primary+alt+k"}`)
 	corrupt, err := json.Marshal(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -643,5 +643,152 @@ func TestPreferencesStoreRejectsParentSwappedBeforeOpen(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
 		t.Fatalf("outside directory changed: %v, %v", entries, err)
+	}
+}
+
+func TestPreferencesShortcutStyleRoundTripsAndKeepsUserBindings(t *testing.T) {
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	prefs := DefaultPreferences().WithShortcutStyle("typora")
+	highlight := keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierAlt, Char: 'k'}
+	var err error
+	prefs.Shortcuts, err = prefs.Shortcuts.Bind(keybindings.FormatHighlight, highlight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(prefs); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load()
+	if err != nil || loaded.ShortcutStyle != "typora" || loaded.Shortcuts.Style() != keybindings.StyleTypora || loaded.Shortcuts != prefs.Shortcuts {
+		t.Fatalf("style did not reload: %+v, %v", loaded.ShortcutStyle, err)
+	}
+	back := loaded.WithShortcutStyle("")
+	if err := store.Save(back); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(store.Path)
+	if bytes.Contains(data, []byte("shortcutStyle")) || bytes.Contains(data, []byte(`""`)) && bytes.Contains(data, []byte(`"format.italic"`)) {
+		t.Fatalf("default style or yields were written: %s", data)
+	}
+	again, err := store.Load()
+	if err != nil || again.Shortcuts.Style() != keybindings.StyleDefault || again.Shortcuts.Resolve(gfx.KeyEvent{Text: "k", Modifiers: highlight.Modifiers}, keybindings.ContextMarkdown) != keybindings.FormatHighlight {
+		t.Fatalf("switching back lost the user binding: %v", err)
+	}
+}
+
+func TestPreferencesShortcutFieldOrderAndUnknownStyle(t *testing.T) {
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	if err := store.Save(DefaultPreferences()); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(store.Path)
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.TrimSuffix(strings.TrimSpace(string(data)), "}")
+	before := body + `,"shortcutStyle":"vscode","shortcuts":{"format.bold":"primary+alt+k"}}`
+	after := body + `,"shortcuts":{"format.bold":"primary+alt+k"},"shortcutStyle":"vscode"}`
+	var results []Preferences
+	for _, sample := range []string{before, after} {
+		if err := os.WriteFile(store.Path, []byte(sample), 0600); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := store.Load()
+		if err != nil {
+			t.Fatalf("field order broke loading: %v", err)
+		}
+		results = append(results, loaded)
+	}
+	if results[0] != results[1] || results[0].Shortcuts.Style() != keybindings.StyleVSCode {
+		t.Fatal("field order changed the loaded shortcuts")
+	}
+	future := body + `,"shortcutStyle":"obsidian"}`
+	if err := os.WriteFile(store.Path, []byte(future), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load()
+	if err != nil || loaded.ShortcutStyle != "obsidian" || loaded.Shortcuts.Style() != keybindings.StyleDefault {
+		t.Fatalf("unknown style = %q, %v", loaded.ShortcutStyle, err)
+	}
+	loaded.Dark = !loaded.Dark
+	if err := store.Save(loaded); err != nil {
+		t.Fatal(err)
+	}
+	written, _ := os.ReadFile(store.Path)
+	if !bytes.Contains(written, []byte(`"shortcutStyle":"obsidian"`)) {
+		t.Fatalf("unknown style was not written back: %s", written)
+	}
+}
+
+func TestPreferencesLegacyFileStabilizesAfterSecondSave(t *testing.T) {
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	legacy := `{"version":1,"sourceSize":16,"readingSize":16,"lineSpacing":"standard","editorWidth":"standard","readingTheme":"standard","language":"system","uiTextSize":"medium","tableAutoWidth":true,"codeTabSize":4,"autoCheckUpdates":false,"pdf_header":false,"pdf_footer":false,"pdf_preset":"standard","shortcuts":{"format.highlight":"primary+shift+h"}}`
+	if err := os.MkdirAll(filepath.Dir(store.Path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.Path, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.Load()
+	if err != nil {
+		t.Fatalf("legacy file did not load: %v", err)
+	}
+	chord := gfx.KeyEvent{Text: "h", Modifiers: keymap.Primary | gfx.ModifierShift}
+	if first.Shortcuts.Resolve(chord, keybindings.ContextMarkdown) != keybindings.FormatHighlight || first.Shortcuts.Resolve(chord, keybindings.ContextTable) != keybindings.TableColumnLeft {
+		t.Fatal("the shared legacy key lost an owner")
+	}
+	if err := store.Save(first); err != nil {
+		t.Fatal(err)
+	}
+	once, _ := os.ReadFile(store.Path)
+	second, err := store.Load()
+	if err != nil || second != first {
+		t.Fatalf("first save changed meaning: %v", err)
+	}
+	if err := store.Save(second); err != nil {
+		t.Fatal(err)
+	}
+	twice, _ := os.ReadFile(store.Path)
+	if !bytes.Equal(once, twice) {
+		t.Fatalf("second save changed bytes:\n%s\n%s", once, twice)
+	}
+}
+
+// The Typora-only Primary+Enter sharing applies to inherited keys; storage
+// keeps the fixed shared list after a style switch and reload.
+func TestPreferencesStyleSharedKeyReloadsWithFixedStorageList(t *testing.T) {
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	prefs := DefaultPreferences().WithShortcutStyle("typora")
+	enter := keymap.Chord{Modifiers: keymap.Primary, Key: gfx.KeyEnter}
+	var err error
+	prefs.Shortcuts, err = prefs.Shortcuts.Bind(keybindings.TableRowBelow, enter)
+	if err != nil {
+		t.Fatalf("recording the style-shared key failed: %v", err)
+	}
+	if _, err := prefs.Shortcuts.Bind(keybindings.CodeExit, enter); err == nil {
+		t.Fatal("a second stored binding on the style-shared key was accepted")
+	}
+	if err := store.Save(prefs); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load()
+	if err != nil || loaded != prefs {
+		t.Fatalf("style-shared binding did not reload: %v", err)
+	}
+	event := gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: keymap.Primary}
+	if loaded.Shortcuts.Resolve(event, keybindings.ContextTable) != keybindings.TableRowBelow || loaded.Shortcuts.Resolve(event, keybindings.ContextCode) != keybindings.CodeExit {
+		t.Fatal("reloaded Typora shared key lost an owner")
+	}
+	data, _ := os.ReadFile(store.Path)
+	var raw map[string]json.RawMessage
+	_ = json.Unmarshal(data, &raw)
+	raw["shortcuts"] = json.RawMessage(`{"table.row_below":"primary+enter","code.exit":"primary+enter"}`)
+	both, _ := json.Marshal(raw)
+	if err := os.WriteFile(store.Path, both, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Load(); !errors.Is(err, ErrCorruptPreferences) {
+		t.Fatalf("two stored bindings on the style-shared key loaded: %v", err)
 	}
 }

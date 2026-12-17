@@ -133,10 +133,13 @@ func TestFormatCommandActionIncludesSaveAndExcludesNativeHistory(t *testing.T) {
 	for _, sample := range []struct {
 		command formatCommand
 		want    keybindings.Action
-	}{{cmdBold, keybindings.FormatBold}, {cmdHeading3, keybindings.FormatHeading3}, {cmdCodeBlock, keybindings.FormatCodeBlock}, {cmdSave, keybindings.FileSave}, {cmdUndo, keybindings.None}, {cmdRedo, keybindings.None}, {cmdTable, keybindings.None}} {
+	}{{cmdBold, keybindings.FormatBold}, {cmdHeading3, keybindings.FormatHeading3}, {cmdCodeBlock, keybindings.FormatCodeBlock}, {cmdSave, keybindings.FileSave}, {cmdUndo, keybindings.None}, {cmdRedo, keybindings.None}, {cmdTable, keybindings.FormatTable}} {
 		if got := formatCommandAction(sample.command); got != sample.want {
 			t.Errorf("format command %v maps to %s, want %s", sample.command, got.ID(), sample.want.ID())
 		}
+	}
+	if command, ok := formatCommandForAction(keybindings.FormatTable); !ok || command != cmdTable {
+		t.Fatalf("insert table action maps back to %v, %v", command, ok)
 	}
 }
 

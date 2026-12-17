@@ -361,8 +361,22 @@ func TestCommandRegistryBasePaletteAndWorkspaceExportGating(t *testing.T) {
 	// Preserve existing commands alongside the new window, source encoding,
 	// backup retry, print, plain copy and paste, and selection color actions.
 	base := palCtrl.commands()
-	if len(base) != 76 {
-		t.Fatalf("base palette count = %d, want 76", len(base))
+	if len(base) != 79 {
+		t.Fatalf("base palette count = %d, want 79", len(base))
+	}
+	styleCommands := map[string]bool{}
+	for _, entry := range base {
+		if strings.HasPrefix(entry.en, "Shortcut Style: ") {
+			styleCommands[entry.en] = true
+		}
+		if entry.en == "Insert Table (3×3)" || entry.en == "Insert Table" {
+			t.Fatalf("this version keeps insert table out of the palette: %+v", entry.en)
+		}
+	}
+	for _, name := range []string{"Shortcut Style: MarkStack Default", "Shortcut Style: Typora", "Shortcut Style: VS Code"} {
+		if !styleCommands[name] {
+			t.Errorf("palette is missing %q", name)
+		}
 	}
 	if _, ok := findRegistryNativeItem(menuCtrl.buildNativeMenus(), "Copy as Plain Text"); !ok {
 		t.Fatal("missing plain copy menu action")

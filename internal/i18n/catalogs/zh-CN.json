@@ -2120,5 +2120,16 @@
   "ui.zoom.interface.decrease": "减小界面字号",
   "ui.zoom.interface.increase": "增大界面字号",
   "ui.zoom.interface.reset": "重置界面字号",
-  "ui.zoom.interface.size": "界面字号 %dpx"
+  "ui.zoom.interface.size": "界面字号 %dpx",
+  "writing.dictionary.template": "# 术语词典\n\n# 每行填写：原词 => 推荐词\n# 示例：Github => GitHub\n",
+  "writing.dictionary.invalid": "术语词典第 %d 行无效",
+  "writing.proof.none": "未发现术语或标点问题",
+  "writing.proof.suggest": "校对建议：%s → %s",
+  "writing.paste.safe": "粘贴并保留安全格式",
+  "writing.paste.match": "粘贴并匹配正文排版",
+  "writing.sentence.on": "启用句级专注",
+  "writing.sentence.off": "关闭句级专注",
+  "writing.proof.next": "定位下一处术语或标点问题",
+  "writing.proof.apply": "替换当前校对建议",
+  "writing.dictionary.edit": "编辑本地术语词典"
 }

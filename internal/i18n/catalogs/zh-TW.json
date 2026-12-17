@@ -2120,5 +2120,16 @@
   "ui.zoom.interface.decrease": "減小介面字級",
   "ui.zoom.interface.increase": "增大介面字級",
   "ui.zoom.interface.reset": "重設介面字級",
-  "ui.zoom.interface.size": "介面字級 %dpx"
+  "ui.zoom.interface.size": "介面字級 %dpx",
+  "writing.dictionary.template": "# 術語詞典\n\n# 每行填寫：原詞 => 建議詞\n# 範例：Github => GitHub\n",
+  "writing.dictionary.invalid": "術語詞典第 %d 行無效",
+  "writing.proof.none": "未發現術語或標點問題",
+  "writing.proof.suggest": "校對建議：%s → %s",
+  "writing.paste.safe": "貼上並保留安全格式",
+  "writing.paste.match": "貼上並符合正文排版",
+  "writing.sentence.on": "啟用單句專注",
+  "writing.sentence.off": "關閉單句專注",
+  "writing.proof.next": "定位下一處術語或標點問題",
+  "writing.proof.apply": "套用目前的校對建議",
+  "writing.dictionary.edit": "編輯本機術語詞典"
 }

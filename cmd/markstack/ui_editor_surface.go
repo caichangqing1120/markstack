@@ -196,7 +196,23 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 		snapshot.Language = ""
 	} else if current.Kind == workspace.MarkdownKind {
 		snapshot.Decorations = buildSourceSpellDecorations(state, value)
-		if state.preferences.FocusMode && !current.Composing() {
+		if state.writing.sentence && !current.Composing() {
+			state.stats.updateSummary(value)
+			row := state.stats.lineAt(snapshot.Caret)
+			lineStart, lineEnd := state.stats.lineStarts[row], len(value)
+			if row+1 < len(state.stats.lineStarts) {
+				lineEnd = state.stats.lineStarts[row+1]
+			}
+			start, end := sentenceRange(value[lineStart:lineEnd], snapshot.Caret-lineStart)
+			start, end = start+lineStart, end+lineStart
+			snapshot.HighlightLine = func(_ string, index int, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
+				if index < 0 || index >= len(state.stats.lineStarts) {
+					return markdownSourceRuns(line, palette, runs)
+				}
+				at := state.stats.lineStarts[index]
+				return sentenceSourceRuns(state, line, palette, runs, start-at, end-at)
+			}
+		} else if state.preferences.FocusMode && !current.Composing() {
 			first, last := state.sourceFocusLines(snapshot.Caret)
 			snapshot.HighlightLine = func(_ string, index int, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
 				return state.sourceFocusRuns(line, palette, runs, index < first || index > last)

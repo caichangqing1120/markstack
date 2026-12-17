@@ -2120,5 +2120,16 @@
   "ui.zoom.interface.decrease": "Decrease interface text size",
   "ui.zoom.interface.increase": "Increase interface text size",
   "ui.zoom.interface.reset": "Reset Interface Text Size",
-  "ui.zoom.interface.size": "Interface text size %dpx"
+  "ui.zoom.interface.size": "Interface text size %dpx",
+  "writing.dictionary.template": "# Terminology dictionary\n\n# Enter one rule per line: original => preferred\n# Example: Github => GitHub\n",
+  "writing.dictionary.invalid": "Invalid dictionary rule on line %d",
+  "writing.proof.none": "No terminology or punctuation issues found",
+  "writing.proof.suggest": "Proofreading suggestion: %s → %s",
+  "writing.paste.safe": "Paste Keeping Safe Formatting",
+  "writing.paste.match": "Paste Matching Document Style",
+  "writing.sentence.on": "Enable Sentence Focus",
+  "writing.sentence.off": "Disable Sentence Focus",
+  "writing.proof.next": "Locate Next Terminology or Punctuation Issue",
+  "writing.proof.apply": "Apply Current Proofreading Suggestion",
+  "writing.dictionary.edit": "Edit Local Terminology Dictionary"
 }

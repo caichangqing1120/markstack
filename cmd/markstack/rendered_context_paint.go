@@ -66,7 +66,19 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPaste), Label: state.local("粘贴", "Paste"), Icon: icons.ClipboardPaste, Shortcut: shortcutLabel("V"), Disabled: !canPaste},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMarkdown), Label: state.local("粘贴为 Markdown", "Paste as Markdown"), Icon: icons.FileInput, Disabled: !canPaste},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPastePlain), Label: state.local("粘贴纯文本", "Paste as Plain Text"), Icon: icons.ClipboardPaste, Shortcut: state.keybindingLabel(keybindings.PastePlain), Disabled: !canPaste || !canPasteClipboardPlain(state)},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteSafe), Label: state.local("粘贴并保留安全格式", "Paste Keeping Safe Formatting"), Icon: icons.ClipboardPaste, Disabled: !canPaste || !canPasteClipboardPlain(state)},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMatch), Label: state.local("粘贴并匹配正文排版", "Paste Matching Document Style"), Icon: icons.ClipboardPaste, Disabled: !canPaste || !canPasteClipboardPlain(state)},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextSelectAll), Label: state.local("全选", "Select All"), Icon: icons.TextSelect, Shortcut: shortcutLabel("A")},
+	)
+	sentenceLabel := state.local("启用句级专注", "Enable Sentence Focus")
+	if state.writing.sentence {
+		sentenceLabel = state.local("关闭句级专注", "Disable Sentence Focus")
+	}
+	items = append(items,
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextSentence), Label: sentenceLabel, Icon: icons.Pilcrow},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextProof), Label: state.local("定位下一处术语或标点问题", "Locate Next Terminology or Punctuation Issue"), Icon: icons.FileText},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextProofApply), Label: state.local("替换当前校对建议", "Apply Current Proofreading Suggestion"), Icon: icons.FileText, Disabled: state.writing.proof.id != context.documentID || state.writing.proof.source != context.source || state.session.Current().ReadOnly() || state.mode == readMode},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextDictionary), Label: state.local("编辑本地术语词典", "Edit Local Terminology Dictionary"), Icon: icons.FileText},
 	)
 	paragraphItem := components.ContextMenuItem{
 		ID: renderedContextItems.At(renderedContextParagraph), Label: state.local("段落格式", "Paragraph format"), Icon: icons.Pilcrow,

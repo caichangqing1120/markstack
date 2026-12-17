@@ -2120,5 +2120,16 @@
   "ui.zoom.interface.decrease": "UI の文字を小さくする",
   "ui.zoom.interface.increase": "UI の文字を大きくする",
   "ui.zoom.interface.reset": "UI の文字サイズをリセット",
-  "ui.zoom.interface.size": "UI の文字サイズ %dpx"
+  "ui.zoom.interface.size": "UI の文字サイズ %dpx",
+  "writing.dictionary.template": "# 用語辞書\n\n# 1 行に 1 件：元の語 => 推奨語\n# 例：Github => GitHub\n",
+  "writing.dictionary.invalid": "用語辞書の %d 行目の規則が無効です",
+  "writing.proof.none": "用語や句読点の問題は見つかりませんでした",
+  "writing.proof.suggest": "校正候補：%s → %s",
+  "writing.paste.safe": "安全な書式を保持して貼り付け",
+  "writing.paste.match": "本文の書式に合わせて貼り付け",
+  "writing.sentence.on": "文単位のフォーカスを有効にする",
+  "writing.sentence.off": "文単位のフォーカスを無効にする",
+  "writing.proof.next": "次の用語・句読点の問題へ",
+  "writing.proof.apply": "現在の校正候補を適用",
+  "writing.dictionary.edit": "ローカル用語辞書を編集"
 }

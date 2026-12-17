@@ -305,6 +305,24 @@ func performRenderedContextAction(state *model, context renderedContextMenu, act
 		}
 		return copyPlain(state, documentPlainText(state))
 	}
+	switch action {
+	case renderedContextSentence:
+		state.writing.sentence = !state.writing.sentence
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: context.target}
+	case renderedContextProof, renderedContextProofApply:
+		return runWritingProof(state, action == renderedContextProofApply)
+	case renderedContextDictionary:
+		if state.pendingCompositionFocus().IsZero() {
+			if _, err := writingDictionary(state, true); err != nil {
+				state.message = err.Error()
+			}
+		}
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
+
+	if action == renderedContextPasteSafe || action == renderedContextPasteMatch {
+		return pasteWritingClipboard(state, action == renderedContextPasteMatch)
+	}
 	if context.target == sourceID {
 		return performSourceContextAction(state, context, action)
 	}

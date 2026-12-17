@@ -20,6 +20,16 @@ var headingTagRe = regexp.MustCompile(`^h([1-6])$`)
 // clean GFM Markdown. ok is true only when meaningful rich structure or inline
 // formatting is present and non-empty Markdown is produced.
 func Convert(rawHTML string) (string, bool) {
+	return convert(rawHTML, converter{})
+}
+
+// ConvertForPaste keeps semantic block structure. Matching the destination
+// style discards inline presentation. Clipboard images remain text labels.
+func ConvertForPaste(rawHTML string, matchStyle bool) (string, bool) {
+	return convert(rawHTML, converter{explicit: true, matchStyle: matchStyle})
+}
+
+func convert(rawHTML string, c converter) (string, bool) {
 	if rawHTML == "" || len(rawHTML) > maxHTMLInputBytes || strings.ContainsRune(rawHTML, '\x00') {
 		return "", false
 	}
@@ -33,10 +43,10 @@ func Convert(rawHTML string) (string, bool) {
 	for _, n := range nodes {
 		root.AppendChild(n)
 	}
-	c := &converter{}
+
 	out := c.blocks(root, 0)
 	out = collapseBlankLines(strings.TrimSpace(out))
-	if out == "" || !c.sawRich {
+	if out == "" || !c.sawRich && !c.explicit {
 		return "", false
 	}
 	return out, true
@@ -164,7 +174,7 @@ func stripCFHTML(raw string) string {
 }
 
 type converter struct {
-	sawRich bool
+	sawRich, explicit, matchStyle bool
 }
 
 func (c *converter) blocks(parent *htmlnode.Node, listDepth int) string {
@@ -187,7 +197,7 @@ func (c *converter) blocks(parent *htmlnode.Node, listDepth int) string {
 			continue
 		}
 		if n.Type == htmlnode.TextNode {
-			inlineBuf.WriteString(normalizeInlineSpace(n.Data))
+			inlineBuf.WriteString(c.text(n.Data))
 			continue
 		}
 		if n.Type != htmlnode.ElementNode {
@@ -354,6 +364,18 @@ func (c *converter) renderTable(tbl *htmlnode.Node) string {
 	return out.String()
 }
 
+func (c *converter) text(value string) string {
+	value = normalizeInlineSpace(value)
+	if !c.explicit {
+		return value
+	}
+	return clipboardEscapes.Replace(value)
+}
+
+var clipboardDestination = strings.NewReplacer("(", "%28", ")", "%29", " ", "%20", "\\", "%5C", "<", "%3C", ">", "%3E")
+
+var clipboardEscapes = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "\\", "\\\\", "*", "\\*", "_", "\\_", "[", "\\[", "]", "\\]", "`", "\\`", "~", "\\~", "$", "\\$")
+
 func (c *converter) inlineChildren(parent *htmlnode.Node) string {
 	var out strings.Builder
 	for ch := parent.FirstChild; ch != nil; ch = ch.NextSibling {
@@ -367,14 +389,29 @@ func (c *converter) inlineNode(n *htmlnode.Node) string {
 		return ""
 	}
 	if n.Type == htmlnode.TextNode {
-		return normalizeInlineSpace(n.Data)
+		return c.text(n.Data)
 	}
 	if n.Type != htmlnode.ElementNode {
 		return ""
 	}
+	if c.matchStyle {
+		switch n.DataAtom {
+		case atom.Strong, atom.B, atom.Em, atom.I, atom.Del, atom.S, atom.Strike, atom.Mark, atom.U:
+			return c.inlineChildren(n)
+		}
+	}
 	switch n.DataAtom {
 	case atom.Br:
 		return "  \n"
+	case atom.U, atom.Mark:
+		inner := c.inlineChildren(n)
+		if !c.explicit || inner == "" {
+			return inner
+		}
+		if n.DataAtom == atom.U {
+			return "<u>" + inner + "</u>"
+		}
+		return "==" + inner + "=="
 	case atom.Strong, atom.B:
 		inner := strings.TrimSpace(c.inlineChildren(n))
 		if inner == "" {
@@ -403,23 +440,57 @@ func (c *converter) inlineNode(n *htmlnode.Node) string {
 		}
 		c.sawRich = true
 		return inlineCodeSpan(text)
+	case atom.Span:
+		value := c.inlineChildren(n)
+		if !c.explicit || c.matchStyle || strings.TrimSpace(value) == "" {
+			return value
+		}
+		bold, italic := false, false
+		for decl := range strings.SplitSeq(strings.ToLower(attr(n, "style")), ";") {
+			key, v, ok := strings.Cut(decl, ":")
+			if !ok {
+				continue
+			}
+			switch strings.TrimSpace(key) {
+			case "font-weight":
+				switch strings.TrimSpace(v) {
+				case "bold", "bolder", "600", "700", "800", "900":
+					bold = true
+				}
+			case "font-style":
+				italic = strings.TrimSpace(v) == "italic"
+			}
+		}
+		if italic {
+			value = "*" + value + "*"
+		}
+		if bold {
+			value = "**" + value + "**"
+		}
+		return value
 	case atom.A:
 		href := strings.TrimSpace(attr(n, "href"))
 		label := strings.TrimSpace(c.inlineChildren(n))
 		if label == "" {
-			label = href
+			label = c.text(href)
 		}
 		if label == "" {
 			return ""
 		}
 		if safeLinkURL(href) {
 			c.sawRich = true
+			if c.explicit {
+				return "[" + label + "](" + clipboardDestination.Replace(href) + ")"
+			}
 			return "[" + escapeBracketText(label) + "](" + href + ")"
 		}
 		return label
 	case atom.Img:
 		src := strings.TrimSpace(attr(n, "src"))
 		alt := strings.TrimSpace(attr(n, "alt"))
+		if c.explicit || strings.HasPrefix(src, "//") || strings.Contains(src, ":") {
+			return c.text(alt)
+		}
 		if !safeImageSource(src) {
 			return alt
 		}

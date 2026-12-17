@@ -2120,5 +2120,16 @@
   "ui.zoom.interface.decrease": "화면 글자 크기 줄이기",
   "ui.zoom.interface.increase": "화면 글자 크기 키우기",
   "ui.zoom.interface.reset": "화면 글자 크기 초기화",
-  "ui.zoom.interface.size": "화면 글자 크기 %dpx"
+  "ui.zoom.interface.size": "화면 글자 크기 %dpx",
+  "writing.dictionary.template": "# 용어 사전\n\n# 한 줄에 한 규칙 입력: 원래 단어 => 권장 단어\n# 예: Github => GitHub\n",
+  "writing.dictionary.invalid": "용어 사전 %d번 줄의 규칙이 올바르지 않습니다",
+  "writing.proof.none": "용어나 문장 부호 문제가 없습니다",
+  "writing.proof.suggest": "교정 제안: %s → %s",
+  "writing.paste.safe": "안전한 서식 유지하여 붙여넣기",
+  "writing.paste.match": "본문 서식에 맞춰 붙여넣기",
+  "writing.sentence.on": "문장 집중 모드 켜기",
+  "writing.sentence.off": "문장 집중 모드 끄기",
+  "writing.proof.next": "다음 용어 또는 문장 부호 문제로 이동",
+  "writing.proof.apply": "현재 교정 제안 적용",
+  "writing.dictionary.edit": "로컬 용어 사전 편집"
 }

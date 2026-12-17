@@ -38,6 +38,20 @@ func prepareAutoPair(state *model, event *app.TextEvent) (handled, moveInside bo
 		return false, false
 	}
 	sel := rich.input.Selection()
+	if sel.Start != sel.End && !state.preferences.DisableSelectionWrap && event.Kind == app.TextInsert && !event.HasReplacement {
+		if close := punctuationPairs[event.Text]; close != "" {
+			rich.pair = nil
+			source, ok := state.markdownCommandSelection(*event)
+			a, b := min(source.Anchor, source.Head), max(source.Anchor, source.Head)
+			left, right := rich.input.ByteOffset(sel.Start), rich.input.ByteOffset(sel.End)
+			value := rich.input.String()
+			if ok && a < b && left < right && !richBlockInsideCode(rich, left) {
+				visible := value[:left] + event.Text + value[left:right] + close + value[right:]
+				replacement := event.Text + rich.source[a:b] + close
+				return patchPair(state, a, b, replacement, visible, sel.End+2, rich.input.Caret()), false
+			}
+		}
+	}
 	if sel.Start != sel.End || event.HasReplacement && (event.Replacement.Start != sel.Start || event.Replacement.End != sel.End) {
 		rich.pair = nil
 		return false, false
@@ -196,4 +210,26 @@ func patchPair(state *model, start, end int, replacement, visible string, caret,
 		caret += len(literal)
 	}
 	return state.applyM2Patch(start, end, replacement, rich.index, caret, before, nil)
+}
+
+// A caret placed beyond the last glyph belongs after its closing markup.
+// Use the parser's closing range so trailing literal punctuation stays literal.
+func leaveTrailingFormat(rich *renderedEditor, offset int) {
+	b := rich.block
+	if rich.input == nil || rich.virtual || rich.revealState.active != nil || !b.Styled() || offset != len(b.Visible) || rich.input.String() != b.Visible || b.Start < 0 || b.End > len(rich.source) {
+		return
+	}
+	for _, in := range markdownedit.ParseInlines([]byte(rich.source[b.Start:b.End])) {
+		if in.MarkerClose.End != b.End-b.Start || in.MarkerClose.Start >= in.MarkerClose.End {
+			continue
+		}
+		switch in.Kind {
+		case "strong", "emphasis", "highlight", "underline", "strike", "colorspan", "code", "math":
+			rich.caretState.inlineExit = b.End
+			rich.caretState.exitCaret = utf8.RuneCountInString(b.Visible)
+			rich.remainingCloser = ""
+			rich.pair = nil
+			return
+		}
+	}
 }

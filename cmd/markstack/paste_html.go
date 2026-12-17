@@ -5,6 +5,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 
 	"markstack/internal/htmltomd"
+	"markstack/internal/markdownedit/command"
 	"markstack/internal/workspace"
 )
 
@@ -79,4 +80,38 @@ func (state *model) pasteClipboardAsMarkdown() gfx.EventResult {
 		return result
 	}
 	return result
+}
+
+func pasteWritingClipboard(state *model, matchStyle bool) gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true}
+	if !canPasteClipboardPlain(state) {
+		result.Focus = state.pendingCompositionFocus()
+		return result
+	}
+	plain, err := app.ClipboardText()
+	if err != nil {
+		state.message = err.Error()
+		return result
+	}
+	current := state.session.Current()
+	if current.Kind != workspace.MarkdownKind || state.table.active || state.codeBlock.active {
+		return pastePlainText(state, plain)
+	}
+	content, ok := htmltomd.ConvertForPaste(readNativeClipboardHTML(), matchStyle)
+	if !ok {
+		if content, ok = htmltomd.ConvertTSV(plain); !ok {
+			return pastePlainText(state, plain)
+		}
+	}
+	if state.mode != renderedMode {
+		return pastePlainText(state, content)
+	}
+	if state.selection.active {
+		return state.applyRenderedSelectionCommand(content, false)
+	}
+	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	if !ok {
+		return result
+	}
+	return applyMarkdownCommandWithSelection(state, sel, command.InsertMarkdown([]byte(current.Text()), sel, content, current.Newline()), false)
 }

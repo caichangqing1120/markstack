@@ -114,6 +114,9 @@ func (rich *renderedEditor) moveVisualEdge(event gfx.KeyEvent) bool {
 	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), event.Modifiers&gfx.ModifierShift != 0)
 	rich.caretByte, rich.caretState.upstream, rich.caretState.fromPointer = offset, upstream, false
 	rich.linkTail.outside = false
+	if ending && event.Modifiers&gfx.ModifierShift == 0 {
+		leaveTrailingFormat(rich, offset)
+	}
 	rich.wrapCache.goalActive = false
 	return true
 }

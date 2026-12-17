@@ -517,13 +517,17 @@ func inlinePriority(kind string) int {
 	switch kind {
 	case "link":
 		return 0
-	case "strong":
+	case "underline":
 		return 1
-	case "emphasis":
+	case "highlight":
 		return 2
-	case "code", "math":
-		return 4
-	default:
+	case "strong":
 		return 3
+	case "emphasis":
+		return 4
+	case "code", "math":
+		return 6
+	default:
+		return 5
 	}
 }

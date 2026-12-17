@@ -8,8 +8,10 @@ import (
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
+	"slices"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 type previewCell struct {
@@ -447,8 +449,42 @@ func setInlineDocument(document *markdown.Document, spans []markdown.Span, heade
 	}
 }
 
+// The read-only side of a split editor can reuse a verified, single paragraph
+// change. Structural edits, IME preedit and expanded includes take the full path.
+func (view *previewView) splitParagraph(current *session.Document, source string) (*markdownedit.Snapshot, int) {
+	previous := view.splitSnapshot
+	if previous == nil || current.Composing() || source != current.Editor.CommittedString() || !bytesEqualString(previous.Source, view.source) {
+		return nil, -1
+	}
+	changes, _, ok := current.Editor.EditsSince(view.splitRevision, nil)
+	if !ok || len(changes) != 1 {
+		return nil, -1
+	}
+	change := changes[0]
+	from, end, after := change.Start, change.Start+change.Removed, change.Start+change.Inserted
+	if after > len(source) || !previous.LocalBlockFastPath(from, end) {
+		return nil, -1
+	}
+	for _, part := range []string{source[from:after], view.source[from:end]} {
+		for _, r := range part {
+			if !unicode.IsLetter(r) && !unicode.IsNumber(r) && !(r > unicode.MaxASCII && unicode.IsPunct(r)) {
+				return nil, -1
+			}
+		}
+	}
+	next, err := previous.Reparse(from, end, source[from:after], true)
+	if err != nil || !next.Local || next.LocalBlockIndex < 0 || next.Blocks[next.LocalBlockIndex].Kind != markdownedit.Paragraph {
+		return nil, -1
+	}
+	ri := slices.Index(view.mapping, next.LocalBlockIndex)
+	if ri < 0 {
+		return nil, -1
+	}
+	return next, ri
+}
+
 func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *session.Document, source string, width, readingSize, bodyLineHeight float32, key previewLayoutKey) bool {
-	if !state.rich.active || state.rich.virtual || state.rich.documentID != current.ID || state.mode != renderedMode {
+	if state.mode != splitMode && (state.mode != renderedMode || !state.rich.active || state.rich.virtual || state.rich.documentID != current.ID) {
 		return false
 	}
 	prevKey := state.preview.layoutKey
@@ -457,14 +493,17 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 	}
 	prevKey.source = key.source
 	prevKey.editingInline = key.editingInline
-	if prevKey != key || state.preview.editingInline != state.rich.index || key.codeBlockActive || key.tableActive {
+	if prevKey != key || state.mode == renderedMode && state.preview.editingInline != state.rich.index || key.codeBlockActive || key.tableActive {
 		return false
 	}
 	snap := state.rich.commandSnapshot
+	ri := state.rich.index
+	if state.mode == splitMode {
+		snap, ri = state.preview.splitParagraph(current, source)
+	}
 	if snap == nil || !snap.Local || !bytesEqualString(snap.Source, source) {
 		return false
 	}
-	ri := state.rich.index
 	si := snap.LocalBlockIndex
 	if si < 0 || si >= len(snap.Blocks) || ri < 0 || ri >= len(state.parsed.Blocks) || ri >= len(state.preview.blocks) ||
 		len(state.preview.sourceBlocks) != len(snap.Blocks) || len(state.preview.mapping) != len(state.parsed.Blocks) ||
@@ -473,6 +512,9 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 	}
 	rb := &state.parsed.Blocks[ri]
 	nb := snap.Blocks[si]
+	if state.mode == splitMode && rb.Start != nb.Start {
+		return false
+	}
 	if !nb.Editable || nb.Styled() || strings.ContainsAny(nb.Visible, "\r\n") || hasTechnicalSyntax(nb.Visible) {
 		return false
 	}
@@ -520,6 +562,10 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 	}
 	state.preview.source = source
 	state.preview.sourceBlocks = snap.Blocks
+	if state.mode == splitMode {
+		state.preview.splitSnapshot = snap
+		state.preview.splitRevision = current.Editor.TrackEdits()
+	}
 	if state.preview.inlineSource == prevSource {
 		state.preview.inlineSource = ""
 		state.preview.sourceInlines = nil

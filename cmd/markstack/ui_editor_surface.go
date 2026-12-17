@@ -430,7 +430,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			state.preview.Layout(canvas, state.markdownStyle(readingSize, bodyLineHeight), &state.parsed, width, images, state.media.markdownInlineBlocks, activeTable)
 			state.cards.pruneCodeGroupTabs(current.ID, &state.parsed, state.session.Tabs)
 			perfTracePhase("previewLayout", tLayout, "")
-			if state.mode == renderedMode {
+			if state.mode == renderedMode || state.preview.splitSnapshot != nil {
 				state.preview.mapping = renderedMapping(&state.parsed, sourceBlocks)
 			}
 			state.preview.taskMarkers = state.preview.taskMarkers[:0]

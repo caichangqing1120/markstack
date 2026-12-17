@@ -227,6 +227,8 @@ func (view *previewView) localText(zh, en string) string {
 
 type previewView struct {
 	layoutKey            previewLayoutKey
+	splitSnapshot        *markdownedit.Snapshot
+	splitRevision        uint64
 	documentID           int
 	readingTheme         string
 	bodyFont             string

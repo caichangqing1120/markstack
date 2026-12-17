@@ -325,7 +325,9 @@ func restoreLongDocument(s *model) {
 		return
 	}
 	pos := &view.position
-	if mode := slices.Index(longDocumentModes[:], pos.Mode); mode >= 0 {
+	// Reopening a document restores its saved mode. Switching between live
+	// tabs follows the window's current Markdown mode.
+	if mode := slices.Index(longDocumentModes[:], pos.Mode); view.restoreCaret && mode >= 0 {
 		s.mode = viewMode(mode)
 	}
 	s.previewScroll = pos.PreviewScroll

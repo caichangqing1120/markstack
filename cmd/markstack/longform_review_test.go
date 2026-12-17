@@ -329,3 +329,77 @@ func TestExperienceOutlineFoldTypingInListsAndQuotes(t *testing.T) {
 		})
 	}
 }
+
+func TestExperienceSplitModeReusesPlainParagraph(t *testing.T) {
+	s, driver := testDriver(t)
+	defer s.shutdownBackground()
+	d := s.session.Current()
+	src := "# 章节\n\n开篇文字\n\n# 余文\n\n" + strings.Repeat("风景如画，城市在暮色里静下来。\n\n", 7000)
+	d.ResetCleanContent("长文.md", src)
+	s.mode = splitMode
+	s.resetDocumentView()
+	d.Editor.MoveTo(d.Editor.RuneIndex(strings.Index(src, "文字")), false)
+	if !toggleSectionFold(s, 1) {
+		t.Fatal("fold")
+	}
+	if err := driver.Resize(1100, 690); err != nil {
+		t.Fatal(err)
+	}
+	before := &s.parsed.Blocks[1]
+	for _, part := range []string{"新增", "，", "这里"} {
+		if err := driver.Type(part); err != nil {
+			t.Fatal(err)
+		}
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		if s.preview.splitSnapshot == nil || !s.preview.splitSnapshot.Local || &s.parsed.Blocks[1] != before || s.preview.source != d.Text() || s.parsed.Blocks[2].Start != strings.Index(d.Text(), "# 余文") || !s.preview.blocks[3].folded {
+			t.Errorf("unexpected rebuild or stale preview %q %+v", part, s.parsed.Blocks[1])
+		}
+	}
+	if got := renderedPlain(&s.parsed, 1); got != "开篇新增，这里文字" {
+		t.Errorf("preview text %q", got)
+	}
+	d.Editor.BreakUndoGroup()
+	d.Editor.Insert("句")
+	refresh := func() {
+		t.Helper()
+		s.invalidator.Invalidate()
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		if s.preview.source != d.Text() || len(s.preview.folds) != 1 {
+			t.Fatal("preview source or fold out of sync")
+		}
+	}
+	refresh()
+	if !d.Editor.Undo() {
+		t.Fatal("undo")
+	}
+	refresh()
+	if got := renderedPlain(&s.parsed, 1); got != "开篇新增，这里文字" {
+		t.Fatal(got)
+	}
+	if !d.Editor.Redo() {
+		t.Fatal("redo")
+	}
+	refresh()
+	if got := renderedPlain(&s.parsed, 1); got != "开篇新增，这里句文字" {
+		t.Fatal(got)
+	}
+	s.mode = readMode
+	refresh()
+	if s.preview.splitSnapshot != nil {
+		t.Fatal("retained split snapshot while reading")
+	}
+	s.mode = splitMode
+	refresh()
+	d.Editor.Insert("\n\n## 新标题\n\n")
+	s.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if renderedPlain(&s.parsed, 2) != "新标题" || !s.preview.blocks[5].folded {
+		t.Error("structure change not reflected")
+	}
+}

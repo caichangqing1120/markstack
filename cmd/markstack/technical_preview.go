@@ -249,12 +249,21 @@ func technicalRanges(spans []markdownedit.TechnicalSpan) []technicalProjection {
 // Only the source metadata is shared. Viva still owns span creation and the
 // formula pointer map is rebuilt after each Parse, preserving card lifetimes.
 func (state *model) parseMarkdownProjectionWithBlocks(source string) []markdownedit.Block {
+	state.preview.splitSnapshot = nil
 	_, hasMetadata := markdownsyntax.Metadata(source)
 	if !hasMetadata && !hasTechnicalSyntax(source) {
 		state.preview.inlineSource, state.preview.sourceInlines = "", nil
 		parseFreshMarkdown(&state.parsed, source)
 		state.preview.formulas, state.preview.displayMath = nil, nil
 		state.refreshHeadingPreview(source)
+		if state.mode == splitMode && len(source) >= largeDocumentStatsThreshold {
+			d := state.session.Current()
+			if d != nil && !d.ReadOnly() && !d.Composing() && source == d.Editor.CommittedString() {
+				state.preview.splitSnapshot = markdownedit.ParseSnapshot([]byte(source))
+				state.preview.splitRevision = d.Editor.TrackEdits()
+				return state.preview.splitSnapshot.Blocks
+			}
+		}
 		return markdownedit.Parse([]byte(source))
 	}
 	projection := markdownedit.ParseProjection([]byte(source))

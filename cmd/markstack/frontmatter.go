@@ -169,10 +169,12 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewV
 					canvas.PushLayer(layerChromeSurface)
 					canvas.Rounded(bRect, pillH/2, bg)
 					canvas.LabelCenter(label, bRect, gfx.TextStyle{Size: pillStyle.Size, Weight: gfx.WeightSemibold, Color: fg})
-					canvas.HitWithOptions(boolID, bRect, view.localText("切换属性 ", "Toggle property ")+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal, SkipFocus: true})
-					if canvas.Clicked(boolID) && view != nil && view.hooks.onToggleFrontBool != nil {
-						li, k, next := strings.Count(card.metadataText[:offset], "\n"), prop.key, !prop.boolVal
-						canvas.AfterPaint(func() { view.hooks.onToggleFrontBool(li, k, next) })
+					if view != nil && view.hooks.onToggleFrontBool != nil {
+						canvas.HitWithOptions(boolID, bRect, view.localText("切换属性 ", "Toggle property ")+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal, SkipFocus: true})
+						if canvas.Clicked(boolID) {
+							li, k, next := strings.Count(card.metadataText[:offset], "\n"), prop.key, !prop.boolVal
+							canvas.AfterPaint(func() { view.hooks.onToggleFrontBool(li, k, next) })
+						}
 					}
 					canvas.PopLayer()
 					continue

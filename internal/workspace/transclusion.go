@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -9,6 +10,20 @@ import (
 
 	"markstack/internal/markdownsyntax"
 )
+
+// DocumentReferenceRoot resolves standalone tabs relative to their own
+// directory, even when an unrelated workspace is open.
+func DocumentReferenceRoot(root, path string) (string, string) {
+	if path == "" {
+		return root, ""
+	}
+	if root != "" {
+		if rel, err := filepath.Rel(physicalSystemPath(root), physicalSystemPath(path)); err == nil && filepath.IsLocal(rel) {
+			return root, filepath.ToSlash(rel)
+		}
+	}
+	return filepath.Dir(path), filepath.Base(path)
+}
 
 // IsImageExtension reports whether name ends with a supported raster/vector image extension.
 func IsImageExtension(name string) bool {
@@ -24,19 +39,26 @@ func IsImageExtension(name string) bool {
 // into quoted callout blocks for reading, presentation, and export views while leaving original
 // files on disk 100% untouched and guarding against cyclic transclusions.
 func ExpandTransclusions(root, sourceRel string, raw []byte, maxDepth int) []byte {
+	expanded, _ := ExpandTransclusionsMapped(root, sourceRel, raw, maxDepth)
+	return expanded
+}
+
+// ExpandTransclusionsMapped retains the original ranges of top-level embeds.
+// Nested text belongs to the outer reference and cannot be edited from here.
+func ExpandTransclusionsMapped(root, sourceRel string, raw []byte, maxDepth int) ([]byte, ExpansionMap) {
 	if strings.TrimSpace(root) == "" || maxDepth <= 0 || !bytes.Contains(raw, []byte("![[")) {
-		return raw
+		return raw, nil
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
-		return raw
+		return raw, nil
 	}
 	if eval, evalErr := filepath.EvalSymlinks(absRoot); evalErr == nil {
 		absRoot = eval
 	}
 	rootHandle, err := os.OpenRoot(absRoot)
 	if err != nil {
-		return raw
+		return raw, nil
 	}
 	defer rootHandle.Close()
 
@@ -44,21 +66,60 @@ func ExpandTransclusions(root, sourceRel string, raw []byte, maxDepth int) []byt
 	if sourceRel != "" {
 		visited[strings.ToLower(filepath.ToSlash(sourceRel))] = true
 	}
-	return expandTransclusionsRec(absRoot, rootHandle, filepath.ToSlash(sourceRel), raw, maxDepth, visited)
+	var positions ExpansionMap
+	expanded := expandTransclusionsRec(absRoot, rootHandle, filepath.ToSlash(sourceRel), raw, maxDepth, visited, &positions)
+	return expanded, positions
 }
 
-func expandTransclusionsRec(absRoot string, rootHandle *os.Root, fromRel string, raw []byte, depth int, visited map[string]bool) []byte {
+// ReadEmbeddedNote applies the same file size, encoding and path checks to
+// inline cards and to the expanded reading and export projections.
+func ReadEmbeddedNote(root *os.Root, name string) (string, error) {
+	const limit = 512 << 10
+	name = filepath.FromSlash(name)
+	if !filepath.IsLocal(name) || !IsMarkdown(name) {
+		return "", ErrOutsideWorkspace
+	}
+	info, err := root.Lstat(name)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return "", os.ErrInvalid
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !SameFileRevision(info, opened) {
+		return "", ErrConflict
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return "", err
+	}
+	if int64(len(raw)) != info.Size() {
+		return "", ErrConflict
+	}
+	decoded, err := DecodeText(raw)
+	return decoded.Text, err
+}
+
+func expandTransclusionsRec(absRoot string, rootHandle *os.Root, fromRel string, raw []byte, depth int, visited map[string]bool, positions *ExpansionMap) []byte {
 	if depth <= 0 || !bytes.Contains(raw, []byte("![[")) {
 		return raw
 	}
-	norm := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	lines := strings.Split(norm, "\n")
+	lines := strings.Split(string(raw), "\n")
 	var out strings.Builder
-	out.Grow(len(norm) + 256)
+	out.Grow(len(raw) + 256)
 	inFence := false
 	changed := false
 
+	next := 0
 	for idx, line := range lines {
+		start := next
+		next = min(len(raw), start+len(line)+1)
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			inFence = !inFence
@@ -69,24 +130,16 @@ func expandTransclusionsRec(absRoot string, rootHandle *os.Root, fromRel string,
 				if resolved, ok := ResolveWikiLinkTarget(absRoot, fromRel, spans[0].Target); ok && IsMarkdown(resolved) {
 					key := strings.ToLower(resolved)
 					if !visited[key] {
-						if targetRaw, readErr := rootHandle.ReadFile(filepath.FromSlash(resolved)); readErr == nil && len(targetRaw) <= 512<<10 {
-							decoded, decodeErr := DecodeText(targetRaw)
-							if decodeErr != nil {
-								out.WriteString(line)
-								if idx+1 < len(lines) {
-									out.WriteByte('\n')
-								}
-								continue
-							}
+						if text, readErr := ReadEmbeddedNote(rootHandle, resolved); readErr == nil {
 							visited[key] = true
-							clean := markdownsyntax.StripMetadata([]byte(decoded.Text))
+							clean := markdownsyntax.StripMetadata([]byte(text))
 							excerpt := string(clean)
 							if spans[0].Fragment != "" {
 								if sec, foundSec := extractMarkdownHeadingSection(excerpt, spans[0].Fragment); foundSec {
 									excerpt = sec
 								}
 							}
-							nested := expandTransclusionsRec(absRoot, rootHandle, resolved, []byte(excerpt), depth-1, visited)
+							nested := expandTransclusionsRec(absRoot, rootHandle, resolved, []byte(excerpt), depth-1, visited, nil)
 							delete(visited, key)
 
 							headerLabel := spans[0].Alias
@@ -96,6 +149,7 @@ func expandTransclusionsRec(absRoot string, rootHandle *os.Root, fromRel string,
 									headerLabel += " § " + spans[0].Fragment
 								}
 							}
+							before := out.Len()
 							out.WriteString("> **")
 							out.WriteString(headerLabel)
 							out.WriteString("**\n>\n")
@@ -107,6 +161,9 @@ func expandTransclusionsRec(absRoot string, rootHandle *os.Root, fromRel string,
 									out.WriteString(bodyLine)
 									out.WriteByte('\n')
 								}
+							}
+							if positions != nil {
+								*positions = append(*positions, expansion{start, next, before, out.Len()})
 							}
 							changed = true
 							continue

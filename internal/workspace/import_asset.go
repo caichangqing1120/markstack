@@ -25,20 +25,24 @@ func boundAssetDocument(documentPath, savedLocation string) error {
 	return nil
 }
 
+// Normalize only Darwin's fixed system aliases. User-controlled path components
+// must still pass the same checks when calculating links and opening the root.
+func physicalSystemPath(directory string) string {
+	if runtime.GOOS == "darwin" {
+		for _, alias := range []string{"/var", "/tmp", "/etc"} {
+			if directory == alias || strings.HasPrefix(directory, alias+"/") {
+				return "/private" + directory
+			}
+		}
+	}
+	return directory
+}
+
 func openAssetRoot(directory string) (*os.Root, error) {
 	if !filepath.IsAbs(directory) {
 		return nil, ErrOutsideWorkspace
 	}
-	// Darwin supplies /var/folders paths through its fixed /private/var alias.
-	// Start at the physical system directory and pin every user-controlled hop.
-	if runtime.GOOS == "darwin" {
-		for _, alias := range []string{"/var", "/tmp", "/etc"} {
-			if directory == alias || strings.HasPrefix(directory, alias+"/") {
-				directory = "/private" + directory
-				break
-			}
-		}
-	}
+	directory = physicalSystemPath(directory)
 	volumeRoot := filepath.VolumeName(directory) + string(filepath.Separator)
 	root, err := os.OpenRoot(volumeRoot)
 	if err != nil {
@@ -76,7 +80,7 @@ func WriteImportedAsset(documentPath, savedLocation, authorizedRoot, directory, 
 		if unsafeAssetRoot(authorizedRoot) || !filepath.IsAbs(authorizedRoot) || filepath.Clean(authorizedRoot) != authorizedRoot {
 			return "", ErrOutsideWorkspace
 		}
-		boundary = authorizedRoot
+		boundary = physicalSystemPath(authorizedRoot)
 	}
 	root, err := openAssetRoot(boundary)
 	if err != nil {
@@ -167,11 +171,13 @@ func ReadAuthorizedAsset(documentPath, savedLocation, relative string, authorize
 	if relative == "" || path.IsAbs(relative) || path.Clean(relative) != relative || strings.ContainsAny(relative, "\\:") || strings.ContainsFunc(relative, unicode.IsControl) {
 		return nil, "", ErrOutsideWorkspace
 	}
-	target := filepath.Join(filepath.Dir(savedLocation), filepath.FromSlash(relative))
+	// Earlier imports could spell the same location through /var or /tmp.
+	target := physicalSystemPath(filepath.Join(filepath.Dir(savedLocation), filepath.FromSlash(relative)))
 	for _, boundary := range authorizedRoots {
 		if unsafeAssetRoot(boundary) || !filepath.IsAbs(boundary) || filepath.Clean(boundary) != boundary {
 			continue
 		}
+		boundary = physicalSystemPath(boundary)
 		confined, err := filepath.Rel(boundary, target)
 		if err != nil || !filepath.IsLocal(confined) {
 			continue
@@ -242,7 +248,29 @@ func WriteNewAssetBundle(target string, data []byte) error {
 	if !strings.EqualFold(filepath.Ext(target), ".zip") {
 		return ErrOutsideWorkspace
 	}
-	return writeAtomicNew(target, data, 0644)
+	if !RenameAvailable() {
+		return writeAtomicNew(target, data, 0644)
+	}
+	// A portable drive may not support hard links. Publish the complete
+	// archive using the platform's atomic no-replace rename in this folder.
+	temp, err := stageAtomic(target, data, 0644)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp)
+	dir, err := os.Open(filepath.Dir(target))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	err = renameNoReplace(dir, filepath.Base(temp), dir, filepath.Base(target))
+	if errors.Is(err, os.ErrExist) {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	return syncParentDirectory(target)
 }
 
 func unsafeAssetRoot(directory string) bool {

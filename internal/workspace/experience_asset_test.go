@@ -1,10 +1,35 @@
 package workspace
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestExperienceAssetBundleExclusivePublish(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "文章.zip")
+	results := make(chan error, 2)
+	for _, article := range []string{"first", "second"} {
+		go func() { results <- WriteNewAssetBundle(path, []byte(article)) }()
+	}
+	first, second := <-results, <-results
+	if first != nil {
+		first, second = second, first
+	}
+	if first != nil || !errors.Is(second, ErrConflict) {
+		t.Fatalf("want one complete write and one conflict, got %v %v", first, second)
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 1 {
+		t.Fatal("temporary file left after publish", files, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "first" && string(data) != "second" {
+		t.Fatal("incomplete bundle", err)
+	}
+}
 
 func TestExperienceHiddenImages(t *testing.T) {
 	dir := t.TempDir()

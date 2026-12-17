@@ -66,7 +66,11 @@ func expandWorkspaceBibTeXWithPreset(state *model, doc *session.Document, raw []
 	if state.session.Root == "" || doc == nil || doc.Kind != workspace.MarkdownKind || !strings.Contains(string(raw), "[@") {
 		return raw
 	}
-	entries, err := workspace.LoadWorkspaceBibTeX(state.session.Root)
+	root, _ := workspace.DocumentReferenceRoot(state.session.Root, doc.Path)
+	if root != state.session.Root {
+		return raw
+	}
+	entries, err := workspace.LoadWorkspaceBibTeX(root)
 	if err != nil || len(entries) == 0 {
 		return raw
 	}

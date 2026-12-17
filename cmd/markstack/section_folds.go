@@ -129,7 +129,9 @@ func selectedLongRange(s *model) (int, int) {
 	if s.mode == readMode && !s.readingSelection.Empty() && s.readingSelectionValid() {
 		sel := s.readingHighlight()
 		if sel.first >= 0 && sel.last < len(s.parsed.Blocks) {
-			return s.parsed.Blocks[sel.first].Start, s.parsed.Blocks[sel.last].End
+			start, _ := s.preview.embeds.SourceOffset(s.parsed.Blocks[sel.first].Start)
+			end, _ := s.preview.embeds.SourceOffset(s.parsed.Blocks[sel.last].End)
+			return start, end
 		}
 	}
 	sel := doc.Editor.Selection()

@@ -15,14 +15,16 @@ var (
 )
 
 func previewMarkY(s *model, offset int) (float32, bool) {
-	i := sort.Search(len(s.parsed.Blocks), func(i int) bool { return s.parsed.Blocks[i].Start > offset }) - 1
+	projected := s.preview.embeds.PreviewOffset(offset)
+	i := sort.Search(len(s.parsed.Blocks), func(i int) bool { return s.parsed.Blocks[i].Start > projected }) - 1
 	if i < 0 || i >= len(s.preview.blocks) {
 		return 0, false
 	}
 	if s.preview.blocks[i].folded {
 		for _, span := range s.preview.folds {
-			if span.intersects(offset, offset, len(s.preview.source)) {
-				i = sort.Search(len(s.parsed.Blocks), func(i int) bool { return s.parsed.Blocks[i].Start >= span.heading })
+			if span.intersects(offset, offset, len(s.session.Current().Editor.CommittedString())) {
+				heading := s.preview.embeds.PreviewOffset(span.heading)
+				i = sort.Search(len(s.parsed.Blocks), func(i int) bool { return s.parsed.Blocks[i].Start >= heading })
 				break
 			}
 		}

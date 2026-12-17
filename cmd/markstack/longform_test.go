@@ -283,9 +283,11 @@ func TestExperienceOutlineFold(t *testing.T) {
 
 func TestExperienceOutlineFoldPointerAndScroll(t *testing.T) {
 	s, driver := testDriver(t)
+	defer s.shutdownBackground()
 	d := s.session.Current()
 	src := "# 起点\n\n第一段\n\n# 远处\n\n" + strings.Repeat("一二三四五六七八九十\n\n", 40) + "# 最后\n\n结尾"
 	d.ResetCleanContent("长文.md", src)
+	d.Editor.SetSelection(text.Range{Start: 2, End: 4})
 	s.resetDocumentView()
 	s.mode = editMode
 	s.outline = true
@@ -300,6 +302,10 @@ func TestExperienceOutlineFoldPointerAndScroll(t *testing.T) {
 	}
 	if x == 0 {
 		t.Fatal("missing outline row")
+	}
+	selection, caret, scroll := d.Editor.Selection(), d.Editor.Caret(), s.source.ScrollY()
+	if selection != (text.Range{Start: 2, End: 4}) {
+		t.Fatalf("lost selection before press: %v", selection)
 	}
 	if err := driver.Move(x, y); err != nil {
 		t.Fatal(err)
@@ -322,8 +328,8 @@ func TestExperienceOutlineFoldPointerAndScroll(t *testing.T) {
 	if err := driver.Release(x, y, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if s.outlinePanel.peek.longPress || d.Editor.Caret() != 0 || d.Text() != src {
-		t.Fatalf("long-press release jumped: %d", d.Editor.Caret())
+	if s.outlinePanel.peek.longPress || d.Editor.Caret() != caret || d.Editor.Selection() != selection || s.source.ScrollY() != scroll || d.Text() != src {
+		t.Fatalf("long-press release changed view: caret=%d selection=%v scroll=%v", d.Editor.Caret(), d.Editor.Selection(), s.source.ScrollY())
 	}
 	if err := driver.Move(x, y); err != nil {
 		t.Fatal(err)

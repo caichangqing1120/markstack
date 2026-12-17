@@ -284,3 +284,266 @@ func TestPublicationArticleReflectsOutput(t *testing.T) {
 		t.Errorf("first source block after metadata: offset %d", d.Editor.ByteOffset(d.Editor.Caret()))
 	}
 }
+
+func TestPublicationAndImagesSurviveAutoSave(t *testing.T) {
+	s, now := autoSaveTestModel(t)
+	defer s.shutdownBackground()
+	dir := canonicalTestDir(t)
+	path := filepath.Join(dir, "draft.md")
+	if err := os.WriteFile(path, []byte("初稿\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := s.session.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.EditRange(0, 0, "正文"); err != nil {
+		t.Fatal(err)
+	}
+	s.scheduleAutoSave()
+	req, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	openDocumentAssets(s)
+	a := s.media.manager.documentAssets
+	p := &s.panels.publication
+	p.open, p.request = true, req
+	advanceAutoSave(s, now)
+	if doc.Dirty() || doc.SavedRevision().Same(req.revision) {
+		t.Fatal("expected auto-save to replace disk revision")
+	}
+	p.drain(s)
+	if p.err != nil || p.verify(s) != nil || a.check(s) != nil {
+		t.Errorf("auto-save invalidated active views: %v %v %v", p.err, p.verify(s), a.check(s))
+	}
+	if err := os.WriteFile(path, []byte("外部修改"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if p.verify(s) == nil || a.check(s) == nil {
+		t.Fatal("external write went undetected")
+	}
+}
+
+func TestPublicationEmbeddedPreflightAndOutsideWorkspace(t *testing.T) {
+	s, _ := testDriver(t)
+	defer s.shutdownBackground()
+	root, dir := canonicalTestDir(t), canonicalTestDir(t)
+	src := "# 引言\r\n\r\n[说明](other.md)\r\n\r\n![[note]]\r\n\r\n## 结语\r\n\r\n本稿，，尾段。\r\n"
+	for path, body := range map[string]string{
+		filepath.Join(root, "note.md"): "WRONG WORKSPACE",
+		filepath.Join(dir, "note.md"):  "外部文章\n\nTODO，，\n\n![缺图](absent.png)\n",
+		filepath.Join(dir, "other.md"): "注解",
+		filepath.Join(dir, "稿件.md"):    src,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.session.Root = root
+	if !s.openFile(filepath.Join(dir, "稿件.md")) {
+		t.Fatal(s.message)
+	}
+	doc := s.session.Current()
+	if got := string(s.expandDocumentBytesForExport(doc, []byte(src))); !strings.Contains(got, "外部文章") || strings.Contains(got, "WRONG WORKSPACE") {
+		t.Errorf("wrong include in quick export %q", got)
+	}
+	opts := defaultPublicationSettings(s.preferences)
+	opts.Target = publication.HTML
+	r, err := newPublicationRequest(s, opts, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.render(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.source, "外部文章") || strings.Contains(out.source, "WRONG WORKSPACE") {
+		t.Errorf("wrong include %q", out.source)
+	}
+	found := map[string]bool{}
+	for _, i := range out.issues {
+		if i.Kind == "link" {
+			t.Errorf("link to adjacent file marked broken: %+v", i)
+		}
+		if i.Start == strings.Index(src, "![[note]]") {
+			found[i.Kind] = true
+			if i.Replacement != "" || i.Line != 5 {
+				t.Errorf("embedded content editable or mislocated: %+v", i)
+			}
+		}
+		if i.Kind == "punctuation" && i.Start == strings.Index(src, "，，") && i.Replacement == "，" {
+			found["direct"] = true
+		}
+	}
+	for _, kind := range []string{"placeholder", "missing", "punctuation", "direct"} {
+		if !found[kind] {
+			t.Errorf("missing %s: %+v", kind, out.issues)
+		}
+	}
+}
+
+func TestEmbeddedCardFollowsNoteReadLimit(t *testing.T) {
+	s, _ := testDriver(t)
+	defer s.shutdownBackground()
+	dir := canonicalTestDir(t)
+	s.session.Root = dir
+	article := filepath.Join(dir, "article.md")
+	for _, sample := range []struct {
+		body string
+		want bool
+	}{
+		{"\ufeff正常正文", true},
+		{strings.Repeat("x", (512<<10)+1), false},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "note.md"), []byte(sample.body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, body, ok := s.resolveTransclusionCard(nil, article, "note", "")
+		if ok != sample.want || ok && body != "正常正文" {
+			t.Errorf("unexpected note preview size=%d ok=%v", len(body), ok)
+		}
+	}
+}
+
+func TestPublicationAdjacentNoteNavigation(t *testing.T) {
+	s, _ := testDriver(t)
+	defer s.shutdownBackground()
+	root, dir := canonicalTestDir(t), canonicalTestDir(t)
+	for path, body := range map[string]string{
+		filepath.Join(root, "note.md"):   "other workspace",
+		filepath.Join(dir, "note.md"):    "sibling note",
+		filepath.Join(dir, "article.md"): "[[note]] [note](note.md)",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.session.Root = root
+	var opened *session.Document
+	for _, link := range []string{"note.md", wikiLinkDestString("note", "")} {
+		if !s.openFile(filepath.Join(dir, "article.md")) {
+			t.Fatal(s.message)
+		}
+		s.followMarkdownLink(link)
+		got := s.session.Current()
+		if got.Text() != "sibling note" || s.session.Root != root || opened != nil && got != opened {
+			t.Errorf("link %s opened %s: %s", link, got.Path, s.message)
+		}
+		opened = got
+		s.followMarkdownLink("../escape.md")
+		if s.session.Current() != got || s.message == "" {
+			t.Fatal("traversal allowed")
+		}
+	}
+}
+
+func TestPublicationEmbeddedPendingAfterPartialUpload(t *testing.T) {
+	s, _ := testDriver(t)
+	defer s.shutdownBackground()
+	dir := canonicalTestDir(t)
+	s.session.Root = dir
+	for name, body := range map[string][]byte{
+		"article.md": []byte("![[note]]\r\n\r\n![two](two.png)"),
+		"note.md":    []byte("![one](one.png)"),
+		"one.png":    imagePNG(t, 2, 1),
+		"two.png":    imagePNG(t, 3, 1),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), body, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !s.openFile(filepath.Join(dir, "article.md")) {
+		t.Fatal(s.message)
+	}
+	opts := defaultPublicationSettings(s.preferences)
+	opts.Target = publication.WeChat
+	r, err := newPublicationRequest(s, opts, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.render(context.Background())
+	if err != nil || len(out.clip.LocalImagesPending) != 2 {
+		t.Fatalf("expected two pending images, got %v %v", out.clip.LocalImagesPending, err)
+	}
+	out.clip.LocalImagesPending = []string{"two.png"}
+	out.updatePending()
+	if len(out.issues) != 1 || out.issues[0].Generated || out.issues[0].Line != 3 {
+		t.Errorf("stale included image after successful upload: %+v", out.issues)
+	}
+}
+
+func TestPublicationCitationBoundaryRepairs(t *testing.T) {
+	src := "开头，，[@ref]\r\n下一行[@ref]，正文。。"
+	raw, positions := workspace.ExpandCitationsMapped([]byte(src), []workspace.BibEntry{{Key: "ref", Title: "TODO"}}, "References", "default")
+	issues, err := publication.Check(context.Background(), raw, publication.Options{Target: publication.HTML})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := publicationResult{issues: issues, citations: positions}
+	out.mapFindings(src, string(raw))
+	var found int
+	for _, issue := range out.issues {
+		if issue.Kind == "punctuation" {
+			found++
+			if issue.Replacement == "" || issue.Generated || src[issue.Start:issue.End] != strings.Repeat(issue.Replacement, 2) {
+				t.Errorf("direct text beside a citation lost its editable range: %+v", issue)
+			}
+		}
+		if issue.Kind == "placeholder" && (!issue.Generated || issue.Start != -1) {
+			t.Errorf("generated bibliography editable: %+v", issue)
+		}
+	}
+	if found != 2 {
+		t.Fatalf("expected two editable issues, got %+v", out.issues)
+	}
+}
+
+func TestExperienceOutlineFoldAfterEmbed(t *testing.T) {
+	s, driver := testDriver(t)
+	defer s.shutdownBackground()
+	root := canonicalTestDir(t)
+	src := "# 第一节\r\n\r\n![[note]]\r\n\r\n# 折叠节\r\n\r\n隐藏段落\r\n\r\n# 尾节\r\n\r\n末尾可见"
+	for name, body := range map[string]string{"article.md": src, "note.md": strings.Repeat("长引用内容。", 10)} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.session.Root = root
+	if !s.openFile(filepath.Join(root, "article.md")) {
+		t.Fatal(s.message)
+	}
+	d := s.session.Current()
+	d.Editor.MoveTo(0, false)
+	for _, mode := range []viewMode{splitMode, readMode} {
+		s.mode = mode
+		if err := driver.Resize(1150, 740); err != nil {
+			t.Fatal(err)
+		}
+		if !toggleSectionFold(s, 1) {
+			t.Fatal("cannot fold second section")
+		}
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for i, b := range s.parsed.Blocks {
+			text := renderedPlain(&s.parsed, i)
+			if text == "隐藏段落" {
+				found = true
+			}
+			if s.preview.blocks[i].folded != (text == "隐藏段落") {
+				t.Errorf("mode=%v block %q start=%d folded=%v", mode, text, b.Start, s.preview.blocks[i].folded)
+			}
+		}
+		if !found || d.Text() != src {
+			t.Fatal("wrong projected blocks")
+		}
+		if !toggleSectionFold(s, 1) {
+			t.Fatal("cannot unfold second section")
+		}
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

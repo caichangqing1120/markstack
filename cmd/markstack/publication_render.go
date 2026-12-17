@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/url"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -59,6 +58,7 @@ type publicationResult struct {
 	word                       exportdocx.Preview
 	htmlCSS                    string
 	rawStart, bodyFrom, bodyTo int
+	embeds, citations          workspace.ExpansionMap
 }
 
 func newPublicationRequest(s *model, opts publicationSettings, selection bool) (publicationRequest, error) {
@@ -113,10 +113,7 @@ func (r publicationRequest) check(ctx context.Context, quick bool) ([]publicatio
 		return publication.Check(ctx, []byte(r.source), publication.Options{Quick: true})
 	}
 	var anchors map[string]bool
-	root := r.access.root
-	if root == "" && r.access.path != "" {
-		root = filepath.Dir(r.access.path)
-	}
+	root, _ := workspace.DocumentReferenceRoot(r.access.root, r.access.path)
 	var handle *os.Root
 	defer func() {
 		if handle != nil {
@@ -162,19 +159,16 @@ func (r publicationRequest) check(ctx context.Context, quick bool) ([]publicatio
 	})
 }
 
-func (r publicationRequest) projectedSource() []byte {
+func (r publicationRequest) projectedSource(out *publicationResult) []byte {
 	raw := []byte(r.source)
 	if r.rich || r.access.root == "" {
 		return raw
 	}
+	root, rel := workspace.DocumentReferenceRoot(r.access.root, r.access.path)
 	if bytes.Contains(raw, []byte("![[")) {
-		rel, err := filepath.Rel(r.access.root, r.access.path)
-		if err != nil || !filepath.IsLocal(rel) {
-			rel = ""
-		}
-		raw = workspace.ExpandTransclusions(r.access.root, filepath.ToSlash(rel), raw, 3)
+		raw, out.embeds = workspace.ExpandTransclusionsMapped(root, rel, raw, 3)
 	}
-	if !r.options.channel() && bytes.Contains(raw, []byte("[@")) {
+	if root == r.access.root && !r.options.channel() && bytes.Contains(raw, []byte("[@")) {
 		if entries, err := workspace.LoadWorkspaceBibTeX(r.access.root); err == nil && len(entries) > 0 {
 			lang := editorcore.DetectDocumentLanguage(string(raw))
 			style := "default"
@@ -188,7 +182,7 @@ func (r publicationRequest) projectedSource() []byte {
 			if lang == "en" {
 				heading = "References"
 			}
-			raw = workspace.ExpandCitationsWithStyle(raw, entries, heading, style)
+			raw, out.citations = workspace.ExpandCitationsMapped(raw, entries, heading, style)
 		}
 	}
 	return raw
@@ -201,11 +195,20 @@ func (r publicationRequest) clipboardOptions(load func(string) ([]byte, error)) 
 func (r publicationRequest) render(ctx context.Context) (publicationResult, error) {
 	var out publicationResult
 	var err error
-	out.issues, err = r.check(ctx, false)
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	expanded := r.projectedSource(&out)
+	checked := r
+	checked.source = string(expanded)
+	if r.source == r.original {
+		checked.original = checked.source
+	}
+	out.issues, err = checked.check(ctx, false)
+	out.mapFindings(r.source, checked.source)
 	if err != nil {
 		return out, err
 	}
-	expanded := r.projectedSource()
 	src, load, err := r.access.prepare(expanded, r.cached)
 	if err != nil {
 		return out, err
@@ -224,9 +227,7 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 	} else {
 		body := markdownsyntax.StripMetadata(bytes.TrimPrefix(expanded, []byte("\ufeff")))
 		body = bytes.TrimLeft(body, "\r\n")
-		if out.source == r.source {
-			out.rawStart = len(expanded) - len(body)
-		}
+		out.rawStart = len(expanded) - len(body)
 		out.source = string(body)
 		out.bodyTo = len(out.source)
 	}
@@ -250,8 +251,11 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		}
 		out.data, err = render(src, load, font, opts)
 		if err == nil {
-			if string(expanded) == r.source && !r.rich {
-				out.starts = proofSourceOffsets(out.proof.Starts, src, r.source)
+			if !r.rich {
+				out.starts = proofSourceOffsets(out.proof.Starts, src, checked.source)
+				for i, at := range out.starts {
+					out.starts[i], _ = out.sourceOffset(at)
+				}
 			}
 			out.pageFindings(r.source)
 			out.glyphFindings(ctx, r.source, font, opts.SerifFont)
@@ -319,7 +323,7 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		}
 		out.clip, err = exporthtml.RenderPublishHTML(src, opts)
 		if err == nil {
-			out.upload.mapReferences(r.source)
+			out.upload.mapReferences(checked.source)
 			out.updatePending()
 			if out.clip.LinkNotes != "" {
 				out.source += "\n\n---\n\n" + strings.ReplaceAll(out.clip.LinkNotes, "\n", "\n\n")
@@ -373,6 +377,41 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		}
 	}
 	return out, nil
+}
+
+func (out *publicationResult) sourceOffset(at int) (int, bool) {
+	offset, direct := out.citations.SourceOffset(at)
+	offset, original := out.embeds.SourceOffset(offset)
+	return offset, direct && original
+}
+
+// A generated paragraph can only point to its enclosing reference. A repair
+// must match the entire unchanged source range byte for byte.
+func (out *publicationResult) mapFindings(source, expanded string) {
+	if len(out.embeds) == 0 && len(out.citations) == 0 {
+		return
+	}
+	last, line := 0, 1
+	for i := range out.issues {
+		issue := &out.issues[i]
+		from, direct := out.sourceOffset(issue.Start)
+		// End is exclusive and can coincide with the start of a citation or
+		// the generated bibliography. Map the last byte inside the finding.
+		lastByte, exact := out.sourceOffset(issue.End - 1)
+		to := lastByte + 1
+		if from < 0 || from >= len(source) {
+			issue.Start, issue.End, issue.Line = -1, -1, 0
+			issue.Generated, issue.Replacement = true, ""
+			continue
+		}
+		if !direct || !exact || to < from || to > len(source) || source[from:to] != expanded[issue.Start:issue.End] {
+			to = from
+			issue.Generated, issue.Replacement = true, ""
+		}
+		line += strings.Count(source[last:from], "\n")
+		last = from
+		issue.Start, issue.End, issue.Line = from, to, line
+	}
 }
 
 // Image aliases replace destinations inside a line. Walk both versions once
@@ -504,7 +543,7 @@ func (out *publicationResult) updatePending() {
 		pending[name] = true
 	}
 	out.issues = slices.DeleteFunc(out.issues, func(issue publication.Issue) bool {
-		name, known := out.upload.names[issue.Start]
+		name, known := out.upload.names[issue.CheckedStart]
 		return issue.Kind == "pending" && (!known && len(pending) == 0 || known && !pending[name])
 	})
 }
@@ -551,7 +590,13 @@ func (r publicationRequest) uploadImages(ctx context.Context, receipt *uploadRec
 	}
 	opts := r.clipboardOptions(preview.load)
 	failed := map[[32]byte]error{}
-	opts.UploadImage = func(name string, body []byte) (string, error) {
+	var firstErr error
+	opts.UploadImage = func(name string, body []byte) (remote string, err error) {
+		defer func() {
+			if err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}()
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
@@ -578,5 +623,5 @@ func (r publicationRequest) uploadImages(ctx context.Context, receipt *uploadRec
 		return result, nil
 	}
 	clip, err := exporthtml.RenderPublishHTML(preview.source, opts)
-	return clip, errors.Join(err, ctx.Err())
+	return clip, errors.Join(err, ctx.Err(), firstErr)
 }

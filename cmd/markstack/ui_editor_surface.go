@@ -287,8 +287,12 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	canvas.Fill(bounds, palette.background)
 	current := state.session.Current()
 	source := current.Text()
-	if (state.mode == readMode || state.mode == splitMode) && strings.Contains(source, "![[") {
-		source = state.expandDocumentTransclusions(current, source)
+	state.preview.embeds = nil
+	if (state.mode == readMode || state.mode == splitMode) && current.Kind == workspace.MarkdownKind && state.session.Root != "" && strings.Contains(source, "![[") {
+		root, rel := workspace.DocumentReferenceRoot(state.session.Root, current.Path)
+		expanded, positions := workspace.ExpandTransclusionsMapped(root, rel, []byte(source), 3)
+		state.preview.embeds = positions
+		source = string(expanded)
 	}
 	docID, docPath := current.ID, current.Path
 	state.preview.hooks.resolveLocalImage = func(destination string) (gfx.Bitmap, bool) {
@@ -316,19 +320,29 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		state.invalidator.Invalidate()
 	}
 	state.preview.hooks.onEditCardSource = func(blockStart, blockEnd int, label string) {
+		from, exactStart := state.preview.embeds.SourceOffset(blockStart)
+		to, exactEnd := state.preview.embeds.SourceOffset(blockEnd)
+		if !exactStart || !exactEnd || to-from != blockEnd-blockStart {
+			return
+		}
 		if !state.flushCardDraft() {
 			return
 		}
-		state.revealSourceLocation(blockStart, blockEnd, label)
+		state.revealSourceLocation(from, to, label)
 		state.focusRequest = blockDrawerInputID
 		state.invalidator.Invalidate()
 	}
 	state.preview.hooks.onOpenTransclusion = func(target, section string) {
 		state.openTranscludedTarget(target, section)
 	}
-	state.preview.hooks.onToggleFrontBool = func(lineIdx int, key string, nextVal bool) {
-		if state.session.Current() == current {
-			state.toggleFrontMatterBool(lineIdx, key, nextVal)
+	state.preview.hooks.onToggleFrontBool = nil
+	// Existing Markdown cards allow a single boolean toggle while reading.
+	// The separate property editor is restricted to editable modes.
+	if !current.ReadOnly() {
+		state.preview.hooks.onToggleFrontBool = func(lineIdx int, key string, nextVal bool) {
+			if state.session.Current() == current {
+				state.toggleFrontMatterBool(lineIdx, key, nextVal)
+			}
 		}
 	}
 	bindPropertyControls(state, canvas, current, bounds, palette)

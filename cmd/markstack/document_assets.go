@@ -94,12 +94,16 @@ func (a *documentAssets) currentAccess(state *model) assetAccess {
 	return assetAccess{state.session.Root, a.path, a.document.SavedLocation(), append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
 }
 
-func (a *documentAssets) repairAccess(state *model) assetAccess {
+func (a *documentAssets) loadRepair(state *model, from, picked string) ([]byte, string, error) {
 	access := a.currentAccess(state)
-	if a.priorPath != "" {
-		access.path, access.saved = a.priorPath, a.priorLocation
+	data, target, err := access.load(from, picked)
+	// A Save As can leave relative references pointing to missing assets.
+	// Prefer the same bytes as the current preview, even on a name collision.
+	if err == nil || picked != "" || a.priorPath == "" || !errors.Is(err, os.ErrNotExist) {
+		return data, target, err
 	}
-	return access
+	access.path, access.saved = a.priorPath, a.priorLocation
+	return access.load(from, "")
 }
 
 func (access assetAccess) read(destination string) (data []byte, resolved, ext string, err error) {
@@ -132,6 +136,9 @@ func (access assetAccess) load(from, picked string) ([]byte, string, error) {
 func (a *documentAssets) prepare(state *model, picks map[string]string, all bool) error {
 	a.changes = nil
 	a.previewIndex = 0
+	if state.mode == readMode || a.document.ReadOnly() {
+		return workspace.ErrReadOnlyPreview
+	}
 	if err := a.check(state); err != nil {
 		return err
 	}
@@ -144,7 +151,7 @@ func (a *documentAssets) prepare(state *model, picks map[string]string, all bool
 			continue
 		}
 		seen[from] = true
-		data, target, err := a.repairAccess(state).load(from, picked)
+		data, target, err := a.loadRepair(state, from, picked)
 		if err != nil {
 			return err
 		}
@@ -182,12 +189,12 @@ func (a *documentAssets) apply(state *model) error {
 	if err := a.check(state); err != nil {
 		return err
 	}
-	if a.document.ReadOnly() {
+	if state.mode == readMode || a.document.ReadOnly() {
 		return workspace.ErrReadOnlyPreview
 	}
 	links := map[string]string{}
 	for _, c := range a.changes {
-		data, target, err := a.repairAccess(state).load(c.from, c.picked)
+		data, target, err := a.loadRepair(state, c.from, c.picked)
 		if err != nil {
 			return err
 		}
@@ -350,10 +357,10 @@ func (a *documentAssets) drainBundle(state *model) {
 	a.status = fmt.Sprintf(state.local("已保存便携包 · %d 个远图保留网址 · %s", "Saved package · %d remote URL(s) retained · %s"), remote, a.bundleTarget)
 }
 
-// Save As leaves the previous document in place. Use its original directory
-// grant for copy planning even if a different image exists beside the new file.
+// Only a directory change can break relative links. The old location is a
+// fallback for missing images when Save As left the original file in place.
 func offerMovedArticleAssets(state *model, document *session.Document, priorPath, priorLocation string) {
-	if document == nil || document != state.session.Current() || document.Kind != workspace.MarkdownKind || priorPath == "" || priorPath == document.Path || state.documentComposing(document) {
+	if document == nil || document != state.session.Current() || document.Kind != workspace.MarkdownKind || priorPath == "" || filepath.Dir(priorPath) == filepath.Dir(document.Path) || state.documentComposing(document) {
 		return
 	}
 	source := document.Editor.CommittedString()
@@ -365,7 +372,7 @@ func offerMovedArticleAssets(state *model, document *session.Document, priorPath
 		if !isRemoteImage(ref.Destination) {
 			openDocumentAssets(state)
 			a := state.media.manager.documentAssets
-			if filepath.Dir(priorPath) != filepath.Dir(document.Path) && priorLocation != "" {
+			if priorLocation != "" {
 				a.priorPath = priorPath
 				a.priorLocation = priorLocation
 			}

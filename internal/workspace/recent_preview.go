@@ -3,14 +3,13 @@ package workspace
 import (
 	"io"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
 // RecentPreview reads at most the first 8 KiB of a previously opened local
 // document. The path and opened descriptor must still name the same regular file.
 func RecentPreview(path string) (string, time.Time, error) {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path || KindOf(path) == UnsupportedKind || strings.HasPrefix(filepath.VolumeName(path), "\\\\") {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || KindOf(path) == UnsupportedKind || !recentPreviewVolume(path) {
 		return "", time.Time{}, ErrOutsideWorkspace
 	}
 	parent, err := openAssetRoot(filepath.Dir(path))

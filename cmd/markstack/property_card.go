@@ -72,7 +72,7 @@ func bindPropertyControls(s *model, canvas *gfx.Canvas, doc *session.Document, b
 		s.invalidator.Invalidate()
 	}
 	hooks.onEditProperties = nil
-	if !doc.ReadOnly() {
+	if s.canFormatMarkdown() {
 		hooks.onEditProperties = func() {
 			if s.session.Current() == doc {
 				openPropertySidebar(s)
@@ -141,7 +141,7 @@ func (card *markdownCardLayout) paintPropertyHeader(c *gfx.Canvas, view *preview
 		}
 		c.Rounded(r, 10, fill)
 		c.LabelCenter(content, r, gfx.TextStyle{Size: size, Color: ink})
-		if view.hooks.onEditProperties != nil {
+		if view.hooks.onToggleFrontBool != nil {
 			c.HitWithOptions(id, r, view.localText("切换属性 ", "Toggle property ")+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal})
 			if c.FocusVisible() == id {
 				c.RoundedBorder(r, 10, 1.5, pal.accent, ui.Color{})

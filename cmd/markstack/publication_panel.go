@@ -178,12 +178,15 @@ func (p *publicationPanel) drain(s *model) {
 		}
 	}
 	if r, ok := p.uploading.receive(); ok {
-		if r.err != nil {
-			p.message = r.err.Error()
+		if r.data.HTML == "" {
+			p.message = s.imageHostErrorText(r.err)
 			return
 		}
 		p.result.clip = r.data
 		p.message = fmt.Sprintf(s.local("上传成功 %d 张，待处理 %d 张", "%d uploaded, %d pending"), r.data.UploadedCount, len(r.data.LocalImagesPending))
+		if r.err != nil {
+			p.message = s.imageHostErrorText(r.err) + " · " + p.message
+		}
 		p.result.updatePending()
 	}
 }

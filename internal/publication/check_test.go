@@ -92,3 +92,11 @@ func TestExperiencePreflightChannelsAndCap(t *testing.T) {
 		t.Fatalf("%v", kinds)
 	}
 }
+
+func TestPreflightChannelIgnoresHTMLCodeExamples(t *testing.T) {
+	src := []byte("用 `<details>` 示例。\n\n<details>正文</details>\n")
+	issues, err := Check(context.Background(), src, Options{Target: WeChat})
+	if err != nil || len(issues) != 1 || issues[0].Kind != "channel" || issues[0].Line != 3 {
+		t.Fatalf("code treated as HTML: %+v %v", issues, err)
+	}
+}

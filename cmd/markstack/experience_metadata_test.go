@@ -50,6 +50,39 @@ func TestExperienceMetadataSummaryAndRestore(t *testing.T) {
 	}
 }
 
+func TestExperienceMetadataReadModeGuards(t *testing.T) {
+	s, driver := testDriver(t)
+	defer s.shutdownBackground()
+	const source = "---\ntitle: 草稿\npublished: false\n---\n\n正文\n"
+	doc := s.session.Current()
+	doc.ResetCleanContent("文章.md", source)
+	s.resetDocumentView()
+	clickID(t, driver, readModeID)
+	for _, mode := range []string{"collapsed", "expanded"} {
+		if mode == "expanded" {
+			clickID(t, driver, propertyExpandID)
+		}
+		if m3HasHit(driver, propertySidebarID) || !m3HasHit(driver, frontmatterBoolIDs.At(1)) {
+			t.Errorf("unexpected read mode property controls: %s", mode)
+		}
+	}
+	openPropertySidebar(s)
+	if doc.Dirty() || doc.Text() != source || propertySidebar(s) != nil {
+		t.Fatal("read mode allowed property edit")
+	}
+	clickID(t, driver, renderedModeID)
+	openPropertySidebar(s)
+	loc := propertySidebar(s)
+	if loc == nil {
+		t.Fatal("missing sidebar")
+	}
+	loc.editor.Insert("新")
+	s.mode = readMode
+	if s.applyBlockSourceDrawer() || !loc.hasDraft() || doc.Dirty() {
+		t.Fatal("locked document applied pending draft")
+	}
+}
+
 func TestExperienceMetadataSidebarDraft(t *testing.T) {
 	s, d := testDriver(t)
 	defer s.shutdownBackground()

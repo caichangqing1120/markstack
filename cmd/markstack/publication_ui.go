@@ -294,13 +294,13 @@ func (p *publicationPanel) paintIssues(s *model, c *gfx.Canvas, pal colors) {
 		if issue.Severity == publication.Error {
 			ink = pal.danger
 		}
-		image := issue.Kind == "image" || issue.Kind == "missing" || issue.Kind == "pending"
+		image := !issue.Generated && (issue.Kind == "image" || issue.Kind == "missing" || issue.Kind == "pending")
 		if image || issue.Replacement != "" {
 			action := s.local("修正", "Fix")
 			if image {
 				action = s.local("图片", "Images")
 			}
-			disabled := p.request.offset < 0 || !image && (s.mode == readMode || p.err != nil || p.selection)
+			disabled := p.request.offset < 0 || s.mode == readMode || !image && (p.err != nil || p.selection)
 			paintStyledButton(c, publicationFix.At(i), action, "", gfx.Icon{}, ui.Rect{X: row.Right() - 58, Y: y + 3, Width: 58, Height: 26}, btnSecondary, false, disabled, pal, func() {
 				if image {
 					offset := issue.Start + p.request.offset

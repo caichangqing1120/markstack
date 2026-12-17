@@ -151,7 +151,7 @@ func TestExperiencePublicationUploads(t *testing.T) {
 	state.imageHost.upload = func(ctx context.Context, _ imagehost.Config, name string, data []byte, _ string) (string, error) {
 		calls++
 		if name == "bad.png" && calls == 2 {
-			return "", errors.New("network")
+			return "", imagehost.StatusError(401)
 		}
 		return "https://cdn.example/" + name, nil
 	}
@@ -168,8 +168,11 @@ func TestExperiencePublicationUploads(t *testing.T) {
 	driver.SetClipboard("private")
 	receipt := newUploadReceipt(state)
 	first, err := request.uploadImages(context.Background(), receipt, baseline.upload)
-	if err != nil || calls != 2 || len(first.LocalImagesPending) != 1 {
+	if !errors.Is(err, imagehost.ErrStatus) || calls != 2 || len(first.LocalImagesPending) != 1 {
 		t.Fatalf("first result %v calls %d pending %q", err, calls, first.LocalImagesPending)
+	}
+	if !strings.Contains(state.imageHostErrorText(err), "401") {
+		t.Fatal("missing host status", err)
 	}
 	baseline.clip = first
 	baseline.updatePending()

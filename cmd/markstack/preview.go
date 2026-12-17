@@ -10,6 +10,7 @@ import (
 	"markstack/internal/diagramrender"
 	"markstack/internal/markdownedit"
 	"markstack/internal/vectorrender"
+	"markstack/internal/workspace"
 	"math"
 	"unicode"
 )
@@ -245,6 +246,7 @@ type previewView struct {
 	night                bool
 	blocks               []previewBlock
 	folds                []sectionSpan
+	embeds               workspace.ExpansionMap
 	centeredHeadings     []bool
 	links                []string
 	height               float32
@@ -577,10 +579,11 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 	for index := range document.Blocks {
 		block := &document.Blocks[index]
 		layout := &nextBlocks[index]
-		for foldIndex < len(view.folds) && block.Start >= view.folds[foldIndex].end {
+		rawStart, _ := view.embeds.SourceOffset(block.Start)
+		for foldIndex < len(view.folds) && rawStart >= view.folds[foldIndex].end {
 			foldIndex++
 		}
-		if foldIndex < len(view.folds) && block.Start >= view.folds[foldIndex].body {
+		if foldIndex < len(view.folds) && rawStart >= view.folds[foldIndex].body {
 			// Keep the projection index, including table-cell IDs, stable across
 			// fold/unfold. A hidden row has no text, hit targets or lazy layout.
 			layout.folded, layout.kind, layout.top = true, block.Kind, view.height

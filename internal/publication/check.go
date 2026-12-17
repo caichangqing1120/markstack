@@ -45,8 +45,10 @@ type Issue struct {
 	Kind             string
 	Severity         Severity
 	Start, End, Line int
+	CheckedStart     int // Original byte offset in the checked projection, before navigation mapping.
 	ZH, EN           string
-	Number           int // Optional page number or Unicode code point in a localized message.
+	Number           int  // Optional page number or Unicode code point in a localized message.
+	Generated        bool // The location is a reference, not an editable source range.
 	Replacement      string
 }
 
@@ -70,7 +72,7 @@ func (c *checker) add(kind string, severity Severity, start, end int, zh, en str
 	if len(c.result) == MaxIssues {
 		kind, severity, zh, en = "truncated", Info, "问题较多，请修正后重新检查", "More findings available after fixing these issues"
 	}
-	c.result = append(c.result, Issue{Kind: kind, Severity: severity, Start: start, End: end, ZH: zh, EN: en})
+	c.result = append(c.result, Issue{Kind: kind, Severity: severity, Start: start, CheckedStart: start, End: end, ZH: zh, EN: en})
 }
 
 func Check(ctx context.Context, src []byte, opts Options) ([]Issue, error) {
@@ -82,6 +84,10 @@ func Check(ctx context.Context, src []byte, opts Options) ([]Issue, error) {
 	// Mask protected syntax with spaces, preserving original byte and line
 	// coordinates, including CRLF and non-ASCII source before an issue.
 	prose := bytes.Clone(src)
+	var channelSource []byte
+	if c.channel() && bytes.Contains(src, []byte("<")) {
+		channelSource = bytes.Clone(src)
+	}
 	mask := func(a, b int) {
 		for i := a; i < b; i++ {
 			if prose[i] != '\n' && prose[i] != '\r' {
@@ -122,6 +128,9 @@ func Check(ctx context.Context, src []byte, opts Options) ([]Issue, error) {
 			}
 		case markdownedit.FrontMatter, markdownedit.CodeGroupCard:
 			mask(b.Start, b.End)
+			if channelSource != nil {
+				clear(channelSource[b.Start:b.End])
+			}
 		case markdownedit.FencedCode:
 			if c.Quick {
 				mask(b.Start, b.End)
@@ -166,6 +175,9 @@ func Check(ctx context.Context, src []byte, opts Options) ([]Issue, error) {
 				c.math(in.Span.Start, in.Span.End, string(src[in.Content.Start:in.Content.End]))
 			}
 		case "code", "image", "keyboard", "colorspan", "autolink":
+			if channelSource != nil {
+				clear(channelSource[in.Span.Start:in.Span.End])
+			}
 		default:
 			continue
 		}
@@ -178,7 +190,7 @@ func Check(ctx context.Context, src []byte, opts Options) ([]Issue, error) {
 			c.add("footnote", Warning, note.Start, note.End, "脚注缺少定义", "Missing footnote definition")
 		}
 	}
-	c.checkLines(ctx, prose)
+	c.checkLines(ctx, prose, channelSource)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -231,7 +243,7 @@ var placeholder = regexp.MustCompile("(?i)\\b(TODO|FIXME|TBD|XXX)\\b|待补充|�
 var channelTag = regexp.MustCompile("(?i)<(details|summary|video|audio|iframe|script|style|form|input)([ >\\t/])")
 var doubled = regexp.MustCompile("，，|。。|、、|！！|？？|：：|；；")
 
-func (c *checker) checkLines(ctx context.Context, prose []byte) {
+func (c *checker) checkLines(ctx context.Context, prose, channelSource []byte) {
 	var marker string
 	open := -1
 	for start := 0; start < len(prose) && len(c.result) <= MaxIssues && ctx.Err() == nil; {
@@ -254,7 +266,7 @@ func (c *checker) checkLines(ctx context.Context, prose []byte) {
 			marker = raw[:len(raw)-len(strings.TrimLeft(raw, raw[:1]))]
 			open = start
 		default:
-			if c.channel() && channelTag.Match(c.source[start:end]) {
+			if channelSource != nil && channelTag.Match(channelSource[start:end]) {
 				c.add("channel", Warning, start, end, "此平台可能移除部分 HTML 样式或元素", "Some HTML may be removed by this platform")
 			}
 			if i := placeholder.FindIndex(line); i != nil {

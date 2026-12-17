@@ -221,6 +221,7 @@ func TestExperienceAssetBundlePreservesHTMLSpelling(t *testing.T) {
 
 func TestExperienceAssetRepairSaveAsCopiesOriginals(t *testing.T) {
 	state, _, oldPath, img := imageHostPasteFixture(t)
+	state.imageHost.cfg.Local.AuthorizedRoots = []string{t.TempDir()}
 	doc := state.session.Current()
 	if err := os.WriteFile(filepath.Join(filepath.Dir(oldPath), "photo.png"), img, 0600); err != nil {
 		t.Fatal(err)
@@ -259,6 +260,22 @@ func TestExperienceAssetRepairSaveAsCopiesOriginals(t *testing.T) {
 	got, err = os.ReadFile(filepath.Join(filepath.Dir(oldPath), "photo.png"))
 	if err != nil || !bytes.Equal(got, img) {
 		t.Fatal("source image changed")
+	}
+}
+
+func TestExperienceAssetRenameKeepsUsableLinksQuiet(t *testing.T) {
+	state, _, oldPath, img := imageHostPasteFixture(t)
+	doc := state.session.Current()
+	if err := os.WriteFile(filepath.Join(filepath.Dir(oldPath), "photo.png"), img, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.EditRange(0, 0, "![图片](photo.png)"); err != nil {
+		t.Fatal(err)
+	}
+	newPath := filepath.Join(filepath.Dir(oldPath), "改名.md")
+	state.saveActiveWithPicker(true, func(app.SaveFileOptions) (string, error) { return newPath, nil })
+	if doc.Path != newPath || state.media.manager.documentAssets != nil {
+		t.Fatal("unchanged image directory opened the repair panel", state.message)
 	}
 }
 
@@ -336,6 +353,55 @@ func TestExperienceAssetBundleSaveAsUsesCurrentImage(t *testing.T) {
 	image, err := fs.ReadFile(archive, localImageAssetPath(newImg, ".png"))
 	if err != nil || !bytes.Equal(image, newImg) {
 		t.Fatal("bundle does not match current preview", err)
+	}
+	if err := a.prepare(state, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.changes) != 1 || a.changes[0].target != localImageAssetPath(newImg, ".png") {
+		t.Fatalf("collection differs from preview: %+v", a.changes)
+	}
+	if err := a.apply(state); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(filepath.Dir(target), localImageAssetPath(newImg, ".png")))
+	if err != nil || !bytes.Equal(got, newImg) {
+		t.Fatal("collected the old image", err)
+	}
+}
+
+func TestExperienceAssetReadModeGuards(t *testing.T) {
+	s, driver, path, img := imageHostPasteFixture(t)
+	d := s.session.Current()
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "pic.png"), img, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.EditRange(0, 0, "![pic](pic.png)"); err != nil {
+		t.Fatal(err)
+	}
+	before := d.Text()
+	openDocumentAssets(s)
+	a := s.media.manager.documentAssets
+	if err := a.prepare(s, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	s.mode = readMode
+	if err := a.apply(s); err == nil || d.Text() != before {
+		t.Fatal("locked document accepted pending repair")
+	}
+	if err := a.prepare(s, nil, true); err == nil {
+		t.Fatal("locked document allowed a new repair")
+	}
+	s.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	for _, hit := range driver.Snapshot().Hits {
+		if id, ok := hit.ID.In(assetControls); ok && id >= 9 && id <= 11 && !hit.Disabled {
+			t.Errorf("active edit action %d", id)
+		}
+	}
+	if _, err := a.bundleWork(s, filepath.Join(t.TempDir(), "copy.zip")); err != nil {
+		t.Fatal("reading should allow a portable copy", err)
 	}
 }
 

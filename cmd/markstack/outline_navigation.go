@@ -284,7 +284,8 @@ func paintFoldBadges(s *model, c *gfx.Canvas, p colors, bounds ui.Rect, x, width
 	}
 	panel := &s.outlinePanel
 	for _, span := range s.preview.folds {
-		index := sort.Search(len(s.parsed.Blocks), func(i int) bool { return s.parsed.Blocks[i].Start >= span.heading })
+		heading := s.preview.embeds.PreviewOffset(span.heading)
+		index := sort.Search(len(s.parsed.Blocks), func(i int) bool { return s.parsed.Blocks[i].Start >= heading })
 		if index >= len(s.preview.blocks) || s.preview.blocks[index].folded {
 			continue
 		}

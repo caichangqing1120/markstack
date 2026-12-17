@@ -3,10 +3,24 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
 )
+
+func TestRecentPreviewSkipsMountedVolumes(t *testing.T) {
+	paths := map[string][]string{
+		"darwin":  {"/Volumes/usb/note.md", "/Network/share/note.md"},
+		"linux":   {"/media/usb/note.md", "/run/media/usb/note.md", "/mnt/share/note.md"},
+		"windows": {"\\\\server\\share\\note.md"},
+	}
+	for _, path := range paths[runtime.GOOS] {
+		if recentPreviewVolume(path) {
+			t.Errorf("automatic preview may wake %q", path)
+		}
+	}
+}
 
 func TestRecentPreviewBoundedChinese(t *testing.T) {
 	dir := t.TempDir()

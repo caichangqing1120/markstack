@@ -356,10 +356,32 @@ func (session *Session) Open(path string) (*Document, error) {
 }
 
 func (session *Session) OpenWorkspaceMarkdown(relative string) (*Document, error) {
-	if session.pending != nil || session.Root == "" {
+	return session.openMarkdownWithin(session.Root, relative)
+}
+
+// OpenLinkedMarkdown confines a standalone tab's links to its own saved
+// directory. Opening a sibling must not switch the active workspace.
+func (session *Session) OpenLinkedMarkdown(relative string) (*Document, error) {
+	current := session.Current()
+	if current == nil {
 		return nil, workspace.ErrOutsideWorkspace
 	}
-	snapshot, err := workspace.LoadWorkspaceMarkdownView(session.Root, relative)
+	root, _ := workspace.DocumentReferenceRoot(session.Root, current.Path)
+	if root != session.Root {
+		location, err := workspace.CanonicalLocation(current.Path)
+		if err != nil || location != current.SavedLocation() {
+			return nil, workspace.ErrOutsideWorkspace
+		}
+		root = filepath.Dir(location)
+	}
+	return session.openMarkdownWithin(root, relative)
+}
+
+func (session *Session) openMarkdownWithin(root, relative string) (*Document, error) {
+	if session.pending != nil || root == "" {
+		return nil, workspace.ErrOutsideWorkspace
+	}
+	snapshot, err := workspace.LoadWorkspaceMarkdownView(root, relative)
 	if err != nil {
 		return nil, err
 	}

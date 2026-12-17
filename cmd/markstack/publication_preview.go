@@ -189,7 +189,7 @@ func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, box ui.Rect) {
 		if start < p.result.bodyFrom || start >= p.result.bodyTo {
 			continue
 		}
-		off := p.result.rawStart + start - p.result.bodyFrom
+		off, _ := p.result.sourceOffset(p.result.rawStart + start - p.result.bodyFrom)
 		r := ui.Rect{X: left + st.left, Y: origin + b.top, Width: column, Height: b.height}
 		p.jumpHit(s, c, publicationBlocks.At(i), r, off)
 		if !p.open {

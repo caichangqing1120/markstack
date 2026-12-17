@@ -201,10 +201,12 @@ func (state *model) outlinePosition() int {
 			top := state.previewScroll + 8
 			index := sort.Search(len(state.preview.blocks), func(index int) bool { return state.preview.blocks[index].top > top }) - 1
 			if index >= 0 && index < len(state.parsed.Blocks) {
-				return state.parsed.Blocks[index].Start
+				at, _ := state.preview.embeds.SourceOffset(state.parsed.Blocks[index].Start)
+				return at
 			}
 			if state.parsed.Blocks[0].Kind == markdown.Heading && state.preview.blocks[0].top < state.previewRect.Height-46 {
-				return state.parsed.Blocks[0].Start
+				at, _ := state.preview.embeds.SourceOffset(state.parsed.Blocks[0].Start)
+				return at
 			}
 			return -1
 		}

@@ -18,6 +18,7 @@ var assetControls = controlTree.Sub(page, controlTree.Name("document-assets"))
 
 func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box ui.Rect) {
 	a := state.media.manager.documentAssets
+	locked := state.mode == readMode || a.document.ReadOnly()
 	label := func(value string, y float32) {
 		canvas.Label(ellipsize(canvas, value, box.Width-48, state.uiSize(13)), ui.Rect{X: box.X + 22, Y: box.Y + y, Width: box.Width - 44, Height: 28}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.ink})
 	}
@@ -44,7 +45,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		label("→ "+change.target, 145)
 		button(2, "‹", 22, 192, 48, a.previewIndex == 0, func() error { a.previewIndex--; return nil })
 		button(3, "›", 82, 192, 48, a.previewIndex+1 >= len(a.changes), func() error { a.previewIndex++; return nil })
-		button(4, state.local("确认", "Confirm"), 150, 192, 96, false, func() error { return a.apply(state) })
+		button(4, state.local("确认", "Confirm"), 150, 192, 96, locked, func() error { return a.apply(state) })
 		button(5, state.local("取消", "Cancel"), 260, 192, 96, false, func() error { a.changes = nil; a.inspect(state); return nil })
 		label(a.status, 240)
 		return
@@ -66,7 +67,11 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		}
 		r := a.refs[a.index]
 		state.media.closeMediaManager()
-		state.revealSourceLocation(r.Start, r.End, state.local("文内图片", "Article image"))
+		if locked {
+			state.focusMarkdownSource(r.Start, r.Start, false)
+		} else {
+			state.revealSourceLocation(r.Start, r.End, state.local("文内图片", "Article image"))
+		}
 		return nil
 	})
 	button(7, state.local("重试", "Retry"), 311, 176, 82, false, func() error {
@@ -93,14 +98,14 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		}
 		return nil
 	})
-	button(9, state.local("重选图片", "Choose image"), 22, 222, 128, empty || isRemoteImage(a.refs[a.index].Destination) || a.document.ReadOnly(), func() error {
+	button(9, state.local("重选图片", "Choose image"), 22, 222, 128, empty || isRemoteImage(a.refs[a.index].Destination) || locked, func() error {
 		files, err := app.OpenFiles(app.OpenFileOptions{Title: state.local("重选图片", "Choose image")})
 		if err != nil || len(files) != 1 {
 			return err
 		}
 		return a.prepare(state, map[string]string{a.refs[a.index].Destination: files[0]}, false)
 	})
-	button(10, state.local("批量重连", "Reconnect folder"), 158, 222, 148, empty || a.document.ReadOnly(), func() error {
+	button(10, state.local("批量重连", "Reconnect folder"), 158, 222, 148, empty || locked, func() error {
 		directory, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: state.local("选择含同名图片的文件夹", "Choose folder containing matching images")})
 		if err != nil || directory == "" {
 			return err
@@ -129,7 +134,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		}
 		return a.prepare(state, picks, false)
 	})
-	button(11, state.local("复制归集", "Collect copies"), 314, 222, 130, empty || a.document.ReadOnly(), func() error { return a.prepare(state, nil, true) })
+	button(11, state.local("复制归集", "Collect copies"), 314, 222, 130, empty || locked, func() error { return a.prepare(state, nil, true) })
 	button(12, state.local("保存便携包", "Save ZIP package"), 22, 268, 165, false, func() error {
 		target, err := app.SaveFile(app.SaveFileOptions{Title: state.local("创建便携文章包", "Create portable article package"), SuggestedName: strings.TrimSuffix(filepath.Base(a.path), filepath.Ext(a.path)) + ".zip", DefaultExtension: "zip"})
 		if err != nil || target == "" {

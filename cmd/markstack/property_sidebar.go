@@ -34,7 +34,7 @@ func propertySidebar(state *model) *sourceLocation {
 
 func openPropertySidebar(s *model) {
 	doc := s.session.Current()
-	if doc == nil || doc.ReadOnly() || s.sourceLocation != nil && s.sourceLocation.hasDraft() || !s.prepareDocumentNavigation() {
+	if !s.canFormatMarkdown() || s.sourceLocation != nil && s.sourceLocation.hasDraft() || !s.prepareDocumentNavigation() {
 		return
 	}
 	source := doc.Text()
@@ -59,6 +59,9 @@ func openPropertySidebar(s *model) {
 
 func (loc *sourceLocation) applyProperties(s *model) bool {
 	d := s.session.Current()
+	if !s.canFormatMarkdown() || loc != propertySidebar(s) || d.ID != loc.documentID || d.Text() != loc.source {
+		return false
+	}
 	next, err := markdownedit.Replace([]byte(loc.source), loc.properties.block, strings.ReplaceAll(loc.editor.CommittedString(), "\r\n", "\n"))
 	if err != nil {
 		loc.properties.warning = s.local("请检查 YAML 属性格式", "Check the YAML properties")
@@ -139,7 +142,7 @@ func (loc *sourceLocation) paintProperties(s *model, c *gfx.Canvas, pal colors, 
 	loc.paintInput(s, c, pal, ui.Rect{X: panel.X + 14, Y: panel.Y + 50, Width: w - 28, Height: panel.Height - 138}, loc.editor.String())
 	_, composing := loc.editor.Composition()
 	cur := s.session.Current()
-	conflict := cur == nil || cur.ID != loc.documentID || cur.ReadOnly() || cur.Text() != loc.source
+	conflict := !s.canFormatMarkdown() || cur.ID != loc.documentID || cur.Text() != loc.source
 	if conflict {
 		loc.properties.warning = s.local("原文已更改，请先复制草稿", "Document changed. Copy your draft first.")
 	}

@@ -156,6 +156,7 @@ func (state *model) focusMarkdownSource(start, end int, activate bool) bool {
 	if source != current.Text() {
 		return false
 	}
+	expandSectionRange(state, start, end)
 	defer state.invalidator.Invalidate()
 	state.parseEditableMarkdown(source)
 	locator := markdownedit.NewLocator([]byte(source))

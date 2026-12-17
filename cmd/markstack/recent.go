@@ -72,6 +72,8 @@ func (state *model) clearRecents() {
 		}
 	}
 	state.persistence.recents = next
+	state.navHistory.closed = nil
+	state.scheduleSessionManifest()
 }
 
 func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {

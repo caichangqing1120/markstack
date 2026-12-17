@@ -299,6 +299,9 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}
 	for index := max(0, first); index < len(state.preview.blocks); index++ {
 		layout := &state.preview.blocks[index]
+		if layout.folded {
+			continue
+		}
 		row := ui.Rect{X: x + layout.centerX, Y: y + layout.top, Width: width - layout.centerX, Height: layout.height}
 		lineHeight := bodyLineHeight
 		if layout.kind == markdown.Heading {

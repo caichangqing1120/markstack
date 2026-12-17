@@ -31,6 +31,7 @@ type outlinePanel struct {
 	documentID                    int
 	source                        string
 	entries                       []outlineEntry
+	headingEnds                   []int
 	parsed                        markdown.Document
 	anchors                       map[string]int
 	filter                        *text.Editor
@@ -44,6 +45,8 @@ type outlinePanel struct {
 	active                        int
 	caret                         outlineCaret
 	followViewport, followPreview bool
+	peek                          sectionPreview
+	recent                        bool
 }
 
 type outlineCaret struct {
@@ -113,16 +116,24 @@ func (panel *outlinePanel) indexParsed(documentID int, source string, parsed *ma
 	}
 	if panel.documentID != documentID {
 		panel.folded, panel.scroll = make(map[string]bool), 0
+		panel.recent = false
 		panel.active = -1
 		panel.followViewport = false
 	}
 	panel.documentID, panel.source = documentID, source
+	panel.peek = sectionPreview{}
 	panel.followViewport = false
 	if parsed == nil {
 		parseTechnicalMarkdown(&panel.parsed, source, false)
 		parsed = &panel.parsed
 	}
 	panel.entries = outlineFrom(source, parsed)
+	panel.headingEnds = panel.headingEnds[:0]
+	for _, block := range parsed.Blocks {
+		if block.Kind == markdown.Heading {
+			panel.headingEnds = append(panel.headingEnds, block.End)
+		}
+	}
 	panel.anchors = make(map[string]int, len(panel.entries))
 	for index, entry := range panel.entries {
 		panel.anchors[entry.anchor] = index
@@ -234,8 +245,23 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 		active = sort.Search(len(panel.entries), func(index int) bool { return panel.entries[index].start > position }) - 1
 		query := panel.filter.String()
 		filterWidth := bounds.Width - 20
+		if v := syncLongDocument(state); v != nil && len(v.position.Edits) > 0 {
+			filterWidth -= 30
+			history := ui.Rect{X: bounds.Right() - 34, Y: bounds.Y + 36, Width: 24, Height: 27}
+			label, icon := state.local("最近修改", "Recent edits"), icons.History
+			if panel.recent {
+				label, icon = state.local("返回大纲", "Back to outline"), icons.ListTree
+			}
+			iconButton(canvas, outlineRecentID, icon, "", label, history, panel.recent, false, palette, panel.toggleRecent)
+			if panel.recent {
+				panel.filterRect = ui.Rect{}
+				canvas.Label(state.local("最近修改", "Recent edits"), ui.Rect{X: bounds.X + 12, Y: bounds.Y + 36, Width: filterWidth, Height: 27}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
+				paintRecentParagraphs(state, canvas, palette, bounds, v)
+				return
+			}
+		}
 		if query != "" {
-			filterWidth = bounds.Width - 46
+			filterWidth -= 26
 		}
 		panel.filterRect = ui.Rect{X: bounds.X + 10, Y: bounds.Y + 36, Width: max(40, filterWidth), Height: 27}
 		focused := canvas.Focused() == outlineFilterID
@@ -245,7 +271,7 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 			PlatformEditing: focused && query != "", ShowCaret: false,
 		})
 		if query != "" {
-			iconButton(canvas, outlineClearID, icons.X, "", state.local("清空标题筛选", "Clear heading filter"), ui.Rect{X: bounds.X + bounds.Width - 32, Y: bounds.Y + 36, Width: 24, Height: 27}, false, false, palette, func() {
+			iconButton(canvas, outlineClearID, icons.X, "", state.local("清空标题筛选", "Clear heading filter"), ui.Rect{X: panel.filterRect.Right() + 2, Y: bounds.Y + 36, Width: 24, Height: 27}, false, false, palette, func() {
 				panel.filter = text.NewEditor("")
 				panel.scroll = 0
 				state.focusRequest = outlineFilterID
@@ -302,7 +328,10 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 		active = rows[marked-1]
 	}
 	canvas.Clip(panel.rowsRect)
-	defer canvas.Unclip()
+	defer func() {
+		canvas.Unclip()
+		paintSectionPeek(state, canvas, palette, bounds)
+	}()
 	for rowIndex := int(panel.scroll / rowHeight); rowIndex < len(rows); rowIndex++ {
 		index := rows[rowIndex]
 		row := ui.Rect{X: panel.rowsRect.X + 1, Y: top + float32(rowIndex*rowHeight) - panel.scroll, Width: panel.rowsRect.Width - 2, Height: rowHeight - 1}
@@ -361,8 +390,9 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 	}
 	canReorder := state.session.Current().Kind == workspace.MarkdownKind && !state.session.Current().ReadOnly() && state.outlinePanel.query == ""
 	upID, downID := outlineMoveUpIDs.At(index), outlineMoveDownIDs.At(index)
-	showReorder := canReorder && (active || canvas.Hovered() == outlineRows.At(index) || canvas.Hovered() == upID || canvas.Hovered() == downID)
+	showReorder := canReorder && (active || canvas.Hovered() == outlineRows.At(index) || canvas.Hovered() == upID || canvas.Hovered() == downID || canvas.Hovered() == outlineBodyFolds.At(index) || canvas.Focused() == outlineRows.At(index) || canvas.Focused() == outlineBodyFolds.At(index))
 	labelRight := row.X + row.Width - 5
+	labelRight -= paintSectionDisclosure(state, canvas, palette, row, index, entry, showReorder)
 	if showReorder {
 		labelRight -= 40
 	}
@@ -383,10 +413,12 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 	if foldable {
 		hit.X, hit.Width = left-2, max(0, row.X+row.Width-left+2)
 	}
-	if showReorder {
-		hit.Width = max(0, hit.Width-42)
+	hit.Width = max(0, labelRight-hit.X+2)
+	options := gfx.HitOptions{Role: gfx.RoleButton, Selected: active}
+	if canReorder {
+		options.Hint = state.local("按住标题或按空格预览，回车跳转", "Hold the heading or press Space to preview, Enter to jump")
 	}
-	canvas.HitWithOptions(outlineRows.At(index), hit, entry.Title, gfx.HitOptions{Role: gfx.RoleButton, Selected: active})
+	canvas.HitWithOptions(outlineRows.At(index), hit, entry.Title, options)
 	if canvas.Clicked(outlineRows.At(index)) {
 		state.navigateOutline(index)
 		if state.mode == editMode {

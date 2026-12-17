@@ -622,6 +622,12 @@ func selectDocumentMatch(state *model) {
 		return
 	}
 	state.find.positionDeferred = false
+	if current := state.session.Current(); current != nil && current.Kind == workspace.MarkdownKind {
+		at := state.find.matches[state.find.index]
+		if expandSectionRange(state, at, at) && state.mode != editMode {
+			state.pendingAnchor = at
+		}
+	}
 	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind && state.find.mode != editMode && state.mode == state.find.mode {
 		match := state.find.visual[state.find.index]
 		if match.block < len(state.html.blockY) && state.html.rect.Height > 0 {

@@ -249,6 +249,7 @@ func (state *model) deactivateRenderedView(current *session.Document) {
 // Navigation carries no history of its own. Each document owns its view journal.
 func (state *model) storeDocumentView() {
 	if d := state.viewDocument; d != nil && d.Editor == state.viewEditor {
+		captureLongDocument(state, d)
 		state.rich.storeNavigationView(d)
 	}
 }
@@ -265,11 +266,13 @@ func (state *model) restoreDocumentView() {
 			state.rich.virtualBlock.emptyTarget = &renderedEmptyTarget{index: t.Index, start: p.Start, end: p.End, depth: p.Depth, insert: p.Insert}
 		}
 	}
+	restoreLongDocument(state)
 }
 func (state *model) syncDocumentView() {
 	if state.viewDocument == nil && state.session.Current() != nil {
 		state.viewDocument = state.session.Current()
 		state.viewEditor = state.viewDocument.Editor
+		syncLongDocument(state)
 		return
 	}
 	if state.viewDocument != state.session.Current() || state.viewDocument != nil && state.viewEditor != state.viewDocument.Editor {

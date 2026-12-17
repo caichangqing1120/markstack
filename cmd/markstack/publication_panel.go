@@ -279,14 +279,7 @@ func (p *publicationPanel) jump(s *model, at int) {
 		return
 	}
 	p.close(s, true)
-	d := s.session.Current()
-	if s.mode == editMode || s.mode == splitMode {
-		d.Editor.MoveTo(d.Editor.RuneIndex(offset), false)
-		s.focusRequest = sourceID
-		s.pendingAnchor = offset
-	} else {
-		s.focusMarkdownSource(offset, offset, s.mode != readMode)
-	}
+	revealExperienceOffset(s, offset)
 }
 
 func (p *publicationPanel) fix(s *model, issue publication.Issue) {

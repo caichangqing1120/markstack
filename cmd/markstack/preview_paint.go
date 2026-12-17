@@ -469,7 +469,7 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 		if top+block.height < paint.Clip.Y {
 			continue
 		}
-		if block.lazyPending {
+		if block.lazyPending || block.folded {
 			continue
 		}
 		if block.rule > 0 {

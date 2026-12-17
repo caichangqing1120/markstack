@@ -69,6 +69,7 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 		state.paintRichHTML(canvas, theme, palette, bounds)
 		return
 	}
+	prepareDocumentFolds(state)
 	if grid, ok := state.csvGridFor(current); ok && state.mode == renderedMode {
 		paintCSVGrid(state, canvas, theme, palette, bounds, grid)
 		return
@@ -195,6 +196,7 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 	} else if current.Kind == workspace.PlainKind {
 		snapshot.Language = ""
 	} else if current.Kind == workspace.MarkdownKind {
+		applySourceFolds(state, &snapshot)
 		snapshot.Decorations = buildSourceSpellDecorations(state, value)
 		if state.writing.sentence && !current.Composing() {
 			state.stats.updateSummary(value)
@@ -232,6 +234,14 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 		frame.Y += state.sourceShift
 	}
 	state.source.Paint(canvas, sourceTheme, frame, snapshot)
+	if len(snapshot.FoldMarkers) > 0 {
+		checkSourceFoldClick(state, canvas)
+	}
+	if view := state.navHistory.views[current]; view != nil && view.restoreScroll {
+		view.restoreScroll = false
+		state.source.SetScrollY(view.position.SourceScroll)
+		canvas.RequestFrame()
+	}
 	if maxScroll := state.source.MaxScrollY(); maxScroll > 0 {
 		height := max(0, bounds.Height-16)
 		if !snapshot.HorizontalScrollbarID.IsZero() {
@@ -242,6 +252,8 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 		thumb := palette.muted
 		thumb.Alpha *= 0.65
 		canvas.Rounded(geometry.VerticalThumb, 5, thumb)
+		track.X -= 10
+		paintNavigationMarks(state, canvas, palette, track, true)
 	}
 	if current.Kind == workspace.MarkdownKind && !state.paintSourceAnchor(canvas, snapshot.Caret) && focused && state.preferences.TypewriterMode {
 		key := writingCaret{document: current.ID, mode: state.mode, offset: snapshot.Caret, viewport: bounds, source: value}
@@ -381,7 +393,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		key.codeBlockLines = activeCodeBlockVisualLines(canvas, theme, codeVal, width, state.codeSize(), state.codeFace(), state.codeTabSize(), wrap, lineNumbers)
 	}
 	if !cacheable || state.preview.layoutKey != key || state.media.markdownBlocks == nil {
-		if !composing && state.tryApplyLocalPreviewPatch(canvas, current, source, width, readingSize, bodyLineHeight, key) {
+		if !composing && len(state.preview.folds) == 0 && state.tryApplyLocalPreviewPatch(canvas, current, source, width, readingSize, bodyLineHeight, key) {
 			state.preview.layoutKey = key
 		} else {
 			tProj := perfTraceStart()
@@ -418,6 +430,9 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			}
 			state.preview.taskMarkers = state.preview.taskMarkers[:0]
 			renderedTasks(&state.parsed, sourceBlocks, func(index int, block markdownedit.Block) {
+				if index < len(state.preview.blocks) && state.preview.blocks[index].folded {
+					return
+				}
 				state.preview.taskMarkers = append(state.preview.taskMarkers, previewTaskMarker{index: index, checked: block.Checked, label: state.local("任务 ", "Task ") + renderedPlain(&state.parsed, index)})
 			})
 			if cacheable {
@@ -609,6 +624,8 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		canvas.Unclip()
 	}
 	state.captureMarkdownLinkHits(canvas, firstHit)
+	paintFoldBadges(state, canvas, palette, bounds, x, width, paint.Y)
+	paintNavigationMarks(state, canvas, palette, ui.Rect{X: bounds.Right() - 11, Y: bounds.Y + 8, Width: 10, Height: bounds.Height - 16}, false)
 	paintDocumentImageToolbar(state, canvas, palette, current, bounds)
 	if state.preview.clickedImage >= 0 {
 		image := state.media.markdownBlocks[state.preview.clickedImage]

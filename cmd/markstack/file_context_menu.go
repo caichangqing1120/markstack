@@ -465,6 +465,7 @@ func applyTabRename(state *model) {
 			}
 		}
 		recentErr = state.persistence.rebaseRecents(oldPath, newPath)
+		state.navHistory.rename(oldPath, newPath)
 		_ = state.persistence.snapshots.MigrateBucket(oldPath, newPath)
 		if beforeDocPath != "" && beforeDocPath != oldPath && beforeDocPath != newPath {
 			_ = state.persistence.snapshots.MigrateBucket(beforeDocPath, newPath)

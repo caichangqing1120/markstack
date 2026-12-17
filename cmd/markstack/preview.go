@@ -134,6 +134,7 @@ type previewBlock struct {
 	cacheRaw                  string
 	cacheValid                bool
 	lazyPending               bool
+	folded                    bool
 }
 
 const lazyPreviewThreshold = 400
@@ -238,6 +239,7 @@ type previewView struct {
 	appearance           markdownAppearance
 	night                bool
 	blocks               []previewBlock
+	folds                []sectionSpan
 	centeredHeadings     []bool
 	links                []string
 	height               float32
@@ -566,9 +568,22 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		view.height = view.topOffset
 	}
 	tableCells := 0
+	foldIndex := 0
 	for index := range document.Blocks {
 		block := &document.Blocks[index]
 		layout := &nextBlocks[index]
+		for foldIndex < len(view.folds) && block.Start >= view.folds[foldIndex].end {
+			foldIndex++
+		}
+		if foldIndex < len(view.folds) && block.Start >= view.folds[foldIndex].body {
+			// Keep the projection index, including table-cell IDs, stable across
+			// fold/unfold. A hidden row has no text, hit targets or lazy layout.
+			layout.folded, layout.kind, layout.top = true, block.Kind, view.height
+			if block.Kind == markdown.Table {
+				tableCells += len(document.Cells(block))
+			}
+			continue
+		}
 		if view.night {
 			gap := float32(0)
 			if index > 0 {

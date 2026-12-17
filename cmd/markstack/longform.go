@@ -1,0 +1,308 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/vivaui/viva/text"
+	"markstack/internal/session"
+	"markstack/internal/workspace"
+)
+
+// A window owns its live journals. The session writer receives immutable
+// coordinates only; no editor or source string crosses the writer boundary.
+type longDocument struct {
+	editor        *text.Editor
+	source        string
+	revision      uint64
+	position      session.DocumentView
+	restoreScroll bool
+	restoreAnchor bool
+	restoreCaret  bool
+	sections      []sectionSpan
+}
+
+var longDocumentModes = [...]string{editMode: "source", renderedMode: "rendered", splitMode: "split", readMode: "read"}
+
+func longDocumentCaret(s *model, d *session.Document) int {
+	if s.mode == renderedMode && d.Kind == workspace.MarkdownKind && !s.documentComposing(d) {
+		rich := &s.rich
+		if rich.active && rich.documentID == d.ID && rich.source == d.Editor.CommittedString() && rich.input != nil && !rich.virtual && rich.revealState.active == nil && !rich.atInlineExit() && rich.input.String() == rich.block.Visible {
+			pos := rich.block.CaretSourceOffsetIn(rich.source, rich.input.ByteOffset(rich.input.Caret()))
+			if validViewOffset(rich.source, pos) {
+				return pos
+			}
+		}
+		if d == s.session.Current() && (s.table.active || s.codeBlock.active || s.selection.active || rich.active) {
+			target := s.captureViewTarget(d)
+			if validViewOffset(d.Editor.CommittedString(), target.Selection.Head) {
+				return target.Selection.Head
+			}
+		}
+	}
+	return d.Editor.ByteOffset(d.Editor.Caret())
+}
+
+func validViewOffset(source string, offset int) bool {
+	return offset >= 0 && offset <= len(source) && (offset == len(source) || utf8.RuneStart(source[offset]))
+}
+
+func viewDigest(value string) string {
+	digest := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(digest[:16])
+}
+
+func (v *longDocument) snapshot() session.DocumentView {
+	result := v.position
+	result.Folded = slices.Clone(v.position.Folded)
+	result.Edits = slices.Clone(v.position.Edits)
+	return result
+}
+
+func headingFingerprint(entries []outlineEntry, offset int) string {
+	idx := sort.Search(len(entries), func(i int) bool { return entries[i].start > offset }) - 1
+	if idx < 0 || entries[idx].Title == "" {
+		return ""
+	}
+	for j := range entries {
+		if idx != j && entries[j].Title == entries[idx].Title {
+			return ""
+		}
+	}
+	return viewDigest(entries[idx].Title)
+}
+
+func uniqueHeadingOffset(source, fingerprint string) int {
+	if fingerprint == "" {
+		return 0
+	}
+	matched := -1
+	for _, entry := range outlineOf(source) {
+		if viewDigest(entry.Title) == fingerprint {
+			if matched >= 0 {
+				return 0
+			}
+			matched = entry.start
+		}
+	}
+	return max(matched, 0)
+}
+
+// Rebase through accepted primitives, including Undo and Redo. A canceled
+// composition leaves the committed source identical and produces no stop.
+func (v *longDocument) trackChanges() {
+	if v.editor == nil {
+		return
+	}
+	if _, marked := v.editor.Composition(); marked {
+		return
+	}
+	next := v.editor.CommittedString()
+	if next == v.source {
+		v.revision = v.editor.TrackEdits()
+		return
+	}
+	edits, revision, ok := v.editor.EditsSince(v.revision, nil)
+	v.revision = revision
+	if !ok || len(edits) == 0 {
+		v.position.Edits = nil
+		v.position.Folded = nil
+		v.position.Edits = append(v.position.Edits, v.editor.ByteOffset(v.editor.Caret()))
+	} else {
+		for _, edit := range edits {
+			stops := v.position.Edits
+			kept := stops[:0]
+			for _, pos := range stops {
+				if pos < edit.Start {
+					kept = append(kept, pos)
+				} else if pos > edit.Start+edit.Removed {
+					kept = append(kept, pos+edit.Inserted-edit.Removed)
+				}
+			}
+			if len(kept) >= session.MaxViewEdits {
+				kept = kept[:session.MaxViewEdits-1]
+			}
+			v.position.Edits = slices.Insert(kept, 0, edit.Start+edit.Inserted)
+			folds := v.position.Folded[:0]
+			for _, pos := range v.position.Folded {
+				if pos < edit.Start {
+					folds = append(folds, pos)
+				} else if pos >= edit.Start+edit.Removed {
+					folds = append(folds, pos+edit.Inserted-edit.Removed)
+				}
+			}
+			v.position.Folded = folds
+		}
+		unique := v.position.Edits[:0]
+		var lines [session.MaxViewEdits]int
+		for _, at := range v.position.Edits {
+			if !validViewOffset(next, at) {
+				continue
+			}
+			start := strings.LastIndexAny(next[:at], "\r\n") + 1
+			if slices.Contains(lines[:len(unique)], start) {
+				continue
+			}
+			lines[len(unique)] = start
+			unique = append(unique, at)
+		}
+		v.position.Edits = unique
+	}
+	v.source = next
+	v.position.Digest = viewDigest(next)
+	v.position.Heading = ""
+}
+
+func (h *navHistoryState) rememberClosed(path string, position session.DocumentView) {
+	if path == "" || position.Mode == "" || workspace.KindOf(path) != workspace.MarkdownKind {
+		return
+	}
+	h.closed = slices.DeleteFunc(h.closed, func(v session.ClosedView) bool { return v.Path == path })
+	h.closed = slices.Insert(h.closed, 0, session.ClosedView{Path: path, View: position})
+	h.closed = h.closed[:min(len(h.closed), session.MaxClosedViews)]
+}
+
+func (h *navHistoryState) collectClosed(s *model) {
+	for doc, v := range h.views {
+		if !slices.Contains(s.session.Tabs, doc) {
+			if !doc.Dirty() {
+				h.rememberClosed(doc.Path, v.snapshot())
+			}
+			delete(h.views, doc)
+		}
+	}
+}
+
+func (h *navHistoryState) rename(oldPath, newPath string) {
+	for i := range h.entries {
+		if hasPathPrefix(h.entries[i].path, oldPath) {
+			h.entries[i].path = rebasePrefixedPath(h.entries[i].path, oldPath, newPath)
+		}
+	}
+	for i := range h.closed {
+		if hasPathPrefix(h.closed[i].Path, oldPath) {
+			h.closed[i].Path = rebasePrefixedPath(h.closed[i].Path, oldPath, newPath)
+		}
+	}
+}
+
+func (h *navHistoryState) bind(d *session.Document) *longDocument {
+	if d == nil || d.ReadOnly() || d.Kind != workspace.MarkdownKind {
+		return nil
+	}
+	if h.views == nil {
+		h.views = make(map[*session.Document]*longDocument)
+	}
+	if current := h.views[d]; current != nil && current.editor == d.Editor {
+		current.trackChanges()
+		return current
+	}
+	view := &longDocument{editor: d.Editor, source: d.Editor.CommittedString(), revision: d.Editor.TrackEdits()}
+	saved := session.DocumentView{}
+	if prev := h.views[d]; prev != nil {
+		saved = prev.snapshot()
+	} else if d.Path != "" {
+		for i, v := range h.closed {
+			if v.Path == d.Path {
+				saved = v.View
+				h.closed = slices.Delete(h.closed, i, i+1)
+				break
+			}
+		}
+	}
+	h.views[d] = view
+	view.restore(saved)
+	return view
+}
+
+func (v *longDocument) restore(saved session.DocumentView) {
+	digest := viewDigest(v.source)
+	if saved.Digest == "" {
+		v.position.Digest = digest
+		return
+	}
+	if saved.Digest != digest || !validViewOffset(v.source, saved.Offset) {
+		// A byte coordinate is safe only for the exact source. For an
+		// externally edited document, require one unambiguous heading.
+		offset := uniqueHeadingOffset(v.source, saved.Heading)
+		saved = session.DocumentView{Mode: saved.Mode, Offset: offset, Digest: digest}
+		v.restoreAnchor = offset > 0
+	}
+	saved.Folded = slices.DeleteFunc(saved.Folded, func(at int) bool { return !validViewOffset(v.source, at) })
+	saved.Edits = slices.DeleteFunc(saved.Edits, func(at int) bool { return !validViewOffset(v.source, at) })
+	v.position = saved
+	v.restoreCaret = true
+	v.editor.MoveTo(v.editor.RuneIndex(saved.Offset), false)
+}
+
+func syncLongDocument(s *model) *longDocument {
+	return s.navHistory.bind(s.session.Current())
+}
+
+func captureLongDocument(s *model, d *session.Document) {
+	if d == nil || d.Composing() || d == s.session.Current() && s.documentComposing(d) {
+		return
+	}
+	view := s.navHistory.bind(d)
+	if view == nil {
+		return
+	}
+	pos := &view.position
+	pos.Mode = longDocumentModes[s.mode]
+	pos.PreviewScroll = max(0, s.previewScroll)
+	if !view.restoreScroll {
+		pos.SourceScroll = max(0, s.source.ScrollY())
+	}
+	pos.Offset = longDocumentCaret(s, d)
+	panel := &s.outlinePanel
+	if panel.documentID != d.ID || panel.source != view.source {
+		if s.preview.layoutKey.source == view.source && len(s.parsed.Blocks) > 0 {
+			panel.indexParsed(d.ID, view.source, &s.parsed)
+		} else if len(view.source) < largeDocumentStatsThreshold || len(pos.Folded) > 0 {
+			panel.index(d.ID, view.source)
+		}
+	}
+	if panel.documentID == d.ID && panel.source == view.source {
+		pos.Heading = headingFingerprint(panel.entries, pos.Offset)
+	}
+}
+
+func restoreLongDocument(s *model) {
+	h := &s.navHistory
+	h.collectClosed(s)
+	view := syncLongDocument(s)
+	if view == nil || view.position.Mode == "" {
+		return
+	}
+	pos := &view.position
+	if mode := slices.Index(longDocumentModes[:], pos.Mode); mode >= 0 {
+		s.mode = viewMode(mode)
+	}
+	s.previewScroll = pos.PreviewScroll
+	view.restoreScroll = pos.SourceScroll > 0
+	if !view.restoreCaret {
+		return
+	}
+	view.restoreCaret = false
+	if view.restoreAnchor {
+		if s.mode == editMode || s.mode == splitMode {
+			s.pendingSourceAnchor = view.editor.RuneIndex(pos.Offset)
+		}
+		if s.mode != editMode {
+			s.pendingAnchor = pos.Offset
+		}
+		view.restoreAnchor = false
+	} else if s.mode == renderedMode && pos.Offset > 0 && pos.Offset == view.editor.ByteOffset(view.editor.Caret()) {
+		// Rebuild an editable caret only for a representable location. Avoid
+		// opening a syntax drawer on startup for a source-only coordinate.
+		s.parseEditableMarkdown(view.source)
+		s.restoreNativeViewSelection(s.session.Current())
+		s.historyReveal = false
+		s.pendingAnchor = -1
+		s.previewScroll = pos.PreviewScroll
+	}
+}

@@ -39,7 +39,7 @@ func TestBoundaryTargetProjection(t *testing.T) {
 				t.Fatal("invalid fixture")
 			}
 			if mode == "restore" {
-				err = owner.syncCoord().applyWorkspaceRestore(map[string][]byte{"workspace/source.md": []byte("Remote")})
+				err = owner.syncCoord().applyWorkspaceRestore(map[string][]byte{"workspace/source.md": []byte("Remote")}, &workspaceJournal{})
 			} else {
 				owner.sync.conflicts = []syncbackup.ConflictRecord{{ArchivePath: "workspace/source.md", WorkspaceRel: "source.md", ConflictRel: "source-copy.md", RemoteBytes: []byte("Remote")}}
 				owner.syncCoord().resolveConflict(0, "accept-remote")
@@ -124,7 +124,7 @@ func TestBoundaryPendingPeer(t *testing.T) {
 				t.Fatal(err)
 			}
 			if mode == "restore" {
-				if err := s.syncCoord().applyWorkspaceRestore(map[string][]byte{"workspace/source.md": remote}); !errors.Is(err, workspace.ErrConflict) {
+				if err := s.syncCoord().applyWorkspaceRestore(map[string][]byte{"workspace/source.md": remote}, &workspaceJournal{}); !errors.Is(err, workspace.ErrConflict) {
 					t.Fatalf("pending window restore error: %v", err)
 				}
 			} else {

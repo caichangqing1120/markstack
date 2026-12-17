@@ -66,6 +66,11 @@ func (store ConfigStore) saveBytes(data []byte) error {
 	if _, err := readConfig(root, name); err != nil {
 		return err
 	}
+	return replaceBytes(root, name, data)
+}
+
+// replaceBytes replaces the private file with data through a temporary file.
+func replaceBytes(root *os.Root, name string, data []byte) error {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return ErrWriteStore

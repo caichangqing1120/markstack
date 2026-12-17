@@ -87,7 +87,83 @@ func checkSyncOpenDocuments(state *model, path string) error {
 	return nil
 }
 
-func (c syncCoordinator) applyWorkspaceRestore(files map[string][]byte) error {
+// workspaceJournal records each workspace file a restore replaced or
+// deleted, with what was there before, so a failed restore can put the files
+// and the windows that reloaded them back.
+type workspaceJournal struct {
+	changes []workspaceChange
+}
+
+type workspaceChange struct {
+	rel      string
+	existed  bool
+	old      []byte
+	perm     os.FileMode
+	reloaded []reloadedDocument
+}
+
+// reloadedDocument is an open document a restore reloaded, as it was before.
+type reloadedDocument struct {
+	owner  *model
+	doc    *session.Document
+	before session.Document
+}
+
+// rollback puts the recorded files back in reverse order: replaced files get
+// their old bytes and permissions, created files are removed, and the windows
+// that reloaded a file load the old bytes again.
+func (journal *workspaceJournal) rollback(state *model) error {
+	if len(journal.changes) == 0 {
+		return nil
+	}
+	root, err := os.OpenRoot(state.session.Root)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var failure error
+	for i := len(journal.changes) - 1; i >= 0; i-- {
+		change := journal.changes[i]
+		if err := change.undo(root); err != nil {
+			failure = errors.Join(failure, fmt.Errorf("%s: %w", change.rel, err))
+			continue
+		}
+		path := filepath.Join(state.session.Root, change.rel)
+		for j := len(change.reloaded) - 1; j >= 0; j-- {
+			opened := change.reloaded[j]
+			*opened.doc = opened.before
+			if err := opened.owner.session.Reload(opened.doc, workspace.ReadDiskRevision(path), false); err != nil {
+				failure = errors.Join(failure, fmt.Errorf("%s: %w", change.rel, err))
+			}
+			delete(opened.owner.persistence.autoSave.pending, opened.doc.ID)
+			if opened.owner.session.Current() == opened.doc {
+				opened.owner.resetDocumentView()
+			}
+			opened.owner.syncDiskWatch()
+			opened.owner.invalidator.Invalidate()
+		}
+	}
+	journal.changes = nil
+	state.refresh()
+	return failure
+}
+
+func (change workspaceChange) undo(root *os.Root) error {
+	if !change.existed {
+		if err := root.Remove(change.rel); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := writeAtomicSyncConflictFile(root, change.rel, change.old); err != nil {
+		return err
+	}
+	return root.Chmod(change.rel, change.perm)
+}
+
+// applyWorkspaceRestore writes the restored workspace files and records each
+// replaced file in journal.
+func (c syncCoordinator) applyWorkspaceRestore(files map[string][]byte, journal *workspaceJournal) error {
 	state := c.state
 	var names []string
 	for name := range files {
@@ -119,10 +195,16 @@ func (c syncCoordinator) applyWorkspaceRestore(files map[string][]byte) error {
 			return err
 		}
 		data := files[name]
+		change := workspaceChange{rel: rel}
 		if old, err := root.ReadFile(rel); err == nil {
 			if bytes.Equal(old, data) {
 				continue
 			}
+			info, err := root.Lstat(rel)
+			if err != nil {
+				return err
+			}
+			change.existed, change.old, change.perm = true, old, info.Mode().Perm()
 			if state.persistence.snapshots.Dir != "" && len(old) > 0 && len(old) <= 512<<10 && (workspace.IsMarkdown(rel) || workspace.KindOf(rel) == workspace.RichHTMLKind) {
 				if _, err := state.persistence.snapshots.RecordWithReason(path, old, session.SnapshotReasonBeforeRestore); err != nil {
 					return err
@@ -134,8 +216,11 @@ func (c syncCoordinator) applyWorkspaceRestore(files map[string][]byte) error {
 		if err := writeAtomicSyncConflictFile(root, rel, data); err != nil {
 			return err
 		}
+		journal.changes = append(journal.changes, change)
+		recorded := &journal.changes[len(journal.changes)-1]
 		revision := workspace.ReadDiskRevision(path)
 		for _, opened := range syncDocumentsAt(state, path) {
+			recorded.reloaded = append(recorded.reloaded, reloadedDocument{owner: opened.state, doc: opened.doc, before: *opened.doc})
 			if err := opened.state.session.ReloadSynced(opened.doc, revision, false); err != nil {
 				return err
 			}
@@ -193,7 +278,9 @@ func (c syncCoordinator) checkWorkspaceRestore(files map[string][]byte) error {
 	return nil
 }
 
-func (c syncCoordinator) applySyncDeletions(relPaths []string) error {
+// applySyncDeletions deletes the files a remote deleted and records each in
+// journal with its bytes and permissions.
+func (c syncCoordinator) applySyncDeletions(relPaths []string, journal *workspaceJournal) error {
 	if len(relPaths) == 0 {
 		return nil
 	}
@@ -222,11 +309,11 @@ func (c syncCoordinator) applySyncDeletions(relPaths []string) error {
 		if !info.Mode().IsRegular() {
 			return workspace.ErrConflict
 		}
-		if state.persistence.snapshots.Dir != "" && info.Size() > 0 && info.Size() <= 512<<10 && (workspace.IsMarkdown(clean) || workspace.KindOf(clean) == workspace.RichHTMLKind) {
-			previous, err := root.ReadFile(clean)
-			if err != nil {
-				return err
-			}
+		previous, err := root.ReadFile(clean)
+		if err != nil {
+			return err
+		}
+		if state.persistence.snapshots.Dir != "" && len(previous) > 0 && len(previous) <= 512<<10 && (workspace.IsMarkdown(clean) || workspace.KindOf(clean) == workspace.RichHTMLKind) {
 			if _, err := state.persistence.snapshots.RecordWithReason(path, previous, session.SnapshotReasonBeforeRestore); err != nil {
 				return err
 			}
@@ -234,6 +321,7 @@ func (c syncCoordinator) applySyncDeletions(relPaths []string) error {
 		if err := root.Remove(clean); err != nil {
 			return err
 		}
+		journal.changes = append(journal.changes, workspaceChange{rel: clean, existed: true, old: previous, perm: info.Mode().Perm()})
 	}
 	state.refresh()
 	return nil

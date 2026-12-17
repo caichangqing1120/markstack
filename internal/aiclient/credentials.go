@@ -347,45 +347,196 @@ func PreparePortable(raw []byte) (Config, error) {
 }
 
 // Snapshot is the stored configuration with its credentials read, or the
-// fact that there was none, so a failed restore can put it back.
+// fact that there was none, so a failed restore can put it back. A file
+// that could not be loaded keeps its bytes when they could be read, and the
+// credentials its references still name.
 type Snapshot struct {
 	exists bool
 	cfg    Config
+	raw    []byte
+	values map[string]string
+	err    error
+}
+
+// Unreadable reports why the stored configuration could not be loaded, or
+// nil.
+func (snapshot Snapshot) Unreadable() error { return snapshot.err }
+
+// KeptOnCleanupFailure reports that RestoreSnapshot writes the stored
+// configuration back before it releases credentials, so a failed cleanup
+// still leaves it in place. A file that was absent or corrupt is put back
+// only after the cleanup.
+func (snapshot Snapshot) KeptOnCleanupFailure() bool {
+	return snapshot.exists && (snapshot.err == nil || snapshot.raw != nil && errors.Is(snapshot.err, secrets.ErrMissing))
+}
+
+// Exact reports that RestoreSnapshot can put the configuration back as it
+// was: there was none, it loaded, or its bytes were read and it was corrupt
+// or only missed credentials.
+func (snapshot Snapshot) Exact() bool {
+	return !snapshot.exists || snapshot.err == nil ||
+		snapshot.raw != nil && (errors.Is(snapshot.err, ErrCorruptStore) || errors.Is(snapshot.err, secrets.ErrMissing))
 }
 
 // Snapshot reads the stored configuration for a later RestoreSnapshot. The
 // credentials are read now: a restore may delete the vault entries the
-// stored references point to.
-func (store Store) Snapshot() (Snapshot, error) {
-	_, exists, err := store.loadRaw()
-	if err != nil || !exists {
-		return Snapshot{}, err
+// stored references point to. A configuration that cannot be loaded does
+// not fail the snapshot: its reason, its bytes when they can be read and
+// the credentials still in the vault are kept.
+func (store Store) Snapshot() Snapshot {
+	stored, exists, err := store.loadRaw()
+	if err == nil && !exists {
+		return Snapshot{}
 	}
-	cfg, err := store.Load()
-	if err != nil {
-		return Snapshot{}, err
+	if err == nil {
+		var cfg Config
+		if cfg, err = store.Load(); err == nil {
+			return Snapshot{exists: true, cfg: cfg}
+		}
 	}
-	return Snapshot{exists: true, cfg: cfg}, nil
+	snapshot := Snapshot{exists: true, err: err}
+	snapshot.raw, _ = store.readBytes()
+	if errors.Is(err, secrets.ErrMissing) {
+		snapshot.values = secrets.ReadAvailable(store.credentialStore(), "ai", stored.CredentialRefs)
+	}
+	return snapshot
 }
 
-// RestoreSnapshot writes the snapshot back. Without a stored configuration
-// at snapshot time it releases the credentials stored since and removes the
-// file.
+// PrepareRestore lets a restore replace a configuration the snapshot could
+// not load, which Save would refuse to replace: a corrupt file is removed,
+// and references to missing credentials are dropped. Either happens only
+// while the file still holds the bytes the snapshot read.
+func (store Store) PrepareRestore(snapshot Snapshot) error {
+	if snapshot.raw == nil || !snapshot.Exact() {
+		return nil
+	}
+	current, err := store.readBytes()
+	if err != nil || current == nil {
+		return err
+	}
+	if !bytes.Equal(current, snapshot.raw) {
+		return ErrCorruptStore
+	}
+	if errors.Is(snapshot.err, ErrCorruptStore) {
+		return store.remove()
+	}
+	cfg, _, err := store.loadRaw()
+	if err != nil {
+		return err
+	}
+	cfg.CredentialRefs = maps.Clone(cfg.CredentialRefs)
+	for slot, ref := range cfg.CredentialRefs {
+		if _, ok := snapshot.values[ref]; !ok {
+			delete(cfg.CredentialRefs, slot)
+		}
+	}
+	return store.saveCredentialConfig(cfg)
+}
+
+// RestoreSnapshot writes the snapshot back and releases the credentials
+// stored since. When releasing them fails with secrets.ErrCleanup, the file
+// keeps their references in its cleanup journal for a later save to retry,
+// and the error is returned. A file the snapshot found absent is removed,
+// and the bytes of one it could not load are written back, only after the
+// credentials were released.
 func (store Store) RestoreSnapshot(snapshot Snapshot) error {
-	if snapshot.exists {
+	if snapshot.exists && snapshot.err == nil {
 		return store.Save(snapshot.cfg)
 	}
-	if _, exists, err := store.loadRaw(); err != nil || !exists {
+	if snapshot.exists && snapshot.raw == nil {
+		// Bytes that could not be read could not be replaced either.
+		return nil
+	}
+	current, err := store.readBytes()
+	if err != nil {
 		return err
 	}
-	if err := store.Save(DefaultConfig()); err != nil && !errors.Is(err, secrets.ErrCleanup) {
+	if current == nil {
+		if snapshot.exists {
+			return store.saveBytes(snapshot.raw)
+		}
+		return nil
+	}
+	if snapshot.exists && bytes.Equal(current, snapshot.raw) {
+		return nil
+	}
+	if stored, err := decodeConfig(snapshot.raw); snapshot.exists && err == nil {
+		// Credentials were missing: put back the ones that were there and
+		// the references as they were.
+		return store.releaseSince(stored, snapshot.values)
+	}
+	if err := store.releaseSince(DefaultConfig(), nil); err != nil {
 		return err
 	}
+	if !snapshot.exists {
+		return store.remove()
+	}
+	return store.saveBytes(snapshot.raw)
+}
+
+// releaseSince writes target with its credential references, puts the
+// credentials in values back under their references, and releases every
+// reference the stored file has that target does not use, journaling them
+// in the file until they are deleted.
+func (store Store) releaseSince(target Config, values map[string]string) error {
+	current, _, err := store.loadRaw()
+	if err != nil {
+		return err
+	}
+	vault := store.credentialStore()
+	if err := secrets.WriteAvailable(vault, values); err != nil {
+		return err
+	}
+	obsolete := make(map[string]string)
+	for slot, ref := range current.CredentialRefs {
+		if target.CredentialRefs[slot] != ref {
+			obsolete[slot] = ref
+		}
+	}
+	pending := maps.Clone(target.CredentialCleanupRefs)
+	if pending == nil {
+		pending = make(map[string]string)
+	}
+	maps.Copy(pending, current.CredentialCleanupRefs)
+	for _, ref := range target.CredentialRefs {
+		delete(pending, ref)
+	}
+	return secrets.CleanupReferences(vault, "ai", obsolete, pending, func(journal map[string]string) error {
+		target.CredentialCleanupRefs = journal
+		return store.saveCredentialConfig(target)
+	})
+}
+
+// readBytes is the stored file, or nil when there is none.
+func (store Store) readBytes() ([]byte, error) {
+	directory, name, err := privatefile.SplitPath(store.Path)
+	if err != nil {
+		return nil, ErrUnsafeStore
+	}
+	root, err := privatefile.OpenRoot(directory, false)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, storeError(err, ErrReadStore)
+	}
+	defer root.Close()
+	data, err := privatefile.Read(root, name, maxStoredConfigBytes)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	return data, storeError(err, ErrReadStore)
+}
+
+func (store Store) remove() error {
 	directory, name, err := privatefile.SplitPath(store.Path)
 	if err != nil {
 		return ErrUnsafeStore
 	}
 	root, err := privatefile.OpenRoot(directory, false)
+	if os.IsNotExist(err) {
+		return nil
+	}
 	if err != nil {
 		return storeError(err, ErrWriteStore)
 	}

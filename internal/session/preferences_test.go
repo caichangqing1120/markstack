@@ -854,3 +854,58 @@ func TestPreferencesStyleNameBound(t *testing.T) {
 		}
 	}
 }
+
+// A corrupt preference file does not stop a snapshot: a restore may replace
+// it, and a rollback writes its bytes back. Without a file the rollback
+// removes the one the restore wrote.
+func TestPreferencesSnapshotCorruptAndAbsent(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	store := PreferencesStore{Path: filepath.Join(dir, "settings.json")}
+	absent := store.Snapshot()
+	if absent.Unreadable() != nil || !absent.Exact() {
+		t.Fatalf("absent snapshot: %v", absent.Unreadable())
+	}
+	if err := store.Save(DefaultPreferences()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RestoreSnapshot(absent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(store.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the file the restore wrote is still there: %v", err)
+	}
+
+	corrupt := []byte(`{"version":1,"unknownField":true}`)
+	if err := os.WriteFile(store.Path, corrupt, 0600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := store.Snapshot()
+	if !errors.Is(snapshot.Unreadable(), ErrCorruptPreferences) || !snapshot.Exact() {
+		t.Fatalf("corrupt snapshot: %v exact=%v", snapshot.Unreadable(), snapshot.Exact())
+	}
+	if err := store.Save(DefaultPreferences()); !errors.Is(err, ErrCorruptPreferences) {
+		t.Fatalf("setup: Save replaced a corrupt file: %v", err)
+	}
+	if err := store.PrepareRestore(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(DefaultPreferences()); err != nil {
+		t.Fatalf("the restore could not replace the corrupt file: %v", err)
+	}
+	if err := store.RestoreSnapshot(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(store.Path); !bytes.Equal(data, corrupt) {
+		t.Fatalf("the corrupt bytes are not back: %s", data)
+	}
+	// A file changed after the snapshot is not removed.
+	if err := os.WriteFile(store.Path, []byte(`{"other":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PrepareRestore(snapshot); !errors.Is(err, ErrCorruptPreferences) {
+		t.Fatalf("a changed file was removed: %v", err)
+	}
+}

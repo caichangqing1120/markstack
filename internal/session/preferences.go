@@ -456,41 +456,78 @@ func validFontFamily(family string) bool {
 }
 
 // PreferencesSnapshot is the stored preferences at one moment, or the fact
-// that there were none, so a failed restore can put them back.
+// that there were none, so a failed restore can put them back. A file that
+// could not be read as preferences keeps its bytes when they could be read.
 type PreferencesSnapshot struct {
 	exists bool
 	prefs  Preferences
+	raw    []byte
+	err    error
 }
 
-// Preferences is the snapshot's preferences, or the defaults without a file.
+// Preferences is the snapshot's preferences, or the defaults without a file
+// or with one that could not be read.
 func (snapshot PreferencesSnapshot) Preferences() Preferences {
-	if !snapshot.exists {
+	if !snapshot.exists || snapshot.err != nil {
 		return DefaultPreferences()
 	}
 	return snapshot.prefs
 }
 
-// Snapshot reads the stored preferences for a later RemoveIfAbsent.
-func (store PreferencesStore) Snapshot() (PreferencesSnapshot, error) {
+// Unreadable reports why the stored file could not be read as preferences,
+// or nil.
+func (snapshot PreferencesSnapshot) Unreadable() error { return snapshot.err }
+
+// Exact reports that RestoreSnapshot can put the file back as it was.
+func (snapshot PreferencesSnapshot) Exact() bool {
+	return !snapshot.exists || snapshot.err == nil || snapshot.raw != nil
+}
+
+// Snapshot reads the stored preferences for a later RestoreSnapshot. A file
+// that cannot be read as preferences does not fail the snapshot: its reason
+// and, when they can be read, its bytes are kept.
+func (store PreferencesStore) Snapshot() PreferencesSnapshot {
 	root, name, err := store.openRoot(false, nil)
-	if err != nil || root == nil {
-		return PreferencesSnapshot{}, err
+	if err != nil {
+		return PreferencesSnapshot{exists: true, err: err}
+	}
+	if root == nil {
+		return PreferencesSnapshot{}
 	}
 	defer root.Close()
 	if _, err := root.Lstat(name); errors.Is(err, os.ErrNotExist) {
-		return PreferencesSnapshot{}, nil
+		return PreferencesSnapshot{}
 	}
 	prefs, err := readPreferences(root, name)
-	if err != nil {
-		return PreferencesSnapshot{}, err
+	if err == nil {
+		return PreferencesSnapshot{exists: true, prefs: prefs}
 	}
-	return PreferencesSnapshot{exists: true, prefs: prefs}, nil
+	snapshot := PreferencesSnapshot{exists: true, err: err}
+	if errors.Is(err, ErrCorruptPreferences) {
+		snapshot.raw = readPreferenceBytes(root, name)
+	}
+	return snapshot
 }
 
-// RemoveIfAbsent removes the preference file when the snapshot was taken
-// without one, so restoring it leaves no file a restore created.
-func (store PreferencesStore) RemoveIfAbsent(snapshot PreferencesSnapshot) error {
-	if snapshot.exists {
+// readPreferenceBytes is the private file's bytes, or nil when they cannot
+// be read safely.
+func readPreferenceBytes(root *os.Root, name string) []byte {
+	info, err := root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || !privateSessionMode(info.Mode()) || info.Size() > maxPreferencesBytes {
+		return nil
+	}
+	data, err := root.ReadFile(name)
+	if err != nil || len(data) > maxPreferencesBytes {
+		return nil
+	}
+	return data
+}
+
+// PrepareRestore removes a stored file the snapshot found corrupt, so a
+// restore can write over it; Save never replaces a corrupt file. The file
+// is removed only while it still holds the bytes the snapshot read.
+func (store PreferencesStore) PrepareRestore(snapshot PreferencesSnapshot) error {
+	if snapshot.raw == nil {
 		return nil
 	}
 	root, name, err := store.openRoot(false, nil)
@@ -498,10 +535,64 @@ func (store PreferencesStore) RemoveIfAbsent(snapshot PreferencesSnapshot) error
 		return err
 	}
 	defer root.Close()
+	if current := readPreferenceBytes(root, name); !bytes.Equal(current, snapshot.raw) {
+		return ErrCorruptPreferences
+	}
 	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
+}
+
+// RestoreSnapshot finishes putting the file back after the preferences were
+// saved again: it removes a file the snapshot found absent and writes back
+// the bytes of a file that could not be read as preferences.
+func (store PreferencesStore) RestoreSnapshot(snapshot PreferencesSnapshot) error {
+	if snapshot.exists && snapshot.err == nil {
+		return nil
+	}
+	if snapshot.exists && snapshot.raw == nil {
+		// Bytes that could not be read could not be replaced either.
+		return nil
+	}
+	root, name, err := store.openRoot(snapshot.exists, nil)
+	if err != nil || root == nil {
+		return err
+	}
+	defer root.Close()
+	if !snapshot.exists {
+		if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	return writePreferenceBytes(root, name, snapshot.raw)
+}
+
+// writePreferenceBytes replaces the file with data through a private
+// temporary file.
+func writePreferenceBytes(root *os.Root, name string, data []byte) error {
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	temporary := ".preferences-" + hex.EncodeToString(nonce[:])
+	file, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer root.Remove(temporary)
+	_, writeErr := file.Write(data)
+	if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
+		return err
+	}
+	if err := root.Rename(temporary, name); err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	return syncRecoveryDirectory(root)
 }
 
 // maxShortcutStyleName bounds a style name a newer version may write.

@@ -144,3 +144,34 @@ func CleanupReferences(store Store, kind string, previous, pending map[string]st
 	}
 	return nil
 }
+
+// ReadAvailable is the values of refs still in store, keyed by reference.
+// References of another kind or slot and unreadable entries are left out.
+func ReadAvailable(store Store, kind string, refs map[string]string) map[string]string {
+	values := make(map[string]string, len(refs))
+	for slot, ref := range refs {
+		if !validReference(kind, slot, ref) {
+			continue
+		}
+		if value, ok, err := store.Get(ref); err == nil && ok {
+			values[ref] = value
+		}
+	}
+	return values
+}
+
+// WriteAvailable stores each value again under its reference when the entry
+// is gone, so references read with ReadAvailable resolve again.
+func WriteAvailable(store Store, values map[string]string) error {
+	for _, ref := range slices.Sorted(maps.Keys(values)) {
+		if _, ok, err := store.Get(ref); err != nil {
+			return err
+		} else if ok {
+			continue
+		}
+		if err := store.Set(ref, values[ref]); err != nil {
+			return err
+		}
+	}
+	return nil
+}

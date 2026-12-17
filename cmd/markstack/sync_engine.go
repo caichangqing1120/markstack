@@ -314,12 +314,21 @@ func keepPreferenceBaseline(next, started map[string]string) {
 }
 
 // applyRestoredFiles applies restored preferences, AI and image host
-// settings and workspace files. Every part is decoded and checked first;
-// then each store is read as it is on disk before anything is written. A
-// failure in any later step, the workspace files included, writes every
-// part already applied back to what was read from disk and restores the
-// windows' state from it.
+// settings and workspace files as one transaction; see applyRemoteChanges.
 func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
+	return c.applyRemoteChanges(files, nil)
+}
+
+// applyRemoteChanges applies restored preferences, AI and image host
+// settings and workspace files, then deletes the workspace files in
+// deletions. Every part is decoded and checked first; then each store is
+// read as it is on disk before anything is written. A store that cannot be
+// read, such as a corrupt file the restore is meant to repair, does not
+// stop the restore: it is noted as one a failure cannot put back exactly.
+// A failure in any later step puts every part already written back in
+// reverse order: deleted and replaced workspace files and the windows that
+// reloaded them, then the preferences, image host and AI settings.
+func (c syncCoordinator) applyRemoteChanges(files map[string][]byte, deletions []string) error {
 	state := c.state
 	if err := c.checkWorkspaceRestore(files); err != nil {
 		return err
@@ -352,18 +361,15 @@ func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 	if prefs != nil {
 		snapshot := session.PreferencesSnapshot{}
 		if state.settingsStore != nil {
-			read, err := state.settingsStore.Snapshot()
-			if err != nil {
-				return err
-			}
-			snapshot = read
+			snapshot = state.settingsStore.Snapshot()
 		}
-		// Without a store the windows' preferences are the state to keep.
+		// Without a store, or with one that cannot be read, the windows'
+		// preferences are the state to keep.
 		previous := snapshot.Preferences()
-		if state.settingsStore == nil {
+		if state.settingsStore == nil || snapshot.Unreadable() != nil {
 			previous = state.shortcutCtrl().withShared(state.preferences)
 		}
-		undo.prefs = &prefsUndo{snapshot: snapshot, previous: previous}
+		undo.prefs = &prefsUndo{snapshot: snapshot, previous: previous, inexact: inexact("preferences", snapshot.Unreadable(), snapshot.Exact())}
 	}
 	if hasAI {
 		store := state.ai.store
@@ -374,11 +380,8 @@ func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 			}
 			store = &aiclient.Store{Path: path, Secrets: applicationSecretStore()}
 		}
-		snapshot, err := store.Snapshot()
-		if err != nil {
-			return err
-		}
-		undo.ai = &aiUndo{store: store, snapshot: snapshot, memStore: state.ai.store, config: state.ai.config, loadErr: state.ai.loadErr}
+		snapshot := store.Snapshot()
+		undo.ai = &aiUndo{store: store, snapshot: snapshot, inexact: inexact("AI", snapshot.Unreadable(), snapshot.Exact()), memStore: state.ai.store, config: state.ai.config, loadErr: state.ai.loadErr}
 	}
 	if hasHost {
 		store := state.imageHost.store
@@ -390,15 +393,16 @@ func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 			def.Secrets = applicationSecretStore()
 			store = &def
 		}
-		snapshot, err := store.Snapshot()
-		if err != nil {
-			return err
-		}
-		undo.host = &hostUndo{store: store, snapshot: snapshot, memStore: state.imageHost.store, config: state.imageHost.cfg, loadErr: state.imageHost.loadErr}
+		snapshot := store.Snapshot()
+		undo.host = &hostUndo{store: store, snapshot: snapshot, inexact: inexact("image host", snapshot.Unreadable(), snapshot.Exact()), memStore: state.imageHost.store, config: state.imageHost.cfg, loadErr: state.imageHost.loadErr}
 	}
 	if hasAI {
-		aiCfg, err := undo.ai.store.ImportPortable(aiRaw)
+		// A file changed since the snapshot is left alone.
+		if err := undo.ai.store.PrepareRestore(undo.ai.snapshot); err != nil {
+			return undo.rollback(err)
+		}
 		undo.ai.written = true
+		aiCfg, err := undo.ai.store.ImportPortable(aiRaw)
 		if err != nil && !errors.Is(err, secrets.ErrCleanup) {
 			return undo.rollback(err)
 		}
@@ -415,8 +419,12 @@ func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 		}
 	}
 	if hasHost {
-		hostCfg, err := undo.host.store.ImportPortable(hostRaw)
+		// A file changed since the snapshot is left alone.
+		if err := undo.host.store.PrepareRestore(undo.host.snapshot); err != nil {
+			return undo.rollback(err)
+		}
 		undo.host.written = true
+		hostCfg, err := undo.host.store.ImportPortable(hostRaw)
 		if err != nil && !errors.Is(err, secrets.ErrCleanup) {
 			return undo.rollback(err)
 		}
@@ -432,12 +440,20 @@ func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 		}
 	}
 	if prefs != nil {
+		if state.settingsStore != nil {
+			if err := state.settingsStore.PrepareRestore(undo.prefs.snapshot); err != nil {
+				return undo.rollback(err)
+			}
+		}
 		undo.prefs.written = true
 		if err := state.commitPreferences(*prefs, true); err != nil {
 			return undo.rollback(err)
 		}
 	}
-	if err := c.applyWorkspaceRestore(files); err != nil {
+	if err := c.applyWorkspaceRestore(files, &undo.workspace); err != nil {
+		return undo.rollback(err)
+	}
+	if err := c.applySyncDeletions(deletions, &undo.workspace); err != nil {
 		return undo.rollback(err)
 	}
 	return nil
@@ -446,21 +462,38 @@ func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 // restoreUndo holds what a restore read before writing, so a failure can
 // put each written part back.
 type restoreUndo struct {
-	state *model
-	prefs *prefsUndo
-	ai    *aiUndo
-	host  *hostUndo
+	state     *model
+	prefs     *prefsUndo
+	ai        *aiUndo
+	host      *hostUndo
+	workspace workspaceJournal
 }
+
+// inexact is why a rollback cannot put a part back as it was: its stored
+// state could not be read and its bytes were not kept. It is nil when the
+// part can be put back.
+func inexact(part string, unreadable error, exact bool) error {
+	if unreadable == nil || exact {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", part, unreadable)
+}
+
+// errRestoreNotReverted marks a failed restore that could not put every part
+// back as it was before.
+var errRestoreNotReverted = errors.New("the state before the restore could not be put back")
 
 type prefsUndo struct {
 	snapshot session.PreferencesSnapshot
 	previous session.Preferences
+	inexact  error
 	written  bool
 }
 
 type aiUndo struct {
 	store    *aiclient.Store
 	snapshot aiclient.Snapshot
+	inexact  error
 	written  bool
 	memStore *aiclient.Store
 	config   aiclient.Config
@@ -470,48 +503,96 @@ type aiUndo struct {
 type hostUndo struct {
 	store    *imagehost.ConfigStore
 	snapshot imagehost.Snapshot
+	inexact  error
 	written  bool
 	memStore *imagehost.ConfigStore
 	config   imagehost.Config
 	loadErr  error
 }
 
-// rollback puts the written stores and their in-memory state back and
-// returns cause together with any error from doing so.
+// rollback puts the written parts and their in-memory state back in the
+// reverse order of writing, and returns cause together with every error
+// from doing so. A credential cleanup that failed is returned as
+// secrets.ErrCleanup; its references stay in the file for a later retry.
 func (undo restoreUndo) rollback(cause error) error {
 	state := undo.state
 	failure := cause
+	var reverted error
+	// incomplete is set when a part waits for a credential cleanup before
+	// it is back.
+	incomplete := false
+	if err := undo.workspace.rollback(state); err != nil {
+		reverted = errors.Join(reverted, err)
+	}
 	if prefs := undo.prefs; prefs != nil && prefs.written {
+		reverted = errors.Join(reverted, prefs.inexact)
 		// The preferences go back to what was on disk, for every window
-		// of the group; a file the restore created is removed again.
+		// of the group; a file the restore created is removed again and
+		// one it could not read gets its bytes back.
 		if err := state.commitPreferences(prefs.previous, true); err != nil {
-			failure = errors.Join(failure, err)
-		} else if state.settingsStore != nil {
-			if err := state.settingsStore.RemoveIfAbsent(prefs.snapshot); err != nil {
-				failure = errors.Join(failure, err)
+			reverted = errors.Join(reverted, err)
+		}
+		if state.settingsStore != nil {
+			if err := state.settingsStore.RestoreSnapshot(prefs.snapshot); err != nil {
+				reverted = errors.Join(reverted, err)
 			}
 		}
 	}
 	if host := undo.host; host != nil && host.written {
-		if err := host.store.RestoreSnapshot(host.snapshot); err != nil && !errors.Is(err, secrets.ErrCleanup) {
+		reverted = errors.Join(reverted, host.inexact)
+		err := host.store.RestoreSnapshot(host.snapshot)
+		if errors.Is(err, secrets.ErrCleanup) {
+			// Restored credentials wait for cleanup in the file's journal.
 			failure = errors.Join(failure, err)
+			incomplete = incomplete || !host.snapshot.KeptOnCleanupFailure()
+		} else {
+			reverted = errors.Join(reverted, err)
 		}
 		state.imageHost.store, state.imageHost.cfg, state.imageHost.loadErr = host.memStore, host.config, host.loadErr
+		if errors.Is(err, secrets.ErrCleanup) {
+			state.imageHost.loadErr = err
+		}
 		if state.imageHost.form != nil {
 			state.initImageHostForm()
 		}
 	}
 	if ai := undo.ai; ai != nil && ai.written {
-		if err := ai.store.RestoreSnapshot(ai.snapshot); err != nil && !errors.Is(err, secrets.ErrCleanup) {
+		reverted = errors.Join(reverted, ai.inexact)
+		err := ai.store.RestoreSnapshot(ai.snapshot)
+		if errors.Is(err, secrets.ErrCleanup) {
+			// Restored credentials wait for cleanup in the file's journal.
 			failure = errors.Join(failure, err)
+			incomplete = incomplete || !ai.snapshot.KeptOnCleanupFailure()
+		} else {
+			reverted = errors.Join(reverted, err)
 		}
 		state.ai.store, state.ai.config, state.ai.loadErr = ai.memStore, ai.config, ai.loadErr
+		if errors.Is(err, secrets.ErrCleanup) {
+			state.ai.loadErr = err
+		}
 		mcpCoordinator{state: state}.syncResources()
 		if state.ai.form != nil {
 			state.aiCtrl().initAIMCPForm()
 		}
 	}
+	if reverted != nil || incomplete {
+		failure = errors.Join(failure, errRestoreNotReverted, reverted)
+	}
 	return failure
+}
+
+// restoreFailureText is the message for a failed restore: the translated
+// prefix and the error, with what the rollback left undone said first.
+func (c syncCoordinator) restoreFailureText(prefix string, err error) string {
+	state := c.state
+	msg := prefix
+	if errors.Is(err, errRestoreNotReverted) {
+		msg = state.local("部分内容无法回滚到恢复前的状态，请检查后重试。", "Some parts could not be put back as they were before the restore; check them and try again. ") + msg
+	}
+	if errors.Is(err, secrets.ErrCleanup) {
+		msg = state.local("回滚时旧凭据清理失败，下次保存设置时会重试。", "Rolling back could not remove restored credentials; saving the settings retries. ") + msg
+	}
+	return msg + err.Error()
 }
 
 func (c syncCoordinator) exportEncryptedBackup() {
@@ -602,7 +683,7 @@ func (c syncCoordinator) restoreEncryptedBackup() {
 		return
 	}
 	if err := c.applyRestoredFiles(files); err != nil {
-		state.sync.setSyncFeedback(state.local("恢复应用失败：", "Restore failed: ")+err.Error(), feedbackError)
+		state.sync.setSyncFeedback(c.restoreFailureText(state.local("恢复应用失败：", "Restore failed: "), err), feedbackError)
 		return
 	}
 	msg := state.local("已从加密备份恢复设置与文档", "Restored settings and documents from backup")
@@ -746,14 +827,8 @@ func (c syncCoordinator) drainSync() {
 						return
 					}
 				}
-				if len(m.ToWriteLocal) > 0 {
-					if err := c.applyRestoredFiles(m.ToWriteLocal); err != nil {
-						state.sync.setSyncFeedback(state.local("应用远端增量失败：", "Apply remote delta failed: ")+err.Error(), feedbackError)
-						return
-					}
-				}
-				if err := c.applySyncDeletions(m.ToDeleteRel); err != nil {
-					state.sync.setSyncFeedback(state.local("应用远端删除失败：", "Apply remote deletion failed: ")+err.Error(), feedbackError)
+				if err := c.applyRemoteChanges(m.ToWriteLocal, m.ToDeleteRel); err != nil {
+					state.sync.setSyncFeedback(c.restoreFailureText(state.local("应用远端增量失败：", "Apply remote delta failed: "), err), feedbackError)
 					return
 				}
 				if len(m.Conflicts) > 0 {
@@ -797,7 +872,7 @@ func (c syncCoordinator) drainSync() {
 					}
 				}
 				if err := c.applyRestoredFiles(result.data.restored); err != nil {
-					state.sync.setSyncFeedback(state.local("应用恢复数据失败：", "Apply restore failed: ")+err.Error(), feedbackError)
+					state.sync.setSyncFeedback(c.restoreFailureText(state.local("应用恢复数据失败：", "Apply restore failed: "), err), feedbackError)
 					return
 				}
 				newBase := make(map[string]string, len(result.data.restored))

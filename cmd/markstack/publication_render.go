@@ -23,6 +23,7 @@ import (
 	"markstack/internal/i18n"
 	"markstack/internal/imagehost"
 	"markstack/internal/markdownmedia"
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -47,14 +48,17 @@ type publicationRequest struct {
 }
 
 type publicationResult struct {
-	data   []byte
-	clip   exporthtml.PublishResult
-	issues []publication.Issue
-	proof  exportpdf.Proof
-	images map[string]gfx.Bitmap
-	source string
-	starts []int
-	upload uploadPreview
+	data                       []byte
+	clip                       exporthtml.PublishResult
+	issues                     []publication.Issue
+	proof                      exportpdf.Proof
+	images                     map[string]gfx.Bitmap
+	source                     string
+	starts                     []int
+	upload                     uploadPreview
+	word                       exportdocx.Preview
+	htmlCSS                    string
+	rawStart, bodyFrom, bodyTo int
 }
 
 func newPublicationRequest(s *model, opts publicationSettings, selection bool) (publicationRequest, error) {
@@ -211,11 +215,20 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 	}
 	out.images = make(map[string]gfx.Bitmap)
 	out.source = string(expanded)
+	out.rawStart = -1
 	if r.rich {
 		out.source, _ = htmltomd.Convert(string(expanded))
 		if out.source == "" {
 			out.source = string(expanded)
 		}
+	} else {
+		body := markdownsyntax.StripMetadata(bytes.TrimPrefix(expanded, []byte("\ufeff")))
+		body = bytes.TrimLeft(body, "\r\n")
+		if out.source == r.source {
+			out.rawStart = len(expanded) - len(body)
+		}
+		out.source = string(body)
+		out.bodyTo = len(out.source)
 	}
 	switch r.options.Target {
 	case publication.PDF:
@@ -250,7 +263,7 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		if r.rich {
 			render = exportdocx.RenderRichHTMLWithOptions
 		}
-		out.data, err = render(src, load, exportdocx.Options{Theme: r.html.Theme, Reference: ref})
+		out.data, err = render(src, load, exportdocx.Options{Theme: r.html.Theme, Reference: ref, Preview: &out.word})
 	case publication.HTML:
 		opts := r.html
 		opts.BodyFont = r.options.BodyFont
@@ -266,7 +279,10 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		}
 		out.data, err = render(src, load, opts)
 		if err == nil {
+			out.htmlCSS = opts.Template.CSS
 			if before, ok := htmltomd.ConvertForPaste(opts.Template.Before, true); ok {
+				out.bodyFrom = len(before) + 2
+				out.bodyTo += out.bodyFrom
 				out.source = before + "\n\n" + out.source
 			}
 			if after, ok := htmltomd.ConvertForPaste(opts.Template.After, true); ok {
@@ -303,6 +319,9 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		if err == nil {
 			out.upload.mapReferences(r.source)
 			out.updatePending()
+			if out.clip.LinkNotes != "" {
+				out.source += "\n\n---\n\n" + strings.ReplaceAll(out.clip.LinkNotes, "\n", "\n\n")
+			}
 		}
 	case publication.Zhihu:
 		out.clip, err = exporthtml.RenderPublishHTML(src, r.clipboardOptions(load))

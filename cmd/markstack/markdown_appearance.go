@@ -8,6 +8,7 @@ import (
 type markdownAppearance struct {
 	palette                          colors
 	link, headingRule, codeFill      ui.Color
+	codeInk                          ui.Color
 	codeBorder, inlineCodeBackground ui.Color
 	quoteFill, quoteBar              ui.Color
 	tableHeader, tableStripe         ui.Color

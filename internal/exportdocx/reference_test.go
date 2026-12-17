@@ -30,9 +30,13 @@ func wordFixture(t *testing.T, styles, document string) []byte {
 func TestWordReferenceStylesAndMargins(t *testing.T) {
 	styles := `<w:styles xmlns:w="` + wordNS + `"><w:style w:type="paragraph" w:default="1" w:styleId="a"><w:name w:val="Normal"/><w:rPr><w:rFonts w:eastAsia="测试宋体"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="1"><w:name w:val="heading 1"/><w:basedOn w:val="a"/><w:pPr><w:spacing w:before="777"/></w:pPr><w:rPr><w:color w:val="AA1122"/></w:rPr></w:style><w:style w:type="table" w:styleId="ReportTable"><w:name w:val="表格样式"/><w:tblPr><w:shd w:fill="FFCC44"/></w:tblPr></w:style></w:styles>`
 	doc := `<w:document xmlns:w="` + wordNS + `"><w:body><w:p><w:r><w:t>private text</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblStyle w:val="ReportTable"/></w:tblPr></w:tbl><w:sectPr><w:pgSz w:w="12000" w:h="16500"/><w:pgMar w:top="1313" w:left="1200" w:right="1800" w:bottom="1500"/></w:sectPr></w:body></w:document>`
-	data, err := RenderMarkdownWithOptions([]byte("# 标题\n\n正文可编辑\n\n|甲|乙|\n|---|---|\n|1|2|"), nil, Options{Reference: wordFixture(t, styles, doc)})
+	var preview Preview
+	data, err := RenderMarkdownWithOptions([]byte("# 标题\n\n正文可编辑\n\n|甲|乙|\n|---|---|\n|1|2|"), nil, Options{Reference: wordFixture(t, styles, doc), Preview: &preview})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if preview.Font != "测试宋体" || preview.PageWidth != 12000 || preview.Top != 1313 || preview.Left != 1200 || preview.Right != 1800 || preview.Ink != "" {
+		t.Fatalf("preview mismatch %+v", preview)
 	}
 	parts := readParts(t, data)
 	for name, part := range parts {

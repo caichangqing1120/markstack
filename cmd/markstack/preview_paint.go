@@ -648,6 +648,9 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 			part.X += block.inset
 			if block.kind == markdown.Code {
 				paintCodeCard(canvas, ui.Rect{X: paint.X, Y: top, Width: block.width, Height: block.height}, appearance, false)
+				if appearance.codeInk.Alpha > 0 {
+					part.Look.Text = appearance.codeInk
+				}
 				part.Look.Line, part.Look.CodeFill = gfx.Color{}, gfx.Color{}
 				if block.emptyMath {
 					canvas.Label(view.localText("数学公式 · LaTeX", "Math Block · LaTeX"), ui.Rect{X: part.X + 10, Y: top, Width: block.width - 20, Height: codeHeaderHeight}, gfx.TextStyle{Size: 12, Color: part.Look.Muted})

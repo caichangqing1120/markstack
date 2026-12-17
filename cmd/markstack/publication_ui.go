@@ -82,7 +82,7 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	} else if p.options.Target == publication.PDF {
 		p.paintPDF(s, c, pal, body)
 	} else {
-		p.paintArticle(s, c, theme, pal, body)
+		p.paintArticle(s, c, body)
 	}
 	c.Unclip()
 	if !p.open {
@@ -209,7 +209,10 @@ func (p *publicationPanel) paintOptions(s *model, c *gfx.Canvas, pal colors, sid
 		line(6, local("正文字体", "Body font"), caption[opts.BodyFont], func() { opts.BodyFont = cycleChoice(proofFonts, opts.BodyFont) }, true)
 	} else if opts.channel() {
 		widths := map[int]string{375: local("手机", "Phone"), 768: local("平板", "Tablet"), 1100: local("桌面", "Desktop")}
-		line(7, local("预览宽度", "Width"), fmt.Sprintf("%s · %d", widths[opts.Width], opts.Width), func() { opts.Width = cycleChoice(proofWidths, opts.Width); p.scroll = 0 }, false)
+		line(7, local("预览宽度", "Width"), fmt.Sprintf("%s · %d", widths[opts.Width], opts.Width), func() {
+			opts.Width = cycleChoice(proofWidths, opts.Width)
+			p.width, p.scroll = 0, 0
+		}, false)
 		if opts.Target == publication.WeChat {
 			names := map[string]string{"wechat-blue": local("微信蓝", "WeChat blue"), "classic": local("经典", "Classic"), "editorial": local("杂志", "Editorial"), "dark-code": local("深色代码", "Dark code")}
 			line(8, local("复制样式", "Copy style"), names[string(opts.Theme)], func() { opts.Theme = cycleChoice(proofThemes, opts.Theme) }, true)

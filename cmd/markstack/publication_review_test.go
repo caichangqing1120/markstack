@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"markstack/internal/exporthtml"
 	"markstack/internal/imagehost"
 	"markstack/internal/publication"
 	"markstack/internal/session"
@@ -192,4 +193,55 @@ func TestPublicationPreflightGlyphLocation(t *testing.T) {
 		}
 	}
 	t.Fatalf("missing precise glyph location %+v", result.issues)
+}
+
+func TestPublicationArticleReflectsOutput(t *testing.T) {
+	s, driver := testDriver(t)
+	defer s.shutdownBackground()
+	const front = "---\r\ntitle: Private metadata\r\n---\r\n\r\n"
+	const article = "# 第一章\r\n\r\n[引用](https://example.org)\r\n\r\n~~~go\r\nvar i = 1\r\n~~~\r\n"
+	d := s.session.Current()
+	d.Replace(front + article)
+	s.mode = editMode
+	openPublication(s)
+	p := &s.panels.publication
+	ready := func() {
+		t.Helper()
+		pumpAIUntil(t, driver, func() bool { return p.open && p.scan.ready == nil })
+		if p.err != nil {
+			t.Fatal(p.err)
+		}
+	}
+	ready()
+	for _, i := range []int{1, 2, 4, 3} {
+		clickID(t, driver, publicationTargets.At(i))
+		ready()
+		if strings.Contains(p.result.source, "Private metadata") || !strings.Contains(p.result.source, "第一章") {
+			t.Errorf("target %s shows private properties or dropped body", p.options.Target)
+		}
+	}
+	if !strings.Contains(p.result.source, "参考链接") {
+		t.Error("missing WeChat endnotes")
+	}
+	for _, item := range []struct {
+		theme        exporthtml.ClipboardTheme
+		accent, fill uint32
+	}{
+		{exporthtml.ClipboardThemeWechatBlue, 0x1d4ed8, 0xf6f8fa},
+		{exporthtml.ClipboardThemeEditorial, 0xb91c1c, 0xf6f8fa},
+		{exporthtml.ClipboardThemeClassic, 0x0969da, 0xf6f8fa},
+		{exporthtml.ClipboardThemeDarkCode, 0x2563eb, 0x0d1117},
+	} {
+		p.options.Theme = item.theme
+		p.refresh(s)
+		ready()
+		a := p.proofView.appearance
+		if a.link != hexRGB(item.accent) || a.codeFill != hexRGB(item.fill) {
+			t.Errorf("theme %s link %x fill %x", item.theme, colorToHex24(a.link), colorToHex24(a.codeFill))
+		}
+	}
+	clickID(t, driver, publicationBlocks.At(0))
+	if p.open || d.Editor.ByteOffset(d.Editor.Caret()) != len(front) || d.Text() != front+article {
+		t.Errorf("first source block after metadata: offset %d", d.Editor.ByteOffset(d.Editor.Caret()))
+	}
 }

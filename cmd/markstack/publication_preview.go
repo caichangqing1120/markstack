@@ -1,14 +1,10 @@
 package main
 
 import (
-	"math"
-	"strings"
-
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
-	"markstack/internal/exporthtml"
 	"markstack/internal/publication"
 )
 
@@ -127,39 +123,18 @@ func (p *publicationPanel) jumpHit(s *model, c *gfx.Canvas, id gfx.ID, r ui.Rect
 	}
 }
 
-func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, theme ui.Theme, pal colors, box ui.Rect) {
+func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, box ui.Rect) {
 	src := p.result.source
 	if src == "" {
 		return
 	}
-	target := p.options.Target
-	paperWidth := min(float32(840), box.Width-32)
-	readSize := float32(16)
-	if p.options.channel() {
-		paperWidth = min(float32(p.options.Width), box.Width-32)
-		readSize *= max(.65, paperWidth/float32(p.options.Width))
-	}
-	pad := min(float32(34), paperWidth*.065)
-	column := max(40, paperWidth-pad*2)
+	st := p.articleStyle(s, box.Width-32)
+	appearance := st.appearance
+	pagePal := appearance.palette
+	paperWidth := st.width
+	column := max(40, paperWidth-st.left-st.right)
 	left := box.X + (box.Width-paperWidth)/2
-	spec, _ := lookupThemeFamily("paper")
-	pagePal := workbenchPaletteForSpec(spec, false)
-	pagePal.background = ui.RGB(255, 255, 255)
-	if p.options.Theme == exporthtml.ClipboardThemeWechatBlue && target == publication.WeChat {
-		pagePal.accent = hexRGB(0x245fa6)
-	}
-	if target == publication.HTML || target == publication.DOCX {
-		if t := p.request.html.Theme; t != nil {
-			pagePal.ink = hexRGB(t.Text)
-			pagePal.background = hexRGB(t.Paper)
-			pagePal.accent = hexRGB(t.Accent)
-			if t.BodySize > 0 {
-				readSize = float32(t.BodySize)
-			}
-		}
-	}
 	pv := &p.proofView
-	appearance := markdownAppearanceFor(false, pagePal)
 	if p.width != column || pv.source != src {
 		*pv = previewView{mode: readMode, source: src, appearance: appearance, passiveImages: true, readingTheme: "paper", editingInline: -1, cjkVisualSpacing: p.request.prefs.CJKVisualSpacing}
 		pv.hooks.local, pv.hooks.locale = s.local, string(s.effectiveLocale())
@@ -168,6 +143,9 @@ func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, theme ui.Theme,
 		images := map[int]markdownPreviewImage{}
 		for i := range p.parsed.Blocks {
 			b := &p.parsed.Blocks[i]
+			if p.options.Target == publication.Zhihu && b.Kind == markdown.Heading {
+				b.Level = max(2, min(3, b.Level))
+			}
 			spans := p.parsed.Spans(b)
 			if b.Kind == markdown.Paragraph && len(spans) == 1 && spans[0].Image != "" {
 				if bitmap, ok := p.result.images[spans[0].Image]; ok {
@@ -175,19 +153,12 @@ func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, theme ui.Theme,
 				}
 			}
 		}
-		style := s.markdownStyle(readSize, float32(math.Round(float64(readSize)*1.65)))
-		if target == publication.HTML && p.options.BodyFont != "" || target == publication.WeChat && p.options.Theme == exporthtml.ClipboardThemeEditorial {
-			font := p.options.BodyFont
-			if target == publication.WeChat {
-				font = "serif"
-			}
-			style.Face = gfx.FontFamily(resolveBodyFontFamily(font, s.aux.fontFamilies))
-		}
+		style := st.textStyle(s)
 		pv.Layout(c, style, &p.parsed, column, images, nil, nil)
 		p.width = column
 	}
 	pv.ensureVisibleLaidOut(c, p.scroll, box.Height)
-	height := max(box.Height-24, pv.Height()+pad*2)
+	height := max(box.Height-24, pv.Height()+st.top+st.bottom)
 	p.extent = max(0, height+24-box.Height)
 	p.scroll = min(p.scroll, p.extent)
 	paper := ui.Rect{X: left, Y: box.Y + 12 - p.scroll, Width: paperWidth, Height: height}
@@ -196,14 +167,17 @@ func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, theme ui.Theme,
 	look := components.MarkdownLookFor(ui.LightTheme())
 	look.Text, look.Muted, look.Link = pagePal.ink, pagePal.muted, pagePal.accent
 	look.CodeFill, look.InlineCodeFill, look.Line = appearance.codeFill, appearance.inlineCodeBackground, pagePal.border
-	appearance.applyCodeLook(&look, false)
-	origin := paper.Y + pad
-	pv.Paint(c, components.MarkdownPaint{X: left + pad, Y: origin, Clip: box, Look: look, Links: publicationPreviewLinks})
-	if p.request.rich {
-		return
+	darkCode := wcagContrastRatio(appearance.codeFill, hexRGB(0xffffff)) > wcagContrastRatio(appearance.codeFill, hexRGB(0))
+	if darkCode {
+		darkPalette := appearance.palette
+		darkPalette.muted = hexRGB(0x9eabb8)
+		markdownCodeLook(&look, true, darkPalette)
+	} else {
+		markdownCodeLook(&look, false, appearance.palette)
 	}
-	prefix := strings.Index(src, p.request.source)
-	if prefix < 0 {
+	origin := paper.Y + st.top
+	pv.Paint(c, components.MarkdownPaint{X: left + st.left, Y: origin, Clip: box, Look: look, Links: publicationPreviewLinks})
+	if p.result.rawStart < 0 {
 		return
 	}
 	for i := pv.firstVisible(box.Y - origin); i < len(pv.blocks) && i >= 0; i++ {
@@ -211,11 +185,12 @@ func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, theme ui.Theme,
 		if origin+b.top > box.Bottom() {
 			break
 		}
-		off := p.parsed.Blocks[i].Start - prefix
-		if off < 0 || off > len(p.request.source) {
+		start := p.parsed.Blocks[i].Start
+		if start < p.result.bodyFrom || start >= p.result.bodyTo {
 			continue
 		}
-		r := ui.Rect{X: left + pad, Y: origin + b.top, Width: column, Height: b.height}
+		off := p.result.rawStart + start - p.result.bodyFrom
+		r := ui.Rect{X: left + st.left, Y: origin + b.top, Width: column, Height: b.height}
 		p.jumpHit(s, c, publicationBlocks.At(i), r, off)
 		if !p.open {
 			return

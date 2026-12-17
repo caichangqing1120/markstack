@@ -18,6 +18,11 @@ import (
 // composition text, so a block or mode switch can keep the marked text and its
 // focus instead of clearing the editor that holds it.
 func (state *model) pendingCompositionFocus() gfx.ID {
+	if loc := propertySidebar(state); loc != nil {
+		if _, composing := loc.editor.Composition(); composing {
+			return blockDrawerInputID
+		}
+	}
 	if table := state.selection.tableText; state.selection.active && table != nil && table.input != nil {
 		if _, composing := table.input.Composition(); composing {
 			return renderedSelectionID

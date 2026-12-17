@@ -253,6 +253,11 @@ func (state *model) prepareDocumentNavigation() bool {
 
 func (state *model) resetDocumentView() {
 	state.syncDocumentGenerations()
+	for id := range state.cards.metadata {
+		if !slices.ContainsFunc(state.session.Tabs, func(doc *session.Document) bool { return doc.ID == id }) {
+			delete(state.cards.metadata, id)
+		}
+	}
 	for id, binding := range state.cards.csvGridTabs {
 		if !slices.ContainsFunc(state.session.Tabs, func(doc *session.Document) bool { return doc.ID == id && doc.Path == binding.path }) {
 			delete(state.cards.csvGridTabs, id)

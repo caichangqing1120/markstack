@@ -566,7 +566,16 @@ func newConfig(state *model) app.Config {
 		return state.onFileDrop(event)
 	}
 	config.OnScroll = state.onScroll
-	config.OnShortcut = state.onShortcut
+	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
+		defer state.runtime.enterUI()()
+		if location := propertySidebar(state); location != nil {
+			if event.Target == blockDrawerInputID && allowsTextInputEditingEvent(event) {
+				return gfx.EventResult{}
+			}
+			return gfx.EventResult{Handled: event.Modifiers != 0}
+		}
+		return state.onShortcut(event)
+	}
 	config.CaptureMenuKeys = func() bool {
 		return state.renderedContext.open ||
 			(state.tree.itemMenu.open && state.pendingCompositionFocus().IsZero()) ||
@@ -601,6 +610,9 @@ func newConfig(state *model) app.Config {
 func (state *model) requestClose(allow func()) {
 	defer state.runtime.enterUI()()
 	if state.updates.installing {
+		return
+	}
+	if loc := propertySidebar(state); loc != nil && !loc.dismissProperties(state) {
 		return
 	}
 	state.flushCardDraft()

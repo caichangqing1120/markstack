@@ -171,6 +171,7 @@ func TestReadingModeCopiesCardText(t *testing.T) {
 	if len(state.preview.blocks) != 3 || state.preview.blocks[0].card.label == "" || state.preview.blocks[1].card.label == "" {
 		t.Fatal("fixture has no reading cards")
 	}
+	clickID(t, driver, propertyExpandID)
 	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
 		t.Fatal(err)
 	}
@@ -284,6 +285,7 @@ func TestReadingMetadataSoftWrapCopiesLogicalLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, readModeID)
+	clickID(t, driver, propertyExpandID)
 	card := &state.preview.blocks[0].card
 	if !card.metadata || len(card.metadataRows) < 2 || card.readingText() != value {
 		t.Fatalf("metadata did not wrap without changing text: rows=%v text=%q", card.metadataRows, card.readingText())

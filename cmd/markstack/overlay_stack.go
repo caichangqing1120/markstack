@@ -34,6 +34,7 @@ func init() {
 	overlayKeyPrecedence = []overlayKeyEntry{
 		{name: "pendingConfirmation", handle: overlayDispatcher.handlePendingConfirmationKey}, // layerConfirmModal (36)
 		{name: "quickCapture", handle: overlayDispatcher.handleQuickCaptureKey},               // layerQuickCapture (34)
+		{name: "properties", handle: overlayDispatcher.handlePropertyKey},                     // layerManuscriptBinder (32)
 		{name: "publication", handle: overlayDispatcher.handlePublicationKey},                 // layerManuscriptBinder (32)
 		{name: "manuscriptBinder", handle: overlayDispatcher.handleManuscriptBinderKey},       // layerManuscriptBinder (32)
 		{name: "vaultGraph", handle: overlayDispatcher.handleVaultGraphKey},                   // layerVaultGraph (31)
@@ -531,7 +532,7 @@ func (d overlayDispatcher) handleWikiLinkKey(event gfx.KeyEvent) (gfx.EventResul
 
 func (d overlayDispatcher) modalBlocksGlobalShortcuts() bool {
 	s := d.state
-	return s.quickCapture.open ||
+	return propertySidebar(s) != nil || s.quickCapture.open ||
 		s.tree.tabRename.open ||
 		s.tree.itemMenu.open ||
 		s.persistence.recentOpen ||

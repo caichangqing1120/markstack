@@ -247,6 +247,7 @@ type chromePopoverState struct {
 
 // cardViewState owns interactive view-only card states (collapsible details, code-group tabs, CSV grids).
 type cardViewState struct {
+	metadata      map[int]propertyDisplay
 	detailsOpen   map[string]bool
 	codeGroupTabs map[string]int
 	csvGridTabs   map[int]csvGridBinding

@@ -327,8 +327,11 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		state.openTranscludedTarget(target, section)
 	}
 	state.preview.hooks.onToggleFrontBool = func(lineIdx int, key string, nextVal bool) {
-		state.toggleFrontMatterBool(lineIdx, key, nextVal)
+		if state.session.Current() == current {
+			state.toggleFrontMatterBool(lineIdx, key, nextVal)
+		}
 	}
+	bindPropertyControls(state, canvas, current, bounds, palette)
 	readingSize := state.readingSize()
 	bodyLineHeight := state.markdownBodyLineHeight(readingSize)
 	x, width := state.markdownColumn(bounds)

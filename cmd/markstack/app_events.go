@@ -452,6 +452,9 @@ func (r eventRouter) dispatchSourceInputKey(event gfx.KeyEvent) gfx.EventResult 
 
 func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	defer state.runtime.enterUI()()
+	if loc := propertySidebar(state); loc != nil {
+		return loc.codeView.Pointer(event)
+	}
 	if state.panels.publication.open {
 		return gfx.EventResult{}
 	}
@@ -798,6 +801,12 @@ func (state *model) navigateOutline(index int) bool {
 
 func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
+	if loc := propertySidebar(state); loc != nil {
+		if contains(loc.rect, ui.Point{X: event.X, Y: event.Y}) {
+			return loc.codeView.Scroll(event)
+		}
+		return gfx.EventResult{Handled: true}
+	}
 	if result := state.panels.publication.scrollBy(event); result.Handled {
 		return result
 	}

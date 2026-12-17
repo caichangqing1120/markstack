@@ -12,6 +12,9 @@ import (
 )
 
 func (state *model) onFileDrop(event gfx.FileDropEvent) gfx.EventResult {
+	if propertySidebar(state) != nil || state.panels.publication.open {
+		return gfx.EventResult{}
+	}
 	if event.Phase == gfx.FileDropLeave || state.palette.query != nil || state.settingsOpen || state.media.imageInspector.open || state.media.manager.open || state.persistence.diskWatch.confirm != nil || event.X < 0 || event.X >= state.chrome.paneViewport || event.Y < 32 || event.Y >= state.chrome.dropHeight || state.session.Pending() != nil || state.tree.fileAction != fileActionNone || state.chrome.fileMenuOpen || state.persistence.recentOpen {
 		return gfx.EventResult{}
 	}

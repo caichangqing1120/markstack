@@ -28,6 +28,8 @@ type markdownCardLayout struct {
 	label, glyph      string
 	accent            ui.Color
 	metadata          bool
+	propertyDisplay   propertyDisplay
+	propertySummary   propertySummary
 	detailsOpen       bool
 	alignMode         string
 	transcludeTarget  string
@@ -57,9 +59,24 @@ func (view *previewView) layoutCard(canvas *gfx.Canvas, index int, layout *previ
 	card.metadata = block.Info == metadataCardInfo
 	card.accent = view.appearance.palette.muted
 	if card.metadata {
-		height := card.layoutMetadata(canvas, style, block.Text, width)
 		card.label = view.localText("Properties · 文档属性", "Properties")
-		return height
+		card.propertyDisplay = view.hooks.propertyDisplay
+		card.metadataText = block.Text
+		card.propertySummary = propertySummary{}
+		if view.hooks.onPropertyDisplay == nil || view.mode == renderedMode && index == view.editingInline {
+			card.propertyDisplay = propertiesExpanded
+		}
+		switch card.propertyDisplay {
+		case propertiesHidden:
+			card.metadataRows, card.metadataOffsets = nil, nil
+			return 0
+		case propertiesCompact:
+			card.metadataRows, card.metadataOffsets = nil, nil
+			card.propertySummary = summarizeProperties(block.Text)
+			return markdownCardHeader
+		default:
+			return card.layoutMetadata(canvas, style, block.Text, width)
+		}
 	}
 	kind, title, _ := strings.Cut(strings.TrimPrefix(block.Info, calloutCardInfo), ":")
 	alert, _ := markdownsyntax.AlertType(kind)
@@ -123,6 +140,9 @@ func (card *markdownCardLayout) paintNestedBody(canvas *gfx.Canvas, paint compon
 
 func (card *markdownCardLayout) readingText() string {
 	if card.metadata {
+		if card.propertyDisplay == propertiesHidden {
+			return ""
+		}
 		return card.metadataText
 	}
 	if card.content == nil {
@@ -167,6 +187,9 @@ func (card *markdownCardLayout) paint(canvas *gfx.Canvas, view *previewView, blo
 		return
 	}
 	box := ui.Rect{X: paint.X, Y: paint.Y, Width: block.width, Height: block.height}
+	if card.metadata && card.propertyDisplay == propertiesHidden {
+		return
+	}
 	tintMix := float32(0.065)
 	borderMix := float32(0.19)
 	if view != nil && view.night {
@@ -176,6 +199,15 @@ func (card *markdownCardLayout) paint(canvas *gfx.Canvas, view *previewView, blo
 	fill := appearance.palette.background.Mix(card.accent, tintMix)
 	border := appearance.palette.background.Mix(card.accent, borderMix)
 	canvas.RoundedBorder(box, 10, 1, border, fill)
+	if card.metadata && !editing && view.hooks.onPropertyDisplay != nil {
+		card.paintPropertyHeader(canvas, view, box, appearance.palette)
+		if card.propertyDisplay == propertiesExpanded {
+			paint.X += markdownCardInset
+			paint.Y += markdownCardHeader
+			card.paintMetadata(canvas, view, block, paint, selection)
+		}
+		return
+	}
 
 	const iconSize = float32(15)
 	iconRect := ui.Rect{X: box.X + markdownCardInset, Y: box.Y + 9.5, Width: iconSize, Height: iconSize}

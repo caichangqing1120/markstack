@@ -208,6 +208,9 @@ type previewCardHooks struct {
 	onToggleDetails     func(blockStart int, nextOpen bool)
 	onOpenTransclusion  func(target, section string)
 	onToggleFrontBool   func(lineIdx int, key string, nextVal bool)
+	propertyDisplay     propertyDisplay
+	onPropertyDisplay   func(propertyDisplay)
+	onEditProperties    func()
 	activeCodeGroupTab  func(groupKey string) int
 	onSelectCodeGroup   func(groupKey string, tabIdx int)
 	onEditCardSource    func(blockStart, blockEnd int, label string)

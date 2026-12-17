@@ -31,6 +31,7 @@ type sourceLocation struct {
 	input                app.TextInput
 	codeView             components.CodeEditor
 	rect                 ui.Rect
+	properties           *propertyEditor
 }
 
 func trimTrailingLineBreak(source string, start, end int) int {
@@ -118,6 +119,9 @@ func (state *model) applyBlockSourceDrawer() bool {
 	}
 	if _, composing := loc.editor.Composition(); composing {
 		return false
+	}
+	if loc.properties != nil {
+		return loc.applyProperties(state)
 	}
 	updated := loc.editor.CommittedString()
 	if cur.Newline() == "\r\n" {
@@ -267,6 +271,9 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 	if location == nil {
 		return
 	}
+	if location.properties != nil {
+		return
+	}
 	if state.settingsOpen || state.panels.presentation.open || state.panels.manuscriptBinder.open || state.panels.vaultGraph.open || state.panels.vaultHealth.open {
 		location.rect = ui.Rect{}
 		return
@@ -293,36 +300,7 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 
 	if location.editor != nil && !current.ReadOnly() {
 		edRect := ui.Rect{X: panel.X + 12, Y: panel.Y + 32, Width: max(40, panel.Width-24), Height: editorH}
-		canvas.RoundedBorder(edRect, radiusSM, 1, palette.borderControl, palette.background)
-		theme, _ := state.look()
-		theme.Border = palette.background
-		theme.Ring = palette.accent
-		theme.Selection = palette.accent.WithAlpha(0.25)
-		theme.Metrics.FontSizeM = 13
-		sel := location.editor.Selection()
-		focused := canvas.Focused() == blockDrawerInputID
-		snap := components.CodeEditorSnapshot{
-			ID:             blockDrawerInputID,
-			ScrollbarID:    blockDrawerScrollID,
-			Label:          state.local("局部源码编辑", "Edit block source"),
-			Value:          val,
-			Language:       "markdown",
-			Wrap:           true,
-			FontSize:       13,
-			Focused:        focused,
-			ShowCaret:      focused,
-			SelectionStart: byteOffsetOfRune(val, sel.Start),
-			SelectionEnd:   byteOffsetOfRune(val, sel.End),
-			Caret:          byteOffsetOfRune(val, location.editor.Caret()),
-			Highlight: func(_ string, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
-				return markdownSourceRuns(line, palette, runs)
-			},
-		}
-		if marked, composing := location.editor.Composition(); composing {
-			snap.CompositionStart = byteOffsetOfRune(val, marked.Start)
-			snap.CompositionEnd = byteOffsetOfRune(val, marked.End)
-		}
-		location.codeView.Paint(canvas, theme, edRect.Inset(gfx.All(4)), snap)
+		location.paintInput(state, canvas, palette, edRect, val)
 	}
 
 	footerY := panel.Y + height - 34
@@ -336,6 +314,39 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 		paintStyledButton(canvas, sourceLocationOpenID, state.local("在源码模式中打开此位置", "Open this location in source mode"), "", gfx.Icon{}, ui.Rect{X: panel.X + 14, Y: footerY, Width: 184, Height: 26}, btnSecondary, false, false, palette, state.openSourceLocation)
 	}
 	paintStyledButton(canvas, sourceLocationCloseID, state.local("关闭", "Close"), "", gfx.Icon{}, ui.Rect{X: panel.X + panel.Width - 68, Y: footerY, Width: 54, Height: 26}, btnGhost, false, false, palette, func() { state.sourceLocation = nil })
+}
+
+func (location *sourceLocation) paintInput(state *model, canvas *gfx.Canvas, palette colors, edRect ui.Rect, val string) {
+	canvas.RoundedBorder(edRect, radiusSM, 1, palette.borderControl, palette.background)
+	theme, _ := state.look()
+	theme.Border = palette.background
+	theme.Ring = palette.accent
+	theme.Selection = palette.accent.WithAlpha(0.25)
+	theme.Metrics.FontSizeM = 13
+	sel := location.editor.Selection()
+	focused := canvas.Focused() == blockDrawerInputID
+	snap := components.CodeEditorSnapshot{
+		ID:             blockDrawerInputID,
+		ScrollbarID:    blockDrawerScrollID,
+		Label:          state.local("局部源码编辑", "Edit block source"),
+		Value:          val,
+		Language:       "markdown",
+		Wrap:           true,
+		FontSize:       13,
+		Focused:        focused,
+		ShowCaret:      focused,
+		SelectionStart: byteOffsetOfRune(val, sel.Start),
+		SelectionEnd:   byteOffsetOfRune(val, sel.End),
+		Caret:          byteOffsetOfRune(val, location.editor.Caret()),
+		Highlight: func(_ string, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
+			return markdownSourceRuns(line, palette, runs)
+		},
+	}
+	if marked, composing := location.editor.Composition(); composing {
+		snap.CompositionStart = byteOffsetOfRune(val, marked.Start)
+		snap.CompositionEnd = byteOffsetOfRune(val, marked.End)
+	}
+	location.codeView.Paint(canvas, theme, edRect.Inset(gfx.All(4)), snap)
 }
 
 // projectedRange derives highlighting from source overlap, including read-only

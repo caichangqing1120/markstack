@@ -119,6 +119,7 @@ func TestM14FrontMatterBooleanToggleUsesSourceLineAndPreservesBytes(t *testing.T
 				t.Fatal(err)
 			}
 			clickID(t, driver, readModeID)
+			clickID(t, driver, propertyExpandID)
 			card := state.preview.blocks[0].card
 			if tc.wrapped && len(card.metadataRows) <= strings.Count(card.metadataText, "\n")+1 {
 				t.Fatal("long property fixture did not wrap in the minimum window")
@@ -220,6 +221,7 @@ func TestM14InvalidMetadataDraftCannotBeSavedOrAbandonedAccidentally(t *testing.
 	}
 	state.openFile(path)
 	clickID(t, driver, renderedModeID)
+	clickID(t, driver, propertyExpandID)
 	if !hasText(driver, "title") || !hasText(driver, "Original") {
 		t.Fatal("metadata content was not painted")
 	}

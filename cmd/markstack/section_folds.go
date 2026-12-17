@@ -1,6 +1,7 @@
 package main
 
 import (
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -258,6 +259,8 @@ func revealExperienceOffset(s *model, offset int) bool {
 	return s.focusMarkdownSource(offset, offset, s.mode == renderedMode)
 }
 
+var outlineProsePrefix = regexp.MustCompile(`^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?`)
+
 // A change inside a prose line can move all later headings without changing
 // the outline. Re-parse whenever a heading, delimiter or line break may change.
 func (panel *outlinePanel) shiftBodyText(next string, start, end, after int) {
@@ -268,11 +271,14 @@ func (panel *outlinePanel) shiftBodyText(next string, start, end, after int) {
 	}
 	// An accepted edit of ordinary prose leaves the surrounding line's
 	// Markdown delimiters untouched. Fall back for structural changes.
-	plain := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
+	plain := func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsNumber(r) || r >= utf8.RuneSelf && unicode.IsPunct(r)
+	}
 	previous, _ := utf8.DecodeLastRuneInString(before[:start])
 	line := strings.LastIndexAny(before[:start], "\r\n") + 1
-	first, _ := utf8.DecodeRuneInString(before[line:])
-	if !plain(previous) || !plain(first) {
+	prefix := outlineProsePrefix.FindString(before[line:])
+	first, _ := utf8.DecodeRuneInString(before[line+len(prefix):])
+	if start <= line+len(prefix) || !plain(previous) || !plain(first) {
 		return
 	}
 	for _, part := range []string{before[start:end], next[start:after]} {

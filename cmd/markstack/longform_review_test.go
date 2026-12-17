@@ -304,3 +304,28 @@ func TestExperienceOutlineFoldSourceReuse(t *testing.T) {
 		}
 	}
 }
+
+func TestExperienceOutlineFoldTypingInListsAndQuotes(t *testing.T) {
+	for _, prefix := range []string{"", "- ", "* ", "+ ", "1. ", "21) ", "> ", " > - ", "- [ ] "} {
+		t.Run(prefix+"body", func(t *testing.T) {
+			s := newModel()
+			d := s.session.Current()
+			src := "# 正文\n\n" + prefix + "内容\n\n# 隐藏节\n\n示例\n"
+			d.ResetCleanContent("长文.md", src)
+			s.mode = editMode
+			s.resetDocumentView()
+			d.Editor.MoveTo(d.Editor.RuneIndex(strings.Index(src, "内容")+len("内容")), false)
+			if !toggleSectionFold(s, 1) {
+				t.Fatal("initial fold")
+			}
+			before := &s.outlinePanel.entries[1]
+			for _, value := range []string{"词", "，", "短句。", "下一句"} {
+				d.Editor.Insert(value)
+				prepareDocumentFolds(s)
+				if &s.outlinePanel.entries[1] != before || s.outlinePanel.entries[1].start != strings.Index(d.Text(), "# 隐藏") || len(s.preview.folds) != 1 {
+					t.Fatalf("rebuilt or stale outline after inserting %q", value)
+				}
+			}
+		})
+	}
+}

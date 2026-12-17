@@ -181,6 +181,8 @@ type persistenceState struct {
 
 // chromePopoverState owns window split widths, menus, popovers, native menubar sync, and wheel zoom state.
 type chromePopoverState struct {
+	commandUses              map[commandID]int
+	titleHint                titleHover
 	confirmationShown        *session.Confirmation
 	confirmationPress        *session.Confirmation
 	confirmationButton       gfx.ID

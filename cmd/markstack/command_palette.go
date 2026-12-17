@@ -189,6 +189,8 @@ var basePaletteCommandIDs = [...]commandID{
 }
 
 type paletteEntry struct {
+	command                  commandID
+	frequent                 bool
 	zh, en, detail, shortcut string
 	badge                    string
 	indent                   int
@@ -215,6 +217,7 @@ type commandPalette struct {
 
 func decoratedPaletteEntry(reg commandRegistry, id commandID) paletteEntry {
 	entry := reg.paletteEntry(id)
+	entry.command = id
 	entry.category, entry.icon = classifyPaletteCommand(id)
 	return entry
 }
@@ -325,6 +328,7 @@ func (p paletteController) files() []paletteEntry {
 	entries := make([]paletteEntry, 0, len(state.session.Tabs)+len(state.session.Nodes))
 	seen := make(map[string]bool)
 	pathLabel := func(path string) string {
+		path = filepath.Clean(path)
 		if state.session.Root != "" {
 			if relative, err := filepath.Rel(state.session.Root, path); err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 				return filepath.ToSlash(relative)
@@ -335,7 +339,10 @@ func (p paletteController) files() []paletteEntry {
 	for tabIdx, tab := range state.session.Tabs {
 		detail := state.local("打开的文档", "Open document")
 		if tab.Path != "" {
-			seen[tab.Path] = true
+			seen[filepath.Clean(tab.Path)] = true
+			if saved := tab.SavedLocation(); saved != "" {
+				seen[filepath.Clean(saved)] = true
+			}
 			detail = pathLabel(tab.Path)
 		}
 		tabCopy := tab
@@ -356,13 +363,13 @@ func (p paletteController) files() []paletteEntry {
 		})
 	}
 	for _, node := range state.session.Nodes {
-		if node.Dir || seen[node.Path] {
+		nodePath := filepath.Clean(node.Path)
+		if node.Dir || seen[nodePath] {
 			continue
 		}
-		if kind := workspace.KindOf(node.Path); kind != workspace.MarkdownKind && kind != workspace.CodeKind && kind != workspace.RichHTMLKind {
+		if workspace.KindOf(nodePath) == workspace.UnsupportedKind {
 			continue
 		}
-		nodePath := node.Path
 		seen[nodePath] = true
 		entries = append(entries, paletteEntry{
 			zh:       node.Name,
@@ -378,8 +385,9 @@ func (p paletteController) files() []paletteEntry {
 		})
 	}
 	for _, recent := range state.persistence.recents.Files {
-		path, err := workspace.CanonicalLocation(recent)
-		if err != nil || seen[path] || workspace.KindOf(path) == workspace.UnsupportedKind {
+		// Opening a palette must not stat network volumes or wake removable drives.
+		path := filepath.Clean(recent)
+		if !filepath.IsAbs(path) || seen[path] || workspace.KindOf(path) == workspace.UnsupportedKind {
 			continue
 		}
 		seen[path] = true
@@ -722,6 +730,9 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 
 		// 2. Quiet soft-tinted category badge
 		catText := paletteCategoryBadge(entry.category, local)
+		if entry.frequent && panel.lastQuery == "" {
+			catText = local("常用", "Frequent")
+		}
 		catFont := palette.textSize(10.5)
 		catW := canvas.TextWidthWeight(catText, catFont, gfx.WeightMedium) + 12
 		catRect := ui.Rect{
@@ -784,9 +795,13 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 		if selected {
 			titleWeight = gfx.WeightMedium
 		}
-		titleStr := ellipsizeWeight(canvas, label, availW, titleFont, titleWeight)
+		titleSpace := availW
+		if entry.category == paletteCatFile && entry.detail != "" {
+			titleSpace = max(24, availW-min(170, availW*.46))
+		}
+		titleStr := ellipsizeWeight(canvas, label, titleSpace, titleFont, titleWeight)
 		titleW := min(availW, canvas.TextWidthWeight(titleStr, titleFont, titleWeight)+2)
-		canvas.Label(titleStr, ui.Rect{
+		paintPaletteMatch(canvas, panel.lastQuery, palette.accent, titleStr, ui.Rect{
 			X:      curX,
 			Y:      row.Y,
 			Width:  titleW,
@@ -798,6 +813,13 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 		})
 
 		detail := entry.detail
+		if query := []rune(panel.lastQuery); len(query) > 0 && paletteScore(query, label) == 0 && paletteScore(query, detail) == 0 {
+			if paletteScore(query, entry.en) > 0 {
+				detail = entry.en
+			} else if paletteScore(query, entry.zh) > 0 {
+				detail = entry.zh
+			}
+		}
 		if detail == "" && entry.badge != "" && panel.mode != paletteModeHeadings {
 			detail = entry.badge
 		} else if detail == "" && panel.mode == paletteModeHeadings && entry.indent >= 3 {
@@ -808,7 +830,10 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 			detailW := rightX - detailX
 			if detailW >= 42 {
 				detailFont := palette.textSize(11.5)
-				canvas.Label(ellipsize(canvas, detail, detailW, detailFont), ui.Rect{
+				if entry.category == paletteCatFile && strings.HasSuffix(detail, entry.en) && len(detail) > len(entry.en) {
+					detail = strings.TrimSuffix(detail, entry.en)
+				}
+				paintPaletteMatch(canvas, panel.lastQuery, palette.accent, ellipsize(canvas, detail, detailW, detailFont), ui.Rect{
 					X:      detailX,
 					Y:      row.Y,
 					Width:  detailW,

@@ -409,6 +409,12 @@ func applyTableAction(state *model, action markdownedit.TableAction, firstColumn
 		state.message = err.Error()
 		return result
 	}
+	switch action {
+	case markdownedit.RowAbove, markdownedit.RowBelow:
+		showFeedback(state, feedbackSuccess, "已插入一行", "Row inserted")
+	case markdownedit.ColumnLeft, markdownedit.ColumnRight:
+		showFeedback(state, feedbackSuccess, "已插入一列", "Column inserted")
+	}
 	state.message = ""
 	state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}
 	state.parseEditableMarkdown(current.Text())

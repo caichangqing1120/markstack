@@ -91,5 +91,6 @@ func (state *model) paletteEntriesForMode(mode paletteMode) []paletteEntry {
 	if reg.enabled(cmdIDPublication) {
 		entries = append(entries, decoratedPaletteEntry(reg, cmdIDPublication))
 	}
-	return append(entries, state.paletteCtrl().commands()...)
+	entries = append(entries, state.paletteCtrl().commands()...)
+	return state.chrome.prioritizeFrequent(entries)
 }

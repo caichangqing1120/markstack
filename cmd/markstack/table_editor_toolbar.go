@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -59,10 +60,16 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 	table.rowPlusVisible, table.columnPlusVisible = inside(rowControl), inside(columnControl)
 	if table.rowPlusVisible && !table.moreOpen {
 		id := tableActions.At(int(markdownedit.RowBelow))
+		if canvas.Hovered() == id || canvas.FocusVisible() == id {
+			canvas.Fill(ui.Rect{X: tableBounds.X, Y: rowBottom - 1, Width: min(layout.width, tableBounds.Width), Height: 2}, palette.accent)
+		}
 		paintTableEdgeButton(state, canvas, palette, id, markdownedit.RowBelow, rowControl)
 	}
 	if table.columnPlusVisible && !table.moreOpen {
 		id := tableActions.At(int(markdownedit.ColumnRight))
+		if canvas.Hovered() == id || canvas.FocusVisible() == id {
+			canvas.Fill(ui.Rect{X: columnRight - 1, Y: tableBounds.Y, Width: 2, Height: tableBounds.Height}, palette.accent)
+		}
 		paintTableEdgeButton(state, canvas, palette, id, markdownedit.ColumnRight, columnControl)
 	}
 	if layout.width > tableBounds.Width || !inside(moreControl) || columnOnRow && table.columnPlusVisible && columnControl.X < moreControl.X+moreControl.Width && columnControl.X+columnControl.Width > moreControl.X && columnControl.Y < moreControl.Y+moreControl.Height && columnControl.Y+columnControl.Height > moreControl.Y {
@@ -447,12 +454,25 @@ func syncTableCellChange(state *model, current *session.Document, composition *t
 
 func paintTableCellHits(state *model, canvas *gfx.Canvas, palette colors, blockIndex, cellBase int, x, y float32, layout *previewBlock) {
 	table := &layout.table
+	hovered, hoverCell := canvas.Hovered().In(renderedTableCells)
+	if canvas.Hovered() == tableInputID && state.table.active && state.table.renderedIndex == blockIndex {
+		hovered, hoverCell = cellBase+state.table.row*len(table.columns)+state.table.column, true
+	}
+	hovered -= cellBase
+	hoverCell = hoverCell && hovered >= 0 && hovered < len(table.cells) && !hasBlockingOverlay(state) && !state.table.moreOpen
+	coordinates := state.local("第 %d 行，第 %d 列", "Row %d, column %d")
 	var offsetY float32
 	for row, height := range table.rows {
 		var offsetX float32
 		for column, width := range table.columns {
 			cellIndex := row*len(table.columns) + column
 			bounds := ui.Rect{X: x + offsetX, Y: y + layout.top + offsetY, Width: width, Height: height}
+			if hoverCell && (row == hovered/len(table.columns) || column == hovered%len(table.columns)) {
+				canvas.Fill(bounds.Inset(gfx.All(1)), palette.accent.WithAlpha(.055))
+				if cellIndex == hovered {
+					canvas.RoundedBorder(bounds.Inset(gfx.All(.5)), 1.5, 1, palette.accent.WithAlpha(.48), ui.Color{})
+				}
+			}
 			if state.table.active && state.table.renderedIndex == blockIndex && state.table.row == row && state.table.column == column {
 				active := &state.table
 				appearance := state.markdownAppearance(palette)
@@ -494,7 +514,7 @@ func paintTableCellHits(state *model, canvas *gfx.Canvas, palette colors, blockI
 					canvas.PopFocusScope()
 				}
 			} else {
-				canvas.HitWithOptions(renderedTableCells.At(cellBase+cellIndex), bounds, state.local("编辑表格单元格", "Edit table cell"), gfx.HitOptions{Role: gfx.RoleButton})
+				canvas.HitWithOptions(renderedTableCells.At(cellBase+cellIndex), bounds, state.local("编辑表格单元格", "Edit table cell"), gfx.HitOptions{Role: gfx.RoleButton, Hint: fmt.Sprintf(coordinates, row+1, column+1)})
 			}
 			offsetX += width
 		}

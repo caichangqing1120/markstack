@@ -447,12 +447,13 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 
 	width := min(palette.scaled(268), max(220, viewport.Width-16))
 	const pad = float32(13)
-	const rowH = float32(23)
 	goalSectionH := float32(64)
 	if state.labEnabled(labFocusTimer) {
 		goalSectionH = 94
 	}
-	height := float32(len(rows))*rowH + 44 + goalSectionH + documentEncodingControlsHeight
+	fixedH := 44 + goalSectionH + documentEncodingControlsHeight
+	rowH := max(float32(17), min(float32(23), (viewport.Height-statusHeight-16-fixedH)/float32(len(rows))))
+	height := float32(len(rows))*rowH + fixedH
 	anchor := state.chrome.statsAnchor
 	footerTop := viewport.Height - statusHeight
 	if statusHeight <= 0 && anchor.Y > 0 {

@@ -467,6 +467,10 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		}
 	}
 	wokeQuiet := false
+	if state.chrome.titleHint.update(event, state.tree.singleDocTitleRect) {
+		state.invalidator.Invalidate()
+		res.Repaint = true
+	}
 	if event.Kind == gfx.PointerMove || event.Kind == gfx.PointerDown {
 		state.chrome.lastChromeWake = time.Now()
 		if state.chrome.quietChrome {

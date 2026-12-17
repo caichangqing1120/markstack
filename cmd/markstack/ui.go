@@ -263,7 +263,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	content := ui.Rect{X: main.X, Y: contentY, Width: main.Width, Height: max(0, size.Height-contentY-statusHeight)}
 	state.chrome.formatBarRect = ui.Rect{}
 	if state.formatBarVisible() {
-		state.paintFormattingToolbar(canvas, palette, ui.Rect{X: main.X, Y: content.Y, Width: main.Width, Height: formatBarHeight})
+		state.paintFormattingToolbar(canvas, chromePalette, ui.Rect{X: main.X, Y: content.Y, Width: main.Width, Height: formatBarHeight})
 		content.Y += formatBarHeight
 		content.Height = max(0, content.Height-formatBarHeight)
 	}
@@ -378,7 +378,9 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	paintTabRenameModal(state, canvas, theme, palette, viewport)
 	if !hasBlockingOverlay(state) || (state.settingsOpen && state.palette.query == nil && !state.chrome.fileMenuOpen && !state.renderedContext.open && !state.tree.itemMenu.open && !state.updates.prompt) {
 		state.chrome.tooltip.ShowOnFocus()
-		state.chrome.tooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
+		if !state.chrome.titleHint.paint(canvas, theme, viewport, state.tree.singleDocTitleRect) {
+			state.chrome.tooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
+		}
 	}
 	paletteController{state: state}.paint(canvas, theme, palette, viewport)
 	state.paintToast(canvas, palette, viewport, statusHeight)
@@ -545,6 +547,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 
 	// Single-document optically centered quiet title + leading dirty/lock indicator + non-shifting close slot.
 	state.tree.singleDocTitleRect = ui.Rect{}
+	state.chrome.titleHint.value = ""
 	if singleDoc {
 		current := state.session.Tabs[0]
 		zoneLeft := leftUsed + clusterGap
@@ -586,6 +589,9 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			// secondary-button clicks open the Document Action Popover (docTitleMenuOpen).
 			state.tree.singleDocTitleRect = ui.Rect{X: tx, Y: groupRect.Y, Width: labelW, Height: controlHeight}
 			state.chrome.docTitleMenuAnchor = groupRect
+			if textW > labelW {
+				state.chrome.titleHint.value = tabTooltipHint(current, state.local)
+			}
 			canvas.Label(ellipsizeWeight(canvas, docTitle, labelW, titleSize, gfx.WeightMedium), state.tree.singleDocTitleRect, gfx.TextStyle{
 				Size:   titleSize,
 				Weight: gfx.WeightMedium,

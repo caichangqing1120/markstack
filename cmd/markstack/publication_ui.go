@@ -123,12 +123,15 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 		if p.options.Mode == 1 {
 			step = 2
 		}
-		paintStyledButton(c, publicationTools.At(20), "‹", local("上一页", "Previous page"), gfx.Icon{}, ui.Rect{X: left, Y: bottom.Y, Width: 32, Height: 32}, btnSecondary, false, p.page <= 0, pal, func() { p.page = max(0, p.page-step); p.scroll = 0 })
+		paintStyledButton(c, publicationTools.At(20), "‹", local("上一页", "Previous page"), gfx.Icon{}, ui.Rect{X: left, Y: bottom.Y, Width: 32, Height: 32}, btnSecondary, false, p.page <= 0, pal, func() { p.turnPage(-1) })
 		c.LabelCenter(fmt.Sprintf("%d / %d", p.page+1, count), ui.Rect{X: left + 32, Y: bottom.Y, Width: 85, Height: 32}, gfx.TextStyle{Size: pal.textSize(12), Color: pal.ink})
-		paintStyledButton(c, publicationTools.At(21), "›", local("下一页", "Next page"), gfx.Icon{}, ui.Rect{X: left + 117, Y: bottom.Y, Width: 32, Height: 32}, btnSecondary, false, p.page+step >= count, pal, func() { p.page += step; p.scroll = 0 })
+		paintStyledButton(c, publicationTools.At(21), "›", local("下一页", "Next page"), gfx.Icon{}, ui.Rect{X: left + 117, Y: bottom.Y, Width: 32, Height: 32}, btnSecondary, false, p.page+step >= count, pal, func() { p.turnPage(1) })
 		left += 158
 	}
 	note := p.message
+	if note == "" && p.result.proof.Truncated {
+		note = local("仅预览前部分，导出包含全部页面", "Preview shortened. Export includes every page.")
+	}
 	if note == "" && p.options.Target == publication.DOCX {
 		note = local("近似预览，最终分页以 Word 为准", "Approximate preview. Check pagination in Word.")
 	}
@@ -272,7 +275,14 @@ func (p *publicationPanel) paintIssues(s *model, c *gfx.Canvas, pal colors) {
 			break
 		}
 		row := ui.Rect{X: box.X, Y: y, Width: box.Width, Height: h - 3}
-		name := fmt.Sprintf("L%d  %s", issue.Line, s.local(issue.ZH, issue.EN))
+		label := s.local(issue.ZH, issue.EN)
+		if issue.Number != 0 {
+			label = fmt.Sprintf(label, issue.Number)
+		}
+		name := fmt.Sprintf("L%d  %s", issue.Line, label)
+		if issue.Line == 0 {
+			name = label
+		}
 		id := publicationRows.At(i)
 		ink := pal.inkSecondary
 		if issue.Severity == publication.Warning {

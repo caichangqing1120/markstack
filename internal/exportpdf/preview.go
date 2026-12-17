@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	htmlnode "golang.org/x/net/html"
+	"markstack/internal/exporthtml"
 	"markstack/internal/vectorrender"
 )
 
@@ -13,10 +15,45 @@ import (
 // millimeters from the top left. Text size is in points, Y is its baseline.
 type Proof struct {
 	Width, Height float64
+	Paper         uint32
+	Starts        []int
+	Truncated     bool
 	Pages         [][]ProofItem
 	Images        map[string][]byte
 	pageAlias     string
 	itemCount     int
+}
+
+// Fail closed if sanitizing, expanding or dropping HTML changed the block
+// structure. Template appendices and generated footnotes have no click target.
+func (p *Proof) mapBlocks(main *htmlnode.Node, blocks []exporthtml.PDFBlock, hasExtra bool) {
+	if len(blocks) == 0 {
+		return
+	}
+	starts := make([]int, 0, len(blocks))
+	for node := main.FirstChild; node != nil; node = node.NextSibling {
+		if node.Type != htmlnode.ElementNode || (hasExtra && node == main.LastChild) {
+			continue
+		}
+		if len(starts) >= len(blocks) {
+			return
+		}
+		block := blocks[len(starts)]
+		if node.Data != block.Tag && !(node.Data == "markstack-vector" && block.Tag == "pre") && !(node.Data == "pre" && block.Tag == "markstack-vector") {
+			return
+		}
+		starts = append(starts, block.Start)
+	}
+	if len(starts) == len(blocks) {
+		p.Starts = starts
+	}
+}
+
+func (p *pageRenderer) paintPaper() {
+	if p.proof != nil {
+		p.proof.Paper = proofColor(p.pdf.GetFillColor())
+	}
+	p.pdf.Rect(0, 0, p.sheetWidth(), p.sheetHeight(), "F")
 }
 
 type ProofItem struct {
@@ -53,26 +90,23 @@ func (p *Proof) add(page int, item ProofItem) {
 	if p == nil || page < 1 {
 		return
 	}
-	for len(p.Pages) < page {
-		p.Pages = append(p.Pages, nil)
-	}
 	// Bound the extra memory used by a proof independently of PDF compression.
 	if p.itemCount >= 300000 {
-		p.itemCount++
+		p.Truncated = true
 		return
+	}
+	for len(p.Pages) < page {
+		p.Pages = append(p.Pages, nil)
 	}
 	p.Pages[page-1] = append(p.Pages[page-1], item)
 	p.itemCount++
 }
 
-func (p *Proof) finish(pages int) error {
+func (p *Proof) finish(pages int) {
 	if p == nil {
-		return nil
+		return
 	}
-	if p.itemCount > 300000 {
-		return ErrTooLarge
-	}
-	for len(p.Pages) < pages {
+	for !p.Truncated && len(p.Pages) < pages {
 		p.Pages = append(p.Pages, nil)
 	}
 	if p.pageAlias != "" {
@@ -84,7 +118,6 @@ func (p *Proof) finish(pages int) error {
 			}
 		}
 	}
-	return nil
 }
 
 func (p *pageRenderer) textAt(x, y float64, value string) {

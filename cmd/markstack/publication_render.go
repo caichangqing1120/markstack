@@ -5,11 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"fmt"
 	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -21,7 +22,6 @@ import (
 	"markstack/internal/htmltomd"
 	"markstack/internal/i18n"
 	"markstack/internal/imagehost"
-	"markstack/internal/markdownedit"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/publication"
 	"markstack/internal/session"
@@ -43,6 +43,7 @@ type publicationRequest struct {
 	profile                 session.ExportTemplate
 	locale                  i18n.Locale
 	cached                  func(string) ([]byte, error)
+	receipt                 *uploadReceipt
 }
 
 type publicationResult struct {
@@ -53,6 +54,7 @@ type publicationResult struct {
 	images map[string]gfx.Bitmap
 	source string
 	starts []int
+	upload uploadPreview
 }
 
 func newPublicationRequest(s *model, opts publicationSettings, selection bool) (publicationRequest, error) {
@@ -99,9 +101,12 @@ func (r publicationRequest) matches(s *model) bool {
 		s.session.Root == r.access.root && d.SavedRevision().Same(r.revision) && !s.documentComposing(d) && !s.hasCardDraftFor(d) && d.Editor.CommittedString() == r.original
 }
 
-func (r publicationRequest) check(ctx context.Context) ([]publication.Issue, error) {
+func (r publicationRequest) check(ctx context.Context, quick bool) ([]publication.Issue, error) {
 	if r.rich {
 		return nil, ctx.Err()
+	}
+	if quick {
+		return publication.Check(ctx, []byte(r.source), publication.Options{Quick: true})
 	}
 	var anchors map[string]bool
 	root := r.access.root
@@ -192,7 +197,7 @@ func (r publicationRequest) clipboardOptions(load func(string) ([]byte, error)) 
 func (r publicationRequest) render(ctx context.Context) (publicationResult, error) {
 	var out publicationResult
 	var err error
-	out.issues, err = r.check(ctx)
+	out.issues, err = r.check(ctx, false)
 	if err != nil {
 		return out, err
 	}
@@ -212,14 +217,12 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 			out.source = string(expanded)
 		}
 	}
-	for _, b := range markdownedit.Parse([]byte(r.source)) {
-		out.starts = append(out.starts, b.Start)
-	}
 	switch r.options.Target {
 	case publication.PDF:
 		var font []byte
 		var tpl exportpdf.PageTemplate
 		if font, err = loadPDFFont(); err != nil {
+			out.issues = append(out.issues, publication.Issue{Kind: "font", Start: -1, Severity: publication.Error, ZH: "PDF 字体不可用，请检查字体文件", EN: "PDF font unavailable. Check the font file."})
 			return out, err
 		}
 		if tpl, err = loadPDFTemplate(r.profile); err != nil {
@@ -233,8 +236,10 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 			render = exportpdf.RenderRichHTMLWithOptions
 		}
 		out.data, err = render(src, load, font, opts)
-		if err == nil {
+		if err == nil && string(src) == r.source {
+			out.starts = out.proof.Starts
 			out.pageFindings(r.source)
+			out.glyphFindings(ctx, r.source, font, opts.SerifFont)
 		}
 	case publication.DOCX:
 		var ref []byte
@@ -268,7 +273,38 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 				out.source += "\n\n" + after
 			}
 		}
-	case publication.WeChat, publication.Zhihu:
+	case publication.WeChat:
+		out.upload = uploadPreview{source: src, bodies: make(map[string][]byte), names: make(map[int]string)}
+		read := load
+		total := 0
+		load = func(name string) ([]byte, error) {
+			if data, ok := out.upload.bodies[name]; ok {
+				return data, nil
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			data, err := read(name)
+			if err != nil {
+				return nil, err
+			}
+			if total+len(data) > 64<<20 {
+				return nil, exporthtml.ErrTooLarge
+			}
+			total += len(data)
+			out.upload.bodies[name] = data
+			return data, nil
+		}
+		opts := r.clipboardOptions(load)
+		if r.receipt != nil {
+			opts.UploadImage = r.receipt.cached
+		}
+		out.clip, err = exporthtml.RenderPublishHTML(src, opts)
+		if err == nil {
+			out.upload.mapReferences(r.source)
+			out.updatePending()
+		}
+	case publication.Zhihu:
 		out.clip, err = exporthtml.RenderPublishHTML(src, r.clipboardOptions(load))
 	default:
 		return out, os.ErrInvalid
@@ -363,16 +399,16 @@ func (out *publicationResult) pageFindings(source string) {
 		if start < 0 || start >= len(source) {
 			continue
 		}
-		issue := publication.Issue{Start: start, End: start, Line: 1 + strings.Count(source[:start], "\n"), Severity: publication.Warning}
+		issue := publication.Issue{Start: start, End: start, Line: 1 + strings.Count(source[:start], "\n"), Severity: publication.Warning, Number: i + 1}
 		switch {
 		case heading && next != last:
 			issue.Kind = "orphan-heading"
-			issue.ZH = fmt.Sprintf("第 %d 页末仅有标题", i+1)
-			issue.EN = fmt.Sprintf("Heading at foot of page %d", i+1)
+			issue.ZH = "第 %d 页末仅有标题"
+			issue.EN = "Heading at foot of page %d"
 		case last == next && (count == 1 || len(lines[last]) == 1):
 			issue.Kind = "orphan-line"
-			issue.ZH = fmt.Sprintf("第 %d 页附近有跨页孤行", i+1)
-			issue.EN = fmt.Sprintf("Isolated line near page %d", i+1)
+			issue.ZH = "第 %d 页附近有跨页孤行"
+			issue.EN = "Isolated line near page %d"
 		default:
 			continue
 		}
@@ -380,18 +416,60 @@ func (out *publicationResult) pageFindings(source string) {
 	}
 }
 
-// A receipt is local to this upload action and its retries. It is discarded
-// with the preview and never persisted to disk.
+// Only bytes actually loaded for the preview can be sent after confirmation.
+// A retry must never reopen a replaced attachment or expand a changed include.
+type uploadPreview struct {
+	source []byte
+	bodies map[string][]byte
+	names  map[int]string
+}
+
+func (p uploadPreview) load(name string) ([]byte, error) {
+	if data, ok := p.bodies[name]; ok {
+		return data, nil
+	}
+	return nil, os.ErrNotExist
+}
+
+func (p uploadPreview) mapReferences(source string) {
+	original := markdownmedia.ImageReferences([]byte(source))
+	prepared := markdownmedia.ImageReferences(p.source)
+	if len(original) != len(prepared) {
+		return
+	}
+	for i, ref := range prepared {
+		if _, local, err := markdownmedia.ReadLocalImage(ref.Destination, p.load); err == nil {
+			p.names[original[i].Start] = local
+		}
+	}
+}
+
+func (out *publicationResult) updatePending() {
+	pending := make(map[string]bool)
+	for _, name := range out.clip.LocalImagesPending {
+		pending[name] = true
+	}
+	out.issues = slices.DeleteFunc(out.issues, func(issue publication.Issue) bool {
+		name, known := out.upload.names[issue.Start]
+		return issue.Kind == "pending" && (!known && len(pending) == 0 || known && !pending[name])
+	})
+}
+
+// Receipts last for the preview and its retries, including offline re-renders.
 type uploadReceipt struct {
-	cfg    imagehost.Config
-	upload func(context.Context, imagehost.Config, string, []byte, string) (string, error)
-	mu     sync.Mutex
-	urls   map[[32]byte]string
+	cfg     imagehost.Config
+	upload  func(context.Context, imagehost.Config, string, []byte, string) (string, error)
+	mu      sync.Mutex
+	sending sync.Mutex
+	urls    map[[32]byte]string
 }
 
 func newUploadReceipt(s *model) *uploadReceipt {
 	cfg := s.imageHost.cfg
 	cfg.HTTP.Headers = maps.Clone(cfg.HTTP.Headers)
+	cfg.Local.AuthorizedRoots = slices.Clone(cfg.Local.AuthorizedRoots)
+	cfg.CredentialRefs = maps.Clone(cfg.CredentialRefs)
+	cfg.CredentialCleanupRefs = maps.Clone(cfg.CredentialCleanupRefs)
 	send := s.imageHost.upload
 	if send == nil {
 		send = imagehost.Upload
@@ -399,27 +477,34 @@ func newUploadReceipt(s *model) *uploadReceipt {
 	return &uploadReceipt{cfg: cfg, upload: send, urls: map[[32]byte]string{}}
 }
 
-func (r publicationRequest) uploadImages(ctx context.Context, receipt *uploadReceipt) (exporthtml.PublishResult, error) {
+func (r *uploadReceipt) matches(cfg imagehost.Config) bool {
+	return r != nil && reflect.DeepEqual(r.cfg, cfg)
+}
+
+func (r *uploadReceipt) cached(_ string, body []byte) (string, error) {
+	key := sha256.Sum256(body)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.urls[key], nil
+}
+
+func (r publicationRequest) uploadImages(ctx context.Context, receipt *uploadReceipt, preview uploadPreview) (exporthtml.PublishResult, error) {
 	if r.options.Target != publication.WeChat || receipt == nil || (receipt.cfg.Mode != imagehost.ModeHTTP && receipt.cfg.Mode != imagehost.ModeS3) {
 		return exporthtml.PublishResult{}, imagehost.ErrLocal
 	}
 	if err := ctx.Err(); err != nil {
 		return exporthtml.PublishResult{}, err
 	}
-	src, load, err := r.access.prepare(r.projectedSource(), nil)
-	if err != nil {
-		return exporthtml.PublishResult{}, err
-	}
-	opts := r.clipboardOptions(load)
+	opts := r.clipboardOptions(preview.load)
 	failed := map[[32]byte]error{}
 	opts.UploadImage = func(name string, body []byte) (string, error) {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
 		key := sha256.Sum256(body)
-		receipt.mu.Lock()
-		defer receipt.mu.Unlock()
-		if value, ok := receipt.urls[key]; ok {
+		receipt.sending.Lock()
+		defer receipt.sending.Unlock()
+		if value, _ := receipt.cached(name, body); value != "" {
 			return value, nil
 		}
 		if prev := failed[key]; prev != nil {
@@ -433,9 +518,11 @@ func (r publicationRequest) uploadImages(ctx context.Context, receipt *uploadRec
 			failed[key] = err
 			return "", err
 		}
+		receipt.mu.Lock()
 		receipt.urls[key] = result
+		receipt.mu.Unlock()
 		return result, nil
 	}
-	clip, err := exporthtml.RenderPublishHTML(src, opts)
+	clip, err := exporthtml.RenderPublishHTML(preview.source, opts)
 	return clip, errors.Join(err, ctx.Err())
 }

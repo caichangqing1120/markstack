@@ -40,7 +40,11 @@ func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error), font 
 }
 
 func RenderMarkdownWithOptions(source []byte, loadImage func(string) ([]byte, error), font []byte, options Options) ([]byte, error) {
-	safe, vectors, err := exporthtml.MarkdownForPDF(source, loadImage)
+	var blocks *[]exporthtml.PDFBlock
+	if options.Proof != nil {
+		blocks = &options.sourceBlocks
+	}
+	safe, vectors, err := exporthtml.MarkdownForPDFWithSources(source, loadImage, blocks)
 	if err != nil {
 		return nil, err
 	}
@@ -247,6 +251,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	}
 	if options.Proof != nil {
 		*options.Proof = Proof{Width: layout.sheetWidth(), Height: layout.sheetHeight(), Images: make(map[string][]byte)}
+		options.Proof.mapBlocks(main, options.sourceBlocks, options.Template.ExtraHTML != "")
 	}
 	docLang := options.Language
 	if docLang == "" {
@@ -353,6 +358,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 			return nil, err
 		}
 	}
+	printer.proofBlock, printer.proofHeading = 0, false
 	for sibling := main.NextSibling; sibling != nil; sibling = sibling.NextSibling {
 		if sibling.Type == htmlnode.ElementNode && sibling.DataAtom == atom.Section {
 			printer.keepRawHTMLHeading(sibling)
@@ -371,9 +377,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	if output.Len() > maxPDFBytes {
 		return nil, ErrTooLarge
 	}
-	if err := printer.proof.finish(pdf.PageCount()); err != nil {
-		return nil, err
-	}
+	printer.proof.finish(pdf.PageCount())
 	return output.Bytes(), nil
 }
 

@@ -173,6 +173,7 @@ func (state *model) applyFileAction() {
 			state.tree.rebaseCollapsedNodes(oldPath, resultPath)
 			recentErr = state.persistence.rebaseRecents(oldPath, resultPath)
 			state.navHistory.rename(oldPath, resultPath)
+			movePublicationSettings(state, oldPath, resultPath, beforeNodes)
 			migrateSnapshotBuckets(state.persistence.snapshots, oldPath, resultPath, beforeNodes)
 			if state.panels.localHistory.open && hasPathPrefix(state.panels.localHistory.filePath, oldPath) {
 				state.panels.localHistory.filePath = rebasePrefixedPath(state.panels.localHistory.filePath, oldPath, resultPath)

@@ -46,11 +46,13 @@ type Issue struct {
 	Severity         Severity
 	Start, End, Line int
 	ZH, EN           string
+	Number           int // Optional page number or Unicode code point in a localized message.
 	Replacement      string
 }
 
 type Options struct {
 	Target Target
+	Quick  bool // Skip resource and diagram work during the typing idle check.
 	Image  func(destination string) error
 	Link   func(destination string) bool
 }
@@ -88,7 +90,11 @@ func Check(ctx context.Context, src []byte, opts Options) ([]Issue, error) {
 		}
 	}
 	checked := make(map[string]error)
-	for _, image := range markdownmedia.ImageReferences(src) {
+	var images []markdownmedia.ImageReference
+	if !opts.Quick {
+		images = markdownmedia.ImageReferences(src)
+	}
+	for _, image := range images {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -117,6 +123,10 @@ func Check(ctx context.Context, src []byte, opts Options) ([]Issue, error) {
 		case markdownedit.FrontMatter, markdownedit.CodeGroupCard:
 			mask(b.Start, b.End)
 		case markdownedit.FencedCode:
+			if c.Quick {
+				mask(b.Start, b.End)
+				continue
+			}
 			if b.Code.Math {
 				c.math(b.Start, b.End, b.Code.Visible)
 			} else if strings.EqualFold(markdownedit.FenceLanguage(b.Code.Info), "mermaid") {
@@ -152,7 +162,9 @@ func Check(ctx context.Context, src []byte, opts Options) ([]Issue, error) {
 				c.add("link", Warning, in.Span.Start, in.Span.End, "链接目标不可用", "Link target unavailable")
 			}
 		case "math":
-			c.math(in.Span.Start, in.Span.End, string(src[in.Content.Start:in.Content.End]))
+			if !c.Quick {
+				c.math(in.Span.Start, in.Span.End, string(src[in.Content.Start:in.Content.End]))
+			}
 		case "code", "image", "keyboard", "colorspan", "autolink":
 		default:
 			continue
@@ -204,7 +216,7 @@ func (c *checker) image(ref markdownmedia.ImageReference, checked map[string]err
 		c.add("missing", Error, ref.Start, ref.End, "找不到本地图片", "Local image missing")
 	case err != nil:
 		c.add("image", Error, ref.Start, ref.End, "图片无法读取或解码", "Image unreadable or damaged")
-	case c.channel() && !seen:
+	case c.Target == WeChat && !seen:
 		c.add("pending", Warning, ref.Start, ref.End, "本地图片需要上传", "Local image needs upload")
 	}
 }

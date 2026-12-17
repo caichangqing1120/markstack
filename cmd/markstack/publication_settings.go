@@ -94,6 +94,43 @@ func publicationProfileName(path string) string {
 	return fmt.Sprintf("%x.json", sha256.Sum256([]byte(filepath.Clean(path))))
 }
 
+// File moves originate from the session after a successful filesystem rename.
+// The profile contains no paths, so a folder move uses the pre-rename node list.
+func movePublicationSettings(state *model, from, to string, nodes []workspace.Node) {
+	if state.settingsStore == nil || from == "" || to == "" || from == to {
+		return
+	}
+	dir, err := state.settingsStore.Directory()
+	if err != nil {
+		return
+	}
+	root, err := privatefile.OpenRoot(filepath.Join(dir, "publication"), false)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	profileLock.Lock()
+	defer profileLock.Unlock()
+	move := func(oldPath, newPath string) {
+		oldName, newName := publicationProfileName(oldPath), publicationProfileName(newPath)
+		if oldName == newName {
+			return
+		}
+		data, err := privatefile.Read(root, oldName, 16<<10)
+		var opts publicationSettings
+		if err == nil && json.Unmarshal(data, &opts) == nil && opts.valid() {
+			// A single rename keeps the old profile intact on failure.
+			_ = root.Rename(oldName, newName)
+		}
+	}
+	move(from, to)
+	for _, node := range nodes {
+		if !node.Dir && node.Path != from && hasPathPrefix(node.Path, from) {
+			move(node.Path, rebasePrefixedPath(node.Path, from, to))
+		}
+	}
+}
+
 func loadPublicationSettings(state *model, d *session.Document) publicationSettings {
 	defaults := defaultPublicationSettings(state.preferences)
 	if d == nil || d.Path == "" || state.settingsStore == nil {

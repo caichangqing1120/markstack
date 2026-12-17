@@ -167,11 +167,16 @@ func TestExperiencePublicationUploads(t *testing.T) {
 	}
 	driver.SetClipboard("private")
 	receipt := newUploadReceipt(state)
-	first, err := request.uploadImages(context.Background(), receipt)
+	first, err := request.uploadImages(context.Background(), receipt, baseline.upload)
 	if err != nil || calls != 2 || len(first.LocalImagesPending) != 1 {
 		t.Fatalf("first result %v calls %d pending %q", err, calls, first.LocalImagesPending)
 	}
-	second, err := request.uploadImages(context.Background(), receipt)
+	baseline.clip = first
+	baseline.updatePending()
+	if len(baseline.issues) != 1 || baseline.issues[0].Start != strings.Index(source, "![bad]") {
+		t.Fatalf("partial success kept stale issues %+v", baseline.issues)
+	}
+	second, err := request.uploadImages(context.Background(), receipt, baseline.upload)
 	if err != nil || calls != 3 || len(second.LocalImagesPending) != 0 || strings.Count(second.HTML, "https://cdn.example/") != 3 {
 		t.Fatalf("retry err=%v calls=%d pending=%v", err, calls, second.LocalImagesPending)
 	}

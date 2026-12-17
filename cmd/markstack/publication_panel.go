@@ -45,6 +45,7 @@ type publicationPanel struct {
 	receipt                                  *uploadReceipt
 	uploading                                panelScan[exporthtml.PublishResult]
 	page, previousPage                       int
+	wheel                                    float32
 	scroll, extent, issueScroll, issueExtent float32
 	viewport, issueBounds                    ui.Rect
 	proofView                                previewView
@@ -78,6 +79,7 @@ func openPublication(s *model) {
 	resume := p.returning && p.request.identity.document == d
 	if !resume {
 		p.options = loadPublicationSettings(s, d)
+		p.receipt = nil
 		p.page, p.scroll, p.issueScroll = 0, 0, 0
 	}
 	p.selection = !resume && d.Kind == workspace.MarkdownKind && selectedMarkdownForCopy(s, d) != d.Editor.CommittedString()
@@ -98,8 +100,14 @@ func openPublication(s *model) {
 
 func (p *publicationPanel) start(s *model, r publicationRequest) {
 	p.uploading.stop()
+	if r.options.Target == publication.WeChat {
+		if !p.receipt.matches(s.imageHost.cfg) {
+			p.receipt = newUploadReceipt(s)
+		}
+		r.receipt = p.receipt
+	}
 	p.request = r
-	p.err, p.receipt = nil, nil
+	p.err, p.wheel = nil, 0
 	p.result = publicationResult{}
 	p.width = 0
 	p.message = ""
@@ -136,11 +144,11 @@ func (p *publicationPanel) close(s *model, back bool) {
 	p.result = publicationResult{}
 	p.proofView = previewView{}
 	p.parsed = markdown.Document{}
-	p.receipt = nil
 	if back {
 		p.request = publicationRequest{identity: p.request.identity}
 	} else {
 		p.request = publicationRequest{}
+		p.receipt = nil
 	}
 	p.status = publicationStatus{}
 	s.deferEditingFocus()
@@ -165,6 +173,9 @@ func (p *publicationPanel) drain(s *model) {
 		p.result, p.err = r.data, r.err
 		p.width = 0
 		p.page = min(p.page, max(0, len(p.result.proof.Pages)-1))
+		if p.options.Mode == 1 {
+			p.page -= p.page % 2
+		}
 	}
 	if r, ok := p.uploading.receive(); ok {
 		if r.err != nil {
@@ -173,15 +184,7 @@ func (p *publicationPanel) drain(s *model) {
 		}
 		p.result.clip = r.data
 		p.message = fmt.Sprintf(s.local("上传成功 %d 张，待处理 %d 张", "%d uploaded, %d pending"), r.data.UploadedCount, len(r.data.LocalImagesPending))
-		if len(r.data.LocalImagesPending) == 0 {
-			kept := p.result.issues[:0]
-			for _, issue := range p.result.issues {
-				if issue.Kind != "pending" {
-					kept = append(kept, issue)
-				}
-			}
-			p.result.issues = kept
-		}
+		p.result.updatePending()
 	}
 }
 
@@ -262,11 +265,14 @@ func (p *publicationPanel) upload(s *model) {
 		p.message = err.Error()
 		return
 	}
-	if p.receipt == nil {
-		p.receipt = newUploadReceipt(s)
+	if !p.receipt.matches(s.imageHost.cfg) {
+		p.refresh(s)
+		return
 	}
-	r, receipt := p.request, p.receipt
-	p.uploading.start(s.invalidator.Invalidate, func(ctx context.Context) (exporthtml.PublishResult, error) { return r.uploadImages(ctx, receipt) })
+	r, receipt, preview := p.request, p.receipt, p.result.upload
+	p.uploading.start(s.invalidator.Invalidate, func(ctx context.Context) (exporthtml.PublishResult, error) {
+		return r.uploadImages(ctx, receipt, preview)
+	})
 }
 
 func (p *publicationPanel) jump(s *model, at int) {
@@ -302,14 +308,48 @@ func (p *publicationPanel) fix(s *model, issue publication.Issue) {
 	p.refresh(s)
 }
 
+func (p *publicationPanel) turnPage(direction int) {
+	step := 1
+	if p.options.Mode == 1 {
+		step = 2
+	}
+	next := p.page + direction*step
+	if next >= 0 && next < len(p.result.proof.Pages) {
+		p.page, p.scroll, p.wheel = next, 0, 0
+	}
+}
+
+func (p *publicationPanel) moveViewport(delta float32) {
+	if p.options.Target == publication.PDF && p.options.Mode != 2 {
+		if delta > 0 {
+			p.turnPage(1)
+		} else if delta < 0 {
+			p.turnPage(-1)
+		}
+		return
+	}
+	p.scroll = max(0, min(p.extent, p.scroll+delta))
+}
+
 func (p *publicationPanel) scrollBy(event gfx.ScrollEvent) gfx.EventResult {
 	if !p.open {
 		return gfx.EventResult{}
 	}
 	if contains(p.issueBounds, ui.Point{X: event.X, Y: event.Y}) {
 		p.issueScroll = max(0, min(p.issueExtent, p.issueScroll+event.StepY(36)))
-	} else {
-		p.scroll = max(0, min(p.extent, p.scroll+event.StepY(42)))
+	} else if contains(p.viewport, ui.Point{X: event.X, Y: event.Y}) {
+		delta := event.StepY(42)
+		if event.Precise && p.options.Target == publication.PDF && p.options.Mode != 2 {
+			if p.wheel*delta < 0 {
+				p.wheel = 0
+			}
+			p.wheel += delta
+			if p.wheel > -100 && p.wheel < 100 {
+				return gfx.EventResult{Handled: true}
+			}
+			p.wheel = 0
+		}
+		p.moveViewport(delta)
 	}
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
@@ -327,9 +367,9 @@ func (d overlayDispatcher) handlePublicationKey(event gfx.KeyEvent) (gfx.EventRe
 	case gfx.KeyEscape:
 		p.close(s, false)
 	case gfx.KeyPageDown:
-		p.scroll = min(p.extent, p.scroll+p.viewport.Height*.86)
+		p.moveViewport(p.viewport.Height * .86)
 	case gfx.KeyPageUp:
-		p.scroll = max(0, p.scroll-p.viewport.Height*.86)
+		p.moveViewport(-p.viewport.Height * .86)
 	default:
 		return gfx.EventResult{}, true
 	}
@@ -357,7 +397,7 @@ func (p *publicationPanel) updateStatus(s *model) {
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			case <-time.After(950 * time.Millisecond):
-				return req.check(ctx)
+				return req.check(ctx, true)
 			}
 		})
 	}

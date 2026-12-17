@@ -64,3 +64,31 @@ func TestExperiencePublicationInvalidPaper(t *testing.T) {
 		}
 	}
 }
+
+func TestProofBackgroundBeforeBody(t *testing.T) {
+	var proof Proof
+	_, err := RenderMarkdownWithOptions([]byte(strings.Repeat("A long line with many words. ", 900)), nil, testFont(t), Options{Proof: &proof, Template: PageTemplate{CSS: "body{background:#fdfefe}"}})
+	if err != nil || len(proof.Pages) < 2 {
+		t.Fatalf("page count %d, %v", len(proof.Pages), err)
+	}
+	if proof.Paper != 0xfffdfefe {
+		t.Fatalf("paper color %x", proof.Paper)
+	}
+	for n, page := range proof.Pages {
+		for index, op := range page {
+			if op.W == proof.Width && op.H == proof.Height && op.Fill != 0 && index != 0 {
+				t.Fatalf("full-bleed paint after text on page %d item %d", n, index)
+			}
+		}
+	}
+}
+
+func TestProofTruncationKeepsTotalPages(t *testing.T) {
+	proof := Proof{itemCount: 299999, pageAlias: "{pages}"}
+	proof.add(1, ProofItem{Text: "1 / {pages}", Running: true})
+	proof.add(2, ProofItem{Text: "ignored"})
+	proof.finish(674)
+	if !proof.Truncated || len(proof.Pages) != 1 || proof.Pages[0][0].Text != "1 / 674" {
+		t.Fatalf("truncation lost total pages: %+v", proof)
+	}
+}

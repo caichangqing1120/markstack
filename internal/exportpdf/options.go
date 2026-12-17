@@ -13,6 +13,7 @@ import (
 )
 
 type Options struct {
+	sourceBlocks      []exporthtml.PDFBlock
 	Proof             *Proof
 	Paper             string
 	MarginMM, BodyPt  float64
@@ -123,10 +124,10 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 	pdf.SetHeaderFunc(func() {
 		if paper := printer.paper; paper != nil {
 			pdf.SetFillColor(int(paper[0]), int(paper[1]), int(paper[2]))
-			printer.rectangle(0, 0, printer.sheetWidth(), printer.sheetHeight(), "F")
+			printer.paintPaper()
 		} else if printer.theme != nil {
 			pdf.SetFillColor(rgb(printer.theme.Paper))
-			printer.rectangle(0, 0, printer.sheetWidth(), printer.sheetHeight(), "F")
+			printer.paintPaper()
 		}
 		running := title
 		if tpl.Header != "" {

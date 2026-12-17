@@ -53,7 +53,11 @@ func (p *publicationPanel) paintPDF(s *model, c *gfx.Canvas, pal colors, box ui.
 	for i := first; i < last; i++ {
 		pageBox := ui.Rect{X: left, Y: y, Width: w, Height: h}
 		c.Elevate(pageBox, 1, gfx.ShadowXS)
-		c.Fill(pageBox, ui.RGB(255, 255, 255))
+		paper := ui.RGB(255, 255, 255)
+		if proof.Paper != 0 {
+			paper = hexRGB(proof.Paper)
+		}
+		c.Fill(pageBox, paper)
 		c.Clip(pageBox)
 		for j, op := range proof.Pages[i] {
 			x, top := left+float32(op.X)*scale, y+float32(op.Y)*scale
@@ -114,7 +118,7 @@ func (p *publicationPanel) paintPDF(s *model, c *gfx.Canvas, pal colors, box ui.
 }
 
 func (p *publicationPanel) jumpHit(s *model, c *gfx.Canvas, id gfx.ID, r ui.Rect, offset int) {
-	if p.request.offset < 0 || r.Height <= 0 || r.Width <= 0 {
+	if p.request.offset < 0 || offset < 0 || r.Height <= 0 || r.Width <= 0 {
 		return
 	}
 	c.HitWithOptions(id, r, s.local("返回原文", "Go to source"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})

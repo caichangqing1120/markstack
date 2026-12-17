@@ -90,6 +90,37 @@ func writingFindings(source string, terms []writingTerm) []writingFinding {
 			byInitial[term.original[0]] = append(byInitial[term.original[0]], term)
 		}
 	}
+	forEachWritingRun(source, func(start, limit int) {
+		for i := start; i < limit; {
+			var best writingTerm
+			for _, term := range byInitial[source[i]] {
+				if len(term.original) > len(best.original) && strings.HasPrefix(source[i:limit], term.original) && writingTermBoundary(source, i, i+len(term.original)) {
+					best = term
+				}
+			}
+			if best.original != "" {
+				end := i + len(best.original)
+				findings = append(findings, writingFinding{i, end, best.replacement})
+				i = end
+				continue
+			}
+			r, n := utf8.DecodeRuneInString(source[i:limit])
+			prev, _ := utf8.DecodeLastRuneInString(source[start:i])
+			next, _ := utf8.DecodeRuneInString(source[i+n : limit])
+			if unicode.Is(unicode.Han, prev) && (unicode.Is(unicode.Han, next) || r == '!' || r == '?') {
+				if idx := strings.IndexRune(",;:!?", r); idx >= 0 {
+					findings = append(findings, writingFinding{i, i + n, string([]rune("，；：！？")[idx])})
+				}
+			}
+			i += n
+		}
+	})
+	return findings
+}
+
+// Only contiguous prose can be edited. Ranges always refer to the original
+// UTF-8 bytes, even when inline markup is nested.
+func forEachWritingRun(source string, visit func(start, end int)) {
 	for _, block := range markdownedit.NewLocator([]byte(source)).Blocks {
 		switch block.Kind {
 		case markdownedit.Paragraph, markdownedit.Heading, markdownedit.Quote, markdownedit.ListItem:
@@ -123,30 +154,12 @@ func writingFindings(source string, terms []writingTerm) []writingFinding {
 				}
 				limit = min(limit, skip[position].Start)
 			}
-			var best writingTerm
-			for _, term := range byInitial[source[i]] {
-				if len(term.original) > len(best.original) && strings.HasPrefix(source[i:limit], term.original) && writingTermBoundary(source, i, i+len(term.original)) {
-					best = term
-				}
+			if limit > i {
+				visit(i, limit)
 			}
-			if best.original != "" {
-				end := i + len(best.original)
-				findings = append(findings, writingFinding{i, end, best.replacement})
-				i = end
-				continue
-			}
-			r, n := utf8.DecodeRuneInString(source[i:block.End])
-			prev, _ := utf8.DecodeLastRuneInString(source[block.Start:i])
-			next, _ := utf8.DecodeRuneInString(source[i+n : block.End])
-			if unicode.Is(unicode.Han, prev) && (unicode.Is(unicode.Han, next) || r == '!' || r == '?') {
-				if idx := strings.IndexRune(",;:!?", r); idx >= 0 {
-					findings = append(findings, writingFinding{i, i + n, string([]rune("，；：！？")[idx])})
-				}
-			}
-			i += n
+			i = limit
 		}
 	}
-	return findings
 }
 
 func writingTermBoundary(source string, start, end int) bool {

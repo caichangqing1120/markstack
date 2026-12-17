@@ -123,3 +123,12 @@ func TestExperienceProofreadingRejectsStaleSuggestion(t *testing.T) {
 		t.Fatal("stale edit applied")
 	}
 }
+
+func TestExperienceProofreadingExistingTypographyEntry(t *testing.T) {
+	source := "第一段,示例。\r\n\n[链接,中文](safe.md)\r\n\r\n<span>HTML,中文</span>\n\n`代码,中文` 和 $x,中文$\r\n"
+	got := lintWritingProse(source)
+	want := strings.Replace(source, "第一段,示例", "第一段，示例", 1)
+	if !got.Changed || got.FixedText != want {
+		t.Fatalf("actual %q want %q", got.FixedText, want)
+	}
+}

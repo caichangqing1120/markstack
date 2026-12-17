@@ -295,6 +295,15 @@ func changeInlineSingle(src []byte, sel Selection, target inlineStyle, set bool,
 			}
 		}
 	}
+	// Keep an existing italic wrapper intact when only part becomes bold.
+	// Underscores cannot open or close between adjacent Chinese letters.
+	if target.kind == "strong" && len(runs) > 1 {
+		for _, in := range spans {
+			if in.Kind == "emphasis" && in.Content.Start <= a && b <= in.Content.End {
+				outerKinds["emphasis"] = true
+			}
+		}
+	}
 	for i := range runs {
 		r := &runs[i]
 		if target.kind != "link" && color == nil {
@@ -304,7 +313,7 @@ func changeInlineSingle(src []byte, sel Selection, target inlineStyle, set bool,
 				}
 			}
 		}
-		if target.kind == "strong" {
+		if target.kind == "strong" && len(runs) > 1 && !outerKinds["emphasis"] {
 			for j := range r.styles {
 				if r.styles[j].kind == "emphasis" {
 					r.styles[j].open = "_"
@@ -517,13 +526,17 @@ func inlinePriority(kind string) int {
 	switch kind {
 	case "link":
 		return 0
-	case "strong":
+	case "underline":
 		return 1
-	case "emphasis":
+	case "highlight":
 		return 2
-	case "code", "math":
-		return 4
-	default:
+	case "strong":
 		return 3
+	case "emphasis":
+		return 4
+	case "code", "math":
+		return 6
+	default:
+		return 5
 	}
 }

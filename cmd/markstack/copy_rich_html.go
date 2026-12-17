@@ -115,33 +115,37 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 	}
 	state.imageHost.publish.start(state.invalidator.Invalidate, func(ctx context.Context) (publishCopyResult, error) {
 		opts.UploadImage = func(relative string, data []byte) (string, error) {
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			name := filepath.Base(filepath.FromSlash(relative))
-			if name == "" || name == "." || name == "/" {
-				name = "image.png"
-			}
-			uploadCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			defer cancel()
-			mime := imageMimeForExt(filepath.Ext(name))
-			if detected := http.DetectContentType(data); strings.HasPrefix(detected, "image/") {
-				mime = detected
-			}
-			remoteURL, err := upload(uploadCtx, cfg, name, data, mime)
-			if err != nil {
-				return "", err
-			}
-			if err := imagehost.ValidateURL(remoteURL); err != nil {
-				return "", err
-			}
-			return remoteURL, nil
+			return uploadPublicationImage(ctx, cfg, upload, relative, data)
 		}
 		res, err := exporthtml.RenderPublishHTML(expanded, opts)
 		return publishCopyResult{preset: preset, render: res}, err
 	})
 	state.message = state.local("正在准备发布复制，图片在后台上传…", "Preparing publish copy; uploading images in the background…")
 	return true
+}
+
+func uploadPublicationImage(ctx context.Context, cfg imagehost.Config, upload func(context.Context, imagehost.Config, string, []byte, string) (string, error), relative string, data []byte) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	name := filepath.Base(filepath.FromSlash(relative))
+	if name == "" || name == "." || name == "/" {
+		name = "image.png"
+	}
+	uploadCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	mime := imageMimeForExt(filepath.Ext(name))
+	if detected := http.DetectContentType(data); strings.HasPrefix(detected, "image/") {
+		mime = detected
+	}
+	remoteURL, err := upload(uploadCtx, cfg, name, data, mime)
+	if err != nil {
+		return "", err
+	}
+	if err := imagehost.ValidateURL(remoteURL); err != nil {
+		return "", err
+	}
+	return remoteURL, nil
 }
 
 func drainPublishCopy(state *model) {

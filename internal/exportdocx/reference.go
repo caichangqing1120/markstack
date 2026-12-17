@@ -21,6 +21,7 @@ func ValidateReference(data []byte) error {
 // Only Word style definitions and page geometry cross this boundary. The
 // reference's document body, relationships, fields and macros stay private.
 type reference struct {
+	normal                                                         Preview
 	styles                                                         string
 	paragraphs                                                     map[string]string
 	table                                                          string
@@ -215,6 +216,23 @@ func (r *reference) importStyles(data []byte, defaults string) error {
 						n := strconv.Itoa(level)
 						if label == "heading"+n || label == "标题"+n || label == "標題"+n {
 							r.paragraphs["Heading"+n] = style
+						}
+					}
+				}
+				if pass == 0 && depth == 3 && kind == "paragraph" && style == r.paragraphs["Normal"] {
+					switch name {
+					case "rFonts":
+						r.normal.Font = wordAttr(e, "eastAsia")
+						if r.normal.Font == "" {
+							r.normal.Font = wordAttr(e, "ascii")
+						}
+					case "sz":
+						r.normal.BodySize, _ = strconv.Atoi(wordAttr(e, "val"))
+					case "color":
+						r.normal.Ink = wordAttr(e, "val")
+					case "spacing":
+						if rule := wordAttr(e, "lineRule"); rule == "" || rule == "auto" {
+							r.normal.LineSpacing, _ = strconv.Atoi(wordAttr(e, "line"))
 						}
 					}
 				}

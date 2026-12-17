@@ -178,6 +178,7 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 		richStyleSub = append(richStyleSub, reg.nativeItem(s.id))
 	}
 	exportSub := []app.MenuBarItem{
+		reg.nativeItemDisabled(cmdIDPublication, !key.canExport),
 		reg.nativeItemDisabled(cmdIDFilePrintPreview, !key.canExport),
 		reg.nativeItemDisabled(cmdIDFileExportPDF, !key.canExport),
 		reg.nativeItemDisabled(cmdIDFileExportDOCX, !key.canExport),

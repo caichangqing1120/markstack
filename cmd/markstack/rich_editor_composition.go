@@ -18,6 +18,11 @@ import (
 // composition text, so a block or mode switch can keep the marked text and its
 // focus instead of clearing the editor that holds it.
 func (state *model) pendingCompositionFocus() gfx.ID {
+	if loc := propertySidebar(state); loc != nil {
+		if _, composing := loc.editor.Composition(); composing {
+			return blockDrawerInputID
+		}
+	}
 	if table := state.selection.tableText; state.selection.active && table != nil && table.input != nil {
 		if _, composing := table.input.Composition(); composing {
 			return renderedSelectionID
@@ -122,6 +127,10 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 }
 
 func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, error) {
+	return applyRenderedTextEvent(state, event, true)
+}
+
+func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bool) (app.TextState, error) {
 	state.stopPreviewGlide()
 	if event.Kind == app.TextCommandEvent && (event.Command == app.TextMoveWordRight || event.Command == app.TextMoveLineEnd) && state.aiCtrl().ghostSuggestionValid() {
 		if state.aiCtrl().acceptAIGhost(true) {
@@ -172,7 +181,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			}
 		}
 	}
-	if result, handled := state.pasteRenderedCommand(event); handled {
+	if result, handled := state.pasteRenderedCommand(event, automaticPaste); handled {
 		return result, nil
 	}
 
@@ -219,11 +228,8 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		// selection the marked string replaced, so this is not an edit and must
 		// leave no composition-only state behind.
 		event.Apply(rich.input)
-		rich.imeState.compositionEdit = false
-		rich.imeState.compositionSelection = nil
-		rich.imeState.pendingView = nil
+		rich.imeState = renderedIMEState{}
 		rich.compositionStart = text.Range{}
-		rich.imeState.pendingCross = false
 		state.invalidator.Invalidate()
 		return app.TextStateOf(rich.input), nil
 	}
@@ -269,6 +275,11 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 			rich.linkTail.outside = false
 			rich.linkTail.continueSourceEnd = 0
 		}
+	}
+	// A platform may echo a collapsed selection when an IME gains focus.
+	// Its visible offset cannot distinguish the two sides of a closing marker.
+	if event.Kind == app.TextSetSelection && (event.Selection.Start != rich.caretState.exitCaret || event.Selection.End != rich.caretState.exitCaret) {
+		rich.caretState.inlineExit = 0
 	}
 	if event.Kind != app.TextSetSelection || !rich.caretState.fromPointer || rich.caretByte < 0 || rich.caretByte > len(value) ||
 		event.Selection.End != utf8.RuneCountInString(value[:rich.caretByte]) {
@@ -338,6 +349,17 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 		if event.HasReplacement && event.Replacement.Start == marked.Start && event.Replacement.End == marked.End &&
 			(event.Kind == app.TextSetMarked || event.Kind == app.TextInsert || event.Kind == app.TextPaste) {
 			event.HasReplacement = false
+		}
+		// IMEs can submit a single opening quote after temporarily replacing
+		// a selection with preedit. Restore the original range before the
+		// ordinary pair transaction validates it against committed Markdown.
+		if event.Kind == app.TextInsert && !event.HasReplacement && punctuationPairs[event.Text] != "" &&
+			state.preferences.AutoPairs && !state.preferences.DisableSelectionWrap &&
+			rich.compositionStart.Start != rich.compositionStart.End && rich.input.CancelComposition() {
+			rich.input.SetSelection(rich.compositionStart)
+			rich.imeState = renderedIMEState{}
+			rich.compositionStart = text.Range{}
+			composing = false
 		}
 		if event.Kind == app.TextPaste {
 			event.Kind = app.TextInsert
@@ -458,6 +480,9 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 						r.Sel = editing.TextSelection(at, at)
 					}
 					applyMarkdownCommandWithSelection(state, sel, r, false)
+					if r.Err == nil && event.Kind == app.TextInsert && state.rich.active && state.rich.input != nil && state.rich.input.String() == expected {
+						checkTypedSlash(state)
+					}
 					if moveInside && r.Err == nil && state.rich.active {
 						state.rich.pair = pair
 					}
@@ -525,11 +550,7 @@ func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, err
 	}
 	if event.Kind != app.TextCommandEvent || event.Command != app.TextUndo && event.Command != app.TextRedo {
 		if event.Kind == app.TextInsert && !composing {
-			val := rich.input.String()
-			sel := rich.input.Selection()
-			if sel.Start == sel.End && sel.End == rich.input.RuneCount() && (val == "/" || strings.HasSuffix(val, " /")) {
-				state.startSlashMenu(false)
-			}
+			checkTypedSlash(state)
 		}
 		state.checkWikiLinkTrigger()
 		state.aiCtrl().onEditorTypingForGhost()

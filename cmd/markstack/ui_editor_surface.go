@@ -69,6 +69,7 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 		state.paintRichHTML(canvas, theme, palette, bounds)
 		return
 	}
+	prepareDocumentFolds(state)
 	if grid, ok := state.csvGridFor(current); ok && state.mode == renderedMode {
 		paintCSVGrid(state, canvas, theme, palette, bounds, grid)
 		return
@@ -195,8 +196,25 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 	} else if current.Kind == workspace.PlainKind {
 		snapshot.Language = ""
 	} else if current.Kind == workspace.MarkdownKind {
+		applySourceFolds(state, &snapshot)
 		snapshot.Decorations = buildSourceSpellDecorations(state, value)
-		if state.preferences.FocusMode && !current.Composing() {
+		if state.writing.sentence && !current.Composing() {
+			state.stats.updateSummary(value)
+			row := state.stats.lineAt(snapshot.Caret)
+			lineStart, lineEnd := state.stats.lineStarts[row], len(value)
+			if row+1 < len(state.stats.lineStarts) {
+				lineEnd = state.stats.lineStarts[row+1]
+			}
+			start, end := sentenceRange(value[lineStart:lineEnd], snapshot.Caret-lineStart)
+			start, end = start+lineStart, end+lineStart
+			snapshot.HighlightLine = func(_ string, index int, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
+				if index < 0 || index >= len(state.stats.lineStarts) {
+					return markdownSourceRuns(line, palette, runs)
+				}
+				at := state.stats.lineStarts[index]
+				return sentenceSourceRuns(state, line, palette, runs, start-at, end-at)
+			}
+		} else if state.preferences.FocusMode && !current.Composing() {
 			first, last := state.sourceFocusLines(snapshot.Caret)
 			snapshot.HighlightLine = func(_ string, index int, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
 				return state.sourceFocusRuns(line, palette, runs, index < first || index > last)
@@ -216,6 +234,16 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 		frame.Y += state.sourceShift
 	}
 	state.source.Paint(canvas, sourceTheme, frame, snapshot)
+	if len(snapshot.FoldMarkers) > 0 {
+		checkSourceFoldClick(state, canvas)
+	}
+	if view := state.navHistory.views[current]; view != nil && view.restoreScroll {
+		view.restoreScroll = false
+		if state.pendingSourceAnchor < 0 && snapshot.SelectionStart == snapshot.SelectionEnd && snapshot.Caret == view.position.Offset {
+			state.source.SetScrollY(view.position.SourceScroll)
+			canvas.RequestFrame()
+		}
+	}
 	if maxScroll := state.source.MaxScrollY(); maxScroll > 0 {
 		height := max(0, bounds.Height-16)
 		if !snapshot.HorizontalScrollbarID.IsZero() {
@@ -226,6 +254,8 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 		thumb := palette.muted
 		thumb.Alpha *= 0.65
 		canvas.Rounded(geometry.VerticalThumb, 5, thumb)
+		track.X -= 10
+		paintNavigationMarks(state, canvas, palette, track, true)
 	}
 	if current.Kind == workspace.MarkdownKind && !state.paintSourceAnchor(canvas, snapshot.Caret) && focused && state.preferences.TypewriterMode {
 		key := writingCaret{document: current.ID, mode: state.mode, offset: snapshot.Caret, viewport: bounds, source: value}
@@ -257,8 +287,12 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	canvas.Fill(bounds, palette.background)
 	current := state.session.Current()
 	source := current.Text()
-	if (state.mode == readMode || state.mode == splitMode) && strings.Contains(source, "![[") {
-		source = state.expandDocumentTransclusions(current, source)
+	state.preview.embeds = nil
+	if (state.mode == readMode || state.mode == splitMode) && current.Kind == workspace.MarkdownKind && state.session.Root != "" && strings.Contains(source, "![[") {
+		root, rel := workspace.DocumentReferenceRoot(state.session.Root, current.Path)
+		expanded, positions := workspace.ExpandTransclusionsMapped(root, rel, []byte(source), 3)
+		state.preview.embeds = positions
+		source = string(expanded)
 	}
 	docID, docPath := current.ID, current.Path
 	state.preview.hooks.resolveLocalImage = func(destination string) (gfx.Bitmap, bool) {
@@ -286,19 +320,31 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		state.invalidator.Invalidate()
 	}
 	state.preview.hooks.onEditCardSource = func(blockStart, blockEnd int, label string) {
+		from, to, exact := state.preview.embeds.SourceRange(blockStart, blockEnd)
+		if !exact {
+			return
+		}
 		if !state.flushCardDraft() {
 			return
 		}
-		state.revealSourceLocation(blockStart, blockEnd, label)
+		state.revealSourceLocation(from, to, label)
 		state.focusRequest = blockDrawerInputID
 		state.invalidator.Invalidate()
 	}
 	state.preview.hooks.onOpenTransclusion = func(target, section string) {
 		state.openTranscludedTarget(target, section)
 	}
-	state.preview.hooks.onToggleFrontBool = func(lineIdx int, key string, nextVal bool) {
-		state.toggleFrontMatterBool(lineIdx, key, nextVal)
+	state.preview.hooks.onToggleFrontBool = nil
+	// Existing Markdown cards allow a single boolean toggle while reading.
+	// The separate property editor is restricted to editable modes.
+	if !current.ReadOnly() {
+		state.preview.hooks.onToggleFrontBool = func(lineIdx int, key string, nextVal bool) {
+			if state.session.Current() == current {
+				state.toggleFrontMatterBool(lineIdx, key, nextVal)
+			}
+		}
 	}
+	bindPropertyControls(state, canvas, current, bounds, palette)
 	readingSize := state.readingSize()
 	bodyLineHeight := state.markdownBodyLineHeight(readingSize)
 	x, width := state.markdownColumn(bounds)
@@ -397,11 +443,14 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			state.preview.Layout(canvas, state.markdownStyle(readingSize, bodyLineHeight), &state.parsed, width, images, state.media.markdownInlineBlocks, activeTable)
 			state.cards.pruneCodeGroupTabs(current.ID, &state.parsed, state.session.Tabs)
 			perfTracePhase("previewLayout", tLayout, "")
-			if state.mode == renderedMode {
+			if state.mode == renderedMode || state.preview.splitSnapshot != nil {
 				state.preview.mapping = renderedMapping(&state.parsed, sourceBlocks)
 			}
 			state.preview.taskMarkers = state.preview.taskMarkers[:0]
 			renderedTasks(&state.parsed, sourceBlocks, func(index int, block markdownedit.Block) {
+				if index < len(state.preview.blocks) && state.preview.blocks[index].folded {
+					return
+				}
 				state.preview.taskMarkers = append(state.preview.taskMarkers, previewTaskMarker{index: index, checked: block.Checked, label: state.local("任务 ", "Task ") + renderedPlain(&state.parsed, index)})
 			})
 			if cacheable {
@@ -593,6 +642,8 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		canvas.Unclip()
 	}
 	state.captureMarkdownLinkHits(canvas, firstHit)
+	paintFoldBadges(state, canvas, palette, bounds, x, width, paint.Y)
+	paintNavigationMarks(state, canvas, palette, ui.Rect{X: bounds.Right() - 11, Y: bounds.Y + 8, Width: 10, Height: bounds.Height - 16}, false)
 	paintDocumentImageToolbar(state, canvas, palette, current, bounds)
 	if state.preview.clickedImage >= 0 {
 		image := state.media.markdownBlocks[state.preview.clickedImage]

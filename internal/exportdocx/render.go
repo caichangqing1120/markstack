@@ -44,6 +44,15 @@ type document struct {
 type Options struct {
 	Theme     *exporthtml.ThemeSnapshot
 	Reference []byte
+	Preview   *Preview
+}
+
+// Preview uses Word's page dimensions in twips and font size in half points.
+// These are resolved alongside the output, without reopening a template.
+type Preview struct {
+	PageWidth, Left, Right, Top, Bottom int
+	BodySize, LineSpacing               int
+	Font, Ink                           string
 }
 
 func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
@@ -101,8 +110,24 @@ func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), ve
 	doc.relationship("styles", "styles.xml", false)
 	doc.relationship("numbering", "numbering.xml", false)
 	width := themedColumnWidth(doc.theme)
+	if opts.Preview != nil {
+		size, _, spacing := themedMetrics(doc.theme)
+		margin := (11906 - width) / 2
+		*opts.Preview = Preview{PageWidth: 11906, Left: margin, Right: margin, Top: 1440, Bottom: 1440, BodySize: size, LineSpacing: spacing}
+	}
 	if ref := doc.reference; ref != nil {
 		width = ref.pageW - ref.left - ref.right - ref.gutter
+		if p := opts.Preview; p != nil {
+			p.PageWidth, p.Left, p.Right = ref.pageW, ref.left+ref.gutter, ref.right
+			p.Top, p.Bottom = ref.top, ref.bottom
+			p.Font, p.Ink = ref.normal.Font, ref.normal.Ink
+			if ref.normal.BodySize > 0 {
+				p.BodySize = ref.normal.BodySize
+			}
+			if ref.normal.LineSpacing > 0 {
+				p.LineSpacing = ref.normal.LineSpacing
+			}
+		}
 	}
 	doc.blocks(root, blockContext{width: width})
 	if doc.reference != nil {

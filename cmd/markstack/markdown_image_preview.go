@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"errors"
 	"net/url"
 	"os"
 	"path"
@@ -344,12 +345,13 @@ func readDocumentOrVaultAssetWithPath(state *model, current *session.Document, d
 // URI decoding happens before the root-bounded reader, never instead of its
 // containment checks. An encoded parent traversal cannot gain new authority.
 func readDocumentImageAt(root, documentPath, savedLocation, destination string, roots []string) ([]byte, string, error) {
+	destination = markdownmedia.NormalizeImageSeparators(destination)
 	for strings.HasPrefix(destination, "./") {
 		destination = strings.TrimPrefix(destination, "./")
 	}
 	read := func(candidate string) ([]byte, string, error) {
 		data, resolved, err := readDocumentOrVaultAssetAt(root, documentPath, savedLocation, candidate)
-		if err != nil && len(roots) > 0 {
+		if errors.Is(err, workspace.ErrOutsideWorkspace) && len(roots) > 0 {
 			return workspace.ReadAuthorizedAsset(documentPath, savedLocation, candidate, roots)
 		}
 		return data, resolved, err
@@ -386,11 +388,11 @@ func readDocumentOrVaultAssetAt(root, documentPath, savedLocation, destination s
 	if root == "" {
 		return nil, "", err
 	}
-	fromRel, relErr := filepath.Rel(root, documentPath)
-	if relErr != nil {
-		fromRel = ""
+	boundary, fromRel := workspace.DocumentReferenceRoot(root, documentPath)
+	if boundary != root {
+		return nil, "", err
 	}
-	resolvedRel, ok := workspace.ResolveWikiLinkTarget(root, filepath.ToSlash(fromRel), destination)
+	resolvedRel, ok := workspace.ResolveWikiLinkTarget(root, fromRel, destination)
 	if !ok || resolvedRel == "" {
 		return nil, "", err
 	}

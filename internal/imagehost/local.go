@@ -63,6 +63,17 @@ func (cfg LocalConfig) validate() error {
 	}
 	if cfg.Layout == LayoutCustom {
 		value := cfg.CustomDirectory
+		if strings.HasPrefix(value, `.\`) {
+			value = strings.ReplaceAll(value, `\`, "/")
+		}
+		for _, component := range strings.Split(strings.ReplaceAll(value, `\`, "/"), "/") {
+			if component == ".." {
+				return configError("image directory contains parent traversal")
+			}
+		}
+		if strings.HasPrefix(strings.ReplaceAll(value, `\`, "/"), "//") {
+			return configError("network image directories are unsupported")
+		}
 		if value == "" || !utf8.ValidString(value) || len(value) > 4096 || strings.ContainsAny(value, "<>\"|?*\x00") || strings.ContainsFunc(value, unicode.IsControl) {
 			return configError("choose a custom image directory")
 		}
@@ -98,7 +109,11 @@ func (cfg LocalConfig) Target(documentPath, original string, data []byte, when t
 			}
 			target.Directory = "."
 		} else {
-			target.Directory = filepath.ToSlash(filepath.Clean(filepath.FromSlash(cfg.CustomDirectory)))
+			value := cfg.CustomDirectory
+			if strings.HasPrefix(value, `.\`) {
+				value = strings.ReplaceAll(value, `\`, "/")
+			}
+			target.Directory = filepath.ToSlash(filepath.Clean(filepath.FromSlash(value)))
 		}
 	}
 	ext := strings.ToLower(path.Ext(strings.ReplaceAll(original, "\\", "/")))

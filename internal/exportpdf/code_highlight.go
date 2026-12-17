@@ -105,7 +105,7 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 
 		boxH := float64(len(chunk))*lineH + padY*2
 		printer.pdf.SetFillColor(printer.outputColor("code", 0xf3f5f6))
-		printer.pdf.Rect(printer.contentX(), startY, printer.contentWidth(), boxH, "F")
+		printer.rectangle(printer.contentX(), startY, printer.contentWidth(), boxH, "F")
 
 		curY := startY + padY
 		for _, segs := range chunk {
@@ -123,7 +123,7 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 				}
 				w := printer.pdf.GetStringWidth(seg.text)
 				printer.pdf.SetXY(curX, curY)
-				printer.pdf.CellFormat(w, lineH, seg.text, "", 0, "L", false, 0, "")
+				printer.cell(w, lineH, seg.text, inlineStyle{code: true})
 				curX += w
 			}
 			curY += lineH

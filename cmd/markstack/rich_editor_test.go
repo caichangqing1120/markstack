@@ -418,8 +418,21 @@ func TestRenderedMixedWrappedSecondRowPatchesOnlyBoldLeaf(t *testing.T) {
 	if !ok || caret.Y < state.previewRect.Y+46+state.preview.blocks[0].top+26 {
 		t.Fatalf("bold caret is not on a wrapped row: %+v ok=%v", caret, ok)
 	}
-	if err := driver.Click(caret.X+0.2, caret.Y+caret.Height/2); err != nil {
+	// A repaint between press and release must not move the text under a
+	// stationary pointer when the bold markers appear.
+	x, y := caret.X+0.2, caret.Y+caret.Height/2
+	if err := driver.Press(x, y, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
+	}
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(x, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if sel := state.rich.input.Selection(); sel.Start != sel.End || state.rich.input.ByteOffset(sel.Start) != offset {
+		t.Fatalf("stationary click changed the intended caret: %v", sel)
 	}
 	if err := driver.Type("新"); err != nil {
 		t.Fatal(err)

@@ -84,6 +84,13 @@ func extractSlashTypedQuery(val string) (beforePrefix, query string, ok bool) {
 	return "", "", false
 }
 
+func checkTypedSlash(state *model) {
+	value := state.rich.input.String()
+	if value == "/" || strings.HasSuffix(value, " /") {
+		state.startSlashMenu(false)
+	}
+}
+
 func (state *model) startSlashMenu(shortcut bool) gfx.EventResult {
 	start, _, ok := state.slashTargetRange()
 	if !ok || state.pendingCompositionFocus() != (gfx.ID{}) {

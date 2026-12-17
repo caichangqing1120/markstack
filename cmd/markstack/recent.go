@@ -28,6 +28,7 @@ func (state *model) ensureRecentFilter() *text.Editor {
 
 func (state *model) openRecentPanel() {
 	state.chrome.fileMenuOpen = false
+	state.persistence.stopRecentPreviews()
 	state.persistence.recentOpen = true
 	state.persistence.recentShowFiles = len(state.persistence.recents.Files) > 0 && (len(state.persistence.recents.Workspaces) == 0 || state.persistence.recents.LastKind == "file")
 }
@@ -72,15 +73,22 @@ func (state *model) clearRecents() {
 		}
 	}
 	state.persistence.recents = next
+	state.navHistory.closed = nil
+	state.scheduleSessionManifest()
 }
 
 func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+	state.persistence.pruneRecentPreviews()
 	canvas.PushLayer(layerOverlayPanel)
 	canvas.PushFocusScope(recentScope)
 	local := state.local
 	width := min(float32(540), viewport.Width-32)
 	rows := max(len(state.persistence.recents.Workspaces), len(state.persistence.recents.Files))
-	height := min(float32(456), max(float32(232), float32(rows)*40+176))
+	rowHeight := float32(40)
+	if state.persistence.recentShowFiles {
+		rowHeight = 60
+	}
+	height := min(float32(456), max(float32(232), float32(rows)*rowHeight+176))
 	box, dismissed := paintModalSurface(canvas, palette, viewport, recentBackdropID, local("关闭最近打开", "Close recent"), true, width, height, palette.elevated)
 	if dismissed {
 		state.persistence.recentOpen = false
@@ -94,7 +102,10 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 	paintSegmentedControl(canvas, ui.Rect{X: box.X + 22, Y: box.Y + 48, Width: 184, Height: 28}, activeTab, []settingOption{
 		{recentWorkspacesID, "workspaces", local("工作区", "Workspaces"), local("最近工作区", "Recent workspaces")},
 		{recentFilesID, "files", local("文件", "Files"), local("最近文件", "Recent files")},
-	}, true, palette, func(value string) { state.persistence.recentShowFiles = value == "files" })
+	}, true, palette, func(value string) {
+		state.persistence.recentShowFiles = value == "files"
+		state.persistence.recentScroll = 0
+	})
 	filter := state.ensureRecentFilter()
 	query := strings.ToLower(strings.TrimSpace(filter.CommittedString()))
 	if query != state.persistence.recentLastFilter {
@@ -118,14 +129,14 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 			matches++
 		}
 	}
-	state.persistence.recentScroll = max(0, min(state.persistence.recentScroll, max(0, float32(matches)*40-list.Height)))
+	state.persistence.recentScroll = max(0, min(state.persistence.recentScroll, max(0, float32(matches)*rowHeight-list.Height)))
 	canvas.Clip(list)
 	visibleIndex := 0
 	for index, path := range paths {
 		if !strings.Contains(strings.ToLower(path), query) {
 			continue
 		}
-		row := ui.Rect{X: list.X + 4, Y: list.Y + float32(visibleIndex)*40 - state.persistence.recentScroll, Width: list.Width - 8, Height: 36}
+		row := ui.Rect{X: list.X + 4, Y: list.Y + float32(visibleIndex)*rowHeight - state.persistence.recentScroll, Width: list.Width - 8, Height: rowHeight - 4}
 		visibleIndex++
 		if row.Bottom() <= list.Y || row.Y >= list.Bottom() {
 			continue
@@ -149,7 +160,21 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 		}
 		textW := max(0, removeRect.X-(row.X+34)-8)
 		canvas.DrawIcon(rowIcon, ui.Rect{X: row.X + 10, Y: row.Y + (row.Height-15)/2, Width: 15, Height: 15}, palette.muted)
-		canvas.Label(ellipsizeWeight(canvas, base, textW, palette.textSize(12.5), gfx.WeightMedium), ui.Rect{X: row.X + 34, Y: row.Y + 3, Width: textW, Height: 17}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightMedium, Color: palette.ink})
+		titleWidth := textW
+		if isFile {
+			item := state.persistence.recentDetailsFor(path, state.invalidator.Invalidate)
+			if item.modified != "" {
+				size := palette.textSize(10.5)
+				timeWidth := canvas.TextWidth(item.modified, size) + 2
+				titleWidth = max(0, textW-timeWidth-10)
+				canvas.Label(item.modified, ui.Rect{X: row.X + 34 + textW - timeWidth, Y: row.Y + 3, Width: timeWidth, Height: 17}, gfx.TextStyle{Size: size, Color: palette.muted})
+			}
+			if item.preview != "" {
+				size := palette.textSize(11)
+				canvas.Label(ellipsize(canvas, item.preview, textW, size), ui.Rect{X: row.X + 34, Y: row.Y + 36, Width: textW, Height: 17}, gfx.TextStyle{Size: size, Color: palette.inkSecondary})
+			}
+		}
+		canvas.Label(ellipsizeWeight(canvas, base, titleWidth, palette.textSize(12.5), gfx.WeightMedium), ui.Rect{X: row.X + 34, Y: row.Y + 3, Width: titleWidth, Height: 17}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightMedium, Color: palette.ink})
 		canvas.Label(ellipsize(canvas, filepath.Dir(path), textW, palette.textSize(10.5)), ui.Rect{X: row.X + 34, Y: row.Y + 20, Width: textW, Height: 15}, gfx.TextStyle{Size: palette.textSize(10.5), Color: palette.muted})
 		label := fmt.Sprintf(local("打开最近工作区 %s", "Open recent workspace %s"), path)
 		if isFile {

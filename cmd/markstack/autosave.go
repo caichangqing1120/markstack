@@ -226,6 +226,7 @@ func (state *model) autosaveOnBlur() {
 
 func (state *model) saveAutoDocument(index int, document *session.Document) {
 	writer := &state.persistence.autoSave
+	previous := document.SavedRevision()
 	if err := state.session.Save(index, ""); err != nil {
 		if writer.blocked == nil {
 			writer.blocked = make(map[int]string)
@@ -234,6 +235,18 @@ func (state *model) saveAutoDocument(index int, document *session.Document) {
 		state.message = state.local("自动保存失败：", "Auto-save failed: ") + err.Error()
 		state.noteEncodingSaveFailure(document, err)
 	} else {
+		// Only our own successful save may advance the baseline of a panel.
+		// Both panels still verify the current disk contents before acting.
+		if p := &state.panels.publication; p.open && p.request.identity.document == document &&
+			p.request.identity.editor == document.Editor && p.request.identity.path == document.Path &&
+			p.request.revision.Same(previous) && p.request.original == document.SavedText() {
+			p.request.revision = document.SavedRevision()
+		}
+		if a := state.media.manager.documentAssets; a != nil && a.document == document &&
+			a.editor == document.Editor && a.path == document.Path &&
+			a.revision.Same(previous) && a.source == document.SavedText() {
+			a.revision = document.SavedRevision()
+		}
 		delete(writer.pending, document.ID)
 		delete(writer.blocked, document.ID)
 		state.media.commitPendingImageRenames(document.ID)

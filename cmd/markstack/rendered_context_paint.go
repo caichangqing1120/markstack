@@ -66,8 +66,20 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPaste), Label: state.local("粘贴", "Paste"), Icon: icons.ClipboardPaste, Shortcut: shortcutLabel("V"), Disabled: !canPaste},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMarkdown), Label: state.local("粘贴为 Markdown", "Paste as Markdown"), Icon: icons.FileInput, Disabled: !canPaste},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPastePlain), Label: state.local("粘贴纯文本", "Paste as Plain Text"), Icon: icons.ClipboardPaste, Shortcut: state.keybindingLabel(keybindings.PastePlain), Disabled: !canPaste || !canPasteClipboardPlain(state)},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteSafe), Label: state.local("粘贴并保留安全格式", "Paste Keeping Safe Formatting"), Icon: icons.ClipboardPaste, Disabled: !canPaste || !canPasteClipboardPlain(state)},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMatch), Label: state.local("粘贴并匹配正文排版", "Paste Matching Document Style"), Icon: icons.ClipboardPaste, Disabled: !canPaste || !canPasteClipboardPlain(state)},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextSelectAll), Label: state.local("全选", "Select All"), Icon: icons.TextSelect, Shortcut: shortcutLabel("A")},
 	)
+	sentenceLabel := state.local("启用句级专注", "Enable Sentence Focus")
+	if state.writing.sentence {
+		sentenceLabel = state.local("关闭句级专注", "Disable Sentence Focus")
+	}
+	writingItems := []components.ContextMenuItem{
+		{ID: renderedContextItems.At(renderedContextSentence), Label: sentenceLabel, Icon: icons.Pilcrow},
+		{ID: renderedContextItems.At(renderedContextProof), Label: state.local("定位下一处术语或标点问题", "Locate Next Terminology or Punctuation Issue"), Icon: icons.FileText},
+		{ID: renderedContextItems.At(renderedContextProofApply), Label: state.local("替换当前校对建议", "Apply Current Proofreading Suggestion"), Icon: icons.FileText, Disabled: state.writing.proof.id != context.documentID || state.writing.proof.source != context.source || state.session.Current().ReadOnly() || state.mode == readMode},
+		{ID: renderedContextItems.At(renderedContextDictionary), Label: state.local("编辑本地术语词典", "Edit Local Terminology Dictionary"), Icon: icons.FileText},
+	}
 	paragraphItem := components.ContextMenuItem{
 		ID: renderedContextItems.At(renderedContextParagraph), Label: state.local("段落格式", "Paragraph format"), Icon: icons.Pilcrow,
 		Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(renderedContextItems.At(renderedContextParagraph)), Disabled: !paragraph,
@@ -128,6 +140,10 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	for _, item := range items {
 		measure(item)
 	}
+	height += components.DropdownMenuSeparatorHeight
+	for _, item := range writingItems {
+		measure(item)
+	}
 	if insertCandidate {
 		height += components.DropdownMenuSeparatorHeight
 		measure(insertItem)
@@ -152,6 +168,16 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		height += components.DropdownMenuSeparatorHeight
 		measure(aiItem)
 	}
+	// Keep the open submenu anchored if the window shrinks past its row.
+	if context.submenu.IsAnyOpen() {
+		scroll := &state.renderedContext.rootScroll
+		view := max(0, min(height, viewport.Height-2*components.DropdownMenuPadding)-2*components.DropdownMenuPadding)
+		if view < scroll.View {
+			scroll.MaxValue += scroll.View - view
+			scroll.View = view
+			scroll.Reveal(context.submenu.Trigger())
+		}
+	}
 	menu := components.BeginContextMenu(canvas, theme, ui.Rect{
 		X: context.point.X, Y: context.point.Y, Width: width, Height: height,
 	}, components.ContextMenuOptions{
@@ -173,6 +199,10 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		menu.AddSeparator()
 	}
 	for _, item := range items {
+		addContextMenuItemWithKbd(&menu, canvas, item, palette, &slots)
+	}
+	menu.AddSeparator()
+	for _, item := range writingItems {
 		addContextMenuItemWithKbd(&menu, canvas, item, palette, &slots)
 	}
 	if insertCandidate {

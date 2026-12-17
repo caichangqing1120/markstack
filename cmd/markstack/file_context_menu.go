@@ -119,7 +119,7 @@ func modalBlockingFileContext(state *model) bool {
 		state.media.imageInspector.open || state.media.manager.open ||
 		state.persistence.diskWatch.confirm != nil || state.session.Pending() != nil ||
 		state.panels.localHistory.open || state.sync.conflictModal.open ||
-		state.panels.presentation.open || state.panels.vaultHealth.open ||
+		state.panels.presentation.open || state.panels.vaultHealth.open || state.panels.publication.open ||
 		state.panels.vaultGraph.open || state.panels.manuscriptBinder.open ||
 		state.panels.changeset.open || state.quickCapture.open
 }
@@ -465,6 +465,8 @@ func applyTabRename(state *model) {
 			}
 		}
 		recentErr = state.persistence.rebaseRecents(oldPath, newPath)
+		state.navHistory.rename(oldPath, newPath)
+		movePublicationSettings(state, oldPath, newPath, nil)
 		_ = state.persistence.snapshots.MigrateBucket(oldPath, newPath)
 		if beforeDocPath != "" && beforeDocPath != oldPath && beforeDocPath != newPath {
 			_ = state.persistence.snapshots.MigrateBucket(beforeDocPath, newPath)
@@ -496,6 +498,7 @@ func applyTabRename(state *model) {
 		return
 	}
 	state.message = state.local("已重命名为 ", "Renamed to ") + renamedTitle
+	offerMovedArticleAssets(state, renamedDoc, oldPath, "")
 }
 
 func buildFileContextEntries(state *model) []fileMenuEntry {

@@ -1190,7 +1190,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		state.chrome.statsAnchor = statsRect
 		statsColor := palette.muted
 		if state.chrome.statsOpen {
-			canvas.Rounded(statsRect, radiusSM, palette.selected)
+			canvas.RoundedBorder(statsRect, radiusSM, 1, palette.accent.WithAlpha(.25), palette.selected)
 			statsColor = palette.accent
 		} else if canvas.Hovered() == statusStatsID {
 			canvas.Rounded(statsRect, radiusSM, palette.hover)
@@ -1208,6 +1208,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 			Role:     gfx.RoleButton,
 			Hint:     local("点击查看字数、段落、编码与阅读时长", "Click for words, paragraphs, encoding, and reading time"),
 			Selected: state.chrome.statsOpen,
+			Expanded: state.chrome.statsOpen,
 		})
 		if canvas.Clicked(statusStatsID) {
 			wasOpen := state.chrome.statsOpen
@@ -1308,7 +1309,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		tocRect := ui.Rect{X: left, Y: bar.Y + 3, Width: tocW, Height: height - 6}
 		tocFg := palette.muted
 		if tocActive {
-			canvas.Rounded(tocRect, radiusSM, palette.selected)
+			canvas.RoundedBorder(tocRect, radiusSM, 1, palette.accent.WithAlpha(.25), palette.selected)
 			tocFg = palette.accent
 		} else if canvas.Hovered() == statusTOCToggleID {
 			canvas.Rounded(tocRect, radiusSM, palette.hover)
@@ -1331,6 +1332,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 			Role:     gfx.RoleButton,
 			Hint:     local("切换页内目录或打开目录浮层", "Toggle in-paper TOC or floating outline"),
 			Selected: tocActive,
+			Expanded: tocActive,
 		})
 		if canvas.Clicked(statusTOCToggleID) {
 			wasPopOpen := state.chrome.inPaperTOCPopover
@@ -1386,6 +1388,8 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 	autoSaveWidth := state.autoSavePillWidth(canvas, palette)
 	state.paintAutoSavePill(canvas, palette, left, bar.Y, autoSaveWidth)
 	left += autoSaveWidth + 8
+	state.panels.publication.updateStatus(state)
+	left += state.panels.publication.statusButton(state, canvas, palette, row(left, max(0, right-left-32)))
 	if state.ai.recovery.kind != "" && right-left >= 104 {
 		width := min(float32(172), right-left-8)
 		paintAIRecoveryAction(canvas, palette, state, state.ai.recovery, aiErrorRecoveryID, ui.Rect{X: left, Y: bar.Y + 2, Width: width, Height: height - 4})

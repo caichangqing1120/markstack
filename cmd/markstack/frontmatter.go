@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
 )
 
@@ -19,6 +20,9 @@ func (state *model) hasCardDraft() bool {
 }
 
 func (state *model) hasCardDraftFor(current *session.Document) bool {
+	if loc := propertySidebar(state); loc != nil && current != nil && current.ID == loc.documentID && loc.hasDraft() {
+		return true
+	}
 	rich := &state.rich
 	if code := &state.codeBlock; current != nil && code.active && code.input != nil && code.documentID == current.ID && code.source == current.Text() && code.input.CommittedString() != code.block.Code.Visible {
 		return true
@@ -39,6 +43,10 @@ func (state *model) hasCommittedProjectionFor(current *session.Document) bool {
 }
 
 func (state *model) flushCardDraft() bool {
+	if loc := propertySidebar(state); loc != nil && loc.hasDraft() {
+		state.focusRequest = blockDrawerInputID
+		return false
+	}
 	if !state.hasCardDraft() {
 		return true
 	}
@@ -161,10 +169,12 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewV
 					canvas.PushLayer(layerChromeSurface)
 					canvas.Rounded(bRect, pillH/2, bg)
 					canvas.LabelCenter(label, bRect, gfx.TextStyle{Size: pillStyle.Size, Weight: gfx.WeightSemibold, Color: fg})
-					canvas.HitWithOptions(boolID, bRect, view.localText("切换属性 ", "Toggle property ")+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal, SkipFocus: true})
-					if canvas.Clicked(boolID) && view != nil && view.hooks.onToggleFrontBool != nil {
-						li, k, next := strings.Count(card.metadataText[:offset], "\n"), prop.key, !prop.boolVal
-						canvas.AfterPaint(func() { view.hooks.onToggleFrontBool(li, k, next) })
+					if view != nil && view.hooks.onToggleFrontBool != nil {
+						canvas.HitWithOptions(boolID, bRect, view.localText("切换属性 ", "Toggle property ")+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal, SkipFocus: true})
+						if canvas.Clicked(boolID) {
+							li, k, next := strings.Count(card.metadataText[:offset], "\n"), prop.key, !prop.boolVal
+							canvas.AfterPaint(func() { view.hooks.onToggleFrontBool(li, k, next) })
+						}
 					}
 					canvas.PopLayer()
 					continue
@@ -280,11 +290,15 @@ func frontmatterBoolLiteral(raw string) (end int, value, ok bool) {
 
 func (state *model) toggleFrontMatterBool(lineIdx int, key string, nextVal bool) {
 	cur := state.session.Current()
-	if cur == nil || cur.ReadOnly() {
+	if cur == nil || cur.ReadOnly() || !state.pendingCompositionFocus().IsZero() || !state.flushCardDraft() {
 		return
 	}
 	src := cur.Text()
-	lines := strings.Split(src, "\n")
+	meta, ok := markdownsyntax.Metadata(src)
+	if !ok {
+		return
+	}
+	lines := strings.Split(src[:meta.BodyEnd], "\n")
 	fmLine := lineIdx + 1
 	if fmLine <= 0 || fmLine >= len(lines) {
 		return
@@ -295,8 +309,8 @@ func (state *model) toggleFrontMatterBool(lineIdx int, key string, nextVal bool)
 		return
 	}
 	value := strings.TrimLeft(line[colon+1:], " \t")
-	literalEnd, _, ok := frontmatterBoolLiteral(value)
-	if !ok {
+	literalEnd, currentVal, ok := frontmatterBoolLiteral(value)
+	if !ok || currentVal == nextVal {
 		return
 	}
 	valStr := "false"
@@ -308,7 +322,10 @@ func (state *model) toggleFrontMatterBool(lineIdx int, key string, nextVal bool)
 		byteStart += len(lines[i]) + 1
 	}
 	byteStart += len(line) - len(value)
-	_ = cur.EditRange(byteStart, byteStart+literalEnd, valStr)
+	if err := cur.EditRange(byteStart, byteStart+literalEnd, valStr); err != nil {
+		state.message = err.Error()
+		return
+	}
 	state.preview.layoutKey = previewLayoutKey{}
 	state.invalidator.Invalidate()
 }

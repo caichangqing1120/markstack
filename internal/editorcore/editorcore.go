@@ -118,12 +118,17 @@ func CountStats(source string) WordStats {
 	}
 }
 
-// ReadingMinutes estimates reading duration using 300 CJK chars/min and 220 Latin words/min.
+// ReadingDuration returns fractional minutes at 400 CJK chars/min and 230 Latin words/min.
+func ReadingDuration(cjkChars, latinWords int) float64 {
+	return float64(cjkChars)/400.0 + float64(latinWords)/230.0
+}
+
+// ReadingMinutes rounds the reading estimate up to the next whole minute.
 func ReadingMinutes(cjkChars, latinWords int) int {
 	if cjkChars <= 0 && latinWords <= 0 {
 		return 0
 	}
-	mins := float64(cjkChars)/300.0 + float64(latinWords)/220.0
+	mins := ReadingDuration(cjkChars, latinWords)
 	return max(1, int(math.Ceil(mins)))
 }
 

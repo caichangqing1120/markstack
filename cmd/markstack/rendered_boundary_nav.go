@@ -359,6 +359,7 @@ func exitInline(state *model, typed string) bool {
 		rich.remainingCloser = rich.source[inside+len(typed) : outside]
 	}
 	rich.caretState.inlineExit, rich.caretState.exitCaret = outside, caret
+	rich.caretState.exitByEnd = false
 	rich.caretState.upstream = false
 	return true
 }
@@ -376,6 +377,10 @@ func (state *model) moveRichHorizontalBoundary(key gfx.Key) (gfx.EventResult, bo
 	case gfx.KeyLeft:
 		if rich.atInlineExit() {
 			rich.caretState.inlineExit = 0
+			if rich.caretState.exitByEnd {
+				rich.caretState.exitByEnd = false
+				return gfx.EventResult{}, false
+			}
 			rich.caretState.upstream = true
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
 		}

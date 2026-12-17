@@ -216,6 +216,9 @@ func (state *model) paintGutterBlockHandle(canvas *gfx.Canvas, palette colors, c
 	}
 
 	block := &state.preview.blocks[targetIdx]
+	if block.folded {
+		return
+	}
 	top := originY + block.top
 	if top+block.height < clip.Y || top > clip.Bottom() {
 		return
@@ -464,6 +467,9 @@ func (state *model) onGutterPointer(event gfx.PointerEvent) (gfx.EventResult, bo
 				best := state.gutter.dragBlock
 				bestDist := float32(1e9)
 				for i := range state.preview.blocks {
+					if state.preview.blocks[i].folded {
+						continue
+					}
 					midY := originY + state.preview.blocks[i].top + state.preview.blocks[i].height*0.5
 					d := float32(math.Abs(float64(event.Y - midY)))
 					if d < bestDist {
@@ -487,6 +493,9 @@ func (state *model) onGutterPointer(event gfx.PointerEvent) (gfx.EventResult, bo
 		if contains(state.previewRect, pt) {
 			for i := state.preview.firstVisible(state.previewRect.Y - originY); i < len(state.preview.blocks); i++ {
 				b := &state.preview.blocks[i]
+				if b.folded {
+					continue
+				}
 				top := originY + b.top
 				if top > state.previewRect.Bottom() {
 					break

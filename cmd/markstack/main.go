@@ -569,7 +569,16 @@ func newConfig(state *model) app.Config {
 		return state.onFileDrop(event)
 	}
 	config.OnScroll = state.onScroll
-	config.OnShortcut = state.onShortcut
+	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
+		defer state.runtime.enterUI()()
+		if location := propertySidebar(state); location != nil {
+			if event.Target == blockDrawerInputID && allowsTextInputEditingEvent(event) {
+				return gfx.EventResult{}
+			}
+			return gfx.EventResult{Handled: event.Modifiers != 0}
+		}
+		return state.onShortcut(event)
+	}
 	config.CaptureMenuKeys = func() bool {
 		return state.renderedContext.open ||
 			(state.tree.itemMenu.open && state.pendingCompositionFocus().IsZero()) ||
@@ -606,6 +615,9 @@ func (state *model) requestClose(allow func()) {
 	if state.updates.installing {
 		return
 	}
+	if loc := propertySidebar(state); loc != nil && !loc.dismissProperties(state) {
+		return
+	}
 	state.flushCardDraft()
 	state.media.closeMediaManager()
 	state.persistence.diskWatch.confirm = nil
@@ -617,6 +629,9 @@ func (state *model) requestClose(allow func()) {
 	state.chrome.fileMenuOpen = false
 	state.persistence.recentOpen = false
 	state.palette = commandPalette{}
+	if state.panels.publication.open {
+		state.panels.publication.close(state, false)
+	}
 	if state.panels.presentation.open {
 		state.panels.presentation.open = false
 		state.panels.presentation.slides = nil

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -39,6 +40,31 @@ func shellResult(stage string, result uintptr) error {
 
 func TrashAvailable() bool { return true }
 
+// Some Windows Shell versions only parse short paths. Shorten just the
+// containing directory, preserving the visible original filename in Trash.
+// Volumes without 8.3 aliases keep the original path for the modern Shell.
+func recycleShellPath(absolute string) string {
+	full, err := windows.UTF16FromString(absolute)
+	if err != nil || len(full) <= windows.MAX_PATH || len(filepath.VolumeName(absolute)) != 2 {
+		return absolute
+	}
+	const prefix = "\\\\?\\"
+	parent, err := windows.UTF16PtrFromString(prefix + filepath.Dir(absolute))
+	if err != nil {
+		return absolute
+	}
+	var buf [windows.MAX_PATH + 4]uint16
+	n, err := windows.GetShortPathName(parent, &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || n >= uint32(len(buf)) {
+		return absolute
+	}
+	dir := strings.TrimPrefix(windows.UTF16ToString(buf[:n]), prefix)
+	if !filepath.IsAbs(dir) || !strings.EqualFold(filepath.VolumeName(dir), filepath.VolumeName(absolute)) {
+		return absolute
+	}
+	return filepath.Join(dir, filepath.Base(absolute))
+}
+
 func Trash(root, relative string, expected ...os.FileInfo) (TrashResult, error) {
 	parent, name, absolute, err := workspaceParent(root, relative)
 	if err != nil {
@@ -59,7 +85,8 @@ func Trash(root, relative string, expected ...os.FileInfo) (TrashResult, error) 
 	if err != nil || windows.GetDriveType(volume) != windows.DRIVE_FIXED {
 		return TrashResult{}, ErrTrashUnsupported
 	}
-	path, err := windows.UTF16PtrFromString(absolute)
+	shellPath := recycleShellPath(absolute)
+	path, err := windows.UTF16PtrFromString(shellPath)
 	if err != nil {
 		return TrashResult{}, err
 	}
@@ -96,6 +123,12 @@ func Trash(root, relative string, expected ...os.FileInfo) (TrashResult, error) 
 	current, err := os.Lstat(absolute)
 	if err != nil || !os.SameFile(info, current) || !matchTrashFile(current, expected) {
 		return TrashResult{}, ErrOutsideWorkspace
+	}
+	if shellPath != absolute {
+		target, err := os.Lstat(shellPath)
+		if err != nil || !os.SameFile(current, target) || !matchTrashFile(target, expected) {
+			return TrashResult{}, ErrConflict
+		}
 	}
 	if err := shellResult("queue item", operation.invoke(18, uintptr(unsafe.Pointer(item)), 0)); err != nil {
 		return TrashResult{}, err

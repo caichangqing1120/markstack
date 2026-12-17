@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode"
 )
@@ -24,19 +25,39 @@ func boundAssetDocument(documentPath, savedLocation string) error {
 	return nil
 }
 
+// Normalize only Darwin's fixed system aliases. User-controlled path components
+// must still pass the same checks when calculating links and opening the root.
+func physicalSystemPath(directory string) string {
+	if runtime.GOOS == "darwin" {
+		for _, alias := range []string{"/var", "/tmp", "/etc"} {
+			if directory == alias || strings.HasPrefix(directory, alias+"/") {
+				return "/private" + directory
+			}
+		}
+	}
+	return directory
+}
+
 func openAssetRoot(directory string) (*os.Root, error) {
-	info, err := os.Lstat(directory)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+	if !filepath.IsAbs(directory) {
 		return nil, ErrOutsideWorkspace
 	}
-	root, err := os.OpenRoot(directory)
+	directory = physicalSystemPath(directory)
+	volumeRoot := filepath.VolumeName(directory) + string(filepath.Separator)
+	root, err := os.OpenRoot(volumeRoot)
 	if err != nil {
 		return nil, err
 	}
-	opened, err := root.Stat(".")
-	if err != nil || !os.SameFile(info, opened) {
-		root.Close()
-		return nil, ErrOutsideWorkspace
+	suffix := strings.TrimPrefix(directory, volumeRoot)
+	if suffix != "" {
+		for _, part := range strings.Split(suffix, string(filepath.Separator)) {
+			child, err := openImageSubdir(root, part)
+			root.Close()
+			if err != nil {
+				return nil, err
+			}
+			root = child
+		}
 	}
 	return root, nil
 }
@@ -56,40 +77,38 @@ func WriteImportedAsset(documentPath, savedLocation, authorizedRoot, directory, 
 	}
 	boundary := filepath.Dir(savedLocation)
 	if authorizedRoot != "" {
-		if !filepath.IsAbs(authorizedRoot) || filepath.Clean(authorizedRoot) != authorizedRoot {
+		if unsafeAssetRoot(authorizedRoot) || !filepath.IsAbs(authorizedRoot) || filepath.Clean(authorizedRoot) != authorizedRoot {
 			return "", ErrOutsideWorkspace
 		}
-		boundary = authorizedRoot
+		boundary = physicalSystemPath(authorizedRoot)
 	}
 	root, err := openAssetRoot(boundary)
 	if err != nil {
 		return "", err
 	}
 	defer root.Close()
-	directory = filepath.ToSlash(filepath.Clean(filepath.FromSlash(directory)))
-	if directory != "." {
-		var components []string
-		for _, part := range strings.Split(directory, "/") {
-			components = append(components, part)
-			relative := filepath.Join(components...)
-			if err := root.Mkdir(relative, 0755); err != nil && !errors.Is(err, os.ErrExist) {
-				return "", err
-			}
-			info, err := root.Lstat(relative)
-			if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-				return "", ErrOutsideWorkspace
-			}
+	for _, part := range strings.Split(directory, "/") {
+		if part == ".." {
+			return "", ErrOutsideWorkspace
 		}
 	}
-	assets, err := root.OpenRoot(filepath.FromSlash(directory))
-	if err != nil {
-		return "", ErrOutsideWorkspace
+	directory = filepath.ToSlash(filepath.Clean(filepath.FromSlash(directory)))
+	if _, err := imageComponents(filepath.Join(filepath.FromSlash(directory), name)); err != nil {
+		return "", err
 	}
-	defer assets.Close()
-	assetInfo, err := root.Stat(filepath.FromSlash(directory))
-	opened, openedErr := assets.Stat(".")
-	if err != nil || openedErr != nil || !os.SameFile(assetInfo, opened) {
-		return "", ErrOutsideWorkspace
+	assets := root
+	if directory != "." {
+		for _, part := range strings.Split(directory, "/") {
+			if err := assets.Mkdir(part, 0755); err != nil && !errors.Is(err, os.ErrExist) {
+				return "", err
+			}
+			child, err := openImageSubdir(assets, part)
+			if err != nil {
+				return "", err
+			}
+			defer child.Close()
+			assets = child
+		}
 	}
 	stem, ext := strings.TrimSuffix(name, path.Ext(name)), path.Ext(name)
 	for attempt := 1; attempt <= 10000; attempt++ {
@@ -152,11 +171,13 @@ func ReadAuthorizedAsset(documentPath, savedLocation, relative string, authorize
 	if relative == "" || path.IsAbs(relative) || path.Clean(relative) != relative || strings.ContainsAny(relative, "\\:") || strings.ContainsFunc(relative, unicode.IsControl) {
 		return nil, "", ErrOutsideWorkspace
 	}
-	target := filepath.Join(filepath.Dir(savedLocation), filepath.FromSlash(relative))
+	// Earlier imports could spell the same location through /var or /tmp.
+	target := physicalSystemPath(filepath.Join(filepath.Dir(savedLocation), filepath.FromSlash(relative)))
 	for _, boundary := range authorizedRoots {
-		if !filepath.IsAbs(boundary) || filepath.Clean(boundary) != boundary {
+		if unsafeAssetRoot(boundary) || !filepath.IsAbs(boundary) || filepath.Clean(boundary) != boundary {
 			continue
 		}
+		boundary = physicalSystemPath(boundary)
 		confined, err := filepath.Rel(boundary, target)
 		if err != nil || !filepath.IsLocal(confined) {
 			continue
@@ -176,25 +197,34 @@ func ReadAuthorizedAsset(documentPath, savedLocation, relative string, authorize
 }
 
 func readRootAsset(root *os.Root, relative string, limit int64) ([]byte, error) {
-	parts, err := workspaceComponents(relative)
+	parts, err := imageComponents(relative)
 	if err != nil {
 		return nil, ErrOutsideWorkspace
 	}
 	var final os.FileInfo
 	for depth := 1; depth <= len(parts); depth++ {
-		info, err := root.Lstat(filepath.Join(parts[:depth]...))
+		part := parts[depth-1]
+		info, err := root.Lstat(part)
 		if err != nil {
 			return nil, err
 		}
 		if info.Mode()&os.ModeSymlink != 0 || depth < len(parts) && !info.IsDir() || depth == len(parts) && !info.Mode().IsRegular() {
 			return nil, ErrOutsideWorkspace
 		}
+		if depth < len(parts) {
+			child, err := openImageSubdir(root, part)
+			if err != nil {
+				return nil, err
+			}
+			defer child.Close()
+			root = child
+		}
 		final = info
 	}
 	if final.Size() > limit {
 		return nil, ErrAssetTooLarge
 	}
-	file, err := root.Open(relative)
+	file, err := root.Open(parts[len(parts)-1])
 	if err != nil {
 		return nil, err
 	}
@@ -211,4 +241,67 @@ func readRootAsset(root *os.Root, relative string, limit int64) ([]byte, error) 
 		return nil, ErrAssetTooLarge
 	}
 	return data, nil
+}
+
+// WriteNewAssetBundle atomically publishes a fresh portable article archive.
+func WriteNewAssetBundle(target string, data []byte) error {
+	if !strings.EqualFold(filepath.Ext(target), ".zip") {
+		return ErrOutsideWorkspace
+	}
+	if !RenameAvailable() {
+		return writeAtomicNew(target, data, 0644)
+	}
+	// A portable drive may not support hard links. Publish the complete
+	// archive using the platform's atomic no-replace rename in this folder.
+	temp, err := stageAtomic(target, data, 0644)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp)
+	dir, err := os.Open(filepath.Dir(target))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	err = renameNoReplace(dir, filepath.Base(temp), dir, filepath.Base(target))
+	if errors.Is(err, os.ErrExist) {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	return syncParentDirectory(target)
+}
+
+func unsafeAssetRoot(directory string) bool {
+	portable := strings.ReplaceAll(directory, `\`, "/")
+	if strings.HasPrefix(portable, "//") {
+		return true
+	}
+	for _, part := range strings.Split(portable, "/") {
+		if sensitiveAssetComponent(part) {
+			return true
+		}
+	}
+	return false
+}
+
+func openImageSubdir(parent *os.Root, part string) (*os.Root, error) {
+	info, err := parent.Lstat(part)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		return nil, ErrOutsideWorkspace
+	}
+	child, err := parent.OpenRoot(part)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := child.Stat(".")
+	if err != nil || !os.SameFile(info, opened) {
+		child.Close()
+		return nil, ErrOutsideWorkspace
+	}
+	return child, nil
 }

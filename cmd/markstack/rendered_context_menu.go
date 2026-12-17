@@ -38,6 +38,12 @@ const (
 	renderedContextPasteMarkdown
 	renderedContextPastePlain
 	renderedContextCopyPlain
+	renderedContextPasteSafe
+	renderedContextPasteMatch
+	renderedContextSentence
+	renderedContextProof
+	renderedContextProofApply
+	renderedContextDictionary
 )
 
 var (

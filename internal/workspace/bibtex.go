@@ -367,21 +367,29 @@ func ExpandCitations(raw []byte, entries []BibEntry, headingTitle string) []byte
 // ExpandCitationsWithStyle replaces Pandoc-style [@key] or [@k1; @k2] citations outside code blocks/spans
 // with numbered [1], [2] markers and appends a formatted bibliography using style ("gbt7714", "apa", "default").
 func ExpandCitationsWithStyle(raw []byte, entries []BibEntry, headingTitle, style string) []byte {
+	expanded, _ := ExpandCitationsMapped(raw, entries, headingTitle, style)
+	return expanded
+}
+
+// ExpandCitationsMapped tracks the numbered references and the generated
+// bibliography so the preflight pane can distinguish them from author text.
+func ExpandCitationsMapped(raw []byte, entries []BibEntry, headingTitle, style string) ([]byte, ExpansionMap) {
 	if len(entries) == 0 || !bytes.Contains(raw, []byte("[@")) {
-		return raw
+		return raw, nil
 	}
 	byKey := make(map[string]BibEntry, len(entries))
 	for _, e := range entries {
 		byKey[e.Key] = e
 	}
 
-	norm := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	lines := strings.Split(norm, "\n")
+	lines := strings.Split(string(raw), "\n")
 	inFence := false
 	order := make([]string, 0, 8)
 	numByKey := make(map[string]int)
 	var out strings.Builder
-	out.Grow(len(norm) + 256)
+	out.Grow(len(raw) + 256)
+	var positions ExpansionMap
+	start := 0
 
 	for idx, line := range lines {
 		trimmed := strings.TrimSpace(line)
@@ -389,8 +397,9 @@ func ExpandCitationsWithStyle(raw []byte, entries []BibEntry, headingTitle, styl
 			inFence = !inFence
 		}
 		if !inFence && strings.Contains(line, "[@") {
-			line = replaceCitationsInLine(line, byKey, numByKey, &order)
+			line = replaceCitationsInLine(line, byKey, numByKey, &order, start, out.Len(), &positions)
 		}
+		start += len(lines[idx]) + 1
 		out.WriteString(line)
 		if idx+1 < len(lines) {
 			out.WriteByte('\n')
@@ -398,8 +407,9 @@ func ExpandCitationsWithStyle(raw []byte, entries []BibEntry, headingTitle, styl
 	}
 
 	if len(order) == 0 {
-		return raw
+		return raw, nil
 	}
+	bibliography := out.Len()
 	if strings.TrimSpace(headingTitle) == "" {
 		headingTitle = "参考文献"
 	}
@@ -413,10 +423,11 @@ func ExpandCitationsWithStyle(raw []byte, entries []BibEntry, headingTitle, styl
 		entry := byKey[key]
 		fmt.Fprintf(&out, "%d. %s\n", i+1, FormatBibCitationWithStyle(entry, style))
 	}
-	return []byte(out.String())
+	positions = append(positions, expansion{len(raw), len(raw), bibliography, out.Len()})
+	return []byte(out.String()), positions
 }
 
-func replaceCitationsInLine(line string, byKey map[string]BibEntry, numByKey map[string]int, order *[]string) string {
+func replaceCitationsInLine(line string, byKey map[string]BibEntry, numByKey map[string]int, order *[]string, rawStart, outputStart int, positions *ExpansionMap) string {
 	var b strings.Builder
 	inCode := false
 	for i := 0; i < len(line); {
@@ -432,6 +443,7 @@ func replaceCitationsInLine(line string, byKey map[string]BibEntry, numByKey map
 				inner := line[i+1 : i+2+closeIdx]
 				nums, ok := resolveCitationCluster(inner, byKey, numByKey, order)
 				if ok {
+					from, before := rawStart+i, outputStart+b.Len()
 					b.WriteByte('[')
 					for k, n := range nums {
 						if k > 0 {
@@ -441,6 +453,7 @@ func replaceCitationsInLine(line string, byKey map[string]BibEntry, numByKey map
 					}
 					b.WriteByte(']')
 					i += 2 + closeIdx + 1
+					*positions = append(*positions, expansion{from, rawStart + i, before, outputStart + b.Len()})
 					continue
 				}
 			}

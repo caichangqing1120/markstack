@@ -258,8 +258,8 @@ func relativeMarkdownPath(root, path, link string) (string, error) {
 	if !portableMarkdownLinkPath(link) {
 		return "", workspace.ErrOutsideWorkspace
 	}
-	from, err := filepath.Rel(root, path)
-	if err != nil || !filepath.IsLocal(from) {
+	boundary, from := workspace.DocumentReferenceRoot(root, path)
+	if boundary != root || !filepath.IsLocal(from) {
 		return "", workspace.ErrOutsideWorkspace
 	}
 	relative := filepath.Join(filepath.Dir(from), filepath.FromSlash(link))
@@ -302,24 +302,22 @@ func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 	if parsed.Path != "" {
 		var relative string
 		var err error
+		root, fromRel := workspace.DocumentReferenceRoot(state.session.Root, current.Path)
 		if isWikiLink {
-			fromRel := ""
-			if state.session.Root != "" && current.Path != "" {
-				if r, relErr := filepath.Rel(evalPathClean(state.session.Root), evalPathClean(current.Path)); relErr == nil && filepath.IsLocal(r) {
-					fromRel = filepath.ToSlash(r)
-				}
-			}
-			if resolved, ok := workspace.ResolveWikiLinkTarget(state.session.Root, fromRel, parsed.Path); ok {
+			if resolved, ok := workspace.ResolveWikiLinkTarget(root, fromRel, parsed.Path); ok {
 				relative = filepath.FromSlash(resolved)
 			} else {
 				err = os.ErrNotExist
 			}
 		} else {
-			relative, err = relativeMarkdownPath(state.session.Root, current.Path, parsed.Path)
+			relative, err = relativeMarkdownPath(root, current.Path, parsed.Path)
 		}
-		if err == nil && state.prepareDocumentNavigation() {
+		if err == nil {
+			if !state.prepareDocumentNavigation() {
+				return result
+			}
 			var next *session.Document
-			next, err = state.session.OpenWorkspaceMarkdown(relative)
+			next, err = state.session.OpenLinkedMarkdown(relative)
 			if err == nil && next != current {
 				state.resetDocumentView()
 				state.recordRecentFile(next.Path)
@@ -416,7 +414,7 @@ func (state *model) paintSourceAnchor(canvas *gfx.Canvas, snapshotCaret int) boo
 
 func (state *model) previewAnchor(canvas *gfx.Canvas, bounds ui.Rect) {
 	if state.pendingAnchor >= 0 {
-		start := state.pendingAnchor
+		start := state.preview.embeds.PreviewOffset(state.pendingAnchor)
 		state.pendingAnchor = -1
 		index := sort.Search(len(state.parsed.Blocks), func(index int) bool { return state.parsed.Blocks[index].Start > start }) - 1
 		if index >= 0 && index < len(state.preview.blocks) {

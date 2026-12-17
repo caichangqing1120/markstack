@@ -132,17 +132,34 @@ func paintDocumentImageToolbar(state *model, canvas *gfx.Canvas, palette colors,
 		return
 	}
 	editable := state.mode == renderedMode && !current.ReadOnly() && state.media.markdownSource == current.Text()
-	width := float32(320)
-	if !editable {
-		width = 76
+	width, height := float32(68), float32(38)
+	stacked := editable && viewport.Width < 354
+	if editable {
+		width = 342
+		if stacked {
+			width, height = 224, 70
+		}
 	}
-	box := ui.Rect{X: min(max(viewport.X+6, anchor.X+(anchor.Width-width)/2), viewport.Right()-width-6), Y: max(viewport.Y+6, anchor.Y-44), Width: width, Height: 38}
+	if viewport.Width < width+12 || viewport.Height < height+12 {
+		return
+	}
+	top := anchor.Y - height - 6
+	availableBottom := viewport.Bottom()
+	if loc := state.sourceLocation; loc != nil && loc.rect.Width > 0 {
+		availableBottom = min(availableBottom, loc.rect.Y)
+	}
+	if top < viewport.Y+6 && anchor.Bottom()+height+12 <= availableBottom {
+		top = anchor.Bottom() + 6
+	}
+	box := ui.Rect{
+		X: min(max(viewport.X+6, anchor.X+(anchor.Width-width)/2), viewport.Right()-width-6),
+		Y: max(viewport.Y+6, min(top, availableBottom-height-6)), Width: width, Height: height,
+	}
 	toolbar.bounds = box
 	canvas.PushLayer(layerDropdownMenu)
 	defer canvas.PopLayer()
-	canvas.Elevate(box, radiusMD, gfx.ShadowMD)
-	canvas.RoundedBorder(box, radiusMD, 1, palette.borderControl, palette.elevated)
-	x := box.X + 5
+	paintPopoverSurface(canvas, palette, box)
+	x, y := box.X+5, box.Y+5
 	attrs := toolbar.image.ref.Attributes(current.Text())
 	if editable {
 		for index, option := range []struct {
@@ -150,7 +167,7 @@ func paintDocumentImageToolbar(state *model, canvas *gfx.Canvas, palette colors,
 			icon          gfx.Icon
 		}{{"left", "图片左对齐", "Align image left", icons.ImageAlignLeft}, {"center", "图片居中", "Center image", icons.ImageAlignCenter}, {"right", "图片右对齐", "Align image right", icons.ImageAlignRight}} {
 			active := attrs.Align == option.value || attrs.Align == "" && index == 0
-			iconButton(canvas, imageToolbarButtons.At(index), option.icon, "", state.local(option.zh, option.en), ui.Rect{X: x, Y: box.Y + 5, Width: 28, Height: 28}, active, false, palette, func() {
+			iconButton(canvas, imageToolbarButtons.At(index), option.icon, "", state.local(option.zh, option.en), ui.Rect{X: x, Y: y, Width: 28, Height: 28}, active, false, palette, func() {
 				next := attrs
 				next.Align = option.value
 				setImageToolbarAttrs(state, next)
@@ -167,7 +184,7 @@ func paintDocumentImageToolbar(state *model, canvas *gfx.Canvas, palette colors,
 			if option.pixels == 0 {
 				controlWidth = 46
 			}
-			paintStyledButton(canvas, imageToolbarButtons.At(index+3), option.label, state.local(option.zh, option.en), gfx.Icon{}, ui.Rect{X: x, Y: box.Y + 5, Width: controlWidth, Height: 28}, btnGhost, active, false, palette, func() {
+			paintStyledButton(canvas, imageToolbarButtons.At(index+3), option.label, state.local(option.zh, option.en), gfx.Icon{}, ui.Rect{X: x, Y: y, Width: controlWidth, Height: 28}, btnGhost, active, false, palette, func() {
 				next := attrs
 				next.WidthPx, next.WidthPercent = option.pixels, 0
 				next.LegacyWidth = false
@@ -176,17 +193,41 @@ func paintDocumentImageToolbar(state *model, canvas *gfx.Canvas, palette colors,
 			x += controlWidth + 1
 		}
 		x += 4
+		if stacked {
+			x, y = box.X+(width-116)/2, y+32
+		} else {
+			canvas.Fill(ui.Rect{X: x - 3, Y: y + 5, Width: 1, Height: 18}, palette.border)
+		}
 	}
-	iconButton(canvas, imageToolbarButtons.At(6), icons.Maximize2, "", state.local("查看原图", "View original image"), ui.Rect{X: x, Y: box.Y + 5, Width: 28, Height: 28}, false, false, palette, func() { state.openImageInspectorBitmap(current, toolbar.image) })
+	iconButton(canvas, imageToolbarButtons.At(6), icons.Maximize2, "", state.local("查看原图", "View original image"), ui.Rect{X: x, Y: y, Width: 28, Height: 28}, false, false, palette, func() { state.openImageInspectorBitmap(current, toolbar.image) })
 	x += 29
-	iconButton(canvas, imageToolbarButtons.At(7), icons.Copy, "", state.local("复制图片地址", "Copy image address"), ui.Rect{X: x, Y: box.Y + 5, Width: 28, Height: 28}, false, false, palette, func() {
+	iconButton(canvas, imageToolbarButtons.At(7), icons.Copy, "", state.local("复制图片地址", "Copy image address"), ui.Rect{X: x, Y: y, Width: 28, Height: 28}, false, false, palette, func() {
 		if err := app.SetClipboardText(toolbar.image.ref.Destination); err != nil {
 			showFeedback(state, feedbackError, err.Error(), err.Error())
+			return
 		}
+		showFeedback(state, feedbackSuccess, "已复制图片地址", "Image address copied")
 	})
 	x += 29
 	if editable {
-		iconButton(canvas, imageToolbarButtons.At(8), icons.Trash2, "", state.local("删除图片引用，保留文件", "Remove image reference; keep the file"), ui.Rect{X: x, Y: box.Y + 5, Width: 28, Height: 28}, false, false, palette, func() { deleteToolbarImage(state) })
+		iconButton(canvas, imageToolbarButtons.At(9), icons.FolderOpen, "", state.local("管理这张图片", "Manage this image"), ui.Rect{X: x, Y: y, Width: 28, Height: 28}, false, false, palette, func() {
+			ref := toolbar.image.ref
+			if !state.prepareDocumentNavigation() || current.Text() != toolbar.source {
+				return
+			}
+			openDocumentAssets(state)
+			if assets := state.media.manager.documentAssets; assets != nil {
+				for i, candidate := range assets.refs {
+					if candidate.Start == ref.Start && candidate.End == ref.End && candidate.Destination == ref.Destination {
+						assets.index = i
+						assets.inspect(state)
+						break
+					}
+				}
+			}
+		})
+		x += 29
+		iconButton(canvas, imageToolbarButtons.At(8), icons.Trash2, "", state.local("删除图片引用，保留文件", "Remove image reference; keep the file"), ui.Rect{X: x, Y: y, Width: 28, Height: 28}, false, false, palette, func() { deleteToolbarImage(state) })
 	}
 }
 

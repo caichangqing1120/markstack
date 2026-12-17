@@ -5,18 +5,19 @@ import (
 	"github.com/vivaui/viva/gfx"
 
 	"markstack/internal/htmltomd"
+	"markstack/internal/markdownedit/command"
 	"markstack/internal/workspace"
 )
 
 var readNativeClipboardHTML = osReadClipboardHTML
 
-func (state *model) smartPasteMarkdown(plainFallback string, allowTSV bool) (string, bool) {
+func (state *model) smartPasteMarkdown(plainFallback string, allowTSV bool, convert func(string) (string, bool)) (string, bool) {
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() {
 		return "", false
 	}
 	if rawHTML := readNativeClipboardHTML(); rawHTML != "" {
-		if md, ok := htmltomd.Convert(rawHTML); ok {
+		if md, ok := convert(rawHTML); ok {
 			return md, true
 		}
 	}
@@ -46,7 +47,7 @@ func (state *model) pasteClipboardAsMarkdown() gfx.EventResult {
 		return result
 	}
 	text := plain
-	if md, ok := state.smartPasteMarkdown(plain, true); ok {
+	if md, ok := state.smartPasteMarkdown(plain, true, htmltomd.Convert); ok {
 		text = md
 	}
 	if text == "" {
@@ -57,7 +58,10 @@ func (state *model) pasteClipboardAsMarkdown() gfx.EventResult {
 	}
 	if state.mode == renderedMode {
 		if state.rich.active {
-			if _, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextPaste, Text: text}); err != nil {
+			event := app.TextEvent{Kind: app.TextPaste, Text: text}
+			// This command already converted the clipboard. A second automatic
+			// conversion could read different data or discard explicit images.
+			if _, err := applyRenderedTextEvent(state, event, false); err != nil {
 				state.message = err.Error()
 			}
 			if state.rich.active {
@@ -79,4 +83,38 @@ func (state *model) pasteClipboardAsMarkdown() gfx.EventResult {
 		return result
 	}
 	return result
+}
+
+func pasteWritingClipboard(state *model, matchStyle bool) gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true}
+	if !canPasteClipboardPlain(state) {
+		result.Focus = state.pendingCompositionFocus()
+		return result
+	}
+	plain, err := app.ClipboardText()
+	if err != nil {
+		state.message = err.Error()
+		return result
+	}
+	current := state.session.Current()
+	if current.Kind != workspace.MarkdownKind || state.table.active || state.codeBlock.active {
+		return pastePlainText(state, plain)
+	}
+	content, ok := htmltomd.ConvertForPaste(readNativeClipboardHTML(), matchStyle)
+	if !ok {
+		if content, ok = htmltomd.ConvertTSV(plain); !ok {
+			return pastePlainText(state, plain)
+		}
+	}
+	if state.mode != renderedMode {
+		return pastePlainText(state, content)
+	}
+	if state.selection.active {
+		return state.applyRenderedSelectionCommand(content, false)
+	}
+	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	if !ok {
+		return result
+	}
+	return applyMarkdownCommandWithSelection(state, sel, command.InsertMarkdown([]byte(current.Text()), sel, content, current.Newline()), false)
 }

@@ -91,6 +91,9 @@ func (r eventRouter) activeEditorFocus() gfx.ID {
 
 func (r eventRouter) dispatchDocumentControlKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	s := r.state
+	if result, ok := onSectionKey(s, event); ok {
+		return result, true
+	}
 	activate := !event.Release && (event.Key == gfx.KeyEnter || event.Key == gfx.KeySpace)
 	if isLinkAction(event.Target) && activate {
 		runInlineLinkAction(s, event.Target)
@@ -449,10 +452,25 @@ func (r eventRouter) dispatchSourceInputKey(event gfx.KeyEvent) gfx.EventResult 
 
 func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	defer state.runtime.enterUI()()
+	if loc := propertySidebar(state); loc != nil {
+		return loc.codeView.Pointer(event)
+	}
+	if state.panels.publication.open {
+		return gfx.EventResult{}
+	}
 	if event.Kind == gfx.PointerUp {
 		defer func() { state.table.selectionDrag, state.selection.tableDrag = nil, nil }()
+		peek := &state.outlinePanel.peek
+		if peek.longPress && !peek.pressing.IsZero() {
+			peek.blocked, peek.pressing, peek.longPress = peek.hovered, gfx.ID{}, false
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: (eventRouter{state: state}).activeEditorFocus()}
+		}
 	}
 	wokeQuiet := false
+	if state.chrome.titleHint.update(event, state.tree.singleDocTitleRect) {
+		state.invalidator.Invalidate()
+		res.Repaint = true
+	}
 	if event.Kind == gfx.PointerMove || event.Kind == gfx.PointerDown {
 		state.chrome.lastChromeWake = time.Now()
 		if state.chrome.quietChrome {
@@ -780,12 +798,22 @@ func (state *model) navigateOutline(index int) bool {
 		return true
 	}
 
+	expandSectionRange(state, state.outlines[index].start, state.outlines[index].start)
 	state.session.Current().Editor.MoveTo(state.outlines[index].Rune, false)
 	return true
 }
 
 func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
+	if loc := propertySidebar(state); loc != nil {
+		if contains(loc.rect, ui.Point{X: event.X, Y: event.Y}) {
+			return loc.codeView.Scroll(event)
+		}
+		return gfx.EventResult{Handled: true}
+	}
+	if result := state.panels.publication.scrollBy(event); result.Handled {
+		return result
+	}
 	if result := state.mcpCoord().scrollPicker(event); result.Handled {
 		return result
 	}

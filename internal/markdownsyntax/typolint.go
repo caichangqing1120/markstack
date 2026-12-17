@@ -182,6 +182,11 @@ func isASCIIAlnum(r rune) bool {
 	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
 }
 
+// NeedsTypographySpace applies the same spacing rule within and across inline styles.
+func NeedsTypographySpace(left, right rune) bool {
+	return isCJKIdeograph(left) && isASCIIAlnum(right) || isASCIIAlnum(left) && isCJKIdeograph(right)
+}
+
 func refinePlainSegment(seg string, lineNo int) (string, []TypographyIssue) {
 	var issues []TypographyIssue
 	s := seg
@@ -254,7 +259,7 @@ func refinePlainSegment(seg string, lineNo int) (string, []TypographyIssue) {
 	for i, r := range runes {
 		if i > 0 {
 			prev := runes[i-1]
-			if (isCJKIdeograph(prev) && isASCIIAlnum(r)) || (isASCIIAlnum(prev) && isCJKIdeograph(r)) {
+			if NeedsTypographySpace(prev, r) {
 				pangu.WriteByte(' ')
 				panguAdded = true
 			}

@@ -10,6 +10,8 @@ import (
 )
 
 type writingMotion struct {
+	sentence bool
+	proof    writingProof
 	key      writingCaret
 	tracking bool
 	scroll   scrollMotion
@@ -135,11 +137,11 @@ func (state *model) renderedWritingCaret(canvas *gfx.Canvas, bounds ui.Rect) (wr
 }
 
 func (state *model) paintRenderedWritingModes(canvas *gfx.Canvas, palette colors, bounds ui.Rect, origin float32) {
-	if !state.preferences.FocusMode && !state.preferences.TypewriterMode {
+	if !state.preferences.FocusMode && !state.writing.sentence && !state.preferences.TypewriterMode {
 		return
 	}
 	key, caret, visible := state.renderedWritingCaret(canvas, bounds)
-	if state.preferences.FocusMode {
+	if state.preferences.FocusMode || state.writing.sentence {
 		color := palette.background
 		color.Alpha = 0.42
 		first := sort.Search(len(state.preview.blocks), func(index int) bool {
@@ -153,6 +155,9 @@ func (state *model) paintRenderedWritingModes(canvas *gfx.Canvas, palette colors
 				break
 			}
 			if index == key.block && !state.virtualParagraphNeedsPlaceholder() {
+				if state.writing.sentence {
+					paintSentenceMask(state, canvas, ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: block.height}, color)
+				}
 				continue
 			}
 			canvas.Fill(ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: block.height}, color)

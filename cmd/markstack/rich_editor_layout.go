@@ -111,9 +111,16 @@ func (rich *renderedEditor) moveVisualEdge(event gfx.KeyEvent) bool {
 			}
 		}
 	}
+	atEnd := rich.input.Caret() == rich.input.RuneCount() && rich.input.Selection().Start == rich.input.Selection().End
 	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), event.Modifiers&gfx.ModifierShift != 0)
 	rich.caretByte, rich.caretState.upstream, rich.caretState.fromPointer = offset, upstream, false
 	rich.linkTail.outside = false
+	// End first moves to the last glyph. At that position a second End
+	// crosses the closing delimiter, like Right at a formatting boundary.
+	if ending && atEnd && event.Modifiers&gfx.ModifierShift == 0 {
+		leaveTrailingFormat(rich, offset)
+		rich.caretState.exitByEnd = rich.atInlineExit()
+	}
 	rich.wrapCache.goalActive = false
 	return true
 }
@@ -296,6 +303,9 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}
 	for index := max(0, first); index < len(state.preview.blocks); index++ {
 		layout := &state.preview.blocks[index]
+		if layout.folded {
+			continue
+		}
 		row := ui.Rect{X: x + layout.centerX, Y: y + layout.top, Width: width - layout.centerX, Height: layout.height}
 		lineHeight := bodyLineHeight
 		if layout.kind == markdown.Heading {
@@ -489,6 +499,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				}
 				state.rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), false)
 				state.rich.placeCaret = false
+				state.rich.caretState.fromPointer = false
 				canvas.RequestFrame()
 			}
 			if state.rich.markers != nil {

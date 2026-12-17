@@ -148,10 +148,10 @@ func (printer *pageRenderer) drawTOC() error {
 	printer.ensureFont("Unicode", printer.bodySize+3)
 	pdf.SetTextColor(printer.baseTextColor())
 	const title = "目录 / Table of Contents"
-	pdf.Text(printer.margin, pdf.GetY()+titleHeight-3, title)
+	printer.textAt(printer.margin, pdf.GetY()+titleHeight-3, title)
 	pdf.SetDrawColor(printer.outputColor("rule", 0xd6dce0))
 	pdf.SetLineWidth(.25)
-	pdf.Line(printer.margin, pdf.GetY()+titleHeight-1.2, pageWidth-printer.margin, pdf.GetY()+titleHeight-1.2)
+	printer.rule(printer.margin, pdf.GetY()+titleHeight-1.2, printer.sheetWidth()-printer.margin, pdf.GetY()+titleHeight-1.2)
 	pdf.Ln(titleHeight + 1.5)
 	if len(printer.toc.headings) == 0 {
 		return printer.text("无标题 / No headings", printer.bodySize, rowHeight, 3)
@@ -161,7 +161,7 @@ func (printer *pageRenderer) drawTOC() error {
 	printer.ensureFont(bodyFont, size)
 	pdf.SetDrawColor(printer.outputColor("rule", 0xa3aeb4))
 	pdf.SetLineWidth(.18)
-	right := pageWidth - printer.margin
+	right := printer.sheetWidth() - printer.margin
 	const numberWidth = 18.0
 	for _, heading := range printer.toc.headings {
 		x := printer.margin + float64(heading.level-1)*4
@@ -183,10 +183,10 @@ func (printer *pageRenderer) drawTOC() error {
 			value := label.String()
 			printer.ensureFont(bodyFont, size)
 			pdf.SetTextColor(printer.outputColor("accent", 0x294453))
-			pdf.Text(x, y, value)
+			printer.textAt(x, y, value)
 			if index == len(flow.lines)-1 {
 				pdf.SetDashPattern([]float64{.35, 1}, 0)
-				pdf.Line(x+pdf.GetStringWidth(value)+2, y-.55, right-numberWidth+2, y-.55)
+				printer.rule(x+pdf.GetStringWidth(value)+2, y-.55, right-numberWidth+2, y-.55)
 				pdf.SetDashPattern(nil, 0)
 				printer.toc.numbers = append(printer.toc.numbers, tocNumber{heading: heading, page: pdf.PageNo(), y: y})
 			}
@@ -196,7 +196,7 @@ func (printer *pageRenderer) drawTOC() error {
 	}
 	pdf.SetDrawColor(printer.outputColor("rule", 0xdce2e6))
 	pdf.SetLineWidth(.2)
-	pdf.Line(printer.margin, pdf.GetY()+1.5, pageWidth-printer.margin, pdf.GetY()+1.5)
+	printer.rule(printer.margin, pdf.GetY()+1.5, printer.sheetWidth()-printer.margin, pdf.GetY()+1.5)
 	pdf.Ln(5)
 	return pdf.Error()
 }
@@ -208,7 +208,7 @@ func (printer *pageRenderer) finishTOC() error {
 	pdf := printer.pdf
 	lastPage := pdf.PageNo()
 	defer pdf.SetPage(lastPage)
-	right, size := pageWidth-printer.margin, printer.bodySize-1
+	right, size := printer.sheetWidth()-printer.margin, printer.bodySize-1
 	lastNumberPage := 0
 	for _, number := range printer.toc.numbers {
 		if number.heading.page == 0 {
@@ -222,7 +222,7 @@ func (printer *pageRenderer) finishTOC() error {
 		}
 		pdf.SetTextColor(printer.outputColor("muted", 0x636e75))
 		value := strconv.Itoa(number.heading.page)
-		pdf.Text(right-pdf.GetStringWidth(value), number.y, value)
+		printer.textAt(right-pdf.GetStringWidth(value), number.y, value)
 	}
 	return pdf.Error()
 }

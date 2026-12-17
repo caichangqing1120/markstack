@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"markstack/internal/editproposal"
@@ -34,7 +35,7 @@ func (state *model) runLocalTypographyLint() {
 	}
 	state.syncDocumentGenerations()
 	committed := cur.Editor.CommittedString()
-	report := markdownsyntax.LintTypography(committed)
+	report := lintWritingProse(committed)
 	if !report.Changed || len(report.Issues) == 0 {
 		msg := state.local("排版检查通过：中英文间距与标点干净规范", "Typography check passed: spacing & punctuation are clean")
 		state.message = msg
@@ -71,4 +72,46 @@ func (state *model) runLocalTypographyLint() {
 	state.message = msg
 	state.showToast(msg, msg)
 	state.invalidator.Invalidate()
+}
+
+func lintWritingProse(src string) markdownsyntax.TypographyReport {
+	var out strings.Builder
+	var report markdownsyntax.TypographyReport
+	last, line := 0, 1
+	space := func() {
+		out.WriteByte(' ')
+		report.Issues = append(report.Issues, markdownsyntax.TypographyIssue{Line: line, Kind: "pangu_spacing", Summary: "中英文/数字之间补充盘古间距"})
+	}
+	forEachWritingRun(src, func(run writingRun) {
+		start, end := run.Start, run.End
+		if start < last {
+			return
+		}
+		line += strings.Count(src[last:start], "\n")
+		out.WriteString(src[last:start])
+		if run.spaceBefore {
+			space()
+		}
+		for part := range strings.SplitAfterSeq(src[start:end], "\n") {
+			body := strings.TrimSuffix(strings.TrimSuffix(part, "\n"), "\r")
+			fixed := markdownsyntax.LintTypography(body)
+			for _, issue := range fixed.Issues {
+				issue.Line = line
+				report.Issues = append(report.Issues, issue)
+			}
+			out.WriteString(fixed.FixedText)
+			out.WriteString(part[len(body):])
+			if strings.HasSuffix(part, "\n") {
+				line++
+			}
+		}
+		if run.spaceAfter {
+			space()
+		}
+		last = end
+	})
+	out.WriteString(src[last:])
+	report.FixedText = out.String()
+	report.Changed = report.FixedText != src
+	return report
 }

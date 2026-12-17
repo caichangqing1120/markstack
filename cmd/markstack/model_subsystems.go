@@ -106,6 +106,7 @@ type findController struct {
 
 // fileTreeController owns workspace sidebar tree expansion, inline rename, and trash confirmation state.
 type fileTreeController struct {
+	dropActive         bool
 	collapsed          map[string]bool
 	lazyExpanded       map[string]bool
 	actionNode         string
@@ -174,11 +175,14 @@ type persistenceState struct {
 	recentLastFilter       string
 	recentScroll           float32
 	recentList             ui.Rect
+	recentPreviews         map[string]*recentPreview
 	snapshots              session.SnapshotStore
 }
 
 // chromePopoverState owns window split widths, menus, popovers, native menubar sync, and wheel zoom state.
 type chromePopoverState struct {
+	commandUses              map[commandID]int
+	titleHint                titleHover
 	confirmationShown        *session.Confirmation
 	confirmationPress        *session.Confirmation
 	confirmationButton       gfx.ID
@@ -248,6 +252,7 @@ type chromePopoverState struct {
 
 // cardViewState owns interactive view-only card states (collapsible details, code-group tabs, CSV grids).
 type cardViewState struct {
+	metadata      map[int]propertyDisplay
 	detailsOpen   map[string]bool
 	codeGroupTabs map[string]int
 	csvGridTabs   map[int]csvGridBinding
@@ -255,6 +260,7 @@ type cardViewState struct {
 
 // studioPanelsState groups secondary drawers, Labs modals, and reference panes.
 type studioPanelsState struct {
+	publication      publicationPanel
 	presentation     presentationState
 	vaultHealth      vaultHealthState
 	vaultGraph       vaultGraphState
@@ -315,8 +321,9 @@ type renderedWrapCache struct {
 
 type renderedCaretState struct {
 	// Two source positions can share a visual caret at a closing delimiter.
-	inlineExit      int // source byte after the delimiter, or zero when inside
-	exitCaret       int // native rune offset when Right crossed the delimiter
+	inlineExit      int  // source byte after the delimiter, or zero when inside
+	exitCaret       int  // native rune offset when Right crossed the delimiter
+	exitByEnd       bool // Left after End still moves one visible grapheme
 	dragAnchor      int
 	dragAnchorX     float32
 	dragAnchorY     float32

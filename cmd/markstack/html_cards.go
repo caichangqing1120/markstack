@@ -478,71 +478,40 @@ func (state *model) resolveTransclusionCard(current *workspace.Snapshot, docPath
 	if state.session.Root == "" || strings.TrimSpace(target) == "" {
 		return "", "", false
 	}
-	fromRel := ""
-	if docPath != "" {
-		if r, err := filepath.Rel(evalPathClean(state.session.Root), evalPathClean(docPath)); err == nil && filepath.IsLocal(r) {
-			fromRel = filepath.ToSlash(r)
-		}
-	}
-	resolvedRel, found := workspace.ResolveWikiLinkTarget(state.session.Root, fromRel, target)
+	root, fromRel := workspace.DocumentReferenceRoot(state.session.Root, docPath)
+	resolvedRel, found := workspace.ResolveWikiLinkTarget(root, fromRel, target)
 	if !found {
 		return "", "", false
 	}
-	fullPath := filepath.Join(state.session.Root, filepath.FromSlash(resolvedRel))
-	var rawText string
+	fullPath := filepath.Join(root, filepath.FromSlash(resolvedRel))
+	var open bool
 	for _, tab := range state.session.Tabs {
 		if tab != nil && tab.Path != "" && evalPathClean(tab.Path) == evalPathClean(fullPath) {
-			rawText = tab.Text()
+			body, open = tab.Editor.CommittedString(), true
 			break
 		}
 	}
-	spec := "![[" + target
+	if !open {
+		handle, err := os.OpenRoot(root)
+		if err != nil {
+			return "", "", false
+		}
+		defer handle.Close()
+		body, err = workspace.ReadEmbeddedNote(handle, resolvedRel)
+		if err != nil {
+			return "", "", false
+		}
+	}
+	title = strings.TrimSuffix(filepath.Base(resolvedRel), filepath.Ext(resolvedRel))
 	if section != "" {
-		spec += "#" + section
-	}
-	spec += "]]"
-	if rawText == "" {
-		if diskBytes, err := os.ReadFile(fullPath); err == nil {
-			rawText = string(diskBytes)
+		secBody, found := workspace.ExtractMarkdownSection(body, section)
+		if !found {
+			return "", "", false
 		}
+		body = stripLeadingATXHeadingLine(secBody)
+		title += " › " + section
 	}
-	if rawText != "" {
-		body = rawText
-		if section != "" {
-			if secBody, secOK := workspace.ExtractMarkdownSection(rawText, section); secOK {
-				body = stripLeadingATXHeadingLine(secBody)
-			} else {
-				return "", "", false
-			}
-		}
-		baseTitle := strings.TrimSuffix(filepath.Base(resolvedRel), filepath.Ext(resolvedRel))
-		if section != "" {
-			return fmt.Sprintf("%s › %s", baseTitle, section), trimPreviewLines(strings.TrimSpace(body), 28), true
-		}
-		return baseTitle, trimPreviewLines(strings.TrimSpace(body), 28), true
-	}
-	expanded := state.expandPathTransclusions(docPath, spec)
-	if strings.TrimSpace(expanded) == "" || strings.TrimSpace(expanded) == spec {
-		return "", "", false
-	}
-	var lines []string
-	for line := range strings.SplitSeq(strings.ReplaceAll(expanded, "\r\n", "\n"), "\n") {
-		if strings.HasPrefix(line, "> **📄 ") {
-			continue
-		}
-		if strings.HasPrefix(line, "> ") {
-			lines = append(lines, line[2:])
-		} else if line == ">" {
-			lines = append(lines, "")
-		} else {
-			lines = append(lines, line)
-		}
-	}
-	baseTitle := strings.TrimSuffix(filepath.Base(resolvedRel), filepath.Ext(resolvedRel))
-	if section != "" {
-		baseTitle += " › " + section
-	}
-	return baseTitle, trimPreviewLines(strings.TrimSpace(strings.Join(lines, "\n")), 28), true
+	return title, trimPreviewLines(strings.TrimSpace(body), 28), true
 }
 
 func stripLeadingATXHeadingLine(sec string) string {

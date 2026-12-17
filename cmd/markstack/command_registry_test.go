@@ -402,6 +402,9 @@ func TestCommandRegistryBasePaletteAndWorkspaceExportGating(t *testing.T) {
 		t.Fatal("openFile(plain.txt) failed")
 	}
 	menus := menuCtrl.buildNativeMenus()
+	if item, ok := findRegistryNativeItem(menus, "Publication Preview and Checks…"); !ok || !item.Disabled {
+		t.Fatal("publication preview should be disabled for .txt")
+	}
 	expParent, ok := findRegistryNativeItem(menus, "Export")
 	if !ok || expParent.Disabled {
 		t.Fatalf("native Export parent menu should remain enabled for .txt: ok=%v disabled=%v", ok, expParent.Disabled)

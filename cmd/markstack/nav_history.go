@@ -1,8 +1,6 @@
 package main
 
 import (
-	"unicode/utf8"
-
 	"github.com/vivaui/viva/gfx"
 	"markstack/internal/session"
 )
@@ -17,8 +15,11 @@ type navPoint struct {
 }
 
 type navHistoryState struct {
-	entries []navPoint
-	index   int // points to the next push slot (== len when not stepped back)
+	entries    []navPoint
+	index      int // points to the next push slot (== len when not stepped back)
+	views      map[*session.Document]*longDocument
+	closed     []session.ClosedView
+	headingKey func() []byte
 }
 
 func (state *model) captureNavPoint() (navPoint, bool) {
@@ -26,26 +27,13 @@ func (state *model) captureNavPoint() (navPoint, bool) {
 	if current == nil {
 		return navPoint{}, false
 	}
-	caret := current.Editor.Caret()
-	if state.mode == renderedMode && state.rich.active && state.rich.input != nil {
-		if bStart, ok := state.rich.sourceCaretFromRich(); ok {
-			caret = utf8.RuneCountInString(current.Text()[:bStart])
-		}
-	}
+	caret := current.Editor.RuneIndex(longDocumentCaret(state, current))
 	return navPoint{
 		path:          current.Path,
 		documentID:    current.ID,
 		caret:         caret,
 		previewScroll: state.previewScroll,
 	}, true
-}
-
-func (state *renderedEditor) sourceCaretFromRich() (int, bool) {
-	if !state.active || state.input == nil {
-		return 0, false
-	}
-	sel := state.input.Selection()
-	return min(state.block.End, state.block.Start+max(0, min(sel.Start, sel.End))), true
 }
 
 func (state *model) recordNavPoint() {

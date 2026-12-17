@@ -30,6 +30,7 @@ var (
 )
 
 type mediaManager struct {
+	documentAssets                        *documentAssets
 	open, orphans, confirming, rechecking bool
 	root                                  string
 	result                                markdownmedia.AuditResult
@@ -56,6 +57,9 @@ func (state *model) openMediaManager() {
 
 func (state *mediaCacheState) closeMediaManager() {
 	panel := &state.manager
+	if panel.documentAssets != nil {
+		panel.documentAssets.bundleScan.stop()
+	}
 	panel.scan.stop()
 	trash := panel.trash
 	*panel = mediaManager{trash: trash}
@@ -98,6 +102,10 @@ func (state *model) drainMediaManager() {
 	}
 	if panel.root != state.session.Root {
 		state.media.closeMediaManager()
+		return
+	}
+	if panel.documentAssets != nil {
+		panel.documentAssets.drainBundle(state)
 		return
 	}
 	result, ready := panel.scan.receive()
@@ -163,6 +171,11 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 	label := func(value string, x, y, w, h, font float32, color ui.Color) {
 		canvas.Label(ellipsize(canvas, value, w, font), ui.Rect{X: x, Y: y, Width: w, Height: h}, gfx.TextStyle{Size: font, Color: color})
 	}
+	if panel.documentAssets != nil {
+		paintDocumentAssets(state, canvas, palette, box)
+		return
+	}
+
 	if panel.confirming {
 		canvas.Label(state.local("移入系统回收站？", "Move to System Trash?"), ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
 		label(fmt.Sprintf(state.local("已选择 %d 张未引用图片，确认后将再次核对引用关系。", "%d unreferenced image(s) selected. References will be re-verified."), len(panel.selected)), box.X+24, box.Y+54, width-48, 26, state.uiSize(12.5), palette.muted)
@@ -172,6 +185,7 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 		canvas.SetEscapeTarget(mediaCancelID)
 		return
 	}
+	paintStyledButton(canvas, assetControls.At(0), state.local("文内图片", "Article images"), "", icons.Image, ui.Rect{X: box.X + width - 274, Y: box.Y + 14, Width: 122, Height: 28}, btnSecondary, false, false, palette, func() { openDocumentAssets(state) })
 	canvas.Label(state.local("图片资源管理", "Workspace Media Manager"), ui.Rect{X: box.X + 22, Y: box.Y + 14, Width: width - 180, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
 	iconButton(canvas, mediaCloseID, icons.X, "", state.local("关闭", "Close"), ui.Rect{X: box.X + width - 44, Y: box.Y + 14, Width: 28, Height: 28}, false, false, palette, state.media.closeMediaManager)
 	canvas.SetInitialFocus(mediaCloseID)

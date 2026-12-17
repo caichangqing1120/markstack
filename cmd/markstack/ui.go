@@ -51,7 +51,7 @@ var chromeTooltipOptions = components.TooltipOptions{
 }
 
 func hasBlockingOverlay(state *model) bool {
-	return state.palette.query != nil || state.chrome.fileMenuOpen || state.chrome.appearanceOpen ||
+	return propertySidebar(state) != nil || state.panels.publication.open || state.palette.query != nil || state.chrome.fileMenuOpen || state.chrome.appearanceOpen ||
 		state.chrome.statsOpen || state.chrome.docTitleMenuOpen || state.chrome.inPaperTOCPopover ||
 		state.gutter.menuOpen || state.tree.itemMenu.open || state.chrome.selectionColor.open ||
 		state.tree.tabRename.open || !state.chrome.formatMenu.trigger.IsZero() ||
@@ -232,6 +232,14 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	sidebarWidth, outlineWidth := state.paneWidths(size.Width)
 	if sidebarOpen {
 		state.paintSidebar(canvas, theme, palette, ui.Rect{X: 0, Y: 0, Width: sidebarWidth, Height: size.Height - statusHeight})
+		if state.tree.dropActive && !hasBlockingOverlay(state) && !state.workspaceSearch.open {
+			area := state.tree.rect
+			canvas.PushLayer(layerChromeSurface)
+			canvas.RoundedBorder(area, radiusCard, 1.5, palette.accent, palette.selected.WithAlpha(.96))
+			hint := state.local("拖入文档或文件夹", "Drop documents or a folder")
+			canvas.LabelCenter(ellipsize(canvas, hint, max(0, area.Width-12), 12), area, gfx.TextStyle{Size: 12, Color: palette.accent, Weight: gfx.WeightMedium})
+			canvas.PopLayer()
+		}
 	} else {
 		state.tree.rect = ui.Rect{}
 		state.workspaceSearch.rect = ui.Rect{}
@@ -255,7 +263,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	content := ui.Rect{X: main.X, Y: contentY, Width: main.Width, Height: max(0, size.Height-contentY-statusHeight)}
 	state.chrome.formatBarRect = ui.Rect{}
 	if state.formatBarVisible() {
-		state.paintFormattingToolbar(canvas, palette, ui.Rect{X: main.X, Y: content.Y, Width: main.Width, Height: formatBarHeight})
+		state.paintFormattingToolbar(canvas, chromePalette, ui.Rect{X: main.X, Y: content.Y, Width: main.Width, Height: formatBarHeight})
 		content.Y += formatBarHeight
 		content.Height = max(0, content.Height-formatBarHeight)
 	}
@@ -338,6 +346,9 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	if state.persistence.recentOpen {
 		state.paintRecentPanel(canvas, palette, viewport)
 	}
+	if !state.persistence.recentOpen && state.persistence.recentPreviews != nil {
+		state.persistence.stopRecentPreviews()
+	}
 	state.paintHoverPagePreview(canvas, theme, palette, viewport)
 	state.paintGutterBlockMenu(canvas, palette, viewport)
 	paintCrashReportModal(state, canvas, palette, viewport)
@@ -347,6 +358,10 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintVaultHealthModal(canvas, palette, viewport)
 	state.paintVaultGraphModal(canvas, theme, palette, viewport)
 	state.paintManuscriptBinderModal(canvas, theme, palette, viewport)
+	if loc := propertySidebar(state); loc != nil {
+		loc.paintProperties(state, canvas, palette, viewport)
+	}
+	state.panels.publication.paint(state, canvas, theme, palette, viewport)
 	state.paintChangesetModal(canvas, palette, viewport)
 	state.paintQuickCaptureModal(canvas, theme, palette, viewport)
 	state.paintConfirmation(canvas, palette, viewport)
@@ -363,7 +378,9 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	paintTabRenameModal(state, canvas, theme, palette, viewport)
 	if !hasBlockingOverlay(state) || (state.settingsOpen && state.palette.query == nil && !state.chrome.fileMenuOpen && !state.renderedContext.open && !state.tree.itemMenu.open && !state.updates.prompt) {
 		state.chrome.tooltip.ShowOnFocus()
-		state.chrome.tooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
+		if !state.chrome.titleHint.paint(canvas, theme, viewport, state.tree.singleDocTitleRect) {
+			state.chrome.tooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
+		}
 	}
 	paletteController{state: state}.paint(canvas, theme, palette, viewport)
 	state.paintToast(canvas, palette, viewport, statusHeight)
@@ -530,6 +547,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 
 	// Single-document optically centered quiet title + leading dirty/lock indicator + non-shifting close slot.
 	state.tree.singleDocTitleRect = ui.Rect{}
+	state.chrome.titleHint.value = ""
 	if singleDoc {
 		current := state.session.Tabs[0]
 		zoneLeft := leftUsed + clusterGap
@@ -571,6 +589,9 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			// secondary-button clicks open the Document Action Popover (docTitleMenuOpen).
 			state.tree.singleDocTitleRect = ui.Rect{X: tx, Y: groupRect.Y, Width: labelW, Height: controlHeight}
 			state.chrome.docTitleMenuAnchor = groupRect
+			if textW > labelW {
+				state.chrome.titleHint.value = tabTooltipHint(current, state.local)
+			}
 			canvas.Label(ellipsizeWeight(canvas, docTitle, labelW, titleSize, gfx.WeightMedium), state.tree.singleDocTitleRect, gfx.TextStyle{
 				Size:   titleSize,
 				Weight: gfx.WeightMedium,
@@ -1081,6 +1102,7 @@ func (m menuBarController) buildTopExportMenuEntries() []fileMenuEntry {
 	reg := m.registry()
 	local := m.state.local
 	entries := []fileMenuEntry{
+		reg.fileEntry(publicationOpenID, cmdIDPublication),
 		reg.fileEntry(topPrintPreviewID, cmdIDFilePrintPreview),
 		reg.fileEntry(topExportPNGID, cmdIDFileExportPNG),
 		reg.fileEntry(topExportShareCardID, cmdIDFileExportShareCard),

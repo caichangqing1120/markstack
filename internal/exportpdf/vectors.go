@@ -195,6 +195,9 @@ func vectorFillRGB(hex string) (int, int, int, bool) {
 
 func (printer *pageRenderer) drawVector(scene vectorrender.Scene, x, y, scale float64) {
 	pdf := printer.pdf
+	if printer.proof != nil {
+		printer.proof.add(pdf.PageNo(), ProofItem{X: x, Y: y, W: scene.Width * scale, H: scene.Height * scale, Scene: &scene, Block: printer.proofBlock})
+	}
 	printer.ensureFont("Unicode", printer.bodySize)
 	for _, op := range scene.Ops {
 		left, top := x+op.At.X*scale, y+op.At.Y*scale

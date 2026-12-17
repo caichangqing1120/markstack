@@ -10,6 +10,7 @@ import (
 	"markstack/internal/diagramrender"
 	"markstack/internal/markdownedit"
 	"markstack/internal/vectorrender"
+	"markstack/internal/workspace"
 	"math"
 	"unicode"
 )
@@ -134,6 +135,7 @@ type previewBlock struct {
 	cacheRaw                  string
 	cacheValid                bool
 	lazyPending               bool
+	folded                    bool
 }
 
 const lazyPreviewThreshold = 400
@@ -207,6 +209,9 @@ type previewCardHooks struct {
 	onToggleDetails     func(blockStart int, nextOpen bool)
 	onOpenTransclusion  func(target, section string)
 	onToggleFrontBool   func(lineIdx int, key string, nextVal bool)
+	propertyDisplay     propertyDisplay
+	onPropertyDisplay   func(propertyDisplay)
+	onEditProperties    func()
 	activeCodeGroupTab  func(groupKey string) int
 	onSelectCodeGroup   func(groupKey string, tabIdx int)
 	onEditCardSource    func(blockStart, blockEnd int, label string)
@@ -223,6 +228,8 @@ func (view *previewView) localText(zh, en string) string {
 
 type previewView struct {
 	layoutKey            previewLayoutKey
+	splitSnapshot        *markdownedit.Snapshot
+	splitRevision        uint64
 	documentID           int
 	readingTheme         string
 	bodyFont             string
@@ -238,6 +245,8 @@ type previewView struct {
 	appearance           markdownAppearance
 	night                bool
 	blocks               []previewBlock
+	folds                []sectionSpan
+	embeds               workspace.ExpansionMap
 	centeredHeadings     []bool
 	links                []string
 	height               float32
@@ -566,9 +575,23 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		view.height = view.topOffset
 	}
 	tableCells := 0
+	foldIndex := 0
 	for index := range document.Blocks {
 		block := &document.Blocks[index]
 		layout := &nextBlocks[index]
+		rawStart, _ := view.embeds.SourceOffset(block.Start)
+		for foldIndex < len(view.folds) && rawStart >= view.folds[foldIndex].end {
+			foldIndex++
+		}
+		if foldIndex < len(view.folds) && rawStart >= view.folds[foldIndex].body {
+			// Keep the projection index, including table-cell IDs, stable across
+			// fold/unfold. A hidden row has no text, hit targets or lazy layout.
+			layout.folded, layout.kind, layout.top = true, block.Kind, view.height
+			if block.Kind == markdown.Table {
+				tableCells += len(document.Cells(block))
+			}
+			continue
+		}
 		if view.night {
 			gap := float32(0)
 			if index > 0 {

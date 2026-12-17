@@ -13,6 +13,10 @@ import (
 )
 
 type Options struct {
+	sourceBlocks      []exporthtml.PDFBlock
+	Proof             *Proof
+	Paper             string
+	MarginMM, BodyPt  float64
 	Template          PageTemplate
 	Title             string
 	Header            bool
@@ -28,6 +32,7 @@ type Options struct {
 }
 
 type pdfLayout struct {
+	paperWidth, paperHeight                                            float64
 	margin, topMargin, bottomMargin, bodySize, headingScale, lineScale float64
 	firstLineIndentEM                                                  float64
 	autoCaptionNumbers                                                 bool
@@ -63,11 +68,25 @@ func (layout pdfLayout) effectiveBottom() float64 {
 	return layout.margin
 }
 
-func (layout pdfLayout) width() float64 { return pageWidth - 2*layout.margin }
-func (layout pdfLayout) height() float64 {
-	return pageHeight - layout.effectiveTop() - layout.effectiveBottom()
+func (layout pdfLayout) sheetWidth() float64 {
+	if layout.paperWidth > 0 {
+		return layout.paperWidth
+	}
+	return pageWidth
 }
-func (layout pdfLayout) bottom() float64 { return pageHeight - layout.effectiveBottom() }
+
+func (layout pdfLayout) sheetHeight() float64 {
+	if layout.paperHeight > 0 {
+		return layout.paperHeight
+	}
+	return pageHeight
+}
+
+func (layout pdfLayout) width() float64 { return layout.sheetWidth() - 2*layout.margin }
+func (layout pdfLayout) height() float64 {
+	return layout.bottom() - layout.effectiveTop()
+}
+func (layout pdfLayout) bottom() float64 { return layout.sheetHeight() - layout.effectiveBottom() }
 
 func (layout pdfLayout) inlineMetrics(size float64) (up, down float64) {
 	up = size * 4.05 / 11
@@ -98,14 +117,17 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 			}
 		}
 		pdf.AliasNbPages(alias)
+		if printer.proof != nil {
+			printer.proof.pageAlias = alias
+		}
 	}
 	pdf.SetHeaderFunc(func() {
 		if paper := printer.paper; paper != nil {
 			pdf.SetFillColor(int(paper[0]), int(paper[1]), int(paper[2]))
-			pdf.Rect(0, 0, pageWidth, pageHeight, "F")
+			printer.paintPaper()
 		} else if printer.theme != nil {
 			pdf.SetFillColor(rgb(printer.theme.Paper))
-			pdf.Rect(0, 0, pageWidth, pageHeight, "F")
+			printer.paintPaper()
 		}
 		running := title
 		if tpl.Header != "" {
@@ -116,7 +138,7 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 		pdf.SetFont("Unicode", "", 9)
 		printer.activeFont = ""
 		pdf.SetTextColor(printer.outputColor("muted", 0x636e75))
-		pdf.Text(printer.margin, printer.margin/2, printer.fitHeader(running, alias))
+		printer.textAt(printer.margin, printer.margin/2, printer.fitHeader(running, alias))
 	})
 	if options.FooterPageNumbers || tpl.Footer != "" {
 		pdf.SetFooterFunc(func() {
@@ -127,8 +149,8 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 			if tpl.Footer != "" {
 				footer = printer.fitHeader(tpl.expand(tpl.Footer, title, pdf.PageNo(), alias), alias)
 			}
-			x := (pageWidth - pdf.GetStringWidth(strings.ReplaceAll(footer, alias, "99"))) / 2
-			pdf.Text(x, pageHeight-printer.margin/2, footer)
+			x := (printer.sheetWidth() - pdf.GetStringWidth(strings.ReplaceAll(footer, alias, "99"))) / 2
+			printer.textAt(x, printer.sheetHeight()-printer.margin/2, footer)
 		})
 	}
 }

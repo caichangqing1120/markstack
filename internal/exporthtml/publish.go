@@ -43,6 +43,7 @@ type PublishOptions struct {
 type PublishResult struct {
 	HTML               string
 	PlainText          string
+	LinkNotes          string
 	LocalImagesPending []string
 	UploadedCount      int
 	PresetVersion      string
@@ -156,7 +157,9 @@ func RenderPublishHTML(source []byte, opts PublishOptions) (PublishResult, error
 	switch preset {
 	case PublishWeChat:
 		applyClipboardInlineStyles(clean, theme, false)
-		appendWeChatLinkFootnotes(clean)
+		if notes := appendWeChatLinkFootnotes(clean); notes != nil {
+			res.LinkNotes = extractClipboardPlainText(notes)
+		}
 		renameFootnoteHeadingToReference(clean)
 		clean.Attr = appendOrReplaceAttr(clean.Attr, "style", clipboardRootStyle(theme))
 		stripClassesAndStyleTags(clean)

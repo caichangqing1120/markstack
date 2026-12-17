@@ -22,12 +22,32 @@ func prepareExportMedia(state *model, current *session.Document, source []byte) 
 }
 
 func prepareDocumentMedia(state *model, current *session.Document, source []byte, cachedRemote bool) ([]byte, func(string) ([]byte, error), error) {
-	aliases := make(map[string][]byte)
-	root, documentPath, location := state.session.Root, "", ""
+	access := assetAccess{root: state.session.Root, roots: append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
 	if current != nil {
-		documentPath, location = current.Path, current.SavedLocation()
+		access.path, access.saved = current.Path, current.SavedLocation()
 	}
-	roots := append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)
+	var cached func(string) ([]byte, error)
+	if cachedRemote {
+		cached = func(destination string) ([]byte, error) {
+			owner := ensureRemoteImages(state)
+			if owner.err != nil {
+				return nil, owner.err
+			}
+			data, err := owner.cache.ReadCached(destination)
+			if err != nil {
+				return nil, errors.New(state.local("远程图片未缓存或缓存已损坏，请先加载图片再导出", "A remote image is not cached or its cache is damaged; load it before exporting"))
+			}
+			return data, nil
+		}
+	}
+	return access.prepare(source, cached)
+}
+
+// prepare runs against an immutable path snapshot, including when the
+// publication preview is built outside the event loop.
+func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, error)) ([]byte, func(string) ([]byte, error), error) {
+	aliases := make(map[string][]byte)
+	root, documentPath, location, roots := access.root, access.path, access.saved, access.roots
 	load := func(relative string) ([]byte, error) {
 		if data, ok := aliases[relative]; ok {
 			return data, nil
@@ -39,20 +59,16 @@ func prepareDocumentMedia(state *model, current *session.Document, source []byte
 	for _, reference := range markdownmedia.ImageReferences(source) {
 		var data []byte
 		if isRemoteImage(reference.Destination) {
-			if !cachedRemote {
+			if cached == nil {
 				continue
 			}
-			owner := ensureRemoteImages(state)
-			if owner.err != nil {
-				return nil, nil, owner.err
-			}
 			var err error
-			data, err = owner.cache.ReadCached(reference.Destination)
+			data, err = cached(reference.Destination)
 			if err != nil {
-				return nil, nil, errors.New(state.local("远程图片未缓存或缓存已损坏，请先加载图片再导出", "A remote image is not cached or its cache is damaged; load it before exporting"))
+				return nil, nil, err
 			}
 		} else {
-			if current == nil || current.Path == "" {
+			if documentPath == "" {
 				continue
 			}
 			destination := reference.Destination

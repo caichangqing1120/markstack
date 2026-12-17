@@ -15,8 +15,11 @@ import (
 
 const (
 	manifestVersion  = 2
-	maxManifestBytes = 64 << 10
+	maxManifestBytes = 1 << 20
 	maxManifestTabs  = 64
+	MaxClosedViews   = 24
+	MaxViewEdits     = 12
+	MaxViewFolds     = 256
 )
 
 var (
@@ -32,14 +35,56 @@ type SessionTab struct {
 	Dirty            bool                   `json:"dirty,omitempty"`
 	Encoding         workspace.TextEncoding `json:"encoding,omitempty"`
 	EncodingExplicit bool                   `json:"encodingExplicit,omitempty"`
+	View             *DocumentView          `json:"view,omitempty"`
+}
+
+// DocumentView contains only coordinates and fingerprints. Unlike the legacy
+// tab caret (runes), all offsets here refer to committed UTF-8 source bytes.
+type DocumentView struct {
+	Digest        string  `json:"digest"`
+	Mode          string  `json:"mode"`
+	Offset        int     `json:"offset"`
+	Heading       string  `json:"heading,omitempty"`
+	SourceScroll  float32 `json:"sourceScroll,omitempty"`
+	PreviewScroll float32 `json:"previewScroll,omitempty"`
+	Folded        []int   `json:"folded,omitempty"`
+	Edits         []int   `json:"edits,omitempty"`
+}
+
+type ClosedView struct {
+	Path string       `json:"path"`
+	View DocumentView `json:"view"`
+}
+
+func (view DocumentView) valid() bool {
+	if view.Mode != "source" && view.Mode != "rendered" && view.Mode != "split" && view.Mode != "read" {
+		return false
+	}
+	if len(view.Digest) != 32 || view.Heading != "" && len(view.Heading) != 32 ||
+		view.Offset < 0 || view.SourceScroll < 0 || view.PreviewScroll < 0 ||
+		len(view.Edits) > MaxViewEdits || len(view.Folded) > MaxViewFolds {
+		return false
+	}
+	for i, start := range view.Folded {
+		if start < 0 || i > 0 && start <= view.Folded[i-1] {
+			return false
+		}
+	}
+	for _, offset := range view.Edits {
+		if offset < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // SessionManifest keeps tab order and focus separately from dirty recovery content.
 type SessionManifest struct {
-	Version  int          `json:"version"`
-	Root     string       `json:"root,omitempty"`
-	ActiveID int          `json:"activeId,omitempty"`
-	Tabs     []SessionTab `json:"tabs"`
+	Version     int          `json:"version"`
+	Root        string       `json:"root,omitempty"`
+	ActiveID    int          `json:"activeId,omitempty"`
+	Tabs        []SessionTab `json:"tabs"`
+	ClosedViews []ClosedView `json:"closedViews,omitempty"`
 }
 
 type SessionStore struct{ Path string }
@@ -60,7 +105,7 @@ func (store SessionStore) Save(manifest SessionManifest) error {
 	if err := validateManifest(manifest); err != nil {
 		return err
 	}
-	populated := manifest.Root != "" || len(manifest.Tabs) > 0
+	populated := manifest.Root != "" || len(manifest.Tabs) > 0 || len(manifest.ClosedViews) > 0
 	root, name, err := store.openRoot(populated)
 	if err != nil || root == nil {
 		return err
@@ -171,7 +216,18 @@ func validateManifest(manifest SessionManifest) error {
 	seenIDs := make(map[int]bool, len(manifest.Tabs))
 	seenPaths := make(map[string]bool, len(manifest.Tabs))
 	active := manifest.ActiveID == 0
+	if len(manifest.ClosedViews) > MaxClosedViews {
+		return ErrCorruptManifest
+	}
+	for _, closed := range manifest.ClosedViews {
+		if !validRecentPath(closed.Path) || workspace.KindOf(closed.Path) != workspace.MarkdownKind || !closed.View.valid() {
+			return ErrCorruptManifest
+		}
+	}
 	for _, tab := range manifest.Tabs {
+		if tab.View != nil && !tab.View.valid() {
+			return ErrCorruptManifest
+		}
 		if tab.ID <= 0 || tab.Caret < 0 || seenIDs[tab.ID] || tab.Path == "" && !tab.Dirty || !tab.Encoding.Valid() {
 			return ErrCorruptManifest
 		}

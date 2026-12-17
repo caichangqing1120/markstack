@@ -1,0 +1,188 @@
+package exportpdf
+
+import (
+	"errors"
+	"math"
+	"strconv"
+	"strings"
+
+	htmlnode "golang.org/x/net/html"
+	"markstack/internal/exporthtml"
+	"markstack/internal/vectorrender"
+)
+
+// Proof is the display list from the PDF writer's layout pass. Coordinates are
+// millimeters from the top left. Text size is in points, Y is its baseline.
+type Proof struct {
+	Width, Height float64
+	Paper         uint32
+	Starts        []int
+	Truncated     bool
+	Pages         [][]ProofItem
+	Images        map[string][]byte
+	pageAlias     string
+	itemCount     int
+}
+
+// Fail closed if sanitizing, expanding or dropping HTML changed the block
+// structure. Template appendices and generated footnotes have no click target.
+func (p *Proof) mapBlocks(main *htmlnode.Node, blocks []exporthtml.PDFBlock, hasExtra bool) {
+	if len(blocks) == 0 {
+		return
+	}
+	starts := make([]int, 0, len(blocks))
+	for node := main.FirstChild; node != nil; node = node.NextSibling {
+		if node.Type != htmlnode.ElementNode || (hasExtra && node == main.LastChild) {
+			continue
+		}
+		if len(starts) >= len(blocks) {
+			return
+		}
+		block := blocks[len(starts)]
+		if node.Data != block.Tag && !(node.Data == "markstack-vector" && block.Tag == "pre") && !(node.Data == "pre" && block.Tag == "markstack-vector") {
+			return
+		}
+		starts = append(starts, block.Start)
+	}
+	if len(starts) == len(blocks) {
+		p.Starts = starts
+	}
+}
+
+func (p *pageRenderer) paintPaper() {
+	if p.proof != nil {
+		p.proof.Paper = proofColor(p.pdf.GetFillColor())
+	}
+	p.pdf.Rect(0, 0, p.sheetWidth(), p.sheetHeight(), "F")
+}
+
+type ProofItem struct {
+	X, Y, W, H, Size    float64
+	Text, Image         string
+	Bold, Italic, Serif bool
+	Ink, Fill           uint32 // RRGGBB, with a nonzero high byte for opaque paint
+	Scene               *vectorrender.Scene
+	Block               int
+	Heading             bool
+	Running             bool
+}
+
+func proofColor(r, g, b int) uint32 {
+	return 0xff000000 | uint32(r)<<16 | uint32(g)<<8 | uint32(b)
+}
+
+func (options Options) paperName() (string, error) {
+	if options.MarginMM != 0 && !(options.MarginMM >= 6 && options.MarginMM <= 50) ||
+		options.BodyPt != 0 && !(options.BodyPt >= 8 && options.BodyPt <= 24) {
+		return "", ErrLayout
+	}
+	switch options.Paper {
+	case "", "A4":
+		return "A4", nil
+	case "A5", "Letter":
+		return options.Paper, nil
+	default:
+		return "", errors.New("unsupported paper size")
+	}
+}
+
+func (p *Proof) add(page int, item ProofItem) {
+	if p == nil || page < 1 {
+		return
+	}
+	// Bound the extra memory used by a proof independently of PDF compression.
+	if p.itemCount >= 300000 {
+		p.Truncated = true
+		return
+	}
+	for len(p.Pages) < page {
+		p.Pages = append(p.Pages, nil)
+	}
+	p.Pages[page-1] = append(p.Pages[page-1], item)
+	p.itemCount++
+}
+
+func (p *Proof) finish(pages int) {
+	if p == nil {
+		return
+	}
+	for !p.Truncated && len(p.Pages) < pages {
+		p.Pages = append(p.Pages, nil)
+	}
+	if p.pageAlias != "" {
+		for _, page := range p.Pages {
+			for i := range page {
+				if page[i].Running {
+					page[i].Text = strings.ReplaceAll(page[i].Text, p.pageAlias, strconv.Itoa(pages))
+				}
+			}
+		}
+	}
+}
+
+func (p *pageRenderer) textAt(x, y float64, value string) {
+	if p.proof != nil {
+		size, _ := p.pdf.GetFontSize()
+		p.proof.add(p.pdf.PageNo(), ProofItem{X: x, Y: y, W: p.pdf.GetStringWidth(value), Text: value, Size: size, Ink: proofColor(p.pdf.GetTextColor()), Running: true})
+	}
+	p.pdf.Text(x, y, value)
+}
+
+func (p *pageRenderer) cell(w, h float64, value string, style inlineStyle) {
+	x := p.pdf.GetX()
+	p.pdf.CellFormat(w, h, value, "", 0, "", false, 0, style.link)
+	if p.proof != nil {
+		pt, mm := p.pdf.GetFontSize()
+		p.proof.add(p.pdf.PageNo(), ProofItem{X: x + p.pdf.GetCellMargin(), Y: p.pdf.GetY() + h/2 + mm*.3, W: w, H: h, Size: pt, Text: value, Ink: proofColor(p.pdf.GetTextColor()), Bold: style.bold, Italic: style.italic, Serif: p.activeFont == "SerifBody", Block: p.proofBlock, Heading: p.proofHeading})
+	}
+}
+
+func (p *pageRenderer) recordLines(value string, width, h float64, fill bool) {
+	if p.proof == nil || p.pdf.Error() != nil {
+		return
+	}
+	pt, mm := p.pdf.GetFontSize()
+	page := p.pdf.PageNo()
+	x, y := p.pdf.GetXY()
+	// Use the writer's own UTF-8 splitter before MultiCell moves the cursor.
+	for _, line := range p.pdf.SplitText(strings.ReplaceAll(value, "\r", ""), width) {
+		if y+h > p.bottom() {
+			page++
+			y = p.effectiveTop()
+		}
+		if fill {
+			p.proof.add(page, ProofItem{X: x, Y: y, W: width, H: h, Fill: proofColor(p.pdf.GetFillColor()), Block: p.proofBlock})
+		}
+		p.proof.add(page, ProofItem{X: x + p.pdf.GetCellMargin(), Y: y + h/2 + mm*.3, Size: pt, W: p.pdf.GetStringWidth(line), H: h, Text: line, Ink: proofColor(p.pdf.GetTextColor()), Serif: p.activeFont == "SerifBody", Block: p.proofBlock})
+		y += h
+	}
+}
+
+func (p *pageRenderer) rectangle(x, y, w, h float64, style string) {
+	if p.proof != nil {
+		item := ProofItem{X: x, Y: y, W: w, H: h, Size: p.pdf.GetLineWidth(), Block: p.proofBlock}
+		if strings.Contains(style, "F") {
+			item.Fill = proofColor(p.pdf.GetFillColor())
+		}
+		if strings.Contains(style, "D") {
+			item.Ink = proofColor(p.pdf.GetDrawColor())
+		}
+		p.proof.add(p.pdf.PageNo(), item)
+	}
+	p.pdf.Rect(x, y, w, h, style)
+}
+
+func (p *pageRenderer) rule(x, y, x2, y2 float64) {
+	if p.proof != nil {
+		w := p.pdf.GetLineWidth()
+		p.proof.add(p.pdf.PageNo(), ProofItem{X: min(x, x2), Y: min(y, y2), W: max(w, math.Abs(x-x2)), H: max(w, math.Abs(y-y2)), Fill: proofColor(p.pdf.GetDrawColor()), Block: p.proofBlock})
+	}
+	p.pdf.Line(x, y, x2, y2)
+}
+
+func (p *pageRenderer) placeImage(img preparedImage, x, y float64) {
+	if p.proof != nil {
+		p.proof.add(p.pdf.PageNo(), ProofItem{X: x, Y: y, W: img.width, H: img.height, Image: img.name, Block: p.proofBlock})
+	}
+	p.pdf.ImageOptions(img.name, x, y, img.width, img.height, false, img.options, 0, "")
+}

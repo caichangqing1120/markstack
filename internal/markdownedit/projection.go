@@ -15,9 +15,10 @@ import (
 // Parse's editability and fingerprint contract; Inlines use ParseInlines' exact
 // delimiter capture. Neither contains pointers into Viva's reusable span storage.
 type Projection struct {
-	Blocks    []Block
-	Inlines   []InlineSpan
-	Technical []TechnicalSpan
+	Blocks     []Block
+	Inlines    []InlineSpan
+	Technical  []TechnicalSpan
+	CodeBodies []Span // Includes code inside lists and block quotes with a single outer editing block.
 }
 
 // TechnicalSpan describes a source replacement, before Viva creates its spans.
@@ -59,7 +60,16 @@ func ParseProjection(source []byte) Projection {
 			return inlineRangesParser().Parse(reader, gmparser.WithContext(context))
 		})
 		result.Blocks = blocksFromAST(source, root, fingerprint, metadata, hasMetadata, context.captured)
-		result.Inlines = collectSourceInlines(source, root, context.captured, collector.observe)
+		result.Inlines = collectSourceInlines(source, root, context.captured, func(node ast.Node) bool {
+			switch node.(type) {
+			case *ast.FencedCodeBlock, *ast.CodeBlock:
+				lines := node.Lines()
+				if lines.Len() > 0 {
+					result.CodeBodies = append(result.CodeBodies, Span{Start: lines.At(0).Start, End: lines.At(lines.Len() - 1).Stop})
+				}
+			}
+			return collector.observe(node)
+		})
 	}
 	result.Technical = collector.ranges
 	return result

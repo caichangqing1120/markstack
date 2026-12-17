@@ -343,11 +343,10 @@ func (state *model) statisticsLabel() string {
 	}
 	reading := "0 分钟"
 	if stats.wordCount > 0 {
-		units := stats.cjk*5 + (stats.wordCount-stats.cjk)*8
-		if units < 2000 {
+		if editorcore.ReadingDuration(stats.cjk, stats.wordCount-stats.cjk) < 1 {
 			reading = "<1 分钟"
 		} else {
-			reading = fmt.Sprintf("约 %d 分钟", (units+1000)/2000)
+			reading = fmt.Sprintf("约 %d 分钟", editorcore.ReadingMinutes(stats.cjk, stats.wordCount-stats.cjk))
 		}
 	}
 	return fmt.Sprintf("%s  ·  %d 字符  ·  %d 行  ·  %s", words, stats.characters, stats.lines, reading)
@@ -417,11 +416,10 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 	}
 	reading := local("0 分钟", "0 min")
 	if stats.wordCount > 0 {
-		units := stats.cjk*5 + (stats.wordCount-stats.cjk)*8
-		if units < 2000 {
+		if editorcore.ReadingDuration(stats.cjk, stats.wordCount-stats.cjk) < 1 {
 			reading = local("< 1 分钟", "< 1 min")
 		} else {
-			mins := (units + 1000) / 2000
+			mins := editorcore.ReadingMinutes(stats.cjk, stats.wordCount-stats.cjk)
 			reading = fmt.Sprintf(local("约 %d 分钟", "~%d min"), mins)
 		}
 	}
@@ -449,12 +447,13 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 
 	width := min(palette.scaled(268), max(220, viewport.Width-16))
 	const pad = float32(13)
-	const rowH = float32(23)
 	goalSectionH := float32(64)
 	if state.labEnabled(labFocusTimer) {
 		goalSectionH = 94
 	}
-	height := float32(len(rows))*rowH + 44 + goalSectionH + documentEncodingControlsHeight
+	fixedH := 44 + goalSectionH + documentEncodingControlsHeight
+	rowH := max(float32(17), min(float32(23), (viewport.Height-statusHeight-16-fixedH)/float32(len(rows))))
+	height := float32(len(rows))*rowH + fixedH
 	anchor := state.chrome.statsAnchor
 	footerTop := viewport.Height - statusHeight
 	if statusHeight <= 0 && anchor.Y > 0 {

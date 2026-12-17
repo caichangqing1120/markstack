@@ -142,9 +142,9 @@ func (filter *sanitizer) rasterizedVector(parent *htmlnode.Node, vector Vector) 
 // appendWeChatLinkFootnotes converts external HTTP(S) hyperlinks into numbered
 // superscript citations and appends a WeChat-compatible "参考链接" endnote block
 // so URLs survive paste into mp.weixin.qq.com.
-func appendWeChatLinkFootnotes(root *htmlnode.Node) {
+func appendWeChatLinkFootnotes(root *htmlnode.Node) *htmlnode.Node {
 	if root == nil {
-		return
+		return nil
 	}
 	var refs []wechatRef
 	byURL := make(map[string]int)
@@ -190,7 +190,7 @@ func appendWeChatLinkFootnotes(root *htmlnode.Node) {
 	walk(root)
 
 	if len(refs) == 0 {
-		return
+		return nil
 	}
 
 	section := &htmlnode.Node{
@@ -229,4 +229,5 @@ func appendWeChatLinkFootnotes(root *htmlnode.Node) {
 		section.AppendChild(item)
 	}
 	root.AppendChild(section)
+	return section
 }

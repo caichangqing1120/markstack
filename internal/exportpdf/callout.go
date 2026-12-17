@@ -44,7 +44,7 @@ func (printer *pageRenderer) callout(node *htmlnode.Node) (bool, error) {
 			bottom = lastY
 		}
 		if top < bottom {
-			pdf.Line(accentX, top, accentX, bottom)
+			printer.rule(accentX, top, accentX, bottom)
 		}
 	}
 	pdf.SetPage(lastPage)

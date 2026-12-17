@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"markstack/internal/editing"
+	"markstack/internal/htmltomd"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
@@ -366,13 +367,15 @@ func pastedWebLink(rich *renderedEditor, sel editing.Selection, value string) (e
 	return sel, "[" + label + "](" + destination + ")"
 }
 
-func (state *model) pasteRenderedCommand(event app.TextEvent) (app.TextState, bool) {
+func (state *model) pasteRenderedCommand(event app.TextEvent, automatic bool) (app.TextState, bool) {
 	if !renderedCommandPaste || event.Kind != app.TextPaste || state.rich.block.IsCard() || state.rich.richComposing() {
 		return app.TextState{}, false
 	}
-	allowTabular := state.rich.input != nil && strings.TrimSpace(state.rich.input.String()) == ""
-	if md, ok := state.smartPasteMarkdown(event.Text, allowTabular); ok {
-		event.Text = md
+	if automatic {
+		allowTabular := state.rich.input != nil && strings.TrimSpace(state.rich.input.String()) == ""
+		if md, ok := state.smartPasteMarkdown(event.Text, allowTabular, htmltomd.ConvertAutomaticPaste); ok {
+			event.Text = md
+		}
 	}
 	sel, ok := state.markdownCommandSelection(event)
 	if !ok {

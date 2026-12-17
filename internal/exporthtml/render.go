@@ -135,7 +135,13 @@ func RenderMarkdownWithOptions(source []byte, loadImage func(string) ([]byte, er
 }
 
 func MarkdownForPDF(source []byte, loadImage func(string) ([]byte, error)) ([]byte, []Vector, error) {
-	return renderMarkdownDocument(source, loadImage, 32<<20, true)
+	return MarkdownForPDFWithSources(source, loadImage, nil)
+}
+
+// MarkdownForPDFWithSources records source locations in the same parse that
+// produces the PDF input. Generated content has no editable source location.
+func MarkdownForPDFWithSources(source []byte, loadImage func(string) ([]byte, error), blocks *[]PDFBlock) ([]byte, []Vector, error) {
+	return renderMarkdownDocument(source, loadImage, 32<<20, true, blocks)
 }
 
 func RenderRichHTML(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
@@ -153,24 +159,29 @@ func RenderRichHTMLWithOptions(source []byte, loadImage func(string) ([]byte, er
 }
 
 func renderMarkdown(source []byte, loadImage func(string) ([]byte, error), limit int, opts ...Options) ([]byte, error) {
-	output, _, err := renderMarkdownDocument(source, loadImage, limit, false, opts...)
+	output, _, err := renderMarkdownDocument(source, loadImage, limit, false, nil, opts...)
 	return output, err
 }
 
-func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error), limit int, pdf bool, opts ...Options) ([]byte, []Vector, error) {
+func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error), limit int, pdf bool, blocks *[]PDFBlock, opts ...Options) ([]byte, []Vector, error) {
 	if !utf8.Valid(source) {
 		return nil, nil, errors.New("HTML export requires UTF-8")
 	}
 	if len(source) > 16<<20 || limit < 1 {
 		return nil, nil, ErrTooLarge
 	}
+	originalSize := len(source)
 	source = bytes.TrimPrefix(source, []byte{0xef, 0xbb, 0xbf})
 	source = markdownsyntax.StripMetadata(source)
+	body := source
 	source = normalizeWikiSyntaxForExport(source)
 	source, root := parseCenteredHeadings(source, markdownParser.Parser())
 	markPDFContents(root, source)
 	promoteSafeDetailsBlocks(root, source)
 	promotePublishHTMLImages(root, source)
+	if blocks != nil {
+		*blocks = pdfSourceBlocks(root, source, body, originalSize-len(body))
+	}
 	raw := rawHTML(root, source)
 	vectors, err := collectVectors(root, source, limit)
 	if err != nil {

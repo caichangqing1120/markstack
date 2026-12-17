@@ -13,6 +13,7 @@ import (
 	"markstack/internal/imagehost"
 	"markstack/internal/secrets"
 	"markstack/internal/session"
+	"markstack/internal/syncbackup"
 )
 
 // blockSnapshots makes every snapshot a restore records before replacing a
@@ -278,4 +279,55 @@ func TestSyncRestoreOverMissingLocalCredential(t *testing.T) {
 			t.Fatalf("the restore did not replace the AI settings: %v", err)
 		}
 	})
+}
+
+// A remote restore checks local preferences and workspace files only: a
+// corrupt AI file or an image host file whose credential is gone does not
+// stop a restore that replaces them.
+func TestSyncRestorePrecheckSkipsLocalCredentialExport(t *testing.T) {
+	state := syncSafetyModel(t)
+	dir := filepath.Join(canonicalTestDir(t), "private")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	vault := secrets.NewMemory()
+	state.ai.store = &aiclient.Store{Path: filepath.Join(dir, "ai.json"), Secrets: vault}
+	state.imageHost.store = &imagehost.ConfigStore{Path: filepath.Join(dir, "imagehost.json"), Secrets: vault}
+	if err := os.WriteFile(state.ai.store.Path, []byte(`{"unknownField":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host := imagehost.DefaultConfig()
+	host.Mode = imagehost.ModeHTTP
+	host.HTTP.Endpoint = "https://images.example.com/local"
+	host.HTTP.Headers = map[string]string{"Authorization": "local-key"}
+	if err := state.imageHost.store.Save(host); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(state.imageHost.store.Path)
+	var stored struct {
+		Refs map[string]string `json:"credentialRefs"`
+	}
+	if err := json.Unmarshal(raw, &stored); err != nil || len(stored.Refs) == 0 {
+		t.Fatalf("setup: %v", err)
+	}
+	for _, ref := range stored.Refs {
+		_ = vault.Delete(ref)
+	}
+	if err := os.WriteFile(filepath.Join(state.session.Root, "note.md"), []byte("local\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := syncbackup.Config{SyncAIConfig: true, SyncWorkspace: true}
+	if _, err := state.syncCoord().collectBackupFiles(cfg); err == nil {
+		t.Fatal("setup: the local export did not fail")
+	}
+	local, err := state.syncCoord().collectRestoreInputs(cfg)
+	if err != nil {
+		t.Fatalf("the restore check exported local credentials: %v", err)
+	}
+	if string(local["workspace/note.md"]) != "local\n" {
+		t.Fatalf("the workspace file was not collected: %v", local)
+	}
+	if _, ok := local["config/ai.json"]; ok {
+		t.Fatal("the restore check collected the AI configuration")
+	}
 }

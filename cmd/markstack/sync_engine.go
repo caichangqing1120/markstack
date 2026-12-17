@@ -181,6 +181,17 @@ func (c syncCoordinator) collectSyncInputs(cfg syncbackup.Config) (map[string][]
 	return files, before, nil
 }
 
+// collectRestoreInputs is the local state a remote restore checks before
+// it applies: preferences and workspace files. Local AI and image host
+// settings are not exported, so a corrupt file or a missing credential
+// there does not stop a restore that replaces them; applyRestoredFiles
+// snapshots them itself.
+func (c syncCoordinator) collectRestoreInputs(cfg syncbackup.Config) (map[string][]byte, error) {
+	cfg.SyncAIConfig = false
+	_, local, err := c.collectSyncInputs(cfg)
+	return local, err
+}
+
 func (c syncCoordinator) collectRawBackupFiles(cfg syncbackup.Config) (map[string][]byte, error) {
 	state := c.state
 	files := make(map[string][]byte)
@@ -773,7 +784,7 @@ func (c syncCoordinator) startSyncRestore() {
 	}
 	cacheDir := syncGitCacheDir(state)
 	key := syncOperationKey(state)
-	_, local, err := c.collectSyncInputs(cfg)
+	local, err := c.collectRestoreInputs(cfg)
 	if err != nil {
 		state.sync.setSyncFeedback(err.Error(), feedbackError)
 		return

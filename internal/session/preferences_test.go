@@ -839,3 +839,18 @@ func TestPreferencesRestorableRejectsVersionsOutsideRange(t *testing.T) {
 		t.Fatalf("a known older version did not migrate: %+v, %v", restored.Version, err)
 	}
 }
+
+// An unknown style name is kept whatever its characters, within a loose
+// bound: overlong names and control characters mark the file as corrupt.
+func TestPreferencesStyleNameBound(t *testing.T) {
+	for _, name := range []string{strings.Repeat("x", 129), "bad\nname", "tab\tname", "nul\x00"} {
+		if DefaultPreferences().WithShortcutStyle(name).Valid() {
+			t.Errorf("%q was accepted", name)
+		}
+	}
+	for _, name := range []string{strings.Repeat("x", 128), "Future Style 2.0", "思源·笔记"} {
+		if !DefaultPreferences().WithShortcutStyle(name).Valid() {
+			t.Errorf("%q was rejected", name)
+		}
+	}
+}

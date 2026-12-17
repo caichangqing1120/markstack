@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
+	"os"
 	"strings"
 
 	"markstack/internal/secrets"
@@ -246,4 +248,50 @@ func PreparePortable(raw []byte) (Config, error) {
 	cfg.CredentialRefs = nil
 	cfg.CredentialCleanupRefs = nil
 	return cfg, nil
+}
+
+// Snapshot is the stored configuration with its credentials read, or the
+// fact that there was none, so a failed restore can put it back.
+type Snapshot struct {
+	exists bool
+	cfg    Config
+}
+
+// Snapshot reads the stored configuration for a later RestoreSnapshot. The
+// credentials are read now: a restore may delete the vault entries the
+// stored references point to.
+func (store ConfigStore) Snapshot() (Snapshot, error) {
+	_, exists, err := store.loadRaw()
+	if err != nil || !exists {
+		return Snapshot{}, err
+	}
+	cfg, err := store.Load()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return Snapshot{exists: true, cfg: cfg}, nil
+}
+
+// RestoreSnapshot writes the snapshot back. Without a stored configuration
+// at snapshot time it releases the credentials stored since and removes the
+// file.
+func (store ConfigStore) RestoreSnapshot(snapshot Snapshot) error {
+	if snapshot.exists {
+		return store.Save(snapshot.cfg)
+	}
+	if _, exists, err := store.loadRaw(); err != nil || !exists {
+		return err
+	}
+	if err := store.Save(DefaultConfig()); err != nil && !errors.Is(err, secrets.ErrCleanup) {
+		return err
+	}
+	root, name, err := store.openRoot(false)
+	if err != nil || root == nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return ErrWriteStore
+	}
+	return nil
 }

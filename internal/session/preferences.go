@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"markstack/internal/keybindings"
@@ -430,6 +431,7 @@ func validPreferences(state Preferences) bool {
 		(state.ExportTheme == "" || state.ExportTheme == "publication" || state.ExportTheme == "reading") &&
 		(state.WikiLinkStyle == "" || state.WikiLinkStyle == "markdown" || state.WikiLinkStyle == "wikilink") &&
 		(state.WritingGoalWords >= 0 && state.WritingGoalWords <= 1000000) &&
+		validShortcutStyleName(state.ShortcutStyle) &&
 		state.Shortcuts.Validate() == nil
 }
 
@@ -447,6 +449,72 @@ func validFontFamily(family string) bool {
 	}
 	for _, char := range family {
 		if char < 0x20 || char == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// PreferencesSnapshot is the stored preferences at one moment, or the fact
+// that there were none, so a failed restore can put them back.
+type PreferencesSnapshot struct {
+	exists bool
+	prefs  Preferences
+}
+
+// Preferences is the snapshot's preferences, or the defaults without a file.
+func (snapshot PreferencesSnapshot) Preferences() Preferences {
+	if !snapshot.exists {
+		return DefaultPreferences()
+	}
+	return snapshot.prefs
+}
+
+// Snapshot reads the stored preferences for a later RemoveIfAbsent.
+func (store PreferencesStore) Snapshot() (PreferencesSnapshot, error) {
+	root, name, err := store.openRoot(false, nil)
+	if err != nil || root == nil {
+		return PreferencesSnapshot{}, err
+	}
+	defer root.Close()
+	if _, err := root.Lstat(name); errors.Is(err, os.ErrNotExist) {
+		return PreferencesSnapshot{}, nil
+	}
+	prefs, err := readPreferences(root, name)
+	if err != nil {
+		return PreferencesSnapshot{}, err
+	}
+	return PreferencesSnapshot{exists: true, prefs: prefs}, nil
+}
+
+// RemoveIfAbsent removes the preference file when the snapshot was taken
+// without one, so restoring it leaves no file a restore created.
+func (store PreferencesStore) RemoveIfAbsent(snapshot PreferencesSnapshot) error {
+	if snapshot.exists {
+		return nil
+	}
+	root, name, err := store.openRoot(false, nil)
+	if err != nil || root == nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// maxShortcutStyleName bounds a style name a newer version may write.
+const maxShortcutStyleName = 128
+
+// validShortcutStyleName keeps any style name a newer version may use and
+// rejects only what cannot be a name: overlong text and control characters.
+func validShortcutStyleName(name string) bool {
+	if len(name) > maxShortcutStyleName || !utf8.ValidString(name) {
+		return false
+	}
+	for _, char := range name {
+		if unicode.IsControl(char) {
 			return false
 		}
 	}

@@ -1,8 +1,8 @@
 package main
 
 import (
+	"bytes"
 	"sort"
-	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/net/html"
@@ -27,7 +27,18 @@ func forEachWritingRun(source string, visit func(writingRun)) {
 	raw := []byte(source)
 	projection := markdownedit.ParseProjection(raw)
 	var skip []writingExclusion
+	for _, link := range workspace.ParseWikiLinks(raw) {
+		skip = append(skip, writingExclusion{Span: markdownedit.Span{Start: link.Start, End: link.End}})
+	}
 	for _, in := range projection.Inlines {
+		// The HTML tokenizer must not see a closing tag inside a Markdown
+		// literal, nor interpret a URL in angle brackets as an open tag.
+		switch in.Kind {
+		case "code", "link", "math", "image":
+			for i := in.Span.Start; i < in.Span.End; i++ {
+				raw[i] = ' '
+			}
+		}
 		content := source[in.Content.Start:in.Content.End]
 		first, _ := utf8.DecodeRuneInString(content)
 		last, _ := utf8.DecodeLastRuneInString(content)
@@ -44,12 +55,15 @@ func forEachWritingRun(source string, visit func(writingRun)) {
 			skip = append(skip, writingExclusion{Span: in.Span})
 		}
 	}
-	for _, link := range workspace.ParseWikiLinks(raw) {
-		skip = append(skip, writingExclusion{Span: markdownedit.Span{Start: link.Start, End: link.End}})
-	}
 	for _, block := range projection.Blocks {
-		if block.HasRawInlineHTML || block.Kind == markdownedit.Table {
-			skip = appendWritingHTML(skip, source, block.Start, block.End)
+		if block.Kind == markdownedit.Table {
+			for _, cell := range block.Cells {
+				if cell.Start < cell.End {
+					skip = appendWritingHTML(skip, raw, cell.Start, cell.End)
+				}
+			}
+		} else if block.HasRawInlineHTML {
+			skip = appendWritingHTML(skip, raw, block.Start, block.End)
 		}
 	}
 	sort.Slice(skip, func(i, j int) bool {
@@ -102,43 +116,46 @@ func proseRun(source string, start, end int, previous, next rune) writingRun {
 
 // Raw inline tags can contain quoted '>' and nested elements. Use the HTML
 // tokenizer's original byte lengths so attributes and comments stay intact.
-func appendWritingHTML(skip []writingExclusion, source string, start, end int) []writingExclusion {
-	if !strings.Contains(source[start:end], "<") {
+func appendWritingHTML(skip []writingExclusion, source []byte, start, end int) []writingExclusion {
+	if !bytes.ContainsRune(source[start:end], '<') {
 		return skip
 	}
-	reader := html.NewTokenizer(strings.NewReader(source[start:end]))
-	var stack []string
-	at, from := start, start
+	reader := html.NewTokenizer(bytes.NewReader(source[start:end]))
+	type opener struct {
+		name  string
+		index int
+	}
+	var stack []opener
+	at := start
 	for {
 		kind := reader.Next()
 		if kind == html.ErrorToken {
 			break
 		}
-		if len(stack) == 0 {
-			from = at
-		}
+		from := at
 		at += len(reader.Raw())
-		switch kind {
-		case html.TextToken:
+		if kind == html.TextToken {
 			continue
+		}
+		// Protect each tag immediately. Only a matching closer makes the
+		// intervening prose part of a protected HTML element.
+		skip = append(skip, writingExclusion{Span: markdownedit.Span{Start: from, End: at}})
+		switch kind {
 		case html.StartTagToken:
 			name := reader.Token().Data
 			switch name {
 			case "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr":
 			default:
-				stack = append(stack, name)
+				stack = append(stack, opener{name, len(skip) - 1})
 			}
 		case html.EndTagToken:
-			if len(stack) > 0 && stack[len(stack)-1] == reader.Token().Data {
+			if len(stack) > 0 && stack[len(stack)-1].name == reader.Token().Data {
+				index := stack[len(stack)-1].index
 				stack = stack[:len(stack)-1]
+				skip[index].End = at
+				skip = skip[:index+1]
 			}
 		}
-		if len(stack) == 0 {
-			skip = append(skip, writingExclusion{Span: markdownedit.Span{Start: from, End: at}})
-		}
-	}
-	if len(stack) > 0 {
-		skip = append(skip, writingExclusion{Span: markdownedit.Span{Start: from, End: end}})
 	}
 	return skip
 }

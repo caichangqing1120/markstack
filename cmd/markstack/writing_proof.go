@@ -137,7 +137,7 @@ func runWritingProof(state *model, replace bool) gfx.EventResult {
 	proof := &state.writing.proof
 	source := cur.Text()
 	valid := proof.id == cur.ID && proof.source == source && proof.generation == generation
-	if replace && (cur.ReadOnly() || state.mode == readMode) {
+	if replace && (proof.id == 0 || cur.ReadOnly() || state.mode == readMode) {
 		return result
 	}
 	if replace && !valid {

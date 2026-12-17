@@ -128,6 +128,12 @@ func TestExperienceInlineChineseLeaveFormat(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if how != "paragraph" {
+				// A platform can repeat the current range before IME composition.
+				if err := d.SelectText(2, 2); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err = d.Compose("wai"); err != nil {
 				t.Fatal(err)
 			}
@@ -141,6 +147,32 @@ func TestExperienceInlineChineseLeaveFormat(t *testing.T) {
 				t.Fatalf("after %s: %q", how, state.session.Current().Text())
 			}
 		})
+	}
+}
+
+func TestExperienceInlineChinesePartialBoldWithinItalic(t *testing.T) {
+	for _, tc := range []struct {
+		start, end int
+		want       string
+	}{
+		{1, 2, "前***中**文段*后"},
+		{2, 3, "前*中**文**段*后"},
+		{3, 4, "前*中文**段***后"},
+	} {
+		state, d, _, _ := renderedSourceCollisionFixture(t, "前*中文段*后\n", false, 1000)
+		clickID(t, d, renderedRows.At(0))
+		if err := d.SelectText(tc.start, tc.end); err != nil {
+			t.Fatal(err)
+		}
+		m1Shortcut(t, d, primaryModifier(), 'b')
+		if got := state.session.Current().Text(); got != tc.want+"\r\n" {
+			t.Errorf("bold %d:%d = %q (%s)", tc.start, tc.end, got, state.message)
+			continue
+		}
+		m1Shortcut(t, d, primaryModifier(), 'z')
+		if state.session.Current().Text() != "前*中文段*后\r\n" {
+			t.Fatal("undo failed")
+		}
 	}
 }
 

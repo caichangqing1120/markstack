@@ -1,6 +1,7 @@
 package htmltomd
 
 import (
+	"bytes"
 	"encoding/csv"
 	"fmt"
 	"net/url"
@@ -186,12 +187,12 @@ type converter struct {
 
 func (c *converter) blocks(parent *htmlnode.Node, listDepth int) string {
 	var out strings.Builder
-	var inlineBuf strings.Builder
+	var inlineBuf bytes.Buffer
 	flushInline := func() {
 		if inlineBuf.Len() == 0 {
 			return
 		}
-		text := strings.TrimSpace(inlineBuf.String())
+		text := c.paragraphText(inlineBuf.String())
 		inlineBuf.Reset()
 		if text != "" {
 			out.WriteString(text)
@@ -203,19 +204,12 @@ func (c *converter) blocks(parent *htmlnode.Node, listDepth int) string {
 		if ignoredNode(n) {
 			continue
 		}
-		if n.Type == htmlnode.TextNode {
-			inlineBuf.WriteString(c.text(n.Data))
-			continue
-		}
-		if n.Type != htmlnode.ElementNode {
-			continue
-		}
-		if isBlockAtom(n.DataAtom) {
+		if n.Type == htmlnode.ElementNode && isBlockAtom(n.DataAtom) {
 			flushInline()
 			out.WriteString(c.blockNode(n, listDepth))
 			continue
 		}
-		inlineBuf.WriteString(c.inlineNode(n))
+		c.writeInline(&inlineBuf, n)
 	}
 	flushInline()
 	return out.String()
@@ -229,14 +223,14 @@ func (c *converter) blockNode(n *htmlnode.Node, listDepth int) string {
 		if len(m) == 2 {
 			level = int(m[1][0] - '0')
 		}
-		title := strings.TrimSpace(c.inlineChildren(n))
+		title := c.paragraphText(c.inlineChildren(n))
 		if title == "" {
 			return ""
 		}
 		c.sawRich = true
 		return strings.Repeat("#", level) + " " + title + "\n\n"
 	case atom.P:
-		text := strings.TrimSpace(c.inlineChildren(n))
+		text := c.paragraphText(c.inlineChildren(n))
 		if text == "" {
 			return ""
 		}
@@ -271,7 +265,7 @@ func (c *converter) blockNode(n *htmlnode.Node, listDepth int) string {
 	case atom.Div, atom.Section, atom.Article, atom.Main, atom.Header, atom.Footer, atom.Figure, atom.Figcaption:
 		return c.blocks(n, listDepth)
 	default:
-		text := strings.TrimSpace(c.inlineChildren(n))
+		text := c.paragraphText(c.inlineChildren(n))
 		if text == "" {
 			return ""
 		}
@@ -296,7 +290,7 @@ func (c *converter) renderList(list *htmlnode.Node, depth int) string {
 		if taskPrefix, hasTask := liTaskPrefix(item); hasTask {
 			marker = "- " + taskPrefix
 		}
-		var inlineParts strings.Builder
+		var inlineParts bytes.Buffer
 		var nested strings.Builder
 		for ch := item.FirstChild; ch != nil; ch = ch.NextSibling {
 			if ch.Type == htmlnode.ElementNode && (ch.DataAtom == atom.Ul || ch.DataAtom == atom.Ol) {
@@ -304,10 +298,10 @@ func (c *converter) renderList(list *htmlnode.Node, depth int) string {
 			} else if ch.Type == htmlnode.ElementNode && ch.DataAtom == atom.Input && attr(ch, "type") == "checkbox" {
 				continue
 			} else {
-				inlineParts.WriteString(c.inlineNode(ch))
+				c.writeInline(&inlineParts, ch)
 			}
 		}
-		text := strings.TrimSpace(inlineParts.String())
+		text := c.paragraphText(inlineParts.String())
 		if text != "" {
 			out.WriteString(indent + marker + text + "\n")
 		} else if nested.Len() > 0 {
@@ -384,10 +378,25 @@ func (c *converter) text(value string) string {
 
 var clipboardDestination = strings.NewReplacer("(", "%28", ")", "%29", " ", "%20", "\\", "%5C", "<", "%3C", ">", "%3E", "|", "%7C")
 
+var clipboardBlockMarker = regexp.MustCompile(`(?m)^ *(?:[0-9]{1,9}[.)](?: |$)|[#>+-])`)
+
+// Word and browsers may split a list marker, or a version number, across
+// multiple spans. Only the completed visible line tells them apart.
+func (c *converter) paragraphText(value string) string {
+	value = strings.TrimSpace(value)
+	if !c.explicit {
+		return value
+	}
+	return clipboardBlockMarker.ReplaceAllStringFunc(value, func(prefix string) string {
+		at := len(strings.TrimRight(prefix, " ")) - 1
+		return prefix[:at] + "\\" + prefix[at:]
+	})
+}
+
 var clipboardEscapes = strings.NewReplacer(
-	"&", "&amp;", "<", "&lt;", ">", "&gt;", "\\", "\\\\", "*", "\\*", "_", "\\_",
-	"[", "\\[", "]", "\\]", "`", "\\`", "~", "\\~", "$", "\\$", "^", "\\^", "=", "\\=",
-	"#", "\\#", "-", "\\-", "+", "\\+", ".", "\\.", ")", "\\)", "|", "\\|", "!", "\\!",
+	"&", "&amp;", "<", "&lt;", "\\", "\\\\", "*", "\\*", "_", "\\_",
+	"![", "\\!\\[", "[", "\\[", "]", "\\]", "`", "\\`", "~", "\\~", "$", "\\$", "^", "\\^",
+	"==", "\\=\\=", "|", "\\|",
 )
 
 // Keep spaces outside emphasis delimiters, including whitespace between
@@ -403,11 +412,31 @@ func (c *converter) styledText(value, open, close string) string {
 }
 
 func (c *converter) inlineChildren(parent *htmlnode.Node) string {
-	var out strings.Builder
+	var out bytes.Buffer
 	for ch := parent.FirstChild; ch != nil; ch = ch.NextSibling {
-		out.WriteString(c.inlineNode(ch))
+		c.writeInline(&out, ch)
 	}
 	return out.String()
+}
+
+func (c *converter) writeInline(out *bytes.Buffer, n *htmlnode.Node) {
+	value := c.inlineNode(n)
+	if c.explicit && out.Len() > 0 && value != "" {
+		// A literal ! followed by a generated link would turn it into an
+		// image. Separate literal equals signs split between sibling spans.
+		prev := out.Bytes()
+		last := prev[len(prev)-1]
+		splitEquals := last == '=' && value[0] == '='
+		if last == '!' && value[0] == '[' || splitEquals && !bytes.HasSuffix(prev, []byte("==")) && !bytes.HasSuffix(prev, []byte("\\=")) {
+			out.Truncate(out.Len() - 1)
+			out.WriteByte('\\')
+			out.WriteByte(last)
+		}
+		if splitEquals && !strings.HasPrefix(value, "==") {
+			out.WriteByte('\\')
+		}
+	}
+	out.WriteString(value)
 }
 
 func (c *converter) inlineNode(n *htmlnode.Node) string {
@@ -501,6 +530,9 @@ func (c *converter) inlineNode(n *htmlnode.Node) string {
 		return label
 	case atom.Img:
 		src := strings.TrimSpace(attr(n, "src"))
+		if strings.HasPrefix(src, ".\\") {
+			src = strings.ReplaceAll(src, "\\", "/")
+		}
 		alt := strings.TrimSpace(attr(n, "alt"))
 		if c.explicit || !c.preserveImageURLs && (strings.HasPrefix(src, "//") || strings.Contains(src, ":")) {
 			return c.text(alt)
@@ -511,7 +543,7 @@ func (c *converter) inlineNode(n *htmlnode.Node) string {
 		c.sawRich = true
 		return "![" + escapeBracketText(alt) + "](" + clipboardDestination.Replace(src) + ")"
 	case atom.P, atom.Div:
-		inner := strings.TrimSpace(c.inlineChildren(n))
+		inner := c.paragraphText(c.inlineChildren(n))
 		if inner == "" {
 			return ""
 		}

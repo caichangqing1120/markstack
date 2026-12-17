@@ -66,3 +66,53 @@ func TestExperiencePasteTextCannotCreateMarkdown(t *testing.T) {
 		}
 	}
 }
+
+func TestExperiencePasteKeepsLiteralVersionAndPunctuation(t *testing.T) {
+	for _, match := range []bool{false, true} {
+		for _, value := range []string{"版本 1.2.3-beta", "C# e-mail 很好!", "1.2", "C++", "x = y", "1)2", "2 > 1"} {
+			got, ok := ConvertForPaste("<p>"+value+"</p>", match)
+			if !ok || got != value {
+				t.Errorf("paste %q = %q", value, got)
+			}
+		}
+		for _, value := range []string{"# 标题", "- 列表", "1. 列表", "2) 列表", "> 引用", "==重点=="} {
+			got, ok := ConvertForPaste("<p>正文<br>"+value+"</p>", match)
+			if !ok || strings.HasSuffix(got, "\n"+value) {
+				t.Errorf("line after break became Markdown: %q", got)
+			}
+		}
+	}
+}
+
+func TestExperiencePasteCombinesAdjacentTextNodesBeforeEscaping(t *testing.T) {
+	for _, match := range []bool{false, true} {
+		for _, tc := range []struct{ html, want string }{
+			{"<span>1</span><span>. 原文</span>", "1\\. 原文"},
+			{"<span>1.</span><span>23</span>", "1.23"},
+			{"<span>e</span><span>-mail</span>", "e-mail"},
+			{"<span>C</span><span>#</span>", "C#"},
+			{"<span>=</span><span>=重点=</span><span>=</span>", "\\=\\=重点\\=\\="},
+			{"!<a href='https://example.org'>链接</a>", "\\![链接](https://example.org)"},
+		} {
+			got, ok := ConvertForPaste("<p>"+tc.html+"</p>", match)
+			if !ok || got != tc.want {
+				t.Errorf("paste %q = %q want %q", tc.html, got, tc.want)
+			}
+		}
+	}
+}
+
+func TestExperiencePasteImageSourceSchemes(t *testing.T) {
+	for _, convert := range []func(string) (string, bool){Convert, ConvertAutomaticPaste} {
+		for _, src := range []string{"javascript:alert(1)", "data:image/png;base64,abc", "file:///private/image.png", "JAVASCRIPT:alert(1)"} {
+			got, _ := convert("<p><b>标题</b><img alt='图片' src='" + src + "'></p>")
+			if got != "**标题**图片" {
+				t.Errorf("unsafe image %q became %q", src, got)
+			}
+		}
+		got, ok := convert("<img src='.\\.imgs\\文 字.png' alt='例图'>")
+		if !ok || got != "![例图](./.imgs/文%20字.png)" {
+			t.Errorf("relative Windows path %q", got)
+		}
+	}
+}

@@ -271,7 +271,9 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 			rich.linkTail.continueSourceEnd = 0
 		}
 	}
-	if event.Kind == app.TextSetSelection && (!rich.caretState.fromPointer || event.Selection.Start != rich.caretState.exitCaret || event.Selection.End != rich.caretState.exitCaret) {
+	// A platform may echo a collapsed selection when an IME gains focus.
+	// Its visible offset cannot distinguish the two sides of a closing marker.
+	if event.Kind == app.TextSetSelection && (event.Selection.Start != rich.caretState.exitCaret || event.Selection.End != rich.caretState.exitCaret) {
 		rich.caretState.inlineExit = 0
 	}
 	if event.Kind != app.TextSetSelection || !rich.caretState.fromPointer || rich.caretByte < 0 || rich.caretByte > len(value) ||

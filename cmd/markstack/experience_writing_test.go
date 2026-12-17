@@ -77,6 +77,41 @@ func TestExperienceProofreadingProtectsOnlyTechnicalRanges(t *testing.T) {
 	}
 }
 
+func TestExperienceProofreadingTagLikeTextAndUnclosedHTML(t *testing.T) {
+	for _, fragment := range []string{
+		"`<div>` <span>错词</span>", "List<T> <span>错词</span>",
+		"<https://example.invalid> <span>错词</span>", "$<div>$ <span>错词</span>",
+		"<span title='错词'>", "<em title='错词'></b>", "<span>`</span>` 错词</span>",
+	} {
+		source := "前文 " + fragment + " 错词 中文Go"
+		got := writingFindings(source, []writingTerm{{"错词", "正词"}})
+		if len(got) != 1 || got[0].start != strings.LastIndex(source, "错词") {
+			t.Errorf("source %q findings=%+v", source, got)
+		}
+		if lint := lintWritingProse(source); !strings.HasSuffix(lint.FixedText, "错词 中文 Go") {
+			t.Errorf("missing spacing after %q: %q", fragment, lint.FixedText)
+		}
+	}
+}
+
+func TestExperienceProofreadingApplyBeforeLocate(t *testing.T) {
+	state, d, _, _ := renderedSourceCollisionFixture(t, "开头,示例\n", false, 1000)
+	clickID(t, d, renderedRows.At(0))
+	state.message = ""
+	runWritingProof(state, true)
+	if state.message != "" || state.session.Current().Text() != "开头,示例\r\n" {
+		t.Fatalf("missing suggestion: %q %q", state.session.Current().Text(), state.message)
+	}
+}
+
+func TestExperienceProofreadingTableHTMLIsCellLocal(t *testing.T) {
+	source := "| 文本 | 文本 |\n|---|---|\n| <span>错词 | 错词</span> |\n| <span>错词</span> | `<div>` 错词 |\n"
+	got := writingFindings(source, []writingTerm{{"错词", "正词"}})
+	if len(got) != 3 || got[0].start != strings.Index(source, "错词") || got[2].start != strings.LastIndex(source, "错词") {
+		t.Fatalf("table ranges %+v", got)
+	}
+}
+
 func TestExperienceProofreadingTypographyAcrossStylesAndTables(t *testing.T) {
 	for _, tc := range []struct{ source, want string }{
 		{"中文**Go**语言", "中文 **Go** 语言"},

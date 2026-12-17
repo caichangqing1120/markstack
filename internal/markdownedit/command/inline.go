@@ -295,6 +295,15 @@ func changeInlineSingle(src []byte, sel Selection, target inlineStyle, set bool,
 			}
 		}
 	}
+	// Keep an existing italic wrapper intact when only part becomes bold.
+	// Underscores cannot open or close between adjacent Chinese letters.
+	if target.kind == "strong" && len(runs) > 1 {
+		for _, in := range spans {
+			if in.Kind == "emphasis" && in.Content.Start <= a && b <= in.Content.End {
+				outerKinds["emphasis"] = true
+			}
+		}
+	}
 	for i := range runs {
 		r := &runs[i]
 		if target.kind != "link" && color == nil {
@@ -304,10 +313,7 @@ func changeInlineSingle(src []byte, sel Selection, target inlineStyle, set bool,
 				}
 			}
 		}
-		// A whole italic run can share a triple-star delimiter with bold.
-		// Splitting it needs distinct delimiters, but **_word_** between
-		// adjacent letters fails CommonMark's punctuation flanking rules.
-		if target.kind == "strong" && len(runs) > 1 {
+		if target.kind == "strong" && len(runs) > 1 && !outerKinds["emphasis"] {
 			for j := range r.styles {
 				if r.styles[j].kind == "emphasis" {
 					r.styles[j].open = "_"

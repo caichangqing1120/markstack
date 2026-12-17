@@ -321,20 +321,17 @@ func restoreLongDocument(s *model) {
 	h := &s.navHistory
 	h.collectClosed(s)
 	view := syncLongDocument(s)
-	if view == nil || view.position.Mode == "" {
+	if view == nil || !view.restoreCaret || view.position.Mode == "" {
 		return
 	}
 	pos := &view.position
 	// Reopening a document restores its saved mode. Switching between live
 	// tabs follows the window's current Markdown mode.
-	if mode := slices.Index(longDocumentModes[:], pos.Mode); view.restoreCaret && mode >= 0 {
+	if mode := slices.Index(longDocumentModes[:], pos.Mode); mode >= 0 {
 		s.mode = viewMode(mode)
 	}
 	s.previewScroll = pos.PreviewScroll
 	view.restoreScroll = pos.SourceScroll > 0
-	if !view.restoreCaret {
-		return
-	}
 	view.restoreCaret = false
 	if view.restoreAnchor {
 		if s.mode == editMode || s.mode == splitMode {

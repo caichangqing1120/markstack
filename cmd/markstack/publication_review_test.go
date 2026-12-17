@@ -49,6 +49,45 @@ func TestPublicationNavigatesPastListsAndMetadata(t *testing.T) {
 	}
 }
 
+func TestPublicationPDFSourceAfterCachedImage(t *testing.T) {
+	s, driver := testDriver(t)
+	defer s.shutdownBackground()
+	s.mode = editMode
+	const source = "---\r\ntitle: Draft\r\n---\r\n\r\n![图](https://example.org/preview.png)\r\n\r\n正文定位。\r\n"
+	doc := s.session.Current()
+	doc.Replace(source)
+	p := &s.panels.publication
+	p.options = defaultPublicationSettings(s.preferences)
+	req, err := newPublicationRequest(s, p.options, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := imagePNG(t, 12, 6)
+	req.cached = func(string) ([]byte, error) { return data, nil }
+	p.open = true
+	p.start(s, req)
+	pumpAIUntil(t, driver, func() bool { return p.scan.ready == nil })
+	if p.err != nil {
+		t.Fatal(p.err)
+	}
+	for i, page := range p.result.proof.Pages {
+		for j, item := range page {
+			if !strings.Contains(item.Text, "正文") {
+				continue
+			}
+			if item.Block <= 0 || item.Block > len(p.result.starts) {
+				t.Fatalf("lost cached image anchors %v", p.result.starts)
+			}
+			clickID(t, driver, publicationBlocks.At(i*300001+j))
+			if p.open || doc.Editor.ByteOffset(doc.Editor.Caret()) != strings.Index(source, "正文") || doc.Text() != source {
+				t.Fatalf("wrong paragraph offset %d", doc.Editor.ByteOffset(doc.Editor.Caret()))
+			}
+			return
+		}
+	}
+	t.Fatal("missing body in proof")
+}
+
 func TestPublicationUploadSurvivesRefresh(t *testing.T) {
 	s, driver := testDriver(t)
 	defer s.shutdownBackground()

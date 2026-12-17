@@ -141,7 +141,7 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	if note == "" && p.options.Target == publication.HTML {
 		note = local("原生阅读预览，浏览器呈现完整 CSS", "Reading preview. Full CSS is applied in a browser.")
 	}
-	if note == "" && !p.request.rich {
+	if note == "" && !p.request.rich && p.request.offset >= 0 && len(p.result.starts) != 0 {
 		note = local("点击正文返回编辑", "Click text to return to the editor")
 	}
 	if p.err != nil {
@@ -300,7 +300,8 @@ func (p *publicationPanel) paintIssues(s *model, c *gfx.Canvas, pal colors) {
 			if image {
 				action = s.local("图片", "Images")
 			}
-			paintStyledButton(c, publicationFix.At(i), action, "", gfx.Icon{}, ui.Rect{X: row.Right() - 58, Y: y + 3, Width: 58, Height: 26}, btnSecondary, false, !image && (p.request.offset < 0 || s.mode == readMode || p.err != nil || p.selection), pal, func() {
+			disabled := p.request.offset < 0 || !image && (s.mode == readMode || p.err != nil || p.selection)
+			paintStyledButton(c, publicationFix.At(i), action, "", gfx.Icon{}, ui.Rect{X: row.Right() - 58, Y: y + 3, Width: 58, Height: 26}, btnSecondary, false, disabled, pal, func() {
 				if image {
 					offset := issue.Start + p.request.offset
 					p.close(s, true)
@@ -328,6 +329,9 @@ func (p *publicationPanel) paintIssues(s *model, c *gfx.Canvas, pal colors) {
 		}
 		c.Rounded(ui.Rect{X: row.X + 3, Y: y + 14, Width: 5, Height: 5}, 2.5, ink)
 		c.Label(ellipsize(c, name, row.Width-18, pal.textSize(11.5)), ui.Rect{X: row.X + 13, Y: y, Width: row.Width - 16, Height: row.Height}, gfx.TextStyle{Size: pal.textSize(11.5), Color: ink})
+		if issue.Start < 0 || p.request.offset < 0 || p.request.rich {
+			continue
+		}
 		c.HitWithOptions(id, row, name, gfx.HitOptions{Role: gfx.RoleButton, Hint: name})
 		if c.Clicked(id) {
 			p.jump(s, issue.Start)

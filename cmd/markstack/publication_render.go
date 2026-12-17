@@ -249,8 +249,10 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 			render = exportpdf.RenderRichHTMLWithOptions
 		}
 		out.data, err = render(src, load, font, opts)
-		if err == nil && string(src) == r.source {
-			out.starts = out.proof.Starts
+		if err == nil {
+			if string(expanded) == r.source && !r.rich {
+				out.starts = proofSourceOffsets(out.proof.Starts, src, r.source)
+			}
 			out.pageFindings(r.source)
 			out.glyphFindings(ctx, r.source, font, opts.SerifFont)
 		}
@@ -371,6 +373,39 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		}
 	}
 	return out, nil
+}
+
+// Image aliases replace destinations inside a line. Walk both versions once
+// and translate only verified line starts. Includes and citations are handled
+// by the caller because they may insert whole paragraphs.
+func proofSourceOffsets(starts []int, prepared []byte, source string) []int {
+	if string(prepared) == source {
+		return starts
+	}
+	if bytes.Count(prepared, []byte{'\n'}) != strings.Count(source, "\n") {
+		return nil
+	}
+	mapped := slices.Clone(starts)
+	rendered, raw := 0, 0
+	for i, pos := range starts {
+		if pos < 0 {
+			continue
+		}
+		if pos < rendered || pos >= len(prepared) {
+			return nil
+		}
+		for rendered < pos {
+			a := bytes.IndexByte(prepared[rendered:pos], '\n')
+			b := strings.IndexByte(source[raw:], '\n')
+			if a < 0 || b < 0 {
+				return nil
+			}
+			rendered += a + 1
+			raw += b + 1
+		}
+		mapped[i] = raw
+	}
+	return mapped
 }
 
 func (out *publicationResult) pageFindings(source string) {

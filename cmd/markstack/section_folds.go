@@ -4,9 +4,11 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -20,6 +22,45 @@ var (
 
 type sectionSpan struct {
 	heading, body, end int
+}
+
+// Expired journals cannot rebase byte positions. Keep only headings with one
+// identical title and level on each side, even when sections were reordered.
+func matchSectionFolds(before, after string, folded []int) []int {
+	if len(folded) == 0 {
+		return nil
+	}
+	type key struct {
+		title string
+		level int
+	}
+	index := func(value string) map[key]int {
+		positions := map[key]int{}
+		for _, entry := range outlineOf(value) {
+			if entry.Title == "" {
+				continue
+			}
+			id := key{entry.Title, entry.Level}
+			if _, seen := positions[id]; seen {
+				positions[id] = -1
+			} else {
+				positions[id] = entry.start
+			}
+		}
+		return positions
+	}
+	old, next := index(before), index(after)
+	var result []int
+	for id, start := range old {
+		if _, fold := slices.BinarySearch(folded, start); !fold {
+			continue
+		}
+		if at, ok := next[id]; ok && at >= 0 {
+			result = append(result, at)
+		}
+	}
+	slices.Sort(result)
+	return result
 }
 
 func (panel *outlinePanel) section(index int) sectionSpan {
@@ -93,6 +134,31 @@ func selectedLongRange(s *model) (int, int) {
 	return doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
 }
 
+// Flush a projection draft before using a displayed source coordinate. A
+// coordinate inside replaced text is no longer a reliable navigation target.
+func prepareLongJump(s *model, offset int) (int, bool) {
+	d := s.session.Current()
+	if d == nil || d.Kind != workspace.MarkdownKind || d.ReadOnly() || !s.pendingCompositionFocus().IsZero() || !validViewOffset(d.Editor.CommittedString(), offset) {
+		return 0, false
+	}
+	revision := d.Editor.TrackEdits()
+	if !s.prepareDocumentNavigation() || s.session.Current() != d {
+		return 0, false
+	}
+	edits, _, ok := d.Editor.EditsSince(revision, nil)
+	if !ok {
+		return 0, false
+	}
+	for _, edit := range edits {
+		if offset >= edit.Start+edit.Removed {
+			offset += edit.Inserted - edit.Removed
+		} else if offset > edit.Start {
+			return 0, false
+		}
+	}
+	return offset, validViewOffset(d.Editor.CommittedString(), offset)
+}
+
 // Folding affects presentation only. Move a selection inside the hidden
 // section to the heading before accepting any further native text operation.
 func toggleSectionFold(s *model, index int) bool {
@@ -100,13 +166,22 @@ func toggleSectionFold(s *model, index int) bool {
 	if d == nil || d.ReadOnly() || d.Kind != workspace.MarkdownKind || !s.pendingCompositionFocus().IsZero() || s.gutter.dragging {
 		return false
 	}
-	source := d.Editor.CommittedString()
-	if !s.prepareDocumentNavigation() || source != d.Editor.CommittedString() {
+	panel := &s.outlinePanel
+	panel.index(d.ID, d.Editor.CommittedString())
+	if index < 0 || index >= len(panel.entries) {
 		return false
 	}
+	target, ok := prepareLongJump(s, panel.entries[index].start)
+	if !ok {
+		return false
+	}
+	source := d.Editor.CommittedString()
 	v := syncLongDocument(s)
-	panel := &s.outlinePanel
 	panel.index(d.ID, source)
+	index = sort.Search(len(panel.entries), func(i int) bool { return panel.entries[i].start >= target })
+	if index >= len(panel.entries) || panel.entries[index].start != target {
+		return false
+	}
 	span := panel.section(index)
 	if span.end <= span.body || strings.TrimSpace(source[span.body:span.end]) == "" {
 		return false
@@ -160,14 +235,11 @@ func expandSectionRange(s *model, a, b int) bool {
 }
 
 func revealExperienceOffset(s *model, offset int) bool {
+	offset, ok := prepareLongJump(s, offset)
+	if !ok {
+		return false
+	}
 	d := s.session.Current()
-	if d == nil || d.Kind != workspace.MarkdownKind || d.ReadOnly() || !s.pendingCompositionFocus().IsZero() {
-		return false
-	}
-	source := d.Editor.CommittedString()
-	if !validViewOffset(source, offset) || !s.prepareDocumentNavigation() || d.Editor.CommittedString() != source {
-		return false
-	}
 	s.recordNavPoint()
 	expandSectionRange(s, offset, offset)
 	caret := d.Editor.RuneIndex(offset)
@@ -185,8 +257,42 @@ func revealExperienceOffset(s *model, offset int) bool {
 	return s.focusMarkdownSource(offset, offset, s.mode == renderedMode)
 }
 
+// The editor records a local snapshot only after checking that the block
+// structure survived the edit. A paragraph change can shift later heading
+// offsets but cannot rename a heading or alter the outline hierarchy.
+func shiftParagraphOutline(s *model, v *longDocument) {
+	panel := &s.outlinePanel
+	snap := s.rich.commandSnapshot
+	if panel.source == v.source || s.mode != renderedMode || !s.rich.active || snap == nil || !snap.Local ||
+		s.rich.documentID != panel.documentID || s.preview.source != panel.source || !bytesEqualString(snap.Source, v.source) ||
+		len(panel.source)+snap.LocalDelta != len(v.source) {
+		return
+	}
+	idx := snap.LocalBlockIndex
+	if idx < 0 || idx >= len(snap.Blocks) || idx >= len(s.preview.sourceBlocks) {
+		return
+	}
+	oldBlock, newBlock := s.preview.sourceBlocks[idx], snap.Blocks[idx]
+	if oldBlock.Kind != markdownedit.Paragraph || newBlock.Kind != oldBlock.Kind || oldBlock.Start != newBlock.Start || oldBlock.End+snap.LocalDelta != newBlock.End {
+		return
+	}
+	runes := utf8.RuneCountInString(newBlock.Visible) - utf8.RuneCountInString(oldBlock.Visible)
+	for i := range panel.entries {
+		if panel.entries[i].start >= oldBlock.End {
+			panel.entries[i].start += snap.LocalDelta
+			panel.entries[i].Rune += runes
+			panel.headingEnds[i] += snap.LocalDelta
+		}
+	}
+	panel.source = v.source
+	panel.peek = sectionPreview{}
+}
+
 func prepareDocumentFolds(s *model) {
 	v := syncLongDocument(s)
+	if v != nil {
+		shiftParagraphOutline(s, v)
+	}
 	if v == nil || len(v.position.Folded) == 0 {
 		s.preview.folds = nil
 		return
@@ -206,9 +312,12 @@ func prepareDocumentFolds(s *model) {
 }
 
 func applySourceFolds(s *model, snapshot *components.CodeEditorSnapshot) {
-	if len(s.preview.folds) == 0 || s.session.Current().Composing() {
+	if len(s.preview.folds) == 0 {
 		return
 	}
+	// Both the fold anchors and the line map use committed bytes. Native
+	// preedit changes only the displayed string until the IME commits.
+	s.stats.updateSummary(s.session.Current().Editor.CommittedString())
 	last := -1
 	for _, span := range s.preview.folds {
 		header := s.stats.lineAt(span.body - 1)

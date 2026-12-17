@@ -239,8 +239,10 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 	}
 	if view := state.navHistory.views[current]; view != nil && view.restoreScroll {
 		view.restoreScroll = false
-		state.source.SetScrollY(view.position.SourceScroll)
-		canvas.RequestFrame()
+		if state.pendingSourceAnchor < 0 && snapshot.SelectionStart == snapshot.SelectionEnd && snapshot.Caret == view.position.Offset {
+			state.source.SetScrollY(view.position.SourceScroll)
+			canvas.RequestFrame()
+		}
 	}
 	if maxScroll := state.source.MaxScrollY(); maxScroll > 0 {
 		height := max(0, bounds.Height-16)
@@ -393,7 +395,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		key.codeBlockLines = activeCodeBlockVisualLines(canvas, theme, codeVal, width, state.codeSize(), state.codeFace(), state.codeTabSize(), wrap, lineNumbers)
 	}
 	if !cacheable || state.preview.layoutKey != key || state.media.markdownBlocks == nil {
-		if !composing && len(state.preview.folds) == 0 && state.tryApplyLocalPreviewPatch(canvas, current, source, width, readingSize, bodyLineHeight, key) {
+		if !composing && state.tryApplyLocalPreviewPatch(canvas, current, source, width, readingSize, bodyLineHeight, key) {
 			state.preview.layoutKey = key
 		} else {
 			tProj := perfTraceStart()

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
@@ -13,12 +14,12 @@ import (
 	"markstack/internal/workspace"
 )
 
-// A window owns its live journals. The session writer receives immutable
-// coordinates only; no editor or source string crosses the writer boundary.
+// A window owns its live journals. Only immutable snapshots reach the writer.
 type longDocument struct {
 	editor        *text.Editor
 	source        string
 	revision      uint64
+	changed       bool
 	position      session.DocumentView
 	restoreScroll bool
 	restoreAnchor bool
@@ -63,7 +64,29 @@ func (v *longDocument) snapshot() session.DocumentView {
 	return result
 }
 
-func headingFingerprint(entries []outlineEntry, offset int) string {
+// A closed view has no live editor from which to derive a fingerprint later.
+func (v *longDocument) closedSnapshot() session.DocumentView {
+	result := v.snapshot()
+	if result.Digest == "" {
+		result.Digest = viewDigest(v.source)
+	}
+	return result
+}
+
+func (history *navHistoryState) titleDigest(title string) string {
+	if history.headingKey == nil {
+		return ""
+	}
+	key := history.headingKey()
+	if len(key) == 0 {
+		return ""
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(title))
+	return hex.EncodeToString(mac.Sum(nil)[:16])
+}
+
+func (history *navHistoryState) headingFingerprint(entries []outlineEntry, offset int) string {
 	idx := sort.Search(len(entries), func(i int) bool { return entries[i].start > offset }) - 1
 	if idx < 0 || entries[idx].Title == "" {
 		return ""
@@ -73,16 +96,16 @@ func headingFingerprint(entries []outlineEntry, offset int) string {
 			return ""
 		}
 	}
-	return viewDigest(entries[idx].Title)
+	return history.titleDigest(entries[idx].Title)
 }
 
-func uniqueHeadingOffset(source, fingerprint string) int {
+func (history *navHistoryState) uniqueHeadingOffset(source, fingerprint string) int {
 	if fingerprint == "" {
 		return 0
 	}
 	matched := -1
 	for _, entry := range outlineOf(source) {
-		if viewDigest(entry.Title) == fingerprint {
+		if history.titleDigest(entry.Title) == fingerprint {
 			if matched >= 0 {
 				return 0
 			}
@@ -98,6 +121,9 @@ func (v *longDocument) trackChanges() {
 	if v.editor == nil {
 		return
 	}
+	if v.revision == v.editor.TrackEdits() {
+		return
+	}
 	if _, marked := v.editor.Composition(); marked {
 		return
 	}
@@ -110,8 +136,7 @@ func (v *longDocument) trackChanges() {
 	v.revision = revision
 	if !ok || len(edits) == 0 {
 		v.position.Edits = nil
-		v.position.Folded = nil
-		v.position.Edits = append(v.position.Edits, v.editor.ByteOffset(v.editor.Caret()))
+		v.position.Folded = matchSectionFolds(v.source, next, v.position.Folded)
 	} else {
 		for _, edit := range edits {
 			stops := v.position.Edits
@@ -153,7 +178,8 @@ func (v *longDocument) trackChanges() {
 		v.position.Edits = unique
 	}
 	v.source = next
-	v.position.Digest = viewDigest(next)
+	v.changed = true
+	v.position.Digest = ""
 	v.position.Heading = ""
 }
 
@@ -170,7 +196,7 @@ func (h *navHistoryState) collectClosed(s *model) {
 	for doc, v := range h.views {
 		if !slices.Contains(s.session.Tabs, doc) {
 			if !doc.Dirty() {
-				h.rememberClosed(doc.Path, v.snapshot())
+				h.rememberClosed(doc.Path, v.closedSnapshot())
 			}
 			delete(h.views, doc)
 		}
@@ -204,7 +230,7 @@ func (h *navHistoryState) bind(d *session.Document) *longDocument {
 	view := &longDocument{editor: d.Editor, source: d.Editor.CommittedString(), revision: d.Editor.TrackEdits()}
 	saved := session.DocumentView{}
 	if prev := h.views[d]; prev != nil {
-		saved = prev.snapshot()
+		saved = prev.closedSnapshot()
 	} else if d.Path != "" {
 		for i, v := range h.closed {
 			if v.Path == d.Path {
@@ -215,11 +241,11 @@ func (h *navHistoryState) bind(d *session.Document) *longDocument {
 		}
 	}
 	h.views[d] = view
-	view.restore(saved)
+	view.restore(saved, h)
 	return view
 }
 
-func (v *longDocument) restore(saved session.DocumentView) {
+func (v *longDocument) restore(saved session.DocumentView, history *navHistoryState) {
 	digest := viewDigest(v.source)
 	if saved.Digest == "" {
 		v.position.Digest = digest
@@ -228,7 +254,7 @@ func (v *longDocument) restore(saved session.DocumentView) {
 	if saved.Digest != digest || !validViewOffset(v.source, saved.Offset) {
 		// A byte coordinate is safe only for the exact source. For an
 		// externally edited document, require one unambiguous heading.
-		offset := uniqueHeadingOffset(v.source, saved.Heading)
+		offset := history.uniqueHeadingOffset(v.source, saved.Heading)
 		saved = session.DocumentView{Mode: saved.Mode, Offset: offset, Digest: digest}
 		v.restoreAnchor = offset > 0
 	}
@@ -267,7 +293,7 @@ func captureLongDocument(s *model, d *session.Document) {
 		}
 	}
 	if panel.documentID == d.ID && panel.source == view.source {
-		pos.Heading = headingFingerprint(panel.entries, pos.Offset)
+		pos.Heading = s.navHistory.headingFingerprint(panel.entries, pos.Offset)
 	}
 }
 

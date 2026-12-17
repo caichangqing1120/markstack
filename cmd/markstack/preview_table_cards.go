@@ -482,7 +482,10 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 		(nb.Kind == markdownedit.ListItem && rb.Kind == markdown.Item)) {
 		return false
 	}
-	if state.preview.displayMath[ri] || markdownCard(rb) || state.preview.blocks[ri].lazyPending {
+	if state.preview.displayMath[ri] || markdownCard(rb) || state.preview.blocks[ri].lazyPending || state.preview.blocks[ri].folded {
+		return false
+	}
+	if len(state.preview.folds) > 0 && rb.Kind == markdown.Heading {
 		return false
 	}
 	spans := state.parsed.Spans(rb)

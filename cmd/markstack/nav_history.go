@@ -15,10 +15,11 @@ type navPoint struct {
 }
 
 type navHistoryState struct {
-	entries []navPoint
-	index   int // points to the next push slot (== len when not stepped back)
-	views   map[*session.Document]*longDocument
-	closed  []session.ClosedView
+	entries    []navPoint
+	index      int // points to the next push slot (== len when not stepped back)
+	views      map[*session.Document]*longDocument
+	closed     []session.ClosedView
+	headingKey func() []byte
 }
 
 func (state *model) captureNavPoint() (navPoint, bool) {

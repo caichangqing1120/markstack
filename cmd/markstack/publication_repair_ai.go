@@ -25,6 +25,7 @@ type repairPromptItem struct {
 	LinesOnPage int      `json:"linesOnPage,omitempty"`
 	LinesOnNext int      `json:"linesOnNextPage,omitempty"`
 	Codepoint   string   `json:"codepoint,omitempty"`
+	DiagramPt   float64  `json:"diagramPt,omitempty"`
 	Actions     []string `json:"actions"`
 }
 
@@ -57,6 +58,8 @@ func (review *publicationRepair) requestPlan(s *model, p *publicationPanel) {
 	for i, change := range changes {
 		item := repairPromptItem{ID: i + 1, Kind: change.issue.Kind, Count: change.count, Page: change.issue.Page, Actions: change.actions()}
 		switch item.Kind {
+		case "diagram-text":
+			item.DiagramPt = change.issue.DiagramPt
 		case "wide-code":
 			item.LongestLine = lengths[change.issue.Block]
 		case "orphan-line":
@@ -73,7 +76,7 @@ func (review *publicationRepair) requestPlan(s *model, p *publicationPanel) {
 			return nil, err
 		}
 		req := aiclient.ChatRequest{
-			SystemPrompt: `Choose a conservative publication layout plan. Reply only with a JSON array of objects {"id":1,"action":"..."}. Return each id exactly once, using one of its allowed actions or "skip" if unsafe. wrap72, wrap88 and wrap96 are soft code column limits. Prefer readable balanced lines and avoid unnecessary page breaks. balance keeps pairs of lines together, next moves the block to a fresh page, label spells out a keyboard symbol and dedupe removes the repeated punctuation mark. Do not output source text, explanations, or tools.`,
+			SystemPrompt: `Choose a conservative publication layout plan. Reply only with a JSON array of objects {"id":1,"action":"..."}. Return each id exactly once, using one of its allowed actions or "skip" if unsafe. wrap72, wrap88 and wrap96 are soft code column limits. compact-flow tries a vertical layout for a flowchart with text below 8 points. Prefer readable balanced lines and avoid unnecessary page breaks. balance keeps pairs of lines together, next moves the block to a fresh page, label spells out a keyboard symbol and dedupe removes the repeated punctuation mark. Do not output source text, explanations, or tools.`,
 			Prompt:       string(target) + "\n" + string(input), MaxTokens: min(8192, 512+len(items)*24),
 		}
 		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)

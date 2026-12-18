@@ -53,6 +53,9 @@ func pdfSourceBlocks(root ast.Node, source, body []byte, prefix int) []PDFBlock 
 			continue
 		}
 		pos := pdfBlockPosition(node)
+		if fence, ok := node.(*ast.FencedCodeBlock); ok && fence.Info != nil && bytes.EqualFold(fence.Language(source), []byte("mermaid")) {
+			pos = fence.Info.Segment.Start
+		}
 		if pos >= srcLine && pos < len(source) {
 			for {
 				newline := bytes.IndexByte(source[srcLine:pos], '\n')

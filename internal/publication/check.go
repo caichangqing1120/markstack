@@ -46,6 +46,7 @@ type Issue struct {
 	Severity         Severity
 	Start, End, Line int
 	Page, Block      int // One-based proof coordinates. Zero means no corresponding PDF location.
+	DiagramPt        float64
 	CheckedStart     int // Original byte offset in the checked projection, before navigation mapping.
 	ZH, EN           string
 	Number           int  // Optional page number or Unicode code point in a localized message.

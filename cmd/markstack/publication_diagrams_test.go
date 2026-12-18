@@ -1,0 +1,155 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"markstack/internal/publication"
+	"markstack/internal/vectorrender"
+)
+
+func publicationFlowchart(direction string, nodes int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "~~~mermaid\nflowchart %s\n", direction)
+	for i := 1; i < nodes; i++ {
+		fmt.Fprintf(&b, "Node%d --> Node%d\n", i-1, i)
+	}
+	b.WriteString("~~~\n\n")
+	return b.String()
+}
+
+func TestPublicationDiagramReadabilityAndRepair(t *testing.T) {
+	s, _ := testDriver(t)
+	defer s.shutdownBackground()
+	s.preferences.HidePDFTOC = true
+	doc := s.session.Current()
+	src := "# 图示\r\n\r\n" + strings.ReplaceAll(publicationFlowchart("LR", 13)+publicationFlowchart("TB", 2)+"$$\nx^{2^3}\n$$\n", "\n", "\r\n")
+	doc.Replace(src)
+	r, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := r.render(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var issues []publication.Issue
+	for _, issue := range before.issues {
+		if issue.Kind == "diagram-text" {
+			issues = append(issues, issue)
+		}
+	}
+	if len(issues) != 1 || issues[0].Page < 1 || issues[0].Line != 3 || issues[0].Block != 2 {
+		t.Fatalf("expected only a wide diagram at line 3, got %+v", before.issues)
+	}
+	panel := publicationPanel{request: r, result: before}
+	choices := panel.repairChoices(s)
+	if len(choices) != 1 || choices[0].mode != "compact-flow" {
+		t.Fatal("no compact layout", choices)
+	}
+	trial, err := renderRepairTrial(t.Context(), r, choices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if trial.pending(choices[0]) || trial.source != src || doc.Text() != src || len(trial.patches) > 0 || len(trial.result.issues) != 0 {
+		t.Fatalf("bad reflow: %+v", trial.result.issues)
+	}
+	measure := func(result publicationResult) (float64, []string) {
+		minPt := 100.0
+		var labels []string
+		for _, page := range result.proof.Pages {
+			for _, item := range page {
+				if item.Block != 2 || item.Scene == nil {
+					continue
+				}
+				for _, op := range item.Scene.Ops {
+					if op.Kind == vectorrender.Text {
+						labels = append(labels, op.Text)
+						minPt = min(minPt, op.Size*item.W/item.Scene.Width*72/25.4)
+					}
+				}
+			}
+		}
+		return minPt, labels
+	}
+	small, original := measure(before)
+	large, after := measure(trial.result)
+	if small >= 5 || large < 8 || len(original) != 13 || strings.Join(original, ",") != strings.Join(after, ",") {
+		t.Fatalf("%.2f→%.2f %v %v", small, large, original, after)
+	}
+	t.Logf("PDF minimum text %.2f → %.2f pt, %d labels", small, large, len(after))
+	choices[0].selected = false
+	skipped, err := renderRepairTrial(t.Context(), r, choices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pt, _ := measure(skipped.result); pt != small {
+		t.Error("deselected graph changed")
+	}
+}
+
+func TestPublicationDiagramRejectsUnreadableTrial(t *testing.T) {
+	s, _ := testDriver(t)
+	defer s.shutdownBackground()
+	s.preferences.HidePDFTOC = true
+	src := publicationFlowchart("RL", 43) + "~~~mermaid\nsequenceDiagram\n" + strings.Repeat("A->>B: message\n", 50) + "~~~\n"
+	s.session.Current().Replace(src)
+	r, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := r.render(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel := publicationPanel{request: r, result: before}
+	choices := panel.repairChoices(s)
+	if len(choices) != 1 || choices[0].issue.Kind != "diagram-text" || len(before.issues) != 2 {
+		t.Fatalf("expected one fix, two warnings. %+v", before.issues)
+	}
+	trial, err := renderRepairTrial(t.Context(), r, choices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !trial.pending(choices[0]) || len(trial.layout.Blocks) != 0 || trial.passes != 2 || trial.source != src {
+		t.Fatal("unreadable layout offered as verified")
+	}
+}
+
+func TestPublicationDiagramApplyAndUndo(t *testing.T) {
+	s, d := testDriver(t)
+	defer s.shutdownBackground()
+	s.preferences.HidePDFTOC = true
+	src := "## 流程\n\n" + publicationFlowchart("RL", 13)
+	doc := s.session.Current()
+	doc.Replace(src)
+	s.mode = editMode
+	openPublication(s)
+	p := &s.panels.publication
+	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
+	if len(p.result.issues) != 1 {
+		t.Fatal(p.result.issues)
+	}
+	orig := p.result.issues[0]
+	clickID(t, d, publicationRepairStart)
+	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
+	review := p.repair
+	if review.effectiveCount() != 1 || review.trial.result.diagrams[orig.Block].pt < 8 {
+		t.Fatal("layout not verified")
+	}
+	before, after := review.excerpts(s, p, review.changes[0], 0, 0)
+	if !strings.Contains(before, "pt") || !strings.Contains(after, "pt") {
+		t.Fatal(before, after)
+	}
+	candidate := string(review.trial.result.data)
+	clickID(t, d, publicationRepairApply)
+	if p.applied == nil || p.repair != nil || candidate != string(p.result.data) || doc.Text() != src {
+		t.Fatal("review result not applied")
+	}
+	p.undoRepairs(s)
+	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
+	if len(p.result.issues) != 1 || p.result.issues[0].DiagramPt != orig.DiagramPt || doc.Text() != src {
+		t.Fatal("did not restore figure")
+	}
+}

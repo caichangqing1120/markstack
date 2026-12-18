@@ -215,7 +215,13 @@ func (graph *diagram) flowLayout(direction string) vectorrender.Scene {
 	layers, ranks := graph.layers()
 	const margin, separation, crossSubgraphSep = 24.0, 28.0, 48.0
 	baseMainGap := 64.0
+	if graph.compactFlow && len(graph.subgraphs) == 0 {
+		baseMainGap = 30
+	}
 	for _, e := range graph.edges {
+		if graph.compactFlow && e.label != "" {
+			baseMainGap = max(baseMainGap, 48)
+		}
 		if horizontal {
 			baseMainGap = max(baseMainGap, graph.measure(e.label, labelSize)+30)
 		}

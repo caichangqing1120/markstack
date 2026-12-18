@@ -2392,5 +2392,11 @@
   "assets.include": "重新選取",
   "assets.apply": "確認修復 · %d",
   "assets.auto": "自動修復圖片",
-  "assets.repair": "修復"
+  "assets.repair": "修復",
+  "publication.diagram.small": "圖表文字偏小",
+  "publication.diagram.threshold": "圖表文字小於 8 點",
+  "publication.diagram.split": "圖表 %s · 建議拆分",
+  "publication.diagram.try": "圖表 %s · 可試排",
+  "publication.diagram.compact": "在 PDF 中垂直緊密排版",
+  "publication.diagram.manual": "試排仍小於 8 點，請拆分圖表或換用更大紙張"
 }

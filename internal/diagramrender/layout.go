@@ -51,6 +51,7 @@ type flowSubgraph struct {
 }
 
 type diagram struct {
+	compactFlow   bool
 	badLabel      bool
 	ids           map[string]int
 	nodes         []node
@@ -90,6 +91,28 @@ type sequenceDiagram struct {
 }
 
 func Layout(source string, measure vectorrender.Measure) (vectorrender.Scene, error) {
+	return layout(source, measure, false)
+}
+
+// IsFlowchart matches the first non-comment line of a parsed diagram.
+func IsFlowchart(source string) bool {
+	for line := range strings.SplitSeq(source, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "%%") {
+			fields := strings.Fields(line)
+			return fields[0] == "graph" || fields[0] == "flowchart"
+		}
+	}
+	return false
+}
+
+// CompactFlowchart changes only the layout, preserving nodes, edges, labels
+// and the direction of progression. The caller checks the final print size.
+func CompactFlowchart(source string, measure vectorrender.Measure) (vectorrender.Scene, error) {
+	return layout(source, measure, true)
+}
+
+func layout(source string, measure vectorrender.Measure, compact bool) (vectorrender.Scene, error) {
 	if len(source) > 65536 || !utf8.ValidString(source) {
 		return vectorrender.Scene{}, &Diagnostic{Line: 1, Reason: "limit"}
 	}
@@ -197,6 +220,14 @@ func Layout(source string, measure vectorrender.Measure) (vectorrender.Scene, er
 		return vectorrender.Scene{}, lines[0].problem("body")
 	}
 	graph.resolveSubgraphEdges()
+	if compact {
+		graph.compactFlow = true
+		if dir == "LR" {
+			dir = "TB"
+		} else if dir == "RL" {
+			dir = "BT"
+		}
+	}
 	return graph.flowLayout(dir), nil
 }
 

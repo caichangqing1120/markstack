@@ -2392,5 +2392,11 @@
   "assets.include": "重新选中",
   "assets.apply": "确认修复 · %d",
   "assets.auto": "自动修复图片",
-  "assets.repair": "修复"
+  "assets.repair": "修复",
+  "publication.diagram.small": "图表文字偏小",
+  "publication.diagram.threshold": "图表文字小于 8 磅",
+  "publication.diagram.split": "图表 %s · 建议拆分",
+  "publication.diagram.try": "图表 %s · 可试排",
+  "publication.diagram.compact": "在 PDF 中纵向紧凑排版",
+  "publication.diagram.manual": "试排仍小于 8 磅，请拆分图表或换用更大纸张"
 }

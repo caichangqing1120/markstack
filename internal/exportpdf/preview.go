@@ -69,6 +69,8 @@ type ProofItem struct {
 	Bold, Italic, Serif bool
 	Ink, Fill           uint32 // RRGGBB, with a nonzero high byte for opaque paint
 	Scene               *vectorrender.Scene
+	DiagramPt           float64 // Smallest label in the final PDF, after fitting.
+	Flowchart           bool
 	Block               int
 	Heading             bool
 	Running             bool

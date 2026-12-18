@@ -148,7 +148,7 @@ func excerptAt(src string, at, end int) string {
 func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change repairChange, oldPage, newPage int) (string, string) {
 	issue := change.issue
 	if !change.selected {
-		if change.pagination() && review.manual[issue.Block] {
+		if change.needsVerification() && review.manual[issue.Block] {
 			return issueTitle(s, issue), s.local("需手动调整（已排除）", "Needs review · Excluded")
 		}
 		if change.added {
@@ -160,12 +160,17 @@ func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change 
 		return issueTitle(s, issue), s.local("超出预览范围，无法确认", "Beyond the preview · Unverified")
 	}
 	if review.trial.pending(change) {
+		if issue.Kind == "diagram-text" {
+			return diagramPoints(issue.DiagramPt), s.local("试排仍小于 8 磅，请拆分图表或换用更大纸张", "Still below 8 pt. Split the diagram or use larger paper.")
+		}
 		if issue.Kind == "orphan-heading" {
 			return issueTitle(s, issue), fmt.Sprintf(s.local("第 %d 页仍无法同页排下，请调整标题或版式", "Page %d still has no room. Adjust the heading or layout."), newPage+1)
 		}
 		return issueTitle(s, issue), fmt.Sprintf(s.local("第 %d 页仍有孤行，请调整段落或版式", "Isolated line on page %d. Adjust the paragraph or layout."), newPage+1)
 	}
 	switch issue.Kind {
+	case "diagram-text":
+		return issueTitle(s, issue) + " · " + diagramPoints(issue.DiagramPt), change.description(s) + " · " + diagramPoints(review.trial.result.diagrams[issue.Block].pt)
 	case "punctuation":
 		start := issue.Start
 		for _, patch := range review.trial.patches {

@@ -369,7 +369,7 @@ func (flow *inlineFlow) drawAt(line []inlineGlyph, x, y, up float64) {
 	for start := 0; start < len(line); {
 		if glyph := line[start]; glyph.vector != nil {
 			gx, textY := pdf.GetXY()
-			flow.printer.drawVector(glyph.vector.scene, gx, baseline-glyph.vector.scene.Baseline*glyph.scale, glyph.scale)
+			flow.printer.drawVector(glyph.vector, gx, baseline-glyph.vector.scene.Baseline*glyph.scale, glyph.scale)
 			pdf.SetXY(gx+glyph.width, textY)
 			start++
 			continue

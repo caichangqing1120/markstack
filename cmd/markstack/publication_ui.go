@@ -311,6 +311,12 @@ func (p *publicationPanel) paintIssueRow(s *model, c *gfx.Canvas, pal colors, ro
 	if issue.Number != 0 {
 		label = fmt.Sprintf(label, issue.Number)
 	}
+	if issue.Kind == "diagram-text" {
+		label = fmt.Sprintf(s.local("图表 %s · 建议拆分", "Diagram %s · Split diagram"), diagramPoints(issue.DiagramPt))
+		if p.result.diagrams[issue.Block].compactable && (p.applied == nil || !p.applied.unresolved[issue.Block]) {
+			label = fmt.Sprintf(s.local("图表 %s · 可试排", "Diagram %s · Try reflow"), diagramPoints(issue.DiagramPt))
+		}
+	}
 	name := fmt.Sprintf("L%d  %s", issue.Line, label)
 	if issue.Line == 0 {
 		name = label

@@ -355,7 +355,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	}
 	printer.runningText(options, safeHTML, main, vectors)
 	pdf.AddPage()
-	if err := printer.prepareVectors(vectors); err != nil {
+	if err := printer.prepareVectors(main, vectors); err != nil {
 		return nil, err
 	}
 	if err := printer.indexTOC(main, options.IncludeTOC); err != nil {

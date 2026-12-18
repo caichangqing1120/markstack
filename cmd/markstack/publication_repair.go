@@ -95,6 +95,11 @@ func (p *publicationPanel) repairChoices(s *model) []repairChange {
 			tag = p.result.proof.BlockTags[issue.Block-1]
 		}
 		switch issue.Kind {
+		case "diagram-text":
+			if !p.result.diagrams[issue.Block].compactable || issue.Start < 0 || p.applied != nil && p.applied.unresolved[issue.Block] {
+				continue
+			}
+			mode = "compact-flow"
 		case "punctuation":
 			if !canEdit || !repairablePunctuation(r.source, issue) {
 				continue
@@ -194,7 +199,7 @@ func (review *publicationRepair) drain(s *model, p *publicationPanel) {
 				review.manual = make(map[int]bool)
 			}
 			for _, change := range review.changes {
-				if change.pagination() && change.selected {
+				if change.needsVerification() && change.selected {
 					delete(review.manual, change.issue.Block)
 				}
 			}
@@ -316,6 +321,8 @@ func renderRepairTrial(ctx context.Context, r publicationRequest, changes []repa
 			continue
 		case "next":
 			block.BreakBefore = true
+		case "compact-flow":
+			block.CompactDiagram = true
 		case "balance":
 			block.Balance = true
 		case "wrap72":
@@ -368,11 +375,15 @@ func (trial *repairTrial) checkPagination(changes []repairChange, original map[i
 	retry := false
 	for _, change := range changes {
 		id := change.issue.Block
-		if !change.selected || !change.pagination() || trial.unresolved[id] {
+		if !change.selected || !change.needsVerification() || trial.unresolved[id] {
 			continue
 		}
 		if trial.outsideProof(change) {
 			trial.unverified[id] = true
+		} else if change.mode == "compact-flow" {
+			if trial.result.diagrams[id].pt >= minimumDiagramPt {
+				continue
+			}
 		} else if !trial.result.stranded[id] {
 			continue
 		}
@@ -383,7 +394,11 @@ func (trial *repairTrial) checkPagination(changes []repairChange, original map[i
 			continue
 		}
 		block := trial.layout.Blocks[id]
-		block.Balance, block.BreakBefore = original[id].Balance, original[id].BreakBefore
+		if change.mode == "compact-flow" {
+			block.CompactDiagram = original[id].CompactDiagram
+		} else {
+			block.Balance, block.BreakBefore = original[id].Balance, original[id].BreakBefore
+		}
 		if block == (exportpdf.BlockRepair{}) {
 			delete(trial.layout.Blocks, id)
 		} else {
@@ -398,13 +413,20 @@ func (change repairChange) pagination() bool {
 	return change.issue.Kind == "orphan-heading" || change.issue.Kind == "orphan-line"
 }
 
+func (change repairChange) needsVerification() bool {
+	return change.pagination() || change.mode == "compact-flow"
+}
+
 func (trial *repairTrial) outsideProof(change repairChange) bool {
 	id := change.issue.Block
+	if change.mode == "compact-flow" {
+		return trial.unverified[id] || trial.result.diagrams[id].pt <= 0
+	}
 	return change.pagination() && (trial.unverified[id] || trial.result.proof.Truncated && id > trial.result.verifiedThrough)
 }
 
 func (trial *repairTrial) pending(change repairChange) bool {
-	return change.selected && change.pagination() && (trial.unresolved[change.issue.Block] || trial.outsideProof(change))
+	return change.selected && change.needsVerification() && (trial.unresolved[change.issue.Block] || trial.outsideProof(change))
 }
 
 func (review *publicationRepair) effectiveCount() int {
@@ -467,7 +489,7 @@ func (p *publicationPanel) acceptRepairs(s *model) {
 	}
 	if review.active >= 0 && review.active < len(review.changes) {
 		change := review.changes[review.active]
-		if change.selected && change.pagination() && !trial.pending(change) {
+		if change.selected && change.needsVerification() && !trial.pending(change) {
 			if page := repairPage(&trial.result, change.issue); page >= 0 {
 				p.page = page
 			}

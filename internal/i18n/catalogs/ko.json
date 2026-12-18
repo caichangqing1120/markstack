@@ -2392,5 +2392,11 @@
   "assets.include": "다시 선택",
   "assets.apply": "복구 · %d",
   "assets.auto": "이미지 자동 복구",
-  "assets.repair": "복구"
+  "assets.repair": "복구",
+  "publication.diagram.small": "다이어그램 글자가 작음",
+  "publication.diagram.threshold": "다이어그램 글자가 8pt 미만",
+  "publication.diagram.split": "다이어그램 %s · 분할 권장",
+  "publication.diagram.try": "다이어그램 %s · 재배치 시도",
+  "publication.diagram.compact": "PDF에서 세로로 좁게 배치",
+  "publication.diagram.manual": "여전히 8pt 미만입니다. 다이어그램을 나누거나 더 큰 용지를 사용하세요."
 }

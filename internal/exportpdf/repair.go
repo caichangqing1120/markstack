@@ -18,9 +18,10 @@ type Repairs struct {
 }
 
 type BlockRepair struct {
-	CodeColumns int
-	BreakBefore bool
-	Balance     bool
+	CompactDiagram bool
+	CodeColumns    int
+	BreakBefore    bool
+	Balance        bool
 }
 
 // After moving a heading, fit its first figure into the space left by the

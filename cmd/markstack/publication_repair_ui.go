@@ -252,10 +252,10 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 		location := issueLocation(s, issue)
 		detail := change.description(s)
 		detailInk := pal.inkSecondary
-		if change.pagination() && !change.selected && review.manual[issue.Block] {
+		if change.needsVerification() && !change.selected && review.manual[issue.Block] {
 			detail = local("需手动调整（已排除）", "Needs review · Excluded")
 			detailInk = pal.warning
-		} else if change.pagination() && review.ready() {
+		} else if change.needsVerification() && review.ready() {
 			location = fmt.Sprintf("L%d", issue.Line)
 			page := repairPage(&review.trial.result, issue) + 1
 			switch {
@@ -270,6 +270,9 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 			case review.trial.pending(*change):
 				detail = local("需手动调整", "Needs review")
 				detailInk = pal.warning
+			case issue.Kind == "diagram-text":
+				detail = diagramPoints(issue.DiagramPt) + " → " + diagramPoints(review.trial.result.diagrams[issue.Block].pt)
+				detailInk = pal.success
 			default:
 				detail = fmt.Sprintf(local("已解决 · 第 %d → %d 页", "Resolved · Page %d → %d"), issue.Page, page)
 				if page == issue.Page {
@@ -300,6 +303,8 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 
 func (change repairChange) description(s *model) string {
 	switch change.mode {
+	case "compact-flow":
+		return s.local("在 PDF 中纵向紧凑排版", "Compact vertical layout in PDF")
 	case "wrap72", "wrap88", "wrap96":
 		return fmt.Sprintf(s.local("仅显示折行，最多 %s 字符", "Soft wrap at %s characters"), strings.TrimPrefix(change.mode, "wrap"))
 	case "next":

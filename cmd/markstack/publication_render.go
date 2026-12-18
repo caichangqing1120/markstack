@@ -53,7 +53,8 @@ type publicationResult struct {
 	clip                       exporthtml.PublishResult
 	issues                     []publication.Issue
 	stranded                   map[int]bool // Pagination findings keyed by block, even past the list limit.
-	verifiedThrough            int          // Last complete block before the truncated page.
+	diagrams                   map[int]diagramMeasurement
+	verifiedThrough            int // Last complete block before the truncated page.
 	omittedPageIssues          int
 	proof                      exportpdf.Proof
 	images                     map[string]gfx.Bitmap
@@ -286,6 +287,7 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 				}
 			}
 			out.pageFindings(r.source)
+			out.diagramFindings(r.source)
 			out.glyphFindings(ctx, r.source, font, opts.SerifFont)
 		}
 	case publication.DOCX:

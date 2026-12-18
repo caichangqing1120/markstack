@@ -17,9 +17,11 @@ import (
 const vectorScale = 25.4 / 96
 
 type pdfVector struct {
-	scene  vectorrender.Scene
-	inline bool
-	body   string
+	scene     vectorrender.Scene
+	inline    bool
+	body      string
+	diagram   bool
+	flowchart bool
 }
 
 func normalizePDFMathAlnum(value string) string {
@@ -73,8 +75,22 @@ func normalizePDFMathAlnum(value string) string {
 	return out.String()
 }
 
-func (printer *pageRenderer) prepareVectors(vectors []exporthtml.Vector) error {
+func (printer *pageRenderer) prepareVectors(main *htmlnode.Node, vectors []exporthtml.Vector) error {
 	printer.vectors = make([]pdfVector, len(vectors))
+	// Choose the final scene before the preceding heading measures its figure.
+	compact := map[int]bool{}
+	block := 0
+	for node := main.FirstChild; node != nil; node = node.NextSibling {
+		if node.Type != htmlnode.ElementNode {
+			continue
+		}
+		block++
+		if printer.repairs.Blocks[block].CompactDiagram {
+			if i := vectorIndex(node); i >= 0 {
+				compact[i] = true
+			}
+		}
+	}
 	printer.ensureFont("Unicode", printer.bodySize)
 	measure := func(value string, size float64) float64 {
 		safe := normalizePDFMathAlnum(value)
@@ -97,8 +113,14 @@ func (printer *pageRenderer) prepareVectors(vectors []exporthtml.Vector) error {
 			if layout, err := mathrender.Layout(vector.Body, size, measure); err == nil {
 				scene = layout
 			}
-		} else if layout, err := diagramrender.Layout(vector.Body, measure); err == nil {
-			scene = layout
+		} else {
+			render := diagramrender.Layout
+			if compact[index] {
+				render = diagramrender.CompactFlowchart
+			}
+			if layout, err := render(vector.Body, measure); err == nil {
+				scene = layout
+			}
 		}
 		if len(scene.Ops) > 0 {
 			ops := make([]vectorrender.Op, len(scene.Ops))
@@ -116,25 +138,33 @@ func (printer *pageRenderer) prepareVectors(vectors []exporthtml.Vector) error {
 		if printer.theme != nil && printer.theme.DarkPaper() {
 			scene = scene.WithBackground("#f8fafc")
 		}
-		printer.vectors[index] = pdfVector{scene, vector.Inline, vector.Body}
+		printer.vectors[index] = pdfVector{scene: scene, inline: vector.Inline, body: vector.Body, diagram: !vector.Math, flowchart: !vector.Math && diagramrender.IsFlowchart(vector.Body)}
 	}
 	printer.ensureFont(printer.bodyFontName(), printer.bodySize)
 	return nil
 }
 
 func (printer *pageRenderer) vector(node *htmlnode.Node) *pdfVector {
+	index := vectorIndex(node)
+	if index >= 0 && index < len(printer.vectors) && len(printer.vectors[index].scene.Ops) > 0 {
+		return &printer.vectors[index]
+	}
+	return nil
+}
+
+func vectorIndex(node *htmlnode.Node) int {
 	if node.Data != "markstack-vector" {
-		return nil
+		return -1
 	}
 	for _, attr := range node.Attr {
 		if attr.Key == "data-index" {
 			index, err := strconv.Atoi(attr.Val)
-			if err == nil && index >= 0 && index < len(printer.vectors) && len(printer.vectors[index].scene.Ops) > 0 {
-				return &printer.vectors[index]
+			if err == nil {
+				return index
 			}
 		}
 	}
-	return nil
+	return -1
 }
 
 func (printer *pageRenderer) hasVector(node *htmlnode.Node) bool {
@@ -159,7 +189,7 @@ func (printer *pageRenderer) vectorBlock(node *htmlnode.Node, vector *pdfVector)
 	if printer.pdf.GetY()+height > printer.bottom() {
 		printer.pdf.AddPage()
 	}
-	printer.drawVector(vector.scene, printer.contentX()+(printer.contentWidth()-vector.scene.Width*scale)/2, printer.pdf.GetY(), scale)
+	printer.drawVector(vector, printer.contentX()+(printer.contentWidth()-vector.scene.Width*scale)/2, printer.pdf.GetY(), scale)
 	printer.pdf.Ln(height + 3)
 }
 
@@ -193,10 +223,22 @@ func vectorFillRGB(hex string) (int, int, int, bool) {
 	return r, g, b, true
 }
 
-func (printer *pageRenderer) drawVector(scene vectorrender.Scene, x, y, scale float64) {
+func (printer *pageRenderer) drawVector(vector *pdfVector, x, y, scale float64) {
+	scene := vector.scene
 	pdf := printer.pdf
 	if printer.proof != nil {
-		printer.proof.add(pdf.PageNo(), ProofItem{X: x, Y: y, W: scene.Width * scale, H: scene.Height * scale, Scene: &scene, Block: printer.proofBlock})
+		item := ProofItem{X: x, Y: y, W: scene.Width * scale, H: scene.Height * scale, Scene: &scene, Block: printer.proofBlock, Flowchart: vector.flowchart}
+		if vector.diagram {
+			for _, op := range scene.Ops {
+				if op.Kind == vectorrender.Text && op.Size > 0 && strings.TrimSpace(op.Text) != "" {
+					pt := op.Size * scale * 72 / 25.4
+					if item.DiagramPt == 0 || pt < item.DiagramPt {
+						item.DiagramPt = pt
+					}
+				}
+			}
+		}
+		printer.proof.add(pdf.PageNo(), item)
 	}
 	printer.ensureFont("Unicode", printer.bodySize)
 	for _, op := range scene.Ops {

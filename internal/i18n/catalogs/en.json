@@ -2392,5 +2392,11 @@
   "assets.include": "Include",
   "assets.apply": "Repair · %d",
   "assets.auto": "Auto-repair images",
-  "assets.repair": "Repair"
+  "assets.repair": "Repair",
+  "publication.diagram.small": "Small diagram text",
+  "publication.diagram.threshold": "Diagram text below 8 pt",
+  "publication.diagram.split": "Diagram %s · Split diagram",
+  "publication.diagram.try": "Diagram %s · Try reflow",
+  "publication.diagram.compact": "Compact vertical layout in PDF",
+  "publication.diagram.manual": "Still below 8 pt. Split the diagram or use larger paper."
 }

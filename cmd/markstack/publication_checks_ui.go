@@ -83,6 +83,8 @@ func groupedIssues(issues []publication.Issue) []publicationGroup {
 
 func issueTitle(s *model, issue publication.Issue) string {
 	switch issue.Kind {
+	case "diagram-text":
+		return s.local("图表文字小于 8 磅", "Diagram text below 8 pt")
 	case "wide-code":
 		return s.local("代码行过长", "Long code lines")
 	case "orphan-line":

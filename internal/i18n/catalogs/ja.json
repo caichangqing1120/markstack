@@ -2392,5 +2392,11 @@
   "assets.include": "再選択",
   "assets.apply": "修復 · %d",
   "assets.auto": "画像を自動修復",
-  "assets.repair": "修復"
+  "assets.repair": "修復",
+  "publication.diagram.small": "図の文字が小さい",
+  "publication.diagram.threshold": "図の文字が 8 pt 未満",
+  "publication.diagram.split": "図 %s · 分割を推奨",
+  "publication.diagram.try": "図 %s · 再配置を試す",
+  "publication.diagram.compact": "PDF で縦方向に詰めて配置",
+  "publication.diagram.manual": "再配置後も 8 pt 未満です。図を分割するか用紙を大きくしてください。"
 }

@@ -4,7 +4,7 @@
 
 ### 核心升级亮点（中文）
 
-- **找回缺失图片。** 在「文内图片」点击「自动修复图片」，或在出版检查的缺图提示旁点击「修复」。墨栈会在文档所在目录和已授权目录中查找同名图片。对照缩略图和前后路径，跳过不想改的项目，确认后将图片复制到文档旁的 `assets/` 目录。重名冲突留给你选择，整批引用可一次撤销。目录超过 2 万项或扫描不完整时，可用「批量重连」指定图片文件夹。
+- **找回缺失图片。** 在「文内图片」点击「自动修复图片」，或在出版检查的缺图提示旁点击「修复」。墨栈会在文档所在目录和已授权目录中查找同名图片。对照缩略图和前后路径，跳过不想改的项目，确认后将图片复制到文档旁的 `assets/` 目录。重名冲突留给你选择，整批引用可一次撤销。每批最多修复 256 个路径，图片去重后合计最多 128 MiB。扫描超过 2 万项或目录无法查完时，可用「批量重连」指定图片文件夹。
 - **图表里的小字会提前提醒。** PDF 预览按纸张和页边距检查 Mermaid 图表的实际字号。低于 8 磅时，支持的流程图可以试用纵向紧凑排版。对比前后字号和页面，达标后再应用。原稿中的图表代码完整保留。
 - **拖动表格行列。** 在画布中点选可编辑的 Markdown 表格单元格，拖动行或列的点阵手柄，沿指示线松开。移动列会带上表头和对齐方式。按 Esc 取消，移动后可一次撤销。
 - **标题与图表尽量同页。** 出版预览、打印预览和 PDF 导出会为标题后面的图片、图表和短图注预留空间，减少页末只剩标题的情况。
@@ -15,7 +15,7 @@
 
 ### Highlights (English)
 
-- **Find missing images.** Choose **Auto-repair images** in **Article images**, or **Repair** next to a missing image in preflight. MarkStack searches the document folder and authorized folders. Check thumbnails and paths, skip individual matches and confirm to copy images into the adjacent `assets/` folder. Duplicate filenames require a manual choice. Undo the link changes in one step. If the search exceeds 20,000 entries or cannot finish, use **Reconnect folder** to choose a smaller folder.
+- **Find missing images.** Choose **Auto-repair images** in **Article images**, or **Repair** next to a missing image in preflight. MarkStack searches the document folder and authorized folders. Check thumbnails and paths, skip individual matches and confirm to copy images into the adjacent `assets/` folder. Duplicate filenames require a manual choice. Undo the link changes in one step. Each batch supports up to 256 paths and 128 MiB of unique images. If the search exceeds 20,000 entries or cannot finish, use **Reconnect folder** to choose a smaller folder.
 - **Catch small diagram text before printing.** PDF preview checks Mermaid labels at their final size. Below 8 pt, eligible flowcharts can try a compact vertical layout. Compare the page and type size before applying a verified improvement. The original diagram code stays intact.
 - **Drag table rows and columns.** Select an editable Markdown cell in Canvas and drag the dotted row or column handle to the insertion line. Column headings and alignment move with the column. Press Esc to cancel or undo the move in one step.
 - **Keep headings with figures.** Publication preview, print preview and PDF export reserve room for images, diagrams and short captions that follow a heading.

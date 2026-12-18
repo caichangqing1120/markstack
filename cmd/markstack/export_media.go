@@ -55,7 +55,7 @@ func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, er
 		data, _, err := readDocumentImageAt(root, documentPath, location, relative, roots)
 		return data, err
 	}
-	var patches []markdownmedia.Patch
+	var patches []workspace.TextPatch
 	for _, reference := range markdownmedia.ImageReferences(source) {
 		var data []byte
 		if isRemoteImage(reference.Destination) {
@@ -100,18 +100,17 @@ func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, er
 		}
 		alias := fmt.Sprintf("__markstack_media__/%x%s", sha256.Sum256(data), extension)
 		aliases[alias] = data
-		patches = append(patches, reference.Rename(alias))
+		patches = append(patches, workspace.TextPatch(reference.Rename(alias)))
 	}
 	if len(patches) == 0 {
 		return source, load, nil
 	}
-	// ImageReferences returns source order. Copy each span only once.
+	if err := orderAssetPatches(patches, len(source)); err != nil {
+		return nil, nil, err
+	}
 	projection := make([]byte, 0, len(source))
 	last := 0
 	for _, patch := range patches {
-		if patch.Start < last || patch.End < patch.Start || patch.End > len(source) {
-			return nil, nil, workspace.ErrSourceProvenance
-		}
 		projection = append(projection, source[last:patch.Start]...)
 		projection = append(projection, patch.Text...)
 		last = patch.End

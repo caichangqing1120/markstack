@@ -190,6 +190,9 @@ func (a *documentAssets) patches(links map[string]string) ([]workspace.TextPatch
 			result = append(result, p)
 		}
 	}
+	if err := orderAssetPatches(result, len(a.source)); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
@@ -197,10 +200,10 @@ func (a *documentAssets) apply(state *model) error {
 	if len(a.changes) > 0 && a.changes[0].candidate != "" {
 		return a.startImageRepair(state, true)
 	}
-	return a.writeChanges(state, nil)
+	return a.writeChanges(state, a.changes, nil)
 }
 
-func (a *documentAssets) writeChanges(state *model, verified map[string][]byte) error {
+func (a *documentAssets) writeChanges(state *model, changes []assetChange, verified map[string][]byte) error {
 	if err := a.check(state); err != nil {
 		return err
 	}
@@ -208,19 +211,14 @@ func (a *documentAssets) writeChanges(state *model, verified map[string][]byte) 
 		return workspace.ErrReadOnlyPreview
 	}
 	links := map[string]string{}
-	for _, c := range a.changes {
-		if !c.excluded {
-			links[c.from] = c.target
-		}
+	for _, c := range changes {
+		links[c.from] = c.target
 	}
 	edits, err := a.patches(links)
 	if err != nil {
 		return err
 	}
-	for _, c := range a.changes {
-		if c.excluded {
-			continue
-		}
+	for _, c := range changes {
 		data, written := verified[c.target]
 		if written && data == nil {
 			continue

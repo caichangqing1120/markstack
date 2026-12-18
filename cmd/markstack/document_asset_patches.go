@@ -3,6 +3,7 @@ package main
 import (
 	"html"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -47,6 +48,20 @@ func assetReferencePatch(ref markdownmedia.ImageReference, target string) (works
 		return patch, workspace.ErrSourceProvenance
 	}
 	return patch, nil
+}
+
+// An image in another image's alt text starts later, but its destination
+// comes first. Order the actual edits before projecting or mapping a caret.
+func orderAssetPatches(patches []workspace.TextPatch, size int) error {
+	sort.Slice(patches, func(i, j int) bool { return patches[i].Start < patches[j].Start })
+	last := 0
+	for _, p := range patches {
+		if p.Start < last || p.End < p.Start || p.End > size {
+			return workspace.ErrSourceProvenance
+		}
+		last = p.End
+	}
+	return nil
 }
 
 // Editor selections count runes, while Markdown source patches count bytes.

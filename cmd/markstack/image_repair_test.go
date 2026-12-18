@@ -333,3 +333,142 @@ func TestImageFileURISharedDefinitionExport(t *testing.T) {
 	}
 	checkAllMediaFormats(t, prepared, load, picture)
 }
+
+func TestImageAutoRepairCountsSharedContentOnce(t *testing.T) {
+	s, _, file, picture := imageHostPasteFixture(t)
+	defer s.shutdownBackground()
+	p := filepath.Join(filepath.Dir(file), "shared.png")
+	if err := os.WriteFile(p, picture, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(p, 15<<20); err != nil {
+		t.Fatal(err)
+	}
+	links := []assetChange{{from: testImageURI(p)}, {from: strings.Replace(testImageURI(p), "file:///", "file://localhost/", 1)}}
+	for i := 1; i <= 7; i++ {
+		links = append(links, assetChange{from: strings.Repeat("old/", i) + "shared.png"})
+	}
+	openDocumentAssets(s)
+	access := s.media.manager.documentAssets.currentAccess(s)
+	plan, err := access.imageRepairs(t.Context(), links, false)
+	if err != nil || len(plan.changes) != 9 {
+		t.Fatal("nine aliases should fit", err)
+	}
+	checked, err := access.imageRepairs(t.Context(), plan.changes, true)
+	if err != nil || len(checked.verified) != 1 || len(checked.changes) != 9 {
+		t.Fatal("duplicate content charged twice on confirmation", err)
+	}
+}
+
+func TestImageFileURILocalhostAuditAndRelativeEscapes(t *testing.T) {
+	s, _, file, picture := imageHostPasteFixture(t)
+	defer s.shutdownBackground()
+	dir := filepath.Dir(file)
+	sub := filepath.Join(dir, "assets", "资料")
+	if err := os.MkdirAll(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(sub, "图.png")
+	if err := os.WriteFile(target, picture, 0600); err != nil {
+		t.Fatal(err)
+	}
+	uri := strings.Replace(testImageURI(target), "file:///", "FILE://LOCALHOST/", 1)
+	if err := os.WriteFile(filepath.Join(dir, "other.md"), []byte("![test]("+uri+")"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	audit, err := markdownmedia.Audit(t.Context(), dir)
+	if err != nil || len(audit.Referenced) != 1 || len(audit.Orphans) != 0 {
+		t.Fatal("localhost audit", err)
+	}
+	const relative = "assets/资料%2F图.png"
+	data, _, err := readDocumentOrVaultAssetWithPath(s, s.session.Current(), relative)
+	if err != nil || !bytes.Equal(data, picture) {
+		t.Fatal("preview", err)
+	}
+	prepared, load, err := prepareExportMedia(s, s.session.Current(), []byte("![test]("+relative+")"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkAllMediaFormats(t, prepared, load, picture)
+}
+
+func TestImageFileURINestedDestinationsKeepSourceOrder(t *testing.T) {
+	s, d, file, picture := imageHostPasteFixture(t)
+	defer s.shutdownBackground()
+	dir := filepath.Dir(file)
+	var uri []string
+	for _, name := range []string{"outer.png", "inner.png"} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, picture, 0600); err != nil {
+			t.Fatal(err)
+		}
+		uri = append(uri, testImageURI(p))
+	}
+	src := "![![b](" + uri[1] + ")](" + uri[0] + ")\n"
+	doc := s.session.Current()
+	doc.Replace(src)
+	doc.Editor.MoveTo(doc.Editor.RuneCount(), false)
+	s.mode = editMode
+	openDocumentAssets(s)
+	a := s.media.manager.documentAssets
+	if len(a.refs) != 2 {
+		t.Fatal("unexpected nested references", len(a.refs))
+	}
+	projected, load, err := prepareExportMedia(s, doc, []byte(src))
+	if err != nil || bytes.Count(projected, []byte("__markstack_media__")) != 2 {
+		t.Fatal("nested export", err)
+	}
+	checkAllMediaFormats(t, projected, load, picture)
+	edits, err := a.patches(map[string]string{uri[0]: "outer", uri[1]: "inner"})
+	if err != nil || len(edits) != 2 || edits[0].End > edits[1].Start {
+		t.Fatal("unordered nested patches", edits, err)
+	}
+	if err := a.startImageRepair(s, false); err != nil {
+		t.Fatal(err)
+	}
+	pumpAIUntil(t, d, func() bool { return a.repairScan.ready == nil })
+	if len(a.changes) != 2 {
+		t.Fatal(a.status)
+	}
+	if err := a.apply(s); err != nil {
+		t.Fatal(err)
+	}
+	pumpAIUntil(t, d, func() bool { return a.repairScan.ready == nil })
+	if strings.Count(doc.Text(), "assets/") != 2 || !doc.Editor.Undo() || doc.Text() != src {
+		t.Fatal("nested repair or undo failed", a.status)
+	}
+}
+
+func TestImageAutoRepairCancellationAndRescan(t *testing.T) {
+	s, d, file, picture := imageHostPasteFixture(t)
+	defer s.shutdownBackground()
+	for _, name := range []string{"a.png", "b.png"} {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(file), name), picture, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc := s.session.Current()
+	src := "![one](old/a.png)\n![two](old/b.png)\n"
+	doc.Replace(src)
+	s.mode = editMode
+	openDocumentAssets(s)
+	a := s.media.manager.documentAssets
+	for i := 0; i < 2; i++ {
+		if err := a.startImageRepair(s, false); err != nil {
+			t.Fatal(err)
+		}
+		pumpAIUntil(t, d, func() bool { return a.repairScan.ready == nil })
+		if len(a.changes) != 2 || a.previewIndex != 0 || a.changes[1].excluded {
+			t.Fatal("stale review leaked into new scan")
+		}
+		clickID(t, d, assetControls.At(3))
+		clickID(t, d, assetControls.At(14))
+		clickID(t, d, assetControls.At(5))
+		if len(a.changes) > 0 || a.previewIndex != 0 || a.repairScan.cancel != nil || doc.Text() != src {
+			t.Fatal("review not canceled")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(file), "assets")); !os.IsNotExist(err) {
+		t.Fatal("cancel wrote image copies")
+	}
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/url"
@@ -21,6 +22,8 @@ type imageRepairPlan struct {
 	access             assetAccess
 	changes            []assetChange
 	verified           map[string][]byte
+	unique             map[[32]byte]assetChange
+	totalBytes         int
 	ambiguous, skipped int
 }
 
@@ -43,6 +46,8 @@ func (a *documentAssets) startImageRepair(s *model, confirm bool) error {
 			}
 		}
 	} else {
+		a.changes = nil
+		a.previewIndex = 0
 		seen := map[string]bool{}
 		for _, r := range a.refs {
 			if !seen[r.Destination] && !isRemoteImage(r.Destination) {
@@ -78,14 +83,12 @@ func missingImageName(dest string) string {
 // Search once per batch. At confirmation repeat the lookup, including the
 // original broken link, to catch restored files, new duplicates and revocations.
 func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange, confirm bool) (imageRepairPlan, error) {
-	plan := imageRepairPlan{access: access}
+	plan := imageRepairPlan{access: access, unique: make(map[[32]byte]assetChange)}
 	if confirm {
 		plan.verified = map[string][]byte{}
 	}
 	names := map[string]bool{}
 	missing := map[string]string{}
-	const maxCandidates = 256
-	budget := 128 << 20
 	for _, link := range links {
 		if err := ctx.Err(); err != nil {
 			return plan, err
@@ -93,11 +96,9 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 		data, resolved, err := access.resolveImage(link.from, true)
 		if err == nil {
 			if workspace.IsFileURI(link.from) {
-				budget -= len(data)
-				if budget < 0 || len(plan.changes) >= maxCandidates {
-					return plan, workspace.ErrAssetTooLarge
+				if err := plan.offer(link, resolved, data); err != nil {
+					return plan, err
 				}
-				plan.offer(link, resolved, data)
 			}
 			continue
 		}
@@ -141,11 +142,9 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 				plan.skipped++
 				continue
 			}
-			budget -= len(data)
-			if budget < 0 || len(plan.changes) >= maxCandidates {
-				return plan, workspace.ErrAssetTooLarge
+			if err := plan.offer(link, resolved, data); err != nil {
+				return plan, err
 			}
-			plan.offer(link, resolved, data)
 		}
 	}
 	if confirm && (len(links) == 0 || len(plan.changes) != len(links)) {
@@ -171,27 +170,47 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 	return plan, nil
 }
 
-func (p *imageRepairPlan) offer(link assetChange, resolved string, data []byte) {
+func (p *imageRepairPlan) offer(link assetChange, resolved string, data []byte) error {
+	const maxCandidates = 256
+	if len(p.changes) >= maxCandidates {
+		return workspace.ErrAssetTooLarge
+	}
+	// Keep one thumbnail and count one copy per distinct image. Every
+	// reference still has to resolve to its own approved path and content.
+	digest := sha256.Sum256(data)
+	asset, known := p.unique[digest]
+	if !known {
+		if p.totalBytes+len(data) > 128<<20 {
+			return workspace.ErrAssetTooLarge
+		}
+		if p.verified == nil {
+			pixels, format, err := imagecodec.DecodePixels(data)
+			if err != nil {
+				p.skipped++
+				return nil
+			}
+			asset.thumbnail = downsampleMediaThumb(imageBitmap(data, pixels), 148)
+			asset.target = localImageAssetPath(data, "."+format)
+		} else {
+			asset.target = localImageAssetPath(data, filepath.Ext(link.target))
+		}
+		p.unique[digest] = asset
+		p.totalBytes += len(data)
+	}
 	if p.verified != nil {
-		if resolved != link.candidate || localImageAssetPath(data, filepath.Ext(link.target)) != link.target {
-			return
+		if link.candidate != resolved || link.target != asset.target {
+			return workspace.ErrConflict
 		}
 		p.verified[link.target] = data
 	} else {
-		pixels, format, err := imagecodec.DecodePixels(data)
-		if err != nil {
+		link.candidate, link.target, link.thumbnail = resolved, asset.target, asset.thumbnail
+		if link.from == link.target {
 			p.skipped++
-			return
-		}
-		link.thumbnail = downsampleMediaThumb(imageBitmap(data, pixels), 148)
-		link.candidate = resolved
-		link.target = localImageAssetPath(data, "."+format)
-		if link.target == link.from {
-			p.skipped++
-			return
+			return nil
 		}
 	}
 	p.changes = append(p.changes, link)
+	return nil
 }
 
 func (a *documentAssets) drainImageRepair(s *model) {
@@ -207,7 +226,7 @@ func (a *documentAssets) drainImageRepair(s *model) {
 		err = workspace.ErrConflict
 	}
 	if err == nil && plan.verified != nil {
-		err = a.writeChanges(s, plan.verified)
+		err = a.writeChanges(s, plan.changes, plan.verified)
 		if err == nil {
 			s.media.manager.documentAssets.status = fmt.Sprintf(s.local("已修复 %d 个图片路径，可撤销", "Repaired %d image path(s). Undo available."), len(plan.changes))
 			return

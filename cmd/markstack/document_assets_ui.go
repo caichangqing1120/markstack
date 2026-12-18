@@ -30,12 +30,20 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		})
 	}
 	button(1, state.local("关闭", "Close"), box.Width-96, 13, 74, false, func() error { state.media.closeMediaManager(); return nil })
+	cancel := func() error {
+		a.bundleScan.stop()
+		a.repairScan.stop()
+		a.changes = nil
+		a.previewIndex = 0
+		a.inspect(state)
+		return nil
+	}
 	canvas.SetInitialFocus(assetControls.At(1))
 	canvas.SetEscapeTarget(assetControls.At(1))
 	label(fmt.Sprintf(state.local("文内图片（%d 处引用）", "Article images (%d references)"), len(a.refs)), 15)
 	if a.bundleScan.ready != nil || a.repairScan.ready != nil {
 		label(a.status, 70)
-		button(5, state.local("取消", "Cancel"), 22, 120, 100, false, func() error { a.bundleScan.stop(); a.repairScan.stop(); a.changes = nil; a.inspect(state); return nil })
+		button(5, state.local("取消", "Cancel"), 22, 120, 100, false, cancel)
 		canvas.SetEscapeTarget(assetControls.At(5))
 		return
 	}
@@ -79,7 +87,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 				toggle = state.local("重新选中", "Include")
 			}
 			button(14, toggle, 142, 300, 122, false, func() error { change.excluded = !change.excluded; return nil })
-			button(5, state.local("取消", "Cancel"), box.Width-270, 300, 84, false, func() error { a.changes = nil; a.inspect(state); return nil })
+			button(5, state.local("取消", "Cancel"), box.Width-270, 300, 84, false, cancel)
 			paintStyledButton(canvas, assetControls.At(4), fmt.Sprintf(state.local("确认修复 · %d", "Repair · %d"), selected), "", gfx.Icon{}, ui.Rect{X: box.Right() - 176, Y: box.Y + 300, Width: 154, Height: 30}, btnPrimary, false, locked || selected == 0, palette, func() {
 				if err := a.apply(state); err != nil {
 					a.status = assetErrorText(state, err)
@@ -92,7 +100,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		button(2, "‹", 22, 192, 48, a.previewIndex == 0, func() error { a.previewIndex--; return nil })
 		button(3, "›", 82, 192, 48, a.previewIndex+1 >= len(a.changes), func() error { a.previewIndex++; return nil })
 		button(4, state.local("确认", "Confirm"), 150, 192, 96, locked, func() error { return a.apply(state) })
-		button(5, state.local("取消", "Cancel"), 260, 192, 96, false, func() error { a.changes = nil; a.inspect(state); return nil })
+		button(5, state.local("取消", "Cancel"), 260, 192, 96, false, cancel)
 		label(a.status, 240)
 		return
 	}

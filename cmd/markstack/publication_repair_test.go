@@ -491,9 +491,16 @@ func TestPublicationRepairKeepsPageWhenActiveFindingIsUnverified(t *testing.T) {
 	}
 	trial.result.proof = exportpdf.Proof{TotalPages: 3, Truncated: true, Pages: make([][]exportpdf.ProofItem, 2)}
 	changes = append(changes, repairChange{issue: publication.Issue{Kind: "orphan-heading", Block: 2}, selected: true})
+	trial.layout.Blocks[2] = exportpdf.BlockRepair{BreakBefore: true}
+	if !trial.checkPagination(changes, nil) || !trial.unverified[2] || !trial.unresolved[2] || len(trial.layout.Blocks) != 0 {
+		t.Fatal("unseen layout not removed before rerender")
+	}
+	if trial.checkPagination(changes, nil) {
+		t.Fatal("already removed rule requested another pass")
+	}
 	p.repair = &publicationRepair{changes: changes, trial: trial, active: 1}
 	p.acceptRepairs(s)
-	if p.applied == nil || p.page != 1 || s.session.Current().Text() != "Intro，\n\n## Heading" {
+	if p.applied == nil || p.page != 1 || len(p.request.repairs.Blocks) != 0 || s.session.Current().Text() != "Intro，\n\n## Heading" {
 		t.Errorf("lost the reading position or verified edit, page=%d", p.page)
 	}
 }

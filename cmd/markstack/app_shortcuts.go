@@ -88,6 +88,9 @@ func isFocusedSettingsTextInput(state *model, target gfx.ID) bool {
 	if target == settingsSearchID || target == shortcutSearchID || target == fontPickerSearchID && state.settings.fontPicker.open {
 		return true
 	}
+	if state.settings.section == settingsExport && state.settings.templates.fields[target] != nil {
+		return true
+	}
 	if state.settings.section == settingsImageHost && state.imageHost.form != nil && state.imageHost.form.fields[target] != nil {
 		return true
 	}

@@ -37,6 +37,7 @@ var (
 )
 
 type templateManager struct {
+	picking  bool
 	format   string
 	deleting string
 	original string
@@ -118,27 +119,29 @@ func (m *templateManager) save(s *model) {
 }
 
 func (m *templateManager) pickFile(s *model, id gfx.ID, ext string) {
-	if m.composing() {
+	field := m.fields[id]
+	if m.picking || field == nil || m.composing() || !s.settingsOpen || s.settings.section != settingsExport {
 		return
 	}
+	m.picking = true
+	defer func() { m.picking = false; s.invalidator.Invalidate() }()
 	pattern := "*." + ext
 	if ext == "html" {
 		pattern += ";*.htm"
 	}
 	files, err := app.OpenFiles(app.OpenFileOptions{Title: templateText(s, "choose"), Filters: []app.FileFilter{{Name: strings.ToUpper(ext), Pattern: pattern}}})
-	if errors.Is(err, app.ErrCanceled) {
+	if !s.settingsOpen || s.settings.section != settingsExport || m.fields[id] != field || m.composing() || errors.Is(err, app.ErrCanceled) {
 		return
 	}
 	if err != nil {
 		s.settings.feedback = err.Error()
 		return
 	}
-	if len(files) != 1 || m.fields == nil {
+	if len(files) != 1 {
 		return
 	}
-	m.fields[id].Editor = text.NewEditor(files[0])
+	field.Editor = text.NewEditor(files[0])
 	s.settings.feedback = ""
-	s.invalidator.Invalidate()
 }
 
 func (view settingsView) templateHeight() float32 {
@@ -245,7 +248,7 @@ func (view settingsView) paintTemplateForm(bounds ui.Rect) {
 	s := view.state
 	m := &s.settings.templates
 	tr := func(key string) string { return templateText(s, key) }
-	enabled := !m.composing()
+	enabled := !m.composing() && !m.picking
 	h := view.rowH()
 	back := ui.Rect{X: bounds.X, Y: bounds.Y, Width: view.palette.scaled(110), Height: view.btnH()}
 	view.buttonVariant(templateCancelID, i18n.Text(s.effectiveLocale(), "common.cancel"), icons.ArrowLeft, back, btnGhost, enabled, func() { s.dismissSettings() })
@@ -276,7 +279,10 @@ func (view settingsView) paintTemplateForm(bounds ui.Rect) {
 			btn := ui.Rect{X: area.Right() - 30, Y: area.Y, Width: 30, Height: area.Height}
 			iconButton(view.canvas, clearID, icons.X, "", tr("clear"), btn, false, !enabled || m.fields[id].Editor.String() == "", view.palette, func() { m.fields[id].Editor = text.NewEditor(""); s.invalidator.Invalidate() })
 			btn.X -= 34
-			iconButton(view.canvas, pickID, icons.FolderOpen, "", tr("choose"), btn, false, !enabled, view.palette, func() { m.pickFile(s, id, ext) })
+			iconButton(view.canvas, pickID, icons.FolderOpen, "", tr("choose"), btn, false, !enabled, view.palette, func() {
+				// End click delivery before the modal file dialog starts a nested event loop.
+				view.canvas.AfterPaint(func() { m.pickFile(s, id, ext) })
+			})
 			area.Width -= 68
 		}
 		view.paintTextField(area, id, m.fields[id], caption, placeholder, false, multi)

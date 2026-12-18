@@ -2385,7 +2385,7 @@
   "assets.searching": "Checking local images…",
   "assets.done": "Repaired %d image path(s). Undo available.",
   "assets.result": "Ready %d · Ambiguous %d · Other unmatched %d",
-  "assets.original": "Before",
+  "assets.original": "Original path",
   "assets.match": "Match",
   "assets.copy": "Copy to",
   "assets.skip": "Skip this",

@@ -22,6 +22,7 @@ type Proof struct {
 	Truncated      bool
 	TotalPages     int // Full PDF count even when only a prefix is available for preview.
 	Pages          [][]ProofItem
+	Diagrams       []DiagramMetric // Lightweight measurements also cover pages outside the display list.
 	Images         map[string][]byte
 	WrappedCode    map[int]bool // Blocks actually wrapped by the selected code layout.
 	pageAlias      string
@@ -69,8 +70,6 @@ type ProofItem struct {
 	Bold, Italic, Serif bool
 	Ink, Fill           uint32 // RRGGBB, with a nonzero high byte for opaque paint
 	Scene               *vectorrender.Scene
-	DiagramPt           float64 // Smallest label in the final PDF, after fitting.
-	Flowchart           bool
 	Block               int
 	Heading             bool
 	Running             bool
@@ -95,12 +94,35 @@ func (options Options) paperName() (string, error) {
 	}
 }
 
+const maxProofItems = 300000
+
+type DiagramMetric struct {
+	Page, Block          int
+	Pt                   float64
+	Flowchart, Previewed bool
+}
+
+func (p *Proof) recordDiagram(page, block int, pt float64, flowchart bool) {
+	if block < 1 || pt <= 0 {
+		return
+	}
+	metric := DiagramMetric{Page: page, Block: block, Pt: pt, Flowchart: flowchart, Previewed: p.itemCount < maxProofItems}
+	// A container may hold several diagrams. Report its smallest label once.
+	if n := len(p.Diagrams); n > 0 && p.Diagrams[n-1].Block == block {
+		if p.Diagrams[n-1].Pt > pt {
+			p.Diagrams[n-1] = metric
+		}
+		return
+	}
+	p.Diagrams = append(p.Diagrams, metric)
+}
+
 func (p *Proof) add(page int, item ProofItem) {
 	if p == nil || page < 1 {
 		return
 	}
 	// Bound the extra memory used by a proof independently of PDF compression.
-	if p.itemCount >= 300000 {
+	if p.itemCount >= maxProofItems {
 		p.Truncated = true
 		return
 	}

@@ -92,3 +92,17 @@ func TestProofTruncationKeepsTotalPages(t *testing.T) {
 		t.Fatalf("truncation lost total pages: %+v", proof)
 	}
 }
+
+func TestProofDiagramMeasurementsSurviveTruncation(t *testing.T) {
+	p := Proof{itemCount: 299999}
+	p.recordDiagram(1, 1, 9.5, true)
+	p.add(1, ProofItem{Block: 1})
+	p.recordDiagram(2, 2, 6, true)
+	p.add(2, ProofItem{Block: 2})
+	p.recordDiagram(3, 2, 5, false)
+	p.add(3, ProofItem{Block: 2})
+	p.finish(3)
+	if !p.Truncated || len(p.Pages) != 1 || len(p.Diagrams) != 2 || !p.Diagrams[0].Previewed || p.Diagrams[1].Previewed || p.Diagrams[1].Page != 3 || p.Diagrams[1].Pt != 5 {
+		t.Fatalf("incorrect preflight metrics %+v", p.Diagrams)
+	}
+}

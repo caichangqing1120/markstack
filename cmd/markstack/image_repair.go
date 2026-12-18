@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -83,22 +84,19 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 	}
 	names := map[string]bool{}
 	missing := map[string]string{}
-	const maxLinks = 256
-	if len(links) > maxLinks {
-		return plan, workspace.ErrImageSearchIncomplete
-	}
+	const maxCandidates = 256
 	budget := 128 << 20
 	for _, link := range links {
 		if err := ctx.Err(); err != nil {
 			return plan, err
 		}
-		data, resolved, err := readDocumentImageAt(access.root, access.path, access.saved, link.from, access.roots)
-		budget -= len(data)
-		if budget < 0 {
-			return plan, workspace.ErrAssetTooLarge
-		}
+		data, resolved, err := access.resolveImage(link.from, true)
 		if err == nil {
 			if workspace.IsFileURI(link.from) {
+				budget -= len(data)
+				if budget < 0 || len(plan.changes) >= maxCandidates {
+					return plan, workspace.ErrAssetTooLarge
+				}
 				plan.offer(link, resolved, data)
 			}
 			continue
@@ -144,7 +142,7 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 				continue
 			}
 			budget -= len(data)
-			if budget < 0 {
+			if budget < 0 || len(plan.changes) >= maxCandidates {
 				return plan, workspace.ErrAssetTooLarge
 			}
 			plan.offer(link, resolved, data)
@@ -152,6 +150,23 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 	}
 	if confirm && (len(links) == 0 || len(plan.changes) != len(links)) {
 		return plan, workspace.ErrConflict
+	}
+	// Check every destination before the first copy. The exclusive writer
+	// checks again to handle a competing change after this snapshot.
+	for target, data := range plan.verified {
+		if err := ctx.Err(); err != nil {
+			return plan, err
+		}
+		existing, err := workspace.ReadAsset("", access.path, access.saved, target)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return plan, err
+		}
+		if !bytes.Equal(existing, data) {
+			return plan, workspace.ErrAssetContentConflict
+		}
 	}
 	return plan, nil
 }
@@ -198,12 +213,15 @@ func (a *documentAssets) drainImageRepair(s *model) {
 			return
 		}
 	}
-	a.changes = nil
-	a.previewIndex = 0
 	if err != nil {
 		a.status = assetErrorText(s, err)
+		if !errors.Is(err, workspace.ErrAssetContentConflict) {
+			a.changes = nil
+			a.previewIndex = 0
+		}
 		return
 	}
+	a.previewIndex = 0
 	a.changes = plan.changes
 	a.status = fmt.Sprintf(s.local("可修复 %d 项 · 同名冲突 %d 项 · 其他未匹配 %d 项", "Ready %d · Ambiguous %d · Other unmatched %d"), len(plan.changes), plan.ambiguous, plan.skipped)
 }

@@ -146,10 +146,17 @@ func writePNGAsset(documentPath, savedLocation string, data []byte, beforeOpen f
 }
 
 func ReadAsset(workspaceRoot, documentPath, savedLocation, relative string) ([]byte, error) {
-	return readAsset(workspaceRoot, documentPath, savedLocation, relative, nil)
+	return readAsset(workspaceRoot, documentPath, savedLocation, relative, maxAssetBytes, nil)
 }
 
-func readAsset(workspaceRoot, documentPath, savedLocation, relative string, beforeOpen func()) ([]byte, error) {
+// ProbeAsset applies the same path and file identity checks without loading
+// image contents. Batch repair uses it to skip working relative references.
+func ProbeAsset(workspaceRoot, documentPath, savedLocation, relative string) error {
+	_, err := readAsset(workspaceRoot, documentPath, savedLocation, relative, 0, nil)
+	return err
+}
+
+func readAsset(workspaceRoot, documentPath, savedLocation, relative string, limit int64, beforeOpen func()) ([]byte, error) {
 	if relative == "" || path.IsAbs(relative) || path.Clean(relative) != relative || strings.ContainsAny(relative, "\\:") {
 		return nil, ErrOutsideWorkspace
 	}
@@ -206,7 +213,7 @@ func readAsset(workspaceRoot, documentPath, savedLocation, relative string, befo
 	if err != nil || !os.SameFile(boundaryInfo, openedInfo) {
 		return nil, ErrOutsideWorkspace
 	}
-	return readRootAsset(root, confined, maxAssetBytes)
+	return readRootAsset(root, confined, limit)
 }
 
 // Hidden folders are accepted only for image paths. Reject sensitive metadata,

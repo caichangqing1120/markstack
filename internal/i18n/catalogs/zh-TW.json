@@ -2397,7 +2397,7 @@
   "publication.diagram.threshold": "圖表文字小於 8 點",
   "publication.diagram.split": "圖表 %s · 建議拆分",
   "publication.diagram.try": "圖表 %s · 可試排",
-  "publication.diagram.compact": "在 PDF 中垂直緊密排版",
+  "publication.diagram.compact": "在 PDF 中縱向緊湊排版",
   "publication.diagram.manual": "試排仍小於 8 點，請拆分圖表或換用更大紙張",
   "table.drag.row": "移動列",
   "table.drag.column": "移動欄",

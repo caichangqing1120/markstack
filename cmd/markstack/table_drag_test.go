@@ -175,3 +175,28 @@ func TestTableDragFocusedGripKeyboard(t *testing.T) {
 		t.Fatal(doc.Text())
 	}
 }
+
+func TestTableDragLeavesModifiedArrowsToEditor(t *testing.T) {
+	s, d := testDriver(t)
+	defer s.shutdownBackground()
+	doc := s.session.Current()
+	src := strings.ReplaceAll(dragTableSource, "\r\n", "\n")
+	doc.Replace(src)
+	clickID(t, d, renderedModeID)
+	clickID(t, d, renderedTableCells.At(4))
+	for _, target := range []gfx.ID{tableInputID, tableRowGripID, tableColumnGripID} {
+		for _, mod := range []gfx.Modifiers{gfx.ModifierAlt, gfx.ModifierShift} {
+			for _, key := range []gfx.Key{gfx.KeyDown, gfx.KeyLeft} {
+				if res := onTableControlKey(s, gfx.KeyEvent{Target: target, Modifiers: mod, Key: key}); res.Handled && target != tableInputID {
+					t.Fatal("claimed modified arrow")
+				}
+				if s.table.moreOpen {
+					s.table.moreOpen = false
+				}
+				if doc.Text() != src {
+					t.Fatal("modified arrow moved cell")
+				}
+			}
+		}
+	}
+}

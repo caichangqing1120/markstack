@@ -21,7 +21,9 @@ func FileImagePath(value string) (string, error) {
 		return "", ErrOutsideWorkspace
 	}
 	p := u.Path
-	if !utf8.ValidString(p) || !path.IsAbs(p) || path.Clean(p) != p || strings.Contains(p, "\\") || strings.ContainsFunc(p, unicode.IsControl) || strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") {
+	// EscapedPath can re-encode a raw Unicode path and lose the distinction
+	// between a literal separator and a percent-encoded separator.
+	if !utf8.ValidString(p) || !path.IsAbs(p) || path.Clean(p) != p || strings.Contains(p, "\\") || strings.ContainsFunc(p, unicode.IsControl) || strings.Contains(strings.ToLower(value), "%2f") {
 		return "", ErrOutsideWorkspace
 	}
 	if runtime.GOOS == "windows" {
@@ -45,7 +47,7 @@ func ReadFileImage(documentPath, savedLocation, uri string, roots []string) ([]b
 	if err := boundAssetDocument(documentPath, savedLocation); err != nil {
 		return nil, "", err
 	}
-	return readAuthorizedTarget(target, append([]string{filepath.Dir(savedLocation)}, roots...))
+	return readAuthorizedTarget(target, append([]string{filepath.Dir(savedLocation)}, roots...), maxAssetBytes)
 }
 
 // FileImageReference identifies references for the workspace media audit, even

@@ -165,6 +165,15 @@ func WriteImportedAsset(documentPath, savedLocation, authorizedRoot, directory, 
 // ReadAuthorizedAsset is a separate capability from ReadAsset. Supplying an
 // image reference without a picker-granted root never widens the local reader.
 func ReadAuthorizedAsset(documentPath, savedLocation, relative string, authorizedRoots []string) ([]byte, string, error) {
+	return authorizedAsset(documentPath, savedLocation, relative, authorizedRoots, maxAssetBytes)
+}
+
+func ProbeAuthorizedAsset(documentPath, savedLocation, relative string, authorizedRoots []string) error {
+	_, _, err := authorizedAsset(documentPath, savedLocation, relative, authorizedRoots, 0)
+	return err
+}
+
+func authorizedAsset(documentPath, savedLocation, relative string, authorizedRoots []string, limit int64) ([]byte, string, error) {
 	if err := boundAssetDocument(documentPath, savedLocation); err != nil {
 		return nil, "", err
 	}
@@ -173,10 +182,10 @@ func ReadAuthorizedAsset(documentPath, savedLocation, relative string, authorize
 	}
 	// Earlier imports could spell the same location through /var or /tmp.
 	target := physicalSystemPath(filepath.Join(filepath.Dir(savedLocation), filepath.FromSlash(relative)))
-	return readAuthorizedTarget(target, authorizedRoots)
+	return readAuthorizedTarget(target, authorizedRoots, limit)
 }
 
-func readAuthorizedTarget(target string, authorizedRoots []string) ([]byte, string, error) {
+func readAuthorizedTarget(target string, authorizedRoots []string, limit int64) ([]byte, string, error) {
 	for _, boundary := range authorizedRoots {
 		if unsafeAssetRoot(boundary) || !filepath.IsAbs(boundary) || filepath.Clean(boundary) != boundary {
 			continue
@@ -190,7 +199,7 @@ func readAuthorizedTarget(target string, authorizedRoots []string) ([]byte, stri
 		if err != nil {
 			return nil, "", err
 		}
-		data, err := readRootAsset(root, confined, maxAssetBytes)
+		data, err := readRootAsset(root, confined, limit)
 		root.Close()
 		if err != nil {
 			return nil, "", err
@@ -225,7 +234,7 @@ func readRootAsset(root *os.Root, relative string, limit int64) ([]byte, error) 
 		}
 		final = info
 	}
-	if final.Size() > limit {
+	if final.Size() > maxAssetBytes || limit > 0 && final.Size() > limit {
 		return nil, ErrAssetTooLarge
 	}
 	file, err := root.Open(parts[len(parts)-1])
@@ -236,6 +245,9 @@ func readRootAsset(root *os.Root, relative string, limit int64) ([]byte, error) 
 	opened, err := file.Stat()
 	if err != nil || !os.SameFile(final, opened) {
 		return nil, ErrOutsideWorkspace
+	}
+	if limit == 0 {
+		return nil, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {

@@ -227,16 +227,18 @@ func (printer *pageRenderer) drawVector(vector *pdfVector, x, y, scale float64) 
 	scene := vector.scene
 	pdf := printer.pdf
 	if printer.proof != nil {
-		item := ProofItem{X: x, Y: y, W: scene.Width * scale, H: scene.Height * scale, Scene: &scene, Block: printer.proofBlock, Flowchart: vector.flowchart}
+		item := ProofItem{X: x, Y: y, W: scene.Width * scale, H: scene.Height * scale, Scene: &scene, Block: printer.proofBlock}
 		if vector.diagram {
+			var smallest float64
 			for _, op := range scene.Ops {
 				if op.Kind == vectorrender.Text && op.Size > 0 && strings.TrimSpace(op.Text) != "" {
 					pt := op.Size * scale * 72 / 25.4
-					if item.DiagramPt == 0 || pt < item.DiagramPt {
-						item.DiagramPt = pt
+					if smallest == 0 || pt < smallest {
+						smallest = pt
 					}
 				}
 			}
+			printer.proof.recordDiagram(pdf.PageNo(), printer.proofBlock, smallest, vector.flowchart)
 		}
 		printer.proof.add(pdf.PageNo(), item)
 	}

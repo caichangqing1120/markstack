@@ -345,17 +345,24 @@ func readDocumentOrVaultAssetWithPath(state *model, current *session.Document, d
 // URI decoding happens before the root-bounded reader, never instead of its
 // containment checks. An encoded parent traversal cannot gain new authority.
 func readDocumentImageAt(root, documentPath, savedLocation, destination string, roots []string) ([]byte, string, error) {
+	return (assetAccess{root: root, path: documentPath, saved: savedLocation, roots: roots}).resolveImage(destination, false)
+}
+
+func (access assetAccess) resolveImage(destination string, probeRelative bool) ([]byte, string, error) {
 	if workspace.IsFileURI(destination) {
-		return workspace.ReadFileImage(documentPath, savedLocation, destination, roots)
+		return workspace.ReadFileImage(access.path, access.saved, destination, access.roots)
 	}
 	destination = markdownmedia.NormalizeImageSeparators(destination)
 	for strings.HasPrefix(destination, "./") {
 		destination = strings.TrimPrefix(destination, "./")
 	}
 	read := func(candidate string) ([]byte, string, error) {
-		data, resolved, err := readDocumentOrVaultAssetAt(root, documentPath, savedLocation, candidate)
-		if errors.Is(err, workspace.ErrOutsideWorkspace) && len(roots) > 0 {
-			return workspace.ReadAuthorizedAsset(documentPath, savedLocation, candidate, roots)
+		data, resolved, err := access.documentOrVaultAsset(candidate, probeRelative)
+		if errors.Is(err, workspace.ErrOutsideWorkspace) && len(access.roots) > 0 {
+			if probeRelative {
+				return nil, "", workspace.ProbeAuthorizedAsset(access.path, access.saved, candidate, access.roots)
+			}
+			return workspace.ReadAuthorizedAsset(access.path, access.saved, candidate, access.roots)
 		}
 		return data, resolved, err
 	}
@@ -379,11 +386,18 @@ func readDocumentImageAt(root, documentPath, savedLocation, destination string, 
 	return data, resolved, err
 }
 
-func readDocumentOrVaultAssetAt(root, documentPath, savedLocation, destination string) ([]byte, string, error) {
+func (access assetAccess) documentOrVaultAsset(destination string, probe bool) ([]byte, string, error) {
+	root, documentPath, savedLocation := access.root, access.path, access.saved
 	if documentPath == "" {
 		return nil, "", os.ErrNotExist
 	}
-	data, err := workspace.ReadAsset(root, documentPath, savedLocation, destination)
+	load := func(relative string) ([]byte, error) {
+		if probe {
+			return nil, workspace.ProbeAsset(root, documentPath, savedLocation, relative)
+		}
+		return workspace.ReadAsset(root, documentPath, savedLocation, relative)
+	}
+	data, err := load(destination)
 	if err == nil {
 		abs := filepath.Join(filepath.Dir(savedLocation), filepath.FromSlash(destination))
 		return data, abs, nil
@@ -404,7 +418,7 @@ func readDocumentOrVaultAssetAt(root, documentPath, savedLocation, destination s
 	if relTargetErr != nil {
 		return nil, "", err
 	}
-	data, readErr := workspace.ReadAsset(root, documentPath, savedLocation, filepath.ToSlash(relFromDoc))
+	data, readErr := load(filepath.ToSlash(relFromDoc))
 	if readErr != nil {
 		return nil, "", readErr
 	}

@@ -55,7 +55,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 			canvas.Rounded(area, radiusSM, palette.hover)
 			canvas.DrawBitmap(thumb, fitRectContain(area.Inset(gfx.All(4)), thumb.Width, thumb.Height))
 			for n, item := range []struct{ label, value string }{
-				{state.local("原路径", "Before"), change.from},
+				{state.local("原路径", "Original path"), change.from},
 				{state.local("匹配图片", "Match"), change.candidate},
 				{state.local("复制到", "Copy to"), change.target},
 			} {

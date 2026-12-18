@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"markstack/internal/exportpdf"
 	"markstack/internal/publication"
 	"markstack/internal/vectorrender"
 )
@@ -22,7 +23,7 @@ func publicationFlowchart(direction string, nodes int) string {
 func TestPublicationDiagramReadabilityAndRepair(t *testing.T) {
 	s, _ := testDriver(t)
 	defer s.shutdownBackground()
-	s.preferences.HidePDFTOC = true
+	s.preferences.HidePDFTOC = false
 	doc := s.session.Current()
 	src := "# 图示\r\n\r\n" + strings.ReplaceAll(publicationFlowchart("LR", 13)+publicationFlowchart("TB", 2)+"$$\nx^{2^3}\n$$\n", "\n", "\r\n")
 	doc.Replace(src)
@@ -47,6 +48,9 @@ func TestPublicationDiagramReadabilityAndRepair(t *testing.T) {
 	choices := panel.repairChoices(s)
 	if len(choices) != 1 || choices[0].mode != "compact-flow" {
 		t.Fatal("no compact layout", choices)
+	}
+	if actions := choices[0].actions(); len(actions) != 1 || actions[0] != "compact-flow" {
+		t.Fatal("incorrect AI action", actions)
 	}
 	trial, err := renderRepairTrial(t.Context(), r, choices)
 	if err != nil {
@@ -151,5 +155,66 @@ func TestPublicationDiagramApplyAndUndo(t *testing.T) {
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
 	if len(p.result.issues) != 1 || p.result.issues[0].DiagramPt != orig.DiagramPt || doc.Text() != src {
 		t.Fatal("did not restore figure")
+	}
+}
+
+func TestPublicationDiagramTextLayoutTextUndo(t *testing.T) {
+	s, d := testDriver(t)
+	defer s.shutdownBackground()
+	s.preferences.HidePDFTOC = true
+	src := "开头，，\n\n" + publicationFlowchart("LR", 13) + "末尾。。\n"
+	doc := s.session.Current()
+	doc.Replace(src)
+	s.mode = editMode
+	openPublication(s)
+	p := &s.panels.publication
+	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
+	var before []string
+	for _, mode := range []string{"dedupe", "compact-flow", "dedupe"} {
+		before = append(before, doc.Text())
+		changes := p.repairChoices(s)
+		found := false
+		for i, c := range changes {
+			changes[i].selected = !found && c.mode == mode
+			found = found || changes[i].selected
+		}
+		if !found {
+			t.Fatal("missing choice", mode)
+		}
+		trial, err := renderRepairTrial(t.Context(), p.request, changes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.repair = &publicationRepair{changes: changes, trial: trial}
+		p.acceptRepairs(s)
+		if p.repair != nil {
+			t.Fatal("apply failed", mode, p.repair.err)
+		}
+	}
+	for i := len(before) - 1; i >= 0; i-- {
+		p.undoRepairs(s)
+		pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
+		if doc.Text() != before[i] {
+			t.Fatal("undo", i, p.message)
+		}
+	}
+	if p.applied != nil || len(p.result.issues) != 3 {
+		t.Fatal("incomplete restore")
+	}
+}
+
+func TestPublicationDiagramOutsidePreviewWarnsWithoutUnseenChanges(t *testing.T) {
+	s, _ := testDriver(t)
+	defer s.shutdownBackground()
+	result := publicationResult{starts: []int{0}, proof: exportpdf.Proof{Truncated: true, BlockTags: []string{"markstack-vector"}, Diagrams: []exportpdf.DiagramMetric{{Block: 1, Page: 5000, Pt: 3.5, Flowchart: true}}}}
+	result.diagramFindings("~~~mermaid\n")
+	panel := publicationPanel{result: result}
+	if len(result.issues) != 1 || result.issues[0].Page != 5000 || len(panel.repairChoices(s)) != 0 {
+		t.Fatal("unexpected unpreviewed change", result.issues)
+	}
+	change := repairChange{mode: "compact-flow", issue: result.issues[0], selected: true}
+	trial := repairTrial{result: result, layout: exportpdf.Repairs{Blocks: map[int]exportpdf.BlockRepair{1: {CompactDiagram: true}}}, unverified: map[int]bool{}, unresolved: map[int]bool{}}
+	if !trial.checkPagination([]repairChange{change}, nil) || !trial.outsideProof(change) || len(trial.layout.Blocks) != 0 {
+		t.Fatal("unseen diagram repair kept")
 	}
 }

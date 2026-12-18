@@ -66,9 +66,34 @@ func FileImageReference(root, uri string) string {
 	if err != nil {
 		return ""
 	}
-	rel, err := filepath.Rel(physicalSystemPath(root), target)
-	if err != nil || !filepath.IsLocal(rel) {
+	return filepath.ToSlash(imageRootRelative(physicalSystemPath(root), target))
+}
+
+func imageRootRelative(root, target string) string {
+	if rel, err := filepath.Rel(root, target); err == nil && filepath.IsLocal(rel) {
+		return rel
+	}
+	return imageShortRootRelative(root, target)
+}
+
+// Windows permits long and 8.3 names to be mixed within the same path.
+// Only substitute components of the trusted root. Descendants are passed
+// untouched to the ordinary symlink and file checks inside that root.
+func imageAliasRelative(longName, shortName, target string) string {
+	long := strings.Split(filepath.ToSlash(longName), "/")
+	short := strings.Split(filepath.ToSlash(shortName), "/")
+	parts := strings.Split(filepath.ToSlash(target), "/")
+	if len(long) != len(short) || len(parts) <= len(long) {
 		return ""
 	}
-	return filepath.ToSlash(rel)
+	for i, name := range long {
+		if !strings.EqualFold(name, parts[i]) && !strings.EqualFold(short[i], parts[i]) {
+			return ""
+		}
+	}
+	rel := filepath.FromSlash(strings.Join(parts[len(long):], "/"))
+	if filepath.Clean(rel) != rel || !filepath.IsLocal(rel) {
+		return ""
+	}
+	return rel
 }

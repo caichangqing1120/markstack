@@ -191,8 +191,8 @@ func readAuthorizedTarget(target string, authorizedRoots []string, limit int64) 
 			continue
 		}
 		boundary = physicalSystemPath(boundary)
-		confined, err := filepath.Rel(boundary, target)
-		if err != nil || !filepath.IsLocal(confined) {
+		confined := imageRootRelative(boundary, target)
+		if confined == "" {
 			continue
 		}
 		root, err := openAssetRoot(boundary)
@@ -204,7 +204,7 @@ func readAuthorizedTarget(target string, authorizedRoots []string, limit int64) 
 		if err != nil {
 			return nil, "", err
 		}
-		return data, target, nil
+		return data, filepath.Join(boundary, confined), nil
 	}
 	return nil, "", ErrOutsideWorkspace
 }

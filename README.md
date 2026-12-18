@@ -21,13 +21,13 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
-## What's New in v1.2.17
+## What's New in v1.2.18
 
-- Open **Export → Publication Preview and Checks** and choose **Fix with AI** or **Fix locally**. Compare PDF pages side by side, apply selected changes and undo them in one step.
-- Canvas and split views lay out long documents on demand for smoother typing and backspacing with lower memory use.
-- Export template names now accept digits. The file picker opens once per click, and canceling a new selection keeps the previous file.
+- Use **Article images → Auto-repair images** to find missing pictures, compare thumbnails and paths, and copy approved matches beside your document.
+- PDF preflight flags diagram labels below 8 pt. Compare verified flowchart layouts and keep headings with figures across preview, printing and export.
+- Drag Markdown table rows and columns in Canvas. Headers and alignment follow their columns. Press Esc to cancel or undo a move in one step.
 
-See the bilingual [release notes](CHANGELOG.md#v1217) for details.
+See the bilingual [release notes](CHANGELOG.md#v1218) for details.
 
 ## Screenshots
 

@@ -263,6 +263,32 @@ func BenchmarkRenderedMarkdownEditRoundTrip(b *testing.B) {
 	}
 }
 
+func TestLargePreviewAllocatesLayoutOnlyWhenMaterialized(t *testing.T) {
+	s, d := testDriver(t)
+	defer s.shutdownBackground()
+	doc := s.session.Current()
+	source := strings.Repeat("正文段落\n\n", lazyPreviewThreshold+100) + "末段正文\n"
+	doc.ResetCleanContent("长文.md", source)
+	clickID(t, d, readModeID)
+	blocks := s.preview.blocks
+	last := len(blocks) - 1
+	if last <= lazyPreviewThreshold || !blocks[last].lazyPending || !blocks[last-1].lazyPending {
+		t.Fatal("expected offscreen rows to remain lazy")
+	}
+	if &blocks[last].view != &blocks[last-1].view || &blocks[0].view == &blocks[1].view {
+		t.Fatal("only rows awaiting layout may share the empty view")
+	}
+	if err := d.Scroll(gfx.ScrollEvent{X: s.previewRect.X + 12, Y: s.previewRect.Y + 24, DeltaY: 100000, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	if blocks[last].lazyPending || &blocks[last].view == &blocks[last-1].view || blocks[last].view.PlainText() != "末段正文" {
+		t.Fatal("scrolling did not create independent views for newly visible rows")
+	}
+	if blocks[last/2].view.TextLen() != 0 || blocks[0].view.PlainText() != "正文段落" {
+		t.Fatal("materializing one row overwrote another")
+	}
+}
+
 func TestLargeFileCacheHitInRenderedAndSourceMode(t *testing.T) {
 	stateDir := t.TempDir()
 	for _, name := range []string{"SETTINGS", "RECOVERY", "SESSION", "RECENT", "AI_CONFIG"} {

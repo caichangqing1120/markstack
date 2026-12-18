@@ -20,6 +20,9 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 	if _, image := images[index]; image {
 		isCard = false
 	}
+	if layout.lazyPending || layout.previewBlockContent == nil {
+		layout.previewBlockContent = &previewBlockContent{}
+	}
 	layout.kind, layout.rule, layout.width = block.Kind, 0, width
 	layout.sourceText = block.Text
 	layout.cacheValid = false
@@ -392,6 +395,9 @@ func (view *previewView) PaintMarked(canvas *gfx.Canvas, paint components.Markdo
 	}
 	view.ensureBlockLaidOut(canvas, index)
 	block := &view.blocks[index]
+	if block.folded || block.lazyPending {
+		return
+	}
 	paint.X += block.inset + block.centerX
 	paint.Y += block.top
 	paint.Look = components.MarkdownLook{Selection: color}

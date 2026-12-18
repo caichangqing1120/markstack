@@ -275,7 +275,7 @@ func paintCSVGrid(state *model, canvas *gfx.Canvas, theme ui.Theme, palette colo
 	x, width := state.markdownColumn(bounds)
 	key := previewLayoutKey{source: grid.source, width: width, size: size, lineSpacing: state.preferences.LineSpacing}
 	if state.preview.layoutKey != key || len(state.preview.blocks) != 1 {
-		layout := previewBlock{kind: markdown.Table, inlineSize: size, lineHeight: lineHeight, width: width}
+		layout := previewBlock{previewBlockContent: &previewBlockContent{}, kind: markdown.Table, inlineSize: size, lineHeight: lineHeight, width: width}
 		table := &layout.table
 		table.size = size
 		table.width = width

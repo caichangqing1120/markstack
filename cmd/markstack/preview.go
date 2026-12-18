@@ -97,8 +97,15 @@ func markdownParagraphGap(night bool, previousHeading int) float32 {
 	return 24
 }
 
+// Heavy layout state is only needed once a row enters the viewport. Lazy
+// and folded rows can still answer read-only text and geometry queries.
+type previewBlockContent struct {
+	view components.MarkdownView
+	card markdownCardLayout
+}
+
 type previewBlock struct {
-	view                      components.MarkdownView
+	*previewBlockContent
 	table                     previewTable
 	image                     gfx.Bitmap
 	imageAlt                  string
@@ -124,7 +131,6 @@ type previewBlock struct {
 	number                    int
 	heading                   int
 	quoted                    bool
-	card                      markdownCardLayout
 	top, height, rule, width  float32
 	baseHeight                float32
 	inset                     float32
@@ -579,6 +585,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 	}
 	tableCells := 0
 	foldIndex := 0
+	empty := &previewBlockContent{}
 	for index := range document.Blocks {
 		block := &document.Blocks[index]
 		layout := &nextBlocks[index]
@@ -589,6 +596,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		if foldIndex < len(view.folds) && rawStart >= view.folds[foldIndex].body {
 			// Keep the projection index, including table-cell IDs, stable across
 			// fold/unfold. A hidden row has no text, hit targets or lazy layout.
+			layout.previewBlockContent = empty
 			layout.folded, layout.kind, layout.top = true, block.Kind, view.height
 			if block.Kind == markdown.Table {
 				tableCells += len(document.Cells(block))
@@ -698,6 +706,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		}
 
 		if lazyMode {
+			layout.previewBlockContent = empty
 			layout.kind, layout.top, layout.rule, layout.width = block.Kind, view.height, 0, width
 			layout.sourceText = block.Text
 			layout.cacheValid = false

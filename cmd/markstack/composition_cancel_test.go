@@ -62,6 +62,40 @@ func (c compositionCancelCase) open(t *testing.T) (*model, *app.Driver, string, 
 	return state, driver, path, data
 }
 
+func TestPointerKeepsMarkedTextOutOfDocumentAndRecovery(t *testing.T) {
+	owners := append(append([]compositionCancelCase{}, cancelCompositionCases...), sourceKindCompositionCases...)
+	for _, owner := range owners {
+		t.Run(owner.name, func(t *testing.T) {
+			state, driver, path, original, encode := openMenuSaveFixture(t, owner, "bom-crlf")
+			defer state.shutdownBackground()
+			current := state.session.Current()
+			if err := driver.SelectText(0, 1); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Compose("shi'jie"); err != nil {
+				t.Fatal(err)
+			}
+			input := owner.editor(state)
+			marked := app.TextStateOf(input)
+			focus := compositionFocusByCase[owner.name]
+			clickID(t, driver, focus)
+			if owner.editor(state) != input || driver.Snapshot().Focused != focus || app.TextStateOf(input) != marked {
+				t.Fatalf("click interrupted preedit, committed text = %q", current.Editor.CommittedString())
+			}
+			if current.Dirty() || len(state.session.RecoverySnapshot().Drafts) != 0 {
+				t.Fatal("click made unconfirmed text eligible for recovery or auto-save")
+			}
+			cancelCompositionFixture(t, state, owner)
+			if current.Text() != original || current.Dirty() || current.Editor.CanUndo() {
+				t.Fatal("cancel did not restore original document and history")
+			}
+			if raw, err := os.ReadFile(path); err != nil || !bytes.Equal(raw, encode(original)) {
+				t.Fatalf("click changed disk: %v", err)
+			}
+		})
+	}
+}
+
 // cancelCompositionCases covers every native surface that takes marked text:
 // the rendered paragraph projection, a fenced code block, a table cell, a
 // .mh rich leaf and the Markdown source editor.

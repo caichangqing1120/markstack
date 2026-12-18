@@ -452,6 +452,11 @@ func (r eventRouter) dispatchSourceInputKey(event gfx.KeyEvent) gfx.EventResult 
 
 func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	defer state.runtime.enterUI()()
+	// Native caret placement calls SetSelection, which commits marked text.
+	// Leave the composing editor's selection to the IME until commit or cancel.
+	if (event.Kind == gfx.PointerDown || event.Kind == gfx.PointerUp) && !event.Target.IsZero() && event.Target == state.pendingCompositionFocus() {
+		return gfx.EventResult{Handled: true, Focus: event.Target}
+	}
 	if loc := propertySidebar(state); loc != nil {
 		return loc.codeView.Pointer(event)
 	}

@@ -2384,7 +2384,7 @@
   "assets.stale": "文書または画像が変わりました。再確認してください。",
   "assets.searching": "ローカル画像を確認中…",
   "assets.done": "画像パスを %d 件修復しました。元に戻せます。",
-  "assets.result": "修復可能 %d 件 · 同名 %d 件 · 手動対応 %d 件",
+  "assets.result": "修復可能 %d 件 · 同名 %d 件 · その他の未一致 %d 件",
   "assets.original": "元のパス",
   "assets.match": "候補",
   "assets.copy": "コピー先",

@@ -2384,7 +2384,7 @@
   "assets.stale": "Article or images changed. Check again.",
   "assets.searching": "Checking local images…",
   "assets.done": "Repaired %d image path(s). Undo available.",
-  "assets.result": "Ready %d · Ambiguous %d · Manual %d",
+  "assets.result": "Ready %d · Ambiguous %d · Other unmatched %d",
   "assets.original": "Before",
   "assets.match": "Match",
   "assets.copy": "Copy to",

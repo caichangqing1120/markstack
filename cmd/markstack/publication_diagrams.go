@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"strings"
 
 	"markstack/internal/publication"
@@ -58,5 +57,8 @@ func (out *publicationResult) diagramFindings(source string) {
 
 func diagramPoints(pt float64) string {
 	// Rounding a warning up to the threshold would make it look like a pass.
-	return fmt.Sprintf("%.2f pt", math.Floor(pt*100)/100)
+	if pt < minimumDiagramPt {
+		pt = min(pt, minimumDiagramPt-0.01)
+	}
+	return fmt.Sprintf("%.2f pt", pt)
 }

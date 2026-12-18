@@ -2384,7 +2384,7 @@
   "assets.stale": "文档或图片已变化，请重新检查",
   "assets.searching": "正在核对本地图片…",
   "assets.done": "已修复 %d 个图片路径，可撤销",
-  "assets.result": "可修复 %d 项 · 同名冲突 %d 项 · 需手动处理 %d 项",
+  "assets.result": "可修复 %d 项 · 同名冲突 %d 项 · 其他未匹配 %d 项",
   "assets.original": "原路径",
   "assets.match": "匹配图片",
   "assets.copy": "复制到",

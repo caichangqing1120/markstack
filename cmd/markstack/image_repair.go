@@ -205,5 +205,5 @@ func (a *documentAssets) drainImageRepair(s *model) {
 		return
 	}
 	a.changes = plan.changes
-	a.status = fmt.Sprintf(s.local("可修复 %d 项 · 同名冲突 %d 项 · 需手动处理 %d 项", "Ready %d · Ambiguous %d · Manual %d"), len(plan.changes), plan.ambiguous, plan.skipped)
+	a.status = fmt.Sprintf(s.local("可修复 %d 项 · 同名冲突 %d 项 · 其他未匹配 %d 项", "Ready %d · Ambiguous %d · Other unmatched %d"), len(plan.changes), plan.ambiguous, plan.skipped)
 }

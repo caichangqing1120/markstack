@@ -57,7 +57,7 @@ func (flow *inlineFlow) collect(node *htmlnode.Node, style inlineStyle) error {
 			}
 			flow.flush(false)
 			flow.content = true
-			flow.printer.vectorBlock(vector)
+			flow.printer.vectorBlock(node, vector)
 			return nil
 		}
 		scale := vector.fit(flow.limit, flow.printer.height()-8)
@@ -929,11 +929,22 @@ func prepareAdam7Pixels(decoded image.Image) (image.Image, error) {
 }
 
 func (printer *pageRenderer) image(node *htmlnode.Node) error {
-	prepared, err := printer.prepareImage(node, printer.contentWidth(), printer.height()-4)
-	if err != nil {
-		return err
+	prepared := printer.headingImage
+	if node == printer.headingFigure {
+		// Reuse the measured image, preserving its aspect ratio and alignment.
+		height := printer.figureHeight(node, prepared.height, 4+printer.captionSpace)
+		if height < prepared.height {
+			prepared.width *= height / prepared.height
+			prepared.height = height
+		}
+	} else {
+		var err error
+		prepared, err = printer.prepareImage(node, printer.contentWidth(), printer.height()-4)
+		if err != nil {
+			return err
+		}
 	}
-	if printer.pdf.GetY()+prepared.height+4 > printer.bottom() {
+	if prepared.height > printer.bottom()-printer.pdf.GetY()-4 {
 		printer.pdf.AddPage()
 	}
 	printer.placeImage(prepared, prepared.alignedX(printer.contentX(), printer.contentWidth()), printer.pdf.GetY())

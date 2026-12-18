@@ -23,6 +23,12 @@ func (p *publicationPanel) paintRepairEntry(s *model, c *gfx.Canvas, pal colors,
 	}
 	box := ui.Rect{X: side.X, Y: y + 2, Width: side.Width, Height: 31}
 	if p.applied != nil {
+		if len(p.repairChoices(s)) > 0 {
+			primary := box
+			primary.Width = (box.Width - 6) / 2
+			paintStyledButton(c, publicationRepairStart, s.local("继续修复", "Continue fixes"), s.local("在本机生成方案，对比后再应用", "Preview local changes before applying"), gfx.Icon{}, primary, btnPrimary, false, p.uploading.ready != nil, pal, func() { p.beginRepair(s, false) })
+			box.X, box.Width = primary.Right()+6, primary.Width
+		}
 		paintStyledButton(c, publicationRepairUndo, s.local("撤销本次修复", "Undo repairs"), "", icons.Undo2, box, btnSecondary, false, p.uploading.ready != nil, pal, func() { p.undoRepairs(s) })
 		return y + 40
 	}

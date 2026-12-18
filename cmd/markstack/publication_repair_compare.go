@@ -34,7 +34,7 @@ func repairPage(result *publicationResult, issue publication.Issue) int {
 			}
 		}
 	}
-	return target
+	return -1
 }
 
 func (review *publicationRepair) paintComparison(s *model, p *publicationPanel, c *gfx.Canvas, pal colors, box ui.Rect, wide bool) {
@@ -53,6 +53,12 @@ func (review *publicationRepair) paintComparison(s *model, p *publicationPanel, 
 		return
 	}
 	change := review.changes[review.active]
+	afterInk := pal.success
+	if !change.selected {
+		afterInk = pal.inkSecondary
+	} else if review.trial.pending(change) {
+		afterInk = pal.warning
+	}
 	before, after := &p.result, &review.trial.result
 	oldPage, newPage := repairPage(before, change.issue), repairPage(after, change.issue)
 	showPages := p.options.Target == publication.PDF && oldPage >= 0 && newPage >= 0
@@ -70,10 +76,10 @@ func (review *publicationRepair) paintComparison(s *model, p *publicationPanel, 
 			right.Width = left.Width
 		}
 		if both || review.view == 1 {
-			p.paintComparisonPage(s, c, pal, left, before, oldPage, change.issue.Block, false)
+			p.paintComparisonPage(s, c, pal, left, before, oldPage, change.issue.Block, local("修复前", "Before"), pal.danger)
 		}
 		if both || review.view != 1 {
-			p.paintComparisonPage(s, c, pal, right, after, newPage, change.issue.Block, true)
+			p.paintComparisonPage(s, c, pal, right, after, newPage, change.issue.Block, local("修复后", "After"), afterInk)
 		}
 		content.Y = left.Bottom() + 12
 		content.Height = diffHeight
@@ -89,7 +95,7 @@ func (review *publicationRepair) paintComparison(s *model, p *publicationPanel, 
 	for i, value := range []string{a, b} {
 		caption, tint := local("修复前", "Before"), pal.danger
 		if i == 1 {
-			caption, tint = local("修复后", "After"), pal.success
+			caption, tint = local("修复后", "After"), afterInk
 		}
 		tag := ui.Rect{X: row.X + 4, Y: row.Y + (row.Height-24)/2, Width: 64, Height: 24}
 		c.Rounded(tag, radiusSM, tint.WithAlpha(.09))
@@ -100,27 +106,19 @@ func (review *publicationRepair) paintComparison(s *model, p *publicationPanel, 
 	}
 }
 
-func (p *publicationPanel) paintComparisonPage(s *model, c *gfx.Canvas, pal colors, box ui.Rect, result *publicationResult, index, block int, after bool) {
+func (p *publicationPanel) paintComparisonPage(s *model, c *gfx.Canvas, pal colors, box ui.Rect, result *publicationResult, index, block int, caption string, tint ui.Color) {
 	proof := &result.proof
 	if index < 0 || index >= len(proof.Pages) || proof.Width <= 0 || proof.Height <= 0 {
 		return
 	}
-	caption, ink := s.local("修复前", "Before"), pal.inkSecondary
-	if after {
-		caption, ink = s.local("修复后", "After"), pal.success
-	}
 	header := ui.Rect{X: box.X, Y: box.Y, Width: box.Width, Height: 24}
-	c.LabelCenter(fmt.Sprintf("%s  ·  %d / %d", caption, index+1, len(proof.Pages)), header, gfx.TextStyle{Size: pal.textSize(12), Weight: gfx.WeightSemibold, Color: ink})
+	c.LabelCenter(fmt.Sprintf("%s  ·  %d / %d", caption, index+1, proof.TotalPages), header, gfx.TextStyle{Size: pal.textSize(12), Weight: gfx.WeightSemibold, Color: tint})
 	scale := min(box.Width/float32(proof.Width), (box.Height-31)/float32(proof.Height))
 	if scale <= 0 {
 		return
 	}
 	w, h := float32(proof.Width)*scale, float32(proof.Height)*scale
 	sheet := ui.Rect{X: box.X + (box.Width-w)/2, Y: header.Bottom() + 6 + (box.Height-31-h)/2, Width: w, Height: h}
-	tint := pal.danger
-	if after {
-		tint = pal.success
-	}
 	p.paintProofPage(s, c, box, sheet, result, index, block, tint)
 }
 
@@ -150,7 +148,22 @@ func excerptAt(src string, at, end int) string {
 func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change repairChange, oldPage, newPage int) (string, string) {
 	issue := change.issue
 	if !change.selected {
-		return issueTitle(s, issue), s.local("未选择，保留原样", "Not selected · Keep original")
+		if change.pagination() && review.manual[issue.Block] {
+			return issueTitle(s, issue), s.local("需手动调整（已排除）", "Needs review · Excluded")
+		}
+		if change.added {
+			return issueTitle(s, issue), s.local("复检新增，勾选后再调整", "New finding. Select to adjust.")
+		}
+		return issueTitle(s, issue), s.local("未选择", "Not selected")
+	}
+	if review.trial.outsideProof(change) {
+		return issueTitle(s, issue), s.local("超出预览范围，无法确认", "Beyond the preview · Unverified")
+	}
+	if review.trial.pending(change) {
+		if issue.Kind == "orphan-heading" {
+			return issueTitle(s, issue), fmt.Sprintf(s.local("第 %d 页仍无法同页排下，请调整标题或版式", "Page %d still has no room. Adjust the heading or layout."), newPage+1)
+		}
+		return issueTitle(s, issue), fmt.Sprintf(s.local("第 %d 页仍有孤行，请调整段落或版式", "Isolated line on page %d. Adjust the paragraph or layout."), newPage+1)
 	}
 	switch issue.Kind {
 	case "punctuation":
@@ -167,7 +180,7 @@ func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change 
 	case "wide-code":
 		return fmt.Sprintf(s.local("%d 行代码过长", "%d long code lines"), change.count), change.description(s)
 	case "orphan-heading":
-		return fmt.Sprintf(s.local("第 %d 页末仅有标题", "Heading at foot of page %d"), oldPage+1), fmt.Sprintf(s.local("标题位于第 %d 页", "Heading on page %d"), newPage+1)
+		return fmt.Sprintf(s.local("第 %d 页末仅有标题", "Heading at foot of page %d"), oldPage+1), fmt.Sprintf(s.local("标题与后续内容同在第 %d 页", "Heading and content together on page %d"), newPage+1)
 	default:
 		return blockLineSummary(s, &p.result, issue.Block, oldPage), blockLineSummary(s, &review.trial.result, issue.Block, newPage)
 	}

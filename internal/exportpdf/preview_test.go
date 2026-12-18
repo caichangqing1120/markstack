@@ -88,7 +88,7 @@ func TestProofTruncationKeepsTotalPages(t *testing.T) {
 	proof.add(1, ProofItem{Text: "1 / {pages}", Running: true})
 	proof.add(2, ProofItem{Text: "ignored"})
 	proof.finish(674)
-	if !proof.Truncated || len(proof.Pages) != 1 || proof.Pages[0][0].Text != "1 / 674" {
+	if !proof.Truncated || proof.TotalPages != 674 || len(proof.Pages) != 1 || proof.Pages[0][0].Text != "1 / 674" {
 		t.Fatalf("truncation lost total pages: %+v", proof)
 	}
 }

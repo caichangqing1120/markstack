@@ -52,6 +52,9 @@ type publicationResult struct {
 	data                       []byte
 	clip                       exporthtml.PublishResult
 	issues                     []publication.Issue
+	stranded                   map[int]bool // Pagination findings keyed by block, even past the list limit.
+	verifiedThrough            int          // Last complete block before the truncated page.
+	omittedPageIssues          int
 	proof                      exportpdf.Proof
 	images                     map[string]gfx.Bitmap
 	source                     string
@@ -504,25 +507,27 @@ func (out *publicationResult) locateProofIssues() {
 	})
 }
 
+func (out *publicationResult) findingCount() int {
+	return len(out.issues) + out.omittedPageIssues
+}
+
 func (out *publicationResult) pageFindings(source string) {
+	line, offset := 1, 0
 	for i, page := range out.proof.Pages {
-		var first, last int
-		var heading bool
-		lines := map[int]map[int]bool{}
+		var last, lastY int
+		var heading, singleLine bool
 		for _, op := range page {
 			if op.Block <= 0 || op.Running || op.Text == "" && op.Image == "" && op.Scene == nil {
 				continue
 			}
-			if first == 0 {
-				first = op.Block
+			if op.Block != last {
+				lastY, singleLine = int(op.Y*2), true
+			} else if int(op.Y*2) != lastY {
+				singleLine = false
 			}
 			last, heading = op.Block, op.Heading
-			if lines[op.Block] == nil {
-				lines[op.Block] = make(map[int]bool)
-			}
-			lines[op.Block][int(op.Y*2)] = true
 		}
-		if first == 0 || i+1 >= len(out.proof.Pages) {
+		if last == 0 || last > len(out.starts) || i+1 >= len(out.proof.Pages) {
 			continue
 		}
 		var next, count int
@@ -537,31 +542,51 @@ func (out *publicationResult) pageFindings(source string) {
 			if next != op.Block {
 				break
 			}
-			if y != op.Y {
+			if count == 0 || y != op.Y {
 				count++
 				y = op.Y
+				if count == 2 {
+					break
+				}
 			}
 		}
-		if last > len(out.starts) || next == 0 || len(out.issues) >= publication.MaxIssues {
+		if next == 0 {
 			continue
 		}
+		// A block that reaches the last partially recorded sheet may continue
+		// beyond the proof. Its absence from the issue list is not a resolution.
+		out.verifiedThrough = max(out.verifiedThrough, min(last, next-1))
 		start := out.starts[last-1]
 		if start < 0 || start >= len(source) {
 			continue
 		}
-		issue := publication.Issue{Start: start, End: start, Line: 1 + strings.Count(source[:start], "\n"), Severity: publication.Warning, Number: i + 1, Page: i + 1, Block: last}
+		issue := publication.Issue{Start: start, End: start, Severity: publication.Warning, Number: i + 1, Page: i + 1, Block: last}
 		switch {
 		case heading && next != last:
 			issue.Kind = "orphan-heading"
 			issue.ZH = "第 %d 页末仅有标题"
 			issue.EN = "Heading at foot of page %d"
-		case last == next && (count == 1 || len(lines[last]) == 1):
+		case last == next && (singleLine || count == 1 && (!out.proof.Truncated || i+2 < len(out.proof.Pages))):
 			issue.Kind = "orphan-line"
 			issue.ZH = "第 %d 页附近有跨页孤行"
 			issue.EN = "Isolated line near page %d"
 		default:
 			continue
 		}
+		if out.stranded == nil {
+			out.stranded = make(map[int]bool)
+		}
+		out.stranded[last] = true
+		if len(out.issues) >= publication.MaxIssues {
+			out.omittedPageIssues++
+			continue
+		}
+		if start < offset {
+			offset, line = 0, 1
+		}
+		line += strings.Count(source[offset:start], "\n")
+		offset = start
+		issue.Line = line
 		out.issues = append(out.issues, issue)
 	}
 }

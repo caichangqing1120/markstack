@@ -23,6 +23,20 @@ type BlockRepair struct {
 	Balance     bool
 }
 
+// After moving a heading, fit its first figure into the space left by the
+// actual wrapped title. Don't squeeze a figure into a sliver of a page.
+func (p *pageRenderer) figureHeight(node *htmlnode.Node, maxHeight, gap float64) float64 {
+	if p.headingFigure != node {
+		return maxHeight
+	}
+	p.headingFigure = nil
+	remaining := p.bottom() - p.pdf.GetY() - gap
+	if remaining < p.height()/2 {
+		return maxHeight
+	}
+	return min(maxHeight, remaining)
+}
+
 // Keyboard labels are explicit so missing letters, mathematical symbols and
 // arbitrary unknown glyphs never become plausible but incorrect characters.
 func KeyLabel(r rune) string {

@@ -20,6 +20,7 @@ type Proof struct {
 	Paper          uint32
 	Starts         []int
 	Truncated      bool
+	TotalPages     int // Full PDF count even when only a prefix is available for preview.
 	Pages          [][]ProofItem
 	Images         map[string][]byte
 	WrappedCode    map[int]bool // Blocks actually wrapped by the selected code layout.
@@ -112,6 +113,7 @@ func (p *Proof) finish(pages int) {
 	if p == nil {
 		return
 	}
+	p.TotalPages = pages
 	for !p.Truncated && len(p.Pages) < pages {
 		p.Pages = append(p.Pages, nil)
 	}

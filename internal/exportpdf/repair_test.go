@@ -2,6 +2,9 @@ package exportpdf
 
 import (
 	"bytes"
+	"image"
+	"image/png"
+	"math"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -64,6 +67,88 @@ func TestPublicationRepairMovesHeadingWithBody(t *testing.T) {
 			if op.Block > 0 && (op.Block == 1) != (i == 0) {
 				t.Fatalf("block %d on page %d", op.Block, i+1)
 			}
+		}
+	}
+}
+
+func TestPublicationRepairFitsTallMediaBelowHeading(t *testing.T) {
+	var bitmap bytes.Buffer
+	if err := png.Encode(&bitmap, image.NewGray(image.Rect(0, 0, 400, 1400))); err != nil {
+		t.Fatal(err)
+	}
+	load := func(string) ([]byte, error) { return bitmap.Bytes(), nil }
+	sequence := "~~~mermaid\nsequenceDiagram\n" + strings.Repeat("A->>B: step\n", 30) + "B-->>A: finish\n~~~\n"
+	for _, tc := range []struct {
+		name, paper, title, body string
+		breakBlock               int
+	}{
+		{"diagram", "A4", "Sequence", sequence, 2},
+		{"break on diagram", "A4", "Sequence", sequence, 3},
+		{"wrapped title", "A5", strings.Repeat("标题与图一起排版", 6), sequence, 2},
+		{"image", "Letter", "Tall image", "![photo](photo.png)\n", 2},
+		{"break on image", "Letter", "Tall image", "![photo](photo.png)\n", 3},
+		{"image caption", "A4", "Tall image", "![photo](photo.png) Figure caption\n", 2},
+		{"wrapped caption", "A4", "Tall image", "![photo](photo.png) " + strings.Repeat("分页后的图注", 13) + "EndCaption\n", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := []byte("Intro\n\n## " + tc.title + "\n\n" + tc.body)
+			var proof Proof
+			opts := Options{Paper: tc.paper, Proof: &proof, Header: true, FooterPageNumbers: true,
+				Repairs: Repairs{Blocks: map[int]BlockRepair{tc.breakBlock: {BreakBefore: true}}}}
+			data, err := RenderMarkdownWithOptions(src, load, testFont(t), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pdf := inspectPDF(t, data)
+			if len(proof.Pages) != 2 || len(pdf.pages) != 2 {
+				t.Fatalf("heading and media need one page together, proof=%d PDF=%d", len(proof.Pages), len(pdf.pages))
+			}
+			var titleBottom float64
+			var media int
+			for _, op := range proof.Pages[1] {
+				if op.Heading {
+					titleBottom = op.Y
+				}
+				if op.Scene == nil && op.Image == "" {
+					continue
+				}
+				media++
+				ratio := 400.0 / 1400
+				if op.Scene != nil {
+					ratio = op.Scene.Width / op.Scene.Height
+				}
+				if titleBottom == 0 || op.Y <= titleBottom || op.Y+op.H > proof.Height-18+.01 || op.H < proof.Height/2 || math.Abs(op.W/op.H-ratio) > .001 {
+					t.Fatalf("bad media bounds after heading at %.2f: y=%.2f w=%.2f h=%.2f", titleBottom, op.Y, op.W, op.H)
+				}
+			}
+			text := strings.Join(pdf.pageTexts[1], "")
+			if tc.name == "image caption" && !strings.Contains(text, "Figure caption") {
+				t.Fatalf("caption missing from the figure page: %q", text)
+			}
+			if tc.name == "wrapped caption" && !strings.Contains(text, "EndCaption") {
+				t.Fatalf("wrapped caption missing from the figure page: %q", text)
+			}
+			if media != 1 || !strings.Contains(text, tc.title) || (tc.body == sequence && !strings.Contains(text, "finish")) || (tc.body != sequence && len(pdf.images[1]) != 1) {
+				t.Fatalf("missing title or content on page two: %q", text)
+			}
+		})
+	}
+}
+
+func TestKeepWithFiguresDoesNotResizeUnrelatedMedia(t *testing.T) {
+	var bitmap bytes.Buffer
+	if err := png.Encode(&bitmap, image.NewGray(image.Rect(0, 0, 400, 1400))); err != nil {
+		t.Fatal(err)
+	}
+	load := func(string) ([]byte, error) { return bitmap.Bytes(), nil }
+	for _, body := range []string{"Body first. ![image](photo.png)", "- Nested ![image](photo.png)"} {
+		var proof Proof
+		src := []byte("Intro\n\n## Heading\n\n" + body)
+		if _, err := RenderMarkdownWithOptions(src, load, testFont(t), Options{Proof: &proof, KeepWithFigures: true}); err != nil {
+			t.Fatal(err)
+		}
+		if len(proof.Pages) != 2 {
+			t.Errorf("%q was shrunk as if adjacent to the heading", body)
 		}
 	}
 }

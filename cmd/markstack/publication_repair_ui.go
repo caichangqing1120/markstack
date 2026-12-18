@@ -114,7 +114,11 @@ func (p *publicationPanel) paintRepair(s *model, c *gfx.Canvas, pal colors, box,
 func (review *publicationRepair) paintActions(s *model, p *publicationPanel, c *gfx.Canvas, pal colors, bottom ui.Rect) {
 	local := s.local
 	count, edits := review.selectedCounts()
-	action := fmt.Sprintf(local("应用所选 · %d", "Apply selected · %d"), count)
+	effective := review.effectiveCount()
+	action := fmt.Sprintf(local("应用所选 · %d", "Apply selected · %d"), effective)
+	if effective < count {
+		action = fmt.Sprintf(local("应用有效项 · %d", "Apply verified · %d"), effective)
+	}
 	info := local("仅调整本次 PDF，保留原稿", "PDF layout only. Your source is preserved.")
 	switch {
 	case review.err != nil:
@@ -125,9 +129,16 @@ func (review *publicationRepair) paintActions(s *model, p *publicationPanel, c *
 		info = local("勾选建议即可查看效果", "Select a change to preview it")
 	case !review.ready():
 		info = local("正在重新排版和检查…", "Reflowing and checking…")
+	case review.trial.needsRecheck && effective > 0:
+		action = local("复检有效项", "Recheck verified")
+		info = local("分页仍有变化，复检后再应用", "Pagination changed again. Recheck before applying.")
+	case len(review.trial.unverified) > 0 && effective == 0:
+		info = local("超出预览范围，无法确认", "Beyond the preview · Unverified")
+	case effective == 0:
+		info = local("未找到更好的排版，请返回预览调整版式", "No improvement. Go back to adjust the layout.")
 	case edits > 0:
 		info = fmt.Sprintf(local("将修改原文 %d 处，可一次撤销", "Source edits · %d · Undo in one step"), edits)
-		if count > edits {
+		if effective > edits {
 			info = fmt.Sprintf(local("原文修改 %d 处，排版仅用于本次 PDF，可一次撤销", "Source edits · %d · Layout for this PDF only · Undo in one step"), edits)
 		}
 	}
@@ -136,7 +147,18 @@ func (review *publicationRepair) paintActions(s *model, p *publicationPanel, c *
 	if p.repair == nil {
 		return
 	}
-	paintStyledButton(c, publicationRepairApply, action, "", gfx.Icon{}, ui.Rect{X: bottom.Right() - 170, Y: bottom.Y, Width: 170, Height: 32}, btnPrimary, false, !review.ready() || count == 0, pal, func() { p.acceptRepairs(s) })
+	paintStyledButton(c, publicationRepairApply, action, "", gfx.Icon{}, ui.Rect{X: bottom.Right() - 170, Y: bottom.Y, Width: 170, Height: 32}, btnPrimary, false, !review.ready() || effective == 0, pal, func() {
+		if review.trial.needsRecheck {
+			for i, change := range review.changes {
+				if review.trial.pending(change) {
+					review.changes[i].selected = false
+				}
+			}
+			review.reflow(s, p.request)
+			return
+		}
+		p.acceptRepairs(s)
+	})
 }
 
 func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx.Canvas, pal colors, box ui.Rect) {
@@ -147,6 +169,11 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 	}
 	if review.fallback {
 		caption = local("AI 不可用，已用本地方案", "AI unavailable · Local plan")
+	} else if review.trial.passes > 1 {
+		caption += " · " + fmt.Sprintf(local("本地复检 %d 轮", "%d local checks"), review.trial.passes)
+	}
+	if proof := &review.trial.result.proof; proof.Truncated {
+		caption += " · " + fmt.Sprintf(local("预览 %d/%d 页（部分）", "Partial preview · %d/%d pages"), len(proof.Pages), proof.TotalPages)
 	}
 	title := ui.Rect{X: box.X, Y: box.Y, Width: box.Width, Height: 25}
 	if review.fallback {
@@ -161,17 +188,24 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 	}
 	repairLabel(c, title, caption, pal.textSize(12), pal.inkSecondary, gfx.WeightMedium)
 	count, _ := review.selectedCounts()
-	issueCount := len(p.result.issues)
+	issueCount := p.result.findingCount()
 	after := "…"
 	if review.ready() {
-		after = fmt.Sprint(len(review.trial.result.issues))
+		after = fmt.Sprint(review.trial.result.findingCount())
 	} else if count == 0 {
 		after = fmt.Sprint(issueCount)
 	}
 	summary := fmt.Sprintf(local("检查提示   %d → %s 项", "Findings   %d → %s"), issueCount, after)
-	repairLabel(c, ui.Rect{X: box.X, Y: box.Y + 25, Width: box.Width, Height: 35}, summary, pal.textSize(18), pal.ink, gfx.WeightSemibold)
+	if p.result.proof.Truncated || review.trial.result.proof.Truncated {
+		summary = fmt.Sprintf(local("预览范围   %d → %s 项", "In preview   %d → %s"), issueCount, after)
+	}
+	ink := pal.ink
+	if review.ready() && review.trial.result.findingCount() == 0 && len(review.trial.unverified) == 0 {
+		ink = pal.success
+	}
+	repairLabel(c, ui.Rect{X: box.X, Y: box.Y + 25, Width: box.Width, Height: 35}, summary, pal.textSize(18), ink, gfx.WeightSemibold)
 	c.Fill(ui.Rect{X: box.X, Y: box.Y + 66, Width: box.Width, Height: 1}, pal.border)
-	label := fmt.Sprintf(local("修复建议 · %d/%d", "Changes · %d/%d"), count, len(review.changes))
+	label := fmt.Sprintf(local("已选 %d/%d 项", "Selected %d/%d"), count, len(review.changes))
 	repairLabel(c, ui.Rect{X: box.X, Y: box.Y + 73, Width: box.Width - 88, Height: 28}, label, pal.textSize(12), pal.ink, gfx.WeightSemibold)
 	all := count == len(review.changes)
 	toggle := local("全选", "Select all")
@@ -206,11 +240,44 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 			c.Rounded(row, radiusMD, pal.hover)
 		}
 		name := issueTitle(s, issue)
+		if change.title != "" {
+			name = change.title
+		}
+		if change.added {
+			name = local("复检新增", "New finding") + " · " + name
+		}
 		if change.count > 1 {
 			name += fmt.Sprintf(" × %d", change.count)
 		}
 		location := issueLocation(s, issue)
 		detail := change.description(s)
+		detailInk := pal.inkSecondary
+		if change.pagination() && !change.selected && review.manual[issue.Block] {
+			detail = local("需手动调整（已排除）", "Needs review · Excluded")
+			detailInk = pal.warning
+		} else if change.pagination() && review.ready() {
+			location = fmt.Sprintf("L%d", issue.Line)
+			page := repairPage(&review.trial.result, issue) + 1
+			switch {
+			case change.added && !change.selected:
+				detail = local("待确认", "Awaiting review")
+				detailInk = pal.accent
+			case !change.selected:
+				detail = local("未选择", "Not selected")
+			case review.trial.outsideProof(*change):
+				detail = local("超出预览范围，无法确认", "Beyond the preview · Unverified")
+				detailInk = pal.warning
+			case review.trial.pending(*change):
+				detail = local("需手动调整", "Needs review")
+				detailInk = pal.warning
+			default:
+				detail = fmt.Sprintf(local("已解决 · 第 %d → %d 页", "Resolved · Page %d → %d"), issue.Page, page)
+				if page == issue.Page {
+					detail = fmt.Sprintf(local("已解决 · 第 %d 页", "Resolved · Page %d"), page)
+				}
+				detailInk = pal.success
+			}
+		}
 		check := ui.Rect{X: row.X + 9, Y: y + 18, Width: 17, Height: 17}
 		if paintCheckbox(c, publicationRepairSelect.At(i), check, name+" · "+location+" · "+detail, change.selected, waiting, pal) {
 			change.selected = !change.selected
@@ -221,7 +288,7 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 		labelWidth := min(area.Width*.39, c.TextWidth(location, pal.textSize(11))+2)
 		repairLabel(c, ui.Rect{X: area.X, Y: y + 4, Width: area.Width - labelWidth - 6, Height: 22}, name, pal.textSize(12), pal.ink, gfx.WeightSemibold)
 		repairLabel(c, ui.Rect{X: area.Right() - labelWidth, Y: y + 4, Width: labelWidth, Height: 22}, location, pal.textSize(11), pal.muted, gfx.WeightMedium)
-		repairLabel(c, ui.Rect{X: area.X, Y: y + 26, Width: area.Width, Height: 22}, detail, pal.textSize(11.5), pal.inkSecondary, gfx.WeightRegular)
+		repairLabel(c, ui.Rect{X: area.X, Y: y + 26, Width: area.Width, Height: 22}, detail, pal.textSize(11.5), detailInk, gfx.WeightRegular)
 		c.HitWithOptions(id, area, name+" · "+location, gfx.HitOptions{Role: gfx.RoleButton, Hint: detail, Selected: review.active == i})
 		if c.Clicked(id) {
 			review.active = i

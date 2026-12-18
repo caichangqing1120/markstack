@@ -153,8 +153,8 @@ func (vector *pdfVector) fit(width, height float64) float64 {
 	return min(vectorScale, width/vector.scene.Width, height/vector.scene.Height)
 }
 
-func (printer *pageRenderer) vectorBlock(vector *pdfVector) {
-	scale := vector.fit(printer.contentWidth(), printer.height()-6)
+func (printer *pageRenderer) vectorBlock(node *htmlnode.Node, vector *pdfVector) {
+	scale := vector.fit(printer.contentWidth(), printer.figureHeight(node, printer.height()-6, 3))
 	height := vector.scene.Height * scale
 	if printer.pdf.GetY()+height > printer.bottom() {
 		printer.pdf.AddPage()

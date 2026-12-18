@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -19,20 +20,27 @@ import (
 // share the same wrap setting. Text fixes are always individual source ranges.
 type repairChange struct {
 	issue    publication.Issue
+	title    string
 	count    int
 	mode     string
 	selected bool
+	added    bool // A new pagination finding surfaced by the current selection.
 }
 
 type repairTrial struct {
-	result  publicationResult
-	source  string
-	layout  exportpdf.Repairs
-	patches []session.Patch
+	result       publicationResult
+	source       string
+	layout       exportpdf.Repairs
+	patches      []session.Patch
+	passes       int
+	needsRecheck bool
+	unresolved   map[int]bool // Original block IDs, independent of page numbers.
+	unverified   map[int]bool // The attempted layout crossed the proof boundary.
 }
 
 type publicationRepair struct {
 	changes  []repairChange
+	manual   map[int]bool // Failed decisions retained across checkbox changes in this review.
 	plan     panelScan[[]repairChange]
 	render   panelScan[repairTrial]
 	trial    repairTrial
@@ -45,10 +53,14 @@ type publicationRepair struct {
 }
 
 type appliedRepair struct {
-	textChanged bool
-	revision    uint64
-	page        int
-	scroll      float32
+	previous       *appliedRepair
+	layout         exportpdf.Repairs
+	unresolved     map[int]bool
+	textChanged    bool
+	beforeRevision uint64
+	revision       uint64
+	page           int
+	scroll         float32
 }
 
 func (review *publicationRepair) ready() bool {
@@ -94,13 +106,11 @@ func (p *publicationPanel) repairChoices(s *model) []repairChange {
 				continue
 			}
 			mode = "wrap88"
-		case "orphan-heading":
-			mode = "next"
-		case "orphan-line":
-			mode = "next"
-			if tag == "p" {
-				mode = "balance"
+		case "orphan-heading", "orphan-line":
+			if p.applied != nil && p.applied.unresolved[issue.Block] {
+				continue
 			}
+			mode = paginationMode(tag)
 		case "glyph":
 			block := p.result.proof.KeyLabelBlocks[rune(issue.Number)]
 			if block == 0 {
@@ -125,12 +135,19 @@ func (p *publicationPanel) repairChoices(s *model) []repairChange {
 	return changes
 }
 
+func paginationMode(tag string) string {
+	if tag == "p" {
+		return "balance"
+	}
+	return "next"
+}
+
 func repairablePunctuation(source string, issue publication.Issue) bool {
 	return issue.Kind == "punctuation" && !issue.Generated && issue.Start >= 0 && issue.End > issue.Start && issue.End <= len(source) && utf8.RuneCountInString(issue.Replacement) == 1 && strings.Contains("，。、！？：；", issue.Replacement) && source[issue.Start:issue.End] == issue.Replacement+issue.Replacement
 }
 
 func (p *publicationPanel) beginRepair(s *model, useAI bool) {
-	if p.repair != nil || p.applied != nil {
+	if p.repair != nil {
 		return
 	}
 	if err := p.verify(s); err != nil {
@@ -140,6 +157,9 @@ func (p *publicationPanel) beginRepair(s *model, useAI bool) {
 	changes := p.repairChoices(s)
 	if len(changes) == 0 {
 		return
+	}
+	for i, change := range changes {
+		changes[i].title = p.result.headingTitle(change.issue)
 	}
 	review := &publicationRepair{changes: changes}
 	p.repair = review
@@ -169,6 +189,71 @@ func (review *publicationRepair) drain(s *model, p *publicationPanel) {
 	}
 	if trial, ok := review.render.receive(); ok {
 		review.trial, review.err = trial.data, trial.err
+		if trial.err == nil {
+			if review.manual == nil {
+				review.manual = make(map[int]bool)
+			}
+			for _, change := range review.changes {
+				if change.pagination() && change.selected {
+					delete(review.manual, change.issue.Block)
+				}
+			}
+			maps.Copy(review.manual, review.trial.unresolved)
+			review.updateAddedFindings(&p.result)
+		}
+	}
+}
+
+// Heading text is only needed for the local review, never in the provider payload.
+func (out *publicationResult) headingTitle(issue publication.Issue) string {
+	if issue.Kind != "orphan-heading" || issue.Page < 1 || issue.Page > len(out.proof.Pages) {
+		return ""
+	}
+	var title strings.Builder
+	for _, op := range out.proof.Pages[issue.Page-1] {
+		if op.Heading && op.Block == issue.Block {
+			title.WriteString(op.Text)
+		}
+	}
+	return strings.TrimSpace(title.String())
+}
+
+// Offer new page breaks as independent, unchecked decisions. Do not resurrect
+// findings from previous rounds or from the next batch of a capped list.
+func (review *publicationRepair) updateAddedFindings(before *publicationResult) {
+	after := &review.trial.result
+	known := make(map[int]bool)
+	keep := review.changes[:0]
+	for i, change := range review.changes {
+		if change.added && !change.selected && !after.stranded[change.issue.Block] {
+			if i < review.active {
+				review.active--
+			}
+			continue
+		}
+		if change.pagination() {
+			known[change.issue.Block] = true
+		}
+		keep = append(keep, change)
+	}
+	review.changes = keep
+	review.active = min(review.active, len(keep)-1)
+	for _, issue := range after.issues {
+		if len(review.changes) >= publication.MaxIssues {
+			break
+		}
+		id := issue.Block
+		if issue.Generated || id < 1 || id > len(after.proof.BlockTags) || before.stranded[id] || known[id] {
+			continue
+		}
+		change := repairChange{issue: issue, count: 1, added: true}
+		if !change.pagination() {
+			continue
+		}
+		change.mode = paginationMode(after.proof.BlockTags[id-1])
+		change.title = after.headingTitle(issue)
+		review.changes = append(review.changes, change)
+		known[id] = true
 	}
 }
 
@@ -204,15 +289,14 @@ func (review *publicationRepair) reflow(s *model, r publicationRequest) {
 
 func renderRepairTrial(ctx context.Context, r publicationRequest, changes []repairChange) (repairTrial, error) {
 	layout := exportpdf.Repairs{Blocks: map[int]exportpdf.BlockRepair{}, KeyLabels: map[rune]bool{}}
+	maps.Copy(layout.Blocks, r.repairs.Blocks)
+	maps.Copy(layout.KeyLabels, r.repairs.KeyLabels)
+	layout.BalanceParagraphs = r.repairs.BalanceParagraphs
 	var patches []session.Patch
 	var output strings.Builder
 	last := 0
-	allSplits := true
 	for _, change := range changes {
 		if !change.selected {
-			if change.issue.Kind == "orphan-line" {
-				allSplits = false
-			}
 			continue
 		}
 		issue := change.issue
@@ -234,7 +318,6 @@ func renderRepairTrial(ctx context.Context, r publicationRequest, changes []repa
 			block.BreakBefore = true
 		case "balance":
 			block.Balance = true
-			layout.BalanceParagraphs = true
 		case "wrap72":
 			block.CodeColumns = 72
 		case "wrap88":
@@ -251,20 +334,94 @@ func renderRepairTrial(ctx context.Context, r publicationRequest, changes []repa
 		r.source = output.String()
 		r.original = r.source
 	}
-	layout.BalanceParagraphs = layout.BalanceParagraphs && allSplits
-	r.repairs = layout
-	result, err := r.render(ctx)
-	if err != nil {
-		return repairTrial{}, err
+	return recheckPagination(ctx, r, layout, changes, patches)
+}
+
+// Re-render the private source after removing each rejected layout rule.
+func recheckPagination(ctx context.Context, r publicationRequest, layout exportpdf.Repairs, changes []repairChange, patches []session.Patch) (repairTrial, error) {
+	trial := repairTrial{
+		source: r.source, patches: patches, layout: layout,
+		unresolved: make(map[int]bool), unverified: make(map[int]bool),
 	}
-	return repairTrial{result: result, layout: layout, source: r.source, patches: patches}, nil
+	original := r.repairs.Blocks
+	for {
+		if err := ctx.Err(); err != nil {
+			return repairTrial{}, err
+		}
+		r.repairs = trial.layout
+		result, err := r.render(ctx)
+		if err != nil {
+			return repairTrial{}, err
+		}
+		trial.result = result
+		trial.passes++
+		if !trial.checkPagination(changes, original) {
+			return trial, nil
+		}
+	}
+}
+
+// Each retry removes only rules that actually failed. Retain earlier edits
+// to the same block (for example, soft wrapping) and all successful rules.
+func (trial *repairTrial) checkPagination(changes []repairChange, original map[int]exportpdf.BlockRepair) bool {
+	const maxPasses = 3
+	retry := false
+	for _, change := range changes {
+		id := change.issue.Block
+		if !change.selected || !change.pagination() || trial.unresolved[id] {
+			continue
+		}
+		if trial.outsideProof(change) {
+			trial.unverified[id] = true
+		} else if !trial.result.stranded[id] {
+			continue
+		}
+		trial.unresolved[id] = true
+		if trial.passes >= maxPasses {
+			// This PDF still contains a failed rule. Never install it.
+			trial.needsRecheck = true
+			continue
+		}
+		block := trial.layout.Blocks[id]
+		block.Balance, block.BreakBefore = original[id].Balance, original[id].BreakBefore
+		if block == (exportpdf.BlockRepair{}) {
+			delete(trial.layout.Blocks, id)
+		} else {
+			trial.layout.Blocks[id] = block
+		}
+		retry = true
+	}
+	return retry
+}
+
+func (change repairChange) pagination() bool {
+	return change.issue.Kind == "orphan-heading" || change.issue.Kind == "orphan-line"
+}
+
+func (trial *repairTrial) outsideProof(change repairChange) bool {
+	id := change.issue.Block
+	return change.pagination() && (trial.unverified[id] || trial.result.proof.Truncated && id > trial.result.verifiedThrough)
+}
+
+func (trial *repairTrial) pending(change repairChange) bool {
+	return change.selected && change.pagination() && (trial.unresolved[change.issue.Block] || trial.outsideProof(change))
+}
+
+func (review *publicationRepair) effectiveCount() int {
+	count := 0
+	for _, change := range review.changes {
+		if change.selected && !review.trial.pending(change) {
+			count++
+		}
+	}
+	return count
 }
 
 // Install exactly the bytes already reviewed. An automatic save may have
 // advanced p.request.revision since the worker started, so retain that revision.
 func (p *publicationPanel) acceptRepairs(s *model) {
 	review := p.repair
-	if review == nil || !review.ready() {
+	if review == nil || !review.ready() || review.trial.needsRecheck || review.effectiveCount() == 0 {
 		return
 	}
 	if err := p.verify(s); err != nil {
@@ -273,12 +430,21 @@ func (p *publicationPanel) acceptRepairs(s *model) {
 	}
 	trial := review.trial
 	d := p.request.identity.document
-	undo := &appliedRepair{textChanged: len(trial.patches) > 0, page: p.page, scroll: p.scroll}
+	undo := &appliedRepair{
+		previous: p.applied, layout: p.request.repairs, unresolved: make(map[int]bool),
+		textChanged: len(trial.patches) > 0, page: p.page, scroll: p.scroll,
+	}
+	if p.applied != nil {
+		maps.Copy(undo.unresolved, p.applied.unresolved)
+	}
+	maps.Copy(undo.unresolved, review.manual)
+	maps.Copy(undo.unresolved, trial.unresolved)
 	if undo.textChanged {
 		if p.selection || p.request.rich || s.mode == readMode || d.ReadOnly() || p.request.offset != 0 || p.request.source != p.request.original {
 			review.err = workspace.ErrReadOnlyPreview
 			return
 		}
+		undo.beforeRevision = d.Editor.TrackEdits()
 		before := d.Editor.Selection()
 		// Each patch removes exactly one of two identical punctuation marks.
 		mapCaret := func(pos int) int {
@@ -296,14 +462,25 @@ func (p *publicationPanel) acceptRepairs(s *model) {
 			return
 		}
 		p.request.source, p.request.original = trial.source, trial.source
+		undo.revision = d.Editor.TrackEdits()
 		s.resetDocumentView()
 	}
-	undo.revision = d.Editor.TrackEdits()
+	if review.active >= 0 && review.active < len(review.changes) {
+		change := review.changes[review.active]
+		if change.selected && change.pagination() && !trial.pending(change) {
+			if page := repairPage(&trial.result, change.issue); page >= 0 {
+				p.page = page
+			}
+		}
+	}
 	p.request.repairs = trial.layout
 	p.result = trial.result
 	p.applied = undo
 	p.stopRepair()
 	p.page = min(p.page, max(0, len(p.result.proof.Pages)-1))
+	if p.options.Mode == 1 {
+		p.page -= p.page % 2
+	}
 	p.previousPage = -1
 	p.width, p.issueScroll = 0, 0
 	s.invalidator.Invalidate()
@@ -324,10 +501,23 @@ func (p *publicationPanel) undoRepairs(s *model) {
 			p.message = workspace.ErrConflict.Error()
 			return
 		}
+		p.request.original = doc.Editor.CommittedString()
+		p.request.source = p.request.original
+		// Advance only the preceding source edit we actually undid back to.
+		// Layout-only rounds never own or retarget the editor's undo stack.
+		for prev := undo.previous; prev != nil; prev = prev.previous {
+			if prev.textChanged {
+				if prev.revision == undo.beforeRevision {
+					prev.revision = doc.Editor.TrackEdits()
+				}
+				break
+			}
+		}
 		s.resetDocumentView()
 	}
 	p.page, p.scroll = undo.page, undo.scroll
 	p.previousPage = -1
-	p.applied = nil
+	p.request.repairs = undo.layout
+	p.applied = undo.previous
 	p.refresh(s)
 }

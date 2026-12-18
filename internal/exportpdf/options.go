@@ -23,6 +23,7 @@ type Options struct {
 	Header            bool
 	FooterPageNumbers bool
 	IncludeTOC        bool
+	KeepWithFigures   bool // Keep a heading with the first figure that follows it.
 	FallbackEmoji     bool
 	Preset            string // "standard", "compact", "tech", "academic", "official"
 	CJKVisualSpacing  bool

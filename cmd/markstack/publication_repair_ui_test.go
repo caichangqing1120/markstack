@@ -62,6 +62,51 @@ func TestPublicationRepairGroupAndReviewChanges(t *testing.T) {
 	}
 }
 
+func TestPublicationRepairContinuePreservesEarlierChoicesAndUndo(t *testing.T) {
+	s, d := testDriver(t)
+	defer s.shutdownBackground()
+	s.mode = editMode
+	s.preferences.HidePDFTOC = true
+	src := "引言，，示例。。\n" + strings.Repeat("Line\n", 41) + "\n第一行\n第二行\n"
+	doc := s.session.Current()
+	doc.Replace(src)
+	openPublication(s)
+	p := &s.panels.publication
+	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
+	clickID(t, d, publicationRepairStart)
+	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
+	if len(p.repair.changes) != 3 || p.repair.changes[2].issue.Kind != "orphan-line" {
+		t.Fatal("missing split paragraph or original decisions")
+	}
+	clickID(t, d, publicationRepairSelect.At(1))
+	pumpAIUntil(t, d, p.repair.ready)
+	clickID(t, d, publicationRepairRows.At(2))
+	clickID(t, d, publicationRepairApply)
+	first := strings.Replace(src, "，，", "，", 1)
+	if doc.Text() != first || p.page != 1 || len(p.result.issues) != 1 || !p.request.repairs.Blocks[2].Balance {
+		t.Fatalf("partial acceptance lost reviewed page or changed unchecked punctuation: page=%d issues=%v", p.page, p.result.issues)
+	}
+	clickID(t, d, publicationRepairStart)
+	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
+	if !p.repair.trial.layout.Blocks[2].Balance || len(p.repair.trial.result.issues) != 0 || doc.Text() != first {
+		t.Fatal("second round lost the previous layout or changed the source before review")
+	}
+	clickID(t, d, publicationRepairApply)
+	if doc.Text() != strings.Replace(first, "。。", "。", 1) || len(p.result.issues) != 0 {
+		t.Fatal("second round did not apply exactly once")
+	}
+	clickID(t, d, publicationRepairUndo)
+	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
+	if doc.Text() != first || len(p.result.issues) != 1 || !p.request.repairs.Blocks[2].Balance {
+		t.Fatal("undo discarded an earlier round")
+	}
+	clickID(t, d, publicationRepairUndo)
+	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
+	if doc.Text() != src || p.applied != nil || len(p.result.issues) != 3 {
+		t.Fatal("undo did not restore the original proof and text")
+	}
+}
+
 func TestPublicationRepairReadModeAndProtectedRanges(t *testing.T) {
 	s, _ := testDriver(t)
 	defer s.shutdownBackground()

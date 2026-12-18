@@ -70,6 +70,10 @@ type pageRenderer struct {
 	repairs          Repairs
 	proofBlock       int
 	proofHeading     bool
+	keepWithFigures  bool
+	headingFigure    *htmlnode.Node
+	headingImage     preparedImage
+	captionSpace     float64
 	pdf              *fpdf.Fpdf
 	bodyFont         string
 	activeFont       string
@@ -284,6 +288,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		pdf:              pdf,
 		proof:            options.Proof,
 		repairs:          options.Repairs,
+		keepWithFigures:  options.KeepWithFigures,
 		pdfLayout:        layout,
 		bodyFont:         bodyFont,
 		cjkVisualSpacing: options.CJKVisualSpacing,
@@ -368,9 +373,9 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 			precededByHeading := printer.proofHeading
 			printer.proofBlock++
 			printer.proofHeading = headingLevel(child) > 0
-			breakBefore := !precededByHeading && printer.repairs.Blocks[printer.proofBlock].BreakBefore
+			breakBefore := printer.repairs.Blocks[printer.proofBlock].BreakBefore
 			movePair := printer.proofHeading && printer.repairs.Blocks[printer.proofBlock+1].BreakBefore
-			if (breakBefore || movePair) && pdf.GetY() > printer.effectiveTop()+.1 {
+			if (breakBefore && !precededByHeading || movePair) && pdf.GetY() > printer.effectiveTop()+.1 {
 				pdf.AddPage()
 			}
 		}
@@ -677,7 +682,7 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 		return nil
 	}
 	if vector := printer.vector(node); vector != nil {
-		printer.vectorBlock(vector)
+		printer.vectorBlock(node, vector)
 		return printer.pdf.Error()
 	}
 	if node.Data == "markstack-toc" && printer.toc != nil {
@@ -759,6 +764,13 @@ func (printer *pageRenderer) blocks(parent *htmlnode.Node, depth int) error {
 	return printer.pdf.Error()
 }
 
+func (printer *pageRenderer) paragraphIndent() float64 {
+	if printer.leftInset == 0 && printer.firstLineIndentEM > 0 {
+		return printer.firstLineIndentEM * printer.bodySize * 0.352778
+	}
+	return 0
+}
+
 func (printer *pageRenderer) paragraph(node *htmlnode.Node) error {
 	plain := true
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
@@ -767,10 +779,7 @@ func (printer *pageRenderer) paragraph(node *htmlnode.Node) error {
 			break
 		}
 	}
-	indentMM := 0.0
-	if printer.leftInset == 0 && printer.firstLineIndentEM > 0 {
-		indentMM = printer.firstLineIndentEM * printer.bodySize * 0.352778
-	}
+	indentMM := printer.paragraphIndent()
 	bodyText := visible(node)
 	hasNonASCII := false
 	for i := 0; i < len(bodyText); i++ {

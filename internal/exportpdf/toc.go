@@ -102,6 +102,13 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 			up, down := printer.inlineMetrics(printer.bodySize)
 			following = 3 * (up + down)
 		}
+		if printer.keepWithFigures || printer.repairs.Blocks[printer.proofBlock].BreakBefore || printer.repairs.Blocks[printer.proofBlock+1].BreakBefore {
+			figure, err := printer.followingFigureHeight(next)
+			if err != nil {
+				return err
+			}
+			following = max(following, figure)
+		}
 		needed += 2 + following
 	}
 	if printer.pdf.GetY() > printer.effectiveTop()+4 && printer.pdf.GetY()+needed > printer.bottom() {
@@ -109,6 +116,63 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 	}
 	flow := inlineFlow{printer: printer, fontFamily: "Unicode", x: printer.contentX(), limit: printer.contentWidth(), size: size, onFirstLine: mark, center: centered}
 	return flow.render(node, "", 2)
+}
+
+func (printer *pageRenderer) followingFigureHeight(next *htmlnode.Node) (float64, error) {
+	paragraph := next.DataAtom == atom.P
+	if paragraph && next.FirstChild != nil {
+		next = next.FirstChild
+	}
+	if vector := printer.vector(next); vector != nil {
+		if vector.inline {
+			return 0, nil
+		}
+		printer.headingFigure = next
+		return vector.scene.Height * vector.fit(printer.contentWidth(), printer.height()-6), nil
+	}
+	if next.DataAtom == atom.Img {
+		image, err := printer.prepareImage(next, printer.contentWidth(), printer.height()-4)
+		if err != nil {
+			return 0, err
+		}
+		printer.headingFigure, printer.headingImage = next, image
+		printer.captionSpace = 0
+		if paragraph && next.NextSibling != nil {
+			printer.captionSpace, err = printer.measureCaption(next.NextSibling)
+			if err != nil {
+				return 0, err
+			}
+		}
+		return image.height + 4 + printer.captionSpace, nil
+	}
+	return 0, nil
+}
+
+// Use the paragraph's actual wrapping for short captions. Long prose can
+// flow onto the next sheet without making the figure arbitrarily small.
+func (printer *pageRenderer) measureCaption(first *htmlnode.Node) (float64, error) {
+	const maxLines = 3
+	flow := inlineFlow{printer: printer, limit: printer.contentWidth(), size: printer.bodySize,
+		firstLineIndent: printer.paragraphIndent(), measureOnly: true}
+	for n := first; n != nil && len(flow.lines) < maxLines; n = n.NextSibling {
+		if n.DataAtom == atom.Img {
+			break
+		}
+		if n.Type == htmlnode.TextNode && len(n.Data) > 4096 {
+			up, down := printer.inlineMetrics(printer.bodySize)
+			return maxLines * (up + down), nil
+		}
+		if err := flow.collect(n, inlineStyle{}); err != nil {
+			return 0, err
+		}
+	}
+	flow.flush(false)
+	var height float64
+	for _, line := range flow.lines[:min(len(flow.lines), maxLines)] {
+		up, down := flow.lineMetrics(line)
+		height += up + down
+	}
+	return height, nil
 }
 
 func (printer *pageRenderer) indexTOC(main *htmlnode.Node, auto bool) error {

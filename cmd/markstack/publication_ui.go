@@ -150,7 +150,7 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	}
 	note := p.message
 	if note == "" && p.result.proof.Truncated {
-		note = local("仅预览前部分，导出包含全部页面", "Preview shortened. Export includes every page.")
+		note = fmt.Sprintf(local("部分预览 %d/%d 页，导出包含全部页面", "Partial preview · %d/%d pages. All pages are exported."), len(p.result.proof.Pages), p.result.proof.TotalPages)
 	}
 	if note == "" && p.options.Target == publication.DOCX {
 		note = local("近似预览，最终分页以 Word 为准", "Approximate preview. Check pagination in Word.")
@@ -243,7 +243,10 @@ func (p *publicationPanel) paintOptions(s *model, c *gfx.Canvas, pal colors, sid
 	}
 	c.Fill(ui.Rect{X: side.X, Y: y + 1, Width: side.Width, Height: 1}, pal.border)
 	y += 6
-	caption := fmt.Sprintf("%s · %d", local("发布检查", "Preflight"), len(p.result.issues))
+	caption := fmt.Sprintf("%s · %d", local("发布检查", "Preflight"), p.result.findingCount())
+	if p.result.omittedPageIssues > 0 {
+		caption = fmt.Sprintf(local("发布检查 · 前 %d/%d 项", "Preflight · First %d/%d"), len(p.result.issues), p.result.findingCount())
+	}
 	if p.scan.ready != nil {
 		caption = local("正在检查…", "Checking…")
 	}
@@ -290,6 +293,9 @@ func (p *publicationPanel) paintIssues(s *model, c *gfx.Canvas, pal colors) {
 	defer c.Unclip()
 	if len(p.result.issues) == 0 && p.err == nil && p.scan.ready == nil {
 		msg := s.local("当前检查未发现问题", "No issues found in these checks")
+		if p.result.proof.Truncated {
+			msg = s.local("预览范围内未发现问题", "No issues in the previewed pages")
+		}
 		if p.request.rich {
 			msg = s.local("此格式仅校验导出结果", "Output validation only for this format")
 		}
@@ -308,6 +314,9 @@ func (p *publicationPanel) paintIssueRow(s *model, c *gfx.Canvas, pal colors, ro
 	name := fmt.Sprintf("L%d  %s", issue.Line, label)
 	if issue.Line == 0 {
 		name = label
+	}
+	if p.applied != nil && p.applied.unresolved[issue.Block] && (issue.Kind == "orphan-heading" || issue.Kind == "orphan-line") {
+		name = s.local("需手动调整", "Needs review") + " · " + name
 	}
 	id := publicationRows.At(i)
 	ink := pal.inkSecondary

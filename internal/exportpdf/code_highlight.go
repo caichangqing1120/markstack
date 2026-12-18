@@ -3,6 +3,7 @@ package exportpdf
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	htmlnode "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -54,7 +55,8 @@ func parseHexRGB(hex string) [3]uint8 {
 
 func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 	lang := pdfCodeLanguage(node)
-	if lang == "" {
+	columns := printer.repairs.Blocks[printer.proofBlock].CodeColumns
+	if lang == "" && columns == 0 {
 		return false, nil
 	}
 	raw := strings.TrimRight(strings.ReplaceAll(visible(node), "\t", "    "), "\n")
@@ -72,7 +74,7 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 			break
 		}
 	}
-	if !hasColor {
+	if !hasColor && columns == 0 {
 		return false, nil
 	}
 
@@ -84,7 +86,13 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 	lines := splitHighlightedLines(spans)
 	wrapped := make([][]pdfCodeSegment, 0, len(lines))
 	for _, line := range lines {
-		wrapped = append(wrapped, printer.wrapCodeLine(line, maxW)...)
+		wrapped = append(wrapped, printer.wrapCodeLine(line, maxW, columns)...)
+	}
+	if columns > 0 && len(wrapped) > len(lines) && printer.proof != nil {
+		if printer.proof.WrappedCode == nil {
+			printer.proof.WrappedCode = make(map[int]bool)
+		}
+		printer.proof.WrappedCode[printer.proofBlock] = true
 	}
 	if len(wrapped) == 0 {
 		wrapped = append(wrapped, nil)
@@ -156,30 +164,34 @@ func splitHighlightedLines(spans []codehighlight.Span) [][]pdfCodeSegment {
 	return lines
 }
 
-func (printer *pageRenderer) wrapCodeLine(segs []pdfCodeSegment, maxW float64) [][]pdfCodeSegment {
+func (printer *pageRenderer) wrapCodeLine(segs []pdfCodeSegment, maxW float64, columns int) [][]pdfCodeSegment {
 	if len(segs) == 0 {
 		return [][]pdfCodeSegment{{}}
 	}
 	var out [][]pdfCodeSegment
 	var cur []pdfCodeSegment
 	var curW float64
+	var used int
 	flush := func() {
 		out = append(out, cur)
 		cur = nil
 		curW = 0
+		used = 0
 	}
 	for _, seg := range segs {
 		w := printer.pdf.GetStringWidth(seg.text)
-		if curW+w <= maxW {
+		size := utf8.RuneCountInString(seg.text)
+		if curW+w <= maxW && (columns == 0 || used+size <= columns) {
 			cur = append(cur, seg)
 			curW += w
+			used += size
 			continue
 		}
 		var chunk strings.Builder
 		for _, r := range seg.text {
 			rs := string(r)
 			rw := printer.pdf.GetStringWidth(rs)
-			if curW+rw > maxW && (curW > 0 || chunk.Len() > 0) {
+			if (curW+rw > maxW || columns > 0 && used >= columns) && used > 0 {
 				if chunk.Len() > 0 {
 					cur = append(cur, pdfCodeSegment{text: chunk.String(), color: seg.color})
 					chunk.Reset()
@@ -188,6 +200,7 @@ func (printer *pageRenderer) wrapCodeLine(segs []pdfCodeSegment, maxW float64) [
 			}
 			chunk.WriteRune(r)
 			curW += rw
+			used++
 		}
 		if chunk.Len() > 0 {
 			cur = append(cur, pdfCodeSegment{text: chunk.String(), color: seg.color})

@@ -40,6 +40,9 @@ func (flow *inlineFlow) render(node *htmlnode.Node, prefix string, after float64
 		}
 	}
 	flow.flush(false)
+	if flow.measureOnly {
+		flow.drawBalanced()
+	}
 	if flow.content {
 		pdf.Ln(after)
 	}

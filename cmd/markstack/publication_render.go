@@ -10,6 +10,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -44,6 +45,7 @@ type publicationRequest struct {
 	locale                  i18n.Locale
 	cached                  func(string) ([]byte, error)
 	receipt                 *uploadReceipt
+	repairs                 exportpdf.Repairs
 }
 
 type publicationResult struct {
@@ -103,6 +105,27 @@ func (r publicationRequest) matches(s *model) bool {
 	d := s.session.Current()
 	return d != nil && d == r.identity.document && d.Editor == r.identity.editor && d.Path == r.identity.path &&
 		s.session.Root == r.access.root && d.SavedRevision().Same(r.revision) && !s.documentComposing(d) && !s.hasCardDraftFor(d) && d.Editor.CommittedString() == r.original
+}
+
+// Refresh keeps the reviewed layout. A different paper, template or source
+// needs a new proof. Switching single/dual/continuous view is display-only.
+func (r publicationRequest) sameLayout(other publicationRequest) bool {
+	r.options.Mode = other.options.Mode
+	if r.source != other.source || r.offset != other.offset || r.title != other.title || r.rich != other.rich || r.options != other.options ||
+		!reflect.DeepEqual(r.html, other.html) ||
+		!reflect.DeepEqual(r.profile, other.profile) || !reflect.DeepEqual(r.prefs, other.prefs) {
+		return false
+	}
+	// A freshly built request carries no repairs. Compare explicit repair
+	// candidates when both requests already have one, while allowing start to
+	// carry the accepted candidate into that fresh request after this check.
+	// A fresh request is intentionally empty. start() will carry an accepted
+	// candidate into it after this layout check. An explicit new candidate must
+	// still match before it can reuse the proof.
+	if (len(r.repairs.Blocks) > 0 || len(r.repairs.KeyLabels) > 0) && (len(other.repairs.Blocks) > 0 || len(other.repairs.KeyLabels) > 0) {
+		return reflect.DeepEqual(r.repairs, other.repairs)
+	}
+	return true
 }
 
 func (r publicationRequest) check(ctx context.Context, quick bool) ([]publication.Issue, error) {
@@ -245,6 +268,7 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		opts, _ := buildPDFExportOptions(r.prefs, r.title, !r.prefs.HidePDFTOC, r.prefs.PDFHeader, r.prefs.PDFFooter, r.options.Preset)
 		opts.Paper, opts.MarginMM, opts.BodyPt = r.options.Paper, float64(r.options.Margin), float64(r.options.BodyPt)
 		opts.Theme, opts.Template, opts.Proof = r.html.Theme, tpl, &out.proof
+		opts.Repairs = r.repairs
 		render := exportpdf.RenderMarkdownWithOptions
 		if r.rich {
 			render = exportpdf.RenderRichHTMLWithOptions
@@ -253,6 +277,7 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		if err == nil {
 			if !r.rich {
 				out.starts = proofSourceOffsets(out.proof.Starts, src, checked.source)
+				out.locateProofIssues()
 				for i, at := range out.starts {
 					out.starts[i], _ = out.sourceOffset(at)
 				}
@@ -444,6 +469,41 @@ func proofSourceOffsets(starts []int, prepared []byte, source string) []int {
 	return mapped
 }
 
+// Map using checked coordinates before converting the block starts back to
+// source offsets. Multiple generated blocks may share a single source line.
+func (out *publicationResult) locateProofIssues() {
+	if len(out.starts) == 0 || len(out.issues) == 0 || !slices.IsSorted(out.starts) {
+		return
+	}
+	pages := make([]int, len(out.starts)+1)
+	for i, page := range out.proof.Pages {
+		for _, op := range page {
+			if !op.Running && op.Block > 0 && op.Block < len(pages) && pages[op.Block] == 0 {
+				pages[op.Block] = i + 1
+			}
+		}
+	}
+	for i := range out.issues {
+		issue := &out.issues[i]
+		block := sort.Search(len(out.starts), func(j int) bool { return out.starts[j] > issue.CheckedStart })
+		if block > 0 && out.starts[block-1] >= 0 {
+			candidate := block - 1
+			ambiguous := candidate > 0 && out.starts[candidate-1] == out.starts[candidate]
+			if !ambiguous && candidate+1 < len(out.starts) && out.starts[candidate+1] == out.starts[candidate] {
+				ambiguous = true
+			}
+			if !ambiguous {
+				issue.Block, issue.Page = block, pages[block]
+			}
+		}
+	}
+	// Code always stays literal in the document. Clear the length advisory
+	// only for a block the PDF writer actually reflowed in this proof.
+	out.issues = slices.DeleteFunc(out.issues, func(issue publication.Issue) bool {
+		return issue.Kind == "wide-code" && out.proof.WrappedCode[issue.Block]
+	})
+}
+
 func (out *publicationResult) pageFindings(source string) {
 	for i, page := range out.proof.Pages {
 		var first, last int
@@ -489,7 +549,7 @@ func (out *publicationResult) pageFindings(source string) {
 		if start < 0 || start >= len(source) {
 			continue
 		}
-		issue := publication.Issue{Start: start, End: start, Line: 1 + strings.Count(source[:start], "\n"), Severity: publication.Warning, Number: i + 1}
+		issue := publication.Issue{Start: start, End: start, Line: 1 + strings.Count(source[:start], "\n"), Severity: publication.Warning, Number: i + 1, Page: i + 1, Block: last}
 		switch {
 		case heading && next != last:
 			issue.Kind = "orphan-heading"

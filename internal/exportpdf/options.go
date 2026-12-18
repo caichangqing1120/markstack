@@ -15,6 +15,7 @@ import (
 type Options struct {
 	sourceBlocks      []exporthtml.PDFBlock
 	Proof             *Proof
+	Repairs           Repairs
 	Paper             string
 	MarginMM, BodyPt  float64
 	Template          PageTemplate

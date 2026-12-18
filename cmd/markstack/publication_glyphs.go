@@ -27,7 +27,7 @@ func (out *publicationResult) glyphFindings(ctx context.Context, source string, 
 			continue
 		}
 		checked := make(map[rune]bool)
-		for _, page := range out.proof.Pages {
+		for pageIndex, page := range out.proof.Pages {
 			for _, op := range page {
 				if ctx.Err() != nil || len(out.issues) >= publication.MaxIssues {
 					return
@@ -44,6 +44,7 @@ func (out *publicationResult) glyphFindings(ctx context.Context, source string, 
 						continue
 					}
 					issue := publication.Issue{Kind: "glyph", Start: -1, Severity: publication.Warning, Number: int(r), ZH: "PDF 字体缺少字符 U+%04X", EN: "PDF font lacks character U+%04X"}
+					issue.Page, issue.Block = pageIndex+1, op.Block
 					if op.Block > 0 && op.Block <= len(out.starts) {
 						start := out.starts[op.Block-1]
 						end := len(source)

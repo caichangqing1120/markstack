@@ -43,65 +43,9 @@ func (p *publicationPanel) paintPDF(s *model, c *gfx.Canvas, pal colors, box ui.
 		p.extent, p.scroll = 0, 0
 	}
 	p.previousPage = p.page
-	spec, _ := lookupThemeFamily("paper")
-	appearance := markdownAppearanceFor(false, workbenchPaletteForSpec(spec, false))
-	serif := gfx.FontFamily(resolveBodyFontFamily("serif", s.aux.fontFamilies))
 	for i := first; i < last; i++ {
 		pageBox := ui.Rect{X: left, Y: y, Width: w, Height: h}
-		c.Elevate(pageBox, 1, gfx.ShadowXS)
-		paper := ui.RGB(255, 255, 255)
-		if proof.Paper != 0 {
-			paper = hexRGB(proof.Paper)
-		}
-		c.Fill(pageBox, paper)
-		c.Clip(pageBox)
-		for j, op := range proof.Pages[i] {
-			x, top := left+float32(op.X)*scale, y+float32(op.Y)*scale
-			rect := ui.Rect{X: x, Y: top, Width: float32(op.W) * scale, Height: float32(op.H) * scale}
-			if top+rect.Height < box.Y-12 || top > box.Bottom()+72 {
-				continue
-			}
-			switch {
-			case op.Text != "":
-				size := float32(op.Size*25.4/72) * scale
-				style := gfx.TextStyle{Size: size, Color: hexRGB(op.Ink), Italic: op.Italic}
-				if op.Bold || op.Heading {
-					style.Weight = gfx.WeightSemibold
-				}
-				if op.Serif {
-					style.Face = serif
-				}
-				rect.Height = max(size*1.4, rect.Height)
-				rect.Y = top - size
-				if actual := c.TextWidthStyle(op.Text, style); rect.Width > 0 && actual > rect.Width+1 {
-					style.Size *= rect.Width / actual
-				}
-				rect.Width += 2
-				c.LabelOnBaseline(op.Text, rect, top, style)
-			case op.Scene != nil && op.Scene.Width > 0:
-				paintVector(c, *op.Scene, x, top, rect.Width/float32(op.Scene.Width), box, appearance, ui.RGB(35, 41, 49))
-			case op.Image != "":
-				if bitmap, ok := p.result.images[op.Image]; ok {
-					c.DrawBitmap(bitmap, rect)
-				}
-			default:
-				if op.Fill != 0 {
-					c.Fill(rect, hexRGB(op.Fill))
-				}
-				if op.Ink != 0 {
-					c.RoundedBorder(rect, 0, max(.5, float32(op.Size)*scale), hexRGB(op.Ink), ui.Color{})
-				}
-				continue
-			}
-			if op.Block > 0 && op.Block <= len(p.result.starts) && !op.Running && !p.request.rich {
-				index := i*300001 + j
-				p.jumpHit(s, c, publicationBlocks.At(index), rect, p.result.starts[op.Block-1])
-				if !p.open {
-					break
-				}
-			}
-		}
-		c.Unclip()
+		p.paintProofPage(s, c, box, pageBox, &p.result, i, 0, ui.Color{})
 		if !p.open {
 			return
 		}
@@ -111,6 +55,73 @@ func (p *publicationPanel) paintPDF(s *model, c *gfx.Canvas, pal colors, box ui.
 			y += h + 16
 		}
 	}
+}
+
+// The publication and comparison screens share the PDF writer's display list.
+func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox ui.Rect, result *publicationResult, i, highlight int, tint ui.Color) {
+	proof := &result.proof
+	left, y := pageBox.X, pageBox.Y
+	scale := pageBox.Width / float32(proof.Width)
+	spec, _ := lookupThemeFamily("paper")
+	appearance := markdownAppearanceFor(false, workbenchPaletteForSpec(spec, false))
+	serif := gfx.FontFamily(resolveBodyFontFamily("serif", s.aux.fontFamilies))
+	c.Elevate(pageBox, 1, gfx.ShadowXS)
+	paper := ui.RGB(255, 255, 255)
+	if proof.Paper != 0 {
+		paper = hexRGB(proof.Paper)
+	}
+	c.Fill(pageBox, paper)
+	c.Clip(pageBox)
+	for j, op := range proof.Pages[i] {
+		x, top := left+float32(op.X)*scale, y+float32(op.Y)*scale
+		rect := ui.Rect{X: x, Y: top, Width: float32(op.W) * scale, Height: float32(op.H) * scale}
+		if top+rect.Height < box.Y-12 || top > box.Bottom()+72 {
+			continue
+		}
+		switch {
+		case op.Text != "":
+			size := float32(op.Size*25.4/72) * scale
+			style := gfx.TextStyle{Size: size, Color: hexRGB(op.Ink), Italic: op.Italic}
+			if op.Bold || op.Heading {
+				style.Weight = gfx.WeightSemibold
+			}
+			if op.Serif {
+				style.Face = serif
+			}
+			rect.Height = max(size*1.4, rect.Height)
+			rect.Y = top - size
+			if actual := c.TextWidthStyle(op.Text, style); rect.Width > 0 && actual > rect.Width+1 {
+				style.Size *= rect.Width / actual
+			}
+			rect.Width += 2
+			if op.Block == highlight && highlight > 0 && !op.Running {
+				c.Rounded(rect, 2, tint.WithAlpha(.19))
+			}
+			c.LabelOnBaseline(op.Text, rect, top, style)
+		case op.Scene != nil && op.Scene.Width > 0:
+			paintVector(c, *op.Scene, x, top, rect.Width/float32(op.Scene.Width), box, appearance, ui.RGB(35, 41, 49))
+		case op.Image != "":
+			if bitmap, ok := result.images[op.Image]; ok {
+				c.DrawBitmap(bitmap, rect)
+			}
+		default:
+			if op.Fill != 0 {
+				c.Fill(rect, hexRGB(op.Fill))
+			}
+			if op.Ink != 0 {
+				c.RoundedBorder(rect, 0, max(.5, float32(op.Size)*scale), hexRGB(op.Ink), ui.Color{})
+			}
+			continue
+		}
+		if p.repair == nil && op.Block > 0 && op.Block <= len(result.starts) && !op.Running && !p.request.rich {
+			index := i*300001 + j
+			p.jumpHit(s, c, publicationBlocks.At(index), rect, result.starts[op.Block-1])
+			if !p.open {
+				break
+			}
+		}
+	}
+	c.Unclip()
 }
 
 func (p *publicationPanel) jumpHit(s *model, c *gfx.Canvas, id gfx.ID, r ui.Rect, offset int) {

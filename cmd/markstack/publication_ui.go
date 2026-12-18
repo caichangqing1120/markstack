@@ -26,14 +26,26 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	c.PushLayer(layerManuscriptBinder)
 	c.PushFocusScope(publicationScope)
 	defer func() {
-		c.SetEscapeTarget(publicationClose)
+		if p.repair != nil {
+			c.SetEscapeTarget(publicationRepairCancel)
+		} else {
+			c.SetEscapeTarget(publicationClose)
+		}
 		c.TrapFocus(publicationScope)
 		c.PopFocusScope()
 		c.PopLayer()
 	}()
 	box, dismiss := paintModalSurface(c, pal, viewport, publicationBackdrop, local("关闭出版预览", "Close publication preview"), true, min(1280, viewport.Width-32), min(980, viewport.Height-32), pal.elevated)
 	if dismiss {
+		if p.repair != nil {
+			p.cancelRepair(s)
+			return
+		}
 		p.close(s, false)
+		return
+	}
+	if p.repair != nil {
+		p.paintRepair(s, c, pal, box)
 		return
 	}
 	header := ui.Rect{X: box.X + 16, Y: box.Y + 10, Width: box.Width - 32, Height: 32}
@@ -63,7 +75,7 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	if !p.open {
 		return
 	}
-	sideWidth := min(float32(322), max(float32(245), box.Width*.285))
+	sideWidth := min(float32(340), max(float32(258), box.Width*.292))
 	body := ui.Rect{X: box.X + 1, Y: box.Y + 53, Width: box.Width - sideWidth - 2, Height: box.Height - 107}
 	side := ui.Rect{X: body.Right() + 14, Y: body.Y + 11, Width: sideWidth - 28, Height: body.Height - 22}
 	p.viewport = body
@@ -166,7 +178,7 @@ func (p *publicationPanel) paintOptions(s *model, c *gfx.Canvas, pal colors, sid
 				p.refresh(s)
 			}
 		})
-		y += 33
+		y += min(float32(33), max(float32(29), side.Height/11.5))
 	}
 	defaults := local("跟随模板", "Template default")
 	if name := opts.templateName(); name != nil {
@@ -250,6 +262,13 @@ func (p *publicationPanel) paintOptions(s *model, c *gfx.Canvas, pal colors, sid
 		})
 		y += 34
 	}
+	if !p.open {
+		return
+	}
+	y = p.paintRepairEntry(s, c, pal, side, y)
+	if !p.open || p.repair != nil {
+		return
+	}
 	p.issueBounds = ui.Rect{X: side.X, Y: y, Width: side.Width, Height: max(0, side.Bottom()-y)}
 	p.paintIssues(s, c, pal)
 }
@@ -259,9 +278,6 @@ func (p *publicationPanel) paintIssues(s *model, c *gfx.Canvas, pal colors) {
 	if box.Height <= 0 {
 		return
 	}
-	const h = float32(36)
-	p.issueExtent = max(0, float32(len(p.result.issues))*h-box.Height)
-	p.issueScroll = min(p.issueScroll, p.issueExtent)
 	c.Clip(box)
 	defer c.Unclip()
 	if len(p.result.issues) == 0 && p.err == nil && p.scan.ready == nil {
@@ -271,71 +287,70 @@ func (p *publicationPanel) paintIssues(s *model, c *gfx.Canvas, pal colors) {
 		}
 		c.Label(ellipsize(c, msg, box.Width, pal.textSize(11)), ui.Rect{X: box.X, Y: box.Y, Width: box.Width, Height: 26}, gfx.TextStyle{Size: pal.textSize(11), Color: pal.muted})
 	}
-	for i := int(p.issueScroll / h); i < len(p.result.issues); i++ {
-		issue := p.result.issues[i]
-		y := box.Y + float32(i)*h - p.issueScroll
-		if y >= box.Bottom() {
-			break
+	p.paintIssueGroups(s, c, pal, box)
+}
+
+func (p *publicationPanel) paintIssueRow(s *model, c *gfx.Canvas, pal colors, row ui.Rect, i int) {
+	issue := p.result.issues[i]
+	y := row.Y
+	label := s.local(issue.ZH, issue.EN)
+	if issue.Number != 0 {
+		label = fmt.Sprintf(label, issue.Number)
+	}
+	name := fmt.Sprintf("L%d  %s", issue.Line, label)
+	if issue.Line == 0 {
+		name = label
+	}
+	id := publicationRows.At(i)
+	ink := pal.inkSecondary
+	if issue.Severity == publication.Warning {
+		ink = pal.warning
+	}
+	if issue.Severity == publication.Error {
+		ink = pal.danger
+	}
+	image := !issue.Generated && (issue.Kind == "image" || issue.Kind == "missing" || issue.Kind == "pending")
+	if image || issue.Replacement != "" {
+		action := s.local("修正", "Fix")
+		if image {
+			action = s.local("图片", "Images")
 		}
-		row := ui.Rect{X: box.X, Y: y, Width: box.Width, Height: h - 3}
-		label := s.local(issue.ZH, issue.EN)
-		if issue.Number != 0 {
-			label = fmt.Sprintf(label, issue.Number)
-		}
-		name := fmt.Sprintf("L%d  %s", issue.Line, label)
-		if issue.Line == 0 {
-			name = label
-		}
-		id := publicationRows.At(i)
-		ink := pal.inkSecondary
-		if issue.Severity == publication.Warning {
-			ink = pal.warning
-		}
-		if issue.Severity == publication.Error {
-			ink = pal.danger
-		}
-		image := !issue.Generated && (issue.Kind == "image" || issue.Kind == "missing" || issue.Kind == "pending")
-		if image || issue.Replacement != "" {
-			action := s.local("修正", "Fix")
+		disabled := p.request.offset < 0 || s.mode == readMode || !image && (p.err != nil || p.selection)
+		paintStyledButton(c, publicationFix.At(i), action, "", gfx.Icon{}, ui.Rect{X: row.Right() - 58, Y: y + 3, Width: 58, Height: 26}, btnSecondary, false, disabled, pal, func() {
 			if image {
-				action = s.local("图片", "Images")
-			}
-			disabled := p.request.offset < 0 || s.mode == readMode || !image && (p.err != nil || p.selection)
-			paintStyledButton(c, publicationFix.At(i), action, "", gfx.Icon{}, ui.Rect{X: row.Right() - 58, Y: y + 3, Width: 58, Height: 26}, btnSecondary, false, disabled, pal, func() {
-				if image {
-					offset := issue.Start + p.request.offset
-					p.close(s, true)
-					openDocumentAssets(s)
-					if a := s.media.manager.documentAssets; a != nil {
-						for n, ref := range a.refs {
-							if ref.Start == offset {
-								a.index = n
-								a.inspect(s)
-								break
-							}
+				offset := issue.Start + p.request.offset
+				p.close(s, true)
+				openDocumentAssets(s)
+				if a := s.media.manager.documentAssets; a != nil {
+					for n, ref := range a.refs {
+						if ref.Start == offset {
+							a.index = n
+							a.inspect(s)
+							break
 						}
 					}
-				} else {
-					p.fix(s, issue)
 				}
-			})
-			row.Width -= 62
-		}
-		if !p.open {
-			return
-		}
-		if c.Hovered() == id || c.FocusVisible() == id {
-			c.Rounded(row, radiusSM, pal.hover)
-		}
-		c.Rounded(ui.Rect{X: row.X + 3, Y: y + 14, Width: 5, Height: 5}, 2.5, ink)
-		c.Label(ellipsize(c, name, row.Width-18, pal.textSize(11.5)), ui.Rect{X: row.X + 13, Y: y, Width: row.Width - 16, Height: row.Height}, gfx.TextStyle{Size: pal.textSize(11.5), Color: ink})
-		if issue.Start < 0 || p.request.offset < 0 || p.request.rich {
-			continue
-		}
-		c.HitWithOptions(id, row, name, gfx.HitOptions{Role: gfx.RoleButton, Hint: name})
-		if c.Clicked(id) {
-			p.jump(s, issue.Start)
-			return
-		}
+			} else {
+				p.fix(s, issue)
+			}
+		})
+		row.Width -= 62
 	}
+	if !p.open {
+		return
+	}
+	if c.Hovered() == id || c.FocusVisible() == id {
+		c.Rounded(row, radiusSM, pal.hover)
+	}
+	c.Rounded(ui.Rect{X: row.X + 3, Y: y + 14, Width: 5, Height: 5}, 2.5, ink)
+	c.Label(ellipsize(c, name, row.Width-18, pal.textSize(11.5)), ui.Rect{X: row.X + 13, Y: y, Width: row.Width - 16, Height: row.Height}, gfx.TextStyle{Size: pal.textSize(11.5), Color: ink})
+	if issue.Start < 0 || p.request.offset < 0 || p.request.rich {
+		return
+	}
+	c.HitWithOptions(id, row, name, gfx.HitOptions{Role: gfx.RoleButton, Hint: name})
+	if c.Clicked(id) {
+		p.jump(s, issue.Start)
+		return
+	}
+
 }

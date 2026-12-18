@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.2.17
+
+### 核心升级亮点（中文）
+
+- 出版预览支持 **AI 一键修复**。AI 只接收问题类型和排版数据，返回受限的排版动作。修复前后使用真实 PDF 重新排版对比，逐项勾选后才应用。
+- 修复候选保留代码块、行内代码、链接、公式和只读内容。重复标点按原文字节范围修改，所有已应用修改可一次撤销。AI 不可用或返回不合规结果时提供带标识的本地方案。
+- 改善长代码折行、跨页孤行、页末标题和键位缺字检查。未处理的待办仍会继续显示，切换纸张、模板或字号后会重新计算分页。
+- 导出模板名称支持中文与数字。选择 Word、HTML、CSS 文件时一次点击只打开一次原生选择器，取消重选会保留原值，长路径旁显示文件名，保存后重开与出版预览模板选择保持一致。
+
+---
+
+### Highlights (English)
+
+- Publication Preview now offers **AI Fix**. The model receives only issue types and layout metadata, returns a bounded action plan, and never edits the source before review. Before and after views use a real PDF reflow.
+- Fix candidates preserve fenced code, inline code, links, equations, and read-only content. Repeated punctuation uses verified source byte ranges and all applied edits undo in one step. Invalid or unavailable AI plans fall back to a labeled local plan.
+- Improved checks and layout fixes for long code, isolated page-break lines, stranded headings, and missing keyboard glyphs. Unresolved tasks remain visible, and changing paper, templates, or body size recomputes pagination.
+- Export template names accept Chinese text and digits. Word, HTML, and CSS pickers open once per click, cancellation keeps the current value, long paths show their file name, and saved templates reopen consistently in settings and Publication Preview.
+
+---
+
 ## v1.2.16
 
 ### 核心升级亮点（中文）

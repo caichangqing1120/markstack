@@ -67,6 +67,7 @@ type pageRenderer struct {
 	pdfLayout
 	printStyle
 	proof            *Proof
+	repairs          Repairs
 	proofBlock       int
 	proofHeading     bool
 	pdf              *fpdf.Fpdf
@@ -253,6 +254,16 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		*options.Proof = Proof{Width: layout.sheetWidth(), Height: layout.sheetHeight(), Images: make(map[string][]byte)}
 		options.Proof.mapBlocks(main, options.sourceBlocks, options.Template.ExtraHTML != "")
 	}
+	if options.Proof != nil || len(options.Repairs.KeyLabels) > 0 {
+		block := 0
+		for n := main.FirstChild; n != nil; n = n.NextSibling {
+			if n.Type != htmlnode.ElementNode || n == main.LastChild && options.Template.ExtraHTML != "" {
+				continue
+			}
+			block++
+			applyKeyLabels(n, options.Repairs.KeyLabels, options.Proof, block)
+		}
+	}
 	docLang := options.Language
 	if docLang == "" {
 		docLang = editorcore.DetectDocumentLanguage(visible(main))
@@ -272,6 +283,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	printer := pageRenderer{
 		pdf:              pdf,
 		proof:            options.Proof,
+		repairs:          options.Repairs,
 		pdfLayout:        layout,
 		bodyFont:         bodyFont,
 		cjkVisualSpacing: options.CJKVisualSpacing,
@@ -351,8 +363,16 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	}
 	for child := main.FirstChild; child != nil; child = child.NextSibling {
 		if child.Type == htmlnode.ElementNode {
+			// A request to move the body must take its heading with it. Apply
+			// the break once, at the start of the pair.
+			precededByHeading := printer.proofHeading
 			printer.proofBlock++
 			printer.proofHeading = headingLevel(child) > 0
+			breakBefore := !precededByHeading && printer.repairs.Blocks[printer.proofBlock].BreakBefore
+			movePair := printer.proofHeading && printer.repairs.Blocks[printer.proofBlock+1].BreakBefore
+			if (breakBefore || movePair) && pdf.GetY() > printer.effectiveTop()+.1 {
+				pdf.AddPage()
+			}
 		}
 		if err := printer.block(child, 0); err != nil {
 			return nil, err
@@ -760,7 +780,8 @@ func (printer *pageRenderer) paragraph(node *htmlnode.Node) error {
 		}
 	}
 	useCJKFlow := indentMM > 0 || (hasNonASCII && (printer.cjkVisualSpacing || printer.punctOpts.Mode != cjktype.ModeOff))
-	if plain && !useCJKFlow {
+	balance := (printer.repairs.BalanceParagraphs || printer.repairs.Blocks[printer.proofBlock].Balance) && len(bodyText) < 128<<10 && findElement(node, atom.Img) == nil && !printer.hasVector(node)
+	if plain && !useCJKFlow && !balance {
 		return printer.text(bodyText, printer.bodySize, 6*printer.lineScale, 3)
 	}
 	flow := inlineFlow{
@@ -769,6 +790,7 @@ func (printer *pageRenderer) paragraph(node *htmlnode.Node) error {
 		limit:           printer.contentWidth(),
 		size:            printer.bodySize,
 		firstLineIndent: indentMM,
+		measureOnly:     balance,
 	}
 	return flow.render(node, "", 3)
 }

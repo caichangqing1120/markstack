@@ -14,14 +14,17 @@ import (
 // Proof is the display list from the PDF writer's layout pass. Coordinates are
 // millimeters from the top left. Text size is in points, Y is its baseline.
 type Proof struct {
-	Width, Height float64
-	Paper         uint32
-	Starts        []int
-	Truncated     bool
-	Pages         [][]ProofItem
-	Images        map[string][]byte
-	pageAlias     string
-	itemCount     int
+	KeyLabelBlocks map[rune]int // First replaceable occurrence in regular text.
+	BlockTags      []string
+	Width, Height  float64
+	Paper          uint32
+	Starts         []int
+	Truncated      bool
+	Pages          [][]ProofItem
+	Images         map[string][]byte
+	WrappedCode    map[int]bool // Blocks actually wrapped by the selected code layout.
+	pageAlias      string
+	itemCount      int
 }
 
 // Fail closed if sanitizing, expanding or dropping HTML changed the block
@@ -31,6 +34,7 @@ func (p *Proof) mapBlocks(main *htmlnode.Node, blocks []exporthtml.PDFBlock, has
 		return
 	}
 	starts := make([]int, 0, len(blocks))
+	tags := make([]string, 0, len(blocks))
 	for node := main.FirstChild; node != nil; node = node.NextSibling {
 		if node.Type != htmlnode.ElementNode || (hasExtra && node == main.LastChild) {
 			continue
@@ -43,9 +47,11 @@ func (p *Proof) mapBlocks(main *htmlnode.Node, blocks []exporthtml.PDFBlock, has
 			return
 		}
 		starts = append(starts, block.Start)
+		tags = append(tags, node.Data)
 	}
 	if len(starts) == len(blocks) {
 		p.Starts = starts
+		p.BlockTags = tags
 	}
 }
 

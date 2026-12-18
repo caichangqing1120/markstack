@@ -95,8 +95,14 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 	}
 	// Keep-with-next orphan protection: avoid stranding a heading alone at the bottom of a page.
 	needed := headingH
-	if title != "" && nextElementSibling(node) != nil {
-		needed += 2 + 6*printer.lineScale
+	if next := nextElementSibling(node); title != "" && next != nil {
+		following := 6 * printer.lineScale
+		if next.DataAtom == atom.P && (printer.repairs.BalanceParagraphs || printer.repairs.Blocks[printer.proofBlock+1].Balance) {
+			// A balanced three-line paragraph cannot split without a lone line.
+			up, down := printer.inlineMetrics(printer.bodySize)
+			following = 3 * (up + down)
+		}
+		needed += 2 + following
 	}
 	if printer.pdf.GetY() > printer.effectiveTop()+4 && printer.pdf.GetY()+needed > printer.bottom() {
 		printer.pdf.AddPage()

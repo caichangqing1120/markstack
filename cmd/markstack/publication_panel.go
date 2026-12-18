@@ -35,6 +35,7 @@ var (
 )
 
 type publicationPanel struct {
+	expanded                                 string
 	open, selection, returning               bool
 	options                                  publicationSettings
 	request                                  publicationRequest
@@ -52,6 +53,8 @@ type publicationPanel struct {
 	parsed                                   markdown.Document
 	width                                    float32
 	status                                   publicationStatus
+	repair                                   *publicationRepair
+	applied                                  *appliedRepair
 }
 
 type publicationStatus struct {
@@ -62,6 +65,8 @@ type publicationStatus struct {
 }
 
 func (p *publicationPanel) stop() {
+	p.stopRepair()
+	p.applied = nil
 	p.scan.stop()
 	p.uploading.stop()
 	p.status.scan.stop()
@@ -99,6 +104,13 @@ func openPublication(s *model) {
 }
 
 func (p *publicationPanel) start(s *model, r publicationRequest) {
+	p.stopRepair()
+	if p.applied != nil && p.request.matches(s) && p.request.sameLayout(r) {
+		r.repairs = p.request.repairs
+	} else {
+		p.applied = nil
+	}
+	p.expanded = ""
 	p.uploading.stop()
 	if r.options.Target == publication.WeChat {
 		if !p.receipt.matches(s.imageHost.cfg) {
@@ -169,6 +181,9 @@ func (p *publicationPanel) drain(s *model) {
 		p.result = publicationResult{}
 		return
 	}
+	if p.repair != nil {
+		p.repair.drain(s, p)
+	}
 	if r, ok := p.scan.receive(); ok {
 		p.result, p.err = r.data, r.err
 		p.width = 0
@@ -202,6 +217,9 @@ func (p *publicationPanel) verify(s *model) error {
 }
 
 func (p *publicationPanel) save(s *model, pick func(app.SaveFileOptions) (string, error)) error {
+	if p.repair != nil {
+		return workspace.ErrConflict
+	}
 	if err := p.verify(s); err != nil {
 		return err
 	}
@@ -338,6 +356,13 @@ func (p *publicationPanel) scrollBy(event gfx.ScrollEvent) gfx.EventResult {
 	if !p.open {
 		return gfx.EventResult{}
 	}
+	if p.repair != nil {
+		if !contains(p.issueBounds, ui.Point{X: event.X, Y: event.Y}) {
+			return gfx.EventResult{Handled: true}
+		}
+		p.repair.scroll = max(0, min(p.issueExtent, p.repair.scroll+event.StepY(45)))
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
 	if contains(p.issueBounds, ui.Point{X: event.X, Y: event.Y}) {
 		p.issueScroll = max(0, min(p.issueExtent, p.issueScroll+event.StepY(36)))
 	} else if contains(p.viewport, ui.Point{X: event.X, Y: event.Y}) {
@@ -365,6 +390,9 @@ func (d overlayDispatcher) handlePublicationKey(event gfx.KeyEvent) (gfx.EventRe
 	}
 	if event.Release {
 		return gfx.EventResult{}, true
+	}
+	if p.repair != nil {
+		return p.repairKey(s, event), true
 	}
 	switch event.Key {
 	case gfx.KeyEscape:

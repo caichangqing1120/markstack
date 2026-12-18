@@ -44,11 +44,19 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 		p.close(s, false)
 		return
 	}
+	// Window buttons stay above modal layers. Reserve their actual insets
+	// whenever the preview header reaches into the title bar.
+	header := ui.Rect{X: box.X + 16, Y: box.Y + 10, Width: box.Width - 32, Height: 32}
+	if header.Y < topBarHeight {
+		leading, trailing := c.TitlebarInsets()
+		right := min(header.Right(), viewport.Right()-trailing-8)
+		header.X = max(header.X, viewport.X+leading+8)
+		header.Width = right - header.X
+	}
 	if p.repair != nil {
-		p.paintRepair(s, c, pal, box)
+		p.paintRepair(s, c, pal, box, header)
 		return
 	}
-	header := ui.Rect{X: box.X + 16, Y: box.Y + 10, Width: box.Width - 32, Height: 32}
 	c.Label(local("出版预览", "Publication preview"), ui.Rect{X: header.X, Y: header.Y, Width: 149, Height: 32}, gfx.TextStyle{Size: pal.textSize(15), Weight: gfx.WeightSemibold, Color: pal.ink})
 	targets := publicationTargetsList
 	if p.request.rich {
@@ -71,7 +79,7 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 			}
 		})
 	}
-	iconButton(c, publicationClose, icons.X, "", local("关闭", "Close"), ui.Rect{X: box.Right() - 43, Y: box.Y + 11, Width: 28, Height: 28}, false, false, pal, func() { p.close(s, false) })
+	iconButton(c, publicationClose, icons.X, "", local("关闭", "Close"), ui.Rect{X: header.Right() - 28, Y: header.Y + 2, Width: 28, Height: 28}, false, false, pal, func() { p.close(s, false) })
 	if !p.open {
 		return
 	}

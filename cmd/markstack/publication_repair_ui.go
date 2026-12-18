@@ -60,7 +60,7 @@ func repairLabel(c *gfx.Canvas, b ui.Rect, value string, size float32, color ui.
 	c.Label(ellipsizeWeight(c, value, b.Width, size, weight), b, gfx.TextStyle{Size: size, Color: color, Weight: weight})
 }
 
-func (p *publicationPanel) paintRepair(s *model, c *gfx.Canvas, pal colors, box ui.Rect) {
+func (p *publicationPanel) paintRepair(s *model, c *gfx.Canvas, pal colors, box, header ui.Rect) {
 	review := p.repair
 	local := s.local
 	sideWidth := min(float32(340), max(float32(256), box.Width*.30))
@@ -72,7 +72,6 @@ func (p *publicationPanel) paintRepair(s *model, c *gfx.Canvas, pal colors, box 
 	c.Fill(ui.Rect{X: box.X, Y: body.Y, Width: box.Width, Height: 1}, pal.border)
 	c.Fill(ui.Rect{X: body.Right(), Y: body.Y, Width: 1, Height: body.Height}, pal.border)
 	c.Fill(ui.Rect{X: box.X, Y: body.Bottom(), Width: box.Width, Height: 1}, pal.border)
-	header := ui.Rect{X: box.X + 15, Y: box.Y + 10, Width: box.Width - 30, Height: 32}
 	paintStyledButton(c, publicationRepairCancel, local("返回预览", "Back"), local("放弃本次方案，返回预览", "Discard this plan and return to preview"), icons.ChevronLeft, ui.Rect{X: header.X, Y: header.Y, Width: 96, Height: 32}, btnGhost, false, false, pal, func() { p.cancelRepair(s) })
 	if p.repair == nil {
 		return

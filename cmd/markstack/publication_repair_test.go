@@ -164,6 +164,10 @@ func TestPublicationRepairFromPreflight(t *testing.T) {
 			if doc.Text() != src || len(p.result.issues) != 6 {
 				t.Fatal("undo did not restore proof and source")
 			}
+			clickID(t, d, publicationClose)
+			if p.open {
+				t.Fatal("close button did not dismiss the preview")
+			}
 		})
 	}
 }
@@ -253,4 +257,54 @@ func TestPublicationRequestSameLayoutIncludesRenderedInputs(t *testing.T) {
 	if base.sameLayout(changed) {
 		t.Fatal("HTML output change reused the previous proof")
 	}
+}
+
+func TestPublicationHeaderAvoidsWindowControls(t *testing.T) {
+	s := newModel()
+	defer s.shutdownBackground()
+	config := newConfig(s)
+	// Simulate both inset layouts without also drawing the host's window buttons.
+	config.WindowMode = app.WindowTitled
+	paint := config.Paint
+	var leading, trailing float32
+	config.Paint = func(c *gfx.Canvas, size gfx.Size) {
+		c.SetTitlebarInsets(leading, trailing)
+		paint(c, size)
+	}
+	var canvas gfx.Canvas
+	d, err := app.NewDriver(config, &canvas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	s.mode = editMode
+	s.session.Current().Replace("正文，，末尾。")
+	check := func(ids ...gfx.ID) {
+		t.Helper()
+		for _, insets := range [][2]float32{{0, 3 * app.WindowControlWidth}, {70, 0}} {
+			leading, trailing = insets[0], insets[1]
+			for _, width := range []int{740, 1200} {
+				if err := d.Resize(width, 500); err != nil {
+					t.Fatal(err)
+				}
+				for _, id := range ids {
+					hit, ok := findHitBounds(d, id)
+					if !ok || hit.Bounds.Y < topBarHeight && (hit.Bounds.X < leading || hit.Bounds.Right() > float32(width)-trailing) {
+						t.Errorf("%d px, insets %v: missing or obscured control %v at %+v", width, insets, id, hit.Bounds)
+					}
+				}
+			}
+		}
+	}
+	openPublication(s)
+	p := &s.panels.publication
+	pumpAIUntil(t, d, func() bool { return p.open && p.scan.ready == nil })
+	controls := []gfx.ID{publicationClose}
+	for i := range publicationTargetsList {
+		controls = append(controls, publicationTargets.At(i))
+	}
+	check(controls...)
+	clickID(t, d, publicationRepairStart)
+	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
+	check(publicationRepairCancel, publicationRepairViews.At(1), publicationRepairViews.At(2))
 }

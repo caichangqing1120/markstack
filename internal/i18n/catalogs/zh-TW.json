@@ -2403,5 +2403,6 @@
   "table.drag.column": "移動欄",
   "table.drag.row.hint": "拖曳列或按上下鍵移動",
   "table.drag.column.hint": "拖曳欄或按左右鍵移動",
-  "table.drag.invalid": "無法安全移動，請檢查表格格式"
+  "table.drag.invalid": "無法安全移動，請檢查表格格式",
+  "assets.batch": "本批 %d 項，修復後可繼續掃描剩餘圖片"
 }

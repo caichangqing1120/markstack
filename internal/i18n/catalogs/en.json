@@ -2403,5 +2403,6 @@
   "table.drag.column": "Move column",
   "table.drag.row.hint": "Drag row or use Up and Down",
   "table.drag.column.hint": "Drag column or use Left and Right",
-  "table.drag.invalid": "Cannot move safely. Check the table format."
+  "table.drag.invalid": "Cannot move safely. Check the table format.",
+  "assets.batch": "Batch of %d. Scan again after applying for remaining images."
 }

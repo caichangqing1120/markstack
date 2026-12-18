@@ -115,3 +115,12 @@ func TestPreflightChannelIgnoresFencedHTMLExamples(t *testing.T) {
 		}
 	}
 }
+
+func TestImagePreflightDistinguishesFileURIFromRemoteHosts(t *testing.T) {
+	src := []byte("![a](ftp://example.org/a.png) ![b](//example.org/b.png) ![c](file://localhost/c.png)")
+	var calls []string
+	report, err := Check(t.Context(), src, Options{Image: func(dest string) error { calls = append(calls, dest); return nil }})
+	if err != nil || len(calls) != 1 || calls[0] != "file://localhost/c.png" || len(report) != 2 || report[0].Kind != "remote" || report[1].Kind != "remote" {
+		t.Fatal(calls, report, err)
+	}
+}

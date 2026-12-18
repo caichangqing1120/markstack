@@ -2403,5 +2403,6 @@
   "table.drag.column": "列を移動",
   "table.drag.row.hint": "行をドラッグするか上下キーで移動",
   "table.drag.column.hint": "列をドラッグするか左右キーで移動",
-  "table.drag.invalid": "安全に移動できません。表の書式を確認してください。"
+  "table.drag.invalid": "安全に移動できません。表の書式を確認してください。",
+  "assets.batch": "今回の対象は %d 件です。適用後、残りの画像を再検索できます。"
 }

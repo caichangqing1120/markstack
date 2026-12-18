@@ -348,8 +348,11 @@ func readDocumentImageAt(root, documentPath, savedLocation, destination string, 
 	return (assetAccess{root: root, path: documentPath, saved: savedLocation, roots: roots}).resolveImage(destination, false)
 }
 
-func (access assetAccess) resolveImage(destination string, probeRelative bool) ([]byte, string, error) {
+func (access assetAccess) resolveImage(destination string, probe bool) ([]byte, string, error) {
 	if workspace.IsFileURI(destination) {
+		if probe {
+			return nil, "", workspace.ProbeFileImage(access.path, access.saved, destination, access.roots)
+		}
 		return workspace.ReadFileImage(access.path, access.saved, destination, access.roots)
 	}
 	destination = markdownmedia.NormalizeImageSeparators(destination)
@@ -357,9 +360,9 @@ func (access assetAccess) resolveImage(destination string, probeRelative bool) (
 		destination = strings.TrimPrefix(destination, "./")
 	}
 	read := func(candidate string) ([]byte, string, error) {
-		data, resolved, err := access.documentOrVaultAsset(candidate, probeRelative)
+		data, resolved, err := access.documentOrVaultAsset(candidate, probe)
 		if errors.Is(err, workspace.ErrOutsideWorkspace) && len(access.roots) > 0 {
-			if probeRelative {
+			if probe {
 				return nil, "", workspace.ProbeAuthorizedAsset(access.path, access.saved, candidate, access.roots)
 			}
 			return workspace.ReadAuthorizedAsset(access.path, access.saved, candidate, access.roots)

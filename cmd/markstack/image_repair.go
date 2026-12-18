@@ -24,6 +24,7 @@ type imageRepairPlan struct {
 	verified           map[string][]byte
 	unique             map[[32]byte]assetChange
 	totalBytes         int
+	limited            bool
 	ambiguous, skipped int
 }
 
@@ -89,16 +90,15 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 	}
 	names := map[string]bool{}
 	missing := map[string]string{}
+	var broken, portable []assetChange
 	for _, link := range links {
 		if err := ctx.Err(); err != nil {
 			return plan, err
 		}
-		data, resolved, err := access.resolveImage(link.from, true)
+		_, _, err := access.resolveImage(link.from, true)
 		if err == nil {
 			if workspace.IsFileURI(link.from) {
-				if err := plan.offer(link, resolved, data); err != nil {
-					return plan, err
-				}
+				portable = append(portable, link)
 			}
 			continue
 		}
@@ -109,20 +109,23 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 		}
 		missing[link.from] = name
 		names[name] = true
+		broken = append(broken, link)
 	}
+	var matches map[string]string
 	if len(names) > 0 {
-		matches, err := workspace.UniqueImagePaths(ctx, access.path, access.saved, access.roots, names)
+		var err error
+		matches, err = workspace.UniqueImagePaths(ctx, access.path, access.saved, access.roots, names)
 		if err != nil {
 			return plan, err
 		}
-		for _, link := range links {
-			if err := ctx.Err(); err != nil {
-				return plan, err
-			}
-			name, ok := missing[link.from]
-			if !ok {
-				continue
-			}
+	}
+	// Restore missing images before offering optional portability conversions.
+	for _, link := range append(broken, portable...) {
+		if err := ctx.Err(); err != nil {
+			return plan, err
+		}
+		uri := link.from
+		if name, ok := missing[link.from]; ok {
 			file, found := matches[name]
 			if !found {
 				plan.skipped++
@@ -136,15 +139,19 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 			if !strings.HasPrefix(p, "/") {
 				p = "/" + p
 			}
-			uri := (&url.URL{Scheme: "file", Path: p}).String()
-			data, resolved, err := workspace.ReadFileImage(access.path, access.saved, uri, access.roots)
-			if err != nil {
-				plan.skipped++
-				continue
+			uri = (&url.URL{Scheme: "file", Path: p}).String()
+		}
+		data, resolved, err := workspace.ReadFileImage(access.path, access.saved, uri, access.roots)
+		if err != nil {
+			plan.skipped++
+			continue
+		}
+		if err := plan.offer(link, resolved, data); err != nil {
+			if !confirm && errors.Is(err, workspace.ErrAssetTooLarge) {
+				plan.limited = true
+				break
 			}
-			if err := plan.offer(link, resolved, data); err != nil {
-				return plan, err
-			}
+			return plan, err
 		}
 	}
 	if confirm && (len(links) == 0 || len(plan.changes) != len(links)) {
@@ -243,4 +250,7 @@ func (a *documentAssets) drainImageRepair(s *model) {
 	a.previewIndex = 0
 	a.changes = plan.changes
 	a.status = fmt.Sprintf(s.local("可修复 %d 项 · 同名冲突 %d 项 · 其他未匹配 %d 项", "Ready %d · Ambiguous %d · Other unmatched %d"), len(plan.changes), plan.ambiguous, plan.skipped)
+	if plan.limited {
+		a.status = fmt.Sprintf(s.local("本批 %d 项，修复后可继续扫描剩余图片", "Batch of %d. Scan again after applying for remaining images."), len(plan.changes))
+	}
 }

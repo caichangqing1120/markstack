@@ -165,14 +165,23 @@ func TestTableDragFocusedGripKeyboard(t *testing.T) {
 	doc.Replace(src)
 	clickID(t, d, renderedModeID)
 	clickID(t, d, renderedTableCells.At(4))
-	if res := s.onKey(gfx.KeyEvent{Target: tableRowGripID, Key: gfx.KeyDown}); !res.Handled || !strings.Contains(doc.Text(), "| 乙 | 2 | B |\n| 甲 | 1 | A |") {
+	if res := s.onKey(gfx.KeyEvent{Target: tableRowGripID, Key: gfx.KeyDown}); !res.Handled || res.Focus != tableRowGripID || !strings.Contains(doc.Text(), "| 乙 | 2 | B |\n| 甲 | 1 | A |") {
 		t.Fatal(doc.Text())
 	}
 	if err := d.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if res := s.onKey(gfx.KeyEvent{Target: tableColumnGripID, Key: gfx.KeyLeft}); !res.Handled || !strings.HasPrefix(doc.Text(), "| 价 | 名 | 库存 |") {
+	if res := s.onKey(gfx.KeyEvent{Target: tableColumnGripID, Key: gfx.KeyLeft}); !res.Handled || res.Focus != tableColumnGripID || !strings.HasPrefix(doc.Text(), "| 价 | 名 | 库存 |") {
 		t.Fatal(doc.Text())
+	}
+	if err := d.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if res := s.onKey(gfx.KeyEvent{Target: tableColumnGripID, Key: gfx.KeyRight}); res.Focus != tableColumnGripID || !strings.HasPrefix(doc.Text(), "| 名 | 价 | 库存 |") {
+		t.Fatal("second move failed", doc.Text())
+	}
+	if res := s.onKey(gfx.KeyEvent{Target: tableColumnGripID, Key: gfx.KeyEscape}); res.Focus != tableInputID {
+		t.Fatal("failed to return to editing")
 	}
 }
 

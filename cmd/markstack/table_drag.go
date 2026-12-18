@@ -181,6 +181,7 @@ func onTableGripKey(s *model, event gfx.KeyEvent) gfx.EventResult {
 	if event.Modifiers != 0 {
 		return gfx.EventResult{}
 	}
+	var result gfx.EventResult
 	switch event.Key {
 	case gfx.KeyEscape, gfx.KeyEnter, gfx.KeySpace:
 		return gfx.EventResult{Handled: true, Focus: tableInputID, Repaint: true}
@@ -190,7 +191,7 @@ func onTableGripKey(s *model, event gfx.KeyEvent) gfx.EventResult {
 			if event.Key == gfx.KeyDown {
 				delta = 1
 			}
-			return moveActiveTable(s, event.Target, s.table.row+delta)
+			result = moveActiveTable(s, event.Target, s.table.row+delta)
 		}
 	case gfx.KeyLeft, gfx.KeyRight:
 		if event.Target == tableColumnGripID {
@@ -198,10 +199,14 @@ func onTableGripKey(s *model, event gfx.KeyEvent) gfx.EventResult {
 			if event.Key == gfx.KeyRight {
 				delta = 1
 			}
-			return moveActiveTable(s, event.Target, s.table.column+delta)
+			result = moveActiveTable(s, event.Target, s.table.column+delta)
 		}
 	}
-	return gfx.EventResult{}
+	// Keep the handle focused for consecutive moves. Escape returns to editing.
+	if result.Focus == tableInputID && s.table.active {
+		result.Focus = event.Target
+	}
+	return result
 }
 
 func moveActiveTable(s *model, grip gfx.ID, target int) gfx.EventResult {

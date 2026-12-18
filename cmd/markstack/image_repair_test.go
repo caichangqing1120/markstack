@@ -472,3 +472,31 @@ func TestImageAutoRepairCancellationAndRescan(t *testing.T) {
 		t.Fatal("cancel wrote image copies")
 	}
 }
+
+func TestImageAutoRepairPrioritizesMissingBeforeURIBatchLimit(t *testing.T) {
+	s, _, file, picture := imageHostPasteFixture(t)
+	defer s.shutdownBackground()
+	dir := filepath.Dir(file)
+	var links []assetChange
+	for i := 0; i < 256; i++ {
+		p := filepath.Join(dir, string(rune(0x4e00+i))+".png")
+		if err := os.WriteFile(p, picture, 0600); err != nil {
+			t.Fatal(err)
+		}
+		links = append(links, assetChange{from: testImageURI(p)})
+	}
+	if err := os.WriteFile(filepath.Join(dir, "missing.png"), picture, 0600); err != nil {
+		t.Fatal(err)
+	}
+	links = append(links, assetChange{from: "old/missing.png"})
+	openDocumentAssets(s)
+	access := s.media.manager.documentAssets.currentAccess(s)
+	plan, err := access.imageRepairs(t.Context(), links, false)
+	if err != nil || !plan.limited || len(plan.changes) != 256 || plan.changes[0].from != "old/missing.png" {
+		t.Fatal("file links crowded out missing images", err)
+	}
+	checked, err := access.imageRepairs(t.Context(), plan.changes, true)
+	if err != nil || len(checked.changes) != 256 {
+		t.Fatal(err)
+	}
+}

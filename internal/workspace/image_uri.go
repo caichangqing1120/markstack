@@ -40,6 +40,15 @@ func FileImagePath(value string) (string, error) {
 }
 
 func ReadFileImage(documentPath, savedLocation, uri string, roots []string) ([]byte, string, error) {
+	return fileImage(documentPath, savedLocation, uri, roots, maxAssetBytes)
+}
+
+func ProbeFileImage(documentPath, savedLocation, uri string, roots []string) error {
+	_, _, err := fileImage(documentPath, savedLocation, uri, roots, 0)
+	return err
+}
+
+func fileImage(documentPath, savedLocation, uri string, roots []string, limit int64) ([]byte, string, error) {
 	target, err := FileImagePath(uri)
 	if err != nil {
 		return nil, "", err
@@ -47,7 +56,7 @@ func ReadFileImage(documentPath, savedLocation, uri string, roots []string) ([]b
 	if err := boundAssetDocument(documentPath, savedLocation); err != nil {
 		return nil, "", err
 	}
-	return readAuthorizedTarget(target, append([]string{filepath.Dir(savedLocation)}, roots...), maxAssetBytes)
+	return readAuthorizedTarget(target, append([]string{filepath.Dir(savedLocation)}, roots...), limit)
 }
 
 // FileImageReference identifies references for the workspace media audit, even

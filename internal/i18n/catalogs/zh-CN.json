@@ -2403,5 +2403,6 @@
   "table.drag.column": "移动列",
   "table.drag.row.hint": "拖动行或按上下键移动",
   "table.drag.column.hint": "拖动列或按左右键移动",
-  "table.drag.invalid": "无法安全移动，请检查表格格式"
+  "table.drag.invalid": "无法安全移动，请检查表格格式",
+  "assets.batch": "本批 %d 项，修复后可继续扫描剩余图片"
 }

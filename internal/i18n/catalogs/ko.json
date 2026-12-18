@@ -2403,5 +2403,6 @@
   "table.drag.column": "열 이동",
   "table.drag.row.hint": "행을 끌거나 위아래 키로 이동",
   "table.drag.column.hint": "열을 끌거나 좌우 키로 이동",
-  "table.drag.invalid": "안전하게 이동할 수 없습니다. 표 형식을 확인하세요."
+  "table.drag.invalid": "안전하게 이동할 수 없습니다. 표 형식을 확인하세요.",
+  "assets.batch": "이번에 %d개를 처리합니다. 적용 후 남은 이미지를 다시 검색하세요."
 }

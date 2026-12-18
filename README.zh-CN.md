@@ -21,13 +21,13 @@
 
 可直接打开仓库自带的双语长文示例体验：[examples/中文长文示例.md](examples/中文长文示例.md) ｜ [examples/long-form-sample.md](examples/long-form-sample.md)。
 
-## v1.2.14 更新
+## v1.2.16 更新
 
-- macOS、Windows 和 Linux 的代码块、行内代码和源码模式默认使用 **JetBrains Mono**。自己选过的代码字体优先。
-- **代码中的中文**由本机字体补齐，与英文保持等宽对齐。
-- 在「设置 → 写作与导出」中可为正文和界面选择内置的 **Open Sans**。本机已安装的 Sarasa Mono SC 也会出现在代码字体推荐中。
+- 在「设置 → 快捷键」中切换 **MarkStack 默认、Typora、VS Code** 三种风格，保留自定义按键。
+- 重开长文可回到上次编辑的位置，支持章节折叠和句子专注。中文选字时点击编辑区，仍可继续选字或取消输入。
+- 打开「**出版预览与检查**」，查看 PDF、Word、HTML、公众号和知乎的排版效果。补齐缺图后，可将文章和本地图片一起打成便携 ZIP。
 
-完整内容见[双语更新记录](CHANGELOG.md#v1214)。
+完整内容见[双语更新记录](CHANGELOG.md#v1216)。
 
 ## 界面预览
 

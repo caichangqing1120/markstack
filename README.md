@@ -21,13 +21,13 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
-## What's New in v1.2.14
+## What's New in v1.2.16
 
-- **JetBrains Mono** is now the default code font across macOS, Windows and Linux, including inline code and source mode. Existing font choices take priority.
-- **Chinese text in code** uses available system fonts on the same grid as Latin characters.
-- **Open Sans** is bundled for body text and the interface. Select it in Settings → Typography & Export. The code font picker also recommends locally installed Sarasa Mono SC.
+- Choose **MarkStack, Typora or VS Code shortcuts** in Settings → Shortcuts. Keep your own bindings when you switch.
+- Resume long documents at your last edit, fold sections and focus on a sentence. Clicking while composing Chinese text keeps the candidate selection active.
+- Open **Publication Preview and Checks** for PDF, Word, HTML, WeChat and Zhihu. Fix missing images and save the article with its local images in a portable ZIP.
 
-See the bilingual [release notes](CHANGELOG.md#v1214) for details.
+See the bilingual [release notes](CHANGELOG.md#v1216) for details.
 
 ## Screenshots
 

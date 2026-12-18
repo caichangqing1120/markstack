@@ -246,7 +246,8 @@ jobs:
                 --prerelease --title 'MarkStack beta update feed' --notes 'Signed update pointer for beta builds.'
             fi
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest --generate-notes
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest \
+              --title "$GITHUB_REF_NAME" --notes-file dist/release-notes.md
           fi
 
   cnb:

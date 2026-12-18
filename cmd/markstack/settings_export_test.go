@@ -74,6 +74,9 @@ func TestExportTemplateNameDigitsAndPicker(t *testing.T) {
 	if form.fields[templateFileID].Editor.String() != path || s.settings.feedback != "" {
 		t.Fatalf("unexpected picker state %s", s.settings.feedback)
 	}
+	if !upgradeExactLabel(d, "模板2026.docx") {
+		t.Fatal("the file name should be visible even when the path is clipped")
+	}
 	clickID(t, d, browse)
 	if form.fields[templateFileID].Editor.String() != path || s.settings.feedback != "" {
 		t.Fatal("cancelling second browse changed selection")
@@ -89,6 +92,9 @@ func TestExportTemplateNameDigitsAndPicker(t *testing.T) {
 	clickID(t, d, templateEdit.At(0))
 	if form.fields[templateNameID].Editor.String() != want || form.fields[templateFileID].Editor.String() != path {
 		t.Fatal("edit did not restore name and path")
+	}
+	if !upgradeExactLabel(d, "模板2026.docx") {
+		t.Fatal("the saved reference name should remain visible while editing")
 	}
 	for _, field := range []gfx.ID{templateNameID, templateFileID, templateCSSID, templateHeaderID, templateFooterID, templateAuthorID, templateExtraID} {
 		for _, digit := range "0123456789" {

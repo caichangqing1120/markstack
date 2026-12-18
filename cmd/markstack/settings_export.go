@@ -130,7 +130,7 @@ func (m *templateManager) pickFile(s *model, id gfx.ID, ext string) {
 		pattern += ";*.htm"
 	}
 	files, err := app.OpenFiles(app.OpenFileOptions{Title: templateText(s, "choose"), Filters: []app.FileFilter{{Name: strings.ToUpper(ext), Pattern: pattern}}})
-	if !s.settingsOpen || s.settings.section != settingsExport || m.fields[id] != field || m.composing() || errors.Is(err, app.ErrCanceled) {
+	if !s.settingsOpen || s.settings.section != settingsExport || m.fields[id] != field || errors.Is(err, app.ErrCanceled) {
 		return
 	}
 	if err != nil {
@@ -138,6 +138,10 @@ func (m *templateManager) pickFile(s *model, id gfx.ID, ext string) {
 		return
 	}
 	if len(files) != 1 {
+		return
+	}
+	if m.composing() {
+		s.settings.feedback = s.local("请先完成输入法组合", "Finish composing text first")
 		return
 	}
 	field.Editor = text.NewEditor(files[0])
@@ -269,7 +273,13 @@ func (view settingsView) paintTemplateForm(bounds ui.Rect) {
 			height = 2 * h
 		}
 		caption := tr(name)
-		area := view.rowAt(card, y, height, y > card.Y, caption, "", card.Width*.62)
+		var filename string
+		if ext != "" {
+			if path := strings.TrimSpace(m.fields[id].Editor.CommittedString()); path != "" {
+				filename = filepath.Base(path)
+			}
+		}
+		area := view.rowAt(card, y, height, y > card.Y, caption, filename, card.Width*.62)
 		if multi {
 			area.Y, area.Height = y+6, height-12
 		}

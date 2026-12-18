@@ -150,15 +150,20 @@ func (state *model) handleNavShortcut(event gfx.KeyEvent) (gfx.EventResult, bool
 	if event.Modifiers != navMod {
 		return gfx.EventResult{}, false
 	}
+	var moved bool
 	switch event.Key {
 	case gfx.KeyLeft:
-		if state.navigateBack() {
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
-		}
+		moved = state.navigateBack()
 	case gfx.KeyRight:
-		if state.navigateForward() {
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
-		}
+		moved = state.navigateForward()
 	}
-	return gfx.EventResult{}, false
+	if !moved {
+		return gfx.EventResult{}, false
+	}
+	// A focused text field consumes Ctrl+Alt+Arrow as a caret move. Keep
+	// keyboard history on the source/split control so the next step reaches us.
+	if state.focusRequest == sourceID && navMod&gfx.ModifierControl != 0 {
+		state.focusRequest = editModeID
+	}
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
 }

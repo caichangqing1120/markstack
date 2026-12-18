@@ -7,6 +7,28 @@ import (
 	"testing"
 )
 
+func TestDocumentReferenceRootRecognizesWorkspaceAlias(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(root, "notes")
+	if err := os.Mkdir(notes, 0700); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	alias := filepath.Join(outside, "alias")
+	if err := os.Symlink(notes, alias); err != nil {
+		t.Skipf("directory aliases unavailable: %v", err)
+	}
+	if base, rel := DocumentReferenceRoot(root, filepath.Join(alias, "note.md")); base != root || rel != "notes/note.md" {
+		t.Fatalf("workspace reference resolved to %q %q", base, rel)
+	}
+	if base, rel := DocumentReferenceRoot(root, filepath.Join(outside, "note.md")); base != outside || rel != "note.md" {
+		t.Fatalf("standalone document inherited workspace %q %q", base, rel)
+	}
+}
+
 func TestExpandTransclusionsSectionAndCycleSafety(t *testing.T) {
 	root := t.TempDir()
 	spec := "---\ntitle: Spec\n---\n\n# Overview\n\nTop intro.\n\n## Core Invariant\n\nPreserve BOM and CRLF.\n\n![[main#Entry]]\n\n## Appendix\n\nTail.\n"

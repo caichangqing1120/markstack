@@ -18,8 +18,17 @@ func DocumentReferenceRoot(root, path string) (string, string) {
 		return root, ""
 	}
 	if root != "" {
-		if rel, err := filepath.Rel(physicalSystemPath(root), physicalSystemPath(path)); err == nil && filepath.IsLocal(rel) {
+		base := physicalSystemPath(root)
+		if rel, err := filepath.Rel(base, physicalSystemPath(path)); err == nil && filepath.IsLocal(rel) {
 			return root, filepath.ToSlash(rel)
+		}
+		// The session resolves its workspace root, but a document opened by
+		// filename can still use a Windows short name or another parent alias.
+		// Only recognize the alias when its resolved parent is in this workspace.
+		if location, err := CanonicalLocation(path); err == nil {
+			if rel, err := filepath.Rel(base, location); err == nil && filepath.IsLocal(rel) {
+				return root, filepath.ToSlash(rel)
+			}
 		}
 	}
 	return filepath.Dir(path), filepath.Base(path)

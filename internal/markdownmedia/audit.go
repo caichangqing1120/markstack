@@ -70,7 +70,7 @@ func Audit(ctx context.Context, root string) (AuditResult, error) {
 			return nil
 		}
 		if workspace.KindOf(file.Relative) == workspace.RichHTMLKind {
-			return scanHTMLBytes(ctx, file.Relative, file.Source, record)
+			return scanHTMLBytes(ctx, root, file.Relative, file.Source, record)
 		}
 		for _, wl := range workspace.ParseWikiLinks(file.Source) {
 			if wl.Embed && wl.Target != "" {
@@ -88,13 +88,13 @@ func Audit(ctx context.Context, root string) (AuditResult, error) {
 		return workspace.WalkMarkdownReferences(ctx, file.Source, func(node ast.Node) error {
 			switch node := node.(type) {
 			case *ast.Image:
-				return record(workspace.MarkdownReferencePath(file.Relative, node.Destination))
+				return record(auditMarkdownPath(root, file.Relative, node.Destination))
 			case *ast.Link:
-				return record(workspace.MarkdownReferencePath(file.Relative, node.Destination))
+				return record(auditMarkdownPath(root, file.Relative, node.Destination))
 			case *ast.RawHTML:
-				return scanHTMLImages(ctx, file.Relative, node.Segments, file.Source, record)
+				return scanHTMLImages(ctx, root, file.Relative, node.Segments, file.Source, record)
 			case *ast.HTMLBlock:
-				return scanHTMLImages(ctx, file.Relative, node.Lines(), file.Source, record)
+				return scanHTMLImages(ctx, root, file.Relative, node.Lines(), file.Source, record)
 			}
 			return nil
 		})
@@ -179,16 +179,16 @@ func imagePath(relative string) bool {
 	}
 }
 
-func scanHTMLImages(ctx context.Context, relative string, lines *text.Segments, source []byte, record func(string) error) error {
+func scanHTMLImages(ctx context.Context, root, relative string, lines *text.Segments, source []byte, record func(string) error) error {
 	var body bytes.Buffer
 	for index := 0; index < lines.Len(); index++ {
 		line := lines.At(index)
 		body.Write(line.Value(source))
 	}
-	return scanHTMLBytes(ctx, relative, body.Bytes(), record)
+	return scanHTMLBytes(ctx, root, relative, body.Bytes(), record)
 }
 
-func scanHTMLBytes(ctx context.Context, relative string, source []byte, record func(string) error) error {
+func scanHTMLBytes(ctx context.Context, root, relative string, source []byte, record func(string) error) error {
 	tokenizer := html.NewTokenizer(bytes.NewReader(source))
 	for {
 		if err := ctx.Err(); err != nil {
@@ -210,7 +210,7 @@ func scanHTMLBytes(ctx context.Context, relative string, source []byte, record f
 				more = next
 				switch string(key) {
 				case "src":
-					if err := record(workspace.RelativeReferencePath(relative, string(value))); err != nil {
+					if err := record(auditHTMLPath(root, relative, string(value))); err != nil {
 						return err
 					}
 				case "srcset":
@@ -219,7 +219,7 @@ func scanHTMLBytes(ctx context.Context, relative string, source []byte, record f
 						if end := strings.IndexAny(candidate, " \t\r\n\f"); end >= 0 {
 							candidate = candidate[:end]
 						}
-						if err := record(workspace.RelativeReferencePath(relative, candidate)); err != nil {
+						if err := record(auditHTMLPath(root, relative, candidate)); err != nil {
 							return err
 						}
 					}
@@ -252,7 +252,7 @@ func SharedImageReferences(ctx context.Context, root, currentDocRel, targetRel s
 			return nil
 		}
 		if workspace.KindOf(file.Relative) == workspace.RichHTMLKind {
-			return scanHTMLBytes(ctx, file.Relative, file.Source, record)
+			return scanHTMLBytes(ctx, root, file.Relative, file.Source, record)
 		}
 		for _, wl := range workspace.ParseWikiLinks(file.Source) {
 			if wl.Embed && wl.Target != "" {
@@ -270,13 +270,13 @@ func SharedImageReferences(ctx context.Context, root, currentDocRel, targetRel s
 		return workspace.WalkMarkdownReferences(ctx, file.Source, func(node ast.Node) error {
 			switch node := node.(type) {
 			case *ast.Image:
-				return record(workspace.MarkdownReferencePath(file.Relative, node.Destination))
+				return record(auditMarkdownPath(root, file.Relative, node.Destination))
 			case *ast.Link:
-				return record(workspace.MarkdownReferencePath(file.Relative, node.Destination))
+				return record(auditMarkdownPath(root, file.Relative, node.Destination))
 			case *ast.RawHTML:
-				return scanHTMLImages(ctx, file.Relative, node.Segments, file.Source, record)
+				return scanHTMLImages(ctx, root, file.Relative, node.Segments, file.Source, record)
 			case *ast.HTMLBlock:
-				return scanHTMLImages(ctx, file.Relative, node.Lines(), file.Source, record)
+				return scanHTMLImages(ctx, root, file.Relative, node.Lines(), file.Source, record)
 			}
 			return nil
 		})
@@ -286,4 +286,18 @@ func SharedImageReferences(ctx context.Context, root, currentDocRel, targetRel s
 	}
 	sort.Strings(others)
 	return others, incomplete, nil
+}
+
+func auditMarkdownPath(root, relative string, destination []byte) string {
+	if workspace.IsFileURI(string(destination)) {
+		return workspace.FileImageReference(root, string(destination))
+	}
+	return workspace.MarkdownReferencePath(relative, destination)
+}
+
+func auditHTMLPath(root, relative, destination string) string {
+	if workspace.IsFileURI(destination) {
+		return workspace.FileImageReference(root, destination)
+	}
+	return workspace.RelativeReferencePath(relative, destination)
 }

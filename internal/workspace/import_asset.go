@@ -173,6 +173,10 @@ func ReadAuthorizedAsset(documentPath, savedLocation, relative string, authorize
 	}
 	// Earlier imports could spell the same location through /var or /tmp.
 	target := physicalSystemPath(filepath.Join(filepath.Dir(savedLocation), filepath.FromSlash(relative)))
+	return readAuthorizedTarget(target, authorizedRoots)
+}
+
+func readAuthorizedTarget(target string, authorizedRoots []string) ([]byte, string, error) {
 	for _, boundary := range authorizedRoots {
 		if unsafeAssetRoot(boundary) || !filepath.IsAbs(boundary) || filepath.Clean(boundary) != boundary {
 			continue

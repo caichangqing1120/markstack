@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/imagecodec"
@@ -20,14 +21,20 @@ import (
 	"markstack/internal/workspace"
 )
 
-// A plan retains names and content hashes only. Confirmation reopens each
-// input through the same authority before changing the live document.
-type assetChange struct{ from, picked, target string }
+// A manual picker grants access to picked. Automatic candidates always use
+// the confined image reader, including at confirmation.
+type assetChange struct {
+	from, picked, target string
+	candidate            string
+	thumbnail            gfx.Bitmap
+	excluded             bool
+}
 type documentAssets struct {
 	editor                   *text.Editor
 	revision                 workspace.DiskRevision
 	priorPath, priorLocation string
 	bundleScan               panelScan[[]byte]
+	repairScan               panelScan[imageRepairPlan]
 	bundleTarget             string
 
 	document            *session.Document
@@ -46,6 +53,7 @@ func openDocumentAssets(state *model) {
 	p := &state.media.manager
 	if p.documentAssets != nil {
 		p.documentAssets.bundleScan.stop()
+		p.documentAssets.repairScan.stop()
 	}
 	p.scan.stop()
 	p.confirming, p.rechecking = false, false
@@ -161,7 +169,7 @@ func (a *documentAssets) prepare(state *model, picks map[string]string, all bool
 				continue
 			}
 		}
-		changes = append(changes, assetChange{from, picked, target})
+		changes = append(changes, assetChange{from: from, picked: picked, target: target})
 	}
 	if len(changes) == 0 {
 		return errors.New(state.local("没有需要修改的引用", "No references need updating"))
@@ -186,6 +194,13 @@ func (a *documentAssets) patches(links map[string]string) ([]workspace.TextPatch
 }
 
 func (a *documentAssets) apply(state *model) error {
+	if len(a.changes) > 0 && a.changes[0].candidate != "" {
+		return a.startImageRepair(state, true)
+	}
+	return a.writeChanges(state, nil)
+}
+
+func (a *documentAssets) writeChanges(state *model, verified map[string][]byte) error {
 	if err := a.check(state); err != nil {
 		return err
 	}
@@ -194,30 +209,49 @@ func (a *documentAssets) apply(state *model) error {
 	}
 	links := map[string]string{}
 	for _, c := range a.changes {
-		data, target, err := a.loadRepair(state, c.from, c.picked)
-		if err != nil {
-			return err
+		if !c.excluded {
+			links[c.from] = c.target
 		}
-		if target != c.target {
+	}
+	edits, err := a.patches(links)
+	if err != nil {
+		return err
+	}
+	for _, c := range a.changes {
+		if c.excluded {
+			continue
+		}
+		data, written := verified[c.target]
+		if written && data == nil {
+			continue
+		}
+		if c.candidate == "" {
+			var target string
+			data, target, err = a.loadRepair(state, c.from, c.picked)
+			if err != nil {
+				return err
+			}
+			if target != c.target {
+				return workspace.ErrConflict
+			}
+		} else if len(data) == 0 {
 			return workspace.ErrConflict
 		}
-		link, err := writeLocalImageAsset(a.path, a.document.SavedLocation(), data, filepath.Ext(target))
+		link, err := writeLocalImageAsset(a.path, a.document.SavedLocation(), data, filepath.Ext(c.target))
 		if err != nil {
 			return err
 		}
-		if link != target {
+		if link != c.target {
 			return workspace.ErrAssetContentConflict
 		}
-		links[c.from] = link
+		if written {
+			verified[c.target] = nil
+		}
 	}
 	if err := a.check(state); err != nil {
 		return err
 	}
 	var patches []session.Patch
-	edits, err := a.patches(links)
-	if err != nil {
-		return err
-	}
 	for _, p := range edits {
 		patches = append(patches, session.Patch(p))
 	}
@@ -384,6 +418,10 @@ func offerMovedArticleAssets(state *model, document *session.Document, priorPath
 
 func assetErrorText(state *model, err error) string {
 	switch {
+	case errors.Is(err, workspace.ErrImageSearchIncomplete):
+		return state.local("部分目录无法查完，请手动重连图片", "Search incomplete. Reconnect images manually.")
+	case errors.Is(err, workspace.ErrConflict):
+		return state.local("文档或图片已变化，请重新检查", "Article or images changed. Check again.")
 	case errors.Is(err, os.ErrNotExist):
 		return state.local("找不到图片，可重选或批量重连", "Image missing. Choose a replacement or reconnect a folder.")
 	case errors.Is(err, workspace.ErrOutsideWorkspace):

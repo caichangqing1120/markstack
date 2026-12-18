@@ -345,6 +345,9 @@ func readDocumentOrVaultAssetWithPath(state *model, current *session.Document, d
 // URI decoding happens before the root-bounded reader, never instead of its
 // containment checks. An encoded parent traversal cannot gain new authority.
 func readDocumentImageAt(root, documentPath, savedLocation, destination string, roots []string) ([]byte, string, error) {
+	if workspace.IsFileURI(destination) {
+		return workspace.ReadFileImage(documentPath, savedLocation, destination, roots)
+	}
 	destination = markdownmedia.NormalizeImageSeparators(destination)
 	for strings.HasPrefix(destination, "./") {
 		destination = strings.TrimPrefix(destination, "./")

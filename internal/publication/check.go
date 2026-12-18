@@ -218,7 +218,7 @@ func allowedScheme(s string) bool {
 func (c *checker) channel() bool { return c.Target == WeChat || c.Target == Zhihu }
 
 func (c *checker) image(ref markdownmedia.ImageReference, checked map[string]error) {
-	if u, err := url.Parse(ref.Destination); err == nil && (u.Scheme == "http" || u.Scheme == "https" || u.Host != "") {
+	if u, err := url.Parse(ref.Destination); err == nil && (u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "" && u.Host != "") {
 		c.add("remote", Info, ref.Start, ref.End, "远程图片未联网验证", "Remote image not checked online")
 		return
 	}

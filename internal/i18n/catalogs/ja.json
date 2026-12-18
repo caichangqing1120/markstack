@@ -2379,5 +2379,18 @@
   "publication.repair.67": "有効な項目を再確認",
   "publication.repair.68": "ページ割りが変化したため、適用前に再確認してください",
   "publication.repair.69": "手動調整が必要（除外済み）",
-  "publication.repair.70": "一部のみ表示 · %d/%d ページ。全ページを書き出します"
+  "publication.repair.70": "一部のみ表示 · %d/%d ページ。全ページを書き出します",
+  "assets.incomplete": "検索が完了しませんでした。手動で画像を再リンクしてください。",
+  "assets.stale": "文書または画像が変わりました。再確認してください。",
+  "assets.searching": "ローカル画像を確認中…",
+  "assets.done": "画像パスを %d 件修復しました。元に戻せます。",
+  "assets.result": "修復可能 %d 件 · 同名 %d 件 · 手動対応 %d 件",
+  "assets.original": "元のパス",
+  "assets.match": "候補",
+  "assets.copy": "コピー先",
+  "assets.skip": "スキップ",
+  "assets.include": "再選択",
+  "assets.apply": "修復 · %d",
+  "assets.auto": "画像を自動修復",
+  "assets.repair": "修復"
 }

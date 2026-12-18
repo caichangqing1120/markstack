@@ -2379,5 +2379,18 @@
   "publication.repair.67": "Recheck verified",
   "publication.repair.68": "Pagination changed again. Recheck before applying.",
   "publication.repair.69": "Needs review · Excluded",
-  "publication.repair.70": "Partial preview · %d/%d pages. All pages are exported."
+  "publication.repair.70": "Partial preview · %d/%d pages. All pages are exported.",
+  "assets.incomplete": "Search incomplete. Reconnect images manually.",
+  "assets.stale": "Article or images changed. Check again.",
+  "assets.searching": "Checking local images…",
+  "assets.done": "Repaired %d image path(s). Undo available.",
+  "assets.result": "Ready %d · Ambiguous %d · Manual %d",
+  "assets.original": "Before",
+  "assets.match": "Match",
+  "assets.copy": "Copy to",
+  "assets.skip": "Skip this",
+  "assets.include": "Include",
+  "assets.apply": "Repair · %d",
+  "assets.auto": "Auto-repair images",
+  "assets.repair": "Repair"
 }

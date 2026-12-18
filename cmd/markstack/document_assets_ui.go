@@ -33,14 +33,60 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 	canvas.SetInitialFocus(assetControls.At(1))
 	canvas.SetEscapeTarget(assetControls.At(1))
 	label(fmt.Sprintf(state.local("文内图片（%d 处引用）", "Article images (%d references)"), len(a.refs)), 15)
-	if a.bundleScan.ready != nil {
+	if a.bundleScan.ready != nil || a.repairScan.ready != nil {
 		label(a.status, 70)
-		button(5, state.local("取消", "Cancel"), 22, 120, 100, false, func() error { a.bundleScan.stop(); a.inspect(state); return nil })
+		button(5, state.local("取消", "Cancel"), 22, 120, 100, false, func() error { a.bundleScan.stop(); a.repairScan.stop(); a.changes = nil; a.inspect(state); return nil })
+		canvas.SetEscapeTarget(assetControls.At(5))
 		return
 	}
 	if a.changes != nil {
+		canvas.SetEscapeTarget(assetControls.At(5))
 		label(fmt.Sprintf(state.local("确认修改当前文档 · %d/%d", "Review changes to this article · %d/%d"), a.previewIndex+1, len(a.changes)), 65)
-		change := a.changes[a.previewIndex]
+		change := &a.changes[a.previewIndex]
+		if change.candidate != "" {
+			selected := 0
+			for _, item := range a.changes {
+				if !item.excluded {
+					selected++
+				}
+			}
+			thumb := change.thumbnail
+			area := ui.Rect{X: box.X + 22, Y: box.Y + 108, Width: 142, Height: 128}
+			canvas.Rounded(area, radiusSM, palette.hover)
+			canvas.DrawBitmap(thumb, fitRectContain(area.Inset(gfx.All(4)), thumb.Width, thumb.Height))
+			for n, item := range []struct{ label, value string }{
+				{state.local("原路径", "Before"), change.from},
+				{state.local("匹配图片", "Match"), change.candidate},
+				{state.local("复制到", "Copy to"), change.target},
+			} {
+				r := ui.Rect{X: box.X + 180, Y: area.Y + float32(n)*44, Width: box.Width - 202, Height: 34}
+				value := item.label + "   " + item.value
+				size := state.uiSize(13)
+				if canvas.TextWidth(value, size) > r.Width {
+					runes := []rune(item.value)
+					cut := max(0, len(runes)-24)
+					tail := string(runes[cut:])
+					prefix := item.label + "   " + string(runes[:cut]) + "…"
+					value = ellipsize(canvas, prefix, max(0, r.Width-canvas.TextWidth(tail, size)), size) + tail
+				}
+				canvas.Label(ellipsize(canvas, value, r.Width, size), r, gfx.TextStyle{Size: size, Color: palette.ink})
+			}
+			label(a.status, 251)
+			button(2, "‹", 22, 300, 48, a.previewIndex == 0, func() error { a.previewIndex--; return nil })
+			button(3, "›", 78, 300, 48, a.previewIndex+1 >= len(a.changes), func() error { a.previewIndex++; return nil })
+			toggle := state.local("跳过此项", "Skip this")
+			if change.excluded {
+				toggle = state.local("重新选中", "Include")
+			}
+			button(14, toggle, 142, 300, 122, false, func() error { change.excluded = !change.excluded; return nil })
+			button(5, state.local("取消", "Cancel"), box.Width-270, 300, 84, false, func() error { a.changes = nil; a.inspect(state); return nil })
+			paintStyledButton(canvas, assetControls.At(4), fmt.Sprintf(state.local("确认修复 · %d", "Repair · %d"), selected), "", gfx.Icon{}, ui.Rect{X: box.Right() - 176, Y: box.Y + 300, Width: 154, Height: 30}, btnPrimary, false, locked || selected == 0, palette, func() {
+				if err := a.apply(state); err != nil {
+					a.status = assetErrorText(state, err)
+				}
+			})
+			return
+		}
 		label(change.from, 108)
 		label("→ "+change.target, 145)
 		button(2, "‹", 22, 192, 48, a.previewIndex == 0, func() error { a.previewIndex--; return nil })
@@ -135,6 +181,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		return a.prepare(state, picks, false)
 	})
 	button(11, state.local("复制归集", "Collect copies"), 314, 222, 130, empty || locked, func() error { return a.prepare(state, nil, true) })
+	button(13, state.local("自动修复图片", "Auto-repair images"), 198, 268, 180, empty || locked, func() error { return a.startImageRepair(state, false) })
 	button(12, state.local("保存便携包", "Save ZIP package"), 22, 268, 165, false, func() error {
 		target, err := app.SaveFile(app.SaveFileOptions{Title: state.local("创建便携文章包", "Create portable article package"), SuggestedName: strings.TrimSuffix(filepath.Base(a.path), filepath.Ext(a.path)) + ".zip", DefaultExtension: "zip"})
 		if err != nil || target == "" {

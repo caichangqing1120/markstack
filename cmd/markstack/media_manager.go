@@ -59,6 +59,7 @@ func (state *mediaCacheState) closeMediaManager() {
 	panel := &state.manager
 	if panel.documentAssets != nil {
 		panel.documentAssets.bundleScan.stop()
+		panel.documentAssets.repairScan.stop()
 	}
 	panel.scan.stop()
 	trash := panel.trash
@@ -106,6 +107,7 @@ func (state *model) drainMediaManager() {
 	}
 	if panel.documentAssets != nil {
 		panel.documentAssets.drainBundle(state)
+		panel.documentAssets.drainImageRepair(state)
 		return
 	}
 	result, ready := panel.scan.receive()

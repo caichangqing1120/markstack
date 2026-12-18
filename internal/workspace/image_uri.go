@@ -1,0 +1,63 @@
+package workspace
+
+import (
+	"net/url"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+func IsFileURI(value string) bool {
+	return len(value) >= 5 && strings.EqualFold(value[:5], "file:")
+}
+
+// FileImagePath parses an absolute local file URI once. It grants no access.
+func FileImagePath(value string) (string, error) {
+	u, err := url.Parse(value)
+	if err != nil || u.Scheme != "file" || u.Opaque != "" || u.User != nil || u.Host != "" && !strings.EqualFold(u.Host, "localhost") || strings.ContainsAny(value, "?#") {
+		return "", ErrOutsideWorkspace
+	}
+	p := u.Path
+	if !utf8.ValidString(p) || !path.IsAbs(p) || path.Clean(p) != p || strings.Contains(p, "\\") || strings.ContainsFunc(p, unicode.IsControl) || strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") {
+		return "", ErrOutsideWorkspace
+	}
+	if runtime.GOOS == "windows" {
+		if len(p) < 4 || p[2:4] != ":/" || !((p[1] >= 'A' && p[1] <= 'Z') || (p[1] >= 'a' && p[1] <= 'z')) {
+			return "", ErrOutsideWorkspace
+		}
+		p = p[1:]
+	}
+	target := filepath.FromSlash(p)
+	if !filepath.IsAbs(target) || strings.Contains(strings.TrimPrefix(target, filepath.VolumeName(target)), ":") {
+		return "", ErrOutsideWorkspace
+	}
+	return physicalSystemPath(target), nil
+}
+
+func ReadFileImage(documentPath, savedLocation, uri string, roots []string) ([]byte, string, error) {
+	target, err := FileImagePath(uri)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := boundAssetDocument(documentPath, savedLocation); err != nil {
+		return nil, "", err
+	}
+	return readAuthorizedTarget(target, append([]string{filepath.Dir(savedLocation)}, roots...))
+}
+
+// FileImageReference identifies references for the workspace media audit, even
+// when the referring document has not been granted access to render the file.
+func FileImageReference(root, uri string) string {
+	target, err := FileImagePath(uri)
+	if err != nil {
+		return ""
+	}
+	rel, err := filepath.Rel(physicalSystemPath(root), target)
+	if err != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}

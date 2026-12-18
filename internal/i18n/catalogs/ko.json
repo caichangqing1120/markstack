@@ -2379,5 +2379,18 @@
   "publication.repair.67": "유효한 항목 재검사",
   "publication.repair.68": "페이지 나누기가 바뀌었습니다. 적용 전 다시 검사하세요.",
   "publication.repair.69": "수동 조정 필요 · 제외됨",
-  "publication.repair.70": "부분 미리보기 · %d/%d페이지. 모든 페이지를 내보냅니다."
+  "publication.repair.70": "부분 미리보기 · %d/%d페이지. 모든 페이지를 내보냅니다.",
+  "assets.incomplete": "검색이 완료되지 않았습니다. 이미지를 직접 다시 연결하세요.",
+  "assets.stale": "문서나 이미지가 변경되었습니다. 다시 확인하세요.",
+  "assets.searching": "로컬 이미지 확인 중…",
+  "assets.done": "이미지 경로 %d개를 복구했습니다. 실행 취소할 수 있습니다.",
+  "assets.result": "복구 가능 %d개 · 중복 %d개 · 수동 처리 %d개",
+  "assets.original": "기존 경로",
+  "assets.match": "일치 이미지",
+  "assets.copy": "복사 위치",
+  "assets.skip": "건너뛰기",
+  "assets.include": "다시 선택",
+  "assets.apply": "복구 · %d",
+  "assets.auto": "이미지 자동 복구",
+  "assets.repair": "복구"
 }

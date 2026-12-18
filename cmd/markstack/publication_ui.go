@@ -331,6 +331,9 @@ func (p *publicationPanel) paintIssueRow(s *model, c *gfx.Canvas, pal colors, ro
 		action := s.local("修正", "Fix")
 		if image {
 			action = s.local("图片", "Images")
+			if issue.Kind == "missing" {
+				action = s.local("修复", "Repair")
+			}
 		}
 		disabled := p.request.offset < 0 || s.mode == readMode || !image && (p.err != nil || p.selection)
 		paintStyledButton(c, publicationFix.At(i), action, "", gfx.Icon{}, ui.Rect{X: row.Right() - 58, Y: y + 3, Width: 58, Height: 26}, btnSecondary, false, disabled, pal, func() {
@@ -343,6 +346,11 @@ func (p *publicationPanel) paintIssueRow(s *model, c *gfx.Canvas, pal colors, ro
 						if ref.Start == offset {
 							a.index = n
 							a.inspect(s)
+							if issue.Kind == "missing" {
+								if err := a.startImageRepair(s, false); err != nil {
+									a.status = assetErrorText(s, err)
+								}
+							}
 							break
 						}
 					}

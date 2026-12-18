@@ -2379,5 +2379,18 @@
   "publication.repair.67": "複查有效項",
   "publication.repair.68": "分頁仍有變化，複查後再套用",
   "publication.repair.69": "需手動調整（已排除）",
-  "publication.repair.70": "部分預覽 %d/%d 頁，匯出包含全部頁面"
+  "publication.repair.70": "部分預覽 %d/%d 頁，匯出包含全部頁面",
+  "assets.incomplete": "部分目錄無法查完，請手動重新連結圖片",
+  "assets.stale": "文件或圖片已變更，請重新檢查",
+  "assets.searching": "正在核對本機圖片…",
+  "assets.done": "已修復 %d 個圖片路徑，可復原",
+  "assets.result": "可修復 %d 項 · 同名衝突 %d 項 · 需手動處理 %d 項",
+  "assets.original": "原路徑",
+  "assets.match": "相符圖片",
+  "assets.copy": "複製到",
+  "assets.skip": "略過此項",
+  "assets.include": "重新選取",
+  "assets.apply": "確認修復 · %d",
+  "assets.auto": "自動修復圖片",
+  "assets.repair": "修復"
 }

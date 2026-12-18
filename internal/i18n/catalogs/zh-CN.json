@@ -2379,5 +2379,18 @@
   "publication.repair.67": "复检有效项",
   "publication.repair.68": "分页仍有变化，复检后再应用",
   "publication.repair.69": "需手动调整（已排除）",
-  "publication.repair.70": "部分预览 %d/%d 页，导出包含全部页面"
+  "publication.repair.70": "部分预览 %d/%d 页，导出包含全部页面",
+  "assets.incomplete": "部分目录无法查完，请手动重连图片",
+  "assets.stale": "文档或图片已变化，请重新检查",
+  "assets.searching": "正在核对本地图片…",
+  "assets.done": "已修复 %d 个图片路径，可撤销",
+  "assets.result": "可修复 %d 项 · 同名冲突 %d 项 · 需手动处理 %d 项",
+  "assets.original": "原路径",
+  "assets.match": "匹配图片",
+  "assets.copy": "复制到",
+  "assets.skip": "跳过此项",
+  "assets.include": "重新选中",
+  "assets.apply": "确认修复 · %d",
+  "assets.auto": "自动修复图片",
+  "assets.repair": "修复"
 }

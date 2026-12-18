@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 // prepareExportMedia builds a source projection and an alias loader. Remote
@@ -75,7 +75,8 @@ func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, er
 			for strings.HasPrefix(destination, "./") {
 				destination = strings.TrimPrefix(destination, "./")
 			}
-			if len(roots) == 0 && !strings.HasPrefix(destination, "../") {
+			uri := workspace.IsFileURI(reference.Destination)
+			if !uri && len(roots) == 0 && !strings.HasPrefix(destination, "../") {
 				continue
 			}
 			var resolved string
@@ -84,10 +85,9 @@ func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, er
 			if err != nil {
 				continue
 			}
-			// Generic exporters accept child paths. Alias only images whose
-			// verified location lies outside this document's directory.
+			// Generic exporters only understand relative child paths.
 			relative, err := filepath.Rel(filepath.Dir(location), resolved)
-			if err == nil && filepath.IsLocal(relative) {
+			if !uri && err == nil && filepath.IsLocal(relative) {
 				continue
 			}
 		}
@@ -102,10 +102,19 @@ func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, er
 		aliases[alias] = data
 		patches = append(patches, reference.Rename(alias))
 	}
-	sort.Slice(patches, func(i, j int) bool { return patches[i].Start > patches[j].Start })
-	projection := string(source)
-	for _, patch := range patches {
-		projection = projection[:patch.Start] + patch.Text + projection[patch.End:]
+	if len(patches) == 0 {
+		return source, load, nil
 	}
-	return []byte(projection), load, nil
+	// ImageReferences returns source order. Copy each span only once.
+	projection := make([]byte, 0, len(source))
+	last := 0
+	for _, patch := range patches {
+		if patch.Start < last || patch.End < patch.Start || patch.End > len(source) {
+			return nil, nil, workspace.ErrSourceProvenance
+		}
+		projection = append(projection, source[last:patch.Start]...)
+		projection = append(projection, patch.Text...)
+		last = patch.End
+	}
+	return append(projection, source[last:]...), load, nil
 }

@@ -3,6 +3,7 @@ package markdownedit
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 
@@ -98,16 +99,46 @@ func (s *Snapshot) Reparse(start, end int, replacement string, ordinary bool) (*
 }
 
 func (s *Snapshot) ReparseAffected(start, end int, replacement string, ordinary bool, affected Span) (*Snapshot, error) {
+	return s.reparse(start, end, replacement, ordinary, affected, nil)
+}
+
+// TypingBuffer belongs to one editor. Only the current and immediately
+// preceding projections may be read by the UI. Regular Reparse callers keep
+// immutable results, and the snapshot passed on the first edit is never reused.
+type TypingBuffer struct {
+	current, spare *Snapshot
+}
+
+// Reparse applies the ordinary text path with storage from a retired frame.
+// A discontinuity in the chain starts a new pair of projections.
+func (b *TypingBuffer) Reparse(s *Snapshot, start, end int, replacement string, affected Span) (*Snapshot, error) {
+	if b.current != s {
+		*b = TypingBuffer{}
+	}
+	out, err := s.reparse(start, end, replacement, true, affected, b.spare)
+	if err != nil || !out.Local {
+		*b = TypingBuffer{}
+		return out, err
+	}
+	b.spare, b.current = b.current, out
+	return out, nil
+}
+
+func (s *Snapshot) reparse(start, end int, replacement string, ordinary bool, affected Span, spare *Snapshot) (*Snapshot, error) {
 	if s == nil || start < 0 || end < start || end > len(s.Source) {
 		return nil, errors.New("invalid reparse range")
 	}
-	next := make([]byte, 0, len(s.Source)+len(replacement)-(end-start))
+	var next []byte
+	if spare != nil {
+		next = spare.Source[:0]
+	}
+	next = slices.Grow(next, len(s.Source)+len(replacement)-(end-start))
 	next = append(next, s.Source[:start]...)
 	next = append(next, replacement...)
 	next = append(next, s.Source[end:]...)
 	delta := len(replacement) - (end - start)
 	if ordinary && !strings.ContainsAny(replacement+string(s.Source[start:end]), "\r\n`~|#>*_-+=![]\\&<$") {
-		if fast, ok := s.tryLocalReparse(next, start, end, delta); ok {
+		if fast, ok := s.tryLocalReparse(next, start, end, delta, spare); ok {
 			return fast, nil
 		}
 	}
@@ -293,7 +324,7 @@ func bytesEqualStr(b []byte, s string) bool {
 	return true
 }
 
-func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapshot, bool) {
+func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int, spare *Snapshot) (*Snapshot, bool) {
 	const inlineSpecialWithNewline = "\r\n`~|#>*_-+=![]\\&<$"
 	i := sort.Search(len(s.Skeleton), func(idx int) bool {
 		return s.Skeleton[idx].Span.End >= end
@@ -404,6 +435,14 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapsho
 	afterStart := beforeEnd
 	for afterStart < len(s.Blocks) && s.Blocks[afterStart].Start < top.Span.End {
 		afterStart++
+	}
+	// Both frames must come from edits of this same single-block root.
+	// Their prefixes may be shared, but each owns its deep-copied suffix.
+	if spare != nil && (expectedKind == Paragraph || expectedKind == Quote) && afterStart == beforeEnd+1 &&
+		s.LocalBlockIndex == beforeEnd && spare.LocalBlockIndex == beforeEnd && len(spare.Blocks) == len(s.Blocks) &&
+		spare.Skeleton[i].Kind == top.Kind && spare.Skeleton[i].Span.Start == top.Span.Start {
+		spare.replaceLocal(next, i, beforeEnd, fragment, delta)
+		return spare, true
 	}
 	out := &Snapshot{
 		Source:          next,
@@ -597,6 +636,30 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int) (*Snapsho
 		out.Blocks = append(out.Blocks, b)
 	}
 	return out, true
+}
+
+func (dst *Snapshot) replaceLocal(next []byte, root, index int, fragment *Snapshot, delta int) {
+	// The spare is two versions behind. Translate its own independent suffix,
+	// but report only the most recent change to the preview and outline.
+	shift := len(next) - len(dst.Source)
+	offset := dst.Skeleton[root].Span.Start
+	dst.Source, dst.LocalDelta = next, delta
+	dst.Skeleton[root] = fragment.Skeleton[0]
+	shiftSkeleton(&dst.Skeleton[root], offset)
+	dst.Blocks[index] = fragment.Blocks[0]
+	shiftBlock(&dst.Blocks[index], offset)
+	if shift != 0 {
+		for i := root + 1; i < len(dst.Skeleton); i++ {
+			shiftSkeleton(&dst.Skeleton[i], shift)
+		}
+	}
+	fingerprint := sourceFingerprint(next)
+	for i := range dst.Blocks {
+		if shift != 0 && i > index {
+			shiftBlock(&dst.Blocks[i], shift)
+		}
+		dst.Blocks[i].source = fingerprint
+	}
 }
 
 func countSkeletonChildren(s Skeleton) int {

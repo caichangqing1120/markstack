@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -260,6 +261,43 @@ func TestCommandsRejectInvalidInputWithoutMutation(t *testing.T) {
 		}
 	}
 }
+
+func TestTypingBufferMatchesImmutableReparse(t *testing.T) {
+	const source = "# Title\r\n\r\nbody here\r\n\r\n> quote here\r\n\r\n" +
+		"- [ ] todo\r\n  - nested\r\n\r\n| A | B |\r\n|---|---|\r\n| **styled** | b |\r\n\r\n" +
+		"~~~go\r\ntext\r\n~~~\r\n\r\n链接 [example](https://example.com) **bold** 和 `code`。\r\n"
+	initial := markdownedit.ParseSnapshot([]byte(source))
+	actual, expected := initial, markdownedit.ParseSnapshot([]byte(source))
+	var buffer markdownedit.TypingBuffer
+	for _, marker := range []string{"body", "quote", "body"} {
+		start := bytes.Index(actual.Source, []byte(marker)) + 1
+		for _, change := range []struct {
+			remove int
+			insert string
+		}{{0, "新"}, {0, "abc"}, {3, "文"}, {0, "ab"}, {2, ""}, {6, ""}} {
+			sel := editing.TextSelection(start, start+change.remove)
+			ref := command.InsertTextIn(expected, sel, change.insert, "\r\n")
+			got := command.InsertTextBuffered(actual, sel, change.insert, "\r\n", &buffer)
+			if ref.Err != nil || got.Err != nil || !reflect.DeepEqual(ref, got) {
+				t.Fatalf("%s with %+v differs from independent edit, errors %v/%v", marker, change, ref.Err, got.Err)
+			}
+			if !reflect.DeepEqual(actual, expected) {
+				t.Fatalf("%s with %+v changed the currently visible projection", marker, change)
+			}
+			actual, expected = got.Snapshot, ref.Snapshot
+		}
+	}
+	if !reflect.DeepEqual(initial, markdownedit.ParseSnapshot([]byte(source))) {
+		t.Fatal("caller-owned snapshot was reused")
+	}
+	// A different document with the same size and edit coordinates must start fresh.
+	other := markdownedit.ParseSnapshot([]byte(strings.Replace(source, "styled", "other!", 1)))
+	result := command.InsertTextBuffered(other, caret(12), "T", "\r\n", &buffer)
+	if result.Err != nil || !bytes.Contains(result.Snapshot.Source, []byte("other!")) {
+		t.Fatal("different document was not isolated")
+	}
+}
+
 func BenchmarkCommandLocal1MiB(b *testing.B) {
 	src := []byte(strings.Repeat("A plain paragraph with 中文 text.\n\n", 32768))
 	snapshot := markdownedit.ParseSnapshot(src)

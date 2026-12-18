@@ -24,6 +24,8 @@ type viewSelectionEntry struct {
 type viewSelectionJournal struct {
 	editor           *text.Editor
 	cursor           text.HistoryCursor
+	hashCursor       text.HistoryCursor
+	sourceHash       [32]byte
 	revision         int
 	entries          []viewSelectionEntry
 	navigation       *ViewTarget
@@ -91,7 +93,7 @@ func (document *Document) RememberViewSelection(selection editing.Selection) boo
 	if document.Composing() || selection.Validate(document.Text()) != nil || !document.syncViewHistory() {
 		return false
 	}
-	document.storeViewSelection(selection)
+	document.storeViewSelection(selection, document.currentViewHash(true))
 	return true
 }
 
@@ -111,9 +113,24 @@ func viewSourceHash(value string) [32]byte {
 	return out
 }
 
-func (document *Document) storeViewSelection(selection editing.Selection) {
+// A single edit records native and rendered selections on both sides. The
+// history cursor advances even when typing coalesces into an existing Undo
+// unit. Only reuse the digest for a successfully synchronized frame.
+func (document *Document) currentViewHash(tracked bool) [32]byte {
 	j := &document.viewHistory
-	source := viewSourceHash(document.Text())
+	if !tracked || document.Composing() {
+		j.hashCursor = text.HistoryCursor{}
+		return viewSourceHash(document.Text())
+	}
+	if j.hashCursor != j.cursor {
+		j.sourceHash = viewSourceHash(document.Text())
+		j.hashCursor = j.cursor
+	}
+	return j.sourceHash
+}
+
+func (document *Document) storeViewSelection(selection editing.Selection, source [32]byte) {
+	j := &document.viewHistory
 	for i := range j.entries {
 		if j.entries[i].revision == j.revision && j.entries[i].source == source {
 			j.entries[i].selection = selection
@@ -144,20 +161,19 @@ func (document *Document) ViewSelection() (editing.Selection, bool) {
 }
 
 func (document *Document) rememberNativeSelection(selection text.Range, before ...bool) {
-	value := document.Text()
 	s := editing.TextSelection(document.Editor.ByteOffset(selection.Start), document.Editor.ByteOffset(selection.End))
 	tracked := document.syncViewHistory()
+	hash := document.currentViewHash(tracked)
 	if tracked {
 		previous, ok := document.ViewSelection()
 		if !ok || previous.Anchor != s.Anchor || previous.Head != s.Head {
-			document.storeViewSelection(s)
+			document.storeViewSelection(s, hash)
 		}
 	}
 	if len(before) == 0 {
 		return
 	}
 	j := &document.viewHistory
-	hash := viewSourceHash(value)
 	for i := range j.entries {
 		e := &j.entries[i]
 		if e.revision != j.revision || e.source != hash {
@@ -210,14 +226,14 @@ func (document *Document) RememberViewTarget(target ViewTarget, before bool) {
 			return
 		}
 	}
-	document.syncViewHistory()
+	tracked := document.syncViewHistory()
 	target.nativeSelection = editing.TextSelection(target.Selection.Anchor, target.Selection.Head)
 	if !before {
 		r := directedNativeSelection(document.Editor)
 		target.nativeSelection = editing.TextSelection(document.Editor.ByteOffset(r.Start), document.Editor.ByteOffset(r.End))
 	}
 	j := &document.viewHistory
-	hash := viewSourceHash(document.Text())
+	hash := document.currentViewHash(tracked)
 	for i := len(j.entries) - 1; i >= 0; i-- {
 		e := &j.entries[i]
 		if e.revision == j.revision && e.source == hash {
@@ -230,9 +246,8 @@ func (document *Document) RememberViewTarget(target ViewTarget, before bool) {
 			return
 		}
 	}
-	document.storeViewSelection(target.Selection)
+	document.storeViewSelection(target.Selection, hash)
 	e := &j.entries[len(j.entries)-1]
-	e.source = hash
 	copy := cloneViewTarget(target)
 	if before {
 		e.undo = &copy

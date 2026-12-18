@@ -228,7 +228,8 @@ func (view *previewView) localText(zh, en string) string {
 
 type previewView struct {
 	layoutKey            previewLayoutKey
-	splitSnapshot        *markdownedit.Snapshot
+	sourceSnapshot       *markdownedit.Snapshot
+	typingBuffer         markdownedit.TypingBuffer
 	splitRevision        uint64
 	documentID           int
 	readingTheme         string
@@ -260,6 +261,7 @@ type previewView struct {
 	formulas             map[*markdown.Span][]inlineFormula
 	displayMath          map[int]bool
 	technicalViewports   map[technicalViewportKey]*technicalViewport
+	viewportBlocks       []int
 	technicalInteractive bool
 	equalTableColumns    bool
 	codeTabSize          int
@@ -570,6 +572,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		clear(nextBlocks)
 	}
 	view.links = view.links[:0]
+	view.viewportBlocks = view.viewportBlocks[:0]
 	view.height = 0
 	if len(document.Blocks) != 0 {
 		view.height = view.topOffset
@@ -622,6 +625,11 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		}
 
 		isCard := markdownCard(block)
+		// The layout pass already visits every block. Include lazy candidates
+		// and nested cards so subsequent paints only walk possible viewports.
+		if view.technicalInteractive && (isCard || technicalBlock(block, view.displayMath[index])) {
+			view.viewportBlocks = append(view.viewportBlocks, index)
+		}
 		_, hasImage := images[index]
 		_, hasMixed := mixed[index]
 		validRange := view.source != "" && block.Start >= 0 && block.End >= block.Start && block.End <= len(view.source)

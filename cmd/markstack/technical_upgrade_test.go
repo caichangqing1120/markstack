@@ -197,6 +197,32 @@ func TestTechnicalDiagonalWheelKeepsDocumentVerticalComponent(t *testing.T) {
 	}
 }
 
+func TestTechnicalLazyViewportBecomesInteractiveAfterScroll(t *testing.T) {
+	s, d := testDriver(t)
+	defer s.shutdownBackground()
+	if err := d.Resize(740, 500); err != nil {
+		t.Fatal(err)
+	}
+	body := "flowchart LR\nA[" + strings.Repeat("开始", 20) + "] --> B[" + strings.Repeat("结束", 20) + "]"
+	src := strings.Repeat("paragraph\n\n", lazyPreviewThreshold+1) + "~~~mermaid\n" + body + "\n~~~\n"
+	s.session.Current().ResetCleanContent("lazy.md", src)
+	clickID(t, d, readModeID)
+	last := len(s.preview.blocks) - 1
+	if !s.preview.blocks[last].lazyPending || len(s.preview.viewportBlocks) != 1 || s.preview.viewportBlocks[0] != last {
+		t.Fatal("the offscreen diagram should have an index before materialization")
+	}
+	if err := d.Scroll(gfx.ScrollEvent{X: s.previewRect.X + 30, Y: s.previewRect.Y + 50, DeltaY: 100000, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	bar := m12Hit(t, d, technicalScrollbars.At(0)).Bounds
+	if err := d.Scroll(gfx.ScrollEvent{X: bar.X + 15, Y: bar.Y - 12, DeltaX: 60, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	if v := s.preview.blocks[last].technicalViewport; v == nil || v.offsetX <= 0 {
+		t.Fatal("materialized diagram cannot scroll horizontally")
+	}
+}
+
 func TestTechnicalNestedCalloutUsesTheSameWideViewport(t *testing.T) {
 	state, driver := testDriver(t)
 	if err := driver.Resize(740, 500); err != nil {

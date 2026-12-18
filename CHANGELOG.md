@@ -4,6 +4,7 @@
 
 ### 核心升级亮点（中文）
 
+- **长文输入更流畅。** 在画布和分栏里连续打字、退格时，减少重复解析和内存分配。长段落的字数统计会随输入更新，含连字符和组合字符的内容与全文统计一致。
 - 出版预览支持 **AI 一键修复**。AI 只接收问题类型和排版数据，返回受限的排版动作。修复前后使用真实 PDF 重新排版对比，逐项勾选后才应用。
 - 修复候选保留代码块、行内代码、链接、公式和只读内容。重复标点按原文字节范围修改，所有已应用修改可一次撤销。AI 不可用或返回不合规结果时提供带标识的本地方案。
 - 改善长代码折行、跨页孤行、页末标题和键位缺字检查。未处理的待办仍会继续显示，切换纸张、模板或字号后会重新计算分页。
@@ -13,6 +14,7 @@
 
 ### Highlights (English)
 
+- **Smoother typing in long documents.** Canvas and split views reuse parsed content during typing and backspacing. Word counts update as you type and match a full recount for hyphenated words and combining marks.
 - Publication Preview now offers **AI Fix**. The model receives only issue types and layout metadata, returns a bounded action plan, and never edits the source before review. Before and after views use a real PDF reflow.
 - Fix candidates preserve fenced code, inline code, links, equations, and read-only content. Repeated punctuation uses verified source byte ranges and all applied edits undo in one step. Invalid or unavailable AI plans fall back to a labeled local plan.
 - Improved checks and layout fixes for long code, isolated page-break lines, stranded headings, and missing keyboard glyphs. Unresolved tasks remain visible, and changing paper, templates, or body size recomputes pagination.

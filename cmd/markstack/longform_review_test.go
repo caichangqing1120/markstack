@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/text"
+	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -346,15 +347,21 @@ func TestExperienceSplitModeReusesPlainParagraph(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := &s.parsed.Blocks[1]
-	for _, part := range []string{"新增", "，", "这里"} {
+	var firstEdit *markdownedit.Block
+	for i, part := range []string{"新增", "，", "这里"} {
 		if err := driver.Type(part); err != nil {
 			t.Fatal(err)
 		}
 		if err := driver.Pump(); err != nil {
 			t.Fatal(err)
 		}
-		if s.preview.splitSnapshot == nil || !s.preview.splitSnapshot.Local || &s.parsed.Blocks[1] != before || s.preview.source != d.Text() || s.parsed.Blocks[2].Start != strings.Index(d.Text(), "# 余文") || !s.preview.blocks[3].folded {
+		if s.preview.sourceSnapshot == nil || !s.preview.sourceSnapshot.Local || &s.parsed.Blocks[1] != before || s.preview.source != d.Text() || s.parsed.Blocks[2].Start != strings.Index(d.Text(), "# 余文") || !s.preview.blocks[3].folded {
 			t.Errorf("unexpected rebuild or stale preview %q %+v", part, s.parsed.Blocks[1])
+		}
+		if i == 0 {
+			firstEdit = &s.preview.sourceBlocks[0]
+		} else if i == 2 && firstEdit != &s.preview.sourceBlocks[0] {
+			t.Error("split typing did not reuse the retired projection")
 		}
 	}
 	if got := renderedPlain(&s.parsed, 1); got != "开篇新增，这里文字" {
@@ -389,7 +396,7 @@ func TestExperienceSplitModeReusesPlainParagraph(t *testing.T) {
 	}
 	s.mode = readMode
 	refresh()
-	if s.preview.splitSnapshot != nil {
+	if s.preview.sourceSnapshot != nil {
 		t.Fatal("retained split snapshot while reading")
 	}
 	s.mode = splitMode

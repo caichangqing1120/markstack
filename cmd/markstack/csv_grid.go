@@ -295,6 +295,7 @@ func paintCSVGrid(state *model, canvas *gfx.Canvas, theme ui.Theme, palette colo
 			layout.height += h
 		}
 		state.preview.blocks = []previewBlock{layout}
+		state.preview.viewportBlocks = nil
 		state.preview.height = layout.height
 		state.preview.layoutKey = key
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,52 @@ func TestM3StatsCacheAndMixedUnicode(t *testing.T) {
 	stats.update("changed")
 	if len(stats.words) != 1 || stats.characters != 7 {
 		t.Fatalf("cached stats survived changed text: %+v", stats)
+	}
+}
+
+func TestM3StatsLocalEditMatchesFullRecountAtWordBoundaries(t *testing.T) {
+	prefix := strings.Repeat("前文 abc ", largeDocumentStatsThreshold/8)
+	for _, test := range []struct {
+		name, before, after string
+	}{
+		{"hyphen", "alpha beta", "alpha-beta"},
+		{"hyphen followed by space", "alpha- beta", "alpha-beta"},
+		{"join", "alpha-beta", "alphabeta"},
+		{"CJK", "中文", "中abc文"},
+		{"apostrophe", "dont stop", "don't stop"},
+		{"curly apostrophe", "rock’n’roll", "rock’ ’roll"},
+		{"combining", "e\u0301cole", " \u0301cole"},
+		{"combining join", "a\u0301’\u2006b", "a\u0301’b"},
+		{"numbers and phonetics", "123 Ⅸ ㄅ", "123Ⅸㄅ"},
+		{"delete", "中文and words", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			const tail = "e\u0301末尾\r\n下一行\n"
+			source, next := prefix+test.before+tail, prefix+test.after+tail
+			patch := formatStringPatch(test.before, test.after)
+			start := len(prefix) + patch.Start
+			var local, full documentStats
+			local.updateSummary(source)
+			full.updateSummary(next)
+			if !local.applyLocalLineEdit(source, next, start, len(prefix)+patch.End, start+len(patch.Text)) {
+				t.Fatal("local edit rejected")
+			}
+			if local.source != next || local.wordCount != full.wordCount || local.cjk != full.cjk || local.characters != full.characters || !slices.Equal(local.lineStarts, full.lineStarts) {
+				t.Fatalf("word count %d/%d, CJK %d/%d, characters %d/%d, lines %v/%v", local.wordCount, full.wordCount, local.cjk, full.cjk, local.characters, full.characters, local.lineStarts, full.lineStarts)
+			}
+		})
+	}
+}
+
+func TestM3StatsJoiningCRLFRequiresLineRecount(t *testing.T) {
+	prefix := strings.Repeat("中", largeDocumentStatsThreshold/3+1) + "\r"
+	var stats documentStats
+	stats.updateSummary(prefix + "X\nend")
+	next := prefix + "\nend"
+	stats.applyLocalLineEdit(stats.source, next, len(prefix), len(prefix)+1, len(prefix))
+	stats.updateSummary(next)
+	if stats.lines != 2 || stats.lineStarts[1] != len(prefix)+1 {
+		t.Fatalf("joined CRLF counted as separate lines: %v", stats.lineStarts)
 	}
 }
 

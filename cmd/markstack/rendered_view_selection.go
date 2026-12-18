@@ -345,7 +345,7 @@ func (state *model) applyRenderedTyping(current *session.Document, before string
 	if err := current.ApplyTypingPatch(session.Patch{Start: start, End: end, Text: inserted}, operation); err != nil {
 		return err
 	}
-	state.stats.applyLocalLineEdit(current.Text(), start, end, start+len(inserted))
+	state.stats.applyLocalLineEdit(before, current.Text(), start, end, start+len(inserted))
 	return nil
 }
 
@@ -367,7 +367,7 @@ func (state *model) applyRenderedTypingPatch(current *session.Document, patch se
 	if err := current.ApplyTypingPatch(patch, operation); err != nil {
 		return err
 	}
-	state.stats.applyLocalLineEdit(current.Text(), patch.Start, patch.End, patch.Start+len(patch.Text))
+	state.stats.applyLocalLineEdit(state.rich.source, current.Text(), patch.Start, patch.End, patch.Start+len(patch.Text))
 	return nil
 }
 

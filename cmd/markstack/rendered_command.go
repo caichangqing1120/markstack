@@ -657,7 +657,11 @@ func (state *model) commandOrdinaryReplacementWithPatch(source string, block mar
 		state.rich.commandSnapshot = markdownedit.ParseSnapshot([]byte(source))
 	}
 	sel := editing.TextSelection(block.Start+p.Start, block.Start+p.End)
-	r := command.InsertTextIn(state.rich.commandSnapshot, sel, p.Text, state.session.Current().Newline())
+	var buffer *markdownedit.TypingBuffer
+	if len(source) >= largeDocumentStatsThreshold && state.preview.source == source && state.preview.sourceSnapshot == state.rich.commandSnapshot {
+		buffer = &state.preview.typingBuffer
+	}
+	r := command.InsertTextBuffered(state.rich.commandSnapshot, sel, p.Text, state.session.Current().Newline(), buffer)
 	if r.Err != nil {
 		next, err := markdownedit.Replace([]byte(source), block, value)
 		return next, session.Patch{}, false, err

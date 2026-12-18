@@ -86,10 +86,10 @@ func finish(snapshot *markdownedit.Snapshot, original Selection, next []byte, se
 	if len(patches) == 0 {
 		return Result{Sel: sel, Snapshot: snapshot}
 	}
-	return finishPatch(snapshot, original, next, patches[0], sel, ordinary)
+	return finishPatch(snapshot, original, next, patches[0], sel, ordinary, nil)
 }
 
-func finishPatch(snapshot *markdownedit.Snapshot, original Selection, next []byte, p Patch, sel Selection, ordinary bool) Result {
+func finishPatch(snapshot *markdownedit.Snapshot, original Selection, next []byte, p Patch, sel Selection, ordinary bool, buffer *markdownedit.TypingBuffer) Result {
 	patches := []Patch{p}
 	affected := markdownedit.Span{Start: min(original.Anchor, original.Head, p.Start), End: max(original.Anchor, original.Head, p.End)}
 	// Goldmark omits an empty trailing quote line from the old root span.
@@ -104,7 +104,13 @@ func finishPatch(snapshot *markdownedit.Snapshot, original Selection, next []byt
 			}
 		}
 	}
-	parsed, err := snapshot.ReparseAffected(p.Start, p.End, p.Text, ordinary, affected)
+	var parsed *markdownedit.Snapshot
+	var err error
+	if ordinary && buffer != nil {
+		parsed, err = buffer.Reparse(snapshot, p.Start, p.End, p.Text, affected)
+	} else {
+		parsed, err = snapshot.ReparseAffected(p.Start, p.End, p.Text, ordinary, affected)
+	}
 	if err != nil {
 		return failure(original, err)
 	}
@@ -198,6 +204,12 @@ func InsertText(src []byte, sel Selection, s, newline string) Result {
 	return InsertTextIn(markdownedit.ParseSnapshot(src), sel, s, newline)
 }
 func InsertTextIn(snapshot *markdownedit.Snapshot, sel Selection, s, newline string) Result {
+	return InsertTextBuffered(snapshot, sel, s, newline, nil)
+}
+
+// InsertTextBuffered is for a single editor consuming successive results.
+// Use InsertTextIn when the returned snapshots must stay valid indefinitely.
+func InsertTextBuffered(snapshot *markdownedit.Snapshot, sel Selection, s, newline string, buffer *markdownedit.TypingBuffer) Result {
 	src := snapshot.Source
 	const syntaxChars = "\r\n\u0085\u2028\u2029`~|#>*_-+=![]\\&<$"
 	if (newline == "\n" || newline == "\r\n") && !strings.ContainsAny(s, syntaxChars) && sel.Card < 0 && !sel.IsGap() && utf8.ValidString(s) {
@@ -205,7 +217,7 @@ func InsertTextIn(snapshot *markdownedit.Snapshot, sel Selection, s, newline str
 		if a >= 0 && b <= len(src) && !bytes.ContainsAny(src[a:b], syntaxChars) &&
 			sel.ValidateKnownUTF8Bytes(src) == nil && snapshot.LocalBlockFastPath(a, b) {
 			value := normalize(s, newline)
-			return finishPatch(snapshot, sel, nil, Patch{Start: a, End: b, Text: value}, editing.TextSelection(a+len(value), a+len(value)), true)
+			return finishPatch(snapshot, sel, nil, Patch{Start: a, End: b, Text: value}, editing.TextSelection(a+len(value), a+len(value)), true, buffer)
 		}
 	}
 	if err := valid(src, sel, newline); err != nil {
@@ -228,7 +240,7 @@ func InsertTextIn(snapshot *markdownedit.Snapshot, sel Selection, s, newline str
 	if !strings.ContainsAny(s, "\r\n\u0085\u2028\u2029") && s != "" && inlineTextReplacement(src, sel) {
 		a, b := sel.Range()
 		value := normalize(s, newline)
-		return finishPatch(snapshot, sel, replacement(src, a, b, value), Patch{Start: a, End: b, Text: value}, editing.TextSelection(a+len(value), a+len(value)), false)
+		return finishPatch(snapshot, sel, replacement(src, a, b, value), Patch{Start: a, End: b, Text: value}, editing.TextSelection(a+len(value), a+len(value)), false, nil)
 	}
 	next, pos, err := prepare(src, sel, newline)
 	if err != nil {

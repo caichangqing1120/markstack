@@ -123,6 +123,9 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 		active: true, index: index, sourceIndex: mapping[index], documentID: current.ID, source: current.Text(),
 		block: block, input: text.NewEditor(block.Visible),
 	}
+	if snap := state.preview.sourceSnapshot; snap != nil && state.preview.documentID == current.ID && bytesEqualString(snap.Source, docText) {
+		state.rich.commandSnapshot = snap
+	}
 	state.rich.input.MoveTo(utf8.RuneCountInString(block.Visible), false)
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 }

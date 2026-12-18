@@ -76,6 +76,43 @@ func TestViewSelectionBoundedAndDocumentLocal(t *testing.T) {
 	}
 }
 
+func TestViewSelectionFingerprintFollowsTypingAndBranch(t *testing.T) {
+	d := New().Current()
+	remember := func() {
+		t.Helper()
+		d.RememberViewTarget(ViewTarget{Selection: editing.TextSelection(0, 0), Index: 2}, false)
+		want := viewSourceHash(d.Text())
+		if d.syncViewHistory() && (d.viewHistory.hashCursor != d.viewHistory.cursor || d.viewHistory.sourceHash != want) {
+			t.Fatal("view fingerprint does not describe the current history frame")
+		}
+		for _, entry := range d.viewHistory.entries {
+			if entry.source == want && entry.redo != nil && entry.redo.Index == 2 {
+				return
+			}
+		}
+		t.Fatal("no view target stored for the current text")
+	}
+	remember()
+	for _, value := range []string{"a", "b", "中"} {
+		d.Editor.Insert(value)
+		remember()
+	}
+	d.Editor.SetMarkedText("pin", text.Range{})
+	if _, ok := d.ViewTarget(false); ok {
+		t.Fatal("preedit changed the committed target")
+	}
+	d.Editor.CancelComposition()
+	remember()
+	if !d.Editor.Undo() {
+		t.Fatal("missing undo")
+	}
+	remember()
+	d.Editor.Insert("xy文")
+	remember()
+	d.ResetCleanContent("replacement.md", "st字")
+	remember()
+}
+
 func TestViewTargetKeepsBothSidesOfBoundary(t *testing.T) {
 	d := New().Current()
 	before := ViewTarget{Selection: editing.TextSelection(0, 0), Index: 0, Cell: -1, Virtual: &VirtualSelection{Kind: "paragraph"}, BackspaceUndo: true}

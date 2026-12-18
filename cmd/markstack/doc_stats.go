@@ -64,40 +64,51 @@ func (stats *documentStats) ensureOffsets() {
 	stats.offsetsValid = true
 }
 
-func (stats *documentStats) applyLocalLineEdit(nextSource string, editStart, oldEnd, newEnd int) bool {
-	if stats.lines == 0 || len(stats.lineStarts) == 0 || stats.source == "" || len(nextSource) < largeDocumentStatsThreshold {
+func (stats *documentStats) applyLocalLineEdit(before, nextSource string, editStart, oldEnd, newEnd int) bool {
+	if stats.lines == 0 || len(stats.lineStarts) == 0 || stats.source == "" || len(nextSource) < largeDocumentStatsThreshold || stats.source != before {
 		return false
 	}
 	if editStart < 0 || oldEnd < editStart || oldEnd > len(stats.source) || newEnd < editStart || newEnd > len(nextSource) {
 		return false
 	}
-	oldFrag := stats.source[editStart:oldEnd]
-	newFrag := nextSource[editStart:newEnd]
-	if strings.ContainsAny(oldFrag, "\r\n") || strings.ContainsAny(newFrag, "\r\n") {
+	delta := newEnd - oldEnd
+	if len(nextSource) != len(stats.source)+delta || strings.ContainsAny(stats.source[editStart:oldEnd], "\r\n") || strings.ContainsAny(nextSource[editStart:newEnd], "\r\n") {
+		return false
+	}
+	// Removing text between a bare CR and LF joins two line endings.
+	if editStart > 0 && before[editStart-1] == '\r' && oldEnd < len(before) && before[oldEnd] == '\n' {
 		return false
 	}
 	line := stats.lineAt(editStart)
 	if line < 0 || line >= len(stats.lineStarts) {
 		return false
 	}
-	lineStart := stats.lineStarts[line]
-	oldLineEnd := len(stats.source)
-	if line+1 < len(stats.lineStarts) {
-		oldLineEnd = stats.lineStarts[line+1]
+	// The first ordinary rune on each side establishes the word boundary.
+	// Apostrophes and combining marks may depend on the preceding letter.
+	from, to := editStart, oldEnd
+	for from > 0 {
+		r, size := utf8.DecodeLastRuneInString(stats.source[:from])
+		from -= size
+		if r != '\'' && r != '’' && !unicode.IsMark(r) {
+			break
+		}
 	}
-	delta := newEnd - oldEnd
-	newLineEnd := oldLineEnd + delta
-	if oldLineEnd > len(stats.source) || newLineEnd < lineStart || newLineEnd > len(nextSource) {
-		return false
+	for to < len(stats.source) {
+		r, size := utf8.DecodeRuneInString(stats.source[to:])
+		to += size
+		if r != '\'' && r != '’' && !unicode.IsMark(r) {
+			break
+		}
 	}
-	oldWords, oldCJK := countLineWords(stats.source[lineStart:oldLineEnd])
-	newWords, newCJK := countLineWords(nextSource[lineStart:newLineEnd])
+	var old, next documentStats
+	old.updateSummary(stats.source[from:to])
+	next.updateSummary(nextSource[from : to+delta])
 	for i := line + 1; i < len(stats.lineStarts); i++ {
 		stats.lineStarts[i] += delta
 	}
-	stats.characters += utf8.RuneCountInString(newFrag) - utf8.RuneCountInString(oldFrag)
-	stats.wordCount += newWords - oldWords
-	stats.cjk += newCJK - oldCJK
+	stats.characters += next.characters - old.characters
+	stats.wordCount += next.wordCount - old.wordCount
+	stats.cjk += next.cjk - old.cjk
 	stats.source = nextSource
 	stats.wordsValid = false
 	stats.offsetsValid = false

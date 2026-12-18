@@ -35,7 +35,7 @@ func walkTechnicalViewports(view *previewView, visit func(int, *previewBlock, *t
 	index := 0
 	var walk func(*previewView) bool
 	walk = func(view *previewView) bool {
-		for i := range view.blocks {
+		for _, i := range view.viewportBlocks {
 			block := &view.blocks[i]
 			if block.vector.Width > 0 && block.technicalViewport != nil {
 				id := index

@@ -452,7 +452,7 @@ func setInlineDocument(document *markdown.Document, spans []markdown.Span, heade
 // The read-only side of a split editor can reuse a verified, single paragraph
 // change. Structural edits, IME preedit and expanded includes take the full path.
 func (view *previewView) splitParagraph(current *session.Document, source string) (*markdownedit.Snapshot, int) {
-	previous := view.splitSnapshot
+	previous := view.sourceSnapshot
 	if previous == nil || current.Composing() || source != current.Editor.CommittedString() || !bytesEqualString(previous.Source, view.source) {
 		return nil, -1
 	}
@@ -472,7 +472,7 @@ func (view *previewView) splitParagraph(current *session.Document, source string
 			}
 		}
 	}
-	next, err := previous.Reparse(from, end, source[from:after], true)
+	next, err := view.typingBuffer.Reparse(previous, from, end, source[from:after], markdownedit.Span{Start: from, End: end})
 	if err != nil || !next.Local || next.LocalBlockIndex < 0 || next.Blocks[next.LocalBlockIndex].Kind != markdownedit.Paragraph {
 		return nil, -1
 	}
@@ -562,8 +562,13 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 	}
 	state.preview.source = source
 	state.preview.sourceBlocks = snap.Blocks
+	if len(source) >= largeDocumentStatsThreshold || state.mode == splitMode {
+		state.preview.sourceSnapshot = snap
+	} else {
+		state.preview.sourceSnapshot = nil
+		state.preview.typingBuffer = markdownedit.TypingBuffer{}
+	}
 	if state.mode == splitMode {
-		state.preview.splitSnapshot = snap
 		state.preview.splitRevision = current.Editor.TrackEdits()
 	}
 	if state.preview.inlineSource == prevSource {

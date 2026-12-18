@@ -338,6 +338,60 @@ func TestLargeFileCacheHitInRenderedAndSourceMode(t *testing.T) {
 	}
 }
 
+// Reusing a retired frame must not shift the projection still on screen.
+func TestLargeFileTypingReusesOnlyRetiredProjection(t *testing.T) {
+	for _, prefix := range []string{"", "> "} {
+		t.Run("prefix="+prefix, func(t *testing.T) {
+			s, driver := testDriver(t)
+			defer s.shutdownBackground()
+			s.mode = renderedMode
+			doc := s.session.Current()
+			source := "# 标题\r\n\r\n" + prefix + "正文 alpha\r\n\r\n" + string(mixedMarkdownSample(300<<10))
+			doc.ResetCleanContent("长文.md", source)
+			if err := driver.Resize(1080, 720); err != nil {
+				t.Fatal(err)
+			}
+			initial := &s.preview.sourceBlocks[0]
+			clickID(t, driver, renderedRows.At(1))
+			if !s.rich.active {
+				t.Fatal("the editor did not activate")
+			}
+			if &s.preview.sourceBlocks[0] != initial || s.rich.commandSnapshot == nil || &s.rich.commandSnapshot.Blocks[0] != initial {
+				t.Error("focusing the paragraph did not reuse the parsed source for the first edit")
+			}
+			s.rich.input.MoveTo(1, false)
+			at := strings.Index(source, "正文") + len("正")
+			var frames [2]*markdownedit.Block
+			var inserted string
+			for i, value := range []string{"a", "中", "x", "语", "指", "7", "。"} {
+				prev := s.preview.sourceBlocks
+				last := prev[len(prev)-1].End
+				if err := driver.Type(value); err != nil {
+					t.Fatal(err)
+				}
+				inserted += value
+				next := s.preview.sourceBlocks
+				if len(next) != len(prev) || next[len(next)-1].End != last+len(value) || prev[len(prev)-1].End != last {
+					t.Fatalf("edit %d shifted the wrong projection", i)
+				}
+				if s.preview.source != doc.Text() || doc.Text() != source[:at]+inserted+source[at:] {
+					t.Fatalf("edit %d did not reach the source and preview", i)
+				}
+				if i >= 2 && frames[i%2] != &next[0] {
+					t.Fatalf("edit %d replaced an entire document of %d blocks", i, len(next))
+				}
+				frames[i%2] = &next[0]
+			}
+			if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || doc.Text() != source || s.preview.source != source {
+				t.Fatalf("undo did not restore the source and preview: %v", err)
+			}
+			if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'z'); err != nil || doc.Text() != source[:at]+inserted+source[at:] || s.preview.source != doc.Text() {
+				t.Fatalf("redo did not restore the source and preview: %v", err)
+			}
+		})
+	}
+}
+
 func BenchmarkLargeFilePaintAndScroll(b *testing.B) {
 	sample := string(mixedMarkdownSample(200 << 10))
 	setup := func(b *testing.B, mode viewMode) (*model, *app.Driver) {

@@ -4,21 +4,27 @@
 
 ### 核心升级亮点（中文）
 
-- **长文输入更流畅。** 在画布和分栏里连续打字、退格时，减少重复解析和内存分配。长段落的字数统计会随输入更新，含连字符和组合字符的内容与全文统计一致。
-- 出版预览支持 **AI 一键修复**。AI 只接收问题类型和排版数据，返回受限的排版动作。修复前后使用真实 PDF 重新排版对比，逐项勾选后才应用。
-- 修复候选保留代码块、行内代码、链接、公式和只读内容。重复标点按原文字节范围修改，所有已应用修改可一次撤销。AI 不可用或返回不合规结果时提供带标识的本地方案。
-- 改善长代码折行、跨页孤行、页末标题和键位缺字检查。未处理的待办仍会继续显示，切换纸张、模板或字号后会重新计算分页。
-- 导出模板名称支持中文与数字。选择 Word、HTML、CSS 文件时一次点击只打开一次原生选择器，取消重选会保留原值，长路径旁显示文件名，保存后重开与出版预览模板选择保持一致。
+- **AI 一键修复，先看效果再应用。** 打开「导出 → 出版预览与检查」，并排对比修复前后的 PDF。小窗口可切换前后视图，点选建议就能看到对应页面的变化。
+- **长文打字和退格更流畅。** 画布和分栏会复用已解析的段落，滚动时按需排版，减少大文档的内存占用。
+- **模板名称可以输入数字了。** 在「设置 → 导出模板」里输入 `周报模板1`，点击「保存并使用」，下次打开就能继续用。
+- **修复了模板选择窗口反复弹出的问题。** 选好 Word、HTML 或 CSS 文件后，路径旁会显示文件名。取消重选会保留上次选择。
+- **PDF 排版只影响本次导出。** 可让长代码自动折行、调整跨页孤行、让页末标题跟随正文。字体缺少 `⌃` 等按键符号时，可用 `Ctrl` 等键名显示。
+- **修改原文前可逐项确认。** 重复标点会显示修改前后的文字。勾选后点击「应用所选」才会修改原稿，整批改动可一次撤销。复查时仍会列出待处理的问题。
+- **也可以完全在本机修复。** 点击「AI 一键修复」时，墨栈只向已配置的服务发送问题类型、页码、行数等排版信息。未配置 AI 或服务不可用时，可直接使用本地方案。
+- 修复长文编辑过程中，连字符和组合字符附近的字数统计与重新打开文档后不一致的问题。
 
 ---
 
 ### Highlights (English)
 
-- **Smoother typing in long documents.** Canvas and split views reuse parsed content during typing and backspacing. Word counts update as you type and match a full recount for hyphenated words and combining marks.
-- Publication Preview now offers **AI Fix**. The model receives only issue types and layout metadata, returns a bounded action plan, and never edits the source before review. Before and after views use a real PDF reflow.
-- Fix candidates preserve fenced code, inline code, links, equations, and read-only content. Repeated punctuation uses verified source byte ranges and all applied edits undo in one step. Invalid or unavailable AI plans fall back to a labeled local plan.
-- Improved checks and layout fixes for long code, isolated page-break lines, stranded headings, and missing keyboard glyphs. Unresolved tasks remain visible, and changing paper, templates, or body size recomputes pagination.
-- Export template names accept Chinese text and digits. Word, HTML, and CSS pickers open once per click, cancellation keeps the current value, long paths show their file name, and saved templates reopen consistently in settings and Publication Preview.
+- **Review AI fixes before applying them.** Open **Export → Publication Preview and Checks** and choose **Fix with AI**. Select a suggestion to compare the affected PDF pages side by side, or switch between Before and After in a narrow window.
+- **Smoother typing and backspacing in long documents.** Canvas and split views reuse parsed paragraphs and lay out content as you scroll, reducing memory use.
+- **Export template names now accept digits.** Enter a name such as `Weekly Report 1` in **Settings → Export Templates** and choose **Save & use** to keep it for next time.
+- **The template file picker opens once per click.** Check the Word, HTML or CSS filename even when the full path is long. Canceling a new selection keeps your previous file.
+- **PDF layout fixes apply to this export only.** Wrap long lines of code, balance lines across page breaks and keep headings with their text. If a font lacks a key symbol like `⌃`, you can display its name, such as `Ctrl`.
+- **Source edits are clearly marked.** Compare the text around repeated punctuation, check the changes you want and choose **Apply selected**. Undo the whole batch in one step. Unresolved findings stay visible after rechecking.
+- **Fix locally** works offline. Choosing **Fix with AI** sends only issue types and layout details such as page numbers and line counts to your configured provider. Local fixes are available even when AI is unavailable or unconfigured.
+- Fixed inconsistent word counts around hyphens and combining marks when editing and reopening long documents.
 
 ---
 

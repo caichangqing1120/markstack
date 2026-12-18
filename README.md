@@ -21,13 +21,13 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
-## What's New in v1.2.16
+## What's New in v1.2.17
 
-- Choose **MarkStack, Typora or VS Code shortcuts** in Settings → Shortcuts. Keep your own bindings when you switch.
-- Resume long documents at your last edit, fold sections and focus on a sentence. Clicking while composing Chinese text keeps the candidate selection active.
-- Open **Publication Preview and Checks** for PDF, Word, HTML, WeChat and Zhihu. Fix missing images and save the article with its local images in a portable ZIP.
+- Open **Export → Publication Preview and Checks** and choose **Fix with AI** or **Fix locally**. Compare PDF pages side by side, apply selected changes and undo them in one step.
+- Canvas and split views lay out long documents on demand for smoother typing and backspacing with lower memory use.
+- Export template names now accept digits. The file picker opens once per click, and canceling a new selection keeps the previous file.
 
-See the bilingual [release notes](CHANGELOG.md#v1216) for details.
+See the bilingual [release notes](CHANGELOG.md#v1217) for details.
 
 ## Screenshots
 

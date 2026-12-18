@@ -34,6 +34,8 @@ var (
 	tableMenuScrollID  = tableActions.At(len(tableActionButtons) + 2)
 	tableAIActionID    = tableActions.At(len(tableActionButtons) + 3)
 	tableCopyID        = tableActions.At(len(tableActionButtons) + 4)
+	tableRowGripID     = tableActions.At(len(tableActionButtons) + 5)
+	tableColumnGripID  = tableActions.At(len(tableActionButtons) + 6)
 	tableMenuScope     = controlTree.ID(page, "markdown-table-menu-scope")
 )
 
@@ -73,6 +75,7 @@ type tableEditor struct {
 	columnPlusVisible   bool
 	layoutAnchor        *tableLayoutAnchor
 	selectionDrag       *tableSelectionDrag
+	reorder             *tableReorder
 }
 
 type tableLayoutAnchor struct {
@@ -393,6 +396,22 @@ func applyTableAction(state *model, action markdownedit.TableAction, firstColumn
 		state.message = err.Error()
 		return result
 	}
+	before := table.source
+	result = finishTablePatch(state, current, patch)
+	if current.Text() != before {
+		switch action {
+		case markdownedit.RowAbove, markdownedit.RowBelow:
+			showFeedback(state, feedbackSuccess, "已插入一行", "Row inserted")
+		case markdownedit.ColumnLeft, markdownedit.ColumnRight:
+			showFeedback(state, feedbackSuccess, "已插入一列", "Column inserted")
+		}
+	}
+	return result
+}
+
+func finishTablePatch(state *model, current *session.Document, patch markdownedit.TablePatch) gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+	table := &state.table
 	if table.source[patch.Start:patch.End] == patch.Text {
 		return result
 	}
@@ -408,12 +427,6 @@ func applyTableAction(state *model, action markdownedit.TableAction, firstColumn
 	if err := applyMarkdownPatch(current, patch.SourcePatch, before, text.Range{Start: caret, End: caret}); err != nil {
 		state.message = err.Error()
 		return result
-	}
-	switch action {
-	case markdownedit.RowAbove, markdownedit.RowBelow:
-		showFeedback(state, feedbackSuccess, "已插入一行", "Row inserted")
-	case markdownedit.ColumnLeft, markdownedit.ColumnRight:
-		showFeedback(state, feedbackSuccess, "已插入一列", "Column inserted")
 	}
 	state.message = ""
 	state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}
@@ -551,6 +564,9 @@ func toggleTableMore(state *model) gfx.EventResult {
 func onTableControlKey(state *model, event gfx.KeyEvent) gfx.EventResult {
 	if event.Release || !state.table.active || state.mode != renderedMode {
 		return gfx.EventResult{}
+	}
+	if event.Target == tableRowGripID || event.Target == tableColumnGripID {
+		return onTableGripKey(state, event)
 	}
 	if event.Target == tableInputID && state.preferences.Shortcuts.Matches(keybindings.TableMore, event) {
 		if state.table.moreOpen {

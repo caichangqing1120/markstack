@@ -2398,5 +2398,10 @@
   "publication.diagram.split": "圖表 %s · 建議拆分",
   "publication.diagram.try": "圖表 %s · 可試排",
   "publication.diagram.compact": "在 PDF 中垂直緊密排版",
-  "publication.diagram.manual": "試排仍小於 8 點，請拆分圖表或換用更大紙張"
+  "publication.diagram.manual": "試排仍小於 8 點，請拆分圖表或換用更大紙張",
+  "table.drag.row": "移動列",
+  "table.drag.column": "移動欄",
+  "table.drag.row.hint": "拖曳列或按上下鍵移動",
+  "table.drag.column.hint": "拖曳欄或按左右鍵移動",
+  "table.drag.invalid": "無法安全移動，請檢查表格格式"
 }

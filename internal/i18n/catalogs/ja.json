@@ -2398,5 +2398,10 @@
   "publication.diagram.split": "図 %s · 分割を推奨",
   "publication.diagram.try": "図 %s · 再配置を試す",
   "publication.diagram.compact": "PDF で縦方向に詰めて配置",
-  "publication.diagram.manual": "再配置後も 8 pt 未満です。図を分割するか用紙を大きくしてください。"
+  "publication.diagram.manual": "再配置後も 8 pt 未満です。図を分割するか用紙を大きくしてください。",
+  "table.drag.row": "行を移動",
+  "table.drag.column": "列を移動",
+  "table.drag.row.hint": "行をドラッグするか上下キーで移動",
+  "table.drag.column.hint": "列をドラッグするか左右キーで移動",
+  "table.drag.invalid": "安全に移動できません。表の書式を確認してください。"
 }

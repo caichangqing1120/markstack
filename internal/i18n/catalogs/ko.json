@@ -2398,5 +2398,10 @@
   "publication.diagram.split": "다이어그램 %s · 분할 권장",
   "publication.diagram.try": "다이어그램 %s · 재배치 시도",
   "publication.diagram.compact": "PDF에서 세로로 좁게 배치",
-  "publication.diagram.manual": "여전히 8pt 미만입니다. 다이어그램을 나누거나 더 큰 용지를 사용하세요."
+  "publication.diagram.manual": "여전히 8pt 미만입니다. 다이어그램을 나누거나 더 큰 용지를 사용하세요.",
+  "table.drag.row": "행 이동",
+  "table.drag.column": "열 이동",
+  "table.drag.row.hint": "행을 끌거나 위아래 키로 이동",
+  "table.drag.column.hint": "열을 끌거나 좌우 키로 이동",
+  "table.drag.invalid": "안전하게 이동할 수 없습니다. 표 형식을 확인하세요."
 }

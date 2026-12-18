@@ -590,6 +590,7 @@ func newConfig(state *model) app.Config {
 	}
 	config.OnDeactivate = func() gfx.EventResult {
 		defer state.runtime.enterUI()()
+		state.table.reorder = nil
 		state.autosaveOnBlur()
 		var res gfx.EventResult
 		if state.tree.itemMenu.open {

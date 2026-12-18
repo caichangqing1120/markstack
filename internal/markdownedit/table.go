@@ -96,7 +96,11 @@ func tableLines(source []byte, block Block) ([]tableLine, string, int, bool) {
 			left++
 		}
 		if right > left && raw[right-1] == '|' {
-			right--
+			before := raw[left : right-1]
+			slashes := len(before) - len(strings.TrimRight(before, "\\"))
+			if slashes%2 == 0 {
+				right--
+			}
 		}
 		cells := splitTableCells(raw[left:right])
 		if len(cells) != columns {
@@ -207,6 +211,47 @@ func PatchTable(source []byte, block Block, row, column int, action TableAction)
 			return TablePatch{}, ErrReadOnlyBlock
 		}
 	}
+	return tableReplacement(source, block, rows, separator, newline, columns, row, column)
+}
+
+// MoveTable moves one body row or a complete column to its final position.
+// Row zero is the header. Its column markers move with their respective cells.
+func MoveTable(source []byte, block Block, row, column, toRow, toColumn int) (TablePatch, error) {
+	if sourceFingerprint(source) != block.source {
+		return TablePatch{}, ErrStaleBlock
+	}
+	lines, newline, columns, ok := tableLines(source, block)
+	if !ok || min(row, toRow) < 0 || max(row, toRow) >= len(lines)-1 || min(column, toColumn) < 0 || max(column, toColumn) >= columns {
+		return TablePatch{}, ErrReadOnlyBlock
+	}
+	switch {
+	case row == toRow && column != toColumn:
+		for _, line := range lines {
+			moveEntry(line.cells, column, toColumn)
+		}
+	case row != toRow && column == toColumn && row > 0 && toRow > 0:
+		// Skip the alignment separator immediately after the header.
+		moveEntry(lines, row+1, toRow+1)
+	default:
+		return TablePatch{}, ErrReadOnlyBlock
+	}
+	separator := lines[1]
+	rows := slices.Delete(lines, 1, 2)
+	return tableReplacement(source, block, rows, separator, newline, columns, toRow, toColumn)
+}
+
+func moveEntry[T any](items []T, from, to int) {
+	item := items[from]
+	if from < to {
+		copy(items[from:to], items[from+1:to+1])
+	} else {
+		copy(items[to+1:from+1], items[to:from])
+	}
+	items[to] = item
+}
+
+func tableReplacement(source []byte, block Block, rows []tableLine, separator tableLine, newline string, columns, row, column int) (TablePatch, error) {
+	patch := SourcePatch{Start: block.Start, End: block.End}
 	var replacement strings.Builder
 	for index, line := range rows {
 		if index != 0 {

@@ -42,6 +42,12 @@ type eventRouter struct {
 
 func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
+	if state.table.reorder != nil && !event.Release {
+		state.table.reorder = nil
+		if event.Key == gfx.KeyEscape {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+		}
+	}
 	if !event.Release {
 		state.stopPreviewGlide()
 	}
@@ -452,6 +458,11 @@ func (r eventRouter) dispatchSourceInputKey(event gfx.KeyEvent) gfx.EventResult 
 
 func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	defer state.runtime.enterUI()()
+	if state.table.reorder != nil || event.Target == tableRowGripID || event.Target == tableColumnGripID {
+		if result := onTableReorderPointer(state, event); result.Handled {
+			return result
+		}
+	}
 	// Native caret placement calls SetSelection, which commits marked text.
 	// Leave the composing editor's selection to the IME until commit or cancel.
 	if (event.Kind == gfx.PointerDown || event.Kind == gfx.PointerUp) && !event.Target.IsZero() && event.Target == state.pendingCompositionFocus() {
@@ -810,6 +821,10 @@ func (state *model) navigateOutline(index int) bool {
 
 func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
+	if state.table.reorder != nil {
+		state.table.reorder = nil
+		state.invalidator.Invalidate()
+	}
 	if loc := propertySidebar(state); loc != nil {
 		if contains(loc.rect, ui.Point{X: event.X, Y: event.Y}) {
 			return loc.codeView.Scroll(event)

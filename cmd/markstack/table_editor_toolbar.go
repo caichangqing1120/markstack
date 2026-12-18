@@ -120,6 +120,7 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 		canvas.HitWithOptions(tableAIActionID, aiControl, state.local("AI 助手", "AI Assistant"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(state.local("用 AI 改写或分析当前表格", "Ask AI to edit or explain this table"), keybindings.AIQuickPrompt)})
 	}
 	if !table.moreOpen {
+		paintTableReorder(state, canvas, palette, clip, tableBounds, rowTop, columnRight, columnOnRow, moreControl.X < tableBounds.X)
 		for _, top := range []float32{moreControl.Bottom() + size + 6, moreControl.Y - size - 3, moreControl.Y - 2*size - 6} {
 			button := ui.Rect{X: moreControl.X, Y: top, Width: 26, Height: size}
 			if inside(button) && !overlaps(button, aiControl) && !overlaps(button, rowControl) && !overlaps(button, columnControl) {
@@ -249,6 +250,7 @@ func rejectTableCellEdit(state *model) {
 }
 
 func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, error) {
+	state.table.reorder = nil
 	state.stopPreviewGlide()
 	if grid, ok := state.csvGridFor(state.session.Current()); ok && state.table.active {
 		return editCSVCell(state, grid, event), nil

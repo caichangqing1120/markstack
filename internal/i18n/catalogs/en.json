@@ -2398,5 +2398,10 @@
   "publication.diagram.split": "Diagram %s · Split diagram",
   "publication.diagram.try": "Diagram %s · Try reflow",
   "publication.diagram.compact": "Compact vertical layout in PDF",
-  "publication.diagram.manual": "Still below 8 pt. Split the diagram or use larger paper."
+  "publication.diagram.manual": "Still below 8 pt. Split the diagram or use larger paper.",
+  "table.drag.row": "Move row",
+  "table.drag.column": "Move column",
+  "table.drag.row.hint": "Drag row or use Up and Down",
+  "table.drag.column.hint": "Drag column or use Left and Right",
+  "table.drag.invalid": "Cannot move safely. Check the table format."
 }

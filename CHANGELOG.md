@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.2.19
+
+### 核心升级亮点（中文）
+
+- **Windows 本地图片路径更稳。** 授权图片目录现在可以识别长文件名与 8.3 短文件名混用的路径，减少图片预览、发布检查和导出中的误报。
+- **发布验证更完整。** 本版本通过 Windows、macOS、Linux 三端测试、race 检查和跨平台编译验证。
+
+---
+
+### Highlights (English)
+
+- **More reliable local image paths on Windows.** Authorized image roots now recognize paths that mix long names with 8.3 short names, reducing false missing-image reports during preview, preflight and export.
+- **Broader release verification.** This version passed Windows, macOS and Linux tests, race checks and cross-platform builds.
+
+---
+
 ## v1.2.18
 
 ### 核心升级亮点（中文）

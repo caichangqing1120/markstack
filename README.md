@@ -21,12 +21,13 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
-## What's New in v1.2.19
+## What's New in v1.2.20
 
-- Windows authorized image folders now handle paths that mix long names with 8.3 short names.
-- The release was verified with Windows, macOS and Linux tests, race checks and cross-platform builds.
+- Long sequence diagrams now paginate while retaining participants, numbering and fragment context.
+- Publication preview can compare verified diagram repairs, choose orientation per diagram and measure wide tables.
+- Long code warnings are grouped, and unsupported supplementary-character labels have an explicit undoable compatibility preview.
 
-See the bilingual [release notes](CHANGELOG.md#v1219) for details.
+See the bilingual [release notes](CHANGELOG.md#v1220) for details.
 
 ## Screenshots
 

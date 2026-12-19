@@ -170,7 +170,7 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(app.SaveFi
 			state.panels.manuscriptBinder.status = err.Error()
 			return err
 		}
-		data, err := exportdocx.RenderMarkdownWithOptions(compiled, state.loadWorkspaceRootAsset, exportdocx.Options{Reference: ref})
+		data, err := exportdocx.RenderMarkdownWithOptions(compiled, state.loadWorkspaceRootAsset, exportdocx.Options{Reference: ref, FooterPageNumbers: true})
 		if err != nil {
 			state.panels.manuscriptBinder.status = err.Error()
 			return err

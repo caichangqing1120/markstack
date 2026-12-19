@@ -50,7 +50,7 @@ func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string,
 			if err != nil {
 				return nil, "", err
 			}
-			data, err := render(source, loadImage, exportdocx.Options{Theme: cloneThemeSnapshot(snap.theme), Reference: ref})
+			data, err := render(source, loadImage, exportdocx.Options{Theme: cloneThemeSnapshot(snap.theme), Reference: ref, FooterPageNumbers: true})
 			return data, "", err
 		},
 		write: workspace.WriteExportDOCXContext,

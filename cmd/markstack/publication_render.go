@@ -287,7 +287,7 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 			}
 			out.pageFindings(r.source)
 			out.diagramFindings(r.source)
-			out.glyphFindings(ctx, r.source, font, opts.SerifFont)
+			out.glyphFindings(ctx, r.source, font, opts.SerifFont, opts.BoldFont)
 		}
 	case publication.DOCX:
 		var ref []byte
@@ -298,7 +298,7 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		if r.rich {
 			render = exportdocx.RenderRichHTMLWithOptions
 		}
-		out.data, err = render(src, load, exportdocx.Options{Theme: r.html.Theme, Reference: ref, Preview: &out.word})
+		out.data, err = render(src, load, exportdocx.Options{Theme: r.html.Theme, Reference: ref, Preview: &out.word, FooterPageNumbers: true})
 	case publication.HTML:
 		opts := r.html
 		opts.BodyFont = r.options.BodyFont

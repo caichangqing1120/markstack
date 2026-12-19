@@ -19,10 +19,12 @@ const (
 
 func renderStyles(theme *exporthtml.ThemeSnapshot) string {
 	bodySize, codeSize, line := 22, 20, 276
+	footnoteSize := 18
 	color, codeColor, quoteShade := "", "", ""
 	quoteBar, quoteText, link, shade := "76A2B6", "58646A", "0563C1", codeShade
 	if theme != nil {
 		bodySize, codeSize, line = themedMetrics(theme)
+		footnoteSize = max(1, (18*bodySize+11)/22)
 		color = fmt.Sprintf(`<w:color w:val="%06X"/>`, theme.Text&0xffffff)
 		codeColor = color
 		quoteBar, quoteText, link = rgbHex(theme.QuoteBar), rgbHex(theme.Muted), rgbHex(theme.Accent)
@@ -49,10 +51,16 @@ func renderStyles(theme *exporthtml.ThemeSnapshot) string {
 		`<w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/>`+
 		`<w:pPr>%s<w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/><w:spacing w:before="120" w:after="180"/></w:pPr>`+
 		`<w:rPr>`+monoFonts+`<w:sz w:val="%d"/>%s</w:rPr></w:style>`+
+		`<w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/>`+
+		`<w:pPr><w:spacing w:after="60" w:line="240" w:lineRule="auto"/></w:pPr>`+
+		`<w:rPr><w:sz w:val="%d"/><w:szCs w:val="%d"/></w:rPr></w:style>`+
 		`<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/>`+
 		`<w:rPr><w:color w:val="%s"/><w:u w:val="single"/></w:rPr></w:style>`+
 		`<w:style w:type="character" w:styleId="InlineCode"><w:name w:val="Inline Code"/>`+
-		`<w:rPr>`+monoFonts+`%s%s</w:rPr></w:style></w:styles>`, quoteBar, quoteShade, quoteText, shade, codeSize, codeColor, link, shade, codeColor)
+		`<w:rPr>`+monoFonts+`%s%s</w:rPr></w:style>`+
+		`<w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/>`+
+		`<w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style></w:styles>`,
+		quoteBar, quoteShade, quoteText, shade, codeSize, codeColor, footnoteSize, footnoteSize, link, shade, codeColor)
 	return styles.String()
 }
 

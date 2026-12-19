@@ -44,7 +44,7 @@ func (doc *document) table(table *html.Node, ctx blockContext) {
 	if columns == 0 {
 		return
 	}
-	out := &doc.body
+	out := doc.out()
 	width := ctx.imageWidth()
 	custom := doc.reference != nil && doc.reference.table != ""
 	out.write(`<w:tbl><w:tblPr>`)
@@ -82,7 +82,7 @@ func (doc *document) table(table *html.Node, ctx blockContext) {
 			out.write(`<w:trPr><w:tblHeader/></w:trPr>`)
 		}
 		for column := range columns {
-			if out.err != nil || doc.rels.err != nil {
+			if doc.hasErr() {
 				return
 			}
 			cellWidth := columnWidth(column)

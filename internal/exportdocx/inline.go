@@ -23,7 +23,7 @@ type inlineWriter struct {
 }
 
 func (line *inlineWriter) children(node *html.Node, format runFormat) {
-	for child := node.FirstChild; child != nil && line.doc.body.err == nil && line.doc.rels.err == nil; child = child.NextSibling {
+	for child := node.FirstChild; child != nil && !line.doc.hasErr(); child = child.NextSibling {
 		line.node(child, format)
 	}
 }
@@ -33,7 +33,11 @@ func (line *inlineWriter) node(node *html.Node, format runFormat) {
 		return
 	}
 	if node.Type == html.TextNode {
-		line.text(node.Data, format)
+		data := node.Data
+		if line.doc.inFootnote && precedesOnlyBackrefs(node) {
+			data = strings.TrimRight(data, "\u00a0 \t\r\n")
+		}
+		line.text(data, format)
 		return
 	}
 	if node.Data == "markstack-vector" {
@@ -62,6 +66,16 @@ func (line *inlineWriter) node(node *html.Node, format runFormat) {
 	case atom.Mark:
 		format.highlight = line.doc.markdown
 	case atom.Sub, atom.Sup:
+		if node.DataAtom == atom.Sup && line.doc.markdown && !line.doc.inFootnote {
+			if targetID, ok := footnoteRefTarget(node); ok {
+				if id, ok := line.doc.addFootnoteRef(targetID); ok {
+					line.flushSpace(format)
+					line.doc.writeFootnoteRef(id)
+					line.started = true
+					return
+				}
+			}
+		}
 		if line.doc.markdown {
 			format.vertical = "subscript"
 			if node.DataAtom == atom.Sup {
@@ -69,18 +83,33 @@ func (line *inlineWriter) node(node *html.Node, format runFormat) {
 			}
 		}
 	case atom.A:
+		if line.doc.inFootnote && isFootnoteBackref(node) {
+			return
+		}
+		if line.doc.markdown && !line.doc.inFootnote {
+			if targetID, ok := footnoteRefTarget(node); ok {
+				if id, ok := line.doc.addFootnoteRef(targetID); ok {
+					line.flushSpace(format)
+					line.doc.writeFootnoteRef(id)
+					line.started = true
+					return
+				}
+			}
+		}
 		target := strings.TrimSpace(attribute(node, "href"))
 		if !format.link && safeLink(target) {
-			id := line.doc.links[target]
+			links := line.doc.activeLinks()
+			id := links[target]
 			if id == 0 {
 				id = line.doc.relationship("hyperlink", target, true)
-				line.doc.links[target] = id
+				links[target] = id
 			}
+			out := line.doc.out()
 			line.flushSpace(format)
-			fmt.Fprintf(&line.doc.body, `<w:hyperlink r:id="rId%d">`, id)
+			fmt.Fprintf(out, `<w:hyperlink r:id="rId%d">`, id)
 			format.link = true
 			line.children(node, format)
-			line.doc.body.write(`</w:hyperlink>`)
+			out.write(`</w:hyperlink>`)
 			return
 		}
 	case atom.Br:
@@ -120,7 +149,7 @@ func (line *inlineWriter) flushSpace(format runFormat) {
 }
 
 func (line *inlineWriter) breakLine() {
-	line.doc.body.write(`<w:r><w:br/></w:r>`)
+	line.doc.out().write(`<w:r><w:br/></w:r>`)
 	line.started, line.space = false, false
 }
 
@@ -145,7 +174,7 @@ func (line *inlineWriter) text(value string, format runFormat) {
 			if value[index] == '\n' {
 				line.breakLine()
 			} else {
-				line.doc.body.write(`<w:r><w:tab/></w:r>`)
+				line.doc.out().write(`<w:r><w:tab/></w:r>`)
 				line.started = true
 			}
 			value = value[index+1:]
@@ -177,7 +206,7 @@ func (line *inlineWriter) run(value string, format runFormat) {
 	if format.highlight && line.doc.theme != nil && format.color == "" {
 		format.color = "293238"
 	}
-	out := &line.doc.body
+	out := line.doc.out()
 	out.write(`<w:r>`)
 	if format.bold || format.italic || format.strike || format.code || format.link || format.underline || format.highlight || format.vertical != "" || format.color != "" {
 		out.write(`<w:rPr>`)

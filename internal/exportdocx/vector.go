@@ -90,6 +90,11 @@ func (doc *document) singleParagraphVector(parent *html.Node) (picture, exportht
 	return pic, vec, true
 }
 
+type vectorAsset struct {
+	pngTarget, svgTarget string
+	width, height        int
+}
+
 func (doc *document) vectorByNode(node *html.Node) (picture, exporthtml.Vector, bool) {
 	raw := attribute(node, "data-index")
 	index, err := strconv.Atoi(raw)
@@ -97,51 +102,57 @@ func (doc *document) vectorByNode(node *html.Node) (picture, exporthtml.Vector, 
 		return picture{}, exporthtml.Vector{}, false
 	}
 	vec := doc.vectors[index]
-	if cached, ok := doc.vectorPics[index]; ok {
-		return cached, vec, true
+	asset, ok := doc.vectorAssets[index]
+	if !ok {
+		asset = doc.embedVector(index, vec)
+		doc.vectorAssets[index] = asset
 	}
-	pic := doc.embedVector(index, vec)
-	doc.vectorPics[index] = pic
-	return pic, vec, true
+	if asset.pngTarget == "" {
+		return picture{}, vec, true
+	}
+	return picture{
+		id:     doc.imageRelID(asset.pngTarget),
+		svgID:  doc.imageRelID(asset.svgTarget),
+		width:  asset.width,
+		height: asset.height,
+	}, vec, true
 }
 
-func (doc *document) embedVector(index int, vec exporthtml.Vector) picture {
+func (doc *document) embedVector(index int, vec exporthtml.Vector) vectorAsset {
 	if doc.theme != nil && doc.theme.DarkPaper() {
 		vec.Scene = vec.Scene.WithBackground("#f8fafc")
 	}
 	pngBytes, pixW, pixH, err := vec.Scene.PNG(2)
 	if err != nil || len(pngBytes) == 0 || pixW < 1 || pixH < 1 {
-		return picture{}
+		return vectorAsset{}
 	}
 	svgStr := vec.Scene.SVG(vec.Label, vec.Inline)
 	if svgStr == "" {
-		return picture{}
+		return vectorAsset{}
 	}
 	svgBytes := []byte(svgStr)
 	added := len(pngBytes) + len(svgBytes)
 	if added > maxOutput-doc.mediaSize {
-		return picture{}
+		return vectorAsset{}
 	}
 
 	pngIndex := len(doc.media) + 1
 	pngTarget := fmt.Sprintf("media/image%d.png", pngIndex)
 	doc.media = append(doc.media, part{name: "word/" + pngTarget, data: pngBytes})
-	pngID := doc.relationship("image", pngTarget, false)
 
 	svgIndex := len(doc.media) + 1
 	svgTarget := fmt.Sprintf("media/image%d.svg", svgIndex)
 	doc.media = append(doc.media, part{name: "word/" + svgTarget, data: svgBytes})
-	svgID := doc.relationship("image", svgTarget, false)
 
 	doc.mediaSize += added
 	// 2x PNG pixels are stored for crisp fallback while extent uses 1x logical size.
 	logicalW := max(1, (pixW+1)/2)
 	logicalH := max(1, (pixH+1)/2)
-	return picture{
-		id:     pngID,
-		svgID:  svgID,
-		width:  logicalW,
-		height: logicalH,
+	return vectorAsset{
+		pngTarget: pngTarget,
+		svgTarget: svgTarget,
+		width:     logicalW,
+		height:    logicalH,
 	}
 }
 
@@ -154,5 +165,5 @@ func (doc *document) renderVectorParagraph(ctx blockContext, pic picture, vec ex
 	} else {
 		line.doc.draw(pic, centered.imageWidth(), vec.Label)
 	}
-	doc.body.write(`</w:p>`)
+	doc.out().write(`</w:p>`)
 }

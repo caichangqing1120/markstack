@@ -65,7 +65,18 @@ type part struct {
 
 func (doc *document) pack() ([]byte, error) {
 	numbering := renderNumbering(doc.lists)
-	if err := errors.Join(doc.body.err, doc.rels.err, numbering.err); err != nil {
+	hasFootnotes := len(doc.pendingFootnotes) > 0
+	hasFooter := doc.footerPageNumbers && doc.footerRelID > 0
+	types := renderContentTypes(hasFootnotes, hasFooter)
+	var footer *limitedBuffer
+	if hasFooter {
+		footer = doc.renderFooter()
+	}
+	errs := []error{doc.body.err, doc.rels.err, doc.footnotesBody.err, doc.footnotesRels.err, numbering.err, types.err}
+	if footer != nil {
+		errs = append(errs, footer.err)
+	}
+	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	styles := renderStyles(doc.theme)
@@ -73,12 +84,21 @@ func (doc *document) pack() ([]byte, error) {
 		styles = doc.reference.styles
 	}
 	parts := []part{
-		{"[Content_Types].xml", []byte(contentTypes)},
+		{"[Content_Types].xml", types.data.Bytes()},
 		{"_rels/.rels", []byte(packageRelationships)},
 		{"word/document.xml", doc.body.data.Bytes()},
 		{"word/styles.xml", []byte(styles)},
 		{"word/numbering.xml", numbering.data.Bytes()},
 		{"word/_rels/document.xml.rels", doc.rels.data.Bytes()},
+	}
+	if hasFootnotes {
+		parts = append(parts, part{"word/footnotes.xml", doc.footnotesBody.data.Bytes()})
+		if doc.footnoteRelationID > 0 {
+			parts = append(parts, part{"word/_rels/footnotes.xml.rels", doc.footnotesRels.data.Bytes()})
+		}
+	}
+	if hasFooter {
+		parts = append(parts, part{"word/footer1.xml", footer.data.Bytes()})
 	}
 	parts = append(parts, doc.media...)
 	remaining := maxOutput
@@ -109,25 +129,49 @@ func (doc *document) pack() ([]byte, error) {
 	return output.data.Bytes(), nil
 }
 
-const contentTypes = xml.Header + `<Types xmlns="` + packageNS + `content-types">` +
-	`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
-	`<Default Extension="xml" ContentType="application/xml"/>` +
-	`<Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/><Default Extension="svg" ContentType="image/svg+xml"/>` +
-	`<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>` +
-	`<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>` +
-	`<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>`
+func renderContentTypes(hasFootnotes, hasFooter bool) *limitedBuffer {
+	out := &limitedBuffer{}
+	out.write(xml.Header + `<Types xmlns="` + packageNS + `content-types">` +
+		`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+		`<Default Extension="xml" ContentType="application/xml"/>` +
+		`<Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/><Default Extension="svg" ContentType="image/svg+xml"/>` +
+		`<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>` +
+		`<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>` +
+		`<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>`)
+	if hasFootnotes {
+		out.write(`<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>`)
+	}
+	if hasFooter {
+		out.write(`<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>`)
+	}
+	out.write(`</Types>`)
+	return out
+}
 
 const packageRelationships = xml.Header + `<Relationships xmlns="` + packageNS + `relationships">` +
 	`<Relationship Id="rId1" Type="` + relsNS + `/officeDocument" Target="word/document.xml"/></Relationships>`
 
-func (doc *document) relationship(kind, target string, external bool) int {
-	doc.relationID++
-	fmt.Fprintf(&doc.rels, `<Relationship Id="rId%d" Type="%s/%s" Target="`, doc.relationID, relsNS, kind)
-	doc.rels.escape(target)
-	doc.rels.write(`"`)
+func writeRelationship(out *limitedBuffer, id int, kind, target string, external bool) {
+	fmt.Fprintf(out, `<Relationship Id="rId%d" Type="%s/%s" Target="`, id, relsNS, kind)
+	out.escape(target)
+	out.write(`"`)
 	if external {
-		doc.rels.write(` TargetMode="External"`)
+		out.write(` TargetMode="External"`)
 	}
-	doc.rels.write(`/>`)
+	out.write(`/>`)
+}
+
+func (doc *document) relationship(kind, target string, external bool) int {
+	if doc.inFootnote {
+		doc.footnoteRelationID++
+		writeRelationship(&doc.footnotesRels, doc.footnoteRelationID, kind, target, external)
+		return doc.footnoteRelationID
+	}
+	return doc.relationshipMain(kind, target, external)
+}
+
+func (doc *document) relationshipMain(kind, target string, external bool) int {
+	doc.relationID++
+	writeRelationship(&doc.rels, doc.relationID, kind, target, external)
 	return doc.relationID
 }

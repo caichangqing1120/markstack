@@ -25,26 +25,88 @@ type docxHeading struct {
 
 type document struct {
 	body, rels            limitedBuffer
+	footnotesBody         limitedBuffer
+	footnotesRels         limitedBuffer
 	loadImage             func(string) ([]byte, error)
-	images                map[string]picture
+	images                map[string]mediaAsset
 	vectors               []exporthtml.Vector
-	vectorPics            map[int]picture
+	vectorAssets          map[int]vectorAsset
 	links                 map[string]int
+	mainImageRels         map[string]int
+	footnoteLinks         map[string]int
+	footnoteImageRels     map[string]int
+	footnoteDefs          map[string]*html.Node
+	footnoteContainers    map[*html.Node]bool
+	pendingFootnotes      []pendingFootnote
 	media                 []part
 	lists                 []listNumber
 	headings              []*docxHeading
 	headingByNode         map[*html.Node]*docxHeading
 	mediaSize             int
 	drawingID, relationID int
+	footnoteCount         int
+	footnoteRelationID    int
+	footerRelID           int
 	markdown              bool
+	inFootnote            bool
+	footnoteRefPending    bool
+	footerPageNumbers     bool
 	theme                 *exporthtml.ThemeSnapshot
 	reference             *reference
 }
 
+func (doc *document) out() *limitedBuffer {
+	if doc.inFootnote {
+		return &doc.footnotesBody
+	}
+	return &doc.body
+}
+
+func (doc *document) hasErr() bool {
+	return doc.body.err != nil || doc.rels.err != nil || doc.footnotesBody.err != nil || doc.footnotesRels.err != nil
+}
+
+func (doc *document) activeLinks() map[string]int {
+	if doc.inFootnote {
+		return doc.footnoteLinks
+	}
+	return doc.links
+}
+
+func (doc *document) activeImageRels() map[string]int {
+	if doc.inFootnote {
+		return doc.footnoteImageRels
+	}
+	return doc.mainImageRels
+}
+
+func (doc *document) paragraphStyle(style string) string {
+	if ref := doc.reference; ref != nil {
+		key := style
+		if key == "" {
+			key = "Normal"
+		}
+		if id := ref.paragraphs[key]; id != "" {
+			return id
+		}
+	}
+	return style
+}
+
+func (doc *document) charStyle(style string) string {
+	if ref := doc.reference; ref != nil {
+		if id := ref.characters[style]; id != "" {
+			return id
+		}
+	}
+	return style
+}
+
 type Options struct {
-	Theme     *exporthtml.ThemeSnapshot
-	Reference []byte
-	Preview   *Preview
+	Theme             *exporthtml.ThemeSnapshot
+	Reference         []byte
+	Preview           *Preview
+	FooterPageNumbers bool
 }
 
 // Preview uses Word's page dimensions in twips and font size in half points.
@@ -93,12 +155,30 @@ func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), ve
 	for _, node := range nodes {
 		root.AppendChild(node)
 	}
-	doc := document{loadImage: loadImage, images: make(map[string]picture), vectors: vectors, vectorPics: make(map[int]picture), links: make(map[string]int), headingByNode: make(map[*html.Node]*docxHeading), markdown: markdown, theme: copyTheme(opts.Theme)}
+	doc := document{
+		loadImage:          loadImage,
+		images:             make(map[string]mediaAsset),
+		vectors:            vectors,
+		vectorAssets:       make(map[int]vectorAsset),
+		links:              make(map[string]int),
+		mainImageRels:      make(map[string]int),
+		footnoteLinks:      make(map[string]int),
+		footnoteImageRels:  make(map[string]int),
+		footnoteDefs:       make(map[string]*html.Node),
+		footnoteContainers: make(map[*html.Node]bool),
+		headingByNode:      make(map[*html.Node]*docxHeading),
+		markdown:           markdown,
+		footerPageNumbers:  opts.FooterPageNumbers,
+		theme:              copyTheme(opts.Theme),
+	}
 	if opts.Reference != nil {
 		doc.reference, err = readReference(opts.Reference, renderStyles(doc.theme))
 		if err != nil {
 			return nil, err
 		}
+	}
+	if doc.markdown {
+		doc.extractFootnotes(root)
 	}
 	doc.indexHeadings(root)
 	doc.body.write(xml.Header + `<w:document xmlns:w="` + wordNS + `" xmlns:r="` + relsNS + `" xmlns:wp="` + drawingNS + `wordprocessingDrawing" xmlns:a="` + drawingNS + `main" xmlns:pic="` + drawingNS + `picture">`)
@@ -107,8 +187,8 @@ func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), ve
 	}
 	doc.body.write(`<w:body>`)
 	doc.rels.write(xml.Header + `<Relationships xmlns="` + packageNS + `relationships">`)
-	doc.relationship("styles", "styles.xml", false)
-	doc.relationship("numbering", "numbering.xml", false)
+	doc.relationshipMain("styles", "styles.xml", false)
+	doc.relationshipMain("numbering", "numbering.xml", false)
 	width := themedColumnWidth(doc.theme)
 	if opts.Preview != nil {
 		size, _, spacing := themedMetrics(doc.theme)
@@ -130,11 +210,22 @@ func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), ve
 		}
 	}
 	doc.blocks(root, blockContext{width: width})
+	if len(doc.pendingFootnotes) > 0 {
+		doc.renderFootnotes(width)
+		doc.relationshipMain("footnotes", "footnotes.xml", false)
+	}
+	if doc.footerPageNumbers {
+		doc.footerRelID = doc.relationshipMain("footer", "footer1.xml", false)
+	}
 	if doc.reference != nil {
-		doc.reference.writeSection(&doc.body)
+		doc.reference.writeSection(&doc.body, doc.footerRelID)
 	} else {
 		margin := (11906 - width) / 2
-		fmt.Fprintf(&doc.body, `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="%d" w:bottom="1440" w:left="%d" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`, margin, margin)
+		footerRef := ""
+		if doc.footerRelID > 0 {
+			footerRef = fmt.Sprintf(`<w:footerReference w:type="default" r:id="rId%d"/>`, doc.footerRelID)
+		}
+		fmt.Fprintf(&doc.body, `<w:sectPr>%s<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="%d" w:bottom="1440" w:left="%d" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`, footerRef, margin, margin)
 	}
 	doc.body.write("</w:body></w:document>")
 	doc.rels.write(`</Relationships>`)
@@ -168,67 +259,71 @@ func (ctx blockContext) imageWidth() int {
 func (doc *document) startParagraph(ctx blockContext, style string, rule bool) *inlineWriter {
 	if style == "" && ctx.quote {
 		style = "Quote"
+	} else if style == "" && doc.inFootnote {
+		style = "FootnoteText"
 	}
-	if ref := doc.reference; ref != nil {
-		key := style
-		if key == "" {
-			key = "Normal"
-		}
-		if id := ref.paragraphs[key]; id != "" {
-			style = id
-		}
-	}
+	style = doc.paragraphStyle(style)
+	out := doc.out()
 	indent := 0
 	if style != "" || ctx.list != nil || rule || ctx.alert != "" || ctx.centered || ctx.imageAlign != "" {
-		doc.body.write(`<w:p><w:pPr>`)
+		out.write(`<w:p><w:pPr>`)
 		if style != "" {
-			doc.body.write(`<w:pStyle w:val="`)
-			doc.body.escape(style)
-			doc.body.write(`"/>`)
+			out.write(`<w:pStyle w:val="`)
+			out.escape(style)
+			out.write(`"/>`)
 		}
 		if ctx.imageAlign != "" {
-			fmt.Fprintf(&doc.body, `<w:jc w:val="%s"/>`, ctx.imageAlign)
+			fmt.Fprintf(out, `<w:jc w:val="%s"/>`, ctx.imageAlign)
 		} else if ctx.centered {
-			doc.body.write(`<w:jc w:val="center"/>`)
+			out.write(`<w:jc w:val="center"/>`)
 		}
 		if ctx.list != nil {
 			if ctx.list.pending {
-				fmt.Fprintf(&doc.body, `<w:numPr><w:ilvl w:val="%d"/><w:numId w:val="%d"/></w:numPr>`, ctx.list.level, ctx.list.numID)
+				fmt.Fprintf(out, `<w:numPr><w:ilvl w:val="%d"/><w:numId w:val="%d"/></w:numPr>`, ctx.list.level, ctx.list.numID)
 				ctx.list.pending = false
 			} else {
 				indent = (ctx.list.level + 1) * listStep
 			}
 		}
 		if ctx.alert != "" {
-			fmt.Fprintf(&doc.body, `<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="%s"/></w:pBdr>`, ctx.alert)
+			fmt.Fprintf(out, `<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="%s"/></w:pBdr>`, ctx.alert)
 			indent = max(indent, 360)
 		} else if rule {
-			fmt.Fprintf(&doc.body, `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="%s"/></w:pBdr>`, doc.ruleColor("B5BEC5"))
+			fmt.Fprintf(out, `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="%s"/></w:pBdr>`, doc.ruleColor("B5BEC5"))
 		}
 		if indent != 0 {
-			fmt.Fprintf(&doc.body, `<w:ind w:left="%d"/>`, indent)
+			fmt.Fprintf(out, `<w:ind w:left="%d"/>`, indent)
 		}
-		doc.body.write(`</w:pPr>`)
+		out.write(`</w:pPr>`)
 	} else {
-		doc.body.write(`<w:p>`)
+		out.write(`<w:p>`)
+	}
+	if doc.inFootnote && doc.footnoteRefPending {
+		doc.footnoteRefPending = false
+		doc.writeFootnoteRefMark(out)
+		out.write(`<w:r><w:t xml:space="preserve"> </w:t></w:r>`)
 	}
 	return &inlineWriter{doc: doc, width: ctx.imageWidth()}
 }
 
 func (doc *document) blocks(parent *html.Node, ctx blockContext) {
+	out := doc.out()
 	var paragraph *inlineWriter
 	closeParagraph := func() {
 		if paragraph != nil {
-			doc.body.write(`</w:p>`)
+			out.write(`</w:p>`)
 			paragraph = nil
 		}
 	}
-	for node := parent.FirstChild; node != nil && doc.body.err == nil && doc.rels.err == nil; node = node.NextSibling {
-		if ignored(node) {
+	for node := parent.FirstChild; node != nil && !doc.hasErr(); node = node.NextSibling {
+		if ignored(node) || doc.footnoteContainers[node] {
 			continue
 		}
 		if node.Type == html.ElementNode {
 			if node.Data == "markstack-toc" {
+				if doc.inFootnote {
+					continue
+				}
 				closeParagraph()
 				doc.renderTOC()
 				continue
@@ -243,6 +338,9 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 			switch node.DataAtom {
 			case atom.P, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Pre, atom.Hr, atom.Summary:
 				closeParagraph()
+				if doc.inFootnote && node.DataAtom == atom.P && !doc.footnoteRefPending && isBackrefOnlyParagraph(node) {
+					continue
+				}
 				if node.DataAtom == atom.P {
 					if pic, vec, ok := doc.singleParagraphVector(node); ok {
 						doc.renderVectorParagraph(ctx, pic, vec)
@@ -269,11 +367,11 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 				line := doc.startParagraph(paragraph, style, node.DataAtom == atom.Hr)
 				bookmark := doc.headingByNode[node]
 				if bookmark != nil {
-					fmt.Fprintf(&doc.body, `<w:bookmarkStart w:id="%d" w:name="%s"/>`, bookmark.id, bookmark.name)
+					fmt.Fprintf(out, `<w:bookmarkStart w:id="%d" w:name="%s"/>`, bookmark.id, bookmark.name)
 				}
 				format := runFormat{preserve: node.DataAtom == atom.Pre}
 				if node.DataAtom == atom.Pre && doc.renderHighlightedCode(node, line, format) {
-					doc.body.write(`</w:p>`)
+					out.write(`</w:p>`)
 					continue
 				}
 				if ctx.alert != "" && attribute(node, "class") == "callout-title" {
@@ -283,9 +381,9 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 				}
 				line.children(node, format)
 				if bookmark != nil {
-					fmt.Fprintf(&doc.body, `<w:bookmarkEnd w:id="%d"/>`, bookmark.id)
+					fmt.Fprintf(out, `<w:bookmarkEnd w:id="%d"/>`, bookmark.id)
 				}
-				doc.body.write(`</w:p>`)
+				out.write(`</w:p>`)
 				continue
 			case atom.Ul, atom.Ol, atom.Table, atom.Blockquote, atom.Div, atom.Section, atom.Article, atom.Main, atom.Figure, atom.Figcaption, atom.Details:
 				closeParagraph()
@@ -332,7 +430,7 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 func (doc *document) finishItem(ctx blockContext) {
 	if ctx.list != nil && ctx.list.pending {
 		doc.startParagraph(ctx, "", false)
-		doc.body.write(`</w:p>`)
+		doc.out().write(`</w:p>`)
 	}
 }
 
@@ -347,7 +445,7 @@ func (doc *document) list(node *html.Node, ctx blockContext) {
 	}
 	doc.lists = append(doc.lists, listNumber{ordered: node.DataAtom == atom.Ol, level: level, start: start})
 	numID := len(doc.lists)
-	for item := node.FirstChild; item != nil && doc.body.err == nil && doc.rels.err == nil; item = item.NextSibling {
+	for item := node.FirstChild; item != nil && !doc.hasErr(); item = item.NextSibling {
 		if item.DataAtom == atom.Li {
 			ctx.list = &listItem{numID: numID, level: level, pending: true}
 			doc.blocks(item, ctx)
@@ -369,6 +467,9 @@ func (doc *document) indexHeadings(parent *html.Node) {
 	var walk func(*html.Node)
 	walk = func(node *html.Node) {
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			if doc.footnoteContainers[child] {
+				continue
+			}
 			if child.Type == html.ElementNode && len(child.Data) == 2 && child.Data[0] == 'h' && child.Data[1] >= '1' && child.Data[1] <= '6' {
 				title := docxVisibleText(child)
 				if title != "" {
@@ -394,6 +495,11 @@ func docxVisibleText(node *html.Node) string {
 		if current.Type == html.TextNode {
 			parts.WriteString(current.Data)
 			return
+		}
+		if current.DataAtom == atom.Sup {
+			if _, ok := footnoteRefTarget(current); ok {
+				return
+			}
 		}
 		if current.DataAtom == atom.Br {
 			parts.WriteByte(' ')

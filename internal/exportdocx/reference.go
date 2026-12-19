@@ -24,6 +24,7 @@ type reference struct {
 	normal                                                         Preview
 	styles                                                         string
 	paragraphs                                                     map[string]string
+	characters                                                     map[string]string
 	table                                                          string
 	pageW, pageH, top, bottom, left, right, header, footer, gutter int
 }
@@ -56,7 +57,7 @@ func readReference(data []byte, defaults string) (*reference, error) {
 		}
 		parts[file.Name] = part
 	}
-	r := &reference{paragraphs: make(map[string]string), pageW: 11906, pageH: 16838, left: 1800, right: 1800, top: 1440, bottom: 1440, header: 720, footer: 720}
+	r := &reference{paragraphs: make(map[string]string), characters: make(map[string]string), pageW: 11906, pageH: 16838, left: 1800, right: 1800, top: 1440, bottom: 1440, header: 720, footer: 720}
 	if err := r.page(parts["word/document.xml"]); err != nil {
 		return nil, err
 	}
@@ -136,12 +137,16 @@ func (r *reference) page(data []byte) error {
 	return nil
 }
 
-func (r *reference) writeSection(out *limitedBuffer) {
+func (r *reference) writeSection(out *limitedBuffer, footerRelID int) {
 	landscape := ""
 	if r.pageW > r.pageH {
 		landscape = ` w:orient="landscape"`
 	}
-	fmt.Fprintf(out, `<w:sectPr><w:pgSz w:w="%d" w:h="%d"%s/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="%d" w:footer="%d" w:gutter="%d"/></w:sectPr>`, r.pageW, r.pageH, landscape, r.top, r.right, r.bottom, r.left, r.header, r.footer, r.gutter)
+	footerRef := ""
+	if footerRelID > 0 {
+		footerRef = fmt.Sprintf(`<w:footerReference w:type="default" r:id="rId%d"/>`, footerRelID)
+	}
+	fmt.Fprintf(out, `<w:sectPr>%s<w:pgSz w:w="%d" w:h="%d"%s/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="%d" w:footer="%d" w:gutter="%d"/></w:sectPr>`, footerRef, r.pageW, r.pageH, landscape, r.top, r.right, r.bottom, r.left, r.header, r.footer, r.gutter)
 }
 
 func (r *reference) importStyles(data []byte, defaults string) error {
@@ -196,7 +201,7 @@ func (r *reference) importStyles(data []byte, defaults string) error {
 					if style == "" || len(style) > 256 || len(ids) > 8192 {
 						return ErrReference
 					}
-					if _, ok := ids[style]; ok || pass == 1 && r.paragraphs[style] != "" {
+					if _, ok := ids[style]; ok || pass == 1 && (r.paragraphs[style] != "" || r.characters[style] != "") {
 						if pass == 0 || d.Skip() != nil {
 							return ErrReference
 						}
@@ -207,15 +212,25 @@ func (r *reference) importStyles(data []byte, defaults string) error {
 						r.paragraphs["Normal"] = style
 					}
 				}
-				if pass == 0 && depth == 2 && name == "name" && kind == "paragraph" {
+				if pass == 0 && depth == 2 && name == "name" {
 					label := strings.ToLower(strings.ReplaceAll(wordAttr(e, "val"), " ", ""))
-					if label == "normal" || label == "正文" {
-						r.paragraphs["Normal"] = style
-					}
-					for level := 1; level <= 6; level++ {
-						n := strconv.Itoa(level)
-						if label == "heading"+n || label == "标题"+n || label == "標題"+n {
-							r.paragraphs["Heading"+n] = style
+					switch kind {
+					case "paragraph":
+						if label == "normal" || label == "正文" {
+							r.paragraphs["Normal"] = style
+						}
+						if label == "footnotetext" || label == "脚注文本" || label == "腳註文字" {
+							r.paragraphs["FootnoteText"] = style
+						}
+						for level := 1; level <= 6; level++ {
+							n := strconv.Itoa(level)
+							if label == "heading"+n || label == "标题"+n || label == "標題"+n {
+								r.paragraphs["Heading"+n] = style
+							}
+						}
+					case "character":
+						if label == "footnotereference" || label == "脚注引用" || label == "腳註參照" {
+							r.characters["FootnoteReference"] = style
 						}
 					}
 				}

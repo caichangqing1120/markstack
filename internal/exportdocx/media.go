@@ -22,15 +22,38 @@ const (
 	pageHeight = 13958
 )
 
+type mediaAsset struct {
+	target        string
+	width, height int
+}
+
 type picture struct {
 	id, svgID, width, height int
 }
 
-func (doc *document) image(source string) (result picture) {
-	if cached, exists := doc.images[source]; exists {
-		return cached
+func (doc *document) imageRelID(target string) int {
+	rels := doc.activeImageRels()
+	if id := rels[target]; id != 0 {
+		return id
 	}
-	defer func() { doc.images[source] = result }()
+	id := doc.relationship("image", target, false)
+	rels[target] = id
+	return id
+}
+
+func (doc *document) image(source string) picture {
+	asset, exists := doc.images[source]
+	if !exists {
+		asset = doc.loadMediaAsset(source)
+		doc.images[source] = asset
+	}
+	if asset.target == "" {
+		return picture{}
+	}
+	return picture{id: doc.imageRelID(asset.target), width: asset.width, height: asset.height}
+}
+
+func (doc *document) loadMediaAsset(source string) (result mediaAsset) {
 	data, _, err := markdownmedia.ReadLocalImage(source, doc.loadImage)
 	if err != nil || len(data) > imagecodec.MaxBytes {
 		return result
@@ -54,13 +77,13 @@ func (doc *document) image(source string) (result picture) {
 		return result
 	}
 	if len(data) > maxOutput-doc.mediaSize {
-		doc.body.err = ErrTooLarge
+		doc.out().err = ErrTooLarge
 		return result
 	}
 	name := fmt.Sprintf("media/image%d.%s", len(doc.media)+1, format)
 	doc.media = append(doc.media, part{"word/" + name, bytes.Clone(data)})
 	doc.mediaSize += len(data)
-	return picture{id: doc.relationship("image", name, false), width: config.Width, height: config.Height}
+	return mediaAsset{target: name, width: config.Width, height: config.Height}
 }
 
 func (doc *document) draw(image picture, maxWidth int, alt string) {
@@ -77,7 +100,7 @@ func (doc *document) drawImage(image picture, maxWidth int, alt string, attrs ma
 		width, height = max(1, width*limit/height), limit
 	}
 	doc.drawingID++
-	out := &doc.body
+	out := doc.out()
 	fmt.Fprintf(out, `<w:r><w:drawing><wp:inline><wp:extent cx="%d" cy="%d"/><wp:docPr id="%d" name="Picture %d" descr="`, width, height, doc.drawingID, doc.drawingID)
 	out.escape(alt)
 	out.write(`"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>` +

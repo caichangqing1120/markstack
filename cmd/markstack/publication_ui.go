@@ -127,15 +127,20 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 			action = local("复制选区", "Copy selection")
 		}
 	}
-	disabled := p.err != nil || p.scan.ready != nil || p.uploading.ready != nil
+	disabled := p.saving || p.err != nil || p.scan.ready != nil || p.uploading.ready != nil
 	paintStyledButton(c, publicationSave, action, "", icons.FileDown, ui.Rect{X: bottom.Right() - 144, Y: bottom.Y, Width: 144, Height: 32}, btnPrimary, false, disabled, pal, func() {
-		if err := p.save(s, app.SaveFile); err != nil {
-			if !errors.Is(err, app.ErrCanceled) {
-				p.message = err.Error()
+		// Native dialogs may repaint while the current click is still active.
+		// Finish this paint pass before opening the save panel.
+		c.AfterPaint(func() {
+			if err := p.save(s, app.SaveFile); err != nil {
+				if !errors.Is(err, app.ErrCanceled) {
+					p.message = err.Error()
+				}
+				return
 			}
-			return
-		}
-		p.close(s, false)
+			p.close(s, false)
+			s.invalidator.Invalidate()
+		})
 	})
 	if !p.open {
 		return

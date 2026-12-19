@@ -1,5 +1,7 @@
 {
   "maxModelFields": 95,
   "maxModelMethods": 700,
+  "maxTotalModelRoutines": 1057,
+  "maxFlattenedFields": 318,
   "windowsExcludedTests": []
 }

@@ -24,6 +24,10 @@ type locatorPart struct{ source, visible Span }
 
 // Locator is an immutable projection of one source revision. Its blocks include
 // read-only syntax: locating text never implies that it is safe to edit it.
+//
+// Shared or cached Locator instances MUST be treated as read-only: callers must
+// never invoke Shift on a shared/cached Locator because Shift mutates coordinates
+// in place.
 type Locator struct {
 	Blocks []Block
 	Spans  []Span
@@ -46,7 +50,7 @@ func NewLocator(source []byte) *Locator {
 		from, to       int
 		raw, linebreak bool
 	}
-	var leaves []leaf
+	leaves := make([]leaf, 0, len(l.Blocks)*4)
 	_ = ast.Walk(root, func(n ast.Node, enter bool) (ast.WalkStatus, error) {
 		if !enter {
 			return ast.WalkContinue, nil
@@ -77,8 +81,13 @@ func NewLocator(source []byte) *Locator {
 		}
 		return ast.WalkContinue, nil
 	})
-	allInlines := locatorInlines(source, root)
+	allInlines := locatorInlines(source, root, len(l.Blocks)*2)
 	sort.SliceStable(allInlines, func(i, j int) bool { return allInlines[i].Span.Start < allInlines[j].Span.Start })
+	allParts := make([]locatorPart, 0, max(len(leaves), len(l.Blocks))*2)
+	blockInlines := make([]InlineSpan, 0, len(allInlines)+len(l.Blocks))
+	var allVisible strings.Builder
+	allVisible.Grow(len(source))
+	visSpans := make([]Span, len(l.Blocks))
 
 	for i := range l.Blocks {
 		b := &l.Blocks[i]
@@ -100,53 +109,84 @@ func NewLocator(source []byte) *Locator {
 			}
 		}
 		l.Spans[i] = Span{start, end}
-		var visible strings.Builder
+		visBase := allVisible.Len()
+		visLen := func() int { return allVisible.Len() - visBase }
+		partStart := len(allParts)
+		lastPlain := false
+		appendPlain := func(from, to int) {
+			if from >= to {
+				return
+			}
+			v := visLen()
+			allVisible.Write(source[from:to])
+			if lastPlain && len(allParts) > partStart {
+				prev := &allParts[len(allParts)-1]
+				if prev.source.End == from && prev.visible.End == v {
+					prev.source.End = to
+					prev.visible.End = visLen()
+					return
+				}
+			}
+			allParts = append(allParts, locatorPart{Span{from, to}, Span{v, visLen()}})
+			lastPlain = true
+		}
 		appendText := func(from, to int, raw bool) {
 			if from < 0 || to < from || to > len(source) {
 				return
 			}
 			for p := from; p < to; {
-				q := p
-				var value string
-				if !raw && source[p] == '\\' && p+1 < to && strings.ContainsRune("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", rune(source[p+1])) {
-					q = p + 2
-					value = string(source[p+1 : q])
-				} else if !raw && source[p] == '&' {
-					if n := bytes.IndexByte(source[p:to], ';'); n >= 0 && n < 32 {
-						candidate := string(source[p : p+n+1])
-						value = html.UnescapeString(candidate)
-						if value != candidate {
-							q = p + n + 1
+				runStart := p
+				var specialEnd int
+				var specialVal string
+				for p < to {
+					ch := source[p]
+					if ch == '\r' && p+1 < to && source[p+1] == '\n' {
+						specialEnd = p + 2
+						specialVal = "\n"
+						break
+					}
+					if !raw && ch == '\\' && p+1 < to && isMarkdownEscapable(source[p+1]) {
+						specialEnd = p + 2
+						specialVal = string(source[p+1 : p+2])
+						break
+					}
+					if !raw && ch == '&' {
+						if n := bytes.IndexByte(source[p:to], ';'); n >= 0 && n < 32 {
+							candidate := string(source[p : p+n+1])
+							if unescaped := html.UnescapeString(candidate); unescaped != candidate {
+								specialEnd = p + n + 1
+								specialVal = unescaped
+								break
+							}
 						}
 					}
+					p++
 				}
-				if q == p {
-					_, size := utf8.DecodeRune(source[p:to])
-					q = p + size
-					value = string(source[p:q])
-					if source[p] == '\r' && q < to && source[q] == '\n' {
-						q++
-						value = "\n"
-					}
+				if p > runStart {
+					appendPlain(runStart, p)
 				}
-				v := visible.Len()
-				visible.WriteString(value)
-				if utf8.RuneCountInString(value) > 1 {
+				if p >= to {
+					break
+				}
+				v := visLen()
+				allVisible.WriteString(specialVal)
+				if utf8.RuneCountInString(specialVal) > 1 {
 					// Named entities can expand to several runes. Allocate distinct source
 					// boundaries inside their spelling for a reversible display projection.
 					sourceAt := p
-					for offset, r := range value {
+					for offset, r := range specialVal {
 						next := sourceAt + 1
-						if offset+utf8.RuneLen(r) == len(value) {
-							next = q
+						if offset+utf8.RuneLen(r) == len(specialVal) {
+							next = specialEnd
 						}
-						l.parts[i] = append(l.parts[i], locatorPart{Span{sourceAt, next}, Span{v + offset, v + offset + utf8.RuneLen(r)}})
+						allParts = append(allParts, locatorPart{Span{sourceAt, next}, Span{v + offset, v + offset + utf8.RuneLen(r)}})
 						sourceAt = next
 					}
 				} else {
-					l.parts[i] = append(l.parts[i], locatorPart{Span{p, q}, Span{v, visible.Len()}})
+					allParts = append(allParts, locatorPart{Span{p, specialEnd}, Span{v, visLen()}})
 				}
-				p = q
+				lastPlain = false
+				p = specialEnd
 			}
 		}
 		if b.Kind == FencedCode && b.Code.Editable {
@@ -155,8 +195,8 @@ func NewLocator(source []byte) *Locator {
 			for c, cell := range b.Cells {
 				if c > 0 {
 					previousEnd := b.Start
-					if parts := l.parts[i]; len(parts) > 0 {
-						previousEnd = parts[len(parts)-1].source.End
+					if len(allParts) > partStart {
+						previousEnd = allParts[len(allParts)-1].source.End
 					}
 					// Goldmark pads short rows with synthetic empty cells. Give their
 					// separators positions in the remaining table syntax, without making
@@ -172,9 +212,10 @@ func NewLocator(source []byte) *Locator {
 					if cell.Row != b.Cells[c-1].Row {
 						separator = '\n'
 					}
-					v := visible.Len()
-					visible.WriteByte(separator)
-					l.parts[i] = append(l.parts[i], locatorPart{Span{previousEnd, cell.Start}, Span{v, v + 1}})
+					v := visLen()
+					allVisible.WriteByte(separator)
+					allParts = append(allParts, locatorPart{Span{previousEnd, cell.Start}, Span{v, v + 1}})
+					lastPlain = false
 				}
 				first := sort.Search(len(leaves), func(j int) bool { return leaves[j].from >= cell.Start })
 				for _, item := range leaves[first:] {
@@ -223,9 +264,10 @@ func NewLocator(source []byte) *Locator {
 						p++
 					}
 					if p < len(source) {
-						v := visible.Len()
-						visible.WriteByte('\n')
-						l.parts[i] = append(l.parts[i], locatorPart{Span{item.to, p + 1}, Span{v, v + 1}})
+						v := visLen()
+						allVisible.WriteByte('\n')
+						allParts = append(allParts, locatorPart{Span{item.to, p + 1}, Span{v, v + 1}})
+						lastPlain = false
 					}
 				}
 			}
@@ -233,35 +275,47 @@ func NewLocator(source []byte) *Locator {
 
 		// Goldmark leaves omit final spaces. Keep the exact editable suffix
 		// added by withTrailingInlineSpaces, including after closing markers.
-		if b.Editable && visible.Len() < len(b.Visible) && strings.HasPrefix(b.Visible, visible.String()) {
-			tail := b.Visible[visible.Len():]
+		if b.Editable && visLen() < len(b.Visible) && strings.HasPrefix(b.Visible, allVisible.String()[visBase:]) {
+			tail := b.Visible[visLen():]
 			if strings.Trim(tail, " ") == "" && bytes.HasSuffix(source[b.Start:b.End], []byte(tail)) {
 				appendText(b.End-len(tail), b.End, true)
 			}
 		}
 
 		// Raw/hidden blocks still have a source projection even without inline nodes.
-		if len(l.parts[i]) == 0 && !(b.Kind == Heading && b.Editable && b.Visible == "") && !b.IsCard() && !(b.Kind == FencedCode && b.Code.Editable) {
+		if len(allParts) == partStart && !(b.Kind == Heading && b.Editable && b.Visible == "") && !b.IsCard() && !(b.Kind == FencedCode && b.Code.Editable) {
 			appendText(b.Start, b.End, true)
 		}
-		b.Visible = visible.String()
+		l.parts[i] = allParts[partStart:len(allParts):len(allParts)]
+		visSpans[i] = Span{visBase, allVisible.Len()}
+		inStart := len(blockInlines)
 		first := sort.Search(len(allInlines), func(j int) bool { return allInlines[j].Span.Start >= b.Start })
 		for _, item := range allInlines[first:] {
 			if item.Span.Start >= b.End {
 				break
 			}
 			if item.Span.End <= b.End {
-				b.Inlines = append(b.Inlines, item)
+				blockInlines = append(blockInlines, item)
 			}
 		}
 		if l.Spans[i].Start < b.Start {
-			b.Inlines = append(b.Inlines, InlineSpan{Kind: "block-marker", Span: Span{l.Spans[i].Start, b.Start}, MarkerOpen: Span{l.Spans[i].Start, b.Start}, Content: Span{b.Start, b.Start}, MarkerClose: Span{b.Start, b.Start}})
+			blockInlines = append(blockInlines, InlineSpan{Kind: "block-marker", Span: Span{l.Spans[i].Start, b.Start}, MarkerOpen: Span{l.Spans[i].Start, b.Start}, Content: Span{b.Start, b.Start}, MarkerClose: Span{b.Start, b.Start}})
 		}
+		if len(blockInlines) > inStart {
+			b.Inlines = blockInlines[inStart:len(blockInlines):len(blockInlines)]
+		} else {
+			b.Inlines = nil
+		}
+	}
+	fullVisible := allVisible.String()
+	for i := range l.Blocks {
+		l.Blocks[i].Visible = fullVisible[visSpans[i].Start:visSpans[i].End]
 	}
 	return l
 }
 
 // Shift translates every block, span, and source coordinate in l by delta.
+// Shift mutates l in place and MUST NOT be called on a shared or cached Locator.
 func (l *Locator) Shift(delta int) {
 	if l == nil || delta == 0 {
 		return
@@ -345,8 +399,8 @@ func (l *Locator) SourceToVisible(block, offset int) int {
 	return previous
 }
 
-func locatorInlines(source []byte, root ast.Node) []InlineSpan {
-	var spans []InlineSpan
+func locatorInlines(source []byte, root ast.Node, hint int) []InlineSpan {
+	spans := make([]InlineSpan, 0, hint)
 	var visit func(ast.Node) Span
 	visit = func(n ast.Node) Span {
 		if link, ok := n.(*ast.AutoLink); ok {
@@ -445,4 +499,8 @@ func locatorInlines(source []byte, root ast.Node) []InlineSpan {
 	}
 	visit(root)
 	return spans
+}
+
+func isMarkdownEscapable(b byte) bool {
+	return (b >= '!' && b <= '/') || (b >= ':' && b <= '@') || (b >= '[' && b <= '`') || (b >= '{' && b <= '~')
 }

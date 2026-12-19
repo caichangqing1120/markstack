@@ -9,7 +9,7 @@ Both the icon adaptations and multilingual message references retain the
 MarkVerse MIT copyright and permission notice.
 
 Other bundled resources retain their respective notices:
-- Noto Sans SC Regular: internal/exportpdf/font/OFL.txt
+- Noto Sans SC Regular: internal/bundledfont/font/OFL.txt
 - JetBrains Mono (code font): assets/fonts/OFL.txt
 - Open Sans (optional text font): assets/fonts/OpenSans-OFL.txt
 - Lucide icons: assets/lucide/LICENSE

@@ -47,7 +47,7 @@ go run ./scripts/verify-update-feed.go "$dist/latest.json" "$dist/latest.json.si
 	printf '\nMarkverse translation references\n\n'
 	cat internal/i18n/LICENSE.markverse
     printf 'Noto Sans SC Regular (PDF export)\n\n'
-    cat internal/exportpdf/font/OFL.txt
+    cat internal/bundledfont/font/OFL.txt
     printf '\nJetBrains Mono (code font)\n\n'
     cat assets/fonts/OFL.txt
     printf '\nOpen Sans\n\n'

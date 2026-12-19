@@ -655,7 +655,8 @@ func literalInlineBlock(source []byte, node ast.Node, block Block) Block {
 }
 
 func mixedInline(source []byte, node ast.Node, block Block) Block {
-	visible := make([]byte, 0, block.End-block.Start)
+	var visible strings.Builder
+	visible.Grow(block.End - block.Start)
 	var parts []inlinePart
 	var collect func(ast.Node) bool
 	collect = func(current ast.Node) bool {
@@ -665,18 +666,18 @@ func mixedInline(source []byte, node ast.Node, block Block) Block {
 			if typed.IsRaw() || typed.SoftLineBreak() || typed.HardLineBreak() || segment.Padding != 0 || segment.Start < block.Start || segment.Stop > block.End || segment.Start >= segment.Stop || bytes.ContainsAny(source[segment.Start:segment.Stop], "\\&\r\n") {
 				return false
 			}
-			start := len(visible)
-			visible = append(visible, source[segment.Start:segment.Stop]...)
-			parts = append(parts, inlinePart{visibleStart: start, visibleEnd: len(visible), sourceStart: segment.Start, sourceEnd: segment.Stop})
+			start := visible.Len()
+			visible.Write(source[segment.Start:segment.Stop])
+			parts = append(parts, inlinePart{visibleStart: start, visibleEnd: visible.Len(), sourceStart: segment.Start, sourceEnd: segment.Stop})
 			return true
 		case *mathrender.Inline:
 			segment := typed.Range
 			if segment.Start < block.Start || segment.Stop > block.End {
 				return false
 			}
-			start := len(visible)
-			visible = append(visible, segment.Value(source)...)
-			parts = append(parts, inlinePart{visibleStart: start, visibleEnd: len(visible), sourceStart: segment.Start, sourceEnd: segment.Stop})
+			start := visible.Len()
+			visible.Write(segment.Value(source))
+			parts = append(parts, inlinePart{visibleStart: start, visibleEnd: visible.Len(), sourceStart: segment.Start, sourceEnd: segment.Stop})
 			return true
 		case *extast.TaskCheckBox:
 			return block.Task
@@ -689,9 +690,9 @@ func mixedInline(source []byte, node ast.Node, block Block) Block {
 			if in.Kind == "" || in.Span != in.Content || in.Span.Start < block.Start || in.Span.End > block.End {
 				return false
 			}
-			start := len(visible)
-			visible = append(visible, source[in.Span.Start:in.Span.End]...)
-			parts = append(parts, inlinePart{visibleStart: start, visibleEnd: len(visible), sourceStart: in.Span.Start, sourceEnd: in.Span.End})
+			start := visible.Len()
+			visible.Write(source[in.Span.Start:in.Span.End])
+			parts = append(parts, inlinePart{visibleStart: start, visibleEnd: visible.Len(), sourceStart: in.Span.Start, sourceEnd: in.Span.End})
 			return true
 		case *ast.Link:
 		case *ast.CodeSpan:
@@ -699,9 +700,9 @@ func mixedInline(source []byte, node ast.Node, block Block) Block {
 				return false
 			}
 			segment := typed.FirstChild().(*ast.Text).Segment
-			start := len(visible)
-			visible = append(visible, source[segment.Start:segment.Stop]...)
-			parts = append(parts, inlinePart{visibleStart: start, visibleEnd: len(visible), sourceStart: segment.Start, sourceEnd: segment.Stop})
+			start := visible.Len()
+			visible.Write(source[segment.Start:segment.Stop])
+			parts = append(parts, inlinePart{visibleStart: start, visibleEnd: visible.Len(), sourceStart: segment.Start, sourceEnd: segment.Stop})
 			return true
 		case *extast.Strikethrough, *markdownsyntax.Inline:
 		default:
@@ -724,10 +725,10 @@ func mixedInline(source []byte, node ast.Node, block Block) Block {
 			_, parts[first].link = child.(*ast.Link)
 		}
 	}
-	if len(parts) == 0 || len(visible) == 0 {
+	if len(parts) == 0 || visible.Len() == 0 {
 		return block
 	}
-	block.Visible, block.Editable, block.styled, block.parts = string(visible), true, true, parts
+	block.Visible, block.Editable, block.styled, block.parts = visible.String(), true, true, parts
 	block.trailingLink = parts[len(parts)-1].link
 	return block
 }

@@ -74,7 +74,7 @@ for language in zh-Hans zh-Hant en ja ko; do
     mkdir -p "$app/Contents/Resources/$language.lproj"
 done
 
-font_license="$root/internal/exportpdf/font/OFL.txt"
+font_license="$root/internal/bundledfont/font/OFL.txt"
 GOOS= GOARCH= go -C "$root" run ./scripts/document-icon.go "$app/Contents/Resources/MarkdownDocument.icns"
 install -m 0644 "$font_license" "$app/Contents/Resources/PDF-Font-OFL.txt"
 cmp -s "$font_license" "$app/Contents/Resources/PDF-Font-OFL.txt"

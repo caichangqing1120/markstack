@@ -98,7 +98,7 @@ test('acceptance identity includes product assets and licenses', () => {
   for (const filename of ['go.mod', 'go.sum', 'viva.toml']) {
     assert.ok(metadata[1].trim().split(/\s+/).includes(filename), filename);
   }
-  for (const filename of ['assets/markstack-icon.png', 'assets/lucide/LICENSE', 'internal/exportpdf/font/OFL.txt', 'internal/exportpdf/font/NotoSansSC-Regular.ttf.gz']) {
+  for (const filename of ['assets/markstack-icon.png', 'assets/lucide/LICENSE', 'internal/bundledfont/font/OFL.txt', 'internal/bundledfont/font/NotoSansSC-Regular.ttf.gz']) {
     assert.ok(fs.existsSync(path.join(root, filename)), filename);
     assert.ok(inventory[1].trim().split(/\s+/).some(directory => filename.startsWith(`${directory}/`)), filename);
   }

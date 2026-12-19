@@ -1,7 +1,7 @@
 package vectorrender_test
 
 import (
-	"markstack/internal/exportpdf"
+	"markstack/internal/bundledfont"
 	"markstack/internal/vectorrender"
 	"sync"
 	"testing"
@@ -12,8 +12,8 @@ func TestConcurrentFallbackUsersWaitForFirstFont(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
-	vectorrender.SetFallbackFontLoader(func() ([]byte, error) { close(started); <-release; return exportpdf.BundledFont() })
-	defer vectorrender.SetFallbackFontLoader(exportpdf.BundledFont)
+	vectorrender.SetFallbackFontLoader(func() ([]byte, error) { close(started); <-release; return bundledfont.Load() })
+	defer vectorrender.SetFallbackFontLoader(bundledfont.Load)
 	first, second := make(chan float64, 1), make(chan float64, 1)
 	go func() { first <- vectorrender.MeasureTextWidth("iiii 中文", 14) }()
 	<-started

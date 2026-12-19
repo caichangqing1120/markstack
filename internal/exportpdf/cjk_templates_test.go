@@ -65,7 +65,7 @@ func TestPDFInlineFlowKinsokuAndCJKMicroSpacing(t *testing.T) {
 		t.Fatal(err)
 	}
 	pdf := fpdf.New("P", "mm", "A4", "")
-	pdf.AddUTF8FontFromBytes("Unicode", "", font)
+	pdf.AddUTF8FontFromBytes("Unicode", "", bytes.Clone(font))
 	pdf.SetFont("Unicode", "", 11)
 	pdf.AddPage()
 

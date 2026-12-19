@@ -3,6 +3,7 @@ package exporthtml
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"strings"
 
 	htmlnode "golang.org/x/net/html"
@@ -199,6 +200,13 @@ func collectNodePlainText(node *htmlnode.Node, out *strings.Builder) {
 }
 
 func applyClipboardInlineStyles(node *htmlnode.Node, theme ClipboardTheme, insidePre bool) {
+	if !insidePre {
+		wrapWideClipboardTables(node)
+	}
+	applyClipboardInlineStylesRec(node, theme, insidePre)
+}
+
+func applyClipboardInlineStylesRec(node *htmlnode.Node, theme ClipboardTheme, insidePre bool) {
 	if node == nil || node.Type != htmlnode.ElementNode {
 		return
 	}
@@ -210,8 +218,129 @@ func applyClipboardInlineStyles(node *htmlnode.Node, theme ClipboardTheme, insid
 	}
 	nextPre := insidePre || node.DataAtom == atom.Pre
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		applyClipboardInlineStyles(child, theme, nextPre)
+		applyClipboardInlineStylesRec(child, theme, nextPre)
 	}
+}
+
+const wideTableWrapperStyle = "overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 0 12px;"
+
+func isTableScrollWrapper(node *htmlnode.Node) bool {
+	if node == nil || node.Type != htmlnode.ElementNode || node.DataAtom != atom.Section {
+		return false
+	}
+	return strings.Contains(attribute(node, "style"), "overflow-x:auto")
+}
+
+func isInsideWrappedWideTable(node *htmlnode.Node) bool {
+	for cur := node.Parent; cur != nil; cur = cur.Parent {
+		if cur.Type == htmlnode.ElementNode && cur.DataAtom == atom.Table {
+			return isTableScrollWrapper(cur.Parent)
+		}
+	}
+	return false
+}
+
+func measureClipboardTable(table *htmlnode.Node) (cols int, totalDisplayWidth int) {
+	var colWidths []int
+	var walk func(*htmlnode.Node)
+	walk = func(n *htmlnode.Node) {
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if c.Type != htmlnode.ElementNode {
+				continue
+			}
+			if c.DataAtom == atom.Table {
+				continue
+			}
+			if c.DataAtom == atom.Tr {
+				idx := 0
+				for cell := c.FirstChild; cell != nil; cell = cell.NextSibling {
+					if cell.Type == htmlnode.ElementNode && (cell.DataAtom == atom.Th || cell.DataAtom == atom.Td) {
+						var text strings.Builder
+						collectNodePlainText(cell, &text)
+						w := estimateTableCellWidth(strings.TrimSpace(text.String()))
+						if idx >= len(colWidths) {
+							colWidths = append(colWidths, w)
+						} else if w > colWidths[idx] {
+							colWidths[idx] = w
+						}
+						idx++
+					}
+				}
+				if idx > cols {
+					cols = idx
+				}
+				continue
+			}
+			walk(c)
+		}
+	}
+	walk(table)
+	for _, w := range colWidths {
+		totalDisplayWidth += w
+	}
+	return cols, totalDisplayWidth
+}
+
+func estimateTableCellWidth(s string) int {
+	width := 0
+	for _, r := range s {
+		if r > 0x7f {
+			width += 2
+		} else {
+			width++
+		}
+	}
+	return width
+}
+
+func isWideClipboardTable(table *htmlnode.Node) bool {
+	cols, totalWidth := measureClipboardTable(table)
+	return cols >= 4 || totalWidth >= 48
+}
+
+func wideTableMinWidthPx(table *htmlnode.Node) int {
+	cols, totalWidth := measureClipboardTable(table)
+	minPx := max(560, cols*130)
+	if est := totalWidth * 9; est > minPx {
+		minPx = est
+	}
+	return min(minPx, 1400)
+}
+
+// wrapWideClipboardTables idempotently wraps wide <table> elements inside a
+// horizontal-scroll <section> container for WeChat and generic clipboard output.
+func wrapWideClipboardTables(root *htmlnode.Node) {
+	if root == nil {
+		return
+	}
+	var walk func(*htmlnode.Node)
+	walk = func(node *htmlnode.Node) {
+		for child := node.FirstChild; child != nil; {
+			next := child.NextSibling
+			if child.Type == htmlnode.ElementNode {
+				if child.DataAtom == atom.Table {
+					if isWideClipboardTable(child) && !isTableScrollWrapper(node) {
+						wrapper := &htmlnode.Node{
+							Type:     htmlnode.ElementNode,
+							DataAtom: atom.Section,
+							Data:     "section",
+							Attr:     []htmlnode.Attribute{{Key: "style", Val: wideTableWrapperStyle}},
+						}
+						node.InsertBefore(wrapper, child)
+						node.RemoveChild(child)
+						wrapper.AppendChild(child)
+					}
+					child = next
+					continue
+				}
+				if child.Data != "svg" {
+					walk(child)
+				}
+			}
+			child = next
+		}
+	}
+	walk(root)
 }
 
 func clipboardNodeStyle(node *htmlnode.Node, theme ClipboardTheme, insidePre bool) string {
@@ -229,7 +358,7 @@ func clipboardNodeStyle(node *htmlnode.Node, theme ClipboardTheme, insidePre boo
 	quoteBorder := "#d0d7de"
 	quoteColor := "#57606a"
 	headingAccent := ""
-	preStyle := "margin:0 0 12px;padding:12px 14px;background:#f6f8fa;border:1px solid #e5e7eb;border-radius:6px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;color:#1f2329;"
+	preStyle := "margin:0 0 12px;padding:12px 14px;background:#f6f8fa;border:1px solid #e5e7eb;border-radius:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;white-space:pre;word-wrap:normal;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;color:#1f2329;"
 	thBg := "#f6f8fa"
 
 	switch theme {
@@ -245,7 +374,7 @@ func clipboardNodeStyle(node *htmlnode.Node, theme ClipboardTheme, insidePre boo
 		thBg = "#fef2f2"
 	case ClipboardThemeDarkCode:
 		accent = "#2563eb"
-		preStyle = "margin:0 0 12px;padding:14px 16px;background:#0d1117;border:1px solid #30363d;border-radius:8px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.55;color:#e6edf3;"
+		preStyle = "margin:0 0 12px;padding:14px 16px;background:#0d1117;border:1px solid #30363d;border-radius:8px;overflow-x:auto;-webkit-overflow-scrolling:touch;white-space:pre;word-wrap:normal;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.55;color:#e6edf3;"
 	}
 
 	var extra string
@@ -293,17 +422,24 @@ func clipboardNodeStyle(node *htmlnode.Node, theme ClipboardTheme, insidePre boo
 		return preStyle
 	case atom.Code:
 		if insidePre {
-			return "background:transparent;padding:0;font-family:inherit;font-size:inherit;color:inherit;"
+			return "background:transparent;padding:0;white-space:pre;word-wrap:normal;overflow-x:auto;-webkit-overflow-scrolling:touch;font-family:inherit;font-size:inherit;color:inherit;"
 		}
 		return "background:#f3f4f6;padding:2px 5px;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:0.9em;color:#1f2329;"
 	case atom.Table:
+		if isTableScrollWrapper(node.Parent) {
+			return fmt.Sprintf("border-collapse:collapse;margin:0;width:100%%;min-width:%dpx;font-size:14px;", wideTableMinWidthPx(node))
+		}
 		return "border-collapse:collapse;margin:0 0 12px;width:100%;font-size:14px;"
 	case atom.Th:
 		align := "text-align:left;"
 		if strings.Contains(attribute(node, "style"), "text-align:") {
 			align = ""
 		}
-		return "border:1px solid #d0d7de;padding:6px 10px;background:" + thBg + ";font-weight:600;" + align
+		wrap := ""
+		if isInsideWrappedWideTable(node) {
+			wrap = "white-space:nowrap;"
+		}
+		return "border:1px solid #d0d7de;padding:6px 10px;background:" + thBg + ";font-weight:600;" + wrap + align
 	case atom.Td:
 		return "border:1px solid #d0d7de;padding:6px 10px;"
 	case atom.A:

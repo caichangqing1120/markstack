@@ -1,6 +1,7 @@
 package exportpdf
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -403,7 +404,7 @@ func validPDFTrueTypeFont(font []byte) bool {
 	}
 	probe := fpdf.New("P", "mm", "A4", "")
 	err := callPDF("PDF 衬线字体校验失败", func() error {
-		probe.AddUTF8FontFromBytes("SerifBody", "", font)
+		probe.AddUTF8FontFromBytes("SerifBody", "", bytes.Clone(font))
 		return probe.Error()
 	})
 	return err == nil

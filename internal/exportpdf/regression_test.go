@@ -227,7 +227,7 @@ func TestPDFPunctOpenShiftDirectionWrapMeasurementAndNonCJKBreak(t *testing.T) {
 	// Verify punctDeltas participates in wrap measurement (ModeAll fits tighter than ModeOff).
 	makeLines := func(mode string, text string, limit float64) []string {
 		pdf := fpdf.New("P", "mm", "A4", "")
-		pdf.AddUTF8FontFromBytes("Unicode", "", font)
+		pdf.AddUTF8FontFromBytes("Unicode", "", bytes.Clone(font))
 		pdf.SetFont("Unicode", "", 11)
 		pdf.AddPage()
 		printer := &pageRenderer{
@@ -262,7 +262,7 @@ func TestPDFPunctOpenShiftDirectionWrapMeasurementAndNonCJKBreak(t *testing.T) {
 
 	// Verify non-CJK -> CJK boundary records a break opportunity ("foo hello" / "中").
 	pdf := fpdf.New("P", "mm", "A4", "")
-	pdf.AddUTF8FontFromBytes("Unicode", "", font)
+	pdf.AddUTF8FontFromBytes("Unicode", "", bytes.Clone(font))
 	pdf.SetFont("Unicode", "", 11)
 	pdf.AddPage()
 	limit := pdf.GetStringWidth("foo hello") + 0.5

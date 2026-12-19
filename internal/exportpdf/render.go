@@ -353,9 +353,13 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		pdf.SetAuthor(encodePDFUTF16BE(options.Template.Author), false)
 	}
 	if err := callPDF("PDF TrueType 字体载入失败", func() error {
-		pdf.AddUTF8FontFromBytes("Unicode", "", font)
+		// fpdf v0.9.0's utf8FontFile.getMetrics appends onto a sub-slice of the
+		// input font buffer when gid >= metricCount, which mutates the backing
+		// array in place. Clone at the fpdf boundary so shared read-only font
+		// caches (bundledfont.Load / SystemSerifFont) remain immutable and race-free.
+		pdf.AddUTF8FontFromBytes("Unicode", "", bytes.Clone(font))
 		if useSerif {
-			pdf.AddUTF8FontFromBytes("SerifBody", "", options.SerifFont)
+			pdf.AddUTF8FontFromBytes("SerifBody", "", bytes.Clone(options.SerifFont))
 		}
 		printer.ensureFont(printer.bodyFontName(), printer.bodySize)
 		return pdf.Error()

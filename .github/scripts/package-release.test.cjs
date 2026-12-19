@@ -15,7 +15,7 @@ function fixture(t) {
   const output = path.join(temporary, 'output with spaces');
   for (const directory of [root, bin, output]) fs.mkdirSync(directory, { recursive: true });
   for (const file of ['viva.toml', 'assets/markstack-icon.png', 'THIRD-PARTY-NOTICES.txt',
-    'internal/exportpdf/font/OFL.txt', 'assets/fonts/OFL.txt', 'assets/fonts/OpenSans-OFL.txt', 'assets/lucide/LICENSE', 'assets/markverse-icons/LICENSE', 'internal/i18n/LICENSE.markverse',
+    'internal/bundledfont/font/OFL.txt', 'assets/fonts/OFL.txt', 'assets/fonts/OpenSans-OFL.txt', 'assets/lucide/LICENSE', 'assets/markverse-icons/LICENSE', 'internal/i18n/LICENSE.markverse',
     ...fs.readdirSync(path.join(repository, 'assets/third-party')).map(name => `assets/third-party/${name}`),
     'scripts/build-release-package.sh', 'scripts/release-tag.sh', 'scripts/patch-macos-bundle.sh',
     'scripts/build-macos-dmg.sh', 'scripts/package-windows.sh', 'scripts/patch-windows-program.go', 'scripts/build-update-feed.sh']) {

@@ -99,7 +99,15 @@ func ParseTechnicalSpans(source []byte, allowMetadata bool) []TechnicalSpan {
 
 func projectionReader(source []byte) (text.Reader, markdownsyntax.FrontMatter, bool) {
 	reader := text.NewReader(source)
-	metadata, hasMetadata := markdownsyntax.Metadata(string(source))
+	var metadata markdownsyntax.FrontMatter
+	var hasMetadata bool
+	trimmed := source
+	if bytes.HasPrefix(trimmed, []byte("\xef\xbb\xbf")) {
+		trimmed = trimmed[3:]
+	}
+	if bytes.HasPrefix(trimmed, []byte("---")) {
+		metadata, hasMetadata = markdownsyntax.Metadata(string(source))
+	}
 	if hasMetadata {
 		reader.Advance(metadata.End)
 	} else if bytes.HasPrefix(source, []byte("\xef\xbb\xbf")) {

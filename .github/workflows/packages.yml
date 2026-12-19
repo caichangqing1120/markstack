@@ -116,7 +116,7 @@ jobs:
           installers=(build/*windows-amd64-setup.exe)
           [[ ${#bundles[@]} == 1 && -s ${bundles[0]} && ${#installers[@]} == 1 && -s ${installers[0]} ]]
           unzip -t "${bundles[0]}"
-          unzip -p "${bundles[0]}" '*PDF-Font-OFL.txt' | cmp - internal/exportpdf/font/OFL.txt
+          unzip -p "${bundles[0]}" '*PDF-Font-OFL.txt' | cmp - internal/bundledfont/font/OFL.txt
           unzip -p "${bundles[0]}" '*Code-Font-OFL.txt' | cmp - assets/fonts/OFL.txt
           unzip -p "${bundles[0]}" '*OpenSans-OFL.txt' | cmp - assets/fonts/OpenSans-OFL.txt
           unzip -p "${bundles[0]}" '*Lucide-LICENSE.txt' | cmp - assets/lucide/LICENSE

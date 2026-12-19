@@ -17,9 +17,9 @@ import (
 	htmlnode "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
+	"markstack/internal/bundledfont"
 	"markstack/internal/codehighlight"
 	"markstack/internal/exporthtml"
-	"markstack/internal/exportpdf"
 	"markstack/internal/imagecodec"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/markdownsyntax"
@@ -27,7 +27,7 @@ import (
 )
 
 func init() {
-	vectorrender.SetFallbackFontLoader(exportpdf.BundledFont)
+	vectorrender.SetFallbackFontLoader(bundledfont.Load)
 }
 
 var (

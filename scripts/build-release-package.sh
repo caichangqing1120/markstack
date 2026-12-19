@@ -186,7 +186,7 @@ case $target in
         if [[ $channel == beta || -z ${WINDOWS_CERTIFICATE:-} ]]; then windows_signing=(--no-sign); fi
         go tool viva sign --target windows --program "$program" "${windows_signing[@]}"
         "${package[@]}" --format nsis,zip --out "$out" \
-            --file "$root/internal/exportpdf/font/OFL.txt=PDF-Font-OFL.txt" \
+            --file "$root/internal/bundledfont/font/OFL.txt=PDF-Font-OFL.txt" \
             --file "$root/assets/fonts/OFL.txt=Code-Font-OFL.txt" \
             --file "$root/assets/fonts/OpenSans-OFL.txt=OpenSans-OFL.txt" \
             --file "$root/assets/lucide/LICENSE=Lucide-LICENSE.txt" \

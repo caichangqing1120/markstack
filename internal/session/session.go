@@ -493,7 +493,11 @@ func (session *Session) Manifest() SessionManifest {
 		if document.Path == "" && !document.Dirty() {
 			continue
 		}
-		caret := max(0, min(document.Editor.Caret(), utf8.RuneCountInString(document.Editor.CommittedString())))
+		committedRunes := document.Editor.RuneCount()
+		if document.Composing() {
+			committedRunes = utf8.RuneCountInString(document.Editor.CommittedString())
+		}
+		caret := max(0, min(document.Editor.Caret(), committedRunes))
 		manifest.Tabs = append(manifest.Tabs, SessionTab{ID: document.ID, Path: document.Path, Caret: caret, Dirty: document.Dirty(), Encoding: document.Encoding(), EncodingExplicit: document.EncodingExplicit()})
 		if session.Current() == document {
 			manifest.ActiveID = document.ID

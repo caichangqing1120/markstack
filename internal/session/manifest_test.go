@@ -9,6 +9,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"github.com/vivaui/viva/text"
 )
 
 func TestSessionStoreRoundTripKeepsOnlyPrivateTabMetadata(t *testing.T) {
@@ -200,4 +203,116 @@ func TestSessionStoreRefusesWidePermissionManifest(t *testing.T) {
 	if after, err := os.ReadFile(store.Path); err != nil || !bytes.Equal(after, before) {
 		t.Fatalf("permissive manifest changed: %q, %v", after, err)
 	}
+}
+
+func TestH30ManifestCaretClampMatchesReference(t *testing.T) {
+	refCaret := func(doc *Document) int {
+		return max(0, min(doc.Editor.Caret(), utf8.RuneCountInString(doc.Editor.CommittedString())))
+	}
+	assertManifestMatches := func(t *testing.T, label string, s *Session) {
+		t.Helper()
+		m := s.Manifest()
+		gotByID := make(map[int]SessionTab, len(m.Tabs))
+		for _, tab := range m.Tabs {
+			gotByID[tab.ID] = tab
+		}
+		for _, doc := range s.Tabs {
+			if doc.Path == "" && !doc.Dirty() {
+				continue
+			}
+			tab, ok := gotByID[doc.ID]
+			if !ok {
+				t.Fatalf("%s: missing tab %d (%q) in manifest", label, doc.ID, doc.Path)
+			}
+			want := refCaret(doc)
+			if tab.Caret != want {
+				t.Fatalf("%s: tab %d composing=%v caret=%d, want %d (editorCaret=%d runeCount=%d committedRunes=%d)",
+					label, doc.ID, doc.Composing(), tab.Caret, want,
+					doc.Editor.Caret(), doc.Editor.RuneCount(), utf8.RuneCountInString(doc.Editor.CommittedString()))
+			}
+		}
+	}
+
+	dir := t.TempDir()
+	emptyPath := filepath.Join(dir, "empty.md")
+	lfPath := filepath.Join(dir, "lf.md")
+	bomCRLFPath := filepath.Join(dir, "bom_crlf.md")
+
+	if err := os.WriteFile(emptyPath, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lfPath, []byte("# 标题\n\n中文与😀混合段落\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bomCRLF := append([]byte{0xef, 0xbb, 0xbf}, []byte("第一行\r\n第二行\r\n")...)
+	if err := os.WriteFile(bomCRLFPath, bomCRLF, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New()
+	emptyDoc, err := s.Open(emptyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lfDoc, err := s.Open(lfPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crlfDoc, err := s.Open(bomCRLFPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !crlfDoc.HasBOM() || crlfDoc.Newline() != "\r\n" {
+		t.Fatalf("expected BOM+CRLF doc, got bom=%v newline=%q", crlfDoc.HasBOM(), crlfDoc.Newline())
+	}
+
+	// Normal non-composing carets: empty, start, middle, end.
+	emptyDoc.Editor.MoveTo(0, false)
+	lfDoc.Editor.MoveTo(5, false)
+	crlfDoc.Editor.MoveTo(crlfDoc.Editor.RuneCount(), false)
+	assertManifestMatches(t, "initial", s)
+
+	// Edit + Undo + Redo on BOM+CRLF and LF docs.
+	lfDoc.Editor.Insert("新增内容")
+	lfDoc.Editor.BreakUndoGroup()
+	lfDoc.Editor.Insert("第二段")
+	assertManifestMatches(t, "after-insert", s)
+	if !lfDoc.Editor.Undo() {
+		t.Fatal("expected Undo to succeed")
+	}
+	assertManifestMatches(t, "after-undo", s)
+	if !lfDoc.Editor.Redo() {
+		t.Fatal("expected Redo to succeed")
+	}
+	assertManifestMatches(t, "after-redo", s)
+
+	// Active IME composition at end of document pushes Editor.Caret() past committed runes.
+	committedBefore := utf8.RuneCountInString(crlfDoc.Editor.CommittedString())
+	crlfDoc.Editor.MoveTo(committedBefore, false)
+	crlfDoc.Editor.SetMarkedText("nihao拼音", text.Range{Start: 7, End: 7})
+	if !crlfDoc.Composing() {
+		t.Fatal("expected crlfDoc to be composing")
+	}
+	if crlfDoc.Editor.Caret() <= committedBefore {
+		t.Fatalf("expected composing caret (%d) > committed runes (%d)", crlfDoc.Editor.Caret(), committedBefore)
+	}
+	assertManifestMatches(t, "during-composition", s)
+
+	// Immediately after CancelComposition, non-composing O(1) RuneCount path must match reference.
+	if !crlfDoc.Editor.CancelComposition() {
+		t.Fatal("expected CancelComposition to return true")
+	}
+	if crlfDoc.Composing() {
+		t.Fatal("expected !Composing() after CancelComposition")
+	}
+	assertManifestMatches(t, "after-cancel-composition", s)
+
+	// Active composition followed by commit (Unmark) must also match reference.
+	crlfDoc.Editor.SetMarkedText("你好", text.Range{Start: 2, End: 2})
+	assertManifestMatches(t, "second-composition", s)
+	crlfDoc.Editor.Unmark()
+	if crlfDoc.Composing() {
+		t.Fatal("expected !Composing() after Unmark")
+	}
+	assertManifestMatches(t, "after-unmark-commit", s)
 }

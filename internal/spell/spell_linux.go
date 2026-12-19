@@ -130,16 +130,6 @@ func (c *linuxHunspellChecker) Suggest(word, _ string) []string {
 	return out
 }
 
-func cStringToGo(p *byte) string {
-	raw := unsafe.Slice(p, 128)
-	for i, b := range raw {
-		if b == 0 {
-			return string(raw[:i])
-		}
-	}
-	return string(raw)
-}
-
 func (c *linuxHunspellChecker) Learn(word string) error {
 	if word != "" && c.handle != 0 {
 		c.mu.Lock()

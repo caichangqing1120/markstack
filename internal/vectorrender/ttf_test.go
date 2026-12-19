@@ -6,12 +6,12 @@ import (
 	"image/png"
 	"testing"
 
-	"markstack/internal/exportpdf"
+	"markstack/internal/bundledfont"
 	"markstack/internal/vectorrender"
 )
 
 func TestTTFFallbackRendersCrispCJKAndASCIIGlyphs(t *testing.T) {
-	vectorrender.SetFallbackFontLoader(exportpdf.BundledFont)
+	vectorrender.SetFallbackFontLoader(bundledfont.Load)
 
 	if w := vectorrender.MeasureTextWidth("用户下单 Start", 14); w <= 40 {
 		t.Fatalf("unexpected MeasureTextWidth: %v", w)

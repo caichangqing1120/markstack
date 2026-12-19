@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 
 const repository = path.resolve(__dirname, '../..');
-const noticeFiles = ['internal/exportpdf/font/OFL.txt', 'assets/fonts/OFL.txt', 'assets/fonts/OpenSans-OFL.txt', 'assets/lucide/LICENSE', 'assets/markverse-icons/LICENSE', 'internal/i18n/LICENSE.markverse',
+const noticeFiles = ['internal/bundledfont/font/OFL.txt', 'assets/fonts/OFL.txt', 'assets/fonts/OpenSans-OFL.txt', 'assets/lucide/LICENSE', 'assets/markverse-icons/LICENSE', 'internal/i18n/LICENSE.markverse',
   'assets/third-party/LICENSE.oksvg', 'assets/third-party/LICENSE.rasterx', 'assets/third-party/LICENSE.x-image', 'assets/third-party/LICENSE.math-outlines', 'assets/third-party/NOTICE'];
 const packageName = 'markstack_0.1.0_arm64.deb';
 const archiveName = 'markstack-0.1.0-linux-arm64.tar.gz';

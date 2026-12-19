@@ -180,7 +180,7 @@ bash scripts/package-windows.sh --no-sign amd64
 MarkStack is licensed under the **[Apache License 2.0](LICENSE)**.
 
 Third-party bundled assets and dependencies remain under their respective licenses:
-- **Noto Sans SC Regular** (bundled PDF CJK font): [SIL Open Font License 1.1](internal/exportpdf/font/OFL.txt)
+- **Noto Sans SC Regular** (bundled PDF CJK font): [SIL Open Font License 1.1](internal/bundledfont/font/OFL.txt)
 - Desktop fonts under the SIL Open Font License 1.1 include [JetBrains Mono](assets/fonts/OFL.txt) and [Open Sans](assets/fonts/OpenSans-OFL.txt).
 - **Lucide Icons**: [ISC License](assets/lucide/LICENSE)
 - **MarkVerse functional icons** (adapted) and **multilingual message references**: MIT notices for [icons](assets/markverse-icons/LICENSE) and [message catalogs](internal/i18n/LICENSE.markverse). See [third-party notices](THIRD-PARTY-NOTICES.txt).

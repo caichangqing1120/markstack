@@ -7,14 +7,14 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+	"markstack/internal/bundledfont"
 	"markstack/internal/codehighlight"
 	"markstack/internal/exporthtml"
-	"markstack/internal/exportpdf"
 	"markstack/internal/vectorrender"
 )
 
 func init() {
-	vectorrender.SetFallbackFontLoader(exportpdf.BundledFont)
+	vectorrender.SetFallbackFontLoader(bundledfont.Load)
 }
 
 func (doc *document) renderHighlightedCode(pre *html.Node, line *inlineWriter, format runFormat) bool {

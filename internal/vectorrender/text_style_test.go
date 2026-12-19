@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"markstack/internal/exportpdf"
+	"markstack/internal/bundledfont"
 	"markstack/internal/vectorrender"
 )
 
 func TestPNGTextConsumesBoldItalicAndMonospaceGlyphs(t *testing.T) {
-	vectorrender.SetFallbackFontLoader(exportpdf.BundledFont)
+	vectorrender.SetFallbackFontLoader(bundledfont.Load)
 	render := func(value string, bold, italic, mono bool) (image.Image, []byte) {
 		t.Helper()
 		scene := vectorrender.Scene{Width: 300, Height: 64, Ops: []vectorrender.Op{{Kind: vectorrender.Text, At: vectorrender.Point{X: 8, Y: 48}, Size: 40, Width: 280, Text: value, Bold: bold, Italic: italic, Mono: mono}}}

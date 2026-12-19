@@ -80,8 +80,10 @@ type diskWatch struct {
 	csvHasDelimiter bool
 }
 
-func (state *model) onReadOnlyTextEvent(event app.TextEvent) (app.TextState, error) {
-	editor := state.session.Current().Editor
+func applyReadOnlyTextEvent(editor *text.Editor, event app.TextEvent) app.TextState {
+	if editor == nil {
+		return app.TextState{}
+	}
 	if event.Kind == app.TextSetSelection {
 		event.Apply(editor)
 	} else if event.Kind == app.TextCommandEvent {
@@ -94,7 +96,11 @@ func (state *model) onReadOnlyTextEvent(event app.TextEvent) (app.TextState, err
 			event.Apply(editor)
 		}
 	}
-	return app.TextStateOf(editor), nil
+	return app.TextStateOf(editor)
+}
+
+func (state *model) onReadOnlyTextEvent(event app.TextEvent) (app.TextState, error) {
+	return applyReadOnlyTextEvent(state.session.Current().Editor, event), nil
 }
 
 func (state *model) syncDiskWatch() {

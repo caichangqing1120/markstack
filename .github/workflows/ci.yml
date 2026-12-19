@@ -209,6 +209,15 @@ jobs:
           export MARKSTACK_SETTINGS_PATH="$state/settings.json"
           export MARKSTACK_RECENT_PATH="$state/recent.json"
           go test -tags 'vivahead perfgate' ./cmd/markstack -run '^(TestPerfGateMatrix|TestRenderedIMEPerfGate)$' -count=1 -p=1 -timeout=10m
+      - name: Run rendered IME perf gate invariants under -race
+        run: |
+          state=$(mktemp -d)
+          trap 'rm -rf -- "$state"' EXIT
+          export MARKSTACK_RECOVERY_PATH="$state/recovery.json"
+          export MARKSTACK_SESSION_PATH="$state/session.json"
+          export MARKSTACK_SETTINGS_PATH="$state/settings.json"
+          export MARKSTACK_RECENT_PATH="$state/recent.json"
+          go test -race -tags 'vivahead perfgate' ./cmd/markstack -run '^TestRenderedIMEPerfGate$' -count=1 -timeout=10m
 
   linux-race:
     name: Linux vivahead race (${{ matrix.shard }}/6)

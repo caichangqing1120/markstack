@@ -499,11 +499,13 @@ func newConfig(state *model) app.Config {
 			}
 		case blockDrawerInputID:
 			if loc := state.sourceLocation; loc != nil && loc.editor != nil && loc.rect.Width > 0 {
-				if loc.properties == nil && loc.hasConflict(state) {
+				cur := state.session.Current()
+				readOnly := loc.properties == nil && (loc.hasConflict(state) || cur == nil || cur.ReadOnly())
+				if readOnly {
 					loc.input.Editor = nil
 					loc.input.State = app.TextStateOf(loc.editor)
 					loc.input.OnEvent = state.runtime.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
-						return app.TextStateOf(loc.editor), nil
+						return applyReadOnlyTextEvent(loc.editor, event), nil
 					})
 					return &loc.input
 				}
@@ -628,7 +630,7 @@ func (state *model) requestClose(allow func()) {
 	if loc := state.sourceLocation; loc != nil && !loc.dismissDrawer(state) {
 		return
 	}
-	state.flushCardDraft()
+	flushed := state.flushCardDraft()
 	state.media.closeMediaManager()
 	state.persistence.diskWatch.confirm = nil
 	state.media.imageInspector = imageInspectorState{}
@@ -688,6 +690,10 @@ func (state *model) requestClose(allow func()) {
 	}
 	state.persistence.quitDiscarded = false
 	if state.requestSessionQuit() {
+		if !flushed || state.hasCardDraft() || state.hasCommittedProjectionFor(state.session.Current()) {
+			state.invalidator.Invalidate()
+			return
+		}
 		state.workspaceSearch.cancelWorkspaceSearch()
 		allow()
 		return

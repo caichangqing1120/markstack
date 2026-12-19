@@ -1567,6 +1567,7 @@ type ellipsizeCacheKey struct {
 	face           gfx.FontFace
 	mono           bool
 	monoFace       gfx.MonoFace
+	direction      gfx.TextDirection
 	fontGeneration uint32
 	pixelScaleBits uint32
 	snapScaleBits  uint32
@@ -1693,6 +1694,7 @@ func ellipsizeStyle(canvas *gfx.Canvas, value string, width float32, style gfx.T
 			face:           style.Face,
 			mono:           style.Mono,
 			monoFace:       style.MonoFace,
+			direction:      style.Direction,
 			fontGeneration: canvas.FontGeneration(),
 			pixelScaleBits: math.Float32bits(canvas.PixelScale()),
 			snapScaleBits:  math.Float32bits(canvas.SnapScale()),

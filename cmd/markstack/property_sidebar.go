@@ -139,10 +139,10 @@ func (loc *sourceLocation) paintProperties(s *model, c *gfx.Canvas, pal colors, 
 	if s.sourceLocation == nil {
 		return
 	}
-	loc.paintInput(s, c, pal, ui.Rect{X: panel.X + 14, Y: panel.Y + 50, Width: w - 28, Height: panel.Height - 138}, loc.editor.String())
-	_, composing := loc.editor.Composition()
 	cur := s.session.Current()
 	conflict := !s.canFormatMarkdown() || cur.ID != loc.documentID || cur.Text() != loc.source
+	loc.paintInput(s, c, pal, ui.Rect{X: panel.X + 14, Y: panel.Y + 50, Width: w - 28, Height: panel.Height - 138}, loc.editor.String(), conflict || cur == nil || cur.ReadOnly())
+	_, composing := loc.editor.Composition()
 	if conflict {
 		loc.properties.warning = s.local("原文已更改，请先复制草稿", "Document changed. Copy your draft first.")
 	}

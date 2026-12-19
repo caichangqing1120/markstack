@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+	"weak"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -19,6 +20,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/keybindings"
+	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -165,6 +167,48 @@ func TestH19OrdinarySourceDrawerDraftProtectionAll8Entries(t *testing.T) {
 		if state.applyBlockSourceDrawer() {
 			t.Fatal("applyBlockSourceDrawer succeeded despite baseline conflict")
 		}
+		// Conflict state must be truly read-only: hit metadata marks ReadOnly=true,
+		// Driver.Type is refused with ErrNoTextInput, and direct TextInput mutation
+		// events cannot alter the draft while selection, Copy Draft, and Discard work.
+		clickID(t, driver, blockDrawerInputID)
+		foundDrawerHit := false
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.ID == blockDrawerInputID {
+				foundDrawerHit = true
+				if !hit.ReadOnly {
+					t.Fatal("conflict source drawer hit was not marked ReadOnly=true")
+				}
+				break
+			}
+		}
+		if !foundDrawerHit {
+			t.Fatal("conflict source drawer hit missing from snapshot")
+		}
+		if err := driver.Type("SHOULD_NOT_MUTATE"); err == nil {
+			t.Fatal("conflict read-only drawer accepted Driver.Type")
+		}
+		ti := newConfig(state).TextInput(app.TextInputContext{ID: blockDrawerInputID})
+		if ti == nil || ti.OnEvent == nil || ti.Editor != nil {
+			t.Fatalf("conflict TextInput not wired to read-only OnEvent handler: %+v", ti)
+		}
+		if _, err := ti.OnEvent(app.TextEvent{Kind: app.TextSetSelection, Selection: app.TextRange{Start: 0, End: 5}}); err != nil {
+			t.Fatal(err)
+		}
+		if gotSel := state.sourceLocation.editor.Selection(); gotSel != (text.Range{Start: 0, End: 5}) {
+			t.Fatalf("conflict read-only drawer blocked selection: got %+v, want {0 5}", gotSel)
+		}
+		for _, mut := range []app.TextEvent{
+			{Kind: app.TextInsert, Text: "SHOULD_NOT_MUTATE"},
+			{Kind: app.TextCommandEvent, Command: app.TextDeleteBackward},
+			{Kind: app.TextPaste, Text: "PASTED"},
+		} {
+			if _, err := ti.OnEvent(mut); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := state.sourceLocation.editor.CommittedString(); got != draftText {
+			t.Fatalf("conflict read-only drawer mutated draft: got %q, want %q", got, draftText)
+		}
 		clickID(t, driver, sourceLocationCopyDraftID)
 		if got := driver.Clipboard(); got != draftText {
 			t.Fatalf("Copy Draft copied %q, want %q", got, draftText)
@@ -174,6 +218,76 @@ func TestH19OrdinarySourceDrawerDraftProtectionAll8Entries(t *testing.T) {
 		if state.sourceLocation != nil {
 			t.Fatal("Discard button did not close conflict drawer")
 		}
+	})
+
+	t.Run("window close blocks uncommitted card, code block, table, and rich drafts", func(t *testing.T) {
+		// 1. Uncommitted code block draft on a clean saved document must never silently allow close.
+		t.Run("codeBlock", func(t *testing.T) {
+			state, driver := testDriver(t)
+			path := filepath.Join(t.TempDir(), "code.md")
+			if err := os.WriteFile(path, []byte("```go\nfmt.Println(1)\n```\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			state.openFile(path)
+			clickID(t, driver, renderedModeID)
+			state.activateCodeBlock(0)
+			if !state.codeBlock.active || state.codeBlock.input == nil {
+				t.Fatal("expected active code block editor")
+			}
+			// Inject an uncommitted fence-breaking draft that syncCodeBlock rejects.
+			state.codeBlock.input.Insert("\n```")
+			if !state.hasCardDraft() {
+				t.Fatal("expected uncommitted code block draft")
+			}
+			allowed := false
+			state.requestClose(func() { allowed = true })
+			if allowed {
+				t.Fatal("requestClose silently allowed close with uncommitted code block draft")
+			}
+			if state.session.Pending() == nil {
+				t.Fatal("expected pending quit confirmation for uncommitted code block draft")
+			}
+		})
+
+		// 2. Uncommitted rich card/paragraph draft must never silently allow close.
+		t.Run("richProjection", func(t *testing.T) {
+			state, driver := testDriver(t)
+			path := filepath.Join(t.TempDir(), "card.md")
+			if err := os.WriteFile(path, []byte("Alpha body\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			state.openFile(path)
+			clickID(t, driver, renderedModeID)
+			state.activateRendered(0)
+			if !state.rich.active || state.rich.input == nil {
+				t.Fatal("expected active rich editor")
+			}
+			state.rich.input.Insert(" unsaved")
+			allowed := false
+			state.requestClose(func() { allowed = true })
+			if allowed {
+				t.Fatal("requestClose silently allowed close with uncommitted rich draft")
+			}
+			if state.session.Pending() == nil {
+				t.Fatal("expected pending quit confirmation for uncommitted rich draft")
+			}
+		})
+
+		// 3. Uncommitted rejected table draft must never silently allow close and must prompt.
+		t.Run("tableDraft", func(t *testing.T) {
+			state, driver, _, _ := rejectedTableDraft(t)
+			allowed := false
+			state.requestClose(func() { allowed = true })
+			if err := driver.Paint(); err != nil {
+				t.Fatal(err)
+			}
+			if allowed {
+				t.Fatal("requestClose silently allowed close with rejected table draft")
+			}
+			if p := state.session.Pending(); p == nil || p.Action != session.Quit {
+				t.Fatalf("expected pending Quit confirmation for rejected table draft, got %+v", p)
+			}
+		})
 	})
 
 	t.Run("Primary+Enter applies draft once and IME composition blocks dismissal", func(t *testing.T) {
@@ -844,11 +958,36 @@ func TestH29EllipsizeStyleSelectedWordCountAndDocInfoCardCache(t *testing.T) {
 			t.Fatalf("non-monotonic proportional fallback got %q, want %q", gotNM, wantNM)
 		}
 
-		// Cache key excludes Direction (same width result regardless of Direction) and respects width/style.
-		k1 := ellipsizeStyle(&canvas, "中文混排测试标题", 48, gfx.TextStyle{Size: 13, Direction: gfx.DirectionAuto})
-		k2 := ellipsizeStyle(&canvas, "中文混排测试标题", 48, gfx.TextStyle{Size: 13, Direction: gfx.TextDirection(2)})
-		if k1 != k2 || math.IsNaN(float64(len(k1))) {
-			t.Fatalf("Direction affected ellipsizeStyle result: %q vs %q", k1, k2)
+		// Cache key includes Direction (isolating Auto / LTR / RTL entries in two-gen cache).
+		baseStyle := gfx.TextStyle{Size: 13, Direction: gfx.DirectionLTR}
+		ellipsisW := canvas.TextWidthStyle("…", baseStyle)
+		keyLTR := ellipsizeCacheKey{
+			canvas:         weak.Make(&canvas),
+			value:          "direction-cache-isolation-probe",
+			widthBits:      math.Float32bits(48),
+			sizeBits:       math.Float32bits(baseStyle.Size),
+			weightBits:     math.Float32bits(baseStyle.Weight),
+			italic:         baseStyle.Italic,
+			face:           baseStyle.Face,
+			mono:           baseStyle.Mono,
+			monoFace:       baseStyle.MonoFace,
+			direction:      gfx.DirectionLTR,
+			fontGeneration: canvas.FontGeneration(),
+			pixelScaleBits: math.Float32bits(canvas.PixelScale()),
+			snapScaleBits:  math.Float32bits(canvas.SnapScale()),
+			ellipsisWBits:  math.Float32bits(ellipsisW),
+		}
+		keyRTL := keyLTR
+		keyRTL.direction = gfx.DirectionRTL
+		if keyLTR == keyRTL {
+			t.Fatal("ellipsizeCacheKey did not distinguish DirectionLTR vs DirectionRTL")
+		}
+		ellipsizeCache.put(keyLTR, "SENTINEL_LTR")
+		if gotRTL := ellipsizeStyle(&canvas, "direction-cache-isolation-probe", 48, gfx.TextStyle{Size: 13, Direction: gfx.DirectionRTL}); gotRTL == "SENTINEL_LTR" {
+			t.Fatal("DirectionRTL reused DirectionLTR ellipsize cache entry")
+		}
+		if gotAuto := ellipsizeStyle(&canvas, "direction-cache-isolation-probe", 48, gfx.TextStyle{Size: 13, Direction: gfx.DirectionAuto}); gotAuto == "SENTINEL_LTR" {
+			t.Fatal("DirectionAuto reused DirectionLTR ellipsize cache entry")
 		}
 	})
 
@@ -942,6 +1081,44 @@ func TestH29EllipsizeStyleSelectedWordCountAndDocInfoCardCache(t *testing.T) {
 			}
 		}); allocs != 0 {
 			t.Fatalf("selected allocated %v, want 0", allocs)
+		}
+
+		// Real rendered-mode state.selection.active branch must use full-word intersection
+		// via sourceSelection rather than re-tokenizing state.selection.visible.
+		state, driver := testDriver(t)
+		doc := state.session.Current()
+		renderedCases := []struct {
+			name   string
+			source string
+			start  int
+			end    int
+			want   int
+		}{
+			{"rendered can[']t", "can't\n\nnext\n", 3, 4, 1},
+			{"rendered l[’]amour", "l’amour\n\nnext\n", 1, 1 + len("’"), 1},
+			{"rendered e[combining acute]", "e\u0301\n\nnext\n", 1, len("e\u0301"), 1},
+			{"rendered partial cross-word", "hello world\n\nnext\n", 3, 9, 2},
+		}
+		for _, tc := range renderedCases {
+			doc.Replace(tc.source)
+			state.mode = renderedMode
+			if err := driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
+			state.selection = renderedSelection{
+				active:          true,
+				documentID:      doc.ID,
+				source:          tc.source,
+				sourceSelection: markdownedit.TextSelection(tc.start, tc.end),
+				visible:         tc.source[tc.start:tc.end],
+			}
+			state.stats.updateSummary(tc.source)
+			if got := state.selectedWordCount(&state.stats); got != tc.want {
+				t.Fatalf("%s: selectedWordCount(rendered active selection) = %d, want %d (visible=%q)", tc.name, got, tc.want, state.selection.visible)
+			}
+			if label := state.statisticsLabel(); !strings.Contains(label, "选中 1 /") && tc.want == 1 {
+				t.Fatalf("%s: statisticsLabel = %q, want selected count 1", tc.name, label)
+			}
 		}
 	})
 

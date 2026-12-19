@@ -516,7 +516,7 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 	readOnlyDoc := current == nil || current.ReadOnly()
 	if location.editor != nil && (!readOnlyDoc || hasDraft) {
 		edRect := ui.Rect{X: panel.X + 12, Y: panel.Y + headerH + 2, Width: max(40, panel.Width-24), Height: editorH}
-		location.paintInput(state, canvas, palette, edRect, val)
+		location.paintInput(state, canvas, palette, edRect, val, conflict || readOnlyDoc)
 	}
 	if location.warning != "" {
 		warnY := panel.Y + headerH + 4 + editorH
@@ -562,7 +562,7 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 	})
 }
 
-func (location *sourceLocation) paintInput(state *model, canvas *gfx.Canvas, palette colors, edRect ui.Rect, val string) {
+func (location *sourceLocation) paintInput(state *model, canvas *gfx.Canvas, palette colors, edRect ui.Rect, val string, readOnly bool) {
 	canvas.RoundedBorder(edRect, radiusSM, 1, palette.borderControl, palette.background)
 	theme, _ := state.look()
 	theme.Border = palette.background
@@ -579,6 +579,7 @@ func (location *sourceLocation) paintInput(state *model, canvas *gfx.Canvas, pal
 		Language:       "markdown",
 		Wrap:           true,
 		FontSize:       13,
+		ReadOnly:       readOnly,
 		Focused:        focused,
 		ShowCaret:      focused,
 		SelectionStart: byteOffsetOfRune(val, sel.Start),

@@ -420,8 +420,19 @@ func (state *model) selectedWordCount(stats *documentStats) int {
 		var editor *text.Editor
 		switch {
 		case state.selection.active:
-			state.selectionStats.updateSummary(state.selection.visible)
-			selected = state.selectionStats.wordCount
+			startByte, endByte := state.selection.sourceSelection.Range()
+			if state.selection.tableText == nil && current != nil &&
+				state.selection.documentID == current.ID &&
+				state.selection.source == current.Editor.CommittedString() &&
+				startByte >= 0 && startByte < endByte && endByte <= len(state.selection.source) {
+				if stats.source != state.selection.source {
+					stats.updateSummary(state.selection.source)
+				}
+				selected = stats.selected(startByte, endByte)
+			} else {
+				state.selectionStats.updateSummary(state.selection.visible)
+				selected = state.selectionStats.wordCount
+			}
 		case state.codeBlock.active:
 			editor = state.codeBlock.input
 		case state.table.active:

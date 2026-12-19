@@ -12,7 +12,9 @@ import (
 	"markstack/internal/vectorrender"
 	"markstack/internal/workspace"
 	"math"
+	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // The desktop startup replaces the platform fallback with JetBrains Mono.
@@ -114,6 +116,9 @@ type previewBlock struct {
 	imageWidth, imageHeight   float32
 	inline                    []inlineDrawRun
 	inlineText                string
+	plainText                 string
+	plainInset                float32
+	plainStyle                gfx.TextStyle
 	sourceText                string
 	inlineSize                float32
 	lineHeight                float32
@@ -164,7 +169,6 @@ type previewStyleKey struct {
 	readingTheme, bodyFont         string
 	night                          bool
 	cjkSpacing                     bool
-	punctCompression               string
 	mode                           viewMode
 	monoFace                       gfx.MonoFace
 	fontFace                       gfx.FontFace
@@ -189,13 +193,35 @@ type vectorCacheEntry struct {
 	diagnostic *diagramrender.Diagnostic
 }
 
+const maxCachedVectors = 128
+
 type previewReuseCache struct {
 	prevStyleKey  previewStyleKey
 	prevBlocks    []previewBlock
-	vectorCache   map[vectorCacheKey]vectorCacheEntry
+	vectorCache   *boundedLRU[vectorCacheKey, vectorCacheEntry]
 	markedCanvas  gfx.Canvas
 	markedMeasure previewMeasurements
 	readingCanvas *gfx.Canvas
+}
+
+type compositionProjectionBaseline struct {
+	active     bool
+	documentID int
+	source     string
+	blockIndex int
+	blockText  string
+	spanText   string
+}
+
+type previewPerfCounters struct {
+	frameSeq               uint64
+	fullParseCount         uint64
+	imageScanCount         uint64
+	blockLayoutTotal       uint64
+	activeBlockLayoutCount uint64
+	otherBlockLayoutCount  uint64
+	imeLocalHitCount       uint64
+	imeLocalFallbackCount  uint64
 }
 
 type previewLazyState struct {
@@ -233,51 +259,53 @@ func (view *previewView) localText(zh, en string) string {
 }
 
 type previewView struct {
-	layoutKey            previewLayoutKey
-	sourceSnapshot       *markdownedit.Snapshot
-	typingBuffer         markdownedit.TypingBuffer
-	splitRevision        uint64
-	documentID           int
-	readingTheme         string
-	bodyFont             string
-	fontFace             gfx.FontFace
-	codeFace             gfx.MonoFace
-	codeSize             float32
-	mode                 viewMode
-	source               string
-	reuse                previewReuseCache
-	sourceBlocks         []markdownedit.Block
-	mapping              []int
-	taskMarkers          []previewTaskMarker
-	appearance           markdownAppearance
-	night                bool
-	blocks               []previewBlock
-	folds                []sectionSpan
-	embeds               workspace.ExpansionMap
-	centeredHeadings     []bool
-	links                []string
-	height               float32
-	topOffset            float32
-	clickedImage         int
-	clickedInline        markdownPreviewImage
-	clickedInlineValid   bool
-	imageActions         []previewImageAction
-	inlineSource         string
-	sourceInlines        []markdownedit.InlineSpan
-	formulas             map[*markdown.Span][]inlineFormula
-	displayMath          map[int]bool
-	technicalViewports   map[technicalViewportKey]*technicalViewport
-	viewportBlocks       []int
-	technicalInteractive bool
-	equalTableColumns    bool
-	codeTabSize          int
-	passiveImages        bool
-	editingInline        int
-	composingInline      bool
-	lazy                 previewLazyState
-	cjkVisualSpacing     bool
-	punctCompression     string
-	hooks                previewCardHooks
+	layoutKey               previewLayoutKey
+	sourceSnapshot          *markdownedit.Snapshot
+	typingBuffer            markdownedit.TypingBuffer
+	splitRevision           uint64
+	documentID              int
+	readingTheme            string
+	bodyFont                string
+	fontFace                gfx.FontFace
+	codeFace                gfx.MonoFace
+	codeSize                float32
+	mode                    viewMode
+	source                  string
+	reuse                   previewReuseCache
+	sourceBlocks            []markdownedit.Block
+	mapping                 []int
+	taskMarkers             []previewTaskMarker
+	appearance              markdownAppearance
+	night                   bool
+	blocks                  []previewBlock
+	folds                   []sectionSpan
+	embeds                  workspace.ExpansionMap
+	centeredHeadings        []bool
+	links                   []string
+	height                  float32
+	topOffset               float32
+	clickedImage            int
+	clickedInline           markdownPreviewImage
+	clickedInlineValid      bool
+	imageActions            []previewImageAction
+	inlineSource            string
+	sourceInlines           []markdownedit.InlineSpan
+	formulas                map[*markdown.Span][]inlineFormula
+	displayMath             map[int]bool
+	technicalViewports      map[technicalViewportKey]*technicalViewport
+	viewportBlocks          []int
+	technicalInteractive    bool
+	equalTableColumns       bool
+	codeTabSize             int
+	passiveImages           bool
+	editingInline           int
+	composingInline         bool
+	lazy                    previewLazyState
+	cjkVisualSpacing        bool
+	compBaseline            compositionProjectionBaseline
+	perf                    previewPerfCounters
+	disableLocalComposition bool
+	hooks                   previewCardHooks
 }
 
 type previewLayoutKey struct {
@@ -291,7 +319,6 @@ type previewLayoutKey struct {
 	codeSize                               float32
 	fontGeneration                         uint32
 	night, formatted, cjkSpacing           bool
-	punctCompression                       string
 	mode                                   viewMode
 	editingInline                          int
 	composing                              bool
@@ -442,21 +469,222 @@ func (view *previewView) shiftBlocks(index int, offset float32) {
 
 func (view *previewView) cachedTechnicalScene(canvas *gfx.Canvas, value string, math bool, size float32) (vectorrender.Scene, *diagramrender.Diagnostic) {
 	key := vectorCacheKey{math: math, size: size, value: value, face: view.fontFace, fontGeneration: canvas.FontGeneration()}
-	if view.reuse.vectorCache != nil {
-		if entry, exists := view.reuse.vectorCache[key]; exists {
-			return entry.scene, entry.diagnostic
-		}
+	if entry, exists := view.reuse.vectorCache.Get(key); exists {
+		return entry.scene, entry.diagnostic
 	}
 	scene, err := technicalScene(canvas, value, math, size, view.fontFace)
 	diagnostic, _ := err.(*diagramrender.Diagnostic)
 	entry := vectorCacheEntry{scene: scene, diagnostic: diagnostic}
 	if view.reuse.vectorCache == nil {
-		view.reuse.vectorCache = make(map[vectorCacheKey]vectorCacheEntry)
-	} else if len(view.reuse.vectorCache) >= 128 {
-		clear(view.reuse.vectorCache)
+		view.reuse.vectorCache = newBoundedLRU[vectorCacheKey, vectorCacheEntry](maxCachedVectors)
 	}
-	view.reuse.vectorCache[key] = entry
+	view.reuse.vectorCache.Put(key, entry)
 	return entry.scene, entry.diagnostic
+}
+
+func runeOffsetByteBoundary(value string, runeOffset int) (int, bool) {
+	if runeOffset < 0 {
+		return 0, false
+	}
+	bytePos := 0
+	for count := 0; count < runeOffset; count++ {
+		if bytePos >= len(value) {
+			return 0, false
+		}
+		_, size := utf8.DecodeRuneInString(value[bytePos:])
+		bytePos += size
+	}
+	if bytePos > len(value) || (bytePos < len(value) && !utf8.RuneStart(value[bytePos])) {
+		return 0, false
+	}
+	return bytePos, true
+}
+
+func (view *previewView) restoreCompositionBaseline(document *markdown.Document) {
+	if !view.compBaseline.active {
+		return
+	}
+	if document != nil && view.compBaseline.blockIndex >= 0 && view.compBaseline.blockIndex < len(document.Blocks) {
+		rb := &document.Blocks[view.compBaseline.blockIndex]
+		if spans := document.Spans(rb); len(spans) == 1 {
+			spans[0].Text = view.compBaseline.spanText
+			rb.Text = view.compBaseline.blockText
+		}
+	}
+	view.compBaseline = compositionProjectionBaseline{}
+}
+
+// tryApplyLocalCompositionProjection projects uncommitted IME preedit text onto
+// a single plain-text paragraph block without mutating committed source bytes,
+// sourceBlocks byte ranges, links, folds, or Undo history.
+func (view *previewView) tryApplyLocalCompositionProjection(
+	canvas *gfx.Canvas,
+	style components.MarkdownStyle,
+	document *markdown.Document,
+	rich *renderedEditor,
+	currentID int,
+	source string,
+	width float32,
+	key previewLayoutKey,
+	images map[int]markdownPreviewImage,
+	mixed map[int][]inlinePreviewPart,
+	tableActive, codeBlockActive bool,
+) bool {
+	if view.disableLocalComposition {
+		return false
+	}
+	// Gate 1: renderedMode, active non-virtual rich editor, document identity & committed source match baseline.
+	if key.mode != renderedMode || !key.composing || document == nil || images == nil ||
+		rich == nil || !rich.active || rich.virtual || rich.input == nil ||
+		rich.documentID != currentID || rich.source != source ||
+		view.documentID != currentID || view.source != source || len(view.embeds) > 0 {
+		return false
+	}
+	// Gate 7: only composition text/range changed; layout geometry, fonts, theme, spacing are identical.
+	prevKey := view.layoutKey
+	if prevKey.documentID != key.documentID || prevKey.source == "" || prevKey.source != key.source {
+		return false
+	}
+	wasComposing := prevKey.composing
+	prevKey.composing = key.composing
+	prevKey.composingText = key.composingText
+	prevKey.composingStart = key.composingStart
+	prevKey.composingEnd = key.composingEnd
+	if prevKey != key || key.tableActive || key.codeBlockActive || tableActive || codeBlockActive {
+		return false
+	}
+	// Gate 2: rich.index, sourceBlocks, and rendered mapping match the same block.
+	ri, si := rich.index, rich.sourceIndex
+	if ri < 0 || ri >= len(document.Blocks) || ri >= len(view.blocks) ||
+		si < 0 || si >= len(view.sourceBlocks) ||
+		len(view.mapping) != len(document.Blocks) || view.mapping[ri] != si ||
+		view.editingInline != ri {
+		return false
+	}
+	sb := view.sourceBlocks[si]
+	if sb.Start != rich.block.Start || sb.End != rich.block.End || sb.Visible != rich.block.Visible || sb.Kind != rich.block.Kind {
+		return false
+	}
+	// Gate 8: active block is neither folded nor lazyPending, and no child editor competes.
+	layout := &view.blocks[ri]
+	if layout.folded || layout.lazyPending {
+		return false
+	}
+	// Gate 3: plain single-span unstyled paragraph with no links, images, formulas, HTML, cards, or inlineReveal.
+	if rich.revealState.active != nil || rich.markers != nil ||
+		rich.imeState.pendingCross || rich.imeState.compositionSelection != nil ||
+		rich.linkTail.outside || rich.virtualBlock.literal {
+		return false
+	}
+	rb := &document.Blocks[ri]
+	if rb.Kind != markdown.Paragraph || rb.Quote != 0 || rb.Level != 0 ||
+		sb.Kind != markdownedit.Paragraph || !sb.Editable || sb.Styled() || sb.IsCard() || sb.HasRawInlineHTML ||
+		markdownCard(rb) || view.displayMath[ri] {
+		return false
+	}
+	if sb.Start < 0 || sb.End > len(source) || source[sb.Start:sb.End] != sb.Visible {
+		return false
+	}
+	if _, hasImage := images[ri]; hasImage {
+		return false
+	}
+	if _, hasMixed := mixed[ri]; hasMixed {
+		return false
+	}
+	if len(layout.cachedLinks) > 0 || len(layout.inline) > 0 || layout.image.Width > 0 || layout.vector.Width > 0 {
+		return false
+	}
+	spans := document.Spans(rb)
+	if len(spans) != 1 || spans[0].Style != 0 || spans[0].Link != "" || spans[0].Image != "" {
+		return false
+	}
+	if view.formulas != nil && len(view.formulas[&spans[0]]) > 0 {
+		return false
+	}
+	if strings.ContainsAny(sb.Visible, "\r\n") || hasTechnicalSyntax(sb.Visible) {
+		return false
+	}
+	// Gate 4 & 5: valid rune offsets and UTF-8 byte boundaries (reverse selection direction preserved untouched).
+	value := rich.input.String()
+	if strings.ContainsAny(value, "\r\n") || !utf8.ValidString(value) || !utf8.ValidString(sb.Visible) {
+		return false
+	}
+	totalRunes := rich.input.RuneCount()
+	marked, composing := rich.input.Composition()
+	if !composing || marked.Start < 0 || marked.End < marked.Start || marked.End > totalRunes {
+		return false
+	}
+	sel := rich.input.Selection()
+	caret := rich.input.Caret()
+	if sel.Start < 0 || sel.End < 0 || sel.Start > totalRunes || sel.End > totalRunes || caret < 0 || caret > totalRunes {
+		return false
+	}
+	repLo := min(rich.compositionStart.Start, rich.compositionStart.End)
+	repHi := max(rich.compositionStart.Start, rich.compositionStart.End)
+	origRunes := utf8.RuneCountInString(sb.Visible)
+	if repLo < 0 || repHi > origRunes {
+		return false
+	}
+	start, ok1 := runeOffsetByteBoundary(value, marked.Start)
+	end, ok2 := runeOffsetByteBoundary(value, marked.End)
+	_, ok3 := runeOffsetByteBoundary(value, sel.Start)
+	_, ok4 := runeOffsetByteBoundary(value, sel.End)
+	repLoB, ok5 := runeOffsetByteBoundary(sb.Visible, repLo)
+	repHiB, ok6 := runeOffsetByteBoundary(sb.Visible, repHi)
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || start > end || repLoB > repHiB {
+		return false
+	}
+	// Gate 6: strict prefix/suffix match against committed visible text (no fuzzy guessing).
+	original := sb.Visible
+	prefix, suffix := value[:start], value[end:]
+	if len(prefix)+len(suffix) > len(original) || !strings.HasPrefix(original, prefix) || !strings.HasSuffix(original, suffix) {
+		return false
+	}
+	from, to := len(prefix), len(original)-len(suffix)
+	if from != repLoB || to != repHiB || !markdownedit.EditableRange(rich.block, from, to) {
+		return false
+	}
+	// Gate 9: always regenerate preedit projection from the saved committed span baseline,
+	// remeasure only the active block, and shift following blocks' top/rule/view.height via shiftBlocks.
+	if !wasComposing {
+		if spans[0].Text != original {
+			return false
+		}
+		view.compBaseline = compositionProjectionBaseline{
+			active:     true,
+			documentID: currentID,
+			source:     source,
+			blockIndex: ri,
+			blockText:  rb.Text,
+			spanText:   spans[0].Text,
+		}
+	} else if !view.compBaseline.active || view.compBaseline.documentID != currentID ||
+		view.compBaseline.source != source || view.compBaseline.blockIndex != ri ||
+		view.compBaseline.spanText != original {
+		return false
+	}
+	spans[0].Text = view.compBaseline.spanText[:from] + value[start:end] + view.compBaseline.spanText[to:]
+	rb.Text = view.compBaseline.blockText
+	view.composingInline = true
+	oldHeight := layout.height
+	oldBase, oldTableBase, oldLinksLen := layout.base, layout.tableCellBase, len(view.links)
+	view.layoutBlock(layout, canvas, ri, style, document, width, images, mixed, nil, false, previewBlockCacheKey{}, "")
+	view.links = view.links[:oldLinksLen]
+	layout.base = oldBase
+	layout.tableCellBase = oldTableBase
+	if view.lazy.active {
+		view.lazy.style = style
+		view.lazy.doc = document
+		view.lazy.width = width
+		view.lazy.images = images
+		view.lazy.mixed = mixed
+	}
+	if dh := layout.height - oldHeight; dh != 0 {
+		view.shiftBlocks(ri+1, dh)
+	}
+	view.layoutKey = key
+	view.perf.imeLocalHitCount++
+	return true
 }
 
 func (view *previewView) blockCacheKey(document *markdown.Document, block *markdown.Block, index int) previewBlockCacheKey {
@@ -529,7 +757,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 	}
 	styleKey := previewStyleKey{
 		documentID: view.documentID, width: width, size: style.Size, lineHeight: style.LineHeight,
-		scale: canvas.PixelScale(), readingTheme: view.readingTheme, bodyFont: view.bodyFont, night: view.night, cjkSpacing: view.cjkVisualSpacing, punctCompression: view.punctCompression, mode: view.mode, monoFace: style.MonoFace,
+		scale: canvas.PixelScale(), readingTheme: view.readingTheme, bodyFont: view.bodyFont, night: view.night, cjkSpacing: view.cjkVisualSpacing, mode: view.mode, monoFace: style.MonoFace,
 		fontFace: view.fontFace, codeSize: view.codeSize, fontGeneration: canvas.FontGeneration(),
 		technicalInteractive: view.technicalInteractive,
 		equalTableColumns:    view.equalTableColumns, codeTabSize: style.TabWidth,

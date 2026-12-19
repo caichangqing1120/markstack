@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vivaui/viva/gfx"
@@ -22,15 +23,67 @@ import (
 )
 
 type cachedDecodedImage struct {
-	bitmap gfx.Bitmap
-	size   int
+	bitmap     gfx.Bitmap
+	size       int
+	pixelBytes int64
+	lastUsed   uint64
 }
 
 const (
-	maxCachedDecodedImages = 64
-	maxCachedImageTargets  = 256
-	imageNegativeCacheTTL  = 3 * time.Second
+	maxCachedDecodedImages     = 64
+	maxCachedDecodedImageBytes = 64 << 20
+	maxCachedImageTargets      = 256
+	imageNegativeCacheTTL      = 3 * time.Second
 )
+
+var decodedImageUseSeq atomic.Uint64
+
+func bitmapPixelBytes(bitmap gfx.Bitmap) int64 {
+	if bitmap.Width <= 0 || bitmap.Height <= 0 {
+		return 0
+	}
+	return int64(bitmap.Width) * int64(bitmap.Height) * 4
+}
+
+func storeDecodedImage(cache *map[[32]byte]cachedDecodedImage, digest [32]byte, bitmap gfx.Bitmap, dataSize int) {
+	if *cache == nil {
+		*cache = make(map[[32]byte]cachedDecodedImage)
+	}
+	m := *cache
+	incomingBytes := bitmapPixelBytes(bitmap)
+	entry := cachedDecodedImage{
+		bitmap:     bitmap,
+		size:       dataSize,
+		pixelBytes: incomingBytes,
+		lastUsed:   decodedImageUseSeq.Add(1),
+	}
+	if _, exists := m[digest]; exists {
+		m[digest] = entry
+		return
+	}
+	var totalBytes int64
+	for _, existing := range m {
+		totalBytes += existing.pixelBytes
+	}
+	for len(m) >= maxCachedDecodedImages || (len(m) > 0 && totalBytes+incomingBytes > maxCachedDecodedImageBytes) {
+		var oldestKey [32]byte
+		var oldestSeq uint64
+		first := true
+		for k, v := range m {
+			if first || v.lastUsed < oldestSeq {
+				oldestKey = k
+				oldestSeq = v.lastUsed
+				first = false
+			}
+		}
+		if first {
+			break
+		}
+		totalBytes -= m[oldestKey].pixelBytes
+		delete(m, oldestKey)
+	}
+	m[digest] = entry
+}
 
 type previewImageTargetKey struct {
 	owner   *mediaCacheState
@@ -41,7 +94,8 @@ type previewImageTargetKey struct {
 
 type previewImageTargetEntry struct {
 	ok          bool
-	bitmap      gfx.Bitmap
+	digest      [32]byte
+	dataSize    int
 	resolvedAbs string
 	size        int64
 	modTimeNano int64
@@ -50,17 +104,18 @@ type previewImageTargetEntry struct {
 
 var previewImageTargetCache struct {
 	mu      sync.Mutex
-	entries map[previewImageTargetKey]previewImageTargetEntry
+	entries *boundedLRU[previewImageTargetKey, previewImageTargetEntry]
 }
 
 func clearPreviewImageTargetCache(owner *mediaCacheState) {
 	previewImageTargetCache.mu.Lock()
 	defer previewImageTargetCache.mu.Unlock()
-	for k := range previewImageTargetCache.entries {
-		if k.owner == owner {
-			delete(previewImageTargetCache.entries, k)
-		}
+	if previewImageTargetCache.entries == nil {
+		return
 	}
+	previewImageTargetCache.entries.DeleteFunc(func(k previewImageTargetKey, _ previewImageTargetEntry) bool {
+		return k.owner == owner
+	})
 }
 
 func containsASCIIFold(s, lowerNeedle string) bool {
@@ -145,6 +200,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 	if wasInvalidated {
 		clearPreviewImageTargetCache(&state.media)
 	}
+	state.preview.perf.imageScanCount++
 	loaded := make(map[string]gfx.Bitmap)
 	failed := make(map[string]bool)
 	references := markdownmedia.ImageReferences([]byte(source))
@@ -280,7 +336,7 @@ func previewImageBitmap(state *model, current *session.Document, destination str
 	now := time.Now()
 	key := previewImageTargetKey{owner: &state.media, root: state.session.Root, docPath: current.Path, dest: destination}
 	previewImageTargetCache.mu.Lock()
-	cached, hit := previewImageTargetCache.entries[key]
+	cached, hit := previewImageTargetCache.entries.Get(key)
 	previewImageTargetCache.mu.Unlock()
 	if hit {
 		if !cached.ok {
@@ -289,7 +345,11 @@ func previewImageBitmap(state *model, current *session.Document, destination str
 			}
 		} else if cached.resolvedAbs != "" {
 			if info, err := os.Stat(cached.resolvedAbs); err == nil && info.Mode().IsRegular() && info.Size() == cached.size && info.ModTime().UnixNano() == cached.modTimeNano {
-				return cached.bitmap, true
+				if decoded, ok := state.media.decodedImages[cached.digest]; ok && decoded.size == cached.dataSize {
+					decoded.lastUsed = decodedImageUseSeq.Add(1)
+					state.media.decodedImages[cached.digest] = decoded
+					return decoded.bitmap, true
+				}
 			}
 		}
 	}
@@ -306,7 +366,9 @@ func previewImageBitmap(state *model, current *session.Document, destination str
 	}
 	digest := sha256.Sum256(data)
 	if cached, ok := state.media.decodedImages[digest]; ok && cached.size == len(data) {
-		storePreviewImageTarget(key, previewImageTargetEntry{ok: true, bitmap: cached.bitmap, resolvedAbs: resolved, size: size, modTimeNano: modified, checkedAt: now})
+		cached.lastUsed = decodedImageUseSeq.Add(1)
+		state.media.decodedImages[digest] = cached
+		storePreviewImageTarget(key, previewImageTargetEntry{ok: true, digest: digest, dataSize: len(data), resolvedAbs: resolved, size: size, modTimeNano: modified, checkedAt: now})
 		return cached.bitmap, true
 	}
 	bitmap, err := decodeRichImage(data)
@@ -314,13 +376,8 @@ func previewImageBitmap(state *model, current *session.Document, destination str
 		storePreviewImageTarget(key, previewImageTargetEntry{checkedAt: now})
 		return gfx.Bitmap{}, false
 	}
-	if state.media.decodedImages == nil {
-		state.media.decodedImages = make(map[[32]byte]cachedDecodedImage)
-	} else if len(state.media.decodedImages) >= maxCachedDecodedImages {
-		clear(state.media.decodedImages)
-	}
-	state.media.decodedImages[digest] = cachedDecodedImage{bitmap: bitmap, size: len(data)}
-	storePreviewImageTarget(key, previewImageTargetEntry{ok: true, bitmap: bitmap, resolvedAbs: resolved, size: size, modTimeNano: modified, checkedAt: now})
+	storeDecodedImage(&state.media.decodedImages, digest, bitmap, len(data))
+	storePreviewImageTarget(key, previewImageTargetEntry{ok: true, digest: digest, dataSize: len(data), resolvedAbs: resolved, size: size, modTimeNano: modified, checkedAt: now})
 	return bitmap, true
 }
 
@@ -328,11 +385,9 @@ func storePreviewImageTarget(key previewImageTargetKey, entry previewImageTarget
 	previewImageTargetCache.mu.Lock()
 	defer previewImageTargetCache.mu.Unlock()
 	if previewImageTargetCache.entries == nil {
-		previewImageTargetCache.entries = make(map[previewImageTargetKey]previewImageTargetEntry)
-	} else if len(previewImageTargetCache.entries) >= maxCachedImageTargets {
-		clear(previewImageTargetCache.entries)
+		previewImageTargetCache.entries = newBoundedLRU[previewImageTargetKey, previewImageTargetEntry](maxCachedImageTargets)
 	}
-	previewImageTargetCache.entries[key] = entry
+	previewImageTargetCache.entries.Put(key, entry)
 }
 
 func readDocumentOrVaultAssetWithPath(state *model, current *session.Document, destination string) ([]byte, string, error) {

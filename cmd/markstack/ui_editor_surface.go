@@ -275,6 +275,7 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 }
 
 func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) (string, []markdownedit.Block) {
+	state.preview.perf.frameSeq++
 	syncRemoteImageResults(state)
 	state.previewRect = bounds
 	state.stepPreviewGlide(canvas)
@@ -367,7 +368,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		marked, _ = state.rich.input.Composition()
 	}
 	editingInline := -1
-	if state.mode == renderedMode && state.rich.active && state.rich.documentID == current.ID {
+	if state.mode == renderedMode && state.rich.active && !state.virtualParagraphNeedsPlaceholder() && state.rich.documentID == current.ID {
 		editingInline = state.rich.index
 	}
 	cacheable := !state.virtualParagraphNeedsPlaceholder() && state.selection.anchorVirtual == nil
@@ -377,11 +378,10 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	state.preview.codeTabSize = state.codeTabSize()
 	state.preview.fontFace, state.preview.codeFace, state.preview.codeSize = state.bodyFace(), state.codeFace(), state.codeSize()
 	state.preview.cjkVisualSpacing = state.preferences.CJKVisualSpacing
-	state.preview.punctCompression = state.preferences.EffectivePunctCompression()
 	key := previewLayoutKey{
 		documentID: current.ID, path: current.Path, source: source,
 		width: width, size: readingSize, scale: canvas.PixelScale(), readingTheme: state.preferences.ReadingTheme, night: state.dark, mode: state.mode, editingInline: editingInline,
-		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, formatted: formatted, cjkSpacing: state.preferences.CJKVisualSpacing, punctCompression: state.preferences.EffectivePunctCompression(),
+		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, formatted: formatted, cjkSpacing: state.preferences.CJKVisualSpacing,
 		fontFace: state.bodyFace(), codeFace: state.codeFace(), codeSize: state.codeSize(), fontGeneration: canvas.FontGeneration(),
 		equalTableColumns: !state.preferences.TableAutoWidth, codeTabSize: state.codeTabSize(),
 		uiLocale: string(state.effectiveLocale()),
@@ -412,12 +412,33 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	if !cacheable || state.preview.layoutKey != key || state.media.markdownBlocks == nil {
 		if !composing && state.tryApplyLocalPreviewPatch(canvas, current, source, width, readingSize, bodyLineHeight, key) {
+			state.preview.compBaseline = compositionProjectionBaseline{}
 			state.preview.layoutKey = key
+		} else if composing && cacheable && state.preview.tryApplyLocalCompositionProjection(
+			canvas,
+			state.markdownStyle(readingSize, bodyLineHeight),
+			&state.parsed,
+			&state.rich,
+			current.ID,
+			source,
+			width,
+			key,
+			state.media.markdownBlocks,
+			state.media.markdownInlineBlocks,
+			state.table.active,
+			state.codeBlock.active,
+		) {
+			// Local single-block preedit display projection succeeded.
 		} else {
+			if composing {
+				state.preview.perf.imeLocalFallbackCount++
+			}
+			state.preview.compBaseline = compositionProjectionBaseline{}
 			tProj := perfTraceStart()
 			if state.media.markdownBlocks == nil {
 				state.preview.reuse.prevStyleKey = previewStyleKey{}
 			}
+			state.preview.perf.fullParseCount++
 			sourceBlocks := state.parseMarkdownProjectionWithBlocks(source)
 			perfTracePhase("parseProjection", tProj, "")
 			state.preview.documentID = current.ID
@@ -514,7 +535,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			if state.rich.block.IsCard() {
 				available -= markdownCardInset
 			}
-			state.rich.wrapCache.rows = canvas.WrapRows(state.rich.wrapCache.rows[:0], state.rich.input.String(), size, weight, available)
+			state.rich.wrapCache.rows = canvas.WrapRowsStyle(state.rich.wrapCache.rows[:0], state.rich.input.String(), gfx.TextStyle{Size: size, Weight: weight, Face: state.bodyFace()}, available)
 			minimum = float32(max(1, len(state.rich.wrapCache.rows))) * lineHeight
 		}
 		if state.rich.block.IsCard() {
@@ -532,7 +553,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		if state.rich.block.Kind == markdownedit.Quote {
 			virtualWidth -= 14
 		}
-		state.rich.wrapCache.rows = canvas.WrapRows(state.rich.wrapCache.rows[:0], state.rich.input.String(), readingSize, gfx.WeightRegular, virtualWidth)
+		state.rich.wrapCache.rows = canvas.WrapRowsStyle(state.rich.wrapCache.rows[:0], state.rich.input.String(), gfx.TextStyle{Size: readingSize, Weight: gfx.WeightRegular, Face: state.bodyFace()}, virtualWidth)
 		textHeight = float32(max(1, len(state.rich.wrapCache.rows))) * bodyLineHeight
 		virtualIndex, virtualDepth = state.rich.index, state.rich.virtualParagraphDepth()
 	} else if state.mode == renderedMode && state.selection.active && state.selection.anchorVirtual != nil && state.selection.documentID == current.ID && state.selection.source == current.Text() {

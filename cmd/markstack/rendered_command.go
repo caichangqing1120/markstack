@@ -55,7 +55,7 @@ func (state *model) markdownCommandSelection(event app.TextEvent) (editing.Selec
 		s := editing.TextSelection(rich.block.Start+a, rich.block.Start+b)
 		return s, s.Validate(current.Text()) == nil
 	}
-	locator := markdownedit.NewLocator([]byte(current.Text()))
+	locator := rich.readOnlyLocator(current.ID, current.Text())
 	i := locator.BlockAt(rich.block.Start)
 	if i < 0 || locator.Blocks[i].Visible != rich.block.Visible {
 		return editing.Selection{}, false
@@ -205,7 +205,7 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 	current := state.session.Current()
 	src := current.Text()
 	at := sel.Head
-	locator := markdownedit.NewLocator([]byte(src))
+	locator := state.rich.readOnlyLocator(current.ID, src)
 	blocks := markdownedit.Parse([]byte(src))
 	normalizeRenderedTasks(&state.parsed, blocks)
 	mapping := renderedMapping(&state.parsed, blocks)
@@ -395,7 +395,7 @@ func (state *model) pasteRenderedCommand(event app.TextEvent, automatic bool) (a
 	if !strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") && !rich.virtual {
 		fragment := markdownedit.NewLocator([]byte(event.Text))
 		if len(fragment.Blocks) == 1 && fragment.Blocks[0].Kind == markdownedit.Paragraph {
-			locator := markdownedit.NewLocator([]byte(rich.source))
+			locator := rich.readOnlyLocator(rich.documentID, rich.source)
 			if i := locator.BlockAt(rich.block.Start); i >= 0 {
 				a, b := locator.SourceToVisible(i, sel.Anchor), locator.SourceToVisible(i, sel.Head)
 				a, b = min(a, b), max(a, b)

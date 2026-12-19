@@ -75,11 +75,22 @@ func (state *model) projectRenderedComposition() {
 		state.projectCrossStyleComposition(from, to, value[start:end])
 		return
 	}
-	spans := state.parsed.Spans(&state.parsed.Blocks[rich.index])
+	rb := &state.parsed.Blocks[rich.index]
+	spans := state.parsed.Spans(rb)
 	offset := 0
 	for index := range spans {
 		span := &spans[index]
 		if from >= offset && to <= offset+len(span.Text) {
+			if len(spans) == 1 && span.Style == 0 && span.Link == "" && span.Image == "" && span.Text == original {
+				state.preview.compBaseline = compositionProjectionBaseline{
+					active:     true,
+					documentID: current.ID,
+					source:     rich.source,
+					blockIndex: rich.index,
+					blockText:  rb.Text,
+					spanText:   span.Text,
+				}
+			}
 			span.Text = span.Text[:from-offset] + value[start:end] + span.Text[to-offset:]
 			return
 		}
@@ -228,6 +239,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 		// selection the marked string replaced, so this is not an edit and must
 		// leave no composition-only state behind.
 		event.Apply(rich.input)
+		state.preview.restoreCompositionBaseline(&state.parsed)
 		rich.imeState = renderedIMEState{}
 		rich.compositionStart = text.Range{}
 		state.invalidator.Invalidate()
@@ -599,7 +611,7 @@ func (state *model) deleteRenderedHeading(event app.TextEvent) bool {
 	if all || lastBackward || lastForward {
 		delSel := sel
 		if lastBackward || lastForward {
-			locator := markdownedit.NewLocator([]byte(rich.source))
+			locator := rich.readOnlyLocator(rich.documentID, rich.source)
 			if i := locator.BlockAt(rich.block.Start); i >= 0 {
 				delSel = editing.TextSelection(locator.VisibleToSource(i, 0), locator.VisibleToSourceUpstream(i, len(rich.block.Visible)))
 			}
@@ -631,7 +643,7 @@ func richBlockInsideCode(rich *renderedEditor, caretByte int) bool {
 	if rich.source[rich.block.Start:rich.block.End] == rich.block.Visible {
 		return false
 	}
-	locator := markdownedit.NewLocator([]byte(rich.source))
+	locator := rich.readOnlyLocator(rich.documentID, rich.source)
 	bi := locator.BlockAt(rich.block.Start)
 	if bi < 0 || bi >= len(locator.Blocks) {
 		return false

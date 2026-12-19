@@ -15,6 +15,12 @@ import (
 )
 
 func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, index int, style components.MarkdownStyle, document *markdown.Document, width float32, images map[int]markdownPreviewImage, mixed map[int][]inlinePreviewPart, activeTable *tableEditor, canStoreCache bool, blockKey previewBlockCacheKey, rawSource string) {
+	view.perf.blockLayoutTotal++
+	if index == view.editingInline {
+		view.perf.activeBlockLayoutCount++
+	} else {
+		view.perf.otherBlockLayoutCount++
+	}
 	block := &document.Blocks[index]
 	isCard := markdownCard(block)
 	if _, image := images[index]; image {
@@ -48,6 +54,9 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 	layout.imageRemoteLabel = ""
 	layout.inline = nil
 	layout.inlineText = ""
+	layout.plainText = ""
+	layout.plainInset = 0
+	layout.plainStyle = gfx.TextStyle{}
 	layout.technical = nil
 	layout.technicalEditable = false
 	layout.diagramError = nil
@@ -133,6 +142,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		}
 		spans := document.Spans(block)
 		edited := index == view.editingInline
+		centeredHeading := block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index]
 		layout.technicalEditable = (!edited || !view.composingInline) && view.editableTechnical(spans)
 		if !edited || layout.technicalEditable {
 			nativeInset, extra := markdownListInset(block, style.Size, width)
@@ -140,24 +150,53 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 			layout.technical, layout.height = view.layoutTechnicalInline(canvas, spans, blockStyle, width, inset)
 			layout.technicalEditable = layout.technicalEditable && len(layout.technical) > 0
 		}
-		rawHeight := layout.view.Layout(canvas, blockStyle, &part, width-layout.inset)
-		_, headingLineHeight := markdownHeadingGeometry(block.Level, view.night, style.Size)
-		if block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index] && rawHeight > headingLineHeight+0.5 {
-			blockStyle.HeadingAlign = markdown.AlignCenter
-			rawHeight = layout.view.Layout(canvas, blockStyle, &part, width-layout.inset)
-			layout.centerX = 0
+		// Active plain single-span paragraph/list-item is rendered and hit-tested
+		// directly by rich.paintTextRows using WrapRowsStyle.
+		plainActive := edited && len(layout.technical) == 0 &&
+			(block.Kind == markdown.Paragraph || block.Kind == markdown.Item) &&
+			len(spans) == 1 && spans[0].Style == 0 && spans[0].Link == "" && spans[0].Image == ""
+		// Conditionalize native layout.view.Layout strictly by actual consumers:
+		// 1. Primary fallback renderer, native links, and multi-line centered heading check.
+		// 2. Interactive non-edited read/rendered consumers (reading selection, cross-block
+		//    selection, context menu offset lookup, heading link toolbar caret).
+		needNativeView := false
+		switch {
+		case len(layout.technical) > 0:
+			needNativeView = !edited && !view.passiveImages && (view.mode == readMode || view.mode == renderedMode)
+		case plainActive:
+			nativeInset, extra := markdownListInset(block, style.Size, width)
+			inset := float32(block.Quote*14) + nativeInset + extra
+			available := max(1, width-inset)
+			plainStyle := gfx.TextStyle{Size: blockStyle.Size, Weight: gfx.WeightRegular, Face: blockStyle.Face}
+			rows := canvas.WrapRowsStyle(nil, spans[0].Text, plainStyle, available)
+			layout.height = float32(max(1, len(rows))) * blockStyle.LineHeight
+			layout.plainText = spans[0].Text
+			layout.plainInset = inset
+			layout.plainStyle = plainStyle
+		default:
+			needNativeView = true
+		}
+		if needNativeView {
+			rawHeight := layout.view.Layout(canvas, blockStyle, &part, width-layout.inset)
+			_, headingLineHeight := markdownHeadingGeometry(block.Level, view.night, style.Size)
+			if centeredHeading && len(layout.technical) == 0 && rawHeight > headingLineHeight+0.5 {
+				blockStyle.HeadingAlign = markdown.AlignCenter
+				rawHeight = layout.view.Layout(canvas, blockStyle, &part, width-layout.inset)
+				layout.centerX = 0
+			}
+			if len(layout.technical) == 0 {
+				layout.height = rawHeight
+				for link := 0; link < layout.view.LinkCount(); link++ {
+					view.links = append(view.links, layout.view.Link(link))
+				}
+			}
 		}
 		if len(layout.technical) > 0 {
-			if block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index] {
+			if centeredHeading {
 				centerTechnicalRows(layout.technical, width)
 				layout.centerX = 0
 			}
 			view.registerTechnicalLinks(layout.technical)
-		} else {
-			layout.height = rawHeight
-			for link := 0; link < layout.view.LinkCount(); link++ {
-				view.links = append(view.links, layout.view.Link(link))
-			}
 		}
 		if block.Kind == markdown.Code {
 			layout.height += codeHeaderHeight
@@ -416,13 +455,56 @@ func (view *previewView) PaintMarked(canvas *gfx.Canvas, paint components.Markdo
 	}
 }
 
+func technicalVisibleLen(runs []technicalRun) int {
+	maxEnd := 0
+	for _, run := range runs {
+		if end := run.start + run.visibleLength(); end > maxEnd {
+			maxEnd = end
+		}
+	}
+	return maxEnd
+}
+
 func (view *previewView) PaintFindMatch(canvas *gfx.Canvas, match renderedMatch, x, y float32, color ui.Color) {
 	if match.block < 0 || match.block >= len(view.blocks) || match.start < 0 || match.start >= match.end {
 		return
 	}
 	view.ensureBlockLaidOut(canvas, match.block)
 	block := &view.blocks[match.block]
-	if block.kind != markdown.Table && match.end > block.view.TextLen() {
+	if block.kind != markdown.Table {
+		visibleLen := block.view.TextLen()
+		if len(block.technical) > 0 {
+			visibleLen = max(visibleLen, technicalVisibleLen(block.technical))
+		} else if block.plainText != "" {
+			visibleLen = max(visibleLen, len(block.plainText))
+		}
+		if match.end > visibleLen {
+			return
+		}
+	}
+	if block.kind != markdown.Table && len(block.technical) == 0 && block.plainText != "" {
+		available := max(1, block.width-block.plainInset)
+		rows := canvas.WrapRowsStyle(nil, block.plainText, block.plainStyle, available)
+		rowHeight := block.lineHeight
+		if rowHeight <= 0 {
+			rowHeight = block.plainStyle.Size * 1.4
+		}
+		hlHeight := min(rowHeight, block.plainStyle.Size*1.4)
+		for rowIndex, row := range rows {
+			if match.end <= row.Start || match.start >= row.End {
+				continue
+			}
+			from := max(match.start, row.Start) - row.Start
+			to := min(match.end, row.End) - row.Start
+			for _, span := range canvas.TextSelectionStyle(nil, block.plainText[row.Start:row.End], block.plainStyle, from, to) {
+				canvas.Fill(ui.Rect{
+					X:      x + block.plainInset + block.centerX + span.X,
+					Y:      y + block.top + float32(rowIndex)*rowHeight,
+					Width:  span.Width,
+					Height: hlHeight,
+				}, color)
+			}
+		}
 		return
 	}
 	view.reuse.markedCanvas.Reset()
@@ -436,9 +518,11 @@ func (view *previewView) PaintFindMatch(canvas *gfx.Canvas, match renderedMatch,
 	if block.kind == markdown.Table {
 		block.table.paintFindMatch(&view.reuse.markedCanvas, paint, match, view.appearance)
 	} else if len(block.technical) > 0 {
-		block.view.Paint(&view.reuse.markedCanvas, paint)
-		view.reuse.markedCanvas.Reset()
-		view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
+		if block.view.TextLen() > 0 {
+			block.view.Paint(&view.reuse.markedCanvas, paint)
+			view.reuse.markedCanvas.Reset()
+			view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
+		}
 		paint.X = x + block.centerX
 		paintTechnicalInline(&view.reuse.markedCanvas, block.technical, paint, view.appearance, 0, true)
 	} else {
@@ -539,6 +623,10 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 				length = len(block.inlineText)
 			} else if block.vector.Width > 0 {
 				length = len(block.sourceText)
+			} else if length == 0 && len(block.technical) > 0 {
+				length = technicalVisibleLen(block.technical)
+			} else if length == 0 && block.plainText != "" {
+				length = len(block.plainText)
 			}
 			if start, end, ok := selectionRange.projectedRange(index, length); ok {
 				part.Selection = base.TextRange{Anchor: start, Focus: end}

@@ -175,6 +175,41 @@ jobs:
           CGO_ENABLED: '0'
         run: go build -tags vivahead ./...
 
+  linux-perf-gate:
+    name: Linux vivahead performance gates
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-Linux-${{ hashFiles('go.sum') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/go-build
+          key: go-perfgate-Linux-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-perfgate-Linux-${{ hashFiles('go.sum') }}-
+            go-perfgate-Linux-
+      - name: Run serial non-race performance gates
+        run: |
+          state=$(mktemp -d)
+          trap 'rm -rf -- "$state"' EXIT
+          export MARKSTACK_RECOVERY_PATH="$state/recovery.json"
+          export MARKSTACK_SESSION_PATH="$state/session.json"
+          export MARKSTACK_SETTINGS_PATH="$state/settings.json"
+          export MARKSTACK_RECENT_PATH="$state/recent.json"
+          go test -tags 'vivahead perfgate' ./cmd/markstack -run '^(TestPerfGateMatrix|TestRenderedIMEPerfGate)$' -count=1 -p=1 -timeout=10m
+
   linux-race:
     name: Linux vivahead race (${{ matrix.shard }}/6)
     needs: changes
@@ -403,7 +438,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, quality, linux-internal-and-cross, linux-race, macos-verify-and-preview, windows-verify]
+    needs: [changes, quality, linux-internal-and-cross, linux-perf-gate, linux-race, macos-verify-and-preview, windows-verify]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

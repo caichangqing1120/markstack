@@ -54,6 +54,34 @@ type renderedEditor struct {
 	compositionStart text.Range
 	imeState         renderedIMEState
 	followKey        renderedCaretFollowKey
+	locatorCache     renderedLocatorCache
+}
+
+type renderedLocatorCache struct {
+	documentID int
+	source     string
+	locator    *markdownedit.Locator
+	builds     uint64
+}
+
+// readOnlyLocator returns a cached read-only Locator for unchanged (documentID, source).
+// Callers MUST treat the returned Locator as immutable and MUST NOT call Locator.Shift on it.
+func (rich *renderedEditor) readOnlyLocator(documentID int, source string) *markdownedit.Locator {
+	if rich != nil && rich.locatorCache.locator != nil &&
+		rich.locatorCache.documentID == documentID &&
+		rich.locatorCache.source == source {
+		return rich.locatorCache.locator
+	}
+	locator := markdownedit.NewLocator([]byte(source))
+	if rich != nil {
+		rich.locatorCache = renderedLocatorCache{
+			documentID: documentID,
+			source:     source,
+			locator:    locator,
+			builds:     rich.locatorCache.builds + 1,
+		}
+	}
+	return locator
 }
 
 // Scroll offset is deliberately excluded: only editing or reflow should reveal the caret.
@@ -119,9 +147,13 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 	state.sourceLocation = nil
 	block := blocks[mapping[index]]
 	state.selection = renderedSelection{}
+	prevLocator := state.rich.locatorCache
 	state.rich = renderedEditor{
-		active: true, index: index, sourceIndex: mapping[index], documentID: current.ID, source: current.Text(),
+		active: true, index: index, sourceIndex: mapping[index], documentID: current.ID, source: docText,
 		block: block, input: text.NewEditor(block.Visible),
+	}
+	if prevLocator.locator != nil && prevLocator.documentID == current.ID && prevLocator.source == docText {
+		state.rich.locatorCache = prevLocator
 	}
 	if snap := state.preview.sourceSnapshot; snap != nil && state.preview.documentID == current.ID && bytesEqualString(snap.Source, docText) {
 		state.rich.commandSnapshot = snap
@@ -434,7 +466,7 @@ func (state *model) refuseRenderedInput(previous, replacement string) {
 	rich.imeState.pendingCross = false
 	if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
 		from, to := byteOffsetOfRune(previous, start), byteOffsetOfRune(previous, oldEnd)
-		locator := markdownedit.NewLocator([]byte(rich.source))
+		locator := rich.readOnlyLocator(rich.documentID, rich.source)
 		if i := locator.BlockAt(rich.block.Start); i >= 0 {
 			sel = editing.TextSelection(locator.VisibleToSource(i, from), locator.VisibleToSourceUpstream(i, to))
 			r := command.InsertText([]byte(rich.source), sel, string(newRunes[start:newEnd]), state.session.Current().Newline())

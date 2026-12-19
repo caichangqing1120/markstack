@@ -73,6 +73,9 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 	if !hasMath && len(plain) == 0 && !applyCJKSpacing {
 		return nil, 0
 	}
+	if !hasMath && len(plain) == 0 && applyCJKSpacing && len(spans) == 1 && spans[0].Style == 0 && spans[0].Link == "" && spans[0].Image == "" {
+		return layoutUnifiedPlainCJKLatin(canvas, spans[0], style, width, inset)
+	}
 	width = max(inset+1, width)
 	lineLimit := max(inset+1, width-2)
 	var runs []technicalRun
@@ -396,4 +399,91 @@ func canMergeTechnicalRuns(prev, cur *technicalRun) bool {
 		prev.bgHex == cur.bgHex &&
 		prev.bounds.Y == cur.bounds.Y &&
 		prev.bounds.Height == cur.bounds.Height
+}
+
+type cjkPlainSegment struct {
+	start int
+	end   int
+	width float32
+}
+
+// layoutUnifiedPlainCJKLatin breaks an ordinary single-span CJK+Latin block with
+// the exact same WrapRowsStyle geometry used by the active plain editor so entering
+// or leaving editing never jumps lines or changes block height, while applying
+// 0.12em CJK-Latin visual micro-spacing within each row's available slack.
+func layoutUnifiedPlainCJKLatin(canvas *gfx.Canvas, span markdown.Span, style components.MarkdownStyle, width, inset float32) ([]technicalRun, float32) {
+	available := max(1, width-inset)
+	font := renderedSpanStyle(span, style.Size, style.Face)
+	rows := canvas.WrapRowsStyle(nil, span.Text, font, available)
+	if len(rows) == 0 {
+		return nil, style.LineHeight
+	}
+	idealGap := style.Size * editorcore.MicroGapEM
+	runs := make([]technicalRun, 0, len(rows)*2)
+	var segments []cjkPlainSegment
+	for rowIndex, row := range rows {
+		lineText := span.Text[row.Start:row.End]
+		rowTop := float32(rowIndex) * style.LineHeight
+		if lineText == "" {
+			continue
+		}
+		segments = segments[:0]
+		segStart := 0
+		var prevR rune
+		var sumW float32
+		for pos, r := range lineText {
+			if pos > segStart && prevR != 0 && editorcore.NeedsCJKLatinGap(prevR, r) {
+				seg := lineText[segStart:pos]
+				w := canvas.TextWidthStyle(seg, font)
+				segments = append(segments, cjkPlainSegment{start: segStart, end: pos, width: w})
+				sumW += w
+				segStart = pos
+			}
+			prevR = r
+		}
+		if segStart < len(lineText) {
+			seg := lineText[segStart:]
+			w := canvas.TextWidthStyle(seg, font)
+			segments = append(segments, cjkPlainSegment{start: segStart, end: len(lineText), width: w})
+			sumW += w
+		}
+		gaps := len(segments) - 1
+		effectiveGap := float32(0)
+		if gaps > 0 {
+			if slack := available - sumW; slack > 0 {
+				effectiveGap = min(idealGap, slack/float32(gaps))
+			}
+		}
+		if effectiveGap <= 0 {
+			w := sumW
+			if len(segments) > 1 {
+				w = canvas.TextWidthStyle(lineText, font)
+			}
+			runs = append(runs, technicalRun{
+				text:      lineText,
+				style:     font,
+				bounds:    ui.Rect{X: inset, Y: rowTop, Width: w, Height: style.LineHeight},
+				start:     row.Start,
+				rowTop:    rowTop,
+				rowHeight: style.LineHeight,
+			})
+			continue
+		}
+		x := inset
+		for i, seg := range segments {
+			if i > 0 {
+				x += effectiveGap
+			}
+			runs = append(runs, technicalRun{
+				text:      lineText[seg.start:seg.end],
+				style:     font,
+				bounds:    ui.Rect{X: x, Y: rowTop, Width: seg.width, Height: style.LineHeight},
+				start:     row.Start + seg.start,
+				rowTop:    rowTop,
+				rowHeight: style.LineHeight,
+			})
+			x += seg.width
+		}
+	}
+	return runs, float32(len(rows)) * style.LineHeight
 }

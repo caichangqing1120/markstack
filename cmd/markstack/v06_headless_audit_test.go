@@ -528,6 +528,7 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 	}
 	state.dark = false
 	state.exportShareCardWithPicker(func(app.SaveFileOptions) (string, error) { return paperCardPath, nil })
+	waitForDirectExport(t, state, driver)
 	if info, err := os.Stat(paperCardPath); err != nil || info.Size() < 4096 {
 		t.Fatalf("expected valid exported paper share card PNG, err=%v", err)
 	}
@@ -538,6 +539,7 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 	}
 	state.dark = true
 	state.exportShareCardWithPicker(func(app.SaveFileOptions) (string, error) { return darkCardPath, nil })
+	waitForDirectExport(t, state, driver)
 	if info, err := os.Stat(darkCardPath); err != nil || info.Size() < 4096 {
 		t.Fatalf("expected valid exported dark share card PNG, err=%v", err)
 	}

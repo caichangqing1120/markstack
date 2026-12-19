@@ -20,7 +20,7 @@ func (state *model) hasCardDraft() bool {
 }
 
 func (state *model) hasCardDraftFor(current *session.Document) bool {
-	if loc := propertySidebar(state); loc != nil && current != nil && current.ID == loc.documentID && loc.hasDraft() {
+	if loc := state.sourceLocation; loc != nil && current != nil && current.ID == loc.documentID && loc.hasDraft() {
 		return true
 	}
 	rich := &state.rich
@@ -43,8 +43,8 @@ func (state *model) hasCommittedProjectionFor(current *session.Document) bool {
 }
 
 func (state *model) flushCardDraft() bool {
-	if loc := propertySidebar(state); loc != nil && loc.hasDraft() {
-		state.focusRequest = blockDrawerInputID
+	if loc := state.sourceLocation; loc != nil && loc.hasDraft() {
+		loc.blockPendingExit(state)
 		return false
 	}
 	if !state.hasCardDraft() {

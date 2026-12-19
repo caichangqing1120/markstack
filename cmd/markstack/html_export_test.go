@@ -41,6 +41,7 @@ func TestMarkdownHTMLExportIsSelfContainedAndKeepsDirtySource(t *testing.T) {
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportHTMLID)
+	waitForDirectExport(t, state, driver)
 	output, err := os.ReadFile(target)
 	if err != nil || !bytes.Contains(output, []byte("data:image/png;base64,")) || !bytes.Contains(output, []byte("<h1>Export</h1>")) {
 		t.Fatalf("export HTML=%q err=%v message=%q", output, err, state.message)
@@ -83,6 +84,7 @@ func TestHTMLExportCancelExistingTargetAndExternalConflictLeaveFilesIntact(t *te
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportHTMLID)
+	waitForDirectExport(t, state, driver)
 	if data, err := os.ReadFile(target); err != nil || !strings.Contains(string(data), "<h1>Draft</h1>") || !strings.Contains(state.message, "existing.html") {
 		t.Fatalf("existing HTML target was not replaced: %q, %v, message=%q", data, err, state.message)
 	}
@@ -99,6 +101,7 @@ func TestHTMLExportCancelExistingTargetAndExternalConflictLeaveFilesIntact(t *te
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportHTMLID)
+	waitForDirectExport(t, state, driver)
 	if data, err := os.ReadFile(outside); err != nil || string(data) != "private" || state.message == "" {
 		t.Fatalf("symlink HTML target=%q, %v, message=%q", data, err, state.message)
 	}
@@ -175,6 +178,7 @@ func TestRichHTMLExportSanitizesUnknownNodesWithoutSavingSource(t *testing.T) {
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportHTMLID)
+	waitForDirectExport(t, state, driver)
 	output, err := os.ReadFile(target)
 	if err != nil || !bytes.Contains(output, []byte("<strong>B</strong>")) || !bytes.Contains(output, []byte("Visible")) || !bytes.Contains(output, []byte("&lt;script&gt;")) || bytes.Contains(output, []byte("<script")) {
 		t.Fatalf("rich export=%q, %v", output, err)
@@ -252,6 +256,7 @@ func TestRichHTMLExportEmbedsOnlyLocalImageAndRejectsSymlinkTarget(t *testing.T)
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportHTMLID)
+	waitForDirectExport(t, state, driver)
 	if data, err := os.ReadFile(outside); err != nil || string(data) != "private" || state.message == "" {
 		t.Fatalf("symlink target changed: %q, %v, message=%q", data, err, state.message)
 	}
@@ -261,6 +266,7 @@ func TestRichHTMLExportEmbedsOnlyLocalImageAndRejectsSymlinkTarget(t *testing.T)
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportHTMLID)
+	waitForDirectExport(t, state, driver)
 	output, err := os.ReadFile(target)
 	if err != nil || !bytes.Contains(output, []byte("data:image/png;base64,")) || bytes.Contains(output, []byte(`src="assets/p.png"`)) {
 		t.Fatalf("rich image export=%q, %v", output, err)
@@ -374,6 +380,7 @@ func TestHTMLExportLongMixedDraftIsCompleteAndLeavesIdentityUntouched(t *testing
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportHTMLID)
+	waitForDirectExport(t, state, driver)
 	output, err := os.ReadFile(target)
 	if err != nil {
 		t.Fatal(err)

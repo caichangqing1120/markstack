@@ -1,12 +1,20 @@
 package main
 
 import (
+	"context"
+
 	"github.com/vivaui/viva/app"
 
 	"markstack/internal/exportdocx"
+	"markstack/internal/exporthtml"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
+
+type docxExportSnapshot struct {
+	theme    *exporthtml.ThemeSnapshot
+	template session.ExportTemplate
+}
 
 func (state *model) exportActiveDOCX() {
 	state.exportDOCXWithPicker(app.SaveFile)
@@ -26,19 +34,26 @@ func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string,
 		successPrefix:  state.local("已导出 DOCX: ", "Exported DOCX: "),
 		toastZH:        "已导出 DOCX",
 		toastEN:        "Exported DOCX",
-		render: func(current *session.Document, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
+		snapshot: func(state *model, _ *session.Document) any {
+			return docxExportSnapshot{
+				theme:    cloneThemeSnapshot(exportThemeSnapshot(state)),
+				template: state.preferences.ExportTemplates.Set("docx").Current(),
+			}
+		},
+		render: func(_ context.Context, req directExportRequest, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
+			snap := req.payload.(docxExportSnapshot)
 			render := exportdocx.RenderMarkdownWithOptions
-			if current.Kind == workspace.RichHTMLKind {
+			if req.docKind == workspace.RichHTMLKind {
 				render = exportdocx.RenderRichHTMLWithOptions
 			}
-			ref, err := loadWordTemplate(state.preferences.ExportTemplates.Set("docx").Current())
+			ref, err := loadWordTemplate(snap.template)
 			if err != nil {
 				return nil, "", err
 			}
-			data, err := render(source, loadImage, exportdocx.Options{Theme: exportThemeSnapshot(state), Reference: ref})
+			data, err := render(source, loadImage, exportdocx.Options{Theme: cloneThemeSnapshot(snap.theme), Reference: ref})
 			return data, "", err
 		},
-		write: workspace.WriteExportDOCX,
+		write: workspace.WriteExportDOCXContext,
 		onSuccess: func() {
 			if state.aux.diag != nil {
 				state.aux.diag.IncExportDOCX()

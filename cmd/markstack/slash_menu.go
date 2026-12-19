@@ -68,27 +68,111 @@ func (state *model) slashTargetRange() (int, int, bool) {
 	return start, end, true
 }
 
-func extractSlashTypedQuery(val string) (beforePrefix, query string, ok bool) {
-	if after, found := strings.CutPrefix(val, "/"); found {
-		if !strings.ContainsAny(after, " \t\r\n") {
-			return "", after, true
+func isSlashTriggerPunct(r rune) bool {
+	switch r {
+	case '。', '，', '：', '；', '！', '？', '、', '（', '【', '「', '『', '《':
+		return true
+	default:
+		return false
+	}
+}
+
+func offsetInsideBacktickCodeSpan(raw string, pos int) bool {
+	if pos < 0 {
+		return false
+	}
+	if pos > len(raw) {
+		pos = len(raw)
+	}
+	openTicks := 0
+	for i := 0; i < pos; {
+		if raw[i] == '\\' && openTicks == 0 {
+			i += 2
+			continue
 		}
+		if raw[i] != '`' {
+			i++
+			continue
+		}
+		run := 0
+		for i+run < len(raw) && raw[i+run] == '`' {
+			run++
+		}
+		end := i + run
+		if openTicks == 0 {
+			if end > pos {
+				return false
+			}
+			openTicks = run
+		} else if run == openTicks {
+			openTicks = 0
+		}
+		i = end
+	}
+	return openTicks > 0
+}
+
+func (rich *renderedEditor) slashInsideInlineCode(current *session.Document, beforePrefix string) bool {
+	if rich == nil || !rich.active || rich.input == nil {
+		return false
+	}
+	committed := rich.input.CommittedString()
+	if current == nil || rich.virtual || rich.source != current.Text() || rich.block.Start < 0 || rich.block.End > len(rich.source) || rich.block.End < rich.block.Start {
+		return offsetInsideBacktickCodeSpan(committed, len(beforePrefix))
+	}
+	raw := rich.source[rich.block.Start:rich.block.End]
+	if !strings.ContainsRune(raw, '`') {
+		return false
+	}
+	if raw == rich.block.Visible {
+		return offsetInsideBacktickCodeSpan(raw, len(beforePrefix))
+	}
+	if rich.block.Visible == committed {
+		locator := markdownedit.NewLocator([]byte(rich.source))
+		bi := locator.BlockAt(rich.block.Start)
+		if bi >= 0 && bi < len(locator.Blocks) && locator.Blocks[bi].Visible == committed {
+			srcPos := locator.VisibleToSource(bi, len(beforePrefix)) - rich.block.Start
+			return offsetInsideBacktickCodeSpan(raw, srcPos)
+		}
+	}
+	return offsetInsideBacktickCodeSpan(raw, len(raw))
+}
+
+func extractSlashTypedQuery(val string) (beforePrefix, query string, ok bool) {
+	idx := strings.LastIndexByte(val, '/')
+	if idx < 0 {
 		return "", "", false
 	}
-	if idx := strings.LastIndex(val, " /"); idx >= 0 {
-		after := val[idx+2:]
-		if !strings.ContainsAny(after, " \t\r\n") {
-			return val[:idx], after, true
-		}
+	after := val[idx+1:]
+	if strings.ContainsAny(after, " \t\r\n/") {
+		return "", "", false
+	}
+	if idx == 0 {
+		return "", after, true
+	}
+	prev, size := utf8.DecodeLastRuneInString(val[:idx])
+	if prev == ' ' {
+		return val[:idx-size], after, true
+	}
+	if isSlashTriggerPunct(prev) {
+		return val[:idx], after, true
 	}
 	return "", "", false
 }
 
 func checkTypedSlash(state *model) {
-	value := state.rich.input.String()
-	if value == "/" || strings.HasSuffix(value, " /") {
-		state.startSlashMenu(false)
+	if state == nil || state.rich.input == nil || state.rich.input.CompositionActive() || state.pendingCompositionFocus() != (gfx.ID{}) {
+		return
 	}
+	value := state.rich.input.String()
+	beforePrefix, query, ok := extractSlashTypedQuery(value)
+	if !ok || query != "" {
+		return
+	}
+	if state.rich.slashInsideInlineCode(state.session.Current(), beforePrefix) {
+		return
+	}
+	state.startSlashMenu(false)
 }
 
 func (state *model) startSlashMenu(shortcut bool) gfx.EventResult {
@@ -96,9 +180,15 @@ func (state *model) startSlashMenu(shortcut bool) gfx.EventResult {
 	if !ok || state.pendingCompositionFocus() != (gfx.ID{}) {
 		return gfx.EventResult{}
 	}
+	if state.rich.input.CompositionActive() {
+		return gfx.EventResult{}
+	}
 	value := state.rich.input.String()
 	sel := state.rich.input.Selection()
-	_, _, typedSlash := extractSlashTypedQuery(value)
+	beforePrefix, _, typedSlash := extractSlashTypedQuery(value)
+	if typedSlash && state.rich.slashInsideInlineCode(state.session.Current(), beforePrefix) {
+		typedSlash = false
+	}
 	if !shortcut && (!typedSlash || sel.Start != sel.End || sel.End != state.rich.input.RuneCount()) {
 		return gfx.EventResult{}
 	}

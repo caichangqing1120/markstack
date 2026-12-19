@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"log"
 	"os"
@@ -39,8 +40,9 @@ type nativeMenuWindowGroup struct {
 }
 
 var (
-	windowGroupMu sync.Mutex
-	windowGroups  = make(map[*model]*nativeMenuWindowGroup)
+	windowGroupMu         sync.Mutex
+	windowGroups          = make(map[*model]*nativeMenuWindowGroup)
+	detachedWindowParents = make(map[*model]*model)
 )
 
 func ensureWindowGroupLocked(state *model) *nativeMenuWindowGroup {
@@ -98,8 +100,106 @@ func linkDetachedWindowGroup(parent, child *model) {
 	g := ensureWindowGroupLocked(parent)
 	windowGroups[child] = g
 	child.runtime.windowGroup = g
+	detachedWindowParents[child] = parent
 	windowGroupMu.Unlock()
 	registerWindowGroupCleanup(child)
+}
+
+type detachedWindowTree struct{}
+
+var detachedWindows detachedWindowTree
+
+func (detachedWindowTree) collectLive(entries []detachedWindowEntry, seen map[*model]bool, dst []detachedWindowEntry) []detachedWindowEntry {
+	for _, entry := range entries {
+		child := entry.state
+		if child == nil || seen[child] {
+			continue
+		}
+		seen[child] = true
+		if !modelIsClosed(child) {
+			dst = append(dst, entry)
+			continue
+		}
+		dst = detachedWindows.collectLive(child.runtime.detachedWindows, seen, dst)
+	}
+	return dst
+}
+
+func (detachedWindowTree) compact(entries []detachedWindowEntry, remove *model, promote []detachedWindowEntry) []detachedWindowEntry {
+	existing := make(map[*model]bool, len(entries)+len(promote))
+	write := 0
+	for _, entry := range entries {
+		if entry.state == nil || entry.state == remove || modelIsClosed(entry.state) || existing[entry.state] {
+			continue
+		}
+		existing[entry.state] = true
+		entries[write] = entry
+		write++
+	}
+	for i := write; i < len(entries); i++ {
+		entries[i] = detachedWindowEntry{}
+	}
+	entries = entries[:write]
+	for _, entry := range promote {
+		if entry.state == nil || modelIsClosed(entry.state) || existing[entry.state] {
+			continue
+		}
+		existing[entry.state] = true
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+// detachClosed removes state from its nearest surviving ancestor's
+// detachedWindows slice, reparents any live descendants to that ancestor, and
+// zeroes discarded backing array slots so closed windows are not pinned.
+func (t detachedWindowTree) detachClosed(state *model) {
+	if state == nil {
+		return
+	}
+	seen := map[*model]bool{state: true}
+	liveChildren := t.collectLive(state.runtime.detachedWindows, seen, nil)
+	for i := range state.runtime.detachedWindows {
+		state.runtime.detachedWindows[i] = detachedWindowEntry{}
+	}
+	state.runtime.detachedWindows = nil
+
+	windowGroupMu.Lock()
+	host := detachedWindowParents[state]
+	delete(detachedWindowParents, state)
+	for host != nil && (host == state || modelIsClosed(host)) {
+		next := detachedWindowParents[host]
+		if next == host {
+			host = nil
+			break
+		}
+		host = next
+	}
+	for _, child := range liveChildren {
+		if host != nil {
+			detachedWindowParents[child.state] = host
+		} else {
+			delete(detachedWindowParents, child.state)
+		}
+	}
+	windowGroupMu.Unlock()
+
+	if host == nil || modelIsClosed(host) {
+		return
+	}
+	apply := func() {
+		if modelIsClosed(host) {
+			return
+		}
+		host.runtime.detachedWindows = t.compact(host.runtime.detachedWindows, state, liveChildren)
+	}
+	// Native multi-window callbacks share one Viva event thread. Dispatch only
+	// when host is actively executing on a different OS thread.
+	if hostThread := host.runtime.uiThreadID.Load(); hostThread != 0 && hostThread != currentUIThreadID() {
+		_ = host.dispatchUIAsync(context.Background(), apply)
+		return
+	}
+	apply()
 }
 
 func activateWindowModel(state *model) {
@@ -334,6 +434,9 @@ func attachDetachedWindow(state, child *model, title string) error {
 		}
 		bindNativeWindow(child, window)
 	}
+	windowGroupMu.Lock()
+	detachedWindowParents[child] = state
+	windowGroupMu.Unlock()
 	state.runtime.detachedWindows = append(state.runtime.detachedWindows, detachedWindowEntry{state: child, window: window})
 	if window != nil {
 		window.Show()

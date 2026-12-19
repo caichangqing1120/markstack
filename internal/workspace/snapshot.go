@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -406,16 +407,109 @@ func stageAtomic(path string, data []byte, mode os.FileMode) (string, error) {
 	return name, nil
 }
 
-func writeAtomic(path string, data []byte, mode os.FileMode) error {
+// ExportWriteState classifies the durability boundary of an atomic export write.
+type ExportWriteState uint8
+
+const (
+	// ExportUncommitted indicates the target file was not replaced (failed or
+	// canceled before os.Rename, or os.Rename itself failed).
+	ExportUncommitted ExportWriteState = iota
+	// ExportCommitted indicates os.Rename and parent directory sync both succeeded.
+	ExportCommitted
+	// ExportCommittedDirSyncFailed indicates os.Rename already committed the
+	// target file on disk, but syncing the parent directory subsequently failed.
+	ExportCommittedDirSyncFailed
+)
+
+// ExportWriteResult captures both the commit state and any associated error.
+type ExportWriteResult struct {
+	State ExportWriteState
+	Err   error
+}
+
+func writeAtomicContext(ctx context.Context, path string, data []byte, mode os.FileMode, syncDir func(string) error) ExportWriteResult {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return ExportWriteResult{State: ExportUncommitted, Err: err}
+		}
+	}
 	temp, err := stageAtomic(path, data, mode)
 	if err != nil {
-		return err
+		return ExportWriteResult{State: ExportUncommitted, Err: err}
 	}
 	defer os.Remove(temp)
-	if err := os.Rename(temp, path); err != nil {
-		return err
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return ExportWriteResult{State: ExportUncommitted, Err: err}
+		}
 	}
-	return syncParentDirectory(path)
+	if err := os.Rename(temp, path); err != nil {
+		return ExportWriteResult{State: ExportUncommitted, Err: err}
+	}
+	if syncDir == nil {
+		syncDir = syncParentDirectory
+	}
+	if err := syncDir(path); err != nil {
+		return ExportWriteResult{State: ExportCommittedDirSyncFailed, Err: err}
+	}
+	return ExportWriteResult{State: ExportCommitted}
+}
+
+// WriteExportRegularAtomicContext atomically writes data to path (refusing
+// symlinks and non-regular files) with a final pre-rename cancellation check
+// and explicit three-state commit reporting.
+func WriteExportRegularAtomicContext(ctx context.Context, path string, data []byte, syncDir func(string) error) ExportWriteResult {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return ExportWriteResult{State: ExportUncommitted, Err: err}
+		}
+	}
+	info, err := os.Lstat(path)
+	mode := os.FileMode(0644)
+	if err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return ExportWriteResult{State: ExportUncommitted, Err: ErrConflict}
+		}
+		if perm := info.Mode().Perm(); perm != 0 {
+			mode = perm
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return ExportWriteResult{State: ExportUncommitted, Err: err}
+	}
+	return writeAtomicContext(ctx, path, data, mode, syncDir)
+}
+
+func writeValidatedReplaceContext(ctx context.Context, path string, data []byte, validate func(string, []byte) (string, error)) ExportWriteResult {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return ExportWriteResult{State: ExportUncommitted, Err: err}
+		}
+	}
+	absolute, err := validate(path, data)
+	if err != nil {
+		return ExportWriteResult{State: ExportUncommitted, Err: err}
+	}
+	return WriteExportRegularAtomicContext(ctx, absolute, data, syncParentDirectory)
+}
+
+func WriteExportHTMLContext(ctx context.Context, path string, data []byte) ExportWriteResult {
+	return writeValidatedReplaceContext(ctx, path, data, validateHTMLExport)
+}
+
+func WriteExportPDFContext(ctx context.Context, path string, data []byte) ExportWriteResult {
+	return writeValidatedReplaceContext(ctx, path, data, validatePDFExport)
+}
+
+func WriteExportDOCXContext(ctx context.Context, path string, data []byte) ExportWriteResult {
+	return writeValidatedReplaceContext(ctx, path, data, validateDOCXExport)
+}
+
+func WriteExportPNGContext(ctx context.Context, path string, data []byte) ExportWriteResult {
+	return writeValidatedReplaceContext(ctx, path, data, validatePNGExport)
+}
+
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
+	return writeAtomicContext(context.Background(), path, data, mode, syncParentDirectory).Err
 }
 
 func writeAtomicNew(path string, data []byte, mode os.FileMode) error {

@@ -83,7 +83,7 @@ func TestPrintPreviewCreatesPrivateWhitePDFAndCleansFailedOpen(t *testing.T) {
 }
 
 func TestHTMLExportConsumesReadingThemeAndOriginalMetadata(t *testing.T) {
-	state, _ := testDriver(t)
+	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
 	state.session.Current().Replace("# Reading theme\n\nBody\n")
 	state.preferences.ExportTheme = "reading"
@@ -93,6 +93,7 @@ func TestHTMLExportConsumesReadingThemeAndOriginalMetadata(t *testing.T) {
 	state.preferences.UIFontFamily = "Interface Only Family"
 	target := filepath.Join(t.TempDir(), "result.html")
 	state.exportHTMLWithPicker(func(app.SaveFileOptions) (string, error) { return target, nil })
+	waitForDirectExport(t, state, driver)
 	data, err := os.ReadFile(target)
 	if err != nil {
 		t.Fatal(err)

@@ -30,7 +30,7 @@ func TestDOCXExportWithPickerEmbedsLocalAsset(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, "assets", "本地 图片.png"), image, 0644); err != nil {
 				t.Fatal(err)
 			}
-			state, _ := testDriver(t)
+			state, driver := testDriver(t)
 			if !state.openFile(path) {
 				t.Fatal(state.message)
 			}
@@ -43,6 +43,7 @@ func TestDOCXExportWithPickerEmbedsLocalAsset(t *testing.T) {
 				}
 				return target, nil
 			})
+			waitForDirectExport(t, state, driver)
 			archive, err := zip.OpenReader(target)
 			if err != nil {
 				t.Fatalf("open export: %v, status=%q", err, state.message)

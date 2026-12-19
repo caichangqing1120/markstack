@@ -574,6 +574,7 @@ func TestPrintPreviewKeepsDiagramWithHeading(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "export.pdf")
 	s.exportPDFWithPicker(func(app.SaveFileOptions) (string, error) { return path, nil })
+	waitForDirectExport(t, s, nil)
 	direct, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

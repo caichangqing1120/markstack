@@ -63,6 +63,7 @@ func TestMenuExportRestoresEditingFocus(test *testing.T) {
 					}
 					clickID(context, driver, fileMenuID)
 					clickID(context, driver, format.item)
+					waitForDirectExport(context, state, driver)
 					if err := driver.Pump(); err != nil {
 						context.Fatal(err)
 					}

@@ -305,7 +305,12 @@ func (state *model) resetDocumentView() {
 	state.writing = writingMotion{}
 	state.sourceShift = 0
 	state.anchor = scrollMotion{}
-	state.sourceLocation = nil
+	if loc := state.sourceLocation; loc != nil {
+		tabAlive := slices.ContainsFunc(state.session.Tabs, func(doc *session.Document) bool { return doc.ID == loc.documentID })
+		if !loc.hasDraft() || !tabAlive {
+			state.sourceLocation = nil
+		}
+	}
 	state.pendingAnchor = -1
 	state.pendingSourceAnchor = -1
 	state.sourceAnchor = scrollMotion{}

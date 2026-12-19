@@ -49,6 +49,7 @@ func TestPDFExportMarkdownPreservesDirtyDraftAndDisk(t *testing.T) {
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportPDFID)
+	waitForDirectExport(t, state, driver)
 	output, err := os.ReadFile(target)
 	if err != nil || !bytes.HasPrefix(output, []byte("%PDF-")) {
 		t.Fatalf("PDF export=%q, %v, message=%q", output[:min(len(output), 12)], err, state.message)
@@ -77,6 +78,7 @@ func TestPDFExportRichHTMLPreservesUnknownSource(t *testing.T) {
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportPDFID)
+	waitForDirectExport(t, state, driver)
 	output, err := os.ReadFile(target)
 	if err != nil || !bytes.HasPrefix(output, []byte("%PDF-")) || bytes.Contains(output, []byte("/JavaScript")) {
 		t.Fatalf("rich PDF=%q, %v", output[:min(len(output), 12)], err)
@@ -117,6 +119,7 @@ func TestPDFExportUnsupportedTextPreservesDraftAndPicker(t *testing.T) {
 			}
 			clickID(t, driver, fileMenuID)
 			clickID(t, driver, menuExportPDFID)
+			waitForDirectExport(t, state, driver)
 			if !strings.Contains(state.message, fixture.codepoint) {
 				t.Fatalf("missing unsupported-character message: %q", state.message)
 			}
@@ -133,8 +136,12 @@ func TestPDFExportUnsupportedTextPreservesDraftAndPicker(t *testing.T) {
 				t.Fatalf("refused export changed source permissions: %v", err)
 			}
 			document.Replace(strings.Replace(fixture.draft, fixture.unsupported, "\u4e2d\u6587", 1))
+			if err := driver.QueueSaveFile(target, nil); err != nil {
+				t.Fatal(err)
+			}
 			clickID(t, driver, fileMenuID)
 			clickID(t, driver, menuExportPDFID)
+			waitForDirectExport(t, state, driver)
 			data, err := os.ReadFile(target)
 			if err != nil || !bytes.HasPrefix(data, []byte("%PDF-")) {
 				t.Fatalf("corrected export did not use the original destination: %v, status=%q", err, state.message)
@@ -172,6 +179,7 @@ func TestPDFExportIncompleteOptionalFontPreservesDraftAndPicker(t *testing.T) {
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportPDFID)
+	waitForDirectExport(t, state, driver)
 	if !strings.Contains(state.message, "TrueType") {
 		t.Fatalf("expected a TrueType error, got %q", state.message)
 	}
@@ -182,8 +190,12 @@ func TestPDFExportIncompleteOptionalFontPreservesDraftAndPicker(t *testing.T) {
 		t.Fatal("refused export changed the draft, tab, selection or recovery snapshot")
 	}
 	t.Setenv("MARKSTACK_PDF_FONT", "")
+	if err := driver.QueueSaveFile(target, nil); err != nil {
+		t.Fatal(err)
+	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportPDFID)
+	waitForDirectExport(t, state, driver)
 	data, err := os.ReadFile(target)
 	if err != nil || !bytes.HasPrefix(data, []byte("%PDF-")) {
 		t.Fatalf("bundled-font retry did not use the original destination: %v, status=%q", err, state.message)
@@ -229,6 +241,7 @@ func TestPDFExportCancelExistingTargetAndExternalConflict(t *testing.T) {
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportPDFID)
+	waitForDirectExport(t, state, driver)
 	if data, err := os.ReadFile(target); err != nil || !bytes.HasPrefix(data, []byte("%PDF-")) || !bytes.HasSuffix(bytes.TrimSpace(data), []byte("%%EOF")) || !strings.Contains(state.message, "existing.pdf") {
 		t.Fatalf("existing PDF target was not replaced: len=%d, %v, message=%q", len(data), err, state.message)
 	}
@@ -245,6 +258,7 @@ func TestPDFExportCancelExistingTargetAndExternalConflict(t *testing.T) {
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportPDFID)
+	waitForDirectExport(t, state, driver)
 	if data, err := os.ReadFile(outside); err != nil || string(data) != "private" || state.message == "" {
 		t.Fatalf("symlink PDF target=%q, %v, message=%q", data, err, state.message)
 	}
@@ -338,8 +352,12 @@ func TestPDFExportUnsupportedKindsAndMissingFontAreDisabledOrRejected(t *testing
 	}
 	state.openFile(path)
 	t.Setenv("MARKSTACK_PDF_FONT", filepath.Join(t.TempDir(), "missing.ttf"))
+	if err := driver.QueueSaveFile(filepath.Join(t.TempDir(), "missing-font.pdf"), nil); err != nil {
+		t.Fatal(err)
+	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportPDFID)
+	waitForDirectExport(t, state, driver)
 	if !strings.Contains(state.message, "字体") {
 		t.Fatalf("missing PDF font message=%q", state.message)
 	}
@@ -642,6 +660,7 @@ func TestPDFExportLongMixedDraftCoversEveryPageAndKeepsSourceIdentity(t *testing
 	}
 	clickID(t, driver, fileMenuID)
 	clickID(t, driver, menuExportPDFID)
+	waitForDirectExport(t, state, driver)
 	data, err := os.ReadFile(target)
 	if err != nil {
 		t.Fatalf("export read=%v message=%q", err, state.message)

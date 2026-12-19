@@ -26,27 +26,65 @@ type documentStats struct {
 	source                 string
 	characters, lines, cjk int
 	wordCount              int
-	wordsValid             bool
 	offsetsValid           bool
 	wordsStale             bool
+	docInfoValid           bool
+	docInfoNonSpace        int
+	docInfoParagraphs      int
 	offsets                []int
 	lineStarts             []int
-	words                  []text.Range
 }
 
 func (stats *documentStats) update(source string) {
-	stats.updateWithWords(source, true)
+	stats.updateSummary(source)
 }
 
 func (stats *documentStats) updateSummary(source string) {
-	stats.updateWithWords(source, false)
-}
-
-func (stats *documentStats) ensureWords() {
-	if stats.wordsValid {
+	if stats.lines != 0 && stats.source == source {
 		return
 	}
-	stats.scanWords()
+	stats.source = source
+	stats.characters, stats.lines, stats.cjk, stats.wordCount = 0, 1, 0, 0
+	stats.offsetsValid = true
+	stats.wordsStale = false
+	stats.docInfoValid = false
+	stats.offsets = stats.offsets[:0]
+	stats.lineStarts = append(stats.lineStarts[:0], 0)
+	start := -1
+	for offset, character := range source {
+		if stats.characters%statsStride == 0 {
+			stats.offsets = append(stats.offsets, offset)
+		}
+		stats.characters++
+		if character == '\n' || character == '\r' && (offset+1 == len(source) || source[offset+1] != '\n') {
+			stats.lines++
+			stats.lineStarts = append(stats.lineStarts, offset+1)
+		}
+		if cjkLetter(character) {
+			if start >= 0 {
+				stats.wordCount++
+				start = -1
+			}
+			stats.cjk++
+			stats.wordCount++
+		} else if wordLetter(character) || start >= 0 && unicode.IsMark(character) {
+			if start < 0 {
+				start = offset
+			}
+		} else if start >= 0 {
+			if character == '\'' || character == '’' {
+				next, _ := utf8.DecodeRuneInString(source[offset+utf8.RuneLen(character):])
+				if wordLetter(next) && !cjkLetter(next) {
+					continue
+				}
+			}
+			stats.wordCount++
+			start = -1
+		}
+	}
+	if start >= 0 {
+		stats.wordCount++
+	}
 }
 
 func (stats *documentStats) ensureOffsets() {
@@ -110,9 +148,9 @@ func (stats *documentStats) applyLocalLineEdit(before, nextSource string, editSt
 	stats.wordCount += next.wordCount - old.wordCount
 	stats.cjk += next.cjk - old.cjk
 	stats.source = nextSource
-	stats.wordsValid = false
 	stats.offsetsValid = false
 	stats.wordsStale = true
+	stats.docInfoValid = false
 	return true
 }
 
@@ -120,103 +158,61 @@ func countLineWords(segment string) (words, cjk int) {
 	return editorcore.CountLineWords(segment)
 }
 
-func (stats *documentStats) updateWithWords(source string, recordWords bool) {
-	if stats.lines != 0 && stats.source == source {
-		if recordWords && !stats.wordsValid {
-			stats.scanWords()
-		}
-		return
-	}
-	stats.source = source
-	stats.characters, stats.lines, stats.cjk, stats.wordCount = 0, 1, 0, 0
-	stats.wordsValid = recordWords
-	stats.offsetsValid = true
-	stats.wordsStale = false
-	stats.offsets, stats.words = stats.offsets[:0], stats.words[:0]
-	stats.lineStarts = append(stats.lineStarts[:0], 0)
-	start := -1
-	lastEnd := 0
-	for offset, character := range source {
-		if stats.characters%statsStride == 0 {
-			stats.offsets = append(stats.offsets, offset)
-		}
-		stats.characters++
-		if character == '\n' || character == '\r' && (offset+1 == len(source) || source[offset+1] != '\n') {
-			stats.lines++
-			stats.lineStarts = append(stats.lineStarts, offset+1)
-		}
-		if cjkLetter(character) {
-			if start >= 0 {
-				stats.wordCount++
-				if recordWords {
-					stats.words = append(stats.words, text.Range{Start: start, End: lastEnd})
+func computeDocInfo(source string) (nonSpace, paragraphs int) {
+	blockHasNonSpace := false
+	prevWasLF := false
+	for i := 0; i < len(source); {
+		b := source[i]
+		if b == '\r' && i+1 < len(source) && source[i+1] == '\n' {
+			i += 2
+			if prevWasLF {
+				if blockHasNonSpace {
+					paragraphs++
 				}
-				start = -1
+				blockHasNonSpace = false
+				prevWasLF = false
+			} else {
+				prevWasLF = true
 			}
-			stats.cjk++
-			stats.wordCount++
-			if recordWords {
-				stats.words = append(stats.words, text.Range{Start: offset, End: offset + utf8.RuneLen(character)})
-			}
-		} else if wordLetter(character) || start >= 0 && unicode.IsMark(character) {
-			if start < 0 {
-				start = offset
-			}
-			lastEnd = offset + utf8.RuneLen(character)
-		} else if start >= 0 {
-			if character == '\'' || character == '’' {
-				next, _ := utf8.DecodeRuneInString(source[offset+utf8.RuneLen(character):])
-				if wordLetter(next) && !cjkLetter(next) {
-					continue
+			continue
+		}
+		if b == '\n' {
+			i++
+			if prevWasLF {
+				if blockHasNonSpace {
+					paragraphs++
 				}
+				blockHasNonSpace = false
+				prevWasLF = false
+			} else {
+				prevWasLF = true
 			}
-			stats.wordCount++
-			if recordWords {
-				stats.words = append(stats.words, text.Range{Start: start, End: lastEnd})
-			}
-			start = -1
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(source[i:])
+		i += size
+		prevWasLF = false
+		if !unicode.IsSpace(r) {
+			nonSpace++
+			blockHasNonSpace = true
 		}
 	}
-	if start >= 0 {
-		stats.wordCount++
-		if recordWords {
-			stats.words = append(stats.words, text.Range{Start: start, End: lastEnd})
-		}
+	if blockHasNonSpace {
+		paragraphs++
 	}
+	return nonSpace, paragraphs
 }
 
-func (stats *documentStats) scanWords() {
-	stats.wordsValid = true
-	stats.words = stats.words[:0]
-	source := stats.source
-	start := -1
-	lastEnd := 0
-	for offset, character := range source {
-		if cjkLetter(character) {
-			if start >= 0 {
-				stats.words = append(stats.words, text.Range{Start: start, End: lastEnd})
-				start = -1
-			}
-			stats.words = append(stats.words, text.Range{Start: offset, End: offset + utf8.RuneLen(character)})
-		} else if wordLetter(character) || start >= 0 && unicode.IsMark(character) {
-			if start < 0 {
-				start = offset
-			}
-			lastEnd = offset + utf8.RuneLen(character)
-		} else if start >= 0 {
-			if character == '\'' || character == '’' {
-				next, _ := utf8.DecodeRuneInString(source[offset+utf8.RuneLen(character):])
-				if wordLetter(next) && !cjkLetter(next) {
-					continue
-				}
-			}
-			stats.words = append(stats.words, text.Range{Start: start, End: lastEnd})
-			start = -1
-		}
+func (stats *documentStats) ensureDocInfo(source string) (nonSpace, paragraphs int) {
+	stats.updateSummary(source)
+	if stats.docInfoValid && stats.source == source {
+		return stats.docInfoNonSpace, stats.docInfoParagraphs
 	}
-	if start >= 0 {
-		stats.words = append(stats.words, text.Range{Start: start, End: lastEnd})
-	}
+	nonSpace, paragraphs = computeDocInfo(source)
+	stats.docInfoNonSpace = nonSpace
+	stats.docInfoParagraphs = paragraphs
+	stats.docInfoValid = true
+	return nonSpace, paragraphs
 }
 
 func (stats *documentStats) lineAt(offset int) int {
@@ -328,13 +324,67 @@ func (stats *documentStats) byteAt(index int) int {
 }
 
 func (stats *documentStats) selected(start, end int) int {
+	source := stats.source
+	start = max(0, min(start, len(source)))
+	end = max(0, min(end, len(source)))
 	if start >= end {
 		return 0
 	}
-	stats.ensureWords()
-	first := sort.Search(len(stats.words), func(index int) bool { return stats.words[index].End > start })
-	last := sort.Search(len(stats.words), func(index int) bool { return stats.words[index].Start >= end })
-	return last - first
+	// Walk backward to a guaranteed non-word / post-CJK boundary so streaming scan
+	// matches full-document word segmentation with zero allocations.
+	scanFrom := start
+	for scanFrom > 0 && !utf8.RuneStart(source[scanFrom]) {
+		scanFrom--
+	}
+	for scanFrom > 0 {
+		r, size := utf8.DecodeLastRuneInString(source[:scanFrom])
+		if cjkLetter(r) || (!wordLetter(r) && !unicode.IsMark(r) && r != '\'' && r != '’') {
+			break
+		}
+		scanFrom -= size
+	}
+	count := 0
+	wordStart := -1
+	lastEnd := 0
+	for offset := scanFrom; offset < len(source); {
+		if wordStart < 0 && offset >= end {
+			break
+		}
+		character, size := utf8.DecodeRuneInString(source[offset:])
+		if cjkLetter(character) {
+			if wordStart >= 0 {
+				if lastEnd > start && wordStart < end {
+					count++
+				}
+				wordStart = -1
+			}
+			if offset+size > start && offset < end {
+				count++
+			}
+		} else if wordLetter(character) || wordStart >= 0 && unicode.IsMark(character) {
+			if wordStart < 0 {
+				wordStart = offset
+			}
+			lastEnd = offset + size
+		} else if wordStart >= 0 {
+			if character == '\'' || character == '’' {
+				next, _ := utf8.DecodeRuneInString(source[offset+size:])
+				if wordLetter(next) && !cjkLetter(next) {
+					offset += size
+					continue
+				}
+			}
+			if lastEnd > start && wordStart < end {
+				count++
+			}
+			wordStart = -1
+		}
+		offset += size
+	}
+	if wordStart >= 0 && lastEnd > start && wordStart < end {
+		count++
+	}
+	return count
 }
 
 func (state *model) statisticsLabel() string {
@@ -409,22 +459,9 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 		return
 	}
 	source := current.Editor.CommittedString()
-	state.stats.update(source)
 	stats := &state.stats
+	nonSpaceChars, paragraphs := stats.ensureDocInfo(source)
 	local := state.local
-
-	nonSpaceChars := 0
-	for _, r := range source {
-		if !unicode.IsSpace(r) {
-			nonSpaceChars++
-		}
-	}
-	paragraphs := 0
-	for _, block := range strings.Split(strings.ReplaceAll(source, "\r\n", "\n"), "\n\n") {
-		if strings.TrimSpace(block) != "" {
-			paragraphs++
-		}
-	}
 	reading := local("0 分钟", "0 min")
 	if stats.wordCount > 0 {
 		if editorcore.ReadingDuration(stats.cjk, stats.wordCount-stats.cjk) < 1 {

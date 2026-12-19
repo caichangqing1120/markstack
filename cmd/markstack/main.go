@@ -498,9 +498,18 @@ func newConfig(state *model) app.Config {
 				return &state.find.replaceInput
 			}
 		case blockDrawerInputID:
-			if state.sourceLocation != nil && state.sourceLocation.editor != nil && state.sourceLocation.rect.Width > 0 {
-				state.sourceLocation.input.Editor = state.sourceLocation.editor
-				return &state.sourceLocation.input
+			if loc := state.sourceLocation; loc != nil && loc.editor != nil && loc.rect.Width > 0 {
+				if loc.properties == nil && loc.hasConflict(state) {
+					loc.input.Editor = nil
+					loc.input.State = app.TextStateOf(loc.editor)
+					loc.input.OnEvent = state.runtime.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
+						return app.TextStateOf(loc.editor), nil
+					})
+					return &loc.input
+				}
+				loc.input.OnEvent = nil
+				loc.input.Editor = loc.editor
+				return &loc.input
 			}
 		case linkLabelID:
 			if link := state.sourceLink.inline; state.chrome.linkOpen && link != nil {
@@ -616,10 +625,12 @@ func (state *model) requestClose(allow func()) {
 	if state.updates.installing {
 		return
 	}
-	if loc := propertySidebar(state); loc != nil && !loc.dismissProperties(state) {
+	if loc := state.sourceLocation; loc != nil && !loc.dismissDrawer(state) {
 		return
 	}
-	state.flushCardDraft()
+	if !state.flushCardDraft() {
+		return
+	}
 	state.media.closeMediaManager()
 	state.persistence.diskWatch.confirm = nil
 	state.media.imageInspector = imageInspectorState{}

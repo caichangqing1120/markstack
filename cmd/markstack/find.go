@@ -160,7 +160,7 @@ func syncDocumentFind(state *model) {
 	state.find.matches = state.find.matches[:0]
 	state.find.ends = state.find.ends[:0]
 	state.find.visual = state.find.visual[:0]
-	state.sourceLocation = nil
+	state.sourceLocation.clearIfClean(&state.sourceLocation)
 	if state.find.err != "" && state.message == state.find.err {
 		state.message = ""
 	}
@@ -643,7 +643,7 @@ func selectDocumentMatch(state *model) {
 		if match.block < 0 {
 			state.revealSourceLocation(state.find.matches[state.find.index], state.find.ends[state.find.index], state.local("已展开匹配位置的原文", "Expanded source at the match"))
 		} else {
-			state.sourceLocation = nil
+			state.sourceLocation.clearIfClean(&state.sourceLocation)
 		}
 		if match.block >= 0 && match.block < len(state.preview.blocks) && state.previewRect.Height > 0 {
 			top := renderedFindMatchTop(state, match)

@@ -14,11 +14,13 @@ import (
 )
 
 var (
-	sourceLocationApplyID = controlTree.ID(page, "source-location-apply")
-	sourceLocationOpenID  = controlTree.ID(page, "source-location-open")
-	sourceLocationCloseID = controlTree.ID(page, "source-location-close")
-	blockDrawerInputID    = controlTree.ID(page, "block-drawer-input")
-	blockDrawerScrollID   = controlTree.ID(page, "block-drawer-scroll")
+	sourceLocationApplyID     = controlTree.ID(page, "source-location-apply")
+	sourceLocationOpenID      = controlTree.ID(page, "source-location-open")
+	sourceLocationCloseID     = controlTree.ID(page, "source-location-close")
+	sourceLocationDiscardID   = controlTree.ID(page, "source-location-discard")
+	sourceLocationCopyDraftID = controlTree.ID(page, "source-location-copy-draft")
+	blockDrawerInputID        = controlTree.ID(page, "block-drawer-input")
+	blockDrawerScrollID       = controlTree.ID(page, "block-drawer-scroll")
 )
 
 type sourceLocation struct {
@@ -32,6 +34,8 @@ type sourceLocation struct {
 	codeView             components.CodeEditor
 	rect                 ui.Rect
 	properties           *propertyEditor
+	confirmDiscard       bool
+	warning              string
 }
 
 func trimTrailingLineBreak(source string, start, end int) int {
@@ -79,6 +83,10 @@ func enclosingSourceDrawerBounds(source string, start, end int) (int, int) {
 }
 
 func (state *model) revealSourceLocation(start, end int, reason string) {
+	if existing := state.sourceLocation; existing != nil && existing.hasDraft() {
+		existing.blockPendingExit(state)
+		return
+	}
 	current := state.session.Current()
 	if current == nil {
 		return
@@ -87,6 +95,7 @@ func (state *model) revealSourceLocation(start, end int, reason string) {
 	start = max(0, min(start, len(source)))
 	end = max(start, min(end, len(source)))
 	bs, be := enclosingSourceDrawerBounds(source, start, end)
+	expandSectionRange(state, bs, be)
 	snippet := strings.ReplaceAll(source[bs:be], "\r\n", "\n")
 	ed := text.NewEditor(snippet)
 	relStart := max(0, min(len(snippet), len(strings.ReplaceAll(source[bs:start], "\r\n", "\n"))))
@@ -109,6 +118,7 @@ func (state *model) revealSourceLocation(start, end int, reason string) {
 	loc.input.Editor = ed
 	state.sourceLocation = loc
 	state.message = ""
+	state.invalidator.Invalidate()
 }
 
 func (state *model) applyBlockSourceDrawer() bool {
@@ -248,6 +258,10 @@ func (state *model) openSourceLocation() {
 	if location == nil || current == nil || current.ID != location.documentID || current.Text() != location.source || state.pendingCompositionFocus() != (gfx.ID{}) {
 		return
 	}
+	if location.hasDraft() {
+		location.blockPendingExit(state)
+		return
+	}
 	a, b := location.selection.Range()
 	state.cmdReg().setViewMode(editMode)
 	current.Editor.SetSelection(text.Range{Start: utf8.RuneCountInString(location.source[:a]), End: utf8.RuneCountInString(location.source[:b])})
@@ -256,11 +270,162 @@ func (state *model) openSourceLocation() {
 }
 
 func (loc *sourceLocation) hasDraft() bool {
-	if loc.editor == nil {
+	if loc == nil || loc.editor == nil {
 		return false
 	}
 	_, composing := loc.editor.Composition()
 	return composing || strings.ReplaceAll(loc.source[loc.blockStart:loc.blockEnd], "\r\n", "\n") != loc.editor.CommittedString()
+}
+
+func (loc *sourceLocation) hasConflict(state *model) bool {
+	if loc == nil {
+		return false
+	}
+	cur := state.session.Current()
+	return cur == nil || cur.ID != loc.documentID || cur.Text() != loc.source
+}
+
+func (loc *sourceLocation) blockPendingExit(state *model) {
+	if loc == nil {
+		return
+	}
+	if loc.properties != nil {
+		loc.properties.warning = state.local("请先应用或放弃属性修改", "Apply or discard changes first")
+		state.focusRequest = blockDrawerInputID
+		state.invalidator.Invalidate()
+		return
+	}
+	loc.confirmDiscard = true
+	_, composing := false, false
+	if loc.editor != nil {
+		_, composing = loc.editor.Composition()
+	}
+	switch {
+	case loc.hasConflict(state):
+		loc.warning = state.local("原文已更改，已保留草稿（请先复制草稿或点击「放弃修改」）", "Document changed; draft preserved read-only (copy or discard)")
+	case composing:
+		loc.warning = state.local("请先完成输入法组合，再应用或放弃源码修改", "Finish composition before applying or discarding source edits")
+	default:
+		loc.warning = state.local("存在未应用的局部源码草稿，请点击「应用修改」或「放弃修改」", "Unapplied source draft; click Apply or Discard")
+	}
+	state.message = loc.warning
+	state.focusRequest = blockDrawerInputID
+	state.invalidator.Invalidate()
+}
+
+func (loc *sourceLocation) closeDrawer(state *model) {
+	if loc != nil && loc.properties != nil {
+		loc.closeProperties(state)
+		return
+	}
+	state.sourceLocation = nil
+	switch state.mode {
+	case readMode:
+		state.focusRequest = readModeID
+	case renderedMode:
+		state.focusRequest = renderedModeID
+	default:
+		state.deferEditingFocus()
+	}
+	state.invalidator.Invalidate()
+}
+
+func (loc *sourceLocation) dismissDrawer(state *model) bool {
+	if loc == nil {
+		return true
+	}
+	if loc.properties != nil {
+		return loc.dismissProperties(state)
+	}
+	if loc.hasDraft() {
+		loc.blockPendingExit(state)
+		return false
+	}
+	loc.closeDrawer(state)
+	return true
+}
+
+func (loc *sourceLocation) clearIfClean(slot **sourceLocation) bool {
+	if loc == nil {
+		return true
+	}
+	if loc.hasDraft() {
+		return false
+	}
+	if slot != nil && *slot == loc {
+		*slot = nil
+	}
+	return true
+}
+
+func (loc *sourceLocation) copyDraft(state *model) {
+	if loc == nil || loc.editor == nil {
+		return
+	}
+	if err := app.SetClipboardText(loc.editor.CommittedString()); err != nil {
+		state.message = err.Error()
+		showFeedback(state, feedbackError, err.Error(), err.Error())
+		return
+	}
+	msg := state.local("已复制源码草稿到剪贴板", "Copied source draft to clipboard")
+	state.message = msg
+	state.showToast(msg, msg)
+}
+
+func (loc *sourceLocation) resolveAnchor(state *model, canvas *gfx.Canvas, bounds ui.Rect) (anchorTop, anchorBottom float32, ok bool) {
+	if loc == nil || loc.hasConflict(state) {
+		return 0, 0, false
+	}
+	if state.mode != renderedMode && state.mode != readMode {
+		return 0, 0, false
+	}
+	if len(state.parsed.Blocks) == 0 || len(state.preview.blocks) != len(state.parsed.Blocks) || state.preview.source != loc.source {
+		return 0, 0, false
+	}
+	firstIdx, lastIdx := -1, -1
+	for i, b := range state.parsed.Blocks {
+		overlaps := (b.Start < loc.blockEnd && b.End > loc.blockStart) ||
+			(loc.blockStart == loc.blockEnd && b.Start <= loc.blockStart && loc.blockStart <= b.End)
+		if overlaps {
+			if firstIdx < 0 {
+				firstIdx = i
+			}
+			lastIdx = i
+		}
+	}
+	if firstIdx < 0 {
+		return 0, 0, false
+	}
+	hasFolded, hasLazy := false, false
+	for i := firstIdx; i <= lastIdx; i++ {
+		if state.preview.blocks[i].folded {
+			hasFolded = true
+		}
+		if state.preview.blocks[i].lazyPending {
+			hasLazy = true
+		}
+	}
+	if hasFolded {
+		if expandSectionRange(state, loc.blockStart, loc.blockEnd) {
+			state.invalidator.Invalidate()
+		}
+	}
+	if hasLazy && canvas != nil {
+		state.preview.ensureRangeLaidOut(canvas, firstIdx, lastIdx)
+	}
+	for i := firstIdx; i <= lastIdx; i++ {
+		if state.preview.blocks[i].folded || state.preview.blocks[i].lazyPending {
+			return 0, 0, false
+		}
+	}
+	rect := state.previewRect
+	if rect.Width <= 0 || rect.Height <= 0 {
+		rect = bounds
+	}
+	baseY := rect.Y + previewTopInset - state.previewScroll + state.preview.topOffset
+	first := state.preview.blocks[firstIdx]
+	last := state.preview.blocks[lastIdx]
+	return baseY + first.top, baseY + last.top + last.height, true
 }
 
 // paintSourceLocation renders an in-place editable Block Source Drawer right inside
@@ -278,42 +443,123 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 		location.rect = ui.Rect{}
 		return
 	}
-	if current == nil || location.documentID != current.ID || location.source != current.Text() || state.mode == editMode {
+	conflict := location.hasConflict(state)
+	hasDraft := location.hasDraft()
+	if (conflict || state.mode == editMode) && !hasDraft {
 		state.sourceLocation = nil
 		return
 	}
+	if conflict {
+		location.warning = state.local("原文已更改，已保留只读草稿以防冲突覆盖（可复制草稿或放弃）", "Document changed; draft preserved read-only (copy or discard)")
+	}
 	val := ""
+	composing := false
 	if location.editor != nil {
 		val = location.editor.String()
+		_, composing = location.editor.Composition()
 	}
+
+	minTop := bounds.Y + 8
+	maxBottom := bounds.Y + bounds.Height - 8
+	availH := max(116, maxBottom-minTop)
+	headerH := float32(30)
+	warningH := float32(0)
+	if location.warning != "" {
+		warningH = 20
+	}
+	footerH := float32(36)
+	chromeH := headerH + warningH + footerH + 10
+
 	estWrapped := max(1, (utf8.RuneCountInString(val)+34)/35)
 	lineCount := min(10, max(3, max(strings.Count(val, "\n")+1, estWrapped)))
-	editorH := float32(lineCount)*21 + 14
-	height := editorH + 78
-	panel := ui.Rect{X: bounds.X + 14, Y: max(bounds.Y+42, bounds.Y+bounds.Height-height-14), Width: max(0, bounds.Width-28), Height: height}
+	desiredEditorH := float32(lineCount)*21 + 14
+	maxPanelH := min(availH, max(168, availH*0.62))
+	editorH := max(48, min(desiredEditorH, maxPanelH-chromeH))
+	height := min(availH, editorH+chromeH)
+	editorH = max(44, height-chromeH)
+
+	panelW := max(0, bounds.Width-28)
+	panelX := bounds.X + 14
+	panelY := max(minTop, maxBottom-height)
+	if anchorTop, anchorBottom, ok := location.resolveAnchor(state, canvas, bounds); ok {
+		const gap = float32(8)
+		belowY := anchorBottom + gap
+		aboveY := anchorTop - gap - height
+		switch {
+		case belowY >= minTop && belowY+height <= maxBottom:
+			panelY = belowY
+		case aboveY >= minTop && aboveY+height <= maxBottom:
+			panelY = aboveY
+		case anchorBottom < minTop:
+			panelY = minTop
+		case anchorTop > maxBottom:
+			panelY = max(minTop, maxBottom-height)
+		default:
+			spaceBelow := maxBottom - anchorBottom
+			spaceAbove := anchorTop - minTop
+			if spaceBelow >= spaceAbove {
+				panelY = max(minTop, min(belowY, maxBottom-height))
+			} else {
+				panelY = max(minTop, min(aboveY, maxBottom-height))
+			}
+		}
+	}
+
+	panel := ui.Rect{X: panelX, Y: panelY, Width: panelW, Height: height}
 	location.rect = panel
 	canvas.PushLayer(layerSourceDrawer)
 	defer canvas.PopLayer()
 	paintPopoverSurface(canvas, palette, panel)
 	title := state.local("原位局部源码抽屉 · ", "In-Place Block Source · ") + location.reason
-	canvas.Label(ellipsizeWeight(canvas, title, panel.Width-28, palette.textSize(12), gfx.WeightMedium), ui.Rect{X: panel.X + 14, Y: panel.Y + 8, Width: panel.Width - 28, Height: 22}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
+	canvas.Label(ellipsizeWeight(canvas, title, max(0, panel.Width-28), palette.textSize(12), gfx.WeightMedium), ui.Rect{X: panel.X + 14, Y: panel.Y + 8, Width: max(0, panel.Width-28), Height: 22}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
 
-	if location.editor != nil && !current.ReadOnly() {
-		edRect := ui.Rect{X: panel.X + 12, Y: panel.Y + 32, Width: max(40, panel.Width-24), Height: editorH}
+	readOnlyDoc := current == nil || current.ReadOnly()
+	if location.editor != nil && (!readOnlyDoc || hasDraft) {
+		edRect := ui.Rect{X: panel.X + 12, Y: panel.Y + headerH + 2, Width: max(40, panel.Width-24), Height: editorH}
 		location.paintInput(state, canvas, palette, edRect, val)
+	}
+	if location.warning != "" {
+		warnY := panel.Y + headerH + 4 + editorH
+		canvas.Label(ellipsize(canvas, location.warning, max(0, panel.Width-28), palette.textSize(11)), ui.Rect{X: panel.X + 14, Y: warnY, Width: max(0, panel.Width-28), Height: 18}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.warning})
 	}
 
 	footerY := panel.Y + height - 34
-	if location.editor != nil && !current.ReadOnly() {
+	closeW := float32(54)
+	closeX := panel.X + panel.Width - closeW - 14
+	cursorX := panel.X + 14
+	if location.editor != nil && !readOnlyDoc {
 		changed := strings.ReplaceAll(location.source[location.blockStart:location.blockEnd], "\r\n", "\n") != location.editor.CommittedString()
-		paintStyledButton(canvas, sourceLocationApplyID, state.local("应用修改", "Apply"), state.local("将局部源码修改写回当前块", "Apply block source edit"), gfx.Icon{}, ui.Rect{X: panel.X + 14, Y: footerY, Width: 88, Height: 26}, btnPrimary, false, !changed, palette, func() {
+		applyW := float32(84)
+		paintStyledButton(canvas, sourceLocationApplyID, state.local("应用修改", "Apply"), state.local("将局部源码修改写回当前块", "Apply block source edit"), gfx.Icon{}, ui.Rect{X: cursorX, Y: footerY, Width: applyW, Height: 26}, btnPrimary, false, !changed || composing || conflict, palette, func() {
 			state.applyBlockSourceDrawer()
 		})
-		paintStyledButton(canvas, sourceLocationOpenID, state.local("在源码模式中打开此位置", "Open this location in source mode"), "", gfx.Icon{}, ui.Rect{X: panel.X + 110, Y: footerY, Width: 184, Height: 26}, btnSecondary, false, false, palette, state.openSourceLocation)
-	} else {
-		paintStyledButton(canvas, sourceLocationOpenID, state.local("在源码模式中打开此位置", "Open this location in source mode"), "", gfx.Icon{}, ui.Rect{X: panel.X + 14, Y: footerY, Width: 184, Height: 26}, btnSecondary, false, false, palette, state.openSourceLocation)
+		cursorX += applyW + 8
 	}
-	paintStyledButton(canvas, sourceLocationCloseID, state.local("关闭", "Close"), "", gfx.Icon{}, ui.Rect{X: panel.X + panel.Width - 68, Y: footerY, Width: 54, Height: 26}, btnGhost, false, false, palette, func() { state.sourceLocation = nil })
+	if conflict && location.editor != nil {
+		copyW := float32(84)
+		paintStyledButton(canvas, sourceLocationCopyDraftID, state.local("复制草稿", "Copy Draft"), state.local("复制当前源码草稿", "Copy current source draft"), gfx.Icon{}, ui.Rect{X: cursorX, Y: footerY, Width: copyW, Height: 26}, btnSecondary, false, false, palette, func() {
+			location.copyDraft(state)
+		})
+		cursorX += copyW + 8
+	}
+	if hasDraft || location.confirmDiscard || conflict {
+		discardW := float32(84)
+		paintStyledButton(canvas, sourceLocationDiscardID, state.local("放弃修改", "Discard"), state.local("放弃未应用的局部源码修改", "Discard unapplied block source draft"), gfx.Icon{}, ui.Rect{X: cursorX, Y: footerY, Width: discardW, Height: 26}, btnDangerSubtle, false, composing, palette, func() {
+			location.closeDrawer(state)
+		})
+		cursorX += discardW + 8
+	}
+	if availOpen := closeX - cursorX - 8; availOpen >= 68 && !conflict {
+		openLabel := state.local("在源码模式中打开此位置", "Open in source mode")
+		openW := min(float32(180), availOpen)
+		if openW < 136 {
+			openLabel = state.local("源码模式", "Source")
+		}
+		paintStyledButton(canvas, sourceLocationOpenID, openLabel, "", gfx.Icon{}, ui.Rect{X: cursorX, Y: footerY, Width: openW, Height: 26}, btnSecondary, false, hasDraft, palette, state.openSourceLocation)
+	}
+	paintStyledButton(canvas, sourceLocationCloseID, state.local("关闭", "Close"), "", gfx.Icon{}, ui.Rect{X: closeX, Y: footerY, Width: closeW, Height: 26}, btnGhost, false, false, palette, func() {
+		location.dismissDrawer(state)
+	})
 }
 
 func (location *sourceLocation) paintInput(state *model, canvas *gfx.Canvas, palette colors, edRect ui.Rect, val string) {

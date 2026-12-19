@@ -1,12 +1,19 @@
 package main
 
 import (
+	"context"
+
 	"github.com/vivaui/viva/app"
 
 	"markstack/internal/exporthtml"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
+
+type htmlExportSnapshot struct {
+	opts     exporthtml.Options
+	template session.ExportTemplate
+}
 
 func (state *model) exportActiveHTML() {
 	state.exportHTMLWithPicker(app.SaveFile)
@@ -26,9 +33,19 @@ func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string,
 		successPrefix:  state.local("已导出 HTML: ", "Exported HTML: "),
 		toastZH:        "已导出 HTML",
 		toastEN:        "Exported HTML",
-		render: func(current *session.Document, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
+		snapshot: func(state *model, _ *session.Document) any {
 			opts := htmlOutputOptions(state)
-			template, loadErr := loadHTMLTemplate(state.preferences.ExportTemplates.Set("html").Current())
+			opts.Theme = cloneThemeSnapshot(opts.Theme)
+			return htmlExportSnapshot{
+				opts:     opts,
+				template: state.preferences.ExportTemplates.Set("html").Current(),
+			}
+		},
+		render: func(_ context.Context, req directExportRequest, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
+			snap := req.payload.(htmlExportSnapshot)
+			opts := snap.opts
+			opts.Theme = cloneThemeSnapshot(opts.Theme)
+			template, loadErr := loadHTMLTemplate(snap.template)
 			if loadErr != nil {
 				return nil, "", loadErr
 			}
@@ -37,14 +54,14 @@ func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string,
 				data []byte
 				err  error
 			)
-			if current.Kind == workspace.RichHTMLKind {
+			if req.docKind == workspace.RichHTMLKind {
 				data, err = exporthtml.RenderRichHTMLWithOptions(source, loadImage, opts)
 			} else {
 				data, err = exporthtml.RenderMarkdownWithOptions(source, loadImage, opts)
 			}
 			return data, "", err
 		},
-		write: workspace.WriteExportHTML,
+		write: workspace.WriteExportHTMLContext,
 		onSuccess: func() {
 			if state.aux.diag != nil {
 				state.aux.diag.IncExportHTML()

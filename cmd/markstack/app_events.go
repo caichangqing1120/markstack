@@ -274,19 +274,38 @@ func (r eventRouter) dispatchCodeBlockKey(event gfx.KeyEvent) (gfx.EventResult, 
 	return gfx.EventResult{}, false
 }
 
+func isBlockDrawerTarget(target gfx.ID) bool {
+	return target == blockDrawerInputID ||
+		target == blockDrawerScrollID ||
+		target == sourceLocationApplyID ||
+		target == sourceLocationOpenID ||
+		target == sourceLocationCloseID ||
+		target == sourceLocationDiscardID ||
+		target == sourceLocationCopyDraftID
+}
+
 func (r eventRouter) dispatchBlockDrawerKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	s := r.state
-	if event.Target != blockDrawerInputID || s.sourceLocation == nil || s.sourceLocation.rect.Width == 0 {
+	loc := s.sourceLocation
+	if loc == nil || loc.rect.Width == 0 || !isBlockDrawerTarget(event.Target) {
 		return gfx.EventResult{}, false
 	}
 	if event.Key == gfx.KeyEscape && !event.Release {
-		s.sourceLocation = nil
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}, true
+		if loc.editor != nil {
+			if _, composing := loc.editor.Composition(); composing {
+				return gfx.EventResult{}, false
+			}
+		}
+		if loc.dismissDrawer(s) {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: s.focusRequest}, true
+		}
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: blockDrawerInputID}, true
 	}
-	if event.Key == gfx.KeyEnter && event.Modifiers&primaryModifier() != 0 && !event.Release {
+	if event.Target == blockDrawerInputID && event.Key == gfx.KeyEnter && event.Modifiers&primaryModifier() != 0 && !event.Release {
 		if s.applyBlockSourceDrawer() {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}, true
 		}
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: blockDrawerInputID}, true
 	}
 	return gfx.EventResult{}, false
 }
@@ -469,6 +488,9 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		return gfx.EventResult{Handled: true, Focus: event.Target}
 	}
 	if loc := propertySidebar(state); loc != nil {
+		return loc.codeView.Pointer(event)
+	}
+	if loc := state.sourceLocation; loc != nil && loc.rect.Width > 0 && (event.Target == blockDrawerInputID || event.Target == blockDrawerScrollID) {
 		return loc.codeView.Pointer(event)
 	}
 	if state.panels.publication.open {
@@ -830,6 +852,9 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 			return loc.codeView.Scroll(event)
 		}
 		return gfx.EventResult{Handled: true}
+	}
+	if loc := state.sourceLocation; loc != nil && loc.rect.Width > 0 && contains(loc.rect, ui.Point{X: event.X, Y: event.Y}) {
+		return loc.codeView.Scroll(event)
 	}
 	if result := state.panels.publication.scrollBy(event); result.Handled {
 		return result

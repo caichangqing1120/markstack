@@ -103,7 +103,7 @@ func TestM3StatsCacheAndMixedUnicode(t *testing.T) {
 	var stats documentStats
 	value := "中文ABC don't cafe\u0301 한국語。🙂\r\n終\r"
 	stats.update(value)
-	if len(stats.words) != 9 || stats.cjk != 6 || stats.lines != 3 || stats.selected(0, 8) != 3 {
+	if stats.wordCount != 9 || stats.cjk != 6 || stats.lines != 3 || stats.selected(0, 8) != 3 {
 		t.Fatalf("unexpected statistics: %+v", stats)
 	}
 	large := strings.Repeat("hello world markdown 1234567890\n", 1<<15)
@@ -117,7 +117,7 @@ func TestM3StatsCacheAndMixedUnicode(t *testing.T) {
 		t.Fatalf("cached 1 MiB stats allocated %v", allocations)
 	}
 	stats.update("changed")
-	if len(stats.words) != 1 || stats.characters != 7 {
+	if stats.wordCount != 1 || stats.characters != 7 {
 		t.Fatalf("cached stats survived changed text: %+v", stats)
 	}
 }

@@ -247,6 +247,7 @@ v &= x - y
 	// Default strict PDF export gives actionable Settings guidance on emoji.
 	pdfOut := filepath.Join(tmpDir, "out.pdf")
 	state.exportPDFWithPicker(func(app.SaveFileOptions) (string, error) { return pdfOut, nil })
+	waitForDirectExport(t, state, driver)
 	if !strings.Contains(state.message, "U+1F") || !strings.Contains(state.message, "设置 -> PDF 导出") {
 		t.Fatalf("expected actionable emoji PDF hint in message, got %q", state.message)
 	}
@@ -266,6 +267,7 @@ v &= x - y
 	_ = driver.Pump()
 
 	state.exportPDFWithPicker(func(app.SaveFileOptions) (string, error) { return pdfOut, nil })
+	waitForDirectExport(t, state, driver)
 	exported, err := os.ReadFile(pdfOut)
 	if err != nil || !strings.HasPrefix(string(exported), "%PDF-") {
 		t.Fatalf("PDF export after enabling PDFEmojiFallback failed: err=%v msg=%q", err, state.message)

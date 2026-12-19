@@ -1,16 +1,28 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
 
 	"github.com/vivaui/viva/app"
 
+	"markstack/internal/exporthtml"
 	"markstack/internal/exportpng"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
+
+type pngExportSnapshot struct {
+	theme *exporthtml.ThemeSnapshot
+}
+
+type shareCardExportSnapshot struct {
+	theme    string
+	title    string
+	snapshot *exporthtml.ThemeSnapshot
+}
 
 func (state *model) exportActivePNG() {
 	state.exportPNGWithPicker(app.SaveFile)
@@ -28,14 +40,18 @@ func (state *model) exportPNGWithPicker(pick func(app.SaveFileOptions) (string, 
 		successPrefix:  state.local("已导出长图: ", "Exported PNG: "),
 		toastZH:        "已导出长图 PNG",
 		toastEN:        "Exported PNG",
-		render: func(_ *session.Document, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
-			res, err := exportpng.RenderMarkdownResultWithOptions(source, loadImage, exportpng.Options{Theme: exportThemeSnapshot(state)})
+		snapshot: func(state *model, _ *session.Document) any {
+			return pngExportSnapshot{theme: cloneThemeSnapshot(exportThemeSnapshot(state))}
+		},
+		render: func(_ context.Context, req directExportRequest, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
+			snap := req.payload.(pngExportSnapshot)
+			res, err := exportpng.RenderMarkdownResultWithOptions(source, loadImage, exportpng.Options{Theme: cloneThemeSnapshot(snap.theme)})
 			if err != nil {
 				return nil, "", err
 			}
-			return res.PNG, pngTruncationNotice(state.local, res), nil
+			return res.PNG, pngTruncationNotice(req.local, res), nil
 		},
-		write: workspace.WriteExportPNG,
+		write: workspace.WriteExportPNGContext,
 	})
 }
 
@@ -65,20 +81,28 @@ func (state *model) exportShareCardWithPicker(pick func(app.SaveFileOptions) (st
 		successPrefix:  state.local("已导出分享卡片: ", "Exported Share Card: "),
 		toastZH:        "已导出分享卡片 PNG",
 		toastEN:        "Exported Share Card PNG",
-		render: func(current *session.Document, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
+		snapshot: func(state *model, current *session.Document) any {
 			baseTitle := strings.TrimSuffix(current.Title, filepath.Ext(current.Title))
+			return shareCardExportSnapshot{
+				theme:    state.activeShareCardTheme(),
+				title:    baseTitle,
+				snapshot: cloneThemeSnapshot(exportThemeSnapshot(state)),
+			}
+		},
+		render: func(_ context.Context, req directExportRequest, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
+			snap := req.payload.(shareCardExportSnapshot)
 			res, err := exportpng.RenderShareCardResult(source, loadImage, exportpng.ShareCardOptions{
-				Theme:      state.activeShareCardTheme(),
-				Title:      baseTitle,
+				Theme:      snap.theme,
+				Title:      snap.title,
 				ShowFooter: true,
-				Snapshot:   exportThemeSnapshot(state),
+				Snapshot:   cloneThemeSnapshot(snap.snapshot),
 			})
 			if err != nil {
 				return nil, "", err
 			}
-			return res.PNG, pngTruncationNotice(state.local, res), nil
+			return res.PNG, pngTruncationNotice(req.local, res), nil
 		},
-		write: workspace.WriteExportPNG,
+		write: workspace.WriteExportPNGContext,
 	})
 }
 

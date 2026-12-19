@@ -44,7 +44,7 @@ func TestExportRechecksSourceAfterPicker(t *testing.T) {
 					if err := os.Chmod(path, 0640); err != nil {
 						t.Fatal(err)
 					}
-					state, _ := testDriver(t)
+					state, driver := testDriver(t)
 					state.openFile(path)
 					document := state.session.Current()
 					if document == nil || document.Path != path {
@@ -117,6 +117,7 @@ func TestExportRechecksSourceAfterPicker(t *testing.T) {
 						}
 						return target, nil
 					})
+					waitForDirectExport(t, state, driver)
 					if state.session.Current() != document || !document.Dirty() || !reflect.DeepEqual(state.session.RecoverySnapshot(), before) {
 						t.Fatal("export changed document identity, dirty state, or recovery")
 					}
@@ -182,12 +183,13 @@ func TestExportRechecksSourceAfterPicker(t *testing.T) {
 			}
 		}
 		t.Run(format.extension+"/untitled", func(t *testing.T) {
-			state, _ := testDriver(t)
+			state, driver := testDriver(t)
 			document := state.session.Current()
 			document.Replace("# Unnamed draft\n")
 			before := state.session.RecoverySnapshot()
 			target := filepath.Join(t.TempDir(), "untitled."+format.extension)
 			format.run(state, func(app.SaveFileOptions) (string, error) { return target, nil })
+			waitForDirectExport(t, state, driver)
 			if data, err := os.ReadFile(target); err != nil || len(data) == 0 {
 				t.Fatalf("untitled draft did not export: %v, status=%q", err, state.message)
 			}

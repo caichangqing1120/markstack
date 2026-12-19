@@ -213,6 +213,7 @@ func (state *model) shutdownBackground() {
 	default:
 	}
 	close(state.runtime.uiDone)
+	directExports.cancel(state)
 	state.persistence.stopRecentPreviews()
 	state.ai.stopAIStreamTicker()
 	state.aiCtrl().clearAIGhost()
@@ -243,9 +244,11 @@ func (state *model) shutdownBackground() {
 		}
 	}
 	watch.waitClosingDaemons()
+	detachedWindows.detachClosed(state)
 	shutdownRuntimeServices(state)
 	state.persistence.stopDiskWatch()
 	state.panels.backlinks.scan.stop()
+	state.tags.scan.stop()
 	state.panels.publication.stop()
 	state.media.closeMediaManager()
 	state.imageHost.closeForm()

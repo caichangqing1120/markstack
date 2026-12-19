@@ -1,16 +1,25 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 
 	"github.com/vivaui/viva/app"
 
+	"markstack/internal/exporthtml"
 	"markstack/internal/exportpdf"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
+
+type pdfExportSnapshot struct {
+	prefs       session.Preferences
+	theme       *exporthtml.ThemeSnapshot
+	template    session.ExportTemplate
+	fontEnvPath string
+}
 
 func (state *model) exportActivePDF() {
 	state.exportPDFWithPicker(app.SaveFile)
@@ -30,44 +39,56 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 		successPrefix:  state.local("已导出 PDF: ", "Exported PDF: "),
 		toastZH:        "已导出 PDF",
 		toastEN:        "Exported PDF",
-		render: func(current *session.Document, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
-			font, err := loadPDFFont()
+		snapshot: func(state *model, _ *session.Document) any {
+			prefs := state.preferences
+			prefs.ExportTemplates = nil
+			return pdfExportSnapshot{
+				prefs:       prefs,
+				theme:       cloneThemeSnapshot(exportThemeSnapshot(state)),
+				template:    state.preferences.ExportTemplates.Set("pdf").Current(),
+				fontEnvPath: os.Getenv("MARKSTACK_PDF_FONT"),
+			}
+		},
+		render: func(_ context.Context, req directExportRequest, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
+			snap := req.payload.(pdfExportSnapshot)
+			font, err := loadPDFFontFromPath(snap.fontEnvPath)
 			if err != nil {
 				return nil, "", err
 			}
-			options, serifName := buildPDFExportOptions(
-				state.preferences,
-				current.Title,
-				!state.preferences.HidePDFTOC,
-				state.preferences.PDFHeader,
-				state.preferences.PDFFooter,
-				state.preferences.PDFPreset,
+			options, serifName := buildPDFExportOptionsWithEnv(
+				snap.prefs,
+				req.docTitle,
+				!snap.prefs.HidePDFTOC,
+				snap.prefs.PDFHeader,
+				snap.prefs.PDFFooter,
+				snap.prefs.PDFPreset,
+				snap.fontEnvPath,
 			)
-			options.Theme = exportThemeSnapshot(state)
-			options.Template, err = loadPDFTemplate(state.preferences.ExportTemplates.Set("pdf").Current())
+			options.Theme = cloneThemeSnapshot(snap.theme)
+			options.Template, err = loadPDFTemplate(snap.template)
 			if err != nil {
 				return nil, "", err
 			}
 			var data []byte
-			if current.Kind == workspace.RichHTMLKind {
+			if req.docKind == workspace.RichHTMLKind {
 				data, err = exportpdf.RenderRichHTMLWithOptions(source, loadImage, font, options)
 			} else {
 				data, err = exportpdf.RenderMarkdownWithOptions(source, loadImage, font, options)
 			}
 			if err != nil {
-				return nil, "", errors.New(pdfErrorText(state, err))
+				return nil, "", errors.New(pdfErrorTextWithLocal(req.local, snap.prefs.PDFEmojiFallback, err))
 			}
 			fontNote := ""
-			if state.preferences.PDFPreset == "academic" || state.preferences.PDFPreset == "official" {
+			if snap.prefs.PDFPreset == "academic" || snap.prefs.PDFPreset == "official" {
 				if serifName != "" {
-					fontNote = fmt.Sprintf(state.local("（正文：%s）", " (body: %s)"), serifName)
+					fontNote = fmt.Sprintf(req.local("（正文：%s）", " (body: %s)"), serifName)
 				} else {
-					fontNote = state.local("（正文：内置开源黑体）", " (body: bundled sans)")
+					fontNote = req.local("（正文：内置开源黑体）", " (body: bundled sans)")
 				}
 			}
 			return data, fontNote, nil
 		},
-		write: workspace.WriteExportPDF,
+		write: workspace.WriteExportPDFContext,
 		onSuccess: func() {
 			if state.aux.diag != nil {
 				state.aux.diag.IncExportPDF()
@@ -77,23 +98,34 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 }
 
 func unsupportedPDFCharacter(s *model, ch exportpdf.UnsupportedCharacter) string {
-	return fmt.Sprintf(s.local("PDF 导出不支持字符 U+%04X", "PDF cannot display U+%04X"), rune(ch))
+	return unsupportedPDFCharacterWithLocal(s.local, ch)
+}
+
+func unsupportedPDFCharacterWithLocal(local func(string, string) string, ch exportpdf.UnsupportedCharacter) string {
+	return fmt.Sprintf(local("PDF 导出不支持字符 U+%04X", "PDF cannot display U+%04X"), rune(ch))
 }
 
 func pdfErrorText(s *model, err error) string {
+	return pdfErrorTextWithLocal(s.local, s.preferences.PDFEmojiFallback, err)
+}
+
+func pdfErrorTextWithLocal(local func(string, string) string, emojiFallback bool, err error) string {
 	var ch exportpdf.UnsupportedCharacter
 	if !errors.As(err, &ch) {
 		return err.Error()
 	}
-	msg := unsupportedPDFCharacter(s, ch) + s.local("。可在「出版预览与检查」中选择「预览兼容版」", ". Choose Preview with labels in Publication preview.")
-	if !s.preferences.PDFEmojiFallback && ch >= 0x1F000 && ch <= 0x1FAFF {
-		msg += s.local("（可在 设置 -> PDF 导出 开启 Emoji 兼容替换）", " (enable Emoji fallback in Settings -> PDF Export)")
+	msg := unsupportedPDFCharacterWithLocal(local, ch) + local("。可在「出版预览与检查」中选择「预览兼容版」", ". Choose Preview with labels in Publication preview.")
+	if !emojiFallback && ch >= 0x1F000 && ch <= 0x1FAFF {
+		msg += local("（可在 设置 -> PDF 导出 开启 Emoji 兼容替换）", " (enable Emoji fallback in Settings -> PDF Export)")
 	}
 	return msg
 }
 
 func loadPDFFont() ([]byte, error) {
-	path := os.Getenv("MARKSTACK_PDF_FONT")
+	return loadPDFFontFromPath(os.Getenv("MARKSTACK_PDF_FONT"))
+}
+
+func loadPDFFontFromPath(path string) ([]byte, error) {
 	if path == "" {
 		return exportpdf.BundledFont()
 	}
@@ -115,7 +147,11 @@ func loadPDFFont() ([]byte, error) {
 }
 
 func buildPDFExportOptions(prefs session.Preferences, title string, includeTOC, header, footer bool, preset string) (exportpdf.Options, string) {
-	serifFont, serifName := loadPDFSerifFont(preset, prefs.PDFDisableSystemSerif)
+	return buildPDFExportOptionsWithEnv(prefs, title, includeTOC, header, footer, preset, os.Getenv("MARKSTACK_PDF_FONT"))
+}
+
+func buildPDFExportOptionsWithEnv(prefs session.Preferences, title string, includeTOC, header, footer bool, preset, fontEnvPath string) (exportpdf.Options, string) {
+	serifFont, serifName := loadPDFSerifFontWithEnv(preset, prefs.PDFDisableSystemSerif, fontEnvPath)
 	return exportpdf.Options{
 		Title:             title,
 		Header:            header,
@@ -131,10 +167,14 @@ func buildPDFExportOptions(prefs session.Preferences, title string, includeTOC, 
 }
 
 func loadPDFSerifFont(preset string, disabled bool) ([]byte, string) {
+	return loadPDFSerifFontWithEnv(preset, disabled, os.Getenv("MARKSTACK_PDF_FONT"))
+}
+
+func loadPDFSerifFontWithEnv(preset string, disabled bool, fontEnvPath string) ([]byte, string) {
 	if disabled || (preset != "academic" && preset != "official") {
 		return nil, ""
 	}
-	if os.Getenv("MARKSTACK_PDF_FONT") != "" {
+	if fontEnvPath != "" {
 		return nil, ""
 	}
 	serif, psName, ok := exportpdf.SystemSerifFontInfo()

@@ -46,11 +46,13 @@ func TestExportTemplatePickerAndProtection(t *testing.T) {
 		return func(app.SaveFileOptions) (string, error) { return path, nil }
 	}
 	s.exportDOCXWithPicker(pick(reference))
+	waitForDirectExport(t, s, d)
 	if got, err := os.ReadFile(reference); err != nil || !bytes.Equal(got, data) {
 		t.Fatal("overwrote source reference")
 	}
 	out := filepath.Join(root, "out.docx")
 	s.exportDOCXWithPicker(pick(out))
+	waitForDirectExport(t, s, d)
 	reader, err := zip.OpenReader(out)
 	if err != nil {
 		t.Fatal(err, s.message)
@@ -67,6 +69,7 @@ func TestExportTemplatePickerAndProtection(t *testing.T) {
 	}
 	out = filepath.Join(root, "out.html")
 	s.exportHTMLWithPicker(pick(out))
+	waitForDirectExport(t, s, d)
 	html, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err, s.message)
@@ -78,6 +81,7 @@ func TestExportTemplatePickerAndProtection(t *testing.T) {
 	}
 	out = filepath.Join(root, "out.pdf")
 	s.exportPDFWithPicker(pick(out))
+	waitForDirectExport(t, s, d)
 	if got, err := os.ReadFile(out); err != nil || !bytes.HasPrefix(got, []byte("%PDF")) {
 		t.Fatalf("export %s", s.message)
 	}

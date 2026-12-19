@@ -3,9 +3,12 @@ package main
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
+	"weak"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
@@ -27,9 +30,125 @@ func (state *model) snapshotReasonLabel(reason string) string {
 
 var (
 	localHistoryDeleteIDs  = controlTree.Sub(page, controlTree.Name("local-history-delete"))
+	localHistoryCopyIDs    = controlTree.Sub(page, controlTree.Name("local-history-copy"))
+	localHistoryRows       = controlTree.Sub(page, controlTree.Name("local-history-row"))
 	localHistoryModeDiffID = controlTree.ID(page, "local-history-mode-diff")
 	localHistoryModeFullID = controlTree.ID(page, "local-history-mode-full")
 )
+
+const (
+	localHistoryVisualLineH = float32(18)
+	localHistoryRowPadY     = float32(4)
+	localHistoryCopyBtnW    = float32(22)
+)
+
+type localHistoryWrappedRow struct {
+	top     float32
+	height  float32
+	display string
+	rows    []gfx.TextRow
+}
+
+type localHistoryLayoutKey struct {
+	canvas         weak.Pointer[gfx.Canvas]
+	filePath       string
+	previewID      string
+	previewDoc     string
+	showFull       bool
+	lineCount      int
+	width          float32
+	fontGeneration uint32
+}
+
+type localHistoryLayout struct {
+	key    localHistoryLayoutKey
+	rows   []localHistoryWrappedRow
+	totalH float32
+}
+
+var (
+	localHistoryLayoutMu    sync.Mutex
+	localHistoryLayoutCache localHistoryLayout
+)
+
+func wrapLocalHistoryDisplay(canvas *gfx.Canvas, raw string, style gfx.TextStyle, width float32) (string, []gfx.TextRow) {
+	display := raw
+	if !utf8.ValidString(display) {
+		display = strings.ToValidUTF8(display, "\uFFFD")
+	}
+	if strings.ContainsRune(display, '\t') {
+		display = strings.ReplaceAll(display, "\t", "    ")
+	}
+	if display == "" {
+		return "", []gfx.TextRow{{Start: 0, End: 0}}
+	}
+	rows := canvas.WrapRowsStyle(nil, display, style, max(24, width))
+	if len(rows) == 0 {
+		rows = []gfx.TextRow{{Start: 0, End: len(display)}}
+	}
+	return display, rows
+}
+
+func computeLocalHistoryLayout(canvas *gfx.Canvas, h *localHistoryModal, style gfx.TextStyle, width float32) ([]localHistoryWrappedRow, float32) {
+	lineCount := len(h.diff.Lines)
+	if h.showFull {
+		lineCount = len(h.previewLines)
+	}
+	key := localHistoryLayoutKey{
+		canvas:         weak.Make(canvas),
+		filePath:       h.filePath,
+		previewID:      h.previewID,
+		previewDoc:     h.previewDoc,
+		showFull:       h.showFull,
+		lineCount:      lineCount,
+		width:          width,
+		fontGeneration: canvas.FontGeneration(),
+	}
+	localHistoryLayoutMu.Lock()
+	if localHistoryLayoutCache.key == key && len(localHistoryLayoutCache.rows) == lineCount {
+		rows, totalH := localHistoryLayoutCache.rows, localHistoryLayoutCache.totalH
+		localHistoryLayoutMu.Unlock()
+		return rows, totalH
+	}
+	localHistoryLayoutMu.Unlock()
+
+	rows := make([]localHistoryWrappedRow, lineCount)
+	y := float32(6)
+	for i := 0; i < lineCount; i++ {
+		raw := ""
+		if h.showFull {
+			raw = h.previewLines[i]
+		} else {
+			raw = h.diff.Lines[i].Text
+		}
+		display, wrapped := wrapLocalHistoryDisplay(canvas, raw, style, width)
+		rowH := float32(len(wrapped))*localHistoryVisualLineH + localHistoryRowPadY
+		rows[i] = localHistoryWrappedRow{
+			top:     y,
+			height:  rowH,
+			display: display,
+			rows:    wrapped,
+		}
+		y += rowH
+	}
+	totalH := y + 6
+
+	localHistoryLayoutMu.Lock()
+	localHistoryLayoutCache = localHistoryLayout{key: key, rows: rows, totalH: totalH}
+	localHistoryLayoutMu.Unlock()
+	return rows, totalH
+}
+
+func (h *localHistoryModal) copyParagraph(state *model, raw string) {
+	if err := app.SetClipboardText(raw); err != nil {
+		state.message = err.Error()
+		showFeedback(state, feedbackError, err.Error(), err.Error())
+		return
+	}
+	msg := state.local("已复制整段历史文本", "Copied history paragraph")
+	state.message = msg
+	state.showToast(msg, msg)
+}
 
 func (state *studioPanelsState) onLocalHistoryScroll(event gfx.ScrollEvent) gfx.EventResult {
 	h := &state.localHistory
@@ -84,6 +203,9 @@ func (state *model) onLocalHistoryKey(event gfx.KeyEvent) (gfx.EventResult, bool
 			return gfx.EventResult{}, false
 		}
 		if _, isDel := event.Target.In(localHistoryDeleteIDs); isDel {
+			return gfx.EventResult{}, false
+		}
+		if _, isCopy := event.Target.In(localHistoryCopyIDs); isCopy {
 			return gfx.EventResult{}, false
 		}
 		state.restoreLocalSnapshot(h.selected)
@@ -218,51 +340,65 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 		h.diffRect = ui.Rect{X: paneX, Y: diffTop, Width: paneW, Height: max(60, diffH)}
 		canvas.RoundedBorder(h.diffRect, radiusMD, 1, palette.border, palette.bar)
 
-		const lineH = float32(20)
-		var lineCount int
+		baseTextStyle := gfx.TextStyle{Size: 11.5, Color: palette.ink, Mono: true}
 		if h.showFull {
 			if h.previewLines == nil {
 				h.previewLines = strings.Split(strings.ReplaceAll(h.previewText, "\r\n", "\n"), "\n")
 			}
 			lines := h.previewLines
-			lineCount = len(lines)
-			h.diffExtent = max(0, float32(lineCount)*lineH+12-h.diffRect.Height)
+			textW := max(40, h.diffRect.Width-42-localHistoryCopyBtnW-12)
+			layoutRows, totalH := computeLocalHistoryLayout(canvas, h, baseTextStyle, textW)
+			h.diffExtent = max(0, totalH-h.diffRect.Height)
 			h.diffScroll = max(0, min(h.diffScroll, h.diffExtent))
 			canvas.Clip(h.diffRect)
-			startLine := max(0, int((h.diffScroll-6)/lineH))
-			for i := startLine; i < len(lines); i++ {
-				line := lines[i]
-				y := h.diffRect.Y + 6 + float32(i)*lineH - h.diffScroll
-				if y+lineH < h.diffRect.Y {
+			for i, lr := range layoutRows {
+				y := h.diffRect.Y + lr.top - h.diffScroll
+				if y+lr.height < h.diffRect.Y {
 					continue
 				}
 				if y > h.diffRect.Y+h.diffRect.Height {
 					break
 				}
-				if line != "" && !utf8.ValidString(line) {
-					continue
+				rowRect := ui.Rect{X: h.diffRect.X + 1, Y: y, Width: h.diffRect.Width - 2, Height: lr.height}
+				rowID := localHistoryRows.At(i)
+				copyID := localHistoryCopyIDs.At(i)
+				hovered := canvas.Hovered() == rowID || canvas.Hovered() == copyID
+				if hovered {
+					canvas.Fill(rowRect, palette.hover.WithAlpha(0.55))
 				}
 				num := fmt.Sprintf("%3d", i+1)
-				canvas.Label(num, ui.Rect{X: h.diffRect.X + 8, Y: y, Width: 30, Height: lineH}, gfx.TextStyle{Size: 11, Color: palette.muted, Mono: true})
-				canvas.Label(ellipsize(canvas, line, h.diffRect.Width-50, 11.5), ui.Rect{X: h.diffRect.X + 42, Y: y, Width: h.diffRect.Width - 50, Height: lineH}, gfx.TextStyle{Size: 11.5, Color: palette.ink, Mono: true})
+				canvas.Label(num, ui.Rect{X: h.diffRect.X + 8, Y: y + localHistoryRowPadY/2, Width: 30, Height: localHistoryVisualLineH}, gfx.TextStyle{Size: 11, Color: palette.muted, Mono: true})
+				for subIdx, seg := range lr.rows {
+					subY := y + localHistoryRowPadY/2 + float32(subIdx)*localHistoryVisualLineH
+					canvas.Label(lr.display[seg.Start:seg.End], ui.Rect{X: h.diffRect.X + 42, Y: subY, Width: textW, Height: localHistoryVisualLineH}, baseTextStyle)
+				}
+				rawLine := lines[i]
+				copyRect := ui.Rect{X: h.diffRect.X + h.diffRect.Width - localHistoryCopyBtnW - 6, Y: y + 1, Width: localHistoryCopyBtnW, Height: min(lr.height-2, 20)}
+				iconButton(canvas, copyID, icons.Copy, "", state.local("复制此段", "Copy paragraph"), copyRect, false, false, palette, func() {
+					textToCopy := rawLine
+					canvas.AfterPaint(func() { h.copyParagraph(state, textToCopy) })
+				})
+				canvas.HitWithOptions(rowID, ui.Rect{X: rowRect.X, Y: rowRect.Y, Width: max(0, copyRect.X-rowRect.X-2), Height: rowRect.Height}, num, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 			}
 			canvas.Unclip()
 		} else {
-			lineCount = len(h.diff.Lines)
-			h.diffExtent = max(0, float32(lineCount)*lineH+12-h.diffRect.Height)
+			textW := max(40, h.diffRect.Width-26-localHistoryCopyBtnW-12)
+			layoutRows, totalH := computeLocalHistoryLayout(canvas, h, baseTextStyle, textW)
+			h.diffExtent = max(0, totalH-h.diffRect.Height)
 			h.diffScroll = max(0, min(h.diffScroll, h.diffExtent))
 			canvas.Clip(h.diffRect)
-			startDiff := max(0, int((h.diffScroll-6)/lineH))
-			for i := startDiff; i < len(h.diff.Lines); i++ {
+			for i, lr := range layoutRows {
 				dl := h.diff.Lines[i]
-				y := h.diffRect.Y + 6 + float32(i)*lineH - h.diffScroll
-				if y+lineH < h.diffRect.Y {
+				y := h.diffRect.Y + lr.top - h.diffScroll
+				if y+lr.height < h.diffRect.Y {
 					continue
 				}
 				if y > h.diffRect.Y+h.diffRect.Height {
 					break
 				}
-				rowRect := ui.Rect{X: h.diffRect.X + 1, Y: y, Width: h.diffRect.Width - 2, Height: lineH}
+				rowRect := ui.Rect{X: h.diffRect.X + 1, Y: y, Width: h.diffRect.Width - 2, Height: lr.height}
+				rowID := localHistoryRows.At(i)
+				copyID := localHistoryCopyIDs.At(i)
 				sign := " "
 				signColor := palette.muted
 				textColor := palette.inkSecondary
@@ -277,9 +413,24 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 					sign = "-"
 					signColor = palette.danger
 					textColor = palette.ink
+				default:
+					if canvas.Hovered() == rowID || canvas.Hovered() == copyID {
+						canvas.Fill(rowRect, palette.hover.WithAlpha(0.45))
+					}
 				}
-				canvas.Label(sign, ui.Rect{X: h.diffRect.X + 10, Y: y, Width: 14, Height: lineH}, gfx.TextStyle{Size: 11.5, Weight: gfx.WeightSemibold, Color: signColor, Mono: true})
-				canvas.Label(ellipsize(canvas, dl.Text, h.diffRect.Width-36, 11.5), ui.Rect{X: h.diffRect.X + 26, Y: y, Width: h.diffRect.Width - 36, Height: lineH}, gfx.TextStyle{Size: 11.5, Color: textColor, Mono: true})
+				canvas.Label(sign, ui.Rect{X: h.diffRect.X + 10, Y: y + localHistoryRowPadY/2, Width: 14, Height: localHistoryVisualLineH}, gfx.TextStyle{Size: 11.5, Weight: gfx.WeightSemibold, Color: signColor, Mono: true})
+				lineStyle := gfx.TextStyle{Size: 11.5, Color: textColor, Mono: true}
+				for subIdx, seg := range lr.rows {
+					subY := y + localHistoryRowPadY/2 + float32(subIdx)*localHistoryVisualLineH
+					canvas.Label(lr.display[seg.Start:seg.End], ui.Rect{X: h.diffRect.X + 26, Y: subY, Width: textW, Height: localHistoryVisualLineH}, lineStyle)
+				}
+				rawLine := dl.Text
+				copyRect := ui.Rect{X: h.diffRect.X + h.diffRect.Width - localHistoryCopyBtnW - 6, Y: y + 1, Width: localHistoryCopyBtnW, Height: min(lr.height-2, 20)}
+				iconButton(canvas, copyID, icons.Copy, "", state.local("复制此段", "Copy paragraph"), copyRect, false, false, palette, func() {
+					textToCopy := rawLine
+					canvas.AfterPaint(func() { h.copyParagraph(state, textToCopy) })
+				})
+				canvas.HitWithOptions(rowID, ui.Rect{X: rowRect.X, Y: rowRect.Y, Width: max(0, copyRect.X-rowRect.X-2), Height: rowRect.Height}, sign, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 			}
 			canvas.Unclip()
 			if h.diff.Added > 0 || h.diff.Removed > 0 {

@@ -102,6 +102,7 @@ func TestHTMLExportArtifacts(t *testing.T) {
 			t.Fatal(err)
 		}
 		clickID(t, session.Driver(), menuExportHTMLID)
+		waitForDirectExport(t, state, session.Driver())
 		session.Close()
 		data, err := os.ReadFile(target)
 		if err != nil || !bytes.Contains(data, []byte("data:image/png;base64,")) || bytes.Contains(data, []byte("<script")) {

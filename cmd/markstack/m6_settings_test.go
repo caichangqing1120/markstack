@@ -195,6 +195,7 @@ func TestPDFSettingsPersistAndApplyAtExport(t *testing.T) {
 	current.Replace("# Body\n\n" + strings.Repeat("One line of body text.\n\n", 62))
 	target := filepath.Join(root, "export.pdf")
 	state.exportPDFWithPicker(func(app.SaveFileOptions) (string, error) { return target, nil })
+	waitForDirectExport(t, state, driver)
 	data, err := os.ReadFile(target)
 	if err != nil {
 		t.Fatalf("PDF was not exported: %v (%s)", err, state.message)

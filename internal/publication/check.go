@@ -42,16 +42,17 @@ const (
 // Start and End are UTF-8 byte offsets into the checked revision. Only a
 // nonempty Replacement on a verified source range may be offered as an edit.
 type Issue struct {
-	Kind             string
-	Severity         Severity
-	Start, End, Line int
-	Page, Block      int // One-based proof coordinates. Zero means no corresponding PDF location.
-	DiagramPt        float64
-	CheckedStart     int // Original byte offset in the checked projection, before navigation mapping.
-	ZH, EN           string
-	Number           int  // Optional page number or Unicode code point in a localized message.
-	Generated        bool // The location is a reference, not an editable source range.
-	Replacement      string
+	Kind                   string
+	Severity               Severity
+	Start, End, Line       int
+	Page, Block            int // One-based proof coordinates. Zero means no corresponding PDF location.
+	DiagramPt              float64
+	CodeLines, LongestLine int // Populated for a grouped listing in a large PDF preflight.
+	CheckedStart           int // Original byte offset in the checked projection, before navigation mapping.
+	ZH, EN                 string
+	Number                 int  // Optional page number or Unicode code point in a localized message.
+	Generated              bool // The location is a reference, not an editable source range.
+	Replacement            string
 }
 
 type Options struct {
@@ -198,7 +199,20 @@ func Check(ctx context.Context, src []byte, opts Options) ([]Issue, error) {
 			c.add("footnote", Warning, note.Start, note.End, "脚注缺少定义", "Missing footnote definition")
 		}
 	}
-	c.checkLines(ctx, prose, channelSource)
+	lineStart := len(c.result)
+	c.checkLines(ctx, prose, channelSource, false)
+	// Preserve individual line locations on ordinary documents. If long
+	// listings fill the result budget, rescan lines only, keeping one
+	// location per listing so later figures and code can still be reviewed.
+	if opts.Target == PDF && len(c.result) >= MaxIssues {
+		for _, issue := range c.result[lineStart:] {
+			if issue.Kind == "wide-code" {
+				c.result = c.result[:lineStart]
+				c.checkLines(ctx, prose, channelSource, true)
+				break
+			}
+		}
+	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -251,7 +265,8 @@ var placeholder = regexp.MustCompile("(?i)\\b(TODO|FIXME|TBD|XXX)\\b|待补充|�
 var channelTag = regexp.MustCompile("(?i)<(details|summary|video|audio|iframe|script|style|form|input)([ >\\t/])")
 var doubled = regexp.MustCompile("，，|。。|、、|！！|？？|：：|；；")
 
-func (c *checker) checkLines(ctx context.Context, prose, channelSource []byte) {
+func (c *checker) checkLines(ctx context.Context, prose, channelSource []byte, groupCode bool) {
+	listing := -1
 	var marker string
 	open := -1
 	for start := 0; start < len(prose) && len(c.result) <= MaxIssues && ctx.Err() == nil; {
@@ -267,8 +282,19 @@ func (c *checker) checkLines(ctx context.Context, prose, channelSource []byte) {
 		case marker != "":
 			if strings.HasPrefix(raw, marker) && strings.Trim(raw, marker[:1]) == "" {
 				marker = ""
-			} else if utf8.RuneCountInString(raw) > 100 || c.channel() && utf8.RuneCountInString(raw) > 52 {
-				c.add("wide-code", Warning, start, end, "代码行过长，请检查换行", "Long code line may wrap")
+				listing = -1
+			} else if length := utf8.RuneCountInString(raw); length > 100 || c.channel() && length > 52 {
+				if listing < 0 {
+					c.add("wide-code", Warning, start, end, "代码行过长，请检查换行", "Long code line may wrap")
+					if groupCode && len(c.result) <= MaxIssues {
+						listing = len(c.result) - 1
+					}
+				}
+				if listing >= 0 {
+					issue := &c.result[listing]
+					issue.CodeLines++
+					issue.LongestLine = max(issue.LongestLine, length)
+				}
 			}
 		case strings.HasPrefix(raw, "```") || strings.HasPrefix(raw, "~~~"):
 			marker = raw[:len(raw)-len(strings.TrimLeft(raw, raw[:1]))]

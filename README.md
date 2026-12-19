@@ -21,13 +21,13 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
-## What's New in v1.2.18
+## What's New in v1.2.19
 
-- Use **Article images → Auto-repair images** to find missing pictures, compare thumbnails and paths, and copy approved matches beside your document.
-- PDF preflight flags diagram labels below 8 pt. Compare verified flowchart layouts and keep headings with figures across preview, printing and export.
-- Drag Markdown table rows and columns in Canvas. Headers and alignment follow their columns. Press Esc to cancel or undo a move in one step.
+- Fix small diagram labels with AI or local suggestions in PDF preflight. Compare pages side by side, zoom in and undo fixes one round at a time.
+- Split long sequence diagrams between messages, keeping participants and branches visible. Choose orientation per chart and apply fixes that pass the 8 pt check.
+- Review tables by measured column width, group long code warnings by listing, and preview Unicode labels for characters the PDF cannot display.
 
-See the bilingual [release notes](CHANGELOG.md#v1218) for details.
+See the bilingual [release notes](CHANGELOG.md#v1219) for details.
 
 ## Screenshots
 

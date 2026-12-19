@@ -17,12 +17,14 @@ type Proof struct {
 	KeyLabelBlocks map[rune]int // First replaceable occurrence in regular text.
 	BlockTags      []string
 	Width, Height  float64
+	landscape      map[int]bool // zero-based sheet index
 	Paper          uint32
 	Starts         []int
 	Truncated      bool
 	TotalPages     int // Full PDF count even when only a prefix is available for preview.
 	Pages          [][]ProofItem
 	Diagrams       []DiagramMetric // Lightweight measurements also cover pages outside the display list.
+	Tables         map[int]TableMetric
 	Images         map[string][]byte
 	WrappedCode    map[int]bool // Blocks actually wrapped by the selected code layout.
 	pageAlias      string
@@ -94,23 +96,51 @@ func (options Options) paperName() (string, error) {
 	}
 }
 
+func (p *Proof) PageSize(index int) (width, height float64) {
+	if p.landscape[index] {
+		return p.Height, p.Width
+	}
+	return p.Width, p.Height
+}
+
 const maxProofItems = 300000
 
 type DiagramMetric struct {
 	Page, Block          int
+	FirstPage, LastPage  int
 	Pt                   float64
 	Flowchart, Previewed bool
+	Sequence, Landscape  bool
+}
+
+type TableMetric struct {
+	FirstPage, LastPage            int
+	Columns                        int
+	ColumnWidth                    float64
+	Previewed, Landscape, Overflow bool
+	Narrow, RepeatedHeader         bool
+}
+
+func (m TableMetric) Fits() bool {
+	return m.Previewed && m.Columns > 0 && !m.Overflow && !m.Narrow
+}
+
+func (m TableMetric) FitsLandscape() bool {
+	return m.Landscape && m.Fits()
 }
 
 func (p *Proof) recordDiagram(page, block int, pt float64, flowchart bool) {
 	if block < 1 || pt <= 0 {
 		return
 	}
-	metric := DiagramMetric{Page: page, Block: block, Pt: pt, Flowchart: flowchart, Previewed: p.itemCount < maxProofItems}
+	metric := DiagramMetric{Page: page, FirstPage: page, LastPage: page, Block: block, Pt: pt, Flowchart: flowchart, Previewed: p.itemCount < maxProofItems}
 	// A container may hold several diagrams. Report its smallest label once.
 	if n := len(p.Diagrams); n > 0 && p.Diagrams[n-1].Block == block {
-		if p.Diagrams[n-1].Pt > pt {
-			p.Diagrams[n-1] = metric
+		prev := &p.Diagrams[n-1]
+		prev.LastPage = page
+		prev.Previewed = prev.Previewed && metric.Previewed
+		if prev.Pt > pt {
+			prev.Pt, prev.Page = pt, page
 		}
 		return
 	}
@@ -157,7 +187,11 @@ func (p *pageRenderer) textAt(x, y float64, value string) {
 		size, _ := p.pdf.GetFontSize()
 		p.proof.add(p.pdf.PageNo(), ProofItem{X: x, Y: y, W: p.pdf.GetStringWidth(value), Text: value, Size: size, Ink: proofColor(p.pdf.GetTextColor()), Running: true})
 	}
-	p.pdf.Text(x, y, value)
+	// SetPage changes the output stream, but not fpdf's current height.
+	// TOC numbers may be backfilled after a landscape sheet.
+	_, height, _ := p.pdf.PageSize(p.pdf.PageNo())
+	_, current := p.pdf.GetPageSize()
+	p.pdf.Text(x, y+current-height, value)
 }
 
 func (p *pageRenderer) cell(w, h float64, value string, style inlineStyle) {

@@ -17,11 +17,15 @@ import (
 const vectorScale = 25.4 / 96
 
 type pdfVector struct {
-	scene     vectorrender.Scene
-	inline    bool
-	body      string
-	diagram   bool
-	flowchart bool
+	scene        vectorrender.Scene
+	continuation []vectorrender.Scene
+	maxScale     float64
+	inline       bool
+	body         string
+	diagram      bool
+	flowchart    bool
+	sequence     bool
+	landscape    bool
 }
 
 func normalizePDFMathAlnum(value string) string {
@@ -77,20 +81,6 @@ func normalizePDFMathAlnum(value string) string {
 
 func (printer *pageRenderer) prepareVectors(main *htmlnode.Node, vectors []exporthtml.Vector) error {
 	printer.vectors = make([]pdfVector, len(vectors))
-	// Choose the final scene before the preceding heading measures its figure.
-	compact := map[int]bool{}
-	block := 0
-	for node := main.FirstChild; node != nil; node = node.NextSibling {
-		if node.Type != htmlnode.ElementNode {
-			continue
-		}
-		block++
-		if printer.repairs.Blocks[block].CompactDiagram {
-			if i := vectorIndex(node); i >= 0 {
-				compact[i] = true
-			}
-		}
-	}
 	printer.ensureFont("Unicode", printer.bodySize)
 	measure := func(value string, size float64) float64 {
 		safe := normalizePDFMathAlnum(value)
@@ -105,6 +95,7 @@ func (printer *pageRenderer) prepareVectors(main *htmlnode.Node, vectors []expor
 			continue
 		}
 		scene := vector.Scene
+		entry := pdfVector{inline: vector.Inline, body: vector.Body, diagram: !vector.Math}
 		if vector.Math {
 			size := 21 * printer.bodySize / 11
 			if vector.Inline {
@@ -114,34 +105,57 @@ func (printer *pageRenderer) prepareVectors(main *htmlnode.Node, vectors []expor
 				scene = layout
 			}
 		} else {
-			render := diagramrender.Layout
-			if compact[index] {
-				render = diagramrender.CompactFlowchart
-			}
-			if layout, err := render(vector.Body, measure); err == nil {
+			entry.flowchart = diagramrender.IsFlowchart(vector.Body)
+			entry.sequence = diagramrender.IsSequence(vector.Body)
+			if layout, err := diagramrender.Layout(vector.Body, measure); err == nil {
 				scene = layout
 			}
 		}
-		if len(scene.Ops) > 0 {
-			ops := make([]vectorrender.Op, len(scene.Ops))
-			copy(ops, scene.Ops)
-			for i := range ops {
-				if ops[i].Text != "" && len(ops[i].Points) == 0 {
-					ops[i].Text = normalizePDFMathAlnum(ops[i].Text)
-					if err := validatePDFText(ops[i].Text); err != nil {
-						return err
-					}
-				}
+		entry.scene = scene
+		printer.vectors[index] = entry
+	}
+	if err := printer.planFigureSheets(main, measure); err != nil {
+		return err
+	}
+	for i := range printer.vectors {
+		entry := &printer.vectors[i]
+		if len(entry.scene.Ops) == 0 {
+			continue
+		}
+		var err error
+		entry.scene, err = printer.prepareScene(entry.scene)
+		if err != nil {
+			return err
+		}
+		for i, part := range entry.continuation {
+			entry.continuation[i], err = printer.prepareScene(part)
+			if err != nil {
+				return err
 			}
-			scene.Ops = ops
 		}
-		if printer.theme != nil && printer.theme.DarkPaper() {
-			scene = scene.WithBackground("#f8fafc")
-		}
-		printer.vectors[index] = pdfVector{scene: scene, inline: vector.Inline, body: vector.Body, diagram: !vector.Math, flowchart: !vector.Math && diagramrender.IsFlowchart(vector.Body)}
 	}
 	printer.ensureFont(printer.bodyFontName(), printer.bodySize)
 	return nil
+}
+
+func (printer *pageRenderer) prepareScene(scene vectorrender.Scene) (vectorrender.Scene, error) {
+	if len(scene.Ops) > 0 {
+		ops := make([]vectorrender.Op, len(scene.Ops))
+		copy(ops, scene.Ops)
+		for i := range ops {
+			if ops[i].Text != "" && len(ops[i].Points) == 0 {
+				ops[i].Text = normalizePDFMathAlnum(ops[i].Text)
+				if err := validatePDFText(ops[i].Text); err != nil {
+					return vectorrender.Scene{}, err
+				}
+			}
+		}
+		scene.Ops = ops
+	}
+	if printer.theme != nil && printer.theme.DarkPaper() {
+		scene = scene.WithBackground("#f8fafc")
+	}
+	return scene, nil
 }
 
 func (printer *pageRenderer) vector(node *htmlnode.Node) *pdfVector {
@@ -180,17 +194,28 @@ func (printer *pageRenderer) hasVector(node *htmlnode.Node) bool {
 }
 
 func (vector *pdfVector) fit(width, height float64) float64 {
-	return min(vectorScale, width/vector.scene.Width, height/vector.scene.Height)
+	limit := vectorScale
+	if vector.maxScale > 0 {
+		limit = vector.maxScale
+	}
+	return min(limit, width/vector.scene.Width, height/vector.scene.Height)
 }
 
 func (printer *pageRenderer) vectorBlock(node *htmlnode.Node, vector *pdfVector) {
 	scale := vector.fit(printer.contentWidth(), printer.figureHeight(node, printer.height()-6, 3))
 	height := vector.scene.Height * scale
 	if printer.pdf.GetY()+height > printer.bottom() {
-		printer.pdf.AddPage()
+		printer.addSheet(vector.landscape)
 	}
 	printer.drawVector(vector, printer.contentX()+(printer.contentWidth()-vector.scene.Width*scale)/2, printer.pdf.GetY(), scale)
 	printer.pdf.Ln(height + 3)
+	for _, scene := range vector.continuation {
+		printer.addSheet(vector.landscape)
+		part := *vector
+		part.scene = scene
+		printer.drawVector(&part, printer.contentX()+(printer.contentWidth()-scene.Width*scale)/2, printer.pdf.GetY(), scale)
+		printer.pdf.Ln(scene.Height*scale + 3)
+	}
 }
 
 func vectorFillRGB(hex string) (int, int, int, bool) {
@@ -229,16 +254,13 @@ func (printer *pageRenderer) drawVector(vector *pdfVector, x, y, scale float64) 
 	if printer.proof != nil {
 		item := ProofItem{X: x, Y: y, W: scene.Width * scale, H: scene.Height * scale, Scene: &scene, Block: printer.proofBlock}
 		if vector.diagram {
-			var smallest float64
-			for _, op := range scene.Ops {
-				if op.Kind == vectorrender.Text && op.Size > 0 && strings.TrimSpace(op.Text) != "" {
-					pt := op.Size * scale * 72 / 25.4
-					if smallest == 0 || pt < smallest {
-						smallest = pt
-					}
-				}
-			}
+			smallest := smallestDiagramText(scene, scale)
 			printer.proof.recordDiagram(pdf.PageNo(), printer.proofBlock, smallest, vector.flowchart)
+			if smallest > 0 && printer.proofBlock > 0 {
+				metrics := printer.proof.Diagrams
+				metrics[len(metrics)-1].Sequence = vector.sequence
+				metrics[len(metrics)-1].Landscape = vector.landscape
+			}
 		}
 		printer.proof.add(pdf.PageNo(), item)
 	}

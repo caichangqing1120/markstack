@@ -46,6 +46,8 @@ func (review *publicationRepair) paintComparison(s *model, p *publicationPanel, 
 			msg = local("AI 正在分析排版…", "AI is analyzing the layout…")
 		case review.err != nil:
 			msg = local("无法预览此方案，请返回并刷新", "Cannot preview these fixes. Go back and refresh.")
+		case review.skippedAll:
+			msg = local("AI 跳过了全部建议，可试用本地修复", "AI skipped all changes. Try local fixes.")
 		case review.render.ready == nil:
 			msg = local("勾选建议即可查看效果", "Select a change to preview it")
 		}
@@ -60,11 +62,19 @@ func (review *publicationRepair) paintComparison(s *model, p *publicationPanel, 
 		afterInk = pal.warning
 	}
 	before, after := &p.result, &review.trial.result
-	oldPage, newPage := repairPage(before, change.issue), repairPage(after, change.issue)
+	oldPage, oldEnd := repairRange(before, change.issue)
+	newPage, newEnd := repairRange(after, change.issue)
 	showPages := p.options.Target == publication.PDF && oldPage >= 0 && newPage >= 0
 	a, b := review.excerpts(s, p, change, oldPage, newPage)
 	content := box.Inset(gfx.All(14))
+	review.detailExtent = 0
 	if showPages {
+		review.paintParts(s, p, c, pal, &content)
+		if !review.ready() {
+			return
+		}
+		oldPage = min(oldPage+review.part, oldEnd)
+		newPage = min(newPage+review.part, newEnd)
 		diffHeight := min(float32(102), content.Height*.29)
 		left := content
 		left.Height -= diffHeight + 12
@@ -113,13 +123,28 @@ func (p *publicationPanel) paintComparisonPage(s *model, c *gfx.Canvas, pal colo
 	}
 	header := ui.Rect{X: box.X, Y: box.Y, Width: box.Width, Height: 24}
 	c.LabelCenter(fmt.Sprintf("%s  ·  %d / %d", caption, index+1, proof.TotalPages), header, gfx.TextStyle{Size: pal.textSize(12), Weight: gfx.WeightSemibold, Color: tint})
-	scale := min(box.Width/float32(proof.Width), (box.Height-31)/float32(proof.Height))
+	width, height := proof.PageSize(index)
+	viewport := ui.Rect{X: box.X, Y: header.Bottom() + 6, Width: box.Width, Height: box.Height - 31}
+	if viewport.Height <= 0 {
+		return
+	}
+	scale := box.Width / float32(width)
+	review := p.repair
+	if !review.detail {
+		scale = min(scale, viewport.Height/float32(height))
+	}
 	if scale <= 0 {
 		return
 	}
-	w, h := float32(proof.Width)*scale, float32(proof.Height)*scale
-	sheet := ui.Rect{X: box.X + (box.Width-w)/2, Y: header.Bottom() + 6 + (box.Height-31-h)/2, Width: w, Height: h}
-	p.paintProofPage(s, c, box, sheet, result, index, block, tint)
+	w, h := float32(width)*scale, float32(height)*scale
+	extent := max(0, h-viewport.Height)
+	review.detailExtent = max(review.detailExtent, extent)
+	offset := review.detailPosition * extent
+	sheet := ui.Rect{X: box.X + (box.Width-w)/2, Y: viewport.Y + max(0, (viewport.Height-h)/2) - offset, Width: w, Height: h}
+	c.Clip(viewport)
+	p.paintProofPage(s, c, viewport, sheet, result, index, block, tint)
+	paintRepairScroll(c, viewport, offset, extent, pal)
+	c.Unclip()
 }
 
 // Keep the changed punctuation visible even when it is far into a long line.
@@ -156,12 +181,18 @@ func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change 
 		}
 		return issueTitle(s, issue), s.local("未选择", "Not selected")
 	}
-	if review.trial.outsideProof(change) {
+	if review.trial.outsideProof(change) || change.needsVerification() && (oldPage < 0 || newPage < 0) {
 		return issueTitle(s, issue), s.local("超出预览范围，无法确认", "Beyond the preview · Unverified")
 	}
 	if review.trial.pending(change) {
+		if issue.Kind == "wide-table" {
+			return issueTitle(s, issue), manualAdvice(s, issue)
+		}
 		if issue.Kind == "diagram-text" {
-			return diagramPoints(issue.DiagramPt), s.local("试排仍小于 8 磅，请拆分图表或换用更大纸张", "Still below 8 pt. Split the diagram or use larger paper.")
+			if change.orientation == exportpdf.DiagramAuto {
+				return diagramPoints(issue.DiagramPt), s.local("试排仍小于 8 磅，请拆分图表或换用更大纸张", "Still below 8 pt. Split the diagram or use larger paper.")
+			}
+			return diagramPoints(issue.DiagramPt), s.local("仍小于 8 磅，请换方向或拆图", "Below 8 pt. Try another orientation or split.")
 		}
 		if issue.Kind == "orphan-heading" {
 			return issueTitle(s, issue), fmt.Sprintf(s.local("第 %d 页仍无法同页排下，请调整标题或版式", "Page %d still has no room. Adjust the heading or layout."), newPage+1)
@@ -170,7 +201,11 @@ func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change 
 	}
 	switch issue.Kind {
 	case "diagram-text":
-		return issueTitle(s, issue) + " · " + diagramPoints(issue.DiagramPt), change.description(s) + " · " + diagramPoints(review.trial.result.diagrams[issue.Block].pt)
+		return diagramOutcome(s, p.result.diagrams[issue.Block]), diagramOutcome(s, review.trial.result.diagrams[issue.Block])
+	case "wide-table":
+		format := s.local("%d 列 · 每列 %.1f mm", "%d columns · %.1f mm each")
+		old, newTable := p.result.proof.Tables[issue.Block], review.trial.result.proof.Tables[issue.Block]
+		return fmt.Sprintf(format, old.Columns, old.ColumnWidth), fmt.Sprintf(format, newTable.Columns, newTable.ColumnWidth)
 	case "punctuation":
 		start := issue.Start
 		for _, patch := range review.trial.patches {

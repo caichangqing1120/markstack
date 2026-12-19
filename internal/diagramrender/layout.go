@@ -112,9 +112,9 @@ func CompactFlowchart(source string, measure vectorrender.Measure) (vectorrender
 	return layout(source, measure, true)
 }
 
-func layout(source string, measure vectorrender.Measure, compact bool) (vectorrender.Scene, error) {
+func diagramLines(source string) ([]diagramLine, error) {
 	if len(source) > 65536 || !utf8.ValidString(source) {
-		return vectorrender.Scene{}, &Diagnostic{Line: 1, Reason: "limit"}
+		return nil, &Diagnostic{Line: 1, Reason: "limit"}
 	}
 	var lines []diagramLine
 	number := 0
@@ -123,16 +123,45 @@ func layout(source string, measure vectorrender.Measure, compact bool) (vectorre
 		line = strings.TrimSpace(line)
 		if line != "" && !strings.HasPrefix(line, "%%") {
 			if len(lines) > maxLines {
-				return vectorrender.Scene{}, &Diagnostic{Line: number, Reason: "limit"}
+				return nil, &Diagnostic{Line: number, Reason: "limit"}
 			}
 			lines = append(lines, diagramLine{number: number, text: line})
 		}
 	}
 	if len(lines) == 0 {
-		return vectorrender.Scene{}, &Diagnostic{Line: 1, Reason: "body"}
+		return nil, &Diagnostic{Line: 1, Reason: "body"}
 	}
 	if len(lines) == 1 {
-		return vectorrender.Scene{}, lines[0].problem("body")
+		return nil, lines[0].problem("body")
+	}
+	return lines, nil
+}
+
+func parseSequence(lines []diagramLine, graph *diagram) (*sequenceDiagram, error) {
+	sequence := &sequenceDiagram{diagram: graph}
+	var openings []int
+	for _, line := range lines[1:] {
+		if !sequence.parse(line.text) {
+			return nil, line.problem("sequence")
+		}
+		if len(sequence.open) > len(openings) {
+			openings = append(openings, line.number)
+		}
+		openings = openings[:len(sequence.open)]
+	}
+	if len(openings) != 0 {
+		return nil, &Diagnostic{Line: openings[len(openings)-1], Reason: "end"}
+	}
+	if len(graph.nodes) == 0 {
+		return nil, lines[0].problem("body")
+	}
+	return sequence, nil
+}
+
+func layout(source string, measure vectorrender.Measure, compact bool) (vectorrender.Scene, error) {
+	lines, err := diagramLines(source)
+	if err != nil {
+		return vectorrender.Scene{}, err
 	}
 	if measure == nil {
 		measure = vectorrender.Approximate
@@ -143,22 +172,9 @@ func layout(source string, measure vectorrender.Measure, compact bool) (vectorre
 		measure:     measure,
 	}
 	if lines[0].text == "sequenceDiagram" {
-		sequence := sequenceDiagram{diagram: &graph}
-		var openings []int
-		for _, line := range lines[1:] {
-			if !sequence.parse(line.text) {
-				return vectorrender.Scene{}, line.problem("sequence")
-			}
-			if len(sequence.open) > len(openings) {
-				openings = append(openings, line.number)
-			}
-			openings = openings[:len(sequence.open)]
-		}
-		if len(openings) != 0 {
-			return vectorrender.Scene{}, &Diagnostic{Line: openings[len(openings)-1], Reason: "end"}
-		}
-		if len(graph.nodes) == 0 {
-			return vectorrender.Scene{}, lines[0].problem("body")
+		sequence, err := parseSequence(lines, &graph)
+		if err != nil {
+			return vectorrender.Scene{}, err
 		}
 		return sequence.sequenceLayout(), nil
 	}

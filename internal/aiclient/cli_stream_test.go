@@ -36,6 +36,26 @@ func TestCLIStreamEventFormats(t *testing.T) {
 	}
 }
 
+func TestClaudeUIInvalidationBeforeText(t *testing.T) {
+	const notice = `{"type":"system","subtype":"ui_invalidate","event":"refresh"}`
+	const delta = `{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ready"}}}`
+	const done = `{"type":"result","subtype":"success","result":"ready"}`
+	var text strings.Builder
+	err := readCLIEvents(strings.NewReader(strings.Join([]string{notice, delta, done}, "\n")), "claude-code-cli", func(s string) { text.WriteString(s) })
+	if err != nil || text.String() != "ready" {
+		t.Fatalf("status event interrupted reply: %q %v", text.String(), err)
+	}
+	for _, line := range []string{
+		`{"type":"stream_event","event":"invalid"}`,
+		`{"type":"system","subtype":"ui_invalidate","event":"refresh","is_error":true}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use"}}}`,
+	} {
+		if err := readCLIEvents(strings.NewReader(strings.Join([]string{notice, line, done}, "\n")), "claude-code-cli", nil); err == nil {
+			t.Fatal("invalid event accepted", line)
+		}
+	}
+}
+
 func TestCLIStreamEventProgress(t *testing.T) {
 	thinking := StreamProgress{Stage: StageThinking}
 	generating := StreamProgress{Stage: StageGenerating}

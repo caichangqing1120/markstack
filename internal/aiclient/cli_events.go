@@ -102,15 +102,10 @@ func (parser *cliEventParser) parseWithProgress(line []byte) (text string, progr
 	var event struct {
 		Type, Subtype, Result string
 		IsError               bool `json:"is_error"`
-		Event                 struct {
-			Type  string
-			Index int
-			Block cliTextBlock `json:"content_block"`
-			Delta cliTextBlock
-		}
-		Item    struct{ ID, Type, Text string }
-		Part    struct{ Type, Text, Reason string }
-		Message struct {
+		Event                 json.RawMessage
+		Item                  struct{ ID, Type, Text string }
+		Part                  struct{ Type, Text, Reason string }
+		Message               struct {
 			Role, StopReason string
 			Content          json.RawMessage
 		}
@@ -143,25 +138,36 @@ func (parser *cliEventParser) parseWithProgress(line []byte) (text string, progr
 	case "claude-code-cli", "qoder-cli":
 		switch event.Type {
 		case "stream_event":
-			if event.Event.Type == "message_start" {
+			// Claude also sends system/ui_invalidate with a string event.
+			// Only stream events carry the structured message delta.
+			var stream struct {
+				Type  string
+				Index int
+				Block cliTextBlock `json:"content_block"`
+				Delta cliTextBlock
+			}
+			if json.Unmarshal(event.Event, &stream) != nil || stream.Type == "" {
+				return "", StreamProgress{}, errCLIIncompatible
+			}
+			if stream.Type == "message_start" {
 				clear(parser.blocks)
 				progress = StreamProgress{Stage: StageThinking}
 			}
-			if forbiddenCLIEvent(event.Event.Block.Type) {
+			if forbiddenCLIEvent(stream.Block.Type) {
 				return "", StreamProgress{}, errCLIForbiddenTool
 			}
-			if event.Event.Type == "content_block_start" && event.Event.Block.Type == "text" {
-				text = event.Event.Block.Text
-			} else if event.Event.Type == "content_block_delta" {
-				switch event.Event.Delta.Type {
+			if stream.Type == "content_block_start" && stream.Block.Type == "text" {
+				text = stream.Block.Text
+			} else if stream.Type == "content_block_delta" {
+				switch stream.Delta.Type {
 				case "text_delta":
-					text = event.Event.Delta.Text
+					text = stream.Delta.Text
 				case "thinking_delta":
-					progress = StreamProgress{Stage: StageThinking, Reasoning: event.Event.Delta.Thinking}
+					progress = StreamProgress{Stage: StageThinking, Reasoning: stream.Delta.Thinking}
 				}
 			}
 			if text != "" {
-				parser.blocks[event.Event.Index] = true
+				parser.blocks[stream.Index] = true
 			}
 		case "assistant":
 			return snapshot()

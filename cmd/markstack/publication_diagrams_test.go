@@ -109,14 +109,14 @@ func TestPublicationDiagramRejectsUnreadableTrial(t *testing.T) {
 	}
 	panel := publicationPanel{request: r, result: before}
 	choices := panel.repairChoices(s)
-	if len(choices) != 1 || choices[0].issue.Kind != "diagram-text" || len(before.issues) != 2 {
-		t.Fatalf("expected one fix, two warnings. %+v", before.issues)
+	if len(choices) != 2 || choices[0].issue.Kind != "diagram-text" || choices[1].mode != "sequence-pages" || len(before.issues) != 2 {
+		t.Fatalf("expected a flowchart and a sequence warning. %+v", before.issues)
 	}
 	trial, err := renderRepairTrial(t.Context(), r, choices)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !trial.pending(choices[0]) || len(trial.layout.Blocks) != 0 || trial.passes != 2 || trial.source != src {
+	if !trial.pending(choices[0]) || trial.pending(choices[1]) || len(trial.layout.Blocks) != 1 || !trial.layout.Blocks[choices[1].issue.Block].CompactDiagram || trial.passes != 2 || trial.source != src {
 		t.Fatal("unreadable layout offered as verified")
 	}
 }

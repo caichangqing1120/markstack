@@ -12,6 +12,7 @@ import (
 )
 
 var (
+	publicationDetail       = controlTree.ID(page, "publication-detail")
 	publicationRepairCancel = controlTree.ID(page, "publication-repair-cancel")
 	publicationRepairApply  = controlTree.ID(page, "publication-repair-apply")
 	publicationRepairAll    = controlTree.ID(page, "publication-repair-all")
@@ -22,6 +23,22 @@ var (
 )
 
 const repairRowHeight = float32(56)
+
+func (p *publicationPanel) backFromRepair(s *model) {
+	if p.repair != nil && p.repair.detail {
+		p.repair.toggleDetail()
+		s.focusRequest = publicationDetail
+		s.invalidator.Invalidate()
+		return
+	}
+	if p.repair != nil && p.repair.comparison != nil {
+		p.repair = p.repair.comparison
+		s.focusRequest = publicationRepairApply
+		s.invalidator.Invalidate()
+		return
+	}
+	p.cancelRepair(s)
+}
 
 func (p *publicationPanel) cancelRepair(s *model) {
 	p.stopRepair()
@@ -34,8 +51,28 @@ func (p *publicationPanel) repairKey(s *model, event gfx.KeyEvent) gfx.EventResu
 	review := p.repair
 	switch event.Key {
 	case gfx.KeyEscape:
-		p.cancelRepair(s)
+		p.backFromRepair(s)
+	case gfx.KeyLeft, gfx.KeyRight:
+		if review.guidance || !review.ready() {
+			return gfx.EventResult{}
+		}
+		step := 1
+		if event.Key == gfx.KeyLeft {
+			step = -1
+		}
+		review.selectPart(review.part+step, review.pageCount(p))
 	case gfx.KeyUp, gfx.KeyDown, gfx.KeyPageUp, gfx.KeyPageDown:
+		if review.detail {
+			delta := float32(45)
+			if event.Key == gfx.KeyPageUp || event.Key == gfx.KeyPageDown {
+				delta = p.viewport.Height * .5
+			}
+			if event.Key == gfx.KeyUp || event.Key == gfx.KeyPageUp {
+				delta = -delta
+			}
+			review.scrollDetail(delta)
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		step := 1
 		if event.Key == gfx.KeyPageUp || event.Key == gfx.KeyPageDown {
 			step = max(1, int(p.issueBounds.Height/repairRowHeight))
@@ -44,9 +81,14 @@ func (p *publicationPanel) repairKey(s *model, event gfx.KeyEvent) gfx.EventResu
 			step = -step
 		}
 		review.active = max(0, min(len(review.changes)-1, review.active+step))
+		review.part = 0
 		top := float32(review.active) * repairRowHeight
 		review.scroll = min(top, max(review.scroll, top+repairRowHeight-p.issueBounds.Height))
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: publicationRepairSelect.At(review.active)}
+		focus := publicationRepairSelect.At(review.active)
+		if review.guidance {
+			focus = publicationRepairRows.At(review.active)
+		}
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 	default:
 		return gfx.EventResult{}
 	}
@@ -64,6 +106,9 @@ func (p *publicationPanel) paintRepair(s *model, c *gfx.Canvas, pal colors, box,
 	review := p.repair
 	local := s.local
 	sideWidth := min(float32(340), max(float32(256), box.Width*.30))
+	if review.detail {
+		sideWidth = 0
+	}
 	body := ui.Rect{X: box.X + 1, Y: box.Y + 53, Width: box.Width - sideWidth - 2, Height: box.Height - 107}
 	side := ui.Rect{X: body.Right() + 14, Y: body.Y + 13, Width: sideWidth - 28, Height: body.Height - 26}
 	wide := body.Width >= 620 && p.options.Target == publication.PDF
@@ -72,8 +117,18 @@ func (p *publicationPanel) paintRepair(s *model, c *gfx.Canvas, pal colors, box,
 	c.Fill(ui.Rect{X: box.X, Y: body.Y, Width: box.Width, Height: 1}, pal.border)
 	c.Fill(ui.Rect{X: body.Right(), Y: body.Y, Width: 1, Height: body.Height}, pal.border)
 	c.Fill(ui.Rect{X: box.X, Y: body.Bottom(), Width: box.Width, Height: 1}, pal.border)
-	paintStyledButton(c, publicationRepairCancel, local("返回预览", "Back"), local("放弃本次方案，返回预览", "Discard this plan and return to preview"), icons.ChevronLeft, ui.Rect{X: header.X, Y: header.Y, Width: 96, Height: 32}, btnGhost, false, false, pal, func() { p.cancelRepair(s) })
-	if p.repair == nil {
+	back := local("返回预览", "Back")
+	backHint := local("放弃本次方案，返回预览", "Discard this plan and return to preview")
+	if review.comparison != nil || review.detail {
+		back = local("返回对比", "Review")
+		backHint = back
+	}
+	paintStyledButton(c, publicationRepairCancel, back, backHint, icons.ChevronLeft, ui.Rect{X: header.X, Y: header.Y, Width: 96, Height: 32}, btnGhost, false, false, pal, func() { p.backFromRepair(s) })
+	if p.repair != review {
+		return
+	}
+	if review.guidance {
+		review.paintGuidance(s, p, c, pal, header, body, side)
 		return
 	}
 	repairLabel(c, ui.Rect{X: header.X + 110, Y: header.Y, Width: 147, Height: 32}, local("修复对比", "Review fixes"), pal.textSize(15), pal.ink, gfx.WeightSemibold)
@@ -88,6 +143,19 @@ func (p *publicationPanel) paintRepair(s *model, c *gfx.Canvas, pal colors, box,
 			}
 		}
 		x := header.Right() - float32(buttons)*88
+		if review.ready() && len(review.trial.result.proof.Pages) > 0 {
+			label := local("放大查看", "Zoom in")
+			icon := icons.Maximize2
+			if review.detail {
+				label = local("整页查看", "Fit page")
+				icon = icons.Minimize2
+			}
+			r := ui.Rect{X: x - 127, Y: header.Y, Width: 112, Height: 32}
+			paintStyledButton(c, publicationDetail, label, label, icon, r, btnGhost, review.detail, false, pal, func() {
+				review.toggleDetail()
+				s.invalidator.Invalidate()
+			})
+		}
 		c.Rounded(ui.Rect{X: x - 3, Y: header.Y - 1, Width: float32(buttons)*88 + 6, Height: 34}, radiusMD, pal.well)
 		for i := 3 - buttons; i < 3; i++ {
 			r := ui.Rect{X: x, Y: header.Y + 2, Width: 88, Height: 28}
@@ -101,7 +169,9 @@ func (p *publicationPanel) paintRepair(s *model, c *gfx.Canvas, pal colors, box,
 			x += 88
 		}
 	}
-	review.paintList(s, p, c, pal, side)
+	if !review.detail && sideWidth > 0 {
+		review.paintList(s, p, c, pal, side)
+	}
 	if p.repair != review {
 		return
 	}
@@ -115,19 +185,31 @@ func (review *publicationRepair) paintActions(s *model, p *publicationPanel, c *
 	local := s.local
 	count, edits := review.selectedCounts()
 	effective := review.effectiveCount()
-	action := fmt.Sprintf(local("应用所选 · %d", "Apply selected · %d"), effective)
-	if effective < count {
-		action = fmt.Sprintf(local("应用有效项 · %d", "Apply verified · %d"), effective)
+	action := local("应用", "Apply")
+	if review.ready() {
+		action = fmt.Sprintf(local("应用所选 · %d", "Apply selected · %d"), effective)
+		if effective < count {
+			action = fmt.Sprintf(local("应用有效项 · %d", "Apply verified · %d"), effective)
+		}
+	}
+	showAdvice := review.ready() && effective == 0 && count > 0
+	if showAdvice {
+		action = local("处理建议", "Review guidance")
 	}
 	info := local("仅调整本次 PDF，保留原稿", "PDF layout only. Your source is preserved.")
 	switch {
 	case review.err != nil:
 		info = review.err.Error()
 	case review.plan.ready != nil:
+		action = local("正在检查…", "Checking…")
 		info = local("仅发送问题类型和排版数据", "Only issue types and layout data are shared")
+	case review.skippedAll:
+		action = local("本地修复", "Fix locally")
+		info = local("在本机生成方案，对比后再应用", "Preview local changes before applying")
 	case count == 0:
 		info = local("勾选建议即可查看效果", "Select a change to preview it")
 	case !review.ready():
+		action = local("正在检查…", "Checking…")
 		info = local("正在重新排版和检查…", "Reflowing and checking…")
 	case review.trial.needsRecheck && effective > 0:
 		action = local("复检有效项", "Recheck verified")
@@ -135,7 +217,7 @@ func (review *publicationRepair) paintActions(s *model, p *publicationPanel, c *
 	case len(review.trial.unverified) > 0 && effective == 0:
 		info = local("超出预览范围，无法确认", "Beyond the preview · Unverified")
 	case effective == 0:
-		info = local("未找到更好的排版，请返回预览调整版式", "No improvement. Go back to adjust the layout.")
+		info = local("这些问题需要手动处理，查看原因和下一步", "These findings need your input. See what to do next.")
 	case edits > 0:
 		info = fmt.Sprintf(local("将修改原文 %d 处，可一次撤销", "Source edits · %d · Undo in one step"), edits)
 		if effective > edits {
@@ -147,7 +229,31 @@ func (review *publicationRepair) paintActions(s *model, p *publicationPanel, c *
 	if p.repair == nil {
 		return
 	}
-	paintStyledButton(c, publicationRepairApply, action, "", gfx.Icon{}, ui.Rect{X: bottom.Right() - 170, Y: bottom.Y, Width: 170, Height: 32}, btnPrimary, false, !review.ready() || effective == 0, pal, func() {
+	paintStyledButton(c, publicationRepairApply, action, "", gfx.Icon{}, ui.Rect{X: bottom.Right() - 170, Y: bottom.Y, Width: 170, Height: 32}, btnPrimary, false, !review.ready() && !review.skippedAll, pal, func() {
+		if review.skippedAll {
+			p.stopRepair()
+			p.beginRepair(s, false)
+			return
+		}
+		if showAdvice {
+			guide := &publicationRepair{guidance: true, comparison: review}
+			for i, change := range review.changes {
+				if review.trial.pending(change) {
+					if i == review.active {
+						guide.active = len(guide.changes)
+					}
+					guide.changes = append(guide.changes, change)
+				}
+			}
+			if len(guide.changes) == 0 {
+				return
+			}
+			guide.scroll = float32(guide.active) * repairRowHeight
+			p.repair = guide
+			s.focusRequest = publicationRepairRows.At(guide.active)
+			s.invalidator.Invalidate()
+			return
+		}
 		if review.trial.needsRecheck {
 			for i, change := range review.changes {
 				if review.trial.pending(change) {
@@ -239,10 +345,7 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 		} else if c.Hovered() == id || c.FocusVisible() == id {
 			c.Rounded(row, radiusMD, pal.hover)
 		}
-		name := issueTitle(s, issue)
-		if change.title != "" {
-			name = change.title
-		}
+		name := change.name(s)
 		if change.added {
 			name = local("复检新增", "New finding") + " · " + name
 		}
@@ -257,7 +360,6 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 			detailInk = pal.warning
 		} else if change.needsVerification() && review.ready() {
 			location = fmt.Sprintf("L%d", issue.Line)
-			page := repairPage(&review.trial.result, issue) + 1
 			switch {
 			case change.added && !change.selected:
 				detail = local("待确认", "Awaiting review")
@@ -272,8 +374,16 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 				detailInk = pal.warning
 			case issue.Kind == "diagram-text":
 				detail = diagramPoints(issue.DiagramPt) + " → " + diagramPoints(review.trial.result.diagrams[issue.Block].pt)
+				m := review.trial.result.diagrams[issue.Block]
+				if m.last > m.first {
+					detail += fmt.Sprintf(local(" · %d 页", " · %d pages"), m.last-m.first+1)
+				}
+				detailInk = pal.success
+			case issue.Kind == "wide-table":
+				detail = change.description(s)
 				detailInk = pal.success
 			default:
+				page := repairPage(&review.trial.result, issue) + 1
 				detail = fmt.Sprintf(local("已解决 · 第 %d → %d 页", "Resolved · Page %d → %d"), issue.Page, page)
 				if page == issue.Page {
 					detail = fmt.Sprintf(local("已解决 · 第 %d 页", "Resolved · Page %d"), page)
@@ -295,14 +405,46 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 		c.HitWithOptions(id, area, name+" · "+location, gfx.HitOptions{Role: gfx.RoleButton, Hint: detail, Selected: review.active == i})
 		if c.Clicked(id) {
 			review.active = i
+			review.part = 0
+			review.detailPosition = 0
 			s.invalidator.Invalidate()
 		}
 	}
 	paintRepairScroll(c, rows, review.scroll, p.issueExtent, pal)
 }
 
+func (change repairChange) name(s *model) string {
+	if change.title == "" {
+		if change.mode == "sequence-pages" {
+			return s.local("时序图文字偏小", "Small sequence labels")
+		}
+		return issueTitle(s, change.issue)
+	}
+	var kind string
+	switch change.mode {
+	case "sequence-pages":
+		kind = s.local("时序图", "Sequence")
+	case "compact-flow":
+		kind = s.local("流程图", "Flowchart")
+	case "fit-diagram":
+		kind = s.local("图表", "Diagram")
+	case "wide-table":
+		kind = s.local("表格", "Table")
+	}
+	if kind == "" || strings.HasPrefix(change.title, kind) {
+		return change.title
+	}
+	return kind + " · " + change.title
+}
+
 func (change repairChange) description(s *model) string {
 	switch change.mode {
+	case "sequence-pages":
+		return s.local("按消息分段，续页重复参与者", "Split at messages and repeat participants")
+	case "fit-diagram":
+		return s.local("按可用空间放大图表", "Enlarge to fit the page")
+	case "wide-table":
+		return s.local("单独使用横向页", "Use landscape for this block")
 	case "compact-flow":
 		return s.local("在 PDF 中纵向紧凑排版", "Compact vertical layout in PDF")
 	case "wrap72", "wrap88", "wrap96":

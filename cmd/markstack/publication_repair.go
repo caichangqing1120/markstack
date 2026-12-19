@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
@@ -19,12 +20,13 @@ import (
 // A change represents a single decision. Several long lines in one listing
 // share the same wrap setting. Text fixes are always individual source ranges.
 type repairChange struct {
-	issue    publication.Issue
-	title    string
-	count    int
-	mode     string
-	selected bool
-	added    bool // A new pagination finding surfaced by the current selection.
+	issue       publication.Issue
+	title       string
+	count       int
+	mode        string
+	orientation exportpdf.DiagramOrientation
+	selected    bool
+	added       bool // A new pagination finding surfaced by the current selection.
 }
 
 type repairTrial struct {
@@ -39,17 +41,25 @@ type repairTrial struct {
 }
 
 type publicationRepair struct {
-	changes  []repairChange
-	manual   map[int]bool // Failed decisions retained across checkbox changes in this review.
-	plan     panelScan[[]repairChange]
-	render   panelScan[repairTrial]
-	trial    repairTrial
-	provider string
-	fallback bool
-	err      error
-	active   int
-	scroll   float32
-	view     int
+	changes        []repairChange
+	manual         map[int]bool // Failed decisions retained across checkbox changes in this review.
+	plan           panelScan[[]repairChange]
+	render         panelScan[repairTrial]
+	trial          repairTrial
+	provider       string
+	skippedAll     bool
+	fallback       bool
+	err            error
+	active         int
+	scroll         float32
+	view           int
+	part           int
+	previousView   int
+	detail         bool
+	detailPosition float32 // Fraction of the scrollable height, shared by both sheets.
+	detailExtent   float32
+	guidance       bool
+	comparison     *publicationRepair // Completed trial to return to from manual guidance.
 }
 
 type appliedRepair struct {
@@ -76,6 +86,9 @@ func (p *publicationPanel) stopRepair() {
 }
 
 func (p *publicationPanel) repairChoices(s *model) []repairChange {
+	if p.err != nil {
+		return nil
+	}
 	r := p.request
 	canEdit := !r.rich && !p.selection && s.mode != readMode && r.offset == 0 && r.source == r.original
 	var changes []repairChange
@@ -96,10 +109,15 @@ func (p *publicationPanel) repairChoices(s *model) []repairChange {
 		}
 		switch issue.Kind {
 		case "diagram-text":
-			if !p.result.diagrams[issue.Block].compactable || issue.Start < 0 || p.applied != nil && p.applied.unresolved[issue.Block] {
+			mode = p.result.diagrams[issue.Block].mode
+			if mode == "" || issue.Start < 0 || p.applied != nil && p.applied.unresolved[issue.Block] {
 				continue
 			}
-			mode = "compact-flow"
+		case "wide-table":
+			if tag != "table" || !p.result.proof.Tables[issue.Block].Previewed || p.applied != nil && p.applied.unresolved[issue.Block] {
+				continue
+			}
+			mode = "wide-table"
 		case "punctuation":
 			if !canEdit || !repairablePunctuation(r.source, issue) {
 				continue
@@ -112,6 +130,10 @@ func (p *publicationPanel) repairChoices(s *model) []repairChange {
 			}
 			mode = "wrap88"
 		case "orphan-heading", "orphan-line":
+			// A landscape table already moves to a new sheet with its header.
+			if _, planned := grouped[group{"wide-table", issue.Block}]; planned {
+				continue
+			}
 			if p.applied != nil && p.applied.unresolved[issue.Block] {
 				continue
 			}
@@ -131,11 +153,11 @@ func (p *publicationPanel) repairChoices(s *model) []repairChange {
 			continue
 		}
 		if i, ok := grouped[key]; ok {
-			changes[i].count++
+			changes[i].count += max(1, issue.CodeLines)
 			continue
 		}
 		grouped[key] = len(changes)
-		changes = append(changes, repairChange{issue: issue, count: 1, mode: mode, selected: true})
+		changes = append(changes, repairChange{issue: issue, count: max(1, issue.CodeLines), mode: mode, selected: true})
 	}
 	return changes
 }
@@ -152,20 +174,30 @@ func repairablePunctuation(source string, issue publication.Issue) bool {
 }
 
 func (p *publicationPanel) beginRepair(s *model, useAI bool) {
-	if p.repair != nil {
+	if p.repair != nil || !p.open || p.scan.ready != nil || p.uploading.ready != nil {
+		return
+	}
+	if !p.request.matches(s) {
+		p.message = workspace.ErrConflict.Error()
+		return
+	}
+	// A failed renderer may still have source checks. Allow guidance only.
+	changes := p.repairChoices(s)
+	if len(changes) == 0 {
+		if len(p.result.issues) > 0 {
+			for _, issue := range p.result.issues {
+				changes = append(changes, repairChange{issue: issue})
+			}
+			p.repair = &publicationRepair{changes: changes, guidance: true}
+			s.invalidator.Invalidate()
+		}
 		return
 	}
 	if err := p.verify(s); err != nil {
 		p.message = err.Error()
 		return
 	}
-	changes := p.repairChoices(s)
-	if len(changes) == 0 {
-		return
-	}
-	for i, change := range changes {
-		changes[i].title = p.result.headingTitle(change.issue)
-	}
+	p.result.nameChanges(changes)
 	review := &publicationRepair{changes: changes}
 	p.repair = review
 	p.message = ""
@@ -183,6 +215,8 @@ func (review *publicationRepair) drain(s *model, p *publicationPanel) {
 			review.fallback = true
 		} else {
 			review.changes = plan.data
+			count, _ := review.selectedCounts()
+			review.skippedAll = count == 0
 			for i, change := range review.changes {
 				if change.selected {
 					review.active = i
@@ -209,15 +243,71 @@ func (review *publicationRepair) drain(s *model, p *publicationPanel) {
 	}
 }
 
+type proofTitle struct {
+	strings.Builder
+	baseline float64
+}
+
+func (title *proofTitle) add(op exportpdf.ProofItem) {
+	if op.Text == "" {
+		return
+	}
+	if title.Len() > 0 && op.Y != title.baseline {
+		last, _ := utf8.DecodeLastRuneInString(title.String())
+		next, _ := utf8.DecodeRuneInString(op.Text)
+		if unicode.Is(unicode.Latin, last) && unicode.Is(unicode.Latin, next) {
+			title.WriteByte(' ')
+		}
+	}
+	title.WriteString(op.Text)
+	title.baseline = op.Y
+}
+
+// Use the preceding heading to distinguish similar diagrams in the local list.
+// Scan the proof once even when hundreds of diagrams need attention.
+func (out *publicationResult) nameChanges(changes []repairChange) {
+	targets := make(map[int]*repairChange)
+	for i, change := range changes {
+		switch change.issue.Kind {
+		case "diagram-text", "wide-table":
+			targets[change.issue.Block] = &changes[i]
+		case "orphan-heading":
+			changes[i].title = out.headingTitle(change.issue)
+		}
+	}
+	var heading int
+	var title proofTitle
+	for _, page := range out.proof.Pages {
+		if len(targets) == 0 {
+			break
+		}
+		for _, op := range page {
+			if op.Running || op.Block <= 0 {
+				continue
+			}
+			if op.Heading {
+				if op.Block != heading {
+					heading = op.Block
+					title.Reset()
+				}
+				title.add(op)
+			} else if target := targets[op.Block]; target != nil {
+				target.title = strings.TrimSpace(title.String())
+				delete(targets, op.Block)
+			}
+		}
+	}
+}
+
 // Heading text is only needed for the local review, never in the provider payload.
 func (out *publicationResult) headingTitle(issue publication.Issue) string {
 	if issue.Kind != "orphan-heading" || issue.Page < 1 || issue.Page > len(out.proof.Pages) {
 		return ""
 	}
-	var title strings.Builder
+	var title proofTitle
 	for _, op := range out.proof.Pages[issue.Page-1] {
 		if op.Heading && op.Block == issue.Block {
-			title.WriteString(op.Text)
+			title.add(op)
 		}
 	}
 	return strings.TrimSpace(title.String())
@@ -236,7 +326,7 @@ func (review *publicationRepair) updateAddedFindings(before *publicationResult) 
 			}
 			continue
 		}
-		if change.pagination() {
+		if change.pagination() || change.issue.Kind == "wide-table" {
 			known[change.issue.Block] = true
 		}
 		keep = append(keep, change)
@@ -276,11 +366,14 @@ func (review *publicationRepair) selectedCounts() (count, edits int) {
 
 func (review *publicationRepair) reflow(s *model, r publicationRequest) {
 	review.render.stop()
+	review.part = 0
+	review.detailPosition = 0
 	review.trial = repairTrial{}
 	review.err = nil
 	if count, _ := review.selectedCounts(); count == 0 {
 		return
 	}
+	review.skippedAll = false
 	changes := slices.Clone(review.changes)
 	review.render.start(s.invalidator.Invalidate, func(ctx context.Context) (repairTrial, error) {
 		select {
@@ -297,6 +390,7 @@ func renderRepairTrial(ctx context.Context, r publicationRequest, changes []repa
 	maps.Copy(layout.Blocks, r.repairs.Blocks)
 	maps.Copy(layout.KeyLabels, r.repairs.KeyLabels)
 	layout.BalanceParagraphs = r.repairs.BalanceParagraphs
+	layout.CodepointLabels = r.repairs.CodepointLabels
 	var patches []session.Patch
 	var output strings.Builder
 	last := 0
@@ -321,8 +415,11 @@ func renderRepairTrial(ctx context.Context, r publicationRequest, changes []repa
 			continue
 		case "next":
 			block.BreakBefore = true
-		case "compact-flow":
+		case "compact-flow", "sequence-pages", "fit-diagram":
 			block.CompactDiagram = true
+			block.Orientation = change.orientation
+		case "wide-table":
+			block.LandscapeTable = true
 		case "balance":
 			block.Balance = true
 		case "wrap72":
@@ -380,7 +477,11 @@ func (trial *repairTrial) checkPagination(changes []repairChange, original map[i
 		}
 		if trial.outsideProof(change) {
 			trial.unverified[id] = true
-		} else if change.mode == "compact-flow" {
+		} else if change.issue.Kind == "wide-table" {
+			if trial.result.proof.Tables[id].FitsLandscape() {
+				continue
+			}
+		} else if change.issue.Kind == "diagram-text" {
 			if trial.result.diagrams[id].pt >= minimumDiagramPt {
 				continue
 			}
@@ -394,8 +495,11 @@ func (trial *repairTrial) checkPagination(changes []repairChange, original map[i
 			continue
 		}
 		block := trial.layout.Blocks[id]
-		if change.mode == "compact-flow" {
+		if change.issue.Kind == "wide-table" {
+			block.LandscapeTable = original[id].LandscapeTable
+		} else if change.issue.Kind == "diagram-text" {
 			block.CompactDiagram = original[id].CompactDiagram
+			block.Orientation = original[id].Orientation
 		} else {
 			block.Balance, block.BreakBefore = original[id].Balance, original[id].BreakBefore
 		}
@@ -414,12 +518,15 @@ func (change repairChange) pagination() bool {
 }
 
 func (change repairChange) needsVerification() bool {
-	return change.pagination() || change.mode == "compact-flow"
+	return change.pagination() || change.issue.Kind == "diagram-text" || change.issue.Kind == "wide-table"
 }
 
 func (trial *repairTrial) outsideProof(change repairChange) bool {
 	id := change.issue.Block
-	if change.mode == "compact-flow" {
+	if change.issue.Kind == "wide-table" {
+		return trial.unverified[id] || !trial.result.proof.Tables[id].Previewed
+	}
+	if change.issue.Kind == "diagram-text" {
 		return trial.unverified[id] || trial.result.diagrams[id].pt <= 0
 	}
 	return change.pagination() && (trial.unverified[id] || trial.result.proof.Truncated && id > trial.result.verifiedThrough)
@@ -490,8 +597,8 @@ func (p *publicationPanel) acceptRepairs(s *model) {
 	if review.active >= 0 && review.active < len(review.changes) {
 		change := review.changes[review.active]
 		if change.selected && change.needsVerification() && !trial.pending(change) {
-			if page := repairPage(&trial.result, change.issue); page >= 0 {
-				p.page = page
+			if first, last := repairRange(&trial.result, change.issue); first >= 0 {
+				p.page = min(first+review.part, last)
 			}
 		}
 	}
@@ -513,7 +620,7 @@ func (p *publicationPanel) undoRepairs(s *model) {
 	if undo == nil {
 		return
 	}
-	if err := p.verify(s); err != nil {
+	if err := p.verifySource(s); err != nil {
 		p.message = err.Error()
 		return
 	}

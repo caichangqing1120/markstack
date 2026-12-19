@@ -10,15 +10,21 @@ import (
 )
 
 func (graph *diagram) wrap(value string, limit float64) diagramLabel {
+	return graph.wrapFirst(value, limit, limit)
+}
+
+// Numbered messages need the prefix width only on the first line.
+func (graph *diagram) wrapFirst(value string, firstLimit, limit float64) diagramLabel {
 	var label diagramLabel
+	available := firstLimit
 	if value == "" {
 		return label
 	}
 	for line := range strings.SplitSeq(value, "\n") {
-		for graph.measure(line, labelSize) > limit {
+		for graph.measure(line, labelSize) > available {
 			cut, space := 0, 0
 			for index, character := range line {
-				if index != 0 && graph.measure(line[:index], labelSize) > limit {
+				if index != 0 && graph.measure(line[:index], labelSize) > available {
 					break
 				}
 				cut = index
@@ -34,8 +40,10 @@ func (graph *diagram) wrap(value string, limit float64) diagramLabel {
 			}
 			label.lines = append(label.lines, strings.TrimRight(line[:cut], " "))
 			line = strings.TrimLeft(line[cut:], " ")
+			available = limit
 		}
 		label.lines = append(label.lines, line)
+		available = limit
 	}
 	for _, line := range label.lines {
 		label.width = max(label.width, graph.measure(line, labelSize))
@@ -213,10 +221,12 @@ func (graph *diagram) layers() ([][]int, []int) {
 func (graph *diagram) flowLayout(direction string) vectorrender.Scene {
 	horizontal := direction == "LR" || direction == "RL"
 	layers, ranks := graph.layers()
-	const margin, separation, crossSubgraphSep = 24.0, 28.0, 48.0
-	baseMainGap := 64.0
-	if graph.compactFlow && len(graph.subgraphs) == 0 {
-		baseMainGap = 30
+	const crossSubgraphSep = 48.0
+	margin, separation, baseMainGap := 24.0, 28.0, 64.0
+	groupFont, nodeWidth, wrap := subgraphTitle, 78.0, 200.0
+	if graph.compactFlow {
+		margin, separation, baseMainGap = 12, 20, 30
+		groupFont, nodeWidth, wrap = labelSize, 62, 154
 	}
 	for _, e := range graph.edges {
 		if graph.compactFlow && e.label != "" {
@@ -232,9 +242,9 @@ func (graph *diagram) flowLayout(direction string) vectorrender.Scene {
 		prevRoot := -2
 		for pos, index := range layer {
 			item := &graph.nodes[index]
-			item.wrapped = graph.wrap(item.label, 200)
+			item.wrapped = graph.wrap(item.label, wrap)
 			textH := float64(max(1, len(item.wrapped.lines))) * 20
-			width, height := max(78, item.wrapped.width+26), max(42, textH+16)
+			width, height := max(nodeWidth, item.wrapped.width+26), max(42, textH+16)
 			if item.shape == '{' {
 				width, height = max(88, item.wrapped.width*1.45+32), max(62, textH*1.45+26)
 			} else if item.shape == 'c' {
@@ -249,7 +259,7 @@ func (graph *diagram) flowLayout(direction string) vectorrender.Scene {
 			// Leave room for a single-line title even when a group only
 			// contains a short label and has a neighbour on either side.
 			if horizontal && item.subgraph >= 0 {
-				width = max(width, graph.measure(graph.subgraphs[item.subgraph].title, subgraphTitle)+28)
+				width = max(width, graph.measure(graph.subgraphs[item.subgraph].title, groupFont)+28)
 			}
 			if horizontal {
 				width, height = height, width
@@ -373,7 +383,7 @@ func (graph *diagram) flowLayout(direction string) vectorrender.Scene {
 			maxX += 16
 			minY -= 32
 			maxY += 16
-			titleW := graph.measure(graph.subgraphs[sgIdx].title, subgraphTitle) + 28
+			titleW := graph.measure(graph.subgraphs[sgIdx].title, groupFont) + 28
 			if maxX-minX < titleW {
 				extra := (titleW - (maxX - minX)) / 2
 				minX -= extra
@@ -483,8 +493,8 @@ func (graph *diagram) flowLayout(direction string) vectorrender.Scene {
 		sgOps = append(sgOps, vectorrender.Op{
 			Kind:      vectorrender.Text,
 			At:        point{X: sg.box.At.X + 12, Y: sg.box.At.Y + 20},
-			Size:      subgraphTitle,
-			Width:     graph.measure(sg.title, subgraphTitle),
+			Size:      groupFont,
+			Width:     graph.measure(sg.title, groupFont),
 			Text:      sg.title,
 			AlignLeft: true,
 		})

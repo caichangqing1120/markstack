@@ -207,7 +207,15 @@ func (p *publicationPanel) drain(s *model) {
 }
 
 func (p *publicationPanel) verify(s *model) error {
-	if !p.open || p.scan.ready != nil || p.uploading.ready != nil || p.err != nil || !p.request.matches(s) {
+	if p.err != nil {
+		return workspace.ErrConflict
+	}
+	return p.verifySource(s)
+}
+
+// A preview refresh may fail while the reviewed source is still safe to undo.
+func (p *publicationPanel) verifySource(s *model) error {
+	if !p.open || p.scan.ready != nil || p.uploading.ready != nil || !p.request.matches(s) {
 		return workspace.ErrConflict
 	}
 	if p.request.identity.path != "" {
@@ -357,6 +365,12 @@ func (p *publicationPanel) scrollBy(event gfx.ScrollEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	if p.repair != nil {
+		if p.repair.detail {
+			if contains(p.viewport, ui.Point{X: event.X, Y: event.Y}) {
+				p.repair.scrollDetail(event.StepY(45))
+			}
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		if !contains(p.issueBounds, ui.Point{X: event.X, Y: event.Y}) {
 			return gfx.EventResult{Handled: true}
 		}

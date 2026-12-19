@@ -82,6 +82,8 @@ type pageRenderer struct {
 	adam7Images      map[string]registeredImage
 	vectors          []pdfVector
 	outlineLevels    []int
+	bookmarks        []headingBookmark
+	figureSheets     map[*htmlnode.Node]figureSheet
 	toc              *tableOfContents
 	leftInset        float64
 	baseColor        [3]uint8
@@ -242,8 +244,16 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	normalizePDFBundledFontGlyphs(document)
 	if options.FallbackEmoji {
 		options.Title = replacePDFEmojis(options.Title)
-		sanitizePDFEmojiDOM(document)
-		vectors = sanitizePDFEmojiVectors(vectors)
+		mapPDFText(document, replacePDFEmojis)
+		vectors = mapPDFVectorText(vectors, replacePDFEmojis)
+	}
+	if options.Repairs.CodepointLabels {
+		options.Title = labelPDFCodepoints(options.Title)
+		options.Template.Header = labelPDFCodepoints(options.Template.Header)
+		options.Template.Footer = labelPDFCodepoints(options.Template.Footer)
+		options.Template.Author = labelPDFCodepoints(options.Template.Author)
+		mapPDFText(document, labelPDFCodepoints)
+		vectors = mapPDFVectorText(vectors, labelPDFCodepoints)
 	}
 	paper, err := options.paperName()
 	if err != nil {
@@ -354,20 +364,28 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		return nil, err
 	}
 	printer.runningText(options, safeHTML, main, vectors)
-	pdf.AddPage()
 	if err := printer.prepareVectors(main, vectors); err != nil {
 		return nil, err
 	}
 	if err := printer.indexTOC(main, options.IncludeTOC); err != nil {
 		return nil, err
 	}
-	if printer.toc != nil && printer.toc.auto {
+	autoContents := printer.toc != nil && printer.toc.auto
+	var first *htmlnode.Node
+	for first = main.FirstChild; first != nil && first.Type != htmlnode.ElementNode; first = first.NextSibling {
+	}
+	printer.addSheet(!autoContents && printer.figureSheets[first].landscape)
+	if autoContents {
 		if err := printer.drawTOC(); err != nil {
 			return nil, err
 		}
 	}
 	for child := main.FirstChild; child != nil; child = child.NextSibling {
 		if child.Type == htmlnode.ElementNode {
+			sheet := printer.figureSheets[child]
+			if sheet.landscape != printer.onLandscapeSheet() || sheet.reserve > 0 && pdf.GetY() > printer.effectiveTop()+.1 && pdf.GetY()+sheet.reserve > printer.bottom() {
+				printer.addSheet(sheet.landscape)
+			}
 			// A request to move the body must take its heading with it. Apply
 			// the break once, at the start of the pair.
 			precededByHeading := printer.proofHeading
@@ -376,7 +394,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 			breakBefore := printer.repairs.Blocks[printer.proofBlock].BreakBefore
 			movePair := printer.proofHeading && printer.repairs.Blocks[printer.proofBlock+1].BreakBefore
 			if (breakBefore && !precededByHeading || movePair) && pdf.GetY() > printer.effectiveTop()+.1 {
-				pdf.AddPage()
+				printer.addSheet(printer.onLandscapeSheet())
 			}
 		}
 		if err := printer.block(child, 0); err != nil {
@@ -386,6 +404,9 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	printer.proofBlock, printer.proofHeading = 0, false
 	for sibling := main.NextSibling; sibling != nil; sibling = sibling.NextSibling {
 		if sibling.Type == htmlnode.ElementNode && sibling.DataAtom == atom.Section {
+			if printer.onLandscapeSheet() {
+				printer.addSheet(false)
+			}
 			printer.keepRawHTMLHeading(sibling)
 			if err := printer.block(sibling, 0); err != nil {
 				return nil, err
@@ -395,6 +416,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	if err := printer.finishTOC(); err != nil {
 		return nil, err
 	}
+	printer.finishBookmarks()
 	var output bytes.Buffer
 	if err := callPDF("PDF 写出失败", func() error { return pdf.Output(&output) }); err != nil {
 		return nil, err
@@ -461,24 +483,49 @@ func visible(node *htmlnode.Node) string {
 	return text.String()
 }
 
+type UnsupportedCharacter rune
+
+func (character UnsupportedCharacter) Error() string {
+	return fmt.Sprintf("PDF 导出不支持字符 U+%04X", rune(character))
+}
+
 func validatePDFText(value string) error {
 	for _, character := range value {
 		if character > 0xFFFF {
-			return fmt.Errorf("PDF 导出不支持字符 U+%04X", character)
+			return UnsupportedCharacter(character)
 		}
 	}
 	return nil
 }
 
-func sanitizePDFEmojiDOM(node *htmlnode.Node) {
+// Preserve the exact code point in printable ASCII. Never modify Markdown,
+// HTML attributes (including link targets), or the user's font preferences.
+func labelPDFCodepoints(value string) string {
+	var out strings.Builder
+	last := 0
+	for pos, character := range value {
+		if character > 0xFFFF {
+			out.WriteString(value[last:pos])
+			fmt.Fprintf(&out, "[U+%04X]", character)
+			last = pos + 4 // Supplementary characters use four UTF-8 bytes.
+		}
+	}
+	if last == 0 {
+		return value
+	}
+	out.WriteString(value[last:])
+	return out.String()
+}
+
+func mapPDFText(node *htmlnode.Node, transform func(string) string) {
 	if node == nil {
 		return
 	}
 	if node.Type == htmlnode.TextNode {
-		node.Data = replacePDFEmojis(node.Data)
+		node.Data = transform(node.Data)
 	}
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		sanitizePDFEmojiDOM(child)
+		mapPDFText(child, transform)
 	}
 }
 
@@ -521,20 +568,20 @@ func isPDFTaskListItem(li *htmlnode.Node) bool {
 	return false
 }
 
-func sanitizePDFEmojiVectors(vectors []exporthtml.Vector) []exporthtml.Vector {
+func mapPDFVectorText(vectors []exporthtml.Vector, transform func(string) string) []exporthtml.Vector {
 	if len(vectors) == 0 {
 		return nil
 	}
 	cloned := make([]exporthtml.Vector, len(vectors))
 	for i, vec := range vectors {
-		vec.Label = replacePDFEmojis(vec.Label)
-		vec.Body = replacePDFEmojis(vec.Body)
+		vec.Label = transform(vec.Label)
+		vec.Body = transform(vec.Body)
 		if len(vec.Scene.Ops) > 0 {
 			ops := make([]vectorrender.Op, len(vec.Scene.Ops))
 			copy(ops, vec.Scene.Ops)
 			for j := range ops {
 				if ops[j].Text != "" {
-					ops[j].Text = replacePDFEmojis(ops[j].Text)
+					ops[j].Text = transform(ops[j].Text)
 				}
 			}
 			vec.Scene.Ops = ops
@@ -674,7 +721,7 @@ func (printer *pageRenderer) addHeadingBookmark(headingLevel int, title string) 
 	}
 	bookmarkLevel := len(printer.outlineLevels)
 	printer.outlineLevels = append(printer.outlineLevels, headingLevel)
-	printer.pdf.Bookmark(title, bookmarkLevel, -1)
+	printer.bookmarks = append(printer.bookmarks, headingBookmark{title, bookmarkLevel, printer.pdf.PageNo(), printer.pdf.GetY()})
 }
 
 func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {

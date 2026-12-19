@@ -13,12 +13,24 @@ import (
 type Repairs struct {
 	Blocks    map[int]BlockRepair
 	KeyLabels map[rune]bool
+	// Explicit, one-export fallback for unsupported supplementary characters.
+	CodepointLabels bool
 	// Keep later paragraphs from splitting as preceding text moves.
 	BalanceParagraphs bool
 }
 
+type DiagramOrientation uint8
+
+const (
+	DiagramAuto DiagramOrientation = iota
+	DiagramPortrait
+	DiagramLandscape
+)
+
 type BlockRepair struct {
 	CompactDiagram bool
+	LandscapeTable bool
+	Orientation    DiagramOrientation
 	CodeColumns    int
 	BreakBefore    bool
 	Balance        bool

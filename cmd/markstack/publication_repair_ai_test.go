@@ -105,6 +105,9 @@ func TestPublicationRepairFallbackRetryAndCancellation(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("retry did not issue a request")
 	}
+	if err := d.Pump(); err != nil || hasText(d, "应用所选 · 1") || hasText(d, "应用有效项 · 1") {
+		t.Fatal("the pending plan must not claim verified changes")
+	}
 	if err := d.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}

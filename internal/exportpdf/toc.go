@@ -13,6 +13,35 @@ type tocHeading struct {
 	level, id, page int
 }
 
+type headingBookmark struct {
+	title       string
+	level, page int
+	y           float64
+}
+
+// fpdf encodes all bookmark destinations against the final sheet height.
+// Offset each Y by the difference to the page it actually targets.
+func (printer *pageRenderer) finishBookmarks() {
+	if len(printer.bookmarks) == 0 {
+		return
+	}
+	pdf := printer.pdf
+	last := pdf.PageNo()
+	defer pdf.SetPage(last)
+	printer.ensureFont("Unicode", printer.bodySize)
+	_, lastHeight := pdf.GetPageSize()
+	for _, entry := range printer.bookmarks {
+		_, height, _ := pdf.PageSize(entry.page)
+		pdf.SetPage(entry.page)
+		y := entry.y + lastHeight - height
+		// -1 is fpdf's sentinel for the current cursor position.
+		if y == -1 {
+			y = -1.00001
+		}
+		pdf.Bookmark(entry.title, entry.level, y)
+	}
+}
+
 type tocNumber struct {
 	heading *tocHeading
 	page    int
@@ -48,7 +77,7 @@ func (printer *pageRenderer) headingHeight(level int) float64 {
 func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 	level := headingLevel(node)
 	if level == 1 && printer.breakH1 && printer.pdf.GetY() > printer.effectiveTop()+.1 {
-		printer.pdf.AddPage()
+		printer.addSheet(printer.onLandscapeSheet())
 	}
 	if color := printer.headingColors[level-1]; color != nil {
 		old, active := printer.baseColor, printer.hasBaseColor
@@ -63,7 +92,7 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 	if err := validatePDFText(title); err != nil {
 		return err
 	}
-	size, lineHeight := printer.headingSize(level), printer.headingHeight(level)
+	size := printer.headingSize(level)
 	printer.pdf.Ln(3)
 	mark := func() {
 		printer.addHeadingBookmark(level, title)
@@ -77,21 +106,9 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 	if title == "" && !printer.hasVector(node) {
 		return printer.pdf.Error()
 	}
-	measure := inlineFlow{printer: printer, fontFamily: "Unicode", x: printer.contentX(), limit: printer.contentWidth(), size: size, measureOnly: true, center: centered}
-	printer.ensureFont("Unicode", size)
-	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		if err := measure.collect(child, inlineStyle{}); err != nil {
-			return err
-		}
-	}
-	measure.flush(false)
-	headingH := 0.0
-	for _, line := range measure.lines {
-		up, down := measure.lineMetrics(line)
-		headingH += up + down
-	}
-	if headingH == 0 {
-		headingH = lineHeight
+	headingH, err := printer.measureHeading(node, printer.contentWidth())
+	if err != nil {
+		return err
 	}
 	// Keep-with-next orphan protection: avoid stranding a heading alone at the bottom of a page.
 	needed := headingH
@@ -112,7 +129,7 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 		needed += 2 + following
 	}
 	if printer.pdf.GetY() > printer.effectiveTop()+4 && printer.pdf.GetY()+needed > printer.bottom() {
-		printer.pdf.AddPage()
+		printer.addSheet(printer.onLandscapeSheet())
 	}
 	flow := inlineFlow{printer: printer, fontFamily: "Unicode", x: printer.contentX(), limit: printer.contentWidth(), size: size, onFirstLine: mark, center: centered}
 	return flow.render(node, "", 2)
@@ -278,7 +295,8 @@ func (printer *pageRenderer) finishTOC() error {
 	pdf := printer.pdf
 	lastPage := pdf.PageNo()
 	defer pdf.SetPage(lastPage)
-	right, size := printer.sheetWidth()-printer.margin, printer.bodySize-1
+	width, _, _ := pdf.PageSize(printer.toc.numbers[0].page)
+	right, size := width-printer.margin, printer.bodySize-1
 	lastNumberPage := 0
 	for _, number := range printer.toc.numbers {
 		if number.heading.page == 0 {
@@ -295,4 +313,27 @@ func (printer *pageRenderer) finishTOC() error {
 		printer.textAt(right-pdf.GetStringWidth(value), number.y, value)
 	}
 	return pdf.Error()
+}
+
+// Use the same text flow for planning a figure and printing its heading.
+func (printer *pageRenderer) measureHeading(node *htmlnode.Node, width float64) (float64, error) {
+	level := headingLevel(node)
+	size := printer.headingSize(level)
+	measure := inlineFlow{printer: printer, fontFamily: "Unicode", limit: width, size: size, measureOnly: true}
+	printer.ensureFont("Unicode", size)
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if err := measure.collect(child, inlineStyle{}); err != nil {
+			return 0, err
+		}
+	}
+	measure.flush(false)
+	var height float64
+	for _, line := range measure.lines {
+		up, down := measure.lineMetrics(line)
+		height += up + down
+	}
+	if height == 0 {
+		height = printer.headingHeight(level)
+	}
+	return height, nil
 }

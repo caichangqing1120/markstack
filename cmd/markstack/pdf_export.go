@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/vivaui/viva/app"
 
@@ -56,11 +55,7 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 				data, err = exportpdf.RenderMarkdownWithOptions(source, loadImage, font, options)
 			}
 			if err != nil {
-				msg := err.Error()
-				if !state.preferences.PDFEmojiFallback && strings.Contains(msg, "PDF 导出不支持字符 U+1F") {
-					msg += state.local("（可在 设置 -> PDF 导出 开启 Emoji 兼容替换）", " (enable Emoji fallback in Settings -> PDF Export)")
-				}
-				return nil, "", errors.New(msg)
+				return nil, "", errors.New(pdfErrorText(state, err))
 			}
 			fontNote := ""
 			if state.preferences.PDFPreset == "academic" || state.preferences.PDFPreset == "official" {
@@ -79,6 +74,22 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 			}
 		},
 	})
+}
+
+func unsupportedPDFCharacter(s *model, ch exportpdf.UnsupportedCharacter) string {
+	return fmt.Sprintf(s.local("PDF 导出不支持字符 U+%04X", "PDF cannot display U+%04X"), rune(ch))
+}
+
+func pdfErrorText(s *model, err error) string {
+	var ch exportpdf.UnsupportedCharacter
+	if !errors.As(err, &ch) {
+		return err.Error()
+	}
+	msg := unsupportedPDFCharacter(s, ch) + s.local("。可在「出版预览与检查」中选择「预览兼容版」", ". Choose Preview with labels in Publication preview.")
+	if !s.preferences.PDFEmojiFallback && ch >= 0x1F000 && ch <= 0x1FAFF {
+		msg += s.local("（可在 设置 -> PDF 导出 开启 Emoji 兼容替换）", " (enable Emoji fallback in Settings -> PDF Export)")
+	}
+	return msg
 }
 
 func loadPDFFont() ([]byte, error) {

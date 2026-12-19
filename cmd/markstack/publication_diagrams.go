@@ -4,14 +4,17 @@ import (
 	"fmt"
 	"strings"
 
+	"markstack/internal/exportpdf"
 	"markstack/internal/publication"
 )
 
-const minimumDiagramPt = 8.0
+const minimumDiagramPt = exportpdf.MinimumDiagramPt
 
 type diagramMeasurement struct {
 	pt          float64
-	compactable bool
+	mode        string
+	first, last int
+	landscape   bool
 }
 
 // Use the point size emitted by the PDF renderer, including both page margins
@@ -24,8 +27,18 @@ func (out *publicationResult) diagramFindings(source string) {
 			if out.diagrams == nil {
 				out.diagrams = make(map[int]diagramMeasurement)
 			}
-			standalone := id <= len(out.proof.BlockTags) && out.proof.BlockTags[id-1] == "markstack-vector"
-			out.diagrams[id] = diagramMeasurement{pt: item.Pt, compactable: standalone && item.Flowchart}
+			measurement := diagramMeasurement{pt: item.Pt, first: item.FirstPage, last: item.LastPage, landscape: item.Landscape}
+			if id > 0 && id <= len(out.proof.BlockTags) && out.proof.BlockTags[id-1] == "markstack-vector" {
+				switch {
+				case item.Sequence:
+					measurement.mode = "sequence-pages"
+				case item.Flowchart:
+					measurement.mode = "compact-flow"
+				default:
+					measurement.mode = "fit-diagram"
+				}
+			}
+			out.diagrams[id] = measurement
 		}
 		if item.Pt >= minimumDiagramPt {
 			continue

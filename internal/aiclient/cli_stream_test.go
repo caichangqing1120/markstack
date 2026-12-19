@@ -36,6 +36,30 @@ func TestCLIStreamEventFormats(t *testing.T) {
 	}
 }
 
+func TestClaudeUIInvalidationBeforeText(t *testing.T) {
+	const notice = `{"type":"system","subtype":"ui_invalidate","event":"refresh"}`
+	const objectNotice = `{"type":"system","subtype":"ui_invalidate","event":{"type":"refresh"}}`
+	const statusNotice = `{"type":"system","subtype":"status","message":"preparing"}`
+	const delta = `{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ready"}}}`
+	const done = `{"type":"result","subtype":"success","result":"ready"}`
+	var text strings.Builder
+	err := readCLIEvents(strings.NewReader(strings.Join([]string{notice, objectNotice, statusNotice, delta, done}, "\n")), "claude-code-cli", func(s string) { text.WriteString(s) })
+	if err != nil || text.String() != "ready" {
+		t.Fatalf("status event interrupted reply: %q %v", text.String(), err)
+	}
+	for _, line := range []string{
+		`{"type":"stream_event","event":"invalid"}`,
+		`{"type":"assistant","message":"invalid"}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}`,
+		`{"type":"system","subtype":"ui_invalidate","event":"refresh","is_error":true}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use"}}}`,
+	} {
+		if err := readCLIEvents(strings.NewReader(strings.Join([]string{notice, line, done}, "\n")), "claude-code-cli", nil); err == nil {
+			t.Fatal("invalid event accepted", line)
+		}
+	}
+}
+
 func TestCLIStreamEventProgress(t *testing.T) {
 	thinking := StreamProgress{Stage: StageThinking}
 	generating := StreamProgress{Stage: StageGenerating}
@@ -119,6 +143,24 @@ func TestCLIStreamEventProgress(t *testing.T) {
 		var out strings.Builder
 		if err := readCLIEvents(strings.NewReader(strings.Join(lines, "\n")), "opencode-cli", func(d string) { out.WriteString(d) }); err != nil || out.String() != "truncated" {
 			t.Fatalf("opencode reason=%q: out=%q err=%v", reason, out.String(), err)
+		}
+	}
+}
+
+func TestPiStreamCompletionWithoutMessageKeepsReply(t *testing.T) {
+	for _, notice := range []string{
+		`{"type":"message_end"}`,
+		`{"type":"message_end","message":null}`,
+		`{"type":"message_end","message":{"role":"user","content":[]}}`,
+	} {
+		stream := strings.Join([]string{
+			`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"ready"}}`,
+			notice,
+			`{"type":"agent_end"}`,
+		}, "\n")
+		var result strings.Builder
+		if err := readCLIEvents(strings.NewReader(stream), "pi-cli", func(delta string) { result.WriteString(delta) }); err != nil || result.String() != "ready" {
+			t.Fatalf("completion changed reply: %v %q", err, result.String())
 		}
 	}
 }

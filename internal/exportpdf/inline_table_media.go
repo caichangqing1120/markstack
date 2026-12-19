@@ -250,7 +250,7 @@ func (flow *inlineFlow) draw(line []inlineGlyph) {
 	}
 	up, down := flow.lineMetrics(line)
 	if flow.printer.pdf.GetY()+up+down > flow.printer.bottom() {
-		flow.printer.pdf.AddPage()
+		flow.printer.addSheet(flow.printer.onLandscapeSheet())
 	}
 	if flow.onFirstLine != nil {
 		flow.onFirstLine()
@@ -605,10 +605,34 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 	if width <= 4 {
 		return ErrLayout
 	}
+	metric := TableMetric{Columns: columns, ColumnWidth: width, Landscape: printer.onLandscapeSheet()}
 	size := printer.bodySize - 1
+	// On a selected landscape sheet, reclaim 1 mm on each side of the
+	// text before accepting columns too narrow for two full-width glyphs.
+	textWidth := width - 4
+	twoGlyphs := 2 * size * 25.4 / 72
+	if metric.Landscape && textWidth < twoGlyphs {
+		textWidth = width - 2
+	}
 	bodyFont := printer.bodyFontName()
 	printer.ensureFont(bodyFont, size)
 	maxImgH := min(80.0, max(1.0, printer.height()-6))
+	var header []tableCell
+	var headerHeight float64
+	missedHeader := false
+	// Repeat the measured header only when the next row can make progress.
+	nextPage := func(need float64) {
+		printer.addSheet(metric.Landscape)
+		printer.activeFont = ""
+		printer.ensureFont(bodyFont, size)
+		if len(header) > 0 && headerHeight+need <= printer.height() {
+			printer.drawTableRow(header, width, headerHeight, printer.pdf.GetY())
+			metric.RepeatedHeader = !missedHeader
+		} else if metric.FirstPage > 0 {
+			missedHeader = true
+			metric.RepeatedHeader = false
+		}
+	}
 	for _, row := range rows {
 		var cells []tableCell
 		height := 8.0
@@ -622,7 +646,7 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 				align:  tableCellAlign(cell),
 			}
 			printer.ensureFont(bodyFont, size)
-			flow := &inlineFlow{printer: printer, fontFamily: bodyFont, limit: width - 4, size: size, measureOnly: true}
+			flow := &inlineFlow{printer: printer, fontFamily: bodyFont, limit: textWidth, size: size, measureOnly: true}
 			baseStyle := inlineStyle{bold: isHeader}
 			for child := cell.FirstChild; child != nil; child = child.NextSibling {
 				if err := flow.collect(child, baseStyle); err != nil {
@@ -630,8 +654,17 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 				}
 			}
 			flow.flush(false)
+			// Wrapping at less than two full-width characters per line can
+			// technically fit but still make prose unreadable. Numeric cells
+			// that fit on a single line don't need this much space.
+			if len(flow.lines) > 1 && flow.limit < twoGlyphs {
+				metric.Narrow = true
+			}
 			for _, line := range flow.lines {
 				up, down := flow.lineMetrics(line)
+				if flow.lineVisualWidth(line) > textWidth+.01 {
+					metric.Overflow = true
+				}
 				if up+down+4 > printer.height() {
 					return ErrLayout
 				}
@@ -663,36 +696,68 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 		}
 		if height <= printer.height() {
 			if printer.pdf.GetY()+height > printer.bottom() {
-				printer.pdf.AddPage()
-				printer.activeFont = ""
-				printer.ensureFont(bodyFont, size)
+				nextPage(height)
 			}
 			y := printer.pdf.GetY()
-			for column, entry := range cells {
-				x := printer.contentX() + float64(column)*width
-				printer.drawTableCellFrame(x, y, width, height, entry.header)
-				lineY := y + 2
-				for _, line := range entry.flow.lines {
-					up, down := entry.flow.lineMetrics(line)
-					drawTableCellLine(entry, line, x, width, lineY, up)
-					lineY += up + down
-				}
-				imageY := y + 2 + entry.textHeight
-				for _, image := range entry.images {
-					printer.placeImage(image, image.alignedX(x+2, width-4), imageY)
-					imageY += image.height + 2
-				}
+			if metric.FirstPage == 0 {
+				metric.FirstPage = printer.pdf.PageNo()
 			}
-			printer.pdf.SetY(y + height)
+			printer.drawTableRow(cells, width, height, y)
+			if metric.Landscape && len(cells) == columns && cells[0].header && height <= printer.height()/3 {
+				header = cells
+				headerHeight = height
+			}
 			continue
 		}
 		// Tall row exceeds a single page height: split gracefully across pages line-by-line.
-		if err := printer.drawSplitTableRow(cells, width, bodyFont, size); err != nil {
+		if metric.FirstPage == 0 {
+			metric.FirstPage = printer.pdf.PageNo()
+		}
+		if err := printer.drawSplitTableRow(cells, width, bodyFont, size, nextPage); err != nil {
 			return err
 		}
 	}
+	if proof := printer.proof; proof != nil && printer.proofBlock > 0 && metric.FirstPage > 0 {
+		if proof.Tables == nil {
+			proof.Tables = make(map[int]TableMetric)
+		}
+		metric.LastPage = printer.pdf.PageNo()
+		metric.Previewed = !proof.Truncated
+		// Lists and blockquotes can contain several tables under one proof
+		// block. Keep the worst measurement instead of replacing it.
+		if previous, ok := proof.Tables[printer.proofBlock]; ok {
+			metric.FirstPage = min(metric.FirstPage, previous.FirstPage)
+			metric.Columns = max(metric.Columns, previous.Columns)
+			metric.ColumnWidth = min(metric.ColumnWidth, previous.ColumnWidth)
+			metric.Previewed = metric.Previewed && previous.Previewed
+			metric.Landscape = metric.Landscape && previous.Landscape
+			metric.Overflow = metric.Overflow || previous.Overflow
+			metric.Narrow = metric.Narrow || previous.Narrow
+			metric.RepeatedHeader = false
+		}
+		proof.Tables[printer.proofBlock] = metric
+	}
 	printer.pdf.Ln(4)
 	return printer.pdf.Error()
+}
+
+func (printer *pageRenderer) drawTableRow(cells []tableCell, width, height, y float64) {
+	for column, entry := range cells {
+		x := printer.contentX() + float64(column)*width
+		printer.drawTableCellFrame(x, y, width, height, entry.header)
+		lineY := y + 2
+		for _, line := range entry.flow.lines {
+			up, down := entry.flow.lineMetrics(line)
+			drawTableCellLine(entry, line, x, width, lineY, up)
+			lineY += up + down
+		}
+		imageY := y + 2 + entry.textHeight
+		for _, image := range entry.images {
+			printer.placeImage(image, image.alignedX(x+2, width-4), imageY)
+			imageY += image.height + 2
+		}
+	}
+	printer.pdf.SetY(y + height)
 }
 
 func (printer *pageRenderer) drawTableCellFrame(x, y, width, height float64, header bool) {
@@ -707,8 +772,8 @@ func (printer *pageRenderer) drawTableCellFrame(x, y, width, height float64, hea
 }
 
 func drawTableCellLine(entry tableCell, line []inlineGlyph, cellX, cellW, lineY, up float64) {
-	innerW := cellW - 4
-	drawX := cellX + 2
+	innerW := entry.flow.limit
+	drawX := cellX + (cellW-innerW)/2
 	if entry.align == "center" || entry.align == "right" {
 		lineW := entry.flow.lineVisualWidth(line)
 		if entry.align == "center" {
@@ -721,7 +786,7 @@ func drawTableCellLine(entry tableCell, line []inlineGlyph, cellX, cellW, lineY,
 	entry.flow.drawAt(line, drawX, lineY, up)
 }
 
-func (printer *pageRenderer) drawSplitTableRow(cells []tableCell, width float64, bodyFont string, size float64) error {
+func (printer *pageRenderer) drawSplitTableRow(cells []tableCell, width float64, bodyFont string, size float64, nextPage func(float64)) error {
 	lineIdx := make([]int, len(cells))
 	imgIdx := make([]int, len(cells))
 	hasRemaining := func() bool {
@@ -767,9 +832,7 @@ func (printer *pageRenderer) drawSplitTableRow(cells []tableCell, width float64,
 		}
 		if !progressed {
 			if printer.pdf.GetY() > printer.effectiveTop()+0.5 {
-				printer.pdf.AddPage()
-				printer.activeFont = ""
-				printer.ensureFont(bodyFont, size)
+				nextPage(printer.height())
 				continue
 			}
 			return ErrLayout
@@ -797,9 +860,16 @@ func (printer *pageRenderer) drawSplitTableRow(cells []tableCell, width float64,
 		}
 		printer.pdf.SetY(y + sliceH)
 		if hasRemaining() {
-			printer.pdf.AddPage()
-			printer.activeFont = ""
-			printer.ensureFont(bodyFont, size)
+			need := 8.0
+			for i, entry := range cells {
+				if lineIdx[i] < len(entry.flow.lines) {
+					up, down := entry.flow.lineMetrics(entry.flow.lines[lineIdx[i]])
+					need = max(need, up+down+4)
+				} else if imgIdx[i] < len(entry.images) {
+					need = max(need, entry.images[imgIdx[i]].height+6)
+				}
+			}
+			nextPage(need)
 		}
 	}
 	return printer.pdf.Error()

@@ -49,6 +49,8 @@ type publicationRequest struct {
 }
 
 type publicationResult struct {
+	sheetWidth                 float32
+	sheetStarts                []float32
 	data                       []byte
 	clip                       exporthtml.PublishResult
 	issues                     []publication.Issue
@@ -120,13 +122,10 @@ func (r publicationRequest) sameLayout(other publicationRequest) bool {
 		!reflect.DeepEqual(r.profile, other.profile) || !reflect.DeepEqual(r.prefs, other.prefs) {
 		return false
 	}
-	// A freshly built request carries no repairs. Compare explicit repair
-	// candidates when both requests already have one, while allowing start to
-	// carry the accepted candidate into that fresh request after this check.
 	// A fresh request is intentionally empty. start() will carry an accepted
 	// candidate into it after this layout check. An explicit new candidate must
 	// still match before it can reuse the proof.
-	if (len(r.repairs.Blocks) > 0 || len(r.repairs.KeyLabels) > 0) && (len(other.repairs.Blocks) > 0 || len(other.repairs.KeyLabels) > 0) {
+	if (r.repairs.CodepointLabels || len(r.repairs.Blocks) > 0 || len(r.repairs.KeyLabels) > 0) && (other.repairs.CodepointLabels || len(other.repairs.Blocks) > 0 || len(other.repairs.KeyLabels) > 0) {
 		return reflect.DeepEqual(r.repairs, other.repairs)
 	}
 	return true
@@ -281,7 +280,7 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		if err == nil {
 			if !r.rich {
 				out.starts = proofSourceOffsets(out.proof.Starts, src, checked.source)
-				out.locateProofIssues()
+				out.locateProofIssues(r.source)
 				for i, at := range out.starts {
 					out.starts[i], _ = out.sourceOffset(at)
 				}
@@ -476,9 +475,14 @@ func proofSourceOffsets(starts []int, prepared []byte, source string) []int {
 
 // Map using checked coordinates before converting the block starts back to
 // source offsets. Multiple generated blocks may share a single source line.
-func (out *publicationResult) locateProofIssues() {
-	if len(out.starts) == 0 || len(out.issues) == 0 || !slices.IsSorted(out.starts) {
+func (out *publicationResult) locateProofIssues(source string) {
+	if len(out.starts) == 0 || !slices.IsSorted(out.starts) || len(out.issues) == 0 && len(out.proof.Tables) == 0 {
 		return
+	}
+	unique := func(i int) bool {
+		return out.starts[i] >= 0 &&
+			(i == 0 || out.starts[i-1] != out.starts[i]) &&
+			(i+1 == len(out.starts) || out.starts[i+1] != out.starts[i])
 	}
 	pages := make([]int, len(out.starts)+1)
 	for i, page := range out.proof.Pages {
@@ -491,22 +495,57 @@ func (out *publicationResult) locateProofIssues() {
 	for i := range out.issues {
 		issue := &out.issues[i]
 		block := sort.Search(len(out.starts), func(j int) bool { return out.starts[j] > issue.CheckedStart })
-		if block > 0 && out.starts[block-1] >= 0 {
-			candidate := block - 1
-			ambiguous := candidate > 0 && out.starts[candidate-1] == out.starts[candidate]
-			if !ambiguous && candidate+1 < len(out.starts) && out.starts[candidate+1] == out.starts[candidate] {
-				ambiguous = true
-			}
-			if !ambiguous {
-				issue.Block, issue.Page = block, pages[block]
-			}
+		if block > 0 && unique(block-1) {
+			issue.Block, issue.Page = block, pages[block]
 		}
 	}
-	// Code always stays literal in the document. Clear the length advisory
-	// only for a block the PDF writer actually reflowed in this proof.
+	// A column count is only a hint before layout. Keep it when we don't
+	// have a complete proof, and use measured cell widths when we do.
+	reported := make(map[int]bool)
 	out.issues = slices.DeleteFunc(out.issues, func(issue publication.Issue) bool {
+		if issue.Kind == "wide-table" {
+			reported[issue.Block] = true
+			// Nested tables share their container's block ID. Its last
+			// measurement cannot prove that every table in the block fits.
+			return issue.Block > 0 && issue.Block <= len(out.proof.BlockTags) &&
+				out.proof.BlockTags[issue.Block-1] == "table" && out.proof.Tables[issue.Block].Fits()
+		}
 		return issue.Kind == "wide-code" && out.proof.WrappedCode[issue.Block]
 	})
+	if len(out.proof.Tables) == 0 {
+		return
+	}
+	// Even a short row can overflow on narrow sheets. Walk source blocks
+	// in order so line numbers stay linear and repeated titles are harmless.
+	initial := len(out.issues)
+	last, line := 0, 1
+	for i := range out.proof.BlockTags {
+		if i >= len(out.starts) || reported[i+1] || !unique(i) {
+			continue
+		}
+		table := out.proof.Tables[i+1]
+		if !table.Previewed || table.Fits() {
+			continue
+		}
+		if len(out.issues) >= publication.MaxIssues {
+			out.omittedPageIssues++
+			continue
+		}
+		at, direct := out.sourceOffset(out.starts[i])
+		if at < last || at >= len(source) {
+			continue
+		}
+		line += strings.Count(source[last:at], "\n")
+		last = at
+		out.issues = append(out.issues, publication.Issue{
+			Kind: "wide-table", Severity: publication.Warning, Block: i + 1, Page: table.FirstPage,
+			Start: at, End: at, Line: line, CheckedStart: out.starts[i], Generated: !direct,
+			ZH: "表格过宽", EN: "Wide table",
+		})
+	}
+	if len(out.issues) > initial {
+		sort.SliceStable(out.issues, func(i, j int) bool { return out.issues[i].CheckedStart < out.issues[j].CheckedStart })
+	}
 }
 
 func (out *publicationResult) findingCount() int {
@@ -558,6 +597,14 @@ func (out *publicationResult) pageFindings(source string) {
 		// A block that reaches the last partially recorded sheet may continue
 		// beyond the proof. Its absence from the issue list is not a resolution.
 		out.verifiedThrough = max(out.verifiedThrough, min(last, next-1))
+		// A continued chart or table is a whole graphical unit, not a lone
+		// line of prose. In particular it must not trigger another repair.
+		if last == next && last <= len(out.proof.BlockTags) {
+			tag := out.proof.BlockTags[last-1]
+			if tag == "markstack-vector" || tag == "table" && out.proof.Tables[last].RepeatedHeader {
+				continue
+			}
+		}
 		start := out.starts[last-1]
 		if start < 0 || start >= len(source) {
 			continue

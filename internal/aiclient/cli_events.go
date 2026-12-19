@@ -102,19 +102,11 @@ func (parser *cliEventParser) parseWithProgress(line []byte) (text string, progr
 	var event struct {
 		Type, Subtype, Result string
 		IsError               bool `json:"is_error"`
-		Event                 struct {
-			Type  string
-			Index int
-			Block cliTextBlock `json:"content_block"`
-			Delta cliTextBlock
-		}
-		Item    struct{ ID, Type, Text string }
-		Part    struct{ Type, Text, Reason string }
-		Message struct {
-			Role, StopReason string
-			Content          json.RawMessage
-		}
-		Pi struct{ Type, Delta string } `json:"assistantMessageEvent"`
+		Event                 json.RawMessage
+		Item                  struct{ ID, Type, Text string }
+		Part                  struct{ Type, Text, Reason string }
+		Message               json.RawMessage
+		Pi                    struct{ Type, Delta string } `json:"assistantMessageEvent"`
 	}
 	if json.Unmarshal(line, &event) != nil || event.Type == "" {
 		return "", StreamProgress{}, errCLIIncompatible
@@ -122,10 +114,21 @@ func (parser *cliEventParser) parseWithProgress(line []byte) (text string, progr
 	if event.IsError || event.Type == "error" || event.Type == "turn.failed" || event.Pi.Type == "error" {
 		return "", StreamProgress{}, classifyCLIError(string(line))
 	}
+	// System notices may use a plain string for message. Decode a structured
+	// message only when consuming an assistant snapshot or a Pi completion.
+	var message struct {
+		Role, StopReason string
+		Content          json.RawMessage
+	}
+	if event.Type == "assistant" || event.Type == "message_end" && len(event.Message) > 0 {
+		if json.Unmarshal(event.Message, &message) != nil {
+			return "", StreamProgress{}, errCLIIncompatible
+		}
+	}
 	defer func() { parser.anyText = parser.anyText || text != "" }()
 	snapshot := func() (string, StreamProgress, error) {
 		var blocks []cliTextBlock
-		if json.Unmarshal(event.Message.Content, &blocks) != nil {
+		if json.Unmarshal(message.Content, &blocks) != nil {
 			return "", StreamProgress{}, errCLIIncompatible
 		}
 		var buffer strings.Builder
@@ -143,25 +146,36 @@ func (parser *cliEventParser) parseWithProgress(line []byte) (text string, progr
 	case "claude-code-cli", "qoder-cli":
 		switch event.Type {
 		case "stream_event":
-			if event.Event.Type == "message_start" {
+			// Claude also sends system/ui_invalidate with a string event.
+			// Only stream events carry the structured message delta.
+			var stream struct {
+				Type  string
+				Index int
+				Block cliTextBlock `json:"content_block"`
+				Delta cliTextBlock
+			}
+			if json.Unmarshal(event.Event, &stream) != nil || stream.Type == "" {
+				return "", StreamProgress{}, errCLIIncompatible
+			}
+			if stream.Type == "message_start" {
 				clear(parser.blocks)
 				progress = StreamProgress{Stage: StageThinking}
 			}
-			if forbiddenCLIEvent(event.Event.Block.Type) {
+			if forbiddenCLIEvent(stream.Block.Type) {
 				return "", StreamProgress{}, errCLIForbiddenTool
 			}
-			if event.Event.Type == "content_block_start" && event.Event.Block.Type == "text" {
-				text = event.Event.Block.Text
-			} else if event.Event.Type == "content_block_delta" {
-				switch event.Event.Delta.Type {
+			if stream.Type == "content_block_start" && stream.Block.Type == "text" {
+				text = stream.Block.Text
+			} else if stream.Type == "content_block_delta" {
+				switch stream.Delta.Type {
 				case "text_delta":
-					text = event.Event.Delta.Text
+					text = stream.Delta.Text
 				case "thinking_delta":
-					progress = StreamProgress{Stage: StageThinking, Reasoning: event.Event.Delta.Thinking}
+					progress = StreamProgress{Stage: StageThinking, Reasoning: stream.Delta.Thinking}
 				}
 			}
 			if text != "" {
-				parser.blocks[event.Event.Index] = true
+				parser.blocks[stream.Index] = true
 			}
 		case "assistant":
 			return snapshot()
@@ -226,8 +240,8 @@ func (parser *cliEventParser) parseWithProgress(line []byte) (text string, progr
 				progress = StreamProgress{Stage: StageThinking, Reasoning: event.Pi.Delta}
 			}
 		case "message_end":
-			if event.Message.Role == "assistant" {
-				if event.Message.StopReason == "error" || event.Message.StopReason == "aborted" {
+			if message.Role == "assistant" {
+				if message.StopReason == "error" || message.StopReason == "aborted" {
 					return "", StreamProgress{}, classifyCLIError(string(line))
 				}
 				final, prog, err := snapshot()

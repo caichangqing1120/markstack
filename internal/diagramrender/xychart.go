@@ -77,7 +77,7 @@ func parseXYAxis(value string, categorical bool) (xyAxis, bool) {
 	return axis, axis.label != ""
 }
 
-func layoutXYChart(lines []diagramLine, measure vectorrender.Measure) (vectorrender.Scene, error) {
+func layoutXYChart(lines []diagramLine, measure vectorrender.Measure, compact bool) (vectorrender.Scene, error) {
 	header := strings.Fields(lines[0].text)
 	if len(header) > 2 || len(header) == 2 && header[1] != "horizontal" {
 		return vectorrender.Scene{}, lines[0].problem("header")
@@ -185,9 +185,18 @@ func layoutXYChart(lines []diagramLine, measure vectorrender.Measure) (vectorren
 	if yAxis.label != "" || xAxis.label != "" {
 		top += 22
 	}
-	plotWidth, plotHeight := max(400, float64(count)*56), 240.0
+	// Reclaim empty plot space for narrow paper. Keep the original category
+	// band width and leave room for all five ticks on a horizontal axis.
+	minWidth := 400.0
+	if compact {
+		minWidth = 330
+		if horizontal {
+			minWidth = max(minWidth, 4*(maxTickWidth+8))
+		}
+	}
+	plotWidth, plotHeight := max(minWidth, float64(count)*56), 240.0
 	if horizontal {
-		left, plotWidth, plotHeight = margin+maxCategoryWidth+14, 400, max(240, float64(count)*32)
+		left, plotWidth, plotHeight = margin+maxCategoryWidth+14, minWidth, max(240, float64(count)*32)
 	}
 	scene := vectorrender.Scene{Width: max(left+plotWidth+margin, measure(title, 16)+margin*2), Height: top + plotHeight + 82}
 	if title != "" {

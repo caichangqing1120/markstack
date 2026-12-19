@@ -58,7 +58,8 @@ func printPreviewWithOpener(state *model, opener func(string) error) {
 	}
 	data, err := render(source, loadImage, font, options)
 	if err != nil {
-		showFeedback(state, feedbackError, err.Error(), err.Error())
+		msg := pdfErrorText(state, err)
+		showFeedback(state, feedbackError, msg, msg)
 		return
 	}
 	directory, err := os.MkdirTemp("", printPreviewPrefix)

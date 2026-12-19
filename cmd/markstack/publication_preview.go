@@ -1,6 +1,8 @@
 package main
 
 import (
+	"sort"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
@@ -15,44 +17,67 @@ func (p *publicationPanel) paintPDF(s *model, c *gfx.Canvas, pal colors, box ui.
 	if proof.Width <= 0 || proof.Height <= 0 || len(proof.Pages) == 0 {
 		return
 	}
+	p.page = max(0, min(p.page, len(proof.Pages)-1))
+	if p.options.Mode == 2 {
+		p.paintContinuousPDF(s, c, box)
+		return
+	}
+	p.extent, p.scroll = 0, 0
+	p.previousPage = -1
 	columns := 1
 	if p.options.Mode == 1 {
 		columns = 2
 	}
-	scale := (box.Width - 32 - float32(columns-1)*12) / float32(columns) / float32(proof.Width)
-	if p.options.Mode != 2 {
-		scale = min(scale, (box.Height-24)/float32(proof.Height))
-	}
-	scale = max(.1, scale)
-	w, h := float32(proof.Width)*scale, float32(proof.Height)*scale
-	left := box.X + (box.Width-float32(columns)*w-float32(columns-1)*12)/2
-	first, last := p.page, min(len(proof.Pages), p.page+columns)
-	y := box.Y + (box.Height-h)/2
-	if p.options.Mode == 2 {
-		stride := h + 16
-		p.extent = max(0, stride*float32(len(proof.Pages))+12-box.Height)
-		if p.page != p.previousPage {
-			p.scroll = stride * float32(p.page)
+	slot := (box.Width - 32 - float32(columns-1)*12) / float32(columns)
+	for i := p.page; i < min(len(proof.Pages), p.page+columns); i++ {
+		width, height := proof.PageSize(i)
+		scale := min(slot/float32(width), (box.Height-24)/float32(height))
+		if scale <= 0 {
+			return
 		}
-		p.scroll = max(0, min(p.scroll, p.extent))
-		first = int(p.scroll / stride)
-		p.page = first
-		last = min(len(proof.Pages), first+2+int(box.Height/stride))
-		y = box.Y + 12 - p.scroll + float32(first)*stride
-	} else {
-		p.extent, p.scroll = 0, 0
-	}
-	p.previousPage = p.page
-	for i := first; i < last; i++ {
-		pageBox := ui.Rect{X: left, Y: y, Width: w, Height: h}
+		w, h := float32(width)*scale, float32(height)*scale
+		left := box.X + 16 + float32(i-p.page)*(slot+12)
+		pageBox := ui.Rect{X: left + (slot-w)/2, Y: box.Y + (box.Height-h)/2, Width: w, Height: h}
 		p.paintProofPage(s, c, box, pageBox, &p.result, i, 0, ui.Color{})
 		if !p.open {
 			return
 		}
-		if columns == 2 {
-			left += w + 12
-		} else {
-			y += h + 16
+	}
+}
+
+// A proof may contain both portrait and landscape sheets. Cache their
+// offsets per proof and width so scrolling only visits the visible sheets.
+func (p *publicationPanel) paintContinuousPDF(s *model, c *gfx.Canvas, box ui.Rect) {
+	proof := &p.result.proof
+	width := max(1, box.Width-32)
+	if p.result.sheetWidth != width || len(p.result.sheetStarts) != len(proof.Pages)+1 {
+		p.result.sheetWidth = width
+		starts := make([]float32, len(proof.Pages)+1)
+		for i := range proof.Pages {
+			pw, ph := proof.PageSize(i)
+			starts[i+1] = starts[i] + width*float32(ph/pw) + 16
+		}
+		p.result.sheetStarts = starts
+		p.previousPage = -1
+	}
+	starts := p.result.sheetStarts
+	p.extent = max(0, starts[len(proof.Pages)]+12-box.Height)
+	if p.page != p.previousPage {
+		p.scroll = starts[p.page]
+	}
+	p.scroll = max(0, min(p.scroll, p.extent))
+	first := sort.Search(len(proof.Pages), func(i int) bool { return starts[i+1] > p.scroll })
+	p.page = min(first, len(proof.Pages)-1)
+	p.previousPage = p.page
+	for i := p.page; i < len(proof.Pages); i++ {
+		y := box.Y + 12 + starts[i] - p.scroll
+		if y >= box.Bottom() {
+			break
+		}
+		sheet := ui.Rect{X: box.X + 16, Y: y, Width: width, Height: starts[i+1] - starts[i] - 16}
+		p.paintProofPage(s, c, box, sheet, &p.result, i, 0, ui.Color{})
+		if !p.open {
+			return
 		}
 	}
 }
@@ -61,7 +86,8 @@ func (p *publicationPanel) paintPDF(s *model, c *gfx.Canvas, pal colors, box ui.
 func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox ui.Rect, result *publicationResult, i, highlight int, tint ui.Color) {
 	proof := &result.proof
 	left, y := pageBox.X, pageBox.Y
-	scale := pageBox.Width / float32(proof.Width)
+	width, _ := proof.PageSize(i)
+	scale := pageBox.Width / float32(width)
 	spec, _ := lookupThemeFamily("paper")
 	appearance := markdownAppearanceFor(false, workbenchPaletteForSpec(spec, false))
 	serif := gfx.FontFamily(resolveBodyFontFamily("serif", s.aux.fontFamilies))

@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/exportpdf"
 	"markstack/internal/icons"
 	"markstack/internal/imagehost"
 	"markstack/internal/publication"
@@ -93,7 +94,10 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	c.Fill(ui.Rect{X: box.X, Y: body.Bottom(), Width: box.Width, Height: 1}, pal.border)
 	busy := p.scan.ready != nil
 	c.Clip(body)
-	if busy || p.err != nil {
+	var character exportpdf.UnsupportedCharacter
+	if !busy && p.options.Target == publication.PDF && !p.request.repairs.CodepointLabels && errors.As(p.err, &character) {
+		p.paintCodepointPreview(s, c, pal, body, rune(character))
+	} else if busy || p.err != nil {
 		msg := local("正在排版…", "Preparing preview…")
 		if p.err != nil {
 			msg = p.err.Error()
@@ -137,7 +141,7 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 		return
 	}
 	left := bottom.X
-	if p.options.Target == publication.PDF && len(p.result.proof.Pages) > 0 {
+	if p.err == nil && p.options.Target == publication.PDF && len(p.result.proof.Pages) > 0 {
 		count := len(p.result.proof.Pages)
 		step := 1
 		if p.options.Mode == 1 {
@@ -152,6 +156,9 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	if note == "" && p.result.proof.Truncated {
 		note = fmt.Sprintf(local("部分预览 %d/%d 页，导出包含全部页面", "Partial preview · %d/%d pages. All pages are exported."), len(p.result.proof.Pages), p.result.proof.TotalPages)
 	}
+	if note == "" && p.request.repairs.CodepointLabels {
+		note = local("兼容预览 · 特殊字符以 Unicode 编号显示", "Compatibility preview · Unicode labels enabled")
+	}
 	if note == "" && p.options.Target == publication.DOCX {
 		note = local("近似预览，最终分页以 Word 为准", "Approximate preview. Check pagination in Word.")
 	}
@@ -164,8 +171,11 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	if note == "" && !p.request.rich && p.request.offset >= 0 && len(p.result.starts) != 0 {
 		note = local("点击正文返回编辑", "Click text to return to the editor")
 	}
-	if p.err != nil {
+	if p.err != nil && note == "" {
 		note = p.err.Error()
+		if errors.As(p.err, &character) {
+			note = unsupportedPDFCharacter(s, character)
+		}
 	}
 	w := bottom.Right() - left - 154
 	c.Label(ellipsize(c, note, w, pal.textSize(11)), ui.Rect{X: left, Y: bottom.Y, Width: w, Height: 32}, gfx.TextStyle{Size: pal.textSize(11), Color: pal.muted})
@@ -249,6 +259,8 @@ func (p *publicationPanel) paintOptions(s *model, c *gfx.Canvas, pal colors, sid
 	}
 	if p.scan.ready != nil {
 		caption = local("正在检查…", "Checking…")
+	} else if p.err != nil {
+		caption = local("检查未完成", "Preflight incomplete")
 	}
 	c.Label(ellipsize(c, caption, side.Width-78, pal.textSize(12)), ui.Rect{X: side.X, Y: y, Width: side.Width - 78, Height: 28}, gfx.TextStyle{Size: pal.textSize(12), Weight: gfx.WeightSemibold, Color: pal.ink})
 	paintStyledButton(c, publicationTools.At(10), local("刷新", "Refresh"), "", gfx.Icon{}, ui.Rect{X: side.Right() - 74, Y: y, Width: 74, Height: 27}, btnGhost, false, false, pal, func() { p.refresh(s) })
@@ -311,9 +323,12 @@ func (p *publicationPanel) paintIssueRow(s *model, c *gfx.Canvas, pal colors, ro
 	if issue.Number != 0 {
 		label = fmt.Sprintf(label, issue.Number)
 	}
+	if issue.CodeLines > 1 {
+		label = fmt.Sprintf(s.local("%d 行代码过长", "%d long code lines"), issue.CodeLines)
+	}
 	if issue.Kind == "diagram-text" {
 		label = fmt.Sprintf(s.local("图表 %s · 建议拆分", "Diagram %s · Split diagram"), diagramPoints(issue.DiagramPt))
-		if p.result.diagrams[issue.Block].compactable && (p.applied == nil || !p.applied.unresolved[issue.Block]) {
+		if p.result.diagrams[issue.Block].mode != "" && issue.Start >= 0 && (p.applied == nil || !p.applied.unresolved[issue.Block]) {
 			label = fmt.Sprintf(s.local("图表 %s · 可试排", "Diagram %s · Try reflow"), diagramPoints(issue.DiagramPt))
 		}
 	}
@@ -332,7 +347,7 @@ func (p *publicationPanel) paintIssueRow(s *model, c *gfx.Canvas, pal colors, ro
 	if issue.Severity == publication.Error {
 		ink = pal.danger
 	}
-	image := !issue.Generated && (issue.Kind == "image" || issue.Kind == "missing" || issue.Kind == "pending")
+	image := isImageFinding(issue)
 	if image || issue.Replacement != "" {
 		action := s.local("修正", "Fix")
 		if image {
@@ -341,26 +356,13 @@ func (p *publicationPanel) paintIssueRow(s *model, c *gfx.Canvas, pal colors, ro
 				action = s.local("修复", "Repair")
 			}
 		}
-		disabled := p.request.offset < 0 || s.mode == readMode || !image && (p.err != nil || p.selection)
+		disabled := p.request.offset < 0 || s.mode == readMode || p.request.rich || p.err != nil || p.selection
+		if image {
+			disabled = !p.canOpenImageFinding(s, issue)
+		}
 		paintStyledButton(c, publicationFix.At(i), action, "", gfx.Icon{}, ui.Rect{X: row.Right() - 58, Y: y + 3, Width: 58, Height: 26}, btnSecondary, false, disabled, pal, func() {
 			if image {
-				offset := issue.Start + p.request.offset
-				p.close(s, true)
-				openDocumentAssets(s)
-				if a := s.media.manager.documentAssets; a != nil {
-					for n, ref := range a.refs {
-						if ref.Start == offset {
-							a.index = n
-							a.inspect(s)
-							if issue.Kind == "missing" {
-								if err := a.startImageRepair(s, false); err != nil {
-									a.status = assetErrorText(s, err)
-								}
-							}
-							break
-						}
-					}
-				}
+				p.openImageFinding(s, issue)
 			} else {
 				p.fix(s, issue)
 			}
@@ -384,4 +386,35 @@ func (p *publicationPanel) paintIssueRow(s *model, c *gfx.Canvas, pal colors, ro
 		return
 	}
 
+}
+
+func isImageFinding(issue publication.Issue) bool {
+	return !issue.Generated && (issue.Kind == "image" || issue.Kind == "missing" || issue.Kind == "pending")
+}
+
+func (p *publicationPanel) canOpenImageFinding(s *model, issue publication.Issue) bool {
+	return isImageFinding(issue) && s.mode != readMode && !p.request.rich && p.request.offset >= 0 && issue.Start >= 0 && issue.Start < len(p.request.source)
+}
+
+func (p *publicationPanel) openImageFinding(s *model, issue publication.Issue) {
+	if !p.canOpenImageFinding(s, issue) || !p.request.matches(s) {
+		return
+	}
+	offset := issue.Start + p.request.offset
+	p.close(s, true)
+	openDocumentAssets(s)
+	if a := s.media.manager.documentAssets; a != nil {
+		for n, ref := range a.refs {
+			if ref.Start == offset {
+				a.index = n
+				a.inspect(s)
+				if issue.Kind == "missing" {
+					if err := a.startImageRepair(s, false); err != nil {
+						a.status = assetErrorText(s, err)
+					}
+				}
+				break
+			}
+		}
+	}
 }

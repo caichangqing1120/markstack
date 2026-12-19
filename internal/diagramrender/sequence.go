@@ -175,16 +175,29 @@ func (sequence *sequenceDiagram) drawLabel(ops []vectorrender.Op, label diagramL
 	return ops
 }
 
-func (sequence *sequenceDiagram) columns(headers, labels []diagramLabel) ([]float64, []float64) {
+func (sequence *sequenceDiagram) columns(headers, labels []diagramLabel, compact bool) ([]float64, []float64) {
 	widths, gaps := make([]float64, len(headers)), make([]float64, len(headers)-1)
+	minWidth, pad, separation := 88.0, 26.0, 48.0
+	if compact {
+		minWidth, pad, separation = 42, 14, 14
+	}
 	for index, header := range headers {
-		widths[index] = max(88, header.width+26)
+		widths[index] = max(minWidth, header.width+pad)
 		if index > 0 {
-			gaps[index-1] = 48 + (widths[index-1]+widths[index])/2
+			gaps[index-1] = separation + (widths[index-1]+widths[index])/2
 		}
 	}
+	type spanConstraint struct {
+		from  int
+		width float64
+	}
+	constraints := make([][]spanConstraint, len(headers))
 	ensure := func(left, right int, minimum float64) {
 		if left < 0 || right >= len(widths) || left == right {
+			return
+		}
+		if compact {
+			constraints[right] = append(constraints[right], spanConstraint{left, minimum})
 			return
 		}
 		var span float64
@@ -227,6 +240,10 @@ func (sequence *sequenceDiagram) columns(headers, labels []diagramLabel) ([]floa
 	x := make([]float64, len(widths))
 	for index, gap := range gaps {
 		x[index+1] = x[index] + gap
+		// The leftmost valid center satisfies all spans ending in this column.
+		for _, c := range constraints[index+1] {
+			x[index+1] = max(x[index+1], x[c.from]+c.width)
+		}
 	}
 	return widths, x
 }
@@ -255,24 +272,43 @@ func (sequence *sequenceDiagram) drawFragment(ops []vectorrender.Op, fragment se
 	tagWidth := sequence.measure(fragment.keyword, labelSize) + 18
 	ops = append(ops, vectorrender.Op{Kind: vectorrender.Rect, At: point{X: left, Y: top}, Width: tagWidth, Height: 24, Radius: 3, Size: 1.3},
 		sequence.text(fragment.keyword, point{X: left + tagWidth/2, Y: top + 12}, false))
-	ops = sequence.drawLabel(ops, fragment.label, left+tagWidth+8+fragment.label.width/2, top+12)
+	ops = sequence.drawLabel(ops, fragment.label, left+tagWidth+8+fragment.label.width/2, top+12, true)
 	for _, branch := range fragment.branches {
 		ops = append(ops, vectorrender.Op{Kind: vectorrender.Line, Size: 1.2, Dashed: true, Points: []point{{X: left, Y: branch.y}, {X: right, Y: branch.y}}})
-		ops = sequence.drawLabel(ops, branch.label, left+8+branch.label.width/2, branch.y+14)
+		ops = sequence.drawLabel(ops, branch.label, left+8+branch.label.width/2, branch.y+14, true)
 	}
 	return ops
 }
 
 func (sequence *sequenceDiagram) sequenceLayout() vectorrender.Scene {
-	const margin, barWidth = 24.0, 8.0
+	layout := sequence.measureSequence(0)
+	scene, _ := sequence.drawSequence(layout, layout.bands)
+	return scene
+}
+
+func (sequence *sequenceDiagram) measureSequence(wrap float64) sequenceLayout {
+	compact := wrap > 0
+	headerLimit := 210.0
+	if compact {
+		headerLimit = max(28, wrap-20)
+	}
 	headers, labels := make([]diagramLabel, len(sequence.nodes)), make([]diagramLabel, len(sequence.events))
 	headerHeight := 38.0
 	for index, participant := range sequence.nodes {
-		headers[index] = sequence.wrap(participant.label, 210)
+		headers[index] = sequence.wrap(participant.label, headerLimit)
 		headerHeight = max(headerHeight, float64(len(headers[index].lines))*sequenceLineHeight+18)
 	}
 	for index, event := range sequence.events {
-		label := sequence.wrap(event.text, 260)
+		limit := 260.0
+		if compact && (event.kind == sequenceMessage || event.kind == sequenceNote) {
+			span := max(1, math.Abs(float64(event.from-event.to)))
+			limit = min(limit, wrap*span)
+		}
+		firstLimit := limit
+		if compact && event.number > 0 {
+			firstLimit = max(labelSize, limit-sequence.measure(strconv.Itoa(event.number)+". ", labelSize))
+		}
+		label := sequence.wrapFirst(event.text, firstLimit, limit)
 		if event.number > 0 {
 			prefix := strconv.Itoa(event.number) + ". "
 			if len(label.lines) == 0 {
@@ -284,7 +320,23 @@ func (sequence *sequenceDiagram) sequenceLayout() vectorrender.Scene {
 		}
 		labels[index] = label
 	}
-	widths, x := sequence.columns(headers, labels)
+	widths, x := sequence.columns(headers, labels, compact)
+	layout := sequenceLayout{headers: headers, widths: widths, centers: x, headerHeight: headerHeight, margin: 24}
+	if compact {
+		layout.margin = 10
+		layout.compact = true
+	}
+	for i, event := range sequence.events {
+		band := sequenceBand{event: event, label: labels[i]}
+		band.height = band.measureHeight(compact)
+		layout.bands = append(layout.bands, band)
+	}
+	return layout
+}
+
+func (sequence *sequenceDiagram) drawSequence(layout sequenceLayout, bands []sequenceBand) (vectorrender.Scene, float64) {
+	const barWidth = 8.0
+	margin, headerHeight, headers, widths, x := layout.margin, layout.headerHeight, layout.headers, layout.widths, layout.centers
 	left, right := -widths[0]/2, x[len(x)-1]+widths[len(x)-1]/2
 	var content, activations vectorrender.Scene
 	var fragments []sequenceFragment
@@ -307,8 +359,8 @@ func (sequence *sequenceDiagram) sequenceLayout() vectorrender.Scene {
 			At: point{X: x[index] - barWidth/2 + float64(min(depth, 4))*3, Y: start}, Width: barWidth, Height: max(1, y-start), Size: 1.2})
 	}
 	y := margin + headerHeight + 16
-	for index, event := range sequence.events {
-		label := labels[index]
+	for _, band := range bands {
+		event, label := band.event, band.label
 		labelHeight := float64(len(label.lines)) * sequenceLineHeight
 		from, to := x[event.from], x[event.to]
 		switch event.kind {
@@ -332,10 +384,6 @@ func (sequence *sequenceDiagram) sequenceLayout() vectorrender.Scene {
 			}
 			include(min(from, to)-8, max(from, to)+8)
 			content.Ops = sequence.drawLabel(content.Ops, label, (from+to)/2, y+10, true)
-			y = arrowY + 24
-			if event.from == event.to {
-				y += 18
-			}
 		case sequenceActivation:
 			if event.activation == '+' {
 				starts[event.from] = append(starts[event.from], y)
@@ -343,7 +391,7 @@ func (sequence *sequenceDiagram) sequenceLayout() vectorrender.Scene {
 				endActivation(event.from, y)
 			}
 			include(from-6, from+18)
-			y += 8
+
 		case sequenceNote:
 			width := max(40, label.width+20)
 			middle := (from + to) / 2
@@ -356,15 +404,15 @@ func (sequence *sequenceDiagram) sequenceLayout() vectorrender.Scene {
 			content.Ops = append(content.Ops, vectorrender.Op{Kind: vectorrender.Rect, At: point{X: middle - width/2, Y: y}, Width: width, Height: height, Radius: 6, Size: 1.2})
 			content.Ops = sequence.drawLabel(content.Ops, label, middle, y+16)
 			include(middle-width/2, middle+width/2)
-			y += height + 12
+
 		case sequenceOpen:
 			open = append(open, len(fragments))
 			fragments = append(fragments, sequenceFragment{left: math.Inf(1), right: math.Inf(-1), top: y, keyword: event.keyword, label: label})
-			y += max(34, labelHeight+12)
+
 		case sequenceBranch:
 			fragment := &fragments[open[len(open)-1]]
 			fragment.branches = append(fragment.branches, sequenceDivider{y: y, label: label})
-			y += max(12, labelHeight+10)
+
 		case sequenceEnd:
 			fragment := &fragments[open[len(open)-1]]
 			open = open[:len(open)-1]
@@ -373,14 +421,22 @@ func (sequence *sequenceDiagram) sequenceLayout() vectorrender.Scene {
 			}
 			fragment.left -= 10
 			fragment.right += 10
+			contentRight := fragment.right
 			fragment.right = max(fragment.right, fragment.left+sequence.measure(fragment.keyword, labelSize)+36+fragment.label.width)
 			for _, branch := range fragment.branches {
 				fragment.right = max(fragment.right, fragment.left+branch.label.width+16)
 			}
+			// A long caption on the right can expand to the left over unused
+			// columns. Keep the frame around every nested message and note.
+			if layout.compact && fragment.right > right {
+				shift := fragment.right - max(right, contentRight)
+				fragment.left -= shift
+				fragment.right -= shift
+			}
 			fragment.bottom = y
 			include(fragment.left, fragment.right)
-			y += 12
 		}
+		y += band.height
 	}
 	bottom := y + 4
 	for index := range starts {
@@ -400,17 +456,23 @@ func (sequence *sequenceDiagram) sequenceLayout() vectorrender.Scene {
 		headerY := margin + (headerHeight-float64(len(headers[index].lines)-1)*sequenceLineHeight)/2
 		scene.Ops = sequence.drawLabel(scene.Ops, headers[index], middle, headerY)
 	}
+	// A resumed activation can span several nested fragment captions.
+	scene.Ops = append(scene.Ops, activations.Ops...)
 	for _, fragment := range fragments {
 		scene.Ops = sequence.drawFragment(scene.Ops, fragment)
 	}
-	scene.Ops = append(scene.Ops, activations.Ops...)
 	scene.Ops = append(scene.Ops, content.Ops...)
+	offset := margin - left
+	shiftSequence(&scene, offset)
+	return scene, offset
+}
+
+func shiftSequence(scene *vectorrender.Scene, offset float64) {
 	for index := range scene.Ops {
 		op := &scene.Ops[index]
-		op.At.X += margin - left
+		op.At.X += offset
 		for pointIndex := range op.Points {
-			op.Points[pointIndex].X += margin - left
+			op.Points[pointIndex].X += offset
 		}
 	}
-	return scene
 }

@@ -18,24 +18,39 @@ var (
 )
 
 func (p *publicationPanel) paintRepairEntry(s *model, c *gfx.Canvas, pal colors, side ui.Rect, y float32) float32 {
-	if p.scan.ready != nil || p.err != nil {
+	if p.scan.ready != nil || p.applied == nil && len(p.result.issues) == 0 {
 		return y
 	}
 	box := ui.Rect{X: side.X, Y: y + 2, Width: side.Width, Height: 31}
+	busy := p.uploading.ready != nil
+	labelsOnly := p.applied != nil && p.request.repairs.CodepointLabels && !p.applied.layout.CodepointLabels
 	if p.applied != nil {
-		if len(p.repairChoices(s)) > 0 {
-			primary := box
-			primary.Width = (box.Width - 6) / 2
-			paintStyledButton(c, publicationRepairStart, s.local("继续修复", "Continue fixes"), s.local("在本机生成方案，对比后再应用", "Preview local changes before applying"), gfx.Icon{}, primary, btnPrimary, false, p.uploading.ready != nil, pal, func() { p.beginRepair(s, false) })
-			box.X, box.Width = primary.Right()+6, primary.Width
+		undo := box
+		if len(p.result.issues) > 0 {
+			undo.X = box.Right() - 34
+			undo.Width = 34
+			box.Width -= 39
 		}
-		paintStyledButton(c, publicationRepairUndo, s.local("撤销本次修复", "Undo repairs"), "", icons.Undo2, box, btnSecondary, false, p.uploading.ready != nil, pal, func() { p.undoRepairs(s) })
-		return y + 40
-	}
-	if len(p.result.issues) == 0 || len(p.repairChoices(s)) == 0 {
-		return y
+		undoLabel := s.local("撤销本次修复", "Undo repairs")
+		if labelsOnly {
+			undoLabel = s.local("退出兼容预览", "Exit compatibility preview")
+		}
+		caption := undoLabel
+		if undo.Width < 60 {
+			caption = ""
+		}
+		paintStyledButton(c, publicationRepairUndo, caption, undoLabel, icons.Undo2, undo, btnSecondary, false, busy, pal, func() { p.undoRepairs(s) })
+		if len(p.result.issues) == 0 || p.scan.ready != nil {
+			return y + 40
+		}
 	}
 	enabled := s.ai.aiEnabled()
+	if len(p.repairChoices(s)) == 0 {
+		title := s.local("处理建议", "Review guidance")
+		hint := s.local("这些问题需要手动处理，查看原因和下一步", "These findings need your input. See what to do next.")
+		paintStyledButton(c, publicationRepairStart, title, title+" · "+hint, gfx.Icon{}, box, btnPrimary, false, busy, pal, func() { p.beginRepair(s, false) })
+		return y + 40
+	}
 	title := s.local("本地一键修复", "Fix locally")
 	hint := s.local("在本机生成方案，对比后再应用", "Preview local changes before applying")
 	secondary := s.local("设置 AI", "Set up AI")
@@ -44,10 +59,16 @@ func (p *publicationPanel) paintRepairEntry(s *model, c *gfx.Canvas, pal colors,
 		hint = s.local("AI 只接收检查类型和排版数据，确认后才应用", "Only issue types and layout data go to AI. Review before applying.")
 		secondary = s.local("本地修复", "Fix locally")
 	}
-	w := min(box.Width*.40, max(float32(74), c.TextWidth(secondary, pal.textSize(12))+16))
+	if p.applied != nil && !labelsOnly && !enabled {
+		title = s.local("继续修复", "Continue fixes")
+	}
+	w := min(box.Width*.45, max(float32(74), c.TextWidth(secondary, pal.textSize(12))+16))
 	box.Width -= w + 6
-	busy := p.uploading.ready != nil
-	paintStyledButton(c, publicationRepairStart, title, title+" · "+hint, icons.Sparkles, box, btnPrimary, false, busy, pal, func() { p.beginRepair(s, enabled) })
+	icon := icons.Sparkles
+	if box.Width < 116 {
+		icon = gfx.Icon{}
+	}
+	paintStyledButton(c, publicationRepairStart, title, title+" · "+hint, icon, box, btnPrimary, false, busy, pal, func() { p.beginRepair(s, enabled) })
 	box.X = box.Right() + 6
 	box.Width = w
 	paintStyledButton(c, publicationRepairLocal, secondary, "", gfx.Icon{}, box, btnSecondary, false, busy, pal, func() {
@@ -83,6 +104,8 @@ func groupedIssues(issues []publication.Issue) []publicationGroup {
 
 func issueTitle(s *model, issue publication.Issue) string {
 	switch issue.Kind {
+	case "wide-table":
+		return s.local("表格过宽", "Wide table")
 	case "diagram-text":
 		return s.local("图表文字小于 8 磅", "Diagram text below 8 pt")
 	case "wide-code":

@@ -124,6 +124,14 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 		}
 	}
 	pdf.SetHeaderFunc(func() {
+		// Header runs after the previous footer, with the new page size active.
+		printer.paperWidth, printer.paperHeight = pdf.GetPageSize()
+		if proof := printer.proof; proof != nil && printer.onLandscapeSheet() {
+			if proof.landscape == nil {
+				proof.landscape = map[int]bool{}
+			}
+			proof.landscape[pdf.PageNo()-1] = true
+		}
 		if paper := printer.paper; paper != nil {
 			pdf.SetFillColor(int(paper[0]), int(paper[1]), int(paper[2]))
 			printer.paintPaper()

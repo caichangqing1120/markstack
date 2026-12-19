@@ -23,9 +23,8 @@ Try the sample documents in [examples/long-form-sample.md](examples/long-form-sa
 
 ## What's New in v1.2.19
 
-- Fix small diagram labels with AI or local suggestions in PDF preflight. Compare pages side by side, zoom in and undo fixes one round at a time.
-- Split long sequence diagrams between messages, keeping participants and branches visible. Choose orientation per chart and apply fixes that pass the 8 pt check.
-- Review tables by measured column width, group long code warnings by listing when the results fill up, and preview Unicode labels for unsupported emoji and rare CJK characters.
+- Windows authorized image folders now handle paths that mix long names with 8.3 short names.
+- The release was verified with Windows, macOS and Linux tests, race checks and cross-platform builds.
 
 See the bilingual [release notes](CHANGELOG.md#v1219) for details.
 

@@ -100,6 +100,7 @@ func (card *markdownCardLayout) layoutNestedMarkdown(view *previewView, canvas *
 	var body markdown.Document
 	card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, bodyMarkdown, true, false)
 	card.content.appearance, card.content.night, card.content.editingInline = view.appearance, view.night, -1
+	card.content.mode = view.mode
 	card.content.documentID = view.documentID
 	card.content.technicalInteractive = view.technicalInteractive
 	card.content.equalTableColumns, card.content.codeTabSize = view.equalTableColumns, view.codeTabSize

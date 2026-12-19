@@ -144,7 +144,7 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 		state.focusRequest = renderedModeID
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 	}
-	state.sourceLocation = nil
+	state.sourceLocation.clearIfClean(&state.sourceLocation)
 	block := blocks[mapping[index]]
 	state.selection = renderedSelection{}
 	prevLocator := state.rich.locatorCache

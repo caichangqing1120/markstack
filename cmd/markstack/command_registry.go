@@ -1606,6 +1606,7 @@ func (r commandRegistry) setViewMode(mode viewMode) {
 	if !r.canUseViewMode(mode) || !state.flushCardDraft() {
 		return
 	}
+	state.sourceLocation.clearIfClean(&state.sourceLocation)
 	if state.mode != mode {
 		state.stopPreviewGlide()
 		if state.aux.diag != nil {

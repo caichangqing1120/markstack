@@ -128,7 +128,7 @@ func (rich *renderedEditor) slashInsideInlineCode(current *session.Document, bef
 		return offsetInsideBacktickCodeSpan(raw, len(beforePrefix))
 	}
 	if rich.block.Visible == committed {
-		locator := markdownedit.NewLocator([]byte(rich.source))
+		locator := rich.readOnlyLocator(rich.documentID, rich.source)
 		bi := locator.BlockAt(rich.block.Start)
 		if bi >= 0 && bi < len(locator.Blocks) && locator.Blocks[bi].Visible == committed {
 			srcPos := locator.VisibleToSource(bi, len(beforePrefix)) - rich.block.Start

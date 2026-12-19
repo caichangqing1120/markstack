@@ -628,9 +628,7 @@ func (state *model) requestClose(allow func()) {
 	if loc := state.sourceLocation; loc != nil && !loc.dismissDrawer(state) {
 		return
 	}
-	if !state.flushCardDraft() {
-		return
-	}
+	state.flushCardDraft()
 	state.media.closeMediaManager()
 	state.persistence.diskWatch.confirm = nil
 	state.media.imageInspector = imageInspectorState{}

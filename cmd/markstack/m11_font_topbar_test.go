@@ -449,6 +449,7 @@ func TestM11TopBarActionsSaveAndExportWithoutChangingSource(t *testing.T) {
 		}
 		clickID(t, driver, topExportMenuID)
 		clickID(t, driver, format.id)
+		waitForDirectExport(t, state, driver)
 		if got, err := os.ReadFile(target); err != nil || !bytes.HasPrefix(got, []byte(format.prefix)) || state.chrome.fileMenuOpen {
 			t.Fatalf("quick export %s failed: %v (%s)", format.extension, err, state.message)
 		}

@@ -162,7 +162,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		needNativeView := false
 		switch {
 		case len(layout.technical) > 0:
-			needNativeView = !edited && !view.passiveImages && (view.mode == readMode || view.mode == renderedMode)
+			needNativeView = !edited && (view.mode == readMode || view.mode == renderedMode)
 		case plainActive:
 			nativeInset, extra := markdownListInset(block, style.Size, width)
 			inset := float32(block.Quote*14) + nativeInset + extra

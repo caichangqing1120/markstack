@@ -14,6 +14,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark/ast"
@@ -594,10 +595,37 @@ func safeImagePath(destination string) bool {
 
 func safeMarkdownLink(destination string, markdown bool) bool {
 	trimmed := strings.TrimSpace(destination)
-	if markdown && (strings.HasPrefix(trimmed, "#fn:") || strings.HasPrefix(trimmed, "#fnref:")) {
+	if markdown && safeFragmentLink(trimmed) {
 		return true
 	}
 	return safeLink(trimmed)
+}
+
+func safeFragmentLink(value string) bool {
+	if !strings.HasPrefix(value, "#") {
+		return false
+	}
+	frag := value[1:]
+	if len(frag) == 0 || len(frag) > 256 {
+		return false
+	}
+	check := func(s string) bool {
+		for _, r := range s {
+			if r < 0x20 || r == 0x7f || unicode.IsSpace(r) || r == '<' || r == '>' || r == '"' || r == '\'' {
+				return false
+			}
+		}
+		return true
+	}
+	if !check(frag) {
+		return false
+	}
+	if unescaped, err := url.PathUnescape(frag); err == nil && unescaped != frag {
+		if !check(unescaped) {
+			return false
+		}
+	}
+	return true
 }
 
 func safeLink(destination string) bool {

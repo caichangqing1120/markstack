@@ -8,12 +8,76 @@ import (
 	htmlnode "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
+	"markstack/internal/bundledfont"
 	"markstack/internal/codehighlight"
 )
 
 type pdfCodeSegment struct {
-	text  string
-	color [3]uint8
+	text     string
+	color    [3]uint8
+	hasColor bool
+}
+
+type codeFontRun struct {
+	text string
+	font string
+}
+
+func (printer *pageRenderer) codeFontForRune(r rune) string {
+	if printer != nil && printer.hasCodeMono && r <= 0xFFFF && bundledfont.MonoCoversRune(r) {
+		return "CodeMono"
+	}
+	return "Unicode"
+}
+
+func (printer *pageRenderer) splitCodeFontRuns(text string) []codeFontRun {
+	if text == "" {
+		return nil
+	}
+	if printer == nil || !printer.hasCodeMono {
+		return []codeFontRun{{text: text, font: "Unicode"}}
+	}
+	var runs []codeFontRun
+	start := 0
+	currentFont := ""
+	for i, r := range text {
+		f := printer.codeFontForRune(r)
+		if currentFont == "" {
+			currentFont = f
+			continue
+		}
+		if f != currentFont {
+			runs = append(runs, codeFontRun{text: text[start:i], font: currentFont})
+			start = i
+			currentFont = f
+		}
+	}
+	if start < len(text) {
+		runs = append(runs, codeFontRun{text: text[start:], font: currentFont})
+	}
+	return runs
+}
+
+func (printer *pageRenderer) measureCodeWidth(text string, size float64) float64 {
+	var total float64
+	if !containsSupplementaryRune(text) {
+		for _, run := range printer.splitCodeFontRuns(text) {
+			printer.ensureFont(run.font, size)
+			total += printer.pdf.GetStringWidth(run.text)
+		}
+		return total
+	}
+	for _, r := range text {
+		if r > 0xFFFF {
+			if outline, err := printer.validateOrResolveRune(r); err == nil && outline != nil {
+				total += supplementaryGlyphWidthMM(outline, size)
+				continue
+			}
+		}
+		printer.ensureFont(printer.codeFontForRune(r), size)
+		total += printer.pdf.GetStringWidth(string(r))
+	}
+	return total
 }
 
 func pdfCodeLanguage(pre *htmlnode.Node) string {
@@ -53,32 +117,24 @@ func parseHexRGB(hex string) [3]uint8 {
 	return [3]uint8{uint8(r), uint8(g), uint8(b)}
 }
 
-func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
+func (printer *pageRenderer) renderPreBlock(node *htmlnode.Node) error {
 	lang := pdfCodeLanguage(node)
 	columns := printer.repairs.Blocks[printer.proofBlock].CodeColumns
-	if lang == "" && columns == 0 {
-		return false, nil
-	}
 	raw := strings.TrimRight(strings.ReplaceAll(visible(node), "\t", "    "), "\n")
 	if raw == "" {
-		return false, nil
+		return printer.pdf.Error()
 	}
-	if err := validatePDFText(raw); err != nil {
-		return true, err
+	if err := printer.validateText(raw); err != nil {
+		return err
 	}
-	spans := codehighlight.Highlight(raw, lang)
-	hasColor := false
-	for _, sp := range spans {
-		if sp.Hex != "" {
-			hasColor = true
-			break
-		}
-	}
-	if !hasColor && columns == 0 {
-		return false, nil
+	var spans []codehighlight.Span
+	if lang != "" {
+		spans = codehighlight.Highlight(raw, lang)
+	} else {
+		spans = []codehighlight.Span{{Text: raw}}
 	}
 
-	printer.ensureFont("Unicode", printer.bodySize-2)
+	codeSize := printer.bodySize - 2
 	lineH := 5 * printer.lineScale
 	padX, padY := 2.0, 2.0
 	maxW := max(10.0, printer.contentWidth()-padX*2)
@@ -86,7 +142,7 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 	lines := splitHighlightedLines(spans)
 	wrapped := make([][]pdfCodeSegment, 0, len(lines))
 	for _, line := range lines {
-		wrapped = append(wrapped, printer.wrapCodeLine(line, maxW, columns)...)
+		wrapped = append(wrapped, printer.wrapCodeLine(line, maxW, codeSize, columns)...)
 	}
 	if columns > 0 && len(wrapped) > len(lines) && printer.proof != nil {
 		if printer.proof.WrappedCode == nil {
@@ -103,7 +159,6 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 		if printer.pdf.GetY()+lineH+padY*2 > printer.bottom() {
 			printer.pdf.AddPage()
 			printer.activeFont = ""
-			printer.ensureFont("Unicode", printer.bodySize-2)
 		}
 		startY := printer.pdf.GetY()
 		availH := printer.bottom() - startY - padY*2
@@ -122,17 +177,53 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 				if seg.text == "" {
 					continue
 				}
-				if printer.theme != nil && printer.theme.DarkPaper() {
+				var inkR, inkG, inkB int
+				if !seg.hasColor || (printer.theme != nil && printer.theme.DarkPaper()) {
 					// Highlight spans use a light-paper palette. Preserve readable code
-					// ink on an explicitly captured dark reading surface.
-					printer.pdf.SetTextColor(printer.baseTextColor())
+					// ink on an explicitly captured dark reading surface or plain code blocks.
+					inkR, inkG, inkB = printer.baseTextColor()
 				} else {
-					printer.pdf.SetTextColor(int(seg.color[0]), int(seg.color[1]), int(seg.color[2]))
+					inkR, inkG, inkB = int(seg.color[0]), int(seg.color[1]), int(seg.color[2])
 				}
-				w := printer.pdf.GetStringWidth(seg.text)
-				printer.pdf.SetXY(curX, curY)
-				printer.cell(w, lineH, seg.text, inlineStyle{code: true})
-				curX += w
+				printer.pdf.SetTextColor(inkR, inkG, inkB)
+				for _, run := range printer.splitCodeFontRuns(seg.text) {
+					if !containsSupplementaryRune(run.text) {
+						printer.ensureFont(run.font, codeSize)
+						w := printer.pdf.GetStringWidth(run.text)
+						printer.pdf.SetXY(curX, curY)
+						printer.cell(w, lineH, run.text, inlineStyle{code: true})
+						curX += w
+						continue
+					}
+					var plain strings.Builder
+					flushPlain := func() {
+						if plain.Len() == 0 {
+							return
+						}
+						txt := plain.String()
+						plain.Reset()
+						printer.ensureFont(run.font, codeSize)
+						printer.pdf.SetTextColor(inkR, inkG, inkB)
+						w := printer.pdf.GetStringWidth(txt)
+						printer.pdf.SetXY(curX, curY)
+						printer.cell(w, lineH, txt, inlineStyle{code: true})
+						curX += w
+					}
+					for _, r := range run.text {
+						if r > 0xFFFF {
+							flushPlain()
+							if outline, err := printer.validateOrResolveRune(r); err == nil && outline != nil {
+								w := supplementaryGlyphWidthMM(outline, codeSize)
+								baselineY := curY + lineH/2 + (codeSize*25.4/72.0)*.3
+								printer.drawSupplementaryGlyph(r, outline, inlineStyle{color: [3]uint8{uint8(inkR), uint8(inkG), uint8(inkB)}, hasColor: true}, codeSize, curX, curY, lineH, baselineY)
+								curX += w
+							}
+							continue
+						}
+						plain.WriteRune(r)
+					}
+					flushPlain()
+				}
 			}
 			curY += lineH
 		}
@@ -142,12 +233,13 @@ func (printer *pageRenderer) highlightedPre(node *htmlnode.Node) (bool, error) {
 
 	printer.pdf.SetTextColor(printer.baseTextColor())
 	printer.pdf.Ln(3)
-	return true, printer.pdf.Error()
+	return printer.pdf.Error()
 }
 
 func splitHighlightedLines(spans []codehighlight.Span) [][]pdfCodeSegment {
 	lines := [][]pdfCodeSegment{{}}
 	for _, sp := range spans {
+		hasColor := sp.Hex != ""
 		color := parseHexRGB(sp.Hex)
 		parts := strings.Split(sp.Text, "\n")
 		for idx, part := range parts {
@@ -158,13 +250,13 @@ func splitHighlightedLines(spans []codehighlight.Span) [][]pdfCodeSegment {
 				continue
 			}
 			last := len(lines) - 1
-			lines[last] = append(lines[last], pdfCodeSegment{text: part, color: color})
+			lines[last] = append(lines[last], pdfCodeSegment{text: part, color: color, hasColor: hasColor})
 		}
 	}
 	return lines
 }
 
-func (printer *pageRenderer) wrapCodeLine(segs []pdfCodeSegment, maxW float64, columns int) [][]pdfCodeSegment {
+func (printer *pageRenderer) wrapCodeLine(segs []pdfCodeSegment, maxW, codeSize float64, columns int) [][]pdfCodeSegment {
 	if len(segs) == 0 {
 		return [][]pdfCodeSegment{{}}
 	}
@@ -179,7 +271,7 @@ func (printer *pageRenderer) wrapCodeLine(segs []pdfCodeSegment, maxW float64, c
 		used = 0
 	}
 	for _, seg := range segs {
-		w := printer.pdf.GetStringWidth(seg.text)
+		w := printer.measureCodeWidth(seg.text, codeSize)
 		size := utf8.RuneCountInString(seg.text)
 		if curW+w <= maxW && (columns == 0 || used+size <= columns) {
 			cur = append(cur, seg)
@@ -189,11 +281,20 @@ func (printer *pageRenderer) wrapCodeLine(segs []pdfCodeSegment, maxW float64, c
 		}
 		var chunk strings.Builder
 		for _, r := range seg.text {
-			rs := string(r)
-			rw := printer.pdf.GetStringWidth(rs)
+			var rw float64
+			if r > 0xFFFF {
+				if outline, err := printer.validateOrResolveRune(r); err == nil && outline != nil {
+					rw = supplementaryGlyphWidthMM(outline, codeSize)
+				}
+			}
+			if rw == 0 {
+				rs := string(r)
+				printer.ensureFont(printer.codeFontForRune(r), codeSize)
+				rw = printer.pdf.GetStringWidth(rs)
+			}
 			if (curW+rw > maxW || columns > 0 && used >= columns) && used > 0 {
 				if chunk.Len() > 0 {
-					cur = append(cur, pdfCodeSegment{text: chunk.String(), color: seg.color})
+					cur = append(cur, pdfCodeSegment{text: chunk.String(), color: seg.color, hasColor: seg.hasColor})
 					chunk.Reset()
 				}
 				flush()
@@ -203,7 +304,7 @@ func (printer *pageRenderer) wrapCodeLine(segs []pdfCodeSegment, maxW float64, c
 			used++
 		}
 		if chunk.Len() > 0 {
-			cur = append(cur, pdfCodeSegment{text: chunk.String(), color: seg.color})
+			cur = append(cur, pdfCodeSegment{text: chunk.String(), color: seg.color, hasColor: seg.hasColor})
 		}
 	}
 	if len(cur) > 0 || len(out) == 0 {

@@ -7,22 +7,48 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/image/font/sfnt"
+	"markstack/internal/bundledfont"
+	"markstack/internal/exportpdf"
 	"markstack/internal/publication"
 )
 
 // Only inspect text actually sent to PDF, using the face selected by the
 // renderer. Looking at the raw Markdown would flag hidden URLs and metadata.
-func (out *publicationResult) glyphFindings(ctx context.Context, source string, primary, serif []byte) {
+func (out *publicationResult) glyphFindings(ctx context.Context, source string, primary, serif []byte, extraBold ...[]byte) {
+	var bold []byte
+	if len(extraBold) > 0 {
+		bold = extraBold[0]
+	} else if sysBold, ok := exportpdf.SystemBoldFont(); ok {
+		bold = sysBold
+	}
+	type glyphBucket struct {
+		data  []byte
+		match func(exportpdf.ProofItem) bool
+	}
+	buckets := []glyphBucket{
+		{
+			data:  primary,
+			match: func(op exportpdf.ProofItem) bool { return !op.Serif && !op.Mono && !op.TrueBold },
+		},
+		{
+			data:  serif,
+			match: func(op exportpdf.ProofItem) bool { return op.Serif && !op.Mono && !op.TrueBold },
+		},
+		{
+			data:  bundledfont.MonoRegular(),
+			match: func(op exportpdf.ProofItem) bool { return op.Mono },
+		},
+		{
+			data:  bold,
+			match: func(op exportpdf.ProofItem) bool { return op.TrueBold },
+		},
+	}
 	var buf sfnt.Buffer
-	for _, useSerif := range []bool{false, true} {
-		data := primary
-		if useSerif {
-			data = serif
-		}
-		if len(data) == 0 || len(out.issues) >= publication.MaxIssues {
+	for _, bucket := range buckets {
+		if len(bucket.data) == 0 || len(out.issues) >= publication.MaxIssues {
 			continue
 		}
-		face, err := sfnt.Parse(data)
+		face, err := sfnt.Parse(bucket.data)
 		if err != nil {
 			continue
 		}
@@ -32,7 +58,7 @@ func (out *publicationResult) glyphFindings(ctx context.Context, source string, 
 				if ctx.Err() != nil || len(out.issues) >= publication.MaxIssues {
 					return
 				}
-				if op.Running || op.Serif != useSerif || op.Text == "" {
+				if op.Running || !bucket.match(op) || op.Text == "" {
 					continue
 				}
 				for _, r := range op.Text {

@@ -58,8 +58,8 @@ func TestPDFMathStylesReachTextAndMonospaceFace(t *testing.T) {
 			if style == "mathit" && !bytes.Contains(content, []byte("0.17633")) {
 				t.Error("italic math lost the PDF text shear")
 			}
-			if style == "mathtt" && !bytes.Contains(data, []byte("/BaseFont /Courier")) {
-				t.Error("monospace math did not select a monospace face")
+			if style == "mathtt" && !bytes.Contains(data, []byte("/BaseFont /utf8codemono")) {
+				t.Error("monospace math did not select bundled CodeMono face")
 			}
 			if dir := os.Getenv("MARKSTACK_MATH_OUTLINES_ARTIFACT_DIR"); dir != "" {
 				if err := os.WriteFile(filepath.Join(dir, "style-"+style+".pdf"), data, 0600); err != nil {

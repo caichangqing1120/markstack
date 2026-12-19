@@ -114,6 +114,11 @@ func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox 
 			if op.Serif {
 				style.Face = serif
 			}
+			if op.Mono {
+				style.Mono = true
+				style.Face = gfx.FontFamily(bundledCodeFamily)
+				style.MonoFace = markdownCodeFace
+			}
 			rect.Height = max(size*1.4, rect.Height)
 			rect.Y = top - size
 			if actual := c.TextWidthStyle(op.Text, style); rect.Width > 0 && actual > rect.Width+1 {

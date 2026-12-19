@@ -152,6 +152,12 @@ func buildPDFExportOptions(prefs session.Preferences, title string, includeTOC, 
 
 func buildPDFExportOptionsWithEnv(prefs session.Preferences, title string, includeTOC, header, footer bool, preset, fontEnvPath string) (exportpdf.Options, string) {
 	serifFont, serifName := loadPDFSerifFontWithEnv(preset, prefs.PDFDisableSystemSerif, fontEnvPath)
+	var boldFont []byte
+	if fontEnvPath == "" {
+		if sysBold, ok := exportpdf.SystemBoldFont(); ok {
+			boldFont = sysBold
+		}
+	}
 	return exportpdf.Options{
 		Title:             title,
 		Header:            header,
@@ -163,6 +169,7 @@ func buildPDFExportOptionsWithEnv(prefs session.Preferences, title string, inclu
 		CJKVisualSpacing:  prefs.CJKVisualSpacing,
 		PunctCompression:  prefs.EffectivePunctCompression(),
 		SerifFont:         serifFont,
+		BoldFont:          boldFont,
 	}, serifName
 }
 

@@ -89,7 +89,7 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 		centered = centered || attribute.Key == "class" && attribute.Val == "markstack-centered-heading"
 	}
 	title := printer.headingOutlineTitle(node)
-	if err := validatePDFText(title); err != nil {
+	if err := printer.validateText(title); err != nil {
 		return err
 	}
 	size := printer.headingSize(level)
@@ -100,8 +100,12 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 			if entry := printer.toc.byNode[node]; entry != nil {
 				entry.page = printer.pdf.PageNo()
 				printer.pdf.SetLink(entry.id, printer.pdf.GetY(), entry.page)
+				if printer.anchors != nil {
+					printer.anchors.marked[entry.id] = true
+				}
 			}
 		}
+		printer.markAnchorNode(node)
 	}
 	if title == "" && !printer.hasVector(node) {
 		return printer.pdf.Error()
@@ -132,7 +136,7 @@ func (printer *pageRenderer) heading(node *htmlnode.Node) error {
 		printer.addSheet(printer.onLandscapeSheet())
 	}
 	flow := inlineFlow{printer: printer, fontFamily: "Unicode", x: printer.contentX(), limit: printer.contentWidth(), size: size, onFirstLine: mark, center: centered}
-	return flow.render(node, "", 2)
+	return flow.renderWithStyle(node, "", 2, inlineStyle{bold: true})
 }
 
 func (printer *pageRenderer) followingFigureHeight(next *htmlnode.Node) (float64, error) {
@@ -210,7 +214,7 @@ func (printer *pageRenderer) indexTOC(main *htmlnode.Node, auto bool) error {
 			if title == "" {
 				continue
 			}
-			if err := validatePDFText(title); err != nil {
+			if err := printer.validateText(title); err != nil {
 				return err
 			}
 			entry := &tocHeading{title: title, level: level, id: printer.pdf.AddLink()}
@@ -273,7 +277,7 @@ func (printer *pageRenderer) drawTOC() error {
 			printer.textAt(x, y, value)
 			if index == len(flow.lines)-1 {
 				pdf.SetDashPattern([]float64{.35, 1}, 0)
-				printer.rule(x+pdf.GetStringWidth(value)+2, y-.55, right-numberWidth+2, y-.55)
+				printer.rule(x+printer.measureTextWidth(value, size)+2, y-.55, right-numberWidth+2, y-.55)
 				pdf.SetDashPattern(nil, 0)
 				printer.toc.numbers = append(printer.toc.numbers, tocNumber{heading: heading, page: pdf.PageNo(), y: y})
 			}
@@ -322,7 +326,7 @@ func (printer *pageRenderer) measureHeading(node *htmlnode.Node, width float64) 
 	measure := inlineFlow{printer: printer, fontFamily: "Unicode", limit: width, size: size, measureOnly: true}
 	printer.ensureFont("Unicode", size)
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		if err := measure.collect(child, inlineStyle{}); err != nil {
+		if err := measure.collect(child, inlineStyle{bold: true}); err != nil {
 			return 0, err
 		}
 	}

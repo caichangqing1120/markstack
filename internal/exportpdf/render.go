@@ -11,6 +11,7 @@ import (
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
+	"markstack/internal/bundledfont"
 	"markstack/internal/cjktype"
 	"markstack/internal/editorcore"
 	"markstack/internal/exporthtml"
@@ -19,6 +20,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf16"
 )
 
@@ -74,11 +76,24 @@ type pageRenderer struct {
 	headingFigure    *htmlnode.Node
 	headingImage     preparedImage
 	captionSpace     float64
-	pdf              *fpdf.Fpdf
-	bodyFont         string
-	activeFont       string
-	activeFontSize   float64
-	images           pdfImages
+	pdf                    *fpdf.Fpdf
+	bodyFont               string
+	activeFont             string
+	activeFontStyle        string
+	activeFontSize         float64
+	hasCodeMono            bool
+	hasCodeMonoBold        bool
+	codeMonoRegRegistered  bool
+	codeMonoBoldRegistered bool
+	hasUnicodeBold         bool
+	unicodeBoldFont        []byte
+	unicodeBoldRegistered  bool
+	unicodeBoldCov         *fontBMPCoverage
+	primaryFont            []byte
+	serifFont              []byte
+	supp                   supplementaryResolver
+	anchors                *pdfAnchors
+	images                 pdfImages
 	adam7Images      map[string]registeredImage
 	vectors          []pdfVector
 	outlineLevels    []int
@@ -103,17 +118,107 @@ func (printer *pageRenderer) bodyFontName() string {
 	return "Unicode"
 }
 
+var (
+	bundledMonoRegularValid = sync.OnceValue(func() bool {
+		raw := bundledfont.MonoRegular()
+		return len(raw) > 0 && validPDFTrueTypeFont(raw)
+	})
+	bundledMonoBoldValid = sync.OnceValue(func() bool {
+		raw := bundledfont.MonoBold()
+		return len(raw) > 0 && validPDFTrueTypeFont(raw)
+	})
+)
+
+func (printer *pageRenderer) ensureCodeMonoFont(styleStr string) bool {
+	if !printer.hasCodeMono {
+		return false
+	}
+	if styleStr == "B" {
+		if !printer.hasCodeMonoBold {
+			return false
+		}
+		if !printer.codeMonoBoldRegistered {
+			if err := callPDF("PDF 等宽粗体载入失败", func() error {
+				printer.pdf.AddUTF8FontFromBytes("CodeMono", "B", bytes.Clone(bundledfont.MonoBold()))
+				return printer.pdf.Error()
+			}); err != nil {
+				printer.hasCodeMonoBold = false
+				return false
+			}
+			printer.codeMonoBoldRegistered = true
+		}
+		return true
+	}
+	if !printer.codeMonoRegRegistered {
+		if err := callPDF("PDF 等宽字体载入失败", func() error {
+			printer.pdf.AddUTF8FontFromBytes("CodeMono", "", bytes.Clone(bundledfont.MonoRegular()))
+			return printer.pdf.Error()
+		}); err != nil {
+			printer.hasCodeMono = false
+			return false
+		}
+		printer.codeMonoRegRegistered = true
+	}
+	return true
+}
+
+func (printer *pageRenderer) ensureUnicodeBoldFont() bool {
+	if !printer.hasUnicodeBold || len(printer.unicodeBoldFont) == 0 {
+		return false
+	}
+	if !printer.unicodeBoldRegistered {
+		if err := callPDF("PDF 粗体字体载入失败", func() error {
+			printer.pdf.AddUTF8FontFromBytes("UnicodeBold", "", bytes.Clone(printer.unicodeBoldFont))
+			return printer.pdf.Error()
+		}); err != nil {
+			printer.hasUnicodeBold = false
+			return false
+		}
+		printer.unicodeBoldRegistered = true
+	}
+	return true
+}
+
+func (printer *pageRenderer) boldCoversRune(r rune) bool {
+	if printer == nil || !printer.hasUnicodeBold || printer.unicodeBoldCov == nil {
+		return false
+	}
+	return printer.unicodeBoldCov.covers(r)
+}
+
 // ensureFont skips redundant fpdf.SetFont calls because go-pdf/fpdf emits a new
 // "BT /F.. Tf ET" content-stream operator on every SetFont/SetFontSize call.
 func (printer *pageRenderer) ensureFont(family string, size float64) {
+	printer.ensureFontStyle(family, "", size)
+}
+
+func (printer *pageRenderer) ensureFontStyle(family, styleStr string, size float64) {
 	if family == "" {
 		family = printer.bodyFontName()
 	}
-	if printer.activeFont == family && printer.activeFontSize == size {
+	if family == "CodeMono" {
+		if styleStr == "B" {
+			if !printer.ensureCodeMonoFont("B") {
+				styleStr = ""
+				if !printer.ensureCodeMonoFont("") {
+					family = "Unicode"
+				}
+			}
+		} else if !printer.ensureCodeMonoFont("") {
+			family = "Unicode"
+		}
+	} else if family == "UnicodeBold" {
+		styleStr = ""
+		if !printer.ensureUnicodeBoldFont() {
+			family = "Unicode"
+		}
+	}
+	if printer.activeFont == family && printer.activeFontStyle == styleStr && printer.activeFontSize == size {
 		return
 	}
-	printer.pdf.SetFont(family, "", size)
+	printer.pdf.SetFont(family, styleStr, size)
 	printer.activeFont = family
+	printer.activeFontStyle = styleStr
 	printer.activeFontSize = size
 }
 
@@ -192,11 +297,17 @@ type inlineStyle struct {
 	bgColor                      [3]uint8
 	hasBgColor                   bool
 	link                         string
+	internalLink                 int
 }
 
 type inlineGlyph struct {
 	value        rune
 	style        inlineStyle
+	fontFamily   string
+	fontStyle    string
+	fauxBold     bool
+	anchorID     int
+	outline      *vectorrender.GlyphOutline
 	vector       *pdfVector
 	width, scale float64
 	adjustMM     float64 // negative for CLREQ punctuation trim, positive for 0.12em CJK-Latin gap
@@ -216,6 +327,7 @@ type inlineFlow struct {
 	firstLineIndent float64
 	firstLineDone   bool
 	onFirstLine     func()
+	pendingAnchorID int
 }
 
 func render(safeHTML, font []byte) ([]byte, error) {
@@ -286,12 +398,22 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	} else if docLang == "en" && options.Preset == "academic" {
 		layout.firstLineIndentEM = 1.5
 	}
+	if options.AutoCaptionNumbers != nil {
+		layout.autoCaptionNumbers = *options.AutoCaptionNumbers
+	}
 	useSerif := (options.Preset == "academic" || options.Preset == "official") &&
 		len(options.SerifFont) > 0 &&
 		validPDFTrueTypeFont(options.SerifFont)
 	bodyFont := "Unicode"
 	if useSerif {
 		bodyFont = "SerifBody"
+	}
+	hasCodeMono := bundledMonoRegularValid()
+	hasCodeMonoBold := hasCodeMono && bundledMonoBoldValid()
+	hasUnicodeBold := len(options.BoldFont) > 0 && validPDFTrueTypeFont(options.BoldFont)
+	var unicodeBoldCov *fontBMPCoverage
+	if hasUnicodeBold {
+		unicodeBoldCov = cachedBoldCoverageFor(options.BoldFont)
 	}
 	printer := pageRenderer{
 		pdf:              pdf,
@@ -300,6 +422,13 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		keepWithFigures:  options.KeepWithFigures,
 		pdfLayout:        layout,
 		bodyFont:         bodyFont,
+		hasCodeMono:      hasCodeMono,
+		hasCodeMonoBold:  hasCodeMonoBold,
+		hasUnicodeBold:   hasUnicodeBold,
+		unicodeBoldFont:  options.BoldFont,
+		unicodeBoldCov:   unicodeBoldCov,
+		primaryFont:      font,
+		serifFont:        options.SerifFont,
 		cjkVisualSpacing: options.CJKVisualSpacing,
 		punctOpts:        cjktype.OptionsForMode(options.PunctCompression),
 		docLang:          docLang,
@@ -335,7 +464,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		return nil, ErrLayout
 	}
 	printer.breakH1 = printer.breakH1 || options.Template.BreakH1
-	if err := options.Template.validateRunningText(options.Title); err != nil {
+	if err := printer.validateTemplateRunningText(options.Template, options.Title); err != nil {
 		return nil, err
 	}
 	pdf.SetMargins(printer.margin, printer.effectiveTop(), printer.margin)
@@ -373,6 +502,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	if err := printer.indexTOC(main, options.IncludeTOC); err != nil {
 		return nil, err
 	}
+	printer.indexAnchors(main)
 	autoContents := printer.toc != nil && printer.toc.auto
 	var first *htmlnode.Node
 	for first = main.FirstChild; first != nil && first.Type != htmlnode.ElementNode; first = first.NextSibling {
@@ -499,6 +629,37 @@ func validatePDFText(value string) error {
 		}
 	}
 	return nil
+}
+
+func (printer *pageRenderer) validateOrResolveRune(r rune) (*vectorrender.GlyphOutline, error) {
+	if r <= 0xFFFF {
+		return nil, nil
+	}
+	if outline, ok := printer.resolveSupplementaryRune(r); ok {
+		return outline, nil
+	}
+	return nil, UnsupportedCharacter(r)
+}
+
+func (printer *pageRenderer) validateText(value string) error {
+	for _, r := range value {
+		if _, err := printer.validateOrResolveRune(r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (printer *pageRenderer) validateTemplateRunningText(tpl PageTemplate, title string) error {
+	for _, pattern := range []string{tpl.Header, tpl.Footer} {
+		size := int64(len(pattern))
+		size += int64(strings.Count(pattern, "{{author}}")) * int64(len(tpl.Author))
+		size += int64(strings.Count(pattern, "{{title}}")) * int64(len(title))
+		if size > 1<<20 {
+			return ErrTooLarge
+		}
+	}
+	return printer.validateText(tpl.Header + tpl.Footer + tpl.Author)
 }
 
 // Preserve the exact code point in printable ASCII. Never modify Markdown,
@@ -637,8 +798,17 @@ func replacePDFEmojis(value string) string {
 }
 
 func (printer *pageRenderer) multiCell(width, lineHeight float64, value string, fill bool) error {
-	if err := validatePDFText(value); err != nil {
+	if err := printer.validateText(value); err != nil {
 		return err
+	}
+	if containsSupplementaryRune(value) {
+		size, _ := printer.pdf.GetFontSize()
+		flow := inlineFlow{printer: printer, fontFamily: printer.activeFont, x: printer.pdf.GetX(), limit: max(1, width), size: size}
+		for _, r := range value {
+			flow.add(r, inlineStyle{})
+		}
+		flow.flush(false)
+		return printer.pdf.Error()
 	}
 	printer.recordLines(value, width, lineHeight, fill)
 	printer.pdf.MultiCell(width, lineHeight, value, "", "L", fill)
@@ -770,16 +940,7 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 		}
 		return printer.renderInlineNodes(children, printer.contentX(), printer.contentWidth(), printer.bodySize, prefix, 1.5, inlineStyle{bold: true})
 	case atom.Pre:
-		if handled, err := printer.highlightedPre(node); handled {
-			return err
-		}
-		printer.ensureFont("Unicode", printer.bodySize-2)
-		printer.pdf.SetFillColor(printer.outputColor("code", 0xf3f5f6))
-		printer.pdf.SetX(printer.contentX())
-		if err := printer.multiCell(printer.contentWidth(), 5*printer.lineScale, strings.TrimRight(visible(node), "\n"), true); err != nil {
-			return err
-		}
-		printer.pdf.Ln(3)
+		return printer.renderPreBlock(node)
 	case atom.Table:
 		return printer.table(node)
 	case atom.Div:
@@ -788,7 +949,7 @@ func (printer *pageRenderer) block(node *htmlnode.Node, depth int) error {
 		}
 		return printer.blocks(node, depth)
 	case atom.Img:
-		return printer.image(node)
+		return printer.standaloneImage(node)
 	case atom.Hr:
 		if printer.pdf.GetY()+8 > printer.bottom() {
 			printer.pdf.AddPage()
@@ -822,6 +983,9 @@ func (printer *pageRenderer) paragraphIndent() float64 {
 }
 
 func (printer *pageRenderer) paragraph(node *htmlnode.Node) error {
+	if img := standaloneImageChild(node); img != nil {
+		return printer.standaloneImage(img)
+	}
 	plain := true
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
 		if child.Type != htmlnode.TextNode && child.DataAtom != atom.Br {
@@ -840,7 +1004,7 @@ func (printer *pageRenderer) paragraph(node *htmlnode.Node) error {
 	}
 	useCJKFlow := indentMM > 0 || (hasNonASCII && (printer.cjkVisualSpacing || printer.punctOpts.Mode != cjktype.ModeOff))
 	balance := (printer.repairs.BalanceParagraphs || printer.repairs.Blocks[printer.proofBlock].Balance) && len(bodyText) < 128<<10 && findElement(node, atom.Img) == nil && !printer.hasVector(node)
-	if plain && !useCJKFlow && !balance {
+	if plain && !useCJKFlow && !balance && !containsSupplementaryRune(bodyText) {
 		return printer.text(bodyText, printer.bodySize, 6*printer.lineScale, 3)
 	}
 	flow := inlineFlow{
@@ -855,7 +1019,11 @@ func (printer *pageRenderer) paragraph(node *htmlnode.Node) error {
 }
 
 func (printer *pageRenderer) formatted(node *htmlnode.Node, x, width, size float64, prefix string, after float64) error {
-	flow := inlineFlow{printer: printer, x: x, limit: width, size: size}
+	return printer.formattedWithFirstLine(node, x, width, size, prefix, after, nil)
+}
+
+func (printer *pageRenderer) formattedWithFirstLine(node *htmlnode.Node, x, width, size float64, prefix string, after float64, onFirstLine func()) error {
+	flow := inlineFlow{printer: printer, x: x, limit: width, size: size, onFirstLine: onFirstLine}
 	return flow.render(node, prefix, after)
 }
 
@@ -880,11 +1048,15 @@ func (printer *pageRenderer) isBlockNode(node *htmlnode.Node) bool {
 }
 
 func (printer *pageRenderer) renderInlineNodes(nodes []*htmlnode.Node, x, width, size float64, prefix string, after float64, baseStyle inlineStyle) error {
+	return printer.renderInlineNodesWithFirstLine(nodes, x, width, size, prefix, after, baseStyle, nil)
+}
+
+func (printer *pageRenderer) renderInlineNodesWithFirstLine(nodes []*htmlnode.Node, x, width, size float64, prefix string, after float64, baseStyle inlineStyle, onFirstLine func()) error {
 	// Trim trailing whitespace-only text nodes so tight lists/quotes don't emit blank lines before nested blocks.
 	for len(nodes) > 0 && nodes[len(nodes)-1].Type == htmlnode.TextNode && strings.TrimSpace(nodes[len(nodes)-1].Data) == "" {
 		nodes = nodes[:len(nodes)-1]
 	}
-	flow := inlineFlow{printer: printer, x: x, limit: max(1, width), size: size}
+	flow := inlineFlow{printer: printer, x: x, limit: max(1, width), size: size, onFirstLine: onFirstLine}
 	printer.ensureFont(flow.glyphFont(baseStyle), size)
 	for _, value := range prefix {
 		flow.add(value, baseStyle)
@@ -892,7 +1064,7 @@ func (printer *pageRenderer) renderInlineNodes(nodes []*htmlnode.Node, x, width,
 	for i, child := range nodes {
 		if i == len(nodes)-1 && child.Type == htmlnode.TextNode {
 			trimmed := strings.TrimRight(child.Data, "\r\n")
-			if err := validatePDFText(trimmed); err != nil {
+			if err := printer.validateText(trimmed); err != nil {
 				return err
 			}
 			for _, value := range trimmed {
@@ -945,12 +1117,23 @@ func (printer *pageRenderer) list(node *htmlnode.Node, depth int) error {
 
 func (printer *pageRenderer) listItem(item *htmlnode.Node, prefix string, depth int) error {
 	pendingPrefix := prefix
+	var onFirstLine func()
+	if anchorID := printer.nodeAnchorID(item); anchorID > 0 {
+		onFirstLine = func() {
+			printer.markAnchorID(anchorID, printer.pdf.GetY(), printer.pdf.PageNo())
+		}
+	}
+	takeFirstLine := func() func() {
+		fn := onFirstLine
+		onFirstLine = nil
+		return fn
+	}
 	var inlineRun []*htmlnode.Node
 	flushInline := func(after float64) error {
 		if len(inlineRun) == 0 {
 			return nil
 		}
-		err := printer.renderInlineNodes(inlineRun, printer.contentX(), printer.contentWidth(), printer.bodySize, pendingPrefix, after, inlineStyle{})
+		err := printer.renderInlineNodesWithFirstLine(inlineRun, printer.contentX(), printer.contentWidth(), printer.bodySize, pendingPrefix, after, inlineStyle{}, takeFirstLine())
 		pendingPrefix = ""
 		inlineRun = inlineRun[:0]
 		return err
@@ -977,17 +1160,20 @@ func (printer *pageRenderer) listItem(item *htmlnode.Node, prefix string, depth 
 				if hasMoreContent(child.NextSibling) {
 					after = 1.5
 				}
-				if err := printer.formatted(child, printer.contentX(), printer.contentWidth(), printer.bodySize, pendingPrefix, after); err != nil {
+				if err := printer.formattedWithFirstLine(child, printer.contentX(), printer.contentWidth(), printer.bodySize, pendingPrefix, after, takeFirstLine()); err != nil {
 					return err
 				}
 				pendingPrefix = ""
 				continue
 			}
 			if pendingPrefix != "" {
-				if err := printer.renderInlineNodes(nil, printer.contentX(), printer.contentWidth(), printer.bodySize, strings.TrimRight(pendingPrefix, " "), 0, inlineStyle{}); err != nil {
+				if err := printer.renderInlineNodesWithFirstLine(nil, printer.contentX(), printer.contentWidth(), printer.bodySize, strings.TrimRight(pendingPrefix, " "), 0, inlineStyle{}, takeFirstLine()); err != nil {
 					return err
 				}
 				pendingPrefix = ""
+			}
+			if fn := takeFirstLine(); fn != nil {
+				fn()
 			}
 			prevInset := printer.leftInset
 			printer.leftInset = min(prevInset+6, printer.width()/2)
@@ -1004,7 +1190,10 @@ func (printer *pageRenderer) listItem(item *htmlnode.Node, prefix string, depth 
 		return err
 	}
 	if pendingPrefix != "" {
-		return printer.renderInlineNodes(nil, printer.contentX(), printer.contentWidth(), printer.bodySize, strings.TrimRight(pendingPrefix, " "), 0, inlineStyle{})
+		return printer.renderInlineNodesWithFirstLine(nil, printer.contentX(), printer.contentWidth(), printer.bodySize, strings.TrimRight(pendingPrefix, " "), 0, inlineStyle{}, takeFirstLine())
+	}
+	if fn := takeFirstLine(); fn != nil {
+		fn()
 	}
 	return nil
 }

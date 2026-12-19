@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-pdf/fpdf"
 	htmlnode "golang.org/x/net/html"
+	"markstack/internal/bundledfont"
 	"markstack/internal/diagramrender"
 	"markstack/internal/exporthtml"
 	"markstack/internal/mathrender"
@@ -94,11 +95,11 @@ func (printer *pageRenderer) prepareVectors(main *htmlnode.Node, vectors []expor
 	printer.ensureFont("Unicode", printer.bodySize)
 	measure := func(value string, size float64) float64 {
 		safe := printer.vectorText(value)
-		if validatePDFText(safe) != nil {
+		if printer.validateText(safe) != nil {
 			return float64(len(safe)) * size * 0.5
 		}
 		printer.ensureFont("Unicode", size*.75)
-		return printer.pdf.GetStringWidth(safe) / vectorScale
+		return printer.measureTextWidth(safe, size*.75) / vectorScale
 	}
 	for index, vector := range vectors {
 		if len(vector.Scene.Ops) == 0 {
@@ -155,7 +156,7 @@ func (printer *pageRenderer) prepareScene(scene vectorrender.Scene) (vectorrende
 		for i := range ops {
 			if ops[i].Text != "" && len(ops[i].Points) == 0 {
 				ops[i].Text = printer.vectorText(ops[i].Text)
-				if err := validatePDFText(ops[i].Text); err != nil {
+				if err := printer.validateText(ops[i].Text); err != nil {
 					return vectorrender.Scene{}, err
 				}
 			}
@@ -212,19 +213,42 @@ func (vector *pdfVector) fit(width, height float64) float64 {
 }
 
 func (printer *pageRenderer) vectorBlock(node *htmlnode.Node, vector *pdfVector) {
-	scale := vector.fit(printer.contentWidth(), printer.figureHeight(node, printer.height()-6, 3))
+	var captionFlow *inlineFlow
+	var captionH float64
+	if vector.diagram && !vector.inline {
+		printer.figureSeq++
+		if printer.autoCaptionNumbers {
+			captionText := printer.formatCaption("figure", printer.figureSeq, "")
+			captionFlow, captionH, _ = printer.prepareCaption(captionText)
+		}
+	}
+	captionExtra := 0.0
+	if captionFlow != nil && captionH > 0 && len(vector.continuation) == 0 {
+		captionExtra = captionH + 1.5
+	}
+	scale := vector.fit(printer.contentWidth(), max(10.0, printer.figureHeight(node, printer.height()-6-captionExtra, 3)))
 	height := vector.scene.Height * scale
-	if printer.pdf.GetY()+height > printer.bottom() {
+	if printer.pdf.GetY()+height+captionExtra > printer.bottom() {
 		printer.addSheet(vector.landscape)
 	}
 	printer.drawVector(vector, printer.contentX()+(printer.contentWidth()-vector.scene.Width*scale)/2, printer.pdf.GetY(), scale)
+	if len(vector.continuation) == 0 && captionFlow != nil {
+		printer.pdf.Ln(height + 1.5)
+		printer.drawCaption(captionFlow, 3)
+		return
+	}
 	printer.pdf.Ln(height + 3)
-	for _, scene := range vector.continuation {
+	for idx, scene := range vector.continuation {
 		printer.addSheet(vector.landscape)
 		part := *vector
 		part.scene = scene
 		printer.drawVector(&part, printer.contentX()+(printer.contentWidth()-scene.Width*scale)/2, printer.pdf.GetY(), scale)
-		printer.pdf.Ln(scene.Height*scale + 3)
+		if idx == len(vector.continuation)-1 && captionFlow != nil {
+			printer.pdf.Ln(scene.Height*scale + 1.5)
+			printer.drawCaption(captionFlow, 3)
+		} else {
+			printer.pdf.Ln(scene.Height*scale + 3)
+		}
 	}
 }
 
@@ -289,14 +313,20 @@ func (printer *pageRenderer) drawVector(vector *pdfVector, x, y, scale float64) 
 			inkR, inkG, inkB := 36, 41, 47
 			pdf.SetTextColor(inkR, inkG, inkB)
 			family := "Unicode"
-			// Core Courier covers ASCII; other scripts retain the embedded
-			// Unicode face rather than losing glyphs to an 8-bit font.
-			if len(op.Points) == 0 && op.Mono && strings.IndexFunc(op.Text, func(r rune) bool { return r > 0x7f }) < 0 {
-				family = "Courier"
+			fontStyle := ""
+			fauxBold := op.Bold
+			// Use bundled JetBrains Mono (CodeMono) when every rune is covered;
+			// otherwise fall back to the embedded Unicode face.
+			if len(op.Points) == 0 && op.Mono && printer.hasCodeMono && allRunesCoveredByMono(op.Text) {
+				family = "CodeMono"
+				if op.Bold && printer.hasCodeMonoBold {
+					fontStyle = "B"
+					fauxBold = false
+				}
 			}
 			// Set font state outside q/Q so the renderer's font cache remains
 			// consistent after an italic transform restores graphics state.
-			printer.ensureFont(family, op.Size*scale*72/25.4)
+			printer.ensureFontStyle(family, fontStyle, op.Size*scale*72/25.4)
 			if op.Italic {
 				pdf.TransformBegin()
 				pdf.TransformSkewX(10, left, top)
@@ -331,13 +361,55 @@ func (printer *pageRenderer) drawVector(vector *pdfVector, x, y, scale float64) 
 				}
 				continue
 			}
-			if op.Bold {
+			if containsSupplementaryRune(op.Text) {
+				sizePt := op.Size * scale * 72 / 25.4
+				sizeMM := op.Size * scale
+				curX := left
+				var plain strings.Builder
+				flushPlain := func() {
+					if plain.Len() == 0 {
+						return
+					}
+					txt := plain.String()
+					plain.Reset()
+					printer.ensureFontStyle(family, fontStyle, sizePt)
+					pdf.SetTextColor(inkR, inkG, inkB)
+					if fauxBold {
+						pdf.SetDrawColor(inkR, inkG, inkB)
+						pdf.SetLineWidth(0.1)
+						pdf.SetTextRenderingMode(2)
+					}
+					pdf.Text(curX, top, txt)
+					if fauxBold {
+						pdf.SetTextRenderingMode(0)
+					}
+					curX += pdf.GetStringWidth(txt)
+				}
+				for _, r := range op.Text {
+					if r > 0xFFFF {
+						flushPlain()
+						if outline, ok := printer.resolveSupplementaryRune(r); ok && outline.UnitsPerEm > 0 {
+							mmPerUnit := sizeMM / float64(outline.UnitsPerEm)
+							printer.emitSupplementaryGlyphPDF(r, outline, op.Bold, false, mmPerUnit, curX, top, inkR, inkG, inkB)
+							curX += float64(outline.Advance) * mmPerUnit
+						}
+						continue
+					}
+					plain.WriteRune(r)
+				}
+				flushPlain()
+				if op.Italic {
+					pdf.TransformEnd()
+				}
+				continue
+			}
+			if fauxBold {
 				pdf.SetDrawColor(inkR, inkG, inkB)
 				pdf.SetLineWidth(0.1)
 				pdf.SetTextRenderingMode(2)
 			}
 			pdf.Text(left, top, op.Text)
-			if op.Bold {
+			if fauxBold {
 				pdf.SetTextRenderingMode(0)
 			}
 			if op.Italic {
@@ -384,4 +456,16 @@ func (printer *pageRenderer) drawVector(vector *pdfVector, x, y, scale float64) 
 		}
 	}
 	printer.ensureFont(printer.bodyFontName(), printer.bodySize)
+}
+
+func allRunesCoveredByMono(text string) bool {
+	if text == "" {
+		return false
+	}
+	for _, r := range text {
+		if r > 0xFFFF || !bundledfont.MonoCoversRune(r) {
+			return false
+		}
+	}
+	return true
 }

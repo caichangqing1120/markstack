@@ -28,14 +28,33 @@ func (flow *inlineFlow) glyphFont(style inlineStyle) string {
 	return flow.printer.bodyFontName()
 }
 
+func (flow *inlineFlow) resolveGlyphFont(value rune, style inlineStyle) (fontFamily, fontStyle string, fauxBold bool) {
+	if style.code {
+		font := flow.printer.codeFontForRune(value)
+		if font == "CodeMono" && style.bold && flow.printer.hasCodeMonoBold {
+			return "CodeMono", "B", false
+		}
+		return font, "", style.bold
+	}
+	base := flow.glyphFont(style)
+	if style.bold && base != "SerifBody" && flow.printer.hasUnicodeBold && value <= 0xFFFF && flow.printer.boldCoversRune(value) {
+		return "UnicodeBold", "", false
+	}
+	return base, "", style.bold
+}
+
 func (flow *inlineFlow) render(node *htmlnode.Node, prefix string, after float64) error {
+	return flow.renderWithStyle(node, prefix, after, inlineStyle{})
+}
+
+func (flow *inlineFlow) renderWithStyle(node *htmlnode.Node, prefix string, after float64, baseStyle inlineStyle) error {
 	pdf := flow.printer.pdf
-	flow.printer.ensureFont(flow.glyphFont(inlineStyle{}), flow.size)
+	flow.printer.ensureFont(flow.glyphFont(baseStyle), flow.size)
 	for _, value := range prefix {
-		flow.add(value, inlineStyle{})
+		flow.add(value, baseStyle)
 	}
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		if err := flow.collect(child, inlineStyle{}); err != nil {
+		if err := flow.collect(child, baseStyle); err != nil {
 			return err
 		}
 	}
@@ -65,7 +84,7 @@ func (flow *inlineFlow) collect(node *htmlnode.Node, style inlineStyle) error {
 		return nil
 	}
 	if node.Type == htmlnode.TextNode {
-		if err := validatePDFText(node.Data); err != nil {
+		if err := flow.printer.validateText(node.Data); err != nil {
 			return err
 		}
 		for _, value := range node.Data {
@@ -88,6 +107,9 @@ func (flow *inlineFlow) collect(node *htmlnode.Node, style inlineStyle) error {
 	if node.DataAtom == atom.P && len(flow.line) > 0 && flow.line[len(flow.line)-1].value != ' ' {
 		flow.flush(false)
 	}
+	if anchorID := flow.printer.nodeAnchorID(node); anchorID > 0 {
+		flow.pendingAnchorID = anchorID
+	}
 	switch node.DataAtom {
 	case atom.Strong, atom.B:
 		style.bold = true
@@ -109,8 +131,18 @@ func (flow *inlineFlow) collect(node *htmlnode.Node, style inlineStyle) error {
 		applySpanInlineColors(node, &style)
 	case atom.A:
 		for _, attribute := range node.Attr {
-			if attribute.Key == "href" && safePDFLink(attribute.Val) {
-				style.link = attribute.Val
+			if attribute.Key != "href" {
+				continue
+			}
+			href := strings.TrimSpace(attribute.Val)
+			if strings.HasPrefix(href, "#") {
+				if id := flow.printer.resolveInternalLink(href); id > 0 {
+					style.internalLink = id
+					style.link = ""
+				}
+			} else if safePDFLink(href) {
+				style.link = href
+				style.internalLink = 0
 			}
 		}
 	}
@@ -131,8 +163,31 @@ func (flow *inlineFlow) add(value rune, style inlineStyle) {
 		return
 	}
 	size := inlineSize(flow.size, style)
-	flow.printer.ensureFont(flow.glyphFont(style), size)
-	flow.append(inlineGlyph{value: value, style: style, width: flow.printer.pdf.GetStringWidth(string(value))})
+	anchorID := flow.pendingAnchorID
+	flow.pendingAnchorID = 0
+	if value > 0xFFFF {
+		if outline, err := flow.printer.validateOrResolveRune(value); err == nil && outline != nil {
+			flow.append(inlineGlyph{
+				value:    value,
+				style:    style,
+				anchorID: anchorID,
+				outline:  outline,
+				width:    supplementaryGlyphWidthMM(outline, size),
+			})
+			return
+		}
+	}
+	fontFamily, fontStyle, fauxBold := flow.resolveGlyphFont(value, style)
+	flow.printer.ensureFontStyle(fontFamily, fontStyle, size)
+	flow.append(inlineGlyph{
+		value:      value,
+		style:      style,
+		fontFamily: fontFamily,
+		fontStyle:  fontStyle,
+		fauxBold:   fauxBold,
+		anchorID:   anchorID,
+		width:      flow.printer.pdf.GetStringWidth(string(value)),
+	})
 }
 
 func (flow *inlineFlow) effectiveLimit() float64 {
@@ -363,13 +418,26 @@ func (flow *inlineFlow) lineVisualWidth(line []inlineGlyph) float64 {
 func (flow *inlineFlow) drawAt(line []inlineGlyph, x, y, up float64) {
 	pdf := flow.printer.pdf
 	baseline := y + up
-	textUp, _ := flow.printer.inlineMetrics(flow.size)
+	textUp, textDown := flow.printer.inlineMetrics(flow.size)
 	pdf.SetXY(x, baseline-textUp)
 	punctDeltas := flow.computePunctDeltas(line)
 	for start := 0; start < len(line); {
 		if glyph := line[start]; glyph.vector != nil {
+			if glyph.anchorID > 0 {
+				flow.printer.markAnchorID(glyph.anchorID, y, pdf.PageNo())
+			}
 			gx, textY := pdf.GetXY()
 			flow.printer.drawVector(glyph.vector, gx, baseline-glyph.vector.scene.Baseline*glyph.scale, glyph.scale)
+			pdf.SetXY(gx+glyph.width, textY)
+			start++
+			continue
+		}
+		if glyph := line[start]; glyph.outline != nil {
+			if glyph.anchorID > 0 {
+				flow.printer.markAnchorID(glyph.anchorID, y, pdf.PageNo())
+			}
+			gx, textY := pdf.GetXY()
+			flow.printer.drawSupplementaryGlyph(glyph.value, glyph.outline, glyph.style, flow.size, gx, textY, textUp+textDown, baseline)
 			pdf.SetXY(gx+glyph.width, textY)
 			start++
 			continue
@@ -377,12 +445,21 @@ func (flow *inlineFlow) drawAt(line []inlineGlyph, x, y, up float64) {
 		pre, post := flow.glyphAdjust(line, punctDeltas, start)
 		end := start + 1
 		if pre == 0 && post == 0 {
-			for end < len(line) && line[end].vector == nil && line[end].style == line[start].style {
+			for end < len(line) && line[end].vector == nil && line[end].outline == nil &&
+				line[end].style == line[start].style &&
+				line[end].fontFamily == line[start].fontFamily &&
+				line[end].fontStyle == line[start].fontStyle &&
+				line[end].fauxBold == line[start].fauxBold {
 				ep, eo := flow.glyphAdjust(line, punctDeltas, end)
 				if ep != 0 || eo != 0 {
 					break
 				}
 				end++
+			}
+		}
+		for _, glyph := range line[start:end] {
+			if glyph.anchorID > 0 {
+				flow.printer.markAnchorID(glyph.anchorID, y, pdf.PageNo())
 			}
 		}
 		if pre != 0 {
@@ -393,7 +470,12 @@ func (flow *inlineFlow) drawAt(line []inlineGlyph, x, y, up float64) {
 		for _, glyph := range line[start:end] {
 			value.WriteRune(glyph.value)
 		}
-		flow.printer.segmentWithFont(flow.glyphFont(line[start].style), value.String(), line[start].style, flow.size)
+		first := line[start]
+		fontFamily := first.fontFamily
+		if fontFamily == "" {
+			fontFamily = flow.glyphFont(first.style)
+		}
+		flow.printer.segmentWithFontStyle(fontFamily, first.fontStyle, first.fauxBold, value.String(), first.style, flow.size)
 		if post != 0 {
 			cx, cy := pdf.GetXY()
 			pdf.SetXY(max(0, cx+post), cy)
@@ -407,6 +489,10 @@ func (printer *pageRenderer) segment(value string, style inlineStyle, size float
 }
 
 func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inlineStyle, size float64) {
+	printer.segmentWithFontStyle(fontFamily, "", style.bold, value, style, size)
+}
+
+func (printer *pageRenderer) segmentWithFontStyle(fontFamily, fontStyle string, fauxBold bool, value string, style inlineStyle, size float64) {
 	originalX, originalY := printer.pdf.GetXY()
 	fontSize := inlineSize(size, style)
 	shift := 0.0
@@ -414,7 +500,7 @@ func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inl
 		shift = size * .352778 * .17 * float64(style.vertical)
 	}
 	printer.pdf.SetXY(originalX, originalY-shift+(size-fontSize)*.13)
-	printer.ensureFont(fontFamily, fontSize)
+	printer.ensureFontStyle(fontFamily, fontStyle, fontSize)
 	r, g, b := printer.baseTextColor()
 	width := printer.pdf.GetStringWidth(value)
 	up, down := printer.inlineMetrics(size)
@@ -433,7 +519,7 @@ func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inl
 		printer.pdf.SetFillColor(printer.outputColor("code", 0xf3f5f6))
 		printer.rectangle(printer.pdf.GetX(), printer.pdf.GetY(), width, height, "F")
 	}
-	if style.link != "" {
+	if style.link != "" || style.internalLink > 0 {
 		r, g, b = printer.outputColor("accent", 0x20779a)
 	}
 	if style.highlight && printer.theme != nil {
@@ -443,7 +529,7 @@ func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inl
 		r, g, b = int(style.color[0]), int(style.color[1]), int(style.color[2])
 	}
 	printer.pdf.SetTextColor(r, g, b)
-	if style.bold {
+	if fauxBold {
 		printer.pdf.SetDrawColor(r, g, b)
 		printer.pdf.SetLineWidth(0.1)
 		printer.pdf.SetTextRenderingMode(2)
@@ -457,7 +543,7 @@ func (printer *pageRenderer) segmentWithFont(fontFamily, value string, style inl
 	if style.italic {
 		printer.pdf.TransformEnd()
 	}
-	if style.bold {
+	if fauxBold {
 		printer.pdf.SetTextRenderingMode(0)
 	}
 	if style.underline || style.strike {
@@ -601,20 +687,31 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 	if columns == 0 {
 		return nil
 	}
-	width := printer.contentWidth() / float64(columns)
-	if width <= 4 {
-		return ErrLayout
-	}
-	metric := TableMetric{Columns: columns, ColumnWidth: width, Landscape: printer.onLandscapeSheet()}
 	size := printer.bodySize - 1
-	// On a selected landscape sheet, reclaim 1 mm on each side of the
-	// text before accepting columns too narrow for two full-width glyphs.
-	textWidth := width - 4
-	twoGlyphs := 2 * size * 25.4 / 72
-	if metric.Landscape && textWidth < twoGlyphs {
-		textWidth = width - 2
-	}
 	bodyFont := printer.bodyFontName()
+	colWidths, cellPad, err := computeTableColumnWidths(printer, rows, columns, printer.contentWidth(), size, bodyFont, printer.onLandscapeSheet())
+	if err != nil {
+		return err
+	}
+	minColWidth := colWidths[0]
+	for _, w := range colWidths[1:] {
+		minColWidth = min(minColWidth, w)
+	}
+	metric := TableMetric{Columns: columns, ColumnWidth: minColWidth, Landscape: printer.onLandscapeSheet()}
+	twoGlyphs := 2 * size * 25.4 / 72
+
+	printer.tableSeq++
+	var captionFlow *inlineFlow
+	var captionH float64
+	if printer.autoCaptionNumbers {
+		captionText := printer.formatCaption("table", printer.tableSeq, tableCaptionText(node))
+		captionFlow, captionH, err = printer.prepareCaption(captionText)
+		if err != nil {
+			return err
+		}
+	}
+	captionDrawn := false
+
 	printer.ensureFont(bodyFont, size)
 	maxImgH := min(80.0, max(1.0, printer.height()-6))
 	var header []tableCell
@@ -626,7 +723,7 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 		printer.activeFont = ""
 		printer.ensureFont(bodyFont, size)
 		if len(header) > 0 && headerHeight+need <= printer.height() {
-			printer.drawTableRow(header, width, headerHeight, printer.pdf.GetY())
+			printer.drawTableRow(header, colWidths, cellPad, headerHeight, printer.pdf.GetY())
 			metric.RepeatedHeader = !missedHeader
 		} else if metric.FirstPage > 0 {
 			missedHeader = true
@@ -636,10 +733,14 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 	for _, row := range rows {
 		var cells []tableCell
 		height := 8.0
+		colIdx := 0
 		for cell := row.FirstChild; cell != nil; cell = cell.NextSibling {
 			if cell.DataAtom != atom.Th && cell.DataAtom != atom.Td {
 				continue
 			}
+			colW := colWidths[min(colIdx, len(colWidths)-1)]
+			colIdx++
+			textWidth := max(1.0, colW-cellPad)
 			isHeader := cell.DataAtom == atom.Th
 			entry := tableCell{
 				header: isHeader,
@@ -678,7 +779,7 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 				return ErrLayout
 			}
 			for _, imageNode := range imageNodes {
-				prepared, err := printer.prepareImage(imageNode, width-4, maxImgH)
+				prepared, err := printer.prepareImage(imageNode, max(1.0, colW-cellPad), maxImgH)
 				if err != nil {
 					return err
 				}
@@ -694,6 +795,16 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 		if len(cells) == 0 {
 			continue
 		}
+		if captionFlow != nil && !captionDrawn {
+			captionDrawn = true
+			keepH := captionH + 1.5 + min(height, printer.height())
+			if printer.pdf.GetY() > printer.effectiveTop()+0.5 && printer.pdf.GetY()+keepH > printer.bottom() {
+				printer.addSheet(metric.Landscape)
+				printer.activeFont = ""
+			}
+			printer.drawCaption(captionFlow, 1.5)
+			printer.ensureFont(bodyFont, size)
+		}
 		if height <= printer.height() {
 			if printer.pdf.GetY()+height > printer.bottom() {
 				nextPage(height)
@@ -702,7 +813,7 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 			if metric.FirstPage == 0 {
 				metric.FirstPage = printer.pdf.PageNo()
 			}
-			printer.drawTableRow(cells, width, height, y)
+			printer.drawTableRow(cells, colWidths, cellPad, height, y)
 			if metric.Landscape && len(cells) == columns && cells[0].header && height <= printer.height()/3 {
 				header = cells
 				headerHeight = height
@@ -713,7 +824,7 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 		if metric.FirstPage == 0 {
 			metric.FirstPage = printer.pdf.PageNo()
 		}
-		if err := printer.drawSplitTableRow(cells, width, bodyFont, size, nextPage); err != nil {
+		if err := printer.drawSplitTableRow(cells, colWidths, cellPad, bodyFont, size, nextPage); err != nil {
 			return err
 		}
 	}
@@ -741,9 +852,11 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 	return printer.pdf.Error()
 }
 
-func (printer *pageRenderer) drawTableRow(cells []tableCell, width, height, y float64) {
+func (printer *pageRenderer) drawTableRow(cells []tableCell, colWidths []float64, cellPad, height, y float64) {
+	x := printer.contentX()
+	halfPad := cellPad / 2
 	for column, entry := range cells {
-		x := printer.contentX() + float64(column)*width
+		width := colWidths[min(column, len(colWidths)-1)]
 		printer.drawTableCellFrame(x, y, width, height, entry.header)
 		lineY := y + 2
 		for _, line := range entry.flow.lines {
@@ -753,9 +866,10 @@ func (printer *pageRenderer) drawTableRow(cells []tableCell, width, height, y fl
 		}
 		imageY := y + 2 + entry.textHeight
 		for _, image := range entry.images {
-			printer.placeImage(image, image.alignedX(x+2, width-4), imageY)
+			printer.placeImage(image, image.alignedX(x+halfPad, max(1.0, width-cellPad)), imageY)
 			imageY += image.height + 2
 		}
+		x += width
 	}
 	printer.pdf.SetY(y + height)
 }
@@ -786,7 +900,8 @@ func drawTableCellLine(entry tableCell, line []inlineGlyph, cellX, cellW, lineY,
 	entry.flow.drawAt(line, drawX, lineY, up)
 }
 
-func (printer *pageRenderer) drawSplitTableRow(cells []tableCell, width float64, bodyFont string, size float64, nextPage func(float64)) error {
+func (printer *pageRenderer) drawSplitTableRow(cells []tableCell, colWidths []float64, cellPad float64, bodyFont string, size float64, nextPage func(float64)) error {
+	halfPad := cellPad / 2
 	lineIdx := make([]int, len(cells))
 	imgIdx := make([]int, len(cells))
 	hasRemaining := func() bool {
@@ -839,8 +954,9 @@ func (printer *pageRenderer) drawSplitTableRow(cells []tableCell, width float64,
 		}
 		sliceH := max(8.0, sliceContentH+4)
 		y := printer.pdf.GetY()
+		x := printer.contentX()
 		for c, entry := range cells {
-			x := printer.contentX() + float64(c)*width
+			width := colWidths[min(c, len(colWidths)-1)]
 			printer.ensureFont(bodyFont, size)
 			printer.drawTableCellFrame(x, y, width, sliceH, entry.header)
 			curY := y + 2
@@ -852,11 +968,12 @@ func (printer *pageRenderer) drawSplitTableRow(cells []tableCell, width float64,
 			}
 			for i := imgIdx[c]; i < nextImg[c]; i++ {
 				img := entry.images[i]
-				printer.placeImage(img, img.alignedX(x+2, width-4), curY)
+				printer.placeImage(img, img.alignedX(x+halfPad, max(1.0, width-cellPad)), curY)
 				curY += img.height + 2
 			}
 			lineIdx[c] = nextLine[c]
 			imgIdx[c] = nextImg[c]
+			x += width
 		}
 		printer.pdf.SetY(y + sliceH)
 		if hasRemaining() {
@@ -998,26 +1115,54 @@ func prepareAdam7Pixels(decoded image.Image) (image.Image, error) {
 	return decoded, nil
 }
 
+func (printer *pageRenderer) standaloneImage(node *htmlnode.Node) error {
+	printer.figureSeq++
+	var captionFlow *inlineFlow
+	var captionH float64
+	if printer.autoCaptionNumbers {
+		var err error
+		captionText := printer.formatCaption("figure", printer.figureSeq, imageCaptionText(node))
+		captionFlow, captionH, err = printer.prepareCaption(captionText)
+		if err != nil {
+			return err
+		}
+	}
+	return printer.renderImage(node, captionFlow, captionH)
+}
+
 func (printer *pageRenderer) image(node *htmlnode.Node) error {
+	return printer.renderImage(node, nil, 0)
+}
+
+func (printer *pageRenderer) renderImage(node *htmlnode.Node, captionFlow *inlineFlow, captionH float64) error {
+	captionExtra := 0.0
+	if captionFlow != nil && captionH > 0 {
+		captionExtra = captionH + 1.5
+	}
 	prepared := printer.headingImage
 	if node == printer.headingFigure {
 		// Reuse the measured image, preserving its aspect ratio and alignment.
-		height := printer.figureHeight(node, prepared.height, 4+printer.captionSpace)
+		height := printer.figureHeight(node, prepared.height, 4+printer.captionSpace+captionExtra)
 		if height < prepared.height {
 			prepared.width *= height / prepared.height
 			prepared.height = height
 		}
 	} else {
 		var err error
-		prepared, err = printer.prepareImage(node, printer.contentWidth(), printer.height()-4)
+		prepared, err = printer.prepareImage(node, printer.contentWidth(), max(10.0, printer.height()-4-captionExtra))
 		if err != nil {
 			return err
 		}
 	}
-	if prepared.height > printer.bottom()-printer.pdf.GetY()-4 {
+	if prepared.height+captionExtra > printer.bottom()-printer.pdf.GetY()-4 {
 		printer.pdf.AddPage()
 	}
 	printer.placeImage(prepared, prepared.alignedX(printer.contentX(), printer.contentWidth()), printer.pdf.GetY())
+	if captionFlow != nil {
+		printer.pdf.SetY(printer.pdf.GetY() + prepared.height + 1.5)
+		printer.drawCaption(captionFlow, 3)
+		return printer.pdf.Error()
+	}
 	printer.pdf.SetY(printer.pdf.GetY() + prepared.height + 4)
 	return printer.pdf.Error()
 }

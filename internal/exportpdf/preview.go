@@ -67,14 +67,14 @@ func (p *pageRenderer) paintPaper() {
 }
 
 type ProofItem struct {
-	X, Y, W, H, Size    float64
-	Text, Image         string
-	Bold, Italic, Serif bool
-	Ink, Fill           uint32 // RRGGBB, with a nonzero high byte for opaque paint
-	Scene               *vectorrender.Scene
-	Block               int
-	Heading             bool
-	Running             bool
+	X, Y, W, H, Size                    float64
+	Text, Image                         string
+	Bold, Italic, Serif, Mono, TrueBold bool
+	Ink, Fill                           uint32 // RRGGBB, with a nonzero high byte for opaque paint
+	Scene                               *vectorrender.Scene
+	Block                               int
+	Heading                             bool
+	Running                             bool
 }
 
 func proofColor(r, g, b int) uint32 {
@@ -182,24 +182,100 @@ func (p *Proof) finish(pages int) {
 	}
 }
 
-func (p *pageRenderer) textAt(x, y float64, value string) {
-	if p.proof != nil {
-		size, _ := p.pdf.GetFontSize()
-		p.proof.add(p.pdf.PageNo(), ProofItem{X: x, Y: y, W: p.pdf.GetStringWidth(value), Text: value, Size: size, Ink: proofColor(p.pdf.GetTextColor()), Running: true})
+func (p *pageRenderer) measureTextWidth(value string, sizePt float64) float64 {
+	if !containsSupplementaryRune(value) {
+		return p.pdf.GetStringWidth(value)
 	}
+	var total float64
+	var plain strings.Builder
+	flush := func() {
+		if plain.Len() == 0 {
+			return
+		}
+		total += p.pdf.GetStringWidth(plain.String())
+		plain.Reset()
+	}
+	for _, r := range value {
+		if r > 0xFFFF {
+			flush()
+			if outline, ok := p.resolveSupplementaryRune(r); ok {
+				total += supplementaryGlyphWidthMM(outline, sizePt)
+			} else {
+				total += sizePt * 25.4 / 72.0
+			}
+			continue
+		}
+		plain.WriteRune(r)
+	}
+	flush()
+	return total
+}
+
+func (p *pageRenderer) textAt(x, y float64, value string) {
 	// SetPage changes the output stream, but not fpdf's current height.
 	// TOC numbers may be backfilled after a landscape sheet.
 	_, height, _ := p.pdf.PageSize(p.pdf.PageNo())
 	_, current := p.pdf.GetPageSize()
-	p.pdf.Text(x, y+current-height, value)
+	if !containsSupplementaryRune(value) {
+		if p.proof != nil {
+			size, _ := p.pdf.GetFontSize()
+			p.proof.add(p.pdf.PageNo(), ProofItem{X: x, Y: y, W: p.pdf.GetStringWidth(value), Text: value, Size: size, Ink: proofColor(p.pdf.GetTextColor()), Running: true})
+		}
+		p.pdf.Text(x, y+current-height, value)
+		return
+	}
+	sizePt, sizeMM := p.pdf.GetFontSize()
+	inkR, inkG, inkB := p.pdf.GetTextColor()
+	savedFont, savedStyle, savedSize := p.activeFont, p.activeFontStyle, p.activeFontSize
+	curX := x
+	var plain strings.Builder
+	flushPlain := func() {
+		if plain.Len() == 0 {
+			return
+		}
+		txt := plain.String()
+		plain.Reset()
+		if savedFont != "" {
+			p.ensureFontStyle(savedFont, savedStyle, savedSize)
+		}
+		p.pdf.SetTextColor(inkR, inkG, inkB)
+		w := p.pdf.GetStringWidth(txt)
+		if p.proof != nil {
+			p.proof.add(p.pdf.PageNo(), ProofItem{X: curX, Y: y, W: w, Text: txt, Size: sizePt, Ink: proofColor(inkR, inkG, inkB), Running: true})
+		}
+		p.pdf.Text(curX, y+current-height, txt)
+		curX += w
+	}
+	for _, r := range value {
+		if r > 0xFFFF {
+			flushPlain()
+			if outline, ok := p.resolveSupplementaryRune(r); ok && outline.UnitsPerEm > 0 {
+				mmPerUnit := sizeMM / float64(outline.UnitsPerEm)
+				w := float64(outline.Advance) * mmPerUnit
+				p.emitSupplementaryGlyphPDF(r, outline, false, false, mmPerUnit, curX, y+current-height, inkR, inkG, inkB)
+				if p.proof != nil {
+					scene := buildSupplementaryProofScene(r, outline, mmPerUnit, w, sizeMM*1.2, sizeMM, inkR, inkG, inkB)
+					p.proof.add(p.pdf.PageNo(), ProofItem{X: curX, Y: y - sizeMM, W: w, H: sizeMM * 1.2, Scene: &scene, Running: true})
+				}
+				curX += w
+			}
+			continue
+		}
+		plain.WriteRune(r)
+	}
+	flushPlain()
+	if savedFont != "" {
+		p.ensureFontStyle(savedFont, savedStyle, savedSize)
+	}
+	p.pdf.SetTextColor(inkR, inkG, inkB)
 }
 
 func (p *pageRenderer) cell(w, h float64, value string, style inlineStyle) {
 	x := p.pdf.GetX()
-	p.pdf.CellFormat(w, h, value, "", 0, "", false, 0, style.link)
+	p.pdf.CellFormat(w, h, value, "", 0, "", false, style.internalLink, style.link)
 	if p.proof != nil {
 		pt, mm := p.pdf.GetFontSize()
-		p.proof.add(p.pdf.PageNo(), ProofItem{X: x + p.pdf.GetCellMargin(), Y: p.pdf.GetY() + h/2 + mm*.3, W: w, H: h, Size: pt, Text: value, Ink: proofColor(p.pdf.GetTextColor()), Bold: style.bold, Italic: style.italic, Serif: p.activeFont == "SerifBody", Block: p.proofBlock, Heading: p.proofHeading})
+		p.proof.add(p.pdf.PageNo(), ProofItem{X: x + p.pdf.GetCellMargin(), Y: p.pdf.GetY() + h/2 + mm*.3, W: w, H: h, Size: pt, Text: value, Ink: proofColor(p.pdf.GetTextColor()), Bold: style.bold, Italic: style.italic, Serif: p.activeFont == "SerifBody", Mono: p.activeFont == "CodeMono", TrueBold: p.activeFont == "UnicodeBold", Block: p.proofBlock, Heading: p.proofHeading})
 	}
 }
 
@@ -219,7 +295,7 @@ func (p *pageRenderer) recordLines(value string, width, h float64, fill bool) {
 		if fill {
 			p.proof.add(page, ProofItem{X: x, Y: y, W: width, H: h, Fill: proofColor(p.pdf.GetFillColor()), Block: p.proofBlock})
 		}
-		p.proof.add(page, ProofItem{X: x + p.pdf.GetCellMargin(), Y: y + h/2 + mm*.3, Size: pt, W: p.pdf.GetStringWidth(line), H: h, Text: line, Ink: proofColor(p.pdf.GetTextColor()), Serif: p.activeFont == "SerifBody", Block: p.proofBlock})
+		p.proof.add(page, ProofItem{X: x + p.pdf.GetCellMargin(), Y: y + h/2 + mm*.3, Size: pt, W: p.pdf.GetStringWidth(line), H: h, Text: line, Ink: proofColor(p.pdf.GetTextColor()), Serif: p.activeFont == "SerifBody", Mono: p.activeFont == "CodeMono", TrueBold: p.activeFont == "UnicodeBold", Block: p.proofBlock})
 		y += h
 	}
 }

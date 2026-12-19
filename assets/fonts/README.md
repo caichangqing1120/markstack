@@ -3,7 +3,10 @@
 `JetBrainsMono-Regular.ttf` and `JetBrainsMono-Bold.ttf` are unmodified files
 from JetBrains Mono **v2.304**
 (`https://github.com/JetBrains/JetBrainsMono/tree/v2.304/fonts/ttf`), licensed
-under the SIL Open Font License 1.1 in `OFL.txt`.
+under the SIL Open Font License 1.1 in `OFL.txt`. Their single embedded copy
+lives under `internal/bundledfont/font/` and is exposed via
+`internal/bundledfont.MonoFonts()` so both desktop rendering and pure-Go PDF
+export share the exact same read-only singleton without duplicating binary size.
 
 The four Open Sans files are unmodified static TTFs from
 [googlefonts/opensans](https://github.com/googlefonts/opensans/tree/bd7e37632246368c60fdcbd374dbf9bad11969b6/fonts/ttf).

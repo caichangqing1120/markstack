@@ -140,15 +140,28 @@ func systemSerifFontPaths(goos, windir string) []string {
 // Chinese TrueType face whose OS/2 fsType permits PDF embedding and subsetting,
 // repacks it as a standalone 4-byte-aligned .ttf, and validates it with fpdf.
 func ExtractTTCFont(data []byte, preferredPostScriptNames ...string) ([]byte, bool) {
+	if len(preferredPostScriptNames) == 0 {
+		preferredPostScriptNames = defaultPreferredSerifPostScriptNames
+	}
+	return extractTTCFace(data, preferredPostScriptNames, false)
+}
+
+func extractTTCFace(data []byte, preferredPostScriptNames []string, wantBold bool) ([]byte, bool) {
 	if len(data) < 12 {
 		return nil, false
 	}
 	magic := binary.BigEndian.Uint32(data[:4])
 	if magic == 0x00010000 || magic == 0x74727565 {
-		if len(data) <= maxExtractedTTFBytes && validPDFTrueTypeFont(data) {
-			return data, true
+		if len(data) > maxExtractedTTFBytes || !validPDFTrueTypeFont(data) {
+			return nil, false
 		}
-		return nil, false
+		if wantBold {
+			psName := FontPostScriptName(data)
+			if isExplicitlyNonBoldFace(psName) {
+				return nil, false
+			}
+		}
+		return data, true
 	}
 	if string(data[:4]) != "ttcf" {
 		return nil, false
@@ -156,9 +169,6 @@ func ExtractTTCFont(data []byte, preferredPostScriptNames ...string) ([]byte, bo
 	numFonts := int(binary.BigEndian.Uint32(data[8:12]))
 	if numFonts <= 0 || numFonts > 128 || 12+4*numFonts > len(data) {
 		return nil, false
-	}
-	if len(preferredPostScriptNames) == 0 {
-		preferredPostScriptNames = defaultPreferredSerifPostScriptNames
 	}
 
 	type candidateFace struct {
@@ -173,10 +183,14 @@ func ExtractTTCFont(data []byte, preferredPostScriptNames ...string) ([]byte, bo
 		if !ok || !hasGlyf || !embeddable {
 			continue
 		}
+		score := scoreTTCFaceName(psName, preferredPostScriptNames, wantBold)
+		if wantBold && score < 0 {
+			continue
+		}
 		candidates = append(candidates, candidateFace{
 			index:  i,
 			offset: offset,
-			score:  scoreSerifPostScriptName(psName, preferredPostScriptNames),
+			score:  score,
 		})
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
@@ -242,6 +256,23 @@ func os2AllowsPDFEmbedding(os2 []byte) bool {
 }
 
 func scoreSerifPostScriptName(psName string, preferred []string) int {
+	return scoreTTCFaceName(psName, preferred, false)
+}
+
+func isExplicitlyNonBoldFace(psName string) bool {
+	lower := strings.ToLower(psName)
+	for _, reject := range []string{
+		"regular", "light", "thin", "hairline", "ultralight", "extralight",
+		"book", "normal", "w1", "w2", "w3", "w4",
+	} {
+		if strings.Contains(lower, reject) {
+			return true
+		}
+	}
+	return false
+}
+
+func scoreTTCFaceName(psName string, preferred []string, wantBold bool) int {
 	for idx, want := range preferred {
 		if strings.EqualFold(psName, want) {
 			return 1000 - idx*10
@@ -253,6 +284,44 @@ func scoreSerifPostScriptName(psName string, preferred []string) int {
 		strings.Contains(lower, "mo-") ||
 		strings.Contains(lower, "jp-") ||
 		strings.Contains(lower, "kr-")
+	if wantBold {
+		if isExplicitlyNonBoldFace(psName) {
+			return -1
+		}
+		isStrongBold := strings.Contains(lower, "bold") ||
+			strings.Contains(lower, "semibold") ||
+			strings.Contains(lower, "demibold") ||
+			strings.Contains(lower, "heavy") ||
+			strings.Contains(lower, "black") ||
+			strings.Contains(lower, "w6") ||
+			strings.Contains(lower, "w7") ||
+			strings.Contains(lower, "w8") ||
+			strings.Contains(lower, "w9") ||
+			strings.Contains(lower, "simhei")
+		isMedium := strings.Contains(lower, "medium") || strings.Contains(lower, "w5") || strings.Contains(lower, "zenhei")
+		if !isStrongBold && !isMedium {
+			return -1
+		}
+		isSC := strings.Contains(lower, "sc-") || strings.Contains(lower, "sc") ||
+			strings.Contains(lower, "simhei") || strings.Contains(lower, "yahei") ||
+			strings.Contains(lower, "zenhei") || strings.Contains(lower, "gb-")
+		if isSC && !isNonSCRegional {
+			if isStrongBold {
+				return 550
+			}
+			return 500
+		}
+		if !isNonSCRegional {
+			if isStrongBold {
+				return 350
+			}
+			return 300
+		}
+		if isStrongBold {
+			return 220
+		}
+		return 180
+	}
 	if (strings.Contains(lower, "sc-regular") || strings.Contains(lower, "simsun")) && !isNonSCRegional {
 		return 500
 	}
@@ -392,7 +461,7 @@ func repackTTCFace(data []byte, faceOffset int) ([]byte, bool) {
 }
 
 func validPDFTrueTypeFont(font []byte) bool {
-	if isCachedSystemSerif(font) {
+	if isCachedSystemSerif(font) || isCachedSystemBold(font) {
 		return true
 	}
 	if !completeTrueTypeFont(font) {

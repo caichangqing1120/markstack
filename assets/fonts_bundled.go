@@ -2,15 +2,15 @@
 
 package assets
 
-import _ "embed"
+import (
+	_ "embed"
+
+	"markstack/internal/bundledfont"
+)
 
 // Desktop fonts are registered for the process. See fonts/README.md for
 // provenance and the separate SIL Open Font License notices.
 var (
-	//go:embed fonts/JetBrainsMono-Regular.ttf
-	jetBrainsMonoRegular []byte
-	//go:embed fonts/JetBrainsMono-Bold.ttf
-	jetBrainsMonoBold []byte
 	//go:embed fonts/OpenSans-Regular.ttf
 	openSansRegular []byte
 	//go:embed fonts/OpenSans-Bold.ttf
@@ -22,8 +22,9 @@ var (
 )
 
 // BundledCodeFonts is the font data registered for code text at startup.
+// Delegates directly to internal/bundledfont so JetBrains Mono is embedded once.
 func BundledCodeFonts() [][]byte {
-	return [][]byte{jetBrainsMonoRegular, jetBrainsMonoBold}
+	return bundledfont.MonoFonts()
 }
 
 // BundledOpenSansFonts returns the optional reading family, regular first.

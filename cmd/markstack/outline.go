@@ -3,9 +3,7 @@ package main
 import (
 	"math"
 	"sort"
-	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
@@ -15,6 +13,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/icons"
+	"markstack/internal/markdownsyntax"
 
 	"markstack/internal/workspace"
 )
@@ -75,35 +74,14 @@ func outlineFrom(source string, parsed *markdown.Document) []outlineEntry {
 		for _, span := range parsed.Spans(block) {
 			title.WriteString(span.Text)
 		}
-		base := headingSlug(title.String())
-		anchor := base
-		if suffix, exists := used[base]; exists {
-			for {
-				suffix++
-				anchor = base + "-" + strconv.Itoa(suffix)
-				if _, taken := used[anchor]; !taken {
-					break
-				}
-			}
-			used[base] = suffix
-		}
-		used[anchor] = 0
+		anchor := markdownsyntax.HeadingAnchor(title.String(), used)
 		entries = append(entries, outlineEntry{Title: title.String(), Level: block.Level, Rune: runeOffset, start: block.Start, anchor: anchor})
 	}
 	return entries
 }
 
 func headingSlug(title string) string {
-	var slug strings.Builder
-	for _, character := range strings.TrimSpace(title) {
-		switch {
-		case unicode.IsSpace(character):
-			slug.WriteByte('-')
-		case character == '-' || character == '_' || unicode.IsLetter(character) || unicode.IsNumber(character) || unicode.IsMark(character):
-			slug.WriteRune(unicode.ToLower(character))
-		}
-	}
-	return slug.String()
+	return markdownsyntax.HeadingSlug(title)
 }
 
 func (panel *outlinePanel) index(documentID int, source string) {

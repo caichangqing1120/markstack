@@ -250,7 +250,7 @@ func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
 
 	const sample = "# 学术论文黑体标题\n\n正文采用衬线宋体排版，行内代码 `go test` 与公式 $E = mc^2$ 保持无衬线与数学度量一致。\n\n- 列表条目一\n- 列表条目二\n\n> 引用段落同样使用正文衬线字体。\n\n| 指标 | 结果 |\n| :--- | ---: |\n| 吞吐 | 1200 |\n"
 
-	// Academic preset with SerifFont registers both Unicode (headings/code/math) and SerifBody (prose/tables).
+	// Academic preset with SerifFont registers Unicode (headings/math), SerifBody (prose/tables), and CodeMono (inline code).
 	academicPDF, err := RenderMarkdownWithOptions([]byte(sample), nil, baseFont, Options{
 		Title:      "学术双字体实测",
 		IncludeTOC: true,
@@ -260,11 +260,11 @@ func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
 	if err != nil {
 		t.Fatalf("academic dual-font PDF failed: %v", err)
 	}
-	if got := bytes.Count(academicPDF, []byte("/Subtype /Type0")); got != 2 {
-		t.Fatalf("expected 2 Type0 fonts (Unicode + SerifBody) in academic PDF, got %d", got)
+	if got := bytes.Count(academicPDF, []byte("/Subtype /Type0")); got != 3 {
+		t.Fatalf("expected 3 Type0 fonts (Unicode + SerifBody + CodeMono) in academic PDF, got %d", got)
 	}
 
-	// Standard preset ignores SerifFont and keeps single sans-serif font.
+	// Standard preset ignores SerifFont and keeps Unicode + CodeMono for inline code.
 	standardPDF, err := RenderMarkdownWithOptions([]byte(sample), nil, baseFont, Options{
 		Preset:    "standard",
 		SerifFont: extracted,
@@ -272,17 +272,17 @@ func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
 	if err != nil {
 		t.Fatalf("standard PDF failed: %v", err)
 	}
-	if got := bytes.Count(standardPDF, []byte("/Subtype /Type0")); got != 1 {
-		t.Fatalf("expected 1 Type0 font in standard preset, got %d", got)
+	if got := bytes.Count(standardPDF, []byte("/Subtype /Type0")); got != 2 {
+		t.Fatalf("expected 2 Type0 fonts (Unicode + CodeMono) in standard preset, got %d", got)
 	}
 
-	// Corrupt SerifFont in official preset gracefully falls back to bundled Unicode font.
+	// Corrupt SerifFont in official preset gracefully falls back to bundled Unicode + CodeMono fonts.
 	fallbackPDF, err := RenderMarkdownWithOptions([]byte(sample), nil, baseFont, Options{
 		Preset:    "official",
 		SerifFont: []byte("corrupt-font-bytes"),
 	})
-	if err != nil || !bytes.HasPrefix(fallbackPDF, []byte("%PDF-")) || bytes.Count(fallbackPDF, []byte("/Subtype /Type0")) != 1 {
-		t.Fatalf("expected graceful fallback to 1 Type0 font on corrupt SerifFont, err=%v", err)
+	if err != nil || !bytes.HasPrefix(fallbackPDF, []byte("%PDF-")) || bytes.Count(fallbackPDF, []byte("/Subtype /Type0")) != 2 {
+		t.Fatalf("expected graceful fallback to 2 Type0 fonts on corrupt SerifFont, err=%v", err)
 	}
 
 	// Verify real macOS Songti.ttc extraction when present on host.
@@ -302,7 +302,7 @@ func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
 				Preset:    "official",
 				SerifFont: sysSerif,
 			})
-			if err != nil || bytes.Count(realPDF, []byte("/Subtype /Type0")) != 2 {
+			if err != nil || bytes.Count(realPDF, []byte("/Subtype /Type0")) != 3 {
 				t.Fatalf("official PDF with real macOS Songti failed: err=%v fonts=%d", err, bytes.Count(realPDF, []byte("/Subtype /Type0")))
 			}
 		}
@@ -325,8 +325,8 @@ func TestExtractTTCFontAndDualFontAcademicPDF(t *testing.T) {
 			Preset:    "academic",
 			SerifFont: restricted,
 		})
-		if err != nil || bytes.Count(fb, []byte("/Subtype /Type0")) != 1 {
-			t.Fatalf("expected fallback to single font for fsType=0x%04x, err=%v", blocked, err)
+		if err != nil || bytes.Count(fb, []byte("/Subtype /Type0")) != 2 || bytes.Contains(fb, []byte("/BaseFont /utf8serifbody")) {
+			t.Fatalf("expected fallback to Unicode+CodeMono (no SerifBody) for fsType=0x%04x, err=%v", blocked, err)
 		}
 	}
 	for _, allowed := range []uint16{0x0000, 0x0004, 0x0008} {

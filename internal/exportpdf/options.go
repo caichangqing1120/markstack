@@ -28,9 +28,11 @@ type Options struct {
 	Preset            string // "standard", "compact", "tech", "academic", "official"
 	CJKVisualSpacing  bool
 	PunctCompression  string                    // "", "all", "edges", "off"
-	Language          string                    // "", "zh", "en" (auto-detected when empty)
-	SerifFont         []byte                    // optional TrueType serif body font for "academic" / "official" presets
-	Theme             *exporthtml.ThemeSnapshot // reading colors and metrics; publication fonts remain unchanged
+	Language           string                    // "", "zh", "en" (auto-detected when empty)
+	SerifFont          []byte                    // optional TrueType serif body font for "academic" / "official" presets
+	BoldFont           []byte                    // optional TrueType bold sans-serif font for headings and strong text
+	AutoCaptionNumbers *bool                     // nil follows preset ("academic" => true, others => false)
+	Theme              *exporthtml.ThemeSnapshot // reading colors and metrics; publication fonts remain unchanged
 }
 
 type pdfLayout struct {
@@ -100,6 +102,9 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 	pdf := printer.pdf
 	title := strings.Join(strings.Fields(strings.Map(func(value rune) rune {
 		if value > 0xFFFF {
+			if _, ok := printer.resolveSupplementaryRune(value); ok {
+				return value
+			}
 			return '\uFFFD'
 		}
 		return value
@@ -159,7 +164,7 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 			if tpl.Footer != "" {
 				footer = printer.fitHeader(tpl.expand(tpl.Footer, title, pdf.PageNo(), alias), alias)
 			}
-			x := (printer.sheetWidth() - pdf.GetStringWidth(strings.ReplaceAll(footer, alias, "99"))) / 2
+			x := (printer.sheetWidth() - printer.measureTextWidth(strings.ReplaceAll(footer, alias, "99"), 9)) / 2
 			printer.textAt(x, printer.sheetHeight()-printer.margin/2, footer)
 		})
 	}
@@ -168,7 +173,7 @@ func (printer *pageRenderer) runningText(options Options, source []byte, main *h
 func (printer *pageRenderer) fitHeader(title, alias string) string {
 	// fpdf replaces the full alias at output time. Measure it as a page
 	// count and keep it atomic even when the line needs an ellipsis.
-	if printer.pdf.GetStringWidth(strings.ReplaceAll(title, alias, "99")) <= printer.width() {
+	if printer.measureTextWidth(strings.ReplaceAll(title, alias, "99"), 9) <= printer.width() {
 		return title
 	}
 	const ellipsis = "…"
@@ -179,7 +184,7 @@ func (printer *pageRenderer) fitHeader(title, alias string) string {
 		if strings.HasPrefix(title[index:], alias) {
 			part, size = "99", len(alias)
 		}
-		remaining -= printer.pdf.GetStringWidth(part)
+		remaining -= printer.measureTextWidth(part, 9)
 		if remaining < 0 {
 			return title[:index] + ellipsis
 		}

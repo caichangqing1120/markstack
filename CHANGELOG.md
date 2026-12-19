@@ -4,11 +4,11 @@
 
 ### 核心升级亮点（中文）
 
-- **只有图表小字提示，也能一键修复。** 打开「导出与发布 → 出版预览与检查」，选择「AI 一键修复」或「本地一键修复」。AI 根据问题类型和排版数据选择方案，正文、图表源码和附件留在本机。修复了新版 Claude Code 返回界面刷新通知时，方案意外切换到本地的问题。
+- **只有图表小字提示，也能一键修复。** 打开「导出与发布 → 出版预览与检查」，选择「AI 一键修复」或使用本地修复。AI 根据问题类型和排版数据选择方案，正文、图表源码和附件留在本机。修复了新版 Claude Code 返回界面刷新通知时，方案意外切换到本地的问题。
 - **长时序图可以分段阅读。** 墨栈会在消息之间分页，续页重复参与者并延续编号、分支和激活状态。可逐图切换自动、纵向或横向排版。流程图可紧凑排列，甘特图等矢量图可利用页面空白放大。复检后最小字号达到 8 磅才会应用图表修复。
 - **放大看清改动，再决定用哪几项。** 并排查看修复前后的页面、实际字号和页数。点「放大查看」可滚动阅读，用左右方向键逐段检查。修复后可继续处理剩余提示或逐轮撤销。试排仍不合适时，「处理建议」会说明下一步。
 - **宽表和长代码更好处理。** 根据单元格实际宽度判断是否需要横排，短数字表排得下就保留竖版。横排宽表跨页时会在空间足够时重复表头。长代码提示达到列表上限时按代码块合并，给后续问题留出位置。折行只影响 PDF 排版，代码和表格原文都会保留。
-- **遇到无法显示的字符也能继续预览。** 选择「预览兼容版」，本次 PDF 会用 Unicode 编号显示相关字符，例如 `[U+1F680]`。可先检查效果再导出，或撤销回到原设置。
+- **遇到部分 Emoji 或扩展汉字时可继续预览。** 如果 PDF 提示不支持的字符编号大于 `U+FFFF`，可选择「预览兼容版」，用 Unicode 编号标出这些字符，例如 `🚀` 显示为 `[U+1F680]`。只对本次 PDF 生效，点击「退出兼容预览」即可恢复。
 
 ---
 
@@ -18,7 +18,7 @@
 - **Read long sequence diagrams across pages.** Page breaks fall between messages. Each continuation repeats the participants and carries over numbering, branches and activations. Choose automatic, portrait or landscape layout per diagram. Flowcharts can use a compact layout, and vector charts such as Gantt charts can expand into free space. Diagram fixes must pass an 8 pt minimum text check.
 - **Inspect the changes before applying them.** Compare pages, label sizes and page counts side by side. Use **Zoom in** to scroll through details and the arrow keys to move between parts. Apply selected fixes, continue with remaining findings or undo one round at a time. **Review guidance** offers next steps when a layout still needs work.
 - **Handle wide tables and long code listings.** Table checks now use measured cell widths, so short numeric tables can stay in portrait. Landscape tables repeat column headings when space permits. Long-line warnings are grouped by listing when the list fills up. Wrapping and table layout affect only this PDF.
-- **Keep previewing when a character cannot be printed.** Choose **Preview with labels** to show Unicode values such as `[U+1F680]` in this PDF. Review the output before exporting or undo the change to restore your original settings.
+- **Keep previewing documents with emoji or rare CJK characters.** If a character outside the Basic Multilingual Plane stops PDF generation, choose **Preview with labels**. This displays Unicode values such as `[U+1F680]` for `🚀` in this PDF. Review the output before exporting or undo the change.
 
 ---
 

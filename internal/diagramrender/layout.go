@@ -94,21 +94,32 @@ func Layout(source string, measure vectorrender.Measure) (vectorrender.Scene, er
 	return layout(source, measure, false)
 }
 
-// IsFlowchart matches the first non-comment line of a parsed diagram.
-func IsFlowchart(source string) bool {
+func firstDiagramLine(source string) string {
 	for line := range strings.SplitSeq(source, "\n") {
 		line = strings.TrimSpace(line)
 		if line != "" && !strings.HasPrefix(line, "%%") {
-			fields := strings.Fields(line)
-			return fields[0] == "graph" || fields[0] == "flowchart"
+			return line
 		}
 	}
-	return false
+	return ""
+}
+
+// IsFlowchart matches the first non-comment line of a parsed diagram.
+func IsFlowchart(source string) bool {
+	fields := strings.Fields(firstDiagramLine(source))
+	return len(fields) > 0 && (fields[0] == "graph" || fields[0] == "flowchart")
 }
 
 // CompactFlowchart changes only the layout, preserving nodes, edges, labels
 // and the direction of progression. The caller checks the final print size.
 func CompactFlowchart(source string, measure vectorrender.Measure) (vectorrender.Scene, error) {
+	return layout(source, measure, true)
+}
+
+func CompactXYChart(source string, measure vectorrender.Measure) (vectorrender.Scene, error) {
+	if !strings.HasPrefix(firstDiagramLine(source), "xychart") {
+		return vectorrender.Scene{}, ErrUnsupported
+	}
 	return layout(source, measure, true)
 }
 
@@ -201,7 +212,7 @@ func layout(source string, measure vectorrender.Measure, compact bool) (vectorre
 	case firstLine == "gitGraph" || strings.HasPrefix(firstLine, "gitGraph "):
 		return layoutGitGraph(lines, measure)
 	case firstLine == "xychart-beta" || firstLine == "xychart" || strings.HasPrefix(firstLine, "xychart-beta ") || strings.HasPrefix(firstLine, "xychart "):
-		return layoutXYChart(lines, measure)
+		return layoutXYChart(lines, measure, compact)
 	}
 	header := strings.Fields(firstLine)
 	if len(header) == 0 || (header[0] != "flowchart" && header[0] != "graph") {

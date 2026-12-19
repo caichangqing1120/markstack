@@ -2442,5 +2442,8 @@
   "publication.unicode.hint": "この PDF では該当する文字を Unicode 番号で表示できます。プレビューを確認してから書き出せます。原稿は保持されます。",
   "publication.unicode.preview": "番号でプレビュー",
   "publication.unicode.note": "互換プレビュー · Unicode 番号を表示",
-  "publication.unicode.open": "。「出版プレビュー」で「番号でプレビュー」を選択してください。"
+  "publication.unicode.open": "。「出版プレビュー」で「番号でプレビュー」を選択してください。",
+  "publication.incomplete": "チェック未完了",
+  "publication.unicode.unsupported": "PDF で U+%04X を表示できません",
+  "publication.unicode.exit": "互換プレビューを終了"
 }

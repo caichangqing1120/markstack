@@ -79,11 +79,21 @@ func normalizePDFMathAlnum(value string) string {
 	return out.String()
 }
 
+// Transform the visible label, never the Mermaid syntax. Brackets in a
+// Unicode label would otherwise be parsed as a different node shape.
+func (printer *pageRenderer) vectorText(value string) string {
+	value = normalizePDFMathAlnum(value)
+	if printer.repairs.CodepointLabels {
+		return labelPDFCodepoints(value)
+	}
+	return value
+}
+
 func (printer *pageRenderer) prepareVectors(main *htmlnode.Node, vectors []exporthtml.Vector) error {
 	printer.vectors = make([]pdfVector, len(vectors))
 	printer.ensureFont("Unicode", printer.bodySize)
 	measure := func(value string, size float64) float64 {
-		safe := normalizePDFMathAlnum(value)
+		safe := printer.vectorText(value)
 		if validatePDFText(safe) != nil {
 			return float64(len(safe)) * size * 0.5
 		}
@@ -144,7 +154,7 @@ func (printer *pageRenderer) prepareScene(scene vectorrender.Scene) (vectorrende
 		copy(ops, scene.Ops)
 		for i := range ops {
 			if ops[i].Text != "" && len(ops[i].Points) == 0 {
-				ops[i].Text = normalizePDFMathAlnum(ops[i].Text)
+				ops[i].Text = printer.vectorText(ops[i].Text)
 				if err := validatePDFText(ops[i].Text); err != nil {
 					return vectorrender.Scene{}, err
 				}

@@ -25,7 +25,7 @@ Try the sample documents in [examples/long-form-sample.md](examples/long-form-sa
 
 - Fix small diagram labels with AI or local suggestions in PDF preflight. Compare pages side by side, zoom in and undo fixes one round at a time.
 - Split long sequence diagrams between messages, keeping participants and branches visible. Choose orientation per chart and apply fixes that pass the 8 pt check.
-- Review tables by measured column width, group long code warnings by listing, and preview Unicode labels for characters the PDF cannot display.
+- Review tables by measured column width, group long code warnings by listing when the results fill up, and preview Unicode labels for unsupported emoji and rare CJK characters.
 
 See the bilingual [release notes](CHANGELOG.md#v1219) for details.
 

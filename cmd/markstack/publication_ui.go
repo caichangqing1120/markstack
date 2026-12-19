@@ -173,6 +173,9 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	}
 	if p.err != nil && note == "" {
 		note = p.err.Error()
+		if errors.As(p.err, &character) {
+			note = unsupportedPDFCharacter(s, character)
+		}
 	}
 	w := bottom.Right() - left - 154
 	c.Label(ellipsize(c, note, w, pal.textSize(11)), ui.Rect{X: left, Y: bottom.Y, Width: w, Height: 32}, gfx.TextStyle{Size: pal.textSize(11), Color: pal.muted})
@@ -256,6 +259,8 @@ func (p *publicationPanel) paintOptions(s *model, c *gfx.Canvas, pal colors, sid
 	}
 	if p.scan.ready != nil {
 		caption = local("正在检查…", "Checking…")
+	} else if p.err != nil {
+		caption = local("检查未完成", "Preflight incomplete")
 	}
 	c.Label(ellipsize(c, caption, side.Width-78, pal.textSize(12)), ui.Rect{X: side.X, Y: y, Width: side.Width - 78, Height: 28}, gfx.TextStyle{Size: pal.textSize(12), Weight: gfx.WeightSemibold, Color: pal.ink})
 	paintStyledButton(c, publicationTools.At(10), local("刷新", "Refresh"), "", gfx.Icon{}, ui.Rect{X: side.Right() - 74, Y: y, Width: 74, Height: 27}, btnGhost, false, false, pal, func() { p.refresh(s) })

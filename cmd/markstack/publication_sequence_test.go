@@ -572,13 +572,20 @@ func TestPublicationGanttEnlargesOnlySelectedVector(t *testing.T) {
 		t.Fatal(base.issues)
 	}
 	for _, orientation := range []exportpdf.DiagramOrientation{exportpdf.DiagramAuto, exportpdf.DiagramLandscape} {
-		choices[0].orientation = orientation
-		trial, err := renderRepairTrial(t.Context(), r, choices)
+		action := "fit-diagram"
+		if orientation == exportpdf.DiagramLandscape {
+			action = "wide-sheet"
+		}
+		plan, err := decodeRepairPlan(fmt.Sprintf(`[{"id":1,"action":"%s"}]`, action), choices)
+		if err != nil || plan[0].mode != "fit-diagram" || plan[0].orientation != orientation {
+			t.Fatal("invalid chart decision", err, plan)
+		}
+		trial, err := renderRepairTrial(t.Context(), r, plan)
 		if err != nil {
 			t.Fatal(err)
 		}
 		m := trial.result.proof.Diagrams[0]
-		if m.Landscape != (orientation == exportpdf.DiagramLandscape) || m.Pt < 8 || trial.pending(choices[0]) || trial.source != src || len(trial.result.issues) != 0 {
+		if m.Landscape != (orientation == exportpdf.DiagramLandscape) || m.Pt < 8 || trial.pending(plan[0]) || trial.source != src || len(trial.result.issues) != 0 {
 			t.Fatal("unused sheet space or wrong orientation", m)
 		}
 		var text strings.Builder
@@ -648,13 +655,18 @@ func TestPublicationCodepointPreviewIsExplicitAndUndoable(t *testing.T) {
 	p := &s.panels.publication
 	openPublication(s)
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
-	if p.err == nil || !m3HasHit(d, publicationCodepoints) || p.request.repairs.CodepointLabels {
+	if p.err == nil || !m3HasHit(d, publicationCodepoints) || p.request.repairs.CodepointLabels || !hasText(d, "检查未完成") {
 		t.Fatal("strict failure should offer a compatibility preview", p.err)
 	}
 	clickID(t, d, publicationCodepoints)
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
 	if p.err != nil || !p.request.repairs.CodepointLabels || doc.Text() != src || s.preferences.PDFEmojiFallback || p.applied == nil {
 		t.Fatal("compatible proof", p.err)
+	}
+	clickID(t, d, publicationTools.At(10))
+	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
+	if p.err != nil || !p.request.repairs.CodepointLabels || !m3HasHit(d, publicationRepairUndo) {
+		t.Fatal("refresh lost the approved layout in the same preview")
 	}
 	clickID(t, d, publicationRepairStart)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
@@ -680,5 +692,37 @@ func TestPublicationCodepointPreviewIsExplicitAndUndoable(t *testing.T) {
 	}
 	if p.err == nil || p.request.repairs.CodepointLabels || p.applied != nil || doc.Text() != src || s.preferences.PDFEmojiFallback {
 		t.Fatal("did not restore strict mode")
+	}
+	for _, change := range []string{"paper", "reopen", "source"} {
+		clickID(t, d, publicationCodepoints)
+		pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
+		switch change {
+		case "paper":
+			p.options.Paper = "Letter"
+			p.refresh(s)
+		case "reopen":
+			p.close(s, false)
+			openPublication(s)
+		case "source":
+			doc.Replace(src + "\nChanged\n")
+			p.refresh(s)
+		}
+		pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
+		if p.err == nil || p.request.repairs.CodepointLabels || p.applied != nil {
+			t.Fatalf("%s reused a previous export choice", change)
+		}
+		if err := p.save(s, func(app.SaveFileOptions) (string, error) { t.Fatal("opened picker before review"); return "", nil }); err == nil {
+			t.Fatal("strict failure must prevent exporting")
+		}
+	}
+}
+
+func TestPublicationMeasuredTableLocationsStayUnique(t *testing.T) {
+	table := exportpdf.TableMetric{FirstPage: 1, LastPage: 1, Columns: 8, Previewed: true, Narrow: true}
+	out := publicationResult{starts: []int{0, 4, 4, 9}, proof: exportpdf.Proof{BlockTags: []string{"table", "table", "table", "p"}, Tables: map[int]exportpdf.TableMetric{1: table, 2: table, 3: table}},
+		issues: []publication.Issue{{Kind: "wide-table", Start: 4, CheckedStart: 4}, {Kind: "task", Start: 9, CheckedStart: 9}}}
+	out.locateProofIssues("one\ntwo!\nlast")
+	if len(out.issues) != 3 || out.issues[0].Block != 1 || out.issues[1].Start != 4 || out.issues[1].Block != 0 || out.issues[2].Kind != "task" {
+		t.Fatalf("duplicate or reordered findings: %+v", out.issues)
 	}
 }

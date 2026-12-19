@@ -607,6 +607,13 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 	}
 	metric := TableMetric{Columns: columns, ColumnWidth: width, Landscape: printer.onLandscapeSheet()}
 	size := printer.bodySize - 1
+	// On a selected landscape sheet, reclaim 1 mm on each side of the
+	// text before accepting columns too narrow for two full-width glyphs.
+	textWidth := width - 4
+	twoGlyphs := 2 * size * 25.4 / 72
+	if metric.Landscape && textWidth < twoGlyphs {
+		textWidth = width - 2
+	}
 	bodyFont := printer.bodyFontName()
 	printer.ensureFont(bodyFont, size)
 	maxImgH := min(80.0, max(1.0, printer.height()-6))
@@ -639,7 +646,7 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 				align:  tableCellAlign(cell),
 			}
 			printer.ensureFont(bodyFont, size)
-			flow := &inlineFlow{printer: printer, fontFamily: bodyFont, limit: width - 4, size: size, measureOnly: true}
+			flow := &inlineFlow{printer: printer, fontFamily: bodyFont, limit: textWidth, size: size, measureOnly: true}
 			baseStyle := inlineStyle{bold: isHeader}
 			for child := cell.FirstChild; child != nil; child = child.NextSibling {
 				if err := flow.collect(child, baseStyle); err != nil {
@@ -650,12 +657,12 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 			// Wrapping at less than two full-width characters per line can
 			// technically fit but still make prose unreadable. Numeric cells
 			// that fit on a single line don't need this much space.
-			if len(flow.lines) > 1 && flow.limit < 2*size*25.4/72 {
+			if len(flow.lines) > 1 && flow.limit < twoGlyphs {
 				metric.Narrow = true
 			}
 			for _, line := range flow.lines {
 				up, down := flow.lineMetrics(line)
-				if flow.lineVisualWidth(line) > width-4+.01 {
+				if flow.lineVisualWidth(line) > textWidth+.01 {
 					metric.Overflow = true
 				}
 				if up+down+4 > printer.height() {
@@ -753,8 +760,8 @@ func (printer *pageRenderer) drawTableCellFrame(x, y, width, height float64, hea
 }
 
 func drawTableCellLine(entry tableCell, line []inlineGlyph, cellX, cellW, lineY, up float64) {
-	innerW := cellW - 4
-	drawX := cellX + 2
+	innerW := entry.flow.limit
+	drawX := cellX + (cellW-innerW)/2
 	if entry.align == "center" || entry.align == "right" {
 		lineW := entry.flow.lineVisualWidth(line)
 		if entry.align == "center" {

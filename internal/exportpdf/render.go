@@ -245,7 +245,7 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 	if options.FallbackEmoji {
 		options.Title = replacePDFEmojis(options.Title)
 		mapPDFText(document, replacePDFEmojis)
-		vectors = mapPDFVectorText(vectors, replacePDFEmojis)
+		vectors = sanitizePDFEmojiVectors(vectors)
 	}
 	if options.Repairs.CodepointLabels {
 		options.Title = labelPDFCodepoints(options.Title)
@@ -253,7 +253,6 @@ func renderDocument(safeHTML, font []byte, vectors []exporthtml.Vector, options 
 		options.Template.Footer = labelPDFCodepoints(options.Template.Footer)
 		options.Template.Author = labelPDFCodepoints(options.Template.Author)
 		mapPDFText(document, labelPDFCodepoints)
-		vectors = mapPDFVectorText(vectors, labelPDFCodepoints)
 	}
 	paper, err := options.paperName()
 	if err != nil {
@@ -568,20 +567,20 @@ func isPDFTaskListItem(li *htmlnode.Node) bool {
 	return false
 }
 
-func mapPDFVectorText(vectors []exporthtml.Vector, transform func(string) string) []exporthtml.Vector {
+func sanitizePDFEmojiVectors(vectors []exporthtml.Vector) []exporthtml.Vector {
 	if len(vectors) == 0 {
 		return nil
 	}
 	cloned := make([]exporthtml.Vector, len(vectors))
 	for i, vec := range vectors {
-		vec.Label = transform(vec.Label)
-		vec.Body = transform(vec.Body)
+		vec.Label = replacePDFEmojis(vec.Label)
+		vec.Body = replacePDFEmojis(vec.Body)
 		if len(vec.Scene.Ops) > 0 {
 			ops := make([]vectorrender.Op, len(vec.Scene.Ops))
 			copy(ops, vec.Scene.Ops)
 			for j := range ops {
 				if ops[j].Text != "" {
-					ops[j].Text = transform(ops[j].Text)
+					ops[j].Text = replacePDFEmojis(ops[j].Text)
 				}
 			}
 			vec.Scene.Ops = ops
@@ -691,7 +690,7 @@ func (printer *pageRenderer) headingOutlineTitle(node *htmlnode.Node) string {
 				if parts.Len() > 0 {
 					parts.WriteByte(' ')
 				}
-				parts.WriteString(body)
+				parts.WriteString(printer.vectorText(body))
 				parts.WriteByte(' ')
 			}
 			return

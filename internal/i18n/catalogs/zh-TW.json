@@ -2442,5 +2442,8 @@
   "publication.unicode.hint": "可在本次 PDF 中用 Unicode 編號表示這些字元。預覽後再決定是否匯出，原稿會保留。",
   "publication.unicode.preview": "預覽相容版",
   "publication.unicode.note": "相容預覽 · 特殊字元以 Unicode 編號顯示",
-  "publication.unicode.open": "。可在「出版預覽與檢查」中選擇「預覽相容版」"
+  "publication.unicode.open": "。可在「出版預覽與檢查」中選擇「預覽相容版」",
+  "publication.incomplete": "檢查未完成",
+  "publication.unicode.unsupported": "PDF 匯出不支援字元 U+%04X",
+  "publication.unicode.exit": "結束相容預覽"
 }

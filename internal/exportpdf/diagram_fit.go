@@ -30,6 +30,8 @@ func (v *pdfVector) fitDiagram(original vectorrender.Scene, measure vectorrender
 	var compact vectorrender.Scene
 	if v.flowchart {
 		compact, _ = diagramrender.CompactFlowchart(v.body, measure)
+	} else if !v.sequence {
+		compact, _ = diagramrender.CompactXYChart(v.body, measure)
 	}
 	for _, wide := range []bool{false, true} {
 		if wide && orientation == DiagramPortrait || !wide && orientation == DiagramLandscape {

@@ -479,6 +479,11 @@ func (out *publicationResult) locateProofIssues(source string) {
 	if len(out.starts) == 0 || !slices.IsSorted(out.starts) || len(out.issues) == 0 && len(out.proof.Tables) == 0 {
 		return
 	}
+	unique := func(i int) bool {
+		return out.starts[i] >= 0 &&
+			(i == 0 || out.starts[i-1] != out.starts[i]) &&
+			(i+1 == len(out.starts) || out.starts[i+1] != out.starts[i])
+	}
 	pages := make([]int, len(out.starts)+1)
 	for i, page := range out.proof.Pages {
 		for _, op := range page {
@@ -490,15 +495,8 @@ func (out *publicationResult) locateProofIssues(source string) {
 	for i := range out.issues {
 		issue := &out.issues[i]
 		block := sort.Search(len(out.starts), func(j int) bool { return out.starts[j] > issue.CheckedStart })
-		if block > 0 && out.starts[block-1] >= 0 {
-			candidate := block - 1
-			ambiguous := candidate > 0 && out.starts[candidate-1] == out.starts[candidate]
-			if !ambiguous && candidate+1 < len(out.starts) && out.starts[candidate+1] == out.starts[candidate] {
-				ambiguous = true
-			}
-			if !ambiguous {
-				issue.Block, issue.Page = block, pages[block]
-			}
+		if block > 0 && unique(block-1) {
+			issue.Block, issue.Page = block, pages[block]
 		}
 	}
 	// A column count is only a hint before layout. Keep it when we don't
@@ -516,13 +514,14 @@ func (out *publicationResult) locateProofIssues(source string) {
 	}
 	// Even a short row can overflow on narrow sheets. Walk source blocks
 	// in order so line numbers stay linear and repeated titles are harmless.
+	initial := len(out.issues)
 	last, line := 0, 1
 	for i, tag := range out.proof.BlockTags {
-		if tag != "table" || i >= len(out.starts) || reported[i+1] {
+		if tag != "table" || i >= len(out.starts) || reported[i+1] || !unique(i) {
 			continue
 		}
 		table := out.proof.Tables[i+1]
-		if !table.Previewed || table.Fits() || out.starts[i] < 0 {
+		if !table.Previewed || table.Fits() {
 			continue
 		}
 		if len(out.issues) >= publication.MaxIssues {
@@ -540,6 +539,9 @@ func (out *publicationResult) locateProofIssues(source string) {
 			Start: at, End: at, Line: line, CheckedStart: out.starts[i], Generated: !direct,
 			ZH: "表格过宽", EN: "Wide table",
 		})
+	}
+	if len(out.issues) > initial {
+		sort.SliceStable(out.issues, func(i, j int) bool { return out.issues[i].CheckedStart < out.issues[j].CheckedStart })
 	}
 }
 

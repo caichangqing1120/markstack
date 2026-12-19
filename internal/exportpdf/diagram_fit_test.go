@@ -240,3 +240,68 @@ func TestTableFitRejectsSingleCharacterWrapping(t *testing.T) {
 		t.Fatal("wrapped CJK columns still require review", m)
 	}
 }
+
+func TestLandscapeTableUsesAvailableCellSpace(t *testing.T) {
+	src := "|" + strings.Repeat(" 计量 |", 19) + "\n|" + strings.Repeat("---:|", 19) + "\n|" + strings.Repeat(" 12 |", 19) + "\n"
+	var proof Proof
+	_, err := RenderMarkdownWithOptions([]byte(src), nil, testFont(t), Options{Paper: "A5", Proof: &proof, Repairs: Repairs{Blocks: map[int]BlockRepair{1: {LandscapeTable: true}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := proof.Tables[1]
+	if !table.FitsLandscape() {
+		t.Fatal("unnecessary single character wrapping", table)
+	}
+	count := 0
+	for _, page := range proof.Pages {
+		for _, op := range page {
+			if op.Block == 1 && op.Text != "" {
+				if op.Text != "12" && op.Text != "计量" {
+					t.Fatal("unexpected split", op.Text)
+				}
+				if op.Size < 10 {
+					t.Fatal("table font shrunk", op.Size)
+				}
+				count++
+			}
+		}
+	}
+	if count != 38 {
+		t.Fatal("missing table cells", count)
+	}
+}
+
+func TestDiagramFitXYMaintainsTicksOnA5(t *testing.T) {
+	for _, dir := range []string{"", " horizontal"} {
+		src := "## Sales\n\n~~~mermaid\nxychart-beta" + dir + "\ntitle Sales\nx-axis \"Quarter\" [Q1,Q2,Q3]\ny-axis \"Income\" 0 --> 40\nbar [10,20,30]\nline [30,10,20]\n~~~\n"
+		var proof Proof
+		data, err := RenderMarkdownWithOptions([]byte(src), nil, testFont(t), Options{Paper: "A5", Proof: &proof, Repairs: Repairs{Blocks: map[int]BlockRepair{2: {CompactDiagram: true}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(proof.Diagrams) != 1 || proof.Diagrams[0].Pt < 8 {
+			t.Errorf("small ticks on %q %+v", dir, proof.Diagrams)
+		}
+		text := pdfText(t, data)
+		for _, value := range []string{"Quarter", "Income", "10", "20", "30", "40", "Q1", "Q2", "Q3"} {
+			if !strings.Contains(text, value) {
+				t.Error("lost tick", value)
+			}
+		}
+	}
+}
+func TestDiagramLabelsPreserveMathAndShape(t *testing.T) {
+	src := "# Weekly 🚀\n\n~~~mermaid\nflowchart LR\nA[𝑥] --> B[🚀]\n~~~\n"
+	var proof Proof
+	data, err := RenderMarkdownWithOptions([]byte(src), nil, testFont(t), Options{Proof: &proof, Repairs: Repairs{CodepointLabels: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(proof.Diagrams) != 1 {
+		t.Fatal("missing diagram")
+	}
+	text := pdfText(t, data)
+	if strings.Contains(text, "[U+1D465]") || !strings.Contains(text, "x") || strings.Count(text, "[U+1F680]") != 2 {
+		t.Fatalf("changed math or interpreted bracket as diagram syntax: %q", text)
+	}
+}

@@ -2442,5 +2442,8 @@
   "publication.unicode.hint": "可在本次 PDF 中用 Unicode 编号表示这类字符。预览后再决定是否导出，原稿会保留。",
   "publication.unicode.preview": "预览兼容版",
   "publication.unicode.note": "兼容预览 · 特殊字符以 Unicode 编号显示",
-  "publication.unicode.open": "。可在「出版预览与检查」中选择「预览兼容版」"
+  "publication.unicode.open": "。可在「出版预览与检查」中选择「预览兼容版」",
+  "publication.incomplete": "检查未完成",
+  "publication.unicode.unsupported": "PDF 导出不支持字符 U+%04X",
+  "publication.unicode.exit": "退出兼容预览"
 }

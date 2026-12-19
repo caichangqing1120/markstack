@@ -151,6 +151,8 @@ func decodeRepairPlan(answer string, changes []repairChange) ([]repairChange, er
 		if !slices.Contains(result[i].actions(), choice.Action) {
 			return nil, errRepairPlan
 		}
+		// Landscape is an orientation override. Retain the cloned layout
+		// mode so a sequence still splits at message boundaries.
 		if choice.Action == "sequence-landscape" || choice.Action == "wide-sheet" {
 			result[i].orientation = exportpdf.DiagramLandscape
 		} else {

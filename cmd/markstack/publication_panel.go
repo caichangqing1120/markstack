@@ -105,6 +105,8 @@ func openPublication(s *model) {
 
 func (p *publicationPanel) start(s *model, r publicationRequest) {
 	p.stopRepair()
+	// Refreshing the same proof retains approved choices. A new document,
+	// layout or preview session must opt in to compatibility labels again.
 	if p.applied != nil && p.request.matches(s) && p.request.sameLayout(r) {
 		r.repairs = p.request.repairs
 	} else {

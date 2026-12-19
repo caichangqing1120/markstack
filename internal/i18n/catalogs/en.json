@@ -2442,5 +2442,8 @@
   "publication.unicode.hint": "Use Unicode labels for these characters in this PDF. Preview the result before exporting. Your source is preserved.",
   "publication.unicode.preview": "Preview with labels",
   "publication.unicode.note": "Compatibility preview · Unicode labels enabled",
-  "publication.unicode.open": ". Choose Preview with labels in Publication preview."
+  "publication.unicode.open": ". Choose Preview with labels in Publication preview.",
+  "publication.incomplete": "Preflight incomplete",
+  "publication.unicode.unsupported": "PDF cannot display U+%04X",
+  "publication.unicode.exit": "Exit compatibility preview"
 }

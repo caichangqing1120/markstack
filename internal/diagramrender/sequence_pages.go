@@ -3,7 +3,6 @@ package diagramrender
 import (
 	"math"
 	"slices"
-	"strings"
 
 	"markstack/internal/vectorrender"
 )
@@ -51,13 +50,7 @@ func (band sequenceBand) measureHeight(compact bool) float64 {
 }
 
 func IsSequence(source string) bool {
-	for line := range strings.SplitSeq(source, "\n") {
-		line = strings.TrimSpace(line)
-		if line != "" && !strings.HasPrefix(line, "%%") {
-			return line == "sequenceDiagram"
-		}
-	}
-	return false
+	return firstDiagramLine(source) == "sequenceDiagram"
 }
 
 // SequencePages uses scene units at the smallest acceptable print scale. A

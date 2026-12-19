@@ -2445,5 +2445,19 @@
   "publication.unicode.open": "。可在「出版預覽與檢查」中選擇「預覽相容版」",
   "publication.incomplete": "檢查未完成",
   "publication.unicode.unsupported": "PDF 匯出不支援字元 U+%04X",
-  "publication.unicode.exit": "結束相容預覽"
+  "publication.unicode.exit": "結束相容預覽",
+  "export.dir_sync_failed": "已寫入 %s，但父目錄同步失敗：%v",
+  "export.dir_sync_failed_toast": "匯出檔案已寫入，但目錄同步失敗",
+  "export.canceled": "已取消匯出",
+  "export.in_progress": "目前視窗已有進行中的匯出工作，請等待完成",
+  "export.empty_path": "匯出路徑不可為空",
+  "local_history.copied_paragraph": "已複製整段歷史文字",
+  "local_history.copy_paragraph": "複製此段",
+  "source_drawer.conflict_preserved": "原文已變更，已保留唯讀草稿（請複製草稿或點擊「放棄修改」）",
+  "source_drawer.finish_composition": "請先完成輸入法組字，再套用或放棄原始碼修改",
+  "source_drawer.unapplied_draft": "存在未套用的局部原始碼草稿，請點擊「套用修改」或「放棄修改」",
+  "source_drawer.copied_draft": "已複製原始碼草稿至剪貼簿",
+  "source_drawer.copy_draft": "複製草稿",
+  "source_drawer.copy_draft_hint": "複製目前原始碼草稿",
+  "source_drawer.discard_hint": "放棄未套用的局部原始碼修改"
 }

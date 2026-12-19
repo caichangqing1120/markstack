@@ -14,6 +14,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
 
+	"markstack/internal/i18n"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -486,5 +487,15 @@ func TestH16AllDirectExportFormatsUseAsyncLifecycle(t *testing.T) {
 				t.Fatalf("%s export invalid: len=%d err=%v msg=%q", tc.name, len(data), err, state.message)
 			}
 		})
+	}
+
+	// Verify five-locale snapshot preservation (zh-TW / ja / ko do not degrade to zh-CN/en).
+	for _, loc := range []i18n.Locale{"zh-TW", "ja", "ko"} {
+		req := directExportRequest{locale: loc}
+		got := req.local("已取消导出", "Export canceled")
+		want := i18n.Legacy(loc, "已取消导出", "Export canceled")
+		if got != want || got == "已取消导出" || got == "Export canceled" {
+			t.Fatalf("locale %s degraded: got %q, want %q", loc, got, want)
+		}
 	}
 }

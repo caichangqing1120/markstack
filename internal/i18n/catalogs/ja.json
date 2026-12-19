@@ -2445,5 +2445,19 @@
   "publication.unicode.open": "。「出版プレビュー」で「番号でプレビュー」を選択してください。",
   "publication.incomplete": "チェック未完了",
   "publication.unicode.unsupported": "PDF で U+%04X を表示できません",
-  "publication.unicode.exit": "互換プレビューを終了"
+  "publication.unicode.exit": "互換プレビューを終了",
+  "export.dir_sync_failed": "%s を書き込みましたが、親ディレクトリの同期に失敗しました：%v",
+  "export.dir_sync_failed_toast": "エクスポート済みですが、ディレクトリの同期に失敗しました",
+  "export.canceled": "エクスポートをキャンセルしました",
+  "export.in_progress": "このウィンドウでエクスポートが進行中です。完了までお待ちください",
+  "export.empty_path": "エクスポート先のパスを入力してください",
+  "local_history.copied_paragraph": "履歴の段落をコピーしました",
+  "local_history.copy_paragraph": "この段落をコピー",
+  "source_drawer.conflict_preserved": "原文が変更されたため下書きを読み取り専用で保持しています（コピーまたは破棄してください）",
+  "source_drawer.finish_composition": "ソース変更を適用または破棄する前に、IME 変換を確定してください",
+  "source_drawer.unapplied_draft": "未適用のソース下書きがあります。「適用」または「変更を破棄」をクリックしてください",
+  "source_drawer.copied_draft": "ソース下書きをクリップボードにコピーしました",
+  "source_drawer.copy_draft": "下書きをコピー",
+  "source_drawer.copy_draft_hint": "現在のソース下書きをコピー",
+  "source_drawer.discard_hint": "未適用のブロックソース変更を破棄"
 }

@@ -302,7 +302,7 @@ func (loc *sourceLocation) blockPendingExit(state *model) {
 	}
 	switch {
 	case loc.hasConflict(state):
-		loc.warning = state.local("原文已更改，已保留草稿（请先复制草稿或点击「放弃修改」）", "Document changed; draft preserved read-only (copy or discard)")
+		loc.warning = state.local("原文已更改，已保留只读草稿（请复制草稿或点击「放弃修改」）", "Document changed; draft preserved read-only (copy or discard)")
 	case composing:
 		loc.warning = state.local("请先完成输入法组合，再应用或放弃源码修改", "Finish composition before applying or discarding source edits")
 	default:
@@ -450,7 +450,7 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 		return
 	}
 	if conflict {
-		location.warning = state.local("原文已更改，已保留只读草稿以防冲突覆盖（可复制草稿或放弃）", "Document changed; draft preserved read-only (copy or discard)")
+		location.warning = state.local("原文已更改，已保留只读草稿（请复制草稿或点击「放弃修改」）", "Document changed; draft preserved read-only (copy or discard)")
 	}
 	val := ""
 	composing := false
@@ -544,16 +544,16 @@ func (state *model) paintSourceLocation(canvas *gfx.Canvas, palette colors, boun
 	}
 	if hasDraft || location.confirmDiscard || conflict {
 		discardW := float32(84)
-		paintStyledButton(canvas, sourceLocationDiscardID, state.local("放弃修改", "Discard"), state.local("放弃未应用的局部源码修改", "Discard unapplied block source draft"), gfx.Icon{}, ui.Rect{X: cursorX, Y: footerY, Width: discardW, Height: 26}, btnDangerSubtle, false, composing, palette, func() {
+		paintStyledButton(canvas, sourceLocationDiscardID, state.local("放弃修改", "Discard changes"), state.local("放弃未应用的局部源码修改", "Discard unapplied block source draft"), gfx.Icon{}, ui.Rect{X: cursorX, Y: footerY, Width: discardW, Height: 26}, btnDangerSubtle, false, composing, palette, func() {
 			location.closeDrawer(state)
 		})
 		cursorX += discardW + 8
 	}
 	if availOpen := closeX - cursorX - 8; availOpen >= 68 && !conflict {
-		openLabel := state.local("在源码模式中打开此位置", "Open in source mode")
+		openLabel := state.local("在源码模式中打开此位置", "Open this location in source mode")
 		openW := min(float32(180), availOpen)
 		if openW < 136 {
-			openLabel = state.local("源码模式", "Source")
+			openLabel = state.local("源码模式", "Source Mode")
 		}
 		paintStyledButton(canvas, sourceLocationOpenID, openLabel, "", gfx.Icon{}, ui.Rect{X: cursorX, Y: footerY, Width: openW, Height: 26}, btnSecondary, false, hasDraft, palette, state.openSourceLocation)
 	}

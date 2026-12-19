@@ -2445,5 +2445,19 @@
   "publication.unicode.open": ". Choose Preview with labels in Publication preview.",
   "publication.incomplete": "Preflight incomplete",
   "publication.unicode.unsupported": "PDF cannot display U+%04X",
-  "publication.unicode.exit": "Exit compatibility preview"
+  "publication.unicode.exit": "Exit compatibility preview",
+  "export.dir_sync_failed": "Exported %s, but parent directory sync failed: %v",
+  "export.dir_sync_failed_toast": "Export written, but directory sync failed",
+  "export.canceled": "Export canceled",
+  "export.in_progress": "An export is already in progress in this window",
+  "export.empty_path": "Export path cannot be empty",
+  "local_history.copied_paragraph": "Copied history paragraph",
+  "local_history.copy_paragraph": "Copy paragraph",
+  "source_drawer.conflict_preserved": "Document changed; draft preserved read-only (copy or discard)",
+  "source_drawer.finish_composition": "Finish composition before applying or discarding source edits",
+  "source_drawer.unapplied_draft": "Unapplied source draft; click Apply or Discard",
+  "source_drawer.copied_draft": "Copied source draft to clipboard",
+  "source_drawer.copy_draft": "Copy Draft",
+  "source_drawer.copy_draft_hint": "Copy current source draft",
+  "source_drawer.discard_hint": "Discard unapplied block source draft"
 }

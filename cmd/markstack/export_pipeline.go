@@ -15,6 +15,7 @@ import (
 
 	"markstack/internal/editorcore"
 	"markstack/internal/exporthtml"
+	"markstack/internal/i18n"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -32,7 +33,7 @@ type directExportRequest struct {
 	source                []byte
 	media                 exportMediaSnapshot
 	targetPath            string
-	chineseUI             bool
+	locale                i18n.Locale
 	pdfPreset             string
 	templateFiles         []string
 	templateProtectPrefix string
@@ -40,10 +41,7 @@ type directExportRequest struct {
 }
 
 func (req directExportRequest) local(zh, en string) string {
-	if req.chineseUI {
-		return zh
-	}
-	return en
+	return i18n.Legacy(req.locale, zh, en)
 }
 
 type documentExportSpec struct {
@@ -479,7 +477,7 @@ func runDocumentExport(state *model, pick func(app.SaveFileOptions) (string, err
 		source:                []byte(current.Editor.CommittedString()),
 		media:                 mediaSnap,
 		targetPath:            path,
-		chineseUI:             state.chineseUI(),
+		locale:                state.effectiveLocale(),
 		pdfPreset:             state.preferences.PDFPreset,
 		templateFiles:         collectExportTemplateFiles(state.preferences.ExportTemplates),
 		templateProtectPrefix: templateText(state, "protect"),

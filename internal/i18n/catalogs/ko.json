@@ -2445,5 +2445,19 @@
   "publication.unicode.open": ". 출판 미리 보기에서 번호로 미리 보기를 선택하세요.",
   "publication.incomplete": "검사 미완료",
   "publication.unicode.unsupported": "PDF에 U+%04X 문자를 표시할 수 없습니다",
-  "publication.unicode.exit": "호환 미리 보기 종료"
+  "publication.unicode.exit": "호환 미리 보기 종료",
+  "export.dir_sync_failed": "%s 파일을 기록했으나 상위 디렉터리 동기화에 실패했습니다: %v",
+  "export.dir_sync_failed_toast": "내보내기 파일은 기록되었으나 디렉터리 동기화에 실패했습니다",
+  "export.canceled": "내보내기를 취소했습니다",
+  "export.in_progress": "이 창에서 이미 내보내기가 진행 중입니다. 완료될 때까지 기다려 주세요",
+  "export.empty_path": "내보내기 경로는 비어 있을 수 없습니다",
+  "local_history.copied_paragraph": "기록 문단을 복사했습니다",
+  "local_history.copy_paragraph": "이 문단 복사",
+  "source_drawer.conflict_preserved": "원문이 변경되어 초안을 읽기 전용으로 보존했습니다(초안 복사 또는 변경 취소)",
+  "source_drawer.finish_composition": "소스 변경을 적용하거나 취소하기 전에 입력기 조합을 완료하세요",
+  "source_drawer.unapplied_draft": "적용되지 않은 소스 초안이 있습니다. '적용' 또는 '변경 취소'를 클릭하세요",
+  "source_drawer.copied_draft": "소스 초안을 클립보드에 복사했습니다",
+  "source_drawer.copy_draft": "초안 복사",
+  "source_drawer.copy_draft_hint": "현재 소스 초안 복사",
+  "source_drawer.discard_hint": "적용되지 않은 블록 소스 초안 취소"
 }

@@ -2445,5 +2445,19 @@
   "publication.unicode.open": "。可在「出版预览与检查」中选择「预览兼容版」",
   "publication.incomplete": "检查未完成",
   "publication.unicode.unsupported": "PDF 导出不支持字符 U+%04X",
-  "publication.unicode.exit": "退出兼容预览"
+  "publication.unicode.exit": "退出兼容预览",
+  "export.dir_sync_failed": "已写入 %s，但父目录同步失败：%v",
+  "export.dir_sync_failed_toast": "导出文件已写入，但目录同步失败",
+  "export.canceled": "已取消导出",
+  "export.in_progress": "当前窗口已有正在进行的导出任务，请等待完成",
+  "export.empty_path": "导出路径不能为空",
+  "local_history.copied_paragraph": "已复制整段历史文本",
+  "local_history.copy_paragraph": "复制此段",
+  "source_drawer.conflict_preserved": "原文已更改，已保留只读草稿（请复制草稿或点击「放弃修改」）",
+  "source_drawer.finish_composition": "请先完成输入法组合，再应用或放弃源码修改",
+  "source_drawer.unapplied_draft": "存在未应用的局部源码草稿，请点击「应用修改」或「放弃修改」",
+  "source_drawer.copied_draft": "已复制源码草稿到剪贴板",
+  "source_drawer.copy_draft": "复制草稿",
+  "source_drawer.copy_draft_hint": "复制当前源码草稿",
+  "source_drawer.discard_hint": "放弃未应用的局部源码修改"
 }

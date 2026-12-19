@@ -505,7 +505,10 @@ func (out *publicationResult) locateProofIssues(source string) {
 	out.issues = slices.DeleteFunc(out.issues, func(issue publication.Issue) bool {
 		if issue.Kind == "wide-table" {
 			reported[issue.Block] = true
-			return out.proof.Tables[issue.Block].Fits()
+			// Nested tables share their container's block ID. Its last
+			// measurement cannot prove that every table in the block fits.
+			return issue.Block > 0 && issue.Block <= len(out.proof.BlockTags) &&
+				out.proof.BlockTags[issue.Block-1] == "table" && out.proof.Tables[issue.Block].Fits()
 		}
 		return issue.Kind == "wide-code" && out.proof.WrappedCode[issue.Block]
 	})
@@ -516,8 +519,8 @@ func (out *publicationResult) locateProofIssues(source string) {
 	// in order so line numbers stay linear and repeated titles are harmless.
 	initial := len(out.issues)
 	last, line := 0, 1
-	for i, tag := range out.proof.BlockTags {
-		if tag != "table" || i >= len(out.starts) || reported[i+1] || !unique(i) {
+	for i := range out.proof.BlockTags {
+		if i >= len(out.starts) || reported[i+1] || !unique(i) {
 			continue
 		}
 		table := out.proof.Tables[i+1]

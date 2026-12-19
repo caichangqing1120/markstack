@@ -120,7 +120,7 @@ func (parser *cliEventParser) parseWithProgress(line []byte) (text string, progr
 		Role, StopReason string
 		Content          json.RawMessage
 	}
-	if event.Type == "assistant" || event.Type == "message_end" {
+	if event.Type == "assistant" || event.Type == "message_end" && len(event.Message) > 0 {
 		if json.Unmarshal(event.Message, &message) != nil {
 			return "", StreamProgress{}, errCLIIncompatible
 		}

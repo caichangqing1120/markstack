@@ -726,3 +726,36 @@ func TestPublicationMeasuredTableLocationsStayUnique(t *testing.T) {
 		t.Fatalf("duplicate or reordered findings: %+v", out.issues)
 	}
 }
+
+func TestPublicationNestedTableKeepsItsOwnWarning(t *testing.T) {
+	s, _ := testDriver(t)
+	defer s.shutdownBackground()
+	wide := "|" + strings.Repeat(" 列名 |", 19) + "\n|" + strings.Repeat("---|", 19) + "\n|" + strings.Repeat(" 数据 |", 19) + "\n"
+	small := "| A | B |\n|---|---|\n| 1 | 2 |\n"
+	src := "> " + strings.ReplaceAll(wide+"\n"+small, "\n", "\n> ")
+	s.session.Current().Replace(src)
+	req, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := req.render(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := publicationPanel{request: req, result: result}
+	found := false
+	for _, issue := range result.issues {
+		found = found || issue.Kind == "wide-table"
+	}
+	if !found {
+		t.Fatal("later nested table cleared earlier wide table")
+	}
+	if m := result.proof.Tables[1]; m.Columns != 19 || !m.Narrow || m.Fits() {
+		t.Fatalf("measurements did not retain the wider table: %+v", m)
+	}
+	for _, change := range p.repairChoices(s) {
+		if change.issue.Kind == "wide-table" {
+			t.Fatal("nested table cannot use a top-level-only layout")
+		}
+	}
+}

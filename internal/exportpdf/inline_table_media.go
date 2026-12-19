@@ -723,6 +723,18 @@ func (printer *pageRenderer) table(node *htmlnode.Node) error {
 		}
 		metric.LastPage = printer.pdf.PageNo()
 		metric.Previewed = !proof.Truncated
+		// Lists and blockquotes can contain several tables under one proof
+		// block. Keep the worst measurement instead of replacing it.
+		if previous, ok := proof.Tables[printer.proofBlock]; ok {
+			metric.FirstPage = min(metric.FirstPage, previous.FirstPage)
+			metric.Columns = max(metric.Columns, previous.Columns)
+			metric.ColumnWidth = min(metric.ColumnWidth, previous.ColumnWidth)
+			metric.Previewed = metric.Previewed && previous.Previewed
+			metric.Landscape = metric.Landscape && previous.Landscape
+			metric.Overflow = metric.Overflow || previous.Overflow
+			metric.Narrow = metric.Narrow || previous.Narrow
+			metric.RepeatedHeader = false
+		}
 		proof.Tables[printer.proofBlock] = metric
 	}
 	printer.pdf.Ln(4)

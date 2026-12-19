@@ -147,6 +147,24 @@ func TestCLIStreamEventProgress(t *testing.T) {
 	}
 }
 
+func TestPiStreamCompletionWithoutMessageKeepsReply(t *testing.T) {
+	for _, notice := range []string{
+		`{"type":"message_end"}`,
+		`{"type":"message_end","message":null}`,
+		`{"type":"message_end","message":{"role":"user","content":[]}}`,
+	} {
+		stream := strings.Join([]string{
+			`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"ready"}}`,
+			notice,
+			`{"type":"agent_end"}`,
+		}, "\n")
+		var result strings.Builder
+		if err := readCLIEvents(strings.NewReader(stream), "pi-cli", func(delta string) { result.WriteString(delta) }); err != nil || result.String() != "ready" {
+			t.Fatalf("completion changed reply: %v %q", err, result.String())
+		}
+	}
+}
+
 func TestCLIStreamReportsConnectingBeforeThinking(t *testing.T) {
 	const stream = `{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"check"}}}
 {"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ready"}}}

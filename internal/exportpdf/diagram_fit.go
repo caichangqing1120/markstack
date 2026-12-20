@@ -28,11 +28,7 @@ func smallestDiagramText(scene vectorrender.Scene, scale float64) float64 {
 // when equally readable, and use landscape only for this figure and its title.
 func (v *pdfVector) fitDiagram(original vectorrender.Scene, measure vectorrender.Measure, layout pdfLayout, headings [2]float64, orientation DiagramOrientation) vectorrender.Scene {
 	var compact vectorrender.Scene
-	if v.flowchart {
-		compact, _ = diagramrender.CompactFlowchart(v.body, measure)
-	} else if !v.sequence {
-		compact, _ = diagramrender.CompactXYChart(v.body, measure)
-	}
+	compactComputed := false
 	for _, wide := range []bool{false, true} {
 		if wide && orientation == DiagramPortrait || !wide && orientation == DiagramLandscape {
 			continue
@@ -54,6 +50,14 @@ func (v *pdfVector) fitDiagram(original vectorrender.Scene, measure vectorrender
 				return parts[0]
 			}
 			continue
+		}
+		if !compactComputed {
+			compactComputed = true
+			if v.flowchart {
+				compact, _ = diagramrender.CompactFlowchart(v.body, measure)
+			} else if isXYChartBody(v.body) {
+				compact, _ = diagramrender.CompactXYChart(v.body, measure)
+			}
 		}
 		for _, scene := range []vectorrender.Scene{compact, original} {
 			if scene.Width <= 0 || scene.Height <= 0 {
@@ -99,7 +103,7 @@ func (p *pageRenderer) planFigureSheets(main *htmlnode.Node, measure vectorrende
 			continue
 		}
 		rule := p.repairs.Blocks[block]
-		vector := p.vector(node)
+		vector := p.vectorForPlan(node)
 		table := node.Data == "table" && rule.LandscapeTable
 		if !table && !(rule.CompactDiagram && vector != nil && vector.diagram) {
 			titles = titles[:0]
@@ -164,3 +168,13 @@ func fitSequence(source string, measure vectorrender.Measure, width, first, heig
 }
 
 func (p *pageRenderer) onLandscapeSheet() bool { return p.sheetWidth() > p.sheetHeight() }
+
+func isXYChartBody(source string) bool {
+	for line := range strings.SplitSeq(source, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "%%") {
+			return strings.HasPrefix(trimmed, "xychart")
+		}
+	}
+	return false
+}

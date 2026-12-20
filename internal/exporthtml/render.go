@@ -142,7 +142,14 @@ func MarkdownForPDF(source []byte, loadImage func(string) ([]byte, error)) ([]by
 // MarkdownForPDFWithSources records source locations in the same parse that
 // produces the PDF input. Generated content has no editable source location.
 func MarkdownForPDFWithSources(source []byte, loadImage func(string) ([]byte, error), blocks *[]PDFBlock) ([]byte, []Vector, error) {
-	return renderMarkdownDocument(source, loadImage, 32<<20, true, blocks)
+	return renderMarkdownDocument(source, loadImage, 32<<20, true, true, blocks)
+}
+
+// MarkdownForPDFSourcesOnly collects vector source metadata without laying out
+// intermediate scenes so the PDF renderer lays out each vector once with
+// embedded font metrics.
+func MarkdownForPDFSourcesOnly(source []byte, loadImage func(string) ([]byte, error), blocks *[]PDFBlock) ([]byte, []Vector, error) {
+	return renderMarkdownDocument(source, loadImage, 32<<20, true, false, blocks)
 }
 
 func RenderRichHTML(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
@@ -160,11 +167,11 @@ func RenderRichHTMLWithOptions(source []byte, loadImage func(string) ([]byte, er
 }
 
 func renderMarkdown(source []byte, loadImage func(string) ([]byte, error), limit int, opts ...Options) ([]byte, error) {
-	output, _, err := renderMarkdownDocument(source, loadImage, limit, false, nil, opts...)
+	output, _, err := renderMarkdownDocument(source, loadImage, limit, false, true, nil, opts...)
 	return output, err
 }
 
-func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error), limit int, pdf bool, blocks *[]PDFBlock, opts ...Options) ([]byte, []Vector, error) {
+func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error), limit int, pdf, layoutVectors bool, blocks *[]PDFBlock, opts ...Options) ([]byte, []Vector, error) {
 	if !utf8.Valid(source) {
 		return nil, nil, errors.New("HTML export requires UTF-8")
 	}
@@ -184,7 +191,7 @@ func renderMarkdownDocument(source []byte, loadImage func(string) ([]byte, error
 		*blocks = pdfSourceBlocks(root, source, body, originalSize-len(body))
 	}
 	raw := rawHTML(root, source)
-	vectors, err := collectVectors(root, source, limit)
+	vectors, err := collectVectorsMode(root, source, limit, layoutVectors)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -473,6 +480,11 @@ func (filter *sanitizer) append(parent, source *htmlnode.Node) error {
 
 func (filter *sanitizer) vector(parent *htmlnode.Node, index int) error {
 	vector := filter.vectors[index]
+	if filter.pdf && vector.Deferred {
+		node := &htmlnode.Node{Type: htmlnode.ElementNode, Data: "markstack-vector", Attr: []htmlnode.Attribute{{Key: "data-index", Val: strconv.Itoa(index)}}}
+		parent.AppendChild(node)
+		return nil
+	}
 	if len(vector.Scene.Ops) == 0 {
 		code := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Code, Data: "code"}
 		code.AppendChild(&htmlnode.Node{Type: htmlnode.TextNode, Data: vector.Label + " [不支持的公式]"})

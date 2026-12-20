@@ -46,7 +46,7 @@ func RenderMarkdownWithOptions(source []byte, loadImage func(string) ([]byte, er
 	if options.Proof != nil {
 		blocks = &options.sourceBlocks
 	}
-	safe, vectors, err := exporthtml.MarkdownForPDFWithSources(source, loadImage, blocks)
+	safe, vectors, err := exporthtml.MarkdownForPDFSourcesOnly(source, loadImage, blocks)
 	if err != nil {
 		return nil, err
 	}

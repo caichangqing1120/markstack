@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -14,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"markstack/internal/imagecodec"
 )
 
 func tinyPNG(t *testing.T, value uint8) []byte {
@@ -255,3 +258,247 @@ func TestCacheRejectsSymlinkAndCorruptStartupEntries(t *testing.T) {
 		t.Fatal("symlink target changed")
 	}
 }
+
+func TestCacheStartupScanUsesProbeHeaderAndRemovesTamperedEntries(t *testing.T) {
+	directory := privateCacheDir(t)
+	const count = 20
+	urls := make([]string, count)
+	payloads := make([][]byte, count)
+
+	// Populate 20 cached entries on disk.
+	seedCache, err := openWith(directory, nil, func(ctx context.Context, raw string) ([]byte, error) {
+		for i, u := range urls {
+			if u == raw {
+				return payloads[i], nil
+			}
+		}
+		return nil, errors.New("unexpected url")
+	}, defaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range count {
+		urls[i] = fmt.Sprintf("https://images.example/pic-%02d.png", i)
+		payloads[i] = tinyPNG(t, byte(i*11+5))
+		seedCache.Request(urls[i], false)
+	}
+	for _, u := range urls {
+		waitResult(t, seedCache, u, Ready)
+	}
+	seedCache.Close()
+
+	// Tamper with one cached image's bytes so its SHA-256 no longer matches metadata.
+	tamperedURL := urls[count-1]
+	tamperedKey, _, err := imageKey(tamperedURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tamperedBytes := bytes.Clone(payloads[count-1])
+	tamperedBytes[len(tamperedBytes)-1] ^= 0xff
+	if err := os.WriteFile(filepath.Join(directory, tamperedKey+".img"), tamperedBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Restart cache and verify scan() calls ProbeHeader (20 entries) and 0 full Decodes.
+	var probeCalls, decodeCalls, decodePixelCalls atomic.Int32
+	restarted, err := openWithHooks(directory, nil, func(context.Context, string) ([]byte, error) {
+		return nil, errors.New("offline")
+	}, defaultLimits, cacheHooks{
+		probeHeader: func(data []byte) error {
+			probeCalls.Add(1)
+			return imagecodec.ProbeHeader(data)
+		},
+		decodeImage: func(data []byte) (image.Image, string, error) {
+			decodeCalls.Add(1)
+			return imagecodec.Decode(data)
+		},
+		decodePixels: func(data []byte) (imagecodec.Pixels, string, error) {
+			decodePixelCalls.Add(1)
+			return imagecodec.DecodePixels(data)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.Close()
+	<-restarted.initialized
+
+	if got := decodeCalls.Load(); got != 0 {
+		t.Fatalf("scan() performed %d full imagecodec.Decode calls, want 0", got)
+	}
+	if got := decodePixelCalls.Load(); got != 0 {
+		t.Fatalf("scan() performed %d imagecodec.DecodePixels calls, want 0", got)
+	}
+	if got := probeCalls.Load(); got != count-1 {
+		t.Fatalf("scan() performed %d ProbeHeader calls, want %d (tampered entry rejected by SHA-256 first)", got, count-1)
+	}
+	if _, err := os.Lstat(filepath.Join(directory, tamperedKey+".img")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("tampered image was not evicted during scan: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(directory, tamperedKey+".json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("tampered metadata was not evicted during scan: %v", err)
+	}
+	restarted.diskMu.Lock()
+	kept := len(restarted.disk)
+	restarted.diskMu.Unlock()
+	if kept != count-1 {
+		t.Fatalf("got %d valid cached entries after scan, want %d", kept, count-1)
+	}
+}
+
+func TestCacheReadDiskZeroFsyncAndFlushesAccessOnCloseOrInterval(t *testing.T) {
+	directory := privateCacheDir(t)
+	data := tinyPNG(t, 123)
+	const target = "https://images.example/hot.png"
+	key, _, err := imageKey(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var clock atomic.Int64
+	baseTime := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	clock.Store(baseTime.UnixNano())
+	fakeNow := func() time.Time { return time.Unix(0, clock.Load()) }
+
+	cache, err := openWithHooks(directory, nil, func(context.Context, string) ([]byte, error) {
+		return data, nil
+	}, defaultLimits, cacheHooks{now: fakeNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.Request(target, false)
+	waitResult(t, cache, target, Ready)
+
+	// Record initial persisted Accessed timestamp and atomicWrite baseline.
+	readMeta := func() diskEntry {
+		raw, err := os.ReadFile(filepath.Join(directory, key+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var meta diskEntry
+		if err := json.Unmarshal(raw, &meta); err != nil {
+			t.Fatal(err)
+		}
+		return meta
+	}
+	initialMeta := readMeta()
+	writesBefore := cache.atomicWrites.Load()
+
+	// 10 consecutive readDisk hits within 60s must perform 0 atomicWrite/fsync calls.
+	for i := 1; i <= 10; i++ {
+		clock.Store(baseTime.Add(time.Duration(i) * time.Second).UnixNano())
+		got, err := cache.readDisk(key)
+		if err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("readDisk hit %d failed: %v", i, err)
+		}
+	}
+	if delta := cache.atomicWrites.Load() - writesBefore; delta != 0 {
+		t.Fatalf("10 readDisk hits triggered %d atomicWrites, want 0", delta)
+	}
+	// Disk metadata should still have the initial timestamp until flushed.
+	if onDisk := readMeta(); onDisk.Accessed != initialMeta.Accessed {
+		t.Fatalf("metadata written eagerly on readDisk: got %d want %d", onDisk.Accessed, initialMeta.Accessed)
+	}
+	wantCloseAccessed := baseTime.Add(10 * time.Second).UnixNano()
+
+	// Closing the cache must flush dirty LRU Accessed timestamps to disk.
+	cache.Close()
+	if afterClose := readMeta(); afterClose.Accessed != wantCloseAccessed {
+		t.Fatalf("Close() did not flush Accessed: got %d want %d", afterClose.Accessed, wantCloseAccessed)
+	}
+
+	// Re-open and verify periodic >=60s batch flush also persists metadata.
+	clock.Store(baseTime.Add(20 * time.Second).UnixNano())
+	reopened, err := openWithHooks(directory, nil, func(context.Context, string) ([]byte, error) {
+		return nil, errors.New("offline")
+	}, defaultLimits, cacheHooks{now: fakeNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	<-reopened.initialized
+
+	writesBefore = reopened.atomicWrites.Load()
+	clock.Store(baseTime.Add(79 * time.Second).UnixNano()) // 59s since open: no flush yet
+	if _, err := reopened.readDisk(key); err != nil {
+		t.Fatal(err)
+	}
+	if delta := reopened.atomicWrites.Load() - writesBefore; delta != 0 {
+		t.Fatalf("readDisk at 59s triggered %d atomicWrites, want 0", delta)
+	}
+	clock.Store(baseTime.Add(80 * time.Second).UnixNano()) // 60s since open: triggers batch flush
+	if _, err := reopened.readDisk(key); err != nil {
+		t.Fatal(err)
+	}
+	if delta := reopened.atomicWrites.Load() - writesBefore; delta != 1 {
+		t.Fatalf("readDisk at 60s triggered %d atomicWrites, want 1", delta)
+	}
+	if flushed := readMeta(); flushed.Accessed != baseTime.Add(80*time.Second).UnixNano() {
+		t.Fatalf("60s batch flush wrote wrong Accessed: got %d want %d", flushed.Accessed, baseTime.Add(80*time.Second).UnixNano())
+	}
+}
+
+func TestCacheDecodeFailureOnLoadEvictsCorruptDiskEntry(t *testing.T) {
+	directory := privateCacheDir(t)
+	// Craft a PNG with a valid IHDR header (passes ProbeHeader) but corrupted IDAT stream.
+	valid := tinyPNG(t, 42)
+	corrupt := bytes.Clone(valid)
+	// Corrupt bytes near the end of IDAT payload (after the 33-byte signature+IHDR).
+	if len(corrupt) <= 45 {
+		t.Fatalf("unexpected tinyPNG size %d", len(corrupt))
+	}
+	corrupt[45] ^= 0xff
+	const target = "https://images.example/bad-idat.png"
+	key, _, err := imageKey(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := json.Marshal(diskEntry{
+		Size:     int64(len(corrupt)),
+		Digest:   fmt.Sprintf("%x", sha256.Sum256(corrupt)),
+		Accessed: time.Now().UnixNano(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, key+".img"), corrupt, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, key+".json"), meta, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	cache, err := openWith(directory, nil, func(context.Context, string) ([]byte, error) {
+		return nil, errors.New("offline")
+	}, defaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cache.Close()
+	<-cache.initialized
+
+	// ProbeHeader accepted the header on startup; decoding on Request must evict the broken disk file.
+	cache.Request(target, false)
+	waitResult(t, cache, target, Failed)
+	if _, err := os.Lstat(filepath.Join(directory, key+".img")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("corrupt image retained after decode failure: %v", err)
+	}
+}
+
+func TestImageCodecProbeHeaderValidation(t *testing.T) {
+	if err := imagecodec.ProbeHeader(tinyPNG(t, 99)); err != nil {
+		t.Fatalf("ProbeHeader rejected valid PNG: %v", err)
+	}
+	goodSVG := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" fill="#000"/></svg>`)
+	if err := imagecodec.ProbeHeader(goodSVG); err != nil {
+		t.Fatalf("ProbeHeader rejected valid static SVG: %v", err)
+	}
+	badSVG := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><script>alert(1)</script></svg>`)
+	if !errors.Is(imagecodec.ProbeHeader(badSVG), imagecodec.ErrUnsafeSVG) {
+		t.Fatalf("ProbeHeader did not reject unsafe SVG: %v", imagecodec.ProbeHeader(badSVG))
+	}
+	if err := imagecodec.ProbeHeader([]byte("not an image")); err == nil {
+		t.Fatal("ProbeHeader accepted arbitrary non-image bytes")
+	}
+}
+

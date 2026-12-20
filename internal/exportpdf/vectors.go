@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-pdf/fpdf"
 	htmlnode "golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 	"markstack/internal/bundledfont"
 	"markstack/internal/diagramrender"
 	"markstack/internal/exporthtml"
@@ -17,16 +18,22 @@ import (
 
 const vectorScale = 25.4 / 96
 
+var (
+	layoutMathFunc    = mathrender.Layout
+	layoutDiagramFunc = diagramrender.Layout
+)
+
 type pdfVector struct {
-	scene        vectorrender.Scene
-	continuation []vectorrender.Scene
-	maxScale     float64
-	inline       bool
-	body         string
-	diagram      bool
-	flowchart    bool
-	sequence     bool
-	landscape    bool
+	scene            vectorrender.Scene
+	continuation     []vectorrender.Scene
+	maxScale         float64
+	inline           bool
+	body             string
+	diagram          bool
+	flowchart        bool
+	sequence         bool
+	deferredSequence bool
+	landscape        bool
 }
 
 func normalizePDFMathAlnum(value string) string {
@@ -101,8 +108,34 @@ func (printer *pageRenderer) prepareVectors(main *htmlnode.Node, vectors []expor
 		printer.ensureFont("Unicode", size*.75)
 		return printer.measureTextWidth(safe, size*.75) / vectorScale
 	}
+	var compactBlocks map[int]bool
+	if len(printer.repairs.Blocks) > 0 {
+		block := 0
+		for node := main.FirstChild; node != nil; node = node.NextSibling {
+			if node.Type != htmlnode.ElementNode {
+				continue
+			}
+			block++
+			if printer.repairs.Blocks[block].CompactDiagram {
+				if idx := vectorIndex(node); idx >= 0 {
+					if compactBlocks == nil {
+						compactBlocks = make(map[int]bool)
+					}
+					compactBlocks[idx] = true
+				}
+			}
+		}
+	}
+	remaining := 32 << 20
+	var failed map[int]exporthtml.Vector
+	recordFailed := func(idx int, vec exporthtml.Vector) {
+		if failed == nil {
+			failed = make(map[int]exporthtml.Vector)
+		}
+		failed[idx] = vec
+	}
 	for index, vector := range vectors {
-		if len(vector.Scene.Ops) == 0 {
+		if !vector.Deferred && len(vector.Scene.Ops) == 0 {
 			continue
 		}
 		scene := vector.Scene
@@ -112,14 +145,47 @@ func (printer *pageRenderer) prepareVectors(main *htmlnode.Node, vectors []expor
 			if vector.Inline {
 				size = printer.bodySize / .75
 			}
-			if layout, err := mathrender.Layout(vector.Body, size, measure); err == nil {
-				scene = layout
+			if vector.Body != "" {
+				if layout, err := layoutMathFunc(vector.Body, size, measure); err == nil {
+					scene = layout
+				} else if vector.Deferred {
+					scene = vectorrender.Scene{}
+				}
+			}
+			if len(scene.Ops) == 0 {
+				if vector.Deferred {
+					recordFailed(index, vector)
+				}
+				continue
+			}
+			remaining -= vectorSceneCost(scene, vector.Label, vector.Body)
+			if remaining < 0 {
+				return ErrTooLarge
 			}
 		} else {
 			entry.flowchart = diagramrender.IsFlowchart(vector.Body)
 			entry.sequence = diagramrender.IsSequence(vector.Body)
-			if layout, err := diagramrender.Layout(vector.Body, measure); err == nil {
-				scene = layout
+			if entry.sequence && compactBlocks[index] {
+				entry.deferredSequence = true
+				printer.vectors[index] = entry
+				continue
+			}
+			if vector.Body != "" {
+				if layout, err := layoutDiagramFunc(vector.Body, measure); err == nil {
+					scene = layout
+				} else if vector.Deferred {
+					scene = vectorrender.Scene{}
+				}
+			}
+			if len(scene.Ops) == 0 {
+				if vector.Deferred {
+					recordFailed(index, vector)
+				}
+				continue
+			}
+			remaining -= vectorSceneCost(scene, vector.Label, vector.Body)
+			if remaining < 0 {
+				return ErrTooLarge
 			}
 		}
 		entry.scene = scene
@@ -127,6 +193,35 @@ func (printer *pageRenderer) prepareVectors(main *htmlnode.Node, vectors []expor
 	}
 	if err := printer.planFigureSheets(main, measure); err != nil {
 		return err
+	}
+	for index := range printer.vectors {
+		entry := &printer.vectors[index]
+		if !entry.deferredSequence {
+			continue
+		}
+		entry.deferredSequence = false
+		vector := vectors[index]
+		if len(entry.scene.Ops) == 0 && vector.Body != "" {
+			if layout, err := layoutDiagramFunc(vector.Body, measure); err == nil {
+				entry.scene = layout
+			}
+		}
+		if len(entry.scene.Ops) == 0 {
+			if vector.Deferred {
+				recordFailed(index, vector)
+			}
+			continue
+		}
+		remaining -= vectorSceneCost(entry.scene, vector.Label, vector.Body)
+		for _, part := range entry.continuation {
+			remaining -= vectorSceneCost(part, "", "")
+		}
+		if remaining < 0 {
+			return ErrTooLarge
+		}
+	}
+	if len(failed) > 0 {
+		printer.replaceFailedVectors(main, failed)
 	}
 	for i := range printer.vectors {
 		entry := &printer.vectors[i]
@@ -138,14 +233,80 @@ func (printer *pageRenderer) prepareVectors(main *htmlnode.Node, vectors []expor
 		if err != nil {
 			return err
 		}
-		for i, part := range entry.continuation {
-			entry.continuation[i], err = printer.prepareScene(part)
+		for j, part := range entry.continuation {
+			entry.continuation[j], err = printer.prepareScene(part)
 			if err != nil {
 				return err
 			}
 		}
 	}
 	printer.ensureFont(printer.bodyFontName(), printer.bodySize)
+	return nil
+}
+
+func vectorSceneCost(scene vectorrender.Scene, label, body string) int {
+	cost := len(scene.Ops)*128 + len(label) + len(body) + 128
+	for _, op := range scene.Ops {
+		cost += len(op.Points)*16 + len(op.Text) + len(op.Fill)
+	}
+	return cost
+}
+
+func (printer *pageRenderer) replaceFailedVectors(root *htmlnode.Node, failed map[int]exporthtml.Vector) {
+	var visit func(*htmlnode.Node)
+	visit = func(parent *htmlnode.Node) {
+		for child := parent.FirstChild; child != nil; {
+			next := child.NextSibling
+			if child.Type == htmlnode.ElementNode {
+				if idx := vectorIndex(child); idx >= 0 {
+					if vec, ok := failed[idx]; ok {
+						replacement := buildFailedVectorNode(vec)
+						normalizePDFBundledFontGlyphs(replacement)
+						if printer.repairs.CodepointLabels {
+							mapPDFText(replacement, labelPDFCodepoints)
+						}
+						parent.InsertBefore(replacement, child)
+						parent.RemoveChild(child)
+						child = next
+						continue
+					}
+				}
+				visit(child)
+			}
+			child = next
+		}
+	}
+	visit(root)
+}
+
+func buildFailedVectorNode(vec exporthtml.Vector) *htmlnode.Node {
+	if vec.Math {
+		code := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Code, Data: "code"}
+		code.AppendChild(&htmlnode.Node{Type: htmlnode.TextNode, Data: vec.Label + " [不支持的公式]"})
+		if vec.Inline {
+			return code
+		}
+		pre := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Pre, Data: "pre"}
+		pre.AppendChild(code)
+		return pre
+	}
+	code := &htmlnode.Node{
+		Type:     htmlnode.ElementNode,
+		DataAtom: atom.Code,
+		Data:     "code",
+		Attr:     []htmlnode.Attribute{{Key: "class", Val: "language-mermaid"}},
+	}
+	code.AppendChild(&htmlnode.Node{Type: htmlnode.TextNode, Data: vec.Body})
+	pre := &htmlnode.Node{Type: htmlnode.ElementNode, DataAtom: atom.Pre, Data: "pre"}
+	pre.AppendChild(code)
+	return pre
+}
+
+func (printer *pageRenderer) vectorForPlan(node *htmlnode.Node) *pdfVector {
+	index := vectorIndex(node)
+	if index >= 0 && index < len(printer.vectors) && (len(printer.vectors[index].scene.Ops) > 0 || printer.vectors[index].deferredSequence) {
+		return &printer.vectors[index]
+	}
 	return nil
 }
 

@@ -11,12 +11,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"markstack/internal/aiclient"
@@ -51,6 +53,8 @@ type cacheLimits struct {
 	diskBytes, pixelBytes int64
 }
 
+const accessFlushInterval = 60 * time.Second
+
 var defaultLimits = cacheLimits{entries: 512, diskBytes: 150 << 20, pixelBytes: 96 << 20}
 
 type entry struct {
@@ -82,10 +86,17 @@ type Cache struct {
 	fetch       func(context.Context, string) ([]byte, error)
 	limits      cacheLimits
 	initialized chan struct{}
-	diskMu      sync.Mutex
-	root        *os.Root
-	disk        map[string]diskEntry
-	diskBytes   int64
+	diskMu          sync.Mutex
+	root            *os.Root
+	disk            map[string]diskEntry
+	diskBytes       int64
+	dirtyAccess     map[string]struct{}
+	lastAccessFlush time.Time
+	now             func() time.Time
+	probeHeader     func([]byte) error
+	decodePixels    func([]byte) (imagecodec.Pixels, string, error)
+	decodeImage     func([]byte) (image.Image, string, error)
+	atomicWrites    atomic.Int64
 }
 
 // Open starts four workers and scans the private cache off the calling thread.
@@ -94,7 +105,18 @@ func Open(directory string, changed func()) (*Cache, error) {
 	return openWith(directory, changed, fetchURL, defaultLimits)
 }
 
+type cacheHooks struct {
+	now          func() time.Time
+	probeHeader  func([]byte) error
+	decodePixels func([]byte) (imagecodec.Pixels, string, error)
+	decodeImage  func([]byte) (image.Image, string, error)
+}
+
 func openWith(directory string, changed func(), fetch func(context.Context, string) ([]byte, error), limits cacheLimits) (*Cache, error) {
+	return openWithHooks(directory, changed, fetch, limits, cacheHooks{})
+}
+
+func openWithHooks(directory string, changed func(), fetch func(context.Context, string) ([]byte, error), limits cacheLimits, hooks cacheHooks) (*Cache, error) {
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, err
 	}
@@ -111,8 +133,37 @@ func openWith(directory string, changed func(), fetch func(context.Context, stri
 		root.Close()
 		return nil, errors.New("remote image cache directory changed")
 	}
+	if hooks.now == nil {
+		hooks.now = time.Now
+	}
+	if hooks.probeHeader == nil {
+		hooks.probeHeader = imagecodec.ProbeHeader
+	}
+	if hooks.decodePixels == nil {
+		hooks.decodePixels = imagecodec.DecodePixels
+	}
+	if hooks.decodeImage == nil {
+		hooks.decodeImage = imagecodec.Decode
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	cache := &Cache{entries: make(map[string]*entry), ctx: ctx, cancel: cancel, jobs: make(chan job, limits.entries), changed: changed, fetch: fetch, limits: limits, initialized: make(chan struct{}), root: root, disk: make(map[string]diskEntry)}
+	cache := &Cache{
+		entries:         make(map[string]*entry),
+		ctx:             ctx,
+		cancel:          cancel,
+		jobs:            make(chan job, limits.entries),
+		changed:         changed,
+		fetch:           fetch,
+		limits:          limits,
+		initialized:     make(chan struct{}),
+		root:            root,
+		disk:            make(map[string]diskEntry),
+		dirtyAccess:     make(map[string]struct{}),
+		lastAccessFlush: hooks.now(),
+		now:             hooks.now,
+		probeHeader:     hooks.probeHeader,
+		decodePixels:    hooks.decodePixels,
+		decodeImage:     hooks.decodeImage,
+	}
 	cache.wg.Add(1)
 	go func() { defer cache.wg.Done(); cache.scan(); close(cache.initialized) }()
 	for range 4 {
@@ -248,7 +299,10 @@ func (cache *Cache) load(task job) {
 	}
 	var pixels imagecodec.Pixels
 	if err == nil {
-		pixels, _, err = imagecodec.DecodePixels(data)
+		pixels, _, err = cache.decodePixels(data)
+		if err != nil && fromDisk {
+			cache.removeDisk(task.key)
+		}
 	}
 	if err == nil && !fromDisk {
 		err = cache.writeDisk(task.key, data)
@@ -302,7 +356,7 @@ func (cache *Cache) ReadCached(raw string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err = imagecodec.Decode(data); err != nil {
+	if _, _, err = cache.decodeImage(data); err != nil {
 		cache.removeDisk(key)
 		return nil, ErrNotCached
 	}
@@ -317,6 +371,7 @@ func (cache *Cache) Close() {
 		cache.cancel()
 		cache.wg.Wait()
 		cache.diskMu.Lock()
+		cache.flushDirtyAccessLocked(cache.now())
 		cache.root.Close()
 		cache.diskMu.Unlock()
 	})
@@ -381,7 +436,7 @@ func (cache *Cache) scan() {
 					cache.removeDiskLocked(key)
 					continue
 				}
-				if _, _, err = imagecodec.Decode(data); err != nil {
+				if err = cache.probeHeader(data); err != nil {
 					cache.removeDiskLocked(key)
 					continue
 				}
@@ -433,13 +488,37 @@ func (cache *Cache) readDisk(key string) ([]byte, error) {
 		cache.removeDiskLocked(key)
 		return nil, ErrNotCached
 	}
-	value.Accessed = time.Now().UnixNano()
+	now := cache.now()
+	value.Accessed = now.UnixNano()
 	cache.disk[key] = value
-	metadata, _ := json.Marshal(value)
-	if err := cache.atomicWrite(key+".json", metadata); err != nil {
-		return nil, err
+	cache.dirtyAccess[key] = struct{}{}
+	if now.Sub(cache.lastAccessFlush) >= accessFlushInterval {
+		cache.flushDirtyAccessLocked(now)
 	}
 	return data, nil
+}
+
+func (cache *Cache) flushDirtyAccessLocked(now time.Time) {
+	if len(cache.dirtyAccess) == 0 {
+		cache.lastAccessFlush = now
+		return
+	}
+	for key := range cache.dirtyAccess {
+		value, ok := cache.disk[key]
+		if !ok {
+			delete(cache.dirtyAccess, key)
+			continue
+		}
+		metadata, err := json.Marshal(value)
+		if err != nil {
+			delete(cache.dirtyAccess, key)
+			continue
+		}
+		if err := cache.atomicWrite(key+".json", metadata); err == nil {
+			delete(cache.dirtyAccess, key)
+		}
+	}
+	cache.lastAccessFlush = now
 }
 
 func (cache *Cache) removeDisk(key string) {
@@ -452,6 +531,7 @@ func (cache *Cache) removeDiskLocked(key string) {
 		cache.diskBytes -= value.Size
 		delete(cache.disk, key)
 	}
+	delete(cache.dirtyAccess, key)
 	cache.root.Remove(key + ".img")
 	cache.root.Remove(key + ".json")
 }
@@ -486,7 +566,7 @@ func (cache *Cache) writeDisk(key string, data []byte) error {
 	if err := cache.atomicWrite(key+".img", data); err != nil {
 		return err
 	}
-	value := diskEntry{Size: int64(len(data)), Digest: fmt.Sprintf("%x", sha256.Sum256(data)), Accessed: time.Now().UnixNano()}
+	value := diskEntry{Size: int64(len(data)), Digest: fmt.Sprintf("%x", sha256.Sum256(data)), Accessed: cache.now().UnixNano()}
 	metadata, _ := json.Marshal(value)
 	if err := cache.atomicWrite(key+".json", metadata); err != nil {
 		cache.root.Remove(key + ".img")
@@ -494,10 +574,12 @@ func (cache *Cache) writeDisk(key string, data []byte) error {
 	}
 	cache.disk[key] = value
 	cache.diskBytes += value.Size
+	delete(cache.dirtyAccess, key)
 	return nil
 }
 
 func (cache *Cache) atomicWrite(name string, data []byte) error {
+	cache.atomicWrites.Add(1)
 	// The root confines every path; a random exclusive temporary file prevents
 	// either a stale crash file or a symlink from being followed while writing.
 	temporary := "media-" + rand.Text() + ".tmp"

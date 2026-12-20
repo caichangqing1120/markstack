@@ -15,8 +15,9 @@ import (
 const maxPDFImageAliases = 256
 
 type pdfImages struct {
-	groups  map[pdfImageBucket]*pdfImageGroup
-	aliases map[[sha256.Size]byte]string
+	groups     map[pdfImageBucket]*pdfImageGroup
+	aliases    map[[sha256.Size]byte]string
+	probeCount int
 }
 
 type pdfImageBucket struct {
@@ -61,6 +62,7 @@ func (images *pdfImages) register(pdf *fpdf.Fpdf, data []byte, options fpdf.Imag
 		}
 		group.names = map[[sha256.Size]byte]string{identity: group.first}
 	}
+	images.probeCount++
 	probe := fpdf.New("P", "mm", "A4", "")
 	info := probe.RegisterImageOptionsReader("image", options, bytes.NewReader(data))
 	if err := probe.Error(); err != nil {
@@ -93,22 +95,74 @@ func registeredPDFImageKey(info *fpdf.ImageInfoType) ([sha256.Size]byte, error) 
 	return sha256.Sum256(encoded), err
 }
 
+var pngFileSignature = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+
 func bucketPDFImage(data []byte, size image.Point) (pdfImageBucket, error) {
 	bucket := pdfImageBucket{size: size}
-	// FPDF preserves these filtered RGBA bytes across its color and mask streams.
-	if len(data) < 33 || data[24] != 8 || (data[25] != 4 && data[25] != 6) || data[28] != 0 {
+	if len(data) < 33 || !bytes.Equal(data[:8], pngFileSignature) || binary.BigEndian.Uint32(data[8:12]) != 13 || string(data[12:16]) != "IHDR" {
+		bucket.content = sha256.Sum256(data)
 		return bucket, nil
 	}
-	bucket.alpha8 = true
-	stream, err := zlib.NewReader(&pngImageData{chunks: data[33:]})
-	if err != nil {
+	// FPDF preserves these filtered RGBA bytes across its color and mask streams.
+	if data[24] == 8 && (data[25] == 4 || data[25] == 6) && data[28] == 0 {
+		bucket.alpha8 = true
+		stream, err := zlib.NewReader(&pngImageData{chunks: data[33:]})
+		if err != nil {
+			return bucket, err
+		}
+		defer stream.Close()
+		digest := sha256.New()
+		_, err = io.Copy(digest, stream)
+		digest.Sum(bucket.content[:0])
 		return bucket, err
 	}
-	defer stream.Close()
+	// For non-alpha8 PNGs (e.g., grayscale, RGB, indexed), hash only critical
+	// image chunks (IHDR + PLTE + tRNS + concatenated IDAT payloads), skipping
+	// ancillary metadata chunks like tEXt/iTXt/tIME. This keeps distinct
+	// same-size screenshots in separate buckets (zero fpdf probe collisions)
+	// while still deduplicating metadata-only aliases.
 	digest := sha256.New()
-	_, err = io.Copy(digest, stream)
+	digest.Write([]byte("IHDR"))
+	digest.Write(data[16:29])
+	chunks := data[33:]
+	sawIDAT := false
+	for len(chunks) > 0 {
+		if len(chunks) < 12 {
+			bucket.content = sha256.Sum256(data)
+			return bucket, nil
+		}
+		length := binary.BigEndian.Uint32(chunks[:4])
+		if uint64(length) > uint64(len(chunks)-12) {
+			bucket.content = sha256.Sum256(data)
+			return bucket, nil
+		}
+		end := 8 + int(length)
+		kind := string(chunks[4:8])
+		payload := chunks[8:end]
+		switch kind {
+		case "PLTE", "tRNS":
+			digest.Write(chunks[4:8])
+			digest.Write(chunks[:4])
+			digest.Write(payload)
+		case "IDAT":
+			if !sawIDAT {
+				digest.Write([]byte("IDAT"))
+				sawIDAT = true
+			}
+			digest.Write(payload)
+		case "IEND":
+			digest.Write([]byte("IEND"))
+			chunks = nil
+			continue
+		}
+		chunks = chunks[end+4:]
+	}
+	if !sawIDAT {
+		bucket.content = sha256.Sum256(data)
+		return bucket, nil
+	}
 	digest.Sum(bucket.content[:0])
-	return bucket, err
+	return bucket, nil
 }
 
 type pngImageData struct {

@@ -35,6 +35,35 @@ func ValidDimensions(width, height int) bool {
 	return width > 0 && height > 0 && width <= MaxDimension && height <= MaxDimension && width <= MaxPixels/height
 }
 
+// ProbeHeader validates image byte size, format header, and dimensions without
+// allocating or decoding pixel buffers. Static SVG inputs are validated for
+// allowed XML structure and viewport bounds without rasterization.
+func ProbeHeader(data []byte) error {
+	if len(data) > MaxBytes {
+		return ErrTooLarge
+	}
+	trimmed := bytes.TrimSpace(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf}))
+	if bytes.HasPrefix(trimmed, []byte("<")) {
+		root, err := parseStaticSVG(trimmed)
+		if err != nil {
+			return err
+		}
+		_, _, _, err = svgViewport(root)
+		return err
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	if !ValidDimensions(config.Width, config.Height) {
+		return ErrTooLarge
+	}
+	if format != "png" && format != "jpeg" && format != "gif" && format != "webp" {
+		return image.ErrFormat
+	}
+	return nil
+}
+
 // Decode detects content rather than trusting a filename or Content-Type.
 // Raster dimensions and SVG structure are checked before allocating pixels.
 func Decode(data []byte) (image.Image, string, error) {

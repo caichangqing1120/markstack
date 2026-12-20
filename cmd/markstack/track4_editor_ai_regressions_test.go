@@ -480,6 +480,7 @@ func TestTrack4AIGraphLinksOffsetAndRetryAndGhostText(t *testing.T) {
 	}
 
 	// 3. Ghost text supports virtual paragraph end offset (block.End == 0).
+	state.preferences.Labs.GhostText = true
 	state.mode = renderedMode
 	state.rich = renderedEditor{
 		active:       true,

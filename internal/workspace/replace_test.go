@@ -485,4 +485,54 @@ func TestPlanWorkspaceReplaceBoundedScanAndMidScanCancellation(t *testing.T) {
 	}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled during 0-match literal scan, got %v (errCalls=%d)", err, zeroLitCtx.errCalls.Load())
 	}
+
+	// 6. Early match at byte 0 followed by large trailing body cancels INSIDE regex engine (ctxRuneReader).
+	earlyRoot := t.TempDir()
+	earlyBody := "EARLY_HIT\n" + strings.Repeat("filler text line without target\n", 20000)
+	if err := os.WriteFile(filepath.Join(earlyRoot, "early.md"), []byte(earlyBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	earlyCtx := newCountdownCancelContext(15)
+	if _, err := PlanWorkspaceReplace(earlyCtx, earlyRoot, ReplaceOptions{
+		Query:       "EARLY_HIT",
+		Replacement: "REPLACED",
+		Regex:       true,
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled mid-engine after early match, got %v (errCalls=%d)", err, earlyCtx.errCalls.Load())
+	}
+	if calls := earlyCtx.errCalls.Load(); calls < 15 || calls > 25 {
+		t.Fatalf("expected prompt cancellation inside ctxRuneReader near threshold 15, got errCalls=%d", calls)
+	}
+
+	// 7. Excessive caller MaxMatches (1_000_000) is strictly clamped to fixed MaxAllowedReplaceMatches with Truncated=true.
+	capRoot := t.TempDir()
+	capBody := strings.Repeat("a ", MaxAllowedReplaceMatches+1000)
+	if err := os.WriteFile(filepath.Join(capRoot, "huge-matches.md"), []byte(capBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clampedRegex, err := PlanWorkspaceReplace(context.Background(), capRoot, ReplaceOptions{
+		Query:       "a",
+		Replacement: "b",
+		Regex:       true,
+		MaxMatches:  1_000_000,
+	})
+	if err != nil {
+		t.Fatalf("clamped regex replace err=%v", err)
+	}
+	if clampedRegex.TotalMatches != MaxAllowedReplaceMatches || !clampedRegex.Truncated {
+		t.Fatalf("excessive regex MaxMatches not clamped: total=%d truncated=%v want=%d/true", clampedRegex.TotalMatches, clampedRegex.Truncated, MaxAllowedReplaceMatches)
+	}
+	clampedLit, err := PlanWorkspaceReplace(context.Background(), capRoot, ReplaceOptions{
+		Query:         "a",
+		Replacement:   "b",
+		CaseSensitive: true,
+		Regex:         false,
+		MaxMatches:    1_000_000,
+	})
+	if err != nil {
+		t.Fatalf("clamped literal replace err=%v", err)
+	}
+	if clampedLit.TotalMatches != MaxAllowedReplaceMatches || !clampedLit.Truncated {
+		t.Fatalf("excessive literal MaxMatches not clamped: total=%d truncated=%v want=%d/true", clampedLit.TotalMatches, clampedLit.Truncated, MaxAllowedReplaceMatches)
+	}
 }

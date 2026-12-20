@@ -452,3 +452,43 @@ func TestManuscriptBinderSaveOrderAbortsWhenSnapshotDirEmptyForBothManifests(t *
 		})
 	}
 }
+
+func TestManuscriptBinderSaveOrderFailsClosedWhenOpenRootFails(t *testing.T) {
+	s, d := testDriver(t)
+	defer s.shutdownBackground()
+	if err := d.Resize(1280, 860); err != nil {
+		t.Fatal(err)
+	}
+	// Point workspace root to a regular file so os.OpenRoot fails deterministically.
+	notADir := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(notADir, []byte("blocker"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.session.Root = notADir
+	s.persistence.snapshots = session.SnapshotStore{Dir: filepath.Join(t.TempDir(), "snapshots")}
+	mb := &s.panels.manuscriptBinder
+	mb.manifestFile = "SUMMARY.md"
+	mb.chapters = []workspace.BinderChapter{{RelSlash: "ch1.md", Title: "Ch1", Included: true}}
+
+	if err := mb.saveOrder(s); err == nil {
+		t.Fatal("expected saveOrder to fail closed when os.OpenRoot fails")
+	}
+	if mb.status == "" || s.message == "" {
+		t.Fatalf("expected UI status/message on OpenRoot failure, status=%q message=%q", mb.status, s.message)
+	}
+	data, err := os.ReadFile(notADir)
+	if err != nil || string(data) != "blocker" {
+		t.Fatalf("non-directory root file was unexpectedly altered: err=%v data=%q", err, data)
+	}
+
+	// Missing directory must also fail closed and surface error to UI.
+	mb.status = ""
+	s.message = ""
+	s.session.Root = filepath.Join(t.TempDir(), "does-not-exist")
+	if err := mb.saveOrder(s); err == nil {
+		t.Fatal("expected saveOrder to fail closed for missing workspace root")
+	}
+	if mb.status == "" || s.message == "" {
+		t.Fatalf("expected UI status/message on missing root failure, status=%q message=%q", mb.status, s.message)
+	}
+}

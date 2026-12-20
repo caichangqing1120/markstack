@@ -307,39 +307,49 @@ func (mb *manuscriptBinderState) saveOrder(state *model) error {
 		bookTitle = filepath.Base(state.session.Root)
 	}
 	// Preserve previous manifest in local history before overwriting.
-	if absRoot, err := filepath.Abs(state.session.Root); err == nil {
-		canonicalRoot := absRoot
-		if eval, evalErr := filepath.EvalSymlinks(absRoot); evalErr == nil {
-			canonicalRoot = eval
-		}
-		if rootHandle, openErr := os.OpenRoot(canonicalRoot); openErr == nil {
-			var backupErr error
-			if info, statErr := rootHandle.Lstat(manifestFile); statErr == nil && info.Mode()&os.ModeSymlink == 0 && info.Mode().IsRegular() {
-				prevBytes, readErr := rootHandle.ReadFile(manifestFile)
-				if readErr != nil {
-					backupErr = fmt.Errorf("read %s for local history: %w", manifestFile, readErr)
-				} else if len(prevBytes) > 0 {
-					if state.persistence.snapshots.Dir == "" {
-						backupErr = fmt.Errorf("local history unavailable for %s", manifestFile)
-					} else if _, snapErr := state.persistence.snapshots.RecordWithReason(
-						filepath.Join(state.session.Root, manifestFile),
-						prevBytes,
-						session.SnapshotReasonBeforeRestore,
-					); snapErr != nil {
-						backupErr = fmt.Errorf("record local history for %s: %w", manifestFile, snapErr)
-					}
-				}
-			} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-				backupErr = fmt.Errorf("stat %s for local history: %w", manifestFile, statErr)
+	absRoot, err := filepath.Abs(state.session.Root)
+	if err != nil {
+		mb.status = err.Error()
+		state.message = err.Error()
+		state.invalidator.Invalidate()
+		return err
+	}
+	canonicalRoot := absRoot
+	if eval, evalErr := filepath.EvalSymlinks(absRoot); evalErr == nil {
+		canonicalRoot = eval
+	}
+	rootHandle, openErr := os.OpenRoot(canonicalRoot)
+	if openErr != nil {
+		mb.status = openErr.Error()
+		state.message = openErr.Error()
+		state.invalidator.Invalidate()
+		return openErr
+	}
+	var backupErr error
+	if info, statErr := rootHandle.Lstat(manifestFile); statErr == nil && info.Mode()&os.ModeSymlink == 0 && info.Mode().IsRegular() {
+		prevBytes, readErr := rootHandle.ReadFile(manifestFile)
+		if readErr != nil {
+			backupErr = fmt.Errorf("read %s for local history: %w", manifestFile, readErr)
+		} else if len(prevBytes) > 0 {
+			if state.persistence.snapshots.Dir == "" {
+				backupErr = fmt.Errorf("local history unavailable for %s", manifestFile)
+			} else if _, snapErr := state.persistence.snapshots.RecordWithReason(
+				filepath.Join(state.session.Root, manifestFile),
+				prevBytes,
+				session.SnapshotReasonBeforeRestore,
+			); snapErr != nil {
+				backupErr = fmt.Errorf("record local history for %s: %w", manifestFile, snapErr)
 			}
-			_ = rootHandle.Close()
-			if backupErr != nil {
-				mb.status = backupErr.Error()
-				state.message = backupErr.Error()
-				state.invalidator.Invalidate()
-				return backupErr
-			}
 		}
+	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		backupErr = fmt.Errorf("stat %s for local history: %w", manifestFile, statErr)
+	}
+	_ = rootHandle.Close()
+	if backupErr != nil {
+		mb.status = backupErr.Error()
+		state.message = backupErr.Error()
+		state.invalidator.Invalidate()
+		return backupErr
 	}
 	if err := workspace.SaveBinderManifest(state.session.Root, manifestFile, bookTitle, mb.chapters); err != nil {
 		mb.status = err.Error()

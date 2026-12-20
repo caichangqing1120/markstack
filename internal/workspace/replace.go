@@ -19,7 +19,8 @@ import (
 const (
 	DefaultMaxReplaceFiles   = 200
 	DefaultMaxReplaceMatches = 10000
-	maxRegexReplaceScanCap   = 65536
+	MaxAllowedReplaceMatches = 65536
+	maxRegexReplaceScanCap   = MaxAllowedReplaceMatches
 	literalReplaceChunkBytes = 64 << 10
 )
 
@@ -84,7 +85,7 @@ func PlanWorkspaceReplace(ctx context.Context, root string, options ReplaceOptio
 	if err != nil {
 		return plan, fmt.Errorf("invalid search expression: %w", err)
 	}
-	skipTrailingEOF := options.Regex && regexSkipsTrailingNewlineEOF(pattern)
+	profile := inspectRegexProfile(pattern, options.Regex)
 	root, err = filepath.Abs(root)
 	if err != nil {
 		return plan, err
@@ -113,6 +114,9 @@ func PlanWorkspaceReplace(ctx context.Context, root string, options ReplaceOptio
 	maxMatches := options.MaxMatches
 	if maxMatches <= 0 {
 		maxMatches = DefaultMaxReplaceMatches
+	}
+	if maxMatches > MaxAllowedReplaceMatches {
+		maxMatches = MaxAllowedReplaceMatches
 	}
 	openBuffers := normalizeOpenBuffers(options.OpenBuffers)
 
@@ -199,7 +203,7 @@ func PlanWorkspaceReplace(ctx context.Context, root string, options ReplaceOptio
 		}
 
 		remaining := maxMatches - plan.TotalMatches
-		patches, matches, truncated, patchErr := planTextReplacePatches(ctx, original, matcher, literalNeedle, options.Replacement, options.Regex, options.CaseSensitive, skipTrailingEOF, remaining)
+		patches, matches, truncated, patchErr := planTextReplacePatches(ctx, original, matcher, literalNeedle, options.Replacement, options.Regex, options.CaseSensitive, profile, remaining)
 		if patchErr != nil {
 			return patchErr
 		}
@@ -250,27 +254,65 @@ func PlanWorkspaceReplace(ctx context.Context, root string, options ReplaceOptio
 	return plan, nil
 }
 
-func regexSkipsTrailingNewlineEOF(pattern string) bool {
+type regexScanProfile struct {
+	skipTrailingEOF bool
+	hasLeftContext  bool
+	hasBeginText    bool
+	hasEndText      bool
+	canMatchNewline bool
+}
+
+func inspectRegexProfile(pattern string, isRegex bool) regexScanProfile {
+	if !isRegex {
+		return regexScanProfile{}
+	}
 	parsed, err := syntax.Parse(pattern, syntax.Perl)
 	if err != nil {
-		return false
+		return regexScanProfile{hasLeftContext: true, canMatchNewline: true}
 	}
+	var p regexScanProfile
 	hasLineAnchor := false
 	hasEndTextAnchor := false
 	var walk func(*syntax.Regexp)
 	walk = func(re *syntax.Regexp) {
 		switch re.Op {
-		case syntax.OpBeginLine, syntax.OpEndLine:
+		case syntax.OpBeginLine:
 			hasLineAnchor = true
+			p.hasLeftContext = true
+		case syntax.OpEndLine:
+			hasLineAnchor = true
+		case syntax.OpBeginText:
+			p.hasBeginText = true
+			p.hasLeftContext = true
 		case syntax.OpEndText:
 			hasEndTextAnchor = true
+			p.hasEndText = true
+		case syntax.OpWordBoundary, syntax.OpNoWordBoundary:
+			p.hasLeftContext = true
+		case syntax.OpAnyChar:
+			p.canMatchNewline = true
+		case syntax.OpLiteral:
+			for _, r := range re.Rune {
+				if r == '\n' {
+					p.canMatchNewline = true
+					break
+				}
+			}
+		case syntax.OpCharClass:
+			for i := 0; i+1 < len(re.Rune); i += 2 {
+				if re.Rune[i] <= '\n' && '\n' <= re.Rune[i+1] {
+					p.canMatchNewline = true
+					break
+				}
+			}
 		}
 		for _, sub := range re.Sub {
 			walk(sub)
 		}
 	}
 	walk(parsed)
-	return hasLineAnchor && !hasEndTextAnchor
+	p.skipTrailingEOF = hasLineAnchor && !hasEndTextAnchor
+	return p
 }
 
 type ctxRuneReader struct {
@@ -306,11 +348,14 @@ func planTextReplacePatches(
 	replacement string,
 	isRegex bool,
 	caseSensitive bool,
-	skipTrailingEOF bool,
+	profile regexScanProfile,
 	maxMatches int,
 ) ([]TextPatch, int, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, false, err
+	}
+	if maxMatches > MaxAllowedReplaceMatches {
+		maxMatches = MaxAllowedReplaceMatches
 	}
 	lfSource, lfToOrig, newline := normalizeSourceForReplace(source)
 	literalReplacement := ""
@@ -321,8 +366,264 @@ func planTextReplacePatches(
 		}
 	}
 
-	// Probe cancelable contexts via a chunk-checked RuneReader so 0-match scans
-	// on large files honor cancellation promptly and avoid a second full pass.
+	// Fast streaming path: patterns without left-context anchors (^, \A, \b, \B)
+	// can be scanned match-by-match with ctxRuneReader in O(1) scan memory and
+	// respond to ctx cancellation at every 1024 runes throughout the entire file.
+	if !profile.hasLeftContext {
+		return planStreamingRegexPatches(ctx, source, lfSource, lfToOrig, newline, matcher, replacement, literalReplacement, isRegex, profile.skipTrailingEOF, maxMatches)
+	}
+
+	// Line-scoped path: left-context anchors that cannot match '\n' and do not use
+	// document-start (\A / (?-m)^) or document-end (\z / (?-m)$) can be scanned
+	// line-by-line with prompt cancellation.
+	if !profile.canMatchNewline && !profile.hasBeginText && !profile.hasEndText {
+		return planLineScopedAnchorRegexPatches(ctx, source, lfSource, lfToOrig, newline, matcher, replacement, profile.skipTrailingEOF, maxMatches)
+	}
+
+	// Fallback path for rare combinations of left-context anchors + multiline matching
+	// or document-start (\A): probe with ctxRuneReader first and cap all batches strictly
+	// at the fixed constant maxRegexReplaceScanCap (never growing with caller MaxMatches).
+	return planBoundedWholeTextRegexPatches(ctx, source, lfSource, lfToOrig, newline, matcher, replacement, literalReplacement, isRegex, profile.skipTrailingEOF, maxMatches)
+}
+
+func planStreamingRegexPatches(
+	ctx context.Context,
+	source string,
+	lfSource string,
+	lfToOrig []int,
+	newline string,
+	matcher *regexp.Regexp,
+	replacement string,
+	literalReplacement string,
+	isRegex bool,
+	skipTrailingEOF bool,
+	maxMatches int,
+) ([]TextPatch, int, bool, error) {
+	var patches []TextPatch
+	matches := 0
+	truncated := false
+	pos := 0
+	prevNonEmptyEnd := -1
+	lastOrigEnd := 0
+	hasTrailingLF := len(lfSource) > 0 && lfSource[len(lfSource)-1] == '\n'
+
+	for pos <= len(lfSource) {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, false, err
+		}
+		reader := &ctxRuneReader{ctx: ctx, s: lfSource[pos:]}
+		loc := matcher.FindReaderSubmatchIndex(reader)
+		if err := ctx.Err(); err != nil {
+			return nil, 0, false, err
+		}
+		if len(loc) < 2 {
+			break
+		}
+		for k := range loc {
+			if loc[k] >= 0 {
+				loc[k] += pos
+			}
+		}
+		start, end := loc[0], loc[1]
+		if start < pos || end < start || end > len(lfSource) {
+			break
+		}
+		// Match RE2 allMatches semantics: do not emit a zero-width match immediately
+		// at the end offset of a preceding non-empty match.
+		if start == end && start == prevNonEmptyEnd {
+			pos = advanceUTF8RuneBoundary(lfSource, end)
+			continue
+		}
+		if skipTrailingEOF && hasTrailingLF && start == len(lfSource) && end == len(lfSource) {
+			break
+		}
+		if start == end {
+			pos = advanceUTF8RuneBoundary(lfSource, end)
+		} else {
+			prevNonEmptyEnd = end
+			pos = end
+		}
+
+		origStart := mapLFOffsetToOrig(start, lfToOrig)
+		origEnd := mapLFOffsetToOrig(end, lfToOrig)
+		if origStart < lastOrigEnd || origEnd < origStart || origEnd > len(source) {
+			continue
+		}
+		if (origStart < len(source) && !utf8.RuneStart(source[origStart])) || (origEnd < len(source) && !utf8.RuneStart(source[origEnd])) {
+			continue
+		}
+
+		expanded := literalReplacement
+		if isRegex {
+			expanded = normalizeReplaceNewlines(string(matcher.ExpandString(nil, replacement, lfSource, loc)), newline)
+		}
+		if source[origStart:origEnd] == expanded {
+			continue
+		}
+		if matches >= maxMatches {
+			truncated = true
+			break
+		}
+		patches = append(patches, TextPatch{
+			Start: origStart,
+			End:   origEnd,
+			Text:  expanded,
+		})
+		lastOrigEnd = origEnd
+		matches++
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, 0, false, err
+	}
+	return patches, matches, truncated, nil
+}
+
+func planLineScopedAnchorRegexPatches(
+	ctx context.Context,
+	source string,
+	lfSource string,
+	lfToOrig []int,
+	newline string,
+	matcher *regexp.Regexp,
+	replacement string,
+	skipTrailingEOF bool,
+	maxMatches int,
+) ([]TextPatch, int, bool, error) {
+	var patches []TextPatch
+	matches := 0
+	truncated := false
+	lastOrigEnd := 0
+
+	lineStart := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, false, err
+		}
+		relNL := strings.IndexByte(lfSource[lineStart:], '\n')
+		hasNL := relNL >= 0
+		lineEnd := len(lfSource)
+		if hasNL {
+			lineEnd = lineStart + relNL
+		}
+		line := lfSource[lineStart:lineEnd]
+
+		if ctx.Done() != nil && len(line) > 4096 {
+			probe := &ctxRuneReader{ctx: ctx, s: line}
+			first := matcher.FindReaderSubmatchIndex(probe)
+			if err := ctx.Err(); err != nil {
+				return nil, 0, false, err
+			}
+			if first == nil {
+				if !hasNL {
+					break
+				}
+				lineStart = lineEnd + 1
+				if skipTrailingEOF && lineStart == len(lfSource) {
+					break
+				}
+				continue
+			}
+		}
+
+		remaining := max(0, maxMatches-matches)
+		hardCap := maxRegexReplaceScanCap + 2
+		limit := min(remaining+2, hardCap)
+		if limit < 2 {
+			limit = 2
+		}
+		processed := 0
+		minNext := 0
+		for {
+			if err := ctx.Err(); err != nil {
+				return nil, 0, false, err
+			}
+			locs := matcher.FindAllStringSubmatchIndex(line, limit)
+			if err := ctx.Err(); err != nil {
+				return nil, 0, false, err
+			}
+			if len(locs) == 0 {
+				break
+			}
+			for i := processed; i < len(locs); i++ {
+				if (i-processed)&255 == 0 {
+					if err := ctx.Err(); err != nil {
+						return nil, 0, false, err
+					}
+				}
+				loc := locs[i]
+				if len(loc) < 2 {
+					continue
+				}
+				start, end := loc[0], loc[1]
+				if start < minNext || end < start || end > len(line) {
+					continue
+				}
+				if start == end {
+					minNext = advanceUTF8RuneBoundary(line, end)
+				} else {
+					minNext = end
+				}
+				origStart := mapLFOffsetToOrig(lineStart+start, lfToOrig)
+				origEnd := mapLFOffsetToOrig(lineStart+end, lfToOrig)
+				if origStart < lastOrigEnd || origEnd < origStart || origEnd > len(source) {
+					continue
+				}
+				if (origStart < len(source) && !utf8.RuneStart(source[origStart])) || (origEnd < len(source) && !utf8.RuneStart(source[origEnd])) {
+					continue
+				}
+				expanded := normalizeReplaceNewlines(string(matcher.ExpandString(nil, replacement, line, loc)), newline)
+				if source[origStart:origEnd] == expanded {
+					continue
+				}
+				if matches >= maxMatches {
+					truncated = true
+					break
+				}
+				patches = append(patches, TextPatch{
+					Start: origStart,
+					End:   origEnd,
+					Text:  expanded,
+				})
+				lastOrigEnd = origEnd
+				matches++
+			}
+			processed = len(locs)
+			if truncated || len(locs) < limit {
+				break
+			}
+			if limit >= hardCap {
+				truncated = true
+				break
+			}
+			limit = min(limit*2, hardCap)
+		}
+		if truncated || !hasNL {
+			break
+		}
+		lineStart = lineEnd + 1
+		if skipTrailingEOF && lineStart == len(lfSource) {
+			break
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, 0, false, err
+	}
+	return patches, matches, truncated, nil
+}
+
+func planBoundedWholeTextRegexPatches(
+	ctx context.Context,
+	source string,
+	lfSource string,
+	lfToOrig []int,
+	newline string,
+	matcher *regexp.Regexp,
+	replacement string,
+	literalReplacement string,
+	isRegex bool,
+	skipTrailingEOF bool,
+	maxMatches int,
+) ([]TextPatch, int, bool, error) {
 	if ctx.Done() != nil {
 		probe := &ctxRuneReader{ctx: ctx, s: lfSource}
 		first := matcher.FindReaderSubmatchIndex(probe)
@@ -334,7 +635,7 @@ func planTextReplacePatches(
 		}
 	}
 
-	hardCap := max(maxMatches+2, maxRegexReplaceScanCap)
+	hardCap := maxRegexReplaceScanCap + 2
 	limit := min(maxMatches+2, hardCap)
 	if limit < 2 {
 		limit = 2
@@ -382,8 +683,6 @@ func planTextReplacePatches(
 			if start < minNextLF {
 				continue
 			}
-			// Only multiline line anchors (^ / $) without explicit document-end (\z / (?-m)$)
-			// treat a trailing newline as terminating the last line rather than starting an empty line.
 			if skipTrailingEOF && hasTrailingLF && start == len(lfSource) && end == len(lfSource) {
 				continue
 			}

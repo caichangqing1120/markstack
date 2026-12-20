@@ -58,16 +58,20 @@ The passphrase shown is a disposable demo value. Keep your own passphrase privat
 
 | Pillar | What MarkStack Does |
 | :--- | :--- |
-| **1. Open & Write** | Native GPU rendering via Go + Viva (no WebView or Electron) with a **Paper-First** borderless topbar (centered `.md`-hidden single-doc title, Auto-Quiet typing chrome, wide-canvas In-Paper Floating TOC, and quiet `26px` footer with `DocInfoCard`), paired with an instant **`38px` Selection Bubble Menu** (`*`/`` ` ``/`~`/`=` auto-wrap & URL paste-to-link) and grouped `/` Slash Menu; zero setup wizard on first launch (creates a local `~/Documents/MarkStack` or `~/Documents/墨栈` starter folder); lock-free background `VaultDaemon` using native OS file watchers (`kqueue`, `inotify`, `ReadDirectoryChangesW`) so typing never stalls on filesystem scans. |
+| **1. Open & Write** | Native GPU rendering via Go + Viva (no WebView or Electron) with a **Paper-First** borderless topbar (centered `.md`-hidden single-doc title, Auto-Quiet typing chrome, wide-canvas In-Paper Floating TOC, drag-and-drop Outline reordering with subtree Promote/Demote, and quiet `26px` footer with `DocInfoCard` prose word stats), paired with an instant **`38px` Selection Bubble Menu** (including table-cell inline formatting, `*`/`` ` ``/`~`/`=` auto-wrap & URL paste-to-link) and grouped `/` Slash Menu; zero setup wizard on first launch (creates a local `~/Documents/MarkStack` or `~/Documents/墨栈` starter folder); lock-free background `VaultDaemon` using native OS file watchers (`kqueue` dirty-directory scanning on macOS, `inotify` on Linux, `ReadDirectoryChangesW` on Windows) so typing never stalls on filesystem scans. |
 | **2. Zero Data Loss** | Visual edits apply validated byte-range patches (`EditRange` / `ApplyPatches`) that preserve untouched bytes, `UTF-8 BOM`, and `CRLF`/`LF` line endings. Uncommitted IME preedit text never writes to disk (verified across a 100-case IME matrix, a 300-doc bilingual round-trip corpus, and 4 Go fuzz targets). Crashes write redacted local reports with zero document text and offer one-click recovery on next launch. |
-| **3. Chinese-First, Bilingual Typography** | Lossless `0.12em` visual CJK-Latin micro-spacing, **CLREQ** punctuation compression (`all` / `edges` / `off`) in PDF/HTML exports & kinsoku line-breaking (keeping live canvas caret geometry jump-free), opt-in IME-safe smart punctuation, repeated-punctuation lint (preserving `……` and `——`), and zero-CGO native offline Latin spell checking (`NSSpellChecker` on macOS, `ISpellChecker` COM on Windows, `libhunspell` on Linux with graceful fallback) across both Rendered and Source modes. |
-| **4. One-Click Publish & Export** | Visual Export popover with **`[PDF]` / `[DOCX]` / `[HTML]` format tiles**, plus one-click copy for **WeChat Official Account** (pure inline `style`, zero `<style>`/`class`, inline `<svg>` math & Mermaid, pending local image summary & optional uploader hook), **Zhihu** (strict allowlist + `data-formula`), or **Generic Rich Text** (with quick style chips). Export pure-Go **PDF** with bundled Noto Sans SC across **5 presets** (`Standard`, `Compact`, `Tech`, `Academic`, and `Official` 156×225 mm text-box margin preset — with zero-bloat system CJK serif extraction & toggle in Settings, OS/2 `fsType` license checks, and optional Emoji fallback), **DOCX**, CSP-safe offline **HTML**, and multi-chapter books via **Manuscript Binder** (`GB/T 7714` & `APA` BibTeX). |
+| **3. Chinese-First, Bilingual Typography** | Lossless `0.12em` visual CJK-Latin micro-spacing, **CLREQ** punctuation compression (`all` / `edges` / `off`) in PDF/HTML exports & kinsoku line-breaking (keeping live canvas caret geometry jump-free), opt-in IME-safe smart punctuation, unified local proofreading (opt-in Pangu spacing, quote-style checks, workspace `.markstack/writing-terms.md` glossary & repeated-punctuation lint preserving `……` and `——`), bounded-worker zero-CGO native offline Latin spell checking (`NSSpellChecker` on macOS, `ISpellChecker` COM on Windows, `libhunspell` on Linux with graceful fallback), and zero-CGO macOS rich-HTML clipboard paste via `purego` (no `import "C"` in `cmd/markstack/clipboard_html_read_darwin.go`; two platform-specific macOS CGO bridges remain for OS locale in `cmd/markstack/locale_darwin.go` and Trash in `internal/workspace/trash_darwin.go`, both with non-CGO fallbacks, alongside Viva's macOS GUI CGO runtime). |
+| **4. One-Click Publish & Export** | Visual Export popover with **`[PDF]` / `[DOCX]` / `[HTML]` format tiles**, plus one-click copy for **WeChat Official Account** (pure inline `style`, zero `<style>`/`class`, inline `<svg>` math & Mermaid, pending local image summary & optional uploader hook), **Zhihu** (strict allowlist + `data-formula`), or **Generic Rich Text** (with quick style chips). Export pure-Go **PDF** with bundled Noto Sans SC and **JetBrains Mono** code font (automatic CJK fallback), system CJK **true bold** headings, **bidirectional internal links** (`#heading` & footnote jumps), adaptive table column widths, automatic figure/table numbering (`Academic` preset default or opt-in), `U+FFFF`+ supplementary-plane vector outline fallback (`/ActualText`), across **5 presets** (`Standard`, `Compact`, `Tech`, `Academic`, and `Official` 156×225 mm — with zero-bloat system CJK serif extraction & toggle in Settings, OS/2 `fsType` checks, and optional Emoji fallback); **DOCX** with **native bottom-of-page footnotes** (`word/footnotes.xml`) and **`PAGE` / `NUMPAGES` footer page numbers**; CSP-safe offline **HTML**; and multi-chapter books via **Manuscript Binder** (chapter word counts, atomic `SUMMARY.md` save, Publication Preview integration, async export, and `GB/T 7714` & `APA` BibTeX). |
 
 ## Measured Performance
 
-Measured on **Apple M4 (macOS, Go 1.26)** via the reproducible headless gate (`go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMatrix$'`):
+Two reproducible headless gates measure **Source mode** and **Rendered Canvas Chinese IME** separately on **Apple M4 (macOS, Go 1.26)**:
 
-| Metric | Measured (Headless M4) | Gate Budget |
+### Source Mode (`TestPerfGateMatrix`)
+
+Command: `go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMatrix$'`
+
+| Metric | Measured (Headless M4, Source Mode) | Gate Budget |
 | :--- | :---: | :---: |
 | Model init to first interactive frame (headless) | `43.8 ms` | `< 400 ms` |
 | Typing latency (`100 KB` doc, p99) | `0.038 ms` | `< 8 ms` |
@@ -75,6 +79,17 @@ Measured on **Apple M4 (macOS, Go 1.26)** via the reproducible headless gate (`g
 | Open `5 MiB` Markdown file | `91.6 ms` | `< 1 s` |
 | `[[` wikilink query across 5,000 notes (p99) | `0.625 ms` (`0` UI FS calls) | `< 16 ms` |
 | Idle heap with 10 open tabs | `47.7 MiB` | `< 200 MiB` |
+
+### Rendered Canvas Chinese IME (`TestRenderedIMEPerfGate`)
+
+Command: `go test -tags 'vivahead perfgate' ./cmd/markstack -run '^TestRenderedIMEPerfGate$' -v -count=1 -p=1` (200 preedit steps per corpus on middle plain paragraphs in `renderedMode`; asserts `0` full re-parses, `0` image re-scans, and `1` active-block layout per preedit step):
+
+| Metric | Measured (Headless M4, `renderedMode`) | Gate Budget |
+| :--- | :---: | :---: |
+| Chinese IME preedit (`100 KiB` doc, p99) | `0.267 ms` (`266.7 µs`, `243 allocs/op`, `11.2 KiB/op`) | `< 8 ms` |
+| Chinese IME preedit (`1 MiB` doc, p99) | `0.244 ms` (`244.4 µs`, `243 allocs/op`, `11.3 KiB/op`) | `< 16 ms` |
+| Chinese IME preedit (`1 MiB` mixed-media doc, p99) | `0.262 ms` (`261.5 µs`, `277 allocs/op`, `12.8 KiB/op`) | `< 16 ms` |
+| Chinese IME preedit (`5 MiB` doc, p95) | `0.190 ms` (`190.0 µs`, p99 `0.288 ms`, `243 allocs/op`, `11.4 KiB/op`) | `< 33 ms` |
 
 > Numbers reflect headless `vivahead` automated tests on Apple M4; real-world startup and GPU frame timing vary by OS, display scale, and system fonts. Use `--measure-startup` to time a GUI launch locally.
 
@@ -85,18 +100,19 @@ To keep the main writing workspace focused without removing working code, capabi
 ### Included in Mainline
 
 - **Single-Canvas HTML & Dialect Fusion**: Renders `<mark>`, `<kbd>`, `<span style>`, `<details><summary>`, HTML `<table>`, `<picture>`, `<center>`/`<div align>`, `<img width align>`, Setext headings, `:emoji:` shortcodes, heading `{#id}` anchors, and VitePress / Docusaurus / MkDocs containers (`:::`, `!!!`, `???`, interactive `::: code-group` & `=== "Tab"` cards) inline in standard `.md` files with one-click in-place card source editing (legacy `.mh` files remain supported for opening and editing).
-- **Offline Math & Vector Mermaid**: Pure-Go LaTeX formulas (supporting `$`/`$$`, `\(...\)`, `\[...\]`, `\begin{...}`, and academic macros such as `\substack` and modular operators) and 8 Mermaid diagram types (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`, `pie`, `mindmap`, `gantt`).
+- **Offline Math & Vector Mermaid**: Pure-Go LaTeX formulas (supporting `$`/`$$`, `\(...\)`, `\[...\]`, `\begin{...}`, and academic macros such as `\substack` and modular operators) and **13 Mermaid diagram types** (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`, `pie`, `mindmap`, `gantt`, `timeline`, `journey`, `quadrantChart`, `gitGraph`, `xychart-beta`).
 - **47+ Language Syntax Highlighting & 8 Paired Workbench Themes**: Powered by `chroma/v2`, with **Light / Dark / System** appearance modes, **8 Light/Dark paired whole-workbench themes** (`Paper`, `Warm`, `Mist`, `Pine`, `Graphite`, `Sakura`, `Amber`, `Nord` with 2×4 miniature preview cards), `.markstack/themes/*.json` overrides, and Sans / Serif / Mono body fonts with a live bilingual typography specimen.
-- **Vault, Backlinks & Multi-Window**: `[[` wikilink autocomplete (including Chinese Pinyin initials), `![[note#Section]]` transclusion previews, backlinks, customizable Daily Note templates (global & `.markstack/templates/daily.md`), global Quick Capture (`Alt + Shift + Space`), native multi-window tab tear-off, regex `$1` find/replace, and local/HTTP/S3 image upload.
+- **Vault, Backlinks & Multi-Window**: `[[` wikilink autocomplete (including Chinese Pinyin initials), `![[note#Section]]` transclusion previews, backlinks, workspace search across **unsaved dirty open buffers** with hit highlighting and direct jump, cross-file regex `$1` **preview replace** via multi-file diff review, drag-and-drop outline reordering & subtree promote/demote, word-level local history diff with selection copy, customizable Daily Note templates (global & `.markstack/templates/daily.md`), global Quick Capture (`Alt + Shift + Space`), native multi-window tab tear-off, and local/HTTP/S3 image upload.
 - **AI Co-Writing & E2EE Sync**: Per-clause diff staging (`✓ Accept` / `✕ Reject`), full-document **Diff Replace** for attached AI chat rewrites, and `Mermaid` flowchart/sequence/mindmap templates with cloud API or local CLI providers; AES-256-GCM encrypted `.msbackup` archives and incremental WebDAV / S3 / Git sync with 3-way conflict merge.
 - **CLI MCP Stdio**: `--mcp-stdio` remains directly usable for external editors (e.g. `codex mcp add markstack -- "/path/to/markstack" --mcp-stdio`).
 
 ### Opt-In Labs (Off by Default)
 
-Enable any of the following in **Settings → Labs** (`settings.json` v4 migrates legacy preferences and `aiGhostText` automatically):
+Enable any of the following in **Settings → Labs** (`settings.json` v5 migrates legacy preferences, `aiGhostText`, and v4→v5 `Primary + F` default shortcut bindings automatically):
 
-- **Knowledge Graph** — Local and global interactive note graph with zero background graph rebuilds while off.
-- **Inline AI Ghost Text** — Quiet continuation suggestions (`Primary + Right` word / `Tab` accept).
+- **Knowledge Graph** — Local and global interactive note graph with asynchronous loading and zero background graph rebuilds while off.
+- **Inline AI Ghost Text** — Quiet continuation suggestions (auto-triggers at end of line; manual mid-paragraph trigger via `Alt + \` or `Alt + Space`; `Primary + Right` word / `Tab` accept).
+- **Manuscript Consistency Audit** — Local cross-chapter broken-link, duplicate-anchor, terminology, and casing-drift checks in Manuscript Binder; zero entrypoints and zero background scans while off.
 - **Local MCP HTTP Server** — Loopback `POST /mcp` (`127.0.0.1:27182`); binds no port while off.
 - **CSV / TSV Grid View** — Bidirectional table view for `.csv` / `.tsv`; files open as plain text while off.
 - **Focus Timer** — `25:00` writing countdown inside the stats popover.
@@ -115,7 +131,7 @@ Enable any of the following in **Settings → Labs** (`settings.json` v4 migrate
 | Global Quick Capture (Daily Note) | `Alt + Shift + Space` |
 | Open Today's Daily Note | `Primary + Alt + Y` |
 | AI Quick Writing Bar | `Primary + J` |
-| Filter Files / Workspace Search / Find & Regex Replace | `Primary + F` / `Primary + Shift + F` / `Primary + Alt + F` |
+| Find in Document / Workspace Search & Replace / Filter Files | `Primary + F` / `Primary + Shift + F` / `Primary + Alt + F` |
 | Settings | `Primary + ,` |
 | Switch Tab 1–9 | `Alt + 1..9` |
 
@@ -150,7 +166,7 @@ Pre-built releases are currently **unsigned** (macOS bundles are **ad-hoc signed
      ```
 - **Windows**: Verify `SHA256SUMS` with `Get-FileHash`, then click **More info → Run anyway** if SmartScreen prompts (portable `.zip` also available).
 - **Linux**: Both GitHub Releases and CNB publish `.deb` (`sudo apt install ./markstack_*.deb`) and `.tar.gz` archives. If you prefer an AppImage, build it locally via `scripts/package-appimage.sh` (`chmod +x MarkStack-*.AppImage && ./MarkStack-*.AppImage`).
-- **Package manager templates**: Self-hosted templates live in [packaging/homebrew/markstack.rb](packaging/homebrew/markstack.rb), [packaging/scoop/markstack.json](packaging/scoop/markstack.json), and [packaging/winget/caichangqing1120.MarkStack.yaml](packaging/winget/caichangqing1120.MarkStack.yaml).
+- **Package manager templates**: Self-hosted templates live in [packaging/homebrew/markstack.rb](packaging/homebrew/markstack.rb), [packaging/scoop/markstack.json](packaging/scoop/markstack.json), and [packaging/winget/caichangqing1120.MarkStack.yaml](packaging/winget/caichangqing1120.MarkStack.yaml). Templates intentionally keep placeholder digests in git until real release `SHA256SUMS` are built; sync or verify them with `node scripts/sync-packaging-manifests.mjs --version <semver> --checksums <SHA256SUMS> [--check]`.
 
 ## Build & Verification
 
@@ -165,8 +181,18 @@ go run ./cmd/markstack ./examples
 go test -race ./internal/... -count=1
 go test -tags vivahead ./cmd/markstack -count=1
 
-# Run headless performance gate
-go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMatrix$'
+# Verify cross-platform compilation and zero-CGO internal packages (note: Viva's macOS GUI runtime plus locale_darwin.go & trash_darwin.go use CGO on darwin)
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./internal/...
+GOOS=windows GOARCH=amd64 go build ./...
+GOOS=linux GOARCH=amd64 go build ./...
+
+# Run headless performance gates (Source mode & Rendered Canvas Chinese IME)
+go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -p=1 -run '^TestPerfGateMatrix$'
+go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -p=1 -v -run '^TestRenderedIMEPerfGate$'
+
+# Verify bilingual README parity and packaging manifest sync tool
+node scripts/check-readme-parity.cjs
+node --test scripts/sync-packaging-manifests.test.mjs
 
 # Package unsigned local builds
 bash scripts/package.sh --no-sign

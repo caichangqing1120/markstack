@@ -58,16 +58,20 @@
 
 | 维度 | 核心能力 |
 | :--- | :--- |
-| **1. 打开即写** | 基于 Go + Viva 原生 GPU 渲染（零 WebView / Electron），采用 **纸张优先（Paper-First）** 无边框顶栏（单文档居中展示无 `.md` 后缀标题、打字自动静默淡化、宽屏页内浮动目录与 `26px` 静默底栏 + `DocInfoCard` 统计卡），配合选中文字即刻弹出的 **`38px` 选区格式胶囊**（支持 `*`/`` ` ``/`~`/`=` 智能包裹与 URL 粘贴成链）与分组 `/` 斜杠菜单；首次启动无弹窗向导，自动创建本地 `~/Documents/墨栈`（英文环境 `~/Documents/MarkStack`）示例工作区；内置无锁快照后台索引 `VaultDaemon` 与三端原生文件监听（`kqueue` / `inotify` / `ReadDirectoryChangesW`），打字过程不阻塞磁盘扫描。 |
+| **1. 打开即写** | 基于 Go + Viva 原生 GPU 渲染（零 WebView / Electron），采用 **纸张优先（Paper-First）** 无边框顶栏（单文档居中展示无 `.md` 后缀标题、打字自动静默淡化、宽屏页内浮动目录、大纲跨层级拖拽重排与子树升降级，以及 `26px` 静默底栏 + `DocInfoCard` 净字数统计卡），配合选中文字即刻弹出的 **`38px` 选区格式胶囊**（覆盖表格单元格行内格式、`*`/`` ` ``/`~`/`=` 智能包裹与 URL 粘贴成链）与分组 `/` 斜杠菜单；首次启动无弹窗向导，自动创建本地 `~/Documents/墨栈`（英文环境 `~/Documents/MarkStack`）示例工作区；内置无锁快照后台索引 `VaultDaemon` 与三端原生文件监听（macOS `kqueue` 脏目录局部扫描 / Linux `inotify` / Windows `ReadDirectoryChangesW`），打字过程不阻塞磁盘扫描。 |
 | **2. 不丢字** | 画布编辑均通过经过校验的源区间补丁（`EditRange` / `ApplyPatches`）写回，保留未触及字节、`UTF-8 BOM` 与 `CRLF`/`LF` 换行符；输入法（IME）未提交的组合态文本绝不落盘（已通过 100 组 IME 矩阵用例、300 篇中英双语语料往返测试与 4 个 Go Fuzz 目标验证）；异常崩溃时仅在本地写入脱敏报告（不含正文），下次启动可一键恢复草稿。 |
-| **3. 中文优先的中英双语排版** | 零字节污染的 `0.12em` 中英混排视觉微字距、PDF/HTML 导出端 **CLREQ** 标点挤压（全部 / 仅行首尾 / 关闭）与行首行尾禁则（画布保持原生字宽以确保点击编辑零跳动）、可选且兼容 IME 的智能标点、重复标点检查（保留 `……` 与 `——`），以及覆盖画布与源码双模式的零 CGO 原生离线英文拼写检查（macOS `NSSpellChecker`、Windows `ISpellChecker` COM、Linux `libhunspell` 并支持优雅降级）。 |
-| **4. 一键发布与多格式导出** | 顶栏独立可视化导出卡片提供 **`[PDF]` / `[DOCX]` / `[HTML]` 格式磁贴**，支持一键 **复制到公众号**（纯内联 `style`，零 `<style>`/`class`，保留内联 `<svg>` 公式与图表，汇总待上传本地图片并预留图床上传回调）、**复制到知乎**（严格标签白名单 + `data-formula` 公式）与 **复制富文本（通用）**（含快捷风格芯片）；纯 Go **PDF** 导出内置 Noto Sans SC 与 **5 套模板**（标准 / 紧凑 / 技术 / 学术 / **公文版心预设** 156×225 mm，学术与公文支持零体积膨胀的系统宋体按需提取与设置开关、OS/2 `fsType` 授权校验及可选 Emoji 兼容替换），同时支持 **DOCX**、离线自包含 **HTML** 与多章合订成书（支持 `GB/T 7714` 与 `APA` BibTeX 尾注）。 |
+| **3. 中文优先的中英双语排版** | 零字节污染的 `0.12em` 中英混排视觉微字距、PDF/HTML 导出端 **CLREQ** 标点挤压（全部 / 仅行首尾 / 关闭）与行首行尾禁则（画布保持原生字宽以确保点击编辑零跳动）、可选且兼容 IME 的智能标点、统一本地校对流（默认关闭的盘古空格选项、引号风格校验、工作区 `.markstack/writing-terms.md` 术语库及保留 `……` / `——` 的重复标点检查）、有界常驻 Worker 的零 CGO 原生离线英文拼写检查（macOS `NSSpellChecker`、Windows `ISpellChecker` COM、Linux `libhunspell` 并支持优雅降级），以及基于 `purego` 的 macOS 剪贴板零 CGO 富文本读取（`cmd/markstack/clipboard_html_read_darwin.go` 零 `import "C"`；仓库在 macOS 仍保留 2 处既有平台 CGO 桥接：`cmd/markstack/locale_darwin.go` 系统语言探测与 `internal/workspace/trash_darwin.go` 废纸篓，均配备非 CGO 兜底实现，且 Viva macOS GUI 运行时本身需要 CGO，故不宣称全仓零 CGO）。 |
+| **4. 一键发布与多格式导出** | 顶栏独立可视化导出卡片提供 **`[PDF]` / `[DOCX]` / `[HTML]` 格式磁贴**，支持一键 **复制到公众号**（纯内联 `style`，零 `<style>`/`class`，保留内联 `<svg>` 公式与图表，汇总待上传本地图片并预留图床上传回调）、**复制到知乎**（严格标签白名单 + `data-formula` 公式）与 **复制富文本（通用）**（含快捷风格芯片）；纯 Go **PDF** 导出内置 Noto Sans SC 与 **JetBrains Mono** 等宽代码字体（中英混排自动回退）、系统黑体**真粗体**标题（缺字自动回退）、**文内双向锚点内链**（`#heading` 与脚注往返跳转）、自适应表格列宽、自动图表编号（学术预设默认开启，其余可选）、`U+FFFF` 以上补充平面矢量轮廓回退（含 `/ActualText`），覆盖 **5 套模板**（标准 / 紧凑 / 技术 / 学术 / **公文版心预设** 156×225 mm，支持系统宋体按需提取、OS/2 `fsType` 授权校验及可选 Emoji 替换）；**DOCX** 导出支持**原生页底脚注**（`word/footnotes.xml`）与 **`PAGE` / `NUMPAGES` 页脚页码域**；同时支持离线自包含 **HTML** 与多章**合订成书**（章节净字数、原子持久化 `SUMMARY.md`、出版预览集成、异步导出及 `GB/T 7714` / `APA` BibTeX 尾注）。 |
 
 ## 实测性能基线
 
-以下数据在 **Apple M4（macOS，Go 1.26）** 上通过可复现的无头性能门禁测得（`go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMatrix$'`）：
+以下在 **Apple M4（macOS，Go 1.26）** 上通过两组可复现的无头性能门禁，分别测得**源码模式**与**排版画布中文 IME**实测数据：
 
-| 指标 | 实测值（M4 无头） | 门禁预算 |
+### 源码模式（`TestPerfGateMatrix`）
+
+复现命令：`go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMatrix$'`
+
+| 指标 | 实测值（M4 无头，源码模式） | 门禁预算 |
 | :--- | :---: | :---: |
 | 模型初始化至可交互首帧（无头） | `43.8 ms` | `< 400 ms` |
 | `100 KB` 文档输入延迟（p99） | `0.038 ms` | `< 8 ms` |
@@ -75,6 +79,17 @@
 | 打开 `5 MiB` Markdown 文档 | `91.6 ms` | `< 1 s` |
 | 5,000 篇工作区 `[[` 双链补全（p99） | `0.625 ms`（UI 线程 `0` 次 FS 调用） | `< 16 ms` |
 | 打开 10 个标签页空载堆内存 | `47.7 MiB` | `< 200 MiB` |
+
+### 排版画布中文 IME 组合（`TestRenderedIMEPerfGate`）
+
+复现命令：`go test -tags 'vivahead perfgate' ./cmd/markstack -run '^TestRenderedIMEPerfGate$' -v -count=1 -p=1`（`renderedMode` 中段普通段落 200 步组合态实测，同时校验每步 `0` 次全文重解析、`0` 次图片重扫、`1` 次活动块局部排版）：
+
+| 指标 | 实测值（M4 无头，`renderedMode`） | 门禁预算 |
+| :--- | :---: | :---: |
+| `100 KiB` 文档中文 IME 组合（p99） | `0.267 ms`（`266.7 µs`，`243 allocs/op`，`11.2 KiB/op`） | `< 8 ms` |
+| `1 MiB` 文档中文 IME 组合（p99） | `0.244 ms`（`244.4 µs`，`243 allocs/op`，`11.3 KiB/op`） | `< 16 ms` |
+| `1 MiB` 图文混排文档中文 IME 组合（p99） | `0.262 ms`（`261.5 µs`，`277 allocs/op`，`12.8 KiB/op`） | `< 16 ms` |
+| `5 MiB` 文档中文 IME 组合（p95） | `0.190 ms`（`190.0 µs`，p99 `0.288 ms`，`243 allocs/op`，`11.4 KiB/op`） | `< 33 ms` |
 
 > 上述结果为 Apple M4 无头 `vivahead` 自动化测试数据；真实 GUI 启动与帧率会随操作系统、缩放比例与系统字体略有差异。可附加 `--measure-startup` 参数在本机测量实际 GUI 启动耗时。
 
@@ -85,18 +100,19 @@
 ### 内置进阶能力
 
 - **单画布 HTML 与方言融合**：标准 `.md` 直接渲染 `<mark>`、`<kbd>`、`<span style>`、`<details><summary>`、HTML `<table>`、`<picture>`、`<center>`/`<div align>`、`<img width align>`、Setext 标题、`:emoji:` 短码、`{#id}` 标题锚点及 VitePress / Docusaurus / MkDocs 容器（`:::`、`!!!`、`???`、可交互 `::: code-group` 与 `=== "Tab"` 代码标签卡），并支持只读卡片一键原位源码微编辑（历史 `.mh` 文档继续兼容打开与编辑）。
-- **离线公式与矢量 Mermaid**：纯 Go 渲染 LaTeX 数学公式（支持 `$`/`$$`、`\(...\)`、`\[...\]`、`\begin{...}` 及 `\substack`、模运算等学术宏）与 8 类 Mermaid 图表（`flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`classDiagram`、`erDiagram`、`pie`、`mindmap`、`gantt`）。
+- **离线公式与矢量 Mermaid**：纯 Go 渲染 LaTeX 数学公式（支持 `$`/`$$`、`\(...\)`、`\[...\]`、`\begin{...}` 及 `\substack`、模运算等学术宏）与 **13 类 Mermaid 图表**（`flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`classDiagram`、`erDiagram`、`pie`、`mindmap`、`gantt`、`timeline`、`journey`、`quadrantChart`、`gitGraph`、`xychart-beta`）。
 - **47+ 代码高亮与 8 套全工作台主题**：基于 `chroma/v2`，提供 **浅色 / 深色 / 跟随系统** 三态模式、**8 套日夜成对全工作台主题**（素纸、宣暖、云雾、松烟、石墨、樱染、琥珀、北境，带 2×4 微缩工作台预览卡）、`.markstack/themes/*.json` 自定义主题包与无衬线/衬线/等宽三档正文字体实时排版预览。
-- **本地知识库与多窗口**：`[[` 双链补全（支持中文拼音首字母）、`![[笔记#章节]]` 嵌入预览、反向链接、可自定义今日日记模板（全局与 `.markstack/templates/daily.md`）、全局灵感速记（`Alt + Shift + Space`）、原生多窗口拆出、正则 `$1` 替换与本地/HTTP/S3 图片上传。
+- **本地知识库与多窗口**：`[[` 双链补全（支持中文拼音首字母）、`![[笔记#章节]]` 嵌入预览、反向链接、支持**未保存脏文件内存匹配**与命中高亮跳转的工作区搜索、跨文件正则 `$1` 多文件 Diff **预览替换**、大纲跨层级拖拽重排与子树升降级、本地历史词级 Diff 与划词复制、可自定义今日日记模板（全局与 `.markstack/templates/daily.md`）、全局灵感速记（`Alt + Shift + Space`）、原生多窗口拆出及本地/HTTP/S3 图片上传。
 - **AI 共写与端到端加密同步**：支持云端 API 与本地 CLI 服务商，改写拆分为逐句段 Diff（`✓ 采纳` / `✕ 驳回`），附带文档对话支持一键 **对比替换** 全文，并内置 `Mermaid` 流程图 / 时序图 / 思维导图模板；内置 AES-256-GCM `.msbackup` 加密备份及 WebDAV / S3 / Git 增量三向冲突合并同步。
 - **CLI MCP Stdio**：`--mcp-stdio` 命令行模式始终可用（例如 `codex mcp add markstack -- "/墨栈绝对路径" --mcp-stdio`）。
 
 ### 实验室功能（默认关闭，按需开启）
 
-以下 5 项功能可在 **设置 → 实验室（Labs）** 中独立开启（`settings.json` v4 自动无损迁移历史配置与 `aiGhostText` 开关）：
+以下 6 项功能可在 **设置 → 实验室（Labs）** 中独立开启（`settings.json` v5 自动无损迁移历史配置、`aiGhostText` 开关及 v4→v5 `Primary + F` 默认快捷键）：
 
-- **知识图谱（Graph）** — 局部与全库交互式图谱，关闭时零后台图谱重建。
-- **AI 行内幽灵续写（Ghost Text）** — 静默行内续写建议（`Primary + Right` 逐词 / `Tab` 整句采纳）。
+- **知识图谱（Graph）** — 局部与全库交互式图谱，支持异步加载，关闭时零后台图谱重建。
+- **AI 行内幽灵续写（Ghost Text）** — 静默行内续写建议（行尾停顿触发；段中可按 `Alt + \` 或 `Alt + Space` 手动唤醒；`Primary + Right` 逐词 / `Tab` 整句采纳）。
+- **书稿一致性审计（Manuscript Consistency Audit）** — 在合订成书中本地检查跨章断链、重复标题锚点、术语违规与大小写漂移；关闭时零入口、零后台扫描。
 - **本地 MCP HTTP 服务** — 回环 `POST /mcp`（`127.0.0.1:27182`），关闭时不监听任何端口。
 - **CSV / TSV 表格视图** — 原位双向网格编辑；关闭时以纯文本方式打开。
 - **专注计时器（Focus Timer）** — 统计浮层内的 `25:00` 倒计时。
@@ -115,7 +131,7 @@
 | 全局灵感速记窗（追加至今日日记） | `Alt + Shift + Space` |
 | 打开今日日记 | `Primary + Alt + Y` |
 | AI 快捷写作栏 | `Primary + J` |
-| 筛选文件名 / 全库搜索 / 文内查找与正则替换 | `Primary + F` / `Primary + Shift + F` / `Primary + Alt + F` |
+| 文内查找与替换 / 全库搜索与预览替换 / 筛选文件名 | `Primary + F` / `Primary + Shift + F` / `Primary + Alt + F` |
 | 打开设置 | `Primary + ,` |
 | 切换第 1–9 个标签页 | `Alt + 1..9` |
 
@@ -150,7 +166,7 @@
      ```
 - **Windows**：先用 `Get-FileHash` 核验 `SHA256SUMS`，如 SmartScreen 提示保护，点击 **更多信息 → 仍要运行**（亦提供绿色便携 `.zip`）。
 - **Linux**：GitHub Releases 与 CNB 镜像均提供 `.deb`（`sudo apt install ./markstack_*.deb`）与 `.tar.gz` 安装包；如需 AppImage，可通过 `scripts/package-appimage.sh` 在本地打包后运行（`chmod +x MarkStack-*.AppImage && ./MarkStack-*.AppImage`）。
-- **包管理器模板**：自建源模板位于 [packaging/homebrew/markstack.rb](packaging/homebrew/markstack.rb)、[packaging/scoop/markstack.json](packaging/scoop/markstack.json) 与 [packaging/winget/caichangqing1120.MarkStack.yaml](packaging/winget/caichangqing1120.MarkStack.yaml)。
+- **包管理器模板**：自建源模板位于 [packaging/homebrew/markstack.rb](packaging/homebrew/markstack.rb)、[packaging/scoop/markstack.json](packaging/scoop/markstack.json) 与 [packaging/winget/caichangqing1120.MarkStack.yaml](packaging/winget/caichangqing1120.MarkStack.yaml)。未产出真实发布 `SHA256SUMS` 前，仓库内模板有意保留占位符（绝不写入假哈希）；发布时可通过 `node scripts/sync-packaging-manifests.mjs --version <semver> --checksums <SHA256SUMS> [--check]` 同步并校验。
 
 ## 源码构建与验证
 
@@ -165,8 +181,18 @@ go run ./cmd/markstack ./examples
 go test -race ./internal/... -count=1
 go test -tags vivahead ./cmd/markstack -count=1
 
-# 运行无头性能门禁
-go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -run '^TestPerfGateMatrix$'
+# 验证三端编译与 internal 纯 Go 零 CGO 构建（注：Viva macOS GUI 运行时及 locale_darwin.go / trash_darwin.go 在 darwin 使用 CGO）
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./internal/...
+GOOS=windows GOARCH=amd64 go build ./...
+GOOS=linux GOARCH=amd64 go build ./...
+
+# 运行无头性能门禁（源码模式与排版画布中文 IME）
+go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -p=1 -run '^TestPerfGateMatrix$'
+go test -tags 'vivahead perfgate' ./cmd/markstack -count=1 -p=1 -v -run '^TestRenderedIMEPerfGate$'
+
+# 验证中英文 README 结构一致与打包清单同步脚本
+node scripts/check-readme-parity.cjs
+node --test scripts/sync-packaging-manifests.test.mjs
 
 # 本地无签名打包
 bash scripts/package.sh --no-sign

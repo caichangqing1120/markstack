@@ -204,3 +204,15 @@ case $target in
         go run ./scripts/patch-linux-package.go "$root" "$arch" "$out" "$scratch/linux/"*.tar.gz "$scratch/linux/"*.deb
         ;;
 esac
+
+# Single-platform builds emit only one OS/arch artifact slice. When a combined
+# release SHA256SUMS is provided (e.g. after scripts/build-update-feed.sh),
+# verify packaging/{homebrew,scoop,winget} manifests match the release version
+# and real checksums without writing placeholder hashes into the repository.
+if [[ -n ${MARKSTACK_PACKAGING_CHECKSUMS:-} ]]; then
+    node "$root/scripts/sync-packaging-manifests.mjs" \
+        --version "$version" \
+        --checksums "$MARKSTACK_PACKAGING_CHECKSUMS" \
+        --check \
+        --root "$root"
+fi

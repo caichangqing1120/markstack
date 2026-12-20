@@ -158,6 +158,99 @@ func (links *localMarkdownLinks) update(source string) {
 	sort.Slice(links.links, func(i, j int) bool { return links.links[i].start < links.links[j].start })
 }
 
+func (links *localMarkdownLinks) spliceBlockLinks(prevSource, nextSource string, oldStart, oldEnd, delta int) bool {
+	if links.source != prevSource || oldStart < 0 || oldEnd < oldStart || oldEnd > len(prevSource) || len(nextSource) != len(prevSource)+delta {
+		return false
+	}
+	blockStart := oldStart
+	for blockStart > 0 && prevSource[blockStart-1] != '\n' {
+		blockStart--
+	}
+	blockEnd := oldEnd
+	for blockEnd < len(prevSource) && prevSource[blockEnd] != '\n' {
+		blockEnd++
+	}
+	newEnd := blockEnd + delta
+	if newEnd < blockStart || newEnd > len(nextSource) {
+		return false
+	}
+	if blockStart > 0 && nextSource[blockStart-1] != '\n' {
+		return false
+	}
+	if blockEnd < len(prevSource) {
+		if newEnd >= len(nextSource) || nextSource[newEnd] != '\n' {
+			return false
+		}
+	} else if newEnd != len(nextSource) {
+		return false
+	}
+	for _, link := range links.links {
+		if link.start < blockStart && link.end > blockStart || link.start < blockEnd && link.end > blockEnd {
+			return false
+		}
+	}
+	var local localMarkdownLinks
+	local.update(nextSource[blockStart:newEnd])
+	for i := range local.links {
+		local.links[i].start += blockStart
+		local.links[i].closing += blockStart
+		local.links[i].end += blockStart
+	}
+	if len(local.links) == 0 {
+		out := links.links[:0]
+		for _, link := range links.links {
+			switch {
+			case link.end <= blockStart:
+				out = append(out, link)
+			case link.start >= blockEnd:
+				link.start += delta
+				link.closing += delta
+				link.end += delta
+				out = append(out, link)
+			}
+		}
+		links.links, links.source = out, nextSource
+		return true
+	}
+	out := make([]localMarkdownLink, 0, len(links.links)+len(local.links))
+	inserted := false
+	flushLocal := func() {
+		if !inserted {
+			inserted = true
+			out = append(out, local.links...)
+		}
+	}
+	for _, link := range links.links {
+		switch {
+		case link.end <= blockStart:
+			out = append(out, link)
+		case link.start >= blockEnd:
+			flushLocal()
+			link.start += delta
+			link.closing += delta
+			link.end += delta
+			out = append(out, link)
+		default:
+			flushLocal()
+		}
+	}
+	flushLocal()
+	links.links, links.source = out, nextSource
+	return true
+}
+
+// blockLinks reports whether any indexed link touches [start, end).
+func (links *localMarkdownLinks) blockLinks(start, end int) []localMarkdownLink {
+	index := sort.Search(len(links.links), func(index int) bool { return links.links[index].end > start })
+	var found []localMarkdownLink
+	for ; index < len(links.links) && links.links[index].start < end; index++ {
+		found = append(found, links.links[index])
+	}
+	return found
+}
+
+// shiftAfterLocalEdit translates every link after a single-point edit when the
+// editor could not localize the touched block, and fails closed on straddling.
 func (links *localMarkdownLinks) shiftAfterLocalEdit(prevSource, nextSource string, oldEnd, delta int) bool {
 	if links.source != prevSource {
 		return false

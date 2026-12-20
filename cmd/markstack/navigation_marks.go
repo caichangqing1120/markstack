@@ -22,7 +22,7 @@ func previewMarkY(s *model, offset int) (float32, bool) {
 	}
 	if s.preview.blocks[i].folded {
 		for _, span := range s.preview.folds {
-			if span.intersects(offset, offset, len(s.session.Current().Editor.CommittedString())) {
+			if span.intersects(offset, offset, len(s.session.Current().CommittedText())) {
 				heading := s.preview.embeds.PreviewOffset(span.heading)
 				i = sort.Search(len(s.parsed.Blocks), func(i int) bool { return s.parsed.Blocks[i].Start >= heading })
 				break
@@ -38,7 +38,7 @@ func previewMarkY(s *model, offset int) (float32, bool) {
 func paintNavigationMarks(s *model, c *gfx.Canvas, p colors, track ui.Rect, source bool) {
 	d := s.session.Current()
 	view := s.navHistory.views[d]
-	if view == nil || track.Height < 40 || s.documentComposing(d) || view.source != d.Editor.CommittedString() {
+	if view == nil || track.Height < 40 || s.documentComposing(d) || view.source != d.CommittedText() {
 		return
 	}
 	status := &s.panels.publication.status
@@ -88,7 +88,7 @@ func paintNavigationMarks(s *model, c *gfx.Canvas, p colors, track ui.Rect, sour
 		if c.Clicked(id) {
 			expected := view.source
 			c.AfterPaint(func() {
-				if s.session.Current() == d && d.Editor.CommittedString() == expected {
+				if s.session.Current() == d && d.CommittedText() == expected {
 					revealExperienceOffset(s, at)
 				}
 			})

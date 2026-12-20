@@ -227,7 +227,7 @@ func (panel *outlinePanel) visibleRows(query string) []int {
 func (state *model) outlinePosition() int {
 	panel := &state.outlinePanel
 	current := state.session.Current()
-	state.stats.updateSummary(current.Editor.CommittedString())
+	state.stats.updateSummary(current.CommittedText())
 	caret := outlineCaret{mode: state.mode, block: -1, caret: current.Editor.Caret()}
 	caret.position = state.stats.byteAt(caret.caret)
 	if state.mode == renderedMode {
@@ -293,7 +293,7 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 	switch current.Kind {
 	case workspace.MarkdownKind:
 		v := syncLongDocument(state)
-		committed := current.Editor.CommittedString()
+		committed := current.CommittedText()
 		var parsed *markdown.Document
 		if state.mode != editMode && state.preview.layoutKey.source == committed && len(state.parsed.Blocks) > 0 {
 			parsed = &state.parsed
@@ -560,4 +560,63 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 			}
 		}
 	}
+}
+
+// applyTypingShift keeps an indexed outline valid across one single-line edit
+// that cannot change heading structure. Anything else falls back to a full
+// reindex on the next paint, which also re-anchors duplicate heading slugs.
+func (panel *outlinePanel) applyTypingShift(before, after string, start, end int, editedHeading bool) bool {
+	if editedHeading || panel.source != before || start < 0 || end < start || end > len(before) {
+		return false
+	}
+	insertedLen := len(after) - (len(before) - (end - start))
+	if insertedLen < 0 || start+insertedLen > len(after) {
+		return false
+	}
+	inserted, removed := after[start:start+insertedLen], before[start:end]
+	lineDelta := strings.Count(inserted, "\n") - strings.Count(removed, "\n")
+	if lineDelta != 0 {
+		return false
+	}
+	// Block markers and table pipes can change how this line parses, which may
+	// add, remove or retitle headings. Those edits reindex on the next paint.
+	if strings.ContainsAny(inserted+removed, "|") {
+		return false
+	}
+	if start == strings.LastIndexByte(before[:start], '\n')+1 && inserted != "" {
+		switch first := inserted[0]; {
+		case first >= '0' && first <= '9':
+			return false
+		case strings.IndexByte("#>-*+=`~$:<![", first) >= 0:
+			return false
+		}
+	}
+	return panel.shiftAfterNonHeadingEdit(after, end, len(after)-len(before), 0, utf8.RuneCountInString(inserted)-utf8.RuneCountInString(removed))
+}
+
+func (panel *outlinePanel) shiftAfterNonHeadingEdit(nextSource string, editEndByte, byteDelta, lineDelta, runeDelta int) bool {
+	if panel.source == "" || len(panel.headingEnds) != len(panel.entries) || editEndByte < 0 || editEndByte > len(panel.source) {
+		return false
+	}
+	if len(nextSource) != len(panel.source)+byteDelta {
+		return false
+	}
+	for i := range panel.entries {
+		start, end := panel.entries[i].start, panel.headingEnds[i]
+		if start < editEndByte && editEndByte < end {
+			return false
+		}
+	}
+	for i := range panel.entries {
+		if panel.entries[i].start >= editEndByte {
+			panel.entries[i].start += byteDelta
+			panel.entries[i].Rune += runeDelta
+			panel.headingEnds[i] += byteDelta
+		}
+	}
+	panel.source = nextSource
+	panel.rev++
+	panel.cachedHeadingValid = false
+	panel.indexDirty = true
+	return true
 }

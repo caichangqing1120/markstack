@@ -71,14 +71,18 @@ type backlinksData struct {
 }
 
 type backlinksPanel struct {
-	selected bool
-	root     string
-	target   string
-	scan     panelScan[backlinksData]
-	data     backlinksData
-	err      error
-	rows     ui.Rect
-	scroll   float32
+	selected     bool
+	root         string
+	target       string
+	scan         panelScan[backlinksData]
+	data         backlinksData
+	err          error
+	rows         ui.Rect
+	scroll       float32
+	vaultSnapSeq uint64
+	activePath   string
+	activeDocID  int
+	activeRev    uint64
 }
 
 const backlinkRowHeight = 46
@@ -95,20 +99,54 @@ func (state *model) syncBacklinks() {
 	if target == "" {
 		root = ""
 	}
-	if root == panel.root && target == panel.target {
+	activePath, activeDocID, activeRev := "", 0, uint64(0)
+	if target != "" && current != nil && current.Editor != nil {
+		activePath = current.SavedLocation()
+		activeDocID = current.ID
+		activeRev = current.Editor.TrackEdits()
+	}
+	daemon := workspace.PeekVaultDaemon(root)
+	snapSeq := uint64(0)
+	if daemon != nil {
+		snapSeq = daemon.SnapshotSeq()
+	}
+	if root == panel.root && target == panel.target && panel.vaultSnapSeq == snapSeq &&
+		panel.activePath == activePath && panel.activeDocID == activeDocID && panel.activeRev == activeRev {
 		return
 	}
 	panel.scan.stop()
-	panel.root, panel.target = root, target
+	panel.root, panel.target, panel.vaultSnapSeq = root, target, snapSeq
+	panel.activePath, panel.activeDocID, panel.activeRev = activePath, activeDocID, activeRev
 	panel.data, panel.err, panel.scroll = backlinksData{}, nil, 0
 	if target != "" {
+		activeContent := ""
+		if current != nil {
+			activeContent = current.Text()
+		}
+		scanActivePath, scanActiveContent := activePath, activeContent
 		panel.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (backlinksData, error) {
-			rows, incomplete, err := workspace.Backlinks(ctx, root, target)
-			if err != nil {
-				return backlinksData{rows: rows, incomplete: incomplete}, err
+			var rows []workspace.Backlink
+			var unlinked []workspace.UnlinkedMention
+			var incomplete, unlinkedInc bool
+			var err error
+			useSnapshot := false
+			if daemon != nil {
+				if snap := daemon.Snapshot(); snap != nil && snap.Ready && !snap.ScanIncomplete {
+					useSnapshot = true
+				}
 			}
-			unlinked, unlinkedInc, _ := workspace.UnlinkedMentions(ctx, root, target)
-			return backlinksData{rows: rows, unlinked: unlinked, incomplete: incomplete, unlinkedIncomplete: unlinkedInc}, nil
+			if useSnapshot {
+				rows, incomplete, err = daemon.SidebarBacklinks(ctx, target, scanActivePath, scanActiveContent)
+				if err == nil {
+					unlinked, unlinkedInc, _ = daemon.SidebarUnlinked(ctx, target, scanActivePath, scanActiveContent)
+				}
+			} else {
+				rows, incomplete, err = workspace.Backlinks(ctx, root, target)
+				if err == nil {
+					unlinked, unlinkedInc, _ = workspace.UnlinkedMentions(ctx, root, target)
+				}
+			}
+			return backlinksData{rows: rows, unlinked: unlinked, incomplete: incomplete, unlinkedIncomplete: unlinkedInc}, err
 		})
 	}
 }

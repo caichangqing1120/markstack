@@ -198,6 +198,7 @@ func (document *Document) ApplyTypingPatch(patch Patch, command ...TypingOperati
 		}
 		document.Editor.Insert(patch.Text)
 	}
+	document.recordTypingText(source, patch)
 	document.rememberNativeSelection(directedNativeSelection(document.Editor), false)
 	return nil
 }

@@ -259,6 +259,7 @@ func (view *previewView) localText(zh, en string) string {
 }
 
 type previewView struct {
+	asyncImage              previewAsyncImageState
 	layoutKey               previewLayoutKey
 	sourceSnapshot          *markdownedit.Snapshot
 	typingBuffer            markdownedit.TypingBuffer
@@ -397,8 +398,6 @@ func (measure *previewMeasurements) SelectionFace(dst []gfx.TextSpan, value stri
 func (measure *previewMeasurements) HitFace(value string, style gfx.TextStyle, position float32) gfx.TextHit {
 	return measure.canvas.TextHitAtStyle(value, style, position)
 }
-
-func (view *previewView) Height() float32 { return view.height }
 
 func (view *previewView) LinkCount() int { return len(view.links) }
 
@@ -776,7 +775,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		view.lazy.activeTable = activeTable
 	} else {
 		view.lazy.doc = nil
-		view.lazy.images = nil
+		view.lazy.images = images
 		view.lazy.mixed = nil
 		view.lazy.activeTable = nil
 	}
@@ -933,7 +932,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 			}
 		}
 
-		if lazyMode {
+		if lazyMode && !hasImage && !hasMixed {
 			layout.previewBlockContent = empty
 			layout.kind, layout.top, layout.rule, layout.width = block.Kind, view.height, 0, width
 			layout.sourceText = block.Text
@@ -963,6 +962,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		layout.top = view.height
 		layout.tableCellBase = tableCells
 		view.layoutBlock(layout, canvas, index, style, document, width, images, mixed, activeTable, canStoreCache, blockKey, rawSource)
+		view.asyncImageGeometry(layout, images[index], width)
 		if block.Kind == markdown.Table {
 			tableCells += len(layout.table.cells)
 		}

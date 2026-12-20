@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"errors"
+	"image"
 	"net/url"
 	"os"
 	"path"
@@ -18,6 +19,7 @@ import (
 
 	"markstack/internal/markdownmedia"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/mediadecode"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -100,6 +102,10 @@ type previewImageTargetEntry struct {
 	size        int64
 	modTimeNano int64
 	checkedAt   time.Time
+	pending     bool
+	job         mediadecode.JobKey
+	generation  uint64
+	failure     string
 }
 
 var previewImageTargetCache struct {
@@ -162,6 +168,8 @@ type markdownPreviewImage struct {
 	align       string
 	widthPx     int
 	widthPct    int
+	async       bool
+	dimensions  image.Point
 	ref         markdownmedia.ImageReference
 }
 
@@ -197,13 +205,20 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 		}
 		return state.media.markdownBlocks
 	}
-	if wasInvalidated {
+	if wasInvalidated && !state.preview.asyncImages() {
 		clearPreviewImageTargetCache(&state.media)
 	}
 	state.preview.perf.imageScanCount++
 	loaded := make(map[string]gfx.Bitmap)
 	failed := make(map[string]bool)
 	references := markdownmedia.ImageReferences([]byte(source))
+	if state.preview.asyncImages() {
+		destinations := make([]string, 0, len(references))
+		for _, reference := range references {
+			destinations = append(destinations, reference.Destination)
+		}
+		state.preview.beginImageProbes(state, current, destinations)
+	}
 	load := func(destination string) (gfx.Bitmap, bool) {
 		if bitmap, ok := loaded[destination]; ok {
 			return bitmap, true
@@ -233,7 +248,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 	}
 	for _, candidate := range markdownmedia.StandaloneImages([]byte(source)) {
 		if index := findBlock(candidate.Start, candidate.End); index >= 0 {
-			if bitmap, ok := load(candidate.Destination); ok || isRemoteImage(candidate.Destination) {
+			if bitmap, ok := load(candidate.Destination); ok || isRemoteImage(candidate.Destination) || state.preview.asyncImages() {
 				image := markdownPreviewImage{bitmap: bitmap, alt: candidate.Alt}
 				if !ok {
 					image.remoteLabel = remoteImageLabel(state, candidate.Destination)
@@ -258,7 +273,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 			continue
 		}
 		if src, alt, wPx, wPct, align, ok := markdownsyntax.ParseHTMLImgBlock(source[blk.Start:blk.End]); ok {
-			if bitmap, loadedOK := load(src); loadedOK || isRemoteImage(src) {
+			if bitmap, loadedOK := load(src); loadedOK || isRemoteImage(src) || state.preview.asyncImages() {
 				var reference markdownmedia.ImageReference
 				for _, candidate := range references {
 					if candidate.Start >= blk.Start && candidate.End <= blk.End && candidate.Destination == src {
@@ -319,6 +334,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 			state.media.markdownInlineBlocks[index] = parts
 		}
 	}
+	state.preview.prepareAsyncImages(state.media.markdownBlocks, state.media.markdownInlineBlocks, source, current.Path, failed)
 	return state.media.markdownBlocks
 }
 
@@ -332,6 +348,9 @@ func previewImageBitmap(state *model, current *session.Document, destination str
 	}
 	if current.Path == "" {
 		return gfx.Bitmap{}, false
+	}
+	if state.preview.asyncImages() {
+		return state.preview.asyncBitmap(state, current, destination)
 	}
 	now := time.Now()
 	key := previewImageTargetKey{owner: &state.media, root: state.session.Root, docPath: current.Path, dest: destination}

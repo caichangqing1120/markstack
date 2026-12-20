@@ -28,6 +28,15 @@ type UnlinkedMention struct {
 // UnlinkedMentions scans workspace Markdown files for plain-text mentions of target
 // that are not yet linked to target.
 func UnlinkedMentions(ctx context.Context, root, target string) ([]UnlinkedMention, bool, error) {
+	if daemon := PeekVaultDaemon(root); daemon != nil {
+		if snap := daemon.Snapshot(); snap != nil && snap.Ready && !snap.ScanIncomplete {
+			return snap.UnlinkedMentions(ctx, root, target, "", "")
+		}
+	}
+	return unlinkedMentionsCold(ctx, root, target)
+}
+
+func unlinkedMentionsCold(ctx context.Context, root, target string) ([]UnlinkedMention, bool, error) {
 	relative, err := filepath.Rel(root, target)
 	if err != nil || !filepath.IsLocal(relative) || !IsMarkdown(relative) {
 		return nil, false, ErrOutsideWorkspace
@@ -141,6 +150,20 @@ func mentionCandidateTerms(relative, targetText string) []string {
 }
 
 func findProseMentions(source string, terms []string) []UnlinkedMention {
+	if len(terms) == 0 || source == "" {
+		return nil
+	}
+	lowerTerms := make([]string, len(terms))
+	any := false
+	for i, term := range terms {
+		lowerTerms[i] = strings.ToLower(term)
+		if !any && foldContains(source, lowerTerms[i]) {
+			any = true
+		}
+	}
+	if !any {
+		return nil
+	}
 	bodyStart := 0
 	lineNum := 1
 	if fm, ok := markdownsyntax.Metadata(source); ok {
@@ -183,33 +206,52 @@ func findProseMentions(source string, terms []string) []UnlinkedMention {
 
 		// Skip markdown headings & footnote definitions to keep prose conversion high-signal.
 		if !strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, "[^") {
-			excluded := lineExcludedSpans(line)
-			for _, term := range terms {
+			hasTerm := false
+			for _, lowerTerm := range lowerTerms {
+				if foldContains(line, lowerTerm) {
+					hasTerm = true
+					break
+				}
+			}
+			if hasTerm {
 				lowerLine := strings.ToLower(line)
-				lowerTerm := strings.ToLower(term)
-				pos := 0
-				for pos < len(lowerLine) {
-					idx := strings.Index(lowerLine[pos:], lowerTerm)
-					if idx < 0 {
-						break
-					}
-					start := pos + idx
-					end := start + len(lowerTerm)
-					pos = end
-					if end > len(line) || spanOverlaps(start, end, excluded) {
+				var excluded [][2]int
+				excludedInit := false
+				for _, lowerTerm := range lowerTerms {
+					if lowerTerm == "" {
 						continue
 					}
-					if !mentionBoundaryOK(line, start, end) {
-						continue
+					if !excludedInit {
+						if !strings.Contains(lowerLine, lowerTerm) {
+							continue
+						}
+						excluded = lineExcludedSpans(line)
+						excludedInit = true
 					}
-					out = append(out, UnlinkedMention{
-						Line:    lineNum,
-						Start:   offset + start,
-						End:     offset + end,
-						Context: trimmed,
-						Matched: line[start:end],
-					})
-					excluded = append(excluded, [2]int{start, end})
+					pos := 0
+					for pos < len(lowerLine) {
+						idx := strings.Index(lowerLine[pos:], lowerTerm)
+						if idx < 0 {
+							break
+						}
+						start := pos + idx
+						end := start + len(lowerTerm)
+						pos = end
+						if end > len(line) || spanOverlaps(start, end, excluded) {
+							continue
+						}
+						if !mentionBoundaryOK(line, start, end) {
+							continue
+						}
+						out = append(out, UnlinkedMention{
+							Line:    lineNum,
+							Start:   offset + start,
+							End:     offset + end,
+							Context: trimmed,
+							Matched: line[start:end],
+						})
+						excluded = append(excluded, [2]int{start, end})
+					}
 				}
 			}
 		}
@@ -217,6 +259,63 @@ func findProseMentions(source string, terms []string) []UnlinkedMention {
 		lineNum++
 	}
 	return out
+}
+
+func foldContains(source, lowerTerm string) bool {
+	if lowerTerm == "" || len(lowerTerm) > len(source) {
+		return false
+	}
+	if isASCIIString(lowerTerm) {
+		first := lowerTerm[0]
+		limit := len(source) - len(lowerTerm)
+		for i := 0; i <= limit; i++ {
+			if c := source[i]; c != first && asciiLowerByte(c) != first {
+				continue
+			}
+			j := 1
+			for ; j < len(lowerTerm); j++ {
+				if asciiLowerByte(source[i+j]) != lowerTerm[j] {
+					break
+				}
+			}
+			if j == len(lowerTerm) {
+				return true
+			}
+		}
+		return false
+	}
+	if strings.Contains(source, lowerTerm) {
+		return true
+	}
+	if !termHasCaseFold(lowerTerm) {
+		return false
+	}
+	return strings.Contains(strings.ToLower(source), lowerTerm)
+}
+
+func asciiLowerByte(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
+}
+
+func isASCIIString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func termHasCaseFold(lowerTerm string) bool {
+	for _, r := range lowerTerm {
+		if unicode.SimpleFold(r) != r {
+			return true
+		}
+	}
+	return false
 }
 
 func lineExcludedSpans(line string) [][2]int {

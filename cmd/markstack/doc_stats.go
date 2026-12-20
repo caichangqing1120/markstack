@@ -104,7 +104,7 @@ func (stats *documentStats) ensureOffsets() {
 }
 
 func (stats *documentStats) applyLocalLineEdit(before, nextSource string, editStart, oldEnd, newEnd int) bool {
-	if stats.lines == 0 || len(stats.lineStarts) == 0 || stats.source == "" || len(nextSource) < largeDocumentStatsThreshold || stats.source != before {
+	if stats.lines == 0 || len(stats.lineStarts) == 0 || stats.source == "" || len(nextSource) < localIncrementalThreshold || stats.source != before {
 		return false
 	}
 	if editStart < 0 || oldEnd < editStart || oldEnd > len(stats.source) || newEnd < editStart || newEnd > len(nextSource) {
@@ -247,7 +247,7 @@ func (state *model) statusCaret(target gfx.ID) (line, column int) {
 			}
 		}
 	}
-	source := current.Editor.CommittedString()
+	source := current.CommittedText()
 	state.stats.updateSummary(source)
 	offset := 0
 	if editor != nil && editor != current.Editor {
@@ -300,7 +300,7 @@ func normalizedCodeByte(raw string, visibleOffset int) int {
 func (state *model) statusDocumentStats(showSelection bool) string {
 	current := state.session.Current()
 	stats := &state.stats
-	stats.updateSummary(current.Editor.CommittedString())
+	stats.updateSummary(current.CommittedText())
 	if showSelection {
 		if selected := state.selectedWordCount(stats); selected >= 0 {
 			return fmt.Sprintf(state.local("选中 %d / %d 字", "Sel %d / %d words"), selected, stats.wordCount)
@@ -400,10 +400,10 @@ func (state *model) statisticsLabel() string {
 		return ""
 	}
 	stats := &state.stats
-	stats.updateSummary(current.Editor.CommittedString())
+	stats.updateSummary(current.CommittedText())
 	if stats.wordsStale && state.chrome.statsOpen {
 		stats.source = ""
-		stats.updateSummary(current.Editor.CommittedString())
+		stats.updateSummary(current.CommittedText())
 	}
 	words := fmt.Sprintf("%d 字", stats.wordCount)
 	if selected := state.selectedWordCount(stats); selected >= 0 {
@@ -430,7 +430,7 @@ func (state *model) selectedWordCount(stats *documentStats) int {
 			startByte, endByte := state.selection.sourceSelection.Range()
 			if state.selection.tableText == nil && current != nil &&
 				state.selection.documentID == current.ID &&
-				state.selection.source == current.Editor.CommittedString() &&
+				state.selection.source == current.CommittedText() &&
 				startByte >= 0 && startByte < endByte && endByte <= len(state.selection.source) {
 				if stats.source != state.selection.source {
 					stats.updateSummary(state.selection.source)
@@ -476,7 +476,7 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 		state.chrome.statsOpen = false
 		return
 	}
-	source := current.Editor.CommittedString()
+	source := current.CommittedText()
 	stats := &state.stats
 	nonSpaceChars, paragraphs := stats.ensureDocInfo(source)
 	proseWords := stats.docInfoProseWords

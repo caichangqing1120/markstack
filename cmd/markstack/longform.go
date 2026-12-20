@@ -19,6 +19,7 @@ import (
 // A window owns its live journals. Only immutable snapshots reach the writer.
 type longDocument struct {
 	editor        *text.Editor
+	document      *session.Document
 	source        string
 	revision      uint64
 	marked        bool
@@ -35,7 +36,7 @@ var longDocumentModes = [...]string{editMode: "source", renderedMode: "rendered"
 func longDocumentCaret(s *model, d *session.Document) int {
 	if s.mode == renderedMode && d.Kind == workspace.MarkdownKind && !s.documentComposing(d) {
 		rich := &s.rich
-		if rich.active && rich.documentID == d.ID && rich.source == d.Editor.CommittedString() && rich.input != nil && !rich.virtual && rich.revealState.active == nil && !rich.atInlineExit() && rich.input.String() == rich.block.Visible {
+		if rich.active && rich.documentID == d.ID && rich.source == d.CommittedText() && rich.input != nil && !rich.virtual && rich.revealState.active == nil && !rich.atInlineExit() && rich.input.String() == rich.block.Visible {
 			pos := rich.block.CaretSourceOffsetIn(rich.source, rich.input.ByteOffset(rich.input.Caret()))
 			if validViewOffset(rich.source, pos) {
 				return pos
@@ -43,7 +44,7 @@ func longDocumentCaret(s *model, d *session.Document) int {
 		}
 		if d == s.session.Current() && (s.table.active || s.codeBlock.active || s.selection.active || rich.active) {
 			target := s.captureViewTarget(d)
-			if validViewOffset(d.Editor.CommittedString(), target.Selection.Head) {
+			if validViewOffset(d.CommittedText(), target.Selection.Head) {
 				return target.Selection.Head
 			}
 		}
@@ -165,7 +166,12 @@ func (v *longDocument) trackChanges(panel *outlinePanel) {
 	// doesn't advance it. Compare only committed bytes across these events.
 	composition := marked || v.marked
 	v.marked = marked
-	next := v.editor.CommittedString()
+	var next string
+	if v.document != nil && v.document.Editor == v.editor {
+		next = v.document.CommittedText()
+	} else {
+		next = v.editor.CommittedString()
+	}
 	if next == v.source {
 		v.revision = v.editor.TrackEdits()
 		return
@@ -279,7 +285,7 @@ func (h *navHistoryState) bind(d *session.Document, panel *outlinePanel) *longDo
 		current.trackChanges(panel)
 		return current
 	}
-	view := &longDocument{editor: d.Editor, source: d.Editor.CommittedString(), revision: d.Editor.TrackEdits()}
+	view := &longDocument{editor: d.Editor, document: d, source: d.CommittedText(), revision: d.Editor.TrackEdits()}
 	_, view.marked = d.Editor.Composition()
 	saved := session.DocumentView{}
 	// A new editor on a live tab has a new history owner. Only a closed

@@ -141,7 +141,7 @@ func selectedLongRange(s *model) (int, int) {
 // coordinate inside replaced text is no longer a reliable navigation target.
 func prepareLongJump(s *model, offset int) (int, bool) {
 	d := s.session.Current()
-	if d == nil || d.Kind != workspace.MarkdownKind || d.ReadOnly() || !s.pendingCompositionFocus().IsZero() || !validViewOffset(d.Editor.CommittedString(), offset) {
+	if d == nil || d.Kind != workspace.MarkdownKind || d.ReadOnly() || !s.pendingCompositionFocus().IsZero() || !validViewOffset(d.CommittedText(), offset) {
 		return 0, false
 	}
 	revision := d.Editor.TrackEdits()
@@ -159,7 +159,7 @@ func prepareLongJump(s *model, offset int) (int, bool) {
 			return 0, false
 		}
 	}
-	return offset, validViewOffset(d.Editor.CommittedString(), offset)
+	return offset, validViewOffset(d.CommittedText(), offset)
 }
 
 // Folding affects presentation only. Move a selection inside the hidden
@@ -170,7 +170,7 @@ func toggleSectionFold(s *model, index int) bool {
 		return false
 	}
 	panel := &s.outlinePanel
-	panel.index(d.ID, d.Editor.CommittedString())
+	panel.index(d.ID, d.CommittedText())
 	if index < 0 || index >= len(panel.entries) {
 		return false
 	}
@@ -178,7 +178,7 @@ func toggleSectionFold(s *model, index int) bool {
 	if !ok {
 		return false
 	}
-	source := d.Editor.CommittedString()
+	source := d.CommittedText()
 	v := syncLongDocument(s)
 	panel.index(d.ID, source)
 	index = sort.Search(len(panel.entries), func(i int) bool { return panel.entries[i].start >= target })
@@ -365,7 +365,7 @@ func applySourceFolds(s *model, snapshot *components.CodeEditorSnapshot) {
 	}
 	// Both the fold anchors and the line map use committed bytes. Native
 	// preedit changes only the displayed string until the IME commits.
-	s.stats.updateSummary(s.session.Current().Editor.CommittedString())
+	s.stats.updateSummary(s.session.Current().CommittedText())
 	last := -1
 	for _, span := range s.preview.folds {
 		header := s.stats.lineAt(span.body - 1)

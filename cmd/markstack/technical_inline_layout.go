@@ -65,6 +65,12 @@ func hasAdjacentCJKLatinSpans(spans []markdown.Span) bool {
 }
 
 func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markdown.Span, style components.MarkdownStyle, width, inset float32, plain ...gfx.TextStyle) ([]technicalRun, float32) {
+	return view.layoutTechnicalInlineInto(nil, canvas, spans, style, width, inset, plain...)
+}
+
+// layoutTechnicalInlineInto lays out the spans into dst's backing storage when
+// it has room, so hot per-frame marker layouts do not regrow the run slice.
+func (view *previewView) layoutTechnicalInlineInto(dst []technicalRun, canvas *gfx.Canvas, spans []markdown.Span, style components.MarkdownStyle, width, inset float32, plain ...gfx.TextStyle) ([]technicalRun, float32) {
 	hasMath := false
 	for index := range spans {
 		hasMath = hasMath || len(view.formulas[&spans[index]]) > 0
@@ -79,6 +85,9 @@ func (view *previewView) layoutTechnicalInline(canvas *gfx.Canvas, spans []markd
 	width = max(inset+1, width)
 	lineLimit := max(inset+1, width-2)
 	var runs []technicalRun
+	if cap(dst) > 0 {
+		runs = dst[:0]
+	}
 	x, y := inset, float32(0)
 	start := 0
 	var prevLastRune rune

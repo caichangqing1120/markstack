@@ -35,33 +35,41 @@ func ValidDimensions(width, height int) bool {
 	return width > 0 && height > 0 && width <= MaxDimension && height <= MaxDimension && width <= MaxPixels/height
 }
 
-// ProbeHeader validates image byte size, format header, and dimensions without
-// allocating or decoding pixel buffers. Static SVG inputs are validated for
-// allowed XML structure and viewport bounds without rasterization.
-func ProbeHeader(data []byte) error {
+// ProbeDimensions validates image bytes, format header, and dimensions without
+// allocating or decoding pixel buffers. Static SVGs derive validated dimensions
+// from width/height and viewBox fallbacks.
+func ProbeDimensions(data []byte) (int, int, error) {
 	if len(data) > MaxBytes {
-		return ErrTooLarge
+		return 0, 0, ErrTooLarge
 	}
 	trimmed := bytes.TrimSpace(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf}))
 	if bytes.HasPrefix(trimmed, []byte("<")) {
 		root, err := parseStaticSVG(trimmed)
 		if err != nil {
-			return err
+			return 0, 0, err
 		}
-		_, _, _, err = svgViewport(root)
-		return err
+		_, width, height, err := svgViewport(root)
+		return width, height, err
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 	if !ValidDimensions(config.Width, config.Height) {
-		return ErrTooLarge
+		return 0, 0, ErrTooLarge
 	}
 	if format != "png" && format != "jpeg" && format != "gif" && format != "webp" {
-		return image.ErrFormat
+		return 0, 0, image.ErrFormat
 	}
-	return nil
+	return config.Width, config.Height, nil
+}
+
+// ProbeHeader validates image byte size, format header, and dimensions without
+// allocating or decoding pixel buffers. Static SVG inputs are validated for
+// allowed XML structure and viewport bounds without rasterization.
+func ProbeHeader(data []byte) error {
+	_, _, err := ProbeDimensions(data)
+	return err
 }
 
 // Decode detects content rather than trusting a filename or Content-Type.

@@ -8,6 +8,8 @@ import (
 	"unicode"
 )
 
+var vaultCleanTextBudgetBytes int64 = 64 << 20
+
 func buildVaultNoteEntry(absRoot, relSlash, fileName string, size, mtime int64, clean []byte) *VaultNoteEntry {
 	return buildVaultNoteEntryWithOptions(absRoot, relSlash, fileName, size, mtime, clean, true)
 }
@@ -53,6 +55,7 @@ func buildVaultNoteEntryWithOptions(absRoot, relSlash, fileName string, size, mt
 		Tags:           tags,
 		WikiOut:        ParseWikiLinks(clean),
 		RelLinkOut:     relLinks,
+		CleanText:      src,
 		Sections:       sections,
 	}
 }

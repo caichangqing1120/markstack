@@ -28,10 +28,11 @@ type Snapshot struct {
 	Local           bool
 	LocalDelta      int
 	LocalBlockIndex int
+	HasLinkDefs     bool
 }
 
 func ParseSnapshot(src []byte) *Snapshot {
-	s := &Snapshot{Source: bytes.Clone(src), LocalBlockIndex: -1}
+	s := &Snapshot{Source: bytes.Clone(src), LocalBlockIndex: -1, HasLinkDefs: bytes.Contains(src, []byte("]:"))}
 	s.Blocks = parseBlocks(s.Source, func(root ast.Node) {
 		for n := root.FirstChild(); n != nil; n = n.NextSibling() {
 			s.Skeleton = append(s.Skeleton, skeletonNode(s.Source, n, 0))
@@ -137,8 +138,8 @@ func (s *Snapshot) reparse(start, end int, replacement string, ordinary bool, af
 	next = append(next, replacement...)
 	next = append(next, s.Source[end:]...)
 	delta := len(replacement) - (end - start)
-	if ordinary && !strings.ContainsAny(replacement+string(s.Source[start:end]), "\r\n`~|#>*_-+=![]\\&<$") {
-		if fast, ok := s.tryLocalReparse(next, start, end, delta, spare); ok {
+	if ordinary {
+		if fast, ok := s.tryLocalReparse(next, start, end, replacement, delta, spare); ok {
 			return fast, nil
 		}
 	}
@@ -324,8 +325,11 @@ func bytesEqualStr(b []byte, s string) bool {
 	return true
 }
 
-func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int, spare *Snapshot) (*Snapshot, bool) {
+func (s *Snapshot) tryLocalReparse(next []byte, start, end int, replacement string, delta int, spare *Snapshot) (*Snapshot, bool) {
 	const inlineSpecialWithNewline = "\r\n`~|#>*_-+=![]\\&<$"
+	if start < 0 || end < start || end > len(s.Source) {
+		return nil, false
+	}
 	i := sort.Search(len(s.Skeleton), func(idx int) bool {
 		return s.Skeleton[idx].Span.End >= end
 	})
@@ -336,18 +340,51 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int, spare *Sn
 	if start < top.Span.Start || end > top.Span.End {
 		return nil, false
 	}
+	fragmentEnd := top.Span.End + delta
+	if fragmentEnd < top.Span.Start || fragmentEnd > len(next) {
+		return nil, false
+	}
+	beforeEnd := sort.Search(len(s.Blocks), func(idx int) bool {
+		return s.Blocks[idx].Start >= top.Span.Start
+	})
+	afterStart := beforeEnd
+	for afterStart < len(s.Blocks) && s.Blocks[afterStart].Start < top.Span.End {
+		afterStart++
+	}
+	spanBlocks := s.Blocks[beforeEnd:afterStart]
 	raw := s.Source[top.Span.Start:top.Span.End]
+	// Global link definitions can resolve brackets anywhere in the document.
+	// Never reparse a block locally when the edit or its old bytes contain
+	// brackets in a document that declares link definitions.
+	if s.HasLinkDefs && (bytes.IndexAny(raw, "[]") >= 0 || strings.IndexAny(replacement, "[]") >= 0) {
+		return nil, false
+	}
 	expectedKind := Kind("")
 	editedOffset := -1
 	oldSpanBlocks := 0
 	switch top.Kind {
 	case "Paragraph":
-		if len(top.Children) != 0 || hasSpecialOrBareCR(raw) {
+		if len(top.Children) != 0 || len(spanBlocks) != 1 {
+			return nil, false
+		}
+		block := spanBlocks[0]
+		if start < block.Start || end > block.End || block.literalInline != nil {
+			return nil, false
+		}
+		if block.styled {
+			if !styledBlockLocalSafe(s.Source, block, SourcePatch{Start: start, End: end, Text: replacement}, s.HasLinkDefs) {
+				return nil, false
+			}
+		} else if hasSpecialOrBareCR(raw) {
 			return nil, false
 		}
 		expectedKind = Paragraph
 	case "Heading":
-		if len(top.Children) != 0 {
+		if len(top.Children) != 0 || len(spanBlocks) != 1 {
+			return nil, false
+		}
+		block := spanBlocks[0]
+		if start < block.Start || end > block.End || block.literalInline != nil {
 			return nil, false
 		}
 		trimmed := bytes.TrimLeft(raw, " ")
@@ -359,16 +396,28 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int, spare *Sn
 			return nil, false
 		}
 		prefixLen := len(raw) - len(trimmed) + hashes + 1
-		if start < top.Span.Start+prefixLen || hasSpecialOrBareCR(trimmed[hashes+1:]) {
+		if start < top.Span.Start+prefixLen {
+			return nil, false
+		}
+		if block.styled {
+			if !styledBlockLocalSafe(s.Source, block, SourcePatch{Start: start, End: end, Text: replacement}, s.HasLinkDefs) {
+				return nil, false
+			}
+		} else if hasSpecialOrBareCR(trimmed[hashes+1:]) {
 			return nil, false
 		}
 		expectedKind = Heading
 	case "Blockquote":
-		if len(top.Children) != 1 || top.Children[0].Kind != "Paragraph" || len(top.Children[0].Children) != 0 {
+		if len(top.Children) != 1 || top.Children[0].Kind != "Paragraph" || len(top.Children[0].Children) != 0 || len(spanBlocks) != 1 {
 			return nil, false
 		}
-		nl := bytes.IndexByte(raw, '\n')
-		if nl >= 0 && nl < len(raw)-1 {
+		contentEnd := len(raw)
+		if bytes.HasSuffix(raw, []byte("\r\n")) {
+			contentEnd -= 2
+		} else if bytes.HasSuffix(raw, []byte("\n")) {
+			contentEnd--
+		}
+		if bytes.ContainsAny(raw[:contentEnd], "\r\n") {
 			return nil, false
 		}
 		trimmed := bytes.TrimLeft(raw, " ")
@@ -376,10 +425,21 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int, spare *Sn
 			return nil, false
 		}
 		prefixLen := len(raw) - len(trimmed) + 1
-		if raw[prefixLen] == ' ' || raw[prefixLen] == '\t' {
+		if prefixLen < len(raw) && (raw[prefixLen] == ' ' || raw[prefixLen] == '\t') {
 			prefixLen++
 		}
-		if start < top.Span.Start+prefixLen || hasSpecialOrBareCR(raw[prefixLen:]) {
+		if start < top.Span.Start+prefixLen {
+			return nil, false
+		}
+		block := spanBlocks[0]
+		if start < block.Start || end > block.End || block.literalInline != nil {
+			return nil, false
+		}
+		if block.styled {
+			if !styledBlockLocalSafe(s.Source, block, SourcePatch{Start: start, End: end, Text: replacement}, s.HasLinkDefs) {
+				return nil, false
+			}
+		} else if hasSpecialOrBareCR(raw[prefixLen:]) {
 			return nil, false
 		}
 		expectedKind = Quote
@@ -387,15 +447,10 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int, spare *Sn
 		if top.Span.End-top.Span.Start > 4096 {
 			return nil, false
 		}
-		for _, b := range s.Blocks {
-			if b.Start < top.Span.Start {
-				continue
-			}
-			if b.Start >= top.Span.End {
-				break
-			}
+		for _, b := range spanBlocks {
 			if start >= b.Start && end <= b.End {
-				if b.Kind != ListItem || !b.Editable || b.styled || !bytesEqualStr(s.Source[b.Start:b.End], b.Visible) ||
+				if b.Kind != ListItem || !b.Editable || b.styled || b.literalInline != nil ||
+					!bytesEqualStr(s.Source[b.Start:b.End], b.Visible) ||
 					bytes.ContainsAny(s.Source[b.Start:b.End], inlineSpecialWithNewline) {
 					return nil, false
 				}
@@ -410,7 +465,7 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int, spare *Sn
 		return nil, false
 	}
 
-	fragment := ParseSnapshot(next[top.Span.Start : top.Span.End+delta])
+	fragment := ParseSnapshot(next[top.Span.Start:fragmentEnd])
 	if len(fragment.Skeleton) != 1 || fragment.Skeleton[0].Kind != top.Kind || fragment.Skeleton[0].Level != top.Level {
 		return nil, false
 	}
@@ -419,23 +474,16 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int, spare *Sn
 			return nil, false
 		}
 		edited := fragment.Blocks[editedOffset]
-		if edited.Kind != ListItem || !edited.Editable || edited.styled {
+		if edited.Kind != ListItem || !edited.Editable || edited.styled || edited.IsCard() {
 			return nil, false
 		}
 	} else {
-		if len(fragment.Blocks) != 1 || fragment.Blocks[0].Kind != expectedKind || !fragment.Blocks[0].Editable || fragment.Blocks[0].styled {
+		if len(fragment.Blocks) != 1 || fragment.Blocks[0].Kind != expectedKind || !fragment.Blocks[0].Editable || fragment.Blocks[0].IsCard() || fragment.Blocks[0].Task {
 			return nil, false
 		}
 		editedOffset = 0
 	}
 
-	beforeEnd := sort.Search(len(s.Blocks), func(idx int) bool {
-		return s.Blocks[idx].Start >= top.Span.Start
-	})
-	afterStart := beforeEnd
-	for afterStart < len(s.Blocks) && s.Blocks[afterStart].Start < top.Span.End {
-		afterStart++
-	}
 	// Both frames must come from edits of this same single-block root.
 	// Their prefixes may be shared, but each owns its deep-copied suffix.
 	if spare != nil && (expectedKind == Paragraph || expectedKind == Quote) && afterStart == beforeEnd+1 &&
@@ -449,6 +497,7 @@ func (s *Snapshot) tryLocalReparse(next []byte, start, end, delta int, spare *Sn
 		Local:           true,
 		LocalDelta:      delta,
 		LocalBlockIndex: -1,
+		HasLinkDefs:     nextHasLinkDefs(next),
 		Skeleton:        make([]Skeleton, len(s.Skeleton)),
 		Blocks:          make([]Block, 0, len(s.Blocks)-afterStart+beforeEnd+len(fragment.Blocks)),
 	}
@@ -643,7 +692,7 @@ func (dst *Snapshot) replaceLocal(next []byte, root, index int, fragment *Snapsh
 	// but report only the most recent change to the preview and outline.
 	shift := len(next) - len(dst.Source)
 	offset := dst.Skeleton[root].Span.Start
-	dst.Source, dst.LocalDelta = next, delta
+	dst.Source, dst.LocalDelta, dst.HasLinkDefs = next, delta, nextHasLinkDefs(next)
 	dst.Skeleton[root] = fragment.Skeleton[0]
 	shiftSkeleton(&dst.Skeleton[root], offset)
 	dst.Blocks[index] = fragment.Blocks[0]
@@ -708,3 +757,5 @@ func (s *Snapshot) LocalBlockFastPath(start, end int) bool {
 	}
 	return bytesEqualStr(s.Source[b.Start:b.End], b.Visible)
 }
+
+func nextHasLinkDefs(src []byte) bool { return bytes.Contains(src, []byte("]:")) }

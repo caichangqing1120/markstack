@@ -67,7 +67,7 @@ func (state *model) setSourceWritingScroll(position float32) {
 
 func (state *model) sourceFocusLines(offset int) (int, int) {
 	current := state.session.Current()
-	state.outlinePanel.index(current.ID, current.Editor.CommittedString())
+	state.outlinePanel.index(current.ID, current.CommittedText())
 	blocks := state.outlinePanel.parsed.Blocks
 	index := sort.Search(len(blocks), func(index int) bool { return blocks[index].End >= offset })
 	if index < len(blocks) && blocks[index].Start <= offset {

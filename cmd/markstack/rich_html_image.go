@@ -106,7 +106,7 @@ func (state *model) richHTMLBitmap(relative string) (gfx.Bitmap, bool) {
 		return gfx.Bitmap{}, false
 	}
 	key := current.Path + "\x00" + relative
-	if bitmap, ok := state.html.images[key]; ok {
+	if bitmap, ok := state.html.images[key]; ok && !state.preview.asyncImages() {
 		return bitmap, true
 	}
 	bitmap, ok := previewImageBitmap(state, current, relative)

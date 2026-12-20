@@ -94,7 +94,7 @@ func (state *model) scheduleAutoSave() {
 			}
 			continue
 		}
-		source := document.Editor.CommittedString()
+		source := document.CommittedText()
 		if recovered, ok := writer.recovered[document.ID]; ok {
 			if recovered == source {
 				delete(writer.pending, document.ID)
@@ -185,7 +185,7 @@ func (state *model) drainAutoSave() {
 			if document.ID != id {
 				continue
 			}
-			if document.Path != pending.path || !document.Dirty() || state.documentComposing(document) || document.Editor.CommittedString() != pending.source {
+			if document.Path != pending.path || !document.Dirty() || state.documentComposing(document) || document.CommittedText() != pending.source {
 				break
 			}
 			state.saveAutoDocument(index, document)
@@ -216,7 +216,7 @@ func (state *model) autosaveOnBlur() {
 		if !document.Dirty() {
 			continue
 		}
-		source := document.Editor.CommittedString()
+		source := document.CommittedText()
 		if recovered, ok := state.persistence.autoSave.recovered[document.ID]; ok && recovered == source {
 			continue
 		}
@@ -231,7 +231,7 @@ func (state *model) saveAutoDocument(index int, document *session.Document) {
 		if writer.blocked == nil {
 			writer.blocked = make(map[int]string)
 		}
-		writer.blocked[document.ID] = document.Editor.CommittedString()
+		writer.blocked[document.ID] = document.CommittedText()
 		state.message = state.local("自动保存失败：", "Auto-save failed: ") + err.Error()
 		state.noteEncodingSaveFailure(document, err)
 	} else {

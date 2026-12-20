@@ -1,0 +1,87 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+)
+
+// B10 measures a cold UI frame, including parsing, zero-byte security probes,
+// lazy pool creation with production defaults, submission and placeholder
+// layout. Real background decoders run normally. Setup, waiting for the
+// background pool and cleanup are outside the UI timer.
+func BenchmarkMarkdownImageViewportScrollAsync(b *testing.B) {
+	root := b.TempDir()
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, image.NewNRGBA(image.Rect(0, 0, 2000, 1500))); err != nil {
+		b.Fatal(err)
+	}
+	var source strings.Builder
+	for i := range 30 {
+		name := fmt.Sprintf("image-%02d.png", i)
+		data := pngData.Bytes()
+		if i%2 != 0 {
+			name = fmt.Sprintf("image-%02d.svg", i)
+			data = []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1500"><rect width="2000" height="1500" fill="red"/></svg>`)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), data, 0600); err != nil {
+			b.Fatal(err)
+		}
+		fmt.Fprintf(&source, "![Image %d](%s)\n\n", i, name)
+	}
+	path := filepath.Join(root, "note.md")
+	if err := os.WriteFile(path, []byte(source.String()), 0600); err != nil {
+		b.Fatal(err)
+	}
+	engine := app.PlatformTextEngine()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		b.StopTimer()
+		state := newModel()
+		state.openFile(path)
+		state.preview.asyncImage.force = true
+		state.preview.documentID = state.session.Current().ID
+		state.preview.source = source.String()
+		state.previewRect = ui.Rect{Width: 800, Height: 780}
+		state.previewScroll = 29 * 196
+		var canvas gfx.Canvas
+		canvas.SetTextEngine(engine)
+		b.StartTimer()
+		state.parseEditableMarkdown(source.String())
+		images := state.markdownPreviewImages(state.session.Current())
+		state.preview.Layout(&canvas, components.MarkdownStyle{Size: 16, LineHeight: 26}, &state.parsed, 800, images, state.media.markdownInlineBlocks, nil)
+		b.StopTimer()
+		pool := state.preview.asyncImage.pool
+		if len(images) != 30 || pool == nil || pool.Stats().Submitted != 30 {
+			b.Fatal("cold frame bypassed async image path")
+		}
+		if len(canvas.Images()) != 0 {
+			b.Fatal("cold placeholder frame unexpectedly contains decoded images")
+		}
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			state.drainUIQueue()
+			if pool.WaitIdle(5 * time.Millisecond) {
+				state.drainUIQueue()
+				break
+			}
+			if time.Now().After(deadline) {
+				b.Fatalf("background decode timeout %+v", pool.Stats())
+			}
+		}
+		state.shutdownBackground()
+		clearPreviewImageTargetCache(&state.media)
+	}
+}

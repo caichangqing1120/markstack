@@ -453,7 +453,7 @@ func setInlineDocument(document *markdown.Document, spans []markdown.Span, heade
 // change. Structural edits, IME preedit and expanded includes take the full path.
 func (view *previewView) splitParagraph(current *session.Document, source string) (*markdownedit.Snapshot, int) {
 	previous := view.sourceSnapshot
-	if previous == nil || current.Composing() || source != current.Editor.CommittedString() || !bytesEqualString(previous.Source, view.source) {
+	if previous == nil || current.Composing() || source != current.CommittedText() || !bytesEqualString(previous.Source, view.source) {
 		return nil, -1
 	}
 	changes, _, ok := current.Editor.EditsSince(view.splitRevision, nil)
@@ -515,7 +515,7 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 	if state.mode == splitMode && rb.Start != nb.Start {
 		return false
 	}
-	if !nb.Editable || nb.Styled() || strings.ContainsAny(nb.Visible, "\r\n") || hasTechnicalSyntax(nb.Visible) {
+	if !nb.Editable || strings.ContainsAny(nb.Visible, "\r\n") {
 		return false
 	}
 	if !((nb.Kind == markdownedit.Paragraph && rb.Kind == markdown.Paragraph && rb.Quote == 0) ||
@@ -531,10 +531,37 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 		return false
 	}
 	spans := state.parsed.Spans(rb)
-	if len(spans) != 1 || spans[0].Style != 0 || spans[0].Link != "" || spans[0].Image != "" {
+	if nb.Styled() {
+		localEnd := rb.End + snap.LocalDelta
+		if rb.Start < 0 || localEnd > len(source) || localEnd <= rb.Start {
+			return false
+		}
+		var local markdown.Document
+		localFormulas, _ := parseTechnicalMarkdown(&local, source[rb.Start:localEnd], true)
+		if len(local.Blocks) != 1 || local.Blocks[0].Kind != rb.Kind || local.Blocks[0].Quote != rb.Quote {
+			return false
+		}
+		localSpans := local.Spans(&local.Blocks[0])
+		if len(localSpans) != len(spans) {
+			if !rebuildDocumentBlockSpans(&state.parsed, ri, localSpans, state.preview.formulas, localFormulas) {
+				return false
+			}
+			rb = &state.parsed.Blocks[ri]
+		} else {
+			for i := range spans {
+				spans[i] = localSpans[i]
+				if state.preview.formulas != nil {
+					delete(state.preview.formulas, &spans[i])
+					if formula := localFormulas[&localSpans[i]]; formula != nil {
+						state.preview.formulas[&spans[i]] = formula
+					}
+				}
+			}
+		}
+	} else if len(spans) != 1 || spans[0].Style != 0 || spans[0].Link != "" || spans[0].Image != "" {
 		return false
 	}
-	if state.preview.formulas != nil && state.preview.formulas[&spans[0]] != nil {
+	if !nb.Styled() && state.preview.formulas != nil && state.preview.formulas[&spans[0]] != nil {
 		return false
 	}
 	if state.media.markdownID == current.ID && state.media.markdownPath == current.Path && state.media.markdownBlocks != nil && state.media.markdownSource == state.preview.source {
@@ -545,10 +572,12 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 	delta := snap.LocalDelta
 	oldEnd := rb.End
 	prevSource := state.preview.source
-	if !state.localLinks.shiftAfterLocalEdit(prevSource, source, oldEnd, delta) {
+	if !state.localLinks.spliceBlockLinks(prevSource, source, rb.Start, oldEnd, delta) && !state.localLinks.shiftAfterLocalEdit(prevSource, source, oldEnd, delta) {
 		return false
 	}
-	spans[0].Text = nb.Visible
+	if !nb.Styled() {
+		spans[0].Text = nb.Visible
+	}
 	rb.Text = nb.Visible
 	if nb.Kind == markdownedit.Paragraph {
 		rb.Start = nb.Start
@@ -562,7 +591,7 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 	}
 	state.preview.source = source
 	state.preview.sourceBlocks = snap.Blocks
-	if len(source) >= largeDocumentStatsThreshold || state.mode == splitMode {
+	if len(source) >= localIncrementalThreshold || state.mode == splitMode {
 		state.preview.sourceSnapshot = snap
 	} else {
 		state.preview.sourceSnapshot = nil

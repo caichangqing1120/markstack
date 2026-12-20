@@ -93,7 +93,7 @@ func syncQuietChromeForTyping(state *model, canvas *gfx.Canvas) {
 		return
 	}
 	if current.Dirty() && state.stats.lines > 0 && state.chrome.tabLastActive == state.session.Active {
-		if committed := current.Editor.CommittedString(); committed != state.stats.source {
+		if committed := current.CommittedText(); committed != state.stats.source {
 			state.chrome.quietChrome = true
 		}
 	}

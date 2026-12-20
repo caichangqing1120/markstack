@@ -258,9 +258,9 @@ func (state *model) parseMarkdownProjectionWithBlocks(source string) []markdowne
 		parseFreshMarkdown(&state.parsed, source)
 		state.preview.formulas, state.preview.displayMath = nil, nil
 		state.refreshHeadingPreview(source)
-		if (state.mode == splitMode || state.mode == renderedMode) && len(source) >= largeDocumentStatsThreshold {
+		if (state.mode == splitMode || state.mode == renderedMode) && len(source) >= localIncrementalThreshold {
 			d := state.session.Current()
-			if d != nil && !d.ReadOnly() && !d.Composing() && source == d.Editor.CommittedString() {
+			if d != nil && !d.ReadOnly() && !d.Composing() && source == d.CommittedText() {
 				if previous == nil || state.preview.documentID != d.ID || !bytesEqualString(previous.Source, source) {
 					previous = markdownedit.ParseSnapshot([]byte(source))
 				}

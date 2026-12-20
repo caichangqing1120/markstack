@@ -918,6 +918,7 @@ func handlePlainSourceTextEvent(state *model, event app.TextEvent) (app.TextStat
 	if current == nil {
 		return app.TextState{}, nil
 	}
+	current.Editor.EnableTentativeComposition()
 	defer func() {
 		if err := current.SyncEncoding(); err != nil {
 			state.noteEncodingSaveFailure(current, err)

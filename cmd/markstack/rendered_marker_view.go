@@ -128,10 +128,14 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	if p != nil {
 		rich.markers = &renderedMarkerView{projection: p, locator: l, inlines: inlines, owner: i, base: rich.input.String(), since: time.Now()}
 	}
-	state.preview.layoutKey = previewLayoutKey{}
+	if state.preview.layoutKey.source == rich.source {
+		state.preview.layoutKey = previewLayoutKey{}
+	}
 	// A pointer activation is resolved against the previous frame's geometry.
 	// The next frame uses just the final native selection, without timer work.
-	canvas.RequestFrame()
+	if p != nil {
+		canvas.RequestFrame()
+	}
 }
 
 func inlineMarkerData(state *model) (*markdownedit.Locator, int, []markdownedit.InlineSpan) {
@@ -282,7 +286,7 @@ func (rich *renderedEditor) layoutMarkerView(canvas *gfx.Canvas, width, size, he
 		}
 	}
 	layout.fontFace, layout.codeFace, layout.codeSize = rich.face, rich.codeFace, rich.codeFontSize
-	v.layout.technical, v.layout.height = layout.layoutTechnicalInline(canvas, v.spans, components.MarkdownStyle{Size: size, LineHeight: height, Face: rich.face, MonoFace: rich.codeFace, CodeSize: rich.codeFontSize}, width, 0, gfx.TextStyle{Weight: weight, Face: rich.face})
+	v.layout.technical, v.layout.height = layout.layoutTechnicalInlineInto(v.layout.technical[:0], canvas, v.spans, components.MarkdownStyle{Size: size, LineHeight: height, Face: rich.face, MonoFace: rich.codeFace, CodeSize: rich.codeFontSize}, width, 0, gfx.TextStyle{Weight: weight, Face: rich.face})
 	// Shaping and wrapping choose the pieces; adjacent runs on one line can be
 	// painted together without turning each CJK character into a separate label.
 	runs := v.layout.technical

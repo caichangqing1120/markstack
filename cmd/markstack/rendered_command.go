@@ -640,30 +640,51 @@ func (state *model) commandOrdinaryReplacementWithPatch(source string, block mar
 		next, err := markdownedit.Replace([]byte(source), block, value)
 		return next, session.Patch{}, false, err
 	}
-	if block.Styled() || !block.Editable || block.Visible != source[block.Start:block.End] {
-		next, err := markdownedit.Replace([]byte(source), block, value)
+	snapshot := state.rich.commandSnapshot
+	if snapshot == nil || !bytesEqualString(snapshot.Source, source) {
+		snapshot = markdownedit.ParseSnapshot([]byte(source))
+		state.rich.commandSnapshot = snapshot
+	}
+	if block.Styled() || block.HasLiteralInline() {
+		if patch, ok := markdownedit.PlanOrdinaryBlockPatch(snapshot.Source, block, value); ok {
+			var nextSnapshot *markdownedit.Snapshot
+			var err error
+			if len(source) >= localIncrementalThreshold {
+				nextSnapshot, err = state.preview.typingBuffer.Reparse(snapshot, patch.Start, patch.End, patch.Text, markdownedit.Span{Start: patch.Start, End: patch.End})
+			} else {
+				nextSnapshot, err = snapshot.Reparse(patch.Start, patch.End, patch.Text, true)
+			}
+			if err == nil && nextSnapshot != nil {
+				if index, nextBlock, found := snapshotEditedBlock(nextSnapshot, patch); found && index >= 0 && nextBlock.Visible == value {
+					state.rich.commandSnapshot = nextSnapshot
+					return nextSnapshot.Source, session.Patch{Start: patch.Start, End: patch.End, Text: patch.Text}, true, nil
+				}
+			}
+		}
+		next, err := markdownedit.Replace(snapshot.Source, block, value)
+		return next, session.Patch{}, false, err
+	}
+	if !block.Editable || block.Start < 0 || block.End > len(source) || block.Visible != source[block.Start:block.End] {
+		next, err := markdownedit.Replace(snapshot.Source, block, value)
 		return next, session.Patch{}, false, err
 	}
 	patches := command.Diff([]byte(block.Visible), []byte(value))
 	if len(patches) == 0 {
-		return []byte(source), session.Patch{}, false, nil
+		return snapshot.Source, session.Patch{}, false, nil
 	}
 	p := patches[0]
 	if strings.ContainsAny(p.Text+block.Visible[p.Start:p.End], "\r\n`~|#>*_-+=![]\\&<$") {
-		next, err := markdownedit.Replace([]byte(source), block, value)
+		next, err := markdownedit.Replace(snapshot.Source, block, value)
 		return next, session.Patch{}, false, err
-	}
-	if state.rich.commandSnapshot == nil || !bytesEqualString(state.rich.commandSnapshot.Source, source) {
-		state.rich.commandSnapshot = markdownedit.ParseSnapshot([]byte(source))
 	}
 	sel := editing.TextSelection(block.Start+p.Start, block.Start+p.End)
 	var buffer *markdownedit.TypingBuffer
-	if len(source) >= largeDocumentStatsThreshold && state.preview.source == source && state.preview.sourceSnapshot == state.rich.commandSnapshot {
+	if len(source) >= localIncrementalThreshold && state.preview.source == source && state.preview.sourceSnapshot == state.rich.commandSnapshot {
 		buffer = &state.preview.typingBuffer
 	}
-	r := command.InsertTextBuffered(state.rich.commandSnapshot, sel, p.Text, state.session.Current().Newline(), buffer)
+	r := command.InsertTextBuffered(snapshot, sel, p.Text, state.session.Current().Newline(), buffer)
 	if r.Err != nil {
-		next, err := markdownedit.Replace([]byte(source), block, value)
+		next, err := markdownedit.Replace(snapshot.Source, block, value)
 		return next, session.Patch{}, false, err
 	}
 	state.rich.commandSnapshot = r.Snapshot
@@ -671,7 +692,21 @@ func (state *model) commandOrdinaryReplacementWithPatch(source string, block mar
 		rp := r.Patches[0]
 		return r.Snapshot.Source, session.Patch{Start: rp.Start, End: rp.End, Text: rp.Text}, true, nil
 	}
-	return command.Apply([]byte(source), r.Patches), session.Patch{}, false, nil
+	return command.Apply(snapshot.Source, r.Patches), session.Patch{}, false, nil
+}
+
+func snapshotEditedBlock(snapshot *markdownedit.Snapshot, patch markdownedit.SourcePatch) (int, markdownedit.Block, bool) {
+	if snapshot == nil {
+		return -1, markdownedit.Block{}, false
+	}
+	newEnd := patch.Start + len(patch.Text)
+	if snapshot.Local && snapshot.LocalBlockIndex >= 0 && snapshot.LocalBlockIndex < len(snapshot.Blocks) {
+		block := snapshot.Blocks[snapshot.LocalBlockIndex]
+		if block.Start <= patch.Start && newEnd <= block.End {
+			return snapshot.LocalBlockIndex, block, true
+		}
+	}
+	return snapshotBlockAt(snapshot, patch.Start, newEnd)
 }
 
 func normalizeRenderedClipboard(value string) string {

@@ -88,7 +88,7 @@ func openPublication(s *model) {
 		p.receipt = nil
 		p.page, p.scroll, p.issueScroll = 0, 0, 0
 	}
-	p.selection = !resume && d.Kind == workspace.MarkdownKind && selectedMarkdownForCopy(s, d) != d.Editor.CommittedString()
+	p.selection = !resume && d.Kind == workspace.MarkdownKind && selectedMarkdownForCopy(s, d) != d.CommittedText()
 	req, err := newPublicationRequest(s, p.options, p.selection)
 	if err != nil {
 		s.message = err.Error()
@@ -509,7 +509,7 @@ func (p *publicationPanel) updateStatus(s *model) {
 		return
 	}
 	st := &p.status
-	source := d.Editor.CommittedString()
+	source := d.CommittedText()
 	if st.documentID != d.ID || st.source != source || st.path != d.Path {
 		st.scan.stop()
 		*st = publicationStatus{documentID: d.ID, source: source, path: d.Path}

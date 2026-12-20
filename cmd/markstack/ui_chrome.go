@@ -716,7 +716,7 @@ func syncDocumentOutlines(state *model) ([]outlineEntry, int) {
 	}
 	switch current.Kind {
 	case workspace.MarkdownKind:
-		committed := current.Editor.CommittedString()
+		committed := current.CommittedText()
 		// Avoid O(N) full-document re-indexing on every keystroke for huge (>=256 KiB) documents
 		// while actively typing in a non-heading block or quiet chrome; refresh once typing settles.
 		if len(committed) >= largeDocumentStatsThreshold && state.outlinePanel.documentID == current.ID && len(state.outlinePanel.entries) > 0 && state.outlinePanel.source != committed {

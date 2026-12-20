@@ -19,6 +19,15 @@ type TagSummary struct {
 // ScanTags collects YAML frontmatter tags and inline #tag tokens across workspace Markdown files,
 // skipping fenced code blocks, inline code, URLs, and hexadecimal color literals.
 func ScanTags(ctx context.Context, root string) ([]TagSummary, bool, error) {
+	if daemon := PeekVaultDaemon(root); daemon != nil {
+		if snap := daemon.Snapshot(); snap != nil && snap.Ready && !snap.ScanIncomplete {
+			return snap.ScanTags(ctx)
+		}
+	}
+	return scanTagsCold(ctx, root)
+}
+
+func scanTagsCold(ctx context.Context, root string) ([]TagSummary, bool, error) {
 	byLower := make(map[string]*TagSummary)
 	incomplete, err := ScanReferenceFiles(ctx, root, false, func(file ReferenceFile) error {
 		if !IsMarkdown(file.Relative) {

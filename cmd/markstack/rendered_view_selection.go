@@ -14,6 +14,51 @@ import (
 	"markstack/internal/session"
 )
 
+type renderedLocatorCache struct {
+	entries [2]renderedLocatorEntry
+	next    int
+	builds  uint64
+}
+
+type renderedLocatorEntry struct {
+	documentID int
+	source     string
+	locator    *markdownedit.Locator
+	valid      bool
+}
+
+// readOnlyLocator returns a cached read-only Locator for unchanged (documentID, source).
+// Two slots keep the previous revision alive, so a type/undo pair that returns to
+// the same source never rebuilds the whole-document projection.
+// Callers MUST treat the returned Locator as immutable and MUST NOT call Locator.Shift on it.
+func (rich *renderedEditor) readOnlyLocator(documentID int, source string) *markdownedit.Locator {
+	if rich != nil {
+		for i := range rich.locatorCache.entries {
+			entry := &rich.locatorCache.entries[i]
+			if entry.valid && entry.documentID == documentID && entry.source == source {
+				return entry.locator
+			}
+		}
+	}
+	locator := markdownedit.NewLocator([]byte(source))
+	if rich != nil {
+		slot := &rich.locatorCache.entries[rich.locatorCache.next]
+		*slot = renderedLocatorEntry{documentID: documentID, source: source, locator: locator, valid: true}
+		rich.locatorCache.next = (rich.locatorCache.next + 1) % len(rich.locatorCache.entries)
+		rich.locatorCache.builds++
+	}
+	return locator
+}
+
+func (cache renderedLocatorCache) locatorFor(documentID int, source string) *markdownedit.Locator {
+	for i := range cache.entries {
+		if entry := &cache.entries[i]; entry.valid && entry.documentID == documentID && entry.source == source {
+			return entry.locator
+		}
+	}
+	return nil
+}
+
 func (state *model) captureViewTarget(current *session.Document) session.ViewTarget {
 	t := session.ViewTarget{Index: -1, Cell: -1, BackspaceUndo: true}
 	if current == nil {
@@ -342,10 +387,16 @@ func (state *model) applyRenderedTyping(current *session.Document, before string
 	} else if rich.imeState.pendingCommand == app.TextDeleteForward && target.InputSelection.Start == target.InputSelection.End {
 		operation = session.TypingDelete
 	}
+	// Rendered typing never composes on the document editor (IME preedit lives
+	// in rich.input). Keeping tentative composition off there avoids Viva's
+	// composition-history compaction on every history trim.
+	current.Editor.DisableTentativeComposition()
 	if err := current.ApplyTypingPatch(session.Patch{Start: start, End: end, Text: inserted}, operation); err != nil {
 		return err
 	}
-	state.stats.applyLocalLineEdit(before, current.Text(), start, end, start+len(inserted))
+	afterSource := current.Text()
+	state.stats.applyLocalLineEdit(before, afterSource, start, end, start+len(inserted))
+	state.outlinePanel.applyTypingShift(before, afterSource, start, end, block.Kind == markdownedit.Heading)
 	return nil
 }
 
@@ -364,10 +415,16 @@ func (state *model) applyRenderedTypingPatch(current *session.Document, patch se
 	} else if state.rich.imeState.pendingCommand == app.TextDeleteForward && target.InputSelection.Start == target.InputSelection.End {
 		operation = session.TypingDelete
 	}
+	current.Editor.DisableTentativeComposition()
 	if err := current.ApplyTypingPatch(patch, operation); err != nil {
 		return err
 	}
-	state.stats.applyLocalLineEdit(state.rich.source, current.Text(), patch.Start, patch.End, patch.Start+len(patch.Text))
+	beforeSource := state.rich.source
+	afterSource := current.Text()
+	state.stats.applyLocalLineEdit(beforeSource, afterSource, patch.Start, patch.End, patch.Start+len(patch.Text))
+	if state.rich.block.Start <= patch.Start && patch.End <= state.rich.block.End {
+		state.outlinePanel.applyTypingShift(beforeSource, afterSource, patch.Start, patch.End, state.rich.block.Kind == markdownedit.Heading)
+	}
 	return nil
 }
 

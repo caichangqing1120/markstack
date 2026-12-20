@@ -47,6 +47,10 @@ type tagsPanel struct {
 	err          error
 	rows         ui.Rect
 	scroll       float32
+	vaultSnapSeq uint64
+	activePath   string
+	activeDocID  int
+	activeRev    uint64
 }
 
 func (panel *tagsPanel) ensureRenameEditor() *text.Editor {
@@ -64,15 +68,52 @@ func (state *model) syncTags() {
 	if state.outline && panel.selected && !state.aiChat.selected && !state.panels.backlinks.selected && state.session.Root != "" {
 		root = state.session.Root
 	}
-	if root == panel.root {
+	current := state.session.Current()
+	activePath, activeDocID, activeRev := "", 0, uint64(0)
+	if root != "" && current != nil && current.Kind == workspace.MarkdownKind && current.Path != "" && current.Editor != nil {
+		if relative, err := filepath.Rel(root, current.SavedLocation()); err == nil && filepath.IsLocal(relative) {
+			activePath = current.SavedLocation()
+			activeDocID = current.ID
+			activeRev = current.Editor.TrackEdits()
+		}
+	}
+	daemon := workspace.PeekVaultDaemon(root)
+	snapSeq := uint64(0)
+	if daemon != nil {
+		snapSeq = daemon.SnapshotSeq()
+	}
+	if root == panel.root && panel.vaultSnapSeq == snapSeq &&
+		panel.activePath == activePath && panel.activeDocID == activeDocID && panel.activeRev == activeRev {
 		return
 	}
+	sameRoot := root == panel.root
 	panel.scan.stop()
-	panel.root = root
-	panel.activeTag = ""
-	panel.data, panel.err, panel.scroll = tagsData{}, nil, 0
+	panel.root, panel.vaultSnapSeq = root, snapSeq
+	panel.activePath, panel.activeDocID, panel.activeRev = activePath, activeDocID, activeRev
+	if !sameRoot {
+		panel.activeTag = ""
+		panel.renaming = false
+		panel.data, panel.err, panel.scroll = tagsData{}, nil, 0
+	} else {
+		panel.err = nil
+	}
 	if root != "" {
+		activeContent := ""
+		if current != nil {
+			activeContent = current.Text()
+		}
+		scanActivePath, scanActiveContent := activePath, activeContent
 		panel.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (tagsData, error) {
+			useSnapshot := false
+			if daemon != nil {
+				if snap := daemon.Snapshot(); snap != nil && snap.Ready && !snap.ScanIncomplete {
+					useSnapshot = true
+				}
+			}
+			if useSnapshot {
+				tags, incomplete, err := daemon.SidebarTags(ctx, scanActivePath, scanActiveContent)
+				return tagsData{tags: tags, incomplete: incomplete}, err
+			}
 			tags, incomplete, err := workspace.ScanTags(ctx, root)
 			return tagsData{tags: tags, incomplete: incomplete}, err
 		})

@@ -75,6 +75,7 @@ type Document struct {
 	viewHistory           viewSelectionJournal
 	encoding              encodingJournal
 	lineEndings           lineEndingJournal
+	textCache             documentTextCache
 }
 
 func (document *Document) markCleanBaseline() {
@@ -201,7 +202,7 @@ func (document *Document) tentativeDirtyFastPath(compRange text.Range) (dirty bo
 	return false, false
 }
 
-func (document *Document) Text() string { _ = document.SyncEncoding(); return document.Editor.String() }
+func (document *Document) Text() string { _ = document.SyncEncoding(); return document.cachedText() }
 func (document *Document) Dirty() bool {
 	_ = document.SyncEncoding()
 	editor := document.Editor

@@ -57,6 +57,7 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 	if current == nil {
 		return app.TextState{}, nil
 	}
+	current.Editor.EnableTentativeComposition()
 	before := current.Editor.CommittedString()
 	historyTraversal := event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo)
 	defer func() {

@@ -26,6 +26,7 @@ type aiGhostState struct {
 	suggestion string
 	source     string
 	active     bool
+	manual     bool
 	seq        uint64
 	cancel     context.CancelFunc
 	debounce   *time.Timer
@@ -48,10 +49,15 @@ func (ctrl aiController) clearAIGhost() {
 		ctrl.state.ai.ghost.suggestion = ""
 		ctrl.state.invalidator.Invalidate()
 	}
+	ctrl.state.ai.ghost.manual = false
 	ctrl.state.ai.ghost.source = ""
 }
 
-func (ctrl aiController) currentGhostCaretByte() (int, bool) {
+func (ctrl aiController) currentGhostCaretByte(manual ...bool) (int, bool) {
+	isManual := len(manual) > 0 && manual[0]
+	if !ctrl.state.labEnabled(labGhostText) {
+		return 0, false
+	}
 	current := ctrl.state.session.Current()
 	if current == nil || current.ReadOnly() || current.Kind != workspace.MarkdownKind || !ctrl.state.pendingCompositionFocus().IsZero() {
 		return 0, false
@@ -64,7 +70,10 @@ func (ctrl aiController) currentGhostCaretByte() (int, bool) {
 			return 0, false
 		}
 		off := byteOffsetOfRune(committed, sel.End)
-		if off < len(committed) && committed[off] != '\n' && committed[off] != '\r' {
+		if off < 0 || off > len(committed) || (off < len(committed) && !utf8.RuneStart(committed[off])) {
+			return 0, false
+		}
+		if !isManual && off < len(committed) && committed[off] != '\n' && committed[off] != '\r' {
 			return 0, false
 		}
 		return off, true
@@ -73,14 +82,43 @@ func (ctrl aiController) currentGhostCaretByte() (int, bool) {
 			return 0, false
 		}
 		sel := ctrl.state.rich.input.Selection()
-		if sel.Start != sel.End || sel.End != ctrl.state.rich.input.RuneCount() {
+		if sel.Start != sel.End {
 			return 0, false
 		}
-		if ctrl.state.rich.virtual {
-			pos := ctrl.state.rich.virtualBlock.end - len(ctrl.state.rich.virtualBlock.suffix)
-			return max(0, min(len(committed), pos)), true
+		if !isManual {
+			if sel.End != ctrl.state.rich.input.RuneCount() {
+				return 0, false
+			}
+			if ctrl.state.rich.virtual {
+				pos := ctrl.state.rich.virtualBlock.end - len(ctrl.state.rich.virtualBlock.suffix)
+				return max(0, min(len(committed), pos)), true
+			}
+			return ctrl.state.rich.block.End, true
 		}
-		return ctrl.state.rich.block.End, true
+		visText := ctrl.state.rich.input.CommittedString()
+		visByte := byteOffsetOfRune(visText, sel.End)
+		if ctrl.state.rich.virtual {
+			base := ctrl.state.rich.virtualBlock.start
+			limit := ctrl.state.rich.virtualBlock.end - len(ctrl.state.rich.virtualBlock.suffix)
+			pos := max(0, min(len(committed), max(base, min(limit, base+visByte))))
+			if pos < len(committed) && !utf8.RuneStart(committed[pos]) {
+				return 0, false
+			}
+			return pos, true
+		}
+		locator := ctrl.state.rich.readOnlyLocator(ctrl.state.rich.documentID, ctrl.state.rich.source)
+		if bi := locator.BlockAt(ctrl.state.rich.block.Start); bi >= 0 && bi < len(locator.Blocks) {
+			pos := locator.VisibleToSource(bi, min(visByte, len(locator.Blocks[bi].Visible)))
+			if pos < 0 || pos > len(committed) || (pos < len(committed) && !utf8.RuneStart(committed[pos])) {
+				return 0, false
+			}
+			return pos, true
+		}
+		pos := max(0, min(len(committed), ctrl.state.rich.block.Start+visByte))
+		if pos < len(committed) && !utf8.RuneStart(committed[pos]) {
+			return 0, false
+		}
+		return pos, true
 	}
 	return 0, false
 }
@@ -93,16 +131,19 @@ func (ctrl aiController) ghostSuggestionValid() bool {
 	if current == nil || current.ID != ctrl.state.ai.ghost.docID || ctrl.state.documentGeneration(current) != ctrl.state.ai.ghost.generation || current.Editor.CommittedString() != ctrl.state.ai.ghost.source {
 		return false
 	}
-	caretByte, ok := ctrl.currentGhostCaretByte()
+	caretByte, ok := ctrl.currentGhostCaretByte(ctrl.state.ai.ghost.manual)
 	return ok && caretByte == ctrl.state.ai.ghost.caretByte
 }
 
 func (ctrl aiController) onEditorTypingForGhost() {
-	ctrl.clearAIGhost()
-	if !ctrl.state.labEnabled(labGhostText) || !ctrl.state.ai.aiEnabled() {
+	if !ctrl.state.labEnabled(labGhostText) {
 		return
 	}
-	if _, ok := ctrl.currentGhostCaretByte(); !ok {
+	ctrl.clearAIGhost()
+	if !ctrl.state.ai.aiEnabled() {
+		return
+	}
+	if _, ok := ctrl.currentGhostCaretByte(false); !ok {
 		return
 	}
 	if !ctrl.state.ai.ghost.nextAfter.IsZero() && time.Now().Before(ctrl.state.ai.ghost.nextAfter) {
@@ -113,32 +154,39 @@ func (ctrl aiController) onEditorTypingForGhost() {
 	ctrl.state.ai.ghost.debounce = time.AfterFunc(520*time.Millisecond, func() {
 		_ = ctrl.state.dispatchUIAsync(context.Background(), func() {
 			if ctrl.state.ai.ghost.seq == seq {
-				ctrl.requestAIGhostCompletion()
+				ctrl.requestAIGhostCompletionWithMode(false)
 			}
 		})
 	})
 }
 
 func (ctrl aiController) requestAIGhostCompletion() bool {
+	return ctrl.requestAIGhostCompletionWithMode(false)
+}
+
+func (ctrl aiController) requestAIGhostCompletionWithMode(manual bool) bool {
 	if !ctrl.state.labEnabled(labGhostText) || !ctrl.state.ai.aiEnabled() {
 		return false
 	}
 	current := ctrl.state.session.Current()
-	caretByte, ok := ctrl.currentGhostCaretByte()
+	caretByte, ok := ctrl.currentGhostCaretByte(manual)
 	if !ok || current == nil {
 		return false
 	}
 	committed := current.Editor.CommittedString()
-	if caretByte <= 0 || caretByte > len(committed) {
+	if caretByte < 0 || caretByte > len(committed) || (!manual && caretByte == 0) {
 		return false
 	}
 	prefixStart := max(0, caretByte-1600)
 	for prefixStart < caretByte && !utf8.RuneStart(committed[prefixStart]) {
 		prefixStart++
 	}
-	prefix := strings.TrimRight(committed[prefixStart:caretByte], "\r\n")
+	prefix := committed[prefixStart:caretByte]
+	if !manual {
+		prefix = strings.TrimRight(prefix, "\r\n")
+	}
 	suffix := aiChatBoundedText(committed[caretByte:], 1600)
-	if strings.TrimSpace(prefix) == "" {
+	if strings.TrimSpace(prefix) == "" && (!manual || strings.TrimSpace(suffix) == "") {
 		return false
 	}
 	ctrl.clearAIGhost()
@@ -182,7 +230,7 @@ func (ctrl aiController) requestAIGhostCompletion() bool {
 		})
 		if !stoppedEarly && (err != nil || ctx.Err() != nil) {
 			if err != nil && lifetime.Err() == nil && ctx.Err() == nil {
-				_ = ctrl.state.dispatchUIAsync(context.Background(), func() {
+				_ = ctrl.state.dispatchUIAsync(lifetime, func() {
 					if ctrl.state.ai.ghost.seq != seq {
 						return
 					}
@@ -193,8 +241,12 @@ func (ctrl aiController) requestAIGhostCompletion() bool {
 			}
 			return
 		}
-		suggestion := trimGhostOverlap(prefix, suffix, cleanGhostSuggestion(out.String()))
-		_ = ctrl.state.dispatchUIAsync(context.Background(), func() {
+		rawSuggestion := strings.ReplaceAll(out.String(), "\r\n", "\n")
+		if idx := strings.IndexByte(rawSuggestion, '\n'); idx >= 0 {
+			rawSuggestion = rawSuggestion[:idx]
+		}
+		suggestion := trimGhostOverlap(prefix, suffix, rawSuggestion)
+		_ = ctrl.state.dispatchUIAsync(lifetime, func() {
 			if ctrl.state.ai.ghost.seq != seq {
 				return
 			}
@@ -204,7 +256,7 @@ func (ctrl aiController) requestAIGhostCompletion() bool {
 				return
 			}
 			cur := ctrl.state.session.Current()
-			cb, stillOK := ctrl.currentGhostCaretByte()
+			cb, stillOK := ctrl.currentGhostCaretByte(manual)
 			if cur == nil || !stillOK || cur.ID != docID || ctrl.state.documentGeneration(cur) != gen || cb != caretByte || cur.Editor.CommittedString() != committed {
 				return
 			}
@@ -213,6 +265,7 @@ func (ctrl aiController) requestAIGhostCompletion() bool {
 			ctrl.state.ai.ghost.caretByte = caretByte
 			ctrl.state.ai.ghost.suggestion = suggestion
 			ctrl.state.ai.ghost.source = committed
+			ctrl.state.ai.ghost.manual = manual
 			ctrl.state.ai.ghost.active = true
 			ctrl.state.invalidator.Invalidate()
 		})
@@ -281,10 +334,12 @@ func (ctrl aiController) acceptAIGhost(wordOnly bool) bool {
 }
 
 func (ctrl aiController) acceptAIGhostPart(mode int) bool {
-	if !ctrl.ghostSuggestionValid() {
+	if !ctrl.state.labEnabled(labGhostText) || !ctrl.ghostSuggestionValid() {
 		return false
 	}
 	full := ctrl.state.ai.ghost.suggestion
+	caretByte := ctrl.state.ai.ghost.caretByte
+	manual := ctrl.state.ai.ghost.manual
 	insertText := full
 	remainder := ""
 	if mode == 1 {
@@ -308,9 +363,19 @@ func (ctrl aiController) acceptAIGhostPart(mode int) bool {
 			ctrl.state.syncRendered(cur)
 		}
 	case editMode, splitMode:
-		if _, err := ctrl.state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextInsert, Text: insertText}); err != nil {
+		cur := ctrl.state.session.Current()
+		if cur == nil {
 			return false
 		}
+		if err := cur.EditRange(caretByte, caretByte, insertText); err != nil {
+			return false
+		}
+		if err := cur.SyncEncoding(); err != nil {
+			ctrl.state.noteEncodingSaveFailure(cur, err)
+			ctrl.state.message = err.Error()
+		}
+		ctrl.state.rich = renderedEditor{}
+		ctrl.state.selection = renderedSelection{}
 	default:
 		return false
 	}
@@ -322,12 +387,13 @@ func (ctrl aiController) acceptAIGhostPart(mode int) bool {
 		}
 		ctrl.state.ai.ghost.seq++
 		if cur := ctrl.state.session.Current(); cur != nil {
-			if cb, ok := ctrl.currentGhostCaretByte(); ok {
+			if cb, ok := ctrl.currentGhostCaretByte(manual); ok {
 				ctrl.state.ai.ghost.docID = cur.ID
 				ctrl.state.ai.ghost.generation = ctrl.state.documentGeneration(cur)
 				ctrl.state.ai.ghost.caretByte = cb
 				ctrl.state.ai.ghost.suggestion = remainder
 				ctrl.state.ai.ghost.source = cur.Editor.CommittedString()
+				ctrl.state.ai.ghost.manual = manual
 				ctrl.state.ai.ghost.active = true
 			}
 		}
@@ -337,13 +403,13 @@ func (ctrl aiController) acceptAIGhostPart(mode int) bool {
 }
 
 func (ctrl aiController) onAIGhostKey(event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || !ghostKeyboardTarget(ctrl.state, event.Target) {
+	if !ctrl.state.labEnabled(labGhostText) || event.Release || !ghostKeyboardTarget(ctrl.state, event.Target) {
 		return gfx.EventResult{}
 	}
-	if (event.Text == "\\" || event.Key == gfx.KeySpace) && event.Modifiers == gfx.ModifierAlt && ctrl.state.labEnabled(labGhostText) && ctrl.state.ai.aiEnabled() {
+	if (event.Text == "\\" || event.Key == gfx.KeySpace) && event.Modifiers == gfx.ModifierAlt && ctrl.state.ai.aiEnabled() {
 		ctrl.state.ai.ghost.failures = 0
 		ctrl.state.ai.ghost.nextAfter = time.Time{}
-		if ctrl.requestAIGhostCompletion() {
+		if ctrl.requestAIGhostCompletionWithMode(true) {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
@@ -527,6 +593,7 @@ func trimGhostOverlap(prefix, suffix, suggestion string) string {
 			break
 		}
 	}
+	rawSuffix := suffix
 	suffix = strings.TrimLeft(suffix, " \t\r\n")
 	for count := min(len(suffix), len(suggestion)); count > 0; count-- {
 		if !utf8.ValidString(suffix[:count]) || !utf8.ValidString(suggestion[len(suggestion)-count:]) {
@@ -537,5 +604,15 @@ func trimGhostOverlap(prefix, suffix, suggestion string) string {
 			break
 		}
 	}
-	return cleanGhostSuggestion(suggestion)
+	keepTrailingSpace := false
+	if rawSuffix != "" && strings.HasSuffix(suggestion, " ") {
+		if first, _ := utf8.DecodeRuneInString(rawSuffix); !unicode.IsSpace(first) {
+			keepTrailingSpace = true
+		}
+	}
+	cleaned := cleanGhostSuggestion(suggestion)
+	if keepTrailingSpace && cleaned != "" {
+		cleaned += " "
+	}
+	return cleaned
 }

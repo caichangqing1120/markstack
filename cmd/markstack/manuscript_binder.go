@@ -34,28 +34,38 @@ var (
 	manuscriptBinderSelectAllID = controlTree.ID(page, "manuscript-binder-select-all")
 	manuscriptBinderClearAllID  = controlTree.ID(page, "manuscript-binder-clear-all")
 	manuscriptBinderSaveOrderID = controlTree.ID(page, "manuscript-binder-save-order")
+	manuscriptBinderAuditID     = controlTree.ID(page, "manuscript-binder-audit")
 	manuscriptBinderPreviewID   = controlTree.ID(page, "manuscript-binder-preview")
 	manuscriptBinderExportPDFID = controlTree.ID(page, "manuscript-binder-export-pdf")
 	manuscriptBinderExportDocID = controlTree.ID(page, "manuscript-binder-export-docx")
 	manuscriptBinderToggleIDs   = controlTree.Sub(page, controlTree.Name("manuscript-binder-toggle"))
 	manuscriptBinderUpIDs       = controlTree.Sub(page, controlTree.Name("manuscript-binder-up"))
 	manuscriptBinderDownIDs     = controlTree.Sub(page, controlTree.Name("manuscript-binder-down"))
+	manuscriptBinderAuditRows   = controlTree.Sub(page, controlTree.Name("manuscript-binder-audit-rows"))
 )
 
 type manuscriptBinderState struct {
-	open         bool
-	manifestFile string
-	chapters     []workspace.BinderChapter
-	title        *text.Editor
-	titleInput   app.TextInput
-	titleRect    ui.Rect
-	rowsRect     ui.Rect
-	scroll       float32
-	extent       float32
-	status       string
-	exporting    bool
-	savePicker   func(app.SaveFileOptions) (string, error)
-	renderHook   func(ctx context.Context, asDOCX bool, compiled []byte) ([]byte, error)
+	open           bool
+	manifestFile   string
+	chapters       []workspace.BinderChapter
+	title          *text.Editor
+	titleInput     app.TextInput
+	titleRect      ui.Rect
+	rowsRect       ui.Rect
+	scroll         float32
+	extent         float32
+	status         string
+	exporting      bool
+	savePicker     func(app.SaveFileOptions) (string, error)
+	renderHook     func(ctx context.Context, asDOCX bool, compiled []byte) ([]byte, error)
+	auditScan      panelScan[workspace.ManuscriptAuditReport]
+	auditRunning   bool
+	auditReport    workspace.ManuscriptAuditReport
+	auditHasReport bool
+	auditErr       string
+	auditScroll    float32
+	auditExtent    float32
+	auditRect      ui.Rect
 }
 
 type manuscriptExportSnapshot struct {
@@ -543,6 +553,129 @@ func (mb *manuscriptBinderState) startExport(state *model, asDOCX bool, pick fun
 	return nil
 }
 
+func (mb *manuscriptBinderState) stopAudit() {
+	mb.auditScan.stop()
+	mb.auditRunning = false
+	mb.auditHasReport = false
+	mb.auditReport = workspace.ManuscriptAuditReport{}
+	mb.auditErr = ""
+	mb.auditScroll = 0
+	mb.auditExtent = 0
+	mb.auditRect = ui.Rect{}
+}
+
+func (mb *manuscriptBinderState) drainAudit(state *model) bool {
+	if state == nil || !state.labEnabled(labManuscriptAudit) {
+		if mb.auditRunning || mb.auditHasReport || mb.auditErr != "" {
+			mb.stopAudit()
+		}
+		return false
+	}
+	res, ok := mb.auditScan.receive()
+	if !ok {
+		return false
+	}
+	mb.auditRunning = false
+	if res.err != nil {
+		mb.auditErr = res.err.Error()
+		mb.auditHasReport = false
+		mb.status = mb.auditErr
+		return true
+	}
+	mb.auditErr = ""
+	mb.auditReport = res.data
+	mb.auditHasReport = true
+	mb.auditScroll = 0
+	if len(res.data.Findings) == 0 {
+		mb.status = fmt.Sprintf(state.local("书稿一致性审计通过：已检 %d 章，未发现异常", "Manuscript audit passed: %d chapters clean"), res.data.ChaptersScanned)
+	} else {
+		mb.status = fmt.Sprintf(
+			state.local("审计发现 %d 项（断链 %d · 锚点 %d · 术语 %d · 大小写 %d）", "Audit found %d issues (%d links · %d anchors · %d terms · %d casing)"),
+			len(res.data.Findings),
+			res.data.BrokenLinks,
+			res.data.DuplicateAnchors,
+			res.data.TerminologyIssues,
+			res.data.CasingDrifts,
+		)
+	}
+	return true
+}
+
+func (mb *manuscriptBinderState) startAudit(state *model) bool {
+	if state == nil || !state.labEnabled(labManuscriptAudit) || state.session.Root == "" {
+		return false
+	}
+	if state.panels.includedBinderCount() == 0 {
+		msg := state.local("请至少勾选一个章节再导出", "Select at least one chapter to export")
+		mb.status = msg
+		state.message = msg
+		state.invalidator.Invalidate()
+		return false
+	}
+	root := state.session.Root
+	chapters := slices.Clone(mb.chapters)
+	openBuffers := mb.collectOpenBuffers(state)
+	var topoTerms []markdownsyntax.TypographyTerm
+	if terms, err := writingDictionary(state, false); err == nil && len(terms) > 0 {
+		topoTerms = writingTermsToTypography(terms)
+	}
+	mb.auditRunning = true
+	mb.auditErr = ""
+	mb.status = state.local("正在执行书稿跨章一致性审计…", "Running manuscript consistency audit…")
+	mb.auditScan.start(state.invalidator.Invalidate, func(ctx context.Context) (workspace.ManuscriptAuditReport, error) {
+		return workspace.AuditManuscriptConsistencyWithOptions(
+			ctx,
+			root,
+			chapters,
+			topoTerms,
+			workspace.ManuscriptAuditOptions{OpenBuffers: openBuffers},
+		)
+	})
+	state.invalidator.Invalidate()
+	return true
+}
+
+func (mb *manuscriptBinderState) openWithAudit(state *model) {
+	if state == nil || !state.labEnabled(labManuscriptAudit) {
+		return
+	}
+	state.openManuscriptBinderModal()
+	if mb.open {
+		_ = mb.startAudit(state)
+	}
+}
+
+func (mb *manuscriptBinderState) openAuditFinding(state *model, finding workspace.ManuscriptAuditFinding) {
+	if state == nil || state.session.Root == "" || finding.Chapter == "" {
+		return
+	}
+	absPath := filepath.Join(state.session.Root, filepath.FromSlash(finding.Chapter))
+	state.closeManuscriptBinderModal()
+	if state.prepareDocumentNavigation() && state.openFile(absPath) {
+		if cur := state.session.Current(); cur != nil && finding.Line > 1 {
+			runePos := runeOffsetForLine(cur.Text(), finding.Line)
+			cur.Editor.MoveTo(runePos, false)
+			state.resetDocumentView()
+		}
+		state.deferEditingFocus()
+	}
+}
+
+func manuscriptAuditKindLabel(local func(string, string) string, kind workspace.ManuscriptAuditKind) string {
+	switch kind {
+	case workspace.AuditBrokenLink:
+		return local("跨章断链", "Broken Link")
+	case workspace.AuditDuplicateAnchor:
+		return local("重复锚点", "Duplicate Anchor")
+	case workspace.AuditTerminology:
+		return local("术语规范", "Terminology")
+	case workspace.AuditCasingDrift:
+		return local("大小写漂移", "Casing Drift")
+	default:
+		return string(kind)
+	}
+}
+
 func (state *model) openManuscriptBinderModal() {
 	if state.session.Root == "" {
 		msg := state.local("请先打开工作区文件夹再使用多章合订导出", "Open a workspace folder before compiling a multi-chapter manuscript")
@@ -571,6 +704,7 @@ func (state *model) openManuscriptBinderModal() {
 	mb.chapters = info.Chapters
 	mb.scroll = 0
 	mb.status = ""
+	mb.stopAudit()
 	state.ensureManuscriptTitle()
 	mb.open = true
 	state.focusRequest = manuscriptBinderCloseID
@@ -578,6 +712,7 @@ func (state *model) openManuscriptBinderModal() {
 }
 
 func (state *model) closeManuscriptBinderModal() {
+	state.panels.manuscriptBinder.stopAudit()
 	state.panels.manuscriptBinder.open = false
 	state.panels.manuscriptBinder.titleRect = ui.Rect{}
 	state.panels.manuscriptBinder.rowsRect = ui.Rect{}
@@ -613,7 +748,14 @@ func (state *model) paintManuscriptBinderModal(canvas *gfx.Canvas, theme ui.Them
 	if !mb.open {
 		mb.titleRect = ui.Rect{}
 		mb.rowsRect = ui.Rect{}
+		mb.auditRect = ui.Rect{}
 		return
+	}
+	auditEnabled := state.labEnabled(labManuscriptAudit)
+	if auditEnabled {
+		mb.drainAudit(state)
+	} else if mb.auditRunning || mb.auditHasReport || mb.auditErr != "" {
+		mb.stopAudit()
 	}
 	local := state.local
 	titleEd := state.ensureManuscriptTitle()
@@ -692,11 +834,21 @@ func (state *model) paintManuscriptBinderModal(canvas *gfx.Canvas, theme ui.Them
 		ShowCaret:       focused && tVal == "",
 	})
 
-	// Chapter list
+	// Chapter list (and optional Labs manuscript audit findings pane)
 	const rowH = float32(36)
 	listTop := barY + 36
 	footerH := float32(74)
-	listBox := ui.Rect{X: dialog.X + 16, Y: listTop, Width: dialog.Width - 32, Height: max(60, dialog.Bottom()-listTop-footerH)}
+	availListH := max(60, dialog.Bottom()-listTop-footerH)
+	showAuditPane := auditEnabled && (mb.auditHasReport || mb.auditErr != "") && availListH >= 170
+	auditPaneH := float32(0)
+	if showAuditPane {
+		auditPaneH = min(float32(148), availListH*0.42)
+	}
+	chapListH := availListH
+	if showAuditPane {
+		chapListH = max(72, availListH-auditPaneH-8)
+	}
+	listBox := ui.Rect{X: dialog.X + 16, Y: listTop, Width: dialog.Width - 32, Height: chapListH}
 	mb.rowsRect = listBox
 	canvas.RoundedBorder(listBox, radiusMD, 1, palette.border, palette.background)
 
@@ -749,8 +901,55 @@ func (state *model) paintManuscriptBinderModal(canvas *gfx.Canvas, theme ui.Them
 	}
 	canvas.Unclip()
 
+	statusAnchorBottom := listBox.Bottom()
+	if showAuditPane {
+		auditBox := ui.Rect{X: dialog.X + 16, Y: listBox.Bottom() + 8, Width: dialog.Width - 32, Height: auditPaneH}
+		mb.auditRect = auditBox
+		statusAnchorBottom = auditBox.Bottom()
+		canvas.RoundedBorder(auditBox, radiusMD, 1, palette.border, palette.background)
+		auditInner := auditBox.Inset(gfx.All(4))
+		const auditRowH = float32(28)
+		totalAuditH := float32(len(mb.auditReport.Findings)) * auditRowH
+		mb.auditExtent = max(0, totalAuditH-auditInner.Height)
+		mb.auditScroll = max(0, min(mb.auditScroll, mb.auditExtent))
+		canvas.Clip(auditInner)
+		if mb.auditErr != "" {
+			canvas.Label(ellipsize(canvas, mb.auditErr, auditInner.Width-12, 11.5), ui.Rect{X: auditInner.X + 6, Y: auditInner.Y + 6, Width: auditInner.Width - 12, Height: 20}, gfx.TextStyle{Size: 11.5, Color: palette.accent})
+		} else if len(mb.auditReport.Findings) == 0 {
+			okMsg := fmt.Sprintf(local("书稿一致性审计通过：已检 %d 章，未发现异常", "Manuscript audit passed: %d chapters clean"), mb.auditReport.ChaptersScanned)
+			canvas.Label(ellipsize(canvas, okMsg, auditInner.Width-12, 11.5), ui.Rect{X: auditInner.X + 6, Y: auditInner.Y + 6, Width: auditInner.Width - 12, Height: 20}, gfx.TextStyle{Size: 11.5, Color: palette.muted})
+		} else {
+			ay := auditInner.Y - mb.auditScroll
+			for fi, finding := range mb.auditReport.Findings {
+				row := ui.Rect{X: auditInner.X, Y: ay, Width: auditInner.Width, Height: auditRowH}
+				ay += auditRowH
+				if row.Y >= auditInner.Bottom() {
+					break
+				}
+				if row.Bottom() <= auditInner.Y {
+					continue
+				}
+				fCopy := finding
+				lineText := fmt.Sprintf("[%s] %s:%d — %s", manuscriptAuditKindLabel(local, finding.Kind), finding.Chapter, finding.Line, finding.Detail)
+				rowID := manuscriptBinderAuditRows.At(fi)
+				if canvas.Hovered() == rowID {
+					canvas.Rounded(row, radiusSM, palette.selected)
+				}
+				canvas.Label(ellipsize(canvas, lineText, row.Width-12, 11.5), ui.Rect{X: row.X + 6, Y: row.Y + 5, Width: row.Width - 12, Height: 18}, gfx.TextStyle{Size: 11.5, Color: palette.ink})
+				canvas.HitWithOptions(rowID, row, lineText, gfx.HitOptions{Role: gfx.RoleButton})
+				if canvas.Clicked(rowID) {
+					canvas.AfterPaint(func() { mb.openAuditFinding(state, fCopy) })
+				}
+			}
+		}
+		canvas.Unclip()
+	} else {
+		mb.auditRect = ui.Rect{}
+		mb.auditExtent = 0
+	}
+
 	// Status line
-	statusY := listBox.Bottom() + 6
+	statusY := statusAnchorBottom + 6
 	statusText := mb.status
 	if statusText == "" {
 		statusText = local("自动识别 SUMMARY.md 编排与工作区 .bib 文献尾注", "Auto-reads SUMMARY.md order & workspace .bib citations")
@@ -767,6 +966,13 @@ func (state *model) paintManuscriptBinderModal(canvas *gfx.Canvas, theme ui.Them
 	paintStyledButton(canvas, manuscriptBinderSaveOrderID, local("保存编排", "Save Order"), local("保存编排", "Save Order"), gfx.Icon{}, saveRect, btnSecondary, false, false, palette, func() {
 		_ = mb.saveOrder(state)
 	})
+	if auditEnabled {
+		auditW := float32(104)
+		auditRect := ui.Rect{X: saveRect.Right() + 8, Y: fy, Width: auditW, Height: 30}
+		paintStyledButton(canvas, manuscriptBinderAuditID, local("一致性审计", "Consistency Audit"), local("一致性审计", "Consistency Audit"), gfx.Icon{}, auditRect, btnSecondary, false, mb.auditRunning || noSelection, palette, func() {
+			_ = mb.startAudit(state)
+		})
+	}
 
 	docxW := float32(128)
 	pdfW := float32(124)
@@ -812,7 +1018,14 @@ func (state *studioPanelsState) onManuscriptBinderScroll(event gfx.ScrollEvent) 
 	if !mb.open {
 		return gfx.EventResult{}
 	}
-	if contains(mb.rowsRect, ui.Point{X: event.X, Y: event.Y}) && mb.extent > 0 {
+	pt := ui.Point{X: event.X, Y: event.Y}
+	if contains(mb.auditRect, pt) && mb.auditExtent > 0 {
+		next := max(0, min(mb.auditExtent, mb.auditScroll+event.StepY(28)))
+		changed := next != mb.auditScroll
+		mb.auditScroll = next
+		return gfx.EventResult{Handled: true, Repaint: changed}
+	}
+	if contains(mb.rowsRect, pt) && mb.extent > 0 {
 		next := max(0, min(mb.extent, mb.scroll+event.StepY(32)))
 		changed := next != mb.scroll
 		mb.scroll = next

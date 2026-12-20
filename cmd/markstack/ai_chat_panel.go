@@ -777,7 +777,7 @@ func (ctrl aiController) paintAIChatMessages(canvas *gfx.Canvas, palette colors,
 			height += 28
 		}
 		if len(message.reviews) > 0 && !message.streaming {
-			height += measureAIReviewCardsHeight(message.reviews)
+			height += measureAIReviewCardsHeight(canvas, palette, ctrl.state.local, message.reviews, width)
 		}
 		if len(message.citations) > 0 && !message.streaming {
 			height += 24

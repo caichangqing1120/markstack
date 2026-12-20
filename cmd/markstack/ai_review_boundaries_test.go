@@ -385,3 +385,162 @@ func TestAIReviewRegressionMentionPreservesBothComposersAndCandidateKeys(t *test
 		}
 	}
 }
+
+func TestH70AIReviewThreeTierMatchingAndDisambiguation(t *testing.T) {
+	keyboardAuditEnvironment(t)
+	state, _ := testDriver(t)
+	t.Cleanup(state.shutdownBackground)
+
+	// 1. Repeated phrase disambiguated by 1-based Paragraph (Level 1) & rejected when ambiguous.
+	const repeatedDoc = "第一段介绍核心模块的设计目标。\r\n\r\n第二段描述数据流转与缓存策略。\r\n\r\n第三段总结核心模块的压测结论。\r\n"
+	path := filepath.Join(t.TempDir(), "h70-repeat.md")
+	if err := os.WriteFile(path, []byte(repeatedDoc), 0o600); err != nil || !state.openFile(path) {
+		t.Fatalf("open fixture: %v %s", err, state.message)
+	}
+	doc := state.session.Current()
+	base := editproposal.Proposal{
+		DocumentID: doc.ID,
+		Generation: state.documentGeneration(doc),
+		Path:       doc.Path,
+		BaseHash:   editproposal.ComputeHash(repeatedDoc),
+	}
+
+	// Ambiguous without paragraph: must return ok=false and never enqueue a mis-targeted edit.
+	if _, _, ok := resolveReviewQuoteRange(repeatedDoc, doc.Newline(), aiReviewNote{Quote: "核心模块"}); ok {
+		t.Fatal("expected ambiguous duplicate quote without paragraph to be rejected")
+	}
+	state.aiCtrl().proposeAIReviewFix(aiReviewNote{Quote: "核心模块", Comment: "Ambiguous", Replacement: "关键组件", baseline: base})
+	if prop, _ := state.aiCtrl().currentProposal(); prop.ID != "" {
+		t.Fatalf("ambiguous review unexpectedly enqueued proposal: %+v", prop)
+	}
+	// Ambiguous even with paragraph 2 whose [1..3] neighborhood still contains two equal matches.
+	if _, _, ok := resolveReviewQuoteRange(repeatedDoc, doc.Newline(), aiReviewNote{Paragraph: 2, Quote: "核心模块"}); ok {
+		t.Fatal("expected ambiguous neighborhood tie for paragraph=2 to be rejected")
+	}
+
+	// Disambiguated with paragraph=3: must pinpoint paragraph 3 exact bytes.
+	noteP3 := aiReviewNote{Paragraph: 3, Quote: "核心模块", Category: "术语一致", Comment: "统一术语", Replacement: "核心子系统", baseline: base}
+	wantStart := strings.LastIndex(repeatedDoc, "核心模块")
+	wantEnd := wantStart + len("核心模块")
+	gotStart, gotEnd, ok := resolveReviewQuoteRange(repeatedDoc, doc.Newline(), noteP3)
+	if !ok || gotStart != wantStart || gotEnd != wantEnd {
+		t.Fatalf("paragraph=3 match=(%d,%d,%v) want (%d,%d,true)", gotStart, gotEnd, ok, wantStart, wantEnd)
+	}
+	state.aiCtrl().proposeAIReviewFix(noteP3)
+	prop, _ := state.aiCtrl().currentProposal()
+	if prop.Start != wantStart || prop.End != wantEnd || prop.OriginalText != "核心模块" {
+		t.Fatalf("proposal range mismatch: %+v", prop)
+	}
+	if !state.aiCtrl().applyEditProposal(editproposal.ModeReplace) {
+		t.Fatal("failed to apply disambiguated proposal")
+	}
+	if !strings.Contains(doc.Text(), "第一段介绍核心模块") || !strings.Contains(doc.Text(), "第三段总结核心子系统") {
+		t.Fatalf("edit applied to wrong occurrence: %q", doc.Text())
+	}
+	if !doc.Editor.Undo() || doc.Text() != repeatedDoc {
+		t.Fatalf("single undo did not restore original bytes: %q", doc.Text())
+	}
+
+	// 2. Level 3a: whitespace/quote folding in paragraph neighborhood preserves exact source bytes.
+	const foldedDoc = "第一段说明背景。\r\n\r\n第二段采用  “MarkStack”\t引擎来保证原生体验。\r\n\r\n第三段结束。\r\n"
+	doc.Replace(foldedDoc)
+	state.syncDocumentGenerations()
+	foldedBase := editproposal.Proposal{
+		DocumentID: doc.ID,
+		Generation: state.documentGeneration(doc),
+		Path:       doc.Path,
+		BaseHash:   editproposal.ComputeHash(foldedDoc),
+	}
+	foldedNote := aiReviewNote{
+		Paragraph:   2,
+		Quote:       `采用 "MarkStack" 引擎`,
+		Category:    "精炼表达",
+		Comment:     "简化表述",
+		Replacement: "采用 MarkStack 原生引擎",
+		baseline:    foldedBase,
+	}
+	wantOrig := "采用  “MarkStack”\t引擎"
+	fStart, fEnd, fOK := resolveReviewQuoteRange(foldedDoc, doc.Newline(), foldedNote)
+	if !fOK || foldedDoc[fStart:fEnd] != wantOrig {
+		t.Fatalf("folded match=(%d,%d,%v) slice=%q want %q", fStart, fEnd, fOK, foldedDoc[max(0, fStart):min(len(foldedDoc), fEnd)], wantOrig)
+	}
+	state.aiCtrl().proposeAIReviewFix(foldedNote)
+	fProp, _ := state.aiCtrl().currentProposal()
+	if fProp.OriginalText != wantOrig || fProp.Start != fStart || fProp.End != fEnd {
+		t.Fatalf("proposal OriginalText must equal exact source bytes: got %+v want %q", fProp, wantOrig)
+	}
+
+	// 3. Level 3b: dual 12-rune anchors recover exact source span when middle differs slightly,
+	//    and reject when two equal anchor pairs exist.
+	const anchorDoc = "前导说明文字。\n\n这是一段用于验证前后十二字符双锚点定位算法的完整长句，中间含有真实原文细节，且结尾这十二个汉字保持完全一致。\n"
+	anchorNote := aiReviewNote{
+		Paragraph: 2,
+		Quote:     "这是一段用于验证前后十二字符双锚点定位算法的长句中间省略了部分字眼且结尾这十二个汉字保持完全一致。",
+	}
+	aStart, aEnd, aOK := resolveReviewQuoteRange(anchorDoc, "\n", anchorNote)
+	wantAnchorOrig := "这是一段用于验证前后十二字符双锚点定位算法的完整长句，中间含有真实原文细节，且结尾这十二个汉字保持完全一致。"
+	if !aOK || anchorDoc[aStart:aEnd] != wantAnchorOrig {
+		t.Fatalf("dual-anchor match=(%d,%d,%v) slice=%q want %q", aStart, aEnd, aOK, anchorDoc[max(0, aStart):min(len(anchorDoc), aEnd)], wantAnchorOrig)
+	}
+	dupAnchorDoc := anchorDoc + "\n" + wantAnchorOrig + "\n"
+	if _, _, dupOK := resolveReviewQuoteRange(dupAnchorDoc, "\n", aiReviewNote{Quote: anchorNote.Quote}); dupOK {
+		t.Fatal("expected ambiguous dual-anchor matches across whole document to be rejected")
+	}
+}
+
+func TestH70AIReviewDynamicMultilineCardHeightAndNoOverlap(t *testing.T) {
+	keyboardAuditEnvironment(t)
+	state, driver := testDriver(t)
+	t.Cleanup(state.shutdownBackground)
+	configureAIAssistantTest(state, "http://127.0.0.1:1")
+	state.outline = true
+	state.aiChat.selected = true
+
+	shortNote := aiReviewNote{
+		Category:    "术语一致",
+		Quote:       "短引文",
+		Comment:     "一句话短评。",
+		Replacement: "短建议",
+	}
+	longNote := aiReviewNote{
+		Category:    "逻辑衔接",
+		Quote:       "这是一段比较长的审校引用原文内容，用于触发审校卡片标题区域的自动多行换行计算与上限截断检查，确保不溢出不遮挡",
+		Comment:     "这是一条很长的多行审校意见，说明前后段落之间的因果衔接不够紧密，建议补充过渡句并保持术语前后一致，同时避免冗余修饰语影响长文阅读节奏，最后检查引用编号是否连续对齐。",
+		Replacement: "修订后的清晰表达",
+	}
+
+	state.aiChat.messages = []aiChatMessage{
+		{role: "user", text: "AI 审校批注"},
+		{role: "assistant", providerLabel: "OpenAI", text: "已生成审校批注卡：", reviews: []aiReviewNote{shortNote, longNote}},
+	}
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+
+	var canvas gfx.Canvas
+	_, palette := state.look()
+	const cardWidth = float32(236)
+	shortLayout := measureAIReviewCardLayout(&canvas, palette, state.local, shortNote, cardWidth)
+	longLayout := measureAIReviewCardLayout(&canvas, palette, state.local, longNote, cardWidth)
+
+	if len(longLayout.headerRows) < 2 || len(longLayout.headerRows) > aiReviewMaxHeaderRows {
+		t.Fatalf("expected long header to wrap to 2 rows (max %d), got %d", aiReviewMaxHeaderRows, len(longLayout.headerRows))
+	}
+	if len(longLayout.commentRows) < 3 || len(longLayout.commentRows) > aiReviewMaxCommentRows {
+		t.Fatalf("expected long comment to wrap across 3..%d rows, got %d", aiReviewMaxCommentRows, len(longLayout.commentRows))
+	}
+	if longLayout.height <= 80 || longLayout.height <= shortLayout.height {
+		t.Fatalf("expected dynamic multiline card height > 80 and > short card: long=%.1f short=%.1f", longLayout.height, shortLayout.height)
+	}
+	commentBottom := longLayout.commentYOff + float32(len(longLayout.commentRows))*longLayout.commentLineH
+	if commentBottom >= longLayout.btnYOffset {
+		t.Fatalf("comment text overlaps action buttons: commentBottom=%.1f btnYOffset=%.1f", commentBottom, longLayout.btnYOffset)
+	}
+
+	measured := measureAIReviewCardsHeight(&canvas, palette, state.local, []aiReviewNote{shortNote, longNote}, cardWidth)
+	wantPainted := (shortLayout.height + 6) + (longLayout.height + 6)
+	if measured < wantPainted {
+		t.Fatalf("measureAIReviewCardsHeight=%.1f < painted=%.1f (would clip outer scroll extent)", measured, wantPainted)
+	}
+}

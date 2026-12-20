@@ -118,6 +118,7 @@ func TestCommandRegistryLabsGatingConsistency(t *testing.T) {
 		{cmdIDViewGhostText, labGateGhostText},
 		{cmdIDFileImportCSV, labGateCSVGrid},
 		{cmdIDMCPInsertResource, labGateMCPServer},
+		{cmdIDFileManuscriptAudit, labGateManuscriptAudit},
 	}
 
 	// Default OFF: every lab-gated command must be hidden across registry, native menus, dropdown menus, and palette.
@@ -152,7 +153,7 @@ func TestCommandRegistryLabsGatingConsistency(t *testing.T) {
 		}
 	}
 	cmdsOff := palCtrl.commands()
-	for _, id := range []commandID{cmdIDViewVaultGraph, cmdIDAIGraphLinks, cmdIDFileImportCSV, cmdIDMCPInsertResource} {
+	for _, id := range []commandID{cmdIDViewVaultGraph, cmdIDAIGraphLinks, cmdIDFileImportCSV, cmdIDMCPInsertResource, cmdIDFileManuscriptAudit} {
 		pzh, pen := reg.mustSpec(id).paletteLabels()
 		for _, entry := range cmdsOff {
 			if entry.zh == pzh || entry.en == pen {
@@ -163,11 +164,12 @@ func TestCommandRegistryLabsGatingConsistency(t *testing.T) {
 
 	// Enable all Labs flags: every gated command becomes visible across all corresponding surfaces.
 	state.preferences.Labs = session.LabsFlags{
-		Graph:      true,
-		GhostText:  true,
-		CSVGrid:    true,
-		MCPServer:  true,
-		FocusTimer: true,
+		Graph:           true,
+		GhostText:       true,
+		CSVGrid:         true,
+		MCPServer:       true,
+		FocusTimer:      true,
+		ManuscriptAudit: true,
 	}
 	for _, g := range gatedIDs {
 		if !reg.visible(g.id) {
@@ -203,7 +205,7 @@ func TestCommandRegistryLabsGatingConsistency(t *testing.T) {
 		t.Fatal("Export card missing CSV import when Labs.CSVGrid is enabled")
 	}
 	cmdsOn := palCtrl.commands()
-	for _, id := range []commandID{cmdIDViewVaultGraph, cmdIDAIGraphLinks, cmdIDFileImportCSV, cmdIDMCPInsertResource} {
+	for _, id := range []commandID{cmdIDViewVaultGraph, cmdIDAIGraphLinks, cmdIDFileImportCSV, cmdIDMCPInsertResource, cmdIDFileManuscriptAudit} {
 		pzh, _ := reg.mustSpec(id).paletteLabels()
 		found := false
 		for _, entry := range cmdsOn {

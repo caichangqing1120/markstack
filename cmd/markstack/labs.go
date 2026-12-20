@@ -17,15 +17,17 @@ const (
 	labMCPServer
 	labCSVGrid
 	labFocusTimer
+	labManuscriptAudit
 )
 
 var (
-	settingsLabsID        = controlTree.ID(page, "settings-labs")
-	labGraphToggleID      = controlTree.ID(page, "lab-graph-toggle")
-	labGhostTextToggleID  = controlTree.ID(page, "lab-ghost-text-toggle")
-	labMCPServerToggleID  = controlTree.ID(page, "lab-mcp-server-toggle")
-	labCSVGridToggleID    = controlTree.ID(page, "lab-csv-grid-toggle")
-	labFocusTimerToggleID = controlTree.ID(page, "lab-focus-timer-toggle")
+	settingsLabsID              = controlTree.ID(page, "settings-labs")
+	labGraphToggleID            = controlTree.ID(page, "lab-graph-toggle")
+	labGhostTextToggleID        = controlTree.ID(page, "lab-ghost-text-toggle")
+	labMCPServerToggleID        = controlTree.ID(page, "lab-mcp-server-toggle")
+	labCSVGridToggleID          = controlTree.ID(page, "lab-csv-grid-toggle")
+	labFocusTimerToggleID       = controlTree.ID(page, "lab-focus-timer-toggle")
+	labManuscriptAuditToggleID  = controlTree.ID(page, "lab-manuscript-audit-toggle")
 )
 
 // labEnabled is the single gating entry point for all experimental Labs features.
@@ -45,6 +47,8 @@ func (state *model) labEnabled(feature labFeature) bool {
 		return labs.CSVGrid
 	case labFocusTimer:
 		return labs.FocusTimer
+	case labManuscriptAudit:
+		return labs.ManuscriptAudit
 	default:
 		return false
 	}
@@ -73,6 +77,9 @@ func (state *model) syncLabsLifecycle(prev session.LabsFlags, prevGhost bool) {
 	if !state.labEnabled(labFocusTimer) {
 		state.panels.focusTimer.running = false
 	}
+	if !state.labEnabled(labManuscriptAudit) {
+		state.panels.manuscriptBinder.stopAudit()
+	}
 	if prev.CSVGrid && !state.labEnabled(labCSVGrid) {
 		if _, bound := state.cards.csvGridTabs[state.session.Current().ID]; bound {
 			state.resetDocumentView()
@@ -84,7 +91,7 @@ func (state *model) syncLabsLifecycle(prev session.LabsFlags, prevGhost bool) {
 
 func (view settingsView) labsSectionContentHeight() float32 {
 	const noticeH = float32(44)
-	return noticeH + view.groupGap() + view.groupHeight(0, 5)
+	return noticeH + view.groupGap() + view.groupHeight(0, 6)
 }
 
 func (view settingsView) paintLabs(bounds ui.Rect) {
@@ -102,7 +109,7 @@ func (view settingsView) paintLabs(bounds ui.Rect) {
 
 	bounds.Y += notice.Height + view.groupGap()
 	subH := view.subRowH()
-	card := view.groupSized(bounds, local("实验室功能", "Experimental Features"), 5*subH)
+	card := view.groupSized(bounds, local("实验室功能", "Experimental Features"), 6*subH)
 	rows := [...]struct {
 		id      gfx.ID
 		title   string
@@ -148,6 +155,13 @@ func (view settingsView) paintLabs(bounds ui.Rect) {
 			sub:     local("在文档统计浮层中显示 25 分钟静默倒计时", "Show a quiet 25-minute countdown inside the statistics popover"),
 			checked: prefs.Labs.FocusTimer,
 			toggle:  func(next *session.Preferences) { next.Labs.FocusTimer = !next.Labs.FocusTimer },
+		},
+		{
+			id:      labManuscriptAuditToggleID,
+			title:   local("书稿跨章一致性审计", "Manuscript Consistency Audit"),
+			sub:     local("在合订成书与命令面板中检查跨章断链、重复标题锚点、术语与大小写漂移", "Check cross-chapter broken links, duplicate heading anchors, terminology, and casing drift in Manuscript Binder and Command Palette"),
+			checked: prefs.Labs.ManuscriptAudit,
+			toggle:  func(next *session.Preferences) { next.Labs.ManuscriptAudit = !next.Labs.ManuscriptAudit },
 		},
 	}
 	y := card.Y

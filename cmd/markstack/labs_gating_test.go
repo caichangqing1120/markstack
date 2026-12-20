@@ -83,7 +83,7 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 		}
 	}
 	cmdsOff := state.paletteCtrl().commands()
-	for _, title := range []string{"知识图谱", "CSV / TSV", "MCP："} {
+	for _, title := range []string{"知识图谱", "CSV / TSV", "MCP：", "书稿跨章一致性审计"} {
 		if paletteContainsTitle(cmdsOff, title) {
 			t.Fatalf("expected command palette to hide %q when Labs is off", title)
 		}
@@ -117,8 +117,8 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 	if m3HasHit(driver, settingsMCPID) {
 		t.Fatal("settingsMCPID should be hidden when Labs.MCPServer is off")
 	}
-	if !m3HasHit(driver, settingsLabsID) || !m3HasHit(driver, labGraphToggleID) {
-		t.Fatal("expected Labs settings tab and toggles to be rendered")
+	if !m3HasHit(driver, settingsLabsID) || !m3HasHit(driver, labGraphToggleID) || !m3HasHit(driver, labManuscriptAuditToggleID) {
+		t.Fatal("expected Labs settings tab and toggles (including ManuscriptAudit) to be rendered")
 	}
 	state.settingsOpen = false
 
@@ -146,14 +146,15 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 	}
 	state.chrome.statsOpen = false
 
-	// 2. Opt-in ON via preferences: all 5 entries appear and work.
+	// 2. Opt-in ON via preferences: all 6 entries appear and work.
 	next := state.preferences
 	next.Labs = session.LabsFlags{
-		Graph:      true,
-		GhostText:  true,
-		MCPServer:  true,
-		CSVGrid:    true,
-		FocusTimer: true,
+		Graph:           true,
+		GhostText:       true,
+		MCPServer:       true,
+		CSVGrid:         true,
+		FocusTimer:      true,
+		ManuscriptAudit: true,
 	}
 	state.changeSettings(next)
 
@@ -164,7 +165,7 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 		}
 	}
 	cmdsOn := state.paletteCtrl().commands()
-	for _, title := range []string{"知识图谱", "CSV / TSV", "MCP："} {
+	for _, title := range []string{"知识图谱", "CSV / TSV", "MCP：", "书稿跨章一致性审计"} {
 		if !paletteContainsTitle(cmdsOn, title) {
 			t.Fatalf("expected command palette to show %q when Labs is on", title)
 		}
@@ -202,7 +203,80 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 	off := state.preferences
 	off.Labs = session.LabsFlags{}
 	state.changeSettings(off)
-	if state.mcp.server != nil || state.panels.focusTimer.running || state.panels.vaultGraph.open {
-		t.Fatalf("disabling Labs failed to clean up: mcp=%v timer=%v graph=%v", state.mcp.server != nil, state.panels.focusTimer.running, state.panels.vaultGraph.open)
+	if state.mcp.server != nil || state.panels.focusTimer.running || state.panels.vaultGraph.open || state.panels.manuscriptBinder.auditRunning || state.panels.manuscriptBinder.auditHasReport {
+		t.Fatalf("disabling Labs failed to clean up: mcp=%v timer=%v graph=%v auditRun=%v auditReport=%v",
+			state.mcp.server != nil, state.panels.focusTimer.running, state.panels.vaultGraph.open,
+			state.panels.manuscriptBinder.auditRunning, state.panels.manuscriptBinder.auditHasReport)
 	}
+}
+
+func TestH71LabsManuscriptAuditLifecycleAndUI(t *testing.T) {
+	root := evalPathClean(t.TempDir())
+	ch1 := filepath.Join(root, "01-intro.md")
+	ch2 := filepath.Join(root, "02-design.md")
+	if err := os.WriteFile(ch1, []byte("# 第一章\n\n## 系统架构\n\n介绍 GitHub 协作与 [[missing-note]] 以及 [坏链](nope.md)。\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ch2, []byte("# 第二章\n\n## 系统架构\n\n这里误写成 Github 大小写漂移。\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	state, hs, driver, _ := openV05HeadlessSession(t, 1120, 760)
+	t.Cleanup(state.shutdownBackground)
+	m5OpenWorkspace(t, driver, root)
+
+	// 1. Default OFF: no audit button in ManuscriptBinder, no palette entry, startAudit/openWithAudit are no-ops.
+	if paletteContainsTitle(state.paletteCtrl().commands(), "书稿跨章一致性审计") {
+		t.Fatal("manuscript audit leaked into command palette while Labs.ManuscriptAudit is off")
+	}
+	state.openManuscriptBinderModal()
+	assertV05LayoutClean(t, hs, driver, state, "binder-audit-off")
+	if m3HasHit(driver, manuscriptBinderAuditID) {
+		t.Fatal("manuscriptBinderAuditID unexpectedly rendered while Labs.ManuscriptAudit is off")
+	}
+	if state.panels.manuscriptBinder.startAudit(state) || state.panels.manuscriptBinder.auditRunning {
+		t.Fatal("manuscript audit started background scan while Labs.ManuscriptAudit is off")
+	}
+	state.closeManuscriptBinderModal()
+
+	// 2. Enable Labs.ManuscriptAudit: palette command opens binder and runs async panelScan audit.
+	next := state.preferences
+	next.Labs.ManuscriptAudit = true
+	state.changeSettings(next)
+	if !paletteContainsTitle(state.paletteCtrl().commands(), "书稿跨章一致性审计") {
+		t.Fatal("manuscript audit missing from command palette when Labs.ManuscriptAudit is on")
+	}
+	state.panels.manuscriptBinder.openWithAudit(state)
+	if !state.panels.manuscriptBinder.open {
+		t.Fatal("openWithAudit did not open ManuscriptBinder")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !state.panels.manuscriptBinder.auditHasReport && time.Now().Before(deadline) {
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		state.panels.manuscriptBinder.drainAudit(state)
+		time.Sleep(2 * time.Millisecond)
+	}
+	if !state.panels.manuscriptBinder.auditHasReport {
+		t.Fatalf("manuscript audit panelScan did not complete: running=%v err=%q", state.panels.manuscriptBinder.auditRunning, state.panels.manuscriptBinder.auditErr)
+	}
+	rep := state.panels.manuscriptBinder.auditReport
+	if rep.BrokenLinks < 2 || rep.DuplicateAnchors < 1 || rep.CasingDrifts < 1 {
+		t.Fatalf("unexpected manuscript audit report: %+v", rep)
+	}
+	assertV05LayoutClean(t, hs, driver, state, "binder-audit-on")
+	if !m3HasHit(driver, manuscriptBinderAuditID) {
+		t.Fatal("expected manuscriptBinderAuditID button when Labs.ManuscriptAudit is on")
+	}
+
+	// 3. Disabling Labs.ManuscriptAudit clears report and hides button immediately.
+	off := state.preferences
+	off.Labs.ManuscriptAudit = false
+	state.changeSettings(off)
+	assertV05LayoutClean(t, hs, driver, state, "binder-audit-disabled-again")
+	if m3HasHit(driver, manuscriptBinderAuditID) || state.panels.manuscriptBinder.auditHasReport || state.panels.manuscriptBinder.auditRunning {
+		t.Fatal("disabling Labs.ManuscriptAudit did not hide button and clear audit state")
+	}
+	state.closeManuscriptBinderModal()
 }

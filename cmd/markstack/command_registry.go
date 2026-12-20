@@ -27,6 +27,7 @@ const (
 	labGateMCPServer
 	labGateCSVGrid
 	labGateFocusTimer
+	labGateManuscriptAudit
 )
 
 const (
@@ -51,6 +52,7 @@ const (
 	cmdIDPublication              commandID = "file.publication_preview"
 	cmdIDFileExportDOCX           commandID = "file.export_docx"
 	cmdIDFileManuscriptBinder     commandID = "file.manuscript_binder"
+	cmdIDFileManuscriptAudit      commandID = "file.manuscript_audit"
 	cmdIDFileImportCSV            commandID = "file.import_csv"
 	cmdIDFileExportHTML           commandID = "file.export_html"
 	cmdIDFileExportPNG            commandID = "file.export_png"
@@ -557,6 +559,14 @@ func buildCommandSpecCatalog() []commandSpec {
 			paletteEn: "Compile Multi-Chapter Book…",
 			icon:      icons.BookOpen,
 			run:       func(r commandRegistry) { r.state.openManuscriptBinderModal() },
+		},
+		{
+			id:   cmdIDFileManuscriptAudit,
+			zh:   "书稿跨章一致性审计…",
+			en:   "Manuscript Consistency Audit…",
+			icon: icons.CircleCheck,
+			lab:  labGateManuscriptAudit,
+			run:  func(r commandRegistry) { r.state.panels.manuscriptBinder.openWithAudit(r.state) },
 		},
 		{
 			id:   cmdIDFileImportCSV,
@@ -1286,6 +1296,8 @@ func (r commandRegistry) labEnabled(gate labGate) bool {
 		return r.state.labEnabled(labCSVGrid)
 	case labGateFocusTimer:
 		return r.state.labEnabled(labFocusTimer)
+	case labGateManuscriptAudit:
+		return r.state.labEnabled(labManuscriptAudit)
 	default:
 		return false
 	}

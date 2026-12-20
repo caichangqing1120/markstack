@@ -216,7 +216,7 @@ func (ctrl aiController) startAIStream(stream context.Context, cancel context.Ca
 			if alreadyQueued {
 				return
 			}
-			if err := ctrl.state.dispatchUIAsync(stream, func() {
+			if err := ctrl.state.dispatchUIAsync(lifetime, func() {
 				lock.Lock()
 				update := pending
 				update.text = buffer.String()

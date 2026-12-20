@@ -34,11 +34,12 @@ const (
 // LabsFlags gates experimental or non-core features behind opt-in toggles.
 // All flags default to false so new users start with a focused writing workspace.
 type LabsFlags struct {
-	Graph      bool `json:"graph,omitempty"`
-	GhostText  bool `json:"ghostText,omitempty"`
-	MCPServer  bool `json:"mcpServer,omitempty"`
-	CSVGrid    bool `json:"csvGrid,omitempty"`
-	FocusTimer bool `json:"focusTimer,omitempty"`
+	Graph           bool `json:"graph,omitempty"`
+	GhostText       bool `json:"ghostText,omitempty"`
+	MCPServer       bool `json:"mcpServer,omitempty"`
+	CSVGrid         bool `json:"csvGrid,omitempty"`
+	FocusTimer      bool `json:"focusTimer,omitempty"`
+	ManuscriptAudit bool `json:"manuscriptAudit,omitempty"`
 }
 
 var (

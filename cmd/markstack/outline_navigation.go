@@ -37,6 +37,24 @@ func onSectionKey(s *model, event gfx.KeyEvent) (gfx.EventResult, bool) {
 		p.peek.blocked, p.peek.held = p.peek.hovered, gfx.ID{}
 		return handled, true
 	}
+	if !event.Release && event.Key == gfx.KeyTab && event.Modifiers&^gfx.ModifierShift == 0 {
+		if i, ok := event.Target.In(outlineRows); ok && i >= 0 && i < len(s.outlines) {
+			current := s.session.Current()
+			if current != nil && current.Kind == workspace.MarkdownKind && !p.isFiltered() && !p.recent {
+				if current.ReadOnly() || s.documentComposing(current) || !s.pendingCompositionFocus().IsZero() {
+					handled.Focus = event.Target
+					return handled, true
+				}
+				delta := 1
+				if event.Modifiers&gfx.ModifierShift != 0 {
+					delta = -1
+				}
+				p.shiftSubtree(s, i, delta)
+				handled.Focus = outlineRows.At(i)
+				return handled, true
+			}
+		}
+	}
 	if event.Modifiers != 0 || event.Release || s.session.Current() == nil || s.session.Current().Kind != workspace.MarkdownKind {
 		return gfx.EventResult{}, false
 	}
@@ -81,6 +99,7 @@ func (panel *outlinePanel) toggleRecent() {
 	panel.recent = !panel.recent
 	panel.scroll, panel.active = 0, -1
 	panel.peek = sectionPreview{}
+	panel.drag = nil
 }
 
 func jumpRecentEdit(s *model, index int) {
@@ -155,6 +174,9 @@ func sectionReadingSummary(s *model, body string) string {
 // the real selection, fold state, scroll position or navigation history.
 func paintSectionPeek(s *model, c *gfx.Canvas, p colors, bounds ui.Rect) {
 	panel := &s.outlinePanel
+	if panel.drag != nil && panel.drag.active {
+		return
+	}
 	peek := &panel.peek
 	if peek.hovered != c.Hovered() {
 		peek.hovered, peek.blocked = c.Hovered(), gfx.ID{}
@@ -258,11 +280,11 @@ func paintSectionDisclosure(s *model, c *gfx.Canvas, p colors, row ui.Rect, inde
 	if span.end <= span.body || strings.TrimSpace(s.outlinePanel.source[span.body:span.end]) == "" {
 		return 0
 	}
-	edge := row.Right() - 20
+	edge := row.Right() - 17
 	if showReorder {
-		edge -= 40
+		edge -= outlineReorderActionsWidth(row.Width)
 	}
-	button := ui.Rect{X: edge, Y: row.Y + 3, Width: 19, Height: 21}
+	button := ui.Rect{X: edge, Y: row.Y + 3, Width: 15, Height: 21}
 	label, icon := s.local("折叠章节正文", "Fold section body"), icons.Minus
 	if folded {
 		label, icon = s.local("展开章节正文", "Expand section body"), icons.Plus
@@ -270,12 +292,12 @@ func paintSectionDisclosure(s *model, c *gfx.Canvas, p colors, row ui.Rect, inde
 	if c.Hovered() == id || c.FocusVisible() == id {
 		c.Rounded(button, radiusSM, p.hover)
 	}
-	c.DrawIcon(icon, button.Inset(gfx.All(3)), p.muted)
+	c.DrawIcon(icon, ui.Rect{X: button.X + 2, Y: button.Y + (button.Height-11)/2, Width: 11, Height: 11}, p.muted)
 	c.HitWithOptions(id, button, label, gfx.HitOptions{Role: gfx.RoleButton, Expanded: !folded})
 	if c.Clicked(id) {
 		c.AfterPaint(func() { toggleSectionFold(s, index) })
 	}
-	return 20
+	return 15
 }
 
 func paintFoldBadges(s *model, c *gfx.Canvas, p colors, bounds ui.Rect, x, width, originY float32) {

@@ -48,6 +48,11 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
 		}
 	}
+	if state.outlinePanel.drag != nil && !event.Release && event.Key == gfx.KeyEscape {
+		if state.outlinePanel.cancelDrag(true) {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+	}
 	if !event.Release {
 		state.stopPreviewGlide()
 	}
@@ -495,6 +500,9 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	}
 	if state.panels.publication.open {
 		return gfx.EventResult{}
+	}
+	if result := state.outlinePanel.onDragPointer(state, event); result.Handled {
+		return result
 	}
 	if event.Kind == gfx.PointerUp {
 		defer func() { state.table.selectionDrag, state.selection.tableDrag = nil, nil }()
@@ -1012,6 +1020,11 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		state.tags.scroll += event.DeltaY
 	case contains(state.outlinePanel.rowsRect, point):
 		state.outlinePanel.scroll += event.DeltaY
+		if drag := state.outlinePanel.drag; drag != nil && drag.active {
+			if cur := state.session.Current(); cur != nil {
+				drag.updateTarget(&state.outlinePanel, cur.Newline(), drag.current)
+			}
+		}
 	case contains(state.workspaceSearch.resultsRect, point):
 		state.workspaceSearch.scroll = max(0, min(state.workspaceSearch.scroll+event.DeltaY, max(0, state.workspaceSearch.resultsHeight-state.workspaceSearch.resultsRect.Height)))
 	case contains(state.sourceRect, point):

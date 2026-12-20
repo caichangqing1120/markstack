@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/icons"
+	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
 
 	"markstack/internal/workspace"
@@ -24,7 +25,19 @@ var (
 	outlineFolds       = controlTree.Sub(page, controlTree.Name("outline-folds"))
 	outlineMoveUpIDs   = controlTree.Sub(page, controlTree.Name("outline-move-up"))
 	outlineMoveDownIDs = controlTree.Sub(page, controlTree.Name("outline-move-down"))
+	outlinePromoteIDs  = controlTree.Sub(page, controlTree.Name("outline-promote"))
+	outlineDemoteIDs   = controlTree.Sub(page, controlTree.Name("outline-demote"))
 )
+
+func outlineReorderActionsWidth(rowWidth float32) float32 {
+	if rowWidth >= 210 {
+		return 64
+	}
+	if rowWidth >= 150 {
+		return 50
+	}
+	return 36
+}
 
 type outlinePanel struct {
 	documentID                    int
@@ -45,6 +58,8 @@ type outlinePanel struct {
 	caret                         outlineCaret
 	followViewport, followPreview bool
 	peek                          sectionPreview
+	drag                          *outlineDrag
+	suppressClick                 bool
 	recent                        bool
 }
 
@@ -59,23 +74,74 @@ func outlineOf(source string) []outlineEntry {
 	return outlineFrom(source, &parsed)
 }
 
+func setextOutlineHeading(source string, parsed *markdown.Document, block *markdown.Block) (string, int, bool) {
+	if block.Kind != markdown.Paragraph || block.Info != alignedCardInfo+"left" || block.Start < 0 || block.End <= block.Start || block.End > len(source) {
+		return "", 0, false
+	}
+	raw := source[block.Start:block.End]
+	trimmedRaw := strings.TrimLeft(raw, " \t")
+	if trimmedRaw == "" || trimmedRaw[0] == '<' || !strings.ContainsRune(raw, '\n') {
+		return "", 0, false
+	}
+	line := strings.TrimSpace(block.Text)
+	if line == "" {
+		var proj strings.Builder
+		for _, span := range parsed.Spans(block) {
+			proj.WriteString(span.Text)
+		}
+		line = strings.TrimSpace(proj.String())
+	}
+	level := 0
+	title := ""
+	switch {
+	case strings.HasPrefix(line, "## "):
+		level = 2
+		title = strings.TrimSpace(line[3:])
+	case strings.HasPrefix(line, "# "):
+		level = 1
+		title = strings.TrimSpace(line[2:])
+	default:
+		return "", 0, false
+	}
+	withoutTail := strings.TrimRight(raw, "\r\n")
+	lastNL := strings.LastIndexByte(withoutTail, '\n')
+	if lastNL < 0 {
+		return "", 0, false
+	}
+	underline := strings.TrimSpace(withoutTail[lastNL+1:])
+	want := "="
+	if level == 2 {
+		want = "-"
+	}
+	if underline == "" || strings.Trim(underline, want) != "" {
+		return "", 0, false
+	}
+	return title, level, true
+}
+
 func outlineFrom(source string, parsed *markdown.Document) []outlineEntry {
 	var entries []outlineEntry
 	used := make(map[string]int)
 	byteOffset, runeOffset := 0, 0
 	for index := range parsed.Blocks {
 		block := &parsed.Blocks[index]
-		if block.Kind != markdown.Heading {
+		title := ""
+		level := 0
+		if block.Kind == markdown.Heading {
+			var titleBuilder strings.Builder
+			for _, span := range parsed.Spans(block) {
+				titleBuilder.WriteString(span.Text)
+			}
+			title, level = titleBuilder.String(), block.Level
+		} else if stTitle, stLevel, ok := setextOutlineHeading(source, parsed, block); ok {
+			title, level = stTitle, stLevel
+		} else {
 			continue
 		}
 		runeOffset += utf8.RuneCountInString(source[byteOffset:block.Start])
 		byteOffset = block.Start
-		var title strings.Builder
-		for _, span := range parsed.Spans(block) {
-			title.WriteString(span.Text)
-		}
-		anchor := markdownsyntax.HeadingAnchor(title.String(), used)
-		entries = append(entries, outlineEntry{Title: title.String(), Level: block.Level, Rune: runeOffset, start: block.Start, anchor: anchor})
+		anchor := markdownsyntax.HeadingAnchor(title, used)
+		entries = append(entries, outlineEntry{Title: title, Level: level, Rune: runeOffset, start: block.Start, anchor: anchor})
 	}
 	return entries
 }
@@ -100,6 +166,7 @@ func (panel *outlinePanel) indexParsed(documentID int, source string, parsed *ma
 	}
 	panel.documentID, panel.source = documentID, source
 	panel.peek = sectionPreview{}
+	panel.drag = nil
 	panel.followViewport = false
 	if parsed == nil {
 		parseTechnicalMarkdown(&panel.parsed, source, false)
@@ -107,8 +174,11 @@ func (panel *outlinePanel) indexParsed(documentID int, source string, parsed *ma
 	}
 	panel.entries = outlineFrom(source, parsed)
 	panel.headingEnds = panel.headingEnds[:0]
-	for _, block := range parsed.Blocks {
+	for index := range parsed.Blocks {
+		block := &parsed.Blocks[index]
 		if block.Kind == markdown.Heading {
+			panel.headingEnds = append(panel.headingEnds, block.End)
+		} else if _, _, ok := setextOutlineHeading(source, parsed, block); ok {
 			panel.headingEnds = append(panel.headingEnds, block.End)
 		}
 	}
@@ -293,7 +363,7 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 		canvas.LabelCenter(ellipsize(canvas, msg, max(0, bounds.Width-24), palette.textSize(12)), ui.Rect{X: bounds.X + 12, Y: top + 20, Width: max(0, bounds.Width-24), Height: 24}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.muted})
 		return
 	}
-	const rowHeight = 28
+	const rowHeight = outlineRowHeightPx
 	panel.rowsRect = ui.Rect{X: bounds.X + 6, Y: top, Width: bounds.Width - 12, Height: max(0, bounds.Y+bounds.Height-top)}
 	if active != panel.active {
 		panel.active = active
@@ -310,8 +380,12 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	canvas.Clip(panel.rowsRect)
 	defer func() {
+		panel.paintDragOverlay(state, canvas, palette)
 		canvas.Unclip()
 		paintSectionPeek(state, canvas, palette, bounds)
+		if _, clickPass := canvas.ClickTarget(); !clickPass && panel.drag == nil {
+			panel.suppressClick = false
+		}
 	}()
 	for rowIndex := int(panel.scroll / rowHeight); rowIndex < len(rows); rowIndex++ {
 		index := rows[rowIndex]
@@ -339,10 +413,14 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 	if state.session.Current().Kind != workspace.MarkdownKind {
 		left = row.X + 8 + float32(entry.Level-1)*10
 	}
-	if active {
+	panel := &state.outlinePanel
+	dragging := panel.drag != nil && panel.drag.active
+	if dragging && panel.drag.fromIdx == index {
+		canvas.Rounded(row, radiusSM, palette.selected.WithAlpha(0.55))
+	} else if active {
 		canvas.Rounded(row, radiusSM, palette.selected)
 		canvas.Rounded(ui.Rect{X: row.X + 2, Y: row.Y + 6, Width: 2.5, Height: row.Height - 12}, 1.25, palette.accent)
-	} else if canvas.Hovered() == outlineRows.At(index) {
+	} else if !dragging && canvas.Hovered() == outlineRows.At(index) {
 		canvas.Rounded(row, radiusSM, palette.hover)
 	}
 	if foldable {
@@ -369,13 +447,15 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 	if state.session.Current().Kind == workspace.MarkdownKind {
 		left += 18
 	}
-	canReorder := state.session.Current().Kind == workspace.MarkdownKind && !state.session.Current().ReadOnly() && state.outlinePanel.query == ""
+	canReorder := state.session.Current().Kind == workspace.MarkdownKind && !state.session.Current().ReadOnly() && !panel.isFiltered()
 	upID, downID := outlineMoveUpIDs.At(index), outlineMoveDownIDs.At(index)
-	showReorder := canReorder && (active || canvas.Hovered() == outlineRows.At(index) || canvas.Hovered() == upID || canvas.Hovered() == downID || canvas.Hovered() == outlineBodyFolds.At(index) || canvas.Focused() == outlineRows.At(index) || canvas.Focused() == outlineBodyFolds.At(index))
-	labelRight := row.X + row.Width - 5
+	promoteID, demoteID := outlinePromoteIDs.At(index), outlineDemoteIDs.At(index)
+	showReorder := canReorder && !dragging && (active || canvas.Hovered() == outlineRows.At(index) || canvas.Hovered() == upID || canvas.Hovered() == downID || canvas.Hovered() == promoteID || canvas.Hovered() == demoteID || canvas.Hovered() == outlineBodyFolds.At(index) || canvas.Focused() == outlineRows.At(index) || canvas.Focused() == outlineBodyFolds.At(index) || canvas.Focused() == upID || canvas.Focused() == downID || canvas.Focused() == promoteID || canvas.Focused() == demoteID)
+	labelRight := row.X + row.Width - 2
 	labelRight -= paintSectionDisclosure(state, canvas, palette, row, index, entry, showReorder)
+	actionsWidth := outlineReorderActionsWidth(row.Width)
 	if showReorder {
-		labelRight -= 40
+		labelRight -= actionsWidth
 	}
 	labelBounds := ui.Rect{X: left, Y: row.Y, Width: max(0, labelRight-left), Height: row.Height}
 	weight := float32(gfx.WeightRegular)
@@ -387,6 +467,9 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 	if active {
 		weight = gfx.WeightSemibold
 		ink = palette.accent
+	}
+	if dragging && panel.drag.fromIdx == index {
+		ink = ink.WithAlpha(0.55)
 	}
 	fontSize := palette.textSize(12)
 	canvas.Label(ellipsizeWeight(canvas, entry.Title, labelBounds.Width, fontSize, weight), labelBounds, gfx.TextStyle{Size: fontSize, Weight: weight, Color: ink})
@@ -401,38 +484,71 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 	}
 	canvas.HitWithOptions(outlineRows.At(index), hit, entry.Title, options)
 	if canvas.Clicked(outlineRows.At(index)) {
-		state.navigateOutline(index)
-		if state.mode == editMode {
-			state.deferEditingFocus()
+		if panel.suppressClick {
+			panel.suppressClick = false
+		} else {
+			state.navigateOutline(index)
+			if state.mode == editMode {
+				state.deferEditingFocus()
+			}
 		}
 	}
 	if showReorder {
 		_, canUp := siblingSectionNeighbor(state.outlines, index, -1)
 		_, canDown := siblingSectionNeighbor(state.outlines, index, 1)
-		for bi, opt := range []struct {
+		type reorderAction struct {
 			id      gfx.ID
 			delta   int
+			shift   bool
 			enabled bool
 			angle   float32
 			label   string
-		}{
-			{upID, -1, canUp, -float32(math.Pi / 2), state.local("上移章节", "Move section up")},
-			{downID, 1, canDown, float32(math.Pi / 2), state.local("下移章节", "Move section down")},
-		} {
-			bx := row.X + row.Width - 40 + float32(bi)*19
-			btn := ui.Rect{X: bx, Y: row.Y + 4, Width: 18, Height: row.Height - 8}
-			if opt.enabled && canvas.Hovered() == opt.id {
+		}
+		var actions []reorderAction
+		if actionsWidth >= 50 {
+			headings := panel.headings()
+			canPromote := markdownedit.CanShiftOutlineSubtree(headings, index, -1)
+			canDemote := markdownedit.CanShiftOutlineSubtree(headings, index, 1)
+			actions = []reorderAction{
+				{promoteID, -1, true, canPromote, float32(math.Pi), state.local("提升标题级别", "Promote Heading")},
+				{demoteID, 1, true, canDemote, 0, state.local("降低标题级别", "Demote Heading")},
+				{upID, -1, false, canUp, -float32(math.Pi / 2), state.local("上移章节", "Move section up")},
+				{downID, 1, false, canDown, float32(math.Pi / 2), state.local("下移章节", "Move section down")},
+			}
+		} else {
+			actions = []reorderAction{
+				{upID, -1, false, canUp, -float32(math.Pi / 2), state.local("上移章节", "Move section up")},
+				{downID, 1, false, canDown, float32(math.Pi / 2), state.local("下移章节", "Move section down")},
+			}
+		}
+		step := actionsWidth / float32(len(actions))
+		btnW := max(float32(12), step-0.5)
+		iconSize := float32(10)
+		if btnW >= 15 {
+			iconSize = 12
+		}
+		startX := row.X + row.Width - 2 - actionsWidth
+		for bi, opt := range actions {
+			bx := startX + float32(bi)*step
+			btn := ui.Rect{X: bx, Y: row.Y + 4, Width: btnW, Height: row.Height - 8}
+			if opt.enabled && (canvas.Hovered() == opt.id || canvas.FocusVisible() == opt.id) {
 				canvas.Rounded(btn, radiusSM, palette.hover)
 			}
 			iconCol := palette.muted
 			if !opt.enabled {
 				iconCol = palette.muted.WithAlpha(0.3)
 			}
-			canvas.DrawIconTransformed(icons.ChevronRight, ui.Rect{X: btn.X + 3, Y: btn.Y + (btn.Height-12)/2, Width: 12, Height: 12}, iconCol, gfx.IconTransform{Rotate: opt.angle})
+			canvas.DrawIconTransformed(icons.ChevronRight, ui.Rect{X: btn.X + (btn.Width-iconSize)/2, Y: btn.Y + (btn.Height-iconSize)/2, Width: iconSize, Height: iconSize}, iconCol, gfx.IconTransform{Rotate: opt.angle})
 			canvas.HitWithOptions(opt.id, btn, opt.label, gfx.HitOptions{Role: gfx.RoleButton, Disabled: !opt.enabled})
 			if opt.enabled && canvas.Clicked(opt.id) {
-				idx, delta := index, opt.delta
-				canvas.AfterPaint(func() { state.moveOutlineSection(idx, delta) })
+				idx, delta, isShift := index, opt.delta, opt.shift
+				canvas.AfterPaint(func() {
+					if isShift {
+						state.outlinePanel.shiftSubtree(state, idx, delta)
+					} else {
+						state.moveOutlineSection(idx, delta)
+					}
+				})
 			}
 		}
 	}

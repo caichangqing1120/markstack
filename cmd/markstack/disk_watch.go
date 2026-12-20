@@ -2,12 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
-	"hash/fnv"
-	"io/fs"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -15,14 +10,17 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/diskwatch"
 	"markstack/internal/icons"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
+	"markstack/internal/workspace/treeindex"
 )
 
 const (
-	diskPollInterval   = 2 * time.Second
-	treeReloadDebounce = time.Second
+	diskPollInterval            = diskwatch.DefaultInterval
+	diskWatcherFallbackInterval = diskwatch.DefaultWatcherInterval
+	treeReloadDebounce          = time.Second
 )
 
 var (
@@ -59,25 +57,43 @@ type diskReloadRequest struct {
 }
 
 type diskWatch struct {
-	entries         map[*session.Document]diskWatchEntry
-	timer           *time.Timer
-	due             time.Time
-	confirm         *diskReloadRequest
-	treeRoot        string
-	treeDigest      uint64
-	treeSeeded      bool
-	treeScan        panelScan[uint64]
-	reloadScan      panelScan[[]workspace.Node]
-	reloadPendingAt time.Time
-	reloadRoot      string
-	lastDaemonSeq   uint64
-	daemonRoot      string
-	daemonUnsub     func()
-	daemonClosing   []<-chan struct{}
-	csvValid        bool
-	csvDocID        int
-	csvSavedRev     workspace.DiskRevision
-	csvHasDelimiter bool
+	entries            map[*session.Document]diskWatchEntry
+	poller             *diskwatch.Poller
+	targetsBuf         []diskwatch.Target
+	syncedTargets      []diskwatch.Target
+	syncedHasOSWatcher bool
+	syncedTreeRoot     string
+	syncedTreeFallback bool
+	timer              *time.Timer
+	due                time.Time
+	confirm            *diskReloadRequest
+	treeRoot           string
+	treeDigest         uint64
+	treeSeeded         bool
+	treeScan           panelScan[uint64]
+	reloadScan         panelScan[[]workspace.Node]
+	reloadPendingAt    time.Time
+	reloadRoot         string
+	lastDaemonSeq      uint64
+	daemonRoot         string
+	daemonUnsub        func()
+	daemonClosing      []<-chan struct{}
+	csvValid           bool
+	csvDocID           int
+	csvSavedRev        workspace.DiskRevision
+	csvHasDelimiter    bool
+}
+
+func sameDiskTargets(a, b []diskwatch.Target) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].DocID != b[i].DocID || a[i].Path != b[i].Path || !a[i].Baseline.Same(b[i].Baseline) {
+			return false
+		}
+	}
+	return true
 }
 
 func applyReadOnlyTextEvent(editor *text.Editor, event app.TextEvent) app.TextState {
@@ -99,6 +115,8 @@ func applyReadOnlyTextEvent(editor *text.Editor, event app.TextEvent) app.TextSt
 	return app.TextStateOf(editor)
 }
 
+// Stage C-2 (Integrator-C): main.go:371 can inline applyReadOnlyTextEvent and
+// remove this thin *model wrapper.
 func (state *model) onReadOnlyTextEvent(event app.TextEvent) (app.TextState, error) {
 	return applyReadOnlyTextEvent(state.session.Current().Editor, event), nil
 }
@@ -117,19 +135,24 @@ func (state *model) syncDiskWatch() {
 			delete(watch.entries, document)
 		}
 	}
+	watch.targetsBuf = watch.targetsBuf[:0]
 	for _, document := range state.session.Tabs {
 		if document.Path == "" {
 			continue
 		}
 		entry := watch.entries[document]
 		baseline := document.SavedRevision()
-		if entry.path == document.Path && entry.baseline.Same(baseline) {
-			continue
+		if entry.path != document.Path || !entry.baseline.Same(baseline) {
+			if watch.entries == nil {
+				watch.entries = make(map[*session.Document]diskWatchEntry)
+			}
+			watch.entries[document] = diskWatchEntry{path: document.Path, baseline: baseline, observed: baseline}
 		}
-		if watch.entries == nil {
-			watch.entries = make(map[*session.Document]diskWatchEntry)
-		}
-		watch.entries[document] = diskWatchEntry{path: document.Path, baseline: baseline, observed: baseline}
+		watch.targetsBuf = append(watch.targetsBuf, diskwatch.Target{
+			DocID:    document.ID,
+			Path:     document.Path,
+			Baseline: baseline,
+		})
 	}
 	if state.session.Root != watch.treeRoot {
 		prevRoot := watch.treeRoot
@@ -141,22 +164,84 @@ func (state *model) syncDiskWatch() {
 		watch.treeDigest = 0
 		watch.treeSeeded = false
 		watch.lastDaemonSeq = 0
-		detachWorkspaceWatcher(state, prevRoot)
+		watch.detachForRoot(prevRoot, state.session.Root, state.runtime.isDetachedWindow, state.runtime.detachedWindows, state)
 		if state.session.Root != "" {
 			watch.attachDaemon(state.session.Root, state.invalidator.Invalidate)
 		}
 	}
 	if len(watch.entries) == 0 && state.session.Root == "" {
 		state.persistence.stopDiskWatch()
-	} else if watch.timer == nil {
-		now := time.Now()
-		due := now.Add(diskPollInterval)
-		if !watch.reloadPendingAt.IsZero() && watch.reloadPendingAt.Before(due) {
-			due = watch.reloadPendingAt
+		return
+	}
+
+	hasOSWatcher := false
+	if watch.treeRoot != "" {
+		if daemon := workspace.PeekVaultDaemon(watch.treeRoot); daemon != nil && daemon.HasWatcher() {
+			hasOSWatcher = true
 		}
+	}
+	watch.ensurePoller(state)
+	if !sameDiskTargets(watch.syncedTargets, watch.targetsBuf) || watch.syncedHasOSWatcher != hasOSWatcher {
+		watch.syncedTargets = append(watch.syncedTargets[:0], watch.targetsBuf...)
+		watch.syncedHasOSWatcher = hasOSWatcher
+		watch.poller.Sync(watch.syncedTargets, hasOSWatcher)
+	}
+	treeFallback := state.session.Root != "" && !hasOSWatcher
+	if watch.syncedTreeRoot != state.session.Root || watch.syncedTreeFallback != treeFallback {
+		watch.syncedTreeRoot = state.session.Root
+		watch.syncedTreeFallback = treeFallback
+		watch.poller.SyncTreeFallback(state.session.Root, treeFallback)
+	}
+
+	// Arm a one-shot timer ONLY for debounced workspace tree reload (reloadPendingAt).
+	// Idle open documents never arm a periodic UI timer; diskwatch.Poller wakes UI
+	// exclusively when an observed revision actually changes.
+	if !watch.reloadPendingAt.IsZero() && watch.timer == nil {
+		now := time.Now()
+		due := watch.reloadPendingAt
 		wait := max(time.Millisecond, due.Sub(now))
 		watch.due = due
 		watch.timer = time.AfterFunc(wait, state.invalidator.Invalidate)
+	}
+}
+
+func (watch *diskWatch) ensurePoller(state *model) {
+	if watch.poller != nil {
+		return
+	}
+	watch.poller = diskwatch.NewPoller(diskwatch.Config{
+		Interval:          diskPollInterval,
+		WatcherInterval:   diskWatcherFallbackInterval,
+		ComputeTreeDigest: diskwatch.ComputeTreeDigest,
+		OnChange: func(ctx context.Context, changed []diskwatch.Observation) {
+			_ = state.dispatchUIAsync(ctx, func() {
+				watch.applyObservations(state, changed)
+			})
+		},
+		OnTreeChange: func(ctx context.Context, root string, digest uint64) {
+			_ = state.dispatchUIAsync(ctx, func() {
+				watch.applyTreeDigestChange(state, root, digest)
+			})
+		},
+	})
+}
+
+func (watch *diskWatch) detachForRoot(previousRoot, currentRoot string, isDetached bool, detached []detachedWindowEntry, self *model) {
+	if previousRoot == "" || previousRoot == currentRoot {
+		return
+	}
+	if watch.daemonRoot == previousRoot {
+		watch.releaseDaemon(true)
+		return
+	}
+	if isDetached {
+		return
+	}
+	if anyDetachedWindowUsesRoot(detached, previousRoot, map[*model]bool{self: true}) {
+		return
+	}
+	if workspace.PeekVaultDaemon(previousRoot) != nil {
+		watch.releaseUnownedDaemonAsync(previousRoot)
 	}
 }
 
@@ -239,6 +324,9 @@ func (state *persistenceState) stopDiskWatch() {
 	if watch.timer != nil {
 		watch.timer.Stop()
 	}
+	if watch.poller != nil {
+		watch.poller.Stop()
+	}
 	watch.treeScan.stop()
 	watch.reloadScan.stop()
 	watch.releaseDaemon(true)
@@ -247,88 +335,8 @@ func (state *persistenceState) stopDiskWatch() {
 	*watch = diskWatch{daemonClosing: closing}
 }
 
-func computeWorkspaceTreeDigest(ctx context.Context, root string) (uint64, error) {
-	h := fnv.New64a()
-	var buf [16]byte
-	count := 0
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if walkErr != nil || p == root {
-			return nil
-		}
-		name := d.Name()
-		if strings.HasPrefix(name, ".") {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() && (name == "node_modules" || name == "vendor" || name == "target" || name == "dist") {
-			return filepath.SkipDir
-		}
-		count++
-		if count > 100_000 {
-			return fs.SkipAll
-		}
-		if count%512 == 0 {
-			runtime.Gosched()
-		}
-		rel, relErr := filepath.Rel(root, p)
-		if relErr != nil {
-			return nil
-		}
-		_, _ = h.Write([]byte(filepath.ToSlash(rel)))
-		if d.IsDir() {
-			_, _ = h.Write([]byte{'D'})
-		} else if info, infoErr := d.Info(); infoErr == nil {
-			binary.LittleEndian.PutUint64(buf[0:8], uint64(info.Size()))
-			binary.LittleEndian.PutUint64(buf[8:16], uint64(info.ModTime().UnixNano()))
-			_, _ = h.Write(buf[:])
-		}
-		return nil
-	})
-	return h.Sum64(), err
-}
-
-func isWorkspaceImageExt(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif":
-		return true
-	}
-	return false
-}
-
 func workspaceNodesDiff(oldNodes, newNodes []workspace.Node) (changed, imageChanged bool) {
-	if len(oldNodes) == len(newNodes) {
-		same := true
-		for i := range oldNodes {
-			if oldNodes[i] != newNodes[i] {
-				same = false
-				break
-			}
-		}
-		if same {
-			return false, false
-		}
-	}
-	oldImages := make(map[string]struct{})
-	for _, n := range oldNodes {
-		if !n.Dir && isWorkspaceImageExt(n.Path) {
-			oldImages[n.Path] = struct{}{}
-		}
-	}
-	newImageCount := 0
-	for _, n := range newNodes {
-		if !n.Dir && isWorkspaceImageExt(n.Path) {
-			newImageCount++
-			if _, ok := oldImages[n.Path]; !ok {
-				return true, true
-			}
-		}
-	}
-	return true, newImageCount != len(oldImages)
+	return treeindex.NodesDiff(oldNodes, newNodes)
 }
 
 func documentHasCSVDelimiter(watch *diskWatch, doc *session.Document) bool {
@@ -350,6 +358,74 @@ func documentHasCSVDelimiter(watch *diskWatch, doc *session.Document) bool {
 		watch.csvValid = false
 	}
 	return has
+}
+
+func (watch *diskWatch) applyObservations(state *model, changed []diskwatch.Observation) {
+	if modelIsClosed(state) || len(changed) == 0 {
+		return
+	}
+	for _, obs := range changed {
+		var target *session.Document
+		for _, tab := range state.session.Tabs {
+			if tab != nil && tab.ID == obs.DocID && tab.Path == obs.Path {
+				target = tab
+				break
+			}
+		}
+		if target == nil || !target.SavedRevision().Same(obs.Baseline) {
+			continue
+		}
+		watch.applyObservation(state, target, obs.Observed, false)
+	}
+}
+
+func (watch *diskWatch) applyObservation(state *model, document *session.Document, observed workspace.DiskRevision, showAgain bool) diskWatchEntry {
+	entry := watch.entries[document]
+	if entry.path != document.Path || !entry.baseline.Same(document.SavedRevision()) {
+		state.syncDiskWatch()
+		entry = watch.entries[document]
+	}
+	if entry.path == "" {
+		return entry
+	}
+	if showAgain || !observed.Same(entry.observed) {
+		entry.ignored = false
+	}
+	entry.observed = observed
+	watch.entries[document] = entry
+	if watch.poller != nil {
+		watch.poller.RecordObserved(document.ID, entry.path, entry.baseline, observed)
+	}
+	if state.preferences.ExternalChangePolicy == "auto_reload" && !showAgain && observed.Available() && !observed.Same(entry.baseline) &&
+		entry.baseline.Same(document.SavedRevision()) && !document.Dirty() && !state.hasCommittedProjectionFor(document) && !state.documentComposing(document) && state.session.Pending() == nil {
+		selection := document.Editor.Selection()
+		if document.Editor.Caret() == selection.Start {
+			selection.Start, selection.End = selection.End, selection.Start
+		}
+		if err := state.session.Reload(document, observed, false); err == nil {
+			count := document.Editor.RuneCount()
+			document.Editor.SetSelection(text.Range{Start: min(selection.Start, count), End: min(selection.End, count)})
+			if state.session.Current() == document {
+				state.resetDocumentView()
+			}
+			state.syncDiskWatch()
+			return watch.entries[document]
+		}
+	}
+	return entry
+}
+
+func (watch *diskWatch) applyTreeDigestChange(state *model, root string, digest uint64) {
+	if modelIsClosed(state) || root == "" || state.session.Root != root || watch.treeRoot != root {
+		return
+	}
+	watch.treeSeeded = true
+	watch.treeDigest = digest
+	if state.tree.fileAction != fileActionNone {
+		return
+	}
+	watch.reloadPendingAt = time.Now()
+	state.drainDiskWatch()
 }
 
 func (state *model) drainDiskWatch() {
@@ -400,6 +476,11 @@ func (state *model) drainDiskWatch() {
 		state.tree.fileAction == fileActionNone && state.session.Root == watch.treeRoot && watch.treeRoot != "" {
 		root := state.session.Root
 		watch.reloadPendingAt = time.Time{}
+		if watch.timer != nil {
+			watch.timer.Stop()
+			watch.timer = nil
+		}
+		watch.due = time.Time{}
 		watch.reloadRoot = root
 		watch.reloadScan.start(state.invalidator.Invalidate, func(ctx context.Context) ([]workspace.Node, error) {
 			if ctx.Err() != nil {
@@ -410,10 +491,10 @@ func (state *model) drainDiskWatch() {
 	}
 	if res, ready := watch.reloadScan.receive(); ready && res.err == nil && state.session.Root == watch.reloadRoot && watch.reloadRoot != "" {
 		merged := mergeLazyExpandedSubtrees(state, res.data)
-		changed, imageChanged := workspaceNodesDiff(state.session.Nodes, merged)
+		changed, imageChanged := treeindex.NodesDiff(state.session.Nodes, merged)
 		if changed {
 			state.session.Nodes = merged
-			state.tree.cacheValid = false
+			state.tree.invalidateTreeCache()
 			state.refreshBacklinks()
 		}
 		if imageChanged {
@@ -423,25 +504,37 @@ func (state *model) drainDiskWatch() {
 			state.media.markdownInlineBlocks = nil
 		}
 	}
-	if watch.timer == nil || now.Before(watch.due) {
+	// Normal idle path returns immediately: watch.due is zero unless reloadPendingAt
+	// armed a one-shot timer or a test explicitly forced an immediate poll.
+	if watch.due.IsZero() || now.Before(watch.due) {
 		return
 	}
-	watch.timer.Stop()
-	for document, entry := range watch.entries {
-		if document.Path != entry.path || !document.SavedRevision().Same(entry.baseline) {
-			continue
-		}
-		state.observeDisk(document, false)
+	if watch.timer != nil {
+		watch.timer.Stop()
+		watch.timer = nil
 	}
-	// Only run fallback full-tree digest walk when VaultDaemon has no OS watcher attached.
+	watch.due = time.Time{}
+	if len(watch.entries) > 0 {
+		if watch.poller != nil {
+			if changed := watch.poller.PollNow(); len(changed) > 0 {
+				watch.applyObservations(state, changed)
+			}
+		} else {
+			for document, entry := range watch.entries {
+				if document.Path != entry.path || !document.SavedRevision().Same(entry.baseline) {
+					continue
+				}
+				state.observeDisk(document, false)
+			}
+		}
+	}
 	if state.session.Root != "" && state.tree.fileAction == fileActionNone && watch.treeScan.ready == nil &&
 		(activeDaemon == nil || !activeDaemon.HasWatcher()) {
 		root := state.session.Root
 		watch.treeScan.start(state.invalidator.Invalidate, func(ctx context.Context) (uint64, error) {
-			return computeWorkspaceTreeDigest(ctx, root)
+			return diskwatch.ComputeTreeDigest(ctx, root)
 		})
 	}
-	watch.timer = nil
 	state.syncDiskWatch()
 }
 
@@ -455,31 +548,16 @@ func (state *model) observeDisk(document *session.Document, showAgain bool) disk
 		return entry
 	}
 	observed := workspace.ReadDiskRevision(entry.path)
-	if showAgain || !observed.Same(entry.observed) {
-		entry.ignored = false
-	}
-	entry.observed = observed
-	state.persistence.diskWatch.entries[document] = entry
-	if state.preferences.ExternalChangePolicy == "auto_reload" && !showAgain && observed.Available() && !observed.Same(entry.baseline) &&
-		entry.baseline.Same(document.SavedRevision()) && !document.Dirty() && !state.hasCommittedProjectionFor(document) && !state.documentComposing(document) && state.session.Pending() == nil {
-		selection := document.Editor.Selection()
-		if document.Editor.Caret() == selection.Start {
-			selection.Start, selection.End = selection.End, selection.Start
-		}
-		if err := state.session.Reload(document, observed, false); err == nil {
-			count := document.Editor.RuneCount()
-			document.Editor.SetSelection(text.Range{Start: min(selection.Start, count), End: min(selection.End, count)})
-			if state.session.Current() == document {
-				state.resetDocumentView()
-			}
-			state.syncDiskWatch()
-			return state.persistence.diskWatch.entries[document]
-		}
-	}
-	return entry
+	return state.persistence.diskWatch.applyObservation(state, document, observed, showAgain)
 }
 
+// Stage C-2 (Integrator-C): ui.go:1031 can call state.persistence.diskWatch.openReload(state, ...)
+// and remove this thin *model wrapper.
 func (state *model) openDiskReload(document *session.Document, expected workspace.DiskRevision) {
+	state.persistence.diskWatch.openReload(state, document, expected)
+}
+
+func (watch *diskWatch) openReload(state *model, document *session.Document, expected workspace.DiskRevision) {
 	if !state.prepareDocumentNavigation() || state.session.Current() != document {
 		return
 	}
@@ -488,7 +566,7 @@ func (state *model) openDiskReload(document *session.Document, expected workspac
 		return
 	}
 	if document.Dirty() {
-		state.persistence.diskWatch.confirm = &diskReloadRequest{document, document.Editor, document.Editor.CommittedString(), expected}
+		watch.confirm = &diskReloadRequest{document, document.Editor, document.Editor.CommittedString(), expected}
 		return
 	}
 	state.reloadDisk(document, expected, false)
@@ -515,7 +593,13 @@ func (state *model) reloadDisk(document *session.Document, expected workspace.Di
 	}
 }
 
+// Stage C-2 (Integrator-C): ui.go:278 can call state.persistence.diskWatch.paintBanners(state, ...)
+// and remove this thin *model wrapper.
 func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bounds ui.Rect) ui.Rect {
+	return state.persistence.diskWatch.paintBanners(state, canvas, palette, bounds)
+}
+
+func (watch *diskWatch) paintBanners(state *model, canvas *gfx.Canvas, palette colors, bounds ui.Rect) ui.Rect {
 	document := state.session.Current()
 	if document == nil {
 		return bounds
@@ -534,7 +618,7 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 		label := fmt.Sprintf(state.local("%s · 前 %d KiB / %.1f MiB", "%s · First %d KiB of %.1f MiB"), largeFilePreviewLabel(state.local), workspace.LargePreviewSize>>10, float64(document.DiskSize())/(1<<20))
 		canvas.DrawIcon(icons.Info, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.muted)
 		canvas.Label(ellipsize(canvas, label, bar.Width-22, palette.textSize(12)), ui.Rect{X: bar.X + 20, Y: bar.Y, Width: max(0, bar.Width-20), Height: bar.Height}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
-	} else if _, bound := state.csvBinding(document); !bound && state.labEnabled(labCSVGrid) && document.Kind == workspace.PlainKind && isTabularDataFile(document.Path) && documentHasCSVDelimiter(&state.persistence.diskWatch, document) {
+	} else if _, bound := state.csvBinding(document); !bound && state.labEnabled(labCSVGrid) && document.Kind == workspace.PlainKind && isTabularDataFile(document.Path) && documentHasCSVDelimiter(watch, document) {
 		bar := reserve(34, palette.bar, palette.border).Inset(gfx.Insets{Left: 14, Right: 14})
 		btnW := float32(142)
 		btnRect := ui.Rect{X: bar.Right() - btnW, Y: bar.Y + 5, Width: btnW, Height: 24}
@@ -560,7 +644,7 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 			X: bar.X + 22, Y: bar.Y, Width: max(40, btnRect.X-(bar.X+22)-8), Height: bar.Height,
 		}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
 	}
-	entry, watched := state.persistence.diskWatch.entries[document]
+	entry, watched := watch.entries[document]
 	dirty := document.Dirty() || state.documentComposing(document)
 	if !watched || entry.path != document.Path || !entry.baseline.Same(document.SavedRevision()) || entry.observed.Same(entry.baseline) || entry.ignored && entry.ignoredDirty == dirty {
 		return bounds
@@ -590,28 +674,34 @@ func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bou
 	canvas.Label(ellipsize(canvas, message, labelWidth, palette.textSize(12)), ui.Rect{X: bar.X + 35, Y: bar.Y + 4, Width: labelWidth, Height: 28}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
 	ignore := func() {
 		entry.ignored, entry.ignoredDirty = true, dirty
-		state.persistence.diskWatch.entries[document] = entry
+		watch.entries[document] = entry
 		state.focusRequest = state.pendingCompositionFocus()
 	}
 	if dirty {
 		x := bar.X + max(0, bar.Width-buttonWidth-10)
 		if entry.observed.Available() {
-			paintStyledButton(canvas, diskReloadID, state.local("加载磁盘版本", "Load disk version"), "", gfx.Icon{}, ui.Rect{X: x, Y: actionsY, Width: 112, Height: 28}, btnSecondary, false, false, palette, func() { state.openDiskReload(document, entry.observed) })
+			paintStyledButton(canvas, diskReloadID, state.local("加载磁盘版本", "Load disk version"), "", gfx.Icon{}, ui.Rect{X: x, Y: actionsY, Width: 112, Height: 28}, btnSecondary, false, false, palette, func() { watch.openReload(state, document, entry.observed) })
 		}
 		paintStyledButton(canvas, diskIgnoreID, state.local("保留当前草稿", "Keep current draft"), "", gfx.Icon{}, ui.Rect{X: x + 118, Y: actionsY, Width: 110, Height: 28}, btnSecondary, false, false, palette, ignore)
 		paintStyledButton(canvas, diskSaveAsID, state.local("另存为", "Save As"), "", gfx.Icon{}, ui.Rect{X: x + 234, Y: actionsY, Width: 74, Height: 28}, btnPrimary, false, false, palette, func() { state.saveActive(true) })
 	} else {
 		x := bar.X + max(0, bar.Width-buttonWidth-10)
 		if entry.observed.Available() {
-			paintStyledButton(canvas, diskReloadID, state.local("重新加载", "Reload"), "", gfx.Icon{}, ui.Rect{X: x, Y: actionsY, Width: 88, Height: 28}, btnPrimary, false, false, palette, func() { state.openDiskReload(document, entry.observed) })
+			paintStyledButton(canvas, diskReloadID, state.local("重新加载", "Reload"), "", gfx.Icon{}, ui.Rect{X: x, Y: actionsY, Width: 88, Height: 28}, btnPrimary, false, false, palette, func() { watch.openReload(state, document, entry.observed) })
 		}
 		paintStyledButton(canvas, diskIgnoreID, state.local("忽略", "Ignore"), "", gfx.Icon{}, ui.Rect{X: x + 96, Y: actionsY, Width: 76, Height: 28}, btnSecondary, false, false, palette, ignore)
 	}
 	return bounds
 }
 
+// Stage C-2 (Integrator-C): ui.go:378 can call state.persistence.diskWatch.paintReloadConfirmation(state, ...)
+// and remove this thin *model wrapper.
 func (state *model) paintDiskReloadConfirmation(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	request := state.persistence.diskWatch.confirm
+	state.persistence.diskWatch.paintReloadConfirmation(state, canvas, palette, viewport)
+}
+
+func (watch *diskWatch) paintReloadConfirmation(state *model, canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+	request := watch.confirm
 	if request == nil {
 		return
 	}
@@ -624,9 +714,9 @@ func (state *model) paintDiskReloadConfirmation(canvas *gfx.Canvas, palette colo
 	box, _ := paintModalSurface(canvas, palette, viewport, diskReloadBackdrop, state.local("重载磁盘版本确认", "Confirm reloading from disk"), false, width, 174, palette.elevated)
 	canvas.Label(state.local("放弃草稿并加载磁盘版本？", "Discard the draft and load the disk version?"), ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
 	canvas.Label(ellipsize(canvas, request.document.Title, width-48, state.uiSize(13)), ui.Rect{X: box.X + 24, Y: box.Y + 54, Width: width - 48, Height: 24}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.muted})
-	paintStyledButton(canvas, diskReloadCancelID, state.local("取消", "Cancel"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 242, Y: box.Y + 118, Width: 78, Height: 32}, btnSecondary, false, false, palette, func() { state.persistence.diskWatch.confirm = nil })
+	paintStyledButton(canvas, diskReloadCancelID, state.local("取消", "Cancel"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 242, Y: box.Y + 118, Width: 78, Height: 32}, btnSecondary, false, false, palette, func() { watch.confirm = nil })
 	paintStyledButton(canvas, diskReloadConfirmID, state.local("放弃草稿并加载", "Discard draft and load"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 156, Y: box.Y + 118, Width: 132, Height: 32}, btnDanger, false, false, palette, func() {
-		state.persistence.diskWatch.confirm = nil
+		watch.confirm = nil
 		document := state.session.Current()
 		if document != request.document || document.Editor != request.editor || document.Editor.CommittedString() != request.draft {
 			state.message = state.local("当前草稿已变化，请重新确认", "The current draft changed; please confirm again")

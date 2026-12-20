@@ -12,14 +12,13 @@ import (
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
+	"markstack/internal/workspace/treeindex"
 	"math"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-	"unsafe"
 )
 
 var (
@@ -113,9 +112,7 @@ func resetTreeForWorkspace(state *model) {
 	state.tree.collapsed = make(map[string]bool)
 	state.tree.lazyExpanded = nil
 	state.tree.scroll = 0
-	state.tree.cachedVisible = nil
-	state.tree.cacheNodesPtr = nil
-	state.tree.cacheValid = false
+	state.tree.resetTreeCache()
 	if len(state.session.Nodes) > autoCollapseWorkspaceThreshold {
 		for _, node := range state.session.Nodes {
 			if node.Dir {
@@ -128,32 +125,17 @@ func resetTreeForWorkspace(state *model) {
 	}
 }
 
-func treeFolderChildRange(nodes []workspace.Node, folderPath string) (idx, childEnd int, found bool) {
-	for i := range nodes {
-		if nodes[i].Dir && nodes[i].Path == folderPath {
-			depth := nodes[i].Depth
-			end := i + 1
-			for end < len(nodes) && nodes[end].Depth > depth {
-				end++
-			}
-			return i, end, true
-		}
-	}
-	return -1, -1, false
-}
-
 func toggleOrExpandTreeFolder(state *model, node workspace.Node) {
 	state.tree.selection = node.Path
 	if state.tree.collapsed == nil {
 		state.tree.collapsed = make(map[string]bool)
 	}
 	wasCollapsed := state.tree.collapsed[node.Path]
-	idx, childEnd, found := treeFolderChildRange(state.session.Nodes, node.Path)
+	idx, childEnd, found := treeindex.FolderChildRange(state.session.Nodes, node.Path)
 	hasChildren := found && childEnd > idx+1
 	if wasCollapsed || !hasChildren {
 		if !hasChildren && found {
 			if subNodes, err := workspace.ScanSubtree(node.Path, node.Depth+1, lazySubtreeScanLimit); err == nil {
-				state.session.Nodes[idx].ChildrenComplete = len(subNodes) < lazySubtreeScanLimit
 				if len(subNodes) > lazySubtreeAutoCollapseLimit {
 					for _, sub := range subNodes {
 						if sub.Dir && sub.Depth > node.Depth {
@@ -161,66 +143,28 @@ func toggleOrExpandTreeFolder(state *model, node workspace.Node) {
 						}
 					}
 				}
-				spliced := make([]workspace.Node, 0, len(state.session.Nodes)+len(subNodes))
-				spliced = append(spliced, state.session.Nodes[:idx+1]...)
-				spliced = append(spliced, subNodes...)
-				spliced = append(spliced, state.session.Nodes[idx+1:]...)
-				state.session.Nodes = spliced
+				state.session.Nodes = treeindex.SpliceSubtree(state.session.Nodes, idx, subNodes, len(subNodes) < lazySubtreeScanLimit)
 				if state.tree.lazyExpanded == nil {
 					state.tree.lazyExpanded = make(map[string]bool)
 				}
 				state.tree.lazyExpanded[node.Path] = true
 				state.tree.collapsed[node.Path] = false
-				state.tree.cacheValid = false
+				state.tree.invalidateTreeCache()
 				return
 			}
 		}
 		if wasCollapsed {
 			state.tree.collapsed[node.Path] = false
-			state.tree.cacheValid = false
+			state.tree.invalidateTreeCache()
 			return
 		}
 	}
 	state.tree.collapsed[node.Path] = !wasCollapsed
-	state.tree.cacheValid = false
+	state.tree.invalidateTreeCache()
 }
 
 func mergeLazyExpandedSubtrees(state *model, scanned []workspace.Node) []workspace.Node {
-	if len(state.tree.lazyExpanded) == 0 {
-		return scanned
-	}
-	paths := make([]string, 0, len(state.tree.lazyExpanded))
-	for p := range state.tree.lazyExpanded {
-		paths = append(paths, p)
-	}
-	slices.SortFunc(paths, func(a, b string) int {
-		if len(a) != len(b) {
-			return len(a) - len(b)
-		}
-		return strings.Compare(a, b)
-	})
-	nodes := scanned
-	for _, path := range paths {
-		idx, childEnd, found := treeFolderChildRange(nodes, path)
-		if !found {
-			delete(state.tree.lazyExpanded, path)
-			continue
-		}
-		if state.tree.collapsed[path] || childEnd > idx+1 {
-			continue
-		}
-		subNodes, err := workspace.ScanSubtree(path, nodes[idx].Depth+1, lazySubtreeScanLimit)
-		if err != nil {
-			continue
-		}
-		nodes[idx].ChildrenComplete = len(subNodes) < lazySubtreeScanLimit
-		spliced := make([]workspace.Node, 0, len(nodes)+len(subNodes))
-		spliced = append(spliced, nodes[:idx+1]...)
-		spliced = append(spliced, subNodes...)
-		spliced = append(spliced, nodes[idx+1:]...)
-		nodes = spliced
-	}
-	return nodes
+	return treeindex.MergeLazyExpanded(scanned, state.tree.collapsed, state.tree.lazyExpanded, lazySubtreeScanLimit, workspace.ScanSubtree)
 }
 
 func visibleTreeRowRange(count int, scroll, viewportH, rowH float32) (int, int) {
@@ -298,15 +242,15 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 			emptyTop = state.paintStandaloneDocuments(canvas, palette, ui.Rect{X: 8, Y: emptyTop, Width: bounds.Width - 16})
 		}
 		state.tree.rect = ui.Rect{X: 8, Y: emptyTop, Width: bounds.Width - 16, Height: max(0, footerTop-emptyTop-8)}
-		state.paintEmptySidebar(canvas, palette, state.tree.rect)
+		state.tree.paintEmpty(state, canvas, palette, state.tree.rect)
 		state.visible = nil
-		state.paintSidebarFooter(canvas, palette, ui.Rect{X: 0, Y: footerTop, Width: bounds.Width - 1, Height: footerHeight})
+		state.tree.paintFooter(state, canvas, palette, ui.Rect{X: 0, Y: footerTop, Width: bounds.Width - 1, Height: footerHeight})
 		return
 	}
 
 	// Workspace header row: Folder switcher dropdown trigger + compact New File / New Folder / Refresh
 	headerY := float32(topBarHeight + 6)
-	paintSidebarWorkspaceHeader(state, canvas, palette, bounds, headerY)
+	state.tree.paintWorkspaceHeader(state, canvas, palette, bounds, headerY)
 
 	// Unified search bar: single rounded filter container with leading search icon, optional clear button, and embedded [全文] pill
 	searchY := headerY + 32
@@ -464,7 +408,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 				iconColor = palette.accent
 			}
 			canvas.DrawIcon(icon, ui.Rect{X: row.Content.X + 2, Y: row.Content.Y + (row.Content.Height-iconSizeMD)/2, Width: iconSizeMD, Height: iconSizeMD}, iconColor)
-			count := state.tree.documentCounts[node.Path]
+			count := state.tree.folderDocumentCount(node.Path)
 			countLabel := strconv.Itoa(count.Count)
 			if !count.Complete {
 				countLabel += "+"
@@ -508,10 +452,10 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		}
 	}
 	canvas.Unclip()
-	state.paintSidebarFooter(canvas, palette, ui.Rect{X: 0, Y: footerTop, Width: bounds.Width - 1, Height: footerHeight})
+	state.tree.paintFooter(state, canvas, palette, ui.Rect{X: 0, Y: footerTop, Width: bounds.Width - 1, Height: footerHeight})
 }
 
-func (state *model) paintSidebarFooter(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
+func (t *fileTreeController) paintFooter(state *model, canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
 	local := state.local
 	canvas.Fill(ui.Rect{X: bounds.X + 10, Y: bounds.Y, Width: max(0, bounds.Width-20), Height: 1}, palette.border)
 	half := (bounds.Width - 20) / 2
@@ -534,7 +478,7 @@ func (state *model) paintSidebarFooter(canvas *gfx.Canvas, palette colors, bound
 
 var emptySidebarOpenID = controlTree.ID(page, "empty-sidebar-open-folder")
 
-func (state *model) paintEmptySidebar(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
+func (t *fileTreeController) paintEmpty(state *model, canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
 	local := state.local
 	center := bounds.X + bounds.Width/2
 	recents := state.persistence.recents.Workspaces
@@ -620,73 +564,7 @@ func (state *model) paintEmptySidebar(canvas *gfx.Canvas, palette colors, bounds
 }
 
 func (state *model) visibleNodes(query string) []workspace.Node {
-	query = strings.ToLower(strings.TrimSpace(query))
-	nodes := state.session.Nodes
-	var nodesPtr *workspace.Node
-	firstPath, lastPath := "", ""
-	if len(nodes) > 0 {
-		nodesPtr = unsafe.SliceData(nodes)
-		firstPath = nodes[0].Path
-		lastPath = nodes[len(nodes)-1].Path
-	}
-	t := &state.tree
-	if t.cacheValid && t.cacheRoot == state.session.Root && t.cacheQuery == query &&
-		t.cachePruneEmpty == state.preferences.PruneEmptyFolders &&
-		t.cacheNodesPtr == nodesPtr && t.cacheNodesLen == len(nodes) &&
-		t.cacheFirstPath == firstPath && t.cacheLastPath == lastPath {
-		return t.cachedVisible
-	}
-	t.documentCounts = countVisibleDocuments(nodes)
-	var shown []workspace.Node
-	if query != "" {
-		ancestors := make(map[string]bool)
-		matched := make([]bool, len(nodes))
-		for i, node := range nodes {
-			if node.Dir || !strings.Contains(strings.ToLower(node.Name), query) {
-				continue
-			}
-			matched[i] = true
-			for dir := filepath.Dir(node.Path); dir != state.session.Root && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-				ancestors[dir] = true
-			}
-		}
-		for i, node := range nodes {
-			if node.Dir && ancestors[node.Path] || matched[i] {
-				shown = append(shown, node)
-			}
-		}
-	} else {
-		shown = make([]workspace.Node, 0, len(nodes))
-		collapsedDepth := 0
-		for _, node := range nodes {
-			if node.Dir && state.preferences.PruneEmptyFolders {
-				count := t.documentCounts[node.Path]
-				if count.Complete && count.Count == 0 {
-					continue
-				}
-			}
-			if collapsedDepth != 0 {
-				if node.Depth > collapsedDepth {
-					continue
-				}
-				collapsedDepth = 0
-			}
-			shown = append(shown, node)
-			if node.Dir && state.tree.collapsed[node.Path] {
-				collapsedDepth = node.Depth
-			}
-		}
-	}
-	t.cachedVisible = shown
-	t.cacheValid = true
-	t.cachePruneEmpty = state.preferences.PruneEmptyFolders
-	t.cacheRoot = state.session.Root
-	t.cacheQuery = query
-	t.cacheNodesPtr = nodesPtr
-	t.cacheNodesLen = len(nodes)
-	t.cacheFirstPath = firstPath
-	t.cacheLastPath = lastPath
-	return shown
+	return state.tree.computeVisibleNodes(state.session.Root, query, state.preferences.PruneEmptyFolders, state.session.Nodes)
 }
 
 func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) {

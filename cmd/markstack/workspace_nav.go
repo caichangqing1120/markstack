@@ -9,7 +9,6 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
-	"markstack/internal/workspace"
 )
 
 var (
@@ -62,26 +61,6 @@ func anyDetachedWindowUsesRoot(entries []detachedWindowEntry, root string, seen 
 	return false
 }
 
-func detachWorkspaceWatcher(state *model, previousRoot string) {
-	if previousRoot == "" || previousRoot == state.session.Root {
-		return
-	}
-	watch := &state.persistence.diskWatch
-	if watch.daemonRoot == previousRoot {
-		watch.releaseDaemon(true)
-		return
-	}
-	if state.runtime.isDetachedWindow {
-		return
-	}
-	if anyDetachedWindowUsesRoot(state.runtime.detachedWindows, previousRoot, map[*model]bool{state: true}) {
-		return
-	}
-	if workspace.PeekVaultDaemon(previousRoot) != nil {
-		watch.releaseUnownedDaemonAsync(previousRoot)
-	}
-}
-
 func finishWorkspaceSwitch(state *model, previousRoot string, openSidebar bool) {
 	if openSidebar {
 		state.sidebar = true
@@ -103,7 +82,7 @@ func finishWorkspaceSwitch(state *model, previousRoot string, openSidebar bool) 
 		watch.treeSeeded = false
 		watch.lastDaemonSeq = 0
 	}
-	detachWorkspaceWatcher(state, previousRoot)
+	watch.detachForRoot(previousRoot, state.session.Root, state.runtime.isDetachedWindow, state.runtime.detachedWindows, state)
 	state.syncBacklinks()
 	state.syncTags()
 	state.recordRecentWorkspace(state.session.Root)
@@ -154,12 +133,7 @@ func closeWorkspace(state *model) bool {
 	state.tree.selection = ""
 	state.tree.collapsed = make(map[string]bool)
 	state.tree.lazyExpanded = nil
-	state.tree.cachedVisible = nil
-	state.tree.cacheNodesPtr = nil
-	state.tree.cacheNodesLen = 0
-	state.tree.cacheFirstPath = ""
-	state.tree.cacheLastPath = ""
-	state.tree.cacheValid = false
+	state.tree.resetTreeCache()
 	state.tree.scroll = 0
 	state.visible = nil
 	if state.search != nil && state.search.String() != "" {
@@ -172,7 +146,7 @@ func closeWorkspace(state *model) bool {
 	state.workspaceSearch.open = false
 	state.workspaceSearch.rect = ui.Rect{}
 	state.workspaceSearch.resultsRect = ui.Rect{}
-	detachWorkspaceWatcher(state, previousRoot)
+	state.persistence.diskWatch.detachForRoot(previousRoot, state.session.Root, state.runtime.isDetachedWindow, state.runtime.detachedWindows, state)
 	state.syncDiskWatch()
 	state.syncBacklinks()
 	state.syncTags()
@@ -183,32 +157,10 @@ func closeWorkspace(state *model) bool {
 	return true
 }
 
-func openWorkspaceHeaderMenu(state *model, x, y float32, returnFocus gfx.ID) {
-	if state.session.Root == "" || modalBlockingFileContext(state) {
-		return
-	}
-	if focus := state.pendingCompositionFocus(); !focus.IsZero() {
-		state.focusRequest = focus
-		return
-	}
-	state.tree.selection = ""
-	dismissOtherPopoversForFileContext(state)
-	state.tree.itemMenu = fileContextMenuState{
-		open:        true,
-		kind:        fileContextWorkspaceRoot,
-		x:           x,
-		y:           y,
-		path:        state.session.Root,
-		isDir:       true,
-		returnFocus: returnFocus,
-	}
-	state.invalidator.Invalidate()
-}
-
-func paintSidebarWorkspaceHeader(state *model, canvas *gfx.Canvas, palette colors, bounds ui.Rect, headerY float32) {
+func (t *fileTreeController) paintWorkspaceHeader(state *model, canvas *gfx.Canvas, palette colors, bounds ui.Rect, headerY float32) {
 	local := state.local
 	root := workspaceHeaderLabel(state.session.Root)
-	menuOpen := state.tree.itemMenu.open && state.tree.itemMenu.kind == fileContextWorkspaceRoot
+	menuOpen := t.itemMenu.open && t.itemMenu.kind == fileContextWorkspaceRoot
 	rootBounds := ui.Rect{X: 8, Y: headerY, Width: max(28, bounds.Width-124), Height: 24}
 
 	textColor := palette.ink
@@ -249,7 +201,24 @@ func paintSidebarWorkspaceHeader(state *model, canvas *gfx.Canvas, palette color
 	hint := state.session.Root + " — " + local("点击返回上级、切换或关闭工作区", "Click to navigate, switch, or close workspace")
 	canvas.HitWithOptions(rootSelectID, rootBounds, root, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, Selected: menuOpen})
 	if canvas.Clicked(rootSelectID) {
-		openWorkspaceHeaderMenu(state, rootBounds.X, rootBounds.Y+rootBounds.Height+4, rootSelectID)
+		if state.session.Root != "" && !modalBlockingFileContext(state) {
+			if focus := state.pendingCompositionFocus(); !focus.IsZero() {
+				state.focusRequest = focus
+			} else {
+				t.selection = ""
+				dismissOtherPopoversForFileContext(state)
+				t.itemMenu = fileContextMenuState{
+					open:        true,
+					kind:        fileContextWorkspaceRoot,
+					x:           rootBounds.X,
+					y:           rootBounds.Y + rootBounds.Height + 4,
+					path:        state.session.Root,
+					isDir:       true,
+					returnFocus: rootSelectID,
+				}
+				state.invalidator.Invalidate()
+			}
+		}
 	}
 	closeRect := ui.Rect{X: bounds.Width - 114, Y: headerY, Width: 24, Height: 24}
 	showClose := canvas.Hovered() == rootSelectID || canvas.Hovered() == rootCloseID || canvas.FocusVisible() == rootSelectID || canvas.FocusVisible() == rootCloseID

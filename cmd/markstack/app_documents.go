@@ -431,7 +431,7 @@ func (state *model) refresh() {
 		return
 	}
 	state.session.Nodes = mergeLazyExpandedSubtrees(state, nodes)
-	state.tree.cacheValid = false
+	state.tree.invalidateTreeCache()
 	state.html.clearImages()
 	state.media.markdownPath = ""
 	state.media.markdownBlocks = nil

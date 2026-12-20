@@ -11,6 +11,7 @@ import (
 
 	"markstack/internal/session"
 	"markstack/internal/workspace"
+	"markstack/internal/workspace/treeindex"
 )
 
 type fileActionKind uint8
@@ -23,28 +24,17 @@ const (
 	fileActionTrashConfirm
 )
 
-func (state *model) selectedTreeNode() string {
-	path := state.tree.selection
-	if path == "" && state.session.Current() != nil {
-		path = state.session.Current().Path
-	}
-	if path == "" || state.session.Root == "" {
-		return ""
-	}
-	relative, err := filepath.Rel(state.session.Root, path)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return ""
-	}
-	return path
-}
-
 func (state *model) beginFileAction(action fileActionKind) {
 	state.chrome.fileMenuOpen = false
 	if state.session.Root == "" {
 		state.message = state.local("请先打开工作区", "Open a workspace folder first")
 		return
 	}
-	selected := state.selectedTreeNode()
+	currentPath := ""
+	if current := state.session.Current(); current != nil {
+		currentPath = current.Path
+	}
+	selected := treeindex.SelectedNode(state.tree.selection, currentPath, state.session.Root)
 	if action == fileActionRename || action == fileActionTrashConfirm {
 		if selected == "" {
 			state.message = state.local("请先选择文件或文件夹", "Select a file or folder first")
@@ -188,7 +178,7 @@ func (state *model) applyFileAction() {
 	}
 	if nodes, err := workspace.Scan(root); err == nil {
 		state.session.Nodes = mergeLazyExpandedSubtrees(state, nodes)
-		state.tree.cacheValid = false
+		state.tree.invalidateTreeCache()
 	}
 	state.tree.selection = resultPath
 	state.cancelFileAction()
@@ -244,7 +234,7 @@ func (state *fileTreeController) rebaseCollapsedNodes(oldPath, newPath string) {
 		}
 		state.lazyExpanded = lazy
 	}
-	state.cacheValid = false
+	state.invalidateTreeCache()
 }
 
 func (state *model) confirmTreeTrash() {
@@ -269,7 +259,7 @@ func (state *model) confirmTreeTrash() {
 			delete(state.tree.lazyExpanded, path)
 		}
 	}
-	state.tree.cacheValid = false
+	state.tree.invalidateTreeCache()
 	state.tree.trashResult = result
 	state.tree.selection = ""
 	state.cancelFileAction()

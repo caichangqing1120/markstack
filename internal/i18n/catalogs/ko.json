@@ -2459,5 +2459,14 @@
   "source_drawer.copied_draft": "소스 초안을 클립보드에 복사했습니다",
   "source_drawer.copy_draft": "초안 복사",
   "source_drawer.copy_draft_hint": "현재 소스 초안 복사",
-  "source_drawer.discard_hint": "적용되지 않은 블록 소스 초안 취소"
+  "source_drawer.discard_hint": "적용되지 않은 블록 소스 초안 취소",
+  "workspace_search.no_matches_skipped_mh": "일치하는 항목 없음(.mh 리치 HTML 파일 %d개 건너뜀)",
+  "workspace_search.replace_title": "작업 공간 바꾸기: %s → %s(%d건)",
+  "workspace_search.skipped_mh_suffix": ", .mh %d개 건너뜀",
+  "workspace_search.truncated_suffix": " (상한 도달로 일부 생략)",
+  "manuscript_binder.save_order": "순서 저장",
+  "manuscript_binder.exporting": "합본 원고를 내보내는 중…",
+  "doc_stats.net_words": "순수 단어 수",
+  "doc_stats.today_net": "오늘 순증",
+  "writing_goal.total_words": "전체 단어 수"
 }

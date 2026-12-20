@@ -2459,5 +2459,14 @@
   "source_drawer.copied_draft": "ソース下書きをクリップボードにコピーしました",
   "source_drawer.copy_draft": "下書きをコピー",
   "source_drawer.copy_draft_hint": "現在のソース下書きをコピー",
-  "source_drawer.discard_hint": "未適用のブロックソース変更を破棄"
+  "source_drawer.discard_hint": "未適用のブロックソース変更を破棄",
+  "workspace_search.no_matches_skipped_mh": "一致する結果はありません（.mh リッチ HTML ファイル %d 件をスキップしました）",
+  "workspace_search.replace_title": "ワークスペース置換：%s → %s（%d 件）",
+  "workspace_search.skipped_mh_suffix": "、.mh %d 件をスキップ",
+  "workspace_search.truncated_suffix": "（上限に達したため省略）",
+  "manuscript_binder.save_order": "順序を保存",
+  "manuscript_binder.exporting": "合本原稿をエクスポート中…",
+  "doc_stats.net_words": "正味語数",
+  "doc_stats.today_net": "本日の純増",
+  "writing_goal.total_words": "全体の総語数"
 }

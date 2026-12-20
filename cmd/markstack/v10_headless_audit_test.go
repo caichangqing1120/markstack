@@ -463,6 +463,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	panguPrefs.TypographyPanguSpace = true
 	state.changeSettings(panguPrefs)
 	state.runLocalTypographyLint()
+	assertV05LayoutClean(t, hs, driver, state, "before-typolint-pangu-accept")
 	prop, rev = state.aiCtrl().currentProposal()
 	if rev == nil || prop.Status != editproposal.StatusPending {
 		t.Fatalf("expected pending typography lint proposal with PanguSpacing=true, got %+v", prop)

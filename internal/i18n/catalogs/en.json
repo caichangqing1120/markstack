@@ -2459,5 +2459,14 @@
   "source_drawer.copied_draft": "Copied source draft to clipboard",
   "source_drawer.copy_draft": "Copy Draft",
   "source_drawer.copy_draft_hint": "Copy current source draft",
-  "source_drawer.discard_hint": "Discard unapplied block source draft"
+  "source_drawer.discard_hint": "Discard unapplied block source draft",
+  "workspace_search.no_matches_skipped_mh": "No matches (skipped %d .mh rich HTML files)",
+  "workspace_search.replace_title": "Workspace Replace: %s → %s (%d matches)",
+  "workspace_search.skipped_mh_suffix": ", skipped %d .mh",
+  "workspace_search.truncated_suffix": " (truncated at limit)",
+  "manuscript_binder.save_order": "Save Order",
+  "manuscript_binder.exporting": "Exporting compiled manuscript…",
+  "doc_stats.net_words": "Net words",
+  "doc_stats.today_net": "Today's net",
+  "writing_goal.total_words": "Total words"
 }

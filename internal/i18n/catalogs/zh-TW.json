@@ -2459,5 +2459,14 @@
   "source_drawer.copied_draft": "已複製原始碼草稿至剪貼簿",
   "source_drawer.copy_draft": "複製草稿",
   "source_drawer.copy_draft_hint": "複製目前原始碼草稿",
-  "source_drawer.discard_hint": "放棄未套用的局部原始碼修改"
+  "source_drawer.discard_hint": "放棄未套用的局部原始碼修改",
+  "workspace_search.no_matches_skipped_mh": "無符合結果（已略過 %d 個 .mh 富文本文件）",
+  "workspace_search.replace_title": "工作區取代：%s → %s（%d 處）",
+  "workspace_search.skipped_mh_suffix": "，已略過 %d 個 .mh",
+  "workspace_search.truncated_suffix": "（已達上限截斷）",
+  "manuscript_binder.save_order": "儲存編排",
+  "manuscript_binder.exporting": "正在匯出多章合訂檔案…",
+  "doc_stats.net_words": "淨字數",
+  "doc_stats.today_net": "今日淨增",
+  "writing_goal.total_words": "全篇總字數"
 }

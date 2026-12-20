@@ -535,4 +535,72 @@ func TestPlanWorkspaceReplaceBoundedScanAndMidScanCancellation(t *testing.T) {
 	if clampedLit.TotalMatches != MaxAllowedReplaceMatches || !clampedLit.Truncated {
 		t.Fatalf("excessive literal MaxMatches not clamped: total=%d truncated=%v want=%d/true", clampedLit.TotalMatches, clampedLit.Truncated, MaxAllowedReplaceMatches)
 	}
+
+	// 8. Anchored regexes (^EARLY_HIT|x+Z and \AEARLY_HIT|x+Z) cancel mid-engine AFTER
+	//    matching byte 0 when scanning a large single-line tail of repeated 'x'.
+	anchorRoot := t.TempDir()
+	anchorBody := "EARLY_HIT " + strings.Repeat("x", 512<<10)
+	if err := os.WriteFile(filepath.Join(anchorRoot, "anchored.md"), []byte(anchorBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		query string
+	}{
+		{name: "line-anchor-mid-engine-cancel", query: `^EARLY_HIT|x+Z`},
+		{name: "doc-start-anchor-mid-engine-cancel", query: `\AEARLY_HIT|x+Z`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cctx := newCountdownCancelContext(15)
+			if _, err := PlanWorkspaceReplace(cctx, anchorRoot, ReplaceOptions{
+				Query:       tc.query,
+				Replacement: "DONE",
+				Regex:       true,
+			}); !errors.Is(err, context.Canceled) {
+				t.Fatalf("%s: expected context.Canceled mid-engine, got %v (errCalls=%d)", tc.name, err, cctx.errCalls.Load())
+			}
+			if calls := cctx.errCalls.Load(); calls < 15 || calls > 25 {
+				t.Fatalf("%s: expected prompt cancellation inside ctxRuneReader near threshold 15, got errCalls=%d", tc.name, calls)
+			}
+		})
+	}
+
+	// 9. Exact semantics for \b, \B, ^, $, \A, \z, (?-m)$, and named captures ${name} after pos > 0.
+	semCases := []struct {
+		name        string
+		query       string
+		replacement string
+		input       string
+		want        string
+	}{
+		{name: "word-boundary", query: `\bfoo\b`, replacement: "BAR", input: "foobar foo _foo foo_ foo\nfoo", want: "foobar BAR _foo foo_ BAR\nBAR"},
+		{name: "non-word-boundary", query: `\Bfoo\B`, replacement: "X", input: "afoob foo xfooy", want: "aXb foo xXy"},
+		{name: "doc-start-A-only-once", query: `\Afoo`, replacement: "TOP", input: "foo\nfoo\nfoo", want: "TOP\nfoo\nfoo"},
+		{name: "doc-start-A-with-alt", query: `\Afoo|bar`, replacement: "[$0]", input: "foo\nfoo bar\nbar", want: "[foo]\nfoo [bar]\n[bar]"},
+		{name: "anchored-named-capture", query: `^# (?P<title>.+)$`, replacement: "## ${title}", input: "# 第一章\r\n正文\r\n# 第二章\r\n", want: "## 第一章\r\n正文\r\n## 第二章\r\n"},
+		{name: "multiline-anchored-capture", query: `(?s)^BEGIN (?P<id>\d+)\n(?P<body>.*?)\nEND$`, replacement: "[${id}:${body}]", input: "BEGIN 1\r\na\r\nb\r\nEND\r\nBEGIN 2\r\nc\r\nEND\r\n", want: "[1:a\r\nb]\r\n[2:c]\r\n"},
+	}
+	for _, tc := range semCases {
+		t.Run(tc.name, func(t *testing.T) {
+			sroot := t.TempDir()
+			if err := os.WriteFile(filepath.Join(sroot, "sem.md"), []byte(tc.input), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := PlanWorkspaceReplace(context.Background(), sroot, ReplaceOptions{
+				Query:       tc.query,
+				Replacement: tc.replacement,
+				Regex:       true,
+			})
+			if err != nil {
+				t.Fatalf("%s err=%v", tc.name, err)
+			}
+			if len(plan.Files) != 1 || plan.Files[0].Proposed != tc.want {
+				got := ""
+				if len(plan.Files) == 1 {
+					got = plan.Files[0].Proposed
+				}
+				t.Fatalf("%s mismatch:\ngot:  %q\nwant: %q", tc.name, got, tc.want)
+			}
+		})
+	}
 }

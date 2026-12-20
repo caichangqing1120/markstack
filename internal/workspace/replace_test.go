@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 )
@@ -331,5 +332,157 @@ func TestPlanWorkspaceReplaceMultilineRegexCRLFAndZeroWidth(t *testing.T) {
 	starOut := starPlan.Files[0].Proposed
 	if !utf8.ValidString(starOut) || strings.Contains(starOut, "\r|") || !strings.Contains(starOut, "|中|文|a|\r\n|第|二|行|\r\n") {
 		t.Fatalf("CRLF z* produced invalid UTF-8 or split CRLF: %q", starOut)
+	}
+}
+
+func TestPlanWorkspaceReplaceDocumentEndEOFAnchors(t *testing.T) {
+	cases := []struct {
+		name  string
+		query string
+		input string
+		want  string
+	}{
+		{name: "non-multiline-dollar-crlf-trailing", query: `(?-m)$`, input: "甲\r\n", want: "甲\r\n!"},
+		{name: "non-multiline-dollar-lf-trailing", query: `(?-m)$`, input: "甲\n", want: "甲\n!"},
+		{name: "non-multiline-dollar-no-trailing", query: `(?-m)$`, input: "甲", want: "甲!"},
+		{name: "non-multiline-dollar-multiline-crlf", query: `(?-m)$`, input: "甲\r\n乙\r\n", want: "甲\r\n乙\r\n!"},
+		{name: "backslash-z-crlf-trailing", query: `\z`, input: "甲\r\n", want: "甲\r\n!"},
+		{name: "backslash-z-lf-trailing", query: `\z`, input: "甲\n", want: "甲\n!"},
+		{name: "backslash-z-no-trailing", query: `\z`, input: "甲", want: "甲!"},
+		{name: "backslash-z-empty", query: `\z`, input: "", want: "!"},
+		{name: "multiline-dollar-crlf-trailing", query: `$`, input: "甲\r\n乙\r\n", want: "甲!\r\n乙!\r\n"},
+		{name: "multiline-caret-or-z-crlf", query: `(?m)^|\z`, input: "甲\r\n", want: "!甲\r\n!"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			docPath := filepath.Join(root, "doc.md")
+			if err := os.WriteFile(docPath, []byte(tc.input), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := PlanWorkspaceReplace(context.Background(), root, ReplaceOptions{
+				Query:       tc.query,
+				Replacement: "!",
+				Regex:       true,
+			})
+			if err != nil {
+				t.Fatalf("PlanWorkspaceReplace(%q) err=%v", tc.query, err)
+			}
+			if len(plan.Files) != 1 {
+				t.Fatalf("PlanWorkspaceReplace(%q) files=%d want 1", tc.query, len(plan.Files))
+			}
+			if got := plan.Files[0].Proposed; got != tc.want {
+				t.Fatalf("PlanWorkspaceReplace(%q) on %q:\ngot:  %q\nwant: %q", tc.query, tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+type countdownCancelContext struct {
+	context.Context
+	done       chan struct{}
+	cancelAt   int32
+	errCalls   atomic.Int32
+	closedOnce atomic.Bool
+}
+
+func newCountdownCancelContext(cancelAt int32) *countdownCancelContext {
+	return &countdownCancelContext{
+		Context:  context.Background(),
+		done:     make(chan struct{}),
+		cancelAt: cancelAt,
+	}
+}
+
+func (c *countdownCancelContext) Done() <-chan struct{} {
+	return c.done
+}
+
+func (c *countdownCancelContext) Err() error {
+	if c.errCalls.Add(1) >= c.cancelAt {
+		if c.closedOnce.CompareAndSwap(false, true) {
+			close(c.done)
+		}
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPlanWorkspaceReplaceBoundedScanAndMidScanCancellation(t *testing.T) {
+	// 1. Huge dense zero-width matches with small MaxMatches stays bounded and fast.
+	root := t.TempDir()
+	largeText := strings.Repeat("ab\n", 400000) // ~1.2 MiB
+	if err := os.WriteFile(filepath.Join(root, "large.md"), []byte(largeText), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bounded, err := PlanWorkspaceReplace(context.Background(), root, ReplaceOptions{
+		Query:       "z*",
+		Replacement: "|",
+		Regex:       true,
+		MaxMatches:  5,
+	})
+	if err != nil {
+		t.Fatalf("bounded z* replace err=%v", err)
+	}
+	if len(bounded.Files) != 1 || bounded.TotalMatches != 5 || !bounded.Truncated {
+		t.Fatalf("bounded z* summary mismatch: files=%d total=%d truncated=%v", len(bounded.Files), bounded.TotalMatches, bounded.Truncated)
+	}
+	if len(bounded.Files[0].Patches) != 5 {
+		t.Fatalf("bounded z* patch count = %d, want 5", len(bounded.Files[0].Patches))
+	}
+
+	// 2. Literal case-sensitive dense matches with small MaxMatches stays bounded.
+	litBounded, err := PlanWorkspaceReplace(context.Background(), root, ReplaceOptions{
+		Query:         "ab",
+		Replacement:   "cd",
+		CaseSensitive: true,
+		Regex:         false,
+		MaxMatches:    7,
+	})
+	if err != nil {
+		t.Fatalf("bounded literal replace err=%v", err)
+	}
+	if len(litBounded.Files) != 1 || litBounded.TotalMatches != 7 || !litBounded.Truncated {
+		t.Fatalf("bounded literal summary mismatch: files=%d total=%d truncated=%v", len(litBounded.Files), litBounded.TotalMatches, litBounded.Truncated)
+	}
+
+	// 3. Mid-match cancellation during regex matching (active when entering, cancels in loop).
+	midMatchRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(midMatchRoot, "dense.md"), []byte(strings.Repeat("x", 4096)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	midCtx := newCountdownCancelContext(8)
+	if _, err := PlanWorkspaceReplace(midCtx, midMatchRoot, ReplaceOptions{
+		Query:       "x",
+		Replacement: "y",
+		Regex:       true,
+		MaxMatches:  4000,
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled during mid-match regex scan, got %v (errCalls=%d)", err, midCtx.errCalls.Load())
+	}
+
+	// 4. Mid-scan cancellation during 0-match regex scan (ctxRuneReader aborts cleanly).
+	zeroRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(zeroRoot, "nomatch.md"), []byte(strings.Repeat("hello world\n", 15000)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	zeroRegexCtx := newCountdownCancelContext(12)
+	if _, err := PlanWorkspaceReplace(zeroRegexCtx, zeroRoot, ReplaceOptions{
+		Query:       "NEVER_MATCHES_ANYTHING",
+		Replacement: "y",
+		Regex:       true,
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled during 0-match regex scan, got %v (errCalls=%d)", err, zeroRegexCtx.errCalls.Load())
+	}
+
+	// 5. Mid-scan cancellation during 0-match case-sensitive literal scan.
+	zeroLitCtx := newCountdownCancelContext(6)
+	if _, err := PlanWorkspaceReplace(zeroLitCtx, zeroRoot, ReplaceOptions{
+		Query:         "NEVER_MATCHES_ANYTHING",
+		Replacement:   "y",
+		CaseSensitive: true,
+		Regex:         false,
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled during 0-match literal scan, got %v (errCalls=%d)", err, zeroLitCtx.errCalls.Load())
 	}
 }

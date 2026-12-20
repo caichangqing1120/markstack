@@ -382,3 +382,73 @@ func TestManuscriptBinderSaveOrderAbortsWhenLocalHistoryFails(t *testing.T) {
 		t.Fatalf("expected BeforeRestore snapshot after healthy save, got %+v", snaps)
 	}
 }
+
+func TestManuscriptBinderSaveOrderAbortsWhenSnapshotDirEmptyForBothManifests(t *testing.T) {
+	for _, manifestName := range []string{"SUMMARY.md", "_binder.md"} {
+		t.Run(manifestName, func(t *testing.T) {
+			root := t.TempDir()
+			chDir := filepath.Join(root, "chapters")
+			if err := os.MkdirAll(chDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(chDir, "01-intro.md"), []byte("# 引言\n\n第一章。\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(chDir, "02-arch.md"), []byte("# 架构\n\n第二章。\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			original := "# Existing Binder\n\n- [引言](chapters/01-intro.md)\n- [架构](chapters/02-arch.md)\n"
+			manifestPath := filepath.Join(root, manifestName)
+			if err := os.WriteFile(manifestPath, []byte(original), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			s, d := testDriver(t)
+			defer s.shutdownBackground()
+			if err := d.Resize(1280, 860); err != nil {
+				t.Fatal(err)
+			}
+			s.session.Root = root
+			// Explicitly clear snapshots.Dir to simulate unavailable local history store.
+			s.persistence.snapshots = session.SnapshotStore{Dir: ""}
+			s.openManuscriptBinderModal()
+			if err := d.Pump(); err != nil {
+				t.Fatal(err)
+			}
+
+			mb := &s.panels.manuscriptBinder
+			if mb.manifestFile != manifestName {
+				t.Fatalf("manifestFile = %q, want %q", mb.manifestFile, manifestName)
+			}
+			clickID(t, d, manuscriptBinderDownIDs.At(0))
+			if mb.chapters[0].RelSlash != "chapters/02-arch.md" {
+				t.Fatalf("unexpected reordered first chapter: %+v", mb.chapters)
+			}
+
+			err := mb.saveOrder(s)
+			if err == nil {
+				t.Fatalf("expected saveOrder to fail for %s when snapshots.Dir is empty", manifestName)
+			}
+			if mb.status == "" || s.message == "" {
+				t.Fatalf("expected UI failure status/message for %s, status=%q message=%q", manifestName, mb.status, s.message)
+			}
+			after, readErr := os.ReadFile(manifestPath)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if string(after) != original {
+				t.Fatalf("%s was overwritten while snapshots.Dir was empty:\ngot:\n%s\nwant:\n%s", manifestName, after, original)
+			}
+
+			// Clicking Save Order button must also preserve existing manifest bytes verbatim.
+			clickID(t, d, manuscriptBinderSaveOrderID)
+			afterClick, readErr := os.ReadFile(manifestPath)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if string(afterClick) != original {
+				t.Fatalf("%s was overwritten after UI click while snapshots.Dir was empty:\ngot:\n%s", manifestName, afterClick)
+			}
+		})
+	}
+}

@@ -315,18 +315,18 @@ func (mb *manuscriptBinderState) saveOrder(state *model) error {
 		if rootHandle, openErr := os.OpenRoot(canonicalRoot); openErr == nil {
 			var backupErr error
 			if info, statErr := rootHandle.Lstat(manifestFile); statErr == nil && info.Mode()&os.ModeSymlink == 0 && info.Mode().IsRegular() {
-				if state.persistence.snapshots.Dir != "" {
-					prevBytes, readErr := rootHandle.ReadFile(manifestFile)
-					if readErr != nil {
-						backupErr = fmt.Errorf("read %s for local history: %w", manifestFile, readErr)
-					} else if len(prevBytes) > 0 {
-						if _, snapErr := state.persistence.snapshots.RecordWithReason(
-							filepath.Join(state.session.Root, manifestFile),
-							prevBytes,
-							session.SnapshotReasonBeforeRestore,
-						); snapErr != nil {
-							backupErr = fmt.Errorf("record local history for %s: %w", manifestFile, snapErr)
-						}
+				prevBytes, readErr := rootHandle.ReadFile(manifestFile)
+				if readErr != nil {
+					backupErr = fmt.Errorf("read %s for local history: %w", manifestFile, readErr)
+				} else if len(prevBytes) > 0 {
+					if state.persistence.snapshots.Dir == "" {
+						backupErr = fmt.Errorf("local history unavailable for %s", manifestFile)
+					} else if _, snapErr := state.persistence.snapshots.RecordWithReason(
+						filepath.Join(state.session.Root, manifestFile),
+						prevBytes,
+						session.SnapshotReasonBeforeRestore,
+					); snapErr != nil {
+						backupErr = fmt.Errorf("record local history for %s: %w", manifestFile, snapErr)
 					}
 				}
 			} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {

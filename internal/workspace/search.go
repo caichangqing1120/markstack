@@ -16,28 +16,37 @@ import (
 	"markstack/internal/richedit"
 )
 
+type OpenBufferSnapshot struct {
+	Text        string
+	Fingerprint [sha256.Size]byte
+}
+
 type SearchOptions struct {
 	Query         string
 	CaseSensitive bool
 	Regex         bool
 	MarkdownOnly  bool
 	MaxResults    int
+	OpenBuffers   map[string]OpenBufferSnapshot
 }
 
 type SearchHit struct {
-	Path        string
-	Relative    string
-	FileName    bool
-	Line        int
-	Column      int
-	Preview     string
-	ByteOffset  int
-	MatchBytes  int
-	Rich        bool
-	RichBlock   int
-	RichStart   int
-	RichEnd     int
-	Fingerprint [sha256.Size]byte
+	Path         string
+	Relative     string
+	FileName     bool
+	Line         int
+	Column       int
+	Preview      string
+	PreviewStart int
+	PreviewEnd   int
+	ByteOffset   int
+	MatchBytes   int
+	Rich         bool
+	RichBlock    int
+	RichStart    int
+	RichEnd      int
+	FromBuffer   bool
+	Fingerprint  [sha256.Size]byte
 }
 
 type SearchSummary struct {
@@ -107,6 +116,7 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 	if limit <= 0 {
 		limit = 500
 	}
+	openBuffers := normalizeOpenBuffers(options.OpenBuffers)
 	offer := func(hit SearchHit) error {
 		if summary.Emitted >= limit {
 			summary.Truncated = true
@@ -149,18 +159,40 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 			}
 			return err
 		}
-		if !info.Mode().IsRegular() || info.Size() > MaxDocumentSize {
+		if !info.Mode().IsRegular() {
 			return nil
 		}
-		raw, err := rootHandle.ReadFile(relative)
-		if err != nil {
-			return err
+		var (
+			raw          []byte
+			content      []byte
+			fromBuffer   bool
+			presetFinger [sha256.Size]byte
+			hasPreset    bool
+		)
+		if buf, ok := openBuffers[path]; ok {
+			if len(buf.Text) > MaxDocumentSize {
+				return nil
+			}
+			fromBuffer = true
+			content = []byte(buf.Text)
+			if buf.Fingerprint != ([sha256.Size]byte{}) {
+				presetFinger = buf.Fingerprint
+				hasPreset = true
+			}
+		} else {
+			if info.Size() > MaxDocumentSize {
+				return nil
+			}
+			raw, err = rootHandle.ReadFile(relative)
+			if err != nil {
+				return err
+			}
+			decoded, decodeErr := DecodeText(raw)
+			if decodeErr != nil {
+				return nil
+			}
+			content = []byte(decoded.Text)
 		}
-		decoded, decodeErr := DecodeText(raw)
-		if decodeErr != nil {
-			return nil
-		}
-		content := []byte(decoded.Text)
 		if structured.HasFilters() && !MatchesMetadataFilters(relative, name, content, structured) {
 			return nil
 		}
@@ -169,7 +201,14 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 		hasFingerprint := false
 		fileFingerprint := func() [sha256.Size]byte {
 			if !hasFingerprint {
-				fingerprint = searchSHA256(raw)
+				switch {
+				case hasPreset:
+					fingerprint = presetFinger
+				case fromBuffer:
+					fingerprint = searchSHA256(content)
+				default:
+					fingerprint = searchSHA256(raw)
+				}
 				hasFingerprint = true
 			}
 			return fingerprint
@@ -183,12 +222,13 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 				Line:        1,
 				Column:      1,
 				Preview:     firstNonEmptyPreview(content),
+				FromBuffer:  fromBuffer,
 				Fingerprint: fileFingerprint(),
 				Rich:        rich,
 			})
 		}
 		if found := matcher.FindStringIndex(name); found != nil {
-			if err := offer(SearchHit{Path: path, Relative: relative, FileName: true, Column: utf8.RuneCountInString(name[:found[0]]) + 1, Fingerprint: fileFingerprint(), Rich: rich}); err != nil {
+			if err := offer(SearchHit{Path: path, Relative: relative, FileName: true, Column: utf8.RuneCountInString(name[:found[0]]) + 1, FromBuffer: fromBuffer, Fingerprint: fileFingerprint(), Rich: rich}); err != nil {
 				return err
 			}
 		}
@@ -207,10 +247,12 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 						break
 					}
 					start, end := cursor+found[0], cursor+found[1]
+					preview, previewStart, previewEnd := searchPreviewWithRange([]byte(block.Visible), start, end)
 					hit := SearchHit{
 						Path: path, Relative: relative, Rich: true, RichBlock: blockIndex, RichStart: start, RichEnd: end,
 						Line: bytes.Count(content[:block.Start], []byte{'\n'}) + 1, Column: utf8.RuneCountInString(block.Visible[:start]) + 1,
-						Preview: searchPreview([]byte(block.Visible), start), ByteOffset: block.Start, Fingerprint: fileFingerprint(),
+						Preview: preview, PreviewStart: previewStart, PreviewEnd: previewEnd,
+						ByteOffset: block.Start, FromBuffer: fromBuffer, Fingerprint: fileFingerprint(),
 					}
 					if err := offer(hit); err != nil {
 						return err
@@ -257,10 +299,13 @@ func Search(ctx context.Context, root string, options SearchOptions, emit func(S
 				found = matcher.FindIndex(line)
 			}
 			if found != nil {
+				preview, previewStart, previewEnd := searchPreviewWithRange(line, found[0], found[1])
 				hit := SearchHit{
 					Path: path, Relative: relative, Line: lineNumber,
 					Column:  utf8.RuneCount(line[:found[0]]) + 1,
-					Preview: searchPreview(line, found[0]), ByteOffset: offset + found[0], MatchBytes: found[1] - found[0], Fingerprint: fileFingerprint(),
+					Preview: preview, PreviewStart: previewStart, PreviewEnd: previewEnd,
+					ByteOffset: offset + found[0], MatchBytes: found[1] - found[0],
+					FromBuffer: fromBuffer, Fingerprint: fileFingerprint(),
 				}
 				if longCancelableLine {
 					if err := ctx.Err(); err != nil {
@@ -285,20 +330,114 @@ func excludedSearchDir(name string) bool {
 	return ShouldSkipDir(name)
 }
 
+func normalizeOpenBuffers(buffers map[string]OpenBufferSnapshot) map[string]OpenBufferSnapshot {
+	if len(buffers) == 0 {
+		return nil
+	}
+	normalized := make(map[string]OpenBufferSnapshot, len(buffers)*2)
+	for path, snapshot := range buffers {
+		if path == "" {
+			continue
+		}
+		cleaned := filepath.Clean(path)
+		normalized[cleaned] = snapshot
+		if abs, err := filepath.Abs(cleaned); err == nil {
+			normalized[abs] = snapshot
+			if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+				normalized[resolved] = snapshot
+			}
+		}
+	}
+	return normalized
+}
+
 func searchPreview(line []byte, match int) string {
-	if utf8.RuneCount(line) <= 160 {
-		return string(line)
-	}
-	runes := []rune(string(line))
-	position := utf8.RuneCount(line[:match])
-	start := max(0, position-40)
-	end := min(len(runes), start+160)
-	preview := string(runes[start:end])
-	if start > 0 {
-		preview = "…" + preview
-	}
-	if end < len(runes) {
-		preview += "…"
-	}
+	preview, _, _ := searchPreviewWithRange(line, match, match)
 	return preview
+}
+
+func clampUTF8Boundary(line []byte, offset int, roundUp bool) int {
+	if offset <= 0 {
+		return 0
+	}
+	if offset >= len(line) {
+		return len(line)
+	}
+	if roundUp {
+		for offset < len(line) && !utf8.RuneStart(line[offset]) {
+			offset++
+		}
+		return offset
+	}
+	for offset > 0 && !utf8.RuneStart(line[offset]) {
+		offset--
+	}
+	return offset
+}
+
+func searchPreviewWithRange(line []byte, matchStart, matchEnd int) (string, int, int) {
+	matchStart = clampUTF8Boundary(line, matchStart, false)
+	matchEnd = clampUTF8Boundary(line, max(matchStart, matchEnd), true)
+	const maxPreviewRunes = 160
+	totalRunes := utf8.RuneCount(line)
+	if totalRunes <= maxPreviewRunes {
+		return string(line), matchStart, matchEnd
+	}
+	runeOffsets := make([]int, totalRunes+1)
+	matchStartRune, matchEndRune := 0, 0
+	runeIndex := 0
+	for bytePos := 0; bytePos < len(line); {
+		runeOffsets[runeIndex] = bytePos
+		if bytePos == matchStart {
+			matchStartRune = runeIndex
+		}
+		if bytePos == matchEnd {
+			matchEndRune = runeIndex
+		}
+		_, size := utf8.DecodeRune(line[bytePos:])
+		if size <= 0 {
+			size = 1
+		}
+		bytePos += size
+		runeIndex++
+	}
+	runeOffsets[totalRunes] = len(line)
+	if matchStart >= len(line) {
+		matchStartRune = totalRunes
+	}
+	if matchEnd >= len(line) {
+		matchEndRune = totalRunes
+	}
+	if matchEndRune < matchStartRune {
+		matchEndRune = matchStartRune
+	}
+	matchLenRunes := matchEndRune - matchStartRune
+	lead := 40
+	if matchLenRunes > maxPreviewRunes-lead {
+		if matchLenRunes < maxPreviewRunes {
+			lead = (maxPreviewRunes - matchLenRunes) / 2
+		} else {
+			lead = 0
+		}
+	}
+	start := max(0, matchStartRune-lead)
+	end := min(totalRunes, start+maxPreviewRunes)
+	if end-start < maxPreviewRunes && start > 0 {
+		start = max(0, end-maxPreviewRunes)
+	}
+	segStart := runeOffsets[start]
+	segEnd := runeOffsets[end]
+	var b strings.Builder
+	prefixBytes := 0
+	if start > 0 {
+		b.WriteString("…")
+		prefixBytes = len("…")
+	}
+	b.Write(line[segStart:segEnd])
+	if end < totalRunes {
+		b.WriteString("…")
+	}
+	clampedStart := min(max(matchStart, segStart), segEnd)
+	clampedEnd := min(max(matchEnd, clampedStart), segEnd)
+	return b.String(), prefixBytes + (clampedStart - segStart), prefixBytes + (clampedEnd - segStart)
 }

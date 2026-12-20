@@ -37,7 +37,8 @@ func TestSearchStreamsUnicodeBOMAndCRLFOffsets(t *testing.T) {
 	}
 	want := SearchHit{
 		Path: filepath.Join(canonicalRoot, "notes", "sample.md"), Relative: filepath.Join("notes", "sample.md"), Line: 2, Column: 4,
-		Preview: "第二 目标", ByteOffset: len("# 开头\r\n第二 "), MatchBytes: len("目标"), Fingerprint: sha256.Sum256(raw),
+		Preview: "第二 目标", PreviewStart: len("第二 "), PreviewEnd: len("第二 目标"),
+		ByteOffset: len("# 开头\r\n第二 "), MatchBytes: len("目标"), Fingerprint: sha256.Sum256(raw),
 	}
 	if hits[0] != want {
 		t.Fatalf("search hit=%+v, want=%+v", hits[0], want)
@@ -397,5 +398,93 @@ func TestSearchReportsDuplicateTextAtEachBOMCRLFPosition(t *testing.T) {
 	}
 	if hits[0].ByteOffset == hits[1].ByteOffset || hits[0].Preview == hits[1].Preview {
 		t.Fatalf("duplicate positions collapsed: %+v", hits)
+	}
+}
+
+func TestH43SearchOpenBuffersAndPreviewRanges(t *testing.T) {
+	root := t.TempDir()
+	dirtyPath := filepath.Join(root, "dirty.md")
+	diskPath := filepath.Join(root, "disk.md")
+	longPath := filepath.Join(root, "long.md")
+	richPath := filepath.Join(root, "rich.mh")
+
+	if err := os.WriteFile(dirtyPath, []byte("磁盘旧内容\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(diskPath, []byte("disk 内存独有词 line\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	longLine := strings.Repeat("甲", 110) + "内存独有词" + strings.Repeat("乙", 160)
+	if err := os.WriteFile(longPath, []byte(longLine+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(richPath, []byte("<p>旧富文本</p>\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	dirtyText := "首行\n前缀 内存独有词 后缀\n"
+	dirtyFP := sha256.Sum256([]byte(dirtyText))
+	richText := "<p>内存独有词 富文本草稿</p>\n"
+	richFP := sha256.Sum256([]byte(richText))
+
+	var hits []SearchHit
+	_, err := Search(context.Background(), root, SearchOptions{
+		Query: "内存独有词",
+		OpenBuffers: map[string]OpenBufferSnapshot{
+			dirtyPath: {Text: dirtyText, Fingerprint: dirtyFP},
+			richPath:  {Text: richText, Fingerprint: richFP},
+		},
+	}, func(hit SearchHit) bool {
+		hits = append(hits, hit)
+		return true
+	})
+	if err != nil {
+		t.Fatalf("Search err=%v", err)
+	}
+	byRel := make(map[string]SearchHit, len(hits))
+	for _, h := range hits {
+		byRel[h.Relative] = h
+	}
+	if len(byRel) != 4 {
+		t.Fatalf("expected 4 matching files, got %+v", hits)
+	}
+
+	dh := byRel["dirty.md"]
+	if !dh.FromBuffer || dh.Fingerprint != dirtyFP || dh.Line != 2 || dh.Preview[dh.PreviewStart:dh.PreviewEnd] != "内存独有词" {
+		t.Fatalf("dirty hit mismatch: %+v", dh)
+	}
+	if dirtyText[dh.ByteOffset:dh.ByteOffset+dh.MatchBytes] != "内存独有词" {
+		t.Fatalf("dirty hit byte offset mismatch: %+v", dh)
+	}
+	if raw, err := os.ReadFile(dirtyPath); err != nil || string(raw) != "磁盘旧内容\n" {
+		t.Fatalf("search mutated dirty disk file: %q %v", raw, err)
+	}
+
+	kh := byRel["disk.md"]
+	if kh.FromBuffer || kh.Preview[kh.PreviewStart:kh.PreviewEnd] != "内存独有词" {
+		t.Fatalf("disk hit mismatch: %+v", kh)
+	}
+
+	lh := byRel["long.md"]
+	if lh.FromBuffer || !strings.HasPrefix(lh.Preview, "…") || !strings.HasSuffix(lh.Preview, "…") {
+		t.Fatalf("long hit expected ellipsis truncation: %+v", lh)
+	}
+	if lh.Preview[lh.PreviewStart:lh.PreviewEnd] != "内存独有词" {
+		t.Fatalf("long hit preview slice=%q want=%q (%+v)", lh.Preview[lh.PreviewStart:lh.PreviewEnd], "内存独有词", lh)
+	}
+
+	rh := byRel["rich.mh"]
+	if !rh.FromBuffer || !rh.Rich || rh.Fingerprint != richFP || rh.Preview[rh.PreviewStart:rh.PreviewEnd] != "内存独有词" {
+		t.Fatalf("rich open buffer hit mismatch: %+v", rh)
+	}
+
+	// Ensure a long match (>80 runes) on a >160-rune line is not swallowed by truncation.
+	longMatch := strings.Repeat("字", 100)
+	longMatchLine := []byte(strings.Repeat("前", 90) + longMatch + strings.Repeat("后", 90))
+	mStart := len(strings.Repeat("前", 90))
+	mEnd := mStart + len(longMatch)
+	preview, pStart, pEnd := searchPreviewWithRange(longMatchLine, mStart, mEnd)
+	if preview[pStart:pEnd] != longMatch {
+		t.Fatalf("long match swallowed: got len=%d want len=%d", pEnd-pStart, len(longMatch))
 	}
 }

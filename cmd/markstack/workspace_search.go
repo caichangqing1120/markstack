@@ -4,14 +4,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -24,33 +27,186 @@ type workspaceSearchEvent struct {
 }
 
 type workspaceSearchState struct {
-	worker        func(context.Context, string, workspace.SearchOptions, func(workspace.SearchHit) bool) (workspace.SearchSummary, error)
-	events        chan workspaceSearchEvent
-	cancel        context.CancelFunc
-	generation    uint64
-	results       []workspace.SearchHit
-	query         workspace.SearchOptions
-	searching     bool
-	truncated     bool
-	error         string
-	open          bool
-	queryEditor   *text.Editor
-	input         app.TextInput
-	rect          ui.Rect
-	scroll        float32
-	resultsHeight float32
-	resultsRect   ui.Rect
+	worker           func(context.Context, string, workspace.SearchOptions, func(workspace.SearchHit) bool) (workspace.SearchSummary, error)
+	events           chan workspaceSearchEvent
+	cancel           context.CancelFunc
+	generation       uint64
+	results          []workspace.SearchHit
+	query            workspace.SearchOptions
+	searching        bool
+	truncated        bool
+	error            string
+	open             bool
+	queryEditor      *text.Editor
+	savedQueryEditor *text.Editor
+	replaceEditor    *text.Editor
+	replaceOpen      bool
+	editingReplace   bool
+	input            app.TextInput
+	rect             ui.Rect
+	scroll           float32
+	resultsHeight    float32
+	resultsRect      ui.Rect
+}
+
+func (search *workspaceSearchState) ensureReplaceEditor() *text.Editor {
+	if search.editingReplace {
+		if search.queryEditor == nil {
+			search.queryEditor = text.NewEditor("")
+		}
+		return search.queryEditor
+	}
+	if search.replaceEditor == nil {
+		search.replaceEditor = text.NewEditor("")
+	}
+	return search.replaceEditor
+}
+
+func (search *workspaceSearchState) currentQueryText() string {
+	if search.editingReplace {
+		if search.savedQueryEditor != nil {
+			return search.savedQueryEditor.String()
+		}
+		return ""
+	}
+	if search.queryEditor != nil {
+		return search.queryEditor.String()
+	}
+	return ""
+}
+
+func (search *workspaceSearchState) currentReplaceText() string {
+	if search.editingReplace {
+		if search.queryEditor != nil {
+			return search.queryEditor.String()
+		}
+		return ""
+	}
+	if search.replaceEditor != nil {
+		return search.replaceEditor.String()
+	}
+	return ""
+}
+
+func (search *workspaceSearchState) setEditingReplace(active bool) {
+	if active == search.editingReplace {
+		return
+	}
+	if active {
+		if search.replaceEditor == nil {
+			search.replaceEditor = text.NewEditor("")
+		}
+		search.savedQueryEditor = search.queryEditor
+		search.queryEditor = search.replaceEditor
+		search.editingReplace = true
+		return
+	}
+	search.replaceEditor = search.queryEditor
+	if search.savedQueryEditor == nil {
+		search.savedQueryEditor = text.NewEditor("")
+	}
+	search.queryEditor = search.savedQueryEditor
+	search.savedQueryEditor = nil
+	search.editingReplace = false
+}
+
+func collectWorkspaceOpenBuffers(tabs []*session.Document) map[string]workspace.OpenBufferSnapshot {
+	var buffers map[string]workspace.OpenBufferSnapshot
+	for _, tab := range tabs {
+		if tab == nil || tab.Path == "" || !tab.Dirty() {
+			continue
+		}
+		committed := tab.Editor.CommittedString()
+		snap := workspace.OpenBufferSnapshot{
+			Text:        committed,
+			Fingerprint: sha256.Sum256([]byte(committed)),
+		}
+		if buffers == nil {
+			buffers = make(map[string]workspace.OpenBufferSnapshot)
+		}
+		buffers[tab.Path] = snap
+	}
+	return buffers
+}
+
+func (search *workspaceSearchState) buildReplaceChangeset(
+	root string,
+	tabs []*session.Document,
+	composing func(*session.Document) bool,
+	local func(string, string) string,
+) (id, title string, items []changesetFileItem, notice string, err error) {
+	if root == "" {
+		return "", "", nil, "", errors.New(local("请先打开工作区", "Open a workspace folder first"))
+	}
+	query := search.currentQueryText()
+	if query == "" {
+		return "", "", nil, "", errors.New(local("输入关键词开始搜索", "Type to search workspace"))
+	}
+	replacement := search.currentReplaceText()
+	opts := workspace.ReplaceOptions{
+		Query:         query,
+		Replacement:   replacement,
+		CaseSensitive: search.query.CaseSensitive,
+		Regex:         search.query.Regex,
+		MarkdownOnly:  search.query.MarkdownOnly,
+		OpenBuffers:   collectWorkspaceOpenBuffers(tabs),
+	}
+	plan, err := workspace.PlanWorkspaceReplace(context.Background(), root, opts)
+	if err != nil {
+		return "", "", nil, "", err
+	}
+	for _, file := range plan.Files {
+		for _, tab := range tabs {
+			if tab != nil && tab.Path != "" && session.SameDocumentLocation(tab.Path, file.AbsPath) {
+				if composing != nil && composing(tab) {
+					return "", "", nil, "", session.ErrCompositionPending
+				}
+			}
+		}
+	}
+	if len(plan.Files) == 0 {
+		if plan.SkippedRichHTML > 0 {
+			notice = fmt.Sprintf(local("无匹配结果（已跳过 %d 个 .mh 富文本文档）", "No matches (skipped %d .mh rich HTML files)"), plan.SkippedRichHTML)
+		} else {
+			notice = local("无匹配结果", "No matches")
+		}
+		return "", "", nil, notice, nil
+	}
+	items = make([]changesetFileItem, len(plan.Files))
+	for i, f := range plan.Files {
+		items[i] = changesetFileItem{
+			RelSlash:          f.RelSlash,
+			AbsPath:           f.AbsPath,
+			OriginalText:      f.Original,
+			ProposedText:      f.Proposed,
+			fromOpenTab:       f.FromBuffer,
+			keepUnsaved:       f.FromBuffer,
+			sourcePatches:     f.Patches,
+			sourceFingerprint: f.Fingerprint,
+		}
+	}
+	title = fmt.Sprintf(local("工作区替换：%s → %s（%d 处）", "Workspace Replace: %s → %s (%d matches)"), query, replacement, plan.TotalMatches)
+	if plan.SkippedRichHTML > 0 {
+		title += fmt.Sprintf(local("，已跳过 %d 个 .mh", ", skipped %d .mh"), plan.SkippedRichHTML)
+	}
+	if plan.Truncated {
+		title += local("（已达上限截断）", " (truncated at limit)")
+	}
+	id = fmt.Sprintf("workspace-replace-%d", time.Now().UnixNano())
+	return id, title, items, "", nil
 }
 
 func (state *model) openWorkspaceSearch() {
 	state.sidebar = true
 	state.workspaceSearch.open = true
+	state.workspaceSearch.setEditingReplace(false)
 	state.focusRequest, state.focusReset = workspaceQueryID, true
 	state.invalidator.Invalidate()
 }
 
 func (state *model) closeWorkspaceSearch() {
 	state.workspaceSearch.cancelWorkspaceSearch()
+	state.workspaceSearch.setEditingReplace(false)
 	state.workspaceSearch.open = false
 	state.workspaceSearch.rect = ui.Rect{}
 	state.workspaceSearch.resultsRect = ui.Rect{}
@@ -59,8 +215,32 @@ func (state *model) closeWorkspaceSearch() {
 }
 
 func (state *model) runWorkspaceSearch() {
+	if state.workspaceSearch.editingReplace && state.workspaceSearch.replaceOpen {
+		id, title, items, notice, err := state.workspaceSearch.buildReplaceChangeset(
+			state.session.Root, state.session.Tabs, state.documentComposing, state.local,
+		)
+		if err != nil {
+			state.workspaceSearch.error = err.Error()
+			state.message = err.Error()
+			state.showToast(err.Error(), err.Error())
+		} else if len(items) == 0 {
+			state.workspaceSearch.error = notice
+			state.message = notice
+			state.showToast(notice, notice)
+		} else {
+			state.workspaceSearch.error = ""
+			if eqErr := state.enqueueWorkspaceChangeset(id, title, items); eqErr != nil {
+				state.workspaceSearch.error = eqErr.Error()
+				state.message = eqErr.Error()
+				state.showToast(eqErr.Error(), eqErr.Error())
+			}
+		}
+		state.invalidator.Invalidate()
+		return
+	}
 	options := state.workspaceSearch.query
-	options.Query = state.workspaceSearch.queryEditor.String()
+	options.Query = state.workspaceSearch.currentQueryText()
+	options.OpenBuffers = nil
 	state.startWorkspaceSearch(state.session.Root, options)
 	state.workspaceSearch.scroll = 0
 	state.invalidator.Invalidate()
@@ -86,11 +266,79 @@ func (state *model) openWorkspaceResult(hit workspace.SearchHit) {
 		state.message = err.Error()
 		return
 	}
-	for _, document := range state.session.Tabs {
-		if (document.Path == hit.Path || document.SavedLocation() == location) && document.Dirty() {
-			state.message = state.local("此文件有未保存修改，请在文内查找", "This file has unsaved edits; use Find in Document")
+	openIdx := -1
+	for idx, document := range state.session.Tabs {
+		if document.Path == hit.Path || document.SavedLocation() == location {
+			openIdx = idx
+			break
+		}
+	}
+	if hit.FromBuffer {
+		if openIdx < 0 {
+			state.message = state.local("搜索结果已过期，请重新搜索", "Search result is stale; please search again")
 			return
 		}
+		target := state.session.Tabs[openIdx]
+		if sha256.Sum256([]byte(target.Editor.CommittedString())) != hit.Fingerprint {
+			state.message = state.local("搜索结果已过期，请重新搜索", "Search result is stale; please search again")
+			return
+		}
+		if openIdx != state.session.Active {
+			if focus := state.pendingCompositionFocus(); !focus.IsZero() {
+				state.focusRequest = focus
+				state.invalidator.Invalidate()
+				return
+			}
+			if !state.prepareDocumentNavigation() {
+				return
+			}
+			state.session.Active = openIdx
+			state.resetDocumentView()
+			state.chrome.fileMenuOpen = false
+		}
+		current := state.session.Current()
+		if current != target || sha256.Sum256([]byte(current.Editor.CommittedString())) != hit.Fingerprint {
+			state.message = state.local("搜索结果已过期，请重新搜索", "Search result is stale; please search again")
+			return
+		}
+		if kind == workspace.RichHTMLKind {
+			state.mode = renderedMode
+			if !hit.FileName {
+				state.html.sync(current)
+				if !hit.Rich || hit.RichBlock < 0 || hit.RichBlock >= len(state.html.parsed.Blocks) || hit.RichStart < 0 || hit.RichEnd < hit.RichStart || hit.RichEnd > len(state.html.parsed.Blocks[hit.RichBlock].Visible) {
+					state.message = state.local("搜索结果已过期，请重新搜索", "Search result is stale; please search again")
+					return
+				}
+				state.html.workspaceMatch = &renderedMatch{block: hit.RichBlock, start: hit.RichStart, end: hit.RichEnd}
+				state.html.scrollBlock, state.html.scrollPending = hit.RichBlock, true
+			}
+			state.invalidator.Invalidate()
+			return
+		}
+		start, end := hit.ByteOffset, hit.ByteOffset+hit.MatchBytes
+		if hit.FileName {
+			start, end = 0, 0
+		}
+		value := current.Text()
+		if start < 0 || end > len(value) || !utf8.ValidString(value[:start]) || !utf8.ValidString(value[:end]) {
+			state.message = state.local("搜索结果已过期，请重新搜索", "Search result is stale; please search again")
+			return
+		}
+		if kind == workspace.MarkdownKind && (state.mode == renderedMode || state.mode == readMode) {
+			state.focusMarkdownSource(start, end, state.mode == renderedMode)
+			state.invalidator.Invalidate()
+			return
+		}
+		current.Editor.SetSelection(text.Range{Start: utf8.RuneCountInString(value[:start]), End: utf8.RuneCountInString(value[:end])})
+		if state.mode != splitMode {
+			state.mode = editMode
+		}
+		state.deferEditingFocus()
+		return
+	}
+	if openIdx >= 0 && state.session.Tabs[openIdx].Dirty() {
+		state.message = state.local("此文件有未保存修改，请在文内查找", "This file has unsaved edits; use Find in Document")
+		return
 	}
 	snapshot, err := workspace.Load(hit.Path)
 	if err != nil || sha256.Sum256(snapshot.Bytes) != hit.Fingerprint {
@@ -154,6 +402,9 @@ func (state *model) focusRenderedWorkspaceHit(source string, start, end int) boo
 func (state *model) startWorkspaceSearch(root string, options workspace.SearchOptions) {
 	state.workspaceSearch.cancelWorkspaceSearch()
 	search := &state.workspaceSearch
+	if options.OpenBuffers == nil {
+		options.OpenBuffers = collectWorkspaceOpenBuffers(state.session.Tabs)
+	}
 	search.query = options
 	if root == "" {
 		search.error = state.local("请先打开工作区", "Open a workspace folder first")

@@ -18,6 +18,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -29,6 +30,7 @@ func TestRichHTMLWorkspaceResultOpensVisibleMatchAndRejectsStaleDisk(t *testing.
 		t.Fatal(err)
 	}
 	state, driver := testDriver(t)
+	state.persistence.snapshots = session.SnapshotStore{Dir: t.TempDir()}
 	if changed, err := state.session.RequestWorkspace(root); err != nil || !changed {
 		t.Fatalf("workspace=%v, %v", changed, err)
 	}
@@ -78,6 +80,7 @@ func TestRichHTMLWorkspaceResultScrollsToVisibleHighlight(t *testing.T) {
 		t.Fatalf("rich search=%+v, %v", hits, err)
 	}
 	state, driver := testDriver(t)
+	state.persistence.snapshots = session.SnapshotStore{Dir: t.TempDir()}
 	if changed, err := state.session.RequestWorkspace(root); err != nil || !changed {
 		t.Fatalf("workspace=%v, %v", changed, err)
 	}
@@ -147,6 +150,7 @@ func TestRichHTMLWorkspaceHighlightClearsAfterEdit(t *testing.T) {
 		t.Fatalf("search=%+v, %v", hits, err)
 	}
 	state, driver := testDriver(t)
+	state.persistence.snapshots = session.SnapshotStore{Dir: t.TempDir()}
 	if changed, err := state.session.RequestWorkspace(root); err != nil || !changed {
 		t.Fatalf("workspace=%v, %v", changed, err)
 	}
@@ -278,6 +282,7 @@ func TestWorkspaceSearchShortcutFindsAndOpensMarkdownMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, driver := testDriver(t)
+	state.persistence.snapshots = session.SnapshotStore{Dir: t.TempDir()}
 	if changed, err := state.session.RequestWorkspace(root); err != nil || !changed {
 		t.Fatalf("open workspace changed=%v err=%v", changed, err)
 	}
@@ -294,7 +299,7 @@ func TestWorkspaceSearchShortcutFindsAndOpensMarkdownMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitWorkspaceSearch(t, driver, state)
-	if len(state.workspaceSearch.results) != 1 || state.workspaceSearch.results[0].Line != 2 || !hasText(driver, "目标 内容") {
+	if len(state.workspaceSearch.results) != 1 || state.workspaceSearch.results[0].Line != 2 || !hasText(driver, "目标") || !hasText(driver, "内容") {
 		t.Fatalf("global results=%+v", state.workspaceSearch.results)
 	}
 	clickID(t, driver, workspaceResultRows.At(0))
@@ -483,6 +488,7 @@ func TestWorkspaceSearchOptionsAndNarrowSidebar(t *testing.T) {
 		}
 	}
 	state, driver := testDriver(t)
+	state.persistence.snapshots = session.SnapshotStore{Dir: t.TempDir()}
 	if changed, err := state.session.RequestWorkspace(root); err != nil || !changed {
 		t.Fatalf("workspace changed=%v err=%v", changed, err)
 	}
@@ -689,5 +695,258 @@ func TestWorkspaceSearchDuplicateTextSelectsMatchingOffset(t *testing.T) {
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != content {
 		t.Fatalf("result navigation changed source: %q, %v", data, err)
+	}
+}
+
+func TestH43DirtyBufferSearchHighlightAndNavigation(t *testing.T) {
+	root := t.TempDir()
+	dirtyPath := filepath.Join(root, "draft.md")
+	otherPath := filepath.Join(root, "other.md")
+	if err := os.WriteFile(dirtyPath, []byte("# 初始\n磁盘原文\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(otherPath, []byte("# 另一篇\n正文\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	state, driver := testDriver(t)
+	state.persistence.snapshots = session.SnapshotStore{Dir: t.TempDir()}
+	if changed, err := state.session.RequestWorkspace(root); err != nil || !changed {
+		t.Fatalf("RequestWorkspace changed=%v err=%v", changed, err)
+	}
+	if !state.openFile(dirtyPath) {
+		t.Fatalf("open dirty.md: %s", state.message)
+	}
+	dirtyDoc := state.session.Current()
+	dirtyDoc.Replace("# 初始\n这里新增 内存独有词 在草稿里\n")
+	if !dirtyDoc.Dirty() {
+		t.Fatal("expected dirtyDoc to be dirty")
+	}
+	if !state.openFile(otherPath) {
+		t.Fatalf("open other.md: %s", state.message)
+	}
+	if state.session.Current() == dirtyDoc {
+		t.Fatal("expected active tab to be other.md before search")
+	}
+
+	if err := driver.Resize(1200, 780); err != nil {
+		t.Fatal(err)
+	}
+	state.openWorkspaceSearch()
+	state.workspaceSearch.queryEditor.Insert("内存独有词")
+	state.runWorkspaceSearch()
+	awaitWorkspaceSearch(t, driver, state)
+
+	if len(state.workspaceSearch.results) != 1 {
+		t.Fatalf("expected 1 dirty buffer hit, got %+v", state.workspaceSearch.results)
+	}
+	hit := state.workspaceSearch.results[0]
+	if !hit.FromBuffer || hit.Line != 2 || hit.Preview[hit.PreviewStart:hit.PreviewEnd] != "内存独有词" {
+		t.Fatalf("unexpected dirty buffer hit: %+v", hit)
+	}
+	if !hasText(driver, "未保存") {
+		t.Fatal("expected unsaved badge in workspace search file header")
+	}
+	if !hasText(driver, "内存独有词") {
+		t.Fatal("expected highlighted match text in workspace search row")
+	}
+
+	// Verify bold match label and 20% accent highlight pill exist.
+	var matchLabel ui.Rect
+	foundBold := false
+	for _, drawn := range driver.Snapshot().Texts {
+		if drawn.Value == "内存独有词" && drawn.Style.Weight == gfx.WeightSemibold {
+			foundBold = true
+			matchLabel = drawn.Bounds
+			break
+		}
+	}
+	if !foundBold {
+		t.Fatal("expected semibold match label in search result row")
+	}
+	foundPill := false
+	for _, p := range driver.Snapshot().Primitives {
+		if p.Color.Alpha > 0.15 && p.Color.Alpha < 0.25 &&
+			p.Bounds.X <= matchLabel.X+1 && p.Bounds.X+p.Bounds.Width >= matchLabel.X+matchLabel.Width-2 &&
+			p.Bounds.Y <= matchLabel.Y+matchLabel.Height && p.Bounds.Y+p.Bounds.Height >= matchLabel.Y {
+			foundPill = true
+			break
+		}
+	}
+	if !foundPill {
+		t.Fatal("expected accent 20% highlight pill behind matched text")
+	}
+
+	// Click result row: should switch directly to dirty tab and select the match!
+	clickID(t, driver, workspaceResultRows.At(0))
+	for range 3 {
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state.session.Current() != dirtyDoc {
+		t.Fatalf("did not switch to dirty tab; message=%q", state.message)
+	}
+	sel := dirtyDoc.Editor.Selection()
+	runes := []rune(dirtyDoc.Text())
+	if sel.Start >= sel.End || string(runes[sel.Start:sel.End]) != "内存独有词" {
+		t.Fatalf("dirty hit did not select match: sel=%+v text=%q", sel, dirtyDoc.Text())
+	}
+
+	// Edit dirty tab again so fingerprint becomes stale; clicking old hit must NOT mis-navigate.
+	dirtyDoc.Replace("# 初始\n已二次修改，位置偏移\n")
+	dirtyDoc.Editor.SetSelection(text.Range{Start: 0, End: 0})
+	state.message = ""
+	state.openWorkspaceResult(hit)
+	if state.message != "搜索结果已过期，请重新搜索" || dirtyDoc.Editor.Selection() != (text.Range{Start: 0, End: 0}) {
+		t.Fatalf("stale buffer hit mis-navigated: message=%q sel=%+v", state.message, dirtyDoc.Editor.Selection())
+	}
+}
+
+func TestH44WorkspaceReplaceRegexPreviewChangesetAndProtections(t *testing.T) {
+	root := t.TempDir()
+	dirtyPath := filepath.Join(root, "dirty.md")
+	winPath := filepath.Join(root, "win.md")
+	richPath := filepath.Join(root, "rich.mh")
+
+	if err := os.WriteFile(dirtyPath, []byte("disk old\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	winOrig := []byte("\xef\xbb\xbf# Win\r\nfoo99\r\n")
+	if err := os.WriteFile(winPath, winOrig, 0644); err != nil {
+		t.Fatal(err)
+	}
+	richOrig := []byte("<p>foo77</p>\n")
+	if err := os.WriteFile(richPath, richOrig, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	state, driver := testDriver(t)
+	state.persistence.snapshots = session.SnapshotStore{Dir: t.TempDir()}
+	if changed, err := state.session.RequestWorkspace(root); err != nil || !changed {
+		t.Fatalf("RequestWorkspace changed=%v err=%v", changed, err)
+	}
+	if !state.openFile(dirtyPath) {
+		t.Fatalf("open dirty.md: %s", state.message)
+	}
+	dirtyDoc := state.session.Current()
+	dirtyBefore := "draft foo12 and foo34\n"
+	dirtyDoc.Replace(dirtyBefore)
+	if err := driver.Resize(1200, 780); err != nil {
+		t.Fatal(err)
+	}
+
+	// Open workspace search, enter regex query, expand replace, type replacement via real UI focus!
+	state.openWorkspaceSearch()
+	for range 3 {
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := driver.Type(`foo(\d+)`); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, workspaceRegexID)
+	awaitWorkspaceSearch(t, driver, state)
+	clickID(t, driver, workspaceReplaceToggleID)
+	clickID(t, driver, workspaceReplaceInputID)
+	for range 3 {
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := driver.Type("bar_$1"); err != nil {
+		t.Fatal(err)
+	}
+	if gotQ, gotR := state.workspaceSearch.currentQueryText(), state.workspaceSearch.currentReplaceText(); gotQ != `foo(\d+)` || gotR != "bar_$1" {
+		t.Fatalf("editor swap mismatch: query=%q replace=%q", gotQ, gotR)
+	}
+
+	// Preview replace opens changeset modal (no silent disk writes).
+	clickID(t, driver, workspaceReplacePreviewID)
+	if !state.panels.changeset.open || len(state.panels.changeset.items) != 2 {
+		t.Fatalf("expected changeset modal with 2 items, open=%v items=%+v err=%q", state.panels.changeset.open, state.panels.changeset.items, state.workspaceSearch.error)
+	}
+	if !strings.Contains(state.panels.changeset.title, ".mh") {
+		t.Fatalf("expected skipped .mh notice in changeset title, got %q", state.panels.changeset.title)
+	}
+
+	// 1. Reject All leaves everything untouched.
+	clickID(t, driver, changesetRejectAllID)
+	if state.panels.changeset.open {
+		t.Fatal("changeset modal still open after reject")
+	}
+	if dirtyDoc.Text() != dirtyBefore {
+		t.Fatalf("reject mutated dirty buffer: %q", dirtyDoc.Text())
+	}
+	if gotWin, err := os.ReadFile(winPath); err != nil || !bytes.Equal(gotWin, winOrig) {
+		t.Fatalf("reject mutated win.md: %q %v", gotWin, err)
+	}
+	if gotRich, err := os.ReadFile(richPath); err != nil || !bytes.Equal(gotRich, richOrig) {
+		t.Fatalf("reject mutated rich.mh: %q %v", gotRich, err)
+	}
+
+	// 2. IME composition blocks both planning and applying with ErrCompositionPending.
+	dirtyDoc.Editor.SetMarkedText("nihao", text.Range{})
+	_, _, _, _, compErr := state.workspaceSearch.buildReplaceChangeset(state.session.Root, state.session.Tabs, state.documentComposing, state.local)
+	if !errors.Is(compErr, session.ErrCompositionPending) {
+		t.Fatalf("expected ErrCompositionPending during composition, got %v", compErr)
+	}
+	dirtyDoc.Editor.CancelComposition()
+
+	// 3. Re-open preview replace, verify IME blocks applySingleChangesetFile too, then Accept All.
+	clickID(t, driver, workspaceReplacePreviewID)
+	if !state.panels.changeset.open || len(state.panels.changeset.items) != 2 {
+		t.Fatalf("expected changeset modal with 2 items on retry, open=%v len=%d", state.panels.changeset.open, len(state.panels.changeset.items))
+	}
+	dirtyDoc.Editor.SetMarkedText("ime", text.Range{})
+	for _, it := range state.panels.changeset.items {
+		if it.RelSlash == "dirty.md" {
+			if err := state.applySingleChangesetFile(it); !errors.Is(err, session.ErrCompositionPending) {
+				t.Fatalf("expected ErrCompositionPending on applySingleChangesetFile, got %v", err)
+			}
+		}
+	}
+	dirtyDoc.Editor.CancelComposition()
+	clickID(t, driver, changesetAcceptAllID)
+	if state.panels.changeset.open {
+		t.Fatalf("changeset modal did not close after accept all; msg=%q", state.message)
+	}
+
+	// Dirty open tab: patched in memory, STILL dirty, disk untouched, single Undo restores exact pre-replace text!
+	if dirtyDoc.Text() != "draft bar_12 and bar_34\n" {
+		t.Fatalf("dirty tab text after accept=%q", dirtyDoc.Text())
+	}
+	if !dirtyDoc.Dirty() {
+		t.Fatal("dirty tab must remain dirty (not force-saved)")
+	}
+	if gotDirtyDisk, err := os.ReadFile(dirtyPath); err != nil || string(gotDirtyDisk) != "disk old\n" {
+		t.Fatalf("dirty tab disk file was unexpectedly overwritten: %q %v", gotDirtyDisk, err)
+	}
+	dirtyDoc.Editor.Undo()
+	if dirtyDoc.Text() != dirtyBefore {
+		t.Fatalf("single Undo did not restore dirty tab: got=%q want=%q", dirtyDoc.Text(), dirtyBefore)
+	}
+
+	// Closed CRLF+BOM file: BOM and CRLF preserved + local history backup recorded!
+	wantWin := []byte("\xef\xbb\xbf# Win\r\nbar_99\r\n")
+	if gotWin, err := os.ReadFile(winPath); err != nil || !bytes.Equal(gotWin, wantWin) {
+		t.Fatalf("win.md after accept=%x want=%x (err=%v)", gotWin, wantWin, err)
+	}
+	canonicalWin, err := filepath.EvalSymlinks(winPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snaps := state.persistence.snapshots.List(canonicalWin)
+	if len(snaps) == 0 {
+		t.Fatalf("expected local history backup for win.md, snaps=%+v", snaps)
+	}
+	if backedUp, err := state.persistence.snapshots.Load(canonicalWin, snaps[0].ID); err != nil || !bytes.Equal(backedUp, winOrig) {
+		t.Fatalf("local history backup mismatch: got=%x want=%x err=%v", backedUp, winOrig, err)
+	}
+
+	// .mh file remains 100% untouched.
+	if gotRich, err := os.ReadFile(richPath); err != nil || !bytes.Equal(gotRich, richOrig) {
+		t.Fatalf("rich.mh was modified: %q %v", gotRich, err)
 	}
 }

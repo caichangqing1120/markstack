@@ -37,6 +37,7 @@ type changesetFileItem struct {
 	ProposedText      string
 	CreateIfMissing   bool
 	fromOpenTab       bool
+	keepUnsaved       bool
 	sourcePatches     []workspace.TextPatch
 	sourceFingerprint [sha256.Size]byte
 }
@@ -180,8 +181,35 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 		if before != cleanOriginal {
 			return workspace.ErrConflict
 		}
+		if item.fromOpenTab && item.keepUnsaved && tab.Dirty() {
+			if item.sourceFingerprint != ([sha256.Size]byte{}) && sha256.Sum256([]byte(before)) != item.sourceFingerprint {
+				return workspace.ErrConflict
+			}
+			beforeSel := tab.Editor.Selection()
+			var patches []session.Patch
+			if len(item.sourcePatches) != 0 {
+				patches = make([]session.Patch, len(item.sourcePatches))
+				for i, patch := range item.sourcePatches {
+					patches[i] = session.Patch{Start: patch.Start, End: patch.End, Text: normalizeMarkdownNewlines(patch.Text, tab.Newline())}
+				}
+			} else {
+				normalizedProposed := normalizeMarkdownNewlines(cleanProposed, tab.Newline())
+				patches = []session.Patch{{Start: 0, End: len(before), Text: normalizedProposed}}
+			}
+			if patchErr := tab.ApplyPatches(patches, beforeSel, text.Range{}); patchErr != nil {
+				return patchErr
+			}
+			if openIdx == state.session.Active {
+				state.resetDocumentView()
+			}
+			return nil
+		}
 		if len(item.sourcePatches) != 0 {
-			if tab.SnapshotSHA256() != item.sourceFingerprint {
+			if item.keepUnsaved {
+				if item.sourceFingerprint != ([sha256.Size]byte{}) && sha256.Sum256([]byte(before)) != item.sourceFingerprint {
+					return workspace.ErrConflict
+				}
+			} else if tab.SnapshotSHA256() != item.sourceFingerprint {
 				return workspace.ErrConflict
 			}
 			if err := tab.VerifyDisk(); err != nil {
@@ -199,7 +227,7 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 		if len(item.sourcePatches) != 0 {
 			patches = make([]session.Patch, len(item.sourcePatches))
 			for i, patch := range item.sourcePatches {
-				patches[i] = session.Patch{Start: patch.Start, End: patch.End, Text: patch.Text}
+				patches[i] = session.Patch{Start: patch.Start, End: patch.End, Text: normalizeMarkdownNewlines(patch.Text, tab.Newline())}
 			}
 		}
 		if saveErr := state.session.ApplyPatchesAndSave(openIdx, patches, beforeSel, text.Range{}); saveErr != nil {
@@ -209,6 +237,9 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 			state.resetDocumentView()
 		}
 		return nil
+	}
+	if item.keepUnsaved {
+		return workspace.ErrConflict
 	}
 
 	if _, statErr := root.Lstat(clean); statErr != nil {
@@ -454,6 +485,8 @@ func (state *model) paintChangesetModal(canvas *gfx.Canvas, palette colors, view
 		kindBadge := local("~ 修改文档", "~ Modify")
 		if item.OriginalText == "" && item.CreateIfMissing {
 			kindBadge = local("+ 新建文档", "+ Create")
+		} else if item.fromOpenTab {
+			kindBadge = local("~ 修改文档", "~ Modify") + " · " + local("未保存", "Unsaved")
 		}
 		canvas.Label(kindBadge, ui.Rect{X: row.X + 8, Y: row.Y + 24, Width: row.Width - 16, Height: 16}, gfx.TextStyle{
 			Size: palette.textSize(10.5), Color: palette.muted,

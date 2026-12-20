@@ -2468,5 +2468,16 @@
   "manuscript_binder.exporting": "Exporting compiled manuscript…",
   "doc_stats.net_words": "Net words",
   "doc_stats.today_net": "Today's net",
-  "writing_goal.total_words": "Total words"
+  "writing_goal.total_words": "Total words",
+  "manuscript_audit.command_label": "Manuscript Consistency Audit…",
+  "manuscript_audit.labs_title": "Manuscript Consistency Audit",
+  "manuscript_audit.labs_desc": "Check cross-chapter broken links, duplicate heading anchors, terminology, and casing drift in Manuscript Binder and Command Palette",
+  "manuscript_audit.button_label": "Consistency Audit",
+  "manuscript_audit.running": "Running manuscript consistency audit…",
+  "manuscript_audit.passed": "Manuscript audit passed: %d chapters clean",
+  "manuscript_audit.summary": "Audit found %d issues (%d links · %d anchors · %d terms · %d casing)",
+  "manuscript_audit.kind_broken_link": "Broken Link",
+  "manuscript_audit.kind_duplicate_anchor": "Duplicate Anchor",
+  "manuscript_audit.kind_terminology": "Terminology",
+  "manuscript_audit.kind_casing_drift": "Casing Drift"
 }

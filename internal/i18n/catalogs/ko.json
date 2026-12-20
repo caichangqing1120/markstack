@@ -2468,5 +2468,16 @@
   "manuscript_binder.exporting": "합본 원고를 내보내는 중…",
   "doc_stats.net_words": "순수 단어 수",
   "doc_stats.today_net": "오늘 순증",
-  "writing_goal.total_words": "전체 단어 수"
+  "writing_goal.total_words": "전체 단어 수",
+  "manuscript_audit.command_label": "원고 장 간 일관성 감사…",
+  "manuscript_audit.labs_title": "원고 장 간 일관성 감사",
+  "manuscript_audit.labs_desc": "원고 바인더와 명령 팔레트에서 장 간 깨진 링크, 중복 제목 앵커, 용어 및 대소문자 불일치를 검사합니다",
+  "manuscript_audit.button_label": "일관성 감사",
+  "manuscript_audit.running": "원고 장 간 일관성 감사를 실행하는 중…",
+  "manuscript_audit.passed": "원고 일관성 감사 통과: %d개 장 검사 완료, 이상 없음",
+  "manuscript_audit.summary": "감사에서 %d건 발견(링크 %d · 앵커 %d · 용어 %d · 대소문자 %d)",
+  "manuscript_audit.kind_broken_link": "장 간 깨진 링크",
+  "manuscript_audit.kind_duplicate_anchor": "중복 앵커",
+  "manuscript_audit.kind_terminology": "용어 통일",
+  "manuscript_audit.kind_casing_drift": "대소문자 불일치"
 }

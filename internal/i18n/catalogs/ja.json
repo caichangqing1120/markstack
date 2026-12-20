@@ -2468,5 +2468,16 @@
   "manuscript_binder.exporting": "合本原稿をエクスポート中…",
   "doc_stats.net_words": "正味語数",
   "doc_stats.today_net": "本日の純増",
-  "writing_goal.total_words": "全体の総語数"
+  "writing_goal.total_words": "全体の総語数",
+  "manuscript_audit.command_label": "原稿の章横断整合性監査…",
+  "manuscript_audit.labs_title": "原稿の章横断整合性監査",
+  "manuscript_audit.labs_desc": "原稿バインダーとコマンドパレットで章をまたぐリンク切れ、重複する見出しアンカー、用語や大文字・小文字の表記揺れを検査します",
+  "manuscript_audit.button_label": "整合性監査",
+  "manuscript_audit.running": "原稿の章横断整合性監査を実行中…",
+  "manuscript_audit.passed": "原稿の整合性監査に合格：%d 章を検査し、異常は見つかりませんでした",
+  "manuscript_audit.summary": "監査で %d 件を検出（リンク切れ %d · アンカー %d · 用語 %d · 大小文字 %d）",
+  "manuscript_audit.kind_broken_link": "章横断リンク切れ",
+  "manuscript_audit.kind_duplicate_anchor": "重複アンカー",
+  "manuscript_audit.kind_terminology": "用語統一",
+  "manuscript_audit.kind_casing_drift": "大文字・小文字の表記揺れ"
 }

@@ -2468,5 +2468,16 @@
   "manuscript_binder.exporting": "正在匯出多章合訂檔案…",
   "doc_stats.net_words": "淨字數",
   "doc_stats.today_net": "今日淨增",
-  "writing_goal.total_words": "全篇總字數"
+  "writing_goal.total_words": "全篇總字數",
+  "manuscript_audit.command_label": "書稿跨章一致性稽核…",
+  "manuscript_audit.labs_title": "書稿跨章一致性稽核",
+  "manuscript_audit.labs_desc": "在合訂成書與命令面板中檢查跨章斷鏈、重複標題錨點、術語與大小寫漂移",
+  "manuscript_audit.button_label": "一致性稽核",
+  "manuscript_audit.running": "正在執行書稿跨章一致性稽核…",
+  "manuscript_audit.passed": "書稿一致性稽核通過：已檢查 %d 章，未發現異常",
+  "manuscript_audit.summary": "稽核發現 %d 項（斷鏈 %d · 錨點 %d · 術語 %d · 大小寫 %d）",
+  "manuscript_audit.kind_broken_link": "跨章斷鏈",
+  "manuscript_audit.kind_duplicate_anchor": "重複錨點",
+  "manuscript_audit.kind_terminology": "術語規範",
+  "manuscript_audit.kind_casing_drift": "大小寫漂移"
 }

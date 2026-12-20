@@ -21,13 +21,13 @@ const (
 )
 
 var (
-	settingsLabsID              = controlTree.ID(page, "settings-labs")
-	labGraphToggleID            = controlTree.ID(page, "lab-graph-toggle")
-	labGhostTextToggleID        = controlTree.ID(page, "lab-ghost-text-toggle")
-	labMCPServerToggleID        = controlTree.ID(page, "lab-mcp-server-toggle")
-	labCSVGridToggleID          = controlTree.ID(page, "lab-csv-grid-toggle")
-	labFocusTimerToggleID       = controlTree.ID(page, "lab-focus-timer-toggle")
-	labManuscriptAuditToggleID  = controlTree.ID(page, "lab-manuscript-audit-toggle")
+	settingsLabsID             = controlTree.ID(page, "settings-labs")
+	labGraphToggleID           = controlTree.ID(page, "lab-graph-toggle")
+	labGhostTextToggleID       = controlTree.ID(page, "lab-ghost-text-toggle")
+	labMCPServerToggleID       = controlTree.ID(page, "lab-mcp-server-toggle")
+	labCSVGridToggleID         = controlTree.ID(page, "lab-csv-grid-toggle")
+	labFocusTimerToggleID      = controlTree.ID(page, "lab-focus-timer-toggle")
+	labManuscriptAuditToggleID = controlTree.ID(page, "lab-manuscript-audit-toggle")
 )
 
 // labEnabled is the single gating entry point for all experimental Labs features.

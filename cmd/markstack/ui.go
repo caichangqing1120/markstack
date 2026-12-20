@@ -55,19 +55,7 @@ var chromeTooltipOptions = components.TooltipOptions{
 }
 
 func hasBlockingOverlay(state *model) bool {
-	return propertySidebar(state) != nil || state.panels.publication.open || state.palette.query != nil || state.chrome.fileMenuOpen || state.chrome.appearanceOpen ||
-		state.chrome.statsOpen || state.chrome.docTitleMenuOpen || state.chrome.inPaperTOCPopover ||
-		state.gutter.menuOpen || state.tree.itemMenu.open || state.chrome.selectionColor.open ||
-		state.tree.tabRename.open || !state.chrome.formatMenu.trigger.IsZero() ||
-		state.settingsOpen || state.persistence.recentOpen || state.panels.localHistory.open ||
-		state.sync.conflictModal.open || state.panels.presentation.open || state.panels.vaultHealth.open ||
-		state.panels.vaultGraph.open || state.panels.manuscriptBinder.open || state.panels.hoverPreview.open ||
-		state.panels.changeset.open || state.session.Pending() != nil ||
-		state.tree.fileAction == fileActionTrashConfirm || state.media.imageInspector.open ||
-		state.media.manager.open || state.persistence.diskWatch.confirm != nil ||
-		state.quickCapture.open || state.ai.switcher.open || state.ai.mention.open ||
-		state.mcpCoord().visiblePicker() != nil || state.updates.prompt ||
-		state.renderedContext.open || state.aux.crashModalOpen
+	return overlayDispatcher{state: state}.blocksCanvas()
 }
 
 func syncQuietChromeForTyping(state *model, canvas *gfx.Canvas) {

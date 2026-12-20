@@ -624,8 +624,7 @@ func (handler mcpHandler) queryWorkspace(ctx context.Context, name string, args 
 }
 
 func (c mcpCoordinator) documentComposing(current *session.Document) bool {
-	state := c.state
-	return current.Composing() || state.documentComposing(current) || !state.pendingCompositionFocus().IsZero()
+	return current.Composing() || c.state.documentComposing(current)
 }
 
 func (c mcpCoordinator) proposeEdit(args mcpArguments) mcpSnapshot {

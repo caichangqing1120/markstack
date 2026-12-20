@@ -15,7 +15,22 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/imagecodec"
+	"markstack/internal/mediadecode"
 )
+
+// benchmarkDecodePixels validates the real image header and dimensions without
+// rasterizing full-size pixels. The benchmark times the UI frame; keeping the
+// off-thread cleanup cheap lets Go's default benchtime calibration finish
+// instead of running hundreds of full SVG rasterizations outside the timer.
+func benchmarkDecodePixels(data []byte) (imagecodec.Pixels, error) {
+	width, height, err := imagecodec.ProbeDimensions(data)
+	if err != nil {
+		return imagecodec.Pixels{}, err
+	}
+	return imagecodec.Pixels{Width: width, Height: height, Stride: width * 4, Pix: make([]byte, 4)}, nil
+}
 
 // B10 measures a cold UI frame, including parsing, zero-byte security probes,
 // lazy pool creation with production defaults, submission and placeholder
@@ -54,6 +69,7 @@ func BenchmarkMarkdownImageViewportScrollAsync(b *testing.B) {
 		state.preview.asyncImage.force = true
 		state.preview.documentID = state.session.Current().ID
 		state.preview.source = source.String()
+		state.preview.initImagePool(state, mediadecode.Options{Decode: benchmarkDecodePixels})
 		state.previewRect = ui.Rect{Width: 800, Height: 780}
 		state.previewScroll = 29 * 196
 		var canvas gfx.Canvas
@@ -73,7 +89,7 @@ func BenchmarkMarkdownImageViewportScrollAsync(b *testing.B) {
 		deadline := time.Now().Add(30 * time.Second)
 		for {
 			state.drainUIQueue()
-			if pool.WaitIdle(5 * time.Millisecond) {
+			if pool.WaitIdle(time.Millisecond) {
 				state.drainUIQueue()
 				break
 			}

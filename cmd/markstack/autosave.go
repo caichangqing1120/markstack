@@ -46,24 +46,8 @@ func (state *model) documentComposing(document *session.Document) bool {
 	if document.Kind == 0 {
 		return false
 	}
-	if part := state.selection.tableText; state.selection.active && state.selection.documentID == document.ID && part != nil && part.input != nil && part.input.CompositionActive() {
-		return true
-	}
-	if state.rich.active && state.rich.input != nil && state.rich.richComposing() {
-		return true
-	}
-	if state.codeBlock.active && state.codeBlock.codeBlockComposing() {
-		return true
-	}
-	if state.codeBlock.active && state.codeBlock.languageInput != nil {
-		if _, composing := state.codeBlock.languageInput.Composition(); composing {
-			return true
-		}
-	}
-	if state.table.active && state.table.input != nil && state.table.tableComposing() {
-		return true
-	}
-	return state.html.active && state.html.input != nil && state.html.htmlComposing()
+	_, composing := (activeSurfaceController{state: state}).Composing()
+	return composing
 }
 
 func (state *model) scheduleAutoSave() {

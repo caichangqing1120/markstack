@@ -18,35 +18,8 @@ import (
 // composition text, so a block or mode switch can keep the marked text and its
 // focus instead of clearing the editor that holds it.
 func (state *model) pendingCompositionFocus() gfx.ID {
-	if loc := propertySidebar(state); loc != nil {
-		if _, composing := loc.editor.Composition(); composing {
-			return blockDrawerInputID
-		}
-	}
-	if table := state.selection.tableText; state.selection.active && table != nil && table.input != nil {
-		if _, composing := table.input.Composition(); composing {
-			return renderedSelectionID
-		}
-	}
-	if state.rich.active && state.rich.input != nil && state.rich.richComposing() {
-		return richInputID
-	}
-	if state.codeBlock.active && state.codeBlock.codeBlockComposing() {
-		return codeInputID
-	}
-	if state.codeBlock.languageInput != nil {
-		if _, composing := state.codeBlock.languageInput.Composition(); composing {
-			return codeLanguageInputID
-		}
-	}
-	if state.table.active && state.table.input != nil && state.table.tableComposing() {
-		return tableInputID
-	}
-	if state.html.active && state.html.input != nil && state.html.htmlComposing() {
-		return htmlInputID
-	}
-	if current := state.session.Current(); current != nil && current.Composing() {
-		return sourceID
+	if id, composing := (activeSurfaceController{state: state}).Composing(); composing {
+		return id
 	}
 	return gfx.ID{}
 }
@@ -163,6 +136,10 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 			p := rich.revealState.active
 			event.Replacement = app.TextRange{Start: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Anchor)]), End: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Head)])}
 		}
+	}
+	if rich.revealState.live != nil {
+		result, _ := (activeSurfaceController{state: state}).onLiveSpanText(event)
+		return result, nil
 	}
 	if rich.input != nil {
 		if result, handled := tryRenderedSelectionSmartWrap(state, event); handled {
@@ -321,6 +298,10 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 		state.focusRequest = renderedModeID
 		state.invalidator.Invalidate()
 		return app.TextState{Redraw: true}, nil
+	}
+	if result, handled := (activeSurfaceController{state: state}).unwrapRenderedInline(event); handled {
+		state.invalidator.Invalidate()
+		return result, nil
 	}
 	if state.deleteRenderedHeading(event) {
 		state.invalidator.Invalidate()
@@ -528,6 +509,11 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 		beforeSelection = rich.compositionStart
 	}
 	event.Apply(rich.input)
+	if !composing && rich.input != nil && (event.Kind == app.TextSetSelection || event.Kind == app.TextCommandEvent && liveSelectionMoveCommand(event.Command)) {
+		if _, stillComposing := rich.input.Composition(); !stillComposing && (activeSurfaceController{state: state}).maybeEnterLiveMath() {
+			return renderedInputState(state.rich.input), nil
+		}
+	}
 	if moveInside {
 		rich.input.MoveTo(beforeSelection.End+1, false)
 	}

@@ -463,6 +463,9 @@ func (state *model) activateHTMLLeafAt(blockIndex, leafIndex int) gfx.EventResul
 		return gfx.EventResult{}
 	}
 	leaf := block.Leaves[leafIndex]
+	if !(activeSurfaceController{state: state}).ActivateExclusive(surfaceHTML) {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
 	state.html.active = true
 	state.html.compositionLive = false
 	state.html.blockIndex, state.html.leafIndex = blockIndex, leafIndex

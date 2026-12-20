@@ -509,6 +509,11 @@ func (view settingsView) showResetConflict(with keybindings.Action) {
 }
 
 func (state *model) onSettingsShortcut(event gfx.KeyEvent) gfx.EventResult {
+	if state.settingsOpen && state.settings.capturing == keybindings.None && !state.confirmingShortcuts() &&
+		!event.Release && state.preferences.Shortcuts.Matches(keybindings.AppSettings, event) && state.pendingFormatCompositionFocus().IsZero() {
+		state.dismissSettings()
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
 	if !state.settingsOpen || state.settings.section != settingsShortcuts || state.settings.capturing == keybindings.None || state.confirmingShortcuts() {
 		return gfx.EventResult{Handled: state.settingsOpen}
 	}

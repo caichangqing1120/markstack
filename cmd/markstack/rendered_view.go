@@ -135,12 +135,14 @@ func (state *model) restoreRenderedStructureView(index, caret int, virtual *rend
 		state.focusRequest = result.Focus
 		return true
 	}
+	if !(activeSurfaceController{state: state}).ActivateExclusive(surfaceRich) {
+		return false
+	}
 	rich, valid := buildRenderedVirtualEditor(state.session.Current(), index, caret, virtual)
 	if !valid || index > len(state.parsed.Blocks) {
 		return false
 	}
 	state.rich = rich
-	state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}
 	state.focusRequest = richInputID
 	return true
 }

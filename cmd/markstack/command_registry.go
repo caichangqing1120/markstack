@@ -1615,10 +1615,13 @@ func (r commandRegistry) setViewMode(mode viewMode) {
 		state.focusRequest = focus
 		return
 	}
-	if !r.canUseViewMode(mode) || !state.flushCardDraft() {
+	if !r.canUseViewMode(mode) || !(activeSurfaceController{state: state}).FlushDraft() {
 		return
 	}
 	state.sourceLocation.clearIfClean(&state.sourceLocation)
+	if state.mode != mode {
+		(activeSurfaceController{state: state}).DeactivateAll()
+	}
 	if state.mode != mode {
 		state.stopPreviewGlide()
 		if state.aux.diag != nil {

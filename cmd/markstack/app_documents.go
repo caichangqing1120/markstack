@@ -279,11 +279,8 @@ func (state *model) resetDocumentView() {
 	state.media.markdownBlocks = nil
 	state.media.markdownInlineBlocks = nil
 	state.media.imageInspector = imageInspectorState{}
-	state.rich = renderedEditor{}
-	state.table = tableEditor{}
-	state.codeBlock = codeBlockEditor{}
+	(activeSurfaceController{state: state}).DeactivateAll()
 	state.html = richHTMLView{}
-	state.selection = renderedSelection{}
 	state.readingSelection.Clear()
 	state.readingDragging = false
 	state.readingSource, state.readingDocumentID = "", 0

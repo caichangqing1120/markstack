@@ -17,9 +17,11 @@ var renderedInlineKinds = map[formatCommand]command.InlineKind{
 }
 
 func inlineSourceSelection(source string, block markdownedit.Block, selection text.Range) (editing.Selection, bool) {
-	locator := markdownedit.NewLocator([]byte(source))
-	i := locator.BlockAt(block.Start)
-	if i < 0 || locator.Blocks[i].Start != block.Start || selection.Start < 0 || selection.End < 0 || max(selection.Start, selection.End) > len([]rune(block.Visible)) {
+	if selection.Start < 0 || selection.End < 0 || max(selection.Start, selection.End) > len([]rune(block.Visible)) {
+		return editing.Selection{}, false
+	}
+	locator, i := blockLocator(source, block)
+	if locator == nil {
 		return editing.Selection{}, false
 	}
 	a, b := byteOffsetOfRune(block.Visible, selection.Start), byteOffsetOfRune(block.Visible, selection.End)
@@ -29,6 +31,25 @@ func inlineSourceSelection(source string, block markdownedit.Block, selection te
 	}
 	sel := editing.TextSelection(start, end)
 	return sel, sel.Validate(source) == nil
+}
+
+// blockLocator projects a single block fragment instead of reparsing the whole
+// document. Full-document locators stay as a fallback for unusual fragments.
+func blockLocator(source string, block markdownedit.Block) (*markdownedit.Locator, int) {
+	if block.Start >= 0 && block.End > block.Start && block.End <= len(source) {
+		fragment := source[block.Start:block.End]
+		locator := markdownedit.NewLocator([]byte(fragment))
+		if len(locator.Blocks) == 1 && locator.Blocks[0].Start == 0 && locator.Blocks[0].Visible == block.Visible {
+			locator.Shift(block.Start)
+			return locator, 0
+		}
+	}
+	locator := markdownedit.NewLocator([]byte(source))
+	i := locator.BlockAt(block.Start)
+	if i < 0 || locator.Blocks[i].Start != block.Start {
+		return nil, -1
+	}
+	return locator, i
 }
 
 func (state *model) renderedInlineSelection(wholeWhenCollapsed bool) (editing.Selection, bool) {

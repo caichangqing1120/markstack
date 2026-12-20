@@ -337,6 +337,26 @@ func (r eventRouter) dispatchRichInputKey(event gfx.KeyEvent) (gfx.EventResult, 
 	if event.Target != richInputID || s.mode != renderedMode {
 		return gfx.EventResult{}, false
 	}
+	if s.rich.revealState.live != nil {
+		if !s.rich.richComposing() {
+			switch event.Key {
+			case gfx.KeyEscape:
+				if !event.Release {
+					(activeSurfaceController{state: s}).cancelLiveSpan()
+					return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+				}
+			case gfx.KeyEnter:
+				if !event.Release {
+					(activeSurfaceController{state: s}).commitLiveSpan(false)
+					return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+				}
+			}
+		}
+	} else if event.Key == gfx.KeyEnter && event.Modifiers == gfx.ModifierAlt && !event.Release && !s.rich.richComposing() {
+		if (activeSurfaceController{state: s}).enterLiveSpanAtCaret() {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+		}
+	}
 	if event.Key == gfx.KeyEscape && !s.rich.richComposing() && s.hasCardDraft() {
 		s.discardCardDraft()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
@@ -720,6 +740,13 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		return result
 	}
 	if event.Kind == gfx.PointerDown && event.Target == richInputID && state.rich.active {
+		if state.rich.revealState.live == nil && !state.rich.richComposing() {
+			if span, rawCaret, ok := state.rich.liveMarkerHit(ui.Point{X: event.X, Y: event.Y}); ok {
+				if (activeSurfaceController{state: state}).enterLiveSpan(span, rawCaret) {
+					return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
+				}
+			}
+		}
 		state.rich.caretState.dragAnchorX, state.rich.caretState.dragAnchorY, state.rich.caretState.placeDragAnchor = event.X, event.Y, true
 		return gfx.EventResult{}
 	}

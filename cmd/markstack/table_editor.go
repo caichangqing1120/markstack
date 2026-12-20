@@ -297,7 +297,7 @@ func activateTableCell(state *model, hitIndex int) gfx.EventResult {
 	if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 	}
-	if !state.flushCardDraft() {
+	if !(activeSurfaceController{state: state}).ActivateExclusive(surfaceTable) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	if grid, ok := state.csvGridFor(current); ok {
@@ -346,9 +346,6 @@ func activateTableCell(state *model, hitIndex int) gfx.EventResult {
 		}
 		return tableCellEditUnavailable(state, cell.Start, cell.End)
 	}
-	state.deactivateRenderedView(current)
-	state.codeBlock = codeBlockEditor{}
-	state.selection = renderedSelection{}
 	state.table = tableEditor{
 		active: true, documentID: current.ID, renderedIndex: renderedIndex, sourceIndex: sourceIndex,
 		row: cell.Row, column: cell.Column, source: current.Text(), block: block, cell: cell,

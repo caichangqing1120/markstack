@@ -193,7 +193,7 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 
 func (state *model) activeMixedSpan() bool {
 	rich := &state.rich
-	if !rich.active || rich.revealState.active != nil || rich.virtual || rich.input == nil || rich.index < 0 || rich.index >= len(state.parsed.Blocks) || rich.index >= len(state.preview.blocks) {
+	if !rich.active || rich.revealState.active != nil || rich.revealState.live != nil || rich.virtual || rich.input == nil || rich.index < 0 || rich.index >= len(state.parsed.Blocks) || rich.index >= len(state.preview.blocks) {
 		return false
 	}
 	if _, composing := rich.input.Composition(); composing && renderedPlain(&state.parsed, rich.index) != rich.input.String() {
@@ -239,6 +239,9 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 		state.refreshInlineReveal()
 	}
 	state.refreshMarkerView(canvas)
+	if state.rich.revealState.live != nil {
+		state.rich.markers = nil
+	}
 	state.rich.revealState.muted = palette.muted
 	appearance := state.markdownAppearance(palette)
 	current := state.session.Current()
@@ -500,6 +503,13 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				state.rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), false)
 				state.rich.placeCaret = false
 				state.rich.caretState.fromPointer = false
+				if (activeSurfaceController{state: state}).maybeEnterLiveMath() {
+					state.rich.markers = nil
+					value = state.rich.input.String()
+					state.rich.wrapCache.mixed = false
+					state.rich.wrapCache.rows = canvas.WrapRowsStyle(state.rich.wrapCache.rows[:0], value, gfx.TextStyle{Size: fontSize, Weight: weight, Face: state.rich.face}, inputBounds.Width)
+					state.rich.wrapped = len(state.rich.wrapCache.rows) > 1
+				}
 				canvas.RequestFrame()
 			}
 			if state.rich.markers != nil {

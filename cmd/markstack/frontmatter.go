@@ -90,6 +90,11 @@ func (state *model) discardCardDraft() {
 		return
 	}
 	rich := &state.rich
+	if rich.revealState.live != nil {
+		(activeSurfaceController{state: state}).exitLiveSpan(true)
+		state.message = ""
+		return
+	}
 	caret := rich.input.Caret()
 	rich.input = text.NewEditor(rich.block.Visible)
 	rich.input.MoveTo(caret, false)

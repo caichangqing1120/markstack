@@ -199,7 +199,7 @@ func buildInlineReveal(source string, block markdownedit.Block, inlines []markdo
 func (state *model) refreshInlineReveal() {
 	rich := &state.rich
 	current := state.session.Current()
-	if state.mode != renderedMode || current == nil || !rich.active || rich.virtual || rich.input == nil || rich.source != current.Text() || rich.documentID != current.ID || rich.placeCaret || rich.caretState.placeDragAnchor {
+	if state.mode != renderedMode || current == nil || !rich.active || rich.virtual || rich.input == nil || rich.source != current.Text() || rich.documentID != current.ID || rich.placeCaret || rich.caretState.placeDragAnchor || rich.revealState.live != nil {
 		return
 	}
 	if _, composing := rich.input.Composition(); composing {

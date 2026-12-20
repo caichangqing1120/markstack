@@ -104,8 +104,9 @@ func (state *model) revealSourceLocation(start, end int, reason string) {
 		Start: utf8.RuneCountInString(snippet[:relStart]),
 		End:   utf8.RuneCountInString(snippet[:relEnd]),
 	})
-	state.deactivateRenderedView(current)
-	state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}
+	if !(activeSurfaceController{state: state}).ActivateExclusive(surfaceSourceLocation) {
+		return
+	}
 	loc := &sourceLocation{
 		documentID: current.ID,
 		source:     source,

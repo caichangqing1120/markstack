@@ -320,8 +320,10 @@ func (state *model) selectRendered(index int) gfx.EventResult {
 		selection.firstOffset, selection.lastOffset = 0, anchor
 	}
 	selection.refresh(&state.parsed, blocks, mapping)
+	if !(activeSurfaceController{state: state}).ActivateExclusive(surfaceSelection) {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
 	state.selection = selection
-	state.rich = renderedEditor{}
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
 }
 

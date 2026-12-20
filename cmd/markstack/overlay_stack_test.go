@@ -101,6 +101,9 @@ func TestOverlayLayerOrdering(t *testing.T) {
 }
 
 func TestOverlayPrecedenceTableIntegrity(t *testing.T) {
+	if len(overlayKeyPrecedence) != 39 {
+		t.Fatalf("overlayKeyPrecedence has %d entries, want exact 39", len(overlayKeyPrecedence))
+	}
 	indexByName := make(map[string]int, len(overlayKeyPrecedence))
 	for i, entry := range overlayKeyPrecedence {
 		if entry.name == "" {
@@ -342,5 +345,80 @@ func TestOverlayEscapeReleaseIgnoredAndModalBlocking(t *testing.T) {
 	clean.tree.fileAction = fileActionTrashConfirm
 	if !disp.shortcutsBlockedByOverlay() {
 		t.Fatal("expected fileActionTrashConfirm to block shortcuts")
+	}
+}
+
+func TestH87OverlayDeclarativeTableAndFileContextBlocking(t *testing.T) {
+	if len(overlayKeyPrecedence) != 39 {
+		t.Fatalf("overlayKeyPrecedence has %d entries, want exact 39", len(overlayKeyPrecedence))
+	}
+	settingsFound := false
+	for i, entry := range overlayKeyPrecedence {
+		if entry.name == "" || entry.handle == nil || entry.active == nil {
+			t.Fatalf("overlayKeyPrecedence[%d] (%q) missing name/handle/active", i, entry.name)
+		}
+		if entry.name == "settings" {
+			settingsFound = true
+			if !entry.blocksCanvas || !entry.blocksFileContext || entry.blocksGlobalShortcuts {
+				t.Fatalf("settings flags = canvas:%v file:%v global:%v, want true/true/false",
+					entry.blocksCanvas, entry.blocksFileContext, entry.blocksGlobalShortcuts)
+			}
+		}
+	}
+	if !settingsFound {
+		t.Fatal("settings entry missing from overlayKeyPrecedence")
+	}
+
+	state := newOverlayTestModel(t)
+	if modalBlockingFileContext(state) {
+		t.Fatal("clean model reported modalBlockingFileContext == true")
+	}
+	state.sourceLocation = &sourceLocation{properties: &propertyEditor{}}
+	if !modalBlockingFileContext(state) {
+		t.Fatal("propertySidebar did not block file context menu")
+	}
+	if !hasBlockingOverlay(state) || !(overlayDispatcher{state: state}).shortcutsBlockedByOverlay() {
+		t.Fatal("propertySidebar did not block canvas/shortcuts")
+	}
+	state.sourceLocation = nil
+
+	state.aux.crashModalOpen = true
+	if !modalBlockingFileContext(state) {
+		t.Fatal("crashModalOpen did not block file context menu")
+	}
+	if !hasBlockingOverlay(state) {
+		t.Fatal("crashModalOpen did not block canvas")
+	}
+	state.aux.crashModalOpen = false
+	if modalBlockingFileContext(state) {
+		t.Fatal("crashModalOpen cleanup did not clear file context block")
+	}
+}
+
+func TestH87SettingsClosesWithEscapeAndSettingsShortcut(t *testing.T) {
+	state, driver := testDriver(t)
+	t.Cleanup(state.shutdownBackground)
+	if err := driver.Resize(1200, 780); err != nil {
+		t.Fatal(err)
+	}
+	state.cmdReg().execute(cmdIDAppSettings)
+	if !state.settingsOpen {
+		t.Fatal("settings did not open")
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if state.settingsOpen {
+		t.Fatal("Escape did not close settings")
+	}
+	state.cmdReg().execute(cmdIDAppSettings)
+	if !state.settingsOpen {
+		t.Fatal("settings did not reopen")
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), ','); err != nil {
+		t.Fatal(err)
+	}
+	if state.settingsOpen {
+		t.Fatal("Cmd/Ctrl+, did not close settings")
 	}
 }

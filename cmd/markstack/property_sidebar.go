@@ -47,8 +47,9 @@ func openPropertySidebar(s *model) {
 		return
 	}
 	block := blocks[0]
-	s.deactivateRenderedView(doc)
-	s.table, s.codeBlock = tableEditor{}, codeBlockEditor{}
+	if !(activeSurfaceController{state: s}).ActivateExclusive(surfaceSourceLocation) {
+		return
+	}
 	s.sourceLocation = &sourceLocation{
 		documentID: doc.ID, source: source,
 		blockStart: meta.BodyStart, blockEnd: trimTrailingLineBreak(source, meta.BodyStart, meta.BodyEnd),

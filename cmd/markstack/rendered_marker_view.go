@@ -70,7 +70,7 @@ func (v *renderedMarkerView) inputAt(at int) int {
 func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	rich := &state.rich
 	current := state.session.Current()
-	if state.mode != renderedMode || current == nil || !rich.active || rich.virtual || rich.revealState.active != nil || rich.input == nil || rich.documentID != current.ID || rich.source != current.Text() {
+	if state.mode != renderedMode || current == nil || !rich.active || rich.virtual || rich.revealState.active != nil || rich.revealState.live != nil || rich.input == nil || rich.documentID != current.ID || rich.source != current.Text() {
 		rich.markers = nil
 		return
 	}

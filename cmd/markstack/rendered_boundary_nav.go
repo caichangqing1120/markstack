@@ -366,7 +366,7 @@ func exitInline(state *model, typed string) bool {
 
 func (state *model) moveRichHorizontalBoundary(key gfx.Key) (gfx.EventResult, bool) {
 	rich := &state.rich
-	if !rich.active || rich.input == nil || state.rich.richComposing() || rich.revealState.active != nil {
+	if !rich.active || rich.input == nil || state.rich.richComposing() || rich.revealState.active != nil || rich.revealState.live != nil {
 		return gfx.EventResult{}, false
 	}
 	sel := rich.input.Selection()

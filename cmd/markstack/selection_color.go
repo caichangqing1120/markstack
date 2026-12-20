@@ -51,6 +51,11 @@ func selectionColorSourceSelection(state *model) (editing.Selection, gfx.ID, boo
 	if current == nil || current.ReadOnly() || current.Kind != workspace.MarkdownKind || !state.pendingFormatCompositionFocus().IsZero() {
 		return editing.Selection{}, gfx.ID{}, false
 	}
+	if state.mode == renderedMode && state.rich.revealState.live != nil {
+		// A live span draft edits raw inline source; color formatting does not
+		// apply and must not trigger a full inline scan while painting.
+		return editing.Selection{}, gfx.ID{}, false
+	}
 	var sel editing.Selection
 	focus := sourceID
 	if state.mode == renderedMode {

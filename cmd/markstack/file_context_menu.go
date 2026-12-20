@@ -113,17 +113,6 @@ func resolveVisibleTreeNode(visible []workspace.Node, target gfx.ID) (workspace.
 	return workspace.Node{}, false
 }
 
-func modalBlockingFileContext(state *model) bool {
-	return state.settingsOpen || state.palette.query != nil || state.persistence.recentOpen ||
-		state.tree.fileAction == fileActionTrashConfirm || state.tree.tabRename.open ||
-		state.media.imageInspector.open || state.media.manager.open ||
-		state.persistence.diskWatch.confirm != nil || state.session.Pending() != nil ||
-		state.panels.localHistory.open || state.sync.conflictModal.open ||
-		state.panels.presentation.open || state.panels.vaultHealth.open || state.panels.publication.open ||
-		state.panels.vaultGraph.open || state.panels.manuscriptBinder.open ||
-		state.panels.changeset.open || state.quickCapture.open
-}
-
 func dismissFileContextMenu(state *model) {
 	state.tree.itemMenu = fileContextMenuState{}
 }

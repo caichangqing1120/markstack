@@ -1,0 +1,238 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/text"
+
+	"markstack/internal/markdownedit"
+)
+
+func (c activeSurfaceController) onLiveSpanText(event app.TextEvent) (app.TextState, bool) {
+	s := c.state
+	rich := &s.rich
+	draft := rich.revealState.live
+	if draft == nil || rich.input == nil {
+		return app.TextState{}, false
+	}
+	current := s.session.Current()
+	if current == nil || current.ID != draft.docID || current.Text() != draft.baseSource || current.ReadOnly() {
+		c.exitLiveSpan(false)
+		return app.TextStateOf(rich.input), true
+	}
+	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
+		if _, composing := rich.input.Composition(); !composing {
+			return s.stepSourceHistory(event.Command, false), true
+		}
+	}
+	if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+		if _, composing := rich.input.Composition(); !composing {
+			c.commitLiveSpan(false)
+			return renderedInputState(rich.input), true
+		}
+	}
+	if event.Kind == app.TextCancelComposition {
+		event.Apply(rich.input)
+		c.syncLiveDraftDirty(draft)
+		return app.TextStateOf(rich.input), true
+	}
+	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll {
+		value := rich.input.String()
+		if c.liveDraftRegionIntact(draft, value) {
+			start := utf8.RuneCountInString(value[:draft.viewPrefix])
+			end := utf8.RuneCountInString(value[:len(value)-draft.viewSuffix])
+			rich.input.SetSelection(text.Range{Start: start, End: end})
+			return app.TextStateOf(rich.input), true
+		}
+	}
+	_, wasComposing := rich.input.Composition()
+	previous := rich.input.String()
+	previousSelection := rich.input.Selection()
+	if event.Kind == app.TextSetSelection && !wasComposing {
+		event.Apply(rich.input)
+		return c.afterLiveSelection(draft, previousSelection), true
+	}
+	event.Apply(rich.input)
+	if wasComposing {
+		if _, composing := rich.input.Composition(); !composing {
+			c.commitLiveSpanAfterComposition(draft)
+		}
+		return app.TextStateOf(rich.input), true
+	}
+	if _, composing := rich.input.Composition(); composing {
+		return app.TextStateOf(rich.input), true
+	}
+	value := rich.input.String()
+	if !c.liveDraftRegionIntact(draft, value) {
+		rich.input = text.NewEditor(previous)
+		rich.input.SetSelection(previousSelection)
+		return app.TextStateOf(rich.input), true
+	}
+	c.syncLiveDraftDirtyValue(draft, value)
+	// The native text system repaints from the returned TextState, so queuing
+	// another wake here would schedule a redundant redraw on the next pump.
+	return renderedInputState(rich.input), true
+}
+
+func (c activeSurfaceController) liveDraftRegionIntact(draft *liveSpanDraft, value string) bool {
+	rich := &c.state.rich
+	if draft.viewPrefix < 0 || draft.viewPrefix > len(rich.block.Visible) || draft.viewSuffix < 0 || draft.viewSuffix > len(rich.block.Visible)-draft.viewPrefix {
+		return false
+	}
+	prefix := rich.block.Visible[:draft.viewPrefix]
+	suffix := ""
+	if draft.viewSuffix > 0 {
+		suffix = rich.block.Visible[len(rich.block.Visible)-draft.viewSuffix:]
+	}
+	if len(value) < len(prefix)+len(suffix) || !strings.HasPrefix(value, prefix) || !strings.HasSuffix(value, suffix) {
+		return false
+	}
+	return true
+}
+
+func (c activeSurfaceController) syncLiveDraftDirty(draft *liveSpanDraft) {
+	c.syncLiveDraftDirtyValue(draft, c.state.rich.input.String())
+}
+
+func (c activeSurfaceController) syncLiveDraftDirtyValue(draft *liveSpanDraft, value string) {
+	if !c.liveDraftRegionIntact(draft, value) {
+		return
+	}
+	raw := value[draft.viewPrefix : len(value)-draft.viewSuffix]
+	draft.dirty = raw != draft.rawOriginal
+	if draft.dirty {
+		draft.warnUnclosed = false
+	}
+}
+
+func (c activeSurfaceController) afterLiveSelection(draft *liveSpanDraft, previous text.Range) app.TextState {
+	s := c.state
+	rich := &s.rich
+	value := rich.input.String()
+	sel := rich.input.Selection()
+	if sel.Start != sel.End {
+		return app.TextStateOf(rich.input)
+	}
+	caret := byteOffsetOfRune(value, sel.Start)
+	start, end := draft.viewPrefix, len(value)-draft.viewSuffix
+	if caret >= start && caret <= end {
+		return app.TextStateOf(rich.input)
+	}
+	if c.commitLiveSpan(false) {
+		return renderedInputState(rich.input)
+	}
+	rich.input.SetSelection(previous)
+	return app.TextStateOf(rich.input)
+}
+
+func validLiveRaw(kind, raw, baseSource string, span markdownedit.InlineSpan) bool {
+	if raw == "" || strings.ContainsAny(raw, "\r\n") {
+		return false
+	}
+	switch kind {
+	case "math":
+		open := baseSource[span.MarkerOpen.Start:span.MarkerOpen.End]
+		close := baseSource[span.MarkerClose.Start:span.MarkerClose.End]
+		if !strings.HasPrefix(raw, open) || !strings.HasSuffix(raw, close) || len(raw) <= len(open)+len(close) {
+			return false
+		}
+		return strings.TrimSpace(raw[len(open):len(raw)-len(close)]) != ""
+	case "link":
+		if !strings.HasPrefix(raw, "[") || !strings.HasSuffix(raw, ")") {
+			return false
+		}
+		at := strings.Index(raw, "](")
+		if at < 0 {
+			return false
+		}
+		url := raw[at+2 : len(raw)-1]
+		return url != "" && !strings.ContainsAny(url, " \t\r\n")
+	case "code":
+		width := 0
+		for width < len(raw) && raw[width] == '`' {
+			width++
+		}
+		if width == 0 || len(raw) <= 2*width {
+			return false
+		}
+		marker := strings.Repeat("`", width)
+		if !strings.HasSuffix(raw, marker) {
+			return false
+		}
+		content := raw[width : len(raw)-width]
+		if strings.ContainsAny(content, "\r\n") {
+			return false
+		}
+		if width == 1 {
+			if strings.ContainsRune(content, '`') || !bytes.Equal(bytes.TrimSpace([]byte(content)), []byte(content)) {
+				return false
+			}
+		} else if strings.Contains(content, marker) || strings.HasPrefix(content, "`") || strings.HasSuffix(content, "`") {
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+// liveCandidateSnapshot validates a draft edit through the incremental snapshot
+// instead of reparsing the whole document. It confirms the block structure and
+// kinds are unchanged, and when requireKind is set that the edited raw span is
+// still recognized as the same inline kind at the same source offsets.
+func liveCandidateSnapshot(rich *renderedEditor, draft *liveSpanDraft, raw, candidate string, requireKind bool) (*markdownedit.Snapshot, bool) {
+	if strings.ContainsAny(raw, "\r\n") {
+		return nil, false
+	}
+	snap := rich.commandSnapshot
+	if snap == nil || !bytesEqualString(snap.Source, draft.baseSource) {
+		snap = markdownedit.ParseSnapshot([]byte(draft.baseSource))
+	}
+	if draft.blockIndex < 0 || draft.blockIndex >= len(snap.Blocks) ||
+		snap.Blocks[draft.blockIndex].Start != draft.blockStart || snap.Blocks[draft.blockIndex].End != draft.blockEnd {
+		return nil, false
+	}
+	next, err := snap.Reparse(draft.span.Span.Start, draft.span.Span.End, raw, true)
+	if err != nil || next == nil || !bytesEqualString(next.Source, candidate) || len(next.Blocks) != len(snap.Blocks) {
+		return nil, false
+	}
+	for index := range next.Blocks {
+		if next.Blocks[index].Kind != snap.Blocks[index].Kind {
+			return nil, false
+		}
+	}
+	block := next.Blocks[draft.blockIndex]
+	// A committed span may deliberately upgrade to syntax the visible editor
+	// keeps atomic (for example ``code ` x``); structural safety is checked by
+	// the block count, kinds, and the delimiter validation of the raw span.
+	if block.Start != draft.blockStart || block.Kind != draft.blockKind || block.IsCard() || block.End > len(candidate) {
+		return nil, false
+	}
+	if !requireKind {
+		return next, true
+	}
+	wantStart := draft.span.Span.Start - block.Start
+	wantEnd := wantStart + len(raw)
+	for _, in := range markdownedit.ParseInlines([]byte(candidate[block.Start:block.End])) {
+		if in.Kind == draft.span.Kind && in.Span.Start == wantStart && in.Span.End == wantEnd {
+			return next, true
+		}
+	}
+	return nil, false
+}
+
+func liveSelectionMoveCommand(command app.TextCommand) bool {
+	switch command {
+	case app.TextMoveLeft, app.TextMoveRight,
+		app.TextMoveLeftAndModifySelection, app.TextMoveRightAndModifySelection,
+		app.TextMoveLineStart, app.TextMoveLineEnd,
+		app.TextMoveLineStartAndModifySelection, app.TextMoveLineEndAndModifySelection,
+		app.TextMoveDocumentStart, app.TextMoveDocumentEnd,
+		app.TextMoveWordLeft, app.TextMoveWordRight,
+		app.TextMoveWordLeftAndModifySelection, app.TextMoveWordRightAndModifySelection:
+		return true
+	}
+	return false
+}

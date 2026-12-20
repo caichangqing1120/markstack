@@ -100,23 +100,17 @@ func (state *model) activateCodeBlock(index int) gfx.EventResult {
 	if focus := state.pendingCompositionFocus(); !focus.IsZero() {
 		return gfx.EventResult{Handled: true, Focus: focus}
 	}
-	if !state.flushCardDraft() {
+	if !(activeSurfaceController{state: state}).ActivateExclusive(surfaceCodeBlock) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	blocks := markdownedit.Parse([]byte(current.Text()))
 	sourceIndex := specialSourceBlockIndex(current.Text(), &state.parsed, index, blocks)
 	if sourceIndex < 0 {
-		state.deactivateRenderedView(current)
 		state.rich.virtualBlock.emptyTarget = nil
-		state.codeBlock = codeBlockEditor{}
-		state.table = tableEditor{}
 		state.explainMarkdownRawBlock(state.parsed.Blocks[index].Start, state.parsed.Blocks[index].End)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 	}
 	block := blocks[sourceIndex]
-	state.deactivateRenderedView(current)
-	state.table = tableEditor{}
-	state.selection = renderedSelection{}
 	state.codeBlock = codeBlockEditor{
 		active: true, documentID: current.ID, renderedIndex: index, sourceIndex: sourceIndex,
 		source: current.Text(), block: block, input: text.NewEditor(block.Code.Visible),

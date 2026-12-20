@@ -22,10 +22,10 @@ type WindowDocumentIdentity struct {
 }
 
 type loadedStartupCredentials struct {
-	hasImageHost  bool
-	imageHostCfg  imagehost.Config
-	imageHostSt   *imagehost.ConfigStore
-	imageHostErr  error
+	hasImageHost bool
+	imageHostCfg imagehost.Config
+	imageHostSt  *imagehost.ConfigStore
+	imageHostErr error
 
 	hasSync       bool
 	syncCfg       syncbackup.Config
@@ -34,10 +34,10 @@ type loadedStartupCredentials struct {
 	syncSt        *syncbackup.Store
 	syncErr       error
 
-	hasAI         bool
-	aiCfg         aiclient.Config
-	aiSt          *aiclient.Store
-	aiErr         error
+	hasAI bool
+	aiCfg aiclient.Config
+	aiSt  *aiclient.Store
+	aiErr error
 }
 
 type startupAsyncCoord struct {

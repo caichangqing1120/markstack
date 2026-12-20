@@ -17,8 +17,13 @@ type overlayDispatcher struct {
 }
 
 type overlayKeyEntry struct {
-	name   string
-	handle func(overlayDispatcher, gfx.KeyEvent) (gfx.EventResult, bool)
+	name                  string
+	handle                func(overlayDispatcher, gfx.KeyEvent) (gfx.EventResult, bool)
+	active                func(*model) bool
+	blocksCanvas          bool
+	blocksGlobalShortcuts bool
+	blocksFileContext     bool
+	blocksGhost           bool
 }
 
 // overlayKeyPrecedence defines the exact top-to-bottom keyboard dispatch order
@@ -32,45 +37,47 @@ func init() {
 	// Strictly ordered top-down by canvas z-layer (see layers.go) so higher-tier
 	// modals always receive Escape/navigation keys ahead of occluded surfaces.
 	overlayKeyPrecedence = []overlayKeyEntry{
-		{name: "pendingConfirmation", handle: overlayDispatcher.handlePendingConfirmationKey}, // layerConfirmModal (36)
-		{name: "quickCapture", handle: overlayDispatcher.handleQuickCaptureKey},               // layerQuickCapture (34)
-		{name: "properties", handle: overlayDispatcher.handlePropertyKey},                     // layerManuscriptBinder (32)
-		{name: "publication", handle: overlayDispatcher.handlePublicationKey},                 // layerManuscriptBinder (32)
-		{name: "manuscriptBinder", handle: overlayDispatcher.handleManuscriptBinderKey},       // layerManuscriptBinder (32)
-		{name: "vaultGraph", handle: overlayDispatcher.handleVaultGraphKey},                   // layerVaultGraph (31)
-		{name: "hoverPreview", handle: overlayDispatcher.handleHoverPreviewKey},               // layerHoverPreview (28)
-		{name: "gutterMenu", handle: overlayDispatcher.handleGutterMenuKey},                   // layerGutterMenu (22)
-		{name: "updatePrompt", handle: overlayDispatcher.handleUpdatePromptKey},               // layerUpdatePrompt (21)
-		{name: "commandPalette", handle: overlayDispatcher.handleCommandPaletteKey},           // layerCommandPalette (21)
-		{name: "presentation", handle: overlayDispatcher.handlePresentationKey},               // layerPresentation (18)
-		{name: "aiMention", handle: overlayDispatcher.handleAIMentionKey},                     // layerAIMentionPopup (18)
-		{name: "aiGhost", handle: overlayDispatcher.handleAIGhostKey},                         // layerAIGhostOverlay (14)
-		{name: "changeset", handle: overlayDispatcher.handleChangesetKey},                     // layerChangesetModal (14)
-		{name: "vaultHealth", handle: overlayDispatcher.handleVaultHealthKey},                 // layerVaultHealthModal (13)
-		{name: "mcpPicker", handle: overlayDispatcher.handleMCPPickerKey},                     // layerMCPPicker (13)
-		{name: "proposal", handle: overlayDispatcher.handleProposalKey},                       // focused proposalButtons guard
-		{name: "renderedContext", handle: overlayDispatcher.handleRenderedContextKey},         // layerRenderedContext (12/13)
-		{name: "mediaOrDiskWatch", handle: overlayDispatcher.handleBlockingMediaOrDiskWatch},  // layerModal (12)
-		{name: "imageInspector", handle: overlayDispatcher.handleImageInspectorKey},           // layerModal (12)
-		{name: "syncConflict", handle: overlayDispatcher.handleSyncConflictKey},               // layerModal (12)
-		{name: "fileContext", handle: overlayDispatcher.handleFileContextMenuKey},             // tabRename (12) / itemMenu (11)
-		{name: "docTitleMenu", handle: overlayDispatcher.handleDocTitleMenuKey},               // layerContextMenu (11)
-		{name: "aiSwitcher", handle: overlayDispatcher.handleAISwitcherKey},                   // layerAISwitcher (11)
-		{name: "treeTrashConfirm", handle: overlayDispatcher.handleTreeTrashConfirmKey},       // layerTreeConfirm (11)
-		{name: "settings", handle: overlayDispatcher.handleSettingsKey},                       // layerSettingsModal (11/12)
-		{name: "wikiLink", handle: overlayDispatcher.handleWikiLinkKey},                       // layerWikiLinkPopup (11)
-		{name: "localHistory", handle: overlayDispatcher.handleLocalHistoryKey},               // layerOverlayPanel (10)
-		{name: "recentPanel", handle: overlayDispatcher.handleRecentPanelKey},                 // layerOverlayPanel (10)
-		{name: "aiBar", handle: overlayDispatcher.handleAIBarKey},                             // layerAIPromptBar (10)
-		{name: "appearancePopover", handle: overlayDispatcher.handleAppearancePopoverKey},     // layerDropdownMenu (9)
-		{name: "statsPopover", handle: overlayDispatcher.handleStatsPopoverKey},               // layerDropdownMenu (9)
-		{name: "inPaperTOCPopover", handle: overlayDispatcher.handleInPaperTOCPopoverKey},     // layerDropdownMenu (9)
-		{name: "fileMenu", handle: overlayDispatcher.handleFileMenuKey},                       // layerDropdownMenu (9/10)
-		{name: "markdownMenu", handle: overlayDispatcher.handleMarkdownMenuKey},               // layerDropdownMenu (9)
-		{name: "selectionColor", handle: overlayDispatcher.handleSelectionColorKey},           // layerInlinePopover (8)
-		{name: "slashMenu", handle: overlayDispatcher.handleSlashMenuKey},                     // layerInlinePopover (8)
-		{name: "paneResize", handle: overlayDispatcher.handlePaneResizeKey},                   // split divider drag
-		{name: "aiChatInput", handle: overlayDispatcher.handleAIChatInputKey},                 // right-pane AI chat
+		{name: "pendingConfirmation", handle: overlayDispatcher.handlePendingConfirmationKey, active: func(s *model) bool { return s.session.Pending() != nil }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true}, // layerConfirmModal (36)
+		{name: "quickCapture", handle: overlayDispatcher.handleQuickCaptureKey, active: func(s *model) bool { return s.quickCapture.open }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},                      // layerQuickCapture (34)
+		{name: "properties", handle: overlayDispatcher.handlePropertyKey, active: func(s *model) bool { return propertySidebar(s) != nil }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},                      // layerManuscriptBinder (32)
+		{name: "publication", handle: overlayDispatcher.handlePublicationKey, active: func(s *model) bool { return s.panels.publication.open }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},                  // layerManuscriptBinder (32)
+		{name: "manuscriptBinder", handle: overlayDispatcher.handleManuscriptBinderKey, active: func(s *model) bool { return s.panels.manuscriptBinder.open }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},   // layerManuscriptBinder (32)
+		{name: "vaultGraph", handle: overlayDispatcher.handleVaultGraphKey, active: func(s *model) bool { return s.panels.vaultGraph.open }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},                     // layerVaultGraph (31)
+		{name: "hoverPreview", handle: overlayDispatcher.handleHoverPreviewKey, active: func(s *model) bool { return s.panels.hoverPreview.open }, blocksCanvas: true},                                                                                        // layerHoverPreview (28)
+		{name: "gutterMenu", handle: overlayDispatcher.handleGutterMenuKey, active: func(s *model) bool { return s.gutter.menuOpen }, blocksCanvas: true},                                                                                                     // layerGutterMenu (22)
+		{name: "updatePrompt", handle: overlayDispatcher.handleUpdatePromptKey, active: func(s *model) bool { return s.updates.prompt }, blocksCanvas: true},                                                                                                  // layerUpdatePrompt (21)
+		{name: "commandPalette", handle: overlayDispatcher.handleCommandPaletteKey, active: func(s *model) bool { return s.palette.query != nil }, blocksCanvas: true, blocksFileContext: true},                                                               // layerCommandPalette (21)
+		{name: "presentation", handle: overlayDispatcher.handlePresentationKey, active: func(s *model) bool { return s.panels.presentation.open }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},               // layerPresentation (18)
+		{name: "aiMention", handle: overlayDispatcher.handleAIMentionKey, active: func(s *model) bool { return s.ai.mention.open }, blocksCanvas: true},                                                                                                       // layerAIMentionPopup (18)
+		{name: "aiGhost", handle: overlayDispatcher.handleAIGhostKey, active: func(s *model) bool { return s.aiCtrl().ghostSuggestionValid() }},                                                                                                               // layerAIGhostOverlay (14)
+		{name: "changeset", handle: overlayDispatcher.handleChangesetKey, active: func(s *model) bool { return s.panels.changeset.open }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},                        // layerChangesetModal (14)
+		{name: "vaultHealth", handle: overlayDispatcher.handleVaultHealthKey, active: func(s *model) bool { return s.panels.vaultHealth.open }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},                  // layerVaultHealthModal (13)
+		{name: "mcpPicker", handle: overlayDispatcher.handleMCPPickerKey, active: func(s *model) bool { return s.mcpCoord().visiblePicker() != nil }, blocksCanvas: true, blocksGhost: true},                                                                  // layerMCPPicker (13)
+		{name: "proposal", handle: overlayDispatcher.handleProposalKey, active: func(s *model) bool { return s.aiCtrl().proposalCardVisible() }},                                                                                                              // focused proposalButtons guard
+		{name: "renderedContext", handle: overlayDispatcher.handleRenderedContextKey, active: func(s *model) bool { return s.renderedContext.open }, blocksCanvas: true, blocksGhost: true},                                                                   // layerRenderedContext (12/13)
+		{name: "mediaOrDiskWatch", handle: overlayDispatcher.handleBlockingMediaOrDiskWatch, active: func(s *model) bool {
+			return s.aux.crashModalOpen || s.media.manager.open || s.persistence.diskWatch.confirm != nil
+		}, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true}, // layerModal (12)
+		{name: "imageInspector", handle: overlayDispatcher.handleImageInspectorKey, active: func(s *model) bool { return s.media.imageInspector.open }, blocksCanvas: true, blocksFileContext: true, blocksGhost: true},                                                  // layerModal (12)
+		{name: "syncConflict", handle: overlayDispatcher.handleSyncConflictKey, active: func(s *model) bool { return s.sync.conflictModal.open }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},                           // layerModal (12)
+		{name: "fileContext", handle: overlayDispatcher.handleFileContextMenuKey, active: func(s *model) bool { return s.tree.itemMenu.open || s.tree.tabRename.open }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksGhost: true},                              // tabRename (12) / itemMenu (11)
+		{name: "docTitleMenu", handle: overlayDispatcher.handleDocTitleMenuKey, active: func(s *model) bool { return s.chrome.docTitleMenuOpen }, blocksCanvas: true},                                                                                                    // layerContextMenu (11)
+		{name: "aiSwitcher", handle: overlayDispatcher.handleAISwitcherKey, active: func(s *model) bool { return s.ai.switcher.open }, blocksCanvas: true, blocksGhost: true},                                                                                            // layerAISwitcher (11)
+		{name: "treeTrashConfirm", handle: overlayDispatcher.handleTreeTrashConfirmKey, active: func(s *model) bool { return s.tree.fileAction == fileActionTrashConfirm }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true}, // layerTreeConfirm (11)
+		{name: "settings", handle: overlayDispatcher.handleSettingsKey, active: func(s *model) bool { return s.settingsOpen }, blocksCanvas: true, blocksFileContext: true, blocksGhost: true},                                                                           // layerSettingsModal (11/12)
+		{name: "wikiLink", handle: overlayDispatcher.handleWikiLinkKey, active: func(s *model) bool { return s.wikiLink.open }, blocksGhost: true},                                                                                                                       // layerWikiLinkPopup (11)
+		{name: "localHistory", handle: overlayDispatcher.handleLocalHistoryKey, active: func(s *model) bool { return s.panels.localHistory.open }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},                          // layerOverlayPanel (10)
+		{name: "recentPanel", handle: overlayDispatcher.handleRecentPanelKey, active: func(s *model) bool { return s.persistence.recentOpen }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},                              // layerOverlayPanel (10)
+		{name: "aiBar", handle: overlayDispatcher.handleAIBarKey, active: func(s *model) bool { return s.aiCtrl().visibleAIBar() != nil }, blocksGhost: true},                                                                                                            // layerAIPromptBar (10)
+		{name: "appearancePopover", handle: overlayDispatcher.handleAppearancePopoverKey, active: func(s *model) bool { return s.chrome.appearanceOpen }, blocksCanvas: true, blocksGhost: true},                                                                         // layerDropdownMenu (9)
+		{name: "statsPopover", handle: overlayDispatcher.handleStatsPopoverKey, active: func(s *model) bool { return s.chrome.statsOpen }, blocksCanvas: true, blocksGhost: true},                                                                                        // layerDropdownMenu (9)
+		{name: "inPaperTOCPopover", handle: overlayDispatcher.handleInPaperTOCPopoverKey, active: func(s *model) bool { return s.chrome.inPaperTOCPopover }, blocksCanvas: true},                                                                                         // layerDropdownMenu (9)
+		{name: "fileMenu", handle: overlayDispatcher.handleFileMenuKey, active: func(s *model) bool { return s.chrome.fileMenuOpen }, blocksCanvas: true, blocksGhost: true},                                                                                             // layerDropdownMenu (9/10)
+		{name: "markdownMenu", handle: overlayDispatcher.handleMarkdownMenuKey, active: func(s *model) bool { return !s.chrome.formatMenu.trigger.IsZero() }, blocksCanvas: true, blocksGhost: true},                                                                     // layerDropdownMenu (9)
+		{name: "selectionColor", handle: overlayDispatcher.handleSelectionColorKey, active: func(s *model) bool { return s.chrome.selectionColor.open }, blocksCanvas: true},                                                                                             // layerInlinePopover (8)
+		{name: "slashMenu", handle: overlayDispatcher.handleSlashMenuKey, active: func(s *model) bool { return s.slash.documentID != 0 }, blocksGhost: true},                                                                                                             // layerInlinePopover (8)
+		{name: "paneResize", handle: overlayDispatcher.handlePaneResizeKey, active: func(s *model) bool { return !s.chrome.paneDragging.IsZero() }},                                                                                                                      // split divider drag
+		{name: "aiChatInput", handle: overlayDispatcher.handleAIChatInputKey, active: func(s *model) bool { return s.aiCtrl().aiChatVisible() }},                                                                                                                         // right-pane AI chat
 	}
 }
 
@@ -382,6 +389,11 @@ func (d overlayDispatcher) handleSettingsKey(event gfx.KeyEvent) (gfx.EventResul
 	if result := s.onSettingsKey(event); result.Handled {
 		return result, true
 	}
+	if !event.Release && s.settings.capturing == keybindings.None && !s.confirmingShortcuts() &&
+		s.preferences.Shortcuts.Matches(keybindings.AppSettings, event) && s.pendingFormatCompositionFocus().IsZero() {
+		s.dismissSettings()
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	}
 	if event.Key == gfx.KeyEscape {
 		if event.Release {
 			return gfx.EventResult{}, true
@@ -426,11 +438,7 @@ func (d overlayDispatcher) handleSlashMenuKey(event gfx.KeyEvent) (gfx.EventResu
 
 func (d overlayDispatcher) handleAIGhostKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	s := d.state
-	if d.shortcutsBlockedByOverlay() || s.settingsOpen || s.renderedContext.open ||
-		s.media.manager.open || s.persistence.diskWatch.confirm != nil || s.media.imageInspector.open ||
-		s.chrome.appearanceOpen || s.chrome.statsOpen || !s.chrome.formatMenu.trigger.IsZero() ||
-		s.slash.documentID != 0 || s.wikiLink.open || s.ai.switcher.open ||
-		s.mcpCoord().visiblePicker() != nil || s.aiCtrl().visibleAIBar() != nil {
+	if d.blocksGhost() {
 		return gfx.EventResult{}, false
 	}
 	result := s.aiCtrl().onAIGhostKey(event)
@@ -531,20 +539,7 @@ func (d overlayDispatcher) handleWikiLinkKey(event gfx.KeyEvent) (gfx.EventResul
 }
 
 func (d overlayDispatcher) modalBlocksGlobalShortcuts() bool {
-	s := d.state
-	return propertySidebar(s) != nil || s.quickCapture.open ||
-		s.tree.tabRename.open ||
-		s.tree.itemMenu.open ||
-		s.persistence.recentOpen ||
-		s.panels.localHistory.open ||
-		s.sync.conflictModal.open ||
-		s.panels.presentation.open ||
-		s.panels.vaultHealth.open || s.panels.publication.open ||
-		s.panels.vaultGraph.open ||
-		s.panels.manuscriptBinder.open ||
-		s.panels.changeset.open ||
-		s.tree.fileAction == fileActionTrashConfirm ||
-		s.aux.crashModalOpen
+	return d.blockingActive(func(entry overlayKeyEntry) bool { return entry.blocksGlobalShortcuts })
 }
 
 func (d overlayDispatcher) shortcutsBlockedByOverlay() bool {

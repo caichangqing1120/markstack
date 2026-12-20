@@ -148,23 +148,23 @@ type mediaCacheState struct {
 
 // persistenceState owns disk watcher, crash recovery journal, session manifest, auto-save, recents, and local snapshots.
 type persistenceState struct {
-	diskWatch      diskWatch
-	recovery       recoverycoord.Coordinator[session.RecoverySnapshot, text.HistoryCursor]
-	sessionWriter  *sessionWriter
-	autoSave       autoSaveState
-	sessionLast    session.SessionManifest
-	quitDiscarded  bool
-	recentStore    *session.RecentStore
-	recents                session.RecentState
-	recentOpen             bool
-	recentShowFiles        bool
-	recentFilter           *text.Editor
-	recentFilterInput      app.TextInput
-	recentLastFilter       string
-	recentScroll           float32
-	recentList             ui.Rect
-	recentPreviews         map[string]*recentPreview
-	snapshots              session.SnapshotStore
+	diskWatch         diskWatch
+	recovery          recoverycoord.Coordinator[session.RecoverySnapshot, text.HistoryCursor]
+	sessionWriter     *sessionWriter
+	autoSave          autoSaveState
+	sessionLast       session.SessionManifest
+	quitDiscarded     bool
+	recentStore       *session.RecentStore
+	recents           session.RecentState
+	recentOpen        bool
+	recentShowFiles   bool
+	recentFilter      *text.Editor
+	recentFilterInput app.TextInput
+	recentLastFilter  string
+	recentScroll      float32
+	recentList        ui.Rect
+	recentPreviews    map[string]*recentPreview
+	snapshots         session.SnapshotStore
 }
 
 // chromePopoverState owns window split widths, menus, popovers, native menubar sync, and wheel zoom state.
@@ -267,6 +267,7 @@ type renderedMarkerCache struct {
 
 type renderedRevealState struct {
 	active      *inlineReveal
+	live        *liveSpanDraft
 	muted       ui.Color
 	source      string
 	inlines     []markdownedit.InlineSpan

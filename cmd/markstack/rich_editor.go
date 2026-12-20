@@ -18,43 +18,46 @@ import (
 )
 
 type renderedEditor struct {
-	pair             *pendingPair
-	remainingCloser  string
-	markers          *renderedMarkerView
-	markerCache      renderedMarkerCache
-	revealState      renderedRevealState
-	commandSnapshot  *markdownedit.Snapshot
-	active           bool
-	virtual          bool
-	virtualBlock     renderedVirtualBlock
-	index            int
-	sourceIndex      int
-	documentID       int
-	source           string
-	block            markdownedit.Block
-	input            *text.Editor
-	textInput        app.TextInput
-	rect             ui.Rect
-	clickX           float32
-	clickY           float32
-	placeCaret       bool
-	caretState       renderedCaretState
-	typed            bool
-	wrapped          bool
-	wrapCanvas       *gfx.Canvas
-	wrapSize         float32
-	wrapWidth        float32
-	face             gfx.FontFace
-	codeFace         gfx.MonoFace
-	codeFontSize     float32
-	wrapCache        renderedWrapCache
-	caretByte        int
-	linkTail         renderedLinkTail
-	preview          *previewView
-	compositionStart text.Range
-	imeState         renderedIMEState
-	followKey        renderedCaretFollowKey
-	locatorCache     renderedLocatorCache
+	pair              *pendingPair
+	remainingCloser   string
+	markers           *renderedMarkerView
+	markerCache       renderedMarkerCache
+	revealState       renderedRevealState
+	commandSnapshot   *markdownedit.Snapshot
+	active            bool
+	virtual           bool
+	virtualBlock      renderedVirtualBlock
+	index             int
+	sourceIndex       int
+	documentID        int
+	source            string
+	block             markdownedit.Block
+	input             *text.Editor
+	textInput         app.TextInput
+	rect              ui.Rect
+	clickX            float32
+	clickY            float32
+	placeCaret        bool
+	caretState        renderedCaretState
+	typed             bool
+	wrapped           bool
+	wrapCanvas        *gfx.Canvas
+	wrapSize          float32
+	wrapWidth         float32
+	face              gfx.FontFace
+	codeFace          gfx.MonoFace
+	codeFontSize      float32
+	wrapCache         renderedWrapCache
+	caretByte         int
+	linkTail          renderedLinkTail
+	preview           *previewView
+	compositionStart  text.Range
+	imeState          renderedIMEState
+	followKey         renderedCaretFollowKey
+	locatorCache      renderedLocatorCache
+	liveSuppress      bool
+	liveSuppressBlock int
+	liveSuppressCaret int
 }
 
 // Scroll offset is deliberately excluded: only editing or reflow should reveal the caret.
@@ -89,11 +92,9 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 	if state.parsed.Blocks[index].Kind == markdown.Code {
 		return state.activateCodeBlock(index)
 	}
-	if !state.flushCardDraft() {
+	if !(activeSurfaceController{state: state}).ActivateExclusive(surfaceRich) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
-	state.codeBlock = codeBlockEditor{}
-	state.table = tableEditor{}
 	state.chrome.headingMenuOpen = false
 	state.chrome.linkOpen = false
 	docText := current.Text()
@@ -117,9 +118,7 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 		state.focusRequest = renderedModeID
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 	}
-	state.sourceLocation.clearIfClean(&state.sourceLocation)
 	block := blocks[mapping[index]]
-	state.selection = renderedSelection{}
 	prevLocator := state.rich.locatorCache
 	state.rich = renderedEditor{
 		active: true, index: index, sourceIndex: mapping[index], documentID: current.ID, source: docText,
@@ -312,7 +311,7 @@ func (state *model) syncRendered(current *session.Document) {
 		state.rich = renderedEditor{}
 		return
 	}
-	if _, composing := rich.input.Composition(); composing || rich.revealState.active != nil || rich.input.String() == rich.block.Visible && !rich.imeState.pendingCross {
+	if _, composing := rich.input.Composition(); composing || rich.revealState.active != nil || rich.revealState.live != nil || rich.input.String() == rich.block.Visible && !rich.imeState.pendingCross {
 		return
 	}
 	rich.caretState.inlineExit = 0
@@ -643,7 +642,7 @@ func (state *model) virtualListRow() bool {
 func syncPendingRenderedForSelection(state *model) {
 	current := state.session.Current()
 	rich := &state.rich
-	if current == nil || !rich.active || rich.input == nil {
+	if current == nil || !rich.active || rich.input == nil || rich.revealState.live != nil {
 		return
 	}
 	if rich.revealState.active == nil && rich.documentID == current.ID && rich.source == current.Text() && !rich.imeState.pendingCross && rich.input.String() != rich.block.Visible {

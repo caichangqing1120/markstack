@@ -37,10 +37,34 @@ type linkEdit struct {
 	input app.TextInput
 }
 
+func resolvedInlineLinkAddress(in markdownedit.InlineSpan) string {
+	if in.Span == in.Content {
+		return in.Destination
+	}
+	return string(util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations([]byte(in.Destination)))))
+}
+
 func activeInlineLink(state *model) (inlineLink, bool) {
 	rich, doc := &state.rich, state.session.Current()
 	if doc == nil || doc.Kind != workspace.MarkdownKind || state.mode != renderedMode || !rich.active || rich.input == nil || rich.virtual || rich.revealState.active != nil ||
-		rich.documentID != doc.ID || rich.source != doc.Text() || rich.richComposing() || rich.input.String() != rich.block.Visible || rich.linkTail.outside || rich.atInlineExit() {
+		rich.documentID != doc.ID || rich.source != doc.Text() || rich.richComposing() || rich.linkTail.outside || rich.atInlineExit() {
+		return inlineLink{}, false
+	}
+	if draft := rich.revealState.live; draft != nil {
+		if draft.span.Kind != "link" || draft.span.Destination == "" {
+			return inlineLink{}, false
+		}
+		from, to := draft.labelFrom, draft.labelTo
+		if from < 0 || to <= from || to > len(rich.block.Visible) {
+			return inlineLink{}, false
+		}
+		address := draft.linkAddress
+		if address == "" {
+			address = resolvedInlineLinkAddress(draft.span)
+		}
+		return inlineLink{span: draft.span, address: address, label: rich.block.Visible[from:to], from: from, to: to}, true
+	}
+	if rich.input.String() != rich.block.Visible {
 		return inlineLink{}, false
 	}
 	sel := rich.input.Selection()
@@ -269,6 +293,9 @@ func applyInlineLinkEdit(state *model, edit *linkEdit, destination string) {
 
 func replaceInlineLink(state *model, target inlineLink, replacement, display string) bool {
 	doc, rich := state.session.Current(), &state.rich
+	if rich.revealState.live != nil {
+		(activeSurfaceController{state: state}).exitLiveSpan(true)
+	}
 	span := target.span.Span
 	if !rich.active || rich.documentID != doc.ID || rich.source != doc.Text() || span.Start < rich.block.Start || span.End > rich.block.End || target.to > len(rich.block.Visible) {
 		return false

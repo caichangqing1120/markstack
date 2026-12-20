@@ -282,6 +282,7 @@ func TestStableCatalogKeysAtCallSitesExist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	englishCatalog := defaultStore.catalog(English)
 	positions := token.NewFileSet()
 	for _, path := range files {
 		if strings.HasSuffix(path, "_test.go") {
@@ -314,7 +315,7 @@ func TestStableCatalogKeysAtCallSitesExist(t *testing.T) {
 				return true
 			}
 			if key, literal := sourceLiteral(call.Args[1]); literal {
-				if _, exists := catalogs[English][key]; !exists {
+				if _, exists := englishCatalog[key]; !exists {
 					t.Errorf("%s: unknown stable message key %q", positions.Position(call.Pos()), key)
 				}
 			}

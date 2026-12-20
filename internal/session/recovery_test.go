@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
+	"sync"
 	"testing"
 
 	"markstack/internal/workspace"
@@ -464,5 +467,214 @@ func TestRecoveryStoreSupportsMoreThan32DraftsAndEnforcesCeiling(t *testing.T) {
 	})
 	if err := store.Save(snapshot); !errors.Is(err, ErrCorruptRecovery) {
 		t.Fatalf("Save with %d drafts = %v, want ErrCorruptRecovery", len(snapshot.Drafts), err)
+	}
+}
+
+func TestRecoveryStoreFourFactorIntegrityFastPathAndTamperRejection(t *testing.T) {
+	root := t.TempDir()
+	store := RecoveryStore{Path: filepath.Join(root, "MarkStack", "recovery.json")}
+	makeSnap := func(seq int) RecoverySnapshot {
+		return RecoverySnapshot{
+			Version:  recoveryVersion,
+			ActiveID: 1,
+			Drafts: []RecoveryDraft{
+				{ID: 1, Title: "note.md", Body: fmt.Sprintf("draft revision %04d", seq), Saved: "", Newline: "\n"},
+			},
+		}
+	}
+
+	// 1. Consecutive 10 Saves: after the first Save creates the file and primes the
+	// 4-factor verified cache (SameFile + Size + ModTime + SHA-256), the next 9 Saves
+	// must skip JSON unmarshaling completely (decode delta == 0).
+	if err := store.Save(makeSnap(0)); err != nil {
+		t.Fatal(err)
+	}
+	beforeDecodes := recoveryJSONDecodeCount.Load()
+	for i := 1; i <= 9; i++ {
+		if err := store.Save(makeSnap(i)); err != nil {
+			t.Fatalf("consecutive Save #%d failed: %v", i, err)
+		}
+	}
+	if got := recoveryJSONDecodeCount.Load() - beforeDecodes; got != 0 {
+		t.Fatalf("9 consecutive Saves performed %d JSON decodes, want 0", got)
+	}
+
+	// 2. Same inode, same size, forged identical mtime, in-place corrupted JSON:
+	// SHA-256 mismatch must force fallback to full readRecovery -> ErrCorruptRecovery
+	// without overwriting the corrupted journal.
+	origInfo, err := os.Lstat(store.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tampered := append([]byte("{corrupt"), bytes.Repeat([]byte(" "), int(origInfo.Size())-len("{corrupt"))...)
+	if int64(len(tampered)) != origInfo.Size() {
+		t.Fatalf("tampered size %d != orig %d", len(tampered), origInfo.Size())
+	}
+	f, err := os.OpenFile(store.Path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt(tampered, 0); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(store.Path, origInfo.ModTime(), origInfo.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	afterTamperInfo, err := os.Lstat(store.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(origInfo, afterTamperInfo) || afterTamperInfo.Size() != origInfo.Size() || !afterTamperInfo.ModTime().Equal(origInfo.ModTime()) {
+		t.Fatalf("tamper setup failed to preserve inode/size/mtime: orig=%v/%d/%v after=%v/%d/%v",
+			origInfo.Name(), origInfo.Size(), origInfo.ModTime(),
+			afterTamperInfo.Name(), afterTamperInfo.Size(), afterTamperInfo.ModTime())
+	}
+	if err := store.Save(makeSnap(10)); !errors.Is(err, ErrCorruptRecovery) {
+		t.Fatalf("in-place same-inode/size/mtime tamper Save = %v, want ErrCorruptRecovery", err)
+	}
+	if disk, err := os.ReadFile(store.Path); err != nil || !bytes.Equal(disk, tampered) {
+		t.Fatalf("tampered journal was modified: err=%v", err)
+	}
+
+	// 3. Replacement with a new inode containing corrupt JSON -> ErrCorruptRecovery.
+	if err := os.Remove(store.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(makeSnap(11)); err != nil {
+		t.Fatal(err)
+	}
+	newInodePath := filepath.Join(filepath.Dir(store.Path), "replacement.json")
+	if err := os.WriteFile(newInodePath, []byte("{bad-new-inode"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(newInodePath, store.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(makeSnap(12)); !errors.Is(err, ErrCorruptRecovery) {
+		t.Fatalf("replaced new-inode corrupt Save = %v, want ErrCorruptRecovery", err)
+	}
+
+	// 4. Truncated corrupt file -> ErrCorruptRecovery.
+	if err := os.Remove(store.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(makeSnap(13)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(store.Path, 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(makeSnap(14)); !errors.Is(err, ErrCorruptRecovery) {
+		t.Fatalf("truncated corrupt Save = %v, want ErrCorruptRecovery", err)
+	}
+
+	// 5. Symlink swap after cached Save -> ErrUnsafeRecoveryPath without touching target.
+	if err := os.Remove(store.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(makeSnap(15)); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.json")
+	if err := os.WriteFile(outside, []byte("untouched"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(store.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, store.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(makeSnap(16)); !errors.Is(err, ErrUnsafeRecoveryPath) {
+		t.Fatalf("symlink swap Save = %v, want ErrUnsafeRecoveryPath", err)
+	}
+	if got, err := os.ReadFile(outside); err != nil || string(got) != "untouched" {
+		t.Fatalf("symlink target changed: %q err=%v", got, err)
+	}
+
+	// 6. Loose 0644 permissions after cached Save -> ErrUnsafeRecoveryPath (POSIX).
+	if runtime.GOOS != "windows" {
+		if err := os.Remove(store.Path); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Save(makeSnap(17)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(store.Path, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Save(makeSnap(18)); !errors.Is(err, ErrUnsafeRecoveryPath) {
+			t.Fatalf("0644 loose-mode Save = %v, want ErrUnsafeRecoveryPath", err)
+		}
+		if err := os.Chmod(store.Path, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 7. Load() primes the verified cache so subsequent Save skips JSON decode;
+	// clean Save(empty) removes the file and evicts the cache entry.
+	if err := os.Remove(store.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := store.Save(makeSnap(19)); err != nil {
+		t.Fatal(err)
+	}
+	// Evict via forget to simulate cold process Load().
+	_, _, canonical, err := store.openRootWithKey(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forgetVerifiedRecovery(canonical)
+	if _, err := store.Load(); err != nil {
+		t.Fatal(err)
+	}
+	beforeLoadSave := recoveryJSONDecodeCount.Load()
+	if err := store.Save(makeSnap(20)); err != nil {
+		t.Fatal(err)
+	}
+	if got := recoveryJSONDecodeCount.Load() - beforeLoadSave; got != 0 {
+		t.Fatalf("Save after Load performed %d JSON decodes, want 0", got)
+	}
+	if err := store.Save(RecoverySnapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := lookupVerifiedRecovery(canonical); ok {
+		t.Fatal("empty Save did not evict cache entry")
+	}
+
+	// 8. Concurrent Save/Load across >16 stores exercises bounded cache eviction under -race.
+	var wg sync.WaitGroup
+	for i := range 24 {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			s := RecoveryStore{Path: filepath.Join(root, fmt.Sprintf("store-%02d", idx), "recovery.json")}
+			for step := range 3 {
+				snap := RecoverySnapshot{
+					Version:  recoveryVersion,
+					ActiveID: 1,
+					Drafts:   []RecoveryDraft{{ID: 1, Title: "c.md", Body: strings.Repeat("x", step+1), Saved: "", Newline: "\n"}},
+				}
+				if err := s.Save(snap); err != nil {
+					t.Errorf("concurrent Save store-%02d step %d: %v", idx, step, err)
+					return
+				}
+				if _, err := s.Load(); err != nil {
+					t.Errorf("concurrent Load store-%02d step %d: %v", idx, step, err)
+					return
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	verifiedRecoveryCache.mu.Lock()
+	cacheLen := len(verifiedRecoveryCache.entries)
+	verifiedRecoveryCache.mu.Unlock()
+	if cacheLen > maxVerifiedRecoveryEntries {
+		t.Fatalf("verifiedRecoveryCache grew to %d, want <= %d", cacheLen, maxVerifiedRecoveryEntries)
 	}
 }

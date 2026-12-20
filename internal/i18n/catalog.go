@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -18,34 +20,145 @@ import (
 //go:embed catalogs/*.json
 var catalogFiles embed.FS
 
-var catalogs, legacyKeys = loadCatalogs()
-
 type legacyPair struct{ zh, english string }
 
-func loadCatalogs() (map[Locale]map[string]string, map[legacyPair]string) {
-	all := make(map[Locale]map[string]string, len(catalogLocales))
-	for _, locale := range catalogLocales {
+type catalogStore struct {
+	once     [len(catalogLocales)]sync.Once
+	loaded   [len(catalogLocales)]atomic.Bool
+	catalogs [len(catalogLocales)]map[string]string
+
+	legacyOnce   sync.Once
+	legacyLoaded atomic.Bool
+	legacyKeys   map[legacyPair]string
+}
+
+var defaultStore catalogStore
+
+func catalogIndex(locale Locale) int {
+	switch locale {
+	case ZhCN:
+		return 0
+	case ZhTW:
+		return 1
+	case English:
+		return 2
+	case Japanese:
+		return 3
+	case Korean:
+		return 4
+	default:
+		return -1
+	}
+}
+
+func (s *catalogStore) catalog(locale Locale) map[string]string {
+	idx := catalogIndex(locale)
+	if idx < 0 {
+		return nil
+	}
+	s.once[idx].Do(func() {
 		path := "catalogs/" + string(locale) + ".json"
 		data, err := catalogFiles.ReadFile(path)
 		if err != nil {
 			panic(err)
 		}
-		all[locale], err = parseCatalog(data)
+		entries, err := parseCatalog(data)
 		if err != nil {
 			panic(fmt.Errorf("i18n: %s: %w", path, err))
 		}
-	}
-	legacy := make(map[legacyPair]string, len(all[ZhCN]))
-	for key, zh := range all[ZhCN] {
-		if english, ok := all[English][key]; ok {
-			pair := legacyPair{zh, english}
-			if previous, duplicate := legacy[pair]; duplicate {
-				panic(fmt.Errorf("i18n: ambiguous legacy pair in %s and %s", previous, key))
+		s.catalogs[idx] = entries
+		s.loaded[idx].Store(true)
+	})
+	return s.catalogs[idx]
+}
+
+func (s *catalogStore) legacyIndex() map[legacyPair]string {
+	s.legacyOnce.Do(func() {
+		zh := s.catalog(ZhCN)
+		en := s.catalog(English)
+		legacy := make(map[legacyPair]string, len(zh))
+		for key, zhText := range zh {
+			if englishText, ok := en[key]; ok {
+				pair := legacyPair{zhText, englishText}
+				if previous, duplicate := legacy[pair]; duplicate {
+					panic(fmt.Errorf("i18n: ambiguous legacy pair in %s and %s", previous, key))
+				}
+				legacy[pair] = key
 			}
-			legacy[pair] = key
+		}
+		s.legacyKeys = legacy
+		s.legacyLoaded.Store(true)
+	})
+	return s.legacyKeys
+}
+
+func (s *catalogStore) isLoaded(locale Locale) bool {
+	idx := catalogIndex(locale)
+	if idx < 0 {
+		return false
+	}
+	return s.loaded[idx].Load()
+}
+
+func (s *catalogStore) loadedCount() int {
+	count := 0
+	for i := range s.loaded {
+		if s.loaded[i].Load() {
+			count++
 		}
 	}
-	return all, legacy
+	return count
+}
+
+func (s *catalogStore) text(locale Locale, key string, args ...any) string {
+	var value string
+	var ok bool
+	if cat := s.catalog(locale); cat != nil {
+		value, ok = cat[key]
+	}
+	if !ok && locale != English {
+		value, ok = s.catalog(English)[key]
+	}
+	if !ok {
+		return key
+	}
+	if len(args) != 0 {
+		return fmt.Sprintf(value, args...)
+	}
+	return value
+}
+
+func (s *catalogStore) legacyKey(zh, english string) (string, bool) {
+	key, ok := s.legacyIndex()[legacyPair{zh, english}]
+	return key, ok
+}
+
+func (s *catalogStore) legacy(locale Locale, zh, english string) string {
+	if locale == ZhCN {
+		return zh
+	}
+	if locale == English {
+		return english
+	}
+	if key, ok := s.legacyKey(zh, english); ok {
+		return s.text(locale, key)
+	}
+	if locale == ZhTW || locale == System || locale == "" {
+		return zh
+	}
+	return english
+}
+
+func loadAllCatalogs() map[Locale]map[string]string {
+	all := make(map[Locale]map[string]string, len(catalogLocales))
+	for _, locale := range catalogLocales {
+		all[locale] = defaultStore.catalog(locale)
+	}
+	return all
+}
+
+func loadedCatalogCount() int {
+	return defaultStore.loadedCount()
 }
 
 func parseCatalog(data []byte) (map[string]string, error) {
@@ -89,35 +202,18 @@ func parseCatalog(data []byte) (map[string]string, error) {
 // translations use English while a catalog is being migrated; the coverage
 // tests reject missing translations. An unknown key remains visible as its key.
 func Text(locale Locale, key string, args ...any) string {
-	value, ok := catalogs[locale][key]
-	if !ok {
-		value, ok = catalogs[English][key]
-	}
-	if !ok {
-		return key
-	}
-	if len(args) != 0 {
-		return fmt.Sprintf(value, args...)
-	}
-	return value
+	return defaultStore.text(locale, key, args...)
 }
 
 // LegacyKey resolves an existing bilingual template to its stable message key.
 // The index comes from the same Chinese and English catalogs that Text uses.
 func LegacyKey(zh, english string) (string, bool) {
-	key, ok := legacyKeys[legacyPair{zh, english}]
-	return key, ok
+	return defaultStore.legacyKey(zh, english)
 }
 
 // Legacy supports existing local(zh, english) call sites during migration. New
 // code should use Text with a stable key. It never tries to reverse-format a
 // sentence that already contains a document title or another runtime value.
 func Legacy(locale Locale, zh, english string) string {
-	if key, ok := LegacyKey(zh, english); ok {
-		return Text(locale, key)
-	}
-	if locale == ZhCN || locale == ZhTW || locale == System || locale == "" {
-		return zh
-	}
-	return english
+	return defaultStore.legacy(locale, zh, english)
 }

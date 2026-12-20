@@ -35,29 +35,231 @@ const (
 	Quit
 )
 
+type dirtyStateCache struct {
+	valid     bool
+	editor    *text.Editor
+	editRev   uint64
+	composing bool
+	savedRev  uint64
+	dirty     bool
+}
+
 type Document struct {
-	ID                 int
-	Path               string
-	Title              string
-	Kind               workspace.DocumentKind
-	Editor             *text.Editor
-	saved              string
-	snapshot           workspace.Snapshot
-	snapshotSHA256     [32]byte
-	snapshotSHA256Done bool
-	recoveryConflict   bool
-	recoveryExists     bool
-	recoveryBaseline   [32]byte
-	recoveryLocation   string
-	viewHistory        viewSelectionJournal
-	encoding           encodingJournal
-	lineEndings        lineEndingJournal
+	ID                    int
+	Path                  string
+	Title                 string
+	Kind                  workspace.DocumentKind
+	Editor                *text.Editor
+	saved                 string
+	savedRev              uint64
+	savedRuneCount        int
+	savePointEditor       *text.Editor
+	savePointEditRev      uint64
+	savePointHistory      text.HistoryCursor
+	savePointHistoryOK    bool
+	dirtyHistoryEpoch     text.HistoryCursor
+	dirtyHistoryCursor    text.HistoryCursor
+	dirtyHistoryValid     bool
+	tentativeBaseValid    bool
+	tentativeBaseBoundary int
+	tentativeBaseBytes    int
+	tentativeBaseDirty    bool
+	dirtyCache            dirtyStateCache
+	snapshot              workspace.Snapshot
+	snapshotSHA256        [32]byte
+	snapshotSHA256Done    bool
+	recoveryConflict      bool
+	recoveryExists        bool
+	recoveryBaseline      [32]byte
+	recoveryLocation      string
+	viewHistory           viewSelectionJournal
+	encoding              encodingJournal
+	lineEndings           lineEndingJournal
+}
+
+func (document *Document) markCleanBaseline() {
+	document.savedRev++
+	document.savedRuneCount = utf8.RuneCountInString(document.saved)
+	document.dirtyCache.valid = false
+	document.tentativeBaseValid = false
+	document.savePointEditor = nil
+	document.savePointHistory = text.HistoryCursor{}
+	document.savePointHistoryOK = false
+	document.dirtyHistoryValid = false
+	if document.Editor == nil || document.Encoding() != workspace.EncodingUTF8 {
+		return
+	}
+	document.Editor.SetSavePoint()
+	document.Editor.EnableTentativeComposition()
+	document.savePointEditor = document.Editor
+	document.savePointEditRev = document.Editor.TrackEdits()
+	if epoch, _, ok := document.Editor.TrackHistory(); ok {
+		document.savePointHistory = epoch
+		document.savePointHistoryOK = true
+		if _, latest, sinceOK := document.Editor.HistorySince(epoch); sinceOK {
+			document.dirtyHistoryEpoch = epoch
+			document.dirtyHistoryCursor = latest
+			document.dirtyHistoryValid = true
+		}
+	}
+}
+
+func (document *Document) markDirtyBaseline() {
+	document.savedRev++
+	document.savedRuneCount = utf8.RuneCountInString(document.saved)
+	document.dirtyCache.valid = false
+	document.tentativeBaseValid = false
+	document.savePointEditor = nil
+	document.savePointHistory = text.HistoryCursor{}
+	document.savePointHistoryOK = false
+	document.dirtyHistoryValid = false
+	if document.Editor != nil && document.Encoding() == workspace.EncodingUTF8 {
+		document.Editor.EnableTentativeComposition()
+	}
+}
+
+func (document *Document) tentativeDirtyFastPath(compRange text.Range) (dirty bool, ok bool) {
+	editor := document.Editor
+	if document.Encoding() != workspace.EncodingUTF8 || document.savePointEditor != editor || document.recoveryConflict || !document.dirtyHistoryValid {
+		return false, false
+	}
+	epoch, _, epochOK := editor.TrackHistory()
+	if !epochOK || epoch != document.dirtyHistoryEpoch {
+		document.dirtyHistoryValid = false
+		document.tentativeBaseValid = false
+		return false, false
+	}
+	frames, latest, sinceOK := editor.HistorySince(document.dirtyHistoryCursor)
+	if !sinceOK {
+		document.dirtyHistoryValid = false
+		document.tentativeBaseValid = false
+		return false, false
+	}
+	document.dirtyHistoryCursor = latest
+	if len(frames) == 0 {
+		if document.dirtyCache.valid &&
+			document.dirtyCache.editor == editor &&
+			document.dirtyCache.composing &&
+			document.dirtyCache.savedRev == document.savedRev {
+			return document.dirtyCache.dirty, true
+		}
+		return false, false
+	}
+	last := frames[len(frames)-1]
+	firstInsert := 0
+	for firstInsert < len(last.Steps) && last.Steps[firstInsert].Operation == text.HistoryUndo {
+		firstInsert++
+	}
+	if firstInsert >= len(last.Steps) {
+		document.tentativeBaseValid = false
+		return false, false
+	}
+	compStartByte := editor.ByteOffset(compRange.Start)
+	compEndByte := editor.ByteOffset(compRange.End)
+	compBytes := compEndByte - compStartByte
+	insertedBytes := 0
+	for i := firstInsert; i < len(last.Steps); i++ {
+		step := last.Steps[i]
+		if step.Operation != text.HistoryForward || step.Primitive != text.HistoryInsert ||
+			step.Position < compStartByte || step.Position+step.Length > compEndByte {
+			document.tentativeBaseValid = false
+			return false, false
+		}
+		insertedBytes += step.Length
+	}
+	if insertedBytes != compBytes {
+		document.tentativeBaseValid = false
+		return false, false
+	}
+	firstStep := last.Steps[firstInsert]
+	baseBoundary := firstStep.Context.Current - 1
+	baseSave := firstStep.Context.Save
+	baseBytes := firstStep.BeforeBytes
+	if baseSave >= 0 && baseBoundary == baseSave && baseBytes == len(document.saved) {
+		document.tentativeBaseValid = true
+		document.tentativeBaseBoundary = baseBoundary
+		document.tentativeBaseBytes = baseBytes
+		document.tentativeBaseDirty = false
+		return false, true
+	}
+	if baseBytes != len(document.saved) {
+		document.tentativeBaseValid = true
+		document.tentativeBaseBoundary = baseBoundary
+		document.tentativeBaseBytes = baseBytes
+		document.tentativeBaseDirty = true
+		return true, true
+	}
+	if len(frames) == 1 && firstInsert > 0 &&
+		document.tentativeBaseValid &&
+		document.tentativeBaseBoundary == baseBoundary &&
+		document.tentativeBaseBytes == baseBytes {
+		return document.tentativeBaseDirty, true
+	}
+	document.tentativeBaseValid = true
+	document.tentativeBaseBoundary = baseBoundary
+	document.tentativeBaseBytes = baseBytes
+	return false, false
 }
 
 func (document *Document) Text() string { _ = document.SyncEncoding(); return document.Editor.String() }
 func (document *Document) Dirty() bool {
 	_ = document.SyncEncoding()
-	return document.Editor.CommittedString() != document.saved || document.encoding.rawChanged
+	editor := document.Editor
+	if document.savedRev == 0 {
+		document.savedRuneCount = utf8.RuneCountInString(document.saved)
+		document.savedRev = 1
+	}
+	if document.Encoding() == workspace.EncodingUTF8 &&
+		document.savePointEditor == editor &&
+		!document.recoveryConflict &&
+		!document.encoding.rawChanged &&
+		editor.AtSavePoint() {
+		if document.savePointHistoryOK {
+			if epoch, _, ok := editor.TrackHistory(); ok && epoch == document.savePointHistory {
+				return false
+			}
+		} else if editor.TrackEdits() == document.savePointEditRev {
+			return false
+		}
+	}
+	compRange, composing := editor.Composition()
+	editRev := editor.TrackEdits()
+	if document.dirtyCache.valid &&
+		document.dirtyCache.editor == editor &&
+		document.dirtyCache.editRev == editRev &&
+		document.dirtyCache.composing == composing &&
+		document.dirtyCache.savedRev == document.savedRev {
+		return document.dirtyCache.dirty || document.encoding.rawChanged
+	}
+	if !composing {
+		document.tentativeBaseValid = false
+	}
+	var dirty bool
+	if !composing && editor.RuneCount() != document.savedRuneCount {
+		dirty = true
+	} else if composing && editor.TentativeCompositionActive() {
+		if fastDirty, ok := document.tentativeDirtyFastPath(compRange); ok {
+			dirty = fastDirty
+		} else {
+			committed := editor.CommittedString()
+			dirty = len(committed) != len(document.saved) || committed != document.saved
+			if document.tentativeBaseValid {
+				document.tentativeBaseDirty = dirty
+			}
+		}
+	} else {
+		committed := editor.CommittedString()
+		dirty = len(committed) != len(document.saved) || committed != document.saved
+	}
+	document.dirtyCache = dirtyStateCache{
+		valid:     true,
+		editor:    editor,
+		editRev:   editRev,
+		composing: composing,
+		savedRev:  document.savedRev,
+		dirty:     dirty,
+	}
+	return dirty || document.encoding.rawChanged
 }
 func (document *Document) Composing() bool {
 	_, composing := document.Editor.Composition()
@@ -82,6 +284,7 @@ func (document *Document) ResetCleanContent(title, body string) {
 	document.Editor = text.NewEditor(body)
 	document.saved = body
 	document.initViewHistory()
+	document.markCleanBaseline()
 }
 func (document *Document) SnapshotSHA256() [32]byte {
 	if !document.snapshotSHA256Done {
@@ -327,6 +530,7 @@ func (session *Session) NewDocument() *Document {
 	session.nextID++
 	document := &Document{ID: session.nextID, Title: session.nextUntitledTitle(".md"), Kind: workspace.MarkdownKind, Editor: text.NewEditor(""), snapshot: workspace.Snapshot{Newline: session.NewDocumentNewline}}
 	document.initViewHistory()
+	document.markCleanBaseline()
 	session.Tabs = append(session.Tabs, document)
 	session.Active = len(session.Tabs) - 1
 	return document
@@ -338,6 +542,7 @@ func (session *Session) NewRichHTML() *Document {
 	document.Kind = workspace.RichHTMLKind
 	document.Editor = text.NewEditor("<p><br></p>")
 	document.initViewHistory()
+	document.markDirtyBaseline()
 	return document
 }
 
@@ -405,6 +610,7 @@ func newDiskDocument(snapshot workspace.Snapshot, kind workspace.DocumentKind) *
 	document := &Document{Path: snapshot.Path, Title: filepath.Base(snapshot.Path), Kind: kind, Editor: editor, saved: snapshot.Text, snapshot: snapshot}
 	document.initViewHistory()
 	document.initializeEncoding(nil)
+	document.markCleanBaseline()
 	return document
 }
 
@@ -506,8 +712,24 @@ func (session *Session) Manifest() SessionManifest {
 	return manifest
 }
 
+// RestoreManifestOptions controls startup restoration behavior.
+type RestoreManifestOptions struct {
+	DeferWorkspaceScan bool
+}
+
+var (
+	manifestLoadView   = workspace.LoadView
+	manifestLoadViewAs = workspace.LoadViewAs
+)
+
 // RestoreManifest merges clean disk tabs with already restored dirty drafts.
 func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, error) {
+	return session.RestoreManifestWithOptions(manifest, RestoreManifestOptions{})
+}
+
+// RestoreManifestWithOptions merges clean disk tabs with already restored dirty
+// drafts, optionally deferring the initial workspace.Scan until after first paint.
+func (session *Session) RestoreManifestWithOptions(manifest SessionManifest, opts RestoreManifestOptions) ([]string, error) {
 	if err := validateManifest(manifest); err != nil {
 		return nil, err
 	}
@@ -574,9 +796,14 @@ func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, err
 			continue
 		}
 		if document == nil {
-			loaded, err := workspace.LoadView(entry.Path)
+			var (
+				loaded workspace.Snapshot
+				err    error
+			)
 			if entry.EncodingExplicit {
-				loaded, err = workspace.LoadViewAs(entry.Path, entry.Encoding)
+				loaded, err = manifestLoadViewAs(entry.Path, entry.Encoding)
+			} else {
+				loaded, err = manifestLoadView(entry.Path)
 			}
 			if err != nil {
 				warnings = append(warnings, entry.Path)
@@ -632,7 +859,16 @@ func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, err
 		canonical, err := filepath.EvalSymlinks(root)
 		if err == nil {
 			root = canonical
-			nodes, err = workspace.Scan(root)
+			if opts.DeferWorkspaceScan {
+				info, statErr := os.Stat(root)
+				if statErr != nil {
+					err = statErr
+				} else if !info.IsDir() {
+					err = errors.New("workspace root is not a directory")
+				}
+			} else {
+				nodes, err = workspace.Scan(root)
+			}
 		}
 		if err != nil {
 			warnings = append(warnings, requested)
@@ -641,7 +877,10 @@ func (session *Session) RestoreManifest(manifest SessionManifest) ([]string, err
 	}
 	if len(tabs) == 0 {
 		nextID++
-		tabs = append(tabs, &Document{ID: nextID, Title: nextUntitledTitleFor(nil, nodes, ".md"), Kind: workspace.MarkdownKind, Editor: text.NewEditor("")})
+		emptyDoc := &Document{ID: nextID, Title: nextUntitledTitleFor(nil, nodes, ".md"), Kind: workspace.MarkdownKind, Editor: text.NewEditor("")}
+		emptyDoc.initViewHistory()
+		emptyDoc.markCleanBaseline()
+		tabs = append(tabs, emptyDoc)
 	}
 	for _, document := range tabs {
 		if document.viewHistory.editor != document.Editor {
@@ -734,6 +973,7 @@ func (session *Session) finishSave(document *Document, next workspace.Snapshot, 
 	document.Kind = workspace.KindOf(path)
 	document.saved = document.Text()
 	document.encoding.rawChanged = false
+	document.markCleanBaseline()
 	if session.Root != "" {
 		if nodes, err := workspace.Scan(session.Root); err == nil {
 			session.Nodes = nodes
@@ -765,9 +1005,14 @@ func (session *Session) reload(document *Document, observed workspace.DiskRevisi
 	if document.Dirty() && !discardDraft {
 		return ErrDirtyDocument
 	}
-	snapshot, err := workspace.LoadView(document.Path)
+	var (
+		snapshot workspace.Snapshot
+		err      error
+	)
 	if document.EncodingExplicit() && !detectEncoding {
 		snapshot, err = workspace.LoadViewAs(document.Path, document.Encoding())
+	} else {
+		snapshot, err = workspace.LoadView(document.Path)
 	}
 	if err != nil {
 		return err

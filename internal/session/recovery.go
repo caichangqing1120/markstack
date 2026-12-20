@@ -14,6 +14,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
@@ -58,16 +61,95 @@ type RecoverySnapshot struct {
 	Drafts   []RecoveryDraft `json:"drafts"`
 }
 
+const maxVerifiedRecoveryEntries = 16
+
+type verifiedRecoveryFile struct {
+	info   os.FileInfo
+	size   int64
+	mod    time.Time
+	digest [sha256.Size]byte
+}
+
+type verifiedRecoveryEntry struct {
+	path string
+	file verifiedRecoveryFile
+}
+
+var verifiedRecoveryCache struct {
+	mu      sync.Mutex
+	entries []verifiedRecoveryEntry
+}
+
+var recoveryJSONDecodeCount atomic.Int64
+
+func lookupVerifiedRecovery(canonicalPath string) (verifiedRecoveryFile, bool) {
+	if canonicalPath == "" {
+		return verifiedRecoveryFile{}, false
+	}
+	verifiedRecoveryCache.mu.Lock()
+	defer verifiedRecoveryCache.mu.Unlock()
+	for _, entry := range verifiedRecoveryCache.entries {
+		if entry.path == canonicalPath {
+			return entry.file, true
+		}
+	}
+	return verifiedRecoveryFile{}, false
+}
+
+func rememberVerifiedRecovery(canonicalPath string, file verifiedRecoveryFile) {
+	if canonicalPath == "" || file.info == nil {
+		return
+	}
+	verifiedRecoveryCache.mu.Lock()
+	defer verifiedRecoveryCache.mu.Unlock()
+	for i, entry := range verifiedRecoveryCache.entries {
+		if entry.path == canonicalPath {
+			copy(verifiedRecoveryCache.entries[i:], verifiedRecoveryCache.entries[i+1:])
+			verifiedRecoveryCache.entries[len(verifiedRecoveryCache.entries)-1] = verifiedRecoveryEntry{path: canonicalPath, file: file}
+			return
+		}
+	}
+	if len(verifiedRecoveryCache.entries) >= maxVerifiedRecoveryEntries {
+		copy(verifiedRecoveryCache.entries, verifiedRecoveryCache.entries[1:])
+		verifiedRecoveryCache.entries[len(verifiedRecoveryCache.entries)-1] = verifiedRecoveryEntry{path: canonicalPath, file: file}
+		return
+	}
+	verifiedRecoveryCache.entries = append(verifiedRecoveryCache.entries, verifiedRecoveryEntry{path: canonicalPath, file: file})
+}
+
+func forgetVerifiedRecovery(canonicalPath string) {
+	if canonicalPath == "" {
+		return
+	}
+	verifiedRecoveryCache.mu.Lock()
+	defer verifiedRecoveryCache.mu.Unlock()
+	for i, entry := range verifiedRecoveryCache.entries {
+		if entry.path == canonicalPath {
+			copy(verifiedRecoveryCache.entries[i:], verifiedRecoveryCache.entries[i+1:])
+			verifiedRecoveryCache.entries[len(verifiedRecoveryCache.entries)-1] = verifiedRecoveryEntry{}
+			verifiedRecoveryCache.entries = verifiedRecoveryCache.entries[:len(verifiedRecoveryCache.entries)-1]
+			return
+		}
+	}
+}
+
 type RecoveryStore struct{ Path string }
 
 func (store RecoveryStore) Load() (RecoverySnapshot, error) {
-	root, name, err := store.openRoot(false)
+	root, name, canonicalPath, err := store.openRootWithKey(false)
 	if err != nil || root == nil {
 		return RecoverySnapshot{Version: recoveryVersion}, err
 	}
 	defer root.Close()
-	snapshot, _, err := readRecovery(root, name)
-	return snapshot, err
+	snapshot, exists, verified, err := readRecoveryWithDigest(root, name)
+	if err != nil || !exists {
+		forgetVerifiedRecovery(canonicalPath)
+		return snapshot, err
+	}
+	if verified.info != nil {
+		rememberVerifiedRecovery(canonicalPath, verified)
+	}
+	return snapshot, nil
 }
 
 func (store RecoveryStore) Save(snapshot RecoverySnapshot) error {
@@ -77,18 +159,19 @@ func (store RecoveryStore) Save(snapshot RecoverySnapshot) error {
 	if err := validateRecovery(snapshot); err != nil {
 		return err
 	}
-	root, name, err := store.openRoot(len(snapshot.Drafts) > 0)
+	root, name, canonicalPath, err := store.openRootWithKey(len(snapshot.Drafts) > 0)
 	if err != nil || root == nil {
 		return err
 	}
 	defer root.Close()
-	if _, _, err := readRecovery(root, name); err != nil {
+	if err := verifyExistingRecovery(root, name, canonicalPath); err != nil {
 		return err
 	}
 	if len(snapshot.Drafts) == 0 {
 		if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		forgetVerifiedRecovery(canonicalPath)
 		return syncRecoveryDirectory(root)
 	}
 	encodingBytes := recoveryEncodingWireBytes(snapshot.Drafts)
@@ -132,6 +215,7 @@ func (store RecoveryStore) Save(snapshot RecoverySnapshot) error {
 	}
 	if info, err := root.Lstat(name); err == nil {
 		if !info.Mode().IsRegular() {
+			forgetVerifiedRecovery(canonicalPath)
 			return ErrUnsafeRecoveryPath
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -140,7 +224,94 @@ func (store RecoveryStore) Save(snapshot RecoverySnapshot) error {
 	if err := root.Rename(temporary, name); err != nil {
 		return err
 	}
-	return syncRecoveryDirectory(root)
+	if err := syncRecoveryDirectory(root); err != nil {
+		forgetVerifiedRecovery(canonicalPath)
+		return err
+	}
+	if info, err := root.Lstat(name); err == nil && info.Mode().IsRegular() && privateSessionMode(info.Mode()) && info.Size() == int64(len(data)) {
+		rememberVerifiedRecovery(canonicalPath, verifiedRecoveryFile{
+			info:   info,
+			size:   info.Size(),
+			mod:    info.ModTime(),
+			digest: sha256.Sum256(data),
+		})
+	} else {
+		forgetVerifiedRecovery(canonicalPath)
+	}
+	return nil
+}
+
+func verifyExistingRecovery(root *os.Root, name, canonicalPath string) error {
+	info, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		forgetVerifiedRecovery(canonicalPath)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || !privateSessionMode(info.Mode()) {
+		forgetVerifiedRecovery(canonicalPath)
+		return ErrUnsafeRecoveryPath
+	}
+	if cached, ok := lookupVerifiedRecovery(canonicalPath); ok &&
+		os.SameFile(cached.info, info) &&
+		info.Size() == cached.size &&
+		info.ModTime().Equal(cached.mod) {
+		if verified, unsafeErr := verifyCachedRecoveryDigest(root, name, cached); unsafeErr != nil {
+			forgetVerifiedRecovery(canonicalPath)
+			return unsafeErr
+		} else if verified {
+			return nil
+		}
+		forgetVerifiedRecovery(canonicalPath)
+	}
+	_, exists, verified, err := readRecoveryWithDigest(root, name)
+	if err != nil {
+		forgetVerifiedRecovery(canonicalPath)
+		return err
+	}
+	if exists && verified.info != nil {
+		rememberVerifiedRecovery(canonicalPath, verified)
+	} else if !exists {
+		forgetVerifiedRecovery(canonicalPath)
+	}
+	return nil
+}
+
+func verifyCachedRecoveryDigest(root *os.Root, name string, cached verifiedRecoveryFile) (bool, error) {
+	file, err := root.Open(name)
+	if err != nil {
+		return false, nil
+	}
+	defer file.Close()
+	openedInfo, err := file.Stat()
+	if err != nil {
+		return false, nil
+	}
+	curInfo, err := root.Lstat(name)
+	if err != nil {
+		return false, nil
+	}
+	if !curInfo.Mode().IsRegular() || !privateSessionMode(curInfo.Mode()) {
+		return false, ErrUnsafeRecoveryPath
+	}
+	if !openedInfo.Mode().IsRegular() ||
+		!os.SameFile(cached.info, openedInfo) ||
+		!os.SameFile(openedInfo, curInfo) ||
+		openedInfo.Size() != cached.size ||
+		!openedInfo.ModTime().Equal(cached.mod) {
+		return false, nil
+	}
+	h := sha256.New()
+	var buf [32 * 1024]byte
+	written, err := io.CopyBuffer(h, io.LimitReader(file, maxRecoveryBytes+1), buf[:])
+	if err != nil || written != cached.size {
+		return false, nil
+	}
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return sum == cached.digest, nil
 }
 
 func recoveryTextExceedsWireLimit(drafts []RecoveryDraft, limit int) bool {
@@ -202,76 +373,101 @@ func recoveryTextHasLongEscapes(drafts []RecoveryDraft) bool {
 }
 
 func (store RecoveryStore) openRoot(create bool) (*os.Root, string, error) {
+	root, name, _, err := store.openRootWithKey(create)
+	return root, name, err
+}
+
+func (store RecoveryStore) openRootWithKey(create bool) (*os.Root, string, string, error) {
 	if store.Path == "" {
-		return nil, "", ErrUnsafeRecoveryPath
+		return nil, "", "", ErrUnsafeRecoveryPath
 	}
 	absolute, err := filepath.Abs(store.Path)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	directory, name := filepath.Dir(absolute), filepath.Base(absolute)
 	if name == "." || name == string(filepath.Separator) {
-		return nil, "", ErrUnsafeRecoveryPath
+		return nil, "", "", ErrUnsafeRecoveryPath
 	}
 	if create {
 		if err := os.MkdirAll(directory, 0700); err != nil {
-			return nil, "", err
+			return nil, "", "", err
 		}
 	}
 	info, err := os.Lstat(directory)
 	if errors.Is(err, os.ErrNotExist) && !create {
-		return nil, name, nil
+		return nil, name, "", nil
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	if !info.IsDir() || !privateSessionMode(info.Mode()) {
-		return nil, "", ErrUnsafeRecoveryPath
+		return nil, "", "", ErrUnsafeRecoveryPath
+	}
+	canonicalDir := directory
+	if resolved, resolveErr := filepath.EvalSymlinks(directory); resolveErr == nil {
+		canonicalDir = filepath.Clean(resolved)
 	}
 	root, err := os.OpenRoot(directory)
-	return root, name, err
+	return root, name, filepath.Join(canonicalDir, name), err
 }
 
 func readRecovery(root *os.Root, name string) (RecoverySnapshot, bool, error) {
+	snapshot, exists, _, err := readRecoveryWithDigest(root, name)
+	return snapshot, exists, err
+}
+
+func readRecoveryWithDigest(root *os.Root, name string) (RecoverySnapshot, bool, verifiedRecoveryFile, error) {
 	empty := RecoverySnapshot{Version: recoveryVersion}
 	info, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return empty, false, nil
+		return empty, false, verifiedRecoveryFile{}, nil
 	}
 	if err != nil {
-		return empty, false, err
+		return empty, false, verifiedRecoveryFile{}, err
 	}
 	if !info.Mode().IsRegular() || !privateSessionMode(info.Mode()) {
-		return empty, false, ErrUnsafeRecoveryPath
+		return empty, false, verifiedRecoveryFile{}, ErrUnsafeRecoveryPath
 	}
 	if info.Size() > maxRecoveryBytes {
-		return empty, false, ErrCorruptRecovery
+		return empty, false, verifiedRecoveryFile{}, ErrCorruptRecovery
 	}
 	file, err := root.Open(name)
 	if err != nil {
-		return empty, false, err
+		return empty, false, verifiedRecoveryFile{}, err
 	}
 	defer file.Close()
 	if current, err := root.Lstat(name); err != nil || !current.Mode().IsRegular() {
-		return empty, false, ErrUnsafeRecoveryPath
+		return empty, false, verifiedRecoveryFile{}, ErrUnsafeRecoveryPath
 	}
+	openedInfo, openedStatErr := file.Stat()
 	data, err := readRecoveryBytes(file, info.Size())
 	if err != nil {
-		return empty, false, err
+		return empty, false, verifiedRecoveryFile{}, err
 	}
 	if len(data) > maxRecoveryBytes || !utf8.Valid(data) {
-		return empty, false, ErrCorruptRecovery
+		return empty, false, verifiedRecoveryFile{}, ErrCorruptRecovery
 	}
+	recoveryJSONDecodeCount.Add(1)
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var snapshot RecoverySnapshot
 	if err := decoder.Decode(&snapshot); err != nil || decoder.Decode(new(any)) != io.EOF {
-		return empty, false, ErrCorruptRecovery
+		return empty, false, verifiedRecoveryFile{}, ErrCorruptRecovery
 	}
 	if err := validateRecovery(snapshot); err != nil {
-		return empty, false, err
+		return empty, false, verifiedRecoveryFile{}, err
 	}
-	return snapshot, true, nil
+	var verified verifiedRecoveryFile
+	if openedStatErr == nil && openedInfo.Mode().IsRegular() && os.SameFile(info, openedInfo) && openedInfo.Size() == int64(len(data)) {
+		verified = verifiedRecoveryFile{
+			info:   openedInfo,
+			size:   openedInfo.Size(),
+			mod:    openedInfo.ModTime(),
+			digest: sha256.Sum256(data),
+		}
+	}
+	return snapshot, true, verified, nil
 }
 
 func readRecoveryBytes(file io.Reader, size int64) ([]byte, error) {
@@ -431,6 +627,10 @@ func (session *Session) RecoverySnapshot() RecoverySnapshot {
 }
 
 func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
+	return session.RestoreRecoveryWithOptions(snapshot, RestoreManifestOptions{})
+}
+
+func (session *Session) RestoreRecoveryWithOptions(snapshot RecoverySnapshot, opts RestoreManifestOptions) error {
 	if err := validateRecovery(snapshot); err != nil {
 		return err
 	}
@@ -464,10 +664,15 @@ func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
 		if draft.Path != "" {
 			location, locationErr := workspace.CanonicalLocation(draft.Path)
 			if locationErr == nil && draft.DiskExists && location == draft.DiskLocation {
-				current, err := workspace.Load(draft.Path)
+				var (
+					current workspace.Snapshot
+					err     error
+				)
 				if draft.Encoding != workspace.EncodingUTF8 || draft.EncodingExplicit {
 					current, err = workspace.LoadAs(draft.Path, draft.Encoding)
 					current.EncodingExplicit = draft.EncodingExplicit
+				} else {
+					current, err = workspace.Load(draft.Path)
 				}
 				if err == nil && sha256.Sum256(current.Bytes) == draft.DiskSHA256 && current.Location() == draft.DiskLocation {
 					// Bytes alone cannot distinguish a BOM from an inserted U+FEFF.
@@ -504,6 +709,7 @@ func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
 				document.initializeEncoding(provenance)
 			}
 		}
+		document.markDirtyBaseline()
 		if draft.SavedNewline != "" && draft.Newline != savedNewline {
 			document.initLineEndingHistory(draft.Newline)
 		}
@@ -517,9 +723,11 @@ func (session *Session) RestoreRecovery(snapshot RecoverySnapshot) error {
 	root := snapshot.Root
 	if root != "" {
 		if info, err := os.Lstat(root); err == nil && info.Mode().IsDir() {
-			nodes, err = workspace.Scan(root)
-			if err != nil {
-				root = ""
+			if !opts.DeferWorkspaceScan {
+				nodes, err = workspace.Scan(root)
+				if err != nil {
+					root = ""
+				}
 			}
 		} else {
 			root = ""

@@ -30,6 +30,7 @@ func TestSingleCatalogServesStableKeysAndLegacyPairs(t *testing.T) {
 }
 
 func TestCatalogCoverageAndPlaceholders(t *testing.T) {
+	catalogs := loadAllCatalogs()
 	for _, locale := range catalogLocales {
 		if len(catalogs[locale]) != len(catalogs[English]) {
 			t.Errorf("%s has %d keys; English has %d", locale, len(catalogs[locale]), len(catalogs[English]))
@@ -54,6 +55,7 @@ func TestCatalogCoverageAndPlaceholders(t *testing.T) {
 }
 
 func TestNewLanguageCatalogsDoNotUseEnglishStandIns(t *testing.T) {
+	catalogs := loadAllCatalogs()
 	// Product names, repository names and protocol names are intentionally
 	// literal. This small list is not a general allowance for English fallback.
 	technical := map[string]bool{"MarkStack": true, "CNB": true, "GitHub": true, "S3 / OSS": true}

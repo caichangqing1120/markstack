@@ -26,10 +26,11 @@ func TestRenderedSpellReplacementTargetsSelectedOccurrence(t *testing.T) {
 				t.Fatal(err)
 			}
 			state, driver := testDriver(t)
+			t.Cleanup(state.shutdownBackground)
 			if !state.openFile(path) {
 				t.Fatal(state.message)
 			}
-			state.aux.spellChecker = spell.NewMockChecker(map[string]bool{"and": true}, map[string][]string{"recieve": {"receive"}})
+			state.aux.setSpellChecker(state, spell.NewMockChecker(map[string]bool{"and": true}, map[string][]string{"recieve": {"receive"}}))
 			clickID(t, driver, renderedModeID)
 			clickID(t, driver, renderedRows.At(0))
 			doc := state.session.Current()

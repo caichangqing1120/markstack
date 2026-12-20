@@ -2,14 +2,10 @@ package main
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
-	"hash/fnv"
+	"math"
 	"os"
-	"path/filepath"
-	"runtime/debug"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -26,8 +22,10 @@ import (
 	"markstack/internal/diagnostics"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
+	"markstack/internal/runtimesvc"
 	"markstack/internal/session"
 	"markstack/internal/spell"
+	"markstack/internal/spellservice"
 	"markstack/internal/workspace"
 )
 
@@ -65,148 +63,90 @@ type spellContextTarget struct {
 	suggestions []string
 }
 
-// studioAux holds cohesive runtime services (spell check, crash logging, local-only
-// diagnostics, and startup instrumentation) plus minor misc state so model stays compact.
+// studioAux holds UI-adjacent auxiliary state and delegates pure-Go runtime
+// services (spell worker, crash logging, diagnostics, startup instrumentation)
+// to internal/runtimesvc and internal/spellservice.
 type studioAux struct {
 	dailyNoteClock  time.Time
 	appliedBodyFont string
 	fontFamilies    []string
 
-	spellChecker    spell.Checker
-	spellDictPath   string
-	spellIdleUntil  time.Time
-	spellTimer      *time.Timer
-	spellDrawCount  int
 	spellMenuTarget spellContextTarget
-	spellMu         sync.Mutex
-	spellResults    map[uint64][]spell.Misspelling
-	spellPending    map[uint64]struct{}
-	spellSeq        uint64
+	crashModalOpen  bool
 
-	crashStore       *crashlog.Store
-	pendingCrash     *crashlog.Report
-	crashRecoveredN  int
-	crashModalOpen   bool
-	crashModalReport string
+	rt *runtimesvc.Service
 
-	diag *diagnostics.Store
-
-	measureStartup   bool
-	startupBegin     time.Time
-	startupLogged    bool
-	firstFrameLogged bool
+	// Stage C-1 compatibility fields referenced by unowned files; kept synchronized with rt.
+	spellChecker   spell.Checker
+	diag           *diagnostics.Store
+	measureStartup bool
+	startupBegin   time.Time
 }
 
-func initRuntimeServices(state *model, configDir string, recoveredDocs int) {
-	if configDir != "" {
-		state.aux.spellDictPath = filepath.Join(configDir, "dictionary.txt")
-		meta := crashlog.Metadata{
-			Version:     buildinfo.Version,
-			Commit:      buildinfo.Commit,
-			VivaVersion: buildinfo.VivaVersion(),
-		}
-		if store, err := crashlog.Install(filepath.Join(configDir, "crashes"), meta); err == nil {
-			state.aux.crashStore = store
-			loadPendingCrashReport(state, recoveredDocs)
-		}
-		state.aux.diag = diagnostics.Open(filepath.Join(configDir, "diagnostics.json"))
-		state.aux.diag.IncSession()
-		if state.aux.pendingCrash != nil {
-			state.aux.diag.IncCrash()
-		}
-		_ = state.aux.diag.Save()
+func (a *studioAux) ensureRuntime() *runtimesvc.Service {
+	if a.rt == nil {
+		a.rt = runtimesvc.New()
 	}
+	if a.diag != nil && a.rt.Diag() == nil {
+		a.rt.SetDiag(a.diag)
+	}
+	return a.rt
 }
 
-func shutdownRuntimeServices(state *model) {
-	if state.aux.spellTimer != nil {
-		state.aux.spellTimer.Stop()
-		state.aux.spellTimer = nil
-	}
-	if state.aux.diag != nil {
-		_ = state.aux.diag.Save()
-	}
-	if state.aux.crashStore != nil {
-		_ = state.aux.crashStore.Close()
-		state.aux.crashStore = nil
-	}
+func (a *studioAux) setDiag(store *diagnostics.Store) {
+	a.diag = store
+	a.ensureRuntime().SetDiag(store)
 }
 
-func loadPendingCrashReport(state *model, recoveredDocs int) {
-	if state.aux.crashStore == nil {
-		return
+func (a *studioAux) setSpellChecker(state *model, checker spell.Checker) *spellservice.Service {
+	a.spellChecker = checker
+	if checker == nil {
+		return nil
 	}
-	reports := state.aux.crashStore.PendingReports()
-	if len(reports) == 0 {
-		return
-	}
-	latest := reports[0]
-	state.aux.pendingCrash = &latest
-	state.aux.crashRecoveredN = max(0, recoveredDocs)
+	return a.bindSpellService(state, checker)
 }
 
-func recordCommandForCrashLog(state *model, name string) {
-	if state != nil && state.aux.crashStore != nil {
-		state.aux.crashStore.RecordCommand(name)
-	}
-}
-
-// safeGo launches fn in a goroutine with panic recovery that writes a strictly redacted
-// crash report to crashlog without exposing document content or raw filesystem paths.
-func safeGo(state *model, name string, fn func()) {
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				stack := debug.Stack()
-				if state != nil {
-					if state.aux.crashStore != nil {
-						if _, err := state.aux.crashStore.WriteRecovered(name, r, stack); err == nil {
-							_ = state.dispatchUIAsync(context.Background(), func() {
-								loadPendingCrashReport(state, len(state.session.Tabs))
-								if state.aux.diag != nil {
-									state.aux.diag.IncCrash()
-									_ = state.aux.diag.Save()
-								}
-								state.invalidator.Invalidate()
-							})
-						}
-					}
+func (a *studioAux) bindSpellService(state *model, checker spell.Checker) *spellservice.Service {
+	rt := a.ensureRuntime()
+	cfg := spellservice.Config{
+		OnReady: func() {
+			if state == nil {
+				return
+			}
+			if state.runtime.uiDone != nil {
+				select {
+				case <-state.runtime.uiDone:
+					return
+				default:
 				}
 			}
-		}()
-		fn()
-	}()
+			state.invalidator.Invalidate()
+		},
+		OnPanic: func(name string, val any, stack []byte) {
+			if state == nil || state.aux.rt == nil {
+				return
+			}
+			if _, err := state.aux.rt.WriteRecoveredAsync(name, val, stack); err == nil {
+				if state.runtime.uiQueue == nil {
+					return
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				_ = state.dispatchUIAsync(ctx, func() {
+					state.aux.rt.RefreshAfterRecoveredPanic(len(state.session.Tabs))
+					state.invalidator.Invalidate()
+				})
+			}
+		},
+	}
+	return rt.BindSpellService(checker, cfg)
 }
 
-// recoverPanicForReport records a panic directly (used on the UI boundary and in tests).
-func recoverPanicForReport(state *model, name string, panicVal any, stack []byte) (string, error) {
-	if state == nil || state.aux.crashStore == nil {
-		return "", os.ErrInvalid
-	}
-	p, err := state.aux.crashStore.WriteRecovered(name, panicVal, stack)
-	if err != nil {
-		return "", err
-	}
-	loadPendingCrashReport(state, len(state.session.Tabs))
-	if state.aux.diag != nil {
-		state.aux.diag.IncCrash()
-		_ = state.aux.diag.Save()
-	}
-	return p, nil
-}
-
-func ensureSpellChecker(state *model) spell.Checker {
-	if state.aux.spellChecker == nil {
-		state.aux.spellChecker = spell.NewSystemChecker(state.aux.spellDictPath)
-	}
-	return state.aux.spellChecker
-}
-
-func activeSpellChecker(state *model) spell.Checker {
+func (a *studioAux) activeSpellService(state *model) *spellservice.Service {
 	if state == nil {
 		return nil
 	}
-	checker := state.aux.spellChecker
+	checker := a.spellChecker
 	if checker == nil {
 		if isVivaHeadlessBuild || os.Getenv("VIVA_HEADLESS") == "1" {
 			return nil
@@ -216,94 +156,48 @@ func activeSpellChecker(state *model) spell.Checker {
 	if checker == nil || !checker.Available() {
 		return nil
 	}
-	return checker
+	return a.bindSpellService(state, checker)
+}
+
+func initRuntimeServices(state *model, configDir string, recoveredDocs int) {
+	if state == nil || configDir == "" {
+		return
+	}
+	rt := state.aux.ensureRuntime()
+	meta := crashlog.Metadata{
+		Version:     buildinfo.Version,
+		Commit:      buildinfo.Commit,
+		VivaVersion: buildinfo.VivaVersion(),
+	}
+	rt.Init(configDir, meta, recoveredDocs)
+	state.aux.diag = rt.Diag()
+}
+
+func shutdownRuntimeServices(state *model) {
+	if state == nil || state.aux.rt == nil {
+		return
+	}
+	state.aux.rt.Shutdown()
+}
+
+func ensureSpellChecker(state *model) spell.Checker {
+	if state == nil {
+		return nil
+	}
+	rt := state.aux.ensureRuntime()
+	if state.aux.spellChecker == nil {
+		// Use NewRawSystemChecker so spellservice is the single unified cache layer.
+		state.aux.spellChecker = spell.NewRawSystemChecker(rt.SpellDictPath())
+	}
+	state.aux.bindSpellService(state, state.aux.spellChecker)
+	return state.aux.spellChecker
 }
 
 func invalidateSpellCache(state *model) {
-	if state == nil {
+	if state == nil || state.aux.rt == nil {
 		return
 	}
-	state.aux.spellMu.Lock()
-	state.aux.spellSeq++
-	clear(state.aux.spellResults)
-	clear(state.aux.spellPending)
-	state.aux.spellMu.Unlock()
-}
-
-func hasASCIILatinLetter(s string) bool {
-	for i := 0; i < len(s); i++ {
-		b := s[i]
-		if (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') {
-			return true
-		}
-	}
-	return false
-}
-
-// lookupOrScheduleSpell returns cached misspellings without blocking the UI paint thread.
-// Cache misses schedule a background check via safeGo and trigger Invalidate when ready.
-func lookupOrScheduleSpell(state *model, checker spell.Checker, text string) ([]spell.Misspelling, bool) {
-	if text == "" || !hasASCIILatinLetter(text) {
-		return nil, true
-	}
-	state.aux.spellMu.Lock()
-	seq := state.aux.spellSeq
-	h := fnv.New64a()
-	var buf [16]byte
-	binary.LittleEndian.PutUint64(buf[0:8], seq)
-	binary.LittleEndian.PutUint64(buf[8:16], uint64(len(text)))
-	_, _ = h.Write(buf[:])
-	_, _ = h.Write([]byte(text))
-	key := h.Sum64()
-
-	if res, ok := state.aux.spellResults[key]; ok {
-		state.aux.spellMu.Unlock()
-		return res, true
-	}
-	if _, inflight := state.aux.spellPending[key]; inflight {
-		state.aux.spellMu.Unlock()
-		return nil, false
-	}
-	if state.aux.spellResults == nil {
-		state.aux.spellResults = make(map[uint64][]spell.Misspelling, 64)
-	}
-	if state.aux.spellPending == nil {
-		state.aux.spellPending = make(map[uint64]struct{}, 16)
-	}
-	state.aux.spellPending[key] = struct{}{}
-	state.aux.spellMu.Unlock()
-
-	safeGo(state, "spell.check", func() {
-		misses := checker.Check(context.Background(), text, "en")
-		shouldInvalidate := false
-		state.aux.spellMu.Lock()
-		if state.aux.spellSeq == seq {
-			if len(state.aux.spellResults) >= 512 {
-				clear(state.aux.spellResults)
-			}
-			state.aux.spellResults[key] = misses
-			shouldInvalidate = len(misses) > 0
-		}
-		delete(state.aux.spellPending, key)
-		state.aux.spellMu.Unlock()
-		if shouldInvalidate {
-			state.invalidator.Invalidate()
-		}
-	})
-	return nil, false
-}
-
-func scheduleSpellCheckDebounce(state *model) {
-	if state == nil || !state.preferences.SpellCheckEnabled() {
-		return
-	}
-	state.aux.spellIdleUntil = time.Now().Add(300 * time.Millisecond)
-	if state.aux.spellTimer != nil {
-		state.aux.spellTimer.Stop()
-	}
-	state.aux.spellTimer = time.AfterFunc(310*time.Millisecond, func() {
-		state.invalidator.Invalidate()
-	})
+	state.aux.rt.InvalidateSpell()
 }
 
 func paintWavyUnderline(canvas *gfx.Canvas, bounds ui.Rect, color ui.Color) {
@@ -326,16 +220,13 @@ func paintWavyUnderline(canvas *gfx.Canvas, bounds ui.Rect, color ui.Color) {
 
 // paintRenderedSpellUnderlines draws red wavy underlines on misspelled Latin words
 // inside visible prose blocks (both plain BlockView and CJK-Latin technical runs),
-// using non-blocking background cached results.
+// using non-blocking background cached results and block-relative underline rect caching.
 func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, originY float32, clip ui.Rect, activeRichIdx int) {
 	if state == nil || !state.preferences.SpellCheckEnabled() || state.mode != renderedMode {
 		return
 	}
-	if !state.aux.spellIdleUntil.IsZero() && time.Now().Before(state.aux.spellIdleUntil) {
-		return
-	}
-	checker := activeSpellChecker(state)
-	if checker == nil {
+	spellSvc := state.aux.activeSpellService(state)
+	if spellSvc == nil || spellSvc.IsDebouncing() {
 		return
 	}
 	color := spellWaveColorLight
@@ -343,6 +234,8 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 		color = spellWaveColorDark
 	}
 	view := &state.preview
+	fontGen := canvas.FontGeneration()
+	seq := spellSvc.Seq()
 	drawn := 0
 	for index := view.firstVisible(clip.Y - originY); index < len(view.blocks); index++ {
 		if index == activeRichIdx {
@@ -368,7 +261,7 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 				if run.mono || run.scene.Width > 0 || run.text == "" {
 					continue
 				}
-				misses, ok := lookupOrScheduleSpell(state, checker, run.text)
+				misses, ok := spellSvc.LookupOrSchedule(run.text, "en")
 				if !ok || len(misses) == 0 {
 					continue
 				}
@@ -395,32 +288,60 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 		if visible == "" || block.view.TextLen() != len(visible) {
 			continue
 		}
-		misses, ok := lookupOrScheduleSpell(state, checker, visible)
+		misses, ok := spellSvc.LookupOrSchedule(visible, "en")
 		if !ok || len(misses) == 0 {
 			continue
 		}
-		for _, m := range misses {
-			if m.Start < 0 || m.End <= m.Start || m.End > block.view.TextLen() {
-				continue
-			}
-			view.reuse.markedCanvas.Reset()
-			view.reuse.markedMeasure.canvas = canvas
-			view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
-			paint := components.MarkdownPaint{
-				X: baseX, Y: top,
-				Look:      components.MarkdownLook{Selection: color},
-				Selection: base.TextRange{Anchor: m.Start, Focus: m.End},
-			}
-			block.view.Paint(&view.reuse.markedCanvas, paint)
-			for _, rect := range view.reuse.markedCanvas.Rectangles() {
-				if rect.Color == color {
-					paintWavyUnderline(canvas, rect.Bounds, color)
-					drawn++
+		uKey := spellservice.UnderlineCacheKey{
+			DocID:       view.documentID,
+			BlockIdx:    index,
+			VisibleHash: spellSvc.HashText(visible),
+			VisibleLen:  len(visible),
+			WidthBits:   math.Float32bits(block.width),
+			HeightBits:  math.Float32bits(block.height),
+			FontGen:     fontGen,
+			Seq:         seq,
+		}
+		relRects, hit := spellSvc.LookupUnderlineRects(uKey, visible)
+		if !hit {
+			relRects = make([]spellservice.UnderlineRect, 0, len(misses))
+			for _, m := range misses {
+				if m.Start < 0 || m.End <= m.Start || m.End > block.view.TextLen() {
+					continue
+				}
+				view.reuse.markedCanvas.Reset()
+				view.reuse.markedMeasure.canvas = canvas
+				view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
+				paint := components.MarkdownPaint{
+					X: 0, Y: 0,
+					Look:      components.MarkdownLook{Selection: color},
+					Selection: base.TextRange{Anchor: m.Start, Focus: m.End},
+				}
+				block.view.Paint(&view.reuse.markedCanvas, paint)
+				for _, rect := range view.reuse.markedCanvas.Rectangles() {
+					if rect.Color == color {
+						relRects = append(relRects, spellservice.UnderlineRect{
+							X:      rect.Bounds.X,
+							Y:      rect.Bounds.Y,
+							Width:  rect.Bounds.Width,
+							Height: rect.Bounds.Height,
+						})
+					}
 				}
 			}
+			spellSvc.StoreUnderlineRects(uKey, visible, relRects)
+		}
+		for _, r := range relRects {
+			paintWavyUnderline(canvas, ui.Rect{
+				X:      baseX + r.X,
+				Y:      top + r.Y,
+				Width:  r.Width,
+				Height: r.Height,
+			}, color)
+			drawn++
 		}
 	}
-	state.aux.spellDrawCount = drawn
+	state.aux.ensureRuntime().SetSpellDrawCount(drawn)
 }
 
 // renderedProseMaskForSpell builds a string of identical byte length to renderedPlain
@@ -453,28 +374,30 @@ func buildSourceSpellDecorations(state *model, value string) *components.CodeEdi
 	if state == nil || !state.preferences.SpellCheckEnabled() || value == "" {
 		return nil
 	}
-	if !state.aux.spellIdleUntil.IsZero() && time.Now().Before(state.aux.spellIdleUntil) {
-		return nil
-	}
-	checker := activeSpellChecker(state)
-	if checker == nil {
+	spellSvc := state.aux.activeSpellService(state)
+	if spellSvc == nil || spellSvc.IsDebouncing() {
 		return nil
 	}
 	checkSlice := value
 	baseOffset := 0
-	const maxFullSourceSpellBytes = 256 << 10
-	if len(value) > maxFullSourceSpellBytes {
+	if len(value) > spellservice.DefaultMaxTextBytesPerEntry {
 		firstLine, lastLine := state.source.VisibleLines()
 		startByte, endByte := lineRangeByteBounds(value, max(0, firstLine-10), lastLine+20)
+		if endByte-startByte > spellservice.DefaultMaxTextBytesPerEntry {
+			endByte = startByte + spellservice.DefaultMaxTextBytesPerEntry
+			for endByte > startByte && !utf8.RuneStart(value[endByte]) {
+				endByte--
+			}
+		}
 		checkSlice = value[startByte:endByte]
 		baseOffset = startByte
 	}
-	misses, ok := lookupOrScheduleSpell(state, checker, checkSlice)
+	misses, ok := spellSvc.LookupOrSchedule(checkSlice, "en")
 	if !ok {
 		return nil
 	}
 	if state.mode == editMode {
-		state.aux.spellDrawCount = len(misses)
+		state.aux.ensureRuntime().SetSpellDrawCount(len(misses))
 	}
 	if len(misses) == 0 {
 		return nil
@@ -531,10 +454,11 @@ func resolveSourceSpellTarget(state *model, source string, byteOffset int) spell
 	if state == nil || !state.preferences.SpellCheckEnabled() || source == "" || byteOffset < 0 || byteOffset > len(source) {
 		return spellContextTarget{}
 	}
-	checker := activeSpellChecker(state)
-	if checker == nil {
+	spellSvc := state.aux.activeSpellService(state)
+	if spellSvc == nil {
 		return spellContextTarget{}
 	}
+	checker := spellSvc.Checker()
 	// Bound synchronous right-click check to a 4KB window around byteOffset on huge files.
 	winStart := max(0, byteOffset-2048)
 	for winStart > 0 && source[winStart-1] != '\n' {
@@ -570,16 +494,11 @@ func resolveSpellMenuTarget(state *model, menu renderedContextMenu) spellContext
 	if state == nil || !state.preferences.SpellCheckEnabled() || menu.target != richInputID || !state.renderedContextMatches(menu) {
 		return spellContextTarget{}
 	}
-	checker := state.aux.spellChecker
-	if checker == nil {
-		if os.Getenv("VIVA_HEADLESS") == "1" {
-			return spellContextTarget{}
-		}
-		checker = ensureSpellChecker(state)
-	}
-	if !checker.Available() || menu.value == "" {
+	spellSvc := state.aux.activeSpellService(state)
+	if spellSvc == nil || menu.value == "" {
 		return spellContextTarget{}
 	}
+	checker := spellSvc.Checker()
 	caretRune := min(menu.selection.Start, menu.selection.End)
 	caretByte := byteOffsetOfRune(menu.value, caretRune)
 	misses := checker.Check(context.Background(), menu.value, "en")
@@ -652,10 +571,13 @@ func applySpellReplacement(state *model, target spellContextTarget, replacement 
 }
 
 func paintCrashRecoveryBanner(state *model, canvas *gfx.Canvas, palette colors, bounds ui.Rect, reserve func(float32, ui.Color, ui.Color) ui.Rect) ui.Rect {
-	if state == nil || state.aux.pendingCrash == nil {
+	if state == nil || state.aux.rt == nil {
 		return bounds
 	}
-	rep := *state.aux.pendingCrash
+	rep, ok := state.aux.rt.PendingCrash()
+	if !ok {
+		return bounds
+	}
 	local := state.local
 	bar := reserve(36, palette.warningBg, palette.warning.WithAlpha(0.35)).Inset(gfx.Insets{Left: 14, Right: 14})
 	xRight := bar.Right()
@@ -665,10 +587,7 @@ func paintCrashRecoveryBanner(state *model, canvas *gfx.Canvas, palette colors, 
 		xRight -= 6
 	}
 	placeBtn(crashDismissBtnID, local("忽略", "Dismiss"), 56, func() {
-		if state.aux.crashStore != nil {
-			_ = state.aux.crashStore.Acknowledge(rep.Path)
-		}
-		state.aux.pendingCrash = nil
+		_ = state.aux.rt.AcknowledgePendingCrash()
 		state.aux.crashModalOpen = false
 	})
 	placeBtn(crashIssueBtnID, local("预填 Issue", "File Issue"), 84, func() {
@@ -679,10 +598,10 @@ func paintCrashRecoveryBanner(state *model, canvas *gfx.Canvas, palette colors, 
 		state.showToast("已复制脱敏崩溃报告", "Copied redacted crash report")
 	})
 	placeBtn(crashViewBtnID, local("查看报告", "View Report"), 78, func() {
-		state.aux.crashModalReport = rep.Content
+		state.aux.rt.SetCrashModalReport(rep.Content)
 		state.aux.crashModalOpen = true
 	})
-	msg := fmt.Sprintf(local("上次异常退出，已恢复 %d 个文档（报告已脱敏，不含文档内容）", "Recovered %d document(s) after unexpected exit (report is redacted)"), state.aux.crashRecoveredN)
+	msg := fmt.Sprintf(local("上次异常退出，已恢复 %d 个文档（报告已脱敏，不含文档内容）", "Recovered %d document(s) after unexpected exit (report is redacted)"), state.aux.rt.CrashRecoveredCount())
 	canvas.DrawIcon(icons.Info, ui.Rect{X: bar.X, Y: bar.Y + (bar.Height-14)/2, Width: 14, Height: 14}, palette.warning)
 	canvas.Label(ellipsize(canvas, msg, max(40, xRight-(bar.X+22)-4), palette.textSize(12)),
 		ui.Rect{X: bar.X + 22, Y: bar.Y, Width: max(40, xRight-(bar.X+22)-4), Height: bar.Height},
@@ -693,6 +612,10 @@ func paintCrashRecoveryBanner(state *model, canvas *gfx.Canvas, palette colors, 
 func paintCrashReportModal(state *model, canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
 	if state == nil || !state.aux.crashModalOpen {
 		return
+	}
+	report := ""
+	if state.aux.rt != nil {
+		report = state.aux.rt.CrashModalReport()
 	}
 	local := state.local
 	canvas.PushLayer(layerModal)
@@ -711,13 +634,13 @@ func paintCrashReportModal(state *model, canvas *gfx.Canvas, palette colors, vie
 		state.aux.crashModalOpen = false
 	})
 	button(canvas, crashModalCopyID, local("复制全部", "Copy All"), ui.Rect{X: box.Right() - 154, Y: box.Y + 10, Width: 76, Height: 26}, true, palette, func() {
-		_ = app.SetClipboardText(state.aux.crashModalReport)
+		_ = app.SetClipboardText(report)
 		state.showToast("已复制到剪贴板", "Copied to clipboard")
 	})
 	body := ui.Rect{X: box.X + 16, Y: box.Y + 46, Width: box.Width - 32, Height: box.Height - 62}
 	canvas.RoundedBorder(body, radiusSM, 1, palette.border, palette.well)
 	canvas.Clip(body.Inset(gfx.All(8)))
-	lines := strings.Split(state.aux.crashModalReport, "\n")
+	lines := strings.Split(report, "\n")
 	y := body.Y + 8
 	for _, line := range lines {
 		if y > body.Bottom()-8 {
@@ -737,50 +660,43 @@ func openFeedbackIssuePage(state *model) {
 }
 
 func exportDiagnosticReport(state *model) string {
+	rt := state.aux.ensureRuntime()
 	backend := "uninitialized"
 	if state.aux.spellChecker != nil {
 		backend = state.aux.spellChecker.Backend()
+	} else {
+		backend = rt.SpellBackend()
 	}
-	var c diagnostics.Counters
-	if state.aux.diag != nil {
-		c = state.aux.diag.Snapshot()
+	meta := crashlog.Metadata{
+		Version:     buildinfo.Version,
+		Commit:      buildinfo.Commit,
+		VivaVersion: buildinfo.VivaVersion(),
 	}
-	report := diagnostics.FormatReport(buildinfo.Version, buildinfo.Commit, buildinfo.VivaVersion(), backend, c)
+	report := rt.FormatDiagnosticReport(meta, backend)
 	_ = app.SetClipboardText(report)
-	state.aux.crashModalReport = report
 	state.aux.crashModalOpen = true
 	state.showToast("已生成并复制本地诊断报告（无文档内容）", "Copied local diagnostic report (no document data)")
 	return report
 }
 
 func logStartupMeasurementIfNeeded(state *model) {
-	if state == nil || !state.aux.measureStartup || state.aux.startupLogged {
+	if state == nil {
 		return
 	}
-	start := state.aux.startupBegin
-	if start.IsZero() {
-		start = processStartupBegin
+	if !state.aux.measureStartup && state.aux.rt == nil {
+		return
 	}
-	elapsed := float64(time.Since(start).Microseconds()) / 1000.0
-	if !state.aux.firstFrameLogged {
-		state.aux.firstFrameLogged = true
-		fmt.Printf("startup_begin_unix_ms=%d\nfirst_frame_ms=%.2f\n", start.UnixMilli(), elapsed)
+	rt := state.aux.ensureRuntime()
+	if state.aux.measureStartup {
+		rt.ConfigureStartup(true, state.aux.startupBegin)
 	}
-	if state.session.Current() != nil {
-		state.aux.startupLogged = true
-		fmt.Printf("interactive_ms=%.2f\n", elapsed)
+	for _, line := range rt.MarkStartupFrame(time.Now(), processStartupBegin, state.session.Current() != nil) {
+		fmt.Print(line)
 	}
 }
 
 func filterStartupArgs(args []string) (rest []string, measure bool) {
-	for _, a := range args {
-		if a == "--measure-startup" {
-			measure = true
-			continue
-		}
-		rest = append(rest, a)
-	}
-	return rest, measure
+	return runtimesvc.FilterStartupArgs(args)
 }
 
 func spellContextRuneCount(s string) int { return utf8.RuneCountInString(s) }

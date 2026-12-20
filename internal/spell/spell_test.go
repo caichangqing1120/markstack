@@ -141,3 +141,26 @@ func TestPlatformCheckerConcurrentGoroutinePreemptionStress(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestNewRawSystemCheckerIsNotCachedChecker(t *testing.T) {
+	dictPath := filepath.Join(t.TempDir(), "dict.txt")
+	raw := NewRawSystemChecker(dictPath)
+	if raw == nil {
+		t.Fatal("NewRawSystemChecker returned nil")
+	}
+	if _, isCached := raw.(*CachedChecker); isCached {
+		t.Fatalf("NewRawSystemChecker unexpectedly returned *CachedChecker: %T", raw)
+	}
+	if raw.Backend() == "" {
+		t.Fatal("expected non-empty backend name from raw checker")
+	}
+	// Legacy NewSystemChecker remains wrapped for backward compatibility.
+	legacy := NewSystemChecker(dictPath)
+	if _, isCached := legacy.(*CachedChecker); !isCached {
+		t.Fatalf("NewSystemChecker expected *CachedChecker, got %T", legacy)
+	}
+	if err := raw.Learn("markstackraw"); err != nil {
+		t.Fatalf("raw.Learn failed: %v", err)
+	}
+	raw.Ignore("ignoredraw")
+}

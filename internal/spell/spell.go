@@ -39,12 +39,18 @@ type Checker interface {
 	Ignore(word string)
 }
 
+// NewRawSystemChecker constructs the best available platform spell checker
+// without wrapping it in the legacy CachedChecker. Callers such as
+// internal/spellservice provide their own bounded, collision-safe cache layer.
+func NewRawSystemChecker(dictPath string) Checker {
+	dict := newUserDictionary(dictPath)
+	return newPlatformChecker(dict)
+}
+
 // NewSystemChecker constructs the best available platform spell checker, optionally
 // persisting learned words inside dictPath (0600 permissions).
 func NewSystemChecker(dictPath string) Checker {
-	dict := newUserDictionary(dictPath)
-	raw := newPlatformChecker(dict)
-	return NewCachedChecker(raw, 256)
+	return NewCachedChecker(NewRawSystemChecker(dictPath), 256)
 }
 
 // ExtractLatinTokens yields candidate Latin words from Markdown prose while skipping

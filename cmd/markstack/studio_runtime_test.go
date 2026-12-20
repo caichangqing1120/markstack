@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,7 +23,8 @@ func TestHeadlessSpellUnderlineReplaceUndoAndDict(t *testing.T) {
 		map[string]bool{"hello": true, "world": true, "receive": true, "go": true},
 		map[string][]string{"recieve": {"receive"}},
 	)
-	state.aux.spellChecker = spell.NewCachedChecker(mock, 32)
+	state.aux.setSpellChecker(state, mock)
+	rt := state.aux.ensureRuntime()
 
 	pumpUntilSpell := func(wantMin int) {
 		t.Helper()
@@ -31,7 +33,7 @@ func TestHeadlessSpellUnderlineReplaceUndoAndDict(t *testing.T) {
 			state.invalidator.Invalidate()
 			_ = driver.Pump()
 			_ = hs.Rest()
-			if state.aux.spellDrawCount >= wantMin {
+			if rt.SpellDrawCount() >= wantMin {
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -45,17 +47,29 @@ func TestHeadlessSpellUnderlineReplaceUndoAndDict(t *testing.T) {
 
 	pumpUntilSpell(1)
 	assertV05LayoutClean(t, hs, driver, state, "spell-underline")
-	if state.aux.spellDrawCount == 0 {
+	if rt.SpellDrawCount() == 0 {
 		t.Fatal("expected wavy spell underline drawn for misspelled word 'recieve'")
+	}
+
+	// Verify steady-state repaint hits block-relative underline rect cache without re-running block.view.Paint.
+	state.preview.reuse.markedCanvas.Reset()
+	state.invalidator.Invalidate()
+	_ = driver.Pump()
+	_ = hs.Rest()
+	if rt.SpellDrawCount() == 0 {
+		t.Fatal("expected cached underline drawn on steady repaint")
+	}
+	if rects := state.preview.reuse.markedCanvas.Rectangles(); len(rects) != 0 {
+		t.Fatalf("steady repaint re-ran block.view.Paint into markedCanvas (%d rects), want 0", len(rects))
 	}
 
 	// Verify mixed CJK-Latin + inline code skips inline code in plain BlockView path...
 	doc.ResetCleanContent("mixed.md", "使用Go编写recieve函数与 `recieve` 代码。\n")
-	state.aux.spellDrawCount = 0
+	rt.SetSpellDrawCount(0)
 	pumpUntilSpell(1)
 	assertV05LayoutClean(t, hs, driver, state, "spell-underline-mixed-plain")
-	if state.aux.spellDrawCount != 1 {
-		t.Fatalf("expected 1 underline in mixed CJK-Latin block (skipping inline code), got %d", state.aux.spellDrawCount)
+	if rt.SpellDrawCount() != 1 {
+		t.Fatalf("expected 1 underline in mixed CJK-Latin block (skipping inline code), got %d", rt.SpellDrawCount())
 	}
 
 	// ...and in block.technical > 0 path (adjacent CJK <-> bold Latin span with CJKVisualSpacing=true)!
@@ -63,24 +77,24 @@ func TestHeadlessSpellUnderlineReplaceUndoAndDict(t *testing.T) {
 	cjkPrefs.CJKVisualSpacing = true
 	state.changeSettings(cjkPrefs)
 	doc.ResetCleanContent("tech.md", "使用**Go**编写recieve函数与 `recieve` 代码。\n")
-	state.aux.spellDrawCount = 0
+	rt.SetSpellDrawCount(0)
 	pumpUntilSpell(1)
 	assertV05LayoutClean(t, hs, driver, state, "spell-underline-mixed-technical")
 	if len(state.preview.blocks) == 0 || len(state.preview.blocks[0].technical) == 0 {
 		t.Fatal("expected block.technical runs for adjacent CJK/Latin spans")
 	}
-	if state.aux.spellDrawCount != 1 {
-		t.Fatalf("expected 1 underline in technical block (skipping inline code), got %d", state.aux.spellDrawCount)
+	if rt.SpellDrawCount() != 1 {
+		t.Fatalf("expected 1 underline in technical block (skipping inline code), got %d", rt.SpellDrawCount())
 	}
 	doc.ResetCleanContent("mixed.md", "使用Go编写recieve函数与 `recieve` 代码。\n")
 
 	// Verify Source Mode (editMode) wavy underline decorations + source spell target resolution!
 	state.cmdReg().setViewMode(editMode)
-	state.aux.spellDrawCount = 0
+	rt.SetSpellDrawCount(0)
 	pumpUntilSpell(1)
 	assertV05LayoutClean(t, hs, driver, state, "spell-underline-source-mode")
-	if state.aux.spellDrawCount != 1 {
-		t.Fatalf("expected 1 underline in source mode, got %d", state.aux.spellDrawCount)
+	if rt.SpellDrawCount() != 1 {
+		t.Fatalf("expected 1 underline in source mode, got %d", rt.SpellDrawCount())
 	}
 	srcIdx := strings.Index(doc.Text(), "recieve")
 	srcTarget := resolveSourceSpellTarget(state, doc.Text(), srcIdx+2)
@@ -125,11 +139,120 @@ func TestHeadlessSpellUnderlineReplaceUndoAndDict(t *testing.T) {
 	next := state.preferences
 	next.DisableSpellCheck = true
 	state.changeSettings(next)
-	state.aux.spellDrawCount = 0
+	rt.SetSpellDrawCount(0)
 	assertV05LayoutClean(t, hs, driver, state, "spell-disabled")
-	if state.aux.spellDrawCount != 0 {
-		t.Fatalf("expected 0 underlines when spell check disabled, got %d", state.aux.spellDrawCount)
+	if rt.SpellDrawCount() != 0 {
+		t.Fatalf("expected 0 underlines when spell check disabled, got %d", rt.SpellDrawCount())
 	}
+}
+
+type blockingSpellChecker struct {
+	entered chan struct{}
+}
+
+func (b *blockingSpellChecker) Available() bool { return true }
+func (b *blockingSpellChecker) Backend() string { return "blocking-mock" }
+func (b *blockingSpellChecker) Check(ctx context.Context, text, lang string) []spell.Misspelling {
+	select {
+	case b.entered <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return nil
+}
+func (b *blockingSpellChecker) Suggest(word, lang string) []string { return nil }
+func (b *blockingSpellChecker) Learn(word string) error            { return nil }
+func (b *blockingSpellChecker) Ignore(word string)                 {}
+
+func TestStudioRuntimeSingleLayerRawCheckerAndShutdown(t *testing.T) {
+	// 1. Production wiring check (H51): ensureSpellChecker must construct a raw checker
+	//    (not *spell.CachedChecker) so spellservice is the single unified cache layer.
+	state := newModel()
+	t.Cleanup(state.shutdownBackground)
+	state.aux.ensureRuntime().SetSpellDictPath(filepath.Join(t.TempDir(), "dictionary.txt"))
+
+	ch := ensureSpellChecker(state)
+	if ch == nil {
+		t.Fatal("ensureSpellChecker returned nil")
+	}
+	if _, isLegacyCached := ch.(*spell.CachedChecker); isLegacyCached {
+		t.Fatalf("ensureSpellChecker wrapped legacy *spell.CachedChecker; want single-layer spellservice over raw checker")
+	}
+	if state.aux.rt.SpellService() == nil {
+		t.Fatal("expected spellservice bound by ensureSpellChecker")
+	}
+	shutdownRuntimeServices(state)
+
+	// 2. Shutdown prompt cancellation check (H53 Stage C-1): blocking mock exits < 100ms.
+	state2 := newModel()
+	blocker := &blockingSpellChecker{entered: make(chan struct{}, 1)}
+	svc := state2.aux.setSpellChecker(state2, blocker)
+	_, _ = svc.LookupOrSchedule("teh blocking shutdown check", "en")
+	select {
+	case <-blocker.entered:
+	case <-time.After(time.Second):
+		t.Fatal("blocking checker did not start")
+	}
+	start := time.Now()
+	shutdownRuntimeServices(state2)
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("shutdownRuntimeServices took %v, want < 100ms", elapsed)
+	}
+	if !svc.Stats().Closed {
+		t.Fatal("expected spellservice closed after shutdownRuntimeServices")
+	}
+}
+
+func TestStudioRuntimeLearnAndIgnoreInvalidateService(t *testing.T) {
+	state, hs, driver, _ := openV05HeadlessSession(t, 1120, 740)
+	t.Cleanup(state.shutdownBackground)
+
+	mock := spell.NewMockChecker(
+		map[string]bool{"hello": true, "world": true},
+		nil,
+	)
+	svc := state.aux.setSpellChecker(state, mock)
+	rt := state.aux.ensureRuntime()
+
+	doc := state.session.Current()
+	doc.ResetCleanContent("learn.md", "hello recieve world\n")
+	state.mode = renderedMode
+	state.rich.active = false
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		state.invalidator.Invalidate()
+		_ = driver.Pump()
+		_ = hs.Rest()
+		if rt.SpellDrawCount() == 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if rt.SpellDrawCount() != 1 {
+		t.Fatalf("expected 1 underline before Learn, got %d", rt.SpellDrawCount())
+	}
+
+	seqBefore := svc.Seq()
+	if err := ensureSpellChecker(state).Learn("recieve"); err != nil {
+		t.Fatal(err)
+	}
+	invalidateSpellCache(state)
+	if svc.Seq() <= seqBefore {
+		t.Fatalf("expected spellservice generation incremented after invalidateSpellCache")
+	}
+
+	deadline = time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		state.invalidator.Invalidate()
+		_ = driver.Pump()
+		_ = hs.Rest()
+		if res, ok := svc.LookupOrSchedule("hello recieve world", "en"); ok && len(res) == 0 && rt.SpellDrawCount() == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("expected 0 underlines after Learn+Invalidate, got drawCount=%d", rt.SpellDrawCount())
 }
 
 func TestHeadlessCrashRecoveryBannerRedactionAndDiagnostics(t *testing.T) {
@@ -142,15 +265,16 @@ func TestHeadlessCrashRecoveryBannerRedactionAndDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.aux.crashStore = store
-	state.aux.diag = diagnostics.Open(filepath.Join(cfgDir, "diagnostics.json"))
-	recordCommandForCrashLog(state, "format.bold")
-	recordCommandForCrashLog(state, "export.pdf")
+	rt := state.aux.ensureRuntime()
+	rt.SetCrashStore(store)
+	state.aux.setDiag(diagnostics.Open(filepath.Join(cfgDir, "diagnostics.json")))
+	rt.RecordCommand("format.bold")
+	rt.RecordCommand("export.pdf")
 
 	doc := state.session.Current()
 	doc.ResetCleanContent("draft.md", "# 重要文稿\n\n未丢失的字节。\n")
 
-	reportPath, err := recoverPanicForReport(state, "test:/Users/alice/secret.md", "SECRET DRAFT TEXT", []byte("goroutine 1:\n/Users/alice/markstack/main.go:123\n"))
+	reportPath, err := rt.RecoverPanic("test:/Users/alice/secret.md", "SECRET DRAFT TEXT", []byte("goroutine 1:\n/Users/alice/markstack/main.go:123\n"), len(state.session.Tabs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +305,7 @@ func TestHeadlessCrashRecoveryBannerRedactionAndDiagnostics(t *testing.T) {
 
 	// Dismiss acknowledges crash report so it does not reappear.
 	clickID(t, driver, crashDismissBtnID)
-	if state.aux.pendingCrash != nil || len(store.PendingReports()) != 0 {
+	if _, hasPending := rt.PendingCrash(); hasPending || len(store.PendingReports()) != 0 {
 		t.Fatal("expected crash report acknowledged on dismiss")
 	}
 

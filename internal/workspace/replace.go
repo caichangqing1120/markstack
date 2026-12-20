@@ -67,7 +67,10 @@ func PlanWorkspaceReplace(ctx context.Context, root string, options ReplaceOptio
 	}
 	pattern := options.Query
 	if !options.Regex {
+		pattern = normalizeReplaceNewlines(pattern, "\n")
 		pattern = regexp.QuoteMeta(pattern)
+	} else {
+		pattern = "(?m)" + pattern
 	}
 	if !options.CaseSensitive {
 		pattern = "(?i)" + pattern
@@ -242,102 +245,130 @@ func PlanWorkspaceReplace(ctx context.Context, root string, options ReplaceOptio
 }
 
 func planTextReplacePatches(ctx context.Context, source string, matcher *regexp.Regexp, replacement string, isRegex bool, maxMatches int) ([]TextPatch, int, bool, error) {
-	newline := "\n"
-	if strings.Contains(source, "\r\n") {
-		newline = "\r\n"
+	if err := ctx.Err(); err != nil {
+		return nil, 0, false, err
 	}
+	if source == "" {
+		return nil, 0, false, nil
+	}
+	lfSource, lfToOrig, newline := normalizeSourceForReplace(source)
 	literalReplacement := ""
 	if !isRegex {
 		literalReplacement = normalizeReplaceNewlines(replacement, newline)
 	}
+
+	var locs [][]int
+	if isRegex {
+		locs = matcher.FindAllStringSubmatchIndex(lfSource, -1)
+	} else {
+		locs = matcher.FindAllStringIndex(lfSource, -1)
+	}
+	if len(locs) == 0 {
+		return nil, 0, false, nil
+	}
+
 	var patches []TextPatch
 	matches := 0
 	truncated := false
+	minNextLF := 0
+	lastOrigEnd := 0
+	hasTrailingLF := len(lfSource) > 0 && lfSource[len(lfSource)-1] == '\n'
 
-	at := 0
-	for at < len(source) {
-		if err := ctx.Err(); err != nil {
-			return nil, 0, false, err
-		}
-		lineEnd := len(source)
-		hasNewline := false
-		if rel := strings.IndexByte(source[at:], '\n'); rel >= 0 {
-			lineEnd = at + rel
-			hasNewline = true
-		}
-		bodyEnd := lineEnd
-		if bodyEnd > at && source[bodyEnd-1] == '\r' {
-			bodyEnd--
-		}
-		line := source[at:bodyEnd]
-		budget := maxMatches - matches
-		if budget <= 0 {
-			if isRegex {
-				for _, loc := range matcher.FindAllStringSubmatchIndex(line, -1) {
-					expanded := normalizeReplaceNewlines(string(matcher.ExpandString(nil, replacement, line, loc)), newline)
-					if line[loc[0]:loc[1]] != expanded {
-						truncated = true
-						break
-					}
-				}
-			} else {
-				for _, loc := range matcher.FindAllStringIndex(line, -1) {
-					if line[loc[0]:loc[1]] != literalReplacement {
-						truncated = true
-						break
-					}
-				}
+	for i, loc := range locs {
+		if i&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, 0, false, err
 			}
-			if truncated || !hasNewline {
-				break
-			}
-			at = lineEnd + 1
+		}
+		if len(loc) < 2 {
 			continue
 		}
-		if isRegex {
-			locs := matcher.FindAllStringSubmatchIndex(line, -1)
-			for _, loc := range locs {
-				start, end := loc[0], loc[1]
-				expanded := normalizeReplaceNewlines(string(matcher.ExpandString(nil, replacement, line, loc)), newline)
-				if line[start:end] == expanded {
-					continue
-				}
-				if matches >= maxMatches {
-					truncated = true
-					break
-				}
-				patches = append(patches, TextPatch{
-					Start: at + start,
-					End:   at + end,
-					Text:  expanded,
-				})
-				matches++
-			}
-		} else {
-			locs := matcher.FindAllStringIndex(line, -1)
-			for _, loc := range locs {
-				start, end := loc[0], loc[1]
-				if line[start:end] == literalReplacement {
-					continue
-				}
-				if matches >= maxMatches {
-					truncated = true
-					break
-				}
-				patches = append(patches, TextPatch{
-					Start: at + start,
-					End:   at + end,
-					Text:  literalReplacement,
-				})
-				matches++
-			}
+		start, end := loc[0], loc[1]
+		if start < 0 || end < start || end > len(lfSource) {
+			continue
 		}
-		if truncated || !hasNewline {
+		if start < minNextLF {
+			continue
+		}
+		// Skip the synthetic zero-width EOF position immediately after a trailing newline.
+		if hasTrailingLF && start == len(lfSource) && end == len(lfSource) {
+			continue
+		}
+		if start == end {
+			minNextLF = advanceUTF8RuneBoundary(lfSource, end)
+		} else {
+			minNextLF = end
+		}
+
+		origStart := mapLFOffsetToOrig(start, lfToOrig)
+		origEnd := mapLFOffsetToOrig(end, lfToOrig)
+		if origStart < lastOrigEnd || origEnd < origStart || origEnd > len(source) {
+			continue
+		}
+		if (origStart < len(source) && !utf8.RuneStart(source[origStart])) || (origEnd < len(source) && !utf8.RuneStart(source[origEnd])) {
+			continue
+		}
+
+		expanded := literalReplacement
+		if isRegex {
+			expanded = normalizeReplaceNewlines(string(matcher.ExpandString(nil, replacement, lfSource, loc)), newline)
+		}
+		if source[origStart:origEnd] == expanded {
+			continue
+		}
+		if matches >= maxMatches {
+			truncated = true
 			break
 		}
-		at = lineEnd + 1
+		patches = append(patches, TextPatch{
+			Start: origStart,
+			End:   origEnd,
+			Text:  expanded,
+		})
+		lastOrigEnd = origEnd
+		matches++
 	}
 	return patches, matches, truncated, nil
+}
+
+func normalizeSourceForReplace(source string) (lf string, lfToOrig []int, newline string) {
+	if !strings.Contains(source, "\r\n") {
+		return source, nil, "\n"
+	}
+	var out strings.Builder
+	out.Grow(len(source))
+	mapping := make([]int, 0, len(source)+1)
+	for i := 0; i < len(source); {
+		if source[i] == '\r' && i+1 < len(source) && source[i+1] == '\n' {
+			out.WriteByte('\n')
+			mapping = append(mapping, i)
+			i += 2
+			continue
+		}
+		out.WriteByte(source[i])
+		mapping = append(mapping, i)
+		i++
+	}
+	mapping = append(mapping, len(source))
+	return out.String(), mapping, "\r\n"
+}
+
+func mapLFOffsetToOrig(offset int, lfToOrig []int) int {
+	if lfToOrig == nil {
+		return offset
+	}
+	return lfToOrig[offset]
+}
+
+func advanceUTF8RuneBoundary(text string, offset int) int {
+	if offset >= len(text) {
+		return len(text) + 1
+	}
+	_, width := utf8.DecodeRuneInString(text[offset:])
+	if width <= 0 {
+		width = 1
+	}
+	return offset + width
 }
 
 func normalizeReplaceNewlines(value, newline string) string {

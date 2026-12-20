@@ -501,4 +501,3 @@ func TestImageCodecProbeHeaderValidation(t *testing.T) {
 		t.Fatal("ProbeHeader accepted arbitrary non-image bytes")
 	}
 }
-

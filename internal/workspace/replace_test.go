@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestH44PlanWorkspaceReplaceRegexLiteralZeroWidthAndProtections(t *testing.T) {
@@ -214,5 +215,121 @@ func TestPlanWorkspaceReplaceCapsAndCancellation(t *testing.T) {
 	}
 	if _, err := PlanWorkspaceReplace(context.Background(), root, ReplaceOptions{Query: "token", Replacement: "bad\x00val"}); err == nil {
 		t.Fatal("expected error for NUL byte replacement")
+	}
+}
+
+func TestPlanWorkspaceReplaceMultilineRegexCRLFAndZeroWidth(t *testing.T) {
+	// 1. Multiline dotall (?s)foo.*bar across LF and CRLF files.
+	root := t.TempDir()
+	lfPath := filepath.Join(root, "lf.md")
+	crlfPath := filepath.Join(root, "crlf.md")
+	if err := os.WriteFile(lfPath, []byte("header\nfoo\nbar\ntail\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	crlfRaw := []byte("\xef\xbb\xbfheader\r\nfoo\r\n中文中间\r\nbar\r\ntail\r\n")
+	if err := os.WriteFile(crlfPath, crlfRaw, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	dotallPlan, err := PlanWorkspaceReplace(context.Background(), root, ReplaceOptions{
+		Query:       `(?s)foo.*bar`,
+		Replacement: "REPLACED",
+		Regex:       true,
+	})
+	if err != nil {
+		t.Fatalf("multiline dotall replace err=%v", err)
+	}
+	if len(dotallPlan.Files) != 2 || dotallPlan.TotalMatches != 2 {
+		t.Fatalf("multiline dotall plan mismatch: files=%d total=%d", len(dotallPlan.Files), dotallPlan.TotalMatches)
+	}
+	byRel := make(map[string]ReplaceFilePlan, len(dotallPlan.Files))
+	for _, f := range dotallPlan.Files {
+		byRel[f.RelSlash] = f
+	}
+	if got := byRel["lf.md"].Proposed; got != "header\nREPLACED\ntail\n" {
+		t.Fatalf("lf.md dotall proposed=%q", got)
+	}
+	if got := byRel["crlf.md"].Proposed; got != "header\r\nREPLACED\r\ntail\r\n" {
+		t.Fatalf("crlf.md dotall proposed=%q", got)
+	}
+
+	// 2. Multiline capture group $1 spanning newlines + CRLF/BOM byte-exact preservation.
+	capRoot := t.TempDir()
+	capPath := filepath.Join(capRoot, "block.md")
+	capRaw := []byte("\xef\xbb\xbfbegin\r\n第一行\r\n第二行\r\nend\r\n")
+	if err := os.WriteFile(capPath, capRaw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	capPlan, err := PlanWorkspaceReplace(context.Background(), capRoot, ReplaceOptions{
+		Query:       `(?s)begin\n(.*?)\nend`,
+		Replacement: "START\n$1\nDONE",
+		Regex:       true,
+	})
+	if err != nil {
+		t.Fatalf("multiline capture replace err=%v", err)
+	}
+	if len(capPlan.Files) != 1 || capPlan.Files[0].Matches != 1 {
+		t.Fatalf("multiline capture plan mismatch: %+v", capPlan)
+	}
+	wantProposed := "START\r\n第一行\r\n第二行\r\nDONE\r\n"
+	if capPlan.Files[0].Proposed != wantProposed {
+		t.Fatalf("multiline capture proposed=%q want=%q", capPlan.Files[0].Proposed, wantProposed)
+	}
+	snap, err := LoadWorkspaceDocument(capRoot, "block.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := snap.EncodePatches(capPlan.Files[0].Patches)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEncoded := append([]byte("\xef\xbb\xbf"), []byte(wantProposed)...)
+	if !bytes.Equal(encoded, wantEncoded) {
+		t.Fatalf("multiline capture BOM+CRLF mismatch:\ngot:  %x\nwant: %x", encoded, wantEncoded)
+	}
+
+	// 3. Zero-width regex patterns on CRLF + multi-byte UTF-8: no infinite loop, no CRLF split, valid UTF-8.
+	zwRoot := t.TempDir()
+	zwPath := filepath.Join(zwRoot, "win-zw.md")
+	zwRaw := []byte("中文a\r\n第二行\r\n")
+	if err := os.WriteFile(zwPath, zwRaw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	anchorPlan, err := PlanWorkspaceReplace(context.Background(), zwRoot, ReplaceOptions{
+		Query:       "^",
+		Replacement: "> ",
+		Regex:       true,
+	})
+	if err != nil {
+		t.Fatalf("CRLF ^ err=%v", err)
+	}
+	if len(anchorPlan.Files) != 1 || anchorPlan.Files[0].Proposed != "> 中文a\r\n> 第二行\r\n" {
+		t.Fatalf("CRLF ^ proposed=%q", anchorPlan.Files[0].Proposed)
+	}
+	endPlan, err := PlanWorkspaceReplace(context.Background(), zwRoot, ReplaceOptions{
+		Query:       "$",
+		Replacement: "!",
+		Regex:       true,
+	})
+	if err != nil {
+		t.Fatalf("CRLF $ err=%v", err)
+	}
+	if len(endPlan.Files) != 1 || endPlan.Files[0].Proposed != "中文a!\r\n第二行!\r\n" {
+		t.Fatalf("CRLF $ proposed=%q", endPlan.Files[0].Proposed)
+	}
+	starPlan, err := PlanWorkspaceReplace(context.Background(), zwRoot, ReplaceOptions{
+		Query:       "z*",
+		Replacement: "|",
+		Regex:       true,
+	})
+	if err != nil {
+		t.Fatalf("CRLF z* err=%v", err)
+	}
+	if len(starPlan.Files) != 1 {
+		t.Fatalf("CRLF z* expected 1 file, got %d", len(starPlan.Files))
+	}
+	starOut := starPlan.Files[0].Proposed
+	if !utf8.ValidString(starOut) || strings.Contains(starOut, "\r|") || !strings.Contains(starOut, "|中|文|a|\r\n|第|二|行|\r\n") {
+		t.Fatalf("CRLF z* produced invalid UTF-8 or split CRLF: %q", starOut)
 	}
 }

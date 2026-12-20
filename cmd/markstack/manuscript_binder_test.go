@@ -287,3 +287,98 @@ func TestH46ManuscriptBinderPreviewAndNonBlockingExport(t *testing.T) {
 		}
 	})
 }
+
+func TestManuscriptBinderSaveOrderAbortsWhenLocalHistoryFails(t *testing.T) {
+	root := t.TempDir()
+	chDir := filepath.Join(root, "chapters")
+	if err := os.MkdirAll(chDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(chDir, "01-intro.md"), []byte("# 引言\n\n第一章。\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(chDir, "02-arch.md"), []byte("# 架构\n\n第二章。\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	originalSummary := "# Summary\n\n- [引言](chapters/01-intro.md)\n- [架构](chapters/02-arch.md)\n"
+	summaryPath := filepath.Join(root, "SUMMARY.md")
+	if err := os.WriteFile(summaryPath, []byte(originalSummary), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s, d := testDriver(t)
+	defer s.shutdownBackground()
+	if err := d.Resize(1280, 860); err != nil {
+		t.Fatal(err)
+	}
+	s.session.Root = root
+	s.openManuscriptBinderModal()
+	if err := d.Pump(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Point snapshot store to an existing regular file so MkdirAll deterministically fails cross-platform.
+	corruptSnapshotDir := filepath.Join(t.TempDir(), "snapshots-blocked")
+	if err := os.WriteFile(corruptSnapshotDir, []byte("not-a-directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.persistence.snapshots = session.SnapshotStore{Dir: corruptSnapshotDir}
+
+	mb := &s.panels.manuscriptBinder
+	if len(mb.chapters) != 2 {
+		t.Fatalf("expected 2 chapters, got %d", len(mb.chapters))
+	}
+	clickID(t, d, manuscriptBinderDownIDs.At(0))
+	if mb.chapters[0].RelSlash != "chapters/02-arch.md" {
+		t.Fatalf("unexpected reordered first chapter: %+v", mb.chapters)
+	}
+
+	err := mb.saveOrder(s)
+	if err == nil {
+		t.Fatal("expected saveOrder to fail when local history recording fails")
+	}
+	if mb.status == "" || s.message == "" {
+		t.Fatalf("expected UI error status/message when backup fails, status=%q message=%q", mb.status, s.message)
+	}
+	afterBytes, readErr := os.ReadFile(summaryPath)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(afterBytes) != originalSummary {
+		t.Fatalf("SUMMARY.md was overwritten despite local history failure:\ngot:\n%s\nwant:\n%s", afterBytes, originalSummary)
+	}
+
+	// Clicking Save Order button in UI must also refuse to overwrite SUMMARY.md.
+	clickID(t, d, manuscriptBinderSaveOrderID)
+	afterClickBytes, readErr := os.ReadFile(summaryPath)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(afterClickBytes) != originalSummary {
+		t.Fatalf("SUMMARY.md was overwritten after UI click despite local history failure:\ngot:\n%s", afterClickBytes)
+	}
+
+	// Restoring a healthy snapshot store allows atomic save and records BeforeRestore backup.
+	s.persistence.snapshots = session.SnapshotStore{Dir: filepath.Join(t.TempDir(), "snapshots")}
+	if err := mb.saveOrder(s); err != nil {
+		t.Fatalf("expected saveOrder to succeed once snapshot dir is healthy: %v", err)
+	}
+	updatedBytes, readErr := os.ReadFile(summaryPath)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(updatedBytes) == originalSummary || !strings.Contains(string(updatedBytes), "chapters/02-arch.md") {
+		t.Fatalf("expected updated SUMMARY.md after healthy save, got:\n%s", updatedBytes)
+	}
+	snaps := s.persistence.snapshots.List(summaryPath)
+	found := false
+	for _, entry := range snaps {
+		if entry.Reason == session.SnapshotReasonBeforeRestore {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected BeforeRestore snapshot after healthy save, got %+v", snaps)
+	}
+}

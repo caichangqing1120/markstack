@@ -690,22 +690,24 @@ func TestH23SlashMenuRejectsURLPathCodeComposingAndKeyRelease(t *testing.T) {
 	}
 }
 
-// H24: Three shortcut presets + legacy preferences.json round-trip invariants.
+// H24 / H50: Three shortcut presets + legacy preferences.json round-trip invariants.
 func TestH24KeybindingThreePresetsAndLegacyPreferencesRoundTrip(t *testing.T) {
-	// Verify all three presets stay intact and StyleDefault keeps SearchFilename (Primary+F) & ViewOutline (Primary+Shift+O).
+	// Verify all three presets stay intact, share SearchDocument (Primary+F) &
+	// SearchFilename (Primary+Alt+F), and StyleDefault keeps ViewOutline (Primary+Shift+O).
 	for _, style := range []keybindings.Style{keybindings.StyleDefault, keybindings.StyleTypora, keybindings.StyleVSCode} {
 		ov := (keybindings.Overrides{}).WithStyle(style)
-		if len(ov.Chords(keybindings.SearchDocument)) == 0 {
-			t.Fatalf("style %v lost SearchDocument binding", style)
+		docChords := ov.Chords(keybindings.SearchDocument)
+		if len(docChords) == 0 || docChords[0] != (keymap.Chord{Modifiers: keymap.Primary, Char: 'f'}) {
+			t.Fatalf("style %v SearchDocument = %+v, want Primary+F", style, docChords)
+		}
+		fileChords := ov.Chords(keybindings.SearchFilename)
+		if len(fileChords) == 0 || fileChords[0] != (keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierAlt, Char: 'f'}) {
+			t.Fatalf("style %v SearchFilename = %+v, want Primary+Alt+F", style, fileChords)
 		}
 		if style == keybindings.StyleDefault {
 			outlineChords := ov.Chords(keybindings.ViewOutline)
-			if len(outlineChords) == 0 {
-				t.Fatal("StyleDefault lost ViewOutline binding")
-			}
-			findChords := ov.Chords(keybindings.SearchFilename)
-			if len(findChords) == 0 || findChords[0] != (keymap.Chord{Modifiers: keymap.Primary, Char: 'f'}) {
-				t.Fatalf("StyleDefault SearchFilename unexpectedly changed: %+v", findChords)
+			if len(outlineChords) == 0 || outlineChords[0] != (keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierShift, Char: 'o'}) {
+				t.Fatalf("StyleDefault ViewOutline unexpectedly changed: %+v", outlineChords)
 			}
 		}
 	}

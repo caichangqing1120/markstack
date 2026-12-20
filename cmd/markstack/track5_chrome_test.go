@@ -119,16 +119,16 @@ func TestSidebarFilterTooltipSideClearButtonEscapeAndShortcut(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Open workspace full-text search, then Primary+F closes it and focuses searchID.
+	// Open workspace full-text search, then Primary+Alt+F closes it and focuses searchID.
 	state.openWorkspaceSearch()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
+	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
 		t.Fatal(err)
 	}
 	if state.workspaceSearch.open || driver.Snapshot().Focused != searchID {
-		t.Fatalf("Primary+F failed to exit workspaceSearch and focus searchID: open=%v focus=%v", state.workspaceSearch.open, driver.Snapshot().Focused)
+		t.Fatalf("Primary+Alt+F failed to exit workspaceSearch and focus searchID: open=%v focus=%v", state.workspaceSearch.open, driver.Snapshot().Focused)
 	}
 
 	// Typing exposes clearSearchID and Escape clears query.

@@ -429,7 +429,7 @@ func TestPreferencesStoreRejectsCorruptValuesAndExistingBytes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "private", "settings.json")
 	store := PreferencesStore{Path: path}
 	for _, state := range []Preferences{
-		{Version: 4, SourceSize: 16, ReadingSize: 16, ReadingTheme: "standard"},
+		{Version: CurrentPreferencesVersion + 1, SourceSize: 16, ReadingSize: 16, LineSpacing: "standard", EditorWidth: "standard", ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"},
 		{Version: 0, SourceSize: 16, ReadingSize: 16, ReadingTheme: "standard"},
 		{Version: 1, SourceSize: 11, ReadingSize: 16, ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"},
 		{Version: 1, SourceSize: 16, ReadingSize: 33, ReadingTheme: "standard", Language: "system", UITextSize: "medium", PDFPreset: "standard"},
@@ -907,5 +907,240 @@ func TestPreferencesSnapshotCorruptAndAbsent(t *testing.T) {
 	}
 	if err := store.PrepareRestore(snapshot); !errors.Is(err, ErrCorruptPreferences) {
 		t.Fatalf("a changed file was removed: %v", err)
+	}
+}
+
+// H50: Preferences v4 -> v5 safe migration for S1-S5 on StyleDefault and no-op
+// on Typora/VSCode presets via PreferencesStore.Load and Restorable.
+func TestPreferencesV4ToV5SearchShortcutMigration(t *testing.T) {
+	pf := keymap.Chord{Modifiers: keymap.Primary, Char: 'f'}
+	pAltF := keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierAlt, Char: 'f'}
+	pAltK := keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierAlt, Char: 'k'}
+	pShiftO := keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierShift, Char: 'o'}
+
+	basePayload := `"sourceSize":16,"readingSize":16,"lineSpacing":"standard","editorWidth":"standard","readingTheme":"standard","language":"system","uiTextSize":"medium","tableAutoWidth":true,"codeTabSize":4,"pdf_preset":"standard"`
+
+	cases := []struct {
+		name           string
+		version        int
+		style          string
+		shortcutsJSON  string
+		wantDoc        keymap.Chord
+		wantDocAbsent  bool
+		wantFile       keymap.Chord
+		wantFileAbsent bool
+		wantBold       keymap.Chord
+		wantZeroOv     bool
+	}{
+		{
+			name:       "S1_default_empty",
+			version:    4,
+			wantDoc:    pf,
+			wantFile:   pAltF,
+			wantZeroOv: true,
+		},
+		{
+			name:          "S2_custom_search_document",
+			version:       4,
+			shortcutsJSON: `{"search.document":"primary+alt+k"}`,
+			wantDoc:       pAltK,
+			wantFile:      pAltF,
+		},
+		{
+			name:           "S3_disabled_search_filename",
+			version:        4,
+			shortcutsJSON:  `{"search.filename":""}`,
+			wantDoc:        pf,
+			wantFileAbsent: true,
+		},
+		{
+			name:          "S4_third_party_holds_primary_alt_f",
+			version:       4,
+			shortcutsJSON: `{"search.document":"primary+alt+k","format.bold":"primary+alt+f"}`,
+			wantDoc:       pAltK,
+			wantFile:      pf,
+			wantBold:      pAltF,
+		},
+		{
+			name:          "S5_third_party_holds_primary_f",
+			version:       4,
+			shortcutsJSON: `{"search.filename":"primary+alt+k","format.bold":"primary+f"}`,
+			wantDoc:       pAltF,
+			wantFile:      pAltK,
+			wantBold:      pf,
+		},
+		{
+			name:          "typora_preset_noop",
+			version:       4,
+			style:         "typora",
+			shortcutsJSON: `{"search.document":"primary+alt+k","format.bold":"primary+alt+f"}`,
+			wantDoc:       pAltK,
+			wantFileAbsent: true,
+			wantBold:      pAltF,
+		},
+		{
+			name:          "vscode_preset_noop",
+			version:       4,
+			style:         "vscode",
+			shortcutsJSON: `{"search.filename":"primary+alt+k","format.bold":"primary+f"}`,
+			wantDocAbsent: true,
+			wantFile:      pAltK,
+			wantBold:      pf,
+		},
+		{
+			name:          "v5_already_migrated_noop",
+			version:       5,
+			shortcutsJSON: `{"search.document":"primary+alt+k","format.bold":"primary+alt+f"}`,
+			wantDoc:       pAltK,
+			wantFileAbsent: true,
+			wantBold:      pAltF,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "private")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			store := PreferencesStore{Path: filepath.Join(dir, "settings.json")}
+			var sb strings.Builder
+			sb.WriteString(`{"version":`)
+			sb.WriteString(strconv.Itoa(tc.version))
+			sb.WriteString(`,`)
+			sb.WriteString(basePayload)
+			if tc.style != "" {
+				sb.WriteString(`,"shortcutStyle":"`)
+				sb.WriteString(tc.style)
+				sb.WriteString(`"`)
+			}
+			if tc.shortcutsJSON != "" {
+				sb.WriteString(`,"shortcuts":`)
+				sb.WriteString(tc.shortcutsJSON)
+			}
+			sb.WriteString(`}`)
+			payload := []byte(sb.String())
+			if err := os.WriteFile(store.Path, payload, 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			loaded, err := store.Load()
+			if err != nil {
+				t.Fatalf("Load() failed: %v", err)
+			}
+			if loaded.Version != CurrentPreferencesVersion {
+				t.Fatalf("Version = %d, want %d", loaded.Version, CurrentPreferencesVersion)
+			}
+			if !loaded.Valid() || loaded.Shortcuts.Validate() != nil {
+				t.Fatalf("migrated preferences invalid: valid=%v validate=%v", loaded.Valid(), loaded.Shortcuts.Validate())
+			}
+			if tc.wantZeroOv && !loaded.Shortcuts.IsZero() {
+				t.Fatalf("expected zero overrides, got count=%d", loaded.Shortcuts.Count())
+			}
+			if tc.style == "" && tc.version < 5 {
+				if loaded.Shortcuts.ConflictCount() != 0 {
+					t.Fatalf("StyleDefault v4->v5 introduced %d conflicts", loaded.Shortcuts.ConflictCount())
+				}
+				if got := loaded.Shortcuts.Chords(keybindings.ViewOutline); len(got) != 1 || got[0] != pShiftO {
+					t.Fatalf("ViewOutline changed: got=%v want=[%v]", got, pShiftO)
+				}
+			}
+			gotDoc := loaded.Shortcuts.Chords(keybindings.SearchDocument)
+			if tc.wantDocAbsent {
+				if len(gotDoc) != 0 {
+					t.Fatalf("SearchDocument = %v, want empty", gotDoc)
+				}
+			} else if len(gotDoc) != 1 || gotDoc[0] != tc.wantDoc {
+				t.Fatalf("SearchDocument = %v, want [%v]", gotDoc, tc.wantDoc)
+			}
+			gotFile := loaded.Shortcuts.Chords(keybindings.SearchFilename)
+			if tc.wantFileAbsent {
+				if len(gotFile) != 0 {
+					t.Fatalf("SearchFilename = %v, want empty", gotFile)
+				}
+			} else if len(gotFile) != 1 || gotFile[0] != tc.wantFile {
+				t.Fatalf("SearchFilename = %v, want [%v]", gotFile, tc.wantFile)
+			}
+			if tc.wantBold != (keymap.Chord{}) {
+				if gotBold := loaded.Shortcuts.Chords(keybindings.FormatBold); len(gotBold) != 1 || gotBold[0] != tc.wantBold {
+					t.Fatalf("FormatBold = %v, want [%v]", gotBold, tc.wantBold)
+				}
+			}
+
+			// Verify Save + reload round-trip stabilizes cleanly at Version 5.
+			if err := store.Save(loaded); err != nil {
+				t.Fatalf("Save() migrated preferences failed: %v", err)
+			}
+			reloaded, err := store.Load()
+			if err != nil || reloaded != loaded {
+				t.Fatalf("reload mismatch: err=%v equal=%v", err, reloaded == loaded)
+			}
+
+			// Verify Restorable() produces the exact same migrated preferences.
+			var decoded Preferences
+			if err := json.Unmarshal(payload, &decoded); err != nil {
+				t.Fatalf("json.Unmarshal: %v", err)
+			}
+			restored, err := decoded.Restorable()
+			if err != nil || restored != loaded {
+				t.Fatalf("Restorable() mismatch: err=%v equal=%v", err, restored == loaded)
+			}
+		})
+	}
+}
+
+func TestPreferencesWritingGoalModeAndTypographyFieldsRoundTripAndValidation(t *testing.T) {
+	store := PreferencesStore{Path: filepath.Join(t.TempDir(), "private", "settings.json")}
+	defaults := DefaultPreferences()
+	if defaults.WritingGoalMode != "" || defaults.TypographyPanguSpace || defaults.TypographyQuoteStyle != "" {
+		t.Fatalf("unexpected non-zero defaults: %+v", defaults)
+	}
+	if err := store.Save(defaults); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(store.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, omitted := range []string{`"writingGoalMode"`, `"typographyPanguSpace"`, `"typographyQuoteStyle"`} {
+		if bytes.Contains(raw, []byte(omitted)) {
+			t.Fatalf("zero-value field %s should be omitted from JSON: %s", omitted, raw)
+		}
+	}
+
+	for _, mode := range []string{"", "total", "daily"} {
+		for _, pangu := range []bool{false, true} {
+			for _, quote := range []string{"", "keep", "curly", "corner"} {
+				want := DefaultPreferences()
+				want.WritingGoalMode = mode
+				want.TypographyPanguSpace = pangu
+				want.TypographyQuoteStyle = quote
+				if !want.Valid() {
+					t.Fatalf("valid fields rejected: mode=%q pangu=%v quote=%q", mode, pangu, quote)
+				}
+				if err := store.Save(want); err != nil {
+					t.Fatalf("save failed: mode=%q pangu=%v quote=%q: %v", mode, pangu, quote, err)
+				}
+				got, err := store.Load()
+				if err != nil || got != want {
+					t.Fatalf("round-trip failed: mode=%q pangu=%v quote=%q got=%+v err=%v", mode, pangu, quote, got, err)
+				}
+			}
+		}
+	}
+
+	for _, badMode := range []string{"weekly", "Total", "DAILY", "session"} {
+		bad := DefaultPreferences()
+		bad.WritingGoalMode = badMode
+		if bad.Valid() || !errors.Is(store.Save(bad), ErrCorruptPreferences) {
+			t.Fatalf("accepted invalid WritingGoalMode=%q", badMode)
+		}
+	}
+	for _, badQuote := range []string{"straight", "Corner", "CURLY", "cjk"} {
+		bad := DefaultPreferences()
+		bad.TypographyQuoteStyle = badQuote
+		if bad.Valid() || !errors.Is(store.Save(bad), ErrCorruptPreferences) {
+			t.Fatalf("accepted invalid TypographyQuoteStyle=%q", badQuote)
+		}
 	}
 }

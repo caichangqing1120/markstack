@@ -346,7 +346,7 @@ func TestChromeKeyboardOnlyWalkReachesFindSettingsFileTreeAndConfirmation(t *tes
 		t.Fatalf("keyboard tree open path=%q", state.session.Current().Path)
 	}
 
-	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
+	if _, err := driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
 		t.Fatal(err)
 	}
 	if !state.find.open || driver.Snapshot().Focused != findInputID {

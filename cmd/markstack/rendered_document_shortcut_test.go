@@ -212,7 +212,7 @@ func TestRenderedDocumentShortcutKeepsFocusedFieldHistory(test *testing.T) {
 					}
 					clickID(context, driver, focus)
 				} else {
-					if _, err := driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
+					if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
 						context.Fatal(err)
 					}
 				}

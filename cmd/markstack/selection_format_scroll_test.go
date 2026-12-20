@@ -150,7 +150,7 @@ func TestRenderedSelectionBubbleDoesNotReturnAfterFocusLeaves(t *testing.T) {
 			}
 			switch target {
 			case "sidebar search":
-				if _, err := driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
+				if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
 					t.Fatal(err)
 				}
 			case "sidebar blank":

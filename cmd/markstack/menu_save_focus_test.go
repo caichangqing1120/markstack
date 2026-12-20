@@ -220,7 +220,7 @@ func TestMenuSaveDoesNotStealFindOrSearchFocus(test *testing.T) {
 		test.Run(fmt.Sprint(control), func(context *testing.T) {
 			state, driver, _, _, _ := openMenuSaveFixture(context, sourceKindCompositionCases[0], "lf")
 			if control == searchID {
-				if _, err := driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
+				if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
 					context.Fatal(err)
 				}
 			} else {

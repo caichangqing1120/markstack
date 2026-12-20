@@ -154,6 +154,14 @@ func TestStyleYieldsMatchDesign(t *testing.T) {
 	if len(moved) != 1 || moved[0].By != FormatTable || moved[0].Chord != resolved(t, PlatformDarwin, char(P|gfx.ModifierAlt, 't')) {
 		t.Fatalf("macOS Typora typewriter move = %+v", moved)
 	}
+	for _, sample := range platforms {
+		for _, style := range Styles() {
+			tbl := base(style, sample.platform)
+			if len(tbl.moved[SearchDocument]) != 0 || len(tbl.moved[SearchFilename]) != 0 {
+				t.Fatalf("%s style %d reported spurious search moves: doc=%+v file=%+v", sample.name, style, tbl.moved[SearchDocument], tbl.moved[SearchFilename])
+			}
+		}
+	}
 }
 
 func TestInsertTableKeysPerStyle(t *testing.T) {

@@ -46,7 +46,7 @@ func TestConfirmationBlocksApplicationShortcuts(t *testing.T) {
 func TestFindShortcutRestoresHiddenSidebar(t *testing.T) {
 	state, driver := testDriver(t)
 	clickID(t, driver, sidebarToggleID)
-	if _, err := driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
+	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
 		t.Fatal(err)
 	}
 	if !state.sidebar || driver.Snapshot().Focused != searchID {

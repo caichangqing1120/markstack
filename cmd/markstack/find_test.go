@@ -58,17 +58,17 @@ func TestDocumentFindSelectsAndCyclesMatchesWithoutEditing(t *testing.T) {
 
 func TestDocumentFindShortcutKeepsFilenameFindSeparate(t *testing.T) {
 	state, driver := testDriver(t)
-	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
+	if _, err := driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
 		t.Fatal(err)
 	}
 	if !state.find.open || driver.Snapshot().Focused != findInputID {
 		t.Fatalf("document find not focused: open=%v focus=%v", state.find.open, driver.Snapshot().Focused)
 	}
-	if _, err := driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
+	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
 		t.Fatal(err)
 	}
 	if driver.Snapshot().Focused != searchID {
-		t.Fatal("existing filename filter shortcut changed")
+		t.Fatal("filename filter shortcut did not focus searchID")
 	}
 }
 

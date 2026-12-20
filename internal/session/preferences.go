@@ -28,7 +28,7 @@ const (
 	MinUISize                 = 11
 	DefaultUISize             = 13
 	MaxUISize                 = 18
-	CurrentPreferencesVersion = 4
+	CurrentPreferencesVersion = 5
 )
 
 // LabsFlags gates experimental or non-core features behind opt-in toggles.
@@ -113,6 +113,9 @@ type Preferences struct {
 	AISendKey                string                `json:"aiSendKey,omitempty"`
 	Labs                     LabsFlags             `json:"labs,omitzero"`
 	WritingGoalWords         int                   `json:"writingGoalWords,omitempty"`
+	WritingGoalMode          string                `json:"writingGoalMode,omitempty"`
+	TypographyPanguSpace     bool                  `json:"typographyPanguSpace,omitempty"`
+	TypographyQuoteStyle     string                `json:"typographyQuoteStyle,omitempty"`
 	Shortcuts                keybindings.Overrides `json:"shortcuts,omitzero"`
 	// ShortcutStyle names the shortcut style under the user's own bindings.
 	// The default style is not written. A name from a newer version is kept
@@ -197,6 +200,9 @@ func normalizePreferences(state Preferences) Preferences {
 	}
 	if state.Version < 3 {
 		state.HideFormatBar = true
+	}
+	if state.Version < 5 {
+		state.Shortcuts = state.Shortcuts.MigrateV4ToV5()
 	}
 	if state.Version < CurrentPreferencesVersion {
 		state.Version = CurrentPreferencesVersion
@@ -431,6 +437,8 @@ func validPreferences(state Preferences) bool {
 		(state.ExportTheme == "" || state.ExportTheme == "publication" || state.ExportTheme == "reading") &&
 		(state.WikiLinkStyle == "" || state.WikiLinkStyle == "markdown" || state.WikiLinkStyle == "wikilink") &&
 		(state.WritingGoalWords >= 0 && state.WritingGoalWords <= 1000000) &&
+		(state.WritingGoalMode == "" || state.WritingGoalMode == "total" || state.WritingGoalMode == "daily") &&
+		(state.TypographyQuoteStyle == "" || state.TypographyQuoteStyle == "keep" || state.TypographyQuoteStyle == "curly" || state.TypographyQuoteStyle == "corner") &&
 		validShortcutStyleName(state.ShortcutStyle) &&
 		state.Shortcuts.Validate() == nil
 }

@@ -590,3 +590,53 @@ func TestPaletteStyleCommandsSwitchAndToast(t *testing.T) {
 		t.Fatalf("toast does not count the conflict: %q", state.toast.label)
 	}
 }
+
+// H50: StyleDefault dispatches Primary+F to find-in-document, Primary+Alt+F to
+// filename filter, keeps Primary+Shift+O on ViewOutline, and migrates a v4
+// S4 preferences file without dropping keys or introducing conflicts.
+func TestKeybindingStyleDefaultSearchAndV4MigrationDispatch(t *testing.T) {
+	state, driver := testDriver(t)
+	if _, err := driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
+		t.Fatal(err)
+	}
+	if !state.find.open || driver.Snapshot().Focused != findInputID {
+		t.Fatalf("StyleDefault Primary+F did not open document find: open=%v focus=%v", state.find.open, driver.Snapshot().Focused)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
+		t.Fatal(err)
+	}
+	if !state.sidebar || driver.Snapshot().Focused != searchID {
+		t.Fatalf("StyleDefault Primary+Alt+F did not focus filename search: sidebar=%v focus=%v", state.sidebar, driver.Snapshot().Focused)
+	}
+	outline := state.outline
+	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'o'); err != nil {
+		t.Fatal(err)
+	}
+	if state.outline == outline {
+		t.Fatal("StyleDefault Primary+Shift+O did not toggle outline")
+	}
+
+	// End-to-end v4 S4 preferences load via enablePreferences.
+	dir := filepath.Join(t.TempDir(), "private")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store := session.PreferencesStore{Path: filepath.Join(dir, "settings.json")}
+	v4S4 := `{"version":4,"sourceSize":16,"readingSize":16,"lineSpacing":"standard","editorWidth":"standard","readingTheme":"standard","language":"system","uiTextSize":"medium","tableAutoWidth":true,"codeTabSize":4,"pdf_preset":"standard","shortcuts":{"search.document":"primary+alt+k","format.bold":"primary+alt+f"}}`
+	if err := os.WriteFile(store.Path, []byte(v4S4), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	migratedState, migratedDriver := testDriver(t)
+	if err := migratedState.enablePreferences(store); err != nil {
+		t.Fatalf("enablePreferences on v4 S4 failed: %v", err)
+	}
+	if migratedState.preferences.Version != session.CurrentPreferencesVersion || migratedState.preferences.Shortcuts.ConflictCount() != 0 {
+		t.Fatalf("v4 S4 migration state: version=%d conflicts=%d", migratedState.preferences.Version, migratedState.preferences.Shortcuts.ConflictCount())
+	}
+	if _, err := migratedDriver.ShortcutChord(primaryModifier(), 'f'); err != nil {
+		t.Fatal(err)
+	}
+	if migratedDriver.Snapshot().Focused != searchID {
+		t.Fatalf("v4 S4 migrated Primary+F did not preserve SearchFilename: focus=%v", migratedDriver.Snapshot().Focused)
+	}
+}

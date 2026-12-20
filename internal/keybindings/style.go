@@ -77,8 +77,6 @@ var styleTables = [styleCount][2]map[Action][]keymap.Chord{
 			WritingTypewriter:    chords(named(0, gfx.KeyF9), char(P|gfx.ModifierAlt, 't')),
 			ViewSidebar:          chords(char(P|gfx.ModifierShift, 'l'), char(P|gfx.ModifierShift, 'b')),
 			ViewOutline:          chords(char(P|gfx.ModifierShift, '1'), char(P|gfx.ModifierShift, 'o')),
-			SearchDocument:       chords(char(P, 'f')),
-			SearchFilename:       chords(char(P|gfx.ModifierAlt, 'f')),
 			FormatHeadingPromote: chords(char(P, '='), char(P|gfx.ModifierAlt, ']')),
 			FormatHeadingDemote:  chords(char(P, '-'), char(P|gfx.ModifierAlt, '[')),
 			FontIncrease:         chords(char(P|gfx.ModifierShift, '='), char(P, '+')),
@@ -98,8 +96,6 @@ var styleTables = [styleCount][2]map[Action][]keymap.Chord{
 			ViewSidebar:          chords(char(P|gfx.ModifierShift, 'l'), char(P|gfx.ModifierShift, 'b')),
 			ViewOutline:          chords(char(P|gfx.ModifierControl, '1')),
 			PaletteFiles:         chords(char(P|gfx.ModifierShift, 'o'), char(P, 'p')),
-			SearchDocument:       chords(char(P, 'f')),
-			SearchFilename:       chords(char(P|gfx.ModifierAlt, 'f')),
 			FormatHeadingPromote: chords(char(P, '='), char(P|gfx.ModifierAlt, ']')),
 			FormatHeadingDemote:  chords(char(P, '-'), char(P|gfx.ModifierAlt, '[')),
 			FontIncrease:         chords(char(P|gfx.ModifierShift, '='), char(P, '+')),
@@ -110,8 +106,6 @@ var styleTables = [styleCount][2]map[Action][]keymap.Chord{
 	StyleVSCode: {
 		PlatformOther: {
 			PaletteCommands:  chords(char(P|gfx.ModifierShift, 'p'), named(0, gfx.KeyF1)),
-			SearchDocument:   chords(char(P, 'f')),
-			SearchFilename:   chords(char(P|gfx.ModifierAlt, 'f')),
 			TabNext:          chords(named(P, gfx.KeyPageDown), char(P|gfx.ModifierShift, ']'), named(gfx.ModifierControl, gfx.KeyTab)),
 			TabPrevious:      chords(named(P, gfx.KeyPageUp), char(P|gfx.ModifierShift, '['), named(gfx.ModifierControl|gfx.ModifierShift, gfx.KeyTab)),
 			FormatStrike:     chords(char(gfx.ModifierAlt, 's'), char(P|gfx.ModifierShift, 'x')),
@@ -119,8 +113,6 @@ var styleTables = [styleCount][2]map[Action][]keymap.Chord{
 		},
 		PlatformDarwin: {
 			PaletteCommands: chords(char(P|gfx.ModifierShift, 'p'), named(0, gfx.KeyF1)),
-			SearchDocument:  chords(char(P, 'f')),
-			SearchFilename:  chords(char(P|gfx.ModifierAlt, 'f')),
 		},
 	},
 }

@@ -21,6 +21,7 @@ type Line struct {
 	OldNumber int
 	NewNumber int
 	Text      string
+	Inline    []InlineSpan
 }
 
 // DiffResult summarizes line changes between a historical snapshot and the active document.
@@ -85,6 +86,7 @@ func DiffLines(snapshot, current string) DiffResult {
 		res.Added++
 		j++
 	}
+	populateInlineDiff(res.Lines)
 	return res
 }
 

@@ -168,6 +168,11 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true}
 	}
 	if (overlayDispatcher{state: state}).shortcutsBlockedByOverlay() && !state.chrome.fileMenuOpen {
+		if state.panels.localHistory.open {
+			if result, handled := state.onLocalHistoryKey(event); handled {
+				return result
+			}
+		}
 		if isFocusedOverlayTextInput(state, event.Target) && allowsTextInputEditingEvent(event) {
 			return gfx.EventResult{}
 		}

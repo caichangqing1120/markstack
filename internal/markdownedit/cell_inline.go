@@ -1,12 +1,16 @@
 package markdownedit
 
 import (
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
 	"github.com/yuin/goldmark/ast"
 	extast "github.com/yuin/goldmark/extension/ast"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/mathrender"
-	"strings"
-	"unicode/utf8"
 )
 
 type cellInlineUnit struct {
@@ -203,4 +207,349 @@ func replaceLiteralInline(source []byte, block Block, value string) ([]byte, err
 		}
 	}
 	return nil, ErrReadOnlyBlock
+}
+
+// CellInlineFormat enumerates supported inline formats inside a GFM table cell.
+type CellInlineFormat int
+
+const (
+	CellFormatBold CellInlineFormat = iota
+	CellFormatItalic
+	CellFormatStrike
+	CellFormatInlineCode
+	CellFormatHighlight
+	CellFormatUnderline
+	CellFormatClear
+)
+
+var cellInlineWrappers = map[CellInlineFormat][2]string{
+	CellFormatBold:       {"**", "**"},
+	CellFormatItalic:     {"*", "*"},
+	CellFormatStrike:     {"~~", "~~"},
+	CellFormatInlineCode: {"`", "`"},
+	CellFormatHighlight:  {"==", "=="},
+	CellFormatUnderline:  {"<u>", "</u>"},
+}
+
+var cellClearMarkup = []*regexp.Regexp{
+	regexp.MustCompile(`(^|[^!\\])\[([^\]\r\n]+)\]\([^\s()]+\)`),
+	regexp.MustCompile(`(^|[^\\])(?:\*\*\*|___)([^\r\n]+?)(?:\*\*\*|___)`),
+	regexp.MustCompile(`(^|[^\\])\*\*([^\r\n]+?)\*\*`),
+	regexp.MustCompile(`(^|[^\\])__([^\r\n]+?)__`),
+	regexp.MustCompile(`(^|[^\\])\*([^*\r\n]+)\*`),
+	regexp.MustCompile(`(^|[^\\\w])_([^_\r\n]+)_`),
+	regexp.MustCompile(`(^|[^\\])~~([^\r\n]+?)~~`),
+	regexp.MustCompile(`(^|[^\\])==([^\r\n]+?)==`),
+	regexp.MustCompile(`(^|[^\\])<u>([^\r\n]+?)</u>`),
+	regexp.MustCompile(`(^|[^\\])<sub>([^\r\n]+?)</sub>`),
+	regexp.MustCompile(`(^|[^\\])<sup>([^\r\n]+?)</sup>`),
+	regexp.MustCompile(`(^|[^~\\])~([^~\s]+)~($|[^~])`),
+	regexp.MustCompile(`(^|[^\^\\])\^([^\^\s]+)\^($|[^\^])`),
+}
+
+var (
+	cellClearCodeSpans = regexp.MustCompile("`+")
+	cellClearLinkTail  = regexp.MustCompile(`^\]\((?:[^\s()\\]|\\.)+\)`)
+)
+
+func locateEditableCell(source []byte, block Block, row, column int) (Cell, int, error) {
+	if sourceFingerprint(source) != block.source || block.Start < 0 || block.End > len(source) {
+		return Cell{}, -1, ErrStaleBlock
+	}
+	if block.Kind != Table || len(block.Cells) == 0 {
+		return Cell{}, -1, ErrReadOnlyBlock
+	}
+	for idx, cell := range block.Cells {
+		if cell.Row == row && cell.Column == column {
+			if !cell.Editable || cell.Start < block.Start || cell.End > block.End {
+				return Cell{}, -1, ErrReadOnlyBlock
+			}
+			return cell, idx, nil
+		}
+	}
+	return Cell{}, -1, ErrReadOnlyBlock
+}
+
+func cellRangeCrossesForbidden(source []byte, cell Cell, start, end int) bool {
+	if start < 0 || end <= start || end > len(cell.Visible) {
+		return true
+	}
+	if !utf8.ValidString(cell.Visible[:start]) || !utf8.ValidString(cell.Visible[:end]) {
+		return true
+	}
+	if !CellTextBoundary(cell, start) || !CellTextBoundary(cell, end) {
+		return true
+	}
+	if strings.ContainsAny(cell.Visible[start:end], "\r\n") {
+		return true
+	}
+	if cell.inline != nil {
+		for _, unit := range cell.inline.units {
+			if unit.atomic && unit.visibleStart < end && unit.visibleEnd > start {
+				return true
+			}
+		}
+	}
+	from, to, _ := CellEditRange(string(source), cell, start, end)
+	if from < cell.Start || to < from || to > cell.End {
+		return true
+	}
+	raw := string(source[from:to])
+	if strings.ContainsAny(raw, "\r\n") || strings.Contains(raw, "<br>") || strings.Contains(raw, "<br/>") || strings.Contains(raw, "<br />") {
+		return true
+	}
+	return false
+}
+
+func escapeTablePipes(s string) string {
+	if !strings.ContainsRune(s, '|') {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 4)
+	slashes := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == '|' && slashes%2 == 0 {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(s[i])
+		if s[i] == '\\' {
+			slashes++
+		} else {
+			slashes = 0
+		}
+	}
+	return b.String()
+}
+
+func escapeCellLinkLabel(raw string) string {
+	raw = escapeTablePipes(raw)
+	if !strings.ContainsAny(raw, "[]") {
+		return raw
+	}
+	var b strings.Builder
+	b.Grow(len(raw) + 4)
+	slashes := 0
+	for i := 0; i < len(raw); i++ {
+		if (raw[i] == '[' || raw[i] == ']') && slashes%2 == 0 {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(raw[i])
+		if raw[i] == '\\' {
+			slashes++
+		} else {
+			slashes = 0
+		}
+	}
+	return b.String()
+}
+
+func trimCellVisibleRange(visible string, start, end int) (int, int) {
+	selected := visible[start:end]
+	leftTrimmed := strings.TrimLeftFunc(selected, unicode.IsSpace)
+	trimmed := strings.TrimRightFunc(leftTrimmed, unicode.IsSpace)
+	if trimmed == "" {
+		return start, start
+	}
+	newStart := start + (len(selected) - len(leftTrimmed))
+	return newStart, newStart + len(trimmed)
+}
+
+func verifyCellTablePatch(source []byte, block Block, cellIndex, row, column int, patch SourcePatch) (TablePatch, error) {
+	next := patch.apply(source)
+	for _, updated := range Parse(next) {
+		if updated.Kind != Table || updated.Start != block.Start || len(updated.Cells) != len(block.Cells) {
+			continue
+		}
+		structureOK := true
+		for i := range updated.Cells {
+			if updated.Cells[i].Row != block.Cells[i].Row || updated.Cells[i].Column != block.Cells[i].Column {
+				structureOK = false
+				break
+			}
+		}
+		if !structureOK {
+			continue
+		}
+		updatedCell := updated.Cells[cellIndex]
+		if updatedCell.Editable && updatedCell.Row == row && updatedCell.Column == column {
+			return TablePatch{SourcePatch: patch, Cell: updatedCell}, nil
+		}
+	}
+	return TablePatch{}, ErrReadOnlyBlock
+}
+
+// PatchCellInlineFormat applies or toggles an inline format (Bold, Italic, Strike,
+// InlineCode, Highlight, Underline, or Clear) over the visible byte range [start, end)
+// inside a GFM table cell, rejecting <br>, atomic math/image crossings, read-only cells,
+// or any mutation that alters table structure upon reparse.
+func PatchCellInlineFormat(source []byte, block Block, row, column, start, end int, format CellInlineFormat) (TablePatch, error) {
+	cell, cellIndex, err := locateEditableCell(source, block, row, column)
+	if err != nil {
+		return TablePatch{}, err
+	}
+	if cellRangeCrossesForbidden(source, cell, start, end) {
+		return TablePatch{}, ErrReadOnlyBlock
+	}
+
+	if format == CellFormatClear {
+		from, to, _ := CellEditRange(string(source), cell, start, end)
+		from, to = expandCellInlineEnvelope(string(source), cell.Start, cell.End, from, to)
+		cleared := escapeTablePipes(clearCellInlineMarkup(string(source[from:to])))
+		patch := SourcePatch{Start: from, End: to, Text: cleared}
+		return verifyCellTablePatch(source, block, cellIndex, row, column, patch)
+	}
+
+	wrapper, ok := cellInlineWrappers[format]
+	if !ok {
+		return TablePatch{}, ErrReadOnlyBlock
+	}
+	if format != CellFormatInlineCode {
+		start, end = trimCellVisibleRange(cell.Visible, start, end)
+		if start >= end || cellRangeCrossesForbidden(source, cell, start, end) {
+			return TablePatch{}, ErrReadOnlyBlock
+		}
+	} else if strings.TrimSpace(cell.Visible[start:end]) == "" {
+		return TablePatch{}, ErrReadOnlyBlock
+	}
+
+	from, to, _ := CellEditRange(string(source), cell, start, end)
+	if from < cell.Start || to <= from || to > cell.End {
+		return TablePatch{}, ErrReadOnlyBlock
+	}
+	raw := string(source[from:to])
+	open, close := wrapper[0], wrapper[1]
+	var replacement string
+
+	isBoldAround := format == CellFormatItalic && from >= cell.Start+2 && to+2 <= cell.End &&
+		string(source[from-2:from]) == "**" && string(source[to:to+2]) == "**" &&
+		!(from >= cell.Start+3 && to+3 <= cell.End && string(source[from-3:from]) == "***" && string(source[to:to+3]) == "***")
+
+	switch {
+	case len(raw) >= len(open)+len(close) && strings.HasPrefix(raw, open) && strings.HasSuffix(raw, close) &&
+		!(format == CellFormatItalic && strings.HasPrefix(raw, "**") && strings.HasSuffix(raw, "**")):
+		replacement = raw[len(open) : len(raw)-len(close)]
+	case from-len(open) >= cell.Start && to+len(close) <= cell.End &&
+		string(source[from-len(open):from]) == open && string(source[to:to+len(close)]) == close &&
+		!isBoldAround:
+		from -= len(open)
+		to += len(close)
+		replacement = raw
+	default:
+		if format == CellFormatInlineCode {
+			for strings.Contains(raw, open) {
+				open += "`"
+			}
+			close = open
+			if strings.HasPrefix(raw, "`") || strings.HasSuffix(raw, "`") {
+				open += " "
+				close = " " + close
+			}
+		}
+		replacement = open + escapeTablePipes(raw) + close
+	}
+
+	patch := SourcePatch{Start: from, End: to, Text: replacement}
+	return verifyCellTablePatch(source, block, cellIndex, row, column, patch)
+}
+
+// PatchCellInlineLink wraps the visible byte range [start, end) inside a GFM table cell
+// as a Markdown link with a validated SafeLinkURL, escaping pipes (\|) and verifying
+// that reparsing preserves the exact GFM table structure.
+func PatchCellInlineLink(source []byte, block Block, row, column, start, end int, destination string) (TablePatch, error) {
+	cell, cellIndex, err := locateEditableCell(source, block, row, column)
+	if err != nil {
+		return TablePatch{}, err
+	}
+	destination = strings.TrimSpace(destination)
+	if !SafeLinkURL(destination) {
+		return TablePatch{}, ErrReadOnlyBlock
+	}
+	start, end = trimCellVisibleRange(cell.Visible, start, end)
+	if start >= end || cellRangeCrossesForbidden(source, cell, start, end) {
+		return TablePatch{}, ErrReadOnlyBlock
+	}
+	from, to, _ := CellEditRange(string(source), cell, start, end)
+	if from < cell.Start || to <= from || to > cell.End {
+		return TablePatch{}, ErrReadOnlyBlock
+	}
+	label := escapeCellLinkLabel(string(source[from:to]))
+	escapedDest := escapeTablePipes(destination)
+	patch := SourcePatch{Start: from, End: to, Text: "[" + label + "](" + escapedDest + ")"}
+	return verifyCellTablePatch(source, block, cellIndex, row, column, patch)
+}
+
+func expandCellInlineEnvelope(source string, cellStart, cellEnd, start, end int) (int, int) {
+	for {
+		before := start
+		if start > cellStart && source[start-1] == '[' && (start < cellStart+2 || !strings.ContainsRune(`!\`, rune(source[start-2]))) {
+			if tail := cellClearLinkTail.FindString(source[end:cellEnd]); tail != "" {
+				start, end = start-1, end+len(tail)
+			}
+		}
+		for _, pair := range [][2]string{
+			{"***", "***"}, {"___", "___"}, {"**", "**"}, {"__", "__"},
+			{"~~", "~~"}, {"==", "=="}, {"<u>", "</u>"}, {"<sup>", "</sup>"}, {"<sub>", "</sub>"},
+			{"`", "`"}, {"*", "*"}, {"_", "_"}, {"~", "~"}, {"^", "^"},
+		} {
+			from, to := start-len(pair[0]), end+len(pair[1])
+			if from >= cellStart && to <= cellEnd && source[from:start] == pair[0] && source[end:to] == pair[1] && (from == cellStart || source[from-1] != '\\') {
+				start, end = from, to
+				break
+			}
+		}
+		if start == before {
+			return start, end
+		}
+	}
+}
+
+func clearCellInlineMarkup(value string) string {
+	var result strings.Builder
+	var restore []string
+	marker := "\x00"
+	for strings.Contains(value, marker) {
+		marker += "\x00"
+	}
+	last := 0
+	ranges := cellClearCodeSpans.FindAllStringIndex(value, -1)
+	for index := 0; index < len(ranges); index++ {
+		open := ranges[index]
+		if open[0] > 0 && value[open[0]-1] == '\\' {
+			continue
+		}
+		for closing := index + 1; closing < len(ranges); closing++ {
+			close := ranges[closing]
+			code := value[open[1]:close[0]]
+			if strings.ContainsAny(code, "\r\n") {
+				break
+			}
+			if open[1]-open[0] == close[1]-close[0] {
+				token := marker + strconv.Itoa(index) + marker
+				result.WriteString(value[last:open[0]])
+				result.WriteString(token)
+				if strings.HasPrefix(code, " ") && strings.HasSuffix(code, " ") && strings.TrimSpace(code) != "" {
+					code = code[1 : len(code)-1]
+				}
+				restore = append(restore, token, code)
+				last, index = close[1], closing
+				break
+			}
+		}
+	}
+	result.WriteString(value[last:])
+	cleaned := result.String()
+	for {
+		before := cleaned
+		for _, pattern := range cellClearMarkup {
+			cleaned = pattern.ReplaceAllString(cleaned, "${1}${2}${3}")
+		}
+		if cleaned == before {
+			break
+		}
+	}
+	if len(restore) == 0 {
+		return cleaned
+	}
+	return strings.NewReplacer(restore...).Replace(cleaned)
 }

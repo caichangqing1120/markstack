@@ -31,6 +31,7 @@ type documentStats struct {
 	docInfoValid           bool
 	docInfoNonSpace        int
 	docInfoParagraphs      int
+	docInfoProseWords      int
 	offsets                []int
 	lineStarts             []int
 }
@@ -211,8 +212,14 @@ func (stats *documentStats) ensureDocInfo(source string) (nonSpace, paragraphs i
 	nonSpace, paragraphs = computeDocInfo(source)
 	stats.docInfoNonSpace = nonSpace
 	stats.docInfoParagraphs = paragraphs
+	stats.docInfoProseWords = editorcore.CountProseWords(source).Words
 	stats.docInfoValid = true
 	return nonSpace, paragraphs
+}
+
+func (stats *documentStats) ensureProseWords(source string) int {
+	stats.ensureDocInfo(source)
+	return stats.docInfoProseWords
 }
 
 func (stats *documentStats) lineAt(offset int) int {
@@ -472,6 +479,8 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 	source := current.Editor.CommittedString()
 	stats := &state.stats
 	nonSpaceChars, paragraphs := stats.ensureDocInfo(source)
+	proseWords := stats.docInfoProseWords
+	dailyNet := observeDailyProgress(state.settingsStore, current, proseWords, state.aux.currentDailyClock())
 	local := state.local
 	reading := local("0 分钟", "0 min")
 	if stats.wordCount > 0 {
@@ -492,6 +501,8 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 	type infoRow struct{ label, value string }
 	rows := []infoRow{
 		{local("总字数", "Words"), strconv.Itoa(stats.wordCount)},
+		{local("净字数", "Net words"), strconv.Itoa(proseWords)},
+		{local("今日净增", "Today's net"), formatSignedWordDelta(dailyNet)},
 		{local("中文字数", "CJK characters"), strconv.Itoa(stats.cjk)},
 		{local("字符数", "Characters"), strconv.Itoa(stats.characters)},
 		{local("不含空白", "No spaces"), strconv.Itoa(nonSpaceChars)},
@@ -506,9 +517,9 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 
 	width := min(palette.scaled(268), max(220, viewport.Width-16))
 	const pad = float32(13)
-	goalSectionH := float32(64)
+	goalSectionH := float32(90)
 	if state.labEnabled(labFocusTimer) {
-		goalSectionH = 94
+		goalSectionH = 120
 	}
 	fixedH := 44 + goalSectionH + documentEncodingControlsHeight
 	rowH := max(float32(17), min(float32(23), (viewport.Height-statusHeight-16-fixedH)/float32(len(rows))))
@@ -569,11 +580,15 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 			Color:  palette.ink,
 		})
 	}
+	goalWords := stats.wordCount
+	if state.preferences.WritingGoalMode == "daily" {
+		goalWords = max(0, dailyNet)
+	}
 	state.paintWritingGoalSection(canvas, palette, ui.Rect{
 		X:      box.X + pad,
 		Y:      box.Y + 43 + float32(len(rows))*rowH,
 		Width:  width - 2*pad,
 		Height: goalSectionH - 8,
-	}, stats.wordCount)
+	}, goalWords)
 	state.paintDocumentEncodingControls(canvas, palette, ui.Rect{X: box.X + pad, Y: box.Bottom() - documentEncodingControlsHeight, Width: width - 2*pad, Height: documentEncodingControlsHeight})
 }

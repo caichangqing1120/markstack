@@ -444,6 +444,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	state.chrome.statsOpen = false
 
 	// 7. Offline Local CJK/Latin Typography Lint -> Inline Review Proposal Card -> Accept!
+	// Default TypographyPanguSpace is false (no physical spaces inserted around Latin/digits).
 	m5OpenFile(t, driver, filepath.Join(wsRoot, "06-typolint.md"))
 	state.cmdReg().setViewMode(renderedMode)
 	state.runLocalTypographyLint()
@@ -454,8 +455,21 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	}
 	clickID(t, driver, rev.buttonID(proposalReplace))
 	assertV05LayoutClean(t, hs, driver, state, "after-typolint-accept")
+	if !strings.Contains(state.session.Current().Text(), "在Go1.26中使用Viva渲染桌面UI，响应速度极快！这是的一个 the 真实示例。") {
+		t.Fatalf("unexpected text after accepting default typography lint:\n%s", state.session.Current().Text())
+	}
+	// Explicitly enabling TypographyPanguSpace inserts Pangu spacing on demand.
+	panguPrefs := state.preferences
+	panguPrefs.TypographyPanguSpace = true
+	state.changeSettings(panguPrefs)
+	state.runLocalTypographyLint()
+	prop, rev = state.aiCtrl().currentProposal()
+	if rev == nil || prop.Status != editproposal.StatusPending {
+		t.Fatalf("expected pending typography lint proposal with PanguSpacing=true, got %+v", prop)
+	}
+	clickID(t, driver, rev.buttonID(proposalReplace))
 	if !strings.Contains(state.session.Current().Text(), "在 Go1.26 中使用 Viva 渲染桌面 UI，响应速度极快！这是的一个 the 真实示例。") {
-		t.Fatalf("unexpected text after accepting typography lint:\n%s", state.session.Current().Text())
+		t.Fatalf("unexpected text after accepting explicit Pangu typography lint:\n%s", state.session.Current().Text())
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)

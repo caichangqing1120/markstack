@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"regexp"
@@ -215,11 +216,115 @@ func (state *model) formatInline(command formatCommand) {
 		} else if command == cmdLink && state.rich.active && state.rich.virtual && state.rich.input.String() == "" {
 			state.openLinkEditor()
 			return
-		} else if state.codeBlock.active || state.table.active {
+		} else if state.codeBlock.active {
 			if command == cmdClear {
 				return
 			}
 			state.message = state.local("此编辑区域不支持行内格式", "Inline formatting is not available inside this editor")
+			return
+		} else if state.table.active {
+			current := context.document
+			table := &state.table
+			if current == nil || current.ReadOnly() || table.input == nil || table.documentID != current.ID {
+				return
+			}
+			if _, isCSV := state.csvGridFor(current); isCSV {
+				if command != cmdClear {
+					state.message = state.local("此编辑区域不支持行内格式", "Inline formatting is not available inside this editor")
+				}
+				return
+			}
+			if table.tableComposing() || !state.pendingFormatCompositionFocus().IsZero() {
+				state.message = session.ErrCompositionPending.Error()
+				state.focusRequest = tableInputID
+				state.invalidator.Invalidate()
+				return
+			}
+			if table.input.String() != table.cell.Visible {
+				syncTableCell(state, current)
+				if !table.active || table.input == nil || table.source != current.Text() || table.input.String() != table.cell.Visible {
+					state.focusRequest = tableInputID
+					state.invalidator.Invalidate()
+					return
+				}
+			}
+			visible := table.input.String()
+			rawSel := directedCodeSelection(table.input)
+			loRune, hiRune := min(rawSel.Start, rawSel.End), max(rawSel.Start, rawSel.End)
+			startByte, endByte := byteOffsetOfRune(visible, loRune), byteOffsetOfRune(visible, hiRune)
+			if startByte == endByte {
+				if command == cmdClear && len(visible) > 0 {
+					startByte, endByte = 0, len(visible)
+				} else {
+					state.focusRequest = tableInputID
+					return
+				}
+			}
+			if command == cmdLink {
+				// Pre-validate that selection does not cross <br> or atomic formula/image before opening link editor.
+				if _, probeErr := markdownedit.PatchCellInlineLink([]byte(table.source), table.block, table.row, table.column, startByte, endByte, "https://example.com"); probeErr != nil {
+					state.message = state.local("选区跨越格式边界", "Selection crosses a formatting boundary")
+					state.focusRequest = tableInputID
+					state.invalidator.Invalidate()
+					return
+				}
+				linkCtx := &tableCellLinkContext{
+					row:       table.row,
+					column:    table.column,
+					start:     startByte,
+					end:       endByte,
+					selection: rawSel,
+				}
+				linkFormatCtx := state.formatContext()
+				state.openLinkEditor()
+				state.sourceLink = sourceLinkSelection{
+					document:  current,
+					source:    table.source,
+					selection: rawSel,
+					context:   &linkFormatCtx,
+					tableCell: linkCtx,
+				}
+				if clipVal, err := app.ClipboardText(); err == nil {
+					dest := strings.TrimSpace(clipVal)
+					lower := strings.ToLower(dest)
+					if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(dest) {
+						state.chrome.linkEditor = text.NewEditor(dest)
+						state.applyLinkBlock()
+					}
+				}
+				return
+			}
+			cellFormat, supported := tableCellFormatForCommand(command)
+			if !supported {
+				state.message = state.local("此编辑区域不支持行内格式", "Inline formatting is not available inside this editor")
+				state.focusRequest = tableInputID
+				state.invalidator.Invalidate()
+				return
+			}
+			patch, err := markdownedit.PatchCellInlineFormat([]byte(table.source), table.block, table.row, table.column, startByte, endByte, cellFormat)
+			if err != nil {
+				state.message = state.local("选区跨越格式边界", "Selection crosses a formatting boundary")
+				state.focusRequest = tableInputID
+				state.invalidator.Invalidate()
+				return
+			}
+			beforeSel := tableSourceSelection(table.source, table.cell, rawSel)
+			beforeTarget := state.captureViewTarget(current)
+			beforeTarget.Selection = beforeSel
+			beforeTarget.InputSelection = rawSel
+			current.RememberViewTarget(beforeTarget, true)
+			if err := table.commitCellPatch(current, patch, beforeSel, rawSel); err != nil {
+				state.message = err.Error()
+				state.focusRequest = tableInputID
+				state.invalidator.Invalidate()
+				return
+			}
+			state.parseEditableMarkdown(current.Text())
+			state.preview.layoutKey = previewLayoutKey{}
+			state.rememberCurrentView(false)
+			state.message = ""
+			state.focusRequest = tableInputID
+			state.invalidator.Invalidate()
 			return
 		}
 	}
@@ -309,6 +414,72 @@ func (state *model) formatInline(command formatCommand) {
 		return
 	}
 	state.commitFormat(context, start, end, replacement, caret, context.start, context.block.Kind, -1)
+}
+
+func tableCellFormatForCommand(command formatCommand) (markdownedit.CellInlineFormat, bool) {
+	switch command {
+	case cmdBold:
+		return markdownedit.CellFormatBold, true
+	case cmdItalic:
+		return markdownedit.CellFormatItalic, true
+	case cmdStrike:
+		return markdownedit.CellFormatStrike, true
+	case cmdInlineCode:
+		return markdownedit.CellFormatInlineCode, true
+	case cmdHighlight:
+		return markdownedit.CellFormatHighlight, true
+	case cmdUnderline:
+		return markdownedit.CellFormatUnderline, true
+	case cmdClear:
+		return markdownedit.CellFormatClear, true
+	default:
+		return 0, false
+	}
+}
+
+func (table *tableEditor) commitCellPatch(current *session.Document, patch markdownedit.TablePatch, beforeSel editing.Selection, beforeInputSel text.Range) error {
+	beforeSource := table.source
+	next := beforeSource[:patch.Start] + patch.Text + beforeSource[patch.End:]
+	maxRune := utf8.RuneCountInString(patch.Cell.Visible)
+	afterInputSel := text.Range{
+		Start: max(0, min(beforeInputSel.Start, maxRune)),
+		End:   max(0, min(beforeInputSel.End, maxRune)),
+	}
+	beforeRange := sourceRuneRange(beforeSource, beforeSel)
+	afterSel := tableSourceSelection(next, patch.Cell, afterInputSel)
+	afterRange := sourceRuneRange(next, afterSel)
+	current.RememberViewSelection(beforeSel)
+	if err := current.EditRange(patch.Start, patch.End, patch.Text, session.RangeEditSelection{Before: beforeRange, After: afterRange}); err != nil {
+		return err
+	}
+	current.RememberViewSelection(afterSel)
+
+	updatedText := current.Text()
+	updatedIndex := table.sourceIndex
+	updatedBlock := table.block
+	updatedCell := patch.Cell
+	for idx, blk := range markdownedit.Parse([]byte(updatedText)) {
+		if blk.Kind != markdownedit.Table || blk.Start != table.block.Start {
+			continue
+		}
+		for _, c := range blk.Cells {
+			if c.Row == table.row && c.Column == table.column {
+				updatedIndex, updatedBlock, updatedCell = idx, blk, c
+				break
+			}
+		}
+		break
+	}
+	table.block = updatedBlock
+	table.cell = updatedCell
+	table.source = updatedText
+	table.sourceIndex = updatedIndex
+	table.input = text.NewEditor(updatedCell.Visible)
+	restoreRenderedInputSelection(table.input, text.Range{
+		Start: min(afterInputSel.Start, afterInputSel.End),
+		End:   max(afterInputSel.Start, afterInputSel.End),
+	}, afterInputSel.Start > afterInputSel.End)
+	return nil
 }
 
 func insideBolderFormat(source string, start, end int, command formatCommand) bool {

@@ -14,6 +14,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -53,6 +54,12 @@ var selectionFormatOptions = [...]struct {
 	{"清除格式", "Clear formatting", icons.Eraser, cmdClear},
 }
 
+type tableCellLinkContext struct {
+	row, column int
+	start, end  int
+	selection   text.Range
+}
+
 type sourceLinkSelection struct {
 	inline      *linkEdit
 	html        bool
@@ -62,6 +69,7 @@ type sourceLinkSelection struct {
 	source      string
 	context     *formatContext
 	safeContext *safeRenderedInlineLinkContext
+	tableCell   *tableCellLinkContext
 }
 
 func selectionCommandActive(cmd formatCommand, active activeFormatState, linkActive bool) bool {
@@ -117,6 +125,15 @@ func selectionHasActiveLink(state *model, focus gfx.ID) bool {
 	case sourceID:
 		sel := current.Editor.Selection()
 		probe = (byteOffsetOfRune(source, sel.Start) + byteOffsetOfRune(source, sel.End)) / 2
+	case tableInputID:
+		if !state.table.active || state.table.input == nil || state.table.source != source {
+			return false
+		}
+		sel := state.table.input.Selection()
+		value := state.table.input.String()
+		lo, hi := byteOffsetOfRune(value, min(sel.Start, sel.End)), byteOffsetOfRune(value, max(sel.Start, sel.End))
+		from, to, _ := markdownedit.CellEditRange(source, state.table.cell, lo, hi)
+		probe = (from + to) / 2
 	default:
 		return false
 	}
@@ -173,7 +190,7 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 			state.richScrollFocus = nil
 		}
 	}
-	if pressed := canvas.Pressed(); state.aiCtrl().proposalCardVisible() || state.aiCtrl().visibleAIBar() != nil || pressed == sourceID || pressed == richInputID {
+	if pressed := canvas.Pressed(); state.aiCtrl().proposalCardVisible() || state.aiCtrl().visibleAIBar() != nil || pressed == sourceID || pressed == richInputID || pressed == tableInputID {
 		return
 	}
 	var selection text.Range
@@ -261,14 +278,11 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 			}
 		}
 	case tableInputID:
-		if state.mode != renderedMode || !state.table.active || state.table.input == nil || !state.ai.aiEnabled() {
+		if state.mode != renderedMode || !state.table.active || state.table.input == nil || state.table.tableComposing() {
 			return
 		}
 		selection = state.table.input.Selection()
 		if selection.Start == selection.End {
-			return
-		}
-		if _, _, selected := state.aiCtrl().aiSelectionRange(tableInputID); !selected {
 			return
 		}
 		clip = state.previewRect
@@ -277,8 +291,27 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 			return
 		}
 		anchor.X += anchor.Width / 2
-		bubbleShown = state.paintFloatingAIOnly(canvas, palette, clip, anchor, focus)
-		return
+		if _, isCSV := state.csvGridFor(current); isCSV {
+			if !state.ai.aiEnabled() {
+				return
+			}
+			if _, _, selected := state.aiCtrl().aiSelectionRange(tableInputID); !selected {
+				return
+			}
+			bubbleShown = state.paintFloatingAIOnly(canvas, palette, clip, anchor, focus)
+			return
+		}
+		value := state.table.input.String()
+		loRune, hiRune := min(selection.Start, selection.End), max(selection.Start, selection.End)
+		startByte, endByte := byteOffsetOfRune(value, loRune), byteOffsetOfRune(value, hiRune)
+		if strings.TrimSpace(value[startByte:endByte]) == "" || strings.ContainsAny(value[startByte:endByte], "\r\n") {
+			return
+		}
+		if value == state.table.cell.Visible && (!markdownedit.CellTextBoundary(state.table.cell, startByte) || !markdownedit.CellTextBoundary(state.table.cell, endByte)) {
+			return
+		}
+		selTop, selBottom = anchor.Y, anchor.Y+anchor.Height
+		ok = true
 	case codeInputID:
 		if state.mode != renderedMode || !state.codeBlock.active || state.codeBlock.input == nil || !state.ai.aiEnabled() {
 			return
@@ -385,6 +418,21 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 	paintSelectionCapsuleSurface(canvas, palette, box)
 
 	headingLevel, activeFmt := state.cachedToolbarFormatState()
+	if focus == tableInputID && state.table.active && state.table.input != nil && state.table.source == current.Text() {
+		sel := state.table.input.Selection()
+		val := state.table.input.String()
+		lo, hi := byteOffsetOfRune(val, min(sel.Start, sel.End)), byteOffsetOfRune(val, max(sel.Start, sel.End))
+		from, to, _ := markdownedit.CellEditRange(state.table.source, state.table.cell, lo, hi)
+		inline := markdownsyntax.DetectInlineState(state.table.source, (from+to)/2)
+		activeFmt = activeFormatState{
+			bold:       inline.Bold,
+			italic:     inline.Italic,
+			underline:  inline.Underline,
+			strike:     inline.Strike,
+			inlineCode: inline.Code,
+			highlight:  inline.Highlight,
+		}
+	}
 	linkActive := selectionHasActiveLink(state, focus)
 
 	cursorX := x + padX*scale

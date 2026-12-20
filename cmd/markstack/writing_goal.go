@@ -2,19 +2,85 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/session"
 )
 
 var (
-	writingGoalChipIDs = controlTree.Sub(page, controlTree.Name("writing-goal-chips"))
-	focusTimerToggleID = controlTree.ID(page, "focus-timer-toggle")
-	focusTimerResetID  = controlTree.ID(page, "focus-timer-reset")
-	writingGoalPresets = [...]int{0, 500, 1000, 2000, 5000}
+	writingGoalChipIDs     = controlTree.Sub(page, controlTree.Name("writing-goal-chips"))
+	writingGoalModeTotalID = controlTree.ID(page, "writing-goal-mode-total")
+	writingGoalModeDailyID = controlTree.ID(page, "writing-goal-mode-daily")
+	focusTimerToggleID     = controlTree.ID(page, "focus-timer-toggle")
+	focusTimerResetID      = controlTree.ID(page, "focus-timer-reset")
+	writingGoalPresets     = [...]int{0, 500, 1000, 2000, 5000}
+
+	dailyProgressMu    sync.Mutex
+	dailyProgressCache = map[string]*dailyProgressEntry{}
 )
+
+type dailyProgressEntry struct {
+	disk   session.DailyProgressState
+	memory session.DailyProgressState
+}
+
+func formatSignedWordDelta(delta int) string {
+	if delta > 0 {
+		return "+" + strconv.Itoa(delta)
+	}
+	return strconv.Itoa(delta)
+}
+
+func dailyProgressStorePath(settingsStore *session.PreferencesStore) string {
+	if settingsStore != nil && settingsStore.Path != "" {
+		return filepath.Join(filepath.Dir(settingsStore.Path), session.DailyProgressFileName)
+	}
+	if store, err := defaultPreferencesStore(); err == nil && store.Path != "" {
+		return filepath.Join(filepath.Dir(store.Path), session.DailyProgressFileName)
+	}
+	return ""
+}
+
+func observeDailyProgress(settingsStore *session.PreferencesStore, current *session.Document, proseWords int, now time.Time) int {
+	if current == nil {
+		return 0
+	}
+	storePath := dailyProgressStorePath(settingsStore)
+	cacheKey := storePath
+	if cacheKey == "" {
+		cacheKey = "<memory>"
+	}
+	dailyProgressMu.Lock()
+	defer dailyProgressMu.Unlock()
+
+	entry := dailyProgressCache[cacheKey]
+	if entry == nil {
+		entry = &dailyProgressEntry{}
+		if storePath != "" {
+			if loaded, err := (session.DailyProgressStore{Path: storePath}).Load(); err == nil {
+				entry.disk = loaded
+			}
+		}
+		dailyProgressCache[cacheKey] = entry
+	}
+	if current.Path != "" {
+		docKey := session.DailyDocKey(current.Path)
+		docNet, _, changed := entry.disk.Observe(docKey, proseWords, now)
+		if changed && storePath != "" {
+			_ = (session.DailyProgressStore{Path: storePath}).Save(entry.disk)
+		}
+		return docNet
+	}
+	memKey := "untitled:" + strconv.Itoa(current.ID)
+	docNet, _, _ := entry.memory.Observe(memKey, proseWords, now)
+	return docNet
+}
 
 const defaultFocusTimerSeconds = 25 * 60
 
@@ -81,7 +147,21 @@ func (state *model) paintWritingGoalSection(canvas *gfx.Canvas, palette colors, 
 	}
 	canvas.Label(title, ui.Rect{X: bounds.X, Y: bounds.Y + 6, Width: bounds.Width, Height: 18}, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightSemibold, Color: palette.inkSecondary})
 
-	barY := bounds.Y + 26
+	modeY := bounds.Y + 26
+	modeDaily := state.preferences.WritingGoalMode == "daily"
+	modeW := (bounds.Width - 4) / 2
+	paintAIButton(canvas, palette, writingGoalModeTotalID, local("全篇总字数", "Total words"), ui.Rect{X: bounds.X, Y: modeY, Width: modeW, Height: 20}, !modeDaily, func() {
+		prefs := state.preferences
+		prefs.WritingGoalMode = "total"
+		state.changeSettings(prefs)
+	})
+	paintAIButton(canvas, palette, writingGoalModeDailyID, local("今日净增", "Today's net"), ui.Rect{X: bounds.X + modeW + 4, Y: modeY, Width: modeW, Height: 20}, modeDaily, func() {
+		prefs := state.preferences
+		prefs.WritingGoalMode = "daily"
+		state.changeSettings(prefs)
+	})
+
+	barY := modeY + 26
 	if goal > 0 {
 		track := ui.Rect{X: bounds.X, Y: barY, Width: bounds.Width, Height: 5}
 		canvas.Rounded(track, 2.5, palette.well)

@@ -131,7 +131,15 @@ func floatingLinkAnchorBounds(state *model, bounds ui.Rect) ui.Rect {
 	}
 	var caret ui.Rect
 	var hasCaret bool
-	if state.mode == renderedMode && state.rich.active {
+	if state.mode == renderedMode && state.table.active && state.table.textBounds.Width > 0 {
+		caret = ui.Rect{
+			X:      state.table.textBounds.X + state.table.textBounds.Width/2,
+			Y:      state.table.textBounds.Y,
+			Width:  1,
+			Height: state.table.textBounds.Height,
+		}
+		hasCaret = true
+	} else if state.mode == renderedMode && state.rich.active {
 		if c, ok := state.rich.CaretBounds(); ok && contains(bounds, ui.Point{X: c.X, Y: c.Y}) {
 			caret, hasCaret = c, true
 		} else if state.rich.rect.Width > 0 {
@@ -301,6 +309,37 @@ func (state *model) applyLinkBlock() {
 
 		if link.safeContext != nil {
 			state.applySafeRenderedContextLink(link, destination)
+			return
+		}
+		if link.tableCell != nil {
+			table := &state.table
+			if link.document != current || current.Text() != link.source || state.mode != renderedMode || !table.active || table.input == nil ||
+				table.row != link.tableCell.row || table.column != link.tableCell.column || table.tableComposing() {
+				state.message = state.local("链接目标已变化；原文未修改", "Link target changed; source is unchanged")
+				state.dismissLinkEditor()
+				return
+			}
+			patch, err := markdownedit.PatchCellInlineLink([]byte(table.source), table.block, link.tableCell.row, link.tableCell.column, link.tableCell.start, link.tableCell.end, destination)
+			if err != nil {
+				state.message = state.local("选区跨越格式边界", "Selection crosses a formatting boundary")
+				state.dismissLinkEditor()
+				return
+			}
+			beforeSel := tableSourceSelection(table.source, table.cell, link.tableCell.selection)
+			beforeTarget := state.captureViewTarget(current)
+			beforeTarget.Selection = beforeSel
+			beforeTarget.InputSelection = link.tableCell.selection
+			current.RememberViewTarget(beforeTarget, true)
+			if err := table.commitCellPatch(current, patch, beforeSel, link.tableCell.selection); err != nil {
+				state.message = err.Error()
+				state.dismissLinkEditor()
+				return
+			}
+			state.parseEditableMarkdown(current.Text())
+			state.preview.layoutKey = previewLayoutKey{}
+			state.rememberCurrentView(false)
+			state.message = ""
+			state.dismissLinkEditor()
 			return
 		}
 		if link.document == current && current.Text() == link.source {

@@ -281,6 +281,7 @@ func (ctrl aiController) openAIQuickPrompt() {
 }
 
 func (ctrl aiController) openAIQuickPromptAt(focus gfx.ID) {
+	ctrl.state.runtime.desktop.ensureCredentialsReady(ctrl.state)
 	if !ctrl.state.ai.aiEnabled() {
 		ctrl.state.openSettingsSection(settingsAI)
 		ctrl.state.showToast("请先在「设置 → AI 助手」配置服务商", "Configure a provider in Settings → AI Assistant first")

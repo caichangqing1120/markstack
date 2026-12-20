@@ -154,6 +154,7 @@ type aiMCPForm struct {
 }
 
 func (ctrl aiController) initAIMCPForm() {
+	ctrl.state.runtime.desktop.ensureCredentialsReady(ctrl.state)
 	cfg := ctrl.state.ai.config
 	clientTarget := cfg.MCPClientTarget
 	if clientTarget == "" {

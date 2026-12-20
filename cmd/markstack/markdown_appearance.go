@@ -3,6 +3,8 @@ package main
 import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/themepack"
 )
 
 type markdownAppearance struct {
@@ -26,8 +28,8 @@ func (state *model) markdownAppearance(palette colors) markdownAppearance {
 	dark := effectiveDarkMode(state)
 	base := readingAppearance(state.preferences.ReadingTheme, dark, palette)
 	base.fontFace, base.codeFace = state.bodyFace(), state.codeFace()
-	if custom, ok := applyCustomThemeAppearance(state, state.preferences.ReadingTheme, dark, base); ok {
-		return custom
+	if pack, ok := themepack.Find(state.workspaceCustomThemes(), state.preferences.ReadingTheme); ok {
+		return applyCustomThemeAppearanceForPack(pack, dark, base)
 	}
 	return base
 }

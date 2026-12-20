@@ -232,8 +232,9 @@ func (c directExportCoordinator) deliverSettlement(job *directExportJob, apply f
 		return
 	}
 	// Headless Driver path (no native Application): enqueue without blocking on close.
+	item := uiTask{gen: state.runtime.windowGen.Load(), keepOnClose: true, fn: settle}
 	select {
-	case state.runtime.uiQueue <- settle:
+	case state.runtime.uiQueue <- item:
 		state.invalidator.Invalidate()
 	case <-state.runtime.uiDone:
 		if job.settled.CompareAndSwap(false, true) {

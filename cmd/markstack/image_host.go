@@ -105,6 +105,7 @@ func (state *imageHostState) enableImageHost(store imagehost.ConfigStore) error 
 }
 
 func (state *model) initImageHostForm() {
+	state.runtime.desktop.ensureCredentialsReady(state)
 	cfg := state.imageHost.cfg
 	if cfg.Mode == "" {
 		cfg = imagehost.DefaultConfig()

@@ -180,6 +180,7 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 		state.media.deferredImageRollbacks = nil
 		state.allowClose = nil
 		state.persistence.quitDiscarded = false
+		state.persistence.sessionWriter.markDirty()
 		if state.updates.quitPending {
 			state.updates.quitPending = false
 			state.updates.autoInstall = false
@@ -189,6 +190,7 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 	}
 	if confirmation.Action == session.Quit && decision == session.Discard {
 		state.persistence.quitDiscarded = true
+		state.persistence.sessionWriter.markDirty()
 	}
 	if !completed {
 		return
@@ -216,7 +218,7 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 }
 
 func (state *model) finishQuitRecovery() {
-	state.persistence.recoveryDiscarded = state.persistence.quitDiscarded
+	state.persistence.recovery.SetDiscarded(state.persistence.quitDiscarded)
 	state.scheduleRecovery()
 }
 
@@ -421,7 +423,7 @@ func (state *model) deferEditingFocus() {
 }
 
 func (state *model) refresh() {
-	state.chrome.customThemesLoaded = false
+	state.chrome.customThemes.Invalidate()
 	if state.session.Root == "" {
 		return
 	}

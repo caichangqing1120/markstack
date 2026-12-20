@@ -640,8 +640,8 @@ func TestV127SystemAppearanceCustomThemeSecurityAndPaletteParity(t *testing.T) {
 	state.session.Root = ws
 	first := state.workspaceCustomThemes()
 	second := state.workspaceCustomThemes()
-	if len(first) != 1 || len(second) != 1 || !state.chrome.customThemesLoaded {
-		t.Fatalf("expected cached workspaceCustomThemes hit, got first=%d second=%d loaded=%v", len(first), len(second), state.chrome.customThemesLoaded)
+	if len(first) != 1 || len(second) != 1 || !state.chrome.customThemes.Loaded() {
+		t.Fatalf("expected cached workspaceCustomThemes hit, got first=%d second=%d loaded=%v", len(first), len(second), state.chrome.customThemes.Loaded())
 	}
 
 	// 3. Command Palette cross-platform parity & macOS Native Themes menu System Appearance item.

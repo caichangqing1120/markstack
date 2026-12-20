@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
@@ -75,6 +76,8 @@ func (v *longDocument) closedSnapshot() session.DocumentView {
 	return result
 }
 
+var titleDigestCalls atomic.Uint64
+
 func (history *navHistoryState) titleDigest(title string) string {
 	if history.headingKey == nil {
 		return ""
@@ -83,9 +86,39 @@ func (history *navHistoryState) titleDigest(title string) string {
 	if len(key) == 0 {
 		return ""
 	}
+	titleDigestCalls.Add(1)
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(title))
 	return hex.EncodeToString(mac.Sum(nil)[:16])
+}
+
+func (panel *outlinePanel) headingFingerprint(history *navHistoryState, offset int) string {
+	entries := panel.entries
+	idx := sort.Search(len(entries), func(i int) bool { return entries[i].start > offset }) - 1
+	if idx < 0 || entries[idx].Title == "" {
+		return ""
+	}
+	hasKey := history != nil && history.headingKey != nil
+	if panel.cachedHeadingValid && panel.cachedHeadingRev == panel.rev && panel.cachedHeadingIdx == idx && panel.cachedHeadingHasKey == hasKey {
+		return panel.cachedHeadingDigest
+	}
+	digest := ""
+	unique := true
+	for j := range entries {
+		if idx != j && entries[j].Title == entries[idx].Title {
+			unique = false
+			break
+		}
+	}
+	if unique && history != nil {
+		digest = history.titleDigest(entries[idx].Title)
+	}
+	panel.cachedHeadingRev = panel.rev
+	panel.cachedHeadingIdx = idx
+	panel.cachedHeadingDigest = digest
+	panel.cachedHeadingHasKey = hasKey
+	panel.cachedHeadingValid = true
+	return digest
 }
 
 func (history *navHistoryState) headingFingerprint(entries []outlineEntry, offset int) string {
@@ -313,7 +346,7 @@ func captureLongDocument(s *model, d *session.Document) {
 		}
 	}
 	if panel.documentID == d.ID && panel.source == view.source {
-		pos.Heading = s.navHistory.headingFingerprint(panel.entries, pos.Offset)
+		pos.Heading = panel.headingFingerprint(&s.navHistory, pos.Offset)
 	}
 }
 

@@ -171,7 +171,7 @@ func TestStudioRuntimeSingleLayerRawCheckerAndShutdown(t *testing.T) {
 	t.Cleanup(state.shutdownBackground)
 	state.aux.ensureRuntime().SetSpellDictPath(filepath.Join(t.TempDir(), "dictionary.txt"))
 
-	ch := ensureSpellChecker(state)
+	ch := state.aux.ensureSpellChecker(state)
 	if ch == nil {
 		t.Fatal("ensureSpellChecker returned nil")
 	}
@@ -181,7 +181,7 @@ func TestStudioRuntimeSingleLayerRawCheckerAndShutdown(t *testing.T) {
 	if state.aux.rt.SpellService() == nil {
 		t.Fatal("expected spellservice bound by ensureSpellChecker")
 	}
-	shutdownRuntimeServices(state)
+	state.aux.shutdownRuntime()
 
 	// 2. Shutdown prompt cancellation check (H53 Stage C-1): blocking mock exits < 100ms.
 	state2 := newModel()
@@ -194,12 +194,12 @@ func TestStudioRuntimeSingleLayerRawCheckerAndShutdown(t *testing.T) {
 		t.Fatal("blocking checker did not start")
 	}
 	start := time.Now()
-	shutdownRuntimeServices(state2)
+	state2.aux.shutdownRuntime()
 	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
-		t.Fatalf("shutdownRuntimeServices took %v, want < 100ms", elapsed)
+		t.Fatalf("shutdownRuntime took %v, want < 100ms", elapsed)
 	}
 	if !svc.Stats().Closed {
-		t.Fatal("expected spellservice closed after shutdownRuntimeServices")
+		t.Fatal("expected spellservice closed after shutdownRuntime")
 	}
 }
 
@@ -234,10 +234,10 @@ func TestStudioRuntimeLearnAndIgnoreInvalidateService(t *testing.T) {
 	}
 
 	seqBefore := svc.Seq()
-	if err := ensureSpellChecker(state).Learn("recieve"); err != nil {
+	if err := state.aux.ensureSpellChecker(state).Learn("recieve"); err != nil {
 		t.Fatal(err)
 	}
-	invalidateSpellCache(state)
+	state.aux.invalidateSpellCache()
 	if svc.Seq() <= seqBefore {
 		t.Fatalf("expected spellservice generation incremented after invalidateSpellCache")
 	}
@@ -310,7 +310,7 @@ func TestHeadlessCrashRecoveryBannerRedactionAndDiagnostics(t *testing.T) {
 	}
 
 	// Local diagnostic report (zero telemetry, Help menu entry present).
-	rep := exportDiagnosticReport(state)
+	rep := state.aux.exportDiagnosticReport(state.showToast)
 	if !strings.Contains(rep, "zero document content") || !strings.Contains(rep, "Recorded crashes: 1") {
 		t.Fatalf("unexpected diagnostic report:\n%s", rep)
 	}

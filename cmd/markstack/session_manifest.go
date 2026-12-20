@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/vivaui/viva/app"
 
@@ -25,9 +26,126 @@ type sessionSave struct {
 	sources  map[int]string
 }
 
+var (
+	sessionManifestBuildCalls     atomic.Uint64
+	sessionManifestDeepEqualCalls atomic.Uint64
+)
+
+type manifestFastKey struct {
+	valid           bool
+	root            string
+	tabCount        int
+	activeDocID     int
+	activeEditRev   uint64
+	activeCaret     int
+	activeComposing bool
+	activeDirty     bool
+	mode            viewMode
+	previewScroll   float32
+	sourceScroll    float32
+	quitDiscarded   bool
+	dirtySeq        uint64
+	tabsDigest      uint64
+	foldsDigest     uint64
+}
+
 type sessionWriter struct {
 	*snapshotWriter[sessionSave]
-	history *navHistoryState
+	history  *navHistoryState
+	lastKey  manifestFastKey
+	dirtySeq uint64
+}
+
+func (writer *sessionWriter) markDirty() {
+	if writer != nil {
+		writer.dirtySeq++
+	}
+}
+
+func mixFNVUint64(h, v uint64) uint64 {
+	const prime = 1099511628211
+	for i := 0; i < 8; i++ {
+		h ^= uint64(byte(v >> (i * 8)))
+		h *= prime
+	}
+	return h
+}
+
+func mixFNVString(h uint64, s string) uint64 {
+	const prime = 1099511628211
+	h = mixFNVUint64(h, uint64(len(s)))
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= prime
+	}
+	return h
+}
+
+func (writer *sessionWriter) buildFastKey(state *model) manifestFastKey {
+	key := manifestFastKey{
+		valid:         true,
+		root:          state.session.Root,
+		tabCount:      len(state.session.Tabs),
+		mode:          state.mode,
+		previewScroll: max(0, state.previewScroll),
+		sourceScroll:  max(0, state.source.ScrollY()),
+		quitDiscarded: state.persistence.quitDiscarded,
+		dirtySeq:      writer.dirtySeq,
+	}
+	const offset64 = 14695981039346656037
+	tabsH := uint64(offset64)
+	for _, tab := range state.session.Tabs {
+		if tab == nil {
+			tabsH = mixFNVUint64(tabsH, 0)
+			continue
+		}
+		tabsH = mixFNVUint64(tabsH, uint64(tab.ID))
+		tabsH = mixFNVString(tabsH, tab.Path)
+		tabsH = mixFNVString(tabsH, tab.Title)
+		encFlags := uint64(tab.Encoding()) << 2
+		if tab.EncodingExplicit() {
+			encFlags |= 1
+		}
+		if tab.Dirty() {
+			encFlags |= 2
+		}
+		tabsH = mixFNVUint64(tabsH, encFlags)
+		if tab.Editor != nil {
+			tabsH = mixFNVUint64(tabsH, uint64(tab.Editor.Caret()))
+			tabsH = mixFNVUint64(tabsH, tab.Editor.TrackEdits())
+		}
+	}
+	key.tabsDigest = tabsH
+
+	foldsH := uint64(offset64)
+	foldsH = mixFNVUint64(foldsH, uint64(len(state.navHistory.closed)))
+	if len(state.navHistory.closed) > 0 {
+		foldsH = mixFNVString(foldsH, state.navHistory.closed[0].Path)
+	}
+	if current := state.session.Current(); current != nil {
+		key.activeDocID = current.ID
+		key.activeComposing = state.documentComposing(current)
+		key.activeDirty = current.Dirty()
+		if current.Editor != nil {
+			key.activeEditRev = current.Editor.TrackEdits()
+			key.activeCaret = current.Editor.Caret()
+		}
+		if state.mode == renderedMode && state.rich.active && state.rich.documentID == current.ID && state.rich.input != nil {
+			key.activeCaret = state.rich.block.Start ^ (state.rich.input.Caret() << 16)
+		}
+		if v := state.navHistory.views[current]; v != nil {
+			foldsH = mixFNVUint64(foldsH, uint64(len(v.position.Folded)))
+			for _, f := range v.position.Folded {
+				foldsH = mixFNVUint64(foldsH, uint64(f))
+			}
+			foldsH = mixFNVUint64(foldsH, uint64(len(v.position.Edits)))
+			if len(v.position.Edits) > 0 {
+				foldsH = mixFNVUint64(foldsH, uint64(v.position.Edits[0]))
+			}
+		}
+	}
+	key.foldsDigest = foldsH
+	return key
 }
 
 func newSessionWriter(save func(session.SessionManifest) error, wake *app.Invalidator) *sessionWriter {
@@ -124,7 +242,9 @@ func (state *model) enableSessionManifest(store session.SessionStore, restore bo
 		manifest.Tabs = kept
 	}
 	if restore && (manifest.Root != "" || len(manifest.Tabs) > 0) {
-		warnings, err := state.session.RestoreManifest(manifest)
+		warnings, err := state.session.RestoreManifestWithOptions(manifest, session.RestoreManifestOptions{
+			DeferWorkspaceScan: state.runtime.desktop.deferWorkspaceScan,
+		})
 		if err != nil {
 			return err
 		}
@@ -157,6 +277,7 @@ func (state *model) enableSessionManifest(store session.SessionStore, restore bo
 	state.persistence.sessionLast = state.currentSessionManifest()
 	state.persistence.sessionWriter = newSessionWriter(store.Save, &state.invalidator)
 	state.persistence.sessionWriter.history = &state.navHistory
+	state.persistence.sessionWriter.lastKey = state.persistence.sessionWriter.buildFastKey(state)
 	populated := state.persistence.sessionLast.Root != "" || len(state.persistence.sessionLast.Tabs) > 0 || len(state.persistence.sessionLast.ClosedViews) > 0
 	if blank || !restore && populated && !reflect.DeepEqual(manifest, state.persistence.sessionLast) {
 		state.persistence.sessionWriter.Schedule(state.persistence.sessionLast)
@@ -165,6 +286,7 @@ func (state *model) enableSessionManifest(store session.SessionStore, restore bo
 }
 
 func (state *model) currentSessionManifest() session.SessionManifest {
+	sessionManifestBuildCalls.Add(1)
 	captureLongDocument(state, state.session.Current())
 	state.navHistory.collectClosed(state)
 	manifest := state.session.Manifest()
@@ -203,28 +325,45 @@ func (state *model) scheduleSessionManifest() {
 	if state.runtime.isDetachedWindow {
 		return
 	}
-	if state.persistence.sessionWriter == nil {
+	writer := state.persistence.sessionWriter
+	if writer == nil {
 		return
 	}
-	manifest := state.currentSessionManifest()
-	changed := false
+	anyNavViewChanged := false
 	for _, view := range state.navHistory.views {
 		if view.changed && view.position.Mode != "" {
-			changed = true
+			anyNavViewChanged = true
 			break
 		}
 	}
+	key := writer.buildFastKey(state)
+	if !anyNavViewChanged && writer.lastKey.valid && key == writer.lastKey {
+		return
+	}
+	manifest := state.currentSessionManifest()
+	changed := anyNavViewChanged
+	if !changed {
+		for _, view := range state.navHistory.views {
+			if view.changed && view.position.Mode != "" {
+				changed = true
+				break
+			}
+		}
+	}
+	writer.lastKey = writer.buildFastKey(state)
+	sessionManifestDeepEqualCalls.Add(1)
 	if !changed && reflect.DeepEqual(manifest, state.persistence.sessionLast) {
 		return
 	}
 	state.persistence.sessionLast = manifest
-	state.persistence.sessionWriter.Schedule(manifest)
+	writer.Schedule(manifest)
 }
 
 func (state *model) flushSessionManifest() error {
 	if state.persistence.sessionWriter == nil {
 		return nil
 	}
+	state.persistence.sessionWriter.lastKey.valid = false
 	state.scheduleSessionManifest()
 	return state.persistence.sessionWriter.Flush()
 }
@@ -233,6 +372,7 @@ func (state *model) stopSessionManifest() error {
 	if state.persistence.sessionWriter == nil {
 		return nil
 	}
+	state.persistence.sessionWriter.lastKey.valid = false
 	state.scheduleSessionManifest()
 	err := state.persistence.sessionWriter.Close()
 	state.persistence.sessionWriter = nil

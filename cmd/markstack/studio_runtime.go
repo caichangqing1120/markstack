@@ -74,13 +74,8 @@ type studioAux struct {
 	spellMenuTarget spellContextTarget
 	crashModalOpen  bool
 
-	rt *runtimesvc.Service
-
-	// Stage C-1 compatibility fields referenced by unowned files; kept synchronized with rt.
-	spellChecker   spell.Checker
-	diag           *diagnostics.Store
-	measureStartup bool
-	startupBegin   time.Time
+	rt   *runtimesvc.Service
+	diag *diagnostics.Store
 }
 
 func (a *studioAux) ensureRuntime() *runtimesvc.Service {
@@ -99,7 +94,6 @@ func (a *studioAux) setDiag(store *diagnostics.Store) {
 }
 
 func (a *studioAux) setSpellChecker(state *model, checker spell.Checker) *spellservice.Service {
-	a.spellChecker = checker
 	if checker == nil {
 		return nil
 	}
@@ -113,26 +107,28 @@ func (a *studioAux) bindSpellService(state *model, checker spell.Checker) *spell
 			if state == nil {
 				return
 			}
-			if state.runtime.uiDone != nil {
-				select {
-				case <-state.runtime.uiDone:
+			if state.runtime.uiQueue != nil {
+				if state.runtime.isClosed() {
 					return
-				default:
 				}
+				_ = state.dispatchUIAsync(context.Background(), func() {
+					state.invalidator.Invalidate()
+				})
+				return
 			}
-			state.invalidator.Invalidate()
+			if !state.runtime.isClosed() {
+				state.invalidator.Invalidate()
+			}
 		},
 		OnPanic: func(name string, val any, stack []byte) {
 			if state == nil || state.aux.rt == nil {
 				return
 			}
 			if _, err := state.aux.rt.WriteRecoveredAsync(name, val, stack); err == nil {
-				if state.runtime.uiQueue == nil {
+				if state.runtime.uiQueue == nil || state.runtime.isClosed() {
 					return
 				}
-				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-				defer cancel()
-				_ = state.dispatchUIAsync(ctx, func() {
+				_ = state.dispatchUIAsync(context.Background(), func() {
 					state.aux.rt.RefreshAfterRecoveredPanic(len(state.session.Tabs))
 					state.invalidator.Invalidate()
 				})
@@ -146,12 +142,12 @@ func (a *studioAux) activeSpellService(state *model) *spellservice.Service {
 	if state == nil {
 		return nil
 	}
-	checker := a.spellChecker
+	checker := a.ensureRuntime().SpellChecker()
 	if checker == nil {
 		if isVivaHeadlessBuild || os.Getenv("VIVA_HEADLESS") == "1" {
 			return nil
 		}
-		checker = ensureSpellChecker(state)
+		checker = a.ensureSpellChecker(state)
 	}
 	if checker == nil || !checker.Available() {
 		return nil
@@ -159,45 +155,46 @@ func (a *studioAux) activeSpellService(state *model) *spellservice.Service {
 	return a.bindSpellService(state, checker)
 }
 
-func initRuntimeServices(state *model, configDir string, recoveredDocs int) {
-	if state == nil || configDir == "" {
+func (a *studioAux) initRuntime(configDir string, recoveredDocs int) {
+	if a == nil || configDir == "" {
 		return
 	}
-	rt := state.aux.ensureRuntime()
+	rt := a.ensureRuntime()
 	meta := crashlog.Metadata{
 		Version:     buildinfo.Version,
 		Commit:      buildinfo.Commit,
 		VivaVersion: buildinfo.VivaVersion(),
 	}
 	rt.Init(configDir, meta, recoveredDocs)
-	state.aux.diag = rt.Diag()
+	a.diag = rt.Diag()
 }
 
-func shutdownRuntimeServices(state *model) {
-	if state == nil || state.aux.rt == nil {
+func (a *studioAux) shutdownRuntime() {
+	if a == nil || a.rt == nil {
 		return
 	}
-	state.aux.rt.Shutdown()
+	a.rt.Shutdown()
 }
 
-func ensureSpellChecker(state *model) spell.Checker {
-	if state == nil {
+func (a *studioAux) ensureSpellChecker(state *model) spell.Checker {
+	if a == nil {
 		return nil
 	}
-	rt := state.aux.ensureRuntime()
-	if state.aux.spellChecker == nil {
+	rt := a.ensureRuntime()
+	checker := rt.SpellChecker()
+	if checker == nil {
 		// Use NewRawSystemChecker so spellservice is the single unified cache layer.
-		state.aux.spellChecker = spell.NewRawSystemChecker(rt.SpellDictPath())
+		checker = spell.NewRawSystemChecker(rt.SpellDictPath())
 	}
-	state.aux.bindSpellService(state, state.aux.spellChecker)
-	return state.aux.spellChecker
+	a.bindSpellService(state, checker)
+	return checker
 }
 
-func invalidateSpellCache(state *model) {
-	if state == nil || state.aux.rt == nil {
+func (a *studioAux) invalidateSpellCache() {
+	if a == nil || a.rt == nil {
 		return
 	}
-	state.aux.rt.InvalidateSpell()
+	a.rt.InvalidateSpell()
 }
 
 func paintWavyUnderline(canvas *gfx.Canvas, bounds ui.Rect, color ui.Color) {
@@ -609,33 +606,32 @@ func paintCrashRecoveryBanner(state *model, canvas *gfx.Canvas, palette colors, 
 	return bounds
 }
 
-func paintCrashReportModal(state *model, canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	if state == nil || !state.aux.crashModalOpen {
+func (a *studioAux) paintCrashReportModal(local func(zh, en string) string, showToast func(zh, en string), canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
+	if a == nil || !a.crashModalOpen {
 		return
 	}
 	report := ""
-	if state.aux.rt != nil {
-		report = state.aux.rt.CrashModalReport()
+	if a.rt != nil {
+		report = a.rt.CrashModalReport()
 	}
-	local := state.local
 	canvas.PushLayer(layerModal)
 	defer canvas.PopLayer()
 	w := min(float32(620), viewport.Width-40)
 	h := min(float32(420), viewport.Height-60)
 	box, _ := paintModalSurface(canvas, palette, viewport, crashModalBackdropID, local("关闭报告", "Close report"), true, w, h, palette.elevated)
 	if canvas.Clicked(crashModalBackdropID) {
-		state.aux.crashModalOpen = false
+		a.crashModalOpen = false
 		return
 	}
 	canvas.Label(local("诊断 / 崩溃报告（已脱敏）", "Diagnostic / Crash Report (Redacted)"),
 		ui.Rect{X: box.X + 16, Y: box.Y + 12, Width: box.Width - 110, Height: 22},
 		gfx.TextStyle{Size: palette.textSize(14), Weight: gfx.WeightSemibold, Color: palette.ink})
 	button(canvas, crashModalCloseID, local("关闭", "Close"), ui.Rect{X: box.Right() - 72, Y: box.Y + 10, Width: 56, Height: 26}, false, palette, func() {
-		state.aux.crashModalOpen = false
+		a.crashModalOpen = false
 	})
 	button(canvas, crashModalCopyID, local("复制全部", "Copy All"), ui.Rect{X: box.Right() - 154, Y: box.Y + 10, Width: 76, Height: 26}, true, palette, func() {
 		_ = app.SetClipboardText(report)
-		state.showToast("已复制到剪贴板", "Copied to clipboard")
+		showToast("已复制到剪贴板", "Copied to clipboard")
 	})
 	body := ui.Rect{X: box.X + 16, Y: box.Y + 46, Width: box.Width - 32, Height: box.Height - 62}
 	canvas.RoundedBorder(body, radiusSM, 1, palette.border, palette.well)
@@ -653,20 +649,15 @@ func paintCrashReportModal(state *model, canvas *gfx.Canvas, palette colors, vie
 	canvas.Unclip()
 }
 
-func openFeedbackIssuePage(state *model) {
+func openFeedbackIssuePage(showToast func(zh, en string)) {
 	url := diagnostics.BuildFeedbackURL(markstackRepoURL, buildinfo.Version, buildinfo.Commit)
 	_ = app.OpenURL(url)
-	state.showToast("已打开发送反馈页面", "Opened feedback page")
+	showToast("已打开发送反馈页面", "Opened feedback page")
 }
 
-func exportDiagnosticReport(state *model) string {
-	rt := state.aux.ensureRuntime()
-	backend := "uninitialized"
-	if state.aux.spellChecker != nil {
-		backend = state.aux.spellChecker.Backend()
-	} else {
-		backend = rt.SpellBackend()
-	}
+func (a *studioAux) exportDiagnosticReport(showToast func(zh, en string)) string {
+	rt := a.ensureRuntime()
+	backend := rt.SpellBackend()
 	meta := crashlog.Metadata{
 		Version:     buildinfo.Version,
 		Commit:      buildinfo.Commit,
@@ -674,23 +665,16 @@ func exportDiagnosticReport(state *model) string {
 	}
 	report := rt.FormatDiagnosticReport(meta, backend)
 	_ = app.SetClipboardText(report)
-	state.aux.crashModalOpen = true
-	state.showToast("已生成并复制本地诊断报告（无文档内容）", "Copied local diagnostic report (no document data)")
+	a.crashModalOpen = true
+	showToast("已生成并复制本地诊断报告（无文档内容）", "Copied local diagnostic report (no document data)")
 	return report
 }
 
-func logStartupMeasurementIfNeeded(state *model) {
-	if state == nil {
+func (a *studioAux) logStartupMeasurement(hasCurrent bool) {
+	if a == nil || a.rt == nil {
 		return
 	}
-	if !state.aux.measureStartup && state.aux.rt == nil {
-		return
-	}
-	rt := state.aux.ensureRuntime()
-	if state.aux.measureStartup {
-		rt.ConfigureStartup(true, state.aux.startupBegin)
-	}
-	for _, line := range rt.MarkStartupFrame(time.Now(), processStartupBegin, state.session.Current() != nil) {
+	for _, line := range a.rt.MarkStartupFrame(time.Now(), processStartupBegin, hasCurrent) {
 		fmt.Print(line)
 	}
 }

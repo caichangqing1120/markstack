@@ -96,6 +96,7 @@ func pickMarkdownImageMarkup(state *model, current *session.Document, start, end
 	if err != nil {
 		return "", err
 	}
+	state.runtime.desktop.ensureCredentialsReady(state)
 	if cfg := state.imageHost.cfg; cfg.Mode == imagehost.ModeHTTP || cfg.Mode == imagehost.ModeS3 {
 		return "", startImageImport(state, current, start, end, items, prefix, suffix, rendered)
 	}

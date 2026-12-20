@@ -337,6 +337,7 @@ func (ctrl aiController) openAISlash() gfx.EventResult {
 }
 
 func (ctrl aiController) openAIBar(target aiTarget, focus gfx.ID) {
+	ctrl.state.runtime.desktop.ensureCredentialsReady(ctrl.state)
 	bar := &aiPromptBar{target: target, template: -1, selectionAction: -1, returnFocus: focus, editor: text.NewEditor("")}
 	bar.targetHint, bar.actionOptions = ctrl.aiPromptContext(target)
 	bar.input.OnEvent = ctrl.state.runtime.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {

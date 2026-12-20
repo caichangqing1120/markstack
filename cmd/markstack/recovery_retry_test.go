@@ -17,14 +17,14 @@ func TestRetryDraftBackupUsesLatestCommittedSnapshotAndRetriesUnchangedFailure(t
 	state := newModel()
 	attempts := 0
 	var saved string
-	state.persistence.recoveryWriter = newRecoveryWriter(func(snapshot session.RecoverySnapshot) error {
+	state.persistence.recovery.SetWriter(newRecoveryWriter(func(snapshot session.RecoverySnapshot) error {
 		attempts++
 		if attempts == 1 {
 			return errors.New("disk unavailable")
 		}
 		saved = snapshot.Drafts[0].Body
 		return nil
-	}, nil)
+	}, nil).SnapshotWriter)
 	defer state.stopRecovery()
 	doc := state.session.Current()
 	doc.Replace("first")
@@ -32,13 +32,13 @@ func TestRetryDraftBackupUsesLatestCommittedSnapshotAndRetriesUnchangedFailure(t
 		t.Fatal("initial failure was ignored")
 	}
 	state.persistence.drainRecoveryErrors()
-	if state.persistence.recoveryWriteErr == nil {
+	if state.persistence.recovery.WriteErr() == nil {
 		t.Fatal("missing backup failure")
 	}
 	if err := state.retryDraftBackup(); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.persistence.recoveryWriter.Flush(); err != nil {
+	if err := state.persistence.recovery.Writer().Flush(); err != nil {
 		t.Fatal(err)
 	}
 	if attempts != 2 || saved != "first" {
@@ -50,7 +50,7 @@ func TestRetryDraftBackupUsesLatestCommittedSnapshotAndRetriesUnchangedFailure(t
 	if err := state.retryDraftBackup(); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.persistence.recoveryWriter.Flush(); err != nil {
+	if err := state.persistence.recovery.Writer().Flush(); err != nil {
 		t.Fatal(err)
 	}
 	if saved != "latest committed" || !doc.Composing() {
@@ -58,8 +58,8 @@ func TestRetryDraftBackupUsesLatestCommittedSnapshotAndRetriesUnchangedFailure(t
 	}
 	doc.Editor.CancelComposition()
 	state.persistence.drainRecoveryErrors()
-	if state.persistence.recoveryWriteErr != nil {
-		t.Fatal(state.persistence.recoveryWriteErr)
+	if state.persistence.recovery.WriteErr() != nil {
+		t.Fatal(state.persistence.recovery.WriteErr())
 	}
 }
 
@@ -69,7 +69,7 @@ func TestRetryDraftBackupIgnoresOlderAsyncResultWhileLatestIsPending(t *testing.
 	oldRelease, newRelease := make(chan struct{}), make(chan struct{})
 	var mutex sync.Mutex
 	var writes []string
-	state.persistence.recoveryWriter = newRecoveryWriter(func(snapshot session.RecoverySnapshot) error {
+	state.persistence.recovery.SetWriter(newRecoveryWriter(func(snapshot session.RecoverySnapshot) error {
 		body := snapshot.Drafts[0].Body
 		if body == "old" {
 			close(oldStarted)
@@ -83,12 +83,12 @@ func TestRetryDraftBackupIgnoresOlderAsyncResultWhileLatestIsPending(t *testing.
 		writes = append(writes, body)
 		mutex.Unlock()
 		return nil
-	}, nil)
+	}, nil).SnapshotWriter)
 	defer state.stopRecovery()
 	state.session.Current().Replace("old")
 	state.scheduleRecovery()
 	flushed := make(chan error, 1)
-	go func() { flushed <- state.persistence.recoveryWriter.Flush() }()
+	go func() { flushed <- state.persistence.recovery.Writer().Flush() }()
 	select {
 	case <-oldStarted:
 	case <-time.After(time.Second):
@@ -96,7 +96,7 @@ func TestRetryDraftBackupIgnoresOlderAsyncResultWhileLatestIsPending(t *testing.
 	}
 	state.session.Current().Replace("latest")
 	warning := errors.New("latest backup is not durable")
-	state.persistence.recoveryWriteErr = warning
+	state.persistence.recovery.SetWriteErr(warning)
 	if err := state.retryDraftBackup(); err != nil {
 		t.Fatal(err)
 	}
@@ -107,19 +107,19 @@ func TestRetryDraftBackupIgnoresOlderAsyncResultWhileLatestIsPending(t *testing.
 		t.Fatal("latest snapshot did not start")
 	}
 	state.persistence.drainRecoveryErrors()
-	if state.persistence.recoveryWriteErr != warning {
+	if state.persistence.recovery.WriteErr() != warning {
 		t.Fatal("older success cleared the latest backup warning")
 	}
 	close(newRelease)
 	if err := <-flushed; err != nil {
 		t.Fatal(err)
 	}
-	if err := state.persistence.recoveryWriter.Flush(); err != nil {
+	if err := state.persistence.recovery.Writer().Flush(); err != nil {
 		t.Fatal(err)
 	}
 	state.persistence.drainRecoveryErrors()
-	if state.persistence.recoveryWriteErr != nil {
-		t.Fatal(state.persistence.recoveryWriteErr)
+	if state.persistence.recovery.WriteErr() != nil {
+		t.Fatal(state.persistence.recovery.WriteErr())
 	}
 	mutex.Lock()
 	defer mutex.Unlock()
@@ -147,7 +147,7 @@ func TestRetryDraftBackupKeepsCorruptJournal(t *testing.T) {
 			if err := state.retryDraftBackup(); err != nil {
 				t.Fatal(err)
 			}
-			if err := state.persistence.recoveryWriter.Flush(); !errors.Is(err, session.ErrCorruptRecovery) {
+			if err := state.persistence.recovery.Writer().Flush(); !errors.Is(err, session.ErrCorruptRecovery) {
 				t.Fatalf("retry=%v", err)
 			}
 			got, err := os.ReadFile(store.Path)
@@ -160,8 +160,8 @@ func TestRetryDraftBackupKeepsCorruptJournal(t *testing.T) {
 		})
 	}
 	state := newModel()
-	state.persistence.recoveryLoadErr = session.ErrCorruptRecovery
-	if err := state.retryDraftBackup(); !errors.Is(err, session.ErrCorruptRecovery) || state.persistence.recoveryWriter != nil {
+	state.persistence.recovery.SetLoadErr(session.ErrCorruptRecovery)
+	if err := state.retryDraftBackup(); !errors.Is(err, session.ErrCorruptRecovery) || state.persistence.recovery.Active() {
 		t.Fatalf("load failure was bypassed: %v", err)
 	}
 }
@@ -169,12 +169,12 @@ func TestRetryDraftBackupKeepsCorruptJournal(t *testing.T) {
 func TestRetryDraftBackupIgnoresSuccessQueuedBeforeANewerRequest(t *testing.T) {
 	state := newModel()
 	release := make(chan struct{})
-	state.persistence.recoveryWriter = newRecoveryWriter(func(snapshot session.RecoverySnapshot) error {
+	state.persistence.recovery.SetWriter(newRecoveryWriter(func(snapshot session.RecoverySnapshot) error {
 		if snapshot.Drafts[0].Body == "latest" {
 			<-release
 		}
 		return nil
-	}, nil)
+	}, nil).SnapshotWriter)
 	defer state.stopRecovery()
 	state.session.Current().Replace("old")
 	if err := state.flushRecovery(); err != nil {
@@ -182,22 +182,22 @@ func TestRetryDraftBackupIgnoresSuccessQueuedBeforeANewerRequest(t *testing.T) {
 	}
 	// Keep the old success notification queued until a new request exists.
 	warning := errors.New("latest not saved yet")
-	state.persistence.recoveryWriteErr = warning
+	state.persistence.recovery.SetWriteErr(warning)
 	state.session.Current().Replace("latest")
 	if err := state.retryDraftBackup(); err != nil {
 		t.Fatal(err)
 	}
 	state.persistence.drainRecoveryErrors()
-	if state.persistence.recoveryWriteErr != warning || !state.persistence.recoveryWriter.Pending() {
+	if state.persistence.recovery.WriteErr() != warning || !state.persistence.recovery.Pending() {
 		close(release)
 		t.Fatal("queued old success was applied to a newer request")
 	}
 	close(release)
-	if err := state.persistence.recoveryWriter.Flush(); err != nil {
+	if err := state.persistence.recovery.Writer().Flush(); err != nil {
 		t.Fatal(err)
 	}
 	state.persistence.drainRecoveryErrors()
-	if state.persistence.recoveryWriteErr != nil || state.persistence.recoveryWriter.Pending() {
+	if state.persistence.recovery.WriteErr() != nil || state.persistence.recovery.Pending() {
 		t.Fatal("latest success stayed pending")
 	}
 }

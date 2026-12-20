@@ -49,6 +49,7 @@ func (state *model) reopenDocumentEncoding(kind workspace.TextEncoding) {
 		state.message = err.Error()
 		return
 	}
+	state.persistence.sessionWriter.markDirty()
 	state.chrome.encodingFailureID = 0
 	state.resetDocumentView()
 	state.message = state.local("已按所选编码重新打开，原文件未修改", "Reopened with the selected encoding; the original file is unchanged")

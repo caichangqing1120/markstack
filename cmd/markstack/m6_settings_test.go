@@ -613,14 +613,14 @@ func TestM6DriverUpdateFlowAndQuitGate(t *testing.T) {
 	clickID(t, driver, installUpdateID)
 	clickID(t, driver, discardConfirmID)
 	advanceUntil(func() bool { return !state.updates.installing })
-	if service.installed != 1 || quit || state.persistence.recoveryDiscarded || !draft.Dirty() || !strings.Contains(state.updateStatusText(), "package manager") {
+	if service.installed != 1 || quit || state.persistence.recovery.Discarded() || !draft.Dirty() || !strings.Contains(state.updateStatusText(), "package manager") {
 		t.Fatalf("managed install: %q, draft=%v quit=%v", state.updateStatusText(), draft.Dirty(), quit)
 	}
 	service.installErr = nil
 	clickID(t, driver, installUpdateID)
 	clickID(t, driver, discardConfirmID)
 	advanceUntil(func() bool { return quit })
-	if service.installed != 2 || !state.persistence.recoveryDiscarded {
+	if service.installed != 2 || !state.persistence.recovery.Discarded() {
 		t.Fatal("approved install did not finish shutdown")
 	}
 }

@@ -14,7 +14,7 @@ import (
 const detachedRecoverySuffix = ".window-"
 
 func restoreDetachedWindows(state *model) {
-	base := state.persistence.recoveryBasePath
+	base := state.persistence.recovery.BasePath()
 	if base == "" {
 		return
 	}
@@ -35,7 +35,7 @@ func restoreDetachedWindows(state *model) {
 		}
 	}
 	if err != nil {
-		state.persistence.recoveryLoadErr = errors.Join(state.persistence.recoveryLoadErr, err)
+		state.persistence.recovery.JoinLoadErr(err)
 		log.Printf("detached recovery: %v", err)
 		state.invalidator.Invalidate()
 	}
@@ -47,7 +47,7 @@ func restoreDetachedWindow(state *model, path string) error {
 		child.shutdownBackground()
 		return err
 	}
-	if len(child.persistence.recoveryLast.Drafts) == 0 {
+	if len(child.persistence.recovery.Last().Drafts) == 0 {
 		child.shutdownBackground()
 		return nil
 	}

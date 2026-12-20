@@ -1190,7 +1190,7 @@ func TestTruncatedWorkspaceLazyFolderExpandAndOneClickOpenAsRoot(t *testing.T) {
 	state.session.Nodes = append([]workspace.Node(nil), truncatedShells...)
 	state.tree.collapsed[desktopDir] = true
 	state.tree.collapsed[docsDir] = true
-	state.tree.cacheValid = false
+	state.tree.invalidateTreeCache()
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)
 	}

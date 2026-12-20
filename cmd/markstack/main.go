@@ -301,7 +301,7 @@ type model struct {
 func newModel() *model {
 	return &model{
 		runtime: uiRuntimeState{
-			uiQueue: make(chan func(), 64),
+			uiQueue: make(chan uiTask, 64),
 			uiDone:  make(chan struct{}),
 		},
 		session:     session.New(),
@@ -368,7 +368,9 @@ func newConfig(state *model) app.Config {
 		syncNativeWindowIdentity(state)
 	}
 	config.OnWake = state.drainAsync
-	onReadOnlyText := state.runtime.uiTextHandler(state.onReadOnlyTextEvent)
+	onReadOnlyText := state.runtime.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
+		return applyReadOnlyTextEvent(state.session.Current().Editor, event), nil
+	})
 	onMarkdownText := state.runtime.uiTextHandler(state.onMarkdownSourceTextEvent)
 	onPlainSourceText := state.runtime.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
 		return handlePlainSourceTextEvent(state, event)
@@ -689,6 +691,7 @@ func (state *model) requestClose(allow func()) {
 		return
 	}
 	state.persistence.quitDiscarded = false
+	state.persistence.sessionWriter.markDirty()
 	if state.requestSessionQuit() {
 		if !flushed || state.hasCardDraft() || state.hasCommittedProjectionFor(state.session.Current()) {
 			state.invalidator.Invalidate()
@@ -743,7 +746,14 @@ func runApp(state *model) error {
 			restoreDetachedWindows(state)
 			state.installGlobalQuickCapture()
 			state.startUpdateCheckOnLaunch()
-			err = state.dispatchUIAsync(context.Background(), state.mcpCoord().startConfiguredServer)
+			if state.runtime.desktop.deferWorkspaceScan {
+				state.runtime.desktop.startDeferredWorkspaceScan(state, nil)
+			}
+			if state.runtime.desktop.deferCredentials {
+				state.runtime.desktop.startAsyncCredentials(state, true, nil)
+			} else {
+				err = state.dispatchUIAsync(context.Background(), state.mcpCoord().startConfiguredServer)
+			}
 		} else {
 			state.shutdownBackground()
 		}
@@ -777,8 +787,10 @@ func runMain() error {
 	}
 	cleanupPrintPreviews()
 	state := newModel()
-	state.aux.measureStartup = measureStartup
-	state.aux.startupBegin = processStartupBegin
+	state.aux.ensureRuntime().ConfigureStartup(measureStartup, processStartupBegin)
+	desktopMode := os.Getenv("VIVA_HEADLESS") != "1"
+	state.runtime.desktop.deferWorkspaceScan = desktopMode
+	state.runtime.desktop.deferCredentials = desktopMode
 	if os.Getenv("VIVA_HEADLESS") != "1" && os.Getenv("MARKSTACK_MULTI_INSTANCE") != "1" {
 		absCLIArgs := resolveAbsoluteCLIArgs(cliArgs)
 		claim, primary, siErr := singleinstance.SingleInstanceWithOptions("cn.markstack.desktop", absCLIArgs, func(args []string) {
@@ -833,9 +845,11 @@ func runMain() error {
 			}
 		}
 	}
-	state.imageHost.loadImageHost()
-	state.sync.loadSyncBackup()
-	state.mcpCoord().loadAIConfig()
+	if !state.runtime.desktop.deferCredentials {
+		state.imageHost.loadImageHost()
+		state.sync.loadSyncBackup()
+		state.mcpCoord().loadAIConfig()
+	}
 	state.configureUpdates()
 	if recoveryEnabled() {
 		store, err := defaultRecoveryStore()
@@ -843,12 +857,12 @@ func runMain() error {
 			err = state.enableRecovery(store)
 		}
 		if err != nil {
-			state.persistence.recoveryLoadErr = err
+			state.persistence.recovery.SetLoadErr(err)
 			log.Printf("恢复快照不可用：%v", err)
 		}
 	}
 	defer func() {
-		if err := state.stopRecovery(); err != nil {
+		if err := state.persistence.stopRecovery(state.session); err != nil {
 			log.Printf("recovery journal: %v", err)
 		}
 	}()
@@ -875,7 +889,7 @@ func runMain() error {
 	if preferencesEnabled() && os.Getenv("VIVA_HEADLESS") != "1" {
 		if store, err := defaultPreferencesStore(); err == nil {
 			if cfgDir, dirErr := store.Directory(); dirErr == nil {
-				initRuntimeServices(state, cfgDir, len(state.session.RecoverySnapshot().Drafts))
+				state.aux.initRuntime(cfgDir, len(state.session.RecoverySnapshot().Drafts))
 			}
 		}
 	}

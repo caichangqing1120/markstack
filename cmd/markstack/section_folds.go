@@ -210,6 +210,7 @@ func toggleSectionFold(s *model, index int) bool {
 		}
 		pos.Folded = slices.Insert(pos.Folded, i, span.heading)
 	}
+	s.persistence.sessionWriter.markDirty()
 	s.preview.layoutKey = previewLayoutKey{}
 	s.gutter.hoverBlock = -1
 	s.invalidator.Invalidate()

@@ -16,6 +16,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
+	"markstack/internal/themepack"
 )
 
 func colorToHex24(c ui.Color) uint32 {
@@ -130,7 +131,9 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 
 	// 1. 3-way Appearance Mode & 2x4 Whole-Workbench Theme Preview Cards
 	appCard := view.group(bounds, local("外观与配色", "Appearance & Theme"), 1)
-	iconButton(view.canvas, themeDirectoryID, icons.Folder, "", local("打开用户主题目录", "Open user theme directory"), ui.Rect{X: bounds.X + bounds.Width - 26, Y: bounds.Y - 3, Width: 24, Height: 22}, false, false, view.palette, state.openThemeDirectory)
+	iconButton(view.canvas, themeDirectoryID, icons.Folder, "", local("打开用户主题目录", "Open user theme directory"), ui.Rect{X: bounds.X + bounds.Width - 26, Y: bounds.Y - 3, Width: 24, Height: 22}, false, false, view.palette, func() {
+		openUserThemeDirectory(state.settingsStore, &state.settings, state.local)
+	})
 	view.segments(view.rowAt(appCard, appCard.Y, rowH, false, local("外观模式", "Appearance"), "", settingsLongControl), currentAppearanceMode(state), []settingOption{
 		{appearanceLightID, "light", local("浅色", "Light"), local("使用浅色外观", "Use light appearance")},
 		{appearanceDarkID, "dark", local("深色", "Dark"), local("使用深色外观", "Use dark appearance")},
@@ -384,8 +387,8 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	y += rowH
 
 	spellSub := local("检查英文/西文拼写，自动跳过中文、代码、公式与链接", "Check Latin words; skips CJK, code, math, and links")
-	if state.aux.spellChecker != nil && !state.aux.spellChecker.Available() {
-		spellSub = local("当前系统不可用：", "Unavailable on this system: ") + state.aux.spellChecker.Backend()
+	if ch := state.aux.ensureRuntime().SpellChecker(); ch != nil && !ch.Available() {
+		spellSub = local("当前系统不可用：", "Unavailable on this system: ") + ch.Backend()
 	}
 	spellLabel := local("拼写检查", "Spell check")
 	view.toggle(spellCheckToggleID, view.rowAt(card, y, subRowH, true, spellLabel, spellSub, 48), spellLabel, prefs.SpellCheckEnabled(), func(next *session.Preferences) {
@@ -513,7 +516,7 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 
 	spec, _ := lookupThemeFamily(prefs.ReadingTheme)
 	themeName := local(spec.Zh, spec.En)
-	if customPack, ok := findWorkspaceCustomTheme(state, prefs.ReadingTheme); ok {
+	if customPack, ok := themepack.Find(state.workspaceCustomThemes(), prefs.ReadingTheme); ok {
 		themeName = customPack.Name
 	}
 

@@ -280,7 +280,7 @@ func TestFileTreeIndexCacheDelegationAndReset(t *testing.T) {
 	state.cancelFileAction()
 
 	state.tree.resetTreeCache()
-	if state.tree.cachedVisible != nil || state.tree.cacheNodesPtr != nil || state.tree.cacheValid {
+	if state.tree.index.HasCachedRefs() {
 		t.Fatal("resetTreeCache did not clear cached tree references")
 	}
 }

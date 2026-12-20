@@ -703,6 +703,7 @@ func (c syncCoordinator) restoreEncryptedBackup() {
 }
 
 func (c syncCoordinator) startSyncNow() {
+	c.state.runtime.desktop.ensureCredentialsReady(c.state)
 	if !c.saveConfig() {
 		return
 	}
@@ -711,6 +712,7 @@ func (c syncCoordinator) startSyncNow() {
 
 func (c syncCoordinator) runSyncPush(silent bool) {
 	state := c.state
+	state.runtime.desktop.ensureCredentialsReady(state)
 	if state.sync.busy() {
 		return
 	}
@@ -763,6 +765,7 @@ func (c syncCoordinator) runSyncPush(silent bool) {
 
 func (c syncCoordinator) startSyncRestore() {
 	state := c.state
+	state.runtime.desktop.ensureCredentialsReady(state)
 	if !c.saveConfig() {
 		return
 	}

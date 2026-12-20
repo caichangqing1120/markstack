@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/session"
 	"markstack/internal/themepack"
 )
 
@@ -75,28 +76,15 @@ func (state *model) workspaceCustomThemes() []CustomThemePack {
 	if state.settingsStore != nil {
 		globalRoot, _ = state.settingsStore.Directory()
 	}
-	prev := themepack.CacheState{
-		RootKey:   state.chrome.customThemesRoot,
-		DirExists: state.chrome.customThemesDirExists,
-		Stamp:     state.chrome.customThemesMtimeNano,
-		Loaded:    state.chrome.customThemesLoaded,
-		Packs:     state.chrome.customThemesCache,
-	}
-	next, packs := themepack.Resolve(prev, state.session.Root, globalRoot)
-	state.chrome.customThemesRoot = next.RootKey
-	state.chrome.customThemesDirExists = next.DirExists
-	state.chrome.customThemesMtimeNano = next.Stamp
-	state.chrome.customThemesLoaded = next.Loaded
-	state.chrome.customThemesCache = next.Packs
-	return packs
+	return state.chrome.customThemes.Load(state.session.Root, globalRoot)
 }
 
-func (state *model) openThemeDirectory() {
-	if state.settingsStore == nil {
-		state.settings.feedback = state.local("请先保存设置后打开主题目录", "Save settings before opening the theme directory")
+func openUserThemeDirectory(settingsStore *session.PreferencesStore, settings *settingsPanel, local func(zh, en string) string) {
+	if settingsStore == nil {
+		settings.feedback = local("请先保存设置后打开主题目录", "Save settings before opening the theme directory")
 		return
 	}
-	directory, err := state.settingsStore.Directory()
+	directory, err := settingsStore.Directory()
 	if err == nil {
 		var themesDir string
 		themesDir, err = themepack.EnsureUserThemeDir(directory)
@@ -104,17 +92,10 @@ func (state *model) openThemeDirectory() {
 			err = app.RevealPath(themesDir)
 		}
 	}
-	state.settings.feedback = ""
+	settings.feedback = ""
 	if err != nil {
-		state.settings.feedback = state.local("无法打开主题目录：", "Couldn't open theme directory: ") + err.Error()
+		settings.feedback = local("无法打开主题目录：", "Couldn't open theme directory: ") + err.Error()
 	}
-}
-
-func findWorkspaceCustomTheme(state *model, themeKey string) (CustomThemePack, bool) {
-	if state == nil || !strings.HasPrefix(themeKey, "custom:") {
-		return CustomThemePack{}, false
-	}
-	return themepack.Find(state.workspaceCustomThemes(), themeKey)
 }
 
 func applyCustomWorkbenchPaletteForPack(pack CustomThemePack, dark bool, base colors) colors {
@@ -198,20 +179,4 @@ func applyCustomThemeAppearanceForPack(pack CustomThemePack, dark bool, base mar
 	out.palette.muted = ensureWCAGContrast(out.palette.muted, out.quoteFill, out.palette.inkSecondary, 4.5)
 	out.link = ensureWCAGContrast(out.link, out.palette.background, out.palette.ink, 4.5)
 	return out
-}
-
-func applyCustomWorkbenchPalette(state *model, themeKey string, dark bool, base colors) (colors, bool) {
-	pack, ok := findWorkspaceCustomTheme(state, themeKey)
-	if !ok {
-		return base, false
-	}
-	return applyCustomWorkbenchPaletteForPack(pack, dark, base), true
-}
-
-func applyCustomThemeAppearance(state *model, themeKey string, dark bool, base markdownAppearance) (markdownAppearance, bool) {
-	pack, ok := findWorkspaceCustomTheme(state, themeKey)
-	if !ok {
-		return base, false
-	}
-	return applyCustomThemeAppearanceForPack(pack, dark, base), true
 }

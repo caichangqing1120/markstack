@@ -260,7 +260,7 @@ func newDetachedWindowModel(state *model) *model {
 	child := newModel()
 	child.wheel.enabled = state.wheel.enabled
 	child.runtime.isDetachedWindow = true
-	child.persistence.recoveryBasePath = state.persistence.recoveryBasePath
+	child.persistence.recovery.SetBasePath(state.persistence.recovery.BasePath())
 	child.systemEnglish = state.systemEnglish
 	child.systemLocale = state.systemLocale
 	child.dark = state.dark
@@ -280,7 +280,7 @@ func newDetachedWindowModel(state *model) *model {
 		delay: state.persistence.autoSave.delay,
 	}
 	child.runtime.shutdownHooks = append(child.runtime.shutdownHooks, child.persistence.stopAutoSave, func() {
-		if err := child.stopRecovery(); err != nil {
+		if err := child.persistence.stopRecovery(child.session); err != nil {
 			log.Printf("detached recovery journal: %v", err)
 		}
 	})
@@ -302,9 +302,9 @@ func newDetachedWindowModel(state *model) *model {
 
 func (state *model) buildDetachedWindowModel(targetPath string) *model {
 	child := newDetachedWindowModel(state)
-	if path := child.persistence.recoveryBasePath; path != "" {
+	if path := child.persistence.recovery.BasePath(); path != "" {
 		store := session.RecoveryStore{Path: path + detachedRecoverySuffix + rand.Text() + ".json"}
-		child.persistence.recoveryLoadErr = child.enableRecovery(store)
+		child.persistence.recovery.SetLoadErr(child.enableRecovery(store))
 	}
 	if state.session.Root != "" {
 		if changed, err := child.session.RequestWorkspace(state.session.Root); err == nil && changed {

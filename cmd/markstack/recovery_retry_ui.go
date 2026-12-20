@@ -1,7 +1,7 @@
 package main
 
 func (state *model) retryBackupFromUI() {
-	if err := state.retryDraftBackup(); err != nil {
+	if err := state.persistence.retryDraftBackup(state.session, &state.invalidator); err != nil {
 		state.message = err.Error()
 		return
 	}

@@ -23,7 +23,7 @@ import (
 func TestRecoveryWarningNotOccludedByStatusBar(t *testing.T) {
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
-	state.persistence.recoveryWriteErr = errors.New("disk full")
+	state.persistence.recovery.SetWriteErr(errors.New("disk full"))
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)
 	}
@@ -705,7 +705,7 @@ func TestClosedDetachedWindowDoesNotLockQuitOrPinDaemon(t *testing.T) {
 	if !closeWorkspace(primary) {
 		t.Fatal("primary closeWorkspace failed")
 	}
-	if primary.tree.cachedVisible != nil || primary.tree.cacheNodesPtr != nil {
+	if primary.tree.index.HasCachedRefs() {
 		t.Fatal("closeWorkspace did not release cachedVisible/cacheNodesPtr")
 	}
 	if workspace.PeekVaultDaemon(rootA) != nil {

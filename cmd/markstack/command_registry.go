@@ -497,7 +497,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			en:   "Retry Draft Backup",
 			icon: icons.RefreshCw,
 			enabled: func(r commandRegistry) bool {
-				return r.state.persistence.recoveryWriter != nil && !r.state.persistence.recoveryWriter.Pending()
+				return r.state.persistence.recovery.Active() && !r.state.persistence.recovery.Pending()
 			},
 			run: func(r commandRegistry) { r.state.retryBackupFromUI() },
 		},
@@ -737,7 +737,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			paletteZh: "帮助：反馈问题…",
 			paletteEn: "Help: Send Feedback…",
 			icon:      icons.ExternalLink,
-			run:       func(r commandRegistry) { openFeedbackIssuePage(r.state) },
+			run:       func(r commandRegistry) { openFeedbackIssuePage(r.state.showToast) },
 		},
 		{
 			id:        cmdIDHelpDiagnostics,
@@ -746,7 +746,7 @@ func buildCommandSpecCatalog() []commandSpec {
 			paletteZh: "帮助：导出本地诊断报告",
 			paletteEn: "Help: Export Diagnostic Report",
 			icon:      icons.Activity,
-			run:       func(r commandRegistry) { exportDiagnosticReport(r.state) },
+			run:       func(r commandRegistry) { r.state.aux.exportDiagnosticReport(r.state.showToast) },
 		},
 
 		// View & Writing

@@ -389,16 +389,16 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 		}
 		if event.Target == renderedSpellLearnID && event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary {
 			if target := state.aux.spellMenuTarget; target.active {
-				_ = ensureSpellChecker(state).Learn(target.word)
-				invalidateSpellCache(state)
+				_ = state.aux.ensureSpellChecker(state).Learn(target.word)
+				state.aux.invalidateSpellCache()
 			}
 			state.closeRenderedContextMenu()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		if event.Target == renderedSpellIgnoreID && event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary {
 			if target := state.aux.spellMenuTarget; target.active {
-				ensureSpellChecker(state).Ignore(target.word)
-				invalidateSpellCache(state)
+				state.aux.ensureSpellChecker(state).Ignore(target.word)
+				state.aux.invalidateSpellCache()
 			}
 			state.closeRenderedContextMenu()
 			return gfx.EventResult{Handled: true, Repaint: true}

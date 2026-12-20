@@ -35,7 +35,7 @@ func TestRecoveryObservesRawOnlyHistoryTransition(t *testing.T) {
 	if err = state.flushRecovery(); err != nil {
 		t.Fatal(err)
 	}
-	rev := state.persistence.recoveryWriter.revision.Load()
+	rev := state.persistence.recovery.Writer().Revision()
 	if err = doc.RestoreEncodedSnapshot(latest); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestRecoveryObservesRawOnlyHistoryTransition(t *testing.T) {
 	}
 	got, err := restored.Current().EncodeCurrent()
 	if err != nil || !bytes.Equal(got, latest) {
-		t.Fatalf("writer revision %d -> %d; recovered stale %x; latest %x; err=%v", rev, state.persistence.recoveryWriter.revision.Load(), got, latest, err)
+		t.Fatalf("writer revision %d -> %d; recovered stale %x; latest %x; err=%v", rev, state.persistence.recovery.Writer().Revision(), got, latest, err)
 	}
 	for _, step := range []struct {
 		name string

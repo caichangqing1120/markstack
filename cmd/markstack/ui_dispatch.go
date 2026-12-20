@@ -21,6 +21,25 @@ var (
 
 const uiDispatchTimeout = 5 * time.Second
 
+type uiTask struct {
+	ctx         context.Context
+	gen         uint64
+	keepOnClose bool
+	fn          func()
+}
+
+func (state *uiRuntimeState) isClosed() bool {
+	if state == nil || state.uiDone == nil {
+		return true
+	}
+	select {
+	case <-state.uiDone:
+		return true
+	default:
+		return false
+	}
+}
+
 func (state *uiRuntimeState) enterUI() func() {
 	runtime.LockOSThread()
 	thread := currentUIThreadID()
@@ -94,11 +113,35 @@ func (state *model) dispatchUI(ctx context.Context, fn func()) error {
 }
 
 func (state *model) dispatchUIAsync(ctx context.Context, task func()) error {
+	if state == nil || task == nil {
+		return nil
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+	if state.runtime.isClosed() {
+		return errUIUnavailable
+	}
+	var ctxDone <-chan struct{}
+	if ctx != nil {
+		ctxDone = ctx.Done()
+	}
+	item := uiTask{
+		ctx:         ctx,
+		gen:         state.runtime.windowGen.Load(),
+		keepOnClose: false,
+		fn:          task,
+	}
 	select {
-	case state.runtime.uiQueue <- task:
-	case <-ctx.Done():
+	case state.runtime.uiQueue <- item:
+	case <-ctxDone:
 		return context.Cause(ctx)
 	case <-state.runtime.uiDone:
+		return errUIUnavailable
+	}
+	if state.runtime.isClosed() {
 		return errUIUnavailable
 	}
 	state.runtime.uiHandleMu.Lock()
@@ -106,9 +149,13 @@ func (state *model) dispatchUIAsync(ctx context.Context, task func()) error {
 	state.runtime.uiHandleMu.Unlock()
 	if application == nil || !application.Delivery().Post(func() {
 		state.drainUIQueue()
-		state.invalidator.Invalidate()
+		if !state.runtime.isClosed() {
+			state.invalidator.Invalidate()
+		}
 	}) {
-		state.invalidator.Invalidate()
+		if !state.runtime.isClosed() {
+			state.invalidator.Invalidate()
+		}
 	}
 	return nil
 }
@@ -125,12 +172,30 @@ func (state *model) drainUIQueue() {
 		return
 	}
 	defer state.runtime.enterUI()()
+	ranAny := false
 	for {
 		select {
-		case fn := <-state.runtime.uiQueue:
-			fn()
+		case task := <-state.runtime.uiQueue:
+			if task.fn == nil {
+				continue
+			}
+			if !task.keepOnClose {
+				if state.runtime.isClosed() {
+					continue
+				}
+				if task.ctx != nil && task.ctx.Err() != nil {
+					continue
+				}
+				if task.gen != state.runtime.windowGen.Load() {
+					continue
+				}
+			}
+			task.fn()
+			ranAny = true
 		default:
-			state.invalidator.Invalidate()
+			if ranAny && !state.runtime.isClosed() {
+				state.invalidator.Invalidate()
+			}
 			return
 		}
 	}
@@ -141,6 +206,7 @@ func (state *model) drainAsync() {
 	state.drainUIQueue()
 	state.drainWorkspaceSearch()
 	state.drainBacklinks()
+	state.panels.drainVaultGraph()
 	state.drainTags()
 	state.drainMediaManager()
 	state.drainDiskWatch()
@@ -207,12 +273,18 @@ func (state *model) bumpDocumentGeneration(docID int) {
 
 func (state *model) shutdownBackground() {
 	defer state.runtime.enterUI()()
+	// Step 1: Mark window closed and advance windowGen before stopping services so any
+	// concurrently or previously enqueued async UI task is invalidated immediately.
 	select {
 	case <-state.runtime.uiDone:
 		return
 	default:
 	}
 	close(state.runtime.uiDone)
+	state.runtime.windowGen.Add(1)
+
+	// Step 2: Cancel and wait for all background workers and services to stop.
+	state.runtime.desktop.stopStartupAsync()
 	directExports.cancel(state)
 	state.persistence.stopRecentPreviews()
 	state.ai.stopAIStreamTicker()
@@ -245,8 +317,9 @@ func (state *model) shutdownBackground() {
 	}
 	watch.waitClosingDaemons()
 	detachedWindows.detachClosed(state)
-	shutdownRuntimeServices(state)
+	state.aux.shutdownRuntime()
 	state.persistence.stopDiskWatch()
+	state.panels.stopVaultGraph()
 	state.panels.backlinks.scan.stop()
 	state.tags.scan.stop()
 	state.panels.publication.stop()
@@ -257,5 +330,8 @@ func (state *model) shutdownBackground() {
 	state.imageHost.clearImagePaste()
 	state.imageHost.publish.stop()
 	state.workspaceSearch.cancelWorkspaceSearch()
+
+	// Steps 3 & 4: Drain queue, discarding all stale !keepOnClose async tasks while
+	// executing only explicitly marked keepOnClose synchronization cleanups.
 	state.drainUIQueue()
 }

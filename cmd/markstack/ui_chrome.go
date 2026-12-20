@@ -1364,12 +1364,12 @@ func (state *model) paintAutoSavePill(canvas *gfx.Canvas, palette colors, x, y, 
 	}
 }
 
-func (state *model) recoveryStatusWarning() string {
-	if state.persistence.recoveryLoadErr != nil {
-		return state.local("恢复快照不可用：", "Recovery snapshot unavailable: ") + state.persistence.recoveryLoadErr.Error()
+func (state *persistenceState) recoveryStatusWarning(local func(zh, en string) string) string {
+	if err := state.recovery.LoadErr(); err != nil {
+		return local("恢复快照不可用：", "Recovery snapshot unavailable: ") + err.Error()
 	}
-	if state.persistence.recoveryWriteErr != nil {
-		return state.local("恢复快照失败：", "Recovery snapshot failed: ") + state.persistence.recoveryWriteErr.Error()
+	if err := state.recovery.WriteErr(); err != nil {
+		return local("恢复快照失败：", "Recovery snapshot failed: ") + err.Error()
 	}
 	return ""
 }
@@ -1385,7 +1385,7 @@ func (state *model) paintRecoveryStatusWarning(canvas *gfx.Canvas, palette color
 	canvas.Fill(ui.Rect{Y: bounds.Y, Width: bounds.Width, Height: 1}, palette.warning.WithAlpha(0.3))
 	textSize := state.uiSize(11)
 	textBounds := bounds.Inset(gfx.Insets{Left: 14, Right: 14})
-	pending := state.persistence.recoveryWriter != nil && state.persistence.recoveryWriter.Pending()
+	pending := state.persistence.recovery.Pending()
 	caption := state.local("重试备份", "Retry Backup")
 	if pending {
 		caption = state.local("备份中…", "Backing up…")
@@ -1393,7 +1393,7 @@ func (state *model) paintRecoveryStatusWarning(canvas *gfx.Canvas, palette color
 	buttonWidth := canvas.TextWidth(caption, textSize) + 16
 	button := ui.Rect{X: bounds.Right() - buttonWidth - 10, Y: bounds.Y + 1, Width: buttonWidth, Height: bounds.Height - 2}
 	textBounds.Width = max(0, button.X-textBounds.X-8)
-	paintStyledButton(canvas, controlTree.ID(page, "recovery-retry"), caption, caption, gfx.Icon{}, button, btnGhost, false, state.persistence.recoveryWriter == nil || pending, palette, state.retryBackupFromUI)
+	paintStyledButton(canvas, controlTree.ID(page, "recovery-retry"), caption, caption, gfx.Icon{}, button, btnGhost, false, !state.persistence.recovery.Active() || pending, palette, state.retryBackupFromUI)
 	canvas.Label(ellipsize(canvas, warning, textBounds.Width, textSize), textBounds, gfx.TextStyle{Size: textSize, Weight: gfx.WeightMedium, Color: palette.warning})
 }
 

@@ -18,8 +18,11 @@ import (
 	"markstack/internal/markdownedit"
 	"markstack/internal/mcpclient"
 	"markstack/internal/mcpserver"
+	"markstack/internal/recoverycoord"
 	"markstack/internal/session"
+	"markstack/internal/themepack"
 	"markstack/internal/workspace"
+	"markstack/internal/workspace/treeindex"
 )
 
 // uiRuntimeState encapsulates UI thread dispatch, document generation tracking, and multi-window process hooks.
@@ -29,7 +32,8 @@ type uiRuntimeState struct {
 	uiHandleMu         sync.Mutex
 	uiCallbacks        sync.Mutex
 	uiThreadID         atomic.Uint64
-	uiQueue            chan func()
+	windowGen          atomic.Uint64
+	uiQueue            chan uiTask
 	uiDone             chan struct{}
 	docGenerations     map[int]uint64
 	docIdentities      map[int]documentIdentity
@@ -122,16 +126,7 @@ type fileTreeController struct {
 	trashResult        workspace.TrashResult
 	itemMenu           fileContextMenuState
 	tabRename          tabRenameModalState
-	cachedVisible      []workspace.Node
-	cacheValid         bool
-	cachePruneEmpty    bool
-	documentCounts     map[string]treeDocumentCount
-	cacheRoot          string
-	cacheQuery         string
-	cacheNodesPtr      *workspace.Node
-	cacheNodesLen      int
-	cacheFirstPath     string
-	cacheLastPath      string
+	index              treeindex.Index
 }
 
 // mediaCacheState owns decoded bitmap caches, Markdown image rename tracking, and image inspector state.
@@ -153,20 +148,13 @@ type mediaCacheState struct {
 
 // persistenceState owns disk watcher, crash recovery journal, session manifest, auto-save, recents, and local snapshots.
 type persistenceState struct {
-	diskWatch              diskWatch
-	recoveryWriter         *recoveryWriter
-	recoveryBasePath       string
-	recoveryLoadErr        error
-	recoveryWriteErr       error
-	sessionWriter          *sessionWriter
-	autoSave               autoSaveState
-	recoveryLast           session.RecoverySnapshot
-	recoveryCheck          recoveryCheckState
-	recoveryThrottledUntil time.Time
-	sessionLast            session.SessionManifest
-	recoveryDiscarded      bool
-	quitDiscarded          bool
-	recentStore            *session.RecentStore
+	diskWatch      diskWatch
+	recovery       recoverycoord.Coordinator[session.RecoverySnapshot, text.HistoryCursor]
+	sessionWriter  *sessionWriter
+	autoSave       autoSaveState
+	sessionLast    session.SessionManifest
+	quitDiscarded  bool
+	recentStore    *session.RecentStore
 	recents                session.RecentState
 	recentOpen             bool
 	recentShowFiles        bool
@@ -243,11 +231,7 @@ type chromePopoverState struct {
 	inPaperTOCPopover        bool
 	docTitleMenuOpen         bool
 	docTitleMenuAnchor       ui.Rect
-	customThemesRoot         string
-	customThemesDirExists    bool
-	customThemesMtimeNano    int64
-	customThemesLoaded       bool
-	customThemesCache        []CustomThemePack
+	customThemes             themepack.Cache
 }
 
 // cardViewState owns interactive view-only card states (collapsible details, code-group tabs, CSV grids).

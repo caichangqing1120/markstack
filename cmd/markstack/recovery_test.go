@@ -445,7 +445,7 @@ func TestApplicationUnsafeRecoveryJournalKeepsOriginalAndIsNotOverwritten(t *tes
 	if err := state.enableRecovery(store); !errors.Is(err, session.ErrUnsafeRecoveryPath) {
 		t.Fatalf("unsafe journal startup error=%v", err)
 	}
-	if state.session.Current().Text() != "current draft" || len(state.session.Tabs) != 1 || state.persistence.recoveryWriter != nil {
+	if state.session.Current().Text() != "current draft" || len(state.session.Tabs) != 1 || state.persistence.recovery.Active() {
 		t.Fatalf("unsafe journal changed the session: tabs=%d text=%q", len(state.session.Tabs), state.session.Current().Text())
 	}
 	if after, err := os.ReadFile(store.Path); err != nil || !bytes.Equal(after, before) {
@@ -454,4 +454,16 @@ func TestApplicationUnsafeRecoveryJournalKeepsOriginalAndIsNotOverwritten(t *tes
 	if err := state.stopRecovery(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (state *model) flushRecovery() error {
+	return state.persistence.flushRecovery(state.session)
+}
+
+func (state *model) stopRecovery() error {
+	return state.persistence.stopRecovery(state.session)
+}
+
+func (state *model) retryDraftBackup() error {
+	return state.persistence.retryDraftBackup(state.session, &state.invalidator)
 }

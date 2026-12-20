@@ -226,7 +226,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	canvas.Fill(viewport, palette.background)
 	canvas.MoveRegion(ui.Rect{X: 0, Y: 0, Width: size.Width, Height: topBarHeight})
 	statusHeight := palette.scaled(statusBarHeight)
-	recoveryWarning := state.recoveryStatusWarning()
+	recoveryWarning := state.persistence.recoveryStatusWarning(state.local)
 	if state.mode == readMode {
 		statusHeight = 0
 	} else if recoveryWarning != "" {
@@ -275,7 +275,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		content.Width -= outlineWidth
 	}
 	editorBounds := state.paintImagePasteBanner(canvas, theme, palette, content)
-	editorBounds = state.paintDocumentBanners(canvas, palette, editorBounds)
+	editorBounds = state.persistence.diskWatch.paintBanners(state, canvas, palette, editorBounds)
 	tocRailBounds, docBounds, tocEntries, tocActive, showTOCRail := reserveInlinePaperTOC(state, editorBounds)
 	state.paintDocument(canvas, theme, palette, docBounds)
 	if showTOCRail {
@@ -355,8 +355,8 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}
 	state.paintHoverPagePreview(canvas, theme, palette, viewport)
 	state.paintGutterBlockMenu(canvas, palette, viewport)
-	paintCrashReportModal(state, canvas, palette, viewport)
-	logStartupMeasurementIfNeeded(state)
+	state.aux.paintCrashReportModal(state.local, state.showToast, canvas, palette, viewport)
+	state.aux.logStartupMeasurement(state.session.Current() != nil)
 	state.paintLocalHistory(canvas, palette, viewport)
 	state.syncCoord().paintConflictModal(canvas, palette, viewport)
 	state.paintVaultHealthModal(canvas, palette, viewport)
@@ -375,7 +375,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintImageInspector(canvas, theme, palette, size)
 	state.paintSettings(canvas, theme, palette, viewport)
 	state.paintMediaManager(canvas, palette, viewport)
-	state.paintDiskReloadConfirmation(canvas, palette, viewport)
+	state.persistence.diskWatch.paintReloadConfirmation(state, canvas, palette, viewport)
 	state.paintPresentationOverlay(canvas, theme, palette, viewport)
 	state.paintRenderedContextMenu(canvas, theme, viewport)
 	paintFileContextMenu(state, canvas, theme, viewport)
@@ -1028,7 +1028,7 @@ func paintDocTitleActionMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, p
 			},
 			action: func() {
 				entry := state.observeDisk(doc, false)
-				state.openDiskReload(doc, entry.observed)
+				state.persistence.diskWatch.openReload(state, doc, entry.observed)
 			},
 		},
 		fileMenuEntry{separator: true},

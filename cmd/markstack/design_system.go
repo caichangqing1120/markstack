@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/icons"
+	"markstack/internal/themepack"
 )
 
 const (
@@ -381,8 +382,8 @@ func (state *model) look() (ui.Theme, colors) {
 	}
 	spec, _ := lookupThemeFamily(state.preferences.ReadingTheme)
 	palette := workbenchPaletteForSpec(spec, dark)
-	if customPalette, ok := applyCustomWorkbenchPalette(state, state.preferences.ReadingTheme, dark, palette); ok {
-		palette = customPalette
+	if pack, ok := themepack.Find(state.workspaceCustomThemes(), state.preferences.ReadingTheme); ok {
+		palette = applyCustomWorkbenchPaletteForPack(pack, dark, palette)
 	}
 
 	theme.Background = palette.background

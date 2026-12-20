@@ -115,12 +115,6 @@ func applyReadOnlyTextEvent(editor *text.Editor, event app.TextEvent) app.TextSt
 	return app.TextStateOf(editor)
 }
 
-// Stage C-2 (Integrator-C): main.go:371 can inline applyReadOnlyTextEvent and
-// remove this thin *model wrapper.
-func (state *model) onReadOnlyTextEvent(event app.TextEvent) (app.TextState, error) {
-	return applyReadOnlyTextEvent(state.session.Current().Editor, event), nil
-}
-
 func (state *model) syncDiskWatch() {
 	watch := &state.persistence.diskWatch
 	for document := range watch.entries {
@@ -551,12 +545,6 @@ func (state *model) observeDisk(document *session.Document, showAgain bool) disk
 	return state.persistence.diskWatch.applyObservation(state, document, observed, showAgain)
 }
 
-// Stage C-2 (Integrator-C): ui.go:1031 can call state.persistence.diskWatch.openReload(state, ...)
-// and remove this thin *model wrapper.
-func (state *model) openDiskReload(document *session.Document, expected workspace.DiskRevision) {
-	state.persistence.diskWatch.openReload(state, document, expected)
-}
-
 func (watch *diskWatch) openReload(state *model, document *session.Document, expected workspace.DiskRevision) {
 	if !state.prepareDocumentNavigation() || state.session.Current() != document {
 		return
@@ -591,12 +579,6 @@ func (state *model) reloadDisk(document *session.Document, expected workspace.Di
 	if state.mode == editMode || state.mode == splitMode || document.ReadOnly() {
 		state.deferEditingFocus()
 	}
-}
-
-// Stage C-2 (Integrator-C): ui.go:278 can call state.persistence.diskWatch.paintBanners(state, ...)
-// and remove this thin *model wrapper.
-func (state *model) paintDocumentBanners(canvas *gfx.Canvas, palette colors, bounds ui.Rect) ui.Rect {
-	return state.persistence.diskWatch.paintBanners(state, canvas, palette, bounds)
 }
 
 func (watch *diskWatch) paintBanners(state *model, canvas *gfx.Canvas, palette colors, bounds ui.Rect) ui.Rect {
@@ -692,12 +674,6 @@ func (watch *diskWatch) paintBanners(state *model, canvas *gfx.Canvas, palette c
 		paintStyledButton(canvas, diskIgnoreID, state.local("忽略", "Ignore"), "", gfx.Icon{}, ui.Rect{X: x + 96, Y: actionsY, Width: 76, Height: 28}, btnSecondary, false, false, palette, ignore)
 	}
 	return bounds
-}
-
-// Stage C-2 (Integrator-C): ui.go:378 can call state.persistence.diskWatch.paintReloadConfirmation(state, ...)
-// and remove this thin *model wrapper.
-func (state *model) paintDiskReloadConfirmation(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	state.persistence.diskWatch.paintReloadConfirmation(state, canvas, palette, viewport)
 }
 
 func (watch *diskWatch) paintReloadConfirmation(state *model, canvas *gfx.Canvas, palette colors, viewport ui.Rect) {

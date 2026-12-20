@@ -13,13 +13,13 @@ func TestRecoveryRetryActionStaysPendingUntilLatestBackupFinishes(t *testing.T) 
 	t.Cleanup(state.shutdownBackground)
 	var attempts atomic.Int32
 	release := make(chan struct{})
-	state.persistence.recoveryWriter = newRecoveryWriter(func(session.RecoverySnapshot) error {
+	state.persistence.recovery.SetWriter(newRecoveryWriter(func(session.RecoverySnapshot) error {
 		if attempts.Add(1) == 1 {
 			return errors.New("disk temporarily unavailable")
 		}
 		<-release
 		return nil
-	}, &state.invalidator)
+	}, &state.invalidator).SnapshotWriter)
 	t.Cleanup(func() { close(release) })
 	state.session.Current().Replace("keep this draft")
 	if err := state.flushRecovery(); err == nil {
@@ -34,7 +34,7 @@ func TestRecoveryRetryActionStaysPendingUntilLatestBackupFinishes(t *testing.T) 
 		t.Fatal("persistent backup warning has no retry action")
 	}
 	clickID(t, driver, id)
-	if state.persistence.recoveryWriteErr == nil || !state.persistence.recoveryWriter.Pending() || !hasText(driver, "备份中") {
+	if state.persistence.recovery.WriteErr() == nil || !state.persistence.recovery.Pending() || !hasText(driver, "备份中") {
 		t.Fatal("queued retry was reported as durable or lost its pending state")
 	}
 }

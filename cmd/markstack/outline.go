@@ -61,6 +61,12 @@ type outlinePanel struct {
 	drag                          *outlineDrag
 	suppressClick                 bool
 	recent                        bool
+	rev                           uint64
+	cachedHeadingRev              uint64
+	cachedHeadingIdx              int
+	cachedHeadingDigest           string
+	cachedHeadingHasKey           bool
+	cachedHeadingValid            bool
 }
 
 type outlineCaret struct {
@@ -186,6 +192,8 @@ func (panel *outlinePanel) indexParsed(documentID int, source string, parsed *ma
 	for index, entry := range panel.entries {
 		panel.anchors[entry.anchor] = index
 	}
+	panel.rev++
+	panel.cachedHeadingValid = false
 	panel.indexDirty = true
 }
 

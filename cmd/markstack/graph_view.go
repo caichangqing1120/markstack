@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"hash/fnv"
 	"math"
@@ -58,10 +59,82 @@ type vaultGraphState struct {
 	localRect         ui.Rect
 	globalGraph       workspace.VaultGraph
 	localGraph        workspace.VaultGraph
+	globalScan        panelScan[workspace.VaultGraph]
+	localScan         panelScan[workspace.VaultGraph]
+	globalLoading     bool
+	localLoading      bool
+	globalRoot        string
 	localRoot         string
 	localTarget       string
 	localTags         bool
 	localAttempted    bool
+	shutdownBound     bool
+}
+
+var graphDegreeRadius = [17]float32{
+	5.2,
+	5.2 + 1.75,
+	5.2 + 2.4748738,
+	5.2 + 3.0310888,
+	5.2 + 3.5,
+	5.2 + 3.913119,
+	5.2 + 4.286607,
+	5.2 + 4.6300645,
+	5.2 + 4.9497476,
+	5.2 + 5.25,
+	5.2 + 5.533986,
+	5.2 + 5.8040934,
+	5.2 + 6.0621777,
+	5.2 + 6.3097148,
+	5.2 + 6.5479007,
+	5.2 + 6.777721,
+	5.2 + 6.8,
+}
+
+func graphNodeRadius(degree int) float32 {
+	if degree <= 0 {
+		return graphDegreeRadius[0]
+	}
+	if degree >= len(graphDegreeRadius)-1 {
+		return graphDegreeRadius[len(graphDegreeRadius)-1]
+	}
+	return graphDegreeRadius[degree]
+}
+
+func (vg *vaultGraphState) stop() {
+	vg.globalScan.stop()
+	vg.localScan.stop()
+	vg.globalLoading = false
+	vg.localLoading = false
+}
+
+func (vg *vaultGraphState) drain() bool {
+	updated := false
+	if res, ok := vg.globalScan.receive(); ok {
+		vg.globalLoading = false
+		if res.err == nil {
+			vg.globalGraph = res.data
+		}
+		updated = true
+	}
+	if res, ok := vg.localScan.receive(); ok {
+		vg.localLoading = false
+		if res.err == nil {
+			vg.localGraph = res.data
+		} else {
+			vg.localGraph = workspace.VaultGraph{}
+		}
+		updated = true
+	}
+	return updated
+}
+
+func (state *studioPanelsState) drainVaultGraph() {
+	state.vaultGraph.drain()
+}
+
+func (state *studioPanelsState) stopVaultGraph() {
+	state.vaultGraph.stop()
 }
 
 func (state *studioPanelsState) ensureVaultGraphFilter() *text.Editor {
@@ -97,33 +170,54 @@ func (state *model) openVaultGraphModal() {
 func (state *model) closeVaultGraphModal() {
 	state.panels.vaultGraph.open = false
 	state.panels.vaultGraph.dragging = false
+	state.panels.vaultGraph.globalScan.stop()
+	state.panels.vaultGraph.globalLoading = false
 	state.panels.vaultGraph.canvasRect = ui.Rect{}
 	state.panels.vaultGraph.filterRect = ui.Rect{}
 	state.invalidator.Invalidate()
 }
 
 func (state *model) rebuildGlobalGraph() {
+	vg := &state.panels.vaultGraph
 	if !state.labEnabled(labGraph) || state.session.Root == "" {
-		state.panels.vaultGraph.globalGraph = workspace.VaultGraph{}
+		vg.globalScan.stop()
+		vg.globalLoading = false
+		vg.globalRoot = ""
+		vg.globalGraph = workspace.VaultGraph{}
 		return
 	}
-	state.panels.vaultGraph.rebuildCount++
-	state.panels.vaultGraph.localAttempted = false
+	vg.rebuildCount++
+	vg.localAttempted = false
+	root := state.session.Root
+	if vg.globalRoot != root {
+		vg.globalGraph = workspace.VaultGraph{}
+	}
+	vg.globalRoot = root
 	focusPath := ""
 	if cur := state.session.Current(); cur != nil && cur.Kind == workspace.MarkdownKind {
 		focusPath = cur.SavedLocation()
 	}
-	g, err := workspace.BuildVaultGraph(state.session.Root, focusPath, 0, state.panels.vaultGraph.includeTags)
-	if err == nil {
-		state.panels.vaultGraph.globalGraph = g
+	includeTags := vg.includeTags
+	vg.globalLoading = true
+	if !vg.shutdownBound {
+		vg.shutdownBound = true
+		state.runtime.shutdownHooks = append(state.runtime.shutdownHooks, vg.stop)
 	}
+	vg.globalScan.start(state.invalidator.Invalidate, func(ctx context.Context) (workspace.VaultGraph, error) {
+		return workspace.BuildVaultGraphContext(ctx, root, focusPath, 0, includeTags)
+	})
 }
 
 func (state *model) syncLocalGraph() {
 	vg := &state.panels.vaultGraph
+	vg.drain()
 	if !state.labEnabled(labGraph) {
+		vg.localScan.stop()
+		vg.localLoading = false
 		vg.localGraph = workspace.VaultGraph{}
 		vg.localAttempted = false
+		vg.localRoot = ""
+		vg.localTarget = ""
 		return
 	}
 	cur := state.session.Current()
@@ -134,19 +228,25 @@ func (state *model) syncLocalGraph() {
 	if vg.localAttempted && vg.localRoot == state.session.Root && vg.localTarget == focus && vg.localTags == vg.includeTags {
 		return
 	}
+	vg.localScan.stop()
 	vg.localRoot = state.session.Root
 	vg.localTarget = focus
 	vg.localTags = vg.includeTags
 	vg.localAttempted = true
 	if state.session.Root == "" || focus == "" {
+		vg.localLoading = false
 		vg.localGraph = workspace.VaultGraph{}
 		return
 	}
-	if g, err := workspace.BuildVaultGraph(state.session.Root, focus, 2, true); err == nil {
-		vg.localGraph = g
-	} else {
-		vg.localGraph = workspace.VaultGraph{}
+	root := state.session.Root
+	vg.localLoading = true
+	if !vg.shutdownBound {
+		vg.shutdownBound = true
+		state.runtime.shutdownHooks = append(state.runtime.shutdownHooks, vg.stop)
 	}
+	vg.localScan.start(state.invalidator.Invalidate, func(ctx context.Context) (workspace.VaultGraph, error) {
+		return workspace.BuildVaultGraphContext(ctx, root, focus, 2, true)
+	})
 }
 
 func (state *model) activateGraphNode(node workspace.GraphNode, fromModal bool) {
@@ -227,7 +327,14 @@ func (state *model) paintGraphSurface(
 		return
 	}
 	if len(graph.Nodes) == 0 {
+		loading := state.panels.vaultGraph.localLoading
+		if fromModal {
+			loading = state.panels.vaultGraph.globalLoading
+		}
 		empty := state.local("暂无可展示的双链关系节点（在笔记中加入 [[双链]] 或 #标签 即可连线）", "No linked notes yet (add [[wikilinks]] or #tags to connect notes)")
+		if loading {
+			empty = state.local("正在加载…", "Loading…")
+		}
 		canvas.LabelCenter(ellipsize(canvas, empty, stage.Width-20, 12), stage, gfx.TextStyle{Size: 12, Color: palette.muted})
 		return
 	}
@@ -331,7 +438,7 @@ func (state *model) paintGraphSurface(
 
 	for i, n := range graph.Nodes {
 		pt := pts[i]
-		r := float32(5.2) + min(float32(6.8), float32(math.Sqrt(float64(max(0, n.Degree))))*1.75)
+		r := graphNodeRadius(n.Degree)
 		if n.Active || i == focusNode {
 			r += 2.0
 		}
@@ -472,6 +579,7 @@ func (g *graphRectGrid) add(r ui.Rect) {
 }
 
 func (state *model) paintLocalGraphPane(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
+	state.panels.vaultGraph.drain()
 	state.syncLocalGraph()
 	state.panels.vaultGraph.localRect = bounds
 	canvas.RoundedBorder(bounds.Inset(gfx.All(2)), radiusMD, 1, palette.border, palette.background)
@@ -480,10 +588,14 @@ func (state *model) paintLocalGraphPane(canvas *gfx.Canvas, palette colors, boun
 
 func (state *model) paintVaultGraphModal(canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
 	vg := &state.panels.vaultGraph
+	vg.drain()
 	if !vg.open {
 		vg.canvasRect = ui.Rect{}
 		vg.filterRect = ui.Rect{}
 		return
+	}
+	if vg.globalRoot != state.session.Root {
+		state.rebuildGlobalGraph()
 	}
 	local := state.local
 	filterEd := state.panels.ensureVaultGraphFilter()

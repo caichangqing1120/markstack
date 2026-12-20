@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"bytes"
+	"context"
 	"hash/fnv"
 	"io/fs"
 	"math"
@@ -43,7 +44,21 @@ type VaultGraph struct {
 // BuildVaultGraph constructs and deterministically lays out the workspace knowledge graph.
 // When maxHops > 0 and focusAbsPath is non-empty, only the maxHops neighborhood around focusAbsPath is returned.
 func BuildVaultGraph(root, focusAbsPath string, maxHops int, includeTags bool) (VaultGraph, error) {
+	return BuildVaultGraphContext(context.Background(), root, focusAbsPath, maxHops, includeTags)
+}
+
+// BuildVaultGraphContext constructs and deterministically lays out the workspace knowledge graph,
+// honoring context cancellation during document scanning and force-directed layout.
+// When a ready VaultDaemon snapshot exists for root, edges are constructed directly from memory
+// without walking or re-reading the filesystem.
+func BuildVaultGraphContext(ctx context.Context, root, focusAbsPath string, maxHops int, includeTags bool) (VaultGraph, error) {
 	var out VaultGraph
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
 	if strings.TrimSpace(root) == "" {
 		return out, os.ErrNotExist
 	}
@@ -65,12 +80,6 @@ func BuildVaultGraph(root, focusAbsPath string, maxHops int, includeTags bool) (
 		}
 	}
 
-	rootHandle, err := os.OpenRoot(absRoot)
-	if err != nil {
-		return out, err
-	}
-	defer rootHandle.Close()
-
 	const (
 		maxGraphNotes       = 20_000
 		maxGraphWalkEntries = 100_000
@@ -87,84 +96,147 @@ func BuildVaultGraph(root, focusAbsPath string, maxHops int, includeTags bool) (
 	var docs []rawDoc
 	noteIdxByRel := make(map[string]int)
 	wikiIdx := NewWikiLinkIndex(nil)
-	walked := 0
 
-	_ = fs.WalkDir(rootHandle.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
-		if len(docs) >= maxGraphNotes || walked >= maxGraphWalkEntries {
-			return fs.SkipAll
-		}
-		if walkErr != nil || rel == "." {
-			return nil
-		}
-		name := entry.Name()
-		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
-				return filepath.SkipDir
-			}
-			walked++
-			return nil
-		}
-		walked++
-		if strings.HasPrefix(name, ".") || !entry.Type().IsRegular() || !IsMarkdown(name) {
-			return nil
-		}
-		relSlash := filepath.ToSlash(rel)
-		wikiIdx.Add(relSlash)
-
-		info, statErr := rootHandle.Lstat(rel)
-		if statErr != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
-			return nil
-		}
-		rawBytes, readErr := rootHandle.ReadFile(rel)
-		if readErr != nil {
-			return nil
-		}
-		decoded, decodeErr := DecodeText(rawBytes)
-		if decodeErr != nil {
-			return nil
-		}
-		cleanBytes := []byte(decoded.Text)
-		title, tagSet := extractNoteMetadata(name, cleanBytes)
-		if strings.TrimSpace(title) == "" {
-			title = strings.TrimSuffix(name, filepath.Ext(name))
-		}
-		var tags []string
-		for tg := range tagSet {
-			tags = append(tags, tg)
-		}
-		slices.Sort(tags)
-
-		var wikiTargets []string
-		for _, wl := range ParseWikiLinks(cleanBytes) {
-			if wl.Target != "" {
-				wikiTargets = append(wikiTargets, wl.Target)
+	usedSnapshot := false
+	if daemon := PeekVaultDaemon(absRoot); daemon != nil {
+		if snap := daemon.Snapshot(); snap != nil && snap.Ready {
+			usedSnapshot = true
+			docs = make([]rawDoc, 0, min(len(snap.SortedRels), maxGraphNotes))
+			for i, relSlash := range snap.SortedRels {
+				if i&63 == 0 {
+					if err := ctx.Err(); err != nil {
+						return out, err
+					}
+				}
+				if len(docs) >= maxGraphNotes {
+					break
+				}
+				entry := snap.Notes[relSlash]
+				if entry == nil {
+					continue
+				}
+				wikiIdx.Add(relSlash)
+				var wikiTargets []string
+				if len(entry.WikiOut) > 0 {
+					wikiTargets = make([]string, 0, len(entry.WikiOut))
+					for _, wl := range entry.WikiOut {
+						if wl.Target != "" {
+							wikiTargets = append(wikiTargets, wl.Target)
+						}
+					}
+				}
+				idx := len(docs)
+				docs = append(docs, rawDoc{
+					rel:         filepath.FromSlash(relSlash),
+					relSlash:    relSlash,
+					absPath:     entry.AbsPath,
+					title:       entry.Title,
+					tags:        entry.Tags,
+					wikiTargets: wikiTargets,
+					relTargets:  entry.RelLinkOut,
+				})
+				noteIdxByRel[relSlash] = idx
+				noteIdxByRel[strings.ToLower(relSlash)] = idx
 			}
 		}
-		var relTargets []string
-		if bytes.Contains(cleanBytes, []byte("](")) {
-			for _, rl := range scanRelativeMarkdownLinks(string(cleanBytes)) {
-				if rl.target != "" {
-					relTargets = append(relTargets, rl.target)
+	}
+
+	if !usedSnapshot {
+		rootHandle, err := os.OpenRoot(absRoot)
+		if err != nil {
+			return out, err
+		}
+		defer rootHandle.Close()
+
+		walked := 0
+		walkErr := fs.WalkDir(rootHandle.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
+			if walked&63 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
 				}
 			}
-		}
+			if len(docs) >= maxGraphNotes || walked >= maxGraphWalkEntries {
+				return fs.SkipAll
+			}
+			if walkErr != nil || rel == "." {
+				return nil
+			}
+			name := entry.Name()
+			if entry.IsDir() {
+				if strings.HasPrefix(name, ".") || ShouldSkipDir(name) {
+					return filepath.SkipDir
+				}
+				walked++
+				return nil
+			}
+			walked++
+			if strings.HasPrefix(name, ".") || !entry.Type().IsRegular() || !IsMarkdown(name) {
+				return nil
+			}
+			relSlash := filepath.ToSlash(rel)
+			wikiIdx.Add(relSlash)
 
-		absPath := filepath.Join(absRoot, filepath.FromSlash(rel))
-		idx := len(docs)
-		docs = append(docs, rawDoc{
-			rel:         rel,
-			relSlash:    relSlash,
-			absPath:     absPath,
-			title:       title,
-			tags:        tags,
-			wikiTargets: wikiTargets,
-			relTargets:  relTargets,
+			info, statErr := rootHandle.Lstat(rel)
+			if statErr != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
+				return nil
+			}
+			rawBytes, readErr := rootHandle.ReadFile(rel)
+			if readErr != nil {
+				return nil
+			}
+			decoded, decodeErr := DecodeText(rawBytes)
+			if decodeErr != nil {
+				return nil
+			}
+			cleanBytes := []byte(decoded.Text)
+			title, tagSet := extractNoteMetadata(name, cleanBytes)
+			if strings.TrimSpace(title) == "" {
+				title = strings.TrimSuffix(name, filepath.Ext(name))
+			}
+			var tags []string
+			for tg := range tagSet {
+				tags = append(tags, tg)
+			}
+			slices.Sort(tags)
+
+			var wikiTargets []string
+			for _, wl := range ParseWikiLinks(cleanBytes) {
+				if wl.Target != "" {
+					wikiTargets = append(wikiTargets, wl.Target)
+				}
+			}
+			var relTargets []string
+			if bytes.Contains(cleanBytes, []byte("](")) {
+				for _, rl := range scanRelativeMarkdownLinks(string(cleanBytes)) {
+					if rl.target != "" {
+						relTargets = append(relTargets, rl.target)
+					}
+				}
+			}
+
+			absPath := filepath.Join(absRoot, filepath.FromSlash(rel))
+			idx := len(docs)
+			docs = append(docs, rawDoc{
+				rel:         rel,
+				relSlash:    relSlash,
+				absPath:     absPath,
+				title:       title,
+				tags:        tags,
+				wikiTargets: wikiTargets,
+				relTargets:  relTargets,
+			})
+			noteIdxByRel[relSlash] = idx
+			noteIdxByRel[strings.ToLower(relSlash)] = idx
+			return nil
 		})
-		noteIdxByRel[relSlash] = idx
-		noteIdxByRel[strings.ToLower(relSlash)] = idx
-		return nil
-	})
+		if walkErr != nil && ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+	}
 
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
 	if len(docs) == 0 {
 		return out, nil
 	}
@@ -214,6 +286,11 @@ func BuildVaultGraph(root, focusAbsPath string, maxHops int, includeTags bool) (
 
 	tagIdx := make(map[string]int)
 	for srcIdx, d := range docs {
+		if srcIdx&63 == 0 {
+			if err := ctx.Err(); err != nil {
+				return out, err
+			}
+		}
 		for _, target := range d.wikiTargets {
 			if resolved, ok := wikiIdx.Resolve(d.relSlash, target); ok {
 				if dstIdx, exists := noteIdxByRel[strings.ToLower(resolved)]; exists {
@@ -304,7 +381,9 @@ func BuildVaultGraph(root, focusAbsPath string, maxHops int, includeTags bool) (
 		}
 	}
 
-	layoutGraphDeterministic(nodes, edges)
+	if err := layoutGraphDeterministicContext(ctx, nodes, edges); err != nil {
+		return out, err
+	}
 	out.Nodes = nodes
 	out.Edges = edges
 	out.OrphanCount = orphans
@@ -312,13 +391,20 @@ func BuildVaultGraph(root, focusAbsPath string, maxHops int, includeTags bool) (
 }
 
 func layoutGraphDeterministic(nodes []GraphNode, edges []GraphEdge) {
+	_ = layoutGraphDeterministicContext(context.Background(), nodes, edges)
+}
+
+func layoutGraphDeterministicContext(ctx context.Context, nodes []GraphNode, edges []GraphEdge) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	n := len(nodes)
 	if n == 0 {
-		return
+		return nil
 	}
 	if n == 1 {
 		nodes[0].X, nodes[0].Y = 0, 0
-		return
+		return nil
 	}
 	px := make([]float64, n)
 	py := make([]float64, n)
@@ -367,6 +453,9 @@ func layoutGraphDeterministic(nodes []GraphNode, edges []GraphEdge) {
 			sumY := make([]float64, n)
 			cnt := make([]int, n)
 			for range 8 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
 				clear(sumX)
 				clear(sumY)
 				clear(cnt)
@@ -399,10 +488,18 @@ func layoutGraphDeterministic(nodes []GraphNode, edges []GraphEdge) {
 		dy := make([]float64, n)
 
 		for step := 0; step < 56; step++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			for i := range n {
 				dx[i], dy[i] = 0, 0
 			}
 			for i := 0; i < n; i++ {
+				if i&63 == 0 {
+					if err := ctx.Err(); err != nil {
+						return err
+					}
+				}
 				for j := i + 1; j < n; j++ {
 					vx := px[i] - px[j]
 					vy := py[i] - py[j]
@@ -459,4 +556,5 @@ func layoutGraphDeterministic(nodes []GraphNode, edges []GraphEdge) {
 		nodes[i].X = float32((px[i] / maxAbs) * 0.84)
 		nodes[i].Y = float32((py[i] / maxAbs) * 0.82)
 	}
+	return nil
 }

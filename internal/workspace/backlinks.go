@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -209,6 +210,9 @@ type Backlink struct {
 }
 
 func Backlinks(ctx context.Context, root, target string) ([]Backlink, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	relative, err := filepath.Rel(root, target)
 	if err != nil || !filepath.IsLocal(relative) || !IsMarkdown(relative) {
 		return nil, false, ErrOutsideWorkspace
@@ -222,66 +226,163 @@ func Backlinks(ctx context.Context, root, target string) ([]Backlink, bool, erro
 	}
 	var pendingWiki []pendingWikiBacklink
 	var links []Backlink
-	incomplete, err := ScanReferenceFiles(ctx, root, false, func(file ReferenceFile) error {
-		wikiIdx.Add(file.Relative)
-		source := file.Text
+
+	scanFile := func(relSlash string, rawSource, source []byte, knownEntry *VaultNoteEntry, entryFresh bool) error {
 		var fingerprint [sha256.Size]byte
 		hasFingerprint := false
 		fileFingerprint := func() [sha256.Size]byte {
 			if !hasFingerprint {
-				fingerprint = sha256.Sum256(file.Source)
+				fingerprint = sha256.Sum256(rawSource)
 				hasFingerprint = true
 			}
 			return fingerprint
 		}
-		lineStart, lineNumber := 0, 1
-		err := WalkMarkdownReferences(ctx, source, func(node ast.Node) error {
-			link, ok := node.(*ast.Link)
-			if !ok || !sameReferencePath(root, relative, MarkdownReferencePath(file.Relative, link.Destination)) {
+		if bytes.Contains(source, []byte("](")) || bytes.Contains(source, []byte("]:")) {
+			lineStart, lineNumber := 0, 1
+			err := WalkMarkdownReferences(ctx, source, func(node ast.Node) error {
+				link, ok := node.(*ast.Link)
+				if !ok || !sameReferencePath(root, relative, MarkdownReferencePath(relSlash, link.Destination)) {
+					return nil
+				}
+				if len(links) == referenceResultLimit {
+					return errReferenceLimit
+				}
+				offset := link.Pos()
+				if offset < lineStart || offset >= len(source) {
+					return nil
+				}
+				for {
+					advance := bytes.IndexByte(source[lineStart:offset], '\n')
+					if advance < 0 {
+						break
+					}
+					lineStart += advance + 1
+					lineNumber++
+				}
+				end := bytes.IndexByte(source[offset:], '\n')
+				if end < 0 {
+					end = len(source) - offset
+				}
+				line := bytes.TrimSuffix(source[lineStart:offset+end], []byte{'\r'})
+				links = append(links, Backlink{relSlash, lineNumber, offset, searchPreview(line, offset-lineStart), fileFingerprint()})
 				return nil
+			})
+			if err != nil {
+				return err
 			}
-			if len(links) == referenceResultLimit {
-				return errReferenceLimit
-			}
-			offset := link.Pos()
-			if offset < lineStart || offset >= len(source) {
-				return nil
-			}
-			for {
-				advance := bytes.IndexByte(source[lineStart:offset], '\n')
-				if advance < 0 {
+		}
+		needWikiScan := bytes.Contains(source, []byte("[["))
+		if needWikiScan && entryFresh && knownEntry != nil {
+			needWikiScan = false
+			for _, wl := range knownEntry.WikiOut {
+				if !wl.Embed && wl.Target != "" && wikiTargetMayMatchBase(wl.Target, targetBaseLower) {
+					needWikiScan = true
 					break
 				}
-				lineStart += advance + 1
-				lineNumber++
 			}
-			end := bytes.IndexByte(source[offset:], '\n')
-			if end < 0 {
-				end = len(source) - offset
-			}
-			line := bytes.TrimSuffix(source[lineStart:offset+end], []byte{'\r'})
-			links = append(links, Backlink{file.Relative, lineNumber, offset, searchPreview(line, offset-lineStart), fileFingerprint()})
-			return nil
-		})
-		if err != nil {
-			return err
 		}
-		for _, wl := range ParseWikiLinks(source) {
-			if wl.Embed || wl.Target == "" || !wikiTargetMayMatchBase(wl.Target, targetBaseLower) {
-				continue
+		if needWikiScan {
+			for _, wl := range ParseWikiLinks(source) {
+				if wl.Embed || wl.Target == "" || !wikiTargetMayMatchBase(wl.Target, targetBaseLower) {
+					continue
+				}
+				end := bytes.IndexByte(source[wl.Start:], '\n')
+				if end < 0 {
+					end = len(source) - wl.Start
+				}
+				line := bytes.TrimSuffix(source[wl.LineStart:wl.Start+end], []byte{'\r'})
+				pendingWiki = append(pendingWiki, pendingWikiBacklink{
+					target: wl.Target,
+					hit:    Backlink{relSlash, wl.Line, wl.Start, searchPreview(line, wl.Start-wl.LineStart), fileFingerprint()},
+				})
 			}
-			end := bytes.IndexByte(source[wl.Start:], '\n')
-			if end < 0 {
-				end = len(source) - wl.Start
-			}
-			line := bytes.TrimSuffix(source[wl.LineStart:wl.Start+end], []byte{'\r'})
-			pendingWiki = append(pendingWiki, pendingWikiBacklink{
-				target: wl.Target,
-				hit:    Backlink{file.Relative, wl.Line, wl.Start, searchPreview(line, wl.Start-wl.LineStart), fileFingerprint()},
-			})
 		}
 		return nil
-	})
+	}
+
+	var incomplete bool
+	usedSnapshot := false
+	if daemon := PeekVaultDaemon(root); daemon != nil {
+		if snap := daemon.Snapshot(); snap != nil && snap.Ready {
+			rootHandle, openErr := os.OpenRoot(root)
+			if openErr == nil {
+				defer rootHandle.Close()
+				usedSnapshot = true
+				for _, relSlash := range snap.SortedRels {
+					wikiIdx.Add(relSlash)
+				}
+				if len(snap.SortedRels) >= maxVaultDaemonNotes {
+					incomplete = true
+				}
+				bytesLeft := int64(128 << 20)
+				for _, relSlash := range snap.SortedRels {
+					if err = ctx.Err(); err != nil {
+						break
+					}
+					relOS := filepath.FromSlash(relSlash)
+					info, statErr := rootHandle.Lstat(relOS)
+					if statErr != nil {
+						if errors.Is(statErr, os.ErrNotExist) {
+							continue
+						}
+						err = statErr
+						break
+					}
+					if !info.Mode().IsRegular() || info.Size() > MaxDocumentSize {
+						incomplete = true
+						continue
+					}
+					if info.Size() > bytesLeft {
+						incomplete = true
+						break
+					}
+					raw, readErr := readReferenceSource(rootHandle, relOS, info)
+					if readErr != nil {
+						if errors.Is(readErr, os.ErrNotExist) || errors.Is(readErr, ErrConflict) {
+							incomplete = true
+							continue
+						}
+						err = readErr
+						break
+					}
+					bytesLeft -= int64(len(raw))
+					var source []byte
+					if !bytes.HasPrefix(raw, []byte{0xff, 0xfe}) && !bytes.HasPrefix(raw, []byte{0xfe, 0xff}) && utf8.Valid(raw) {
+						if bytes.IndexByte(raw, 0) >= 0 {
+							incomplete = true
+							continue
+						}
+						source = bytes.TrimPrefix(raw, utf8BOM)
+					} else {
+						decoded, decodeErr := DecodeText(raw)
+						if decodeErr != nil {
+							incomplete = true
+							continue
+						}
+						source = []byte(decoded.Text)
+					}
+					entry := snap.Notes[relSlash]
+					fresh := entry != nil && entry.Size == info.Size() && entry.ModTimeNano == info.ModTime().UnixNano()
+					scanErr := scanFile(relSlash, raw, source, entry, fresh)
+					if errors.Is(scanErr, errReferenceLimit) {
+						incomplete = true
+						break
+					}
+					if scanErr != nil {
+						err = scanErr
+						break
+					}
+				}
+			}
+		}
+	}
+
+	if !usedSnapshot {
+		incomplete, err = ScanReferenceFiles(ctx, root, false, func(file ReferenceFile) error {
+			wikiIdx.Add(file.Relative)
+			return scanFile(file.Relative, file.Source, file.Text, nil, false)
+		})
+	}
 	if err == nil {
 		for _, cand := range pendingWiki {
 			resolved, ok := wikiIdx.Resolve(cand.hit.Relative, cand.target)

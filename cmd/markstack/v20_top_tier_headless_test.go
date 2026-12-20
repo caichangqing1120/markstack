@@ -464,6 +464,14 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	// 3D. Knowledge Graph 1-Hop Spotlight & Coupled Spring Node Dragging
 	state.openVaultGraphModal()
 	state.rebuildGlobalGraph()
+	graphDeadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(graphDeadline) {
+		state.panels.drainVaultGraph()
+		if !state.panels.vaultGraph.globalLoading && len(state.panels.vaultGraph.globalGraph.Nodes) >= 500 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	assertV05LayoutClean(t, hs, driver, state, "battle3-graph-open")
 	if len(state.panels.vaultGraph.globalGraph.Nodes) < 500 {
 		t.Fatalf("expected VaultDaemon global graph to include >500 notes without 400-note cliff, got %d", len(state.panels.vaultGraph.globalGraph.Nodes))

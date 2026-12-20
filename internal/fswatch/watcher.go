@@ -29,12 +29,14 @@ type Options struct {
 	MaxEntries   int
 }
 
+const defaultPollInterval = 5 * time.Second
+
 func (o Options) normalized() Options {
 	if o.Debounce <= 0 {
 		o.Debounce = 120 * time.Millisecond
 	}
 	if o.PollInterval <= 0 {
-		o.PollInterval = 5 * time.Second
+		o.PollInterval = defaultPollInterval
 	}
 	if o.MaxBatch <= 0 {
 		o.MaxBatch = 512
@@ -47,18 +49,19 @@ func (o Options) normalized() Options {
 
 // Watcher monitors a directory tree recursively without arbitrary small entry limits.
 type Watcher struct {
-	root       string
-	opts       Options
-	events     chan []Event
-	ready      chan struct{}
-	readyOnce  sync.Once
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
-	mu         sync.Mutex
-	closed     bool
-	backend    string
-	scanCount  atomic.Int64
-	lastScanNs atomic.Int64
+	root              string
+	opts              Options
+	events            chan []Event
+	ready             chan struct{}
+	readyOnce         sync.Once
+	cancel            context.CancelFunc
+	wg                sync.WaitGroup
+	mu                sync.Mutex
+	closed            bool
+	backend           string
+	scanCount         atomic.Int64
+	dirtyDirScanCount atomic.Int64
+	lastScanNs        atomic.Int64
 }
 
 // New starts watching root recursively. Call Close to stop background goroutines.
@@ -129,6 +132,9 @@ func (w *Watcher) Backend() string { return w.backend }
 
 // ScanCount reports the number of full-tree signature scans performed (1 after initial baseline).
 func (w *Watcher) ScanCount() int64 { return w.scanCount.Load() }
+
+// DirtyDirScanCount reports the number of single-directory partial scans triggered by kernel events.
+func (w *Watcher) DirtyDirScanCount() int64 { return w.dirtyDirScanCount.Load() }
 
 // LastScanDuration reports the duration of the most recent tree scan.
 func (w *Watcher) LastScanDuration() time.Duration { return time.Duration(w.lastScanNs.Load()) }

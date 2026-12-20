@@ -24,6 +24,7 @@ const (
 	maxVaultSectionTokenEntries  = int64(2_000_000)
 	vaultIndexBatchSize          = 256
 	vaultDirtyQueueLimit         = 1024
+	vaultDirtyDebounce           = 120 * time.Millisecond
 	vaultSnapshotPublishInterval = 250 * time.Millisecond
 	maxVaultPeekMissCache        = 64
 )
@@ -85,6 +86,7 @@ type VaultDaemon struct {
 	notes              map[string]*VaultNoteEntry // keyed by RelSlash (mutated only under mu via ensureMutableLocked)
 	notesShared        bool
 	sortedRels         []string
+	relsDirty          bool
 	docFreq            map[string]int
 	docFreqShared      bool
 	totalChunks        int
@@ -99,6 +101,7 @@ type VaultDaemon struct {
 	maxSectionTokenBytesOverride   int64
 	maxSectionTokenEntriesOverride int64
 	publishIntervalOverride        time.Duration
+	dirtyDebounceOverride          time.Duration
 
 	snap atomic.Pointer[VaultSnapshot]
 
@@ -110,6 +113,8 @@ type VaultDaemon struct {
 	fsReads           atomic.Int64
 	fsEventSeq        atomic.Uint64
 	snapshotPublishes atomic.Int64
+	docFreqClones     atomic.Int64
+	notesClones       atomic.Int64
 	notifyFn          atomic.Pointer[func()]
 	notifyMu          sync.RWMutex
 	notifyNextID      uint64
@@ -220,6 +225,16 @@ func (d *VaultDaemon) publishInterval() time.Duration {
 		return d.publishIntervalOverride
 	}
 	return vaultSnapshotPublishInterval
+}
+
+func (d *VaultDaemon) dirtyDebounce() time.Duration {
+	if d.dirtyDebounceOverride > 0 {
+		return d.dirtyDebounceOverride
+	}
+	if d.dirtyDebounceOverride < 0 {
+		return 0
+	}
+	return vaultDirtyDebounce
 }
 
 // OpenVaultIndex starts a dedicated background VaultIndex for root. Call Close to stop it.
@@ -748,6 +763,34 @@ func (d *VaultDaemon) backgroundLoop(ctx context.Context) {
 	if d.watcher != nil {
 		watchCh = d.watcher.Events()
 	}
+	var dirtyTimer *time.Timer
+	var dirtyTimerCh <-chan time.Time
+	stopDirtyTimer := func() {
+		if dirtyTimer != nil {
+			if !dirtyTimer.Stop() {
+				select {
+				case <-dirtyTimer.C:
+				default:
+				}
+			}
+			dirtyTimer = nil
+			dirtyTimerCh = nil
+		}
+	}
+	defer stopDirtyTimer()
+	scheduleDirtyDrain := func() {
+		debounce := d.dirtyDebounce()
+		if debounce <= 0 {
+			stopDirtyTimer()
+			d.drainDirty(ctx)
+			return
+		}
+		if dirtyTimer == nil {
+			dirtyTimer = time.NewTimer(debounce)
+			dirtyTimerCh = dirtyTimer.C
+		}
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -771,6 +814,9 @@ func (d *VaultDaemon) backgroundLoop(ctx context.Context) {
 				}
 			}
 		case <-d.dirtySignal:
+			scheduleDirtyDrain()
+		case <-dirtyTimerCh:
+			stopDirtyTimer()
 			d.drainDirty(ctx)
 		}
 	}
@@ -1201,21 +1247,109 @@ func entryTokenCount(entry *VaultNoteEntry) int64 {
 	return total
 }
 
-func (d *VaultDaemon) ensureMutableLocked() {
+func (d *VaultDaemon) ensureNotesMutableLocked() {
 	if d.notes == nil {
 		d.notes = make(map[string]*VaultNoteEntry)
 		d.notesShared = false
 	} else if d.notesShared {
 		d.notes = maps.Clone(d.notes)
 		d.notesShared = false
+		d.notesClones.Add(1)
 	}
+}
+
+func (d *VaultDaemon) ensureDocFreqMutableLocked() {
 	if d.docFreq == nil {
 		d.docFreq = make(map[string]int)
 		d.docFreqShared = false
 	} else if d.docFreqShared {
 		d.docFreq = maps.Clone(d.docFreq)
 		d.docFreqShared = false
+		d.docFreqClones.Add(1)
 	}
+}
+
+func noteHasDocFreqTokens(entry *VaultNoteEntry) bool {
+	if entry == nil {
+		return false
+	}
+	for _, sec := range entry.Sections {
+		if isIndexedSection(sec) && len(sec.Tokens) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func sameSectionTokenKeys(a, b map[string]int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for tok := range a {
+		if _, ok := b[tok]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func computeDocFreqDelta(old, next *VaultNoteEntry) map[string]int {
+	if old == nil && next == nil {
+		return nil
+	}
+	if old != nil && next != nil && len(old.Sections) == len(next.Sections) {
+		allSame := true
+		for i := range old.Sections {
+			aIdx := isIndexedSection(old.Sections[i])
+			bIdx := isIndexedSection(next.Sections[i])
+			if aIdx != bIdx {
+				allSame = false
+				break
+			}
+			if aIdx && !sameSectionTokenKeys(old.Sections[i].Tokens, next.Sections[i].Tokens) {
+				allSame = false
+				break
+			}
+		}
+		if allSame {
+			return nil
+		}
+	}
+	var delta map[string]int
+	if next != nil {
+		for _, sec := range next.Sections {
+			if !isIndexedSection(sec) || len(sec.Tokens) == 0 {
+				continue
+			}
+			if delta == nil {
+				delta = make(map[string]int, len(sec.Tokens))
+			}
+			for tok := range sec.Tokens {
+				delta[tok]++
+			}
+		}
+	}
+	if old != nil {
+		for _, sec := range old.Sections {
+			if !isIndexedSection(sec) || len(sec.Tokens) == 0 {
+				continue
+			}
+			if delta == nil {
+				delta = make(map[string]int, len(sec.Tokens))
+			}
+			for tok := range sec.Tokens {
+				if v := delta[tok] - 1; v == 0 {
+					delete(delta, tok)
+				} else {
+					delta[tok] = v
+				}
+			}
+		}
+	}
+	if len(delta) == 0 {
+		return nil
+	}
+	return delta
 }
 
 func (d *VaultDaemon) removeNoteLocked(rel string) bool {
@@ -1223,12 +1357,14 @@ func (d *VaultDaemon) removeNoteLocked(rel string) bool {
 	if !existed {
 		return false
 	}
-	d.ensureMutableLocked()
+	d.ensureNotesMutableLocked()
 	delete(d.notes, rel)
+	d.relsDirty = true
 	if old == nil {
 		return true
 	}
 	d.totalTextBytes = max(0, d.totalTextBytes-old.Size)
+	hasTokens := false
 	for _, sec := range old.Sections {
 		if !isIndexedSection(sec) {
 			continue
@@ -1236,11 +1372,22 @@ func (d *VaultDaemon) removeNoteLocked(rel string) bool {
 		d.totalChunks = max(0, d.totalChunks-1)
 		d.totalChunkLen = max(0, d.totalChunkLen-sec.Length)
 		d.totalSectionTokens = max(0, d.totalSectionTokens-int64(len(sec.Tokens)))
-		for tok := range sec.Tokens {
-			if c := d.docFreq[tok] - 1; c <= 0 {
-				delete(d.docFreq, tok)
-			} else {
-				d.docFreq[tok] = c
+		if len(sec.Tokens) > 0 {
+			hasTokens = true
+		}
+	}
+	if hasTokens {
+		d.ensureDocFreqMutableLocked()
+		for _, sec := range old.Sections {
+			if !isIndexedSection(sec) {
+				continue
+			}
+			for tok := range sec.Tokens {
+				if c := d.docFreq[tok] - 1; c <= 0 {
+					delete(d.docFreq, tok)
+				} else {
+					d.docFreq[tok] = c
+				}
 			}
 		}
 	}
@@ -1248,31 +1395,66 @@ func (d *VaultDaemon) removeNoteLocked(rel string) bool {
 }
 
 func (d *VaultDaemon) putNoteLocked(rel string, entry *VaultNoteEntry) {
-	if _, existed := d.notes[rel]; existed {
-		d.removeNoteLocked(rel)
-	}
-	d.ensureMutableLocked()
+	old, existed := d.notes[rel]
+	d.ensureNotesMutableLocked()
 	d.notes[rel] = entry
-	if entry == nil {
+	if !existed {
+		d.relsDirty = true
+	}
+	if existed && old != nil {
+		d.totalTextBytes = max(0, d.totalTextBytes-old.Size)
+		for _, sec := range old.Sections {
+			if !isIndexedSection(sec) {
+				continue
+			}
+			d.totalChunks = max(0, d.totalChunks-1)
+			d.totalChunkLen = max(0, d.totalChunkLen-sec.Length)
+			d.totalSectionTokens = max(0, d.totalSectionTokens-int64(len(sec.Tokens)))
+		}
+	}
+	if entry != nil {
+		d.totalTextBytes += entry.Size
+		for _, sec := range entry.Sections {
+			if !isIndexedSection(sec) {
+				continue
+			}
+			d.totalChunks++
+			d.totalChunkLen += sec.Length
+			d.totalSectionTokens += int64(len(sec.Tokens))
+		}
+	}
+	if existed {
+		delta := computeDocFreqDelta(old, entry)
+		if len(delta) > 0 {
+			d.ensureDocFreqMutableLocked()
+			for tok, diff := range delta {
+				if c := d.docFreq[tok] + diff; c <= 0 {
+					delete(d.docFreq, tok)
+				} else {
+					d.docFreq[tok] = c
+				}
+			}
+		}
 		return
 	}
-	d.totalTextBytes += entry.Size
-	for _, sec := range entry.Sections {
-		if !isIndexedSection(sec) {
-			continue
-		}
-		d.totalChunks++
-		d.totalChunkLen += sec.Length
-		d.totalSectionTokens += int64(len(sec.Tokens))
-		for tok := range sec.Tokens {
-			d.docFreq[tok]++
+	if noteHasDocFreqTokens(entry) {
+		d.ensureDocFreqMutableLocked()
+		for _, sec := range entry.Sections {
+			if !isIndexedSection(sec) {
+				continue
+			}
+			for tok := range sec.Tokens {
+				d.docFreq[tok]++
+			}
 		}
 	}
 }
 
 // publishSnapshotLocked publishes the incrementally maintained corpus state as an
 // immutable snapshot without double-cloning rels or docFreq (using copy-on-write on
-// the next mutation via ensureMutableLocked).
+// the next mutation via ensureNotesMutableLocked / ensureDocFreqMutableLocked).
+// During the initial scan (!scanReady), transitional snapshots expose Notes only
+// (DocFreq: nil, Ready: false) so docFreq is never cloned O(N^2) times mid-scan.
 func (d *VaultDaemon) publishSnapshotLocked() {
 	if d.notes == nil {
 		d.notes = make(map[string]*VaultNoteEntry)
@@ -1280,12 +1462,28 @@ func (d *VaultDaemon) publishSnapshotLocked() {
 	if d.docFreq == nil {
 		d.docFreq = make(map[string]int)
 	}
-	rels := make([]string, 0, len(d.notes))
-	for rel := range d.notes {
-		rels = append(rels, rel)
+	if !d.scanReady {
+		d.notesShared = true
+		d.snap.Store(&VaultSnapshot{
+			Notes:       d.notes,
+			SortedRels:  nil,
+			DocFreq:     nil,
+			TotalChunks: 0,
+			AvgChunkLen: 1,
+			Ready:       false,
+		})
+		d.snapshotPublishes.Add(1)
+		return
 	}
-	slices.Sort(rels)
-	d.sortedRels = rels
+	if d.relsDirty || len(d.sortedRels) != len(d.notes) || (len(d.notes) > 0 && d.sortedRels == nil) {
+		rels := make([]string, 0, len(d.notes))
+		for rel := range d.notes {
+			rels = append(rels, rel)
+		}
+		slices.Sort(rels)
+		d.sortedRels = rels
+		d.relsDirty = false
+	}
 	if d.totalChunks > 0 {
 		d.avgChunkLen = float64(d.totalChunkLen) / float64(d.totalChunks)
 	} else {
@@ -1295,11 +1493,11 @@ func (d *VaultDaemon) publishSnapshotLocked() {
 	d.docFreqShared = true
 	d.snap.Store(&VaultSnapshot{
 		Notes:       d.notes,
-		SortedRels:  rels,
+		SortedRels:  d.sortedRels,
 		DocFreq:     d.docFreq,
 		TotalChunks: d.totalChunks,
 		AvgChunkLen: d.avgChunkLen,
-		Ready:       d.scanReady,
+		Ready:       true,
 	})
 	d.snapshotPublishes.Add(1)
 }
@@ -1332,6 +1530,7 @@ func (d *VaultDaemon) rebuildCorpusStatsLocked() {
 	}
 	slices.Sort(rels)
 	d.sortedRels = rels
+	d.relsDirty = false
 	d.docFreq = df
 	d.totalChunks = totalChunks
 	d.totalChunkLen = totalLen

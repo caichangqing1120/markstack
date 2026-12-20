@@ -1,144 +1,26 @@
 package main
 
 import (
-	"encoding/json"
-	"fmt"
-	"hash/fnv"
-	"io"
 	"math"
-	"os"
-	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/themepack"
 )
 
 var themeDirectoryID = controlTree.ID(page, "theme-directory")
 
 // CustomThemePalette defines light or dark hex colors inside .markstack/themes/<slug>.json.
-type CustomThemePalette struct {
-	Paper    string `json:"paper"`
-	Ink      string `json:"ink"`
-	Muted    string `json:"muted"`
-	Accent   string `json:"accent"`
-	Quote    string `json:"quote,omitempty"`
-	QuoteBar string `json:"quoteBar,omitempty"`
-	Table    string `json:"table,omitempty"`
-	Stripe   string `json:"stripe,omitempty"`
-	Border   string `json:"border,omitempty"`
-	Code     string `json:"code,omitempty"`
-}
+type CustomThemePalette = themepack.Palette
 
 // CustomThemePack represents a user-defined theme pack in .markstack/themes/<slug>.json.
-type CustomThemePack struct {
-	Key   string             `json:"-"` // "custom:<slug>"
-	Slug  string             `json:"-"`
-	Name  string             `json:"name"`
-	Light CustomThemePalette `json:"light"`
-	Dark  CustomThemePalette `json:"dark"`
-}
-
-const (
-	maxCustomThemeBytes = 128 << 10
-	maxCustomThemeCount = 32
-)
+type CustomThemePack = themepack.Pack
 
 func loadWorkspaceCustomThemes(root string) []CustomThemePack {
-	if info, err := os.Lstat(filepath.Join(root, ".markstack")); err != nil || !info.IsDir() {
-		return nil
-	}
-	return loadCustomThemeDirectory(root, filepath.Join(".markstack", "themes"))
-}
-
-func loadCustomThemeDirectory(root, themesRel string) []CustomThemePack {
-	root = strings.TrimSpace(root)
-	if root == "" {
-		return nil
-	}
-	rootHandle, err := os.OpenRoot(root)
-	if err != nil {
-		return nil
-	}
-	defer rootHandle.Close()
-
-	dirInfo, err := rootHandle.Lstat(themesRel)
-	if err != nil || !dirInfo.IsDir() {
-		return nil
-	}
-	dirFile, err := rootHandle.Open(themesRel)
-	if err != nil {
-		return nil
-	}
-	entries, readDirErr := dirFile.ReadDir(-1)
-	_ = dirFile.Close()
-	if readDirErr != nil {
-		return nil
-	}
-	slices.SortFunc(entries, func(a, b os.DirEntry) int {
-		return strings.Compare(a.Name(), b.Name())
-	})
-
-	seenSlug := make(map[string]bool)
-	var out []CustomThemePack
-	for _, entry := range entries {
-		if len(out) >= maxCustomThemeCount {
-			break
-		}
-		name := entry.Name()
-		if entry.IsDir() || strings.HasPrefix(name, ".") || !strings.EqualFold(filepath.Ext(name), ".json") {
-			continue
-		}
-		slug := sanitizeThemeSlug(strings.TrimSuffix(name, filepath.Ext(name)))
-		if slug == "" || seenSlug[slug] {
-			continue
-		}
-		relPath := filepath.Join(themesRel, name)
-		info, statErr := rootHandle.Lstat(relPath)
-		if statErr != nil || !info.Mode().IsRegular() || info.Size() > maxCustomThemeBytes {
-			continue
-		}
-		f, openErr := rootHandle.Open(relPath)
-		if openErr != nil {
-			continue
-		}
-		raw, readErr := io.ReadAll(io.LimitReader(f, maxCustomThemeBytes+1))
-		_ = f.Close()
-		if readErr != nil || len(raw) > maxCustomThemeBytes {
-			continue
-		}
-		var pack CustomThemePack
-		if json.Unmarshal(raw, &pack) != nil {
-			continue
-		}
-		if strings.TrimSpace(pack.Name) == "" {
-			pack.Name = slug
-		}
-		pack.Slug = slug
-		pack.Key = "custom:" + slug
-		seenSlug[slug] = true
-		out = append(out, pack)
-	}
-	slices.SortFunc(out, func(a, b CustomThemePack) int {
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-	})
-	return out
-}
-
-func sanitizeThemeSlug(s string) string {
-	var b strings.Builder
-	for _, r := range strings.TrimSpace(s) {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
-			b.WriteRune(r)
-		}
-	}
-	out := b.String()
-	if len(out) > 64 {
-		out = out[:64]
-	}
-	return out
+	return themepack.LoadWorkspace(root)
 }
 
 func parseHexUIColor(hex string, fallback ui.Color) ui.Color {
@@ -188,83 +70,24 @@ func ensureWCAGContrast(fg, bg, fallback ui.Color, minRatio float64) ui.Color {
 	return target
 }
 
-func customThemesDirStamp(root string) (exists bool, mtimeNano int64) {
-	if root == "" {
-		return false, 0
-	}
-	dotInfo, err := os.Lstat(filepath.Join(root, ".markstack"))
-	if err != nil || !dotInfo.IsDir() {
-		return false, 0
-	}
-	return customThemeDirectoryStamp(filepath.Join(root, ".markstack", "themes"))
-}
-
-func customThemeDirectoryStamp(directory string) (exists bool, stamp int64) {
-	info, err := os.Lstat(directory)
-	if err != nil || !info.IsDir() {
-		return false, 0
-	}
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return true, info.ModTime().UnixNano()
-	}
-	hash := fnv.New64a()
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), ".") || !strings.EqualFold(filepath.Ext(entry.Name()), ".json") {
-			continue
-		}
-		if file, err := entry.Info(); err == nil {
-			fmt.Fprintf(hash, "%s\x00%d\x00%d\x00%d\n", entry.Name(), file.Size(), file.ModTime().UnixNano(), file.Mode())
-		}
-	}
-	return true, int64(hash.Sum64())
-}
-
 func (state *model) workspaceCustomThemes() []CustomThemePack {
-	root := strings.TrimSpace(state.session.Root)
 	globalRoot := ""
 	if state.settingsStore != nil {
 		globalRoot, _ = state.settingsStore.Directory()
 	}
-	exists, mtime := customThemesDirStamp(root)
-	globalExists, globalStamp := false, int64(0)
-	if globalRoot != "" {
-		globalExists, globalStamp = customThemeDirectoryStamp(filepath.Join(globalRoot, "themes"))
+	prev := themepack.CacheState{
+		RootKey:   state.chrome.customThemesRoot,
+		DirExists: state.chrome.customThemesDirExists,
+		Stamp:     state.chrome.customThemesMtimeNano,
+		Loaded:    state.chrome.customThemesLoaded,
+		Packs:     state.chrome.customThemesCache,
 	}
-	stamp := int64(uint64(mtime) ^ (uint64(globalStamp)<<1 | uint64(globalStamp)>>63))
-	key := root + "\x00" + globalRoot
-	if state.chrome.customThemesLoaded &&
-		state.chrome.customThemesRoot == key &&
-		state.chrome.customThemesDirExists == (exists || globalExists) &&
-		state.chrome.customThemesMtimeNano == stamp {
-		return state.chrome.customThemesCache
-	}
-	bySlug := make(map[string]CustomThemePack)
-	if globalExists {
-		for _, pack := range loadCustomThemeDirectory(globalRoot, "themes") {
-			bySlug[pack.Slug] = pack
-		}
-	}
-	if exists {
-		for _, pack := range loadWorkspaceCustomThemes(root) {
-			bySlug[pack.Slug] = pack
-		}
-	}
-	packs := make([]CustomThemePack, 0, len(bySlug))
-	for _, pack := range bySlug {
-		packs = append(packs, pack)
-	}
-	slices.SortFunc(packs, func(first, second CustomThemePack) int {
-		if order := strings.Compare(strings.ToLower(first.Name), strings.ToLower(second.Name)); order != 0 {
-			return order
-		}
-		return strings.Compare(first.Slug, second.Slug)
-	})
-	state.chrome.customThemesRoot = key
-	state.chrome.customThemesDirExists = exists || globalExists
-	state.chrome.customThemesMtimeNano = stamp
-	state.chrome.customThemesLoaded = true
-	state.chrome.customThemesCache = packs
+	next, packs := themepack.Resolve(prev, state.session.Root, globalRoot)
+	state.chrome.customThemesRoot = next.RootKey
+	state.chrome.customThemesDirExists = next.DirExists
+	state.chrome.customThemesMtimeNano = next.Stamp
+	state.chrome.customThemesLoaded = next.Loaded
+	state.chrome.customThemesCache = next.Packs
 	return packs
 }
 
@@ -275,22 +98,10 @@ func (state *model) openThemeDirectory() {
 	}
 	directory, err := state.settingsStore.Directory()
 	if err == nil {
-		root, openErr := os.OpenRoot(directory)
-		if openErr != nil {
-			err = openErr
-		} else {
-			err = root.Mkdir("themes", 0700)
-			if os.IsExist(err) {
-				info, statErr := root.Lstat("themes")
-				err = statErr
-				if err == nil && !info.IsDir() {
-					err = fmt.Errorf("theme path is not a directory")
-				}
-			}
-			_ = root.Close()
-		}
+		var themesDir string
+		themesDir, err = themepack.EnsureUserThemeDir(directory)
 		if err == nil {
-			err = app.RevealPath(filepath.Join(directory, "themes"))
+			err = app.RevealPath(themesDir)
 		}
 	}
 	state.settings.feedback = ""
@@ -303,12 +114,7 @@ func findWorkspaceCustomTheme(state *model, themeKey string) (CustomThemePack, b
 	if state == nil || !strings.HasPrefix(themeKey, "custom:") {
 		return CustomThemePack{}, false
 	}
-	for _, pack := range state.workspaceCustomThemes() {
-		if pack.Key == themeKey {
-			return pack, true
-		}
-	}
-	return CustomThemePack{}, false
+	return themepack.Find(state.workspaceCustomThemes(), themeKey)
 }
 
 func applyCustomWorkbenchPaletteForPack(pack CustomThemePack, dark bool, base colors) colors {
@@ -364,19 +170,7 @@ func applyCustomWorkbenchPaletteForPack(pack CustomThemePack, dark bool, base co
 	return out
 }
 
-func applyCustomWorkbenchPalette(state *model, themeKey string, dark bool, base colors) (colors, bool) {
-	pack, ok := findWorkspaceCustomTheme(state, themeKey)
-	if !ok {
-		return base, false
-	}
-	return applyCustomWorkbenchPaletteForPack(pack, dark, base), true
-}
-
-func applyCustomThemeAppearance(state *model, themeKey string, dark bool, base markdownAppearance) (markdownAppearance, bool) {
-	pack, ok := findWorkspaceCustomTheme(state, themeKey)
-	if !ok {
-		return base, false
-	}
+func applyCustomThemeAppearanceForPack(pack CustomThemePack, dark bool, base markdownAppearance) markdownAppearance {
 	pal := pack.Light
 	if dark && (pack.Dark.Paper != "" || pack.Dark.Ink != "") {
 		pal = pack.Dark
@@ -403,5 +197,21 @@ func applyCustomThemeAppearance(state *model, themeKey string, dark bool, base m
 	// Guarantee WCAG >= 4.5:1 text contrast on custom block surfaces
 	out.palette.muted = ensureWCAGContrast(out.palette.muted, out.quoteFill, out.palette.inkSecondary, 4.5)
 	out.link = ensureWCAGContrast(out.link, out.palette.background, out.palette.ink, 4.5)
-	return out, true
+	return out
+}
+
+func applyCustomWorkbenchPalette(state *model, themeKey string, dark bool, base colors) (colors, bool) {
+	pack, ok := findWorkspaceCustomTheme(state, themeKey)
+	if !ok {
+		return base, false
+	}
+	return applyCustomWorkbenchPaletteForPack(pack, dark, base), true
+}
+
+func applyCustomThemeAppearance(state *model, themeKey string, dark bool, base markdownAppearance) (markdownAppearance, bool) {
+	pack, ok := findWorkspaceCustomTheme(state, themeKey)
+	if !ok {
+		return base, false
+	}
+	return applyCustomThemeAppearanceForPack(pack, dark, base), true
 }

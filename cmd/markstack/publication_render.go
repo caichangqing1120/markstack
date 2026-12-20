@@ -38,6 +38,9 @@ type publicationRequest struct {
 	title, original, source string
 	offset                  int
 	rich                    bool
+	manuscript              bool
+	manuscriptRoot          string
+	manuscriptChapters      []workspace.BinderChapter
 	options                 publicationSettings
 	prefs                   session.Preferences
 	html                    exporthtml.Options
@@ -108,6 +111,9 @@ func newPublicationRequest(s *model, opts publicationSettings, selection bool) (
 }
 
 func (r publicationRequest) matches(s *model) bool {
+	if r.manuscript {
+		return r.manuscriptRoot != "" && s.session.Root == r.manuscriptRoot
+	}
 	d := s.session.Current()
 	return d != nil && d == r.identity.document && d.Editor == r.identity.editor && d.Path == r.identity.path &&
 		s.session.Root == r.access.root && d.SavedRevision().Same(r.revision) && !s.documentComposing(d) && !s.hasCardDraftFor(d) && d.Editor.CommittedString() == r.original
@@ -117,7 +123,8 @@ func (r publicationRequest) matches(s *model) bool {
 // needs a new proof. Switching single/dual/continuous view is display-only.
 func (r publicationRequest) sameLayout(other publicationRequest) bool {
 	r.options.Mode = other.options.Mode
-	if r.source != other.source || r.offset != other.offset || r.title != other.title || r.rich != other.rich || r.options != other.options ||
+	if r.source != other.source || r.offset != other.offset || r.title != other.title || r.rich != other.rich ||
+		r.manuscript != other.manuscript || r.manuscriptRoot != other.manuscriptRoot || r.options != other.options ||
 		!reflect.DeepEqual(r.html, other.html) ||
 		!reflect.DeepEqual(r.profile, other.profile) || !reflect.DeepEqual(r.prefs, other.prefs) {
 		return false
@@ -187,7 +194,7 @@ func (r publicationRequest) check(ctx context.Context, quick bool) ([]publicatio
 
 func (r publicationRequest) projectedSource(out *publicationResult) []byte {
 	raw := []byte(r.source)
-	if r.rich || r.access.root == "" {
+	if r.rich || r.manuscript || r.access.root == "" {
 		return raw
 	}
 	root, rel := workspace.DocumentReferenceRoot(r.access.root, r.access.path)

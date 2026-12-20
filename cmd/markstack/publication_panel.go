@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -81,7 +82,7 @@ func openPublication(s *model) {
 	if p.open {
 		return
 	}
-	resume := p.returning && p.request.identity.document == d
+	resume := p.returning && !p.request.manuscript && p.request.identity.document == d
 	if !resume {
 		p.options = loadPublicationSettings(s, d)
 		p.receipt = nil
@@ -136,8 +137,83 @@ func (p *publicationPanel) start(s *model, r publicationRequest) {
 	})
 }
 
+func (p *publicationPanel) buildManuscriptRequest(s *model, root, bookTitle string, chapters []workspace.BinderChapter, opts publicationSettings) (publicationRequest, error) {
+	if strings.TrimSpace(root) == "" || !opts.valid() {
+		return publicationRequest{}, os.ErrInvalid
+	}
+	openBuffers := s.panels.manuscriptBinder.collectOpenBuffers(s)
+	compiled, err := workspace.CompileManuscriptWithOptions(root, chapters, workspace.CompileManuscriptOptions{
+		BookTitle:   bookTitle,
+		Preset:      opts.Preset,
+		OpenBuffers: openBuffers,
+	})
+	if err != nil {
+		return publicationRequest{}, err
+	}
+	anchor := filepath.Join(root, "_binder_anchor.md")
+	src := string(compiled)
+	r := publicationRequest{
+		access: assetAccess{
+			root:  root,
+			path:  anchor,
+			saved: anchor,
+			roots: append([]string(nil), s.imageHost.cfg.Local.AuthorizedRoots...),
+		},
+		title:              bookTitle,
+		original:           src,
+		source:             src,
+		offset:             -1,
+		manuscript:         true,
+		manuscriptRoot:     root,
+		manuscriptChapters: slices.Clone(chapters),
+		options:            opts,
+		prefs:              s.preferences,
+		html:               htmlOutputOptions(s),
+		profile:            opts.template(s.preferences.ExportTemplates),
+		locale:             s.effectiveLocale(),
+	}
+	if !opts.channel() && s.preferences.ExportCachedRemoteImages && strings.Contains(r.source, "://") {
+		owner := ensureRemoteImages(s)
+		if owner.err != nil {
+			return publicationRequest{}, owner.err
+		}
+		r.cached = owner.cache.ReadCached
+	}
+	return r, nil
+}
+
+func (p *publicationPanel) openManuscript(s *model, root, bookTitle string, chapters []workspace.BinderChapter) error {
+	opts := defaultPublicationSettings(s.preferences)
+	req, err := p.buildManuscriptRequest(s, root, bookTitle, chapters, opts)
+	if err != nil {
+		return err
+	}
+	s.closeManuscriptBinderModal()
+	s.chrome.fileMenuOpen = false
+	s.chrome.clearFileSubmenu()
+	p.stop()
+	p.options = opts
+	p.receipt = nil
+	p.selection = false
+	p.returning = false
+	p.page, p.scroll, p.issueScroll = 0, 0, 0
+	p.open = true
+	p.start(s, req)
+	s.focusRequest = publicationClose
+	s.invalidator.Invalidate()
+	return nil
+}
+
 func (p *publicationPanel) refresh(s *model) {
-	req, err := newPublicationRequest(s, p.options, p.selection)
+	var (
+		req publicationRequest
+		err error
+	)
+	if p.request.manuscript {
+		req, err = p.buildManuscriptRequest(s, p.request.manuscriptRoot, p.request.title, p.request.manuscriptChapters, p.options)
+	} else {
+		req, err = newPublicationRequest(s, p.options, p.selection)
+	}
 	if err != nil {
 		p.stop()
 		p.err = err
@@ -149,7 +225,9 @@ func (p *publicationPanel) refresh(s *model) {
 
 func (p *publicationPanel) close(s *model, back bool) {
 	p.stop()
-	if p.request.identity.document != nil && p.request.identity.document == s.session.Current() {
+	if p.request.manuscript {
+		back = false
+	} else if p.request.identity.document != nil && p.request.identity.document == s.session.Current() {
 		if err := savePublicationSettings(s, p.request.identity.document, p.options); err != nil {
 			s.message = err.Error()
 		}
@@ -173,7 +251,7 @@ func (p *publicationPanel) drain(s *model) {
 	if !p.open {
 		return
 	}
-	if p.request.identity.document != s.session.Current() {
+	if !p.request.manuscript && p.request.identity.document != s.session.Current() {
 		p.close(s, false)
 		return
 	}
@@ -308,7 +386,7 @@ func (p *publicationPanel) upload(s *model) {
 
 func (p *publicationPanel) jump(s *model, at int) {
 	r := p.request
-	if !r.matches(s) || r.offset < 0 || at < 0 || at > len(r.source) || r.rich {
+	if r.manuscript || !r.matches(s) || r.offset < 0 || at < 0 || at > len(r.source) || r.rich {
 		return
 	}
 	offset := at + r.offset
@@ -321,7 +399,7 @@ func (p *publicationPanel) jump(s *model, at int) {
 
 func (p *publicationPanel) fix(s *model, issue publication.Issue) {
 	r := p.request
-	if issue.Replacement == "" || r.offset < 0 || p.verify(s) != nil || s.mode == readMode || r.rich {
+	if r.manuscript || issue.Replacement == "" || r.offset < 0 || p.verify(s) != nil || s.mode == readMode || r.rich {
 		return
 	}
 	start, end := r.offset+issue.Start, r.offset+issue.End

@@ -43,7 +43,9 @@ func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui
 				// Keep the existing checkbox action over the textual [ ] slot.
 				a := v.layout.technicalCaret(canvas, v.projection.viewAt(state.rich.block.TaskStart), false)
 				b := v.layout.technicalCaret(canvas, v.projection.viewAt(state.rich.block.TaskStart+3), true)
+				canvas.PushLayer(layerCardAction)
 				canvas.HitWithOptions(taskChecks.At(task.index), ui.Rect{X: a.X, Y: a.Y, Width: max(12, b.X-a.X), Height: a.Height}, task.label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: task.checked})
+				canvas.PopLayer()
 				continue
 			}
 			if state.rich.revealState.active != nil && state.rich.revealState.active.prefix {

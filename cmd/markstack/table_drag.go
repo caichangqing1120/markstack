@@ -43,7 +43,7 @@ func paintTableReorder(s *model, c *gfx.Canvas, pal colors, clip, box ui.Rect, r
 		return
 	}
 	paint := func(id gfx.ID, r ui.Rect, label, hint string) {
-		if r.X < clip.X || r.Y < clip.Y || r.Right() > clip.Right() || r.Bottom() > clip.Bottom() {
+		if r.X < clip.X+4 || r.Y < clip.Y || r.Right() > clip.Right()-4 || r.Bottom() > clip.Bottom() {
 			return
 		}
 		cursor := gfx.PointerCursorHand
@@ -70,8 +70,8 @@ func paintTableReorder(s *model, c *gfx.Canvas, pal colors, clip, box ui.Rect, r
 	if t.row > 0 && len(layout.rows) > 2 {
 		r := ui.Rect{X: box.X - 26, Y: rowTop + 2, Width: 22, Height: min(22, layout.rows[t.row]-16)}
 		if menuOnLeft {
-			r.X = box.X - 2
-			r.Width = 14
+			r.X = box.X
+			r.Width = 12
 		}
 		if r.Height >= 14 {
 			paint(tableRowGripID, r, s.local("移动行", "Move row"), s.local("拖动行或按上下键移动", "Drag row or use Up and Down"))
@@ -80,8 +80,9 @@ func paintTableReorder(s *model, c *gfx.Canvas, pal colors, clip, box ui.Rect, r
 	if len(layout.columns) > 1 {
 		col := ui.Rect{X: right - layout.columns[t.column]/2 - 15, Y: box.Y - 26, Width: 30, Height: 22}
 		if columnOnRow {
-			col.Y = rowTop - 7
-			col.Height = 14
+			// Each cell has 6 px of vertical padding on the shared divider.
+			col.Y = rowTop - 6
+			col.Height = 12
 		}
 		paint(tableColumnGripID, col, s.local("移动列", "Move column"), s.local("拖动列或按左右键移动", "Drag column or use Left and Right"))
 	}

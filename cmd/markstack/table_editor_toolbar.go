@@ -28,9 +28,16 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 	if !state.table.moreOpen && !focusedControl && canvas.Focused() != tableInputID {
 		return
 	}
+	// Divider actions sit above the cell hit areas, inside the text padding.
+	canvas.PushLayer(layerCardAction)
+	defer canvas.PopLayer()
 	table := &state.table
 	layout := state.preview.blocks[table.renderedIndex].table
-	const size = float32(24)
+	// Leave 4 px in each 30 px gutter for the adjacent pane resize handle.
+	const size, moreWidth = float32(24), float32(26)
+	rowGap := max(0, min(3, tableBounds.X-clip.X-4-size))
+	leftGap := max(0, min(3, tableBounds.X-clip.X-4-moreWidth))
+	rightGap := max(0, min(3, clip.Right()-tableBounds.Right()-4-moreWidth))
 	rowTop := tableBounds.Y
 	for _, height := range layout.rows[:min(table.row, len(layout.rows))] {
 		rowTop += height
@@ -40,11 +47,11 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 	for _, width := range layout.columns[:min(table.column+1, len(layout.columns))] {
 		columnRight += width
 	}
-	rowControl := ui.Rect{X: tableBounds.X - size - 3, Y: rowBottom - size/2, Width: size, Height: size}
+	rowControl := ui.Rect{X: tableBounds.X - size - rowGap, Y: rowBottom - size/2, Width: size, Height: size}
 	columnControl := ui.Rect{X: columnRight - size/2, Y: tableBounds.Y - size - 3, Width: size, Height: size}
-	moreControl := ui.Rect{X: tableBounds.X + tableBounds.Width + 3, Y: max(clip.Y+2, min(rowTop+2, clip.Y+clip.Height-size-2)), Width: 26, Height: size}
+	moreControl := ui.Rect{X: tableBounds.Right() + rightGap, Y: max(clip.Y+2, min(rowTop+2, clip.Y+clip.Height-size-2)), Width: moreWidth, Height: size}
 	inside := func(bounds ui.Rect) bool {
-		return bounds.X >= clip.X+1 && bounds.X+bounds.Width <= clip.X+clip.Width-1 && bounds.Y >= clip.Y+1 && bounds.Y+bounds.Height <= clip.Y+clip.Height-1
+		return bounds.X >= clip.X+4 && bounds.Right() <= clip.Right()-4 && bounds.Y >= clip.Y+1 && bounds.Y+bounds.Height <= clip.Y+clip.Height-1
 	}
 	columnOnRow := !inside(columnControl)
 	if table.renderedIndex > 0 {
@@ -73,7 +80,7 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 		paintTableEdgeButton(state, canvas, palette, id, markdownedit.ColumnRight, columnControl)
 	}
 	if layout.width > tableBounds.Width || !inside(moreControl) || columnOnRow && table.columnPlusVisible && columnControl.X < moreControl.X+moreControl.Width && columnControl.X+columnControl.Width > moreControl.X && columnControl.Y < moreControl.Y+moreControl.Height && columnControl.Y+columnControl.Height > moreControl.Y {
-		moreControl.X = tableBounds.X - moreControl.Width - 3
+		moreControl.X = tableBounds.X - moreControl.Width - leftGap
 	}
 	if inside(moreControl) {
 		iconInk := palette.inkSecondary
@@ -95,7 +102,7 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 	overlaps := func(a, b ui.Rect) bool {
 		return a.X < b.X+b.Width && a.X+a.Width > b.X && a.Y < b.Y+b.Height && a.Y+a.Height > b.Y
 	}
-	aiControl := ui.Rect{X: moreControl.X, Y: moreControl.Y + moreControl.Height + 3, Width: 26, Height: size}
+	aiControl := ui.Rect{X: moreControl.X, Y: moreControl.Y + moreControl.Height + 3, Width: moreWidth, Height: size}
 	if !inside(aiControl) {
 		aiControl.Y = moreControl.Y - size - 3
 	}
@@ -122,7 +129,7 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 	if !table.moreOpen {
 		paintTableReorder(state, canvas, palette, clip, tableBounds, rowTop, columnRight, columnOnRow, moreControl.X < tableBounds.X)
 		for _, top := range []float32{moreControl.Bottom() + size + 6, moreControl.Y - size - 3, moreControl.Y - 2*size - 6} {
-			button := ui.Rect{X: moreControl.X, Y: top, Width: 26, Height: size}
+			button := ui.Rect{X: moreControl.X, Y: top, Width: moreWidth, Height: size}
 			if inside(button) && !overlaps(button, aiControl) && !overlaps(button, rowControl) && !overlaps(button, columnControl) {
 				paintCopyIcon(canvas, palette, tableCopyID, state.local("复制表格（TSV）", "Copy table as TSV"), button, wasCopied(state, canvas, tableCopyID, table.renderedIndex))
 				break

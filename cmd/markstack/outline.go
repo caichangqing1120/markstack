@@ -483,9 +483,9 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 	canvas.Label(ellipsizeWeight(canvas, entry.Title, labelBounds.Width, fontSize, weight), labelBounds, gfx.TextStyle{Size: fontSize, Weight: weight, Color: ink})
 	hit := row
 	if foldable {
-		hit.X, hit.Width = left-2, max(0, row.X+row.Width-left+2)
+		hit.X = left - 2
 	}
-	hit.Width = max(0, labelRight-hit.X+2)
+	hit.Width = max(0, labelRight-hit.X)
 	options := gfx.HitOptions{Role: gfx.RoleButton, Selected: active}
 	if canReorder {
 		options.Hint = state.local("按住标题或按空格预览，回车跳转", "Hold the heading or press Space to preview, Enter to jump")

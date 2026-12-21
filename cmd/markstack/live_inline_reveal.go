@@ -138,8 +138,11 @@ func (c activeSurfaceController) enterLiveSpan(span markdownedit.InlineSpan, raw
 	rawSpan := rich.source[span.Span.Start:span.Span.End]
 	prefix, suffix := rich.block.Visible[:vStart], rich.block.Visible[vEnd:]
 	view := prefix + rawSpan + suffix
+	// inlineContext locates the block inside the local marker fragment, while
+	// commit validation indexes the full-document snapshot; keep the source
+	// block index so drafts commit correctly in multi-block documents.
 	draft := &liveSpanDraft{
-		docID: current.ID, baseSource: rich.source, blockIndex: blockIndex,
+		docID: current.ID, baseSource: rich.source, blockIndex: rich.sourceIndex,
 		blockStart: rich.block.Start, blockEnd: rich.block.End, blockKind: rich.block.Kind,
 		span: span, viewPrefix: len(prefix), viewSuffix: len(suffix), rawOriginal: rawSpan,
 		caretVisible: byteOffsetOfRune(rich.block.Visible, rich.input.Caret()),

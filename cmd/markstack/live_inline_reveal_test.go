@@ -177,6 +177,43 @@ func TestH89LiveInlineMathEditing(t *testing.T) {
 	}
 }
 
+func TestH89LiveInlineMathCommitAfterPrecedingBlocks(t *testing.T) {
+	const source = "# 标题\n\n质能方程 $E=mc^2$ 与后续\n\n尾段\n"
+	state, driver := testDriver(t)
+	state.session.Current().ResetCleanContent("live.md", source)
+	state.mode = renderedMode
+	if err := driver.Resize(1000, 720); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, renderedRows.At(1))
+	if !state.rich.active {
+		t.Fatal("paragraph after heading did not activate")
+	}
+	if err := driver.SelectText(6, 6); err != nil {
+		t.Fatal(err)
+	}
+	if state.rich.revealState.live == nil {
+		t.Fatal("moving caret into math did not enter live draft")
+	}
+	if err := driver.SelectText(5, 13); err != nil {
+		t.Fatal(err)
+	}
+	const edited = "$E=mc^3$"
+	if err := driver.Type(edited); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	want := "# 标题\n\n质能方程 " + edited + " 与后续\n\n尾段\n"
+	if got := state.session.Current().Text(); got != want {
+		t.Fatalf("committed source = %q want %q", got, want)
+	}
+	if state.rich.revealState.live != nil {
+		t.Fatal("live draft stayed active after Enter")
+	}
+}
+
 func TestH89LiveInlineMathClickEntersDraft(t *testing.T) {
 	state, driver := liveTestDriver(t, "a $x+y$ z\n")
 	if err := driver.SelectText(0, 0); err != nil {

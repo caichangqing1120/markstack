@@ -7,6 +7,18 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/session"
+)
+
+// liveSpanEditRange and liveSpanFitsSavedSize wrap the document guards for
+// tests that exercise the forced-commit failure paths.
+var (
+	liveSpanEditRange = func(document *session.Document, start, end int, raw string) error {
+		return document.EditRange(start, end, raw)
+	}
+	liveSpanFitsSavedSize = func(document *session.Document, size int) bool {
+		return document.FitsSavedSize(size)
+	}
 )
 
 func (c activeSurfaceController) commitLiveSpan(force bool) bool {
@@ -26,10 +38,6 @@ func (c activeSurfaceController) commitLiveSpan(force bool) bool {
 	}
 	value := rich.input.String()
 	if !c.liveDraftRegionIntact(draft, value) {
-		if force {
-			c.exitLiveSpan(true)
-			return true
-		}
 		c.liveWarn(draft, "语法未闭合，保持原位编辑（Esc 还原）", "Unclosed syntax; keep editing in place (Esc to revert)")
 		return false
 	}
@@ -46,27 +54,18 @@ func (c activeSurfaceController) commitLiveSpan(force bool) bool {
 	candidate := draft.baseSource[:draft.span.Span.Start] + raw + draft.baseSource[draft.span.Span.End:]
 	nextSnapshot, safe := liveCandidateSnapshot(rich, draft, raw, candidate, requireKind)
 	if !safe {
-		if force {
-			c.exitLiveSpan(true)
-			return true
-		}
 		c.liveWarn(draft, "编辑超出当前块范围，已保持原位编辑", "Edit would escape the current block; keep editing in place")
 		return false
 	}
-	if !current.FitsSavedSize(len(candidate)) {
+	// A failed forced commit keeps the draft, its editor focus, and the live
+	// span in place so callers can block surface switches instead of losing
+	// the typed text.
+	if !liveSpanFitsSavedSize(current, len(candidate)) {
 		s.message = s.local("内容超过文档大小限制，原文未改", "Content exceeds the document size limit; the source is unchanged")
-		if force {
-			c.exitLiveSpan(true)
-			return true
-		}
 		return false
 	}
-	if err := current.EditRange(draft.span.Span.Start, draft.span.Span.End, raw); err != nil {
+	if err := liveSpanEditRange(current, draft.span.Span.Start, draft.span.Span.End, raw); err != nil {
 		s.message = err.Error()
-		if force {
-			c.exitLiveSpan(true)
-			return true
-		}
 		return false
 	}
 	c.finishLiveCommit(draft, raw, nextSnapshot)

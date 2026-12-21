@@ -303,26 +303,26 @@ func (state *model) requestUpdateInstall() {
 	})
 }
 
+func (panel *updatePanel) setPrompt(visible bool) {
+	panel.controller.SetPrompt(visible)
+	panel.prompt = visible
+}
+
 func (panel *updatePanel) dismissUpdatePrompt() {
-	panel.bindController()
-	panel.prompt = false
+	panel.setPrompt(false)
 	panel.notesRect = ui.Rect{}
-	panel.controller.SetPrompt(false)
 }
 
 func (panel *updatePanel) confirmAutomatic(requestInstall func()) {
 	if !panel.prompt || panel.prepared == nil || panel.busy() {
 		return
 	}
-	panel.bindController()
-	panel.prompt = false
-	panel.controller.SetPrompt(false)
+	panel.setPrompt(false)
 	panel.autoInstall = true
 	requestInstall()
 	if !panel.quitPending && !panel.installing {
 		panel.autoInstall = false
-		panel.prompt = true
-		panel.controller.SetPrompt(true)
+		panel.setPrompt(true)
 	}
 }
 

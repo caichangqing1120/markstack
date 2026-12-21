@@ -1836,6 +1836,7 @@
   "ui.sort.column.descending.4bb66c75cd": "按目前列降序排序",
   "ui.source": "原始碼",
   "ui.source.56e770b6d5": "原始碼",
+  "ui.source.changed.inline.draft.kept": "原文已變更，保留行內草稿（按 Esc 放棄）",
   "ui.source.changed.repeat.the.move": "原文已變化，請重新移動",
   "ui.source.code.roadmap.contributions": "原始碼、路線圖與貢獻指南",
   "ui.source.mode": "源碼模式",

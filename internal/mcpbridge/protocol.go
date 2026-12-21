@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"markstack/internal/editproposal"
 	"markstack/internal/editing"
+	"markstack/internal/editproposal"
 	"markstack/internal/mcpserver"
 	"markstack/internal/workspace"
 )

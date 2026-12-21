@@ -124,7 +124,7 @@ func TestM6DriverUpdateChannelSwitchClearsPendingPackage(t *testing.T) {
 	state.updates.offer = &updater.Offer{Version: "0.2.0"}
 	state.updates.prepared = &updater.Prepared{}
 	state.updates.phase = updateReady
-	state.updates.prompt = true
+	state.updates.setPrompt(true)
 	next := state.preferences
 	next.UpdateChannel = "beta"
 	if err := state.applyPreferences(next); err != nil {
@@ -463,7 +463,7 @@ func TestM6DriverAutomaticInstallWaitsForSavedDocuments(t *testing.T) {
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.updates.prompt {
 		t.Fatalf("Escape did not defer the update: %v", err)
 	}
-	state.updates.prompt = true
+	state.updates.setPrompt(true)
 	state.invalidator.Invalidate()
 	if err := driver.Advance(time.Millisecond); err != nil {
 		t.Fatal(err)
@@ -472,7 +472,7 @@ func TestM6DriverAutomaticInstallWaitsForSavedDocuments(t *testing.T) {
 	if state.updates.prompt || service.installed != 0 || state.updates.prepared == nil {
 		t.Fatal("Later unexpectedly installed or discarded the verified update")
 	}
-	state.updates.prompt = true
+	state.updates.setPrompt(true)
 	state.invalidator.Invalidate()
 	if err := driver.Advance(time.Millisecond); err != nil {
 		t.Fatal(err)
@@ -485,7 +485,7 @@ func TestM6DriverAutomaticInstallWaitsForSavedDocuments(t *testing.T) {
 	if state.session.Pending() != nil || service.installed != 0 || !state.session.Tabs[0].Dirty() || !state.session.Tabs[1].Dirty() {
 		t.Fatal("canceled automatic install changed unsaved documents")
 	}
-	state.updates.prompt = true
+	state.updates.setPrompt(true)
 	state.invalidator.Invalidate()
 	if err := driver.Advance(time.Millisecond); err != nil {
 		t.Fatal(err)

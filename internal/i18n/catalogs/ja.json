@@ -1836,6 +1836,7 @@
   "ui.sort.column.descending.4bb66c75cd": "列を降順に並べ替えます",
   "ui.source": "ソース",
   "ui.source.56e770b6d5": "ソース",
+  "ui.source.changed.inline.draft.kept": "原文が変更されました。編集中の内容を保持しています（Esc で破棄）",
   "ui.source.changed.repeat.the.move": "ソースが変更されました。動きを繰り返す",
   "ui.source.code.roadmap.contributions": "ソースコード、ロードマップ、貢献",
   "ui.source.mode": "ソースモード",

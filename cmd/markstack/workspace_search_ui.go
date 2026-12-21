@@ -280,26 +280,7 @@ func (state *model) paintWorkspaceSearch(canvas *gfx.Canvas, theme ui.Theme, pal
 	if search.replaceOpen {
 		previewRect := ui.Rect{X: 10, Y: y + 30, Width: bounds.Width - 20, Height: 26}
 		paintStyledButton(canvas, workspaceReplacePreviewID, local("对比替换", "Diff Replace"), local("替换所有匹配", "Replace all matches"), gfx.Icon{}, previewRect, btnPrimary, false, queryValue == "", palette, func() {
-			id, title, items, notice, err := search.buildReplaceChangeset(
-				state.session.Root, state.session.Tabs, state.documentComposing, state.local,
-			)
-			if err != nil {
-				search.error = err.Error()
-				state.message = err.Error()
-				state.showToast(err.Error(), err.Error())
-			} else if len(items) == 0 {
-				search.error = notice
-				state.message = notice
-				state.showToast(notice, notice)
-			} else {
-				search.error = ""
-				if eqErr := state.enqueueWorkspaceChangeset(id, title, items); eqErr != nil {
-					search.error = eqErr.Error()
-					state.message = eqErr.Error()
-					state.showToast(eqErr.Error(), eqErr.Error())
-				}
-			}
-			state.invalidator.Invalidate()
+			search.startReplace(state)
 		})
 		divY = y + 62
 	}

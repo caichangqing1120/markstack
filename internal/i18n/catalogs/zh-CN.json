@@ -1836,6 +1836,7 @@
   "ui.sort.column.descending.4bb66c75cd": "按当前列降序排序",
   "ui.source": "源码",
   "ui.source.56e770b6d5": "源码 ",
+  "ui.source.changed.inline.draft.kept": "原文已变化，保留行内草稿（Esc 放弃）",
   "ui.source.changed.repeat.the.move": "原文已变化，请重新移动",
   "ui.source.code.roadmap.contributions": "源码、路线图与贡献指南",
   "ui.source.mode": "源码模式",

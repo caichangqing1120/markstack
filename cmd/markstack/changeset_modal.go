@@ -173,6 +173,9 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 		if state.documentComposing(tab) {
 			return session.ErrCompositionPending
 		}
+		if state.hasCommittedProjectionFor(tab) {
+			return workspace.ErrConflict
+		}
 		if tab.ReadOnly() {
 			return errors.New(state.local("无法修改只读标签页", "Cannot apply changeset to read-only tab"))
 		}

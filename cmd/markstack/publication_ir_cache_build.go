@@ -131,19 +131,17 @@ func (r publicationRequest) newBuildLoaders(budget *publicationImageBudget, imag
 		// A URL-decoded fallback may share bytes with the decoded spelling, but
 		// only after confirming both spellings resolve to the same physical file
 		// and never by overwriting an entry bound to a different file.
-		if readErr == nil && resolved != "" {
+		if img.data != nil && resolved != "" {
 			if alias, ok := markdownmedia.LocalImageDecodeAlias(key); ok {
 				if existing, bound := images[alias]; bound {
-					if existing.readErr == nil && existing.resolved != "" &&
+					if existing.contentErr() == nil && existing.resolved != "" &&
 						filepath.Clean(existing.resolved) == filepath.Clean(resolved) &&
-						loadedBytes[alias] == nil && !existing.unretained && !img.unretained {
+						loadedBytes[alias] == nil && !existing.unretained {
 						loadedBytes[alias] = data
 					}
 				} else if r.aliasResolvesToSameFile(alias, resolved) {
 					images[alias] = img
-					if !img.unretained {
-						loadedBytes[alias] = data
-					}
+					loadedBytes[alias] = img.data
 				}
 			}
 		}

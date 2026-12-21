@@ -106,7 +106,7 @@ type preparedMarkdownMedia struct {
 func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, error)) ([]byte, func(string) ([]byte, error), error) {
 	prep, err := access.prepareWithLoader(source, func(destination string) ([]byte, string, error) {
 		return readDocumentImageAt(access.root, access.path, access.saved, destination, access.roots)
-	}, cached)
+	}, cached, newPublicationImageBudget())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -121,6 +121,7 @@ func (access assetAccess) prepareWithLoader(
 	source []byte,
 	readLocal func(destination string) (data []byte, resolved string, err error),
 	cached func(destination string) ([]byte, error),
+	budget *publicationImageBudget,
 ) (preparedMarkdownMedia, error) {
 	aliases := make(map[string][]byte)
 	aliasToDest := make(map[string]string)
@@ -129,8 +130,27 @@ func (access assetAccess) prepareWithLoader(
 		if data, ok := aliases[relative]; ok {
 			return data, nil
 		}
-		data, _, err := readLocal(relative)
-		return data, err
+		destination, transient := aliasToDest[relative]
+		if !transient {
+			data, _, err := readLocal(relative)
+			return data, err
+		}
+		// A projected name binds the exact bytes used by the preview. A
+		// cache-only re-read must never substitute a newer revision.
+		var data []byte
+		var err error
+		if isRemoteImage(destination) {
+			data, err = cached(destination)
+		} else {
+			data, _, err = readLocal(destination)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if mediaAlias(data, path.Ext(relative)) != relative {
+			return nil, workspace.ErrConflict
+		}
+		return data, nil
 	}
 	var patches []workspace.TextPatch
 	for _, reference := range markdownmedia.ImageReferences(source) {
@@ -175,8 +195,10 @@ func (access assetAccess) prepareWithLoader(
 				extension = suffix
 			}
 		}
-		alias := fmt.Sprintf("__markstack_media__/%x%s", sha256.Sum256(data), extension)
-		aliases[alias] = data
+		alias := mediaAlias(data, extension)
+		if _, known := aliasToDest[alias]; !known && budget.charge(data) {
+			aliases[alias] = data
+		}
 		aliasToDest[alias] = reference.Destination
 		patches = append(patches, workspace.TextPatch(reference.Rename(alias)))
 	}
@@ -194,4 +216,8 @@ func (access assetAccess) prepareWithLoader(
 		last = patch.End
 	}
 	return preparedMarkdownMedia{Source: append(projection, source[last:]...), Load: load, AliasToDest: aliasToDest}, nil
+}
+
+func mediaAlias(data []byte, extension string) string {
+	return fmt.Sprintf("__markstack_media__/%x%s", sha256.Sum256(data), extension)
 }

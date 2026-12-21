@@ -33,11 +33,10 @@ func (c activeSurfaceController) commitLiveSpan(force bool) bool {
 	}
 	current := s.session.Current()
 	if current == nil || current.ID != draft.docID || current.Text() != draft.baseSource || current.ReadOnly() {
-		c.exitLiveSpan(false)
-		return true
+		return c.handleStaleLiveSpan(draft)
 	}
 	value := rich.input.String()
-	if !c.liveDraftRegionIntact(draft, value) {
+	if !rich.liveDraftRegionIntact(draft, value) {
 		c.liveWarn(draft, "语法未闭合，保持原位编辑（Esc 还原）", "Unclosed syntax; keep editing in place (Esc to revert)")
 		return false
 	}
@@ -70,6 +69,15 @@ func (c activeSurfaceController) commitLiveSpan(force bool) bool {
 	}
 	c.finishLiveCommit(draft, raw, nextSnapshot)
 	return true
+}
+
+func (c activeSurfaceController) handleStaleLiveSpan(draft *liveSpanDraft) bool {
+	if !draft.dirty && !c.state.rich.richComposing() {
+		c.exitLiveSpan(false)
+		return true
+	}
+	c.liveWarn(draft, "原文已变化，保留行内草稿（Esc 放弃）", "Source changed. Inline draft kept (Esc to discard)")
+	return false
 }
 
 func (c activeSurfaceController) liveWarn(draft *liveSpanDraft, zh, en string) {
@@ -221,7 +229,7 @@ func (c activeSurfaceController) commitLiveSpanAfterComposition(draft *liveSpanD
 	s := c.state
 	rich := &s.rich
 	value := rich.input.String()
-	if !c.liveDraftRegionIntact(draft, value) {
+	if !rich.liveDraftRegionIntact(draft, value) {
 		return
 	}
 	raw := value[draft.viewPrefix : len(value)-draft.viewSuffix]
@@ -242,22 +250,28 @@ func (c activeSurfaceController) commitLiveSpanAfterComposition(draft *liveSpanD
 		s.message = err.Error()
 		return
 	}
-	delta := len(raw) - (draft.span.Span.End - draft.span.Span.Start)
+	block := nextSnapshot.Blocks[draft.blockIndex]
+	span, present := editedLiveSpan(block, candidate, draft, raw)
+	if !present {
+		// An IME replacement may remove the delimiters entirely. The text
+		// was committed, but the old marker ranges no longer name a span.
+		c.finishLiveCommit(draft, raw, nextSnapshot)
+		return
+	}
+	rich.input.ClearHistory()
 	draft.baseSource = current.Text()
-	draft.span.Content.End += delta
-	draft.span.MarkerClose.Start += delta
-	draft.span.MarkerClose.End += delta
-	draft.span.Span.End += delta
-	draft.blockEnd += delta
+	draft.span = span
+	draft.blockEnd = block.End
+	if span.Kind == "link" {
+		draft.linkAddress = resolvedInlineLinkAddress(span)
+		draft.labelFrom, draft.labelTo = draft.viewPrefix, len(block.Visible)-draft.viewSuffix
+	}
 	draft.rawOriginal = raw
 	draft.dirty = false
 	draft.warnUnclosed = false
 	rich.source = draft.baseSource
 	rich.commandSnapshot = nextSnapshot
-	blocks := nextSnapshot.Blocks
-	if draft.blockIndex >= 0 && draft.blockIndex < len(blocks) {
-		rich.block = blocks[draft.blockIndex]
-	}
+	rich.block = block
 	rich.markers = nil
 	rich.markerCache = renderedMarkerCache{}
 	s.outlinePanel.source = ""

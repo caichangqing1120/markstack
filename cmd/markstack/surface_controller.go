@@ -111,17 +111,7 @@ func (c activeSurfaceController) FlushDraft() bool {
 	if s == nil {
 		return true
 	}
-	if !c.flushLiveInlineSpan() {
-		return false
-	}
-	if !s.flushCardDraft() {
-		return false
-	}
-	if loc := s.sourceLocation; loc != nil && loc.hasDraft() {
-		loc.blockPendingExit(s)
-		return false
-	}
-	return true
+	return s.flushCardDraft()
 }
 
 // Deactivate stops one surface. A dirty source drawer is never discarded.

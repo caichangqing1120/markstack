@@ -19,12 +19,25 @@ func (c activeSurfaceController) onLiveSpanText(event vivaapp.TextEvent) (vivaap
 		return vivaapp.TextState{}, false
 	}
 	current := s.session.Current()
-	if current == nil || current.ID != draft.docID || current.Text() != draft.baseSource || current.ReadOnly() {
-		c.exitLiveSpan(false)
+	// Let an active input method finish or cancel in its temporary editor.
+	// The commit path checks the source revision again before writing.
+	if !rich.richComposing() && (current == nil || current.ID != draft.docID || current.Text() != draft.baseSource || current.ReadOnly()) {
+		c.handleStaleLiveSpan(draft)
 		return vivaapp.TextStateOf(rich.input), true
 	}
 	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
 		if _, composing := rich.input.Composition(); !composing {
+			// The temporary editor owns uncommitted changes. Undoing the
+			// document here would discard the span and revert an older edit.
+			if event.Command == vivaapp.TextUndo && rich.input.CanUndo() ||
+				event.Command == vivaapp.TextRedo && rich.input.CanRedo() {
+				event.Apply(rich.input)
+				c.syncLiveDraftDirty(draft)
+				return renderedInputState(rich.input), true
+			}
+			if draft.dirty {
+				return vivaapp.TextStateOf(rich.input), true
+			}
 			return s.stepSourceHistory(event.Command, false), true
 		}
 	}
@@ -41,7 +54,7 @@ func (c activeSurfaceController) onLiveSpanText(event vivaapp.TextEvent) (vivaap
 	}
 	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextSelectAll {
 		value := rich.input.String()
-		if c.liveDraftRegionIntact(draft, value) {
+		if c.state.rich.liveDraftRegionIntact(draft, value) {
 			start := utf8.RuneCountInString(value[:draft.viewPrefix])
 			end := utf8.RuneCountInString(value[:len(value)-draft.viewSuffix])
 			rich.input.SetSelection(text.Range{Start: start, End: end})
@@ -58,6 +71,7 @@ func (c activeSurfaceController) onLiveSpanText(event vivaapp.TextEvent) (vivaap
 	event.Apply(rich.input)
 	if wasComposing {
 		if _, composing := rich.input.Composition(); !composing {
+			c.syncLiveDraftDirty(draft)
 			c.commitLiveSpanAfterComposition(draft)
 		}
 		return vivaapp.TextStateOf(rich.input), true
@@ -66,7 +80,7 @@ func (c activeSurfaceController) onLiveSpanText(event vivaapp.TextEvent) (vivaap
 		return vivaapp.TextStateOf(rich.input), true
 	}
 	value := rich.input.String()
-	if !c.liveDraftRegionIntact(draft, value) {
+	if !c.state.rich.liveDraftRegionIntact(draft, value) {
 		rich.input = text.NewEditor(previous)
 		rich.input.SetSelection(previousSelection)
 		return vivaapp.TextStateOf(rich.input), true
@@ -77,8 +91,7 @@ func (c activeSurfaceController) onLiveSpanText(event vivaapp.TextEvent) (vivaap
 	return renderedInputState(rich.input), true
 }
 
-func (c activeSurfaceController) liveDraftRegionIntact(draft *liveSpanDraft, value string) bool {
-	rich := &c.state.rich
+func (rich *renderedEditor) liveDraftRegionIntact(draft *liveSpanDraft, value string) bool {
 	if draft.viewPrefix < 0 || draft.viewPrefix > len(rich.block.Visible) || draft.viewSuffix < 0 || draft.viewSuffix > len(rich.block.Visible)-draft.viewPrefix {
 		return false
 	}
@@ -98,7 +111,7 @@ func (c activeSurfaceController) syncLiveDraftDirty(draft *liveSpanDraft) {
 }
 
 func (c activeSurfaceController) syncLiveDraftDirtyValue(draft *liveSpanDraft, value string) {
-	if !c.liveDraftRegionIntact(draft, value) {
+	if !c.state.rich.liveDraftRegionIntact(draft, value) {
 		return
 	}
 	raw := value[draft.viewPrefix : len(value)-draft.viewSuffix]
@@ -213,14 +226,23 @@ func liveCandidateSnapshot(rich *renderedEditor, draft *liveSpanDraft, raw, cand
 	if !requireKind {
 		return next, true
 	}
+	_, found := editedLiveSpan(block, candidate, draft, raw)
+	return next, found
+}
+
+func editedLiveSpan(block markdownedit.Block, candidate string, draft *liveSpanDraft, raw string) (markdownedit.InlineSpan, bool) {
 	wantStart := draft.span.Span.Start - block.Start
 	wantEnd := wantStart + len(raw)
 	for _, in := range markdownedit.ParseInlines([]byte(candidate[block.Start:block.End])) {
 		if in.Kind == draft.span.Kind && in.Span.Start == wantStart && in.Span.End == wantEnd {
-			return next, true
+			for _, r := range []*markdownedit.Span{&in.Span, &in.MarkerOpen, &in.Content, &in.MarkerClose} {
+				r.Start += block.Start
+				r.End += block.Start
+			}
+			return in, true
 		}
 	}
-	return nil, false
+	return markdownedit.InlineSpan{}, false
 }
 
 func liveSelectionMoveCommand(command vivaapp.TextCommand) bool {

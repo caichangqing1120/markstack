@@ -24,6 +24,9 @@ func (state *model) hasCardDraftFor(current *session.Document) bool {
 		return true
 	}
 	rich := &state.rich
+	if draft := rich.revealState.live; draft != nil && current != nil && draft.docID == current.ID && draft.dirty {
+		return true
+	}
 	if code := &state.codeBlock; current != nil && code.active && code.input != nil && code.documentID == current.ID && code.source == current.Text() && code.input.CommittedString() != code.block.Code.Visible {
 		return true
 	}
@@ -39,10 +42,14 @@ func (state *model) hasCommittedProjectionFor(current *session.Document) bool {
 	}
 	rich := &state.rich
 	return current != nil && rich.active && rich.input != nil && rich.documentID == current.ID &&
-		rich.source == current.Text() && rich.input.CommittedString() != rich.block.Visible
+		rich.revealState.live == nil && rich.source == current.Text() && rich.input.CommittedString() != rich.block.Visible
 }
 
 func (state *model) flushCardDraft() bool {
+	if !(activeSurfaceController{state: state}).flushLiveInlineSpan() {
+		state.focusRequest = richInputID
+		return false
+	}
 	if loc := state.sourceLocation; loc != nil && loc.hasDraft() {
 		loc.blockPendingExit(state)
 		return false

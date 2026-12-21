@@ -249,8 +249,18 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 	preUncacheable := false
 	if irKind != "" {
 		staticLocal, staticRemote := publication.CollectImageRefs(expanded, r.rich, nil)
+		// The image loader can fall back to a decoded spelling after a
+		// read or decode error. Snapshot both candidates before any reads.
+		for _, dest := range staticLocal {
+			if alias, ok := markdownmedia.LocalImageDecodeAlias(markdownmedia.LocalImageKey(dest)); ok {
+				staticLocal = append(staticLocal, alias)
+			}
+		}
 		for _, dest := range staticLocal {
 			key := markdownmedia.LocalImageKey(dest)
+			if _, seen := preLocal[key]; seen {
+				continue
+			}
 			dep, ok := r.sampleLocalImage(key)
 			if !ok {
 				preUncacheable = true
@@ -303,7 +313,7 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		if r.cached != nil {
 			cached = loaders.remote
 		}
-		prep, err = r.access.prepareWithLoader(expanded, readLocal, cached)
+		prep, err = r.access.prepareWithLoader(expanded, readLocal, cached, budget)
 	} else {
 		var src []byte
 		var load func(string) ([]byte, error)

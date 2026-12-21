@@ -1836,6 +1836,7 @@
   "ui.sort.column.descending.4bb66c75cd": "열을 내림차순으로 정렬",
   "ui.source": "소스",
   "ui.source.56e770b6d5": "소스",
+  "ui.source.changed.inline.draft.kept": "원문이 변경되어 편집 중인 내용을 유지했습니다(Esc로 취소)",
   "ui.source.changed.repeat.the.move": "소스가 변경되었습니다. 동작을 반복하다",
   "ui.source.code.roadmap.contributions": "소스 코드, 로드맵 및 기여",
   "ui.source.mode": "소스 모드",

@@ -274,19 +274,21 @@ func (writer *SnapshotWriter[Snapshot]) run() {
 // DraftSignature captures the dirty-document identity fields needed to detect
 // whether a recovery snapshot needs to be rebuilt and scheduled.
 type DraftSignature[History comparable] struct {
-	ID               int
-	Path             string
-	Title            string
-	Body             string
-	Saved            string
-	Newline          string
-	Location         string
-	BOM              bool
-	Conflict         bool
-	Encoding         uint8
-	EncodingExplicit bool
-	EncodingHistory  History
-	SourceAvailable  bool
+	ID                       int
+	Path                     string
+	Title                    string
+	Body                     string
+	Saved                    string
+	Newline                  string
+	Location                 string
+	BOM                      bool
+	Conflict                 bool
+	Encoding                 uint8
+	EncodingExplicit         bool
+	EncodingHistory          History
+	SourceAvailable          bool
+	PendingStart, PendingEnd int
+	PendingText              string
 }
 
 // DraftProvider supplies the session root and indexed access to tabs without

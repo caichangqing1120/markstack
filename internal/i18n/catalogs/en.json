@@ -1836,6 +1836,7 @@
   "ui.sort.column.descending.4bb66c75cd": "Sort column descending",
   "ui.source": "Source",
   "ui.source.56e770b6d5": "Source ",
+  "ui.source.changed.inline.draft.kept": "Source changed. Inline draft kept (Esc to discard)",
   "ui.source.changed.repeat.the.move": "Source changed; repeat the move",
   "ui.source.code.roadmap.contributions": "Source code, roadmap & contributions",
   "ui.source.mode": "Source Mode",

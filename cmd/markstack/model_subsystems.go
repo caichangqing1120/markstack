@@ -133,6 +133,7 @@ type mediaCacheState struct {
 // persistenceState owns disk watcher, crash recovery journal, session manifest, auto-save, recents, and local snapshots.
 type persistenceState struct {
 	diskWatch         diskWatch
+	drafts            sessionDraftProvider
 	recovery          recoverycoord.Coordinator[session.RecoverySnapshot, session.HistoryCursor]
 	sessionWriter     *sessionWriter
 	autoSave          autoSaveState
